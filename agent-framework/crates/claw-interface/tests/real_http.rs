@@ -13,6 +13,8 @@ use claw_interface::{
 };
 use futures_lite::StreamExt;
 
+const REFUSED_URL: &str = "http://127.0.0.1:0/";
+
 #[test]
 fn async_reqwest_roundtrip_sends_auth_and_parses_body() {
     let (url, rx, handle) = oneshot_server("200 OK", r#"{"choices":[]}"#);
@@ -249,10 +251,9 @@ fn async_reqwest_honors_abort_before_send() {
 
 #[test]
 fn async_reqwest_connection_refused_is_request_failed() {
-    let url = refused_url();
     let mut http = RealHttp::new();
     let abort = AtomicBool::new(false);
-    let error = block_on(http.post_json(&req(&url, "{}"), Cancel::new(&abort))).unwrap_err();
+    let error = block_on(http.post_json(&req(REFUSED_URL, "{}"), Cancel::new(&abort))).unwrap_err();
     assert!(matches!(error, HttpError::RequestFailed(_)), "{error:?}");
 }
 
@@ -304,13 +305,6 @@ fn oneshot_server(
         }
     });
     (format!("http://{addr}/v1/chat/completions"), rx, handle)
-}
-
-fn refused_url() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-    let addr = listener.local_addr().expect("local addr");
-    drop(listener);
-    format!("http://{addr}/")
 }
 
 fn stalling_server(hold_ms: u64) -> String {
