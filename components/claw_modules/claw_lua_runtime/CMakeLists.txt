@@ -1,5 +1,9 @@
 idf_component_register(
-    SRCS "src/claw_lua_value.c"
+    SRCS
+        "src/claw_lua_value.c"
+        "src/claw_lua_vm.c"
+        "src/claw_lua_runtime.c"
+        "src/claw_lua_result.c"
     INCLUDE_DIRS "include"
-    REQUIRES espressif__lua
+    REQUIRES espressif__lua claw_utils claw_hw_registry espressif__cjson pthread esp_timer esp_hw_support
 )

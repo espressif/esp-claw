@@ -55,6 +55,21 @@ def main():
             assert decoded == cases, "Lua round trips differ from Python's JSON parser"
             print(f"200 independent JSON oracle cases passed (LUA_32BITS={bits})")
 
+        cjson = MANAGED / "espressif__cjson/cJSON"
+        runtime_sources = [p for p in sources if p.name != "test_value.c"]
+        runtime_sources += [cjson / "cJSON.c", COMPONENT / "src/claw_lua_vm.c",
+                            COMPONENT / "src/claw_lua_runtime.c", COMPONENT / "src/claw_lua_result.c",
+                            HERE / "host_platform.c", HERE / "test_runtime.c"]
+        binary = Path(directory) / "runtime"
+        cmd = [os.environ.get("CC", "cc"), "-std=gnu11", "-D_GNU_SOURCE", "-g", "-Wall", "-Wextra", "-Werror",
+               "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-DLUA_32BITS=1",
+               "-I" + str(HERE / "include"), "-I" + str(LUA), "-I" + str(cjson),
+               "-I" + str(COMPONENT / "include"),
+               "-I" + str(REPO / "components/claw_modules/claw_utils/include"),
+               "-I" + str(REPO / "components/common/claw_hw_registry/include")]
+        subprocess.run(cmd + list(map(str, runtime_sources)) + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
+        subprocess.run([str(binary), directory], check=True)
+
 
 if __name__ == "__main__":
     main()

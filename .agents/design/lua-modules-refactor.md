@@ -258,9 +258,11 @@ router 按匹配顺序入队，复制事件和 args 后即可继续接收事件�
 
 `max_inline_result_bytes` 可按调用调整，但受宿主配置上限约束；它不是模型 token 限额，统计 token 时还要计算 JSON 转义和工具消息包装。后台 `lua_run` 的最终结果使用相同规则。Lua Tools 不再保留旧 Rust 桥的固定 16 KiB 拷贝缓冲区。
 
-结果编码器使用有上限的动态缓冲区，超过内联阈值时转为分块写文件，避免同时保留 Lua 对象、完整序列化字符串和 Rust 拷贝三份大对象。小结果通过拥有型 buffer+length 交给 Rust，大结果只交付 `result_ref = {path, format, bytes, expires_at}`。JSON 结构和 UTF-8 文本不能通过任意切断字符串来缩小。
+结果编码器使用有上限的动态缓冲区，超过内联阈值时转为分块写文件，避免同时保留 Lua 对象、完整序列化字符串和 Rust 拷贝三份大对象。小结果通过拥有型 buffer+length 交给 Rust，大结果只交付 `result_ref = {path, format, bytes, expires_after_seconds, lifetime="runtime"}`。JSON 结构和 UTF-8 文本不能通过任意切断字符串来缩小。
 
 结果文件根目录由应用通过 DATA 路径注入，例如 DATA 下的 `runtime/results/`；runtime 只清理自己拥有的文件。为这些文件设置单结果/总空间配额及明确保留期。文件在 VM 退出后仍可读取；调用方可以通过 storage 范围读取、再次用 Lua 筛选，或复制到用户目录长期保留。job 历史淘汰不得在声明的保留期内提前删除结果。
+
+结果引用是临时资源，保留期止于 TTL 或本次 runtime 生命周期结束；重启清理上次 runtime 命名的结果/临时文件，不恢复旧任务。TTL 使用单调时钟，避免设备尚未同步 UTC 时给出错误的绝对过期时间。长期保留由调用方复制到用户目录完成。日志增量序号使用十进制字符串，避免长时间运行后超出 32 位 Lua 的精确数值范围。
 
 文件写入失败、磁盘空间不足或达到单结果上限时，明确返回“脚本已执行，但结果交付失败”，不把部分结果伪装成完整结果，也不自动重跑有副作用的脚本。完整文件提交后才返回引用。日志截断与结果交付失败分别报告。
 
@@ -523,6 +525,7 @@ idf.py build
 - P0：核对现有组件，补入 App 管理和固件 skill 管理的归属；建立固件及 Rust 检查基线。
 - 第一批（P1 的值转换部分）：新增独立 runtime 组件中的 JSON codec，统一 json module、脚本 args 和 thread args；保留 null/空容器/内嵌 NUL，拒绝有损整数及稀疏混合 table。编码可分块写出，解码直接使用 Lua allocator，避免额外原生解析树。当前固件使用 32 位 Lua，整数优先用 lua_Integer，小数遵循目标 Lua 浮点精度。
 - 第一批验证：S3 board manager 生成和 `idf.py build`；32/64 位 Lua 的 ASan/UBSan、分配失败清理与 Python JSON 对照测试；中英文文档对齐及 docs build。Rust 起点 `check.sh` 通过。完整任务 runtime 与旧能力删除尚待后续批次。
+- 第二批：独立 runtime 的对象生命周期、模块注册、任务管理、宿主身份、计量 VM allocator、嵌套执行、日志环和分块结果存储；C API 不依赖 capability。主机测试验证取消/超时/清理、四任务满载时的 Router 通道、会话隔离、超过 4 KiB 的子 VM 结果、结果 TTL/历史淘汰/配额失败和错误传播。S3 固件构建通过；旧入口切换及业务模块迁移继续在后续批次进行。
 - 后续批次按第 9 节执行；每批记录实际变更与验证结果，发布条件仍以第 10 节为准。
 
 ## 13 实施依据

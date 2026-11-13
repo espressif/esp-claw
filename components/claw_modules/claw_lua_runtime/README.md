@@ -1,0 +1,77 @@
+# Lua runtime
+
+This component owns Lua execution and value conversion without depending on
+capability registration, Agent, Router, or business modules.
+
+Create an instance with claw_lua_runtime_create, register module open functions,
+cleanup callbacks and package directories, then start it. Configuration strings
+are copied; injected module contexts and the hardware registry remain owned by
+the application and must outlive all VMs. Registrations freeze at first start.
+The stop operation stops admission, requests cancellation and waits for cleanup.
+A timeout leaves the instance intact; delete rejects active jobs.
+
+## Jobs and identity
+
+Submit copies the code/path, arguments and trusted execution context before
+returning an accepted job ID. It starts an independent VM on a bounded task
+slot. Model job management is scoped by host principal and session; privileged
+Router/console/service contexts are supplied by native callers, never by script
+arguments. Router gets one reserved slot in addition to ordinary concurrency.
+Admission failure is explicit; CLAW_LUA_ERR_BUSY means no new job was accepted.
+
+When timeout_set is false, the configured default applies. An explicitly
+specified zero timeout runs until cancelled; a host deadline takes precedence.
+Cancellation changes a live job to stopping. The terminal stopped state is
+published only after VM cleanup. Native operations must use the propagated
+deadline/cancellation helpers and finite waits.
+
+Repeated names/exclusive groups are scoped by ownership. Replacement requests
+cancel a conflicting job and return busy while it still owns resources; callers
+may retry admission after observing its terminal state. They must not rerun an
+already accepted script as an automatic response to a later execution failure.
+
+The run_child operation executes a child VM on the parent task with the same
+allocation budget, cancellation and remaining deadline. It does not acquire
+another worker slot. The nesting depth is bounded. Asynchronous job submission
+is separate from this operation.
+
+## Results and logs
+
+Scripts return a single JSON-compatible value, no value, or (value, nil).
+Returning (nil, {code, message}) is a business failure; legacy (nil, error_string)
+is normalized into a structured error. Other multiple returns are rejected.
+False is a successful value. JSON null and empty container tags are shared
+with the JSON module. Large integer IDs must be strings on 32-bit Lua.
+
+The result encoder writes independently of the log ring. Values larger than
+the inline limit are streamed into a temporary file; only a fully written and
+committed file is published as result_ref. A reference contains path, format,
+bytes, expires_after_seconds, and lifetime="runtime".
+File quota or I/O failure reports that execution occurred but result delivery
+failed; the runtime never retries the script.
+
+Result files remain available after VM exit and job-history eviction, until
+their TTL or runtime shutdown. They are temporary, do not survive restart as a
+supported reference, and must be copied into a user directory for long-term
+retention. The application dedicates the configured results directory to one
+runtime instance. Startup clears only runtime-named temporary/result files
+there. Active partial files count against the same total quota.
+
+Get, list, and tail allocate owned snapshots; use the corresponding C free API.
+Logs have a separate bounded ring. Tail reports a decimal string log_next_seq,
+truncation, and log_encoding. UTF-8 text retains embedded NUL; arbitrary bytes
+or a read boundary splitting a UTF-8 code point use base64. This avoids silently
+shortening the log at a C string terminator.
+
+## Validation
+
+Run python3 test_host/run_tests.py from this component directory after resolving
+the edge_agent managed dependencies. It compiles the actual Lua sources, codec,
+VM, job and result-store implementations with ASan/UBSan. Only ESP task/time
+glue is replaced by host pthreads and a monotonic clock. Codec tests cover both
+32-bit firmware and 64-bit desktop Lua and compare generated cases against
+Python's independent JSON parser.
+
+Firmware validation still requires board-manager generation and idf.py build.
+The component tests do not substitute for exercising hardware cleanup and
+network cancellation on a device.

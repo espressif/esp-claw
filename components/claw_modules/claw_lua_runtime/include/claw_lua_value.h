@@ -25,9 +25,13 @@ typedef bool (*claw_lua_value_write_fn)(void *ctx, const char *data, size_t leng
 claw_lua_value_error_t claw_lua_json_write(lua_State *L, int index,
                                          claw_lua_value_write_fn write, void *ctx);
 const char *claw_lua_value_error_name(claw_lua_value_error_t error);
+// Quote a UTF-8 byte span without requiring a VM; caller frees the output.
+claw_lua_value_error_t claw_lua_json_quote(const char *text, size_t length, char **out_json);
 // Push one value; invalid input raises a Lua error. Decoding allocates through
 // the Lua allocator, so VM budgets and protected OOM cleanup cover all values.
 void claw_lua_json_decode(lua_State *L, const char *text, size_t length);
+// Take a malloc-owned JSON buffer, releasing it on both success and Lua errors.
+void claw_lua_json_push_owned(lua_State *L, char *text);
 // Lua entry points used by require("json") and by protected runtime calls.
 int claw_lua_json_encode(lua_State *L);
 int claw_lua_json_open(lua_State *L);

@@ -1,0 +1,53 @@
+// Real host threads/time for the production runtime; only platform glue is faked.
+#include "claw_task.h"
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <time.h>
+
+typedef struct { TaskFunction_t function; void *arg; } host_task_t;
+static atomic_uint s_random = 100;
+static atomic_int_fast64_t s_time_offset;
+
+int64_t esp_timer_get_time(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000 + atomic_load(&s_time_offset);
+}
+
+void host_advance_time(int64_t us)
+{
+    atomic_fetch_add(&s_time_offset, us);
+}
+
+uint32_t esp_random(void)
+{
+    return atomic_fetch_add(&s_random, 1);
+}
+
+static void *host_task_main(void *arg)
+{
+    host_task_t task = *(host_task_t *)arg;
+    free(arg);
+    task.function(task.arg);
+    return NULL;
+}
+
+BaseType_t claw_task_create(const claw_task_config_t *config, TaskFunction_t function, void *arg, TaskHandle_t *out)
+{
+    (void)config; (void)out;
+    host_task_t *task = malloc(sizeof(*task));
+    if (!task) return 0;
+    task->function = function; task->arg = arg;
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, host_task_main, task)) { free(task); return 0; }
+    pthread_detach(thread);
+    return pdPASS;
+}
+
+void claw_task_delete(TaskHandle_t task)
+{
+    (void)task;
+    pthread_exit(NULL);
+}

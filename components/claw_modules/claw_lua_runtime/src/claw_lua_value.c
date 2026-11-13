@@ -249,6 +249,25 @@ static bool value_buffer_write(void *ctx, const char *data, size_t length)
     return true;
 }
 
+claw_lua_value_error_t claw_lua_json_quote(const char *text, size_t length, char **out_json)
+{
+    *out_json = NULL;
+    value_guard_t buffer = {0};
+    value_writer_t writer = {.write = value_buffer_write, .ctx = &buffer};
+    claw_lua_value_error_t err = value_write_string(&writer, text, length);
+    if (!err) {
+        char *terminated = realloc(buffer.buffer, buffer.length + 1);
+        if (terminated) {
+            terminated[buffer.length] = '\0';
+            *out_json = terminated;
+            return CLAW_LUA_VALUE_OK;
+        }
+        err = CLAW_LUA_VALUE_WRITE;
+    }
+    free(buffer.buffer);
+    return err;
+}
+
 int claw_lua_json_encode(lua_State *L)
 {
     luaL_checkany(L, 1);
@@ -474,6 +493,27 @@ static int value_decode(lua_State *L)
     const char *text = luaL_checklstring(L, 1, &length);
     claw_lua_json_decode(L, text, length);
     return 1;
+}
+
+static int value_decode_pointer(lua_State *L)
+{
+    const char *text = lua_touserdata(L, 1);
+    claw_lua_json_decode(L, text, strlen(text));
+    return 1;
+}
+
+void claw_lua_json_push_owned(lua_State *L, char *text)
+{
+    if (!text) luaL_error(L, "missing owned JSON result");
+    if (!lua_checkstack(L, 3)) {
+        free(text);
+        luaL_error(L, "cannot allocate JSON result stack");
+    }
+    lua_pushcfunction(L, value_decode_pointer);
+    lua_pushlightuserdata(L, text);
+    int status = lua_pcall(L, 1, 1, 0);
+    free(text);
+    if (status != LUA_OK) lua_error(L);
 }
 
 static int value_array(lua_State *L)

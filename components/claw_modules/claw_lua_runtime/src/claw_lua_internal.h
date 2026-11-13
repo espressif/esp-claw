@@ -1,0 +1,44 @@
+// Private VM/job boundary; neither side exposes its owning object layout.
+#pragma once
+#include <stdatomic.h>
+#include "claw_lua_module.h"
+#include "claw_lua_value.h"
+
+typedef struct claw_lua_budget_t *claw_lua_budget_handle_t;
+typedef void (*claw_lua_log_fn)(void *ctx, const char *text, size_t length);
+typedef enum {
+    CLAW_LUA_VM_OK,
+    CLAW_LUA_VM_SCRIPT_ERROR,
+    CLAW_LUA_VM_BUSINESS_ERROR,
+    CLAW_LUA_VM_RESULT_ERROR,
+    CLAW_LUA_VM_STOPPED,
+    CLAW_LUA_VM_TIMEOUT,
+} claw_lua_vm_outcome_t;
+
+typedef struct {
+    claw_lua_runtime_handle_t runtime;
+    const claw_lua_request_t *request;
+    const claw_execution_context_t *context;
+    const char *job_id;
+    atomic_bool *cancel;
+    int64_t deadline_us;
+    claw_lua_budget_handle_t budget;
+    unsigned depth;
+    claw_lua_log_fn log;
+    void *log_ctx;
+    claw_lua_value_write_fn write;
+    void *write_ctx;
+} claw_lua_vm_call_t;
+
+claw_lua_budget_handle_t claw_lua_budget_create(size_t limit);
+void claw_lua_budget_retain(claw_lua_budget_handle_t budget);
+void claw_lua_budget_release(claw_lua_budget_handle_t budget);
+claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char **error);
+const claw_lua_vm_call_t *claw_lua_vm_call(lua_State *L);
+
+const claw_lua_runtime_config_t *claw_lua_runtime_config(claw_lua_runtime_handle_t handle);
+void claw_lua_runtime_load_modules(claw_lua_runtime_handle_t handle, lua_State *L);
+bool claw_lua_runtime_cleanup_modules(claw_lua_runtime_handle_t handle, lua_State *L);
+bool claw_lua_runtime_path_allowed(claw_lua_runtime_handle_t handle, const char *path);
+esp_err_t claw_lua_runtime_execute_child(const claw_lua_vm_call_t *parent,
+                                       const claw_lua_request_t *request, char **out_json);
