@@ -248,8 +248,13 @@ static esp_err_t receive(esp_http_client_event_t *event)
     transfer_t *t = event->user_data;
     if (!t)
         return ESP_ERR_INVALID_ARG;
-    if (check(t) != ESP_OK)
+    if (event->event_id != HTTP_EVENT_ON_HEADER && event->event_id != HTTP_EVENT_ON_HEADERS_COMPLETE &&
+        event->event_id != HTTP_EVENT_ON_DATA)
+        return ESP_OK;
+    if (check(t) != ESP_OK) {
+        esp_http_client_close(event->client);
         return t->error;
+    }
     if (event->event_id == HTTP_EVENT_ON_HEADER) {
         size_t size = (event->header_key ? strnlen(event->header_key, ATTACHMENT_HEADER_BYTES + 1) : 0) +
                       (event->header_value ? strnlen(event->header_value, ATTACHMENT_HEADER_BYTES + 1) : 0) + 4;
@@ -268,6 +273,9 @@ static esp_err_t receive(esp_http_client_event_t *event)
         else
             t->bytes += size;
     }
+    // ESP-IDF's parser ignores event-handler errors; abort the transport as well.
+    if (t->error != ESP_OK)
+        esp_http_client_close(event->client);
     return t->error;
 }
 esp_err_t claw_im_attachment_download_url_to_file(const char *url, const char *path, size_t max_bytes,

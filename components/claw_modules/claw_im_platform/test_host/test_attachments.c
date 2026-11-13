@@ -26,7 +26,7 @@ static bool stop(void *ctx) { (void)ctx; return atomic_load(&cancelled); }
 enum { GOOD, BAD_STATUS, REDIRECT, EMPTY, INCOMPLETE, SDK_FAIL, INIT_FAIL, CANCEL, DEADLINE, OWN_DEADLINE, HEADER_LIMIT };
 static int scenario;
 static const unsigned char body[] = {'a', 0, 'b', 'c', 'd', 'e'};
-struct host_http_t { esp_http_client_config_t config; };
+struct host_http_t { esp_http_client_config_t config; bool closed; };
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config)
 {
     assert(config->disable_auto_redirect && config->crt_bundle_attach);
@@ -37,6 +37,16 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *co
 }
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client)
 { assert(client); atomic_fetch_sub(&active, 1); free(client); return ESP_OK; }
+esp_err_t esp_http_client_close(esp_http_client_handle_t c)
+{
+    assert(!c->closed);
+    // The SDK delivers DISCONNECTED synchronously before marking itself closed.
+    esp_http_client_event_t event = {.client = c, .user_data = c->config.user_data,
+                                    .event_id = HTTP_EVENT_DISCONNECTED};
+    assert(c->config.event_handler(&event) == ESP_OK);
+    c->closed = true;
+    return ESP_OK;
+}
 esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
 {
     atomic_fetch_add(&requests, 1);
@@ -46,6 +56,7 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
     if (scenario == HEADER_LIMIT) {
         char *large = malloc(9001); assert(large); memset(large, 'h', 9000); large[9000] = 0;
         event.header_value = large; (void)c->config.event_handler(&event); free(large);
+        assert(c->closed); return ESP_OK;
     }
     if (scenario == EMPTY) return ESP_OK;
     event.event_id = HTTP_EVENT_ON_DATA; event.data = (void *)body; event.data_len = 3;
@@ -55,7 +66,9 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
     if (scenario == DEADLINE) atomic_store(&now, 10000);
     if (scenario == OWN_DEADLINE) atomic_store(&now, 31000000);
     event.data = (void *)(body + 3);
-    (void)c->config.event_handler(&event);
+    esp_err_t err = c->config.event_handler(&event);
+    // Model an unending body: callback return values cannot stop its next read.
+    if (err != ESP_OK) assert(c->closed);
     return ESP_OK; // Intentionally ignores callback errors to test sticky failures.
 }
 int esp_http_client_get_status_code(esp_http_client_handle_t c)
