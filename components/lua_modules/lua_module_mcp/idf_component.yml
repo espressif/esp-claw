@@ -1,0 +1,8 @@
+dependencies:
+  claw_lua_runtime:
+    path: ../../claw_modules/claw_lua_runtime
+  lua_module_http:
+    path: ../lua_module_http
+  mcp_mdns:
+    path: ../../common/mcp_mdns
+  espressif/mcp-c-sdk: "2.0.2"

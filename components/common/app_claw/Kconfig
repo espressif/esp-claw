@@ -84,12 +84,11 @@ menu "App Claw Config"
                 Enable the Lua capability and keep app_claw's direct dependency
                 on cap_lua.
 
-        config APP_CLAW_CAP_MCP_CLIENT
-            bool "Enable MCP client capability"
+        config APP_CLAW_LUA_MODULE_MCP
+            bool "Enable MCP Lua client module"
             default y
             help
-                Enable the MCP client capability and keep app_claw's direct dependency
-                on cap_mcp_client.
+                Expose bounded MCP discovery and client calls through the mcp Lua module.
 
         config APP_CLAW_CAP_MCP_SERVER
             bool "Enable MCP server capability"

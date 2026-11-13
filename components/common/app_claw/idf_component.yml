@@ -33,15 +33,15 @@ dependencies:
       - if: $CONFIG{APP_CLAW_LUA_MODULE_LLM_INSPECT} == True
     path: ../../lua_modules/lua_module_llm_inspect
 
-  cap_mcp_client:
+  lua_module_mcp:
     rules:
-      - if: $CONFIG{APP_CLAW_CAP_MCP_CLIENT} == True
-    path: ../../claw_capabilities/cap_mcp_client
+      - if: $CONFIG{APP_CLAW_LUA_MODULE_MCP} == True
+    path: ../../lua_modules/lua_module_mcp
 
   mcp_mdns:
     rules:
       - if: >-
-          $CONFIG{APP_CLAW_CAP_MCP_CLIENT} == True ||
+          $CONFIG{APP_CLAW_LUA_MODULE_MCP} == True ||
           $CONFIG{APP_CLAW_CAP_MCP_SERVER} == True
     path: ../mcp_mdns
 

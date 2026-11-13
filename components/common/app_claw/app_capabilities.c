@@ -34,9 +34,6 @@
 #if CONFIG_APP_CLAW_CAP_LUA
 #include "cap_lua.h"
 #endif
-#if CONFIG_APP_CLAW_CAP_MCP_CLIENT
-#include "cap_mcp_client.h"
-#endif
 #if CONFIG_APP_CLAW_CAP_ROUTER_MGR
 #include "cap_router_mgr.h"
 #endif
@@ -466,15 +463,6 @@ static esp_err_t app_cap_register_lua(const app_claw_config_t *config,
 
 
 
-#if CONFIG_APP_CLAW_CAP_MCP_CLIENT
-static esp_err_t app_cap_register_mcp_client(const app_claw_config_t *config,
-                                             const app_claw_storage_paths_t *paths)
-{
-    (void)config;
-    (void)paths;
-    return cap_mcp_client_register_group();
-}
-#endif
 
 
 
@@ -509,9 +497,6 @@ static const app_capability_group_entry_t s_capability_group_entries[] = {
 #if CONFIG_APP_CLAW_CAP_LUA
     { "cap_lua", "Lua", "Register Lua cap", true, app_cap_prepare_lua, app_cap_register_lua },
 #endif
-#if CONFIG_APP_CLAW_CAP_MCP_CLIENT
-    { "cap_mcp_client", "MCP Client", "Register MCP client cap", false, NULL, app_cap_register_mcp_client },
-#endif
 #if CONFIG_APP_CLAW_CAP_ROUTER_MGR
     { "cap_router_mgr", "Router Manager", "Register router manager cap", true, NULL, app_cap_register_router_mgr },
 #endif
@@ -535,9 +520,6 @@ static const app_capability_group_info_t s_capability_group_infos[] = {
 #endif
 #if CONFIG_APP_CLAW_CAP_LUA
     { "cap_lua", "Lua", true },
-#endif
-#if CONFIG_APP_CLAW_CAP_MCP_CLIENT
-    { "cap_mcp_client", "MCP Client", false },
 #endif
 #if CONFIG_APP_CLAW_CAP_ROUTER_MGR
     { "cap_router_mgr", "Router Manager", false },

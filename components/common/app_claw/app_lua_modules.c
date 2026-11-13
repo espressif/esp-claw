@@ -10,6 +10,9 @@
 #include "lua_module_skill.h"
 #include "lua_module_scheduler.h"
 #include "app_scheduler.h"
+#if CONFIG_APP_CLAW_LUA_MODULE_MCP
+#include "lua_module_mcp.h"
+#endif
 #if CONFIG_APP_CLAW_LUA_MODULE_HTTP
 #include "lua_module_http.h"
 #endif
@@ -333,6 +336,14 @@ static esp_err_t app_lua_build_module_map(const char *configured_modules,
     free(modules_copy);
     return ESP_OK;
 }
+
+#if CONFIG_APP_CLAW_LUA_MODULE_MCP
+static esp_err_t app_lua_register_mcp(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
+{
+    (void)root;
+    return lua_module_mcp_register(runtime, config->search_http_allowlist);
+}
+#endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_HTTP
 static esp_err_t app_lua_register_http(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
@@ -775,6 +786,9 @@ static esp_err_t app_lua_register_vision(claw_lua_runtime_handle_t runtime, cons
 #endif
 
 static const app_lua_module_entry_t s_lua_module_entries[] = {
+#if CONFIG_APP_CLAW_LUA_MODULE_MCP
+    { "mcp", "MCP Client", app_lua_register_mcp },
+#endif
 #if CONFIG_APP_CLAW_LUA_MODULE_LLM_INSPECT
     { "llm_inspect", "Image Inspection", app_lua_register_llm_inspect },
 #endif
@@ -900,6 +914,9 @@ static const app_lua_module_entry_t s_lua_module_entries[] = {
 };
 
 static const app_lua_module_info_t s_lua_module_infos[] = {
+#if CONFIG_APP_CLAW_LUA_MODULE_MCP
+    { "mcp", "MCP Client" },
+#endif
 #if CONFIG_APP_CLAW_LUA_MODULE_LLM_INSPECT
     { "llm_inspect", "Image Inspection" },
 #endif

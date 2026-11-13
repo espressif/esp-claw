@@ -547,6 +547,9 @@ idf.py build
 - 第八批（P2 的板级文档）：删除 cap_boards，生成器移至 skill_builder；board_manager 所属的 board_hardware_info 在各自 build/generated_skills 目录生成，仍独立于 Lua 绑定开关提供硬件清单。Skill 同步器支持显式生成目录并沿用冲突检查及过期文件清理，停止向公共源码目录写入不同板型的生成结果。
 - 第八批验证：生成目录隔离、Skill id 冲突拒绝和过期文件清理测试通过；S3 构建及 SYSTEM 中实际封装的板级说明核对通过。
 
+- 第九批（P2 的 MCP client）：删除 cap_mcp_client，mcp module 直接使用固定版本 MCP SDK 2.0.2。每次操作拥有 engine/manager/连接，HTTP 与 SSE 响应在接收时限长并参与 VM 原生缓冲预算，保留完整结构化结果及 isError 错误详情；初始化协议协商、会话头、远端 JSON-RPC 错误和 allowlist 明确处理。SDK 16 位长度接口限制响应为 65,535 字节，超限显式失败；不自动重试，不把大结果引用误称为绕过 SDK 限制。
+- 第九批验证：真实 MCP SDK + Lua 32 位 ABI + runtime 的 ASan/UBSan 测试通过，覆盖 JSON/SSE/握手、40 KiB 结果、远端失败、响应/头部限长、坏 id/协议、取消/超时、并发 busy、连接释放；S3 单独启用 MCP client 的完整构建通过。mDNS 的旧全局配置将在服务端迁移时改为共享的宿主对象；网络取消仍以 SDK 事件或本次 socket timeout 为检查点。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

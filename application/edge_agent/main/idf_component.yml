@@ -79,3 +79,8 @@ dependencies:
 
   lua_module_scheduler:
     path: ../../../components/lua_modules/lua_module_scheduler
+
+  lua_module_mcp:
+    rules:
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_MCP} == True
+    path: ../../../components/lua_modules/lua_module_mcp
