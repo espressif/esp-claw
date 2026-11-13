@@ -269,9 +269,8 @@ the sink must not reenter it. Cancellation/deadline checks surround output and
 block processing, and deletion wipes the copied key/context and buffered data.
 
 Key decoding accepts exact 32-byte hex or canonical Base64 of 16 raw bytes /
-32 hex bytes, without treating decoded hex as a NUL-terminated string. The old
-WeChat adapter temporarily uses a whole-buffer sink; streaming network and file
-sinks follow in the native backend migration.
+32 hex bytes, without treating decoded hex as a NUL-terminated string. Native upload/download owners now bind the cipher to HTTP and atomic file
+sinks; the legacy backend no longer keeps whole plaintext/ciphertext media buffers.
 
 `test_host/run_wechat_cipher_tests.py` checks production chunking, padding, bounds,
 key decoding, cancellation, allocation/crypto/sink failures under ASan/UBSan. The
@@ -300,8 +299,7 @@ write chunks, read calls and sink calls check cancellation/deadlines.
 The transitional WeChat backend now uses this transport and bounded JSON parsing.
 It rejects empty JSON API replies, malformed error-code values, and excessive
 server long-poll timeouts, and no longer logs signed URLs or complete error bodies.
-Its inbound binary adapter still collects whole media until the download/file
-pipeline is connected; outbound uploads now use the native file owner below. QR lifecycle synchronization remains part of the native backend work.
+Both media directions now use the native file/cipher owners below. QR lifecycle synchronization remains part of the native backend work.
 
 `test_host/run_wechat_http_tests.py` uses production HTTP state/controls and SDK
 doubles under ASan/UBSan. It checks partial writes, prefetched response bytes,
@@ -337,3 +335,34 @@ reads/writes, allocation and read failures, nonregular/oversized files, file
 mutation, cancellation/deadlines and response validation. The fixture verifies
 descriptor cleanup and a largest individual native allocation below 8 KiB even
 with a nonempty CDN response. This is not a real WeChat or device-AES test.
+
+## WeChat file download
+
+Downloads feed bounded HTTP chunks through optional decryption into an exclusive
+DATA temporary file. Only a complete HTTP response and successful cipher finish
+allow flush/fsync/close/rename. Plaintext defaults to 2 MiB, with a 16 MiB maximum;
+the wire allowance separately includes one AES padding block. Empty wire data,
+bad padding, limits, cancellation and write failures preserve the old destination
+and remove the owned temporary file. A transport failure may try one supplied
+fallback URL under the same 30-second deadline; file/cipher/limit failures do not
+retry. Neither direction holds complete plaintext or ciphertext in memory.
+
+The common `save_stream` helper owns the staging file and gives a synchronous
+producer a borrowed writer. Writer errors remain sticky even if the producer
+ignores them. The existing buffer-save helper uses the same path. Producers must
+not retain or concurrently call the writer after returning.
+
+WeChat attachment paths include the message item ordinal; separate attachments
+from one message no longer overwrite each other. Metadata keeps the original
+message ID, uses wall-clock timestamps and is published only after file commit.
+Malformed keys fail explicitly. The adapter admits at most 16 media items per
+message and stops processing on the first attachment failure.
+
+`test_host/run_wechat_download_tests.py` covers actual files, writer, HTTP owner,
+cipher and SDK Base64 under ASan/UBSan with SDK/OpenSSL doubles: unaligned chunks,
+empty plaintext, block boundaries, approximately 200 KiB encrypted and plain
+files, bad padding, truncation, incomplete/status errors, fallback, one shared
+deadline, cancellation, allocation/AES failures and path/size limits. It verifies
+old-file preservation, temporary cleanup and largest individual native allocation
+below 8 KiB. The common attachment suite separately covers filesystem failure and
+atomic replacement behavior. Real provider/device behavior remains unverified.

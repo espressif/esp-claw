@@ -2,6 +2,7 @@
 #pragma once
 #include "claw_im_gateway.h"
 #include "esp_http_client.h"
+#define CLAW_IM_WECHAT_HTTP_URL_BYTES 2048
 #define CLAW_IM_WECHAT_HTTP_JSON_BYTES (128 * 1024)
 #define CLAW_IM_WECHAT_HTTP_MAX_BYTES (16 * 1024 * 1024 + 16)
 #define CLAW_IM_WECHAT_HTTP_PARAM_BYTES 2048

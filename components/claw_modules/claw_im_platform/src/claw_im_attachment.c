@@ -366,6 +366,53 @@ esp_err_t claw_im_attachment_download(const claw_im_attachment_download_config_t
     free(t);
     return err;
 }
+static esp_err_t stream_write(const unsigned char *bytes, size_t size, void *ctx)
+{
+    transfer_t *t = ctx;
+    if (check(t) != ESP_OK)
+        return t->error;
+    if ((!bytes && size) || size > t->limit - t->bytes)
+        return t->error = !bytes && size ? ESP_ERR_INVALID_ARG : ESP_ERR_INVALID_SIZE;
+    while (size) {
+        if (check(t) != ESP_OK)
+            return t->error;
+        size_t chunk = size > ATTACHMENT_WRITE_BYTES ? ATTACHMENT_WRITE_BYTES : size;
+        if (fwrite(bytes, 1, chunk, t->file) != chunk)
+            return t->error = ESP_FAIL;
+        t->bytes += chunk;
+        bytes += chunk;
+        size -= chunk;
+    }
+    return check(t);
+}
+esp_err_t claw_im_attachment_save_stream(const claw_im_attachment_stream_config_t *c, size_t *size_bytes)
+{
+    if (size_bytes)
+        *size_bytes = 0;
+    if (!c || !c->produce || c->max_bytes > CLAW_IM_ATTACHMENT_MAX_BYTES)
+        return ESP_ERR_INVALID_ARG;
+    transfer_t *t = calloc(1, sizeof(*t));
+    if (!t)
+        return ESP_ERR_NO_MEM;
+    t->limit = c->max_bytes ? c->max_bytes : CLAW_IM_ATTACHMENT_MAX_BYTES;
+    esp_err_t err = begin(t, c->path, c->control);
+    if (err == ESP_OK)
+        err = c->produce(stream_write, t, c->ctx);
+    err = finish(t, c->path, err);
+    if (err == ESP_OK && size_bytes)
+        *size_bytes = t->bytes;
+    free(t);
+    return err;
+}
+typedef struct {
+    const unsigned char *bytes;
+    size_t size;
+} buffer_producer_t;
+static esp_err_t produce_buffer(claw_im_attachment_write_fn write, void *write_ctx, void *ctx)
+{
+    const buffer_producer_t *buffer = ctx;
+    return write(buffer->bytes, buffer->size, write_ctx);
+}
 esp_err_t claw_im_attachment_save_buffer_to_file(const char *path, const unsigned char *bytes, size_t size,
                                                  const claw_im_gateway_control_t *control)
 {
@@ -373,22 +420,11 @@ esp_err_t claw_im_attachment_save_buffer_to_file(const char *path, const unsigne
         return ESP_ERR_INVALID_ARG;
     if (size > CLAW_IM_ATTACHMENT_MAX_BYTES)
         return ESP_ERR_INVALID_SIZE;
-    transfer_t *t = calloc(1, sizeof(*t));
-    if (!t)
-        return ESP_ERR_NO_MEM;
-    esp_err_t err = begin(t, path, control);
-    for (size_t offset = 0; err == ESP_OK && offset < size;) {
-        size_t chunk = size - offset;
-        if (chunk > ATTACHMENT_WRITE_BYTES)
-            chunk = ATTACHMENT_WRITE_BYTES;
-        err = check(t);
-        if (err == ESP_OK && fwrite(bytes + offset, 1, chunk, t->file) != chunk)
-            err = ESP_FAIL;
-        offset += chunk;
-    }
-    err = finish(t, path, err);
-    free(t);
-    return err;
+    buffer_producer_t buffer = {.bytes = bytes, .size = size};
+    return claw_im_attachment_save_stream(
+        &(claw_im_attachment_stream_config_t){
+            .path = path, .control = control, .produce = produce_buffer, .ctx = &buffer},
+        NULL);
 }
 static bool add_text(cJSON *json, const char *key, const char *text, size_t *budget, esp_err_t *error)
 {

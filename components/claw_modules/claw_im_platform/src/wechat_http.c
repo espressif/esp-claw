@@ -6,7 +6,6 @@
 #include <string.h>
 #include <strings.h>
 #define WECHAT_HTTP_HEADER_BYTES 8192
-#define WECHAT_HTTP_URL_BYTES 2048
 #define WECHAT_HTTP_IO_BYTES 2048
 #define WECHAT_HTTP_SOCKET_MS 2000
 #define WECHAT_HTTP_REQUEST_MS 30000
@@ -157,7 +156,7 @@ esp_err_t claw_im_wechat_http_create(const claw_im_wechat_http_config_t *c, claw
     if (!out)
         return ESP_ERR_INVALID_ARG;
     *out = NULL;
-    if (!c || !c->url || strnlen(c->url, WECHAT_HTTP_URL_BYTES) == WECHAT_HTTP_URL_BYTES ||
+    if (!c || !c->url || strnlen(c->url, CLAW_IM_WECHAT_HTTP_URL_BYTES) == CLAW_IM_WECHAT_HTTP_URL_BYTES ||
         strncmp(c->url, "https://", 8) || !claw_http_url_allowed(c->url, "*") ||
         (c->method != HTTP_METHOD_GET && c->method != HTTP_METHOD_POST) ||
         c->max_response_bytes > CLAW_IM_WECHAT_HTTP_MAX_BYTES || c->timeout_ms > CLAW_IM_WECHAT_HTTP_MAX_TIMEOUT_MS)

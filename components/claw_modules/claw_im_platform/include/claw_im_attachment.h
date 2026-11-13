@@ -21,6 +21,18 @@ typedef struct {
     size_t size_bytes;
     int64_t saved_at_ms;
 } claw_im_attachment_payload_config_t;
+typedef esp_err_t (*claw_im_attachment_write_fn)(const unsigned char *bytes, size_t size, void *ctx);
+// Producer must call the supplied writer synchronously and never retain it. Any writer/producer error
+// discards the temporary file, even if the producer accidentally ignores a writer error.
+typedef esp_err_t (*claw_im_attachment_produce_fn)(claw_im_attachment_write_fn write, void *write_ctx, void *ctx);
+typedef struct {
+    const char *path;
+    size_t max_bytes; // 0 => 16 MiB. Applies to committed plaintext, independently of wire encoding.
+    const claw_im_gateway_control_t *control;
+    claw_im_attachment_produce_fn produce;
+    void *ctx;
+} claw_im_attachment_stream_config_t;
+esp_err_t claw_im_attachment_save_stream(const claw_im_attachment_stream_config_t *config, size_t *size_bytes);
 void claw_im_attachment_guess_extension(const char *url, const char *filename, const char *mime,
                                         char out[CLAW_IM_ATTACHMENT_EXT_BYTES]);
 const char *claw_im_attachment_normalize_url(const char *url, char *out, size_t size);
