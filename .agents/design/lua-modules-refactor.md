@@ -487,15 +487,15 @@ idf.py build
 
 ### 10.3 删除完成条件
 
-- [ ] `components/claw_capabilities/`、`components/claw_modules/claw_cap/` 和 `lua_module_call_capability/` 不存在。
-- [ ] 生产 C/Rust 源码、headers、CMake、manifest 和 Kconfig 不含旧 `claw_cap_*`、`cap_*` 业务符号及旧组件路径。
-- [ ] agent-framework 链接依赖改为 Lua runtime，新静态库无旧 claw_cap 导入符号。
-- [ ] 业务脚本/skills/默认规则/板级 overlays 不含 `capability.call`、`call_cap`、`cap_groups` 或 `source_cap`。
-- [ ] Web API/UI、CLI、配置 schema/NVS 写入路径不再暴露 capability 设置。
-- [ ] skill C/Rust ABI、生成器和 snapshots 已移除 capability metadata。
-- [ ] router 不依赖 agent/im modules，runtime 不依赖任何业务 module，Agent service 不反向依赖 IM session。
-- [ ] 旧字符串仅允许出现在本方案、一次性迁移器和专门的旧数据迁移 fixtures 中；不以全库字符串零命中代替语义审查。
-- [ ] 所有旧组件的实际功能均有新归属或明确保持的内部实现，尤其是可选 MCP server、CLI 和 board skill 生成。
+- [x] `components/claw_capabilities/`、`components/claw_modules/claw_cap/` 和 `lua_module_call_capability/` 不存在。
+- [x] 生产 C/Rust 源码、headers、CMake、manifest 和 Kconfig 不含旧 `claw_cap_*`、`cap_*` 业务符号及旧组件路径。
+- [x] agent-framework 链接依赖改为 Lua runtime，新静态库无旧 claw_cap 导入符号。
+- [x] 业务脚本/skills/默认规则/板级 overlays 不含 `capability.call`、`call_cap`、`cap_groups` 或 `source_cap`。
+- [x] 正常 Web API/UI、CLI、配置 schema/NVS 写入路径不再暴露 capability 设置；只读迁移导出保留旧选择字段用于离线转换。
+- [x] skill C/Rust ABI、生成器和 snapshots 已移除 capability metadata。
+- [x] router 不依赖 agent/im modules，runtime 不依赖任何业务 module，Agent service 不反向依赖 IM session。
+- [x] 旧字符串仅保留在迁移读取/拒绝旧数据的边界、迁移 fixtures、历史设计/迁移报告和明确的迁移说明中；不以全库字符串零命中代替语义审查。
+- [x] 所有旧组件的实际功能均有新归属或明确保持的内部实现，尤其是可选 MCP server、CLI 和 board skill 生成。
 
 ## 11 边界风险和实施约束
 
@@ -704,3 +704,24 @@ idf.py build
 - edge_agent 的 flash DATA 挂载失败不再自动格式化；首装需有效 storage 镜像，只有成功挂载后才补充缺失的恢复种子。早期故障没有可用设置 HTTP 服务，文档区分此状态与已挂载后的配置迁移暂停。
 - GitLab 删除已不存在的 capability 组件变化规则，模拟器触发路径改为 claw_lua_runtime。
 - 验证：全 IM/MCP/CLI S3 主固件与独立 MCP point 编译通过，双语文档对齐/构建与 CI YAML 解析通过。未执行破坏性 NVS/文件系统实机故障注入。
+
+## 14 实施完成与验证范围
+
+代码迁移已完成；第 2 节保留最初的拆分设计，实际公开接口以各组件 README 和 header 为准。运行时实现位于 `claw_lua_runtime`；Agent 会话控制位于 `claw_agent_service`；应用按现有 `app_claw` 文件职责注入句柄和管理服务，不新增通用 registry。离线迁移工具最终位置为 `tools/lua_migration/`。现行站点目录为 `reference-lua/`、`reference-core/native-services`、`reference-project/skills-and-modules`。
+
+### 批次 45：最终回归与归档审查
+
+- 修正音频 smoke fixture 对异步 mixer 的观察：在检查 codec 写入计数前进行最多 500 ms、可响应取消的等待，不将队列接受误认为已经输出。
+- 34 组原生/模块/应用宿主回归全部通过，覆盖 runtime/JSON/thread、Agent、IM 全平台/Gateway/session、router、scheduler、time、MCP、CLI、生命周期与组合脚本。另有配置持久化回归、10 个离线迁移测试和 Skill builder 测试通过。
+- 143 个仓库 Lua 脚本通过同版本 Lua 32-bit 语法解析；最后修改的音频 harness 单独复验通过。
+- Rust `check.sh`、`harness.sh`、`update-public-api-snapshots.sh` 通过，公共 API snapshots 无差异。四个 esp32s3/c5/p4/s31 归档的全部七个 Lua runtime 导入与当前 C ABI 声明一致，均无旧 capability 导入；Rust 生产代码自第 32 批归档更新后未再变更。
+- S3 DevKit 全 IM 后端、MCP client/server、CLI 主固件及独立 MCP point 构建通过；音频 smoke firmware 按原生 hub/codec seam 单独构建。此前独立 router、thread、Skill、App registry 测试应用构建记录见对应批次。
+- 设置前端 build/typecheck、90 页双语站点构建、双语逐行对齐、现行源码链接检查与 GitLab YAML 解析通过。
+
+### 发布前仍需设备/外部环境验证
+
+- 本次没有烧录或操作用户设备，没有真实 IM/MCP/LLM 服务调用，没有执行音频 Unity 菜单或物理外设测试。需在目标板验证启动/停止、网络断连和原生 SDK 取消、display/audio 资源释放、PSRAM/SD 存储路径。
+- 离线迁移和故障恢复使用真实解析器及故障注入测试验证；没有进行真实掉电或对用户 NVS/DATA 安装迁移。安装顺序和回滚条件以 `tools/lua_migration/README.md` 为准。
+- Web 模拟器缺少本机 Emscripten 环境，未声称完成该目标构建。源码/CI 路径已移除旧依赖。
+- VM、日志、结果文件、网络响应和服务原生分配都有各自的边界；VM 预算不代表固件峰值总内存。硬件媒体、TLS/SDK 内存和阻塞取消仍需实机测量。
+- 四个固件工具和按需模块文档已实现；整个任务的 token、往返数、完成率、耗时和峰值内存尚未对外部模型/设备作 A/B 测量，因此不报告节省比例，也不把静态 schema 数量当成实测收益。

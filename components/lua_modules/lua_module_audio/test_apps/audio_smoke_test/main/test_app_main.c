@@ -40,6 +40,7 @@
 #define TEST_MOCK_RATE             48000
 #define TEST_MOCK_CHANNELS         2
 #define TEST_MOCK_BITS             16
+#define TEST_OUTPUT_WAIT_MS        500
 
 static const char *TEST_TAG = "audio_test_app";
 static wl_handle_t s_wl_handle = WL_INVALID_HANDLE;
@@ -415,11 +416,26 @@ static int lua_audio_test_stats(lua_State *L)
     return 1;
 }
 
+static int lua_audio_test_wait_output(lua_State *L)
+{
+    lua_Integer minimum = luaL_checkinteger(L, 1);
+    luaL_argcheck(L, minimum > 0, 1, "expected positive byte count");
+    TickType_t start = xTaskGetTickCount();
+    while (atomic_load(&s_output_codec.data.write_bytes) < (uint32_t)minimum &&
+           xTaskGetTickCount() - start < pdMS_TO_TICKS(TEST_OUTPUT_WAIT_MS) &&
+           !claw_lua_runtime_stop_requested(L)) {
+        vTaskDelay(1);
+    }
+    lua_pushboolean(L, atomic_load(&s_output_codec.data.write_bytes) >= (uint32_t)minimum);
+    return 1;
+}
+
 static int luaopen_audio_test(lua_State *L)
 {
     static const luaL_Reg funcs[] = {
         {"reset_stats",  lua_audio_test_reset_stats},
         {"stats",        lua_audio_test_stats},
+        {"wait_output",  lua_audio_test_wait_output},
         {NULL, NULL},
     };
 
