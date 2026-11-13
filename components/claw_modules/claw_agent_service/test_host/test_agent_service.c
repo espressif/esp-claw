@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "app_agent_service.h"
+#include "app_cli_mailbox.h"
 #include "app_im_session.h"
 #include "lua_module_agent.h"
 #include "claw_lua_value.h"
@@ -508,6 +509,50 @@ static void test_nonblocking_resolver(void)
     assert(claw_agent_session_delete(probe.id) == ESP_OK);
 }
 
+static bool console_observer(const claw_agent_service_event_t *view, void *ctx, esp_err_t *error)
+{
+    return app_cli_mailbox_observe(ctx, view, error);
+}
+static void check_console_mailbox_limits(app_cli_mailbox_handle_t mailbox)
+{
+    for (uint32_t i = 1; i <= 32; ++i)
+        assert(app_cli_mailbox_track(mailbox, i) == ESP_OK);
+    assert(app_cli_mailbox_track(mailbox, 33) == ESP_ERR_NO_MEM);
+    for (uint32_t i = 2; i <= 32; ++i)
+        app_cli_mailbox_forget(mailbox, i);
+    assert(app_cli_mailbox_prepare_open(mailbox, 1) == ESP_OK);
+    app_cli_mailbox_open_failed(mailbox, 1);
+    assert(app_cli_mailbox_prepare_open(mailbox, 1) == ESP_OK);
+    claw_agent_event_t raw = {.kind = CLAW_AGENT_EVENT_KIND_OUTPUT_END};
+    char *large = malloc(128 * 1024);
+    assert(large);
+    memset(large, 'x', 128 * 1024 - 1);
+    large[128 * 1024 - 1] = 0;
+    claw_agent_service_event_t view = {
+        .kind = CLAW_AGENT_SERVICE_STREAM, .session_id = 1, .event = &raw, .text = large, .turn_id = 3};
+    esp_err_t error = ESP_OK;
+    assert(app_cli_mailbox_observe(mailbox, &view, &error) && error == ESP_OK);
+    // Copy survives producer mutation/free; budget failure is explicit and sticky.
+    large[0] = 'y';
+    view.text = "overflow";
+    assert(app_cli_mailbox_observe(mailbox, &view, &error) && error == ESP_ERR_INVALID_SIZE);
+    free(large);
+    app_cli_event_t result = {0};
+    assert(app_cli_mailbox_receive(mailbox, 1, 0, &result) == ESP_ERR_INVALID_SIZE && !result.text);
+    assert(app_cli_mailbox_wait_closed(mailbox, 1, 1) == ESP_ERR_TIMEOUT);
+    raw.kind = CLAW_AGENT_EVENT_KIND_CLOSED;
+    assert(app_cli_mailbox_observe(mailbox, &view, &error));
+    assert(app_cli_mailbox_wait_closed(mailbox, 1, 0) == ESP_OK);
+    assert(app_cli_mailbox_prepare_open(mailbox, 1) == ESP_OK);
+    raw.kind = CLAW_AGENT_EVENT_KIND_TOOL_CALL;
+    raw.data.tool_call.name = "tool";
+    for (unsigned i = 0; i < 16; ++i)
+        assert(app_cli_mailbox_observe(mailbox, &view, &error) && error == ESP_OK);
+    assert(app_cli_mailbox_observe(mailbox, &view, &error) && error == ESP_ERR_NO_MEM);
+    assert(app_cli_mailbox_receive(mailbox, 1, 0, &result) == ESP_ERR_NO_MEM);
+    app_cli_mailbox_forget(mailbox, 1);
+    assert(!app_cli_mailbox_observe(mailbox, &view, &error));
+}
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -729,7 +774,11 @@ int main(int argc, char **argv)
     assert(claw_agent_session_receive(external, &closed, 0) == ESP_OK);
     claw_agent_event_free(&closed);
 
-    assert(app_agent_service_create() == ESP_OK);
+    app_cli_mailbox_handle_t mailbox;
+    assert(app_cli_mailbox_create(&mailbox) == ESP_OK);
+    check_console_mailbox_limits(mailbox);
+    assert(app_agent_service_create(
+               &(app_agent_service_config_t){.observer = console_observer, .observer_ctx = mailbox}) == ESP_OK);
     service = app_agent_service_get();
     id = new_session(&host);
     assert(claw_agent_service_session_submit(service, &a, id, "hello") == ESP_OK);
@@ -755,8 +804,64 @@ int main(int argc, char **argv)
     assert(claw_agent_service_session_delete(service, &host, id) == ESP_OK);
     wait_counter(&bridge_closed, 1);
     assert(atomic_load(&bridge_deleted) == 1);
+    // CLI is another observer, never a second receiver of the Rust stream.
+    const claw_execution_context_t console = {.source = CLAW_EXECUTION_CONSOLE, .principal = "console"};
+    uint32_t cli_id;
+    assert(claw_agent_service_session_create(service, &console, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, &cli_id) ==
+           ESP_OK);
+    assert(app_cli_mailbox_track(mailbox, cli_id) == ESP_OK);
+    assert(app_cli_mailbox_prepare_open(mailbox, cli_id) == ESP_OK);
+    assert(claw_agent_service_session_open(service, &console, cli_id) == ESP_OK);
+    assert(claw_agent_service_session_submit(service, &console, cli_id, "cli prompt") == ESP_OK);
+    char *full = malloc(32769);
+    assert(full);
+    memset(full, 'z', 32768);
+    full[32768] = 0;
+    complete(cli_id, 42, full);
+    free(full);
+    app_cli_event_t copied = {0};
+    assert(app_cli_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK &&
+           copied.kind == CLAW_AGENT_EVENT_KIND_TURN_STARTED && copied.turn_id == 42);
+    app_cli_event_free(&copied);
+    assert(app_cli_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK &&
+           copied.kind == CLAW_AGENT_EVENT_KIND_OUTPUT_END && copied.turn_id == 42);
+    assert(strlen(copied.text) == 32768 && copied.text[0] == 'z' && copied.text[32767] == 'z');
+    app_cli_event_free(&copied);
+    assert(app_cli_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK &&
+           copied.kind == CLAW_AGENT_EVENT_KIND_TURN_ENDED);
+    app_cli_event_free(&copied);
+    claw_agent_reply_route_t *console_route = calloc(1, sizeof(*console_route));
+    assert(console_route);
+    assert(claw_agent_service_get_route(service, cli_id, 42, console_route) == ESP_OK && !console_route->channel[0]);
+    free(console_route);
+    assert(atomic_load(&bridge_outputs) == 1); // CLI output never sent through IM/router.
+    assert(claw_agent_service_session_submit(service, &console, cli_id, "approve") == ESP_OK);
+    emit(cli_id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 43, NULL);
+    emit(cli_id, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 123, NULL);
+    assert(app_cli_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK && copied.turn_id == 43);
+    app_cli_event_free(&copied);
+    assert(app_cli_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK && copied.request_id == 123 &&
+           copied.turn_id == 43);
+    assert(strstr(copied.text, "need access") && strstr(copied.text, "Arguments:"));
+    app_cli_event_free(&copied);
+    err = ESP_ERR_INVALID_STATE;
+    for (unsigned i = 0; i < 100 && err == ESP_ERR_INVALID_STATE; ++i) {
+        err = claw_agent_service_session_respond(service, &console, cli_id, 123, "yes");
+        usleep(1000);
+    }
+    assert(err == ESP_OK && atomic_load(&bridge_requests) == 2);
+    atomic_store(&hold_close, true);
+    assert(claw_agent_service_session_close(service, &console, cli_id) == ESP_OK);
+    assert(app_cli_mailbox_wait_closed(mailbox, cli_id, 10) == ESP_ERR_TIMEOUT &&
+           app_cli_mailbox_owns(mailbox, cli_id));
+    atomic_store(&hold_close, false);
+    emit(cli_id, CLAW_AGENT_EVENT_KIND_CLOSED, 0, NULL);
+    assert(app_cli_mailbox_wait_closed(mailbox, cli_id, 3000) == ESP_OK);
+    assert(claw_agent_service_session_delete(service, &console, cli_id) == ESP_OK);
+    app_cli_mailbox_forget(mailbox, cli_id);
     assert(app_agent_service_stop(3000) == ESP_OK);
     assert(app_agent_service_delete() == ESP_OK);
+    app_cli_mailbox_delete(mailbox);
     assert(atomic_load(&allocated) == atomic_load(&frees));
     free(data);
     free(system);

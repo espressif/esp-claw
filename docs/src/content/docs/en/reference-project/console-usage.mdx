@@ -18,26 +18,31 @@ Connect the board over USB, use `idf.py monitor`, `minicom`, or the [web flasher
 
 ### Switch session
 
-Each `session` uses its own history file (see [Memory](@lang/reference-project/memory)). Long-term memory data is managed in the shared `memory/` directory.
+The console creates ephemeral sessions. `session new` creates and selects one; numeric IDs can only select sessions created by this console. Switching closes the previous stream; these sessions are not restored after reboot.
 
 ```sh
-session demo
+session new
+session <numeric_id>
 session
 ```
 
 ### Chat with the LLM
 
-`ask` starts a multi-turn chat with history. Add `--once` for a single turn that does not use session history.
+`ask` starts a multi-turn chat with history. `ask_once` creates a separate single-turn ephemeral session and closes and deletes it afterward.
 
 ```sh
 ask list what you can do for me
-ask --once one-off question, do not use history
+ask_once one-off question, do not use history
 ```
 
 <Aside type="tip">
-  If the LLM was not fully configured at boot (missing key / model / backend_type), `claw_core` never starts and `ask` fails.
+  Without a valid linked LLM configuration, `ask` fails. If format migration pauses the application, finish migration through Web settings first.
   See [Configuration](@lang/reference-project/configuration) for required LLM fields.
 </Aside>
+
+The console receives complete output through the native Agent service, labels session/turn IDs and identifies background output. Use `respond <answer>` for pending approval; an unfinished foreground turn blocks another `ask`, and switching sessions closes it. `ask_once` cancels and closes on approval requests without leaving one pending.
+
+At most 32 console sessions are retained, with 16 copied events and 128 KiB shared storage; the Agent service defaults to a 32 KiB complete-output limit. Overflow or timeout reports failure and requests cancellation instead of truncating to success; close timeouts retain sessions, and prior effects are not undone. Serial printing does not occupy the Agent stream consumer.
 
 ## Lua Commands
 

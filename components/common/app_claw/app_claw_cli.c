@@ -5,6 +5,9 @@
  */
 #include "app_im_gateway.h"
 #include "app_claw_cli.h"
+#include "app_agent_service.h"
+#include "app_cli_mailbox.h"
+#include <stdatomic.h>
 #include "app_claw.h"
 #include "claw_hw_registry.h"
 
@@ -34,79 +37,35 @@
 #include "cJSON.h"
 #include "esp_console.h"
 #include "esp_log.h"
-
-static claw_hw_registry_handle_t s_hw_registry;
+#include "esp_timer.h"
+#define CLI_STREAM_CLOSE_MS 5000
+#define CLI_TURN_WAIT_MS 130000
 
 static const char *TAG = "app_claw_cli";
 static const size_t SKILL_OUTPUT_BUF_SIZE = 64 * 1024;
-
-static uint32_t s_current_session_id;
-static uint32_t s_active_turn_id;
-static uint32_t s_pending_input_request_id;
-static uint32_t *s_cli_session_ids;
-static size_t s_cli_session_count;
-static size_t s_cli_session_capacity;
-
-static bool cli_session_is_owned(uint32_t session_id)
+static const claw_execution_context_t cli_context = {.source = CLAW_EXECUTION_CONSOLE, .principal = "console"};
+typedef struct {
+    claw_hw_registry_handle_t hardware;
+    app_cli_mailbox_handle_t mailbox;
+    esp_console_repl_t *repl;
+    uint32_t current_session, active_turn, pending_request;
+    bool turn_pending;
+} cli_state_t;
+static _Atomic(cli_state_t *) s_cli;
+bool app_claw_cli_observe(const claw_agent_service_event_t *event, void *ctx, esp_err_t *error)
 {
-    for (size_t i = 0; i < s_cli_session_count; i++) {
-        if (s_cli_session_ids[i] == session_id) {
-            return true;
-        }
-    }
-    return false;
+    (void)ctx;
+    cli_state_t *cli = atomic_load(&s_cli);
+    return cli && app_cli_mailbox_observe(cli->mailbox, event, error);
 }
-
-static esp_err_t remember_cli_session(uint32_t session_id)
+static bool cli_session_is_owned(uint32_t id)
 {
-    uint32_t *resized;
-    size_t next_capacity;
-
-    if (session_id == 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (cli_session_is_owned(session_id)) {
-        return ESP_OK;
-    }
-    if (s_cli_session_count == s_cli_session_capacity) {
-        next_capacity = s_cli_session_capacity == 0 ? 4 : s_cli_session_capacity * 2;
-        if (next_capacity < s_cli_session_capacity ||
-                next_capacity > SIZE_MAX / sizeof(*s_cli_session_ids)) {
-            return ESP_ERR_NO_MEM;
-        }
-        resized = realloc(s_cli_session_ids, next_capacity * sizeof(*s_cli_session_ids));
-        if (!resized) {
-            return ESP_ERR_NO_MEM;
-        }
-        s_cli_session_ids = resized;
-        s_cli_session_capacity = next_capacity;
-    }
-    s_cli_session_ids[s_cli_session_count++] = session_id;
-    return ESP_OK;
+    return app_cli_mailbox_owns(s_cli->mailbox, id);
 }
-
-static void forget_cli_session(uint32_t session_id)
+static void forget_cli_session(uint32_t id)
 {
-    for (size_t i = 0; i < s_cli_session_count; i++) {
-        if (s_cli_session_ids[i] == session_id) {
-            s_cli_session_ids[i] = s_cli_session_ids[s_cli_session_count - 1];
-            s_cli_session_count--;
-            return;
-        }
-    }
+    app_cli_mailbox_forget(s_cli->mailbox, id);
 }
-
-static ssize_t app_claw_cli_read_blocking(int fd, void *buffer, size_t size)
-{
-    for (;;) {
-        ssize_t ret = read(fd, buffer, size);
-        if (ret >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) {
-            return ret;
-        }
-        vTaskDelay(1);
-    }
-}
-
 
 static char *join_prompt_args(int argc, char **argv)
 {
@@ -172,197 +131,156 @@ typedef enum {
     CLI_TURN_INPUT_PENDING = 2,
 } cli_turn_result_t;
 
-static esp_err_t create_ephemeral_session(uint32_t *out_session_id)
+static esp_err_t open_cli_session(uint32_t id)
 {
-    esp_err_t err;
-
-    if (!out_session_id) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    err = claw_agent_session_create(CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL,
-                                    out_session_id);
-    if (err != ESP_OK) {
+    esp_err_t err = app_cli_mailbox_prepare_open(s_cli->mailbox, id);
+    if (err != ESP_OK)
         return err;
-    }
-    err = claw_agent_session_open(*out_session_id);
-    if (err != ESP_OK) {
-        claw_agent_session_delete(*out_session_id);
-        *out_session_id = 0;
-    }
+    int64_t deadline = esp_timer_get_time() + CLI_STREAM_CLOSE_MS * 1000LL;
+    // CLOSED is observed just before the service retires its stream record.
+    // Retry only a rejected open; an accepted open is never repeated.
+    do {
+        err = claw_agent_service_session_open(app_agent_service_get(), &cli_context, id);
+        if (err != ESP_ERR_INVALID_STATE)
+            break;
+        vTaskDelay(pdMS_TO_TICKS(10) ? pdMS_TO_TICKS(10) : 1);
+    } while (esp_timer_get_time() < deadline);
+    if (err != ESP_OK)
+        app_cli_mailbox_open_failed(s_cli->mailbox, id);
     return err;
 }
-
-static esp_err_t close_session_stream(uint32_t session_id)
-{
-    esp_err_t err;
-
-    if (session_id == 0) {
-        return ESP_OK;
-    }
-    err = claw_agent_session_close(session_id);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    for (int i = 0; i < 20; i++) {
-        claw_agent_event_t event = {0};
-
-        err = claw_agent_session_receive(session_id, &event, 250);
-        if (err == ESP_ERR_TIMEOUT) {
-            continue;
-        }
-        if (err != ESP_OK) {
-            return err;
-        }
-        bool closed = event.kind == CLAW_AGENT_EVENT_KIND_CLOSED;
-        claw_agent_event_free(&event);
-        if (closed) {
-            return ESP_OK;
-        }
-    }
-    return ESP_ERR_TIMEOUT;
-}
-
 static esp_err_t create_cli_session(uint32_t *out_session_id)
 {
-    esp_err_t err = create_ephemeral_session(out_session_id);
-
-    if (err != ESP_OK) {
+    *out_session_id = 0;
+    esp_err_t err = claw_agent_service_session_create(app_agent_service_get(), &cli_context,
+                                                      CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, out_session_id);
+    if (err != ESP_OK)
         return err;
-    }
-    err = remember_cli_session(*out_session_id);
+    // Track BEFORE opening: the service may emit immediately on another task.
+    err = app_cli_mailbox_track(s_cli->mailbox, *out_session_id);
+    if (err == ESP_OK)
+        err = open_cli_session(*out_session_id);
     if (err != ESP_OK) {
-        close_session_stream(*out_session_id);
-        claw_agent_session_delete(*out_session_id);
+        esp_err_t removed = claw_agent_service_session_delete(app_agent_service_get(), &cli_context, *out_session_id);
+        if (removed == ESP_OK)
+            forget_cli_session(*out_session_id);
+        else
+            printf("Session cleanup failed; retained id=%" PRIu32 ": %s\n", *out_session_id, esp_err_to_name(removed));
         *out_session_id = 0;
     }
     return err;
+}
+static esp_err_t close_session_stream(uint32_t id)
+{
+    if (!id)
+        return ESP_OK;
+    esp_err_t err = app_cli_mailbox_wait_closed(s_cli->mailbox, id, 0);
+    if (err == ESP_OK)
+        return ESP_OK;
+    err = claw_agent_service_session_close(app_agent_service_get(), &cli_context, id);
+    // A previous close may still be draining after its wait timed out.
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
+        return err;
+    return app_cli_mailbox_wait_closed(s_cli->mailbox, id, CLI_STREAM_CLOSE_MS);
 }
 
 static esp_err_t ensure_current_session(void)
 {
     esp_err_t err;
 
-    if (s_current_session_id != 0) {
+    if (s_cli->current_session != 0) {
         return ESP_OK;
     }
-    err = create_cli_session(&s_current_session_id);
+    err = create_cli_session(&s_cli->current_session);
     if (err == ESP_OK) {
-        printf("Created ephemeral session %" PRIu32 "\n", s_current_session_id);
+        printf("Created ephemeral session %" PRIu32 "\n", s_cli->current_session);
     }
     return err;
 }
 
 static cli_turn_result_t receive_and_print(uint32_t session_id, bool track_input)
 {
-    uint32_t target_turn_id = track_input ? s_active_turn_id : 0;
-    bool output_open = false;
+    uint32_t target_turn_id = track_input ? s_cli->active_turn : 0;
     bool saw_error = false;
-
-    while (true) {
-        claw_agent_event_t event = {0};
-        esp_err_t err = claw_agent_session_receive(session_id, &event, 130000);
-
+    for (;;) {
+        app_cli_event_t event = {0};
+        esp_err_t err = app_cli_mailbox_receive(s_cli->mailbox, session_id, CLI_TURN_WAIT_MS, &event);
         if (err != ESP_OK) {
-            printf("receive failed: %s\n", esp_err_to_name(err));
+            printf("Console result unavailable (%s); requesting cancellation; effects may have occurred\n",
+                   esp_err_to_name(err));
+            (void)claw_agent_service_session_cancel(app_agent_service_get(), &cli_context, session_id);
             return CLI_TURN_FAILED;
         }
-
+        if (event.kind == CLAW_AGENT_EVENT_KIND_TURN_STARTED && event.origin == CLAW_AGENT_TURN_ORIGIN_USER &&
+            !target_turn_id) {
+            target_turn_id = event.turn_id;
+            if (track_input)
+                s_cli->active_turn = target_turn_id;
+        }
+        bool current = target_turn_id && event.turn_id == target_turn_id;
         switch (event.kind) {
-        case CLAW_AGENT_EVENT_KIND_TURN_STARTED:
-            if (event.data.turn_started.origin == CLAW_AGENT_TURN_ORIGIN_USER &&
-                    target_turn_id == 0) {
-                target_turn_id = event.data.turn_started.turn_id;
-                if (track_input) {
-                    s_active_turn_id = target_turn_id;
-                }
-            }
-            break;
-        case CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA:
-            if (!output_open) {
-                printf("\nassistant> ");
-                output_open = true;
-            }
-            printf("%s", event.data.text_delta.text ? event.data.text_delta.text : "");
-            fflush(stdout);
-            break;
         case CLAW_AGENT_EVENT_KIND_OUTPUT_END:
-            if (output_open) {
-                printf("\n");
-                output_open = false;
-            }
+            printf("\nassistant [session=%" PRIu32 " turn=%" PRIu32 "%s]> %s\n", session_id, event.turn_id,
+                   current ? "" : " background", event.text ? event.text : "");
             break;
         case CLAW_AGENT_EVENT_KIND_TOOL_CALL:
-            if (output_open) {
-                printf("\n");
-                output_open = false;
-            }
-            printf("[tool] %s\n",
-                   event.data.tool_call.name ? event.data.tool_call.name : "unknown");
+            printf("[tool turn=%" PRIu32 "] %s\n", event.turn_id, event.text ? event.text : "unknown");
             break;
         case CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED:
-            if (output_open) {
-                printf("\n");
-                output_open = false;
+            printf("input requested id=%" PRIu32 " turn=%" PRIu32 ": %s\n", event.request_id, event.turn_id,
+                   event.text ? event.text : "");
+            if (current) {
+                if (track_input) {
+                    s_cli->pending_request = event.request_id;
+                    printf("Use: respond <answer>\n");
+                }
+                app_cli_event_free(&event);
+                return CLI_TURN_INPUT_PENDING;
             }
-            printf("input requested id=%" PRIu32 ": %s\n",
-                   event.data.input_requested.request_id,
-                   event.data.input_requested.reason ? event.data.input_requested.reason : "");
-            if (track_input) {
-                s_pending_input_request_id = event.data.input_requested.request_id;
-                printf("Use: respond <answer>\n");
-            }
-            claw_agent_event_free(&event);
-            return CLI_TURN_INPUT_PENDING;
+            break;
         case CLAW_AGENT_EVENT_KIND_ERROR:
-            if (output_open) {
-                printf("\n");
-                output_open = false;
-            }
-            printf("error> %s\n", event.data.error.message ? event.data.error.message : "unknown");
-            saw_error = true;
+            printf("error [turn=%" PRIu32 "]> %s\n", event.turn_id, event.text ? event.text : "unknown");
+            if (current)
+                saw_error = true;
             break;
         case CLAW_AGENT_EVENT_KIND_TURN_ENDED:
-            if (target_turn_id != 0 && event.data.turn_ended.turn_id == target_turn_id) {
-                if (output_open) {
-                    printf("\n");
-                }
+            if (current) {
                 if (track_input) {
-                    s_active_turn_id = 0;
-                    s_pending_input_request_id = 0;
+                    s_cli->active_turn = 0;
+                    s_cli->pending_request = 0;
+                    s_cli->turn_pending = false;
                 }
-                claw_agent_event_free(&event);
+                app_cli_event_free(&event);
                 return saw_error ? CLI_TURN_FAILED : CLI_TURN_DONE;
             }
             break;
         case CLAW_AGENT_EVENT_KIND_CLOSED:
-            if (track_input && s_current_session_id == session_id) {
-                s_current_session_id = 0;
-                s_active_turn_id = 0;
-                s_pending_input_request_id = 0;
+            if (track_input && s_cli->current_session == session_id) {
+                s_cli->current_session = s_cli->active_turn = s_cli->pending_request = 0;
+                s_cli->turn_pending = false;
             }
-            claw_agent_event_free(&event);
+            app_cli_event_free(&event);
             printf("session closed\n");
             return CLI_TURN_FAILED;
         default:
             break;
         }
-        claw_agent_event_free(&event);
+        app_cli_event_free(&event);
     }
 }
 
-static cli_turn_result_t submit_and_print(const char *prompt,
-                                          uint32_t session_id,
-                                          bool track_input)
+static cli_turn_result_t submit_and_print(const char *prompt, uint32_t session_id, bool track_input)
 {
     esp_err_t err;
 
     printf("Submitting [session=%" PRIu32 "]...\n", session_id);
-    err = claw_agent_session_submit(session_id, prompt);
+    err = claw_agent_service_session_submit(app_agent_service_get(), &cli_context, session_id, prompt);
     if (err != ESP_OK) {
         printf("submit failed: %s\n", esp_err_to_name(err));
         return CLI_TURN_FAILED;
     }
+    if (track_input)
+        s_cli->turn_pending = true;
     return receive_and_print(session_id, track_input);
 }
 
@@ -376,6 +294,10 @@ static int cmd_ask(int argc, char **argv)
         return 1;
     }
 
+    if (s_cli->turn_pending || s_cli->pending_request) {
+        printf("A turn is pending; use respond, or switch sessions to close it\n");
+        return 1;
+    }
     prompt = join_prompt_args(argc, argv);
     if (!prompt) {
         printf("Out of memory\n");
@@ -389,7 +311,7 @@ static int cmd_ask(int argc, char **argv)
         return 1;
     }
 
-    argc = submit_and_print(prompt, s_current_session_id, true) == CLI_TURN_FAILED;
+    argc = submit_and_print(prompt, s_cli->current_session, true) == CLI_TURN_FAILED;
     free(prompt);
     return argc;
 }
@@ -413,7 +335,7 @@ static int cmd_ask_once(int argc, char **argv)
         return 1;
     }
 
-    err = create_ephemeral_session(&session_id);
+    err = create_cli_session(&session_id);
     if (err != ESP_OK) {
         printf("session create failed: %s\n", esp_err_to_name(err));
         free(prompt);
@@ -423,7 +345,7 @@ static int cmd_ask_once(int argc, char **argv)
     turn_result = submit_and_print(prompt, session_id, false);
     if (turn_result == CLI_TURN_INPUT_PENDING) {
         printf("ask_once cannot leave an input request pending; cancelling turn\n");
-        claw_agent_session_cancel(session_id);
+        claw_agent_service_session_cancel(app_agent_service_get(), &cli_context, session_id);
     }
     rc = turn_result == CLI_TURN_DONE ? 0 : 1;
     err = close_session_stream(session_id);
@@ -431,7 +353,10 @@ static int cmd_ask_once(int argc, char **argv)
         printf("session close failed: %s\n", esp_err_to_name(err));
         rc = 1;
     }
-    err = claw_agent_session_delete(session_id);
+    if (err == ESP_OK)
+        err = claw_agent_service_session_delete(app_agent_service_get(), &cli_context, session_id);
+    if (err == ESP_OK)
+        forget_cli_session(session_id);
     if (err != ESP_OK) {
         printf("session delete failed: %s\n", esp_err_to_name(err));
         rc = 1;
@@ -459,15 +384,15 @@ static bool parse_session_id(const char *value, uint32_t *out_session_id)
 static int cmd_session(int argc, char **argv)
 {
     uint32_t next_session_id = 0;
-    uint32_t previous_session_id = s_current_session_id;
+    uint32_t previous_session_id = s_cli->current_session;
     bool created_new = false;
     esp_err_t err;
 
     if (argc == 1) {
-        if (s_current_session_id == 0) {
+        if (s_cli->current_session == 0) {
             printf("Current session: none (next ask creates an ephemeral session)\n");
         } else {
-            printf("Current session: %" PRIu32 " (ephemeral)\n", s_current_session_id);
+            printf("Current session: %" PRIu32 " (ephemeral)\n", s_cli->current_session);
         }
         return 0;
     }
@@ -482,15 +407,14 @@ static int cmd_session(int argc, char **argv)
         created_new = err == ESP_OK;
     } else if (parse_session_id(argv[1], &next_session_id)) {
         if (next_session_id == previous_session_id) {
-            printf("Current session: %" PRIu32 "\n", s_current_session_id);
+            printf("Current session: %" PRIu32 "\n", s_cli->current_session);
             return 0;
         }
         if (!cli_session_is_owned(next_session_id)) {
-            printf("session %" PRIu32 " is not a CLI-created ephemeral session\n",
-                   next_session_id);
+            printf("session %" PRIu32 " is not a CLI-created ephemeral session\n", next_session_id);
             return 1;
         }
-        err = claw_agent_session_open(next_session_id);
+        err = open_cli_session(next_session_id);
     } else {
         printf("session id must be a non-zero integer or 'new'\n");
         return 1;
@@ -504,19 +428,22 @@ static int cmd_session(int argc, char **argv)
         err = close_session_stream(previous_session_id);
         if (err != ESP_OK) {
             printf("current session close failed: %s\n", esp_err_to_name(err));
-            close_session_stream(next_session_id);
-            if (created_new) {
-                claw_agent_session_delete(next_session_id);
-                forget_cli_session(next_session_id);
+            esp_err_t closed = close_session_stream(next_session_id);
+            if (created_new && closed == ESP_OK) {
+                if (claw_agent_service_session_delete(app_agent_service_get(), &cli_context, next_session_id) == ESP_OK)
+                    forget_cli_session(next_session_id);
             }
+            if (closed != ESP_OK)
+                printf("Retained closing session %" PRIu32 "\n", next_session_id);
             return 1;
         }
     }
 
-    s_current_session_id = next_session_id;
-    s_active_turn_id = 0;
-    s_pending_input_request_id = 0;
-    printf("Switched to session: %" PRIu32 "\n", s_current_session_id);
+    s_cli->current_session = next_session_id;
+    s_cli->active_turn = 0;
+    s_cli->pending_request = 0;
+    s_cli->turn_pending = false;
+    printf("Switched to session: %" PRIu32 "\n", s_cli->current_session);
     return 0;
 }
 
@@ -529,7 +456,7 @@ static int cmd_respond(int argc, char **argv)
         printf("Usage: respond <answer>\n");
         return 1;
     }
-    if (s_current_session_id == 0 || s_pending_input_request_id == 0) {
+    if (s_cli->current_session == 0 || s_cli->pending_request == 0) {
         printf("No pending input request\n");
         return 1;
     }
@@ -539,16 +466,15 @@ static int cmd_respond(int argc, char **argv)
         printf("Out of memory\n");
         return 1;
     }
-    err = claw_agent_session_respond(s_current_session_id,
-                                     s_pending_input_request_id,
-                                     response);
+    err = claw_agent_service_session_respond(app_agent_service_get(), &cli_context, s_cli->current_session,
+                                             s_cli->pending_request, response);
     free(response);
     if (err != ESP_OK) {
         printf("respond failed: %s\n", esp_err_to_name(err));
         return 1;
     }
-    s_pending_input_request_id = 0;
-    return receive_and_print(s_current_session_id, true) == CLI_TURN_FAILED;
+    s_cli->pending_request = 0;
+    return receive_and_print(s_cli->current_session, true) == CLI_TURN_FAILED;
 }
 
 static int cmd_auto_reload(int argc, char **argv)
@@ -613,7 +539,8 @@ static int cmd_auto_rule(int argc, char **argv)
 static int cmd_auto_last(int argc, char **argv)
 {
     claw_event_router_result_t *result = calloc(1, sizeof(*result));
-    if (!result) return 1;
+    if (!result)
+        return 1;
     esp_err_t err;
 
     (void)argc;
@@ -626,13 +553,10 @@ static int cmd_auto_last(int argc, char **argv)
         return 1;
     }
 
-    printf("matched=%s matched_rules=%" PRIu32 " action_count=%" PRIu32 " failed_actions=%" PRIu32 " route=%d handled_at_ms=%" PRId64 "\n",
-           result->matched_rules ? "true" : "false",
-           result->matched_rules,
-           result->action_count,
-           result->failed_actions,
-           (int)result->route,
-           result->handled_at_ms);
+    printf("matched=%s matched_rules=%" PRIu32 " action_count=%" PRIu32 " failed_actions=%" PRIu32
+           " route=%d handled_at_ms=%" PRId64 "\n",
+           result->matched_rules ? "true" : "false", result->matched_rules, result->action_count,
+           result->failed_actions, (int)result->route, result->handled_at_ms);
     printf("first_rule_id=%s\n", result->first_rule_id[0] ? result->first_rule_id : "-");
     printf("ack=%s\n", result->ack[0] ? result->ack : "-");
     printf("last_error=%s\n", esp_err_to_name(result->last_error));
@@ -713,7 +637,8 @@ static int cmd_auto_emit_message(int argc, char **argv)
         return 1;
     }
 
-    err = claw_im_session_publish_message(app_im_session_get(), argv[1], argv[2], argv[3], CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT, text, "console", "cli-msg");
+    err = claw_im_session_publish_message(app_im_session_get(), argv[1], argv[2], argv[3],
+                                          CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT, text, "console", "cli-msg");
     if (err != ESP_OK) {
         printf("auto_emit_message failed: %s\n", esp_err_to_name(err));
         free(text);
@@ -846,10 +771,10 @@ static void register_service_cli_commands(void)
     ESP_ERROR_CHECK(register_lua(app_lua_runtime_get()));
 #endif
 #if CONFIG_APP_CLAW_SCHEDULER
-    if (app_scheduler_get()) ESP_ERROR_CHECK(register_scheduler(app_scheduler_get()));
+    if (app_scheduler_get())
+        ESP_ERROR_CHECK(register_scheduler(app_scheduler_get()));
 #endif
 }
-
 
 /* Copy registry state before printing, without holding its lock. */
 static int cmd_hwmap(int argc, char **argv)
@@ -867,8 +792,9 @@ static int cmd_hwmap(int argc, char **argv)
     claw_hw_entry_t *entries = NULL;
     esp_err_t err = ESP_OK;
     for (unsigned attempt = 0; attempt < 3; attempt++) {
-        err = claw_hw_registry_query(s_hw_registry, resource, entries, capacity, &count);
-        if (err != ESP_ERR_INVALID_SIZE) break;
+        err = claw_hw_registry_query(s_cli->hardware, resource, entries, capacity, &count);
+        if (err != ESP_ERR_INVALID_SIZE)
+            break;
         free(entries);
         entries = calloc(count, sizeof(*entries));
         if (!entries) {
@@ -881,9 +807,9 @@ static int cmd_hwmap(int argc, char **argv)
         printf("%-28s %-10s %-9s %-10s %s\n", "RESOURCE", "SHARING", "USE_COUNT", "CLAIM_ID", "USED_BY");
         for (size_t i = 0; i < count; i++) {
             const claw_hw_entry_t *entry = &entries[i];
-            printf("%-28s %-10s %-9u %-10" PRIu64 " %s\n",
-                   entry->resource, entry->policy == CLAW_HW_SHARED ? "SHARED" : "EXCLUSIVE",
-                   (unsigned)entry->users, entry->claim_id, entry->owner[0] ? entry->owner : "(free)");
+            printf("%-28s %-10s %-9u %-10" PRIu64 " %s\n", entry->resource,
+                   entry->policy == CLAW_HW_SHARED ? "SHARED" : "EXCLUSIVE", (unsigned)entry->users, entry->claim_id,
+                   entry->owner[0] ? entry->owner : "(free)");
         }
         printf("(%u rows)\n", (unsigned)count);
     } else {
@@ -893,11 +819,22 @@ static int cmd_hwmap(int argc, char **argv)
     return err == ESP_OK ? 0 : 1;
 }
 
-
 esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
 {
-    if (!registry) return ESP_ERR_INVALID_ARG;
-    s_hw_registry = registry;
+    if (!registry)
+        return ESP_ERR_INVALID_ARG;
+    if (atomic_load(&s_cli))
+        return ESP_ERR_INVALID_STATE;
+    cli_state_t *cli = calloc(1, sizeof(*cli));
+    if (!cli)
+        return ESP_ERR_NO_MEM;
+    esp_err_t mailbox_err = app_cli_mailbox_create(&cli->mailbox);
+    if (mailbox_err != ESP_OK) {
+        free(cli);
+        return mailbox_err;
+    }
+    cli->hardware = registry;
+    atomic_store(&s_cli, cli);
     esp_console_repl_t *repl = NULL;
     esp_console_repl_config_t repl_config = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
 
@@ -911,8 +848,7 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
     esp_console_dev_uart_config_t hw_config = ESP_CONSOLE_DEV_UART_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_console_new_repl_uart(&hw_config, &repl_config, &repl));
 #elif CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
-    esp_console_dev_usb_serial_jtag_config_t hw_config =
-        ESP_CONSOLE_DEV_USB_SERIAL_JTAG_CONFIG_DEFAULT();
+    esp_console_dev_usb_serial_jtag_config_t hw_config = ESP_CONSOLE_DEV_USB_SERIAL_JTAG_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_console_new_repl_usb_serial_jtag(&hw_config, &repl_config, &repl));
 #elif CONFIG_ESP_CONSOLE_USB_CDC
     esp_console_dev_usb_cdc_config_t hw_config = ESP_CONSOLE_DEV_CDC_CONFIG_DEFAULT();
@@ -922,7 +858,7 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
     return ESP_ERR_NOT_SUPPORTED;
 #endif
 
-    linenoiseSetReadFunction(app_claw_cli_read_blocking);
+    s_cli->repl = repl;
     esp_console_register_help_command();
     register_service_cli_commands();
 
@@ -962,7 +898,6 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
         ESP_ERROR_CHECK(esp_console_cmd_register(&respond_cmd));
     }
 
-
     {
         esp_console_cmd_t skill_cmd = {
             .command = "skill",
@@ -975,7 +910,8 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
     {
         esp_console_cmd_t auto_cmd = {
             .command = "auto",
-            .help = "Automation operations: auto <reload|rules|rule|add_rule|update_rule|delete_rule|last|emit_message|emit_trigger> ...",
+            .help = "Automation operations: auto "
+                    "<reload|rules|rule|add_rule|update_rule|delete_rule|last|emit_message|emit_trigger> ...",
             .func = cmd_auto,
         };
         ESP_ERROR_CHECK(esp_console_cmd_register(&auto_cmd));
@@ -989,7 +925,6 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
         };
         ESP_ERROR_CHECK(esp_console_cmd_register(&hwmap_cmd));
     }
-
 
     printf("Type 'help', 'skill list', 'auto rules', or 'auto last'\n");
     return esp_console_start_repl(repl);

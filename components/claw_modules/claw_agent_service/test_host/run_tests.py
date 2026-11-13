@@ -17,7 +17,8 @@ with tempfile.TemporaryDirectory(prefix="claw-agent-service-") as directory:
     sources += [RUNTIME / "test_host/host_platform.c", RUNTIME / "test_host/host_sync.c", CJSON / "cJSON.c",
         HERE.parent / "src/claw_agent_service.c", HERE / "test_agent_service.c",
         REPO / "components/lua_modules/lua_module_agent/src/lua_module_agent.c",
-        REPO / "components/common/app_claw/app_agent_service.c"]
+        REPO / "components/common/app_claw/app_agent_service.c",
+        REPO / "components/common/app_claw/app_cli_mailbox.c"]
     includes = [RUNTIME / "test_host/include", RUNTIME / "include", LUA, CJSON, HERE.parent / "include",
         REPO / "agent-framework/crates/claw-cabi/include",
         REPO / "components/lua_modules/lua_module_agent/src",

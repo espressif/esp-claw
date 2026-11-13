@@ -12,7 +12,11 @@
 #include "esp_timer.h"
 
 #define PERMISSION_MESSAGE_MAX (128 * 1024)
-static claw_agent_service_handle_t s_agent;
+typedef struct {
+    claw_agent_service_handle_t service;
+    app_agent_service_config_t config;
+} app_agent_owner_t;
+static app_agent_owner_t *s_owner;
 
 static bool add_string(cJSON *json, const char *key, const char *text)
 {
@@ -126,7 +130,10 @@ static esp_err_t translate(const claw_agent_service_event_t *view, claw_event_t 
 }
 static esp_err_t agent_event(const claw_agent_service_event_t *view, void *user_ctx)
 {
-    (void)user_ctx;
+    app_agent_owner_t *owner = user_ctx;
+    esp_err_t observed = ESP_OK;
+    if (owner->config.observer && owner->config.observer(view, owner->config.observer_ctx, &observed))
+        return observed;
     if (view->kind == CLAW_AGENT_SERVICE_RESPONDED)
         return claw_im_session_clear_input_request(app_im_session_get(), view->session_id, view->request_id);
     if (view->kind == CLAW_AGENT_SERVICE_DELETED)
@@ -173,8 +180,8 @@ static esp_err_t agent_event(const claw_agent_service_event_t *view, void *user_
     }
     event->payload_json = json;
     if (raw->kind == CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED && event->target_channel[0] && event->target_endpoint[0]) {
-        err = claw_im_session_note_input_request(app_im_session_get(), event->target_channel, event->target_endpoint, view->session_id,
-                                                 event->request_id);
+        err = claw_im_session_note_input_request(app_im_session_get(), event->target_channel, event->target_endpoint,
+                                                 view->session_id, event->request_id);
         if (err != ESP_OK)
             goto done;
         tracked = true;
@@ -193,7 +200,7 @@ done:
 }
 claw_agent_service_handle_t app_agent_service_get(void)
 {
-    return s_agent;
+    return s_owner ? s_owner->service : NULL;
 }
 
 esp_err_t app_agent_service_resolve_tool_route(void *ctx, uint32_t session_id, uint32_t turn_id,
@@ -201,21 +208,35 @@ esp_err_t app_agent_service_resolve_tool_route(void *ctx, uint32_t session_id, u
 {
     return claw_agent_service_resolve_route(ctx, session_id, turn_id, callback, callback_ctx);
 }
-esp_err_t app_agent_service_create(void)
+esp_err_t app_agent_service_create(const app_agent_service_config_t *config)
 {
-    if (s_agent)
+    if (s_owner)
         return ESP_ERR_INVALID_STATE;
-    const claw_agent_service_config_t config = {.on_event = agent_event};
-    return claw_agent_service_create(&config, &s_agent);
+    app_agent_owner_t *owner = calloc(1, sizeof(*owner));
+    if (!owner)
+        return ESP_ERR_NO_MEM;
+    if (config)
+        owner->config = *config;
+    const claw_agent_service_config_t native = {.on_event = agent_event, .user_ctx = owner};
+    esp_err_t err = claw_agent_service_create(&native, &owner->service);
+    if (err == ESP_OK)
+        s_owner = owner;
+    else
+        free(owner);
+    return err;
 }
 esp_err_t app_agent_service_stop(uint32_t timeout_ms)
 {
-    return s_agent ? claw_agent_service_stop(s_agent, timeout_ms) : ESP_OK;
+    return s_owner ? claw_agent_service_stop(s_owner->service, timeout_ms) : ESP_OK;
 }
 esp_err_t app_agent_service_delete(void)
 {
-    esp_err_t err = claw_agent_service_delete(s_agent);
-    if (err == ESP_OK)
-        s_agent = NULL;
+    if (!s_owner)
+        return ESP_OK;
+    esp_err_t err = claw_agent_service_delete(s_owner->service);
+    if (err == ESP_OK) {
+        free(s_owner);
+        s_owner = NULL;
+    }
     return err;
 }

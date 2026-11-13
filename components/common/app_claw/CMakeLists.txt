@@ -50,7 +50,7 @@ if(CONFIG_APP_CLAW_LUA_MODULE_CLI)
 endif()
 
 if(CONFIG_APP_CLAW_ENABLE_CLI)
-    list(APPEND app_claw_srcs "app_claw_cli.c" "cmd_lua.c")
+    list(APPEND app_claw_srcs "app_claw_cli.c" "cmd_lua.c" "app_cli_mailbox.c")
     if(CONFIG_APP_CLAW_SCHEDULER)
         list(APPEND app_claw_srcs "cmd_scheduler.c")
     endif()

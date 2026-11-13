@@ -638,6 +638,10 @@ idf.py build
 - 第三十五批配置与界面：渠道 CSV 与 scheduler／time_sync／MCP server 开关独立于 Lua 模块选择，删除 LLM 可见组界面；禁用 MCP server 后 Lua 方法返回 unavailable。配置格式 2 只在全字段保存成功后提交；初始化保留旧／异常标记和凭据，不再 erase_all，读取不写默认值。旧配置暂停应用启动，Web 配置与 runtime_ready 状态仍可用。配置更新改为独立串行锁，网络等待不持读配置锁，并把大配置快照移至堆。
 - 第三十五批验证：设置与服务选择的 ASan/UBSan 覆盖旧／损坏版本保留、部分保存失败、格式最后写入、非法字段无副作用；控制台测试验证 48 KiB 输出、先打印接入收据、精确 u64 日志序号、非法参数不执行。真实 MCP SDK/runtime 的主机回归及禁用服务测试通过；独立 Skill 测试固件和全 IM/MCP S3 固件编译通过；前端 build/typecheck、文档 build／双语对齐通过。未烧录；离线数据迁移、应用整体启动回滚／关闭以及旧 Agent CLI 直连路径继续在后续批次处理。
 
+- 第三十六批（CLI 的 Agent 原生接入）：ask／ask_once／session／respond 全部调用 claw_agent_service，不再读取 Rust Session 流。应用事件桥支持注入有界观察者，控制台注册所有权后才 open，会话来源固定为宿主 console；CLI 事件由观察者接收，未认领的事件继续走 IM／router。控制台状态收拢到实例，关闭超时保留记录，只在关闭成功后删除临时会话。
+- 第三十六批输出与并发：控制台邮箱复制完整输出和审批信息，由 REPL 任务打印，不在唯一的 Agent 消费者中等待串口。32 会话／16 事件／128 KiB 明确限额，超限为可见错误而非截断成功；接收失败请求取消，未完轮次阻止再次提交。输出标记 session／turn 与后台来源；使用 SDK 默认 stdin 行为，为后续整体 REPL 关闭保留中断路径。
+- 第三十六批验证：实际 Agent service／应用桥／Lua bindings 的 ASan/UBSan 测试通过，覆盖 32 KiB 完整复制、有效空路由、控制台输出不进入 IM、审批转发与 respond、事件数量／字节限额、失败 open 可重试、关闭超时保留与排空。源码审计确认固件 C Session create/open/submit/receive 等调用只存在于原生服务实现。全 IM/MCP S3 固件编译以及中英文控制台文档 build／行对齐通过。未烧录、未调用真实 LLM。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

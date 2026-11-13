@@ -18,26 +18,31 @@ import { LinkCard } from 'starlight-theme-nova/components'
 
 ### 切换 session
 
-不同 `session` 使用不同的会话历史文件（见 [Memory](@lang/reference-project/memory/)）。长期记忆数据仍在共享的 `memory/` 目录中管理。
+控制台创建临时会话，`session new` 创建并切换，数字 ID 只允许切换到本控制台创建的会话。切换时关闭旧事件流；设备重启后不恢复这些临时会话。
 
 ```sh
-session demo
+session new
+session <numeric_id>
 session
 ```
 
 ### 与 LLM 对话
 
-使用 `ask` 可以与 LLM 发起多轮对话。添加 `--once` 可以发起不使用会话历史的单轮对话。
+使用 `ask` 可以与 LLM 发起多轮对话。`ask_once` 创建独立的单轮临时会话，并在结束后关闭、删除。
 
 ```sh
 ask 帮我列一下你可以做什么
-ask --once 这是一次性问题，不要带历史
+ask_once 这是一次性问题，不要带历史
 ```
 
 <Aside type="tip">
-  若设备启动时未完整配置 LLM（缺 Key / model / backend_type），`claw_core` 不会初始化，此时 `ask` 会失败。
+  若没有链接有效的 LLM 配置，`ask` 会失败。格式迁移暂停应用时，先通过 Web 配置完成迁移。
   见[配置说明](@lang/reference-project/configuration)了解配置 LLM 需要的参数。
 </Aside>
+
+控制台通过原生 Agent 服务接收完整输出，按 session／turn 标记结果，后台输出单独标识。审批暂停时使用 `respond <answer>`；未结束的前台轮次阻止再次 `ask`，可切换会话关闭它。`ask_once` 遇到审批会取消并关闭，不留下待审批请求。
+
+最多保留 32 个控制台会话，事件副本共 16 项／128 KiB；默认完整输出上限由 Agent 服务的 32 KiB 限额决定。队列溢出或等待超时会明确报错并请求取消，不截断为成功；关闭超时保留会话，已发生的副作用不会撤销。串口打印不占用 Agent 事件消费者。
 
 ## Lua 命令
 

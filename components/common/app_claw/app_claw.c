@@ -606,7 +606,12 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
                                 &s_app->time_sync),
                             TAG, "Create time synchronization service");
 #endif
-    ESP_RETURN_ON_ERROR(app_agent_service_create(), TAG, "Create Agent session service");
+    ESP_RETURN_ON_ERROR(app_agent_service_create(&(app_agent_service_config_t){
+#if CONFIG_APP_CLAW_ENABLE_CLI
+                            .observer = app_claw_cli_observe,
+#endif
+                        }),
+                        TAG, "Create Agent session service");
     ESP_RETURN_ON_ERROR(app_im_session_create(app_agent_service_get(), paths.im_catalog_path), TAG,
                         "Create IM session state");
     app_claw_audio_start_service();
