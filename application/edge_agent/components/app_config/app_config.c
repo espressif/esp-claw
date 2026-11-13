@@ -242,6 +242,28 @@ esp_err_t app_config_load(app_config_t *config)
     return ESP_OK;
 }
 
+esp_err_t app_config_load_migration(app_config_migration_t *out)
+{
+    if (!out)
+        return ESP_ERR_INVALID_ARG;
+    memset(out, 0, sizeof(*out));
+    ESP_RETURN_ON_ERROR(
+        settings_store_get_string(APP_CONFIG_SCHEMA_KEY, out->runtime_format, sizeof(out->runtime_format), ""), TAG,
+        "Read migration format");
+    ESP_RETURN_ON_ERROR(
+        settings_store_get_string("en_lua_mods", out->enabled_lua_modules, sizeof(out->enabled_lua_modules), ""), TAG,
+        "Read module selection");
+    ESP_RETURN_ON_ERROR(settings_store_has_key("en_cap_groups", &out->enabled_cap_groups_present), TAG,
+                        "Read legacy presence");
+    ESP_RETURN_ON_ERROR(settings_store_has_key("vis_cap_groups", &out->llm_visible_cap_groups_present), TAG,
+                        "Read legacy presence");
+    ESP_RETURN_ON_ERROR(
+        settings_store_get_string("en_cap_groups", out->enabled_cap_groups, sizeof(out->enabled_cap_groups), ""), TAG,
+        "Read legacy selection");
+    return settings_store_get_string("vis_cap_groups", out->llm_visible_cap_groups, sizeof(out->llm_visible_cap_groups),
+                                     "");
+}
+
 esp_err_t app_config_save(const app_config_t *config)
 {
     if (!config || strnlen(config->runtime_format, sizeof(config->runtime_format)) >= sizeof(config->runtime_format))

@@ -1,0 +1,51 @@
+---
+title: Lua modules 升级
+description: 离线导出、校验和安装旧 DATA。
+---
+
+这是一次不兼容的固件升级。烧录前备份完整 DATA 文件系统和 NVS。新固件保留旧设置；配置格式过旧时暂停应用，并保持设置和文件接口可用。
+
+## 导出和准备
+
+从设备下载 `/api/config/migration`。该只读接口导出选择信息，不包含凭据。普通 `/api/config` 响应会遮蔽密钥，**不能**作为凭据恢复备份。缺失、损坏或未知的选择项需要原 NVS／构建记录；工具不会猜测并启用所有服务。
+
+停止固件后，在主机上挂载或复制 DATA。在仓库根目录运行，需要 Python 3.11+、C 编译器和已解析的 edge_agent 托管依赖。准备阶段编译实际固件的规则／调度解析器和 `LUA_32BITS=1` 的 Lua 解析器；不执行脚本，不发送网络请求。
+
+```sh
+python3 tools/lua_migration/migrate.py prepare \
+  --data /path/to/data-copy --config /path/to/lua-migration-selection.json \
+  --output /path/to/migration-bundle \
+  --old-device-root /old-mount --device-data-root /new-mount \
+  --scheduler true --time-sync true --mcp-server false
+```
+
+将两个设备挂载路径替换为实际的新旧 DATA 根目录；主机路径另行指定。按目标部署选择三个服务开关。如果旧选择为空，使用 `--compiled-groups` 和／或 `--compiled-modules` 提供**旧构建**中的 CSV 清单。旧空值表示全部已编译项，新构建无法安全推断该清单。
+
+成功的输出包含 `data/`、`config.patch.json`、`manifest.json` 和 `report.json`。失败返回退出码 2 并报告人工处理项，不生成可安装清单。输入文件始终不修改。未知组、动态分发、不可用标准库、无效脚本、不支持的格式及非标准结果链会阻止准备。请在独立工作副本中修正，并使用新的输出目录重新准备。
+
+## 转换范围
+
+- 已知渠道组转换为 `enabled_channels`，支持的业务组加入对应 Lua 模块。启动工作流所需模块保持启用。模块选择控制 API 可用性，不是安全边界。安装前检查生成的选择项。
+- 转换固定的 Agent 输入、明确的 IM 消息和 `source_cap` 字段。标准 `session.command → last.output → send_message` 组合转换为一个 `im_session_command.lua` 流程。其他依赖链需要人工编写 Lua 流程；不会使用正则表达式改写任意 Lua 程序。
+- 所有迁移的定时任务均禁用。旧 `cap_sched` NVS 命名空间保留在 NVS 备份中，不导入 `scheduler`；应检查已完成执行和计数，再明确启用任务作为一次新尝试。迁移不会重放错过或结果不确定的副作用。
+- 删除已知 Skill 组元数据；不兼容的说明和脚本需要人工转换。脚本语法验证不能证明硬件或服务商行为正确。
+- 格式 1 的 Agent 记录移除失效加载组和旧工具可见性覆盖；保留其他 Rust 工具的覆盖。未完成调用在报告中标为已中断／结果未知，并保留原生恢复提醒；原生核心不会重放它们。对话历史、会话 ID 和记忆文件逐字节复制。
+
+## 安装和恢复
+
+保持固件停止，安装目标必须与准备时的 DATA 快照一致。工具拒绝已变化文件、符号链接、重叠根目录和被修改的迁移包。备份目录必须尚不存在。
+
+```sh
+python3 tools/lua_migration/migrate.py install --offline \
+  --bundle /path/to/migration-bundle --data /path/to/mounted-data \
+  --backup /path/to/install-backup
+```
+
+只安装变化文件，修改前写入备份和日志。DATA 校验完成后，让新固件以格式 1 的暂停状态启动，然后**最后**将 `config.patch.json` POST 到 `/api/config` 并重启。补丁不包含凭据，因此保留原凭据。格式 2 在设置之后提交；部分写入可能需要重试／恢复，并非多键 NVS 事务。不要在安装 DATA 前启用新格式。
+
+```sh
+python3 tools/lua_migration/migrate.py restore --offline \
+  --data /path/to/mounted-data --backup /path/to/install-backup
+```
+
+恢复覆盖“文件替换成功但日志未完成”的中断情况，可以重复执行；它拒绝覆盖后续新修改。启动旧固件前恢复 NVS 备份／旧格式。工具不烧录设备、不修改 NVS、不重置凭据，也不重启固件。真实断电、Flash、SD 卡和服务商行为仍需部署验证。

@@ -65,6 +65,18 @@ typedef struct {
     char time_timezone[APP_CONFIG_TIMEZONE_LEN];
 } app_config_t;
 
+// Read-only upgrade export; contains no credentials. Absent legacy selection is
+// distinct from an explicitly empty selection (old compiled defaults).
+typedef struct {
+    char runtime_format[8];
+    char enabled_lua_modules[APP_CONFIG_STR_LEN];
+    char enabled_cap_groups[APP_CONFIG_STR_LEN];
+    char llm_visible_cap_groups[APP_CONFIG_STR_LEN];
+    bool enabled_cap_groups_present;
+    bool llm_visible_cap_groups_present;
+} app_config_migration_t;
+esp_err_t app_config_load_migration(app_config_migration_t *out);
+
 esp_err_t app_config_init(void);
 void app_config_load_defaults(app_config_t *config);
 esp_err_t app_config_load(app_config_t *config);

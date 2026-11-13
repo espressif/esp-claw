@@ -456,10 +456,10 @@ static esp_err_t config_post_handler(httpd_req_t *req)
             free(config);
             return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "LLM auth must be none, bearer or api-key");
         }
-        if (strcmp(field->group, "search") == 0 && strlen(item->valuestring) >= field->size) {
+        if (strlen(item->valuestring) >= field->size) {
             cJSON_Delete(root);
             free(config);
-            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Search setting is too long");
+            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Configuration setting is too long");
         }
         if (strcmp(field->name, "llm_max_tokens") == 0 ||
                 strcmp(field->name, "llm_default_image_max_bytes") == 0) {
@@ -537,11 +537,38 @@ static esp_err_t config_post_handler(httpd_req_t *req)
     return http_server_send_json_response(req, resp);
 }
 
+// Available while runtime admission is paused for migration. Deliberately exports
+// only selection metadata: normal GET config masks secrets and is not a backup.
+static esp_err_t config_migration_get_handler(httpd_req_t *req)
+{
+    app_config_migration_t *config = calloc(1, sizeof(*config));
+    if (!config)
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "No memory");
+    esp_err_t err = app_config_load_migration(config);
+    cJSON *root = err == ESP_OK ? cJSON_CreateObject() : NULL;
+    bool ok = root && cJSON_AddStringToObject(root, "runtime_format", config->runtime_format) &&
+              cJSON_AddStringToObject(root, "enabled_lua_modules", config->enabled_lua_modules) &&
+              cJSON_AddStringToObject(root, "enabled_cap_groups", config->enabled_cap_groups) &&
+              cJSON_AddStringToObject(root, "llm_visible_cap_groups", config->llm_visible_cap_groups) &&
+              cJSON_AddBoolToObject(root, "enabled_cap_groups_present", config->enabled_cap_groups_present) &&
+              cJSON_AddBoolToObject(root, "llm_visible_cap_groups_present", config->llm_visible_cap_groups_present);
+    free(config);
+    if (!ok) {
+        cJSON_Delete(root);
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "Cannot export legacy selection; preserve NVS backup");
+    }
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=lua-migration-selection.json");
+    return http_server_send_json_response(req, root);
+}
+
 esp_err_t http_server_register_config_routes(httpd_handle_t server)
 {
     const httpd_uri_t handlers[] = {
-        { .uri = "/api/config", .method = HTTP_GET,  .handler = config_get_handler  },
-        { .uri = "/api/config", .method = HTTP_POST, .handler = config_post_handler },
+        {.uri = "/api/config/migration", .method = HTTP_GET, .handler = config_migration_get_handler},
+        {.uri = "/api/config", .method = HTTP_GET, .handler = config_get_handler},
+        {.uri = "/api/config", .method = HTTP_POST, .handler = config_post_handler},
     };
 
     for (size_t i = 0; i < sizeof(handlers) / sizeof(handlers[0]); ++i) {
