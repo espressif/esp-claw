@@ -111,7 +111,6 @@ struct LegacyCatalogEntry {
     id: String,
     file: String,
     summary: String,
-    cap_groups: Vec<String>,
     manage_mode: String,
 }
 
@@ -134,13 +133,8 @@ fn read_catalog_unlocked(version: SkillRegistryVersion) -> Result<CatalogSnapsho
                 code: ESP_FAIL,
             }
         })?;
-        let metadata = SkillFrontmatterMetadata::new(
-            entry.cap_groups,
-            manage_mode,
-            Vec::new(),
-            Vec::new(),
-            Vec::new(),
-        );
+        let metadata =
+            SkillFrontmatterMetadata::new(manage_mode, Vec::new(), Vec::new(), Vec::new());
         skills.push(Skill::from_catalog_entry(
             SkillId::new(entry.id),
             entry.summary,

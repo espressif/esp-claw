@@ -10,7 +10,7 @@ use claw_api::ToolCall;
 use claw_interface::http::StreamingHttp;
 use claw_interface::{ClawHttp, ClawTimer};
 use claw_persistence::DurableState;
-use claw_tool::{ToolDetachHandle, ToolInvocation, ToolOutput};
+use claw_tool::{ToolDetachHandle, ToolExecutionContext, ToolInvocation, ToolOutput};
 use futures_core::Stream;
 use futures_lite::{future, StreamExt as _};
 use futures_util::stream::SelectAll;
@@ -29,11 +29,13 @@ use crate::Message;
 struct DetachedCompletion {
     call: ToolCall,
     output: ToolOutput,
+    context: Option<ToolExecutionContext>,
 }
 
 impl DetachedCompletion {
     fn from_tool((invocation, output): (ToolInvocation, ToolOutput)) -> Self {
         Self {
+            context: invocation.host_context().copied(),
             call: ToolCall {
                 id: invocation.id().unwrap_or_default().to_owned(),
                 name: invocation.name().to_owned(),
@@ -171,9 +173,13 @@ where
         H: 'static,
         Timer: 'static,
     {
-        let (handle, commands, activity, awaiting_approval) = AgentHandle::channel();
-        let stream =
-            OwnedAgentGuard::new(self, activity).into_stream(message, commands, awaiting_approval);
+        let (handle, commands, activity, awaiting_approval, tool_context) = AgentHandle::channel();
+        let stream = OwnedAgentGuard::new(self, activity).into_stream(
+            message,
+            commands,
+            awaiting_approval,
+            tool_context,
+        );
         (AgentStream::new(stream), handle)
     }
 
@@ -204,6 +210,7 @@ where
         first_message: Message,
         commands: Receiver<AgentCommand>,
         awaiting_approval: Rc<std::cell::RefCell<Option<super::ToolCallId>>>,
+        tool_context: Rc<Cell<Option<ToolExecutionContext>>>,
     ) -> impl futures_core::Stream<Item = AgentStreamItem<H, Timer>> + 'static {
         async_stream::stream! {
             let activity = Rc::clone(&self.activity);
@@ -221,7 +228,8 @@ where
                         origin: turn.origin.clone(),
                     }));
 
-                    let mut run = match base.submit(turn.message) {
+                    let run_context = tool_context.get();
+                    let mut run = match base.submit(turn.message, run_context) {
                         Ok(run) => run,
                         Err(AgentSubmitError::Transcript(error)) => {
                             yield AgentStreamItem::Event(Err(AgentError::Transcript(error)));
@@ -278,6 +286,12 @@ where
                                 let _ = run.resolve_approval(tool_call_id, decision);
                             }
                             ActiveWake::Detached(completion) => {
+                                if completion.context != run_context {
+                                    // A result from an earlier host turn must not enter a different
+                                    // turn's model context or acquire its reply destination.
+                                    ephemeral.ready_detached_toolcalls.push_back(completion);
+                                    continue;
+                                }
                                 run.continue_with(Message::text(render_completions(
                                     std::slice::from_ref(&completion),
                                 )));
@@ -381,9 +395,17 @@ impl<H: ClawHttp, Timer: ClawTimer> Drop for OwnedAgentGuard<H, Timer> {
 
 fn detached_turn(completions: &mut VecDeque<DetachedCompletion>) -> Option<PendingTurn> {
     let first = completions.front()?.call.clone();
-    let completions = completions.drain(..).collect::<Vec<_>>();
+    let context = completions.front()?.context;
+    let count = completions
+        .iter()
+        .take_while(|completion| completion.context == context)
+        .count();
+    let completions = completions.drain(..count).collect::<Vec<_>>();
     Some(PendingTurn {
-        origin: AgentTurnOrigin::ToolCall { call: first },
+        origin: AgentTurnOrigin::ToolCall {
+            call: first,
+            context,
+        },
         message: Message::text(render_completions(&completions)),
         applied_completions: completions,
     })

@@ -6,6 +6,7 @@ use std::rc::Rc;
 use async_channel::{Receiver, Sender};
 use claw_api::ToolCall;
 use claw_interface::{ClawHttp, ClawTimer};
+use claw_tool::ToolExecutionContext;
 use futures_core::Stream;
 
 use super::base_agent::{
@@ -19,7 +20,10 @@ use crate::Message;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum AgentTurnOrigin {
     Message,
-    ToolCall { call: ToolCall },
+    ToolCall {
+        call: ToolCall,
+        context: Option<ToolExecutionContext>,
+    },
 }
 
 /// One event from the long-lived Agent wrapper.
@@ -59,6 +63,7 @@ pub(crate) struct AgentHandle {
     commands: Sender<AgentCommand>,
     activity: Rc<Cell<AgentActivity>>,
     awaiting_approval: Rc<RefCell<Option<ToolCallId>>>,
+    tool_context: Rc<Cell<Option<ToolExecutionContext>>>,
 }
 
 type AgentChannel = (
@@ -66,6 +71,7 @@ type AgentChannel = (
     Receiver<AgentCommand>,
     Rc<Cell<AgentActivity>>,
     Rc<RefCell<Option<ToolCallId>>>,
+    Rc<Cell<Option<ToolExecutionContext>>>,
 );
 
 impl AgentHandle {
@@ -73,16 +79,23 @@ impl AgentHandle {
         let (commands, receiver) = async_channel::unbounded();
         let activity = Rc::new(Cell::new(AgentActivity::Running));
         let awaiting_approval = Rc::new(RefCell::new(None));
+        let tool_context = Rc::new(Cell::new(None));
         (
             Self {
                 commands,
                 activity: Rc::clone(&activity),
                 awaiting_approval: Rc::clone(&awaiting_approval),
+                tool_context: Rc::clone(&tool_context),
             },
             receiver,
             activity,
             awaiting_approval,
+            tool_context,
         )
+    }
+
+    pub(crate) fn set_tool_context(&self, context: Option<ToolExecutionContext>) {
+        self.tool_context.set(context);
     }
 
     pub(crate) fn dispatch(&self, message: Message) -> Result<(), AgentDispatchError> {
@@ -178,7 +191,7 @@ mod tests {
 
     #[test]
     fn dispatch_accepts_exactly_one_message_while_idle() {
-        let (handle, commands, activity, _) = AgentHandle::channel();
+        let (handle, commands, activity, _, _) = AgentHandle::channel();
 
         assert_eq!(
             handle.dispatch(Message::text("busy")),
@@ -203,7 +216,7 @@ mod tests {
 
     #[test]
     fn cancel_closes_dispatch() {
-        let (handle, _, activity, _) = AgentHandle::channel();
+        let (handle, _, activity, _, _) = AgentHandle::channel();
 
         activity.set(AgentActivity::Idle);
         handle.cancel();

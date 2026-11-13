@@ -40,6 +40,7 @@ impl AsyncToolHandler for RunSubagentTool {
                     Some(request.name),
                     request.goal,
                     request.timeout,
+                    call.host_context().copied(),
                 )
                 .await
                 .map_err(|error| ToolError::InvokeRejected(error.to_string()))?;

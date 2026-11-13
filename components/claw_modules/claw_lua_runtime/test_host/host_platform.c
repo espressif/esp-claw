@@ -2,12 +2,16 @@
 #include "claw_task.h"
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <time.h>
 
 typedef struct { TaskFunction_t function; void *arg; } host_task_t;
 static atomic_uint s_random = 100;
+static atomic_bool s_fail_task;
 static atomic_int_fast64_t s_time_offset;
+
+void host_fail_next_task(void) { atomic_store(&s_fail_task, true); }
 
 int64_t esp_timer_get_time(void)
 {
@@ -37,6 +41,7 @@ static void *host_task_main(void *arg)
 BaseType_t claw_task_create(const claw_task_config_t *config, TaskFunction_t function, void *arg, TaskHandle_t *out)
 {
     (void)config; (void)out;
+    if (atomic_exchange(&s_fail_task, false)) return 0;
     host_task_t *task = malloc(sizeof(*task));
     if (!task) return 0;
     task->function = function; task->arg = arg;

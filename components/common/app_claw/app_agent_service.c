@@ -52,7 +52,7 @@ static esp_err_t translate(const claw_agent_service_event_t *view, claw_event_t 
     case CLAW_AGENT_EVENT_KIND_TURN_STARTED:
         kind = "turn_started";
         ok = add_counter(payload, "turn_id", raw->data.turn_started.turn_id) &&
-             add_counter(payload, "agent_id", raw->data.turn_started.agent_id) &&
+             add_counter(payload, "source_turn_id", raw->data.turn_started.source_turn_id) &&
              add_string(payload, "origin",
                         raw->data.turn_started.origin == CLAW_AGENT_TURN_ORIGIN_USER ? "user" : "tool_call");
         break;
@@ -194,6 +194,12 @@ done:
 claw_agent_service_handle_t app_agent_service_get(void)
 {
     return s_agent;
+}
+
+esp_err_t app_agent_service_resolve_tool_route(void *ctx, uint32_t session_id, uint32_t turn_id,
+                                               claw_agent_tool_route_cb_t callback, void *callback_ctx)
+{
+    return claw_agent_service_resolve_route(ctx, session_id, turn_id, callback, callback_ctx);
 }
 esp_err_t app_agent_service_create(void)
 {

@@ -611,6 +611,9 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
     agent_config.persistence_dir = paths.agent_root_dir;
     agent_config.skills_root_dir = paths.skills_root_dir;
     agent_config.system_skills_root_dir = paths.system_skills_root_dir;
+    agent_config.lua_runtime = app_lua_runtime_get();
+    agent_config.resolve_tool_route = app_agent_service_resolve_tool_route;
+    agent_config.tool_route_ctx = app_agent_service_get();
 
     ESP_LOGI(TAG, "Initializing AgentSystem backend=%s base_url=%s model=%s token=%s",
              config->llm_backend_type[0] ? config->llm_backend_type : "(unbound)",

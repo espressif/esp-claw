@@ -15,7 +15,7 @@ claw_agent_init
 
 | API | blocking | 作用 |
 | --- | --- | --- |
-| `claw_agent_init` | 是 | 构造 stopped Runtime、恢复状态、注册 C Capability Tools |
+| `claw_agent_init` | 是 | 构造 stopped Runtime、恢复状态、注册固定 Lua Tools |
 | `claw_agent_link_api` | 是 | 绑定或替换某个 purpose 的 LLM API |
 | `claw_agent_start` | 是 | 激活 tools 并开放 Session API |
 | `claw_agent_stop` | 是 | 停用 tools，保留 Runtime/Sessions/bindings |
@@ -27,7 +27,15 @@ Lifecycle 应由应用中的单一 owner 串行管理。不要从 ISR 调用这�
 
 ```c
 #include "claw_agent.h"
+#include "claw_agent_service.h"
 
+static esp_err_t resolve_tool_route(void *ctx, uint32_t session, uint32_t turn,
+                                    claw_agent_tool_route_cb_t callback, void *callback_ctx)
+{
+    return claw_agent_service_resolve_route(ctx, session, turn, callback, callback_ctx);
+}
+
+/* lua_runtime and agent_service are already created by the application owner. */
 claw_agent_config_t config = {
     .api_key = NULL,
     .backend_type = NULL,
@@ -36,6 +44,9 @@ claw_agent_config_t config = {
     .persistence_dir = "/data/agent",
     .skills_root_dir = "/data/skills",
     .system_skills_root_dir = "/system/skills",
+    .lua_runtime = lua_runtime,
+    .resolve_tool_route = resolve_tool_route,
+    .tool_route_ctx = agent_service,
 };
 
 ESP_ERROR_CHECK(claw_agent_init(&config));
@@ -57,6 +68,12 @@ ESP_ERROR_CHECK(claw_agent_start());
 初始四个 API 字段必须“全部有效”或“全部为空”。`persistence_dir` 必须存在语义且字符串有效；Skill roots 可为 `NULL`。
 
 输入字符串只在调用期间借用，Runtime 会按需要复制。调用方仍负责原始配置 buffer 的正常生命周期直到函数返回。
+
+`lua_runtime`、`resolve_tool_route` 和 `tool_route_ctx` 必填。服务句柄由应用持有，必须活到 Agent 释放且所有路由/完成回调结束之后。先停止 Agent，再停止 Lua runtime 并排空任务回调，最后释放这些服务。
+
+路由 resolver 接收宿主分配的 session/turn，不能从模型参数推导身份。接入必须非阻塞，锁忙返回 `ESP_ERR_NOT_FINISHED` 让 Rust 异步重试，整个解析共享 2 秒期限。返回 `ESP_OK` 时接管 callback 的一次调用义务，允许同步调用；其他返回值不能调用 callback。route 只在 callback 期间借用，Rust 会复制。原生 Agent service 最多保留 128 条近期路由、32 个待解析请求，等待新 turn 的最长窗口为 2 秒；未知、关闭或已淘汰的路由失败，不能套用最近一次 chat。
+
+固件业务工具只有常驻的 `lua_exec`、`lua_run`、`lua_jobs`、`lua_stop`。前台执行和后台完成均通过 Lua job 完成通知驱动 future；不使用通用 C capability 分发或固定大小输出拷贝。Rust 内部的 skill、subagent、conversation 工具继续由框架负责。
 
 ## Session API
 
@@ -137,6 +154,8 @@ TURN_ENDED
 
 `TURN_ENDED` 不关闭 Session stream。调用方应继续读取后续 user Turn 或 detached completion；`CLOSED` 才是 terminal。
 
+`TURN_STARTED.source_turn_id` 为后台完成的原始 turn，普通用户输入或没有来源时为 0。后台任务在其他 turn 执行期间完成会先排队，不能把其结果注入另一轮输入的上下文。
+
 `TOOL_CALL` 暴露完整 provider ID、name 和 arguments JSON，但当前 C event 不暴露 Tool result body。
 
 `USAGE` 只在 `cache_profile` feature 下存在，未报告的 counter 使用 `UINT64_MAX`。
@@ -176,16 +195,16 @@ Request ID 只对当前等待点有效。重复、过期或属于其他 Session 
 
 函数返回值与 event stream error 都要处理。同步返回 `ESP_OK` 只表示命令已接受，异步执行仍可能产生 `ERROR` event。
 
-## `cap_agent` 集成
+## 原生 Session service 集成
 
-ESP-Claw 产品固件使用 `cap_agent` 作为 system-only adapter：
+ESP-Claw 产品固件由 `claw_agent_service` 持有 Session 的原生控制与 stream 消费权，脚本通过 `require("agent")` 操作：
 
-- C 系统通过 `method + args` JSON 调用 Session API。
-- `cap_agent` 独占每个 Session event stream。
+- C 系统使用 typed service API，Lua 模块调用同一服务。
+- service 独占它打开的 Session event stream。
 - output delta 聚合到 `OUTPUT_END` 再进入 Event Router。
 - route/correlation 与 user Turn FIFO 对齐。
 
-如果使用 `cap_agent`，其他代码不能再直接消费同一个 stream。协议细节见 `components/claw_capabilities/cap_agent/EVENT_ROUTER.md`。
+使用 service 后，其他代码不能再直接消费同一个 stream。上面的底层 receive 示例只适用于自行拥有该 stream 与路由记录的宿主。
 
 ## ABI 兼容
 

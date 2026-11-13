@@ -141,6 +141,7 @@ pub claw_core::TurnEventError::InputResolutionFailed::source: claw_core::Session
 pub enum claw_core::TurnOrigin
 pub claw_core::TurnOrigin::ToolCall
 pub claw_core::TurnOrigin::ToolCall::call: claw_api::types::ToolCall
+pub claw_core::TurnOrigin::ToolCall::source_turn: core::option::Option<claw_core::TurnId>
 pub claw_core::TurnOrigin::User
 pub struct claw_core::AgentId(pub u32)
 impl claw_core::AgentId

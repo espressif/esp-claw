@@ -16,6 +16,7 @@ pub(crate) struct SubagentSpec {
     name: Option<String>,
     goal: Message,
     timeout: SubagentTimeout,
+    host_context: Option<claw_tool::ToolExecutionContext>,
 }
 
 impl SubagentSpec {
@@ -30,11 +31,34 @@ impl SubagentSpec {
             name,
             goal,
             timeout,
+            host_context: None,
         }
     }
 
-    pub(crate) fn into_parts(self) -> (AgentKind, Option<String>, Message, SubagentTimeout) {
-        (self.kind, self.name, self.goal, self.timeout)
+    pub(crate) fn with_host_context(
+        mut self,
+        context: Option<claw_tool::ToolExecutionContext>,
+    ) -> Self {
+        self.host_context = context;
+        self
+    }
+
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        AgentKind,
+        Option<String>,
+        Message,
+        SubagentTimeout,
+        Option<claw_tool::ToolExecutionContext>,
+    ) {
+        (
+            self.kind,
+            self.name,
+            self.goal,
+            self.timeout,
+            self.host_context,
+        )
     }
 
     pub(crate) fn kind(&self) -> &AgentKind {

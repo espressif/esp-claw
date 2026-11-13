@@ -195,6 +195,7 @@ impl Multiagent {
             self.queue_dispatch(
                 agent,
                 command.message,
+                command.host_context,
                 DispatchPurpose::Followup {
                     completed: command.completed,
                 },
@@ -488,6 +489,7 @@ impl Multiagent {
                 self.queue_dispatch(
                     command.target,
                     command.message,
+                    command.host_context,
                     DispatchPurpose::Followup {
                         completed: command.completed,
                     },
@@ -524,7 +526,7 @@ impl Multiagent {
             let _ = accepted.try_send(Err(MultiagentCommandError::RequesterMissing));
             return Some(id);
         }
-        let (kind, name, goal, timeout) = spec.into_parts();
+        let (kind, name, goal, timeout, host_context) = spec.into_parts();
         if !self.state.insert_child(requester, id, kind, name, timeout) {
             let _ = accepted.try_send(Err(MultiagentCommandError::RequesterMissing));
             return Some(id);
@@ -535,7 +537,12 @@ impl Multiagent {
             return None;
         }
         self.queue_timeout(id, timeout);
-        self.queue_dispatch(id, goal, DispatchPurpose::Initial { child: id });
+        self.queue_dispatch(
+            id,
+            goal,
+            host_context,
+            DispatchPurpose::Initial { child: id },
+        );
         self.publish_snapshot();
         None
     }
@@ -631,12 +638,19 @@ impl Multiagent {
         id
     }
 
-    fn queue_dispatch(&mut self, target: AgentId, message: Message, purpose: DispatchPurpose) {
+    fn queue_dispatch(
+        &mut self,
+        target: AgentId,
+        message: Message,
+        host_context: Option<claw_tool::ToolExecutionContext>,
+        purpose: DispatchPurpose,
+    ) {
         let id = self.reserve_effect(PendingEffect::Dispatch { target, purpose });
         self.effects.push_back(MultiagentEffect::Dispatch {
             id,
             target,
             message,
+            host_context,
         });
     }
 
@@ -1034,6 +1048,7 @@ mod tests {
             id,
             target,
             message,
+            ..
         } = initial
         else {
             panic!("expected initial dispatch");
@@ -1339,6 +1354,7 @@ mod tests {
         multiagent.prepare_followup(
             root,
             FollowupCommand {
+                host_context: None,
                 target: child,
                 message: Message::text("too early"),
                 completed,
@@ -1362,6 +1378,7 @@ mod tests {
             id,
             target,
             message,
+            ..
         }) = multiagent.take_effect()
         else {
             panic!("completed interrupt should emit the deferred dispatch");
@@ -1412,6 +1429,7 @@ mod tests {
         multiagent.prepare_followup(
             root,
             FollowupCommand {
+                host_context: None,
                 target: child,
                 message: Message::text("cancelled"),
                 completed: followup_completed,

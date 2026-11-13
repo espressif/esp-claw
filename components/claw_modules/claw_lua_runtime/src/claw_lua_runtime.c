@@ -184,8 +184,11 @@ static lua_job_t *runtime_job_create(claw_lua_runtime_handle_t handle, const cla
     job->request.timeout_set = request->timeout_set;
     job->request.max_inline_result_bytes = request->max_inline_result_bytes;
     job->request.replace = request->replace;
+    job->request.on_complete = request->on_complete;
+    job->request.completion_ctx = request->completion_ctx;
     job->context.source = context->source;
     job->context.session_id = context->session_id;
+    job->context.agent_id = context->agent_id;
     job->context.turn_id = context->turn_id;
     job->context.request_id = context->request_id;
     job->context.deadline_us = context->deadline_us;
@@ -297,6 +300,11 @@ static void runtime_job_task(void *arg)
     }
     pthread_mutex_unlock(&handle->mutex);
     // The record remains pinned until callbacks complete, including reentrant get.
+    if (job->request.on_complete) {
+        job->request.on_complete(job->id, job->status, job->request.completion_ctx);
+        job->request.on_complete = NULL;
+        job->request.completion_ctx = NULL;
+    }
     runtime_event(job);
     pthread_mutex_lock(&handle->mutex);
     if (job->router_lane) --handle->router_running;

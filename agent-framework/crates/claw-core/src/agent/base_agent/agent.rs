@@ -7,7 +7,7 @@ use claw_interface::{ClawHttp, ClawTimer};
 use claw_memory::{AssistantFragment, AssistantHandle, Transcript, TurnHandle};
 use claw_permission::{PermissionDecision, PermissionPolicy, PermissionRequest};
 use claw_persistence::DurableState;
-use claw_tool::ToolSet;
+use claw_tool::{ToolExecutionContext, ToolSet};
 use claw_utils::stream::StreamPart;
 use futures_lite::StreamExt as _;
 use getset::Getters;
@@ -126,19 +126,21 @@ impl<H: ClawHttp + StreamingHttp, Timer: ClawTimer> BaseAgent<H, Timer> {
     pub(crate) fn submit(
         &mut self,
         message: Message,
+        tool_context: Option<ToolExecutionContext>,
     ) -> Result<BaseAgentStream<'_>, AgentSubmitError> {
         self.begin(message)?;
 
         let control = BaseAgentStream::control();
-        let stream = self.run_stream(control.clone());
+        let stream = self.run_stream(control.clone(), tool_context);
         Ok(BaseAgentStream::new(stream, control))
     }
 
     fn run_stream(
         &mut self,
         control: RunControl,
+        tool_context: Option<ToolExecutionContext>,
     ) -> impl futures_core::Stream<Item = Result<BaseAgentEvent, AgentError>> + '_ {
-        ActiveRunGuard::new(self).into_stream(control)
+        ActiveRunGuard::new(self).into_stream(control, tool_context)
     }
 
     fn begin(&mut self, message: Message) -> Result<(), AgentSubmitError> {
@@ -522,6 +524,7 @@ where
     fn into_stream(
         self,
         control: RunControl,
+        tool_context: Option<ToolExecutionContext>,
     ) -> impl futures_core::Stream<Item = Result<BaseAgentEvent, AgentError>> + 'a {
         async_stream::stream! {
             'agent_run: loop {
@@ -629,6 +632,7 @@ where
                         control: &control,
                         permission: &permission,
                         retry: self.agent.retry_policy,
+                        tool_context,
                     }
                     .run(step));
                     let iteration_span = tracing::info_span!(

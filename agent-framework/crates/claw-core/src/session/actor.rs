@@ -791,10 +791,17 @@ where
         match event {
             AgentEvent::TurnStarted { origin } => {
                 self.orchestration.observe(agent, AgentNotice::Started);
+                let source_context = match &origin {
+                    AgentTurnOrigin::Message => None,
+                    AgentTurnOrigin::ToolCall { context, .. } => Some(*context),
+                };
                 if is_root {
                     let origin = match origin {
                         AgentTurnOrigin::Message => TurnOrigin::User,
-                        AgentTurnOrigin::ToolCall { call } => TurnOrigin::ToolCall { call },
+                        AgentTurnOrigin::ToolCall { call, context } => TurnOrigin::ToolCall {
+                            call,
+                            source_turn: context.map(|context| TurnId(context.turn_id)),
+                        },
                     };
                     if self.active_turn.is_none() {
                         let turn = ActiveTurn::new(TurnId(self.next_turn), &origin);
@@ -819,6 +826,27 @@ where
                             .is_some_and(|slot| slot.set_trace_span(span));
                         debug_assert!(installed);
                     }
+                }
+                if is_root {
+                    let context =
+                        self.active_turn
+                            .as_ref()
+                            .map(|turn| claw_tool::ToolExecutionContext {
+                                session_id: self.session.0,
+                                agent_id: agent.0,
+                                turn_id: turn.id.0,
+                            });
+                    let installed = self
+                        .agents
+                        .get(&agent)
+                        .is_some_and(|slot| slot.set_tool_context(context));
+                    debug_assert!(installed);
+                } else if let Some(context) = source_context {
+                    let installed = self
+                        .agents
+                        .get(&agent)
+                        .is_some_and(|slot| slot.set_tool_context(context));
+                    debug_assert!(installed);
                 }
             }
             AgentEvent::Iteration(progress) => {
@@ -1095,7 +1123,19 @@ where
         ReapStatus::Complete
     }
 
-    fn dispatch_agent(&mut self, target: AgentId, message: Message) -> HostDispatchOutcome {
+    fn dispatch_agent(
+        &mut self,
+        target: AgentId,
+        message: Message,
+        host_context: Option<claw_tool::ToolExecutionContext>,
+    ) -> HostDispatchOutcome {
+        if host_context.is_some_and(|context| context.session_id != self.session.0) {
+            return HostDispatchOutcome::Missing;
+        }
+        let host_context = host_context.map(|context| claw_tool::ToolExecutionContext {
+            agent_id: target.0,
+            ..context
+        });
         let turn = self.active_turn.as_ref();
         let dispatch = self
             .agents
@@ -1103,6 +1143,11 @@ where
             .map(|slot| slot.dispatch(message, || (agent_span(target, turn), ())));
         match dispatch {
             Some(Ok((started, ()))) => {
+                let installed = self
+                    .agents
+                    .get(&target)
+                    .is_some_and(|slot| slot.set_tool_context(host_context));
+                debug_assert!(installed);
                 if started == AgentDispatch::Started {
                     self.active_agent_poll_queue.push_back(target);
                 }

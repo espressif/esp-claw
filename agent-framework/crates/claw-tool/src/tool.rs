@@ -45,11 +45,21 @@ pub struct ToolConfig {
     pub detached: bool,
 }
 
+/// Host-assigned execution identity, separate from the model's call ID and arguments.
+/// A child inherits its dispatching turn; continuations retain their originating scope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ToolExecutionContext {
+    pub session_id: u32,
+    pub agent_id: u32,
+    pub turn_id: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ToolInvocation {
     id: Option<String>,
     name: String,
     arguments_json: String,
+    host_context: Option<ToolExecutionContext>,
 }
 
 impl ToolInvocation {
@@ -59,7 +69,18 @@ impl ToolInvocation {
             id: id.map(str::to_owned),
             name: name.to_owned(),
             arguments_json: arguments_json.to_owned(),
+            host_context: None,
         })
+    }
+
+    /// Attach identity from the trusted dispatcher. Never populate it from arguments JSON.
+    pub fn with_host_context(mut self, context: ToolExecutionContext) -> Self {
+        self.host_context = Some(context);
+        self
+    }
+
+    pub fn host_context(&self) -> Option<&ToolExecutionContext> {
+        self.host_context.as_ref()
     }
 
     pub fn id(&self) -> Option<&str> {

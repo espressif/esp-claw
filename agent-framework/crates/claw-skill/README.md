@@ -17,19 +17,18 @@ The front-matter is JSON fenced by `---`:
   "name": "light_switch",
   "description": "Turn a board light on or off.",
   "metadata": {
-    "cap_groups": ["cap_lua"],
     "manage_mode": "readonly"
   }
 }
 ---
 # Light switch
-Call the light capability ...
+Use the appropriate Lua module to control the light ...
 ```
 
 Required top-level fields: `name`, `description`, and `metadata`. `author` is
 optional. `metadata.manage_mode` accepts `readonly`, `web`, or `runtime`; device
-runtime normalizes `web` to `readonly`. `metadata.cap_groups`,
-`category`, `peripherals`, and `tags` are parsed and retained.
+runtime normalizes `web` to `readonly`. `metadata.category`,
+`metadata.peripherals`, and `metadata.tags` are parsed and retained.
 
 ## API Shape
 

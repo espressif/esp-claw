@@ -57,6 +57,10 @@ pub struct claw_tool::ToolDiscoveryHandle
 impl claw_tool::ToolDiscoveryHandle
 pub fn claw_tool::ToolDiscoveryHandle::catalog(&self) -> alloc::vec::Vec<claw_tool::ToolGroupCatalog>
 pub fn claw_tool::ToolDiscoveryHandle::request_load(&self, impl core::convert::Into<alloc::string::String>) -> bool
+pub struct claw_tool::ToolExecutionContext
+pub claw_tool::ToolExecutionContext::agent_id: u32
+pub claw_tool::ToolExecutionContext::session_id: u32
+pub claw_tool::ToolExecutionContext::turn_id: u32
 pub struct claw_tool::ToolGroup
 impl claw_tool::ToolGroup
 pub fn claw_tool::ToolGroup::id(&self) -> &str
@@ -68,9 +72,11 @@ pub struct claw_tool::ToolInvocation
 impl claw_tool::ToolInvocation
 pub fn claw_tool::ToolInvocation::arguments_json(&self) -> &str
 pub fn claw_tool::ToolInvocation::arguments_value(&self) -> claw_tool::ToolResult<serde_json::value::Value>
+pub fn claw_tool::ToolInvocation::host_context(&self) -> core::option::Option<&claw_tool::ToolExecutionContext>
 pub fn claw_tool::ToolInvocation::id(&self) -> core::option::Option<&str>
 pub fn claw_tool::ToolInvocation::name(&self) -> &str
 pub fn claw_tool::ToolInvocation::try_new(core::option::Option<&str>, &str, &str) -> claw_tool::ToolResult<Self>
+pub fn claw_tool::ToolInvocation::with_host_context(self, claw_tool::ToolExecutionContext) -> Self
 pub struct claw_tool::ToolInvokeError
 pub claw_tool::ToolInvokeError::error: claw_tool::ToolError
 impl claw_tool::ToolInvokeError

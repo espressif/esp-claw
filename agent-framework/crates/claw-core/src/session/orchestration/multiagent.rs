@@ -166,8 +166,9 @@ where
                 id,
                 target,
                 message,
+                host_context,
             } => {
-                let outcome = match host.dispatch_agent(target, message) {
+                let outcome = match host.dispatch_agent(target, message, host_context) {
                     HostDispatchOutcome::Accepted => DomainDispatchOutcome::Accepted,
                     HostDispatchOutcome::Busy => DomainDispatchOutcome::Busy,
                     HostDispatchOutcome::Missing => DomainDispatchOutcome::Missing,

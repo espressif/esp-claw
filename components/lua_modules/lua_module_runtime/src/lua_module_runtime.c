@@ -29,6 +29,7 @@ static int runtime_context(lua_State *L)
     runtime_text(L, "chat_id", context->chat_id);
     runtime_text(L, "correlation_id", context->correlation_id);
     runtime_id(L, "session_id", context->session_id);
+    runtime_id(L, "agent_id", context->agent_id);
     runtime_id(L, "turn_id", context->turn_id);
     runtime_id(L, "request_id", context->request_id);
     return 1;

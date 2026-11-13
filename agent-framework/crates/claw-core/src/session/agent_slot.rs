@@ -4,6 +4,7 @@ use std::task::{Context, Poll};
 
 use claw_interface::http::StreamingHttp;
 use claw_interface::{ClawHttp, ClawTimer};
+use claw_tool::ToolExecutionContext;
 use futures_core::Stream;
 
 use crate::agent::{
@@ -132,6 +133,14 @@ where
                 .map(|value| (AgentDispatch::Started, value)),
             None => Err((message, AgentDispatchError::Closed)),
         }
+    }
+
+    pub(super) fn set_tool_context(&self, context: Option<ToolExecutionContext>) -> bool {
+        let Some(Execution::InFlight(in_flight)) = self.execution.as_ref() else {
+            return false;
+        };
+        in_flight.control.set_tool_context(context);
+        true
     }
 
     pub(super) fn set_trace_span(&mut self, span: tracing::Span) -> bool {

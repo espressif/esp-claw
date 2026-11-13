@@ -51,6 +51,7 @@ pub use claw_agent::tools::SyncToolHandler
 pub use claw_agent::tools::Tool
 pub use claw_agent::tools::ToolConfig
 pub use claw_agent::tools::ToolError
+pub use claw_agent::tools::ToolExecutionContext
 pub use claw_agent::tools::ToolFuture
 pub use claw_agent::tools::ToolGroup
 pub use claw_agent::tools::ToolInvocation

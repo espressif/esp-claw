@@ -1326,6 +1326,7 @@ mod tests {
         let event = SessionEvent::Turn(TurnEvent::Started {
             turn: claw_agent::TurnId(7),
             origin: TurnOrigin::ToolCall {
+                source_turn: None,
                 call: ToolCall {
                     id: "call-3".to_owned(),
                     name: "background_work".to_owned(),
@@ -1586,6 +1587,7 @@ mod tests {
             UserTurnDisplay::Deferred("queued message".to_owned()),
         ]);
         let tool_origin = TurnOrigin::ToolCall {
+            source_turn: None,
             call: ToolCall {
                 id: "call-4".to_owned(),
                 name: "background_work".to_owned(),

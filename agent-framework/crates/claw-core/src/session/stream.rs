@@ -36,6 +36,9 @@ pub enum TurnOrigin {
     ToolCall {
         /// The original model-requested call whose completion opened the turn.
         call: ToolCall,
+        /// Host turn that dispatched this tool; never inferred from model arguments.
+        #[serde(default)]
+        source_turn: Option<TurnId>,
     },
 }
 

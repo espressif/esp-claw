@@ -63,6 +63,12 @@ typedef struct {
     bool timeout_set;
     size_t max_inline_result_bytes;
     bool replace;
+    // Successful submit transfers this one-shot callback to the runtime. It is
+    // called at terminal status after VM cleanup, outside locks, with the job
+    // pinned so reentrant get is safe. Rejected submissions never call it.
+    // Keep bounded; must not stop/delete the runtime from this callback.
+    claw_lua_job_event_cb_t on_complete;
+    void *completion_ctx;
 } claw_lua_request_t;
 
 typedef struct {

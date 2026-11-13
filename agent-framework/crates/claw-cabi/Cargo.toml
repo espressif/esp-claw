@@ -25,6 +25,14 @@ prod_logging = [
 ]
 
 [dependencies]
+claw-tool = { path = "../claw-tool" }
+futures-channel = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+thiserror = "2"
+
+[dev-dependencies]
+futures-lite = "2"
 
 [target.'cfg(target_os = "espidf")'.dependencies]
 claw-agent = { path = "../claw-agent", default-features = false, features = ["use_legacy_skill", "multiagent"] }
@@ -32,18 +40,12 @@ claw-api = { path = "../claw-api" }
 claw-interface = { path = "../claw-interface" }
 claw-log = { path = "../claw-log", default-features = false }
 claw-sys = { path = "../claw-sys" }
-claw-tool = { path = "../claw-tool" }
-# Capability calls execute on a dedicated worker and complete their async tool
-# futures through a one-shot result channel.
-futures-channel = "0.3"
 # The `Stream` trait so `receive` can poll a submission's event stream directly.
 futures-core = "0.3"
 # `block_on`, `StreamExt`, and `future::or` drive the bounded, timed drain of a
 # submission's event stream on the calling FFI thread.
 futures-lite = "2"
 log = "0.4"
-serde_json = "1"
-thiserror = "2"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 
 [lints.rust]

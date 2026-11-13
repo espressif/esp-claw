@@ -67,6 +67,7 @@ pub(crate) struct DeleteCommand {
 pub(crate) struct FollowupCommand {
     pub(crate) target: AgentId,
     pub(crate) message: Message,
+    pub(crate) host_context: Option<claw_tool::ToolExecutionContext>,
     pub(crate) completed: Sender<Result<(), MultiagentCommandError>>,
 }
 
@@ -104,10 +105,12 @@ impl SubagentControl {
         name: Option<String>,
         goal: Message,
         timeout: SubagentTimeout,
+        host_context: Option<claw_tool::ToolExecutionContext>,
     ) -> Result<(AgentId, Receiver<SubagentResult>), MultiagentCommandError> {
-        let (accepted, result) = self
-            .bridge
-            .spawn(self.caller, SubagentSpec::new(kind, name, goal, timeout));
+        let (accepted, result) = self.bridge.spawn(
+            self.caller,
+            SubagentSpec::new(kind, name, goal, timeout).with_host_context(host_context),
+        );
         let id = accepted
             .recv()
             .await
@@ -127,9 +130,10 @@ impl SubagentControl {
         &self,
         target: AgentId,
         message: Message,
+        host_context: Option<claw_tool::ToolExecutionContext>,
     ) -> Result<(), MultiagentCommandError> {
         self.bridge
-            .followup(self.caller, target, message)
+            .followup(self.caller, target, message, host_context)
             .recv()
             .await
             .map_err(|_| MultiagentCommandError::BridgeClosed)?
@@ -241,6 +245,7 @@ impl MultiagentBridge {
         requester: AgentId,
         target: AgentId,
         message: Message,
+        host_context: Option<claw_tool::ToolExecutionContext>,
     ) -> Receiver<Result<(), MultiagentCommandError>> {
         let (completed, result) = async_channel::bounded(1);
         self.push(MultiagentCommand::new(
@@ -248,6 +253,7 @@ impl MultiagentBridge {
             MultiagentAction::Followup(FollowupCommand {
                 target,
                 message,
+                host_context,
                 completed,
             }),
         ));

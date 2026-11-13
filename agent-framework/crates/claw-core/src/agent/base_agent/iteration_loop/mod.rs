@@ -90,4 +90,5 @@ pub(crate) struct IterationLoop<'a, H: ClawHttp, Timer: ClawTimer, P> {
     pub permission: &'a P,
     /// Retry policy applied to this iteration's LLM call (see [`RetryPolicy`]).
     pub retry: RetryPolicy,
+    pub tool_context: Option<claw_tool::ToolExecutionContext>,
 }

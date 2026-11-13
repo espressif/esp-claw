@@ -65,7 +65,6 @@ impl ParseSkillManageModeError {
 /// Metadata nested under the `metadata` key in `SKILL.md` front-matter.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SkillFrontmatterMetadata {
-    cap_groups: Vec<String>,
     manage_mode: SkillManageMode,
     category: Vec<String>,
     peripherals: Vec<String>,
@@ -75,25 +74,17 @@ pub struct SkillFrontmatterMetadata {
 impl SkillFrontmatterMetadata {
     /// Build normalized metadata supplied by an external skill registry.
     pub fn new(
-        cap_groups: Vec<String>,
         manage_mode: SkillManageMode,
         category: Vec<String>,
         peripherals: Vec<String>,
         tags: Vec<String>,
     ) -> Self {
         Self {
-            cap_groups,
             manage_mode,
             category,
             peripherals,
             tags,
         }
-    }
-
-    /// Capability groups declared by this skill. Parsed but not wired to tool
-    /// visibility in this Rust implementation pass.
-    pub fn cap_groups(&self) -> &[String] {
-        &self.cap_groups
     }
 
     /// Skill management mode after device-side normalization.
@@ -249,8 +240,6 @@ struct RawFrontMatter {
 
 #[derive(Default, Deserialize)]
 struct RawMetadata {
-    #[serde(default)]
-    cap_groups: Vec<String>,
     manage_mode: Option<String>,
     #[serde(default)]
     category: Vec<String>,
@@ -339,7 +328,6 @@ fn parse_metadata(id: &SkillId, raw: RawMetadata) -> Result<SkillFrontmatterMeta
     })?;
 
     Ok(SkillFrontmatterMetadata {
-        cap_groups: raw.cap_groups,
         manage_mode,
         category: raw.category,
         peripherals: raw.peripherals,

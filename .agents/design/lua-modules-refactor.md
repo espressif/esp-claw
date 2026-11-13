@@ -225,7 +225,7 @@ esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t handle,
 
 当前 Rust `ToolInvocation` 只有模型提供的 id/name/arguments，不能从 arguments 中推导身份。实施时给 `ToolRunner` 到 handler 的调用路径增加独立的宿主执行上下文，模型参数结构保持不变。通用 Rust 部分只携带所有权/调用标识和取消状态；高层 ID 在边界转换为 `claw-tool` 可独立定义的表示，不能让 `claw-tool` 反向依赖 `claw-core`。在 `claw-cabi` 边界映射为固件上下文。
 
-回复路由由 Agent service 持有；应用给 Lua 工具适配器注入只读上下文解析回调，按真实 session/turn 取得路由快照。`claw-cabi` 调用回调而不链接 Agent service，避免构建依赖环；Agent service 生命周期必须覆盖该回调。无 IM 来源的任务返回无回复目标，不能猜测最近一次 chat。
+回复路由由 Agent service 持有；应用给 Lua 工具适配器注入异步、只读的路由解析回调，按真实 session/turn 取得快照。解析不能阻塞 Rust executor：锁忙返回未完成状态，由 future 异步重试；接入与回调等待共享 2 秒期限，解决工具先于 stream consumer 看到 TURN_STARTED 的竞态。`claw-cabi` 调用回调而不链接 Agent service，避免构建依赖环；Agent service 生命周期必须覆盖该回调；服务最多保存 128 条路由历史和 32 个等待解析，关闭/删除会话清除历史，未知或被淘汰的路由明确失败。无 IM 来源的有效任务返回无回复目标，不能猜测最近一次 chat。
 
 所有模块采用同一上下文；嵌套脚本和 thread 子 VM 继承调用者与限额，不能改成 SYSTEM 身份。model 发起的 session 操作只能作用于明确授权的会话；本次工具不得对正在等待它结束的同一 session 提交、响应或取消输入。跨会话提交采用异步方式。router/console 的权限由应用授予，不接受事件 payload 或路径自行声明身份。
 
@@ -620,6 +620,11 @@ idf.py build
 - 第三十一批（P3 的微信原生后端）：删除整个 cap_im_platform，APP_CLAW_IM_WECHAT 直接启用应用持有的 messaging/QR 对象；协议、HTTP、密码和文件传输头收回组件私有边界。消息后端拥有 Gateway 注册、独立轮询/入站任务、8 条易失队列和互斥聊天缓存；停止共用一个预算，部分启动/超时必须先排空，完全停止才允许换配置/删除，换配置不停止 QR。IM skill 迁到 lua_module_im，改用 typed Lua API，移除 cap_groups 和旧分发示例。
 - 第三十一批入站契约：每次最多 32 消息、每消息 64 项/16 附件，先完整校验再入队，文本最多 64 KiB 不截断。消息 ID 字符串保持精确、数字限安全整数；媒体 URL/key 先检查。有效消息入队后才推进 cursor，队列/分配失败保留 cursor，坏消息记录并跳过；64 项 chat/message 去重，文本先于附件，部分效果不重放，停止丢弃未开始队列。上下文单条 2 KiB、32 槽且总量 16 KiB，发送在锁内取副本、网络不持锁。
 - 第三十一批验证：实际对象/任务/Gateway/解析/缓存/文件的 ASan/UBSan，协议调用使用替身，覆盖双实例、逐处创建失败、部分启动、停止超时/重试/回调自停止、配置变更、64 KiB/大 ID/坏字段、缓存配额/并发快照、阶段消息限流、满队列重投和慢附件期间继续轮询；API/QR/HTTP/密码/上传/下载回归通过。全 IM/MCP S3 固件构建通过，未连接真实微信。
+
+- 第三十二批（P4 的 Rust Lua 工具接入）：删除 CapTool、CapabilityExecutor 和 claw_cap ABI，配置注入 runtime 与只读路由 resolver，固定注册常驻 lua_exec/run/jobs/stop；保留 Rust skill/subagent/conversation 工具。ToolInvocation 的可信 session/agent/turn 与模型 JSON 分离，子 Agent 的派发与排队 followup 继承来源、替换 agent ID；Lua context 补充十进制 agent_id。Rust skill 元数据与旧 C skill registry 接入不再读取 cap_groups。
+- 第三十二批的异步所有权：runtime submit 成功后接管一次性完成回调，VM 清理后在锁外调用，回调期间 pin 住任务；Rust 在此时复制完整快照并使用原生 allocator 释放 buffer，不再经过 16 KiB 固定桥。future 丢弃会取消对应 job，接入/任务失败路径不转移回调所有权。lua_stop 固定调用当时的任务 ID，使用共享 SDK timer 异步等最多 10 秒，不占用 VM；timer 创建失败明确返回错误。用户 args 保留原始 JSON，交由 Lua codec 严格验证。
+- 第三十二批的跨轮次修正：detached completion 保留原始 host context；其他 turn 正在执行时先排队，只有相同来源的完成才可一起交付。TURN_STARTED 的原保留字段改为 source_turn_id，原生服务按该 ID 恢复原回复路由，拒绝最近 chat 回退。新增异步解析应对 TURN_STARTED 的观测竞态；解析接入以 try-lock 避免“C session 操作持锁等 Rust，而 Rust 工具等该锁”的循环等待，等待和结果均有界。
+- 第三十二批验证：原生 runtime/Agent service 的 ASan/UBSan，覆盖完成/错误/超时/取消/任务创建失败的回调所有权、重入读快照、32 个解析配额/期限/关闭清理与真实持锁竞争；Rust 工具测试覆盖取消、同步回调、49 KiB 无损桥接、身份注入/参数歧义拒绝、所有权与非阻塞停止/路由接入。Agent 集成验证两 session/多 turn/子 Agent 身份，以及后台在另一前台工具运行时完成。C/Rust 结构体逐字段 ABI 核对、public API snapshots/check.sh/harness.sh、四目标静态库、全 IM/MCP S3 固件、中英文文档对齐及 docs build 通过。未烧录或调用真实 LLM/平台；旧 C capability/router/config 适配仍待后续批次删除。
 
 ## 13 实施依据
 

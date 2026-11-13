@@ -5,10 +5,16 @@ compile_error!("`rich_logging` and `prod_logging` are mutually exclusive");
 
 #[cfg(target_os = "espidf")]
 mod abi;
+#[cfg(any(target_os = "espidf", test))]
+mod lua_abi;
+#[cfg(any(target_os = "espidf", test))]
+mod lua_args;
+#[cfg(any(target_os = "espidf", test))]
+mod lua_host;
+#[cfg(any(target_os = "espidf", test))]
+mod lua_tools;
 #[cfg(target_os = "espidf")]
 mod runtime;
-#[cfg(target_os = "espidf")]
-mod tool;
 
 #[cfg(target_os = "espidf")]
 pub use runtime::{

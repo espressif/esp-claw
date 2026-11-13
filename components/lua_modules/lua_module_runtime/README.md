@@ -3,7 +3,7 @@
 `local runtime = require("runtime")` exposes execution identity and discovery.
 
 - `runtime.context()` returns a fresh table with source, job_id, principal,
-  session_id, turn_id, request_id and any channel/chat_id/correlation_id/tool_call_id
+  session_id, agent_id, turn_id, request_id and any channel/chat_id/correlation_id/tool_call_id
   supplied by the host. Numeric identifiers are decimal strings. Changing this
   table does not change authority, resource limits or routing identity.
 - `runtime.modules()` returns an array of the registered native modules and Lua

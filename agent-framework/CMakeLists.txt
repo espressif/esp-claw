@@ -5,7 +5,7 @@ idf_component_register(
     INCLUDE_DIRS
         "crates/claw-cabi/include"
     REQUIRES
-        claw_cap
+        claw_lua_runtime
         esp_http_client
         esp_timer
         esp-tls

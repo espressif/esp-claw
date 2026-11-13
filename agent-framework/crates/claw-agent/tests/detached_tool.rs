@@ -64,11 +64,13 @@ fn detached_completion_opens_a_tool_call_turn_after_the_root_becomes_idle() {
     SharedScriptHttp::install(vec![
         assistant_tool_call("background_tool"),
         assistant_text("background accepted"),
+        assistant_tool_call("foreground_tool"),
         assistant_text("foreground reply"),
         assistant_text("background delivered"),
     ]);
 
     let gate = Arc::new(ToolGate::default());
+    let foreground = Arc::new(ToolGate::default());
     let system = TestSystem::with_tool_groups::<StdThread, TokioExecutor>(
         DiskFs::absolute(),
         claw_agent::AgentPersistenceConfig {
@@ -78,10 +80,19 @@ fn detached_completion_opens_a_tool_call_turn_after_the_root_becomes_idle() {
         [ToolGroup::new(
             "background",
             true,
-            [Tool::from_async(BackgroundTool {
-                gate: Arc::clone(&gate),
-            })
-            .with_config(ToolConfig { detached: true })],
+            [
+                Tool::from_async(BackgroundTool {
+                    gate: Arc::clone(&gate),
+                    expected_turn: 1,
+                    name: "background_tool",
+                })
+                .with_config(ToolConfig { detached: true }),
+                Tool::from_async(BackgroundTool {
+                    gate: Arc::clone(&foreground),
+                    expected_turn: 2,
+                    name: "foreground_tool",
+                }),
+            ],
         )],
     )
     .unwrap();
@@ -104,18 +115,21 @@ fn detached_completion_opens_a_tool_call_turn_after_the_root_becomes_idle() {
     wait_until(&gate.started, "detached tool was not polled");
 
     block_on(control.append(Message::text("stay responsive"))).unwrap();
+    wait_until(&foreground.started, "foreground tool was not polled");
+    gate.release(); // Complete old work while another turn is blocked in a tool.
+    wait_until(&gate.finished, "background completion was not observed");
+    foreground.release();
     let second = drain_until_turn_ended(&mut events);
     assert_turn(&second, TurnId(2), |origin| {
         matches!(origin, TurnOrigin::User)
     });
     assert_eq!(outputs(&second), vec!["foreground reply"]);
 
-    gate.release();
     let completed = drain_until_turn_ended(&mut events);
     assert_turn(&completed, TurnId(3), |origin| {
         matches!(
             origin,
-            TurnOrigin::ToolCall { call }
+            TurnOrigin::ToolCall { call, source_turn: Some(TurnId(1)) }
                 if call.id == "call-detached-1" && call.name == "background_tool"
         )
     });
@@ -224,6 +238,7 @@ fn line_type(line: &str) -> Option<&str> {
 struct ToolGate {
     started: AtomicBool,
     released: AtomicBool,
+    finished: AtomicBool,
     waker: Mutex<Option<Waker>>,
 }
 
@@ -243,23 +258,34 @@ impl ToolGate {
 
 struct BackgroundTool {
     gate: Arc<ToolGate>,
+    expected_turn: u32,
+    name: &'static str,
 }
 
 impl ToolSpec for BackgroundTool {
     fn name(&self) -> &str {
-        "background_tool"
+        self.name
     }
 
     fn schema(&self) -> &str {
-        r#"{"type":"function","function":{"name":"background_tool"}}"#
+        if self.name == "background_tool" {
+            r#"{"type":"function","function":{"name":"background_tool"}}"#
+        } else {
+            r#"{"type":"function","function":{"name":"foreground_tool"}}"#
+        }
     }
 }
 
 impl AsyncToolHandler for BackgroundTool {
-    fn invoke<'a>(&'a self, _call: &'a ToolInvocation) -> ToolFuture<'a> {
+    fn invoke<'a>(&'a self, call: &'a ToolInvocation) -> ToolFuture<'a> {
+        assert_eq!(
+            call.host_context().expect("host identity").turn_id,
+            self.expected_turn
+        );
         Box::pin(poll_fn(move |context| {
             self.gate.started.store(true, Ordering::SeqCst);
             if self.gate.released.load(Ordering::SeqCst) {
+                self.gate.finished.store(true, Ordering::SeqCst);
                 return Poll::Ready(Ok(ToolOutput {
                     content: "background result".to_owned(),
                     ok: true,

@@ -16,29 +16,48 @@
 #define STREAM_POLL_MS 10
 #define SERVICE_STACK_BYTES 8192
 #define PRINCIPAL_BYTES 96
+#define ROUTE_HISTORY_ITEMS 128
+#define ROUTE_WAIT_ITEMS 32
+#define ROUTE_WAIT_MS 2000
 
 typedef struct pending_t {
     claw_agent_reply_route_t route;
     struct pending_t *next;
 } pending_t;
 typedef struct {
-    uint32_t id, turn_id, request_id;
+    uint32_t id, turn_id, request_id, last_turn_id;
     bool open, closing, deleted, publishing_request, receive_failed;
-    bool restricted;
+    bool restricted, active_route_valid;
     claw_execution_source_t owner_source;
     uint64_t owner_session;
     char principal[PRINCIPAL_BYTES];
-    claw_agent_reply_route_t active, last;
+    claw_agent_reply_route_t active;
     pending_t *head, *tail;
     size_t pending_count;
     char *output;
     size_t output_length, output_capacity;
     bool discarded, suppressed;
 } session_t;
+typedef struct {
+    uint32_t session_id, turn_id;
+    claw_agent_reply_route_t route;
+} route_history_t;
+typedef struct route_wait_t {
+    uint32_t session_id, turn_id;
+    int64_t deadline_us;
+    claw_agent_route_cb_t callback;
+    void *ctx;
+    esp_err_t result;
+    claw_agent_reply_route_t route;
+    struct route_wait_t *next;
+} route_wait_t;
 struct claw_agent_service_t {
     claw_agent_service_config_t config;
     SemaphoreHandle_t mutex, wake;
     session_t **sessions;
+    route_history_t *routes;
+    size_t route_next, route_wait_count;
+    route_wait_t *route_waits;
     bool stopping; // Protected by mutex; lifecycle methods serialized by host.
     atomic_bool running;
 };
@@ -83,6 +102,69 @@ static session_t *find(claw_agent_service_handle_t h, uint32_t id)
             return h->sessions[i];
     return NULL;
 }
+static esp_err_t route_locked(claw_agent_service_handle_t h, uint32_t id, uint32_t turn, claw_agent_reply_route_t *out)
+{
+    session_t *s = find(h, id);
+    if (!s || !s->open || s->closing || s->deleted || h->stopping)
+        return ESP_ERR_NOT_FOUND;
+    if (s->turn_id == turn) {
+        if (!s->active_route_valid)
+            return ESP_ERR_NOT_FOUND;
+        *out = s->active;
+        return ESP_OK;
+    }
+    for (size_t i = 0; i < ROUTE_HISTORY_ITEMS; i++) {
+        if (h->routes[i].session_id == id && h->routes[i].turn_id == turn) {
+            *out = h->routes[i].route;
+            return ESP_OK;
+        }
+    }
+    return turn > s->last_turn_id ? ESP_ERR_NOT_FINISHED : ESP_ERR_NOT_FOUND;
+}
+static void remember_route(claw_agent_service_handle_t h, const session_t *s)
+{
+    if (!s->active_route_valid)
+        return;
+    route_history_t *entry = &h->routes[h->route_next];
+    entry->session_id = s->id;
+    entry->turn_id = s->turn_id;
+    entry->route = s->active;
+    h->route_next = (h->route_next + 1) % ROUTE_HISTORY_ITEMS;
+}
+static void route_notify(claw_agent_service_handle_t h, route_wait_t *wait)
+{
+    claw_agent_service_handle_t previous = callback_service;
+    callback_service = h;
+    wait->callback(wait->result, wait->result == ESP_OK ? &wait->route : NULL, wait->ctx);
+    callback_service = previous;
+    free(wait);
+}
+// Called locked; detach completed waiters before invoking callbacks outside the lock.
+static void resolve_waiters(claw_agent_service_handle_t h)
+{
+    route_wait_t *ready = NULL, **link = &h->route_waits;
+    while (*link) {
+        route_wait_t *wait = *link;
+        wait->result = route_locked(h, wait->session_id, wait->turn_id, &wait->route);
+        if (wait->result == ESP_ERR_NOT_FINISHED && esp_timer_get_time() < wait->deadline_us) {
+            link = &wait->next;
+            continue;
+        }
+        if (wait->result == ESP_ERR_NOT_FINISHED)
+            wait->result = ESP_ERR_TIMEOUT;
+        *link = wait->next;
+        wait->next = ready;
+        ready = wait;
+        h->route_wait_count--;
+    }
+    unlock(h);
+    while (ready) {
+        route_wait_t *wait = ready;
+        ready = wait->next;
+        route_notify(h, wait);
+    }
+    lock(h);
+}
 static session_t *allocate_session(claw_agent_service_handle_t h, const claw_execution_context_t *ctx)
 {
     for (size_t i = 0; i < h->config.max_sessions; ++i) {
@@ -110,8 +192,15 @@ static void clear_pending(session_t *s)
     s->tail = NULL;
     s->pending_count = 0;
 }
+static void forget_routes(claw_agent_service_handle_t h, uint32_t id)
+{
+    for (size_t i = 0; i < ROUTE_HISTORY_ITEMS; i++)
+        if (h->routes[i].session_id == id)
+            memset(&h->routes[i], 0, sizeof(h->routes[i]));
+}
 static void remove_session(claw_agent_service_handle_t h, session_t *s)
 {
+    forget_routes(h, s->id);
     for (size_t i = 0; i < h->config.max_sessions; ++i)
         if (h->sessions[i] == s)
             h->sessions[i] = NULL;
@@ -180,22 +269,37 @@ static void process_event(claw_agent_service_handle_t h, session_t *s, const cla
         reset_output(s);
         s->suppressed = false;
         s->turn_id = event->data.turn_started.turn_id;
+        s->last_turn_id = s->turn_id;
         view.turn_id = s->turn_id;
         if (event->data.turn_started.origin == CLAW_AGENT_TURN_ORIGIN_USER) {
             memset(&s->active, 0, sizeof(s->active));
+            s->active_route_valid = false;
             if (s->head) {
                 pending_t *p = s->head;
                 s->active = p->route;
+                s->active_route_valid = true;
                 s->head = p->next;
                 if (!s->head)
                     s->tail = NULL;
                 s->pending_count--;
                 free(p);
             }
-            s->last = s->active; // Only a started turn establishes background delivery.
         } else {
-            s->active = s->last;
+            memset(&s->active, 0, sizeof(s->active));
+            s->active_route_valid = false;
+            uint32_t source = event->data.turn_started.source_turn_id;
+            bool found = false;
+            for (size_t i = 0; source && i < ROUTE_HISTORY_ITEMS; i++) {
+                if (h->routes[i].session_id == s->id && h->routes[i].turn_id == source) {
+                    s->active = h->routes[i].route;
+                    found = s->active_route_valid = true;
+                    break;
+                }
+            }
+            if (!found && source)
+                ESP_LOGW(TAG, "No retained reply route for detached turn");
         }
+        remember_route(h, s);
         break;
     case CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED:
         s->request_id = event->data.input_requested.request_id;
@@ -219,6 +323,9 @@ static void process_event(claw_agent_service_handle_t h, session_t *s, const cla
         reset_output(s);
         s->suppressed = true;
         break;
+    case CLAW_AGENT_EVENT_KIND_CLOSED:
+        s->closing = true;
+        break;
     case CLAW_AGENT_EVENT_KIND_REASONING_DELTA:
     case CLAW_AGENT_EVENT_KIND_REASONING_END:
     case CLAW_AGENT_EVENT_KIND_TOOL_CALLS_END:
@@ -239,6 +346,7 @@ static void process_event(claw_agent_service_handle_t h, session_t *s, const cla
         reset_output(s);
         s->request_id = s->turn_id = 0;
         memset(&s->active, 0, sizeof(s->active));
+        s->active_route_valid = false;
     }
     if (event->kind == CLAW_AGENT_EVENT_KIND_CLOSED) {
         s->open = s->closing = false;
@@ -246,7 +354,8 @@ static void process_event(claw_agent_service_handle_t h, session_t *s, const cla
         free(s->output);
         s->output = NULL;
         s->output_capacity = 0;
-        memset(&s->last, 0, sizeof(s->last));
+        s->last_turn_id = 0;
+        forget_routes(h, s->id);
     }
 }
 static void worker(void *arg)
@@ -290,7 +399,8 @@ static void worker(void *arg)
             if (s->deleted && !s->open)
                 remove_session(h, s);
         }
-        bool done = h->stopping && !active;
+        resolve_waiters(h);
+        bool done = h->stopping && !active && !h->route_waits;
         unlock(h);
         if (done)
             break;
@@ -326,10 +436,11 @@ esp_err_t claw_agent_service_create(const claw_agent_service_config_t *config, c
         return ESP_ERR_INVALID_ARG;
     }
     h->sessions = calloc(h->config.max_sessions, sizeof(*h->sessions));
+    h->routes = calloc(ROUTE_HISTORY_ITEMS, sizeof(*h->routes));
     h->mutex = xSemaphoreCreateMutex();
     h->wake = xSemaphoreCreateCounting(1, 0);
     atomic_init(&h->running, false);
-    if (!h->sessions || !h->mutex || !h->wake)
+    if (!h->sessions || !h->routes || !h->mutex || !h->wake)
         goto no_memory;
     const claw_task_config_t task = {.name = "agent_events",
                                      .stack_size = SERVICE_STACK_BYTES,
@@ -346,6 +457,7 @@ no_memory:
         vSemaphoreDelete(h->mutex);
     if (h->wake)
         vSemaphoreDelete(h->wake);
+    free(h->routes);
     free(h->sessions);
     free(h);
     return ESP_ERR_NO_MEM;
@@ -387,6 +499,7 @@ esp_err_t claw_agent_service_delete(claw_agent_service_handle_t h)
             remove_session(h, h->sessions[i]);
     vSemaphoreDelete(h->mutex);
     vSemaphoreDelete(h->wake);
+    free(h->routes);
     free(h->sessions);
     free(h);
     return ESP_OK;
@@ -490,6 +603,7 @@ static esp_err_t copy_route(const claw_execution_context_t *ctx, claw_agent_repl
     strcpy(route->channel, channel);
     strcpy(route->chat_id, chat);
     strcpy(route->correlation_id, correlation);
+    route->request_id = ctx->request_id;
     return ESP_OK;
 }
 static esp_err_t submit(claw_agent_service_handle_t h, const claw_execution_context_t *ctx, uint32_t id,
@@ -626,10 +740,44 @@ esp_err_t claw_agent_service_get_route(claw_agent_service_handle_t h, uint32_t i
     if (!h || !id || !turn_id || !out)
         return ESP_ERR_INVALID_ARG;
     lock(h);
-    session_t *s = find(h, id);
-    esp_err_t err = s && s->open && s->turn_id == turn_id ? ESP_OK : ESP_ERR_NOT_FOUND;
-    if (err == ESP_OK)
-        *out = s->active;
+    esp_err_t err = route_locked(h, id, turn_id, out);
     unlock(h);
     return err;
+}
+esp_err_t claw_agent_service_resolve_route(claw_agent_service_handle_t h, uint32_t id, uint32_t turn,
+                                           claw_agent_route_cb_t callback, void *ctx)
+{
+    if (!h || !id || !turn || !callback)
+        return ESP_ERR_INVALID_ARG;
+    route_wait_t *wait = calloc(1, sizeof(*wait));
+    if (!wait)
+        return ESP_ERR_NO_MEM;
+    wait->session_id = id;
+    wait->turn_id = turn;
+    wait->callback = callback;
+    wait->ctx = ctx;
+    wait->deadline_us = esp_timer_get_time() + (int64_t)ROUTE_WAIT_MS * 1000;
+    // Other service calls may hold this lock while waiting for the Rust actor.
+    // Its executor must never block on that lock from a tool future.
+    if (xSemaphoreTake(h->mutex, 0) != pdTRUE) {
+        free(wait);
+        return ESP_ERR_NOT_FINISHED;
+    }
+    wait->result = route_locked(h, id, turn, &wait->route);
+    if (wait->result != ESP_ERR_NOT_FINISHED) {
+        unlock(h);
+        route_notify(h, wait);
+        return ESP_OK;
+    }
+    if (h->route_wait_count >= ROUTE_WAIT_ITEMS) {
+        unlock(h);
+        free(wait);
+        return ESP_ERR_NO_MEM;
+    }
+    wait->next = h->route_waits;
+    h->route_waits = wait;
+    h->route_wait_count++;
+    unlock(h);
+    xSemaphoreGive(h->wake);
+    return ESP_OK;
 }

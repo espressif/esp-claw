@@ -47,7 +47,8 @@ use crate::abi::{
 };
 #[cfg(feature = "cache_profile")]
 use crate::abi::{ClawAgentUsageEvent, CLAW_AGENT_EVENT_KIND_USAGE};
-use crate::tool::{capability_tool_groups, CapabilityExecutor};
+use crate::lua_host::LuaHost;
+use crate::lua_tools::lua_tool_group;
 
 /// The device agent runtime. `AgentSystem` is now backend-erased and
 /// `Send + Sync` (its `Orchestrator` handle owns the drive worker), so it is held
@@ -56,7 +57,6 @@ use crate::tool::{capability_tool_groups, CapabilityExecutor};
 type DeviceAgent = AgentSystem<EspIdfFs, EspIdfHttp, EspIdfTimer>;
 
 const AGENT_BOOTSTRAP_STACK_SIZE: usize = 64 * 1024;
-const RUST_OWNED_CAPABILITY_GROUPS: &[&str] = &["cap_skill"];
 
 static RUNTIME: AtomicPtr<RuntimeController> = AtomicPtr::new(ptr::null_mut());
 static RUNTIME_LOCK: Mutex<()> = Mutex::new(());
@@ -259,10 +259,16 @@ fn init(config: *const ClawAgentConfig) -> Result<(), CabiError> {
         return Err(CabiError::InvalidState);
     }
 
-    // Agent construction registers every C capability as a Rust tool and can
+    let lua_host = LuaHost::new(
+        config.lua_runtime,
+        config.resolve_tool_route,
+        config.tool_route_ctx,
+    )?;
+
+    // Agent construction registers the fixed Lua tool group and can
     // checkpoint deep serde/filesystem state. Keep it off ESP-IDF's small
     // caller task stack, but complete it as part of `init`, not `start`.
-    let agent = bootstrap_agent(api, persistence)?;
+    let agent = bootstrap_agent(api, persistence, lua_host)?;
     let runtime = Box::new(RuntimeController {
         agent,
         started: false,
@@ -329,6 +335,7 @@ fn start() -> Result<(), CabiError> {
 fn bootstrap_agent(
     api: Option<ClawApiConfig>,
     persistence: AgentPersistenceConfig,
+    lua_host: LuaHost,
 ) -> Result<DeviceAgent, CabiError> {
     let (result_tx, result_rx) = mpsc::sync_channel(1);
     let worker = EspIdfThread::spawn_worker(
@@ -337,7 +344,7 @@ fn bootstrap_agent(
         Priority::Normal,
         CoreAffinity::Any,
         move || {
-            let result = build_agent(api, persistence);
+            let result = build_agent(api, persistence, lua_host);
             let _ = result_tx.send(result);
         },
     )
@@ -351,9 +358,9 @@ fn bootstrap_agent(
 fn build_agent(
     api: Option<ClawApiConfig>,
     persistence: AgentPersistenceConfig,
+    lua_host: LuaHost,
 ) -> Result<DeviceAgent, CabiError> {
-    let capability_executor = CapabilityExecutor::new()?;
-    let tool_groups = capability_tool_groups(RUST_OWNED_CAPABILITY_GROUPS, capability_executor)?;
+    let tool_groups = [lua_tool_group(lua_host)];
     let agent = DeviceAgent::with_tool_groups::<EspIdfThread, EspIdfExecutor>(
         EspIdfFs,
         persistence,
@@ -767,9 +774,12 @@ fn write_event(out_event: &mut ClawAgentEvent, event: SessionEvent) -> Result<()
 fn write_turn_event(event: TurnEvent) -> Result<ClawAgentEvent, CabiError> {
     match event {
         TurnEvent::Started { turn, origin } => {
-            let (origin, agent_id) = match origin {
+            let (origin, source_turn_id) = match origin {
                 TurnOrigin::User => (CLAW_AGENT_TURN_ORIGIN_USER, 0),
-                TurnOrigin::ToolCall { .. } => (CLAW_AGENT_TURN_ORIGIN_TOOL_CALL, 0),
+                TurnOrigin::ToolCall { source_turn, .. } => (
+                    CLAW_AGENT_TURN_ORIGIN_TOOL_CALL,
+                    source_turn.map_or(0, |turn| turn.0),
+                ),
             };
             Ok(ClawAgentEvent {
                 kind: CLAW_AGENT_EVENT_KIND_TURN_STARTED,
@@ -777,7 +787,7 @@ fn write_turn_event(event: TurnEvent) -> Result<ClawAgentEvent, CabiError> {
                     turn_started: ClawAgentTurnStartedEvent {
                         turn_id: turn.0,
                         origin,
-                        agent_id,
+                        source_turn_id,
                     },
                 },
             })
@@ -1119,8 +1129,6 @@ enum CabiError {
     Agent(#[from] AgentError),
     #[error(transparent)]
     Tool(#[from] claw_tool::ToolInvokeError),
-    #[error(transparent)]
-    CapTool(#[from] crate::tool::CapToolError),
 }
 
 impl CabiError {
@@ -1132,7 +1140,6 @@ impl CabiError {
                 | Self::Agent(_)
                 | Self::Tool(_)
                 | Self::History(_)
-                | Self::CapTool(_)
         )
     }
 
@@ -1147,8 +1154,7 @@ impl CabiError {
             | Self::BootstrapExited
             | Self::Agent(_)
             | Self::Tool(_)
-            | Self::History(_)
-            | Self::CapTool(_) => ESP_FAIL,
+            | Self::History(_) => ESP_FAIL,
         }
     }
 }

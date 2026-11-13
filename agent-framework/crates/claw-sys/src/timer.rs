@@ -28,7 +28,25 @@ pub struct EspIdfTimer;
 #[cfg(target_os = "espidf")]
 impl ClawTimer for EspIdfTimer {
     fn sleep<'a>(&'a mut self, duration: Duration, cancel: Cancel<'a>) -> TimerFuture<'a> {
-        Box::pin(EspIdfSleep::new(duration, cancel))
+        Box::pin(async move {
+            EspIdfSleep::new(duration, cancel)
+                .await
+                .unwrap_or_else(|error| {
+                    log::error!("failed to arm ESP timer: error={error}");
+                    SleepOutcome::Completed
+                })
+        })
+    }
+}
+
+#[cfg(target_os = "espidf")]
+impl EspIdfTimer {
+    /// Owned, movable timer for Send tool futures. Dropping it cancels the wait.
+    /// Unlike retry backoff, management waits must surface timer allocation errors.
+    pub async fn try_sleep(duration: Duration) -> Result<(), c_int> {
+        EspIdfSleep::new(duration, Cancel::never())
+            .await
+            .map(|_| ())
     }
 }
 
@@ -99,6 +117,11 @@ struct TimerRegistration {
     state_arg: *const SleepState,
 }
 
+// The SDK timer handle may be moved between tasks. Only this future controls it;
+// its callback touches an Arc-owned, synchronized SleepState and never the handle.
+#[cfg(target_os = "espidf")]
+unsafe impl Send for TimerRegistration {}
+
 #[cfg(target_os = "espidf")]
 impl<'cancel> EspIdfSleep<'cancel> {
     fn new(duration: Duration, cancel: Cancel<'cancel>) -> Self {
@@ -113,13 +136,10 @@ impl<'cancel> EspIdfSleep<'cancel> {
         }
     }
 
-    /// Create and arm the one-shot timer. Returns `false` if the `esp_timer`
-    /// service rejects the request, so the caller can resolve the sleep as
-    /// `Completed` (skip the backoff) instead of hanging — a create/arm failure
-    /// is surfaced, never fatal.
-    fn start(&mut self) -> bool {
+    /// Create and arm the one-shot timer without blocking the executor.
+    fn start(&mut self) -> Result<(), c_int> {
         if self.registration.is_some() {
-            return true;
+            return Ok(());
         }
         // Hand an extra strong count to the callback via `arg`; the callback
         // consumes it if fired, otherwise `Drop` reclaims it after stopping.
@@ -132,49 +152,49 @@ impl<'cancel> EspIdfSleep<'cancel> {
             skip_unhandled_events: false,
         };
         let mut handle: EspTimerHandle = core::ptr::null_mut();
-        if unsafe { esp_timer_create(&create_args, &mut handle) } != ESP_OK {
+        let error = unsafe { esp_timer_create(&create_args, &mut handle) };
+        if error != ESP_OK {
             // No timer owns the strong count we just leaked; reclaim it.
             drop(unsafe { Arc::from_raw(arg as *const SleepState) });
-            return false;
+            return Err(error);
         }
         let timeout_us = self.duration.as_micros().min(u128::from(u64::MAX)) as u64;
-        if unsafe { esp_timer_start_once(handle, timeout_us) } != ESP_OK {
+        let error = unsafe { esp_timer_start_once(handle, timeout_us) };
+        if error != ESP_OK {
             unsafe {
                 esp_timer_delete(handle);
                 drop(Arc::from_raw(arg as *const SleepState));
             }
-            return false;
+            return Err(error);
         }
         self.registration = Some(TimerRegistration {
             handle,
             state_arg: arg as *const SleepState,
         });
-        true
+        Ok(())
     }
 }
 
 #[cfg(target_os = "espidf")]
 impl Future for EspIdfSleep<'_> {
-    type Output = SleepOutcome;
+    type Output = Result<SleepOutcome, c_int>;
 
     fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
         if self.cancel.is_cancelled() {
-            return Poll::Ready(SleepOutcome::Cancelled);
+            return Poll::Ready(Ok(SleepOutcome::Cancelled));
         }
         if self.state.fired.load(Ordering::Acquire) {
-            return Poll::Ready(SleepOutcome::Completed);
+            return Poll::Ready(Ok(SleepOutcome::Completed));
         }
         // Record the latest waker before arming so a fire that races the arm is
         // never lost.
         *lock(&self.state.waker) = Some(context.waker().clone());
-        if !self.start() {
-            // Could not arm the timer; resolve as completed so the caller
-            // proceeds without waiting rather than stalling forever.
-            return Poll::Ready(SleepOutcome::Completed);
+        if let Err(error) = self.start() {
+            return Poll::Ready(Err(error));
         }
         // The timer may have fired between storing the waker and arming; re-check.
         if self.state.fired.load(Ordering::Acquire) {
-            return Poll::Ready(SleepOutcome::Completed);
+            return Poll::Ready(Ok(SleepOutcome::Completed));
         }
         Poll::Pending
     }

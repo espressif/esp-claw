@@ -37,7 +37,6 @@ fn public_registry_trait_drives_skill_set() {
         "external backend".to_owned(),
         "external/SKILL.md".to_owned(),
         SkillFrontmatterMetadata::new(
-            Vec::new(),
             SkillManageMode::Readonly,
             Vec::new(),
             Vec::new(),

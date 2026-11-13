@@ -32,8 +32,8 @@ use claw_tool::{ToolRegistry, ToolRegistryError};
 pub mod tools {
     pub use claw_tool::{
         tool_metadata, Action, AsyncToolHandler, Resource, RetryCount, RiskClass, SyncToolHandler,
-        Tool, ToolConfig, ToolError, ToolFuture, ToolGroup, ToolInvocation, ToolInvokeError,
-        ToolOutput, ToolResult, ToolSpec,
+        Tool, ToolConfig, ToolError, ToolExecutionContext, ToolFuture, ToolGroup, ToolInvocation,
+        ToolInvokeError, ToolOutput, ToolResult, ToolSpec,
     };
 }
 

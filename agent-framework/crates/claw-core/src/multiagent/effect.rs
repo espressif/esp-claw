@@ -19,6 +19,7 @@ pub(crate) enum MultiagentEffect {
         id: EffectId,
         target: AgentId,
         message: Message,
+        host_context: Option<claw_tool::ToolExecutionContext>,
     },
     Interrupt {
         id: EffectId,

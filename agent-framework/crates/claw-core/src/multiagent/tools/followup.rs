@@ -41,7 +41,11 @@ impl AsyncToolHandler for FollowupSubagentTool {
                     ok: false,
                 });
             }
-            match self.control.followup(target, message).await {
+            match self
+                .control
+                .followup(target, message, call.host_context().copied())
+                .await
+            {
                 Ok(()) => Ok(ToolOutput {
                     content: format!("Subagent {target} interrupted and sent the new input."),
                     ok: true,

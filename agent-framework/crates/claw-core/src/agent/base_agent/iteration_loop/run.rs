@@ -199,7 +199,7 @@ where
                 tool_calls.clone(),
             ));
 
-            let mut tools = ToolPhase::new(tool_calls, step.tools, loop_.permission)?;
+            let mut tools = ToolPhase::new(tool_calls, step.tools, loop_.permission, loop_.tool_context)?;
             while let Some(event) = tools.next(loop_.control).await? {
                 let terminal = matches!(
                     event,
@@ -219,6 +219,7 @@ impl<'a> ToolPhase<'a> {
         tool_calls: Vec<ToolCall>,
         tools: &'a ToolSetHandle<'a>,
         permission: &'a P,
+        tool_context: Option<claw_tool::ToolExecutionContext>,
     ) -> Result<Self, IterationLoopError>
     where
         P: ToolPermissionPolicy,
@@ -248,7 +249,10 @@ impl<'a> ToolPhase<'a> {
                 &tool_call.name,
                 &tool_call.arguments_json,
             ) {
-                Ok(invocation) => invocation,
+                Ok(invocation) => match tool_context {
+                    Some(context) => invocation.with_host_context(context),
+                    None => invocation,
+                },
                 Err(error) => {
                     trace_immediate_tool_result(
                         &tool_call,
@@ -649,7 +653,8 @@ mod tests {
             checks: Cell::new(0),
             ids: RefCell::new(Vec::new()),
         };
-        let mut phase = ToolPhase::new(tool_calls, &tools, &permission).expect("phase prepares");
+        let mut phase =
+            ToolPhase::new(tool_calls, &tools, &permission, None).expect("phase prepares");
 
         let events = block_on(async {
             let mut events = Vec::new();
@@ -725,7 +730,7 @@ mod tests {
             },
         ];
 
-        let error = ToolPhase::new(tool_calls, &tools, &AllowAll)
+        let error = ToolPhase::new(tool_calls, &tools, &AllowAll, None)
             .err()
             .expect("duplicate ids fail the iteration");
         assert_eq!(

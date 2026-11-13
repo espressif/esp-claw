@@ -51,7 +51,13 @@ impl SpawnSubagentTool {
         } = request;
         let (child, result) = self
             .control
-            .spawn(kind, Some(name.clone()), goal, timeout)
+            .spawn(
+                kind,
+                Some(name.clone()),
+                goal,
+                timeout,
+                call.host_context().copied(),
+            )
             .await
             .map_err(|error| ToolError::InvokeRejected(error.to_string()))?;
         trace_subagent_bound(child);

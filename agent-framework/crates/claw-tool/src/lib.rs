@@ -16,6 +16,6 @@ pub use set::{
 };
 pub use tool::{
     AsyncToolHandler, DetachedTool, DetachedToolFuture, DetachedToolHandler, RetryCount,
-    SyncToolHandler, Tool, ToolCompletionFuture, ToolConfig, ToolError, ToolFuture, ToolInvocation,
-    ToolInvokeError, ToolOutput, ToolResult, ToolSpec,
+    SyncToolHandler, Tool, ToolCompletionFuture, ToolConfig, ToolError, ToolExecutionContext,
+    ToolFuture, ToolInvocation, ToolInvokeError, ToolOutput, ToolResult, ToolSpec,
 };

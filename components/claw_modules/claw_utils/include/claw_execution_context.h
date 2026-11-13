@@ -13,6 +13,7 @@ typedef enum {
 typedef struct {
     claw_execution_source_t source;
     uint64_t session_id;
+    uint64_t agent_id;
     uint64_t turn_id;
     uint64_t request_id;
     const char *principal;

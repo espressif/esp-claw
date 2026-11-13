@@ -39,7 +39,12 @@ pub(super) trait OrchestrationHost {
 
     fn rollback_agent(&mut self, agent: AgentId) -> ReapStatus;
 
-    fn dispatch_agent(&mut self, target: AgentId, message: Message) -> HostDispatchOutcome;
+    fn dispatch_agent(
+        &mut self,
+        target: AgentId,
+        message: Message,
+        host_context: Option<claw_tool::ToolExecutionContext>,
+    ) -> HostDispatchOutcome;
 
     fn interrupt_agent(&mut self, target: AgentId) -> HostInterruptOutcome;
 

@@ -15,6 +15,24 @@
 extern "C" {
 #endif
 
+#define CLAW_AGENT_CHANNEL_BYTES 16
+#define CLAW_AGENT_ROUTE_BYTES 96
+typedef struct {
+    char channel[CLAW_AGENT_CHANNEL_BYTES];
+    char chat_id[CLAW_AGENT_ROUTE_BYTES];
+    char correlation_id[CLAW_AGENT_ROUTE_BYTES];
+    uint64_t request_id;
+} claw_agent_tool_route_t;
+
+// ESP_OK transfers callback ownership; invoke exactly once, possibly inline.
+// Other returns must not invoke callback. Route is borrowed during callback.
+// Admission must not block the Agent executor. ESP_ERR_NOT_FINISHED asks it to
+// retry asynchronously; admission and completion share a 2 second host deadline.
+typedef void (*claw_agent_tool_route_cb_t)(esp_err_t result, const claw_agent_tool_route_t *route, void *user_ctx);
+typedef esp_err_t (*claw_agent_resolve_route_fn_t)(void *ctx, uint32_t session_id, uint32_t turn_id,
+                                                 claw_agent_tool_route_cb_t callback, void *callback_ctx);
+struct claw_lua_runtime_t;
+
 typedef struct {
     /* Initial root API fields. All four may be NULL/empty to initialize the
      * runtime without an API and bind one later with claw_agent_link_api(). */
@@ -33,6 +51,11 @@ typedef struct {
     /* Optional UTF-8 C string; may be NULL. Read-only firmware skills root,
      * e.g. "/system/skills". Scanned after the DATA root. */
     const char *system_skills_root_dir;
+    // Required borrowed services. Keep alive until Agent deinit and all pending
+    // route/completion callbacks drain. Stop Agent before stopping Lua runtime.
+    struct claw_lua_runtime_t *lua_runtime;
+    claw_agent_resolve_route_fn_t resolve_tool_route;
+    void *tool_route_ctx;
 } claw_agent_config_t;
 
 typedef struct {
@@ -101,8 +124,8 @@ typedef enum {
 typedef struct {
     uint32_t turn_id;
     claw_agent_turn_origin_t origin;
-    /* Reserved compatibility field; current root-visible origins set it to 0. */
-    uint32_t agent_id;
+    /* Dispatching turn for a detached completion; 0 means no known source. */
+    uint32_t source_turn_id;
 } claw_agent_turn_started_event_t;
 
 typedef struct {

@@ -1,191 +1,90 @@
 ---
-title: cap_lua and Lua overview
-description: Where Lua fits in ESP-Claw, the `cap_lua` tool surface, and sync vs async execution.
+title: Lua runtime and tools
+description: Call modules through four Lua tools, manage jobs, and handle complete results and execution identity.
 ---
 
 import LinkToSource from '@/components/LinkToSource.astro';
 import { Aside } from '@astrojs/starlight/components';
-import { LinkCard } from 'starlight-theme-nova/components'
+import { LinkCard } from 'starlight-theme-nova/components';
 
-Source: <LinkToSource relativePath="components/claw_capabilities/cap_lua/src/cap_lua.c" /> · header: <LinkToSource relativePath="components/claw_capabilities/cap_lua/include/cap_lua.h" />
+Source: <LinkToSource relativePath="components/claw_modules/claw_lua_runtime/src/claw_lua_runtime.c" /> · Tools: <LinkToSource relativePath="agent-framework/crates/claw-cabi/src/lua_tools.rs" />
 
-## Where Lua fits
+## Lua on the device
 
-ESP-Claw uses **Lua** as the primary on-device language for **programmable automation**. It plays three roles:
+The Agent runs code through a fixed set of Lua tools, then uses `require("module")` for files, networking, Agent sessions, messaging, and hardware. Router `run_script` actions, Apps, and the console use the same native runtime. Injected native services own persistent connections, sessions, and schedules; exiting a VM does not delete those services.
 
-### 1. LLM-programmable execution layer
+Each job has its own VM. The application creates the runtime, registers modules and injects service handles, then starts it; module registration is frozen after startup.
 
-The LLM can author scripts with file tools (`write_file`) and run them (`lua_run_script`). Lua bridges natural-language plans to hardware: GPIO, display, audio, etc.
+## Four model tools
 
-```
-LLM decides → emits Lua → write_file saves under scripts/ → lua_run_script runs → hardware reacts
-```
+| Tool | Input | Behavior |
+| --- | --- | --- |
+| `lua_exec` | Exactly one of `code` or `path`; optional `args`, `timeout_ms`, `max_inline_result_bytes` | Await the script result asynchronously, keeping the executor available to other sessions |
+| `lua_run` | `path`; optional `args`, `timeout_ms`, `name`, `exclusive`, `replace` | Return accepted and a job ID; deliver completion to the originating Agent later |
+| `lua_jobs` | `action=list/get/tail` | List owned jobs, fetch a result, or read logs; get/tail require exactly one of `job_id` or `name` |
+| `lua_stop` | Exactly one of `job_id`, `name`, or `all=true` | Request cancellation; `exclusive` filters `all`, and `wait_ms` accepts 0–10000 milliseconds |
 
-### 2. Vehicle for automation actions
+Background job `name` and `exclusive` values accept up to 31 UTF-8 bytes. If a matching job is active, `replace=true` requests cancellation and returns busy. Submit again after the old job releases its resources; exclusive ownership never overlaps.
 
-`claw_event_router` supports a `run_script` action so rules can fire Lua **without** going through an LLM:
+Omitting `timeout_ms` uses the host default; explicit `0` runs until cancelled. Ending a normal turn does not cancel background work; hard cancellation or closure of its session cancels the work it owns.
 
-```json
-{
-  // Some fields (for example, id) are omitted
-  "match": { "event_type": "button_pressed" },
-  "actions": [{ "type": "run_script", "input": { "path": "on_press.lua" } }]
-}
-```
+### Discover modules and write scripts
 
-That yields fully local, low-latency responses without network or model cost.
-
-### 3. Rapid prototyping / extension surface
-
-Users who do not ship C firmware can still extend behavior via Lua. Native modules registered as `lua_module_*` / `lua_driver_*` expose peripherals through small Lua APIs.
-
-## Lua runtime sketch
-
-ESP-Claw runs Lua via `cap_lua_runtime_*` helpers. The runtime initializes in `cap_lua_group_init`, locks module registration, then starts.
-
-### Script path management
-
-`cap_lua` accepts resolved absolute script paths. Callers derive paths from the active storage roots: writable scripts live under the DATA root's `scripts/`, firmware resources live under SYSTEM, and App entries come from the App registry.
-
-- `path` must target a `.lua` file.
-- `path` must be absolute and must not contain `..`; writable paths must not assume that the DATA root is always `/fatfs`.
-- Skill documents use `{CUR_SKILL_DIR}/scripts/...` for their own scripts; Apps use the package-local `entry` validated by the registry.
-- Discover and read scripts with file tools: `list_dir {"keyword":"scripts/"}` and `read_file {"path":"scripts/hello.lua"}`.
-
-### Module registration lock
-
-`cap_lua_register_module` is only valid **before** `cap_lua_group_init`. After init, `s_module_registration_locked = true` and further registration returns `ESP_ERR_INVALID_STATE`, freezing the module set at boot.
-
-```c
-// During app init (before cap_lua_register_group)
-lua_module_display_register();   // register display
-lua_driver_gpio_register();      // register gpio
-// ...
-cap_lua_register_group();  // start the capability group, then lock
-```
-
-## `cap_lua` tool surface
-
-`cap_lua` currently registers six Callables:
-
-| Tool ID | Purpose |
-|---------|---------|
-| `lua_run_script` | **Sync** run; block until output |
-| `lua_run_script_async` | **Async** enqueue; returns `job_id` immediately |
-| `lua_list_async_jobs` | List async jobs (status filter) |
-| `lua_get_async_job` | Fetch status/output for one job (supports lookup by `job_id` or `name`) |
-| `lua_stop_async_job` | Stop one async job (by `job_id` or `name`) |
-| `lua_stop_all_async_jobs` | Stop async jobs in bulk (optionally filter by `exclusive` group) |
-
-### Sync vs async
-
-| Mode | When to use | Timeout | Returns |
-|------|-------------|---------|---------|
-| `lua_run_script` | Quick work / state reads | optional `timeout_ms` | script output string |
-| `lua_run_script_async` | Long work (animation, waiting on sensors) | `timeout_ms=0` means run until stopped (default) | `job_id` |
-
-`lua_run_script_async` supports `name`, `exclusive`, and `replace` controls:
-
-- `name`: assign a logical name for later `lua_get_async_job` / `lua_stop_async_job` operations.
-- `exclusive`: mutual-exclusion group (for example, `"display"`), commonly used for single-slot resources.
-- `replace: true`: when an active job with the same `name` or `exclusive` group exists, attempt to preempt and replace it.
-
-Typical flow:
+First call `lua_exec`:
 
 ```json
-// LLM call (start a long-running job):
-{"path": "animation.lua", "name": "clock_anim", "exclusive": "display", "timeout_ms": 0}
-
-// Immediate return:
-"Started Lua job 8a72f3c1 (name=clock_anim, exclusive=display, timeout_ms=0 [until cancelled], status=running) for animation.lua"
-
-// Later query:
-{"name": "clock_anim"}
-// Response: includes job_id / status / summary, etc.
-
-// Stop the job:
-{"name":"clock_anim"}
+{"code":"return require('runtime').modules()"}
 ```
 
-### Passing arguments
-
-Optional JSON `args` becomes the global `args` inside the script:
+The result lists available modules and documentation paths. Read documentation as needed with `storage.read_file`; built-in module docs also belong to the `builtin_lua_modules` skill. Use another `lua_exec` call to write a script:
 
 ```lua
--- read parameters in-script
-local input = args  -- mirrors caller args object
-local speed = input.speed or 100
+local storage = require("storage")
+local path = storage.join_path(storage.get_root_dir(), "scripts/hello.lua")
+assert(storage.write_file(path, "return {message='hello'}"))
+return path
 ```
 
-When `lua_run_script` / `lua_run_script_async` is triggered by the Agent inside an IM conversation, if the tool call does not explicitly provide `args.channel`, `args.chat_id`, or `args.session_id`, the runtime auto-merges the current session context into `args`.
-This lets scripts read conversation context directly (for example, for replies) without passing these fields every time.
+Pass the returned absolute path to `lua_run` or `lua_exec`. Build writable paths from the DATA root; firmware scripts live under the read-only SYSTEM root. Skills reference scripts with `{CUR_SKILL_DIR}/scripts/...`; the App registry supplies App entry paths.
 
-### Authoring scripts with file tools
+### Arguments and trusted context
 
-```json
-{"path": "scripts/hello.lua", "content": "print('hello')"}
+Model-supplied `args` becomes the script's `args` global. Identity and routing are not merged into it. Read host identity separately:
+
+```lua
+local runtime = require("runtime")
+local context = runtime.context()
+return {input=args, session=context.session_id, agent=context.agent_id}
 ```
 
-Use `write_file` to create or overwrite Lua scripts under the file capability base dir. Then run the same script through `lua_run_script` with the leading `scripts/` removed, for example `{"path":"hello.lua"}`.
+`session_id`, `agent_id`, `turn_id`, and `request_id` are decimal strings. Editing the returned table does not change identity, permissions, or the reply destination. A child Agent inherits its dispatching session/turn and uses its own agent ID; an unknown or expired reply route never falls back to the most recent chat.
 
-## Runtime limits and stability
+## Results, logs, and large data
 
-- Lua timeout detection combines an instruction-hook check (triggered every fixed instruction count) with wall-clock timeout; when timed out, it throws `execution timed out`.
-- The hook callback proactively calls `taskYIELD()` to avoid tight loops monopolizing CPU and accidentally triggering the task watchdog.
-- Integer-like values in JSON `args` are preserved as Lua integer type where possible, reducing type ambiguity for GPIO values, pixel coordinates, and similar parameters.
+Use `return` for structured results and `print` for separate logs. `return false` is a valid result; `return nil, err` is a failure. Results include `status` and fields such as `value`, `result_ref`, or `error`.
 
-<Aside type="tip">
-  In loops for hardware polling or animation, explicitly calling `delay.delay_ms(...)` to yield CPU is still recommended; runtime protections exist, but cooperative yielding at script level is the safer practice.
+The model tool accepts an inline result limit of 1–16384 bytes, subject to the host limit. Larger valid results are saved completely in files governed by ownership, quotas, and expiry, with a reference returned to the caller. They are never silently truncated into apparent success. Read logs with `lua_jobs` action `tail`; `since_seq` is a decimal string and `max_bytes` accepts 1–16384.
+
+<Aside type="note">
+  VM memory, module response/file size, result size, inline size, and log size are separate limits. Saving a result to a file does not bypass upstream limits. Use download, chunked reads, or streaming APIs for large files; exceeding a limit fails explicitly.
 </Aside>
 
-## C-callable helpers
+The Lua numeric configuration cannot represent every large integer exactly. Use decimal strings for IDs and files or explicit encoding for binary data. JSON conversion rejects duplicate keys, mixed/sparse tables, cycles, and numbers that cannot be represented safely.
 
-Besides tools, `cap_lua` exposes C helpers for firmware code:
+## Cancellation and job lifecycle
 
-```c
-// sync run
-cap_lua_run_script("startup.lua", NULL, 3000, output, sizeof(output));
+Job states are `queued`, `running`, `stopping`, `done`, `failed`, `timeout`, and `stopped`. Accepting cancellation does not mean native network, file, or hardware cleanup has finished; a terminal state means the script and VM resources have been cleaned up.
 
-// async run (optional name / exclusive / replace)
-cap_lua_run_script_async("startup.lua",
-                         NULL,
-                         0,
-                         "startup_loop",
-                         "display",
-                         false,
-                         output,
-                         sizeof(output));
+`lua_stop` returns current job snapshots and `complete`. Reaching `wait_ms` can return a normal receipt with unfinished jobs; query them later with `lua_jobs`. Cancellation targets the jobs selected at invocation time and does not sweep in newly created jobs.
 
-// stop one async job (job_id or name)
-cap_lua_stop_job("startup_loop", 2000, output, sizeof(output));
+Cancelling the foreground tool future requests cancellation of its Lua job. Completion is delivered once. When old background work finishes during another conversation turn, its origin is retained for later handling instead of inserting the result into the new input's context.
 
-// stop all async jobs in a group
-cap_lua_stop_all_jobs("display", 2000, output, sizeof(output));
+## Native API and module boundaries
 
-// register module (must be before cap_lua_register_group)
-cap_lua_register_module("my_module", luaopen_my_module);
-```
+Native entry points are in <LinkToSource relativePath="components/claw_modules/claw_lua_runtime/include/claw_lua_runtime.h" />. Callers use `create/start/submit/get/list/tail/cancel/stop/delete` without depending on Lua headers.
 
-## Async job state machine
+A successful `submit` takes ownership of an optional `on_complete` callback, calling it once outside locks after VM cleanup; rejected submissions never call it. The job stays pinned during the callback so it can read a snapshot. Free snapshots and returned buffers with the matching runtime functions. Retain the instance after a stop timeout, and delete it only after jobs exit.
 
-Jobs move through:
+Lua modules expose specific business APIs to scripts; native services own state, concurrency, and lifecycle. Model tools connect only to the runtime and do not discover or dispatch business capabilities.
 
-```d2
-queued -> running
-running -> done
-running -> failed
-running -> timeout
-running -> stopped
-```
-
-`lua_list_async_jobs` filters with `"all"` / `"queued"` / `"running"` / `"done"` / `"failed"` / `"timeout"` / `"stopped"`.
-
-## Coordination With Skills
-
-The `cap_lua` Skill instructs the model to inspect running Lua async jobs with `lua_list_async_jobs` / `lua_get_async_job` before stopping, replacing, or deactivating long-lived work.
-
-<Aside type="tip">
-  **Suggested workflow:** For peripheral-heavy scripts (continuous animation), submit with `lua_run_script_async` so the LLM can tell the user “started” immediately, then poll `lua_get_async_job` without stalling the Agent loop on a long script.
-</Aside>
-
-<LinkCard title="Lua extension modules" href="./lua-modules" description="How `lua_module_*` / `lua_driver_*` registers, how to build your own, and a deep dive on `display`" />
+<LinkCard title="Lua extension modules" href="./lua-modules" description="Available modules, registration, and extension APIs" />

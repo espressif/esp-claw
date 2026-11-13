@@ -15,6 +15,58 @@
 static atomic_uint s_effects;
 static atomic_uint s_cleanup_count;
 void host_advance_time(int64_t us);
+void host_fail_next_task(void);
+
+typedef struct {
+    claw_lua_runtime_handle_t runtime;
+    const claw_execution_context_t *context;
+    atomic_uint count;
+    claw_lua_job_status_t expected;
+    char *json;
+} completion_probe_t;
+
+static void completed(const char *id, claw_lua_job_status_t status, void *ctx)
+{
+    completion_probe_t *probe = ctx;
+    assert(status == probe->expected);
+    assert(atomic_load(&s_cleanup_count) > 0); // VM cleanup precedes completion.
+    claw_lua_job_snapshot_t snapshot;
+    assert(claw_lua_runtime_get(probe->runtime, id, probe->context, &snapshot) == ESP_OK);
+    assert(snapshot.status == status);
+    probe->json = snapshot.json; // Snapshot has its own native allocation.
+    atomic_fetch_add(&probe->count, 1);
+}
+
+static void test_completion(claw_lua_runtime_handle_t runtime, const claw_execution_context_t *context)
+{
+    completion_probe_t *probe = calloc(1, sizeof(*probe));
+    assert(probe);
+    probe->runtime = runtime; probe->context = context;
+    static const struct { const char *code; claw_lua_job_status_t status; } cases[] = {
+        {"return false", CLAW_LUA_JOB_DONE}, {"error('failed')", CLAW_LUA_JOB_FAILED},
+        {"while true do end", CLAW_LUA_JOB_TIMEOUT}, {"while true do end", CLAW_LUA_JOB_STOPPED},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        probe->expected = cases[i].status;
+        claw_lua_request_t request = {.code = cases[i].code, .timeout_set = true, .timeout_ms = 30,
+            .on_complete = completed, .completion_ctx = probe};
+        claw_lua_job_id_t id;
+        assert(claw_lua_runtime_submit(runtime, &request, context, id) == ESP_OK);
+        if (cases[i].status == CLAW_LUA_JOB_STOPPED) assert(claw_lua_runtime_cancel(runtime, id, context) == ESP_OK);
+        for (unsigned n = 0; n < 5000 && atomic_load(&probe->count) <= i; n++) usleep(1000);
+        assert(atomic_load(&probe->count) == i + 1);
+        assert(probe->json && strstr(probe->json, id));
+        free(probe->json); probe->json = NULL;
+    }
+    claw_lua_request_t rejected = {.code = "return true", .path = "/system/a.lua", .on_complete = completed, .completion_ctx = probe};
+    claw_lua_job_id_t id;
+    assert(claw_lua_runtime_submit(runtime, &rejected, context, id) == ESP_ERR_INVALID_ARG);
+    rejected.path = NULL;
+    host_fail_next_task();
+    assert(claw_lua_runtime_submit(runtime, &rejected, context, id) == ESP_ERR_NO_MEM);
+    assert(atomic_load(&probe->count) == 4);
+    free(probe);
+}
 
 static int probe_effect(lua_State *L)
 {
@@ -147,7 +199,8 @@ int main(int argc, char **argv)
     assert(claw_lua_runtime_register_cleanup(runtime, probe_cleanup) == ESP_OK);
     assert(claw_lua_runtime_start(runtime) == ESP_OK);
     assert(claw_lua_runtime_register_module(runtime, "late", probe_open, NULL, NULL) == ESP_ERR_INVALID_STATE);
-    claw_execution_context_t context = {.source = CLAW_EXECUTION_MODEL, .principal = "test", .session_id = 1};
+    claw_execution_context_t context = {.source = CLAW_EXECUTION_MODEL, .principal = "test", .session_id = 1, .agent_id = 42};
+    test_completion(runtime, &context);
     char *invalid_text = run(runtime, &context, "local t=require('thread'); assert(not pcall(t.start,'/system/a.lua',{}, {name=12})); assert(not pcall(t.start,'/system/a.lua',{}, {name='a\\0b'})); return true", CLAW_LUA_JOB_DONE);
     free(invalid_text);
     char *json = run(runtime, &context, "return {value=16777217, text='a\\0b', empty=require('json').array({})}", CLAW_LUA_JOB_DONE);

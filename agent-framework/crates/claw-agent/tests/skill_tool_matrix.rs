@@ -239,7 +239,6 @@ fn write_skill(root: &str, id: &str, description: &str, manage_mode: &str, body:
             "description": description,
             "author": "test-suite",
             "metadata": {
-                "cap_groups": ["test-cap"],
                 "manage_mode": manage_mode,
                 "category": ["test"],
                 "peripherals": [],

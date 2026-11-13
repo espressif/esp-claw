@@ -4,13 +4,7 @@
 #include "claw_execution_context.h"
 
 typedef struct claw_agent_service_t *claw_agent_service_handle_t;
-#define CLAW_AGENT_ROUTE_BYTES 96
-#define CLAW_AGENT_CHANNEL_BYTES 16
-typedef struct {
-    char channel[CLAW_AGENT_CHANNEL_BYTES];
-    char chat_id[CLAW_AGENT_ROUTE_BYTES];
-    char correlation_id[CLAW_AGENT_ROUTE_BYTES];
-} claw_agent_reply_route_t;
+typedef claw_agent_tool_route_t claw_agent_reply_route_t;
 
 typedef enum {
     CLAW_AGENT_SERVICE_STREAM,
@@ -69,3 +63,13 @@ esp_err_t claw_agent_service_session_delete(claw_agent_service_handle_t handle, 
 // Host-only lookup for actual tool execution. Never substitutes the last chat.
 esp_err_t claw_agent_service_get_route(claw_agent_service_handle_t handle, uint32_t id, uint32_t turn_id,
                                        claw_agent_reply_route_t *out);
+
+// Resolve a real turn's reply route without blocking the Rust cooperative executor.
+// ESP_OK transfers callback ownership: callback runs exactly once (possibly during this call).
+// Other returns do not consume user_ctx. Route is borrowed only during callback.
+// ESP_ERR_NOT_FINISHED means the service mutex is busy; retry asynchronously.
+// At most 32 pending resolutions; unknown/past/closed turns fail, never use a recent chat.
+// A newly starting turn may wait up to 2 seconds for the stream owner to observe it.
+typedef claw_agent_tool_route_cb_t claw_agent_route_cb_t;
+esp_err_t claw_agent_service_resolve_route(claw_agent_service_handle_t handle, uint32_t session_id, uint32_t turn_id,
+                                           claw_agent_route_cb_t callback, void *user_ctx);

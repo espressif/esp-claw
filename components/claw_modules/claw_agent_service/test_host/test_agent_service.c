@@ -43,7 +43,7 @@ static mock_session_t sessions[64];
 static pthread_mutex_t mock_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint32_t next_id = UINT32_MAX - 100;
 static atomic_uint submits, interrupts, responses, frees, allocated, serial, interrupt_order, submit_order;
-static atomic_bool fail_submit, hold_close;
+static atomic_bool fail_submit, hold_close, hold_submit, submit_held;
 static atomic_uint receive_failure_id;
 static mock_session_t *find(uint32_t id)
 {
@@ -155,6 +155,11 @@ esp_err_t claw_agent_session_list(uint32_t *ids, size_t capacity, size_t *count)
 esp_err_t claw_agent_session_submit(uint32_t id, const char *text)
 {
     assert(text);
+    if (atomic_load(&hold_submit)) {
+        atomic_store(&submit_held, true);
+        while (atomic_load(&hold_submit))
+            usleep(1000);
+    }
     pthread_mutex_lock(&mock_lock);
     mock_session_t *s = find(id);
     assert(s && s->open);
@@ -373,7 +378,10 @@ static char *run(claw_lua_runtime_handle_t runtime, const char *code, const claw
 // The production application bridge must maintain IM pending state before publication.
 static atomic_uint bridge_outputs, bridge_requests, bridge_cleared, bridge_closed, bridge_deleted;
 static atomic_bool im_pending, fail_publish;
-claw_im_session_handle_t app_im_session_get(void) { return (void *)1; }
+claw_im_session_handle_t app_im_session_get(void)
+{
+    return (void *)1;
+}
 claw_im_catalog_handle_t app_im_catalog_get(void)
 {
     return NULL;
@@ -382,7 +390,8 @@ void claw_im_catalog_notify(claw_im_catalog_handle_t h)
 {
     (void)h;
 }
-esp_err_t claw_im_session_note_input_request(claw_im_session_handle_t h, const char *channel, const char *chat, uint32_t id, uint32_t request)
+esp_err_t claw_im_session_note_input_request(claw_im_session_handle_t h, const char *channel, const char *chat,
+                                             uint32_t id, uint32_t request)
 {
     assert(h);
     assert(!strcmp(channel, "web") && !strcmp(chat, "chat-A") && id && request);
@@ -435,9 +444,74 @@ esp_err_t claw_event_router_try_publish(const claw_event_t *e)
     }
     return ESP_OK;
 }
+typedef struct {
+    atomic_uint count;
+    esp_err_t result;
+    claw_agent_reply_route_t route;
+} route_result_t;
+static route_result_t resolved[33];
+static void resolved_route(esp_err_t result, const claw_agent_reply_route_t *route, void *ctx)
+{
+    route_result_t *out = ctx;
+    assert(claw_agent_service_stop(service, 0) == ESP_ERR_INVALID_STATE);
+    out->result = result;
+    if (result == ESP_OK) {
+        assert(route);
+        out->route = *route;
+    } else
+        assert(!route);
+    atomic_fetch_add(&out->count, 1);
+}
+// Test driver may wait; the production resolver must never wait on this lock.
+static esp_err_t resolve_route(claw_agent_service_handle_t h, uint32_t id, uint32_t turn,
+                               claw_agent_route_cb_t callback, void *ctx)
+{
+    for (unsigned i = 0; i < 5000; i++) {
+        esp_err_t err = claw_agent_service_resolve_route(h, id, turn, callback, ctx);
+        if (err != ESP_ERR_NOT_FINISHED)
+            return err;
+        usleep(1000);
+    }
+    return ESP_ERR_TIMEOUT;
+}
+typedef struct {
+    claw_agent_service_handle_t service;
+    uint32_t id;
+} submit_probe_t;
+static void *blocked_submit(void *ctx)
+{
+    submit_probe_t *probe = ctx;
+    assert(claw_agent_service_session_submit(probe->service, &host, probe->id, "held") == ESP_OK);
+    return NULL;
+}
+
+static void test_nonblocking_resolver(void)
+{
+    submit_probe_t probe = {0};
+    claw_agent_service_config_t config = {.max_sessions = 1, .max_streams = 1};
+    assert(claw_agent_service_create(&config, &probe.service) == ESP_OK);
+    assert(claw_agent_service_session_create(probe.service, &host, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL,
+                                             &probe.id) == ESP_OK);
+    assert(claw_agent_service_session_open(probe.service, &host, probe.id) == ESP_OK);
+    atomic_store(&hold_submit, true);
+    pthread_t thread;
+    assert(pthread_create(&thread, NULL, blocked_submit, &probe) == 0);
+    while (!atomic_load(&submit_held))
+        usleep(1000);
+    assert(claw_agent_service_resolve_route(probe.service, probe.id, 1, resolved_route, &resolved[32]) ==
+           ESP_ERR_NOT_FINISHED);
+    assert(!atomic_load(&resolved[32].count));
+    atomic_store(&hold_submit, false);
+    pthread_join(thread, NULL);
+    assert(claw_agent_service_stop(probe.service, 3000) == ESP_OK);
+    assert(claw_agent_service_delete(probe.service) == ESP_OK);
+    assert(claw_agent_session_delete(probe.id) == ESP_OK);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
+    test_nonblocking_resolver();
     claw_agent_service_config_t limits = {
         .on_event = observe, .max_sessions = 16, .max_streams = 4, .max_pending_inputs = 2, .max_output_bytes = 16};
     assert(claw_agent_service_create(&limits, &service) == ESP_OK);
@@ -446,13 +520,24 @@ int main(int argc, char **argv)
     assert(claw_agent_session_open(external) == ESP_OK);
     assert(claw_agent_service_session_open(service, &host, external) == ESP_ERR_INVALID_STATE);
     uint32_t id = new_session(&host);
+    for (unsigned i = 0; i < 32; i++)
+        assert(resolve_route(service, id, 10000, resolved_route, &resolved[i]) == ESP_OK);
+    assert(resolve_route(service, id, 10000, resolved_route, &resolved[32]) == ESP_ERR_NO_MEM);
+    for (unsigned i = 0; i < 32; i++) {
+        wait_counter(&resolved[i].count, 1);
+        assert(resolved[i].result == ESP_ERR_TIMEOUT);
+        atomic_store(&resolved[i].count, 0);
+    }
+    assert(!atomic_load(&resolved[32].count));
     claw_execution_context_t a = host;
     a.channel = "web";
     a.chat_id = "chat-A";
     a.correlation_id = "A";
+    a.request_id = 101;
     claw_execution_context_t b = a;
     b.chat_id = "chat-B";
     b.correlation_id = "B";
+    b.request_id = 202;
     assert(claw_agent_service_session_input(service, &a, id, 0, "one") == ESP_OK);
     assert(atomic_load(&interrupt_order) < atomic_load(&submit_order));
     atomic_store(&fail_submit, true);
@@ -462,6 +547,8 @@ int main(int argc, char **argv)
     unsigned count = atomic_load(&submits);
     assert(claw_agent_service_session_submit(service, &a, id, "full") == ESP_ERR_NO_MEM);
     assert(atomic_load(&submits) == count);
+    assert(resolve_route(service, id, 1, resolved_route, &resolved[0]) == ESP_OK);
+    assert(!atomic_load(&resolved[0].count));
     emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
     emit(id, CLAW_AGENT_EVENT_KIND_REASONING_DELTA, 0, "private");
     emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "hel");
@@ -470,19 +557,27 @@ int main(int argc, char **argv)
     emit(id, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 1, NULL);
     wait_counter(&outputs, 1);
     assert(!strcmp(output_texts[0], "hello") && !strcmp(output_routes[0], "A"));
-    claw_agent_event_t background = {.kind = CLAW_AGENT_EVENT_KIND_TURN_STARTED,
-                                     .data.turn_started = {.turn_id = 2, .origin = CLAW_AGENT_TURN_ORIGIN_TOOL_CALL}};
+    wait_counter(&resolved[0].count, 1);
+    assert(resolved[0].result == ESP_OK && resolved[0].route.request_id == 101 &&
+           !strcmp(resolved[0].route.correlation_id, "A"));
+    complete(id, 2, "next");
+    wait_counter(&outputs, 2);
+    assert(!strcmp(output_routes[1], "B"));
+    // A's background completion must retain A even after B has become the latest chat.
+    claw_agent_event_t background = {
+        .kind = CLAW_AGENT_EVENT_KIND_TURN_STARTED,
+        .data.turn_started = {.turn_id = 3, .origin = CLAW_AGENT_TURN_ORIGIN_TOOL_CALL, .source_turn_id = 1}};
     pthread_mutex_lock(&mock_lock);
     enqueue(find(id), &background);
     pthread_mutex_unlock(&mock_lock);
     emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "background");
     emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
-    emit(id, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 2, NULL);
-    wait_counter(&outputs, 2);
-    assert(!strcmp(output_routes[1], "A"));
-    complete(id, 3, "next");
+    emit(id, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 3, NULL);
     wait_counter(&outputs, 3);
-    assert(!strcmp(output_routes[2], "B"));
+    assert(!strcmp(output_routes[2], "A"));
+    assert(resolve_route(service, id, 1, resolved_route, &resolved[1]) == ESP_OK);
+    wait_counter(&resolved[1].count, 1);
+    assert(resolved[1].route.request_id == 101 && !strcmp(resolved[1].route.correlation_id, "A"));
     assert(claw_agent_service_session_submit(service, &a, id, "permission") == ESP_OK);
     emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 4, NULL);
     atomic_store(&callback_blocked, true);
@@ -604,8 +699,15 @@ int main(int argc, char **argv)
     assert(claw_agent_service_session_open(service, &host, failed) == ESP_OK);
     assert(claw_agent_service_session_close(service, &host, failed) == ESP_OK);
     wait_counter(&closes, 4);
+    assert(resolve_route(service, id, 20000, resolved_route, &resolved[2]) == ESP_OK);
+    assert(atomic_load(&resolved[2].count) == 1 && resolved[2].result == ESP_ERR_NOT_FOUND);
+    atomic_store(&resolved[2].count, 0);
+    assert(resolve_route(service, child, 20000, resolved_route, &resolved[2]) == ESP_OK);
+    assert(atomic_load(&resolved[2].count) == 0);
     atomic_store(&hold_close, true);
     assert(claw_agent_service_stop(service, 0) == ESP_ERR_TIMEOUT);
+    wait_counter(&resolved[2].count, 1);
+    assert(resolved[2].result == ESP_ERR_NOT_FOUND);
     assert(claw_agent_service_delete(service) == ESP_ERR_INVALID_STATE);
     assert(claw_agent_service_session_submit(service, &model, child, "stopped") == ESP_ERR_INVALID_STATE);
     pthread_mutex_lock(&mock_lock);

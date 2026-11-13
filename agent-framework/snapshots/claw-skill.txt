@@ -52,10 +52,9 @@ pub fn claw_skill::SkillDocument::content(&self) -> &str
 pub fn claw_skill::SkillDocument::into_content(self) -> alloc::string::String
 pub struct claw_skill::SkillFrontmatterMetadata
 impl claw_skill::SkillFrontmatterMetadata
-pub fn claw_skill::SkillFrontmatterMetadata::cap_groups(&self) -> &[alloc::string::String]
 pub fn claw_skill::SkillFrontmatterMetadata::category(&self) -> &[alloc::string::String]
 pub fn claw_skill::SkillFrontmatterMetadata::manage_mode(&self) -> claw_skill::SkillManageMode
-pub fn claw_skill::SkillFrontmatterMetadata::new(alloc::vec::Vec<alloc::string::String>, claw_skill::SkillManageMode, alloc::vec::Vec<alloc::string::String>, alloc::vec::Vec<alloc::string::String>, alloc::vec::Vec<alloc::string::String>) -> Self
+pub fn claw_skill::SkillFrontmatterMetadata::new(claw_skill::SkillManageMode, alloc::vec::Vec<alloc::string::String>, alloc::vec::Vec<alloc::string::String>, alloc::vec::Vec<alloc::string::String>) -> Self
 pub fn claw_skill::SkillFrontmatterMetadata::peripherals(&self) -> &[alloc::string::String]
 pub fn claw_skill::SkillFrontmatterMetadata::tags(&self) -> &[alloc::string::String]
 pub struct claw_skill::SkillId(_)
