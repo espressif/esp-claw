@@ -684,3 +684,9 @@ idf.py build
 
 - 第四十一批（会话边界与状态语义）：IM catalog 加载拒绝小数／非有限／越界 Session ID 和活动序号，序号保持 JSON 精确整数上限；达到上限时在变更前失败。拒绝尾随垃圾和嵌入 NUL 的目录 JSON，不覆盖坏数据。出站任意 Lua 流程成功只记为 processed，不再把动作完成冒充为消息已发送。
 - 第四十一批验证：catalog 的 ASan/UBSan 回归包含小数、无穷大、整数上界及保留失败文件；全 IM/MCP S3 构建、文档构建／双语对齐通过。没有新增远端送达确认保证。
+
+### 批次 42：独立应用与音频原生测试入口
+
+- MCP point 分离只读 SYSTEM 与可写 DATA，包装脚本、模块库和生成文档进入 SYSTEM 镜像；DATA 挂载失败不再自动格式化。更新分区与默认服务配置，删除旧 capability Kconfig。
+- 音频 smoke firmware 使用真实 audio hub 和 Lua 对象 API，仅替换板级 codec 查询/I/O；跨任务统计使用原子计数，WAV 校验通过 storage 模块。测试依赖锁定主固件已验证的 codec 1.6.2 / board manager 0.6.2 ABI，避免无界版本选择拉入 2.0 beta。
+- 验证：S3 DevKit MCP point 与 audio_smoke_test 独立 `idf.py build` 均通过；音频测试跳过无物理板配置的 board-manager 生成预检。未烧录、未执行 Unity 菜单测试、未进行实际音频或 MCP 网络交互。

@@ -1,3 +1,8 @@
 dependencies:
+  # Keep the test codec seam on the production firmware's validated ABI.
+  espressif/esp_codec_dev:
+    version: "1.6.2"
+  espressif/esp_board_manager:
+    version: "0.6.2"
   idf:
     version: ">=6.1,<6.2"

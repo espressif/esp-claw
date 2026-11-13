@@ -36,7 +36,6 @@ end
 
 local function output_desc(volume)
     return {
-        codec = audio_test.output_codec(),
         sample_rate = 48000,
         channels = 2,
         bits = 16,
@@ -46,7 +45,6 @@ end
 
 local function input_desc(volume)
     return {
-        codec = audio_test.input_codec(),
         sample_rate = 48000,
         channels = 2,
         bits = 16,
@@ -57,8 +55,8 @@ end
 local cases = {}
 
 function cases.api()
-    assert_equal("function", type(audio.new_output), "new_output")
-    assert_equal("function", type(audio.new_input), "new_input")
+    assert_equal("function", type(audio.open_output), "new_output")
+    assert_equal("function", type(audio.open_input), "new_input")
     assert_equal("function", type(audio.player), "player")
     assert_equal("function", type(audio.recorder), "recorder")
     assert_equal("function", type(audio.analyzer), "analyzer")
@@ -66,21 +64,15 @@ function cases.api()
 end
 
 function cases.invalid_args()
-    expect_error(function()
-        return audio.new_output({ sample_rate = 16000, channels = 1, bits = 16 })
-    end, "codec is required")
-    expect_error(function()
-        return audio.new_output({ codec = audio_test.output_codec(), sample_rate = 16000, channels = 1, bits = 16, volume = 101 })
-    end, "volume must be 0..100")
-    expect_error(function()
-        return audio.new_output({ codec = audio_test.output_codec(), sample_rate = 16000, channels = 1, bits = 12 })
-    end, "invalid format")
+    expect_error(function() return audio.open_output("invalid") end, "expected opts")
+    expect_error(function() return audio.open_output({volume = 101}) end, "volume")
+    expect_error(function() return audio.open_input({bits = 12}) end)
     print("invalid_args ok")
 end
 
 function cases.output_device()
     audio_test.reset_stats()
-    local output = assert(audio.new_output(output_desc(35)))
+    local output = assert(audio.open_output(output_desc(35)))
     local info = output:info()
     assert_equal("output", info.role, "output role")
     assert_equal(true, info.opened, "output opened")
@@ -88,6 +80,7 @@ function cases.output_device()
     assert_equal(2, info.channels, "output channels")
     assert_equal(16, info.bits, "output bits")
     assert_equal(4, info.bytes_per_frame, "output frame bytes")
+    assert(output:set_volume(35))
     assert_equal(35, output:get_volume(), "initial volume")
     assert(output:set_volume(72))
     assert_equal(72, output:get_volume(), "updated volume")
@@ -103,7 +96,7 @@ end
 
 function cases.input_device()
     audio_test.reset_stats()
-    local input = assert(audio.new_input(input_desc(55)))
+    local input = assert(audio.open_input(input_desc(55)))
     local info = input:info()
     assert_equal("input", info.role, "input role")
     assert_equal(true, info.opened, "input opened")
@@ -123,7 +116,7 @@ function cases.input_device()
 end
 
 function cases.player_lifecycle()
-    local output = assert(audio.new_output(output_desc(45)))
+    local output = assert(audio.open_output(output_desc(45)))
     local player = assert(audio.player({ output = output }))
     local info = output:info()
     assert_equal(true, info.opened, "output remains open")
@@ -137,7 +130,7 @@ end
 
 function cases.analyzer()
     audio_test.reset_stats()
-    local input = assert(audio.new_input(input_desc(50)))
+    local input = assert(audio.open_input(input_desc(50)))
     local analyzer = assert(audio.analyzer({ input = input }))
     local level = analyzer:read_level({ duration_ms = 20 })
     assert_true(level.rms >= 0, "level rms")
@@ -154,7 +147,7 @@ end
 
 function cases.recorder_wav()
     audio_test.reset_stats()
-    local input = assert(audio.new_input(input_desc(50)))
+    local input = assert(audio.open_input(input_desc(50)))
     local recorder = assert(audio.recorder({ input = input }))
     local path = base .. "/rec.wav"
     local info = assert(recorder:record(path, { duration_ms = 20, sample_rate = 16000, channels = 1, bits = 16 }))

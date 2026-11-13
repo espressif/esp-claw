@@ -11,7 +11,14 @@
 
 #include "audio_codec_data_if.h"
 #include "audio_codec_if.h"
-#include "audio_private.h"
+#include "audio_hub.h"
+#include "dev_audio_codec.h"
+#include "claw_paths.h"
+#include "lua_module_storage.h"
+#include "lauxlib.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include <stdatomic.h>
 #include "claw_lua_module.h"
 #include <stdlib.h>
 #include "esp_codec_dev.h"
@@ -67,9 +74,9 @@ typedef struct {
     esp_codec_dev_sample_info_t fs;
     bool opened;
     bool enabled;
-    uint32_t read_idx;
-    uint32_t read_bytes;
-    uint32_t write_bytes;
+    _Atomic uint32_t read_idx;
+    _Atomic uint32_t read_bytes;
+    _Atomic uint32_t write_bytes;
 } test_data_if_t;
 
 typedef struct {
@@ -201,6 +208,7 @@ static int test_data_read(const audio_codec_data_if_t *h, uint8_t *data_buf, int
         ESP_LOGE(TEST_TAG, "mock read invalid arg");
         return ESP_CODEC_DEV_INVALID_ARG;
     }
+    vTaskDelay(pdMS_TO_TICKS(5));
     for (int i = 0; i < size; i++) {
         data_buf[i] = (uint8_t)((data->read_idx + (uint32_t)i) & 0xFF);
     }
@@ -217,6 +225,7 @@ static int test_data_write(const audio_codec_data_if_t *h, uint8_t *data_buf, in
         ESP_LOGE(TEST_TAG, "mock write invalid arg");
         return ESP_CODEC_DEV_INVALID_ARG;
     }
+    vTaskDelay(pdMS_TO_TICKS(5));
     data->write_bytes += (uint32_t)size;
     return ESP_CODEC_DEV_OK;
 }
@@ -301,22 +310,8 @@ static int test_codec_get_reg(const audio_codec_if_t *h, int reg, int *value)
         ESP_LOGE(TEST_TAG, "mock get_reg invalid value pointer");
         return ESP_CODEC_DEV_INVALID_ARG;
     }
-    switch (reg) {
-    case AUDIO_CODEC_VREG_FORMAT_MAGIC:
-        *value = AUDIO_CODEC_VREG_FORMAT_MAGIC_VALUE;
-        return ESP_CODEC_DEV_OK;
-    case AUDIO_CODEC_VREG_FORMAT_SAMPLE_RATE:
-        *value = TEST_MOCK_RATE;
-        return ESP_CODEC_DEV_OK;
-    case AUDIO_CODEC_VREG_FORMAT_CHANNELS:
-        *value = TEST_MOCK_CHANNELS;
-        return ESP_CODEC_DEV_OK;
-    case AUDIO_CODEC_VREG_FORMAT_BITS:
-        *value = TEST_MOCK_BITS;
-        return ESP_CODEC_DEV_OK;
-    default:
-        return ESP_CODEC_DEV_NOT_SUPPORT;
-    }
+    (void)reg;
+    return ESP_CODEC_DEV_NOT_SUPPORT;
 }
 
 static int test_codec_close(const audio_codec_if_t *h)
@@ -380,6 +375,19 @@ static esp_err_t init_mock_codecs(void)
     return ESP_OK;
 }
 
+// The production audio hubs resolve board devices; tests provide only that seam.
+esp_err_t __wrap_esp_board_manager_get_device_handle(const char *name, void **out)
+{
+    static dev_audio_codec_handles_t output, input;
+    if (!name || !out) return ESP_ERR_INVALID_ARG;
+    output.codec_dev = s_output_codec.dev;
+    input.codec_dev = s_input_codec.dev;
+    if (!strcmp(name, "audio_dac")) *out = &output;
+    else if (!strcmp(name, "audio_adc")) *out = &input;
+    else { *out = NULL; return ESP_ERR_NOT_FOUND; }
+    return ESP_OK;
+}
+
 static void reset_mock_stats(void)
 {
     s_output_codec.data.read_idx = 0;
@@ -388,18 +396,6 @@ static void reset_mock_stats(void)
     s_input_codec.data.read_idx = 0;
     s_input_codec.data.read_bytes = 0;
     s_input_codec.data.write_bytes = 0;
-}
-
-static int lua_audio_test_output_codec(lua_State *L)
-{
-    lua_pushlightuserdata(L, s_output_codec.dev);
-    return 1;
-}
-
-static int lua_audio_test_input_codec(lua_State *L)
-{
-    lua_pushlightuserdata(L, s_input_codec.dev);
-    return 1;
 }
 
 static int lua_audio_test_reset_stats(lua_State *L)
@@ -422,8 +418,6 @@ static int lua_audio_test_stats(lua_State *L)
 static int luaopen_audio_test(lua_State *L)
 {
     static const luaL_Reg funcs[] = {
-        {"output_codec", lua_audio_test_output_codec},
-        {"input_codec",  lua_audio_test_input_codec},
         {"reset_stats",  lua_audio_test_reset_stats},
         {"stats",        lua_audio_test_stats},
         {NULL, NULL},
@@ -446,6 +440,7 @@ static esp_err_t init_lua_runtime(void)
     esp_err_t err = claw_lua_runtime_create(&config, &s_runtime);
     if (err != ESP_OK) return err;
     err = lua_module_audio_register(s_runtime);
+    if (err == ESP_OK) err = lua_module_storage_register(s_runtime);
     if (err == ESP_OK) err = claw_lua_runtime_register_module(s_runtime, "audio_test", luaopen_audio_test, NULL, NULL);
     return err == ESP_OK ? claw_lua_runtime_start(s_runtime) : err;
 }
@@ -523,6 +518,13 @@ void app_main(void)
     ESP_ERROR_CHECK(init_fatfs());
     ESP_ERROR_CHECK(prepare_lua_scripts());
     ESP_ERROR_CHECK(init_mock_codecs());
+    ESP_ERROR_CHECK(claw_paths_set(CLAW_PATH_SYSTEM, "/system"));
+    ESP_ERROR_CHECK(claw_paths_set(CLAW_PATH_DATA, TEST_FATFS_BASE_PATH));
+    const audio_hub_config_t hub = {
+        .mixer = {.sample_rate = TEST_MOCK_RATE, .channels = TEST_MOCK_CHANNELS, .bits = TEST_MOCK_BITS},
+        .capture = {.sample_rate = TEST_MOCK_RATE, .channels = TEST_MOCK_CHANNELS, .bits = TEST_MOCK_BITS},
+    };
+    ESP_ERROR_CHECK(audio_hub_start(&hub));
     ESP_ERROR_CHECK(init_lua_runtime());
     unity_run_menu();
 }

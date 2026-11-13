@@ -22,6 +22,8 @@
 #include "mcp_point_tools.h"
 
 #define APP_FATFS_PARTITION_LABEL "storage"
+#define APP_SYSTEM_BASE_PATH "/system"
+#define APP_SYSTEM_PARTITION_LABEL "system"
 #define APP_ENABLE_MEM_LOG        (0)
 
 static const char *TAG = "app";
@@ -87,7 +89,7 @@ static esp_err_t init_nvs(void)
 static esp_err_t init_fatfs(void)
 {
     esp_vfs_fat_mount_config_t mount_config = {
-        .format_if_mount_failed = true,
+        .format_if_mount_failed = false,
         .max_files = 8,
         .allocation_unit_size = 4096,
         .disk_status_check_enable = false,
@@ -196,7 +198,9 @@ void app_main(void)
     }
 
     ESP_ERROR_CHECK(claw_paths_set(CLAW_PATH_DATA, app_fatfs_base_path));
-    ESP_ERROR_CHECK(claw_paths_set(CLAW_PATH_SYSTEM, app_fatfs_base_path));
+    const esp_vfs_fat_mount_config_t system_mount = {.format_if_mount_failed = false, .max_files = 8};
+    ESP_ERROR_CHECK(esp_vfs_fat_spiflash_mount_ro(APP_SYSTEM_BASE_PATH, APP_SYSTEM_PARTITION_LABEL, &system_mount));
+    ESP_ERROR_CHECK(claw_paths_set(CLAW_PATH_SYSTEM, APP_SYSTEM_BASE_PATH));
     /* No board hardware is exposed by this network-only application. */
     static claw_hw_registry_handle_t hw_registry;
     ESP_ERROR_CHECK(claw_hw_registry_create(&hw_registry));

@@ -8,6 +8,7 @@ set(EXTRA_COMPONENT_DIRS
     "../../../../claw_modules/claw_utils"
     "../../../../common/http_reuse"
     "../.."
+    "../../../lua_module_storage"
 )
 
 if(NOT DEFINED IDF_TARGET)
