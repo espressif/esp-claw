@@ -60,6 +60,11 @@ serialized with a nonblocking instance mutex; callback self-stop is rejected.
 `set_token` requires a drained object. Unchanged tokens retain the update offset;
 changed credentials reset it. No state or SDK handle is process-global.
 
+Private `im_http` request objects own the SDK handle and buffers. JSON and streamed
+uploads share response/error handling, and streamed writes must exactly match the
+declared content length before reading a response. No platform can append after
+response processing begins.
+
 JSON requests have a 128 KiB response cap, 8 KiB application header cap, a
 30-second cooperative deadline and at most 2 seconds per socket wait. The shared
 native JSON parser validates UTF-8, rejects NUL/trailing content, and bounds depth

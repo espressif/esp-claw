@@ -8,7 +8,6 @@
 #include "freertos/semphr.h"
 #include <stdatomic.h>
 #define TG_TOKEN_BYTES 192
-#define TG_RESPONSE_BYTES (128 * 1024)
 #define TG_TEXT_CHUNK_BYTES 4096
 #define TG_ATTACHMENT_QUEUE 8
 #define TG_POLL_SECONDS 1

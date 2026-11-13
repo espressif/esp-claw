@@ -1,9 +1,7 @@
-// Bounded Telegram JSON and streaming multipart transport with shared cancellation/deadlines.
+// Telegram request validation, UTF-8 text chunks and streamed multipart formatting.
 #include "tg_internal.h"
-#include "claw_json.h"
+#include "im_http.h"
 #include "claw_utils_string.h"
-#include "esp_crt_bundle.h"
-#include "esp_http_client.h"
 #include "esp_random.h"
 #include <ctype.h>
 #include <errno.h>
@@ -11,147 +9,42 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-
-#define TG_HEADER_BYTES 8192
-#define TG_IO_BYTES 2048
+#define TG_IO_BYTES IM_HTTP_IO_BYTES
 #define TG_CAPTION_BYTES 1024
-
-typedef struct {
-    tg_control_t limit;
-    esp_http_client_config_t config;
-    esp_http_client_handle_t client;
-    char *url, *body, *request;
-    size_t bytes, capacity, headers;
-    esp_err_t error;
-    FILE *file;
-    char *prefix, *suffix, *io;
-} transfer_t;
-
-static esp_err_t active(transfer_t *t)
+static esp_err_t create_request(claw_im_tg_handle_t h, const char *method, const claw_im_gateway_control_t *control,
+                                im_http_handle_t *out)
 {
-    if (t->error == ESP_OK)
-        t->error = claw_im_gateway_check_control(&t->limit.control);
-    return t->error;
-}
-static esp_err_t receive(esp_http_client_event_t *event)
-{
-    transfer_t *t = event->user_data;
-    if (event->event_id != HTTP_EVENT_ON_HEADER && event->event_id != HTTP_EVENT_ON_HEADERS_COMPLETE &&
-        event->event_id != HTTP_EVENT_ON_DATA)
-        return ESP_OK;
-    if (active(t) == ESP_OK && event->event_id == HTTP_EVENT_ON_HEADER) {
-        size_t size = (event->header_key ? strnlen(event->header_key, TG_HEADER_BYTES + 1) : 0) +
-                      (event->header_value ? strnlen(event->header_value, TG_HEADER_BYTES + 1) : 0) + 4;
-        if (size > TG_HEADER_BYTES - t->headers)
-            t->error = ESP_ERR_INVALID_SIZE;
-        else
-            t->headers += size;
-    } else if (t->error == ESP_OK && event->event_id == HTTP_EVENT_ON_DATA) {
-        if (event->data_len < 0 || (event->data_len && (!event->data || memchr(event->data, 0, event->data_len))))
-            t->error = ESP_ERR_INVALID_RESPONSE;
-        else if ((size_t)event->data_len > TG_RESPONSE_BYTES - t->bytes)
-            t->error = ESP_ERR_INVALID_SIZE;
-        else if (event->data_len > 0) {
-            size_t needed = t->bytes + (size_t)event->data_len + 1;
-            if (needed > t->capacity) {
-                size_t capacity = t->capacity ? t->capacity * 2 : TG_IO_BYTES;
-                if (capacity < needed)
-                    capacity = needed;
-                if (capacity > TG_RESPONSE_BYTES + 1)
-                    capacity = TG_RESPONSE_BYTES + 1;
-                char *next = realloc(t->body, capacity);
-                if (!next)
-                    t->error = ESP_ERR_NO_MEM;
-                else {
-                    t->body = next;
-                    t->capacity = capacity;
-                }
-            }
-            if (t->error == ESP_OK) {
-                memcpy(t->body + t->bytes, event->data, event->data_len);
-                t->bytes += (size_t)event->data_len;
-                t->body[t->bytes] = 0;
-            }
-        }
-    }
-    if (t->error != ESP_OK)
-        esp_http_client_close(event->client);
-    return t->error;
-}
-static void destroy(transfer_t *t)
-{
-    if (!t)
-        return;
-    if (t->client)
-        esp_http_client_cleanup(t->client);
-    if (t->file)
-        fclose(t->file);
-    free(t->url);
-    free(t->body);
-    free(t->request);
-    free(t->prefix);
-    free(t->suffix);
-    free(t->io);
-    free(t);
-}
-static esp_err_t connect_request(transfer_t *t, claw_im_tg_handle_t h, const char *method,
-                                 const claw_im_gateway_control_t *parent)
-{
-    tg_control_init(&t->limit, h, parent, TG_REQUEST_MS);
-    esp_err_t err = active(t);
-    if (err != ESP_OK)
-        return err;
-    t->url = claw_utils_string_dup_printf(TG_API_BASE "/bot%s/%s", h->token, method);
-    if (!t->url)
+    char *url = claw_utils_string_dup_printf(TG_API_BASE "/bot%s/%s", h->token, method);
+    if (!url)
         return ESP_ERR_NO_MEM;
-    t->config.url = t->url;
-    t->config.method = HTTP_METHOD_POST;
-    t->config.event_handler = receive;
-    t->config.user_data = t;
-    t->config.timeout_ms = claw_im_gateway_remaining_ms(&t->limit.control, TG_SOCKET_MS);
-    if (!t->config.timeout_ms)
-        return ESP_ERR_TIMEOUT;
-    t->config.buffer_size = TG_IO_BYTES;
-    t->config.buffer_size_tx = TG_IO_BYTES;
-    t->config.crt_bundle_attach = esp_crt_bundle_attach;
-    t->config.disable_auto_redirect = true;
-    t->client = esp_http_client_init(&t->config);
-    return t->client ? ESP_OK : ESP_ERR_NO_MEM;
+    const im_http_config_t config = {.url = url, .method = HTTP_METHOD_POST, .control = control};
+    esp_err_t err = im_http_create(&config, out);
+    free(url);
+    return err;
 }
-static esp_err_t response(transfer_t *t, esp_err_t err, cJSON **out)
+static esp_err_t check_result(cJSON **root)
 {
-    if (active(t) != ESP_OK)
-        return t->error;
-    if (err != ESP_OK)
-        return err;
-    int status = esp_http_client_get_status_code(t->client);
-    if (status < 200 || status >= 300 || !esp_http_client_is_complete_data_received(t->client))
-        return ESP_ERR_INVALID_RESPONSE;
-    cJSON *root = claw_json_parse_bounded(t->body, t->bytes, TG_RESPONSE_BYTES);
-    if (!cJSON_IsObject(root) || !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "ok")) ||
-        !cJSON_GetObjectItemCaseSensitive(root, "result")) {
-        cJSON_Delete(root);
+    if (!cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(*root, "ok")) ||
+        !cJSON_GetObjectItemCaseSensitive(*root, "result")) {
+        cJSON_Delete(*root);
+        *root = NULL;
         return ESP_ERR_INVALID_RESPONSE;
     }
-    *out = root;
     return ESP_OK;
 }
 esp_err_t tg_request(claw_im_tg_handle_t h, const char *method, const cJSON *body,
-                     const claw_im_gateway_control_t *control, cJSON **out)
+                     const claw_im_gateway_control_t *parent, cJSON **out)
 {
     *out = NULL;
-    transfer_t *t = calloc(1, sizeof(*t));
-    if (!t)
-        return ESP_ERR_NO_MEM;
-    t->request = cJSON_PrintUnformatted(body);
-    esp_err_t err = t->request ? connect_request(t, h, method, control) : ESP_ERR_NO_MEM;
+    tg_control_t control;
+    tg_control_init(&control, h, parent, TG_REQUEST_MS);
+    im_http_handle_t http = NULL;
+    esp_err_t err = create_request(h, method, &control.control, &http);
     if (err == ESP_OK)
-        err = esp_http_client_set_header(t->client, "Content-Type", "application/json");
+        err = im_http_request(http, body, out);
     if (err == ESP_OK)
-        err = esp_http_client_set_post_field(t->client, t->request, strlen(t->request));
-    if (err == ESP_OK)
-        err = response(t, esp_http_client_perform(t->client), out);
-    destroy(t);
+        err = check_result(out);
+    im_http_delete(http);
     return err;
 }
 esp_err_t tg_send_message(const claw_im_gateway_message_t *message, void *ctx)
@@ -205,54 +98,51 @@ static const char *mime(const char *path, bool image)
     }
     return image ? "image/jpeg" : "application/octet-stream";
 }
-static esp_err_t write_all(transfer_t *t, const char *data, size_t bytes)
+
+typedef struct {
+    tg_control_t limit;
+    im_http_handle_t http;
+    FILE *file;
+    char *prefix, *suffix, *io;
+} upload_t;
+static void destroy(upload_t *t)
 {
-    while (bytes) {
-        esp_err_t err = active(t);
-        if (err != ESP_OK)
-            return err;
-        int size = bytes > TG_IO_BYTES ? TG_IO_BYTES : (int)bytes;
-        int written = esp_http_client_write(t->client, data, size);
-        if (written <= 0 || written > size)
-            return ESP_FAIL;
-        data += written;
-        bytes -= written;
-    }
-    return ESP_OK;
+    if (!t)
+        return;
+    im_http_delete(t->http);
+    if (t->file)
+        fclose(t->file);
+    free(t->prefix);
+    free(t->suffix);
+    free(t->io);
+    free(t);
 }
-static esp_err_t upload(transfer_t *t, size_t file_bytes)
+static esp_err_t upload(upload_t *t, size_t file_bytes)
 {
     size_t total = strlen(t->prefix) + file_bytes + strlen(t->suffix);
-    esp_err_t err = esp_http_client_open(t->client, (int)total);
+    esp_err_t err = im_http_open(t->http, total);
     if (err == ESP_OK)
-        err = write_all(t, t->prefix, strlen(t->prefix));
+        err = im_http_write(t->http, t->prefix, strlen(t->prefix));
     while (err == ESP_OK && file_bytes) {
-        if ((err = active(t)) != ESP_OK)
+        if ((err = claw_im_gateway_check_control(&t->limit.control)) != ESP_OK)
             break;
         size_t bytes = file_bytes > TG_IO_BYTES ? TG_IO_BYTES : file_bytes;
         if (fread(t->io, 1, bytes, t->file) != bytes) {
             err = ESP_FAIL;
             break;
         }
-        err = write_all(t, t->io, bytes);
+        err = im_http_write(t->http, t->io, bytes);
         file_bytes -= bytes;
     }
     if (err == ESP_OK && (fgetc(t->file) != EOF || ferror(t->file)))
         err = ESP_FAIL;
     if (err == ESP_OK)
-        err = write_all(t, t->suffix, strlen(t->suffix));
-    if (err == ESP_OK && esp_http_client_fetch_headers(t->client) < 0)
-        err = ESP_FAIL;
-    while (err == ESP_OK && !esp_http_client_is_complete_data_received(t->client)) {
-        if ((err = active(t)) != ESP_OK)
-            break;
-        // The SDK emits ON_DATA both while fetching headers and while reading the remaining body.
-        int bytes = esp_http_client_read(t->client, t->io, TG_IO_BYTES);
-        if (bytes <= 0)
-            err = ESP_ERR_INVALID_RESPONSE;
-    }
+        err = im_http_write(t->http, t->suffix, strlen(t->suffix));
     cJSON *result = NULL;
-    err = response(t, err, &result);
+    if (err == ESP_OK)
+        err = im_http_read_json(t->http, &result);
+    if (err == ESP_OK)
+        err = check_result(&result);
     cJSON_Delete(result);
     return err;
 }
@@ -271,9 +161,10 @@ static esp_err_t send_media(const claw_im_gateway_media_t *media, claw_im_tg_han
     for (const unsigned char *p = (const unsigned char *)name; *p; ++p)
         if (*p < 32 || *p == 127)
             return ESP_ERR_INVALID_ARG;
-    transfer_t *t = calloc(1, sizeof(*t));
+    upload_t *t = calloc(1, sizeof(*t));
     if (!t)
         return ESP_ERR_NO_MEM;
+    tg_control_init(&t->limit, h, media->control, TG_REQUEST_MS);
     t->file = fopen(media->path, "rb");
     if (!t->file) {
         esp_err_t err = errno == ENOENT ? ESP_ERR_NOT_FOUND : ESP_FAIL;
@@ -308,10 +199,10 @@ static esp_err_t send_media(const claw_im_gateway_media_t *media, claw_im_tg_han
             err = ESP_ERR_NO_MEM;
     }
     if (err == ESP_OK)
-        err = connect_request(t, h, image ? "sendPhoto" : "sendDocument", media->control);
+        err = create_request(h, image ? "sendPhoto" : "sendDocument", &t->limit.control, &t->http);
     snprintf(content_type, sizeof(content_type), "multipart/form-data; boundary=%s", boundary);
     if (err == ESP_OK)
-        err = esp_http_client_set_header(t->client, "Content-Type", content_type);
+        err = im_http_set_header(t->http, "Content-Type", content_type);
     if (err == ESP_OK)
         err = upload(t, size);
     destroy(t);
