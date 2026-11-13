@@ -165,10 +165,7 @@ def render_markdown(metadata: dict[str, Any], devices: list[dict[str, Any]], has
         '{',
         '  "name": "board_hardware_info",',
         '  "description": "Use this skill before operating hardware or writing Lua and board-specific code that depends on device inventory '
-        'and occupied GPIOs.",',
-        '  "metadata": {',
-        '    "cap_groups": ["cap_boards"]',
-        '  }',
+        'and occupied GPIOs."',
         '}',
         '---',
         '',
@@ -232,7 +229,7 @@ def sync_board_reference(board_readme: Path | None, output_reference_md: Path) -
     if board_readme is None:
         if output_reference_md.exists():
             output_reference_md.unlink()
-            print(f'[cap_boards] Removed stale board documentation: {output_reference_md}')
+            print(f'[board_hardware_info] Removed stale board documentation: {output_reference_md}')
         if output_reference_md.parent.exists() and not any(output_reference_md.parent.iterdir()):
             output_reference_md.parent.rmdir()
         return False
@@ -242,7 +239,7 @@ def sync_board_reference(board_readme: Path | None, output_reference_md: Path) -
 
     output_reference_md.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(board_readme, output_reference_md)
-    print(f'[cap_boards] Copied board documentation from {board_readme} to {output_reference_md}')
+    print(f'[board_hardware_info] Copied board documentation from {board_readme} to {output_reference_md}')
     return True
 
 
@@ -253,7 +250,7 @@ def main() -> int:
     board_readme = Path(args.board_readme).resolve() if args.board_readme else None
     output_reference_md = Path(args.output_reference_md).resolve()
 
-    print(f'[cap_boards] Loading generated board metadata from {metadata_yaml}')
+    print(f'[board_hardware_info] Loading generated board metadata from {metadata_yaml}')
     metadata = load_metadata(metadata_yaml)
     devices = load_devices(metadata)
     has_board_reference = sync_board_reference(board_readme, output_reference_md)
@@ -262,7 +259,7 @@ def main() -> int:
     output_md.parent.mkdir(parents=True, exist_ok=True)
     output_md.write_text(markdown, encoding='utf-8')
     print(
-        f"[cap_boards] Generated skill for board {metadata.get('board', 'unknown')} "
+        f"[board_hardware_info] Generated skill for board {metadata.get('board', 'unknown')} "
         f'with {len(devices)} devices: {output_md}'
     )
     return 0

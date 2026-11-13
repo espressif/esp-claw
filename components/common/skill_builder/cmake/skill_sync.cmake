@@ -1,5 +1,15 @@
 include_guard(GLOBAL)
 
+function(skill_builder_add_source_root source_root)
+    if(NOT IS_ABSOLUTE "${source_root}")
+        message(FATAL_ERROR "Generated skill source root must be absolute")
+    endif()
+    if(TARGET skill_builder_sync_skills)
+        message(FATAL_ERROR "Register generated skill sources before configuring skill synchronization")
+    endif()
+    set_property(GLOBAL APPEND PROPERTY CLAW_SKILL_GENERATED_SOURCE_ROOTS "${source_root}")
+endfunction()
+
 function(skill_builder_require_args function_name prefix)
     foreach(required_arg IN LISTS ARGN)
         if(NOT ${prefix}_${required_arg})
@@ -44,6 +54,11 @@ function(skill_builder_configure_skill_sync)
         --build-dir "${CMAKE_BINARY_DIR}"
         --skill-output-dir "${arg_SKILL_OUTPUT_DIR}"
     )
+    get_property(generated_roots GLOBAL PROPERTY CLAW_SKILL_GENERATED_SOURCE_ROOTS)
+    list(REMOVE_DUPLICATES generated_roots)
+    foreach(source_root IN LISTS generated_roots)
+        list(APPEND script_args --generated-source-root "${source_root}")
+    endforeach()
 
     add_custom_target(skill_builder_sync_skills ALL
         COMMAND ${python} "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tools/sync_component_skills.py" ${script_args}

@@ -544,6 +544,9 @@ idf.py build
 - 第七批（P2 的调度）：删除 cap_scheduler；claw_scheduler 实例持有 worker、规则和持久状态，scheduler Lua module 接收 table 并返回完整值或明确错误。CLI 同步接入原生句柄，移除固定 8 KiB 输出桥。事件发布不持状态锁，同条目在途修改返回 busy，停止等待有界；修复暂停无法恢复、短 interval 从历史起点逐步循环、一次性任务提前手动触发后重放等问题。定义落盘和运行计数检查点的成功语义分开，拒绝截断、未知字段、深层/超限 JSON。新的 NVS namespace 为 scheduler，旧 cap_sched 状态的离线转换在迁移批次处理。
 - 第七批验证：真实 Lua + 生产调度器的 ASan/UBSan 测试覆盖并发查询/重入修改、停止超时、接受与失败状态、暂停/恢复、重启不重放、NVS 提交失败、文件写入失败和备份恢复、超过 8 KiB 的列表、毫秒精度及 Lua OOM 清理。S3 构建通过；未执行设备定时或掉电测试。
 
+- 第八批（P2 的板级文档）：删除 cap_boards，生成器移至 skill_builder；board_manager 所属的 board_hardware_info 在各自 build/generated_skills 目录生成，仍独立于 Lua 绑定开关提供硬件清单。Skill 同步器支持显式生成目录并沿用冲突检查及过期文件清理，停止向公共源码目录写入不同板型的生成结果。
+- 第八批验证：生成目录隔离、Skill id 冲突拒绝和过期文件清理测试通过；S3 构建及 SYSTEM 中实际封装的板级说明核对通过。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

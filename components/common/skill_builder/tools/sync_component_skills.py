@@ -29,6 +29,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description='Sync component skill markdown files into the application FATFS image.')
     parser.add_argument('--build-dir', required=True)
     parser.add_argument('--skill-output-dir', required=True)
+    parser.add_argument('--generated-source-root', action='append', default=[])
     return parser.parse_args()
 
 
@@ -182,6 +183,7 @@ def main() -> int:
     manifest = load_manifest(manifest_path)
 
     sources = collect_skill_sources(build_dir)
+    sources.extend((f'generated:{Path(root).name}', Path(root).resolve()) for root in args.generated_source_root)
     copy_map = collect_component_skills(sources)
     sync_markdown_files(skill_output_dir, manifest_path, manifest, copy_map)
     console.success(f'CLAW skill sync updated {count_synced_skills(copy_map)} skills into {skill_output_dir}')

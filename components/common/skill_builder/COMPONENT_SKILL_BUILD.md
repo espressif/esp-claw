@@ -22,6 +22,10 @@ The complete `skills/<skill_id>/` directory belongs to that Skill and is copied 
 
 During the build, `tools/sync_component_skills.py` scans the `skills/` directory of every build component.
 
+Generators may register an additional build-local source root with `skill_builder_add_source_root(absolute_root)` before synchronization is configured. Its layout is also `skills/<skill_id>/...`; conflict checks and stale-file cleanup are identical. Register the generating target with `skill_builder_add_target(target)` so files exist before synchronization.
+
+The board hardware generator lives in `skill_builder/tools/generate_board_skill.py`. It writes the board-manager module's `board_hardware_info` package under `${CMAKE_BINARY_DIR}/generated_skills/lua_module_board_manager/skills/`, preserving separate output for each application or board build. Hardware inventory is generated when Board Manager metadata exists, independently of Lua module visibility.
+
 - Every `skills/<skill_id>/SKILL.md` must exist.
 - Every Skill id and output file path must be unique across the project.
 - Package subdirectories retain their relative paths.
