@@ -1,0 +1,18 @@
+---
+title: 系统与时间
+description: 设备信息、重启和原生时间同步。
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+源码：<LinkToSource relativePath="components/lua_modules/lua_module_system/README.md" />
+
+```lua
+return require("system").info({sections={"chip", "memory", "wifi", "uptime"}})
+```
+
+`system.info()` 返回结构化分区和 `time_valid`。`time/date/millis/uptime/ip` 提供单项值，`system.heap` 提供堆统计和任务栈水位。超出 Lua 整数范围的大计数和时间戳使用十进制字符串。
+
+`system.sync_time()` 请求异步 SNTP 同步。接受请求不代表时钟已有效。原生时间同步具有独立的宿主开关和生命周期；启用 Lua 模块不会启动该服务。
+
+`system.restart(delay_ms)` 请求在 100–60000 毫秒后重启，默认 500 毫秒。待处理的原生定时器在 VM 退出后仍有效，重复请求返回 `busy`。销毁 runtime 会取消待处理重启。运行错误返回 `nil, {code, message}`。

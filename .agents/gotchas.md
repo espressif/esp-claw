@@ -1,13 +1,13 @@
 # Common Gotchas
 
-## Capability and Lua selection are config-driven
+## Native services and Lua modules are configured separately
 
-Enabled capability groups, LLM-visible groups, and enabled Lua modules come from app configuration. Empty selections usually mean "use defaults" or "enable available modules"; unknown tokens are ignored with warnings.
+`enabled_im_channels` and native scheduler/time-sync/MCP switches control services; `enabled_lua_modules` controls module registration at boot. An empty Lua selection enables compiled available entries; `none`/`__none__` selects none. `runtime` is always present. Unknown/unavailable Lua tokens are warned and skipped; native channel tokens and service booleans are validated strictly. Changing boot selections requires restart.
 
-When adding a new capability group or Lua module, update the app registration table and the relevant Kconfig/default configuration path.
+Adding a module requires its app registrar, discovery/selection entry, build dependency, and Kconfig option where optional. Skills load documentation; they neither enable modules nor grant permissions.
+
+Legacy configuration is preserved and pauses runtime startup. Use `tools/lua_migration/` to preflight offline DATA and the readonly configuration selection export; do not repair migration failures by deleting user state.
 
 ## Lua driver READMEs are for agents
 
-`components/lua_modules/lua_driver_xxx/README.md` files are agent-facing documentation. They explain how an agent should use the Lua driver and are meant to be read as operating instructions, not as user marketing docs or full developer manuals.
-
-Keep these READMEs concise, capability-oriented, and accurate for runtime Lua usage.
+`components/lua_modules/lua_driver_xxx/README.md` files are agent-facing operating instructions. Keep APIs, return values, errors, native resource limits, cancellation and cleanup accurate. Module discovery is authoritative for availability; bundled documentation alone is not.

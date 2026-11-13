@@ -1,0 +1,76 @@
+---
+title: Module inventory
+description: Native bindings, pure Lua libraries, and resource ownership.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Source: <LinkToSource relativePath="components/common/app_claw/app_lua_modules.c" />
+
+`runtime.modules()` is the device’s current inventory. Native modules depend on compiled components, host selection, and hardware support; pure Lua libraries depend on installed files and their dependencies. `runtime` is always registered. The table below lists repository modules, not a promise that every board enables them.
+
+| Module/library | API documentation |
+| --- | --- |
+| `adc` | <LinkToSource relativePath="components/lua_modules/lua_driver_adc/README.md" /> |
+| `gpio` | <LinkToSource relativePath="components/lua_modules/lua_driver_gpio/README.md" /> |
+| `i2c`, `lib_si12t_touch`, `ssd1306` | <LinkToSource relativePath="components/lua_modules/lua_driver_i2c/README.md" /> |
+| `ledc` | <LinkToSource relativePath="components/lua_modules/lua_driver_ledc/README.md" /> |
+| `mcpwm` | <LinkToSource relativePath="components/lua_modules/lua_driver_mcpwm/README.md" /> |
+| `pcnt` | <LinkToSource relativePath="components/lua_modules/lua_driver_pcnt/README.md" /> |
+| `rmt` | <LinkToSource relativePath="components/lua_modules/lua_driver_rmt/README.md" /> |
+| `touch` | <LinkToSource relativePath="components/lua_modules/lua_driver_touch/README.md" /> |
+| `uart` | <LinkToSource relativePath="components/lua_modules/lua_driver_uart/README.md" /> |
+| `agent` | <LinkToSource relativePath="components/lua_modules/lua_module_agent/README.md" /> |
+| `app` | <LinkToSource relativePath="components/lua_modules/lua_module_app/README.md" /> |
+| `audio` | <LinkToSource relativePath="components/lua_modules/lua_module_audio/README.md" /> |
+| `ble` | <LinkToSource relativePath="components/lua_modules/lua_module_ble/README.md" /> |
+| `ble_hid`, `ble_hid_actions` | <LinkToSource relativePath="components/lua_modules/lua_module_ble_hid/README.md" /> |
+| `board_manager`, `display_shape` | <LinkToSource relativePath="components/lua_modules/lua_module_board_manager/README.md" /> |
+| `button` | <LinkToSource relativePath="components/lua_modules/lua_module_button/README.md" /> |
+| `camera` | <LinkToSource relativePath="components/lua_modules/lua_module_camera/README.md" /> |
+| `cli` | <LinkToSource relativePath="components/lua_modules/lua_module_cli/README.md" /> |
+| `delay` | <LinkToSource relativePath="components/lua_modules/lua_module_delay/README.md" /> |
+| `display` | <LinkToSource relativePath="components/lua_modules/lua_module_display/README.md" /> |
+| `environmental_sensor` | <LinkToSource relativePath="components/lua_modules/lua_module_environmental_sensor/README.md" /> |
+| `event_publisher` | <LinkToSource relativePath="components/lua_modules/lua_module_event_publisher/README.md" /> |
+| `lib_fuel_gauge` | <LinkToSource relativePath="components/lua_modules/lua_module_fuel_gauge/README.md" /> |
+| `http` | <LinkToSource relativePath="components/lua_modules/lua_module_http/README.md" /> |
+| `http_server` | <LinkToSource relativePath="components/lua_modules/lua_module_http_server/README.md" /> |
+| `im` | <LinkToSource relativePath="components/lua_modules/lua_module_im/README.md" /> |
+| `image` | <LinkToSource relativePath="components/lua_modules/lua_module_image/README.md" /> |
+| `imu` | <LinkToSource relativePath="components/lua_modules/lua_module_imu/README.md" /> |
+| `ir`, `ir_remote` | <LinkToSource relativePath="components/lua_modules/lua_module_ir/README.md" /> |
+| `json` | <LinkToSource relativePath="components/lua_modules/lua_module_json/README.md" /> |
+| `knob` | <LinkToSource relativePath="components/lua_modules/lua_module_knob/README.md" /> |
+| `lcd` | <LinkToSource relativePath="components/lua_modules/lua_module_lcd/README.md" /> |
+| `led_strip` | <LinkToSource relativePath="components/lua_modules/lua_module_led_strip/README.md" /> |
+| `llm_inspect` | <LinkToSource relativePath="components/lua_modules/lua_module_llm_inspect/README.md" /> |
+| `lvgl` | <LinkToSource relativePath="components/lua_modules/lua_module_lvgl/README.md" /> |
+| `magnetometer` | <LinkToSource relativePath="components/lua_modules/lua_module_magnetometer/README.md" /> |
+| `mcp` | <LinkToSource relativePath="components/lua_modules/lua_module_mcp/README.md" /> |
+| `mcp_server` | <LinkToSource relativePath="components/lua_modules/lua_module_mcp_server/README.md" /> |
+| `mqtt` | <LinkToSource relativePath="components/lua_modules/lua_module_mqtt/README.md" /> |
+| `router` | <LinkToSource relativePath="components/lua_modules/lua_module_router/README.md" /> |
+| `runtime` | <LinkToSource relativePath="components/lua_modules/lua_module_runtime/README.md" /> |
+| `scheduler` | <LinkToSource relativePath="components/lua_modules/lua_module_scheduler/README.md" /> |
+| `sci` | <LinkToSource relativePath="components/lua_modules/lua_module_sci/README.md" /> |
+| `skill` | <LinkToSource relativePath="components/lua_modules/lua_module_skill/README.md" /> |
+| `storage` | <LinkToSource relativePath="components/lua_modules/lua_module_storage/README.md" /> |
+| `system`, `arg_schema` | <LinkToSource relativePath="components/lua_modules/lua_module_system/README.md" /> |
+| `thread` | <LinkToSource relativePath="components/lua_modules/lua_module_thread/README.md" /> |
+| `motion_detect`, `espdet`, `color_detect`, `qrcode_detect` | <LinkToSource relativePath="components/lua_modules/lua_module_vision/README.md" /> |
+| `web_search` | <LinkToSource relativePath="components/lua_modules/lua_module_web_search/README.md" /> |
+
+## Loading and documentation
+
+Load a module with `require("name")`. Native registrations take precedence over filesystem libraries. Built-in libraries live under SYSTEM `scripts/builtin/lib`; generated README/library/test documents belong to the `builtin_lua_modules` Skill. Discovery does not execute libraries. Read returned documentation paths in bounded chunks.
+
+The runtime removes unrestricted `io`, `debug`, and native-library loading. Use `storage` for files, `runtime.context().script_path` to locate a file job, and the documented `thread` APIs for child jobs. Do not infer availability from a bundled README alone.
+
+## Hardware ownership
+
+Hardware handles claim shared or exclusive resources through the board registry. Close handles and dependent workers in the documented order; use `<close>` where supported. VM exit cleanup releases script-owned resources, while application-owned services stay alive. An accepted stop waits for cooperative native cleanup before resources can be reused.
+
+Display jobs can use `lua_run` with an exclusive name. Replacement cancels the existing owner and returns busy until cleanup completes. `lcd.new`, `environmental_sensor.new`, `magnetometer.new`, and `sci.new` currently report unsupported ownership integration even when compiled. Camera/vision/audio also require corresponding board support.
+
+See [Implement a module](./implement-module) for registration, ownership, error, and resource-budget contracts.

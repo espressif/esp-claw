@@ -73,20 +73,20 @@ import { Aside } from '@astrojs/starlight/components';
 
 **What to try:**
 
-1. Send `/new` command to switch to a new Session.
+1. Send `/session new` to create and select a new Session.
 2. Use a stronger model or shorten history.
 
 ### The model “does not see” a tool
 
 **Typical causes:**
 
-- The tool’s **group** is outside `claw_cap_set_llm_visible_groups` (demo defaults to `cap_files`, `cap_scheduler`, `cap_lua`, `cap_skill`, `cap_llm_inspect`, `cap_http_request`, `cap_web_search`, `cap_router_mgr`; full structured-memory mode also includes `claw_memory`).
-- A **Skill must be activated** so the model gets both the tool docs and that group's visibility.
+- Firmware business tools are accessed through the four Lua tools; individual operations appear as module APIs.
+- A module may be absent from the build, disabled at boot, or missing its hardware/service configuration.
 
 **What to try:**
 
-1. `cap list` to confirm descriptors registered.
-2. `skill --activate <id> --session <current session>` then retry chat.
+1. Call `lua_exec` with `return require("runtime").modules()` to inspect actual availability.
+2. Read the returned module documentation and check host configuration; activating a Skill does not enable modules.
 
 ### The model claims it called a tool but nothing happens
 
@@ -99,7 +99,7 @@ import { Aside } from '@astrojs/starlight/components';
 **What to try:**
 
 1. Read `claw_core` logs for tool name summaries.
-2. Manually `cap call <name> '<json>'`.
+2. Inspect the Lua job result and logs; reproduce only after checking whether the original action had side effects.
 3. Use a stronger model or shorten history.
 
 ### Self-programming and other advanced features underperform

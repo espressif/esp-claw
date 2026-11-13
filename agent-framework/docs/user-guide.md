@@ -94,7 +94,7 @@ claw_agent_init
   -> claw_agent_deinit
 ```
 
-ESP-Claw 产品固件通常不直接在业务代码中重复这套 loop，而由 `cap_agent` 独占 Session stream，再把完整输出和结构事件送到 Event Router。
+ESP-Claw 产品固件通常不直接在业务代码中重复这套 loop，而由 `claw_agent_service` 独占 Session stream，再把完整输出和结构事件送到 Event Router。
 
 完整 C 示例与错误码见 [C API](api/c-api.md)。
 

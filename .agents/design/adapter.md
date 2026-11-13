@@ -1,5 +1,7 @@
 # Adapter
 
+> 历史设计/迁移记录：其中 capability 接口已被后续 Lua modules 重构替代，不作为现行 API。当前实现见 `components/claw_modules/claw_lua_runtime/`、`components/lua_modules/` 与 `.agents/design/lua-modules-refactor.md`。
+
 ```rust
 // Agent only sees channels and tool groups.
 ```

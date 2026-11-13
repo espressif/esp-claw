@@ -123,14 +123,14 @@ claw_agent_event_free(&event);
 
 检查：
 
-- `cap_agent` 是否注册并启动。
+- `claw_agent_service` 是否创建并启动。
 - Session 是否有 event pump，且没有第二个 consumer 抢读。
-- Router rule 是否匹配 `source_cap=agent,event_type=out_message`。
+- Router rule 是否匹配 `source=agent,event_type=out_message`。
 - channel/chat route 是否随输入传入。
 - IM Gateway 是否有对应 channel backend。
 - output 是否超过 pump buffer 并产生 error event。
 
-产品链路详见 `components/claw_capabilities/cap_agent/EVENT_ROUTER.md`。
+产品链路详见 `docs/src/content/docs/zh-cn/reference-project/dataflow-and-automation.mdx`。
 
 ## Stream 卡住或设备 watchdog
 

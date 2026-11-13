@@ -1,0 +1,23 @@
+---
+title: 存储
+description: 基于存储根的文件操作、范围读取与结果归属。
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+源码：<LinkToSource relativePath="components/lua_modules/lua_module_storage/README.md" />
+
+```lua
+local storage = require("storage")
+local path = storage.join_path(storage.get_root_dir(), "example.txt")
+assert(storage.write_file(path, "hello"))
+return storage.read_file(path, {offset=0, max_bytes=4096})
+```
+
+使用 `storage.get_root_dir()` 获取可写 DATA，通过 `storage.join_path()` 组合路径。SYSTEM 只读。不要写死可写挂载点：DATA 可能是 flash 或 SD 卡挂载点。固件 Skill 使用 `{CUR_SKILL_DIR}` 访问自己的资源。
+
+`read_file` 返回二进制字符串，上限 256 KiB；通过 `offset` 和 `max_bytes` 分段读取。完整读取超限时会失败。文件数据独立于日志环。二进制字符串在序列化为 JSON 结果前需要编码或保存为文件。
+
+模块还提供目录列举与创建、元数据、复制、重命名、删除和剩余空间查询；具体签名与返回约定以打包 README 为准。现有操作通常在 I/O 失败时抛出 Lua 错误，`stat` 和 `remove_tree` 返回错误详情。
+
+Runtime 路径校验将访问限制在配置的根目录。结果文件只读并属于发起会话，递归修改不能删除或移动结果存储。普通 DATA 文件仍是应用共享存储。多文件流程不是事务；发布失败前可能已经成功写入文件。

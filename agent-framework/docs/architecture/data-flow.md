@@ -7,13 +7,13 @@
 ```mermaid
 sequenceDiagram
     participant App as ESP-IDF App
-    participant Cap as cap_agent
+    participant Cap as claw_agent_service
     participant ABI as claw-cabi
     participant Agent as claw-agent
     participant Adapter as claw-sys
     participant Platform as Event Router / IM / Storage
 
-    App->>Cap: 初始化 Capability
+    App->>Cap: 创建并启动原生 Agent service
     Cap->>ABI: 创建 AgentSystem
     ABI->>Adapter: 注入网络、存储、时钟等实现
     ABI->>Agent: new / start_all
@@ -25,7 +25,7 @@ sequenceDiagram
     Cap-->>Platform: 回复、状态或错误
 ```
 
-`cap_agent` 是设备集成入口，负责把现有事件和配置转成 C ABI 调用。`claw-cabi` 负责验证输入并维护跨语言句柄；Agent 行为本身位于 Rust crate 中。
+`claw_agent_service` 是设备集成入口，负责把现有事件和配置转成 C ABI 调用。`claw-cabi` 负责验证输入并维护跨语言句柄；Agent 行为本身位于 Rust crate 中。
 
 ## 一次 Turn 的数据流
 
@@ -113,7 +113,7 @@ flowchart LR
 
 | 阶段 | 主机 | ESP-IDF 设备 |
 | --- | --- | --- |
-| 入口 | `claw-cli` 或 Rust API | `cap_agent` / C ABI |
+| 入口 | `claw-cli` 或 Rust API | `claw_agent_service` / C ABI |
 | 网络 | 主机 HTTP adapter | `claw-sys` HTTP adapter |
 | 存储 | 文件或测试实现 | NVS/分区等设备实现 |
 | 输出 | 终端事件循环 | Event Router / IM |

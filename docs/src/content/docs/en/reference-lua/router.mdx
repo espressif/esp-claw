@@ -1,0 +1,20 @@
+---
+title: Router rules
+description: Lua rule management and script-based event processing.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Source: <LinkToSource relativePath="components/lua_modules/lua_module_router/README.md" /> · <LinkToSource relativePath="components/lua_modules/lua_module_event_publisher/README.md" />
+
+```lua
+return require("router").list()
+```
+
+`router` manages the host-owned event router through `list/get/add/update/remove/reload/cancel/purge/last_result`. Persistent rules support exactly `run_script`, `emit_event`, and `drop`. Put Agent input, messaging, HTTP, and dependent operations inside typed Lua scripts.
+
+Templates resolve `event`, `vars`, `rule`, and `match`. A complete placeholder preserves JSON type; embedded placeholders accept scalars. There is no previous-action output variable. In-flight events retain their rule snapshot while definitions can be edited.
+
+Default limits: 32 rules, eight actions per rule, 16 queued events, 128 KiB rule document, 5 s per script and 10 s per event including queue time. Script timeouts are positive and at most 30 s. Queue/worker exhaustion returns busy. There is no automatic replay.
+
+Event metadata cannot change the inherited execution identity. Native event chains have an eight-hop limit; Lua relays retain the original deadline. Saving validates and atomically replaces definitions; corrupt/legacy files are retained and rejected. See [dataflow and automation](@lang/reference-project/dataflow-and-automation) for schema and examples.

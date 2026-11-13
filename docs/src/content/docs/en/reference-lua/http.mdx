@@ -1,0 +1,28 @@
+---
+title: HTTP requests and downloads
+description: Bounded requests, response tables, and file downloads.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Source: <LinkToSource relativePath="components/lua_modules/lua_module_http/README.md" />
+
+```lua
+local response, err = require("http").request({url="https://example.com/data", max_bytes=32768})
+if not response then return nil, err end
+return {status=response.status, body=response.body}
+```
+
+`http.request` accepts `url`, `method`, `headers`, `body`, `timeout_ms`, `max_bytes`, and `output_path`. It returns `{status, bytes, headers, body}` or a file result with `output_path`. Response headers preserve duplicates. Non-2xx responses retain their HTTP status; transport, policy, size, and storage failures return `nil, {code, message}`.
+
+In-memory responses default to 64 KiB and accept a maximum of 256 KiB. Response buffers share the job allocation budget; TLS/socket allocations have separate native costs. Headers are bounded to 8 KiB. Oversize responses fail without silent truncation.
+
+```lua
+local storage = require("storage")
+return require("http").request({url="https://example.com/file.bin",
+  output_path=storage.join_path(storage.get_root_dir(), "download.bin"), max_bytes=1048576})
+```
+
+Downloads stream to an exclusive temporary file and rename after successful flush/close. Default file limit is 8 MiB; the configurable maximum is 2147483647 bytes. Use unique destinations: FAT may reject replacement by rename. Failure removes the temporary file.
+
+The host allowlist applies to every redirect, with at most five redirects. URL credentials, HTTPS downgrades, and cross-origin forwarding of custom headers or a body are rejected. Default timeout is 15 s, maximum 120 s, further bounded by the job deadline. Blocking network waits can delay cancellation; no automatic retries occur.

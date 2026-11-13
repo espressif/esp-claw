@@ -1,0 +1,18 @@
+---
+title: App 与 Skill
+description: 通过原生注册表发布经过校验的包。
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+源码：<LinkToSource relativePath="components/lua_modules/lua_module_app/README.md" /> · <LinkToSource relativePath="components/lua_modules/lua_module_skill/README.md" />
+
+```lua
+return require("skill").publish("example_skill")
+```
+
+先使用存储操作在 DATA `skills/<id>/` 或 `apps/<id>/` 中创建完整包。`skill.publish(id)` 和 `app.publish(id)` 校验包并刷新对应原生注册表，返回 `{skill_id=id}` 或 `{app_id=id}`。发布不会下载文件，也不会启动 App。
+
+`skill.remove(id)` 和 `app.remove(id)` 删除运行时包。SYSTEM 包只读。ID 为 1–63 个字母、数字、`_` 或 `-`。原生错误返回 `nil, {code, message}`，存储故障可能留下部分删除的包。
+
+Skill 发布或删除后，使用 Rust 框架的 `skill_reload` 工具刷新 Agent 目录。Skill 激活加载说明，不增加模型工具、不启用模块、不授予权限。App 启动由 System UI Launcher 负责。App 与 Skill 分别拥有文件，不能依赖彼此的资源。

@@ -79,4 +79,10 @@ network cancellation on a device.
 
 Module registrations belong to the runtime and may carry a private context and destructor. The application binds hardware ownership through the runtime config. Timer-backed button/knob operations share a dispatcher owned by that runtime. Cleanup cannot acquire new hardware claims. Asynchronous children inherit the parent's Lua allocation budget, deadline, and one-way cancellation; their records may outlive the parent VM. Synchronous children stay on the parent's task.
 
-The application now uses this runtime for every registered Lua module. The remaining cap_lua entry is a temporary dispatch adapter on the migration branch; its former VM and asynchronous runner implementations have been removed. thread uses structured results and scoped synchronization objects. The host test runner also executes the production thread bindings and 15 integration scenarios with real host threads and a POSIX queue adapter; The thread ESP-IDF test App compiles independently of claw_cap.
+The application uses this runtime for every registered Lua module and the four
+Rust firmware tools. Router scripts and console jobs submit directly through its
+native API. `thread` uses structured results and scoped synchronization objects;
+synchronous children stay on the parent task and asynchronous children share the
+parent allocation budget and cancellation ancestry. Host tests execute the
+production thread bindings with real host threads and a POSIX queue adapter.
+The thread ESP-IDF test App compiles independently of business services.

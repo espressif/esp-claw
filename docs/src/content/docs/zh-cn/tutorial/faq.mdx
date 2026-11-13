@@ -73,20 +73,20 @@ import { Aside } from '@astrojs/starlight/components';
 
 **排查建议：**
 
-1. 向 Agent 发送 `/new` 命令，切换至新 Session。
+1. 发送 `/session new` 创建并选择新 Session。
 2. 更换能力较强的模型，或缩短历史上下文。
 
 ### 模型「看不到」某个工具
 
 **常见原因：**
 
-- 该工具所在 **group** 不在 `claw_cap_set_llm_visible_groups` 白名单内（demo 默认是 `cap_files`、`cap_scheduler`、`cap_lua`、`cap_skill`、`cap_llm_inspect`、`cap_http_request`、`cap_web_search`、`cap_router_mgr`，完整结构化记忆模式还包含 `claw_memory`）。
-- 需要 **激活技能** 后，模型才会同时拿到工具文档与对应 group 的可见性。
+- 固件业务通过四个 Lua 工具访问，单项操作以模块 API 提供。
+- 模块可能未编译、被启动配置禁用，或缺少硬件/服务配置。
 
 **排查建议：**
 
-1. `cap list` 确认 descriptor 已注册。
-2. 用 `skill --activate <id> --session <当前 session>` 激活后重试对话。
+1. 通过 `lua_exec` 调用 `return require("runtime").modules()` 查看实际可用模块。
+2. 读取返回的模块文档并检查宿主配置；激活 Skill 不会启用模块。
 
 ### 模型声称调了工具但没有效果
 
@@ -99,7 +99,7 @@ import { Aside } from '@astrojs/starlight/components';
 **排查建议：**
 
 1. 看 `claw_core` 日志里的 tool 名称摘要。
-2. 手工 `cap call <name> '<json>'` 复现。
+2. 检查 Lua 任务结果与日志；确认原操作是否已产生副作用后再决定是否复现。
 3. 更换能力较强的模型，或缩短历史上下文。
 
 ### 自编程等高级功能表现不佳

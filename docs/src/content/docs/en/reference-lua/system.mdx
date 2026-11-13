@@ -1,0 +1,18 @@
+---
+title: System and time
+description: Device information, restart, and native time synchronization.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Source: <LinkToSource relativePath="components/lua_modules/lua_module_system/README.md" />
+
+```lua
+return require("system").info({sections={"chip", "memory", "wifi", "uptime"}})
+```
+
+`system.info()` returns structured sections and `time_valid`. `time/date/millis/uptime/ip` provide individual values; `system.heap` exposes heap statistics and task stack watermarks. Large counters and timestamps use decimal strings when outside the Lua integer range.
+
+`system.sync_time()` requests asynchronous SNTP synchronization. Acceptance does not mean the clock is valid yet. Native time synchronization has a separate host enable switch and lifecycle; enabling this Lua module does not start the service.
+
+`system.restart(delay_ms)` requests a restart after 100–60000 ms, default 500 ms. The pending native timer survives VM exit; a second request returns `busy`. Destroying the runtime cancels a pending restart. Operational failures return `nil, {code, message}`.

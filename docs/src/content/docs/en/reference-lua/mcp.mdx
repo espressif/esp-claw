@@ -1,0 +1,28 @@
+---
+title: MCP client and script server
+description: Call remote tools or export explicit Lua scripts.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Source: <LinkToSource relativePath="components/lua_modules/lua_module_mcp/README.md" /> · <LinkToSource relativePath="components/lua_modules/lua_module_mcp_server/README.md" />
+
+## Client
+
+```lua
+return require("mcp").list_tools({server_url="http://esp-claw.local:18791"})
+```
+
+`mcp.discover`, `list_tools`, and `call_tool` return structured remote results. Remote tools are not inserted into the Agent tool list. Pagination is explicit through `nextCursor`. Each operation creates and releases its own HTTP session; only one call runs per module instance.
+
+The pinned SDK limits a response to 65,535 bytes including SSE framing; default requested bound is 32 KiB. Arguments are limited to 16 KiB, headers to 8 KiB, JSON depth to 16, and structural tokens to 4096. Use remote pagination or references for larger data. There is no transparent streaming-to-file fallback.
+
+Host network policy, inherited deadlines, and cancellation apply. Redirects and automatic retries are disabled. A remote `isError` returns `nil, {code="remote_error", message, result}` with the complete result. Socket waits may delay cancellation.
+
+## Script server
+
+`mcp_server.register_script` registers a script path, name, description, up to six optional string properties, and timeout. Register while stopped, then call `start`; at most 16 exports are supported. Definitions are in memory, so a startup workflow must register them again after reboot. See the module README for a complete example.
+
+The host owns HTTP/mDNS service lifecycle. Calls submit scoped Lua jobs and return structured snapshots; results above 4 KiB use result references. There are eight sessions with ten-minute idle expiry, a 16 KiB request bound, and serialized calls. Disconnect, stop, and deadline request cancellation. Failed calls may have side effects and are never replayed automatically.
+
+This remains an unauthenticated LAN endpoint, not an OAuth service. Browser Origin headers are rejected. GET subscriptions and MCP task augmentation are unsupported. Service enablement is a separate boot configuration.

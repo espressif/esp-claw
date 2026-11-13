@@ -1,5 +1,7 @@
 # `rust-migration` 分支迁移总结
 
+> 历史设计/迁移记录：其中 capability 接口已被后续 Lua modules 重构替代，不作为现行 API。当前实现见 `components/claw_modules/claw_lua_runtime/`、`components/lua_modules/` 与 `.agents/design/lua-modules-refactor.md`。
+
 > 文档生成日期：2026-08-07  
 > 对比基线：`origin/master` @ `9ba07d013329df480e34a1a59d1513ab783d8a52`  
 > 分支版本：`rust-migration` @ `0d04b9253c8933a3b9906e40d2693f826c92146c`  

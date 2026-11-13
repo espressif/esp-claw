@@ -1,0 +1,21 @@
+---
+title: Scheduler
+description: Persistent schedules that publish bounded events.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Source: <LinkToSource relativePath="components/lua_modules/lua_module_scheduler/README.md" />
+
+```lua
+return require("scheduler").add({id="heartbeat", kind="interval",
+  interval_ms=60000, event_type="schedule", text="Check sensors", max_runs=10})
+```
+
+The native scheduler owns definitions and ticking. The Lua module provides `list/get/add/update/remove/enable/pause/resume/reload/trigger`; host service enablement is separate from module availability. `trigger` returns event acceptance, not completed business work.
+
+Kinds are `once`, `interval`, and five-field `cron`. Cron supports `*`, `*/N`, or one integer per field, without ranges or lists. IDs accept 1–63 UTF-8 bytes. Epoch millisecond fields are decimal strings on output; definitions accept exact integers or decimal strings up to 253402300799999.
+
+Schedules publish events routed by [Router](./router); dependent business steps belong in one Lua script. Definition files live under DATA `scheduler/`, and runtime checkpoints use NVS. Default capacity is 32 entries, maximum 128, with bounded 256 KiB persistence documents. Updates replace the whole definition.
+
+Missed ticks are skipped, and restart does not replay past ticks. Run counts track accepted events. Failed or uncertain publication becomes an error without automatic retry; resume/update/manual trigger is an explicit new attempt. Migration leaves imported definitions disabled for review.

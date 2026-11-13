@@ -23,7 +23,7 @@ Before editing docs, search both code and docs to find the current source of tru
 
 - Search docs with `rg` from repo root, for example:
   - `rg -n "router|memory|session|<feature-name>" docs/src/content/docs`
-  - `rg -n "lua_module_|lua_driver_|<capability-name>" docs/src/content/docs`
+  - `rg -n "lua_module_|lua_driver_|<module-name>" docs/src/content/docs`
 - If there are existing docs on a similar topic, review their structure first and reuse the same section shape when it fits.
 - Prefer matching established patterns for headings, intro depth, tables, admonitions, examples, and source-reference placement.
 - Search implementation when wording is unclear:
@@ -41,8 +41,8 @@ Before editing docs, search both code and docs to find the current source of tru
 ## Lua Module Documentation Policy
 
 - If a task adds or removes any `lua_module_*` or `lua_driver_*` component, update:
-  - `docs/src/content/docs/en/reference-cap/lua-modules.mdx`
-  - `docs/src/content/docs/zh-cn/reference-cap/lua-modules.mdx`
+  - `docs/src/content/docs/en/reference-lua/lua-modules.mdx`
+  - `docs/src/content/docs/zh-cn/reference-lua/lua-modules.mdx`
 - Do not create a new standalone docs page for most `lua_module_*` or `lua_driver_*` additions unless the user explicitly asks for one.
 - Keep the built-in module lists complete and synchronized with the codebase.
 
@@ -71,7 +71,7 @@ Before editing docs, search both code and docs to find the current source of tru
 2. Search `docs/` for existing references to the affected feature.
 3. Update the best existing page in `en/`.
 4. Mirror the same change in `zh-cn/` while preserving line-by-line alignment.
-5. If the change adds a `lua_module_*` or `lua_driver_*`, update `reference-cap/lua-modules.mdx` in both languages.
+5. If the change adds a `lua_module_*` or `lua_driver_*`, update `reference-lua/lua-modules.mdx` in both languages.
 6. If the change adds a native service, decide whether it is representative enough to deserve a dedicated page; otherwise update overview/reference docs only.
 7. Run the required validation commands.
 8. If build or alignment checks fail, fix the docs instead of weakening the checks.

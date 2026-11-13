@@ -1,0 +1,28 @@
+---
+title: MCP 客户端与脚本服务端
+description: 调用远程工具或显式导出 Lua 脚本。
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+源码：<LinkToSource relativePath="components/lua_modules/lua_module_mcp/README.md" /> · <LinkToSource relativePath="components/lua_modules/lua_module_mcp_server/README.md" />
+
+## 客户端
+
+```lua
+return require("mcp").list_tools({server_url="http://esp-claw.local:18791"})
+```
+
+`mcp.discover`、`list_tools` 和 `call_tool` 返回结构化远程结果。远程工具不会插入 Agent 工具列表。通过 `nextCursor` 显式分页。每次操作创建并释放自己的 HTTP 会话，每个模块实例同时只运行一次调用。
+
+当前 SDK 将响应限制为 65,535 字节（包含 SSE 帧），默认请求上限 32 KiB。参数上限 16 KiB、响应头 8 KiB、JSON 深度 16、结构 token 数 4096。更大数据应使用远程分页或引用，不提供透明的流式写文件回退。
+
+调用受宿主网络策略、继承的截止时间和取消控制。禁用重定向和自动重试。远程 `isError` 返回 `nil, {code="remote_error", message, result}` 并包含完整结果。Socket 等待可能延迟取消。
+
+## 脚本服务端
+
+`mcp_server.register_script` 注册脚本路径、名称、说明、最多六个可选字符串属性和超时。服务停止时注册，然后调用 `start`；最多支持 16 个导出。定义保存在内存中，重启后需要启动流程重新注册。完整示例见模块 README。
+
+宿主拥有 HTTP/mDNS 服务生命周期。调用提交带作用域的 Lua 任务并返回结构化快照，超过 4 KiB 的结果使用文件引用。最多八个会话，空闲十分钟过期，请求上限 16 KiB，调用串行执行。断连、停止和截止时间会请求取消。失败调用可能已经产生副作用，不会自动重放。
+
+该端点仍是未鉴权的局域网服务，不是 OAuth 服务。拒绝浏览器 Origin 头。不支持 GET 订阅和 MCP task augmentation。服务启用是独立的启动配置。

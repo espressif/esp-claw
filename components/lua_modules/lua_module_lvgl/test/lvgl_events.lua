@@ -5,7 +5,7 @@ What this script exercises:
   - obj:on registers callbacks for clicked / value_changed
   - obj:off cancels by handle, by event name, and by no-arg
   - lvgl.process_events drains the queue non-blocking
-  - lvgl.run loops until cap_lua signals stop
+  - lvgl.run loops until the Lua runtime signals stop
 
 Hardware expectation: a configured display with optional touch input.
 Without touch, callbacks still register and the empty event queue is safe.

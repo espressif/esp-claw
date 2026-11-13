@@ -1,0 +1,21 @@
+---
+title: 调度器
+description: 发布有界事件的持久调度任务。
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+源码：<LinkToSource relativePath="components/lua_modules/lua_module_scheduler/README.md" />
+
+```lua
+return require("scheduler").add({id="heartbeat", kind="interval",
+  interval_ms=60000, event_type="schedule", text="Check sensors", max_runs=10})
+```
+
+原生 scheduler 拥有任务定义和时钟触发。Lua 模块提供 `list/get/add/update/remove/enable/pause/resume/reload/trigger`；宿主服务启用独立于模块可用性。`trigger` 返回事件接受状态，不表示业务已完成。
+
+类型包括 `once`、`interval` 和五字段 `cron`。Cron 每个字段支持 `*`、`*/N` 或一个整数，不支持范围或列表。ID 接受 1–63 个 UTF-8 字节。输出的 epoch 毫秒字段为十进制字符串；定义接受精确整数或不超过 253402300799999 的十进制字符串。
+
+调度发布事件交给 [Router](./router)；有依赖的业务步骤放在同一个 Lua 脚本。定义文件位于 DATA `scheduler/`，运行检查点使用 NVS。默认容量 32 项，最多 128 项，持久文档上限 256 KiB。更新会替换完整定义。
+
+错过的 tick 会被跳过，重启不重放过去的 tick。运行计数表示已接受事件。失败或不确定的发布进入错误状态，不自动重试；恢复、更新、手动触发是显式的新尝试。迁移导入的定义默认禁用，等待审查。

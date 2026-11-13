@@ -1,0 +1,23 @@
+---
+title: Storage
+description: Root-aware files, bounded reads, and result ownership.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Source: <LinkToSource relativePath="components/lua_modules/lua_module_storage/README.md" />
+
+```lua
+local storage = require("storage")
+local path = storage.join_path(storage.get_root_dir(), "example.txt")
+assert(storage.write_file(path, "hello"))
+return storage.read_file(path, {offset=0, max_bytes=4096})
+```
+
+Use `storage.get_root_dir()` for writable DATA and `storage.join_path()` to compose paths. SYSTEM is read-only. Do not hard-code a writable mount point: DATA may be flash or an SD-card mount. Firmware Skills use `{CUR_SKILL_DIR}` for their own resources.
+
+`read_file` returns a binary string, bounded to 256 KiB; use `offset` and `max_bytes` for ranges. A complete read that exceeds its limit fails. File data is separate from the log ring. Binary strings must be encoded or stored as files before JSON result serialization.
+
+The module also provides directory listing/creation, metadata, copy, rename, removal, and free-space queries; consult the bundled README for exact signatures and return conventions. Existing operations generally raise Lua errors for I/O failure, while `stat` and `remove_tree` return error details.
+
+Runtime path validation confines access to configured roots. Result files are read-only and scoped to their originating session; recursive mutations cannot delete or move the result store. Ordinary DATA files remain shared application storage. Multi-file workflows are not transactions; a failed publication can follow successful file writes.

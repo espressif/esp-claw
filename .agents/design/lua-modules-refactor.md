@@ -690,3 +690,10 @@ idf.py build
 - MCP point 分离只读 SYSTEM 与可写 DATA，包装脚本、模块库和生成文档进入 SYSTEM 镜像；DATA 挂载失败不再自动格式化。更新分区与默认服务配置，删除旧 capability Kconfig。
 - 音频 smoke firmware 使用真实 audio hub 和 Lua 对象 API，仅替换板级 codec 查询/I/O；跨任务统计使用原子计数，WAV 校验通过 storage 模块。测试依赖锁定主固件已验证的 codec 1.6.2 / board manager 0.6.2 ABI，避免无界版本选择拉入 2.0 beta。
 - 验证：S3 DevKit MCP point 与 audio_smoke_test 独立 `idf.py build` 均通过；音频测试跳过无物理板配置的 board-manager 生成预检。未烧录、未执行 Unity 菜单测试、未进行实际音频或 MCP 网络交互。
+
+### 批次 43：现行文档与模块清单
+
+- 站点从 reference-cap 改为 reference-lua；重写具体业务接口、原生服务归属、Agent/Skill/Memory 边界、模块开发指南与项目目录，逐项列出仓库全部 Lua 组件及其纯 Lua 库。旧菜单、FAQ 和源码链接同步更新。
+- 文档明确四个固件 Lua 工具与 Rust 框架工具的边界、独立服务生命周期、只读 SYSTEM、结果引用和各层内存上限、事件与可信身份分离，以及异步接受/部分成功/禁止盲目重放。
+- 历史 Rust 迁移报告及早期设计记录保留为历史，增加已被替代的标记；原生 runtime README 删除临时 capability adapter 的过期说明。
+- 验证：中英逐行对齐零错误零警告，站点 90 页构建通过；现行页面的 LinkToSource 路径均存在。未报告未经测量的 token、延迟或峰值 RAM 收益。
