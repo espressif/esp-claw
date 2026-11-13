@@ -1,4 +1,4 @@
-// Application-owned IM gateway, plus the temporary old-router tool adapter.
+// Application-owned native IM gateway and platform lifecycles.
 #include "app_im_gateway.h"
 #include "app_service_config.h"
 #include <stdio.h>
@@ -170,29 +170,43 @@ static esp_err_t configure_wechat(const app_claw_config_t *config, const char *r
     return err;
 }
 #endif
-esp_err_t app_im_gateway_configure(const app_claw_config_t *config, const char *root)
+esp_err_t app_im_gateway_configure(const app_claw_config_t *config, const app_claw_config_t *previous, const char *root)
 {
     if (!config || !s_gateway)
         return ESP_ERR_INVALID_ARG;
     (void)root;
-    esp_err_t err = ESP_OK;
+    (void)previous;
+    esp_err_t err = app_service_config_validate(config);
+    if (err != ESP_OK)
+        return err;
+#define CHANGED(field) (!previous || strcmp(config->field, previous->field))
+#define CHANNEL_CHANGED(name)                                                                                          \
+    (!previous ||                                                                                                      \
+     app_channel_enabled(config->enabled_channels, name) != app_channel_enabled(previous->enabled_channels, name))
 #if CONFIG_APP_CLAW_IM_TG
-    err = configure_tg(config, root);
+    if (!s_tg || CHANGED(tg_bot_token) || CHANNEL_CHANGED("telegram"))
+        err = configure_tg(config, root);
 #endif
 #if CONFIG_APP_CLAW_IM_QQ
-    if (err == ESP_OK)
+    if (err == ESP_OK &&
+        (!s_qq || CHANGED(qq_app_id) || CHANGED(qq_app_secret) || CHANGED(qq_msg_type) || CHANNEL_CHANGED("qq")))
         err = configure_qq(config, root);
 #endif
 #if CONFIG_APP_CLAW_IM_FEISHU
-    if (err == ESP_OK)
+    if (err == ESP_OK &&
+        (!s_feishu || CHANGED(feishu_app_id) || CHANGED(feishu_app_secret) || CHANNEL_CHANGED("feishu")))
         err = configure_feishu(config, root);
 #endif
 #if CONFIG_APP_CLAW_IM_WECHAT
-    if (err == ESP_OK)
+    if (err == ESP_OK && (!s_wechat || CHANGED(wechat_token) || CHANGED(wechat_base_url) ||
+                          CHANGED(wechat_cdn_base_url) || CHANNEL_CHANGED("wechat")))
         err = configure_wechat(config, root);
 #endif
+#undef CHANGED
+#undef CHANNEL_CHANGED
     return err;
 }
+
 esp_err_t app_im_gateway_stop(uint32_t timeout_ms)
 {
     const claw_im_gateway_control_t wait = {.deadline_us = esp_timer_get_time() + (int64_t)timeout_ms * 1000};

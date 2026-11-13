@@ -747,7 +747,7 @@ static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_r
         ESP_RETURN_ON_ERROR(claw_time_sync_start(s_app->time_sync), TAG, "Start time synchronization service");
 #endif
 
-    ESP_RETURN_ON_ERROR(app_im_gateway_configure(config, paths->im_attachment_root), TAG,
+    ESP_RETURN_ON_ERROR(app_im_gateway_configure(config, NULL, paths->im_attachment_root), TAG,
                         "Configure native IM backends");
 
 #if CONFIG_APP_CLAW_ENABLE_CLI
@@ -894,10 +894,12 @@ esp_err_t app_claw_update_config(const app_claw_config_t *config)
     xSemaphoreGive(s_app->config_lock);
     claw_agent_api_config_t api_config;
     app_claw_fill_api_config(config, &api_config);
-    esp_err_t err = app_im_gateway_configure(config, NULL);
-    if (err == ESP_OK)
+    bool llm_changed = app_llm_config_changed(previous, config);
+    bool rollback_failed = false;
+    esp_err_t err = app_im_gateway_configure(config, previous, NULL);
+    if (err == ESP_OK && llm_changed)
         err = app_lua_modules_update_config(app_lua_runtime_get(), config);
-    if (err == ESP_OK)
+    if (err == ESP_OK && llm_changed)
         err = claw_agent_link_api(&api_config, CLAW_AGENT_API_PURPOSE_ROOT_AGENT, true);
     if (err == ESP_OK) {
         xSemaphoreTake(s_app->config_lock, portMAX_DELAY);
@@ -905,14 +907,21 @@ esp_err_t app_claw_update_config(const app_claw_config_t *config)
         s_app->config_valid = true;
         xSemaphoreGive(s_app->config_lock);
     } else {
-        esp_err_t rollback = app_im_gateway_configure(previous, NULL);
-        if (rollback == ESP_OK)
+        esp_err_t rollback = app_im_gateway_configure(previous, config, NULL);
+        if (rollback == ESP_OK && llm_changed)
             rollback = app_lua_modules_update_config(app_lua_runtime_get(), previous);
-        if (rollback != ESP_OK)
+        rollback_failed = rollback != ESP_OK;
+        if (rollback_failed)
             ESP_LOGE(TAG, "Failed to restore service configuration: %s", esp_err_to_name(rollback));
     }
     xSemaphoreGive(s_app->updates);
     free(previous);
+    if (rollback_failed) {
+        // A failed restore cannot be advertised as the prior, consistent runtime.
+        esp_err_t stopped = app_claw_stop(15000);
+        if (stopped != ESP_OK)
+            ESP_LOGE(TAG, "Configuration rollback shutdown retained objects: %s", esp_err_to_name(stopped));
+    }
     return err;
 }
 

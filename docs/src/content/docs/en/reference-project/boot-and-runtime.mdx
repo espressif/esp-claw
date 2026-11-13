@@ -111,3 +111,5 @@ Implementation: <LinkToSource relativePath="components/common/app_claw/app_lifec
   - inbox
     - ... IM attachments
 </FileTree>
+
+Configuration updates reconnect only channels whose credentials or enabled state changed. LLM settings are replaced only when changed; module selection and service switches take effect after restart. A failed update restores the preceding live configuration; if restoration fails, the application closes its runtime entry points and retains resources for cleanup.
