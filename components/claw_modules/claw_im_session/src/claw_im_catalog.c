@@ -10,6 +10,7 @@
 #include "freertos/semphr.h"
 #include <errno.h>
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +18,8 @@
 
 #define CATALOG_MAX_ITEMS 512
 #define CATALOG_MAX_BYTES (256 * 1024)
+// JSON numbers must remain exact before conversion to native integers.
+#define CATALOG_MAX_ACTIVITY_ORDER UINT64_C(9007199254740991)
 #define HISTORY_MAX_BYTES (1024 * 1024)
 
 /* Initialized by app_claw before any ingress or HTTP callbacks run. */
@@ -85,7 +88,8 @@ esp_err_t claw_im_catalog_create(const claw_im_catalog_config_t *config, claw_im
         char *text = err == ESP_OK ? calloc(1, (size_t)size + 1) : NULL;
         if (err == ESP_OK && !text) err = ESP_ERR_NO_MEM;
         if (err == ESP_OK && (fseek(file, 0, SEEK_SET) != 0 || fread(text, 1, size, file) != size)) err = ESP_FAIL;
-        if (err == ESP_OK) handle->items = cJSON_Parse(text);
+        if (err == ESP_OK && !memchr(text, 0, (size_t)size))
+            handle->items = cJSON_ParseWithLengthOpts(text, (size_t)size + 1, NULL, true);
         free(text);
         fclose(file);
     }
@@ -94,7 +98,8 @@ esp_err_t claw_im_catalog_create(const claw_im_catalog_config_t *config, claw_im
     cJSON_ArrayForEach(item, handle->items) {
         double id = cJSON_GetNumberValue(cJSON_GetObjectItem(item, "session_id"));
         double activity = cJSON_GetNumberValue(cJSON_GetObjectItem(item, "activity_order"));
-        if (strlen(str(item, "session")) != 32 || !(id >= 1 && id <= UINT32_MAX) || !(activity >= 0)) {
+        if (strlen(str(item, "session")) != 32 || !isfinite(id) || id < 1 || id > UINT32_MAX || floor(id) != id ||
+            !isfinite(activity) || activity < 0 || activity > CATALOG_MAX_ACTIVITY_ORDER || floor(activity) != activity) {
             err = ESP_ERR_INVALID_RESPONSE;
             break;
         }
@@ -137,6 +142,10 @@ esp_err_t claw_im_catalog_note(claw_im_catalog_handle_t handle, uint32_t session
     if (!session_id || !channel || !chat_id) return ESP_ERR_INVALID_ARG;
     if (!handle || !handle->items) return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(handle->lock, portMAX_DELAY);
+    if (handle->activity >= CATALOG_MAX_ACTIVITY_ORDER) {
+        xSemaphoreGive(handle->lock);
+        return ESP_ERR_INVALID_SIZE;
+    }
     cJSON *item = find_locked(handle, NULL, session_id);
     esp_err_t err = ESP_OK;
     if (!item) {

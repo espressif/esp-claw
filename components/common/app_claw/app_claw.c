@@ -62,11 +62,12 @@ static void app_claw_delivery(const claw_event_t *event, const claw_event_router
     (void)ctx;
     if (strcmp(event->source, "agent") || strcmp(event->event_type, "out_message") || !event->session_id)
         return;
-    bool sent = result->last_error == ESP_OK && result->action_count && result->route != CLAW_EVENT_ROUTER_DROPPED;
-    if (!sent && event->request_id)
+    // A successful arbitrary Lua action proves processing, not an IM send.
+    bool processed = result->last_error == ESP_OK && result->action_count && result->route != CLAW_EVENT_ROUTER_DROPPED;
+    if (!processed && event->request_id)
         (void)claw_im_session_clear_input_request(app_im_session_get(), event->session_id, event->request_id);
     esp_err_t err =
-        claw_im_catalog_set_delivery(app_im_catalog_get(), event->session_id, sent ? "submitted" : "failed");
+        claw_im_catalog_set_delivery(app_im_catalog_get(), event->session_id, processed ? "processed" : "failed");
     if (err != ESP_OK)
         ESP_LOGW(TAG, "Cannot save delivery status: %s", esp_err_to_name(err));
 }

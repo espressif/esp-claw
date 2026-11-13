@@ -681,3 +681,6 @@ idf.py build
 - 第四十批脚本环境：受限 VM 下删除示例／测试对 debug.traceback、io.open 的依赖，`runtime.context().script_path` 提供当前文件 VM 的宿主路径，App Store／HTTP demo 用它解析本包资源。三个固件 Skill 移至 SYSTEM；更新创作／下载／计划 Skill 与 Lua 作业文档、生成索引和 Rust Skill golden；补全设置页的 agent／router／im 模块信息。
 - 第四十批迁移增强：只对与已知旧固件源码 SHA-256 完全匹配的 61 个脚本／Skill 源版本使用已审阅替换，不改写自定义程序。报告单列替换项；仍对所有输出执行真实解析器检查。
 - 第四十批验证：结构化调度／App Store 失败测试和 runtime business ASan/UBSan 通过，覆盖脚本路径／inline 区别、发布未知结果保留、无重试和调度失败清理；142 个 Lua 源文件语法验证通过。旧版完整 DATA 种子与旧默认 router 成功迁移到 SD 根，10 个迁移测试、Skill builder、Rust Skill golden、全 IM/MCP S3 固件和双语文档构建通过；未操作真实硬件或服务商。
+
+- 第四十一批（会话边界与状态语义）：IM catalog 加载拒绝小数／非有限／越界 Session ID 和活动序号，序号保持 JSON 精确整数上限；达到上限时在变更前失败。拒绝尾随垃圾和嵌入 NUL 的目录 JSON，不覆盖坏数据。出站任意 Lua 流程成功只记为 processed，不再把动作完成冒充为消息已发送。
+- 第四十一批验证：catalog 的 ASan/UBSan 回归包含小数、无穷大、整数上界及保留失败文件；全 IM/MCP S3 构建、文档构建／双语对齐通过。没有新增远端送达确认保证。

@@ -89,3 +89,5 @@ Agent 桥为已完成工具调用发布 `agent_stage`，为生命周期／usage 
 schema 描述静态结构；固件还检查 UTF-8 字节长度、ID／键唯一性、JSON 深度／token 预算、渲染后大小和运行时权限。
 
 <Code code={RouterRulesSchema} lang="json" />
+
+Web 历史将成功执行的出站路由流程标为 `processed`。自定义脚本可能执行发送消息之外的操作，因此该状态不是消息送达回执。`failed` 表示路由／脚本错误。已保存的 Agent 输出仍可从历史读取。

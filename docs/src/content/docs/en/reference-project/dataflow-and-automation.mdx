@@ -89,3 +89,5 @@ Existing `auto_reload`, `auto_rules`, `auto_rule`, `auto_last`, `auto_add_rule`,
 The schema describes static structure. Firmware also enforces UTF-8 byte lengths, unique IDs/keys, JSON depth/token budgets, rendered sizes and runtime authority.
 
 <Code code={RouterRulesSchema} lang="json" />
+
+Web history marks a successful outbound router workflow as `processed`. Custom scripts may perform operations other than sending a message, so this state is not a delivery acknowledgement. `failed` indicates a routing/script error. Saved Agent output remains available in history.
