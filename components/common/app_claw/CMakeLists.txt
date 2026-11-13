@@ -41,6 +41,10 @@ set(app_claw_srcs
     "app_mcp.c"
 )
 
+if(CONFIG_APP_CLAW_LUA_MODULE_CLI)
+    list(APPEND app_claw_srcs "app_cli_tools.c")
+endif()
+
 if(CONFIG_APP_CLAW_ENABLE_CLI)
     list(APPEND app_claw_srcs "app_claw_cli.c")
     if(CONFIG_APP_CLAW_SCHEDULER)

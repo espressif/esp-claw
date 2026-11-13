@@ -345,3 +345,8 @@ dependencies:
 
   lua_module_scheduler:
     path: ../../lua_modules/lua_module_scheduler
+
+  lua_module_cli:
+    rules:
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_CLI} == True
+    path: ../../lua_modules/lua_module_cli

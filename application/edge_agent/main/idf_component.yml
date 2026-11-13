@@ -89,3 +89,8 @@ dependencies:
     rules:
     - if: $CONFIG{APP_CLAW_MCP_SERVER} == True
     path: ../../../components/lua_modules/lua_module_mcp_server
+
+  lua_module_cli:
+    rules:
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_CLI} == True
+    path: ../../../components/lua_modules/lua_module_cli

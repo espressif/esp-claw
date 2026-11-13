@@ -553,6 +553,9 @@ idf.py build
 - 第十批（P2 的 MCP server）：删除 cap_mcp_server，新增 claw_mcp_server 常驻对象和 mcp_server Lua module，导出项复制脚本定义，不保存 VM closure。宿主拥有共享 mDNS 实例，移除 mcp_local 全局配置；mcp_protocol 统一固定 SDK 版本和有界 JSON 检查。HTTP 请求串行执行，限定输入和会话数，使用独立 MCP 身份提交 job；断连、请求期限、会话删除/过期及服务停止会协作取消相关任务。SDK 无 user_ctx 的回调通过严格限定于同步请求的线程局部指针衔接，禁用会逃逸至 SDK worker 的 task augmentation。standalone MCP point 原有工具改成注册打包 Lua 脚本。
 - 第十批验证：真实 SDK/Lua/runtime + HTTP socket/mDNS doubles 的 ASan/UBSan 通过，覆盖注册 VM 退出、更新脚本、SDK 参数缺省兼容、JSON-RPC 参数错误、跨会话任务/结果文件隔离、超时/断连、停止重启、会话删除/TTL、IPv6 发现地址和完整资源释放；client 测试同步通过，增加有界、best-effort session DELETE。S3 显式启用 client/server 的固件构建通过。未进行硬件/真实网络运行；standalone point 的完整分区/构建校验在收尾批次完成。
 
+- 第十一批（P2 的 CLI）：删除 cap_cli，cli module 使用宿主显式注册的命令白名单，独立解析参数；回调接收专用 FILE 输出流，不修改进程 stdout。每次调用独占命令执行锁，输出限长、二进制编码、非零退出和取消均返回结构化结果；默认仅注册 version/memory 只读命令。交互式 UART CLI 保持独立。
+- 第十一批验证：真实 Lua/runtime/stdio 的 ASan/UBSan 通过，覆盖引号和参数数量、白名单拒绝、字节输出、UTF-8 截断、限长、重入 busy、超时取消、元数据 OOM 后锁释放；启用 MCP client/server 与 CLI 的 S3 固件构建通过。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：
