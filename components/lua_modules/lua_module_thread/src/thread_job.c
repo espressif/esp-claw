@@ -17,17 +17,26 @@ static int job_error(lua_State *L, esp_err_t err)
     return 2;
 }
 
+static const char *job_text(lua_State *L, int index)
+{
+    luaL_checktype(L, index, LUA_TSTRING);
+    size_t length;
+    const char *value = luaL_checklstring(L, index, &length);
+    luaL_argcheck(L, strlen(value) == length, index, "job text contains a NUL byte");
+    return value;
+}
+
 static const char *job_string(lua_State *L, int opts, const char *field)
 {
-    lua_getfield(L, opts, field);
-    const char *value = lua_isnil(L, -1) ? NULL : luaL_checkstring(L, -1);
+    lua_pushstring(L, field); lua_rawget(L, opts);
+    const char *value = lua_isnil(L, -1) ? NULL : job_text(L, -1);
     lua_pop(L, 1);
     return value;
 }
 
 static void job_request(lua_State *L, claw_lua_request_t *request)
 {
-    request->path = luaL_checkstring(L, 1);
+    request->path = job_text(L, 1);
     if (!lua_isnoneornil(L, 3)) {
         luaL_checktype(L, 3, LUA_TTABLE);
         lua_getfield(L, 3, "timeout_ms");
@@ -108,7 +117,7 @@ static int thread_job_list(lua_State *L)
 
 static int thread_job_get(lua_State *L)
 {
-    const char *selector = luaL_checkstring(L, 1);
+    const char *selector = job_text(L, 1);
     claw_lua_job_snapshot_t snapshot;
     esp_err_t err = claw_lua_runtime_get(claw_lua_runtime_from_state(L), selector, claw_lua_runtime_context(L), &snapshot);
     if (err != ESP_OK) return job_error(L, err);
@@ -118,7 +127,7 @@ static int thread_job_get(lua_State *L)
 
 static int thread_job_tail(lua_State *L)
 {
-    const char *selector = luaL_checkstring(L, 1);
+    const char *selector = job_text(L, 1);
     const char *sequence = luaL_optstring(L, 2, "0");
     char *end = NULL;
     errno = 0;
@@ -136,7 +145,7 @@ static int thread_job_tail(lua_State *L)
 
 static int thread_job_stop(lua_State *L)
 {
-    const char *selector = luaL_checkstring(L, 1);
+    const char *selector = job_text(L, 1);
     esp_err_t err = claw_lua_runtime_cancel(claw_lua_runtime_from_state(L), selector, claw_lua_runtime_context(L));
     if (err != ESP_OK) return job_error(L, err);
     return thread_job_get(L); // stopping is an acknowledgement, never a completed result.

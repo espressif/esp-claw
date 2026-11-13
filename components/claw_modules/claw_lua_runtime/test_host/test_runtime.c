@@ -148,6 +148,8 @@ int main(int argc, char **argv)
     assert(claw_lua_runtime_start(runtime) == ESP_OK);
     assert(claw_lua_runtime_register_module(runtime, "late", probe_open, NULL, NULL) == ESP_ERR_INVALID_STATE);
     claw_execution_context_t context = {.source = CLAW_EXECUTION_MODEL, .principal = "test", .session_id = 1};
+    char *invalid_text = run(runtime, &context, "local t=require('thread'); assert(not pcall(t.start,'/system/a.lua',{}, {name=12})); assert(not pcall(t.start,'/system/a.lua',{}, {name='a\\0b'})); return true", CLAW_LUA_JOB_DONE);
+    free(invalid_text);
     char *json = run(runtime, &context, "return {value=16777217, text='a\\0b', empty=require('json').array({})}", CLAW_LUA_JOB_DONE);
     assert(strstr(json, "\"value\":16777217") && strstr(json, "a\\u0000b") && strstr(json, "\"empty\":[]"));
     free(json);

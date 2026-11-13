@@ -516,6 +516,12 @@ void claw_lua_json_push_owned(lua_State *L, char *text)
     if (status != LUA_OK) lua_error(L);
 }
 
+void claw_lua_json_new_array(lua_State *L)
+{
+    lua_newtable(L);
+    value_set_tag(L, VALUE_ARRAY_MT);
+}
+
 static int value_array(lua_State *L)
 {
     luaL_checktype(L, 1, LUA_TTABLE);

@@ -20,7 +20,7 @@ typedef struct {
     const char *display_name;
 } app_lua_module_info_t;
 
-typedef esp_err_t (*app_lua_module_register_fn)(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path);
+typedef esp_err_t (*app_lua_module_register_fn)(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *fatfs_base_path);
 
 typedef struct {
     const char *module_id;

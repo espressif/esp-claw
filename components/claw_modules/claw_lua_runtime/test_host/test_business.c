@@ -1,0 +1,109 @@
+#include <assert.h>
+#include <dirent.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "cJSON.h"
+#include "claw_lua_module.h"
+#include "claw_lua_value.h"
+#include "claw_paths.h"
+#include "lua_module_http.h"
+#include "lua_http_policy.h"
+#include "lua_module_web_search.h"
+#include "lua_module_storage.h"
+#include "lua_module_runtime.h"
+#include "esp_http_client.h"
+static const char *roots[CLAW_PATH_ROOT_MAX];
+const char *claw_paths_get(claw_path_root_t root) { return roots[root]; }
+esp_err_t claw_paths_get_space(claw_path_root_t root, uint64_t *total, uint64_t *available) { (void)root; *total=16ULL*1024*1024*1024; *available=15ULL*1024*1024*1024; return ESP_OK; }
+static claw_execution_context_t context = {.source=CLAW_EXECUTION_MODEL, .principal="business", .session_id=UINT64_MAX};
+static char *run(claw_lua_runtime_handle_t runtime, const char *code, const char *path, claw_lua_job_status_t expected)
+{
+    claw_lua_request_t request = {.code=code, .path=path};
+    claw_lua_job_id_t id;
+    assert(claw_lua_runtime_submit(runtime, &request, &context, id) == ESP_OK);
+    claw_lua_job_snapshot_t snapshot = {0};
+    esp_err_t err = claw_lua_runtime_wait(runtime, id, &context, 5000, &snapshot);
+    if (err != ESP_OK || snapshot.status != expected) fprintf(stderr, "business job failed: %s\n", snapshot.json ? snapshot.json : "no snapshot");
+    assert(err == ESP_OK && snapshot.status == expected);
+    char *json = snapshot.json; snapshot.json = NULL; claw_lua_runtime_snapshot_free(&snapshot);
+    assert(!host_http_active());
+    return json;
+}
+static void policy_tests(void)
+{
+    assert(lua_http_url_allowed("https://ALLOWED.test:443/a?b", "other.test, allowed.test"));
+    assert(lua_http_url_allowed("https://a.example.com", "*.example.com"));
+    assert(lua_http_url_allowed("https://example.com", "*.example.com"));
+    assert(!lua_http_url_allowed("https://badexample.com", "*.example.com"));
+    assert(!lua_http_url_allowed("https://example.com.evil", "*.example.com"));
+    assert(!lua_http_url_allowed("https://allowed.test@evil.test", "*"));
+    assert(!lua_http_url_allowed("https://allowed.test\\@evil.test", "*"));
+    assert(!lua_http_url_allowed("https://allowed.test%2fevil", "*"));
+    assert(!lua_http_url_allowed("https://allowed.test:65536", "*"));
+    assert(!lua_http_url_allowed("https://allowed.test:0", "*"));
+    assert(!lua_http_url_allowed("file:///data/file", "*"));
+    assert(!lua_http_url_allowed("https://allowed.test\nHost:evil", "*"));
+    assert(lua_http_same_origin("https://allowed.test/", "https://ALLOWED.test:443/b"));
+    assert(!lua_http_same_origin("http://allowed.test/", "https://allowed.test/"));
+    char target[256];
+    assert(lua_http_resolve_redirect("https://allowed.test/a/b?q=1", "?v=2", target, sizeof(target)) && !strcmp(target,"https://allowed.test/a/b?v=2"));
+    assert(lua_http_resolve_redirect("https://allowed.test/a/b?q=1", "#anchor", target, sizeof(target)) && !strcmp(target,"https://allowed.test/a/b?q=1#anchor"));
+    assert(lua_http_resolve_redirect("https://allowed.test/a/b", "c", target, sizeof(target)) && !strcmp(target,"https://allowed.test/a/c"));
+    assert(lua_http_resolve_redirect("https://allowed.test", "a", target, sizeof(target)) && !strcmp(target,"https://allowed.test/a"));
+    assert(lua_http_resolve_redirect("https://allowed.test/", "//other.test/a", target, sizeof(target)) && !strcmp(target,"https://other.test/a"));
+    assert(!lua_http_resolve_redirect("https://allowed.test/", "http://allowed.test/", target, sizeof(target)));
+    assert(!lua_http_resolve_redirect("https://allowed.test/", "file:evil", target, sizeof(target)));
+}
+int main(int argc, char **argv)
+{
+    assert(argc == 3); setvbuf(stdout, NULL, _IONBF, 0); policy_tests();
+    char *data, *system, *results;
+    assert(asprintf(&data, "%s/business", argv[1])>0); assert(asprintf(&system,"%s/system",argv[1])>0);
+    assert(asprintf(&results,"%s/results",data)>0); mkdir(data,0700); mkdir(system,0700);
+    roots[CLAW_PATH_DATA]=data; roots[CLAW_PATH_SYSTEM]=system;
+    claw_lua_runtime_config_t config = {.max_jobs=8,.max_concurrent=4,.max_script_bytes=65536,.max_args_bytes=65536,.max_vm_bytes=512*1024,
+        .max_result_bytes=32768,.max_inline_result_bytes=1024,.log_bytes=256,.result_storage_bytes=32768,.result_ttl_seconds=600,
+        .default_timeout_ms=5000,.max_nested_depth=4,.task_stack_bytes=16384,.system_root=system,.data_root=data,.results_dir=results};
+    const char *providers[]={"brave","tavily","bocha"};
+    for(unsigned provider=0;provider<3;++provider) {
+        claw_lua_runtime_handle_t runtime; assert(claw_lua_runtime_create(&config,&runtime)==ESP_OK);
+        assert(claw_lua_runtime_register_module(runtime,"json",claw_lua_json_open,NULL,NULL)==ESP_OK);
+        assert(lua_module_runtime_register(runtime)==ESP_OK); assert(lua_module_storage_register(runtime)==ESP_OK);
+        assert(lua_module_http_register(runtime,"allowed.test,other.test")==ESP_OK);
+        lua_module_web_search_config_t search={.provider=providers[provider],.api_key="test-key"};
+        assert(lua_module_web_search_register(runtime,&search)==ESP_OK);
+        assert(claw_lua_runtime_add_package_path(runtime, data)==ESP_OK);
+        assert(claw_lua_runtime_start(runtime)==ESP_OK);
+        char *json=run(runtime,"local r=require('web_search').search({query='test'}); assert(#r==1 and r[1].description=='a\\0b'); return true",NULL,CLAW_LUA_JOB_DONE);free(json);
+        json=run(runtime,"return require('web_search').search({query='malformed'})",NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"invalid_response"));free(json);
+        unsigned calls=host_http_calls();
+        json=run(runtime,"return require('web_search').search({query='provider_redirect'})",NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"provider_error"));free(json);
+        assert(host_http_calls()==calls+1);
+        if (!provider) {
+            json=run(runtime,"return require('web_search').search({query='LONGQUERY'..string.rep('x',1000)})",NULL,CLAW_LUA_JOB_DONE);free(json);
+            // Execute the checked-in script from an allowed path.
+            FILE *src=fopen(argv[2],"rb");assert(src); char *path;assert(asprintf(&path,"%s/business_tests.lua",data)>0);
+            FILE *dst=fopen(path,"wb");assert(dst);int ch;while((ch=fgetc(src))!=EOF) fputc(ch,dst);fclose(src);fclose(dst);
+            json=run(runtime,NULL,path,CLAW_LUA_JOB_DONE);free(json);free(path);
+            for (unsigned attempt = 0; attempt < 20; ++attempt) {
+                json=run(runtime,"local held={}; for i=1,16 do held[i]=string.rep('z',25000) end; local ok,r=pcall(require('http').request,{url='https://allowed.test/large',max_bytes=70000}); assert(#held==16); assert(not ok or r==nil); return true",NULL,CLAW_LUA_JOB_DONE);free(json);
+            }
+            // A large result survives its originating VM, is scoped, and cannot be overwritten.
+            json=run(runtime,"return string.rep('r',8000)",NULL,CLAW_LUA_JOB_DONE);
+            cJSON *snapshot=cJSON_Parse(json);assert(snapshot); const cJSON *ref=cJSON_GetObjectItem(snapshot,"result_ref");
+            const char *result_path=cJSON_GetStringValue(cJSON_GetObjectItem(ref,"path"));assert(result_path);
+            char *code;assert(asprintf(&code,"local s=require('storage'); local p=[=[%s]=]; assert(#s.read_file(p)==8002); assert(not pcall(s.write_file,p,'x')); return true",result_path)>0);
+            char *answer=run(runtime,code,NULL,CLAW_LUA_JOB_DONE);free(answer);free(code);
+            context.session_id=2;
+            assert(asprintf(&code,"return require('storage').read_file([=[%s]=])",result_path)>0);
+            answer=run(runtime,code,NULL,CLAW_LUA_JOB_FAILED);free(answer);free(code);context.session_id=UINT64_MAX;
+            cJSON_Delete(snapshot);free(json);
+        }
+        assert(claw_lua_runtime_stop(runtime,5000)==ESP_OK);assert(claw_lua_runtime_delete(runtime)==ESP_OK);
+        printf("business module tests passed: %s\n",providers[provider]);
+    }
+    free(data);free(system);free(results);return 0;
+}

@@ -94,9 +94,8 @@ bool claw_lua_cancel_requested(claw_lua_cancel_handle_t cancel)
     return false;
 }
 
-static void *vm_alloc(void *ctx, void *pointer, size_t old_size, size_t size)
+void *claw_lua_budget_resize(claw_lua_budget_handle_t budget, void *pointer, size_t old_size, size_t size)
 {
-    claw_lua_budget_handle_t budget = ctx;
     if (!pointer) old_size = 0;
     if (!size) {
         free(pointer);
@@ -117,6 +116,11 @@ static void *vm_alloc(void *ctx, void *pointer, size_t old_size, size_t size)
     }
     if (old_size > size) atomic_fetch_sub(&budget->used, old_size - size);
     return next;
+}
+
+static void *vm_alloc(void *ctx, void *pointer, size_t old_size, size_t size)
+{
+    return claw_lua_budget_resize(ctx, pointer, old_size, size);
 }
 
 static claw_lua_vm_t *vm_from_state(lua_State *L)

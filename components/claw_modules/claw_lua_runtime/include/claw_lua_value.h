@@ -33,6 +33,7 @@ void claw_lua_json_decode(lua_State *L, const char *text, size_t length);
 // Take a malloc-owned JSON buffer, releasing it on both success and Lua errors.
 void claw_lua_json_push_owned(lua_State *L, char *text);
 // Lua entry points used by require("json") and by protected runtime calls.
+void claw_lua_json_new_array(lua_State *L);
 int claw_lua_json_encode(lua_State *L);
 int claw_lua_json_open(lua_State *L);
 

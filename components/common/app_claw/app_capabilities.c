@@ -17,9 +17,6 @@
 #include <string.h>
 
 #include "cap_agent.h"
-#if CONFIG_APP_CLAW_CAP_FILES
-#include "cap_files.h"
-#endif
 #if CONFIG_APP_CLAW_CAP_IM_FEISHU
 #include "cap_im_feishu.h"
 #endif
@@ -53,12 +50,6 @@
 #endif
 #if CONFIG_APP_CLAW_CAP_SYSTEM
 #include "cap_system.h"
-#endif
-#if CONFIG_APP_CLAW_CAP_HTTP_REQUEST
-#include "cap_http_request.h"
-#endif
-#if CONFIG_APP_CLAW_CAP_WEB_SEARCH
-#include "cap_web_search.h"
 #endif
 #include "claw_cap.h"
 #include "claw_im_gateway.h"
@@ -301,15 +292,6 @@ static esp_err_t app_cap_register_entry(const app_capability_group_entry_t *entr
     return ESP_OK;
 }
 
-#if CONFIG_APP_CLAW_CAP_FILES
-static esp_err_t app_cap_register_files(const app_claw_config_t *config,
-                                        const app_claw_storage_paths_t *paths)
-{
-    (void)config;
-    (void)paths;
-    return cap_files_register_group();
-}
-#endif
 
 #if CONFIG_APP_CLAW_CAP_IM_QQ
 static esp_err_t app_cap_prepare_im_qq(const app_claw_config_t *config,
@@ -597,49 +579,7 @@ static esp_err_t app_cap_register_system(const app_claw_config_t *config,
 }
 #endif
 
-#if CONFIG_APP_CLAW_CAP_HTTP_REQUEST
-static esp_err_t app_cap_prepare_http_request(const app_claw_config_t *config,
-                                              const app_claw_storage_paths_t *paths)
-{
-    (void)paths;
 
-    ESP_RETURN_ON_ERROR(cap_http_request_set_allowlist(config->search_http_allowlist),
-                        TAG, "Failed to set HTTP allowlist");
-    return ESP_OK;
-}
-
-static esp_err_t app_cap_register_http_request(const app_claw_config_t *config,
-                                               const app_claw_storage_paths_t *paths)
-{
-    (void)config;
-    (void)paths;
-    return cap_http_request_register_group();
-}
-#endif
-
-#if CONFIG_APP_CLAW_CAP_WEB_SEARCH
-static esp_err_t app_cap_prepare_web_search(const app_claw_config_t *config,
-                                            const app_claw_storage_paths_t *paths)
-{
-    (void)paths;
-
-    ESP_RETURN_ON_ERROR(cap_web_search_set_provider(config->search_provider), TAG, "Invalid search provider");
-    ESP_RETURN_ON_ERROR(cap_web_search_set_bocha_key(config->search_bocha_key), TAG, "Failed to set Bocha search key");
-
-    ESP_RETURN_ON_ERROR(cap_web_search_set_brave_key(config->search_brave_key), TAG, "Failed to set Brave search key");
-    ESP_RETURN_ON_ERROR(cap_web_search_set_tavily_key(config->search_tavily_key), TAG, "Failed to set Tavily search key");
-
-    return ESP_OK;
-}
-
-static esp_err_t app_cap_register_web_search(const app_claw_config_t *config,
-                                             const app_claw_storage_paths_t *paths)
-{
-    (void)config;
-    (void)paths;
-    return cap_web_search_register_group();
-}
-#endif
 
 #if CONFIG_APP_CLAW_CAP_ROUTER_MGR
 static esp_err_t app_cap_register_router_mgr(const app_claw_config_t *config,
@@ -685,9 +625,6 @@ static const app_capability_group_entry_t s_capability_group_entries[] = {
 #if CONFIG_APP_CLAW_CAP_IM_LOCAL
     { "cap_im_local", "Local IM", "Register local / Web IM cap", false, app_cap_prepare_im_local, app_cap_register_im_local },
 #endif
-#if CONFIG_APP_CLAW_CAP_FILES
-    { "cap_files", "Files", "Register files cap", true, NULL, app_cap_register_files },
-#endif
 #if CONFIG_APP_CLAW_CAP_SCHEDULER
     { "cap_scheduler", "Scheduler", "Register scheduler cap", true, NULL, app_cap_register_scheduler },
 #endif
@@ -702,12 +639,6 @@ static const app_capability_group_entry_t s_capability_group_entries[] = {
 #endif
 #if CONFIG_APP_CLAW_CAP_SYSTEM
     { "cap_system", "System", "Register system cap", true, NULL, app_cap_register_system },
-#endif
-#if CONFIG_APP_CLAW_CAP_HTTP_REQUEST
-    { "cap_http_request", "HTTP Request", "Register HTTP request cap", true, app_cap_prepare_http_request, app_cap_register_http_request },
-#endif
-#if CONFIG_APP_CLAW_CAP_WEB_SEARCH
-    { "cap_web_search", "Web Search", "Register web search cap", true, app_cap_prepare_web_search, app_cap_register_web_search },
 #endif
 #if CONFIG_APP_CLAW_CAP_ROUTER_MGR
     { "cap_router_mgr", "Router Manager", "Register router manager cap", true, NULL, app_cap_register_router_mgr },
@@ -734,9 +665,6 @@ static const app_capability_group_info_t s_capability_group_infos[] = {
 #if CONFIG_APP_CLAW_CAP_IM_LOCAL
     { "cap_im_local", "Local IM", false },
 #endif
-#if CONFIG_APP_CLAW_CAP_FILES
-    { "cap_files", "Files", true },
-#endif
 #if CONFIG_APP_CLAW_CAP_SCHEDULER
     { "cap_scheduler", "Scheduler", false },
 #endif
@@ -751,12 +679,6 @@ static const app_capability_group_info_t s_capability_group_infos[] = {
 #endif
 #if CONFIG_APP_CLAW_CAP_SYSTEM
     { "cap_system", "System", true },
-#endif
-#if CONFIG_APP_CLAW_CAP_HTTP_REQUEST
-    { "cap_http_request", "HTTP Request", false },
-#endif
-#if CONFIG_APP_CLAW_CAP_WEB_SEARCH
-    { "cap_web_search", "Web Search", false },
 #endif
 #if CONFIG_APP_CLAW_CAP_ROUTER_MGR
     { "cap_router_mgr", "Router Manager", false },

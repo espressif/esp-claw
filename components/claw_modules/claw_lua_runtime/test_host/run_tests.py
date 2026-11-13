@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the real Lua sources with ASan/UBSan under both Lua numeric ABIs."""
 import os
+import argparse
 import json
 import random
 from pathlib import Path
@@ -16,6 +17,9 @@ LUA = MANAGED / "espressif__lua/lua"
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--suite", choices=("all", "value", "runtime", "business"), default="all")
+    suite = parser.parse_args().suite
     sources = sorted(p for p in LUA.glob("*.c") if p.name not in {"lua.c", "luac.c", "onelua.c"})
     if not sources:
         raise SystemExit("Resolve edge_agent managed Lua dependencies before running tests")
@@ -43,7 +47,7 @@ def main():
         oracle.write_text('local json = require("json")\n' + "\n".join(
             "print(json.encode(json.decode([=[" + json.dumps(case, ensure_ascii=True) + "]=])))"
             for case in cases))
-        for bits in (1, 0):
+        for bits in ((1, 0) if suite in ("all", "value") else ()):
             binary = Path(directory) / f"value-{bits}"
             cmd = [os.environ.get("CC", "cc"), "-std=gnu11", "-g", "-Wall", "-Wextra",
                    "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
@@ -56,11 +60,13 @@ def main():
             assert decoded == cases, "Lua round trips differ from Python's JSON parser"
             print(f"200 independent JSON oracle cases passed (LUA_32BITS={bits})")
 
+        if suite == "value":
+            return
         cjson = MANAGED / "espressif__cjson/cJSON"
         thread = REPO / "components/lua_modules/lua_module_thread"
         runtime_sources = [p for p in sources if p.name != "test_value.c"]
         runtime_sources += [cjson / "cJSON.c", COMPONENT / "src/claw_lua_vm.c",
-                            COMPONENT / "src/claw_lua_runtime.c", COMPONENT / "src/claw_lua_result.c",
+                            COMPONENT / "src/claw_lua_runtime.c", COMPONENT / "src/claw_lua_result.c", COMPONENT / "src/claw_lua_buffer.c",
                             HERE / "host_platform.c", HERE / "host_sync.c", HERE / "test_runtime.c",
                             thread / "src/lua_module_thread.c", thread / "src/thread_job.c", thread / "src/thread_sync.c"]
         binary = Path(directory) / "runtime"
@@ -70,9 +76,22 @@ def main():
                "-I" + str(COMPONENT / "include"), "-I" + str(thread / "src"),
                "-I" + str(REPO / "components/claw_modules/claw_utils/include"),
                "-I" + str(REPO / "components/common/claw_hw_registry/include")]
-        subprocess.run(cmd + list(map(str, runtime_sources)) + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
-        shutil.copytree(thread / "test_apps/thread_smoke_test/main/lua", Path(directory) / "data/thread_test")
-        subprocess.run([str(binary), directory], check=True)
+        if suite in ("all", "runtime"):
+            subprocess.run(cmd + list(map(str, runtime_sources)) + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
+            shutil.copytree(thread / "test_apps/thread_smoke_test/main/lua", Path(directory) / "data/thread_test")
+            subprocess.run([str(binary), directory], check=True)
+        if suite == "runtime":
+            return
+        modules = REPO / "components/lua_modules"
+        business = [p for p in runtime_sources if p.name != "test_runtime.c"]
+        for name in ("http", "web_search", "storage", "runtime"):
+            component = modules / ("lua_module_" + name)
+            business += sorted((component / "src").glob("*.c"))
+            cmd += ["-I" + str(component / "src")]
+        business += [HERE / "test_business.c", HERE / "host_http.c"]
+        binary = Path(directory) / "business-tests"
+        subprocess.run(cmd + list(map(str, business)) + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
+        subprocess.run([str(binary), directory, str(HERE / "business.lua")], check=True)
 
 
 if __name__ == "__main__":

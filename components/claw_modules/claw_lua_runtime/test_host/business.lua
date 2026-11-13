@@ -1,0 +1,62 @@
+local http, storage, runtime = require('http'), require('storage'), require('runtime')
+local root = storage.get_root_dir()
+local function request(path, opts)
+  opts = opts or {}; opts.url = 'https://allowed.test/' .. path
+  return http.request(opts)
+end
+local context = runtime.context()
+assert(context.session_id == '18446744073709551615' and context.source == 'model')
+context.source = 'service'; assert(runtime.context().source == 'model')
+local r = assert(request('ok')); assert(r.body == 'a\0b' and r.bytes == 3 and r.status == 200)
+assert(#r.headers == 2 and r.headers[1].name == 'Set-Cookie' and r.headers[2].value == 'second')
+assert(request('empty').body == '')
+assert(request('echo', {method='POST', body='hello\0world'}).body == 'hello\0world')
+assert(request('404').status == 404)
+r = assert(request('large', {max_bytes=70000})); assert(#r.body == 70000)
+r = nil
+local _, err = request('large'); assert(err.code == 'response_too_large')
+_, err = request('headers-large'); assert(err.code == 'response_too_large')
+_, err = request('transport'); assert(err.code == 'transport_error')
+_, err = request('timeout', {timeout_ms=100}); assert(err.code == 'timeout')
+assert(request('redirect/relative').body == 'a\0b')
+assert(request('redirect/post', {method='POST',body='hello'}).body == 'a\0b')
+assert(request('redirect/cross').body == 'a\0b')
+_, err = request('redirect/cross', {headers={Authorization='secret'}}); assert(err.code == 'redirect_denied')
+_, err = request('redirect/denied'); assert(err.code == 'redirect_denied')
+_, err = request('redirect/downgrade'); assert(err.code == 'redirect_denied')
+_, err = request('redirect/loop'); assert(err.code == 'redirect_limit')
+assert(not pcall(request,'ok',{headers={Host='evil.test'}}))
+assert(not pcall(request,'ok',{headers={['x']='a\r\nb'}}))
+local p = storage.join_path(root,'download.bin')
+assert(request('large',{output_path=p,max_bytes=100000}).bytes == 70000)
+assert(#storage.read_file(p)==70000)
+assert(#storage.read_file(p,{offset=69000,max_bytes=2000})==1000)
+assert(storage.read_file(p,{offset=70000,max_bytes=1})=='')
+_,err=request('large',{output_path=p,max_bytes=100});assert(err.code=='response_too_large')
+assert(#storage.read_file(p)==70000)
+local q=storage.join_path(root,'copy.bin');if storage.exists(q) then storage.remove(q) end
+storage.copy_file(p,q); assert(storage.read_file(p)==storage.read_file(q))
+assert(not pcall(storage.copy_file,p,q))
+storage.write_file(q,'a\0b');storage.write_file(q,'c','append');assert(storage.read_file(q)=='a\0bc')
+assert(not pcall(storage.write_file,q,'x','create'))
+local info, detail=storage.stat(root..'/missing');assert(info==nil and detail.code)
+assert(storage.get_free_space().total=='17179869184')
+assert(not pcall(storage.write_file,root..'/../bad','x'))
+assert(storage.remove_tree(root) == nil)
+assert(not pcall(storage.write_file,root..'/results/owned.json','x'))
+assert(not pcall(storage.write_file,root..'/RESULTS/owned.json','x'))
+assert(not pcall(storage.write_file,root..'/results./owned.json','x'))
+assert(not pcall(storage.rename,root..'/results',root..'/renamed'))
+for _,entry in ipairs(storage.listdir(root)) do assert(not entry.name:match('%.part$')) end
+storage.write_file(root..'/discoverable.lua','return {value=42}')
+storage.write_file(root..'/discoverable.md','Library test documentation')
+storage.write_file(root..'/not.importable.lua','return false')
+local found={}
+for _,module in ipairs(runtime.modules()) do
+  assert(not found[module.name]);found[module.name]=true
+  assert(module.name~='not.importable')
+  if module.name=='discoverable' then assert(module.documentation==root..'/discoverable.md') end
+end
+assert(found.http and found.runtime and found.web_search and found.storage and found.discoverable)
+assert(require('discoverable').value==42)
+return true

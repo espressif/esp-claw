@@ -532,6 +532,9 @@ idf.py build
 - 第三批（P1 的应用接入）：全部现有 Lua module 注册传入 runtime，应用与 Launcher 直接管理 runtime，旧 cap_lua 仅作迁移期间入口适配，旧 VM/async runner 实现已删除。thread 改为值/结构化错误；异步子任务继承预算、截止时间和单向取消；同步对象由 runtime 持有，按 principal/session 隔离，VM 退出释放所持锁。
 - 第三批验证：真实 Lua + 生产 thread 绑定的 15 个集成场景、ASan/UBSan、子任务限额与协程退出锁清理均通过；S3 edge_agent 与独立 thread_smoke_test 构建通过。audio_smoke_test 的旧 fixture 仍引用已失效的 audio_private.h/虚拟 codec 协议，其构建问题留待 P7 按当前 audio_hub 接口修复；本批未声明设备执行或音频功能测试通过。Web simulator 的注册声明已迁移，当前主机未提供 Emscripten，尚未构建。
 
+- 第四批（P2 的 HTTP、搜索和文件）：新增 runtime/http/web_search modules；删除 cap_files、cap_http_request 和 cap_web_search。storage 提供有界分段读取、二进制复制及追加/独占写入。HTTP 响应和头部显式限额、逐跳检查重定向、下载先写临时文件；web_search 保留原始字段并返回 table。原生响应缓冲共享 VM 预算，Lua OOM 的文件/连接清理由 userdata 和 __close 保证。runtime.modules() 按实际注册和搜索路径发现模块、库及文档；context() 提供宿主身份的副本。
+- 第四批验证：真实 Lua 的 ASan/UBSan、全部 thread 集成测试、三种搜索 provider 解析、HTTP 二进制/超限/重定向/下载、连续 OOM、存储分段/复制与结果会话隔离测试通过；SDK 网络由主机测试替身驱动，不代表实际联网或设备运行。S3 构建通过后提交；后续仍需迁移其他业务和 Rust 工具表。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

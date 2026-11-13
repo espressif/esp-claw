@@ -22,9 +22,6 @@ GENERATED_SKILL_FILE = 'SKILL.md'
 GENERATED_SKILL_META = {
     'name': 'builtin_lua_modules',
     'description': 'Built-in Lua module documentation.',
-    'metadata': {
-        'cap_groups': ['cap_lua'],
-    },
 }
 
 
@@ -82,8 +79,8 @@ def render_generated_skill(entries: list[dict]) -> str:
         lines.extend(['No compiled lua_module/lua_driver component currently provides markdown docs or test scripts.', ''])
         return '\n'.join(lines)
 
-    lines.extend(['To read documentation for a module, call `read_file("{CUR_SKILL_DIR}/scripts/docs/<Doc file path>")`.',
-                  'To read a module test script, call `read_file("{CUR_SKILL_DIR}/scripts/builtin/test/<Test script path>")`.',
+    lines.extend(['To read documentation for a module, call `require("storage").read_file("{CUR_SKILL_DIR}/scripts/docs/<Doc file path>")`.',
+                  'To read a module test script, call `require("storage").read_file("{CUR_SKILL_DIR}/scripts/builtin/test/<Test script path>")`.',
                   'Read all the files you need in one go as much as possible.'])
     lines.extend(['Do not fabricate functions that are not documented.', ''])
     lines.extend(['| Module | Doc file path | Test script path |', '| --- | --- | --- |'])

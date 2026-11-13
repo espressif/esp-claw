@@ -54,3 +54,5 @@ bool claw_lua_vm_cleaning(lua_State *L);
 esp_err_t claw_lua_hw_dispatch_create(claw_lua_hw_dispatch_handle_t *out);
 void claw_lua_hw_dispatch_delete(claw_lua_hw_dispatch_handle_t handle);
 claw_lua_hw_dispatch_handle_t claw_lua_runtime_hw_dispatch(claw_lua_runtime_handle_t handle);
+
+void *claw_lua_budget_resize(claw_lua_budget_handle_t budget, void *pointer, size_t old_size, size_t new_size);

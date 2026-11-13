@@ -2,11 +2,15 @@
 #include "claw_lua_internal.h"
 #include "claw_lua_result.h"
 #include <errno.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <inttypes.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "cJSON.h"
 #include "claw_task.h"
 #include "esp_random.h"
@@ -110,6 +114,31 @@ bool claw_lua_runtime_path_allowed(claw_lua_runtime_handle_t handle, const char 
 {
     if (!handle || !path || path[0] != '/' || strstr(path, "..") || strchr(path, '\\')) return false;
     return runtime_under(handle->config.system_root, path) || runtime_under(handle->config.data_root, path);
+}
+
+static bool runtime_under_casefold(const char *root, const char *path)
+{
+    size_t length = strlen(root);
+    return !strncasecmp(root, path, length) && (path[length] == '/' || path[length] == '\0');
+}
+
+bool claw_lua_runtime_path_access(lua_State *L, const char *path, bool write, bool recursive)
+{
+    claw_lua_runtime_handle_t handle = claw_lua_runtime_from_state(L);
+    if (!claw_lua_runtime_path_allowed(handle, path) || strstr(path, "//") || strstr(path, "/./") || strchr(path, '~')) return false;
+    size_t length = strlen(path);
+    if (length > 1 && path[length - 1] == '/') return false;
+    if (length > 1 && path[length - 1] == '.' && path[length - 2] == '/') return false;
+    // FAT ignores case and trailing dots/spaces; only canonical names are admitted.
+    for (const char *part = path + 1; *part;) {
+        size_t bytes = strcspn(part, "/");
+        if (!bytes || part[bytes - 1] == '.' || part[bytes - 1] == ' ') return false;
+        part += bytes; if (*part) ++part;
+    }
+    if (write && !runtime_under(handle->config.data_root, path)) return false;
+    if (write && recursive && runtime_under_casefold(path, handle->config.results_dir)) return false;
+    if (!runtime_under_casefold(handle->config.results_dir, path)) return true;
+    return !write && claw_lua_result_path_owned(handle->results, path, claw_lua_runtime_context(L));
 }
 
 static bool runtime_context_valid(const claw_execution_context_t *context)
@@ -808,4 +837,97 @@ esp_err_t claw_lua_runtime_execute_child(const claw_lua_vm_call_t *parent, const
     free(error); free(value); free(reference); free(call);
     claw_lua_result_sink_delete(sink);
     return *out_json ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+#define LUA_MODULE_INDEX_MAX 256
+#define LUA_MODULE_INDEX_DEPTH 8
+#define LUA_MODULE_INDEX_DIR_MT "claw.module_index_dir"
+
+static int runtime_index_close(lua_State *L)
+{
+    DIR **directory = lua_touserdata(L, 1);
+    if (*directory) { closedir(*directory); *directory = NULL; }
+    return 0;
+}
+
+static void runtime_index_add(lua_State *L, int index, int seen, const char *name, const char *path)
+{
+    lua_getfield(L, seen, name);
+    bool exists = !lua_isnil(L, -1); lua_pop(L, 1);
+    if (exists) return;
+    lua_Integer count = (lua_Integer)lua_rawlen(L, index);
+    if (count >= LUA_MODULE_INDEX_MAX) luaL_error(L, "module index exceeds configured discovery limit");
+    lua_pushboolean(L, true); lua_setfield(L, seen, name);
+    lua_createtable(L, 0, 4);
+    lua_pushstring(L, name); lua_setfield(L, -2, "name");
+    lua_pushstring(L, path ? "lua" : "native"); lua_setfield(L, -2, "kind");
+    if (path) { lua_pushstring(L, path); lua_setfield(L, -2, "path"); }
+    int item = lua_gettop(L);
+    if (path) {
+        lua_pushlstring(L, path, strlen(path) - 4);
+        lua_pushfstring(L, "%s.md", lua_tostring(L, -1));
+        lua_remove(L, -2);
+        if (!access(lua_tostring(L, -1), R_OK)) lua_setfield(L, item, "documentation");
+        else lua_pop(L, 1);
+        lua_rawseti(L, index, count + 1);
+        return;
+    }
+    const char *root = claw_lua_runtime_config(claw_lua_runtime_from_state(L))->system_root;
+    const char *prefixes[] = {"lua_module_", "lua_driver_"};
+    for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); ++i) {
+        lua_pushfstring(L, "%s/skills/builtin_lua_modules/scripts/docs/%s%s.md", root, prefixes[i], name);
+        if (!access(lua_tostring(L, -1), R_OK)) { lua_setfield(L, item, "documentation"); break; }
+        lua_pop(L, 1);
+    }
+    lua_rawseti(L, index, count + 1);
+}
+
+static void runtime_index_directory(lua_State *L, int index, int seen, const char *directory, const char *prefix, unsigned depth)
+{
+    if (depth > LUA_MODULE_INDEX_DEPTH) luaL_error(L, "module index exceeds directory depth limit");
+    DIR **guard = lua_newuserdatauv(L, sizeof(*guard), 0);
+    *guard = NULL;
+    luaL_getmetatable(L, LUA_MODULE_INDEX_DIR_MT); lua_setmetatable(L, -2);
+    *guard = opendir(directory);
+    if (!*guard) { lua_pop(L, 1); return; }
+    struct dirent *entry;
+    while ((entry = readdir(*guard))) {
+        if (entry->d_name[0] == '.') continue;
+        const char *path = lua_pushfstring(L, "%s/%s", directory, entry->d_name);
+        const char *name = lua_pushfstring(L, "%s%s", prefix, entry->d_name);
+        struct stat st;
+        if (!stat(path, &st)) {
+            if (S_ISDIR(st.st_mode) && !strchr(entry->d_name, '.')) {
+                const char *child_prefix = lua_pushfstring(L, "%s.", name);
+                runtime_index_directory(L, index, seen, path, child_prefix, depth + 1);
+                lua_pop(L, 1);
+            } else {
+                size_t length = strlen(name);
+                if (S_ISREG(st.st_mode) && length > 4 && !strcmp(name + length - 4, ".lua") &&
+                    strcspn(entry->d_name, ".") == strlen(entry->d_name) - 4) {
+                    const char *module = lua_pushlstring(L, name, length - 4);
+                    runtime_index_add(L, index, seen, module, path);
+                    lua_pop(L, 1);
+                }
+            }
+        }
+        lua_pop(L, 2);
+    }
+    closedir(*guard); *guard = NULL;
+    lua_pop(L, 1);
+}
+
+int claw_lua_runtime_push_modules(lua_State *L)
+{
+    claw_lua_runtime_handle_t handle = claw_lua_runtime_from_state(L);
+    if (!handle) return luaL_error(L, "module discovery requires a managed VM");
+    if (luaL_newmetatable(L, LUA_MODULE_INDEX_DIR_MT)) {
+        lua_pushcfunction(L, runtime_index_close); lua_setfield(L, -2, "__gc");
+    }
+    lua_pop(L, 1);
+    lua_newtable(L); int seen = lua_gettop(L);
+    claw_lua_json_new_array(L); int index = lua_gettop(L);
+    for (lua_module_entry_t *entry = handle->modules; entry; entry = entry->next) runtime_index_add(L, index, seen, entry->name, NULL);
+    for (lua_path_entry_t *entry = handle->paths; entry; entry = entry->next) runtime_index_directory(L, index, seen, entry->directory, "", 0);
+    return 1;
 }

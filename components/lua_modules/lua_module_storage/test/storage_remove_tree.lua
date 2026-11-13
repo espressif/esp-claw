@@ -20,8 +20,8 @@ rejects(root .. "/" .. string.rep("x", 1024), "ENAMETOOLONG")
 rejects(data .. "_other/child", "EINVAL")
 assert(storage.remove_tree(root .. "/missing"))
 assert(storage.remove_tree(root .. "/missing/child"))
-local info, message, err = storage.stat(root .. "/missing")
-assert(info == nil and type(message) == "string" and err.code == "ENOENT")
+local info, err = storage.stat(root .. "/missing")
+assert(info == nil and type(err.message) == "string" and err.code == "ENOENT")
 
 for i = 1, 12 do
     local dir = root .. "/dir" .. i

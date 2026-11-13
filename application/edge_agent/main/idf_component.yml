@@ -46,3 +46,16 @@ dependencies:
     path: ../../../components/common/esp_video
     matches:
     - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True
+
+  lua_module_runtime:
+    path: ../../../components/lua_modules/lua_module_runtime
+
+  lua_module_http:
+    rules:
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_HTTP} == True
+    path: ../../../components/lua_modules/lua_module_http
+
+  lua_module_web_search:
+    rules:
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_WEB_SEARCH} == True
+    path: ../../../components/lua_modules/lua_module_web_search

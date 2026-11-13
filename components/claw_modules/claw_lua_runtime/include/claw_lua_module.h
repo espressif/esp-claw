@@ -22,3 +22,19 @@ esp_err_t claw_lua_runtime_run_child(lua_State *parent, const claw_lua_request_t
 
 // Detached child: own cancellation token, inherited parent cancellation/deadline/budget.
 esp_err_t claw_lua_runtime_start_child(lua_State *parent, const claw_lua_request_t *request, claw_lua_job_id_t out_id);
+
+// Native response buffers count against the same budget as Lua allocations.
+// new pushes an owning userdata guard. Keep it rooted while using the handle;
+// release is idempotent, and __gc releases it on a Lua allocation error.
+typedef struct claw_lua_buffer_t *claw_lua_buffer_handle_t;
+claw_lua_buffer_handle_t claw_lua_buffer_new(lua_State *L);
+esp_err_t claw_lua_buffer_resize(claw_lua_buffer_handle_t handle, size_t capacity);
+void *claw_lua_buffer_data(claw_lua_buffer_handle_t handle);
+size_t claw_lua_buffer_capacity(claw_lua_buffer_handle_t handle);
+void claw_lua_buffer_release(claw_lua_buffer_handle_t handle);
+int claw_lua_module_error(lua_State *L, const char *code, const char *message);
+// Ordinary paths stay within DATA/SYSTEM. Result files are read-only and scoped
+// to their owner's session. Destructive tree operations may not touch the store.
+bool claw_lua_runtime_path_access(lua_State *L, const char *path, bool write, bool recursive);
+// Pushes registered native modules and resolvable Lua libraries, with doc paths.
+int claw_lua_runtime_push_modules(lua_State *L);

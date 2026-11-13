@@ -18,13 +18,6 @@ menu "App Claw Config"
 
     menu "App Claw Capabilities"
 
-        config APP_CLAW_CAP_FILES
-            bool "Enable files capability"
-            default y
-            help
-                Enable the files capability and keep app_claw's direct dependency
-                on cap_files.
-
         config APP_CLAW_CAP_EVENT_ROUTER
             bool "Enable event router subsystem"
             default y
@@ -113,20 +106,6 @@ menu "App Claw Config"
             help
                 Enable the system capability and keep app_claw's direct dependency
                 on cap_system.
-
-        config APP_CLAW_CAP_HTTP_REQUEST
-            bool "Enable HTTP request capability"
-            default y
-            help
-                Enable the HTTP request capability and keep app_claw's direct dependency
-                on cap_http_request.
-
-        config APP_CLAW_CAP_WEB_SEARCH
-            bool "Enable web search capability"
-            default y
-            help
-                Enable the web search capability and keep app_claw's direct dependency
-                on cap_web_search.
 
         config APP_CLAW_CAP_ROUTER_MGR
             bool "Enable router manager capability"
@@ -290,6 +269,16 @@ menu "App Claw Config"
             help
                 Enable the event publisher Lua module and keep app_claw's direct
                 dependency on lua_module_event_publisher when Lua capability is enabled.
+
+        config APP_CLAW_LUA_MODULE_HTTP
+            bool "Enable HTTP client Lua module"
+            default y
+
+        config APP_CLAW_LUA_MODULE_WEB_SEARCH
+            bool "Enable web search Lua module"
+            default y
+            help
+                Search the selected Brave, Tavily or Bocha provider through Lua.
 
         config APP_CLAW_LUA_MODULE_HTTP_SERVER
             bool "Enable HTTP server Lua module"

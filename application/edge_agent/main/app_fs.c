@@ -41,7 +41,7 @@ static wl_handle_t s_wl_handle = WL_INVALID_HANDLE;
 // when an SD card is in use. Exposed through app_fs_storage_base_path().
 static char s_storage_base_path[32] = "/fatfs";
 
-// Dot-prefixed by convention so cap_files list_dir hides the seed tree from the LLM.
+// Dot-prefixed by convention so storage list_dir hides the seed tree from the LLM.
 static esp_err_t build_recovery_path(char *path, size_t path_size)
 {
     int len = snprintf(path, path_size, "%s/%s", s_system_base_path, s_recovery_dir_name);
