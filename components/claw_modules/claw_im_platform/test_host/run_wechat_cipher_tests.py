@@ -12,7 +12,7 @@ CJSON = REPO / 'application/edge_agent/managed_components/espressif__cjson/cJSON
 IDF = Path(os.environ.get('IDF_PATH', '/home/lishenhang/esp/idf-gitlab/esp-idf-v6.1'))
 CRYPTO = IDF / 'components/mbedtls/mbedtls/tf-psa-crypto'
 with tempfile.TemporaryDirectory(prefix='claw-wechat-crypto-') as directory:
-    sources = [HERE / 'test_wechat_cipher.c', HERE.parent / 'src/wechat_cipher.c',
+    sources = [HERE / 'test_wechat_cipher.c', HERE / 'host_wechat_crypto.c', HERE.parent / 'src/wechat_cipher.c',
                MODULES / 'claw_im_gateway/src/claw_im_gateway.c', RUNTIME / 'test_host/host_sync.c',
                CRYPTO / 'utilities/base64.c', CRYPTO / 'utilities/constant_time.c']
     includes = [HERE / 'include', RUNTIME / 'test_host/include', HERE.parent / 'include',

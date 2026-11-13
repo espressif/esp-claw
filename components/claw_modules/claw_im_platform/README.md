@@ -300,8 +300,8 @@ write chunks, read calls and sink calls check cancellation/deadlines.
 The transitional WeChat backend now uses this transport and bounded JSON parsing.
 It rejects empty JSON API replies, malformed error-code values, and excessive
 server long-poll timeouts, and no longer logs signed URLs or complete error bodies.
-Its binary adapter still collects whole media until the file/cipher pipeline is
-connected. QR lifecycle synchronization remains part of the native backend work.
+Its inbound binary adapter still collects whole media until the download/file
+pipeline is connected; outbound uploads now use the native file owner below. QR lifecycle synchronization remains part of the native backend work.
 
 `test_host/run_wechat_http_tests.py` uses production HTTP state/controls and SDK
 doubles under ASan/UBSan. It checks partial writes, prefetched response bytes,
@@ -310,3 +310,30 @@ allocation/sink/SDK failures, cancellation and long-poll/parent timeout settings
 The shared JSON HTTP reader also accepts a final zero-byte read when trailers
 complete the response. Telegram, QQ and Feishu HTTP regressions cover that shared
 reader change. No platform server is contacted by these tests.
+
+## WeChat file upload
+
+The upload object owns one regular-file descriptor, generated AES/file keys and
+protocol metadata. It scans the file for the required MD5 using a 2 KiB buffer,
+then keeps that descriptor through `getuploadurl` negotiation. The second scan
+feeds the cipher directly into the HTTP writer, with no whole plaintext, padded
+plaintext or ciphertext allocation. It checks file size before sending and
+compares the second digest before finishing the body. A short read, growth or
+changed contents fails the attempt; previously sent bytes are not retried.
+
+Files are limited to 16 MiB (including valid empty plaintext), with one additional
+AES padding block on the wire. The object shares the caller's cancellation and
+the earlier of the caller's deadline or 120 seconds from creation. `send` is
+single-use. Only a complete 2xx response with `x-encrypted-param` succeeds; its
+optional body is bounded to 128 KiB and discarded in chunks. Deletion releases
+the descriptor/HTTP/cipher owners and wipes stored key/buffer state. A successful
+upload is followed by the existing explicit image-message request; upload alone
+does not imply the chat message was delivered.
+
+`test_host/run_wechat_upload_tests.py` uses actual file descriptors, HTTP owner,
+cipher and IDF Base64 with OpenSSL hardware/ROM doubles. ASan/UBSan covers exact
+MD5/ciphertext for empty, block-boundary and approximately 200 KiB files, partial
+reads/writes, allocation and read failures, nonregular/oversized files, file
+mutation, cancellation/deadlines and response validation. The fixture verifies
+descriptor cleanup and a largest individual native allocation below 8 KiB even
+with a nonempty CDN response. This is not a real WeChat or device-AES test.

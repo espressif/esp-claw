@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 static bool fail_allocation, stopped;
-static int aes_failure;
+extern int host_aes_failure;
 static int64_t now = 1000;
 void *__real_calloc(size_t, size_t);
 void *__wrap_calloc(size_t count, size_t size)
@@ -27,35 +27,6 @@ static bool cancelled(void *ctx)
 {
     (void)ctx;
     return stopped;
-}
-void esp_aes_init(esp_aes_context *ctx)
-{
-    memset(ctx, 0, sizeof(*ctx));
-}
-void esp_aes_free(esp_aes_context *ctx)
-{
-    memset(ctx, 0, sizeof(*ctx));
-}
-int esp_aes_setkey(esp_aes_context *ctx, const unsigned char *key, unsigned bits)
-{
-    assert(bits == 128);
-    if (aes_failure == 1)
-        return -1;
-    memcpy(ctx->key, key, 16);
-    return 0;
-}
-int esp_aes_crypt_ecb(esp_aes_context *ctx, int mode, const unsigned char input[16], unsigned char output[16])
-{
-    if (aes_failure == 2)
-        return -1;
-    EVP_CIPHER_CTX *cipher = EVP_CIPHER_CTX_new();
-    assert(cipher);
-    assert(EVP_CipherInit_ex(cipher, EVP_aes_128_ecb(), NULL, ctx->key, NULL, mode) == 1);
-    assert(EVP_CIPHER_CTX_set_padding(cipher, 0) == 1);
-    int size;
-    assert(EVP_CipherUpdate(cipher, output, &size, input, 16) == 1 && size == 16);
-    EVP_CIPHER_CTX_free(cipher);
-    return 0;
 }
 typedef struct {
     unsigned char *bytes;
@@ -213,18 +184,18 @@ static void failures(void)
     now = 1000;
     sink.failure = 0;
     c = create(true, sizeof(data), &sink);
-    aes_failure = 2;
+    host_aes_failure = 2;
     assert(claw_im_wechat_cipher_update(c, data, 16) == ESP_FAIL && claw_im_wechat_cipher_finish(c) == ESP_FAIL);
     claw_im_wechat_cipher_delete(c);
-    aes_failure = 0;
+    host_aes_failure = 0;
     claw_im_wechat_cipher_config_t config = {.key = key, .write = write_bytes, .write_ctx = &sink};
     fail_allocation = true;
     c = (void *)1;
     assert(claw_im_wechat_cipher_create(&config, &c) == ESP_ERR_NO_MEM && !c);
     fail_allocation = false;
-    aes_failure = 1;
+    host_aes_failure = 1;
     assert(claw_im_wechat_cipher_create(&config, &c) == ESP_FAIL && !c);
-    aes_failure = 0;
+    host_aes_failure = 0;
     config.max_plaintext_bytes = CLAW_IM_WECHAT_CRYPTO_MAX_BYTES + 1;
     assert(claw_im_wechat_cipher_create(&config, &c) == ESP_ERR_INVALID_ARG && !c);
 }

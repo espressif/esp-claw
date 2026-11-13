@@ -19,6 +19,7 @@
 #include "claw_im_attachment.h"
 #include "claw_im_wechat_cipher.h"
 #include "claw_im_wechat_http.h"
+#include "claw_im_wechat_upload.h"
 #include "claw_json.h"
 #include "cJSON.h"
 #include "claw_cap.h"
@@ -36,7 +37,6 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "mbedtls/base64.h"
-#include "esp_rom_md5.h"
 
 static claw_im_gateway_handle_t s_gateway; // Explicitly bound by application registration.
 static bool cap_im_wechat_attachment_cancelled(void *ctx) { return atomic_load((atomic_bool *)ctx); }
@@ -1520,94 +1520,12 @@ static esp_err_t cap_im_wechat_send_text_chunk(const char *chat_id, const char *
     return cap_im_wechat_send_message_json(msg);
 }
 
-static esp_err_t cap_im_wechat_read_file(const char *path,
-                                         unsigned char **out_buf,
-                                         size_t *out_len)
-{
-    FILE *file = NULL;
-    struct stat st = {0};
-    unsigned char *buf = NULL;
-
-    if (!path || !out_buf || !out_len) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    if (stat(path, &st) != 0 || st.st_size < 0) {
-        return ESP_FAIL;
-    }
-
-    buf = calloc(1, (size_t)st.st_size);
-    if (!buf) {
-        return ESP_ERR_NO_MEM;
-    }
-
-    file = fopen(path, "rb");
-    if (!file) {
-        free(buf);
-        return ESP_FAIL;
-    }
-
-    if (st.st_size > 0 &&
-            fread(buf, 1, (size_t)st.st_size, file) != (size_t)st.st_size) {
-        fclose(file);
-        free(buf);
-        return ESP_FAIL;
-    }
-
-    fclose(file);
-    *out_buf = buf;
-    *out_len = (size_t)st.st_size;
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_wechat_md5_hex(const unsigned char *buf,
-                                       size_t len,
-                                       char *out,
-                                       size_t out_size)
-{
-    unsigned char digest[16];
-    size_t i;
-
-    if (!buf || !out || out_size < 33) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    md5_context_t md5_ctx;
-    esp_rom_md5_init(&md5_ctx);
-    esp_rom_md5_update(&md5_ctx, buf, len);
-    esp_rom_md5_final(digest, &md5_ctx);
-    for (i = 0; i < sizeof(digest); i++) {
-        snprintf(out + (i * 2), out_size - (i * 2), "%02x", digest[i]);
-    }
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_wechat_random_hex(unsigned char *raw,
-                                          size_t raw_len,
-                                          char *hex,
-                                          size_t hex_size)
-{
-    size_t i;
-
-    if (!raw || !hex || hex_size < (raw_len * 2 + 1)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    esp_fill_random(raw, raw_len);
-    for (i = 0; i < raw_len; i++) {
-        snprintf(hex + (i * 2), hex_size - (i * 2), "%02x", raw[i]);
-    }
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_wechat_upload_ciphertext(const char *upload_full_url,
+static esp_err_t cap_im_wechat_upload_ciphertext(claw_im_wechat_upload_handle_t upload,
+                                                 const char *upload_full_url,
                                                  const char *upload_param,
                                                  const char *filekey,
-                                                 const unsigned char *ciphertext,
-                                                 size_t ciphertext_len,
                                                  char **encrypted_param)
 {
-    cap_im_wechat_http_resp_t response = {0};
     char *url = NULL;
     char *encoded_upload_param = NULL;
     char *encoded_filekey = NULL;
@@ -1643,171 +1561,55 @@ static esp_err_t cap_im_wechat_upload_ciphertext(const char *upload_full_url,
         return ESP_ERR_INVALID_ARG;
     }
 
-    err = cap_im_wechat_http_request(url,
-                                     HTTP_METHOD_POST,
-                                     "application/octet-stream",
-                                     ciphertext,
-                                     ciphertext_len,
-                                     30000,
-                                     false,
-                                     false,
-                                     &response);
+    err = claw_im_wechat_upload_send(upload, url, encrypted_param);
     free(url);
-    if (err == ESP_OK) {
-        if (!response.encrypted_param || !response.encrypted_param[0]) {
-            err = ESP_FAIL;
-        } else {
-            *encrypted_param = response.encrypted_param;
-            response.encrypted_param = NULL;
-        }
-    }
-    cap_im_wechat_resp_cleanup(&response);
     return err;
 }
 
-static esp_err_t cap_im_wechat_upload_file(const char *chat_id,
-                                           const char *file_path,
-                                           int media_type,
-                                           char **download_param,
-                                           char *aes_key_base64,
-                                           size_t aes_key_base64_size,
-                                           size_t *ciphertext_size,
-                                           size_t *plaintext_size)
+static esp_err_t cap_im_wechat_upload_file(const char *chat_id, const char *file_path, int media_type,
+                                           char **download_param, char *aes_key_base64, size_t aes_key_base64_size,
+                                           size_t *ciphertext_size, size_t *plaintext_size)
 {
-    unsigned char *plaintext = NULL;
-    unsigned char *ciphertext = NULL;
-    unsigned char aes_key_raw[16];
-    char aes_key_hex[33];
-    char filekey_hex[33];
-    char md5_hex[33];
-    char *upload_full_url = NULL;
-    char *upload_param = NULL;
-    char upload_aes_key_base64[96];
-    size_t plain_len = 0;
-    size_t cipher_len = 0;
+    if (!chat_id || !file_path || !download_param || !aes_key_base64 || aes_key_base64_size < 45 ||
+        !ciphertext_size || !plaintext_size) return ESP_ERR_INVALID_ARG;
+    *download_param = NULL; *ciphertext_size = *plaintext_size = 0; *aes_key_base64 = 0;
+    const claw_im_gateway_control_t control = {
+        .stop_requested = cap_im_wechat_attachment_cancelled, .ctx = &s_wechat.stop_requested};
+    claw_im_wechat_upload_handle_t upload = NULL;
+    esp_err_t err = claw_im_wechat_upload_create(&(claw_im_wechat_upload_config_t){
+        .path = file_path, .control = &control}, &upload);
+    if (err != ESP_OK) return err;
+    const claw_im_wechat_upload_info_t *info = claw_im_wechat_upload_get_info(upload);
+    cJSON *root = cJSON_CreateObject();
+    if (!root || !cJSON_AddStringToObject(root, "filekey", info->filekey_hex) ||
+        !cJSON_AddNumberToObject(root, "media_type", media_type) ||
+        !cJSON_AddStringToObject(root, "to_user_id", chat_id) ||
+        !cJSON_AddNumberToObject(root, "rawsize", info->plaintext_bytes) ||
+        !cJSON_AddStringToObject(root, "rawfilemd5", info->md5_hex) ||
+        !cJSON_AddNumberToObject(root, "filesize", info->ciphertext_bytes) ||
+        !cJSON_AddBoolToObject(root, "no_need_thumb", true) ||
+        !cJSON_AddStringToObject(root, "aeskey", info->aes_key_hex)) err = ESP_ERR_NO_MEM;
+    if (err == ESP_OK) err = cap_im_wechat_add_base_info(root);
     cap_im_wechat_http_resp_t response = {0};
-    cJSON *root = NULL;
-    esp_err_t err;
-
-    if (!chat_id || !file_path || !download_param || !aes_key_base64 || !ciphertext_size ||
-            !plaintext_size) {
-        return ESP_ERR_INVALID_ARG;
+    if (err == ESP_OK) err = cap_im_wechat_api_post("ilink/bot/getuploadurl", root, 15000, &response);
+    cJSON_Delete(root); root = NULL;
+    if (err == ESP_OK) {
+        root = claw_json_parse_bounded(response.buf, response.len, CLAW_IM_WECHAT_HTTP_JSON_BYTES);
+        if (!cap_im_wechat_json_has_success_code(root)) err = ESP_ERR_INVALID_RESPONSE;
     }
-
-    ESP_RETURN_ON_ERROR(cap_im_wechat_read_file(file_path, &plaintext, &plain_len),
-                        TAG,
-                        "read upload file failed");
-    ESP_RETURN_ON_ERROR(cap_im_wechat_md5_hex(plaintext, plain_len, md5_hex, sizeof(md5_hex)),
-                        TAG,
-                        "md5 failed");
-    ESP_RETURN_ON_ERROR(cap_im_wechat_random_hex(aes_key_raw,
-                                                 sizeof(aes_key_raw),
-                                                 aes_key_hex,
-                                                 sizeof(aes_key_hex)),
-                        TAG,
-                        "random aes key failed");
-    ESP_RETURN_ON_ERROR(cap_im_wechat_base64_encode((const unsigned char *)aes_key_hex,
-                                                    strlen(aes_key_hex),
-                                                    upload_aes_key_base64,
-                                                    sizeof(upload_aes_key_base64)),
-                        TAG,
-                        "base64 aes key failed");
-    {
-        unsigned char filekey_raw[16];
-
-        ESP_RETURN_ON_ERROR(cap_im_wechat_random_hex(filekey_raw,
-                                                     sizeof(filekey_raw),
-                                                     filekey_hex,
-                                                     sizeof(filekey_hex)),
-                            TAG,
-                            "random filekey failed");
-    }
-
-    root = cJSON_CreateObject();
-    if (!root) {
-        free(plaintext);
-        return ESP_ERR_NO_MEM;
-    }
-
-    cJSON_AddStringToObject(root, "filekey", filekey_hex);
-    cJSON_AddNumberToObject(root, "media_type", media_type);
-    cJSON_AddStringToObject(root, "to_user_id", chat_id);
-    cJSON_AddNumberToObject(root, "rawsize", (double)plain_len);
-    cJSON_AddStringToObject(root, "rawfilemd5", md5_hex);
-    cJSON_AddNumberToObject(root, "filesize", (double)(((plain_len / 16) + 1) * 16));
-    cJSON_AddBoolToObject(root, "no_need_thumb", 1);
-    cJSON_AddStringToObject(root, "aeskey", aes_key_hex);
-    err = cap_im_wechat_add_base_info(root);
-    if (err != ESP_OK) {
-        cJSON_Delete(root);
-        free(plaintext);
-        return err;
-    }
-
-    err = cap_im_wechat_api_post("ilink/bot/getuploadurl", root, 15000, &response);
-    cJSON_Delete(root);
-    if (err != ESP_OK) {
-        free(plaintext);
-        cap_im_wechat_resp_cleanup(&response);
-        return err;
-    }
-
-    root = claw_json_parse_bounded(response.buf, response.len, CLAW_IM_WECHAT_HTTP_JSON_BYTES);
     cap_im_wechat_resp_cleanup(&response);
-    if (!root) {
-        free(plaintext);
-        return ESP_ERR_INVALID_RESPONSE;
+    if (err == ESP_OK) {
+        const char *full_url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "upload_full_url"));
+        const char *param = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "upload_param"));
+        if ((full_url && strlen(full_url) >= 2048) || (param && strlen(param) >= 2048)) err = ESP_ERR_INVALID_SIZE;
+        else err = cap_im_wechat_upload_ciphertext(upload, full_url, param, info->filekey_hex, download_param);
     }
-
-    upload_full_url = strdup(cap_im_wechat_string_value(
-                                 cJSON_GetObjectItemCaseSensitive(root, "upload_full_url")) ?
-                             cap_im_wechat_string_value(
-                                 cJSON_GetObjectItemCaseSensitive(root, "upload_full_url")) :
-                             "");
-    upload_param = strdup(cap_im_wechat_string_value(
-                              cJSON_GetObjectItemCaseSensitive(root, "upload_param")) ?
-                          cap_im_wechat_string_value(
-                              cJSON_GetObjectItemCaseSensitive(root, "upload_param")) :
-                          "");
-    cJSON_Delete(root);
-    if (!upload_full_url || !upload_param) {
-        free(upload_full_url);
-        free(upload_param);
-        free(plaintext);
-        return ESP_ERR_NO_MEM;
+    if (err == ESP_OK) {
+        strcpy(aes_key_base64, info->aes_key_base64);
+        *ciphertext_size = info->ciphertext_bytes; *plaintext_size = info->plaintext_bytes;
     }
-
-    err = cap_im_wechat_aes_ecb_crypt(plaintext,
-                                      plain_len,
-                                      aes_key_raw,
-                                      sizeof(aes_key_raw),
-                                      true,
-                                      &ciphertext,
-                                      &cipher_len);
-    free(plaintext);
-    if (err != ESP_OK) {
-        free(upload_full_url);
-        free(upload_param);
-        return err;
-    }
-
-    err = cap_im_wechat_upload_ciphertext(upload_full_url[0] ? upload_full_url : NULL,
-                                          upload_param[0] ? upload_param : NULL,
-                                          filekey_hex,
-                                          ciphertext,
-                                          cipher_len,
-                                          download_param);
-    free(upload_full_url);
-    free(upload_param);
-    free(ciphertext);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    strlcpy(aes_key_base64, upload_aes_key_base64, aes_key_base64_size);
-    *ciphertext_size = cipher_len;
-    *plaintext_size = plain_len;
-    return ESP_OK;
+    cJSON_Delete(root); claw_im_wechat_upload_delete(upload);
+    return err;
 }
 
 static esp_err_t cap_im_wechat_send_image_message(const char *chat_id,
