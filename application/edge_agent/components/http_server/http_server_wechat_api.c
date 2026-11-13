@@ -26,7 +26,8 @@ static esp_err_t wechat_login_start_handler(httpd_req_t *req)
         force = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "force"));
     }
 
-    err = ctx->services.wechat_login_start ? ctx->services.wechat_login_start(account_id, force) : ESP_ERR_INVALID_STATE;
+    err =
+        ctx->services.wechat_login_start ? ctx->services.wechat_login_start(account_id, force) : ESP_ERR_INVALID_STATE;
     if (root) {
         cJSON_Delete(root);
     }
@@ -133,14 +134,14 @@ static esp_err_t wechat_login_cancel_handler(httpd_req_t *req)
 
 esp_err_t http_server_register_wechat_routes(httpd_handle_t server)
 {
-    const httpd_uri_t handlers[] = {
-        { .uri = "/api/wechat/login/start", .method = HTTP_POST, .handler = wechat_login_start_handler },
-        { .uri = "/api/wechat/login/status", .method = HTTP_GET, .handler = wechat_login_status_handler },
-        { .uri = "/api/wechat/login/cancel", .method = HTTP_POST, .handler = wechat_login_cancel_handler },
+    static const httpd_uri_t handlers[] = {
+        {.uri = "/api/wechat/login/start", .method = HTTP_POST, .handler = wechat_login_start_handler},
+        {.uri = "/api/wechat/login/status", .method = HTTP_GET, .handler = wechat_login_status_handler},
+        {.uri = "/api/wechat/login/cancel", .method = HTTP_POST, .handler = wechat_login_cancel_handler},
     };
 
     for (size_t i = 0; i < sizeof(handlers) / sizeof(handlers[0]); ++i) {
-        esp_err_t err = httpd_register_uri_handler(server, &handlers[i]);
+        esp_err_t err = http_server_register_runtime_route(server, &handlers[i]);
         if (err != ESP_OK) {
             return err;
         }

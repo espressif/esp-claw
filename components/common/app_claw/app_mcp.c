@@ -16,7 +16,8 @@ claw_mcp_server_handle_t app_mcp_server_get(void)
 #endif
 esp_err_t app_mcp_create(claw_lua_runtime_handle_t runtime, bool server_enabled)
 {
-    (void)runtime; (void)server_enabled;
+    (void)runtime;
+    (void)server_enabled;
 #if CONFIG_APP_CLAW_LUA_MODULE_MCP || CONFIG_APP_CLAW_MCP_SERVER
     if (s_discovery)
         return ESP_ERR_INVALID_STATE;
@@ -30,7 +31,8 @@ esp_err_t app_mcp_create(claw_lua_runtime_handle_t runtime, bool server_enabled)
         return err;
 #if CONFIG_APP_CLAW_MCP_SERVER
     const claw_mcp_server_config_t server = {.runtime = runtime, .discovery = s_discovery};
-    if (server_enabled) err = claw_mcp_server_create(&server, &s_server);
+    if (server_enabled)
+        err = claw_mcp_server_create(&server, &s_server);
     if (err != ESP_OK) {
         mcp_mdns_delete(s_discovery);
         s_discovery = NULL;
@@ -51,13 +53,15 @@ esp_err_t app_mcp_stop(void)
 esp_err_t app_mcp_delete(void)
 {
 #if CONFIG_APP_CLAW_MCP_SERVER
-    esp_err_t err = claw_mcp_server_delete(s_server);
+    esp_err_t err = s_server ? claw_mcp_server_delete(s_server) : ESP_OK;
     if (err != ESP_OK)
         return err;
     s_server = NULL;
 #endif
 #if CONFIG_APP_CLAW_LUA_MODULE_MCP || CONFIG_APP_CLAW_MCP_SERVER
-    mcp_mdns_delete(s_discovery);
+    esp_err_t discovery_err = s_discovery ? mcp_mdns_delete(s_discovery) : ESP_OK;
+    if (discovery_err != ESP_OK)
+        return discovery_err;
     s_discovery = NULL;
 #endif
     return ESP_OK;

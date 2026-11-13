@@ -1,3 +1,4 @@
+#include "esp_timer.h"
 /*
  * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
  *
@@ -36,11 +37,10 @@ esp_err_t system_ui_callback_lock(void)
 {
     if (s_ui.callback_mutex == NULL) {
         s_ui.callback_mutex = xSemaphoreCreateMutex();
-        ESP_RETURN_ON_FALSE(s_ui.callback_mutex != NULL, ESP_ERR_NO_MEM,
-                            SYSTEM_UI_TAG, "create callback mutex failed");
+        ESP_RETURN_ON_FALSE(s_ui.callback_mutex != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create callback mutex failed");
     }
-    ESP_RETURN_ON_FALSE(xSemaphoreTake(s_ui.callback_mutex, pdMS_TO_TICKS(1000)) == pdTRUE,
-                        ESP_ERR_TIMEOUT, SYSTEM_UI_TAG, "callback mutex timeout");
+    ESP_RETURN_ON_FALSE(xSemaphoreTake(s_ui.callback_mutex, pdMS_TO_TICKS(1000)) == pdTRUE, ESP_ERR_TIMEOUT,
+                        SYSTEM_UI_TAG, "callback mutex timeout");
     return ESP_OK;
 }
 
@@ -54,10 +54,9 @@ void system_ui_callback_unlock(void)
 esp_err_t system_ui_post_work_event(const system_ui_work_event_t *event, TickType_t wait_ticks)
 {
     ESP_RETURN_ON_FALSE(event != NULL, ESP_ERR_INVALID_ARG, SYSTEM_UI_TAG, "work event missing");
-    ESP_RETURN_ON_FALSE(s_ui.event_queue != NULL, ESP_ERR_INVALID_STATE,
-                        SYSTEM_UI_TAG, "event queue not ready");
-    ESP_RETURN_ON_FALSE(xQueueSend(s_ui.event_queue, event, wait_ticks) == pdTRUE,
-                        ESP_ERR_TIMEOUT, SYSTEM_UI_TAG, "event queue full");
+    ESP_RETURN_ON_FALSE(s_ui.event_queue != NULL, ESP_ERR_INVALID_STATE, SYSTEM_UI_TAG, "event queue not ready");
+    ESP_RETURN_ON_FALSE(xQueueSend(s_ui.event_queue, event, wait_ticks) == pdTRUE, ESP_ERR_TIMEOUT, SYSTEM_UI_TAG,
+                        "event queue full");
     return ESP_OK;
 }
 
@@ -103,8 +102,7 @@ static void system_ui_handle_jobs_action_event(const system_ui_work_event_t *eve
             (void)event->jobs_action.stop_all_cb(event->jobs_action.stop_all_user_ctx);
         }
     } else if (event->jobs_action.action_cb != NULL && event->jobs_action.job_id[0]) {
-        (void)event->jobs_action.action_cb(event->jobs_action.job_id,
-                                           event->jobs_action.action_user_ctx);
+        (void)event->jobs_action.action_cb(event->jobs_action.job_id, event->jobs_action.action_user_ctx);
     }
     system_ui_handle_jobs_refresh_event(event->generation);
     if (system_ui_lock() == ESP_OK) {
@@ -147,8 +145,7 @@ static void system_ui_event_task(void *arg)
                 system_ui_unlock();
             }
             break;
-        case SYSTEM_UI_WORK_EVENT_LAUNCHER_SELECT:
-        {
+        case SYSTEM_UI_WORK_EVENT_LAUNCHER_SELECT: {
             system_ui_launcher_select_cb_t cb = NULL;
             void *user_ctx = NULL;
             if (event.generation == s_ui.generation && system_ui_callback_lock() == ESP_OK) {
@@ -160,8 +157,7 @@ static void system_ui_event_task(void *arg)
                 event.launcher_selection.id = event.launcher_id;
                 event.launcher_selection.title = event.launcher_title;
                 event.launcher_selection.action = event.launcher_action;
-                event.launcher_selection.args_json =
-                    event.launcher_args_json[0] ? event.launcher_args_json : NULL;
+                event.launcher_selection.args_json = event.launcher_args_json[0] ? event.launcher_args_json : NULL;
                 cb(&event.launcher_selection, user_ctx);
             }
             break;
@@ -188,24 +184,19 @@ static void system_ui_event_task(void *arg)
 static esp_err_t system_ui_start_event_task(void)
 {
     if (s_ui.event_queue == NULL) {
-        s_ui.event_queue = xQueueCreate(SYSTEM_UI_EVENT_QUEUE_LEN,
-                                        sizeof(system_ui_work_event_t));
-        ESP_RETURN_ON_FALSE(s_ui.event_queue != NULL, ESP_ERR_NO_MEM,
-                            SYSTEM_UI_TAG, "create event queue failed");
+        s_ui.event_queue = xQueueCreate(SYSTEM_UI_EVENT_QUEUE_LEN, sizeof(system_ui_work_event_t));
+        ESP_RETURN_ON_FALSE(s_ui.event_queue != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create event queue failed");
     }
     if (s_ui.event_task != NULL) {
         return ESP_OK;
     }
 
     s_ui.event_task_stop = false;
-    BaseType_t ok = xTaskCreate(system_ui_event_task,
-                                "ui_event",
-                                SYSTEM_UI_EVENT_TASK_STACK,
-                                NULL,
-                                SYSTEM_UI_EVENT_TASK_PRIO,
-                                &s_ui.event_task);
-    ESP_RETURN_ON_FALSE(ok == pdPASS, ESP_ERR_NO_MEM,
-                        SYSTEM_UI_TAG, "create event task failed");
+    TaskHandle_t task = NULL;
+    BaseType_t ok = xTaskCreate(system_ui_event_task, "ui_event", SYSTEM_UI_EVENT_TASK_STACK, NULL,
+                                SYSTEM_UI_EVENT_TASK_PRIO, &task);
+    ESP_RETURN_ON_FALSE(ok == pdPASS, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create event task failed");
+    s_ui.event_task = task;
     return ESP_OK;
 }
 
@@ -252,11 +243,10 @@ static void system_ui_touch_observer_cb(const display_service_touch_snapshot_t *
             s_touch_start_x = point->x;
             s_touch_start_y = point->y;
             if (!display_service_has_exclusive_session() && system_ui_system_overlay_allowed() &&
-                    s_touch_start_y <= SYSTEM_UI_JOBS_SWIPE_EDGE_PX) {
+                s_touch_start_y <= SYSTEM_UI_JOBS_SWIPE_EDGE_PX) {
                 s_ui.touch_gesture = SYSTEM_UI_TOUCH_GESTURE_SHOW_JOBS;
             }
-        } else if (s_ui.touch_gesture == SYSTEM_UI_TOUCH_GESTURE_SHOW_JOBS &&
-                   !s_ui.jobs_visible &&
+        } else if (s_ui.touch_gesture == SYSTEM_UI_TOUCH_GESTURE_SHOW_JOBS && !s_ui.jobs_visible &&
                    point->y - s_touch_start_y >= SYSTEM_UI_JOBS_SWIPE_TRIGGER_PX &&
                    system_ui_abs_i32(point->x - s_touch_start_x) <= SYSTEM_UI_JOBS_SWIPE_HORIZONTAL_TOL_PX) {
             system_ui_work_event_t event = {
@@ -372,11 +362,12 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
     display_service_session_config_t display_session_config = {
         .owner_name = SYSTEM_UI_DISPLAY_OWNER_NAME,
         .mode = DISPLAY_SERVICE_MODE_SHARED_LVGL,
-        .display_config = {
-            .buffer_lines = config ? config->buffer_lines : 0,
-            .tick_ms = config ? config->tick_ms : 0,
-            .task_period_ms = config ? config->task_period_ms : 0,
-        },
+        .display_config =
+            {
+                .buffer_lines = config ? config->buffer_lines : 0,
+                .tick_ms = config ? config->tick_ms : 0,
+                .task_period_ms = config ? config->task_period_ms : 0,
+            },
     };
 
     if (s_ui.started) {
@@ -386,24 +377,26 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
     s_ui.generation++;
     ESP_RETURN_ON_ERROR(system_ui_callback_lock(), SYSTEM_UI_TAG, "init callback mutex failed");
     system_ui_callback_unlock();
-    ESP_RETURN_ON_ERROR(display_service_open(&display_session_config, &s_ui.display_session),
-                        SYSTEM_UI_TAG, "open display session failed");
+    ESP_RETURN_ON_ERROR(display_service_open(&display_session_config, &s_ui.display_session), SYSTEM_UI_TAG,
+                        "open display session failed");
     lv_display_t *display = display_service_session_display(s_ui.display_session);
-    ESP_GOTO_ON_FALSE(display != NULL, ESP_ERR_INVALID_STATE, fail, SYSTEM_UI_TAG, "display service LVGL display is NULL");
+    ESP_GOTO_ON_FALSE(display != NULL, ESP_ERR_INVALID_STATE, fail, SYSTEM_UI_TAG,
+                      "display service LVGL display is NULL");
     s_ui.width = (uint32_t)lv_display_get_horizontal_resolution(display);
     s_ui.height = (uint32_t)lv_display_get_vertical_resolution(display);
-    ESP_GOTO_ON_FALSE(s_ui.width > 0 && s_ui.height > 0, ESP_ERR_INVALID_STATE, fail, SYSTEM_UI_TAG, "display resolution is invalid");
+    ESP_GOTO_ON_FALSE(s_ui.width > 0 && s_ui.height > 0, ESP_ERR_INVALID_STATE, fail, SYSTEM_UI_TAG,
+                      "display resolution is invalid");
     ESP_GOTO_ON_ERROR(system_ui_start_event_task(), fail, SYSTEM_UI_TAG, "start event task failed");
     s_touch_observer_handle = DISPLAY_SERVICE_TOUCH_OBSERVER_INVALID;
     ESP_GOTO_ON_ERROR(display_service_add_touch_observer(system_ui_touch_observer_cb, NULL, &s_touch_observer_handle),
                       fail, SYSTEM_UI_TAG, "add touch observer failed");
-    ESP_GOTO_ON_ERROR(display_service_set_state_observer(system_ui_state_observer_cb, NULL),
-                      fail, SYSTEM_UI_TAG, "set state observer failed");
+    ESP_GOTO_ON_ERROR(display_service_set_state_observer(system_ui_state_observer_cb, NULL), fail, SYSTEM_UI_TAG,
+                      "set state observer failed");
     ESP_GOTO_ON_ERROR(system_ui_vibration_init(), fail, SYSTEM_UI_TAG, "init vibration failed");
 
     ESP_GOTO_ON_ERROR(system_ui_lock(), fail, SYSTEM_UI_TAG, "lock failed");
     system_ui_create_font_locked(config && config->font_path ? config->font_path : SYSTEM_UI_DEFAULT_FONT_PATH,
-                                  config ? config->font_size : SYSTEM_UI_DEFAULT_FONT_SIZE);
+                                 config ? config->font_size : SYSTEM_UI_DEFAULT_FONT_SIZE);
     ret = system_ui_create_home_locked();
     if (ret == ESP_OK) {
         display_service_set_default_screen_locked(s_ui.home_screen);
@@ -423,6 +416,23 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
 fail:
     system_ui_stop();
     return ret;
+}
+
+esp_err_t system_ui_quiesce(uint32_t timeout_ms)
+{
+    s_ui.event_task_stop = true;
+    if (s_ui.event_task && s_ui.event_queue) {
+        system_ui_work_event_t event = {.type = SYSTEM_UI_WORK_EVENT_STOP, .generation = s_ui.generation};
+        (void)xQueueSend(s_ui.event_queue, &event, 0);
+    }
+    int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    while (s_ui.event_task) {
+        if (esp_timer_get_time() >= deadline)
+            return ESP_ERR_TIMEOUT;
+        vTaskDelay(pdMS_TO_TICKS(1) ? pdMS_TO_TICKS(1) : 1);
+    }
+    system_ui_stop();
+    return ESP_OK;
 }
 
 void system_ui_stop(void)
@@ -471,14 +481,14 @@ bool system_ui_is_started(void)
 esp_err_t system_ui_set_callbacks(const system_ui_callbacks_t *callbacks, void *user_ctx)
 {
     ESP_RETURN_ON_FALSE(callbacks != NULL, ESP_ERR_INVALID_ARG, SYSTEM_UI_TAG, "system UI callbacks missing");
-    ESP_RETURN_ON_ERROR(system_ui_launcher_set_select_callback(callbacks->on_launcher_select, user_ctx),
-                        SYSTEM_UI_TAG, "set launcher callback failed");
-    ESP_RETURN_ON_ERROR(system_ui_jobs_set_provider(callbacks->get_tasks, user_ctx),
-                        SYSTEM_UI_TAG, "set task provider failed");
-    ESP_RETURN_ON_ERROR(system_ui_jobs_set_action_callback(callbacks->on_stop_task, user_ctx),
-                        SYSTEM_UI_TAG, "set task action callback failed");
-    ESP_RETURN_ON_ERROR(system_ui_jobs_set_stop_all_callback(callbacks->on_stop_all_tasks, user_ctx),
-                        SYSTEM_UI_TAG, "set stop-all task callback failed");
+    ESP_RETURN_ON_ERROR(system_ui_launcher_set_select_callback(callbacks->on_launcher_select, user_ctx), SYSTEM_UI_TAG,
+                        "set launcher callback failed");
+    ESP_RETURN_ON_ERROR(system_ui_jobs_set_provider(callbacks->get_tasks, user_ctx), SYSTEM_UI_TAG,
+                        "set task provider failed");
+    ESP_RETURN_ON_ERROR(system_ui_jobs_set_action_callback(callbacks->on_stop_task, user_ctx), SYSTEM_UI_TAG,
+                        "set task action callback failed");
+    ESP_RETURN_ON_ERROR(system_ui_jobs_set_stop_all_callback(callbacks->on_stop_all_tasks, user_ctx), SYSTEM_UI_TAG,
+                        "set stop-all task callback failed");
     return ESP_OK;
 }
 

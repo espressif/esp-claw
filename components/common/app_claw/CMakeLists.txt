@@ -34,6 +34,7 @@ endif()
 set(app_claw_srcs
     "app_claw.c"
     "app_service_config.c"
+    "app_lifecycle.c"
     "app_claw_hw_bridge.c"
     ${board_resources}
     "app_lua_modules.c"
@@ -50,7 +51,7 @@ if(CONFIG_APP_CLAW_LUA_MODULE_CLI)
 endif()
 
 if(CONFIG_APP_CLAW_ENABLE_CLI)
-    list(APPEND app_claw_srcs "app_claw_cli.c" "cmd_lua.c" "app_cli_mailbox.c")
+    list(APPEND app_claw_srcs "app_claw_cli.c" "cmd_lua.c" "app_cli_mailbox.c" "app_console.c")
     if(CONFIG_APP_CLAW_SCHEDULER)
         list(APPEND app_claw_srcs "cmd_scheduler.c")
     endif()
@@ -67,6 +68,7 @@ idf_component_register(
         claw_hw_registry
     PRIV_REQUIRES
         console
+        esp_stdio
 )
 
 # Use build-local Board Manager copies with hooks around its driver lifecycle.

@@ -488,10 +488,15 @@ void app_main(void)
     if (runtime_err != ESP_OK)
         ESP_LOGE(TAG, "Runtime unavailable (%s); retaining configuration/diagnostic server", esp_err_to_name(runtime_err));
 #if CONFIG_APP_CLAW_IM_LOCAL
-    if (runtime_err == ESP_OK) ESP_ERROR_CHECK(http_server_webim_bind_im());
+    if (runtime_err == ESP_OK) {
+        esp_err_t webim_err = http_server_webim_bind_im();
+        if (webim_err != ESP_OK) ESP_LOGE(TAG, "Web IM callback unavailable: %s", esp_err_to_name(webim_err));
+    }
 #endif
 
-    register_wifi_command();
+#if CONFIG_APP_CLAW_ENABLE_CLI
+    if (runtime_err == ESP_OK) register_wifi_command();
+#endif
 
 #if APP_ENABLE_MEM_LOG
     xTaskCreate(memory_monitor_task, "mem_mon", 4096, NULL, 1, NULL);

@@ -75,6 +75,11 @@ esp_err_t app_claw_set_save_config_callback(app_claw_save_config_fn save_config,
 esp_err_t app_claw_set_network_ready_callback(app_claw_network_ready_fn network_ready,
                                               void *user_ctx);
 bool app_claw_is_running(void);
+// Protect borrowed service handles across external HTTP/UI requests.
+bool app_claw_acquire(void);
+void app_claw_release(void);
+// Terminal for this boot. Timeout retains cleanup worker and dependency owners.
+esp_err_t app_claw_stop(uint32_t timeout_ms);
 esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handle_t registry);
 esp_err_t app_claw_update_config(const app_claw_config_t *config);
 esp_err_t app_claw_get_config(app_claw_config_t *out_config);

@@ -320,7 +320,7 @@ MCP server 的输入描述首先覆盖当前 SDK 已支持的 string properties�
 3. 每次成功提交的回复目标进入 FIFO，与后续 user turn 对齐，不能用最后一次路由覆盖所有排队输入。
 4. OUTPUT_DELTA 在原生接收任务中聚合，OUTPUT_END 后才发布完整消息；router 队列不接收逐 token 事件。
 5. `close`、`delete`、`cancel`、`interrupt` 保持已有不同语义；session 生命周期不绑定到执行一次脚本的 VM。
-6. 服务拒绝接管由其他 C consumer 打开的 stream；诊断 CLI 可继续拥有其独立 ephemeral session。
+6. 服务拒绝接管由其他 C consumer 打开的 stream；诊断 CLI 通过同一原生服务拥有独立 ephemeral session，由有界邮箱观察事件，不直接消费 Rust 流。
 
 原 `cap_agent_session_command.c` 移到 IM session 的命令处理实现，通过 `im.session.command` 暴露。普通 IM 消息的 `<message ...>` 包装和 pending approval 选择逻辑各保留一份。
 
@@ -368,7 +368,7 @@ router worker 在有序执行中等待每个 Lua job 的终态，因此 `fail_op
 
 ## 7 应用启动 关闭和配置
 
-应用实例持有明确字段：runtime、agent service、router、scheduler、gateway、IM session、各平台及可选 MCP server 等 handle。`app_services.c` 是装配代码，不提供 name→JSON-call 的通用查找/分发接口。
+应用实例及其装配对象分别持有 runtime、agent service、router、scheduler、gateway、IM session、各平台及可选 MCP server 等明确 handle。`app_claw.c` 统一管理启动与清理顺序，`app_lifecycle.c` 管理外部请求计数及唯一的清理任务；不提供 name→JSON-call 的通用查找/分发接口。
 
 启动顺序固定为：
 
@@ -641,6 +641,11 @@ idf.py build
 - 第三十六批（CLI 的 Agent 原生接入）：ask／ask_once／session／respond 全部调用 claw_agent_service，不再读取 Rust Session 流。应用事件桥支持注入有界观察者，控制台注册所有权后才 open，会话来源固定为宿主 console；CLI 事件由观察者接收，未认领的事件继续走 IM／router。控制台状态收拢到实例，关闭超时保留记录，只在关闭成功后删除临时会话。
 - 第三十六批输出与并发：控制台邮箱复制完整输出和审批信息，由 REPL 任务打印，不在唯一的 Agent 消费者中等待串口。32 会话／16 事件／128 KiB 明确限额，超限为可见错误而非截断成功；接收失败请求取消，未完轮次阻止再次提交。输出标记 session／turn 与后台来源；使用 SDK 默认 stdin 行为，为后续整体 REPL 关闭保留中断路径。
 - 第三十六批验证：实际 Agent service／应用桥／Lua bindings 的 ASan/UBSan 测试通过，覆盖 32 KiB 完整复制、有效空路由、控制台输出不进入 IM、审批转发与 respond、事件数量／字节限额、失败 open 可重试、关闭超时保留与排空。源码审计确认固件 C Session create/open/submit/receive 等调用只存在于原生服务实现。全 IM/MCP S3 固件编译以及中英文控制台文档 build／行对齐通过。未烧录、未调用真实 LLM。
+
+- 第三十七批（应用生命周期与失败回滚）：应用持有 admission／cleanup 对象，启动前验证配置，大路径结构移到实例；任一步启动失败调用统一关闭，运行时标记只在全部就绪后设定。一个清理 worker 等待在途 HTTP／Launcher 请求，按依赖停止 UI、生产者、router、Agent 流和 Rust，再排空 Lua／Console 并删除借用关系；超时保留未释放对象与尚在执行的 worker，重复调用可等待／重试，不允许本次启动重新打开已关闭实例。
+- 第三十七批 Console 与缓存：以显式 console 对象拥有 SDK console／stdio 和协作任务，创建／注册／task 失败均可清理，终端读取可取消，命令执行中 join 超时不销毁状态。CLI 删除在 Agent 观察者与 VM 排空之后；新增 Skill／App 缓存释放、Lua runtime owner 删除、音频 hub 的部分启动回收与协作 UI quiesce，文件和会话数据不删除。失败启动不再继续注册 Wi-Fi 命令而触发二次失败。
+- 第三十七批外部请求：Web IM／Session、微信登录、Lua HTTP 路由使用静态路由描述与 admission lease，关闭或迁移暂停时返回 503；配置／文件入口继续可用。Launcher 回调同样计数，网络／SDK 等待不持配置读锁；清理使用同一个 deadline，阻塞 SDK 清理由 worker 保持所有权而不超时释放借用对象。
+- 第三十七批验证：Console owner 与生命周期 ASan/UBSan 覆盖多处初始化失败、cleanup 失败保留句柄、任务创建失败、stdin 取消、在途命令超时／拒绝后续命令、未释放请求阻止回收、单 worker、重入拒绝和清理重试。Agent／router／MCP 真实实现主机回归与 Lua Console 回归通过；全 IM/MCP S3 固件、独立 Skill／App registry 测试固件编译通过；启动流程文档 build／中英文行对齐通过。未烧录；GUI／音频硬件路径尚未经实机运行，原生服务仍由各装配对象明确持有。
 
 ## 13 实施依据
 

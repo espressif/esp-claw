@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #pragma once
+#include <stdatomic.h>
 
 #include "system_ui.h"
 
@@ -225,11 +226,11 @@ typedef struct {
     uint32_t height;
     SemaphoreHandle_t callback_mutex;
     QueueHandle_t event_queue;
-    TaskHandle_t event_task;
+    _Atomic(TaskHandle_t) event_task;
     display_service_session_handle_t display_session;
     uint32_t generation;
     bool started;
-    bool event_task_stop;
+    atomic_bool event_task_stop;
     bool home_reload_pending;
     system_ui_touch_gesture_t touch_gesture;
     bool jobs_visible;

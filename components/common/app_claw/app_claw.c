@@ -13,6 +13,7 @@
 #include "app_claw_cli.h"
 #include "app_lua_modules.h"
 #include "app_service_config.h"
+#include "app_lifecycle.h"
 #if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE
 #include "system_ui.h"
 #endif
@@ -165,11 +166,13 @@ static const char *app_claw_job_string(const cJSON *item, const char *name)
 static size_t app_claw_lua_jobs_provider(system_ui_task_item_t *out, size_t max, void *user_ctx)
 {
     (void)user_ctx;
-    if (!out || !max)
+    if (!out || !max || !app_claw_acquire())
         return 0;
     char *json = NULL;
-    if (claw_lua_runtime_list(app_lua_runtime_get(), &s_launcher_context, &json) != ESP_OK)
+    if (claw_lua_runtime_list(app_lua_runtime_get(), &s_launcher_context, &json) != ESP_OK) {
+        app_claw_release();
         return 0;
+    }
     cJSON *jobs = cJSON_Parse(json);
     free(json);
     size_t count = 0;
@@ -191,24 +194,31 @@ static size_t app_claw_lua_jobs_provider(system_ui_task_item_t *out, size_t max,
         ++count;
     }
     cJSON_Delete(jobs);
+    app_claw_release();
     return count;
 }
 
 static esp_err_t app_claw_lua_job_stop_cb(const char *job_id, void *user_ctx)
 {
     (void)user_ctx;
+    if (!app_claw_acquire())
+        return ESP_ERR_INVALID_STATE;
     esp_err_t err = claw_lua_runtime_cancel(app_lua_runtime_get(), job_id, &s_launcher_context);
     if (err == ESP_OK)
         (void)system_ui_refresh_tasks();
+    app_claw_release();
     return err;
 }
 
 static esp_err_t app_claw_lua_jobs_stop_all_cb(void *user_ctx)
 {
     (void)user_ctx;
+    if (!app_claw_acquire())
+        return ESP_ERR_INVALID_STATE;
     esp_err_t err = claw_lua_runtime_cancel_all(app_lua_runtime_get(), NULL, &s_launcher_context);
     if (err == ESP_OK)
         (void)system_ui_refresh_tasks();
+    app_claw_release();
     return err;
 }
 
@@ -230,6 +240,8 @@ static void app_claw_app_select_cb(const system_ui_launcher_item_t *selection, v
         ESP_LOGW(TAG, "invalid launcher action");
         return;
     }
+    if (!app_claw_acquire())
+        return;
     claw_lua_request_t request = {
         .path = selection->action,
         .args_json = selection->args_json,
@@ -253,15 +265,19 @@ static void app_claw_app_select_cb(const system_ui_launcher_item_t *selection, v
         ESP_LOGE(TAG, "launcher submission failed: %s", esp_err_to_name(err));
     else
         ESP_LOGI(TAG, "launcher accepted job=%s action=%s", id, selection->action);
+    app_claw_release();
 }
 
 #endif
 
 typedef struct {
+    app_lifecycle_handle_t lifecycle;
+    app_claw_storage_paths_t paths;
+    bool start_attempted, agent_initialized, audio_owned;
     SemaphoreHandle_t config_lock, updates;
     app_claw_config_t config;
     bool config_valid;
-    atomic_bool running;
+    atomic_bool running, stopping;
     app_claw_save_config_fn save_config;
     void *save_config_ctx;
     app_claw_network_ready_fn network_ready;
@@ -270,11 +286,36 @@ typedef struct {
     claw_time_sync_handle_t time_sync;
 } app_claw_state_t;
 static _Atomic(app_claw_state_t *) s_app;
+static esp_err_t app_claw_drain(void *ctx, int64_t deadline_us);
 
 bool app_claw_is_running(void)
 {
     app_claw_state_t *app = atomic_load(&s_app);
     return app && atomic_load(&app->running);
+}
+
+bool app_claw_acquire(void)
+{
+    app_claw_state_t *app = atomic_load(&s_app);
+    return app && app_lifecycle_acquire(app->lifecycle);
+}
+void app_claw_release(void)
+{
+    app_claw_state_t *app = atomic_load(&s_app);
+    if (app)
+        app_lifecycle_release(app->lifecycle);
+}
+esp_err_t app_claw_stop(uint32_t timeout_ms)
+{
+    app_claw_state_t *app = atomic_load(&s_app);
+    if (!app)
+        return ESP_OK;
+    atomic_store(&app->running, false);
+    atomic_store(&app->stopping, true);
+#if CONFIG_APP_CLAW_ENABLE_CLI
+    app_claw_cli_request_stop();
+#endif
+    return app_lifecycle_stop(app->lifecycle, timeout_ms);
 }
 
 static void app_claw_audio_start_service(void)
@@ -327,7 +368,10 @@ static esp_err_t app_claw_ensure_config_lock(void)
     candidate->config_lock = xSemaphoreCreateMutex();
     candidate->updates = xSemaphoreCreateMutex();
     atomic_init(&candidate->running, false);
-    bool ready = candidate->config_lock && candidate->updates;
+    atomic_init(&candidate->stopping, false);
+    esp_err_t lifecycle_err = app_lifecycle_create(&(app_lifecycle_config_t){.drain = app_claw_drain, .ctx = candidate},
+                                                   &candidate->lifecycle);
+    bool ready = candidate->config_lock && candidate->updates && lifecycle_err == ESP_OK;
     app_claw_state_t *expected = NULL;
     if (ready && atomic_compare_exchange_strong(&s_app, &expected, candidate))
         return ESP_OK;
@@ -335,6 +379,7 @@ static esp_err_t app_claw_ensure_config_lock(void)
         vSemaphoreDelete(candidate->config_lock);
     if (candidate->updates)
         vSemaphoreDelete(candidate->updates);
+    (void)app_lifecycle_delete(candidate->lifecycle);
     free(candidate);
     return ready ? ESP_OK : ESP_ERR_NO_MEM;
 }
@@ -473,7 +518,7 @@ static void app_time_sync_success(bool had_valid_time, void *ctx)
 }
 #endif
 
-// Resolve the storage paths threaded through the capability framework from the
+// Resolve application service storage paths from the
 // logical homes registered in claw_paths. This is where app_claw owns the data
 // layout (the subdirectory convention); main only decides the mount points.
 static esp_err_t build_storage_paths(app_claw_storage_paths_t *paths)
@@ -566,9 +611,9 @@ claw_time_sync_handle_t app_time_sync_get(void)
     return s_app ? s_app->time_sync : NULL;
 }
 
-esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handle_t registry)
+static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_registry_handle_t registry)
 {
-    app_claw_storage_paths_t paths;
+    app_claw_storage_paths_t *paths = &s_app->paths;
     claw_agent_config_t agent_config = {0};
 #if CONFIG_APP_CLAW_EVENT_ROUTER
     claw_event_router_config_t router_config = {.on_result = app_claw_delivery};
@@ -578,10 +623,10 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
     }
     ESP_RETURN_ON_ERROR(app_service_config_validate(config), TAG, "Invalid native service settings");
     ESP_RETURN_ON_ERROR(app_claw_store_current_config(config), TAG, "Failed to store Claw config");
-    ESP_RETURN_ON_ERROR(build_storage_paths(&paths), TAG, "Failed to resolve storage paths");
-    ESP_RETURN_ON_ERROR(app_claw_ensure_directory(paths.agent_root_dir), TAG, "Failed to create agent root");
-    ESP_RETURN_ON_ERROR(app_claw_ensure_directory(paths.skills_root_dir), TAG, "Failed to create skills root");
-    ESP_RETURN_ON_ERROR(app_claw_ensure_directory(paths.skill_state_root_dir), TAG,
+    ESP_RETURN_ON_ERROR(build_storage_paths(paths), TAG, "Failed to resolve storage paths");
+    ESP_RETURN_ON_ERROR(app_claw_ensure_directory(paths->agent_root_dir), TAG, "Failed to create agent root");
+    ESP_RETURN_ON_ERROR(app_claw_ensure_directory(paths->skills_root_dir), TAG, "Failed to create skills root");
+    ESP_RETURN_ON_ERROR(app_claw_ensure_directory(paths->skill_state_root_dir), TAG,
                         "Failed to create skill state root");
 
     ESP_RETURN_ON_FALSE(registry != NULL, ESP_ERR_INVALID_ARG, TAG, "hardware registry is required");
@@ -612,14 +657,16 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
 #endif
                         }),
                         TAG, "Create Agent session service");
-    ESP_RETURN_ON_ERROR(app_im_session_create(app_agent_service_get(), paths.im_catalog_path), TAG,
+    ESP_RETURN_ON_ERROR(app_im_session_create(app_agent_service_get(), paths->im_catalog_path), TAG,
                         "Create IM session state");
-    app_claw_audio_start_service();
+    s_app->audio_owned = !audio_hub_is_started();
+    if (s_app->audio_owned)
+        app_claw_audio_start_service();
 
 #if CONFIG_APP_CLAW_EVENT_ROUTER
     router_config.runtime = app_lua_runtime_get();
-    router_config.rules_path = paths.router_rules_path;
-    router_config.recovery_rules_path = paths.router_recovery_path;
+    router_config.rules_path = paths->router_rules_path;
+    router_config.recovery_rules_path = paths->router_recovery_path;
 #endif
 
 #if CONFIG_APP_CLAW_EVENT_ROUTER
@@ -630,8 +677,8 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
     if (!strcmp(config->scheduler_enabled, "true"))
         ESP_RETURN_ON_ERROR(claw_scheduler_create(
                                 &(claw_scheduler_config_t){
-                                    .schedules_path = paths.scheduler_rules_path,
-                                    .recovery_schedules_path = paths.scheduler_recovery_path,
+                                    .schedules_path = paths->scheduler_rules_path,
+                                    .recovery_schedules_path = paths->scheduler_recovery_path,
                                     .tick_ms = 1000,
                                     .max_items = 32,
                                     .task_stack_size = 6144,
@@ -649,26 +696,26 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
 #else
     ESP_RETURN_ON_ERROR(app_im_gateway_create(NULL, NULL), TAG, "Create IM Gateway");
 #endif
-    ESP_RETURN_ON_ERROR(app_lua_runtime_prepare(config, &paths), TAG, "Failed to register Lua modules");
+    ESP_RETURN_ON_ERROR(app_lua_runtime_prepare(config, paths), TAG, "Failed to register Lua modules");
     ESP_RETURN_ON_ERROR(claw_lua_runtime_start(app_lua_runtime_get()), TAG, "Failed to start Lua runtime");
 
     ESP_RETURN_ON_ERROR(claw_skill_init(&(claw_skill_config_t){
-                            .session_state_root_dir = paths.skill_state_root_dir,
+                            .session_state_root_dir = paths->skill_state_root_dir,
                             .max_file_bytes = 64 * 1024,
                         }),
                         TAG, "Failed to initialize C skill registry");
-    ESP_RETURN_ON_ERROR(claw_skill_add_directory(paths.skills_root_dir), TAG, "Failed to register writable skills");
-    ESP_RETURN_ON_ERROR(claw_skill_add_directory(paths.system_skills_root_dir), TAG,
+    ESP_RETURN_ON_ERROR(claw_skill_add_directory(paths->skills_root_dir), TAG, "Failed to register writable skills");
+    ESP_RETURN_ON_ERROR(claw_skill_add_directory(paths->system_skills_root_dir), TAG,
                         "Failed to register system skills");
     ESP_RETURN_ON_ERROR(claw_skill_reload_registry(), TAG, "Failed to load C skill registry");
 #if CONFIG_APP_CLAW_LUA_RUNTIME
-    ESP_RETURN_ON_ERROR(init_apps(&paths), TAG, "Failed to init Apps");
+    ESP_RETURN_ON_ERROR(init_apps(paths), TAG, "Failed to init Apps");
 #endif
 
     ESP_RETURN_ON_ERROR(app_claw_validate_endpoint(config), TAG, "Invalid LLM endpoint");
-    agent_config.persistence_dir = paths.agent_root_dir;
-    agent_config.skills_root_dir = paths.skills_root_dir;
-    agent_config.system_skills_root_dir = paths.system_skills_root_dir;
+    agent_config.persistence_dir = paths->agent_root_dir;
+    agent_config.skills_root_dir = paths->skills_root_dir;
+    agent_config.system_skills_root_dir = paths->system_skills_root_dir;
     agent_config.lua_runtime = app_lua_runtime_get();
     agent_config.resolve_tool_route = app_agent_service_resolve_tool_route;
     agent_config.tool_route_ctx = app_agent_service_get();
@@ -678,6 +725,7 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
              config->llm_base_url[0] ? config->llm_base_url : "(empty)",
              config->llm_model[0] ? config->llm_model : "(empty)", config->llm_api_key[0] ? "configured" : "missing");
     ESP_RETURN_ON_ERROR(claw_agent_init(&agent_config), TAG, "Failed to initialize AgentSystem");
+    s_app->agent_initialized = true;
     if (config->llm_backend_type[0] || config->llm_model[0] || config->llm_base_url[0] || config->llm_api_key[0]) {
         claw_agent_api_config_t api;
         app_claw_fill_api_config(config, &api);
@@ -699,7 +747,7 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
         ESP_RETURN_ON_ERROR(claw_time_sync_start(s_app->time_sync), TAG, "Start time synchronization service");
 #endif
 
-    ESP_RETURN_ON_ERROR(app_im_gateway_configure(config, paths.im_attachment_root), TAG,
+    ESP_RETURN_ON_ERROR(app_im_gateway_configure(config, paths->im_attachment_root), TAG,
                         "Configure native IM backends");
 
 #if CONFIG_APP_CLAW_ENABLE_CLI
@@ -708,10 +756,118 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
 #if CONFIG_APP_CLAW_EVENT_ROUTER
     ESP_RETURN_ON_ERROR(app_claw_publish_startup_event(), TAG, "Failed to publish startup event");
 #endif
-    atomic_store(&s_app->running, true);
-    ESP_LOGI(TAG, "App Claw runtime started");
 
     return ESP_OK;
+}
+
+esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handle_t registry)
+{
+    if (!config || !registry)
+        return ESP_ERR_INVALID_ARG;
+    ESP_RETURN_ON_ERROR(app_service_config_validate(config), TAG, "Invalid service configuration");
+    ESP_RETURN_ON_ERROR(app_claw_validate_endpoint(config), TAG, "Invalid LLM endpoint");
+    ESP_RETURN_ON_ERROR(app_claw_ensure_config_lock(), TAG, "Create application owner");
+    app_claw_state_t *app = atomic_load(&s_app);
+    xSemaphoreTake(app->updates, portMAX_DELAY);
+    if (app->start_attempted || atomic_load(&app->stopping)) {
+        xSemaphoreGive(app->updates);
+        return ESP_ERR_INVALID_STATE;
+    }
+    app->start_attempted = true; // One terminal lifecycle per boot; settings remain available after stop.
+    esp_err_t err = app_claw_start_inner(config, registry);
+    if (err == ESP_OK)
+        err = app_lifecycle_open(app->lifecycle);
+    if (err == ESP_OK)
+        atomic_store(&app->running, true);
+    xSemaphoreGive(app->updates);
+    if (err != ESP_OK) {
+        esp_err_t cleanup = app_claw_stop(15000);
+        if (cleanup != ESP_OK)
+            ESP_LOGE(TAG, "Startup cleanup retained live objects: %s; retry app_claw_stop", esp_err_to_name(cleanup));
+        return err;
+    }
+    ESP_LOGI(TAG, "App Claw runtime started");
+    return ESP_OK;
+}
+
+// No caller may acquire a new service lease here. All deletion happens after
+// ingress, native streams and VM finalizers have drained; failures retain owners.
+static esp_err_t app_claw_drain_locked(app_claw_state_t *app, int64_t deadline)
+{
+#if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE
+    ESP_RETURN_ON_ERROR(system_ui_quiesce(app_lifecycle_remaining_ms(deadline)), TAG, "Drain System UI");
+#endif
+#if CONFIG_APP_CLAW_TIME_SYNC
+    if (app->time_sync)
+        ESP_RETURN_ON_ERROR(claw_time_sync_stop(app->time_sync, app_lifecycle_remaining_ms(deadline)), TAG,
+                            "Drain time sync");
+#endif
+#if CONFIG_APP_CLAW_SCHEDULER
+    if (app->scheduler)
+        ESP_RETURN_ON_ERROR(claw_scheduler_stop(app->scheduler, app_lifecycle_remaining_ms(deadline)), TAG,
+                            "Drain scheduler");
+#endif
+    ESP_RETURN_ON_ERROR(app_im_gateway_stop(app_lifecycle_remaining_ms(deadline)), TAG, "Drain IM ingress and sends");
+    ESP_RETURN_ON_ERROR(app_mcp_stop(), TAG, "Drain MCP requests");
+#if CONFIG_APP_CLAW_EVENT_ROUTER
+    if (app_event_router_get())
+        ESP_RETURN_ON_ERROR(claw_event_router_stop(app_event_router_get(), app_lifecycle_remaining_ms(deadline)), TAG,
+                            "Drain router");
+#endif
+    static const claw_execution_context_t shutdown_context = {.source=CLAW_EXECUTION_SERVICE,.principal="application-shutdown"};
+    if (app_lua_runtime_get())
+        ESP_RETURN_ON_ERROR(claw_lua_runtime_cancel_all(app_lua_runtime_get(), NULL, &shutdown_context), TAG, "Cancel Lua work");
+    ESP_RETURN_ON_ERROR(app_agent_service_stop(app_lifecycle_remaining_ms(deadline)), TAG, "Drain Agent streams");
+    if (app->agent_initialized) {
+        ESP_RETURN_ON_ERROR(claw_agent_stop(), TAG, "Stop Agent tools");
+        esp_err_t err = claw_agent_deinit();
+        app->agent_initialized = false; // C ABI releases state even when deactivation reports failure.
+        ESP_RETURN_ON_ERROR(err, TAG, "Deinitialize Agent");
+    }
+    if (app_lua_runtime_get())
+        ESP_RETURN_ON_ERROR(claw_lua_runtime_stop(app_lua_runtime_get(), app_lifecycle_remaining_ms(deadline)), TAG,
+                            "Drain Lua jobs");
+#if CONFIG_APP_CLAW_ENABLE_CLI
+    ESP_RETURN_ON_ERROR(app_claw_cli_join(app_lifecycle_remaining_ms(deadline)), TAG, "Join console");
+    ESP_RETURN_ON_ERROR(app_claw_cli_delete(), TAG, "Delete console");
+#endif
+    ESP_RETURN_ON_ERROR(app_lua_runtime_delete(), TAG, "Delete Lua runtime");
+#if CONFIG_APP_CLAW_EVENT_ROUTER
+    ESP_RETURN_ON_ERROR(app_event_router_delete(app_lifecycle_remaining_ms(deadline)), TAG, "Delete router");
+#endif
+    ESP_RETURN_ON_ERROR(app_mcp_delete(), TAG, "Delete MCP services");
+    ESP_RETURN_ON_ERROR(app_im_gateway_delete(), TAG, "Delete IM platforms and gateway");
+    ESP_RETURN_ON_ERROR(app_im_session_delete(), TAG, "Delete IM session state");
+    ESP_RETURN_ON_ERROR(app_agent_service_delete(), TAG, "Delete Agent service");
+#if CONFIG_APP_CLAW_SCHEDULER
+    if (app->scheduler) {
+        ESP_RETURN_ON_ERROR(claw_scheduler_delete(app->scheduler), TAG, "Delete scheduler");
+        app->scheduler = NULL;
+    }
+#endif
+#if CONFIG_APP_CLAW_TIME_SYNC
+    if (app->time_sync) {
+        ESP_RETURN_ON_ERROR(claw_time_sync_delete(app->time_sync), TAG, "Delete time sync");
+        app->time_sync = NULL;
+    }
+#endif
+    claw_skill_deinit();
+    app_registry_deinit();
+    if (app->audio_owned) {
+        ESP_RETURN_ON_ERROR(audio_hub_stop(), TAG, "Stop application audio hub");
+        app->audio_owned = false;
+    }
+    return ESP_OK;
+}
+static esp_err_t app_claw_drain(void *ctx, int64_t deadline)
+{
+    app_claw_state_t *app = ctx;
+    TickType_t wait = pdMS_TO_TICKS(app_lifecycle_remaining_ms(deadline));
+    if (xSemaphoreTake(app->updates, wait) != pdTRUE)
+        return ESP_ERR_TIMEOUT;
+    esp_err_t err = app_claw_drain_locked(app, deadline);
+    xSemaphoreGive(app->updates);
+    return err;
 }
 
 esp_err_t app_claw_update_config(const app_claw_config_t *config)

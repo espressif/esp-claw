@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-
 #pragma once
 
 #include <stdbool.h>
@@ -37,6 +36,9 @@ esp_err_t audio_hub_start(const audio_hub_config_t *config);
  * @brief Returns whether both audio hubs are running.
  */
 bool audio_hub_is_started(void);
+
+// Quiesce all mixer/capture clients before stopping; release partial starts too.
+esp_err_t audio_hub_stop(void);
 
 /**
  * @brief Gets the shared mixer handle.

@@ -37,6 +37,8 @@ typedef esp_err_t (*app_registry_entry_cb_t)(const app_registry_entry_t *entry, 
 typedef void (*app_registry_changed_cb_t)(void *user_ctx);
 
 esp_err_t app_registry_init(void);
+// Quiesce Lua, CLI and System UI users first. Does not remove persisted packages.
+void app_registry_deinit(void);
 /* Add writable DATA root first, then read-only SYSTEM roots. */
 esp_err_t app_registry_add_directory(const char *dir);
 esp_err_t app_registry_reload(void);

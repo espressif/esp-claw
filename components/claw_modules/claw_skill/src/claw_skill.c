@@ -1311,6 +1311,11 @@ esp_err_t claw_skill_delete_session_state(const char *session_id,
     return ESP_FAIL;
 }
 
+void claw_skill_deinit(void)
+{
+    claw_skill_reset();
+}
+
 esp_err_t claw_skill_init(const claw_skill_config_t *config)
 {
     esp_err_t err;

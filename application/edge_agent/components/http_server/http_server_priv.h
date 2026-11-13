@@ -80,3 +80,6 @@ esp_err_t http_server_webim_send_session(httpd_req_t *req);
 esp_err_t http_server_webim_error(httpd_req_t *req, esp_err_t err);
 
 void http_server_webim_stop(void);
+
+// Borrowed descriptor must have static lifetime. Protects service handles during shutdown.
+esp_err_t http_server_register_runtime_route(httpd_handle_t server, const httpd_uri_t *route);

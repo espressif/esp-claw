@@ -64,6 +64,8 @@ typedef void (*claw_skill_registry_changed_cb_t)(void *user_ctx);
  *         - ESP_ERR_NO_MEM if allocation fails
  *         - other errors while creating the session-state directory
  */
+// Quiesce registry/session API users before releasing the application-owned cache.
+void claw_skill_deinit(void);
 esp_err_t claw_skill_init(const claw_skill_config_t *config);
 
 /**

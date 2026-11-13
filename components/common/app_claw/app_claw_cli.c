@@ -7,6 +7,8 @@
 #include "app_claw_cli.h"
 #include "app_agent_service.h"
 #include "app_cli_mailbox.h"
+#include "app_console.h"
+#include "esp_check.h"
 #include <stdatomic.h>
 #include "app_claw.h"
 #include "claw_hw_registry.h"
@@ -47,7 +49,7 @@ static const claw_execution_context_t cli_context = {.source = CLAW_EXECUTION_CO
 typedef struct {
     claw_hw_registry_handle_t hardware;
     app_cli_mailbox_handle_t mailbox;
-    esp_console_repl_t *repl;
+    app_console_handle_t console;
     uint32_t current_session, active_turn, pending_request;
     bool turn_pending;
 } cli_state_t;
@@ -765,15 +767,16 @@ static int cmd_skill(int argc, char **argv)
     return err == ESP_OK ? 0 : 1;
 }
 
-static void register_service_cli_commands(void)
+static esp_err_t register_service_cli_commands(void)
 {
 #if CONFIG_APP_CLAW_LUA_RUNTIME
-    ESP_ERROR_CHECK(register_lua(app_lua_runtime_get()));
+    ESP_RETURN_ON_ERROR(register_lua(app_lua_runtime_get()), TAG, "Register Lua console");
 #endif
 #if CONFIG_APP_CLAW_SCHEDULER
     if (app_scheduler_get())
-        ESP_ERROR_CHECK(register_scheduler(app_scheduler_get()));
+        ESP_RETURN_ON_ERROR(register_scheduler(app_scheduler_get()), TAG, "Register scheduler console");
 #endif
+    return ESP_OK;
 }
 
 /* Copy registry state before printing, without holding its lock. */
@@ -819,56 +822,17 @@ static int cmd_hwmap(int argc, char **argv)
     return err == ESP_OK ? 0 : 1;
 }
 
-esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
+static esp_err_t register_commands(void *ctx)
 {
-    if (!registry)
-        return ESP_ERR_INVALID_ARG;
-    if (atomic_load(&s_cli))
-        return ESP_ERR_INVALID_STATE;
-    cli_state_t *cli = calloc(1, sizeof(*cli));
-    if (!cli)
-        return ESP_ERR_NO_MEM;
-    esp_err_t mailbox_err = app_cli_mailbox_create(&cli->mailbox);
-    if (mailbox_err != ESP_OK) {
-        free(cli);
-        return mailbox_err;
-    }
-    cli->hardware = registry;
-    atomic_store(&s_cli, cli);
-    esp_console_repl_t *repl = NULL;
-    esp_console_repl_config_t repl_config = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
-
-    ESP_LOGI(TAG, "Starting console REPL");
-
-    repl_config.prompt = "app> ";
-    repl_config.task_stack_size = 10240;
-    repl_config.max_cmdline_length = 512;
-
-#if CONFIG_ESP_CONSOLE_UART_DEFAULT || CONFIG_ESP_CONSOLE_UART_CUSTOM
-    esp_console_dev_uart_config_t hw_config = ESP_CONSOLE_DEV_UART_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_console_new_repl_uart(&hw_config, &repl_config, &repl));
-#elif CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
-    esp_console_dev_usb_serial_jtag_config_t hw_config = ESP_CONSOLE_DEV_USB_SERIAL_JTAG_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_console_new_repl_usb_serial_jtag(&hw_config, &repl_config, &repl));
-#elif CONFIG_ESP_CONSOLE_USB_CDC
-    esp_console_dev_usb_cdc_config_t hw_config = ESP_CONSOLE_DEV_CDC_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_console_new_repl_usb_cdc(&hw_config, &repl_config, &repl));
-#else
-    ESP_LOGE(TAG, "No supported console backend is enabled");
-    return ESP_ERR_NOT_SUPPORTED;
-#endif
-
-    s_cli->repl = repl;
-    esp_console_register_help_command();
-    register_service_cli_commands();
-
+    (void)ctx;
+    ESP_RETURN_ON_ERROR(register_service_cli_commands(), TAG, "Register service console commands");
     {
         esp_console_cmd_t ask_cmd = {
             .command = "ask",
             .help = "Submit a multi-turn prompt using the current session: ask <prompt>",
             .func = cmd_ask,
         };
-        ESP_ERROR_CHECK(esp_console_cmd_register(&ask_cmd));
+        ESP_RETURN_ON_ERROR(esp_console_cmd_register(&ask_cmd), TAG, "Register console command");
     }
 
     {
@@ -877,7 +841,7 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
             .help = "Submit a single-turn prompt without session history: ask_once <prompt>",
             .func = cmd_ask_once,
         };
-        ESP_ERROR_CHECK(esp_console_cmd_register(&ask_once_cmd));
+        ESP_RETURN_ON_ERROR(esp_console_cmd_register(&ask_once_cmd), TAG, "Register console command");
     }
 
     {
@@ -886,7 +850,7 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
             .help = "Show, create, or switch numeric sessions: session [new|id]",
             .func = cmd_session,
         };
-        ESP_ERROR_CHECK(esp_console_cmd_register(&session_cmd));
+        ESP_RETURN_ON_ERROR(esp_console_cmd_register(&session_cmd), TAG, "Register console command");
     }
 
     {
@@ -895,7 +859,7 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
             .help = "Respond to the current agent input request: respond <answer>",
             .func = cmd_respond,
         };
-        ESP_ERROR_CHECK(esp_console_cmd_register(&respond_cmd));
+        ESP_RETURN_ON_ERROR(esp_console_cmd_register(&respond_cmd), TAG, "Register console command");
     }
 
     {
@@ -904,7 +868,7 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
             .help = "Skill operations: skill <list|catalog|load|reload> [skill_id]",
             .func = cmd_skill,
         };
-        ESP_ERROR_CHECK(esp_console_cmd_register(&skill_cmd));
+        ESP_RETURN_ON_ERROR(esp_console_cmd_register(&skill_cmd), TAG, "Register console command");
     }
 
     {
@@ -914,7 +878,7 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
                     "<reload|rules|rule|add_rule|update_rule|delete_rule|last|emit_message|emit_trigger> ...",
             .func = cmd_auto,
         };
-        ESP_ERROR_CHECK(esp_console_cmd_register(&auto_cmd));
+        ESP_RETURN_ON_ERROR(esp_console_cmd_register(&auto_cmd), TAG, "Register console command");
     }
 
     {
@@ -923,9 +887,55 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
             .help = "Dump the hardware lease registry: hwmap [query <resource>]",
             .func = cmd_hwmap,
         };
-        ESP_ERROR_CHECK(esp_console_cmd_register(&hwmap_cmd));
+        ESP_RETURN_ON_ERROR(esp_console_cmd_register(&hwmap_cmd), TAG, "Register console command");
     }
 
-    printf("Type 'help', 'skill list', 'auto rules', or 'auto last'\n");
-    return esp_console_start_repl(repl);
+    return ESP_OK;
+}
+esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
+{
+    if (!registry)
+        return ESP_ERR_INVALID_ARG;
+    if (atomic_load(&s_cli))
+        return ESP_ERR_INVALID_STATE;
+    cli_state_t *cli = calloc(1, sizeof(*cli));
+    if (!cli)
+        return ESP_ERR_NO_MEM;
+    esp_err_t err = app_cli_mailbox_create(&cli->mailbox);
+    if (err != ESP_OK) {
+        free(cli);
+        return err;
+    }
+    cli->hardware = registry;
+    atomic_store(&s_cli, cli);
+    err = app_console_create(&(app_console_config_t){.register_commands = register_commands}, &cli->console);
+    if (err == ESP_OK)
+        err = app_console_start(cli->console);
+    // On failure the application rollback owns this state until all possible
+    // Agent callbacks and the console worker have quiesced.
+    return err;
+}
+void app_claw_cli_request_stop(void)
+{
+    cli_state_t *cli = atomic_load(&s_cli);
+    if (cli && cli->console)
+        (void)app_console_request_stop(cli->console);
+}
+esp_err_t app_claw_cli_join(uint32_t timeout_ms)
+{
+    cli_state_t *cli = atomic_load(&s_cli);
+    return cli && cli->console ? app_console_join(cli->console, timeout_ms) : ESP_OK;
+}
+esp_err_t app_claw_cli_delete(void)
+{
+    cli_state_t *cli = atomic_load(&s_cli);
+    if (!cli)
+        return ESP_OK;
+    esp_err_t err = app_console_delete(cli->console);
+    if (err != ESP_OK)
+        return err;
+    atomic_store(&s_cli, NULL);
+    app_cli_mailbox_delete(cli->mailbox);
+    free(cli);
+    return ESP_OK;
 }

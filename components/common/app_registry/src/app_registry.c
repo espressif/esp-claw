@@ -427,6 +427,18 @@ static esp_err_t remove_directory_recursive(const char *path)
     return err;
 }
 
+void app_registry_deinit(void)
+{
+    for (size_t i = 0; i < s_registry.entry_count; ++i)
+        free_entry(&s_registry.entries[i]);
+    free(s_registry.entries);
+    for (size_t i = 0; i < s_registry.root_count; ++i)
+        free(s_registry.roots[i]);
+    if (s_registry.lock)
+        vSemaphoreDelete(s_registry.lock);
+    memset(&s_registry, 0, sizeof(s_registry));
+}
+
 esp_err_t app_registry_init(void)
 {
     if (s_registry.initialized) {

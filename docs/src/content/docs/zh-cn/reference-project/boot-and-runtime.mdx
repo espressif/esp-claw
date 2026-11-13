@@ -22,7 +22,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 2. **初始化 Board Manager 与可选 Emote**
 
     调用 `esp_board_manager_init` 完成板级设备句柄装配。<br />
-    若启用 `CONFIG_APP_CLAW_ENABLE_EMOTE`，随后还会调用 `app_claw_ui_start` 启动表情显示组件，并将屏幕初始状态设为离线提示。
+    若启用 `CONFIG_APP_CLAW_SYSTEM_UI_ENABLE`，随后还会调用 `app_claw_ui_start` 启动表情显示组件，并将屏幕初始状态设为离线提示。
 
 3. **挂载 FATFS 文件系统**
 
@@ -42,70 +42,42 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 6. **启动 ESP-Claw Agent 子系统**
 
-    调用 `app_claw_start(s_claw_config, s_hw_registry)`，启用 ESP-Claw Agent 子系统。
+    配置格式为当前版本时调用 `app_claw_start(s_claw_config, s_hw_registry)`；旧配置保留并暂停应用，Web 配置仍可访问。
 
 </Steps>
 
-## `app_claw.c` Agent 装配程序
+## `app_claw.c` 应用装配
 
-<LinkToSource relativePath="components/common/app_claw/app_claw.c" /> 会初始化 ESP-Claw Agent 子系统，按顺序启动各子组件并设置参数，最终启动 Console REPL。
+<LinkToSource relativePath="components/common/app_claw/app_claw.c" /> 管理应用的原生服务、Lua runtime、Agent 和控制台。业务接口通过 Lua modules 注入；Rust 只注册四个固件 Lua 工具及其内部工具。
 
 <Steps>
-1. **初始化 Event Router 与 Capabilities**
+1. **校验配置并创建对象**
 
-    `claw_event_router_init` 载入 `<DATA>/router_rules/router_rules.json`；随后
-    `app_capabilities_init` 注册并启动启用的 C capabilities，包括仅供系统调用的 `agent` RPC adapter。
-    未匹配消息到 Agent、未匹配 Agent 输出到 channel 两个 fallback 均会启用。
-    Agent 输入为 `call_cap("agent", method + args)`；Session 输出以 `out_message` 事件返回。
+    校验服务开关与 LLM endpoint，解析 SYSTEM／DATA 路径。创建 runtime、MCP、Agent service、IM session/catalog、router、scheduler 和 IM gateway 对象。只有缺失的规则文件才使用 recovery 默认值；坏文件保留并报错。
 
-2. **初始化调度器**
+2. **注册 Lua 模块与数据目录**
 
-    调用 `cap_scheduler_init`，指定调度配置文件路径（`<DATA>/scheduler/schedules.json`）、检查频率（`tick_ms`）、最大条目数（`max_items`）、任务栈大小及优先级，并绑定发布接口（`claw_event_router_publish`）。调度器在此时初始化，但尚未启动。
+    将服务句柄与配置注入模块，设置 SYSTEM 内置库路径，启动 runtime。加载 C Skill 与 App 目录；DATA 中的用户文件与会话保持原位置。
 
-3. **准备 Rust 存储**
+3. **启动 Agent 与事件处理**
 
-    `app_claw` 解析 DATA 根目录下的 `agent/`，用于 Rust 持久化和 IM 目录。
-    会话记录、画像和长期记忆由 Rust runtime 管理。
+    Rust 配置借用 runtime 和可信路由解析器，初始化并启动 AgentSystem。随后启动 router、调度器、时间同步和启用的 IM 后端；长驻状态由原生对象拥有。
 
-4. **初始化 Skills 和 Apps**
+4. **启动控制台并开放应用入口**
 
-    初始化 C Skill 适配层，按优先级添加 DATA 和 SYSTEM 根目录，并显式重载 registry。为启动器初始化独立的 App registry。
-
-5. **初始化 Capabilities**
-
-    调用 `claw_cap_init`，随后依次初始化各 cap 模块并注册到 cap 组：
-
-    - **cap_files**：设置文件访问根目录（`<DATA>`）。
-    - **cap_lua**：设置 Lua 脚本根目录（`<DATA>/scripts/`）。
-    - **claw_im_gateway / cap_im_platform**：注册统一 IM 发送 API；若 IM 凭证非空，则写入 QQ / 飞书 / Telegram / 微信的 App ID、Secret 或 Token 等字段，并配置共享附件存盘目录（`<DATA>/inbox/`）与最大文件大小。平台 Group（`cap_im_qq`、`cap_im_feishu`、`cap_im_tg`、`cap_im_wechat`）负责连接生命周期，并把私有发送后端注册到 Gateway。
-    - **cap_http_request**：写入配置中的 `search_http_allowlist`，供受保护的外部 HTTP 请求使用。
-    - **cap_web_search**：设置搜索服务选择及 Bocha / Brave / Tavily 密钥。
-    - **cap_router_mgr**：注册 Event Router 的管理命令（`event_router`）。
-    - **cap_system**：注册系统信息能力组（时间、内存、CPU、Wi-Fi、IP，提供重启动作）。
-    - **cap_agent / cap_skill_manage / cap_app_manage / cap_llm_inspect**：注册 Rust 会话 RPC、Skill/App 包管理和图像推理。
-    - Rust 上下文 provider 负责记忆和 Skill 激活。
-    - Rust 上下文 provider 负责记忆和 Skill 激活。
-
-    <br />
-
-6. **配置统一 IM Gateway**
-
-    注册 `cap_im_gateway` 的统一 `send_message`、`send_image`、`send_file` API。各 IM 平台以 `qq`、`feishu`、`telegram`、`wechat`、`web` 等 channel 注册私有发送后端；Event Router 只调用统一 API，由 Gateway 按 `channel + chat_id` 选择后端。
-
-7. **初始化并启动 AgentSystem**
-
-    `claw_agent_init` 恢复 Rust runtime、会话、工具和持久化状态：
-    - C Capabilities 被映射为 Rust 工具组；
-    - 通过 `claw_agent_link_api` 绑定 LLM 设置，包括鉴权、超时、输出 token 字段、图像限制及 Responses 推理强度；
-    - `claw_agent_start` 启用工具和会话操作。
-
-    LLM 配置为空时，runtime 保持未绑定。之后更新配置无需重启即可生效；不完整或不支持的设置会返回错误。
-
-8. **启动 Event Router、调度器、时间同步、Console REPL 与启动事件**
-
-    调用 `claw_event_router_start` 开始处理入站事件，随后调用 `cap_scheduler_start` 启动调度器任务，再调用 `cap_system_time_sync_service_start` 启动 SNTP 时间同步服务（首次同步成功时会触发 `cap_scheduler_handle_time_sync` 对调度器进行时间校准），再调用 `app_claw_cli_start` 启动 Console REPL，最后发布 `startup` / `boot_completed` 触发事件通知系统启动完成，装配完毕。
+    注册直接调用原生服务的命令，启动独立的控制台任务，发布 startup 事件。完整启动成功后才开放 Web IM、微信登录、Lua Web 路由与 Launcher 的应用请求。
 
 </Steps>
+
+## 启动失败与关闭
+
+应用启动失败会执行 `app_claw_stop(15000)`，保留配置 HTTP 服务。旧配置格式会先暂停应用启动；两种情况都不会通过 capability 适配回退运行。`/api/status` 的 `runtime_ready` 表示应用是否完整就绪。
+
+关闭先拒绝新 HTTP／Launcher 请求并等待在途请求离开，再停止 UI、时间同步、调度与 IM／MCP 输入、router 和 Agent 会话流。Rust Agent 释放工具后，Lua runtime 取消并排空任务，随后删除服务对象和注册表缓存；不删除会话、记忆、规则或用户文件。
+
+关闭使用一个总等待期限。SDK 操作仍在清理或任务尚未退出时，调用方收到超时；尚在执行的清理任务和未释放对象继续由应用持有，可再次调用 `app_claw_stop` 等待或重试。控制台读取和运行中的命令使用协作停止，不从外部强杀任务。应用关闭后本次启动不再重建运行时，修改设置后重启设备。
+
+实现：<LinkToSource relativePath="components/common/app_claw/app_lifecycle.c" /> 管理请求计数与清理任务；<LinkToSource relativePath="components/common/app_claw/app_console.c" /> 管理控制台初始化、任务与终端资源。
 
 ## 文件系统
 

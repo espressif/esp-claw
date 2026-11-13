@@ -250,7 +250,7 @@ esp_err_t http_server_register_webim_session_routes(httpd_handle_t server)
         {.uri = SESSION_URI "/*", .method = HTTP_DELETE, .handler = session_handler},
     };
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
-        esp_err_t err = httpd_register_uri_handler(server, &routes[i]);
+        esp_err_t err = http_server_register_runtime_route(server, &routes[i]);
         if (err != ESP_OK) return err;
     }
     return ESP_OK;

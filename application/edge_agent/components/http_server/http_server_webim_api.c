@@ -6,6 +6,7 @@
 #include "app_im_gateway.h"
 #include "app_im_session.h"
 #include "http_server_priv.h"
+#include "app_claw.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -79,7 +80,10 @@ void http_server_webim_ws_fd_remove(int fd)
 
 void http_server_webim_stop(void)
 {
-    claw_im_catalog_set_change_callback(app_im_catalog_get(), NULL, NULL);
+    if (app_claw_acquire()) {
+        claw_im_catalog_set_change_callback(app_im_catalog_get(), NULL, NULL);
+        app_claw_release();
+    }
     http_server_ctx_t *ctx = http_server_ctx();
     if (!ctx->webim_lock) return;
     xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);
@@ -90,8 +94,11 @@ void http_server_webim_stop(void)
 
 esp_err_t http_server_webim_bind_im(void)
 {
+    if (!app_claw_acquire()) return ESP_ERR_INVALID_STATE;
     claw_im_catalog_set_change_callback(app_im_catalog_get(), catalog_changed, NULL);
-    return claw_im_local_register_cb(app_im_local_get(), outbound, NULL);
+    esp_err_t err = claw_im_local_register_cb(app_im_local_get(), outbound, NULL);
+    app_claw_release();
+    return err;
 }
 
 static esp_err_t status_handler(httpd_req_t *req)
@@ -157,7 +164,7 @@ esp_err_t http_server_register_webim_routes(httpd_handle_t server)
         {.uri = "/ws/webim", .method = HTTP_GET, .handler = ws_handler, .is_websocket = true},
     };
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
-        esp_err_t err = httpd_register_uri_handler(server, &routes[i]);
+        esp_err_t err = http_server_register_runtime_route(server, &routes[i]);
         if (err != ESP_OK) return err;
     }
     return ESP_OK;

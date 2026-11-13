@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #pragma once
+#include <stdint.h>
 
 #include <stdbool.h>
 
@@ -16,6 +17,8 @@ extern "C" {
 
 esp_err_t system_ui_start(const system_ui_config_t *config);
 void system_ui_stop(void);
+// Cooperative application shutdown; timeout retains the task and view.
+esp_err_t system_ui_quiesce(uint32_t timeout_ms);
 bool system_ui_is_started(void);
 
 esp_err_t system_ui_show_home(void);

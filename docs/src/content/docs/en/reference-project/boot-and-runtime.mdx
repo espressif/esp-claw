@@ -22,7 +22,7 @@ This walkthrough uses sample app `application/edge_agent`, covering entry <LinkT
 2. **Init Board Manager and optional Emote**
 
     Call `esp_board_manager_init` to assemble board-level device handles.<br />
-    If `CONFIG_APP_CLAW_ENABLE_EMOTE` is enabled, `app_claw_ui_start` is also invoked afterward to start the emote-display component and set the screen to an offline hint state.
+    If `CONFIG_APP_CLAW_SYSTEM_UI_ENABLE` is enabled, `app_claw_ui_start` is also invoked afterward to start the emote-display component and set the screen to an offline hint state.
 
 3. **Mount FATFS**
 
@@ -42,70 +42,42 @@ This walkthrough uses sample app `application/edge_agent`, covering entry <LinkT
 
 6. **Start ESP-Claw Agent stack**
 
-    Call `app_claw_start(s_claw_config, s_hw_registry)` to bring up the Agent subsystems.
+    Call `app_claw_start(s_claw_config, s_hw_registry)` for the current configuration format; preserve legacy settings and pause the application while keeping Web settings available.
 
 </Steps>
 
-## `app_claw.c` Agent wiring
+## `app_claw.c` Application Wiring
 
-<LinkToSource relativePath="components/common/app_claw/app_claw.c" /> initializes the Agent stack in order, then launches the Console REPL.
+<LinkToSource relativePath="components/common/app_claw/app_claw.c" /> manages native services, the Lua runtime, Agent and console. Business APIs are injected through Lua modules; Rust registers four firmware Lua tools plus its internal tools.
 
 <Steps>
-1. **Init Event Router and capabilities**
+1. **Validate Settings and Create Objects**
 
-    `claw_event_router_init` loads `<DATA>/router_rules/router_rules.json`; `app_capabilities_init`
-    then registers and starts the enabled C capabilities, including the system-only `agent` RPC adapter.
-    Both unmatched-message-to-Agent and unmatched-Agent-output-to-channel fallbacks are enabled.
-    Agent input is `call_cap("agent", method + args)`; Session output returns as `out_message` events.
+    Validate service switches and the LLM endpoint, then resolve SYSTEM/DATA paths. Create runtime, MCP, Agent service, IM session/catalog, router, scheduler and IM gateway objects. Only missing rule files use recovery defaults; invalid files are retained and reported.
 
-2. **Init scheduler**
+2. **Register Lua Modules and Data Directories**
 
-    `cap_scheduler_init` sets the schedule file path (`<DATA>/scheduler/schedules.json`), check interval (`tick_ms`), max items, task stack size and priority, and binds publishing (`claw_event_router_publish`). The scheduler initializes here but does not start yet.
+    Inject service handles and settings, configure SYSTEM library paths and start the runtime. Load C Skill and App directories; user files and sessions retain their DATA locations.
 
-3. **Prepare Rust storage**
+3. **Start Agent and Event Processing**
 
-    `app_claw` resolves the DATA root's `agent/` directory for Rust persistence and the IM catalog.
-    Transcript, profile, and long-term memory are owned by the Rust runtime.
+    Rust configuration borrows the runtime and trusted route resolver to initialize and start AgentSystem. Start the router, scheduler, time synchronization and enabled IM backends; native objects own persistent state.
 
-4. **Initialize Skills and Apps**
+4. **Start the Console and Open Application Ingress**
 
-    Initialize the C Skill adapter, add DATA and SYSTEM roots in priority order, and explicitly reload the registry. Initialize the independent App registry for the launcher.
-
-5. **Init capabilities**
-
-    `claw_cap_init`, then each cap module registers into groups:
-
-    - **cap_files**: file root `<DATA>`.
-    - **cap_lua**: Lua root `<DATA>/scripts/`.
-    - **claw_im_gateway / cap_im_platform**: register the unified IM send APIs; when IM credentials exist, apply QQ / Feishu / Telegram / WeChat App ID, Secret, or Token fields, then configure the shared inbox path (`<DATA>/inbox/`) plus max attachment size. Platform groups (`cap_im_qq`, `cap_im_feishu`, `cap_im_tg`, `cap_im_wechat`) own connection lifecycle and register private send backends with the Gateway.
-    - **cap_http_request**: store the configured `search_http_allowlist` for guarded outbound HTTP requests.
-    - **cap_web_search**: set the selected provider and Bocha / Brave / Tavily keys.
-    - **cap_router_mgr**: register Event Router console commands (`event_router`).
-    - **cap_system**: register the system information capability group (time, memory, CPU, Wi-Fi, IP, and restart action).
-    - **cap_agent / cap_skill_manage / cap_app_manage / cap_llm_inspect**: register Rust session RPC, Skill/App package management, and image inspection.
-    - Rust context providers own memory and Skill activation.
-    - `claw_cap_set_llm_visible_groups` selects the C tools available to Rust; `claw_cap_start_all` starts the registered groups.
-
-    <br />
-
-6. **Configure the unified IM Gateway**
-
-    Register the `cap_im_gateway` APIs `send_message`, `send_image`, and `send_file`. Each IM platform privately registers a backend for channels such as `qq`, `feishu`, `telegram`, `wechat`, and `web`; Event Router only calls the unified API, and the Gateway selects a backend using `channel + chat_id`.
-
-7. **Initialize and start AgentSystem**
-
-    `claw_agent_init` restores the Rust runtime, sessions, tools, and persistence:
-    - C capabilities are projected into Rust tool groups;
-    - configured LLM settings are linked through `claw_agent_link_api`, including authentication, timeout, output-token field, image limits, and Responses reasoning effort;
-    - `claw_agent_start` enables tools and session operations.
-
-    An empty LLM configuration leaves the runtime unbound. A later configuration update takes effect without rebooting; partial or unsupported settings return an error.
-
-8. **Start Event Router, scheduler, time sync, Console REPL, and startup events**
-
-    `claw_event_router_start` begins processing inbound events, then `cap_scheduler_start` starts the scheduler task, then `cap_system_time_sync_service_start` starts SNTP (first successful sync triggers `cap_scheduler_handle_time_sync` to rebase the scheduler), then `app_claw_cli_start` opens the Console REPL, and finally `startup` / `boot_completed` trigger events are published to notify the system that boot is complete.
+    Register commands that call native services, start an independent console task and publish the startup event. Web IM, WeChat login, Lua Web routes and Launcher requests are admitted only after complete startup succeeds.
 
 </Steps>
+
+## Startup Failure and Shutdown
+
+Failed application startup invokes `app_claw_stop(15000)` and retains the settings HTTP service. Legacy configuration formats pause before application startup; neither path falls back to capability adapters. `runtime_ready` in `/api/status` indicates complete application readiness.
+
+Shutdown rejects new HTTP/Launcher requests and waits for existing requests, then stops the UI, time synchronization, scheduling, IM/MCP ingress, router and Agent streams. After Rust releases its tools, Lua cancels and drains jobs before services and registry caches are deleted; sessions, memory, rules and user files are preserved.
+
+Shutdown uses one overall wait deadline. When SDK cleanup or a task is still in progress, callers receive a timeout; the application retains any active cleanup worker and unreleased objects. Call `app_claw_stop` again to wait or retry. Console reads and active commands stop cooperatively without externally killing tasks. Runtime shutdown is terminal for this boot; restart the device after changing settings.
+
+Implementation: <LinkToSource relativePath="components/common/app_claw/app_lifecycle.c" /> owns admission counts and cleanup work; <LinkToSource relativePath="components/common/app_claw/app_console.c" /> owns console initialization, its task and terminal resources.
 
 ## Filesystem layout
 

@@ -5,6 +5,7 @@
  */
 #include "http_server_priv.h"
 #include "esp_random.h"
+#include "app_claw.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -17,6 +18,31 @@
 static const char *TAG = "http_server";
 
 static http_server_ctx_t s_ctx;
+
+static esp_err_t runtime_handler(httpd_req_t *req)
+{
+    const httpd_uri_t *route = req->user_ctx;
+    if (!app_claw_acquire()) {
+        esp_err_t err = httpd_resp_set_status(req, "503 Service Unavailable");
+        return err == ESP_OK ? httpd_resp_sendstr(req, "Application runtime unavailable") : err;
+    }
+    void *saved = req->user_ctx;
+    req->user_ctx = route->user_ctx;
+    esp_err_t err = route->handler(req);
+    req->user_ctx = saved;
+    app_claw_release();
+    return err;
+}
+esp_err_t http_server_register_runtime_route(httpd_handle_t server, const httpd_uri_t *route)
+{
+    // route must be a static descriptor: the SDK stores this borrowed context.
+    if (!route || !route->handler)
+        return ESP_ERR_INVALID_ARG;
+    httpd_uri_t guarded = *route;
+    guarded.handler = runtime_handler;
+    guarded.user_ctx = (void *)route;
+    return httpd_register_uri_handler(server, &guarded);
+}
 
 http_server_ctx_t *http_server_ctx(void)
 {
@@ -54,7 +80,8 @@ esp_err_t http_server_init(const http_server_config_t *config)
     strlcpy(s_ctx.storage_base_path, config->storage_base_path, sizeof(s_ctx.storage_base_path));
     s_ctx.services = config->services;
     // Identify this server lifetime without persisting state in NVS.
-    snprintf(s_ctx.boot_id, sizeof(s_ctx.boot_id), "%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
+    snprintf(s_ctx.boot_id, sizeof(s_ctx.boot_id), "%08lx%08lx", (unsigned long)esp_random(),
+             (unsigned long)esp_random());
     return ESP_OK;
 }
 
@@ -92,7 +119,8 @@ esp_err_t http_server_start(void)
 
     ESP_RETURN_ON_ERROR(httpd_start(&s_ctx.server, &config), TAG, "Failed to start HTTP server");
     ESP_RETURN_ON_ERROR(http_server_register_assets_routes(s_ctx.server), TAG, "Failed to register assets routes");
-    ESP_RETURN_ON_ERROR(http_server_register_lua_modules_routes(s_ctx.server), TAG, "Failed to register Lua module routes");
+    ESP_RETURN_ON_ERROR(http_server_register_lua_modules_routes(s_ctx.server), TAG,
+                        "Failed to register Lua module routes");
     ESP_RETURN_ON_ERROR(http_server_register_config_routes(s_ctx.server), TAG, "Failed to register config routes");
     ESP_RETURN_ON_ERROR(http_server_register_status_routes(s_ctx.server), TAG, "Failed to register status routes");
     ESP_RETURN_ON_ERROR(http_server_register_files_routes(s_ctx.server), TAG, "Failed to register files routes");
@@ -101,7 +129,8 @@ esp_err_t http_server_start(void)
 #endif
     ESP_RETURN_ON_ERROR(http_server_register_wechat_routes(s_ctx.server), TAG, "Failed to register WeChat routes");
     ESP_RETURN_ON_ERROR(http_server_register_webim_routes(s_ctx.server), TAG, "Failed to register Web IM routes");
-    ESP_RETURN_ON_ERROR(http_server_register_webim_session_routes(s_ctx.server), TAG, "Failed to register session routes");
+    ESP_RETURN_ON_ERROR(http_server_register_webim_session_routes(s_ctx.server), TAG,
+                        "Failed to register session routes");
     ESP_RETURN_ON_ERROR(httpd_register_err_handler(s_ctx.server, HTTPD_404_NOT_FOUND, http_server_captive_404_handler),
                         TAG, "Failed to register captive 404 handler");
 
