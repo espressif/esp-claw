@@ -8,13 +8,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "claw_agent.h"
+#include "claw_agent_service.h"
 #include "claw_im_catalog.h"
 #include "esp_err.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+esp_err_t claw_im_session_set_agent_service(claw_agent_service_handle_t service);
+claw_agent_service_handle_t claw_im_session_get_agent_service(void);
 
 /* Application-owned catalog, bound before starting any IM ingress. */
 esp_err_t claw_im_session_set_catalog(claw_im_catalog_handle_t catalog);
@@ -28,7 +31,7 @@ typedef struct {
 /* IM ingress helper: resolve channel+chat to the global AgentSystem ids, wrap
  * ordinary Agent input as
  * <message channel="..." chat_id="...">...</message>, then publish it.
- * /session remains an unwrapped control message parsed by cap_agent and
+ * /session remains an unwrapped control message parsed by the IM command layer and
  * therefore does not create an implicit session. */
 esp_err_t claw_im_session_publish_message(
     const char *source_cap,
@@ -56,8 +59,7 @@ esp_err_t claw_im_session_select(const char *channel,
                                  uint32_t session_id);
 
 /* True only for sessions referenced by an IM chat cursor or pending IM input
- * request. cap_agent uses this to avoid taking over streams opened by another
- * C API consumer. */
+ * request. This reflects IM bindings, not ownership of a Rust event stream. */
 bool claw_im_session_is_managed(uint32_t session_id);
 
 esp_err_t claw_im_session_mark_open(uint32_t session_id);

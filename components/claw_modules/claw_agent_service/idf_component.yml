@@ -1,0 +1,5 @@
+dependencies:
+  agent-framework:
+    path: ../../../agent-framework
+  claw_utils:
+    path: ../claw_utils

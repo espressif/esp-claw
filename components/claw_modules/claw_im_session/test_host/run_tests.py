@@ -29,7 +29,7 @@ static inline uint32_t esp_random(void) { static uint32_t next; return ++next; }
 ''')
     binary = temp / 'test_catalog'
     includes = [temp, STUBS, CJSON, MODULES/'claw_im_session/include',
-                MODULES/'claw_cap/include', MODULES/'claw_utils/include',
+                MODULES/'claw_agent_service/include', MODULES/'claw_utils/include',
                 REPO/'agent-framework/crates/claw-cabi/include']
     command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-g', '-Wall',
                '-Wno-unused-parameter', '-fsanitize=address,undefined',

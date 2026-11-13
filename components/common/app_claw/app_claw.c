@@ -25,6 +25,7 @@
 #include "app_mcp.h"
 #include "app_time_sync.h"
 #include "claw_agent.h"
+#include "app_agent_service.h"
 #include "claw_im_gateway.h"
 #include "claw_im_session.h"
 #include "claw_im_catalog.h"
@@ -588,6 +589,8 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
                         TAG,
                         "Failed to configure IM Gateway ingress");
 #endif
+    ESP_RETURN_ON_ERROR(app_agent_service_create(), TAG, "Create Agent session service");
+    ESP_RETURN_ON_ERROR(claw_im_session_set_agent_service(app_agent_service_get()), TAG, "Bind IM Agent service");
     ESP_RETURN_ON_ERROR(app_capabilities_init(config, &paths), TAG, "Failed to init capabilities");
 
     ESP_RETURN_ON_ERROR(claw_skill_init(&(claw_skill_config_t) {

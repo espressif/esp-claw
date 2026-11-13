@@ -1,4 +1,6 @@
 dependencies:
+  claw_agent_service:
+    path: ../../claw_modules/claw_agent_service
   claw_im_session:
     path: ../../claw_modules/claw_im_session
   agent-framework:

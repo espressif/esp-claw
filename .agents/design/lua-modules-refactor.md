@@ -556,6 +556,10 @@ idf.py build
 - 第十一批（P2 的 CLI）：删除 cap_cli，cli module 使用宿主显式注册的命令白名单，独立解析参数；回调接收专用 FILE 输出流，不修改进程 stdout。每次调用独占命令执行锁，输出限长、二进制编码、非零退出和取消均返回结构化结果；默认仅注册 version/memory 只读命令。交互式 UART CLI 保持独立。
 - 第十一批验证：真实 Lua/runtime/stdio 的 ASan/UBSan 通过，覆盖引号和参数数量、白名单拒绝、字节输出、UTF-8 截断、限长、重入 busy、超时取消、元数据 OOM 后锁释放；启用 MCP client/server 与 CLI 的 S3 固件构建通过。
 
+- 第十二批（P3 的 Agent 服务）：新增 claw_agent_service 和 agent.session Lua 接口；服务拥有会话授权记录、每次接受输入的回复路由 FIFO 和有界输出聚合。使用一个公平轮询 worker（每个 stream 每轮最多 8 个事件），替代每个 Session 一个 8 KiB 任务；service 不依赖 IM、router 或 Lua。应用事件桥同步维护 IM pending 状态，并通过不等待队列空位的发布入口输出事件。32 位大 ID 和 usage 计数保留十进制精度；模型/MCP 只可操作同 source/principal/parent-session 下本次进程内创建的会话，拒绝模型控制当前执行会话。
+- 第十二批迁移：IM ingress 和 web catalog 删除 Agent JSON RPC，改用直接原生 API；/session 命令解析移入 IM 组件。旧 cap_agent 仅保留 Router 旧规则所需的临时 RPC 转换，原事件泵实现已删除；IM 全局绑定改为对象及临时 RPC 的最终删除继续在后续批次处理。
+- 第十二批验证：真实 Lua/runtime/Agent service/应用桥 + Rust FFI/IM/router doubles 的 ASan/UBSan 通过，覆盖 FIFO 路由与提交失败、外部 stream 拒绝接管、后台回复不使用后续排队目标、完整输出与超限、响应发布竞态、回调重入、MCP/模型隔离、32 位 ID、VM 退出后继续执行、接收分配失败关闭排空、停止超时与重试。现有 catalog 持久化/分页/失败写入测试通过；启用 MCP 的 S3 固件构建通过。没有宣称真实 LLM/设备端会话执行已验证。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：
@@ -569,7 +573,8 @@ idf.py build
 - [thread 同步对象和限额](../../components/lua_modules/lua_module_thread/src/thread_sync.c)
 - [Rust C capability 工具适配](../../agent-framework/crates/claw-cabi/src/tool.rs)
 - [Agent C 会话接口](../../agent-framework/crates/claw-cabi/include/claw_agent.h)
-- [Agent 事件与会话协议](../../components/claw_capabilities/cap_agent/EVENT_ROUTER.md)
+- [Agent 原生会话服务](../../components/claw_modules/claw_agent_service/README.md)
+- [Agent Lua 接口](../../components/lua_modules/lua_module_agent/README.md)
 - [IM session 反向 RPC](../../components/claw_modules/claw_im_session/src/claw_im_session.c)
 - [Router 规则/动作结构](../../components/claw_modules/claw_event_router/include/claw_event_router.h)
 - [Lua module 规范](../spec/lua-module-spec.md)

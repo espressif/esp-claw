@@ -2,12 +2,13 @@ idf_component_register(
     SRCS
         "src/claw_im_session.c"
         "src/claw_im_catalog.c"
+        "src/claw_im_session_command.c"
     INCLUDE_DIRS
         "include"
     REQUIRES
         claw_utils
         esp_hw_support
-        claw_cap
+        claw_agent_service
         claw_event_router
         freertos
         agent-framework

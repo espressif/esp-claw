@@ -5,18 +5,15 @@
  */
 #pragma once
 
-#include "esp_err.h"
+#include "claw_agent_service.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Register the system-only `agent` RPC capability. Requests use the strict
- * {"method":"...","args":{...}} envelope; Session/request IDs may come from
- * args or claw_cap_call_context_t. Opened Session streams are translated to
- * Event Router events by cap_agent. AgentSystem lifecycle remains
- * application-owned and must be initialized and started separately. */
-esp_err_t cap_agent_register_group(void);
+/* Temporary old-router RPC bridge. Borrows the application-owned service.
+ * Remove with the router action migration; add no new RPC callers. */
+esp_err_t cap_agent_register_group(claw_agent_service_handle_t service);
 
 #ifdef __cplusplus
 }

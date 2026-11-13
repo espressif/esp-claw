@@ -15,6 +15,8 @@ extern "C" {
 typedef esp_err_t (*claw_event_publish_fn)(const claw_event_t *event);
 
 esp_err_t claw_event_router_publish(const claw_event_t *event);
+// Nonblocking queue admission for shared stream consumers. Full queue returns timeout.
+esp_err_t claw_event_router_try_publish(const claw_event_t *event);
 esp_err_t claw_event_router_publish_message(const char *source_cap,
                                             const char *channel,
                                             const char *chat_id,

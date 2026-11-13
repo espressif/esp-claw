@@ -42,20 +42,21 @@ esp_err_t claw_agent_session_read_history(uint32_t id,size_t before,size_t limit
     snprintf(out,size,"{\"messages\":[],\"total\":0,\"run_state\":\"idle\"}");
     return ESP_OK;
 }
-esp_err_t claw_cap_call(const char *name,const char *input,const claw_cap_call_context_t *ctx,char *out,size_t size)
+claw_agent_service_handle_t claw_im_session_get_agent_service(void) { return (void *)1; }
+esp_err_t claw_agent_service_session_open(claw_agent_service_handle_t h, const claw_execution_context_t *ctx, uint32_t id)
 {
-    assert(!strcmp(name,"agent"));
-    assert(ctx->session_id && strtoul(ctx->session_id,NULL,10) > 0);
-    assert(!strcmp(ctx->correlation_id,"client-id"));
-    cJSON *request = cJSON_Parse(input);
-    assert(request);
-    const char *method = str(request,"method");
-    esp_err_t err = ESP_OK;
-    if (!strcmp(method,"session.open")) err = ESP_ERR_INVALID_STATE; /* Already attached. */
-    else { assert(!strcmp(method,"session.submit")); submits++; if(fail_submit) err=ESP_FAIL; }
-    cJSON_Delete(request);
-    snprintf(out,size,"{}"); return err;
+    assert(h && id && !strcmp(ctx->correlation_id, "client-id")); return ESP_OK;
 }
+esp_err_t claw_agent_service_session_submit(claw_agent_service_handle_t h, const claw_execution_context_t *ctx, uint32_t id, const char *text)
+{
+    assert(h && id && !strcmp(ctx->correlation_id, "client-id")); submits++; return fail_submit ? ESP_FAIL : ESP_OK;
+}
+esp_err_t claw_agent_service_session_create(claw_agent_service_handle_t h, const claw_execution_context_t *ctx, claw_agent_session_persistence_t p, uint32_t *out)
+{ return claw_agent_session_create(p,out); }
+esp_err_t claw_agent_service_session_list(claw_agent_service_handle_t h, const claw_execution_context_t *ctx, uint32_t *ids, size_t capacity, size_t *count)
+{ return claw_agent_session_list(ids,capacity,count); }
+esp_err_t claw_agent_service_session_delete(claw_agent_service_handle_t h, const claw_execution_context_t *ctx, uint32_t id)
+{ return claw_agent_session_delete(id); }
 
 static void restart(void)
 {
@@ -103,6 +104,6 @@ int main(int argc,char **argv)
     cJSON_Delete(page);
     claw_im_catalog_delete(catalog);
     free(first);free(second);
-    puts("PASS: IM catalog persistence, pagination, Rust RPC, history growth, deletion and write failures");
+    puts("PASS: IM catalog persistence, pagination, native Agent service, history growth, deletion and write failures");
     return 0;
 }

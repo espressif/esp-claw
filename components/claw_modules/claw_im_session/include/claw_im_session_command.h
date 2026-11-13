@@ -8,18 +8,18 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "claw_cap.h"
+#include "claw_agent_service.h"
 #include "esp_err.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-bool cap_agent_session_command_matches(const char *message);
+bool claw_im_session_command_matches(const char *message);
 
-esp_err_t cap_agent_session_command_execute_message(
+esp_err_t claw_im_session_command_execute_message(
+    claw_agent_service_handle_t service, const claw_execution_context_t *ctx,
     const char *message,
-    const claw_cap_call_context_t *ctx,
     char *output,
     size_t output_size);
 

@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "cap_agent.h"
+#include "app_agent_service.h"
 #if CONFIG_APP_CLAW_CAP_IM_FEISHU
 #include "cap_im_feishu.h"
 #endif
@@ -569,7 +570,7 @@ esp_err_t app_capabilities_init(const app_claw_config_t *config,
     }
 
     ESP_RETURN_ON_ERROR(claw_cap_init(), TAG, "Failed to init claw_cap");
-    ESP_GOTO_ON_ERROR(cap_agent_register_group(),
+    ESP_GOTO_ON_ERROR(cap_agent_register_group(app_agent_service_get()),
                       cleanup, TAG, "Failed to register agent capability");
     ESP_GOTO_ON_ERROR(claw_im_gateway_register_group(),
                       cleanup, TAG, "Failed to register IM Gateway capability");

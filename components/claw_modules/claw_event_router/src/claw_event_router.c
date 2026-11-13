@@ -2488,27 +2488,35 @@ esp_err_t claw_event_router_purge_queue(const char *event_type_filter,
     return ESP_OK;
 }
 
-esp_err_t claw_event_router_publish(const claw_event_t *event)
+static esp_err_t publish_with_wait(const claw_event_t *event, TickType_t wait)
 {
-    claw_event_t cloned = {0};
-    esp_err_t err;
-
     if (!s_runtime || !s_runtime->initialized || !event || !event->source_cap[0] || !event->event_type[0]) {
         return ESP_ERR_INVALID_ARG;
     }
-
-    err = claw_event_clone(event, &cloned);
-    if (err != ESP_OK) {
-        return err;
+    claw_event_t *cloned = calloc(1, sizeof(*cloned));
+    if (!cloned) return ESP_ERR_NO_MEM;
+    esp_err_t err = claw_event_clone(event, cloned);
+    if (err == ESP_OK) {
+        pending_track(cloned);
+        if (xQueueSend(s_runtime->event_queue, cloned, wait) != pdTRUE) {
+            (void)pending_take_for_event_id(cloned->event_id);
+            claw_event_free(cloned);
+            err = ESP_ERR_TIMEOUT;
+        }
     }
-    pending_track(&cloned);
-    if (xQueueSend(s_runtime->event_queue, &cloned, pdMS_TO_TICKS(1000)) != pdTRUE) {
-        (void)pending_take_for_event_id(cloned.event_id);
-        claw_event_free(&cloned);
-        return ESP_ERR_TIMEOUT;
-    }
+    // A successful queue copy owns the cloned text/payload.
+    free(cloned);
+    return err;
+}
 
-    return ESP_OK;
+esp_err_t claw_event_router_publish(const claw_event_t *event)
+{
+    return publish_with_wait(event, pdMS_TO_TICKS(1000));
+}
+
+esp_err_t claw_event_router_try_publish(const claw_event_t *event)
+{
+    return publish_with_wait(event, 0);
 }
 
 static esp_err_t claw_event_router_publish_message_internal(

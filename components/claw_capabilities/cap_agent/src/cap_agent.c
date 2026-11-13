@@ -13,8 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cap_agent_event.h"
-#include "cap_agent_session_command.h"
+#include "claw_agent_service.h"
+#include "claw_im_session_command.h"
 #include "cJSON.h"
 #include "claw_agent.h"
 #include "claw_cap.h"
@@ -22,7 +22,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 
-static const char *TAG = "cap_agent";
+static claw_agent_service_handle_t s_service; // Borrowed during this migration batch.
 
 #define CAP_AGENT_CAP_ID       "agent"
 #define CAP_AGENT_LIST_RETRIES 3
@@ -431,302 +431,48 @@ static void cap_agent_write_error(char *output,
     }
 }
 
-static void cap_agent_route_from_context(const claw_cap_call_context_t *ctx,
-                                         cap_agent_event_route_t *out)
+static esp_err_t cap_agent_execute_rpc(const cap_agent_rpc_request_t *r,
+    const claw_cap_call_context_t *old, char *output, size_t output_size)
 {
-    memset(out, 0, sizeof(*out));
-    if (!ctx) {
-        return;
+    if (!old || (old->caller != CLAW_CAP_CALLER_SYSTEM && old->caller != CLAW_CAP_CALLER_CONSOLE)) return ESP_ERR_NOT_ALLOWED;
+    const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_SERVICE, .principal = "legacy-router",
+        .channel = old->target_channel && old->target_channel[0] ? old->target_channel : old->channel,
+        .chat_id = old->target_chat_id && old->target_chat_id[0] ? old->target_chat_id : old->chat_id,
+        .correlation_id = old->correlation_id};
+    if (r->method == CAP_AGENT_RPC_SESSION_COMMAND)
+        return claw_im_session_command_execute_message(s_service, &ctx, r->text, output, output_size);
+    uint32_t id = r->session_id;
+    esp_err_t err = ESP_ERR_INVALID_ARG;
+    switch (r->method) {
+    case CAP_AGENT_RPC_SESSION_CREATE: err = claw_agent_service_session_create(s_service, &ctx, r->persistence, &id); break;
+    case CAP_AGENT_RPC_SESSION_OPEN: err = claw_agent_service_session_open(s_service, &ctx, id); break;
+    case CAP_AGENT_RPC_SESSION_LIST: err = ESP_OK; break;
+    case CAP_AGENT_RPC_SESSION_SUBMIT: err = claw_agent_service_session_submit(s_service, &ctx, id, r->text); break;
+    case CAP_AGENT_RPC_SESSION_INPUT: err = claw_agent_service_session_input(s_service, &ctx, id, r->request_id, r->text); break;
+    case CAP_AGENT_RPC_SESSION_RESPOND: err = claw_agent_service_session_respond(s_service, &ctx, id, r->request_id, r->text); break;
+    case CAP_AGENT_RPC_SESSION_INTERRUPT: err = claw_agent_service_session_interrupt(s_service, &ctx, id); break;
+    case CAP_AGENT_RPC_SESSION_CANCEL: err = claw_agent_service_session_cancel(s_service, &ctx, id); break;
+    case CAP_AGENT_RPC_SESSION_CLOSE: err = claw_agent_service_session_close(s_service, &ctx, id); break;
+    case CAP_AGENT_RPC_SESSION_DELETE: err = claw_agent_service_session_delete(s_service, &ctx, id); break;
+    default: break;
     }
-    out->channel = !cap_agent_str_empty(ctx->target_channel) ?
-                   ctx->target_channel : ctx->channel;
-    out->chat_id = !cap_agent_str_empty(ctx->target_chat_id) ?
-                   ctx->target_chat_id : ctx->chat_id;
-    out->correlation_id = ctx->correlation_id;
-}
-
-static void cap_agent_drain_unattached_close(uint32_t session_id)
-{
-    for (size_t attempt = 0; attempt < 8; attempt++) {
-        claw_agent_event_t event = {0};
-        esp_err_t err = claw_agent_session_receive(session_id, &event, 250);
-
-        if (err == ESP_ERR_TIMEOUT) {
-            continue;
+    if (err != ESP_OK) return err;
+    cJSON *root = cap_agent_result_root(r->method_name), *result = cap_agent_result_object(root);
+    if (!root || !result) { cJSON_Delete(root); return ESP_ERR_NO_MEM; }
+    if (r->method == CAP_AGENT_RPC_SESSION_LIST) {
+        uint32_t *ids = calloc(512, sizeof(*ids));
+        size_t count = 0;
+        err = ids ? claw_agent_service_session_list(s_service, &ctx, ids, 512, &count) : ESP_ERR_NO_MEM;
+        cJSON *list = err == ESP_OK ? cJSON_AddArrayToObject(result, "sessions") : NULL;
+        if (err == ESP_OK && !list) err = ESP_ERR_NO_MEM;
+        for (size_t i = 0; err == ESP_OK && i < count; ++i) {
+            cJSON *item = cJSON_CreateNumber(ids[i]);
+            if (!item) err = ESP_ERR_NO_MEM; else cJSON_AddItemToArray(list, item);
         }
-        if (err != ESP_OK) {
-            return;
-        }
-        bool closed = event.kind == CLAW_AGENT_EVENT_KIND_CLOSED;
-
-        claw_agent_event_free(&event);
-        if (closed) {
-            return;
-        }
-    }
-}
-
-static esp_err_t cap_agent_execute_create(const cap_agent_rpc_request_t *request,
-                                          char *output,
-                                          size_t output_size)
-{
-    cJSON *root;
-    cJSON *result;
-    uint32_t session_id;
-    esp_err_t err = claw_agent_session_create(request->persistence, &session_id);
-
-    if (err != ESP_OK) {
-        return err;
-    }
-    root = cap_agent_result_root(request->method_name);
-    result = cap_agent_result_object(root);
-    if (!root || !result ||
-            !cJSON_AddNumberToObject(result,
-                                    "session_id",
-                                    (double)session_id)) {
-        cJSON_Delete(root);
-        return ESP_ERR_NO_MEM;
-    }
+        free(ids);
+    } else if (!cJSON_AddNumberToObject(result, "session_id", id) || !cJSON_AddBoolToObject(result, "accepted", true)) err = ESP_ERR_NO_MEM;
+    if (err != ESP_OK) { cJSON_Delete(root); return err; }
     return cap_agent_write_json(root, output, output_size);
-}
-
-static esp_err_t cap_agent_execute_list(const cap_agent_rpc_request_t *request,
-                                        char *output,
-                                        size_t output_size)
-{
-    uint32_t *session_ids = NULL;
-    size_t count = 0;
-    cJSON *root;
-    cJSON *result;
-    cJSON *sessions;
-    esp_err_t err = ESP_ERR_INVALID_SIZE;
-
-    for (size_t attempt = 0; attempt < CAP_AGENT_LIST_RETRIES; attempt++) {
-        err = claw_agent_session_list(NULL, 0, &count);
-        if (err != ESP_OK && err != ESP_ERR_INVALID_SIZE) {
-            return err;
-        }
-        if (count == 0) {
-            err = ESP_OK;
-            break;
-        }
-        if (count > SIZE_MAX / sizeof(*session_ids)) {
-            return ESP_ERR_INVALID_SIZE;
-        }
-        session_ids = calloc(count, sizeof(*session_ids));
-        if (!session_ids) {
-            return ESP_ERR_NO_MEM;
-        }
-        err = claw_agent_session_list(session_ids, count, &count);
-        if (err != ESP_ERR_INVALID_SIZE) {
-            break;
-        }
-        free(session_ids);
-        session_ids = NULL;
-    }
-    if (err != ESP_OK) {
-        free(session_ids);
-        return err;
-    }
-
-    root = cap_agent_result_root(request->method_name);
-    result = cap_agent_result_object(root);
-    sessions = cJSON_CreateArray();
-    if (!root || !result || !sessions) {
-        cJSON_Delete(root);
-        cJSON_Delete(sessions);
-        free(session_ids);
-        return ESP_ERR_NO_MEM;
-    }
-    for (size_t i = 0; i < count; i++) {
-        cJSON *id = cJSON_CreateNumber((double)session_ids[i]);
-
-        if (!id) {
-            cJSON_Delete(root);
-            free(session_ids);
-            return ESP_ERR_NO_MEM;
-        }
-        cJSON_AddItemToArray(sessions, id);
-    }
-    free(session_ids);
-    cJSON_AddItemToObject(result, "sessions", sessions);
-    return cap_agent_write_json(root, output, output_size);
-}
-
-static esp_err_t cap_agent_execute_open(const cap_agent_rpc_request_t *request,
-                                        char *output,
-                                        size_t output_size)
-{
-    cJSON *root;
-    cJSON *result;
-    esp_err_t err = claw_agent_session_open(request->session_id);
-
-    if (err != ESP_OK) {
-        return err;
-    }
-    err = cap_agent_event_attach(request->session_id);
-    if (err != ESP_OK) {
-        if (claw_agent_session_close(request->session_id) == ESP_OK) {
-            cap_agent_drain_unattached_close(request->session_id);
-        }
-        return err;
-    }
-
-    root = cap_agent_result_root(request->method_name);
-    result = cap_agent_result_object(root);
-    if (!root || !result ||
-            !cJSON_AddNumberToObject(result,
-                                    "session_id",
-                                    (double)request->session_id) ||
-            !cJSON_AddBoolToObject(result, "attached", true)) {
-        cJSON_Delete(root);
-        return ESP_ERR_NO_MEM;
-    }
-    return cap_agent_write_json(root, output, output_size);
-}
-
-static esp_err_t cap_agent_execute_input(const cap_agent_rpc_request_t *request,
-                                         const claw_cap_call_context_t *ctx,
-                                         char *output,
-                                         size_t output_size)
-{
-    cap_agent_event_route_t route;
-    cJSON *root;
-    cJSON *result;
-    const char *operation;
-    esp_err_t err;
-
-    if (!cap_agent_event_is_attached(request->session_id)) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    if (request->method == CAP_AGENT_RPC_SESSION_RESPOND ||
-            (request->method == CAP_AGENT_RPC_SESSION_INPUT &&
-             request->request_id != 0)) {
-        operation = "respond";
-        err = claw_agent_session_respond(request->session_id,
-                                         request->request_id,
-                                         request->text);
-        if (err == ESP_OK) {
-            esp_err_t clear_err = claw_im_session_clear_input_request(
-                request->session_id,
-                request->request_id);
-
-            if (clear_err != ESP_OK) {
-                ESP_LOGW(TAG,
-                         "failed to clear IM request session=%" PRIu32
-                         " request=%" PRIu32 " err=%s",
-                         request->session_id,
-                         request->request_id,
-                         esp_err_to_name(clear_err));
-            }
-        }
-    } else {
-        bool interrupt_active_turn =
-            request->method == CAP_AGENT_RPC_SESSION_INPUT;
-
-        operation = interrupt_active_turn ? "interrupt" : "submit";
-        cap_agent_route_from_context(ctx, &route);
-        err = cap_agent_event_submit(request->session_id,
-                                     request->text,
-                                     &route,
-                                     interrupt_active_turn);
-    }
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    root = cap_agent_result_root(request->method_name);
-    result = cap_agent_result_object(root);
-    if (!root || !result ||
-            !cJSON_AddStringToObject(result, "operation", operation) ||
-            !cJSON_AddNumberToObject(result,
-                                    "session_id",
-                                    (double)request->session_id) ||
-            !cJSON_AddBoolToObject(result, "accepted", true) ||
-            (request->request_id != 0 &&
-             !cJSON_AddNumberToObject(result,
-                                     "request_id",
-                                     (double)request->request_id))) {
-        cJSON_Delete(root);
-        return ESP_ERR_NO_MEM;
-    }
-    return cap_agent_write_json(root, output, output_size);
-}
-
-static esp_err_t cap_agent_execute_session_operation(
-    const cap_agent_rpc_request_t *request,
-    char *output,
-    size_t output_size)
-{
-    cJSON *root;
-    cJSON *result;
-    esp_err_t err;
-
-    switch (request->method) {
-    case CAP_AGENT_RPC_SESSION_INTERRUPT:
-        err = claw_agent_session_interrupt(request->session_id);
-        break;
-    case CAP_AGENT_RPC_SESSION_CANCEL:
-        err = claw_agent_session_cancel(request->session_id);
-        break;
-    case CAP_AGENT_RPC_SESSION_CLOSE:
-        err = claw_agent_session_close(request->session_id);
-        break;
-    case CAP_AGENT_RPC_SESSION_DELETE:
-        err = claw_agent_session_delete(request->session_id);
-        break;
-    default:
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    root = cap_agent_result_root(request->method_name);
-    result = cap_agent_result_object(root);
-    if (!root || !result ||
-            !cJSON_AddNumberToObject(result,
-                                    "session_id",
-                                    (double)request->session_id) ||
-            !cJSON_AddBoolToObject(result, "accepted", true)) {
-        cJSON_Delete(root);
-        return ESP_ERR_NO_MEM;
-    }
-    return cap_agent_write_json(root, output, output_size);
-}
-
-static esp_err_t cap_agent_execute_rpc(const cap_agent_rpc_request_t *request,
-                                       const claw_cap_call_context_t *ctx,
-                                       char *output,
-                                       size_t output_size)
-{
-    switch (request->method) {
-    case CAP_AGENT_RPC_SESSION_CREATE:
-        return cap_agent_execute_create(request, output, output_size);
-    case CAP_AGENT_RPC_SESSION_OPEN:
-        return cap_agent_execute_open(request, output, output_size);
-    case CAP_AGENT_RPC_SESSION_LIST:
-        return cap_agent_execute_list(request, output, output_size);
-    case CAP_AGENT_RPC_SESSION_SUBMIT:
-    case CAP_AGENT_RPC_SESSION_RESPOND:
-    case CAP_AGENT_RPC_SESSION_INPUT:
-        return cap_agent_execute_input(request, ctx, output, output_size);
-    case CAP_AGENT_RPC_SESSION_INTERRUPT:
-    case CAP_AGENT_RPC_SESSION_CANCEL:
-    case CAP_AGENT_RPC_SESSION_CLOSE:
-    case CAP_AGENT_RPC_SESSION_DELETE:
-        return cap_agent_execute_session_operation(request, output, output_size);
-    case CAP_AGENT_RPC_SESSION_COMMAND:
-        if (!cap_agent_session_command_matches(request->text)) {
-            return ESP_ERR_INVALID_ARG;
-        }
-        return cap_agent_session_command_execute_message(request->text,
-                                                         ctx,
-                                                         output,
-                                                         output_size);
-    default:
-        return ESP_ERR_NOT_SUPPORTED;
-    }
 }
 
 static esp_err_t cap_agent_execute(const char *input_json,
@@ -789,8 +535,10 @@ static const claw_cap_group_t s_agent_group = {
                         sizeof(s_agent_descriptors[0]),
 };
 
-esp_err_t cap_agent_register_group(void)
+esp_err_t cap_agent_register_group(claw_agent_service_handle_t service)
 {
+    if (!service) return ESP_ERR_INVALID_ARG;
+    s_service = service;
     if (claw_cap_group_exists(s_agent_group.group_id)) {
         return ESP_OK;
     }

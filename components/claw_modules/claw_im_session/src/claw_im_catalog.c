@@ -4,7 +4,6 @@
  */
 #include "claw_im_catalog.h"
 #include "claw_im_session.h"
-#include "claw_cap.h"
 #include "claw_paths.h"
 #include "claw_utils_file.h"
 #include "esp_random.h"
@@ -22,6 +21,8 @@
 #define HISTORY_MAX_BYTES (1024 * 1024)
 
 /* Initialized by app_claw before any ingress or HTTP callbacks run. */
+static const claw_execution_context_t s_agent_context = {.source = CLAW_EXECUTION_SERVICE, .principal = "im-catalog"};
+
 struct claw_im_catalog_t {
     SemaphoreHandle_t lock;
     cJSON *items;
@@ -202,11 +203,11 @@ esp_err_t claw_im_catalog_list(claw_im_catalog_handle_t handle, const char *chan
     if (!handle || !handle->items) return ESP_ERR_INVALID_STATE;
     *out = NULL;
     size_t count = 0;
-    esp_err_t err = claw_agent_session_list(NULL, 0, &count);
+    esp_err_t err = claw_agent_service_session_list(claw_im_session_get_agent_service(), &s_agent_context, NULL, 0, &count);
     if (err != ESP_OK && err != ESP_ERR_INVALID_SIZE) return err;
     uint32_t *ids = calloc(count ? count : 1, sizeof(*ids));
     if (!ids) return ESP_ERR_NO_MEM;
-    err = claw_agent_session_list(ids, count, &count);
+    err = claw_agent_service_session_list(claw_im_session_get_agent_service(), &s_agent_context, ids, count, &count);
     if (err != ESP_OK) { free(ids); return err; }
     xSemaphoreTake(handle->lock, portMAX_DELAY);
     if (handle->dirty) err = save_locked(handle);
@@ -241,10 +242,10 @@ esp_err_t claw_im_catalog_create_session(claw_im_catalog_handle_t handle, claw_i
 {
     if (!out) return ESP_ERR_INVALID_ARG;
     uint32_t id = 0;
-    esp_err_t err = claw_agent_session_create(CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT, &id);
+    esp_err_t err = claw_agent_service_session_create(claw_im_session_get_agent_service(), &s_agent_context, CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT, &id);
     if (err != ESP_OK) return err;
     err = claw_im_catalog_note(handle, id, "web", "web-ui", NULL);
-    if (err != ESP_OK) { claw_agent_session_delete(id); return err; }
+    if (err != ESP_OK) { claw_agent_service_session_delete(claw_im_session_get_agent_service(), &s_agent_context, id); return err; }
     xSemaphoreTake(handle->lock, portMAX_DELAY);
     copy_info(find_locked(handle, NULL, id), out);
     xSemaphoreGive(handle->lock);
@@ -270,7 +271,7 @@ esp_err_t claw_im_catalog_delete_session(claw_im_catalog_handle_t handle, const 
     claw_im_session_info_t *info = calloc(1, sizeof(*info));
     if (!info) return ESP_ERR_NO_MEM;
     esp_err_t err = claw_im_catalog_get(handle, id, info);
-    if (err == ESP_OK) err = claw_agent_session_delete(info->session_id);
+    if (err == ESP_OK) err = claw_agent_service_session_delete(claw_im_session_get_agent_service(), &s_agent_context, info->session_id);
     if (err == ESP_OK) err = claw_im_session_forget(info->session_id);
     free(info);
     if (err != ESP_OK) return err;
@@ -330,27 +331,13 @@ esp_err_t claw_im_catalog_read_history(claw_im_catalog_handle_t handle, uint32_t
 esp_err_t claw_im_catalog_submit(claw_im_catalog_handle_t handle, const claw_im_session_info_t *info, const char *text, const char *message_id)
 {
     if (!info || !text || !message_id) return ESP_ERR_INVALID_ARG;
-    char command[96], output[256], session_id[16];
-    snprintf(session_id, sizeof(session_id), "%" PRIu32, info->session_id);
-    snprintf(command, sizeof(command), "{\"method\":\"session.open\",\"args\":{\"session_id\":%" PRIu32 "}}", info->session_id);
-    claw_cap_call_context_t ctx = {
-        .caller = CLAW_CAP_CALLER_SYSTEM, .source_cap = "http_server",
-        .session_id = session_id, .channel = info->channel,
-        .chat_id = info->chat_id, .correlation_id = message_id,
-    };
-    esp_err_t err = claw_cap_call("agent", command, &ctx, output, sizeof(output));
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err;
-    cJSON *request = cJSON_CreateObject(), *args = request ? cJSON_AddObjectToObject(request, "args") : NULL;
-    if (!args || !cJSON_AddStringToObject(request, "method", "session.submit") ||
-        !cJSON_AddNumberToObject(args, "session_id", info->session_id) || !cJSON_AddStringToObject(args, "text", text)) {
-        cJSON_Delete(request); return ESP_ERR_NO_MEM;
-    }
-    char *input = cJSON_PrintUnformatted(request);
-    cJSON_Delete(request);
-    if (!input) return ESP_ERR_NO_MEM;
+    const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_SERVICE, .principal = "im-catalog",
+        .channel = info->channel, .chat_id = info->chat_id, .correlation_id = message_id};
+    claw_agent_service_handle_t service = claw_im_session_get_agent_service();
+    esp_err_t err = claw_agent_service_session_open(service, &ctx, info->session_id);
+    if (err != ESP_OK) return err;
     err = claw_im_catalog_note(handle, info->session_id, info->channel, info->chat_id, text);
-    if (err == ESP_OK) err = claw_cap_call("agent", input, &ctx, output, sizeof(output));
-    free(input);
+    if (err == ESP_OK) err = claw_agent_service_session_submit(service, &ctx, info->session_id, text);
     return err;
 }
 
