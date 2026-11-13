@@ -3,7 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-#include "claw_im_session_command.h"
+#include "claw_im_session_internal.h"
 
 #include <inttypes.h>
 #include <stdbool.h>
@@ -251,9 +251,10 @@ static bool claw_im_session_contains(const uint32_t *ids, size_t count, uint32_t
     return false;
 }
 
-static esp_err_t claw_im_session_get_current(const claw_execution_context_t *ctx, uint32_t *out_session_id)
+static esp_err_t claw_im_session_get_current(claw_im_session_handle_t session, const claw_execution_context_t *ctx,
+                                             uint32_t *out_session_id)
 {
-    esp_err_t err = claw_im_session_get_selected(ctx->channel, ctx->chat_id, out_session_id);
+    esp_err_t err = claw_im_session_get_selected(session, ctx->channel, ctx->chat_id, out_session_id);
 
     if (err == ESP_ERR_NOT_FOUND) {
         *out_session_id = 0;
@@ -262,20 +263,21 @@ static esp_err_t claw_im_session_get_current(const claw_execution_context_t *ctx
     return err;
 }
 
-static esp_err_t claw_im_session_select_open(claw_agent_service_handle_t service, const claw_execution_context_t *ctx,
-                                             uint32_t session_id)
+static esp_err_t claw_im_session_select_open(claw_im_session_handle_t session, claw_agent_service_handle_t service,
+                                             const claw_execution_context_t *ctx, uint32_t session_id)
 {
     esp_err_t err = claw_agent_service_session_open(service, ctx, session_id);
     if (err != ESP_OK)
         return err;
-    err = claw_im_session_select(ctx->channel, ctx->chat_id, session_id);
+    err = claw_im_session_select(session, ctx->channel, ctx->chat_id, session_id);
     if (err != ESP_OK) {
         return err;
     }
-    return claw_im_session_mark_open(session_id);
+    return claw_im_session_mark_open(session, session_id);
 }
 
-static esp_err_t claw_im_session_create_and_select(claw_agent_service_handle_t service,
+static esp_err_t claw_im_session_create_and_select(claw_im_session_handle_t session,
+                                                   claw_agent_service_handle_t service,
                                                    const claw_execution_context_t *ctx, uint32_t *out_session_id)
 {
     uint32_t session_id;
@@ -286,7 +288,7 @@ static esp_err_t claw_im_session_create_and_select(claw_agent_service_handle_t s
         return err;
     }
     *out_session_id = session_id;
-    err = claw_im_session_select_open(service, ctx, session_id);
+    err = claw_im_session_select_open(session, service, ctx, session_id);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "created session=%" PRIu32 " but failed to select it: %s", session_id, esp_err_to_name(err));
         (void)claw_agent_service_session_delete(service, ctx, session_id);
@@ -295,8 +297,8 @@ static esp_err_t claw_im_session_create_and_select(claw_agent_service_handle_t s
     return ESP_OK;
 }
 
-static esp_err_t claw_im_session_write_list(claw_agent_service_handle_t service, const claw_execution_context_t *ctx,
-                                            char *output, size_t output_size)
+static esp_err_t claw_im_session_write_list(claw_im_session_handle_t session, claw_agent_service_handle_t service,
+                                            const claw_execution_context_t *ctx, char *output, size_t output_size)
 {
     uint32_t *ids = NULL;
     uint32_t current = 0;
@@ -308,7 +310,7 @@ static esp_err_t claw_im_session_write_list(claw_agent_service_handle_t service,
     if (err != ESP_OK) {
         return err;
     }
-    err = claw_im_session_get_current(ctx, &current);
+    err = claw_im_session_get_current(session, ctx, &current);
     if (err != ESP_OK) {
         free(ids);
         return err;
@@ -344,7 +346,8 @@ static void claw_im_session_write_failure(const char *operation, uint32_t sessio
     }
 }
 
-static esp_err_t claw_im_session_run_command(claw_agent_service_handle_t service, const claw_execution_context_t *ctx,
+static esp_err_t claw_im_session_run_command(claw_im_session_handle_t session, claw_agent_service_handle_t service,
+                                             const claw_execution_context_t *ctx,
                                              const claw_im_session_command_t *command, char *output, size_t output_size)
 {
     uint32_t *ids = NULL;
@@ -360,7 +363,7 @@ static esp_err_t claw_im_session_run_command(claw_agent_service_handle_t service
 
     switch (command->kind) {
     case CLAW_IM_SESSION_COMMAND_NEW:
-        err = claw_im_session_create_and_select(service, ctx, &session_id);
+        err = claw_im_session_create_and_select(session, service, ctx, &session_id);
         if (err == ESP_OK) {
             claw_im_session_write_format(output, output_size, "Started a new session: %" PRIu32, session_id);
         } else {
@@ -368,7 +371,7 @@ static esp_err_t claw_im_session_run_command(claw_agent_service_handle_t service
         }
         return ESP_OK;
     case CLAW_IM_SESSION_COMMAND_LIST:
-        err = claw_im_session_write_list(service, ctx, output, output_size);
+        err = claw_im_session_write_list(session, service, ctx, output, output_size);
         if (err != ESP_OK) {
             claw_im_session_write_failure("list", 0, err, output, output_size);
         }
@@ -380,7 +383,7 @@ static esp_err_t claw_im_session_run_command(claw_agent_service_handle_t service
         }
         free(ids);
         if (err == ESP_OK) {
-            err = claw_im_session_select_open(service, ctx, session_id);
+            err = claw_im_session_select_open(session, service, ctx, session_id);
         }
         if (err == ESP_OK) {
             claw_im_session_write_format(output, output_size, "Switched to session: %" PRIu32, session_id);
@@ -389,7 +392,7 @@ static esp_err_t claw_im_session_run_command(claw_agent_service_handle_t service
         }
         return ESP_OK;
     case CLAW_IM_SESSION_COMMAND_DELETE:
-        err = claw_im_session_get_current(ctx, &current);
+        err = claw_im_session_get_current(session, ctx, &current);
         if (err == ESP_OK && current == session_id) {
             claw_im_session_write_format(
                 output, output_size, "Cannot delete the current session %" PRIu32 ". Switch to another session first.",
@@ -423,9 +426,9 @@ bool claw_im_session_command_matches(const char *message)
     return *remainder == '\0' || claw_im_session_is_ascii_space(*remainder);
 }
 
-esp_err_t claw_im_session_command_execute_message(claw_agent_service_handle_t service,
-                                                  const claw_execution_context_t *ctx, const char *message,
-                                                  char *output, size_t output_size)
+esp_err_t claw_im_session_command_run(claw_im_session_handle_t session, claw_agent_service_handle_t service,
+                                      const claw_execution_context_t *ctx, const char *message, char *output,
+                                      size_t output_size)
 {
     static const char prefix[] = "/session";
     const char *command_text;
@@ -448,5 +451,5 @@ esp_err_t claw_im_session_command_execute_message(claw_agent_service_handle_t se
         claw_im_session_write(output, output_size, s_session_command_usage);
         return ESP_OK;
     }
-    return claw_im_session_run_command(service, ctx, &command, output, output_size);
+    return claw_im_session_run_command(session, service, ctx, &command, output, output_size);
 }

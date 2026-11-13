@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "app_im_session.h"
 #include "app_claw.h"
 #include "audio_hub.h"
 #if CONFIG_APP_CLAW_CAP_LUA
@@ -55,7 +56,7 @@ static const char *APP_STARTUP_EVENT_KEY = "boot_completed";
 static void app_claw_delivery(uint32_t session_id, esp_err_t result, void *ctx)
 {
     (void)ctx;
-    esp_err_t err = claw_im_catalog_set_delivery(claw_im_session_get_catalog(), session_id, result == ESP_OK ? "submitted" : "failed");
+    esp_err_t err = claw_im_catalog_set_delivery(app_im_catalog_get(), session_id, result == ESP_OK ? "submitted" : "failed");
     if (err != ESP_OK) ESP_LOGW(TAG, "Cannot save delivery status: %s", esp_err_to_name(err));
 }
 
@@ -75,7 +76,7 @@ static esp_err_t app_claw_handle_im_gateway_inbound(
                  inbound->event_type : "message";
     if (strcmp(event_type, "message") == 0 &&
             inbound->text && inbound->text[0]) {
-        return claw_im_session_publish_message(
+        return claw_im_session_publish_message(app_im_session_get(),
                    inbound->source_cap,
                    inbound->channel,
                    inbound->chat_id,
@@ -551,10 +552,8 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
 #endif
                     }, &s_time_sync), TAG, "Create time synchronization service");
 #endif
-    claw_im_catalog_handle_t catalog;
-    ESP_RETURN_ON_ERROR(claw_im_catalog_create(&(claw_im_catalog_config_t){ .path = paths.im_catalog_path }, &catalog), TAG, "Failed to initialize IM catalog");
-    esp_err_t catalog_err = claw_im_session_set_catalog(catalog);
-    if (catalog_err != ESP_OK) { claw_im_catalog_delete(catalog); return catalog_err; }
+    ESP_RETURN_ON_ERROR(app_agent_service_create(), TAG, "Create Agent session service");
+    ESP_RETURN_ON_ERROR(app_im_session_create(app_agent_service_get(), paths.im_catalog_path), TAG, "Create IM session state");
     app_claw_audio_start_service();
 
 #if CONFIG_APP_CLAW_CAP_EVENT_ROUTER
@@ -589,8 +588,6 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
                         TAG,
                         "Failed to configure IM Gateway ingress");
 #endif
-    ESP_RETURN_ON_ERROR(app_agent_service_create(), TAG, "Create Agent session service");
-    ESP_RETURN_ON_ERROR(claw_im_session_set_agent_service(app_agent_service_get()), TAG, "Bind IM Agent service");
     ESP_RETURN_ON_ERROR(app_capabilities_init(config, &paths), TAG, "Failed to init capabilities");
 
     ESP_RETURN_ON_ERROR(claw_skill_init(&(claw_skill_config_t) {

@@ -1,4 +1,5 @@
 // Application event bridge: update IM state before publishing Agent notifications.
+#include "app_im_session.h"
 #include "app_agent_service.h"
 #include <inttypes.h>
 #include <stdio.h>
@@ -127,14 +128,14 @@ static esp_err_t agent_event(const claw_agent_service_event_t *view, void *user_
 {
     (void)user_ctx;
     if (view->kind == CLAW_AGENT_SERVICE_RESPONDED)
-        return claw_im_session_clear_input_request(view->session_id, view->request_id);
+        return claw_im_session_clear_input_request(app_im_session_get(), view->session_id, view->request_id);
     if (view->kind == CLAW_AGENT_SERVICE_DELETED)
-        return claw_im_session_forget(view->session_id);
+        return claw_im_session_forget(app_im_session_get(), view->session_id);
     const claw_agent_event_t *raw = view->event;
     if (raw->kind == CLAW_AGENT_EVENT_KIND_TURN_ENDED)
-        (void)claw_im_session_clear_session_input(view->session_id);
+        (void)claw_im_session_clear_session_input(app_im_session_get(), view->session_id);
     if (raw->kind == CLAW_AGENT_EVENT_KIND_CLOSED)
-        (void)claw_im_session_mark_closed(view->session_id);
+        (void)claw_im_session_mark_closed(app_im_session_get(), view->session_id);
     claw_event_t *event = calloc(1, sizeof(*event));
     cJSON *payload = cJSON_CreateObject();
     char *owned_text = NULL, *json = NULL;
@@ -172,7 +173,7 @@ static esp_err_t agent_event(const claw_agent_service_event_t *view, void *user_
     }
     event->payload_json = json;
     if (raw->kind == CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED && event->target_channel[0] && event->target_endpoint[0]) {
-        err = claw_im_session_note_input_request(event->target_channel, event->target_endpoint, view->session_id,
+        err = claw_im_session_note_input_request(app_im_session_get(), event->target_channel, event->target_endpoint, view->session_id,
                                                  event->request_id);
         if (err != ESP_OK)
             goto done;
@@ -180,10 +181,10 @@ static esp_err_t agent_event(const claw_agent_service_event_t *view, void *user_
     }
     err = claw_event_router_try_publish(event);
     if (err != ESP_OK && tracked)
-        (void)claw_im_session_clear_input_request(view->session_id, event->request_id);
+        (void)claw_im_session_clear_input_request(app_im_session_get(), view->session_id, event->request_id);
 done:
     if (raw->kind != CLAW_AGENT_EVENT_KIND_OUTPUT_END)
-        claw_im_catalog_notify(claw_im_session_get_catalog());
+        claw_im_catalog_notify(app_im_catalog_get());
     cJSON_Delete(payload);
     free(json);
     free(owned_text);

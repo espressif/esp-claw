@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "claw_im_catalog.h"
-#include "claw_im_session.h"
 #include "claw_paths.h"
 #include "claw_utils_file.h"
 #include "esp_random.h"
@@ -24,6 +23,7 @@
 static const claw_execution_context_t s_agent_context = {.source = CLAW_EXECUTION_SERVICE, .principal = "im-catalog"};
 
 struct claw_im_catalog_t {
+    claw_agent_service_handle_t agent;
     SemaphoreHandle_t lock;
     cJSON *items;
     uint64_t activity;
@@ -63,7 +63,7 @@ void claw_im_catalog_notify(claw_im_catalog_handle_t handle)
 
 esp_err_t claw_im_catalog_create(const claw_im_catalog_config_t *config, claw_im_catalog_handle_t *ret_handle)
 {
-    if (!config || !config->path || !ret_handle) return ESP_ERR_INVALID_ARG;
+    if (!config || !config->agent || !config->path || !ret_handle) return ESP_ERR_INVALID_ARG;
     *ret_handle = NULL;
     claw_im_catalog_handle_t handle = calloc(1, sizeof(*handle));
     if (!handle) return ESP_ERR_NO_MEM;
@@ -71,6 +71,7 @@ esp_err_t claw_im_catalog_create(const claw_im_catalog_config_t *config, claw_im
         free(handle); return ESP_ERR_INVALID_SIZE;
     }
     esp_err_t err = ESP_OK;
+    handle->agent = config->agent;
     handle->lock = xSemaphoreCreateMutex();
     if (!handle || !handle->lock) { free(handle); return ESP_ERR_NO_MEM; }
     FILE *file = fopen(handle->path, "rb");
@@ -203,11 +204,12 @@ esp_err_t claw_im_catalog_list(claw_im_catalog_handle_t handle, const char *chan
     if (!handle || !handle->items) return ESP_ERR_INVALID_STATE;
     *out = NULL;
     size_t count = 0;
-    esp_err_t err = claw_agent_service_session_list(claw_im_session_get_agent_service(), &s_agent_context, NULL, 0, &count);
+    esp_err_t err = claw_agent_service_session_list(handle->agent, &s_agent_context, NULL, 0, &count);
     if (err != ESP_OK && err != ESP_ERR_INVALID_SIZE) return err;
+    if (count > CATALOG_MAX_ITEMS) return ESP_ERR_INVALID_SIZE;
     uint32_t *ids = calloc(count ? count : 1, sizeof(*ids));
     if (!ids) return ESP_ERR_NO_MEM;
-    err = claw_agent_service_session_list(claw_im_session_get_agent_service(), &s_agent_context, ids, count, &count);
+    err = claw_agent_service_session_list(handle->agent, &s_agent_context, ids, count, &count);
     if (err != ESP_OK) { free(ids); return err; }
     xSemaphoreTake(handle->lock, portMAX_DELAY);
     if (handle->dirty) err = save_locked(handle);
@@ -242,10 +244,10 @@ esp_err_t claw_im_catalog_create_session(claw_im_catalog_handle_t handle, claw_i
 {
     if (!out) return ESP_ERR_INVALID_ARG;
     uint32_t id = 0;
-    esp_err_t err = claw_agent_service_session_create(claw_im_session_get_agent_service(), &s_agent_context, CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT, &id);
+    esp_err_t err = claw_agent_service_session_create(handle->agent, &s_agent_context, CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT, &id);
     if (err != ESP_OK) return err;
     err = claw_im_catalog_note(handle, id, "web", "web-ui", NULL);
-    if (err != ESP_OK) { claw_agent_service_session_delete(claw_im_session_get_agent_service(), &s_agent_context, id); return err; }
+    if (err != ESP_OK) { claw_agent_service_session_delete(handle->agent, &s_agent_context, id); return err; }
     xSemaphoreTake(handle->lock, portMAX_DELAY);
     copy_info(find_locked(handle, NULL, id), out);
     xSemaphoreGive(handle->lock);
@@ -271,8 +273,7 @@ esp_err_t claw_im_catalog_delete_session(claw_im_catalog_handle_t handle, const 
     claw_im_session_info_t *info = calloc(1, sizeof(*info));
     if (!info) return ESP_ERR_NO_MEM;
     esp_err_t err = claw_im_catalog_get(handle, id, info);
-    if (err == ESP_OK) err = claw_agent_service_session_delete(claw_im_session_get_agent_service(), &s_agent_context, info->session_id);
-    if (err == ESP_OK) err = claw_im_session_forget(info->session_id);
+    if (err == ESP_OK) err = claw_agent_service_session_delete(handle->agent, &s_agent_context, info->session_id);
     free(info);
     if (err != ESP_OK) return err;
     xSemaphoreTake(handle->lock, portMAX_DELAY);
@@ -333,7 +334,7 @@ esp_err_t claw_im_catalog_submit(claw_im_catalog_handle_t handle, const claw_im_
     if (!info || !text || !message_id) return ESP_ERR_INVALID_ARG;
     const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_SERVICE, .principal = "im-catalog",
         .channel = info->channel, .chat_id = info->chat_id, .correlation_id = message_id};
-    claw_agent_service_handle_t service = claw_im_session_get_agent_service();
+    claw_agent_service_handle_t service = handle->agent;
     esp_err_t err = claw_agent_service_session_open(service, &ctx, info->session_id);
     if (err != ESP_OK) return err;
     err = claw_im_catalog_note(handle, info->session_id, info->channel, info->chat_id, text);
@@ -341,10 +342,15 @@ esp_err_t claw_im_catalog_submit(claw_im_catalog_handle_t handle, const claw_im_
     return err;
 }
 
-void claw_im_catalog_delete(claw_im_catalog_handle_t handle)
+esp_err_t claw_im_catalog_delete(claw_im_catalog_handle_t handle)
 {
-    if (!handle) return;
+    if (!handle) return ESP_OK;
+    xSemaphoreTake(handle->lock, portMAX_DELAY);
+    esp_err_t err = handle->dirty ? save_locked(handle) : ESP_OK;
+    xSemaphoreGive(handle->lock);
+    if (err != ESP_OK) return err;
     cJSON_Delete(handle->items);
     if (handle->lock) vSemaphoreDelete(handle->lock);
     free(handle);
+    return ESP_OK;
 }

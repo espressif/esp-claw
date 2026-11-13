@@ -40,6 +40,7 @@ set(app_claw_srcs
     "app_lua_runtime.c"
     "app_mcp.c"
     "app_agent_service.c"
+    "app_im_session.c"
 )
 
 if(CONFIG_APP_CLAW_LUA_MODULE_CLI)

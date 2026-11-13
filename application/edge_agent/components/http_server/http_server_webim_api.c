@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "app_im_session.h"
 #include "http_server_priv.h"
 
 #include <stdlib.h>
@@ -78,7 +79,7 @@ void http_server_webim_ws_fd_remove(int fd)
 
 void http_server_webim_stop(void)
 {
-    claw_im_catalog_set_change_callback(claw_im_session_get_catalog(), NULL, NULL);
+    claw_im_catalog_set_change_callback(app_im_catalog_get(), NULL, NULL);
     http_server_ctx_t *ctx = http_server_ctx();
     if (!ctx->webim_lock) return;
     xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);
@@ -89,7 +90,7 @@ void http_server_webim_stop(void)
 
 esp_err_t http_server_webim_bind_im(void)
 {
-    claw_im_catalog_set_change_callback(claw_im_session_get_catalog(), catalog_changed, NULL);
+    claw_im_catalog_set_change_callback(app_im_catalog_get(), catalog_changed, NULL);
     return cap_im_local_set_outbound_callback(outbound, NULL);
 }
 

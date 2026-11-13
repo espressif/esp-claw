@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #pragma once
-#include "claw_agent.h"
+#include "claw_agent_service.h"
 #include "cJSON.h"
 
 #define CLAW_SESSION_PUBLIC_ID_SIZE 33
@@ -24,9 +24,10 @@ typedef struct {
 /* Transport metadata only. Rust owns session lifecycle and transcripts.
  * Calls serialize on the object mutex; destroy only after stopping all callers. */
 typedef struct claw_im_catalog_t *claw_im_catalog_handle_t;
-typedef struct { const char *path; } claw_im_catalog_config_t;
+typedef struct { const char *path; claw_agent_service_handle_t agent; } claw_im_catalog_config_t;
 esp_err_t claw_im_catalog_create(const claw_im_catalog_config_t *config, claw_im_catalog_handle_t *ret_handle);
-void claw_im_catalog_delete(claw_im_catalog_handle_t handle);
+// Failed dirty-state flush retains the object for retry; quiesce callers first.
+esp_err_t claw_im_catalog_delete(claw_im_catalog_handle_t handle);
 esp_err_t claw_im_catalog_note(claw_im_catalog_handle_t handle, uint32_t session_id, const char *channel, const char *chat_id, const char *text);
 esp_err_t claw_im_catalog_list(claw_im_catalog_handle_t handle, const char *channel, size_t offset, size_t limit, cJSON **out);
 esp_err_t claw_im_catalog_get(claw_im_catalog_handle_t handle, const char *id, claw_im_session_info_t *out);

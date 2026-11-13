@@ -34,7 +34,6 @@ esp_err_t claw_agent_session_delete(uint32_t id)
     }
     return ESP_ERR_NOT_FOUND;
 }
-esp_err_t claw_im_session_forget(uint32_t id) { return ESP_OK; }
 esp_err_t claw_agent_session_read_history(uint32_t id,size_t before,size_t limit,char *out,size_t size)
 {
     history_calls++;
@@ -42,7 +41,6 @@ esp_err_t claw_agent_session_read_history(uint32_t id,size_t before,size_t limit
     snprintf(out,size,"{\"messages\":[],\"total\":0,\"run_state\":\"idle\"}");
     return ESP_OK;
 }
-claw_agent_service_handle_t claw_im_session_get_agent_service(void) { return (void *)1; }
 esp_err_t claw_agent_service_session_open(claw_agent_service_handle_t h, const claw_execution_context_t *ctx, uint32_t id)
 {
     assert(h && id && !strcmp(ctx->correlation_id, "client-id")); return ESP_OK;
@@ -61,14 +59,14 @@ esp_err_t claw_agent_service_session_delete(claw_agent_service_handle_t h, const
 static void restart(void)
 {
     claw_im_catalog_delete(catalog);
-    assert(claw_im_catalog_create(&(claw_im_catalog_config_t){.path=catalog_path}, &catalog) == ESP_OK);
+    assert(claw_im_catalog_create(&(claw_im_catalog_config_t){.path=catalog_path,.agent=(void *)1}, &catalog) == ESP_OK);
 }
 
 int main(int argc,char **argv)
 {
     assert(argc==2); root=argv[1];
     snprintf(catalog_path,sizeof(catalog_path),"%s/agent/ui_sessions.json",root);
-    assert(claw_im_catalog_create(&(claw_im_catalog_config_t){.path=catalog_path}, &catalog) == ESP_OK);
+    assert(claw_im_catalog_create(&(claw_im_catalog_config_t){.path=catalog_path,.agent=(void *)1}, &catalog) == ESP_OK);
     claw_im_session_info_t *first=calloc(1,sizeof(*first)), *second=calloc(1,sizeof(*second));
     assert(first && second);
     assert(claw_im_catalog_create_session(catalog, first)==ESP_OK);
@@ -96,6 +94,7 @@ int main(int argc,char **argv)
     assert(rename(path,moved)==0);
     assert(claw_im_catalog_rename(catalog, first->id,"pending")!=ESP_OK);
     assert(claw_im_catalog_get(catalog, first->id,first)!=ESP_OK);
+    assert(claw_im_catalog_delete(catalog)!=ESP_OK); /* Failed flush keeps the handle live. */
     assert(rename(moved,path)==0);
     assert(claw_im_catalog_get(catalog, first->id,first)==ESP_OK && !strcmp(first->title,"pending"));
     assert(claw_im_catalog_delete_session(catalog, first->id)==ESP_OK);

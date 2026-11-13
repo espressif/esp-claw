@@ -560,6 +560,9 @@ idf.py build
 - 第十二批迁移：IM ingress 和 web catalog 删除 Agent JSON RPC，改用直接原生 API；/session 命令解析移入 IM 组件。旧 cap_agent 仅保留 Router 旧规则所需的临时 RPC 转换，原事件泵实现已删除；IM 全局绑定改为对象及临时 RPC 的最终删除继续在后续批次处理。
 - 第十二批验证：真实 Lua/runtime/Agent service/应用桥 + Rust FFI/IM/router doubles 的 ASan/UBSan 通过，覆盖 FIFO 路由与提交失败、外部 stream 拒绝接管、后台回复不使用后续排队目标、完整输出与超限、响应发布竞态、回调重入、MCP/模型隔离、32 位 ID、VM 退出后继续执行、接收分配失败关闭排空、停止超时与重试。现有 catalog 持久化/分页/失败写入测试通过；启用 MCP 的 S3 固件构建通过。没有宣称真实 LLM/设备端会话执行已验证。
 
+- 第十三批（P3 的 IM 会话所有权）：claw_im_session 改为应用持有的对象，显式注入 Agent service、catalog 和发布回调；移除 cursor/pending/catalog/Agent 依赖的全局状态与全局查找。应用保留原 claw_im NVS namespace 和二进制格式，pending/open 不做持久重放。Catalog 自身注入 Agent，应用事件桥负责删除绑定；未保存状态的 IM/catalog delete 返回错误并保留句柄。/session 识别和解析统一，命令输出采用拥有型完整字符串，固定有界的原生 UI 消息不再经过 4 KiB 桥。
+- 第十三批验证：8 路并发新聊天只建一个会话、跨实例同聊天隔离、pending 回复优先与重启不重放、原格式恢复、陈旧 id 替换、NVS 写入失败/销毁重试、坏数据保留、打开失败后的删除回调重入、XML 包装/限长和超过 4 KiB 的完整会话列表测试通过；catalog 与 Agent/应用桥 ASan/UBSan 回归通过；启用 MCP 的 S3 构建通过。Gateway 和平台后端继续在后续批次迁移。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

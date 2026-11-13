@@ -22,6 +22,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 
+static claw_im_session_handle_t s_im;
 static claw_agent_service_handle_t s_service; // Borrowed during this migration batch.
 
 #define CAP_AGENT_CAP_ID       "agent"
@@ -439,8 +440,16 @@ static esp_err_t cap_agent_execute_rpc(const cap_agent_rpc_request_t *r,
         .channel = old->target_channel && old->target_channel[0] ? old->target_channel : old->channel,
         .chat_id = old->target_chat_id && old->target_chat_id[0] ? old->target_chat_id : old->chat_id,
         .correlation_id = old->correlation_id};
-    if (r->method == CAP_AGENT_RPC_SESSION_COMMAND)
-        return claw_im_session_command_execute_message(s_service, &ctx, r->text, output, output_size);
+    if (r->method == CAP_AGENT_RPC_SESSION_COMMAND) {
+        char *message = NULL;
+        esp_err_t err = claw_im_session_command(s_im, &ctx, r->text, &message);
+        if (err == ESP_OK) {
+            if (strlen(message) >= output_size) err = ESP_ERR_INVALID_SIZE;
+            else memcpy(output, message, strlen(message) + 1);
+        }
+        free(message);
+        return err;
+    }
     uint32_t id = r->session_id;
     esp_err_t err = ESP_ERR_INVALID_ARG;
     switch (r->method) {
@@ -535,9 +544,10 @@ static const claw_cap_group_t s_agent_group = {
                         sizeof(s_agent_descriptors[0]),
 };
 
-esp_err_t cap_agent_register_group(claw_agent_service_handle_t service)
+esp_err_t cap_agent_register_group(claw_agent_service_handle_t service, claw_im_session_handle_t im)
 {
-    if (!service) return ESP_ERR_INVALID_ARG;
+    if (!service || !im) return ESP_ERR_INVALID_ARG;
+    s_im = im;
     s_service = service;
     if (claw_cap_group_exists(s_agent_group.group_id)) {
         return ESP_OK;

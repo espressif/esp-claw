@@ -8,7 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-#include "claw_agent_service.h"
+#include "claw_im_session.h"
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -17,11 +17,9 @@ extern "C" {
 
 bool claw_im_session_command_matches(const char *message);
 
-esp_err_t claw_im_session_command_execute_message(
-    claw_agent_service_handle_t service, const claw_execution_context_t *ctx,
-    const char *message,
-    char *output,
-    size_t output_size);
+// Returns one malloc-owned complete user message, released with free().
+esp_err_t claw_im_session_command(claw_im_session_handle_t session, const claw_execution_context_t *ctx,
+                                  const char *message, char **out);
 
 #ifdef __cplusplus
 }

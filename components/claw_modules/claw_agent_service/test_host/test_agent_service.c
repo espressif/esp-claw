@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "app_agent_service.h"
+#include "app_im_session.h"
 #include "lua_module_agent.h"
 #include "claw_lua_value.h"
 #include "claw_paths.h"
@@ -372,7 +373,8 @@ static char *run(claw_lua_runtime_handle_t runtime, const char *code, const claw
 // The production application bridge must maintain IM pending state before publication.
 static atomic_uint bridge_outputs, bridge_requests, bridge_cleared, bridge_closed, bridge_deleted;
 static atomic_bool im_pending, fail_publish;
-claw_im_catalog_handle_t claw_im_session_get_catalog(void)
+claw_im_session_handle_t app_im_session_get(void) { return (void *)1; }
+claw_im_catalog_handle_t app_im_catalog_get(void)
 {
     return NULL;
 }
@@ -380,33 +382,38 @@ void claw_im_catalog_notify(claw_im_catalog_handle_t h)
 {
     (void)h;
 }
-esp_err_t claw_im_session_note_input_request(const char *channel, const char *chat, uint32_t id, uint32_t request)
+esp_err_t claw_im_session_note_input_request(claw_im_session_handle_t h, const char *channel, const char *chat, uint32_t id, uint32_t request)
 {
+    assert(h);
     assert(!strcmp(channel, "web") && !strcmp(chat, "chat-A") && id && request);
     atomic_store(&im_pending, true);
     return ESP_OK;
 }
-esp_err_t claw_im_session_clear_input_request(uint32_t id, uint32_t request)
+esp_err_t claw_im_session_clear_input_request(claw_im_session_handle_t h, uint32_t id, uint32_t request)
 {
+    assert(h);
     assert(id && request);
     atomic_store(&im_pending, false);
     atomic_fetch_add(&bridge_cleared, 1);
     return ESP_OK;
 }
-esp_err_t claw_im_session_clear_session_input(uint32_t id)
+esp_err_t claw_im_session_clear_session_input(claw_im_session_handle_t h, uint32_t id)
 {
+    assert(h);
     assert(id);
     atomic_store(&im_pending, false);
     return ESP_OK;
 }
-esp_err_t claw_im_session_mark_closed(uint32_t id)
+esp_err_t claw_im_session_mark_closed(claw_im_session_handle_t h, uint32_t id)
 {
+    assert(h);
     assert(id);
     atomic_fetch_add(&bridge_closed, 1);
     return ESP_OK;
 }
-esp_err_t claw_im_session_forget(uint32_t id)
+esp_err_t claw_im_session_forget(claw_im_session_handle_t h, uint32_t id)
 {
+    assert(h);
     assert(id);
     atomic_fetch_add(&bridge_deleted, 1);
     return ESP_OK;
