@@ -143,3 +143,27 @@ and malformed frames, invalid token responses, 40 KiB messages, allocation
 failures, streamed upload byte integrity with bounded native allocations,
 cancellation, deduplication and distinct paths for multiple attachments. It does
 not connect to QQ or execute on hardware.
+
+## Feishu wire codec
+
+`claw_im_feishu_frame` is an owned, immutable protobuf frame. Creation copies and
+validates a complete message up to 64 KiB; its payload view lives until deletion.
+The four required fields retain exact 64-bit sequence/log IDs and checked signed
+32-bit service/method values. There are at most 16 unique headers, with keys up to
+31 and values up to 255 UTF-8 bytes. Invalid tags, overflowing varints/lengths,
+wrong wire types, duplicate singular fields, invalid strings, and excessive
+headers fail instead of being truncated or partially accepted. Unknown fields
+with wire types 0/1/2/5 are skipped with bounds checks; groups are unsupported.
+
+Response encoding replaces the payload and preserves all other wire bytes,
+including optional/unknown correlation fields. Both responses and ping frames
+use exact-size caller-owned allocations; there is no 1 KiB output scratch limit
+or large frame structure on the task stack. The codec has no transport or
+capability dependencies. It currently serves the transitional Feishu backend;
+connection ownership, WebSocket continuation and application-level split-message
+handling are migrated with the native Feishu service.
+
+`test_host/run_feishu_frame_tests.py` runs the actual codec under ASan/UBSan with
+allocation fault injection, explicit malformed-wire cases, 60 KiB payloads,
+independent golden wire bytes, and 20,000 deterministic mutations. Protocol field
+numbers follow the [official Feishu SDK frame definition](https://github.com/larksuite/oapi-sdk-go/blob/v3_main/ws/pbbp2.pb.go).

@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "cap_im_feishu.h"
+#include "claw_im_feishu_frame.h"
+#include "claw_json.h"
 #include "claw_utils_string.h"
 
 #include <inttypes.h>
@@ -52,7 +54,6 @@
 #define CAP_IM_FEISHU_NAME_LEN 96
 #define CAP_IM_FEISHU_EVENT_ID_LEN 96
 #define CAP_IM_FEISHU_MEDIA_KEY_LEN 256
-#define CAP_IM_FEISHU_MAX_HEADERS 16
 #define CAP_IM_FEISHU_MAX_RESPONSE 4096
 #define CAP_IM_FEISHU_MAX_CHUNK_LEN 1800
 #define CAP_IM_FEISHU_MAX_CARD_MARKDOWN_LEN 6000
@@ -71,22 +72,6 @@ typedef struct {
     size_t len;
     size_t cap;
 } cap_im_feishu_resp_t;
-
-typedef struct {
-    char key[32];
-    char value[128];
-} cap_im_feishu_ws_header_t;
-
-typedef struct {
-    uint64_t seq_id;
-    uint64_t log_id;
-    int32_t service;
-    int32_t method;
-    cap_im_feishu_ws_header_t headers[CAP_IM_FEISHU_MAX_HEADERS];
-    size_t header_count;
-    const uint8_t *payload;
-    size_t payload_len;
-} cap_im_feishu_ws_frame_t;
 
 typedef struct {
     char *chat_id;
@@ -677,287 +662,6 @@ static esp_err_t cap_im_feishu_pull_ws_config(void)
     ESP_LOGI(TAG, "Feishu WS endpoint ready service_id=%d", s_feishu.ws_service_id);
     cJSON_Delete(root);
     return ESP_OK;
-}
-
-static bool cap_im_feishu_pb_read_varint(const uint8_t *buf, size_t len, size_t *pos, uint64_t *out)
-{
-    uint64_t value = 0;
-    int shift = 0;
-
-    while (*pos < len && shift <= 63) {
-        uint8_t byte = buf[(*pos)++];
-
-        value |= ((uint64_t)(byte & 0x7F)) << shift;
-        if ((byte & 0x80) == 0) {
-            *out = value;
-            return true;
-        }
-        shift += 7;
-    }
-
-    return false;
-}
-
-static bool cap_im_feishu_pb_skip_field(const uint8_t *buf, size_t len, size_t *pos, uint8_t wire_type)
-{
-    uint64_t size = 0;
-
-    switch (wire_type) {
-    case 0:
-        return cap_im_feishu_pb_read_varint(buf, len, pos, &size);
-    case 1:
-        if (*pos + 8 > len) {
-            return false;
-        }
-        *pos += 8;
-        return true;
-    case 2:
-        if (!cap_im_feishu_pb_read_varint(buf, len, pos, &size)) {
-            return false;
-        }
-        if (*pos + (size_t)size > len) {
-            return false;
-        }
-        *pos += (size_t)size;
-        return true;
-    case 5:
-        if (*pos + 4 > len) {
-            return false;
-        }
-        *pos += 4;
-        return true;
-    default:
-        return false;
-    }
-}
-
-static bool cap_im_feishu_pb_parse_header(const uint8_t *buf,
-                                          size_t len,
-                                          cap_im_feishu_ws_header_t *header)
-{
-    size_t pos = 0;
-
-    memset(header, 0, sizeof(*header));
-    while (pos < len) {
-        uint64_t tag = 0;
-        uint64_t size = 0;
-        uint32_t field = 0;
-        uint8_t wire_type = 0;
-        size_t copy_len = 0;
-
-        if (!cap_im_feishu_pb_read_varint(buf, len, &pos, &tag)) {
-            return false;
-        }
-        field = (uint32_t)(tag >> 3);
-        wire_type = (uint8_t)(tag & 0x07);
-        if (wire_type != 2) {
-            if (!cap_im_feishu_pb_skip_field(buf, len, &pos, wire_type)) {
-                return false;
-            }
-            continue;
-        }
-        if (!cap_im_feishu_pb_read_varint(buf, len, &pos, &size) || pos + (size_t)size > len) {
-            return false;
-        }
-        if (field == 1) {
-            copy_len = (size_t)size < sizeof(header->key) - 1 ? (size_t)size : sizeof(header->key) - 1;
-            memcpy(header->key, buf + pos, copy_len);
-            header->key[copy_len] = '\0';
-        } else if (field == 2) {
-            copy_len = (size_t)size < sizeof(header->value) - 1 ? (size_t)size : sizeof(header->value) - 1;
-            memcpy(header->value, buf + pos, copy_len);
-            header->value[copy_len] = '\0';
-        }
-        pos += (size_t)size;
-    }
-
-    return true;
-}
-
-static bool cap_im_feishu_pb_parse_frame(const uint8_t *buf,
-                                         size_t len,
-                                         cap_im_feishu_ws_frame_t *frame)
-{
-    size_t pos = 0;
-
-    memset(frame, 0, sizeof(*frame));
-    while (pos < len) {
-        uint64_t tag = 0;
-        uint64_t value = 0;
-        uint64_t size = 0;
-        uint32_t field = 0;
-        uint8_t wire_type = 0;
-
-        if (!cap_im_feishu_pb_read_varint(buf, len, &pos, &tag)) {
-            return false;
-        }
-        field = (uint32_t)(tag >> 3);
-        wire_type = (uint8_t)(tag & 0x07);
-
-        if (field == 1 && wire_type == 0) {
-            if (!cap_im_feishu_pb_read_varint(buf, len, &pos, &frame->seq_id)) {
-                return false;
-            }
-        } else if (field == 2 && wire_type == 0) {
-            if (!cap_im_feishu_pb_read_varint(buf, len, &pos, &frame->log_id)) {
-                return false;
-            }
-        } else if (field == 3 && wire_type == 0) {
-            if (!cap_im_feishu_pb_read_varint(buf, len, &pos, &value)) {
-                return false;
-            }
-            frame->service = (int32_t)value;
-        } else if (field == 4 && wire_type == 0) {
-            if (!cap_im_feishu_pb_read_varint(buf, len, &pos, &value)) {
-                return false;
-            }
-            frame->method = (int32_t)value;
-        } else if (field == 5 && wire_type == 2) {
-            if (!cap_im_feishu_pb_read_varint(buf, len, &pos, &size) || pos + (size_t)size > len) {
-                return false;
-            }
-            if (frame->header_count < CAP_IM_FEISHU_MAX_HEADERS) {
-                cap_im_feishu_pb_parse_header(buf + pos, (size_t)size, &frame->headers[frame->header_count++]);
-            }
-            pos += (size_t)size;
-        } else if (field == 8 && wire_type == 2) {
-            if (!cap_im_feishu_pb_read_varint(buf, len, &pos, &size) || pos + (size_t)size > len) {
-                return false;
-            }
-            frame->payload = buf + pos;
-            frame->payload_len = (size_t)size;
-            pos += (size_t)size;
-        } else {
-            if (!cap_im_feishu_pb_skip_field(buf, len, &pos, wire_type)) {
-                return false;
-            }
-        }
-    }
-
-    return true;
-}
-
-static const char *cap_im_feishu_ws_header_value(const cap_im_feishu_ws_frame_t *frame, const char *key)
-{
-    size_t i;
-
-    if (!frame || !key) {
-        return NULL;
-    }
-
-    for (i = 0; i < frame->header_count; i++) {
-        if (strcmp(frame->headers[i].key, key) == 0) {
-            return frame->headers[i].value;
-        }
-    }
-
-    return NULL;
-}
-
-static bool cap_im_feishu_pb_write_varint(uint8_t *buf, size_t cap, size_t *pos, uint64_t value)
-{
-    do {
-        uint8_t byte = (uint8_t)(value & 0x7F);
-
-        if (*pos >= cap) {
-            return false;
-        }
-        value >>= 7;
-        if (value) {
-            byte |= 0x80;
-        }
-        buf[(*pos)++] = byte;
-    } while (value);
-
-    return true;
-}
-
-static bool cap_im_feishu_pb_write_bytes(uint8_t *buf,
-                                         size_t cap,
-                                         size_t *pos,
-                                         uint32_t field,
-                                         const uint8_t *data,
-                                         size_t len)
-{
-    if (!cap_im_feishu_pb_write_varint(buf, cap, pos, ((uint64_t)field << 3) | 2) ||
-            !cap_im_feishu_pb_write_varint(buf, cap, pos, len) ||
-            *pos + len > cap) {
-        return false;
-    }
-
-    memcpy(buf + *pos, data, len);
-    *pos += len;
-    return true;
-}
-
-static bool cap_im_feishu_pb_write_string(uint8_t *buf,
-                                          size_t cap,
-                                          size_t *pos,
-                                          uint32_t field,
-                                          const char *text)
-{
-    return cap_im_feishu_pb_write_bytes(buf,
-                                        cap,
-                                        pos,
-                                        field,
-                                        (const uint8_t *)(text ? text : ""),
-                                        strlen(text ? text : ""));
-}
-
-static bool cap_im_feishu_pb_write_header(uint8_t *buf,
-                                          size_t cap,
-                                          size_t *pos,
-                                          const cap_im_feishu_ws_header_t *header)
-{
-    uint8_t tmp[256];
-    size_t tmp_pos = 0;
-
-    if (!header) {
-        return false;
-    }
-    if (!cap_im_feishu_pb_write_string(tmp, sizeof(tmp), &tmp_pos, 1, header->key) ||
-            !cap_im_feishu_pb_write_string(tmp, sizeof(tmp), &tmp_pos, 2, header->value)) {
-        return false;
-    }
-
-    return cap_im_feishu_pb_write_bytes(buf, cap, pos, 5, tmp, tmp_pos);
-}
-
-static int cap_im_feishu_ws_send_frame(const cap_im_feishu_ws_frame_t *frame,
-                                       const uint8_t *payload,
-                                       size_t payload_len,
-                                       int timeout_ms)
-{
-    uint8_t buf[1024];
-    size_t pos = 0;
-    size_t i = 0;
-
-    if (!frame || !s_feishu.ws_client) {
-        return -1;
-    }
-
-    if (!cap_im_feishu_pb_write_varint(buf, sizeof(buf), &pos, ((uint64_t)1 << 3)) ||
-            !cap_im_feishu_pb_write_varint(buf, sizeof(buf), &pos, frame->seq_id) ||
-            !cap_im_feishu_pb_write_varint(buf, sizeof(buf), &pos, ((uint64_t)2 << 3)) ||
-            !cap_im_feishu_pb_write_varint(buf, sizeof(buf), &pos, frame->log_id) ||
-            !cap_im_feishu_pb_write_varint(buf, sizeof(buf), &pos, ((uint64_t)3 << 3)) ||
-            !cap_im_feishu_pb_write_varint(buf, sizeof(buf), &pos, frame->service) ||
-            !cap_im_feishu_pb_write_varint(buf, sizeof(buf), &pos, ((uint64_t)4 << 3)) ||
-            !cap_im_feishu_pb_write_varint(buf, sizeof(buf), &pos, frame->method)) {
-        return -1;
-    }
-
-    for (i = 0; i < frame->header_count; i++) {
-        if (!cap_im_feishu_pb_write_header(buf, sizeof(buf), &pos, &frame->headers[i])) {
-            return -1;
-        }
-    }
-    if (payload && payload_len > 0 &&
-            !cap_im_feishu_pb_write_bytes(buf, sizeof(buf), &pos, 8, payload, payload_len)) {
-        return -1;
-    }
-
-    return esp_websocket_client_send_bin(s_feishu.ws_client, (const char *)buf, pos, timeout_ms);
 }
 
 static esp_err_t cap_im_feishu_publish_inbound_text(const char *chat_id,
@@ -2270,43 +1974,37 @@ static void cap_im_feishu_process_ws_event_json(const char *json, size_t len)
 
 static void cap_im_feishu_handle_ws_frame(const uint8_t *buf, size_t len)
 {
-    cap_im_feishu_ws_frame_t frame = {0};
-    const char *type = NULL;
-
-    if (!cap_im_feishu_pb_parse_frame(buf, len, &frame)) {
-        ESP_LOGW(TAG, "Feishu WS frame parse failed");
+    claw_im_feishu_frame_handle_t frame = NULL;
+    claw_im_feishu_frame_info_t info;
+    char type[32];
+    if (claw_im_feishu_frame_create(&(claw_im_feishu_frame_config_t){.data = buf, .length = len}, &frame) != ESP_OK) {
+        ESP_LOGW(TAG, "Invalid Feishu protobuf frame");
         return;
     }
-
-    type = cap_im_feishu_ws_header_value(&frame, "type");
-    if (frame.method == 0) {
-        if (type && strcmp(type, "pong") == 0 && frame.payload && frame.payload_len > 0) {
-            cJSON *cfg = cJSON_ParseWithLength((const char *)frame.payload, frame.payload_len);
-
-            if (cfg) {
-                cJSON *ping_json = cJSON_GetObjectItem(cfg, "PingInterval");
-
-                if (cJSON_IsNumber(ping_json)) {
-                    s_feishu.ws_ping_interval_ms = ping_json->valueint * 1000;
-                }
-                cJSON_Delete(cfg);
-            }
+    esp_err_t err = claw_im_feishu_frame_get_info(frame, &info);
+    if (err != ESP_OK || claw_im_feishu_frame_get_header(frame, "type", type, sizeof(type)) != ESP_OK)
+        goto done;
+    if (info.method == 0 && strcmp(type, "pong") == 0 && info.payload_length) {
+        cJSON *cfg = claw_json_parse_bounded((const char *)info.payload, info.payload_length, CLAW_IM_FEISHU_FRAME_BYTES);
+        cJSON *ping = cJSON_GetObjectItemCaseSensitive(cfg, "PingInterval");
+        if (cJSON_IsNumber(ping) && ping->valuedouble >= 1 && ping->valuedouble <= 300 &&
+            ping->valuedouble == ping->valueint)
+            s_feishu.ws_ping_interval_ms = ping->valueint * 1000;
+        cJSON_Delete(cfg);
+    } else if (info.method == 1 && strcmp(type, "event") == 0 && info.payload_length) {
+        cap_im_feishu_process_ws_event_json((const char *)info.payload, info.payload_length);
+        static const uint8_t ack[] = "{\"code\":200}";
+        uint8_t *encoded = NULL;
+        size_t length = 0;
+        err = claw_im_feishu_frame_encode_response(frame, ack, sizeof(ack) - 1, &encoded, &length);
+        if (err == ESP_OK && s_feishu.ws_client) {
+            if (esp_websocket_client_send_bin(s_feishu.ws_client, (const char *)encoded, length, pdMS_TO_TICKS(1000)) != (int)length)
+                ESP_LOGW(TAG, "Feishu frame acknowledgement failed");
         }
-        return;
+        free(encoded);
     }
-
-    if (!type || strcmp(type, "event") != 0 || !frame.payload || frame.payload_len == 0) {
-        return;
-    }
-
-    cap_im_feishu_process_ws_event_json((const char *)frame.payload, frame.payload_len);
-
-    {
-        const char ack_payload[] = "{\"code\":200}";
-        cap_im_feishu_ws_frame_t ack = frame;
-
-        cap_im_feishu_ws_send_frame(&ack, (const uint8_t *)ack_payload, strlen(ack_payload), 1000);
-    }
+done:
+    claw_im_feishu_frame_delete(frame);
 }
 
 static void cap_im_feishu_ws_event_handler(void *arg,
@@ -2316,6 +2014,7 @@ static void cap_im_feishu_ws_event_handler(void *arg,
 {
     static uint8_t *rx_buf = NULL;
     static size_t rx_cap = 0;
+    static size_t rx_length = 0;
     esp_websocket_event_data_t *event = (esp_websocket_event_data_t *)event_data;
 
     (void)arg;
@@ -2330,6 +2029,9 @@ static void cap_im_feishu_ws_event_handler(void *arg,
     }
 
     if (event_id == WEBSOCKET_EVENT_DISCONNECTED) {
+        free(rx_buf);
+        rx_buf = NULL;
+        rx_cap = rx_length = 0;
         s_feishu.ws_connected = false;
         if (s_feishu.ws_ever_connected && s_feishu.ws_disconnect_since_ms == 0) {
             s_feishu.ws_disconnect_since_ms = cap_im_feishu_now_ms();
@@ -2343,26 +2045,34 @@ static void cap_im_feishu_ws_event_handler(void *arg,
     }
 
     {
-        size_t need = event->payload_offset + event->data_len;
-
-        if (event->payload_offset == 0) {
-            free(rx_buf);
-            rx_cap = event->payload_len > need ? event->payload_len : need;
-            rx_buf = malloc(rx_cap);
-            if (!rx_buf) {
-                rx_cap = 0;
-                return;
-            }
-        } else if (!rx_buf || need > rx_cap) {
-            return;
-        }
-
-        memcpy(rx_buf + event->payload_offset, event->data_ptr, event->data_len);
-        if (need >= event->payload_len) {
-            cap_im_feishu_handle_ws_frame(rx_buf, event->payload_len);
+        if (event->payload_len <= 0 || event->payload_len > CLAW_IM_FEISHU_FRAME_BYTES ||
+            event->payload_offset < 0 || event->data_len < 0 || event->payload_offset > event->payload_len ||
+            event->data_len > event->payload_len - event->payload_offset || (!event->data_ptr && event->data_len)) {
             free(rx_buf);
             rx_buf = NULL;
-            rx_cap = 0;
+            rx_cap = rx_length = 0;
+            return;
+        }
+        if (event->payload_offset == 0) {
+            free(rx_buf);
+            rx_cap = event->payload_len;
+            rx_length = 0;
+            rx_buf = malloc(rx_cap);
+        }
+        if (!rx_buf || rx_cap != (size_t)event->payload_len || rx_length != (size_t)event->payload_offset) {
+            free(rx_buf);
+            rx_buf = NULL;
+            rx_cap = rx_length = 0;
+            return;
+        }
+        if (event->data_len)
+            memcpy(rx_buf + rx_length, event->data_ptr, event->data_len);
+        rx_length += event->data_len;
+        if (rx_length == rx_cap) {
+            cap_im_feishu_handle_ws_frame(rx_buf, rx_length);
+            free(rx_buf);
+            rx_buf = NULL;
+            rx_cap = rx_length = 0;
         }
     }
 }
@@ -2427,13 +2137,13 @@ static void cap_im_feishu_ws_task(void *arg)
             int64_t now_ms = cap_im_feishu_now_ms();
 
             if (s_feishu.ws_connected && now_ms - last_ping_ms >= s_feishu.ws_ping_interval_ms) {
-                cap_im_feishu_ws_frame_t ping = {0};
-
-                ping.service = s_feishu.ws_service_id;
-                ping.header_count = 1;
-                strlcpy(ping.headers[0].key, "type", sizeof(ping.headers[0].key));
-                strlcpy(ping.headers[0].value, "ping", sizeof(ping.headers[0].value));
-                cap_im_feishu_ws_send_frame(&ping, NULL, 0, 1000);
+                uint8_t *ping = NULL;
+                size_t length = 0;
+                if (claw_im_feishu_frame_encode_ping(s_feishu.ws_service_id, &ping, &length) == ESP_OK) {
+                    if (esp_websocket_client_send_bin(s_feishu.ws_client, (const char *)ping, length, pdMS_TO_TICKS(1000)) != (int)length)
+                        ESP_LOGW(TAG, "Feishu heartbeat send failed");
+                }
+                free(ping);
                 last_ping_ms = now_ms;
             }
 
