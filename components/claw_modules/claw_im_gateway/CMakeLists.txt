@@ -4,7 +4,7 @@ idf_component_register(
     INCLUDE_DIRS
         "include"
     REQUIRES
-        claw_cap
+        claw_utils
+        esp_timer
         freertos
-        cjson
 )

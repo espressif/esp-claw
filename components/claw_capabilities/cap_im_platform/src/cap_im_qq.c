@@ -33,6 +33,7 @@
 #include "freertos/task.h"
 #include "mbedtls/base64.h"
 
+static claw_im_gateway_handle_t s_gateway; // Explicitly bound by application registration.
 static const char *TAG = "cap_im_qq";
 
 #define CAP_IM_QQ_TOKEN_URL            "https://bots.qq.com/app/getAppAccessToken"
@@ -678,7 +679,7 @@ static esp_err_t cap_im_qq_publish_inbound_text(const char *chat_id,
         return ESP_OK;
     }
 
-    return claw_im_gateway_publish_inbound(&(claw_im_gateway_inbound_event_t) {
+    return claw_im_gateway_publish_inbound(s_gateway, &(claw_im_gateway_inbound_event_t) {
         .source_cap = "qq_gateway",
         .channel = "qq",
         .chat_id = chat_id,
@@ -701,7 +702,7 @@ static esp_err_t cap_im_qq_publish_attachment_event(const char *chat_id,
         return ESP_ERR_INVALID_ARG;
     }
 
-    return claw_im_gateway_publish_inbound(&(claw_im_gateway_inbound_event_t) {
+    return claw_im_gateway_publish_inbound(s_gateway, &(claw_im_gateway_inbound_event_t) {
         .source_cap = "qq_gateway",
         .channel = "qq",
         .chat_id = chat_id,
@@ -1689,7 +1690,7 @@ static void cap_im_qq_reset_runtime_state(void)
     s_qq.last_seq = -1;
 }
 
-static esp_err_t cap_im_qq_gateway_start(void)
+static esp_err_t cap_im_qq_start_backend(void)
 {
     BaseType_t ok;
 
@@ -1750,7 +1751,7 @@ static esp_err_t cap_im_qq_gateway_start(void)
     return ESP_OK;
 }
 
-static esp_err_t cap_im_qq_gateway_stop(void)
+static esp_err_t cap_im_qq_stop_backend(void)
 {
     TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(10000);
 
@@ -1819,11 +1820,37 @@ static esp_err_t cap_im_qq_gateway_send_file(
     return cap_im_qq_send_file(media->chat_id, media->path, media->caption);
 }
 
+static bool cap_im_qq_gateway_ready(void *user_ctx)
+{
+    claw_cap_state_t state;
+    return claw_cap_get_group_state(user_ctx, &state) == ESP_OK && state == CLAW_CAP_STATE_STARTED;
+}
+
 static const claw_im_gateway_platform_ops_t s_qq_gateway_ops = {
+    .is_ready = cap_im_qq_gateway_ready,
     .send_message = cap_im_qq_gateway_send_message,
     .send_image = cap_im_qq_gateway_send_image,
     .send_file = cap_im_qq_gateway_send_file,
 };
+
+static esp_err_t cap_im_qq_gateway_start(void)
+{
+    esp_err_t err;
+    err = claw_im_gateway_set_platform_enabled(s_gateway, "qq", true);
+    if (err != ESP_OK) return err;
+    err = cap_im_qq_start_backend();
+    if (err != ESP_OK) {
+        (void)claw_im_gateway_set_platform_enabled(s_gateway, "qq", false);
+    }
+    return err;
+}
+static esp_err_t cap_im_qq_gateway_stop(void)
+{
+    esp_err_t err;
+    err = claw_im_gateway_drain_platform(s_gateway, "qq", 5000);
+    if (err != ESP_OK) return err;
+    return cap_im_qq_stop_backend();
+}
 
 static const claw_cap_descriptor_t s_qq_descriptors[] = {
     {
@@ -1847,27 +1874,17 @@ static const claw_cap_group_t s_qq_group = {
     .descriptor_count = sizeof(s_qq_descriptors) / sizeof(s_qq_descriptors[0]),
 };
 
-esp_err_t cap_im_qq_register_group(void)
+esp_err_t cap_im_qq_register_group(claw_im_gateway_handle_t gateway)
 {
-    esp_err_t err;
-
+    if (!gateway || (s_gateway && s_gateway != gateway)) return ESP_ERR_INVALID_STATE;
+    s_gateway = gateway;
     cap_im_qq_init_defaults();
-    ESP_RETURN_ON_ERROR(claw_im_gateway_register_group(),
-                        TAG,
-                        "register IM Gateway group failed");
-
-    if (!claw_cap_group_exists(s_qq_group.group_id)) {
-        err = claw_cap_register_group(&s_qq_group);
-        if (err != ESP_OK) {
-            return err;
-        }
-    }
-    return claw_im_gateway_register_platform(
-               &(claw_im_gateway_platform_config_t) {
-        .channel = "qq",
-        .cap_group_id = s_qq_group.group_id,
-        .ops = &s_qq_gateway_ops,
+    esp_err_t err;
+    err = claw_im_gateway_register_platform(gateway, &(claw_im_gateway_platform_config_t) {
+        .channel = "qq", .ops = &s_qq_gateway_ops, .user_ctx = (void *)s_qq_group.group_id,
     });
+    if (err != ESP_OK) return err;
+    return claw_cap_group_exists(s_qq_group.group_id) ? ESP_OK : claw_cap_register_group(&s_qq_group);
 }
 
 void cap_im_qq_set_msg_type(int msg_type)

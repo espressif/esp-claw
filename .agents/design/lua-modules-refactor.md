@@ -563,6 +563,9 @@ idf.py build
 - 第十三批（P3 的 IM 会话所有权）：claw_im_session 改为应用持有的对象，显式注入 Agent service、catalog 和发布回调；移除 cursor/pending/catalog/Agent 依赖的全局状态与全局查找。应用保留原 claw_im NVS namespace 和二进制格式，pending/open 不做持久重放。Catalog 自身注入 Agent，应用事件桥负责删除绑定；未保存状态的 IM/catalog delete 返回错误并保留句柄。/session 识别和解析统一，命令输出采用拥有型完整字符串，固定有界的原生 UI 消息不再经过 4 KiB 桥。
 - 第十三批验证：8 路并发新聊天只建一个会话、跨实例同聊天隔离、pending 回复优先与重启不重放、原格式恢复、陈旧 id 替换、NVS 写入失败/销毁重试、坏数据保留、打开失败后的删除回调重入、XML 包装/限长和超过 4 KiB 的完整会话列表测试通过；catalog 与 Agent/应用桥 ASan/UBSan 回归通过；启用 MCP 的 S3 构建通过。Gateway 和平台后端继续在后续批次迁移。
 
+- 第十四批（P3 的 IM Gateway）：Gateway 改为应用持有的原生对象，移除对 claw_cap/cJSON 的依赖；复制平台元数据和 ops，借用后端句柄，显式启用/排空/注销。按 channel 控制一个在途发送，状态查询与入站回调同样计入借用计数，锁外回调并防止跨 Gateway 嵌套时自等待。旧 Router 所需的临时工具桥移入应用，五种平台暂通过已有生命周期调用 Gateway，后续批次继续移除这些平台的 capability 适配。
+- 第十四批验证：生产 Gateway + 并发原生回调的 ASan/UBSan 通过，覆盖实例隔离、复制注册、64 KiB 完整消息、同频道 busy/跨频道并发、不支持媒体、停用/删除超时重试、入站和状态回调在途保护、嵌套重入。S3 同时启用 QQ/Feishu/Telegram/Wechat/Local 与 MCP client/server 的固件构建通过；平台协议和真实发送未在设备验证。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

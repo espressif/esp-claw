@@ -5,13 +5,13 @@
  */
 #pragma once
 
-#include "esp_err.h"
+#include "claw_im_gateway.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-esp_err_t cap_im_platform_register_groups(void);
+esp_err_t cap_im_platform_register_groups(claw_im_gateway_handle_t gateway);
 
 #ifdef __cplusplus
 }

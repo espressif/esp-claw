@@ -35,6 +35,7 @@
 #include "mbedtls/base64.h"
 #include "esp_rom_md5.h"
 
+static claw_im_gateway_handle_t s_gateway; // Explicitly bound by application registration.
 static const char *TAG = "cap_im_wechat";
 
 #define CAP_IM_WECHAT_HTTP_RESP_INIT 2048
@@ -749,7 +750,7 @@ static esp_err_t cap_im_wechat_publish_inbound_text(const char *chat_id,
         return ESP_OK;
     }
 
-    return claw_im_gateway_publish_inbound(&(claw_im_gateway_inbound_event_t) {
+    return claw_im_gateway_publish_inbound(s_gateway, &(claw_im_gateway_inbound_event_t) {
         .source_cap = "wechat_gateway",
         .channel = "wechat",
         .chat_id = chat_id,
@@ -772,7 +773,7 @@ static esp_err_t cap_im_wechat_publish_attachment_event(const char *chat_id,
         return ESP_ERR_INVALID_ARG;
     }
 
-    return claw_im_gateway_publish_inbound(&(claw_im_gateway_inbound_event_t) {
+    return claw_im_gateway_publish_inbound(s_gateway, &(claw_im_gateway_inbound_event_t) {
         .source_cap = "wechat_gateway",
         .channel = "wechat",
         .chat_id = chat_id,
@@ -2108,7 +2109,14 @@ static esp_err_t cap_im_wechat_gateway_send_image(
     return cap_im_wechat_send_image(media->chat_id, media->path, media->caption);
 }
 
+static bool cap_im_wechat_gateway_ready(void *user_ctx)
+{
+    claw_cap_state_t state;
+    return claw_cap_get_group_state(user_ctx, &state) == ESP_OK && state == CLAW_CAP_STATE_STARTED;
+}
+
 static const claw_im_gateway_platform_ops_t s_wechat_gateway_ops = {
+    .is_ready = cap_im_wechat_gateway_ready,
     .send_message = cap_im_wechat_gateway_send_message,
     .send_image = cap_im_wechat_gateway_send_image,
 };
@@ -2126,7 +2134,7 @@ static esp_err_t cap_im_wechat_gateway_init(void)
     return ESP_OK;
 }
 
-static esp_err_t cap_im_wechat_gateway_start(void)
+static esp_err_t cap_im_wechat_start_backend(void)
 {
     BaseType_t ok;
 
@@ -2155,7 +2163,7 @@ static esp_err_t cap_im_wechat_gateway_start(void)
     return ESP_OK;
 }
 
-static esp_err_t cap_im_wechat_gateway_stop(void)
+static esp_err_t cap_im_wechat_stop_backend(void)
 {
     TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(5000);
 
@@ -2181,6 +2189,25 @@ static esp_err_t cap_im_wechat_gateway_stop(void)
     return ESP_OK;
 }
 
+static esp_err_t cap_im_wechat_gateway_start(void)
+{
+    esp_err_t err;
+    err = claw_im_gateway_set_platform_enabled(s_gateway, "wechat", true);
+    if (err != ESP_OK) return err;
+    err = cap_im_wechat_start_backend();
+    if (err != ESP_OK) {
+        (void)claw_im_gateway_set_platform_enabled(s_gateway, "wechat", false);
+    }
+    return err;
+}
+static esp_err_t cap_im_wechat_gateway_stop(void)
+{
+    esp_err_t err;
+    err = claw_im_gateway_drain_platform(s_gateway, "wechat", 5000);
+    if (err != ESP_OK) return err;
+    return cap_im_wechat_stop_backend();
+}
+
 static const claw_cap_descriptor_t s_wechat_descriptors[] = {
     {
         .id = "wechat_gateway",
@@ -2203,25 +2230,16 @@ static const claw_cap_group_t s_wechat_group = {
     .descriptor_count = sizeof(s_wechat_descriptors) / sizeof(s_wechat_descriptors[0]),
 };
 
-esp_err_t cap_im_wechat_register_group(void)
+esp_err_t cap_im_wechat_register_group(claw_im_gateway_handle_t gateway)
 {
+    if (!gateway || (s_gateway && s_gateway != gateway)) return ESP_ERR_INVALID_STATE;
+    s_gateway = gateway;
     esp_err_t err;
-
-    ESP_RETURN_ON_ERROR(claw_im_gateway_register_group(),
-                        TAG,
-                        "register IM Gateway group failed");
-    if (!claw_cap_group_exists(s_wechat_group.group_id)) {
-        err = claw_cap_register_group(&s_wechat_group);
-        if (err != ESP_OK) {
-            return err;
-        }
-    }
-    return claw_im_gateway_register_platform(
-               &(claw_im_gateway_platform_config_t) {
-        .channel = "wechat",
-        .cap_group_id = s_wechat_group.group_id,
-        .ops = &s_wechat_gateway_ops,
+    err = claw_im_gateway_register_platform(gateway, &(claw_im_gateway_platform_config_t) {
+        .channel = "wechat", .ops = &s_wechat_gateway_ops, .user_ctx = (void *)s_wechat_group.group_id,
     });
+    if (err != ESP_OK) return err;
+    return claw_cap_group_exists(s_wechat_group.group_id) ? ESP_OK : claw_cap_register_group(&s_wechat_group);
 }
 
 esp_err_t cap_im_wechat_set_client_config(const cap_im_wechat_client_config_t *config)

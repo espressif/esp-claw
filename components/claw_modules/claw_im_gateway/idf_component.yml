@@ -1,3 +1,3 @@
 dependencies:
-  claw_cap:
-    path: ../claw_cap
+  claw_utils:
+    path: ../claw_utils

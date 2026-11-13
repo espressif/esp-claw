@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "app_im_gateway.h"
 #include "app_capabilities.h"
 #include "app_lua_runtime.h"
 #include "claw_lua_module.h"
@@ -290,7 +291,7 @@ static esp_err_t app_cap_prepare_im_qq(const app_claw_config_t *config,
 static esp_err_t app_cap_register_im_qq(const app_claw_config_t *config,
                                         const app_claw_storage_paths_t *paths)
 {
-    ESP_RETURN_ON_ERROR(cap_im_qq_register_group(),
+    ESP_RETURN_ON_ERROR(cap_im_qq_register_group(app_im_gateway_get()),
                         TAG,
                         "Failed to register QQ group");
 
@@ -328,7 +329,7 @@ static esp_err_t app_cap_prepare_im_feishu(const app_claw_config_t *config,
 static esp_err_t app_cap_register_im_feishu(const app_claw_config_t *config,
                                             const app_claw_storage_paths_t *paths)
 {
-    ESP_RETURN_ON_ERROR(cap_im_feishu_register_group(),
+    ESP_RETURN_ON_ERROR(cap_im_feishu_register_group(app_im_gateway_get()),
                         TAG, "Failed to register Feishu group");
 
     ESP_RETURN_ON_ERROR(cap_im_feishu_set_attachment_config(&(cap_im_feishu_attachment_config_t) {
@@ -360,7 +361,7 @@ static esp_err_t app_cap_prepare_im_tg(const app_claw_config_t *config,
 static esp_err_t app_cap_register_im_tg(const app_claw_config_t *config,
                                         const app_claw_storage_paths_t *paths)
 {
-    ESP_RETURN_ON_ERROR(cap_im_tg_register_group(),
+    ESP_RETURN_ON_ERROR(cap_im_tg_register_group(app_im_gateway_get()),
                         TAG, "Failed to register Telegram group");
 
     ESP_RETURN_ON_ERROR(cap_im_tg_set_attachment_config(&(cap_im_tg_attachment_config_t) {
@@ -408,7 +409,7 @@ static esp_err_t app_cap_register_im_wechat(const app_claw_config_t *config,
 {
     (void)config;
     (void)paths;
-    return cap_im_wechat_register_group();
+    return cap_im_wechat_register_group(app_im_gateway_get());
 }
 #endif
 
@@ -429,7 +430,7 @@ static esp_err_t app_cap_register_im_local(const app_claw_config_t *config,
 {
     (void)config;
     (void)paths;
-    return cap_im_local_register_group();
+    return cap_im_local_register_group(app_im_gateway_get());
 }
 #endif
 
@@ -573,7 +574,7 @@ esp_err_t app_capabilities_init(const app_claw_config_t *config,
     ESP_RETURN_ON_ERROR(claw_cap_init(), TAG, "Failed to init claw_cap");
     ESP_GOTO_ON_ERROR(cap_agent_register_group(app_agent_service_get(), app_im_session_get()),
                       cleanup, TAG, "Failed to register agent capability");
-    ESP_GOTO_ON_ERROR(claw_im_gateway_register_group(),
+    ESP_GOTO_ON_ERROR(app_im_gateway_register_legacy_tools(),
                       cleanup, TAG, "Failed to register IM Gateway capability");
 
     entries = calloc(entry_count > 0 ? entry_count : 1, sizeof(entries[0]));

@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "app_im_gateway.h"
 #include "app_im_session.h"
 #include "app_claw.h"
 #include "audio_hub.h"
@@ -582,11 +583,13 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
                         TAG, "Failed to create scheduler");
 #endif
 #if CONFIG_APP_CLAW_CAP_EVENT_ROUTER
-    ESP_RETURN_ON_ERROR(claw_im_gateway_set_inbound_handler(
+    ESP_RETURN_ON_ERROR(app_im_gateway_create(
                             app_claw_handle_im_gateway_inbound,
                             NULL),
                         TAG,
                         "Failed to configure IM Gateway ingress");
+#else
+    ESP_RETURN_ON_ERROR(app_im_gateway_create(NULL, NULL), TAG, "Create IM Gateway");
 #endif
     ESP_RETURN_ON_ERROR(app_capabilities_init(config, &paths), TAG, "Failed to init capabilities");
 

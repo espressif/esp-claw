@@ -41,6 +41,7 @@ set(app_claw_srcs
     "app_mcp.c"
     "app_agent_service.c"
     "app_im_session.c"
+    "app_im_gateway.c"
 )
 
 if(CONFIG_APP_CLAW_LUA_MODULE_CLI)

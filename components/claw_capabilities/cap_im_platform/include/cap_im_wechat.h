@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "claw_im_gateway.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,7 +47,7 @@ typedef struct {
     char base_url[160];
 } cap_im_wechat_qr_login_status_t;
 
-esp_err_t cap_im_wechat_register_group(void);
+esp_err_t cap_im_wechat_register_group(claw_im_gateway_handle_t gateway);
 esp_err_t cap_im_wechat_set_client_config(const cap_im_wechat_client_config_t *config);
 esp_err_t cap_im_wechat_set_attachment_config(
     const cap_im_wechat_attachment_config_t *config);

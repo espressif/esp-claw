@@ -20,6 +20,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
+static claw_im_gateway_handle_t s_gateway; // Explicitly bound by application registration.
 static const char *TAG = "cap_im_local";
 
 #define CAP_IM_LOCAL_DEFAULT_CHANNEL "local"
@@ -95,7 +96,7 @@ static esp_err_t cap_im_local_gateway_init(void)
     return ESP_OK;
 }
 
-static esp_err_t cap_im_local_gateway_start(void)
+static esp_err_t cap_im_local_start_backend(void)
 {
     esp_err_t err = cap_im_local_lock();
 
@@ -108,7 +109,7 @@ static esp_err_t cap_im_local_gateway_start(void)
     return ESP_OK;
 }
 
-static esp_err_t cap_im_local_gateway_stop(void)
+static esp_err_t cap_im_local_stop_backend(void)
 {
     esp_err_t err = cap_im_local_lock();
 
@@ -205,9 +206,43 @@ static esp_err_t cap_im_local_gateway_send_message(
                                             message->link_label);
 }
 
+static bool cap_im_local_gateway_ready(void *user_ctx)
+{
+    claw_cap_state_t state;
+    return claw_cap_get_group_state(user_ctx, &state) == ESP_OK && state == CLAW_CAP_STATE_STARTED;
+}
+
 static const claw_im_gateway_platform_ops_t s_local_gateway_ops = {
+    .is_ready = cap_im_local_gateway_ready,
     .send_message = cap_im_local_gateway_send_message,
 };
+
+static esp_err_t cap_im_local_gateway_start(void)
+{
+    esp_err_t err;
+    err = claw_im_gateway_set_platform_enabled(s_gateway, "web", true);
+    if (err != ESP_OK) return err;
+    err = claw_im_gateway_set_platform_enabled(s_gateway, "local", true);
+    if (err != ESP_OK) {
+        (void)claw_im_gateway_set_platform_enabled(s_gateway, "web", false);
+        return err;
+    }
+    err = cap_im_local_start_backend();
+    if (err != ESP_OK) {
+        (void)claw_im_gateway_set_platform_enabled(s_gateway, "web", false);
+        (void)claw_im_gateway_set_platform_enabled(s_gateway, "local", false);
+    }
+    return err;
+}
+static esp_err_t cap_im_local_gateway_stop(void)
+{
+    esp_err_t err;
+    err = claw_im_gateway_drain_platform(s_gateway, "web", 5000);
+    if (err != ESP_OK) return err;
+    err = claw_im_gateway_drain_platform(s_gateway, "local", 5000);
+    if (err != ESP_OK) return err;
+    return cap_im_local_stop_backend();
+}
 
 static const claw_cap_descriptor_t s_local_descriptors[] = {
     {
@@ -231,31 +266,20 @@ static const claw_cap_group_t s_local_group = {
     .descriptor_count = sizeof(s_local_descriptors) / sizeof(s_local_descriptors[0]),
 };
 
-esp_err_t cap_im_local_register_group(void)
+esp_err_t cap_im_local_register_group(claw_im_gateway_handle_t gateway)
 {
+    if (!gateway || (s_gateway && s_gateway != gateway)) return ESP_ERR_INVALID_STATE;
+    s_gateway = gateway;
     esp_err_t err;
-
-    ESP_RETURN_ON_ERROR(claw_im_gateway_register_group(),
-                        TAG,
-                        "register IM Gateway group failed");
-    if (!claw_cap_group_exists(s_local_group.group_id)) {
-        err = claw_cap_register_group(&s_local_group);
-        if (err != ESP_OK) {
-            return err;
-        }
-    }
-    ESP_RETURN_ON_ERROR(claw_im_gateway_register_platform(
-                            &(claw_im_gateway_platform_config_t) {
-        .channel = "web",
-        .cap_group_id = s_local_group.group_id,
-        .ops = &s_local_gateway_ops,
-    }), TAG, "register Web IM backend failed");
-    return claw_im_gateway_register_platform(
-               &(claw_im_gateway_platform_config_t) {
-        .channel = "local",
-        .cap_group_id = s_local_group.group_id,
-        .ops = &s_local_gateway_ops,
+    err = claw_im_gateway_register_platform(gateway, &(claw_im_gateway_platform_config_t) {
+        .channel = "web", .ops = &s_local_gateway_ops, .user_ctx = (void *)s_local_group.group_id,
     });
+    if (err != ESP_OK) return err;
+    err = claw_im_gateway_register_platform(gateway, &(claw_im_gateway_platform_config_t) {
+        .channel = "local", .ops = &s_local_gateway_ops, .user_ctx = (void *)s_local_group.group_id,
+    });
+    if (err != ESP_OK) return err;
+    return claw_cap_group_exists(s_local_group.group_id) ? ESP_OK : claw_cap_register_group(&s_local_group);
 }
 
 esp_err_t cap_im_local_set_config(const cap_im_local_config_t *config)
@@ -381,7 +405,7 @@ esp_err_t cap_im_local_emit_user_message(const char *channel,
         if (!has_text) {
             return ESP_ERR_INVALID_ARG;
         }
-        return claw_im_gateway_publish_inbound(&(claw_im_gateway_inbound_event_t) {
+        return claw_im_gateway_publish_inbound(s_gateway, &(claw_im_gateway_inbound_event_t) {
             .source_cap = "local_gateway",
             .channel = resolved_channel,
             .chat_id = chat_id,
@@ -434,7 +458,7 @@ esp_err_t cap_im_local_emit_user_message(const char *channel,
              combined,
              strlen(combined) > 80 ? "..." : "");
 
-    err = claw_im_gateway_publish_inbound(&(claw_im_gateway_inbound_event_t) {
+    err = claw_im_gateway_publish_inbound(s_gateway, &(claw_im_gateway_inbound_event_t) {
         .source_cap = "local_gateway",
         .channel = resolved_channel,
         .chat_id = chat_id,

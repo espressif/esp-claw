@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "app_im_gateway.h"
 #include "app_im_session.h"
 #include "http_server_priv.h"
 
@@ -98,7 +99,7 @@ static esp_err_t status_handler(httpd_req_t *req)
 {
     cJSON *root = cJSON_CreateObject();
     if (!root) return http_server_webim_error(req, ESP_ERR_NO_MEM);
-    cJSON_AddBoolToObject(root, "bound", claw_im_gateway_channel_is_available("web"));
+    cJSON_AddBoolToObject(root, "bound", claw_im_gateway_channel_is_available(app_im_gateway_get(), "web"));
     cJSON_AddStringToObject(root, "boot_id", http_server_ctx()->boot_id);
     return http_server_send_json_response(req, root);
 }

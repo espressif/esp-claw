@@ -9,6 +9,7 @@
 #include <stddef.h>
 
 #include "esp_err.h"
+#include "claw_im_gateway.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,7 +21,7 @@ typedef struct {
     bool enable_inbound_attachments;
 } cap_im_feishu_attachment_config_t;
 
-esp_err_t cap_im_feishu_register_group(void);
+esp_err_t cap_im_feishu_register_group(claw_im_gateway_handle_t gateway);
 esp_err_t cap_im_feishu_set_credentials(const char *app_id, const char *app_secret);
 esp_err_t cap_im_feishu_set_attachment_config(
     const cap_im_feishu_attachment_config_t *config);

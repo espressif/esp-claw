@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "app_im_gateway.h"
 #include "app_im_session.h"
 #include "http_server_priv.h"
 
@@ -43,7 +44,7 @@ static const char *reply_channel(const claw_im_session_info_t *info)
 
 static bool can_send(const claw_im_session_info_t *info)
 {
-    return info->agent_id == 0 && claw_im_gateway_channel_is_available(reply_channel(info));
+    return info->agent_id == 0 && claw_im_gateway_channel_is_available(app_im_gateway_get(), reply_channel(info));
 }
 
 static cJSON *session_json(const claw_im_session_info_t *info)

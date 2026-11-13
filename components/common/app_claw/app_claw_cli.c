@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "app_im_gateway.h"
 #include "app_claw_cli.h"
 #include "app_claw.h"
 #include "claw_hw_registry.h"
@@ -724,7 +725,7 @@ static int cmd_cap_load(int argc, char **argv)
 
 #if CONFIG_APP_CLAW_CAP_IM_QQ
     if (strcmp(argv[1], "qq") == 0 || strcmp(argv[1], "cap_im_qq") == 0) {
-        err = cap_im_qq_register_group();
+        err = cap_im_qq_register_group(app_im_gateway_get());
     } else
 #endif
     {
