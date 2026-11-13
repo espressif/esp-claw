@@ -1,7 +1,7 @@
 // Owned MCP exchanges bridge the SDK protocol into bounded structured Lua values.
 #include "lua_module_mcp.h"
 #include "mcp_transport.h"
-#include "lua_http_policy.h"
+#include "claw_http_policy.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -118,7 +118,7 @@ static int mcp_operation(lua_State *L, bool call)
     int url_bytes = snprintf(request->url, sizeof(request->url), "%s%s%s", base, slash || endpoint[0] == '/' ? "" : "/",
                              slash && endpoint[0] == '/' ? endpoint + 1 : endpoint);
     luaL_argcheck(L, url_bytes > 0 && (size_t)url_bytes < sizeof(request->url), 1, "MCP endpoint URL exceeds limit");
-    if (!lua_http_url_allowed(request->url, module->allowlist)) return claw_lua_module_error(L, "host_denied", "MCP URL is outside the configured HTTP host policy");
+    if (!claw_http_url_allowed(request->url, module->allowlist)) return claw_lua_module_error(L, "host_denied", "MCP URL is outside the configured HTTP host policy");
     request->transport.url = request->url;
     request->transport.endpoint = request->endpoint;
     request->transport.body = claw_lua_buffer_new(L);

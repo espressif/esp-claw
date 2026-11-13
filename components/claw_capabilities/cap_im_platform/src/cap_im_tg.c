@@ -4,13 +4,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "cap_im_tg.h"
-#include "cap_im_attachment.h"
+#include "claw_im_attachment.h"
 #include "claw_utils_string.h"
 
 #include <ctype.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,7 @@
 #include "freertos/task.h"
 
 static claw_im_gateway_handle_t s_gateway; // Explicitly bound by application registration.
+static bool cap_im_tg_attachment_cancelled(void *ctx) { return atomic_load((atomic_bool *)ctx); }
 static const char *TAG = "cap_im_tg";
 
 #define CAP_IM_TG_API_BASE            "https://api.telegram.org"
@@ -78,7 +80,7 @@ typedef struct {
     TaskHandle_t poll_task;
     TaskHandle_t attachment_task;
     QueueHandle_t attachment_queue;
-    volatile bool stop_requested;
+    atomic_bool stop_requested;
     int64_t next_update_id;
     uint64_t seen_update_keys[CAP_IM_TG_DEDUP_CACHE_SIZE];
     size_t seen_update_idx;
@@ -431,7 +433,7 @@ static esp_err_t cap_im_tg_save_attachment(const char *chat_id,
     char saved_path[CAP_IM_TG_PATH_BUF_SIZE];
     char *remote_path = NULL;
     char download_url[CAP_IM_TG_PATH_BUF_SIZE];
-    const char *extension = NULL;
+    char extension[CLAW_IM_ATTACHMENT_EXT_BYTES];
     size_t bytes = 0;
     char *payload_json = NULL;
     esp_err_t err;
@@ -446,8 +448,11 @@ static esp_err_t cap_im_tg_save_attachment(const char *chat_id,
         return ESP_FAIL;
     }
 
-    extension = cap_im_attachment_guess_extension(remote_path, original_filename, mime);
-    err = cap_im_attachment_build_saved_paths(s_tg.attachment_root_dir,
+    claw_im_attachment_guess_extension(remote_path,
+        original_filename,
+        mime,
+        extension);
+    err = claw_im_attachment_build_saved_paths(s_tg.attachment_root_dir,
                                               "telegram",
                                               chat_id,
                                               message_id,
@@ -466,18 +471,18 @@ static esp_err_t cap_im_tg_save_attachment(const char *chat_id,
 
     snprintf(download_url, sizeof(download_url), "%s/file/bot%s/%s",
              CAP_IM_TG_API_BASE, s_tg.bot_token, remote_path);
-    err = cap_im_attachment_download_url_to_file(TAG,
-                                                 download_url,
-                                                 saved_path,
-                                                 s_tg.max_inbound_file_bytes,
-                                                 &bytes);
+    err = claw_im_attachment_download_url_to_file(download_url,
+        saved_path,
+        s_tg.max_inbound_file_bytes,
+        &(claw_im_gateway_control_t){.stop_requested = cap_im_tg_attachment_cancelled, .ctx = &s_tg.stop_requested},
+        &bytes);
     if (err != ESP_OK) {
         free(remote_path);
         return err;
     }
 
-    payload_json = cap_im_attachment_build_payload_json(
-    &(cap_im_attachment_payload_config_t) {
+    err = claw_im_attachment_build_payload_json(
+    &(claw_im_attachment_payload_config_t) {
         .platform = "telegram",
         .attachment_kind = attachment_kind,
         .saved_path = saved_path,
@@ -490,13 +495,13 @@ static esp_err_t cap_im_tg_save_attachment(const char *chat_id,
         .source_value = file_id,
         .size_bytes = bytes,
         .saved_at_ms = cap_im_tg_now_ms(),
-    });
-    if (!payload_json) {
+    }, &payload_json);
+    if (err != ESP_OK) {
         free(remote_path);
         ESP_LOGW(TAG, "Telegram attachment payload build failed: message=%s path=%s",
                  message_id, saved_path);
         ESP_LOGI(TAG, "Saved Telegram %s to %s (%u bytes)", attachment_kind, saved_path, (unsigned int)bytes);
-        return ESP_OK;
+        return err;
     }
 
     err = cap_im_tg_publish_attachment_event(chat_id,

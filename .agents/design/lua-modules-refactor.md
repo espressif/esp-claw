@@ -572,6 +572,10 @@ idf.py build
 - 第十六批（P3 的 Local/Web 后端）：删除 cap_im_local，新增 claw_im_local 原生对象，由应用 Gateway 所有者创建/停止/销毁；不再注册 capability group。Local/Web 与网络后端分为两个组件，避免本地 UI 依赖网络平台协议。全部出站调用经过 Gateway，回调替换在途拒绝、相同回调重复注册幂等；停止同时关闭两个频道准入，按一个超时预算排空。删除未被调用的旧 ingress formatter/direct-send 包装，消息和链接元数据完整传递，修复旧 256 字节链接副本截断。构建开关改为 APP_CLAW_IM_LOCAL，Web UI 接入原生回调。
 - 第十六批验证：生产 Gateway/Local 对象的 ASan/UBSan 通过，覆盖两个实例隔离、两个频道并发、回调替换/自停止、超时后重试与重启、重复注册和容量不足的回滚、40 KiB 文本及 900 字节链接完整传递。S3 启用所有网络 IM 后端和 MCP 的完整构建通过；未进行浏览器/设备 WebSocket 联调。
 
+- 第十七批（P3 的网络 IM 共用附件）：附件代码迁入 claw_im_platform，移除 cap_im_attachment 文件；URL authority/allowlist/redirect 校验迁入 claw_utils，HTTP/MCP 共用原有实现。附件路径只在 DATA 内构造，聊天/消息使用完整 64 位文件名 hash；扩展名不携带查询参数，Feishu 不再覆盖为未经路径约束的原文件名。下载/缓冲保存采用独占临时文件、刷盘和 rename，失败保留旧文件；下载默认 2 MiB/上限 16 MiB、头部 8 KiB、整体 30 秒、socket 最多 2 秒，拒绝重定向并检查完整响应。四个平台的共用写入/下载传入原子停止标记。
+- 第十七批数据契约：附件元数据不超过 64 KiB，逐项检查 cJSON 分配，区分参数/超限/内存错误，平台不再把这些错误返回为成功；saved_at_ms 使用精确十进制字符串。历史附件及引用保留，新文件采用新的安全布局。这里只迁移共用附件路径，Feishu/Wechat 的私有下载与各平台连接/出站传输仍需在原生后端批次审计。
+- 第十七批验证：真实文件/cJSON/Gateway 控制 + HTTP/时钟 doubles 的 ASan/UBSan 覆盖 query/路径边界、二进制完整落盘、HTTP 状态/不完整响应/被 SDK 吞掉的回调错误、限额/取消/期限、临时文件碰撞、真实文件大小限制导致的写入失败、同路径并发原子提交，以及 JSON 每处分配失败和精确时间戳。HTTP/search/storage/system 业务回归与真实 MCP SDK 客户端测试通过；启用全部网络 IM 后端和 MCP 的 S3 构建通过。不声明硬件掉电原子性或真实平台附件下载已验证。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

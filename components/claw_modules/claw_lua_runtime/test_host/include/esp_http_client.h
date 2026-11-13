@@ -16,6 +16,7 @@ esp_err_t esp_http_client_set_method(esp_http_client_handle_t client, esp_http_c
 esp_err_t esp_http_client_set_post_field(esp_http_client_handle_t client, const char *body, int size);
 esp_err_t esp_http_client_set_header(esp_http_client_handle_t client, const char *key, const char *value);
 esp_err_t esp_http_client_perform(esp_http_client_handle_t client);
+bool esp_http_client_is_complete_data_received(esp_http_client_handle_t client);
 int esp_http_client_get_status_code(esp_http_client_handle_t client);
 unsigned host_http_active(void);
 unsigned host_http_calls(void);

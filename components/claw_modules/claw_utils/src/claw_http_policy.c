@@ -1,5 +1,5 @@
 // Strict URL authority parsing shared by request admission and each redirect.
-#include "lua_http_policy.h"
+#include "claw_http_policy.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,7 +62,7 @@ static bool host_matches(const http_origin_t *origin, const char *token, size_t 
     return length == origin->host_length && !strncasecmp(origin->host, token, length);
 }
 
-bool lua_http_url_allowed(const char *url, const char *allowlist)
+bool claw_http_url_allowed(const char *url, const char *allowlist)
 {
     http_origin_t origin;
     if (!http_origin(url, &origin) || !allowlist) return false;
@@ -78,14 +78,14 @@ bool lua_http_url_allowed(const char *url, const char *allowlist)
     return false;
 }
 
-bool lua_http_same_origin(const char *first, const char *second)
+bool claw_http_same_origin(const char *first, const char *second)
 {
     http_origin_t a, b;
     return http_origin(first, &a) && http_origin(second, &b) && a.tls == b.tls && a.port == b.port &&
         a.host_length == b.host_length && !strncasecmp(a.host, b.host, a.host_length);
 }
 
-bool lua_http_resolve_redirect(const char *base, const char *location, char *output, size_t size)
+bool claw_http_resolve_redirect(const char *base, const char *location, char *output, size_t size)
 {
     http_origin_t origin;
     if (!http_origin(base, &origin) || !location || !location[0]) return false;

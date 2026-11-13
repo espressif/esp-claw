@@ -1,5 +1,4 @@
 set(srcs
-    "src/cap_im_attachment.c"
     "src/cap_im_platform.c"
 )
 
@@ -34,6 +33,7 @@ idf_component_register(
         "include"
     REQUIRES
         claw_cap
+        claw_im_platform
         claw_im_gateway
         claw_utils
         esp_http_client

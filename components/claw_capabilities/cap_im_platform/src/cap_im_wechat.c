@@ -9,13 +9,14 @@
 #include <ctype.h>
 #include <inttypes.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#include "cap_im_attachment.h"
+#include "claw_im_attachment.h"
 #include "cJSON.h"
 #include "claw_cap.h"
 #include "claw_task.h"
@@ -36,6 +37,7 @@
 #include "esp_rom_md5.h"
 
 static claw_im_gateway_handle_t s_gateway; // Explicitly bound by application registration.
+static bool cap_im_wechat_attachment_cancelled(void *ctx) { return atomic_load((atomic_bool *)ctx); }
 static const char *TAG = "cap_im_wechat";
 
 #define CAP_IM_WECHAT_HTTP_RESP_INIT 2048
@@ -121,7 +123,7 @@ typedef struct {
     size_t max_inbound_file_bytes;
     bool enable_inbound_attachments;
     bool configured;
-    bool stop_requested;
+    atomic_bool stop_requested;
     int poll_timeout_ms;
     char *sync_buf;
     TaskHandle_t poll_task;
@@ -174,6 +176,7 @@ static esp_err_t cap_im_wechat_ensure_state(void)
         return ESP_ERR_NO_MEM;
     }
 
+    atomic_init(&s_wechat_state->stop_requested, false);
     cap_im_wechat_init_defaults(s_wechat_state);
     return ESP_OK;
 }
@@ -1173,19 +1176,20 @@ static esp_err_t cap_im_wechat_save_attachment_buffer(const char *chat_id,
     char saved_dir[CAP_IM_WECHAT_PATH_BUF_SIZE];
     char saved_name[CAP_IM_WECHAT_NAME_BUF_SIZE];
     char saved_path[CAP_IM_WECHAT_PATH_BUF_SIZE];
-    const char *extension = NULL;
+    char extension[CLAW_IM_ATTACHMENT_EXT_BYTES];
     char *payload_json = NULL;
     esp_err_t err;
 
-    extension = cap_im_attachment_guess_extension(original_filename,
-                                                  original_filename,
-                                                  content_type);
-    err = cap_im_attachment_build_saved_paths(s_wechat.attachment_root_dir,
+    claw_im_attachment_guess_extension(original_filename,
+        original_filename,
+        content_type,
+        extension);
+    err = claw_im_attachment_build_saved_paths(s_wechat.attachment_root_dir,
                                               "wechat",
                                               chat_id,
                                               message_id,
                                               attachment_kind,
-                                              extension ? extension : ".bin",
+                                              extension,
                                               saved_dir,
                                               sizeof(saved_dir),
                                               saved_name,
@@ -1196,12 +1200,15 @@ static esp_err_t cap_im_wechat_save_attachment_buffer(const char *chat_id,
         return err;
     }
 
-    ESP_RETURN_ON_ERROR(cap_im_attachment_save_buffer_to_file(TAG, saved_path, buf, buf_len),
+    ESP_RETURN_ON_ERROR(claw_im_attachment_save_buffer_to_file(saved_path,
+        buf,
+        buf_len,
+        &(claw_im_gateway_control_t){.stop_requested = cap_im_wechat_attachment_cancelled, .ctx = &s_wechat.stop_requested}),
                         TAG,
                         "save attachment buffer failed");
 
-    payload_json = cap_im_attachment_build_payload_json(
-    &(cap_im_attachment_payload_config_t) {
+    err = claw_im_attachment_build_payload_json(
+    &(claw_im_attachment_payload_config_t) {
         .platform = "wechat",
         .attachment_kind = attachment_kind,
         .saved_path = saved_path,
@@ -1214,9 +1221,9 @@ static esp_err_t cap_im_wechat_save_attachment_buffer(const char *chat_id,
         .source_value = message_id,
         .size_bytes = buf_len,
         .saved_at_ms = cap_im_wechat_now_ms(),
-    });
-    if (!payload_json) {
-        return ESP_ERR_NO_MEM;
+    }, &payload_json);
+    if (err != ESP_OK) {
+        return err;
     }
 
     err = cap_im_wechat_publish_attachment_event(chat_id,

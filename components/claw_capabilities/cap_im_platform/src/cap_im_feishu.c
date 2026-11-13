@@ -9,6 +9,7 @@
 #include <inttypes.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +18,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
-#include "cap_im_attachment.h"
+#include "claw_im_attachment.h"
 #include "claw_cap.h"
 #include "claw_task.h"
 #include "claw_im_gateway.h"
@@ -62,6 +63,7 @@
 #define CAP_IM_FEISHU_ATTACHMENT_QUEUE_LEN 8
 
 static claw_im_gateway_handle_t s_gateway; // Explicitly bound by application registration.
+static bool cap_im_feishu_attachment_cancelled(void *ctx) { return atomic_load((atomic_bool *)ctx); }
 static const char *TAG = "cap_im_feishu";
 
 typedef struct {
@@ -128,7 +130,7 @@ typedef struct {
     bool ws_connected;
     bool ws_ever_connected;
     int64_t ws_disconnect_since_ms;
-    bool stop_requested;
+    atomic_bool stop_requested;
     bool enable_inbound_attachments;
     size_t max_inbound_file_bytes;
     char attachment_root_dir[CAP_IM_FEISHU_PATH_LEN];
@@ -1147,7 +1149,7 @@ static esp_err_t cap_im_feishu_save_attachment_metadata(const char *chat_id,
         return ESP_ERR_INVALID_STATE;
     }
 
-    err = cap_im_attachment_build_saved_paths(s_feishu.attachment_root_dir,
+    err = claw_im_attachment_build_saved_paths(s_feishu.attachment_root_dir,
                                               "feishu",
                                               chat_id,
                                               message_id,
@@ -1163,16 +1165,16 @@ static esp_err_t cap_im_feishu_save_attachment_metadata(const char *chat_id,
         return err;
     }
 
-    err = cap_im_attachment_save_buffer_to_file(TAG,
-                                                saved_path,
-                                                (const unsigned char *)content_json,
-                                                strlen(content_json));
+    err = claw_im_attachment_save_buffer_to_file(saved_path,
+        (const unsigned char *)content_json,
+        strlen(content_json),
+        &(claw_im_gateway_control_t){.stop_requested = cap_im_feishu_attachment_cancelled, .ctx = &s_feishu.stop_requested});
     if (err != ESP_OK) {
         return err;
     }
 
-    payload_json = cap_im_attachment_build_payload_json(
-    &(cap_im_attachment_payload_config_t) {
+    err = claw_im_attachment_build_payload_json(
+    &(claw_im_attachment_payload_config_t) {
         .platform = "feishu",
         .attachment_kind = message_type,
         .saved_path = saved_path,
@@ -1185,10 +1187,10 @@ static esp_err_t cap_im_feishu_save_attachment_metadata(const char *chat_id,
         .source_value = message_type,
         .size_bytes = strlen(content_json),
         .saved_at_ms = cap_im_feishu_now_ms(),
-    });
-    if (!payload_json) {
+    }, &payload_json);
+    if (err != ESP_OK) {
         ESP_LOGW(TAG, "Feishu metadata payload build failed message=%s path=%s", message_id, saved_path);
-        return ESP_OK;
+        return err;
     }
 
     err = cap_im_feishu_publish_attachment_event(chat_id,
@@ -1255,79 +1257,14 @@ static esp_err_t cap_im_feishu_extract_attachment_fields(const char *message_typ
     return ESP_OK;
 }
 
-static esp_err_t cap_im_feishu_build_attachment_path(cap_im_feishu_attachment_path_t *path,
-                                                     const char *mime)
+static esp_err_t cap_im_feishu_build_attachment_path(cap_im_feishu_attachment_path_t *path, const char *mime)
 {
-    const char *original_basename = "";
-    const char *original_ext = NULL;
-    const char *extension = NULL;
-    esp_err_t err;
-
-    if (!path || !path->chat_id || !path->message_id || !path->attachment_kind ||
-            !path->saved_dir || !path->saved_name || !path->saved_path) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    if (path->original_filename && path->original_filename[0]) {
-        original_basename = cap_im_feishu_basename(path->original_filename);
-        original_ext = strrchr(original_basename, '.');
-    }
-
-    extension = cap_im_attachment_guess_extension(NULL,
-                                                  original_basename[0] ? original_basename : NULL,
-                                                  mime);
-    err = cap_im_attachment_build_saved_paths(s_feishu.attachment_root_dir,
-                                              "feishu",
-                                              path->chat_id,
-                                              path->message_id,
-                                              path->attachment_kind,
-                                              extension,
-                                              path->saved_dir,
-                                              path->saved_dir_size,
-                                              path->saved_name,
-                                              path->saved_name_size,
-                                              path->saved_path,
-                                              path->saved_path_size);
-    if (err != ESP_OK || !original_basename[0]) {
-        return err;
-    }
-
-    if (original_ext && original_ext[1]) {
-        int written = snprintf(path->saved_name,
-                               path->saved_name_size,
-                               "feishu_%08" PRIx32 "_%s",
-                               (uint32_t)cap_im_feishu_fnv1a64(path->message_id),
-                               original_basename);
-
-        if (written < 0 || (size_t)written >= path->saved_name_size) {
-            return ESP_ERR_INVALID_SIZE;
-        }
-    } else {
-        int written = snprintf(path->saved_name,
-                               path->saved_name_size,
-                               "feishu_%08" PRIx32 "_%s%s",
-                               (uint32_t)cap_im_feishu_fnv1a64(path->message_id),
-                               original_basename,
-                               strcmp(path->attachment_kind, "image") == 0 ? extension : "");
-
-        if (written < 0 || (size_t)written >= path->saved_name_size) {
-            return ESP_ERR_INVALID_SIZE;
-        }
-    }
-
-    {
-        int written = snprintf(path->saved_path,
-                               path->saved_path_size,
-                               "%s/%s",
-                               path->saved_dir,
-                               path->saved_name);
-
-        if (written < 0 || (size_t)written >= path->saved_path_size) {
-            return ESP_ERR_INVALID_SIZE;
-        }
-    }
-
-    return ESP_OK;
+    if (!path) return ESP_ERR_INVALID_ARG;
+    char extension[CLAW_IM_ATTACHMENT_EXT_BYTES];
+    claw_im_attachment_guess_extension(NULL, path->original_filename, mime, extension);
+    return claw_im_attachment_build_saved_paths(s_feishu.attachment_root_dir, "feishu", path->chat_id,
+        path->message_id, path->attachment_kind, extension, path->saved_dir, path->saved_dir_size,
+        path->saved_name, path->saved_name_size, path->saved_path, path->saved_path_size);
 }
 
 static esp_err_t cap_im_feishu_download_event_handler(esp_http_client_event_t *event)
@@ -1615,8 +1552,8 @@ static esp_err_t cap_im_feishu_save_attachment(const char *chat_id,
                                                       content_json);
     }
 
-    payload_json = cap_im_attachment_build_payload_json(
-    &(cap_im_attachment_payload_config_t) {
+    err = claw_im_attachment_build_payload_json(
+    &(claw_im_attachment_payload_config_t) {
         .platform = "feishu",
         .attachment_kind = attachment_kind,
         .saved_path = saved_path,
@@ -1629,10 +1566,10 @@ static esp_err_t cap_im_feishu_save_attachment(const char *chat_id,
         .source_value = resource_key,
         .size_bytes = bytes,
         .saved_at_ms = cap_im_feishu_now_ms(),
-    });
-    if (!payload_json) {
+    }, &payload_json);
+    if (err != ESP_OK) {
         ESP_LOGW(TAG, "Feishu attachment payload build failed message=%s path=%s", message_id, saved_path);
-        return ESP_OK;
+        return err;
     }
 
     err = cap_im_feishu_publish_attachment_event(chat_id,

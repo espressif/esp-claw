@@ -4,13 +4,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "cap_im_qq.h"
-#include "cap_im_attachment.h"
+#include "claw_im_attachment.h"
 #include "claw_utils_string.h"
 
 #include <ctype.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <stdbool.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,6 +35,7 @@
 #include "mbedtls/base64.h"
 
 static claw_im_gateway_handle_t s_gateway; // Explicitly bound by application registration.
+static bool cap_im_qq_attachment_cancelled(void *ctx) { return atomic_load((atomic_bool *)ctx); }
 static const char *TAG = "cap_im_qq";
 
 #define CAP_IM_QQ_TOKEN_URL            "https://bots.qq.com/app/getAppAccessToken"
@@ -106,7 +108,7 @@ typedef struct {
     volatile bool ws_connected;
     volatile bool ws_identify_pending;
     volatile bool ws_should_reconnect;
-    volatile bool stop_requested;
+    atomic_bool stop_requested;
     int msg_type;
     cap_im_qq_ws_assembly_t ws_assembly;
     uint64_t seen_msg_keys[CAP_IM_QQ_DEDUP_CACHE_SIZE];
@@ -728,7 +730,7 @@ static esp_err_t cap_im_qq_save_attachment(const char *chat_id,
     char saved_dir[CAP_IM_QQ_PATH_BUF_SIZE];
     char saved_name[CAP_IM_QQ_NAME_BUF_SIZE];
     char saved_path[CAP_IM_QQ_PATH_BUF_SIZE];
-    const char *extension = NULL;
+    char extension[CLAW_IM_ATTACHMENT_EXT_BYTES];
     const char *content_type = NULL;
     char *payload_json = NULL;
     size_t bytes = 0;
@@ -739,12 +741,15 @@ static esp_err_t cap_im_qq_save_attachment(const char *chat_id,
         return ESP_ERR_INVALID_STATE;
     }
 
-    if (!cap_im_attachment_normalize_url(url, normalized_url, sizeof(normalized_url))) {
+    if (!claw_im_attachment_normalize_url(url, normalized_url, sizeof(normalized_url))) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    extension = cap_im_attachment_guess_extension(normalized_url, original_filename, mime);
-    err = cap_im_attachment_build_saved_paths(s_qq.attachment_root_dir,
+    claw_im_attachment_guess_extension(normalized_url,
+        original_filename,
+        mime,
+        extension);
+    err = claw_im_attachment_build_saved_paths(s_qq.attachment_root_dir,
                                               "qq",
                                               chat_id,
                                               message_id,
@@ -760,18 +765,18 @@ static esp_err_t cap_im_qq_save_attachment(const char *chat_id,
         return err;
     }
 
-    err = cap_im_attachment_download_url_to_file(TAG,
-                                                 normalized_url,
-                                                 saved_path,
-                                                 s_qq.max_inbound_file_bytes,
-                                                 &bytes);
+    err = claw_im_attachment_download_url_to_file(normalized_url,
+        saved_path,
+        s_qq.max_inbound_file_bytes,
+        &(claw_im_gateway_control_t){.stop_requested = cap_im_qq_attachment_cancelled, .ctx = &s_qq.stop_requested},
+        &bytes);
     if (err != ESP_OK) {
         return err;
     }
 
     content_type = cap_im_qq_is_image_mime(mime) ? "image" : "file";
-    payload_json = cap_im_attachment_build_payload_json(
-    &(cap_im_attachment_payload_config_t) {
+    err = claw_im_attachment_build_payload_json(
+    &(claw_im_attachment_payload_config_t) {
         .platform = "qq",
         .attachment_kind = attachment_kind,
         .saved_path = saved_path,
@@ -784,11 +789,11 @@ static esp_err_t cap_im_qq_save_attachment(const char *chat_id,
         .source_value = normalized_url,
         .size_bytes = bytes,
         .saved_at_ms = cap_im_qq_now_ms(),
-    });
-    if (!payload_json) {
+    }, &payload_json);
+    if (err != ESP_OK) {
         ESP_LOGW(TAG, "QQ attachment payload build failed: message=%s path=%s", message_id, saved_path);
         ESP_LOGI(TAG, "Saved QQ %s to %s (%u bytes)", attachment_kind, saved_path, (unsigned int)bytes);
-        return ESP_OK;
+        return err;
     }
 
     err = cap_im_qq_publish_attachment_event(chat_id,

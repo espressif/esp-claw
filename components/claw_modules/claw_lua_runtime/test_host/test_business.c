@@ -10,7 +10,7 @@
 #include "claw_lua_value.h"
 #include "claw_paths.h"
 #include "lua_module_http.h"
-#include "lua_http_policy.h"
+#include "claw_http_policy.h"
 #include "lua_module_web_search.h"
 #include "lua_module_storage.h"
 #include "lua_module_runtime.h"
@@ -76,28 +76,28 @@ static void inspection_tests(claw_lua_runtime_handle_t runtime, lua_llm_inspect_
 
 static void policy_tests(void)
 {
-    assert(lua_http_url_allowed("https://ALLOWED.test:443/a?b", "other.test, allowed.test"));
-    assert(lua_http_url_allowed("https://a.example.com", "*.example.com"));
-    assert(lua_http_url_allowed("https://example.com", "*.example.com"));
-    assert(!lua_http_url_allowed("https://badexample.com", "*.example.com"));
-    assert(!lua_http_url_allowed("https://example.com.evil", "*.example.com"));
-    assert(!lua_http_url_allowed("https://allowed.test@evil.test", "*"));
-    assert(!lua_http_url_allowed("https://allowed.test\\@evil.test", "*"));
-    assert(!lua_http_url_allowed("https://allowed.test%2fevil", "*"));
-    assert(!lua_http_url_allowed("https://allowed.test:65536", "*"));
-    assert(!lua_http_url_allowed("https://allowed.test:0", "*"));
-    assert(!lua_http_url_allowed("file:///data/file", "*"));
-    assert(!lua_http_url_allowed("https://allowed.test\nHost:evil", "*"));
-    assert(lua_http_same_origin("https://allowed.test/", "https://ALLOWED.test:443/b"));
-    assert(!lua_http_same_origin("http://allowed.test/", "https://allowed.test/"));
+    assert(claw_http_url_allowed("https://ALLOWED.test:443/a?b", "other.test, allowed.test"));
+    assert(claw_http_url_allowed("https://a.example.com", "*.example.com"));
+    assert(claw_http_url_allowed("https://example.com", "*.example.com"));
+    assert(!claw_http_url_allowed("https://badexample.com", "*.example.com"));
+    assert(!claw_http_url_allowed("https://example.com.evil", "*.example.com"));
+    assert(!claw_http_url_allowed("https://allowed.test@evil.test", "*"));
+    assert(!claw_http_url_allowed("https://allowed.test\\@evil.test", "*"));
+    assert(!claw_http_url_allowed("https://allowed.test%2fevil", "*"));
+    assert(!claw_http_url_allowed("https://allowed.test:65536", "*"));
+    assert(!claw_http_url_allowed("https://allowed.test:0", "*"));
+    assert(!claw_http_url_allowed("file:///data/file", "*"));
+    assert(!claw_http_url_allowed("https://allowed.test\nHost:evil", "*"));
+    assert(claw_http_same_origin("https://allowed.test/", "https://ALLOWED.test:443/b"));
+    assert(!claw_http_same_origin("http://allowed.test/", "https://allowed.test/"));
     char target[256];
-    assert(lua_http_resolve_redirect("https://allowed.test/a/b?q=1", "?v=2", target, sizeof(target)) && !strcmp(target,"https://allowed.test/a/b?v=2"));
-    assert(lua_http_resolve_redirect("https://allowed.test/a/b?q=1", "#anchor", target, sizeof(target)) && !strcmp(target,"https://allowed.test/a/b?q=1#anchor"));
-    assert(lua_http_resolve_redirect("https://allowed.test/a/b", "c", target, sizeof(target)) && !strcmp(target,"https://allowed.test/a/c"));
-    assert(lua_http_resolve_redirect("https://allowed.test", "a", target, sizeof(target)) && !strcmp(target,"https://allowed.test/a"));
-    assert(lua_http_resolve_redirect("https://allowed.test/", "//other.test/a", target, sizeof(target)) && !strcmp(target,"https://other.test/a"));
-    assert(!lua_http_resolve_redirect("https://allowed.test/", "http://allowed.test/", target, sizeof(target)));
-    assert(!lua_http_resolve_redirect("https://allowed.test/", "file:evil", target, sizeof(target)));
+    assert(claw_http_resolve_redirect("https://allowed.test/a/b?q=1", "?v=2", target, sizeof(target)) && !strcmp(target,"https://allowed.test/a/b?v=2"));
+    assert(claw_http_resolve_redirect("https://allowed.test/a/b?q=1", "#anchor", target, sizeof(target)) && !strcmp(target,"https://allowed.test/a/b?q=1#anchor"));
+    assert(claw_http_resolve_redirect("https://allowed.test/a/b", "c", target, sizeof(target)) && !strcmp(target,"https://allowed.test/a/c"));
+    assert(claw_http_resolve_redirect("https://allowed.test", "a", target, sizeof(target)) && !strcmp(target,"https://allowed.test/a"));
+    assert(claw_http_resolve_redirect("https://allowed.test/", "//other.test/a", target, sizeof(target)) && !strcmp(target,"https://other.test/a"));
+    assert(!claw_http_resolve_redirect("https://allowed.test/", "http://allowed.test/", target, sizeof(target)));
+    assert(!claw_http_resolve_redirect("https://allowed.test/", "file:evil", target, sizeof(target)));
 }
 int main(int argc, char **argv)
 {

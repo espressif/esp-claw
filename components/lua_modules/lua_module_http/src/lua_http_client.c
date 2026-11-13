@@ -2,7 +2,7 @@
 #include "claw_lua_module.h"
 #include "claw_lua_value.h"
 #include "lua_http_client.h"
-#include "lua_http_policy.h"
+#include "claw_http_policy.h"
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -179,7 +179,7 @@ int lua_http_request_with_policy(lua_State *L, int options, const char *allowlis
     options = lua_absindex(L, options);
     luaL_checktype(L, options, LUA_TTABLE);
     const char *url = http_string(L, options, "url", true);
-    if (!lua_http_url_allowed(url, allowlist)) return claw_lua_module_error(L, "host_denied", "URL host is not permitted by the configured HTTP policy");
+    if (!claw_http_url_allowed(url, allowlist)) return claw_lua_module_error(L, "host_denied", "URL host is not permitted by the configured HTTP policy");
     luaL_argcheck(L, strlen(url) < HTTP_MAX_URL_BYTES, options, "URL exceeds limit");
     const char *output = http_string(L, options, "output_path", false);
     if (output && (strlen(output) >= CLAW_LUA_JOB_PATH_SIZE || !claw_lua_runtime_path_access(L, output, true, false)))
@@ -234,8 +234,8 @@ int lua_http_request_with_policy(lua_State *L, int options, const char *allowlis
         if (hop == HTTP_MAX_REDIRECTS) { http_error(request, "redirect_limit", "too many HTTP redirects"); break; }
         // A Lua-owned temporary string keeps the absolute target off the task stack.
         char *next = lua_newuserdatauv(L, HTTP_MAX_URL_BYTES, 0);
-        bool valid = lua_http_resolve_redirect(request->current_url, request->redirect, next, HTTP_MAX_URL_BYTES) && lua_http_url_allowed(next, allowlist);
-        if (valid && (custom_headers || body_length)) valid = lua_http_same_origin(request->current_url, next);
+        bool valid = claw_http_resolve_redirect(request->current_url, request->redirect, next, HTTP_MAX_URL_BYTES) && claw_http_url_allowed(next, allowlist);
+        if (valid && (custom_headers || body_length)) valid = claw_http_same_origin(request->current_url, next);
         if (!valid) { lua_pop(L, 1); http_error(request, "redirect_denied", "redirect is outside the allowed host/origin policy"); break; }
         strcpy(request->current_url, next);
         err = esp_http_client_set_url(request->client, next);

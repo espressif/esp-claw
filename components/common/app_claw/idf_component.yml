@@ -1,4 +1,6 @@
 dependencies:
+  claw_im_platform:
+    path: ../../claw_modules/claw_im_platform
   lua_module_im:
     path: ../../lua_modules/lua_module_im
   claw_agent_service:
