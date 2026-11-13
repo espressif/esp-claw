@@ -17,6 +17,7 @@
 #include <sys/types.h>
 
 #include "claw_im_attachment.h"
+#include "claw_im_wechat_cipher.h"
 #include "cJSON.h"
 #include "claw_cap.h"
 #include "claw_task.h"
@@ -32,7 +33,6 @@
 #include "freertos/idf_additions.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "aes/esp_aes.h"
 #include "mbedtls/base64.h"
 #include "esp_rom_md5.h"
 
@@ -826,166 +826,52 @@ static esp_err_t cap_im_wechat_download_buffer(const char *url,
     return ESP_OK;
 }
 
-static bool cap_im_wechat_is_hex_string(const unsigned char *buf, size_t len)
+static esp_err_t cap_im_wechat_hex_decode(const char *hex, unsigned char *out, size_t size, size_t *length)
 {
-    size_t i;
-
-    if (!buf || len == 0) {
-        return false;
-    }
-
-    for (i = 0; i < len; i++) {
-        if (!isxdigit(buf[i])) {
-            return false;
-        }
-    }
-
-    return true;
+    if (!hex || !out || !length || size < CLAW_IM_WECHAT_AES_BYTES) return ESP_ERR_INVALID_ARG;
+    *length = 0;
+    esp_err_t err = claw_im_wechat_key_decode_hex(hex, strlen(hex), out);
+    if (err == ESP_OK) *length = CLAW_IM_WECHAT_AES_BYTES;
+    return err;
 }
-
-static esp_err_t cap_im_wechat_hex_decode(const char *hex,
-                                          unsigned char *out,
-                                          size_t out_size,
-                                          size_t *out_len)
+static esp_err_t cap_im_wechat_parse_aes_key(const char *text, unsigned char *out, size_t size, size_t *length)
 {
-    size_t hex_len;
-    size_t i;
-
-    if (!hex || !out || !out_len) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    hex_len = strlen(hex);
-    if ((hex_len % 2) != 0 || out_size < (hex_len / 2)) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    for (i = 0; i < hex_len / 2; i++) {
-        unsigned int value = 0;
-
-        if (sscanf(hex + (i * 2), "%2x", &value) != 1) {
-            return ESP_FAIL;
-        }
-        out[i] = (unsigned char)value;
-    }
-
-    *out_len = hex_len / 2;
+    if (!out || !length || size < CLAW_IM_WECHAT_AES_BYTES) return ESP_ERR_INVALID_ARG;
+    *length = 0;
+    esp_err_t err = claw_im_wechat_key_decode(text, out);
+    if (err == ESP_OK) *length = CLAW_IM_WECHAT_AES_BYTES;
+    return err;
+}
+typedef struct { unsigned char *data; size_t capacity, length; } wechat_memory_sink_t;
+static esp_err_t cap_im_wechat_cipher_write(const unsigned char *bytes, size_t length, void *ctx)
+{
+    wechat_memory_sink_t *sink = ctx;
+    if (length > sink->capacity - sink->length) return ESP_ERR_INVALID_SIZE;
+    memcpy(sink->data + sink->length, bytes, length); sink->length += length;
     return ESP_OK;
 }
-
-static esp_err_t cap_im_wechat_parse_aes_key(const char *aes_key_base64,
-                                             unsigned char *key_buf,
-                                             size_t key_buf_size,
-                                             size_t *key_len)
+static esp_err_t cap_im_wechat_aes_ecb_crypt(const unsigned char *input, size_t length, const unsigned char *key,
+                                            size_t key_size, bool encrypt, unsigned char **out, size_t *out_length)
 {
-    unsigned char decoded[64];
-    size_t decoded_len = 0;
-    int ret;
-
-    if (!aes_key_base64 || !aes_key_base64[0] || !key_buf || !key_len) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    ret = mbedtls_base64_decode(decoded,
-                                sizeof(decoded),
-                                &decoded_len,
-                                (const unsigned char *)aes_key_base64,
-                                strlen(aes_key_base64));
-    if (ret != 0) {
-        return ESP_FAIL;
-    }
-
-    if (decoded_len == 16) {
-        if (key_buf_size < 16) {
-            return ESP_ERR_INVALID_SIZE;
-        }
-        memcpy(key_buf, decoded, 16);
-        *key_len = 16;
-        return ESP_OK;
-    }
-
-    if (decoded_len == 32 && cap_im_wechat_is_hex_string(decoded, decoded_len)) {
-        return cap_im_wechat_hex_decode((const char *)decoded, key_buf, key_buf_size, key_len);
-    }
-
-    return ESP_FAIL;
-}
-
-static esp_err_t cap_im_wechat_aes_ecb_crypt(const unsigned char *input,
-                                             size_t input_len,
-                                             const unsigned char *key,
-                                             size_t key_len,
-                                             bool encrypt,
-                                             unsigned char **out_buf,
-                                             size_t *out_len)
-{
-    esp_aes_context aes;
-    unsigned char *buffer = NULL;
-    size_t padded_len;
-    size_t i;
-    int ret;
-
-    if (!input || !key || key_len != 16 || !out_buf || !out_len) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    padded_len = encrypt ? ((input_len / 16) + 1) * 16 : input_len;
-    if ((padded_len % 16) != 0) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    buffer = calloc(1, padded_len);
-    if (!buffer) {
-        return ESP_ERR_NO_MEM;
-    }
-
-    memcpy(buffer, input, input_len);
-    if (encrypt) {
-        unsigned char pad = (unsigned char)(padded_len - input_len);
-        memset(buffer + input_len, pad, pad);
-    }
-
-    esp_aes_init(&aes);
-    ret = esp_aes_setkey(&aes, key, 128);
-    if (ret != 0) {
-        esp_aes_free(&aes);
-        free(buffer);
-        return ESP_FAIL;
-    }
-
-    for (i = 0; i < padded_len; i += 16) {
-        ret = esp_aes_crypt_ecb(&aes,
-                                encrypt ? ESP_AES_ENCRYPT : ESP_AES_DECRYPT,
-                                buffer + i,
-                                buffer + i);
-        if (ret != 0) {
-            esp_aes_free(&aes);
-            free(buffer);
-            return ESP_FAIL;
-        }
-    }
-    esp_aes_free(&aes);
-
-    if (!encrypt) {
-        unsigned char pad = buffer[padded_len - 1];
-
-        if (pad == 0 || pad > 16 || pad > padded_len) {
-            free(buffer);
-            return ESP_FAIL;
-        }
-        for (i = 0; i < pad; i++) {
-            if (buffer[padded_len - 1 - i] != pad) {
-                free(buffer);
-                return ESP_FAIL;
-            }
-        }
-        *out_len = padded_len - pad;
-    } else {
-        *out_len = padded_len;
-    }
-
-    *out_buf = buffer;
-    return ESP_OK;
+    if (!out || !out_length) return ESP_ERR_INVALID_ARG;
+    *out = NULL; *out_length = 0;
+    if ((!input && length) || !key || key_size != CLAW_IM_WECHAT_AES_BYTES) return ESP_ERR_INVALID_ARG;
+    size_t maximum = CLAW_IM_WECHAT_CRYPTO_MAX_BYTES + (encrypt ? 0 : CLAW_IM_WECHAT_AES_BYTES);
+    if (length > maximum || (!encrypt && (!length || length % CLAW_IM_WECHAT_AES_BYTES))) return ESP_ERR_INVALID_SIZE;
+    // Transitional buffer adapter; the native media pipeline will bind the same sink to HTTP/files.
+    wechat_memory_sink_t sink = {.capacity = encrypt ? (length / CLAW_IM_WECHAT_AES_BYTES + 1) * CLAW_IM_WECHAT_AES_BYTES : length};
+    sink.data = malloc(sink.capacity);
+    if (!sink.data) return ESP_ERR_NO_MEM;
+    const claw_im_gateway_control_t control = {.stop_requested=cap_im_wechat_attachment_cancelled, .ctx=&s_wechat.stop_requested};
+    claw_im_wechat_cipher_handle_t cipher = NULL;
+    esp_err_t err = claw_im_wechat_cipher_create(&(claw_im_wechat_cipher_config_t){.key=key,.encrypt=encrypt,
+        .write=cap_im_wechat_cipher_write,.write_ctx=&sink,.control=&control}, &cipher);
+    if (err == ESP_OK) err = claw_im_wechat_cipher_update(cipher, input, length);
+    if (err == ESP_OK) err = claw_im_wechat_cipher_finish(cipher);
+    claw_im_wechat_cipher_delete(cipher);
+    if (err == ESP_OK) { *out=sink.data; *out_length=sink.length; }
+    else free(sink.data);
+    return err;
 }
 
 static esp_err_t cap_im_wechat_base64_encode(const unsigned char *input,
@@ -1118,8 +1004,8 @@ static esp_err_t cap_im_wechat_download_media_plaintext(const char *full_url,
                                                 &encrypted_buf,
                                                 &encrypted_len);
         }
-        free(fallback_url);
         if (err != ESP_OK) {
+            free(fallback_url);
             ESP_LOGE(TAG, "download media failed");
             return err;
         }
@@ -1235,7 +1121,7 @@ static esp_err_t cap_im_wechat_save_attachment_buffer(const char *chat_id,
     return err;
 }
 
-static const char *cap_im_wechat_item_aes_key(cJSON *item)
+static const char *cap_im_wechat_item_aes_key(cJSON *item, char *encoded, size_t encoded_size)
 {
     cJSON *image_item = NULL;
     cJSON *file_item = NULL;
@@ -1248,12 +1134,11 @@ static const char *cap_im_wechat_item_aes_key(cJSON *item)
     if (image_item) {
         value = cap_im_wechat_string_value(cJSON_GetObjectItemCaseSensitive(image_item, "aeskey"));
         if (value && value[0]) {
-            static char encoded[96];
             unsigned char decoded[16];
             size_t decoded_len = 0;
 
             if (cap_im_wechat_hex_decode(value, decoded, sizeof(decoded), &decoded_len) == ESP_OK &&
-                    cap_im_wechat_base64_encode(decoded, decoded_len, encoded, sizeof(encoded)) == ESP_OK) {
+                    cap_im_wechat_base64_encode(decoded, decoded_len, encoded, encoded_size) == ESP_OK) {
                 return encoded;
             }
         }
@@ -1404,7 +1289,8 @@ static esp_err_t cap_im_wechat_process_media_item(cJSON *item,
 
     full_url = cap_im_wechat_item_full_url(item);
     download_param = cap_im_wechat_item_download_param(item);
-    aes_key = cap_im_wechat_item_aes_key(item);
+    char encoded_key[48];
+    aes_key = cap_im_wechat_item_aes_key(item, encoded_key, sizeof(encoded_key));
 
     if ((!full_url || !full_url[0]) && (!download_param || !download_param[0])) {
         ESP_LOGW(TAG, "wechat item missing media url");

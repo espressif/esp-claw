@@ -599,6 +599,9 @@ idf.py build
 - 第二十四批协议/消息边界：SDK 分片和 protobuf 帧最多 64 KiB；平台 sum/seq 分包最多 16 个、最多 2 条并行未完成消息、每条 64 KiB/空闲 5 秒过期，支持乱序和一致重复分片。控制帧、心跳和 ACK 不依赖附件或 Gateway 入站回调完成；业务 JSON 进入 8 条易失队列后 ACK 200，格式/队列准入错误 ACK 500。停止丢弃未开始队列，64 项 worker 私有去重缓存抑制近期重投，不承诺持久或 exactly-once。post 先完整有界转换再产生副作用，保留样式/链接/代码块/媒体引用，最多 16 个不同附件，先文本后附件；下载失败不再把 JSON 元数据当作成功图片发布。
 - 第二十四批验证：实际 worker/Gateway/codec/formatter/文件与独立 SDK event-thread double 的 ASan/UBSan 覆盖双实例隔离、对象逐处分配失败、启动部分失败、SDK start 失败、回调内 stop 拒绝、延迟 SDK destroy、stop 超时/重试、WebSocket continuation、多事件分片、乱序平台分包和重复消息、同 post 两图路径、队列满时 ACK 500、慢回调期间心跳继续、post 转换分配/附件超限失败。HTTP 和 codec 回归通过；全 IM/MCP S3 构建以及私有头边界/文档收尾后的再次构建通过。网络仍为替身，未实际连接飞书。
 
+- 第二十五批（P3 的微信分块密码组件）：将既有 AES-128-ECB/PKCS#7 协议拆为原生实例，任意分块输入、最多 1 KiB sink 输出，状态大小与文件无关；明文最多 16 MiB，密文允许额外填充块。最后一个解密块在 finish 校验填充，任意错误要求调用方丢弃部分输出；检查取消/期限并在 delete 清除密钥和缓冲。严格校验定长 hex/规范 Base64，修复旧 decoded hex 无结束符读取、空密文越界和备用下载 URL 二次释放，移除共享静态密钥编码缓冲。旧后端暂用内存 sink，网络流式接入在后续迁移完成。
+- 第二十五批验证：实际生产分块逻辑和 SDK Base64 的 ASan/UBSan，使用 OpenSSL AES driver double 对照独立整段参考与已知 AES 向量；覆盖空数据/块边界/约 200 KiB 文件/不同输入块、无结束符密钥/非规范编码、坏填充、限额、sink/分配/AES 错误及取消/期限。全 IM/MCP 的 S3 固件构建通过。不声称 ESP AES 外设或真实微信联网已验证。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

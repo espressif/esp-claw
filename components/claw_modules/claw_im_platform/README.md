@@ -256,3 +256,25 @@ SDK/WebSocket/platform fragmentation, duplicate messages, multi-image posts,
 queue pressure, continuing heartbeats during a slow callback, and formatting
 failure before effects. The HTTP fixture is shared with the HTTP service tests;
 no platform credentials are used or real Feishu messages sent.
+
+## WeChat streaming cipher
+
+The native cipher object preserves the existing AES-128-ECB/PKCS#7 wire format,
+accepts arbitrarily split input, and emits at most 1 KiB per sink call. Its bounded
+state does not grow with the file. Plaintext is limited to 16 MiB; ciphertext may
+include one additional padding block. Decryption retains the final block until
+padding is checked. A caller must discard all partial output after any error and
+commit a staged file only after successful finish. This is a single-caller object;
+the sink must not reenter it. Cancellation/deadline checks surround output and
+block processing, and deletion wipes the copied key/context and buffered data.
+
+Key decoding accepts exact 32-byte hex or canonical Base64 of 16 raw bytes /
+32 hex bytes, without treating decoded hex as a NUL-terminated string. The old
+WeChat adapter temporarily uses a whole-buffer sink; streaming network and file
+sinks follow in the native backend migration.
+
+`test_host/run_wechat_cipher_tests.py` checks production chunking, padding, bounds,
+key decoding, cancellation, allocation/crypto/sink failures under ASan/UBSan. The
+host AES driver uses OpenSSL, compared with a separate padded reference and a
+known AES block vector; Base64 uses the actual IDF source. This does not exercise
+the ESP hardware AES peripheral or WeChat servers.
