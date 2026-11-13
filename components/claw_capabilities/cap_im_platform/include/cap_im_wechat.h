@@ -53,8 +53,6 @@ esp_err_t cap_im_wechat_set_attachment_config(
     const cap_im_wechat_attachment_config_t *config);
 esp_err_t cap_im_wechat_start(void);
 esp_err_t cap_im_wechat_stop(void);
-esp_err_t cap_im_wechat_send_text(const char *chat_id, const char *text);
-esp_err_t cap_im_wechat_send_image(const char *chat_id, const char *path, const char *caption);
 esp_err_t cap_im_wechat_qr_login_start(const char *account_id, bool force);
 esp_err_t cap_im_wechat_qr_login_get_status(cap_im_wechat_qr_login_status_t *out_status);
 esp_err_t cap_im_wechat_qr_login_cancel(void);

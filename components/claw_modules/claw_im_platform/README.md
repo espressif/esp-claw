@@ -366,3 +366,41 @@ deadline, cancellation, allocation/AES failures and path/size limits. It verifie
 old-file preservation, temporary cleanup and largest individual native allocation
 below 8 KiB. The common attachment suite separately covers filesystem failure and
 atomic replacement behavior. Real provider/device behavior remains unverified.
+
+## WeChat message API
+
+The native API object copies immutable token, API/CDN bases and client headers.
+It accepts HTTPS bases without query/fragment and never follows redirects. Polling
+and sending use independent request objects, so they can run concurrently. The
+host must quiesce calls before deleting the object. Parent and owner cancellation
+flow through requests, media IO and message chunks. A send has one 120-second
+budget across all chunks, negotiation, upload, image message and caption.
+
+Text is validated as UTF-8 before effects, bounded to 64 KiB and split at UTF-8
+boundaries into at most 4,000-byte chunks. The first failed chunk stops the send;
+previous chunks are not replayed. Chat IDs are bounded to the Gateway limit; an
+optional copied chat context may contain at most 2 KiB. Image negotiation checks
+every JSON allocation and validates the upload URL before sending bytes. Caption
+is sent after a successful image message, with the same control/deadline. Later
+failures can still leave an uploaded file or a delivered image; no automatic
+whole-operation retry is performed.
+
+API replies require a complete nonempty JSON object. Present ret/errcode/code
+fields must be unique numeric zero values. The bounded JSON parser's UTF-8 check
+is also exposed for preflight native text validation. Poll cursors are limited to
+4 KiB; a poll defaults to a 35-second server wait plus five seconds of request
+budget, capped at 60 seconds. Cursor advancement belongs to the backend owner.
+
+The transitional capability adapter takes an immutable configuration/context
+snapshot for each operation and uses the native API for polling and sending. It
+passes Gateway controls through and no longer exposes its own public send APIs.
+Its old 160-byte context cache rejects overlong tokens instead of truncating;
+cache/lifecycle replacement remains in the native backend migration. QR still
+uses its separate transitional control path.
+
+`test_host/run_wechat_api_tests.py` checks actual protocol/HTTP/media/cipher/JSON
+code with SDK/OpenSSL doubles under ASan/UBSan: 40 KiB UTF-8 chunking, first-error
+stop, malformed/duplicate codes, allocation failures, immutable credential
+copies and concurrent poll/send, query/upload/image/caption ordering and errors,
+parent cancellation and one shared 120-second budget across a longer send.
+It neither connects to WeChat nor verifies device crypto hardware.

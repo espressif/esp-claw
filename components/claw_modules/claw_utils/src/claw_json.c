@@ -7,8 +7,9 @@
 #define CLAW_JSON_MAX_DEPTH 16
 #define CLAW_JSON_MAX_TOKENS 4096
 
-static bool utf8_valid(const char *text, size_t length)
+bool claw_json_utf8_valid(const char *text, size_t length)
 {
+    if (!text && length) return false;
     const unsigned char *p = (const unsigned char *)text;
     size_t i = 0;
     while (i < length) {
@@ -48,7 +49,7 @@ static bool utf8_valid(const char *text, size_t length)
 
 cJSON *claw_json_parse_bounded(const char *text, size_t length, size_t max_bytes)
 {
-    if (!text || !length || length > max_bytes || memchr(text, 0, length) || !utf8_valid(text, length))
+    if (!text || !length || length > max_bytes || memchr(text, 0, length) || !claw_json_utf8_valid(text, length))
         return NULL;
     unsigned depth = 0, tokens = 0;
     bool quoted = false;
