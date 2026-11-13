@@ -1,5 +1,5 @@
 #pragma once
-#include "claw_im_feishu_api.h"
+#include "feishu_api.h"
 #include "im_http.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"

@@ -69,6 +69,13 @@ NVS failure retains dirty binding state and returns an error; subsequent calls
 retry persistence. The caller must not blindly retry side effects after an error,
 deadline or lost response.
 
+
+The native Feishu backend also uses this module through the Gateway. It selects
+cards or text before sending, stops at the first failed request, and never
+retries a failed card as another message. Upload, media message and optional
+caption can partially succeed remotely; an error must not trigger blind replay.
+Feishu has no separate capability group or model tool.
+
 Host validation: `python3 components/lua_modules/lua_module_im/test_host/run_tests.py`
 uses real Lua, Gateway and IM-binding implementations with NVS/Agent/network
 doubles. No device credentials or real messages are used.

@@ -1,4 +1,4 @@
-#include "claw_im_feishu_api.h"
+#include "feishu_api.h"
 #include "claw_paths.h"
 #include "esp_http_client.h"
 #include <assert.h>
@@ -175,9 +175,12 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
                                       : "{\"code\":0,\"tenant_access_token\":\"two\",\"expire\":7200}";
     } else if (endpoint_url(c)) {
         assert(json && cJSON_GetObjectItem(json, "AppID") && cJSON_GetObjectItem(json, "AppSecret") && !c->auth[0]);
-        answer = "{\"code\":0,\"data\":{\"URL\":\"wss://feishu.test/?service_id=42\"}}";
+        answer = "{\"code\":0,\"data\":{\"URL\":\"wss://feishu.test/?service_id=42\",\"ClientConfig\":{\"PingInterval\":1,\"ReconnectInterval\":1,\"ReconnectNonce\":0}}}";
     } else if (resource_url(c)) {
-        assert(c->auth[0] && strstr(c->config.url, "/a%2Fb/resources/key%3Fx?type=image"));
+        assert(c->auth[0]);
+#ifndef FEISHU_BACKEND_TEST
+        assert(strstr(c->config.url, "/a%2Fb/resources/key%3Fx?type=image"));
+#endif
         esp_http_client_event_t e = {.client = c,
                                      .user_data = c->config.user_data,
                                      .event_id = HTTP_EVENT_ON_HEADER,
@@ -301,6 +304,7 @@ static void reset(int m)
     atomic_store(&cards, 0);
     atomic_store(&uploads, 0);
 }
+#ifndef FEISHU_BACKEND_TEST
 static claw_im_feishu_api_handle_t create(const char *id)
 {
     claw_im_feishu_api_handle_t h = NULL;
@@ -456,3 +460,5 @@ int main(int argc, char **argv)
     assert(!atomic_load(&active_http));
     puts("Feishu API tests passed");
 }
+
+#endif

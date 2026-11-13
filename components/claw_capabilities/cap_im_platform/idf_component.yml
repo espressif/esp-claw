@@ -5,4 +5,3 @@ dependencies:
     path: ../../claw_modules/claw_im_gateway
   claw_utils:
     path: ../../claw_modules/claw_utils
-  espressif/esp_websocket_client: "^1.4.0"

@@ -2,11 +2,6 @@ set(srcs
     "src/cap_im_platform.c"
 )
 
-if(CONFIG_APP_CLAW_CAP_IM_FEISHU)
-    list(APPEND srcs
-        "src/cap_im_feishu.c"
-    )
-endif()
 
 
 
@@ -31,7 +26,6 @@ idf_component_register(
         esp_event
         esp_http_client
         esp_timer
-        esp_websocket_client
         freertos
         mbedtls
 )

@@ -1,6 +1,6 @@
 # Native IM platform support
 
-This component owns the native Telegram and QQ backends and common attachment handling for
+This component owns the native Telegram, QQ and Feishu backends and common attachment handling for
 the network IM backends. It
 does not depend on Lua or the capability registry. Platform connections are
 migrated into this component in subsequent batches; Local/Web is a separate
@@ -158,10 +158,9 @@ with wire types 0/1/2/5 are skipped with bounds checks; groups are unsupported.
 Response encoding replaces the payload and preserves all other wire bytes,
 including optional/unknown correlation fields. Both responses and ping frames
 use exact-size caller-owned allocations; there is no 1 KiB output scratch limit
-or large frame structure on the task stack. The codec has no transport or
-capability dependencies. It currently serves the transitional Feishu backend;
-connection ownership, WebSocket continuation and application-level split-message
-handling are migrated with the native Feishu service.
+or large frame structure on the task stack. The private codec has no transport or
+capability dependencies. Its header lives under `src/` and is consumed only by
+the native provider and protocol tests.
 
 `test_host/run_feishu_frame_tests.py` runs the actual codec under ASan/UBSan with
 allocation fault injection, explicit malformed-wire cases, 60 KiB payloads,
@@ -170,7 +169,7 @@ numbers follow the [official Feishu SDK frame definition](https://github.com/lar
 
 ## Feishu HTTP service
 
-`claw_im_feishu_api` owns copied immutable credentials and a token cache protected
+The private `claw_im_feishu_api` object owns copied immutable credentials and a token cache protected
 by an instance mutex. It has no connection task, Lua state or capability registry.
 The host supplies a borrowed stop callback, and must quiesce all API calls before
 replacing/deleting the object. Request callers receive a private authorization
@@ -196,12 +195,12 @@ bounded Authorization header; it refuses cleartext authorization and redirects.
 The result retains the HTTP status even on failure, but returns bytes/MIME only
 on success. MIME is bounded and stripped of parameters, never silently truncated.
 
-The transitional Feishu caller downloads to a separate staging name, computes a
+The Feishu inbound worker downloads to a separate staging name, computes a
 safe final extension from the response, then renames into place. Failed transfers
 preserve existing final files. The resource key participates in the filename hash
 so images in one rich-text post cannot overwrite each other. Files and metadata
-use wall-clock saved timestamps. Connection lifetime and inbound formatting are
-still migrated in the next native-backend batch.
+use wall-clock saved timestamps. A failed download is reported as an error; it does not publish JSON metadata as
+a successfully saved image/file.
 
 `test_host/run_feishu_api_tests.py` uses real token synchronization, cJSON,
 HTTP ownership and files with HTTP/RTOS doubles under ASan/UBSan. It covers eight
@@ -209,3 +208,51 @@ concurrent token misses, separate client instances, full-response validation,
 non-replay of failed cards/chunks, roughly 200 KiB streamed multipart integrity,
 per-allocation failure cleanup, cancellation and atomic download preservation.
 It does not contact Feishu or claim device-level validation.
+
+
+## Feishu backend
+
+`claw_im_feishu_create` owns the HTTP service, a stopped Gateway registration,
+immutable attachment settings and two workers. `APP_CLAW_IM_FEISHU` enables the
+native provider. Credentials can change only after a successful stop; changing
+credentials creates a fresh HTTP token cache and clears this instance's recent
+message cache. Gateway and host callback lifetimes must outlive the provider.
+Lifecycle calls use a nonblocking instance mutex. Stop disables admission,
+signals cancellation and drains Gateway calls and workers with one timeout
+budget. Partial starts and stop timeouts preserve resources until a later stop
+succeeds; no external task deletion or concurrent SDK destroy is used.
+
+Only the connection worker creates, starts, writes and destroys its WebSocket
+client. The SDK event task assembles binary/continuation fragments with exact
+offset, length and 64 KiB bounds, then queues owned frames. The connection worker
+handles ping/pong, acknowledgements and application-level parts independently of
+attachment downloads or slow inbound callbacks. Missing pong or invalid framing
+reconnects. Endpoint URLs must be valid WSS with an exact nonnegative `service_id`;
+heartbeat/retry/nonce values are validated before conversion to milliseconds.
+
+Application split messages support up to 16 parts, including out-of-order and
+identical repeated parts. Each connection holds at most two incomplete messages,
+64 KiB each, with a five-second inactivity expiry. Conflicting duplicates or
+metadata fail. A completed JSON event is acknowledged with 200 only after local
+volatile queue admission; admission/JSON errors receive 500. Both frame and
+business queues contain at most eight items. Disconnect releases partial frames;
+stop discards queued unstarted work. This does not promise durable or exactly-once
+delivery. A worker-owned 64-entry chat/message hash cache suppresses recent
+redelivery; partially failed effects are not automatically replayed.
+
+Rich text is fully converted before publishing or downloading. Titles, styling,
+links, mentions, code blocks and image/file references preserve the existing
+Markdown representation. Output is capped at 64 KiB; at most 16 distinct
+attachments are collected without side effects during parsing. Text is published
+before attachments, which use the native atomic download path. Inbound IDs and
+filenames are validated instead of silently truncated. The provider exports no
+standalone model tools; Lua callers use `im` through the Gateway.
+
+`test_host/run_feishu_backend_tests.py` exercises real native workers, Gateway,
+codec, formatting and files with an independent SDK event-thread double. ASan/
+UBSan covers partial start failure, lifecycle/allocation errors, two independent
+instances, callback self-stop, delayed SDK destruction, stop timeout/retry,
+SDK/WebSocket/platform fragmentation, duplicate messages, multi-image posts,
+queue pressure, continuing heartbeats during a slow callback, and formatting
+failure before effects. The HTTP fixture is shared with the HTTP service tests;
+no platform credentials are used or real Feishu messages sent.

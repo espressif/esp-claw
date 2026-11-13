@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory(prefix='claw-feishu-api-') as directory:
                MODULES / 'claw_im_gateway/src/claw_im_gateway.c', MODULES / 'claw_utils/src/claw_json.c',
                MODULES / 'claw_utils/src/claw_http_policy.c', MODULES / 'claw_utils/src/claw_utils_time.c', MODULES / 'claw_utils/src/claw_utils_string.c',
                RUNTIME / 'test_host/host_sync.c', CJSON / 'cJSON.c']
-    includes = [RUNTIME / 'test_host/include', HERE.parent / 'include', MODULES / 'claw_im_gateway/include',
+    includes = [HERE.parent / 'src', RUNTIME / 'test_host/include', HERE.parent / 'include', MODULES / 'claw_im_gateway/include',
                 MODULES / 'claw_utils/include', CJSON]
     command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-g', '-Wall', '-Wextra', '-Werror',
                '-fsanitize=address,undefined', '-fno-omit-frame-pointer']

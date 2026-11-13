@@ -1,5 +1,5 @@
 // Protocol fields match larksuite/oapi-sdk-go ws/pbbp2.pb.go (pbbp2.proto).
-#include "claw_im_feishu_frame.h"
+#include "feishu_frame.h"
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>

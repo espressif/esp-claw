@@ -5,9 +5,6 @@
  */
 #include "cap_im_platform.h"
 
-#if CONFIG_APP_CLAW_CAP_IM_FEISHU
-#include "cap_im_feishu.h"
-#endif
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
 #include "cap_im_wechat.h"
 #endif
@@ -18,9 +15,6 @@ static const char *TAG = "cap_im_platform";
 esp_err_t cap_im_platform_register_groups(claw_im_gateway_handle_t gateway)
 {
     (void)gateway;
-#if CONFIG_APP_CLAW_CAP_IM_FEISHU
-    ESP_RETURN_ON_ERROR(cap_im_feishu_register_group(gateway), TAG, "register Feishu IM group failed");
-#endif
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
     ESP_RETURN_ON_ERROR(cap_im_wechat_register_group(gateway), TAG, "register WeChat IM group failed");
 #endif

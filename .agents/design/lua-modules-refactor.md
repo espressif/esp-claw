@@ -595,6 +595,10 @@ idf.py build
 - 第二十三批附件契约：共用 download 改为 config/result，支持仅 HTTPS 的有界 Authorization，拒绝控制字符和重定向，MIME 去参数且超长/重复拒绝；失败仍可返回 HTTP status，但 size/MIME 仅成功后返回。飞书先原子落到独立 staging，再按安全路径和响应 MIME rename 到最终文件；文件键包含 resource_key，避免同 post 附件互相覆盖；失败保留旧最终文件，时间戳使用墙钟。平台 token 错误只影响下一次刷新，无自动重放。
 - 第二十三批验证：真实 HTTP owner/cJSON/文件/互斥的 ASan/UBSan 覆盖 8 个并发取 token、双实例隔离、卡片/分片首错无重发、业务/HTTP/ID/TTL/超限/不完整响应、文本与媒体的逐处分配失败清理、约 200 KiB 流式内容逐字节核对及单笔分配上限、下载 URL 转义/鉴权/取消与旧文件保留。共用附件授权/头部错误回归、Telegram/QQ 主机回归通过，全 IM/MCP S3 构建及收尾改动再次构建通过；未实际连接飞书。旧连接/入站 formatter 的实例化与线程排空仍在下一批完成。
 
+- 第二十四批（P3 的飞书原生后端）：删除 cap_im_feishu 源码/头文件/注册，APP_CLAW_IM_FEISHU 直接启用原生服务，应用持有实例并沿用临时旧启用白名单。每个实例拥有独立 Gateway 注册、HTTP service、消息队列和连接/入站 worker；凭据仅在完全排空后更换，失败启动或停止超时不能重启/删除。连接 worker 独占 SDK 创建/启动/发送/销毁，SDK 回调只做有界二进制及 continuation 组装和帧入队。codec/API 头移入 src 私有边界。
+- 第二十四批协议/消息边界：SDK 分片和 protobuf 帧最多 64 KiB；平台 sum/seq 分包最多 16 个、最多 2 条并行未完成消息、每条 64 KiB/空闲 5 秒过期，支持乱序和一致重复分片。控制帧、心跳和 ACK 不依赖附件或 Gateway 入站回调完成；业务 JSON 进入 8 条易失队列后 ACK 200，格式/队列准入错误 ACK 500。停止丢弃未开始队列，64 项 worker 私有去重缓存抑制近期重投，不承诺持久或 exactly-once。post 先完整有界转换再产生副作用，保留样式/链接/代码块/媒体引用，最多 16 个不同附件，先文本后附件；下载失败不再把 JSON 元数据当作成功图片发布。
+- 第二十四批验证：实际 worker/Gateway/codec/formatter/文件与独立 SDK event-thread double 的 ASan/UBSan 覆盖双实例隔离、对象逐处分配失败、启动部分失败、SDK start 失败、回调内 stop 拒绝、延迟 SDK destroy、stop 超时/重试、WebSocket continuation、多事件分片、乱序平台分包和重复消息、同 post 两图路径、队列满时 ACK 500、慢回调期间心跳继续、post 转换分配/附件超限失败。HTTP 和 codec 回归通过；全 IM/MCP S3 构建以及私有头边界/文档收尾后的再次构建通过。网络仍为替身，未实际连接飞书。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

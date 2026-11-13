@@ -7,4 +7,4 @@ dependencies:
   espressif/esp_websocket_client:
     version: "^1.4.0"
     rules:
-      - if: $CONFIG{APP_CLAW_IM_QQ} == True
+      - if: $CONFIG{APP_CLAW_IM_QQ} == True || $CONFIG{APP_CLAW_IM_FEISHU} == True

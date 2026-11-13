@@ -32,5 +32,6 @@ esp_websocket_client_handle_t esp_websocket_client_init(const esp_websocket_clie
 esp_err_t esp_websocket_register_events(esp_websocket_client_handle_t c, int event,
                                         void (*callback)(void *, esp_event_base_t, int32_t, void *), void *ctx);
 esp_err_t esp_websocket_client_start(esp_websocket_client_handle_t c);
+int esp_websocket_client_send_bin(esp_websocket_client_handle_t c, const char *bytes, int length, TickType_t wait);
 int esp_websocket_client_send_text(esp_websocket_client_handle_t c, const char *text, int length, TickType_t wait);
 esp_err_t esp_websocket_client_destroy(esp_websocket_client_handle_t c);

@@ -38,13 +38,12 @@ menu "App Claw Config"
             help
                 Run the native QQ service registered with the IM Gateway.
 
-        config APP_CLAW_CAP_IM_FEISHU
-            bool "Enable Feishu capability"
+        config APP_CLAW_IM_FEISHU
+            bool "Enable native Feishu backend"
             select APP_CLAW_CAP_EVENT_ROUTER
             default y
             help
-                Enable the Feishu backend and keep app_claw's direct dependency
-                on cap_im_platform.
+                Run the native Feishu service registered with the IM Gateway.
 
         config APP_CLAW_IM_TG
             bool "Enable native Telegram backend"
