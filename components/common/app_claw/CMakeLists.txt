@@ -38,6 +38,7 @@ set(app_claw_srcs
     "app_capabilities.c"
     "app_lua_modules.c"
     "app_lua_runtime.c"
+    "app_mcp.c"
 )
 
 if(CONFIG_APP_CLAW_ENABLE_CLI)

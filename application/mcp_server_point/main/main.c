@@ -18,8 +18,8 @@
 #include "freertos/task.h"
 #include "app_config.h"
 
-#include "cap_mcp_server.h"
-#include "cap_mcp_lua.h"
+#include "app_mcp.h"
+#include "mcp_point_tools.h"
 
 #define APP_FATFS_PARTITION_LABEL "storage"
 #define APP_ENABLE_MEM_LOG        (0)
@@ -202,9 +202,8 @@ void app_main(void)
     ESP_ERROR_CHECK(claw_hw_registry_create(&hw_registry));
     ESP_ERROR_CHECK(app_claw_start(s_claw_config, hw_registry));
 
-    ESP_ERROR_CHECK(cap_mcp_server_init());
-    ESP_ERROR_CHECK(cap_mcp_lua_tools_init());
-    ESP_ERROR_CHECK(cap_mcp_server_start());
+    ESP_ERROR_CHECK(mcp_point_tools_register(app_mcp_server_get()));
+    ESP_ERROR_CHECK(claw_mcp_server_start(app_mcp_server_get()));
 
 #if APP_ENABLE_MEM_LOG
     /* Start memory monitor: print internal free, min free, PSRAM free every 20s */

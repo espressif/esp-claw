@@ -42,6 +42,7 @@ static void event(esp_http_client_handle_t c,esp_http_client_event_id_t id,const
 }
 esp_err_t esp_http_client_perform(esp_http_client_handle_t c) {
     atomic_fetch_add(&calls,1);atomic_store(&started,true);while(atomic_load(&paused))usleep(1000);
+    if(c->config.method==HTTP_METHOD_DELETE){assert(c->session);c->status=204;return ESP_OK;}
     cJSON *req=cJSON_Parse(c->body);assert(req);
     const char *method=cJSON_GetStringValue(cJSON_GetObjectItem(req,"method"));assert(method);
     if(!strcmp(method,"notifications/initialized")) {assert(c->session);c->status=202;cJSON_Delete(req);return ESP_OK;}
@@ -71,7 +72,8 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t c) {
     for(size_t i=0;i<length;i+=chunk)event(c,HTTP_EVENT_ON_DATA,NULL,NULL,json+i,(int)(length-i>chunk?chunk:length-i));
     free(json);return sse&&c->closed?ESP_FAIL:ESP_OK;
 }
-esp_err_t mcp_mdns_get_config(mcp_mdns_config_t *config) {*config=(mcp_mdns_config_t){.hostname="host",.endpoint="mcp",.instance_name="test",.server_port=18791};return ESP_OK;}
-esp_err_t mcp_mdns_query_devices(const mcp_mdns_query_config_t *config,cJSON **out) {
-    assert(config->timeout_ms>0&&config->timeout_ms<=10000);*out=cJSON_Parse("{\"devices\":[],\"count\":0}");return *out?ESP_OK:ESP_ERR_NO_MEM;
+#ifndef HOST_REAL_MDNS
+esp_err_t mcp_mdns_query_devices(mcp_mdns_handle_t handle,uint32_t timeout,bool include_self,cJSON **out) {
+    (void)include_self;assert(handle&&timeout>0&&timeout<=10000);*out=cJSON_Parse("{\"devices\":[],\"count\":0}");return *out?ESP_OK:ESP_ERR_NO_MEM;
 }
+#endif

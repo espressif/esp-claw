@@ -7,6 +7,7 @@ typedef enum {
     CLAW_EXECUTION_ROUTER,
     CLAW_EXECUTION_CONSOLE,
     CLAW_EXECUTION_SERVICE,
+    CLAW_EXECUTION_MCP,
 } claw_execution_source_t;
 
 typedef struct {

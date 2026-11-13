@@ -2,6 +2,7 @@
 """Run the real Lua bindings, HTTP/SSE transport and MCP SDK with fake network IO."""
 from pathlib import Path
 import os
+import sys
 import shutil
 import subprocess
 import tempfile
@@ -12,6 +13,9 @@ RUNTIME = REPO / "components/claw_modules/claw_lua_runtime"
 MANAGED = REPO / "application/edge_agent/managed_components"
 LUA = MANAGED / "espressif__lua/lua"
 CJSON = MANAGED / "espressif__cjson/cJSON"
+
+SERVER = "--server" in sys.argv
+SERVER_COMPONENT = REPO / "components/claw_modules/claw_mcp_server"
 
 with tempfile.TemporaryDirectory(prefix="claw-mcp-") as directory:
     tmp = Path(directory)
@@ -24,7 +28,7 @@ with tempfile.TemporaryDirectory(prefix="claw-mcp-") as directory:
         "typedef uintptr_t esp_mcp_mgr_handle_t;").replace("typedef uint32_t esp_mcp_transport_handle_t;",
         "typedef uintptr_t esp_mcp_transport_handle_t;"))
     includes = [HERE / "include", RUNTIME / "test_host/include", RUNTIME / "include",
-        LUA, CJSON, sdk / "include", sdk / "src/priv_include", HERE.parent / "src",
+        REPO / "components/common/mcp_protocol/include", LUA, CJSON, sdk / "include", sdk / "src/priv_include", HERE.parent / "src",
         REPO / "components/lua_modules/lua_module_http/src",
         REPO / "components/common/mcp_mdns/include", REPO / "components/claw_modules/claw_utils/include",
         REPO / "components/common/claw_hw_registry/include"]
@@ -34,12 +38,25 @@ with tempfile.TemporaryDirectory(prefix="claw-mcp-") as directory:
     sources += [RUNTIME / "test_host/host_platform.c", RUNTIME / "test_host/host_sync.c", CJSON / "cJSON.c",
         REPO / "components/lua_modules/lua_module_http/src/lua_http_policy.c"]
     sources += sorted((sdk / "src").glob("*.c")) + sorted((HERE.parent / "src").glob("*.c"))
-    sources += [HERE / "host_mcp_network.c", HERE / "test_mcp.c"]
+    sources += [HERE / "host_mcp_network.c", REPO / "components/common/mcp_protocol/src/mcp_protocol.c"]
+    if SERVER:
+        includes.insert(0, SERVER_COMPONENT / "test_host/include")
+        includes += [SERVER_COMPONENT / "include", SERVER_COMPONENT / "src"]
+        sources += sorted((SERVER_COMPONENT / "src").glob("*.c")) + sorted((SERVER_COMPONENT / "test_host").glob("*.c"))
+        sources += [REPO / "components/common/mcp_mdns/src/mcp_mdns.c"]
+        for name in ("mcp_server", "runtime", "thread"):
+            component = REPO / ("components/lua_modules/lua_module_" + name)
+            sources += sorted((component / "src").glob("*.c"))
+            includes.append(component / "src")
+    else:
+        sources.append(HERE / "test_mcp.c")
     binary = tmp / "test_mcp"
     command = [os.environ.get("CC", "cc"), "-std=gnu11", "-D_GNU_SOURCE", "-DLUA_32BITS=1",
         "-g", "-Wall", "-Wextra", "-Wno-unused-parameter", "-fsanitize=address,undefined",
         "-fno-omit-frame-pointer", "-include", str(HERE / "include/host_sdk.h")]
+    if SERVER:
+        command += ["-DHOST_REAL_MDNS=1"]
     command += ["-I" + str(p) for p in includes] + list(map(str, sources))
     subprocess.run(command + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
     subprocess.run([str(binary), directory], check=True)
-    print("PASS: MCP SDK initialize/list/call, SSE, errors, limits, cancellation and cleanup")
+    print("PASS: MCP server/MDNS ownership, exported jobs and HTTP cancellation" if SERVER else "PASS: MCP SDK initialize/list/call, SSE, errors, limits, cancellation and cleanup")

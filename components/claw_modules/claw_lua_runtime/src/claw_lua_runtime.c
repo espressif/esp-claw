@@ -144,12 +144,12 @@ bool claw_lua_runtime_path_access(lua_State *L, const char *path, bool write, bo
 static bool runtime_context_valid(const claw_execution_context_t *context)
 {
     return context && context->principal && context->principal[0] &&
-           context->source >= CLAW_EXECUTION_MODEL && context->source <= CLAW_EXECUTION_SERVICE;
+           context->source >= CLAW_EXECUTION_MODEL && context->source <= CLAW_EXECUTION_MCP;
 }
 
 static bool runtime_owned(const lua_job_t *job, const claw_execution_context_t *context)
 {
-    return context->source != CLAW_EXECUTION_MODEL ||
+    return (context->source != CLAW_EXECUTION_MODEL && context->source != CLAW_EXECUTION_MCP) ||
            (job->context.session_id == context->session_id && !strcmp(job->context.principal, context->principal));
 }
 

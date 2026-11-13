@@ -22,6 +22,7 @@
 #include <sys/stat.h>
 
 #include "app_scheduler.h"
+#include "app_mcp.h"
 #include "app_time_sync.h"
 #include "claw_agent.h"
 #include "claw_im_gateway.h"
@@ -536,6 +537,7 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
     ESP_RETURN_ON_FALSE(registry != NULL, ESP_ERR_INVALID_ARG, TAG, "hardware registry is required");
 #if CONFIG_APP_CLAW_CAP_LUA
     ESP_RETURN_ON_ERROR(app_lua_runtime_create(registry, app_claw_lua_job_event_cb, NULL), TAG, "create Lua runtime failed");
+    ESP_RETURN_ON_ERROR(app_mcp_create(app_lua_runtime_get()), TAG, "create MCP services failed");
 #endif
 #if CONFIG_APP_CLAW_TIME_SYNC
     ESP_RETURN_ON_ERROR(claw_time_sync_create(&(claw_time_sync_config_t) {

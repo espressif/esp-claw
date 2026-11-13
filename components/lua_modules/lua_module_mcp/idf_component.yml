@@ -5,4 +5,5 @@ dependencies:
     path: ../lua_module_http
   mcp_mdns:
     path: ../../common/mcp_mdns
-  espressif/mcp-c-sdk: "2.0.2"
+  mcp_protocol:
+    path: ../../common/mcp_protocol

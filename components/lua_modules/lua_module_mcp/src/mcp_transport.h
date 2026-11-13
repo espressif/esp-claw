@@ -1,18 +1,16 @@
 #pragma once
 #include "claw_lua_module.h"
 #include "esp_mcp_mgr.h"
-#include "cJSON.h"
+#include "mcp_protocol.h"
 
-#define LUA_MCP_MAX_RESPONSE_BYTES UINT16_MAX
+#define LUA_MCP_MAX_RESPONSE_BYTES MCP_PROTOCOL_MAX_MESSAGE_BYTES
 #define LUA_MCP_MAX_ARGUMENT_BYTES (16 * 1024)
 #define LUA_MCP_DEFAULT_TIMEOUT_MS 20000
 #define LUA_MCP_MAX_TIMEOUT_MS 120000
 #define LUA_MCP_MAX_URL_BYTES 2048
 #define LUA_MCP_MAX_ENDPOINT_BYTES 128
-#define LUA_MCP_PROTOCOL_VERSION "2025-11-25"
+#define LUA_MCP_PROTOCOL_VERSION MCP_PROTOCOL_VERSION
 
-// Bounded JSON parser for the SDK boundary. NUL strings cannot cross cJSON losslessly.
-cJSON *lua_mcp_parse_json(const char *text, size_t length);
 
 typedef struct {
     lua_State *L;

@@ -28,8 +28,9 @@ The host injects an HTTP host allowlist; it cannot be relaxed by a script.
 `server_url` is an HTTP(S) base URL without a query or fragment; `endpoint` is
 appended as a path. Redirects are rejected. TLS uses the firmware certificate
 bundle. Each call initializes its own MCP session and releases its connection
-and SDK objects before returning. No Lua cleanup is required. The remote
-server may retain its session until its own expiry.
+and SDK objects before returning. No Lua cleanup is required. Session DELETE
+is attempted within the remaining deadline (at most 1 s); unsupported or
+interrupted cleanup leaves expiry to the remote server.
 
 Only one operation may run per registered module; concurrent calls return
 `busy`. The Lua job's deadline and cancellation apply to the exchange, and

@@ -17,7 +17,7 @@
 #define MCP_DISCOVERY_MAX_TIMEOUT_MS 10000
 #define MCP_TEXT_MAX_BYTES 1024
 
-typedef struct { char *allowlist; atomic_bool busy; } mcp_module_t;
+typedef struct { char *allowlist; atomic_bool busy; mcp_mdns_handle_t discovery; } mcp_module_t;
 typedef struct {
     lua_mcp_transport_config_t transport;
     mcp_module_t *module;
@@ -96,7 +96,7 @@ static int mcp_operation(lua_State *L, bool call)
             size_t bytes;
             arguments = lua_tolstring(L, -1, &bytes);
             luaL_argcheck(L, bytes <= LUA_MCP_MAX_ARGUMENT_BYTES && arguments[0] == '{', 1, "arguments must be an object within 16 KiB");
-            cJSON *validated = lua_mcp_parse_json(arguments, bytes);
+            cJSON *validated = mcp_protocol_parse_json(arguments, bytes);
             bool valid = cJSON_IsObject(validated);
             cJSON_Delete(validated);
             luaL_argcheck(L, valid, 1, "arguments exceed SDK JSON limits or contain a NUL string");
@@ -183,13 +183,8 @@ static int mcp_discover(lua_State *L)
     timeout = claw_lua_runtime_remaining_ms(L, timeout);
     if (!timeout || claw_lua_runtime_stop_requested(L)) return claw_lua_module_error(L, "cancelled", "MCP discovery stopped");
     if (atomic_exchange(&module->busy, true)) return claw_lua_module_error(L, "busy", "Another MCP operation is in progress");
-    mcp_mdns_config_t local = {0};
-    esp_err_t err = mcp_mdns_get_config(&local);
-    mcp_mdns_service_info_t self = {.hostname = local.hostname, .instance_name = local.instance_name, .endpoint = local.endpoint, .port = local.server_port};
-    mcp_mdns_query_config_t query = {.timeout_ms = (int)timeout, .include_self = include_self, .default_hostname = local.hostname,
-        .default_endpoint = MCP_MDNS_DEFAULT_ENDPOINT, .self = local.started ? &self : NULL};
     cJSON *result = NULL;
-    if (err == ESP_OK) err = mcp_mdns_query_devices(&query, &result);
+    esp_err_t err = mcp_mdns_query_devices(module->discovery, timeout, include_self, &result);
     char *json = err == ESP_OK ? cJSON_PrintUnformatted(result) : NULL;
     cJSON_Delete(result);
     atomic_store(&module->busy, false);
@@ -206,11 +201,12 @@ static int mcp_open(lua_State *L)
 }
 static void mcp_module_delete(void *ctx) { mcp_module_t *module = ctx; free(module->allowlist); free(module); }
 
-esp_err_t lua_module_mcp_register(claw_lua_runtime_handle_t runtime, const char *allowlist_csv)
+esp_err_t lua_module_mcp_register(claw_lua_runtime_handle_t runtime, const char *allowlist_csv, mcp_mdns_handle_t discovery)
 {
-    if (!allowlist_csv) return ESP_ERR_INVALID_ARG;
+    if (!allowlist_csv || !discovery) return ESP_ERR_INVALID_ARG;
     mcp_module_t *module = calloc(1, sizeof(*module));
     if (!module) return ESP_ERR_NO_MEM;
+    module->discovery = discovery;
     module->allowlist = strdup(allowlist_csv);
     if (!module->allowlist) { free(module); return ESP_ERR_NO_MEM; }
     atomic_init(&module->busy, false);

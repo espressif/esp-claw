@@ -19,7 +19,7 @@ static int runtime_context(lua_State *L)
 {
     const claw_execution_context_t *context = claw_lua_runtime_context(L);
     if (!context) return claw_lua_module_error(L, "invalid_state", "no execution context");
-    static const char *sources[] = {"model", "router", "console", "service"};
+    static const char *sources[] = {"model", "router", "console", "service", "mcp"};
     lua_createtable(L, 0, 10);
     runtime_text(L, "source", sources[context->source]);
     runtime_text(L, "job_id", claw_lua_runtime_job_id(L));

@@ -63,7 +63,7 @@ static bool transport_append(mcp_transport_t *transport, claw_lua_buffer_handle_
 
 static bool transport_response(mcp_transport_t *transport, const char *json, size_t length)
 {
-    cJSON *root = lua_mcp_parse_json(json, length);
+    cJSON *root = mcp_protocol_parse_json(json, length);
     if (!cJSON_IsObject(root)) {
         cJSON_Delete(root); transport_error(transport, "invalid_response", "MCP response is invalid, too deeply nested, or contains a NUL string"); return false;
     }
@@ -165,7 +165,7 @@ static esp_err_t transport_request(esp_mcp_transport_handle_t handle, const uint
 {
     mcp_transport_t *transport = transport_from_handle(handle);
     if (!transport || !transport->config || !transport_active(transport)) return ESP_ERR_INVALID_STATE;
-    cJSON *request = lua_mcp_parse_json((const char *)input, length);
+    cJSON *request = mcp_protocol_parse_json((const char *)input, length);
     if (!cJSON_IsObject(request)) { cJSON_Delete(request); return transport_error(transport, "invalid_request", "MCP request JSON exceeds protocol limits"); }
     const cJSON *id = cJSON_GetObjectItemCaseSensitive(request, "id");
     const char *method = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(request, "method"));
@@ -228,10 +228,45 @@ static esp_err_t transport_init(esp_mcp_mgr_handle_t manager, esp_mcp_transport_
     *out = (esp_mcp_transport_handle_t)(uintptr_t)transport;
     return ESP_OK;
 }
+typedef struct {int64_t deadline_us; size_t bytes;} mcp_cleanup_t;
+static esp_err_t transport_cleanup_event(esp_http_client_event_t *event)
+{
+    mcp_cleanup_t *cleanup = event->user_data;
+    if (event->event_id == HTTP_EVENT_ON_DATA && event->data_len > 0) cleanup->bytes += event->data_len;
+    if (event->event_id == HTTP_EVENT_ON_HEADER && event->header_key && event->header_value)
+        cleanup->bytes += strlen(event->header_key) + strlen(event->header_value);
+    if (cleanup->bytes > MCP_HTTP_HEADER_BYTES || esp_timer_get_time() >= cleanup->deadline_us) {
+        esp_http_client_close(event->client); return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+static void transport_release_session(mcp_transport_t *transport)
+{
+    if (!transport->config || !transport->session[0]) return;
+    int64_t remaining = transport->config->deadline_us - esp_timer_get_time();
+    if (remaining <= 0 || claw_lua_runtime_stop_requested(transport->config->L)) return;
+    // Best-effort DELETE never changes the preceding tool result or extends its deadline.
+    if (remaining > 1000000) remaining = 1000000;
+    mcp_cleanup_t cleanup = {.deadline_us=esp_timer_get_time() + remaining};
+    esp_http_client_config_t *config = calloc(1, sizeof(*config));
+    if (!config) return;
+    config->url = transport->config->url; config->method = HTTP_METHOD_DELETE;
+    config->timeout_ms = (int)((remaining + 999) / 1000); config->disable_auto_redirect = true;
+    config->crt_bundle_attach = esp_crt_bundle_attach; config->event_handler = transport_cleanup_event; config->user_data = &cleanup;
+    esp_http_client_handle_t client = esp_http_client_init(config); free(config);
+    if (client) {
+        esp_err_t err = esp_http_client_set_header(client, "Mcp-Session-Id", transport->session);
+        if (err == ESP_OK) err = esp_http_client_set_header(client, "MCP-Protocol-Version", transport->protocol);
+        if (err == ESP_OK) (void)esp_http_client_perform(client);
+        esp_http_client_cleanup(client);
+    }
+    transport->session[0] = 0;
+}
 static esp_err_t transport_stop(esp_mcp_transport_handle_t handle)
 {
     mcp_transport_t *transport = transport_from_handle(handle);
     if (transport && transport->client) { esp_http_client_cleanup(transport->client); transport->client = NULL; }
+    if (transport) transport_release_session(transport);
     return ESP_OK;
 }
 static esp_err_t transport_delete(esp_mcp_transport_handle_t handle) { transport_stop(handle); free(transport_from_handle(handle)); return ESP_OK; }

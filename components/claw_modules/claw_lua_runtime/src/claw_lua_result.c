@@ -293,7 +293,7 @@ bool claw_lua_result_path_owned(claw_lua_result_store_handle_t store, const char
     result_prune_locked(store);
     for (result_file_t *file = store->files; file; file = file->next) {
         if (strcmp(file->path, path)) continue;
-        found = owner->source != CLAW_EXECUTION_MODEL ||
+        found = (owner->source != CLAW_EXECUTION_MODEL && owner->source != CLAW_EXECUTION_MCP) ||
                 (owner->session_id == file->session_id && !strcmp(owner->principal, file->principal));
         break;
     }
