@@ -8,20 +8,32 @@
 
 #define DEFAULT_PLATFORMS 8
 #define MAX_PLATFORMS 32
-#define CHANNEL_BYTES 16
-#define CHAT_BYTES 96
-#define TEXT_BYTES (64 * 1024)
-#define PATH_BYTES 256
-#define EVENT_BYTES 32
-#define CONTENT_TYPE_BYTES 24
-#define LINK_URL_BYTES 1024
-#define LINK_LABEL_BYTES 128
 #define DRAIN_POLL_MS 10
+
+esp_err_t claw_im_gateway_check_control(const claw_im_gateway_control_t *control)
+{
+    if (!control)
+        return ESP_OK;
+    if (control->deadline_us && esp_timer_get_time() >= control->deadline_us)
+        return ESP_ERR_TIMEOUT;
+    return control->stop_requested && control->stop_requested(control->ctx) ? CLAW_IM_ERR_CANCELLED : ESP_OK;
+}
+uint32_t claw_im_gateway_remaining_ms(const claw_im_gateway_control_t *control, uint32_t maximum_ms)
+{
+    if (claw_im_gateway_check_control(control) != ESP_OK)
+        return 0;
+    if (!control || !control->deadline_us)
+        return maximum_ms;
+    int64_t remaining = (control->deadline_us - esp_timer_get_time()) / 1000;
+    if (remaining <= 0)
+        return 0;
+    return remaining < maximum_ms ? (uint32_t)remaining : maximum_ms;
+}
 
 typedef struct {
     bool used, enabled, sending;
     size_t leases;
-    char channel[CHANNEL_BYTES];
+    char channel[CLAW_IM_CHANNEL_BYTES];
     claw_im_gateway_platform_ops_t ops;
     void *user_ctx;
 } platform_t;
@@ -93,7 +105,8 @@ esp_err_t claw_im_gateway_create(const claw_im_gateway_config_t *config, claw_im
 }
 esp_err_t claw_im_gateway_register_platform(claw_im_gateway_handle_t h, const claw_im_gateway_platform_config_t *config)
 {
-    if (!h || !config || !required(config->channel, CHANNEL_BYTES) || !config->ops || !config->ops->send_message)
+    if (!h || !config || !required(config->channel, CLAW_IM_CHANNEL_BYTES) || !config->ops ||
+        !config->ops->send_message)
         return ESP_ERR_INVALID_ARG;
     lock(h);
     if (h->stopping) {
@@ -126,7 +139,7 @@ esp_err_t claw_im_gateway_register_platform(claw_im_gateway_handle_t h, const cl
 }
 esp_err_t claw_im_gateway_unregister_platform(claw_im_gateway_handle_t h, const char *channel)
 {
-    if (!h || !required(channel, CHANNEL_BYTES))
+    if (!h || !required(channel, CLAW_IM_CHANNEL_BYTES))
         return ESP_ERR_INVALID_ARG;
     lock(h);
     platform_t *p = find(h, channel);
@@ -138,7 +151,7 @@ esp_err_t claw_im_gateway_unregister_platform(claw_im_gateway_handle_t h, const 
 }
 esp_err_t claw_im_gateway_set_platform_enabled(claw_im_gateway_handle_t h, const char *channel, bool enabled)
 {
-    if (!h || !required(channel, CHANNEL_BYTES))
+    if (!h || !required(channel, CLAW_IM_CHANNEL_BYTES))
         return ESP_ERR_INVALID_ARG;
     lock(h);
     platform_t *p = find(h, channel);
@@ -203,7 +216,7 @@ esp_err_t claw_im_gateway_delete(claw_im_gateway_handle_t h)
 }
 static esp_err_t acquire(claw_im_gateway_handle_t h, const char *channel, bool sending, platform_t **out)
 {
-    if (!h || !required(channel, CHANNEL_BYTES))
+    if (!h || !required(channel, CLAW_IM_CHANNEL_BYTES))
         return ESP_ERR_INVALID_ARG;
     lock(h);
     platform_t *p = find(h, channel);
@@ -242,29 +255,38 @@ bool claw_im_gateway_channel_is_available(claw_im_gateway_handle_t h, const char
 }
 esp_err_t claw_im_gateway_send_message(claw_im_gateway_handle_t h, const claw_im_gateway_message_t *message)
 {
-    if (!message || !required(message->chat_id, CHAT_BYTES) || !required(message->message, TEXT_BYTES + 1) ||
-        !optional(message->message_id, CHAT_BYTES) || !optional(message->event_type, EVENT_BYTES) ||
-        !optional(message->link_url, LINK_URL_BYTES) || !optional(message->link_label, LINK_LABEL_BYTES))
+    if (!message || !required(message->chat_id, CLAW_IM_CHAT_BYTES) ||
+        !required(message->message, CLAW_IM_TEXT_BYTES + 1) || !optional(message->message_id, CLAW_IM_CHAT_BYTES) ||
+        !optional(message->event_type, CLAW_IM_EVENT_BYTES) || !optional(message->link_url, CLAW_IM_LINK_URL_BYTES) ||
+        !optional(message->link_label, CLAW_IM_LINK_LABEL_BYTES))
         return ESP_ERR_INVALID_ARG;
     platform_t *p;
-    esp_err_t err = acquire(h, message->channel, true, &p);
+    esp_err_t err = claw_im_gateway_check_control(message->control);
+    if (err != ESP_OK)
+        return err;
+    err = acquire(h, message->channel, true, &p);
     if (err != ESP_OK)
         return err;
     callback_frame_t frame = {.gateway = h, .previous = callback_frame};
     callback_frame = &frame;
     err = p->ops.is_ready && !p->ops.is_ready(p->user_ctx) ? ESP_ERR_INVALID_STATE
-                                                           : p->ops.send_message(message, p->user_ctx);
+                                                           : claw_im_gateway_check_control(message->control);
+    if (err == ESP_OK)
+        err = p->ops.send_message(message, p->user_ctx);
     callback_frame = frame.previous;
     release(h, p, true);
     return err;
 }
 static esp_err_t send_media(claw_im_gateway_handle_t h, const claw_im_gateway_media_t *media, bool image)
 {
-    if (!media || !required(media->chat_id, CHAT_BYTES) || !required(media->path, PATH_BYTES) ||
-        !optional(media->caption, TEXT_BYTES + 1))
+    if (!media || !required(media->chat_id, CLAW_IM_CHAT_BYTES) || !required(media->path, CLAW_IM_PATH_BYTES) ||
+        !optional(media->caption, CLAW_IM_TEXT_BYTES + 1))
         return ESP_ERR_INVALID_ARG;
     platform_t *p;
-    esp_err_t err = acquire(h, media->channel, true, &p);
+    esp_err_t err = claw_im_gateway_check_control(media->control);
+    if (err != ESP_OK)
+        return err;
+    err = acquire(h, media->channel, true, &p);
     if (err != ESP_OK)
         return err;
     callback_frame_t frame = {.gateway = h, .previous = callback_frame};
@@ -272,7 +294,9 @@ static esp_err_t send_media(claw_im_gateway_handle_t h, const claw_im_gateway_me
     claw_im_gateway_send_media_fn send = image ? p->ops.send_image : p->ops.send_file;
     err = p->ops.is_ready && !p->ops.is_ready(p->user_ctx) ? ESP_ERR_INVALID_STATE
           : !send                                          ? ESP_ERR_NOT_SUPPORTED
-                                                           : send(media, p->user_ctx);
+                                                           : claw_im_gateway_check_control(media->control);
+    if (err == ESP_OK)
+        err = send(media, p->user_ctx);
     callback_frame = frame.previous;
     release(h, p, true);
     return err;
@@ -287,10 +311,11 @@ esp_err_t claw_im_gateway_send_file(claw_im_gateway_handle_t h, const claw_im_ga
 }
 esp_err_t claw_im_gateway_publish_inbound(claw_im_gateway_handle_t h, const claw_im_gateway_inbound_event_t *event)
 {
-    if (!event || !required(event->source_cap, EVENT_BYTES) || !required(event->chat_id, CHAT_BYTES) ||
-        !required(event->message_id, CHAT_BYTES) || !optional(event->sender_id, CHAT_BYTES) ||
-        !optional(event->event_type, EVENT_BYTES) || !optional(event->content_type, CONTENT_TYPE_BYTES) ||
-        !optional(event->text, TEXT_BYTES + 1) || !optional(event->payload_json, TEXT_BYTES + 1))
+    if (!event || !required(event->source_cap, CLAW_IM_EVENT_BYTES) || !required(event->chat_id, CLAW_IM_CHAT_BYTES) ||
+        !required(event->message_id, CLAW_IM_CHAT_BYTES) || !optional(event->sender_id, CLAW_IM_CHAT_BYTES) ||
+        !optional(event->event_type, CLAW_IM_EVENT_BYTES) ||
+        !optional(event->content_type, CLAW_IM_CONTENT_TYPE_BYTES) || !optional(event->text, CLAW_IM_TEXT_BYTES + 1) ||
+        !optional(event->payload_json, CLAW_IM_TEXT_BYTES + 1))
         return ESP_ERR_INVALID_ARG;
     platform_t *p;
     esp_err_t err = acquire(h, event->channel, false, &p);

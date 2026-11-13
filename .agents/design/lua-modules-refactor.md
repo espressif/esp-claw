@@ -566,6 +566,9 @@ idf.py build
 - 第十四批（P3 的 IM Gateway）：Gateway 改为应用持有的原生对象，移除对 claw_cap/cJSON 的依赖；复制平台元数据和 ops，借用后端句柄，显式启用/排空/注销。按 channel 控制一个在途发送，状态查询与入站回调同样计入借用计数，锁外回调并防止跨 Gateway 嵌套时自等待。旧 Router 所需的临时工具桥移入应用，五种平台暂通过已有生命周期调用 Gateway，后续批次继续移除这些平台的 capability 适配。
 - 第十四批验证：生产 Gateway + 并发原生回调的 ASan/UBSan 通过，覆盖实例隔离、复制注册、64 KiB 完整消息、同频道 busy/跨频道并发、不支持媒体、停用/删除超时重试、入站和状态回调在途保护、嵌套重入。S3 同时启用 QQ/Feishu/Telegram/Wechat/Local 与 MCP client/server 的固件构建通过；平台协议和真实发送未在设备验证。
 
+- 第十五批（P3 的 Lua IM）：新增 im module，消息/媒体直接调用原生 Gateway，会话查询/切换/命令直接调用 IM 对象。模型和 MCP 仅能使用宿主绑定的聊天，不能自行改绑；文件路径经过 runtime 授权，包括跨会话结果文件隔离。已知发送回执先于副作用分配，命令输出缓冲纳入 VM 预算；64 KiB 消息和完整会话列表不会静默截断。原生 select 现在先打开/验证会话，删除了单独 mark_open 接口；命令接收调用方预分配缓冲，过小缓冲在执行前拒绝。
+- 第十五批验证：真实 Lua/Gateway/IM + NVS/Agent/网络 doubles 的 ASan/UBSan 通过，覆盖 40 KiB 文本、完整 512-session 命令输出、非法 UTF-8/NUL/选项拒绝、MODEL/MCP 权限、媒体路径隔离、32 位大 ID、取消/截止时间与同频道 busy、连续 Lua OOM 清理。Gateway 和 IM bindings 回归通过，S3 启用全部 IM 后端和 MCP 的固件构建通过。Gateway 已向后端传递取消和期限控制，但旧平台适配器的在途网络检查仍待后续原生平台迁移，不能把主机取消测试当作全部真实网络后端已验证。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

@@ -53,10 +53,10 @@ esp_err_t claw_im_session_prepare_input(claw_im_session_handle_t h, const char *
 
 esp_err_t claw_im_session_get_selected(claw_im_session_handle_t h, const char *channel, const char *chat_id,
                                        uint32_t *out_session_id);
+// Trusted host operation: opens the session before changing the binding.
 esp_err_t claw_im_session_select(claw_im_session_handle_t h, const char *channel, const char *chat_id,
                                  uint32_t session_id);
 
-esp_err_t claw_im_session_mark_open(claw_im_session_handle_t h, uint32_t session_id);
 esp_err_t claw_im_session_mark_closed(claw_im_session_handle_t h, uint32_t session_id);
 esp_err_t claw_im_session_forget(claw_im_session_handle_t h, uint32_t session_id);
 

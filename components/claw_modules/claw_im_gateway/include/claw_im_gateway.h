@@ -16,6 +16,24 @@ extern "C" {
 #endif
 
 typedef struct claw_im_gateway_t *claw_im_gateway_handle_t;
+#define CLAW_IM_CHANNEL_BYTES 16
+#define CLAW_IM_CHAT_BYTES 96
+#define CLAW_IM_TEXT_BYTES (64 * 1024)
+#define CLAW_IM_PATH_BYTES 256
+#define CLAW_IM_EVENT_BYTES 32
+#define CLAW_IM_CONTENT_TYPE_BYTES 24
+#define CLAW_IM_LINK_URL_BYTES 1024
+#define CLAW_IM_LINK_LABEL_BYTES 128
+#define CLAW_IM_ERR_CANCELLED ((esp_err_t)0x7d01)
+
+// Borrowed for one synchronous call. Providers must not retain this context.
+typedef struct {
+    bool (*stop_requested)(void *ctx);
+    void *ctx;
+    int64_t deadline_us; // Monotonic clock; zero means no caller deadline.
+} claw_im_gateway_control_t;
+esp_err_t claw_im_gateway_check_control(const claw_im_gateway_control_t *control);
+uint32_t claw_im_gateway_remaining_ms(const claw_im_gateway_control_t *control, uint32_t maximum_ms);
 
 typedef struct {
     const char *channel;
@@ -25,6 +43,7 @@ typedef struct {
     const char *event_type;
     const char *link_url;
     const char *link_label;
+    const claw_im_gateway_control_t *control;
 } claw_im_gateway_message_t;
 
 typedef struct {
@@ -32,6 +51,7 @@ typedef struct {
     const char *chat_id;
     const char *path;
     const char *caption;
+    const claw_im_gateway_control_t *control;
 } claw_im_gateway_media_t;
 
 typedef esp_err_t (*claw_im_gateway_send_message_fn)(const claw_im_gateway_message_t *message, void *user_ctx);

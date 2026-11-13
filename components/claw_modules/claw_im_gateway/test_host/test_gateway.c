@@ -101,6 +101,25 @@ static void destroy(backend_t *b)
     assert(claw_im_gateway_delete(b->gateway) == ESP_OK);
     b->gateway = NULL;
 }
+static bool cancelled(void *ctx) { return *(bool *)ctx; }
+static void control(void)
+{
+    backend_t b = {0};
+    create(&b, 1); register_backend(&b, "one"); enable(&b, "one");
+    bool stop = true;
+    claw_im_gateway_control_t execution = {.stop_requested = cancelled, .ctx = &stop};
+    claw_im_gateway_message_t request = message; request.control = &execution;
+    assert(claw_im_gateway_send_message(b.gateway, &request) == CLAW_IM_ERR_CANCELLED);
+    assert(claw_im_gateway_remaining_ms(&execution, 1000) == 0);
+    stop = false; execution.deadline_us = esp_timer_get_time() - 1;
+    assert(claw_im_gateway_send_message(b.gateway, &request) == ESP_ERR_TIMEOUT);
+    assert(claw_im_gateway_remaining_ms(&execution, 1000) == 0);
+    assert(!b.calls);
+    execution.deadline_us = esp_timer_get_time() + 1000000;
+    assert(claw_im_gateway_send_message(b.gateway, &request) == ESP_OK);
+    assert(claw_im_gateway_remaining_ms(&execution, 10) == 10);
+    destroy(&b);
+}
 static void basics(void)
 {
     backend_t b = {0}, isolated = {0};
@@ -212,6 +231,6 @@ int main(void)
     assert(claw_im_gateway_create(&(claw_im_gateway_config_t){.max_platforms = 33}, &handle) == ESP_ERR_INVALID_ARG);
     assert(claw_im_gateway_drain_platform(NULL, "one", 0) == ESP_ERR_INVALID_ARG);
     assert(claw_im_gateway_delete(NULL) == ESP_OK);
-    basics(); leases(); nested();
+    basics(); leases(); nested(); control();
     puts("gateway ownership/admission/leases/stop/reentry tests: PASS");
 }

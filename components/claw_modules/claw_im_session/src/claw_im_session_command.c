@@ -263,19 +263,6 @@ static esp_err_t claw_im_session_get_current(claw_im_session_handle_t session, c
     return err;
 }
 
-static esp_err_t claw_im_session_select_open(claw_im_session_handle_t session, claw_agent_service_handle_t service,
-                                             const claw_execution_context_t *ctx, uint32_t session_id)
-{
-    esp_err_t err = claw_agent_service_session_open(service, ctx, session_id);
-    if (err != ESP_OK)
-        return err;
-    err = claw_im_session_select(session, ctx->channel, ctx->chat_id, session_id);
-    if (err != ESP_OK) {
-        return err;
-    }
-    return claw_im_session_mark_open(session, session_id);
-}
-
 static esp_err_t claw_im_session_create_and_select(claw_im_session_handle_t session,
                                                    claw_agent_service_handle_t service,
                                                    const claw_execution_context_t *ctx, uint32_t *out_session_id)
@@ -288,7 +275,7 @@ static esp_err_t claw_im_session_create_and_select(claw_im_session_handle_t sess
         return err;
     }
     *out_session_id = session_id;
-    err = claw_im_session_select_open(session, service, ctx, session_id);
+    err = claw_im_session_select(session, ctx->channel, ctx->chat_id, session_id);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "created session=%" PRIu32 " but failed to select it: %s", session_id, esp_err_to_name(err));
         (void)claw_agent_service_session_delete(service, ctx, session_id);
@@ -383,7 +370,7 @@ static esp_err_t claw_im_session_run_command(claw_im_session_handle_t session, c
         }
         free(ids);
         if (err == ESP_OK) {
-            err = claw_im_session_select_open(session, service, ctx, session_id);
+            err = claw_im_session_select(session, ctx->channel, ctx->chat_id, session_id);
         }
         if (err == ESP_OK) {
             claw_im_session_write_format(output, output_size, "Switched to session: %" PRIu32, session_id);

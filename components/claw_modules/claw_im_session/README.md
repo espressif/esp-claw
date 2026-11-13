@@ -22,12 +22,14 @@ borrows the event and text until return, runs without the cursor mutex, and must
 copy anything it retains. Failed publication is returned without automatic retry.
 
 `claw_im_session_command` handles `/session new`, `list`, `switch <id>` and
-`delete <id>`. It returns a malloc-owned complete message, freed with `free()`.
-Its bounded 8 KiB output can represent the complete list of at most 512 sessions;
+`delete <id>`. The caller provides at least `CLAW_IM_SESSION_COMMAND_BYTES` bytes;
+a smaller buffer fails before any command effect. The bounded 8 KiB output can represent the complete list of at most 512 sessions;
 no 4 KiB adapter truncation is applied. Only trusted router, console and service
 contexts may execute these chat-control commands.
 
-Selections are persistent; open flags and pending requests are process-local and
+`select` opens and validates a session before replacing the binding, so an invalid
+ID leaves the current chat and its pending permission reply unchanged. Only trusted
+host callers may change bindings. Selections are persistent; open flags and pending requests are process-local and
 are not replayed after restart. NVS errors preserve a dirty object: subsequent
 calls retry its pending save and fail while storage remains unavailable. Deletion
 also refuses to discard unsaved state. Quiesce all ingress and Agent callbacks

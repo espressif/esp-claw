@@ -441,8 +441,9 @@ static esp_err_t cap_agent_execute_rpc(const cap_agent_rpc_request_t *r,
         .chat_id = old->target_chat_id && old->target_chat_id[0] ? old->target_chat_id : old->chat_id,
         .correlation_id = old->correlation_id};
     if (r->method == CAP_AGENT_RPC_SESSION_COMMAND) {
-        char *message = NULL;
-        esp_err_t err = claw_im_session_command(s_im, &ctx, r->text, &message);
+        char *message = malloc(CLAW_IM_SESSION_COMMAND_BYTES);
+        if (!message) return ESP_ERR_NO_MEM;
+        esp_err_t err = claw_im_session_command(s_im, &ctx, r->text, message, CLAW_IM_SESSION_COMMAND_BYTES);
         if (err == ESP_OK) {
             if (strlen(message) >= output_size) err = ESP_ERR_INVALID_SIZE;
             else memcpy(output, message, strlen(message) + 1);

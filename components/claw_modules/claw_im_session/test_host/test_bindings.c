@@ -263,12 +263,18 @@ int main(void)
     assert(claw_im_session_publish_message(first, "web", "channel-name-that-is-too-long", "chat",
                                            CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT, "bad route", NULL,
                                            "message-id") == ESP_ERR_INVALID_SIZE);
+    assert(claw_im_session_select(first, "web", "same-chat", 99) == ESP_ERR_NOT_FOUND);
+    assert(claw_im_session_get_selected(first, "web", "same-chat", &first_id) == ESP_OK);
+    assert(first_id != 99);
+    live[99].live = true; live[99].owner = 1;
     atomic_store(&fail_commit, true);
     assert(claw_im_session_select(first, "web", "same-chat", 99) == ESP_FAIL);
     assert(claw_im_session_get_selected(first, "web", "same-chat", &first_id) == ESP_FAIL);
     assert(claw_im_session_delete(first) == ESP_FAIL); // Retained object, not freed on flush failure.
     atomic_store(&fail_commit, false);
     assert(claw_im_session_get_selected(first, "web", "same-chat", &first_id) == ESP_OK && first_id == 99);
+    live[99].live = false;
+    assert(claw_im_session_mark_closed(first, 99) == ESP_OK);
     prepare(first);
     assert(atomic_load(&created) == before + 1); // Stale ID is replaced once.
     prepare(first);
@@ -281,24 +287,26 @@ int main(void)
     atomic_store(&fail_open, false);
     const claw_execution_context_t command_ctx = {
         .source = CLAW_EXECUTION_CONSOLE, .principal = "console", .channel = "web", .chat_id = "same-chat"};
-    char *message = NULL;
-    assert(claw_im_session_command(first, &command_ctx, "/session new", &message) == ESP_OK &&
+    char *message = malloc(CLAW_IM_SESSION_COMMAND_BYTES);
+    assert(message);
+    before = atomic_load(&created);
+    assert(claw_im_session_command(first, &command_ctx, "/session new", message, 4096) == ESP_ERR_INVALID_SIZE);
+    assert(atomic_load(&created) == before);
+    assert(claw_im_session_command(first, &command_ctx, "/session new", message, CLAW_IM_SESSION_COMMAND_BYTES) == ESP_OK &&
            strstr(message, "Started a new session"));
-    free(message);
     assert(claw_im_session_get_selected(first, "web", "same-chat", &first_id) == ESP_OK);
     char command[64];
     snprintf(command, sizeof(command), "/session delete %u", first_id);
-    assert(claw_im_session_command(first, &command_ctx, command, &message) == ESP_OK &&
+    assert(claw_im_session_command(first, &command_ctx, command, message, CLAW_IM_SESSION_COMMAND_BYTES) == ESP_OK &&
            strstr(message, "Cannot delete the current"));
-    free(message);
     atomic_store(&long_list, true);
-    assert(claw_im_session_command(first, &command_ctx, "/session list", &message) == ESP_OK);
+    assert(claw_im_session_command(first, &command_ctx, "/session list", message, CLAW_IM_SESSION_COMMAND_BYTES) == ESP_OK);
     assert(strlen(message) > 4096 && strstr(message, "3000000511"));
-    free(message);
     atomic_store(&long_list, false);
     claw_execution_context_t denied = command_ctx;
     denied.source = CLAW_EXECUTION_MODEL;
-    assert(claw_im_session_command(first, &denied, "/session new", &message) == ESP_ERR_NOT_ALLOWED && !message);
+    assert(claw_im_session_command(first, &denied, "/session new", message, CLAW_IM_SESSION_COMMAND_BYTES) == ESP_ERR_NOT_ALLOWED && !message[0]);
+    free(message);
     assert(claw_im_session_delete(first) == ESP_OK);
     // Reject corruption without overwriting the persisted bytes.
     uint32_t magic = *(uint32_t *)stores[0].durable;
@@ -316,7 +324,7 @@ int main(void)
     first = make("capacity", 1, &a);
     for (unsigned i = 0; i < 32; ++i) {
         snprintf(command, sizeof(command), "chat-%u", i);
-        assert(claw_im_session_select(first, "web", command, i + 1) == ESP_OK);
+        assert(claw_im_session_select(first, "web", command, first_id) == ESP_OK);
     }
     assert(claw_im_session_select(first, "web", "one-more", 100) == ESP_ERR_NO_MEM);
     assert(claw_im_session_delete(first) == ESP_OK);

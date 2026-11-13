@@ -609,44 +609,30 @@ esp_err_t claw_im_session_select(claw_im_session_handle_t h, const char *channel
         return err;
     }
     cursor = claw_im_session_find_locked(h, channel, chat_id);
+    if (!cursor) cursor = claw_im_session_allocate_locked(h);
     if (!cursor) {
-        cursor = claw_im_session_allocate_locked(h);
-        if (!cursor) {
-            claw_im_session_unlock(h);
-            return ESP_ERR_NO_MEM;
-        }
+        claw_im_session_unlock(h);
+        return ESP_ERR_NO_MEM;
+    }
+    // Validate/open before mutating the binding. Agent open does not invoke host callbacks.
+    err = claw_agent_service_session_open(h->agent, &s_agent_context, session_id);
+    if (err != ESP_OK) {
+        claw_im_session_unlock(h);
+        return err;
+    }
+    if (!cursor->occupied) {
         memset(cursor, 0, sizeof(*cursor));
         cursor->occupied = true;
         strlcpy(cursor->channel, channel, sizeof(cursor->channel));
         strlcpy(cursor->chat_id, chat_id, sizeof(cursor->chat_id));
     }
-    cursor->open = false;
+    cursor->open = true;
     cursor->session_id = session_id;
     cursor->request_session_id = 0;
     cursor->request_id = 0;
     err = claw_im_session_persist_bindings_locked(h);
     claw_im_session_unlock(h);
     return err;
-}
-
-esp_err_t claw_im_session_mark_open(claw_im_session_handle_t h, uint32_t session_id)
-{
-    esp_err_t err;
-
-    if (session_id == 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    err = claw_im_session_lock(h);
-    if (err != ESP_OK) {
-        return err;
-    }
-    for (size_t i = 0; i < CLAW_IM_SESSION_CURSOR_CAPACITY; i++) {
-        if (h->cursors[i].occupied && h->cursors[i].session_id == session_id) {
-            h->cursors[i].open = true;
-        }
-    }
-    claw_im_session_unlock(h);
-    return ESP_OK;
 }
 
 esp_err_t claw_im_session_mark_closed(claw_im_session_handle_t h, uint32_t session_id)
@@ -843,17 +829,12 @@ esp_err_t claw_im_session_delete(claw_im_session_handle_t h)
     return ESP_OK;
 }
 esp_err_t claw_im_session_command(claw_im_session_handle_t h, const claw_execution_context_t *ctx, const char *message,
-                                  char **out)
+                                  char *output, size_t output_size)
 {
-    if (!h || !ctx || !message || !out)
+    if (!h || !ctx || !message || !output)
         return ESP_ERR_INVALID_ARG;
-    *out = calloc(1, CLAW_IM_SESSION_COMMAND_BYTES);
-    if (!*out)
-        return ESP_ERR_NO_MEM;
-    esp_err_t err = claw_im_session_command_run(h, h->agent, ctx, message, *out, CLAW_IM_SESSION_COMMAND_BYTES);
-    if (err != ESP_OK) {
-        free(*out);
-        *out = NULL;
-    }
-    return err;
+    if (output_size < CLAW_IM_SESSION_COMMAND_BYTES)
+        return ESP_ERR_INVALID_SIZE;
+    output[0] = 0;
+    return claw_im_session_command_run(h, h->agent, ctx, message, output, output_size);
 }

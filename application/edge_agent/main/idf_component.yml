@@ -1,5 +1,7 @@
 ## IDF Component Manager Manifest File
 dependencies:
+  lua_module_im:
+    path: ../../../components/lua_modules/lua_module_im
   claw_agent_service:
     path: ../../../components/claw_modules/claw_agent_service
   lua_module_agent:

@@ -1,0 +1,7 @@
+dependencies:
+  claw_im_gateway:
+    path: ../../claw_modules/claw_im_gateway
+  claw_im_session:
+    path: ../../claw_modules/claw_im_session
+  claw_lua_runtime:
+    path: ../../claw_modules/claw_lua_runtime
