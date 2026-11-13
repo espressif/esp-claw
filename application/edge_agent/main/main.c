@@ -255,9 +255,10 @@ static esp_err_t main_wechat_login_cancel(void) { return claw_im_wechat_qr_cance
 static esp_err_t init_nvs(void)
 {
     esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        err = nvs_flash_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "NVS initialization failed (%s); storage preserved, startup stopped. "
+                      "Restore a compatible NVS backup or perform an explicit device recovery.",
+                 esp_err_to_name(err));
     }
     return err;
 }
@@ -404,8 +405,10 @@ void app_main(void)
     ESP_LOGI(TAG, "ESP-Claw version: %s", claw_get_version());
     ESP_LOGI(TAG, "ESP-Claw git version: %s", claw_get_git_version());
     ESP_LOGI(TAG, "Edge Agent version: %s", edge_agent_get_version());
+    if (init_nvs() != ESP_OK) {
+        return;
+    }
     ESP_ERROR_CHECK(app_allocate_runtime_state());
-    ESP_ERROR_CHECK(init_nvs());
     ESP_ERROR_CHECK(app_config_init());
     ESP_ERROR_CHECK(app_config_load(s_config));
     app_config_to_claw(s_config, s_claw_config);

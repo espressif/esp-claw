@@ -79,9 +79,10 @@ static void on_wifi_state_changed(bool connected, void *user_ctx)
 static esp_err_t init_nvs(void)
 {
     esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        err = nvs_flash_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "NVS initialization failed (%s); storage preserved, startup stopped. "
+                      "Restore a compatible NVS backup or perform an explicit device recovery.",
+                 esp_err_to_name(err));
     }
     return err;
 }
@@ -161,8 +162,10 @@ void app_main(void)
     esp_log_level_set("esp-x509-crt-bundle", ESP_LOG_WARN);
 
     ESP_LOGI(TAG, "Starting app");
+    if (init_nvs() != ESP_OK) {
+        return;
+    }
     ESP_ERROR_CHECK(app_allocate_runtime_state());
-    ESP_ERROR_CHECK(init_nvs());
     ESP_ERROR_CHECK(app_config_init());
     ESP_ERROR_CHECK(app_config_load(s_config));
     app_config_to_claw(s_config, s_claw_config);

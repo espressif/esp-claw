@@ -10,9 +10,6 @@
   - "pytest.ini"
 
 # components folder, in the alphabetic order
-.patterns-components_capabilities: &patterns-components_capabilities
-  - "components/claw_capabilities/**/*"
-
 .patterns-components_modules: &patterns-components_modules
   - "components/claw_modules/**/*"
 
@@ -36,7 +33,7 @@
   - "docs/**/*"
 
 .patterns-simulator: &patterns-simulator
-  - "components/claw_capabilities/cap_lua/**/*"
+  - "components/claw_modules/claw_lua_runtime/**/*"
   - "components/lua_modules/**/*"
   - "pages/simulator/**/*"
   - "tools/lua_lvgl_web_sim/**/*"
@@ -82,8 +79,6 @@
     - <<: *if-mr
       changes: *patterns-build_system
     - <<: *if-mr
-      changes: *patterns-components_capabilities
-    - <<: *if-mr
       changes: *patterns-components_modules
     - <<: *if-mr
       changes: *patterns-components_lua_modules
@@ -104,8 +99,6 @@
     - <<: *if-trigger-job
     - <<: *if-mr
       changes: *patterns-build_system
-    - <<: *if-mr
-      changes: *patterns-components_capabilities
     - <<: *if-mr
       changes: *patterns-components_modules
     - <<: *if-mr

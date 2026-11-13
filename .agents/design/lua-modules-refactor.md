@@ -697,3 +697,10 @@ idf.py build
 - 文档明确四个固件 Lua 工具与 Rust 框架工具的边界、独立服务生命周期、只读 SYSTEM、结果引用和各层内存上限、事件与可信身份分离，以及异步接受/部分成功/禁止盲目重放。
 - 历史 Rust 迁移报告及早期设计记录保留为历史，增加已被替代的标记；原生 runtime README 删除临时 capability adapter 的过期说明。
 - 验证：中英逐行对齐零错误零警告，站点 90 页构建通过；现行页面的 LinkToSource 路径均存在。未报告未经测量的 token、延迟或峰值 RAM 收益。
+
+### 批次 44：启动时保留持久数据与 CI 路径
+
+- edge_agent 与 MCP point 的 NVS 初始化失败改为记录原因并停止启动，不再因旧版本或页面耗尽自动擦除整个 NVS；初始化在应用状态分配前完成。
+- edge_agent 的 flash DATA 挂载失败不再自动格式化；首装需有效 storage 镜像，只有成功挂载后才补充缺失的恢复种子。早期故障没有可用设置 HTTP 服务，文档区分此状态与已挂载后的配置迁移暂停。
+- GitLab 删除已不存在的 capability 组件变化规则，模拟器触发路径改为 claw_lua_runtime。
+- 验证：全 IM/MCP/CLI S3 主固件与独立 MCP point 编译通过，双语文档对齐/构建与 CI YAML 解析通过。未执行破坏性 NVS/文件系统实机故障注入。

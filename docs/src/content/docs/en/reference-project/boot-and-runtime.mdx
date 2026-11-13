@@ -113,3 +113,7 @@ Implementation: <LinkToSource relativePath="components/common/app_claw/app_lifec
 </FileTree>
 
 Configuration updates reconnect only channels whose credentials or enabled state changed. LLM settings are replaced only when changed; module selection and service switches take effect after restart. A failed update restores the preceding live configuration; if restoration fails, the application closes its runtime entry points and retains resources for cleanup.
+
+NVS initialization errors stop boot before configuration, Wi-Fi, or application services start. The firmware logs the error and preserves the entire partition; it never automatically erases NVS for a version mismatch or exhausted pages. Recovery requires a compatible backup or an explicit operator action. The settings HTTP service is unavailable in this early failure state.
+
+Flash DATA mount failure also preserves the partition and stops startup; it does not format automatically. Provision a valid storage image during first installation. Recovery seeds are copied only after a successful mount.

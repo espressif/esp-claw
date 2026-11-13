@@ -220,10 +220,10 @@ static esp_err_t app_fs_init_storage(void)
     }
 #endif  /* CONFIG_ESP_BOARD_DEV_FS_FAT_SUPPORT */
 
-    // 2. No usable SD card: mount the flash fatfs partition. If it is corrupt
-    //    and cannot be mounted, format it and remount.
+    // 2. No usable SD card: mount the flash partition without destroying
+    //    existing data on a corrupt or incompatible filesystem.
     esp_vfs_fat_mount_config_t mount_config = {
-        .format_if_mount_failed = true,
+        .format_if_mount_failed = false,
         .max_files = 8,
         .allocation_unit_size = 4096,
         .disk_status_check_enable = false,
@@ -235,7 +235,8 @@ static esp_err_t app_fs_init_storage(void)
                                                      &mount_config,
                                                      &s_wl_handle);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Flash fatfs mount failed: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "Flash fatfs mount failed: %s; DATA preserved, explicit recovery required",
+                 esp_err_to_name(err));
         return err;
     }
 
