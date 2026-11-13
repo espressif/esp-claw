@@ -18,6 +18,8 @@
 
 #include "claw_im_attachment.h"
 #include "claw_im_wechat_cipher.h"
+#include "claw_im_wechat_http.h"
+#include "claw_json.h"
 #include "cJSON.h"
 #include "claw_cap.h"
 #include "claw_task.h"
@@ -40,7 +42,6 @@ static claw_im_gateway_handle_t s_gateway; // Explicitly bound by application re
 static bool cap_im_wechat_attachment_cancelled(void *ctx) { return atomic_load((atomic_bool *)ctx); }
 static const char *TAG = "cap_im_wechat";
 
-#define CAP_IM_WECHAT_HTTP_RESP_INIT 2048
 #define CAP_IM_WECHAT_MAX_MSG_LEN 4000
 #define CAP_IM_WECHAT_POLL_TIMEOUT_MS 35000
 #define CAP_IM_WECHAT_RETRY_DELAY_MS 2000
@@ -71,7 +72,7 @@ static const char *TAG = "cap_im_wechat";
 typedef struct {
     char *buf;
     size_t len;
-    size_t cap;
+    size_t max_bytes;
     char *encrypted_param;
 } cap_im_wechat_http_resp_t;
 
@@ -320,15 +321,15 @@ static bool cap_im_wechat_json_has_success_code(cJSON *root)
     }
 
     item = cJSON_GetObjectItemCaseSensitive(root, "ret");
-    if (cJSON_IsNumber(item) && item->valueint != 0) {
+    if (item && (!cJSON_IsNumber(item) || item->valuedouble != 0)) {
         return false;
     }
     item = cJSON_GetObjectItemCaseSensitive(root, "errcode");
-    if (cJSON_IsNumber(item) && item->valueint != 0) {
+    if (item && (!cJSON_IsNumber(item) || item->valuedouble != 0)) {
         return false;
     }
     item = cJSON_GetObjectItemCaseSensitive(root, "code");
-    if (cJSON_IsNumber(item) && item->valueint != 0) {
+    if (item && (!cJSON_IsNumber(item) || item->valuedouble != 0)) {
         return false;
     }
 
@@ -458,78 +459,6 @@ static cap_im_wechat_stage_send_mode_t cap_im_wechat_stage_send_mode_for_event(c
     return CAP_IM_WECHAT_STAGE_SEND_ORIGINAL;
 }
 
-static esp_err_t cap_im_wechat_http_event_handler(esp_http_client_event_t *event)
-{
-    cap_im_wechat_http_resp_t *resp =
-        (cap_im_wechat_http_resp_t *)event->user_data;
-    char *next = NULL;
-    size_t needed;
-
-    if (!resp) {
-        return ESP_OK;
-    }
-
-    if (event->event_id == HTTP_EVENT_ON_HEADER && event->header_key &&
-            event->header_value &&
-            strcasecmp(event->header_key, "x-encrypted-param") == 0) {
-        char *copy = strdup(event->header_value);
-
-        if (!copy) {
-            return ESP_ERR_NO_MEM;
-        }
-        free(resp->encrypted_param);
-        resp->encrypted_param = copy;
-        return ESP_OK;
-    }
-
-    if (event->event_id != HTTP_EVENT_ON_DATA || !event->data || event->data_len <= 0) {
-        return ESP_OK;
-    }
-
-    needed = resp->len + (size_t)event->data_len + 1;
-    if (needed > resp->cap) {
-        size_t new_cap = resp->cap ? resp->cap : CAP_IM_WECHAT_HTTP_RESP_INIT;
-
-        while (new_cap < needed) {
-            new_cap *= 2;
-        }
-
-        next = realloc(resp->buf, new_cap);
-        if (!next) {
-            return ESP_ERR_NO_MEM;
-        }
-
-        resp->buf = next;
-        resp->cap = new_cap;
-    }
-
-    memcpy(resp->buf + resp->len, event->data, (size_t)event->data_len);
-    resp->len += (size_t)event->data_len;
-    resp->buf[resp->len] = '\0';
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_wechat_resp_prepare(cap_im_wechat_http_resp_t *response)
-{
-    if (!response) {
-        return ESP_OK;
-    }
-
-    if (!response->buf) {
-        response->buf = calloc(1, CAP_IM_WECHAT_HTTP_RESP_INIT);
-        if (!response->buf) {
-            return ESP_ERR_NO_MEM;
-        }
-        response->cap = CAP_IM_WECHAT_HTTP_RESP_INIT;
-    }
-
-    response->len = 0;
-    response->buf[0] = '\0';
-    free(response->encrypted_param);
-    response->encrypted_param = NULL;
-    return ESP_OK;
-}
-
 static void cap_im_wechat_resp_cleanup(cap_im_wechat_http_resp_t *response)
 {
     if (!response) {
@@ -539,7 +468,7 @@ static void cap_im_wechat_resp_cleanup(cap_im_wechat_http_resp_t *response)
     free(response->buf);
     response->buf = NULL;
     response->len = 0;
-    response->cap = 0;
+
     free(response->encrypted_param);
     response->encrypted_param = NULL;
 }
@@ -581,85 +510,49 @@ static esp_err_t cap_im_wechat_http_request(const char *url,
                                             bool use_auth_headers,
                                             cap_im_wechat_http_resp_t *response)
 {
-    esp_http_client_config_t config = {0};
-    esp_http_client_handle_t client = NULL;
-    esp_err_t err;
-    int status;
-
-    if (!url || !content_type) {
-        return ESP_ERR_INVALID_ARG;
+    if (!url || !content_type || !response || timeout_ms <= 0 ||
+        timeout_ms > CLAW_IM_WECHAT_HTTP_MAX_TIMEOUT_MS) return ESP_ERR_INVALID_ARG;
+    cap_im_wechat_resp_cleanup(response);
+    // QR remains independently usable while the messaging backend is stopped.
+    const claw_im_gateway_control_t control = {
+        .stop_requested = cap_im_wechat_attachment_cancelled, .ctx = &s_wechat.stop_requested};
+    const claw_im_wechat_http_config_t config = {
+        .url = url, .method = method, .timeout_ms = (uint32_t)timeout_ms,
+        .long_poll = use_common_headers && timeout_ms > 30000,
+        .max_response_bytes = response->max_bytes,
+        .control = use_auth_headers || !use_common_headers ? &control : NULL};
+    claw_im_wechat_http_handle_t http = NULL;
+    esp_err_t err = claw_im_wechat_http_create(&config, &http);
+    if (err == ESP_OK && *content_type) err = claw_im_wechat_http_set_header(http, "Content-Type", content_type);
+    if (err == ESP_OK && use_common_headers) {
+        char uin[32];
+        if (s_wechat.app_id[0]) err = claw_im_wechat_http_set_header(http, "iLink-App-Id", s_wechat.app_id);
+        if (err == ESP_OK && s_wechat.client_version[0])
+            err = claw_im_wechat_http_set_header(http, "iLink-App-ClientVersion", s_wechat.client_version);
+        if (err == ESP_OK && s_wechat.route_tag[0])
+            err = claw_im_wechat_http_set_header(http, "SKRouteTag", s_wechat.route_tag);
+        if (err == ESP_OK) err = cap_im_wechat_build_x_wechat_uin(uin, sizeof(uin));
+        if (err == ESP_OK) err = claw_im_wechat_http_set_header(http, "X-WECHAT-UIN", uin);
     }
-
-    ESP_RETURN_ON_ERROR(cap_im_wechat_resp_prepare(response), TAG, "prepare response failed");
-
-    config.url = url;
-    config.method = method;
-    config.timeout_ms = timeout_ms;
-    config.crt_bundle_attach = esp_crt_bundle_attach;
-    config.event_handler = cap_im_wechat_http_event_handler;
-    config.user_data = response;
-    config.buffer_size = 1024;
-    config.buffer_size_tx = 2048;
-#ifdef CONFIG_HTTP_REUSE_ENABLE
-    config.keep_alive_enable = true;
-#endif
-
-    client = esp_http_client_init(&config);
-    if (!client) {
-        return ESP_ERR_NO_MEM;
-    }
-
-    if (content_type && content_type[0]) {
-        esp_http_client_set_header(client, "Content-Type", content_type);
-    }
-    if (use_common_headers) {
-        char x_wechat_uin[64];
-
-        if (s_wechat.app_id[0]) {
-            esp_http_client_set_header(client, "iLink-App-Id", s_wechat.app_id);
-        }
-        if (s_wechat.client_version[0]) {
-            esp_http_client_set_header(client, "iLink-App-ClientVersion", s_wechat.client_version);
-        }
-        if (s_wechat.route_tag[0]) {
-            esp_http_client_set_header(client, "SKRouteTag", s_wechat.route_tag);
-        }
-        err = cap_im_wechat_build_x_wechat_uin(x_wechat_uin, sizeof(x_wechat_uin));
-        if (err != ESP_OK) {
-            goto cleanup;
-        }
-        esp_http_client_set_header(client, "X-WECHAT-UIN", x_wechat_uin);
-    }
-    if (use_auth_headers) {
-        esp_http_client_set_header(client, "AuthorizationType", "ilink_bot_token");
-        if (s_wechat.token[0]) {
-            char auth_header[CAP_IM_WECHAT_TOKEN_SIZE + 8];
-
-            snprintf(auth_header, sizeof(auth_header), "Bearer %s", s_wechat.token);
-            esp_http_client_set_header(client, "Authorization", auth_header);
+    if (err == ESP_OK && use_auth_headers) {
+        err = claw_im_wechat_http_set_header(http, "AuthorizationType", "ilink_bot_token");
+        if (err == ESP_OK && s_wechat.token[0]) {
+            char *auth = NULL;
+            if (asprintf(&auth, "Bearer %s", s_wechat.token) < 0) err = ESP_ERR_NO_MEM;
+            else { err = claw_im_wechat_http_set_header(http, "Authorization", auth); free(auth); }
         }
     }
-    if (body && body_len > 0) {
-        esp_http_client_set_post_field(client, body, (int)body_len);
+    claw_im_wechat_http_result_t result = {0};
+    if (err == ESP_OK) err = claw_im_wechat_http_request(http, body, body_len, &result);
+    if (err == ESP_OK && !strcmp(content_type, "application/json") &&
+        (!result.body_bytes || memchr(result.body, 0, result.body_bytes))) {
+        free(result.body); free(result.encrypted_param); err = ESP_ERR_INVALID_RESPONSE;
     }
-
-    err = esp_http_client_perform(client);
-    if (err != ESP_OK) {
-        goto cleanup;
+    if (err == ESP_OK) {
+        response->buf = result.body; response->len = result.body_bytes;
+        response->encrypted_param = result.encrypted_param;
     }
-
-    status = esp_http_client_get_status_code(client);
-    err = ESP_OK;
-    if (status < 200 || status >= 300) {
-        ESP_LOGW(TAG, "WeChat HTTP %s failed: status=%d body=%s", url, status,
-                 response && response->buf ? response->buf : "");
-        err = ESP_FAIL;
-    }
-
-cleanup:
-    if (client) {
-        esp_http_client_cleanup(client);
-    }
+    claw_im_wechat_http_delete(http);
     return err;
 }
 
@@ -795,7 +688,8 @@ static esp_err_t cap_im_wechat_download_buffer(const char *url,
                                                unsigned char **out_buf,
                                                size_t *out_len)
 {
-    cap_im_wechat_http_resp_t response = {0};
+    cap_im_wechat_http_resp_t response = {.max_bytes = max_bytes > CLAW_IM_WECHAT_HTTP_MAX_BYTES ?
+        CLAW_IM_WECHAT_HTTP_MAX_BYTES : max_bytes};
     esp_err_t err;
 
     if (!url || !out_buf || !out_len) {
@@ -816,13 +710,14 @@ static esp_err_t cap_im_wechat_download_buffer(const char *url,
         return err;
     }
 
-    if (response.len > max_bytes) {
+    if (!response.len || response.len > max_bytes) {
         cap_im_wechat_resp_cleanup(&response);
         return ESP_ERR_INVALID_SIZE;
     }
 
     *out_buf = (unsigned char *)response.buf;
     *out_len = response.len;
+    free(response.encrypted_param);
     return ESP_OK;
 }
 
@@ -1452,19 +1347,14 @@ static esp_err_t cap_im_wechat_poll_once(void)
         return err;
     }
 
-    root = cJSON_Parse(response.buf);
+    root = claw_json_parse_bounded(response.buf, response.len, CLAW_IM_WECHAT_HTTP_JSON_BYTES);
     cap_im_wechat_resp_cleanup(&response);
     if (!root) {
         return ESP_ERR_INVALID_RESPONSE;
     }
 
-    if (cap_im_wechat_int_value(cJSON_GetObjectItemCaseSensitive(root, "ret"), 0) != 0 ||
-            cap_im_wechat_int_value(cJSON_GetObjectItemCaseSensitive(root, "errcode"), 0) != 0) {
-        /* cJSON_PrintUnformatted returns a heap string; free it after logging
-         * (it was previously leaked on every error poll cycle). */
-        char *err_body = cJSON_PrintUnformatted(root);
-        ESP_LOGW(TAG, "wechat getupdates error: %s", err_body ? err_body : "(null)");
-        cJSON_free(err_body);
+    if (!cap_im_wechat_json_has_success_code(root)) {
+        ESP_LOGW(TAG, "wechat getupdates rejected");
         cJSON_Delete(root);
         return ESP_FAIL;
     }
@@ -1473,7 +1363,7 @@ static esp_err_t cap_im_wechat_poll_once(void)
         cap_im_wechat_int_value(cJSON_GetObjectItemCaseSensitive(root,
                                                                  "longpolling_timeout_ms"),
                                 CAP_IM_WECHAT_POLL_TIMEOUT_MS);
-    if (s_wechat.poll_timeout_ms <= 0) {
+    if (s_wechat.poll_timeout_ms <= 0 || s_wechat.poll_timeout_ms > CLAW_IM_WECHAT_HTTP_MAX_TIMEOUT_MS - 5000) {
         s_wechat.poll_timeout_ms = CAP_IM_WECHAT_POLL_TIMEOUT_MS;
     }
 
@@ -1565,9 +1455,9 @@ static esp_err_t cap_im_wechat_send_message_json(cJSON *msg_root)
     }
 
     if (response.buf && response.buf[0]) {
-        resp_root = cJSON_Parse(response.buf);
+        resp_root = claw_json_parse_bounded(response.buf, response.len, CLAW_IM_WECHAT_HTTP_JSON_BYTES);
         if (!resp_root || !cap_im_wechat_json_has_success_code(resp_root)) {
-            ESP_LOGW(TAG, "wechat sendmessage returned error body=%s", response.buf);
+            ESP_LOGW(TAG, "wechat sendmessage rejected");
             cJSON_Delete(resp_root);
             cap_im_wechat_resp_cleanup(&response);
             return ESP_FAIL;
@@ -1862,7 +1752,7 @@ static esp_err_t cap_im_wechat_upload_file(const char *chat_id,
         return err;
     }
 
-    root = cJSON_Parse(response.buf);
+    root = claw_json_parse_bounded(response.buf, response.len, CLAW_IM_WECHAT_HTTP_JSON_BYTES);
     cap_im_wechat_resp_cleanup(&response);
     if (!root) {
         free(plaintext);
@@ -2426,7 +2316,7 @@ static esp_err_t cap_im_wechat_qr_fetch_code_locked(void)
         return err;
     }
 
-    root = cJSON_Parse(response.buf);
+    root = claw_json_parse_bounded(response.buf, response.len, CLAW_IM_WECHAT_HTTP_JSON_BYTES);
     cap_im_wechat_resp_cleanup(&response);
     if (!root) {
         return ESP_ERR_INVALID_RESPONSE;
@@ -2484,7 +2374,7 @@ static esp_err_t cap_im_wechat_qr_poll_once_locked(void)
         return err;
     }
 
-    root = cJSON_Parse(response.buf);
+    root = claw_json_parse_bounded(response.buf, response.len, CLAW_IM_WECHAT_HTTP_JSON_BYTES);
     cap_im_wechat_resp_cleanup(&response);
     if (!root) {
         return ESP_ERR_INVALID_RESPONSE;

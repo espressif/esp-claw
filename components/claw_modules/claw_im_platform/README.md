@@ -278,3 +278,35 @@ key decoding, cancellation, allocation/crypto/sink failures under ASan/UBSan. Th
 host AES driver uses OpenSSL, compared with a separate padded reference and a
 known AES block vector; Base64 uses the actual IDF source. This does not exercise
 the ESP hardware AES peripheral or WeChat servers.
+
+## WeChat HTTP transport
+
+`claw_im_wechat_http` owns one HTTPS request, accepts bounded streamed writes, and
+checks complete 2xx responses. It rejects redirects, limits application request/
+response headers to 8 KiB, and accepts one bounded `x-encrypted-param` header.
+Responses default to 128 KiB; an explicit binary limit can reach 16 MiB plus one
+AES padding block. An optional sink receives at most 2 KiB per call, avoiding
+response-sized allocations. Collected bodies and the encrypted parameter transfer
+to the caller only after success. Failed transfers leave those outputs empty.
+
+The default request deadline is 30 seconds (maximum 60). Normal socket waits are
+at most two seconds; explicit long polling permits a socket wait up to the request
+and parent deadlines. A server that holds a long poll does not get repeatedly
+disconnected after two seconds. This also means cooperative stop may wait for that
+SDK call to return: callers must retain the owner after a stop timeout. SDK event
+errors actively close the socket because IDF ignores their return values. Headers,
+write chunks, read calls and sink calls check cancellation/deadlines.
+
+The transitional WeChat backend now uses this transport and bounded JSON parsing.
+It rejects empty JSON API replies, malformed error-code values, and excessive
+server long-poll timeouts, and no longer logs signed URLs or complete error bodies.
+Its binary adapter still collects whole media until the file/cipher pipeline is
+connected. QR lifecycle synchronization remains part of the native backend work.
+
+`test_host/run_wechat_http_tests.py` uses production HTTP state/controls and SDK
+doubles under ASan/UBSan. It checks partial writes, prefetched response bytes,
+chunked trailers, approximately 200 KiB binary transfers, response/header limits,
+allocation/sink/SDK failures, cancellation and long-poll/parent timeout settings.
+The shared JSON HTTP reader also accepts a final zero-byte read when trailers
+complete the response. Telegram, QQ and Feishu HTTP regressions cover that shared
+reader change. No platform server is contacted by these tests.

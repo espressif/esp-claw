@@ -222,7 +222,8 @@ esp_err_t im_http_read_json(im_http_handle_t t, cJSON **out)
         if ((err = active(t)) != ESP_OK)
             break;
         // ON_DATA also runs for bytes prefetched during fetch_headers; don't append cached bytes twice.
-        if (esp_http_client_read(t->client, t->io, sizeof(t->io)) <= 0)
+        int bytes = esp_http_client_read(t->client, t->io, sizeof(t->io));
+        if (bytes < 0 || (!bytes && !esp_http_client_is_complete_data_received(t->client)))
             err = ESP_ERR_INVALID_RESPONSE;
     }
     return decode(t, err, out);
