@@ -1,4 +1,4 @@
-#include "claw_im_wechat_http.h"
+#include "wechat_http.h"
 #include "im_http.h"
 #include <assert.h>
 #include <stdio.h>

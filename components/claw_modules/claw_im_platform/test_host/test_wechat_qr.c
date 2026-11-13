@@ -1,5 +1,5 @@
 #include "claw_im_wechat_qr.h"
-#include "claw_im_wechat_api.h"
+#include "wechat_api.h"
 #include "claw_task.h"
 #include "esp_http_client.h"
 #include <assert.h>

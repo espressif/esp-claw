@@ -1,6 +1,6 @@
 #pragma once
 #include "claw_im_wechat_qr.h"
-#include "claw_im_wechat_api.h"
+#include "wechat_api.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include <stdatomic.h>

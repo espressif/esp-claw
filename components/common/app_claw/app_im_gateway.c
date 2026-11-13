@@ -19,8 +19,10 @@ static claw_im_qq_handle_t s_qq;
 #include "claw_im_feishu.h"
 static claw_im_feishu_handle_t s_feishu;
 #endif
-#if CONFIG_APP_CLAW_CAP_IM_WECHAT
+#if CONFIG_APP_CLAW_IM_WECHAT
+#include "claw_im_wechat.h"
 static claw_im_wechat_qr_handle_t s_wechat_qr;
+static claw_im_wechat_handle_t s_wechat;
 #endif
 static claw_im_gateway_handle_t s_gateway;
 static claw_im_local_handle_t s_local;
@@ -34,7 +36,7 @@ claw_im_gateway_handle_t app_im_gateway_get(void)
 }
 claw_im_wechat_qr_handle_t app_im_wechat_qr_get(void)
 {
-#if CONFIG_APP_CLAW_CAP_IM_WECHAT
+#if CONFIG_APP_CLAW_IM_WECHAT
     return s_wechat_qr;
 #else
     return NULL;
@@ -60,7 +62,7 @@ esp_err_t app_im_gateway_create(claw_im_gateway_inbound_handler_fn inbound, void
         return cleanup == ESP_OK ? err : cleanup;
     }
 #endif
-#if CONFIG_APP_CLAW_CAP_IM_WECHAT
+#if CONFIG_APP_CLAW_IM_WECHAT
     err = claw_im_wechat_qr_create(&(claw_im_wechat_qr_config_t){0}, &s_wechat_qr);
     if (err != ESP_OK) {
         esp_err_t cleanup = app_im_gateway_stop(0);
@@ -71,7 +73,7 @@ esp_err_t app_im_gateway_create(claw_im_gateway_inbound_handler_fn inbound, void
 #endif
     return ESP_OK;
 }
-#if CONFIG_APP_CLAW_IM_TG || CONFIG_APP_CLAW_IM_QQ || CONFIG_APP_CLAW_IM_FEISHU
+#if CONFIG_APP_CLAW_IM_TG || CONFIG_APP_CLAW_IM_QQ || CONFIG_APP_CLAW_IM_FEISHU || CONFIG_APP_CLAW_IM_WECHAT
 // Temporary persisted whitelist reader; removed by the offline service-config migration.
 static bool legacy_backend_enabled(const char *list, const char *id)
 {
@@ -170,6 +172,30 @@ static esp_err_t configure_feishu(const app_claw_config_t *config, const char *r
     return err;
 }
 #endif
+#if CONFIG_APP_CLAW_IM_WECHAT
+static esp_err_t configure_wechat(const app_claw_config_t *config, const char *root)
+{
+    const claw_im_wechat_client_config_t client = {.token = config->wechat_token,
+                                                   .base_url = config->wechat_base_url,
+                                                   .cdn_base_url = config->wechat_cdn_base_url};
+    esp_err_t err;
+    if (!s_wechat) {
+        err = claw_im_wechat_create(&(claw_im_wechat_config_t){.gateway = s_gateway,
+                                                               .client = &client,
+                                                               .storage_root_dir = root,
+                                                               .max_inbound_file_bytes = 2 * 1024 * 1024,
+                                                               .enable_inbound_attachments = true},
+                                    &s_wechat);
+    } else {
+        err = claw_im_wechat_stop(s_wechat, 5000);
+        if (err == ESP_OK)
+            err = claw_im_wechat_set_client(s_wechat, &client);
+    }
+    if (err == ESP_OK && config->wechat_token[0] && legacy_backend_enabled(config->enabled_cap_groups, "cap_im_wechat"))
+        err = claw_im_wechat_start(s_wechat);
+    return err;
+}
+#endif
 esp_err_t app_im_gateway_configure(const app_claw_config_t *config, const char *root)
 {
     if (!config || !s_gateway)
@@ -187,13 +213,21 @@ esp_err_t app_im_gateway_configure(const app_claw_config_t *config, const char *
     if (err == ESP_OK)
         err = configure_feishu(config, root);
 #endif
+#if CONFIG_APP_CLAW_IM_WECHAT
+    if (err == ESP_OK)
+        err = configure_wechat(config, root);
+#endif
     return err;
 }
 esp_err_t app_im_gateway_stop(uint32_t timeout_ms)
 {
     const claw_im_gateway_control_t wait = {.deadline_us = esp_timer_get_time() + (int64_t)timeout_ms * 1000};
     esp_err_t err = ESP_OK;
-#if CONFIG_APP_CLAW_CAP_IM_WECHAT
+#if CONFIG_APP_CLAW_IM_WECHAT
+    if (s_wechat)
+        err = claw_im_wechat_stop(s_wechat, claw_im_gateway_remaining_ms(&wait, timeout_ms));
+    if (err != ESP_OK)
+        return err;
     if (s_wechat_qr)
         err = claw_im_wechat_qr_stop(s_wechat_qr, claw_im_gateway_remaining_ms(&wait, timeout_ms));
     if (err != ESP_OK)
@@ -225,7 +259,11 @@ esp_err_t app_im_gateway_stop(uint32_t timeout_ms)
 esp_err_t app_im_gateway_delete(void)
 {
     esp_err_t err = ESP_OK;
-#if CONFIG_APP_CLAW_CAP_IM_WECHAT
+#if CONFIG_APP_CLAW_IM_WECHAT
+    err = claw_im_wechat_delete(s_wechat);
+    if (err != ESP_OK)
+        return err;
+    s_wechat = NULL;
     err = claw_im_wechat_qr_delete(s_wechat_qr);
     if (err != ESP_OK)
         return err;

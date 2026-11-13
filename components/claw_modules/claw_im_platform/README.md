@@ -270,7 +270,7 @@ block processing, and deletion wipes the copied key/context and buffered data.
 
 Key decoding accepts exact 32-byte hex or canonical Base64 of 16 raw bytes /
 32 hex bytes, without treating decoded hex as a NUL-terminated string. Native upload/download owners now bind the cipher to HTTP and atomic file
-sinks; the legacy backend no longer keeps whole plaintext/ciphertext media buffers.
+sinks; the backend never keeps whole plaintext/ciphertext media buffers.
 
 `test_host/run_wechat_cipher_tests.py` checks production chunking, padding, bounds,
 key decoding, cancellation, allocation/crypto/sink failures under ASan/UBSan. The
@@ -296,10 +296,10 @@ SDK call to return: callers must retain the owner after a stop timeout. SDK even
 errors actively close the socket because IDF ignores their return values. Headers,
 write chunks, read calls and sink calls check cancellation/deadlines.
 
-The transitional WeChat backend now uses this transport and bounded JSON parsing.
-It rejects empty JSON API replies, malformed error-code values, and excessive
-server long-poll timeouts, and no longer logs signed URLs or complete error bodies.
-Both media directions now use the native file/cipher owners below. QR lifecycle synchronization remains part of the native backend work.
+The native WeChat services use this transport and bounded JSON parsing. They
+reject empty JSON API replies, malformed error-code values and excessive server
+long-poll timeouts without logging signed URLs or complete error bodies. Both
+media directions use the native file/cipher owners below; QR has a separate owner.
 
 `test_host/run_wechat_http_tests.py` uses production HTTP state/controls and SDK
 doubles under ASan/UBSan. It checks partial writes, prefetched response bytes,
@@ -391,12 +391,9 @@ is also exposed for preflight native text validation. Poll cursors are limited t
 4 KiB; a poll defaults to a 35-second server wait plus five seconds of request
 budget, capped at 60 seconds. Cursor advancement belongs to the backend owner.
 
-The transitional capability adapter takes an immutable configuration/context
-snapshot for each operation and uses the native API for polling and sending. It
-passes Gateway controls through and no longer exposes its own public send APIs.
-Its old 160-byte context cache rejects overlong tokens instead of truncating;
-cache/lifecycle replacement remains in the native backend migration. QR still
-uses its separate transitional control path.
+This API and its HTTP, cipher, upload and download headers are private to this
+component's `src/`. Hosts own the public messaging and QR lifecycle objects;
+message sends go through the Gateway.
 
 `test_host/run_wechat_api_tests.py` checks actual protocol/HTTP/media/cipher/JSON
 code with SDK/OpenSSL doubles under ASan/UBSan: 40 KiB UTF-8 chunking, first-error
@@ -428,3 +425,47 @@ HTTP owners under ASan/UBSan with pthread/SDK doubles: force/cancel generations,
 late responses, idempotent start, task/allocation failures, timeout retention,
 redirects, expiry limits, malformed credentials, authorization omission and two
 independent instances. It does not contact the WeChat service.
+
+
+## Native WeChat backend
+
+`claw_im_wechat` owns a Gateway registration, immutable API client, separate poll
+and inbound workers, an eight-message queue, deduplication and chat context.
+`APP_CLAW_IM_WECHAT` enables it directly; no IM capability component remains.
+Create registers a stopped backend. Start requires credentials; a partial start
+must be drained before retry. Stop disables Gateway admission, cancels requests
+and waits for leases/workers within one timeout. Timeout retains the owner and
+blocks reconfiguration/deletion. API clients change only after successful drain;
+unchanged settings preserve cursor/context, changed settings clear them. QR login
+continues independently when messaging is disabled or credentials change.
+
+Each reply contains at most 32 messages; each message has at most 64 items and 16
+attachments. The complete message is validated before admission/effects. Text is
+assembled without truncation up to 64 KiB; strings preserve message IDs exactly,
+while JSON numeric IDs must be nonnegative integers no greater than 2^53−1.
+Selected fields reject duplicates, wrong types, malformed UTF-8 and excess length.
+Media URL/key/filename validation occurs before any text is published. URLs are
+HTTPS, encrypted download parameters at most 512 bytes, filenames at most 255.
+
+The poll cursor advances only after the valid messages are admitted. Allocation
+or queue failure retains it, allowing redelivery; malformed messages are logged
+and skipped so a bad item does not block all later updates. The inbound worker
+keeps 64 recent chat/message hashes. It records a message before effects, publishes
+text before attachments and stops at the first effect error; it does not replay
+partial sends/downloads. Admission is volatile, not a durable delivery guarantee:
+stopping discards unstarted queued messages. Attachment filenames include item
+ordinals; metadata retains the original ID and wall-clock time.
+
+Chat state has 32 entries, individual context tokens up to 2 KiB and a 16 KiB total
+allocation quota. FIFO eviction frees old contexts; outbound operations copy a
+context under the chat mutex and release that mutex before IO. Five consecutive
+`agent_stage` messages are followed by one suppression notice; further stages are
+suppressed until a normal message resets that chat's counter.
+
+`test_host/run_wechat_backend_tests.py` uses actual owner tasks, parsing, Gateway,
+cache and atomic file helpers with protocol-call/RTOS doubles under ASan/UBSan.
+It covers creation/task failures, stop timeout and retry, self-stop rejection,
+credential changes, two instances, context quota/snapshots, stage suppression,
+64 KiB text/large IDs/invalid fields, queue-full cursor retention/redelivery, and
+polling during a blocked attachment operation. Protocol, HTTP, QR and cipher/file
+suites cover the underlying implementations separately; no provider is contacted.

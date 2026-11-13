@@ -6,9 +6,10 @@ if(CONFIG_APP_CLAW_IM_FEISHU)
     list(APPEND srcs "src/feishu_frame.c" "src/feishu_api.c" "src/feishu_media.c"
         "src/claw_im_feishu.c" "src/feishu_ws.c" "src/feishu_inbound.c" "src/feishu_post.c")
 endif()
-if(CONFIG_APP_CLAW_CAP_IM_WECHAT)
+if(CONFIG_APP_CLAW_IM_WECHAT)
     list(APPEND srcs "src/wechat_cipher.c" "src/wechat_http.c" "src/wechat_upload.c" "src/wechat_download.c"
-        "src/wechat_api.c" "src/wechat_send.c" "src/claw_im_wechat_qr.c" "src/wechat_qr_worker.c")
+        "src/wechat_api.c" "src/wechat_send.c" "src/claw_im_wechat_qr.c" "src/wechat_qr_worker.c"
+        "src/claw_im_wechat.c" "src/wechat_chats.c" "src/wechat_message.c" "src/wechat_inbound.c")
 endif()
 set(platform_dependencies)
 if(CONFIG_APP_CLAW_IM_QQ)

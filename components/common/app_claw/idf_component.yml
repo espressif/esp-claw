@@ -19,12 +19,6 @@ dependencies:
   cap_agent:
     path: ../../claw_capabilities/cap_agent
 
-  cap_im_platform:
-    rules:
-      - if: >-
-          $CONFIG{APP_CLAW_CAP_IM_WECHAT} == True
-    path: ../../claw_capabilities/cap_im_platform
-
   claw_im_local:
     path: ../../claw_modules/claw_im_local
 

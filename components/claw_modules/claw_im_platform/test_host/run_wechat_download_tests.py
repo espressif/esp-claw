@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory(prefix='claw-wechat-download-') as directory:
                MODULES / 'claw_utils/src/claw_http_policy.c',
                MODULES / 'claw_im_gateway/src/claw_im_gateway.c', RUNTIME / 'test_host/host_sync.c',
                CRYPTO / 'utilities/base64.c', CRYPTO / 'utilities/constant_time.c']
-    includes = [HERE / 'include', RUNTIME / 'test_host/include', HERE.parent / 'include',
+    includes = [HERE.parent / 'src', HERE / 'include', RUNTIME / 'test_host/include', HERE.parent / 'include',
                 MODULES / 'claw_im_gateway/include', MODULES / 'claw_utils/include', CJSON,
                 CRYPTO / 'include', CRYPTO / 'core', CRYPTO / 'utilities', CRYPTO / 'drivers/builtin/include']
     command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-g', '-Wall', '-Wextra', '-Werror',

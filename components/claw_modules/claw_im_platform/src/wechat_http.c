@@ -1,4 +1,4 @@
-#include "claw_im_wechat_http.h"
+#include "wechat_http.h"
 #include "claw_http_policy.h"
 #include "esp_crt_bundle.h"
 #include "esp_timer.h"

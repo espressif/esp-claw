@@ -1,5 +1,5 @@
 #include "wechat_api_internal.h"
-#include "claw_im_wechat_upload.h"
+#include "wechat_upload.h"
 #include "claw_utils_string.h"
 #include "esp_random.h"
 #include <inttypes.h>

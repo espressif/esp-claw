@@ -1,4 +1,4 @@
-#include "claw_im_wechat_cipher.h"
+#include "wechat_cipher.h"
 #include "aes/esp_aes.h"
 #include "mbedtls/base64.h"
 #include <stdlib.h>

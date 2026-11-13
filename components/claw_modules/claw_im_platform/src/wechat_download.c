@@ -1,6 +1,6 @@
-#include "claw_im_wechat_download.h"
-#include "claw_im_wechat_cipher.h"
-#include "claw_im_wechat_http.h"
+#include "wechat_download.h"
+#include "wechat_cipher.h"
+#include "wechat_http.h"
 #include "claw_im_attachment.h"
 #include "esp_timer.h"
 #include <stdlib.h>

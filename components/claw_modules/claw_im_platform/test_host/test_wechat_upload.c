@@ -1,5 +1,5 @@
-#include "claw_im_wechat_upload.h"
-#include "claw_im_wechat_cipher.h"
+#include "wechat_upload.h"
+#include "wechat_cipher.h"
 #include "esp_http_client.h"
 #include <openssl/evp.h>
 #include <assert.h>

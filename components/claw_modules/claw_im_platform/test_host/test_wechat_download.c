@@ -1,4 +1,4 @@
-#include "claw_im_wechat_download.h"
+#include "wechat_download.h"
 #include "claw_im_attachment.h"
 #include "claw_paths.h"
 #include "esp_http_client.h"

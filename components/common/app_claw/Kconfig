@@ -52,13 +52,12 @@ menu "App Claw Config"
             help
                 Run the native Telegram polling service registered with the IM Gateway.
 
-        config APP_CLAW_CAP_IM_WECHAT
-            bool "Enable WeChat capability"
+        config APP_CLAW_IM_WECHAT
+            bool "Enable native WeChat backend and QR login"
             select APP_CLAW_CAP_EVENT_ROUTER
             default y
             help
-                Enable the WeChat backend and keep app_claw's direct dependency
-                on cap_im_platform.
+                Run the native WeChat polling service and independent QR login owner.
 
         config APP_CLAW_IM_LOCAL
             bool "Enable native local / Web IM backend"
