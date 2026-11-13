@@ -75,6 +75,10 @@ static esp_err_t parse_backend(const char *backend_type,
         *out_backend = CAP_LLM_INSPECT_BACKEND_OPENAI_COMPATIBLE;
         return ESP_OK;
     }
+    if (strcmp(backend_type, "openai_responses") == 0) {
+        *out_backend = CAP_LLM_INSPECT_BACKEND_OPENAI_RESPONSES;
+        return ESP_OK;
+    }
     if (strcmp(backend_type, "anthropic_compatible") == 0) {
         *out_backend = CAP_LLM_INSPECT_BACKEND_ANTHROPIC_COMPATIBLE;
         return ESP_OK;
@@ -100,7 +104,7 @@ esp_err_t cap_llm_inspect_runtime_create(const cap_llm_inspect_config_t *config,
     if (!config || !ret_handle || !out_error_message) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (string_is_empty(config->api_key) ||
+    if ((string_is_empty(config->api_key) && (string_is_empty(config->auth_type) || strcmp(config->auth_type, "none") != 0)) ||
             string_is_empty(config->backend_type) ||
             string_is_empty(config->model) ||
             string_is_empty(config->base_url)) {
@@ -120,10 +124,11 @@ esp_err_t cap_llm_inspect_runtime_create(const cap_llm_inspect_config_t *config,
         return err;
     }
 
-    runtime->api_key = strdup(config->api_key);
+    runtime->api_key = strdup(config->api_key ? config->api_key : "");
     runtime->model = strdup(config->model);
     runtime->base_url = strdup(config->base_url);
-    runtime->auth_type = strdup(string_is_empty(config->auth_type) ? "bearer" : config->auth_type);
+    runtime->auth_type = strdup(string_is_empty(config->auth_type) ?
+        (runtime->backend == CAP_LLM_INSPECT_BACKEND_ANTHROPIC_COMPATIBLE ? "api-key" : "bearer") : config->auth_type);
     runtime->max_tokens_field = strdup(string_is_empty(config->max_tokens_field) ?
                                        "max_tokens" : config->max_tokens_field);
     runtime->timeout_ms = config->timeout_ms ?
@@ -197,6 +202,7 @@ esp_err_t cap_llm_inspect_runtime_infer_image(cap_llm_inspect_runtime_handle_t h
     }
 
     switch (handle->backend) {
+    case CAP_LLM_INSPECT_BACKEND_OPENAI_RESPONSES:
     case CAP_LLM_INSPECT_BACKEND_OPENAI_COMPATIBLE:
         err = cap_llm_inspect_openai_infer(handle,
                                            &media,

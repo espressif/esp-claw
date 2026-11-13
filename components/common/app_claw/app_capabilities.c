@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "app_capabilities.h"
+#include "cap_skill_manage.h"
 
 #include "app_lua_modules.h"
 
@@ -33,6 +34,7 @@
 #include "cap_im_local.h"
 #endif
 #if CONFIG_APP_CLAW_CAP_LUA
+#include "cap_app_mgr.h"
 #include "cap_lua.h"
 #endif
 #if CONFIG_APP_CLAW_CAP_LLM_INSPECT
@@ -618,15 +620,11 @@ static esp_err_t app_cap_prepare_web_search(const app_claw_config_t *config,
 {
     (void)paths;
 
-    if (config->search_brave_key[0]) {
-        ESP_RETURN_ON_ERROR(cap_web_search_set_brave_key(config->search_brave_key),
-                            TAG, "Failed to set Brave search key");
-    }
+    ESP_RETURN_ON_ERROR(cap_web_search_set_provider(config->search_provider), TAG, "Invalid search provider");
+    ESP_RETURN_ON_ERROR(cap_web_search_set_bocha_key(config->search_bocha_key), TAG, "Failed to set Bocha search key");
 
-    if (config->search_tavily_key[0]) {
-        ESP_RETURN_ON_ERROR(cap_web_search_set_tavily_key(config->search_tavily_key),
-                            TAG, "Failed to set Tavily search key");
-    }
+    ESP_RETURN_ON_ERROR(cap_web_search_set_brave_key(config->search_brave_key), TAG, "Failed to set Brave search key");
+    ESP_RETURN_ON_ERROR(cap_web_search_set_tavily_key(config->search_tavily_key), TAG, "Failed to set Tavily search key");
 
     return ESP_OK;
 }
@@ -650,7 +648,25 @@ static esp_err_t app_cap_register_router_mgr(const app_claw_config_t *config,
 }
 #endif
 
+static esp_err_t app_cap_register_skill_manage(const app_claw_config_t *config, const app_claw_storage_paths_t *paths)
+{
+    (void)config; (void)paths;
+    return cap_skill_manage_register_group();
+}
+
+#if CONFIG_APP_CLAW_CAP_LUA
+static esp_err_t app_cap_register_app_manage(const app_claw_config_t *config, const app_claw_storage_paths_t *paths)
+{
+    (void)config; (void)paths;
+    return cap_app_mgr_register_group();
+}
+#endif
+
 static const app_capability_group_entry_t s_capability_group_entries[] = {
+    { "cap_skill_manage", "Skill Management", "Publish or remove skills", true, NULL, app_cap_register_skill_manage },
+#if CONFIG_APP_CLAW_CAP_LUA
+    { "cap_app_manage", "App Management", "Publish or remove apps", true, NULL, app_cap_register_app_manage },
+#endif
 #if CONFIG_APP_CLAW_CAP_IM_QQ
     { "cap_im_qq", "QQ", "Register QQ cap", false, app_cap_prepare_im_qq, app_cap_register_im_qq },
 #endif
@@ -696,6 +712,10 @@ static const app_capability_group_entry_t s_capability_group_entries[] = {
 };
 
 static const app_capability_group_info_t s_capability_group_infos[] = {
+    { "cap_skill_manage", "Skill Management", true },
+#if CONFIG_APP_CLAW_CAP_LUA
+    { "cap_app_manage", "App Management", true },
+#endif
 #if CONFIG_APP_CLAW_CAP_IM_QQ
     { "cap_im_qq", "QQ", false },
 #endif

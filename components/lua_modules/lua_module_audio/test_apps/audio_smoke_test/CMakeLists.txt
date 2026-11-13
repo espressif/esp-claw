@@ -5,9 +5,8 @@ set(COMPONENTS main)
 set(EXTRA_COMPONENT_DIRS
     "../../../../claw_capabilities/cap_lua"
     "../../../../claw_modules/claw_cap"
-    "../../../../claw_modules/claw_core"
+    "../../../../claw_modules/claw_utils"
     "../../../../claw_modules/claw_event_router"
-    "../../../../claw_modules/claw_manager"
     "../../../../claw_modules/claw_skill"
     "../../../../common/http_reuse"
     "../.."

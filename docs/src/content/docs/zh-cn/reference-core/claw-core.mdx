@@ -127,3 +127,11 @@ ABI 返回 `esp_err_t`：
 interrupt 与 cancel 是协作式的；应继续消费 Session stream，直到观察到终止 turn 或 closed event。
 
 <LinkCard title="启动与运行时装配" href="@lang/reference-project/boot-and-runtime" description="应用启动顺序与 Agent 集成" />
+
+## LLM 端点
+
+Rust LLM 客户端支持 `openai_compatible`、`anthropic_compatible` 和 `openai_responses`。Responses 支持流式文本、工具调用、结构化 JSON、图像，以及工具轮次内的不透明推理状态重放。端点鉴权、超时、输出 token 限制和推理强度通过 `claw_agent_link_api` 应用。当前固件支持 `static` 端点 provider；其他 provider id 会明确报错。
+
+## 网页会话历史
+
+设置界面支持列出、创建、重命名和删除持久化 IM 会话。历史记录通过 `claw_agent_session_read_history` 读取，不会消耗会话事件流。接口仅返回已提交的用户和助手消息；界面在会话事件发生或重连后刷新。

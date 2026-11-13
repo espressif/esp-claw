@@ -12,6 +12,7 @@
 
 mod anthropic;
 mod openai_compatible;
+mod openai_responses;
 pub(crate) mod shared;
 pub(crate) mod sse;
 
@@ -263,6 +264,7 @@ macro_rules! define_backends {
 }
 
 define_backends! {
+    OpenAiResponses => openai_responses::OpenAiResponses, "openai_responses";
     OpenAiCompatible => openai_compatible::OpenAiCompatible, "openai_compatible";
     AnthropicCompatible => anthropic::Anthropic, "anthropic_compatible";
 }

@@ -5,12 +5,10 @@ idf_component_register(
         "src/cap_llm_inspect_media.c"
         "src/cap_llm_inspect_providers.c"
         "src/cap_llm_inspect_runtime.c"
-        "src/cmd_cap_llm_inspect.c"
     INCLUDE_DIRS
         "include"
     REQUIRES
         claw_cap
-        console
         esp_http_client
         mbedtls
 )

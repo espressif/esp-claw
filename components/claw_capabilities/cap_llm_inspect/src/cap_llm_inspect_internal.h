@@ -12,6 +12,7 @@
 typedef enum {
     CAP_LLM_INSPECT_BACKEND_OPENAI_COMPATIBLE = 0,
     CAP_LLM_INSPECT_BACKEND_ANTHROPIC_COMPATIBLE = 1,
+    CAP_LLM_INSPECT_BACKEND_OPENAI_RESPONSES = 2,
 } cap_llm_inspect_backend_t;
 
 struct cap_llm_inspect_runtime {

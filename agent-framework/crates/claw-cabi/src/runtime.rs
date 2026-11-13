@@ -278,12 +278,33 @@ fn link_api(
     is_default: bool,
 ) -> Result<(), CabiError> {
     let config = unsafe { config.as_ref() }.ok_or(CabiError::InvalidArgument)?;
-    let api = parse_api_config(
-        config.api_key,
-        config.backend_type,
-        config.model,
-        config.base_url,
-    )?;
+    let mut api = ClawApiConfig::new(
+        BackendKind::from_str(&required_string(config.backend_type)?)
+            .map_err(|_| CabiError::InvalidArgument)?,
+        optional_string(config.api_key)?.unwrap_or_default(),
+        required_string(config.model)?,
+        required_string(config.base_url)?,
+    );
+    api.auth = match optional_string(config.auth_type)?.as_deref().unwrap_or("") {
+        "" => claw_api::ApiAuth::Backend,
+        "bearer" => claw_api::ApiAuth::Bearer,
+        "api-key" => claw_api::ApiAuth::ApiKey,
+        "none" => claw_api::ApiAuth::None,
+        _ => return Err(CabiError::InvalidArgument),
+    };
+    api.max_tokens_field = optional_string(config.max_tokens_field)?;
+    api.reasoning_effort = optional_string(config.reasoning_effort)?;
+    if config.timeout_ms > 0 {
+        api.timeout_ms = config.timeout_ms;
+    }
+    if config.max_tokens > 0 {
+        api.max_tokens = config.max_tokens;
+    }
+    if config.image_max_bytes > 0 {
+        api.image_max_bytes = config.image_max_bytes;
+    }
+    api.image_remote_url_only = config.image_remote_url_only;
+    api.validate().map_err(|_| CabiError::InvalidArgument)?;
     let purpose = parse_api_purpose(purpose)?;
 
     let _guard = lock_runtime();
@@ -471,6 +492,80 @@ fn session_list(
         *slot = session.0;
     }
     Ok(())
+}
+
+/// Read committed user/assistant messages for the HTTP session view.
+///
+/// # Safety
+/// `buffer` must be writable for `size` bytes. The result is NUL-terminated JSON.
+#[no_mangle]
+pub unsafe extern "C" fn claw_agent_session_read_history(
+    session_id: u32,
+    before: usize,
+    limit: usize,
+    buffer: *mut c_char,
+    size: usize,
+) -> EspErr {
+    ffi_result(|| {
+        if session_id == 0 || buffer.is_null() || size == 0 || limit == 0 || limit > 50 {
+            return Err(CabiError::InvalidArgument);
+        }
+        let history = {
+            let _guard = lock_runtime();
+            let runtime = runtime_mut()?;
+            running_agent(runtime)?
+                .session_history(SessionId::new(session_id))
+                .map_err(|error| match error {
+                    claw_agent::SessionHistoryError::SessionNotFound(_) => CabiError::NotFound,
+                    claw_agent::SessionHistoryError::Ephemeral(_) => CabiError::InvalidArgument,
+                    other => CabiError::History(other),
+                })?
+        };
+        let messages: Vec<_> = history
+            .messages
+            .iter()
+            .filter_map(|message| {
+                let role = message.get("role")?.as_str()?;
+                if role != "user" && role != "assistant" {
+                    return None;
+                }
+                let content = message.get("content")?;
+                let text = if let Some(text) = content.as_str() {
+                    text.to_owned()
+                } else {
+                    content
+                        .as_array()?
+                        .iter()
+                        .filter_map(|part| part.get("text").and_then(serde_json::Value::as_str))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                };
+                if text.is_empty() {
+                    return None;
+                }
+                Some((role, text))
+            })
+            .collect();
+        let end = if before == 0 {
+            messages.len()
+        } else {
+            before.saturating_sub(1).min(messages.len())
+        };
+        let start = end.saturating_sub(limit);
+        let items: Vec<_> = messages.iter().enumerate().take(end).skip(start)
+            .map(|(index, (role, text))| serde_json::json!({"seq": index.saturating_add(1), "role":role, "text":text})).collect();
+        let rendered = serde_json::json!({"messages":items, "total":messages.len(), "has_more":start > 0,
+            "next_before":start.saturating_add(1), "run_state":if history.active {"running"} else {"idle"}}).to_string();
+        if rendered.len() >= size {
+            return Err(CabiError::InvalidSize);
+        }
+        // SAFETY: the caller provides a writable buffer and the capacity was checked.
+        unsafe {
+            core::ptr::copy_nonoverlapping(rendered.as_ptr(), buffer.cast(), rendered.len());
+            *buffer.add(rendered.len()) = 0;
+        }
+        Ok(())
+    })
 }
 
 fn session_close(session_id: u32) -> Result<(), CabiError> {
@@ -1014,6 +1109,8 @@ enum CabiError {
     NotFound,
     #[error("timeout")]
     Timeout,
+    #[error(transparent)]
+    History(#[from] claw_agent::SessionHistoryError),
     #[error("failed to spawn agent bootstrap worker: {0}")]
     BootstrapSpawn(#[source] std::io::Error),
     #[error("agent bootstrap worker exited before returning a result")]
@@ -1034,6 +1131,7 @@ impl CabiError {
                 | Self::BootstrapExited
                 | Self::Agent(_)
                 | Self::Tool(_)
+                | Self::History(_)
                 | Self::CapTool(_)
         )
     }
@@ -1049,6 +1147,7 @@ impl CabiError {
             | Self::BootstrapExited
             | Self::Agent(_)
             | Self::Tool(_)
+            | Self::History(_)
             | Self::CapTool(_) => ESP_FAIL,
         }
     }

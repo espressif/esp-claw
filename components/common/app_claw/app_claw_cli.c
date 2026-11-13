@@ -5,39 +5,29 @@
  */
 #include "app_claw_cli.h"
 #include "app_claw.h"
+#include "claw_hw_registry.h"
+#if CONFIG_APP_CLAW_CAP_IM_QQ
+#include "cap_im_qq.h"
+#endif
 
 #include <inttypes.h>
+#include <errno.h>
+#include <unistd.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "linenoise/linenoise.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#if CONFIG_APP_CLAW_CAP_IM_QQ
-#include "cap_im_qq.h"
-#include "cmd_cap_im_qq.h"
-#endif
-#if CONFIG_APP_CLAW_CAP_IM_FEISHU
-#include "cmd_cap_im_feishu.h"
-#endif
-#if CONFIG_APP_CLAW_CAP_IM_TG
-#include "cmd_cap_im_tg.h"
-#endif
-#if CONFIG_APP_CLAW_CAP_IM_WECHAT
-#include "cmd_cap_im_wechat.h"
-#endif
 #if CONFIG_APP_CLAW_CAP_LUA
 #include "cmd_cap_lua.h"
-#endif
-#if CONFIG_APP_CLAW_CAP_LLM_INSPECT
-#include "cmd_cap_llm_inspect.h"
 #endif
 #if CONFIG_APP_CLAW_CAP_ROUTER_MGR
 #include "cmd_cap_router_mgr.h"
 #endif
 #if CONFIG_APP_CLAW_CAP_SCHEDULER
 #include "cmd_cap_scheduler.h"
-#endif
-#if CONFIG_APP_CLAW_CAP_WEB_SEARCH
-#include "cmd_cap_web_search.h"
 #endif
 #include "claw_agent.h"
 #include "claw_cap.h"
@@ -48,8 +38,10 @@
 #include "esp_console.h"
 #include "esp_log.h"
 
+static claw_hw_registry_handle_t s_hw_registry;
+
 static const char *TAG = "app_claw_cli";
-static const size_t CAP_OUTPUT_BUF_SIZE = 1024;
+static const size_t CAP_OUTPUT_BUF_SIZE = 8192;
 static const size_t SKILL_OUTPUT_BUF_SIZE = 64 * 1024;
 
 static uint32_t s_current_session_id;
@@ -107,6 +99,18 @@ static void forget_cli_session(uint32_t session_id)
         }
     }
 }
+
+static ssize_t app_claw_cli_read_blocking(int fd, void *buffer, size_t size)
+{
+    for (;;) {
+        ssize_t ret = read(fd, buffer, size);
+        if (ret >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) {
+            return ret;
+        }
+        vTaskDelay(1);
+    }
+}
+
 
 static char *join_prompt_args(int argc, char **argv)
 {
@@ -1070,23 +1074,8 @@ static int cmd_skill(int argc, char **argv)
 
 static void register_cap_cli_commands(void)
 {
-#if CONFIG_APP_CLAW_CAP_IM_QQ
-    register_cap_im_qq();
-#endif
-#if CONFIG_APP_CLAW_CAP_IM_FEISHU
-    register_cap_im_feishu();
-#endif
-#if CONFIG_APP_CLAW_CAP_IM_TG
-    register_cap_im_tg();
-#endif
-#if CONFIG_APP_CLAW_CAP_IM_WECHAT
-    register_cap_im_wechat();
-#endif
 #if CONFIG_APP_CLAW_CAP_LUA
     register_cap_lua();
-#endif
-#if CONFIG_APP_CLAW_CAP_LLM_INSPECT
-    register_cap_llm_inspect();
 #endif
 #if CONFIG_APP_CLAW_CAP_ROUTER_MGR
     register_cap_router_mgr();
@@ -1094,13 +1083,98 @@ static void register_cap_cli_commands(void)
 #if CONFIG_APP_CLAW_CAP_SCHEDULER
     register_cap_scheduler();
 #endif
-#if CONFIG_APP_CLAW_CAP_WEB_SEARCH
-    register_cap_web_search();
-#endif
 }
 
-esp_err_t app_claw_cli_start(void)
+#if CONFIG_APP_CLAW_CAP_FILES
+static int cmd_ls(int argc, char **argv)
 {
+    char session_id[16];
+    snprintf(session_id, sizeof(session_id), "%" PRIu32, s_current_session_id);
+    claw_cap_call_context_t ctx = {
+        .caller = CLAW_CAP_CALLER_CONSOLE,
+        .session_id = s_current_session_id ? session_id : NULL,
+    };
+    cJSON *input = NULL;
+    char *input_json = NULL;
+    char *output = NULL;
+    esp_err_t err;
+
+    if (argc > 2) {
+        printf("Usage: ls [keyword]\n");
+        return 1;
+    }
+
+    input = cJSON_CreateObject();
+    if (!input || (argc == 2 && !cJSON_AddStringToObject(input, "keyword", argv[1]))) {
+        cJSON_Delete(input);
+        printf("Out of memory\n");
+        return 1;
+    }
+    input_json = cJSON_PrintUnformatted(input);
+    cJSON_Delete(input);
+    output = calloc(1, CAP_OUTPUT_BUF_SIZE);
+    if (!input_json || !output) {
+        free(input_json);
+        free(output);
+        printf("Out of memory\n");
+        return 1;
+    }
+
+    err = claw_cap_call("list_dir", input_json, &ctx, output, CAP_OUTPUT_BUF_SIZE);
+    printf("%s\n", output[0] ? output : esp_err_to_name(err));
+    free(input_json);
+    free(output);
+    return err == ESP_OK ? 0 : 1;
+}
+#endif
+
+/* Copy registry state before printing, without holding its lock. */
+static int cmd_hwmap(int argc, char **argv)
+{
+    const char *resource = NULL;
+    if (argc != 1) {
+        if (argc != 3 || strcmp(argv[1], "query") != 0) {
+            printf("Usage: hwmap [query <resource>]\n");
+            return 1;
+        }
+        resource = argv[2];
+    }
+    size_t count = 0;
+    size_t capacity = 0;
+    claw_hw_entry_t *entries = NULL;
+    esp_err_t err = ESP_OK;
+    for (unsigned attempt = 0; attempt < 3; attempt++) {
+        err = claw_hw_registry_query(s_hw_registry, resource, entries, capacity, &count);
+        if (err != ESP_ERR_INVALID_SIZE) break;
+        free(entries);
+        entries = calloc(count, sizeof(*entries));
+        if (!entries) {
+            err = ESP_ERR_NO_MEM;
+            break;
+        }
+        capacity = count;
+    }
+    if (err == ESP_OK) {
+        printf("%-28s %-10s %-9s %-10s %s\n", "RESOURCE", "SHARING", "USE_COUNT", "CLAIM_ID", "USED_BY");
+        for (size_t i = 0; i < count; i++) {
+            const claw_hw_entry_t *entry = &entries[i];
+            printf("%-28s %-10s %-9u %-10" PRIu64 " %s\n",
+                   entry->resource, entry->policy == CLAW_HW_SHARED ? "SHARED" : "EXCLUSIVE",
+                   (unsigned)entry->users, entry->claim_id, entry->owner[0] ? entry->owner : "(free)");
+        }
+        printf("(%u rows)\n", (unsigned)count);
+    } else {
+        printf("hwmap: %s\n", esp_err_to_name(err));
+    }
+    free(entries);
+    return err == ESP_OK ? 0 : 1;
+}
+
+
+esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
+{
+    if (!registry) return ESP_ERR_INVALID_ARG;
+    s_hw_registry = registry;
     esp_console_repl_t *repl = NULL;
     esp_console_repl_config_t repl_config = ESP_CONSOLE_REPL_CONFIG_DEFAULT();
 
@@ -1125,6 +1199,7 @@ esp_err_t app_claw_cli_start(void)
     return ESP_ERR_NOT_SUPPORTED;
 #endif
 
+    linenoiseSetReadFunction(app_claw_cli_read_blocking);
     esp_console_register_help_command();
     register_cap_cli_commands();
 
@@ -1190,6 +1265,25 @@ esp_err_t app_claw_cli_start(void)
         };
         ESP_ERROR_CHECK(esp_console_cmd_register(&auto_cmd));
     }
+
+    {
+        esp_console_cmd_t hwmap_cmd = {
+            .command = "hwmap",
+            .help = "Dump the hardware lease registry: hwmap [query <resource>]",
+            .func = cmd_hwmap,
+        };
+        ESP_ERROR_CHECK(esp_console_cmd_register(&hwmap_cmd));
+    }
+
+#if CONFIG_APP_CLAW_CAP_FILES
+    {
+        esp_console_cmd_t ls_cmd = {
+            .command = "ls", .help = "List files under DATA and SYSTEM roots",
+            .func = cmd_ls,
+        };
+        ESP_ERROR_CHECK(esp_console_cmd_register(&ls_cmd));
+    }
+#endif
 
     printf("Type 'help', 'skill list', 'auto rules', or 'auto last'\n");
     return esp_console_start_repl(repl);

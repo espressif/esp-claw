@@ -61,6 +61,7 @@ use super::types::{
 /// ```
 pub struct ClawApi<H: BlockingClawHttp> {
     backend: Option<Backend>,
+    config: Option<ClawApiConfig>,
     http: H,
 }
 
@@ -68,6 +69,7 @@ pub struct ClawApi<H: BlockingClawHttp> {
 /// transport and [`ClawTimer`] backoff timer.
 pub struct ClawApiAsync<H: ClawHttp, Timer: ClawTimer> {
     backend: Option<Backend>,
+    config: Option<ClawApiConfig>,
     http: H,
     timer: Timer,
 }
@@ -237,6 +239,7 @@ impl<H: BlockingClawHttp> ClawApi<H> {
     pub fn new(http: H) -> Self {
         Self {
             backend: None,
+            config: None,
             http,
         }
     }
@@ -247,7 +250,12 @@ impl<H: BlockingClawHttp> ClawApi<H> {
     ///
     /// Returns [`InitError`] when a required config field is empty.
     pub fn set_config(&mut self, config: ClawApiConfig) -> Result<(), InitError> {
-        self.backend = Some(resolve_config(config)?);
+        if self.config.as_ref() == Some(&config) {
+            return Ok(());
+        }
+        let backend = resolve_config(config.clone())?;
+        self.backend = Some(backend);
+        self.config = Some(config);
         Ok(())
     }
 
@@ -447,6 +455,7 @@ impl<H: ClawHttp, Timer: ClawTimer> ClawApiAsync<H, Timer> {
     pub fn new(http: H, timer: Timer) -> Self {
         Self {
             backend: None,
+            config: None,
             http,
             timer,
         }
@@ -460,7 +469,12 @@ impl<H: ClawHttp, Timer: ClawTimer> ClawApiAsync<H, Timer> {
     /// reconstructing the whole client. Returns [`InitError`] if the new config
     /// is incomplete or invalid.
     pub fn set_config(&mut self, config: ClawApiConfig) -> Result<(), InitError> {
-        self.backend = Some(resolve_config(config)?);
+        if self.config.as_ref() == Some(&config) {
+            return Ok(());
+        }
+        let backend = resolve_config(config.clone())?;
+        self.backend = Some(backend);
+        self.config = Some(config);
         Ok(())
     }
 
@@ -570,6 +584,7 @@ impl<H: ClawHttp, Timer: ClawTimer> ClawApiAsync<H, Timer> {
             backend,
             http,
             timer,
+            ..
         } = self;
         let backend = backend.as_ref().ok_or(ClawApiError::NotConfigured)?;
         ChatStream::open(retrying_chat_stream(backend, http, timer, request, cancel)).await

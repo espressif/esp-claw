@@ -324,7 +324,7 @@ impl Anthropic {
         let mut body = Map::new();
         body.insert("model".to_string(), json!(self.context.model()));
         body.insert(
-            MAX_TOKENS_FIELD.to_string(),
+            self.context.max_tokens_field(MAX_TOKENS_FIELD).to_string(),
             json!(self.context.max_tokens()),
         );
         if !request.system_prompt.is_empty() {
@@ -358,7 +358,7 @@ impl Anthropic {
         let mut body = Map::new();
         body.insert("model".to_string(), json!(self.context.model()));
         body.insert(
-            MAX_TOKENS_FIELD.to_string(),
+            self.context.max_tokens_field(MAX_TOKENS_FIELD).to_string(),
             json!(self.context.max_tokens()),
         );
         if !request.system_prompt.is_empty() {
@@ -440,7 +440,11 @@ impl Anthropic {
         };
         let asset = single_media_asset(request.media)?;
 
-        let prepared = prepare_asset(asset, IMAGE_REMOTE_URL_ONLY, self.context.image_max_bytes())?;
+        let prepared = prepare_asset(
+            asset,
+            self.context.image_remote_url_only() || IMAGE_REMOTE_URL_ONLY,
+            self.context.image_max_bytes(),
+        )?;
         if !prepared.is_data_url() {
             return Err(InferMediaError::RequiresLocalImage);
         }
@@ -450,7 +454,7 @@ impl Anthropic {
         let mut body = Map::new();
         body.insert("model".to_string(), json!(self.context.model()));
         body.insert(
-            MAX_TOKENS_FIELD.to_string(),
+            self.context.max_tokens_field(MAX_TOKENS_FIELD).to_string(),
             json!(self.context.max_tokens()),
         );
         if let Some(system) = request.system_prompt.filter(|prompt| !prompt.is_empty()) {

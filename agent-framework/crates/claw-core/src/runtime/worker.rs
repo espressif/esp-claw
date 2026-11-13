@@ -15,8 +15,9 @@ use tracing::Instrument as _;
 
 use crate::config::SharedApiManager;
 use crate::session::{
-    OpenSessionError, SessionControl, SessionCreateError, SessionDeleteError, SessionId,
-    SessionManager, SessionManagerInitError, SessionPersistence, SessionStream,
+    OpenSessionError, SessionControl, SessionCreateError, SessionDeleteError, SessionHistory,
+    SessionHistoryError, SessionId, SessionManager, SessionManagerInitError, SessionPersistence,
+    SessionStream,
 };
 use crate::SYSTEM_TRACE_SCOPE;
 
@@ -26,6 +27,10 @@ pub(super) enum RuntimeCommand {
     CreateSession {
         persistence: SessionPersistence,
         ack: Sender<Result<SessionId, SessionCreateError>>,
+    },
+    ReadHistory {
+        session: SessionId,
+        ack: Sender<Result<SessionHistory, SessionHistoryError>>,
     },
     ListSessions {
         ack: Sender<Vec<SessionId>>,
@@ -92,6 +97,9 @@ where
             Some(RuntimeCommand::CreateSession { persistence, ack }) => {
                 let _ = ack.try_send(self.session_manager.create(persistence));
             }
+            Some(RuntimeCommand::ReadHistory { session, ack }) => {
+                let _ = ack.try_send(self.session_manager.history(session));
+            }
             Some(RuntimeCommand::ListSessions { ack }) => {
                 let _ = ack.try_send(self.session_manager.list());
             }
@@ -113,6 +121,9 @@ where
             match command {
                 RuntimeCommand::CreateSession { ack, .. } => {
                     let _ = ack.try_send(Err(SessionCreateError::WorkerStopped));
+                }
+                RuntimeCommand::ReadHistory { ack, .. } => {
+                    let _ = ack.try_send(Err(SessionHistoryError::WorkerStopped));
                 }
                 RuntimeCommand::ListSessions { ack } => {
                     let _ = ack.try_send(Vec::new());

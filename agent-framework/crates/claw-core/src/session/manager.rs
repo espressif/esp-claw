@@ -49,6 +49,26 @@ pub enum OpenSessionError {
     WorkerStopped,
 }
 
+/// A read-only view of committed conversation messages.
+#[derive(Clone, Debug)]
+pub struct SessionHistory {
+    pub messages: Vec<serde_json::Value>,
+    pub active: bool,
+}
+
+/// Failure reading a persistent session's committed transcript.
+#[derive(Debug, thiserror::Error)]
+pub enum SessionHistoryError {
+    #[error("session not found: {0}")]
+    SessionNotFound(SessionId),
+    #[error("session has no persistent history: {0}")]
+    Ephemeral(SessionId),
+    #[error("failed to read transcript: {0}")]
+    Transcript(#[from] claw_memory::TranscriptInitError),
+    #[error("agent runtime is not running")]
+    WorkerStopped,
+}
+
 /// Failure creating a session through the session manager.
 #[derive(Debug, thiserror::Error)]
 pub enum SessionCreateError {
@@ -225,6 +245,30 @@ where
 
     pub(crate) fn list(&self) -> Vec<SessionId> {
         self.sessions.keys().copied().collect()
+    }
+
+    pub(crate) fn history(
+        &self,
+        session: SessionId,
+    ) -> Result<SessionHistory, SessionHistoryError> {
+        let entry = self
+            .sessions
+            .get(&session)
+            .ok_or(SessionHistoryError::SessionNotFound(session))?;
+        if entry.persistence != SessionPersistence::Persistent {
+            return Err(SessionHistoryError::Ephemeral(session));
+        }
+        let messages = match entry.state.get().root_agent {
+            Some(agent) => self.agent_manager.read_history(agent)?,
+            None => Vec::new(),
+        };
+        Ok(SessionHistory {
+            messages,
+            active: entry
+                .actor
+                .as_ref()
+                .is_some_and(|task| task.actor.is_busy()),
+        })
     }
 
     pub(crate) fn open(

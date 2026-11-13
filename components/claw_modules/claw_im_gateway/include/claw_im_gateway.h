@@ -6,6 +6,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -86,6 +87,7 @@ esp_err_t claw_im_gateway_register_group(void);
 esp_err_t claw_im_gateway_register_platform(
     const claw_im_gateway_platform_config_t *config);
 esp_err_t claw_im_gateway_unregister_platform(const char *channel);
+bool claw_im_gateway_channel_is_available(const char *channel);
 
 esp_err_t claw_im_gateway_send_message(
     const claw_im_gateway_message_t *message);

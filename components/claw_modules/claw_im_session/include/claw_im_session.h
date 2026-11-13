@@ -9,11 +9,16 @@
 #include <stdint.h>
 
 #include "claw_agent.h"
+#include "claw_im_catalog.h"
 #include "esp_err.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Application-owned catalog, bound before starting any IM ingress. */
+esp_err_t claw_im_session_set_catalog(claw_im_catalog_handle_t catalog);
+claw_im_catalog_handle_t claw_im_session_get_catalog(void);
 
 typedef struct {
     uint32_t session_id;

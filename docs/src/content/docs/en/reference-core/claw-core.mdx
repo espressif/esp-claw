@@ -127,3 +127,11 @@ The ABI returns `esp_err_t`:
 Interruption and cancellation are cooperative. Continue draining the Session stream until its terminal turn or closed events are observed.
 
 <LinkCard title="Boot and runtime wiring" href="@lang/reference-project/boot-and-runtime" description="Application startup order and Agent integration" />
+
+## LLM endpoints
+
+The Rust LLM client supports `openai_compatible`, `anthropic_compatible`, and `openai_responses`. Responses supports streaming text, tool calls, structured JSON, images, and opaque reasoning replay during a tool round. Endpoint authentication, timeouts, output token limits, and reasoning effort are applied through `claw_agent_link_api`. This firmware supports the `static` endpoint provider; other provider ids return an explicit error.
+
+## Web session history
+
+The settings UI lists, creates, renames, and deletes persistent IM sessions. History reads use `claw_agent_session_read_history` and do not consume the session event stream. Only committed user and assistant messages are returned; the UI refreshes after session events and after reconnecting.

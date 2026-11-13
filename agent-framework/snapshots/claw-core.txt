@@ -106,6 +106,11 @@ pub claw_core::SessionEvent::Error(claw_core::SessionEventError)
 pub claw_core::SessionEvent::Turn(claw_core::TurnEvent)
 pub enum claw_core::SessionEventError
 pub claw_core::SessionEventError::DeleteFailed
+pub enum claw_core::SessionHistoryError
+pub claw_core::SessionHistoryError::Ephemeral(claw_core::SessionId)
+pub claw_core::SessionHistoryError::SessionNotFound(claw_core::SessionId)
+pub claw_core::SessionHistoryError::Transcript(claw_memory::transcript_store::TranscriptInitError)
+pub claw_core::SessionHistoryError::WorkerStopped
 pub enum claw_core::SessionInputError
 pub claw_core::SessionInputError::AgentApproval(claw_core::AgentApprovalError)
 pub claw_core::SessionInputError::Resolver(claw_core::ApprovalResolverError)
@@ -161,6 +166,7 @@ pub fn claw_core::AgentRuntime::link_api(&self, claw_api::types::ClawApiConfig, 
 pub fn claw_core::AgentRuntime::list_sessions(&self) -> alloc::vec::Vec<claw_core::SessionId>
 pub fn claw_core::AgentRuntime::new<Filesystem, Http, Timer, Thread, Executor>(alloc::sync::Arc<Filesystem>, alloc::sync::Arc<claw_tool::registry::ToolRegistry>, claw_persistence::SharedPersistence<Filesystem>, alloc::string::String, alloc::vec::Vec<alloc::string::String>) -> core::result::Result<Self, claw_core::AgentRuntimeBuildError> where Filesystem: claw_interface::fs::ClawFs + 'static, Http: claw_interface::http::ClawHttp + claw_interface::http::StreamingHttp + core::default::Default + 'static, Timer: claw_interface::timer::ClawTimer + core::default::Default + 'static, Thread: claw_interface::thread::ClawThread, Executor: claw_interface::executor::ClawExecutor + 'static
 pub fn claw_core::AgentRuntime::open_session(&self, claw_core::SessionId) -> core::result::Result<(claw_core::SessionControl, claw_core::SessionStream), claw_core::OpenSessionError>
+pub fn claw_core::AgentRuntime::session_history(&self, claw_core::SessionId) -> core::result::Result<claw_core::SessionHistory, claw_core::SessionHistoryError>
 impl core::ops::drop::Drop for claw_core::AgentRuntime
 pub fn claw_core::AgentRuntime::drop(&mut self)
 pub struct claw_core::ContextProviderError(_)
@@ -208,6 +214,9 @@ pub async fn claw_core::SessionControl::interrupt(&self) -> core::result::Result
 pub async fn claw_core::SessionControl::respond(&self, claw_core::InputRequestId, claw_core::Message) -> core::result::Result<(), claw_core::SessionControlError>
 pub async fn claw_core::SessionControl::set_permission_level(&self, claw_permission::level::PermissionLevel) -> core::result::Result<(), claw_core::SessionControlError>
 pub async fn claw_core::SessionControl::set_reasoning_effort(&self, claw_core::ReasoningEffort) -> core::result::Result<(), claw_core::SessionControlError>
+pub struct claw_core::SessionHistory
+pub claw_core::SessionHistory::active: bool
+pub claw_core::SessionHistory::messages: alloc::vec::Vec<serde_json::value::Value>
 pub struct claw_core::SessionId(pub u32)
 impl claw_core::SessionId
 pub fn claw_core::SessionId::from_wire(&str) -> core::result::Result<Self, claw_utils::IdParseError>

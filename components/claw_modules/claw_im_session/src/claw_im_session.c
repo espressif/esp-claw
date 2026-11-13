@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "claw_im_session.h"
+#include "claw_im_catalog.h"
 
 #include <inttypes.h>
 #include <stdbool.h>
@@ -18,6 +19,18 @@
 #include "freertos/portmacro.h"
 #include "freertos/semphr.h"
 #include "nvs.h"
+
+static claw_im_catalog_handle_t s_catalog;
+
+esp_err_t claw_im_session_set_catalog(claw_im_catalog_handle_t catalog)
+{
+    if (!catalog) return ESP_ERR_INVALID_ARG;
+    if (s_catalog && s_catalog != catalog) return ESP_ERR_INVALID_STATE;
+    s_catalog = catalog;
+    return ESP_OK;
+}
+
+claw_im_catalog_handle_t claw_im_session_get_catalog(void) { return s_catalog; }
 
 static const char *TAG = "claw_im_session";
 
@@ -621,6 +634,12 @@ esp_err_t claw_im_session_publish_message(
     if (err != ESP_OK) {
         free(agent_message);
         return err;
+    }
+    if (persistence == CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT) {
+        err = claw_im_catalog_note(claw_im_session_get_catalog(), input.session_id, channel, chat_id, text);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "Cannot update session catalog: %s", esp_err_to_name(err));
+        }
     }
     err = claw_event_router_publish_session_message(source_cap,
                                                     channel,

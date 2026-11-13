@@ -9,7 +9,7 @@ idf_component_register(
         "src"
     REQUIRES
         claw_cap
-        claw_skill
+        app_registry
         claw_utils
         display_service
         esp_board_manager
@@ -17,5 +17,5 @@ idf_component_register(
         esp_timer
         lvgl
     PRIV_REQUIRES
-        esp_driver_gpio
+        esp_driver_ledc
 )

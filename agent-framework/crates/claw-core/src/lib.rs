@@ -42,7 +42,7 @@ pub use runtime::{AgentRuntime, AgentRuntimeBuildError};
 pub use session::{
     ApprovalResolverError, ContextProviderError, InputRequestId, InputRequestKind, IterationEvent,
     OpenSessionError, SessionCloseReason, SessionControl, SessionControlError, SessionCreateError,
-    SessionDeleteError, SessionError, SessionEvent, SessionEventError, SessionId,
-    SessionInputError, SessionPersistence, SessionStream, SessionTurnError, TurnEvent,
-    TurnEventError, TurnId, TurnOrigin,
+    SessionDeleteError, SessionError, SessionEvent, SessionEventError, SessionHistory,
+    SessionHistoryError, SessionId, SessionInputError, SessionPersistence, SessionStream,
+    SessionTurnError, TurnEvent, TurnEventError, TurnId, TurnOrigin,
 };

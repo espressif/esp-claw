@@ -751,3 +751,49 @@ impl SyncToolHandler for EchoTool {
         })
     }
 }
+
+#[test]
+fn history_reads_committed_messages_without_taking_the_session_stream() {
+    let _script = serialize_script();
+    let temp = TempDir::new("session-history").unwrap();
+    let root = temp.path().to_string_lossy().into_owned();
+    let session;
+    {
+        let system = build_system(
+            &root,
+            vec![
+                support::assistant_text("first reply"),
+                support::assistant_text("second reply"),
+            ],
+        );
+        session = system.new_session(SessionPersistence::Persistent).unwrap();
+        assert!(system.session_history(session).unwrap().messages.is_empty());
+        let ephemeral = system.new_session(SessionPersistence::Ephemeral).unwrap();
+        assert!(matches!(
+            system.session_history(ephemeral),
+            Err(claw_agent::SessionHistoryError::Ephemeral(_))
+        ));
+        let (control, mut events) = system.open_session(session).unwrap();
+        for prompt in ["first question", "second question"] {
+            block_on(control.append(Message::text(prompt))).unwrap();
+            support::drain_until_turn_ended(&mut events);
+            assert!(!system.session_history(session).unwrap().active);
+        }
+        let history = system.session_history(session).unwrap();
+        let content: Vec<_> = history
+            .messages
+            .iter()
+            .filter_map(|message| message.get("content").and_then(Value::as_str))
+            .collect();
+        assert!(content.contains(&"first question"));
+        assert!(content.contains(&"second reply"));
+        block_on(control.close()).unwrap();
+    }
+    let system = build_system(&root, Vec::new());
+    assert!(!system.session_history(session).unwrap().messages.is_empty());
+    system.delete_session(session).unwrap();
+    assert!(matches!(
+        system.session_history(session),
+        Err(claw_agent::SessionHistoryError::SessionNotFound(_))
+    ));
+}

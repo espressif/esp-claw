@@ -94,11 +94,22 @@ const DEFAULT_MAX_TOKENS: u32 = 8192;
 /// Default maximum local/inline image size accepted by media inference.
 const DEFAULT_IMAGE_MAX_BYTES: usize = 512 * 1024;
 
+/// Authentication override for a configured endpoint.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ApiAuth {
+    /// Use the backend's native authentication.
+    #[default]
+    Backend,
+    Bearer,
+    ApiKey,
+    None,
+}
+
 /// Inputs to [`crate::ClawApi::set_config`].
 ///
-/// Backend wire details and capability flags are intentionally not configurable
-/// here: [`BackendKind`] owns those decisions. Callers choose the provider
-/// endpoint and request policy (`timeout_ms`, `max_tokens`, `image_max_bytes`).
+/// [`BackendKind`] owns the protocol and tool capabilities. Callers choose the
+/// endpoint, authentication, output-token field, reasoning effort, and request
+/// limits (`timeout_ms`, `max_tokens`, `image_max_bytes`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClawApiConfig {
     /// Built-in backend kind.
@@ -115,6 +126,10 @@ pub struct ClawApiConfig {
     pub max_tokens: u32,
     /// Max local image size for [`crate::ClawApi::infer_media`].
     pub image_max_bytes: usize,
+    pub auth: ApiAuth,
+    pub max_tokens_field: Option<String>,
+    pub reasoning_effort: Option<String>,
+    pub image_remote_url_only: bool,
 }
 
 impl ClawApiConfig {
@@ -134,6 +149,10 @@ impl ClawApiConfig {
             timeout_ms: DEFAULT_TIMEOUT_MS,
             max_tokens: DEFAULT_MAX_TOKENS,
             image_max_bytes: DEFAULT_IMAGE_MAX_BYTES,
+            auth: ApiAuth::Backend,
+            max_tokens_field: None,
+            reasoning_effort: None,
+            image_remote_url_only: false,
         }
     }
 
@@ -142,7 +161,7 @@ impl ClawApiConfig {
     /// This is the same validation performed by [`crate::ClawApi::set_config`]
     /// and [`crate::ClawApiAsync::set_config`].
     pub fn validate(&self) -> Result<(), crate::InitError> {
-        if self.api_key.is_empty() {
+        if self.auth != ApiAuth::None && self.api_key.is_empty() {
             return Err(crate::InitError::MissingApiKey);
         }
         if self.model.is_empty() {

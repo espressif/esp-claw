@@ -231,6 +231,13 @@ esp_err_t claw_im_gateway_unregister_platform(const char *channel)
     return ESP_ERR_NOT_FOUND;
 }
 
+bool claw_im_gateway_channel_is_available(const char *channel)
+{
+    claw_im_gateway_platform_t platform = {0};
+    return channel && claw_im_gateway_find_platform(channel, &platform) == ESP_OK &&
+           claw_im_gateway_check_platform_state(&platform) == ESP_OK;
+}
+
 esp_err_t claw_im_gateway_send_message(
     const claw_im_gateway_message_t *message)
 {

@@ -4,7 +4,7 @@ This file provides guidance to agents when working with code in this repository.
 
 ## Project Overview
 
-ESP-Claw is an ESP-IDF firmware project for running an AI agent framework on Espressif IoT devices. The main application is `application/edge_agent/`; reusable firmware components live under `components/`. The repo also contains board definitions, build-time FATFS content, documentation, and the embedded device settings UI.
+ESP-Claw is an ESP-IDF firmware project for running an AI agent framework on Espressif IoT devices. The main application is `application/edge_agent/`; the Rust Agent runtime lives under `agent-framework/`, and reusable firmware components live under `components/`. The repo also contains board definitions, build-time FATFS content, documentation, and the embedded device settings UI.
 
 ## Development Commands
 
@@ -50,18 +50,19 @@ The main entry point is `application/edge_agent/main/main.c`.
 
 1. IM channels, scheduler jobs, Lua scripts, startup hooks, or CLI commands publish events or submit requests.
 2. `claw_event_router` matches events against the DATA root's `router_rules/router_rules.json` and can call capabilities, run scripts, run the agent, send messages, emit events, or drop events.
-3. `claw_core` builds context from memory, session history, skills, and other providers; calls the configured LLM backend; executes capability tool calls; persists context; and returns responses.
+3. The system-only `cap_agent` RPC adapter submits to numeric Rust Sessions through `claw_agent.h`. The Rust Agent builds context, calls the LLM, executes tools, and persists state; `cap_agent` converts its Session event stream into router events.
 4. Outbound messages call the unified IM Gateway, which selects a private platform backend by `channel + chat_id`.
 
 ## Key Subsystems
 
 - **Application shell** (`application/edge_agent/main/main.c`, `components/common/app_claw/`): boot flow, storage paths, capability registration, Lua module registration, CLI, and agent startup.
-- **Agent core** (`components/claw_modules/claw_core/`): request queue, context building, LLM backend runtime, tool-call loop, media inference, interrupts, context persistence, and response delivery.
+- **Agent core** (`agent-framework/crates/claw-agent/`, `claw-core/`, `claw-api/`, and `claw-cabi/`): request queue, context building, LLM backend runtime, tool-call loop, media inference, interrupts, context persistence, and response delivery.
 - **Event router** (`components/claw_modules/claw_event_router/`): declarative event routing and actions backed by router rules in FATFS.
 - **Capability registry** (`components/claw_modules/claw_cap/`): common registration and dispatch layer for model-callable capabilities.
 - **Capabilities** (`components/claw_capabilities/`): concrete agent capabilities such as Lua execution, files, IM platforms, MCP, skill management, router management, scheduler, session management, time, HTTP requests, web search, system, and LLM inspection.
-- **Memory** (`components/claw_modules/claw_memory/`): session history, profile/long-term memory providers, memory persistence, request gating, and stage notes.
+- **Memory** (`agent-framework/crates/claw-memory/`): append-only transcripts, profile documents, long-term facts, persistence, and context compaction seams.
 - **Skills** (`components/claw_modules/claw_skill/`, component `skills/` directories): user-facing skill documents and activation state.
+- **Apps** (`components/common/app_registry/`, SYSTEM/DATA `apps/` directories): standalone Lua App packages consumed by the System UI Launcher.
 - **Lua modules** (`components/lua_modules/`): Lua drivers and higher-level modules for hardware, media, HTTP server, storage, threading, JSON, board manager, and capability calls.
 - **Board manager** (`application/edge_agent/boards/`): board metadata, peripheral YAML, board setup code, board defaults, optional local components, and optional board FATFS overlays.
 - **FATFS images** (`application/edge_agent/fatfs_image/`): build-time source trees for the read-only SYSTEM image and writable DATA seed image.
@@ -71,23 +72,27 @@ The main entry point is `application/edge_agent/main/main.c`.
 
 The firmware uses two logical filesystem roots, configured at boot through `claw_paths`:
 
-- `CLAW_PATH_SYSTEM` is mounted at `/system`. It is read-only and contains firmware-baked skills, skill assets, built-in Lua modules, Lua docs/tests, board image overlays, and `.recovery` seed files.
+- `CLAW_PATH_SYSTEM` is mounted at `/system`. It is read-only and contains firmware-baked skills, App packages, built-in Lua modules, Lua docs/tests, board image overlays, and `.recovery` seed files.
 - `CLAW_PATH_DATA` is the writable storage root. It is `/fatfs` when flash storage is used, or the board-manager SD card mount point when an SD card is available.
 - Never hard-code `/fatfs` for writable paths in reusable code or docs. Use `claw_paths_join(CLAW_PATH_DATA, ...)` in C and `storage.get_root_dir()` plus `storage.join_path(...)` in Lua.
 - Firmware-baked skill scripts must be referenced with `{CUR_SKILL_DIR}/scripts/...` inside `SKILL.md`; do not write fixed `/fatfs/skills/...` paths.
 - Runtime-installed/user skills live under the DATA root's `skills/`. Firmware-baked skills live under `/system/skills/`; the skill registry scans both, with DATA skills taking priority when ids conflict.
+- Runtime Apps live under the DATA root's `apps/`. Firmware-baked Apps live under `/system/apps/`; Apps and Skills must not own or reference each other's files.
 - Router rules, scheduler rules, memory, sessions, inbox, and user-generated files live under DATA. Recovery defaults are stored under `/system/.recovery` and copied into DATA only when missing.
 - Built-in Lua libraries are staged under `/system/scripts/builtin/lib`; generated Lua module docs/tests are bundled into the `builtin_lua_modules` skill and should be accessed via that skill's `{CUR_SKILL_DIR}` paths.
 - Board-specific `boards/<vendor>/<board>/fatfs_image/` content overlays the SYSTEM image at build time. Board image content does not target DATA and hidden board folders are not considered.
+- Lua module `components/lua_modules/<module>/fs_image/` content is also overlaid onto the SYSTEM image (see the Lua module spec). For example, IR JSON protocols (codesets) ship in `/system/ir/protocols.jsonl`, and user `<id>.json` files in the DATA root's `ir/protocols/` take priority.
 
 ## Project-Specific Notes
 
 - Architecture constraints: [`design.md`](.agents/design.md)
 - docs guide: [`docs.md`](.agents/docs.md)
 - Common gotchas: [`gotchas.md`](.agents/gotchas.md)
-- Specs (`.agents/spec/`):
-  - lua module spec: [lua-module-spec.md](.agents/spec/lua-module-spec.md)
-  - claw skill spec: [claw-skill-spec.md](.agents/spec/claw-skill-spec.md)
+- Specs and package contracts:
+  - Lua module spec: [lua-module-spec.md](.agents/spec/lua-module-spec.md)
+  - Skill package spec shared with the device Agent: [skill-package-spec.md](components/common/skill_builder/skills/skill_creator/references/skill-package-spec.md)
+  - Component Skill build rules: [COMPONENT_SKILL_BUILD.md](components/common/skill_builder/COMPONENT_SKILL_BUILD.md)
+  - App package spec shared with the device Agent: [app-package-spec.md](components/claw_capabilities/cap_app_mgr/skills/app_creator/references/app-package-spec.md)
 - Coding Style: [c.md](.agents/coding_styles/c.md)
 - Coding Style: [rust.md](.agents/coding_styles/rust.md)
 

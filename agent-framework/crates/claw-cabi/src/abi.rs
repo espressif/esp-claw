@@ -38,6 +38,13 @@ pub struct ClawAgentApiConfig {
     pub backend_type: *const c_char,
     pub model: *const c_char,
     pub base_url: *const c_char,
+    pub auth_type: *const c_char,
+    pub max_tokens_field: *const c_char,
+    pub reasoning_effort: *const c_char,
+    pub timeout_ms: u32,
+    pub max_tokens: u32,
+    pub image_max_bytes: usize,
+    pub image_remote_url_only: bool,
 }
 
 pub const CLAW_AGENT_API_PURPOSE_ROOT_AGENT: c_int = 0;

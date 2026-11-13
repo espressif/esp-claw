@@ -12,7 +12,7 @@ use super::super::chat_stream::{drain_body, ProviderStream};
 use super::super::errors::{ChatError, ClawApiError, InferMediaError};
 #[cfg(feature = "cache_profile")]
 use super::super::types::ProviderUsage;
-use super::super::types::{ClawApiConfig, LlmResponse, MediaAsset, ToolCall};
+use super::super::types::{ApiAuth, ClawApiConfig, LlmResponse, MediaAsset, ToolCall};
 use super::sse::ProviderSse;
 
 /// HTTP statuses that indicate a transient, retryable server condition.
@@ -29,6 +29,10 @@ pub(super) struct BackendContext {
     timeout_ms: u32,
     max_tokens: u32,
     image_max_bytes: usize,
+    auth: ApiAuth,
+    max_tokens_field: Option<String>,
+    reasoning_effort: Option<String>,
+    image_remote_url_only: bool,
 }
 
 impl BackendContext {
@@ -40,6 +44,10 @@ impl BackendContext {
             timeout_ms: config.timeout_ms,
             max_tokens: config.max_tokens,
             image_max_bytes: config.image_max_bytes,
+            auth: config.auth,
+            max_tokens_field: config.max_tokens_field.clone(),
+            reasoning_effort: config.reasoning_effort.clone(),
+            image_remote_url_only: config.image_remote_url_only,
         }
     }
 
@@ -59,6 +67,18 @@ impl BackendContext {
         self.image_max_bytes
     }
 
+    pub(super) fn max_tokens_field<'a>(&'a self, native: &'a str) -> &'a str {
+        self.max_tokens_field.as_deref().unwrap_or(native)
+    }
+
+    pub(super) fn reasoning_effort(&self) -> Option<&str> {
+        self.reasoning_effort.as_deref()
+    }
+
+    pub(super) fn image_remote_url_only(&self) -> bool {
+        self.image_remote_url_only
+    }
+
     pub(super) fn endpoint_url(&self, chat_path: &str) -> String {
         join_url(&self.base_url, chat_path)
     }
@@ -74,13 +94,24 @@ impl BackendContext {
         path: &str,
         body: String,
         auth: PreparedAuth,
-        headers: Vec<(&'static str, String)>,
+        mut headers: Vec<(&'static str, String)>,
     ) -> PreparedRequest {
+        if self.auth != ApiAuth::Backend {
+            headers.retain(|(name, _)| {
+                !name.eq_ignore_ascii_case("x-api-key")
+                    && !name.eq_ignore_ascii_case("authorization")
+            });
+        }
         PreparedRequest {
             url: self.endpoint_url(path),
             body,
             timeout_ms: self.timeout_ms,
-            auth,
+            auth: match self.auth {
+                ApiAuth::Backend => auth,
+                ApiAuth::Bearer => PreparedAuth::Bearer(self.api_key.clone()),
+                ApiAuth::ApiKey => PreparedAuth::ApiKey(self.api_key.clone()),
+                ApiAuth::None => PreparedAuth::None,
+            },
             headers,
         }
     }
@@ -91,6 +122,7 @@ impl BackendContext {
 pub(super) enum PreparedAuth {
     None,
     Bearer(String),
+    ApiKey(String),
 }
 
 /// A fully assembled but not-yet-sent JSON POST.
@@ -118,6 +150,7 @@ impl PreparedRequest {
         match &self.auth {
             PreparedAuth::None => HttpAuth::None,
             PreparedAuth::Bearer(key) => HttpAuth::Bearer(key),
+            PreparedAuth::ApiKey(key) => HttpAuth::ApiKey(key),
         }
     }
 

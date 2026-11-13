@@ -16,6 +16,7 @@
 #include "claw_agent.h"
 #include "claw_event_publisher.h"
 #include "claw_im_session.h"
+#include "claw_im_catalog.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -294,6 +295,7 @@ static esp_err_t cap_agent_event_publish(cap_agent_event_pump_t *pump,
     }
 
     err = claw_event_router_publish(event);
+    if (strcmp(event_type, "agent_event") == 0) claw_im_catalog_notify(claw_im_session_get_catalog());
     if (err != ESP_OK && input_tracked) {
         (void)claw_im_session_clear_input_request(event->session_id, request_id);
     }

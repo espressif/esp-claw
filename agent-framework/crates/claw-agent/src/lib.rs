@@ -17,9 +17,10 @@ pub use claw_core::{
     BaseAgentError, ContextProviderError, InputRequestId, InputRequestKind, IterationEvent,
     IterationId, IterationLoopError, Message, OpenSessionError, PermissionLevel, ReasoningEffort,
     SessionCloseReason, SessionControl, SessionControlError, SessionCreateError,
-    SessionDeleteError, SessionError, SessionEvent, SessionEventError, SessionId,
-    SessionInputError, SessionPersistence, SessionStream, SessionTurnError, ToolCall, ToolCallId,
-    ToolOutput, TurnEvent, TurnEventError, TurnId, TurnOrigin,
+    SessionDeleteError, SessionError, SessionEvent, SessionEventError, SessionHistory,
+    SessionHistoryError, SessionId, SessionInputError, SessionPersistence, SessionStream,
+    SessionTurnError, ToolCall, ToolCallId, ToolOutput, TurnEvent, TurnEventError, TurnId,
+    TurnOrigin,
 };
 use claw_core::{AgentRuntime, AgentRuntimeBuildError};
 use claw_interface::http::StreamingHttp;
@@ -262,6 +263,14 @@ where
     /// Return the live conversation sessions.
     pub fn list_sessions(&self) -> Vec<SessionId> {
         self.runtime.list_sessions()
+    }
+
+    /// Read a persistent session's committed conversation without taking its stream.
+    pub fn session_history(
+        &self,
+        session: SessionId,
+    ) -> Result<SessionHistory, SessionHistoryError> {
+        self.runtime.session_history(session)
     }
 
     /// Delete a live conversation session.

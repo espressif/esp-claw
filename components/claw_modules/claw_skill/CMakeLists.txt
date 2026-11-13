@@ -1,8 +1,12 @@
 idf_component_register(
     SRCS
         "src/claw_skill.c"
+        "src/claw_skill_legacy.c"
     INCLUDE_DIRS
         "include"
     REQUIRES
         cjson
+    PRIV_REQUIRES
+        claw_utils
+        freertos
 )

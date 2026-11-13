@@ -44,6 +44,14 @@ typedef struct {
     const char *model;
     /* Required non-null UTF-8 C string. */
     const char *base_url;
+    /* Optional endpoint policy; NULL/zero preserves backend defaults. */
+    const char *auth_type; /* bearer, api-key, none */
+    const char *max_tokens_field;
+    const char *reasoning_effort;
+    uint32_t timeout_ms;
+    uint32_t max_tokens;
+    size_t image_max_bytes;
+    bool image_remote_url_only;
 } claw_agent_api_config_t;
 
 typedef enum {
@@ -249,6 +257,12 @@ esp_err_t claw_agent_deinit(void);
  * - ESP_ERR_NOT_FOUND if session_id is not live.
  */
 esp_err_t claw_agent_session_open(uint32_t session_id);
+
+/* Read committed history as JSON without opening or draining the event stream.
+ * before=0 selects the newest page; limit is 1..50. ESP_ERR_INVALID_SIZE means
+ * the caller should retry with a larger buffer. Only persistent sessions apply. */
+esp_err_t claw_agent_session_read_history(uint32_t session_id, size_t before,
+                                          size_t limit, char *buffer, size_t size);
 
 /*
  * Submit input for an open numeric session id.

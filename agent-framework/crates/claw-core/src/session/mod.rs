@@ -14,7 +14,8 @@ mod stream;
 pub use approval::ApprovalResolverError;
 pub use control::{SessionControl, SessionControlError};
 pub use manager::{
-    OpenSessionError, SessionCreateError, SessionDeleteError, SessionId, SessionPersistence,
+    OpenSessionError, SessionCreateError, SessionDeleteError, SessionHistory, SessionHistoryError,
+    SessionId, SessionPersistence,
 };
 pub(crate) use manager::{SessionManager, SessionManagerInitError};
 pub use stream::{

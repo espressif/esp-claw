@@ -48,6 +48,7 @@ fn merge_usage(current: &mut Option<ProviderUsage>, incoming: ProviderUsage) {
 /// stay one non-generic type while dispatching to the right provider parser.
 pub(crate) enum ProviderSse {
     OpenAi(OpenAiSse),
+    Responses(ResponsesSse),
     Anthropic(AnthropicSse),
 }
 
@@ -59,6 +60,7 @@ impl ProviderSse {
     ) -> Result<(), ChatError> {
         match self {
             Self::OpenAi(parser) => parser.push(bytes, out),
+            Self::Responses(parser) => parser.push(bytes, out),
             Self::Anthropic(parser) => parser.push(bytes, out),
         }
     }
@@ -66,6 +68,7 @@ impl ProviderSse {
     pub(crate) fn is_done(&self) -> bool {
         match self {
             Self::OpenAi(parser) => parser.is_done(),
+            Self::Responses(parser) => parser.is_done(),
             Self::Anthropic(parser) => parser.is_done(),
         }
     }
@@ -74,6 +77,9 @@ impl ProviderSse {
     /// terminal event. No response payload is included.
     pub(crate) fn log_incomplete(&self, chunks: u64, body_bytes: u64) {
         match self {
+            Self::Responses(parser) => log::info!(
+                "LLM stream EOF before provider completion: provider=openai_responses chunks={chunks} body_bytes={body_bytes} pending_bytes={}", parser.frames.pending_bytes(),
+            ),
             Self::OpenAi(parser) => log::info!(
                 "LLM stream EOF before provider completion: provider=openai_compatible chunks={chunks} body_bytes={body_bytes} pending_bytes={} pending_is_done={} saw_delta={} saw_finish_reason={}",
                 parser.frames.pending_bytes(),
@@ -874,5 +880,173 @@ mod tests {
                 }),
             ]
         );
+    }
+}
+
+/// Responses emits complete function-call items alongside text deltas. Tool
+/// calls are buffered until completion to preserve the shared stream order.
+#[derive(Default)]
+pub(crate) struct ResponsesSse {
+    frames: FrameBuffer,
+    events: ContentEvents,
+    calls: Vec<ToolCall>,
+    reasoning:
+        Option<std::sync::Arc<std::sync::Mutex<super::openai_responses::ResponsesReasoning>>>,
+    done: bool,
+}
+
+impl ResponsesSse {
+    pub(super) fn new(
+        reasoning: std::sync::Arc<std::sync::Mutex<super::openai_responses::ResponsesReasoning>>,
+    ) -> Self {
+        Self {
+            reasoning: Some(reasoning),
+            ..Self::default()
+        }
+    }
+}
+
+impl SseParse for ResponsesSse {
+    fn push(&mut self, bytes: &[u8], out: &mut Vec<ChatStreamEvent>) -> Result<(), ChatError> {
+        self.frames.push_bytes(bytes);
+        while let Some(frame) = self.frames.next_frame()? {
+            for payload in data_payloads(&frame) {
+                let root: Value = serde_json::from_str(payload).map_err(|_| ClawApiError::Parse)?;
+                match root.get("type").and_then(Value::as_str) {
+                    Some("response.output_text.delta" | "response.refusal.delta") => {
+                        let delta = root
+                            .get("delta")
+                            .and_then(Value::as_str)
+                            .ok_or(ClawApiError::Parse)?;
+                        self.events.output(delta.to_owned(), out)?;
+                    }
+                    Some(
+                        "response.reasoning_summary_text.delta" | "response.reasoning_text.delta",
+                    ) => {
+                        let delta = root
+                            .get("delta")
+                            .and_then(Value::as_str)
+                            .ok_or(ClawApiError::Parse)?;
+                        self.events.reasoning(delta.to_owned(), out)?;
+                    }
+                    Some("response.output_item.done") => {
+                        let item = root.get("item").ok_or(ClawApiError::Parse)?;
+                        if item.get("type").and_then(Value::as_str) == Some("function_call") {
+                            let field = |key| {
+                                item.get(key)
+                                    .and_then(Value::as_str)
+                                    .map(str::to_owned)
+                                    .ok_or(ClawApiError::Parse)
+                            };
+                            self.calls.push(ToolCall {
+                                id: field("call_id")?,
+                                name: field("name")?,
+                                arguments_json: field("arguments")?,
+                            });
+                        }
+                    }
+                    Some("response.completed") => {
+                        if let (Some(state), Some(output)) = (
+                            &self.reasoning,
+                            root.get("response")
+                                .and_then(|response| response.get("output")),
+                        ) {
+                            state
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                                .record(output);
+                        }
+                        for call in self.calls.drain(..) {
+                            self.events.tool_call(call, out)?;
+                        }
+                        if !self.events.has_delta() {
+                            return Err(ClawApiError::EmptyResponse.into());
+                        }
+                        self.events.finish(out)?;
+                        #[cfg(feature = "cache_profile")]
+                        if let Some(usage) = root
+                            .get("response")
+                            .and_then(|response| response.get("usage"))
+                        {
+                            out.push(ChatStreamEvent::Usage(ProviderUsage {
+                                input_tokens: usage.get("input_tokens").and_then(Value::as_u64),
+                                output_tokens: usage.get("output_tokens").and_then(Value::as_u64),
+                                cache_read_tokens: usage
+                                    .get("input_tokens_details")
+                                    .and_then(|details| details.get("cached_tokens"))
+                                    .and_then(Value::as_u64),
+                                cache_write_tokens: None,
+                            }));
+                        }
+                        self.done = true;
+                        return Ok(());
+                    }
+                    Some("response.failed" | "response.incomplete" | "error") => {
+                        return Err(ClawApiError::ApiError(
+                            "Responses stream failed or was incomplete",
+                        )
+                        .into())
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn is_done(&self) -> bool {
+        self.done
+    }
+}
+
+#[cfg(test)]
+mod responses_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn responses_handles_byte_splits_and_orders_tools_after_text() {
+        let frames = [
+            json!({"type":"response.reasoning_summary_text.delta","delta":"thinking"}),
+            json!({"type":"response.output_item.done","item":{"type":"function_call","call_id":"c1","name":"read","arguments":"{}"}}),
+            json!({"type":"response.output_text.delta","delta":"你好"}),
+            json!({"type":"response.completed","response":{"status":"completed"}}),
+        ].iter().map(|value|format!("event: {}\r\ndata: {value}\r\n\r\n",value["type"].as_str().unwrap())).collect::<String>();
+        let mut parser = ResponsesSse::default();
+        let mut events = Vec::new();
+        for byte in frames.bytes() {
+            parser.push(&[byte], &mut events).unwrap();
+        }
+        assert!(parser.is_done());
+        assert_eq!(
+            events,
+            vec![
+                ChatStreamEvent::Reasoning(StreamPart::Delta("thinking".into())),
+                ChatStreamEvent::Reasoning(StreamPart::End),
+                ChatStreamEvent::Output(StreamPart::Delta("你好".into())),
+                ChatStreamEvent::Output(StreamPart::End),
+                ChatStreamEvent::ToolCalls(StreamPart::Delta(ToolCall {
+                    id: "c1".into(),
+                    name: "read".into(),
+                    arguments_json: "{}".into()
+                })),
+                ChatStreamEvent::ToolCalls(StreamPart::End),
+            ]
+        );
+    }
+
+    #[test]
+    fn responses_failure_and_missing_call_ids_are_errors() {
+        for event in [
+            json!({"type":"response.incomplete"}),
+            json!({"type":"response.failed"}),
+            json!({"type":"response.output_item.done","item":{"type":"function_call","name":"read","arguments":"{}"}}),
+        ] {
+            let mut parser = ResponsesSse::default();
+            assert!(parser
+                .push(format!("data: {event}\n\n").as_bytes(), &mut Vec::new())
+                .is_err());
+            assert!(!parser.is_done());
+        }
     }
 }

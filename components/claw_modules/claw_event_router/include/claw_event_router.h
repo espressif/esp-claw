@@ -20,6 +20,8 @@ extern "C" {
 
 typedef struct {
     const char *rules_path;
+    /** Optional read-only fallback used to replace rules_path when it cannot be read or validated. */
+    const char *recovery_rules_path;
     size_t max_rules;
     size_t max_actions_per_rule;
     size_t cap_output_size;
@@ -29,6 +31,8 @@ typedef struct {
     BaseType_t task_core;
     bool default_route_messages_to_agent;
     bool default_route_agent_output_to_channel;
+    void (*on_delivery)(uint32_t session_id, esp_err_t result, void *ctx);
+    void *delivery_ctx;
 } claw_event_router_config_t;
 
 typedef struct {

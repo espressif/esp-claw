@@ -258,6 +258,10 @@ where
         )
     }
 
+    pub(super) fn is_busy(&self) -> bool {
+        self.active_turn.is_some() || !self.inbox.is_empty()
+    }
+
     pub(super) fn poll(&mut self, context: &mut Context<'_>) -> Poll<SessionActorStatus> {
         if let Some(exit) = self.finish_lifecycle() {
             return Poll::Ready(SessionActorStatus::Exit(exit));

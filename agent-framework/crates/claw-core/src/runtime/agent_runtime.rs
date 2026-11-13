@@ -18,8 +18,8 @@ use claw_tool::ToolRegistry;
 use crate::agent::AgentManagerError;
 use crate::config::{ApiPurpose, SharedApiManager};
 use crate::session::{
-    OpenSessionError, SessionControl, SessionCreateError, SessionDeleteError, SessionId,
-    SessionPersistence, SessionStream,
+    OpenSessionError, SessionControl, SessionCreateError, SessionDeleteError, SessionHistory,
+    SessionHistoryError, SessionId, SessionPersistence, SessionStream,
 };
 use crate::SYSTEM_TRACE_SCOPE;
 
@@ -252,6 +252,20 @@ impl AgentRuntime {
             return Vec::new();
         }
         result.recv_blocking().unwrap_or_default()
+    }
+
+    /// Read committed messages without opening or consuming the session stream.
+    pub fn session_history(
+        &self,
+        session: SessionId,
+    ) -> Result<SessionHistory, SessionHistoryError> {
+        let (ack, result) = async_channel::bounded(1);
+        self.commands
+            .send_blocking(RuntimeCommand::ReadHistory { session, ack })
+            .map_err(|_| SessionHistoryError::WorkerStopped)?;
+        result
+            .recv_blocking()
+            .map_err(|_| SessionHistoryError::WorkerStopped)?
     }
 
     /// Delete a live Session and its associated runtime state.
