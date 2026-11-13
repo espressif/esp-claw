@@ -1,0 +1,545 @@
+# ESP Claw Lua 模块统一接口重构方案
+
+本方案定义一次破坏性架构迁移：彻底删除 `components/claw_capabilities/`、`components/claw_modules/claw_cap/` 和 capability 注册、发现、分发、配置协议。设备业务和 Agent 会话操作统一由 Lua modules 暴露；Agent 的模型工具直接调用独立 Lua runtime。
+
+本文中的目录、类型和接口是实施目标。实现完成前，不将它们写入面向用户的现行 API 文档。各阶段可作为独立提交，但迁移分支只有满足最终验收条件后才能发布；不保留旧 capability 兼容层。
+
+## 1 范围和架构决策
+
+- Lua module 是业务 API 的唯一脚本接口。调用采用 `require("http").request(options)`，不提供 `capability.call`、`module.call(name, json)` 或另一套通用业务 RPC 注册表。
+- 原生服务拥有连接、会话、队列和持久状态。Lua VM 退出不销毁这些服务；应用负责创建、启动、停止和删除它们。
+- Lua runtime 只负责模块加载、执行上下文、VM、任务、结果和资源回收，不了解 Agent、IM、scheduler 或 router 的业务语义。
+- Lua Tools 是 Rust `claw-tool` 的具体实现，负责把模型调用转换成 runtime 请求。保留现有 Rust Tool、ToolSet 和工具权限机制，删除固件的第二套 capability registry。
+- Rust AgentSystem 的推理循环、memory、skills、subagent 调度继续由原框架拥有。本轮将固件 `cap_agent` 的会话控制接口迁入 Lua；框架自己的 `conversation_end`、skill 和 subagent 工具不属于 `components/claw_capabilities/`，不重写为 Lua。
+- 原生组件内部使用明确的 C/Rust API。统一 Lua 暴露面不要求 Web UI、驱动或服务之间的每次调用都创建 VM。
+- 只有确实需要独立生命周期或多个原生调用方的实现才拆成服务组件。HTTP、搜索等模块私有实现保留在模块 `src/` 内，不为每个旧 `cap_*` 创建一个空壳服务。
+
+```mermaid
+flowchart TD
+    A[AgentSystem] --> T[Lua Tools]
+    R[Event Router] --> Q[路由脚本提交]
+    T --> L[Lua Runtime]
+    Q --> L
+    L --> M[Lua Modules]
+    M --> S[原生服务和驱动]
+    M --> AS[Agent 接入服务]
+    AS --> A
+    AS --> E[应用事件桥]
+    S --> E
+    E --> R
+```
+
+箭头表示执行关系。构建依赖按第 3 节约束，不能因为执行链形成闭环而让组件互相 `REQUIRES`。
+
+## 2 目标目录和现有组件去向
+
+下列路径相对仓库根目录；未列出的硬件模块、驱动和 Rust crate 继续使用现有位置。
+
+```text
+components/
+├── claw_modules/
+│   ├── claw_lua_runtime/                 # 从 cap_lua 提取
+│   │   ├── include/claw_lua_runtime.h    # 调用方使用，不依赖 lua.h
+│   │   ├── include/claw_lua_module.h     # 模块绑定使用，含 lua_State
+│   │   ├── src/claw_lua_runtime.c        # 实例生命周期
+│   │   ├── src/claw_lua_vm.c             # VM、限额、加载、结果转换
+│   │   ├── src/claw_lua_jobs.c           # 队列、任务、取消、状态
+│   │   └── test_apps/
+│   ├── claw_agent_service/              # 会话操作、输出接收、回复路由
+│   │   ├── include/claw_agent_service.h
+│   │   └── src/                         # service、session、stream 职责拆分
+│   ├── claw_im_gateway/                 # 保留，去掉 capability 注册/状态查询
+│   ├── claw_im_session/                 # 保留，管理 chat 到 session 的绑定
+│   ├── claw_im_platform/                # 原 cap_im_platform 和 cap_im_local
+│   │   ├── include/                     # 平台配置、实例和生命周期 API
+│   │   └── src/                         # qq、feishu、telegram、wechat、local
+│   ├── claw_scheduler/                  # 原 cap_scheduler 的常驻调度服务
+│   ├── claw_time_sync/                  # 原 cap_system 的时间同步服务
+│   ├── claw_mcp_server/                 # 原 cap_mcp_server，HTTP/MCP 服务
+│   ├── claw_event_router/               # 保留，移除业务 capability 分发
+│   ├── claw_skill/                      # 保留，移除 cap_groups 元数据/API
+│   └── claw_utils/                      # paths、task、通用执行上下文类型
+├── lua_modules/
+│   ├── lua_module_runtime/              # context、已启用模块和文档索引
+│   ├── lua_module_agent/                # Agent 会话 API
+│   ├── lua_module_im/                   # 消息发送和 chat 会话选择
+│   ├── lua_module_http/                 # HTTP 请求/下载，私有原生后端
+│   ├── lua_module_web_search/           # 搜索，私有 provider/凭据状态
+│   ├── lua_module_llm_inspect/          # 图片理解，私有推理客户端
+│   ├── lua_module_mcp/                  # MCP client 和发现
+│   ├── lua_module_mcp_server/           # 脚本导出和服务控制
+│   ├── lua_module_router/               # 路由规则管理
+│   ├── lua_module_scheduler/            # 调度管理
+│   ├── lua_module_cli/                  # 已允许的控制台命令执行
+│   ├── lua_module_app/                  # App registry 操作，独立于 Skills
+│   ├── lua_module_storage/              # 补齐原 cap_files 功能
+│   ├── lua_module_system/               # 补齐系统信息和重启
+│   ├── lua_module_board_manager/        # 接管 board_hardware_info skill
+│   └── ...                             # 现有驱动、event_publisher 等
+└── common/
+    ├── app_claw/
+    │   ├── app_claw.c                   # 应用实例和启动/停止顺序
+    │   ├── app_services.c               # 明确创建服务，不建立通用 registry
+    │   ├── app_event_bridge.c           # IM/Agent 事件转换和路由关联
+    │   ├── app_lua_modules.c            # 给 runtime 注册模块并注入服务句柄
+    │   ├── app_claw_cli.c               # 诊断入口
+    │   └── scripts/                    # 内置路由脚本的构建源
+    ├── lua_module_builder/             # 模块文档、库、测试、board skill 生成
+    └── skill_builder/
+
+agent-framework/crates/claw-cabi/
+├── include/claw_agent.h                 # 配置中注入 Lua runtime 句柄
+└── src/
+    ├── lua_tools.rs                     # 直接实现固定 Lua 工具组
+    ├── lua_abi.rs                       # Lua runtime C ABI
+    └── runtime.rs                      # 直接构建 Lua 工具组
+
+application/edge_agent/tools/migrations/
+└── migrate_lua_modules.py               # 离线预检和一次性数据转换
+```
+
+每个 Lua module 保持现有规范：`README.md`、`CMakeLists.txt`，以及按需要设置的 `src/`、`lib/`、`test/`、`skills/`。不在每个 module 下新增 service、adapter 等目录层次。
+
+| 旧组件 | 迁移处理 |
+| --- | --- |
+| `cap_lua` | VM/任务迁入 `claw_lua_runtime`；工具 schema 迁入 `claw-cabi`；CLI 直接调用 runtime |
+| `cap_agent` | RPC 层删除；会话/stream 逻辑迁入 `claw_agent_service`；绑定进入 `lua_module_agent`；`/session` 命令由 IM 接入层处理 |
+| `cap_files` | 合并进 `lua_module_storage`，保留所需范围读取、复制、移动、目录和大小限制语义 |
+| `cap_system` | 查询/重启合并进 `lua_module_system`；时间同步迁入 `claw_time_sync` |
+| `cap_http_request` | 迁入 `lua_module_http/src/`，保留 allowlist、重定向校验、下载和大小限制 |
+| `cap_web_search` | 迁入 `lua_module_web_search/src/`，返回搜索结果 table |
+| `cap_llm_inspect` | 迁入 `lua_module_llm_inspect/src/`，保留现有独立推理客户端及媒体限制 |
+| `cap_scheduler` | 任务对象和 tick 服务迁入 `claw_scheduler`；Lua 绑定独立 |
+| `cap_router_mgr` | 绑定迁入 `lua_module_router`，直接调用现有 router API |
+| `cap_im_platform`、`cap_im_local` | 合并为 `claw_im_platform` 原生后端；对 Lua 只暴露统一 `im` |
+| `cap_mcp_client` | 迁入 `lua_module_mcp`，保留 MCP SDK 与 `mcp_mdns` |
+| `cap_mcp_server` | 常驻服务迁入 `claw_mcp_server`；Lua 通过脚本描述导出 MCP 工具 |
+| `cap_cli` | 迁入 `lua_module_cli`，保留命令 allowlist 和输出限制 |
+| `cap_app_mgr` | 管理接口迁入 `lua_module_app`，App registry 保持独立；app_creator skill 随模块迁移 |
+| `cap_skill_manage` | 固件管理入口迁入 Lua skill 模块；框架内部 skill 工具仍由 Rust 持有 |
+| `cap_boards` | 生成器迁入 `lua_module_builder/tools/`，skill 归属 `lua_module_board_manager/skills/` |
+| `lua_module_call_capability` | 删除；所有 `capability.call(...)` 改为具体模块 API |
+| `app_capabilities.c/.h` | 删除；配置和生命周期按服务/模块职责分开 |
+
+`app_claw/scripts/` 由 app 自己的 CMake 复制到 SYSTEM 的 `scripts/builtin/`，不扩展 Lua module 的资源目录规范。模块库仍由现有 builder 同步到 `scripts/builtin/lib/`。
+
+## 3 依赖方向和状态所有权
+
+### 3.1 Lua 和 Agent 的构建依赖
+
+```text
+claw-cabi / agent-framework → claw_lua_runtime → claw_utils、Lua、FreeRTOS
+claw_agent_service         → agent-framework、claw_utils
+lua_module_agent           → claw_agent_service、claw_lua_runtime
+app_claw                   → 上述组件和其他 modules/services
+```
+
+runtime 通过注入的模块打开函数加载 module，因此不依赖 `lua_module_agent`。Rust 的通用 `claw-core`、`claw-agent` 和 `claw-tool` 不链接 ESP-IDF Lua 组件；固件专用绑定放在 `claw-cabi`。router 可以依赖 runtime 的提交 API，runtime 的 job 事件通过应用注入的回调输出，不能反向依赖 router。
+
+### 3.2 消除 IM 和 Agent 的反向调用
+
+当前 `claw_im_session` 经 `claw_cap_call("agent", ...)` 创建和打开会话，而 `cap_agent` 又调用 IM session 更新 pending request。迁移后使用单向依赖：
+
+```text
+claw_im_session → claw_agent_service → Rust AgentSystem
+claw_agent_service → 应用注入的事件回调
+app_event_bridge → claw_im_session + claw_event_router
+```
+
+Agent service 不依赖 IM session、Lua module 或 event router。应用事件桥在发布 `INPUT_REQUESTED` 前更新 IM pending request，在关闭/删除会话时同步清除绑定；不能等一个可能积压的 router 队列再完成这些状态更新。service 调用回调前释放自身锁，避免回调路径重入死锁。
+
+| 状态/资源 | 唯一拥有者 | 生命周期 |
+| --- | --- | --- |
+| VM、任务记录、日志、取消标记 | Lua runtime 实例 | job 创建至清理 |
+| 模块注册条目、模块私有配置对象 | runtime/应用持有的模块实例 | 注册至所有 VM 退出后 |
+| Agent 会话、上下文、推理状态 | Rust AgentSystem | 应用生命周期及会话持久化 |
+| session stream 消费权、输出聚合、输入回复路由 FIFO | Agent service 实例 | session open 至 CLOSED |
+| chat 到 session 的选择、pending request、NVS 绑定 | IM session 实例 | 应用生命周期 |
+| 平台连接和接收任务 | 各 IM 平台实例 | start 至 stop |
+| 定时任务和持久化 | scheduler 实例 | create 至 delete |
+| 路由规则和匹配队列 | router 实例 | create 至 delete |
+
+新增/迁出的有状态 C 模块采用 opaque handle、`create/delete/start/stop` API。大对象通过堆分配，调用方栈上只保留句柄、小型参数和指针。无状态函数不强行添加空对象。
+
+## 4 Lua Runtime 和模型工具接口
+
+### 4.1 原生执行接口
+
+下面列出接口族和所有权契约；结构体字段在实现时按这些实际用途定义，不添加未来扩展占位。
+
+```c
+typedef struct claw_lua_runtime_t *claw_lua_runtime_handle_t;
+
+esp_err_t claw_lua_runtime_create(const claw_lua_runtime_config_t *config,
+                                 claw_lua_runtime_handle_t *ret_handle);
+esp_err_t claw_lua_runtime_start(claw_lua_runtime_handle_t handle);
+esp_err_t claw_lua_runtime_stop(claw_lua_runtime_handle_t handle);
+esp_err_t claw_lua_runtime_delete(claw_lua_runtime_handle_t handle);
+
+esp_err_t claw_lua_runtime_submit(claw_lua_runtime_handle_t handle,
+                                 const claw_lua_request_t *request,
+                                 const claw_execution_context_t *context,
+                                 claw_lua_job_id_t *ret_job_id);
+esp_err_t claw_lua_runtime_get(claw_lua_runtime_handle_t handle,
+                              claw_lua_job_id_t job_id,
+                              const claw_execution_context_t *context,
+                              claw_lua_job_snapshot_t *out_snapshot);
+esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t handle,
+                                 claw_lua_job_id_t job_id,
+                                 const claw_execution_context_t *context);
+```
+
+同一头文件补充 list、tail、cancel_all、终态结果读取/释放和 job event callback；管理操作同样接收宿主上下文并检查 job 所有权，保留当前 UI 已使用的任务名、exclusive、replace 和增量日志语义。模块注册及退出清理接口放在 `claw_lua_module.h`，接收 runtime handle、打开函数及模块上下文。模块绑定采用例如 `lua_module_agent_register(runtime, agent_service)`、`lua_module_im_register(runtime, gateway, im_session)` 的显式依赖参数，不从全局查找服务。
+
+契约如下：
+
+- request 使用 `code` 或绝对 `path`，二者恰好一个；包含 `args_json`、timeout、模型内联结果预算，以及按需使用的任务名/exclusive/replace。模型结果预算不限制模块返回给 Lua 的中间数据。
+- `submit` 返回前复制 code/path/args 和执行上下文中的借用数据。Rust 或调用方随后释放原始缓冲区是安全的。
+- job ID 标识 runtime 持有的记录；查询结果由调用方持有自己的副本。C 分配的结果通过配套 C API 释放，Rust 不跨 allocator 释放。
+- 注册在 runtime start 前完成；模块共享对象必须活到所有 VM 和清理回调结束。使用 `package.preload` 按 `require` 加载，不为每个 VM 预先打开全部设备模块。注册容量由编译模块清单确定或使用有界配置，不沿用固定 32 项而在新增模块后溢出。
+- 每次执行使用独立 VM；C 服务状态通过注入的 handle 访问，不把 `lua_State *` 留给跨任务回调。
+- 入口脚本的返回值按第 5.1 节归一化；不能只读取第一个返回值而丢弃 `nil, err` 中的错误。循环 table、不支持的 userdata、过深数据返回明确错误；超过内联预算的有效结果按第 4.5 节保存为文件引用。二进制大对象返回文件路径/句柄，不直接塞进模型上下文。
+- stdout 为独立的有界日志。结果包含 `status`、`value` 或 `result_ref`、`error`、`log_next_seq`、`log_truncated` 等实际需要的字段；job 状态和业务结果不能由日志文本推断。
+- `cancel` 表示收到停止请求，终态 `stopped` 才表示执行已停止。阻塞原生操作也必须检查 deadline/取消，不能只依赖 Lua 指令 hook。
+
+### 4.2 固件业务仅保留一个 Lua 工具组
+
+固定 4 个模型工具直接注册到 Rust ToolRegistry，不扫描任何 C descriptor：
+
+| 工具 | 参数要点 | 返回语义 |
+| --- | --- | --- |
+| `lua_exec` | `code` 或 `path` 恰好一个；`args`、`timeout_ms`、`max_inline_result_bytes` | 前台执行代码/文件，异步等待完成后返回结构化结果或完整结果文件引用 |
+| `lua_run` | `path`、`args`、timeout、name/exclusive/replace | 后台执行文件，立即返回 accepted 和 job ID |
+| `lua_jobs` | `action=list/get/tail`；对应 selector、since_seq、max_bytes | 查询任务和日志；使用明确的参数校验 |
+| `lua_stop` | `job_id` 或 `name` 或 `all`；可选 exclusive、wait_ms | 返回停止请求和当前状态，检查调用方所有权 |
+
+4 个工具常驻可见，schema 大小固定。module 的 API 文档通过 `builtin_lua_modules` 索引按需读取。`runtime.modules()` 返回实际可用模块及文档位置；内联 `lua_exec` 配合 `storage.read_file/write_file` 完成首次读文档、创建脚本的闭环。
+
+`lua_exec` 使用现有 `AsyncToolHandler`，`lua_run` 使用现有 `DetachedToolHandler`。二者向 runtime 提交任务，Rust future 通过完成通知等待，不阻塞 cooperative executor；不增加按模型参数改变 Tool handler 类型的机制。移除当前单线程 `CapabilityExecutor` 的通用调用队列。`lua_jobs/lua_stop` 使用短临界区的管理 API，不排在长脚本之后，也不消耗一个新 VM 槽。
+
+前台工具 future 被取消时请求取消其对应 job，回调句柄用 job ID/拥有型状态管理，不能引用已析构的 future。后台 job 独立运行至完成、显式 stop 或所属 session 的硬取消；普通 turn 结束不取消后台任务。后台终态只产生一次完成通知，沿现有 Agent detached completion 路径交付，避免同时重复生成一条用户回复。
+
+### 4.3 执行上下文和权限
+
+`claw_execution_context_t` 放在 `claw_utils`，只承载实际跨边界需要的信息：来源、调用者身份、session/agent/turn/tool-call 标识、request ID、回复目标、correlation、deadline 和取消关联。使用宿主生成的对象，Lua 只能通过 `runtime.context()` 读取副本。
+
+当前 Rust `ToolInvocation` 只有模型提供的 id/name/arguments，不能从 arguments 中推导身份。实施时给 `ToolRunner` 到 handler 的调用路径增加独立的宿主执行上下文，模型参数结构保持不变。通用 Rust 部分只携带所有权/调用标识和取消状态；高层 ID 在边界转换为 `claw-tool` 可独立定义的表示，不能让 `claw-tool` 反向依赖 `claw-core`。在 `claw-cabi` 边界映射为固件上下文。
+
+回复路由由 Agent service 持有；应用给 Lua 工具适配器注入只读上下文解析回调，按真实 session/turn 取得路由快照。`claw-cabi` 调用回调而不链接 Agent service，避免构建依赖环；Agent service 生命周期必须覆盖该回调。无 IM 来源的任务返回无回复目标，不能猜测最近一次 chat。
+
+所有模块采用同一上下文；嵌套脚本和 thread 子 VM 继承调用者与限额，不能改成 SYSTEM 身份。model 发起的 session 操作只能作用于明确授权的会话；本次工具不得对正在等待它结束的同一 session 提交、响应或取消输入。跨会话提交采用异步方式。router/console 的权限由应用授予，不接受事件 payload 或路径自行声明身份。
+
+复用现有权限机制；模块边界负责 HTTP allowlist、文件路径、会话所有权等具体检查。模块是否加载、是否可发现与权限是不同事实。运行环境不能通过原始 `io/os/debug` 或动态 C loader 绕过这些限制：逐项迁移现有脚本依赖，开放所需的标准库子集及受控 require。此处不承诺进程级隔离。
+
+### 4.4 资源和执行顺序
+
+从现有 64 KiB 脚本、4 个并发 job 和有界日志配置出发，改为有名字的配置项；对每个 VM 使用计量 allocator。C 模块分配的网络/媒体缓冲区单独计入操作预算，不能把 Lua heap 限额当成全部内存限制。
+
+同步 `thread.run` 在当前任务内执行有界深度的子 VM，不提交到已被父任务占满的公共 worker 后等待。子 VM 继承剩余 deadline、取消状态和累计资源预算；异步 `thread.start` 才申请独立任务名额。子 VM 之间重新构造结果值或传递结果文件引用，不跨 VM 传递 Lua 对象地址。嵌套上限须同时考虑 C 栈和堆占用。
+
+为路由短脚本保留一个有界执行通道，防止后台脚本占满 worker 后无法转发新输入或停止请求。路由任务仍必须遵守短 deadline；长操作通过后台 job 或服务异步请求执行。该通道由宿主选择，模型和规则参数不能借此获得更高权限。
+
+router 按匹配顺序入队，复制事件和 args 后即可继续接收事件；同一事件的脚本动作顺序执行，不把 FIFO 入队误认为 FIFO 完成。显式启动的后台任务不保证完成顺序。跨动作依赖结果的流程合并为一个脚本，不再用 `last.output` 串接异步任务。入队失败返回明确 busy/error，不把“未接受”统计为成功执行。任务接受、完成、失败分别可观测。
+
+取消采用协作方式：原生网络、队列、设备等待使用有限等待并检查取消；单次操作的有效 deadline 取自身限额与父任务剩余时间的较小值。接到 stop 后保持 `stopping`，直至操作退出并完成清理才进入 `stopped`。不能通过强删持锁任务来实现超时，也不能把 Lua 指令 hook 描述为能强制中断任意 C 调用。
+
+### 4.5 模块数据 日志和模型结果分别限额
+
+模块返回值不经过 `print`、job summary 或模型工具输出缓冲区。以 web search 为例，链路是 `原生搜索客户端 → Lua table/string → 脚本筛选或组合 → return → 模型结果序列化`。Lua 字符串使用 VM 内存中的动态分配；它受可用内存和 VM 预算限制，不受日志环形缓冲区或模型内联结果大小限制。
+
+| 边界 | 限额及超过限额的行为 |
+| --- | --- |
+| provider/HTTP 响应进入设备 | `max_response_bytes` 控制网络数据量；超限明确失败。需要更大正文时使用显式下载到文件/分块处理接口 |
+| C 模块向 Lua 返回值 | 直接构造 table 或按实际长度 push string；受模块操作预算和 VM heap 预算限制，不使用通用 `char output[固定大小]` 中转 |
+| `print` 日志 | 独立 `log_bytes` 环形缓冲；允许淘汰日志，返回序号和 `log_truncated`，不影响业务数据 |
+| Lua `return` 进入模型上下文 | `max_inline_result_bytes` 控制实际序列化后的字节数；超过阈值保存完整结果，返回有界的文件引用 |
+
+`thread.run/start/list/get` 同样迁出当前 `THREAD_JOB_OUTPUT_SIZE = 4096` 的文本桥；子脚本结果不能先被截断再交给父脚本。`thread.sync` 消息队列仍保留明确的单消息/总空间上限，超限报错；大对象通过受同一访问策略约束的文件引用传递，不把队列扩大成无限缓冲区。
+
+`max_inline_result_bytes` 可按调用调整，但受宿主配置上限约束；它不是模型 token 限额，统计 token 时还要计算 JSON 转义和工具消息包装。后台 `lua_run` 的最终结果使用相同规则。Lua Tools 不再保留旧 Rust 桥的固定 16 KiB 拷贝缓冲区。
+
+结果编码器使用有上限的动态缓冲区，超过内联阈值时转为分块写文件，避免同时保留 Lua 对象、完整序列化字符串和 Rust 拷贝三份大对象。小结果通过拥有型 buffer+length 交给 Rust，大结果只交付 `result_ref = {path, format, bytes, expires_at}`。JSON 结构和 UTF-8 文本不能通过任意切断字符串来缩小。
+
+结果文件根目录由应用通过 DATA 路径注入，例如 DATA 下的 `runtime/results/`；runtime 只清理自己拥有的文件。为这些文件设置单结果/总空间配额及明确保留期。文件在 VM 退出后仍可读取；调用方可以通过 storage 范围读取、再次用 Lua 筛选，或复制到用户目录长期保留。job 历史淘汰不得在声明的保留期内提前删除结果。
+
+文件写入失败、磁盘空间不足或达到单结果上限时，明确返回“脚本已执行，但结果交付失败”，不把部分结果伪装成完整结果，也不自动重跑有副作用的脚本。完整文件提交后才返回引用。日志截断与结果交付失败分别报告。
+
+搜索模块先按网络/内存预算取得完整的结构化结果，脚本可只返回标题和 URL，也可原样 `return results`；后者是否内联由最终结果预算决定。大数据源使用文件/流式路径不会自动消除解析内存成本，实施时仍须计算 HTTP body、解析树和 Lua 值转换时的峰值并及时释放中间对象。
+
+## 5 Lua 业务 API 契约
+
+新迁移模块采用 `value, err`：成功返回值或 `true`；运行失败返回 `nil, {code, message}`。参数类型错误直接抛出 Lua error。已有硬件/storage/system API 的异常约定先保持；README 明确约定，不把本轮扩展为无关的全部硬件 API 改写。
+
+新模块返回 Lua table，JSON 只在模型、HTTP/MCP 协议、配置文件等边界编码。凭据保留在应用注入的私有配置对象中，不写入 Lua 全局或文档返回。
+
+### 5.1 跨边界的数据和错误
+
+入口脚本允许以下返回形态：无返回值或单个 `nil` 为成功的 null；单个值或 `(value, nil)` 为成功；`(nil, {code, message})` 为业务失败。旧模块的 `(nil, error_string)` 可在入口归一化为带错误码的失败。其余多返回值明确报 `invalid_return`，调用方需要打包为 table；不能忽略第二个及后续返回值。`false` 本身是合法成功值，不等同于执行失败。Lua 抛错、取消/超时、模块业务失败与结果编码/持久化失败分别报告；后者不表示此前副作用没有发生。
+
+模型参数、JSON module、子 VM 参数及 runtime 结果编码使用一致的数据规则：
+
+- JSON null 用 `json.null` 哨兵保留，不能解码为会删除字段/造成数组空洞的 Lua nil。空数组与空对象通过 `json.array({})`、`json.object({})` 明确区分；解码时保留该类型信息。普通非空连续整数键 table 可推断为数组，普通空 table 默认对象；稀疏/混合键 table 要求显式整理，不悄悄改键或丢元素。
+- 业务 ID 使用字符串。经过 double 数字表示的边界只保证安全整数范围，超范围整数必须使用字符串或明确报错，不静默舍入；拒绝 JSON 不支持的 NaN/Infinity。
+- Lua 字符串可以是字节序列。C/Lua 数据交接使用 pointer+length；进入 JSON 时按 UTF-8 文本校验，内嵌 NUL 必须正确转义，无法保留它的现有编码路径须明确拒绝。非文本二进制使用文件/显式编码，不走 C 的零结尾字符串接口。
+- null/数组标记及类型检查只属于值转换层，不形成另一套按业务名称分发的 registry。现有 `json` module 和 thread 参数转换须一同修正，不能只修新 runtime 的最终输出。
+
+### 5.2 模块入口
+
+| 模块 | 首批接口 | 关键契约 |
+| --- | --- | --- |
+| `runtime` | `context()`、`modules()` | 返回副本；模块索引与实际加载策略一致 |
+| `thread` | `run(path,args,opts)`、`start(path,args,opts)`、`list/get/stop`；保留 sync API | run 返回结构化 `value, err`；start 返回 `{job_id,status}, err`；取消旧 `true, output_string` 桥并迁移调用脚本；同步对象按授权作用域隔离，显式共享由宿主授予 |
+| `agent.session` | `create({persistence})`、`open(id)`、`list()`、`submit(id,text)`、`respond(id,request_id,text)`、`input({...})`、`interrupt/cancel/close/delete(id)` | create/open 分开；submit/input 返回 accepted，不等待推理结果 |
+| `im` | `send_message({...})`、`send_image({...})`、`send_file({...})`；`session.get/select/command(...)` | 缺省回复目标从执行上下文读取；显式目标仍检查授权；保留平台支持差异 |
+| `storage` | 现有 API；补充 `copy_file`、范围读取和写入模式 | DATA 根通过 `get_root_dir()`；SYSTEM 只读；结果大小有界 |
+| `system` | 现有 time/info/heap API；增加 `restart()` | 完整覆盖现有设备信息；重启前完成必要的响应/刷写流程 |
+| `http` | `request({url,method,headers,body,timeout_ms,max_bytes,output_path})` | 返回 status/headers/body 或保存路径；HTTP 非 2xx 是响应数据，传输失败是 err |
+| `web_search` | `search({query,max_response_bytes})` | 返回结果数组；响应预算独立于日志/模型结果预算，保留配置的 provider 和已有返回数量语义 |
+| `llm_inspect` | `inspect_image({path,prompt,...})` | 图片大小、能力及 provider 配置检查沿用现有实现 |
+| `scheduler` | `list/get/add/update/remove/enable/pause/resume/trigger/reload` | add/update 接收 table；enable(id,bool)；返回 typed table，服务负责落盘 |
+| `router` | `list/get/add/update/delete/reload` | 接收新规则结构；校验通过才原子替换持久文件 |
+| `mcp` | `discover({...})`、`list_tools({...})`、`call_tool({...})` | 返回远端结果的结构化表示；远端 isError 不被当作成功业务结果 |
+| `mcp_server` | `register_script({...})`、`start()`、`stop()` | 保存脚本路径、输入描述和拥有型数据；不保存短命 VM 的 Lua closure |
+| `cli` | `run(command_line)` | 只能执行注册的命令；有界输出和串行捕获；禁止递归执行自身 |
+| `event_publisher` | 保留现有发布 API，`source_cap` 改为 `source` | source 是事件来源标识，不赋予调用权限 |
+
+MCP server 的输入描述首先覆盖当前 SDK 已支持的 string properties，避免在本轮承诺完整 JSON Schema 编译器。MCP 请求通过 runtime 执行注册脚本，超时/断连请求取消对应任务。服务持有导出项，VM 退出不会留下悬空 callback。MCP 协议所需的工具描述独立存在，不反向注册到 Agent ToolRegistry。
+
+## 6 Agent 接入和 Event Router
+
+### 6.1 Agent 服务接口和事件所有权
+
+`claw_agent_service_create/delete` 管理接入对象，持有应用拥有的 AgentSystem 引用。其 session API 直接映射现有 `claw_agent.h`，增加接收宿主执行上下文的 submit/respond/input 操作；不使用 JSON RPC envelope。
+
+必须保留：
+
+1. `input` 有 request ID 时回应原请求；无 request ID 时先 interrupt，再 submit。
+2. 每个 session 只有一个 stream consumer，接收的事件使用 `claw_agent_event_free` 释放。
+3. 每次成功提交的回复目标进入 FIFO，与后续 user turn 对齐，不能用最后一次路由覆盖所有排队输入。
+4. OUTPUT_DELTA 在原生接收任务中聚合，OUTPUT_END 后才发布完整消息；router 队列不接收逐 token 事件。
+5. `close`、`delete`、`cancel`、`interrupt` 保持已有不同语义；session 生命周期不绑定到执行一次脚本的 VM。
+6. 服务拒绝接管由其他 C consumer 打开的 stream；诊断 CLI 可继续拥有其独立 ephemeral session。
+
+原 `cap_agent_session_command.c` 移到 IM session 的命令处理实现，通过 `im.session.command` 暴露。普通 IM 消息的 `<message ...>` 包装和 pending approval 选择逻辑各保留一份。
+
+### 6.2 Router 动作收敛
+
+保留 `run_script`、`emit_event`、`drop`。删除 `call_cap`、`send_message`、cap 字段、caller 字段，以及 C 中硬编码的“默认调用 agent/发送 agent 输出”分支。发送消息、处理 `/session` 和提交 agent 输入改为系统 Lua 脚本。
+
+`source_cap` 全面改为 `source`；`claw_cap_event_route_t` 改成 router 自有的路由结果类型；`cap_output_size` 改为实际使用的脚本结果限制或删除。现有事件匹配、规则优先顺序、consume_on_match 和持久化语义保留。
+
+规则示例：
+
+```json
+{
+  "id": "im_any_message_agent",
+  "enabled": true,
+  "consume_on_match": true,
+  "match": {"event_type": "message", "event_key": "text", "content_type": "text"},
+  "actions": [{
+    "type": "run_script",
+    "input": {
+      "path": "/system/scripts/builtin/im_input.lua",
+      "args": {"text": "{{event.text}}"}
+    }
+  }]
+}
+```
+
+`im_input.lua` 的拟议内容：
+
+```lua
+local agent = require("agent")
+local ctx = require("runtime").context()
+local receipt, err = agent.session.input({
+    session_id = ctx.session_id,
+    request_id = ctx.request_id,
+    text = args.text,
+})
+if not receipt then error(err.message) end
+return receipt
+```
+
+模块使用 runtime 内部的真实上下文检查权限和回复目标；上面的 Lua table 只传业务参数。另一条 out_message 规则执行 `im_output.lua`，由 `im.send_message` 发送。启动脚本和 `/session` 脚本采用相同路径。
+
+rule 的 `fail_open` 在异步接受后不能代表后续执行成功；新契约只用于匹配/校验/提交失败。需要“第一个操作失败后执行备用操作”的行为必须写进同一脚本。旧规则迁移必须识别这个语义变化。
+
+## 7 应用启动 关闭和配置
+
+应用实例持有明确字段：runtime、agent service、router、scheduler、gateway、IM session、各平台及可选 MCP server 等 handle。`app_services.c` 是装配代码，不提供 name→JSON-call 的通用查找/分发接口。
+
+启动顺序固定为：
+
+1. 挂载 SYSTEM/DATA，设置 `claw_paths`，校验配置及规则格式；仅对缺失文件复制 recovery 默认值。
+2. 创建 Lua runtime 和各服务对象，保持事件生产者停止。
+3. 给 runtime 注册模块并注入已创建的服务 handle；配置 SYSTEM/DATA 脚本加载路径。
+4. 通过 `claw_agent_config_t` 注入 runtime handle，构建 Rust Lua Tools，初始化 AgentSystem；随后绑定 Agent service。
+5. 注册应用事件桥、IM 输入处理和模块清理回调，加载并校验 router/scheduler 数据。
+6. 启动 runtime、AgentSystem、router 和事件桥；最后启动 IM 接收、scheduler、time sync、MCP 请求接收和 CLI。
+7. 发布一次 startup 事件。
+
+删除按资源使用关系进行：先停止外部输入和定时生产者，停止 router 新提交，取消/排空 Agent 和 Lua 工作，停止 stream/任务并等待清理，最后删除依赖对象。runtime 必须活到 Agent Lua Tools 释放；模块引用的服务必须活到所有 VM 清理完成。启动任一步失败都按已创建对象清单回收。
+
+| 配置/接口 | 处理 |
+| --- | --- |
+| `enabled_cap_groups`、NVS `en_cap_groups` | 删除；平台启用迁入 `enabled_channels`，scheduler/time_sync/MCP server 用各自明确开关 |
+| `llm_visible_cap_groups`、NVS `vis_cap_groups` | 删除；不创建另一套业务工具可见性清单 |
+| `enabled_lua_modules` | 保留，只控制 Lua API 可用性，不自动启停 IM 连接等服务 |
+| `CONFIG_APP_CLAW_CAP_LUA` | 改成 runtime 编译选项；所有 modules manifest 的依赖同步更新 |
+| 其余 `CONFIG_APP_CLAW_CAP_*` | 按真实职责改成 MODULE/SERVICE/CHANNEL 选项；无用开关删除 |
+| `/api/capabilities`、CapabilitiesPage | 删除；现有 Lua modules 页面负责模块列表，渠道/服务配置归入各自设置 |
+| `app_capabilities_register_external_group` | 删除；板级扩展使用现有外部 Lua 模块注册入口并显式装配服务 |
+| `cap ...` 诊断命令 | 删除；改用 Lua exec/run/jobs/stop 和已有服务诊断命令 |
+
+平台后端 readiness 由自身 start/stop 状态维护；gateway 不再查询 `cap_group_id`。发送时检查后端状态并返回错误。配置热更新使用服务自己的锁和替换对象机制；需要重新注册模块的设置明确要求重启，不假装热卸载已被 VM 使用的模块。
+
+## 8 Skills 文件系统和已有数据
+
+删除 C skill metadata、`claw-skill`、`c-legacy/skill` 和相关 ABI 中的 `cap_groups` 字段及 `claw_skill_load_active_cap_groups`。skill 激活负责知识和流程，不授予执行权限。本轮不新增另一个“激活后解锁模块”字段。
+
+同步更新所有组件 skills、`skill_creator`、`skills_lab_downloader/search`、builtin 文档生成器、板级 overlays、示例和 Rust skill fixtures。`builtin_lua_modules` 的索引描述使用内联 Lua + storage 读取文档，删除独立 `read_file` 工具依赖。
+
+路径规则保持：
+
+- 内置路由脚本与模块库位于 SYSTEM；用户脚本、rules、scheduler 数据及生成文件位于 DATA。
+- C 使用 `claw_paths_join(CLAW_PATH_DATA, ...)`；Lua 使用 `storage.get_root_dir()` 和 `storage.join_path()`。
+- skill 里的内置脚本引用使用 `{CUR_SKILL_DIR}/scripts/...`。
+- 修改源树和生成脚本，不手工修改 `build/system_fs_image/` 或已生成模块文档。
+
+一次性迁移工具接受旧配置导出、router/scheduler 数据和 skill/script 目录，输出到独立目标目录：
+
+1. 生成预检报告，列出旧配置键、动作、`source_cap`、skill metadata 和 capability 调用位置。
+2. 对确定结构进行转换：配置组到模块/渠道开关、source 字段、标准 IM/Agent 规则和固定签名调用。多步依赖 `last.output` 的规则生成一个 Lua 流程。
+3. 不以正则盲改任意 Lua 程序。动态 capability 名称、无法证明等价的流程和未知外部组标为人工迁移项，返回失败状态。
+4. 验证新配置和脚本，再安装到 DATA；安装前保存原始文件，单文件采用临时文件和 rename，整批安装保留恢复清单。不得把未知旧数据当成损坏而覆盖为默认值。
+
+新版固件只识别新协议。旧规则或旧 skill 依赖被报告为不兼容；保留诊断和配置入口，不静默启用另一条默认业务路径。Rust 持久化的旧工具可见性覆盖、已加载组名和未完成工具调用也要纳入升级处理：清除失效的展示状态，旧未完成副作用调用标为已中断，不能重放或映射为新 Lua 执行；会话历史和记忆保留。
+
+## 9 分阶段实施和验收
+
+| 阶段 | 具体改动 | 完成标准 |
+| --- | --- | --- |
+| P0 建立基线 | 固定当前典型任务；盘点编译组件、业务入口、rules、skills、配置、调用者和数据格式 | 旧入口迁移表完整，记录现有按需加载工具的 token/时延/内存数据 |
+| P1 提取 Runtime | 从 cap_lua 拆出 runtime；增加 code 执行、结构化结果、实例所有权、上下文、限额、完成通知、路由执行通道；修正 JSON 和 thread 跨 VM 数据路径 | 脱离 claw_cap 的组件 test app 能完成执行/取消/并发/清理；第 5.1 节数据和错误契约通过；所有现有 Lua modules 切换注册 API |
+| P2 迁移业务模块 | storage/system/http/search/inspect/MCP client/CLI；提取 scheduler/time_sync/MCP server 服务；迁移 board skill 生成 | 本阶段涉及的旧 cap 功能有明确模块入口；退出 VM 后资源和常驻服务符合所有权契约 |
+| P3 Agent 与 IM | 提取 Agent service、IM 平台，完成 agent/im modules；移除 IM session 的 JSON RPC；建立应用事件桥 | 普通输入、/session、权限回复、队列回复路由、流式输出聚合、关闭和恢复均工作；无组件循环依赖 |
+| P4 接入 Rust 工具 | 增加宿主工具上下文；直接注册 4 个 Lua Tools；删除 CapTool/CapabilityExecutor 和 claw_cap ABI；注入 runtime handle | 完整 agent 通过 Lua 调用业务模块；前台取消、后台完成、job 查询/停止与多个 session 不互相阻塞 |
+| P5 切换 Router 与数据 | 业务动作迁入脚本；删除 call_cap/send_message 和内置业务 fallback；迁移 source/规则/skills/持久化展示状态 | IM → router → Lua → agent → event → Lua → IM 闭环通过；规则原子更新和旧数据预检有效 |
+| P6 删除旧层与配置 | 物理删除所有 claw_capabilities、claw_cap、通用 bridge、app_capabilities；清理 manifests、Kconfig、Web UI、CLI、builder、board overlays | 新源码和链接产物不依赖旧符号；干净构建和开启可选组件的构建均通过 |
+| P7 文档与发布验收 | 同步中英文现有文档、AGENTS/设计约束/spec；刷新 Rust snapshots 和固件预编译库；运行功能与升级矩阵 | 第 10 节验收通过，发布产物不包含临时适配代码 |
+
+迁移分支可暂时保留旧入口以便逐步构建，旧入口只能委托新实现，不复制业务状态。它们在 P6 必须全部删除，不增加运行时的新旧模式选项。各阶段执行受影响的必要检查，最终统一完成全量矩阵。
+
+P4 切换 Agent 工具前，必须先验证数据无静默丢失、原生操作取消、嵌套调用不自锁、VM 退出资源回收以及副作用失败不自动重放；不能以简单 Lua 示例运行成功替代这些前置条件。第 11 节列出边界风险和对应约束。
+
+## 10 验证矩阵和删除完成条件
+
+### 10.1 行为验证
+
+| 场景 | 必须验证 |
+| --- | --- |
+| Lua 启动闭环 | 只用 Lua Tools 发现模块、读取文档、创建脚本并执行 |
+| 大结果和日志分离 | 超过 4 KiB/16 KiB 且在操作/VM 预算内的搜索结果可由 Lua 完整处理；日志淘汰不损坏结果；超内联预算的结果在 VM 退出后可通过引用完整读取；存储失败不触发脚本重跑 |
+| 数据和错误往返 | 含 null 的对象/数组、空数组/对象、长 ID、内嵌 NUL、非 UTF-8、稀疏 table；覆盖 JSON/模型参数/thread/最终结果；`return module.call(...)` 不吞掉错误或多返回值 |
+| 任务和控制 | 前台/后台、4 个长任务满载、router 新输入、停止、replace/exclusive、日志 tail；控制操作仍可执行 |
+| 资源异常 | 语法错误、OOM、无限循环、HTTP 卡住、媒体超限、部分初始化失败；在 Lua push/构造结果处分配失败时也释放 C buffer/锁；清理无悬空回调 |
+| 部分成功和未知结果 | 写文件成功后发消息失败；服务端可能接受请求后客户端超时；副作用成功后结果编码/存储失败；错误保留阶段信息且不自动重跑整个脚本 |
+| Agent 会话 | submit/input/respond 语义、两次排队输入的不同回复目标、close/delete、restart 后持久 session |
+| 嵌套调用 | agent → Lua → 另一个 session 异步提交；同 session 重入被拒绝；所有父 job 同时 thread.run 不等待公共 worker；子任务继承限额/取消，结果超过 4 KiB 不被文本桥截断 |
+| 并发和生命周期 | 不同 session 的同名同步对象/结果文件按权限隔离；配置切换时正在执行的操作使用有效快照；VM 退出后服务回调安全；脚本更新 router 规则不持锁等待自身 |
+| IM | Web/local 与一个外部平台的收发；所有编译支持平台的注册/start/stop；不支持的媒体返回明确错误 |
+| 路由和调度 | startup、手动触发、定时触发、emit_event/drop、规则顺序、失败处理、任务持久化和重启恢复；同事件动作的完成顺序、事件反馈循环和队列满载均有界 |
+| 模块和系统路径 | 禁用/未编译模块、DATA/SYSTEM 同名 skill 优先级、SD 卡 DATA 根、板级 SYSTEM overlay |
+| MCP | client discovery/list/call；server 脚本导出、请求超时、VM 退出后注册项有效 |
+| 迁移 | 已知旧配置/规则可转换；动态 Lua 调用、未知组和部分失败不覆盖原数据；旧未完成任务不重放 |
+| 上下文收益 | 对比整个任务的 schema、文档、代码、结果和重试 token；同时记录往返次数、完成率、耗时和峰值内存 |
+
+新增测试放在 runtime/Agent service 的组件 test apps、Lua modules 的 `test/`、现有 Rust tool/session harness 和迁移工具 fixtures。测试应覆盖生命周期和故障语义，不为简单文件移动编写镜像测试。
+
+### 10.2 构建和接口检查
+
+Rust API 改动完成并审查后运行：
+
+```bash
+cd agent-framework
+./update-public-api-snapshots.sh
+./check.sh
+./harness.sh
+./build-idf-staticlib.sh
+```
+
+`agent-framework/CMakeLists.txt` 默认使用预编译 `libclaw_cabi.a.zst`。必须更新脚本支持的 esp32s3、esp32c5、esp32p4、esp32s31 全套产物，否则只执行 `idf.py build` 可能仍然链接旧 ABI。开发阶段可以显式关闭预编译路径使用源码构建；发布前恢复并验证新归档。
+
+固件至少执行：
+
+```bash
+. "$IDF_PATH/export.sh"
+cd application/edge_agent
+idf.py bmgr -c ./boards -b esp32_S3_DevKitC_1
+idf.py build
+```
+
+组件/依赖移动后从干净构建目录验证，并增加启用 MCP client/server、CLI 和各 IM 后端的编译配置；只检查默认关闭这些功能的板配置不足以证明删除完整。硬件运行覆盖 S3，另选支持 PSRAM/SD 的现有板验证存储与资源路径；其余固件构建按实际受影响板配置执行。
+
+前端运行 `pnpm build` 和 `pnpm typecheck`。中英文 docs 修改后运行 `pnpm run check:doc-lines` 和 `pnpm run build`。更新现有 `reference-cap/*`、`reference-core/claw-cap.mdx`、router、Lua、配置、skills 和实现扩展指南，调整导航及旧站点链接，不为每个新 module 新建一篇页面。同步修订 `AGENTS.md`、`.agents/design.md`、`.agents/docs.md` 和 `.agents/spec/claw-skill-spec.md`；删除或改写已经失效的 `.agents/design/capability.md` 约束。
+
+### 10.3 删除完成条件
+
+- [ ] `components/claw_capabilities/`、`components/claw_modules/claw_cap/` 和 `lua_module_call_capability/` 不存在。
+- [ ] 生产 C/Rust 源码、headers、CMake、manifest 和 Kconfig 不含旧 `claw_cap_*`、`cap_*` 业务符号及旧组件路径。
+- [ ] agent-framework 链接依赖改为 Lua runtime，新静态库无旧 claw_cap 导入符号。
+- [ ] 业务脚本/skills/默认规则/板级 overlays 不含 `capability.call`、`call_cap`、`cap_groups` 或 `source_cap`。
+- [ ] Web API/UI、CLI、配置 schema/NVS 写入路径不再暴露 capability 设置。
+- [ ] skill C/Rust ABI、生成器和 snapshots 已移除 capability metadata。
+- [ ] router 不依赖 agent/im modules，runtime 不依赖任何业务 module，Agent service 不反向依赖 IM session。
+- [ ] 旧字符串仅允许出现在本方案、一次性迁移器和专门的旧数据迁移 fixtures 中；不以全库字符串零命中代替语义审查。
+- [ ] 所有旧组件的实际功能均有新归属或明确保持的内部实现，尤其是可选 MCP server、CLI 和 board skill 生成。
+
+## 11 边界风险和实施约束
+
+以下区分当前实现中能看到的问题与新架构必须防止的退化，不表示所有场景都已发生。它们需要在迁移模块时逐项落实，而不是通过统一扩大缓冲区解决。
+
+| 风险 | 具体表现 | 实施约束 |
+| --- | --- | --- |
+| 隐藏的数据通道 | thread 当前仍有 4 KiB 输出桥，sync queue 默认单消息 256 字节；只改 lua_exec 不会修复这些路径 | 跨 VM 使用相同结构化结果契约；队列超限显式失败，大数据传引用 |
+| 类型和错误丢失 | 当前 JSON null 转 nil、空 table 不能区分数组/对象、数字经 double；只收一个返回值会吞掉 `nil, err` | 按第 5.1 节定义无歧义的数据与错误规则；所有边界一起验证 |
+| 峰值内存超预算 | HTTP body、解析树、Lua table、子 VM 结果和序列化拷贝叠加；VM heap 限额管不到 C malloc | 单操作及调用树累计预算；及时释放中间对象；按需流式/文件处理，分别检查内部 RAM 与 PSRAM 的实际需求 |
+| 超时后仍在执行 | Lua hook 只在 VM 执行指令时检查；阻塞原生函数仍可能持有连接或锁 | deadline/取消传至原生服务，等待有界，清理后才报告停止；已发出的远端请求可能仍成功 |
+| 嵌套等待形成环 | 多个父任务等待同一满载 worker 池中的子任务；agent 等 Lua，Lua 又同步等同一 agent | 同步子 VM 不再占公共 worker；限制深度和累计预算；Agent 提交异步，同 session 重入拒绝 |
+| Lua 错误跳过 C 清理 | C 分配缓冲区后 `lua_push*` 因 OOM 抛错，后续 free 不执行；持锁时抛错会遗留锁 | 参数校验尽早完成；不持服务锁调用可能抛错的 Lua API；资源在可能抛错前进入可回收所有权，使用受保护调用边界并验证分配失败路径 |
+| VM 和服务寿命不一致 | VM 退出后网络/媒体回调仍引用 closure 或 lua_State；其他任务直接操作 VM | 常驻资源属于原生服务；job 资源统一清理；异步通知通过拥有型事件交给 VM 所属任务，不保存失效 Lua 引用 |
+| 并发暴露共享状态问题 | 从串行 capability executor 迁至并发 VM 后，服务配置/句柄被同时修改；thread.sync 的全局名称跨 session 碰撞 | 服务明确锁与快照所有权；同步对象按授权作用域命名；结果引用遵循同一文件访问策略；router 获取规则快照后释放锁再执行脚本 |
+| 组合调用部分成功 | 文件已写入，随后发消息失败；收到响应前超时，无法确认服务端是否执行 | 脚本不是事务；保留失败步骤和已有结果，服务支持时使用幂等键；禁止默认重试整个有副作用脚本，不承诺通用 exactly-once |
+| 异步改变事件语义 | 按顺序入队却乱序完成；脚本发出的事件再次命中原规则形成循环 | 同事件串行调度，明确 accepted/done；宿主维持 correlation 和有界派生深度，队列/执行配额有界；异步失败不伪装为原路由同步失败 |
+| 动态脚本与观测脱节 | 提交 path 后文件被更新；只有“lua_exec 成功”难以知道执行了哪些业务操作 | path 在任务开始时有界读取并固定该次入口内容，记录路径/内容摘要；需要固定内容时提交 code；模块操作继承调用标识并记录阶段、耗时与结果，避免记录凭据和完整敏感正文 |
+| 上下文收益被额外开销抵消 | 工具 schema 变少，但每次都读文档、生成长 Lua、修语法和处理大量结果；短事件还增加 VM 初始化成本 | 测量整个任务的 token/往返/完成率及延迟，复用系统脚本与按需文档；必要的原生服务间调用继续使用 C/Rust API，不强制绕经 VM |
+
+持久 scheduler/MCP script 注册默认在每次触发时读取当前脚本版本；job 的 accepted 不承诺已经固定 path 内容。DATA 脚本更新采用完整文件替换；执行时记录实际加载版本。运行中首次 require 的 DATA 库也可能更新，不把入口内容摘要误称为整个依赖树的快照。
+
+## 12 实施记录
+
+用户已同意本方案及实现前的默认建议，授权分批实现并提交。起点为 `6049f04f`，实现分支为 `codex/lua-modules-refactor`。业务工具收敛为四个 Lua Tools，保留 Rust 框架控制工具；旧数据采用一次性离线迁移。
+
+- P0：核对现有组件，补入 App 管理和固件 skill 管理的归属；建立固件及 Rust 检查基线。
+- 后续批次按第 9 节执行；每批记录实际变更与验证结果，发布条件仍以第 10 节为准。
+
+## 13 实施依据
+
+当前实现的关键入口用于核对迁移，不作为迁移后的 API：
+
+- [capability 注册/生命周期/上下文](../../components/claw_modules/claw_cap/include/claw_cap.h)
+- [应用启动顺序](../../components/common/app_claw/app_claw.c)
+- [capability 注册和配置](../../components/common/app_claw/app_capabilities.c)
+- [Lua 执行和工具定义](../../components/claw_capabilities/cap_lua/src/cap_lua.c)
+- [JSON 值转换](../../components/lua_modules/lua_module_json/src/lua_module_json.c)
+- [thread 的跨 VM 输出桥](../../components/lua_modules/lua_module_thread/src/thread_job.c)
+- [thread 同步对象和限额](../../components/lua_modules/lua_module_thread/src/thread_sync.c)
+- [Rust C capability 工具适配](../../agent-framework/crates/claw-cabi/src/tool.rs)
+- [Agent C 会话接口](../../agent-framework/crates/claw-cabi/include/claw_agent.h)
+- [Agent 事件与会话协议](../../components/claw_capabilities/cap_agent/EVENT_ROUTER.md)
+- [IM session 反向 RPC](../../components/claw_modules/claw_im_session/src/claw_im_session.c)
+- [Router 规则/动作结构](../../components/claw_modules/claw_event_router/include/claw_event_router.h)
+- [Lua module 规范](../spec/lua-module-spec.md)
+- [文档迁移要求](../docs.md)
+
+删除旧源码时同步把这里的旧路径改为迁移提交引用或新实现入口，避免设计文档保留失效链接。
