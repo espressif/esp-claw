@@ -14,6 +14,8 @@
 #include "lua_module_web_search.h"
 #include "lua_module_storage.h"
 #include "lua_module_runtime.h"
+#include "lua_module_system.h"
+#include "esp_system.h"
 #include "lua_module_llm_inspect.h"
 #include "esp_http_client.h"
 static const char *roots[CLAW_PATH_ROOT_MAX];
@@ -111,6 +113,7 @@ int main(int argc, char **argv)
     for(unsigned provider=0;provider<3;++provider) {
         claw_lua_runtime_handle_t runtime; assert(claw_lua_runtime_create(&config,&runtime)==ESP_OK);
         assert(claw_lua_runtime_register_module(runtime,"json",claw_lua_json_open,NULL,NULL)==ESP_OK);
+        assert(lua_module_system_register(runtime)==ESP_OK);
         assert(lua_module_runtime_register(runtime)==ESP_OK); assert(lua_module_storage_register(runtime)==ESP_OK);
         assert(lua_module_http_register(runtime,"allowed.test,other.test,skills-lab.esp-claw.com")==ESP_OK);
         lua_module_web_search_config_t search={.provider=providers[provider],.api_key="test-key"};
@@ -126,6 +129,15 @@ int main(int argc, char **argv)
         json=run(runtime,"return require('web_search').search({query='provider_redirect'})",NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"provider_error"));free(json);
         assert(host_http_calls()==calls+1);
         if (!provider) {
+            extern void host_advance_time(int64_t);
+            host_advance_time(31LL*24*60*60*1000000);
+            json=run(runtime,"local s=require('system'); assert(s.time()==1794538123 and s.info().time==1794538123); assert(type(s.millis())=='string'); local info=s.info({sections={'version','memory','ip','cpu'}}); assert(info.version and info.memory.internal_free==7000000 and info.ip.connected and info.chip==nil); local task=s.heap.get_task_watermarks(); assert(#task>0); require('json').encode(task); return true",NULL,CLAW_LUA_JOB_DONE);free(json);
+            json=run(runtime,"return require('system').sync_time()",NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"unavailable"));free(json);
+            json=run(runtime,"return require('system').restart(500)",NULL,CLAW_LUA_JOB_DONE);free(json);assert(host_system_pending_restarts()==1);
+            json=run(runtime,"return require('system').restart(500)",NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"busy"));free(json);
+            host_system_fire_timers();assert(host_system_restart_count()==1);
+            json=run(runtime,"return require('system').restart(99)",NULL,CLAW_LUA_JOB_FAILED);free(json);
+            json=run(runtime,"return require('system').restart(60000)",NULL,CLAW_LUA_JOB_DONE);free(json);
             inspection_tests(runtime,inspect,&inspect_config);
             char *installer;assert(asprintf(&installer,"%s/installer.lua",data)>0);
             FILE *in=fopen(argv[3],"rb"),*out=fopen(installer,"wb");assert(in&&out);
@@ -155,6 +167,7 @@ int main(int argc, char **argv)
         }
         assert(!host_http_active());
         assert(claw_lua_runtime_stop(runtime,5000)==ESP_OK);assert(claw_lua_runtime_delete(runtime)==ESP_OK);
+        assert(host_system_pending_restarts()==0);
         printf("business module tests passed: %s\n",providers[provider]);
     }
     free(data);free(system);free(results);return 0;

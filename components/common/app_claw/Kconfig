@@ -16,6 +16,12 @@ menu "App Claw Config"
             is enabled, Lua LVGL scripts switch screens inside this runtime
             instead of initializing LVGL directly.
 
+    config APP_CLAW_TIME_SYNC
+        bool "Enable system time synchronization service"
+        default y
+        help
+            Synchronize the device clock independently of Lua module availability.
+
     menu "App Claw Capabilities"
 
         config APP_CLAW_CAP_EVENT_ROUTER
@@ -92,13 +98,6 @@ menu "App Claw Config"
             help
                 Enable the MCP server capability and keep app_claw's direct dependency
                 on cap_mcp_server.
-
-        config APP_CLAW_CAP_SYSTEM
-            bool "Enable system capability"
-            default y
-            help
-                Enable the system capability and keep app_claw's direct dependency
-                on cap_system.
 
         config APP_CLAW_CAP_ROUTER_MGR
             bool "Enable router manager capability"

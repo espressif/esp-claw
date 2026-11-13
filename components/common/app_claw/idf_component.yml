@@ -63,11 +63,6 @@ dependencies:
       - if: $CONFIG{APP_CLAW_CAP_SCHEDULER} == True
     path: ../../claw_capabilities/cap_scheduler
 
-  cap_system:
-    rules:
-      - if: $CONFIG{APP_CLAW_CAP_SYSTEM} == True
-    path: ../../claw_capabilities/cap_system
-
   claw_cap:
     path: ../../claw_modules/claw_cap
 
@@ -349,3 +344,6 @@ dependencies:
 
   lua_module_skill:
     path: ../../lua_modules/lua_module_skill
+
+  claw_time_sync:
+    path: ../../claw_modules/claw_time_sync

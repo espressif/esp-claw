@@ -43,9 +43,6 @@
 #if CONFIG_APP_CLAW_CAP_SCHEDULER
 #include "cap_scheduler.h"
 #endif
-#if CONFIG_APP_CLAW_CAP_SYSTEM
-#include "cap_system.h"
-#endif
 #include "claw_cap.h"
 #include "claw_im_gateway.h"
 #include "claw_paths.h"
@@ -491,15 +488,6 @@ static esp_err_t app_cap_register_mcp_client(const app_claw_config_t *config,
 }
 #endif
 
-#if CONFIG_APP_CLAW_CAP_SYSTEM
-static esp_err_t app_cap_register_system(const app_claw_config_t *config,
-                                         const app_claw_storage_paths_t *paths)
-{
-    (void)config;
-    (void)paths;
-    return cap_system_register_group();
-}
-#endif
 
 
 
@@ -539,9 +527,6 @@ static const app_capability_group_entry_t s_capability_group_entries[] = {
 #if CONFIG_APP_CLAW_CAP_MCP_CLIENT
     { "cap_mcp_client", "MCP Client", "Register MCP client cap", false, NULL, app_cap_register_mcp_client },
 #endif
-#if CONFIG_APP_CLAW_CAP_SYSTEM
-    { "cap_system", "System", "Register system cap", true, NULL, app_cap_register_system },
-#endif
 #if CONFIG_APP_CLAW_CAP_ROUTER_MGR
     { "cap_router_mgr", "Router Manager", "Register router manager cap", true, NULL, app_cap_register_router_mgr },
 #endif
@@ -571,9 +556,6 @@ static const app_capability_group_info_t s_capability_group_infos[] = {
 #endif
 #if CONFIG_APP_CLAW_CAP_MCP_CLIENT
     { "cap_mcp_client", "MCP Client", false },
-#endif
-#if CONFIG_APP_CLAW_CAP_SYSTEM
-    { "cap_system", "System", true },
 #endif
 #if CONFIG_APP_CLAW_CAP_ROUTER_MGR
     { "cap_router_mgr", "Router Manager", false },

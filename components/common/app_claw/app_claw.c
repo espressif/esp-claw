@@ -24,9 +24,7 @@
 #if CONFIG_APP_CLAW_CAP_SCHEDULER
 #include "cap_scheduler.h"
 #endif
-#if CONFIG_APP_CLAW_CAP_SYSTEM
-#include "cap_system.h"
-#endif
+#include "app_time_sync.h"
 #include "claw_agent.h"
 #include "claw_im_gateway.h"
 #include "claw_im_session.h"
@@ -425,7 +423,7 @@ static esp_err_t app_claw_publish_startup_event(void)
 }
 #endif
 
-#if CONFIG_APP_CLAW_CAP_SCHEDULER && CONFIG_APP_CLAW_CAP_SYSTEM
+#if CONFIG_APP_CLAW_CAP_SCHEDULER && CONFIG_APP_CLAW_TIME_SYNC
 static void app_time_sync_success(bool had_valid_time, void *ctx)
 {
     (void)ctx;
@@ -505,6 +503,9 @@ static esp_err_t app_claw_validate_endpoint(const app_claw_config_t *config)
     return ESP_OK;
 }
 
+static claw_time_sync_handle_t s_time_sync;
+claw_time_sync_handle_t app_time_sync_get(void) { return s_time_sync; }
+
 esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handle_t registry)
 {
     app_claw_storage_paths_t paths;
@@ -535,6 +536,17 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
     ESP_RETURN_ON_FALSE(registry != NULL, ESP_ERR_INVALID_ARG, TAG, "hardware registry is required");
 #if CONFIG_APP_CLAW_CAP_LUA
     ESP_RETURN_ON_ERROR(app_lua_runtime_create(registry, app_claw_lua_job_event_cb, NULL), TAG, "create Lua runtime failed");
+#endif
+#if CONFIG_APP_CLAW_TIME_SYNC
+    ESP_RETURN_ON_ERROR(claw_time_sync_create(&(claw_time_sync_config_t) {
+                        .network_ready = s_network_ready,
+                        .network_ready_ctx = s_network_ready_user_ctx,
+#if CONFIG_APP_CLAW_CAP_SCHEDULER
+                        .on_sync_success = app_time_sync_success,
+#else
+                        .on_sync_success = NULL,
+#endif
+                    }, &s_time_sync), TAG, "Create time synchronization service");
 #endif
     claw_im_catalog_handle_t catalog;
     ESP_RETURN_ON_ERROR(claw_im_catalog_create(&(claw_im_catalog_config_t){ .path = paths.im_catalog_path }, &catalog), TAG, "Failed to initialize IM catalog");
@@ -615,16 +627,8 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
     ESP_RETURN_ON_ERROR(cap_scheduler_start(), TAG, "Failed to start scheduler");
 #endif
 
-#if CONFIG_APP_CLAW_CAP_SYSTEM
-    ESP_ERROR_CHECK(cap_system_time_sync_service_start(&(cap_system_time_sync_service_config_t) {
-                        .network_ready = s_network_ready,
-                        .network_ready_ctx = s_network_ready_user_ctx,
-#if CONFIG_APP_CLAW_CAP_SCHEDULER
-                        .on_sync_success = app_time_sync_success,
-#else
-                        .on_sync_success = NULL,
-#endif
-                    }));
+#if CONFIG_APP_CLAW_TIME_SYNC
+    ESP_RETURN_ON_ERROR(claw_time_sync_start(s_time_sync), TAG, "Start time synchronization service");
 #endif
 
 #if CONFIG_APP_CLAW_ENABLE_CLI

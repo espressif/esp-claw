@@ -3,7 +3,9 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-#include "lua_module_system.h"
+#include "system_internal.h"
+#include "claw_lua_value.h"
+#include <string.h>
 
 #include <stdlib.h>
 #include <sys/time.h>
@@ -102,13 +104,11 @@ static int lua_module_system_heap_get_task_watermarks(lua_State *L)
     TaskStatus_t *tasks = NULL;
     UBaseType_t count = 0;
 
-    tasks = calloc((size_t)task_count + 4, sizeof(*tasks));
-    if (!tasks) {
-        return luaL_error(L, "system.heap.get_task_watermarks: out of memory");
-    }
+    luaL_argcheck(L, task_count <= SYSTEM_TASK_SNAPSHOT_MAX - SYSTEM_TASK_SNAPSHOT_RESERVE, 1, "task snapshot exceeds budget");
+    tasks = lua_newuserdatauv(L, ((size_t)task_count + SYSTEM_TASK_SNAPSHOT_RESERVE) * sizeof(*tasks), 0);
 
-    count = uxTaskGetSystemState(tasks, task_count + 4, NULL);
-    lua_newtable(L);
+    count = uxTaskGetSystemState(tasks, task_count + SYSTEM_TASK_SNAPSHOT_RESERVE, NULL);
+    claw_lua_json_new_array(L);
     for (UBaseType_t i = 0; i < count; i++) {
         lua_newtable(L);
         lua_pushstring(L, tasks[i].pcTaskName ? tasks[i].pcTaskName : "(unnamed)");
@@ -128,13 +128,13 @@ static int lua_module_system_heap_get_task_watermarks(lua_State *L)
         lua_rawseti(L, -2, (lua_Integer)i + 1);
     }
 
-    free(tasks);
+    lua_remove(L, -2);
     return 1;
 #else
     TaskHandle_t task = xTaskGetCurrentTaskHandle();
     UBaseType_t words = uxTaskGetStackHighWaterMark(task);
 
-    lua_newtable(L);
+    claw_lua_json_new_array(L);
     lua_newtable(L);
     lua_pushstring(L, pcTaskGetName(task));
     lua_setfield(L, -2, "name");
@@ -148,9 +148,9 @@ static int lua_module_system_heap_get_task_watermarks(lua_State *L)
     lua_setfield(L, -2, "stack_high_water_mark_words");
     lua_pushinteger(L, (lua_Integer)words * (lua_Integer)sizeof(StackType_t));
     lua_setfield(L, -2, "stack_high_water_mark_bytes");
-    lua_rawseti(L, -2, 1);
     lua_pushstring(L, "configUSE_TRACE_FACILITY=0, only current task watermark is available");
-    lua_setfield(L, -2, "_warning");
+    lua_setfield(L, -2, "warning");
+    lua_rawseti(L, -2, 1);
     return 1;
 #endif
 }
@@ -195,7 +195,7 @@ static int lua_module_system_time(lua_State *L)
         return luaL_error(L, "system clock not set");
     }
 
-    lua_pushnumber(L, (lua_Number)now);
+    lua_system_push_uint(L, (uint64_t)now);
     return 1;
 }
 
@@ -223,7 +223,7 @@ static int lua_module_system_millis(lua_State *L)
 {
     int64_t us = esp_timer_get_time();
 
-    lua_pushnumber(L, (lua_Number)(us / 1000));
+    lua_system_push_uint(L, (uint64_t)(us / 1000));
     return 1;
 }
 
@@ -231,7 +231,7 @@ static int lua_module_system_uptime(lua_State *L)
 {
     int64_t us = esp_timer_get_time();
 
-    lua_pushinteger(L, (lua_Integer)(us / 1000000));
+    lua_system_push_uint(L, (uint64_t)(us / 1000000));
     return 1;
 }
 
@@ -268,21 +268,30 @@ static int lua_module_system_ip(lua_State *L)
 
 static int lua_module_system_info(lua_State *L)
 {
+    if (!lua_isnoneornil(L,1)) {
+        luaL_checktype(L,1,LUA_TTABLE);lua_getfield(L,1,"sections");
+        if (!lua_isnil(L,-1)) {
+            luaL_checktype(L,-1,LUA_TTABLE);int sections=lua_gettop(L);
+            lua_createtable(L,0,7);lua_system_add_details(L,-1,sections);return 1;
+        }
+        lua_pop(L,1);
+    }
     char date_buf[32];
     struct tm local_time;
     time_t now;
     size_t psram_total;
-    wifi_ap_record_t ap_info = {0};
+    wifi_ap_record_t *ap_info = lua_newuserdatauv(L, sizeof(*ap_info), 0);
+    memset(ap_info, 0, sizeof(*ap_info));
     int64_t us;
 
     lua_newtable(L);
 
     us = esp_timer_get_time();
-    lua_pushinteger(L, (lua_Integer)(us / 1000000));
+    lua_system_push_uint(L, (uint64_t)(us / 1000000));
     lua_setfield(L, -2, "uptime_s");
 
     now = time(NULL);
-    lua_pushnumber(L, (lua_Number)now);
+    lua_system_push_uint(L, (uint64_t)now);
     lua_setfield(L, -2, "time");
 
     localtime_r(&now, &local_time);
@@ -309,16 +318,18 @@ static int lua_module_system_info(lua_State *L)
         lua_setfield(L, -2, "psram_total");
     }
 
-    if (esp_wifi_sta_get_ap_info(&ap_info) == ESP_OK) {
-        lua_pushinteger(L, (lua_Integer)ap_info.rssi);
+    if (esp_wifi_sta_get_ap_info(ap_info) == ESP_OK) {
+        lua_pushinteger(L, (lua_Integer)ap_info->rssi);
         lua_setfield(L, -2, "wifi_rssi");
 
-        if (ap_info.ssid[0] != '\0') {
-            lua_pushstring(L, (const char *)ap_info.ssid);
+        if (ap_info->ssid[0] != '\0') {
+            lua_pushlstring(L, (const char *)ap_info->ssid, strnlen((const char *)ap_info->ssid, sizeof(ap_info->ssid)));
             lua_setfield(L, -2, "wifi_ssid");
         }
     }
 
+    lua_system_add_details(L, -1, 0);
+    lua_remove(L, -2);
     return 1;
 }
 
@@ -344,6 +355,7 @@ int luaopen_system(lua_State *L)
     lua_pushcfunction(L, lua_module_system_info);
     lua_setfield(L, -2, "info");
 
+    lua_system_add_services(L);
     lua_module_system_push_heap_table(L);
     lua_setfield(L, -2, "heap");
 
@@ -352,5 +364,10 @@ int luaopen_system(lua_State *L)
 
 esp_err_t lua_module_system_register(claw_lua_runtime_handle_t runtime)
 {
-    return claw_lua_runtime_register_module(runtime, "system", luaopen_system, NULL, NULL);
+    return lua_system_register(runtime, NULL);
+}
+
+esp_err_t lua_module_system_register_with_time_sync(claw_lua_runtime_handle_t runtime, claw_time_sync_handle_t time_sync)
+{
+    return lua_system_register(runtime, time_sync);
 }

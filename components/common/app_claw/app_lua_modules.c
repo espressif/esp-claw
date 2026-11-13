@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "app_lua_modules.h"
+#include "app_time_sync.h"
 #include "lua_module_runtime.h"
 #include "lua_module_app.h"
 #include "lua_module_skill.h"
@@ -752,7 +753,7 @@ static esp_err_t app_lua_register_system(claw_lua_runtime_handle_t runtime, cons
 {
     (void)config;
     (void)fatfs_base_path;
-    return lua_module_system_register(runtime);
+    return lua_module_system_register_with_time_sync(runtime, app_time_sync_get());
 }
 #endif
 

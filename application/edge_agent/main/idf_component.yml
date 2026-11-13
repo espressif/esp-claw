@@ -70,3 +70,6 @@ dependencies:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_MODULE_LLM_INSPECT} == True
     path: ../../../components/lua_modules/lua_module_llm_inspect
+
+  claw_time_sync:
+    path: ../../../components/claw_modules/claw_time_sync

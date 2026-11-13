@@ -538,6 +538,9 @@ idf.py build
 - 第五批（P2 的包管理和图片理解）：新增 app/skill/llm_inspect modules，删除对应 capability 适配层；原生 App/Skill registry 保持独立，框架 skill_reload 保留。图片理解配置和执行资源归模块实例，单请求准入、配置替换保留在途请求快照，HTTP 的超限/取消/操作期限错误不可被 SDK 吞掉。App/Skill 下载脚本改为直接调用 http/storage 并返回结构化结果；移除对 debug 库和旧输出文本格式的依赖。
 - 第五批验证：生产图片 provider/HTTP/Lua 绑定的 ASan/UBSan 集成测试覆盖配置在途更新、busy、超限、NUL、取消、超时；原 provider 转换测试和实际下载脚本的离线集成测试通过。网络和图片编码由主机测试替身提供，不声明设备联网推理验证。固件 S3 构建通过后提交。
 
+- 第六批（P2 的系统与时间）：删除 cap_system；system module 提供结构化系统查询、延迟重启和异步时间同步请求。秒/毫秒时间戳使用整数，超出 32 位 Lua 整数范围时返回十进制字符串，避免浮点丢失精度。独立 claw_time_sync 服务持有 SNTP worker，显式 create/start/stop/delete，SDK 单例互斥、网络就绪门控、请求合并和有界停止；服务不随 Lua VM 结束。
+- 第六批验证：时间服务的主机 ASan/UBSan 生命周期/重试/停止测试、system module 的精度/查询/重启定时器清理测试、完整 runtime/thread 回归测试通过。S3 构建通过；尚未在硬件上验证 SNTP 或重启。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

@@ -84,11 +84,12 @@ def main():
             return
         modules = REPO / "components/lua_modules"
         business = [p for p in runtime_sources if p.name != "test_runtime.c"]
-        for name in ("http", "web_search", "storage", "runtime", "llm_inspect"):
+        for name in ("http", "web_search", "storage", "runtime", "llm_inspect", "system"):
             component = modules / ("lua_module_" + name)
             business += sorted(p for p in (component / "src").glob("*.c") if p.name != "llm_inspect_media.c")
             cmd += ["-I" + str(component / "src")]
-        business += [HERE / "test_business.c", HERE / "host_http.c", HERE / "host_inspect_media.c"]
+        business += [HERE / "test_business.c", HERE / "host_http.c", HERE / "host_inspect_media.c", HERE / "host_system.c"]
+        cmd += ["-I" + str(REPO / "components/claw_modules/claw_time_sync/include")]
         binary = Path(directory) / "business-tests"
         subprocess.run(cmd + list(map(str, business)) + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
         subprocess.run([str(binary), directory, str(HERE / "business.lua"),

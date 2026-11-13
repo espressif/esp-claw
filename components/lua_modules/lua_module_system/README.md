@@ -10,8 +10,9 @@ This module describes how to correctly use system when writing Lua scripts.
 
 ### `system.time()`
 - Inputs: none
-- Output: `number`
+- Output: `integer | string`
 - Returns the current Unix timestamp in seconds
+- Integers outside the firmware's Lua integer range are returned as decimal strings, without floating-point rounding
 - Raises an error only if the platform time call fails
 
 ### `system.date(format)`
@@ -23,12 +24,13 @@ This module describes how to correctly use system when writing Lua scripts.
 
 ### `system.millis()`
 - Inputs: none
-- Output: `number`
+- Output: `integer | string`
 - Returns the device uptime in milliseconds
+- On 32-bit Lua, returns a decimal string after the integer range is exceeded
 
 ### `system.uptime()`
 - Inputs: none
-- Output: `integer`
+- Output: `integer | string`
 - Returns the device uptime in seconds
 
 ### `system.ip()`
@@ -37,12 +39,15 @@ This module describes how to correctly use system when writing Lua scripts.
 - Returns the current Wi-Fi STA IPv4 address
 - Returns `nil` when the device is not connected or no IP address is assigned
 
-### `system.info()`
-- Inputs: none
+### `system.info(options?)`
+- Inputs: optional `{sections = {"chip", "version", "memory", "wifi", "ip", "cpu", "uptime"}}`
 - Output: `table`
+- Without options, includes all sections and the compatibility fields below. With `sections`, returns only the selected sections and `time_valid`.
+- Sections `chip`, `version`, `memory`, `wifi`, `ip`, and `cpu` contain structured tables; `uptime` produces `uptime_ms`. CPU statistics report `supported = false` when FreeRTOS statistics are disabled. Unassigned IP fields are `json.null`.
+- All unsigned counters and timestamps use integers, or decimal strings when outside the Lua integer range.
 - Returns a table with these possible fields:
   - `uptime_s`: `integer`, uptime in seconds
-  - `time`: `number`, current Unix timestamp in seconds
+  - `time`: `integer | string`, current Unix timestamp in seconds
   - `date`: `string`, formatted local time as `%Y-%m-%d %H:%M:%S`
   - `sram_free`: `integer`, free internal SRAM bytes
   - `sram_total`: `integer`, total internal SRAM bytes
@@ -51,6 +56,16 @@ This module describes how to correctly use system when writing Lua scripts.
   - `psram_total`: `integer`, total PSRAM bytes, present only when PSRAM exists
   - `wifi_rssi`: `integer`, connected AP RSSI, present only when Wi-Fi STA is connected
   - `wifi_ssid`: `string`, connected AP SSID, present only when available
+
+### `system.restart(delay_ms?)`
+- Requests a device restart after 100–60000 ms; defaults to 500 ms
+- Returns `{status = "accepted", delay_ms = ...}`, or `nil, {code, message}`; a pending restart returns `busy`
+- The native timer belongs to the module instance and survives the calling job. Destroying the runtime cancels a pending restart. Acceptance does not mean the device has already restarted.
+
+### `system.sync_time()`
+- Returns `{status = "accepted"}`, or `nil, {code, message}` if the native time service is unavailable
+- Requests asynchronous SNTP synchronization. Requests coalesce; network readiness, retries, and shutdown are managed by the native service, independently of the Lua job or module enablement.
+- `system.info().time_valid` reports clock validity; acceptance does not promise synchronization has completed
 
 ### `system.heap`
 - Type: `table`
