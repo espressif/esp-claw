@@ -138,7 +138,7 @@ static esp_err_t decode(im_http_handle_t t, esp_err_t err, cJSON **out)
     if (err != ESP_OK)
         return err;
     int status = esp_http_client_get_status_code(t->client);
-    if (status < 200 || status >= 300 || !esp_http_client_is_complete_data_received(t->client))
+    if (!esp_http_client_is_complete_data_received(t->client))
         return ESP_ERR_INVALID_RESPONSE;
     cJSON *root = claw_json_parse_bounded(t->body, t->bytes, IM_HTTP_RESPONSE_BYTES);
     if (!cJSON_IsObject(root)) {
@@ -146,7 +146,7 @@ static esp_err_t decode(im_http_handle_t t, esp_err_t err, cJSON **out)
         return ESP_ERR_INVALID_RESPONSE;
     }
     *out = root;
-    return ESP_OK;
+    return status >= 200 && status < 300 ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
 }
 esp_err_t im_http_request(im_http_handle_t t, const cJSON *body, cJSON **out)
 {
@@ -226,4 +226,9 @@ esp_err_t im_http_read_json(im_http_handle_t t, cJSON **out)
             err = ESP_ERR_INVALID_RESPONSE;
     }
     return decode(t, err, out);
+}
+
+int im_http_status(im_http_handle_t h)
+{
+    return h ? esp_http_client_get_status_code(h->client) : 0;
 }

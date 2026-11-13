@@ -8,11 +8,6 @@ if(CONFIG_APP_CLAW_CAP_IM_FEISHU)
     )
 endif()
 
-if(CONFIG_APP_CLAW_CAP_IM_QQ)
-    list(APPEND srcs
-        "src/cap_im_qq.c"
-    )
-endif()
 
 
 if(CONFIG_APP_CLAW_CAP_IM_WECHAT)

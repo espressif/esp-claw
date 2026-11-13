@@ -11,6 +11,10 @@
 #include "claw_im_tg.h"
 static claw_im_tg_handle_t s_tg;
 #endif
+#if CONFIG_APP_CLAW_IM_QQ
+#include "claw_im_qq.h"
+static claw_im_qq_handle_t s_qq;
+#endif
 static claw_im_gateway_handle_t s_gateway;
 static claw_im_local_handle_t s_local;
 claw_im_local_handle_t app_im_local_get(void)
@@ -43,7 +47,7 @@ esp_err_t app_im_gateway_create(claw_im_gateway_inbound_handler_fn inbound, void
 #endif
     return ESP_OK;
 }
-#if CONFIG_APP_CLAW_IM_TG
+#if CONFIG_APP_CLAW_IM_TG || CONFIG_APP_CLAW_IM_QQ
 // Temporary persisted whitelist reader; removed by the offline service-config migration.
 static bool legacy_backend_enabled(const char *list, const char *id)
 {
@@ -68,16 +72,14 @@ static bool legacy_backend_enabled(const char *list, const char *id)
     return false;
 }
 #endif
-esp_err_t app_im_gateway_configure(const app_claw_config_t *config, const char *attachment_root)
-{
-    if (!config || !s_gateway)
-        return ESP_ERR_INVALID_ARG;
 #if CONFIG_APP_CLAW_IM_TG
+static esp_err_t configure_tg(const app_claw_config_t *config, const char *root)
+{
     esp_err_t err;
     if (!s_tg) {
         const claw_im_tg_config_t tg = {.gateway = s_gateway,
                                         .bot_token = config->tg_bot_token,
-                                        .storage_root_dir = attachment_root,
+                                        .storage_root_dir = root,
                                         .max_inbound_file_bytes = 2 * 1024 * 1024,
                                         .enable_inbound_attachments = true};
         err = claw_im_tg_create(&tg, &s_tg);
@@ -89,15 +91,63 @@ esp_err_t app_im_gateway_configure(const app_claw_config_t *config, const char *
     if (err == ESP_OK && config->tg_bot_token[0] && legacy_backend_enabled(config->enabled_cap_groups, "cap_im_tg"))
         err = claw_im_tg_start(s_tg);
     return err;
-#else
-    (void)attachment_root;
-    return ESP_OK;
+}
 #endif
+#if CONFIG_APP_CLAW_IM_QQ
+static esp_err_t configure_qq(const app_claw_config_t *config, const char *root)
+{
+    int type = 0;
+    if (config->qq_msg_type[0] && strcmp(config->qq_msg_type, "0")) {
+        if (strcmp(config->qq_msg_type, "2"))
+            return ESP_ERR_INVALID_ARG;
+        type = 2;
+    }
+    esp_err_t err;
+    if (!s_qq) {
+        const claw_im_qq_config_t qq = {.gateway = s_gateway,
+                                        .app_id = config->qq_app_id,
+                                        .app_secret = config->qq_app_secret,
+                                        .storage_root_dir = root,
+                                        .max_inbound_file_bytes = 2 * 1024 * 1024,
+                                        .enable_inbound_attachments = true,
+                                        .message_type = type};
+        err = claw_im_qq_create(&qq, &s_qq);
+    } else {
+        err = claw_im_qq_stop(s_qq, 5000);
+        if (err == ESP_OK)
+            err = claw_im_qq_set_credentials(s_qq, config->qq_app_id, config->qq_app_secret, type);
+    }
+    if (err == ESP_OK && config->qq_app_id[0] && config->qq_app_secret[0] &&
+        legacy_backend_enabled(config->enabled_cap_groups, "cap_im_qq"))
+        err = claw_im_qq_start(s_qq);
+    return err;
+}
+#endif
+esp_err_t app_im_gateway_configure(const app_claw_config_t *config, const char *root)
+{
+    if (!config || !s_gateway)
+        return ESP_ERR_INVALID_ARG;
+    (void)root;
+    esp_err_t err = ESP_OK;
+#if CONFIG_APP_CLAW_IM_TG
+    err = configure_tg(config, root);
+#endif
+#if CONFIG_APP_CLAW_IM_QQ
+    if (err == ESP_OK)
+        err = configure_qq(config, root);
+#endif
+    return err;
 }
 esp_err_t app_im_gateway_stop(uint32_t timeout_ms)
 {
     const claw_im_gateway_control_t wait = {.deadline_us = esp_timer_get_time() + (int64_t)timeout_ms * 1000};
     esp_err_t err = ESP_OK;
+#if CONFIG_APP_CLAW_IM_QQ
+    if (s_qq)
+        err = claw_im_qq_stop(s_qq, claw_im_gateway_remaining_ms(&wait, timeout_ms));
+    if (err != ESP_OK)
+        return err;
+#endif
 #if CONFIG_APP_CLAW_IM_TG
     if (s_tg)
         err = claw_im_tg_stop(s_tg, claw_im_gateway_remaining_ms(&wait, timeout_ms));
@@ -112,6 +162,12 @@ esp_err_t app_im_gateway_stop(uint32_t timeout_ms)
 esp_err_t app_im_gateway_delete(void)
 {
     esp_err_t err = ESP_OK;
+#if CONFIG_APP_CLAW_IM_QQ
+    err = claw_im_qq_delete(s_qq);
+    if (err != ESP_OK)
+        return err;
+    s_qq = NULL;
+#endif
 #if CONFIG_APP_CLAW_IM_TG
     err = claw_im_tg_delete(s_tg);
     if (err != ESP_OK)

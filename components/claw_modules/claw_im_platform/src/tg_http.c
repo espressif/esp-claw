@@ -45,6 +45,10 @@ esp_err_t tg_request(claw_im_tg_handle_t h, const char *method, const cJSON *bod
     if (err == ESP_OK)
         err = check_result(out);
     im_http_delete(http);
+    if (err != ESP_OK) {
+        cJSON_Delete(*out);
+        *out = NULL;
+    }
     return err;
 }
 esp_err_t tg_send_message(const claw_im_gateway_message_t *message, void *ctx)

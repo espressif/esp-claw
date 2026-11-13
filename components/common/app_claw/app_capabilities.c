@@ -22,9 +22,6 @@
 #if CONFIG_APP_CLAW_CAP_IM_FEISHU
 #include "cap_im_feishu.h"
 #endif
-#if CONFIG_APP_CLAW_CAP_IM_QQ
-#include "cap_im_qq.h"
-#endif
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
 #include "cap_im_wechat.h"
 #endif
@@ -273,43 +270,6 @@ static esp_err_t app_cap_register_entry(const app_capability_group_entry_t *entr
 }
 
 
-#if CONFIG_APP_CLAW_CAP_IM_QQ
-static esp_err_t app_cap_prepare_im_qq(const app_claw_config_t *config,
-                                       const app_claw_storage_paths_t *paths)
-{
-    (void)config;
-    (void)paths;
-    return ESP_OK;
-}
-
-static esp_err_t app_cap_register_im_qq(const app_claw_config_t *config,
-                                        const app_claw_storage_paths_t *paths)
-{
-    ESP_RETURN_ON_ERROR(cap_im_qq_register_group(app_im_gateway_get()),
-                        TAG,
-                        "Failed to register QQ group");
-
-    ESP_RETURN_ON_ERROR(cap_im_qq_set_attachment_config(&(cap_im_qq_attachment_config_t) {
-                            .storage_root_dir = paths->im_attachment_root,
-                            .max_inbound_file_bytes = APP_IM_ATTACHMENT_MAX_BYTES,
-                            .enable_inbound_attachments = true,
-                        }),
-                        TAG, "Failed to set QQ attachment config");
-
-    if (config->qq_app_id[0] && config->qq_app_secret[0]) {
-        ESP_RETURN_ON_ERROR(cap_im_qq_set_credentials(config->qq_app_id, config->qq_app_secret),
-                            TAG, "Failed to set QQ credentials");
-    }
-
-    int msg_type = 0;
-    if (config->qq_msg_type[0]) {
-        msg_type = atoi(config->qq_msg_type);
-    }
-    cap_im_qq_set_msg_type(msg_type);
-
-    return ESP_OK;
-}
-#endif
 
 #if CONFIG_APP_CLAW_CAP_IM_FEISHU
 static esp_err_t app_cap_prepare_im_feishu(const app_claw_config_t *config,
@@ -426,9 +386,6 @@ static esp_err_t app_cap_register_router_mgr(const app_claw_config_t *config,
 
 
 static const app_capability_group_entry_t s_capability_group_entries[] = {
-#if CONFIG_APP_CLAW_CAP_IM_QQ
-    { "cap_im_qq", "QQ", "Register QQ cap", false, app_cap_prepare_im_qq, app_cap_register_im_qq },
-#endif
 #if CONFIG_APP_CLAW_CAP_IM_FEISHU
     { "cap_im_feishu", "Feishu", "Register Feishu cap", false, app_cap_prepare_im_feishu, app_cap_register_im_feishu },
 #endif
@@ -444,9 +401,6 @@ static const app_capability_group_entry_t s_capability_group_entries[] = {
 };
 
 static const app_capability_group_info_t s_capability_group_infos[] = {
-#if CONFIG_APP_CLAW_CAP_IM_QQ
-    { "cap_im_qq", "QQ", false },
-#endif
 #if CONFIG_APP_CLAW_CAP_IM_FEISHU
     { "cap_im_feishu", "Feishu", false },
 #endif

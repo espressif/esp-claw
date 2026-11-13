@@ -10,7 +10,7 @@ MODULES = REPO / 'components/claw_modules'
 RUNTIME = MODULES / 'claw_lua_runtime'
 CJSON = REPO / 'application/edge_agent/managed_components/espressif__cjson/cJSON'
 with tempfile.TemporaryDirectory(prefix='claw-tg-') as directory:
-    sources = [HERE / 'test_telegram.c', *sorted((HERE.parent / 'src').glob('*.c')),
+    sources = [HERE / 'test_telegram.c', *[HERE.parent / 'src' / name for name in ('claw_im_attachment.c', 'claw_im_tg.c', 'im_http.c', 'tg_http.c', 'tg_inbound.c')],
                MODULES / 'claw_im_gateway/src/claw_im_gateway.c', MODULES / 'claw_utils/src/claw_json.c',
                MODULES / 'claw_utils/src/claw_http_policy.c', MODULES / 'claw_utils/src/claw_utils_time.c', MODULES / 'claw_utils/src/claw_utils_string.c',
                RUNTIME / 'test_host/host_sync.c', CJSON / 'cJSON.c']

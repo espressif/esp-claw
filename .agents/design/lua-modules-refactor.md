@@ -584,6 +584,10 @@ idf.py build
 
 - 第二十批（P3 的网络 HTTP 复用）：把 Telegram 中已验证的 HTTP 接收/流式写入迁为 claw_im_platform 私有请求对象 im_http，Telegram 保留自己的响应语义、文本分片和 multipart 格式。请求对象拥有 SDK client、完整响应和 I/O 缓冲，集中处理头/体限额、粘性错误、主动断开、协作期限和完整 JSON 响应；流式写入严格核对声明长度，一次请求完成后不能追加写入。此对象只用于原生平台协议，不注册 Lua 工具或公共分发层。Telegram 的全部主机 ASan/UBSan 回归及全 IM/MCP 的 S3 固件构建通过；QQ 将复用该请求对象。
 
+- 第二十一批（P3 的 QQ 原生后端）：删除 cap_im_qq 文件及注册，移入 claw_im_platform 的显式实例；APP_CLAW_IM_QQ 启用原生后端，删除只为 QQ 服务的 cap load CLI 入口。连接 worker 独占 SDK client，单独的连接对象拥有 WebSocket 分片和协议状态；宿主只发停止信号/等待，不再和 worker 竞争 SDK stop/destroy。SDK 阻塞销毁期间对象继续保留。访问令牌由独立互斥锁保护，调用拿到授权头副本；无效令牌使后续操作刷新缓存，不重放已失败的发送。
+- 第二十一批协议边界：WebSocket 完整消息最多 64 KiB，支持 continuation 和 SDK 多事件分片，校验 offset/长度；控制消息不排在附件下载后，缺失心跳 ACK 触发重连。业务帧队列 8 条，停止不重放队列；ID/消息超长拒绝。每条消息最多处理 16 个附件，文件键加入序号以防同消息附件互相覆盖。出站按 1,500 字节 UTF-8 分片、首错停止；文件最多 16 MiB，以 3 KiB 原始块和约 4 KiB Base64 块直接输出 JSON，免去整文件多份副本；完整上传后才发媒体消息，最终响应校验非空 string id。Caption（含文件名标签）在上传前限为 1,500 字节。共用 HTTP 对象保留非 2xx 的有界 JSON 错误供协议判别，调用方统一释放。
+- 第二十一批验证：生产对象/Gateway/文件及 SDK 实际 Base64 代码的 ASan/UBSan 覆盖双实例隔离、并发令牌刷新与发送、凭据切换、启动部分失败、延迟 SDK destroy 和停止重试、自停止拒绝、分片/乱序/超限、错误响应/令牌更新、40 KiB 消息、逐处分配失败、约 200 KiB 文件的分块编码完整性和单笔原生分配限额、取消、去重和同消息多附件路径。网络/SDK event task 仍为测试替身，不宣称实际 QQ 联网验证。Telegram 回归及全 IM/MCP S3 构建通过；响应 id 类型收尾改动的主机回归和再次固件构建也通过。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

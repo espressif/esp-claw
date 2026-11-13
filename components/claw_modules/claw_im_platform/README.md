@@ -1,6 +1,6 @@
 # Native IM platform support
 
-This component owns the native Telegram backend and common attachment handling for
+This component owns the native Telegram and QQ backends and common attachment handling for
 the network IM backends. It
 does not depend on Lua or the capability registry. Platform connections are
 migrated into this component in subsequent batches; Local/Web is a separate
@@ -98,3 +98,48 @@ code and files with pthread/HTTP doubles under ASan/UBSan. It covers instance
 isolation, partial start failure, timeout/retry, callback reentry, response bounds,
 UTF-8 chunking, allocation failures, multipart business errors, large IDs and
 inbound retry/attachment publication. It does not contact Telegram or run hardware.
+
+## QQ
+
+`claw_im_qq_create/start/stop/delete` follows the same Gateway ownership contract.
+The host copies credentials, the DATA root and message type (0 text or 2
+markdown). `set_credentials` requires successful stop/drain and resets token and
+dedup state when credentials change. Old enablement choices remain honored by the
+application until the offline configuration migration removes the old whitelist.
+
+The connection worker exclusively owns its SDK client and connection-local
+protocol/assembly state. The host never races it by stopping the SDK handle.
+SDK destroy joins its event task before freeing callback context; host stop can
+time out and retain the backend while this happens. Token refresh uses a separate
+instance mutex and produces copied Authorization headers. Rejected tokens cause
+a refresh on a later operation; failed outgoing messages are never retried.
+
+The event thread bounds complete WebSocket messages to 64 KiB, validates chunk
+offsets/lengths and handles continuation frames. HELLO/heartbeat/reconnect control
+messages are handled without waiting behind downloads; one missed heartbeat ACK
+causes reconnect. An eight-frame queue hands business messages to the ingress
+worker. Malformed, oversized or unqueueable frames trigger reconnect rather than
+unchecked copies. Inbound admission is volatile and does not promise replay or
+exactly-once delivery; stop discards queued work. Up to 16 attachments per message
+are processed. Their filenames include a per-message ordinal so successive
+attachments cannot overwrite an already published file reference. Existing files
+are preserved. Message IDs and chat IDs fail explicitly if they exceed Gateway
+limits.
+
+QQ text uses 1,500-byte UTF-8 chunks and stops on the first error. Media uploads
+encode 3 KiB file chunks to Base64 and send them directly as one JSON request,
+using a fixed encode buffer of about 7 KiB rather than whole-file binary/Base64/JSON
+copies. Files are regular, nonempty and at most 16 MiB; caller deadlines and stop
+flags are checked between chunks. The following message is sent only after a
+complete successful upload with `file_info`; a send response also requires a
+nonempty string `id`. Captions including the file-name label are limited to 1,500
+bytes before uploading. JSON responses share the native HTTP limits above.
+
+`test_host/run_qq_tests.py` uses the SDK's actual Base64 implementation and real
+files/Gateway/native worker code with HTTP/WebSocket/FreeRTOS doubles under
+ASan/UBSan. It exercises simultaneous token refresh and sending, instance
+isolation, SDK ownership and delayed destroy, worker/start failures, continuation
+and malformed frames, invalid token responses, 40 KiB messages, allocation
+failures, streamed upload byte integrity with bounded native allocations,
+cancellation, deduplication and distinct paths for multiple attachments. It does
+not connect to QQ or execute on hardware.

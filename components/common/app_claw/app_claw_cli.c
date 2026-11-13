@@ -7,9 +7,6 @@
 #include "app_claw_cli.h"
 #include "app_claw.h"
 #include "claw_hw_registry.h"
-#if CONFIG_APP_CLAW_CAP_IM_QQ
-#include "cap_im_qq.h"
-#endif
 
 #include <inttypes.h>
 #include <errno.h>
@@ -714,38 +711,10 @@ static int cmd_cap_unload(int argc, char **argv)
     return 0;
 }
 
-static int cmd_cap_load(int argc, char **argv)
-{
-    esp_err_t err;
-
-    if (argc != 2) {
-        printf("Usage: cap_load <plugin>\n");
-        return 1;
-    }
-
-#if CONFIG_APP_CLAW_CAP_IM_QQ
-    if (strcmp(argv[1], "qq") == 0 || strcmp(argv[1], "cap_im_qq") == 0) {
-        err = cap_im_qq_register_group(app_im_gateway_get());
-    } else
-#endif
-    {
-        printf("unknown plugin: %s\n", argv[1]);
-        return 1;
-    }
-
-    if (err != ESP_OK) {
-        printf("cap_load failed: %s\n", esp_err_to_name(err));
-        return 1;
-    }
-
-    printf("loaded %s\n", argv[1]);
-    return 0;
-}
-
 static int cmd_cap(int argc, char **argv)
 {
     if (argc < 2) {
-        printf("Usage: cap <list|call|groups|enable|disable|unload|load> ...\n");
+        printf("Usage: cap <list|call|groups|enable|disable|unload> ...\n");
         return 1;
     }
 
@@ -767,12 +736,9 @@ static int cmd_cap(int argc, char **argv)
     if (strcmp(argv[1], "unload") == 0) {
         return cmd_cap_unload(argc - 1, &argv[1]);
     }
-    if (strcmp(argv[1], "load") == 0) {
-        return cmd_cap_load(argc - 1, &argv[1]);
-    }
 
     printf("Unknown cap subcommand: %s\n", argv[1]);
-    printf("Usage: cap <list|call|groups|enable|disable|unload|load> ...\n");
+    printf("Usage: cap <list|call|groups|enable|disable|unload> ...\n");
     return 1;
 }
 
@@ -1244,7 +1210,7 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
     {
         esp_console_cmd_t cap_cmd = {
             .command = "cap",
-            .help = "cap operations: cap <list|call|groups|enable|disable|unload|load> ...",
+            .help = "cap operations: cap <list|call|groups|enable|disable|unload> ...",
             .func = cmd_cap,
         };
         ESP_ERROR_CHECK(esp_console_cmd_register(&cap_cmd));
