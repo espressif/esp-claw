@@ -591,6 +591,10 @@ idf.py build
 - 第二十二批（P3 的飞书 wire 边界）：按官方 SDK 的 protobuf 字段定义拆出原生不可变 frame 对象，独占完整输入和字段视图。帧上限 64 KiB、16 个唯一 header，key/value 为 31/255 字节；严格检查 varint 第十字节、32 位 size_t 窄化前的长度、required 字段、wire type、重复字段、NUL/UTF-8 和 int32 范围。64 位关联 ID 保持精确。回复替换 payload、保留其他全部 wire 字节（包括未知字段），按实际长度分配；删除旧 1 KiB 编码缓冲及任务栈上的大帧结构。旧后端临时接入新 codec，SDK 接收也先检查大小和 offset，断线释放未完成缓冲。
 - 第二十二批验证：实际 codec 的 ASan/UBSan 覆盖独立 golden bytes、64 位最大值/大于 2^53 的 ID、60 KiB payload、空/缺失 header、畸形与溢出长度、重复/过量字段、分配失败和 20,000 组确定性变异输入；全 IM/MCP S3 固件构建通过。此批不声称完成飞书连接生命周期、WebSocket continuation 或平台多包合并，它们随下一阶段的原生后端迁移。
 
+- 第二十三批（P3 的飞书 HTTP 服务）：删除旧后端中的 HTTP、token 缓存、发送和私有附件下载实现，接入原生 claw_im_feishu_api 对象。凭据不可变且复制，令牌互斥刷新/授权头按调用复制，宿主停止与父期限向请求传递；更换对象前由宿主排空调用。共用 im_http 的有界 JSON/完整响应/主动关闭机制，发送成功还要求 code:0 和非空 message_id。卡片只在发起网络请求前按大小选择，发送失败不再自动重发成文本；长文本按 1,800 字节分片、首错停止。媒体最多 16 MiB、2 KiB 堆块流式 multipart，读取完整上传响应并验证 key 后才发送媒体消息，整个操作共用 120 秒协作期限。
+- 第二十三批附件契约：共用 download 改为 config/result，支持仅 HTTPS 的有界 Authorization，拒绝控制字符和重定向，MIME 去参数且超长/重复拒绝；失败仍可返回 HTTP status，但 size/MIME 仅成功后返回。飞书先原子落到独立 staging，再按安全路径和响应 MIME rename 到最终文件；文件键包含 resource_key，避免同 post 附件互相覆盖；失败保留旧最终文件，时间戳使用墙钟。平台 token 错误只影响下一次刷新，无自动重放。
+- 第二十三批验证：真实 HTTP owner/cJSON/文件/互斥的 ASan/UBSan 覆盖 8 个并发取 token、双实例隔离、卡片/分片首错无重发、业务/HTTP/ID/TTL/超限/不完整响应、文本与媒体的逐处分配失败清理、约 200 KiB 流式内容逐字节核对及单笔分配上限、下载 URL 转义/鉴权/取消与旧文件保留。共用附件授权/头部错误回归、Telegram/QQ 主机回归通过，全 IM/MCP S3 构建及收尾改动再次构建通过；未实际连接飞书。旧连接/入站 formatter 的实例化与线程排空仍在下一批完成。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

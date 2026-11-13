@@ -178,6 +178,8 @@ typedef struct {
     const claw_im_gateway_control_t *parent;
     int64_t deadline;
     size_t bytes, limit, headers;
+    char mime[CLAW_IM_ATTACHMENT_MIME_BYTES];
+    bool has_mime;
     esp_err_t error;
 } transfer_t;
 static esp_err_t check(transfer_t *t)
@@ -262,6 +264,27 @@ static esp_err_t receive(esp_http_client_event_t *event)
             t->error = ESP_ERR_INVALID_SIZE;
         else
             t->headers += size;
+        if (t->error == ESP_OK && event->header_key && event->header_value &&
+            !strcasecmp(event->header_key, "Content-Type")) {
+            const char *value = event->header_value;
+            while (*value == ' ' || *value == '\t')
+                ++value;
+            size_t length = strcspn(value, ";");
+            while (length && (value[length - 1] == ' ' || value[length - 1] == '\t'))
+                --length;
+            if (!length || length >= sizeof(t->mime) || t->has_mime)
+                t->error = ESP_ERR_INVALID_RESPONSE;
+            else {
+                for (size_t i = 0; i < length; i++)
+                    if ((unsigned char)value[i] <= 32 || (unsigned char)value[i] >= 127)
+                        t->error = ESP_ERR_INVALID_RESPONSE;
+                if (t->error == ESP_OK) {
+                    memcpy(t->mime, value, length);
+                    t->mime[length] = 0;
+                    t->has_mime = true;
+                }
+            }
+        }
     } else if (event->event_id == HTTP_EVENT_ON_DATA && event->data_len > 0) {
         size_t size = (size_t)event->data_len;
         if (!event->data)
@@ -278,14 +301,26 @@ static esp_err_t receive(esp_http_client_event_t *event)
         esp_http_client_close(event->client);
     return t->error;
 }
-esp_err_t claw_im_attachment_download_url_to_file(const char *url, const char *path, size_t max_bytes,
-                                                  const claw_im_gateway_control_t *control, size_t *out_bytes)
+esp_err_t claw_im_attachment_download(const claw_im_attachment_download_config_t *c,
+                                      claw_im_attachment_download_result_t *out)
 {
-    if (out_bytes)
-        *out_bytes = 0;
+    if (out)
+        memset(out, 0, sizeof(*out));
+    if (!c)
+        return ESP_ERR_INVALID_ARG;
+    const char *url = c->url, *path = c->path;
+    size_t max_bytes = c->max_bytes;
+    const claw_im_gateway_control_t *control = c->control;
     if (!url || strlen(url) >= ATTACHMENT_URL_BYTES || !claw_http_url_allowed(url, "*") ||
         max_bytes > CLAW_IM_ATTACHMENT_MAX_BYTES)
         return ESP_ERR_INVALID_ARG;
+    if (c->authorization) {
+        if (!c->authorization[0] || strlen(c->authorization) > 1024 || strncmp(url, "https://", 8))
+            return ESP_ERR_INVALID_ARG;
+        for (const unsigned char *p = (const unsigned char *)c->authorization; *p; p++)
+            if (*p < 32 || *p >= 127)
+                return ESP_ERR_INVALID_ARG;
+    }
     transfer_t *t = calloc(1, sizeof(*t));
     if (!t)
         return ESP_ERR_NO_MEM;
@@ -310,18 +345,24 @@ esp_err_t claw_im_attachment_download_url_to_file(const char *url, const char *p
                 err = ESP_ERR_NO_MEM;
         }
     }
+    if (err == ESP_OK && c->authorization)
+        err = esp_http_client_set_header(t->client, "Authorization", c->authorization);
     if (err == ESP_OK) {
         err = esp_http_client_perform(t->client);
         if (t->error != ESP_OK)
             err = t->error; // SDKs may swallow callback failures.
         int status = esp_http_client_get_status_code(t->client);
+        if (out)
+            out->http_status = status;
         if (err == ESP_OK &&
             (status < 200 || status >= 300 || !t->bytes || !esp_http_client_is_complete_data_received(t->client)))
             err = ESP_FAIL;
     }
     err = finish(t, path, err);
-    if (err == ESP_OK && out_bytes)
-        *out_bytes = t->bytes;
+    if (err == ESP_OK && out) {
+        out->size_bytes = t->bytes;
+        strcpy(out->mime, t->mime);
+    }
     free(t);
     return err;
 }

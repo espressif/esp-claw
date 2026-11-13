@@ -5,6 +5,9 @@
  */
 #include "cap_im_feishu.h"
 #include "claw_im_feishu_frame.h"
+#include "claw_im_feishu_api.h"
+#include "claw_utils_time.h"
+#include <limits.h>
 #include "claw_json.h"
 #include "claw_utils_string.h"
 
@@ -29,7 +32,6 @@
 #include "esp_crt_bundle.h"
 #include "esp_attr.h"
 #include "esp_event.h"
-#include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_websocket_client.h"
@@ -38,26 +40,13 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
-#define CAP_IM_FEISHU_API_BASE "https://open.feishu.cn/open-apis"
-#define CAP_IM_FEISHU_AUTH_URL CAP_IM_FEISHU_API_BASE "/auth/v3/tenant_access_token/internal"
-#define CAP_IM_FEISHU_SEND_MSG_URL CAP_IM_FEISHU_API_BASE "/im/v1/messages"
-#define CAP_IM_FEISHU_UPLOAD_IMAGE_URL CAP_IM_FEISHU_API_BASE "/im/v1/images"
-#define CAP_IM_FEISHU_UPLOAD_FILE_URL CAP_IM_FEISHU_API_BASE "/im/v1/files"
-#define CAP_IM_FEISHU_WS_CONFIG_URL "https://open.feishu.cn/callback/ws/endpoint"
-#define CAP_IM_FEISHU_MULTIPART_BOUNDARY "----cap_im_feishu_boundary"
 
 #define CAP_IM_FEISHU_APP_ID_LEN 64
 #define CAP_IM_FEISHU_APP_SECRET_LEN 256
-#define CAP_IM_FEISHU_TOKEN_LEN 512
 #define CAP_IM_FEISHU_URL_LEN 512
 #define CAP_IM_FEISHU_PATH_LEN 256
 #define CAP_IM_FEISHU_NAME_LEN 96
-#define CAP_IM_FEISHU_EVENT_ID_LEN 96
-#define CAP_IM_FEISHU_MEDIA_KEY_LEN 256
 #define CAP_IM_FEISHU_MAX_RESPONSE 4096
-#define CAP_IM_FEISHU_MAX_CHUNK_LEN 1800
-#define CAP_IM_FEISHU_MAX_CARD_MARKDOWN_LEN 6000
-#define CAP_IM_FEISHU_MAX_CARD_CONTENT_LEN 8192
 #define CAP_IM_FEISHU_DEDUP_CACHE_SIZE 64
 #define CAP_IM_FEISHU_RECONNECT_DELAY_MS 3000
 #define CAP_IM_FEISHU_INITIAL_CONNECT_TIMEOUT_MS 15000
@@ -98,15 +87,9 @@ typedef struct {
 } cap_im_feishu_attachment_path_t;
 
 typedef struct {
-    char *mime_buf;
-    size_t mime_buf_size;
-} cap_im_feishu_download_ctx_t;
-
-typedef struct {
     char app_id[CAP_IM_FEISHU_APP_ID_LEN];
     char app_secret[CAP_IM_FEISHU_APP_SECRET_LEN];
-    char tenant_token[CAP_IM_FEISHU_TOKEN_LEN];
-    int64_t token_expire_time_ms;
+    claw_im_feishu_api_handle_t api;
     char ws_url[CAP_IM_FEISHU_URL_LEN];
     int ws_ping_interval_ms;
     int ws_reconnect_interval_ms;
@@ -233,209 +216,6 @@ static void cap_im_feishu_resp_free(cap_im_feishu_resp_t *resp)
     memset(resp, 0, sizeof(*resp));
 }
 
-static esp_err_t cap_im_feishu_http_event_handler(esp_http_client_event_t *evt)
-{
-    cap_im_feishu_resp_t *resp = (cap_im_feishu_resp_t *)evt->user_data;
-
-    if (evt->event_id == HTTP_EVENT_ON_DATA) {
-        return cap_im_feishu_resp_append(resp, (const char *)evt->data, evt->data_len);
-    }
-
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_feishu_http_json(const char *url,
-                                         const char *method,
-                                         const char *authorization,
-                                         const char *body,
-                                         char **out_response,
-                                         int *out_status)
-{
-    cap_im_feishu_resp_t resp = {0};
-    esp_http_client_config_t config = {0};
-    esp_http_client_handle_t client = NULL;
-    esp_err_t err;
-
-    if (out_response) {
-        *out_response = NULL;
-    }
-    if (out_status) {
-        *out_status = 0;
-    }
-    if (!url || !method || !out_response || !out_status) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    err = cap_im_feishu_resp_init(&resp);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    config.url = url;
-    config.event_handler = cap_im_feishu_http_event_handler;
-    config.user_data = &resp;
-    config.timeout_ms = 15000;
-    config.buffer_size = 2048;
-    config.buffer_size_tx = 2048;
-    config.crt_bundle_attach = esp_crt_bundle_attach;
-#ifdef CONFIG_HTTP_REUSE_ENABLE
-    config.keep_alive_enable = true;
-#endif
-
-    client = esp_http_client_init(&config);
-    if (!client) {
-        cap_im_feishu_resp_free(&resp);
-        return ESP_FAIL;
-    }
-
-    if (strcmp(method, "POST") == 0) {
-        esp_http_client_set_method(client, HTTP_METHOD_POST);
-    } else {
-        esp_http_client_set_method(client, HTTP_METHOD_GET);
-    }
-    esp_http_client_set_header(client, "Content-Type", "application/json; charset=utf-8");
-    if (authorization && authorization[0]) {
-        esp_http_client_set_header(client, "Authorization", authorization);
-    }
-    if (body) {
-        esp_http_client_set_post_field(client, body, (int)strlen(body));
-    }
-
-    err = esp_http_client_perform(client);
-    *out_status = esp_http_client_get_status_code(client);
-    esp_http_client_cleanup(client);
-    if (err != ESP_OK) {
-        cap_im_feishu_resp_free(&resp);
-        return err;
-    }
-
-    *out_response = resp.buf;
-    resp.buf = NULL;
-    cap_im_feishu_resp_free(&resp);
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_feishu_get_tenant_token(void)
-{
-    cJSON *body = NULL;
-    char *json_str = NULL;
-    char *response = NULL;
-    cJSON *root = NULL;
-    cJSON *code_json = NULL;
-    cJSON *token_json = NULL;
-    cJSON *expire_json = NULL;
-    int status = 0;
-    int64_t now_ms = cap_im_feishu_now_ms();
-    esp_err_t err = ESP_OK;
-
-    if (s_feishu.tenant_token[0] && now_ms + 300000 < s_feishu.token_expire_time_ms) {
-        return ESP_OK;
-    }
-    if (!s_feishu.app_id[0] || !s_feishu.app_secret[0]) {
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    body = cJSON_CreateObject();
-    if (!body) {
-        return ESP_ERR_NO_MEM;
-    }
-    cJSON_AddStringToObject(body, "app_id", s_feishu.app_id);
-    cJSON_AddStringToObject(body, "app_secret", s_feishu.app_secret);
-    json_str = cJSON_PrintUnformatted(body);
-    cJSON_Delete(body);
-    if (!json_str) {
-        return ESP_ERR_NO_MEM;
-    }
-
-    err = cap_im_feishu_http_json(CAP_IM_FEISHU_AUTH_URL, "POST", NULL, json_str, &response, &status);
-    free(json_str);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Feishu token request failed: %s", esp_err_to_name(err));
-        return err;
-    }
-    if (status != 200) {
-        ESP_LOGE(TAG, "Feishu token request HTTP %d", status);
-        free(response);
-        return ESP_FAIL;
-    }
-
-    root = cJSON_Parse(response);
-    free(response);
-    if (!root) {
-        ESP_LOGE(TAG, "Feishu token response parse failed");
-        return ESP_FAIL;
-    }
-
-    code_json = cJSON_GetObjectItem(root, "code");
-    token_json = cJSON_GetObjectItem(root, "tenant_access_token");
-    expire_json = cJSON_GetObjectItem(root, "expire");
-    if (!cJSON_IsNumber(code_json) || code_json->valueint != 0 ||
-            !cJSON_IsString(token_json) || !token_json->valuestring) {
-        ESP_LOGE(TAG, "Feishu token response invalid");
-        cJSON_Delete(root);
-        return ESP_FAIL;
-    }
-
-    strlcpy(s_feishu.tenant_token, token_json->valuestring, sizeof(s_feishu.tenant_token));
-    s_feishu.token_expire_time_ms = now_ms +
-                                    (int64_t)(cJSON_IsNumber(expire_json) ? expire_json->valueint : 7200) * 1000LL;
-    ESP_LOGI(TAG, "Feishu tenant token refreshed");
-    cJSON_Delete(root);
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_feishu_api_call(const char *url, const char *method, const char *body, char **out_response)
-{
-    char auth_header[CAP_IM_FEISHU_TOKEN_LEN + 16];
-    int status = 0;
-    esp_err_t err;
-
-    if (!url || !method || !out_response) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    err = cap_im_feishu_get_tenant_token();
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    snprintf(auth_header, sizeof(auth_header), "Bearer %s", s_feishu.tenant_token);
-    err = cap_im_feishu_http_json(url, method, auth_header, body, out_response, &status);
-    if (err != ESP_OK) {
-        return err;
-    }
-    if (status != 200) {
-        ESP_LOGE(TAG, "Feishu API call HTTP %d url=%s", status, url);
-        free(*out_response);
-        *out_response = NULL;
-        return ESP_FAIL;
-    }
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_feishu_validate_api_success_response(const char *response)
-{
-    cJSON *root = NULL;
-    cJSON *code_json = NULL;
-    esp_err_t err = ESP_FAIL;
-
-    if (!response) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    root = cJSON_Parse(response);
-    if (!root) {
-        return ESP_FAIL;
-    }
-
-    code_json = cJSON_GetObjectItem(root, "code");
-    if (cJSON_IsNumber(code_json) && code_json->valueint == 0) {
-        err = ESP_OK;
-    }
-    cJSON_Delete(root);
-    return err;
-}
-
 static bool cap_im_feishu_parse_query_param(const char *url, const char *key, char *out, size_t out_size)
 {
     const char *q = NULL;
@@ -466,7 +246,8 @@ static bool cap_im_feishu_parse_query_param(const char *url, const char *key, ch
         name_len = (size_t)(eq - q);
         if (name_len == key_len && strncmp(q, key, key_len) == 0) {
             value_len = amp ? (size_t)(amp - (eq + 1)) : strlen(eq + 1);
-            copy_len = value_len < out_size - 1 ? value_len : out_size - 1;
+            if (value_len >= out_size) return false;
+            copy_len = value_len;
             memcpy(out, eq + 1, copy_len);
             out[copy_len] = '\0';
             return true;
@@ -480,188 +261,35 @@ static bool cap_im_feishu_parse_query_param(const char *url, const char *key, ch
     return false;
 }
 
-static const char *cap_im_feishu_basename(const char *path)
-{
-    const char *slash = NULL;
-    const char *backslash = NULL;
-
-    if (!path || !path[0]) {
-        return "";
-    }
-
-    slash = strrchr(path, '/');
-    backslash = strrchr(path, '\\');
-    if (backslash && (!slash || backslash > slash)) {
-        slash = backslash;
-    }
-    return slash ? slash + 1 : path;
-}
-
-static const char *cap_im_feishu_guess_upload_mime(const char *path, bool is_image)
-{
-    const char *extension = NULL;
-
-    if (!path) {
-        return is_image ? "image/jpeg" : "application/octet-stream";
-    }
-
-    extension = strrchr(path, '.');
-    if (!extension || !extension[1]) {
-        return is_image ? "image/jpeg" : "application/octet-stream";
-    }
-
-    extension++;
-    if (strcasecmp(extension, "jpg") == 0 || strcasecmp(extension, "jpeg") == 0) {
-        return "image/jpeg";
-    }
-    if (strcasecmp(extension, "png") == 0) {
-        return "image/png";
-    }
-    if (strcasecmp(extension, "gif") == 0) {
-        return "image/gif";
-    }
-    if (strcasecmp(extension, "webp") == 0) {
-        return "image/webp";
-    }
-    if (strcasecmp(extension, "txt") == 0) {
-        return "text/plain";
-    }
-    if (strcasecmp(extension, "json") == 0) {
-        return "application/json";
-    }
-    if (strcasecmp(extension, "pdf") == 0) {
-        return "application/pdf";
-    }
-
-    return is_image ? "image/jpeg" : "application/octet-stream";
-}
-
-static esp_err_t cap_im_feishu_http_client_write_all(esp_http_client_handle_t client,
-                                                     const char *buf,
-                                                     size_t len)
-{
-    size_t offset = 0;
-
-    if (!client || (!buf && len > 0)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    while (offset < len) {
-        int written = esp_http_client_write(client, buf + offset, (int)(len - offset));
-
-        if (written <= 0) {
-            return ESP_FAIL;
-        }
-        offset += (size_t)written;
-    }
-
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_feishu_stream_file_to_http_client(esp_http_client_handle_t client, FILE *file)
-{
-    char buf[2048];
-
-    if (!client || !file) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    while (!feof(file)) {
-        size_t read_len = fread(buf, 1, sizeof(buf), file);
-
-        if (read_len == 0) {
-            if (ferror(file)) {
-                return ESP_FAIL;
-            }
-            break;
-        }
-        if (cap_im_feishu_http_client_write_all(client, buf, read_len) != ESP_OK) {
-            return ESP_FAIL;
-        }
-    }
-
-    return ESP_OK;
-}
-
 static esp_err_t cap_im_feishu_pull_ws_config(void)
 {
-    cJSON *body = NULL;
-    char *json_str = NULL;
-    char *response = NULL;
     cJSON *root = NULL;
-    cJSON *code_json = NULL;
-    cJSON *data_json = NULL;
-    cJSON *url_json = NULL;
-    cJSON *config_json = NULL;
-    char service_id[24] = {0};
-    int status = 0;
-    esp_err_t err;
-
-    body = cJSON_CreateObject();
-    if (!body) {
-        return ESP_ERR_NO_MEM;
+    esp_err_t err = claw_im_feishu_api_get_endpoint(s_feishu.api, NULL, &root);
+    if (err != ESP_OK) return err;
+    cJSON *data = cJSON_GetObjectItemCaseSensitive(root, "data");
+    cJSON *config = cJSON_GetObjectItemCaseSensitive(data, "ClientConfig");
+    const char *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(data, "URL"));
+    char service[24];
+    if (!url || strncmp(url, "wss://", 6) || strlen(url) >= sizeof(s_feishu.ws_url) ||
+        !cap_im_feishu_parse_query_param(url, "service_id", service, sizeof(service))) err = ESP_ERR_INVALID_RESPONSE;
+    if (err == ESP_OK) {
+        char *end = NULL;
+        errno = 0;
+        long id = strtol(service, &end, 10);
+        if (!service[0] || *end || errno || id < 0 || id > INT_MAX) err = ESP_ERR_INVALID_RESPONSE;
+        else { strcpy(s_feishu.ws_url, url); s_feishu.ws_service_id = (int)id; }
     }
-    cJSON_AddStringToObject(body, "AppID", s_feishu.app_id);
-    cJSON_AddStringToObject(body, "AppSecret", s_feishu.app_secret);
-    json_str = cJSON_PrintUnformatted(body);
-    cJSON_Delete(body);
-    if (!json_str) {
-        return ESP_ERR_NO_MEM;
-    }
-
-    err = cap_im_feishu_http_json(CAP_IM_FEISHU_WS_CONFIG_URL, "POST", NULL, json_str, &response, &status);
-    free(json_str);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Feishu WS config request failed: %s", esp_err_to_name(err));
-        return err;
-    }
-    if (status != 200) {
-        ESP_LOGE(TAG, "Feishu WS config HTTP %d", status);
-        free(response);
-        return ESP_FAIL;
-    }
-
-    root = cJSON_Parse(response);
-    free(response);
-    if (!root) {
-        ESP_LOGE(TAG, "Feishu WS config parse failed");
-        return ESP_FAIL;
-    }
-
-    code_json = cJSON_GetObjectItem(root, "code");
-    data_json = cJSON_GetObjectItem(root, "data");
-    url_json = cJSON_IsObject(data_json) ? cJSON_GetObjectItem(data_json, "URL") : NULL;
-    config_json = cJSON_IsObject(data_json) ? cJSON_GetObjectItem(data_json, "ClientConfig") : NULL;
-    if (!cJSON_IsNumber(code_json) || code_json->valueint != 0 ||
-            !cJSON_IsString(url_json) || !url_json->valuestring) {
-        cJSON_Delete(root);
-        ESP_LOGE(TAG, "Feishu WS config response invalid");
-        return ESP_FAIL;
-    }
-
-    strlcpy(s_feishu.ws_url, url_json->valuestring, sizeof(s_feishu.ws_url));
-    if (cap_im_feishu_parse_query_param(s_feishu.ws_url, "service_id", service_id, sizeof(service_id))) {
-        s_feishu.ws_service_id = atoi(service_id);
-    }
-    if (cJSON_IsObject(config_json)) {
-        cJSON *ping_json = cJSON_GetObjectItem(config_json, "PingInterval");
-        cJSON *reconnect_json = cJSON_GetObjectItem(config_json, "ReconnectInterval");
-        cJSON *nonce_json = cJSON_GetObjectItem(config_json, "ReconnectNonce");
-
-        if (cJSON_IsNumber(ping_json)) {
-            s_feishu.ws_ping_interval_ms = ping_json->valueint * 1000;
-        }
-        if (cJSON_IsNumber(reconnect_json)) {
-            s_feishu.ws_reconnect_interval_ms = reconnect_json->valueint * 1000;
-        }
-        if (cJSON_IsNumber(nonce_json)) {
-            s_feishu.ws_reconnect_nonce_ms = nonce_json->valueint * 1000;
-        }
-    }
-
-    ESP_LOGI(TAG, "Feishu WS endpoint ready service_id=%d", s_feishu.ws_service_id);
+    cJSON *ping = cJSON_GetObjectItemCaseSensitive(config, "PingInterval");
+    cJSON *retry = cJSON_GetObjectItemCaseSensitive(config, "ReconnectInterval");
+    cJSON *nonce = cJSON_GetObjectItemCaseSensitive(config, "ReconnectNonce");
+    if (cJSON_IsNumber(ping) && ping->valuedouble >= 1 && ping->valuedouble <= 300 && ping->valuedouble == ping->valueint)
+        s_feishu.ws_ping_interval_ms = ping->valueint * 1000;
+    if (cJSON_IsNumber(retry) && retry->valuedouble >= 1 && retry->valuedouble <= 300 && retry->valuedouble == retry->valueint)
+        s_feishu.ws_reconnect_interval_ms = retry->valueint * 1000;
+    if (cJSON_IsNumber(nonce) && nonce->valuedouble >= 0 && nonce->valuedouble <= 60 && nonce->valuedouble == nonce->valueint)
+        s_feishu.ws_reconnect_nonce_ms = nonce->valueint * 1000;
     cJSON_Delete(root);
-    return ESP_OK;
+    return err;
 }
 
 static esp_err_t cap_im_feishu_publish_inbound_text(const char *chat_id,
@@ -682,7 +310,7 @@ static esp_err_t cap_im_feishu_publish_inbound_text(const char *chat_id,
         .event_type = "message",
         .content_type = "text",
         .text = content,
-        .timestamp_ms = cap_im_feishu_now_ms(),
+        .timestamp_ms = claw_utils_time_now_ms(),
     });
 }
 
@@ -706,7 +334,7 @@ static esp_err_t cap_im_feishu_publish_attachment_event(const char *chat_id,
         .content_type = content_type,
         .text = "",
         .payload_json = payload_json,
-        .timestamp_ms = cap_im_feishu_now_ms(),
+        .timestamp_ms = claw_utils_time_now_ms(),
     });
 }
 
@@ -764,78 +392,6 @@ static cap_im_feishu_attachment_job_t *cap_im_feishu_make_attachment_job(const c
     return job;
 }
 
-static esp_err_t cap_im_feishu_ensure_dir(const char *path)
-{
-    struct stat st = {0};
-
-    if (!path || !path[0]) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    if (stat(path, &st) == 0) {
-        return S_ISDIR(st.st_mode) ? ESP_OK : ESP_FAIL;
-    }
-
-    if (mkdir(path, 0755) != 0 && errno != EEXIST) {
-        return ESP_FAIL;
-    }
-
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_feishu_ensure_parent_dirs(const char *path)
-{
-    char dir[CAP_IM_FEISHU_PATH_LEN];
-    char *cursor = NULL;
-    char *slash = NULL;
-    char *create_from = NULL;
-    struct stat st = {0};
-
-    if (!path || !path[0]) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    strlcpy(dir, path, sizeof(dir));
-    slash = strrchr(dir, '/');
-    if (!slash) {
-        return ESP_OK;
-    }
-    *slash = '\0';
-
-    if (dir[0] != '/') {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    for (cursor = dir + 1; *cursor; cursor++) {
-        if (*cursor != '/') {
-            continue;
-        }
-
-        *cursor = '\0';
-        if (stat(dir, &st) == 0 && S_ISDIR(st.st_mode)) {
-            create_from = cursor + 1;
-        }
-        *cursor = '/';
-    }
-
-    if (!create_from) {
-        return ESP_FAIL;
-    }
-
-    for (cursor = create_from; *cursor; cursor++) {
-        if (*cursor == '/') {
-            *cursor = '\0';
-            if (cap_im_feishu_ensure_dir(dir) != ESP_OK) {
-                *cursor = '/';
-                return ESP_FAIL;
-            }
-            *cursor = '/';
-        }
-    }
-
-    return cap_im_feishu_ensure_dir(dir);
-}
-
 static esp_err_t cap_im_feishu_save_attachment_metadata(const char *chat_id,
                                                         const char *sender_id,
                                                         const char *message_id,
@@ -890,7 +446,7 @@ static esp_err_t cap_im_feishu_save_attachment_metadata(const char *chat_id,
         .source_key = "message_type",
         .source_value = message_type,
         .size_bytes = strlen(content_json),
-        .saved_at_ms = cap_im_feishu_now_ms(),
+        .saved_at_ms = claw_utils_time_now_ms(),
     }, &payload_json);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Feishu metadata payload build failed message=%s path=%s", message_id, saved_path);
@@ -971,236 +527,35 @@ static esp_err_t cap_im_feishu_build_attachment_path(cap_im_feishu_attachment_pa
         path->saved_name, path->saved_name_size, path->saved_path, path->saved_path_size);
 }
 
-static esp_err_t cap_im_feishu_download_event_handler(esp_http_client_event_t *event)
+static esp_err_t cap_im_feishu_download_attachment(const char *message_id, const char *resource_key,
+                                                   const char *kind, cap_im_feishu_attachment_path_t *path,
+                                                   char *mime, size_t mime_size, size_t *out_bytes)
 {
-    cap_im_feishu_download_ctx_t *ctx = (cap_im_feishu_download_ctx_t *)event->user_data;
-    char *separator = NULL;
-
-    if (!ctx || !ctx->mime_buf || ctx->mime_buf_size == 0 ||
-            event->event_id != HTTP_EVENT_ON_HEADER ||
-            !event->header_key || !event->header_value ||
-            strcasecmp(event->header_key, "Content-Type") != 0) {
-        return ESP_OK;
-    }
-
-    strlcpy(ctx->mime_buf, event->header_value, ctx->mime_buf_size);
-    separator = strchr(ctx->mime_buf, ';');
-    if (separator) {
-        *separator = '\0';
-    }
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_feishu_download_attachment(const char *message_id,
-                                                   const char *resource_key,
-                                                   const char *resource_type,
-                                                   cap_im_feishu_attachment_path_t *path,
-                                                   char *mime_buf,
-                                                   size_t mime_buf_size,
-                                                   size_t *out_bytes)
-{
-    esp_http_client_config_t config = {0};
-    esp_http_client_handle_t client = NULL;
-    cap_im_feishu_download_ctx_t download_ctx = {
-        .mime_buf = mime_buf,
-        .mime_buf_size = mime_buf_size,
-    };
-    char auth_header[CAP_IM_FEISHU_TOKEN_LEN + 16];
-    char url[CAP_IM_FEISHU_URL_LEN];
-    FILE *file = NULL;
-    char read_buf[2048];
-    size_t total_bytes = 0;
-    int content_length = 0;
-    int status = 0;
-    esp_err_t err;
-
-    if (mime_buf && mime_buf_size > 0) {
-        mime_buf[0] = '\0';
-    }
-    if (out_bytes) {
-        *out_bytes = 0;
-    }
-    if (!message_id || !resource_key || !resource_type || !path) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    err = cap_im_feishu_get_tenant_token();
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG,
-                 "Feishu attachment token fetch failed message=%s kind=%s err=%s",
-                 message_id,
-                 resource_type,
-                 esp_err_to_name(err));
-        return err;
-    }
-
-    snprintf(url,
-             sizeof(url),
-             CAP_IM_FEISHU_API_BASE "/im/v1/messages/%s/resources/%s?type=%s",
-             message_id,
-             resource_key,
-             resource_type);
-    snprintf(auth_header, sizeof(auth_header), "Bearer %s", s_feishu.tenant_token);
-
-    config.url = url;
-    config.timeout_ms = 30000;
-    config.buffer_size = sizeof(read_buf);
-    config.buffer_size_tx = 2048;
-    config.crt_bundle_attach = esp_crt_bundle_attach;
-    config.event_handler = cap_im_feishu_download_event_handler;
-    config.user_data = &download_ctx;
-
-    client = esp_http_client_init(&config);
-    if (!client) {
-        ESP_LOGE(TAG, "Feishu attachment HTTP client init failed message=%s", message_id);
-        return ESP_FAIL;
-    }
-
-    esp_http_client_set_method(client, HTTP_METHOD_GET);
-    esp_http_client_set_header(client, "Authorization", auth_header);
-
-    err = esp_http_client_open(client, 0);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG,
-                 "Feishu attachment open failed message=%s kind=%s err=%s url=%s",
-                 message_id,
-                 resource_type,
-                 esp_err_to_name(err),
-                 url);
-        esp_http_client_cleanup(client);
-        return err;
-    }
-
-    content_length = esp_http_client_fetch_headers(client);
-    status = esp_http_client_get_status_code(client);
-    if (status < 200 || status >= 300) {
-        char error_buf[192] = {0};
-        int error_len = esp_http_client_read(client, error_buf, sizeof(error_buf) - 1);
-
-        if (error_len > 0) {
-            error_buf[error_len] = '\0';
-        } else {
-            error_buf[0] = '\0';
-        }
-        ESP_LOGW(TAG,
-                 "Feishu attachment HTTP error message=%s kind=%s status=%d body=%s",
-                 message_id,
-                 resource_type,
-                 status,
-                 error_buf[0] ? error_buf : "(empty)");
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
-        return ESP_FAIL;
-    }
-    if (content_length > 0 &&
-            (size_t)content_length > (s_feishu.max_inbound_file_bytes ? s_feishu.max_inbound_file_bytes :
-                                      (2 * 1024 * 1024))) {
-        ESP_LOGW(TAG,
-                 "Feishu attachment too large before read message=%s kind=%s content_length=%d limit=%u",
-                 message_id,
-                 resource_type,
-                 content_length,
-                 (unsigned)(s_feishu.max_inbound_file_bytes ? s_feishu.max_inbound_file_bytes :
-                            (2 * 1024 * 1024)));
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    if (mime_buf && mime_buf_size > 0 && strcmp(resource_type, "file") == 0 && !mime_buf[0]) {
-        strlcpy(mime_buf, "application/octet-stream", mime_buf_size);
-    }
-
-    err = cap_im_feishu_build_attachment_path(path, mime_buf && mime_buf[0] ? mime_buf : NULL);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG,
-                 "Feishu attachment path build failed message=%s kind=%s err=%s",
-                 message_id,
-                 resource_type,
-                 esp_err_to_name(err));
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
-        return err;
-    }
-
-    err = cap_im_feishu_ensure_parent_dirs(path->saved_path);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG,
-                 "Feishu attachment ensure dir failed message=%s path=%s err=%s",
-                 message_id,
-                 path->saved_path,
-                 esp_err_to_name(err));
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
-        return err;
-    }
-
-    file = fopen(path->saved_path, "wb");
-    if (!file) {
-        ESP_LOGW(TAG, "Feishu attachment open file failed path=%s errno=%d", path->saved_path, errno);
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
-        return ESP_FAIL;
-    }
-
-    while (1) {
-        int read_len = esp_http_client_read(client, read_buf, sizeof(read_buf));
-
-        if (read_len < 0) {
-            ESP_LOGW(TAG,
-                     "Feishu attachment read failed message=%s kind=%s after=%u",
-                     message_id,
-                     resource_type,
-                     (unsigned)total_bytes);
-            err = ESP_FAIL;
-            break;
-        }
-        if (read_len == 0) {
-            err = ESP_OK;
-            break;
-        }
-        total_bytes += (size_t)read_len;
-        if (total_bytes > (s_feishu.max_inbound_file_bytes ? s_feishu.max_inbound_file_bytes :
-                           (2 * 1024 * 1024))) {
-            ESP_LOGW(TAG,
-                     "Feishu attachment exceeded limit while reading message=%s kind=%s bytes=%u limit=%u",
-                     message_id,
-                     resource_type,
-                     (unsigned)total_bytes,
-                     (unsigned)(s_feishu.max_inbound_file_bytes ? s_feishu.max_inbound_file_bytes :
-                                (2 * 1024 * 1024)));
-            err = ESP_ERR_INVALID_SIZE;
-            break;
-        }
-        if (fwrite(read_buf, 1, (size_t)read_len, file) != (size_t)read_len) {
-            ESP_LOGW(TAG,
-                     "Feishu attachment fwrite failed path=%s errno=%d bytes=%u",
-                     path->saved_path,
-                     errno,
-                     (unsigned)total_bytes);
-            err = ESP_FAIL;
-            break;
-        }
-    }
-
-    fclose(file);
-    esp_http_client_close(client);
-    esp_http_client_cleanup(client);
-    if (err != ESP_OK || total_bytes == 0) {
-        ESP_LOGW(TAG,
-                 "Feishu attachment download failed final message=%s kind=%s err=%s bytes=%u",
-                 message_id,
-                 resource_type,
-                 esp_err_to_name(err != ESP_OK ? err : ESP_FAIL),
-                 (unsigned)total_bytes);
-        remove(path->saved_path);
-        return err != ESP_OK ? err : ESP_FAIL;
-    }
-
-    if (out_bytes) {
-        *out_bytes = total_bytes;
-    }
-    return ESP_OK;
+    if (!path || !mime || mime_size < CLAW_IM_ATTACHMENT_MIME_BYTES || !out_bytes) return ESP_ERR_INVALID_ARG;
+    mime[0] = 0; *out_bytes = 0;
+    // Include the resource key so multiple files in one post cannot overwrite each other.
+    char *file_key = claw_utils_string_dup_printf("%s:%s", message_id, resource_key);
+    if (!file_key) return ESP_ERR_NO_MEM;
+    cap_im_feishu_attachment_path_t destination = *path;
+    destination.message_id = file_key;
+    // A distinct staging name avoids replacing a published final path before MIME is known.
+    esp_err_t err = claw_im_attachment_build_saved_paths(s_feishu.attachment_root_dir, "feishu", path->chat_id,
+        file_key, "transfer", ".bin", path->saved_dir, path->saved_dir_size, path->saved_name,
+        path->saved_name_size, path->saved_path, path->saved_path_size);
+    char *staging = err == ESP_OK ? strdup(path->saved_path) : NULL;
+    if (err == ESP_OK && !staging) err = ESP_ERR_NO_MEM;
+    claw_im_attachment_download_result_t result;
+    if (err == ESP_OK) err = claw_im_feishu_api_download(s_feishu.api, &(claw_im_feishu_resource_config_t){
+        .message_id = message_id, .resource_key = resource_key, .kind = kind, .path = staging,
+        .max_bytes = s_feishu.max_inbound_file_bytes}, &result);
+    bool owns_staging = err == ESP_OK;
+    if (err == ESP_OK) err = cap_im_feishu_build_attachment_path(&destination, result.mime);
+    if (err == ESP_OK && atomic_load(&s_feishu.stop_requested)) err = CLAW_IM_ERR_CANCELLED;
+    if (err == ESP_OK && rename(staging, path->saved_path)) err = ESP_FAIL;
+    if (err == ESP_OK) { strcpy(mime, result.mime); *out_bytes = result.size_bytes; }
+    else if (owns_staging) remove(staging);
+    free(staging); free(file_key);
+    return err;
 }
 
 static esp_err_t cap_im_feishu_save_attachment(const char *chat_id,
@@ -1227,7 +582,7 @@ static esp_err_t cap_im_feishu_save_attachment(const char *chat_id,
         .saved_path = saved_path,
         .saved_path_size = sizeof(saved_path),
     };
-    char mime[64] = {0};
+    char mime[CLAW_IM_ATTACHMENT_MIME_BYTES] = {0};
     char *payload_json = NULL;
     size_t bytes = 0;
     esp_err_t err;
@@ -1269,7 +624,7 @@ static esp_err_t cap_im_feishu_save_attachment(const char *chat_id,
         .source_key = "resource_key",
         .source_value = resource_key,
         .size_bytes = bytes,
-        .saved_at_ms = cap_im_feishu_now_ms(),
+        .saved_at_ms = claw_utils_time_now_ms(),
     }, &payload_json);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Feishu attachment payload build failed message=%s path=%s", message_id, saved_path);
@@ -2204,470 +1559,20 @@ static esp_err_t cap_im_feishu_stop_backend(void)
     return cap_im_feishu_stop();
 }
 
-static esp_err_t cap_im_feishu_send_message_content(const char *chat_id,
-                                                    const char *msg_type,
-                                                    const char *content_json)
+static esp_err_t cap_im_feishu_gateway_send_message(const claw_im_gateway_message_t *message, void *ctx)
 {
-    const char *id_type = NULL;
-    cJSON *body = NULL;
-    char *body_str = NULL;
-    char *response = NULL;
-    char url[CAP_IM_FEISHU_URL_LEN];
-    esp_err_t err;
-
-    if (!chat_id || !chat_id[0] || !msg_type || !msg_type[0] || !content_json || !content_json[0]) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (!s_feishu.app_id[0] || !s_feishu.app_secret[0]) {
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    id_type = strncmp(chat_id, "ou_", 3) == 0 ? "open_id" : "chat_id";
-    snprintf(url, sizeof(url), "%s?receive_id_type=%s", CAP_IM_FEISHU_SEND_MSG_URL, id_type);
-
-    body = cJSON_CreateObject();
-    if (!body) {
-        return ESP_ERR_NO_MEM;
-    }
-
-    cJSON_AddStringToObject(body, "receive_id", chat_id);
-    cJSON_AddStringToObject(body, "msg_type", msg_type);
-    cJSON_AddStringToObject(body, "content", content_json);
-    body_str = cJSON_PrintUnformatted(body);
-    cJSON_Delete(body);
-    if (!body_str) {
-        return ESP_ERR_NO_MEM;
-    }
-
-    err = cap_im_feishu_api_call(url, "POST", body_str, &response);
-    free(body_str);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    err = cap_im_feishu_validate_api_success_response(response);
-    free(response);
-    return err;
+    (void)ctx;
+    return claw_im_feishu_api_send_message(s_feishu.api, message);
 }
-
-static esp_err_t cap_im_feishu_build_markdown_card_content(const char *message,
-                                                           char **out_content)
+static esp_err_t cap_im_feishu_gateway_send_image(const claw_im_gateway_media_t *media, void *ctx)
 {
-    cJSON *card = NULL;
-    cJSON *body = NULL;
-    cJSON *elements = NULL;
-    cJSON *element = NULL;
-    char *content_str = NULL;
-    size_t message_len = 0;
-    size_t content_len = 0;
-    esp_err_t err = ESP_OK;
-
-    if (out_content) {
-        *out_content = NULL;
-    }
-    if (!message || !message[0] || !out_content) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    message_len = strlen(message);
-    if (message_len > CAP_IM_FEISHU_MAX_CARD_MARKDOWN_LEN) {
-        ESP_LOGW(TAG,
-                 "Feishu markdown card skipped, message too large len=%u max=%u",
-                 (unsigned int)message_len,
-                 (unsigned int)CAP_IM_FEISHU_MAX_CARD_MARKDOWN_LEN);
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    card = cJSON_CreateObject();
-    if (!card) {
-        return ESP_ERR_NO_MEM;
-    }
-
-    body = cJSON_CreateObject();
-    elements = cJSON_CreateArray();
-    element = cJSON_CreateObject();
-    if (!body || !elements || !element ||
-            !cJSON_AddStringToObject(card, "schema", "2.0") ||
-            !cJSON_AddStringToObject(element, "tag", "markdown") ||
-            !cJSON_AddStringToObject(element, "content", message)) {
-        err = ESP_ERR_NO_MEM;
-        goto cleanup;
-    }
-
-    if (!cJSON_AddItemToArray(elements, element)) {
-        err = ESP_ERR_NO_MEM;
-        goto cleanup;
-    }
-    element = NULL;
-
-    if (!cJSON_AddItemToObject(body, "elements", elements)) {
-        err = ESP_ERR_NO_MEM;
-        goto cleanup;
-    }
-    elements = NULL;
-
-    if (!cJSON_AddItemToObject(card, "body", body)) {
-        err = ESP_ERR_NO_MEM;
-        goto cleanup;
-    }
-    body = NULL;
-
-    content_str = cJSON_PrintUnformatted(card);
-    if (!content_str) {
-        err = ESP_ERR_NO_MEM;
-        goto cleanup;
-    }
-
-    content_len = strlen(content_str);
-    if (content_len > CAP_IM_FEISHU_MAX_CARD_CONTENT_LEN) {
-        ESP_LOGW(TAG,
-                 "Feishu markdown card skipped, payload too large len=%u max=%u",
-                 (unsigned int)content_len,
-                 (unsigned int)CAP_IM_FEISHU_MAX_CARD_CONTENT_LEN);
-        err = ESP_ERR_INVALID_SIZE;
-        goto cleanup;
-    }
-
-    *out_content = content_str;
-    content_str = NULL;
-
-cleanup:
-    free(content_str);
-    cJSON_Delete(element);
-    cJSON_Delete(elements);
-    cJSON_Delete(body);
-    cJSON_Delete(card);
-    return err;
+    (void)ctx;
+    return claw_im_feishu_api_send_image(s_feishu.api, media);
 }
-
-static esp_err_t cap_im_feishu_send_markdown_card(const char *chat_id,
-                                                  const char *message)
+static esp_err_t cap_im_feishu_gateway_send_file(const claw_im_gateway_media_t *media, void *ctx)
 {
-    char *card_content = NULL;
-    esp_err_t err;
-
-    err = cap_im_feishu_build_markdown_card_content(message, &card_content);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    err = cap_im_feishu_send_message_content(chat_id, "interactive", card_content);
-    free(card_content);
-    return err;
-}
-
-static esp_err_t cap_im_feishu_upload_media(const char *path,
-                                            bool is_image,
-                                            char *out_key,
-                                            size_t out_key_size)
-{
-    struct stat st = {0};
-    FILE *file = NULL;
-    esp_http_client_config_t config = {0};
-    esp_http_client_handle_t client = NULL;
-    cap_im_feishu_resp_t resp = {0};
-    const char *file_name = NULL;
-    const char *mime = NULL;
-    const char *url = NULL;
-    const char *field_name = NULL;
-    const char *key_name = NULL;
-    char auth_header[CAP_IM_FEISHU_TOKEN_LEN + 16];
-    char content_type[128];
-    char preamble1[256];
-    char preamble2[384];
-    char part_file[384];
-    char closing[64];
-    int preamble1_len = 0;
-    int preamble2_len = 0;
-    int part_file_len = 0;
-    int closing_len = 0;
-    size_t content_length = 0;
-    int status = 0;
-    esp_err_t err = ESP_FAIL;
-
-    if (out_key && out_key_size > 0) {
-        out_key[0] = '\0';
-    }
-    if (!path || !path[0] || !out_key || out_key_size == 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (!s_feishu.app_id[0] || !s_feishu.app_secret[0]) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    if (stat(path, &st) != 0) {
-        return errno == ENOENT ? ESP_ERR_NOT_FOUND : ESP_FAIL;
-    }
-    if (!S_ISREG(st.st_mode)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (st.st_size <= 0) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    err = cap_im_feishu_get_tenant_token();
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    file_name = cap_im_feishu_basename(path);
-    mime = cap_im_feishu_guess_upload_mime(path, is_image);
-    url = is_image ? CAP_IM_FEISHU_UPLOAD_IMAGE_URL : CAP_IM_FEISHU_UPLOAD_FILE_URL;
-    field_name = is_image ? "image" : "file";
-    key_name = is_image ? "image_key" : "file_key";
-    snprintf(auth_header, sizeof(auth_header), "Bearer %s", s_feishu.tenant_token);
-
-    if (is_image) {
-        preamble1_len = snprintf(preamble1,
-                                 sizeof(preamble1),
-                                 "--" CAP_IM_FEISHU_MULTIPART_BOUNDARY "\r\n"
-                                 "Content-Disposition: form-data; name=\"image_type\"\r\n\r\n"
-                                 "message\r\n");
-    } else {
-        preamble1_len = snprintf(preamble1,
-                                 sizeof(preamble1),
-                                 "--" CAP_IM_FEISHU_MULTIPART_BOUNDARY "\r\n"
-                                 "Content-Disposition: form-data; name=\"file_type\"\r\n\r\n"
-                                 "stream\r\n");
-        preamble2_len = snprintf(preamble2,
-                                 sizeof(preamble2),
-                                 "--" CAP_IM_FEISHU_MULTIPART_BOUNDARY "\r\n"
-                                 "Content-Disposition: form-data; name=\"file_name\"\r\n\r\n"
-                                 "%s\r\n",
-                                 file_name);
-    }
-    part_file_len = snprintf(part_file,
-                             sizeof(part_file),
-                             "--" CAP_IM_FEISHU_MULTIPART_BOUNDARY "\r\n"
-                             "Content-Disposition: form-data; name=\"%s\"; filename=\"%s\"\r\n"
-                             "Content-Type: %s\r\n\r\n",
-                             field_name,
-                             file_name,
-                             mime);
-    closing_len = snprintf(closing, sizeof(closing),
-                           "\r\n--" CAP_IM_FEISHU_MULTIPART_BOUNDARY "--\r\n");
-    if (preamble1_len <= 0 || part_file_len <= 0 || closing_len <= 0 ||
-            preamble1_len >= (int)sizeof(preamble1) ||
-            preamble2_len >= (int)sizeof(preamble2) ||
-            part_file_len >= (int)sizeof(part_file) ||
-            closing_len >= (int)sizeof(closing)) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    content_length = (size_t)preamble1_len + (size_t)preamble2_len + (size_t)part_file_len +
-                     (size_t)st.st_size + (size_t)closing_len;
-
-    file = fopen(path, "rb");
-    if (!file) {
-        return errno == ENOENT ? ESP_ERR_NOT_FOUND : ESP_FAIL;
-    }
-    err = cap_im_feishu_resp_init(&resp);
-    if (err != ESP_OK) {
-        fclose(file);
-        return err;
-    }
-
-    config.url = url;
-    config.timeout_ms = 30000;
-    config.buffer_size = 2048;
-    config.buffer_size_tx = 2048;
-    config.crt_bundle_attach = esp_crt_bundle_attach;
-    client = esp_http_client_init(&config);
-    if (!client) {
-        fclose(file);
-        cap_im_feishu_resp_free(&resp);
-        return ESP_FAIL;
-    }
-
-    snprintf(content_type,
-             sizeof(content_type),
-             "multipart/form-data; boundary=" CAP_IM_FEISHU_MULTIPART_BOUNDARY);
-    esp_http_client_set_method(client, HTTP_METHOD_POST);
-    esp_http_client_set_header(client, "Authorization", auth_header);
-    esp_http_client_set_header(client, "Content-Type", content_type);
-
-    err = esp_http_client_open(client, (int)content_length);
-    if (err == ESP_OK) {
-        err = cap_im_feishu_http_client_write_all(client, preamble1, (size_t)preamble1_len);
-    }
-    if (err == ESP_OK && preamble2_len > 0) {
-        err = cap_im_feishu_http_client_write_all(client, preamble2, (size_t)preamble2_len);
-    }
-    if (err == ESP_OK) {
-        err = cap_im_feishu_http_client_write_all(client, part_file, (size_t)part_file_len);
-    }
-    if (err == ESP_OK) {
-        err = cap_im_feishu_stream_file_to_http_client(client, file);
-    }
-    if (err == ESP_OK) {
-        err = cap_im_feishu_http_client_write_all(client, closing, (size_t)closing_len);
-    }
-    if (err == ESP_OK && esp_http_client_fetch_headers(client) < 0) {
-        err = ESP_FAIL;
-    }
-
-    status = esp_http_client_get_status_code(client);
-    if (err == ESP_OK) {
-        while (1) {
-            char buf[512];
-            int read_len = esp_http_client_read(client, buf, sizeof(buf));
-
-            if (read_len < 0) {
-                err = ESP_FAIL;
-                break;
-            }
-            if (read_len == 0) {
-                break;
-            }
-            err = cap_im_feishu_resp_append(&resp, buf, (size_t)read_len);
-            if (err != ESP_OK) {
-                break;
-            }
-        }
-    }
-
-    esp_http_client_close(client);
-    esp_http_client_cleanup(client);
-    fclose(file);
-
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG,
-                 "Feishu %s upload failed path=%s err=%s",
-                 is_image ? "image" : "file",
-                 path,
-                 esp_err_to_name(err));
-        cap_im_feishu_resp_free(&resp);
-        return err;
-    }
-    if (status != 200) {
-        ESP_LOGW(TAG,
-                 "Feishu %s upload HTTP %d path=%s body=%s",
-                 is_image ? "image" : "file",
-                 status,
-                 path,
-                 resp.buf ? resp.buf : "");
-        cap_im_feishu_resp_free(&resp);
-        return ESP_FAIL;
-    }
-
-    {
-        cJSON *root = cJSON_Parse(resp.buf);
-        cJSON *data_json = NULL;
-        cJSON *key_json = NULL;
-
-        if (!root) {
-            cap_im_feishu_resp_free(&resp);
-            return ESP_FAIL;
-        }
-        if (!cJSON_IsNumber(cJSON_GetObjectItem(root, "code")) ||
-                cJSON_GetObjectItem(root, "code")->valueint != 0) {
-            ESP_LOGW(TAG,
-                     "Feishu %s upload response invalid path=%s body=%s",
-                     is_image ? "image" : "file",
-                     path,
-                     resp.buf ? resp.buf : "");
-            cJSON_Delete(root);
-            cap_im_feishu_resp_free(&resp);
-            return ESP_FAIL;
-        }
-
-        data_json = cJSON_GetObjectItem(root, "data");
-        key_json = cJSON_IsObject(data_json) ? cJSON_GetObjectItem(data_json, key_name) :
-                                               cJSON_GetObjectItem(root, key_name);
-        if (!cJSON_IsString(key_json) || !key_json->valuestring || !key_json->valuestring[0]) {
-            cJSON_Delete(root);
-            cap_im_feishu_resp_free(&resp);
-            return ESP_ERR_NOT_FOUND;
-        }
-
-        strlcpy(out_key, key_json->valuestring, out_key_size);
-        cJSON_Delete(root);
-    }
-
-    cap_im_feishu_resp_free(&resp);
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_feishu_send_media_internal(const char *chat_id,
-                                                   const char *path,
-                                                   const char *caption,
-                                                   bool is_image)
-{
-    cJSON *content = NULL;
-    char *content_str = NULL;
-    char media_key[CAP_IM_FEISHU_MEDIA_KEY_LEN];
-    esp_err_t err;
-
-    err = cap_im_feishu_upload_media(path, is_image, media_key, sizeof(media_key));
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    content = cJSON_CreateObject();
-    if (!content) {
-        return ESP_ERR_NO_MEM;
-    }
-    cJSON_AddStringToObject(content, is_image ? "image_key" : "file_key", media_key);
-    content_str = cJSON_PrintUnformatted(content);
-    cJSON_Delete(content);
-    if (!content_str) {
-        return ESP_ERR_NO_MEM;
-    }
-
-    err = cap_im_feishu_send_message_content(chat_id,
-                                             is_image ? "image" : "file",
-                                             content_str);
-    free(content_str);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    if (caption && caption[0]) {
-        err = cap_im_feishu_send_text(chat_id, caption);
-        if (err != ESP_OK) {
-            return err;
-        }
-    }
-
-    ESP_LOGI(TAG,
-             "Feishu %s send success to %s: %s",
-             is_image ? "image" : "file",
-             chat_id,
-             path);
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_feishu_gateway_send_message(
-    const claw_im_gateway_message_t *message,
-    void *user_ctx)
-{
-    esp_err_t err;
-
-    (void)user_ctx;
-    err = cap_im_feishu_send_markdown_card(message->chat_id, message->message);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG,
-                 "Feishu markdown card send failed chat=%s err=%s, falling back to text",
-                 message->chat_id,
-                 esp_err_to_name(err));
-        err = cap_im_feishu_send_text(message->chat_id, message->message);
-    }
-    return err;
-}
-
-static esp_err_t cap_im_feishu_gateway_send_image(
-    const claw_im_gateway_media_t *media,
-    void *user_ctx)
-{
-    (void)user_ctx;
-    return cap_im_feishu_send_image(media->chat_id, media->path, media->caption);
-}
-
-static esp_err_t cap_im_feishu_gateway_send_file(
-    const claw_im_gateway_media_t *media,
-    void *user_ctx)
-{
-    (void)user_ctx;
-    return cap_im_feishu_send_file(media->chat_id, media->path, media->caption);
+    (void)ctx;
+    return claw_im_feishu_api_send_file(s_feishu.api, media);
 }
 
 static bool cap_im_feishu_gateway_ready(void *user_ctx)
@@ -2697,6 +1602,9 @@ static esp_err_t cap_im_feishu_gateway_start(void)
 static esp_err_t cap_im_feishu_gateway_stop(void)
 {
     esp_err_t err;
+    err = claw_im_gateway_drain_platform(s_gateway, "feishu", 0);
+    if (err != ESP_OK && err != ESP_ERR_TIMEOUT) return err;
+    atomic_store(&s_feishu.stop_requested, true);
     err = claw_im_gateway_drain_platform(s_gateway, "feishu", 5000);
     if (err != ESP_OK) return err;
     return cap_im_feishu_stop_backend();
@@ -2738,18 +1646,18 @@ esp_err_t cap_im_feishu_register_group(claw_im_gateway_handle_t gateway)
 
 esp_err_t cap_im_feishu_set_credentials(const char *app_id, const char *app_secret)
 {
-    if (!s_feishu_initialized) {
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    if (!app_id || !app_secret) {
+    if (!s_feishu_initialized) return ESP_ERR_INVALID_STATE;
+    if (!app_id || !app_secret || strlen(app_id) >= sizeof(s_feishu.app_id) || strlen(app_secret) >= sizeof(s_feishu.app_secret))
         return ESP_ERR_INVALID_ARG;
-    }
-
-    strlcpy(s_feishu.app_id, app_id, sizeof(s_feishu.app_id));
-    strlcpy(s_feishu.app_secret, app_secret, sizeof(s_feishu.app_secret));
-    s_feishu.tenant_token[0] = '\0';
-    s_feishu.token_expire_time_ms = 0;
+    if (s_feishu.api && !strcmp(s_feishu.app_id, app_id) && !strcmp(s_feishu.app_secret, app_secret)) return ESP_OK;
+    if (s_feishu.ws_task || s_feishu.attachment_task) return ESP_ERR_INVALID_STATE;
+    claw_im_feishu_api_handle_t next = NULL;
+    esp_err_t err = claw_im_feishu_api_create(&(claw_im_feishu_api_config_t){.app_id = app_id, .app_secret = app_secret,
+        .stop_requested = cap_im_feishu_attachment_cancelled, .stop_ctx = &s_feishu.stop_requested}, &next);
+    if (err != ESP_OK) return err;
+    claw_im_feishu_api_delete(s_feishu.api);
+    s_feishu.api = next;
+    strcpy(s_feishu.app_id, app_id); strcpy(s_feishu.app_secret, app_secret);
     return ESP_OK;
 }
 
@@ -2877,94 +1785,4 @@ esp_err_t cap_im_feishu_stop(void)
     s_feishu.ws_client = NULL;
     s_feishu.ws_connected = false;
     return ESP_OK;
-}
-
-esp_err_t cap_im_feishu_send_text(const char *chat_id, const char *text)
-{
-    if (!s_feishu_initialized) {
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    size_t offset = 0;
-    size_t text_len = 0;
-
-    if (!chat_id || !chat_id[0] || !text || !text[0]) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (!s_feishu.app_id[0] || !s_feishu.app_secret[0]) {
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    text_len = strlen(text);
-
-    while (offset < text_len) {
-        size_t chunk_len = text_len - offset;
-        cJSON *content = NULL;
-        char *content_str = NULL;
-        char *segment = NULL;
-        esp_err_t err;
-
-        if (chunk_len > CAP_IM_FEISHU_MAX_CHUNK_LEN) {
-            chunk_len = claw_utils_utf8_prefix_len(text + offset, CAP_IM_FEISHU_MAX_CHUNK_LEN);
-            if (chunk_len == 0) {
-                return ESP_ERR_INVALID_ARG;
-            }
-        }
-
-        segment = calloc(1, chunk_len + 1);
-        if (!segment) {
-            return ESP_ERR_NO_MEM;
-        }
-        memcpy(segment, text + offset, chunk_len);
-        segment[chunk_len] = '\0';
-
-        content = cJSON_CreateObject();
-        if (!content) {
-            free(segment);
-            cJSON_Delete(content);
-            return ESP_ERR_NO_MEM;
-        }
-        cJSON_AddStringToObject(content, "text", segment);
-        content_str = cJSON_PrintUnformatted(content);
-        cJSON_Delete(content);
-        free(segment);
-        if (!content_str) {
-            return ESP_ERR_NO_MEM;
-        }
-
-        err = cap_im_feishu_send_message_content(chat_id, "text", content_str);
-        free(content_str);
-        if (err != ESP_OK) {
-            return err;
-        }
-        offset += chunk_len;
-    }
-
-    return ESP_OK;
-}
-
-esp_err_t cap_im_feishu_send_image(const char *chat_id, const char *path, const char *caption)
-{
-    if (!s_feishu_initialized) {
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    if (!chat_id || !chat_id[0] || !path || !path[0]) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    return cap_im_feishu_send_media_internal(chat_id, path, caption, true);
-}
-
-esp_err_t cap_im_feishu_send_file(const char *chat_id, const char *path, const char *caption)
-{
-    if (!s_feishu_initialized) {
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    if (!chat_id || !chat_id[0] || !path || !path[0]) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    return cap_im_feishu_send_media_internal(chat_id, path, caption, false);
 }

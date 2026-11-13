@@ -21,7 +21,7 @@ authentication primitive. New files use this layout; existing attachment files
 and saved references are not moved. Original filenames remain in metadata only.
 Paths follow the firmware's FAT filesystem rules and must remain under DATA.
 
-`download_url_to_file` defaults to 2 MiB, accepts an explicit limit up to 16 MiB,
+`claw_im_attachment_download` defaults to 2 MiB, accepts an explicit limit up to 16 MiB,
 limits headers to 8 KiB, and rejects redirects. It checks a 30-second deadline at SDK events, uses at most 2 seconds per socket wait, and a borrowed caller cancellation/deadline
 context. Callback failures close the transport and remain sticky even if the SDK ignores their return values. Only a
 nonempty, complete 2xx response can commit. It does not retry network requests or
@@ -167,3 +167,45 @@ handling are migrated with the native Feishu service.
 allocation fault injection, explicit malformed-wire cases, 60 KiB payloads,
 independent golden wire bytes, and 20,000 deterministic mutations. Protocol field
 numbers follow the [official Feishu SDK frame definition](https://github.com/larksuite/oapi-sdk-go/blob/v3_main/ws/pbbp2.pb.go).
+
+## Feishu HTTP service
+
+`claw_im_feishu_api` owns copied immutable credentials and a token cache protected
+by an instance mutex. It has no connection task, Lua state or capability registry.
+The host supplies a borrowed stop callback, and must quiesce all API calls before
+replacing/deleting the object. Request callers receive a private authorization
+header copy; concurrent token misses share one refresh. Failed or invalid tokens
+invalidate future operations without replaying the failed send. Binary resource
+HTTP 400/401 also invalidates the next operation's token cache.
+
+JSON requests use `im_http` limits and complete-response checks. A send requires
+both `code:0` and a nonempty string `data.message_id`. Cards are selected locally
+for up to 6,000 bytes of Markdown and 8,192 bytes of serialized card content;
+otherwise text uses 1,800-byte UTF-8 chunks. An attempted card request never falls
+back to another send on a network/business error. Text, upload, media message and
+optional caption share a 120-second cooperative operation deadline, and stop at
+the first error. Each HTTP exchange keeps its own maximum 30-second cooperative
+limit. Remote partial success remains possible and is returned as an error.
+
+Media uploads read an already-open regular file, capped at 16 MiB, with a 2 KiB
+heap buffer. Multipart fields reject filename delimiters/control bytes; file size
+changes fail explicitly. The response is fully read and its media key validated
+before sending a media message. Resource IDs are bounded and URL-escaped into a
+fixed HTTPS endpoint. Downloads use the common attachment API with an optional
+bounded Authorization header; it refuses cleartext authorization and redirects.
+The result retains the HTTP status even on failure, but returns bytes/MIME only
+on success. MIME is bounded and stripped of parameters, never silently truncated.
+
+The transitional Feishu caller downloads to a separate staging name, computes a
+safe final extension from the response, then renames into place. Failed transfers
+preserve existing final files. The resource key participates in the filename hash
+so images in one rich-text post cannot overwrite each other. Files and metadata
+use wall-clock saved timestamps. Connection lifetime and inbound formatting are
+still migrated in the next native-backend batch.
+
+`test_host/run_feishu_api_tests.py` uses real token synchronization, cJSON,
+HTTP ownership and files with HTTP/RTOS doubles under ASan/UBSan. It covers eight
+concurrent token misses, separate client instances, full-response validation,
+non-replay of failed cards/chunks, roughly 200 KiB streamed multipart integrity,
+per-allocation failure cleanup, cancellation and atomic download preservation.
+It does not contact Feishu or claim device-level validation.

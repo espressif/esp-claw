@@ -3,6 +3,18 @@
 #include "claw_im_gateway.h"
 #define CLAW_IM_ATTACHMENT_EXT_BYTES 9
 #define CLAW_IM_ATTACHMENT_MAX_BYTES (16 * 1024 * 1024)
+#define CLAW_IM_ATTACHMENT_MIME_BYTES 96
+typedef struct {
+    const char *url, *path;
+    size_t max_bytes;
+    const char *authorization; // Optional, borrowed for this call; HTTPS only, never follows redirects.
+    const claw_im_gateway_control_t *control;
+} claw_im_attachment_download_config_t;
+typedef struct {
+    size_t size_bytes;
+    int http_status; // Available after a response, even on failure; size/mime stay empty on failure.
+    char mime[CLAW_IM_ATTACHMENT_MIME_BYTES]; // Media type only, without parameters; empty if absent.
+} claw_im_attachment_download_result_t;
 typedef struct {
     const char *platform, *attachment_kind, *saved_path, *saved_dir, *saved_name;
     const char *original_filename, *mime, *caption, *source_key, *source_value;
@@ -16,8 +28,8 @@ esp_err_t claw_im_attachment_build_saved_paths(const char *root, const char *pla
                                                const char *message_id, const char *kind, const char *extension,
                                                char *directory, size_t directory_size, char *name, size_t name_size,
                                                char *path, size_t path_size);
-esp_err_t claw_im_attachment_download_url_to_file(const char *url, const char *path, size_t max_bytes,
-                                                  const claw_im_gateway_control_t *control, size_t *out_bytes);
+esp_err_t claw_im_attachment_download(const claw_im_attachment_download_config_t *config,
+                                      claw_im_attachment_download_result_t *out);
 esp_err_t claw_im_attachment_save_buffer_to_file(const char *path, const unsigned char *bytes, size_t size,
                                                  const claw_im_gateway_control_t *control);
 // On success, output is one malloc-owned complete JSON object. Failure leaves output NULL.

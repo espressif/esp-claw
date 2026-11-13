@@ -71,9 +71,12 @@ static esp_err_t save_attachment(claw_im_qq_handle_t h, message_t *message, cJSO
     }
     qq_control_t control;
     qq_control_init(&control, h, NULL, IM_HTTP_REQUEST_MS);
-    size_t bytes = 0;
+    claw_im_attachment_download_result_t download = {0};
     if (err == ESP_OK)
-        err = claw_im_attachment_download_url_to_file(s->url, s->path, h->max_file_bytes, &control.control, &bytes);
+        err = claw_im_attachment_download(
+            &(claw_im_attachment_download_config_t){
+                .url = s->url, .path = s->path, .max_bytes = h->max_file_bytes, .control = &control.control},
+            &download);
     if (err == ESP_OK) {
         const claw_im_attachment_payload_config_t payload = {.platform = "qq",
                                                              .attachment_kind = kind,
@@ -85,7 +88,7 @@ static esp_err_t save_attachment(claw_im_qq_handle_t h, message_t *message, cJSO
                                                              .caption = "",
                                                              .source_key = "attachment_url",
                                                              .source_value = s->url,
-                                                             .size_bytes = bytes,
+                                                             .size_bytes = download.size_bytes,
                                                              .saved_at_ms = claw_utils_time_now_ms()};
         err = claw_im_attachment_build_payload_json(&payload, &s->payload);
     }

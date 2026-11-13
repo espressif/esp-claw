@@ -206,10 +206,12 @@ static esp_err_t save_attachment(claw_im_tg_handle_t h, attachment_t *job)
     cJSON_Delete(root);
     if (!saved->url)
         err = ESP_ERR_NO_MEM;
-    size_t bytes = 0;
+    claw_im_attachment_download_result_t download = {0};
     if (err == ESP_OK)
-        err = claw_im_attachment_download_url_to_file(saved->url, saved->path, h->max_file_bytes, &control.control,
-                                                      &bytes);
+        err = claw_im_attachment_download(
+            &(claw_im_attachment_download_config_t){
+                .url = saved->url, .path = saved->path, .max_bytes = h->max_file_bytes, .control = &control.control},
+            &download);
     if (err == ESP_OK) {
         const claw_im_attachment_payload_config_t payload = {.platform = "telegram",
                                                              .attachment_kind = job->kind,
@@ -221,7 +223,7 @@ static esp_err_t save_attachment(claw_im_tg_handle_t h, attachment_t *job)
                                                              .caption = job->caption,
                                                              .source_key = "platform_file_id",
                                                              .source_value = job->file_id,
-                                                             .size_bytes = bytes,
+                                                             .size_bytes = download.size_bytes,
                                                              .saved_at_ms = claw_utils_time_now_ms()};
         err = claw_im_attachment_build_payload_json(&payload, &saved->payload);
     }
