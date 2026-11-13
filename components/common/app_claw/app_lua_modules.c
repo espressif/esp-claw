@@ -5,6 +5,8 @@
  */
 #include "app_lua_modules.h"
 #include "lua_module_runtime.h"
+#include "lua_module_app.h"
+#include "lua_module_skill.h"
 #if CONFIG_APP_CLAW_LUA_MODULE_HTTP
 #include "lua_module_http.h"
 #endif
@@ -13,6 +15,12 @@
 #endif
 
 #include <ctype.h>
+#include <errno.h>
+#include <limits.h>
+#if CONFIG_APP_CLAW_LUA_MODULE_LLM_INSPECT
+#include "lua_module_llm_inspect.h"
+static lua_llm_inspect_handle_t s_inspect_module;
+#endif
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -342,6 +350,94 @@ static esp_err_t app_lua_register_web_search(claw_lua_runtime_handle_t runtime, 
 }
 #endif
 
+static esp_err_t app_lua_register_app(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
+{
+    (void)config; (void)root;
+    return lua_module_app_register(runtime);
+}
+
+static esp_err_t app_lua_register_skill(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
+{
+    (void)config; (void)root;
+    return lua_module_skill_register(runtime);
+}
+
+#if CONFIG_APP_CLAW_LUA_MODULE_LLM_INSPECT
+static esp_err_t app_lua_parse_positive_number(const char *value,
+                                               size_t max_value,
+                                               size_t *out_value)
+{
+    char *end = NULL;
+    unsigned long parsed;
+
+    if (!out_value) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out_value = 0;
+    if (!value || !value[0]) {
+        return ESP_OK;
+    }
+
+    errno = 0;
+    parsed = strtoul(value, &end, 10);
+    if (errno == ERANGE || !end || *end != '\0' ||
+            parsed == 0 || parsed > max_value) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out_value = (size_t)parsed;
+    return ESP_OK;
+}
+
+static esp_err_t app_lua_prepare_llm_inspect(const app_claw_config_t *config,
+                                             bool initial, claw_lua_runtime_handle_t runtime)
+{
+    llm_inspect_config_t inspect_config = {
+        .api_key = config->llm_api_key,
+        .backend_type = config->llm_backend_type,
+        .model = config->llm_model,
+        .base_url = config->llm_base_url,
+        .auth_type = config->llm_auth_type,
+        .max_tokens_field = config->llm_max_tokens_field,
+        .supports_vision = strcmp(config->llm_supports_vision, "true") == 0,
+        .image_remote_url_only = strcmp(config->llm_image_remote_url_only, "true") == 0,
+    };
+    size_t parsed_value = 0;
+
+    ESP_RETURN_ON_ERROR(app_lua_parse_positive_number(config->llm_timeout_ms,
+                                                      UINT32_MAX,
+                                                      &parsed_value),
+                        TAG, "Invalid LLM timeout for image inspection");
+    inspect_config.timeout_ms = (uint32_t)parsed_value;
+    ESP_RETURN_ON_ERROR(app_lua_parse_positive_number(config->llm_max_tokens,
+                                                      UINT32_MAX,
+                                                      &parsed_value),
+                        TAG, "Invalid LLM max tokens for image inspection");
+    inspect_config.max_tokens = (uint32_t)parsed_value;
+    ESP_RETURN_ON_ERROR(app_lua_parse_positive_number(config->llm_default_image_max_bytes,
+                                                      SIZE_MAX,
+                                                      &inspect_config.image_max_bytes),
+                        TAG, "Invalid image size limit for image inspection");
+
+    return initial ? lua_module_llm_inspect_register(runtime, &inspect_config, &s_inspect_module) :
+                     lua_module_llm_inspect_configure(s_inspect_module, &inspect_config);
+}
+
+static esp_err_t app_lua_register_llm_inspect(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
+{
+    (void)root;
+    return app_lua_prepare_llm_inspect(config, true, runtime);
+}
+#endif
+
+esp_err_t app_lua_modules_update_config(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config)
+{
+    if (!config) return ESP_ERR_INVALID_ARG;
+#if CONFIG_APP_CLAW_LUA_MODULE_LLM_INSPECT
+    if (s_inspect_module) return app_lua_prepare_llm_inspect(config, false, runtime);
+#endif
+    return ESP_OK;
+}
+
 /* --- lua_driver register wrappers --- */
 
 #if CONFIG_APP_CLAW_LUA_DRIVER_ADC
@@ -670,6 +766,11 @@ static esp_err_t app_lua_register_vision(claw_lua_runtime_handle_t runtime, cons
 #endif
 
 static const app_lua_module_entry_t s_lua_module_entries[] = {
+#if CONFIG_APP_CLAW_LUA_MODULE_LLM_INSPECT
+    { "llm_inspect", "Image Inspection", app_lua_register_llm_inspect },
+#endif
+    { "skill", "Skill Management", app_lua_register_skill },
+    { "app", "App Management", app_lua_register_app },
 #if CONFIG_APP_CLAW_LUA_MODULE_HTTP
     { "http", "HTTP", app_lua_register_http },
 #endif
@@ -789,6 +890,11 @@ static const app_lua_module_entry_t s_lua_module_entries[] = {
 };
 
 static const app_lua_module_info_t s_lua_module_infos[] = {
+#if CONFIG_APP_CLAW_LUA_MODULE_LLM_INSPECT
+    { "llm_inspect", "Image Inspection" },
+#endif
+    { "skill", "Skill Management" },
+    { "app", "App Management" },
 #if CONFIG_APP_CLAW_LUA_MODULE_HTTP
     { "http", "HTTP" },
 #endif

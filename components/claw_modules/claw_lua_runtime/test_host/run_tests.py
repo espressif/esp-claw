@@ -84,14 +84,15 @@ def main():
             return
         modules = REPO / "components/lua_modules"
         business = [p for p in runtime_sources if p.name != "test_runtime.c"]
-        for name in ("http", "web_search", "storage", "runtime"):
+        for name in ("http", "web_search", "storage", "runtime", "llm_inspect"):
             component = modules / ("lua_module_" + name)
-            business += sorted((component / "src").glob("*.c"))
+            business += sorted(p for p in (component / "src").glob("*.c") if p.name != "llm_inspect_media.c")
             cmd += ["-I" + str(component / "src")]
-        business += [HERE / "test_business.c", HERE / "host_http.c"]
+        business += [HERE / "test_business.c", HERE / "host_http.c", HERE / "host_inspect_media.c"]
         binary = Path(directory) / "business-tests"
         subprocess.run(cmd + list(map(str, business)) + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
-        subprocess.run([str(binary), directory, str(HERE / "business.lua")], check=True)
+        subprocess.run([str(binary), directory, str(HERE / "business.lua"),
+            str(modules / "lua_module_skill/skills/skills_lab_downloader/scripts/download_package.lua")], check=True)
 
 
 if __name__ == "__main__":

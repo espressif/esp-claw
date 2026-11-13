@@ -535,6 +535,9 @@ idf.py build
 - 第四批（P2 的 HTTP、搜索和文件）：新增 runtime/http/web_search modules；删除 cap_files、cap_http_request 和 cap_web_search。storage 提供有界分段读取、二进制复制及追加/独占写入。HTTP 响应和头部显式限额、逐跳检查重定向、下载先写临时文件；web_search 保留原始字段并返回 table。原生响应缓冲共享 VM 预算，Lua OOM 的文件/连接清理由 userdata 和 __close 保证。runtime.modules() 按实际注册和搜索路径发现模块、库及文档；context() 提供宿主身份的副本。
 - 第四批验证：真实 Lua 的 ASan/UBSan、全部 thread 集成测试、三种搜索 provider 解析、HTTP 二进制/超限/重定向/下载、连续 OOM、存储分段/复制与结果会话隔离测试通过；SDK 网络由主机测试替身驱动，不代表实际联网或设备运行。S3 构建通过后提交；后续仍需迁移其他业务和 Rust 工具表。
 
+- 第五批（P2 的包管理和图片理解）：新增 app/skill/llm_inspect modules，删除对应 capability 适配层；原生 App/Skill registry 保持独立，框架 skill_reload 保留。图片理解配置和执行资源归模块实例，单请求准入、配置替换保留在途请求快照，HTTP 的超限/取消/操作期限错误不可被 SDK 吞掉。App/Skill 下载脚本改为直接调用 http/storage 并返回结构化结果；移除对 debug 库和旧输出文本格式的依赖。
+- 第五批验证：生产图片 provider/HTTP/Lua 绑定的 ASan/UBSan 集成测试覆盖配置在途更新、busy、超限、NUL、取消、超时；原 provider 转换测试和实际下载脚本的离线集成测试通过。网络和图片编码由主机测试替身提供，不声明设备联网推理验证。固件 S3 构建通过后提交。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

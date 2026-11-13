@@ -4,9 +4,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdatomic.h>
+#include <unistd.h>
+#include <stdio.h>
 #include "cJSON.h"
 struct host_http_t {esp_http_client_config_t config; char *url; const char *body; int body_length, status; bool closed;};
 static atomic_uint active, calls;
+static atomic_bool inspect_pause, inspect_started;
+void host_http_pause_inspection(bool pause) { atomic_store(&inspect_started, false); atomic_store(&inspect_pause, pause); }
+bool host_http_inspection_started(void) { return atomic_load(&inspect_started); }
 unsigned host_http_active(void) { return atomic_load(&active); }
 unsigned host_http_calls(void) { return atomic_load(&calls); }
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config)
@@ -47,6 +52,24 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
     else if (strstr(c->url, "/large")) { length = 70000; allocated = malloc(length); assert(allocated); memset(allocated, 'x', length); body = allocated; }
     else if (strstr(c->url, "/timeout")) { extern void host_advance_time(int64_t); host_advance_time(200000); }
     else if (strstr(c->url, "/transport")) return ESP_FAIL;
+    else if (strstr(c->url, "skills-lab.esp-claw.com")) {
+        if (strstr(c->url, "_metadata.json")) body="{\"files\":[\"launcher.json\",\"scripts/main.lua\",\"icon.bin\"]}";
+        else if (strstr(c->url, "launcher.json")) body="{\"schema_version\":1,\"id\":\"fixture\",\"entry\":\"scripts/main.lua\"}";
+        else if (strstr(c->url, "scripts/main.lua")) body="return true";
+        else if (strstr(c->url, "icon.bin")) body="image";
+        else { c->status=404;body="missing"; }
+        length=strlen(body);
+    }
+    else if (strstr(c->url, "/responses")) {
+        cJSON *request = cJSON_Parse(c->body); assert(request);
+        const char *model = cJSON_GetStringValue(cJSON_GetObjectItem(request, "model")); assert(model);
+        atomic_store(&inspect_started, true);
+        while (atomic_load(&inspect_pause)) usleep(1000);
+        if (!strcmp(model, "nul")) allocated = strdup("{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"a\\u0000b\"}]}]}");
+        else assert(asprintf(&allocated, "{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"%s\"}]}]}", model) > 0);
+        if (!strcmp(model, "oversized")) { free(allocated); allocated=malloc(150001); assert(allocated); memset(allocated,'x',150000);allocated[150000]=0; }
+        cJSON_Delete(request); body=allocated; length=strlen(body);
+    }
     else if (strstr(c->url, "api.search.brave.com") || strstr(c->url, "api.tavily.com") || strstr(c->url, "api.bochaai.com")) {
         bool brave = strstr(c->url, "api.search.brave.com"), bocha = strstr(c->url, "api.bochaai.com");
         bool malformed = strstr(c->url, "malformed"), redirect = strstr(c->url, "provider_redirect");

@@ -59,3 +59,14 @@ dependencies:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_MODULE_WEB_SEARCH} == True
     path: ../../../components/lua_modules/lua_module_web_search
+
+  lua_module_app:
+    path: ../../../components/lua_modules/lua_module_app
+
+  lua_module_skill:
+    path: ../../../components/lua_modules/lua_module_skill
+
+  lua_module_llm_inspect:
+    rules:
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_LLM_INSPECT} == True
+    path: ../../../components/lua_modules/lua_module_llm_inspect

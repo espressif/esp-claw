@@ -11,9 +11,6 @@ dependencies:
   cap_boards:
     path: ../../claw_capabilities/cap_boards
 
-  cap_skill_manage:
-    path: ../../claw_capabilities/cap_skill_manage
-
   cap_agent:
     path: ../../claw_capabilities/cap_agent
 
@@ -34,15 +31,10 @@ dependencies:
       - if: $CONFIG{APP_CLAW_CAP_LUA} == True
     path: ../../claw_capabilities/cap_lua
 
-  cap_llm_inspect:
+  lua_module_llm_inspect:
     rules:
-      - if: $CONFIG{APP_CLAW_CAP_LLM_INSPECT} == True
-    path: ../../claw_capabilities/cap_llm_inspect
-
-  cap_app_mgr:
-    rules:
-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
-    path: ../../claw_capabilities/cap_app_mgr
+      - if: $CONFIG{APP_CLAW_LUA_MODULE_LLM_INSPECT} == True
+    path: ../../lua_modules/lua_module_llm_inspect
 
   cap_mcp_client:
     rules:
@@ -351,3 +343,9 @@ dependencies:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_MODULE_WEB_SEARCH} == True
     path: ../../lua_modules/lua_module_web_search
+
+  lua_module_app:
+    path: ../../lua_modules/lua_module_app
+
+  lua_module_skill:
+    path: ../../lua_modules/lua_module_skill

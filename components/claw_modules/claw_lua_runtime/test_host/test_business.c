@@ -14,6 +14,7 @@
 #include "lua_module_web_search.h"
 #include "lua_module_storage.h"
 #include "lua_module_runtime.h"
+#include "lua_module_llm_inspect.h"
 #include "esp_http_client.h"
 static const char *roots[CLAW_PATH_ROOT_MAX];
 const char *claw_paths_get(claw_path_root_t root) { return roots[root]; }
@@ -29,9 +30,48 @@ static char *run(claw_lua_runtime_handle_t runtime, const char *code, const char
     if (err != ESP_OK || snapshot.status != expected) fprintf(stderr, "business job failed: %s\n", snapshot.json ? snapshot.json : "no snapshot");
     assert(err == ESP_OK && snapshot.status == expected);
     char *json = snapshot.json; snapshot.json = NULL; claw_lua_runtime_snapshot_free(&snapshot);
-    assert(!host_http_active());
     return json;
 }
+static void inspection_tests(claw_lua_runtime_handle_t runtime, lua_llm_inspect_handle_t module, llm_inspect_config_t *config)
+{
+    char *code; assert(asprintf(&code, "return require('llm_inspect').inspect_image({path=[=[%s/image.png]=],prompt='describe'})", roots[CLAW_PATH_DATA])>0);
+    host_http_pause_inspection(true);
+    claw_lua_job_id_t id;
+    claw_lua_request_t request={.code=code};
+    assert(claw_lua_runtime_submit(runtime,&request,&context,id)==ESP_OK);
+    for (unsigned i=0; i<5000 && !host_http_inspection_started(); ++i) usleep(1000);
+    assert(host_http_inspection_started());
+    config->model="new";assert(lua_module_llm_inspect_configure(module,config)==ESP_OK);
+    char *json=run(runtime,code,NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"busy"));free(json);
+    host_http_pause_inspection(false);
+    claw_lua_job_snapshot_t result={0};assert(claw_lua_runtime_wait(runtime,id,&context,5000,&result)==ESP_OK);
+    assert(result.status==CLAW_LUA_JOB_DONE && strstr(result.json,"\"value\":\"old\""));claw_lua_runtime_snapshot_free(&result);
+    json=run(runtime,code,NULL,CLAW_LUA_JOB_DONE);assert(strstr(json,"\"value\":\"new\""));free(json);
+    config->model="nul";assert(lua_module_llm_inspect_configure(module,config)==ESP_OK);
+    json=run(runtime,code,NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"inference_failed"));free(json);
+    config->model="oversized";assert(lua_module_llm_inspect_configure(module,config)==ESP_OK);
+    json=run(runtime,code,NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"inference_failed"));free(json);
+    config->model="new";config->timeout_ms=10;assert(lua_module_llm_inspect_configure(module,config)==ESP_OK);
+    host_http_pause_inspection(true);
+    assert(claw_lua_runtime_submit(runtime,&request,&context,id)==ESP_OK);
+    for(unsigned i=0;i<5000&&!host_http_inspection_started();++i) usleep(1000);
+    assert(host_http_inspection_started());usleep(30000);host_http_pause_inspection(false);
+    assert(claw_lua_runtime_wait(runtime,id,&context,5000,&result)==ESP_OK);
+    assert(result.status==CLAW_LUA_JOB_FAILED && strstr(result.json,"inference_failed"));claw_lua_runtime_snapshot_free(&result);
+    config->timeout_ms=1000;assert(lua_module_llm_inspect_configure(module,config)==ESP_OK);
+    host_http_pause_inspection(true);
+    assert(claw_lua_runtime_submit(runtime,&request,&context,id)==ESP_OK);
+    for(unsigned i=0;i<5000&&!host_http_inspection_started();++i) usleep(1000);
+    assert(host_http_inspection_started());assert(claw_lua_runtime_cancel(runtime,id,&context)==ESP_OK);host_http_pause_inspection(false);
+    assert(claw_lua_runtime_wait(runtime,id,&context,5000,&result)==ESP_OK);
+    assert(result.status==CLAW_LUA_JOB_STOPPED);claw_lua_runtime_snapshot_free(&result);
+    json=run(runtime,code,NULL,CLAW_LUA_JOB_DONE);free(json);
+    json=run(runtime,"return require('llm_inspect').inspect_image({path='/etc/passwd',prompt='describe'})",NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"path_denied"));free(json);
+    llm_inspect_config_t empty={0};assert(lua_module_llm_inspect_configure(module,&empty)==ESP_OK);
+    json=run(runtime,code,NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"not_configured"));free(json);
+    assert(!host_http_active());free(code);
+}
+
 static void policy_tests(void)
 {
     assert(lua_http_url_allowed("https://ALLOWED.test:443/a?b", "other.test, allowed.test"));
@@ -59,7 +99,7 @@ static void policy_tests(void)
 }
 int main(int argc, char **argv)
 {
-    assert(argc == 3); setvbuf(stdout, NULL, _IONBF, 0); policy_tests();
+    assert(argc == 4); setvbuf(stdout, NULL, _IONBF, 0); policy_tests();
     char *data, *system, *results;
     assert(asprintf(&data, "%s/business", argv[1])>0); assert(asprintf(&system,"%s/system",argv[1])>0);
     assert(asprintf(&results,"%s/results",data)>0); mkdir(data,0700); mkdir(system,0700);
@@ -72,10 +112,13 @@ int main(int argc, char **argv)
         claw_lua_runtime_handle_t runtime; assert(claw_lua_runtime_create(&config,&runtime)==ESP_OK);
         assert(claw_lua_runtime_register_module(runtime,"json",claw_lua_json_open,NULL,NULL)==ESP_OK);
         assert(lua_module_runtime_register(runtime)==ESP_OK); assert(lua_module_storage_register(runtime)==ESP_OK);
-        assert(lua_module_http_register(runtime,"allowed.test,other.test")==ESP_OK);
+        assert(lua_module_http_register(runtime,"allowed.test,other.test,skills-lab.esp-claw.com")==ESP_OK);
         lua_module_web_search_config_t search={.provider=providers[provider],.api_key="test-key"};
         assert(lua_module_web_search_register(runtime,&search)==ESP_OK);
         assert(claw_lua_runtime_add_package_path(runtime, data)==ESP_OK);
+        lua_llm_inspect_handle_t inspect;
+        llm_inspect_config_t inspect_config={.backend_type="openai_responses",.model="old",.base_url="https://allowed.test/v1",.auth_type="none",.supports_vision=true};
+        assert(lua_module_llm_inspect_register(runtime,&inspect_config,&inspect)==ESP_OK);
         assert(claw_lua_runtime_start(runtime)==ESP_OK);
         char *json=run(runtime,"local r=require('web_search').search({query='test'}); assert(#r==1 and r[1].description=='a\\0b'); return true",NULL,CLAW_LUA_JOB_DONE);free(json);
         json=run(runtime,"return require('web_search').search({query='malformed'})",NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"invalid_response"));free(json);
@@ -83,6 +126,14 @@ int main(int argc, char **argv)
         json=run(runtime,"return require('web_search').search({query='provider_redirect'})",NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"provider_error"));free(json);
         assert(host_http_calls()==calls+1);
         if (!provider) {
+            inspection_tests(runtime,inspect,&inspect_config);
+            char *installer;assert(asprintf(&installer,"%s/installer.lua",data)>0);
+            FILE *in=fopen(argv[3],"rb"),*out=fopen(installer,"wb");assert(in&&out);
+            int byte;while((byte=fgetc(in))!=EOF) fputc(byte,out);fclose(in);fclose(out);free(installer);
+            json=run(runtime,"args={action='fetch_metadata',kind='app',id='fixture'}; return require('installer')",NULL,CLAW_LUA_JOB_DONE);assert(strstr(json,"launcher.json"));free(json);
+            json=run(runtime,"args={action='install',kind='app',id='fixture',files={'launcher.json','scripts/main.lua','icon.bin'}}; local r=require('installer'); assert(r.publication_required); local s=require('storage'); assert(s.read_file(s.get_root_dir()..'/apps/fixture/scripts/main.lua')=='return true'); return r",NULL,CLAW_LUA_JOB_DONE);free(json);
+            unsigned calls_before=host_http_calls();
+            json=run(runtime,"args={action='install',kind='app',id='fixture',files={'launcher.json','../bad'}}; return require('installer')",NULL,CLAW_LUA_JOB_FAILED);free(json);assert(host_http_calls()==calls_before);
             json=run(runtime,"return require('web_search').search({query='LONGQUERY'..string.rep('x',1000)})",NULL,CLAW_LUA_JOB_DONE);free(json);
             // Execute the checked-in script from an allowed path.
             FILE *src=fopen(argv[2],"rb");assert(src); char *path;assert(asprintf(&path,"%s/business_tests.lua",data)>0);
@@ -102,6 +153,7 @@ int main(int argc, char **argv)
             answer=run(runtime,code,NULL,CLAW_LUA_JOB_FAILED);free(answer);free(code);context.session_id=UINT64_MAX;
             cJSON_Delete(snapshot);free(json);
         }
+        assert(!host_http_active());
         assert(claw_lua_runtime_stop(runtime,5000)==ESP_OK);assert(claw_lua_runtime_delete(runtime)==ESP_OK);
         printf("business module tests passed: %s\n",providers[provider]);
     }

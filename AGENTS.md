@@ -92,7 +92,7 @@ The firmware uses two logical filesystem roots, configured at boot through `claw
   - Lua module spec: [lua-module-spec.md](.agents/spec/lua-module-spec.md)
   - Skill package spec shared with the device Agent: [skill-package-spec.md](components/common/skill_builder/skills/skill_creator/references/skill-package-spec.md)
   - Component Skill build rules: [COMPONENT_SKILL_BUILD.md](components/common/skill_builder/COMPONENT_SKILL_BUILD.md)
-  - App package spec shared with the device Agent: [app-package-spec.md](components/claw_capabilities/cap_app_mgr/skills/app_creator/references/app-package-spec.md)
+  - App package spec shared with the device Agent: [app-package-spec.md](components/lua_modules/lua_module_app/skills/app_creator/references/app-package-spec.md)
 - Coding Style: [c.md](.agents/coding_styles/c.md)
 - Coding Style: [rust.md](.agents/coding_styles/rust.md)
 
