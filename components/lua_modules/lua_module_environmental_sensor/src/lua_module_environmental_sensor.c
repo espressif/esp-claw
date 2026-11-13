@@ -10,8 +10,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cap_lua.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_module.h"
+#include "claw_lua_hw.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
@@ -54,7 +54,7 @@ static int option_int(lua_State *L, const char *name, int def, int min, int max)
 typedef struct {
     i2c_master_dev_handle_t i2c_dev_handle;
     lua_driver_i2c_bus_handle_t bus_owner;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     struct bme69x_dev sensor_handle;
     uint16_t heatr_temp;
     uint16_t heatr_dur;
@@ -71,7 +71,7 @@ static esp_err_t lua_module_bme690_release(lua_module_bme690_ud_t *ud)
     }
     lua_driver_i2c_unref_bus(ud->bus_owner);
     ud->bus_owner = NULL;
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static BME69X_INTF_RET_TYPE lua_module_bme690_i2c_read(uint8_t reg, uint8_t *data, uint32_t len, void *arg)
@@ -304,7 +304,7 @@ static int lua_module_bme690_new(lua_State *L)
     i2c_master_bus_handle_t bus = lua_driver_i2c_ref_bus(L, bus_index, &port, &ud->bus_owner);
     char key[CLAW_HW_KEY_SIZE];
     const char *keys[] = {claw_hw_key_i2c_addr(key, sizeof(key), port, address)};
-    esp_err_t err = cap_lua_hw_claim(L, &ud->lease, "lua/environmental_sensor", keys, 1);
+    esp_err_t err = claw_lua_hw_claim(L, &ud->lease, "lua/environmental_sensor", keys, 1);
     if (err == ESP_OK) {
         i2c_device_config_t config = {
             .dev_addr_length = I2C_ADDR_BIT_LEN_7,
@@ -347,7 +347,7 @@ typedef struct {
     gpio_num_t pin;
     dht_sensor_type_t sensor_type;
     bool closed;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
 } lua_module_dht_ud_t;
 
 static dht_sensor_type_t lua_module_dht_sensor_type_from_string(const char *sensor_type_str)
@@ -392,7 +392,7 @@ static esp_err_t lua_module_dht_release(lua_module_dht_ud_t *ud)
         esp_err_t err = gpio_reset_pin(ud->pin);
         if (err != ESP_OK) return err;
     }
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static int lua_module_dht_close(lua_State *L)
@@ -505,7 +505,7 @@ static int lua_module_dht_new(lua_State *L)
     ud->sensor_type = sensor_type;
 
     luaL_setmetatable(L, LUA_MODULE_DHT_METATABLE);
-    esp_err_t err = cap_lua_hw_claim_gpio(L, &ud->lease, "lua/dht", pin);
+    esp_err_t err = claw_lua_hw_claim_gpio(L, &ud->lease, "lua/dht", pin);
     if (err != ESP_OK) return luaL_error(L, "dht pin claim failed: %s", esp_err_to_name(err));
     ud->closed = false;
     return 1;
@@ -614,8 +614,7 @@ int luaopen_environmental_sensor(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_environmental_sensor_register(void)
+esp_err_t lua_module_environmental_sensor_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module(LUA_MODULE_ENVIRONMENTAL_SENSOR_NAME,
-                                   luaopen_environmental_sensor);
+    return claw_lua_runtime_register_module(runtime, LUA_MODULE_ENVIRONMENTAL_SENSOR_NAME, luaopen_environmental_sensor, NULL, NULL);
 }

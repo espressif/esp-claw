@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "driver/rmt_encoder.h"
 #include "driver/rmt_rx.h"
 #include "driver/rmt_tx.h"
@@ -17,7 +17,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "lauxlib.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_hw.h"
 
 #define LUA_DRIVER_RMT_TX_METATABLE "rmt.tx"
 #define LUA_DRIVER_RMT_RX_METATABLE "rmt.rx"
@@ -33,7 +33,7 @@
 #define LUA_DRIVER_RMT_DEFAULT_TX_TIMEOUT_MS       5000
 
 typedef struct {
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     rmt_channel_handle_t channel;
     rmt_encoder_handle_t encoder;
     rmt_symbol_word_t *symbols;
@@ -48,7 +48,7 @@ typedef struct {
 } lua_driver_rmt_tx_ud_t;
 
 typedef struct {
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     rmt_channel_handle_t channel;
     QueueHandle_t queue;
     rmt_symbol_word_t *buffer;
@@ -224,7 +224,7 @@ static esp_err_t lua_driver_rmt_tx_release(lua_driver_rmt_tx_ud_t *ud)
     }
     free(ud->symbols);
     ud->symbols = NULL;
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static esp_err_t lua_driver_rmt_rx_release(lua_driver_rmt_rx_ud_t *ud)
@@ -248,7 +248,7 @@ static esp_err_t lua_driver_rmt_rx_release(lua_driver_rmt_rx_ud_t *ud)
     }
     free(ud->buffer);
     ud->buffer = NULL;
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static int lua_driver_rmt_tx_new(lua_State *L)
@@ -284,7 +284,7 @@ static int lua_driver_rmt_tx_new(lua_State *L)
 
     luaL_getmetatable(L, LUA_DRIVER_RMT_TX_METATABLE);
     lua_setmetatable(L, -2);
-    esp_err_t claim_err = cap_lua_hw_claim_gpio(L, &ud->lease, "lua/rmt-tx", gpio_num);
+    esp_err_t claim_err = claw_lua_hw_claim_gpio(L, &ud->lease, "lua/rmt-tx", gpio_num);
     if (claim_err != ESP_OK) return luaL_error(L, "rmt GPIO claim failed: %s", esp_err_to_name(claim_err));
 
     rmt_tx_channel_config_t tx_cfg = {
@@ -364,7 +364,7 @@ static int lua_driver_rmt_rx_new(lua_State *L)
 
     luaL_getmetatable(L, LUA_DRIVER_RMT_RX_METATABLE);
     lua_setmetatable(L, -2);
-    esp_err_t claim_err = cap_lua_hw_claim_gpio(L, &ud->lease, "lua/rmt-rx", gpio_num);
+    esp_err_t claim_err = claw_lua_hw_claim_gpio(L, &ud->lease, "lua/rmt-rx", gpio_num);
     if (claim_err != ESP_OK) return luaL_error(L, "rmt GPIO claim failed: %s", esp_err_to_name(claim_err));
 
     rmt_rx_channel_config_t rx_cfg = {
@@ -636,7 +636,7 @@ int luaopen_rmt(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_driver_rmt_register(void)
+esp_err_t lua_driver_rmt_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("rmt", luaopen_rmt);
+    return claw_lua_runtime_register_module(runtime, "rmt", luaopen_rmt, NULL, NULL);
 }

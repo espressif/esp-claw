@@ -3,7 +3,7 @@ idf_component_register(
         "src/lua_module_capability.c"
     INCLUDE_DIRS
         "src"
-    REQUIRES
-        cap_lua
+    REQUIRES claw_cap
+        claw_lua_runtime
         claw_cap
 )

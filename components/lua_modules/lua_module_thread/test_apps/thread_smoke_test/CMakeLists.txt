@@ -3,11 +3,9 @@ cmake_minimum_required(VERSION 3.16)
 
 set(COMPONENTS main)
 set(EXTRA_COMPONENT_DIRS
-    "../../../../claw_capabilities/cap_lua"
-    "../../../../claw_modules/claw_cap"
+    "../../../../claw_modules/claw_lua_runtime"
+    "../../../../common/claw_hw_registry"
     "../../../../claw_modules/claw_utils"
-    "../../../../claw_modules/claw_event_router"
-    "../../../../claw_modules/claw_skill"
     "../../../../common/http_reuse"
     "../.."
     "../../../lua_module_delay"

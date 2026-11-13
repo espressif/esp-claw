@@ -8,7 +8,7 @@ if(CONFIG_APP_CLAW_LUA_MODULE_VISION AND CONFIG_ESP_BOARD_DEV_CAMERA_SUPPORT)
     )
 
     set(lua_module_vision_requires
-        cap_lua
+        claw_lua_runtime
         lua_module_image
     )
 

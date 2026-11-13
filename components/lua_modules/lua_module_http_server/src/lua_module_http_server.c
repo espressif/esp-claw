@@ -15,7 +15,7 @@
 #include <sys/stat.h>
 
 #include "cJSON.h"
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "esp_log.h"
 #include "lauxlib.h"
 #include "freertos/FreeRTOS.h"
@@ -549,7 +549,7 @@ static void lua_http_dispatch_request(lua_http_app_t *app, lua_http_request_t *r
 
 static bool lua_http_runtime_stop_requested(lua_State *L)
 {
-    return cap_lua_runtime_stop_requested(L);
+    return claw_lua_runtime_stop_requested(L);
 }
 
 static int lua_http_app_gc(lua_State *L)
@@ -728,9 +728,9 @@ int luaopen_http_server(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_http_server_register(void)
+esp_err_t lua_module_http_server_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("http_server", luaopen_http_server);
+    return claw_lua_runtime_register_module(runtime, "http_server", luaopen_http_server, NULL, NULL);
 }
 
 static bool lua_http_extract_app_and_path(const char *uri,

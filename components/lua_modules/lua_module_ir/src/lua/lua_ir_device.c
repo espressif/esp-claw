@@ -10,8 +10,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "cap_lua.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_module.h"
+#include "claw_lua_hw.h"
 #include "esp_log.h"
 #include "ir_device.h"
 #include "lauxlib.h"
@@ -30,7 +30,7 @@ static const char *TAG = "lua_ir_device";
 
 typedef struct {
     ir_device_handle_t device;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     bool lease_claimed;
     char name[LUA_IR_MAX_NAME_LEN];
 } lua_ir_device_ud_t;
@@ -280,7 +280,7 @@ static esp_err_t lua_ir_close_device(lua_ir_device_ud_t *ud)
         ud->device = NULL;
     }
     if (ud->lease_claimed) {
-        esp_err_t err = cap_lua_hw_release(&ud->lease);
+        esp_err_t err = claw_lua_hw_release(&ud->lease);
         if (err != ESP_OK) return err;
         ud->lease_claimed = false;
     }
@@ -353,8 +353,8 @@ static int lua_ir_device_new(lua_State *L)
     }
     esp_err_t err = ir_device_create(&config, &ud->device);
     if (err != ESP_OK) return luaL_error(L, "ir.device: invalid configuration: %s", esp_err_to_name(err));
-    const char *owner = cap_lua_current_owner_tag();
-    err = cap_lua_hw_claim(L, &ud->lease, owner ? owner : "lua/ir", keys, key_count);
+    const char *owner = claw_lua_current_owner_tag();
+    err = claw_lua_hw_claim(L, &ud->lease, owner ? owner : "lua/ir", keys, key_count);
     if (err != ESP_OK) {
         esp_err_t delete_err = ir_device_delete(ud->device);
         if (delete_err != ESP_OK) ESP_LOGE(TAG, "IR device cleanup failed: %s", esp_err_to_name(delete_err));

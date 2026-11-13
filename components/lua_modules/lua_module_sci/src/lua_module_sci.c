@@ -12,8 +12,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cap_lua.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_module.h"
+#include "claw_lua_hw.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
 #include "esp_err.h"
@@ -79,8 +79,8 @@ typedef struct {
     lua_driver_i2c_bus_handle_t bus_owner;
     i2c_master_dev_handle_t dev;
     i2c_master_dev_handle_t pending_dev;
-    cap_lua_hw_lease_t lease;
-    cap_lua_hw_lease_t pending_lease;
+    claw_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t pending_lease;
     int port;
     uint32_t frequency;
     /* Keep response storage alive if Lua raises while constructing a result. */
@@ -328,14 +328,14 @@ static esp_err_t lua_module_sci_release(lua_module_sci_ud_t *ud)
         if (err != ESP_OK) return err;
         ud->pending_dev = NULL;
     }
-    esp_err_t err = cap_lua_hw_release(&ud->pending_lease);
+    esp_err_t err = claw_lua_hw_release(&ud->pending_lease);
     if (err != ESP_OK) return err;
     if (ud->dev) {
         err = i2c_master_bus_rm_device(ud->dev);
         if (err != ESP_OK) return err;
         ud->dev = NULL;
     }
-    err = cap_lua_hw_release(&ud->lease);
+    err = claw_lua_hw_release(&ud->lease);
     if (err != ESP_OK) return err;
     lua_driver_i2c_unref_bus(ud->bus_owner);
     ud->bus_owner = NULL;
@@ -344,11 +344,11 @@ static esp_err_t lua_module_sci_release(lua_module_sci_ud_t *ud)
 }
 
 static esp_err_t lua_module_sci_add_device(lua_State *L, lua_module_sci_ud_t *ud, uint8_t address,
-                                         cap_lua_hw_lease_t *lease, i2c_master_dev_handle_t *dev)
+                                         claw_lua_hw_lease_t *lease, i2c_master_dev_handle_t *dev)
 {
     char key[CLAW_HW_KEY_SIZE];
     const char *keys[] = {claw_hw_key_i2c_addr(key, sizeof(key), ud->port, address)};
-    esp_err_t err = cap_lua_hw_claim(L, lease, "lua/sci", keys, 1);
+    esp_err_t err = claw_lua_hw_claim(L, lease, "lua/sci", keys, 1);
     if (err != ESP_OK) return err;
     i2c_device_config_t config = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
@@ -496,7 +496,7 @@ static int lua_module_sci_set_address(lua_State *L)
     }
     esp_err_t err = lua_module_sci_add_device(L, ud, addr, &ud->pending_lease, &ud->pending_dev);
     if (err != ESP_OK) {
-        esp_err_t cleanup = cap_lua_hw_release(&ud->pending_lease);
+        esp_err_t cleanup = claw_lua_hw_release(&ud->pending_lease);
         if (cleanup != ESP_OK) ud->open = false;
         return luaL_error(L, "sci address reservation failed: %s", esp_err_to_name(err));
     }
@@ -509,7 +509,7 @@ static int lua_module_sci_set_address(lua_State *L)
     err = i2c_master_bus_rm_device(ud->dev);
     if (err != ESP_OK) return luaL_error(L, "sci address cleanup failed: %s; close the device", esp_err_to_name(err));
     ud->dev = NULL;
-    err = cap_lua_hw_release(&ud->lease);
+    err = claw_lua_hw_release(&ud->lease);
     if (err != ESP_OK) return luaL_error(L, "sci address release failed: %s; close the device", esp_err_to_name(err));
     ud->dev = ud->pending_dev;
     ud->pending_dev = NULL;
@@ -867,7 +867,7 @@ int luaopen_sci(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_sci_register(void)
+esp_err_t lua_module_sci_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module(LUA_MODULE_SCI_NAME, luaopen_sci);
+    return claw_lua_runtime_register_module(runtime, LUA_MODULE_SCI_NAME, luaopen_sci, NULL, NULL);
 }

@@ -6,7 +6,7 @@
 
 #include "lua_module_ble_priv.h"
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 
 const char *TAG = "lua_ble";
 
@@ -168,7 +168,7 @@ int luaopen_ble(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_ble_register(void)
+esp_err_t lua_module_ble_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module(LUA_MODULE_BLE_NAME, luaopen_ble);
+    return claw_lua_runtime_register_module(runtime, LUA_MODULE_BLE_NAME, luaopen_ble, NULL, NULL);
 }

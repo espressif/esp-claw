@@ -18,7 +18,7 @@ extern "C" {
 #define SYSTEM_UI_TASK_TITLE_LEN 48
 #define SYSTEM_UI_TASK_STATUS_LEN 20
 #define SYSTEM_UI_TASK_DETAIL_LEN 192
-#define SYSTEM_UI_TASK_ID_LEN 16
+#define SYSTEM_UI_TASK_ID_LEN 32
 
 typedef struct {
     uint32_t buffer_lines;

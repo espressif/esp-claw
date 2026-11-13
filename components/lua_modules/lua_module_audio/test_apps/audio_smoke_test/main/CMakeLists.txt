@@ -6,8 +6,7 @@ idf_component_register(
     EMBED_TXTFILES
         "lua/harness.lua"
     PRIV_REQUIRES
-        cap_lua
-        claw_cap
+        claw_lua_runtime
         esp_codec_dev
         fatfs
         http_reuse

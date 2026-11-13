@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -729,7 +729,7 @@ static int lua_mqtt_client_run(lua_State *L)
         poll_ms = lua_mqtt_get_integer_field(L, 2, "poll_ms", 200);
     }
     if (poll_ms < 10 || poll_ms > 10000) return luaL_error(L, "poll_ms must be in 10..10000");
-    while (!cap_lua_runtime_stop_requested(L)) {
+    while (!claw_lua_runtime_stop_requested(L)) {
         bool closed = false;
         (void)lua_mqtt_dispatch(L, client, poll_ms, LUA_MQTT_PROCESS_MAX, &closed);
         if (closed) break;
@@ -978,8 +978,8 @@ int luaopen_mqtt(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_mqtt_register(void)
+esp_err_t lua_module_mqtt_register(claw_lua_runtime_handle_t runtime)
 {
-    esp_err_t err = cap_lua_register_module("mqtt", luaopen_mqtt);
-    return err == ESP_OK ? cap_lua_register_exit_cleanup(lua_mqtt_exit_cleanup) : err;
+    esp_err_t err = claw_lua_runtime_register_module(runtime, "mqtt", luaopen_mqtt, NULL, NULL);
+    return err == ESP_OK ? claw_lua_runtime_register_cleanup(runtime, lua_mqtt_exit_cleanup) : err;
 }

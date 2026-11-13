@@ -5,17 +5,13 @@
  */
 #include "lua_module_thread.h"
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "lauxlib.h"
 
 #define LUA_MODULE_THREAD_NAME "thread"
 
 int luaopen_thread(lua_State *L)
 {
-    if (thread_sync_init() != ESP_OK) {
-        luaL_error(L, "thread.sync: failed to create registry lock");
-    }
-
     lua_newtable(L);
     lua_module_thread_register_job_funcs(L);
 
@@ -25,12 +21,12 @@ int luaopen_thread(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_thread_register(void)
+esp_err_t lua_module_thread_register(claw_lua_runtime_handle_t runtime)
 {
-    esp_err_t err = thread_sync_init();
-
-    if (err != ESP_OK) {
-        return err;
-    }
-    return cap_lua_register_module(LUA_MODULE_THREAD_NAME, luaopen_thread);
+    void *registry = NULL;
+    esp_err_t err = thread_sync_create(&registry);
+    if (err != ESP_OK) return err;
+    err = claw_lua_runtime_register_module(runtime, LUA_MODULE_THREAD_NAME, luaopen_thread, registry, thread_sync_destroy);
+    if (err != ESP_OK) { thread_sync_destroy(registry); return err; }
+    return claw_lua_runtime_register_cleanup(runtime, thread_sync_cleanup);
 }

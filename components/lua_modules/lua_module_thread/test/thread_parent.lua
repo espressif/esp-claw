@@ -64,10 +64,10 @@ local function wait_job_done(name)
     local waited_ms = 0
 
     while waited_ms < deadline_ms do
-        local ok, output = thread.get(name)
-        assert(ok, output)
-        if output:find('"status":"done"', 1, true) or output:find("done", 1, true) then
-            return output
+        local snapshot, err = thread.get(name)
+        assert(snapshot, err and err.message)
+        if snapshot.status == "done" then
+            return assert(thread.tail(name)).log
         end
         delay.delay_ms(100)
         waited_ms = waited_ms + 100

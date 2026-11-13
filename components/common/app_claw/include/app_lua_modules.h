@@ -9,6 +9,7 @@
 
 #include "app_claw.h"
 #include "esp_err.h"
+#include "claw_lua_runtime.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -19,7 +20,7 @@ typedef struct {
     const char *display_name;
 } app_lua_module_info_t;
 
-typedef esp_err_t (*app_lua_module_register_fn)(const char *fatfs_base_path);
+typedef esp_err_t (*app_lua_module_register_fn)(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path);
 
 typedef struct {
     const char *module_id;
@@ -35,7 +36,7 @@ typedef struct {
  *        modules.
  */
 esp_err_t app_lua_modules_register_external(const app_lua_module_external_t *module);
-esp_err_t app_lua_modules_register(const app_claw_config_t *config, const char *fatfs_base_path);
+esp_err_t app_lua_modules_register(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *fatfs_base_path);
 esp_err_t app_lua_modules_get_compiled_modules(const app_lua_module_info_t **modules,
                                                size_t *count);
 

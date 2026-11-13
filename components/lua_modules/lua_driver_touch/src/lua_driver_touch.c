@@ -12,8 +12,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cap_lua.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_module.h"
+#include "claw_lua_hw.h"
 #include "driver/touch_sens.h"
 #include "esp_check.h"
 #include "esp_board_device.h"
@@ -72,7 +72,7 @@ typedef struct {
 
 typedef struct {
     lua_driver_touch_handle_t *handle;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     bool closing;
     char device_name[LUA_DRIVER_TOUCH_MAX_NAME_LEN];
 } lua_driver_touch_ud_t;
@@ -341,7 +341,7 @@ static esp_err_t lua_driver_touch_destroy(lua_driver_touch_ud_t *ud)
         ESP_RETURN_ON_ERROR(lua_driver_touch_destroy_handle(ud->handle), TAG, "close touch failed");
         ud->handle = NULL;
     }
-    ESP_RETURN_ON_ERROR(cap_lua_hw_release(&ud->lease), TAG, "release touch claim failed");
+    ESP_RETURN_ON_ERROR(claw_lua_hw_release(&ud->lease), TAG, "release touch claim failed");
     ud->device_name[0] = '\0';
     return ESP_OK;
 }
@@ -524,7 +524,7 @@ static int lua_driver_touch_new(lua_State *L)
     for (int i = 0; i < cfg.key_count; ++i) {
         keys[i] = claw_hw_key_gpio(key_buf[i], sizeof(key_buf[i]), cfg.gpio_num[i]);
     }
-    esp_err_t err = cap_lua_hw_claim(L, &ud->lease, "lua/touch", keys, cfg.key_count);
+    esp_err_t err = claw_lua_hw_claim(L, &ud->lease, "lua/touch", keys, cfg.key_count);
     lua_pop(L, 2);
     if (err == ESP_OK) err = lua_driver_touch_create_handle(&cfg, &ud->handle);
     if (err != ESP_OK) {
@@ -558,7 +558,7 @@ int luaopen_touch(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_driver_touch_register(void)
+esp_err_t lua_driver_touch_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("touch", luaopen_touch);
+    return claw_lua_runtime_register_module(runtime, "touch", luaopen_touch, NULL, NULL);
 }

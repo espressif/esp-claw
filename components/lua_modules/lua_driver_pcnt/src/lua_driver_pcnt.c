@@ -10,8 +10,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cap_lua.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_module.h"
+#include "claw_lua_hw.h"
 #include "driver/pulse_cnt.h"
 #include "esp_err.h"
 #include "esp_check.h"
@@ -26,7 +26,7 @@ static const char *TAG = "lua_driver_pcnt";
 
 typedef struct {
     pcnt_channel_handle_t handle;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     int gpios[2];
 } lua_driver_pcnt_channel_t;
 
@@ -215,7 +215,7 @@ static esp_err_t lua_driver_pcnt_destroy(lua_driver_pcnt_ud_t *ud)
         ud->unit = NULL;
     }
     for (size_t i = 0; i < ud->channel_count; ++i) {
-        ESP_RETURN_ON_ERROR(cap_lua_hw_release(&ud->channels[i].lease), TAG, "release GPIO failed");
+        ESP_RETURN_ON_ERROR(claw_lua_hw_release(&ud->channels[i].lease), TAG, "release GPIO failed");
     }
     free(ud->channels);
     ud->channels = NULL;
@@ -257,7 +257,7 @@ static esp_err_t lua_driver_pcnt_add_channel_from_table(lua_State *L, lua_driver
     if (channel->gpios[1] >= 0 && channel->gpios[1] != channel->gpios[0] && !lua_driver_pcnt_owns_gpio(ud, channel->gpios[1])) {
         keys[count++] = claw_hw_key_gpio(level_key, sizeof(level_key), channel->gpios[1]);
     }
-    esp_err_t err = count ? cap_lua_hw_claim(L, &channel->lease, "lua/pcnt", keys, count) : ESP_OK;
+    esp_err_t err = count ? claw_lua_hw_claim(L, &channel->lease, "lua/pcnt", keys, count) : ESP_OK;
     if (err != ESP_OK) return err;
     /* Retain the slot before SDK calls so failed cleanup remains reachable. */
     ++ud->channel_count;
@@ -268,7 +268,7 @@ static esp_err_t lua_driver_pcnt_add_channel_from_table(lua_State *L, lua_driver
         esp_err_t cleanup = channel->handle ? pcnt_del_channel(channel->handle) : ESP_OK;
         if (cleanup == ESP_OK) {
             channel->handle = NULL;
-            cleanup = cap_lua_hw_release(&channel->lease);
+            cleanup = claw_lua_hw_release(&channel->lease);
         }
         if (cleanup == ESP_OK) --ud->channel_count;
         else {
@@ -482,7 +482,7 @@ int luaopen_pcnt(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_driver_pcnt_register(void)
+esp_err_t lua_driver_pcnt_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("pcnt", luaopen_pcnt);
+    return claw_lua_runtime_register_module(runtime, "pcnt", luaopen_pcnt, NULL, NULL);
 }

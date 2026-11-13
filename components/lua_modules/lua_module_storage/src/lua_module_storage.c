@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #include "lauxlib.h"
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "claw_paths.h"
 #include "nvs.h"
 
@@ -563,7 +563,7 @@ int luaopen_storage(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_storage_register(void)
+esp_err_t lua_module_storage_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("storage", luaopen_storage);
+    return claw_lua_runtime_register_module(runtime, "storage", luaopen_storage, NULL, NULL);
 }

@@ -13,8 +13,8 @@
 #include "esp_log.h"
 #include "lauxlib.h"
 #include "iot_knob.h"
-#include "cap_lua.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_module.h"
+#include "claw_lua_hw.h"
 
 #define KNOB_MAX_HANDLES 4
 #define KNOB_EVENT_QUEUE_SIZE 32
@@ -32,7 +32,7 @@ typedef struct {
 typedef struct {
     knob_handle_t handle;
     QueueHandle_t queue;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     lua_State *state;
     int refs[KNOB_EVENT_MAX];
     knob_config_t config;
@@ -100,7 +100,7 @@ static esp_err_t delete_knob(void *arg)
 static esp_err_t close_knob(knob_lua_handle_t *ud)
 {
     if (ud->handle) {
-        esp_err_t err = cap_lua_hw_timer_call(delete_knob, ud);
+        esp_err_t err = claw_lua_hw_timer_call(delete_knob, ud);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Knob close failed: %s", esp_err_to_name(err));
             return err;
@@ -116,7 +116,7 @@ static esp_err_t close_knob(knob_lua_handle_t *ud)
             ud->refs[i] = LUA_NOREF;
         }
     }
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static int lua_knob_gc(lua_State *L)
@@ -153,11 +153,11 @@ static int lua_knob_new(lua_State *L)
     luaL_setmetatable(L, KNOB_HANDLE_METATABLE);
     char key_a[CLAW_HW_KEY_SIZE], key_b[CLAW_HW_KEY_SIZE];
     const char *keys[] = {claw_hw_key_gpio(key_a, sizeof(key_a), gpio_a), claw_hw_key_gpio(key_b, sizeof(key_b), gpio_b)};
-    const char *owner = cap_lua_current_owner_tag();
-    esp_err_t err = cap_lua_hw_claim(L, &ud->lease, owner ? owner : "lua/knob", keys, 2);
+    const char *owner = claw_lua_current_owner_tag();
+    esp_err_t err = claw_lua_hw_claim(L, &ud->lease, owner ? owner : "lua/knob", keys, 2);
     if (err == ESP_OK) {
         ud->queue = xQueueCreate(KNOB_EVENT_QUEUE_SIZE, sizeof(knob_event_item_t));
-        err = ud->queue ? cap_lua_hw_timer_call(create_knob, ud) : ESP_ERR_NO_MEM;
+        err = ud->queue ? claw_lua_hw_timer_call(create_knob, ud) : ESP_ERR_NO_MEM;
     }
     if (err != ESP_OK) {
         (void)close_knob(ud);
@@ -206,7 +206,7 @@ static esp_err_t knob_count_op(void *arg)
 static int lua_knob_get_count(lua_State *L)
 {
     knob_count_request_t request = {.handle = check_knob(L)->handle};
-    esp_err_t err = cap_lua_hw_timer_call(knob_count_op, &request);
+    esp_err_t err = claw_lua_hw_timer_call(knob_count_op, &request);
     if (err != ESP_OK) return luaL_error(L, "knob.get_count failed: %s", esp_err_to_name(err));
     lua_pushinteger(L, request.value);
     return 1;
@@ -215,7 +215,7 @@ static int lua_knob_get_count(lua_State *L)
 static int lua_knob_clear_count(lua_State *L)
 {
     knob_count_request_t request = {.handle = check_knob(L)->handle, .clear = true};
-    esp_err_t err = cap_lua_hw_timer_call(knob_count_op, &request);
+    esp_err_t err = claw_lua_hw_timer_call(knob_count_op, &request);
     if (err != ESP_OK) return luaL_error(L, "knob.clear_count failed: %s", esp_err_to_name(err));
     lua_pushboolean(L, 1);
     return 1;
@@ -305,7 +305,7 @@ int luaopen_knob(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_knob_register(void)
+esp_err_t lua_module_knob_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("knob", luaopen_knob);
+    return claw_lua_runtime_register_module(runtime, "knob", luaopen_knob, NULL, NULL);
 }

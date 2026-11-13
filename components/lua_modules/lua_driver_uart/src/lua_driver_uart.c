@@ -10,8 +10,8 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "cap_lua.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_module.h"
+#include "claw_lua_hw.h"
 #include "driver/uart.h"
 #include "esp_err.h"
 #include "esp_log.h"
@@ -27,7 +27,7 @@
 #define LUA_DRIVER_UART_MAX_LINE_LEN    1024
 
 typedef struct {
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     uart_port_t port;
     bool installed;
     bool closing;
@@ -44,7 +44,7 @@ static esp_err_t lua_driver_uart_destroy(lua_driver_uart_ud_t *ud)
         }
         ud->installed = false;
     }
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static lua_driver_uart_ud_t *lua_driver_uart_get_ud(lua_State *L, int idx)
@@ -180,7 +180,7 @@ static int lua_driver_uart_new(lua_State *L)
         claw_hw_key_gpio(tx_key, sizeof(tx_key), (int)tx),
         claw_hw_key_gpio(rx_key, sizeof(rx_key), (int)rx),
     };
-    esp_err_t err = cap_lua_hw_claim(L, &ud->lease, "lua/uart", keys, 3);
+    esp_err_t err = claw_lua_hw_claim(L, &ud->lease, "lua/uart", keys, 3);
     if (err == ESP_OK) {
         err = uart_driver_install(ud->port, LUA_DRIVER_UART_RX_BUF_SIZE, LUA_DRIVER_UART_TX_BUF_SIZE, 0, NULL, 0);
         ud->installed = err == ESP_OK;
@@ -368,7 +368,7 @@ int luaopen_uart(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_driver_uart_register(void)
+esp_err_t lua_driver_uart_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("uart", luaopen_uart);
+    return claw_lua_runtime_register_module(runtime, "uart", luaopen_uart, NULL, NULL);
 }

@@ -37,6 +37,7 @@ set(app_claw_srcs
     ${board_resources}
     "app_capabilities.c"
     "app_lua_modules.c"
+    "app_lua_runtime.c"
 )
 
 if(CONFIG_APP_CLAW_ENABLE_CLI)
@@ -49,6 +50,7 @@ idf_component_register(
     INCLUDE_DIRS
         "include"
     REQUIRES
+        claw_lua_runtime
         claw_hw_registry
     PRIV_REQUIRES
         console

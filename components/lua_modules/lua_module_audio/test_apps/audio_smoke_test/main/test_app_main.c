@@ -12,8 +12,8 @@
 #include "audio_codec_data_if.h"
 #include "audio_codec_if.h"
 #include "audio_private.h"
-#include "cap_lua.h"
-#include "claw_cap.h"
+#include "claw_lua_module.h"
+#include <stdlib.h>
 #include "esp_codec_dev.h"
 #include "esp_err.h"
 #include "esp_http_client.h"
@@ -36,7 +36,8 @@
 
 static const char *TEST_TAG = "audio_test_app";
 static wl_handle_t s_wl_handle = WL_INVALID_HANDLE;
-static char s_lua_case_output[TEST_OUTPUT_SIZE];
+static claw_lua_runtime_handle_t s_runtime;
+static const claw_execution_context_t s_context = {.source = CLAW_EXECUTION_SERVICE, .principal = "test"};
 
 esp_http_client_handle_t __wrap_esp_http_client_init(const esp_http_client_config_t *config);
 esp_err_t __wrap_esp_http_client_cleanup(esp_http_client_handle_t client);
@@ -435,46 +436,41 @@ static int luaopen_audio_test(lua_State *L)
 
 static esp_err_t init_lua_runtime(void)
 {
-    esp_err_t err = claw_cap_init();
-    if (err != ESP_OK) {
-        ESP_LOGE(TEST_TAG, "claw_cap_init failed: %s", esp_err_to_name(err));
-        return err;
-    }
-    err = lua_module_audio_register();
-    if (err != ESP_OK) {
-        ESP_LOGE(TEST_TAG, "lua_module_audio_register failed: %s", esp_err_to_name(err));
-        return err;
-    }
-    err = cap_lua_register_module("audio_test", luaopen_audio_test);
-    if (err != ESP_OK) {
-        ESP_LOGE(TEST_TAG, "audio_test module register failed: %s", esp_err_to_name(err));
-        return err;
-    }
-    err = cap_lua_register_group();
-    if (err != ESP_OK) {
-        ESP_LOGE(TEST_TAG, "cap_lua_register_group failed: %s", esp_err_to_name(err));
-        return err;
-    }
-    err = claw_cap_start_all();
-    if (err != ESP_OK) {
-        ESP_LOGE(TEST_TAG, "claw_cap_start_all failed: %s", esp_err_to_name(err));
-    }
-    return err;
+    static const claw_lua_runtime_config_t config = {
+        .max_jobs = 16, .max_concurrent = 4, .max_script_bytes = 65536, .max_args_bytes = 65536,
+        .max_vm_bytes = 512 * 1024, .max_result_bytes = 65536, .max_inline_result_bytes = 4096,
+        .log_bytes = 4096, .result_storage_bytes = 65536, .result_ttl_seconds = 60,
+        .default_timeout_ms = 10000, .max_nested_depth = 4, .task_stack_bytes = 16384,
+        .system_root = "/system", .data_root = TEST_FATFS_BASE_PATH, .results_dir = TEST_FATFS_BASE_PATH "/lua_results",
+    };
+    esp_err_t err = claw_lua_runtime_create(&config, &s_runtime);
+    if (err != ESP_OK) return err;
+    err = lua_module_audio_register(s_runtime);
+    if (err == ESP_OK) err = claw_lua_runtime_register_module(s_runtime, "audio_test", luaopen_audio_test, NULL, NULL);
+    return err == ESP_OK ? claw_lua_runtime_start(s_runtime) : err;
 }
 
 static void run_lua_case(const char *case_name, uint32_t timeout_ms, const char *expected)
 {
-    char args_json[160];
-    esp_err_t err;
-
-    memset(s_lua_case_output, 0, sizeof(s_lua_case_output));
-    snprintf(args_json, sizeof(args_json), "{\"case\":\"%s\",\"base\":\"%s\"}", case_name, TEST_AUDIO_DIR);
-    err = cap_lua_run_script(TEST_HARNESS_PATH, args_json, timeout_ms, s_lua_case_output, sizeof(s_lua_case_output));
-    printf("Lua case '%s' returned %s\n%s\n", case_name, esp_err_to_name(err), s_lua_case_output);
+    char *args_json = NULL;
+    TEST_ASSERT_TRUE(asprintf(&args_json, "{\"case\":\"%s\",\"base\":\"%s\"}", case_name, TEST_AUDIO_DIR) > 0);
+    claw_lua_request_t request = {.path = TEST_HARNESS_PATH, .args_json = args_json, .timeout_ms = timeout_ms, .timeout_set = true};
+    claw_lua_job_id_t id;
+    esp_err_t err = claw_lua_runtime_submit(s_runtime, &request, &s_context, id);
+    free(args_json);
     TEST_ASSERT_EQUAL(ESP_OK, err);
-    if (expected) {
-        TEST_ASSERT_NOT_NULL(strstr(s_lua_case_output, expected));
-    }
+    claw_lua_job_snapshot_t snapshot;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, id, &s_context, timeout_ms + 1000, &snapshot));
+    printf("Lua case '%s': %s\n", case_name, snapshot.json);
+    claw_lua_job_status_t status = snapshot.status;
+    claw_lua_runtime_snapshot_free(&snapshot);
+    TEST_ASSERT_EQUAL(CLAW_LUA_JOB_DONE, status);
+    char *tail = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_tail(s_runtime, id, &s_context, 0, TEST_OUTPUT_SIZE, &tail));
+    bool matched = !expected || strstr(tail, expected) != NULL;
+    printf("%s\n", tail);
+    claw_lua_runtime_buffer_free(tail);
+    TEST_ASSERT_TRUE(matched);
 }
 
 void setUp(void)

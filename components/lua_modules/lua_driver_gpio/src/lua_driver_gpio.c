@@ -7,16 +7,16 @@
 
 #include <string.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "driver/gpio.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "lauxlib.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_hw.h"
 #include "soc/soc_caps.h"
 
 typedef struct {
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     int pin;
 } lua_gpio_t;
 
@@ -26,7 +26,7 @@ static esp_err_t lua_gpio_close(lua_gpio_t *gpio)
 {
     if (!gpio->lease.id) return ESP_OK;
     esp_err_t err = gpio_reset_pin(gpio->pin);
-    return err == ESP_OK ? cap_lua_hw_release(&gpio->lease) : err;
+    return err == ESP_OK ? claw_lua_hw_release(&gpio->lease) : err;
 }
 
 static int lua_gpio_gc(lua_State *L)
@@ -62,7 +62,7 @@ static lua_gpio_t *lua_gpio_claim(lua_State *L, int pin)
         lua_rawseti(L, -3, pin);
     }
     if (!gpio->lease.id) {
-        esp_err_t err = cap_lua_hw_claim_gpio(L, &gpio->lease, "lua/gpio", pin);
+        esp_err_t err = claw_lua_hw_claim_gpio(L, &gpio->lease, "lua/gpio", pin);
         if (err != ESP_OK) luaL_error(L, "gpio claim failed: %s", esp_err_to_name(err));
     }
     lua_pop(L, 2);
@@ -158,7 +158,7 @@ int luaopen_gpio(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_driver_gpio_register(void)
+esp_err_t lua_driver_gpio_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("gpio", luaopen_gpio);
+    return claw_lua_runtime_register_module(runtime, "gpio", luaopen_gpio, NULL, NULL);
 }

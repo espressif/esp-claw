@@ -1,6 +1,6 @@
 ## IDF Component Manager Manifest File
 dependencies:
-  cap_lua:
-    path: ../../claw_capabilities/cap_lua
+  claw_lua_runtime:
+    path: ../../claw_modules/claw_lua_runtime
 
   espressif/esp_new_jpeg: "^1.0.0"

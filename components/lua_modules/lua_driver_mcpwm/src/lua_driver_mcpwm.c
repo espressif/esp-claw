@@ -10,8 +10,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "cap_lua.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_module.h"
+#include "claw_lua_hw.h"
 #include "driver/gpio.h"
 #include "driver/mcpwm_prelude.h"
 #include "freertos/FreeRTOS.h"
@@ -43,7 +43,7 @@ typedef struct {
 } lua_driver_mcpwm_config_t;
 
 typedef struct {
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     mcpwm_timer_handle_t timer;
     mcpwm_oper_handle_t oper;
     mcpwm_cmpr_handle_t comparator[LUA_DRIVER_MCPWM_MAX_CHANNELS];
@@ -193,7 +193,7 @@ static esp_err_t lua_driver_mcpwm_destroy(lua_driver_mcpwm_ud_t *ud)
         ESP_RETURN_ON_ERROR(mcpwm_del_timer(ud->timer), TAG, "delete timer failed");
         ud->timer = NULL;
     }
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static esp_err_t lua_driver_mcpwm_create(lua_driver_mcpwm_ud_t *ud)
@@ -507,7 +507,7 @@ static int lua_driver_mcpwm_new(lua_State *L)
         claw_hw_key_gpio(key_a, sizeof(key_a), config.gpio[0]),
         config.channel_count > 1 ? claw_hw_key_gpio(key_b, sizeof(key_b), config.gpio[1]) : NULL,
     };
-    esp_err_t err = cap_lua_hw_claim(L, &ud->lease, "lua/mcpwm", keys, config.channel_count);
+    esp_err_t err = claw_lua_hw_claim(L, &ud->lease, "lua/mcpwm", keys, config.channel_count);
     if (err == ESP_OK) err = lua_driver_mcpwm_create(ud);
     if (err != ESP_OK) {
         (void)lua_driver_mcpwm_destroy(ud);
@@ -547,7 +547,7 @@ int luaopen_mcpwm(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_driver_mcpwm_register(void)
+esp_err_t lua_driver_mcpwm_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("mcpwm", luaopen_mcpwm);
+    return claw_lua_runtime_register_module(runtime, "mcpwm", luaopen_mcpwm, NULL, NULL);
 }

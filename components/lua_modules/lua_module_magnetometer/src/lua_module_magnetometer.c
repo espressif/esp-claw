@@ -8,8 +8,8 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#include "cap_lua.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_module.h"
+#include "claw_lua_hw.h"
 #include "driver/gpio.h"
 #include "esp_board_device.h"
 #include "esp_board_manager.h"
@@ -40,7 +40,7 @@ typedef struct {
     lua_mag_backend_ctx_t ctx;
     const lua_mag_backend_t *backend;
     lua_driver_i2c_bus_handle_t bus_owner;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     char name[LUA_MAG_NAME_SIZE];
     int int_gpio;
     int sdo_gpio;
@@ -124,7 +124,7 @@ static esp_err_t lua_mag_release(lua_mag_ud_t *ud)
     ud->ctx.sensor = NULL;
     lua_driver_i2c_unref_bus(ud->bus_owner);
     ud->bus_owner = NULL;
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static lua_mag_ud_t *lua_mag_get_ud(lua_State *L, int index)
@@ -526,7 +526,7 @@ static int lua_mag_new(lua_State *L)
     if (borrowed) {
         char key[CLAW_HW_KEY_SIZE];
         const char *keys[] = {claw_hw_key_device(key, sizeof(key), name)};
-        err = cap_lua_hw_claim(L, &ud->lease, "lua/magnetometer", keys, 1);
+        err = claw_lua_hw_claim(L, &ud->lease, "lua/magnetometer", keys, 1);
         if (err == ESP_OK) {
             err = esp_board_manager_get_device_handle(name, &ud->ctx.sensor);
             if (err != ESP_OK || !ud->ctx.sensor) {
@@ -563,7 +563,7 @@ static int lua_mag_new(lua_State *L)
             keys[count] = claw_hw_key_gpio(key_buf[count], sizeof(key_buf[count]), sdo_gpio);
             ++count;
         }
-        err = cap_lua_hw_claim(L, &ud->lease, "lua/magnetometer", keys, count);
+        err = claw_lua_hw_claim(L, &ud->lease, "lua/magnetometer", keys, count);
         if (err == ESP_OK) {
             ud->int_gpio = int_gpio;
             ud->sdo_gpio = sdo_gpio;
@@ -606,7 +606,7 @@ int luaopen_magnetometer(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_magnetometer_register(void)
+esp_err_t lua_module_magnetometer_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("magnetometer", luaopen_magnetometer);
+    return claw_lua_runtime_register_module(runtime, "magnetometer", luaopen_magnetometer, NULL, NULL);
 }

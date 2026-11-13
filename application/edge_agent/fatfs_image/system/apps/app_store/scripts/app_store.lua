@@ -95,9 +95,9 @@ local function erase(path)
 end
 
 local function worker_active()
-    local ok, info = thread.get(job)
-    local state = ok and info:match("\nstatus=(%w+)")
-    return state == "running" or state == "queued"
+    local info = thread.get(job)
+    local state = info and info.status
+    return state == "running" or state == "queued" or state == "stopping"
 end
 
 local function installed(id)

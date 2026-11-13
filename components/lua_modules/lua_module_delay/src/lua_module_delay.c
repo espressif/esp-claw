@@ -7,7 +7,7 @@
 
 #include <stdint.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "esp_rom_sys.h"
 #include "lauxlib.h"
 #include "freertos/FreeRTOS.h"
@@ -35,13 +35,13 @@ static int lua_module_delay_sleep_ms(lua_State *L)
     while (remaining > 0) {
         uint32_t step = remaining > LUA_MODULE_DELAY_MS_STOP_SLICE ?
                         LUA_MODULE_DELAY_MS_STOP_SLICE : remaining;
-        if (cap_lua_runtime_stop_requested(L)) {
+        if (claw_lua_runtime_stop_requested(L)) {
             return luaL_error(L, "stop requested");
         }
         vTaskDelay(pdMS_TO_TICKS(step));
         remaining -= step;
     }
-    if (cap_lua_runtime_stop_requested(L)) {
+    if (claw_lua_runtime_stop_requested(L)) {
         return luaL_error(L, "stop requested");
     }
     return 0;
@@ -73,11 +73,11 @@ static lua_delay_periodic_t *lua_module_delay_check_periodic(lua_State *L, int i
 static int lua_module_delay_periodic_wait(lua_State *L)
 {
     lua_delay_periodic_t *periodic = lua_module_delay_check_periodic(L, 1);
-    if (cap_lua_runtime_stop_requested(L)) {
+    if (claw_lua_runtime_stop_requested(L)) {
         return luaL_error(L, "stop requested");
     }
     BaseType_t delayed = xTaskDelayUntil(&periodic->last_wake_time, periodic->period_ticks);
-    if (cap_lua_runtime_stop_requested(L)) {
+    if (claw_lua_runtime_stop_requested(L)) {
         return luaL_error(L, "stop requested");
     }
     lua_pushboolean(L, delayed == pdTRUE);
@@ -138,7 +138,7 @@ int luaopen_delay(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_delay_register(void)
+esp_err_t lua_module_delay_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("delay", luaopen_delay);
+    return claw_lua_runtime_register_module(runtime, "delay", luaopen_delay, NULL, NULL);
 }

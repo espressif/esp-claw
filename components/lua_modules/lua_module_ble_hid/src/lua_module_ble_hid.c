@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "esp_bt.h"
 #include "esp_err.h"
 #include "esp_hidd.h"
@@ -1322,7 +1322,7 @@ int luaopen_ble_hid(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_ble_hid_register(void)
+esp_err_t lua_module_ble_hid_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module(LUA_MODULE_BLE_HID_NAME, luaopen_ble_hid);
+    return claw_lua_runtime_register_module(runtime, LUA_MODULE_BLE_HID_NAME, luaopen_ble_hid, NULL, NULL);
 }

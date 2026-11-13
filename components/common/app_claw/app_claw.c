@@ -44,7 +44,8 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #if CONFIG_APP_CLAW_CAP_LUA
-#include "cap_lua.h"
+#include "app_lua_runtime.h"
+#include "cJSON.h"
 #endif
 
 static const char *TAG = "app_claw";
@@ -113,45 +114,20 @@ static esp_err_t app_claw_handle_im_gateway_inbound(
 }
 #endif
 
-#define APP_CLAW_LAUNCHER_OUTPUT_LEN 128
-#define APP_CLAW_UI_JOBS_OUTPUT_LEN 4096
-#define APP_CLAW_UI_JOB_STOP_WAIT_MS 50
+#if CONFIG_APP_CLAW_CAP_LUA
+#if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE
+static const claw_execution_context_t s_launcher_context = {.source = CLAW_EXECUTION_SERVICE, .principal = "launcher"};
+#endif
+static void app_claw_lua_job_event_cb(const char *job_id, claw_lua_job_status_t status, void *user_ctx)
+{
+    (void)job_id; (void)status; (void)user_ctx;
+#if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE
+    (void)system_ui_refresh_tasks();
+#endif
+}
+#endif
 
 #if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE && CONFIG_APP_CLAW_CAP_LUA
-static char *app_claw_split_job_field(char **cursor)
-{
-    char *field = NULL;
-    char *sep = NULL;
-
-    if (!cursor || !*cursor) {
-        return NULL;
-    }
-
-    field = *cursor;
-    sep = strstr(field, " | ");
-    if (sep) {
-        *sep = '\0';
-        *cursor = sep + 3;
-    } else {
-        *cursor = NULL;
-    }
-    return field;
-}
-
-static const char *app_claw_job_field_value(const char *field, const char *prefix)
-{
-    size_t prefix_len = 0;
-
-    if (!field || !prefix) {
-        return "";
-    }
-    prefix_len = strlen(prefix);
-    if (strncmp(field, prefix, prefix_len) == 0) {
-        return field + prefix_len;
-    }
-    return field;
-}
-
 static bool app_claw_job_value_is_empty(const char *value)
 {
     return !value || !value[0] || strcmp(value, "(unnamed)") == 0 || strcmp(value, "none") == 0;
@@ -188,153 +164,52 @@ static void app_claw_set_job_title(system_ui_task_item_t *item,
     snprintf(item->title, sizeof(item->title), "%.*s", (int)len, title);
 }
 
-static size_t app_claw_parse_lua_jobs(char *text, system_ui_task_item_t *out, size_t max)
+static const char *app_claw_job_string(const cJSON *item, const char *name)
 {
-    size_t count = 0;
-    char *line = text;
-
-    if (!text || !out || max == 0 || strcmp(text, "(no Lua async jobs)") == 0) {
-        return 0;
-    }
-
-    while (line && line[0] && count < max) {
-        char *next_line = strchr(line, '\n');
-        char *cursor = line;
-        char *job_id = NULL;
-        char *status = NULL;
-        char *name_field = NULL;
-        char *exclusive_field = NULL;
-        char *runtime_field = NULL;
-        char *path_field = NULL;
-        const char *name = NULL;
-        const char *exclusive = NULL;
-        const char *runtime = NULL;
-        const char *path = NULL;
-
-        if (next_line) {
-            *next_line = '\0';
-            next_line++;
-        }
-        job_id = app_claw_split_job_field(&cursor);
-        status = app_claw_split_job_field(&cursor);
-        name_field = app_claw_split_job_field(&cursor);
-        exclusive_field = app_claw_split_job_field(&cursor);
-        runtime_field = app_claw_split_job_field(&cursor);
-        path_field = cursor;
-
-        if (!job_id || !status || !name_field || !runtime_field || !path_field) {
-            line = next_line;
-            continue;
-        }
-
-        name = app_claw_job_field_value(name_field, "name=");
-        exclusive = app_claw_job_field_value(exclusive_field, "exclusive=");
-        runtime = app_claw_job_field_value(runtime_field, "runtime=");
-        path = app_claw_job_field_value(path_field, "path=");
-
-        strlcpy(out[count].id, job_id, sizeof(out[count].id));
-        app_claw_set_job_title(&out[count], path, name, job_id);
-        strlcpy(out[count].status, status, sizeof(out[count].status));
-        if (app_claw_job_value_is_empty(exclusive)) {
-            snprintf(out[count].detail, sizeof(out[count].detail), "%s", runtime);
-        } else {
-            snprintf(out[count].detail, sizeof(out[count].detail),
-                     "%s  exclusive=%s", runtime, exclusive);
-        }
-        count++;
-        line = next_line;
-    }
-    return count;
+    const char *text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, name));
+    return text ? text : "";
 }
 
 static size_t app_claw_lua_jobs_provider(system_ui_task_item_t *out, size_t max, void *user_ctx)
 {
-    char *output = NULL;
+    (void)user_ctx;
+    if (!out || !max) return 0;
+    char *json = NULL;
+    if (claw_lua_runtime_list(app_lua_runtime_get(), &s_launcher_context, &json) != ESP_OK) return 0;
+    cJSON *jobs = cJSON_Parse(json);
+    free(json);
     size_t count = 0;
-
-    (void)user_ctx;
-    if (!out || max == 0) {
-        return 0;
+    const cJSON *job;
+    cJSON_ArrayForEach(job, jobs) {
+        const char *status = app_claw_job_string(job, "status");
+        if (strcmp(status, "queued") && strcmp(status, "running") && strcmp(status, "stopping")) continue;
+        if (count == max) break;
+        const char *id = app_claw_job_string(job, "job_id");
+        strlcpy(out[count].id, id, sizeof(out[count].id));
+        app_claw_set_job_title(&out[count], app_claw_job_string(job, "path"), app_claw_job_string(job, "name"), id);
+        strlcpy(out[count].status, status, sizeof(out[count].status));
+        const cJSON *elapsed = cJSON_GetObjectItemCaseSensitive(job, "elapsed_ms");
+        snprintf(out[count].detail, sizeof(out[count].detail), "%.1fs %s", cJSON_GetNumberValue(elapsed) / 1000.0,
+                 app_claw_job_string(job, "exclusive"));
+        ++count;
     }
-
-    output = calloc(1, APP_CLAW_UI_JOBS_OUTPUT_LEN);
-    if (!output) {
-        return 0;
-    }
-
-    if (cap_lua_list_jobs("running", output, APP_CLAW_UI_JOBS_OUTPUT_LEN) == ESP_OK) {
-        count = app_claw_parse_lua_jobs(output, out, max);
-    }
-    free(output);
+    cJSON_Delete(jobs);
     return count;
-}
-
-static void app_claw_lua_job_event_cb(const cap_lua_job_event_t *event, void *user_ctx)
-{
-    (void)user_ctx;
-
-    if (!event) {
-        return;
-    }
-    switch (event->type) {
-    case CAP_LUA_JOB_EVENT_CREATED:
-    case CAP_LUA_JOB_EVENT_RUNNING:
-    case CAP_LUA_JOB_EVENT_STOP_REQUESTED:
-    case CAP_LUA_JOB_EVENT_TERMINAL:
-        (void)system_ui_refresh_tasks();
-        break;
-    default:
-        break;
-    }
 }
 
 static esp_err_t app_claw_lua_job_stop_cb(const char *job_id, void *user_ctx)
 {
-    char *output = NULL;
-    esp_err_t err;
-
     (void)user_ctx;
-    if (!job_id || !job_id[0]) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    output = calloc(1, APP_CLAW_UI_JOBS_OUTPUT_LEN);
-    if (!output) {
-        return ESP_ERR_NO_MEM;
-    }
-    err = cap_lua_stop_job(job_id, APP_CLAW_UI_JOB_STOP_WAIT_MS, output, APP_CLAW_UI_JOBS_OUTPUT_LEN);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "stop Lua job failed: job_id=%s err=%s output=%s",
-                 job_id, esp_err_to_name(err), output);
-        if (err == ESP_ERR_TIMEOUT) {
-            err = ESP_OK;
-        }
-    } else {
-        ESP_LOGI(TAG, "stop Lua job: job_id=%s output=%s", job_id, output);
-    }
-    free(output);
+    esp_err_t err = claw_lua_runtime_cancel(app_lua_runtime_get(), job_id, &s_launcher_context);
+    if (err == ESP_OK) (void)system_ui_refresh_tasks();
     return err;
 }
 
 static esp_err_t app_claw_lua_jobs_stop_all_cb(void *user_ctx)
 {
-    char *output = NULL;
-    esp_err_t err;
-
     (void)user_ctx;
-
-    output = calloc(1, APP_CLAW_UI_JOBS_OUTPUT_LEN);
-    if (!output) {
-        return ESP_ERR_NO_MEM;
-    }
-    err = cap_lua_stop_all_jobs(NULL, APP_CLAW_UI_JOB_STOP_WAIT_MS, output, APP_CLAW_UI_JOBS_OUTPUT_LEN);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "stop all Lua jobs failed: err=%s output=%s",
-                 esp_err_to_name(err), output);
-    } else {
-        ESP_LOGI(TAG, "stop all Lua jobs: output=%s", output);
-    }
-    free(output);
+    esp_err_t err = claw_lua_runtime_cancel_all(app_lua_runtime_get(), NULL, &s_launcher_context);
+    if (err == ESP_OK) (void)system_ui_refresh_tasks();
     return err;
 }
 
@@ -351,36 +226,29 @@ static bool app_claw_app_action_is_lua_script(const char *action)
 
 static void app_claw_app_select_cb(const system_ui_launcher_item_t *selection, void *user_ctx)
 {
-    char output[APP_CLAW_LAUNCHER_OUTPUT_LEN] = {0};
-
     (void)user_ctx;
-    if (selection == NULL || !app_claw_app_action_is_lua_script(selection->action)) {
-        ESP_LOGW(TAG, "invalid launcher action: %s",
-                 selection && selection->action ? selection->action : "(null)");
+    if (!selection || !app_claw_app_action_is_lua_script(selection->action)) {
+        ESP_LOGW(TAG, "invalid launcher action");
         return;
     }
-
-    esp_err_t err = cap_lua_run_script_async(selection->action,
-                                             selection->args_json,
-                                             0,
-                                             selection->id,
-                                             "display",
-                                             true,
-                                             output,
-                                             sizeof(output));
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "launcher action failed: title=%s action=%s err=%s output=%s",
-                 selection->title ? selection->title : "(null)",
-                 selection->action,
-                 esp_err_to_name(err),
-                 output);
-        return;
-    }
-    ESP_LOGI(TAG, "launcher action started: title=%s action=%s output=%s",
-             selection->title ? selection->title : "(null)",
-             selection->action,
-             output);
+    claw_lua_request_t request = {
+        .path = selection->action, .args_json = selection->args_json,
+        .name = selection->id, .exclusive = "display", .replace = true,
+        .timeout_set = true, .timeout_ms = 0,
+    };
+    claw_lua_job_id_t id;
+    // Wait briefly for the previous App to release display hardware before retrying.
+    const int64_t deadline = esp_timer_get_time() + 500000;
+    esp_err_t err;
+    do {
+        err = claw_lua_runtime_submit(app_lua_runtime_get(), &request, &s_launcher_context, id);
+        if (err != CLAW_LUA_ERR_BUSY) break;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    } while (esp_timer_get_time() < deadline);
+    if (err != ESP_OK) ESP_LOGE(TAG, "launcher submission failed: %s", esp_err_to_name(err));
+    else ESP_LOGI(TAG, "launcher accepted job=%s action=%s", id, selection->action);
 }
+
 #endif
 
 static SemaphoreHandle_t s_config_lock;
@@ -493,8 +361,6 @@ esp_err_t app_claw_ui_start(void)
         .on_stop_all_tasks = app_claw_lua_jobs_stop_all_cb,
     };
     ESP_RETURN_ON_ERROR(system_ui_set_callbacks(&callbacks, NULL), TAG, "set system UI callbacks failed");
-    ESP_RETURN_ON_ERROR(cap_lua_register_job_event_cb(app_claw_lua_job_event_cb, NULL),
-                        TAG, "register Lua job event callback failed");
 #endif
     return ESP_OK;
 #else
@@ -668,7 +534,7 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
 
     ESP_RETURN_ON_FALSE(registry != NULL, ESP_ERR_INVALID_ARG, TAG, "hardware registry is required");
 #if CONFIG_APP_CLAW_CAP_LUA
-    ESP_RETURN_ON_ERROR(cap_lua_set_hw_registry(registry), TAG, "bind Lua hardware registry failed");
+    ESP_RETURN_ON_ERROR(app_lua_runtime_create(registry, app_claw_lua_job_event_cb, NULL), TAG, "create Lua runtime failed");
 #endif
     claw_im_catalog_handle_t catalog;
     ESP_RETURN_ON_ERROR(claw_im_catalog_create(&(claw_im_catalog_config_t){ .path = paths.im_catalog_path }, &catalog), TAG, "Failed to initialize IM catalog");

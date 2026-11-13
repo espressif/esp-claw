@@ -1,0 +1,54 @@
+menu "Lua runtime budgets"
+    config CLAW_LUA_MAX_JOBS
+        int "Retained jobs"
+        range 2 64
+        default 16
+    config CLAW_LUA_MAX_CONCURRENT
+        int "Concurrent ordinary jobs (plus one reserved router job)"
+        range 1 16
+        default 4
+    config CLAW_LUA_MAX_SCRIPT_BYTES
+        int "Maximum script source bytes"
+        range 1024 262144
+        default 65536
+    config CLAW_LUA_MAX_ARGS_BYTES
+        int "Maximum encoded argument bytes"
+        range 1024 262144
+        default 65536
+    config CLAW_LUA_MAX_VM_BYTES
+        int "Lua allocation budget shared by a job and its children"
+        range 32768 4194304
+        default 524288
+    config CLAW_LUA_MAX_RESULT_BYTES
+        int "Maximum encoded result bytes"
+        range 1024 262144
+        default 131072
+    config CLAW_LUA_INLINE_RESULT_BYTES
+        int "Maximum inline result bytes (larger values become file references)"
+        range 512 65536
+        default 16384
+    config CLAW_LUA_LOG_BYTES
+        int "Log ring bytes per job"
+        range 512 65536
+        default 4096
+    config CLAW_LUA_RESULT_STORAGE_BYTES
+        int "Temporary result file quota"
+        range 4096 16777216
+        default 262144
+    config CLAW_LUA_RESULT_TTL_SECONDS
+        int "Temporary result lifetime in seconds"
+        range 1 86400
+        default 600
+    config CLAW_LUA_DEFAULT_TIMEOUT_MS
+        int "Default execution deadline in milliseconds"
+        range 100 3600000
+        default 60000
+    config CLAW_LUA_MAX_NESTED_DEPTH
+        int "Maximum child job depth"
+        range 1 16
+        default 4
+    config CLAW_LUA_TASK_STACK_BYTES
+        int "Lua job task stack bytes"
+        range 8192 65536
+        default 16384
+endmenu

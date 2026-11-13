@@ -5,8 +5,9 @@ capability registration, Agent, Router, or business modules.
 
 Create an instance with claw_lua_runtime_create, register module open functions,
 cleanup callbacks and package directories, then start it. Configuration strings
-are copied; injected module contexts and the hardware registry remain owned by
-the application and must outlive all VMs. Registrations freeze at first start.
+are copied. Module contexts with a destructor transfer ownership on successful
+registration; contexts without one and the hardware registry remain borrowed
+and must outlive all VMs. Registrations freeze at first start.
 The stop operation stops admission, requests cancellation and waits for cleanup.
 A timeout leaves the instance intact; delete rejects active jobs.
 
@@ -75,3 +76,7 @@ Python's independent JSON parser.
 Firmware validation still requires board-manager generation and idf.py build.
 The component tests do not substitute for exercising hardware cleanup and
 network cancellation on a device.
+
+Module registrations belong to the runtime and may carry a private context and destructor. The application binds hardware ownership through the runtime config. Timer-backed button/knob operations share a dispatcher owned by that runtime. Cleanup cannot acquire new hardware claims. Asynchronous children inherit the parent's Lua allocation budget, deadline, and one-way cancellation; their records may outlive the parent VM. Synchronous children stay on the parent's task.
+
+The application now uses this runtime for every registered Lua module. The remaining cap_lua entry is a temporary dispatch adapter on the migration branch; its former VM and asynchronous runner implementations have been removed. thread uses structured results and scoped synchronization objects. The host test runner also executes the production thread bindings and 15 integration scenarios with real host threads and a POSIX queue adapter; The thread ESP-IDF test App compiles independently of claw_cap.

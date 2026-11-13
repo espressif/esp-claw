@@ -4,7 +4,7 @@ idf_component_register(
     INCLUDE_DIRS
         "src"
     REQUIRES
-        cap_lua
+        claw_lua_runtime
         esp_board_manager
         esp_driver_touch_sens
 )

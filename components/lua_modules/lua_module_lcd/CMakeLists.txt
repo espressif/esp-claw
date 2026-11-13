@@ -4,7 +4,7 @@ idf_component_register(
     INCLUDE_DIRS
         "src"
     REQUIRES
-        cap_lua
+        claw_lua_runtime
         esp_lcd
         esp_lcd_gc9107
         esp_lcd_gc9b71

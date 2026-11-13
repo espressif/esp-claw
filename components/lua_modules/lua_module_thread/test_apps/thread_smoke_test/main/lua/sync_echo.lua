@@ -6,3 +6,5 @@ assert(args.items[2] == "two")
 assert(args.nested.key == "value")
 
 print("sync_echo ok text=" .. args.text .. " count=" .. tostring(args.count))
+
+return {text = args.text, count = args.count}

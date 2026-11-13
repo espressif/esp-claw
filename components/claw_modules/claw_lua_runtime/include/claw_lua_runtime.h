@@ -82,6 +82,9 @@ esp_err_t claw_lua_runtime_submit(claw_lua_runtime_handle_t handle, const claw_l
                                   const claw_execution_context_t *context, claw_lua_job_id_t out_id);
 esp_err_t claw_lua_runtime_get(claw_lua_runtime_handle_t handle, const char *id_or_name,
                                const claw_execution_context_t *context, claw_lua_job_snapshot_t *out);
+// Waits for completion up to wait_ms; a nonterminal snapshot is a normal receipt.
+esp_err_t claw_lua_runtime_wait(claw_lua_runtime_handle_t handle, const char *id_or_name,
+                                const claw_execution_context_t *context, uint32_t wait_ms, claw_lua_job_snapshot_t *out);
 esp_err_t claw_lua_runtime_list(claw_lua_runtime_handle_t handle, const claw_execution_context_t *context,
                                 char **out_json);
 esp_err_t claw_lua_runtime_tail(claw_lua_runtime_handle_t handle, const char *id_or_name,

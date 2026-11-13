@@ -16,7 +16,7 @@ endif()
 idf_component_register(
     SRCS ${mag_srcs}
     INCLUDE_DIRS ${mag_include_dirs}
-    REQUIRES cap_lua esp_board_manager esp_driver_i2c lua_driver_i2c
+    REQUIRES claw_lua_runtime esp_board_manager esp_driver_i2c lua_driver_i2c
     PRIV_REQUIRES esp_timer
 )
 

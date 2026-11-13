@@ -9,7 +9,7 @@
 #include <sys/time.h>
 #include <time.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "esp_heap_caps.h"
 #include "esp_netif.h"
 #include "esp_timer.h"
@@ -350,7 +350,7 @@ int luaopen_system(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_system_register(void)
+esp_err_t lua_module_system_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("system", luaopen_system);
+    return claw_lua_runtime_register_module(runtime, "system", luaopen_system, NULL, NULL);
 }

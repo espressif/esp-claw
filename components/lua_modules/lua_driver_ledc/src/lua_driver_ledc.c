@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "driver/ledc.h"
 #include "esp_check.h"
 #include "esp_err.h"
@@ -18,7 +18,7 @@
 #include "sdkconfig.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_hw.h"
 #include "driver/gpio.h"
 
 #define LUA_DRIVER_LEDC_METATABLE "ledc"
@@ -33,7 +33,7 @@ static SemaphoreHandle_t s_ledc_lock;
 typedef struct {
     bool in_use;
     bool ready;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     ledc_mode_t speed_mode;
     ledc_timer_t timer_num;
     ledc_timer_bit_t duty_resolution;
@@ -43,7 +43,7 @@ typedef struct {
 
 typedef struct {
     int gpio;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     ledc_mode_t speed_mode;
     ledc_channel_t channel;
     ledc_timer_t timer_num;
@@ -102,7 +102,7 @@ static esp_err_t lua_driver_ledc_acquire_timer(lua_State *L, lua_driver_ledc_ud_
     for (int i = 0; i < LEDC_TIMER_MAX; ++i) {
         lua_driver_ledc_timer_slot_t *slot = &s_timer_slots[i];
         if (lua_driver_ledc_timer_slot_matches(slot, ud->speed_mode, ud->duty_resolution, ud->frequency_hz) &&
-            slot->lease.registry == cap_lua_hw_get_registry(L)) {
+            slot->lease.registry == claw_lua_hw_get_registry(L)) {
             slot->refcount++;
             ud->timer_num = i;
             xSemaphoreGive(s_ledc_lock);
@@ -114,7 +114,7 @@ static esp_err_t lua_driver_ledc_acquire_timer(lua_State *L, lua_driver_ledc_ud_
         if (slot->in_use) continue;
         char key[CLAW_HW_KEY_SIZE];
         const char *keys[] = { claw_hw_key_ledc_timer(key, sizeof(key), ud->speed_mode, i) };
-        err = cap_lua_hw_claim(L, &slot->lease, "lua/ledc-timer", keys, 1);
+        err = claw_lua_hw_claim(L, &slot->lease, "lua/ledc-timer", keys, 1);
         if (err != ESP_OK) continue;
         slot->in_use = true;
         slot->speed_mode = ud->speed_mode;
@@ -147,7 +147,7 @@ static esp_err_t lua_driver_ledc_release_timer(ledc_timer_t timer_num)
     lua_driver_ledc_timer_slot_t *slot = &s_timer_slots[timer_num];
     if (slot->refcount == 1) {
         err = ledc_timer_pause(slot->speed_mode, timer_num);
-        if (err == ESP_OK) err = cap_lua_hw_release(&slot->lease);
+        if (err == ESP_OK) err = claw_lua_hw_release(&slot->lease);
     }
     if (err == ESP_OK && --slot->refcount == 0) memset(slot, 0, sizeof(*slot));
     xSemaphoreGive(s_ledc_lock);
@@ -184,7 +184,7 @@ static esp_err_t lua_driver_ledc_destroy(lua_driver_ledc_ud_t *ud)
         if (err != ESP_OK) return err;
         ud->allocated = false;
     }
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static void lua_driver_ledc_parse_config(lua_State *L, int idx, lua_driver_ledc_ud_t *config)
@@ -255,7 +255,7 @@ static esp_err_t lua_driver_ledc_create(lua_State *L, lua_driver_ledc_ud_t *ud)
     esp_err_t err = ESP_ERR_NOT_FOUND;
     for (int i = 0; i < LEDC_CHANNEL_MAX; ++i) {
         keys[1] = claw_hw_key_ledc_channel(key_buf[1], sizeof(key_buf[1]), ud->speed_mode, i);
-        err = cap_lua_hw_claim(L, &ud->lease, "lua/ledc-channel", keys, 2);
+        err = claw_lua_hw_claim(L, &ud->lease, "lua/ledc-channel", keys, 2);
         if (err == ESP_OK) { ud->channel = i; break; }
     }
     if (err != ESP_OK) return err;
@@ -442,9 +442,9 @@ int luaopen_ledc(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_driver_ledc_register(void)
+esp_err_t lua_driver_ledc_register(claw_lua_runtime_handle_t runtime)
 {
     if (!s_ledc_lock) s_ledc_lock = xSemaphoreCreateMutex();
     if (!s_ledc_lock) return ESP_ERR_NO_MEM;
-    return cap_lua_register_module("ledc", luaopen_ledc);
+    return claw_lua_runtime_register_module(runtime, "ledc", luaopen_ledc, NULL, NULL);
 }

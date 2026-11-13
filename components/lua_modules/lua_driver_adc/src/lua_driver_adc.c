@@ -8,7 +8,7 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
@@ -18,7 +18,7 @@
 #include "freertos/semphr.h"
 #include "hal/adc_types.h"
 #include "lauxlib.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_hw.h"
 #include "soc/soc_caps.h"
 
 #define LUA_DRIVER_ADC_METATABLE "adc.channel"
@@ -35,7 +35,7 @@
 static const char *TAG = "lua_adc";
 
 typedef struct {
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     bool closing;
     adc_oneshot_unit_handle_t unit;
     adc_cali_handle_t cali;
@@ -48,7 +48,7 @@ typedef struct {
 } lua_driver_adc_ud_t;
 
 static adc_oneshot_unit_handle_t s_units[SOC_ADC_PERIPH_NUM];
-static cap_lua_hw_lease_t s_unit_leases[SOC_ADC_PERIPH_NUM];
+static claw_lua_hw_lease_t s_unit_leases[SOC_ADC_PERIPH_NUM];
 static int s_unit_refcount[SOC_ADC_PERIPH_NUM];
 static bool s_active_gpios[SOC_GPIO_PIN_COUNT];
 static SemaphoreHandle_t s_units_lock;
@@ -68,14 +68,14 @@ static esp_err_t lua_driver_adc_acquire_channel(lua_State *L, int gpio, adc_unit
 
     esp_err_t err = ESP_OK;
     bool unit_created = false;
-    if (s_units[unit_id] != NULL && s_unit_leases[unit_id].registry != cap_lua_hw_get_registry(L)) {
+    if (s_units[unit_id] != NULL && s_unit_leases[unit_id].registry != claw_lua_hw_get_registry(L)) {
         xSemaphoreGive(s_units_lock);
         return ESP_ERR_INVALID_STATE;
     }
     if (s_units[unit_id] == NULL) {
         char key[CLAW_HW_KEY_SIZE];
         const char *keys[] = { claw_hw_key_adc_unit(key, sizeof(key), unit_id) };
-        err = cap_lua_hw_claim(L, &s_unit_leases[unit_id], "lua/adc-unit", keys, 1);
+        err = claw_lua_hw_claim(L, &s_unit_leases[unit_id], "lua/adc-unit", keys, 1);
         if (err != ESP_OK) {
             xSemaphoreGive(s_units_lock);
             return err;
@@ -86,7 +86,7 @@ static esp_err_t lua_driver_adc_acquire_channel(lua_State *L, int gpio, adc_unit
         err = adc_oneshot_new_unit(&cfg, &s_units[unit_id]);
         if (err != ESP_OK) {
             s_units[unit_id] = NULL;
-            cap_lua_hw_release(&s_unit_leases[unit_id]);
+            claw_lua_hw_release(&s_unit_leases[unit_id]);
             xSemaphoreGive(s_units_lock);
             return err;
         }
@@ -103,7 +103,7 @@ static esp_err_t lua_driver_adc_acquire_channel(lua_State *L, int gpio, adc_unit
             esp_err_t delete_err = adc_oneshot_del_unit(s_units[unit_id]);
             if (delete_err == ESP_OK) {
                 s_units[unit_id] = NULL;
-                cap_lua_hw_release(&s_unit_leases[unit_id]);
+                claw_lua_hw_release(&s_unit_leases[unit_id]);
             } else {
                 s_active_gpios[gpio] = true;
                 s_unit_refcount[unit_id]++;
@@ -131,7 +131,7 @@ static esp_err_t lua_driver_adc_release_channel(int gpio, adc_unit_t unit_id)
             err = s_units[unit_id] ? adc_oneshot_del_unit(s_units[unit_id]) : ESP_OK;
             if (err == ESP_OK) {
                 s_units[unit_id] = NULL;
-                err = cap_lua_hw_release(&s_unit_leases[unit_id]);
+                err = claw_lua_hw_release(&s_unit_leases[unit_id]);
             }
         }
         if (err == ESP_OK) {
@@ -275,7 +275,7 @@ static int lua_driver_adc_new(lua_State *L)
         claw_hw_key_gpio(key_buf[0], sizeof(key_buf[0]), gpio),
         claw_hw_key_adc_channel(key_buf[1], sizeof(key_buf[1]), unit_id, channel),
     };
-    err = cap_lua_hw_claim(L, &ud->lease, "lua/adc-channel", keys, 2);
+    err = claw_lua_hw_claim(L, &ud->lease, "lua/adc-channel", keys, 2);
     if (err != ESP_OK) return luaL_error(L, "adc claim failed: %s", esp_err_to_name(err));
     err = lua_driver_adc_acquire_channel(L, gpio, unit_id, channel, atten, bitwidth, &ud->unit);
     if (err != ESP_OK) {
@@ -358,7 +358,7 @@ static esp_err_t lua_driver_adc_close_ud(lua_driver_adc_ud_t *ud)
         if (err != ESP_OK) return err;
         ud->unit = NULL;
     }
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static int lua_driver_adc_gc(lua_State *L)
@@ -426,7 +426,7 @@ int luaopen_adc(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_driver_adc_register(void)
+esp_err_t lua_driver_adc_register(claw_lua_runtime_handle_t runtime)
 {
     if (!s_units_lock) {
         s_units_lock = xSemaphoreCreateMutex();
@@ -434,5 +434,5 @@ esp_err_t lua_driver_adc_register(void)
             return ESP_ERR_NO_MEM;
         }
     }
-    return cap_lua_register_module("adc", luaopen_adc);
+    return claw_lua_runtime_register_module(runtime, "adc", luaopen_adc, NULL, NULL);
 }

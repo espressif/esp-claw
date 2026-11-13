@@ -14,7 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "display_service.h"
 #include "esp_check.h"
 #include "esp_err.h"

@@ -13,7 +13,7 @@
 #include <lua.h>
 #include "lvgl.h"
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "claw_paths.h"
 #include "display_arbiter.h"
 #include "display_service.h"
@@ -940,41 +940,39 @@ esp_err_t esp_lcd_touch_get_data(esp_lcd_touch_handle_t tp,
     return ESP_OK;
 }
 
-esp_err_t cap_lua_register_module(const char *name, lua_CFunction openf)
+esp_err_t claw_lua_runtime_register_module(claw_lua_runtime_handle_t runtime, const char *name,
+                                          lua_CFunction openf, void *ctx, void (*delete_ctx)(void *))
 {
-    (void)name;
-    (void)openf;
+    (void)runtime; (void)name; (void)openf; (void)ctx; (void)delete_ctx;
     return ESP_OK;
 }
 
-esp_err_t cap_lua_register_exit_cleanup(void (*cleanup)(lua_State *L))
+esp_err_t claw_lua_runtime_register_cleanup(claw_lua_runtime_handle_t runtime, void (*cleanup)(lua_State *L))
 {
-    (void)cleanup;
+    (void)runtime; (void)cleanup;
     return ESP_OK;
 }
 
-bool cap_lua_runtime_stop_requested(lua_State *L)
+bool claw_lua_runtime_stop_requested(lua_State *L)
 {
     (void)L;
     return EM_ASM_INT({ return Module.__stopRequested ? 1 : 0; }) != 0;
 }
 
-const char *cap_lua_runtime_job_id(lua_State *L)
+const char *claw_lua_runtime_job_id(lua_State *L)
 {
     (void)L;
     return "sim0001";
 }
 
-esp_err_t cap_lua_stop_job(const char *id_or_name, uint32_t wait_ms, char *output, size_t output_size)
+claw_lua_runtime_handle_t claw_lua_runtime_from_state(lua_State *L) { (void)L; return NULL; }
+
+esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t runtime, const char *id_or_name,
+                                  const claw_execution_context_t *context)
 {
-    (void)wait_ms;
-    if (!id_or_name || !id_or_name[0]) {
-        return ESP_ERR_INVALID_ARG;
-    }
+    (void)runtime; (void)context;
+    if (!id_or_name || !id_or_name[0]) return ESP_ERR_INVALID_ARG;
     EM_ASM({ Module.__stopRequested = true; });
-    if (output && output_size > 0) {
-        snprintf(output, output_size, "stop requested");
-    }
     return ESP_OK;
 }
 

@@ -51,3 +51,10 @@ void claw_task_delete(TaskHandle_t task)
     (void)task;
     pthread_exit(NULL);
 }
+
+// Hardware dispatch is ESP-specific. VM/job tests do not create SDK objects.
+#include "../src/claw_lua_internal.h"
+esp_err_t claw_lua_hw_dispatch_create(claw_lua_hw_dispatch_handle_t *out) { *out = NULL; return ESP_OK; }
+void claw_lua_hw_dispatch_delete(claw_lua_hw_dispatch_handle_t handle) { (void)handle; }
+
+const char *esp_err_to_name(esp_err_t err) { (void)err; return "host error"; }

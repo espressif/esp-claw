@@ -11,7 +11,7 @@
 #include <string.h>
 
 #include "cJSON.h"
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "claw_cap.h"
 #include "esp_err.h"
 #include "lauxlib.h"
@@ -364,7 +364,7 @@ int luaopen_capability(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_capability_register(void)
+esp_err_t lua_module_capability_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module(LUA_MODULE_CAPABILITY_NAME, luaopen_capability);
+    return claw_lua_runtime_register_module(runtime, LUA_MODULE_CAPABILITY_NAME, luaopen_capability, NULL, NULL);
 }

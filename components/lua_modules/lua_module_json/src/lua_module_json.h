@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include "claw_lua_module.h"
+
 #include "esp_err.h"
 #include "lua.h"
 
@@ -13,7 +15,7 @@ extern "C" {
 #endif
 
 int luaopen_json(lua_State *L);
-esp_err_t lua_module_json_register(void);
+esp_err_t lua_module_json_register(claw_lua_runtime_handle_t runtime);
 
 #ifdef __cplusplus
 }

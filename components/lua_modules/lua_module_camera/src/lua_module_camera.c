@@ -9,14 +9,14 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "esp_log.h"
 #include "lua_image.h"
 #include "esp_video_device.h"
 #include "lauxlib.h"
 #include "lua.h"
 #include "camera_hal.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_hw.h"
 
 #define LUA_MODULE_CAMERA_NAME "camera"
 
@@ -24,25 +24,25 @@ static const char *TAG = "lua_camera";
 
 static const char s_camera_lease_key;
 
-static esp_err_t lua_camera_release(cap_lua_hw_lease_t *lease)
+static esp_err_t lua_camera_release(claw_lua_hw_lease_t *lease)
 {
     if (!lease->id) return ESP_OK;
     esp_err_t err = camera_is_open() ? camera_close() : ESP_OK;
-    return err == ESP_OK ? cap_lua_hw_release(lease) : err;
+    return err == ESP_OK ? claw_lua_hw_release(lease) : err;
 }
 
 static int lua_camera_gc(lua_State *L)
 {
-    cap_lua_hw_lease_t *lease = lua_touserdata(L, 1);
+    claw_lua_hw_lease_t *lease = lua_touserdata(L, 1);
     esp_err_t err = lua_camera_release(lease);
     if (err != ESP_OK) ESP_LOGE("lua_camera", "Cleanup failed: %s", esp_err_to_name(err));
     return 0;
 }
 
-static cap_lua_hw_lease_t *lua_camera_lease(lua_State *L, bool create)
+static claw_lua_hw_lease_t *lua_camera_lease(lua_State *L, bool create)
 {
     lua_rawgetp(L, LUA_REGISTRYINDEX, &s_camera_lease_key);
-    cap_lua_hw_lease_t *lease = lua_touserdata(L, -1);
+    claw_lua_hw_lease_t *lease = lua_touserdata(L, -1);
     if (!lease && create) {
         lua_pop(L, 1);
         lease = lua_newuserdata(L, sizeof(*lease));
@@ -61,7 +61,7 @@ static cap_lua_hw_lease_t *lua_camera_lease(lua_State *L, bool create)
 
 static void lua_camera_require(lua_State *L)
 {
-    cap_lua_hw_lease_t *lease = lua_camera_lease(L, false);
+    claw_lua_hw_lease_t *lease = lua_camera_lease(L, false);
     if (!lease || !lease->id) luaL_error(L, "camera is not owned by this Lua environment");
 }
 
@@ -298,11 +298,11 @@ static int lua_module_camera_open(lua_State *L)
         lua_module_camera_optional_bool_field(L, 2, "nearest", &opt_nearest);
     }
 
-    cap_lua_hw_lease_t *lease = lua_camera_lease(L, true);
+    claw_lua_hw_lease_t *lease = lua_camera_lease(L, true);
     if (!lease->id) {
         char key[CLAW_HW_KEY_SIZE];
         const char *keys[] = { claw_hw_key_device(key, sizeof(key), "camera") };
-        err = cap_lua_hw_claim(L, lease, "lua/camera", keys, 1);
+        err = claw_lua_hw_claim(L, lease, "lua/camera", keys, 1);
         if (err != ESP_OK) return luaL_error(L, "camera claim failed: %s", esp_err_to_name(err));
     }
 
@@ -453,7 +453,7 @@ static int lua_module_camera_set_hmirror(lua_State *L)
 /* camera.is_open() -> bool */
 static int lua_module_camera_is_open(lua_State *L)
 {
-    cap_lua_hw_lease_t *lease = lua_camera_lease(L, false);
+    claw_lua_hw_lease_t *lease = lua_camera_lease(L, false);
     lua_pushboolean(L, lease && lease->id && camera_is_open());
     return 1;
 }
@@ -461,7 +461,7 @@ static int lua_module_camera_is_open(lua_State *L)
 /* camera.is_streaming() -> bool */
 static int lua_module_camera_is_streaming(lua_State *L)
 {
-    cap_lua_hw_lease_t *lease = lua_camera_lease(L, false);
+    claw_lua_hw_lease_t *lease = lua_camera_lease(L, false);
     lua_pushboolean(L, lease && lease->id && camera_is_streaming());
     return 1;
 }
@@ -640,7 +640,7 @@ static int lua_module_camera_get_frame(lua_State *L)
 
 static int lua_module_camera_close(lua_State *L)
 {
-    cap_lua_hw_lease_t *lease = lua_camera_lease(L, false);
+    claw_lua_hw_lease_t *lease = lua_camera_lease(L, false);
     esp_err_t err = lease ? lua_camera_release(lease) : ESP_OK;
 
     if (err != ESP_OK) {
@@ -678,7 +678,7 @@ int luaopen_camera(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_camera_register(void)
+esp_err_t lua_module_camera_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module(LUA_MODULE_CAMERA_NAME, luaopen_camera);
+    return claw_lua_runtime_register_module(runtime, LUA_MODULE_CAMERA_NAME, luaopen_camera, NULL, NULL);
 }

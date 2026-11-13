@@ -14,8 +14,8 @@
 #include "lauxlib.h"
 #include "iot_button.h"
 #include "button_gpio.h"
-#include "cap_lua.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_module.h"
+#include "claw_lua_hw.h"
 
 static const char *TAG = "lua_button";
 
@@ -47,7 +47,7 @@ typedef struct {
 
 typedef struct {
     button_handle_t handle;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     uint64_t generation;
     lua_State *state;
     btn_context_t *context;
@@ -196,12 +196,12 @@ static esp_err_t btn_close(btn_lua_handle_ud_t *ud)
 {
     if (ud->handle) {
         btn_lua_reg_t *reg = btn_find_reg(ud->state, ud->handle);
-        esp_err_t err = cap_lua_hw_timer_call(btn_delete_driver, ud);
+        esp_err_t err = claw_lua_hw_timer_call(btn_delete_driver, ud);
         if (err != ESP_OK) return err;
         ud->handle = NULL;
         if (reg) btn_remove_reg(ud->state, reg);
     }
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static int lua_btn_handle_gc(lua_State *L)
@@ -259,7 +259,7 @@ static esp_err_t btn_read_level(void *arg)
 static esp_err_t btn_set_callback(button_handle_t handle, button_event_t event, btn_lua_handle_ud_t *object, bool enable)
 {
     btn_operation_t op = { .handle = handle, .event = event, .object = object, .enable = enable };
-    return cap_lua_hw_timer_call(btn_update_callback, &op);
+    return claw_lua_hw_timer_call(btn_update_callback, &op);
 }
 
 static int lua_btn_new(lua_State *L)
@@ -294,10 +294,10 @@ static int lua_btn_new(lua_State *L)
     if (ud->context->generation == UINT64_MAX) return luaL_error(L, "button generation exhausted");
     ud->generation = ++ud->context->generation;
     luaL_setmetatable(L, BTN_HANDLE_METATABLE);
-    esp_err_t err = cap_lua_hw_claim_gpio(L, &ud->lease, "lua/button", gpio_num);
+    esp_err_t err = claw_lua_hw_claim_gpio(L, &ud->lease, "lua/button", gpio_num);
     if (err == ESP_OK) {
         btn_create_args_t create_args = { .object = ud, .config = &btn_cfg, .gpio = &gpio_cfg };
-        err = cap_lua_hw_timer_call(btn_create_driver, &create_args);
+        err = claw_lua_hw_timer_call(btn_create_driver, &create_args);
     }
     if (err == ESP_OK) {
         btn_lua_reg_t *reg = btn_add_reg(L, ud->handle);
@@ -338,7 +338,7 @@ static int lua_btn_get_key_level(lua_State *L)
     }
 
     btn_operation_t op = { .handle = handle };
-    esp_err_t err = cap_lua_hw_timer_call(btn_read_level, &op);
+    esp_err_t err = claw_lua_hw_timer_call(btn_read_level, &op);
     if (err != ESP_OK) return luaL_error(L, "button read failed: %s", esp_err_to_name(err));
     lua_pushinteger(L, op.level);
     return 1;
@@ -533,7 +533,7 @@ int luaopen_button(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_button_register(void)
+esp_err_t lua_module_button_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("button", luaopen_button);
+    return claw_lua_runtime_register_module(runtime, "button", luaopen_button, NULL, NULL);
 }

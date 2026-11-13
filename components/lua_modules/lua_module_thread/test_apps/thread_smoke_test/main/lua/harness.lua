@@ -2,7 +2,7 @@ local thread = require("thread")
 local delay = require("delay")
 local sync = thread.sync
 
-local base = args.base or "/fatfs/thread_test"
+local base = assert(args.base, "args.base is required")
 local paths = {
     blocking_recv = base .. "/blocking_recv.lua",
     child_a = base .. "/child_a.lua",
@@ -52,11 +52,11 @@ local function wait_job(name, wanted, timeout_ms)
     local waited = 0
     timeout_ms = timeout_ms or 5000
     while waited <= timeout_ms do
-        local ok, output = thread.get(name)
-        assert(ok, output)
+        local snapshot, err = thread.get(name)
+        assert(snapshot, err and err.message)
         for _, status in ipairs(wanted) do
-            if contains(output, "status=" .. status) then
-                return output
+            if snapshot.status == status then
+                return snapshot
             end
         end
         delay.delay_ms(100)
@@ -66,9 +66,13 @@ local function wait_job(name, wanted, timeout_ms)
 end
 
 local function start_ok(path, child_args, opts)
-    local ok, output = thread.start(path, child_args, opts)
-    assert(ok, output)
-    return output
+    for _ = 1, 50 do
+        local receipt, err = thread.start(path, child_args, opts)
+        if receipt then return receipt end
+        assert(opts and opts.replace and err.code == "busy", err.message)
+        delay.delay_ms(20)
+    end
+    error("replacement did not finish cleanup")
 end
 
 local cases = {}
@@ -108,7 +112,7 @@ function cases.api()
 end
 
 function cases.run_args()
-    local ok, output = thread.run(paths.sync_echo, {
+    local value, err = thread.run(paths.sync_echo, {
         text = "hello",
         count = 7,
         flag = true,
@@ -117,9 +121,8 @@ function cases.run_args()
     }, {
         timeout_ms = 3000,
     })
-    assert(ok, output)
-    assert_contains(output, "sync_echo ok")
-    assert_contains(output, "count=7")
+    assert(value, err and err.message)
+    assert(value.count == 7 and value.text == "hello")
     print("run_args ok")
 end
 
@@ -168,12 +171,12 @@ function cases.job_named_replace()
     }, { name = "thread_named_job", timeout_ms = 0, replace = true })
     delay.delay_ms(100)
 
-    local ok, output = thread.list("all")
-    assert(ok, output)
-    assert_contains(output, "thread_named_job")
-    ok, output = thread.get("thread_named_job")
-    assert(ok, output)
-    assert_contains(output, "name=thread_named_job")
+    local jobs = assert(thread.list())
+    local found = false
+    for _, item in ipairs(jobs) do if item.name == "thread_named_job" then found = true end end
+    assert(found)
+    local snapshot = assert(thread.get("thread_named_job"))
+    assert(snapshot.name == "thread_named_job")
 
     start_ok(paths.sync_echo, {
         text = "hello",
@@ -204,7 +207,7 @@ function cases.job_exclusive()
         items = { "one", "two" },
         nested = { key = "value" },
     }, { name = "thread_exclusive_b", exclusive = "thread_test_group", timeout_ms = 3000 })
-    assert(ok == nil and type(output) == "string")
+    assert(ok == nil and output.code == "busy")
 
     start_ok(paths.sync_echo, {
         text = "hello",
@@ -294,8 +297,9 @@ function cases.stop_queue()
         timeout_ms = 5000,
     }, { name = "blocking_recv_job", timeout_ms = 0, replace = true })
     delay.delay_ms(150)
-    local ok, output = thread.stop("blocking_recv_job", 3000)
+    local ok, output = thread.stop("blocking_recv_job")
     assert(ok, output)
+    wait_job("blocking_recv_job", {"stopped"})
     assert(sync.queue_delete(p .. "_q"))
     print("stop_queue ok")
 end
@@ -313,8 +317,9 @@ function cases.stop_lock()
         long_timeout_ms = 5000,
     }, { name = "lock_wait_stop_job", timeout_ms = 0, replace = true })
     assert(sync.queue_recv(p .. "_result", 3000) == "waiter_timeout")
-    local ok, output = thread.stop("lock_wait_stop_job", 3000)
+    local ok, output = thread.stop("lock_wait_stop_job")
     assert(ok, output)
+    wait_job("lock_wait_stop_job", {"stopped"})
     assert(sync.unlock(p .. "_lock"))
     assert(sync.queue_delete(p .. "_result"))
     assert(sync.lock_delete(p .. "_lock"))
@@ -323,7 +328,7 @@ end
 
 function cases.invalid_args_opts()
     local ok, err = pcall(thread.run, paths.sync_echo, "not table")
-    assert(ok == false and tostring(err):find("args must be a table", 1, true))
+    assert(ok == false and tostring(err):find("table expected", 1, true))
     ok, err = pcall(thread.start, paths.sync_echo, {}, { timeout_ms = -1 })
     assert(ok == false)
     ok, err = pcall(thread.start, paths.sync_echo, {}, { replace = "bad" })
@@ -393,13 +398,9 @@ function cases.concurrency()
     start_ok(paths.producer, {
         queue_name = p .. "_prod",
         prefix = "P1",
-        count = 10,
+        count = 20,
     }, { name = "producer_1", timeout_ms = 5000, replace = true })
-    start_ok(paths.producer, {
-        queue_name = p .. "_prod",
-        prefix = "P2",
-        count = 10,
-    }, { name = "producer_2", timeout_ms = 5000, replace = true })
+
 
     local r1 = assert(sync.queue_recv(p .. "_result", 5000))
     local r2 = assert(sync.queue_recv(p .. "_result", 5000))

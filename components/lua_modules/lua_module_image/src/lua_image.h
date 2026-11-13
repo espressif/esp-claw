@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include "claw_lua_module.h"
+
 #include <stdint.h>
 
 #include "esp_err.h"
@@ -96,7 +98,7 @@ esp_err_t lua_image_require_format(lua_State *L, int frame_index, lua_image_form
  *   image.save_file(path, frame)
  */
 int luaopen_image(lua_State *L);
-esp_err_t lua_module_image_register(void);
+esp_err_t lua_module_image_register(claw_lua_runtime_handle_t runtime);
 
 #ifdef __cplusplus
 }

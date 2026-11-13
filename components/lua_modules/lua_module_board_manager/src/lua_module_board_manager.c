@@ -9,7 +9,7 @@
 #include "lauxlib.h"
 #include "sdkconfig.h"
 #include "esp_board_manager_includes.h"
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 
 #if CONFIG_LUA_MODULE_BOARD_MANAGER_DISPLAY_SHAPE_CIRCLE
 #define BM_DISPLAY_SHAPE         "circle"
@@ -99,7 +99,7 @@ int luaopen_board_manager(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_board_manager_register(void)
+esp_err_t lua_module_board_manager_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("board_manager", luaopen_board_manager);
+    return claw_lua_runtime_register_module(runtime, "board_manager", luaopen_board_manager, NULL, NULL);
 }

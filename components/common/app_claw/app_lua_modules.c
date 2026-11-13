@@ -319,291 +319,291 @@ static esp_err_t app_lua_build_module_map(const char *configured_modules,
 /* --- lua_driver register wrappers --- */
 
 #if CONFIG_APP_CLAW_LUA_DRIVER_ADC
-static esp_err_t app_lua_register_adc(const char *fatfs_base_path)
+static esp_err_t app_lua_register_adc(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_driver_adc_register();
+    return lua_driver_adc_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_DRIVER_GPIO
-static esp_err_t app_lua_register_gpio(const char *fatfs_base_path)
+static esp_err_t app_lua_register_gpio(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_driver_gpio_register();
+    return lua_driver_gpio_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_DRIVER_I2C
-static esp_err_t app_lua_register_i2c(const char *fatfs_base_path)
+static esp_err_t app_lua_register_i2c(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_driver_i2c_register();
+    return lua_driver_i2c_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_DRIVER_MCPWM
-static esp_err_t app_lua_register_mcpwm(const char *fatfs_base_path)
+static esp_err_t app_lua_register_mcpwm(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_driver_mcpwm_register();
+    return lua_driver_mcpwm_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_DRIVER_PCNT
-static esp_err_t app_lua_register_pcnt(const char *fatfs_base_path)
+static esp_err_t app_lua_register_pcnt(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_driver_pcnt_register();
+    return lua_driver_pcnt_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_DRIVER_RMT
-static esp_err_t app_lua_register_rmt(const char *fatfs_base_path)
+static esp_err_t app_lua_register_rmt(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_driver_rmt_register();
+    return lua_driver_rmt_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_DRIVER_TOUCH
-static esp_err_t app_lua_register_touch(const char *fatfs_base_path)
+static esp_err_t app_lua_register_touch(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_driver_touch_register();
+    return lua_driver_touch_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_DRIVER_UART
-static esp_err_t app_lua_register_uart(const char *fatfs_base_path)
+static esp_err_t app_lua_register_uart(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_driver_uart_register();
+    return lua_driver_uart_register(runtime);
 }
 #endif
 
 /* --- lua_module register wrappers --- */
 
 #if CONFIG_APP_CLAW_LUA_MODULE_AUDIO && defined(CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT)
-static esp_err_t app_lua_register_audio(const char *fatfs_base_path)
+static esp_err_t app_lua_register_audio(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_audio_register();
+    return lua_module_audio_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_BOARD_MANAGER
-static esp_err_t app_lua_register_board_manager(const char *fatfs_base_path)
+static esp_err_t app_lua_register_board_manager(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_board_manager_register();
+    return lua_module_board_manager_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_BUTTON
-static esp_err_t app_lua_register_button(const char *fatfs_base_path)
+static esp_err_t app_lua_register_button(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_button_register();
+    return lua_module_button_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_BLE
-static esp_err_t app_lua_register_ble(const char *fatfs_base_path)
+static esp_err_t app_lua_register_ble(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_ble_register();
+    return lua_module_ble_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_BLE_HID
-static esp_err_t app_lua_register_ble_hid(const char *fatfs_base_path)
+static esp_err_t app_lua_register_ble_hid(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_ble_hid_register();
+    return lua_module_ble_hid_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_CAMERA && defined(CONFIG_ESP_BOARD_DEV_CAMERA_SUPPORT)
-static esp_err_t app_lua_register_camera(const char *fatfs_base_path)
+static esp_err_t app_lua_register_camera(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_camera_register();
+    return lua_module_camera_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_CAPABILITY
-static esp_err_t app_lua_register_capability(const char *fatfs_base_path)
+static esp_err_t app_lua_register_capability(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_capability_register();
+    return lua_module_capability_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_DELAY
-static esp_err_t app_lua_register_delay(const char *fatfs_base_path)
+static esp_err_t app_lua_register_delay(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_delay_register();
+    return lua_module_delay_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_DISPLAY
-static esp_err_t app_lua_register_display(const char *fatfs_base_path)
+static esp_err_t app_lua_register_display(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_display_register();
+    return lua_module_display_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_ENVIRONMENTAL_SENSOR
-static esp_err_t app_lua_register_environmental_sensor(const char *fatfs_base_path)
+static esp_err_t app_lua_register_environmental_sensor(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_environmental_sensor_register();
+    return lua_module_environmental_sensor_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_EVENT_PUBLISHER
-static esp_err_t app_lua_register_event_publisher(const char *fatfs_base_path)
+static esp_err_t app_lua_register_event_publisher(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_event_publisher_register();
+    return lua_module_event_publisher_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_HTTP_SERVER
-static esp_err_t app_lua_register_http_server(const char *fatfs_base_path)
+static esp_err_t app_lua_register_http_server(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_http_server_register();
+    return lua_module_http_server_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_JSON
-static esp_err_t app_lua_register_json(const char *fatfs_base_path)
+static esp_err_t app_lua_register_json(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_json_register();
+    return lua_module_json_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_MQTT
-static esp_err_t app_lua_register_mqtt(const char *fatfs_base_path)
+static esp_err_t app_lua_register_mqtt(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_mqtt_register();
+    return lua_module_mqtt_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_IMAGE
-static esp_err_t app_lua_register_image(const char *fatfs_base_path)
+static esp_err_t app_lua_register_image(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_image_register();
+    return lua_module_image_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_THREAD
-static esp_err_t app_lua_register_thread(const char *fatfs_base_path)
+static esp_err_t app_lua_register_thread(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_thread_register();
+    return lua_module_thread_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_IMU
-static esp_err_t app_lua_register_imu(const char *fatfs_base_path)
+static esp_err_t app_lua_register_imu(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_imu_register();
+    return lua_module_imu_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_IR
-static esp_err_t app_lua_register_ir(const char *fatfs_base_path)
+static esp_err_t app_lua_register_ir(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_ir_register();
+    return lua_module_ir_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_KNOB
-static esp_err_t app_lua_register_knob(const char *fatfs_base_path)
+static esp_err_t app_lua_register_knob(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_knob_register();
+    return lua_module_knob_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_LCD
-static esp_err_t app_lua_register_lcd(const char *fatfs_base_path)
+static esp_err_t app_lua_register_lcd(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_lcd_register();
+    return lua_module_lcd_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_DRIVER_LEDC
-static esp_err_t app_lua_register_ledc(const char *fatfs_base_path)
+static esp_err_t app_lua_register_ledc(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_driver_ledc_register();
+    return lua_driver_ledc_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_LED_STRIP
-static esp_err_t app_lua_register_led_strip(const char *fatfs_base_path)
+static esp_err_t app_lua_register_led_strip(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_led_strip_register();
+    return lua_module_led_strip_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_LVGL
-static esp_err_t app_lua_register_lvgl(const char *fatfs_base_path)
+static esp_err_t app_lua_register_lvgl(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
-    return lua_module_lvgl_register_with_data_root(fatfs_base_path);
+    return lua_module_lvgl_register_with_data_root(runtime, fatfs_base_path);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_MAGNETOMETER
-static esp_err_t app_lua_register_magnetometer(const char *fatfs_base_path)
+static esp_err_t app_lua_register_magnetometer(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_magnetometer_register();
+    return lua_module_magnetometer_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_SCI
-static esp_err_t app_lua_register_sci(const char *fatfs_base_path)
+static esp_err_t app_lua_register_sci(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_sci_register();
+    return lua_module_sci_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_STORAGE
-static esp_err_t app_lua_register_storage(const char *fatfs_base_path)
+static esp_err_t app_lua_register_storage(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_storage_register();
+    return lua_module_storage_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_SYSTEM
-static esp_err_t app_lua_register_system(const char *fatfs_base_path)
+static esp_err_t app_lua_register_system(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_system_register();
+    return lua_module_system_register(runtime);
 }
 #endif
 
 #if CONFIG_APP_CLAW_LUA_MODULE_VISION && defined(CONFIG_ESP_BOARD_DEV_CAMERA_SUPPORT)
-static esp_err_t app_lua_register_vision(const char *fatfs_base_path)
+static esp_err_t app_lua_register_vision(claw_lua_runtime_handle_t runtime, const char *fatfs_base_path)
 {
     (void)fatfs_base_path;
-    return lua_module_vision_register();
+    return lua_module_vision_register(runtime);
 }
 #endif
 
@@ -858,7 +858,7 @@ esp_err_t app_lua_modules_register_external(const app_lua_module_external_t *mod
     return ESP_OK;
 }
 
-esp_err_t app_lua_modules_register(const app_claw_config_t *config, const char *fatfs_base_path)
+esp_err_t app_lua_modules_register(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *fatfs_base_path)
 {
     const size_t builtin_entry_count = sizeof(s_lua_module_entries) / sizeof(s_lua_module_entries[0]);
     const size_t entry_count = builtin_entry_count + s_external_module_count;
@@ -904,7 +904,7 @@ esp_err_t app_lua_modules_register(const app_claw_config_t *config, const char *
             continue;
         }
 
-        err = entries[i].reg(fatfs_base_path);
+        err = entries[i].reg(runtime, fatfs_base_path);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "Failed to register Lua module %s: %s",
                      entries[i].module_id,

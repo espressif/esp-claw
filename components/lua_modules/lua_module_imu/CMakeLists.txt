@@ -34,7 +34,7 @@ idf_component_register(
     INCLUDE_DIRS
         ${imu_include_dirs}
     REQUIRES
-        cap_lua
+        claw_lua_runtime
         esp_board_manager
         esp_driver_i2c
         lua_driver_i2c

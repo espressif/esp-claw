@@ -528,6 +528,10 @@ idf.py build
 - 第二批：独立 runtime 的对象生命周期、模块注册、任务管理、宿主身份、计量 VM allocator、嵌套执行、日志环和分块结果存储；C API 不依赖 capability。主机测试验证取消/超时/清理、四任务满载时的 Router 通道、会话隔离、超过 4 KiB 的子 VM 结果、结果 TTL/历史淘汰/配额失败和错误传播。S3 固件构建通过；旧入口切换及业务模块迁移继续在后续批次进行。
 - 后续批次按第 9 节执行；每批记录实际变更与验证结果，发布条件仍以第 10 节为准。
 
+- 第二批（P1 的执行内核）：实例化任务、VM 限额、宿主上下文、取消和结果文件存储；ASan/UBSan 验证生命周期、会话隔离、嵌套执行、大结果与日志隔离、配额和 TTL；S3 固件编译通过。
+- 第三批（P1 的应用接入）：全部现有 Lua module 注册传入 runtime，应用与 Launcher 直接管理 runtime，旧 cap_lua 仅作迁移期间入口适配，旧 VM/async runner 实现已删除。thread 改为值/结构化错误；异步子任务继承预算、截止时间和单向取消；同步对象由 runtime 持有，按 principal/session 隔离，VM 退出释放所持锁。
+- 第三批验证：真实 Lua + 生产 thread 绑定的 15 个集成场景、ASan/UBSan、子任务限额与协程退出锁清理均通过；S3 edge_agent 与独立 thread_smoke_test 构建通过。audio_smoke_test 的旧 fixture 仍引用已失效的 audio_private.h/虚拟 codec 协议，其构建问题留待 P7 按当前 audio_hub 接口修复；本批未声明设备执行或音频功能测试通过。Web simulator 的注册声明已迁移，当前主机未提供 Emscripten，尚未构建。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

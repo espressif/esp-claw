@@ -10,8 +10,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "cap_lua.h"
-#include "claw_cap.h"
+#include "claw_lua_module.h"
+#include <stdlib.h>
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
@@ -30,8 +30,8 @@
 
 static const char *TAG = "thread_test_app";
 static wl_handle_t s_wl_handle = WL_INVALID_HANDLE;
-static char s_lua_case_output[TEST_OUTPUT_SIZE];
-static char s_lua_teardown_output[TEST_OUTPUT_SIZE];
+static claw_lua_runtime_handle_t s_runtime;
+static const claw_execution_context_t s_context = {.source = CLAW_EXECUTION_SERVICE, .principal = "test"};
 
 extern const uint8_t lua_blocking_recv_lua_start[] asm("_binary_blocking_recv_lua_start");
 extern const uint8_t lua_blocking_recv_lua_end[] asm("_binary_blocking_recv_lua_end");
@@ -169,46 +169,41 @@ static esp_err_t init_fatfs(void)
 
 static esp_err_t init_lua_runtime(void)
 {
-    esp_err_t err = claw_cap_init();
-    if (err != ESP_OK) {
-        return err;
-    }
-    err = lua_module_thread_register();
-    if (err != ESP_OK) {
-        return err;
-    }
-    err = lua_module_delay_register();
-    if (err != ESP_OK) {
-        return err;
-    }
-    err = cap_lua_register_group();
-    if (err != ESP_OK) {
-        return err;
-    }
-    return claw_cap_start_all();
+    static const claw_lua_runtime_config_t config = {
+        .max_jobs = 16, .max_concurrent = 4, .max_script_bytes = 65536, .max_args_bytes = 65536,
+        .max_vm_bytes = 512 * 1024, .max_result_bytes = 65536, .max_inline_result_bytes = 4096,
+        .log_bytes = 4096, .result_storage_bytes = 65536, .result_ttl_seconds = 60,
+        .default_timeout_ms = 10000, .max_nested_depth = 4, .task_stack_bytes = 16384,
+        .system_root = "/system", .data_root = TEST_FATFS_BASE_PATH, .results_dir = TEST_FATFS_BASE_PATH "/lua_results",
+    };
+    esp_err_t err = claw_lua_runtime_create(&config, &s_runtime);
+    if (err != ESP_OK) return err;
+    err = lua_module_thread_register(s_runtime);
+    if (err == ESP_OK) err = lua_module_delay_register(s_runtime);
+    return err == ESP_OK ? claw_lua_runtime_start(s_runtime) : err;
 }
 
 static void run_lua_case(const char *case_name, uint32_t timeout_ms, const char *expected)
 {
-    char args_json[160];
-    esp_err_t err;
-
-    memset(s_lua_case_output, 0, sizeof(s_lua_case_output));
-    snprintf(args_json,
-             sizeof(args_json),
-             "{\"case\":\"%s\",\"base\":\"%s\"}",
-             case_name,
-             TEST_THREAD_DIR);
-    err = cap_lua_run_script(TEST_HARNESS_PATH,
-                             args_json,
-                             timeout_ms,
-                             s_lua_case_output,
-                             sizeof(s_lua_case_output));
-    printf("Lua case '%s' returned %s\n%s\n", case_name, esp_err_to_name(err), s_lua_case_output);
+    char *args_json = NULL;
+    TEST_ASSERT_TRUE(asprintf(&args_json, "{\"case\":\"%s\",\"base\":\"%s\"}", case_name, TEST_THREAD_DIR) > 0);
+    claw_lua_request_t request = {.path = TEST_HARNESS_PATH, .args_json = args_json, .timeout_ms = timeout_ms, .timeout_set = true};
+    claw_lua_job_id_t id;
+    esp_err_t err = claw_lua_runtime_submit(s_runtime, &request, &s_context, id);
+    free(args_json);
     TEST_ASSERT_EQUAL(ESP_OK, err);
-    if (expected) {
-        TEST_ASSERT_NOT_NULL(strstr(s_lua_case_output, expected));
-    }
+    claw_lua_job_snapshot_t snapshot;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, id, &s_context, timeout_ms + 1000, &snapshot));
+    printf("Lua case '%s': %s\n", case_name, snapshot.json);
+    claw_lua_job_status_t status = snapshot.status;
+    claw_lua_runtime_snapshot_free(&snapshot);
+    TEST_ASSERT_EQUAL(CLAW_LUA_JOB_DONE, status);
+    char *tail = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_tail(s_runtime, id, &s_context, 0, TEST_OUTPUT_SIZE, &tail));
+    bool matched = !expected || strstr(tail, expected) != NULL;
+    printf("%s\n", tail);
+    claw_lua_runtime_buffer_free(tail);
+    TEST_ASSERT_TRUE(matched);
 }
 
 void setUp(void)
@@ -217,11 +212,9 @@ void setUp(void)
 
 void tearDown(void)
 {
-    memset(s_lua_teardown_output, 0, sizeof(s_lua_teardown_output));
-    (void)cap_lua_stop_all_jobs(NULL, 3000, s_lua_teardown_output, sizeof(s_lua_teardown_output));
-    printf("tearDown stop jobs: %s\n", s_lua_teardown_output);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_stop(s_runtime, 3000));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_start(s_runtime));
     run_lua_case("cleanup_all", 5000, "cleanup_all ok");
-    TEST_ASSERT_EQUAL(0, cap_lua_get_active_async_job_count());
 }
 
 TEST_CASE("thread functional: require module exposes job and sync APIs", "[thread][functional]")

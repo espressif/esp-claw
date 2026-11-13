@@ -24,6 +24,7 @@ typedef struct {
     size_t source_length;
     claw_lua_vm_outcome_t outcome;
     char owner[32];
+    bool cleaning;
 } claw_lua_vm_t;
 
 // TLS holds a borrowed VM frame, restored after a synchronous nested execution.
@@ -55,6 +56,42 @@ void claw_lua_budget_retain(claw_lua_budget_handle_t budget)
 void claw_lua_budget_release(claw_lua_budget_handle_t budget)
 {
     if (budget && atomic_fetch_sub(&budget->references, 1) == 1) free(budget);
+}
+
+struct claw_lua_cancel_t {
+    atomic_bool requested;
+    atomic_uint references;
+    claw_lua_cancel_handle_t parent;
+};
+
+claw_lua_cancel_handle_t claw_lua_cancel_create(claw_lua_cancel_handle_t parent)
+{
+    claw_lua_cancel_handle_t cancel = calloc(1, sizeof(*cancel));
+    if (!cancel) return NULL;
+    atomic_init(&cancel->requested, false);
+    atomic_init(&cancel->references, 1);
+    cancel->parent = parent;
+    if (parent) atomic_fetch_add(&parent->references, 1);
+    return cancel;
+}
+
+void claw_lua_cancel_release(claw_lua_cancel_handle_t cancel)
+{
+    if (cancel && atomic_fetch_sub(&cancel->references, 1) == 1) {
+        claw_lua_cancel_release(cancel->parent);
+        free(cancel);
+    }
+}
+
+void claw_lua_cancel_request(claw_lua_cancel_handle_t cancel)
+{
+    atomic_store(&cancel->requested, true);
+}
+
+bool claw_lua_cancel_requested(claw_lua_cancel_handle_t cancel)
+{
+    for (; cancel; cancel = cancel->parent) if (atomic_load(&cancel->requested)) return true;
+    return false;
 }
 
 static void *vm_alloc(void *ctx, void *pointer, size_t old_size, size_t size)
@@ -108,14 +145,14 @@ const claw_execution_context_t *claw_lua_runtime_context(lua_State *L)
 bool claw_lua_runtime_stop_requested(lua_State *L)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
-    return call && (atomic_load(call->cancel) || (call->deadline_us && esp_timer_get_time() >= call->deadline_us));
+    return call && (claw_lua_cancel_requested(call->cancel) || (call->deadline_us && esp_timer_get_time() >= call->deadline_us));
 }
 
 bool claw_lua_runtime_request_stop(lua_State *L)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
     if (!call) return false;
-    atomic_store(call->cancel, true);
+    claw_lua_cancel_request(call->cancel);
     return true;
 }
 
@@ -129,7 +166,7 @@ uint32_t claw_lua_runtime_remaining_ms(lua_State *L, uint32_t operation_ms)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
     if (!call) return operation_ms;
-    if (atomic_load(call->cancel)) return 0;
+    if (claw_lua_cancel_requested(call->cancel)) return 0;
     if (!call->deadline_us) return operation_ms;
     int64_t remaining = call->deadline_us - esp_timer_get_time();
     if (remaining <= 0) return 0;
@@ -144,11 +181,24 @@ const char *claw_lua_current_owner_tag(void)
     return vm ? vm->owner : NULL;
 }
 
+claw_lua_runtime_handle_t claw_lua_current_runtime(void)
+{
+    if (pthread_once(&s_vm_key_once, vm_key_create) || s_vm_key_error) return NULL;
+    claw_lua_vm_t *vm = pthread_getspecific(s_vm_key);
+    return vm ? vm->call.runtime : NULL;
+}
+
+bool claw_lua_vm_cleaning(lua_State *L)
+{
+    claw_lua_vm_t *vm = vm_from_state(L);
+    return !vm || vm->cleaning;
+}
+
 static void vm_hook(lua_State *L, lua_Debug *ar)
 {
     (void)ar;
     claw_lua_vm_t *vm = vm_from_state(L);
-    if (atomic_load(vm->call.cancel)) {
+    if (claw_lua_cancel_requested(vm->call.cancel)) {
         vm->outcome = CLAW_LUA_VM_STOPPED;
         luaL_error(L, "execution cancelled");
     }
@@ -185,12 +235,19 @@ static void vm_standard_libraries(lua_State *L)
         {LUA_GNAME, luaopen_base}, {LUA_LOADLIBNAME, luaopen_package},
         {LUA_COLIBNAME, luaopen_coroutine}, {LUA_TABLIBNAME, luaopen_table},
         {LUA_STRLIBNAME, luaopen_string}, {LUA_MATHLIBNAME, luaopen_math},
-        {LUA_UTF8LIBNAME, luaopen_utf8}, {NULL, NULL},
+        {LUA_UTF8LIBNAME, luaopen_utf8}, {LUA_OSLIBNAME, luaopen_os}, {NULL, NULL},
     };
     for (const luaL_Reg *lib = libraries; lib->name; ++lib) {
         luaL_requiref(L, lib->name, lib->func, 1);
         lua_pop(L, 1);
     }
+    // Keep time helpers used by Apps; all host mutations go through modules.
+    lua_getglobal(L, "os");
+    static const char *const denied[] = {"execute", "exit", "getenv", "remove", "rename", "setlocale", "tmpname"};
+    for (size_t i = 0; i < sizeof(denied) / sizeof(denied[0]); ++i) {
+        lua_pushnil(L); lua_setfield(L, -2, denied[i]);
+    }
+    lua_pop(L, 1);
     lua_pushcfunction(L, vm_denied); lua_setglobal(L, "dofile");
     lua_pushcfunction(L, vm_denied); lua_setglobal(L, "loadfile");
     lua_getglobal(L, "package");
@@ -317,7 +374,12 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
         const char *message = lua_tostring(L, -1);
         *error = strndup(message ? message : "Lua execution failed", LUA_VM_ERROR_BYTES);
     }
+    // Native waits may return cancellation through their own error convention.
+    // The host cancellation/deadline is authoritative even if Lua raises first.
+    if (claw_lua_cancel_requested(call->cancel)) vm->outcome = CLAW_LUA_VM_STOPPED;
+    else if (call->deadline_us && esp_timer_get_time() >= call->deadline_us) vm->outcome = CLAW_LUA_VM_TIMEOUT;
     lua_sethook(L, NULL, 0, 0);
+    vm->cleaning = true;
     if (!claw_lua_runtime_cleanup_modules(call->runtime, L)) {
         vm->outcome = CLAW_LUA_VM_SCRIPT_ERROR;
         free(*error);

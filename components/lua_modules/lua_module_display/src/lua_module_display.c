@@ -11,7 +11,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "display_bitmap.h"
 #include "display_core.h"
 #include "display_text.h"
@@ -26,18 +26,14 @@ static const char *TAG = "lua_display";
 #define DISPLAY_SCREEN_MT "display.screen"
 #define DISPLAY_FONT_MT "display.font"
 #define DISPLAY_OWNER "lua_display"
-#define DISPLAY_EXIT_TASK_STACK 3072
-#define DISPLAY_EXIT_TASK_PRIORITY 5
-#define DISPLAY_EXIT_WAIT_MS 5000
 
 typedef struct { display_handle_t handle; display_service_session_handle_t pending_session; } lua_display_screen_t;
 typedef struct { display_font_handle_t handle; } lua_display_font_t;
-typedef struct { char job_id[CAP_LUA_JOB_ID_LEN]; char output[256]; } lua_display_exit_ctx_t;
 
 static SemaphoreHandle_t s_guard;
-static bool s_opened, s_exit_pending, s_recovering;
+static bool s_opened, s_recovering;
 static lua_display_screen_t s_orphan;
-static char s_job_id[CAP_LUA_JOB_ID_LEN];
+static char s_job_id[CLAW_LUA_JOB_ID_SIZE];
 static char s_registry_screen_key;
 
 static int lua_display_error(lua_State *L, const char *operation, esp_err_t err)
@@ -143,31 +139,14 @@ static display_raster_t *lua_display_draw(lua_State *L)
     return raster;
 }
 
-static void lua_display_exit_task(void *arg)
-{
-    lua_display_exit_ctx_t *ctx = arg;
-    esp_err_t err = cap_lua_stop_job(ctx->job_id, DISPLAY_EXIT_WAIT_MS, ctx->output, sizeof(ctx->output));
-    if (err != ESP_OK) ESP_LOGW(TAG, "exit gesture stop failed: %s", esp_err_to_name(err));
-    free(ctx);
-    if (xSemaphoreTake(s_guard, portMAX_DELAY) == pdTRUE) { s_exit_pending = false; xSemaphoreGive(s_guard); }
-    vTaskDelete(NULL);
-}
-
 static void lua_display_exit_request(display_service_session_handle_t session, void *user_ctx)
 {
-    (void)session; (void)user_ctx;
+    (void)session;
     if (xSemaphoreTake(s_guard, 0) != pdTRUE) return;
-    if (s_exit_pending || !s_job_id[0]) { xSemaphoreGive(s_guard); return; }
-    lua_display_exit_ctx_t *ctx = calloc(1, sizeof(*ctx));
-    if (ctx == NULL) { xSemaphoreGive(s_guard); ESP_LOGE(TAG, "exit gesture allocation failed"); return; }
-    strlcpy(ctx->job_id, s_job_id, sizeof(ctx->job_id));
-    s_exit_pending = true;
+    const claw_execution_context_t context = {.source = CLAW_EXECUTION_SERVICE, .principal = "display-gesture"};
+    esp_err_t err = s_job_id[0] ? claw_lua_runtime_cancel(user_ctx, s_job_id, &context) : ESP_OK;
     xSemaphoreGive(s_guard);
-    if (xTaskCreate(lua_display_exit_task, "display_exit", DISPLAY_EXIT_TASK_STACK, ctx, DISPLAY_EXIT_TASK_PRIORITY, NULL) != pdPASS) {
-        if (xSemaphoreTake(s_guard, portMAX_DELAY) == pdTRUE) { s_exit_pending = false; xSemaphoreGive(s_guard); }
-        free(ctx);
-        ESP_LOGE(TAG, "exit gesture task creation failed");
-    }
+    if (err != ESP_OK) ESP_LOGW(TAG, "exit gesture cancellation failed: %s", esp_err_to_name(err));
 }
 
 static esp_err_t lua_display_close_native(lua_State *L, lua_display_screen_t *screen)
@@ -280,7 +259,7 @@ static int lua_display_open(lua_State *L)
     }
     if (s_opened) { xSemaphoreGive(s_guard); return luaL_error(L, "display already open"); }
     s_opened = true;
-    const char *job_id = cap_lua_runtime_job_id(L);
+    const char *job_id = claw_lua_runtime_job_id(L);
     if (job_id != NULL) strlcpy(s_job_id, job_id, sizeof(s_job_id));
     else s_job_id[0] = '\0';
     xSemaphoreGive(s_guard);
@@ -292,6 +271,7 @@ static int lua_display_open(lua_State *L)
     esp_err_t err = display_service_open(&(display_service_session_config_t) {
         .owner_name = DISPLAY_OWNER, .mode = DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW,
         .exit_request_cb = lua_display_exit_request,
+        .user_ctx = claw_lua_runtime_from_state(L),
     }, &session);
     display_service_info_t info = {0};
     display_handle_t handle = NULL;
@@ -705,10 +685,10 @@ int luaopen_display(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_display_register(void)
+esp_err_t lua_module_display_register(claw_lua_runtime_handle_t runtime)
 {
     if (s_guard == NULL) s_guard = xSemaphoreCreateMutex();
     if (s_guard == NULL) return ESP_ERR_NO_MEM;
-    esp_err_t err = cap_lua_register_module("display", luaopen_display);
-    return err == ESP_OK ? cap_lua_register_exit_cleanup(lua_display_exit_cleanup) : err;
+    esp_err_t err = claw_lua_runtime_register_module(runtime, "display", luaopen_display, NULL, NULL);
+    return err == ESP_OK ? claw_lua_runtime_register_cleanup(runtime, lua_display_exit_cleanup) : err;
 }

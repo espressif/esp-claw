@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include "claw_lua_module.h"
+
 #include "esp_err.h"
 #include "sdkconfig.h"
 
@@ -52,7 +54,7 @@ int luaopen_qrcode_detect(lua_State *L);
  *
  * @return ESP_OK on success, or an ESP error code from cap_lua
  */
-esp_err_t lua_module_vision_register(void);
+esp_err_t lua_module_vision_register(claw_lua_runtime_handle_t runtime);
 
 #ifdef __cplusplus
 }

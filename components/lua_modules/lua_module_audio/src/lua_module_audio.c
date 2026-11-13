@@ -5,7 +5,7 @@
  */
 #include "lua_module_audio.h"
 #include "audio_private.h"
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 
 static void lua_audio_create_meta(lua_State *L, const char *name, const luaL_Reg *methods, lua_CFunction gc)
 {
@@ -94,7 +94,7 @@ int luaopen_audio(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_audio_register(void)
+esp_err_t lua_module_audio_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("audio", luaopen_audio);
+    return claw_lua_runtime_register_module(runtime, "audio", luaopen_audio, NULL, NULL);
 }

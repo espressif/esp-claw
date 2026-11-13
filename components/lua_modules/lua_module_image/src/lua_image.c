@@ -12,7 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "esp_heap_caps.h"
 #include "esp_jpeg_dec.h"
 #include "esp_log.h"
@@ -984,7 +984,7 @@ int luaopen_image(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_image_register(void)
+esp_err_t lua_module_image_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module(LUA_MODULE_IMAGE_NAME, luaopen_image);
+    return claw_lua_runtime_register_module(runtime, LUA_MODULE_IMAGE_NAME, luaopen_image, NULL, NULL);
 }

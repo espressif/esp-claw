@@ -8,12 +8,12 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "driver/i2c_master.h"
 #include "esp_err.h"
 #include "i2c_bus.h"
 #include "lauxlib.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_hw.h"
 #include "driver/gpio.h"
 #include "soc/soc_caps.h"
 
@@ -29,7 +29,7 @@ typedef struct lua_driver_i2c_bus {
     bool external_owned;
     unsigned devices;
     uint32_t frequency;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     bool closing;
 } lua_driver_i2c_bus_ud_t;
 
@@ -37,7 +37,7 @@ typedef struct {
     i2c_master_dev_handle_t dev;
     uint8_t addr;
     lua_driver_i2c_bus_ud_t *parent;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     bool closing;
 } lua_driver_i2c_device_ud_t;
 
@@ -98,7 +98,7 @@ static esp_err_t lua_driver_i2c_bus_release(lua_driver_i2c_bus_ud_t *ud)
         ud->bus = NULL;
     }
     ud->bus = NULL;
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static esp_err_t lua_driver_i2c_device_release(lua_driver_i2c_device_ud_t *ud)
@@ -109,7 +109,7 @@ static esp_err_t lua_driver_i2c_device_release(lua_driver_i2c_device_ud_t *ud)
         if (err != ESP_OK) return err;
         ud->dev = NULL;
     }
-    esp_err_t err = cap_lua_hw_release(&ud->lease);
+    esp_err_t err = claw_lua_hw_release(&ud->lease);
     if (err == ESP_OK && ud->parent) {
         ud->parent->devices--;
         ud->parent = NULL;
@@ -167,7 +167,7 @@ static int lua_driver_i2c_bus_device(lua_State *L)
     lua_setmetatable(L, -2);
     char key[CLAW_HW_KEY_SIZE];
     const char *keys[] = { claw_hw_key_i2c_addr(key, sizeof(key), ud->port, (int)addr) };
-    esp_err_t err = cap_lua_hw_claim(L, &dud->lease, "lua/i2c-device", keys, 1);
+    esp_err_t err = claw_lua_hw_claim(L, &dud->lease, "lua/i2c-device", keys, 1);
     if (err != ESP_OK) return luaL_error(L, "i2c address claim failed: %s", esp_err_to_name(err));
     /* Keep the bus alive while this device uses it. */
     lua_pushvalue(L, 1);
@@ -350,7 +350,7 @@ static int lua_driver_i2c_new(lua_State *L)
         claw_hw_key_gpio(keys_buf[1], sizeof(keys_buf[1]), (int)sda),
         claw_hw_key_gpio(keys_buf[2], sizeof(keys_buf[2]), (int)scl),
     };
-    esp_err_t err = cap_lua_hw_claim(L, &ud->lease, "lua/i2c-bus", keys, 3);
+    esp_err_t err = claw_lua_hw_claim(L, &ud->lease, "lua/i2c-bus", keys, 3);
     if (err != ESP_OK) return luaL_error(L, "i2c bus claim failed: %s", esp_err_to_name(err));
     i2c_master_bus_handle_t existing = NULL;
     if (i2c_master_get_bus_handle((i2c_port_t)port, &existing) == ESP_OK) {
@@ -426,7 +426,7 @@ int luaopen_i2c(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_driver_i2c_register(void)
+esp_err_t lua_driver_i2c_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("i2c", luaopen_i2c);
+    return claw_lua_runtime_register_module(runtime, "i2c", luaopen_i2c, NULL, NULL);
 }

@@ -49,14 +49,14 @@ int luaopen_lvgl(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_lvgl_register(void)
+esp_err_t lua_module_lvgl_register(claw_lua_runtime_handle_t runtime)
 {
-    return lua_module_lvgl_register_with_data_root(NULL);
+    return lua_module_lvgl_register_with_data_root(runtime, NULL);
 }
 
-esp_err_t lua_module_lvgl_register_with_data_root(const char *data_root)
+esp_err_t lua_module_lvgl_register_with_data_root(claw_lua_runtime_handle_t runtime, const char *data_root)
 {
-    esp_err_t err = cap_lua_register_module(LUA_MODULE_LVGL_NAME, luaopen_lvgl);
+    esp_err_t err = claw_lua_runtime_register_module(runtime, LUA_MODULE_LVGL_NAME, luaopen_lvgl, NULL, NULL);
 
     if (err != ESP_OK) {
         return err;
@@ -65,5 +65,5 @@ esp_err_t lua_module_lvgl_register_with_data_root(const char *data_root)
     if (err != ESP_OK) {
         return err;
     }
-    return cap_lua_register_exit_cleanup(lua_lvgl_exit_cleanup);
+    return claw_lua_runtime_register_cleanup(runtime, lua_lvgl_exit_cleanup);
 }

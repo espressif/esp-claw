@@ -24,7 +24,7 @@ idf_component_register(
         "src"
     REQUIRES
         bt
-        cap_lua
+        claw_lua_runtime
         esp_timer
         nvs_flash
 )

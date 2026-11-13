@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "app_capabilities.h"
+#include "app_lua_runtime.h"
+#include "claw_lua_module.h"
 #include "cap_skill_manage.h"
 
 #include "app_lua_modules.h"
@@ -486,11 +488,12 @@ static esp_err_t app_cap_prepare_lua(const app_claw_config_t *config,
 
     ESP_RETURN_ON_FALSE(system_root, ESP_ERR_INVALID_STATE, TAG, "CLAW_PATH_SYSTEM not configured");
     snprintf(path_temp, sizeof(path_temp), "%s/scripts/builtin", system_root);
-    cap_lua_add_package_path_dir(path_temp);
+    ESP_RETURN_ON_ERROR(claw_lua_runtime_add_package_path(app_lua_runtime_get(), path_temp), TAG, "register Lua library path");
     snprintf(path_temp, sizeof(path_temp), "%s/scripts/builtin/lib", system_root);
-    cap_lua_add_package_path_dir(path_temp);
+    ESP_RETURN_ON_ERROR(claw_lua_runtime_add_package_path(app_lua_runtime_get(), path_temp), TAG, "register Lua library path");
 
-    return app_lua_modules_register(config, paths->fatfs_base_path);
+    ESP_RETURN_ON_ERROR(cap_lua_bind_runtime(app_lua_runtime_get()), TAG, "bind transitional Lua adapter");
+    return app_lua_modules_register(app_lua_runtime_get(), config, paths->fatfs_base_path);
 }
 
 static esp_err_t app_cap_register_lua(const app_claw_config_t *config,

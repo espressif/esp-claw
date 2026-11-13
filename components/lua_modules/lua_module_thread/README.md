@@ -7,19 +7,18 @@ and locks shared between independent async jobs.
 
 ### `thread`
 
-- `thread.run(path, args, opts)` runs an absolute `.lua` path
-  synchronously and returns `true, output` or `nil, err`.
-- `thread.start(path, args, opts)` starts an async Lua job and returns
-  `true, output` or `nil, err`.
-- `thread.list(status)` lists async jobs. `status` may be `all`,
-  `queued`, `running`, `done`, `failed`, `timeout`, `stopped`, or nil.
-- `thread.get(job_id_or_name)` returns job status, summary, and logs.
-- `thread.stop(job_id_or_name, wait_ms)` requests cooperative stop.
+- `thread.run(path, args, opts)` executes a child VM on the current task and returns its Lua value, or `nil, {code, message}` on failure. Pack multiple return values into one table. A child returning no value produces `json.null`.
+- `thread.start(path, args, opts)` returns `{job_id, status="accepted"}` after submitting an asynchronous child, or `nil, {code, message}`. Acceptance does not mean completion.
+- `thread.list(status)` returns job metadata as an array. Omit `status` for all visible jobs, or filter by `queued`, `running`, `stopping`, `done`, `failed`, `timeout`, `stopped`.
+- `thread.get(job_id_or_name)` returns a snapshot with `status` and, when complete, `value`, `error`, or `result_ref`. A result reference contains a JSON file path and its runtime-scoped expiration; copy it to user storage to retain it.
+- `thread.tail(job_id_or_name, since_seq, max_bytes)` returns logs separately from values. Sequence offsets are decimal strings. Check `log_encoding` (`utf-8` or `base64`) and `log_truncated`.
+- `thread.stop(job_id_or_name)` requests cooperative cancellation and returns a snapshot. `stopping` means cleanup is still pending.
 
-`args` must be a table or nil. It is encoded as a JSON object and becomes the
-child script's global `args` table. `opts.timeout_ms` controls runtime timeout;
-async timeout `0` means run until cancelled. Async `opts` also accepts `name`,
-`exclusive`, and `replace`.
+All job operations return `nil, {code, message}` when rejected. Jobs and named synchronization objects are scoped to the caller's principal and session. Model-originated code cannot change that identity.
+
+Paths are absolute and under the configured SYSTEM/DATA roots. `args` is a table encoded as a JSON object and becomes the child's global `args`. `opts.timeout_ms` defaults to the runtime deadline; explicit `0` adds no deadline, but cannot extend the parent's deadline. Async options also accept `name`, `exclusive`, and `replace`. Replacement cancels the conflicting job and returns `busy` until cleanup finishes; retry submission only after checking the old job.
+
+Children share the parent's Lua allocation budget. Parent cancellation propagates to descendants; cancelling one child leaves its parent and siblings running. Synchronous children do not acquire another worker slot. Asynchronous submissions return `busy` when ordinary worker capacity is full. Runtime limits are configured under **Lua runtime budgets** in Kconfig.
 
 ### `thread.sync`
 
@@ -59,13 +58,13 @@ local thread = require("thread")
 local storage = require("storage")
 
 local script_path = storage.join_path(storage.get_root_dir(), "scripts", "worker.lua")
-local ok, output = thread.run(script_path, {
+local value, err = thread.run(script_path, {
     mode = "sync",
 }, {
     timeout_ms = 5000,
 })
-assert(ok, output)
-print(output)
+assert(value, err and err.message)
+print(require("json").encode(value))
 
 thread.sync.queue_create("ui_cmd", { depth = 8, item_size = 2048 })
 thread.sync.queue_send("ui_cmd", "set_text\0hello", 1000)

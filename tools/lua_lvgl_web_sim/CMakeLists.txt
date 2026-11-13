@@ -115,6 +115,9 @@ target_include_directories(${target_name} PRIVATE
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src
     ${ESP_CLAW_ROOT}/components/common/esp_painter/include
     ${PROJECT_SOURCE_DIR}/sim/compat
+    ${ESP_CLAW_ROOT}/components/claw_modules/claw_lua_runtime/include
+    ${ESP_CLAW_ROOT}/components/claw_modules/claw_utils/include
+    ${ESP_CLAW_ROOT}/components/common/claw_hw_registry/include
     ${lvgl_SOURCE_DIR}
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src
 )

@@ -9,7 +9,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "driver/spi_master.h"
 #include "esp_err.h"
 #include "esp_lcd_co5300.h"
@@ -668,7 +668,7 @@ int luaopen_lcd(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_lcd_register(void)
+esp_err_t lua_module_lcd_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("lcd", luaopen_lcd);
+    return claw_lua_runtime_register_module(runtime, "lcd", luaopen_lcd, NULL, NULL);
 }

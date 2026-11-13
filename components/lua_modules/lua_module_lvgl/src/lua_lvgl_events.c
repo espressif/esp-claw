@@ -427,7 +427,7 @@ static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms)
         }
 #endif
 
-        if (cap_lua_runtime_stop_requested(L)) {
+        if (claw_lua_runtime_stop_requested(L)) {
             break;
         }
         if (deadline_us && esp_timer_get_time() >= deadline_us) {
@@ -504,7 +504,7 @@ static int lua_lvgl_run(lua_State *L)
             period_ms = 1;
         }
     }
-    while (!cap_lua_runtime_stop_requested(L)) {
+    while (!claw_lua_runtime_stop_requested(L)) {
         total += lua_lvgl_drain_events_for(L, period_ms);
     }
     lua_pushinteger(L, total);

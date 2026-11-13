@@ -8,63 +8,14 @@
 static const char *TAG = "lua_lvgl";
 lua_lvgl_state_t s_lvgl;
 
-#define LUA_LVGL_EXIT_STOP_TASK_STACK 3072
-#define LUA_LVGL_EXIT_STOP_TASK_PRIO 5
-#define LUA_LVGL_EXIT_STOP_WAIT_MS 5000
-#define LUA_LVGL_EXIT_STOP_OUTPUT_LEN 256
-
-typedef struct {
-    char job_id[CAP_LUA_JOB_ID_LEN];
-} lua_lvgl_exit_stop_ctx_t;
-
-static volatile bool s_lvgl_exit_stop_pending;
-static char s_lvgl_job_id[CAP_LUA_JOB_ID_LEN];
-
-static void lua_lvgl_exit_stop_task(void *arg)
-{
-    char output[LUA_LVGL_EXIT_STOP_OUTPUT_LEN] = {0};
-    lua_lvgl_exit_stop_ctx_t *ctx = arg;
-    esp_err_t err = ESP_ERR_INVALID_ARG;
-
-    if (ctx != NULL) {
-        err = cap_lua_stop_job(ctx->job_id, LUA_LVGL_EXIT_STOP_WAIT_MS, output, sizeof(output));
-    }
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "exit gesture stop Lua job failed: %s output=%s", esp_err_to_name(err), output);
-    } else {
-        ESP_LOGI(TAG, "exit gesture requested Lua job stop: %s", output);
-    }
-    free(ctx);
-    s_lvgl_exit_stop_pending = false;
-    vTaskDelete(NULL);
-}
-
+static char s_lvgl_job_id[CLAW_LUA_JOB_ID_SIZE];
 static void lua_lvgl_exit_request_cb(display_service_session_handle_t session, void *user_ctx)
 {
     (void)session;
-    (void)user_ctx;
-
-    if (s_lvgl_exit_stop_pending) {
-        return;
-    }
-    if (!s_lvgl_job_id[0]) {
-        ESP_LOGE(TAG, "exit gesture ignored: Lua job ID unavailable");
-        return;
-    }
-
-    lua_lvgl_exit_stop_ctx_t *ctx = calloc(1, sizeof(*ctx));
-    if (ctx == NULL) {
-        ESP_LOGE(TAG, "exit gesture stop context allocation failed");
-        return;
-    }
-    strlcpy(ctx->job_id, s_lvgl_job_id, sizeof(ctx->job_id));
-    s_lvgl_exit_stop_pending = true;
-    if (xTaskCreate(lua_lvgl_exit_stop_task, "lua_lvgl_exit", LUA_LVGL_EXIT_STOP_TASK_STACK,
-                    ctx, LUA_LVGL_EXIT_STOP_TASK_PRIO, NULL) != pdPASS) {
-        s_lvgl_exit_stop_pending = false;
-        free(ctx);
-        ESP_LOGE(TAG, "exit gesture stop task creation failed");
-    }
+    const claw_execution_context_t context = {.source = CLAW_EXECUTION_SERVICE, .principal = "display-gesture"};
+    if (!s_lvgl_job_id[0]) return;
+    esp_err_t err = claw_lua_runtime_cancel(user_ctx, s_lvgl_job_id, &context);
+    if (err != ESP_OK) ESP_LOGW(TAG, "exit gesture cancellation failed: %s", esp_err_to_name(err));
 }
 
 esp_err_t lua_lvgl_lock(void)
@@ -244,7 +195,7 @@ static int lua_lvgl_init(lua_State *L)
     int buffer_lines = LUA_MODULE_LVGL_DEFAULT_BUFFER_LINES;
     int tick_ms = LUA_MODULE_LVGL_DEFAULT_TICK_MS;
     int task_period_ms = LUA_MODULE_LVGL_DEFAULT_TASK_PERIOD_MS;
-    const char *job_id = cap_lua_runtime_job_id(L);
+    const char *job_id = claw_lua_runtime_job_id(L);
     lv_display_t *display = NULL;
     lv_obj_t *root_screen = NULL;
     display_service_session_handle_t session = NULL;
@@ -291,6 +242,7 @@ static int lua_lvgl_init(lua_State *L)
                  DISPLAY_SERVICE_SESSION_FLAG_ALLOW_SYSTEM_OVERLAY,
         .cleanup_cb = lua_lvgl_session_cleanup_cb,
         .exit_request_cb = lua_lvgl_exit_request_cb,
+        .user_ctx = claw_lua_runtime_from_state(L),
         .display_config = {
             .buffer_lines = (uint32_t)buffer_lines,
             .tick_ms = (uint32_t)tick_ms,

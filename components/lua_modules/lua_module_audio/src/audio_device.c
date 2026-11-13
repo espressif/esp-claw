@@ -5,7 +5,7 @@
  */
 #include "audio_hub.h"
 #include "audio_private.h"
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 
 bool audio_device_acquire(audio_device_t *dev)
 {
@@ -27,7 +27,7 @@ static const char *audio_device_owner_tag(void)
 {
     /* Prefer the current Lua job tag so mixer/capture logs correlate with
      * the script that opened the track. */
-    const char *tag = cap_lua_current_owner_tag();
+    const char *tag = claw_lua_current_owner_tag();
     return tag ? tag : "lua/module/audio";
 }
 

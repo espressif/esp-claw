@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include "claw_lua_module.h"
+
 #include "esp_err.h"
 #include "esp_http_server.h"
 #include "lua.h"
@@ -14,7 +16,7 @@ extern "C" {
 #endif
 
 int luaopen_http_server(lua_State *L);
-esp_err_t lua_module_http_server_register(void);
+esp_err_t lua_module_http_server_register(claw_lua_runtime_handle_t runtime);
 
 esp_err_t lua_module_http_server_handle_static(httpd_req_t *req);
 esp_err_t lua_module_http_server_handle_api(httpd_req_t *req);

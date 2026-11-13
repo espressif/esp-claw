@@ -5,6 +5,8 @@
 #include "claw_lua_value.h"
 
 typedef struct claw_lua_budget_t *claw_lua_budget_handle_t;
+typedef struct claw_lua_cancel_t *claw_lua_cancel_handle_t;
+typedef struct claw_lua_hw_dispatch_t *claw_lua_hw_dispatch_handle_t;
 typedef void (*claw_lua_log_fn)(void *ctx, const char *text, size_t length);
 typedef enum {
     CLAW_LUA_VM_OK,
@@ -20,7 +22,7 @@ typedef struct {
     const claw_lua_request_t *request;
     const claw_execution_context_t *context;
     const char *job_id;
-    atomic_bool *cancel;
+    claw_lua_cancel_handle_t cancel;
     int64_t deadline_us;
     claw_lua_budget_handle_t budget;
     unsigned depth;
@@ -42,3 +44,13 @@ bool claw_lua_runtime_cleanup_modules(claw_lua_runtime_handle_t handle, lua_Stat
 bool claw_lua_runtime_path_allowed(claw_lua_runtime_handle_t handle, const char *path);
 esp_err_t claw_lua_runtime_execute_child(const claw_lua_vm_call_t *parent,
                                        const claw_lua_request_t *request, char **out_json);
+
+claw_lua_cancel_handle_t claw_lua_cancel_create(claw_lua_cancel_handle_t parent);
+void claw_lua_cancel_release(claw_lua_cancel_handle_t cancel);
+void claw_lua_cancel_request(claw_lua_cancel_handle_t cancel);
+bool claw_lua_cancel_requested(claw_lua_cancel_handle_t cancel);
+claw_lua_runtime_handle_t claw_lua_current_runtime(void);
+bool claw_lua_vm_cleaning(lua_State *L);
+esp_err_t claw_lua_hw_dispatch_create(claw_lua_hw_dispatch_handle_t *out);
+void claw_lua_hw_dispatch_delete(claw_lua_hw_dispatch_handle_t handle);
+claw_lua_hw_dispatch_handle_t claw_lua_runtime_hw_dispatch(claw_lua_runtime_handle_t handle);

@@ -22,6 +22,7 @@ typedef struct lua_module_entry_t {
     char *name;
     lua_CFunction open;
     void *ctx;
+    void (*delete_ctx)(void *);
     struct lua_module_entry_t *next;
 } lua_module_entry_t;
 
@@ -42,7 +43,9 @@ typedef struct {
     claw_execution_context_t context;
     claw_lua_job_status_t status;
     claw_lua_vm_outcome_t outcome;
-    atomic_bool cancel;
+    claw_lua_cancel_handle_t cancel;
+    unsigned depth;
+    int64_t finished_us;
     bool active;
     bool router_lane;
     int64_t created_us;
@@ -69,6 +72,7 @@ struct claw_lua_runtime_t {
     lua_path_entry_t *paths;
     lua_job_t **jobs;
     claw_lua_result_store_handle_t results;
+    claw_lua_hw_dispatch_handle_t hw_dispatch;
 };
 
 const char *claw_lua_job_status_name(claw_lua_job_status_t status)
@@ -131,6 +135,7 @@ static void runtime_job_free(lua_job_t *job)
     free((void *)job->context.correlation_id);
     free(job->log); free(job->value_json); free(job->reference_json); free(job->error);
     claw_lua_budget_release(job->budget);
+    claw_lua_cancel_release(job->cancel);
     free(job);
 }
 
@@ -141,7 +146,7 @@ static bool runtime_copy_string(const char *source, const char **target)
 }
 
 static lua_job_t *runtime_job_create(claw_lua_runtime_handle_t handle, const claw_lua_request_t *request,
-                                     const claw_execution_context_t *context)
+                                     const claw_execution_context_t *context, const claw_lua_vm_call_t *parent)
 {
     lua_job_t *job = calloc(1, sizeof(*job));
     if (!job) return NULL;
@@ -167,14 +172,19 @@ static lua_job_t *runtime_job_create(claw_lua_runtime_handle_t handle, const cla
         runtime_copy_string(context->chat_id, &job->context.chat_id) &&
         runtime_copy_string(context->correlation_id, &job->context.correlation_id);
     if (ok) job->log = malloc(handle->config.log_bytes);
-    if (ok) job->budget = claw_lua_budget_create(handle->config.max_vm_bytes);
-    if (!ok || !job->log || !job->budget) { runtime_job_free(job); return NULL; }
-    atomic_init(&job->cancel, false);
+    if (ok) {
+        if (parent) { job->budget = parent->budget; claw_lua_budget_retain(job->budget); }
+        else job->budget = claw_lua_budget_create(handle->config.max_vm_bytes);
+        job->cancel = claw_lua_cancel_create(parent ? parent->cancel : NULL);
+        job->depth = parent ? parent->depth + 1 : 0;
+    }
+    if (!ok || !job->log || !job->budget || !job->cancel) { runtime_job_free(job); return NULL; }
     snprintf(job->id, sizeof(job->id), "%08lx%08lx", (unsigned long)esp_random(), (unsigned long)esp_random());
     job->created_us = esp_timer_get_time();
     uint32_t timeout = request->timeout_set ? request->timeout_ms : handle->config.default_timeout_ms;
     job->deadline_us = timeout ? job->created_us + (int64_t)timeout * 1000 : 0;
     if (context->deadline_us && (!job->deadline_us || context->deadline_us < job->deadline_us)) job->deadline_us = context->deadline_us;
+    if (parent && parent->deadline_us && (!job->deadline_us || parent->deadline_us < job->deadline_us)) job->deadline_us = parent->deadline_us;
     return job;
 }
 
@@ -220,7 +230,7 @@ static void runtime_job_task(void *arg)
     lua_job_t *job = arg;
     claw_lua_runtime_handle_t handle = job->runtime;
     pthread_mutex_lock(&handle->mutex);
-    job->status = atomic_load(&job->cancel) ? CLAW_LUA_JOB_STOPPING : CLAW_LUA_JOB_RUNNING;
+    job->status = claw_lua_cancel_requested(job->cancel) ? CLAW_LUA_JOB_STOPPING : CLAW_LUA_JOB_RUNNING;
     pthread_mutex_unlock(&handle->mutex);
     runtime_event(job);
     claw_lua_result_sink_handle_t sink = NULL;
@@ -230,7 +240,7 @@ static void runtime_job_task(void *arg)
     claw_lua_vm_call_t *call = calloc(1, sizeof(*call));
     if (err == ESP_OK && call) {
         call->runtime = handle; call->request = &job->request; call->context = &job->context;
-        call->job_id = job->id; call->cancel = &job->cancel; call->deadline_us = job->deadline_us;
+        call->job_id = job->id; call->cancel = job->cancel; call->depth = job->depth; call->deadline_us = job->deadline_us;
         call->budget = job->budget; call->log = runtime_log; call->log_ctx = job;
         call->write = claw_lua_result_write; call->write_ctx = sink;
         job->outcome = claw_lua_vm_execute(call, &job->error);
@@ -249,6 +259,7 @@ static void runtime_job_task(void *arg)
     free(call);
     claw_lua_result_sink_delete(sink);
     pthread_mutex_lock(&handle->mutex);
+    job->finished_us = esp_timer_get_time();
     switch (job->outcome) {
     case CLAW_LUA_VM_OK: job->status = CLAW_LUA_JOB_DONE; break;
     case CLAW_LUA_VM_STOPPED: job->status = CLAW_LUA_JOB_STOPPED; break;
@@ -266,11 +277,11 @@ static void runtime_job_task(void *arg)
     claw_task_delete(NULL);
 }
 
-esp_err_t claw_lua_runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua_request_t *request,
-                                  const claw_execution_context_t *context, claw_lua_job_id_t out_id)
+static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua_request_t *request,
+                                  const claw_execution_context_t *context, claw_lua_job_id_t out_id, const claw_lua_vm_call_t *parent)
 {
     if (!handle || !out_id || !runtime_context_valid(context) || !runtime_request_valid(handle, request)) return ESP_ERR_INVALID_ARG;
-    lua_job_t *job = runtime_job_create(handle, request, context);
+    lua_job_t *job = runtime_job_create(handle, request, context, parent);
     if (!job) return ESP_ERR_NO_MEM;
     pthread_mutex_lock(&handle->mutex);
     esp_err_t err = ESP_OK;
@@ -288,12 +299,12 @@ esp_err_t claw_lua_runtime_submit(claw_lua_runtime_handle_t handle, const claw_l
         if (same_name || same_exclusive) {
             // Replacement cannot overlap hardware ownership: cancel the old job
             // and return busy until its cleanup has actually finished.
-            if (request->replace) { atomic_store(&other->cancel, true); other->status = CLAW_LUA_JOB_STOPPING; }
+            if (request->replace) { claw_lua_cancel_request(other->cancel); other->status = CLAW_LUA_JOB_STOPPING; }
             err = CLAW_LUA_ERR_BUSY;
             goto rejected;
         }
     }
-    job->router_lane = context->source == CLAW_EXECUTION_ROUTER;
+    job->router_lane = !parent && context->source == CLAW_EXECUTION_ROUTER;
     if (slot == handle->config.max_jobs ||
         (job->router_lane ? handle->router_running != 0 : handle->running >= handle->config.max_concurrent)) {
         err = CLAW_LUA_ERR_BUSY; goto rejected;
@@ -325,6 +336,21 @@ rejected:
     return err;
 }
 
+esp_err_t claw_lua_runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua_request_t *request,
+                                  const claw_execution_context_t *context, claw_lua_job_id_t out_id)
+{
+    return runtime_submit(handle, request, context, out_id, NULL);
+}
+
+esp_err_t claw_lua_runtime_start_child(lua_State *L, const claw_lua_request_t *request, claw_lua_job_id_t out_id)
+{
+    const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
+    if (!call || !request || !out_id) return ESP_ERR_INVALID_ARG;
+    if (claw_lua_runtime_stop_requested(L)) return ESP_ERR_INVALID_STATE;
+    if (call->depth >= call->runtime->config.max_nested_depth) return ESP_ERR_INVALID_SIZE;
+    return runtime_submit(call->runtime, request, call->context, out_id, call);
+}
+
 static lua_job_t *runtime_find_locked(claw_lua_runtime_handle_t handle, const char *selector,
                                       const claw_execution_context_t *context)
 {
@@ -349,6 +375,8 @@ static cJSON *runtime_job_json(const lua_job_t *job, bool result)
               cJSON_AddStringToObject(root, "status", claw_lua_job_status_name(job->status)) &&
               cJSON_AddStringToObject(root, "name", job->request.name ? job->request.name : "") &&
               cJSON_AddStringToObject(root, "path", job->request.path ? job->request.path : "") &&
+              cJSON_AddStringToObject(root, "exclusive", job->request.exclusive ? job->request.exclusive : "") &&
+              cJSON_AddNumberToObject(root, "elapsed_ms", ((job->finished_us ? job->finished_us : esp_timer_get_time()) - job->created_us) / 1000) &&
               cJSON_AddStringToObject(root, "log_next_seq", sequence) &&
               cJSON_AddBoolToObject(root, "log_truncated", job->log_sequence > job->log_length);
     if (result && claw_lua_job_status_terminal(job->status)) {
@@ -386,6 +414,19 @@ esp_err_t claw_lua_runtime_get(claw_lua_runtime_handle_t handle, const char *sel
     if (!out->json) return ESP_ERR_NO_MEM;
     out->length = strlen(out->json);
     return ESP_OK;
+}
+
+esp_err_t claw_lua_runtime_wait(claw_lua_runtime_handle_t handle, const char *selector,
+                                const claw_execution_context_t *context, uint32_t wait_ms, claw_lua_job_snapshot_t *out)
+{
+    if (!out) return ESP_ERR_INVALID_ARG;
+    int64_t deadline = esp_timer_get_time() + (int64_t)wait_ms * 1000;
+    for (;;) {
+        esp_err_t err = claw_lua_runtime_get(handle, selector, context, out);
+        if (err != ESP_OK || claw_lua_job_status_terminal(out->status) || esp_timer_get_time() >= deadline) return err;
+        claw_lua_runtime_snapshot_free(out);
+        vTaskDelay(pdMS_TO_TICKS(LUA_RUNTIME_POLL_MS));
+    }
 }
 
 esp_err_t claw_lua_runtime_list(claw_lua_runtime_handle_t handle, const claw_execution_context_t *context, char **out_json)
@@ -475,7 +516,7 @@ esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t handle, const char *
     pthread_mutex_lock(&handle->mutex);
     lua_job_t *job = runtime_find_locked(handle, selector, context);
     if (job && job->active && !claw_lua_job_status_terminal(job->status)) {
-        atomic_store(&job->cancel, true);
+        claw_lua_cancel_request(job->cancel);
         job->status = CLAW_LUA_JOB_STOPPING;
     }
     pthread_mutex_unlock(&handle->mutex);
@@ -490,7 +531,7 @@ esp_err_t claw_lua_runtime_cancel_all(claw_lua_runtime_handle_t handle, const ch
         lua_job_t *job = handle->jobs[i];
         if (!job || !job->active || claw_lua_job_status_terminal(job->status) || !runtime_owned(job, context)) continue;
         if (exclusive && (!job->request.exclusive || strcmp(exclusive, job->request.exclusive))) continue;
-        atomic_store(&job->cancel, true);
+        claw_lua_cancel_request(job->cancel);
         job->status = CLAW_LUA_JOB_STOPPING;
     }
     pthread_mutex_unlock(&handle->mutex);
@@ -527,7 +568,7 @@ esp_err_t claw_lua_runtime_stop(claw_lua_runtime_handle_t handle, uint32_t wait_
     for (size_t i = 0; i < handle->config.max_jobs; ++i) {
         lua_job_t *job = handle->jobs[i];
         if (job && job->active && !claw_lua_job_status_terminal(job->status)) {
-            atomic_store(&job->cancel, true);
+            claw_lua_cancel_request(job->cancel);
             job->status = CLAW_LUA_JOB_STOPPING;
         }
     }
@@ -572,8 +613,15 @@ esp_err_t claw_lua_runtime_create(const claw_lua_runtime_config_t *config, claw_
     }
     esp_err_t err = claw_lua_result_store_create(config, &handle->results);
     if (err != ESP_OK) { claw_lua_runtime_delete(handle); return err; }
+    err = claw_lua_hw_dispatch_create(&handle->hw_dispatch);
+    if (err != ESP_OK) { claw_lua_runtime_delete(handle); return err; }
     *out = handle;
     return ESP_OK;
+}
+
+claw_lua_hw_dispatch_handle_t claw_lua_runtime_hw_dispatch(claw_lua_runtime_handle_t handle)
+{
+    return handle ? handle->hw_dispatch : NULL;
 }
 
 esp_err_t claw_lua_runtime_delete(claw_lua_runtime_handle_t handle)
@@ -587,6 +635,7 @@ esp_err_t claw_lua_runtime_delete(claw_lua_runtime_handle_t handle)
     for (size_t i = 0; i < handle->config.max_jobs; ++i) runtime_job_free(handle->jobs[i]);
     while (handle->modules) {
         lua_module_entry_t *next = handle->modules->next;
+        if (handle->modules->delete_ctx) handle->modules->delete_ctx(handle->modules->ctx);
         free(handle->modules->name); free(handle->modules); handle->modules = next;
     }
     while (handle->cleanups) {
@@ -597,6 +646,7 @@ esp_err_t claw_lua_runtime_delete(claw_lua_runtime_handle_t handle)
         lua_path_entry_t *next = handle->paths->next;
         free(handle->paths->directory); free(handle->paths); handle->paths = next;
     }
+    claw_lua_hw_dispatch_delete(handle->hw_dispatch);
     claw_lua_result_store_delete(handle->results);
     pthread_mutex_destroy(&handle->mutex);
     free((void *)handle->config.system_root); free((void *)handle->config.data_root); free((void *)handle->config.results_dir);
@@ -604,7 +654,7 @@ esp_err_t claw_lua_runtime_delete(claw_lua_runtime_handle_t handle)
     return ESP_OK;
 }
 
-esp_err_t claw_lua_runtime_register_module(claw_lua_runtime_handle_t handle, const char *name, lua_CFunction open, void *ctx)
+esp_err_t claw_lua_runtime_register_module(claw_lua_runtime_handle_t handle, const char *name, lua_CFunction open, void *ctx, void (*delete_ctx)(void *))
 {
     if (!handle || !name || !name[0] || !open) return ESP_ERR_INVALID_ARG;
     if (handle->frozen) return ESP_ERR_INVALID_STATE;
@@ -615,7 +665,7 @@ esp_err_t claw_lua_runtime_register_module(claw_lua_runtime_handle_t handle, con
     if (!entry) return ESP_ERR_NO_MEM;
     entry->name = strdup(name);
     if (!entry->name) { free(entry); return ESP_ERR_NO_MEM; }
-    entry->open = open; entry->ctx = ctx;
+    entry->open = open; entry->ctx = ctx; entry->delete_ctx = delete_ctx;
     entry->next = handle->modules; handle->modules = entry;
     return ESP_OK;
 }
@@ -746,8 +796,13 @@ esp_err_t claw_lua_runtime_execute_child(const claw_lua_vm_call_t *parent, const
     bool ok = root && cJSON_AddBoolToObject(root, "ok", outcome == CLAW_LUA_VM_OK && err == ESP_OK);
     if (value) ok = ok && cJSON_AddRawToObject(root, outcome == CLAW_LUA_VM_OK ? "value" : "error", value);
     if (reference) ok = ok && cJSON_AddRawToObject(root, "result_ref", reference);
-    if (error) ok = ok && cJSON_AddStringToObject(root, "error", error);
-    if (!value && !reference && !error) ok = ok && cJSON_AddStringToObject(root, "error", "child result delivery failed");
+    if (error || (!value && !reference)) {
+        cJSON *detail = cJSON_AddObjectToObject(root, "error");
+        ok = ok && detail && cJSON_AddStringToObject(detail, "code",
+            outcome == CLAW_LUA_VM_RESULT_ERROR ? "result_delivery_failed" :
+            outcome == CLAW_LUA_VM_TIMEOUT ? "timeout" : outcome == CLAW_LUA_VM_STOPPED ? "cancelled" : "execution_failed") &&
+            cJSON_AddStringToObject(detail, "message", error ? error : "child result delivery failed");
+    }
     if (ok) *out_json = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     free(error); free(value); free(reference); free(call);

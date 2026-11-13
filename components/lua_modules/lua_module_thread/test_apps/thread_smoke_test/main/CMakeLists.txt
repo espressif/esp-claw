@@ -15,8 +15,7 @@ idf_component_register(
         "lua/producer.lua"
         "lua/sync_echo.lua"
     PRIV_REQUIRES
-        cap_lua
-        claw_cap
+        claw_lua_runtime
         esp_timer
         fatfs
         lua_module_delay

@@ -6,6 +6,7 @@ import random
 from pathlib import Path
 import subprocess
 import tempfile
+import shutil
 
 HERE = Path(__file__).resolve().parent
 COMPONENT = HERE.parent
@@ -56,18 +57,21 @@ def main():
             print(f"200 independent JSON oracle cases passed (LUA_32BITS={bits})")
 
         cjson = MANAGED / "espressif__cjson/cJSON"
+        thread = REPO / "components/lua_modules/lua_module_thread"
         runtime_sources = [p for p in sources if p.name != "test_value.c"]
         runtime_sources += [cjson / "cJSON.c", COMPONENT / "src/claw_lua_vm.c",
                             COMPONENT / "src/claw_lua_runtime.c", COMPONENT / "src/claw_lua_result.c",
-                            HERE / "host_platform.c", HERE / "test_runtime.c"]
+                            HERE / "host_platform.c", HERE / "host_sync.c", HERE / "test_runtime.c",
+                            thread / "src/lua_module_thread.c", thread / "src/thread_job.c", thread / "src/thread_sync.c"]
         binary = Path(directory) / "runtime"
         cmd = [os.environ.get("CC", "cc"), "-std=gnu11", "-D_GNU_SOURCE", "-g", "-Wall", "-Wextra", "-Werror",
                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-DLUA_32BITS=1",
                "-I" + str(HERE / "include"), "-I" + str(LUA), "-I" + str(cjson),
-               "-I" + str(COMPONENT / "include"),
+               "-I" + str(COMPONENT / "include"), "-I" + str(thread / "src"),
                "-I" + str(REPO / "components/claw_modules/claw_utils/include"),
                "-I" + str(REPO / "components/common/claw_hw_registry/include")]
         subprocess.run(cmd + list(map(str, runtime_sources)) + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
+        shutil.copytree(thread / "test_apps/thread_smoke_test/main/lua", Path(directory) / "data/thread_test")
         subprocess.run([str(binary), directory], check=True)
 
 

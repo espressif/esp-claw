@@ -17,7 +17,7 @@
 #include "esp_timer.h"
 #include "lauxlib.h"
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 
 static const char *LUA_MODULE_EVENT_PUBLISHER_NAME = "event_publisher";
 
@@ -421,8 +421,7 @@ int luaopen_event_publisher(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_event_publisher_register(void)
+esp_err_t lua_module_event_publisher_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module(LUA_MODULE_EVENT_PUBLISHER_NAME,
-                                   luaopen_event_publisher);
+    return claw_lua_runtime_register_module(runtime, LUA_MODULE_EVENT_PUBLISHER_NAME, luaopen_event_publisher, NULL, NULL);
 }
