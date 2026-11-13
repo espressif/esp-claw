@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include "claw_paths.h"
 #include "sdkconfig.h"
+#include "app_lua_modules.h"
+#include "claw_lua_module.h"
 
 static claw_lua_runtime_handle_t s_runtime;
 
@@ -40,5 +42,21 @@ esp_err_t app_lua_runtime_create(claw_hw_registry_handle_t registry, claw_lua_jo
         err = claw_lua_runtime_create(config, &s_runtime);
     }
     free(results); free(config);
+    return err;
+}
+
+esp_err_t app_lua_runtime_prepare(const app_claw_config_t *config, const app_claw_storage_paths_t *paths)
+{
+    if (!s_runtime || !config || !paths) return ESP_ERR_INVALID_ARG;
+    char *path = malloc(CLAW_LUA_JOB_PATH_SIZE);
+    if (!path) return ESP_ERR_NO_MEM;
+    static const char *const builtin[] = {"scripts/builtin", "scripts/builtin/lib"};
+    esp_err_t err = ESP_OK;
+    for (size_t i = 0; i < sizeof(builtin)/sizeof(builtin[0]) && err == ESP_OK; ++i) {
+        err = claw_paths_join(CLAW_PATH_SYSTEM, builtin[i], path, CLAW_LUA_JOB_PATH_SIZE);
+        if (err == ESP_OK) err = claw_lua_runtime_add_package_path(s_runtime, path);
+    }
+    free(path);
+    if (err == ESP_OK) err = app_lua_modules_register(s_runtime, config, paths->fatfs_base_path);
     return err;
 }

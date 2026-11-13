@@ -26,12 +26,18 @@ ESP-Claw 不建议通过 menuconfig 修改配置，因为它们可能会被 NVS 
 
 <LinkCard href="@lang/tutorial/web-config" title="Web 配置" description="了解如何通过 Web 配置修改配置" />
 
+## 原生服务与配置格式
+
+`enabled_channels` 选择 `telegram,qq,feishu,wechat`，空字符串启用全部，`none` 禁用全部。`scheduler_enabled`、`time_sync_enabled`、`mcp_server_enabled` 只接受字符串 `true` 或 `false`；服务开关需重启生效。`enabled_lua_modules` 独立控制模块注册。
+
+`runtime_format` 标识配置协议，当前为 `2`。新装自动初始化；已有旧格式或损坏的标记保留原值并暂停应用启动。迁移写入全部配置成功后才提交版本标记，失败时保留旧选择以便重试。读取配置不写入默认值。
+
 ## 编译期 Kconfig 选项
 
 除上述运行时可改的 NVS 配置外，部分行为由编译期 **Kconfig**（`menuconfig`）控制，未提供运行时修改方法，修改后需重新编译固件：
 
 - **`APP_CLAW_MEMORY_MODE`**：选择长期记忆工作模式。
-  - **Structured（完整结构化记忆，默认）**：启用结构化记忆抽取流程；LLM 可见组额外包含 `claw_memory`；注入摘要标签目录而非完整 `MEMORY.md`。
+  - **Structured（完整结构化记忆，默认）**：启用结构化记忆抽取流程；保留 Rust 记忆工具；注入摘要标签目录而非完整 `MEMORY.md`。
   - **Lightweight（轻量）**：跳过结构化抽取，直接将 `MEMORY.md` 文本注入上下文；适合内存或上下文窗口受限场景。
 - **`APP_CLAW_ENABLE_EMOTE`**：是否在启动时启用 LCD 表情/状态显示组件。仅在板型带 LCD 时有意义，不开启可节省少量堆内存。
 

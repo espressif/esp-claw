@@ -8,6 +8,6 @@ mcp_mdns_handle_t app_mcp_discovery_get(void);
 #include "claw_mcp_server.h"
 claw_mcp_server_handle_t app_mcp_server_get(void);
 #endif
-esp_err_t app_mcp_create(claw_lua_runtime_handle_t runtime);
+esp_err_t app_mcp_create(claw_lua_runtime_handle_t runtime, bool server_enabled);
 esp_err_t app_mcp_stop(void);
 esp_err_t app_mcp_delete(void);

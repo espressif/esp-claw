@@ -1,14 +1,7 @@
 ---
 {
   "name": "skill_creator",
-  "description": "Create, update, or remove an on-device runtime Skill when the user explicitly asks to manage a Skill; not for generic feature requests, Apps, or native firmware capabilities.",
-  "metadata": {
-    "cap_groups": [
-      "cap_files",
-      "cap_lua",
-      "cap_skill_manage"
-    ]
-  }
+  "description": "Create, update, or remove an on-device runtime Skill when the user explicitly asks to manage a Skill; not for generic feature requests, Apps, or native firmware capabilities."
 }
 ---
 

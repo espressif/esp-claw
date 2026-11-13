@@ -12,6 +12,8 @@
 extern "C" {
 #endif
 
+#define APP_CONFIG_RUNTIME_FORMAT "2"
+
 #define APP_CONFIG_STR_LEN        320
 #define APP_CONFIG_TIMEZONE_LEN   32
 
@@ -20,6 +22,7 @@ extern "C" {
 #define APP_SEARCH_HTTP_ALLOWLIST CONFIG_APP_SEARCH_HTTP_ALLOWLIST
 
 typedef struct {
+    char runtime_format[8];
     char wifi_ssid[APP_CONFIG_STR_LEN];
     char wifi_password[APP_CONFIG_STR_LEN];
     char ap_ssid[APP_CONFIG_STR_LEN];
@@ -54,8 +57,10 @@ typedef struct {
     char search_brave_key[APP_CONFIG_STR_LEN];
     char search_tavily_key[APP_CONFIG_STR_LEN];
     char search_http_allowlist[APP_CONFIG_STR_LEN];
-    char enabled_cap_groups[APP_CONFIG_STR_LEN];
-    char llm_visible_cap_groups[APP_CONFIG_STR_LEN];
+    char enabled_channels[APP_CONFIG_STR_LEN];
+    char scheduler_enabled[8];
+    char time_sync_enabled[8];
+    char mcp_server_enabled[8];
     char enabled_lua_modules[APP_CONFIG_STR_LEN];
     char time_timezone[APP_CONFIG_TIMEZONE_LEN];
 } app_config_t;

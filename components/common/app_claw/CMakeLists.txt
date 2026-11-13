@@ -33,9 +33,9 @@ endif()
 
 set(app_claw_srcs
     "app_claw.c"
+    "app_service_config.c"
     "app_claw_hw_bridge.c"
     ${board_resources}
-    "app_capabilities.c"
     "app_lua_modules.c"
     "app_lua_runtime.c"
     "app_mcp.c"
@@ -50,7 +50,7 @@ if(CONFIG_APP_CLAW_LUA_MODULE_CLI)
 endif()
 
 if(CONFIG_APP_CLAW_ENABLE_CLI)
-    list(APPEND app_claw_srcs "app_claw_cli.c")
+    list(APPEND app_claw_srcs "app_claw_cli.c" "cmd_lua.c")
     if(CONFIG_APP_CLAW_SCHEDULER)
         list(APPEND app_claw_srcs "cmd_scheduler.c")
     endif()

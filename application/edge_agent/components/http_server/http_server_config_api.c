@@ -74,8 +74,11 @@ static const config_field_def_t CONFIG_FIELDS[] = {
     CONFIG_FIELD("search",       search_tavily_key),
     CONFIG_FIELD("search",       search_http_allowlist),
 
-    CONFIG_FIELD("capabilities", enabled_cap_groups),
-    CONFIG_FIELD("capabilities", llm_visible_cap_groups),
+    CONFIG_FIELD("im",           enabled_channels),
+    CONFIG_FIELD("services",     runtime_format),
+    CONFIG_FIELD("services",     scheduler_enabled),
+    CONFIG_FIELD("services",     time_sync_enabled),
+    CONFIG_FIELD("services",     mcp_server_enabled),
 
     CONFIG_FIELD("skills",       enabled_lua_modules),
 
@@ -530,7 +533,7 @@ static esp_err_t config_post_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(resp, "ok", true);
     cJSON_AddNumberToObject(resp, "applied", (double)applied_count);
     http_server_json_add_string(resp, "message",
-                                "Saved. Restart the device to apply Wi-Fi, core LLM, capability, and Lua module changes.");
+                                "Saved. Restart the device to apply Wi-Fi, core LLM, service, and Lua module changes.");
     return http_server_send_json_response(req, resp);
 }
 

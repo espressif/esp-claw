@@ -17,7 +17,6 @@ import {
   configSyncError,
   deviceConnected,
   invalidateConfig,
-  reloadCapabilities,
   reloadLuaModules,
   reloadStatus,
 } from './state/config';
@@ -37,8 +36,8 @@ const MemoryPage = lazy(() =>
 );
 const LlmPage = lazy(() => import('./pages/LlmPage').then((mod) => ({ default: mod.LlmPage })));
 const ImPage = lazy(() => import('./pages/ImPage').then((mod) => ({ default: mod.ImPage })));
-const CapabilitiesPage = lazy(() =>
-  import('./pages/CapabilitiesPage').then((mod) => ({ default: mod.CapabilitiesPage })),
+const ServicesPage = lazy(() =>
+  import('./pages/ServicesPage').then((mod) => ({ default: mod.ServicesPage })),
 );
 const SkillsPage = lazy(() =>
   import('./pages/SkillsPage').then((mod) => ({ default: mod.SkillsPage })),
@@ -143,7 +142,6 @@ const App: Component = () => {
 
   const bootstrap = async () => {
     const tasks: Array<[string, () => Promise<unknown>]> = [
-      ['capabilities', () => reloadCapabilities()],
       ['luaModules', () => reloadLuaModules()],
     ];
     for (const [label, task] of tasks) {
@@ -306,8 +304,8 @@ const App: Component = () => {
                       <Show when={currentTab() === 'webim'}>
                         <WebImPage />
                       </Show>
-                      <Show when={currentTab() === 'capabilities'}>
-                        <CapabilitiesPage
+                      <Show when={currentTab() === 'services'}>
+                        <ServicesPage
                           onRestartRequest={() =>
                             void handleRestartRequest({ reloadOnSuccess: true })
                           }

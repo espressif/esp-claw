@@ -49,21 +49,21 @@ The main entry point is `application/edge_agent/main/main.c`.
 ### Core Data Flow
 
 1. IM channels, scheduler jobs, Lua scripts, startup hooks, or CLI commands publish events or submit requests.
-2. `claw_event_router` matches events against the DATA root's `router_rules/router_rules.json` and can call capabilities, run scripts, run the agent, send messages, emit events, or drop events.
-3. The system-only `cap_agent` RPC adapter submits to numeric Rust Sessions through `claw_agent.h`. The Rust Agent builds context, calls the LLM, executes tools, and persists state; `cap_agent` converts its Session event stream into router events.
+2. `claw_event_router` matches events against the DATA root's `router_rules/router_rules.json` and executes `run_script`, `emit_event`, or `drop` actions. Lua scripts compose typed module APIs.
+3. The native `claw_agent_service` owns numeric Rust Session streams through `claw_agent.h`. The Rust Agent builds context, calls the LLM, executes four firmware Lua tools plus its internal tools, and persists state; the application bridge converts borrowed service events into router events.
 4. Outbound messages call the unified IM Gateway, which selects a private platform backend by `channel + chat_id`.
 
 ## Key Subsystems
 
-- **Application shell** (`application/edge_agent/main/main.c`, `components/common/app_claw/`): boot flow, storage paths, capability registration, Lua module registration, CLI, and agent startup.
+- **Application shell** (`application/edge_agent/main/main.c`, `components/common/app_claw/`): boot flow, storage paths, native service ownership, Lua module registration, CLI, and agent startup.
 - **Agent core** (`agent-framework/crates/claw-agent/`, `claw-core/`, `claw-api/`, and `claw-cabi/`): request queue, context building, LLM backend runtime, tool-call loop, media inference, interrupts, context persistence, and response delivery.
 - **Event router** (`components/claw_modules/claw_event_router/`): declarative event routing and actions backed by router rules in FATFS.
-- **Capability registry** (`components/claw_modules/claw_cap/`): common registration and dispatch layer for model-callable capabilities.
-- **Capabilities** (`components/claw_capabilities/`): concrete agent capabilities such as Lua execution, files, IM platforms, MCP, skill management, router management, scheduler, session management, time, HTTP requests, web search, system, and LLM inspection.
+- **Lua runtime** (`components/claw_modules/claw_lua_runtime/`): bounded jobs, trusted host context, cancellation, structured results and result files.
+- **Native services** (`components/claw_modules/`): application-owned Agent sessions, IM, scheduler, router, time sync and MCP server; Lua modules borrow their handles.
 - **Memory** (`agent-framework/crates/claw-memory/`): append-only transcripts, profile documents, long-term facts, persistence, and context compaction seams.
 - **Skills** (`components/claw_modules/claw_skill/`, component `skills/` directories): user-facing skill documents and activation state.
 - **Apps** (`components/common/app_registry/`, SYSTEM/DATA `apps/` directories): standalone Lua App packages consumed by the System UI Launcher.
-- **Lua modules** (`components/lua_modules/`): Lua drivers and higher-level modules for hardware, media, HTTP server, storage, threading, JSON, board manager, and capability calls.
+- **Lua modules** (`components/lua_modules/`): Lua drivers and higher-level modules for hardware, media, HTTP server, storage, threading, JSON, board manager, Agent, IM, search and native service calls.
 - **Board manager** (`application/edge_agent/boards/`): board metadata, peripheral YAML, board setup code, board defaults, optional local components, and optional board FATFS overlays.
 - **FATFS images** (`application/edge_agent/fatfs_image/`): build-time source trees for the read-only SYSTEM image and writable DATA seed image.
 - **HTTP config service** (`application/edge_agent/components/http_server/`): local device configuration server and embedded frontend.
@@ -146,7 +146,7 @@ The firmware uses two logical filesystem roots, configured at boot through `claw
 ## Common File Locations
 
 - App entry point: `application/edge_agent/main/main.c`
-- Capability registration: `components/common/app_claw/app_capabilities.c`
+- Native service configuration: `components/common/app_claw/app_service_config.c`
 - Lua module registration: `components/common/app_claw/app_lua_modules.c`
 - App config schema/storage: `application/edge_agent/components/app_config/`
 - Board definitions: `application/edge_agent/boards/`

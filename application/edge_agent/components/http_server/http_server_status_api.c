@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "http_server_priv.h"
+#include "app_claw.h"
 
 static esp_err_t status_handler(httpd_req_t *req)
 {
@@ -21,6 +22,7 @@ static esp_err_t status_handler(httpd_req_t *req)
     }
 
     http_server_json_add_string(root, "boot_id", ctx->boot_id);
+    cJSON_AddBoolToObject(root, "runtime_ready", app_claw_is_running());
     cJSON_AddBoolToObject(root, "wifi_connected", status.wifi_connected);
     http_server_json_add_string(root, "ip", status.ip);
     http_server_json_add_string(root, "storage_base_path", ctx->storage_base_path);

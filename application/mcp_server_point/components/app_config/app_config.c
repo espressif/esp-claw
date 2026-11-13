@@ -20,7 +20,6 @@ typedef struct {
 #define APP_CONFIG_FIELD(member, nvs_key, default_literal) \
     { nvs_key, default_literal, offsetof(app_config_t, member), sizeof(((app_config_t *)0)->member) }
 
-#define APP_MCP_SERVER_POINT_ENABLED_CAP_GROUPS "cap_lua"
 
 static const app_config_field_t s_fields[] = {
     APP_CONFIG_FIELD(wifi_ssid, "wifi_ssid", APP_WIFI_SSID),
@@ -106,6 +105,8 @@ void app_config_to_claw(const app_config_t *config, app_claw_config_t *out)
     memset(out, 0, sizeof(*out));
 
     (void)config;
-    strlcpy(out->enabled_cap_groups, APP_MCP_SERVER_POINT_ENABLED_CAP_GROUPS,
-            sizeof(out->enabled_cap_groups));
+    strcpy(out->enabled_channels, "none");
+    strcpy(out->scheduler_enabled, "false");
+    strcpy(out->time_sync_enabled, "false");
+    strcpy(out->mcp_server_enabled, "true");
 }

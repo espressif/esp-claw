@@ -1,12 +1,7 @@
 ---
 {
   "name": "ble",
-  "description": "Operate ESP-Claw BLE: initialize BLE, advertise, handle connections, process events, and inspect module state.",
-  "metadata": {
-    "cap_groups": [
-     "cap_lua"
-    ]
-  }
+  "description": "Operate ESP-Claw BLE: initialize BLE, advertise, handle connections, process events, and inspect module state."
 }
 ---
 

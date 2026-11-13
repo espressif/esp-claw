@@ -295,6 +295,13 @@ int main(int argc, char **argv)
     assert(!host_mdns_active());
     assert(mcp_mdns_create(&identity, &discovery) == ESP_OK);
     assert(mcp_mdns_delete(discovery) == ESP_OK);
+    assert(claw_lua_runtime_create(&runtime_config, &runtime) == ESP_OK);
+    assert(lua_module_mcp_server_register(runtime, NULL) == ESP_OK);
+    assert(claw_lua_runtime_start(runtime) == ESP_OK);
+    run(runtime, "local s=require('mcp_server'); for _,f in ipairs({s.start,s.stop,s.register_script}) do "
+                     "local r,e=f({}); assert(r==nil and e.code=='unavailable') end", CLAW_LUA_JOB_DONE);
+    assert(claw_lua_runtime_stop(runtime, 5000) == ESP_OK);
+    assert(claw_lua_runtime_delete(runtime) == ESP_OK);
     free(data);
     free(system);
     free(results);

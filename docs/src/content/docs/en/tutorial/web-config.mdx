@@ -167,13 +167,13 @@ After chatting with ESP-Claw, click “Refresh” or “Refresh All” to refres
 
 <LinkCard href="@lang/reference-project/memory" title="Memory Reference" description="Learn details about long-term memory, Soul, Identity, and User Info" />
 
-## Capabilities Management
+## Service Settings <RestartBadge />
 
-The Capabilities Management page controls whether each ESP-Claw capability is enabled. If disabled, the capability is not loaded.
-By default, all capabilities are enabled. You can enable or disable each capability by checking or unchecking it.
+The Services page separately controls the scheduler, time synchronization and MCP server; save and restart to apply. Channel switches are on the IM page and Lua module switches are on the Lua Modules page.
+Firmware business entry points are fixed to `lua_exec`, `lua_run`, `lua_jobs` and `lua_stop`. Skills provide instructions and scripts without dynamically adding business tools.
 
-To reduce context length, not all capabilities are LLM-visible by default.
-Some capabilities provide Skills. When LLM chooses to activate the corresponding Skill, that capability automatically provides its tools to the LLM.
+Legacy settings remain in NVS and application startup pauses until explicit migration. The settings page stays available; format changes do not erase credentials, sessions or user files.
+When the migration notice appears, migrate settings and DATA files before starting the application.
 
 ## Lua Modules Management <RestartBadge />
 
@@ -195,5 +195,5 @@ After enabling “Admin Mode”, you can manually add Skills, edit automation ru
 
 <Aside type="note">
   - Online file read/write has size limits, depending on `CONFIG_HTTP_MAX_UPLOAD_SIZE` when firmware is built.
-  - After changing automation rules, remember to run `auto reload` in Console (see [Console usage](@lang/reference-project/console-usage)) or restart.
+  - After changing automation rules, remember to run `router --reload` in Console (see [Console usage](@lang/reference-project/console-usage)) or restart.
 </Aside>

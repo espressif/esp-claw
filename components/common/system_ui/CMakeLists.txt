@@ -8,7 +8,6 @@ idf_component_register(
     PRIV_INCLUDE_DIRS
         "src"
     REQUIRES
-        claw_cap
         app_registry
         claw_utils
         display_service

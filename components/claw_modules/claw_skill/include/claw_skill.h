@@ -39,8 +39,6 @@ typedef struct {
     const char               *id;               /**< Unique skill id (the "name" field of SKILL.md) */
     const char               *file;             /**< Document path relative to its root, "<id>/SKILL.md" */
     const char               *summary;          /**< Short description shown in the skills catalog */
-    const char *const        *cap_groups;       /**< Capability groups unlocked while the skill is active */
-    size_t                    cap_group_count;  /**< Number of entries in cap_groups */
     claw_skill_manage_mode_t  manage_mode;      /**< Management mode of the skill */
     const char               *skill_dir;        /**< Absolute directory path that owns the skill payload */
 } claw_skill_catalog_entry_t;
@@ -158,24 +156,6 @@ bool claw_skill_id_is_valid(const char *skill_id);
 esp_err_t claw_skill_load_active_skill_ids(const char *session_id,
                                            char ***out_skill_ids,
                                            size_t *out_skill_count);
-
-/**
- * @brief  Load the capability groups implied by a session's active skills
- *
- * @param[in]   session_id       Session whose capability groups to resolve
- * @param[out]  out_group_ids    Receives a newly allocated array of group ids
- * @param[out]  out_group_count  Receives the number of group ids returned
- *
- * @return
- *         - ESP_OK on success
- *         - ESP_ERR_INVALID_ARG if output pointers are NULL
- *         - other errors while loading the active skills
- *
- * @note  The caller owns *out_group_ids and each string and must free them.
- */
-esp_err_t claw_skill_load_active_cap_groups(const char *session_id,
-                                            char ***out_group_ids,
-                                            size_t *out_group_count);
 
 /**
  * @brief  Mark a skill active for one session

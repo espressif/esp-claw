@@ -1,6 +1,6 @@
 # Documentation Guide
 
-Use this guide when a task changes user-visible behavior, public APIs, supported hardware, built-in Capabilities, Lua modules, setup flows, or examples in the docs site.
+Use this guide when a task changes user-visible behavior, public APIs, supported hardware, native services, Lua modules, setup flows, or examples in the docs site.
 
 Keep this file practical. Prefer short rules, exact paths, and runnable checks over generic writing advice.
 
@@ -13,7 +13,7 @@ Keep this file practical. Prefer short rules, exact paths, and runnable checks o
 ## Documentation Trigger Rules
 
 - After changing core behavior, search the docs for affected concepts and update existing pages so they match the current code.
-- "Core behavior" includes boot/runtime flow, router behavior, memory behavior, session behavior, capability behavior, board support, CLI/setup steps, and Lua-facing APIs.
+- "Core behavior" includes boot/runtime flow, router behavior, memory behavior, session behavior, Lua module behavior, board support, CLI/setup steps, and Lua-facing APIs.
 - Do not leave stale behavior descriptions in place just because the code change was small.
 - If no matching docs exist for a code change, only add new docs when the feature is important for typical users.
 
@@ -30,13 +30,13 @@ Before editing docs, search both code and docs to find the current source of tru
   - `rg -n "<feature-name>" components application/edge_agent`
 - Prefer updating an existing page over creating a new one if the topic already has a natural home.
 
-## Capability Documentation Policy
+## Native Service Documentation Policy
 
-- Capabilities live under `components/claw_capabilities/`.
-- When a core Capability changes and it is already documented, update the existing doc page.
-- When adding a new Capability, do not create a dedicated doc page by default.
-- Create a standalone Capability page only for representative or high-value Capabilities that help users understand a broader pattern, workflow, or integration style.
-- For less central Capabilities, prefer mentioning them in overview/reference pages instead of creating one page per Capability.
+- Native services live under `components/claw_modules/`, with typed bindings under `components/lua_modules/`.
+- When a core native service changes and it is already documented, update the existing doc page.
+- When adding a new native service, do not create a dedicated doc page by default.
+- Create a standalone service page only for representative or high-value services that help users understand a broader pattern, workflow, or integration style.
+- For less central services, prefer mentioning them in overview/reference pages instead of creating one page per service.
 
 ## Lua Module Documentation Policy
 
@@ -72,7 +72,7 @@ Before editing docs, search both code and docs to find the current source of tru
 3. Update the best existing page in `en/`.
 4. Mirror the same change in `zh-cn/` while preserving line-by-line alignment.
 5. If the change adds a `lua_module_*` or `lua_driver_*`, update `reference-cap/lua-modules.mdx` in both languages.
-6. If the change adds a Capability, decide whether it is representative enough to deserve a dedicated page; otherwise update overview/reference docs only.
+6. If the change adds a native service, decide whether it is representative enough to deserve a dedicated page; otherwise update overview/reference docs only.
 7. Run the required validation commands.
 8. If build or alignment checks fail, fix the docs instead of weakening the checks.
 

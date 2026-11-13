@@ -30,6 +30,9 @@ loaded at each call, so subsequent calls observe an atomically replaced script.
   `{status="stopped"}`. An exported MCP job cannot stop its own server (`busy`).
   Closing idle/partial HTTP connections can wait for SDK socket timeouts (2 s).
 
+When the host disables the server, all methods return `nil` with code
+`unavailable`. Changing the service switch requires a restart.
+
 Failures return `nil, {code, message}`; invalid Lua types raise errors. There
 are no VM-owned callbacks or closures to retain. Definitions are in memory;
 use a startup script to restore exports after reboot. Ports and mDNS identity

@@ -3,8 +3,9 @@
   "name": "bdf_font_converter",
   "description": "Convert a Unicode BDF bitmap font in writable storage to the DFN1 format used by the display module.",
   "metadata": {
-    "cap_groups": ["cap_lua"],
-    "peripherals": ["display"]
+    "peripherals": [
+      "display"
+    ]
   }
 }
 ---

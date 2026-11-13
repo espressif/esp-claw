@@ -18,15 +18,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if CONFIG_APP_CLAW_CAP_LUA
-#include "cmd_cap_lua.h"
+#if CONFIG_APP_CLAW_LUA_RUNTIME
+#include "cmd_lua.h"
+#include "app_lua_runtime.h"
 #endif
 #if CONFIG_APP_CLAW_SCHEDULER
 #include "cmd_scheduler.h"
 #include "app_scheduler.h"
 #endif
 #include "claw_agent.h"
-#include "claw_cap.h"
 #include "app_event_router.h"
 #include "app_im_session.h"
 #include "claw_event_router.h"
@@ -38,7 +38,6 @@
 static claw_hw_registry_handle_t s_hw_registry;
 
 static const char *TAG = "app_claw_cli";
-static const size_t CAP_OUTPUT_BUF_SIZE = 8192;
 static const size_t SKILL_OUTPUT_BUF_SIZE = 64 * 1024;
 
 static uint32_t s_current_session_id;
@@ -552,194 +551,6 @@ static int cmd_respond(int argc, char **argv)
     return receive_and_print(s_current_session_id, true) == CLI_TURN_FAILED;
 }
 
-static int cmd_cap_list(int argc, char **argv)
-{
-    claw_cap_list_t list;
-    size_t i;
-
-    (void)argc;
-    (void)argv;
-
-    list = claw_cap_list();
-    if (list.count == 0) {
-        printf("No capabilities registered\n");
-        return 0;
-    }
-
-    for (i = 0; i < list.count; i++) {
-        const claw_cap_descriptor_t *item = &list.items[i];
-
-        printf("%s [%s] %s\n",
-               item->name,
-               item->family ? item->family : "cap",
-               item->description ? item->description : "");
-    }
-
-    return 0;
-}
-
-static int cmd_cap_call(int argc, char **argv)
-{
-    char *output = NULL;
-    char session_id[16] = {0};
-    esp_err_t err;
-    claw_cap_call_context_t ctx = {
-        .caller = CLAW_CAP_CALLER_CONSOLE,
-    };
-
-    if (argc < 3) {
-        printf("Usage: cap_call <name> <json>\n");
-        return 1;
-    }
-
-    if (s_current_session_id != 0) {
-        snprintf(session_id, sizeof(session_id), "%" PRIu32, s_current_session_id);
-        ctx.session_id = session_id;
-    }
-
-    {
-        cJSON *json = cJSON_Parse(argv[2]);
-
-        if (!json) {
-            printf("invalid json\n");
-            return 1;
-        }
-        cJSON_Delete(json);
-    }
-
-    output = calloc(1, CAP_OUTPUT_BUF_SIZE);
-    if (!output) {
-        printf("Out of memory\n");
-        return 1;
-    }
-
-    err = claw_cap_call(argv[1], argv[2], &ctx, output, CAP_OUTPUT_BUF_SIZE);
-    if (err == ESP_OK) {
-        printf("%s\n", output);
-    } else {
-        printf("%s\n", output[0] ? output : esp_err_to_name(err));
-    }
-
-    free(output);
-    return err == ESP_OK ? 0 : 1;
-}
-
-static int cmd_cap_groups(int argc, char **argv)
-{
-    claw_cap_group_list_t list;
-    size_t i;
-
-    (void)argc;
-    (void)argv;
-
-    list = claw_cap_list_groups();
-    if (list.count == 0) {
-        printf("No cap groups loaded\n");
-        return 0;
-    }
-
-    for (i = 0; i < list.count; i++) {
-        const claw_cap_group_info_t *item = &list.items[i];
-
-        printf("%s state=%s descriptors=%u plugin=%s version=%s\n",
-               item->group_id ? item->group_id : "(null)",
-               claw_cap_state_to_string(item->state),
-               (unsigned)item->descriptor_count,
-               item->plugin_name ? item->plugin_name : "-",
-               item->version ? item->version : "-");
-    }
-
-    return 0;
-}
-
-static int cmd_cap_enable(int argc, char **argv)
-{
-    esp_err_t err;
-
-    if (argc != 2) {
-        printf("Usage: cap_enable <group_id>\n");
-        return 1;
-    }
-
-    err = claw_cap_enable_group(argv[1]);
-    if (err != ESP_OK) {
-        printf("cap_enable failed: %s\n", esp_err_to_name(err));
-        return 1;
-    }
-
-    printf("enabled %s\n", argv[1]);
-    return 0;
-}
-
-static int cmd_cap_disable(int argc, char **argv)
-{
-    esp_err_t err;
-
-    if (argc != 2) {
-        printf("Usage: cap_disable <group_id>\n");
-        return 1;
-    }
-
-    err = claw_cap_disable_group(argv[1]);
-    if (err != ESP_OK) {
-        printf("cap_disable failed: %s\n", esp_err_to_name(err));
-        return 1;
-    }
-
-    printf("disabled %s\n", argv[1]);
-    return 0;
-}
-
-static int cmd_cap_unload(int argc, char **argv)
-{
-    esp_err_t err;
-
-    if (argc != 2) {
-        printf("Usage: cap_unload <group_id>\n");
-        return 1;
-    }
-
-    err = claw_cap_unregister_group(argv[1], 10000);
-    if (err != ESP_OK) {
-        printf("cap_unload failed: %s\n", esp_err_to_name(err));
-        return 1;
-    }
-
-    printf("unloaded %s\n", argv[1]);
-    return 0;
-}
-
-static int cmd_cap(int argc, char **argv)
-{
-    if (argc < 2) {
-        printf("Usage: cap <list|call|groups|enable|disable|unload> ...\n");
-        return 1;
-    }
-
-    if (strcmp(argv[1], "list") == 0) {
-        return cmd_cap_list(argc - 1, &argv[1]);
-    }
-    if (strcmp(argv[1], "call") == 0) {
-        return cmd_cap_call(argc - 1, &argv[1]);
-    }
-    if (strcmp(argv[1], "groups") == 0) {
-        return cmd_cap_groups(argc - 1, &argv[1]);
-    }
-    if (strcmp(argv[1], "enable") == 0) {
-        return cmd_cap_enable(argc - 1, &argv[1]);
-    }
-    if (strcmp(argv[1], "disable") == 0) {
-        return cmd_cap_disable(argc - 1, &argv[1]);
-    }
-    if (strcmp(argv[1], "unload") == 0) {
-        return cmd_cap_unload(argc - 1, &argv[1]);
-    }
-
-    printf("Unknown cap subcommand: %s\n", argv[1]);
-    printf("Usage: cap <list|call|groups|enable|disable|unload> ...\n");
-    return 1;
-}
-
 static int cmd_auto_reload(int argc, char **argv)
 {
     esp_err_t err;
@@ -1029,58 +840,16 @@ static int cmd_skill(int argc, char **argv)
     return err == ESP_OK ? 0 : 1;
 }
 
-static void register_cap_cli_commands(void)
+static void register_service_cli_commands(void)
 {
-#if CONFIG_APP_CLAW_CAP_LUA
-    register_cap_lua();
+#if CONFIG_APP_CLAW_LUA_RUNTIME
+    ESP_ERROR_CHECK(register_lua(app_lua_runtime_get()));
 #endif
 #if CONFIG_APP_CLAW_SCHEDULER
-    ESP_ERROR_CHECK(register_scheduler(app_scheduler_get()));
+    if (app_scheduler_get()) ESP_ERROR_CHECK(register_scheduler(app_scheduler_get()));
 #endif
 }
 
-#if CONFIG_APP_CLAW_CAP_FILES
-static int cmd_ls(int argc, char **argv)
-{
-    char session_id[16];
-    snprintf(session_id, sizeof(session_id), "%" PRIu32, s_current_session_id);
-    claw_cap_call_context_t ctx = {
-        .caller = CLAW_CAP_CALLER_CONSOLE,
-        .session_id = s_current_session_id ? session_id : NULL,
-    };
-    cJSON *input = NULL;
-    char *input_json = NULL;
-    char *output = NULL;
-    esp_err_t err;
-
-    if (argc > 2) {
-        printf("Usage: ls [keyword]\n");
-        return 1;
-    }
-
-    input = cJSON_CreateObject();
-    if (!input || (argc == 2 && !cJSON_AddStringToObject(input, "keyword", argv[1]))) {
-        cJSON_Delete(input);
-        printf("Out of memory\n");
-        return 1;
-    }
-    input_json = cJSON_PrintUnformatted(input);
-    cJSON_Delete(input);
-    output = calloc(1, CAP_OUTPUT_BUF_SIZE);
-    if (!input_json || !output) {
-        free(input_json);
-        free(output);
-        printf("Out of memory\n");
-        return 1;
-    }
-
-    err = claw_cap_call("list_dir", input_json, &ctx, output, CAP_OUTPUT_BUF_SIZE);
-    printf("%s\n", output[0] ? output : esp_err_to_name(err));
-    free(input_json);
-    free(output);
-    return err == ESP_OK ? 0 : 1;
-}
-#endif
 
 /* Copy registry state before printing, without holding its lock. */
 static int cmd_hwmap(int argc, char **argv)
@@ -1155,7 +924,7 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
 
     linenoiseSetReadFunction(app_claw_cli_read_blocking);
     esp_console_register_help_command();
-    register_cap_cli_commands();
+    register_service_cli_commands();
 
     {
         esp_console_cmd_t ask_cmd = {
@@ -1193,14 +962,6 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
         ESP_ERROR_CHECK(esp_console_cmd_register(&respond_cmd));
     }
 
-    {
-        esp_console_cmd_t cap_cmd = {
-            .command = "cap",
-            .help = "cap operations: cap <list|call|groups|enable|disable|unload> ...",
-            .func = cmd_cap,
-        };
-        ESP_ERROR_CHECK(esp_console_cmd_register(&cap_cmd));
-    }
 
     {
         esp_console_cmd_t skill_cmd = {
@@ -1229,15 +990,6 @@ esp_err_t app_claw_cli_start(claw_hw_registry_handle_t registry)
         ESP_ERROR_CHECK(esp_console_cmd_register(&hwmap_cmd));
     }
 
-#if CONFIG_APP_CLAW_CAP_FILES
-    {
-        esp_console_cmd_t ls_cmd = {
-            .command = "ls", .help = "List files under DATA and SYSTEM roots",
-            .func = cmd_ls,
-        };
-        ESP_ERROR_CHECK(esp_console_cmd_register(&ls_cmd));
-    }
-#endif
 
     printf("Type 'help', 'skill list', 'auto rules', or 'auto last'\n");
     return esp_console_start_repl(repl);

@@ -167,13 +167,13 @@ ESP-Claw 可以接入 Bocha、Brave 或 Tavily 的搜索 API，并在运行中�
 
 <LinkCard href="@lang/reference-project/memory" title="Memory 参考文档" description="了解长期记忆、「灵魂」、「身份」与「用户信息」的详细信息" />
 
-## Capabilities 管理
+## 服务设置 <RestartBadge />
 
-Capabilities 管理页面用于管理 ESP-Claw 的各项 Capability 是否启用。如禁用，对应的 Capability 将不被加载。
-默认情况下，所有 Capability 均被启用。你可以通过勾选或取消勾选对应的 Capability 来启用或禁用该 Capability。
+服务页面分别控制调度器、时间同步和 MCP 服务端，保存并重启后生效。渠道开关位于 IM 页面，Lua 模块开关位于 Lua 模块页面。
+固件业务入口固定为 `lua_exec`、`lua_run`、`lua_jobs` 和 `lua_stop`。技能提供说明与脚本，不再动态增减业务工具。
 
-为了精简上下文长度，不是所有 Capability 都默认对 LLM 可见。
-某些 Capability 提供了 Skill，当 LLM 选择激活对应的 Skill 时，该 Capability 将自动向 LLM 提供其提供的工具。
+旧版配置会保留在 NVS 中，并暂停应用运行以等待显式迁移。配置页仍可访问；不会因为格式变化清空凭据、会话或用户文件。
+页面显示迁移提示时，应完成配置与 DATA 数据迁移后再启动应用。
 
 ## Lua 模块管理 <RestartBadge />
 
@@ -195,5 +195,5 @@ ESP-Claw 运行时的文件系统结构见 [文件系统布局](@lang/reference-
 
 <Aside type="note">
   - 在线文件读写有大小限制，具体取决于编译固件时的 `CONFIG_HTTP_MAX_UPLOAD_SIZE` 常量。
-  - 修改自动化规则后，记得在 Console 执行 `auto reload`（见 [Console 交互](@lang/reference-project/console-usage)）或重启。
+  - 修改自动化规则后，记得在 Console 执行 `router --reload`（见 [Console 交互](@lang/reference-project/console-usage)）或重启。
 </Aside>

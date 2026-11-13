@@ -1,6 +1,0 @@
-dependencies:
-  espressif/lua:
-    version: "^5.5.1"
-    require: public
-  claw_lua_runtime:
-    path: ../../claw_modules/claw_lua_runtime

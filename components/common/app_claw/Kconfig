@@ -22,9 +22,9 @@ menu "App Claw Config"
         help
             Synchronize the device clock independently of Lua module availability.
 
-    menu "App Claw Capabilities"
+    menu "App Claw Services"
 
-        config APP_CLAW_CAP_EVENT_ROUTER
+        config APP_CLAW_EVENT_ROUTER
             bool "Enable event router subsystem"
             default y
             help
@@ -33,52 +33,51 @@ menu "App Claw Config"
 
         config APP_CLAW_IM_QQ
             bool "Enable native QQ backend"
-            select APP_CLAW_CAP_EVENT_ROUTER
+            select APP_CLAW_EVENT_ROUTER
             default y
             help
                 Run the native QQ service registered with the IM Gateway.
 
         config APP_CLAW_IM_FEISHU
             bool "Enable native Feishu backend"
-            select APP_CLAW_CAP_EVENT_ROUTER
+            select APP_CLAW_EVENT_ROUTER
             default y
             help
                 Run the native Feishu service registered with the IM Gateway.
 
         config APP_CLAW_IM_TG
             bool "Enable native Telegram backend"
-            select APP_CLAW_CAP_EVENT_ROUTER
+            select APP_CLAW_EVENT_ROUTER
             default y
             help
                 Run the native Telegram polling service registered with the IM Gateway.
 
         config APP_CLAW_IM_WECHAT
             bool "Enable native WeChat backend and QR login"
-            select APP_CLAW_CAP_EVENT_ROUTER
+            select APP_CLAW_EVENT_ROUTER
             default y
             help
                 Run the native WeChat polling service and independent QR login owner.
 
         config APP_CLAW_IM_LOCAL
             bool "Enable native local / Web IM backend"
-            select APP_CLAW_CAP_EVENT_ROUTER
+            select APP_CLAW_EVENT_ROUTER
             default y
             help
                 Register the local/Web private backend with the unified IM Gateway.
 
         config APP_CLAW_SCHEDULER
             bool "Enable native scheduler service"
-            select APP_CLAW_CAP_EVENT_ROUTER
+            select APP_CLAW_EVENT_ROUTER
             default y
             help
                 Run the persistent native scheduler independently of Lua module visibility.
 
-        config APP_CLAW_CAP_LUA
-            bool "Enable Lua capability"
+        config APP_CLAW_LUA_RUNTIME
+            bool
             default y
             help
-                Enable the Lua capability and keep app_claw's direct dependency
-                on cap_lua.
+                Build the Lua runtime required by the Agent and native module bindings.
 
         config APP_CLAW_LUA_MODULE_CLI
             bool "Enable bounded Lua CLI module"
@@ -111,28 +110,28 @@ menu "App Claw Config"
             default y
             help
                 Enable the ADC Lua driver and keep app_claw's direct dependency
-                on lua_driver_adc when Lua capability is enabled.
+                on lua_driver_adc when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_DRIVER_GPIO
             bool "Enable GPIO Lua driver"
             default y
             help
                 Enable the GPIO Lua driver and keep app_claw's direct dependency
-                on lua_driver_gpio when Lua capability is enabled.
+                on lua_driver_gpio when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_DRIVER_I2C
             bool "Enable I2C Lua driver"
             default y
             help
                 Enable the I2C Lua driver and keep app_claw's direct dependency
-                on lua_driver_i2c when Lua capability is enabled.
+                on lua_driver_i2c when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_DRIVER_MCPWM
             bool "Enable MCPWM Lua driver"
             default y
             help
                 Enable the MCPWM Lua driver and keep app_claw's direct dependency
-                on lua_driver_mcpwm when Lua capability is enabled.
+                on lua_driver_mcpwm when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_DRIVER_PCNT
             bool "Enable PCNT Lua driver"
@@ -140,7 +139,7 @@ menu "App Claw Config"
             default n
             help
                 Enable the PCNT Lua driver and keep app_claw's direct dependency
-                on lua_driver_pcnt when Lua capability is enabled.
+                on lua_driver_pcnt when the Lua runtime is enabled.
                 Defaults to n on chips without PCNT hardware support.
 
         config APP_CLAW_LUA_DRIVER_RMT
@@ -149,7 +148,7 @@ menu "App Claw Config"
             default n
             help
                 Enable the RMT Lua driver and keep app_claw's direct dependency
-                on lua_driver_rmt when Lua capability is enabled.
+                on lua_driver_rmt when the Lua runtime is enabled.
                 Defaults to n on chips without RMT hardware support.
 
         config APP_CLAW_LUA_DRIVER_TOUCH
@@ -158,7 +157,7 @@ menu "App Claw Config"
             default n
             help
                 Enable the touch Lua driver and keep app_claw's direct dependency
-                on lua_driver_touch when Lua capability is enabled.
+                on lua_driver_touch when the Lua runtime is enabled.
                 Defaults to n on chips without touch sensor hardware support.
 
         config APP_CLAW_LUA_DRIVER_UART
@@ -166,7 +165,7 @@ menu "App Claw Config"
             default y
             help
                 Enable the UART Lua driver and keep app_claw's direct dependency
-                on lua_driver_uart when Lua capability is enabled.
+                on lua_driver_uart when the Lua runtime is enabled.
 
         comment "--- Higher-level modules (lua_module) ---"
 
@@ -176,33 +175,33 @@ menu "App Claw Config"
             default n
             help
                 Enable the audio Lua module and keep app_claw's direct dependency
-                on lua_module_audio when Lua capability is enabled.
+                on lua_module_audio when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_BOARD_MANAGER
             bool "Enable board manager Lua module"
             default y
             help
                 Enable the board manager Lua module and keep app_claw's direct
-                dependency on lua_module_board_manager when Lua capability is enabled.
+                dependency on lua_module_board_manager when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_BUTTON
             bool "Enable button Lua module"
             default y
             help
                 Enable the button Lua module and keep app_claw's direct dependency
-                on lua_module_button when Lua capability is enabled.
+                on lua_module_button when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_BLE
             bool "Enable BLE Lua module"
             default n
-            depends on APP_CLAW_CAP_LUA
+            depends on APP_CLAW_LUA_RUNTIME
             help
                 Enable the generic BLE Lua module.
 
         config APP_CLAW_LUA_MODULE_BLE_HID
             bool "Enable BLE HID Lua module"
             default n
-            depends on APP_CLAW_CAP_LUA
+            depends on APP_CLAW_LUA_RUNTIME
             select BT_NIMBLE_HID_SERVICE
             help
                 Enable the BLE HID Lua module for Consumer Control, Keyboard, Mouse,
@@ -217,28 +216,21 @@ menu "App Claw Config"
             default n
             help
                 Enable the camera Lua module and keep app_claw's direct dependency
-                on lua_module_camera when Lua capability is enabled.
-
-        config APP_CLAW_LUA_MODULE_CAPABILITY
-            bool "Enable capability Lua module"
-            default y
-            help
-                Enable the capability Lua module and keep app_claw's direct
-                dependency on lua_module_call_capability when Lua capability is enabled.
+                on lua_module_camera when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_DELAY
             bool "Enable delay Lua module"
             default y
             help
                 Enable the delay Lua module and keep app_claw's direct dependency
-                on lua_module_delay when Lua capability is enabled.
+                on lua_module_delay when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_DISPLAY
             bool "Enable display Lua module"
             default y
             help
                 Enable the display Lua module and keep app_claw's direct dependency
-                on lua_module_display when Lua capability is enabled.
+                on lua_module_display when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_ENVIRONMENTAL_SENSOR
             bool "Enable environmental sensor Lua module"
@@ -246,14 +238,14 @@ menu "App Claw Config"
             select APP_CLAW_LUA_DRIVER_I2C if LUA_MODULE_ENVIRONMENTAL_SENSOR_BACKEND_BME690
             help
                 Enable the environmental sensor Lua module and keep app_claw's direct
-                dependency on lua_module_environmental_sensor when Lua capability is enabled.
+                dependency on lua_module_environmental_sensor when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_EVENT_PUBLISHER
             bool "Enable event publisher Lua module"
             default y
             help
                 Enable the event publisher Lua module and keep app_claw's direct
-                dependency on lua_module_event_publisher when Lua capability is enabled.
+                dependency on lua_module_event_publisher when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_LLM_INSPECT
             bool "Enable image inspection Lua module"
@@ -274,19 +266,19 @@ menu "App Claw Config"
             default y
             help
                 Enable the HTTP server Lua module and keep app_claw's direct
-                dependency on lua_module_http_server when Lua capability is enabled.
+                dependency on lua_module_http_server when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_JSON
             bool "Enable JSON Lua module"
             default y
             help
                 Enable the JSON Lua module and keep app_claw's direct dependency
-                on lua_module_json when Lua capability is enabled.
+                on lua_module_json when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_MQTT
             bool "Enable MQTT Lua module"
             default y
-            depends on APP_CLAW_CAP_LUA
+            depends on APP_CLAW_LUA_RUNTIME
             help
                 Enable the generic MQTT 3.1.1 Lua client module.
 
@@ -295,14 +287,14 @@ menu "App Claw Config"
             default y
             help
                 Enable the Thread Lua module and keep app_claw's direct
-                dependency on lua_module_thread when Lua capability is enabled.
+                dependency on lua_module_thread when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_FUEL_GAUGE
             bool "Enable Fuel Gauge Lua module"
             default n
             help
                 Enable the Fuel Gauge Lua module and keep app_claw's direct dependency
-                on lua_module_fuel_gauge when Lua capability is enabled.
+                on lua_module_fuel_gauge when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_IMAGE
             bool "Enable image Lua module"
@@ -315,56 +307,56 @@ menu "App Claw Config"
             default n
             help
                 Enable the IMU Lua module and keep app_claw's direct dependency
-                on lua_module_imu when Lua capability is enabled.
+                on lua_module_imu when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_IR
             bool "Enable IR Lua module"
             default n
             help
                 Enable the IR Lua module and keep app_claw's direct dependency
-                on lua_module_ir when Lua capability is enabled.
+                on lua_module_ir when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_KNOB
             bool "Enable knob (rotary encoder) Lua module"
             default n
             help
                 Enable the knob Lua module and keep app_claw's direct dependency
-                on lua_module_knob when Lua capability is enabled.
+                on lua_module_knob when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_LCD
             bool "Enable LCD Lua module"
             default n
             help
                 Enable the LCD Lua module and keep app_claw's direct dependency
-                on lua_module_lcd when Lua capability is enabled.
+                on lua_module_lcd when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_DRIVER_LEDC
             bool "Enable LEDC Lua module"
             default y
             help
                 Enable the LEDC Lua module and keep app_claw's direct dependency
-                on lua_driver_ledc when Lua capability is enabled.
+                on lua_driver_ledc when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_LED_STRIP
             bool "Enable LED strip Lua module"
             default y
             help
                 Enable the LED strip Lua module and keep app_claw's direct dependency
-                on lua_module_led_strip when Lua capability is enabled.
+                on lua_module_led_strip when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_LVGL
             bool "Enable LVGL Lua module"
             default y
             help
                 Enable the LVGL Lua module and keep app_claw's direct dependency
-                on lua_module_lvgl when Lua capability is enabled.
+                on lua_module_lvgl when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_MAGNETOMETER
             bool "Enable magnetometer Lua module"
             default n
             help
                 Enable the magnetometer Lua module and keep app_claw's direct
-                dependency on lua_module_magnetometer when Lua capability is enabled.
+                dependency on lua_module_magnetometer when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_SCI
             bool "Enable DFRobot SCI Lua module"
@@ -380,14 +372,14 @@ menu "App Claw Config"
             default y
             help
                 Enable the storage Lua module and keep app_claw's direct dependency
-                on lua_module_storage when Lua capability is enabled.
+                on lua_module_storage when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_SYSTEM
             bool "Enable system Lua module"
             default y
             help
                 Enable the system Lua module and keep app_claw's direct dependency
-                on lua_module_system when Lua capability is enabled.
+                on lua_module_system when the Lua runtime is enabled.
 
         config APP_CLAW_LUA_MODULE_VISION
             bool "Enable vision Lua modules"

@@ -14,17 +14,7 @@
 static esp_err_t append_catalog(const claw_skill_catalog_entry_t *entry, void *ctx)
 {
     cJSON *item = cJSON_CreateObject();
-    cJSON *groups = cJSON_CreateStringArray(entry->cap_groups, entry->cap_group_count);
-    if (!item || !groups) {
-        cJSON_Delete(item);
-        cJSON_Delete(groups);
-        return ESP_ERR_NO_MEM;
-    }
-    if (!cJSON_AddItemToObject(item, "cap_groups", groups)) {
-        cJSON_Delete(groups);
-        cJSON_Delete(item);
-        return ESP_ERR_NO_MEM;
-    }
+    if (!item) return ESP_ERR_NO_MEM;
     if (!cJSON_AddStringToObject(item, "id", entry->id) ||
         !cJSON_AddStringToObject(item, "file", entry->file) ||
         !cJSON_AddStringToObject(item, "summary", entry->summary) ||

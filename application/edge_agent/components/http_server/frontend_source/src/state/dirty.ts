@@ -9,7 +9,7 @@ export type TabId =
   | 'webreq'
   | 'memory'
   | 'webim'
-  | 'capabilities'
+  | 'services'
   | 'skills'
   | 'files';
 
@@ -21,7 +21,7 @@ const [dirtyTabs, setDirtyTabs] = createSignal<Record<TabId, boolean>>({
   webreq: false,
   memory: false,
   webim: false,
-  capabilities: false,
+  services: false,
   skills: false,
   files: false,
 });

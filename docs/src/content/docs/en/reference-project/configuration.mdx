@@ -26,12 +26,18 @@ For detailed explanations of these fields, see the Web configuration documentati
 
 <LinkCard href="@lang/tutorial/web-config" title="Web Configuration" description="Learn how to modify settings from Web configuration" />
 
+## Native Services and Configuration Format
+
+`enabled_channels` selects `telegram,qq,feishu,wechat`; an empty string enables all and `none` disables all. `scheduler_enabled`, `time_sync_enabled` and `mcp_server_enabled` accept only the strings `true` or `false`; service switches require a restart. `enabled_lua_modules` independently controls module registration.
+
+`runtime_format` identifies the configuration protocol, currently `2`. Fresh installs initialize automatically; existing legacy or corrupt markers are preserved and pause application startup. Migration commits the version marker only after writing all fields, retaining the old selection on failure for retry. Reading settings does not persist defaults.
+
 ## Compile-time Kconfig options
 
 In addition to the runtime-editable NVS settings above, some behaviors are controlled by compile-time **Kconfig** (`menuconfig`) options. They are not editable at runtime and require rebuilding firmware after changes:
 
 - **`APP_CLAW_MEMORY_MODE`**: selects the long-term memory mode.
-  - **Structured (full structured memory, default)**: enables structured memory extraction; LLM-visible groups additionally include `claw_memory`; injects summary-tag catalog instead of full `MEMORY.md`.
+  - **Structured (full structured memory, default)**: enables structured memory extraction; Rust memory tools remain available; injects summary-tag catalog instead of full `MEMORY.md`.
   - **Lightweight**: skips structured extraction and injects `MEMORY.md` text directly into context; suitable for memory- or context-window-constrained scenarios.
 - **`APP_CLAW_ENABLE_EMOTE`**: whether to enable the LCD emote/status display component at boot. Only meaningful on boards with LCD; disabling it saves a small amount of heap memory.
 

@@ -6,7 +6,7 @@
 
 /*
  *   - LVGL events fire on the LVGL task. The trampoline here MUST NOT call
- *     into the Lua state directly: the script lives on a separate cap_lua
+ *     into the Lua state directly: the script lives on a separate Lua runtime
  *     job task, and the Lua VM is single-threaded per state. Instead the
  *     trampoline only enqueues the matching `lua_lvgl_event_sub_t *` onto
  *     `s_lvgl.event_queue_head/tail`.
@@ -406,7 +406,7 @@ static void lua_lvgl_destroy_dead_sub(lua_State *L, lua_lvgl_event_sub_t *sub)
 }
 
 /* Drain events for up to timeout_ms (0 = single non-blocking pass) or until
- * cap_lua signals stop. Returns the number of callbacks invoked. */
+ * Lua runtime signals stop. Returns the number of callbacks invoked. */
 static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms)
 {
     int processed = 0;

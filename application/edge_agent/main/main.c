@@ -480,9 +480,15 @@ void app_main(void)
     }
 
     ESP_ERROR_CHECK(app_claw_set_save_config_callback(main_save_claw_config, NULL));
-    ESP_ERROR_CHECK(app_claw_start(s_claw_config, s_hw_registry));
+    esp_err_t runtime_err = ESP_ERR_INVALID_STATE;
+    if (!strcmp(s_config->runtime_format, APP_CONFIG_RUNTIME_FORMAT))
+        runtime_err = app_claw_start(s_claw_config, s_hw_registry);
+    else
+        ESP_LOGW(TAG, "Runtime paused: configuration/data migration is required; settings remain available");
+    if (runtime_err != ESP_OK)
+        ESP_LOGE(TAG, "Runtime unavailable (%s); retaining configuration/diagnostic server", esp_err_to_name(runtime_err));
 #if CONFIG_APP_CLAW_IM_LOCAL
-    ESP_ERROR_CHECK(http_server_webim_bind_im());
+    if (runtime_err == ESP_OK) ESP_ERROR_CHECK(http_server_webim_bind_im());
 #endif
 
     register_wifi_command();

@@ -1,13 +1,11 @@
 import { batch, createSignal } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import {
-  fetchCapabilities,
   fetchConfigGroups,
   fetchLuaModules,
   fetchStatus,
   saveConfigPatch,
   type AppConfig,
-  type CapabilityItem,
   type ConfigGroup,
   type LuaModuleItem,
   type StatusInfo,
@@ -59,25 +57,15 @@ export function invalidateConfig() {
     setConfigStore(reconcile({}));
     setLoadedGroups(new Set<ConfigGroup>());
     setConfigError(false);
-    setCapabilities([]);
     setLuaModules([]);
     setGeneration((value) => value + 1);
   });
 }
 
-/* ── Capabilities & Lua modules ─────────────────────────────────────── */
+/* ── Lua modules ─────────────────────────────────────── */
 
-const [capabilities, setCapabilities] = createSignal<CapabilityItem[]>([]);
 const [luaModules, setLuaModules] = createSignal<LuaModuleItem[]>([]);
-export const appCapabilities = capabilities;
 export const appLuaModules = luaModules;
-
-export async function reloadCapabilities() {
-  const version = generation();
-  const items = await fetchCapabilities();
-  if (version === generation()) setCapabilities(items);
-  return items;
-}
 
 export async function reloadLuaModules() {
   const version = generation();

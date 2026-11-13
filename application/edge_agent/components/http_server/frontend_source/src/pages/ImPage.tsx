@@ -20,11 +20,13 @@ import { TextInput, SelectInput } from '../components/ui/FormField';
 import { SavePanel } from '../components/ui/SavePanel';
 import { Button } from '../components/ui/Button';
 import { Banner } from '../components/ui/Banner';
+import { Switch } from '../components/ui/Switch';
 import { RestartConfirmModal } from '../components/system/RestartConfirmModal';
 import { WECHAT_DEFAULT_BASE_URL, WECHAT_DEFAULT_CDN_BASE_URL } from '../constants/wechat';
 import { pushToast } from '../state/toast';
 
 type ImForm = {
+  enabled_channels: string;
   wechat_token: string;
   wechat_base_url: string;
   wechat_cdn_base_url: string;
@@ -343,6 +345,7 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
     tab: 'im',
     groups: ['im'],
     toForm: (config: Partial<AppConfig>) => ({
+      enabled_channels: config.enabled_channels ?? '',
       wechat_token: config.wechat_token ?? '',
       wechat_base_url: config.wechat_base_url ?? '',
       wechat_cdn_base_url: config.wechat_cdn_base_url ?? '',
@@ -355,6 +358,7 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
       tg_bot_token: config.tg_bot_token ?? '',
     }),
     fromForm: (form) => ({
+      enabled_channels: form.enabled_channels,
       wechat_token: form.wechat_token,
       wechat_base_url: form.wechat_base_url.trim(),
       wechat_cdn_base_url: form.wechat_cdn_base_url.trim(),
@@ -368,6 +372,15 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
     }),
   });
   const [validationError, setValidationError] = createSignal<string | null>(null);
+  const channels = ['telegram', 'qq', 'feishu', 'wechat'];
+  const enabledChannels = () => new Set(tab.form.enabled_channels.trim() ? tab.form.enabled_channels.split(',').map(x => x.trim()) : channels);
+  const channelEnabled = (channel: string) => enabledChannels().has(channel);
+  const toggleChannel = (channel: string, enabled: boolean) => {
+    const selected = enabledChannels();
+    if (enabled) selected.add(channel); else selected.delete(channel);
+    const values = channels.filter(value => selected.has(value));
+    tab.setForm('enabled_channels', values.length === channels.length ? '' : values.join(',') || 'none');
+  };
   const [confirmOpen, setConfirmOpen] = createSignal(false);
 
   // Fill after loading so repaired URLs remain part of the save patch.
@@ -528,6 +541,7 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
             })
           }
         >
+          <div class="pb-4"><Switch label={t('channelEnabled') as string} checked={channelEnabled('wechat')} onChange={(value) => toggleChannel('wechat', value)} /></div>
           <WechatConfig
             form={tab.form}
             setForm={tab.setForm}
@@ -543,6 +557,7 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
           onToggle={() => toggle('qq')}
           onDelete={() => clearPlatform('qq', ['qq_app_id', 'qq_app_secret'], setField)}
         >
+          <div class="pb-4"><Switch label={t('channelEnabled') as string} checked={channelEnabled('qq')} onChange={(value) => toggleChannel('qq', value)} /></div>
           <div class="grid gap-3 sm:grid-cols-2 pt-2">
             <TextInput
               label={t('qqAppId')}
@@ -574,6 +589,7 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
           onToggle={() => toggle('feishu')}
           onDelete={() => clearPlatform('feishu', ['feishu_app_id', 'feishu_app_secret'], setField)}
         >
+          <div class="pb-4"><Switch label={t('channelEnabled') as string} checked={channelEnabled('feishu')} onChange={(value) => toggleChannel('feishu', value)} /></div>
           <div class="grid gap-3 sm:grid-cols-2 pt-2">
             <TextInput
               label={t('feishuAppId')}
@@ -597,6 +613,7 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
           onToggle={() => toggle('telegram')}
           onDelete={() => clearPlatform('telegram', ['tg_bot_token'], setField)}
         >
+          <div class="pb-4"><Switch label={t('channelEnabled') as string} checked={channelEnabled('telegram')} onChange={(value) => toggleChannel('telegram', value)} /></div>
           <div class="pt-2">
             <TextInput
               full

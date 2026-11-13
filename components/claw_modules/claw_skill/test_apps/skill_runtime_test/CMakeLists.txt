@@ -1,10 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 set(COMPONENTS main)
-set(EXTRA_COMPONENT_DIRS
-    "../../.."
-    "../../../../claw_capabilities/cap_skill_manage"
-    "../../../../common/http_reuse")
+set(EXTRA_COMPONENT_DIRS "../.." "../../../claw_utils")
 
 if(NOT DEFINED IDF_TARGET)
     set(IDF_TARGET "esp32s3" CACHE STRING "ESP-IDF target")

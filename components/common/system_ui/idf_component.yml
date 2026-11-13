@@ -1,7 +1,5 @@
 ## IDF Component Manager Manifest File
 dependencies:
-  claw_cap:
-    path: ../../claw_modules/claw_cap
   app_registry:
     path: ../app_registry
   claw_utils:

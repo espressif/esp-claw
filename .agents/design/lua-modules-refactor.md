@@ -341,14 +341,14 @@ MCP server 的输入描述首先覆盖当前 SDK 已支持的 string properties�
   "actions": [{
     "type": "run_script",
     "input": {
-      "path": "/system/scripts/builtin/im_input.lua",
+      "path": "/system/router_scripts/agent_input.lua",
       "args": {"text": "{{event.text}}"}
     }
   }]
 }
 ```
 
-`im_input.lua` 的拟议内容：
+`agent_input.lua` 的等价展开：
 
 ```lua
 local agent = require("agent")
@@ -362,9 +362,9 @@ if not receipt then error(err.message) end
 return receipt
 ```
 
-模块使用 runtime 内部的真实上下文检查权限和回复目标；上面的 Lua table 只传业务参数。另一条 out_message 规则执行 `im_output.lua`，由 `im.send_message` 发送。启动脚本和 `/session` 脚本采用相同路径。
+模块使用 runtime 内部的真实上下文检查权限和回复目标；上面的 Lua table 只传业务参数。另一条 out_message 规则执行 `im_send.lua`，由 `im.send_message` 发送。启动脚本和 `/session` 脚本采用相同路径。
 
-rule 的 `fail_open` 在异步接受后不能代表后续执行成功；新契约只用于匹配/校验/提交失败。需要“第一个操作失败后执行备用操作”的行为必须写进同一脚本。旧规则迁移必须识别这个语义变化。
+router worker 在有序执行中等待每个 Lua job 的终态，因此 `fail_open` 覆盖校验、提交和脚本执行失败；发布回执仍只代表入队。复杂回退和跨操作结果依赖写进同一脚本，已被下游接受的副作用不会被失败或取消回滚。旧规则迁移必须识别结果链删除这一语义变化。
 
 ## 7 应用启动 关闭和配置
 
@@ -634,14 +634,18 @@ idf.py build
 - 第三十四批应用迁移：新增 router Lua module，event_publisher 收敛为 publish(envelope) 并返回事件 ID；应用桥构造原生可信上下文，默认规则转为 SYSTEM 下的 agent_input／im_session_command／im_send 脚本，删除 last.* 跨动作结果链。旧 Console 自动化命令调用对象，规则读取取消固定 2/4 KiB 缓冲。受影响的规则文档／schema 和中英文指南已更新。
 - 第三十四批验证：真实 Lua/runtime/router/bindings 的 ASan/UBSan 通过，覆盖在途快照与锁外 CRUD、队列满／作用域取消／purge／超时排空、FAT rename 失败回滚与坏文件保留、模板类型／未知引用／前缀边界／大 ID／限额、Lua 业务失败及 fail_open。Agent 应用桥、scheduler、IM bindings、Lua IM、事件 clone 回归通过；全 IM/MCP S3 固件、独立 router smoke 固件、文档构建／中英文行对齐通过。未烧录、未连接真实 LLM／IM。既有 DATA 旧规则／旧配置的离线迁移，以及其余 C capability 适配删除继续在下一批完成。
 
+- 第三十五批（P6 的旧注册层删除）：删除剩余 cap_agent／cap_lua、整个 claw_cap 与 call_capability 组件，以及应用 capability 注册、HTTP capability 列表、旧 cap／ls 控制台命令、Skill cap_groups 字段。模块由应用直接注册，Lua 控制台直接使用原生 runtime；Kconfig 更名为 LUA_RUNTIME／EVENT_ROUTER，Rust 核心不再经旧适配。
+- 第三十五批配置与界面：渠道 CSV 与 scheduler／time_sync／MCP server 开关独立于 Lua 模块选择，删除 LLM 可见组界面；禁用 MCP server 后 Lua 方法返回 unavailable。配置格式 2 只在全字段保存成功后提交；初始化保留旧／异常标记和凭据，不再 erase_all，读取不写默认值。旧配置暂停应用启动，Web 配置与 runtime_ready 状态仍可用。配置更新改为独立串行锁，网络等待不持读配置锁，并把大配置快照移至堆。
+- 第三十五批验证：设置与服务选择的 ASan/UBSan 覆盖旧／损坏版本保留、部分保存失败、格式最后写入、非法字段无副作用；控制台测试验证 48 KiB 输出、先打印接入收据、精确 u64 日志序号、非法参数不执行。真实 MCP SDK/runtime 的主机回归及禁用服务测试通过；独立 Skill 测试固件和全 IM/MCP S3 固件编译通过；前端 build/typecheck、文档 build／双语对齐通过。未烧录；离线数据迁移、应用整体启动回滚／关闭以及旧 Agent CLI 直连路径继续在后续批次处理。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：
 
-- [capability 注册/生命周期/上下文](../../components/claw_modules/claw_cap/include/claw_cap.h)
+- [Lua runtime 生命周期和上下文](../../components/claw_modules/claw_lua_runtime/include/claw_lua_runtime.h)
 - [应用启动顺序](../../components/common/app_claw/app_claw.c)
-- [capability 注册和配置](../../components/common/app_claw/app_capabilities.c)
-- [Lua 执行和工具定义](../../components/claw_capabilities/cap_lua/src/cap_lua.c)
+- [Lua 模块注册和配置](../../components/common/app_claw/app_lua_modules.c)
+- [原生 Lua 控制台](../../components/common/app_claw/cmd_lua.c)
 - [JSON 值转换](../../components/lua_modules/lua_module_json/src/lua_module_json.c)
 - [thread 的跨 VM 输出桥](../../components/lua_modules/lua_module_thread/src/thread_job.c)
 - [thread 同步对象和限额](../../components/lua_modules/lua_module_thread/src/thread_sync.c)
@@ -649,7 +653,7 @@ idf.py build
 - [Agent C 会话接口](../../agent-framework/crates/claw-cabi/include/claw_agent.h)
 - [Agent 原生会话服务](../../components/claw_modules/claw_agent_service/README.md)
 - [Agent Lua 接口](../../components/lua_modules/lua_module_agent/README.md)
-- [IM session 反向 RPC](../../components/claw_modules/claw_im_session/src/claw_im_session.c)
+- [IM session 原生状态服务](../../components/claw_modules/claw_im_session/src/claw_im_session.c)
 - [Router 规则/动作结构](../../components/claw_modules/claw_event_router/include/claw_event_router.h)
 - [Lua module 规范](../spec/lua-module-spec.md)
 - [文档迁移要求](../docs.md)

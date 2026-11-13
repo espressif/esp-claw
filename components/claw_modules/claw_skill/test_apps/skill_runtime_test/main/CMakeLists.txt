@@ -4,8 +4,6 @@ idf_component_register(
     INCLUDE_DIRS
         "."
     PRIV_REQUIRES
-        cap_skill_manage
-        claw_cap
         claw_skill
         fatfs
         unity

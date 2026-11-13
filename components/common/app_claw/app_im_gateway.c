@@ -1,11 +1,10 @@
 // Application-owned IM gateway, plus the temporary old-router tool adapter.
 #include "app_im_gateway.h"
+#include "app_service_config.h"
 #include <stdio.h>
 #include <ctype.h>
 #include "esp_timer.h"
 #include <string.h>
-#include "cJSON.h"
-#include "claw_cap.h"
 #include "sdkconfig.h"
 #if CONFIG_APP_CLAW_IM_TG
 #include "claw_im_tg.h"
@@ -73,31 +72,6 @@ esp_err_t app_im_gateway_create(claw_im_gateway_inbound_handler_fn inbound, void
 #endif
     return ESP_OK;
 }
-#if CONFIG_APP_CLAW_IM_TG || CONFIG_APP_CLAW_IM_QQ || CONFIG_APP_CLAW_IM_FEISHU || CONFIG_APP_CLAW_IM_WECHAT
-// Temporary persisted whitelist reader; removed by the offline service-config migration.
-static bool legacy_backend_enabled(const char *list, const char *id)
-{
-    const char *p = list;
-    while (*p && isspace((unsigned char)*p))
-        ++p;
-    if (!*p)
-        return true;
-    while (*p) {
-        const char *end = strchr(p, ',');
-        if (!end)
-            end = p + strlen(p);
-        const char *last = end;
-        while (last > p && isspace((unsigned char)last[-1]))
-            --last;
-        while (p < last && isspace((unsigned char)*p))
-            ++p;
-        if ((size_t)(last - p) == strlen(id) && !memcmp(p, id, last - p))
-            return true;
-        p = *end ? end + 1 : end;
-    }
-    return false;
-}
-#endif
 #if CONFIG_APP_CLAW_IM_TG
 static esp_err_t configure_tg(const app_claw_config_t *config, const char *root)
 {
@@ -114,7 +88,7 @@ static esp_err_t configure_tg(const app_claw_config_t *config, const char *root)
         if (err == ESP_OK)
             err = claw_im_tg_set_token(s_tg, config->tg_bot_token);
     }
-    if (err == ESP_OK && config->tg_bot_token[0] && legacy_backend_enabled(config->enabled_cap_groups, "cap_im_tg"))
+    if (err == ESP_OK && config->tg_bot_token[0] && app_channel_enabled(config->enabled_channels, "telegram"))
         err = claw_im_tg_start(s_tg);
     return err;
 }
@@ -144,7 +118,7 @@ static esp_err_t configure_qq(const app_claw_config_t *config, const char *root)
             err = claw_im_qq_set_credentials(s_qq, config->qq_app_id, config->qq_app_secret, type);
     }
     if (err == ESP_OK && config->qq_app_id[0] && config->qq_app_secret[0] &&
-        legacy_backend_enabled(config->enabled_cap_groups, "cap_im_qq"))
+        app_channel_enabled(config->enabled_channels, "qq"))
         err = claw_im_qq_start(s_qq);
     return err;
 }
@@ -167,7 +141,7 @@ static esp_err_t configure_feishu(const app_claw_config_t *config, const char *r
             err = claw_im_feishu_set_credentials(s_feishu, config->feishu_app_id, config->feishu_app_secret);
     }
     if (err == ESP_OK && config->feishu_app_id[0] && config->feishu_app_secret[0] &&
-        legacy_backend_enabled(config->enabled_cap_groups, "cap_im_feishu"))
+        app_channel_enabled(config->enabled_channels, "feishu"))
         err = claw_im_feishu_start(s_feishu);
     return err;
 }
@@ -191,7 +165,7 @@ static esp_err_t configure_wechat(const app_claw_config_t *config, const char *r
         if (err == ESP_OK)
             err = claw_im_wechat_set_client(s_wechat, &client);
     }
-    if (err == ESP_OK && config->wechat_token[0] && legacy_backend_enabled(config->enabled_cap_groups, "cap_im_wechat"))
+    if (err == ESP_OK && config->wechat_token[0] && app_channel_enabled(config->enabled_channels, "wechat"))
         err = claw_im_wechat_start(s_wechat);
     return err;
 }
@@ -295,166 +269,4 @@ esp_err_t app_im_gateway_delete(void)
     if (err == ESP_OK)
         s_gateway = NULL;
     return err;
-}
-
-static const char *claw_im_gateway_json_string(cJSON *root, const char *key)
-{
-    cJSON *item = cJSON_GetObjectItem(root, key);
-
-    return cJSON_IsString(item) && item->valuestring && item->valuestring[0] ? item->valuestring : NULL;
-}
-
-static const char *claw_im_gateway_resolve_channel(cJSON *root, const claw_cap_call_context_t *ctx)
-{
-    const char *value;
-
-    if (ctx && ctx->target_channel && ctx->target_channel[0]) {
-        return ctx->target_channel;
-    }
-    value = claw_im_gateway_json_string(root, "channel");
-    if (value) {
-        return value;
-    }
-    return ctx && ctx->channel && ctx->channel[0] ? ctx->channel : NULL;
-}
-
-static const char *claw_im_gateway_resolve_chat_id(cJSON *root, const claw_cap_call_context_t *ctx)
-{
-    const char *value;
-
-    if (ctx && ctx->target_chat_id && ctx->target_chat_id[0]) {
-        return ctx->target_chat_id;
-    }
-    value = claw_im_gateway_json_string(root, "chat_id");
-    if (value) {
-        return value;
-    }
-    return ctx && ctx->chat_id && ctx->chat_id[0] ? ctx->chat_id : NULL;
-}
-
-static esp_err_t claw_im_gateway_send_message_execute(const char *input_json, const claw_cap_call_context_t *ctx,
-                                                      char *output, size_t output_size)
-{
-    cJSON *root = cJSON_Parse(input_json ? input_json : "{}");
-    claw_im_gateway_message_t message = {0};
-    esp_err_t err;
-
-    if (!cJSON_IsObject(root)) {
-        cJSON_Delete(root);
-        snprintf(output, output_size, "{\"ok\":false,\"error\":\"invalid json\"}");
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    message.channel = claw_im_gateway_resolve_channel(root, ctx);
-    message.chat_id = claw_im_gateway_resolve_chat_id(root, ctx);
-    message.message = claw_im_gateway_json_string(root, "message");
-    message.message_id = claw_im_gateway_json_string(root, "message_id");
-    message.event_type = claw_im_gateway_json_string(root, "event_type");
-    message.link_url = claw_im_gateway_json_string(root, "link_url");
-    message.link_label = claw_im_gateway_json_string(root, "link_label");
-
-    err = claw_im_gateway_send_message(s_gateway, &message);
-    if (err == ESP_OK) {
-        snprintf(output, output_size, "{\"ok\":true}");
-    } else {
-        snprintf(output, output_size, "{\"ok\":false,\"error\":\"%s\"}", esp_err_to_name(err));
-    }
-    cJSON_Delete(root);
-    return err;
-}
-
-static esp_err_t claw_im_gateway_send_media_execute(const char *input_json, const claw_cap_call_context_t *ctx,
-                                                    char *output, size_t output_size, bool image)
-{
-    cJSON *root = cJSON_Parse(input_json ? input_json : "{}");
-    claw_im_gateway_media_t media = {0};
-    esp_err_t err;
-
-    if (!cJSON_IsObject(root)) {
-        cJSON_Delete(root);
-        snprintf(output, output_size, "{\"ok\":false,\"error\":\"invalid json\"}");
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    media.channel = claw_im_gateway_resolve_channel(root, ctx);
-    media.chat_id = claw_im_gateway_resolve_chat_id(root, ctx);
-    media.path = claw_im_gateway_json_string(root, "path");
-    media.caption = claw_im_gateway_json_string(root, "caption");
-
-    err = image ? claw_im_gateway_send_image(s_gateway, &media) : claw_im_gateway_send_file(s_gateway, &media);
-    if (err == ESP_OK) {
-        snprintf(output, output_size, "{\"ok\":true}");
-    } else {
-        snprintf(output, output_size, "{\"ok\":false,\"error\":\"%s\"}", esp_err_to_name(err));
-    }
-    cJSON_Delete(root);
-    return err;
-}
-
-static esp_err_t claw_im_gateway_send_image_execute(const char *input_json, const claw_cap_call_context_t *ctx,
-                                                    char *output, size_t output_size)
-{
-    return claw_im_gateway_send_media_execute(input_json, ctx, output, output_size, true);
-}
-
-static esp_err_t claw_im_gateway_send_file_execute(const char *input_json, const claw_cap_call_context_t *ctx,
-                                                   char *output, size_t output_size)
-{
-    return claw_im_gateway_send_media_execute(input_json, ctx, output, output_size, false);
-}
-
-static const claw_cap_descriptor_t s_im_gateway_descriptors[] = {
-    {
-        .id = "send_message",
-        .name = "send_message",
-        .family = "im",
-        .description = "Send a text message through the IM Gateway selected by channel and chat_id.",
-        .kind = CLAW_CAP_KIND_CALLABLE,
-        .cap_flags = CLAW_CAP_FLAG_CALLABLE_BY_LLM,
-        .input_schema_json = "{\"type\":\"object\",\"properties\":{\"channel\":{\"type\":\"string\"},\"chat_id\":{"
-                             "\"type\":\"string\"},\"message\":{\"type\":\"string\"},\"message_id\":{\"type\":"
-                             "\"string\"},\"event_type\":{\"type\":\"string\"},\"link_url\":{\"type\":\"string\"},"
-                             "\"link_label\":{\"type\":\"string\"}},\"required\":[\"message\"]}",
-        .execute = claw_im_gateway_send_message_execute,
-    },
-    {
-        .id = "send_image",
-        .name = "send_image",
-        .family = "im",
-        .description = "Send a local image through the IM Gateway selected by channel and chat_id.",
-        .kind = CLAW_CAP_KIND_CALLABLE,
-        .cap_flags = CLAW_CAP_FLAG_CALLABLE_BY_LLM,
-        .input_schema_json =
-            "{\"type\":\"object\",\"properties\":{\"channel\":{\"type\":\"string\"},\"chat_id\":{\"type\":\"string\"},"
-            "\"path\":{\"type\":\"string\"},\"caption\":{\"type\":\"string\"}},\"required\":[\"path\"]}",
-        .execute = claw_im_gateway_send_image_execute,
-    },
-    {
-        .id = "send_file",
-        .name = "send_file",
-        .family = "im",
-        .description = "Send a local file through the IM Gateway selected by channel and chat_id.",
-        .kind = CLAW_CAP_KIND_CALLABLE,
-        .cap_flags = CLAW_CAP_FLAG_CALLABLE_BY_LLM,
-        .input_schema_json =
-            "{\"type\":\"object\",\"properties\":{\"channel\":{\"type\":\"string\"},\"chat_id\":{\"type\":\"string\"},"
-            "\"path\":{\"type\":\"string\"},\"caption\":{\"type\":\"string\"}},\"required\":[\"path\"]}",
-        .execute = claw_im_gateway_send_file_execute,
-    },
-};
-
-static const claw_cap_group_t s_im_gateway_group = {
-    .group_id = "cap_im_gateway",
-    .descriptors = s_im_gateway_descriptors,
-    .descriptor_count = sizeof(s_im_gateway_descriptors) / sizeof(s_im_gateway_descriptors[0]),
-};
-
-esp_err_t app_im_gateway_register_legacy_tools(void)
-{
-    if (!s_gateway)
-        return ESP_ERR_INVALID_STATE;
-    if (claw_cap_group_exists(s_im_gateway_group.group_id)) {
-        return ESP_OK;
-    }
-    return claw_cap_register_group(&s_im_gateway_group);
 }

@@ -63,7 +63,6 @@ bool http_server_build_child_relative_path(const char *base_path,
                                            size_t out_path_size);
 
 esp_err_t http_server_register_assets_routes(httpd_handle_t server);
-esp_err_t http_server_register_capabilities_routes(httpd_handle_t server);
 esp_err_t http_server_register_lua_modules_routes(httpd_handle_t server);
 esp_err_t http_server_register_config_routes(httpd_handle_t server);
 esp_err_t http_server_register_status_routes(httpd_handle_t server);

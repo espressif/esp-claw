@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show, type Component } from 'solid-js';
 import { t, tf } from '../i18n';
 import type { AppConfig, LuaModuleItem } from '../api/client';
-import { appCapabilities, appConfig, appLuaModules } from '../state/config';
+import { appLuaModules } from '../state/config';
 import { createConfigTab } from '../state/configTab';
 import { TabShell } from '../components/layout/TabShell';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -36,22 +36,10 @@ function serializeModules(selected: string[], items: LuaModuleItem[]): string {
   return Array.from(set).join(',');
 }
 
-function isCapLuaEnabled(): boolean {
-  const raw = (appConfig().enabled_cap_groups || '').trim();
-  if (!raw) {
-    return appCapabilities().some((item) => item.group_id === 'cap_lua');
-  }
-  if (raw === SENTINEL_NONE || raw === 'none') return false;
-  return raw
-    .split(',')
-    .map((token) => token.trim())
-    .includes('cap_lua');
-}
-
 export const SkillsPage: Component<{ onRestartRequest: () => void }> = (props) => {
   const tab = createConfigTab<SkillForm>({
     tab: 'skills',
-    groups: ['skills', 'capabilities'],
+    groups: ['skills'],
     toForm: (config: Partial<AppConfig>) => ({
       enabled: parseModules(config.enabled_lua_modules ?? '', appLuaModules(), true),
     }),
@@ -117,9 +105,6 @@ export const SkillsPage: Component<{ onRestartRequest: () => void }> = (props) =
         description={t('luaModulesDescription') as string}
       />
       <div class="px-5 py-4 flex flex-col gap-3 border-b border-[var(--color-border-subtle)]">
-        <Show when={!isCapLuaEnabled()}>
-          <Banner kind="info" message={t('luaModulesCapabilityRequired') as string} />
-        </Show>
         <div class="flex flex-wrap gap-2 items-center">
           <input
             type="search"
@@ -128,10 +113,10 @@ export const SkillsPage: Component<{ onRestartRequest: () => void }> = (props) =
             value={search()}
             onInput={(event) => setSearch(event.currentTarget.value)}
           />
-          <Button size="sm" variant="secondary" onClick={selectAll} disabled={!isCapLuaEnabled()}>
+          <Button size="sm" variant="secondary" onClick={selectAll}>
             {t('luaModulesSelectAll')}
           </Button>
-          <Button size="sm" variant="secondary" onClick={clearAll} disabled={!isCapLuaEnabled()}>
+          <Button size="sm" variant="secondary" onClick={clearAll}>
             {t('luaModulesClearAll')}
           </Button>
         </div>
@@ -149,7 +134,7 @@ export const SkillsPage: Component<{ onRestartRequest: () => void }> = (props) =
           columns={[
             { label: t('luaModulesNameCol') as string },
             { label: t('idCol') as string },
-            { label: t('capabilityEnabled') as string, class: 'w-24 text-center' },
+            { label: t('moduleEnabled') as string, class: 'w-24 text-center' },
           ]}
         >
           <For each={filtered()}>
@@ -166,7 +151,7 @@ export const SkillsPage: Component<{ onRestartRequest: () => void }> = (props) =
                 <td class="px-4 py-2.5 text-center">
                   <Switch
                     checked={enabledSet().has(item.module_id)}
-                    disabled={!isCapLuaEnabled()}
+
                     onChange={(checked) => toggle(item.module_id, checked)}
                   />
                 </td>

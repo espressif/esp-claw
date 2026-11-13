@@ -50,9 +50,9 @@ int luaopen_qrcode_detect(lua_State *L);
 #endif
 
 /**
- * @brief Register all vision Lua modules with cap_lua.
+ * @brief Register all vision Lua modules with Lua runtime.
  *
- * @return ESP_OK on success, or an ESP error code from cap_lua
+ * @return ESP_OK on success, or an ESP error code from Lua runtime
  */
 esp_err_t lua_module_vision_register(claw_lua_runtime_handle_t runtime);
 

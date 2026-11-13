@@ -60,7 +60,7 @@ after running `idf.py gen-bmgr-config`.
 |------|---------|
 | Flash/Partition | Defaults to `partitions_16MB.csv`; flash size is taken from board defaults (for `esp_Ditto`: `CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y`) |
 | App Claw CLI | **off** (`CONFIG_APP_CLAW_ENABLE_CLI=n`) |
-| Enabled caps | **`CONFIG_APP_CLAW_CAP_LUA=y`**, **`CONFIG_APP_CLAW_CAP_MCP_SERVER=y`** |
+| Enabled caps | **`CONFIG_APP_CLAW_LUA_RUNTIME=y`**, **`CONFIG_APP_CLAW_CAP_MCP_SERVER=y`** |
 | Off caps | memory, event router, claw_core (`CORE=n`), agent_mgr, IM, scheduler, files, skill_mgr, session_mgr, router_mgr, time, system, web_search, llm_inspect, mcp_client |
 | Lua | `CONFIG_APP_CLAW_LUA_MODULE_BLE_HID=n` (no BT stack); `CONFIG_APP_CLAW_LUA_MODULE_EVENT_PUBLISHER=n` (no event router) |
 | Network/RTOS | `CONFIG_FREERTOS_HZ=1000`, `CONFIG_LWIP_MAX_SOCKETS=20`, `CONFIG_LWIP_LOCAL_HOSTNAME="esp-claw"` |

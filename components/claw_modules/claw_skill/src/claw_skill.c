@@ -45,8 +45,6 @@ typedef struct {
     char *file;
     char *summary;
     char *skill_dir;
-    char **cap_groups;
-    size_t cap_group_count;
     claw_skill_manage_mode_t manage_mode;
     const char *root_dir;  /* points into claw_skill_state_t.roots; the partition this skill lives in */
 } claw_skill_registry_entry_t;
@@ -213,7 +211,6 @@ static void free_registry_entry(claw_skill_registry_entry_t *entry)
     free(entry->file);
     free(entry->summary);
     free(entry->skill_dir);
-    free_string_array(entry->cap_groups, entry->cap_group_count);
     memset(entry, 0, sizeof(*entry));
 }
 
@@ -544,57 +541,7 @@ static esp_err_t json_dup_required_string(cJSON *object, const char *key, char *
     return *out_value ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
-static esp_err_t json_dup_optional_unique_string_array(cJSON *object,
-                                                       const char *key,
-                                                       char ***out_items,
-                                                       size_t *out_count)
-{
-    cJSON *array = NULL;
-    char **items = NULL;
-    size_t count = 0;
-    int index;
 
-    if (!object || !key || !out_items || !out_count) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    *out_items = NULL;
-    *out_count = 0;
-
-    array = cJSON_GetObjectItemCaseSensitive(object, key);
-    if (!array) {
-        return ESP_OK;
-    }
-    if (!cJSON_IsArray(array)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    for (index = 0; index < cJSON_GetArraySize(array); index++) {
-        cJSON *item = cJSON_GetArrayItem(array, index);
-        esp_err_t err;
-
-        if (!cJSON_IsString(item) || !item->valuestring || !item->valuestring[0]) {
-            free_string_array(items, count);
-            return ESP_ERR_INVALID_ARG;
-        }
-        if (string_array_contains((const char *const *)items, count, item->valuestring)) {
-            free_string_array(items, count);
-            return ESP_ERR_INVALID_ARG;
-        }
-
-        err = push_unique_string(&items, &count, item->valuestring);
-        if (err != ESP_OK) {
-            free_string_array(items, count);
-            return err;
-        }
-    }
-
-    *out_items = items;
-    *out_count = count;
-    return ESP_OK;
-}
-
-/* Caller must hold registry_lock. */
 static const claw_skill_registry_entry_t *claw_skill_find_entry_locked(const char *skill_id)
 {
     size_t i;
@@ -757,8 +704,9 @@ static esp_err_t parse_skill_document_metadata(const char *filename, const char 
     if (err == ESP_OK) {
         err = json_dup_required_string(root, "description", &entry->summary);
     }
-    if (err == ESP_OK && metadata) {
-        err = json_dup_optional_unique_string_array(metadata, "cap_groups", &entry->cap_groups, &entry->cap_group_count);
+    if (err == ESP_OK && metadata && cJSON_GetObjectItemCaseSensitive(metadata, "cap_groups")) {
+        ESP_LOGW(TAG, "Legacy skill permissions require offline migration: %s", filename);
+        err = ESP_ERR_NOT_SUPPORTED;
     }
     if (err != ESP_OK && err != ESP_ERR_NO_MEM) {
         ESP_LOGW(TAG, "invalid metadata fields: %s", filename);
@@ -771,7 +719,6 @@ static esp_err_t parse_skill_document_metadata(const char *filename, const char 
 static esp_err_t validate_registry_entry(claw_skill_registry_entry_t *entry)
 {
     char expected_file[CLAW_SKILL_MAX_PATH] = {0};
-    size_t i;
 
     if (!entry || !entry->id || !entry->file || !entry->summary) {
         ESP_LOGW(TAG, "skill metadata has missing fields");
@@ -792,12 +739,6 @@ static esp_err_t validate_registry_entry(claw_skill_registry_entry_t *entry)
     if (strcasecmp(entry->file, expected_file) != 0) {
         ESP_LOGW(TAG, "skill path must be %s, got %s", expected_file, entry->file);
         return ESP_ERR_INVALID_ARG;
-    }
-    for (i = 0; i < entry->cap_group_count; i++) {
-        if (!entry->cap_groups[i] || !entry->cap_groups[i][0]) {
-            ESP_LOGW(TAG, "invalid skill cap_group: id=%s idx=%u", entry->id ? entry->id : "(null)", (unsigned)i);
-            return ESP_ERR_INVALID_ARG;
-        }
     }
     if (entry->manage_mode != CLAW_SKILL_MANAGE_MODE_READONLY && entry->manage_mode != CLAW_SKILL_MANAGE_MODE_RUNTIME) {
         ESP_LOGW(TAG, "invalid skill mode: %s", entry->id ? entry->id : "(null)");
@@ -1653,8 +1594,6 @@ static void fill_catalog_entry_view(const claw_skill_registry_entry_t *entry, cl
     out_entry->id = entry->id;
     out_entry->file = entry->file;
     out_entry->summary = entry->summary;
-    out_entry->cap_groups = (const char *const *)entry->cap_groups;
-    out_entry->cap_group_count = entry->cap_group_count;
     out_entry->manage_mode = entry->manage_mode;
     out_entry->skill_dir = entry->skill_dir;
 }
@@ -1709,58 +1648,6 @@ esp_err_t claw_skill_load_active_skill_ids(const char *session_id,
     return err;
 }
 
-esp_err_t claw_skill_load_active_cap_groups(const char *session_id,
-                                            char ***out_group_ids,
-                                            size_t *out_group_count)
-{
-    char **active_skill_ids = NULL;
-    size_t active_skill_count = 0;
-    char **group_ids = NULL;
-    size_t group_count = 0;
-    esp_err_t err;
-    size_t i;
-    size_t j;
-
-    if (!out_group_ids || !out_group_count) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    *out_group_ids = NULL;
-    *out_group_count = 0;
-
-    err = claw_skill_load_active_skill_ids(session_id, &active_skill_ids, &active_skill_count);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    if (xSemaphoreTake(s_skill->registry_lock, pdMS_TO_TICKS(5000)) != pdTRUE) {
-        free_string_array(active_skill_ids, active_skill_count);
-        return ESP_ERR_TIMEOUT;
-    }
-    for (i = 0; i < active_skill_count; i++) {
-        const claw_skill_registry_entry_t *entry = claw_skill_find_entry_locked(active_skill_ids[i]);
-
-        if (!entry) {
-            continue;
-        }
-
-        for (j = 0; j < entry->cap_group_count; j++) {
-            err = push_unique_string(&group_ids, &group_count, entry->cap_groups[j]);
-            if (err != ESP_OK) {
-                xSemaphoreGive(s_skill->registry_lock);
-                free_string_array(active_skill_ids, active_skill_count);
-                free_string_array(group_ids, group_count);
-                return err;
-            }
-        }
-    }
-    xSemaphoreGive(s_skill->registry_lock);
-
-    free_string_array(active_skill_ids, active_skill_count);
-    *out_group_ids = group_ids;
-    *out_group_count = group_count;
-    return ESP_OK;
-}
 
 esp_err_t claw_skill_activate_for_session(const char *session_id, const char *skill_id, char *document, size_t document_size)
 {

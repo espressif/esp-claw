@@ -1,13 +1,7 @@
 ---
 {
   "name": "lua_package_authoring",
-  "description": "Author or update Lua scripts bundled in an explicitly requested runtime Skill or launcher App; use with the owning creator, not for running existing packages or adding native firmware capabilities.",
-  "metadata": {
-    "cap_groups": [
-      "cap_files",
-      "cap_lua"
-    ]
-  }
+  "description": "Author or update Lua scripts bundled in an explicitly requested runtime Skill or launcher App; use with the owning creator, not for running existing packages or adding native firmware capabilities."
 }
 ---
 

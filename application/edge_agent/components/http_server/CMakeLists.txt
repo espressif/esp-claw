@@ -15,7 +15,6 @@ endif()
 set(http_server_srcs
     "http_server_core.c"
     "http_server_assets.c"
-    "http_server_capabilities_api.c"
     "http_server_config_api.c"
     "http_server_lua_modules_api.c"
     "http_server_status_api.c"

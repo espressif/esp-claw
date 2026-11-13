@@ -25,7 +25,7 @@ const IconLlm: Component = () => <Bot class={iconClass} />;
 const IconIm: Component = () => <MessageSquareCode class={iconClass} />;
 const IconSearch: Component = () => <Search class={iconClass} />;
 const IconMemory: Component = () => <DatabaseZap class={iconClass} />;
-const IconCaps: Component = () => <Blocks class={iconClass} />;
+const IconServices: Component = () => <Blocks class={iconClass} />;
 const IconSkills: Component = () => <SquareFunction class={iconClass} />;
 const IconFiles: Component = () => <Folder class={iconClass} />;
 const IconWebIm: Component = () => <MessagesSquare class={iconClass} />;
@@ -40,7 +40,7 @@ export type LeafNode = {
     | 'navIm'
     | 'navWebReq'
     | 'navMemory'
-    | 'navCapabilities'
+    | 'navServices'
     | 'navLuaModules'
     | 'navFiles'
     | 'navWebIm';
@@ -71,7 +71,7 @@ export const NAV_TREE: NavNode[] = [
   },
   { kind: 'leaf', id: 'memory', labelKey: 'navMemory', icon: IconMemory },
   { kind: 'leaf', id: 'webim', labelKey: 'navWebIm', icon: IconWebIm },
-  { kind: 'leaf', id: 'capabilities', labelKey: 'navCapabilities', icon: IconCaps },
+  { kind: 'leaf', id: 'services', labelKey: 'navServices', icon: IconServices },
   { kind: 'leaf', id: 'skills', labelKey: 'navLuaModules', icon: IconSkills },
   { kind: 'leaf', id: 'files', labelKey: 'navFiles', icon: IconFiles },
 ];

@@ -1,6 +1,6 @@
 ---
 title: Console 交互
-description: 串口 REPL：会话、问答、文件、cap 与自动化调试命令。
+description: 串口 REPL：会话、问答、Lua 与自动化调试命令。
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -39,39 +39,20 @@ ask --once 这是一次性问题，不要带历史
   见[配置说明](@lang/reference-project/configuration)了解配置 LLM 需要的参数。
 </Aside>
 
-## 能力 cap
+## Lua 命令
 
-### 列出能力
-
-```sh
-cap list
-```
-
-### 调用能力
-
-第二个参数必须是合法 JSON 字符串（注意引号转义）。
+`lua exec` 最多等待 10 秒；未结束的任务保留收据，可用 `jobs` 查询。`run` 立即返回任务；参数为 JSON，路径须为绝对路径。日志通过 `tail` 单独读取，完整结果不受控制台固定小缓冲限制。
 
 ```sh
-cap call get_current_time '{}'
-cap call list_dir '{"keyword":"scripts"}'
+lua exec 'return {ok=true}'
+lua run <absolute_path> '{}'
+lua jobs
+lua jobs <id_or_name>
+lua tail <id> 0 4096
+lua stop <id> 1000
 ```
 
-### 查看能力组
-
-一个 Capability 可能提供大量 Tools，这些 Tools 会被组织成一个或多个 Group。
-
-```sh
-cap groups
-```
-
-## 文件列表
-
-`ls` 递归列出 DATA 和 SYSTEM 根目录中的文件，可选参数用于按路径关键字过滤。
-
-```sh
-ls
-ls scripts
-```
+文件通过 `require("storage")` 操作；可先在 Lua 模块文档中查阅接口。停止仅请求取消并等待指定时间，不会强制删除任务。
 
 ## 技能 skill
 

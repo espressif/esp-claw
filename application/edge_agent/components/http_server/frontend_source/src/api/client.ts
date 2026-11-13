@@ -39,15 +39,18 @@ export type AppConfig = {
   search_bocha_key: string;
   search_tavily_key: string;
   search_http_allowlist: string;
-  enabled_cap_groups: string;
-  llm_visible_cap_groups: string;
+  runtime_format: string;
+  enabled_channels: string;
+  scheduler_enabled: string;
+  time_sync_enabled: string;
+  mcp_server_enabled: string;
   enabled_lua_modules: string;
   time_timezone: string;
 };
 
 /** Server-side configuration groups (must stay in sync with
  * CONFIG_FIELDS in http_server_config_api.c). */
-export type ConfigGroup = 'wifi' | 'llm' | 'im' | 'search' | 'capabilities' | 'skills' | 'time';
+export type ConfigGroup = 'wifi' | 'llm' | 'im' | 'search' | 'services' | 'skills' | 'time';
 
 export const GROUP_FIELDS: Record<ConfigGroup, (keyof AppConfig)[]> = {
   wifi: ['wifi_ssid', 'wifi_password', 'ap_ssid', 'ap_password', 'ap_behavior'],
@@ -68,6 +71,7 @@ export const GROUP_FIELDS: Record<ConfigGroup, (keyof AppConfig)[]> = {
     'llm_image_remote_url_only',
   ],
   im: [
+    'enabled_channels',
     'qq_app_id',
     'qq_app_secret',
     'qq_msg_type',
@@ -86,7 +90,7 @@ export const GROUP_FIELDS: Record<ConfigGroup, (keyof AppConfig)[]> = {
     'search_tavily_key',
     'search_http_allowlist',
   ],
-  capabilities: ['enabled_cap_groups', 'llm_visible_cap_groups'],
+  services: ['runtime_format', 'scheduler_enabled', 'time_sync_enabled', 'mcp_server_enabled'],
   skills: ['enabled_lua_modules'],
   time: ['time_timezone'],
 };
@@ -129,6 +133,7 @@ export function blankConfig(): Partial<AppConfig> {
 }
 
 export type StatusInfo = {
+  runtime_ready: boolean;
   boot_id: string;
   wifi_connected: boolean;
   ip: string;
@@ -137,12 +142,6 @@ export type StatusInfo = {
   ap_ip: string;
   wifi_mode: string;
   storage_base_path: string;
-};
-
-export type CapabilityItem = {
-  group_id: string;
-  display_name: string;
-  default_llm_visible: boolean;
 };
 
 export type LuaModuleItem = {
@@ -254,15 +253,6 @@ export async function saveConfigPatch(patch: Partial<AppConfig>) {
     },
     'Failed to save config',
   );
-}
-
-export async function fetchCapabilities() {
-  const data = await request<{ items: CapabilityItem[] }>(
-    '/api/capabilities',
-    undefined,
-    'Failed to load capabilities',
-  );
-  return Array.isArray(data.items) ? data.items : [];
 }
 
 export async function fetchLuaModules() {

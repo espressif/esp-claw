@@ -4,15 +4,15 @@ These rules govern architectural decisions in ESP-Claw. When adding a feature or
 
 ## Keep the agent loop small
 
-`agent-framework/crates/claw-core/` is the critical runtime path: it builds iteration context, calls the LLM backend, executes capabilities, persists context, handles interrupts, and emits responses. Changes under `agent-framework/crates/claw-core/` should be narrow and justified.
+`agent-framework/crates/claw-core/` is the critical runtime path: it builds iteration context, calls the LLM backend, executes tools, persists context, handles interrupts, and emits responses. Changes under `agent-framework/crates/claw-core/` should be narrow and justified.
 
-If a behavior can live in a capability group, Lua module, skill, router rule, board overlay, or context provider, keep it out of the core loop.
+If a behavior can live in a native service, Lua module, skill, router rule, board overlay, or context provider, keep it out of the core loop.
 
-## Extend through capabilities and skills
+## Extend through Lua modules and skills
 
-Capabilities live under `components/claw_capabilities/` and are registered through `components/common/app_claw/app_capabilities.c`. Each capability group should keep its setup, credentials, storage paths, and registration local to that group.
+Typed Lua APIs live under `components/lua_modules/` and are registered through `components/common/app_claw/app_lua_modules.c`. Persistent connections and state belong to native service instances, injected by the application. Do not reintroduce a generic business RPC registry or per-function model tools.
 
-Skills are user-facing instructions and assets. Built-in skill sources live under component `skills/` directories and are synced into the read-only SYSTEM image at build time. Prefer skills for model know-how and workflows; prefer capabilities for callable firmware functions.
+Skills are user-facing instructions and assets. Built-in skill sources live under component `skills/` directories and are synced into the read-only SYSTEM image at build time. Prefer skills for model know-how and workflows; prefer Lua modules over native services for callable firmware functions.
 
 Standalone Lua Apps are separate from Skills. Built-in Apps live under the application or board SYSTEM image's `apps/` directory, runtime Apps live under the DATA root's `apps/` directory, and the System UI Launcher consumes the independent App registry.
 

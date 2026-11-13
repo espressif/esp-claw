@@ -1,14 +1,7 @@
 ---
 {
   "name": "scheduled_task",
-  "description": "Add timer-based scheduled tasks, periodic reminders, scheduled agent wake-ups, fixed IM messages, or scheduled Lua script runs. Prefer to use this skill rather than calling scheduler_add and add_router_rule directly.",
-  "metadata": {
-    "cap_groups": [
-      "cap_lua",
-      "cap_scheduler",
-     "cap_router_mgr"
-    ]
-  }
+  "description": "Add timer-based scheduled tasks, periodic reminders, scheduled agent wake-ups, fixed IM messages, or scheduled Lua script runs. Prefer to use this skill rather than calling scheduler_add and add_router_rule directly."
 }
 ---
 

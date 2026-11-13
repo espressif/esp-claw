@@ -8,6 +8,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
+#include <stdlib.h>
+#include "app_service_config.h"
 
 #include "esp_check.h"
 #include "esp_log.h"
@@ -15,8 +17,8 @@
 #include "settings_store.h"
 
 // Increment only when stored settings become incompatible.
-#define APP_CONFIG_SCHEMA_KEY      "cfg_ver"
-#define APP_CONFIG_SCHEMA_VERSION  "1"
+#define APP_CONFIG_SCHEMA_KEY "cfg_ver"
+#define APP_CONFIG_SCHEMA_VERSION APP_CONFIG_RUNTIME_FORMAT
 
 static const char *TAG = "app_config";
 
@@ -27,43 +29,45 @@ typedef struct {
     size_t size;
 } app_config_field_t;
 
-#define APP_CONFIG_FIELD(member, nvs_key, default_literal) \
-    { nvs_key, default_literal, offsetof(app_config_t, member), sizeof(((app_config_t *)0)->member) }
+#define APP_CONFIG_FIELD(member, nvs_key, default_literal)                                                             \
+    {                                                                                                                  \
+        nvs_key, default_literal, offsetof(app_config_t, member), sizeof(((app_config_t *)0)->member)                  \
+    }
 
-#define APP_DEFAULT_LLM_API_KEY              ""
-#define APP_DEFAULT_LLM_BACKEND_TYPE         ""
-#define APP_DEFAULT_LLM_ENDPOINT_PROVIDER    "static"
-#define APP_DEFAULT_LLM_MODEL                ""
-#define APP_DEFAULT_LLM_BASE_URL             ""
-#define APP_DEFAULT_LLM_AUTH_TYPE            ""
-#define APP_DEFAULT_LLM_TIMEOUT_MS           "120000"
-#define APP_DEFAULT_LLM_MAX_TOKENS           "8192"
+#define APP_DEFAULT_LLM_API_KEY ""
+#define APP_DEFAULT_LLM_BACKEND_TYPE ""
+#define APP_DEFAULT_LLM_ENDPOINT_PROVIDER "static"
+#define APP_DEFAULT_LLM_MODEL ""
+#define APP_DEFAULT_LLM_BASE_URL ""
+#define APP_DEFAULT_LLM_AUTH_TYPE ""
+#define APP_DEFAULT_LLM_TIMEOUT_MS "120000"
+#define APP_DEFAULT_LLM_MAX_TOKENS "8192"
 #define APP_DEFAULT_LLM_DEFAULT_IMAGE_MAX_BYTES "524288"
-#define APP_DEFAULT_LLM_MAX_TOKENS_FIELD     ""
-#define APP_DEFAULT_LLM_REASONING_EFFORT     "medium"
-#define APP_DEFAULT_LLM_SUPPORTS_TOOLS       "false"
-#define APP_DEFAULT_LLM_SUPPORTS_VISION      "false"
+#define APP_DEFAULT_LLM_MAX_TOKENS_FIELD ""
+#define APP_DEFAULT_LLM_REASONING_EFFORT "medium"
+#define APP_DEFAULT_LLM_SUPPORTS_TOOLS "false"
+#define APP_DEFAULT_LLM_SUPPORTS_VISION "false"
 #define APP_DEFAULT_LLM_IMAGE_REMOTE_URL_ONLY "false"
-#define APP_DEFAULT_QQ_APP_ID                ""
-#define APP_DEFAULT_QQ_APP_SECRET            ""
-#define APP_DEFAULT_QQ_MSG_TYPE              "0"
-#define APP_DEFAULT_FEISHU_APP_ID            ""
-#define APP_DEFAULT_FEISHU_APP_SECRET        ""
-#define APP_DEFAULT_TG_BOT_TOKEN             ""
-#define APP_DEFAULT_WECHAT_TOKEN             ""
-#define APP_DEFAULT_WECHAT_BASE_URL          "https://ilinkai.weixin.qq.com"
-#define APP_DEFAULT_WECHAT_CDN_BASE_URL      "https://novac2c.cdn.weixin.qq.com/c2c"
-#define APP_DEFAULT_WECHAT_ACCOUNT_ID        "default"
-#define APP_DEFAULT_SEARCH_BRAVE_KEY         ""
-#define APP_DEFAULT_SEARCH_PROVIDER          "tavily"
-#define APP_DEFAULT_SEARCH_BOCHA_KEY         ""
-#define APP_DEFAULT_SEARCH_TAVILY_KEY        ""
-#define APP_DEFAULT_ENABLED_CAP_GROUPS       ""
-#define APP_DEFAULT_LLM_VISIBLE_CAP_GROUPS   ""
-#define APP_DEFAULT_ENABLED_LUA_MODULES      ""
-#define APP_DEFAULT_TIME_TIMEZONE            "CST-8"
+#define APP_DEFAULT_QQ_APP_ID ""
+#define APP_DEFAULT_QQ_APP_SECRET ""
+#define APP_DEFAULT_QQ_MSG_TYPE "0"
+#define APP_DEFAULT_FEISHU_APP_ID ""
+#define APP_DEFAULT_FEISHU_APP_SECRET ""
+#define APP_DEFAULT_TG_BOT_TOKEN ""
+#define APP_DEFAULT_WECHAT_TOKEN ""
+#define APP_DEFAULT_WECHAT_BASE_URL "https://ilinkai.weixin.qq.com"
+#define APP_DEFAULT_WECHAT_CDN_BASE_URL "https://novac2c.cdn.weixin.qq.com/c2c"
+#define APP_DEFAULT_WECHAT_ACCOUNT_ID "default"
+#define APP_DEFAULT_SEARCH_BRAVE_KEY ""
+#define APP_DEFAULT_SEARCH_PROVIDER "tavily"
+#define APP_DEFAULT_SEARCH_BOCHA_KEY ""
+#define APP_DEFAULT_SEARCH_TAVILY_KEY ""
+#define APP_DEFAULT_ENABLED_CHANNELS ""
+#define APP_DEFAULT_ENABLED_LUA_MODULES ""
+#define APP_DEFAULT_TIME_TIMEZONE "CST-8"
 
 static const app_config_field_t s_fields[] = {
+    APP_CONFIG_FIELD(runtime_format, APP_CONFIG_SCHEMA_KEY, ""),
     APP_CONFIG_FIELD(wifi_ssid, "wifi_ssid", APP_WIFI_SSID),
     APP_CONFIG_FIELD(wifi_password, "wifi_password", APP_WIFI_PASSWORD),
     APP_CONFIG_FIELD(ap_ssid, "ap_ssid", ""),
@@ -98,8 +102,10 @@ static const app_config_field_t s_fields[] = {
     APP_CONFIG_FIELD(search_bocha_key, "bocha_key", APP_DEFAULT_SEARCH_BOCHA_KEY),
     APP_CONFIG_FIELD(search_tavily_key, "tavily_key", APP_DEFAULT_SEARCH_TAVILY_KEY),
     APP_CONFIG_FIELD(search_http_allowlist, "http_allow_ls", APP_SEARCH_HTTP_ALLOWLIST),
-    APP_CONFIG_FIELD(enabled_cap_groups, "en_cap_groups", APP_DEFAULT_ENABLED_CAP_GROUPS),
-    APP_CONFIG_FIELD(llm_visible_cap_groups, "vis_cap_groups", APP_DEFAULT_LLM_VISIBLE_CAP_GROUPS),
+    APP_CONFIG_FIELD(enabled_channels, "en_channels", APP_DEFAULT_ENABLED_CHANNELS),
+    APP_CONFIG_FIELD(scheduler_enabled, "svc_scheduler", "true"),
+    APP_CONFIG_FIELD(time_sync_enabled, "svc_time_sync", "true"),
+    APP_CONFIG_FIELD(mcp_server_enabled, "svc_mcp_server", "true"),
     APP_CONFIG_FIELD(enabled_lua_modules, "en_lua_mods", APP_DEFAULT_ENABLED_LUA_MODULES),
     APP_CONFIG_FIELD(time_timezone, "time_timezone", APP_DEFAULT_TIME_TIMEZONE),
 };
@@ -116,8 +122,7 @@ static inline const char *app_config_field_cptr(const app_config_t *config, cons
 
 static bool app_config_ap_behavior_is_valid(const char *ap_behavior)
 {
-    return !ap_behavior || ap_behavior[0] == '\0' ||
-           strcmp(ap_behavior, "keep") == 0 ||
+    return !ap_behavior || ap_behavior[0] == '\0' || strcmp(ap_behavior, "keep") == 0 ||
            strcmp(ap_behavior, "close_on_sta") == 0;
 }
 
@@ -125,23 +130,27 @@ static esp_err_t app_config_upgrade_endpoint_settings(void)
 {
     bool migrated = false;
     esp_err_t err = settings_store_has_key("llm_endpoint", &migrated);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK)
+        return err;
     if (!migrated) {
         char backend[32];
         char auth[32];
         const char *provider = "static";
         err = settings_store_get_string("llm_backend", backend, sizeof(backend), APP_DEFAULT_LLM_BACKEND_TYPE);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK)
+            return err;
         err = settings_store_get_string("llm_auth_type", auth, sizeof(auth), "");
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK)
+            return err;
 
-        if (strcmp(backend, "anthropic_compatible") == 0 &&
-                (!auth[0] || strcmp(auth, "none") == 0)) {
+        if (strcmp(backend, "anthropic_compatible") == 0 && (!auth[0] || strcmp(auth, "none") == 0)) {
             err = settings_store_set_string("llm_auth_type", "api-key");
-            if (err != ESP_OK) return err;
+            if (err != ESP_OK)
+                return err;
         }
         err = settings_store_set_string("llm_endpoint", provider);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK)
+            return err;
     }
 
     return settings_store_commit();
@@ -149,11 +158,12 @@ static esp_err_t app_config_upgrade_endpoint_settings(void)
 
 esp_err_t app_config_init(void)
 {
-    char stored_version[8];
+    char stored_version[8] = {0};
 
-    ESP_RETURN_ON_ERROR(settings_store_init(&(settings_store_config_t) {
-        .namespace_name = "app",
-    }), TAG, "Failed to initialize app settings");
+    ESP_RETURN_ON_ERROR(settings_store_init(&(settings_store_config_t){
+                            .namespace_name = "app",
+                        }),
+                        TAG, "Failed to initialize app settings");
 
     esp_err_t err = settings_store_get_string(APP_CONFIG_SCHEMA_KEY, stored_version, sizeof(stored_version), "");
     if (err != ESP_OK && err != ESP_ERR_NVS_TYPE_MISMATCH && err != ESP_ERR_NVS_INVALID_LENGTH) {
@@ -165,18 +175,23 @@ esp_err_t app_config_init(void)
         return app_config_upgrade_endpoint_settings();
     }
 
-    if (err == ESP_ERR_NVS_TYPE_MISMATCH || err == ESP_ERR_NVS_INVALID_LENGTH) {
-        ESP_LOGW(TAG, "Resetting app config: invalid schema version");
-    } else if (stored_version[0] == '\0') {
-        ESP_LOGW(TAG, "Resetting app config: schema version is missing");
-    } else {
-        ESP_LOGW(TAG, "Resetting app config: stored schema=%s current=%s",
-                 stored_version, APP_CONFIG_SCHEMA_VERSION);
+    // A protocol change must never erase credentials, automation or user data.
+    // Only an empty namespace is initialized as a new installation. Older and
+    // invalid formats remain available to the configuration UI for migration.
+    bool existing = stored_version[0] != 0 || err != ESP_OK;
+    for (size_t i = 0; !existing && i < sizeof(s_fields) / sizeof(s_fields[0]); ++i) {
+        ESP_RETURN_ON_ERROR(settings_store_has_key(s_fields[i].key, &existing), TAG, "Read existing setting");
     }
-
-    ESP_RETURN_ON_ERROR(settings_store_erase_all(), TAG, "Failed to reset app config");
-    ESP_RETURN_ON_ERROR(settings_store_set_string(APP_CONFIG_SCHEMA_KEY, APP_CONFIG_SCHEMA_VERSION),
-                        TAG, "Failed to save config schema version");
+    static const char *const old_keys[] = {"en_cap_groups", "vis_cap_groups"};
+    for (size_t i = 0; !existing && i < sizeof(old_keys) / sizeof(old_keys[0]); ++i) {
+        ESP_RETURN_ON_ERROR(settings_store_has_key(old_keys[i], &existing), TAG, "Read legacy setting marker");
+    }
+    if (existing) {
+        ESP_LOGW(TAG, "Configuration requires offline Lua-module migration; preserving all stored settings");
+        return ESP_OK;
+    }
+    ESP_RETURN_ON_ERROR(settings_store_set_string(APP_CONFIG_SCHEMA_KEY, APP_CONFIG_SCHEMA_VERSION), TAG,
+                        "Initialize new configuration format");
     return app_config_upgrade_endpoint_settings();
 }
 
@@ -189,8 +204,7 @@ void app_config_load_defaults(app_config_t *config)
     memset(config, 0, sizeof(*config));
 
     for (size_t i = 0; i < sizeof(s_fields) / sizeof(s_fields[0]); ++i) {
-        strlcpy(app_config_field_ptr(config, &s_fields[i]),
-                s_fields[i].default_value ? s_fields[i].default_value : "",
+        strlcpy(app_config_field_ptr(config, &s_fields[i]), s_fields[i].default_value ? s_fields[i].default_value : "",
                 s_fields[i].size);
     }
 }
@@ -204,13 +218,15 @@ esp_err_t app_config_load(app_config_t *config)
     app_config_load_defaults(config);
 
     for (size_t i = 0; i < sizeof(s_fields) / sizeof(s_fields[0]); ++i) {
-        esp_err_t err = settings_store_get_string(s_fields[i].key,
-                                                  app_config_field_ptr(config, &s_fields[i]),
-                                                  s_fields[i].size,
-                                                  s_fields[i].default_value);
-        if (err != ESP_OK) {
-            return err;
+        esp_err_t err = settings_store_get_string(s_fields[i].key, app_config_field_ptr(config, &s_fields[i]),
+                                                  s_fields[i].size, s_fields[i].default_value);
+        if ((err == ESP_ERR_NVS_TYPE_MISMATCH || err == ESP_ERR_NVS_INVALID_LENGTH) &&
+            !strcmp(s_fields[i].key, APP_CONFIG_SCHEMA_KEY)) {
+            strcpy(config->runtime_format, "invalid");
+            continue;
         }
+        if (err != ESP_OK)
+            return err;
     }
 
     // Preserve the legacy provider when upgrading settings without a selection.
@@ -223,45 +239,40 @@ esp_err_t app_config_load(app_config_t *config)
         strlcpy(config->search_provider, "brave", sizeof(config->search_provider));
     }
 
-    for (size_t i = 0; i < sizeof(s_fields) / sizeof(s_fields[0]); ++i) {
-        bool exists = false;
-
-        if (strcmp(s_fields[i].key, "http_allow_ls") != 0) {
-            continue;
-        }
-
-        esp_err_t err = settings_store_has_key(s_fields[i].key, &exists);
-        if (err != ESP_OK) {
-            return err;
-        }
-        if (exists) {
-            continue;
-        }
-
-        err = settings_store_set_string(s_fields[i].key,
-                                        app_config_field_ptr(config, &s_fields[i]));
-        if (err != ESP_OK) {
-            return err;
-        }
-    }
-
     return ESP_OK;
 }
 
 esp_err_t app_config_save(const app_config_t *config)
 {
-    if (!config) {
+    if (!config || strnlen(config->runtime_format, sizeof(config->runtime_format)) >= sizeof(config->runtime_format))
         return ESP_ERR_INVALID_ARG;
-    }
-
+    if (strcmp(config->runtime_format, APP_CONFIG_SCHEMA_VERSION) && strcmp(config->runtime_format, "1") &&
+        strcmp(config->runtime_format, "invalid") && config->runtime_format[0])
+        return ESP_ERR_INVALID_ARG;
+    app_claw_config_t *native = calloc(1, sizeof(*native));
+    if (!native)
+        return ESP_ERR_NO_MEM;
+    app_config_to_claw(config, native);
+    esp_err_t err = app_service_config_validate(native);
+    free(native);
+    if (err != ESP_OK)
+        return err;
+    // Install the format marker LAST. An interrupted legacy migration remains
+    // blocked rather than starting a partially migrated configuration.
     for (size_t i = 0; i < sizeof(s_fields) / sizeof(s_fields[0]); ++i) {
-        esp_err_t err = settings_store_set_string(s_fields[i].key,
-                                                  app_config_field_cptr(config, &s_fields[i]));
-        if (err != ESP_OK) {
+        if (!strcmp(s_fields[i].key, APP_CONFIG_SCHEMA_KEY))
+            continue;
+        err = settings_store_set_string(s_fields[i].key, app_config_field_cptr(config, &s_fields[i]));
+        if (err != ESP_OK)
             return err;
-        }
     }
-
+    if (!strcmp(config->runtime_format, APP_CONFIG_SCHEMA_VERSION)) {
+        ESP_RETURN_ON_ERROR(settings_store_erase_key("en_cap_groups"), TAG, "Remove migrated setting");
+        ESP_RETURN_ON_ERROR(settings_store_erase_key("vis_cap_groups"), TAG, "Remove migrated setting");
+    }
+    ESP_RETURN_ON_ERROR(settings_store_commit(), TAG, "Commit configuration fields");
+    ESP_RETURN_ON_ERROR(settings_store_set_string(APP_CONFIG_SCHEMA_KEY, config->runtime_format), TAG,
+                        "Commit configuration format");
     return settings_store_commit();
 }
 
@@ -331,16 +342,13 @@ void app_config_to_claw(const app_config_t *config, app_claw_config_t *out)
     strlcpy(out->llm_auth_type, config->llm_auth_type, sizeof(out->llm_auth_type));
     strlcpy(out->llm_timeout_ms, config->llm_timeout_ms, sizeof(out->llm_timeout_ms));
     strlcpy(out->llm_max_tokens, config->llm_max_tokens, sizeof(out->llm_max_tokens));
-    strlcpy(out->llm_default_image_max_bytes,
-            config->llm_default_image_max_bytes,
+    strlcpy(out->llm_default_image_max_bytes, config->llm_default_image_max_bytes,
             sizeof(out->llm_default_image_max_bytes));
     strlcpy(out->llm_max_tokens_field, config->llm_max_tokens_field, sizeof(out->llm_max_tokens_field));
     strlcpy(out->llm_reasoning_effort, config->llm_reasoning_effort, sizeof(out->llm_reasoning_effort));
     strlcpy(out->llm_supports_tools, config->llm_supports_tools, sizeof(out->llm_supports_tools));
     strlcpy(out->llm_supports_vision, config->llm_supports_vision, sizeof(out->llm_supports_vision));
-    strlcpy(out->llm_image_remote_url_only,
-            config->llm_image_remote_url_only,
-            sizeof(out->llm_image_remote_url_only));
+    strlcpy(out->llm_image_remote_url_only, config->llm_image_remote_url_only, sizeof(out->llm_image_remote_url_only));
     strlcpy(out->qq_app_id, config->qq_app_id, sizeof(out->qq_app_id));
     strlcpy(out->qq_app_secret, config->qq_app_secret, sizeof(out->qq_app_secret));
     strlcpy(out->qq_msg_type, config->qq_msg_type, sizeof(out->qq_msg_type));
@@ -355,11 +363,11 @@ void app_config_to_claw(const app_config_t *config, app_claw_config_t *out)
     strlcpy(out->search_provider, config->search_provider, sizeof(out->search_provider));
     strlcpy(out->search_bocha_key, config->search_bocha_key, sizeof(out->search_bocha_key));
     strlcpy(out->search_tavily_key, config->search_tavily_key, sizeof(out->search_tavily_key));
-    strlcpy(out->search_http_allowlist,
-            config->search_http_allowlist,
-            sizeof(out->search_http_allowlist));
-    strlcpy(out->enabled_cap_groups, config->enabled_cap_groups, sizeof(out->enabled_cap_groups));
-    strlcpy(out->llm_visible_cap_groups, config->llm_visible_cap_groups, sizeof(out->llm_visible_cap_groups));
+    strlcpy(out->search_http_allowlist, config->search_http_allowlist, sizeof(out->search_http_allowlist));
+    strlcpy(out->enabled_channels, config->enabled_channels, sizeof(out->enabled_channels));
+    strlcpy(out->scheduler_enabled, config->scheduler_enabled, sizeof(out->scheduler_enabled));
+    strlcpy(out->time_sync_enabled, config->time_sync_enabled, sizeof(out->time_sync_enabled));
+    strlcpy(out->mcp_server_enabled, config->mcp_server_enabled, sizeof(out->mcp_server_enabled));
     strlcpy(out->enabled_lua_modules, config->enabled_lua_modules, sizeof(out->enabled_lua_modules));
 }
 

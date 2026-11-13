@@ -59,8 +59,10 @@ typedef struct {
     char asr_language_hint[APP_CLAW_SHORT_STR_LEN];
     char asr_model[APP_CLAW_MODEL_LEN];
     char asr_endpoint[APP_CLAW_STR_LEN];
-    char enabled_cap_groups[APP_CLAW_STR_LEN];
-    char llm_visible_cap_groups[APP_CLAW_STR_LEN];
+    char enabled_channels[APP_CLAW_STR_LEN];
+    char scheduler_enabled[8];
+    char time_sync_enabled[8];
+    char mcp_server_enabled[8];
     char enabled_lua_modules[APP_CLAW_STR_LEN];
 } app_claw_config_t;
 
@@ -72,6 +74,7 @@ esp_err_t app_claw_set_save_config_callback(app_claw_save_config_fn save_config,
                                             void *user_ctx);
 esp_err_t app_claw_set_network_ready_callback(app_claw_network_ready_fn network_ready,
                                               void *user_ctx);
+bool app_claw_is_running(void);
 esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handle_t registry);
 esp_err_t app_claw_update_config(const app_claw_config_t *config);
 esp_err_t app_claw_get_config(app_claw_config_t *out_config);

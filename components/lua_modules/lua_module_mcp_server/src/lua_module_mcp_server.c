@@ -26,6 +26,8 @@ static const char *server_text(lua_State *L, const char *field, size_t limit)
 }
 static int server_register_script(lua_State *L)
 {
+    if (!claw_lua_module_context(L, "mcp_server"))
+        return claw_lua_module_error(L, "unavailable", "MCP server is disabled");
     luaL_checktype(L, 1, LUA_TTABLE);
     claw_mcp_script_config_t *config = lua_newuserdatauv(L, sizeof(*config), 0);
     memset(config, 0, sizeof(*config));
@@ -93,10 +95,14 @@ static int server_control(lua_State *L, bool start)
 }
 static int server_start(lua_State *L)
 {
+    if (!claw_lua_module_context(L, "mcp_server"))
+        return claw_lua_module_error(L, "unavailable", "MCP server is disabled");
     return server_control(L, true);
 }
 static int server_stop(lua_State *L)
 {
+    if (!claw_lua_module_context(L, "mcp_server"))
+        return claw_lua_module_error(L, "unavailable", "MCP server is disabled");
     return server_control(L, false);
 }
 static int server_open(lua_State *L)
@@ -108,7 +114,5 @@ static int server_open(lua_State *L)
 }
 esp_err_t lua_module_mcp_server_register(claw_lua_runtime_handle_t runtime, claw_mcp_server_handle_t service)
 {
-    if (!service)
-        return ESP_ERR_INVALID_ARG;
     return claw_lua_runtime_register_module(runtime, "mcp_server", server_open, service, NULL);
 }

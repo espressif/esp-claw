@@ -1,12 +1,7 @@
 ---
 {
   "name": "http_server_lua_demo",
-  "description": "Start a small Lua-hosted web page that shows Hello World and logs switch toggles from the browser.",
-  "metadata": {
-    "cap_groups": [
-     "cap_lua"
-    ]
-  }
+  "description": "Start a small Lua-hosted web page that shows Hello World and logs switch toggles from the browser."
 }
 ---
 

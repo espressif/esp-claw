@@ -39,7 +39,7 @@ type TabId =
   | 'webreq'
   | 'memory'
   | 'webim'
-  | 'capabilities'
+  | 'services'
   | 'skills'
   | 'files';
 

@@ -1,6 +1,6 @@
 ---
 title: Console usage
-description: "Serial REPL: session, Q&A, files, cap, and automation debug commands."
+description: "Serial REPL: session, Q&A, Lua, and automation debug commands."
 ---
 
 import { Aside } from '@astrojs/starlight/components';
@@ -39,39 +39,20 @@ ask --once one-off question, do not use history
   See [Configuration](@lang/reference-project/configuration) for required LLM fields.
 </Aside>
 
-## cap
+## Lua Commands
 
-### List capabilities
-
-```sh
-cap list
-```
-
-### Invoke a capability
-
-The second argument must be valid JSON (mind quoting/escaping).
+`lua exec` waits at most 10 seconds; unfinished jobs retain a receipt and can be inspected with `jobs`. `run` returns immediately; arguments are JSON and paths must be absolute. Read logs separately with `tail`; complete results do not use a fixed small console buffer.
 
 ```sh
-cap call get_current_time '{}'
-cap call list_dir '{"keyword":"scripts"}'
+lua exec 'return {ok=true}'
+lua run <absolute_path> '{}'
+lua jobs
+lua jobs <id_or_name>
+lua tail <id> 0 4096
+lua stop <id> 1000
 ```
 
-### Inspect capability groups
-
-A capability may expose many tools, which are organized into groups.
-
-```sh
-cap groups
-```
-
-## File listing
-
-`ls` recursively lists files under the DATA and SYSTEM roots. Its optional argument filters paths by keyword.
-
-```sh
-ls
-ls scripts
-```
+Use `require("storage")` for files and consult its module documentation for APIs. Stop requests cancellation and waits for the supplied duration without forcibly deleting a task.
 
 ## skill
 
