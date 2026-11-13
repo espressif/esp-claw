@@ -4,7 +4,13 @@
 #include <string.h>
 #include "cJSON.h"
 #include "claw_cap.h"
+#include "sdkconfig.h"
 static claw_im_gateway_handle_t s_gateway;
+static claw_im_local_handle_t s_local;
+claw_im_local_handle_t app_im_local_get(void)
+{
+    return s_local;
+}
 claw_im_gateway_handle_t app_im_gateway_get(void)
 {
     return s_gateway;
@@ -14,15 +20,37 @@ esp_err_t app_im_gateway_create(claw_im_gateway_inbound_handler_fn inbound, void
     if (s_gateway)
         return ESP_ERR_INVALID_STATE;
     const claw_im_gateway_config_t config = {.inbound_handler = inbound, .inbound_user_ctx = ctx};
-    return claw_im_gateway_create(&config, &s_gateway);
+    esp_err_t err = claw_im_gateway_create(&config, &s_gateway);
+    if (err != ESP_OK)
+        return err;
+#if CONFIG_APP_CLAW_IM_LOCAL
+    err = claw_im_local_create(&(claw_im_local_config_t){.gateway = s_gateway, .log_messages = true}, &s_local);
+    if (err == ESP_OK)
+        err = claw_im_local_start(s_local);
+    if (err != ESP_OK) {
+        // Retain the complete owner if cleanup cannot quiesce a borrowed callback.
+        esp_err_t cleanup = app_im_gateway_stop(0);
+        if (cleanup == ESP_OK)
+            cleanup = app_im_gateway_delete();
+        return cleanup == ESP_OK ? err : cleanup;
+    }
+#endif
+    return ESP_OK;
 }
 esp_err_t app_im_gateway_stop(uint32_t timeout_ms)
 {
+    esp_err_t err = s_local ? claw_im_local_stop(s_local, timeout_ms) : ESP_OK;
+    if (err != ESP_OK)
+        return err;
     return s_gateway ? claw_im_gateway_stop(s_gateway, timeout_ms) : ESP_OK;
 }
 esp_err_t app_im_gateway_delete(void)
 {
-    esp_err_t err = claw_im_gateway_delete(s_gateway);
+    esp_err_t err = claw_im_local_delete(s_local);
+    if (err != ESP_OK)
+        return err;
+    s_local = NULL;
+    err = claw_im_gateway_delete(s_gateway);
     if (err == ESP_OK)
         s_gateway = NULL;
     return err;

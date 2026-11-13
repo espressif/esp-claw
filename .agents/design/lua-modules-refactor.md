@@ -111,7 +111,7 @@ application/edge_agent/tools/migrations/
 | `cap_llm_inspect` | 迁入 `lua_module_llm_inspect/src/`，保留现有独立推理客户端及媒体限制 |
 | `cap_scheduler` | 任务对象和 tick 服务迁入 `claw_scheduler`；Lua 绑定独立 |
 | `cap_router_mgr` | 绑定迁入 `lua_module_router`，直接调用现有 router API |
-| `cap_im_platform`、`cap_im_local` | 合并为 `claw_im_platform` 原生后端；对 Lua 只暴露统一 `im` |
+| `cap_im_platform`、`cap_im_local` | 网络后端迁入 `claw_im_platform`，Local/Web 独立为 `claw_im_local`；对 Lua 只暴露统一 `im` |
 | `cap_mcp_client` | 迁入 `lua_module_mcp`，保留 MCP SDK 与 `mcp_mdns` |
 | `cap_mcp_server` | 常驻服务迁入 `claw_mcp_server`；Lua 通过脚本描述导出 MCP 工具 |
 | `cap_cli` | 迁入 `lua_module_cli`，保留命令 allowlist 和输出限制 |
@@ -568,6 +568,9 @@ idf.py build
 
 - 第十五批（P3 的 Lua IM）：新增 im module，消息/媒体直接调用原生 Gateway，会话查询/切换/命令直接调用 IM 对象。模型和 MCP 仅能使用宿主绑定的聊天，不能自行改绑；文件路径经过 runtime 授权，包括跨会话结果文件隔离。已知发送回执先于副作用分配，命令输出缓冲纳入 VM 预算；64 KiB 消息和完整会话列表不会静默截断。原生 select 现在先打开/验证会话，删除了单独 mark_open 接口；命令接收调用方预分配缓冲，过小缓冲在执行前拒绝。
 - 第十五批验证：真实 Lua/Gateway/IM + NVS/Agent/网络 doubles 的 ASan/UBSan 通过，覆盖 40 KiB 文本、完整 512-session 命令输出、非法 UTF-8/NUL/选项拒绝、MODEL/MCP 权限、媒体路径隔离、32 位大 ID、取消/截止时间与同频道 busy、连续 Lua OOM 清理。Gateway 和 IM bindings 回归通过，S3 启用全部 IM 后端和 MCP 的固件构建通过。Gateway 已向后端传递取消和期限控制，但旧平台适配器的在途网络检查仍待后续原生平台迁移，不能把主机取消测试当作全部真实网络后端已验证。
+
+- 第十六批（P3 的 Local/Web 后端）：删除 cap_im_local，新增 claw_im_local 原生对象，由应用 Gateway 所有者创建/停止/销毁；不再注册 capability group。Local/Web 与网络后端分为两个组件，避免本地 UI 依赖网络平台协议。全部出站调用经过 Gateway，回调替换在途拒绝、相同回调重复注册幂等；停止同时关闭两个频道准入，按一个超时预算排空。删除未被调用的旧 ingress formatter/direct-send 包装，消息和链接元数据完整传递，修复旧 256 字节链接副本截断。构建开关改为 APP_CLAW_IM_LOCAL，Web UI 接入原生回调。
+- 第十六批验证：生产 Gateway/Local 对象的 ASan/UBSan 通过，覆盖两个实例隔离、两个频道并发、回调替换/自停止、超时后重试与重启、重复注册和容量不足的回滚、40 KiB 文本及 900 字节链接完整传递。S3 启用所有网络 IM 后端和 MCP 的完整构建通过；未进行浏览器/设备 WebSocket 联调。
 
 ## 13 实施依据
 

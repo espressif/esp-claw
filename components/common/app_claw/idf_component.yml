@@ -24,10 +24,8 @@ dependencies:
           $CONFIG{APP_CLAW_CAP_IM_TG} == True || $CONFIG{APP_CLAW_CAP_IM_WECHAT} == True
     path: ../../claw_capabilities/cap_im_platform
 
-  cap_im_local:
-    rules:
-      - if: $CONFIG{APP_CLAW_CAP_IM_LOCAL} == True
-    path: ../../claw_capabilities/cap_im_local
+  claw_im_local:
+    path: ../../claw_modules/claw_im_local
 
   cap_lua:
     rules:

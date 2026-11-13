@@ -482,7 +482,7 @@ void app_main(void)
 
     ESP_ERROR_CHECK(app_claw_set_save_config_callback(main_save_claw_config, NULL));
     ESP_ERROR_CHECK(app_claw_start(s_claw_config, s_hw_registry));
-#if CONFIG_APP_CLAW_CAP_IM_LOCAL
+#if CONFIG_APP_CLAW_IM_LOCAL
     ESP_ERROR_CHECK(http_server_webim_bind_im());
 #endif
 

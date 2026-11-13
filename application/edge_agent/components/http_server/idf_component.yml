@@ -1,8 +1,8 @@
 dependencies:
   espressif/cjson:
     version: "^1.7.19"
-  cap_im_local:
-    path: ../../../../components/claw_capabilities/cap_im_local
+  claw_im_local:
+    path: ../../../../components/claw_modules/claw_im_local
 
   claw_im_session:
     path: ../../../../components/claw_modules/claw_im_session

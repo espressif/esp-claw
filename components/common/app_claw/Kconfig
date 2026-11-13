@@ -63,8 +63,8 @@ menu "App Claw Config"
                 Enable the WeChat backend and keep app_claw's direct dependency
                 on cap_im_platform.
 
-        config APP_CLAW_CAP_IM_LOCAL
-            bool "Enable local / Web IM capability (cap_im_local)"
+        config APP_CLAW_IM_LOCAL
+            bool "Enable native local / Web IM backend"
             select APP_CLAW_CAP_EVENT_ROUTER
             default y
             help

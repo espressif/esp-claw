@@ -31,9 +31,6 @@
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
 #include "cap_im_wechat.h"
 #endif
-#if CONFIG_APP_CLAW_CAP_IM_LOCAL
-#include "cap_im_local.h"
-#endif
 #if CONFIG_APP_CLAW_CAP_LUA
 #include "cap_lua.h"
 #endif
@@ -413,26 +410,6 @@ static esp_err_t app_cap_register_im_wechat(const app_claw_config_t *config,
 }
 #endif
 
-#if CONFIG_APP_CLAW_CAP_IM_LOCAL
-static esp_err_t app_cap_prepare_im_local(const app_claw_config_t *config,
-                                          const app_claw_storage_paths_t *paths)
-{
-    (void)config;
-    (void)paths;
-    return cap_im_local_set_config(&(cap_im_local_config_t) {
-        .default_sender_id = "web_user",
-        .log_outbound_messages = true,
-    });
-}
-
-static esp_err_t app_cap_register_im_local(const app_claw_config_t *config,
-                                           const app_claw_storage_paths_t *paths)
-{
-    (void)config;
-    (void)paths;
-    return cap_im_local_register_group(app_im_gateway_get());
-}
-#endif
 
 
 #if CONFIG_APP_CLAW_CAP_LUA
@@ -494,9 +471,6 @@ static const app_capability_group_entry_t s_capability_group_entries[] = {
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
     { "cap_im_wechat", "WeChat", "Register WeChat cap", false, app_cap_prepare_im_wechat, app_cap_register_im_wechat },
 #endif
-#if CONFIG_APP_CLAW_CAP_IM_LOCAL
-    { "cap_im_local", "Local IM", "Register local / Web IM cap", false, app_cap_prepare_im_local, app_cap_register_im_local },
-#endif
 #if CONFIG_APP_CLAW_CAP_LUA
     { "cap_lua", "Lua", "Register Lua cap", true, app_cap_prepare_lua, app_cap_register_lua },
 #endif
@@ -517,9 +491,6 @@ static const app_capability_group_info_t s_capability_group_infos[] = {
 #endif
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
     { "cap_im_wechat", "WeChat", false },
-#endif
-#if CONFIG_APP_CLAW_CAP_IM_LOCAL
-    { "cap_im_local", "Local IM", false },
 #endif
 #if CONFIG_APP_CLAW_CAP_LUA
     { "cap_lua", "Lua", true },

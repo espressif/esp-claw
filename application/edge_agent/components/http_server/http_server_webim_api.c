@@ -9,7 +9,7 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include "cap_im_local.h"
+#include "claw_im_local.h"
 #include "claw_im_catalog.h"
 #include "claw_im_session.h"
 #include "claw_im_gateway.h"
@@ -63,7 +63,7 @@ static void catalog_changed(void *arg)
     xSemaphoreGive(ctx->webim_lock);
 }
 
-static esp_err_t outbound(const cap_im_local_message_t *message, void *arg)
+static esp_err_t outbound(const claw_im_gateway_message_t *message, void *arg)
 {
     if (message && message->channel && strcmp(message->channel, "web") == 0) catalog_changed(arg);
     return ESP_OK;
@@ -92,7 +92,7 @@ void http_server_webim_stop(void)
 esp_err_t http_server_webim_bind_im(void)
 {
     claw_im_catalog_set_change_callback(app_im_catalog_get(), catalog_changed, NULL);
-    return cap_im_local_set_outbound_callback(outbound, NULL);
+    return claw_im_local_register_cb(app_im_local_get(), outbound, NULL);
 }
 
 static esp_err_t status_handler(httpd_req_t *req)
