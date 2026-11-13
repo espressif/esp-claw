@@ -150,7 +150,7 @@ static esp_err_t scheduler_publish_event(claw_scheduler_handle_t handle, const c
     if (!rendered) goto done;
     if (strlen(rendered) > SCHEDULER_EVENT_PAYLOAD_BYTES) { err = ESP_ERR_INVALID_SIZE; goto done; }
     snprintf(event->event_id, sizeof(event->event_id), "sch-%08" PRIx32 "-%08" PRIx32, (uint32_t)now, esp_random());
-    strlcpy(event->source_cap, "scheduler", sizeof(event->source_cap)); // Event field renamed with router migration.
+    strlcpy(event->source, "scheduler", sizeof(event->source));
     strlcpy(event->event_type, entry->item.event_type, sizeof(event->event_type));
     strlcpy(event->source_channel, entry->item.source_channel, sizeof(event->source_channel));
     strlcpy(event->chat_id, entry->item.chat_id, sizeof(event->chat_id));

@@ -1,90 +1,50 @@
 ---
 title: Event Router
-description: 统一事件模型、自动化规则、与 Agent / 脚本 / 出站消息的衔接。
+description: 对象持有的事件队列和有序 Lua 脚本动作。
 ---
 
 import LinkToSource from '@/components/LinkToSource.astro';
-import { Aside } from '@astrojs/starlight/components';
-import { LinkCard } from 'starlight-theme-nova/components'
 
-## 头文件
+`claw_event_router` 持有规则、有界事件队列和一个顺序调度器。Agent、IM 等业务操作由 Lua modules 暴露；router 不再依赖 capability registry，也没有内置的 Agent／消息兜底路由。
 
-模块拆分为三个头文件：
+## 模块边界
 
-| 头文件 | 职责 |
-|--------|------|
-| <LinkToSource relativePath="components/claw_modules/claw_utils/include/claw_event.h" /> | 事件结构体 `claw_event_t`、会话策略枚举 `claw_session_policy_t`、`claw_event_clone`/`claw_event_free` |
-| <LinkToSource relativePath="components/claw_modules/claw_event_router/include/claw_event_publisher.h" /> | 事件发布 API：`claw_event_router_publish`/`claw_event_router_publish_message`/`claw_event_router_publish_trigger`，以及 `claw_event_publish_fn` 回调类型 |
-| <LinkToSource relativePath="components/claw_modules/claw_event_router/include/claw_event_router.h" /> | 路由器初始化、规则 CRUD、配置、`claw_event_router_handle_event` 等（通过 `#include "claw_event.h"` 引入事件类型） |
+原生入口 → 事件 + 可信宿主上下文 → router → Lua job → 类型化原生模块。模块可以发布后续事件；被接受的发布是独立的异步副作用。
 
-仅发布事件时，最少需要包含 `claw_event_publisher.h`（其自动引入 `claw_event.h`）。
+| Header | API |
+| --- | --- |
+| <LinkToSource relativePath="components/claw_modules/claw_utils/include/claw_event.h" /> | `claw_event_t`, `claw_event_clone`, `claw_event_free` |
+| <LinkToSource relativePath="components/claw_modules/claw_utils/include/claw_event_json.h" /> | `claw_event_from_json` |
+| <LinkToSource relativePath="components/claw_modules/claw_event_router/include/claw_event_router.h" /> | `claw_event_router_handle_t`, lifecycle, publication, rule CRUD |
 
-## 职责
+## 所有权与生命周期
 
-`claw_event_router` 接收结构化的 Event `claw_event_t`，再按 `router_rules.json`（或运行时增删改的规则）做匹配，执行一串动作（如调用 Capability、运行 Lua、发送消息、继续抛事件等）。
+`create(config, &handle)` 借用 Lua runtime，并复制路径和配置。`start(handle)` 开始接受事件。`publish(handle, event, context)` 复制事件和宿主上下文，不等待队列空位；队列满会明确失败。
 
-`claw_event_router` 的运作流程与 `router_rules.json` 的详细语法定义见 [数据流与自动化](@lang/reference-project/dataflow-and-automation)。
-<LinkCard title="数据流与自动化" href="@lang/reference-project/dataflow-and-automation" description="router_rules.json 完整语法、Event Router 工作流程与 Console 命令详解" />
+`stop(handle, wait_ms)` 是终态操作：拒绝新事件、取消活动任务，并在一个等待预算内排空队列。超时保留存活对象。`delete(handle)` 前须停止外部调用，并先销毁借用 router 的 Lua jobs／模块。
 
-## 事件来源
+结果回调在 router 锁外借用原始事件和聚合结果，可发布事件、查询或编辑规则，但不能停止或删除自身 router。Lua 动作成功表示脚本已完成；模块回执可能仅表示下游工作已接受。
 
-能力实现（尤其是 IM gateway、MCP 等）在合适时机调用 `claw_event_router_publish_message` 或 `claw_event_router_publish_trigger` 发布事件。`cap_agent` 独占消费每个已打开 `claw_agent.h` Session 的 stream，并将完整 Agent 响应发布为 `out_message` 事件；
-工具调用会转换为 `agent_stage` 事件（见 [数据流与自动化](@lang/reference-project/dataflow-and-automation#agent_stage-事件与执行过程通知)）。
+## 规则与持久化
 
-路由任务异步处理队列中的事件，避免在回调栈里承担 CPU 负担较重的任务。
+规则仍为 JSON 数组，仅支持 `run_script`、`emit_event` 和 `drop`。有依赖关系的操作写在同一个 Lua 脚本中；拒绝 `last.*`、`call_cap`、`send_message`、`cap`、`caller` 和旧 `source_cap` 字段。详见[数据流与自动化](@lang/reference-project/dataflow-and-automation)。
 
-## 与 cap_agent 的衔接
+每个在途事件持有不可变规则快照。CRUD 串行编辑文件，写入并同步临时文件，在 FAT 替换期间保留备份，成功后才交换内存状态；失败保留旧定义。DATA 文件缺失时可恢复有效备份或 SYSTEM 种子；损坏／旧格式 DATA 绝不会被静默替换。
 
-Agent 输入使用普通 `call_cap` 动作，指定 `cap: "agent"` 和 RPC envelope `{"method":"session.input","args":{"text":"..."}}`。Event Router 通过 `claw_cap_call_context_t` 透传事件的 Session、request、route 与 correlation 字段。`cap_agent` 立即接收输入，完成后再发布 `source_cap=agent,event_type=out_message`。
+JSON 读取返回完整的自有分配，由 `free_buffer` 释放，替代旧固定大小输出缓冲区。超限明确失败，不静默截断。
 
-`claw_event_router_config_t` 中常见字段含义：
+## 权限与限额
 
-- `default_route_messages_to_agent`：是否在没有规则命中时，把某类消息默认送给 Agent。
-- `default_route_agent_output_to_channel`：未匹配规则的 Agent `out_message` 是否按事件路由调用统一 IM Gateway。
+事件的 `source`、session 和 chat 字段只是元数据，执行权限仅来自独立宿主上下文。Lua 发布继承调用者身份和剩余期限，不能申请可信 router 执行通道。模型／MCP 取消操作限同 source／principal／parent-session；规则编辑属于配置操作，不为已获设备自动化修改权限的调用者提供隔离边界。
 
-`edge_agent` 同时启用两个默认路由；显式匹配的规则仍优先于 fallback。
+| 限额 | 默认值／最大值 |
+| --- | --- |
+| 规则数／每规则动作数 | 32／128；8／16 |
+| 规则文档 | 128 KiB／256 KiB |
+| 排队事件（不含活动事件） | 16／64 |
+| 脚本超时 | 5 秒／30 秒；必须为正 |
+| 含排队时间的事件期限 | 10 秒／120 秒 |
+| 渲染后的输入 | 64 KiB |
+| 原生 emit 链 | 8 跳；继承原期限 |
 
-<Aside type="caution" title="Agent 输入仍要求有效的 LLM API binding">
-  即使初始 API 字段为空，`edge_agent` 也会初始化并启动 AgentSystem。
-  在绑定有效 API 前，Session 输入仍不可用；Event Router、自动化规则、本地 Capability 和 Console REPL 可继续使用。
-</Aside>
-
-## 队列取消与清理
-
-`claw_event_router` 提供了两个“待处理事件队列”管理接口：
-
-- `claw_event_router_cancel_event(event_id)`：取消（跳过）指定 `event_id` 的待处理事件。
-- `claw_event_router_purge_queue(event_type_filter, source_cap_filter, &out_cancelled)`：批量取消待处理事件，可按 `event_type`、`source_cap` 过滤，并返回本次标记数量。
-
-<Aside type="note">
-
-  - 这两个接口作用于“队列里尚未被处理”的事件，不会中断已经在执行中的动作。
-  - 若指定 `event_id` 不存在于待处理队列，`claw_event_router_cancel_event` 将返回 `ESP_ERR_NOT_FOUND`。
-  - 适用于做“快速止损”：例如清空某类触发洪峰、撤销尚未执行的批量自动化事件。
-
-</Aside>
-
-## IM Gateway 出站路由
-
-提供用户交互的平台后端会把消息交给 IM Gateway 归一化。Event 中的 `channel` 标示来源，也作为后续 Event 的默认目标 channel。
-当 Event Router 处理最终发送消息的 Event 时，它统一调用 `send_message` capability，并把目标 `channel`、`chat_id` 放入调用上下文。IM Gateway 再用 `channel + chat_id` 选择 QQ、飞书、Telegram、微信或 Web 后端。
-
-Event Router 不再维护 channel 到平台 Capability 的绑定表；平台也不再暴露 `qq_send_message`、`feishu_send_message` 等专属工具。
-
-## 会话策略
-
-`claw_session_policy_t` 影响 `claw_event_build_session_id` 如何为事件生成 session id，从而决定与 `claw_memory` / `claw_skill` 会话状态的对应关系。
-
-| 策略 | 说明 |
-|------|------|
-| `CHAT` | 按 `source_channel:chat_id` 生成，同一聊天窗口共享会话 |
-| `TRIGGER` | 按 `trigger:source_cap:event_key` 生成，每类触发源独立会话 |
-| `GLOBAL` | 按 `global:source_cap` 生成，同一来源 cap 共享全局会话 |
-| `EPHEMERAL` | 按 `ephemeral:event_id` 生成，每个事件独立的一次性会话 |
-| `NOSAVE` | 生成空 session id（长度为 0），不保存会话历史 |
-
-<Aside type="tip">
-
-  调用自动化或 IM 时，若发现「记忆杂糅」或「Skill 激活态异常」，可检查规则中 `session_policy` 与事件字段是否一致。
-
-</Aside>
+CPU 循环通过 Lua hook 响应取消；原生模块须配合取消和期限。停止不会强制删除任务，也不会重放结果不确定的动作。

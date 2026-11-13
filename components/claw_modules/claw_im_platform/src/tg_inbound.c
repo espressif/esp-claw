@@ -109,7 +109,7 @@ static esp_err_t handle_message(claw_im_tg_handle_t h, cJSON *message)
     } else {
         const char *text = string(message, "text");
         if (text && text[0]) {
-            const claw_im_gateway_inbound_event_t event = {.source_cap = "tg_gateway",
+            const claw_im_gateway_inbound_event_t event = {.source = "tg_gateway",
                                                            .channel = "telegram",
                                                            .chat_id = job->chat,
                                                            .sender_id = from ? job->sender : "",
@@ -228,7 +228,7 @@ static esp_err_t save_attachment(claw_im_tg_handle_t h, attachment_t *job)
         err = claw_im_attachment_build_payload_json(&payload, &saved->payload);
     }
     if (err == ESP_OK) {
-        const claw_im_gateway_inbound_event_t event = {.source_cap = "tg_gateway",
+        const claw_im_gateway_inbound_event_t event = {.source = "tg_gateway",
                                                        .channel = "telegram",
                                                        .chat_id = job->chat,
                                                        .sender_id = job->sender,

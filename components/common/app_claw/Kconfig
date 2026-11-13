@@ -100,14 +100,6 @@ menu "App Claw Config"
                 Create the native script server and expose its mcp_server Lua module.
                 A startup script or the application starts the listening endpoint.
 
-        config APP_CLAW_CAP_ROUTER_MGR
-            bool "Enable router manager capability"
-            select APP_CLAW_CAP_EVENT_ROUTER
-            default y
-            help
-                Enable the router manager capability and keep app_claw's direct dependency
-                on cap_router_mgr.
-
     endmenu
 
     menu "App Claw Lua Modules"

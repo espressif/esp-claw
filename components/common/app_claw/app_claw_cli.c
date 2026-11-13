@@ -21,16 +21,14 @@
 #if CONFIG_APP_CLAW_CAP_LUA
 #include "cmd_cap_lua.h"
 #endif
-#if CONFIG_APP_CLAW_CAP_ROUTER_MGR
-#include "cmd_cap_router_mgr.h"
-#endif
 #if CONFIG_APP_CLAW_SCHEDULER
 #include "cmd_scheduler.h"
 #include "app_scheduler.h"
 #endif
 #include "claw_agent.h"
 #include "claw_cap.h"
-#include "claw_event_publisher.h"
+#include "app_event_router.h"
+#include "app_im_session.h"
 #include "claw_event_router.h"
 #include "claw_skill.h"
 #include "cJSON.h"
@@ -749,7 +747,7 @@ static int cmd_auto_reload(int argc, char **argv)
     (void)argc;
     (void)argv;
 
-    err = claw_event_router_reload();
+    err = claw_event_router_reload(app_event_router_get());
     if (err != ESP_OK) {
         printf("auto_reload failed: %s\n", esp_err_to_name(err));
         return 1;
@@ -767,13 +765,7 @@ static int cmd_auto_rules(int argc, char **argv)
     (void)argc;
     (void)argv;
 
-    output = calloc(1, 4096);
-    if (!output) {
-        printf("Out of memory\n");
-        return 1;
-    }
-
-    err = claw_event_router_list_rules_json(output, 4096);
+    err = claw_event_router_list_rules_json(app_event_router_get(), &output);
     if (err != ESP_OK) {
         printf("auto_rules failed: %s\n", esp_err_to_name(err));
         free(output);
@@ -795,13 +787,7 @@ static int cmd_auto_rule(int argc, char **argv)
         return 1;
     }
 
-    output = calloc(1, 2048);
-    if (!output) {
-        printf("Out of memory\n");
-        return 1;
-    }
-
-    err = claw_event_router_get_rule_json(argv[1], output, 2048);
+    err = claw_event_router_get_rule_json(app_event_router_get(), argv[1], &output);
     if (err != ESP_OK) {
         printf("auto_rule failed: %s\n", esp_err_to_name(err));
         free(output);
@@ -815,28 +801,31 @@ static int cmd_auto_rule(int argc, char **argv)
 
 static int cmd_auto_last(int argc, char **argv)
 {
-    claw_event_router_result_t result = {0};
+    claw_event_router_result_t *result = calloc(1, sizeof(*result));
+    if (!result) return 1;
     esp_err_t err;
 
     (void)argc;
     (void)argv;
 
-    err = claw_event_router_get_last_result(&result);
+    err = claw_event_router_get_last_result(app_event_router_get(), result);
     if (err != ESP_OK) {
         printf("auto_last failed: %s\n", esp_err_to_name(err));
+        free(result);
         return 1;
     }
 
-    printf("matched=%s matched_rules=%d action_count=%d failed_actions=%d route=%d handled_at_ms=%" PRId64 "\n",
-           result.matched ? "true" : "false",
-           result.matched_rules,
-           result.action_count,
-           result.failed_actions,
-           (int)result.route,
-           result.handled_at_ms);
-    printf("first_rule_id=%s\n", result.first_rule_id[0] ? result.first_rule_id : "-");
-    printf("ack=%s\n", result.ack[0] ? result.ack : "-");
-    printf("last_error=%s\n", esp_err_to_name(result.last_error));
+    printf("matched=%s matched_rules=%" PRIu32 " action_count=%" PRIu32 " failed_actions=%" PRIu32 " route=%d handled_at_ms=%" PRId64 "\n",
+           result->matched_rules ? "true" : "false",
+           result->matched_rules,
+           result->action_count,
+           result->failed_actions,
+           (int)result->route,
+           result->handled_at_ms);
+    printf("first_rule_id=%s\n", result->first_rule_id[0] ? result->first_rule_id : "-");
+    printf("ack=%s\n", result->ack[0] ? result->ack : "-");
+    printf("last_error=%s\n", esp_err_to_name(result->last_error));
+    free(result);
     return 0;
 }
 
@@ -849,7 +838,7 @@ static int cmd_auto_add_rule(int argc, char **argv)
         return 1;
     }
 
-    err = claw_event_router_add_rule_json(argv[1]);
+    err = claw_event_router_add_rule_json(app_event_router_get(), argv[1]);
     if (err != ESP_OK) {
         printf("auto_add_rule failed: %s\n", esp_err_to_name(err));
         return 1;
@@ -868,7 +857,7 @@ static int cmd_auto_update_rule(int argc, char **argv)
         return 1;
     }
 
-    err = claw_event_router_update_rule_json(argv[1]);
+    err = claw_event_router_update_rule_json(app_event_router_get(), argv[1]);
     if (err != ESP_OK) {
         printf("auto_update_rule failed: %s\n", esp_err_to_name(err));
         return 1;
@@ -887,7 +876,7 @@ static int cmd_auto_delete_rule(int argc, char **argv)
         return 1;
     }
 
-    err = claw_event_router_delete_rule(argv[1]);
+    err = claw_event_router_delete_rule(app_event_router_get(), argv[1]);
     if (err != ESP_OK) {
         printf("auto_delete_rule failed: %s\n", esp_err_to_name(err));
         return 1;
@@ -903,7 +892,7 @@ static int cmd_auto_emit_message(int argc, char **argv)
     esp_err_t err;
 
     if (argc < 5) {
-        printf("Usage: auto_emit_message <source_cap> <channel> <chat_id> <text>\n");
+        printf("Usage: auto_emit_message <source> <channel> <chat_id> <text>\n");
         return 1;
     }
 
@@ -913,7 +902,7 @@ static int cmd_auto_emit_message(int argc, char **argv)
         return 1;
     }
 
-    err = claw_event_router_publish_message(argv[1], argv[2], argv[3], text, "console", "cli-msg");
+    err = claw_im_session_publish_message(app_im_session_get(), argv[1], argv[2], argv[3], CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT, text, "console", "cli-msg");
     if (err != ESP_OK) {
         printf("auto_emit_message failed: %s\n", esp_err_to_name(err));
         free(text);
@@ -930,7 +919,7 @@ static int cmd_auto_emit_trigger(int argc, char **argv)
     esp_err_t err;
 
     if (argc != 5) {
-        printf("Usage: auto_emit_trigger <source_cap> <event_type> <event_key> <payload_json>\n");
+        printf("Usage: auto_emit_trigger <source> <event_type> <event_key> <payload_json>\n");
         return 1;
     }
 
@@ -945,7 +934,7 @@ static int cmd_auto_emit_trigger(int argc, char **argv)
         cJSON_Delete(json);
     }
 
-    err = claw_event_router_publish_trigger(argv[1], argv[2], argv[3], argv[4]);
+    err = app_event_router_publish_trigger(argv[1], argv[2], argv[3], argv[4]);
     if (err != ESP_OK) {
         printf("auto_emit_trigger failed: %s\n", esp_err_to_name(err));
         return 1;
@@ -1044,9 +1033,6 @@ static void register_cap_cli_commands(void)
 {
 #if CONFIG_APP_CLAW_CAP_LUA
     register_cap_lua();
-#endif
-#if CONFIG_APP_CLAW_CAP_ROUTER_MGR
-    register_cap_router_mgr();
 #endif
 #if CONFIG_APP_CLAW_SCHEDULER
     ESP_ERROR_CHECK(register_scheduler(app_scheduler_get()));

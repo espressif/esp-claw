@@ -1,15 +1,1 @@
-idf_component_register(
-    SRCS
-        "main.c"
-    INCLUDE_DIRS
-        "."
-    REQUIRES
-        cap_router_mgr
-        claw_event_router
-        claw_cap
-        console
-        fatfs
-        cjson
-        nvs_flash
-        wear_levelling
-)
+idf_component_register(SRCS "main.c" INCLUDE_DIRS "." REQUIRES claw_event_router claw_lua_runtime console fatfs wear_levelling)

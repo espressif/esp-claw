@@ -311,7 +311,7 @@ esp_err_t claw_im_gateway_send_file(claw_im_gateway_handle_t h, const claw_im_ga
 }
 esp_err_t claw_im_gateway_publish_inbound(claw_im_gateway_handle_t h, const claw_im_gateway_inbound_event_t *event)
 {
-    if (!event || !required(event->source_cap, CLAW_IM_EVENT_BYTES) || !required(event->chat_id, CLAW_IM_CHAT_BYTES) ||
+    if (!event || !required(event->source, CLAW_IM_EVENT_BYTES) || !required(event->chat_id, CLAW_IM_CHAT_BYTES) ||
         !required(event->message_id, CLAW_IM_CHAT_BYTES) || !optional(event->sender_id, CLAW_IM_CHAT_BYTES) ||
         !optional(event->event_type, CLAW_IM_EVENT_BYTES) ||
         !optional(event->content_type, CLAW_IM_CONTENT_TYPE_BYTES) || !optional(event->text, CLAW_IM_TEXT_BYTES + 1) ||

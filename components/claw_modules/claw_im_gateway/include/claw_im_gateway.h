@@ -71,7 +71,7 @@ typedef struct {
 } claw_im_gateway_platform_config_t;
 
 typedef struct {
-    const char *source_cap;
+    const char *source;
     const char *channel;
     const char *chat_id;
     const char *sender_id;

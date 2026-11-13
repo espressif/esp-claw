@@ -1,327 +1,91 @@
 ---
 title: 数据流与自动化
-description: 事件如何进入路由、规则如何动作、与 Agent 输出的衔接。
+description: 类型化事件、Lua 路由脚本、Agent 会话和 IM 回复。
 ---
 
 import LinkToSource from '@/components/LinkToSource.astro';
-import { Aside } from '@astrojs/starlight/components';
-import { LinkCard } from 'starlight-theme-nova/components'
-import { Code } from 'starlight-theme-nova/components'
+import { Code } from 'starlight-theme-nova/components';
 import RouterRulesSchema from '@/assets/router_rules.schema.json?raw';
 
-ESP-Claw 是一个**事件驱动**的 Agent 框架，「事件」Event 是每个 Agent 消息/自动化的触发基础。
+## 事件流程
 
-<LinkCard href="@lang/reference-project/core-cap-event" title="Core、Capability 与 Event" description="Event 在 ESP-Claw 框架中的消息载体职能" />
+原生 IM 入口通过 IM session 服务确定数字会话和待响应请求。应用发布自有事件与独立可信上下文；router 顺序执行匹配规则，每个 `run_script` 动作携带该上下文启动有界 Lua job。
 
-## 基本定义
+原生 Agent 服务消费 Rust Session 事件流，保留每次已接受输入的回复路由，并将完整输出发布为 `source="agent", event_type="out_message"`。不发送部分 token 片段。路由脚本调用 `im.send_message`；后端接受不代表远端已读或已送达。
 
-### Event
+## 默认脚本
 
-Event 是 ESP-Claw 框架中的消息载体，包含了 Event ID、来源、目标、Event 类型、聊天 ID、发送者、文本或 JSON Payload、时间戳、以及 Session 策略等信息。
+| `/system/router_scripts/` 下的脚本 | 行为 |
+| --- | --- |
+| `agent_input.lua` | 使用宿主 session／request 调用 `agent.session.input{text=args.text}` |
+| `im_session_command.lua` | 在一个 job 内组合 `im.session.command` 和 `im.send_message` |
+| `im_send.lua` | 将类型化参数传给 `im.send_message` |
 
-`claw_event_t`（见 <LinkToSource path="components/claw_modules/claw_utils/include/claw_event.h" />）通过结构体组织上述信息。
+恢复规则先消费 `/session` 命令，再按规则发送工作中回复、将普通消息交给 Agent、确认附件并发送 Agent 输出。未匹配规则后不会运行隐藏 C 兜底。新增事件处理通过编辑规则和独立 Lua 脚本实现。
 
-### Event Router
+Source: <LinkToSource relativePath="application/edge_agent/fatfs_image/system/.recovery/router_rules/router_rules.json" />
 
-`claw_event_router` 是 ESP-Claw 框架中的事件调度器，负责将 Event 按照规则进行调度。
+## 规则定义
 
-### 规则
-
-`router_rules.json` 是 ESP-Claw 框架中的自动化规则文件，指定进入 `claw_event_router` 的 Event 如何处理。
-`router_rules.json` 中的规则顺序决定了 Event 匹配规则的顺序。每条规则的主要内容有：
-- `id`: 规则的唯一标识。
-- `ack`: 规则命中后，可选的确认消息。
-- `consume_on_match`: 是否在规则命中后，阻止继续向下传递。
-- `match`: 规则的匹配条件。
-- `actions`: 规则的动作列表，例如：
-    | 动作类型 | 典型用途 |
-    |--------------|----------|
-    | `call_cap` | 执行某个 Capability，包括 `agent` RPC 入口 |
-    | `run_script` | 运行 Lua 脚本 |
-    | `send_message` | 通过统一 IM Gateway 按 `channel + chat_id` 发送消息 |
-    | `emit_event` | 生成新的事件并传递给 `claw_event_router` |
-    | `drop` | 丢弃事件 |
-
-<Aside type="tip">
-  `run_script`、`send_message`、`emit_event` 等动作，参数应放在 `actions[*].input` 中（例如 `{"type":"run_script","input":{"path":"demo.lua"}}`），而不是放在动作对象顶层。
-</Aside>
-
-`match.text` 默认使用精确匹配。若要定义命令式规则，可将 `match.text_match_rule` 设置为 `prefix`；路由器会先左裁剪输入文本，要求命令后面是字符串结尾或空白字符，并把后续参数暴露为 `{{match.remainder}}`。
+DATA 的 `router_rules/router_rules.json` 是有序数组。SYSTEM 的 `.recovery/router_rules/router_rules.json` 仅为缺失 DATA 文件提供种子。损坏或旧格式规则明确失败并保留内容；在途事件使用原快照，已提交编辑影响后续事件。
 
 ```json
 {
-  "id": "run_script_command",
-  "match": {
-    "event_type": "message",
-    "event_key": "text",
-    "content_type": "text",
-    "text": "/run",
-    "text_match_rule": "prefix"
-  },
-  "actions": [
-    {
-      "type": "run_script",
-      "input": {
-        "path": "/fatfs/skills/runner/scripts/run.lua",
-        "args": {
-          "command": "{{match.remainder}}"
-        }
-      }
-    }
-  ]
-}
-```
-
-命中文本相关模板包括 `{{match.text}}`、`{{match.rule}}`、`{{match.remainder}}`。
-
-`edge_agent` 自带用于处理 IM 消息收发等基础任务的 recovery `router_rules.json`。见 <LinkToSource relativePath="application/edge_agent/fatfs_image/system/.recovery/router_rules/router_rules.json" />。
-
-`router_rules.json` 的详细语法定义可见 JSON Schema。
-
-<details>
-    <summary>router_rules.json 的 JSON Schema</summary>
-    <Code lang="json" code={RouterRulesSchema} title="router_rules.schema.json" />
-</details>
-
-<Aside type="tip" title="手动修改 router_rules.json">
-    `edge_agent` 的 `router_rules.json` 位于 `/fatfs/router_rules/router_rules.json`。
-    虽然更推荐使用 Console 命令增删修改规则，你也可以通过 Web 配置页的文件系统管理功能直接编辑 `router_rules.json`。
-
-    **修改后，需要执行 `router --reload` 命令使修改生效。**
-</Aside>
-
-## 将文本路由给 Agent
-
-Agent 输入是普通 Capability 调用，不存在 Agent 专用 Router action：
-
-```json
-{
-  "type": "call_cap",
-  "cap": "agent",
-  "input": {
-    "method": "session.input",
-    "args": {
-      "text": "{{event.text}}"
-    }
-  }
-}
-```
-
-入站事件的 numeric `session_id` 与可选 `request_id` 通过 call context
-传递。`request_id` 为零时，`session.input` 先中断正在运行的 turn，再提交
-新 turn；Session 空闲时 interrupt 是 no-op。非零时则回答
-`INPUT_REQUESTED`。
-
-## Event Router 的工作流程
-
-### 规则匹配流程
-
-Event 进入 Event Router 后，从队列取出并逐条与规则集匹配。以下流程图展示完整逻辑：
-
-```d2
-direction: down
-
-queue: "Event 队列"
-guard: {
-  label: "来源为\nclaw_event_router?"
-  shape: diamond
-}
-skip: "跳过（防止路由自循环）"
-init_ctx: "构建 ctx（event / rule / vars / last）"
-has_more: {
-  label: "还有下一条规则?"
-  shape: diamond
-}
-match_check: {
-  label: "规则已启用 &&\n所有 match 字段命中?"
-  shape: diamond
-}
-exec_actions: "依次执行动作列表"
-consume_check: {
-  label: "consume_on_match\n= true?"
-  shape: diamond
-}
-stop: "停止匹配\n（Event 已消耗）"
-fallback_check: {
-  label: "未命中任何规则 &&\ndefault_route_messages_to_agent &&\nevent_type = \"message\"?"
-  shape: diamond
-}
-run_default: "提交给默认 Agent\n（call_cap agent）"
-done: "处理完成"
-
-queue -> guard: "取出 Event"
-guard -> skip: "是"
-guard -> init_ctx: "否"
-init_ctx -> has_more
-has_more -> match_check: "是"
-has_more -> fallback_check: "否（遍历完毕）"
-match_check -> exec_actions: "命中"
-match_check -> has_more: "未命中"
-exec_actions -> consume_check
-consume_check -> stop: "是"
-consume_check -> has_more: "否，继续"
-fallback_check -> run_default: "是"
-fallback_check -> done: "否"
-```
-
-## `out_message` 事件与出站消息
-
-Agent 输入使用 `call_cap`，指定 `cap="agent"`、`method="session.input"` 与 `args.text`。`cap_agent` 同步接收输入、独占消费 Session stream、聚合 output delta，并在 output end 时异步发布一条 `out_message` 事件。
-
-如需将 Agent 响应发送到 IM 通道，需要为 `out_message` 配置对应的路由规则，例如：
-
-```json
-{
-  "id": "agent_out_message_send_message",
+  "id": "agent_out_message",
+  "enabled": true,
   "consume_on_match": true,
-  "match": {
-    "source_cap": "agent",
-    "event_type": "out_message"
-  },
-  "actions": [
-    {
-      "type": "send_message",
-      "input": {
-        "message": "{{event.text}}"
-      }
-    }
-  ]
+  "match": {"source": "agent", "event_type": "out_message"},
+  "actions": [{"type": "run_script", "input": {
+    "path": "/system/router_scripts/im_send.lua",
+    "args": {"message": "{{event.text}}"},
+    "timeout_ms": 5000
+  }}]
 }
 ```
 
-省略 `channel` / `chat_id` 时，`send_message` 使用 `cap_agent` 在对应 Session 输入被接受时绑定的路由。
+可选规则字段：`description`、`enabled`（true）、`consume_on_match`（false）、`ack`、`vars`、`match`。必须提供 `id` 和非空 `actions` 数组。`ack` 是诊断文本，不是发送动作。未知字段和重复键会被拒绝。
 
-## 推理任务取消与清理
+匹配字段：`event_type`、`event_key`、`source`、`channel`、`chat_id`、`content_type`、`text`、`text_match_rule`。缺失／空字段通配，其他值精确匹配。`channel` 指 `source_channel`；message 事件的 `event_key` 为 `text`，其他事件取 `message_id` 或 `event_id`。
 
-Agent 执行与 Router 队列项使用彼此独立的取消接口。
+文本模式默认 `exact`。`prefix` 跳过开头 ASCII 空白、要求前缀后为空白或字符串结束，并通过 `{{match.remainder}}` 暴露去除空白后的余下文本，因此 `/session` 不匹配 `/sessionnew`。
 
-对应地，框架提供了两层“取消”能力（C API）：
+## 动作与模板
 
-- `claw_cap_call("agent", {"method":"session.interrupt"|"session.cancel",...})`：中断或取消 numeric Agent Session。
-- `claw_event_router_cancel_event(event_id)`：标记并跳过队列中尚未处理的单个 Event。
-- `claw_event_router_purge_queue(event_type_filter, source_cap_filter, &out_cancelled)`：批量标记并跳过队列中的待处理 Event（可按事件类型、来源 cap 过滤）。
+| 动作 | 输入 |
+| --- | --- |
+| `run_script` | `{path,args?,timeout_ms?}`；超时为正，至多 30 秒 |
+| `emit_event` | 类型化事件，必须有 `source` 和 `event_type` |
+| `drop` | 无输入；停止本事件 |
 
-<Aside type="note">
+动作顺序执行，失败停止事件，除非该动作设为 `fail_open=true`。`consume_on_match` 在本规则执行后结束事件。不再提供 `call_cap`、`send_message` 或 `last.*` 结果链；依赖操作在 Lua 脚本内组合，使用全局 `args` 表并显式处理错误。
 
-- 这些接口只对“还没完成处理”的对象生效；已处理完成的请求/Event 不会被回滚。
-  - Agent 取消以 numeric Session 为目标；`request_id` 保留用于回答 `INPUT_REQUESTED`。
-  - Event Router 的取消是“跳过队列中的待处理项”，不影响已进入执行阶段的动作。
-</Aside>
+模板可访问 `event.*`、`vars.*`、`rule.id`、`match.text`、`match.rule` 和 `match.remainder`。整值占位符保留 JSON 类型，例如 `"{{event.payload}}"` 可生成对象。混合文本仅接受标量；缺失引用会失败，解析所得数据中的模板文本不会二次执行。模板／Lua 事件数据中的 ID 与时间戳为十进制字符串。
 
-## `agent_stage` 事件与执行过程通知
+## 发布与取消
 
-除最终结果对应的 `out_message` 外，`cap_agent` 还会为 Session stream 中的工具调用发布 `agent_stage` 事件。
-
-`agent_stage` 事件的结构为：
-- `source_cap`：`agent`
-- `event_type`：`agent_stage`
-- `event.text`：工具调用过程中的阶段性信息
-
-`cap_agent` 对从 `claw_agent.h` 收到的每个完整 Tool Call 发布一条 `agent_stage/tool_call`。
-reasoning 与 token delta 不进入 Event Router 队列；output delta 聚合至 `OUTPUT_END`。
-
-`agent_stage` 事件可以被路由到 IM 等通道，以实时向用户反馈「工作进度」。
-例如规则可以匹配 `source_cap=agent,event_type=agent_stage`，再将 `{{event.text}}` 发回来源 IM 会话。
-
-## 定时调度
-
-`cap_scheduler` 提供基于时间的事件触发能力，支持 `once`（一次性）、`interval`（间隔重复）和 `cron`（日历表达式，5 段，不含秒）三种调度类型。
-
-调度器**只负责到时发布 Event**，触发后的具体行为由 Event Router 的规则决定。因此，添加定时任务通常需要同时：
-
-1. 添加一条调度项（`schedules.json` 或通过 `scheduler_add`）
-2. 添加一条匹配的路由规则（`router_rules.json` 或通过 `add_router_rule`）
-
-典型的匹配方式：调度项设置 `event_type: "schedule"` + `event_key`，路由规则用 `match.event_type` + `match.event_key` 命中。
-
-### 调度器的 Console 命令
-
-```sh
-scheduler --list                     # 列出所有调度项
-scheduler --reload                   # 从磁盘重新载入
-scheduler --add --json '<json>'      # 新增调度项
-scheduler --enable <id>              # 启用
-scheduler --disable <id>             # 禁用
-scheduler --pause <id>               # 暂停
-scheduler --resume <id>              # 恢复
-scheduler --trigger <id>             # 立即触发一次
+```lua
+local receipt, err = require("event_publisher").publish {
+  source = "sensor", event_type = "sample", message_id = "temperature",
+  payload = {celsius = 23.5}
+}
+if not receipt then return nil, err end
+return receipt -- {status="accepted", event_id=...}
 ```
 
-### 调度器的 LLM 工具
+事件字段不会授予执行权限。Lua 发布保留宿主身份、回复目标和期限。已接受的发布在调用者正常结束后继续存在，也不会因调用者取消而自动撤回。可用 `router.cancel(id)` 或 `router.purge(type?, source?)`；模型／MCP 只能取消自己作用域内的事件。取消不能撤销此前 IM 发送或已接受的 Agent 输入。
 
-`cap_scheduler` 注册了 `scheduler_list`、`scheduler_get`、`scheduler_add`、`scheduler_update`、`scheduler_remove`、`scheduler_enable`、`scheduler_disable`、`scheduler_pause`、`scheduler_resume`、`scheduler_trigger_now`、`scheduler_reload` 等 LLM 可调用工具。`cap_scheduler` 默认对 LLM 可见，无需通过 Skill 激活即可使用。
+默认值：16 个排队事件，每脚本 5 秒，每事件含排队 10 秒，渲染后动作输入 64 KiB。资源耗尽／超时明确失败，不盲目重试或重放。原生 emit 链最多 8 跳；Lua 转发保留原期限。[Event Router](@lang/reference-core/claw-event-router)列出完整限额。
 
-`cap_router_mgr` 注册了 `list_router_rules`、`get_router_rule`、`add_router_rule`、`update_router_rule`、`delete_router_rule`、`reload_router_rules` 等 LLM 可调用工具。
+## Agent 阶段与定时调度
 
-<Aside type="tip">
-  调度器与路由管理器均提供了 Skill 文件（`cap_scheduler.md`、`cap_router_mgr.md`），LLM 可在需要时激活对应 Skill 以获取详细用法指引。
-</Aside>
+Agent 桥为已完成工具调用发布 `agent_stage`，为生命周期／usage 发布 `agent_event`。可添加显式 Lua 规则处理它们。完整助手输出、错误和输入请求文本通过 `out_message` 发送，部分 token 保留在内部。
 
-## Event Router 提供的 Console 命令
+`require("scheduler")` 管理原生计划。被接受的触发转成 `source="scheduler"` 事件；匹配其 `event_type`／`event_key` 并执行 Lua 脚本。调度回执表示队列接入，不代表脚本或 Agent 已完成。
 
-<LinkCard href="@lang/reference-project/console-usage" title="Console 交互" description="查看 Console 命令的基本用法" />
+## Console 与 schema
 
-Event Router 通过 `cap_router_mgr` 提供一组 `router` Console 命令。
+现有 `auto_reload`、`auto_rules`、`auto_rule`、`auto_last`、`auto_add_rule`、`auto_update_rule`、`auto_delete_rule`、`auto_emit_message`、`auto_emit_trigger` 命令改为调用原生对象。消息注入先解析 IM session，规则 JSON 读取不再被 4 KiB 输出缓冲区截断。
 
-```sh
-router --rules                     # 列出当前规则集 JSON
-router --rule <id>                 # 查看单条规则 JSON
-router --add-rule-json '<json>'    # 新增一条规则
-router --update-rule-json '<json>' # 按 id 替换一条规则
-router --delete-rule <id>          # 删除一条规则
-router --reload                    # 重新载入 router_rules.json
-router --emit-message ...          # 发布消息 Event
-router --emit-trigger ...          # 发布触发 Event
-router --last                      # 查看最近一次匹配统计
-```
+schema 描述静态结构；固件还检查 UTF-8 字节长度、ID／键唯一性、JSON 深度／token 预算、渲染后大小和运行时权限。
 
-- `router --emit-message` 模拟一条来自 IM 的消息 Event：
-
-    ```sh
-    router --emit-message --source-cap <source_cap> --channel <channel> --chat-id <chat_id> --text <text...>
-    # router --emit-message --source-cap qq_gateway --channel qq --chat-id 123456 --text hello world
-    ```
-
-    | 参数 | 说明 | 示例 |
-    |------|------|------|
-    | `source_cap` | 来源 Capability 名称 | `qq_gateway` |
-    | `channel` | 来源频道 | `qq` |
-    | `chat_id` | 聊天 ID（群号 / 话题 ID 等） | `123456` |
-    | `text...` | 消息文本（支持空格，多词自动拼接） | `hello world` |
-
-
-
-- `router --emit-trigger` 模拟一条触发类 Event：
-    ```sh
-    router --emit-trigger --source-cap <source_cap> --event-type <event_type> --event-key <event_key> --payload-json '<payload_json>'
-    # router --emit-trigger --source-cap tester --event-type trigger --event-key smoke_test --payload-json '{"ok":true}'
-    ```
-
-    | 参数 | 说明 | 示例 |
-    |------|------|------|
-    | `source_cap` | 来源 Capability 名称 | `tester` |
-    | `event_type` | 事件类型，对应规则 `match.event_type` | `trigger` |
-    | `event_key` | 事件键，对应规则 `match.event_key` | `smoke_test` |
-    | `payload_json` | JSON 对象格式的 Payload | `'{"ok":true}'` |
-
-
-
-- `router --last` 输出最近一次 Event 的处理结果，例如：
-
-    ```text
-    matched=true matched_rules=1 action_count=2 failed_actions=0 route=1 handled_at_ms=...
-    first_rule_id=handle-message
-    ack=matched:handle-message
-    last_error=ESP_OK
-    ```
-
-    | 字段 | 说明 |
-    |------|------|
-    | `matched` | 是否命中至少一条规则 |
-    | `matched_rules` | 命中规则总数 |
-    | `action_count` | 执行动作总数 |
-    | `failed_actions` | 执行失败的动作数 |
-    | `route` | `0` = PASS（未消耗），`1` = CONSUMED（已消耗） |
-    | `first_rule_id` | 第一条命中规则的 `id` |
-    | `ack` | 命中规则的 `ack` 字段渲染结果 |
-    | `last_error` | 最后一次动作的错误码 |
+<Code code={RouterRulesSchema} lang="json" />

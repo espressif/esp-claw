@@ -34,7 +34,7 @@
 #include "claw_paths.h"
 #include "claw_skill.h"
 #if CONFIG_APP_CLAW_CAP_EVENT_ROUTER
-#include "claw_event_publisher.h"
+#include "app_event_router.h"
 #include "claw_event_router.h"
 #endif
 #include "esp_check.h"
@@ -50,14 +50,18 @@
 
 static const char *TAG = "app_claw";
 #if CONFIG_APP_CLAW_CAP_EVENT_ROUTER
-static const char *APP_STARTUP_EVENT_SOURCE_CAP = "app_claw";
+static const char *APP_STARTUP_EVENT_SOURCE = "app_claw";
 static const char *APP_STARTUP_EVENT_TYPE = "startup";
 static const char *APP_STARTUP_EVENT_KEY = "boot_completed";
 
-static void app_claw_delivery(uint32_t session_id, esp_err_t result, void *ctx)
+static void app_claw_delivery(const claw_event_t *event, const claw_event_router_result_t *result, void *ctx)
 {
     (void)ctx;
-    esp_err_t err = claw_im_catalog_set_delivery(app_im_catalog_get(), session_id, result == ESP_OK ? "submitted" : "failed");
+    if (strcmp(event->source, "agent") || strcmp(event->event_type, "out_message") || !event->session_id) return;
+    bool sent = result->last_error == ESP_OK && result->action_count && result->route != CLAW_EVENT_ROUTER_DROPPED;
+    if (!sent && event->request_id)
+        (void)claw_im_session_clear_input_request(app_im_session_get(), event->session_id, event->request_id);
+    esp_err_t err = claw_im_catalog_set_delivery(app_im_catalog_get(), event->session_id, sent ? "submitted" : "failed");
     if (err != ESP_OK) ESP_LOGW(TAG, "Cannot save delivery status: %s", esp_err_to_name(err));
 }
 
@@ -78,7 +82,7 @@ static esp_err_t app_claw_handle_im_gateway_inbound(
     if (strcmp(event_type, "message") == 0 &&
             inbound->text && inbound->text[0]) {
         return claw_im_session_publish_message(app_im_session_get(),
-                   inbound->source_cap,
+                   inbound->source,
                    inbound->channel,
                    inbound->chat_id,
                    CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT,
@@ -87,7 +91,7 @@ static esp_err_t app_claw_handle_im_gateway_inbound(
                    inbound->message_id);
     }
 
-    strlcpy(event.source_cap, inbound->source_cap, sizeof(event.source_cap));
+    strlcpy(event.source, inbound->source, sizeof(event.source));
     strlcpy(event.event_type, event_type, sizeof(event.event_type));
     strlcpy(event.source_channel, inbound->channel, sizeof(event.source_channel));
     strlcpy(event.chat_id, inbound->chat_id, sizeof(event.chat_id));
@@ -110,7 +114,7 @@ static esp_err_t app_claw_handle_im_gateway_inbound(
     event.text = (char *)(inbound->text ? inbound->text : "");
     event.payload_json = (char *)(inbound->payload_json ?
                                   inbound->payload_json : "{}");
-    return claw_event_router_publish(&event);
+    return app_event_router_publish(&event);
 }
 #endif
 
@@ -418,7 +422,7 @@ static esp_err_t app_claw_publish_startup_event(void)
 
     ESP_LOGI(TAG, "Publishing startup trigger event: %s/%s",
              APP_STARTUP_EVENT_TYPE, APP_STARTUP_EVENT_KEY);
-    return claw_event_router_publish_trigger(APP_STARTUP_EVENT_SOURCE_CAP,
+    return app_event_router_publish_trigger(APP_STARTUP_EVENT_SOURCE,
                                              APP_STARTUP_EVENT_TYPE,
                                              APP_STARTUP_EVENT_KEY,
                                              payload_json);
@@ -503,7 +507,7 @@ claw_scheduler_handle_t app_scheduler_get(void) { return s_scheduler; }
 static esp_err_t app_scheduler_publish(const claw_event_t *event, void *ctx)
 {
     (void)ctx;
-    return claw_event_router_publish(event);
+    return app_event_router_publish(event);
 }
 #endif
 
@@ -515,15 +519,7 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
     app_claw_storage_paths_t paths;
     claw_agent_config_t agent_config = {0};
 #if CONFIG_APP_CLAW_CAP_EVENT_ROUTER
-    claw_event_router_config_t router_config = {
-        .rules_path = NULL,
-        .on_delivery = app_claw_delivery,
-        .task_stack_size = 8 * 1024,
-        .task_priority = 5,
-        .task_core = tskNO_AFFINITY,
-        .default_route_messages_to_agent = false,
-        .default_route_agent_output_to_channel = false,
-    };
+    claw_event_router_config_t router_config = {.on_result = app_claw_delivery};
 #endif
     if (!config) {
         return ESP_ERR_INVALID_ARG;
@@ -558,14 +554,13 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
     app_claw_audio_start_service();
 
 #if CONFIG_APP_CLAW_CAP_EVENT_ROUTER
-    router_config.default_route_messages_to_agent = true;
-    router_config.default_route_agent_output_to_channel = true;
+    router_config.runtime = app_lua_runtime_get();
     router_config.rules_path = paths.router_rules_path;
     router_config.recovery_rules_path = paths.router_recovery_path;
 #endif
 
 #if CONFIG_APP_CLAW_CAP_EVENT_ROUTER
-    ESP_RETURN_ON_ERROR(claw_event_router_init(&router_config), TAG, "Failed to init event router");
+    ESP_RETURN_ON_ERROR(app_event_router_create(&router_config), TAG, "Failed to init event router");
 #endif
 
 #if CONFIG_APP_CLAW_SCHEDULER
@@ -629,7 +624,7 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
     ESP_RETURN_ON_ERROR(claw_agent_start(), TAG, "Failed to start AgentSystem");
 
 #if CONFIG_APP_CLAW_CAP_EVENT_ROUTER
-    ESP_RETURN_ON_ERROR(claw_event_router_start(), TAG, "Failed to start event router");
+    ESP_RETURN_ON_ERROR(claw_event_router_start(app_event_router_get()), TAG, "Failed to start event router");
 #endif
 #if CONFIG_APP_CLAW_SCHEDULER
     ESP_RETURN_ON_ERROR(claw_scheduler_start(s_scheduler), TAG, "Failed to start scheduler");

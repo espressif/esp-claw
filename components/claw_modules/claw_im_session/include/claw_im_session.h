@@ -40,7 +40,7 @@ typedef struct {
  * <message channel="..." chat_id="...">...</message>, then publish it.
  * /session remains an unwrapped control message parsed by the IM command layer and
  * therefore does not create an implicit session. */
-esp_err_t claw_im_session_publish_message(claw_im_session_handle_t h, const char *source_cap, const char *channel,
+esp_err_t claw_im_session_publish_message(claw_im_session_handle_t h, const char *source, const char *channel,
                                           const char *chat_id, claw_agent_session_persistence_t persistence,
                                           const char *text, const char *sender_id, const char *message_id);
 

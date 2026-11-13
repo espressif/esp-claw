@@ -41,6 +41,7 @@ set(app_claw_srcs
     "app_mcp.c"
     "app_agent_service.c"
     "app_im_session.c"
+    "app_event_router.c"
     "app_im_gateway.c"
 )
 

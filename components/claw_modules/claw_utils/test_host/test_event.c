@@ -31,7 +31,7 @@ int main(void)
     source->payload_json = malloc(CLAW_EVENT_MAX_PAYLOAD_BYTES + 2);
     assert(source->text && source->payload_json);
     strcpy(source->event_id, "event-1");
-    strcpy(source->source_cap, "host");
+    strcpy(source->source, "host");
     strcpy(source->event_type, "message");
     strcpy(source->chat_id, "chat-搜索");
     source->session_id = UINT32_MAX;
@@ -89,7 +89,7 @@ int main(void)
     static const struct {
         size_t offset, length;
     } fields[] = {
-        FIELD(event_id),       FIELD(source_cap),      FIELD(event_type),      FIELD(source_channel),
+        FIELD(event_id),       FIELD(source),      FIELD(event_type),      FIELD(source_channel),
         FIELD(target_channel), FIELD(source_endpoint), FIELD(target_endpoint), FIELD(chat_id),
         FIELD(sender_id),      FIELD(message_id),      FIELD(correlation_id),  FIELD(content_type),
     };

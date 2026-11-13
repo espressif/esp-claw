@@ -1,11 +1,12 @@
 idf_component_register(
     SRCS
         "src/claw_event_router.c"
+        "src/router_rules.c"
+        "src/router_template.c"
     INCLUDE_DIRS
         "include"
     REQUIRES
-        claw_cap
+        claw_lua_runtime
         claw_utils
         freertos
-        console
 )

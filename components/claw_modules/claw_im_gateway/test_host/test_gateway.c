@@ -92,7 +92,7 @@ static void enable(backend_t *b, const char *channel)
 }
 static const claw_im_gateway_message_t message = {.channel = "one", .chat_id = "chat", .message = "hello"};
 static const claw_im_gateway_inbound_event_t event = {
-    .source_cap = "test", .channel = "one", .chat_id = "chat", .message_id = "id", .text = "hello"};
+    .source = "test", .channel = "one", .chat_id = "chat", .message_id = "id", .text = "hello"};
 static void destroy(backend_t *b)
 {
     assert(claw_im_gateway_stop(b->gateway, 0) == ESP_OK);

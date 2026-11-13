@@ -29,7 +29,7 @@ static esp_err_t validate(const claw_event_t *event)
             return err;                                                                                                \
     } while (0)
     CHECK_FIELD(event_id);
-    CHECK_FIELD(source_cap);
+    CHECK_FIELD(source);
     CHECK_FIELD(event_type);
     CHECK_FIELD(source_channel);
     CHECK_FIELD(target_channel);

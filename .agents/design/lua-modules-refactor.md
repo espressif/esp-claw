@@ -629,6 +629,11 @@ idf.py build
 - 第三十三批（P5 的共用事件边界）：claw_event.h/.c 迁入 claw_utils，scheduler 和 IM session 删除对 router 的构建依赖；Lua IM 与对应主机测试不再借用 router include 路径。事件 clone 先验证所有定长字段的内部终止符/UTF-8、text/payload 各 64 KiB 上限和 session policy，再复制；校验/分配失败清空目标，禁止原地 clone，未知 policy 不再默认为 chat。这里只定义事件数据与内存所有权，发布权限仍由接收服务检查，source_cap 的协议迁移与 router 动作收敛在后续批次完成。
 - 第三十三批验证：实际事件/UTF-8 实现的 ASan/UBSan 覆盖 64 KiB 完整字节和超限、所有定长字段不终止/坏 UTF-8、独立复制、逐处分配失败及未知 policy；scheduler、IM bindings 和 Lua IM 主机回归，全 IM/MCP S3 固件及中英文文档构建通过。
 
+- 第三十四批（P5 的 Lua Router）：router 改为显式对象，删除全局发布入口、capability dispatch、内置 Agent／IM fallback 和 cap_router_mgr。规则只保留 run_script／emit_event／drop；完整动态 JSON CRUD、不可变快照、FAT .new/.bak 回滚与缺失文件恢复，损坏／旧格式文件不覆盖。原生事件元数据 source_cap 改为 source，共用严格事件 JSON codec 验证字段、UTF-8、重复键、有限数字和十进制 ID／时间戳。
+- 第三十四批执行契约：有界队列、单 worker 顺序动作、不持状态锁执行 Lua／I/O，回调独立引用完成对象，取消等终态清理且 stop 超时保留对象。宿主上下文独立于事件元数据；Lua 发布继承身份／路由／期限，取消限定 source/principal/parent-session，已接受发布不自动撤回。原生 emit 八跳，Lua 转发继承期限。规则编辑仍是设备配置操作，不宣称隔离有配置修改权的调用者。
+- 第三十四批应用迁移：新增 router Lua module，event_publisher 收敛为 publish(envelope) 并返回事件 ID；应用桥构造原生可信上下文，默认规则转为 SYSTEM 下的 agent_input／im_session_command／im_send 脚本，删除 last.* 跨动作结果链。旧 Console 自动化命令调用对象，规则读取取消固定 2/4 KiB 缓冲。受影响的规则文档／schema 和中英文指南已更新。
+- 第三十四批验证：真实 Lua/runtime/router/bindings 的 ASan/UBSan 通过，覆盖在途快照与锁外 CRUD、队列满／作用域取消／purge／超时排空、FAT rename 失败回滚与坏文件保留、模板类型／未知引用／前缀边界／大 ID／限额、Lua 业务失败及 fail_open。Agent 应用桥、scheduler、IM bindings、Lua IM、事件 clone 回归通过；全 IM/MCP S3 固件、独立 router smoke 固件、文档构建／中英文行对齐通过。未烧录、未连接真实 LLM／IM。既有 DATA 旧规则／旧配置的离线迁移，以及其余 C capability 适配删除继续在下一批完成。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：
@@ -640,7 +645,7 @@ idf.py build
 - [JSON 值转换](../../components/lua_modules/lua_module_json/src/lua_module_json.c)
 - [thread 的跨 VM 输出桥](../../components/lua_modules/lua_module_thread/src/thread_job.c)
 - [thread 同步对象和限额](../../components/lua_modules/lua_module_thread/src/thread_sync.c)
-- [Rust C capability 工具适配](../../agent-framework/crates/claw-cabi/src/tool.rs)
+- [Rust 四个 Lua 工具](../../agent-framework/crates/claw-cabi/src/lua_tools.rs)
 - [Agent C 会话接口](../../agent-framework/crates/claw-cabi/include/claw_agent.h)
 - [Agent 原生会话服务](../../components/claw_modules/claw_agent_service/README.md)
 - [Agent Lua 接口](../../components/lua_modules/lua_module_agent/README.md)

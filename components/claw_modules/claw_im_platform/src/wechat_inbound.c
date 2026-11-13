@@ -109,7 +109,7 @@ static esp_err_t publish(claw_im_wechat_handle_t h, const wechat_message_t *m, c
 {
     if (atomic_load(&h->stop))
         return CLAW_IM_ERR_CANCELLED;
-    const claw_im_gateway_inbound_event_t event = {.source_cap = "wechat_gateway",
+    const claw_im_gateway_inbound_event_t event = {.source = "wechat_gateway",
                                                    .channel = "wechat",
                                                    .chat_id = m->chat,
                                                    .sender_id = m->sender,

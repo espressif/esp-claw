@@ -22,8 +22,8 @@ print(string.format(
     chat_id
 ))
 
-event_publisher.publish({
-    source_cap = "lua_script",
+local receipt, err = event_publisher.publish({
+    source = "lua_script",
     event_type = "trigger",
     source_channel = channel,
     target_channel = channel,
@@ -40,4 +40,5 @@ event_publisher.publish({
     },
 })
 
-print("[event_router_demo] llm analyze trigger published")
+if not receipt then error(err.message) end
+return receipt

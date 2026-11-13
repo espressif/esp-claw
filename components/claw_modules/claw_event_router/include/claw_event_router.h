@@ -1,121 +1,76 @@
-/*
- * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
- *
- * SPDX-License-Identifier: Apache-2.0
- */
+// Instance-owned event admission, ordered Lua actions and persistent rule management.
 #pragma once
-
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-
-#include "claw_cap.h"
 #include "claw_event.h"
+#include "claw_execution_context.h"
+#include "claw_lua_runtime.h"
 #include "esp_err.h"
-#include "freertos/FreeRTOS.h"
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+typedef struct claw_event_router_t *claw_event_router_handle_t;
 
-typedef struct {
-    const char *rules_path;
-    /** Optional read-only fallback used to replace rules_path when it cannot be read or validated. */
-    const char *recovery_rules_path;
-    size_t max_rules;
-    size_t max_actions_per_rule;
-    size_t cap_output_size;
-    uint32_t event_queue_len;
-    uint32_t task_stack_size;
-    UBaseType_t task_priority;
-    BaseType_t task_core;
-    bool default_route_messages_to_agent;
-    bool default_route_agent_output_to_channel;
-    void (*on_delivery)(uint32_t session_id, esp_err_t result, void *ctx);
-    void *delivery_ctx;
-} claw_event_router_config_t;
+typedef enum {
+    CLAW_EVENT_ROUTER_UNMATCHED,
+    CLAW_EVENT_ROUTER_PROCESSED,
+    CLAW_EVENT_ROUTER_CONSUMED,
+    CLAW_EVENT_ROUTER_DROPPED,
+} claw_event_router_route_t;
 
 typedef struct {
-    bool matched;
-    int matched_rules;
-    int action_count;
-    int failed_actions;
+    claw_event_router_route_t route;
+    uint32_t matched_rules;
+    uint32_t action_count;
+    uint32_t failed_actions;
+    esp_err_t last_error;
     int64_t handled_at_ms;
     char first_rule_id[64];
     char ack[256];
-    claw_cap_event_route_t route;
-    esp_err_t last_error;
 } claw_event_router_result_t;
 
-typedef enum {
-    CLAW_EVENT_ROUTER_ACTION_CALL_CAP = 0,
-    CLAW_EVENT_ROUTER_ACTION_RUN_SCRIPT = 1,
-    CLAW_EVENT_ROUTER_ACTION_SEND_MESSAGE = 2,
-    CLAW_EVENT_ROUTER_ACTION_EMIT_EVENT = 3,
-    CLAW_EVENT_ROUTER_ACTION_DROP = 4,
-} claw_event_router_action_kind_t;
-
-typedef enum {
-    CLAW_EVENT_ROUTER_TEXT_MATCH_EXACT = 0,
-    CLAW_EVENT_ROUTER_TEXT_MATCH_PREFIX = 1,
-} claw_event_router_text_match_rule_t;
-
+// Borrowed values; called without router locks. Keep bounded and never stop or
+// delete this router from its own callback. Publication/CRUD are reentrant.
+typedef void (*claw_event_router_result_cb_t)(const claw_event_t *event, const claw_event_router_result_t *result,
+                                              void *ctx);
 typedef struct {
-    char event_type[96];
-    char event_key[96];
-    char source_cap[96];
-    char channel[96];
-    char chat_id[96];
-    char content_type[96];
-    char text[96];
-    claw_event_router_text_match_rule_t text_match_rule;
-} claw_event_router_match_t;
+    claw_lua_runtime_handle_t runtime; // Borrowed; outlives this router and all its jobs.
+    const char *rules_path;
+    const char *recovery_rules_path; // Read only; used ONLY when rules_path is missing.
+    size_t max_rules;                // Default 32, max 128.
+    size_t max_actions_per_rule;     // Default 8, max 16.
+    size_t max_document_bytes;       // Default 128 KiB, max 256 KiB.
+    size_t event_queue_len;          // Default 16, max 64; excludes the current event.
+    uint32_t script_timeout_ms;      // Default 5000, max 30000.
+    uint32_t event_timeout_ms;       // Default 10000, max 120000; includes queueing/actions/relays.
+    uint32_t task_stack_bytes;       // Default 16384, at least 8192.
+    claw_event_router_result_cb_t on_result;
+    void *user_ctx;
+} claw_event_router_config_t;
 
-typedef struct {
-    claw_event_router_action_kind_t kind;
-    char cap[64];
-    char *input_json;
-    claw_cap_caller_t caller;
-    bool capture_output;
-    bool fail_open;
-} claw_event_router_action_t;
+esp_err_t claw_event_router_create(const claw_event_router_config_t *config, claw_event_router_handle_t *out);
+esp_err_t claw_event_router_start(claw_event_router_handle_t handle);
+// Terminal stop: reject new events, cancel active work, drain. Timeout retains
+// the instance. Quiesce external callers before delete; no forced task deletion.
+esp_err_t claw_event_router_stop(claw_event_router_handle_t handle, uint32_t wait_ms);
+esp_err_t claw_event_router_delete(claw_event_router_handle_t handle);
+// Copies the envelope and immutable HOST context. Never derive authority from
+// event source/payload fields. Full queue rejects without accepting the event.
+esp_err_t claw_event_router_publish(claw_event_router_handle_t handle, const claw_event_t *event,
+                                    const claw_execution_context_t *context);
+esp_err_t claw_event_router_cancel_event(claw_event_router_handle_t handle, const char *event_id,
+                                         const claw_execution_context_t *context);
+esp_err_t claw_event_router_purge_queue(claw_event_router_handle_t handle, const char *event_type, const char *source,
+                                        const claw_execution_context_t *context, size_t *cancelled);
 
-typedef struct {
-    bool enabled;
-    bool consume_on_match;
-    char id[64];
-    char description[160];
-    char ack[256];
-    char *vars_json;
-    claw_event_router_match_t match;
-    claw_event_router_action_t *actions;
-    size_t action_count;
-} claw_event_router_rule_t;
-
-esp_err_t claw_event_router_init(const claw_event_router_config_t *config);
-esp_err_t claw_event_router_start(void);
-esp_err_t claw_event_router_stop(void);
-esp_err_t claw_event_router_reload(void);
-esp_err_t claw_event_router_cancel_event(const char *event_id);
-esp_err_t claw_event_router_purge_queue(const char *event_type_filter,
-                                        const char *source_cap_filter,
-                                        size_t *out_cancelled);
-esp_err_t claw_event_router_handle_event(const claw_event_t *event,
-                                         claw_event_router_result_t *out_result);
-esp_err_t claw_event_router_list_rules(claw_event_router_rule_t **out_rules,
-                                       size_t *out_rule_count);
-esp_err_t claw_event_router_get_rule(const char *id, claw_event_router_rule_t *out_rule);
-esp_err_t claw_event_router_add_rule(const claw_event_router_rule_t *rule);
-esp_err_t claw_event_router_update_rule(const claw_event_router_rule_t *rule);
-esp_err_t claw_event_router_delete_rule(const char *id);
-esp_err_t claw_event_router_add_rule_json(const char *rule_json);
-esp_err_t claw_event_router_update_rule_json(const char *rule_json);
-esp_err_t claw_event_router_list_rules_json(char *output, size_t output_size);
-esp_err_t claw_event_router_get_rule_json(const char *id, char *output, size_t output_size);
-esp_err_t claw_event_router_get_last_result(claw_event_router_result_t *out_result);
-void claw_event_router_free_rule(claw_event_router_rule_t *rule);
-void claw_event_router_free_rule_list(claw_event_router_rule_t *rules, size_t rule_count);
-
-#ifdef __cplusplus
-}
-#endif
+// Rules are immutable snapshots for an in-flight event; changes apply to later
+// events. File updates are serialized, fsync/renamed, then swapped into memory.
+// Unknown legacy fields/actions fail explicitly; corrupt data is never replaced
+// by recovery defaults. JSON outputs are complete owned allocations.
+esp_err_t claw_event_router_reload(claw_event_router_handle_t handle);
+esp_err_t claw_event_router_list_rules_json(claw_event_router_handle_t handle, char **out_json);
+esp_err_t claw_event_router_get_rule_json(claw_event_router_handle_t handle, const char *id, char **out_json);
+esp_err_t claw_event_router_add_rule_json(claw_event_router_handle_t handle, const char *json);
+esp_err_t claw_event_router_update_rule_json(claw_event_router_handle_t handle, const char *json);
+esp_err_t claw_event_router_delete_rule(claw_event_router_handle_t handle, const char *id);
+esp_err_t claw_event_router_get_last_result(claw_event_router_handle_t handle, claw_event_router_result_t *out);
+void claw_event_router_free_buffer(void *buffer);

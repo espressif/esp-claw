@@ -1,12 +1,12 @@
 // Application ownership of IM cursors and catalog; services never look them up globally.
 #include "app_im_session.h"
-#include "claw_event_publisher.h"
+#include "app_event_router.h"
 static claw_im_session_handle_t s_session;
 static claw_im_catalog_handle_t s_catalog;
 static esp_err_t publish(const claw_event_t *event, void *ctx)
 {
     (void)ctx;
-    return claw_event_router_try_publish(event);
+    return app_event_router_publish(event);
 }
 claw_im_session_handle_t app_im_session_get(void)
 {

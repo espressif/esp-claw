@@ -273,9 +273,9 @@ static void lua_module_capability_fill_context(lua_State *L, int opts_index, cla
             ctx->chat_id = value;
         }
 
-        value = lua_module_capability_get_string_field(L, opts_index, "source_cap");
+        value = lua_module_capability_get_string_field(L, opts_index, "source");
         if (value && value[0]) {
-            ctx->source_cap = value;
+            ctx->source = value;
         }
     }
 
@@ -297,10 +297,10 @@ static void lua_module_capability_fill_context(lua_State *L, int opts_index, cla
             ctx->chat_id = value;
         }
     }
-    if (!ctx->source_cap) {
-        value = lua_module_capability_get_args_string_field(L, "source_cap");
+    if (!ctx->source) {
+        value = lua_module_capability_get_args_string_field(L, "source");
         if (value && value[0]) {
-            ctx->source_cap = value;
+            ctx->source = value;
         }
     }
 }

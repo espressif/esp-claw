@@ -10,6 +10,8 @@
 #include "lua_module_skill.h"
 #include "lua_module_scheduler.h"
 #include "lua_module_agent.h"
+#include "lua_module_router.h"
+#include "app_event_router.h"
 #include "lua_module_im.h"
 #include "app_im_gateway.h"
 #include "app_im_session.h"
@@ -398,6 +400,12 @@ static esp_err_t app_lua_register_app(claw_lua_runtime_handle_t runtime, const a
     return lua_module_app_register(runtime);
 }
 
+static esp_err_t app_lua_register_router(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
+{
+    (void)config; (void)root;
+    return lua_module_router_register(runtime, app_event_router_get());
+}
+
 static esp_err_t app_lua_register_agent(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
 {
     (void)config; (void)root;
@@ -669,7 +677,7 @@ static esp_err_t app_lua_register_event_publisher(claw_lua_runtime_handle_t runt
 {
     (void)config;
     (void)fatfs_base_path;
-    return lua_module_event_publisher_register(runtime);
+    return lua_module_event_publisher_register(runtime, app_event_router_get());
 }
 #endif
 
@@ -840,6 +848,7 @@ static const app_lua_module_entry_t s_lua_module_entries[] = {
 #endif
     { "scheduler", "Scheduler", app_lua_register_scheduler },
     { "agent", "Agent sessions", app_lua_register_agent },
+    { "router", "Event rules", app_lua_register_router },
     { "im", "IM messages and sessions", app_lua_register_im },
     { "skill", "Skill Management", app_lua_register_skill },
     { "app", "App Management", app_lua_register_app },

@@ -1,5 +1,6 @@
 // Bound parser depth and node count before cJSON allocates its tree.
 #include "claw_json.h"
+#include <math.h>
 #include <string.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -9,7 +10,8 @@
 
 bool claw_json_utf8_valid(const char *text, size_t length)
 {
-    if (!text && length) return false;
+    if (!text && length)
+        return false;
     const unsigned char *p = (const unsigned char *)text;
     size_t i = 0;
     while (i < length) {
@@ -92,4 +94,37 @@ cJSON *claw_json_parse_bounded(const char *text, size_t length, size_t max_bytes
         return NULL;
     }
     return value;
+}
+
+static bool valid_json(const cJSON *value, unsigned depth)
+{
+    if (!value || depth > 16)
+        return false;
+    if (cJSON_IsNumber(value))
+        return isfinite(value->valuedouble);
+    if (cJSON_IsString(value))
+        return value->valuestring && claw_json_utf8_valid(value->valuestring, strlen(value->valuestring));
+    if (cJSON_IsBool(value) || cJSON_IsNull(value))
+        return true;
+    if (!cJSON_IsArray(value) && !cJSON_IsObject(value))
+        return false;
+    const cJSON *item;
+    cJSON_ArrayForEach(item, value)
+    {
+        if (cJSON_IsObject(value)) {
+            if (!item->string || !claw_json_utf8_valid(item->string, strlen(item->string)))
+                return false;
+            for (const cJSON *p = value->child; p != item; p = p->next)
+                if (!strcmp(p->string, item->string))
+                    return false;
+        }
+        if (!valid_json(item, depth + 1))
+            return false;
+    }
+    return true;
+}
+
+bool claw_json_tree_valid(const cJSON *value)
+{
+    return valid_json(value, 0);
 }

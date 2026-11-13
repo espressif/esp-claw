@@ -7,7 +7,7 @@
 #include <string.h>
 #include <sys/time.h>
 #include "cJSON.h"
-#include "claw_event_publisher.h"
+#include "app_event_router.h"
 #include "claw_im_session.h"
 #include "esp_timer.h"
 
@@ -146,7 +146,7 @@ static esp_err_t agent_event(const claw_agent_service_event_t *view, void *user_
     err = translate(view, event, payload, &owned_text);
     if (err != ESP_OK)
         goto done;
-    strcpy(event->source_cap, "agent");
+    strcpy(event->source, "agent");
     event->session_id = view->session_id;
     event->session_policy = CLAW_SESSION_POLICY_CHAT;
     struct timeval now;
@@ -179,7 +179,7 @@ static esp_err_t agent_event(const claw_agent_service_event_t *view, void *user_
             goto done;
         tracked = true;
     }
-    err = claw_event_router_try_publish(event);
+    err = app_event_router_publish(event);
     if (err != ESP_OK && tracked)
         (void)claw_im_session_clear_input_request(app_im_session_get(), view->session_id, event->request_id);
 done:

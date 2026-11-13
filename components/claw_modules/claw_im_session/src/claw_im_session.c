@@ -413,11 +413,11 @@ static esp_err_t claw_im_session_wrap_message(const char *channel, const char *c
     return ESP_OK;
 }
 
-esp_err_t claw_im_session_publish_message(claw_im_session_handle_t h, const char *source_cap, const char *channel,
+esp_err_t claw_im_session_publish_message(claw_im_session_handle_t h, const char *source, const char *channel,
                                           const char *chat_id, claw_agent_session_persistence_t persistence,
                                           const char *text, const char *sender_id, const char *message_id)
 {
-    if (!h || !source_cap || !source_cap[0] || !claw_im_session_key_valid(channel, chat_id) || !text)
+    if (!h || !source || !source[0] || !claw_im_session_key_valid(channel, chat_id) || !text)
         return ESP_ERR_INVALID_ARG;
     if (strlen(text) > CLAW_IM_SESSION_MESSAGE_BYTES)
         return ESP_ERR_INVALID_SIZE;
@@ -426,7 +426,7 @@ esp_err_t claw_im_session_publish_message(claw_im_session_handle_t h, const char
         return ESP_ERR_NO_MEM;
     esp_err_t err = ESP_ERR_INVALID_SIZE;
     char *wrapped = NULL;
-    if (strlen(source_cap) >= sizeof(event->source_cap) || strlen(channel) >= sizeof(event->source_channel) ||
+    if (strlen(source) >= sizeof(event->source) || strlen(channel) >= sizeof(event->source_channel) ||
         (sender_id && strlen(sender_id) >= sizeof(event->sender_id)) ||
         (message_id && strlen(message_id) >= sizeof(event->message_id)))
         goto done;
@@ -450,7 +450,7 @@ esp_err_t claw_im_session_publish_message(claw_im_session_handle_t h, const char
     uint64_t sequence = ++h->sequence;
     claw_im_session_unlock(h);
     snprintf(event->event_id, sizeof(event->event_id), "im-%s-%" PRIu64, h->bindings_namespace, sequence);
-    strcpy(event->source_cap, source_cap);
+    strcpy(event->source, source);
     strcpy(event->source_channel, channel);
     strcpy(event->chat_id, chat_id);
     strcpy(event->event_type, "message");

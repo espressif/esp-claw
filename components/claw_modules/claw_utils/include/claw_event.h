@@ -27,7 +27,7 @@ typedef enum {
 
 typedef struct {
     char event_id[48];
-    char source_cap[32];
+    char source[32];
     char event_type[32];
     char source_channel[16];
     char target_channel[16];

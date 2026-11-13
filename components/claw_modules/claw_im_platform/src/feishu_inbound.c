@@ -43,7 +43,7 @@ static esp_err_t publish(claw_im_feishu_handle_t h, const inbound_t *m, const ch
 {
     if (atomic_load(&h->stop))
         return CLAW_IM_ERR_CANCELLED;
-    const claw_im_gateway_inbound_event_t event = {.source_cap = "feishu_gateway",
+    const claw_im_gateway_inbound_event_t event = {.source = "feishu_gateway",
                                                    .channel = "feishu",
                                                    .chat_id = m->chat,
                                                    .sender_id = m->sender,

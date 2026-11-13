@@ -13,7 +13,7 @@
 #include "claw_lua_value.h"
 #include "claw_paths.h"
 #include "claw_im_session.h"
-#include "claw_event_publisher.h"
+#include "app_event_router.h"
 
 static const char *roots[CLAW_PATH_ROOT_MAX];
 const char *claw_paths_get(claw_path_root_t root)
@@ -427,9 +427,9 @@ esp_err_t claw_im_session_forget(claw_im_session_handle_t h, uint32_t id)
     atomic_fetch_add(&bridge_deleted, 1);
     return ESP_OK;
 }
-esp_err_t claw_event_router_try_publish(const claw_event_t *e)
+esp_err_t app_event_router_publish(const claw_event_t *e)
 {
-    assert(!strcmp(e->source_cap, "agent"));
+    assert(!strcmp(e->source, "agent"));
     assert(e->session_id);
     assert(e->payload_json);
     if (!strcmp(e->content_type, "input_request")) {

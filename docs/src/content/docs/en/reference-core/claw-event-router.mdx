@@ -1,90 +1,50 @@
 ---
 title: Event Router
-description: Unified event model, automation rules, and hand-off to Agent / scripts / outbound messages.
+description: Instance-owned event queues and ordered Lua script actions.
 ---
 
 import LinkToSource from '@/components/LinkToSource.astro';
-import { Aside } from '@astrojs/starlight/components';
-import { LinkCard } from 'starlight-theme-nova/components'
 
-## Header Files
+`claw_event_router` owns rules, a bounded event queue and one ordered dispatcher. Agent, IM and other business operations are exposed by Lua modules. The router has no capability registry or built-in Agent/message fallback.
 
-The module is split into three header files:
+## Boundaries
 
-| Header | Responsibilities |
-|--------|------|
-| <LinkToSource relativePath="components/claw_modules/claw_utils/include/claw_event.h" /> | Event struct `claw_event_t`, session policy enum `claw_session_policy_t`, `claw_event_clone`/`claw_event_free` |
-| <LinkToSource relativePath="components/claw_modules/claw_event_router/include/claw_event_publisher.h" /> | Event publishing API: `claw_event_router_publish`/`claw_event_router_publish_message`/`claw_event_router_publish_trigger`, and the `claw_event_publish_fn` callback type |
-| <LinkToSource relativePath="components/claw_modules/claw_event_router/include/claw_event_router.h" /> | Router initialization, rule CRUD, configuration, `claw_event_router_handle_event`, etc. (imports `claw_event.h` for types) |
+Native ingress → event + trusted host context → router → Lua job → typed native module. A module may publish a later event; accepted publication is a separate asynchronous side effect.
 
-At minimum, include `claw_event_publisher.h` if you only need to publish events (it automatically includes `claw_event.h`).
+| Header | API |
+| --- | --- |
+| <LinkToSource relativePath="components/claw_modules/claw_utils/include/claw_event.h" /> | `claw_event_t`, `claw_event_clone`, `claw_event_free` |
+| <LinkToSource relativePath="components/claw_modules/claw_utils/include/claw_event_json.h" /> | `claw_event_from_json` |
+| <LinkToSource relativePath="components/claw_modules/claw_event_router/include/claw_event_router.h" /> | `claw_event_router_handle_t`, lifecycle, publication, rule CRUD |
 
-## Responsibilities
+## Ownership and lifecycle
 
-`claw_event_router` ingests structured `claw_event_t` events, matches them against `router_rules.json` (or rules added/removed at runtime), and runs a chain of actions (for example call a capability, run Lua, send a message, or emit another event).
+`create(config, &handle)` borrows the Lua runtime and copies paths/configuration. `start(handle)` begins admission. `publish(handle, event, context)` copies the envelope and host context without waiting for queue space. Full queues fail explicitly.
 
-For the end-to-end flow and full `router_rules.json` syntax, see [Dataflow and automation](@lang/reference-project/dataflow-and-automation).
-<LinkCard title="Dataflow and automation" href="@lang/reference-project/dataflow-and-automation" description="Full router_rules.json syntax, Event Router workflow, and Console commands" />
+`stop(handle, wait_ms)` is terminal: reject new events, cancel active work and drain queued events under one wait budget. Timeout retains the live owner. Quiesce external callers before `delete(handle)`; destroy Lua jobs/modules before deleting their borrowed router.
 
-## Event Sources
+The result callback borrows the original envelope and aggregate result outside router locks. It may publish/query/edit rules, but cannot stop or delete its own router. A successful Lua action means the script finished; a module receipt may mean only that downstream work was accepted.
 
-Capabilities (especially IM gateways, MCP, etc.) call `claw_event_router_publish_message` or `claw_event_router_publish_trigger` at appropriate times. `cap_agent` exclusively consumes each opened `claw_agent.h` Session stream and publishes completed Agent responses as `out_message` events;
-tool calls are translated to `agent_stage` events (see [Dataflow and automation](@lang/reference-project/dataflow-and-automation#agent_stage-event-and-execution-progress-notifications)).
+## Rules and persistence
 
-The router processes the queue asynchronously so heavy work does not run on CPU-heavy callback stacks.
+Rules remain a JSON array. Only `run_script`, `emit_event` and `drop` actions exist. Dependent operations belong in one Lua script; `last.*`, `call_cap`, `send_message`, `cap`, `caller` and old `source_cap` fields are rejected. See [Dataflow and automation](@lang/reference-project/dataflow-and-automation).
 
-## Interaction with cap_agent
+Each in-flight event holds an immutable rule snapshot. CRUD serializes file edits, writes and syncs a temporary file, preserves a backup during FAT replacement, then swaps memory state. Failure keeps the old definition. A missing DATA file may restore a valid backup or SYSTEM recovery seed; malformed/legacy DATA is never silently replaced.
 
-Agent input uses the ordinary `call_cap` action with `cap: "agent"` and the RPC envelope `{"method":"session.input","args":{"text":"..."}}`. Event Router forwards the event's Session, request, route, and correlation fields through `claw_cap_call_context_t`. `cap_agent` accepts the input immediately, then publishes complete output back as `source_cap=agent,event_type=out_message`.
+JSON reads return complete owned allocations (`free_buffer` releases them), replacing the old fixed-size output buffers. Limits apply explicitly; output is never silently truncated.
 
-Common fields in `claw_event_router_config_t`:
+## Authority and limits
 
-- `default_route_messages_to_agent`: whether certain messages are routed to the Agent when no rule matches.
-- `default_route_agent_output_to_channel`: whether unmatched Agent `out_message` events call the unified IM Gateway with their event route.
+Event `source`, session and chat fields are metadata. Execution authority comes only from the separate host context. Lua publication inherits caller identity and the remaining deadline; it cannot request the trusted router lane. Model/MCP cancellation is limited to the same source/principal/parent-session. Rule editing is a configuration operation, not an isolation boundary for callers allowed to change device automation.
 
-In `edge_agent`, both default routes are enabled. Explicit matching rules still take priority over either fallback.
+| Limit | Default / maximum |
+| --- | --- |
+| Rules / actions per rule | 32 / 128; 8 / 16 |
+| Rule document | 128 KiB / 256 KiB |
+| Queued events (excluding active) | 16 / 64 |
+| Script timeout | 5 s / 30 s; positive |
+| Event deadline, including queue time | 10 s / 120 s |
+| Rendered input | 64 KiB |
+| Native emit chain | 8 hops; inherited deadline |
 
-<Aside type="caution" title="Agent input still requires a linked LLM API">
-  `edge_agent` initializes and starts AgentSystem even when its initial API fields are empty.
-  Session input remains unavailable until a valid API binding is linked. Event Router, automation rules, local capabilities, and the Console REPL remain available.
-</Aside>
-
-## Queue cancellation and purge
-
-`claw_event_router` provides two pending-event queue management APIs:
-
-- `claw_event_router_cancel_event(event_id)`: cancel (skip) one pending event by `event_id`.
-- `claw_event_router_purge_queue(event_type_filter, source_cap_filter, &out_cancelled)`: batch-cancel pending events with optional filtering by `event_type` and `source_cap`, and returns how many were marked.
-
-<Aside type="note">
-
-  - These APIs only affect events that are still pending in the queue, and do not interrupt actions already executing.
-  - If the target `event_id` is not found in pending queue items, `claw_event_router_cancel_event` returns `ESP_ERR_NOT_FOUND`.
-  - This is useful for fast mitigation, such as clearing an event flood or retracting queued automation events before execution.
-
-</Aside>
-
-## IM Gateway outbound routing
-
-User-facing platform backends hand incoming messages to the IM Gateway for normalization. The Event `channel` identifies the source and becomes the default target channel for follow-on Events.
-When the Event Router handles a final send-message Event, it always invokes the `send_message` capability and places the target `channel` and `chat_id` in the call context. The IM Gateway then selects the QQ, Feishu, Telegram, WeChat, or Web backend using `channel + chat_id`.
-
-The Event Router no longer maintains a channel-to-capability binding table, and platforms no longer expose dedicated tools such as `qq_send_message` or `feishu_send_message`.
-
-## Session policy
-
-`claw_session_policy_t` affects how `claw_event_build_session_id` derives session ids, and thus how events align with `claw_memory` / `claw_skill` session state.
-
-| Policy | Description |
-|------|------|
-| `CHAT` | Derived from `source_channel:chat_id`. All messages in the same chat window share a session. |
-| `TRIGGER` | Derived from `trigger:source_cap:event_key`. Each trigger source has an independent session. |
-| `GLOBAL` | Derived from `global:source_cap`. All events from the same source capability share a global session. |
-| `EPHEMERAL` | Derived from `ephemeral:event_id`. Each event gets a unique, one-time session. |
-| `NOSAVE` | Generates an empty session id (length 0). Turns are not saved to session history. |
-
-<Aside type="tip">
-
-  If automation or IM shows “mixed memory” or odd Skill activation, check that rule `session_policy` matches the event fields.
-
-</Aside>
+CPU loops observe Lua cancellation hooks; native modules must cooperate with cancellation/deadlines. Stop never force-deletes a task or replays an action whose outcome is uncertain.

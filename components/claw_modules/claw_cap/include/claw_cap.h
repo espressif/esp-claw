@@ -55,7 +55,7 @@ typedef struct {
     const char *chat_id;
     const char *target_channel;
     const char *target_chat_id;
-    const char *source_cap;
+    const char *source;
     const char *correlation_id;
     claw_cap_caller_t caller;
 } claw_cap_call_context_t;

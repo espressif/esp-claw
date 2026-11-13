@@ -93,7 +93,7 @@ static esp_err_t save_attachment(claw_im_qq_handle_t h, message_t *message, cJSO
         err = claw_im_attachment_build_payload_json(&payload, &s->payload);
     }
     if (err == ESP_OK) {
-        const claw_im_gateway_inbound_event_t event = {.source_cap = "qq_gateway",
+        const claw_im_gateway_inbound_event_t event = {.source = "qq_gateway",
                                                        .channel = "qq",
                                                        .chat_id = message->chat,
                                                        .sender_id = message->sender,
@@ -166,7 +166,7 @@ static esp_err_t dispatch(claw_im_qq_handle_t h, cJSON *root)
         }
     esp_err_t err = ESP_OK;
     if (text && *text) {
-        const claw_im_gateway_inbound_event_t event = {.source_cap = "qq_gateway",
+        const claw_im_gateway_inbound_event_t event = {.source = "qq_gateway",
                                                        .channel = "qq",
                                                        .chat_id = message->chat,
                                                        .sender_id = message->sender,
