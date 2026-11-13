@@ -11,9 +11,6 @@
 #if CONFIG_APP_CLAW_CAP_IM_QQ
 #include "cap_im_qq.h"
 #endif
-#if CONFIG_APP_CLAW_CAP_IM_TG
-#include "cap_im_tg.h"
-#endif
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
 #include "cap_im_wechat.h"
 #endif
@@ -29,9 +26,6 @@ esp_err_t cap_im_platform_register_groups(claw_im_gateway_handle_t gateway)
 #endif
 #if CONFIG_APP_CLAW_CAP_IM_QQ
     ESP_RETURN_ON_ERROR(cap_im_qq_register_group(gateway), TAG, "register QQ IM group failed");
-#endif
-#if CONFIG_APP_CLAW_CAP_IM_TG
-    ESP_RETURN_ON_ERROR(cap_im_tg_register_group(gateway), TAG, "register Telegram IM group failed");
 #endif
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
     ESP_RETURN_ON_ERROR(cap_im_wechat_register_group(gateway), TAG, "register WeChat IM group failed");

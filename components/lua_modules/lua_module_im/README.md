@@ -36,7 +36,12 @@ channel receive `invalid_state`. There are no automatic retries. A receipt means
 the backend accepted the request, not that the recipient read it. The Gateway
 passes a cancellation callback and a deadline capped at 120 seconds or the parent
 job's remaining time, whichever is shorter. Native providers must check them at
-network boundaries. During the staged migration, legacy platform adapters still
+network boundaries. The native Telegram backend propagates them through JSON requests,
+file upload chunks and inbound downloads. Telegram limits responses to 128 KiB,
+media captions to 1,024 bytes and uploads to 16 MiB; text is split at UTF-8
+boundaries and stops on the first failed chunk. A failed multi-chunk send may
+already have delivered earlier chunks. During the staged migration, the remaining
+legacy platform adapters still
 use their original socket timeouts after admission; they do not yet interrupt all
 in-flight network work. Cancellation cannot undo an already accepted message.
 

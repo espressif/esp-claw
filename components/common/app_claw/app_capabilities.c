@@ -25,9 +25,6 @@
 #if CONFIG_APP_CLAW_CAP_IM_QQ
 #include "cap_im_qq.h"
 #endif
-#if CONFIG_APP_CLAW_CAP_IM_TG
-#include "cap_im_tg.h"
-#endif
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
 #include "cap_im_wechat.h"
 #endif
@@ -346,36 +343,6 @@ static esp_err_t app_cap_register_im_feishu(const app_claw_config_t *config,
 }
 #endif
 
-#if CONFIG_APP_CLAW_CAP_IM_TG
-static esp_err_t app_cap_prepare_im_tg(const app_claw_config_t *config,
-                                       const app_claw_storage_paths_t *paths)
-{
-    (void)config;
-    (void)paths;
-    return ESP_OK;
-}
-
-static esp_err_t app_cap_register_im_tg(const app_claw_config_t *config,
-                                        const app_claw_storage_paths_t *paths)
-{
-    ESP_RETURN_ON_ERROR(cap_im_tg_register_group(app_im_gateway_get()),
-                        TAG, "Failed to register Telegram group");
-
-    ESP_RETURN_ON_ERROR(cap_im_tg_set_attachment_config(&(cap_im_tg_attachment_config_t) {
-                            .storage_root_dir = paths->im_attachment_root,
-                            .max_inbound_file_bytes = APP_IM_ATTACHMENT_MAX_BYTES,
-                            .enable_inbound_attachments = true,
-                        }),
-                        TAG, "Failed to set Telegram attachment config");
-
-    if (config->tg_bot_token[0]) {
-        ESP_RETURN_ON_ERROR(cap_im_tg_set_token(config->tg_bot_token),
-                            TAG, "Failed to set Telegram bot token");
-    }
-
-    return ESP_OK;
-}
-#endif
 
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
 static esp_err_t app_cap_prepare_im_wechat(const app_claw_config_t *config,
@@ -465,9 +432,6 @@ static const app_capability_group_entry_t s_capability_group_entries[] = {
 #if CONFIG_APP_CLAW_CAP_IM_FEISHU
     { "cap_im_feishu", "Feishu", "Register Feishu cap", false, app_cap_prepare_im_feishu, app_cap_register_im_feishu },
 #endif
-#if CONFIG_APP_CLAW_CAP_IM_TG
-    { "cap_im_tg", "Telegram", "Register Telegram cap", false, app_cap_prepare_im_tg, app_cap_register_im_tg },
-#endif
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
     { "cap_im_wechat", "WeChat", "Register WeChat cap", false, app_cap_prepare_im_wechat, app_cap_register_im_wechat },
 #endif
@@ -485,9 +449,6 @@ static const app_capability_group_info_t s_capability_group_infos[] = {
 #endif
 #if CONFIG_APP_CLAW_CAP_IM_FEISHU
     { "cap_im_feishu", "Feishu", false },
-#endif
-#if CONFIG_APP_CLAW_CAP_IM_TG
-    { "cap_im_tg", "Telegram", false },
 #endif
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
     { "cap_im_wechat", "WeChat", false },

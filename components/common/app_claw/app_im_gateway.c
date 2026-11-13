@@ -1,10 +1,16 @@
 // Application-owned IM gateway, plus the temporary old-router tool adapter.
 #include "app_im_gateway.h"
 #include <stdio.h>
+#include <ctype.h>
+#include "esp_timer.h"
 #include <string.h>
 #include "cJSON.h"
 #include "claw_cap.h"
 #include "sdkconfig.h"
+#if CONFIG_APP_CLAW_IM_TG
+#include "claw_im_tg.h"
+static claw_im_tg_handle_t s_tg;
+#endif
 static claw_im_gateway_handle_t s_gateway;
 static claw_im_local_handle_t s_local;
 claw_im_local_handle_t app_im_local_get(void)
@@ -37,16 +43,82 @@ esp_err_t app_im_gateway_create(claw_im_gateway_inbound_handler_fn inbound, void
 #endif
     return ESP_OK;
 }
+#if CONFIG_APP_CLAW_IM_TG
+// Temporary persisted whitelist reader; removed by the offline service-config migration.
+static bool legacy_backend_enabled(const char *list, const char *id)
+{
+    const char *p = list;
+    while (*p && isspace((unsigned char)*p))
+        ++p;
+    if (!*p)
+        return true;
+    while (*p) {
+        const char *end = strchr(p, ',');
+        if (!end)
+            end = p + strlen(p);
+        const char *last = end;
+        while (last > p && isspace((unsigned char)last[-1]))
+            --last;
+        while (p < last && isspace((unsigned char)*p))
+            ++p;
+        if ((size_t)(last - p) == strlen(id) && !memcmp(p, id, last - p))
+            return true;
+        p = *end ? end + 1 : end;
+    }
+    return false;
+}
+#endif
+esp_err_t app_im_gateway_configure(const app_claw_config_t *config, const char *attachment_root)
+{
+    if (!config || !s_gateway)
+        return ESP_ERR_INVALID_ARG;
+#if CONFIG_APP_CLAW_IM_TG
+    esp_err_t err;
+    if (!s_tg) {
+        const claw_im_tg_config_t tg = {.gateway = s_gateway,
+                                        .bot_token = config->tg_bot_token,
+                                        .storage_root_dir = attachment_root,
+                                        .max_inbound_file_bytes = 2 * 1024 * 1024,
+                                        .enable_inbound_attachments = true};
+        err = claw_im_tg_create(&tg, &s_tg);
+    } else {
+        err = claw_im_tg_stop(s_tg, 5000);
+        if (err == ESP_OK)
+            err = claw_im_tg_set_token(s_tg, config->tg_bot_token);
+    }
+    if (err == ESP_OK && config->tg_bot_token[0] && legacy_backend_enabled(config->enabled_cap_groups, "cap_im_tg"))
+        err = claw_im_tg_start(s_tg);
+    return err;
+#else
+    (void)attachment_root;
+    return ESP_OK;
+#endif
+}
 esp_err_t app_im_gateway_stop(uint32_t timeout_ms)
 {
-    esp_err_t err = s_local ? claw_im_local_stop(s_local, timeout_ms) : ESP_OK;
+    const claw_im_gateway_control_t wait = {.deadline_us = esp_timer_get_time() + (int64_t)timeout_ms * 1000};
+    esp_err_t err = ESP_OK;
+#if CONFIG_APP_CLAW_IM_TG
+    if (s_tg)
+        err = claw_im_tg_stop(s_tg, claw_im_gateway_remaining_ms(&wait, timeout_ms));
     if (err != ESP_OK)
         return err;
-    return s_gateway ? claw_im_gateway_stop(s_gateway, timeout_ms) : ESP_OK;
+#endif
+    err = s_local ? claw_im_local_stop(s_local, claw_im_gateway_remaining_ms(&wait, timeout_ms)) : ESP_OK;
+    if (err != ESP_OK)
+        return err;
+    return s_gateway ? claw_im_gateway_stop(s_gateway, claw_im_gateway_remaining_ms(&wait, timeout_ms)) : ESP_OK;
 }
 esp_err_t app_im_gateway_delete(void)
 {
-    esp_err_t err = claw_im_local_delete(s_local);
+    esp_err_t err = ESP_OK;
+#if CONFIG_APP_CLAW_IM_TG
+    err = claw_im_tg_delete(s_tg);
+    if (err != ESP_OK)
+        return err;
+    s_tg = NULL;
+#endif
+    err = claw_im_local_delete(s_local);
     if (err != ESP_OK)
         return err;
     s_local = NULL;

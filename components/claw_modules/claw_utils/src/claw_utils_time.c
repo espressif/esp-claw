@@ -5,6 +5,7 @@
  */
 #include "claw_utils_time.h"
 
+#include <stddef.h>
 #include <sys/time.h>
 
 int64_t claw_utils_time_now_ms(void)

@@ -1,6 +1,7 @@
 # Native IM platform support
 
-This component owns common attachment handling for the network IM backends. It
+This component owns the native Telegram backend and common attachment handling for
+the network IM backends. It
 does not depend on Lua or the capability registry. Platform connections are
 migrated into this component in subsequent batches; Local/Web is a separate
 `claw_im_local` component so local UI does not pull in network protocols.
@@ -21,9 +22,8 @@ and saved references are not moved. Original filenames remain in metadata only.
 Paths follow the firmware's FAT filesystem rules and must remain under DATA.
 
 `download_url_to_file` defaults to 2 MiB, accepts an explicit limit up to 16 MiB,
-limits headers to 8 KiB, and rejects redirects. It uses a 30-second overall bound,
-at most 2 seconds per socket wait, and a borrowed caller cancellation/deadline
-context. Callback errors remain sticky even if the HTTP SDK ignores them. Only a
+limits headers to 8 KiB, and rejects redirects. It checks a 30-second deadline at SDK events, uses at most 2 seconds per socket wait, and a borrowed caller cancellation/deadline
+context. Callback failures close the transport and remain sticky even if the SDK ignores their return values. Only a
 nonempty, complete 2xx response can commit. It does not retry network requests or
 log signed URLs, tokens, or response bodies. DNS/SDK blocking sections still obey
 their own platform timeout behavior.
@@ -46,3 +46,50 @@ key cannot overwrite a standard field. The caller releases the returned string.
 `test_host/run_tests.py` uses real file operations, Gateway controls, cJSON and
 attachment code under ASan/UBSan; only HTTP, time/random and the DATA mount are
 host doubles. The URL policy shared with Lua HTTP/MCP lives in `claw_utils`.
+
+## Telegram
+
+`claw_im_tg_create` copies credentials and attachment configuration, registers a
+private `telegram` backend, and returns a stopped object. `start` owns one poll
+worker and an optional attachment worker with an eight-item queue. The Gateway
+must outlive this object. `stop(timeout_ms)` disables admission, signals
+cooperative cancellation, and drains Gateway calls and both workers within one
+wait budget. Timeout preserves the object for retry; it cannot restart, change
+credentials or be deleted until a successful stop. Host lifecycle calls are
+serialized with a nonblocking instance mutex; callback self-stop is rejected.
+`set_token` requires a drained object. Unchanged tokens retain the update offset;
+changed credentials reset it. No state or SDK handle is process-global.
+
+JSON requests have a 128 KiB response cap, 8 KiB application header cap, a
+30-second cooperative deadline and at most 2 seconds per socket wait. The shared
+native JSON parser validates UTF-8, rejects NUL/trailing content, and bounds depth
+and tokens before allocating a tree. Both complete HTTP success and Telegram
+`ok:true`/`result` are required. Long polling requests one second with at most
+16 updates per response. SDK callbacks and upload chunks are cancellation
+checkpoints: DNS, SDK header assembly and other blocking platform operations
+cannot be preempted by these checks. A stop timeout preserves resources until
+they exit. These are not hard real-time deadlines.
+
+Text is split into at most 4,096-byte UTF-8 chunks, sharing the caller's deadline
+and a 120-second send deadline. The first failed chunk ends the send; earlier
+chunks may already have been delivered and are never automatically retried.
+Media streams at most 16 MiB from a regular file using a 2 KiB heap buffer,
+validates multipart fields, and accepts captions up to 1,024 bytes. A complete
+bounded response body is read after upload; HTTP 200 alone is insufficient.
+The model reaches these operations through `im`, with no direct platform tools.
+
+Poll admission failures retain the current update offset for retry; malformed or
+unsupported messages are skipped. Accepted attachments are copied into the
+bounded queue, downloaded to DATA, and published only after complete file commit.
+The queue is volatile: stopping discards unstarted jobs and download failures are
+reported in logs without replay. This does not promise exactly-once delivery.
+Numeric remote IDs must be finite, integral and exactly representable in JSON's
+safe integer range before conversion to decimal strings. Ingress and saved-file
+timestamps use the host wall clock. Existing saved attachment references remain
+valid.
+
+`test_host/run_telegram_tests.py` exercises production workers, Gateway, protocol
+code and files with pthread/HTTP doubles under ASan/UBSan. It covers instance
+isolation, partial start failure, timeout/retry, callback reentry, response bounds,
+UTF-8 chunking, allocation failures, multipart business errors, large IDs and
+inbound retry/attachment publication. It does not contact Telegram or run hardware.

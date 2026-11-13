@@ -47,13 +47,12 @@ menu "App Claw Config"
                 Enable the Feishu backend and keep app_claw's direct dependency
                 on cap_im_platform.
 
-        config APP_CLAW_CAP_IM_TG
-            bool "Enable Telegram capability"
+        config APP_CLAW_IM_TG
+            bool "Enable native Telegram backend"
             select APP_CLAW_CAP_EVENT_ROUTER
             default y
             help
-                Enable the Telegram backend and keep app_claw's direct dependency
-                on cap_im_platform.
+                Run the native Telegram polling service registered with the IM Gateway.
 
         config APP_CLAW_CAP_IM_WECHAT
             bool "Enable WeChat capability"

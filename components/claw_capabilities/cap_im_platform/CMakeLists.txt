@@ -14,11 +14,6 @@ if(CONFIG_APP_CLAW_CAP_IM_QQ)
     )
 endif()
 
-if(CONFIG_APP_CLAW_CAP_IM_TG)
-    list(APPEND srcs
-        "src/cap_im_tg.c"
-    )
-endif()
 
 if(CONFIG_APP_CLAW_CAP_IM_WECHAT)
     list(APPEND srcs

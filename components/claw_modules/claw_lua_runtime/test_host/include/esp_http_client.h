@@ -2,6 +2,7 @@
 #include "esp_err.h"
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 typedef struct host_http_t *esp_http_client_handle_t;
 typedef enum {HTTP_METHOD_GET, HTTP_METHOD_POST, HTTP_METHOD_PUT, HTTP_METHOD_PATCH, HTTP_METHOD_DELETE, HTTP_METHOD_HEAD} esp_http_client_method_t;
 typedef enum {HTTP_EVENT_ON_HEADER, HTTP_EVENT_ON_HEADERS_COMPLETE, HTTP_EVENT_ON_DATA, HTTP_EVENT_DISCONNECTED} esp_http_client_event_id_t;
@@ -23,3 +24,7 @@ unsigned host_http_calls(void);
 
 void host_http_pause_inspection(bool pause);
 bool host_http_inspection_started(void);
+esp_err_t esp_http_client_open(esp_http_client_handle_t client, int write_length);
+int esp_http_client_write(esp_http_client_handle_t client, const char *data, int length);
+int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client);
+int esp_http_client_read(esp_http_client_handle_t client, char *data, int length);

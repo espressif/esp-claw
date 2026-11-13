@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix="claw-mcp-") as directory:
     sources += [RUNTIME / "test_host/host_platform.c", RUNTIME / "test_host/host_sync.c", CJSON / "cJSON.c",
         REPO / "components/claw_modules/claw_utils/src/claw_http_policy.c"]
     sources += sorted((sdk / "src").glob("*.c")) + sorted((HERE.parent / "src").glob("*.c"))
-    sources += [HERE / "host_mcp_network.c", REPO / "components/common/mcp_protocol/src/mcp_protocol.c"]
+    sources += [HERE / "host_mcp_network.c", REPO / "components/common/mcp_protocol/src/mcp_protocol.c", REPO / "components/claw_modules/claw_utils/src/claw_json.c"]
     if SERVER:
         includes.insert(0, SERVER_COMPONENT / "test_host/include")
         includes += [SERVER_COMPONENT / "include", SERVER_COMPONENT / "src"]

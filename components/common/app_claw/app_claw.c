@@ -636,6 +636,8 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
     ESP_RETURN_ON_ERROR(claw_time_sync_start(s_time_sync), TAG, "Start time synchronization service");
 #endif
 
+    ESP_RETURN_ON_ERROR(app_im_gateway_configure(config, paths.im_attachment_root), TAG, "Configure native IM backends");
+
 #if CONFIG_APP_CLAW_ENABLE_CLI
     ESP_RETURN_ON_ERROR(app_claw_cli_start(registry), TAG, "Failed to start CLI");
 #endif
@@ -667,7 +669,9 @@ esp_err_t app_claw_update_config(const app_claw_config_t *config)
         previous_config = s_current_config;
         had_previous_config = true;
     }
-    err = app_capabilities_update_config(config);
+    err = app_im_gateway_configure(config, NULL);
+    if (err == ESP_OK)
+        err = app_capabilities_update_config(config);
     if (err == ESP_OK) {
         err = claw_agent_link_api(&api_config, CLAW_AGENT_API_PURPOSE_ROOT_AGENT, true);
     }
@@ -675,7 +679,9 @@ esp_err_t app_claw_update_config(const app_claw_config_t *config)
         s_current_config = *config;
         s_current_config_valid = true;
     } else if (had_previous_config) {
-        esp_err_t rollback_err = app_capabilities_update_config(&previous_config);
+        esp_err_t rollback_err = app_im_gateway_configure(&previous_config, NULL);
+        if (rollback_err == ESP_OK)
+            rollback_err = app_capabilities_update_config(&previous_config);
 
         if (rollback_err != ESP_OK) {
             ESP_LOGE(TAG, "Failed to restore capability configuration: %s",

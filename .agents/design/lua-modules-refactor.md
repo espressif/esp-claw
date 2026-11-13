@@ -578,6 +578,10 @@ idf.py build
 
 - 第十八批（HTTP 取消核对）：直接核对当前 ESP-IDF 的 parser，确认 HTTP_EVENT_ON_DATA/HEADER 的错误返回不会中断传输。共用附件接收在取消、期限、写入失败或超限时主动关闭连接，过滤同步 DISCONNECTED 回调以避免递归；HTTP/MCP/图像分析已使用相同停止机制。主机测试要求在持续响应的检查点实际关闭连接，覆盖 SDK 忽略返回值及同步断开通知；附件 ASan/UBSan 与全 IM/MCP 的 S3 构建通过。仍以 SDK 回调和 socket timeout 为协作取消检查点。
 
+- 第十九批（P3 的 Telegram 原生后端）：删除 cap_im_tg 源码/头文件及 capability 注册，claw_im_platform 新增独立 Telegram 对象，配置复制、Gateway 借用、任务和队列归实例所有。生命周期非阻塞互斥，停止先取消准入、协作取消并按同一等待预算排空；启动部分失败或停止超时保留资源，重试成功后才允许改 token/重启/删除。应用在 Agent/router 就绪后启动，Kconfig 改为 APP_CLAW_IM_TG，临时读取旧启用白名单以保留用户选择，待配置批次统一删除。
+- 第十九批协议边界：JSON 响应 128 KiB、应用头部 8 KiB、每请求 30 秒协作期限/socket 最多 2 秒；共用有界 JSON 检查迁入 claw_utils，MCP 保留自己的 16 位 wire 上限。发送要求完整响应和 ok:true/result；长文本按 UTF-8 分片并在首错停止，不重试已发片段。媒体使用 2 KiB 堆缓冲流式上传，限制文件 16 MiB、caption 1,024 字节，读完响应再判定成功。入站 ID 转换先校验整数/精度，暂时准入失败不推进当前 offset；附件队列有界，停机丢弃未启动项，不持久重放。事件/附件时间戳使用墙钟。SDK 回调和分块是协作检查点，DNS/头部组装等阻塞阶段不能被这些检查抢占，不把它描述为硬实时截止保证。
+- 第十九批验证：真实任务/文件/Gateway 的 ASan/UBSan 覆盖双实例隔离、启动部分失败、停止超时/重试、自停止拒绝、HTTP/JSON/UTF-8/深度/限长、逐处分配失败释放、40 KiB 消息/跨字符分片、分片首错、上传业务错误、精确大 ID、入站重试及附件落盘发布。HTTP/FreeRTOS 使用测试替身，未实际连接 Telegram。附件回归和真实 MCP SDK client/server 回归通过；全 IM/MCP 的 S3 固件构建通过，墙钟与文件名校验收尾改动的主机回归及再次构建也通过。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：
