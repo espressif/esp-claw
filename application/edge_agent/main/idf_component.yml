@@ -10,6 +10,9 @@ dependencies:
   app_claw:
     path: ../../../components/common/app_claw
 
+  claw_lua_runtime:
+    path: ../../../components/claw_modules/claw_lua_runtime
+
   app_config:
     path: ../components/app_config
 

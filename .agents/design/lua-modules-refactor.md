@@ -521,6 +521,8 @@ idf.py build
 用户已同意本方案及实现前的默认建议，授权分批实现并提交。起点为 `6049f04f`，实现分支为 `codex/lua-modules-refactor`。业务工具收敛为四个 Lua Tools，保留 Rust 框架控制工具；旧数据采用一次性离线迁移。
 
 - P0：核对现有组件，补入 App 管理和固件 skill 管理的归属；建立固件及 Rust 检查基线。
+- 第一批（P1 的值转换部分）：新增独立 runtime 组件中的 JSON codec，统一 json module、脚本 args 和 thread args；保留 null/空容器/内嵌 NUL，拒绝有损整数及稀疏混合 table。编码可分块写出，解码直接使用 Lua allocator，避免额外原生解析树。当前固件使用 32 位 Lua，整数优先用 lua_Integer，小数遵循目标 Lua 浮点精度。
+- 第一批验证：S3 board manager 生成和 `idf.py build`；32/64 位 Lua 的 ASan/UBSan、分配失败清理与 Python JSON 对照测试；中英文文档对齐及 docs build。Rust 起点 `check.sh` 通过。完整任务 runtime 与旧能力删除尚待后续批次。
 - 后续批次按第 9 节执行；每批记录实际变更与验证结果，发布条件仍以第 10 节为准。
 
 ## 13 实施依据

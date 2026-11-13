@@ -1,0 +1,37 @@
+// Shared, length-aware JSON values for module, argument and job boundaries.
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include "lua.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    CLAW_LUA_VALUE_OK,
+    CLAW_LUA_VALUE_TYPE,
+    CLAW_LUA_VALUE_DEPTH,
+    CLAW_LUA_VALUE_NUMBER,
+    CLAW_LUA_VALUE_UTF8,
+    CLAW_LUA_VALUE_WRITE,
+} claw_lua_value_error_t;
+
+typedef bool (*claw_lua_value_write_fn)(void *ctx, const char *data, size_t length);
+
+// The sink owns its buffers. Call inside a Lua protected boundary: stack growth
+// can raise OOM, even though value-validation failures are returned explicitly.
+claw_lua_value_error_t claw_lua_json_write(lua_State *L, int index,
+                                         claw_lua_value_write_fn write, void *ctx);
+const char *claw_lua_value_error_name(claw_lua_value_error_t error);
+// Push one value; invalid input raises a Lua error. Decoding allocates through
+// the Lua allocator, so VM budgets and protected OOM cleanup cover all values.
+void claw_lua_json_decode(lua_State *L, const char *text, size_t length);
+// Lua entry points used by require("json") and by protected runtime calls.
+int claw_lua_json_encode(lua_State *L);
+int claw_lua_json_open(lua_State *L);
+
+#ifdef __cplusplus
+}
+#endif

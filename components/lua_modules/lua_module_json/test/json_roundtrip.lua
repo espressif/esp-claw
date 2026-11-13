@@ -1,31 +1,46 @@
 local json = require("json")
 
-local encoded = json.encode({
-    ok = true,
-    value = 3,
-    list = {1, 2, "x"},
-})
-print(encoded)
+local value = json.decode('{"missing":null,"array":[],"object":{},"items":[1,null,3],"id":"9007199254740993"}')
+assert(value.missing == json.null)
+assert(value.items[2] == json.null and #value.items == 3)
+assert(json.encode(value.array) == "[]")
+assert(json.encode(value.object) == "{}")
+assert(json.encode(json.array({})) == "[]")
+assert(json.encode(json.object({})) == "{}")
+assert(json.decode(json.encode(value)).id == "9007199254740993")
+assert(json.decode("16777217") == 16777217) -- Must use lua_Integer even with 32-bit Lua.
+assert(json.decode("2147483647") == 2147483647)
+assert(json.decode("false") == false)
+assert(json.decode("null") == json.null)
+assert(json.decode('"\\\\u0000"') == "\\u0000")
+assert(json.encode("a\0b") == '"a\\u0000b"')
 
-local decoded = json.decode(encoded)
-assert(decoded.ok == true)
-assert(decoded.value == 3)
-assert(decoded.list[1] == 1)
-assert(decoded.list[2] == 2)
-assert(decoded.list[3] == "x")
+local function rejects(fn, value)
+    local ok = pcall(fn, value)
+    assert(not ok, "expected rejection")
+end
+assert(json.decode('"a\\u0000b"') == "a\0b")
+rejects(json.decode, '{"a":1,"a":2}')
+rejects(json.decode, '{"a":1} garbage')
+rejects(json.decode, "9007199254740993")
+rejects(json.decode, string.rep("[", 1000) .. "0" .. string.rep("]", 1000))
+rejects(json.decode, '"\255"')
+rejects(json.encode, "\255")
+rejects(json.encode, {[1] = "a", [3] = "c"})
+rejects(json.encode, {[1] = "a", name = "mixed"})
+rejects(json.encode, json.array({name = "wrong"}))
+rejects(json.encode, 0/0)
+rejects(json.encode, math.huge)
+local cycle = {}
+cycle.self = cycle
+rejects(json.encode, cycle)
 
-local object = json.decode('{"ok":true,"list":[1,2,"x"]}')
-assert(object.ok == true)
-assert(object.list[3] == "x")
+local large = string.rep("搜索结果", 4096)
+assert(json.decode(json.encode({text = large})).text == large)
 
-local ok_invalid = pcall(function()
-    json.decode("{bad")
-end)
-assert(ok_invalid == false)
-
-local ok_unsupported = pcall(function()
-    json.encode(function() end)
-end)
-assert(ok_unsupported == false)
-
-print("json_roundtrip ok")
+assert(json.decode('{"a\\u0000b":1}')["a\0b"] == 1)
+assert(json.decode('"\\ud83d\\ude00"') == "😀")
+for _, bad in ipairs({"01", "1.", "1e", "[1,]", "{,}", '"\\ud800"', '"\\udc00"'}) do
+    rejects(json.decode, bad)
+end
+return true

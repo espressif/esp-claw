@@ -11,196 +11,25 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "cJSON.h"
+#include "claw_lua_value.h"
 #include "cap_lua.h"
 #include "esp_err.h"
 #include "lauxlib.h"
 
 #define THREAD_JOB_OUTPUT_SIZE 4096
-#define THREAD_JOB_JSON_MAX_DEPTH 64
-
-typedef struct {
-    bool is_array;
-    lua_Integer max_index;
-    lua_Integer count;
-} thread_job_table_shape_t;
-
-static cJSON *thread_job_json_from_value(lua_State *L, int index, int depth);
-
-static thread_job_table_shape_t thread_job_get_table_shape(lua_State *L, int index)
-{
-    thread_job_table_shape_t shape = {
-        .is_array = false,
-        .max_index = 0,
-        .count = 0,
-    };
-
-    index = lua_absindex(L, index);
-    lua_pushnil(L);
-    while (lua_next(L, index) != 0) {
-        if (!lua_isinteger(L, -2)) {
-            lua_pop(L, 2);
-            return shape;
-        }
-
-        lua_Integer key = lua_tointeger(L, -2);
-        if (key <= 0) {
-            lua_pop(L, 2);
-            return shape;
-        }
-        if (key > shape.max_index) {
-            shape.max_index = key;
-        }
-        shape.count++;
-        lua_pop(L, 1);
-    }
-
-    shape.is_array = shape.count > 0 && shape.count == shape.max_index;
-    return shape;
-}
-
-static cJSON *thread_job_json_from_array(lua_State *L,
-                                                int index,
-                                                lua_Integer count,
-                                                int depth)
-{
-    cJSON *json = cJSON_CreateArray();
-
-    if (!json) {
-        return NULL;
-    }
-
-    index = lua_absindex(L, index);
-    for (lua_Integer i = 1; i <= count; i++) {
-        cJSON *child = NULL;
-
-        lua_rawgeti(L, index, i);
-        child = thread_job_json_from_value(L, -1, depth + 1);
-        lua_pop(L, 1);
-        if (!child || !cJSON_AddItemToArray(json, child)) {
-            cJSON_Delete(child);
-            cJSON_Delete(json);
-            return NULL;
-        }
-    }
-
-    return json;
-}
-
-static cJSON *thread_job_json_from_object(lua_State *L, int index, int depth)
-{
-    cJSON *json = cJSON_CreateObject();
-
-    if (!json) {
-        return NULL;
-    }
-
-    index = lua_absindex(L, index);
-    lua_pushnil(L);
-    while (lua_next(L, index) != 0) {
-        cJSON *child = thread_job_json_from_value(L, -1, depth + 1);
-        char key_buf[32];
-        const char *key = NULL;
-
-        if (!child) {
-            lua_pop(L, 1);
-            cJSON_Delete(json);
-            return NULL;
-        }
-
-        if (lua_type(L, -2) == LUA_TSTRING) {
-            key = lua_tostring(L, -2);
-        } else if (lua_isinteger(L, -2)) {
-            snprintf(key_buf, sizeof(key_buf), "%lld", (long long)lua_tointeger(L, -2));
-            key = key_buf;
-        } else {
-            cJSON_Delete(child);
-            lua_pop(L, 1);
-            cJSON_Delete(json);
-            luaL_error(L, "thread: table keys must be strings or integers");
-            return NULL;
-        }
-
-        if (!cJSON_AddItemToObject(json, key, child)) {
-            cJSON_Delete(child);
-            lua_pop(L, 1);
-            cJSON_Delete(json);
-            return NULL;
-        }
-        lua_pop(L, 1);
-    }
-
-    return json;
-}
-
-static cJSON *thread_job_json_from_table(lua_State *L, int index, int depth)
-{
-    thread_job_table_shape_t shape = thread_job_get_table_shape(L, index);
-
-    if (shape.is_array) {
-        return thread_job_json_from_array(L, index, shape.count, depth);
-    }
-
-    return thread_job_json_from_object(L, index, depth);
-}
-
-static cJSON *thread_job_json_from_value(lua_State *L, int index, int depth)
-{
-    if (depth > THREAD_JOB_JSON_MAX_DEPTH) {
-        luaL_error(L, "thread: nested value too deep");
-        return NULL;
-    }
-
-    index = lua_absindex(L, index);
-    switch (lua_type(L, index)) {
-    case LUA_TNIL:
-        return cJSON_CreateNull();
-    case LUA_TBOOLEAN:
-        return cJSON_CreateBool(lua_toboolean(L, index));
-    case LUA_TNUMBER:
-        return cJSON_CreateNumber(lua_tonumber(L, index));
-    case LUA_TSTRING:
-        return cJSON_CreateString(lua_tostring(L, index));
-    case LUA_TTABLE:
-        return thread_job_json_from_table(L, index, depth);
-    default:
-        luaL_error(L, "thread: unsupported Lua type '%s'", luaL_typename(L, index));
-        return NULL;
-    }
-}
-
 static char *thread_job_build_args_json(lua_State *L, int index)
 {
-    cJSON *json = NULL;
-    char *payload = NULL;
-
-    if (lua_isnoneornil(L, index)) {
-        return NULL;
-    }
-    if (!lua_istable(L, index)) {
-        luaL_error(L, "thread: args must be a table or nil");
-        return NULL;
-    }
-
-    json = thread_job_json_from_table(L, index, 0);
-    if (!json) {
-        luaL_error(L, "thread: out of memory");
-        return NULL;
-    }
-    if (!cJSON_IsObject(json)) {
-        cJSON_Delete(json);
-        luaL_error(L, "thread: args must encode to a JSON object");
-        return NULL;
-    }
-
-    payload = cJSON_PrintUnformatted(json);
-    cJSON_Delete(json);
-    if (!payload) {
-        luaL_error(L, "thread: out of memory");
-        return NULL;
-    }
-
-    return payload;
+    if (lua_isnoneornil(L, index)) return NULL;
+    luaL_checktype(L, index, LUA_TTABLE);
+    lua_pushcfunction(L, claw_lua_json_encode);
+    lua_pushvalue(L, index);
+    lua_call(L, 1, 1);
+    const char *payload = lua_tostring(L, -1);
+    if (payload[0] != '{') return (luaL_error(L, "thread: args must encode to an object"), NULL);
+    char *copy = strdup(payload);
+    lua_pop(L, 1);
+    if (!copy) luaL_error(L, "thread: out of memory");
+    return copy;
 }
 
 static uint32_t thread_job_get_timeout_ms(lua_State *L,
@@ -327,7 +156,7 @@ static int thread_job_run(lua_State *L)
                                        output,
                                        sizeof(output));
 
-    cJSON_free(args_json);
+    free(args_json);
     return thread_job_push_result(L, err, output);
 }
 
@@ -353,7 +182,7 @@ static int thread_job_start(lua_State *L)
                                              output,
                                              sizeof(output));
 
-    cJSON_free(args_json);
+    free(args_json);
     return thread_job_push_result(L, err, output);
 }
 

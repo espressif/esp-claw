@@ -17,6 +17,7 @@ idf_component_register(
     REQUIRES
         claw_hw_registry
         claw_cap
+        claw_lua_runtime
         claw_utils
         console
         esp_timer

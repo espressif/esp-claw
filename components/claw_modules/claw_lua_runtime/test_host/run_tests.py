@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Build the real Lua sources with ASan/UBSan under both Lua numeric ABIs."""
+import os
+import json
+import random
+from pathlib import Path
+import subprocess
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+COMPONENT = HERE.parent
+REPO = COMPONENT.parents[2]
+MANAGED = REPO / "application/edge_agent/managed_components"
+LUA = MANAGED / "espressif__lua/lua"
+
+
+def main():
+    sources = sorted(p for p in LUA.glob("*.c") if p.name not in {"lua.c", "luac.c", "onelua.c"})
+    if not sources:
+        raise SystemExit("Resolve edge_agent managed Lua dependencies before running tests")
+    sources += [COMPONENT / "src/claw_lua_value.c", HERE / "test_value.c"]
+    script = REPO / "components/lua_modules/lua_module_json/test/json_roundtrip.lua"
+    with tempfile.TemporaryDirectory(prefix="claw-lua-value-") as directory:
+        rng = random.Random(427)
+
+        def value(depth=0):
+            choice = rng.randrange(4 if depth >= 4 else 6)
+            if choice == 0:
+                return None
+            if choice == 1:
+                return bool(rng.randrange(2))
+            if choice == 2:
+                return rng.randrange(-2147483648, 2147483648)
+            if choice == 3:
+                return "".join(rng.choice('abc搜索😀\\"\n\x00') for _ in range(rng.randrange(30)))
+            if choice == 4:
+                return [value(depth + 1) for _ in range(rng.randrange(8))]
+            return {f"key{i}": value(depth + 1) for i in range(rng.randrange(8))}
+
+        cases = [{"case": i, "value": value()} for i in range(200)]
+        oracle = Path(directory) / "oracle.lua"
+        oracle.write_text('local json = require("json")\n' + "\n".join(
+            "print(json.encode(json.decode([=[" + json.dumps(case, ensure_ascii=True) + "]=])))"
+            for case in cases))
+        for bits in (1, 0):
+            binary = Path(directory) / f"value-{bits}"
+            cmd = [os.environ.get("CC", "cc"), "-std=gnu11", "-g", "-Wall", "-Wextra",
+                   "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                   f"-DLUA_32BITS={bits}", "-I" + str(LUA),
+                   "-I" + str(COMPONENT / "include")]
+            subprocess.run(cmd + list(map(str, sources)) + ["-lm", "-ldl", "-o", str(binary)], check=True)
+            subprocess.run([str(binary), str(script)], check=True)
+            output = subprocess.run([str(binary), str(oracle)], check=True, capture_output=True, text=True)
+            decoded = [json.loads(line) for line in output.stdout.splitlines()[:-1]]
+            assert decoded == cases, "Lua round trips differ from Python's JSON parser"
+            print(f"200 independent JSON oracle cases passed (LUA_32BITS={bits})")
+
+
+if __name__ == "__main__":
+    main()

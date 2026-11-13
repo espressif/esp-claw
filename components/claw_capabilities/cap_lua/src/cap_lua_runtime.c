@@ -12,7 +12,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include "cJSON.h"
+#include "claw_lua_value.h"
 #include "cap_lua_hw.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -214,79 +214,6 @@ static cap_lua_exec_ctx_t *cap_lua_get_exec_ctx(lua_State *L)
     return *(cap_lua_exec_ctx_t **)lua_getextraspace(L);
 }
 
-/* cJSON's parser allows deep nesting (default limit ~1000); recursing that far
- * on the small Lua task stack would overflow it. Cap the depth of the args ->
- * Lua-table conversion well below any realistic legitimate payload. */
-#define CAP_LUA_JSON_MAX_DEPTH 64
-
-/* Converts one cJSON value into a Lua value pushed on top of L's stack.
- * Returns ESP_OK on success (exactly one value pushed), or
- * ESP_ERR_INVALID_SIZE when the nesting exceeds CAP_LUA_JSON_MAX_DEPTH. On
- * error nothing extra is left on the stack: any partial table built for the
- * current level is popped before returning so the failure can be surfaced to
- * the caller rather than silently truncating the args. */
-static esp_err_t cap_lua_push_json_value_depth(lua_State *L, const cJSON *item, int depth)
-{
-    cJSON *child = NULL;
-    int index = 1;
-
-    if (!item || cJSON_IsNull(item)) {
-        lua_pushnil(L);
-        return ESP_OK;
-    }
-    if (cJSON_IsBool(item)) {
-        lua_pushboolean(L, cJSON_IsTrue(item));
-        return ESP_OK;
-    }
-    if (cJSON_IsNumber(item)) {
-        lua_pushnumber(L, item->valuedouble);
-        return ESP_OK;
-    }
-    if (cJSON_IsString(item)) {
-        lua_pushstring(L, item->valuestring);
-        return ESP_OK;
-    }
-    if (depth >= CAP_LUA_JSON_MAX_DEPTH) {
-        /* Too deep: refuse to descend further rather than risk a C-stack
-         * overflow on the constrained Lua task stack. Report the error so the
-         * caller can fail the run with a diagnosable message instead of
-         * silently dropping the over-deep portion of the args. */
-        return ESP_ERR_INVALID_SIZE;
-    }
-    if (cJSON_IsArray(item)) {
-        lua_newtable(L);
-        cJSON_ArrayForEach(child, item) {
-            esp_err_t err = cap_lua_push_json_value_depth(L, child, depth + 1);
-            if (err != ESP_OK) {
-                lua_pop(L, 1);
-                return err;
-            }
-            lua_rawseti(L, -2, index++);
-        }
-        return ESP_OK;
-    }
-    if (cJSON_IsObject(item)) {
-        lua_newtable(L);
-        cJSON_ArrayForEach(child, item) {
-            esp_err_t err = cap_lua_push_json_value_depth(L, child, depth + 1);
-            if (err != ESP_OK) {
-                lua_pop(L, 1);
-                return err;
-            }
-            lua_setfield(L, -2, child->string);
-        }
-        return ESP_OK;
-    }
-
-    lua_pushnil(L);
-    return ESP_OK;
-}
-
-static esp_err_t cap_lua_push_json_value(lua_State *L, const cJSON *item)
-{
-    return cap_lua_push_json_value_depth(L, item, 0);
-}
-
 static int cap_lua_print_capture(lua_State *L)
 {
     cap_lua_exec_ctx_t *ctx = (cap_lua_exec_ctx_t *)lua_touserdata(
@@ -393,27 +320,24 @@ static void cap_lua_load_registered_modules(lua_State *L)
     }
 }
 
-static esp_err_t cap_lua_set_args_global(lua_State *L, const char *args_json)
+static int cap_lua_push_args(lua_State *L)
 {
-    cJSON *root = NULL;
-    esp_err_t err = ESP_OK;
-
+    const char *args_json = lua_touserdata(L, 1);
     if (args_json && args_json[0]) {
-        root = cJSON_Parse(args_json);
-    }
-
-    if (root) {
-        err = cap_lua_push_json_value(L, root);
-        cJSON_Delete(root);
-        if (err != ESP_OK) {
-            return err;
-        }
+        claw_lua_json_decode(L, args_json, strlen(args_json));
+        luaL_checktype(L, -1, LUA_TTABLE);
     } else {
         lua_newtable(L);
     }
-
     lua_setglobal(L, "args");
-    return ESP_OK;
+    return 0;
+}
+
+static esp_err_t cap_lua_set_args_global(lua_State *L, const char *args_json)
+{
+    lua_pushcfunction(L, cap_lua_push_args);
+    lua_pushlightuserdata(L, (void *)args_json);
+    return lua_pcall(L, 1, 0, 0) == LUA_OK ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
 
 static void cap_lua_run_exit_cleanups(lua_State *L)
@@ -634,8 +558,7 @@ esp_err_t cap_lua_runtime_execute_file(const char *path,
     cap_lua_set_exec_ctx(L, ctx);
     if (cap_lua_set_args_global(L, args_json) != ESP_OK) {
         snprintf(output, output_size,
-                 "Error: Lua args JSON nesting exceeds %d levels",
-                 CAP_LUA_JSON_MAX_DEPTH);
+                 "Error: invalid Lua args: %s", lua_tostring(L, -1));
         result_err = ESP_ERR_INVALID_SIZE;
         goto cleanup_full;
     }

@@ -45,7 +45,7 @@ Pure Lua modules may provide only managed resources such as `lib/`, `test/`, and
 | `event_publisher` | `lua_module_event_publisher` | Publish events from Lua into the Event Router |
 | `http_server` | `lua_module_http_server` | Publish static files and HTTP callbacks on the existing HTTP server |
 | `image` | `lua_module_image` | Generic image frame type, format conversion, resizing, and file I/O |
-| `json` | `lua_module_json` | JSON encode/decode helper library |
+| `json` | `lua_module_json` | JSON encode/decode; `json.null` and `json.array/object` preserve null and empty container types; invalid or lossy values fail explicitly |
 | `lib_fuel_gauge` | `lua_module_fuel_gauge` | Pure-Lua battery fuel-gauge library for BQ27220/MAX17048 and similar chips |
 | `imu` | `lua_module_imu` | IMU accelerometer and gyroscope reads |
 | `ir` | `lua_module_ir` | IR receive, learn, and transmit |

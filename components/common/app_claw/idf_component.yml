@@ -1,4 +1,7 @@
 dependencies:
+  claw_lua_runtime:
+    path: ../../claw_modules/claw_lua_runtime
+
   claw_hw_registry:
     path: ../claw_hw_registry
 
