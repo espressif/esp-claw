@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix="claw-lua-im-") as directory:
     includes = [MODULES / "claw_im_session/test_host/include", RUNTIME / "test_host/include", RUNTIME / "include", LUA, CJSON, HERE.parent / "src",
                 MODULES / "claw_im_gateway/include", MODULES / "claw_im_session/include",
                 MODULES / "claw_agent_service/include",
-                MODULES / "claw_event_router/include", MODULES / "claw_utils/include",
+                MODULES / "claw_utils/include",
                 REPO / "agent-framework/crates/claw-cabi/include", REPO / "components/common/claw_hw_registry/include"]
     binary = Path(directory) / "test_im"
     command = [os.environ.get("CC", "cc"), "-std=gnu11", "-D_GNU_SOURCE", "-DLUA_32BITS=1",

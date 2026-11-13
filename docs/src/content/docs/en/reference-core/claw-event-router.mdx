@@ -13,7 +13,7 @@ The module is split into three header files:
 
 | Header | Responsibilities |
 |--------|------|
-| <LinkToSource relativePath="components/claw_modules/claw_event_router/include/claw_event.h" /> | Event struct `claw_event_t`, session policy enum `claw_event_session_policy_t`, `claw_event_clone`/`claw_event_free`/`claw_event_build_session_id` |
+| <LinkToSource relativePath="components/claw_modules/claw_utils/include/claw_event.h" /> | Event struct `claw_event_t`, session policy enum `claw_session_policy_t`, `claw_event_clone`/`claw_event_free` |
 | <LinkToSource relativePath="components/claw_modules/claw_event_router/include/claw_event_publisher.h" /> | Event publishing API: `claw_event_router_publish`/`claw_event_router_publish_message`/`claw_event_router_publish_trigger`, and the `claw_event_publish_fn` callback type |
 | <LinkToSource relativePath="components/claw_modules/claw_event_router/include/claw_event_router.h" /> | Router initialization, rule CRUD, configuration, `claw_event_router_handle_event`, etc. (imports `claw_event.h` for types) |
 
@@ -73,7 +73,7 @@ The Event Router no longer maintains a channel-to-capability binding table, and 
 
 ## Session policy
 
-`claw_event_session_policy_t` affects how `claw_event_build_session_id` derives session ids, and thus how events align with `claw_memory` / `claw_skill` session state.
+`claw_session_policy_t` affects how `claw_event_build_session_id` derives session ids, and thus how events align with `claw_memory` / `claw_skill` session state.
 
 | Policy | Description |
 |------|------|

@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix="claw-im-bindings-") as directory:
                HERE.parent / "src/claw_im_session_command.c", RUNTIME / "test_host/host_sync.c"]
     includes = [HERE / "include", RUNTIME / "test_host/include", HERE.parent / "include", CJSON,
                 MODULES / "claw_agent_service/include", MODULES / "claw_utils/include",
-                MODULES / "claw_event_router/include", REPO / "agent-framework/crates/claw-cabi/include"]
+                REPO / "agent-framework/crates/claw-cabi/include"]
     command = [os.environ.get("CC", "cc"), "-std=gnu11", "-g", "-Wall", "-Wextra", "-Werror",
                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-include",
                str(MODULES / "claw_endpoint/test_host/include/host_compat.h")]

@@ -22,6 +22,9 @@ typedef enum {
     CLAW_SESSION_POLICY_NOSAVE = 4,
 } claw_session_policy_t;
 
+#define CLAW_EVENT_MAX_TEXT_BYTES (64 * 1024)
+#define CLAW_EVENT_MAX_PAYLOAD_BYTES (64 * 1024)
+
 typedef struct {
     char event_id[48];
     char source_cap[32];
@@ -45,8 +48,14 @@ typedef struct {
     char *payload_json;
 } claw_event_t;
 
+// Copy a borrowed envelope into an empty destination. Text/payload and fixed
+// fields must be bounded UTF-8. Validation/allocation failure clears dst;
+// aliased src == dst is rejected without changing it.
+// Only the clone owns its string allocations. Free it exactly once, or reuse
+// after free. Publication/authority validation belongs to the receiving service.
 esp_err_t claw_event_clone(const claw_event_t *src, claw_event_t *dst);
 void claw_event_free(claw_event_t *event);
+// Unknown policies return NULL, never an implicit chat policy.
 const char *claw_event_session_policy_to_string(claw_session_policy_t policy);
 
 #ifdef __cplusplus

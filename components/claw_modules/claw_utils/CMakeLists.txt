@@ -1,5 +1,6 @@
 idf_component_register(
     SRCS
+        "src/claw_event.c"
         "src/claw_http_policy.c"
         "src/claw_json.c"
         "src/claw_paths.c"

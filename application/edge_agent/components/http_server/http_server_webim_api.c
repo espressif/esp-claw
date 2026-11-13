@@ -13,7 +13,6 @@
 #include "claw_im_catalog.h"
 #include "claw_im_session.h"
 #include "claw_im_gateway.h"
-#include "claw_event_router.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"

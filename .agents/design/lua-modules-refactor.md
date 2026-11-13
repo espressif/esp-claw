@@ -626,6 +626,9 @@ idf.py build
 - 第三十二批的跨轮次修正：detached completion 保留原始 host context；其他 turn 正在执行时先排队，只有相同来源的完成才可一起交付。TURN_STARTED 的原保留字段改为 source_turn_id，原生服务按该 ID 恢复原回复路由，拒绝最近 chat 回退。新增异步解析应对 TURN_STARTED 的观测竞态；解析接入以 try-lock 避免“C session 操作持锁等 Rust，而 Rust 工具等该锁”的循环等待，等待和结果均有界。
 - 第三十二批验证：原生 runtime/Agent service 的 ASan/UBSan，覆盖完成/错误/超时/取消/任务创建失败的回调所有权、重入读快照、32 个解析配额/期限/关闭清理与真实持锁竞争；Rust 工具测试覆盖取消、同步回调、49 KiB 无损桥接、身份注入/参数歧义拒绝、所有权与非阻塞停止/路由接入。Agent 集成验证两 session/多 turn/子 Agent 身份，以及后台在另一前台工具运行时完成。C/Rust 结构体逐字段 ABI 核对、public API snapshots/check.sh/harness.sh、四目标静态库、全 IM/MCP S3 固件、中英文文档对齐及 docs build 通过。未烧录或调用真实 LLM/平台；旧 C capability/router/config 适配仍待后续批次删除。
 
+- 第三十三批（P5 的共用事件边界）：claw_event.h/.c 迁入 claw_utils，scheduler 和 IM session 删除对 router 的构建依赖；Lua IM 与对应主机测试不再借用 router include 路径。事件 clone 先验证所有定长字段的内部终止符/UTF-8、text/payload 各 64 KiB 上限和 session policy，再复制；校验/分配失败清空目标，禁止原地 clone，未知 policy 不再默认为 chat。这里只定义事件数据与内存所有权，发布权限仍由接收服务检查，source_cap 的协议迁移与 router 动作收敛在后续批次完成。
+- 第三十三批验证：实际事件/UTF-8 实现的 ASan/UBSan 覆盖 64 KiB 完整字节和超限、所有定长字段不终止/坏 UTF-8、独立复制、逐处分配失败及未知 policy；scheduler、IM bindings 和 Lua IM 主机回归，全 IM/MCP S3 固件及中英文文档构建通过。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：

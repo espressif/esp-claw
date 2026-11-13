@@ -14,7 +14,7 @@ MODULE = REPO / 'components/lua_modules/lua_module_scheduler'
 with tempfile.TemporaryDirectory(prefix='claw-scheduler-') as temporary:
     binary = Path(temporary) / 'scheduler-tests'
     includes = [HERE/'include', HOST/'include', HERE.parent/'include', HERE.parent/'src', RUNTIME/'include', LUA, CJSON,
-                REPO/'components/claw_modules/claw_event_router/include', MODULE/'src',
+                MODULE/'src',
                 REPO/'components/claw_modules/claw_utils/include', REPO/'components/common/claw_hw_registry/include']
     sources = sorted(p for p in LUA.glob('*.c') if p.name not in {'lua.c','luac.c','onelua.c'})
     sources += [CJSON/'cJSON.c'] + sorted((HERE.parent/'src').glob('*.c'))
