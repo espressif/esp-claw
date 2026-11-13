@@ -970,6 +970,9 @@ static const app_lua_module_info_t s_lua_module_infos[] = {
     { "llm_inspect", "Image Inspection" },
 #endif
     { "scheduler", "Scheduler" },
+    { "agent", "Agent sessions" },
+    { "router", "Event rules" },
+    { "im", "IM messages and sessions" },
     { "skill", "Skill Management" },
     { "app", "App Management" },
 #if CONFIG_APP_CLAW_LUA_MODULE_HTTP

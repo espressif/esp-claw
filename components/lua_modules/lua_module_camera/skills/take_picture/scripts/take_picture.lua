@@ -161,7 +161,7 @@ local function run()
 end
 
 -- 7. Epilogue
-local ok, err = xpcall(run, debug.traceback)
+local ok, err = xpcall(run, tostring)
 cleanup()
 if not ok then
   print("[take_picture] ERROR: " .. tostring(err))

@@ -193,7 +193,7 @@ local run_ok, run_err = xpcall(function()
         image.save_file(BAD_PATH, frame)
     end)
     assert_true(bad_save_ok == false, "image.save_file should reject unsupported suffix")
-end, debug.traceback)
+end, tostring)
 
 remove_if_exists(INPUT_PATH)
 remove_if_exists(COPY_PATH)

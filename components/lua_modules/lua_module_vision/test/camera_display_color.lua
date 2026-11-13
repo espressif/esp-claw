@@ -216,7 +216,7 @@ local run_ok, run_err = xpcall(function()
     screen:present()
 
     print(string.format("%s PASS frames=%d detected_frames=%d", TAG, frames, detected_frames))
-end, debug.traceback)
+end, tostring)
 
 cleanup()
 

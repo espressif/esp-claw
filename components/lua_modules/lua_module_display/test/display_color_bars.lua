@@ -161,7 +161,7 @@ local run_ok, run_err = xpcall(function()
             font_size = 20,
         })
     screen:present()
-end, debug.traceback)
+end, tostring)
 
 cleanup()
 

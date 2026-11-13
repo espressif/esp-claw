@@ -93,6 +93,18 @@ class MigrationTests(unittest.TestCase):
         self.assertFalse(report['ready'])
         self.assertGreaterEqual(len(report['manual']),3)
         self.assertFalse((self.options.output/'manifest.json').exists())
+    def test_exact_known_source_upgrade(self):
+        import hashlib
+        legacy = b'local capability = require("capability")'
+        self.write('scripts/from_firmware.lua',legacy)
+        table = {hashlib.sha256(legacy).hexdigest(): 'application/edge_agent/fatfs_image/system/router_scripts/agent_input.lua'}
+        real = migrate.document
+        def read(path, *args):
+            return table if path.name == 'known_sources.json' else real(path,*args)
+        with patch.object(migrate,'document',read): self.assertEqual(self.prepare(),0)
+        self.assertIn('scripts/from_firmware.lua',common.document(self.options.output/'report.json')['known_source_upgrades'])
+        self.assertEqual((self.data/'scripts/from_firmware.lua').read_bytes(),legacy)
+
     def test_dynamic_require_is_not_blindly_rewritten(self):
         self.assertTrue(convert.dynamic_require('local x = require("cap" .. "ability")'))
         self.assertTrue(convert.dynamic_require('local loader = require'))

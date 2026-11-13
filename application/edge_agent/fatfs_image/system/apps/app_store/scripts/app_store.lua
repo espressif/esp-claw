@@ -1,7 +1,7 @@
 local lvgl, storage, json = require("lvgl"), require("storage"), require("json")
 local thread, image, delay = require("thread"), require("image"), require("delay")
 local display_shape = require("display_shape")
-local scripts = assert(debug.getinfo(1, "S").source:match("^@(.*)/[^/]+$"))
+local scripts = assert(require("runtime").context().script_path:match("^(.*)/[^/]+$"))
 local root = storage.get_root_dir()
 local cache = storage.join_path(root, "cache", "app_store")
 local settings_key = "app_store"
@@ -685,7 +685,7 @@ local function run()
     end
 end
 
-local ok, err = xpcall(run, debug.traceback)
+local ok, err = xpcall(run, tostring)
 if task then pcall(storage.write_file, cache .. "/cancel", "1") end
 if owned then lvgl.deinit() end
 if not worker_active() then

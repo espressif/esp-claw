@@ -78,6 +78,6 @@ local function run()
 end
 
 -- 6. Epilogue
-local ok, err = xpcall(run, debug.traceback)
+local ok, err = xpcall(run, tostring)
 cleanup()
 if not ok then error(err) end

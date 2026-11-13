@@ -14,6 +14,8 @@ void *claw_lua_module_context(lua_State *L, const char *name);
 bool claw_lua_runtime_stop_requested(lua_State *L);
 bool claw_lua_runtime_request_stop(lua_State *L);
 const char *claw_lua_runtime_job_id(lua_State *L);
+// Borrowed request path for this VM; NULL for inline code.
+const char *claw_lua_runtime_script_path(lua_State *L);
 uint32_t claw_lua_runtime_remaining_ms(lua_State *L, uint32_t operation_ms);
 const char *claw_lua_current_owner_tag(void);
 // Returns the same owned result envelope as a job. Executes on the parent's

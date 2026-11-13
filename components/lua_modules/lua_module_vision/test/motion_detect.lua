@@ -82,7 +82,7 @@ local run_ok, run_err = xpcall(function()
     assert_true(reset_result.ready == false, "detect after reset should seed again")
     print(string.format("%s PASS motion=%s score=%.3f", TAG,
         tostring(second_result.motion), second_result.score))
-end, debug.traceback)
+end, tostring)
 
 detector:close()
 close_camera()

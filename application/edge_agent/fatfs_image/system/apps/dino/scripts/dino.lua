@@ -643,7 +643,7 @@ local ok2, err2 = xpcall(function()
         local sl = FRAME_MS - (sys.millis() - now)
         if sl > 0 then dly.delay_ms(sl) end
     end
-end, debug.traceback)
+end, tostring)
 
 cleanup()
 if not ok2 then print("[dino] ERROR: " .. tostring(err2)) end

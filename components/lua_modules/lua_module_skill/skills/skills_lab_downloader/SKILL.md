@@ -20,7 +20,7 @@ Download a Skill or App by its exact `kind` and `id` from `skills-lab.esp-claw.c
 
 ## Workflow
 
-1. Fetch metadata using `lua_run_script`:
+1. Fetch metadata using `lua_exec`:
 
 ```json
 {
@@ -44,7 +44,7 @@ Download a Skill or App by its exact `kind` and `id` from `skills-lab.esp-claw.c
 }
 ```
 
-3. On success, call `require("app").publish(id)` with `{"app_id":"example-app"}`. For a Skill, use `kind: "skill"` in both script calls and finish with `require("skill").publish("example-skill")`.
+3. On success, run `return require("app").publish("example-app")` through `lua_exec`. For a Skill, use `kind: "skill"` in both script calls and finish with `require("skill").publish("example-skill")`.
 
 ## Storage and failures
 

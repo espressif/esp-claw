@@ -9,7 +9,7 @@ local ok, err = xpcall(function()
     print(string.format("[audio_analyzer] rms=%d peak=%d", level.rms, level.peak))
     local spectrum = analyzer:read_spectrum({ fft_size = 512, bands = 16 })
     print(string.format("[audio_analyzer] peak_freq=%.1fHz peak_db=%.1f bands=%d", spectrum.peak_freq_hz, spectrum.peak_db, spectrum.band_count))
-end, debug.traceback)
+end, tostring)
 
 pcall(function() analyzer:close() end)
 pcall(function() input:close() end)

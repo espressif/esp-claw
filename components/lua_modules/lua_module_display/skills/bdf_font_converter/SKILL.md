@@ -14,7 +14,7 @@
 
 Use this skill when the user wants to create a display font from BDF source. The input and output paths are relative to the writable DATA root.
 
-Run `{CUR_SKILL_DIR}/scripts/bdf_to_dfn.lua` once with `lua_run_script`:
+Run `{CUR_SKILL_DIR}/scripts/bdf_to_dfn.lua` once with `lua_exec`:
 
 ```json
 {

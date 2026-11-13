@@ -2,7 +2,8 @@ local audio = require("audio")
 local audio_test = require("audio_test")
 
 local case = args and args.case or ""
-local base = args and args.base or "/fatfs/audio_test"
+local storage = require("storage")
+local base = args and args.base or storage.join_path(storage.get_root_dir(), "audio_test")
 
 local function assert_true(value, message)
     if not value then
@@ -163,9 +164,7 @@ function cases.recorder_wav()
     assert_equal(16000, info.format.sample_rate, "record sample rate")
     assert_equal(1, info.format.channels, "record channels")
     assert_equal(16, info.format.bits, "record bits")
-    local file = assert(io.open(path, "rb"))
-    local header = file:read(4)
-    file:close()
+    local header = storage.read_file(path, {offset = 0, max_bytes = 4})
     assert_equal("RIFF", header, "wav header")
     assert(recorder:close())
     assert(input:close())

@@ -203,7 +203,7 @@ local run_ok, run_err = xpcall(function()
 
     print(string.format("%s PASS frames=%d near_avg=%.1fms bilin_avg=%.1fms gray_avg=%.1fms release_checks=%d",
         TAG, frames, near_avg, bilin_avg, gray_avg, release_checks))
-end, debug.traceback)
+end, tostring)
 
 cleanup()
 

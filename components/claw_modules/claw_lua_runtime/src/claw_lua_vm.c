@@ -166,6 +166,12 @@ const char *claw_lua_runtime_job_id(lua_State *L)
     return call ? call->job_id : NULL;
 }
 
+const char *claw_lua_runtime_script_path(lua_State *L)
+{
+    const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
+    return call && call->request ? call->request->path : NULL;
+}
+
 uint32_t claw_lua_runtime_remaining_ms(lua_State *L, uint32_t operation_ms)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);

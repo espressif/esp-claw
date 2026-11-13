@@ -20,7 +20,7 @@ local ok, err = xpcall(function()
         print(sample.pressure, sample.gas_resistance, sample.status)
         print(sensor:chip_id(), sensor:variant_id())
     end
-end, debug.traceback)
+end, tostring)
 
 -- Keep cleanup ordered even when opening or reading fails.
 local closed, close_err = true, nil

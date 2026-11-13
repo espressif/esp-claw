@@ -14,7 +14,7 @@ local ok, err = xpcall(function()
     print("Values: " .. dev:get_values(sci.ALL))
     print("Units: " .. dev:get_units(sci.ALL))
     print("Information: " .. dev:get_information(sci.ALL, true))
-end, debug.traceback)
+end, tostring)
 if dev then dev:close() end
 bus:close()
 assert(ok, err)

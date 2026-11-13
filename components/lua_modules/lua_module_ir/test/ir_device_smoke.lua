@@ -99,7 +99,7 @@ local function run()
     dev = nil
 end
 
-local ok, err = xpcall(run, debug.traceback)
+local ok, err = xpcall(run, tostring)
 cleanup()
 if not ok then error(err) end
 print("[ir_device_smoke] passed; no appliance command was transmitted")

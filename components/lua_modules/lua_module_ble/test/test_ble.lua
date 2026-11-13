@@ -140,7 +140,7 @@ local function cleanup()
     end
 end
 
-local ok, err = xpcall(run, debug.traceback)
+local ok, err = xpcall(run, tostring)
 cleanup()
 if not ok then
     log("ERROR: " .. tostring(err))

@@ -2,7 +2,8 @@ local http = require("http_server")
 local json = require("json")
 
 local DEFAULT_APP_ID = "lua_demo"
-local DEFAULT_WEB_ROOT = "/fatfs/skills/http_server_lua_demo/assets"
+local script_path = assert(require("runtime").context().script_path, "run this Skill as a file job")
+local DEFAULT_WEB_ROOT = assert(script_path:match("^(.*)/scripts/[^/]+$")) .. "/assets"
 
 local a = type(args) == "table" and args or {}
 local app_id = type(a.app_id) == "string" and a.app_id ~= "" and a.app_id or DEFAULT_APP_ID
@@ -14,7 +15,7 @@ local function safe_app_id(value)
 end
 
 local function safe_abs_path(value)
-    return type(value) == "string" and value:sub(1, 1) == "/" and not value:find("%.%.", 1, true)
+    return type(value) == "string" and value:sub(1, 1) == "/" and not value:find("..", 1, true)
 end
 
 local function toggle_from_body(body)
@@ -69,7 +70,7 @@ local function run()
     print("[http_server_lua_demo] stopped")
 end
 
-local ok, err = xpcall(run, debug.traceback)
+local ok, err = xpcall(run, tostring)
 if not ok then
     print("[http_server_lua_demo] ERROR: " .. tostring(err))
     error(err)

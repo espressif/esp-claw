@@ -42,9 +42,8 @@ media captions to 1,024 bytes and uploads to 16 MiB; text is split at UTF-8
 boundaries and stops on the first failed chunk. A failed multi-chunk send may
 already have delivered earlier chunks. QQ uses 1,500-byte text chunks, streams
 Base64 uploads up to 16 MiB, and limits the final media caption (including the
-filename label for files) to 1,500 bytes. During the staged migration, Feishu and
-WeChat still use their original socket timeouts after admission; they do not yet interrupt all
-in-flight network work. Cancellation cannot undo an already accepted message.
+filename label for files) to 1,500 bytes. Feishu and WeChat pass the same deadline and cancellation checks into their native clients;
+an in-flight SDK socket wait can still delay cancellation until its bounded timeout. Cancellation cannot undo an already accepted message.
 
 `im.session.get{channel?, chat_id?}` (or `get()`) returns
 `{status="selected", session_id=..., channel=..., chat_id=...}`; an unbound chat

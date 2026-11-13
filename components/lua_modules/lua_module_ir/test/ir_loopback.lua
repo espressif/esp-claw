@@ -98,7 +98,7 @@ local function run()
     dev = nil
 end
 
-local ok, err = xpcall(run, debug.traceback)
+local ok, err = xpcall(run, tostring)
 if dev then
     pcall(dev.stop_receive, dev)
     pcall(dev.close, dev)

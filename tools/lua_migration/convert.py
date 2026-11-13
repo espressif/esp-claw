@@ -15,7 +15,7 @@ GROUP_MODULES = {
     'cap_im_wechat': 'im', 'cap_im_local': 'im',
 }
 CHANNELS = {'cap_im_tg': 'telegram', 'cap_im_qq': 'qq', 'cap_im_feishu': 'feishu', 'cap_im_wechat': 'wechat'}
-LEGACY_CALL = re.compile(r'call_capability|\bcapability\b|\blua_run_script(?:_async)?\b|\bscheduler_add\b|\badd_router_rule\b')
+LEGACY_CALL = re.compile(r'call_capability|[\"\']capability[\"\']|\bcapability\s*\.\s*call\b|\bassess_agent_capabilities\b|\bget_system_info\b|\bget_wifi_info\b|\blua_run_script(?:_async)?\b|\bscheduler_add\b|\badd_router_rule\b')
 FORBIDDEN_LUA = re.compile(r'\b(?:io|debug)\s*[.\[]|\bos\s*\.\s*(?:execute|remove|rename|exit)|\b(?:dofile|loadfile)\s*\(')
 
 LEGACY_TOOLS = set("agent send_message send_image send_file add_router_rule copy_file delete_file delete_router_rule get_current_time get_router_rule get_system_info http_request inspect_image list_dir list_router_rules lua_get_async_job lua_list_async_jobs lua_run_script lua_run_script_async lua_stop_all_async_jobs lua_stop_async_job lua_tail_async_job mcp_call_tool mcp_discover mcp_list_tools move_file publish_app publish_skill read_file reload_router_rules remove_app remove_skill restart_device scheduler_add scheduler_disable scheduler_enable scheduler_get scheduler_list scheduler_pause scheduler_reload scheduler_remove scheduler_resume scheduler_trigger_now scheduler_update update_router_rule web_search write_file".split())

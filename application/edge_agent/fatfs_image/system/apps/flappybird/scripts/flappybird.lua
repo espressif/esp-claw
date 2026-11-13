@@ -730,7 +730,7 @@ local run_ok, run_err = xpcall(function()
         frame_count = frame_count + 1
         delay.delay_ms(FRAME_MS)
     end
-end, debug.traceback)
+end, tostring)
 
 cleanup()
 if not run_ok then

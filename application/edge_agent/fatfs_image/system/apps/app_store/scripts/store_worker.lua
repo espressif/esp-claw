@@ -1,6 +1,7 @@
 local storage = require("storage")
 local json = require("json")
-local capability = require("capability")
+local http = require("http")
+local app = require("app")
 local thread = require("thread")
 local a = assert(args, "missing store task")
 local root = storage.get_root_dir()
@@ -13,8 +14,9 @@ local function tr(en, zh)
 end
 
 local function mkdir(path)
-    local current = ""
-    for part in path:gmatch("[^/]+") do
+    local current = root
+    assert(path == root or path:sub(1, #root + 1) == root .. "/", "directory must be under DATA")
+    for part in path:sub(#root + 2):gmatch("[^/]+") do
         current = current .. "/" .. part
         if not storage.exists(current) then storage.mkdir(current) end
     end
@@ -47,24 +49,23 @@ local function progress(text, value)
     thread.sync.queue_send(a.queue, json.encode({ text = text, value = value or 0 }), 0)
 end
 
-local function call(name, payload)
-    local ok, out, err = capability.call(name, payload)
-    if not ok then error(tostring(err or out or name .. " failed")) end
-    return out
+local function checked(value, err)
+    if value == nil then error(err and (err.message or err.code) or "operation failed") end
+    return value
 end
 
 local function fetch(path, target, limit)
     cancelled()
-    local request = { url = a.server .. path, method = "GET", timeout_ms = 20000 }
-    if target then request.save_path, request.max_file_bytes = target, limit or 10 * 1024 * 1024
-    else request.max_body_bytes = 60000 end
-    local out = call("http_request", request)
-    if not out:match("^HTTP 200[\r\n ]") or (out:match("^[^\n]*") or ""):find("truncated", 1, true) then
+    local response = checked(http.request {
+        url = a.server .. path, method = "GET", timeout_ms = 20000,
+        output_path = target, max_bytes = target and (limit or 10 * 1024 * 1024) or 60000,
+    })
+    if response.status ~= 200 then
         if target and storage.exists(target) then storage.remove(target) end
-        error("Download failed: " .. path .. " (" .. (out:match("^[^\n]*") or "HTTP error") .. ")")
+        error("Download failed: " .. path .. " (HTTP " .. response.status .. ")")
     end
     cancelled()
-    if not target then return json.decode(assert(out:match("^[^\n]*\n(.*)$"), "missing response body")) end
+    if not target then return json.decode(response.body) end
 end
 
 local function refresh()
@@ -136,8 +137,7 @@ local function install()
     storage.rename(stage, target)
     installed_path = target
     progress(tr("Publishing app", "正在发布应用"), 100)
-    local result = json.decode(call("publish_app", { app_id = a.id }))
-    assert(result.ok == true, "App publication failed")
+    checked(app.publish(a.id))
     installed_path = nil
 end
 
@@ -152,7 +152,7 @@ local function clear_apps()
     for i, id in ipairs(ids) do
         cancelled()
         progress(tr("Removing ", "正在删除 ") .. i .. "/" .. #ids, math.floor((i - 1) * 100 / math.max(1, #ids)))
-        assert(json.decode(call("remove_app", { app_id = id })).ok == true, "App removal failed: " .. id)
+        checked(app.remove(id))
     end
     progress(tr("Apps removed", "应用已清空"), 100)
 end
@@ -167,15 +167,17 @@ local function run()
         assert(valid_id(a.id) and a.id ~= "app_store", "invalid App id")
         assert(not storage.exists("/system/apps/" .. a.id), "Built-in App cannot be removed")
         cancelled()
-        assert(json.decode(call("remove_app", { app_id = a.id })).ok == true, "App removal failed")
+        checked(app.remove(a.id))
     else error("unknown store task") end
 end
 
-local ok, err = xpcall(run, debug.traceback)
+local ok, err = xpcall(run, tostring)
 if not ok then
     print("[AppStore] " .. tostring(err))
-    -- Only directories owned by this installation may be rolled back.
-    for _, path in ipairs({ a.action == "install" and stage or false, installed_path or false }) do
+    -- Staging is owned here. A publication may have succeeded before delivery
+    -- failed; retain installed files and never undo that uncertain side effect.
+    if installed_path then print("[AppStore] retained installed files: " .. installed_path) end
+    for _, path in ipairs({ a.action == "install" and stage or false }) do
         if path then
             local cleaned, cleanup_err = pcall(remove_tree, path)
             if not cleaned then print("[AppStore] cleanup: " .. tostring(cleanup_err)) end

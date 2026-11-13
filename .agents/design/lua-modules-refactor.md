@@ -676,3 +676,8 @@ idf.py build
 - 第三十九批数据策略：标准 Agent 输入、消息和 `/session` 的 last.output 链转换为类型化脚本；已知 Skill 组元数据删除。所有旧定时任务禁用，旧 cap_sched NVS 原样保留在升级备份，不自动重置并重跑任务；重新启用属于审阅计数之后的新尝试。Agent schema-1 清理旧组／旧可见性覆盖，保留其他 Rust 覆盖和未知完成状态提醒，报告中标记旧未完成调用已中断；已核对原生恢复不重放调用，所以无需改写历史或给新工具生成执行请求。
 - 第三十九批安装：离线 install 校验输入和产物哈希，修改前备份所有变化文件并写日志，原子替换后逐项记录；restore 覆盖替换完成但日志未写的情况，拒绝覆盖新修改。内存／历史／会话文件不做无关改写；配置补丁不含凭据，DATA 安装完成后才提交格式 2。工具不刷写 NVS／设备或自动重启。
 - 第三十九批验证：9 个迁移测试通过，覆盖真实解析器拒绝、Lua 语法／动态 require、未知组／格式、源数据和历史保留、结果链、在途调用、篡改／过期目标、符号链接、未记日志替换的恢复；配置导出 ASan/UBSan 回归、全 IM/MCP S3 固件、文档构建／双语对齐通过。尚未执行真实设备迁移、真实断电或外部服务测试。
+
+- 第四十批（固件脚本闭环）：App Store 改用 `http.request` 的结构化状态／响应和 `app.publish/remove`；定时任务 Skill 改用 `router.add/remove`、`scheduler.add` 和内置 IM 脚本。发布结果不确定时保留已安装 App 文件，不自动撤销可能成功的发布。修正目录创建在嵌套 DATA 根下的行为；失败不重试请求。
+- 第四十批脚本环境：受限 VM 下删除示例／测试对 debug.traceback、io.open 的依赖，`runtime.context().script_path` 提供当前文件 VM 的宿主路径，App Store／HTTP demo 用它解析本包资源。三个固件 Skill 移至 SYSTEM；更新创作／下载／计划 Skill 与 Lua 作业文档、生成索引和 Rust Skill golden；补全设置页的 agent／router／im 模块信息。
+- 第四十批迁移增强：只对与已知旧固件源码 SHA-256 完全匹配的 61 个脚本／Skill 源版本使用已审阅替换，不改写自定义程序。报告单列替换项；仍对所有输出执行真实解析器检查。
+- 第四十批验证：结构化调度／App Store 失败测试和 runtime business ASan/UBSan 通过，覆盖脚本路径／inline 区别、发布未知结果保留、无重试和调度失败清理；142 个 Lua 源文件语法验证通过。旧版完整 DATA 种子与旧默认 router 成功迁移到 SD 根，10 个迁移测试、Skill builder、Rust Skill golden、全 IM/MCP S3 固件和双语文档构建通过；未操作真实硬件或服务商。

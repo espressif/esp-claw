@@ -213,7 +213,7 @@ local ok, err = xpcall(function()
     reused:start()
     reused:close()
     print("[mcpwm_api] API checks done; physical waveforms not measured")
-end, debug.traceback)
+end, tostring)
 
 cleanup()
 if not ok then

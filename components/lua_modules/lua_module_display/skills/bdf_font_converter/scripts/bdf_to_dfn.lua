@@ -195,7 +195,7 @@ local function run()
     ascent = font.ascent, descent = font.descent, fallback = fallback, bytes = #data }))
 end
 
-local ok, err = xpcall(run, debug.traceback)
+local ok, err = xpcall(run, tostring)
 if not ok then
   print("[bdf_font_converter] ERROR: " .. tostring(err))
   error(err, 0)

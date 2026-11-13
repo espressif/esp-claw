@@ -114,7 +114,7 @@ local ok, err = xpcall(function()
 
     delay.delay_ms(EDGE_HOLD_MS)
     print("[servo] done")
-end, debug.traceback)
+end, tostring)
 
 cleanup()
 if not ok then

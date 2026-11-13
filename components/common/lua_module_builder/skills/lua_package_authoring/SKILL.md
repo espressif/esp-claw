@@ -1,15 +1,15 @@
 ---
 {
   "name": "lua_package_authoring",
-  "description": "Author or update Lua scripts bundled in an explicitly requested runtime Skill or launcher App; use with the owning creator, not for running existing packages or adding native firmware capabilities."
+  "description": "Author or update Lua scripts bundled in an explicitly requested runtime Skill or launcher App; use with the owning creator, not for running existing packages or adding native firmware services."
 }
 ---
 
 # Lua Package Authoring
 
-Use this skill when `skill_creator` or `app_creator` needs new or updated bundled Lua scripts. The owning creator controls the package directory, manifest or Skill definition, update scope, removal, and publication. This skill must not call `publish_skill`, `remove_skill`, `publish_app`, or `remove_app`.
+Use this skill when `skill_creator` or `app_creator` needs new or updated bundled Lua scripts. The owning creator controls the package directory, manifest or Skill definition, update scope, removal, and publication. This skill must leave `skill.publish/remove` and `app.publish/remove` to the owning creator.
 
-Lua can only compose modules and capabilities already compiled into the device. If the requested behavior needs a missing driver, native capability, Kconfig option, or firmware component, return that limitation to the owning creator instead of fabricating an API.
+Lua can only compose modules already compiled into the device. If the requested behavior needs a missing driver, native service, Kconfig option, or firmware component, return that limitation to the owning creator instead of fabricating an API.
 
 ## Authoring Flow
 
@@ -58,20 +58,20 @@ For writable user data, use `storage.get_root_dir()` with `storage.join_path(...
 
 ## Runtime Skill Execution
 
-Use `lua_run_script` for bounded Skill work whose result is needed in the current turn. Its input contains the absolute bundled `.lua` path, an optional object `args`, and an optional positive `timeout_ms`; omitting the timeout uses the 60000 ms default. Do not pass zero.
+Use `lua_exec` for bounded Skill work whose result is needed in the current turn. Its input contains the absolute bundled `.lua` path, an optional object `args`, and an optional `timeout_ms`; omitting it uses the host default (normally 60000 ms). Set a finite timeout for bounded work.
 
-Use `lua_run_script_async` for loops, monitors, animations, games, display holds, or Skill work that must outlive the current tool call. Give long-running jobs a stable `name`. Use `exclusive` for singleton hardware such as display or audio. Use `replace:true` only when the user explicitly wants to replace a conflicting job.
+Use `lua_run` for loops, monitors, animations, games, display holds, or Skill work that must outlive the current tool call. Give long-running jobs a stable `name`. Use `exclusive` for singleton hardware such as display or audio. Use `replace:true` only when the user explicitly wants to replace a conflicting job.
 
-- An omitted or zero async `timeout_ms` runs until cancelled.
-- At most four async Lua jobs run concurrently.
+- Omitted `timeout_ms` uses the host default; explicit zero runs until cancelled, within inherited deadlines.
+- The default runtime admits four ordinary jobs concurrently, with a separate router slot.
 - Active jobs with the same `name` or non-empty `exclusive` group conflict.
-- `log_bytes` defaults to 4096 and accepts 1024–16384. Increase it only for useful bounded progress logs.
+- Logs use a bounded host buffer (normally 4096 bytes). Return structured values for results; logs may be evicted.
 
-Document only the execution details that affect each Skill script: path, arguments, execution mode, non-default job policy, success result, and meaningful failure output. Use `lua_get_async_job` for a status snapshot and `lua_tail_async_job` with the previous `log_next_seq` for incremental logs.
+Document only the execution details that affect each Skill script: path, arguments, execution mode, non-default job policy, success result, and meaningful failure output. Use `lua_jobs` with `action:"get"` for a status snapshot and `lua_jobs` with `action:"tail"` with the previous returned sequence offset for incremental logs.
 
 ## Launcher App Execution
 
-The launcher executes an App entry asynchronously with the manifest `args`. The App creator owns the launcher contract; do not add `lua_run_script` instructions to the App package. Do not start a long-lived App merely to validate its package.
+The launcher executes an App entry asynchronously with the manifest `args`. The App creator owns the launcher contract; do not add `lua_exec` instructions to the App package. Do not start a long-lived App merely to validate its package.
 
 ## Verification And Failure Handling
 

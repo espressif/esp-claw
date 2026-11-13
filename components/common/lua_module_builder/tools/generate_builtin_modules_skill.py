@@ -79,9 +79,11 @@ def render_generated_skill(entries: list[dict]) -> str:
         lines.extend(['No compiled lua_module/lua_driver component currently provides markdown docs or test scripts.', ''])
         return '\n'.join(lines)
 
-    lines.extend(['To read documentation for a module, call `require("storage").read_file("{CUR_SKILL_DIR}/scripts/docs/<Doc file path>")`.',
+    lines.extend(['Use `lua_exec` with `return require("runtime").modules()` to discover currently loaded native modules and Lua libraries.',
+                  'The table below indexes compiled documentation; a disabled native module may still have documentation.',
+                  'To read documentation for a module, call `require("storage").read_file("{CUR_SKILL_DIR}/scripts/docs/<Doc file path>")`.',
                   'To read a module test script, call `require("storage").read_file("{CUR_SKILL_DIR}/scripts/builtin/test/<Test script path>")`.',
-                  'Read all the files you need in one go as much as possible.'])
+                  'Read relevant files in a bounded batch through `lua_exec`; return the contents as values, not print logs.'])
     lines.extend(['Do not fabricate functions that are not documented.', ''])
     lines.extend(['| Module | Doc file path | Test script path |', '| --- | --- | --- |'])
     for entry in entries:

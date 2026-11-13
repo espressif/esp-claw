@@ -258,7 +258,7 @@ print(string.format("DISPLAY_BENCH|begin|schema=2|label=%s|backend=%s|repeats=%d
 
 local ok, err = xpcall(function()
     for _, framebuffer_count in ipairs(buffer_counts) do run_buffer_suite(framebuffer_count) end
-end, debug.traceback)
+end, tostring)
 
 if not ok then
     pcall(close_display)

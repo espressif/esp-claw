@@ -62,7 +62,7 @@ local function run()
     end
 end
 
-local run_ok, run_err = xpcall(run, debug.traceback)
+local run_ok, run_err = xpcall(run, tostring)
 cleanup()
 print("[knob_demo] done")
 if not run_ok then

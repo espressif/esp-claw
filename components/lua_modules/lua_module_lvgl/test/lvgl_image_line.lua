@@ -73,7 +73,7 @@ local ok, err = xpcall(function()
 
     picture = lvgl.image(screen, { w = 8, h = 8 })
     picture:set_raw_rgb565(8, 8, string.rep("\0", 8 * 8 * 2))
-end, debug.traceback)
+end, tostring)
 lvgl.deinit()
 assert(ok, err)
 rejects(function() picture:set_rotation(0) end)

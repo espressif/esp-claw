@@ -140,7 +140,7 @@ local run_ok, run_err = xpcall(function()
         ticker:wait()
     end
     print(string.format("%s PASS frames=%d", TAG, frames))
-end, debug.traceback)
+end, tostring)
 
 cleanup()
 if not run_ok then

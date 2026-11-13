@@ -129,6 +129,7 @@ int main(int argc, char **argv)
         json=run(runtime,"return require('web_search').search({query='provider_redirect'})",NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"provider_error"));free(json);
         assert(host_http_calls()==calls+1);
         if (!provider) {
+            json=run(runtime,"assert(require('runtime').context().script_path == nil); return true",NULL,CLAW_LUA_JOB_DONE);free(json);
             extern void host_advance_time(int64_t);
             host_advance_time(31LL*24*60*60*1000000);
             json=run(runtime,"local s=require('system'); assert(s.time()==1794538123 and s.info().time==1794538123); assert(type(s.millis())=='string'); local info=s.info({sections={'version','memory','ip','cpu'}}); assert(info.version and info.memory.internal_free==7000000 and info.ip.connected and info.chip==nil); local task=s.heap.get_task_watermarks(); assert(#task>0); require('json').encode(task); return true",NULL,CLAW_LUA_JOB_DONE);free(json);

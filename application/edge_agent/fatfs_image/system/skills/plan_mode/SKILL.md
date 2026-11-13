@@ -21,13 +21,13 @@ Use Plan Mode in these cases:
 - The request involves hardware, peripherals, network, files, screen, sensors, actuators, power control, door locks, motors, relays, or similar resources, but current capabilities or hardware information are insufficient.
 - The current firmware configuration, RAM, Flash, PSRAM, filesystem, Wi-Fi, BLE, camera, display, audio, GPIO, ADC, PWM, time sync, network, or available storage may be insufficient.
 
-## Required Capability Assessment
+## Inspect Available Modules
 
-Before writing the Plan Mode response, call `assess_agent_capabilities`.
+Before writing the response, use `lua_exec` with `return require("runtime").modules()` and read the relevant module documentation. A module being listed does not prove that its hardware or external service is ready.
 
 If the request involves concrete onboard hardware, external hardware, occupied GPIOs, sensors, actuators, display, audio, camera, or power control, also activate and read `board_hardware_info` when it is present in the Skills List. If that skill is not present, explicitly state that the board hardware inventory is unknown.
 
-If the request depends on live network state, Wi-Fi state, system state, time sync, or storage state, call `get_system_info` or `get_wifi_info` as needed.
+If the request depends on live network state, Wi-Fi state, system state, time sync, or storage state, use `require("system").info()` and `require("storage").get_free_space()` as needed through `lua_exec`.
 
 ## Plan Mode Response Structure
 
@@ -95,6 +95,6 @@ Reply with the following structure. Keep it concise and executable.
 ## Style Rules
 
 - Be direct, practical, and execution-oriented.
-- Do not overstate certainty. Use "unknown" when the capability snapshot or hardware information does not prove something.
-- For ordinary user-facing replies, prefer Skill names or natural language instead of exposing internal capability group names. Internal capability names may be mentioned when the user is asking as a developer.
+- Do not overstate certainty. Use "unknown" when the module inventory or hardware information does not prove something.
+- For ordinary user-facing replies, prefer Skill names or natural language instead of exposing internal module names. Module names may be mentioned when the user is asking as a developer.
 - If the user only needs to provide a few missing fields, focus the response on those fields and the recommended next step instead of producing a long plan.

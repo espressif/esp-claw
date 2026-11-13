@@ -67,7 +67,7 @@ local run_ok, run_err = xpcall(function()
         tostring(frame_info.pixel_format),
         frame_info.timestamp_us
     ))
-end, debug.traceback)
+end, tostring)
 
 close_camera()
 

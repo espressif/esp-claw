@@ -14,7 +14,7 @@ local ok, err = xpcall(function()
     delay.delay_ms(400)
     output:play_tone(784, 500)
     delay.delay_ms(500)
-end, debug.traceback)
+end, tostring)
 
 pcall(function() output:close() end)
 if not ok then

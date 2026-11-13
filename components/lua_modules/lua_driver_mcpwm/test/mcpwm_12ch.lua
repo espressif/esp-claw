@@ -124,7 +124,7 @@ local ok, err = xpcall(function()
 
     delay.delay_ms(hold_ms)
     print("[mcpwm12] done")
-end, debug.traceback)
+end, tostring)
 
 cleanup()
 if not ok then

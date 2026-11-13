@@ -68,7 +68,7 @@ local ok, err = xpcall(function()
         pwm = nil
     end
     print("[mcpwm_loopback] endpoint, idle, restart, inversion and frequency checks passed")
-end, debug.traceback)
+end, tostring)
 
 if pwm then pcall(pwm.close, pwm) end
 if counter then

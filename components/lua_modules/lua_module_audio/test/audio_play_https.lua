@@ -13,7 +13,7 @@ local ok, err = xpcall(function()
     player:stop()
     local state = player:poll()
     print("[audio_play_https] state=" .. tostring(state.state))
-end, debug.traceback)
+end, tostring)
 
 pcall(function() player:close() end)
 pcall(function() output:close() end)

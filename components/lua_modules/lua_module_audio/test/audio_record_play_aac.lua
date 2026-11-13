@@ -24,7 +24,7 @@ local ok, err = xpcall(function()
     player:play(rec_path, { wait = true })
     local state = player:poll()
     print("[audio_record_play_aac] state=" .. tostring(state.state))
-end, debug.traceback)
+end, tostring)
 
 pcall(function() player:close() end)
 pcall(function() output:close() end)

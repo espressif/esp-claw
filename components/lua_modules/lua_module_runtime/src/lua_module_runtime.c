@@ -22,6 +22,7 @@ static int runtime_context(lua_State *L)
     static const char *sources[] = {"model", "router", "console", "service", "mcp"};
     lua_createtable(L, 0, 10);
     runtime_text(L, "source", sources[context->source]);
+    runtime_text(L, "script_path", claw_lua_runtime_script_path(L));
     runtime_text(L, "job_id", claw_lua_runtime_job_id(L));
     runtime_text(L, "principal", context->principal);
     runtime_text(L, "tool_call_id", context->tool_call_id);

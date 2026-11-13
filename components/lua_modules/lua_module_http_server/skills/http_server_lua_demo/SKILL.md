@@ -50,7 +50,7 @@ Default action:
 Run the bundled Lua script asynchronously so the HTTP callbacks stay alive:
 
 - Script: `{CUR_SKILL_DIR}/scripts/lua_demo_server.lua`
-- Capability: `lua_run_script_async`
+- Capability: `lua_run`
 - Timeout: `0`
 - Name: `http_server_lua_demo`
 - Exclusive: `http_server_lua_demo`

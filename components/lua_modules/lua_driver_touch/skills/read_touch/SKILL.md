@@ -9,11 +9,11 @@
 
 Use this skill only to read `smooth` values from capacitive touch input channels.
 
-Run exactly one script with `lua_run_script`.
+Run exactly one script with `lua_exec`.
 
 Read `board_hardware_info` before assigning GPIOs. Verify the requested GPIOs are touch-capable for the target chip and are not occupied by unrelated board hardware.
 
-If `lua_run_script` returns an error, report that error directly to the user. Do not retry with changed GPIOs unless the user explicitly asks.
+If `lua_exec` returns an error, report that error directly to the user. Do not retry with changed GPIOs unless the user explicitly asks.
 
 ## Script Args Schema
 

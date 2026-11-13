@@ -30,6 +30,6 @@ local function run()
     dev:send(frame)
 end
 
-local ok, err = xpcall(run, debug.traceback)
+local ok, err = xpcall(run, tostring)
 if dev then pcall(function() dev:close() end) end
 if not ok then error(err) end

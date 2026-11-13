@@ -28,6 +28,8 @@ def prepare(options):
                        'Inflight Agent calls remain unknown-completion reminders and are never replayed by migration or native recovery.',
                        'Review module selection and Lua script behavior; syntax checking does not prove runtime compatibility.']}
     changes = {}
+    known_sources = document(Path(__file__).with_name("known_sources.json"))
+    report["known_source_upgrades"] = []
     config = None
     try:
         config = convert.configuration(document(options.config),options)
@@ -36,7 +38,12 @@ def prepare(options):
     for name in before:
         path = source/name
         try:
+            replacement = known_sources.get(before[name])
             value = None
+            if replacement and (name.endswith('.lua') or name.endswith('/SKILL.md')):
+                path = validate.ROOT/safe_relative(replacement)
+                value = path.read_bytes()
+                report['known_source_upgrades'].append(name)
             if name == ROUTER:
                 value = encoded(convert.rules(document(path),options.old_device_root,options.device_data_root))
             elif name == SCHEDULES:

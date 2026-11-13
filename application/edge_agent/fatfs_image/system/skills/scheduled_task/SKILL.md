@@ -1,7 +1,7 @@
 ---
 {
   "name": "scheduled_task",
-  "description": "Add timer-based scheduled tasks, periodic reminders, scheduled agent wake-ups, fixed IM messages, or scheduled Lua script runs. Prefer to use this skill rather than calling scheduler_add and add_router_rule directly."
+  "description": "Add timer-based scheduled tasks, periodic reminders, scheduled agent wake-ups, fixed IM messages, or scheduled Lua script runs. Prefer to use this skill rather than calling scheduler.add and router.add directly."
 }
 ---
 
@@ -9,7 +9,7 @@
 
 Use this skill when the user asks to add a scheduled task, timer, periodic reminder, timed agent wake-up, fixed IM reminder, or scheduled Lua script run.
 
-Run exactly one bundled Lua script with `lua_run_script`:
+Run exactly one bundled Lua script with `lua_exec`:
 
 ```json
 {"path":"{CUR_SKILL_DIR}/scripts/add_scheduled_task.lua","args":{},"timeout_ms":60000}
@@ -70,7 +70,7 @@ provides one.
     },
     "chat_channel": {
       "type": "string",
-      "description": "Required for wake_agent and send_message, for example feishu, weixin, qq, or telegram."
+      "description": "Required for wake_agent and send_message, for example feishu, wechat, qq, or telegram."
     },
     "chat_id": {
       "type": "string",
@@ -119,9 +119,9 @@ Run a Lua script every 120 seconds:
 
 - `wake_agent` creates only one scheduler entry. It emits a `message`/`text` event from the target IM channel and chat, so the existing `im_any_message_agent` router rule handles the agent run and normal chat session context.
 - `send_message` and `run_script` create one scheduler entry and one router rule.
-- For `send_message` and `run_script`, the skill script uses `add_router_rule` first and `scheduler_add` second through Lua `capability.call`.
-- For `wake_agent`, the skill script uses only `scheduler_add` through Lua `capability.call`.
-- It does not update existing rules. If an id already exists, the capability error is reported directly.
+- For `send_message` and `run_script`, the script calls `router.add` first, then `scheduler.add`, with structured values.
+- For `wake_agent`, the skill script uses only `scheduler.add` through the native scheduler module.
+- It does not update existing rules. If an id already exists, the module error is reported directly.
 - If router rule creation succeeds but scheduler creation fails, the script best-effort deletes the newly added router rule and reports both the scheduler error and rollback result.
 - `wake_agent` sets scheduler `event_type: "message"`, `event_key: "text"`, `source_channel` from `chat_channel`, `chat_id` from `chat_id`, `content_type: "text"`, and `session_policy: "chat"`.
 - `send_message` and `run_script` use `session_policy: "trigger"` in the scheduler entry.
@@ -147,5 +147,5 @@ After the script succeeds, summarize what was added: `task_id`, mode, schedule k
 3. Choose exactly one `mode`: `wake_agent`, `send_message`, or `run_script`.
 4. Fill the mode-specific required arguments and resolve `trigger_count`.
 5. Tell the user the execution strategy and trigger count before making changes.
-6. Run `{CUR_SKILL_DIR}/scripts/add_scheduled_task.lua` with `lua_run_script` and `timeout_ms: 60000`.
+6. Run `{CUR_SKILL_DIR}/scripts/add_scheduled_task.lua` with `lua_exec` and `timeout_ms: 60000`.
 7. Report the script result or error directly to the user, including the created scheduler and router behavior.

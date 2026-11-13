@@ -54,7 +54,7 @@ local function run()
 end
 
 -- 5. Epilogue
-local ok, err = xpcall(run, debug.traceback)
+local ok, err = xpcall(run, tostring)
 if not ok then
   print("[light_switch] ERROR: " .. tostring(err))
   error(err)

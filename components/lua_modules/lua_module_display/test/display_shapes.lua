@@ -121,7 +121,7 @@ local run_ok, run_err = xpcall(function()
     screen:begin({ clear = "#000000" })
     centered_text(math.floor(height / 2) - 10, "display_demo done", fg, 20)
     screen:present()
-end, debug.traceback)
+end, tostring)
 
 cleanup()
 if not run_ok then

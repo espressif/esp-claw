@@ -81,7 +81,7 @@ local run_ok, run_err = xpcall(function()
     })
     screen:present()
     delay.delay_ms(800)
-end, debug.traceback)
+end, tostring)
 
 cleanup()
 
