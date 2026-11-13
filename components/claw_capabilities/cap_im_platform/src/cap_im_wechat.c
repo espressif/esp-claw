@@ -68,16 +68,6 @@ static const char *TAG = "cap_im_wechat";
 #define CAP_IM_WECHAT_DEFAULT_CDN_BASE_URL "https://novac2c.cdn.weixin.qq.com/c2c"
 #define CAP_IM_WECHAT_DEFAULT_APP_ID "bot"
 #define CAP_IM_WECHAT_DEFAULT_CLIENT_VERSION "131329"
-#define CAP_IM_WECHAT_QR_POLL_TIMEOUT_MS 35000
-#define CAP_IM_WECHAT_QR_START_TIMEOUT_MS 5000
-#define CAP_IM_WECHAT_QR_TTL_MS (5 * 60 * 1000)
-#define CAP_IM_WECHAT_QR_MAX_REFRESH 3
-
-typedef struct {
-    char *buf;
-    size_t len;
-    char *encrypted_param;
-} cap_im_wechat_http_resp_t;
 
 typedef struct {
     char chat_id[72];
@@ -96,26 +86,6 @@ typedef enum {
 } cap_im_wechat_stage_send_mode_t;
 
 typedef struct {
-    bool active;
-    bool completed;
-    bool persisted;
-    bool stop_requested;
-    char session_key[64];
-    char account_id[64];
-    char status[32];
-    char message[160];
-    char qrcode[96];
-    char qr_data_url[256];
-    char bot_token[CAP_IM_WECHAT_TOKEN_SIZE];
-    char ilink_bot_id[64];
-    char ilink_user_id[96];
-    char base_url[CAP_IM_WECHAT_BASE_URL_SIZE];
-    char current_api_base_url[CAP_IM_WECHAT_BASE_URL_SIZE];
-    int64_t started_at_ms;
-    uint8_t refresh_count;
-} cap_im_wechat_qr_state_t;
-
-typedef struct {
     char token[CAP_IM_WECHAT_TOKEN_SIZE];
     char base_url[CAP_IM_WECHAT_BASE_URL_SIZE];
     char cdn_base_url[CAP_IM_WECHAT_BASE_URL_SIZE];
@@ -131,7 +101,6 @@ typedef struct {
     int poll_timeout_ms;
     char *sync_buf;
     TaskHandle_t poll_task;
-    TaskHandle_t qr_task;
     SemaphoreHandle_t lock;
     uint64_t seen_msg_keys[CAP_IM_WECHAT_DEDUP_CACHE_SIZE];
     size_t seen_msg_idx;
@@ -139,13 +108,7 @@ typedef struct {
     size_t context_idx;
     cap_im_wechat_stage_entry_t stage_cache[CAP_IM_WECHAT_STAGE_CACHE_SIZE];
     size_t stage_idx;
-    cap_im_wechat_qr_state_t qr;
 } cap_im_wechat_state_t;
-
-static void cap_im_wechat_qr_reset_locked(void);
-static esp_err_t cap_im_wechat_qr_fetch_code_locked(void);
-static esp_err_t cap_im_wechat_qr_poll_once_locked(void);
-static void cap_im_wechat_qr_task(void *arg);
 
 static cap_im_wechat_state_t *s_wechat_state = NULL;
 #define s_wechat (*s_wechat_state)
@@ -230,14 +193,6 @@ static void cap_im_wechat_unlock(void)
     if (s_wechat.lock) {
         xSemaphoreGive(s_wechat.lock);
     }
-}
-
-static void cap_im_wechat_random_session_key(char *buf, size_t buf_size)
-{
-    uint32_t a = esp_random();
-    uint32_t b = esp_random();
-
-    snprintf(buf, buf_size, "wxqr-%08" PRIx32 "%08" PRIx32, a, b);
 }
 
 static uint64_t cap_im_wechat_fnv1a64(const char *text)
@@ -455,128 +410,6 @@ static cap_im_wechat_stage_send_mode_t cap_im_wechat_stage_send_mode_for_event(c
 
     cap_im_wechat_unlock();
     return CAP_IM_WECHAT_STAGE_SEND_ORIGINAL;
-}
-
-static void cap_im_wechat_resp_cleanup(cap_im_wechat_http_resp_t *response)
-{
-    if (!response) {
-        return;
-    }
-
-    free(response->buf);
-    response->buf = NULL;
-    response->len = 0;
-
-    free(response->encrypted_param);
-    response->encrypted_param = NULL;
-}
-
-static esp_err_t cap_im_wechat_build_x_wechat_uin(char *buf, size_t buf_size)
-{
-    uint32_t value = esp_random();
-    char decimal[16];
-    unsigned char encoded[32];
-    size_t out_len = 0;
-    int ret;
-
-    if (!buf || buf_size == 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    snprintf(decimal, sizeof(decimal), "%" PRIu32, value);
-    ret = mbedtls_base64_encode(encoded,
-                                sizeof(encoded),
-                                &out_len,
-                                (const unsigned char *)decimal,
-                                strlen(decimal));
-    if (ret != 0 || out_len + 1 > buf_size) {
-        return ESP_FAIL;
-    }
-
-    memcpy(buf, encoded, out_len);
-    buf[out_len] = '\0';
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_wechat_http_request(const char *url,
-                                            esp_http_client_method_t method,
-                                            const char *content_type,
-                                            const void *body,
-                                            size_t body_len,
-                                            int timeout_ms,
-                                            bool use_common_headers,
-                                            bool use_auth_headers,
-                                            cap_im_wechat_http_resp_t *response)
-{
-    if (!url || !content_type || !response || timeout_ms <= 0 ||
-        timeout_ms > CLAW_IM_WECHAT_HTTP_MAX_TIMEOUT_MS) return ESP_ERR_INVALID_ARG;
-    cap_im_wechat_resp_cleanup(response);
-    // QR remains independently usable while the messaging backend is stopped.
-    const claw_im_gateway_control_t control = {
-        .stop_requested = cap_im_wechat_attachment_cancelled, .ctx = &s_wechat.stop_requested};
-    const claw_im_wechat_http_config_t config = {
-        .url = url, .method = method, .timeout_ms = (uint32_t)timeout_ms,
-        .long_poll = use_common_headers && timeout_ms > 30000,
-        .control = use_auth_headers || !use_common_headers ? &control : NULL};
-    claw_im_wechat_http_handle_t http = NULL;
-    esp_err_t err = claw_im_wechat_http_create(&config, &http);
-    if (err == ESP_OK && *content_type) err = claw_im_wechat_http_set_header(http, "Content-Type", content_type);
-    if (err == ESP_OK && use_common_headers) {
-        char uin[32];
-        if (s_wechat.app_id[0]) err = claw_im_wechat_http_set_header(http, "iLink-App-Id", s_wechat.app_id);
-        if (err == ESP_OK && s_wechat.client_version[0])
-            err = claw_im_wechat_http_set_header(http, "iLink-App-ClientVersion", s_wechat.client_version);
-        if (err == ESP_OK && s_wechat.route_tag[0])
-            err = claw_im_wechat_http_set_header(http, "SKRouteTag", s_wechat.route_tag);
-        if (err == ESP_OK) err = cap_im_wechat_build_x_wechat_uin(uin, sizeof(uin));
-        if (err == ESP_OK) err = claw_im_wechat_http_set_header(http, "X-WECHAT-UIN", uin);
-    }
-    if (err == ESP_OK && use_auth_headers) {
-        err = claw_im_wechat_http_set_header(http, "AuthorizationType", "ilink_bot_token");
-        if (err == ESP_OK && s_wechat.token[0]) {
-            char *auth = NULL;
-            if (asprintf(&auth, "Bearer %s", s_wechat.token) < 0) err = ESP_ERR_NO_MEM;
-            else { err = claw_im_wechat_http_set_header(http, "Authorization", auth); free(auth); }
-        }
-    }
-    claw_im_wechat_http_result_t result = {0};
-    if (err == ESP_OK) err = claw_im_wechat_http_request(http, body, body_len, &result);
-    if (err == ESP_OK && !strcmp(content_type, "application/json") &&
-        (!result.body_bytes || memchr(result.body, 0, result.body_bytes))) {
-        free(result.body); free(result.encrypted_param); err = ESP_ERR_INVALID_RESPONSE;
-    }
-    if (err == ESP_OK) {
-        response->buf = result.body; response->len = result.body_bytes;
-        response->encrypted_param = result.encrypted_param;
-    }
-    claw_im_wechat_http_delete(http);
-    return err;
-}
-
-static esp_err_t cap_im_wechat_http_get_json(const char *base_url,
-                                             const char *endpoint,
-                                             int timeout_ms,
-                                             cap_im_wechat_http_resp_t *response)
-{
-    char url[CAP_IM_WECHAT_URL_BUF_SIZE];
-
-    if (!base_url || !endpoint) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    if (snprintf(url, sizeof(url), "%s/%s", base_url, endpoint) >= (int)sizeof(url)) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    return cap_im_wechat_http_request(url,
-                                      HTTP_METHOD_GET,
-                                      "application/json",
-                                      NULL,
-                                      0,
-                                      timeout_ms,
-                                      true,
-                                      false,
-                                      response);
 }
 
 static esp_err_t cap_im_wechat_publish_inbound_text(const char *chat_id,
@@ -1130,15 +963,9 @@ static const claw_im_gateway_platform_ops_t s_wechat_gateway_ops = {
 
 static esp_err_t cap_im_wechat_gateway_init(void)
 {
-    ESP_RETURN_ON_ERROR(cap_im_wechat_ensure_state(), TAG, "alloc state failed");
-
-    if (cap_im_wechat_lock() == ESP_OK) {
-        if (!s_wechat.qr.status[0]) {
-            cap_im_wechat_qr_reset_locked();
-        }
-        cap_im_wechat_unlock();
-    }
-    return ESP_OK;
+    esp_err_t err = cap_im_wechat_lock();
+    if (err == ESP_OK) cap_im_wechat_unlock();
+    return err;
 }
 
 static esp_err_t cap_im_wechat_start_backend(void)
@@ -1179,16 +1006,11 @@ static esp_err_t cap_im_wechat_stop_backend(void)
     }
 
     s_wechat.stop_requested = true;
-    s_wechat.qr.stop_requested = true;
-    s_wechat.qr.active = false;
     while (s_wechat.poll_task && xTaskGetTickCount() < deadline) {
         vTaskDelay(pdMS_TO_TICKS(50));
     }
-    while (s_wechat.qr_task && xTaskGetTickCount() < deadline) {
-        vTaskDelay(pdMS_TO_TICKS(50));
-    }
 
-    if (s_wechat.poll_task || s_wechat.qr_task) {
+    if (s_wechat.poll_task) {
         return ESP_ERR_TIMEOUT;
     }
 
@@ -1318,393 +1140,4 @@ esp_err_t cap_im_wechat_start(void)
 esp_err_t cap_im_wechat_stop(void)
 {
     return cap_im_wechat_gateway_stop();
-}
-
-esp_err_t cap_im_wechat_qr_login_start(const char *account_id, bool force)
-{
-    BaseType_t ok;
-    esp_err_t err;
-
-    err = cap_im_wechat_lock();
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    if (s_wechat.qr.active && !force) {
-        cap_im_wechat_unlock();
-        return ESP_OK;
-    }
-
-    cap_im_wechat_qr_reset_locked();
-    s_wechat.qr.active = true;
-    s_wechat.qr.persisted = false;
-    if (account_id && account_id[0]) {
-        strlcpy(s_wechat.qr.account_id, account_id, sizeof(s_wechat.qr.account_id));
-    }
-    cap_im_wechat_random_session_key(s_wechat.qr.session_key, sizeof(s_wechat.qr.session_key));
-    err = cap_im_wechat_qr_fetch_code_locked();
-    if (err != ESP_OK) {
-        s_wechat.qr.active = false;
-        strlcpy(s_wechat.qr.status, "error", sizeof(s_wechat.qr.status));
-        snprintf(s_wechat.qr.message,
-                 sizeof(s_wechat.qr.message),
-                 "拉取二维码失败: %s",
-                 esp_err_to_name(err));
-        cap_im_wechat_unlock();
-        return err;
-    }
-
-    if (!s_wechat.qr_task) {
-        ok = claw_task_create(&(claw_task_config_t){
-                                  .name = "wechat_qr",
-                                  .stack_size = 6144,
-                                  .priority = 5,
-                                  .core_id = tskNO_AFFINITY,
-                                  .stack_policy = CLAW_TASK_STACK_PREFER_PSRAM,
-                              },
-                              cap_im_wechat_qr_task,
-                              NULL,
-                              &s_wechat.qr_task);
-        if (ok != pdPASS) {
-            s_wechat.qr.active = false;
-            s_wechat.qr_task = NULL;
-            cap_im_wechat_unlock();
-            return ESP_FAIL;
-        }
-    }
-
-    cap_im_wechat_unlock();
-    return ESP_OK;
-}
-
-esp_err_t cap_im_wechat_qr_login_get_status(cap_im_wechat_qr_login_status_t *out_status)
-{
-    esp_err_t err;
-
-    if (!out_status) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    ESP_RETURN_ON_ERROR(cap_im_wechat_ensure_state(), TAG, "alloc state failed");
-
-    err = cap_im_wechat_lock();
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    memset(out_status, 0, sizeof(*out_status));
-    out_status->active = s_wechat.qr.active;
-    out_status->configured = s_wechat.configured;
-    out_status->completed = s_wechat.qr.completed;
-    out_status->persisted = s_wechat.qr.persisted;
-    strlcpy(out_status->session_key, s_wechat.qr.session_key, sizeof(out_status->session_key));
-    strlcpy(out_status->status,
-            s_wechat.qr.status[0] ? s_wechat.qr.status : "idle",
-            sizeof(out_status->status));
-    strlcpy(out_status->message, s_wechat.qr.message, sizeof(out_status->message));
-    strlcpy(out_status->qr_data_url, s_wechat.qr.qr_data_url, sizeof(out_status->qr_data_url));
-    strlcpy(out_status->account_id,
-            s_wechat.qr.ilink_bot_id[0] ? s_wechat.qr.ilink_bot_id : s_wechat.qr.account_id,
-            sizeof(out_status->account_id));
-    strlcpy(out_status->user_id, s_wechat.qr.ilink_user_id, sizeof(out_status->user_id));
-    strlcpy(out_status->token, s_wechat.qr.bot_token, sizeof(out_status->token));
-    strlcpy(out_status->base_url,
-            s_wechat.qr.base_url[0] ? s_wechat.qr.base_url : CAP_IM_WECHAT_DEFAULT_BASE_URL,
-            sizeof(out_status->base_url));
-    cap_im_wechat_unlock();
-    return ESP_OK;
-}
-
-esp_err_t cap_im_wechat_qr_login_cancel(void)
-{
-    esp_err_t err = cap_im_wechat_lock();
-
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    s_wechat.qr.stop_requested = true;
-    s_wechat.qr.active = false;
-    strlcpy(s_wechat.qr.status, "cancelled", sizeof(s_wechat.qr.status));
-    strlcpy(s_wechat.qr.message, "已取消微信登录。", sizeof(s_wechat.qr.message));
-    cap_im_wechat_unlock();
-    return ESP_OK;
-}
-
-esp_err_t cap_im_wechat_qr_login_mark_persisted(void)
-{
-    esp_err_t err = cap_im_wechat_lock();
-
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    s_wechat.qr.persisted = true;
-    cap_im_wechat_unlock();
-    return ESP_OK;
-}
-
-static void cap_im_wechat_qr_reset_locked(void)
-{
-    memset(&s_wechat.qr, 0, sizeof(s_wechat.qr));
-    strlcpy(s_wechat.qr.status, "idle", sizeof(s_wechat.qr.status));
-}
-
-static esp_err_t cap_im_wechat_qr_fetch_code_locked(void)
-{
-    cap_im_wechat_http_resp_t response = {0};
-    cJSON *root = NULL;
-    char endpoint[96];
-    const char *qrcode = NULL;
-    const char *qrcode_img_content = NULL;
-    esp_err_t err;
-
-    snprintf(endpoint, sizeof(endpoint), "ilink/bot/get_bot_qrcode?bot_type=3");
-    err = cap_im_wechat_http_get_json(CAP_IM_WECHAT_DEFAULT_BASE_URL,
-                                      endpoint,
-                                      CAP_IM_WECHAT_QR_START_TIMEOUT_MS,
-                                      &response);
-    if (err != ESP_OK) {
-        cap_im_wechat_resp_cleanup(&response);
-        return err;
-    }
-
-    root = claw_json_parse_bounded(response.buf, response.len, CLAW_IM_WECHAT_HTTP_JSON_BYTES);
-    cap_im_wechat_resp_cleanup(&response);
-    if (!root) {
-        return ESP_ERR_INVALID_RESPONSE;
-    }
-
-    qrcode = cap_im_wechat_string_value(cJSON_GetObjectItemCaseSensitive(root, "qrcode"));
-    qrcode_img_content = cap_im_wechat_string_value(
-                             cJSON_GetObjectItemCaseSensitive(root, "qrcode_img_content"));
-    if (!qrcode || !qrcode_img_content) {
-        cJSON_Delete(root);
-        return ESP_ERR_INVALID_RESPONSE;
-    }
-
-    strlcpy(s_wechat.qr.qrcode, qrcode, sizeof(s_wechat.qr.qrcode));
-    strlcpy(s_wechat.qr.qr_data_url, qrcode_img_content, sizeof(s_wechat.qr.qr_data_url));
-    strlcpy(s_wechat.qr.status, "waiting_scan", sizeof(s_wechat.qr.status));
-    strlcpy(s_wechat.qr.message, "使用微信扫描二维码完成登录。", sizeof(s_wechat.qr.message));
-    s_wechat.qr.started_at_ms = cap_im_wechat_now_ms();
-    strlcpy(s_wechat.qr.current_api_base_url,
-            CAP_IM_WECHAT_DEFAULT_BASE_URL,
-            sizeof(s_wechat.qr.current_api_base_url));
-    cJSON_Delete(root);
-    return ESP_OK;
-}
-
-static esp_err_t cap_im_wechat_qr_poll_once_locked(void)
-{
-    cap_im_wechat_http_resp_t response = {0};
-    cJSON *root = NULL;
-    char endpoint[CAP_IM_WECHAT_URL_BUF_SIZE];
-    const char *status = NULL;
-    const char *redirect_host = NULL;
-    const char *bot_token = NULL;
-    const char *ilink_bot_id = NULL;
-    const char *ilink_user_id = NULL;
-    const char *baseurl = NULL;
-    esp_err_t err;
-
-    if (!s_wechat.qr.active || !s_wechat.qr.qrcode[0]) {
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    snprintf(endpoint,
-             sizeof(endpoint),
-             "ilink/bot/get_qrcode_status?qrcode=%s",
-             s_wechat.qr.qrcode);
-    err = cap_im_wechat_http_get_json(s_wechat.qr.current_api_base_url[0] ?
-                                      s_wechat.qr.current_api_base_url :
-                                      CAP_IM_WECHAT_DEFAULT_BASE_URL,
-                                      endpoint,
-                                      CAP_IM_WECHAT_QR_POLL_TIMEOUT_MS,
-                                      &response);
-    if (err != ESP_OK) {
-        cap_im_wechat_resp_cleanup(&response);
-        return err;
-    }
-
-    root = claw_json_parse_bounded(response.buf, response.len, CLAW_IM_WECHAT_HTTP_JSON_BYTES);
-    cap_im_wechat_resp_cleanup(&response);
-    if (!root) {
-        return ESP_ERR_INVALID_RESPONSE;
-    }
-
-    status = cap_im_wechat_string_value(cJSON_GetObjectItemCaseSensitive(root, "status"));
-    redirect_host =
-        cap_im_wechat_string_value(cJSON_GetObjectItemCaseSensitive(root, "redirect_host"));
-    bot_token = cap_im_wechat_string_value(cJSON_GetObjectItemCaseSensitive(root, "bot_token"));
-    ilink_bot_id =
-        cap_im_wechat_string_value(cJSON_GetObjectItemCaseSensitive(root, "ilink_bot_id"));
-    ilink_user_id =
-        cap_im_wechat_string_value(cJSON_GetObjectItemCaseSensitive(root, "ilink_user_id"));
-    baseurl = cap_im_wechat_string_value(cJSON_GetObjectItemCaseSensitive(root, "baseurl"));
-
-    if (!status) {
-        cJSON_Delete(root);
-        return ESP_ERR_INVALID_RESPONSE;
-    }
-
-    if (strcmp(status, "wait") == 0) {
-        strlcpy(s_wechat.qr.status, "waiting_scan", sizeof(s_wechat.qr.status));
-        strlcpy(s_wechat.qr.message, "等待扫码。", sizeof(s_wechat.qr.message));
-    } else if (strcmp(status, "scanned") == 0) {
-        strlcpy(s_wechat.qr.status, "scanned", sizeof(s_wechat.qr.status));
-        strlcpy(s_wechat.qr.message, "已扫码，请在微信中确认。", sizeof(s_wechat.qr.message));
-    } else if (strcmp(status, "scaned_but_redirect") == 0) {
-        if (redirect_host && redirect_host[0]) {
-            snprintf(s_wechat.qr.current_api_base_url,
-                     sizeof(s_wechat.qr.current_api_base_url),
-                     "https://%s",
-                     redirect_host);
-        }
-        strlcpy(s_wechat.qr.status, "redirected", sizeof(s_wechat.qr.status));
-        strlcpy(s_wechat.qr.message, "登录节点已切换，继续等待确认。", sizeof(s_wechat.qr.message));
-    } else if (strcmp(status, "expired") == 0) {
-        strlcpy(s_wechat.qr.status, "expired", sizeof(s_wechat.qr.status));
-        strlcpy(s_wechat.qr.message, "二维码已过期。", sizeof(s_wechat.qr.message));
-        cJSON_Delete(root);
-        return ESP_ERR_TIMEOUT;
-    } else if (strcmp(status, "confirmed") == 0) {
-        strlcpy(s_wechat.qr.status, "confirmed", sizeof(s_wechat.qr.status));
-        strlcpy(s_wechat.qr.message, "微信登录成功。", sizeof(s_wechat.qr.message));
-        if (bot_token) {
-            strlcpy(s_wechat.qr.bot_token, bot_token, sizeof(s_wechat.qr.bot_token));
-        }
-        if (ilink_bot_id) {
-            strlcpy(s_wechat.qr.ilink_bot_id, ilink_bot_id, sizeof(s_wechat.qr.ilink_bot_id));
-        }
-        if (ilink_user_id) {
-            strlcpy(s_wechat.qr.ilink_user_id, ilink_user_id, sizeof(s_wechat.qr.ilink_user_id));
-        }
-        if (baseurl && baseurl[0]) {
-            strlcpy(s_wechat.qr.base_url, baseurl, sizeof(s_wechat.qr.base_url));
-        } else {
-            strlcpy(s_wechat.qr.base_url,
-                    s_wechat.qr.current_api_base_url[0] ? s_wechat.qr.current_api_base_url :
-                    CAP_IM_WECHAT_DEFAULT_BASE_URL,
-                    sizeof(s_wechat.qr.base_url));
-        }
-        s_wechat.qr.completed = true;
-        s_wechat.qr.active = false;
-    } else {
-        strlcpy(s_wechat.qr.status, "error", sizeof(s_wechat.qr.status));
-        strlcpy(s_wechat.qr.message, "二维码状态未知。", sizeof(s_wechat.qr.message));
-    }
-
-    cJSON_Delete(root);
-    return ESP_OK;
-}
-
-static void cap_im_wechat_qr_task(void *arg)
-{
-    (void)arg;
-
-    while (1) {
-        bool should_stop = false;
-        bool should_break = false;
-        bool needs_refresh = false;
-        esp_err_t err;
-
-        if (cap_im_wechat_lock() != ESP_OK) {
-            vTaskDelay(pdMS_TO_TICKS(200));
-            continue;
-        }
-
-        should_stop = s_wechat.qr.stop_requested || !s_wechat.qr.active;
-        if (should_stop) {
-            s_wechat.qr_task = NULL;
-            cap_im_wechat_unlock();
-            break;
-        }
-
-        if (cap_im_wechat_now_ms() - s_wechat.qr.started_at_ms > CAP_IM_WECHAT_QR_TTL_MS) {
-            if (s_wechat.qr.refresh_count + 1 >= CAP_IM_WECHAT_QR_MAX_REFRESH) {
-                strlcpy(s_wechat.qr.status, "expired", sizeof(s_wechat.qr.status));
-                strlcpy(s_wechat.qr.message,
-                        "二维码已多次过期，请重新生成。",
-                        sizeof(s_wechat.qr.message));
-                s_wechat.qr.active = false;
-                s_wechat.qr_task = NULL;
-                cap_im_wechat_unlock();
-                break;
-            }
-
-            s_wechat.qr.refresh_count++;
-            cap_im_wechat_unlock();
-            err = cap_im_wechat_qr_fetch_code_locked();
-            if (err != ESP_OK) {
-                if (cap_im_wechat_lock() == ESP_OK) {
-                    strlcpy(s_wechat.qr.status, "error", sizeof(s_wechat.qr.status));
-                    strlcpy(s_wechat.qr.message, "刷新二维码失败。", sizeof(s_wechat.qr.message));
-                    s_wechat.qr.active = false;
-                    s_wechat.qr_task = NULL;
-                    cap_im_wechat_unlock();
-                }
-                break;
-            }
-            vTaskDelay(pdMS_TO_TICKS(500));
-            continue;
-        }
-
-        cap_im_wechat_unlock();
-        err = cap_im_wechat_qr_poll_once_locked();
-
-        if (cap_im_wechat_lock() != ESP_OK) {
-            vTaskDelay(pdMS_TO_TICKS(200));
-            continue;
-        }
-
-        if (err == ESP_ERR_TIMEOUT) {
-            if (s_wechat.qr.refresh_count + 1 >= CAP_IM_WECHAT_QR_MAX_REFRESH) {
-                s_wechat.qr.active = false;
-                s_wechat.qr_task = NULL;
-                cap_im_wechat_unlock();
-                break;
-            }
-            s_wechat.qr.refresh_count++;
-            needs_refresh = true;
-        } else if (err != ESP_OK) {
-            strlcpy(s_wechat.qr.status, "error", sizeof(s_wechat.qr.status));
-            snprintf(s_wechat.qr.message,
-                     sizeof(s_wechat.qr.message),
-                     "轮询扫码状态失败: %s",
-                     esp_err_to_name(err));
-            s_wechat.qr.active = false;
-            should_break = true;
-        } else if (!s_wechat.qr.active) {
-            should_break = true;
-        }
-
-        cap_im_wechat_unlock();
-
-        if (needs_refresh) {
-            err = cap_im_wechat_qr_fetch_code_locked();
-            if (err != ESP_OK) {
-                if (cap_im_wechat_lock() == ESP_OK) {
-                    strlcpy(s_wechat.qr.status, "error", sizeof(s_wechat.qr.status));
-                    strlcpy(s_wechat.qr.message, "刷新二维码失败。", sizeof(s_wechat.qr.message));
-                    s_wechat.qr.active = false;
-                    s_wechat.qr_task = NULL;
-                    cap_im_wechat_unlock();
-                }
-                break;
-            }
-        }
-
-        if (should_break) {
-            if (cap_im_wechat_lock() == ESP_OK) {
-                s_wechat.qr_task = NULL;
-                cap_im_wechat_unlock();
-            }
-            break;
-        }
-
-        vTaskDelay(pdMS_TO_TICKS(1000));
-    }
-
-    claw_task_delete(NULL);
 }

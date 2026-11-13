@@ -19,6 +19,9 @@ static claw_im_qq_handle_t s_qq;
 #include "claw_im_feishu.h"
 static claw_im_feishu_handle_t s_feishu;
 #endif
+#if CONFIG_APP_CLAW_CAP_IM_WECHAT
+static claw_im_wechat_qr_handle_t s_wechat_qr;
+#endif
 static claw_im_gateway_handle_t s_gateway;
 static claw_im_local_handle_t s_local;
 claw_im_local_handle_t app_im_local_get(void)
@@ -28,6 +31,14 @@ claw_im_local_handle_t app_im_local_get(void)
 claw_im_gateway_handle_t app_im_gateway_get(void)
 {
     return s_gateway;
+}
+claw_im_wechat_qr_handle_t app_im_wechat_qr_get(void)
+{
+#if CONFIG_APP_CLAW_CAP_IM_WECHAT
+    return s_wechat_qr;
+#else
+    return NULL;
+#endif
 }
 esp_err_t app_im_gateway_create(claw_im_gateway_inbound_handler_fn inbound, void *ctx)
 {
@@ -43,6 +54,15 @@ esp_err_t app_im_gateway_create(claw_im_gateway_inbound_handler_fn inbound, void
         err = claw_im_local_start(s_local);
     if (err != ESP_OK) {
         // Retain the complete owner if cleanup cannot quiesce a borrowed callback.
+        esp_err_t cleanup = app_im_gateway_stop(0);
+        if (cleanup == ESP_OK)
+            cleanup = app_im_gateway_delete();
+        return cleanup == ESP_OK ? err : cleanup;
+    }
+#endif
+#if CONFIG_APP_CLAW_CAP_IM_WECHAT
+    err = claw_im_wechat_qr_create(&(claw_im_wechat_qr_config_t){0}, &s_wechat_qr);
+    if (err != ESP_OK) {
         esp_err_t cleanup = app_im_gateway_stop(0);
         if (cleanup == ESP_OK)
             cleanup = app_im_gateway_delete();
@@ -173,6 +193,12 @@ esp_err_t app_im_gateway_stop(uint32_t timeout_ms)
 {
     const claw_im_gateway_control_t wait = {.deadline_us = esp_timer_get_time() + (int64_t)timeout_ms * 1000};
     esp_err_t err = ESP_OK;
+#if CONFIG_APP_CLAW_CAP_IM_WECHAT
+    if (s_wechat_qr)
+        err = claw_im_wechat_qr_stop(s_wechat_qr, claw_im_gateway_remaining_ms(&wait, timeout_ms));
+    if (err != ESP_OK)
+        return err;
+#endif
 #if CONFIG_APP_CLAW_IM_FEISHU
     if (s_feishu)
         err = claw_im_feishu_stop(s_feishu, claw_im_gateway_remaining_ms(&wait, timeout_ms));
@@ -199,6 +225,12 @@ esp_err_t app_im_gateway_stop(uint32_t timeout_ms)
 esp_err_t app_im_gateway_delete(void)
 {
     esp_err_t err = ESP_OK;
+#if CONFIG_APP_CLAW_CAP_IM_WECHAT
+    err = claw_im_wechat_qr_delete(s_wechat_qr);
+    if (err != ESP_OK)
+        return err;
+    s_wechat_qr = NULL;
+#endif
 #if CONFIG_APP_CLAW_IM_FEISHU
     err = claw_im_feishu_delete(s_feishu);
     if (err != ESP_OK)

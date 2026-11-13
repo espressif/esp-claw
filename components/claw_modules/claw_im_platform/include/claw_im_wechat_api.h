@@ -25,3 +25,9 @@ esp_err_t claw_im_wechat_api_send_text(claw_im_wechat_api_handle_t handle, const
                                        const char *context_token);
 esp_err_t claw_im_wechat_api_send_image(claw_im_wechat_api_handle_t handle, const claw_im_gateway_media_t *media,
                                         const char *context_token);
+
+// QR requests send only the client headers, never the configured bot token.
+esp_err_t claw_im_wechat_api_get_qrcode(claw_im_wechat_api_handle_t handle, const claw_im_gateway_control_t *control,
+                                        cJSON **out);
+esp_err_t claw_im_wechat_api_get_qr_status(claw_im_wechat_api_handle_t handle, const char *base_url, const char *qrcode,
+                                           const claw_im_gateway_control_t *control, cJSON **out);

@@ -404,3 +404,27 @@ stop, malformed/duplicate codes, allocation failures, immutable credential
 copies and concurrent poll/send, query/upload/image/caption ordering and errors,
 parent cancellation and one shared 120-second budget across a longer send.
 It neither connects to WeChat nor verifies device crypto hardware.
+
+## WeChat QR login
+
+`claw_im_wechat_qr` owns an independent asynchronous login worker and copied
+configuration. The application owns it separately from messaging so an unconfigured
+or disabled message backend can still log in. Start returns a `starting` status;
+the UI polls status and explicitly saves confirmed credentials through its normal
+configuration form. QR GET requests omit bot-token authorization headers.
+
+Each forced start/cancel advances the generation. Network calls run outside the
+status mutex and late replies cannot publish into a newer login. Status strings,
+IDs, QR content and credentials are checked for type, uniqueness, UTF-8 and bounds;
+invalid values fail rather than truncate. Only valid HTTPS bases are accepted.
+A code lasts at most five minutes, with three codes and four redirects per code;
+a single 35-second status timeout does not expire the code. Stop is terminal,
+shares one deadline across lock/drain waits, and retains a blocked SDK request on
+timeout for a later stop retry. Delete requires drained workers and quiesced host
+callers. No credentials are persisted by this service.
+
+`python3 test_host/run_wechat_qr_tests.py` exercises the real worker, protocol and
+HTTP owners under ASan/UBSan with pthread/SDK doubles: force/cancel generations,
+late responses, idempotent start, task/allocation failures, timeout retention,
+redirects, expiry limits, malformed credentials, authorization omission and two
+independent instances. It does not contact the WeChat service.

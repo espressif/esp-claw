@@ -89,7 +89,7 @@ esp_err_t claw_im_wechat_api_delete(claw_im_wechat_api_handle_t h)
     }
     return ESP_OK;
 }
-static esp_err_t headers(claw_im_wechat_api_handle_t h, claw_im_wechat_http_handle_t http)
+static esp_err_t headers(claw_im_wechat_api_handle_t h, claw_im_wechat_http_handle_t http, bool authenticated)
 {
     esp_err_t err = claw_im_wechat_http_set_header(http, "Content-Type", "application/json");
     if (err == ESP_OK)
@@ -108,6 +108,8 @@ static esp_err_t headers(claw_im_wechat_api_handle_t h, claw_im_wechat_http_hand
         uin[used] = 0;
         err = claw_im_wechat_http_set_header(http, "X-WECHAT-UIN", uin);
     }
+    if (!authenticated)
+        return err;
     if (err == ESP_OK)
         err = claw_im_wechat_http_set_header(http, "AuthorizationType", "ilink_bot_token");
     char *auth = NULL;
@@ -140,33 +142,30 @@ esp_err_t wechat_api_add_base(cJSON *root)
     cJSON *base = cJSON_AddObjectToObject(root, "base_info");
     return base && cJSON_AddStringToObject(base, "channel_version", "esp-claw-wechat") ? ESP_OK : ESP_ERR_NO_MEM;
 }
-esp_err_t wechat_api_post(claw_im_wechat_api_handle_t h, const char *endpoint, cJSON *body, uint32_t timeout_ms, bool long_poll,
-                          const claw_im_gateway_control_t *control, cJSON **out)
+static esp_err_t request_json(claw_im_wechat_api_handle_t h, const char *url, const char *json, uint32_t timeout_ms,
+                              bool long_poll, bool authenticated, const claw_im_gateway_control_t *control, cJSON **out)
 {
     *out = NULL;
-    if (!h->token[0])
+    if (authenticated && !h->token[0])
         return ESP_ERR_INVALID_STATE;
     esp_err_t err = claw_im_gateway_check_control(control);
-    char *url = NULL, *json = NULL;
-    if (err == ESP_OK && !(url = claw_utils_string_dup_printf("%s/%s", h->base, endpoint)))
-        err = ESP_ERR_NO_MEM;
-    if (err == ESP_OK && !(json = cJSON_PrintUnformatted(body)))
-        err = ESP_ERR_NO_MEM;
-    if (err == ESP_OK && strlen(json) > CLAW_IM_WECHAT_HTTP_JSON_BYTES)
+    size_t size = json ? strlen(json) : 0;
+    if (size > CLAW_IM_WECHAT_HTTP_JSON_BYTES)
         err = ESP_ERR_INVALID_SIZE;
     claw_im_wechat_http_handle_t http = NULL;
     if (err == ESP_OK)
-        err = claw_im_wechat_http_create(&(claw_im_wechat_http_config_t){.url = url,
-                                                                         .method = HTTP_METHOD_POST,
-                                                                         .timeout_ms = timeout_ms,
-                                                                         .long_poll = long_poll,
-                                                                         .control = control},
-                                         &http);
+        err = claw_im_wechat_http_create(
+            &(claw_im_wechat_http_config_t){.url = url,
+                                            .method = json ? HTTP_METHOD_POST : HTTP_METHOD_GET,
+                                            .timeout_ms = timeout_ms,
+                                            .long_poll = long_poll,
+                                            .control = control},
+            &http);
     if (err == ESP_OK)
-        err = headers(h, http);
+        err = headers(h, http, authenticated);
     claw_im_wechat_http_result_t result = {0};
     if (err == ESP_OK)
-        err = claw_im_wechat_http_request(http, json, strlen(json), &result);
+        err = claw_im_wechat_http_request(http, json, size, &result);
     if (err == ESP_OK) {
         *out = claw_json_parse_bounded(result.body, result.body_bytes, CLAW_IM_WECHAT_HTTP_JSON_BYTES);
         if (!success(*out))
@@ -178,9 +177,75 @@ esp_err_t wechat_api_post(claw_im_wechat_api_handle_t h, const char *endpoint, c
     }
     free(result.body);
     free(result.encrypted_param);
+    claw_im_wechat_http_delete(http);
+    return err;
+}
+esp_err_t wechat_api_post(claw_im_wechat_api_handle_t h, const char *endpoint, cJSON *body, uint32_t timeout_ms,
+                          bool long_poll, const claw_im_gateway_control_t *control, cJSON **out)
+{
+    *out = NULL;
+    if (!h->token[0])
+        return ESP_ERR_INVALID_STATE;
+    esp_err_t err = claw_im_gateway_check_control(control);
+    char *url = NULL, *json = NULL;
+    if (err == ESP_OK && !(url = claw_utils_string_dup_printf("%s/%s", h->base, endpoint)))
+        err = ESP_ERR_NO_MEM;
+    if (err == ESP_OK && !(json = cJSON_PrintUnformatted(body)))
+        err = ESP_ERR_NO_MEM;
+    if (err == ESP_OK)
+        err = request_json(h, url, json, timeout_ms, long_poll, true, control, out);
     free(url);
     free(json);
-    claw_im_wechat_http_delete(http);
+    return err;
+}
+#define WECHAT_QR_CODE_BYTES 96
+#define WECHAT_QR_BEGIN_MS 5000
+#define WECHAT_QR_POLL_MS 35000
+static esp_err_t qr_get(claw_im_wechat_api_handle_t h, const char *url, uint32_t timeout_ms,
+                        const claw_im_gateway_control_t *parent, cJSON **out)
+{
+    wechat_api_control_t control;
+    wechat_api_control_init(&control, h, parent, timeout_ms);
+    return request_json(h, url, NULL, timeout_ms, timeout_ms == WECHAT_QR_POLL_MS, false, &control.control, out);
+}
+esp_err_t claw_im_wechat_api_get_qrcode(claw_im_wechat_api_handle_t h, const claw_im_gateway_control_t *parent,
+                                        cJSON **out)
+{
+    if (!out)
+        return ESP_ERR_INVALID_ARG;
+    *out = NULL;
+    if (!h)
+        return ESP_ERR_INVALID_ARG;
+    char *url = claw_utils_string_dup_printf("%s/ilink/bot/get_bot_qrcode?bot_type=3", h->base);
+    if (!url)
+        return ESP_ERR_NO_MEM;
+    esp_err_t err = qr_get(h, url, WECHAT_QR_BEGIN_MS, parent, out);
+    free(url);
+    return err;
+}
+esp_err_t claw_im_wechat_api_get_qr_status(claw_im_wechat_api_handle_t h, const char *base, const char *code,
+                                           const claw_im_gateway_control_t *parent, cJSON **out)
+{
+    if (!out)
+        return ESP_ERR_INVALID_ARG;
+    *out = NULL;
+    if (!h || !wechat_api_text_valid(code, WECHAT_QR_CODE_BYTES - 1, false) ||
+        (base && strnlen(base, WECHAT_BASE_BYTES) == WECHAT_BASE_BYTES))
+        return ESP_ERR_INVALID_ARG;
+    char *copy = claw_utils_string_dup(base ? base : h->base);
+    if (!copy)
+        return ESP_ERR_NO_MEM;
+    if (!base_valid(copy)) {
+        free(copy);
+        return ESP_ERR_INVALID_ARG;
+    }
+    char *encoded = wechat_api_urlencode(code);
+    char *url =
+        encoded ? claw_utils_string_dup_printf("%s/ilink/bot/get_qrcode_status?qrcode=%s", copy, encoded) : NULL;
+    esp_err_t err = url ? qr_get(h, url, WECHAT_QR_POLL_MS, parent, out) : ESP_ERR_NO_MEM;
+    free(url);
+    free(encoded);
+    free(copy);
     return err;
 }
 esp_err_t claw_im_wechat_api_poll(claw_im_wechat_api_handle_t h, const char *cursor, uint32_t poll_ms,

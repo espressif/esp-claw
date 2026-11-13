@@ -27,7 +27,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
-#include "cap_im_wechat.h"
+#include "app_im_gateway.h"
 #endif
 #include "app_config.h"
 
@@ -206,27 +206,33 @@ static esp_err_t main_restart_device(void)
 #if CONFIG_APP_CLAW_CAP_IM_WECHAT
 static esp_err_t main_wechat_login_start(const char *account_id, bool force)
 {
-    return cap_im_wechat_qr_login_start(account_id, force);
+    return claw_im_wechat_qr_start_login(app_im_wechat_qr_get(), account_id, force);
 }
 
 static esp_err_t main_wechat_login_get_status(http_server_wechat_login_status_t *status)
 {
     esp_err_t ret = ESP_OK;
-    cap_im_wechat_qr_login_status_t *raw = NULL;
+    claw_im_wechat_qr_status_t *raw = NULL;
+    app_claw_config_t *config = NULL;
 
     ESP_RETURN_ON_FALSE(status, ESP_ERR_INVALID_ARG, TAG, "status is NULL");
 
     raw = calloc(1, sizeof(*raw));
     ESP_RETURN_ON_FALSE(raw, ESP_ERR_NO_MEM, TAG, "Failed to allocate login status");
 
-    ESP_GOTO_ON_ERROR(cap_im_wechat_qr_login_get_status(raw), cleanup, TAG,
+    config = calloc(1, sizeof(*config));
+    if (!config) {
+        ret = ESP_ERR_NO_MEM;
+        goto cleanup;
+    }
+    ESP_GOTO_ON_ERROR(app_claw_get_config(config), cleanup, TAG, "Read current configuration");
+    ESP_GOTO_ON_ERROR(claw_im_wechat_qr_get_status(app_im_wechat_qr_get(), raw), cleanup, TAG,
                       "Failed to query WeChat login status");
 
     memset(status, 0, sizeof(*status));
     status->active = raw->active;
-    status->configured = raw->configured;
+    status->configured = config->wechat_token[0] && config->wechat_base_url[0];
     status->completed = raw->completed;
-    status->persisted = raw->persisted;
     strlcpy(status->session_key, raw->session_key, sizeof(status->session_key));
     strlcpy(status->status, raw->status, sizeof(status->status));
     strlcpy(status->message, raw->message, sizeof(status->message));
@@ -237,19 +243,13 @@ static esp_err_t main_wechat_login_get_status(http_server_wechat_login_status_t 
     strlcpy(status->base_url, raw->base_url, sizeof(status->base_url));
 
 cleanup:
+    free(config);
     free(raw);
     return ret;
 }
 
-static esp_err_t main_wechat_login_cancel(void)
-{
-    return cap_im_wechat_qr_login_cancel();
-}
+static esp_err_t main_wechat_login_cancel(void) { return claw_im_wechat_qr_cancel_login(app_im_wechat_qr_get()); }
 
-static esp_err_t main_wechat_login_mark_persisted(void)
-{
-    return cap_im_wechat_qr_login_mark_persisted();
-}
 #endif
 
 static esp_err_t init_nvs(void)
@@ -438,7 +438,6 @@ void app_main(void)
             .wechat_login_start = main_wechat_login_start,
             .wechat_login_get_status = main_wechat_login_get_status,
             .wechat_login_cancel = main_wechat_login_cancel,
-            .wechat_login_mark_persisted = main_wechat_login_mark_persisted,
 #endif
         },
     }));

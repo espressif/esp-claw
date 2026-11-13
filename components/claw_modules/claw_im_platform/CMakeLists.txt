@@ -8,7 +8,7 @@ if(CONFIG_APP_CLAW_IM_FEISHU)
 endif()
 if(CONFIG_APP_CLAW_CAP_IM_WECHAT)
     list(APPEND srcs "src/wechat_cipher.c" "src/wechat_http.c" "src/wechat_upload.c" "src/wechat_download.c"
-        "src/wechat_api.c" "src/wechat_send.c")
+        "src/wechat_api.c" "src/wechat_send.c" "src/claw_im_wechat_qr.c" "src/wechat_qr_worker.c")
 endif()
 set(platform_dependencies)
 if(CONFIG_APP_CLAW_IM_QQ)
