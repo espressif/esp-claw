@@ -73,3 +73,9 @@ dependencies:
 
   claw_time_sync:
     path: ../../../components/claw_modules/claw_time_sync
+
+  claw_scheduler:
+    path: ../../../components/claw_modules/claw_scheduler
+
+  lua_module_scheduler:
+    path: ../../../components/lua_modules/lua_module_scheduler

@@ -70,13 +70,12 @@ menu "App Claw Config"
             help
                 Register the local/Web private backend with the unified IM Gateway.
 
-        config APP_CLAW_CAP_SCHEDULER
-            bool "Enable scheduler capability"
+        config APP_CLAW_SCHEDULER
+            bool "Enable native scheduler service"
             select APP_CLAW_CAP_EVENT_ROUTER
             default y
             help
-                Enable the scheduler capability and keep app_claw's direct dependency
-                on cap_scheduler.
+                Run the persistent native scheduler independently of Lua module visibility.
 
         config APP_CLAW_CAP_LUA
             bool "Enable Lua capability"

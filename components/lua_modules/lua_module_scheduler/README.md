@@ -1,0 +1,39 @@
+# Scheduler
+
+`local scheduler = require("scheduler")` accesses the host's native scheduler. Schedules survive Lua jobs. The host enables the service separately from module visibility.
+
+- `list()` returns an array of entries and runtime state; `get(id)` returns one entry.
+- `add(item)` / `update(item)` accept a complete table, with required `id` and `kind` (`once`, `interval`, or `cron`). Updates replace the definition. `enabled` defaults to true.
+- `remove(id)`, `enable(id, boolean)`, `pause(id)`, `resume(id)`, and `reload()` persist changes. They return `{id?, status = "saved" | "removed"}`.
+- `trigger(id)` returns `{id, status = "accepted"}` when the event publisher accepts the event. It does not wait for a routed script or Agent response. A manually triggered paused schedule stays paused.
+
+All methods return `nil, {code, message}` on service, validation, capacity, or storage errors. Invalid Lua argument types raise an error. An entry being published cannot be changed; reload also returns `busy` while a publication is in progress. Never retry a whole script automatically after a result delivery error.
+
+Schedule fields:
+
+| Field | Contract |
+| --- | --- |
+| `id` | 1–63 UTF-8 bytes, no NUL |
+| `start_at_ms`, `end_at_ms` | Unix epoch milliseconds; nonnegative integer or decimal string, maximum 253402300799999; zero means unspecified |
+| `interval_ms` | Positive interval for `interval` |
+| `cron_expr` | Five local-time fields, each `*`, `*/N`, or one integer; no lists/ranges; at most 63 bytes |
+| `max_runs` | Nonnegative integer; zero means no configured run limit |
+| `event_type`, `event_key` | Defaults `schedule` and the schedule id; at most 31 and 95 bytes |
+| `source_channel`, `chat_id` | Defaults `time` and empty; at most 15 and 95 bytes |
+| `content_type`, `session_policy` | Defaults `trigger`; policy supports `trigger/chat/global/ephemeral/nosave`; at most 23 bytes |
+| `text` | At most 255 bytes |
+| `payload_json` | JSON value or JSON text, normalized to at most 511 bytes; embedded NUL is rejected |
+
+Millisecond fields in returned state and events are **decimal strings** to preserve exact values on 32-bit Lua. Lists and payloads are never silently truncated. The service supports up to 128 entries (host default: 32), and bounded 256 KiB persistence documents. It does not use Lua's log buffer as a data channel.
+
+Missed ticks are counted and skipped; restart does not replay past ticks. `run_count` and `last_success_ms` track accepted events, not completed business operations. A failed or uncertain publication becomes `error` and is not automatically retried. `resume`, an update, or a manual trigger is an explicit new attempt.
+
+Definitions are persisted with synchronized temporary files and a recoverable FAT rename sequence. Runtime checkpoints use the `scheduler` NVS namespace. Definition success remains success if the subsequent runtime checkpoint fails; the failure is logged. Power loss can still lose the latest accepted-event count: this API does not promise exactly-once delivery. Initial absolute schedules wait for the native time service to report a valid clock.
+
+```lua
+local scheduler = require("scheduler")
+local result, err = scheduler.add({id = "heartbeat", kind = "interval", interval_ms = 60000,
+    event_type = "schedule", text = "Check sensors", max_runs = 10})
+if not result then return nil, err end
+return scheduler.get("heartbeat")
+```

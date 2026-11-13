@@ -40,9 +40,6 @@
 #if CONFIG_APP_CLAW_CAP_ROUTER_MGR
 #include "cap_router_mgr.h"
 #endif
-#if CONFIG_APP_CLAW_CAP_SCHEDULER
-#include "cap_scheduler.h"
-#endif
 #include "claw_cap.h"
 #include "claw_im_gateway.h"
 #include "claw_paths.h"
@@ -437,15 +434,6 @@ static esp_err_t app_cap_register_im_local(const app_claw_config_t *config,
 }
 #endif
 
-#if CONFIG_APP_CLAW_CAP_SCHEDULER
-static esp_err_t app_cap_register_scheduler(const app_claw_config_t *config,
-                                            const app_claw_storage_paths_t *paths)
-{
-    (void)config;
-    (void)paths;
-    return cap_scheduler_register_group();
-}
-#endif
 
 #if CONFIG_APP_CLAW_CAP_LUA
 static esp_err_t app_cap_prepare_lua(const app_claw_config_t *config,
@@ -518,9 +506,6 @@ static const app_capability_group_entry_t s_capability_group_entries[] = {
 #if CONFIG_APP_CLAW_CAP_IM_LOCAL
     { "cap_im_local", "Local IM", "Register local / Web IM cap", false, app_cap_prepare_im_local, app_cap_register_im_local },
 #endif
-#if CONFIG_APP_CLAW_CAP_SCHEDULER
-    { "cap_scheduler", "Scheduler", "Register scheduler cap", true, NULL, app_cap_register_scheduler },
-#endif
 #if CONFIG_APP_CLAW_CAP_LUA
     { "cap_lua", "Lua", "Register Lua cap", true, app_cap_prepare_lua, app_cap_register_lua },
 #endif
@@ -547,9 +532,6 @@ static const app_capability_group_info_t s_capability_group_infos[] = {
 #endif
 #if CONFIG_APP_CLAW_CAP_IM_LOCAL
     { "cap_im_local", "Local IM", false },
-#endif
-#if CONFIG_APP_CLAW_CAP_SCHEDULER
-    { "cap_scheduler", "Scheduler", false },
 #endif
 #if CONFIG_APP_CLAW_CAP_LUA
     { "cap_lua", "Lua", true },

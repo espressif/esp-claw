@@ -58,11 +58,6 @@ dependencies:
       - if: $CONFIG{APP_CLAW_CAP_ROUTER_MGR} == True
     path: ../../claw_capabilities/cap_router_mgr
 
-  cap_scheduler:
-    rules:
-      - if: $CONFIG{APP_CLAW_CAP_SCHEDULER} == True
-    path: ../../claw_capabilities/cap_scheduler
-
   claw_cap:
     path: ../../claw_modules/claw_cap
 
@@ -347,3 +342,9 @@ dependencies:
 
   claw_time_sync:
     path: ../../claw_modules/claw_time_sync
+
+  claw_scheduler:
+    path: ../../claw_modules/claw_scheduler
+
+  lua_module_scheduler:
+    path: ../../lua_modules/lua_module_scheduler

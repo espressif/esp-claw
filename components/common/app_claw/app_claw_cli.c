@@ -26,8 +26,9 @@
 #if CONFIG_APP_CLAW_CAP_ROUTER_MGR
 #include "cmd_cap_router_mgr.h"
 #endif
-#if CONFIG_APP_CLAW_CAP_SCHEDULER
-#include "cmd_cap_scheduler.h"
+#if CONFIG_APP_CLAW_SCHEDULER
+#include "cmd_scheduler.h"
+#include "app_scheduler.h"
 #endif
 #include "claw_agent.h"
 #include "claw_cap.h"
@@ -1080,8 +1081,8 @@ static void register_cap_cli_commands(void)
 #if CONFIG_APP_CLAW_CAP_ROUTER_MGR
     register_cap_router_mgr();
 #endif
-#if CONFIG_APP_CLAW_CAP_SCHEDULER
-    register_cap_scheduler();
+#if CONFIG_APP_CLAW_SCHEDULER
+    ESP_ERROR_CHECK(register_scheduler(app_scheduler_get()));
 #endif
 }
 

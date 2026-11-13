@@ -42,6 +42,9 @@ set(app_claw_srcs
 
 if(CONFIG_APP_CLAW_ENABLE_CLI)
     list(APPEND app_claw_srcs "app_claw_cli.c")
+    if(CONFIG_APP_CLAW_SCHEDULER)
+        list(APPEND app_claw_srcs "cmd_scheduler.c")
+    endif()
 endif()
 
 idf_component_register(

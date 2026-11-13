@@ -8,6 +8,8 @@
 #include "lua_module_runtime.h"
 #include "lua_module_app.h"
 #include "lua_module_skill.h"
+#include "lua_module_scheduler.h"
+#include "app_scheduler.h"
 #if CONFIG_APP_CLAW_LUA_MODULE_HTTP
 #include "lua_module_http.h"
 #endif
@@ -355,6 +357,12 @@ static esp_err_t app_lua_register_app(claw_lua_runtime_handle_t runtime, const a
 {
     (void)config; (void)root;
     return lua_module_app_register(runtime);
+}
+
+static esp_err_t app_lua_register_scheduler(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
+{
+    (void)config; (void)root;
+    return lua_module_scheduler_register(runtime, app_scheduler_get());
 }
 
 static esp_err_t app_lua_register_skill(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
@@ -770,6 +778,7 @@ static const app_lua_module_entry_t s_lua_module_entries[] = {
 #if CONFIG_APP_CLAW_LUA_MODULE_LLM_INSPECT
     { "llm_inspect", "Image Inspection", app_lua_register_llm_inspect },
 #endif
+    { "scheduler", "Scheduler", app_lua_register_scheduler },
     { "skill", "Skill Management", app_lua_register_skill },
     { "app", "App Management", app_lua_register_app },
 #if CONFIG_APP_CLAW_LUA_MODULE_HTTP
@@ -894,6 +903,7 @@ static const app_lua_module_info_t s_lua_module_infos[] = {
 #if CONFIG_APP_CLAW_LUA_MODULE_LLM_INSPECT
     { "llm_inspect", "Image Inspection" },
 #endif
+    { "scheduler", "Scheduler" },
     { "skill", "Skill Management" },
     { "app", "App Management" },
 #if CONFIG_APP_CLAW_LUA_MODULE_HTTP

@@ -21,9 +21,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#if CONFIG_APP_CLAW_CAP_SCHEDULER
-#include "cap_scheduler.h"
-#endif
+#include "app_scheduler.h"
 #include "app_time_sync.h"
 #include "claw_agent.h"
 #include "claw_im_gateway.h"
@@ -423,21 +421,13 @@ static esp_err_t app_claw_publish_startup_event(void)
 }
 #endif
 
-#if CONFIG_APP_CLAW_CAP_SCHEDULER && CONFIG_APP_CLAW_TIME_SYNC
+#if CONFIG_APP_CLAW_SCHEDULER && CONFIG_APP_CLAW_TIME_SYNC
 static void app_time_sync_success(bool had_valid_time, void *ctx)
 {
     (void)ctx;
-
-    if (!had_valid_time) {
-        esp_err_t err = cap_scheduler_handle_time_sync();
-
-        if (err != ESP_OK) {
-            ESP_LOGW(TAG, "Scheduler rebase after first time sync failed: %s",
-                     esp_err_to_name(err));
-        } else {
-            ESP_LOGI(TAG, "Scheduler rebased after first successful time sync");
-        }
-    }
+    (void)had_valid_time;
+    esp_err_t err = claw_scheduler_handle_time_sync(app_scheduler_get());
+    if (err != ESP_OK) ESP_LOGW(TAG, "Scheduler time rebase failed: %s", esp_err_to_name(err));
 }
 #endif
 
@@ -503,6 +493,16 @@ static esp_err_t app_claw_validate_endpoint(const app_claw_config_t *config)
     return ESP_OK;
 }
 
+static claw_scheduler_handle_t s_scheduler;
+claw_scheduler_handle_t app_scheduler_get(void) { return s_scheduler; }
+#if CONFIG_APP_CLAW_SCHEDULER
+static esp_err_t app_scheduler_publish(const claw_event_t *event, void *ctx)
+{
+    (void)ctx;
+    return claw_event_router_publish(event);
+}
+#endif
+
 static claw_time_sync_handle_t s_time_sync;
 claw_time_sync_handle_t app_time_sync_get(void) { return s_time_sync; }
 
@@ -541,7 +541,7 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
     ESP_RETURN_ON_ERROR(claw_time_sync_create(&(claw_time_sync_config_t) {
                         .network_ready = s_network_ready,
                         .network_ready_ctx = s_network_ready_user_ctx,
-#if CONFIG_APP_CLAW_CAP_SCHEDULER
+#if CONFIG_APP_CLAW_SCHEDULER
                         .on_sync_success = app_time_sync_success,
 #else
                         .on_sync_success = NULL,
@@ -565,8 +565,8 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
     ESP_RETURN_ON_ERROR(claw_event_router_init(&router_config), TAG, "Failed to init event router");
 #endif
 
-#if CONFIG_APP_CLAW_CAP_SCHEDULER
-    ESP_RETURN_ON_ERROR(cap_scheduler_init(&(cap_scheduler_config_t) {
+#if CONFIG_APP_CLAW_SCHEDULER
+    ESP_RETURN_ON_ERROR(claw_scheduler_create(&(claw_scheduler_config_t) {
                             .schedules_path = paths.scheduler_rules_path,
                             .recovery_schedules_path = paths.scheduler_recovery_path,
                             .tick_ms = 1000,
@@ -574,10 +574,10 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
                             .task_stack_size = 6144,
                             .task_priority = 5,
                             .task_core = tskNO_AFFINITY,
-                            .publish_event = claw_event_router_publish,
+                            .publish_event = app_scheduler_publish,
                             .persist_after_fire = true,
-                        }),
-                        TAG, "Failed to init scheduler");
+                        }, &s_scheduler),
+                        TAG, "Failed to create scheduler");
 #endif
 #if CONFIG_APP_CLAW_CAP_EVENT_ROUTER
     ESP_RETURN_ON_ERROR(claw_im_gateway_set_inbound_handler(
@@ -623,8 +623,8 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
 #if CONFIG_APP_CLAW_CAP_EVENT_ROUTER
     ESP_RETURN_ON_ERROR(claw_event_router_start(), TAG, "Failed to start event router");
 #endif
-#if CONFIG_APP_CLAW_CAP_SCHEDULER
-    ESP_RETURN_ON_ERROR(cap_scheduler_start(), TAG, "Failed to start scheduler");
+#if CONFIG_APP_CLAW_SCHEDULER
+    ESP_RETURN_ON_ERROR(claw_scheduler_start(s_scheduler), TAG, "Failed to start scheduler");
 #endif
 
 #if CONFIG_APP_CLAW_TIME_SYNC

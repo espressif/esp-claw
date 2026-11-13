@@ -541,6 +541,9 @@ idf.py build
 - 第六批（P2 的系统与时间）：删除 cap_system；system module 提供结构化系统查询、延迟重启和异步时间同步请求。秒/毫秒时间戳使用整数，超出 32 位 Lua 整数范围时返回十进制字符串，避免浮点丢失精度。独立 claw_time_sync 服务持有 SNTP worker，显式 create/start/stop/delete，SDK 单例互斥、网络就绪门控、请求合并和有界停止；服务不随 Lua VM 结束。
 - 第六批验证：时间服务的主机 ASan/UBSan 生命周期/重试/停止测试、system module 的精度/查询/重启定时器清理测试、完整 runtime/thread 回归测试通过。S3 构建通过；尚未在硬件上验证 SNTP 或重启。
 
+- 第七批（P2 的调度）：删除 cap_scheduler；claw_scheduler 实例持有 worker、规则和持久状态，scheduler Lua module 接收 table 并返回完整值或明确错误。CLI 同步接入原生句柄，移除固定 8 KiB 输出桥。事件发布不持状态锁，同条目在途修改返回 busy，停止等待有界；修复暂停无法恢复、短 interval 从历史起点逐步循环、一次性任务提前手动触发后重放等问题。定义落盘和运行计数检查点的成功语义分开，拒绝截断、未知字段、深层/超限 JSON。新的 NVS namespace 为 scheduler，旧 cap_sched 状态的离线转换在迁移批次处理。
+- 第七批验证：真实 Lua + 生产调度器的 ASan/UBSan 测试覆盖并发查询/重入修改、停止超时、接受与失败状态、暂停/恢复、重启不重放、NVS 提交失败、文件写入失败和备份恢复、超过 8 KiB 的列表、毫秒精度及 Lua OOM 清理。S3 构建通过；未执行设备定时或掉电测试。
+
 ## 13 实施依据
 
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：
