@@ -4,12 +4,13 @@
 views {
   view automation {
     title '事件与自动化'
-    description '事件与可信宿主上下文分别传入 Router。有序规则匹配后执行三类动作；动作节点表示逻辑分支，不拥有独立服务实例。业务操作由 Lua 脚本组合类型化 API。'
-    order 4
-    include esp.lua_modules.scheduler.service, esp.triggers.*, esp.lua_modules.router.service
-    include esp.actions.*, esp.runtime.claw_lua_runtime, esp.lua_modules
+    description '调度和时间同步通过应用回调连接。事件与可信上下文分别交给 Router；三类动作是逻辑分支，业务操作由脚本调用 Lua API。服务启停与模块可见性独立。'
+    order 6
+    include esp.lua_modules.scheduler.service, esp.lua_modules.system.time_sync
+    include esp.app_shell.app_claw.automation_bridge, esp.triggers.*
+    include esp.lua_modules.router.service, esp.actions.*, esp.runtime.claw_lua_runtime, esp.lua_modules.agent
     exclude esp.lua_modules.router.service -> esp.runtime.claw_lua_runtime
-    exclude esp.lua_modules -> esp.lua_modules
+    exclude esp.lua_modules.router.service -> esp.app_shell.app_claw.automation_bridge
     autoLayout LeftRight
   }
 }

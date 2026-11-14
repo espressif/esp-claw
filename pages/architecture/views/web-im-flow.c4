@@ -1,0 +1,36 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  dynamic view web_im {
+    title 'Web IM 流程'
+    description '一次普通文本提交的代表流程：HTTP 通过 IM Catalog 直接调用 agent_host。浏览器收到 sessions.changed 通知后拉取历史；通知可合并或由其他会话事件触发。出站路由结果独立于历史保存，不表示远端送达。'
+    order 5
+
+    browser -> esp.http 'POST /api/webim/send：普通文本与 client_message_id'
+    esp.http -> esp.lua_modules.im.catalog '定位会话并提交；重复回执由 HTTP 层处理'
+    esp.lua_modules.im.catalog -> esp.runtime.agent_host 'open / submit；附带 channel、chat_id 与关联 id'
+    esp.runtime.agent_host -> esp.rust.cabi '调用 Session API'
+    esp.rust.cabi -> esp.rust.core '排队启动一轮 Agent 处理'
+    esp.http -> browser '返回提交回执；尚未代表推理完成'
+    esp.rust.core -> llm '提交上下文'
+    llm -> esp.rust.core '返回助手输出'
+    esp.rust.core -> esp.rust.memory '持久化历史与状态'
+    esp.rust.core -> esp.rust.cabi '输出和 turn 生命周期事件'
+    esp.rust.cabi -> esp.runtime.agent_host 'host 消费事件流并聚合完整输出'
+    esp.runtime.agent_host -> esp.app_shell.app_claw.agent_bridge '交付借用事件与回复目标'
+    esp.app_shell.app_claw.agent_bridge -> esp.lua_modules.router.service '完整输出转为 out_message，交给配置的规则'
+    esp.lua_modules.router.service -> esp.app_shell.app_claw.automation_bridge '规则处理结束后触发结果回调'
+    esp.app_shell.app_claw.automation_bridge -> esp.lua_modules.im.catalog '记录 processed / failed；更新通知'
+    esp.lua_modules.im.catalog -> esp.http '调用 change callback（生命周期也可触发）'
+    esp.http -> browser 'WebSocket sessions.changed 通知；不推送 token 正文'
+    browser -> esp.http 'GET 会话 messages：读取增量历史'
+    esp.http -> esp.lua_modules.im.catalog 'read_history 与 delivery_state'
+    esp.lua_modules.im.catalog -> esp.rust.cabi '读取 Session 持久化历史'
+    esp.rust.cabi -> esp.lua_modules.im.catalog '返回历史记录'
+    esp.lua_modules.im.catalog -> esp.http '返回分页历史与会话元数据'
+    esp.http -> browser '展示已持久化的消息'
+
+    autoLayout LeftRight
+  }
+}

@@ -8,9 +8,9 @@ views {
     order 2
     include esp.foundation.*, esp.runtime.*, esp.network.*, esp.media.*, esp.ui.*
     include esp.app_shell.app_claw, esp.lua_modules, esp.rust
-    include build_support.*, compat.*
-    exclude * -> *
+    include build_support, build_support.*, compat, compat.*
     include esp.app_shell.app_claw with { navigateTo runtime }
+    exclude * -> *
     autoLayout TopBottom
   }
 }

@@ -2,14 +2,39 @@
 // SPDX-License-Identifier: Apache-2.0
 
 views {
-  view storage of esp.storage {
+  view storage {
     title '存储分层'
-    description 'SYSTEM 固件镜像只读，DATA 根据板级配置选择 flash 或 SD。C 通过 claw_paths_join(CLAW_PATH_DATA, ...) 定位，Lua 使用 storage.get_root_dir() / storage.join_path(...)。App 与 Skill 包独立，恢复种子仅补缺。'
-    order 5
-    include system.*, data.*, nvs
-    style system { color primary }
-    style system.* { color primary }
-    style nvs { color gray }
+    description '蓝紫虚线为只读访问，橙色实线表示含写入的访问。SYSTEM / DATA 同名优先级由注册表处理；恢复种子只补缺。NVS 绑定与检查点、DATA 定义及临时结果各有明确归属。'
+    order 8
+    include esp.storage.system.*, esp.storage.data.*, esp.storage.nvs.*
+    include esp.rust.skills, esp.rust.memory, esp.runtime.app_registry, esp.runtime.claw_lua_runtime
+    include esp.lua_modules.im.catalog, esp.lua_modules.im.sessions, esp.lua_modules.im.gateway
+    include esp.lua_modules.router.service, esp.lua_modules.scheduler.service
+    include esp.foundation.settings, esp.http, esp.app_shell.app_claw.lifecycle
+    // Keep this view about storage access, not the full runtime call graph.
+    exclude * -> *
+    include esp.rust.skills -> esp.storage.system.skills
+    include esp.rust.skills -> esp.storage.data.skills
+    include esp.runtime.app_registry -> esp.storage.system.apps
+    include esp.runtime.app_registry -> esp.storage.data.apps
+    include esp.rust.memory -> esp.storage.data.agent
+    include esp.lua_modules.im.catalog -> esp.storage.data.catalog
+    include esp.lua_modules.im.sessions -> esp.storage.nvs.bindings
+    include esp.lua_modules.router.service -> esp.storage.data.router_rules
+    include esp.lua_modules.scheduler.service -> esp.storage.data.scheduler
+    include esp.lua_modules.scheduler.service -> esp.storage.nvs.checkpoints
+    include esp.foundation.settings -> esp.storage.nvs.configuration
+    include esp.lua_modules.im.gateway -> esp.storage.data.inbox
+    include esp.http -> esp.storage.data.inbox
+    include esp.runtime.claw_lua_runtime -> esp.storage.system.scripts
+    include esp.runtime.claw_lua_runtime -> esp.storage.data.scripts
+    include esp.runtime.claw_lua_runtime -> esp.storage.data.results
+    include esp.app_shell.app_claw.lifecycle -> esp.storage.system.recovery
+    include esp.app_shell.app_claw.lifecycle -> esp.storage.data.router_rules
+    include esp.app_shell.app_claw.lifecycle -> esp.storage.data.scheduler
+    style esp.storage.system { color primary }
+    style esp.storage.system.* { color primary }
+    style esp.storage.nvs { color gray }
     autoLayout LeftRight
   }
 }

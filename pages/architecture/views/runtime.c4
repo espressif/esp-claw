@@ -13,6 +13,7 @@ views {
     include rust.cabi, rust.core, rust.tools
     include lua_modules.router.service with { navigateTo automation }
     include rust.core with { navigateTo message_flow }
+    include http with { navigateTo web_im }
     autoLayout TopBottom
   }
 }

@@ -31,7 +31,7 @@ model {
       metadata { source 'application/edge_agent/main/main.c' }
     }
     http = component 'HTTP config / Web IM' {
-      description 'HTTP 会话 API 直达 IM Catalog；WebSocket 发 changed 通知，浏览器再取历史'
+      description 'HTTP 会话 API 直达 IM Catalog；WebSocket 发 sessions.changed 通知，浏览器再取历史'
       metadata { source 'application/edge_agent/components/http_server/http_server_webim_sessions.c; application/edge_agent/components/http_server/http_server_webim_api.c' }
     }
     config = component 'app_config' {
@@ -99,7 +99,7 @@ model {
   platforms -[event_flow]-> esp.lua_modules.im.gateway '平台消息回调'
   esp.lua_modules.im.gateway -[calls]-> platforms '后端接受发送；不等同远端送达'
   browser -[calls]-> esp.http 'HTTP 配置与 Web IM 请求'
-  esp.http -[event_flow]-> browser 'WebSocket changed 通知；正文另取历史'
+  esp.http -[event_flow]-> browser 'WebSocket sessions.changed 通知；正文另取历史'
   mcp_client -[calls]-> esp.lua_modules.mcp_server.service 'MCP HTTP 请求'
   esp.main -[calls]-> esp.app_shell.app_claw.lifecycle '启动应用'
   esp.main -[calls]-> esp.http '启动配置入口'
@@ -120,7 +120,17 @@ model {
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.lua_modules.system.time_sync '按配置创建、启动与停止'
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.lua_modules.mcp_server.service '按配置装配 HTTP/MCP 服务'
   esp.app_shell.app_claw.lifecycle -[registers]-> esp.lua_modules '注册编译可用且启用的模块；注入借用句柄'
-  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules 'require 类型化模块'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.agent 'require("agent")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.skill 'require("skill")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.app 'require("app")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.im.api 'require("im")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.router.api 'require("router")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.scheduler.api 'require("scheduler")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.system.api 'require("system")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.mcp 'require("mcp")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.mcp_server.api 'require("mcp_server")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.io '按需加载 I/O 模块'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.hardware '按需加载硬件与媒体绑定'
   esp.runtime.claw_lua_runtime -[calls]-> esp.foundation.claw_hw_registry '协调 job 资源占用与释放'
   esp.lua_modules.agent -[calls]-> esp.runtime.agent_host 'Session API；借用服务句柄'
   esp.lua_modules.skill -[calls]-> esp.rust.cabi 'skill.publish/remove'

@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  view packages {
+    title 'App 与 Skill'
+    description 'Agent、CLI 和 Lua 共用一个 Rust Skill registry；publish/remove 更新同一快照。App 由独立 app_registry 管理并供 Launcher 枚举。两个包体系不共享注册表或文件；SYSTEM 只读。'
+    order 7
+    include esp.lua_modules.skill, esp.app_shell.app_claw.cli, esp.rust.cabi, esp.rust.core, esp.rust.skills
+    include esp.lua_modules.app, esp.ui.system_ui, esp.runtime.app_registry
+    include esp.storage.system.skills, esp.storage.data.skills, esp.storage.system.apps, esp.storage.data.apps
+    exclude esp.rust.core -> esp.rust.cabi
+    exclude esp.rust.cabi -> esp.rust.core
+    autoLayout LeftRight
+  }
+}
