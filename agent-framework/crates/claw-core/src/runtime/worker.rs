@@ -65,12 +65,14 @@ where
     Http: ClawHttp + StreamingHttp + Default + 'static,
     Timer: ClawTimer + Default + 'static,
 {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         filesystem: Arc<Filesystem>,
         tool_registry: Arc<ToolRegistry>,
         persistence: SharedPersistence<Filesystem>,
         persistence_dir: String,
         skill_roots: Vec<String>,
+        writable_skill_root: Option<String>,
         api_manager: SharedApiManager,
         commands: Receiver<RuntimeCommand>,
     ) -> Result<Self, AgentRuntimeBuildError> {
@@ -80,6 +82,7 @@ where
             Arc::clone(&persistence),
             persistence_dir,
             skill_roots,
+            writable_skill_root,
             api_manager,
         )
         .map_err(map_session_manager_init_error)?;
@@ -238,8 +241,9 @@ pub(super) fn run_runtime_worker<Filesystem, Http, Timer, Executor>(
     persistence: SharedPersistence<Filesystem>,
     persistence_dir: String,
     skill_roots: Vec<String>,
+    writable_skill_root: Option<String>,
     commands: Receiver<RuntimeCommand>,
-    init_result: mpsc::Sender<Result<(), AgentRuntimeBuildError>>,
+    init_result: mpsc::Sender<Result<Arc<dyn claw_skill::SkillRegistry>, AgentRuntimeBuildError>>,
     api_manager: SharedApiManager,
 ) where
     Filesystem: ClawFs + 'static,
@@ -259,6 +263,7 @@ pub(super) fn run_runtime_worker<Filesystem, Http, Timer, Executor>(
             persistence,
             persistence_dir,
             skill_roots,
+            writable_skill_root,
             api_manager,
             commands,
         )
@@ -269,6 +274,6 @@ pub(super) fn run_runtime_worker<Filesystem, Http, Timer, Executor>(
             return;
         }
     };
-    let _ = init_result.send(Ok(()));
+    let _ = init_result.send(Ok(worker.session_manager.skill_registry()));
     Executor::block_on(worker.instrument(span));
 }

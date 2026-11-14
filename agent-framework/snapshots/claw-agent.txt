@@ -73,6 +73,7 @@ pub claw_agent::AgentError::Tool(claw_tool::registry::ToolRegistryError)
 pub struct claw_agent::AgentPersistenceConfig
 pub claw_agent::AgentPersistenceConfig::persistence_root: alloc::string::String
 pub claw_agent::AgentPersistenceConfig::skill_roots: alloc::vec::Vec<alloc::string::String>
+pub claw_agent::AgentPersistenceConfig::writable_skill_root: core::option::Option<alloc::string::String>
 pub struct claw_agent::AgentSystem<Filesystem, Http, Timer> where Filesystem: claw_interface::fs::ClawFs + 'static, Http: claw_interface::http::ClawHttp + claw_interface::http::StreamingHttp + core::default::Default + 'static, Timer: claw_interface::timer::ClawTimer + core::default::Default + 'static
 impl<Filesystem, Http, Timer> claw_agent::AgentSystem<Filesystem, Http, Timer> where Filesystem: claw_interface::fs::ClawFs + 'static, Http: claw_interface::http::ClawHttp + claw_interface::http::StreamingHttp + core::default::Default + 'static, Timer: claw_interface::timer::ClawTimer + core::default::Default + 'static
 pub fn claw_agent::AgentSystem<Filesystem, Http, Timer>::delete_session(&self, claw_core::session::manager::SessionId) -> core::result::Result<(), claw_core::session::manager::SessionDeleteError>
@@ -84,6 +85,7 @@ pub fn claw_agent::AgentSystem<Filesystem, Http, Timer>::new<Thread, Executor>(F
 pub fn claw_agent::AgentSystem<Filesystem, Http, Timer>::new_session(&self, claw_core::session::manager::SessionPersistence) -> claw_agent::AgentResult<claw_core::session::manager::SessionId>
 pub fn claw_agent::AgentSystem<Filesystem, Http, Timer>::open_session(&self, claw_core::session::manager::SessionId) -> claw_agent::AgentResult<(claw_core::session::control::SessionControl, claw_core::session::stream::SessionStream)>
 pub fn claw_agent::AgentSystem<Filesystem, Http, Timer>::session_history(&self, claw_core::session::manager::SessionId) -> core::result::Result<claw_core::session::manager::SessionHistory, claw_core::session::manager::SessionHistoryError>
+pub fn claw_agent::AgentSystem<Filesystem, Http, Timer>::skill_registry(&self) -> alloc::sync::Arc<dyn claw_skill::registry::SkillRegistry>
 pub fn claw_agent::AgentSystem<Filesystem, Http, Timer>::start_all(&self) -> claw_agent::AgentResult<()>
 pub fn claw_agent::AgentSystem<Filesystem, Http, Timer>::stop_all(&self) -> claw_agent::AgentResult<()>
 pub fn claw_agent::AgentSystem<Filesystem, Http, Timer>::with_tool_groups<Thread, Executor>(Filesystem, claw_agent::AgentPersistenceConfig, impl core::iter::traits::collect::IntoIterator<Item = claw_tool::registry::ToolGroup>) -> claw_agent::AgentResult<Self> where Thread: claw_interface::thread::ClawThread, Executor: claw_interface::executor::ClawExecutor + 'static

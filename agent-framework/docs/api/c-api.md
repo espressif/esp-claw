@@ -215,3 +215,19 @@ ESP-Claw 产品固件由 `agent_host` 持有 Session 的原生控制与 stream �
 3. 重建四个 target archives。
 4. 运行 `./build-idf-staticlib.sh --check`。
 5. 构建至少一个固件 target。
+
+## Shared Skill service
+
+The runtime owns one Rust Skill registry. `claw_agent_skills_reload`,
+`claw_agent_skills_list` and `claw_agent_skills_catalog` read or refresh the same
+catalog used by every Agent. `claw_agent_skill_document` returns the expanded
+activation document. Read buffers include a trailing NUL; insufficient space
+returns `ESP_ERR_INVALID_SIZE` without truncating a successful result.
+
+`claw_agent_skill_publish` validates an already staged DATA package and refreshes
+the shared catalog. `claw_agent_skill_remove` removes it and refreshes once,
+including SYSTEM fallback for duplicate ids. SYSTEM is never writable. An error
+can follow partial removal: callers must not automatically replay mutations.
+Concurrent registry updates return `ESP_ERR_TIMEOUT` (busy). Document and output
+limits are 64 KiB, with at most 64 catalog entries. The registry is initialized
+and released with the runtime; no separate C Skill initialization is needed.

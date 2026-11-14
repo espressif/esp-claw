@@ -179,6 +179,7 @@ fn build_trace_system(root: &str, bodies: Vec<String>) -> TraceAgentSystem {
         DiskFs::absolute(),
         AgentPersistenceConfig {
             persistence_root: root.to_string(),
+            writable_skill_root: None,
             skill_roots: Vec::new(),
         },
     )

@@ -898,6 +898,7 @@ async fn run() -> Result<()> {
 
     let persistence = AgentPersistenceConfig {
         persistence_root: MEMORY_DIR.to_string(),
+        writable_skill_root: None,
         skill_roots: Vec::new(),
     };
     let mut llm_config = ClawApiConfig::new(
@@ -1253,6 +1254,7 @@ mod tests {
     fn test_system(root: &TempDir) -> ChatSystem {
         let persistence = AgentPersistenceConfig {
             persistence_root: root.path().to_string_lossy().into_owned(),
+            writable_skill_root: None,
             skill_roots: Vec::new(),
         };
         let system = ChatSystem::new::<StdThread, TokioExecutor>(DiskFs::absolute(), persistence)

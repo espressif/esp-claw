@@ -135,6 +135,7 @@ async fn main() -> anyhow::Result<()> {
         MemFs::new(),
         claw_agent::AgentPersistenceConfig {
             persistence_root: "/mem".to_string(),
+            writable_skill_root: None,
             skill_roots: Vec::new(),
         },
         [ToolGroup::new(

@@ -28,8 +28,6 @@ dependencies:
     rules:
     - if: $CONFIG{APP_CLAW_MCP_SERVER} == True
     path: ../../lua_modules/lua_module_mcp_server
-  claw_skill:
-    path: ../../claw_modules/claw_skill
   lua_module_router:
     path: ../../lua_modules/lua_module_router
   app_registry:

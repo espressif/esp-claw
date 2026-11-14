@@ -180,6 +180,7 @@ pub fn install_script(bodies: Vec<String>) {
 pub fn persistence(root: &str) -> AgentPersistenceConfig {
     AgentPersistenceConfig {
         persistence_root: root.to_string(),
+        writable_skill_root: None,
         skill_roots: Vec::new(),
     }
 }

@@ -225,6 +225,13 @@ pub trait ClawFs: Send + Sync + 'static {
     /// succeeds (idempotent).
     fn remove(&self, path: &str) -> Result<(), FsError>;
 
+    /// Remove a directory and its contents without following symbolic links.
+    /// Missing directories succeed. Backends without this operation fail
+    /// explicitly; callers must not retry a partially completed removal.
+    fn remove_dir_all(&self, _path: &str) -> Result<(), FsError> {
+        Err(FsError::io_message("recursive removal is not supported"))
+    }
+
     /// List the immediate entry names within directory `path`.
     ///
     /// Returns only the final path component of each entry (e.g. `"light_switch"`),

@@ -184,6 +184,10 @@ mod espidf {
             Self::remove_file_if_exists(&Self::backup_path(std::path::Path::new(path)))
         }
 
+        fn remove_dir_all(&self, path: &str) -> Result<(), FsError> {
+            crate::fs_tree::remove_tree(std::path::Path::new(path))
+        }
+
         fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
             let entries = std::fs::read_dir(path).map_err(FsError::from)?;
             let mut names = Vec::new();

@@ -7,6 +7,8 @@
 
 pub mod executor;
 pub mod fs;
+#[cfg(any(target_os = "espidf", test))]
+mod fs_tree;
 pub mod http;
 pub mod log_sink;
 pub mod thread;

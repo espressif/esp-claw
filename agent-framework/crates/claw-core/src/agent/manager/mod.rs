@@ -45,5 +45,5 @@ pub(crate) struct AgentManager<
     transcript_dir: String,
     long_term: LongTermDeps<Filesystem>,
     profile_store: ProfileStore<Filesystem>,
-    skill_registry: Arc<dyn SkillRegistry>,
+    pub(crate) skill_registry: Arc<dyn SkillRegistry>,
 }

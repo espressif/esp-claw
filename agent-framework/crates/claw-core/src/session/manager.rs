@@ -158,12 +158,18 @@ where
     Http: ClawHttp + StreamingHttp + Default + 'static,
     Timer: ClawTimer + Default + 'static,
 {
+    pub(crate) fn skill_registry(&self) -> Arc<dyn claw_skill::SkillRegistry> {
+        Arc::clone(&self.agent_manager.skill_registry)
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         filesystem: Arc<Filesystem>,
         tool_registry: Arc<ToolRegistry>,
         persistence: SharedPersistence<Filesystem>,
         persistence_dir: String,
         skill_roots: Vec<String>,
+        writable_skill_root: Option<String>,
         api_manager: SharedApiManager,
     ) -> Result<Self, SessionManagerInitError> {
         let state = {
@@ -178,6 +184,7 @@ where
             Arc::clone(&persistence),
             persistence_dir,
             skill_roots,
+            writable_skill_root,
             Arc::clone(&api_manager),
         )?);
         let approval_resolver: SharedApprovalResolver<Http, Timer> =

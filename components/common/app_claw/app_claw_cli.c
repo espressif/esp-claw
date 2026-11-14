@@ -35,7 +35,6 @@
 #include "app_event_router.h"
 #include "app_im_session.h"
 #include "claw_event_router.h"
-#include "claw_skill.h"
 #include "cJSON.h"
 #include "esp_console.h"
 #include "esp_log.h"
@@ -732,7 +731,7 @@ static int cmd_skill(int argc, char **argv)
         return 1;
     }
     if (strcmp(argv[1], "reload") == 0) {
-        err = claw_skill_reload_registry();
+        err = claw_agent_skills_reload();
         printf("%s\n", err == ESP_OK ? "Skills reloaded" : esp_err_to_name(err));
         return err == ESP_OK ? 0 : 1;
     }
@@ -747,11 +746,11 @@ static int cmd_skill(int argc, char **argv)
         return 1;
     }
     if (strcmp(argv[1], "list") == 0) {
-        err = claw_skill_read_skills_list(output, SKILL_OUTPUT_BUF_SIZE);
+        err = claw_agent_skills_list(output, SKILL_OUTPUT_BUF_SIZE);
     } else if (strcmp(argv[1], "catalog") == 0) {
-        err = claw_skill_render_catalog_json(output, SKILL_OUTPUT_BUF_SIZE);
+        err = claw_agent_skills_catalog(output, SKILL_OUTPUT_BUF_SIZE);
     } else if (strcmp(argv[1], "load") == 0) {
-        err = claw_skill_read_document(argv[2], output, SKILL_OUTPUT_BUF_SIZE);
+        err = claw_agent_skill_document(argv[2], output, SKILL_OUTPUT_BUF_SIZE);
     } else {
         free(output);
         printf("Usage: skill <list|catalog|load|reload> [skill_id]\n");

@@ -449,6 +449,22 @@ esp_err_t claw_agent_session_receive(uint32_t session_id,
  */
 void claw_agent_event_free(claw_agent_event_t *event);
 
+/** Shared Rust Skill service. Initialized/deinitialized with claw_agent.
+ * Catalog/documents are bounded to 64 KiB; size includes the terminating NUL.
+ * Read-only calls return ESP_ERR_INVALID_SIZE rather than truncated output.
+ * publish validates an already staged DATA package. remove may partially change
+ * storage before an error; callers must not automatically replay mutations.
+ * SYSTEM packages are read-only. Package operations can return ESP_ERR_TIMEOUT
+ * while another registry mutation is in progress. No pointer is retained.
+ */
+bool claw_agent_skill_id_is_valid(const char *skill_id);
+esp_err_t claw_agent_skills_reload(void);
+esp_err_t claw_agent_skills_list(char *buffer, size_t size);
+esp_err_t claw_agent_skills_catalog(char *buffer, size_t size);
+esp_err_t claw_agent_skill_document(const char *skill_id, char *buffer, size_t size);
+esp_err_t claw_agent_skill_publish(const char *skill_id);
+esp_err_t claw_agent_skill_remove(const char *skill_id);
+
 #ifdef __cplusplus
 }
 #endif

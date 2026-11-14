@@ -1,5 +1,5 @@
 #include "lua_module_skill.h"
-#include "claw_skill.h"
+#include "claw_agent.h"
 #include "lauxlib.h"
 #include <string.h>
 
@@ -8,12 +8,12 @@ static int package_change(lua_State *L, bool remove)
     luaL_checktype(L, 1, LUA_TSTRING);
     size_t length;
     const char *id = luaL_checklstring(L, 1, &length);
-    luaL_argcheck(L, length == strlen(id) && claw_skill_id_is_valid(id), 1,
+    luaL_argcheck(L, length == strlen(id) && claw_agent_skill_id_is_valid(id), 1,
                   "id must match [A-Za-z0-9_-] and contain 1..63 bytes");
     // Allocate the success receipt before changing storage. Never replay on delivery failure.
     lua_createtable(L, 0, 1);
     lua_pushvalue(L, 1); lua_setfield(L, -2, "skill_id");
-    esp_err_t err = remove ? claw_skill_remove(id) : claw_skill_publish(id);
+    esp_err_t err = remove ? claw_agent_skill_remove(id) : claw_agent_skill_publish(id);
     if (err != ESP_OK) return claw_lua_module_error(L,
         err == ESP_ERR_NOT_FOUND ? "skill_not_found" : err == ESP_ERR_TIMEOUT ? "busy" :
         err == ESP_ERR_INVALID_STATE && remove ? "readonly_skill" :

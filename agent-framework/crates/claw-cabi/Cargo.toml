@@ -25,6 +25,7 @@ prod_logging = [
 ]
 
 [dependencies]
+claw-skill = { path = "../claw-skill" }
 claw-tool = { path = "../claw-tool" }
 futures-channel = "0.3"
 serde = { version = "1", features = ["derive"] }
@@ -32,10 +33,11 @@ serde_json = { version = "1", features = ["raw_value"] }
 thiserror = "2"
 
 [dev-dependencies]
+claw-interface = { path = "../claw-interface" }
 futures-lite = "2"
 
 [target.'cfg(target_os = "espidf")'.dependencies]
-claw-agent = { path = "../claw-agent", default-features = false, features = ["use_legacy_skill", "multiagent"] }
+claw-agent = { path = "../claw-agent", default-features = false, features = ["multiagent"] }
 claw-api = { path = "../claw-api" }
 claw-interface = { path = "../claw-interface" }
 claw-log = { path = "../claw-log", default-features = false }

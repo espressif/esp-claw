@@ -160,6 +160,12 @@ impl ClawFs for MemFs {
         Ok(())
     }
 
+    fn remove_dir_all(&self, path: &str) -> Result<(), FsError> {
+        let prefix = format!("{}/", path.trim_end_matches('/'));
+        Self::lock(&self.files).retain(|name, _| name != path && !name.starts_with(&prefix));
+        Ok(())
+    }
+
     fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
         let prefix = format!("{}/", path.trim_end_matches('/'));
         let mut names = BTreeSet::new();

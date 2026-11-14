@@ -75,6 +75,7 @@ fn detached_completion_opens_a_tool_call_turn_after_the_root_becomes_idle() {
         DiskFs::absolute(),
         claw_agent::AgentPersistenceConfig {
             persistence_root: root,
+            writable_skill_root: None,
             skill_roots: Vec::new(),
         },
         [ToolGroup::new(

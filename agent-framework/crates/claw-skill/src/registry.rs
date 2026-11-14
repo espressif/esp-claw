@@ -1,16 +1,36 @@
 //! Filesystem-backed skill registry.
 
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use claw_interface::{ClawFs, FsError};
+use claw_interface::{ClawFile, ClawFs, FsError};
 
-use super::skill::{front_matter_sections, parse_front_matter, Skill, SkillError, SkillId};
+use super::skill::{
+    front_matter_sections, parse_front_matter, Skill, SkillError, SkillId, SkillManageMode,
+};
 use super::skill_set::SkillSet;
 
 pub type SkillRegistryVersion = u32;
 
-const METADATA_PREFIX_BYTES: u64 = 2048;
+/// Maximum source document and rendered output size, in bytes.
+pub const MAX_SKILL_BYTES: usize = 64 * 1024;
+const MAX_SKILLS: usize = 64;
+const MAX_SKILL_ID_BYTES: usize = 63;
+const MAX_SKILL_ROOT_BYTES: usize = 191;
+// Bounds field names, arrays and punctuation in both catalog representations.
+const CATALOG_ENTRY_OVERHEAD_BYTES: usize = 512;
+const DOCUMENT_OPEN_PREFIX: &str = "<skill_content name=\"";
+const DOCUMENT_OPEN_SUFFIX: &str = "\">\n";
+const DOCUMENT_CLOSE: &str = "\n</skill_content>";
+
+/// A skill id is one portable directory component, never a path.
+pub fn is_valid_skill_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_SKILL_ID_BYTES
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+}
 const CUR_SKILL_DIR_PLACEHOLDER: &str = "{CUR_SKILL_DIR}";
 
 /// Immutable point-in-time catalog view.
@@ -71,6 +91,17 @@ pub trait SkillRegistry: Send + Sync + 'static {
 
     /// Render one activated skill document into `out`.
     fn load_document_into(&self, id: &SkillId, out: &mut String) -> Result<(), SkillError>;
+
+    /// Validate an already staged writable package and refresh the shared catalog.
+    fn publish(&self, id: &SkillId) -> Result<(), SkillError> {
+        Err(SkillError::Readonly(id.clone()))
+    }
+
+    /// Remove a writable package and refresh the catalog, including SYSTEM fallback.
+    /// Errors may follow partial removal; the caller must not replay automatically.
+    fn remove(&self, id: &SkillId) -> Result<(), SkillError> {
+        Err(SkillError::Readonly(id.clone()))
+    }
 }
 
 struct ErasedSkillRegistry<R: SkillRegistry + ?Sized>(Arc<R>);
@@ -90,6 +121,13 @@ impl<R: SkillRegistry + ?Sized> SkillRegistry for ErasedSkillRegistry<R> {
 
     fn load_document_into(&self, id: &SkillId, out: &mut String) -> Result<(), SkillError> {
         self.0.load_document_into(id, out)
+    }
+
+    fn publish(&self, id: &SkillId) -> Result<(), SkillError> {
+        self.0.publish(id)
+    }
+    fn remove(&self, id: &SkillId) -> Result<(), SkillError> {
+        self.0.remove(id)
     }
 }
 
@@ -117,7 +155,9 @@ impl SkillRegistry for EmptySkillRegistry {
 
 /// Filesystem-backed registry over one or more priority-ordered skill roots.
 pub struct FsSkillRegistry<F: ClawFs> {
-    filesystem: Arc<F>,
+    pub(crate) filesystem: Arc<F>,
+    pub(crate) writable_root: Option<String>,
+    mutation: Mutex<()>,
     roots: Vec<String>,
     snapshot: RwLock<Arc<CatalogSnapshot>>,
     next_version: AtomicU32,
@@ -128,17 +168,32 @@ impl<F: ClawFs> FsSkillRegistry<F> {
     pub fn new(filesystem: Arc<F>) -> Self {
         Self {
             filesystem,
+            writable_root: None,
+            mutation: Mutex::new(()),
             roots: Vec::new(),
             snapshot: RwLock::new(Arc::new(CatalogSnapshot::empty())),
             next_version: AtomicU32::new(1),
         }
     }
 
+    /// Set the only writable root before adding discovery roots. With this policy,
+    /// root ownership overrides front-matter manage_mode (DATA before SYSTEM).
+    pub fn with_writable_root(mut self, root: impl Into<String>) -> Self {
+        self.writable_root = Some(root.into());
+        self
+    }
+
     /// Append one skills root, rescan, and return the registry builder.
     ///
     /// Add roots in priority order, e.g. DATA before SYSTEM.
     pub fn set_root(mut self, root: impl Into<String>) -> Result<Self, SkillError> {
-        self.roots.push(root.into());
+        let root = root.into();
+        if root.is_empty() || root.len() > MAX_SKILL_ROOT_BYTES {
+            return Err(SkillError::TooLarge);
+        }
+        if !self.roots.contains(&root) {
+            self.roots.push(root);
+        }
         let snapshot = self.scan_catalog_next_version()?;
         *self.write_snapshot() = Arc::new(snapshot);
         Ok(self)
@@ -158,6 +213,15 @@ impl<F: ClawFs> FsSkillRegistry<F> {
     }
 
     pub(crate) fn reload(&self) -> Result<(), SkillError> {
+        let _guard = self.lock_mutation()?;
+        self.reload_unlocked()
+    }
+
+    pub(crate) fn lock_mutation(&self) -> Result<MutexGuard<'_, ()>, SkillError> {
+        self.mutation.try_lock().map_err(|_| SkillError::Busy)
+    }
+
+    pub(crate) fn reload_unlocked(&self) -> Result<(), SkillError> {
         let snapshot = self.scan_catalog_next_version()?;
         *self.write_snapshot() = Arc::new(snapshot);
         Ok(())
@@ -168,28 +232,39 @@ impl<F: ClawFs> FsSkillRegistry<F> {
         id: &SkillId,
         out: &mut String,
     ) -> Result<(), SkillError> {
+        let _guard = self.lock_mutation()?;
         let snapshot = self.catalog();
         let skill = snapshot
             .get(id)
             .ok_or_else(|| SkillError::NotFound(id.clone()))?;
         let skill_dir = skill_directory_path(&skill.root, id.as_str());
         let path = format!("{skill_dir}/SKILL.md");
-        let bytes = self
-            .read_skill_document(&path)
-            .map_err(|error| SkillError::ReadFailed(id.clone(), error))?;
-        let text = String::from_utf8(bytes).map_err(|_| SkillError::InvalidUtf8(id.clone()))?;
+        let text = read_head(self.filesystem.as_ref(), id, &path)?;
         let (_, body) = front_matter_sections(id, &text)?;
+        let body = body.trim();
+        // Check the expanded size before allocating or mutating the caller's buffer.
+        let count = body.matches(CUR_SKILL_DIR_PLACEHOLDER).count();
+        let expanded = body.len() - count * CUR_SKILL_DIR_PLACEHOLDER.len()
+            + count * skill_dir.len()
+            + id.as_str().len()
+            + DOCUMENT_OPEN_PREFIX.len()
+            + DOCUMENT_OPEN_SUFFIX.len()
+            + DOCUMENT_CLOSE.len();
+        if out.len().saturating_add(expanded) > MAX_SKILL_BYTES {
+            return Err(SkillError::TooLarge);
+        }
         append_wrapped_document(id, body, &skill_dir, out);
         Ok(())
     }
 
     fn scan_catalog_next_version(&self) -> Result<CatalogSnapshot, SkillError> {
         let version = self.next_version.fetch_add(1, Ordering::Relaxed);
-        scan_catalog(self.filesystem.as_ref(), &self.roots, version)
-    }
-
-    fn read_skill_document(&self, path: &str) -> Result<Vec<u8>, FsError> {
-        self.filesystem.read(path)
+        scan_catalog(
+            self.filesystem.as_ref(),
+            &self.roots,
+            self.writable_root.as_deref(),
+            version,
+        )
     }
 
     fn read_snapshot(&self) -> RwLockReadGuard<'_, Arc<CatalogSnapshot>> {
@@ -219,14 +294,23 @@ impl<F: ClawFs + 'static> SkillRegistry for FsSkillRegistry<F> {
     fn load_document_into(&self, id: &SkillId, out: &mut String) -> Result<(), SkillError> {
         FsSkillRegistry::load_document_into(self, id, out)
     }
+
+    fn publish(&self, id: &SkillId) -> Result<(), SkillError> {
+        self.publish_package(id)
+    }
+    fn remove(&self, id: &SkillId) -> Result<(), SkillError> {
+        self.remove_package(id)
+    }
 }
 
 fn scan_catalog<F: ClawFs>(
     filesystem: &F,
     roots: &[String],
+    writable_root: Option<&str>,
     version: SkillRegistryVersion,
 ) -> Result<CatalogSnapshot, SkillError> {
     let mut skills = Vec::new();
+    let mut catalog_bytes = 0usize;
     for root in roots {
         let names = match filesystem.list_dir(root) {
             Ok(names) => names,
@@ -234,6 +318,9 @@ fn scan_catalog<F: ClawFs>(
             Err(error) => return Err(SkillError::ScanFailed(root.clone(), error)),
         };
         for name in names {
+            if name.starts_with('.') {
+                continue;
+            }
             let id = SkillId::new(name);
             if skills.iter().any(|skill: &Skill| skill.id() == &id) {
                 continue;
@@ -242,8 +329,51 @@ fn scan_catalog<F: ClawFs>(
             if !filesystem.exists(&path) {
                 continue;
             }
+            if !is_valid_skill_id(id.as_str()) {
+                return Err(SkillError::InvalidId(id));
+            }
             let head = read_head(filesystem, &id, &path)?;
-            skills.push(parse_front_matter(id, root, &head)?);
+            let mut skill = parse_front_matter(id, root, &head)?;
+            if let Some(writable) = writable_root {
+                skill.set_manage_mode(if root == writable {
+                    SkillManageMode::Runtime
+                } else {
+                    SkillManageMode::Readonly
+                });
+            }
+            // Bound aggregate metadata as well as the number of entries. Include
+            // JSON escaping and field/array punctuation before retaining strings.
+            let metadata = skill.metadata();
+            let fields = [
+                skill.id().as_str(),
+                skill.name(),
+                skill.description(),
+                skill.file(),
+                skill.author().unwrap_or(""),
+            ];
+            let bytes = fields
+                .into_iter()
+                .chain(metadata.category().iter().map(String::as_str))
+                .chain(metadata.peripherals().iter().map(String::as_str))
+                .chain(metadata.tags().iter().map(String::as_str))
+                .map(|text| {
+                    3 + text
+                        .chars()
+                        .map(|c| match c {
+                            c if c.is_control() => 6,
+                            '"' | '\\' => 2,
+                            _ => c.len_utf8(),
+                        })
+                        .sum::<usize>()
+                })
+                .sum::<usize>();
+            catalog_bytes = catalog_bytes
+                .saturating_add(bytes)
+                .saturating_add(CATALOG_ENTRY_OVERHEAD_BYTES);
+            if skills.len() >= MAX_SKILLS || catalog_bytes > MAX_SKILL_BYTES {
+                return Err(SkillError::TooLarge);
+            }
+            skills.push(skill);
         }
     }
     skills.sort_by(|left, right| left.id().cmp(right.id()));
@@ -262,11 +392,11 @@ fn skill_directory_path(root: &str, id: &str) -> String {
 }
 
 fn append_wrapped_document(id: &SkillId, body: &str, skill_dir: &str, out: &mut String) {
-    out.push_str("<skill_content name=\"");
+    out.push_str(DOCUMENT_OPEN_PREFIX);
     append_xml_attribute_escaped(id.as_str(), out);
-    out.push_str("\">\n");
+    out.push_str(DOCUMENT_OPEN_SUFFIX);
     append_with_cur_skill_dir_expanded(body.trim(), skill_dir, out);
-    out.push_str("\n</skill_content>");
+    out.push_str(DOCUMENT_CLOSE);
 }
 
 fn append_with_cur_skill_dir_expanded(body: &str, skill_dir: &str, out: &mut String) {
@@ -295,8 +425,11 @@ fn append_xml_attribute_escaped(text: &str, out: &mut String) {
 
 fn read_head<F: ClawFs>(filesystem: &F, id: &SkillId, path: &str) -> Result<String, SkillError> {
     let read_failed = |error| SkillError::ReadFailed(id.clone(), error);
-    let size = filesystem.len(path).map_err(read_failed)?;
-    let take = size.min(METADATA_PREFIX_BYTES) as usize;
-    let bytes = filesystem.read_at(path, 0, take).map_err(read_failed)?;
+    let mut file = filesystem.open(path).map_err(read_failed)?;
+    let size = file.size().map_err(read_failed)?;
+    if size > MAX_SKILL_BYTES as u64 {
+        return Err(SkillError::TooLarge);
+    }
+    let bytes = file.read_exact_at(0, size as usize).map_err(read_failed)?;
     String::from_utf8(bytes).map_err(|_| SkillError::InvalidUtf8(id.clone()))
 }

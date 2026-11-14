@@ -9,9 +9,6 @@ use claw_persistence::SharedPersistence;
 use claw_skill::SkillRegistry;
 use claw_tool::ToolRegistry;
 
-#[cfg(all(feature = "use_legacy_skill", target_os = "espidf"))]
-use claw_c_legacy_skill::LegacySkillRegistry;
-#[cfg(not(all(feature = "use_legacy_skill", target_os = "espidf")))]
 use claw_skill::{FsSkillRegistry, SkillError};
 
 use super::error::AgentManagerError;
@@ -39,6 +36,7 @@ impl<
         persistence: SharedPersistence<Filesystem>,
         memory_directory: String,
         skill_roots: Vec<String>,
+        writable_skill_root: Option<String>,
         api_manager: SharedApiManager,
     ) -> Result<Self, AgentManagerError> {
         let span = tracing::info_span!("agent.manager");
@@ -64,14 +62,8 @@ impl<
         };
 
         let profile_store = ProfileStore::new(Arc::clone(&filesystem), &layout.profile_dir);
-        #[cfg(all(feature = "use_legacy_skill", target_os = "espidf"))]
-        let skill_registry: Arc<dyn SkillRegistry> = {
-            drop(skill_roots);
-            Arc::new(LegacySkillRegistry::attach()?)
-        };
-        #[cfg(not(all(feature = "use_legacy_skill", target_os = "espidf")))]
         let skill_registry: Arc<dyn SkillRegistry> =
-            build_fs_skill_registry(Arc::clone(&filesystem), skill_roots)?;
+            build_fs_skill_registry(Arc::clone(&filesystem), skill_roots, writable_skill_root)?;
 
         let manager = Self {
             filesystem,
@@ -94,20 +86,18 @@ impl<
 ///
 /// A missing root is skipped so the agent still starts; a real scan failure
 /// (e.g. a malformed `SKILL.md`) aborts construction.
-#[cfg(not(all(feature = "use_legacy_skill", target_os = "espidf")))]
 fn build_fs_skill_registry<F: ClawFs + 'static>(
     filesystem: Arc<F>,
     skill_roots: Vec<String>,
+    writable_skill_root: Option<String>,
 ) -> Result<Arc<FsSkillRegistry<F>>, SkillError> {
     let span = tracing::info_span!("skill.catalog");
     let _enter = span.enter();
     let mut registry = FsSkillRegistry::new(Arc::clone(&filesystem));
+    if let Some(root) = writable_skill_root {
+        registry = registry.with_writable_root(root);
+    }
     for root in skill_roots {
-        if !filesystem.exists(root.as_str()) {
-            log::warn!("skill catalog root is missing: {root}");
-            tracing::warn!(name: "root_missing", "");
-            continue;
-        }
         match registry.set_root(root) {
             Ok(next) => registry = next,
             Err(error) => {

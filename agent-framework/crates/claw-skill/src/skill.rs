@@ -165,6 +165,10 @@ impl Skill {
         &self.file
     }
 
+    pub(crate) fn set_manage_mode(&mut self, mode: SkillManageMode) {
+        self.metadata.manage_mode = mode;
+    }
+
     /// Parsed front-matter metadata.
     pub fn metadata(&self) -> &SkillFrontmatterMetadata {
         &self.metadata
@@ -196,6 +200,21 @@ impl SkillDocument {
 /// Failure reading, parsing, or resolving a skill.
 #[derive(Clone, Debug, PartialEq, Eq, Error)]
 pub enum SkillError {
+    /// Package ids are single ASCII path components of at most 63 bytes.
+    #[error("invalid skill id: {0}")]
+    InvalidId(SkillId),
+    /// Only the configured writable root supports package changes.
+    #[error("skill is read-only: {0}")]
+    Readonly(SkillId),
+    /// Another catalog or package update is in progress.
+    #[error("skill registry is busy")]
+    Busy,
+    /// A document, expanded result, or catalog exceeds its bounded contract.
+    #[error("skill size limit exceeded")]
+    TooLarge,
+    /// Removing a package failed, possibly after partial filesystem changes.
+    #[error("failed to remove skill '{0}': {1}")]
+    RemoveFailed(SkillId, FsError),
     /// No skill with the given id is registered.
     #[error("skill not found: {0}")]
     NotFound(SkillId),
@@ -241,12 +260,21 @@ struct RawFrontMatter {
 #[derive(Default, Deserialize)]
 struct RawMetadata {
     manage_mode: Option<String>,
+    #[serde(default, deserialize_with = "legacy_field_present")]
+    cap_groups: bool,
     #[serde(default)]
     category: Vec<String>,
     #[serde(default)]
     peripherals: Vec<String>,
     #[serde(default)]
     tags: Vec<String>,
+}
+
+fn legacy_field_present<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<bool, D::Error> {
+    let _ = serde_json::Value::deserialize(deserializer)?;
+    Ok(true)
 }
 
 pub(crate) fn parse_front_matter(id: SkillId, root: &str, head: &str) -> Result<Skill, SkillError> {
@@ -262,9 +290,7 @@ pub(crate) fn parse_front_matter(id: SkillId, root: &str, head: &str) -> Result<
         ));
     }
     let description = required_string(&id, "description", front_matter.description)?;
-    let raw_metadata = front_matter
-        .metadata
-        .ok_or_else(|| SkillError::InvalidFrontmatter(id.clone(), "missing metadata".into()))?;
+    let raw_metadata = front_matter.metadata.unwrap_or_default();
     let metadata = parse_metadata(&id, raw_metadata)?;
     let file = format!("{}/SKILL.md", id.as_str());
 
@@ -319,7 +345,13 @@ fn required_string(
 }
 
 fn parse_metadata(id: &SkillId, raw: RawMetadata) -> Result<SkillFrontmatterMetadata, SkillError> {
-    let manage_mode = required_string(id, "metadata.manage_mode", raw.manage_mode)?;
+    if raw.cap_groups {
+        return Err(SkillError::InvalidFrontmatter(
+            id.clone(),
+            "legacy cap_groups requires offline migration".into(),
+        ));
+    }
+    let manage_mode = raw.manage_mode.unwrap_or_else(|| "readonly".into());
     let manage_mode = SkillManageMode::try_from(manage_mode.as_str()).map_err(|_| {
         SkillError::InvalidFrontmatter(
             id.clone(),

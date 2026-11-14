@@ -69,6 +69,7 @@ impl From<AgentManagerError> for AgentRuntimeBuildError {
 /// Cloning is intentionally not provided: the handle owns the worker's lifetime
 /// and joins it on drop. Wrap it in an `Arc` to share.
 pub struct AgentRuntime {
+    skill_registry: Arc<dyn claw_skill::SkillRegistry>,
     commands: Sender<RuntimeCommand>,
     worker: Mutex<Option<WorkerHandle>>,
     /// Shared with the worker: turns read the per-purpose config from it at
@@ -77,6 +78,11 @@ pub struct AgentRuntime {
 }
 
 impl AgentRuntime {
+    /// The same catalog and package service used by every agent in this runtime.
+    pub fn skill_registry(&self) -> Arc<dyn claw_skill::SkillRegistry> {
+        Arc::clone(&self.skill_registry)
+    }
+
     /// Start the runtime worker and restore persistent runtime metadata.
     ///
     /// # Errors
@@ -89,6 +95,7 @@ impl AgentRuntime {
         persistence: SharedPersistence<Filesystem>,
         persistence_dir: String,
         skill_roots: Vec<String>,
+        writable_skill_root: Option<String>,
     ) -> Result<Self, AgentRuntimeBuildError>
     where
         Filesystem: ClawFs + 'static,
@@ -115,6 +122,7 @@ impl AgentRuntime {
                     persistence,
                     persistence_dir,
                     skill_roots,
+                    writable_skill_root,
                     command_rx,
                     init_result_tx,
                     worker_api_manager,
@@ -123,7 +131,8 @@ impl AgentRuntime {
         )?;
 
         match ready_rx.recv() {
-            Ok(Ok(())) => Ok(Self {
+            Ok(Ok(skill_registry)) => Ok(Self {
+                skill_registry,
                 commands,
                 worker: Mutex::new(Some(worker)),
                 api_manager,

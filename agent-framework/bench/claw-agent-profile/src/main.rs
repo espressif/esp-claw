@@ -115,6 +115,7 @@ fn profile_agent_init(output_file: &Path) -> Result<AllocationStats, claw_agent:
         MemFs::new(),
         AgentPersistenceConfig {
             persistence_root: "/profile/agent-init".to_owned(),
+            writable_skill_root: None,
             skill_roots: Vec::new(),
         },
     )?;

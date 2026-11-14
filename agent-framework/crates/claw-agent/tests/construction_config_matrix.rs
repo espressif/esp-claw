@@ -262,6 +262,7 @@ fn assert_construction_case<System: ConstructionSystem>(
 fn mem_persistence(root: &str, mode: &str) -> AgentPersistenceConfig {
     AgentPersistenceConfig {
         persistence_root: root.to_string(),
+        writable_skill_root: None,
         skill_roots: skill_roots_for_mode(root, mode),
     }
 }
@@ -277,6 +278,7 @@ fn disk_persistence(root: &str, temp: &TempDir, mode: &str) -> AgentPersistenceC
     };
     AgentPersistenceConfig {
         persistence_root: root.to_string(),
+        writable_skill_root: None,
         skill_roots,
     }
 }

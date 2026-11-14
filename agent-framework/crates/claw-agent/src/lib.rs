@@ -49,6 +49,8 @@ pub struct AgentPersistenceConfig {
     /// Skill roots in priority order (e.g. DATA before SYSTEM). Empty means no
     /// filesystem skills are loaded.
     pub skill_roots: Vec<String>,
+    /// The sole writable skills root. None disables package mutation.
+    pub writable_skill_root: Option<String>,
 }
 
 /// What can go wrong while building or driving an [`AgentSystem`].
@@ -167,6 +169,7 @@ where
             shared_persistence,
             persistence.persistence_root,
             persistence.skill_roots,
+            persistence.writable_skill_root,
         )?;
 
         Ok(Self {
@@ -224,6 +227,11 @@ where
     /// the runtime is stopped.
     pub fn open_session(&self, session: SessionId) -> AgentResult<(SessionControl, SessionStream)> {
         Ok(self.runtime.open_session(session)?)
+    }
+
+    /// Shared skill catalog, document loader, and writable package service.
+    pub fn skill_registry(&self) -> Arc<dyn claw_skill::SkillRegistry> {
+        self.runtime.skill_registry()
     }
 
     /// Register an LLM API config for a purpose (root/subagent/memory/compaction).

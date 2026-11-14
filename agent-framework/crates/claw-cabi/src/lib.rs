@@ -27,3 +27,10 @@ pub use runtime::{
 
 #[cfg(not(target_os = "espidf"))]
 mod host_stub {}
+
+#[cfg(any(target_os = "espidf", test))]
+mod skill_output;
+#[cfg(target_os = "espidf")]
+mod skills;
+#[cfg(target_os = "espidf")]
+pub use skills::*;

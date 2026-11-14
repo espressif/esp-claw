@@ -46,6 +46,7 @@ fn skill_tools_csv_matrix_scans_roots_reloads_and_activates_documents() {
             DiskFs::absolute(),
             AgentPersistenceConfig {
                 persistence_root,
+                writable_skill_root: None,
                 skill_roots: vec![data_root.clone(), system_root.clone(), runtime_root.clone()],
             },
         )

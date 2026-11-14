@@ -254,6 +254,7 @@ dependencies = [
  "claw-interface",
  "claw-log",
  "claw-persistence",
+ "claw-skill",
  "claw-tool",
  "futures-lite 2.6.1",
  "serde_json",
@@ -305,15 +306,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "claw-c-legacy-skill"
-version = "0.1.0"
-dependencies = [
- "claw-skill",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "claw-cabi"
 version = "0.1.0"
 dependencies = [
@@ -321,6 +313,7 @@ dependencies = [
  "claw-api",
  "claw-interface",
  "claw-log",
+ "claw-skill",
  "claw-sys",
  "claw-tool",
  "futures-channel",
@@ -374,7 +367,6 @@ dependencies = [
  "async-channel",
  "async-stream",
  "claw-api",
- "claw-c-legacy-skill",
  "claw-context",
  "claw-interface",
  "claw-memory",

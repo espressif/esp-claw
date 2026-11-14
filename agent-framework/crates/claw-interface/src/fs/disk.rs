@@ -159,6 +159,14 @@ impl ClawFs for DiskFs {
         }
     }
 
+    fn remove_dir_all(&self, path: &str) -> Result<(), FsError> {
+        match std::fs::remove_dir_all(self.resolve(path)) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(FsError::from(error)),
+        }
+    }
+
     fn list_dir(&self, path: &str) -> Result<Vec<String>, FsError> {
         let entries = std::fs::read_dir(self.resolve(path)).map_err(map_io)?;
         let mut names = Vec::new();

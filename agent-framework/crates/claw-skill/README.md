@@ -25,17 +25,17 @@ The front-matter is JSON fenced by `---`:
 Use the appropriate Lua module to control the light ...
 ```
 
-Required top-level fields: `name`, `description`, and `metadata`. `author` is
-optional. `metadata.manage_mode` accepts `readonly`, `web`, or `runtime`; device
-runtime normalizes `web` to `readonly`. `metadata.category`,
+Required top-level fields: `name` and `description`. `author` and `metadata` are
+optional. Legacy `metadata.cap_groups` is rejected (including null). `metadata.manage_mode` accepts `readonly`, `web`, or `runtime`; device
+runtime derives package ownership from its explicitly configured writable root. `metadata.category`,
 `metadata.peripherals`, and `metadata.tags` are parsed and retained.
 
 ## API Shape
 
 | Type | Role |
 |------|------|
-| `FsSkillRegistry` | FS-backed catalog source. Build with `FsSkillRegistry::<F>::new().set_root(data)?.set_root(system)?`; roots are priority ordered. |
-| `SkillRegistry` | Minimal resolver-facing trait whose public operation is `skill_set()`. |
+| `FsSkillRegistry` | FS-backed catalog source. Build with `FsSkillRegistry::<F>::new(fs).with_writable_root(data).set_root(data)?.set_root(system)?`; roots are priority ordered. |
+| `SkillRegistry` | Shared discovery, document loading and package publication/removal. |
 | `CatalogSnapshot` | Immutable versioned catalog with `Arc<[Skill]>`. Internal registry scans swap in a new snapshot. |
 | `Skill` | One catalog row: id/name/description/author/metadata/document file. |
 | `SkillSet` | Per-agent cache and tool surface: `catalog_context()`, `list_skill()`, `activate_skill()`, `reload()`. |
@@ -86,3 +86,22 @@ body as:
   mutex, so both paths use the same buffers.
 - `reload()` re-scans the registry roots after external filesystem changes; a
   failed reload leaves the previous snapshot in place.
+
+## Firmware ownership
+
+AgentSystem exposes the same `Arc<dyn SkillRegistry>` used by all Agent projections.
+The C ABI and Lua `skill` module borrow that service; no C registry or legacy adapter
+is involved. Successful `publish/remove` refreshes the shared snapshot immediately.
+Use `reload` after changes made outside these APIs. Only the explicitly configured
+DATA root is writable; SYSTEM fallback remains available after deleting an override.
+
+Documents and expanded output are bounded to 64 KiB. Catalogs allow at most 64 entries
+and bounded aggregate escaped metadata. Oversized inputs fail explicitly; a failed
+scan preserves the last snapshot. Mutations serialize with document reads and return
+Busy when another operation is active. Deletion can fail after partial changes;
+the registry attempts one refresh and callers must not automatically replay it.
+
+The ESP-IDF filesystem removes directory trees with a heap-backed traversal
+limited to 32 directory levels, avoiding recursive task-stack growth and POSIX
+functions unavailable in the FATFS/SD VFS. Exceeding this limit is a removal
+failure and can follow partial deletion.

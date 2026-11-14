@@ -74,6 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         MemFs::new(),
         AgentPersistenceConfig {
             persistence_root: "/profile/agent-init-stack".to_owned(),
+            writable_skill_root: None,
             skill_roots: Vec::new(),
         },
     )?;

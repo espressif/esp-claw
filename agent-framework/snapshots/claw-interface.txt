@@ -45,6 +45,7 @@ pub fn claw_interface::MemFs::open_append(&self, &str) -> core::result::Result<S
 pub fn claw_interface::MemFs::read(&self, &str) -> core::result::Result<alloc::vec::Vec<u8>, claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::read_at(&self, &str, u64, usize) -> core::result::Result<alloc::vec::Vec<u8>, claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::remove(&self, &str) -> core::result::Result<(), claw_interface::fs::FsError>
+pub fn claw_interface::MemFs::remove_dir_all(&self, &str) -> core::result::Result<(), claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::rename(&self, &str, &str) -> core::result::Result<(), claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::write_atomic(&self, &str, &[u8]) -> core::result::Result<(), claw_interface::fs::FsError>
 impl core::default::Default for claw_interface::MemFs
@@ -72,6 +73,7 @@ pub fn claw_interface::fs::ClawFs::open_append(&self, &str) -> core::result::Res
 pub fn claw_interface::fs::ClawFs::read(&self, &str) -> core::result::Result<alloc::vec::Vec<u8>, claw_interface::fs::FsError>
 pub fn claw_interface::fs::ClawFs::read_at(&self, &str, u64, usize) -> core::result::Result<alloc::vec::Vec<u8>, claw_interface::fs::FsError>
 pub fn claw_interface::fs::ClawFs::remove(&self, &str) -> core::result::Result<(), claw_interface::fs::FsError>
+pub fn claw_interface::fs::ClawFs::remove_dir_all(&self, &str) -> core::result::Result<(), claw_interface::fs::FsError>
 pub fn claw_interface::fs::ClawFs::rename(&self, &str, &str) -> core::result::Result<(), claw_interface::fs::FsError>
 pub fn claw_interface::fs::ClawFs::write_atomic(&self, &str, &[u8]) -> core::result::Result<(), claw_interface::fs::FsError>
 impl claw_interface::fs::ClawFs for claw_interface::MemFs
@@ -87,6 +89,7 @@ pub fn claw_interface::MemFs::open_append(&self, &str) -> core::result::Result<S
 pub fn claw_interface::MemFs::read(&self, &str) -> core::result::Result<alloc::vec::Vec<u8>, claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::read_at(&self, &str, u64, usize) -> core::result::Result<alloc::vec::Vec<u8>, claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::remove(&self, &str) -> core::result::Result<(), claw_interface::fs::FsError>
+pub fn claw_interface::MemFs::remove_dir_all(&self, &str) -> core::result::Result<(), claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::rename(&self, &str, &str) -> core::result::Result<(), claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::write_atomic(&self, &str, &[u8]) -> core::result::Result<(), claw_interface::fs::FsError>
 pub mod claw_interface::http
@@ -315,6 +318,7 @@ pub fn claw_interface::MemFs::open_append(&self, &str) -> core::result::Result<S
 pub fn claw_interface::MemFs::read(&self, &str) -> core::result::Result<alloc::vec::Vec<u8>, claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::read_at(&self, &str, u64, usize) -> core::result::Result<alloc::vec::Vec<u8>, claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::remove(&self, &str) -> core::result::Result<(), claw_interface::fs::FsError>
+pub fn claw_interface::MemFs::remove_dir_all(&self, &str) -> core::result::Result<(), claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::rename(&self, &str, &str) -> core::result::Result<(), claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::write_atomic(&self, &str, &[u8]) -> core::result::Result<(), claw_interface::fs::FsError>
 impl core::default::Default for claw_interface::MemFs
@@ -348,6 +352,7 @@ pub fn claw_interface::ClawFs::open_append(&self, &str) -> core::result::Result<
 pub fn claw_interface::ClawFs::read(&self, &str) -> core::result::Result<alloc::vec::Vec<u8>, claw_interface::fs::FsError>
 pub fn claw_interface::ClawFs::read_at(&self, &str, u64, usize) -> core::result::Result<alloc::vec::Vec<u8>, claw_interface::fs::FsError>
 pub fn claw_interface::ClawFs::remove(&self, &str) -> core::result::Result<(), claw_interface::fs::FsError>
+pub fn claw_interface::ClawFs::remove_dir_all(&self, &str) -> core::result::Result<(), claw_interface::fs::FsError>
 pub fn claw_interface::ClawFs::rename(&self, &str, &str) -> core::result::Result<(), claw_interface::fs::FsError>
 pub fn claw_interface::ClawFs::write_atomic(&self, &str, &[u8]) -> core::result::Result<(), claw_interface::fs::FsError>
 impl claw_interface::fs::ClawFs for claw_interface::MemFs
@@ -363,6 +368,7 @@ pub fn claw_interface::MemFs::open_append(&self, &str) -> core::result::Result<S
 pub fn claw_interface::MemFs::read(&self, &str) -> core::result::Result<alloc::vec::Vec<u8>, claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::read_at(&self, &str, u64, usize) -> core::result::Result<alloc::vec::Vec<u8>, claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::remove(&self, &str) -> core::result::Result<(), claw_interface::fs::FsError>
+pub fn claw_interface::MemFs::remove_dir_all(&self, &str) -> core::result::Result<(), claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::rename(&self, &str, &str) -> core::result::Result<(), claw_interface::fs::FsError>
 pub fn claw_interface::MemFs::write_atomic(&self, &str, &[u8]) -> core::result::Result<(), claw_interface::fs::FsError>
 pub trait claw_interface::ClawHttp

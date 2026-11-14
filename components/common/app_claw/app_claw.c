@@ -35,7 +35,6 @@
 #include "claw_im_session.h"
 #include "claw_im_catalog.h"
 #include "claw_paths.h"
-#include "claw_skill.h"
 #if CONFIG_APP_CLAW_EVENT_ROUTER
 #include "app_event_router.h"
 #include "claw_event_router.h"
@@ -530,9 +529,6 @@ static esp_err_t build_storage_paths(app_claw_storage_paths_t *paths)
                         TAG, "data home unavailable");
     ESP_RETURN_ON_ERROR(claw_paths_join(CLAW_PATH_DATA, "agent", paths->agent_root_dir, sizeof(paths->agent_root_dir)),
                         TAG, "agent root path too long");
-    ESP_RETURN_ON_ERROR(claw_paths_join(CLAW_PATH_DATA, "agent/skill_state", paths->skill_state_root_dir,
-                                        sizeof(paths->skill_state_root_dir)),
-                        TAG, "skill state root path too long");
     ESP_RETURN_ON_ERROR(
         claw_paths_join(CLAW_PATH_DATA, "skills", paths->skills_root_dir, sizeof(paths->skills_root_dir)), TAG,
         "skills root path too long");
@@ -627,8 +623,6 @@ static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_r
     ESP_RETURN_ON_ERROR(build_storage_paths(paths), TAG, "Failed to resolve storage paths");
     ESP_RETURN_ON_ERROR(app_claw_ensure_directory(paths->agent_root_dir), TAG, "Failed to create agent root");
     ESP_RETURN_ON_ERROR(app_claw_ensure_directory(paths->skills_root_dir), TAG, "Failed to create skills root");
-    ESP_RETURN_ON_ERROR(app_claw_ensure_directory(paths->skill_state_root_dir), TAG,
-                        "Failed to create skill state root");
 
     ESP_RETURN_ON_FALSE(registry != NULL, ESP_ERR_INVALID_ARG, TAG, "hardware registry is required");
 #if CONFIG_APP_CLAW_LUA_RUNTIME
@@ -700,15 +694,6 @@ static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_r
     ESP_RETURN_ON_ERROR(app_lua_runtime_prepare(config, paths), TAG, "Failed to register Lua modules");
     ESP_RETURN_ON_ERROR(claw_lua_runtime_start(app_lua_runtime_get()), TAG, "Failed to start Lua runtime");
 
-    ESP_RETURN_ON_ERROR(claw_skill_init(&(claw_skill_config_t){
-                            .session_state_root_dir = paths->skill_state_root_dir,
-                            .max_file_bytes = 64 * 1024,
-                        }),
-                        TAG, "Failed to initialize C skill registry");
-    ESP_RETURN_ON_ERROR(claw_skill_add_directory(paths->skills_root_dir), TAG, "Failed to register writable skills");
-    ESP_RETURN_ON_ERROR(claw_skill_add_directory(paths->system_skills_root_dir), TAG,
-                        "Failed to register system skills");
-    ESP_RETURN_ON_ERROR(claw_skill_reload_registry(), TAG, "Failed to load C skill registry");
 #if CONFIG_APP_CLAW_LUA_RUNTIME
     ESP_RETURN_ON_ERROR(init_apps(paths), TAG, "Failed to init Apps");
 #endif
@@ -852,7 +837,6 @@ static esp_err_t app_claw_drain_locked(app_claw_state_t *app, int64_t deadline)
         app->time_sync = NULL;
     }
 #endif
-    claw_skill_deinit();
     app_registry_deinit();
     if (app->audio_owned) {
         ESP_RETURN_ON_ERROR(audio_hub_stop(), TAG, "Stop application audio hub");

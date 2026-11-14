@@ -5,12 +5,14 @@
 //! activates one `SKILL.md` document on demand. Activating a skill returns an
 //! owned [`SkillDocument`]; it does not create persistent loaded-skill state.
 
+mod package;
 mod registry;
 mod skill;
 mod skill_set;
 
 pub use registry::{
-    CatalogSnapshot, EmptySkillRegistry, FsSkillRegistry, SkillRegistry, SkillRegistryVersion,
+    is_valid_skill_id, CatalogSnapshot, EmptySkillRegistry, FsSkillRegistry, SkillRegistry,
+    SkillRegistryVersion, MAX_SKILL_BYTES,
 };
 pub use skill::{
     ParseSkillManageModeError, Skill, SkillDocument, SkillError, SkillFrontmatterMetadata, SkillId,

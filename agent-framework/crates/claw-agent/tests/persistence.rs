@@ -69,6 +69,7 @@ fn persistent_session_keeps_only_the_root_agent_on_disk() {
         DiskFs::absolute(),
         AgentPersistenceConfig {
             persistence_root: root.clone(),
+            writable_skill_root: None,
             skill_roots: Vec::new(),
         },
     )
@@ -446,6 +447,7 @@ fn build_configured_system_with_tool_groups(
         DiskFs::absolute(),
         AgentPersistenceConfig {
             persistence_root: root.to_owned(),
+            writable_skill_root: None,
             skill_roots: Vec::new(),
         },
         tool_groups,
@@ -465,6 +467,7 @@ fn build_cancelled_tool_system(
         DiskFs::absolute(),
         AgentPersistenceConfig {
             persistence_root: root.to_owned(),
+            writable_skill_root: None,
             skill_roots: Vec::new(),
         },
         tool_groups,

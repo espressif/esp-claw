@@ -16,7 +16,7 @@ Download a Skill or App by its exact `kind` and `id` from `skills-lab.esp-claw.c
 - Read the returned metadata yourself; do not ask Lua to parse JSON. Verify `kind` and `name` match the requested kind and id. Stop on missing or mismatched metadata, HTTP errors, or missing `files`.
 - Before installation, compare `metadata.peripherals` with `board_hardware_info`. If required peripherals are missing, stop unless the user explicitly approves force installation.
 - Pass the complete metadata `files` array unchanged. It includes the manifest and nested resource paths; do not use `extra_files` or reconstruct a list from prose.
-- After all downloads succeed, call `require("app").publish(id)` for an App or `require("skill").publish(id)` for a Skill. Never publish after a download failure. After publishing a Skill, call `skill_reload` to refresh the Rust Agent catalog. Only report installation complete after publication and reload succeed; otherwise report that files were downloaded but publication failed.
+- After all downloads succeed, call `require("app").publish(id)` for an App or `require("skill").publish(id)` for a Skill. Never publish after a download failure. Skill publication refreshes the shared Agent catalog. Only report installation complete after publication succeeds; otherwise report that files were downloaded but publication failed.
 
 ## Workflow
 

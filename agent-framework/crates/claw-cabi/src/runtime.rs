@@ -251,6 +251,8 @@ fn init(config: *const ClawAgentConfig) -> Result<(), CabiError> {
     }
     let persistence = AgentPersistenceConfig {
         persistence_root: persistence_dir,
+        writable_skill_root: optional_string(config.skills_root_dir)?
+            .filter(|s| !s.trim().is_empty()),
         skill_roots,
     };
 
@@ -1157,4 +1159,12 @@ impl CabiError {
             | Self::History(_) => ESP_FAIL,
         }
     }
+}
+
+/// Clone under the runtime lifecycle lock; no borrowed runtime pointer escapes.
+pub(crate) fn skill_registry() -> Result<Arc<dyn claw_skill::SkillRegistry>, EspErr> {
+    let _guard = lock_runtime();
+    runtime_mut()
+        .map(|runtime| runtime.agent.skill_registry())
+        .map_err(|e| e.esp_err())
 }

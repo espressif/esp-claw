@@ -70,13 +70,11 @@ Rust `AgentPersistenceConfig` 包含：
 | --- | --- |
 | `claw-agent/multiagent` | 编译 Session-scoped subagent graph 与 tools |
 | `claw-agent/intrusive-observability` | 转发 Context observer 支持 |
-| `claw-agent/use_legacy_skill` | 设备端复用 C Skill registry |
 | `claw-agent/cache_profile` | Provider token/cache usage diagnostics |
 | `claw-core/multiagent` | Core multiagent domain |
 | `claw-core/intrusive-observability` | Context snapshot observer |
-| `claw-core/use_legacy_skill` | 启用过渡 C Skill adapter |
 
-设备 `claw-cabi` 当前依赖 `claw-agent` 的 `multiagent` 与 `use_legacy_skill`。
+设备 `claw-cabi` 启用 `claw-agent/multiagent`，Skill 始终使用 Rust 实现。`AgentPersistenceConfig.writable_skill_root` 显式选择唯一可写的 DATA Skill 根；`skill_roots` 仍决定扫描优先级。
 
 ### C ABI 与日志
 

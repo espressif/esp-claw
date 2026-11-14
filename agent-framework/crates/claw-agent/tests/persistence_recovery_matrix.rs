@@ -86,6 +86,7 @@ fn build(root: &str) -> Result<DiskSystem, claw_agent::AgentError> {
         DiskFs::absolute(),
         AgentPersistenceConfig {
             persistence_root: root.to_owned(),
+            writable_skill_root: None,
             skill_roots: Vec::new(),
         },
     )

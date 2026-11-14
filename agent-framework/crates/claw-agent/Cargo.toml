@@ -37,8 +37,6 @@ required-features = ["cache_profile"]
 # implementation crate directly.
 multiagent = ["claw-core/multiagent"]
 intrusive-observability = ["claw-core/intrusive-observability"]
-# Select the device-only C skill registry through claw-core.
-use_legacy_skill = ["claw-core/use_legacy_skill"]
 # Provider token/cache usage diagnostics.
 cache_profile = [
     "claw-api/cache_profile",
@@ -46,6 +44,7 @@ cache_profile = [
 ]
 
 [dependencies]
+claw-skill = { path = "../claw-skill" }
 claw-core = { path = "../claw-core", default-features = false }
 claw-api = { path = "../claw-api" }
 claw-persistence = { path = "../claw-persistence" }
