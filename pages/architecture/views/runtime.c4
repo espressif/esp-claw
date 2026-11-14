@@ -14,6 +14,7 @@ views {
     include lua_modules.router.service with { navigateTo automation }
     include rust.core with { navigateTo message_flow }
     include http with { navigateTo web_im }
-    autoLayout TopBottom
+    style * { size small }
+    autoLayout LeftRight 80 50
   }
 }

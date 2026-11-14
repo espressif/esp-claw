@@ -4,8 +4,9 @@
 views {
   view storage {
     title '存储分层'
-    description '蓝紫虚线为只读访问，橙色实线表示含写入的访问。SYSTEM / DATA 同名优先级由注册表处理；恢复种子只补缺。NVS 绑定与检查点、DATA 定义及临时结果各有明确归属。'
+    description '蓝紫虚线为只读访问，橙色实线表示含写入的访问。SYSTEM / DATA 同名优先级由注册表处理；恢复种子只补缺。NVS 绑定与检查点、DATA 定义及临时结果各有明确归属；临时结果受配额和有效期限制。'
     order 8
+    include esp.storage.system, esp.storage.data, esp.storage.nvs
     include esp.storage.system.*, esp.storage.data.*, esp.storage.nvs.*
     include esp.rust.skills, esp.rust.memory, esp.runtime.app_registry, esp.runtime.claw_lua_runtime
     include esp.lua_modules.im.catalog, esp.lua_modules.im.sessions, esp.lua_modules.im.gateway
@@ -35,6 +36,9 @@ views {
     style esp.storage.system { color primary }
     style esp.storage.system.* { color primary }
     style esp.storage.nvs { color gray }
-    autoLayout LeftRight
+    style * { size xs }
+    style esp.storage.data.router_rules { size medium }
+    style esp.storage.data.scheduler { size small }
+    autoLayout LeftRight 100 35
   }
 }

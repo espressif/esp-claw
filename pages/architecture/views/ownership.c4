@@ -6,11 +6,20 @@ views {
     title '组件归属'
     description '按源码职责域定位现有组件；包含关系不表示进程或实例。app_claw 装配长期服务，Lua 模块借用其句柄。构建工具与兼容覆盖在设备运行边界之外。'
     order 2
+    include esp.foundation, esp.runtime, esp.network, esp.media, esp.ui, esp.app_shell
     include esp.foundation.*, esp.runtime.*, esp.network.*, esp.media.*, esp.ui.*
     include esp.app_shell.app_claw, esp.lua_modules, esp.rust
     include build_support, build_support.*, compat, compat.*
     include esp.app_shell.app_claw with { navigateTo runtime }
+    include build_support with { navigateTo build_pipeline }
+    include compat with { navigateTo build_pipeline }
     exclude * -> *
-    autoLayout TopBottom
+    style * { size xs }
+    style esp { color muted; opacity 0%; border none }
+    rank same { esp.foundation, esp.runtime, esp.network }
+    rank same { esp.media, esp.ui, esp.app_shell }
+    rank same { esp.lua_modules, esp.rust }
+    rank same { build_support, compat }
+    autoLayout TopBottom 70 35
   }
 }

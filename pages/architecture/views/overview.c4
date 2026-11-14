@@ -4,9 +4,9 @@
 views {
   view index {
     title '系统总览'
-    description '用户通过 IM、浏览器与硬件使用 ESP-Claw。设备运行 Agent，按配置调用外部 LLM。使用设备的导航按钮进入运行时模块。'
+    description '用户通过 IM、浏览器与硬件使用 ESP-Claw；外部 MCP 客户端可调用设备服务。设备运行 Agent，按配置调用外部 LLM。使用设备的导航按钮进入运行时模块。'
     order 1
-    include user, platforms, browser, llm, hardware
+    include user, platforms, browser, llm, hardware, mcp_client
     include esp with { navigateTo runtime }
     autoLayout LeftRight
   }

@@ -3,6 +3,8 @@ title: Project structure
 description: Source ownership and runtime storage roots.
 ---
 
+import LinkToSource from '@/components/LinkToSource.astro';
+
 ```text
 application/edge_agent/                 # main firmware and boards
 agent-framework/crates/                 # Rust Agent, memory, tools, C ABI
@@ -22,6 +24,7 @@ application/edge_agent/fatfs_image/
   storage/                             # writable DATA seed
 tools/lua_migration/                    # offline conversion and validation
 docs/                                  # paired English/Chinese site
+pages/architecture/                    # LikeC4 models and local viewer
 ```
 
 SYSTEM mounts at `/system` and contains built-in libraries, generated Skill documentation, baked Apps/Skills, board data overlays, and recovery seeds. DATA is flash storage or the selected SD-card mount. Use `claw_paths` in C and `storage.get_root_dir()` in Lua.
@@ -29,3 +32,35 @@ SYSTEM mounts at `/system` and contains built-in libraries, generated Skill docu
 Writable Agent state, history, memory, user Apps/Skills/scripts, router rules, scheduler definitions, and inbox attachments belong to DATA. Result references are temporary runtime-owned files with quotas and expiry. Native configuration and runtime checkpoints also use NVS.
 
 Back up complete DATA and NVS before an upgrade. Recovery seeds fill missing files; they must not replace invalid user files. Follow [migration](./lua-migration) for the format change and [build from source](./build-from-source) for board generation and builds.
+
+## Interactive architecture diagrams (LikeC4)
+
+<LinkToSource relativePath="pages/architecture/" /> provides an independent local architecture viewer with English component names and Chinese titles and relationship labels. It requires Node.js 24 and Corepack; the project pins pnpm 11.5.0 and LikeC4 1.60.0.
+
+Run from the repository root:
+
+```bash
+cd pages/architecture
+corepack pnpm install --frozen-lockfile
+corepack pnpm dev
+```
+
+Open `http://127.0.0.1:5175` in your browser. Model edits update automatically; press `Ctrl+C` to stop the server. For remote development, forward port 5175 and also forward the HMR WebSocket port printed in the startup log for hot updates.
+
+| View | Content |
+| --- | --- |
+| System overview | User, IM, browser, MCP clients, ESP-Claw, LLM, and hardware |
+| Component ownership | Eight responsibility directories, shared components, Lua modules, and Rust ownership |
+| Runtime modules | Application assembly, borrowed handles, event bridges, and Agent calls |
+| Agent message flow | Default IM text input, Lua tool calls, and complete output |
+| Web IM flow | Direct HTTP Session submission, change notifications, and history reads |
+| Events and automation | Scheduler, time-sync callbacks, explicit events, and three Router actions |
+| Apps and Skills | Independent App registry, shared Rust Skill registry, and package storage |
+| Storage layers | SYSTEM, DATA, NVS, their readers and writers, and bounded temporary results |
+| Build and resource packaging | Board overlays, component resources, generated Skills, and separate DATA seeds |
+
+Directory groups represent source ownership, not separate processes or service instances. Solid call lines, dotted lifecycle and registration lines, and orange dashed event callbacks express different relations; they do not define CMake dependencies. `app_claw` manages persistent services and Lua bindings borrow their handles; module visibility is independent of service startup and shutdown.
+
+In the same directory, run `corepack pnpm validate` to check syntax, references, and layout, then `corepack pnpm build` to generate `dist/`. Builds use bundled Graphviz WASM, relative asset paths, and hash navigation; run `corepack pnpm preview` and open the address printed in its startup log to inspect the static output.
+
+Maintain component ownership in `model/components.c4`, and interactions, storage, and build relations in `model/runtime.c4`, `model/storage.c4`, and `model/build.c4`. Define nodes once and reuse them in `views/`; shared element and relationship kinds live in `specification.c4`. Source metadata uses repository-relative paths that must be checked for existence. Models are not extracted automatically from C/Rust/Lua; architecture changes require synchronized edits, validation, and a new build.

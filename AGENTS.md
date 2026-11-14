@@ -42,7 +42,9 @@ corepack pnpm build
 corepack pnpm dev
 ```
 
-The LikeC4 viewer runs at `http://127.0.0.1:5175`; `corepack pnpm preview` serves the static build at the address printed in its startup log. Source models live in `pages/architecture/model/`, view definitions in `pages/architecture/views/`, and shared element kinds in `pages/architecture/specification.c4`. Keep these models synchronized when changing service ownership, module boundaries, message/event flow, or storage layout. Source metadata is relative to the repository root. Validate and build the architecture project after model edits.
+The LikeC4 viewer runs at `http://127.0.0.1:5175`; `corepack pnpm preview` serves the static build at the address printed in its startup log. Source models live in `pages/architecture/model/`, view definitions in `pages/architecture/views/`, and shared element kinds in `pages/architecture/specification.c4`. Keep these models synchronized when changing service ownership, module boundaries, message/event flow, or storage layout. Source metadata is relative to the repository root.
+
+`model/components.c4` defines reusable component ownership; `runtime.c4`, `storage.c4`, and `build.c4` describe interactions, persistence, and build artifacts. Define each component once and reuse it across views. Containment denotes source ownership; call, callback, lifecycle, and storage relations are not CMake dependencies. Check that source metadata paths exist, then validate and build the architecture project after model edits.
 
 Embedded settings UI:
 

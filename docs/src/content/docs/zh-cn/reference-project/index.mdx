@@ -3,6 +3,8 @@ title: 项目结构
 description: 源码归属与运行时存储根。
 ---
 
+import LinkToSource from '@/components/LinkToSource.astro';
+
 ```text
 application/edge_agent/                 # main firmware and boards
 agent-framework/crates/                 # Rust Agent, memory, tools, C ABI
@@ -22,6 +24,7 @@ application/edge_agent/fatfs_image/
   storage/                             # writable DATA seed
 tools/lua_migration/                    # offline conversion and validation
 docs/                                  # paired English/Chinese site
+pages/architecture/                    # LikeC4 models and local viewer
 ```
 
 SYSTEM 挂载于 `/system`，包含内置库、生成的 Skill 文档、固件 App/Skill、板级数据覆盖和恢复种子。DATA 是 flash 存储或所选 SD 卡挂载点。C 使用 `claw_paths`，Lua 使用 `storage.get_root_dir()`。
@@ -29,3 +32,35 @@ SYSTEM 挂载于 `/system`，包含内置库、生成的 Skill 文档、固件 A
 可写 Agent 状态、历史、记忆、用户 App/Skill/脚本、路由规则、调度定义和 inbox 附件属于 DATA。结果引用是带配额和有效期的 runtime 临时文件。原生配置和运行检查点还使用 NVS。
 
 升级前备份完整 DATA 和 NVS。恢复种子只补充缺失文件，不能替换无效用户文件。格式变更遵循[迁移](./lua-migration)，板级生成和构建见[源码构建](./build-from-source)。
+
+## 交互架构图（LikeC4）
+
+<LinkToSource relativePath="pages/architecture/" /> 提供独立的本地架构查看器，保留英文组件名，使用中文标题与关系说明。需要 Node.js 24 和 Corepack；项目固定 pnpm 11.5.0 与 LikeC4 1.60.0。
+
+在仓库根目录执行：
+
+```bash
+cd pages/architecture
+corepack pnpm install --frozen-lockfile
+corepack pnpm dev
+```
+
+浏览器打开 `http://127.0.0.1:5175`。编辑模型后自动更新，按 `Ctrl+C` 停止服务。远程开发时转发 5175 端口；热更新还需要转发启动日志中的 HMR WebSocket 端口。
+
+| 视图 | 内容 |
+| --- | --- |
+| 系统总览 | 用户、IM、浏览器、MCP 客户端、ESP-Claw、LLM 与硬件 |
+| 组件归属 | 八个职责目录、共享组件、Lua modules 与 Rust 实现边界 |
+| 运行时模块 | 应用装配、借用句柄、事件桥接与 Agent 调用 |
+| Agent 消息流程 | 默认 IM 文本输入、Lua 工具调用与完整输出 |
+| Web IM 流程 | HTTP 直接提交会话、变更通知与历史读取 |
+| 事件与自动化 | 调度、时间同步回调、显式事件与三类 Router 动作 |
+| App 与 Skill | 独立 App registry、共享 Rust Skill registry 与包存储 |
+| 存储分层 | SYSTEM、DATA、NVS、各自读写者及受限临时结果 |
+| 构建与资源打包 | 板级覆盖、组件资源、生成的 Skills 与独立 DATA seed |
+
+目录分组表示源码归属，不代表独立进程或服务实例。图中的实线调用、点线生命周期管理与模块注册、橙色虚线事件回调分别表达不同关系，不能据此推导 CMake 依赖。`app_claw` 管理长期服务，Lua 绑定借用句柄；模块可见性与服务启停独立。
+
+在同一目录执行 `corepack pnpm validate` 校验语法、引用与布局，执行 `corepack pnpm build` 生成 `dist/`。构建使用内置 Graphviz WASM、相对资源路径与 hash 导航；执行 `corepack pnpm preview` 后访问启动日志中的地址查看静态产物。
+
+维护时在 `model/components.c4` 定义组件归属，在 `model/runtime.c4`、`model/storage.c4` 和 `model/build.c4` 维护调用、存储和构建关系。节点只定义一次，各 `views/` 视图复用；共享元素与关系类型位于 `specification.c4`。源码元数据使用仓库相对路径并须核对存在性。模型不会自动从 C/Rust/Lua 提取，架构变化后需要同步并重新校验、构建。

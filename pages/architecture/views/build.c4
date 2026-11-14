@@ -1,0 +1,14 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  view build_pipeline {
+    title '构建与资源打包'
+    description '构建主机上的 builder 与依赖覆盖不属于设备常驻服务。应用 SYSTEM、板级覆盖和组件资源合入 SYSTEM 镜像；DATA seed 独立打包。Lua 文档与测试先生成 Skill，再由 skill_builder 同步。'
+    order 9
+    include build, build.*
+    include build_support, build_support.*, compat, compat.esp_video
+    include esp.storage.system, esp.storage.data
+    autoLayout LeftRight
+  }
+}

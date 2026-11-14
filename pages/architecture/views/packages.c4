@@ -11,6 +11,8 @@ views {
     include esp.storage.system.skills, esp.storage.data.skills, esp.storage.system.apps, esp.storage.data.apps
     exclude esp.rust.core -> esp.rust.cabi
     exclude esp.rust.cabi -> esp.rust.core
+    include esp.runtime.app_registry with { navigateTo storage }
+    include esp.rust.skills with { navigateTo storage }
     autoLayout LeftRight
   }
 }
