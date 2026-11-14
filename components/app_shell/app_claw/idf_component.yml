@@ -2,15 +2,15 @@ dependencies:
   lua_module_im:
     path: ../../lua_modules/lua_module_im
   agent_host:
-    path: ../agent_host
+    path: ../../runtime/agent_host
   lua_module_agent:
     path: ../../lua_modules/lua_module_agent
   claw_lua_runtime:
-    path: ../claw_lua_runtime
+    path: ../../runtime/claw_lua_runtime
   claw_hw_registry:
-    path: ../claw_hw_registry
+    path: ../../foundation/claw_hw_registry
   audio_hub:
-    path: ../audio_hub
+    path: ../../media/audio_hub
   lua_module_llm_inspect:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_MODULE_LLM_INSPECT} == True
@@ -23,7 +23,7 @@ dependencies:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_MODULE_MCP} == True || $CONFIG{APP_CLAW_MCP_SERVER}
         == True
-    path: ../mcp_mdns
+    path: ../../network/mcp_mdns
   lua_module_mcp_server:
     rules:
     - if: $CONFIG{APP_CLAW_MCP_SERVER} == True
@@ -33,18 +33,18 @@ dependencies:
   app_registry:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-    path: ../app_registry
+    path: ../../runtime/app_registry
   claw_utils:
-    path: ../claw_utils
+    path: ../../foundation/claw_utils
   skill_builder:
-    path: ../skill_builder
+    path: ../../build_support/skill_builder
   lua_module_builder:
-    path: ../lua_module_builder
+    path: ../../build_support/lua_module_builder
   system_ui:
     rules:
     - if: $CONFIG{ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT} == True && $CONFIG{APP_CLAW_SYSTEM_UI_ENABLE}
         == True
-    path: ../system_ui
+    path: ../../ui/system_ui
   lua_driver_adc:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True

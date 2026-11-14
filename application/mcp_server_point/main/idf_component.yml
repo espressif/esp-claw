@@ -17,19 +17,19 @@ dependencies:
       - if: "target in [esp32p4]"
 
   app_claw:
-    path: ../../../components/common/app_claw
+    path: ../../../components/app_shell/app_claw
 
   app_config:
     path: ../components/app_config
 
   http_reuse:
-    path: ../../../components/common/http_reuse
+    path: ../../../components/network/http_reuse
 
   settings:
-    path: ../../../components/common/settings
+    path: ../../../components/foundation/settings
 
   wifi_manager:
-    path: ../../../components/common/wifi_manager
+    path: ../../../components/network/wifi_manager
 
   mcp_server_point_tools:
     path: ../components/mcp_server_point_tools
@@ -38,6 +38,6 @@ dependencies:
     path: ../../../components/lua_modules/lua_module_mcp_server
 
   esp_video:
-    path: ../../../components/common/esp_video
+    path: ../../../components/compat/esp_video
     matches:
     - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True

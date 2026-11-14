@@ -1,7 +1,7 @@
 dependencies:
   claw_lua_runtime:
-    path: ../../common/claw_lua_runtime
+    path: ../../runtime/claw_lua_runtime
   mcp_mdns:
-    path: ../../common/mcp_mdns
+    path: ../../network/mcp_mdns
   mcp_protocol:
-    path: ../../common/mcp_protocol
+    path: ../../network/mcp_protocol

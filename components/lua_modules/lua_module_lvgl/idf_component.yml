@@ -1,6 +1,6 @@
 dependencies:
   claw_utils:
-    path: ../../common/claw_utils
+    path: ../../foundation/claw_utils
   display_service:
-    path: ../../common/display_service
+    path: ../../media/display_service
   espressif/esp_lv_eaf_player: ^0.3

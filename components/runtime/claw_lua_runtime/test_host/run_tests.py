@@ -23,7 +23,7 @@ def main():
     sources = sorted(p for p in LUA.glob("*.c") if p.name not in {"lua.c", "luac.c", "onelua.c"})
     if not sources:
         raise SystemExit("Resolve edge_agent managed Lua dependencies before running tests")
-    sources += [REPO / 'components/common/claw_lua_runtime/src/claw_lua_value.c', REPO / 'components/common/claw_lua_runtime/test_host/test_value.c']
+    sources += [REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_value.c', REPO / 'components/runtime/claw_lua_runtime/test_host/test_value.c']
     script = REPO / "components/lua_modules/lua_module_json/test/json_roundtrip.lua"
     with tempfile.TemporaryDirectory(prefix="claw-lua-value-") as directory:
         rng = random.Random(427)
@@ -52,7 +52,7 @@ def main():
             cmd = [os.environ.get("CC", "cc"), "-std=gnu11", "-g", "-Wall", "-Wextra",
                    "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                    f"-DLUA_32BITS={bits}", "-I" + str(LUA),
-                   "-I" + str(REPO / 'components/common/claw_lua_runtime/include')]
+                   "-I" + str(REPO / 'components/runtime/claw_lua_runtime/include')]
             subprocess.run(cmd + list(map(str, sources)) + ["-lm", "-ldl", "-o", str(binary)], check=True)
             subprocess.run([str(binary), str(script)], check=True)
             output = subprocess.run([str(binary), str(oracle)], check=True, capture_output=True, text=True)
@@ -65,17 +65,17 @@ def main():
         cjson = MANAGED / "espressif__cjson/cJSON"
         thread = REPO / "components/lua_modules/lua_module_thread"
         runtime_sources = [p for p in sources if p.name != "test_value.c"]
-        runtime_sources += [cjson / "cJSON.c", REPO / 'components/common/claw_lua_runtime/src/claw_lua_vm.c',
-                            REPO / 'components/common/claw_lua_runtime/src/claw_lua_runtime.c', REPO / 'components/common/claw_lua_runtime/src/claw_lua_result.c', REPO / 'components/common/claw_lua_runtime/src/claw_lua_buffer.c',
-                            REPO / 'components/common/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/common/claw_lua_runtime/test_host/host_sync.c', REPO / 'components/common/claw_lua_runtime/test_host/test_runtime.c',
+        runtime_sources += [cjson / "cJSON.c", REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_vm.c',
+                            REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_runtime.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_result.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_buffer.c',
+                            REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', REPO / 'components/runtime/claw_lua_runtime/test_host/test_runtime.c',
                             thread / "src/lua_module_thread.c", thread / "src/thread_job.c", thread / "src/thread_sync.c"]
         binary = Path(directory) / "runtime"
         cmd = [os.environ.get("CC", "cc"), "-std=gnu11", "-D_GNU_SOURCE", "-g", "-Wall", "-Wextra", "-Werror",
                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-DLUA_32BITS=1",
-               "-I" + str(REPO / 'components/common/claw_lua_runtime/test_host/include'), "-I" + str(LUA), "-I" + str(cjson),
-               "-I" + str(REPO / 'components/common/claw_lua_runtime/include'), "-I" + str(thread / "src"),
-               "-I" + str(REPO / 'components/common/claw_utils/include'),
-               "-I" + str(REPO / "components/common/claw_hw_registry/include")]
+               "-I" + str(REPO / 'components/runtime/claw_lua_runtime/test_host/include'), "-I" + str(LUA), "-I" + str(cjson),
+               "-I" + str(REPO / 'components/runtime/claw_lua_runtime/include'), "-I" + str(thread / "src"),
+               "-I" + str(REPO / 'components/foundation/claw_utils/include'),
+               "-I" + str(REPO / "components/foundation/claw_hw_registry/include")]
         if suite in ("all", "runtime"):
             subprocess.run(cmd + list(map(str, runtime_sources)) + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
             shutil.copytree(thread / "test_apps/thread_smoke_test/main/lua", Path(directory) / "data/thread_test")
@@ -88,11 +88,11 @@ def main():
             component = modules / ("lua_module_" + name)
             business += sorted(p for p in (component / "src").glob("*.c") if p.name not in {"llm_inspect_media.c", "claw_time_sync.c"})
             cmd += ["-I" + str(component / "src")]
-        business += [REPO / 'components/common/claw_utils/src/claw_http_policy.c', REPO / 'components/common/claw_lua_runtime/test_host/test_business.c', REPO / 'components/common/claw_lua_runtime/test_host/host_http.c', REPO / 'components/common/claw_lua_runtime/test_host/host_inspect_media.c', REPO / 'components/common/claw_lua_runtime/test_host/host_system.c']
+        business += [REPO / 'components/foundation/claw_utils/src/claw_http_policy.c', REPO / 'components/runtime/claw_lua_runtime/test_host/test_business.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_http.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_inspect_media.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_system.c']
         cmd += ["-I" + str(REPO / 'components/lua_modules/lua_module_system/src')]
         binary = Path(directory) / "business-tests"
         subprocess.run(cmd + list(map(str, business)) + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
-        subprocess.run([str(binary), directory, str(REPO / 'components/common/claw_lua_runtime/test_host/business.lua'),
+        subprocess.run([str(binary), directory, str(REPO / 'components/runtime/claw_lua_runtime/test_host/business.lua'),
             str(modules / "lua_module_skill/skills/skills_lab_downloader/scripts/download_package.lua")], check=True)
 
 

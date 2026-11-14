@@ -1,6 +1,6 @@
 dependencies:
   claw_utils:
-    path: ../claw_utils
+    path: ../../foundation/claw_utils
   espressif/mcp-c-sdk: 2.0.2
   espressif/cjson:
     version: '*'

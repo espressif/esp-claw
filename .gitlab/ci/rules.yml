@@ -13,8 +13,15 @@
 .patterns-components_lua_modules: &patterns-components_lua_modules
   - "components/lua_modules/**/*"
 
-.patterns-components_common: &patterns-components_common
-- "components/common/**/*"
+.patterns-components_by_domain: &patterns-components_by_domain
+  - "components/foundation/**/*"
+  - "components/runtime/**/*"
+  - "components/network/**/*"
+  - "components/media/**/*"
+  - "components/ui/**/*"
+  - "components/app_shell/**/*"
+  - "components/build_support/**/*"
+  - "components/compat/**/*"
 
 .patterns-agent_framework: &patterns-agent_framework
   - "agent-framework/**/*"
@@ -30,7 +37,7 @@
   - "docs/**/*"
 
 .patterns-simulator: &patterns-simulator
-  - "components/common/claw_lua_runtime/**/*"
+  - "components/runtime/claw_lua_runtime/**/*"
   - "components/lua_modules/**/*"
   - "pages/simulator/**/*"
   - "tools/lua_lvgl_web_sim/**/*"
@@ -78,7 +85,7 @@
     - <<: *if-mr
       changes: *patterns-components_lua_modules
     - <<: *if-mr
-      changes: *patterns-components_common
+      changes: *patterns-components_by_domain
     - <<: *if-mr
       changes: *patterns-agent_framework
     - <<: *if-mr
@@ -97,7 +104,7 @@
     - <<: *if-mr
       changes: *patterns-components_lua_modules
     - <<: *if-mr
-      changes: *patterns-components_common
+      changes: *patterns-components_by_domain
     - <<: *if-mr
       changes: *patterns-application_mcp_server_point
     - <<: *if-mr

@@ -6,19 +6,19 @@ import subprocess
 import tempfile
 HERE = Path(__file__).resolve().parent
 REPO = Path(__file__).resolve().parents[5]
-RUNTIME = REPO / 'components/common/claw_lua_runtime'
+RUNTIME = REPO / 'components/runtime/claw_lua_runtime'
 CJSON = REPO / 'application/edge_agent/managed_components/espressif__cjson/cJSON'
 IDF = Path(os.environ.get('IDF_PATH', '/home/lishenhang/esp/idf-gitlab/esp-idf-v6.1'))
 CRYPTO = IDF / 'components/mbedtls/mbedtls/tf-psa-crypto'
 with tempfile.TemporaryDirectory(prefix='claw-qq-') as directory:
     sources = [REPO / 'components/lua_modules/lua_module_im/test_host/platform/test_qq.c', *[REPO / 'components/lua_modules/lua_module_im/src' / name for name in
                ('claw_im_attachment.c', 'claw_im_qq.c', 'im_http.c', 'qq_http.c', 'qq_ws.c', 'qq_inbound.c')],
-               REPO / 'components/lua_modules/lua_module_im/src/claw_im_gateway.c', REPO / 'components/common/claw_utils/src/claw_json.c',
-               REPO / 'components/common/claw_utils/src/claw_http_policy.c', REPO / 'components/common/claw_utils/src/claw_utils_time.c',
-               REPO / 'components/common/claw_utils/src/claw_utils_string.c', REPO / 'components/common/claw_lua_runtime/test_host/host_sync.c', CJSON / 'cJSON.c',
+               REPO / 'components/lua_modules/lua_module_im/src/claw_im_gateway.c', REPO / 'components/foundation/claw_utils/src/claw_json.c',
+               REPO / 'components/foundation/claw_utils/src/claw_http_policy.c', REPO / 'components/foundation/claw_utils/src/claw_utils_time.c',
+               REPO / 'components/foundation/claw_utils/src/claw_utils_string.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', CJSON / 'cJSON.c',
                CRYPTO / 'utilities/base64.c', CRYPTO / 'utilities/constant_time.c']
-    includes = [REPO / 'components/lua_modules/lua_module_im/test_host/platform/include', REPO / 'components/common/claw_lua_runtime/test_host/include', REPO / 'components/lua_modules/lua_module_im/src',
-                REPO / 'components/lua_modules/lua_module_im/src', REPO / 'components/common/claw_utils/include', CJSON,
+    includes = [REPO / 'components/lua_modules/lua_module_im/test_host/platform/include', REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/lua_modules/lua_module_im/src',
+                REPO / 'components/lua_modules/lua_module_im/src', REPO / 'components/foundation/claw_utils/include', CJSON,
                 CRYPTO / 'include', CRYPTO / 'core', CRYPTO / 'utilities', CRYPTO / 'drivers/builtin/include']
     command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-g', '-Wall', '-Wextra', '-Werror',
                '-ffunction-sections', '-DTF_PSA_CRYPTO_CONFIG_FILE="qq_crypto_config.h"', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']

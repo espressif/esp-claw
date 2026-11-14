@@ -5,7 +5,7 @@ description: Submit and manage native Agent sessions from Lua.
 
 import LinkToSource from '@/components/LinkToSource.astro';
 
-Source: <LinkToSource relativePath="components/lua_modules/lua_module_agent/README.md" /> · <LinkToSource relativePath="components/common/agent_host/include/agent_host.h" />
+Source: <LinkToSource relativePath="components/lua_modules/lua_module_agent/README.md" /> · <LinkToSource relativePath="components/runtime/agent_host/include/agent_host.h" />
 
 `require("agent").session` calls the native Agent service. Rust owns inference and persistence; the service owns Session stream consumption and reply routing. Inference continues after the submitting Lua VM exits.
 

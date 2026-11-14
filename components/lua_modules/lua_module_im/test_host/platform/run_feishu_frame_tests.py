@@ -9,7 +9,7 @@ with tempfile.TemporaryDirectory(prefix="claw-feishu-frame-") as directory:
     binary = Path(directory) / "frame-tests"
     command = [os.environ.get("CC", "cc"), "-std=gnu11", "-g", "-Wall", "-Wextra", "-Werror",
                "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-               "-I" + str(Path(__file__).resolve().parents[5] / 'components/lua_modules/lua_module_im/src'), "-I" + str(Path(__file__).resolve().parents[5] / 'components/lua_modules/lua_module_im/src'), "-I" + str(Path(__file__).resolve().parents[5] / 'components/common/claw_lua_runtime/test_host/include'),
+               "-I" + str(Path(__file__).resolve().parents[5] / 'components/lua_modules/lua_module_im/src'), "-I" + str(Path(__file__).resolve().parents[5] / 'components/lua_modules/lua_module_im/src'), "-I" + str(Path(__file__).resolve().parents[5] / 'components/runtime/claw_lua_runtime/test_host/include'),
                str(Path(__file__).resolve().parents[5] / 'components/lua_modules/lua_module_im/test_host/platform/test_feishu_frame.c'), str(Path(__file__).resolve().parents[5] / 'components/lua_modules/lua_module_im/src/feishu_frame.c'),
                "-Wl,--wrap=malloc,--wrap=calloc", "-o", str(binary)]
     subprocess.run(command, check=True)

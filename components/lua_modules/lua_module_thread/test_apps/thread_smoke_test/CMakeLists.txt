@@ -3,10 +3,10 @@ cmake_minimum_required(VERSION 3.16)
 
 set(COMPONENTS main)
 set(EXTRA_COMPONENT_DIRS
-    "../../../../common/claw_lua_runtime"
-    "../../../../common/claw_hw_registry"
-    "../../../../common/claw_utils"
-    "../../../../common/http_reuse"
+    "../../../../runtime/claw_lua_runtime"
+    "../../../../foundation/claw_hw_registry"
+    "../../../../foundation/claw_utils"
+    "../../../../network/http_reuse"
     "../.."
     "../../../lua_module_delay"
 )

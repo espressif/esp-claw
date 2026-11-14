@@ -5,7 +5,7 @@ description: 具体 Lua 接口背后由应用拥有的服务。
 
 import LinkToSource from '@/components/LinkToSource.astro';
 
-源码：<LinkToSource relativePath="components/common/app_claw/app_claw.c" /> · <LinkToSource relativePath="components/common/agent_host/include/agent_host.h" />
+源码：<LinkToSource relativePath="components/app_shell/app_claw/app_claw.c" /> · <LinkToSource relativePath="components/runtime/agent_host/include/agent_host.h" />
 
 `app_claw` 组装 runtime 和原生服务。连接、Session 事件流、调度和事件队列独立于单个 Lua 任务。Lua 模块借用句柄，不成为应用服务的拥有者。
 

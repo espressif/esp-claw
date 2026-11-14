@@ -2,7 +2,7 @@ dependencies:
   lua_module_im:
     path: ../../../components/lua_modules/lua_module_im
   agent_host:
-    path: ../../../components/common/agent_host
+    path: ../../../components/runtime/agent_host
   lua_module_agent:
     path: ../../../components/lua_modules/lua_module_agent
   idf:
@@ -11,31 +11,31 @@ dependencies:
     version: ^0.6
     public: true
   app_claw:
-    path: ../../../components/common/app_claw
+    path: ../../../components/app_shell/app_claw
   claw_lua_runtime:
-    path: ../../../components/common/claw_lua_runtime
+    path: ../../../components/runtime/claw_lua_runtime
   app_config:
     path: ../components/app_config
   captive_dns:
-    path: ../../../components/common/captive_dns
+    path: ../../../components/network/captive_dns
   espressif/ramfs:
     version: ^0.1
   claw_utils:
-    path: ../../../components/common/claw_utils
+    path: ../../../components/foundation/claw_utils
   system_ui:
     rules:
     - if: $CONFIG{ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT} == True
-    path: ../../../components/common/system_ui
+    path: ../../../components/ui/system_ui
   http_reuse:
-    path: ../../../components/common/http_reuse
+    path: ../../../components/network/http_reuse
   http_server:
     path: ../components/http_server
   settings:
-    path: ../../../components/common/settings
+    path: ../../../components/foundation/settings
   wifi_manager:
-    path: ../../../components/common/wifi_manager
+    path: ../../../components/network/wifi_manager
   esp_video:
-    path: ../../../components/common/esp_video
+    path: ../../../components/compat/esp_video
     matches:
     - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True
   lua_module_runtime:

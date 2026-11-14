@@ -5,7 +5,7 @@ description: 在具有明确归属的原生服务之上实现具体绑定。
 
 import LinkToSource from '@/components/LinkToSource.astro';
 
-源码：<LinkToSource relativePath="components/common/claw_lua_runtime/include/claw_lua_module.h" /> · <LinkToSource relativePath=".agents/spec/lua-module-spec.md" />
+源码：<LinkToSource relativePath="components/runtime/claw_lua_runtime/include/claw_lua_module.h" /> · <LinkToSource relativePath=".agents/spec/lua-module-spec.md" />
 
 选择具体 Lua API，例如 `sensor.read(options)`。如果有多个原生调用方或独立生命周期，将领域校验和持久状态放在拥有它们的服务中。无状态绑定或模块私有 HTTP 辅助实现不需要额外服务组件。
 

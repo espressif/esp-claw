@@ -33,7 +33,7 @@ flowchart TD
 
 ## 2 目标目录和现有组件去向
 
-下列路径相对仓库根目录；未列出的硬件模块、驱动和 Rust crate 继续使用现有位置。
+下列目录树保留初始迁移方案，作为历史记录；后续实现归属收敛与职责目录划分以 [implementation-ownership.md](implementation-ownership.md) 和 [design.md](../design.md) 为准。路径相对仓库根目录。
 
 ```text
 components/
@@ -652,9 +652,9 @@ idf.py build
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：
 
 - [Lua runtime 生命周期和上下文](../../components/claw_modules/claw_lua_runtime/include/claw_lua_runtime.h)
-- [应用启动顺序](../../components/common/app_claw/app_claw.c)
-- [Lua 模块注册和配置](../../components/common/app_claw/app_lua_modules.c)
-- [原生 Lua 控制台](../../components/common/app_claw/cmd_lua.c)
+- [应用启动顺序](../../components/app_shell/app_claw/app_claw.c)
+- [Lua 模块注册和配置](../../components/app_shell/app_claw/app_lua_modules.c)
+- [原生 Lua 控制台](../../components/app_shell/app_claw/cmd_lua.c)
 - [JSON 值转换](../../components/lua_modules/lua_module_json/src/lua_module_json.c)
 - [thread 的跨 VM 输出桥](../../components/lua_modules/lua_module_thread/src/thread_job.c)
 - [thread 同步对象和限额](../../components/lua_modules/lua_module_thread/src/thread_sync.c)

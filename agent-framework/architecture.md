@@ -17,9 +17,9 @@ the shared Skill service to C, and calls the injected Lua runtime for model tool
 Firmware service implementations belong to their Lua module under
 `components/lua_modules/`: IM, router, scheduler, MCP server and system time sync.
 The application owns persistent service handles; binding registration only selects
-Lua visibility. `components/common/agent_host` owns device Session streams,
+Lua visibility. `components/runtime/agent_host` owns device Session streams,
 caller identity and reply routing; it does not implement another Agent loop.
-`components/common/claw_lua_runtime` and `claw_utils` are shared host facilities.
+`components/runtime/claw_lua_runtime` and `claw_utils` are shared host facilities.
 
 There is no capability registry, C Skill registry, or `components/claw_modules`
 component layer. Storage paths are supplied by the application; DATA takes

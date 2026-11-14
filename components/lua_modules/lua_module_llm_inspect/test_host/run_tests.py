@@ -10,8 +10,8 @@ CJSON = REPO/'application/edge_agent/managed_components/espressif__cjson/cJSON'
 STUBS = Path(__file__).resolve().parent/'include'
 with tempfile.TemporaryDirectory(prefix='claw-inspect-') as temporary:
     binary = Path(temporary)/'test_providers'
-    includes = [HERE.parent/'src', REPO / 'components/common/claw_lua_runtime/include', CJSON, STUBS, REPO/'application/edge_agent/managed_components/espressif__lua/lua',
-                REPO / 'components/common/claw_utils/include', REPO/'components/common/claw_hw_registry/include']
+    includes = [HERE.parent/'src', REPO / 'components/runtime/claw_lua_runtime/include', CJSON, STUBS, REPO/'application/edge_agent/managed_components/espressif__lua/lua',
+                REPO / 'components/foundation/claw_utils/include', REPO/'components/foundation/claw_hw_registry/include']
     sources = [HERE/'test_providers.c', HERE.parent/'src/llm_inspect_runtime.c',
                HERE.parent/'src/llm_inspect_providers.c', CJSON/'cJSON.c']
     command = [os.environ.get('CC','cc'), '-std=gnu11', '-g', '-Wall',

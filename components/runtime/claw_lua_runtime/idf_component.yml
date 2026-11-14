@@ -3,10 +3,10 @@ dependencies:
     version: ^5.5.1
     require: public
   claw_utils:
-    path: ../claw_utils
+    path: ../../foundation/claw_utils
     require: public
   claw_hw_registry:
-    path: ../claw_hw_registry
+    path: ../../foundation/claw_hw_registry
     require: public
   espressif/cjson:
     version: ^1.7.19

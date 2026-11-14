@@ -7,8 +7,8 @@
 | 原实现 | 目标 |
 | --- | --- |
 | `claw_http`、`claw_endpoint` | 删除；仍被图像理解测试使用的平台桩归该测试拥有 |
-| `claw_agent_service` | `components/common/agent_host`；负责设备 Session stream、调用者归属和回复关联，Rust 保持 Agent 核心唯一拥有者 |
-| `claw_lua_runtime`、`claw_utils` | `components/common/` 下的共享运行设施 |
+| `claw_agent_service` | `components/runtime/agent_host`；负责设备 Session stream、调用者归属和回复关联，Rust 保持 Agent 核心唯一拥有者 |
+| `claw_lua_runtime`、`claw_utils` | 分别归入 `components/runtime/`、`components/foundation/` 的共享运行设施 |
 | IM gateway/platform/local/session | `lua_module_im/src/` 内按职责组织，不再作为四个独立 IDF 组件 |
 | Event router | `lua_module_router/src/`；保留原生规则、队列和工作线程 |
 | Scheduler | `lua_module_scheduler/src/`；保留原生定义、持久化和 tick 生命周期 |
@@ -38,7 +38,7 @@
 - 审计确认 `claw_http`/`claw_endpoint` 无仓库内生产调用；图像理解测试依赖的桩已迁入自身测试目录。
 - 第一批验证：图像理解宿主回归通过；S3 全 IM/MCP/CLI 固件构建通过。删除不影响生产链接。
 
-- 第二批：原生业务实现已归入对应 Lua 模块，Agent host/runtime/utils 归入 common。33 组宿主回归（修正迁移后的路径后全部通过）、C/Rust ABI 布局检查及 S3 全配置固件构建通过。
+- 第二批：原生业务实现已归入对应 Lua 模块，Agent host/runtime/utils 归入共享基础设施（现为 `runtime/`、`foundation/`）。33 组宿主回归（修正迁移后的路径后全部通过）、C/Rust ABI 布局检查及 S3 全配置固件构建通过。
 
 - 第三批：`78f21d0a` 统一 Rust Skill 目录与包服务，移除 C 注册表、legacy feature/adapter 和旧会话激活状态路径。Agent、CLI、Lua 共用一份注册表，发布/删除直接更新现有投影。四个平台归档与公共 API 快照同批提交。
 - ESP-IDF 的目录删除使用最多 32 层的堆上遍历，避免标准库 `remove_dir_all` 引入缺失的 `lstat`；宿主测试覆盖嵌套删除、深度限制和符号链接不跟随。

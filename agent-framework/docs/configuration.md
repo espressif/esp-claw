@@ -128,7 +128,7 @@ export CLAW_DEBUG=1
 
 ## ESP-Claw Kconfig
 
-`components/common/app_claw/Kconfig` 决定编入哪些 Capability、Lua module 和 UI integration。配置影响 C Capability registry，随后影响 Rust Tool snapshot。
+`components/app_shell/app_claw/Kconfig` 决定编入哪些 Capability、Lua module 和 UI integration。配置影响 C Capability registry，随后影响 Rust Tool snapshot。
 
 原则：
 

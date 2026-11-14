@@ -7,7 +7,7 @@ import { Steps, FileTree } from '@astrojs/starlight/components';
 import { LinkCard } from 'starlight-theme-nova/components'
 import LinkToSource from '@/components/LinkToSource.astro';
 
-下文以示例应用 `application/edge_agent` 为例，介绍入口 <LinkToSource relativePath="application/edge_agent/main/main.c" /> 与装配逻辑 <LinkToSource relativePath="components/common/app_claw/app_claw.c" />。
+下文以示例应用 `application/edge_agent` 为例，介绍入口 <LinkToSource relativePath="application/edge_agent/main/main.c" /> 与装配逻辑 <LinkToSource relativePath="components/app_shell/app_claw/app_claw.c" />。
 
 ## `main.c` 入口程序
 
@@ -48,7 +48,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 ## `app_claw.c` 应用装配
 
-<LinkToSource relativePath="components/common/app_claw/app_claw.c" /> 管理应用的原生服务、Lua runtime、Agent 和控制台。业务接口通过 Lua modules 注入；Rust 只注册四个固件 Lua 工具及其内部工具。
+<LinkToSource relativePath="components/app_shell/app_claw/app_claw.c" /> 管理应用的原生服务、Lua runtime、Agent 和控制台。业务接口通过 Lua modules 注入；Rust 只注册四个固件 Lua 工具及其内部工具。
 
 <Steps>
 1. **校验配置并创建对象**
@@ -77,7 +77,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 关闭使用一个总等待期限。SDK 操作仍在清理或任务尚未退出时，调用方收到超时；尚在执行的清理任务和未释放对象继续由应用持有，可再次调用 `app_claw_stop` 等待或重试。控制台读取和运行中的命令使用协作停止，不从外部强杀任务。应用关闭后本次启动不再重建运行时，修改设置后重启设备。
 
-实现：<LinkToSource relativePath="components/common/app_claw/app_lifecycle.c" /> 管理请求计数与清理任务；<LinkToSource relativePath="components/common/app_claw/app_console.c" /> 管理控制台初始化、任务与终端资源。
+实现：<LinkToSource relativePath="components/app_shell/app_claw/app_lifecycle.c" /> 管理请求计数与清理任务；<LinkToSource relativePath="components/app_shell/app_claw/app_console.c" /> 管理控制台初始化、任务与终端资源。
 
 ## 文件系统
 

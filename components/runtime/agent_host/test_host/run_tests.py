@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 HERE = Path(__file__).resolve().parent
 REPO = Path(__file__).resolve().parents[4]
-RUNTIME = REPO / 'components/common/claw_lua_runtime'
+RUNTIME = REPO / 'components/runtime/claw_lua_runtime'
 MANAGED = REPO / "application/edge_agent/managed_components"
 LUA = MANAGED / "espressif__lua/lua"
 CJSON = MANAGED / "espressif__cjson/cJSON"
@@ -14,21 +14,21 @@ with tempfile.TemporaryDirectory(prefix="claw-agent-service-") as directory:
     sources = sorted(p for p in LUA.glob("*.c") if p.name not in {"lua.c", "luac.c", "onelua.c"})
     sources += [RUNTIME / ("src/" + name + ".c") for name in
         ("claw_lua_value", "claw_lua_vm", "claw_lua_runtime", "claw_lua_result", "claw_lua_buffer")]
-    sources += [REPO / 'components/common/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/common/claw_lua_runtime/test_host/host_sync.c', CJSON / "cJSON.c",
-        REPO / 'components/common/agent_host/src/agent_host.c', REPO / 'components/common/agent_host/test_host/test_agent_service.c',
+    sources += [REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', CJSON / "cJSON.c",
+        REPO / 'components/runtime/agent_host/src/agent_host.c', REPO / 'components/runtime/agent_host/test_host/test_agent_service.c',
         REPO / "components/lua_modules/lua_module_agent/src/lua_module_agent.c",
-        REPO / "components/common/app_claw/app_agent_service.c",
-        REPO / "components/common/app_claw/app_cli_mailbox.c"]
-    includes = [REPO / 'components/common/claw_lua_runtime/test_host/include', REPO / 'components/common/claw_lua_runtime/include', LUA, CJSON, REPO / 'components/common/agent_host/include',
+        REPO / "components/app_shell/app_claw/app_agent_service.c",
+        REPO / "components/app_shell/app_claw/app_cli_mailbox.c"]
+    includes = [REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/runtime/claw_lua_runtime/include', LUA, CJSON, REPO / 'components/runtime/agent_host/include',
         REPO / "agent-framework/crates/claw-cabi/include",
         REPO / "components/lua_modules/lua_module_agent/src",
         REPO / 'components/lua_modules/lua_module_im/src',
         REPO / 'components/lua_modules/lua_module_router/src',
-        REPO / "components/common/app_claw/include",
-        REPO / 'components/common/claw_utils/include', REPO / "components/common/claw_hw_registry/include"]
+        REPO / "components/app_shell/app_claw/include",
+        REPO / 'components/foundation/claw_utils/include', REPO / "components/foundation/claw_hw_registry/include"]
     binary = Path(directory) / "test_agent_service"
     command = [os.environ.get("CC", "cc"), "-std=gnu11", "-D_GNU_SOURCE", "-DLUA_32BITS=1",
-        "-include", str(REPO / 'components/common/agent_host/test_host/host_compat.h'), "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
+        "-include", str(REPO / 'components/runtime/agent_host/test_host/host_compat.h'), "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
     command += ["-I" + str(p) for p in includes] + list(map(str, sources))
     subprocess.run(command + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
     subprocess.run([str(binary), directory], check=True)

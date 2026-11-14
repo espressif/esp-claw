@@ -7,7 +7,7 @@ import { Steps, FileTree } from '@astrojs/starlight/components';
 import { LinkCard } from 'starlight-theme-nova/components'
 import LinkToSource from '@/components/LinkToSource.astro';
 
-This walkthrough uses sample app `application/edge_agent`, covering entry <LinkToSource relativePath="application/edge_agent/main/main.c" /> and wiring in <LinkToSource relativePath="components/common/app_claw/app_claw.c" />.
+This walkthrough uses sample app `application/edge_agent`, covering entry <LinkToSource relativePath="application/edge_agent/main/main.c" /> and wiring in <LinkToSource relativePath="components/app_shell/app_claw/app_claw.c" />.
 
 ## `main.c` entry
 
@@ -48,7 +48,7 @@ This walkthrough uses sample app `application/edge_agent`, covering entry <LinkT
 
 ## `app_claw.c` Application Wiring
 
-<LinkToSource relativePath="components/common/app_claw/app_claw.c" /> manages native services, the Lua runtime, Agent and console. Business APIs are injected through Lua modules; Rust registers four firmware Lua tools plus its internal tools.
+<LinkToSource relativePath="components/app_shell/app_claw/app_claw.c" /> manages native services, the Lua runtime, Agent and console. Business APIs are injected through Lua modules; Rust registers four firmware Lua tools plus its internal tools.
 
 <Steps>
 1. **Validate Settings and Create Objects**
@@ -77,7 +77,7 @@ Shutdown rejects new HTTP/Launcher requests and waits for existing requests, the
 
 Shutdown uses one overall wait deadline. When SDK cleanup or a task is still in progress, callers receive a timeout; the application retains any active cleanup worker and unreleased objects. Call `app_claw_stop` again to wait or retry. Console reads and active commands stop cooperatively without externally killing tasks. Runtime shutdown is terminal for this boot; restart the device after changing settings.
 
-Implementation: <LinkToSource relativePath="components/common/app_claw/app_lifecycle.c" /> owns admission counts and cleanup work; <LinkToSource relativePath="components/common/app_claw/app_console.c" /> owns console initialization, its task and terminal resources.
+Implementation: <LinkToSource relativePath="components/app_shell/app_claw/app_lifecycle.c" /> owns admission counts and cleanup work; <LinkToSource relativePath="components/app_shell/app_claw/app_console.c" /> owns console initialization, its task and terminal resources.
 
 ## Filesystem layout
 

@@ -32,7 +32,7 @@ Before editing docs, search both code and docs to find the current source of tru
 
 ## Native Service Documentation Policy
 
-- Native services live under `components/claw_modules/`, with typed bindings under `components/lua_modules/`.
+- Module-specific native services and typed bindings live under `components/lua_modules/`. Shared components use the responsibility directories defined in [design.md](design.md).
 - When a core native service changes and it is already documented, update the existing doc page.
 - When adding a new native service, do not create a dedicated doc page by default.
 - Create a standalone service page only for representative or high-value services that help users understand a broader pattern, workflow, or integration style.

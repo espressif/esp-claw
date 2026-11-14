@@ -76,7 +76,7 @@ set(ESP_CLAW_SIM_SOURCES
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/display_raster.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/display_text.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/display_bitmap.c
-    ${ESP_CLAW_ROOT}/components/common/esp_painter/font/basic_font_24.c
+    ${ESP_CLAW_ROOT}/components/media/esp_painter/font/basic_font_24.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src/lua_module_lvgl.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src/lua_lvgl_core_widgets.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src/lua_lvgl_image.c
@@ -113,11 +113,11 @@ set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT
 target_include_directories(${target_name} PRIVATE
     ${LUA_SRC_DIR}
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src
-    ${ESP_CLAW_ROOT}/components/common/esp_painter/include
+    ${ESP_CLAW_ROOT}/components/media/esp_painter/include
     ${PROJECT_SOURCE_DIR}/sim/compat
-    ${ESP_CLAW_ROOT}/components/common/claw_lua_runtime/include
-    ${ESP_CLAW_ROOT}/components/common/claw_utils/include
-    ${ESP_CLAW_ROOT}/components/common/claw_hw_registry/include
+    ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/include
+    ${ESP_CLAW_ROOT}/components/foundation/claw_utils/include
+    ${ESP_CLAW_ROOT}/components/foundation/claw_hw_registry/include
     ${lvgl_SOURCE_DIR}
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src
 )

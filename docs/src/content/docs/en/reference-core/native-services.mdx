@@ -5,7 +5,7 @@ description: Application-owned services behind typed Lua interfaces.
 
 import LinkToSource from '@/components/LinkToSource.astro';
 
-Source: <LinkToSource relativePath="components/common/app_claw/app_claw.c" /> · <LinkToSource relativePath="components/common/agent_host/include/agent_host.h" />
+Source: <LinkToSource relativePath="components/app_shell/app_claw/app_claw.c" /> · <LinkToSource relativePath="components/runtime/agent_host/include/agent_host.h" />
 
 `app_claw` assembles the runtime and native services. Connections, Session streams, schedules, and event queues survive individual Lua jobs. Lua modules borrow handles; they do not become owners of the application’s services.
 

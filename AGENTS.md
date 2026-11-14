@@ -55,14 +55,14 @@ The main entry point is `application/edge_agent/main/main.c`.
 
 ## Key Subsystems
 
-- **Application shell** (`application/edge_agent/main/main.c`, `components/common/app_claw/`): boot flow, storage paths, native service ownership, Lua module registration, CLI, and agent startup.
+- **Application shell** (`application/edge_agent/main/main.c`, `components/app_shell/app_claw/`): boot flow, storage paths, native service ownership, Lua module registration, CLI, and agent startup.
 - **Agent core** (`agent-framework/crates/claw-agent/`, `claw-core/`, `claw-api/`, and `claw-cabi/`): request queue, context building, LLM backend runtime, tool-call loop, media inference, interrupts, context persistence, and response delivery.
 - **Event router** (`components/lua_modules/lua_module_router/`): declarative event routing and actions backed by router rules in FATFS.
-- **Lua runtime** (`components/common/claw_lua_runtime/`): bounded jobs, trusted host context, cancellation, structured results and result files.
-- **Native services** (`components/lua_modules/*/src/`): IM, scheduler, router, time sync and MCP server implementations belong to their Lua module. The application owns persistent service instances; Lua bindings borrow their handles. `components/common/agent_host/` owns device Session streams and reply routes; shared Lua runtime/utilities live under `components/common/`.
+- **Lua runtime** (`components/runtime/claw_lua_runtime/`): bounded jobs, trusted host context, cancellation, structured results and result files.
+- **Native services** (`components/lua_modules/*/src/`): IM, scheduler, router, time sync and MCP server implementations belong to their Lua module. The application owns persistent service instances; Lua bindings borrow their handles. `components/runtime/agent_host/` owns device Session streams and reply routes; shared components use the responsibility directories defined in [design.md](.agents/design.md).
 - **Memory** (`agent-framework/crates/claw-memory/`): append-only transcripts, profile documents, long-term facts, persistence, and context compaction seams.
 - **Skills** (`agent-framework/crates/claw-skill/`, component `skills/` directories): one Rust registry owns discovery, document activation and DATA package publication/removal. Agent, CLI and Lua share it through the C ABI; there is no C registry or persistent loaded-skill state.
-- **Apps** (`components/common/app_registry/`, SYSTEM/DATA `apps/` directories): standalone Lua App packages consumed by the System UI Launcher.
+- **Apps** (`components/runtime/app_registry/`, SYSTEM/DATA `apps/` directories): standalone Lua App packages consumed by the System UI Launcher.
 - **Lua modules** (`components/lua_modules/`): Lua drivers and higher-level modules for hardware, media, HTTP server, storage, threading, JSON, board manager, Agent, IM, search and native service calls.
 - **Board manager** (`application/edge_agent/boards/`): board metadata, peripheral YAML, board setup code, board defaults, optional local components, and optional board FATFS overlays.
 - **FATFS images** (`application/edge_agent/fatfs_image/`): build-time source trees for the read-only SYSTEM image and writable DATA seed image.
@@ -90,8 +90,8 @@ The firmware uses two logical filesystem roots, configured at boot through `claw
 - Common gotchas: [`gotchas.md`](.agents/gotchas.md)
 - Specs and package contracts:
   - Lua module spec: [lua-module-spec.md](.agents/spec/lua-module-spec.md)
-  - Skill package spec shared with the device Agent: [skill-package-spec.md](components/common/skill_builder/skills/skill_creator/references/skill-package-spec.md)
-  - Component Skill build rules: [COMPONENT_SKILL_BUILD.md](components/common/skill_builder/COMPONENT_SKILL_BUILD.md)
+  - Skill package spec shared with the device Agent: [skill-package-spec.md](components/build_support/skill_builder/skills/skill_creator/references/skill-package-spec.md)
+  - Component Skill build rules: [COMPONENT_SKILL_BUILD.md](components/build_support/skill_builder/COMPONENT_SKILL_BUILD.md)
   - App package spec shared with the device Agent: [app-package-spec.md](components/lua_modules/lua_module_app/skills/app_creator/references/app-package-spec.md)
 - Coding Style: [c.md](.agents/coding_styles/c.md)
 - Coding Style: [rust.md](.agents/coding_styles/rust.md)
@@ -146,8 +146,8 @@ The firmware uses two logical filesystem roots, configured at boot through `claw
 ## Common File Locations
 
 - App entry point: `application/edge_agent/main/main.c`
-- Native service configuration: `components/common/app_claw/app_service_config.c`
-- Lua module registration: `components/common/app_claw/app_lua_modules.c`
+- Native service configuration: `components/app_shell/app_claw/app_service_config.c`
+- Lua module registration: `components/app_shell/app_claw/app_lua_modules.c`
 - App config schema/storage: `application/edge_agent/components/app_config/`
 - Board definitions: `application/edge_agent/boards/`
 

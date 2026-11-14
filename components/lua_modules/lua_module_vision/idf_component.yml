@@ -1,6 +1,6 @@
 dependencies:
   claw_lua_runtime:
-    path: ../../common/claw_lua_runtime
+    path: ../../runtime/claw_lua_runtime
   lua_module_image:
     path: ../lua_module_image
   espressif/esp-dl:
