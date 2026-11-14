@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+model {
+  extend esp {
+    storage = group 'Storage roots' {
+      description 'SYSTEM 只读，DATA 可写；配置与检查点还使用 NVS'
+      metadata { source 'components/foundation/claw_utils/src/claw_paths.c; components/app_shell/app_claw/app_claw.c' }
+
+      system = store 'SYSTEM · 只读固件镜像' {
+        description '挂载 /system；板级与组件内容在构建时叠加'
+        metadata { source 'application/edge_agent/fatfs_image/system/; application/edge_agent/CMakeLists.txt' }
+
+        skills = directory 'skills/' {
+          description '固件 Skill 文档、脚本与生成的 Lua 文档'
+          metadata { source 'components/build_support/skill_builder/; agent-framework/crates/claw-skill/' }
+        }
+        apps = directory 'apps/' {
+          description '固件 App 包；文件与 Skills 各自独立'
+          metadata { source 'application/edge_agent/fatfs_image/system/apps/; components/runtime/app_registry/' }
+        }
+        scripts = directory 'scripts + router_scripts' {
+          description '内置 Lua 库与默认路由脚本'
+          metadata { source 'components/build_support/lua_module_builder/; application/edge_agent/fatfs_image/system/router_scripts/' }
+        }
+        recovery = directory '.recovery/' {
+          description '规则种子：仅在 DATA 对应文件缺失时复制'
+          metadata { source 'application/edge_agent/fatfs_image/system/.recovery/' }
+        }
+      }
+
+      data = store 'DATA · 可写 flash / SD' {
+        description '由启动配置选择 flash 或 SD 挂载点；通过路径 API 访问'
+        metadata { source 'application/edge_agent/main/main.c; components/foundation/claw_utils/include/claw_paths.h' }
+
+        agent = directory 'agent/' {
+          description 'Agent 会话、历史、记忆与 IM 会话目录'
+          metadata { source 'components/app_shell/app_claw/app_claw.c; agent-framework/crates/claw-persistence/' }
+        }
+        rules = directory 'router_rules + scheduler' {
+          description '用户路由规则、调度定义及运行状态'
+          metadata { source 'components/lua_modules/lua_module_router/; components/lua_modules/lua_module_scheduler/' }
+        }
+        skills = directory 'skills/' {
+          description '用户 Skill；同 id 优先于 SYSTEM Skill'
+          metadata { source 'agent-framework/crates/claw-skill/; agent-framework/crates/claw-skill/' }
+        }
+        apps = directory 'apps/' {
+          description '用户 App 包；不拥有或引用 Skill 文件'
+          metadata { source 'components/runtime/app_registry/; components/lua_modules/lua_module_app/' }
+        }
+        files = directory 'scripts + inbox' {
+          description '用户 Lua 脚本、IM 附件及其他用户文件'
+          metadata { source 'components/app_shell/app_claw/app_claw.c' }
+        }
+      }
+
+      nvs = store 'NVS' {
+        description '原生设备配置与部分运行检查点'
+        metadata { source 'application/edge_agent/components/app_config/; components/lua_modules/lua_module_scheduler/' }
+      }
+    }
+  }
+
+  esp.rust.skills -> esp.storage.system.skills '只读扫描；DATA 同 id 优先'
+  esp.rust.skills -> esp.storage.data.skills '校验、读取、发布与删除；单一可写根'
+  esp.rust.memory -> esp.storage.data.agent '读写 Agent 持久化根'
+  esp.lua_modules.im.catalog -> esp.storage.data.agent '读写 agent/ui_sessions.json'
+  esp.lua_modules.router.service -> esp.storage.data.rules '读取路由规则'
+  esp.lua_modules.scheduler.service -> esp.storage.data.rules '读写调度定义与状态'
+  esp.http -> esp.storage.nvs '读取与保存配置'
+  esp.lua_modules.im.gateway -> esp.storage.data.files '保存入站附件'
+  esp.runtime.claw_lua_runtime -> esp.storage.system.scripts '读取内置库与路由脚本'
+  esp.storage.system.recovery -> esp.storage.data.rules '仅补缺；保留损坏或已有用户文件'
+  esp.storage.system.skills -> esp.storage.data.skills '同 id 时使用 DATA 版本'
+}

@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  view automation {
+    title '事件与自动化'
+    description '事件与可信宿主上下文分别传入 Router。有序规则匹配后执行三类动作；动作节点表示逻辑分支，不拥有独立服务实例。业务操作由 Lua 脚本组合类型化 API。'
+    order 4
+    include esp.lua_modules.scheduler.service, esp.triggers.*, esp.lua_modules.router.service
+    include esp.actions.*, esp.runtime.claw_lua_runtime, esp.lua_modules
+    exclude esp.lua_modules.router.service -> esp.runtime.claw_lua_runtime
+    exclude esp.lua_modules -> esp.lua_modules
+    autoLayout LeftRight
+  }
+}

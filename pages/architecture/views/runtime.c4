@@ -1,0 +1,18 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  view runtime of esp {
+    title '运行时模块'
+    description '点线表示应用管理或模块注册，实线表示调用，橙色虚线表示回调或事件流；均不表示 CMake 依赖。模块可见性与长期服务启停独立。'
+    order 3
+    include app_shell.app_claw.lifecycle, app_shell.app_claw.agent_bridge
+    include http, runtime.agent_host, runtime.claw_lua_runtime
+    include lua_modules.agent, lua_modules.im, lua_modules.router.service
+    include lua_modules.scheduler.service, lua_modules.mcp_server.service
+    include rust.cabi, rust.core, rust.tools
+    include lua_modules.router.service with { navigateTo automation }
+    include rust.core with { navigateTo message_flow }
+    autoLayout TopBottom
+  }
+}

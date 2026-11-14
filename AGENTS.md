@@ -32,6 +32,18 @@ pnpm build
 pnpm dev
 ```
 
+Local architecture diagrams (Node.js 24, pnpm 11.5.0):
+
+```bash
+cd pages/architecture
+corepack pnpm install --frozen-lockfile
+corepack pnpm validate
+corepack pnpm build
+corepack pnpm dev
+```
+
+The LikeC4 viewer runs at `http://127.0.0.1:5175`; `corepack pnpm preview` serves the static build at the address printed in its startup log. Source models live in `pages/architecture/model/`, view definitions in `pages/architecture/views/`, and shared element kinds in `pages/architecture/specification.c4`. Keep these models synchronized when changing service ownership, module boundaries, message/event flow, or storage layout. Source metadata is relative to the repository root. Validate and build the architecture project after model edits.
+
 Embedded settings UI:
 
 ```bash

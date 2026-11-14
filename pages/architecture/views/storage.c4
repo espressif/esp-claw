@@ -1,0 +1,15 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  view storage of esp.storage {
+    title '存储分层'
+    description 'SYSTEM 固件镜像只读，DATA 根据板级配置选择 flash 或 SD。C 通过 claw_paths_join(CLAW_PATH_DATA, ...) 定位，Lua 使用 storage.get_root_dir() / storage.join_path(...)。App 与 Skill 包独立，恢复种子仅补缺。'
+    order 5
+    include system.*, data.*, nvs
+    style system { color primary }
+    style system.* { color primary }
+    style nvs { color gray }
+    autoLayout LeftRight
+  }
+}

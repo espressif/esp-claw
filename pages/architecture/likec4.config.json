@@ -1,0 +1,6 @@
+{
+  "$schema": "https://likec4.dev/schemas/config.json",
+  "name": "esp-claw",
+  "title": "ESP-Claw 架构",
+  "exclude": ["**/node_modules/**", "**/dist/**"]
+}
