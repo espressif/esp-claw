@@ -7,7 +7,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 CJSON = REPO/'application/edge_agent/managed_components/espressif__cjson/cJSON'
-STUBS = REPO/'components/claw_modules/claw_endpoint/test_host/include'
+STUBS = Path(__file__).resolve().parent/'include'
 with tempfile.TemporaryDirectory(prefix='claw-inspect-') as temporary:
     binary = Path(temporary)/'test_providers'
     includes = [HERE.parent/'src', REPO/'components/claw_modules/claw_lua_runtime/include', CJSON, STUBS, REPO/'application/edge_agent/managed_components/espressif__lua/lua',
