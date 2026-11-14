@@ -8,6 +8,6 @@ The scheduler emits owned-for-the-call event data and does not know about Lua VM
 
 Definitions use bounded JSON files with a synchronized temporary file and recoverable `.bak` rename sequence. Runtime snapshots use the `scheduler` NVS namespace. Invalid definitions are reported without replacing them with recovery defaults. Recovery is only used when the primary file is absent. Parser nesting and token counts are bounded before cJSON allocation. Persistent millisecond fields use decimal strings; both exact JSON integers and strings are accepted when reading definitions.
 
-Lua API and limits: [scheduler module](../../lua_modules/lua_module_scheduler/README.md).
+Lua API and limits: [scheduler module](../README.md).
 
 Run `python3 components/lua_modules/lua_module_scheduler/test_host/native/run_tests.py` for production service/persistence/real Lua tests under ASan/UBSan. FreeRTOS and NVS use host adapters; this does not verify device timing or flash power-loss behavior.

@@ -11,3 +11,10 @@ Legacy configuration is preserved and pauses runtime startup. Use `tools/lua_mig
 ## Lua driver READMEs are for agents
 
 `components/lua_modules/lua_driver_xxx/README.md` files are agent-facing operating instructions. Keep APIs, return values, errors, native resource limits, cancellation and cleanup accurate. Module discovery is authoritative for availability; bundled documentation alone is not.
+
+## ESP-IDF directory removal
+
+Rust `std::fs::remove_dir_all` and `DirEntry::metadata` can pull in `lstat`, which
+ESP-IDF does not export. Use the `EspIdfFs` implementation in `claw-sys`; it uses
+stat on the symlink-free FATFS/SD VFS and a bounded heap traversal. Keep all four
+prebuilt archives synchronized and link a firmware application after changes.

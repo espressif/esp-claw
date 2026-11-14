@@ -7,8 +7,10 @@ description: 源码归属与运行时存储根。
 application/edge_agent/                 # main firmware and boards
 agent-framework/crates/                 # Rust Agent, memory, tools, C ABI
 components/common/app_claw/             # application assembly and lifecycle
-components/claw_modules/                # native runtime and services
-components/lua_modules/                 # typed Lua APIs and hardware drivers
+components/common/agent_host/           # device Session streams and reply routes
+components/common/claw_lua_runtime/     # shared Lua jobs and VM execution
+components/common/claw_utils/           # shared paths, events and support
+components/lua_modules/                 # typed APIs, native services and drivers
 components/common/lua_module_builder/   # Lua resources and documentation
 components/common/skill_builder/        # Skill package staging
 application/edge_agent/fatfs_image/

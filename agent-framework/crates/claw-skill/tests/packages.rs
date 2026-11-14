@@ -210,6 +210,18 @@ body"#,
         Err(SkillError::InvalidFrontmatter(_, _))
     ));
     assert_eq!(registry.catalog().skills().len(), 1);
+    for metadata in ["null", "[]", "true"] {
+        let text = format!(
+            "---\n{{\"name\":\"bad\",\"description\":\"bad\",\"metadata\":{metadata}}}\n---\nbody"
+        );
+        fs.write_atomic("data/bad/SKILL.md", text.as_bytes())
+            .unwrap();
+        assert!(matches!(
+            registry.reload(),
+            Err(SkillError::InvalidJson(_, _))
+        ));
+        assert_eq!(registry.catalog().skills().len(), 1);
+    }
 }
 
 #[test]

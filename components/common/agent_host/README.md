@@ -1,4 +1,4 @@
-# Native Agent service
+# Device Agent host
 
 `agent_host` owns session ownership records, accepted-input reply routes,
 output aggregation and event-stream consumption. It borrows the host-owned Rust

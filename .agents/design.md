@@ -29,3 +29,15 @@ Shared build-time FATFS defaults live in `application/edge_agent/fatfs_image/` w
 The writable DATA root is selected at boot: `/fatfs` for flash storage, or the board-manager SD card mount point when an SD card is available. Runtime code must resolve writable paths through `claw_paths` in C or the Lua `storage` module instead of hard-coding `/fatfs`.
 
 Edit source FATFS content or board overlays, not generated staged output.
+
+## Implementation ownership
+
+Business-specific native services live in their Lua module `src/` directories.
+The application owns persistent handles; module visibility never owns service
+lifetime. `common/agent_host` owns device Session streams and reply correlation,
+while the Rust framework owns Agent execution. Shared runtime and utilities stay
+in `components/common/`; do not recreate a `claw_modules` service layer.
+
+`claw-skill` is the sole Skill registry and package service. Lua and CLI call the
+same registry through `claw_agent.h`. DATA publication/removal updates the shared
+snapshot; SYSTEM stays read-only, and partial mutations must not be replayed.

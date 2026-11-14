@@ -41,7 +41,7 @@ Its read/history APIs preserve the existing durable format and bounded paginatio
 Catalog deletion flushes dirty state or returns an error while retaining the
 handle. The application's Agent bridge clears IM bindings on accepted deletion.
 
-Host checks: `test_host/run_bindings.py` covers concurrent selection, isolation,
+Host checks: `test_host/session/run_bindings.py` covers concurrent selection, isolation,
 pending replies, unchanged NVS recovery, write failures, cleanup reentry,
-corruption refusal and full command output. `test_host/run_tests.py` covers catalog
+corruption refusal and full command output. `test_host/session/run_tests.py` covers catalog
 persistence, pagination, history, native submission and failed-write recovery.

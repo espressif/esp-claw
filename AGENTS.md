@@ -50,18 +50,18 @@ The main entry point is `application/edge_agent/main/main.c`.
 
 1. IM channels, scheduler jobs, Lua scripts, startup hooks, or CLI commands publish events or submit requests.
 2. `claw_event_router` matches events against the DATA root's `router_rules/router_rules.json` and executes `run_script`, `emit_event`, or `drop` actions. Lua scripts compose typed module APIs.
-3. The native `claw_agent_service` owns numeric Rust Session streams through `claw_agent.h`. The Rust Agent builds context, calls the LLM, executes four firmware Lua tools plus its internal tools, and persists state; the application bridge converts borrowed service events into router events.
+3. The native `agent_host` owns numeric Rust Session streams through `claw_agent.h`. The Rust Agent builds context, calls the LLM, executes four firmware Lua tools plus its internal tools, and persists state; the application bridge converts borrowed service events into router events.
 4. Outbound messages call the unified IM Gateway, which selects a private platform backend by `channel + chat_id`.
 
 ## Key Subsystems
 
 - **Application shell** (`application/edge_agent/main/main.c`, `components/common/app_claw/`): boot flow, storage paths, native service ownership, Lua module registration, CLI, and agent startup.
 - **Agent core** (`agent-framework/crates/claw-agent/`, `claw-core/`, `claw-api/`, and `claw-cabi/`): request queue, context building, LLM backend runtime, tool-call loop, media inference, interrupts, context persistence, and response delivery.
-- **Event router** (`components/claw_modules/claw_event_router/`): declarative event routing and actions backed by router rules in FATFS.
-- **Lua runtime** (`components/claw_modules/claw_lua_runtime/`): bounded jobs, trusted host context, cancellation, structured results and result files.
-- **Native services** (`components/claw_modules/`): application-owned Agent sessions, IM, scheduler, router, time sync and MCP server; Lua modules borrow their handles.
+- **Event router** (`components/lua_modules/lua_module_router/`): declarative event routing and actions backed by router rules in FATFS.
+- **Lua runtime** (`components/common/claw_lua_runtime/`): bounded jobs, trusted host context, cancellation, structured results and result files.
+- **Native services** (`components/lua_modules/*/src/`): IM, scheduler, router, time sync and MCP server implementations belong to their Lua module. The application owns persistent service instances; Lua bindings borrow their handles. `components/common/agent_host/` owns device Session streams and reply routes; shared Lua runtime/utilities live under `components/common/`.
 - **Memory** (`agent-framework/crates/claw-memory/`): append-only transcripts, profile documents, long-term facts, persistence, and context compaction seams.
-- **Skills** (`components/claw_modules/claw_skill/`, component `skills/` directories): user-facing skill documents and activation state.
+- **Skills** (`agent-framework/crates/claw-skill/`, component `skills/` directories): one Rust registry owns discovery, document activation and DATA package publication/removal. Agent, CLI and Lua share it through the C ABI; there is no C registry or persistent loaded-skill state.
 - **Apps** (`components/common/app_registry/`, SYSTEM/DATA `apps/` directories): standalone Lua App packages consumed by the System UI Launcher.
 - **Lua modules** (`components/lua_modules/`): Lua drivers and higher-level modules for hardware, media, HTTP server, storage, threading, JSON, board manager, Agent, IM, search and native service calls.
 - **Board manager** (`application/edge_agent/boards/`): board metadata, peripheral YAML, board setup code, board defaults, optional local components, and optional board FATFS overlays.
@@ -139,7 +139,7 @@ The firmware uses two logical filesystem roots, configured at boot through `claw
 ## C & Integration
 
 - Firmware changes should at minimum run `idf.py build` for the affected board configuration after exporting ESP-IDF and generating board manager config.
-- Component test apps live under `components/claw_modules/*/test_apps/`.
+- Component test apps live under `components/lua_modules/*/test_apps/`.
 - Lua module tests live beside modules under `components/lua_modules/<module>/test/` with descriptive names such as `json_roundtrip.lua`.
 - Embedded frontend changes should run `cd application/edge_agent/components/http_server/frontend_source && pnpm build` and `pnpm typecheck`.
 

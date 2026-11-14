@@ -39,3 +39,11 @@
 - 第一批验证：图像理解宿主回归通过；S3 全 IM/MCP/CLI 固件构建通过。删除不影响生产链接。
 
 - 第二批：原生业务实现已归入对应 Lua 模块，Agent host/runtime/utils 归入 common。33 组宿主回归（修正迁移后的路径后全部通过）、C/Rust ABI 布局检查及 S3 全配置固件构建通过。
+
+- 第三批：`78f21d0a` 统一 Rust Skill 目录与包服务，移除 C 注册表、legacy feature/adapter 和旧会话激活状态路径。Agent、CLI、Lua 共用一份注册表，发布/删除直接更新现有投影。四个平台归档与公共 API 快照同批提交。
+- ESP-IDF 的目录删除使用最多 32 层的堆上遍历，避免标准库 `remove_dir_all` 引入缺失的 `lstat`；宿主测试覆盖嵌套删除、深度限制和符号链接不跟随。
+- 最终验证：`check.sh`、`harness.sh`、公共 API 快照、7 项 Skill 包/边界测试、3 项文件树测试、C/Rust ABI 布局检查通过；构建镜像中的 18 个 Skill 使用 Rust 成功扫描与激活。
+- S3 主固件（IM/MCP/CLI 全配置）、独立 MCP 应用、router 与 thread 测试应用构建通过。归档审计确认 esp32s3/esp32c5/esp32p4/esp32s31 均提供共享 Skill ABI，且没有旧 C Skill/capability 符号；两个固件构建使用最终 S3 归档。
+- 10 项离线迁移回归、中英文文档行对齐检查、90 页文档构建、现有 LikeC4 模型校验与构建通过。
+- 本轮未烧录设备或验证实际网络平台。用户原有 `.gitignore`、架构指南增补、项目页架构章节及未提交的 `pages/architecture` 草稿分别保留；架构草稿中的实现归属和 Skill 数据流已同步，未将整个草稿纳入本轮提交。
+- 最终规范核对补齐 `metadata` 的类型边界：允许缺省，拒绝显式 null、数组和标量；校验失败保留原快照。

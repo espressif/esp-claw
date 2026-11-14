@@ -8,7 +8,7 @@ Both functions accept an id matching `[A-Za-z0-9_-]`, 1..63 bytes, and return
 `{skill_id=id}` or `nil, {code,message}`. Invalid arguments raise Lua errors.
 File operations belong to `storage`; publishing does not create a manifest or download files.
 Registry and storage locks are owned by the shared Rust registry, never by a Lua VM.
-Calls perform bounded synchronous filesystem work; an update already in progress returns a busy error.
+Calls perform synchronous filesystem work; an update already in progress returns a busy error.
 Deletion may be partial if storage fails; do not automatically retry an entire script.
 
 ```lua

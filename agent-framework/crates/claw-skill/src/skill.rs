@@ -254,6 +254,7 @@ struct RawFrontMatter {
     name: Option<String>,
     description: Option<String>,
     author: Option<String>,
+    #[serde(default, deserialize_with = "metadata_object")]
     metadata: Option<RawMetadata>,
 }
 
@@ -268,6 +269,13 @@ struct RawMetadata {
     peripherals: Vec<String>,
     #[serde(default)]
     tags: Vec<String>,
+}
+
+fn metadata_object<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<RawMetadata>, D::Error> {
+    // Missing metadata is optional; an explicit null/array/scalar is malformed.
+    RawMetadata::deserialize(deserializer).map(Some)
 }
 
 fn legacy_field_present<'de, D: serde::Deserializer<'de>>(

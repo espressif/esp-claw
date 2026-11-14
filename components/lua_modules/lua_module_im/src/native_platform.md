@@ -43,7 +43,7 @@ Every JSON allocation is checked; escaped metadata must fit within 64 KiB.
 `saved_at_ms` is an exact decimal string; bounded `size_bytes` is a number. A source
 key cannot overwrite a standard field. The caller releases the returned string.
 
-`test_host/run_tests.py` uses real file operations, Gateway controls, cJSON and
+`test_host/platform/run_tests.py` uses real file operations, Gateway controls, cJSON and
 attachment code under ASan/UBSan; only HTTP, time/random and the DATA mount are
 host doubles. The URL policy shared with Lua HTTP/MCP lives in `claw_utils`.
 
@@ -93,7 +93,7 @@ safe integer range before conversion to decimal strings. Ingress and saved-file
 timestamps use the host wall clock. Existing saved attachment references remain
 valid.
 
-`test_host/run_telegram_tests.py` exercises production workers, Gateway, protocol
+`test_host/platform/run_telegram_tests.py` exercises production workers, Gateway, protocol
 code and files with pthread/HTTP doubles under ASan/UBSan. It covers instance
 isolation, partial start failure, timeout/retry, callback reentry, response bounds,
 UTF-8 chunking, allocation failures, multipart business errors, large IDs and
@@ -135,7 +135,7 @@ complete successful upload with `file_info`; a send response also requires a
 nonempty string `id`. Captions including the file-name label are limited to 1,500
 bytes before uploading. JSON responses share the native HTTP limits above.
 
-`test_host/run_qq_tests.py` uses the SDK's actual Base64 implementation and real
+`test_host/platform/run_qq_tests.py` uses the SDK's actual Base64 implementation and real
 files/Gateway/native worker code with HTTP/WebSocket/FreeRTOS doubles under
 ASan/UBSan. It exercises simultaneous token refresh and sending, instance
 isolation, SDK ownership and delayed destroy, worker/start failures, continuation
@@ -162,7 +162,7 @@ or large frame structure on the task stack. The private codec has no transport o
 capability dependencies. Its header lives under `src/` and is consumed only by
 the native provider and protocol tests.
 
-`test_host/run_feishu_frame_tests.py` runs the actual codec under ASan/UBSan with
+`test_host/platform/run_feishu_frame_tests.py` runs the actual codec under ASan/UBSan with
 allocation fault injection, explicit malformed-wire cases, 60 KiB payloads,
 independent golden wire bytes, and 20,000 deterministic mutations. Protocol field
 numbers follow the [official Feishu SDK frame definition](https://github.com/larksuite/oapi-sdk-go/blob/v3_main/ws/pbbp2.pb.go).
@@ -202,7 +202,7 @@ so images in one rich-text post cannot overwrite each other. Files and metadata
 use wall-clock saved timestamps. A failed download is reported as an error; it does not publish JSON metadata as
 a successfully saved image/file.
 
-`test_host/run_feishu_api_tests.py` uses real token synchronization, cJSON,
+`test_host/platform/run_feishu_api_tests.py` uses real token synchronization, cJSON,
 HTTP ownership and files with HTTP/RTOS doubles under ASan/UBSan. It covers eight
 concurrent token misses, separate client instances, full-response validation,
 non-replay of failed cards/chunks, roughly 200 KiB streamed multipart integrity,
@@ -248,7 +248,7 @@ before attachments, which use the native atomic download path. Inbound IDs and
 filenames are validated instead of silently truncated. The provider exports no
 standalone model tools; Lua callers use `im` through the Gateway.
 
-`test_host/run_feishu_backend_tests.py` exercises real native workers, Gateway,
+`test_host/platform/run_feishu_backend_tests.py` exercises real native workers, Gateway,
 codec, formatting and files with an independent SDK event-thread double. ASan/
 UBSan covers partial start failure, lifecycle/allocation errors, two independent
 instances, callback self-stop, delayed SDK destruction, stop timeout/retry,
@@ -272,7 +272,7 @@ Key decoding accepts exact 32-byte hex or canonical Base64 of 16 raw bytes /
 32 hex bytes, without treating decoded hex as a NUL-terminated string. Native upload/download owners now bind the cipher to HTTP and atomic file
 sinks; the backend never keeps whole plaintext/ciphertext media buffers.
 
-`test_host/run_wechat_cipher_tests.py` checks production chunking, padding, bounds,
+`test_host/platform/run_wechat_cipher_tests.py` checks production chunking, padding, bounds,
 key decoding, cancellation, allocation/crypto/sink failures under ASan/UBSan. The
 host AES driver uses OpenSSL, compared with a separate padded reference and a
 known AES block vector; Base64 uses the actual IDF source. This does not exercise
@@ -301,7 +301,7 @@ reject empty JSON API replies, malformed error-code values and excessive server
 long-poll timeouts without logging signed URLs or complete error bodies. Both
 media directions use the native file/cipher owners below; QR has a separate owner.
 
-`test_host/run_wechat_http_tests.py` uses production HTTP state/controls and SDK
+`test_host/platform/run_wechat_http_tests.py` uses production HTTP state/controls and SDK
 doubles under ASan/UBSan. It checks partial writes, prefetched response bytes,
 chunked trailers, approximately 200 KiB binary transfers, response/header limits,
 allocation/sink/SDK failures, cancellation and long-poll/parent timeout settings.
@@ -328,7 +328,7 @@ the descriptor/HTTP/cipher owners and wipes stored key/buffer state. A successfu
 upload is followed by the existing explicit image-message request; upload alone
 does not imply the chat message was delivered.
 
-`test_host/run_wechat_upload_tests.py` uses actual file descriptors, HTTP owner,
+`test_host/platform/run_wechat_upload_tests.py` uses actual file descriptors, HTTP owner,
 cipher and IDF Base64 with OpenSSL hardware/ROM doubles. ASan/UBSan covers exact
 MD5/ciphertext for empty, block-boundary and approximately 200 KiB files, partial
 reads/writes, allocation and read failures, nonregular/oversized files, file
@@ -358,7 +358,7 @@ message ID, uses wall-clock timestamps and is published only after file commit.
 Malformed keys fail explicitly. The adapter admits at most 16 media items per
 message and stops processing on the first attachment failure.
 
-`test_host/run_wechat_download_tests.py` covers actual files, writer, HTTP owner,
+`test_host/platform/run_wechat_download_tests.py` covers actual files, writer, HTTP owner,
 cipher and SDK Base64 under ASan/UBSan with SDK/OpenSSL doubles: unaligned chunks,
 empty plaintext, block boundaries, approximately 200 KiB encrypted and plain
 files, bad padding, truncation, incomplete/status errors, fallback, one shared
@@ -395,7 +395,7 @@ This API and its HTTP, cipher, upload and download headers are private to this
 component's `src/`. Hosts own the public messaging and QR lifecycle objects;
 message sends go through the Gateway.
 
-`test_host/run_wechat_api_tests.py` checks actual protocol/HTTP/media/cipher/JSON
+`test_host/platform/run_wechat_api_tests.py` checks actual protocol/HTTP/media/cipher/JSON
 code with SDK/OpenSSL doubles under ASan/UBSan: 40 KiB UTF-8 chunking, first-error
 stop, malformed/duplicate codes, allocation failures, immutable credential
 copies and concurrent poll/send, query/upload/image/caption ordering and errors,
@@ -420,7 +420,7 @@ shares one deadline across lock/drain waits, and retains a blocked SDK request o
 timeout for a later stop retry. Delete requires drained workers and quiesced host
 callers. No credentials are persisted by this service.
 
-`python3 test_host/run_wechat_qr_tests.py` exercises the real worker, protocol and
+`python3 test_host/platform/run_wechat_qr_tests.py` exercises the real worker, protocol and
 HTTP owners under ASan/UBSan with pthread/SDK doubles: force/cancel generations,
 late responses, idempotent start, task/allocation failures, timeout retention,
 redirects, expiry limits, malformed credentials, authorization omission and two
@@ -462,7 +462,7 @@ context under the chat mutex and release that mutex before IO. Five consecutive
 `agent_stage` messages are followed by one suppression notice; further stages are
 suppressed until a normal message resets that chat's counter.
 
-`test_host/run_wechat_backend_tests.py` uses actual owner tasks, parsing, Gateway,
+`test_host/platform/run_wechat_backend_tests.py` uses actual owner tasks, parsing, Gateway,
 cache and atomic file helpers with protocol-call/RTOS doubles under ASan/UBSan.
 It covers creation/task failures, stop timeout and retry, self-stop rejection,
 credential changes, two instances, context quota/snapshots, stage suppression,
