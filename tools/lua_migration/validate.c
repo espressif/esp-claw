@@ -1,6 +1,6 @@
 // Host-only validation: reuse the firmware parsers, never start a service or VM.
-#include "../../components/claw_modules/claw_event_router/src/router_rules.c"
-#include "../../components/claw_modules/claw_scheduler/src/claw_scheduler_store.c"
+#include "../../components/lua_modules/lua_module_router/src/router_rules.c"
+#include "../../components/lua_modules/lua_module_scheduler/src/claw_scheduler_store.c"
 #include "lua.h"
 #include "lauxlib.h"
 int main(int argc, char **argv)

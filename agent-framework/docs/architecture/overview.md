@@ -17,7 +17,7 @@
 
 ```mermaid
 flowchart TB
-    APP[应用 / CLI / claw_agent_service]
+    APP[应用 / CLI / agent_host]
     CABI[claw-cabi<br/>稳定 C ABI]
     AGENT[claw-agent<br/>生命周期、会话、Turn 编排]
     DOMAIN[claw-api / context / memory / skill<br/>领域能力]

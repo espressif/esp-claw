@@ -5,6 +5,6 @@ idf_component_register(
         "src"
     REQUIRES
         claw_lua_runtime
-        claw_event_router
+        lua_module_router
         esp_timer
 )

@@ -10,7 +10,6 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 CRATE = HERE.parent
 REPO = CRATE.parents[2]
-MODULES = REPO / "components/claw_modules"
 
 LAYOUTS = [
     ("lua_abi::ExecutionContext", "claw_execution_context_t",
@@ -45,8 +44,8 @@ def main():
         (root / "main.c").write_text("\n".join(c).replace("\\\\n", "\\n"))
         compiler = shutil.which("rustc") or str(Path.home() / ".cargo/bin/rustc")
         subprocess.run([compiler, "--edition=2021", "-Awarnings", str(root / "main.rs"), "-o", str(root / "rust")], check=True)
-        includes = [CRATE / "include", MODULES / "claw_lua_runtime/include",
-                    MODULES / "claw_lua_runtime/test_host/include", MODULES / "claw_utils/include",
+        includes = [CRATE / "include", REPO / 'components/common/claw_lua_runtime/include',
+                    REPO / 'components/common/claw_lua_runtime/test_host/include', REPO / 'components/common/claw_utils/include',
                     REPO / "components/common/claw_hw_registry/include"]
         subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Werror",
                         *["-I" + str(path) for path in includes], str(root / "main.c"), "-o", str(root / "c")], check=True)

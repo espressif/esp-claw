@@ -16,7 +16,7 @@ claw_im_catalog_handle_t app_im_catalog_get(void)
 {
     return s_catalog;
 }
-esp_err_t app_im_session_create(claw_agent_service_handle_t agent, const char *catalog_path)
+esp_err_t app_im_session_create(agent_host_handle_t agent, const char *catalog_path)
 {
     if (s_session || s_catalog)
         return ESP_ERR_INVALID_STATE;

@@ -7,7 +7,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 import { Aside } from '@astrojs/starlight/components';
 import { LinkCard } from 'starlight-theme-nova/components';
 
-Source: <LinkToSource relativePath="components/claw_modules/claw_lua_runtime/src/claw_lua_runtime.c" /> · Tools: <LinkToSource relativePath="agent-framework/crates/claw-cabi/src/lua_tools.rs" />
+Source: <LinkToSource relativePath="components/common/claw_lua_runtime/src/claw_lua_runtime.c" /> · Tools: <LinkToSource relativePath="agent-framework/crates/claw-cabi/src/lua_tools.rs" />
 
 ## Lua on the device
 
@@ -81,7 +81,7 @@ Cancelling the foreground tool future requests cancellation of its Lua job. Comp
 
 ## Native API and module boundaries
 
-Native entry points are in <LinkToSource relativePath="components/claw_modules/claw_lua_runtime/include/claw_lua_runtime.h" />. Callers use `create/start/submit/get/list/tail/cancel/stop/delete` without depending on Lua headers.
+Native entry points are in <LinkToSource relativePath="components/common/claw_lua_runtime/include/claw_lua_runtime.h" />. Callers use `create/start/submit/get/list/tail/cancel/stop/delete` without depending on Lua headers.
 
 A successful `submit` takes ownership of an optional `on_complete` callback, calling it once outside locks after VM cleanup; rejected submissions never call it. The job stays pinned during the callback so it can read a snapshot. Free snapshots and returned buffers with the matching runtime functions. Retain the instance after a stop timeout, and delete it only after jobs exit.
 

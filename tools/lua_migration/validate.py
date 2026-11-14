@@ -12,10 +12,10 @@ def build(directory):
     cjson = ROOT/'application/edge_agent/managed_components/espressif__cjson/cJSON'
     if not (lua/'lapi.c').is_file() or not (cjson/'cJSON.c').is_file():
         raise MigrationError('Resolve edge_agent managed dependencies before migration (idf.py reconfigure)')
-    runtime = ROOT/'components/claw_modules/claw_lua_runtime'
-    scheduler = ROOT/'components/claw_modules/claw_scheduler'
-    router = ROOT/'components/claw_modules/claw_event_router'
-    utils = ROOT/'components/claw_modules/claw_utils'
+    runtime = ROOT / 'components/common/claw_lua_runtime'
+    scheduler = ROOT / 'components/lua_modules/lua_module_scheduler'
+    router = ROOT / 'components/lua_modules/lua_module_router'
+    utils = ROOT / 'components/common/claw_utils'
     includes = [runtime/'test_host/include', runtime/'include', scheduler/'test_host/include',
                 scheduler/'include', scheduler/'src', router/'include', router/'src', utils/'include', lua, cjson,
                 ROOT/'components/common/claw_hw_registry/include']

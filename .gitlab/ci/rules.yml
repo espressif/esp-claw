@@ -33,7 +33,7 @@
   - "docs/**/*"
 
 .patterns-simulator: &patterns-simulator
-  - "components/claw_modules/claw_lua_runtime/**/*"
+  - "components/common/claw_lua_runtime/**/*"
   - "components/lua_modules/**/*"
   - "pages/simulator/**/*"
   - "tools/lua_lvgl_web_sim/**/*"

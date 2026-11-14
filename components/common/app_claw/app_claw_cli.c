@@ -54,7 +54,7 @@ typedef struct {
     bool turn_pending;
 } cli_state_t;
 static _Atomic(cli_state_t *) s_cli;
-bool app_claw_cli_observe(const claw_agent_service_event_t *event, void *ctx, esp_err_t *error)
+bool app_claw_cli_observe(const agent_host_event_t *event, void *ctx, esp_err_t *error)
 {
     (void)ctx;
     cli_state_t *cli = atomic_load(&s_cli);
@@ -142,7 +142,7 @@ static esp_err_t open_cli_session(uint32_t id)
     // CLOSED is observed just before the service retires its stream record.
     // Retry only a rejected open; an accepted open is never repeated.
     do {
-        err = claw_agent_service_session_open(app_agent_service_get(), &cli_context, id);
+        err = agent_host_session_open(app_agent_service_get(), &cli_context, id);
         if (err != ESP_ERR_INVALID_STATE)
             break;
         vTaskDelay(pdMS_TO_TICKS(10) ? pdMS_TO_TICKS(10) : 1);
@@ -154,7 +154,7 @@ static esp_err_t open_cli_session(uint32_t id)
 static esp_err_t create_cli_session(uint32_t *out_session_id)
 {
     *out_session_id = 0;
-    esp_err_t err = claw_agent_service_session_create(app_agent_service_get(), &cli_context,
+    esp_err_t err = agent_host_session_create(app_agent_service_get(), &cli_context,
                                                       CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, out_session_id);
     if (err != ESP_OK)
         return err;
@@ -163,7 +163,7 @@ static esp_err_t create_cli_session(uint32_t *out_session_id)
     if (err == ESP_OK)
         err = open_cli_session(*out_session_id);
     if (err != ESP_OK) {
-        esp_err_t removed = claw_agent_service_session_delete(app_agent_service_get(), &cli_context, *out_session_id);
+        esp_err_t removed = agent_host_session_delete(app_agent_service_get(), &cli_context, *out_session_id);
         if (removed == ESP_OK)
             forget_cli_session(*out_session_id);
         else
@@ -179,7 +179,7 @@ static esp_err_t close_session_stream(uint32_t id)
     esp_err_t err = app_cli_mailbox_wait_closed(s_cli->mailbox, id, 0);
     if (err == ESP_OK)
         return ESP_OK;
-    err = claw_agent_service_session_close(app_agent_service_get(), &cli_context, id);
+    err = agent_host_session_close(app_agent_service_get(), &cli_context, id);
     // A previous close may still be draining after its wait timed out.
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
         return err;
@@ -210,7 +210,7 @@ static cli_turn_result_t receive_and_print(uint32_t session_id, bool track_input
         if (err != ESP_OK) {
             printf("Console result unavailable (%s); requesting cancellation; effects may have occurred\n",
                    esp_err_to_name(err));
-            (void)claw_agent_service_session_cancel(app_agent_service_get(), &cli_context, session_id);
+            (void)agent_host_session_cancel(app_agent_service_get(), &cli_context, session_id);
             return CLI_TURN_FAILED;
         }
         if (event.kind == CLAW_AGENT_EVENT_KIND_TURN_STARTED && event.origin == CLAW_AGENT_TURN_ORIGIN_USER &&
@@ -276,7 +276,7 @@ static cli_turn_result_t submit_and_print(const char *prompt, uint32_t session_i
     esp_err_t err;
 
     printf("Submitting [session=%" PRIu32 "]...\n", session_id);
-    err = claw_agent_service_session_submit(app_agent_service_get(), &cli_context, session_id, prompt);
+    err = agent_host_session_submit(app_agent_service_get(), &cli_context, session_id, prompt);
     if (err != ESP_OK) {
         printf("submit failed: %s\n", esp_err_to_name(err));
         return CLI_TURN_FAILED;
@@ -347,7 +347,7 @@ static int cmd_ask_once(int argc, char **argv)
     turn_result = submit_and_print(prompt, session_id, false);
     if (turn_result == CLI_TURN_INPUT_PENDING) {
         printf("ask_once cannot leave an input request pending; cancelling turn\n");
-        claw_agent_service_session_cancel(app_agent_service_get(), &cli_context, session_id);
+        agent_host_session_cancel(app_agent_service_get(), &cli_context, session_id);
     }
     rc = turn_result == CLI_TURN_DONE ? 0 : 1;
     err = close_session_stream(session_id);
@@ -356,7 +356,7 @@ static int cmd_ask_once(int argc, char **argv)
         rc = 1;
     }
     if (err == ESP_OK)
-        err = claw_agent_service_session_delete(app_agent_service_get(), &cli_context, session_id);
+        err = agent_host_session_delete(app_agent_service_get(), &cli_context, session_id);
     if (err == ESP_OK)
         forget_cli_session(session_id);
     if (err != ESP_OK) {
@@ -432,7 +432,7 @@ static int cmd_session(int argc, char **argv)
             printf("current session close failed: %s\n", esp_err_to_name(err));
             esp_err_t closed = close_session_stream(next_session_id);
             if (created_new && closed == ESP_OK) {
-                if (claw_agent_service_session_delete(app_agent_service_get(), &cli_context, next_session_id) == ESP_OK)
+                if (agent_host_session_delete(app_agent_service_get(), &cli_context, next_session_id) == ESP_OK)
                     forget_cli_session(next_session_id);
             }
             if (closed != ESP_OK)
@@ -468,7 +468,7 @@ static int cmd_respond(int argc, char **argv)
         printf("Out of memory\n");
         return 1;
     }
-    err = claw_agent_service_session_respond(app_agent_service_get(), &cli_context, s_cli->current_session,
+    err = agent_host_session_respond(app_agent_service_get(), &cli_context, s_cli->current_session,
                                              s_cli->pending_request, response);
     free(response);
     if (err != ESP_OK) {

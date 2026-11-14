@@ -27,12 +27,12 @@ Lifecycle 应由应用中的单一 owner 串行管理。不要从 ISR 调用这�
 
 ```c
 #include "claw_agent.h"
-#include "claw_agent_service.h"
+#include "agent_host.h"
 
 static esp_err_t resolve_tool_route(void *ctx, uint32_t session, uint32_t turn,
                                     claw_agent_tool_route_cb_t callback, void *callback_ctx)
 {
-    return claw_agent_service_resolve_route(ctx, session, turn, callback, callback_ctx);
+    return agent_host_resolve_route(ctx, session, turn, callback, callback_ctx);
 }
 
 /* lua_runtime and agent_service are already created by the application owner. */
@@ -197,7 +197,7 @@ Request ID 只对当前等待点有效。重复、过期或属于其他 Session 
 
 ## 原生 Session service 集成
 
-ESP-Claw 产品固件由 `claw_agent_service` 持有 Session 的原生控制与 stream 消费权，脚本通过 `require("agent")` 操作：
+ESP-Claw 产品固件由 `agent_host` 持有 Session 的原生控制与 stream 消费权，脚本通过 `require("agent")` 操作：
 
 - C 系统使用 typed service API，Lua 模块调用同一服务。
 - service 独占它打开的 Session event stream。

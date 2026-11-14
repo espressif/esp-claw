@@ -7,7 +7,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 import { Aside } from '@astrojs/starlight/components';
 import { LinkCard } from 'starlight-theme-nova/components';
 
-源码：<LinkToSource relativePath="components/claw_modules/claw_lua_runtime/src/claw_lua_runtime.c" /> · 工具：<LinkToSource relativePath="agent-framework/crates/claw-cabi/src/lua_tools.rs" />
+源码：<LinkToSource relativePath="components/common/claw_lua_runtime/src/claw_lua_runtime.c" /> · 工具：<LinkToSource relativePath="agent-framework/crates/claw-cabi/src/lua_tools.rs" />
 
 ## Lua 在设备中的作用
 
@@ -81,7 +81,7 @@ Lua 的数值配置不保证所有大整数都能精确表示。ID 使用十进�
 
 ## 原生接口与模块边界
 
-原生入口在 <LinkToSource relativePath="components/claw_modules/claw_lua_runtime/include/claw_lua_runtime.h" />。调用方使用 `create/start/submit/get/list/tail/cancel/stop/delete`，不需要依赖 Lua 头文件。
+原生入口在 <LinkToSource relativePath="components/common/claw_lua_runtime/include/claw_lua_runtime.h" />。调用方使用 `create/start/submit/get/list/tail/cancel/stop/delete`，不需要依赖 Lua 头文件。
 
 成功的 `submit` 接管可选 `on_complete` 回调，VM 清理后在锁外调用一次；拒绝提交时不调用。回调期间任务记录保持有效，可以读取快照。快照和返回 buffer 必须用 runtime 对应的释放函数处理；停止超时后必须保留实例，等待任务退出再删除。
 

@@ -1,7 +1,7 @@
 // Bounded copies for Console consumers. The native service remains the sole
 // reader of Rust streams. Stop the event source and readers before delete.
 #pragma once
-#include "claw_agent_service.h"
+#include "agent_host.h"
 typedef struct app_cli_mailbox_t *app_cli_mailbox_handle_t;
 typedef struct {
     claw_agent_event_kind_t kind;
@@ -19,7 +19,7 @@ esp_err_t app_cli_mailbox_prepare_open(app_cli_mailbox_handle_t handle, uint32_t
 // Call only after the native open returned an error; permits a later retry.
 void app_cli_mailbox_open_failed(app_cli_mailbox_handle_t handle, uint32_t id);
 // Returns false only for untracked sessions. Never prints or calls Agent APIs.
-bool app_cli_mailbox_observe(app_cli_mailbox_handle_t handle, const claw_agent_service_event_t *view, esp_err_t *error);
+bool app_cli_mailbox_observe(app_cli_mailbox_handle_t handle, const agent_host_event_t *view, esp_err_t *error);
 esp_err_t app_cli_mailbox_receive(app_cli_mailbox_handle_t handle, uint32_t id, uint32_t timeout_ms,
                                   app_cli_event_t *out);
 esp_err_t app_cli_mailbox_wait_closed(app_cli_mailbox_handle_t handle, uint32_t id, uint32_t timeout_ms);

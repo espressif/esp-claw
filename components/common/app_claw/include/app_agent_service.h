@@ -1,7 +1,7 @@
 #pragma once
-#include "claw_agent_service.h"
-claw_agent_service_handle_t app_agent_service_get(void);
-typedef bool (*app_agent_observer_fn)(const claw_agent_service_event_t *event, void *ctx, esp_err_t *error);
+#include "agent_host.h"
+agent_host_handle_t app_agent_service_get(void);
+typedef bool (*app_agent_observer_fn)(const agent_host_event_t *event, void *ctx, esp_err_t *error);
 typedef struct {
     app_agent_observer_fn observer;
     void *observer_ctx;

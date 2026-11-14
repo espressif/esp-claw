@@ -13,7 +13,7 @@
 
 #define PERMISSION_MESSAGE_MAX (128 * 1024)
 typedef struct {
-    claw_agent_service_handle_t service;
+    agent_host_handle_t service;
     app_agent_service_config_t config;
 } app_agent_owner_t;
 static app_agent_owner_t *s_owner;
@@ -46,7 +46,7 @@ static char *permission_message(const claw_agent_input_requested_event_t *reques
         snprintf(message, (size_t)size + 1, format, name, args, reason);
     return message;
 }
-static esp_err_t translate(const claw_agent_service_event_t *view, claw_event_t *event, cJSON *payload,
+static esp_err_t translate(const agent_host_event_t *view, claw_event_t *event, cJSON *payload,
                            char **owned_text)
 {
     const claw_agent_event_t *raw = view->event;
@@ -128,15 +128,15 @@ static esp_err_t translate(const claw_agent_service_event_t *view, claw_event_t 
     strcpy(event->content_type, content ? content : kind);
     return ESP_OK;
 }
-static esp_err_t agent_event(const claw_agent_service_event_t *view, void *user_ctx)
+static esp_err_t agent_event(const agent_host_event_t *view, void *user_ctx)
 {
     app_agent_owner_t *owner = user_ctx;
     esp_err_t observed = ESP_OK;
     if (owner->config.observer && owner->config.observer(view, owner->config.observer_ctx, &observed))
         return observed;
-    if (view->kind == CLAW_AGENT_SERVICE_RESPONDED)
+    if (view->kind == AGENT_HOST_RESPONDED)
         return claw_im_session_clear_input_request(app_im_session_get(), view->session_id, view->request_id);
-    if (view->kind == CLAW_AGENT_SERVICE_DELETED)
+    if (view->kind == AGENT_HOST_DELETED)
         return claw_im_session_forget(app_im_session_get(), view->session_id);
     const claw_agent_event_t *raw = view->event;
     if (raw->kind == CLAW_AGENT_EVENT_KIND_TURN_ENDED)
@@ -198,7 +198,7 @@ done:
     free(event);
     return err;
 }
-claw_agent_service_handle_t app_agent_service_get(void)
+agent_host_handle_t app_agent_service_get(void)
 {
     return s_owner ? s_owner->service : NULL;
 }
@@ -206,7 +206,7 @@ claw_agent_service_handle_t app_agent_service_get(void)
 esp_err_t app_agent_service_resolve_tool_route(void *ctx, uint32_t session_id, uint32_t turn_id,
                                                claw_agent_tool_route_cb_t callback, void *callback_ctx)
 {
-    return claw_agent_service_resolve_route(ctx, session_id, turn_id, callback, callback_ctx);
+    return agent_host_resolve_route(ctx, session_id, turn_id, callback, callback_ctx);
 }
 esp_err_t app_agent_service_create(const app_agent_service_config_t *config)
 {
@@ -217,8 +217,8 @@ esp_err_t app_agent_service_create(const app_agent_service_config_t *config)
         return ESP_ERR_NO_MEM;
     if (config)
         owner->config = *config;
-    const claw_agent_service_config_t native = {.on_event = agent_event, .user_ctx = owner};
-    esp_err_t err = claw_agent_service_create(&native, &owner->service);
+    const agent_host_config_t native = {.on_event = agent_event, .user_ctx = owner};
+    esp_err_t err = agent_host_create(&native, &owner->service);
     if (err == ESP_OK)
         s_owner = owner;
     else
@@ -227,13 +227,13 @@ esp_err_t app_agent_service_create(const app_agent_service_config_t *config)
 }
 esp_err_t app_agent_service_stop(uint32_t timeout_ms)
 {
-    return s_owner ? claw_agent_service_stop(s_owner->service, timeout_ms) : ESP_OK;
+    return s_owner ? agent_host_stop(s_owner->service, timeout_ms) : ESP_OK;
 }
 esp_err_t app_agent_service_delete(void)
 {
     if (!s_owner)
         return ESP_OK;
-    esp_err_t err = claw_agent_service_delete(s_owner->service);
+    esp_err_t err = agent_host_delete(s_owner->service);
     if (err == ESP_OK) {
         free(s_owner);
         s_owner = NULL;

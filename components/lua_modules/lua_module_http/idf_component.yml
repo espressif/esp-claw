@@ -1,4 +1,4 @@
 dependencies:
   claw_lua_runtime:
-    path: ../../claw_modules/claw_lua_runtime
+    path: ../../common/claw_lua_runtime
     require: public

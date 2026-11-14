@@ -5,11 +5,11 @@ import subprocess
 import tempfile
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[3]
-RUNTIME=ROOT/'components/claw_modules/claw_lua_runtime'
+RUNTIME=ROOT / 'components/common/claw_lua_runtime'
 with tempfile.TemporaryDirectory(prefix='console-owner-') as directory:
     binary=Path(directory)/'console_owner'
-    includes=[HERE/'include',HERE.parent/'include',RUNTIME/'test_host/include']
-    sources=[HERE/'test_console_owner.c',HERE.parent/'app_console.c',RUNTIME/'test_host/host_sync.c']
+    includes=[HERE/'include',HERE.parent/'include',ROOT / 'components/common/claw_lua_runtime/test_host/include']
+    sources=[HERE/'test_console_owner.c',HERE.parent/'app_console.c',ROOT / 'components/common/claw_lua_runtime/test_host/host_sync.c']
     command=[os.environ.get('CC','cc'),'-std=gnu11','-D_GNU_SOURCE','-g','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-omit-frame-pointer']
     subprocess.run(command+['-I'+str(x) for x in includes]+list(map(str,sources))+['-pthread','-o',str(binary)],check=True)
     subprocess.run([str(binary)],check=True,timeout=15)

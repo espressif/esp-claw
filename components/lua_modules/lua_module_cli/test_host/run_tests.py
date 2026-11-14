@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
-RUNTIME = REPO / "components/claw_modules/claw_lua_runtime"
+RUNTIME = REPO / 'components/common/claw_lua_runtime'
 MANAGED = REPO / "application/edge_agent/managed_components"
 LUA = MANAGED / "espressif__lua/lua"
 CJSON = MANAGED / "espressif__cjson/cJSON"
@@ -14,10 +14,10 @@ with tempfile.TemporaryDirectory(prefix="claw-cli-") as directory:
     sources = sorted(p for p in LUA.glob("*.c") if p.name not in {"lua.c", "luac.c", "onelua.c"})
     sources += [RUNTIME / ("src/" + name + ".c") for name in
         ("claw_lua_value", "claw_lua_vm", "claw_lua_runtime", "claw_lua_result", "claw_lua_buffer")]
-    sources += [RUNTIME / "test_host/host_platform.c", RUNTIME / "test_host/host_sync.c", CJSON / "cJSON.c",
+    sources += [REPO / 'components/common/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/common/claw_lua_runtime/test_host/host_sync.c', CJSON / "cJSON.c",
         HERE.parent / "src/lua_module_cli.c", HERE / "test_cli.c"]
-    includes = [RUNTIME / "test_host/include", RUNTIME / "include", LUA, CJSON, HERE.parent / "src",
-        REPO / "components/claw_modules/claw_utils/include", REPO / "components/common/claw_hw_registry/include"]
+    includes = [REPO / 'components/common/claw_lua_runtime/test_host/include', REPO / 'components/common/claw_lua_runtime/include', LUA, CJSON, HERE.parent / "src",
+        REPO / 'components/common/claw_utils/include', REPO / "components/common/claw_hw_registry/include"]
     binary = Path(directory) / "test_cli"
     command = [os.environ.get("CC", "cc"), "-std=gnu11", "-D_GNU_SOURCE", "-DLUA_32BITS=1",
         "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]

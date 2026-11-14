@@ -87,7 +87,7 @@ static void check_keys(lua_State *L, const char *const *keys)
 }
 static int agent_change(lua_State *L, operation_t op)
 {
-    claw_agent_service_handle_t h = claw_lua_module_context(L, "agent");
+    agent_host_handle_t h = claw_lua_module_context(L, "agent");
     const claw_execution_context_t *ctx = claw_lua_runtime_context(L);
     if (!h || !ctx)
         return claw_lua_module_error(L, "unavailable", "Agent service is unavailable");
@@ -153,31 +153,31 @@ static int agent_change(lua_State *L, operation_t op)
     esp_err_t err;
     switch (op) {
     case OP_CREATE:
-        err = claw_agent_service_session_create(h, ctx, persistence, &id);
+        err = agent_host_session_create(h, ctx, persistence, &id);
         break;
     case OP_OPEN:
-        err = claw_agent_service_session_open(h, ctx, id);
+        err = agent_host_session_open(h, ctx, id);
         break;
     case OP_SUBMIT:
-        err = claw_agent_service_session_submit(h, ctx, id, text);
+        err = agent_host_session_submit(h, ctx, id, text);
         break;
     case OP_INPUT:
-        err = claw_agent_service_session_input(h, ctx, id, request, text);
+        err = agent_host_session_input(h, ctx, id, request, text);
         break;
     case OP_RESPOND:
-        err = claw_agent_service_session_respond(h, ctx, id, request, text);
+        err = agent_host_session_respond(h, ctx, id, request, text);
         break;
     case OP_INTERRUPT:
-        err = claw_agent_service_session_interrupt(h, ctx, id);
+        err = agent_host_session_interrupt(h, ctx, id);
         break;
     case OP_CANCEL:
-        err = claw_agent_service_session_cancel(h, ctx, id);
+        err = agent_host_session_cancel(h, ctx, id);
         break;
     case OP_CLOSE:
-        err = claw_agent_service_session_close(h, ctx, id);
+        err = agent_host_session_close(h, ctx, id);
         break;
     case OP_DELETE:
-        err = claw_agent_service_session_delete(h, ctx, id);
+        err = agent_host_session_delete(h, ctx, id);
         break;
     default:
         err = ESP_ERR_INVALID_ARG;
@@ -203,7 +203,7 @@ CHANGE(submit, OP_SUBMIT) CHANGE(input, OP_INPUT) CHANGE(respond, OP_RESPOND) CH
 #undef CHANGE
         static int agent_list(lua_State *L)
 {
-    claw_agent_service_handle_t h = claw_lua_module_context(L, "agent");
+    agent_host_handle_t h = claw_lua_module_context(L, "agent");
     const claw_execution_context_t *ctx = claw_lua_runtime_context(L);
     if (!h || !ctx)
         return claw_lua_module_error(L, "unavailable", "Agent service is unavailable");
@@ -211,7 +211,7 @@ CHANGE(submit, OP_SUBMIT) CHANGE(input, OP_INPUT) CHANGE(respond, OP_RESPOND) CH
     esp_err_t err = ESP_ERR_INVALID_SIZE;
     size_t count = 0;
     for (unsigned i = 0; i < AGENT_LIST_RETRIES; ++i) {
-        err = claw_agent_service_session_list(h, ctx, NULL, 0, &count);
+        err = agent_host_session_list(h, ctx, NULL, 0, &count);
         if (err != ESP_OK && err != ESP_ERR_INVALID_SIZE)
             break;
         if (count > AGENT_LIST_MAX) {
@@ -225,7 +225,7 @@ CHANGE(submit, OP_SUBMIT) CHANGE(input, OP_INPUT) CHANGE(respond, OP_RESPOND) CH
         err = claw_lua_buffer_resize(buffer, count * sizeof(uint32_t));
         if (err != ESP_OK)
             break;
-        err = claw_agent_service_session_list(h, ctx, claw_lua_buffer_data(buffer), count, &count);
+        err = agent_host_session_list(h, ctx, claw_lua_buffer_data(buffer), count, &count);
         if (err != ESP_ERR_INVALID_SIZE)
             break;
     }
@@ -260,7 +260,7 @@ static int open_agent(lua_State *L)
     lua_setfield(L, -2, "session");
     return 1;
 }
-esp_err_t lua_module_agent_register(claw_lua_runtime_handle_t runtime, claw_agent_service_handle_t service)
+esp_err_t lua_module_agent_register(claw_lua_runtime_handle_t runtime, agent_host_handle_t service)
 {
     if (!service)
         return ESP_ERR_INVALID_ARG;

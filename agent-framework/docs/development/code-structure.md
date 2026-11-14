@@ -124,10 +124,10 @@ Framework 之外的重要路径：
 | 路径 | 责任 |
 | --- | --- |
 | `components/common/app_claw/` | 固件 lifecycle、config、原生服务与 Lua 模块装配 |
-| `components/claw_modules/claw_agent_service/` | Session 控制、唯一事件流消费者；应用负责 Event Router bridge |
-| `components/claw_modules/claw_lua_runtime/` | Lua VM、任务、预算、取消与结果存储 |
-| `components/claw_modules/claw_event_router/` | 固件事件规则 |
-| `components/claw_modules/claw_im_gateway/` | Channel outbound backend selection |
+| `components/common/agent_host/` | Session 控制、唯一事件流消费者；应用负责 Event Router bridge |
+| `components/common/claw_lua_runtime/` | Lua VM、任务、预算、取消与结果存储 |
+| `components/lua_modules/lua_module_router/` | 固件事件规则 |
+| `components/lua_modules/lua_module_im/` | Channel outbound backend selection |
 | `application/edge_agent/` | 产品启动、board、storage、HTTP config |
 
 ## 判断新代码放哪里

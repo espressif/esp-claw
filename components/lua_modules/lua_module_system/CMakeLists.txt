@@ -2,12 +2,12 @@ idf_component_register(
     SRCS
         "src/lua_module_system.c"
         "src/system_services.c"
+        "src/claw_time_sync.c"
         "src/system_info.c"
     INCLUDE_DIRS
         "src"
     REQUIRES
         claw_lua_runtime
-        claw_time_sync
         claw_utils
         esp_app_format
         esp_netif

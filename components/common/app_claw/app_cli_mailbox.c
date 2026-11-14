@@ -140,7 +140,7 @@ void app_cli_mailbox_open_failed(app_cli_mailbox_handle_t h, uint32_t id)
         session->closed = true;
     xSemaphoreGive(h->lock);
 }
-static esp_err_t copy_text(const claw_agent_service_event_t *view, app_cli_event_t *out, size_t available,
+static esp_err_t copy_text(const agent_host_event_t *view, app_cli_event_t *out, size_t available,
                            size_t *bytes)
 {
     const claw_agent_event_t *raw = view->event;
@@ -189,7 +189,7 @@ static esp_err_t copy_text(const claw_agent_service_event_t *view, app_cli_event
     memcpy(out->text, text, *bytes);
     return ESP_OK;
 }
-bool app_cli_mailbox_observe(app_cli_mailbox_handle_t h, const claw_agent_service_event_t *view, esp_err_t *error)
+bool app_cli_mailbox_observe(app_cli_mailbox_handle_t h, const agent_host_event_t *view, esp_err_t *error)
 {
     if (error)
         *error = ESP_OK;
@@ -201,7 +201,7 @@ bool app_cli_mailbox_observe(app_cli_mailbox_handle_t h, const claw_agent_servic
         xSemaphoreGive(h->lock);
         return false;
     }
-    if (view->kind != CLAW_AGENT_SERVICE_STREAM) {
+    if (view->kind != AGENT_HOST_STREAM) {
         xSemaphoreGive(h->lock);
         return true;
     }

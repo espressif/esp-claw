@@ -1,332 +1,249 @@
 dependencies:
-  claw_im_platform:
-    path: ../../claw_modules/claw_im_platform
   lua_module_im:
     path: ../../lua_modules/lua_module_im
-  claw_agent_service:
-    path: ../../claw_modules/claw_agent_service
+  agent_host:
+    path: ../agent_host
   lua_module_agent:
     path: ../../lua_modules/lua_module_agent
   claw_lua_runtime:
-    path: ../../claw_modules/claw_lua_runtime
-
+    path: ../claw_lua_runtime
   claw_hw_registry:
     path: ../claw_hw_registry
-
   audio_hub:
     path: ../audio_hub
-
-  claw_im_local:
-    path: ../../claw_modules/claw_im_local
-
   lua_module_llm_inspect:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_LLM_INSPECT} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_LLM_INSPECT} == True
     path: ../../lua_modules/lua_module_llm_inspect
-
   lua_module_mcp:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_MCP} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_MCP} == True
     path: ../../lua_modules/lua_module_mcp
-
   mcp_mdns:
     rules:
-      - if: >-
-          $CONFIG{APP_CLAW_LUA_MODULE_MCP} == True ||
-          $CONFIG{APP_CLAW_MCP_SERVER} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_MCP} == True || $CONFIG{APP_CLAW_MCP_SERVER}
+        == True
     path: ../mcp_mdns
-
   lua_module_mcp_server:
     rules:
-      - if: $CONFIG{APP_CLAW_MCP_SERVER} == True
+    - if: $CONFIG{APP_CLAW_MCP_SERVER} == True
     path: ../../lua_modules/lua_module_mcp_server
-
   claw_skill:
     path: ../../claw_modules/claw_skill
-
-  claw_event_router:
-    path: ../../claw_modules/claw_event_router
-
-  claw_im_gateway:
-    path: ../../claw_modules/claw_im_gateway
-
-  claw_im_session:
-    path: ../../claw_modules/claw_im_session
-
+  lua_module_router:
+    path: ../../lua_modules/lua_module_router
   app_registry:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
     path: ../app_registry
-
   claw_utils:
-    path: ../../claw_modules/claw_utils
-
+    path: ../claw_utils
   skill_builder:
-    path: ../../common/skill_builder
-
+    path: ../skill_builder
   lua_module_builder:
-    path: ../../common/lua_module_builder
-
+    path: ../lua_module_builder
   system_ui:
     rules:
-      - if: $CONFIG{ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT} == True && $CONFIG{APP_CLAW_SYSTEM_UI_ENABLE} == True
+    - if: $CONFIG{ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT} == True && $CONFIG{APP_CLAW_SYSTEM_UI_ENABLE}
+        == True
     path: ../system_ui
-
-  # --- lua_driver (hardware peripheral drivers) ---
-
   lua_driver_adc:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_ADC} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_DRIVER_ADC} == True
     path: ../../lua_modules/lua_driver_adc
-
   lua_driver_gpio:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_GPIO} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_DRIVER_GPIO} == True
     path: ../../lua_modules/lua_driver_gpio
-
   lua_driver_i2c:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_I2C} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_DRIVER_I2C} == True
     path: ../../lua_modules/lua_driver_i2c
-
   lua_driver_mcpwm:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_MCPWM} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_DRIVER_MCPWM} == True
     path: ../../lua_modules/lua_driver_mcpwm
-
   lua_driver_pcnt:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_PCNT} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_DRIVER_PCNT} == True
     path: ../../lua_modules/lua_driver_pcnt
-
   lua_driver_rmt:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_RMT} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_DRIVER_RMT} == True
     path: ../../lua_modules/lua_driver_rmt
-
   lua_driver_touch:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_TOUCH} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_DRIVER_TOUCH} == True
     path: ../../lua_modules/lua_driver_touch
-
   lua_driver_uart:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_UART} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_DRIVER_UART} == True
     path: ../../lua_modules/lua_driver_uart
-
-  # --- lua_module (higher-level modules) ---
-
   lua_module_audio:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_AUDIO} == True
-      - if: $CONFIG{ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_AUDIO} == True
+    - if: $CONFIG{ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT} == True
     path: ../../lua_modules/lua_module_audio
-
   lua_module_board_manager:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_BOARD_MANAGER} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_BOARD_MANAGER} == True
     path: ../../lua_modules/lua_module_board_manager
-
   lua_module_button:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_BUTTON} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_BUTTON} == True
     path: ../../lua_modules/lua_module_button
-
   lua_module_ble:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_BLE} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_BLE} == True
     path: ../../lua_modules/lua_module_ble
-
   lua_module_ble_hid:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_BLE_HID} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_BLE_HID} == True
     path: ../../lua_modules/lua_module_ble_hid
-
   lua_module_camera:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_CAMERA} == True
-      - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_CAMERA} == True
+    - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True
     path: ../../lua_modules/lua_module_camera
-
   lua_module_delay:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_DELAY} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_DELAY} == True
     path: ../../lua_modules/lua_module_delay
-
   lua_module_display:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_DISPLAY} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_DISPLAY} == True
     path: ../../lua_modules/lua_module_display
-
   lua_module_environmental_sensor:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_ENVIRONMENTAL_SENSOR} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_ENVIRONMENTAL_SENSOR} == True
     path: ../../lua_modules/lua_module_environmental_sensor
-
   lua_module_event_publisher:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_EVENT_PUBLISHER} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_EVENT_PUBLISHER} == True
     path: ../../lua_modules/lua_module_event_publisher
-
   lua_module_http_server:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_HTTP_SERVER} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_HTTP_SERVER} == True
     path: ../../lua_modules/lua_module_http_server
-
   lua_module_json:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_JSON} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_JSON} == True
     path: ../../lua_modules/lua_module_json
-
   lua_module_mqtt:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_MQTT} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_MQTT} == True
     path: ../../lua_modules/lua_module_mqtt
-
   lua_module_thread:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_THREAD} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_THREAD} == True
     path: ../../lua_modules/lua_module_thread
-
   lua_module_fuel_gauge:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_FUEL_GAUGE} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_FUEL_GAUGE} == True
     path: ../../lua_modules/lua_module_fuel_gauge
-
   lua_module_image:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_IMAGE} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_IMAGE} == True
     path: ../../lua_modules/lua_module_image
-
   lua_module_imu:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_IMU} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_IMU} == True
     path: ../../lua_modules/lua_module_imu
-
   lua_module_ir:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_IR} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_IR} == True
     path: ../../lua_modules/lua_module_ir
-
   lua_module_knob:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_KNOB} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_KNOB} == True
     path: ../../lua_modules/lua_module_knob
-
   lua_module_lcd:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_LCD} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_LCD} == True
     path: ../../lua_modules/lua_module_lcd
-
   lua_driver_ledc:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_DRIVER_LEDC} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_DRIVER_LEDC} == True
     path: ../../lua_modules/lua_driver_ledc
-
   lua_module_led_strip:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_LED_STRIP} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_LED_STRIP} == True
     path: ../../lua_modules/lua_module_led_strip
-
   lua_module_lvgl:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_LVGL} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_LVGL} == True
     path: ../../lua_modules/lua_module_lvgl
-
   lua_module_magnetometer:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_MAGNETOMETER} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_MAGNETOMETER} == True
     path: ../../lua_modules/lua_module_magnetometer
-
   lua_module_sci:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_SCI} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_SCI} == True
     path: ../../lua_modules/lua_module_sci
-
   lua_module_storage:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_STORAGE} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_STORAGE} == True
     path: ../../lua_modules/lua_module_storage
-
   lua_module_system:
-    rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_SYSTEM} == True
     path: ../../lua_modules/lua_module_system
-
   lua_module_vision:
     rules:
-      - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-      - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_VISION} == True
+    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
+    - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True
+    - if: $CONFIG{APP_CLAW_LUA_MODULE_VISION} == True
     path: ../../lua_modules/lua_module_vision
-
   lua_module_runtime:
     path: ../../lua_modules/lua_module_runtime
-
   lua_module_http:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_MODULE_HTTP} == True
     path: ../../lua_modules/lua_module_http
-
   lua_module_web_search:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_MODULE_WEB_SEARCH} == True
     path: ../../lua_modules/lua_module_web_search
-
   lua_module_app:
     path: ../../lua_modules/lua_module_app
-
   lua_module_skill:
     path: ../../lua_modules/lua_module_skill
-
-  claw_time_sync:
-    path: ../../claw_modules/claw_time_sync
-
-  claw_scheduler:
-    path: ../../claw_modules/claw_scheduler
-
   lua_module_scheduler:
     path: ../../lua_modules/lua_module_scheduler
-
   lua_module_cli:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_MODULE_CLI} == True
     path: ../../lua_modules/lua_module_cli
-
-  lua_module_router:
-    path: ../../lua_modules/lua_module_router

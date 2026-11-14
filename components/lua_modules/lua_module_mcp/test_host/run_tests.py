@@ -9,13 +9,13 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
-RUNTIME = REPO / "components/claw_modules/claw_lua_runtime"
+RUNTIME = REPO / 'components/common/claw_lua_runtime'
 MANAGED = REPO / "application/edge_agent/managed_components"
 LUA = MANAGED / "espressif__lua/lua"
 CJSON = MANAGED / "espressif__cjson/cJSON"
 
 SERVER = "--server" in sys.argv
-SERVER_COMPONENT = REPO / "components/claw_modules/claw_mcp_server"
+SERVER_COMPONENT = REPO / 'components/lua_modules/lua_module_mcp_server'
 
 with tempfile.TemporaryDirectory(prefix="claw-mcp-") as directory:
     tmp = Path(directory)
@@ -27,22 +27,22 @@ with tempfile.TemporaryDirectory(prefix="claw-mcp-") as directory:
     header.write_text(header.read_text().replace("typedef uint32_t esp_mcp_mgr_handle_t;",
         "typedef uintptr_t esp_mcp_mgr_handle_t;").replace("typedef uint32_t esp_mcp_transport_handle_t;",
         "typedef uintptr_t esp_mcp_transport_handle_t;"))
-    includes = [HERE / "include", RUNTIME / "test_host/include", RUNTIME / "include",
+    includes = [HERE / "include", REPO / 'components/common/claw_lua_runtime/test_host/include', REPO / 'components/common/claw_lua_runtime/include',
         REPO / "components/common/mcp_protocol/include", LUA, CJSON, sdk / "include", sdk / "src/priv_include", HERE.parent / "src",
         REPO / "components/lua_modules/lua_module_http/src",
-        REPO / "components/common/mcp_mdns/include", REPO / "components/claw_modules/claw_utils/include",
+        REPO / "components/common/mcp_mdns/include", REPO / 'components/common/claw_utils/include',
         REPO / "components/common/claw_hw_registry/include"]
     sources = sorted(p for p in LUA.glob("*.c") if p.name not in {"lua.c", "luac.c", "onelua.c"})
     sources += [RUNTIME / ("src/" + name + ".c") for name in
         ("claw_lua_value", "claw_lua_vm", "claw_lua_runtime", "claw_lua_result", "claw_lua_buffer")]
-    sources += [RUNTIME / "test_host/host_platform.c", RUNTIME / "test_host/host_sync.c", CJSON / "cJSON.c",
-        REPO / "components/claw_modules/claw_utils/src/claw_http_policy.c"]
+    sources += [REPO / 'components/common/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/common/claw_lua_runtime/test_host/host_sync.c', CJSON / "cJSON.c",
+        REPO / 'components/common/claw_utils/src/claw_http_policy.c']
     sources += sorted((sdk / "src").glob("*.c")) + sorted((HERE.parent / "src").glob("*.c"))
-    sources += [HERE / "host_mcp_network.c", REPO / "components/common/mcp_protocol/src/mcp_protocol.c", REPO / "components/claw_modules/claw_utils/src/claw_json.c"]
+    sources += [HERE / "host_mcp_network.c", REPO / "components/common/mcp_protocol/src/mcp_protocol.c", REPO / 'components/common/claw_utils/src/claw_json.c']
     if SERVER:
-        includes.insert(0, SERVER_COMPONENT / "test_host/include")
-        includes += [SERVER_COMPONENT / "include", SERVER_COMPONENT / "src"]
-        sources += sorted((SERVER_COMPONENT / "src").glob("*.c")) + sorted((SERVER_COMPONENT / "test_host").glob("*.c"))
+        includes.insert(0, REPO / 'components/lua_modules/lua_module_mcp_server/test_host/native/include')
+        includes += [REPO / 'components/lua_modules/lua_module_mcp_server/src', REPO / 'components/lua_modules/lua_module_mcp_server/src']
+        sources += sorted((REPO / 'components/lua_modules/lua_module_mcp_server/src').glob("*.c")) + sorted((REPO / 'components/lua_modules/lua_module_mcp_server/test_host/native').glob("*.c"))
         sources += [REPO / "components/common/mcp_mdns/src/mcp_mdns.c"]
         for name in ("mcp_server", "runtime", "thread"):
             component = REPO / ("components/lua_modules/lua_module_" + name)
@@ -56,6 +56,7 @@ with tempfile.TemporaryDirectory(prefix="claw-mcp-") as directory:
         "-fno-omit-frame-pointer", "-include", str(HERE / "include/host_sdk.h")]
     if SERVER:
         command += ["-DHOST_REAL_MDNS=1"]
+    sources = list(dict.fromkeys(sources))
     command += ["-I" + str(p) for p in includes] + list(map(str, sources))
     subprocess.run(command + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
     subprocess.run([str(binary), directory], check=True)

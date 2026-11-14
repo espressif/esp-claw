@@ -42,20 +42,20 @@ esp_err_t nvs_commit(nvs_handle_t h) { (void)h; return ESP_OK; }
 static atomic_uint opens, creates, sends, media_sends;
 static atomic_bool block, entered;
 static atomic_size_t text_length;
-esp_err_t claw_agent_service_session_open(claw_agent_service_handle_t h, const claw_execution_context_t *ctx, uint32_t id)
+esp_err_t agent_host_session_open(agent_host_handle_t h, const claw_execution_context_t *ctx, uint32_t id)
 {
     assert(h && ctx); atomic_fetch_add(&opens, 1);
     return id < 3000000000U ? ESP_ERR_NOT_FOUND : ESP_OK;
 }
-esp_err_t claw_agent_service_session_create(claw_agent_service_handle_t h, const claw_execution_context_t *ctx,
+esp_err_t agent_host_session_create(agent_host_handle_t h, const claw_execution_context_t *ctx,
                                             claw_agent_session_persistence_t persistence, uint32_t *id)
 {
     (void)persistence; assert(h && ctx);
     *id = 3000000000U + atomic_fetch_add(&creates, 1); return ESP_OK;
 }
-esp_err_t claw_agent_service_session_delete(claw_agent_service_handle_t h, const claw_execution_context_t *ctx, uint32_t id)
+esp_err_t agent_host_session_delete(agent_host_handle_t h, const claw_execution_context_t *ctx, uint32_t id)
 { (void)h; (void)ctx; (void)id; return ESP_OK; }
-esp_err_t claw_agent_service_session_list(claw_agent_service_handle_t h, const claw_execution_context_t *ctx,
+esp_err_t agent_host_session_list(agent_host_handle_t h, const claw_execution_context_t *ctx,
                                           uint32_t *ids, size_t capacity, size_t *count)
 {
     (void)h; (void)ctx; *count = 512;

@@ -123,7 +123,7 @@ claw_agent_event_free(&event);
 
 检查：
 
-- `claw_agent_service` 是否创建并启动。
+- `agent_host` 是否创建并启动。
 - Session 是否有 event pump，且没有第二个 consumer 抢读。
 - Router rule 是否匹配 `source=agent,event_type=out_message`。
 - channel/chat route 是否随输入传入。

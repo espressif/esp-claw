@@ -1,5 +1,0 @@
-dependencies:
-  claw_agent_service:
-    path: ../claw_agent_service
-  agent-framework:
-    path: ../../../agent-framework

@@ -1,103 +1,73 @@
-## IDF Component Manager Manifest File
 dependencies:
-  claw_im_platform:
-    path: ../../../components/claw_modules/claw_im_platform
   lua_module_im:
     path: ../../../components/lua_modules/lua_module_im
-  claw_agent_service:
-    path: ../../../components/claw_modules/claw_agent_service
+  agent_host:
+    path: ../../../components/common/agent_host
   lua_module_agent:
     path: ../../../components/lua_modules/lua_module_agent
   idf:
-    version: ">=6.1,<6.2"
-
+    version: '>=6.1,<6.2'
   espressif/esp_board_manager:
-    version: "^0.6"
+    version: ^0.6
     public: true
-
   app_claw:
     path: ../../../components/common/app_claw
-
   claw_lua_runtime:
-    path: ../../../components/claw_modules/claw_lua_runtime
-
+    path: ../../../components/common/claw_lua_runtime
   app_config:
     path: ../components/app_config
-
   captive_dns:
     path: ../../../components/common/captive_dns
-
   espressif/ramfs:
-    version: "^0.1"
-
+    version: ^0.1
   claw_utils:
-    path: ../../../components/claw_modules/claw_utils
-
+    path: ../../../components/common/claw_utils
   system_ui:
     rules:
     - if: $CONFIG{ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT} == True
     path: ../../../components/common/system_ui
-
   http_reuse:
     path: ../../../components/common/http_reuse
-
   http_server:
     path: ../components/http_server
-
   settings:
     path: ../../../components/common/settings
-
   wifi_manager:
     path: ../../../components/common/wifi_manager
-
   esp_video:
     path: ../../../components/common/esp_video
     matches:
     - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True
-
   lua_module_runtime:
     path: ../../../components/lua_modules/lua_module_runtime
-
   lua_module_http:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_MODULE_HTTP} == True
     path: ../../../components/lua_modules/lua_module_http
-
   lua_module_web_search:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_MODULE_WEB_SEARCH} == True
     path: ../../../components/lua_modules/lua_module_web_search
-
   lua_module_app:
     path: ../../../components/lua_modules/lua_module_app
-
   lua_module_skill:
     path: ../../../components/lua_modules/lua_module_skill
-
   lua_module_llm_inspect:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_MODULE_LLM_INSPECT} == True
     path: ../../../components/lua_modules/lua_module_llm_inspect
-
-  claw_time_sync:
-    path: ../../../components/claw_modules/claw_time_sync
-
-  claw_scheduler:
-    path: ../../../components/claw_modules/claw_scheduler
-
+  lua_module_system:
+    path: ../../../components/lua_modules/lua_module_system
   lua_module_scheduler:
     path: ../../../components/lua_modules/lua_module_scheduler
-
   lua_module_mcp:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_MODULE_MCP} == True
     path: ../../../components/lua_modules/lua_module_mcp
-
   lua_module_mcp_server:
     rules:
     - if: $CONFIG{APP_CLAW_MCP_SERVER} == True
     path: ../../../components/lua_modules/lua_module_mcp_server
-
   lua_module_cli:
     rules:
     - if: $CONFIG{APP_CLAW_LUA_MODULE_CLI} == True

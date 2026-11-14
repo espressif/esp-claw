@@ -1,7 +1,14 @@
 dependencies:
-  claw_im_gateway:
-    path: ../../claw_modules/claw_im_gateway
-  claw_im_session:
-    path: ../../claw_modules/claw_im_session
   claw_lua_runtime:
-    path: ../../claw_modules/claw_lua_runtime
+    path: ../../common/claw_lua_runtime
+  claw_utils:
+    path: ../../common/claw_utils
+  espressif/cjson: ^1.7.19
+  espressif/esp_websocket_client:
+    version: ^1.4.0
+    rules:
+    - if: $CONFIG{APP_CLAW_IM_QQ} == True || $CONFIG{APP_CLAW_IM_FEISHU} == True
+  agent_host:
+    path: ../../common/agent_host
+  agent-framework:
+    path: ../../../agent-framework

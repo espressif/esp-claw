@@ -1,5 +1,5 @@
 dependencies:
   claw_lua_runtime:
-    path: ../../claw_modules/claw_lua_runtime
-  claw_scheduler:
-    path: ../../claw_modules/claw_scheduler
+    path: ../../common/claw_lua_runtime
+  claw_utils:
+    path: ../../common/claw_utils

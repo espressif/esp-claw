@@ -63,7 +63,7 @@ idf_component_register(
     INCLUDE_DIRS
         "include"
     REQUIRES
-        claw_im_platform
+        lua_module_im
         claw_lua_runtime
         claw_hw_registry
     PRIV_REQUIRES
