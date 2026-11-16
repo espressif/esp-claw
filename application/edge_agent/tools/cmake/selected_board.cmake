@@ -1,0 +1,15 @@
+# Resolve the generated board selection without loading any unselected board.
+set(EDGE_AGENT_BOARD_PATH "")
+set(_board_generated "${CMAKE_SOURCE_DIR}/components/gen_bmgr_codes/CMakeLists.txt")
+if(EXISTS "${_board_generated}")
+    file(STRINGS "${_board_generated}" _board_path_line REGEX "^message\\(STATUS \"Board Path: .+\"\\)$")
+    if(_board_path_line)
+        list(GET _board_path_line 0 _board_path_line)
+        string(REGEX REPLACE "^message\\(STATUS \"Board Path: (.*)\"\\)$" "\\1"
+            EDGE_AGENT_BOARD_PATH "${_board_path_line}")
+    endif()
+endif()
+set(EDGE_AGENT_STORAGE_FLASH_ARGS FLASH_IN_PROJECT)
+if(EDGE_AGENT_BOARD_PATH AND EXISTS "${EDGE_AGENT_BOARD_PATH}/project.cmake")
+    include("${EDGE_AGENT_BOARD_PATH}/project.cmake")
+endif()

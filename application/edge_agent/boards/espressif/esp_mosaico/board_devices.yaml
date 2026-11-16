@@ -190,8 +190,9 @@ devices:
     peripherals:
       - name: i2c_master
 
-  # Optional DVP camera module, left expansion slot only. SCCB shares i2c_master.
+  # Reserved DVP camera wiring; camera support is currently disabled.
   - name: camera
+    gen_skip: true
     type: camera
     version: default
     sub_type: dvp

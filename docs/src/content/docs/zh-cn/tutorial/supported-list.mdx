@@ -22,6 +22,10 @@ ESP-Claw 需要至少 8MB Flash 和 8MB PSRAM。
 
 请见 <LinkToSource relativePath="application/edge_agent/boards/" />。
 
+ESP-Mosaico（ESP32-S31，硬件 v1.1 / v1.2）已提供板级配置，详见 <LinkToSource relativePath="application/edge_agent/boards/espressif/esp_mosaico/README.md" />。仅使用保留 Vibe Mode 的板级配置：6MB 应用、3MB SYSTEM、5056KiB DATA，摄像头禁用。ESP-Iris、维护工具和专用 bootloader 仅由该板加载；首次安装包初始化 DATA，日常更新保留 DATA。
+
+Mosaico 使用与 Vibe Mode 一致的 ESP-IDF 6.2 commit `0dbf385b4a1ca51336b1961d9ce440f75cc0cb9f`，包含跨固件软件复位时清除 PSRAM ECC 残留配置的修复。其他开发板的 SDK 选择不变。
+
 <Aside title="需要适配新的开发板？" type="tip">
     ESP-Claw 使用 ESP Board Manager 适配多种开发板。
 

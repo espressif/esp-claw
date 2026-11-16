@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Check pre-IDF board routing and stale partition configuration in isolation."""
+import subprocess
+import sys
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+APP = Path(__file__).resolve().parents[4]
+BOARD = Path(__file__).resolve().parents[1]
+
+
+class IsolationTests(unittest.TestCase):
+    def test_setup_with_existing_checkout(self):
+        spec = importlib.util.spec_from_file_location('mosaico_board_tools', BOARD / 'mosaico.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            checkout = root / 'utils'
+            checkout.mkdir()
+            python = root / 'host-env/bin/python'
+            python.parent.mkdir(parents=True)
+            python.touch()
+            with mock.patch.object(module, 'UTILS', checkout), \
+                 mock.patch.object(module, 'HOST_PYTHON', python), \
+                 mock.patch.object(module, 'check_utils'), \
+                 mock.patch.object(module.subprocess, 'run') as run:
+                module.setup()
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0][:4], [str(python), '-m', 'pip', 'install'])
+
+    def test_pinned_tools_accept_device_registry(self):
+        utils = BOARD / '.deps/esp-mosaico-utils/mosaico-tools'
+        if not utils.exists():
+            self.skipTest('Run board setup to test the pinned registry loader')
+        sys.path.insert(0, str(utils / 'tools'))
+        from mosaico_cli.workspace import load_workspace
+        from mosaico_cli.registry import select_model
+        model = select_model(load_workspace(utils, explicit=str(BOARD)), None)
+        self.assertEqual(model.target, 'esp32s31')
+        self.assertTrue(model.preview_target)
+        self.assertEqual(model.recovery_usb_ids[0]['pid'], '0x0020')
+
+    def test_other_board_does_not_load_mosaico(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            generated = root / 'components/gen_bmgr_codes'
+            generated.mkdir(parents=True)
+            other = APP / 'boards/espressif/esp32_S3_DevKitC_1'
+            (generated / 'CMakeLists.txt').write_text(f'message(STATUS "Board Path: {other}")\n')
+            script = root / 'test.cmake'
+            script.write_text(f'''set(CMAKE_SOURCE_DIR "{root}")
+include("{APP}/tools/cmake/selected_board.cmake")
+if(EXTRA_COMPONENT_DIRS OR EDGE_AGENT_BOOTLOADER_COMPONENT_DIRS OR MOSAICO_UTILS_ROOT)
+    message(FATAL_ERROR "Unselected board loaded Mosaico dependencies")
+endif()
+if(NOT EDGE_AGENT_STORAGE_FLASH_ARGS STREQUAL "FLASH_IN_PROJECT")
+    message(FATAL_ERROR "Other board DATA flash behavior changed")
+endif()
+if(NOT EDGE_AGENT_BOARD_PATH STREQUAL "{other}")
+    message(FATAL_ERROR "Board selection parser failed")
+endif()
+''')
+            subprocess.run(['cmake', '-P', str(script)], check=True, capture_output=True)
+
+    def test_partition_offset_override_is_board_local(self):
+        for mosaico in (False, True):
+            with self.subTest(mosaico=mosaico), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                generated = root / 'components/gen_bmgr_codes'
+                generated.mkdir(parents=True)
+                (root / 'build').mkdir()
+                (root / 'partitions_16MB.csv').touch()
+                (generated / 'board_manager.defaults').write_text(
+                    'CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y\n' +
+                    ('CONFIG_PARTITION_TABLE_OFFSET=0x8000\n' if mosaico else ''))
+                (root / 'sdkconfig').write_text('CONFIG_KEEP=y\nCONFIG_PARTITION_TABLE_OFFSET=0x9000\n')
+                script = root / 'test.cmake'
+                script.write_text(f'''set(CMAKE_SOURCE_DIR "{root}")
+set(CMAKE_BINARY_DIR "{root}/build")
+include("{APP}/tools/cmake/flash_partition_defaults.cmake")
+''')
+                subprocess.run(['cmake', '-P', str(script)], check=True, capture_output=True)
+                config = (root / 'sdkconfig').read_text()
+                defaults = (root / 'build/edge_agent_partition_auto.defaults').read_text()
+                self.assertIn('CONFIG_KEEP=y', config)
+                self.assertEqual('CONFIG_PARTITION_TABLE_OFFSET=0x9000' in config, not mosaico)
+                self.assertEqual('CONFIG_PARTITION_TABLE_OFFSET=0x8000' in defaults, mosaico)
+
+
+if __name__ == '__main__':
+    unittest.main()

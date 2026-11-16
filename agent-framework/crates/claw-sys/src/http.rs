@@ -274,10 +274,8 @@ mod espidf_driver {
     type HttpEventHandleCb = unsafe extern "C" fn(*mut esp_http_client_event_t) -> c_int;
     type CrtBundleAttachFn = unsafe extern "C" fn(*mut c_void) -> c_int;
 
-    // Only the prefix fields we set are declared; the rest of the struct is
-    // zeroed by the caller and ignored by us. esp_http_client reads the full
-    // struct, so we must match its real layout. We therefore use the documented
-    // field order from esp_http_client.h.
+    // Stable private input ABI, translated by claw_rs_http_init.c to the selected
+    // SDK's configuration. Keep the layout compatible with existing archives.
     #[repr(C)]
     struct esp_http_client_config_t {
         url: *const c_char,
@@ -318,13 +316,12 @@ mod espidf_driver {
         keep_alive_interval: c_int,
         keep_alive_count: c_int,
         if_name: *mut c_void,
-        // Remaining optional fields and addr_type are left out. The C-side ABI
-        // guard verifies that they still fit here; zero initialization keeps
-        // every omitted option disabled and addr_type at its default value.
+        // The C adapter leaves SDK-only fields zeroed, including addr_type
+        // and any future options.
         _reserved: [u8; 64],
     }
 
-    // `claw_rs_idf_compat.c` asserts the corresponding ESP-IDF C layout. Keep
+    // `claw_rs_idf_compat.c` asserts the corresponding stable C input layout. Keep
     // these assertions in Rust as the other half of that ABI contract.
     const _: [(); 208] = [(); core::mem::size_of::<esp_http_client_config_t>()];
     const _: [(); 56] = [(); core::mem::offset_of!(esp_http_client_config_t, client_key_password)];
@@ -338,6 +335,7 @@ mod espidf_driver {
     const _: [(); 124] = [(); core::mem::offset_of!(esp_http_client_config_t, keep_alive_enable)];
 
     extern "C" {
+        #[link_name = "claw_rs_http_client_init"]
         fn esp_http_client_init(config: *const esp_http_client_config_t) -> *mut c_void;
         fn esp_http_client_set_url(client: *mut c_void, url: *const c_char) -> c_int;
         fn esp_http_client_set_method(client: *mut c_void, method: c_int) -> c_int;

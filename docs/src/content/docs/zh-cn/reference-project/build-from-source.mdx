@@ -18,7 +18,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 <Steps>
 1. **准备 ESP-IDF 环境**
 
-   参考 [ESP-IDF 安装指南](https://docs.espressif.com/projects/esp-idf/zh_CN/v6.1/esp32s3/get-started/index.html#get-started-set-up-tools) 安装 ESP-IDF v6.1。暂时不要激活 ESP-IDF 环境；按下方顺序激活可确保优先使用 ESP-IDF 的 C 编译器。
+   参考 [ESP-IDF 安装指南](https://docs.espressif.com/projects/esp-idf/zh_CN/v6.1/esp32s3/get-started/index.html#get-started-set-up-tools) 安装 ESP-IDF v6.1 或更新版本；ESP-Mosaico 使用支持 ESP32-S31 的 ESP-IDF v6.2 开发版本。项目仅设置最低 IDF 版本要求，SDK 回调和 libc ABI 仍在编译期检查。暂时不要激活 ESP-IDF 环境；按下方顺序激活可确保优先使用 ESP-IDF 的 C 编译器。
 
    固件构建包含使用 Rust 编写的 ESP32-S3 核心。安装 [Rust toolchain](https://www.rust-lang.org/tools/install)，再安装 Espressif Rust toolchain：
 
@@ -36,7 +36,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
    Windows 会自动配置这些环境变量，无需执行上述命令。
 
-   最后激活 ESP-IDF 环境。必须在加载 `espup` 环境后执行此步骤，确保构建使用 ESP-IDF v6.1 所需的 C 编译器。
+   最后激活 ESP-IDF 环境。必须在加载 `espup` 环境后执行此步骤，确保构建使用 所选 ESP-IDF 版本所需的 C 编译器。
 
    激活 IDF 环境后，安装 ESP Board Manager 包：
    ```bash

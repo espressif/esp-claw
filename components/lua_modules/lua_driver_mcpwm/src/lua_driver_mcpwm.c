@@ -196,6 +196,10 @@ static esp_err_t lua_driver_mcpwm_destroy(lua_driver_mcpwm_ud_t *ud)
     return claw_lua_hw_release(&ud->lease);
 }
 
+/* Some SDK revisions expose this API; the 6.2 development SDK may not.
+ * Probe the symbol instead of assuming availability from its version number. */
+extern esp_err_t mcpwm_timer_get_resolution(mcpwm_timer_handle_t timer, uint32_t *resolution_hz) __attribute__((weak));
+
 static esp_err_t lua_driver_mcpwm_create(lua_driver_mcpwm_ud_t *ud)
 {
     ESP_RETURN_ON_ERROR(lua_driver_mcpwm_calc_period_ticks(ud->config.resolution_hz, ud->config.frequency_hz, &ud->period_ticks), TAG, "invalid initial period");
@@ -209,12 +213,11 @@ static esp_err_t lua_driver_mcpwm_create(lua_driver_mcpwm_ud_t *ud)
         .flags.update_period_on_empty = false,
     };
     ESP_RETURN_ON_ERROR(mcpwm_new_timer(&timer_config, &ud->timer), TAG, "create timer failed");
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 2, 0)
-    ESP_RETURN_ON_ERROR(mcpwm_timer_get_resolution(ud->timer, &ud->config.resolution_hz), TAG, "get timer resolution failed");
-#else
-    /* Older IDF has no public API to read the adjusted timer resolution. */
-    ESP_LOGW(TAG, "using requested timer resolution; hardware rounding may affect PWM frequency");
-#endif
+    if (mcpwm_timer_get_resolution) {
+        ESP_RETURN_ON_ERROR(mcpwm_timer_get_resolution(ud->timer, &ud->config.resolution_hz), TAG, "get timer resolution failed");
+    } else {
+        ESP_LOGW(TAG, "using requested timer resolution; hardware rounding may affect PWM frequency");
+    }
     ESP_RETURN_ON_ERROR(lua_driver_mcpwm_calc_period_ticks(ud->config.resolution_hz, ud->config.frequency_hz, &ud->period_ticks), TAG, "invalid actual period");
     ESP_RETURN_ON_ERROR(mcpwm_timer_set_period(ud->timer, ud->period_ticks), TAG, "set initial period failed");
 

@@ -1,7 +1,7 @@
 ## IDF Component Manager Manifest File
 dependencies:
   idf:
-    version: ">=6.1,<6.2"
+    version: ">=6.1"
 
   espressif/esp_board_manager:
     version: "^0.6"

@@ -11,6 +11,7 @@ idf_component_register(
         "test_claw_sys.c"
         "test_wifi.c"
         "../../../csrc/claw_rs_idf_compat.c"
+        "../../../csrc/claw_rs_http_init.c"
         "../../../csrc/claw_rs_http_poll.c"
         "../../../csrc/claw_rs_log.c"
     INCLUDE_DIRS

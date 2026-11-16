@@ -6,7 +6,7 @@ dependencies:
   lua_module_agent:
     path: ../../../components/lua_modules/lua_module_agent
   idf:
-    version: '>=6.1,<6.2'
+    version: '>=6.1'
   espressif/esp_board_manager:
     version: ^0.6
     public: true

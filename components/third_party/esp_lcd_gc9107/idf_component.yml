@@ -1,6 +1,6 @@
 dependencies:
   cmake_utilities: "0.5.3"
-  idf: ">=6.1,<6.2"
+  idf: ">=6.1"
 description: ESP LCD GC9107 with ESP-IDF v6.1 compatibility fix
 repository: git://github.com/espressif/esp-iot-solution.git
 repository_info:

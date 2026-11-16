@@ -6,6 +6,7 @@
 #include "app_claw.h"
 #include "app_claw_hw_bridge.h"
 #include "app_fs.h"
+#include "board_lifecycle.h"
 #include "claw_version.h"
 #include "claw_paths.h"
 #include "edge_agent_version.h"
@@ -398,6 +399,7 @@ static void memory_monitor_task(void *arg)
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(edge_agent_board_start());
     esp_log_level_set("esp-x509-crt-bundle", ESP_LOG_WARN);
     esp_log_level_set("http_reuse", ESP_LOG_WARN);
 
@@ -505,5 +507,6 @@ void app_main(void)
     xTaskCreate(memory_monitor_task, "mem_mon", 4096, NULL, 1, NULL);
 #endif
 
+    if (runtime_err == ESP_OK) ESP_ERROR_CHECK(edge_agent_board_ready());
     app_free_runtime_state();
 }

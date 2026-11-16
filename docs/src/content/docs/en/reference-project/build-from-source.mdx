@@ -18,7 +18,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 <Steps>
 1. **Prepare the ESP-IDF environment**
 
-   Follow the [ESP-IDF get-started guide](https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32s3/get-started/index.html#get-started-set-up-tools) and install ESP-IDF v6.1. Do not export the ESP-IDF environment yet; the activation order below ensures that ESP-IDF's C compiler takes priority.
+   Follow the [ESP-IDF get-started guide](https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32s3/get-started/index.html#get-started-set-up-tools) and install ESP-IDF v6.1 or newer. ESP-Mosaico uses an ESP-IDF v6.2 development checkout with ESP32-S31 support. The project sets a minimum IDF version; SDK callback and libc ABI checks still run at compile time. Do not export the ESP-IDF environment yet; the activation order below ensures that ESP-IDF's C compiler takes priority.
 
    The firmware build includes an ESP32-S3 core written in Rust. Install the [Rust toolchain](https://www.rust-lang.org/tools/install), then install the Espressif Rust toolchain:
 
@@ -36,7 +36,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
    Windows configures these environment variables automatically, so the command above is not required.
 
-   Finally, activate the ESP-IDF environment. Keep this step after loading the `espup` environment so the build uses the C compiler required by ESP-IDF v6.1.
+   Finally, activate the ESP-IDF environment. Keep this step after loading the `espup` environment so the build uses the C compiler required by the selected ESP-IDF version.
 
    After activating the IDF environment, install the ESP Board Manager package:
    ```bash

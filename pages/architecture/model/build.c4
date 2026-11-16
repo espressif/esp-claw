@@ -18,8 +18,8 @@ model {
       metadata { source 'application/edge_agent/boards/; application/edge_agent/CMakeLists.txt' }
     }
     board_metadata = directory 'Board metadata' {
-      description '所选板的设备和外设描述，生成板级 Skill'
-      metadata { source 'application/edge_agent/boards/; components/build_support/skill_builder/cmake/board_skill.cmake' }
+      description '所选板设备、外设和可选构建钩子；Mosaico 独占 Iris/产品 bootloader，固定前 2MiB 维护区；其他板不加载这些依赖'
+      metadata { source 'application/edge_agent/boards/; components/build_support/skill_builder/cmake/board_skill.cmake; application/edge_agent/tools/cmake/flash_partition_defaults.cmake; application/edge_agent/boards/espressif/esp_mosaico/partitions.csv; application/edge_agent/boards/espressif/esp_mosaico/project.cmake; application/edge_agent/boards/espressif/esp_mosaico/project_after.cmake' }
     }
     component_skills = directory 'Component skills/' {
       description '当前构建组件的 Skill 文档与资源'
@@ -46,7 +46,7 @@ model {
       metadata { source 'application/edge_agent/CMakeLists.txt' }
     }
     data_image = artifact 'storage.bin · initial seed' {
-      description '可写 DATA 分区的初始镜像；运行时缺失恢复由各服务负责'
+      description '可写 DATA 初始镜像；Mosaico 仅首次 install 包包含它，普通 flash/update 排除 DATA'
       metadata { source 'application/edge_agent/CMakeLists.txt' }
     }
     firmware = artifact 'edge_agent.bin' {

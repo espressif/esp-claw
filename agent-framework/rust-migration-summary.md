@@ -281,7 +281,7 @@ Event Router 仍负责规则匹配，IM Gateway 仍按 `channel + chat_id` 选�
 
 ### 8.1 ESP-IDF 版本约束
 
-当前 Framework 只支持 ESP-IDF v6.1.x，已验证 checkout 为 `release/v6.1` @ `3e24f276fa9be527762c0c0891ad3fbb00029f06`。构建会校验 IDF 版本和 `esp_http_client_config_t` ABI fingerprint；不兼容的 header 会在构建期失败，而不是在设备运行时产生错位 FFI。
+Framework 最低要求 ESP-IDF v6.1，无最高版本限制。Rust HTTP 固定输入结构由 C 适配层按字段转换为所选 SDK 结构；编译期继续校验事件回调和 libc ABI。已有预编译库仅在构建副本中重绑定 HTTP 初始化符号，原始压缩库保持不变。此前验证的 v6.1 checkout 为 `release/v6.1` @ `3e24f276fa9be527762c0c0891ad3fbb00029f06`。IDF 6.2 的 HTTP 配置新增字段通过 C 适配层隔离；不兼容的事件回调或 libc ABI 会在编译期失败。
 
 CI 固件镜像已迁移到 `espressif/idf:v6.1-beta1`，旧的本地 `esp_idf_patch.cmake` 被删除。分支还包含 v6.1 stream event、timer teardown、libc target 和多芯片构建修复。
 
@@ -410,7 +410,7 @@ Python 工具统一进入根 uv workspace，共享 `uv.lock` 和 `.venv`。
 - [ ] Router/IM 保留 route 和 correlation context，长回复不逐 token 入队。
 - [ ] C Capability descriptor 正确声明 group、LLM callable 和 lifecycle state。
 - [ ] DATA/SYSTEM Skill roots 顺序正确，用户 Skill 覆盖内置 Skill。
-- [ ] 构建环境使用受支持的 ESP-IDF v6.1.x，并安装 `zstd`。
+- [ ] 构建环境使用 ESP-IDF v6.1 或更新版本，并安装 `zstd`。
 - [ ] 目标芯片存在匹配的 committed `.a.zst`；Rust 改动后重新生成并执行 `--check`。
 - [ ] `cache_profile` feature 与 C header/event consumer 保持一致。
 - [ ] production 与 rich logging feature 不同时启用。

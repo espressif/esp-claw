@@ -5,10 +5,10 @@
  */
 
 /*
- * Compile-time guard for the ESP-IDF ABI consumed by claw-sys's handwritten
- * Rust FFI. Keep this translation unit in every firmware/test component that
+ * Compile-time guard for the stable Rust input ABI and SDK callbacks.
+ * Keep this translation unit in every firmware/test component that
  * links claw-sys so an unsupported SDK fails at build time instead of passing
- * a misaligned esp_http_client_config_t to esp_http_client_init().
+ * an incompatible callback or file ABI to Rust.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -16,9 +16,10 @@
 
 #include "esp_http_client.h"
 #include "esp_idf_version.h"
+#include "claw_rs_http_config.h"
 
-#if ESP_IDF_VERSION_MAJOR != 6 || ESP_IDF_VERSION_MINOR != 1
-#error "claw-sys supports ESP-IDF v6.1.x only"
+#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(6, 1, 0)
+#error "claw-sys requires ESP-IDF v6.1 or newer"
 #endif
 
 #if !CONFIG_LIBC_NEWLIB
@@ -56,30 +57,39 @@ _Static_assert(ESP_ERR_HTTP_WRITE_DATA == 0x7003,
 
 /*
  * These offsets mirror esp_http_client_config_t in claw-sys/src/http.rs.
- * Checking the fields Rust writes catches both unconditional upstream fields
- * and Kconfig-dependent fields inserted anywhere in the consumed prefix.
+ * The C adapter translates this fixed input to the selected SDK by field name;
+ * SDK additions and Kconfig-dependent fields no longer shift the Rust input.
  */
-_Static_assert(offsetof(esp_http_client_config_t, url) == 0,
-               "ESP-IDF HTTP ABI changed before url");
-_Static_assert(offsetof(esp_http_client_config_t, client_key_password) == 56,
-               "ESP-IDF HTTP ABI changed before client_key_password");
-_Static_assert(offsetof(esp_http_client_config_t, event_handler) == 92,
-               "ESP-IDF HTTP ABI changed before event_handler");
-_Static_assert(offsetof(esp_http_client_config_t, transport_type) == 96,
-               "ESP-IDF HTTP ABI changed before transport_type");
-_Static_assert(offsetof(esp_http_client_config_t, buffer_size) == 100,
-               "ESP-IDF HTTP ABI changed before buffer_size");
-_Static_assert(offsetof(esp_http_client_config_t, buffer_size_tx) == 104,
-               "ESP-IDF HTTP ABI changed before buffer_size_tx");
-_Static_assert(offsetof(esp_http_client_config_t, user_data) == 108,
-               "ESP-IDF HTTP ABI changed before user_data");
-_Static_assert(offsetof(esp_http_client_config_t, is_async) == 112,
-               "ESP-IDF HTTP ABI changed before is_async");
-_Static_assert(offsetof(esp_http_client_config_t, crt_bundle_attach) == 120,
-               "ESP-IDF HTTP ABI changed before crt_bundle_attach");
-_Static_assert(offsetof(esp_http_client_config_t, keep_alive_enable) == 124,
-               "ESP-IDF HTTP ABI changed before keep_alive_enable");
+_Static_assert(offsetof(claw_rs_http_config_t, url) == 0,
+               "Stable Rust HTTP config ABI changed before url");
+_Static_assert(offsetof(claw_rs_http_config_t, client_key_password) == 56,
+               "Stable Rust HTTP config ABI changed before client_key_password");
+_Static_assert(offsetof(claw_rs_http_config_t, event_handler) == 92,
+               "Stable Rust HTTP config ABI changed before event_handler");
+_Static_assert(offsetof(claw_rs_http_config_t, transport_type) == 96,
+               "Stable Rust HTTP config ABI changed before transport_type");
+_Static_assert(offsetof(claw_rs_http_config_t, buffer_size) == 100,
+               "Stable Rust HTTP config ABI changed before buffer_size");
+_Static_assert(offsetof(claw_rs_http_config_t, buffer_size_tx) == 104,
+               "Stable Rust HTTP config ABI changed before buffer_size_tx");
+_Static_assert(offsetof(claw_rs_http_config_t, user_data) == 108,
+               "Stable Rust HTTP config ABI changed before user_data");
+_Static_assert(offsetof(claw_rs_http_config_t, is_async) == 112,
+               "Stable Rust HTTP config ABI changed before is_async");
+_Static_assert(offsetof(claw_rs_http_config_t, crt_bundle_attach) == 120,
+               "Stable Rust HTTP config ABI changed before crt_bundle_attach");
+_Static_assert(offsetof(claw_rs_http_config_t, keep_alive_enable) == 124,
+               "Stable Rust HTTP config ABI changed before keep_alive_enable");
 
-/* Rust reserves 208 bytes, including zero-filled space for IDF's tail fields. */
-_Static_assert(sizeof(esp_http_client_config_t) <= 208,
-               "ESP-IDF HTTP config no longer fits claw-sys's reserved storage");
+/* Retain the reserved bytes so existing prebuilt archives remain compatible. */
+_Static_assert(sizeof(claw_rs_http_config_t) == 208,
+               "Stable Rust HTTP config size changed");
+
+/* The SDK still calls the Rust event handler directly. Guard the entire payload. */
+_Static_assert(sizeof(esp_http_client_event_t) == 28, "ESP-IDF HTTP event size changed");
+_Static_assert(offsetof(esp_http_client_event_t, client) == 4, "HTTP event client moved");
+_Static_assert(offsetof(esp_http_client_event_t, data) == 8, "HTTP event data moved");
+_Static_assert(offsetof(esp_http_client_event_t, data_len) == 12, "HTTP event length moved");
+_Static_assert(offsetof(esp_http_client_event_t, user_data) == 16, "HTTP event context moved");
+_Static_assert(offsetof(esp_http_client_event_t, header_key) == 20, "HTTP event header key moved");
+_Static_assert(offsetof(esp_http_client_event_t, header_value) == 24, "HTTP event header value moved");
