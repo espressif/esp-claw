@@ -322,6 +322,7 @@ static const claw_execution_context_t model = {.source = CLAW_EXECUTION_MODEL, .
 static agent_host_handle_t service;
 static atomic_uint observed, outputs, errors, closes, turns, pending, responded, deleted;
 static atomic_bool callback_entered, callback_blocked, delete_in_callback;
+static atomic_uint reject_outputs;
 static char output_routes[8][96], output_texts[8][32];
 static esp_err_t observe(const agent_host_event_t *e, void *ctx)
 {
@@ -347,6 +348,10 @@ static esp_err_t observe(const agent_host_event_t *e, void *ctx)
             break;
         }
         case CLAW_AGENT_EVENT_KIND_OUTPUT_END: {
+            if (atomic_load(&reject_outputs)) {
+                atomic_fetch_sub(&reject_outputs, 1);
+                return ESP_ERR_NOT_FINISHED;
+            }
             unsigned n = atomic_load(&outputs);
             assert(n < 8);
             strcpy(output_routes[n], e->route->correlation_id);
@@ -398,6 +403,7 @@ static void complete(uint32_t id, uint32_t turn, const char *text)
 {
     emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, turn, NULL);
     emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, text);
+    atomic_store(&reject_outputs, 2);
     emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
     emit(id, CLAW_AGENT_EVENT_KIND_TURN_ENDED, turn, NULL);
 }

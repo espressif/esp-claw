@@ -44,6 +44,7 @@ typedef enum {
 } claw_event_router_route_t;
 
 typedef struct {
+    char event_id[48];
     claw_event_router_route_t route;
     uint32_t matched_rules;
     uint32_t action_count;
@@ -59,7 +60,7 @@ typedef struct {
 // Callback envelopes remain charged to admission until return. Never stop or
 // delete this router from its own callback. Publication/CRUD are reentrant.
 typedef void (*claw_event_router_result_cb_t)(const claw_event_t *event, const claw_event_router_result_t *result,
-                                              void *ctx);
+                                              const claw_execution_context_t *execution, void *ctx);
 typedef struct {
     claw_lua_runtime_handle_t runtime; // Borrowed; outlives this router and all its jobs.
     const char *rules_path;
@@ -69,6 +70,7 @@ typedef struct {
     size_t max_document_bytes;       // Default 128 KiB, max 256 KiB.
     size_t max_rule_snapshots;       // Current + retained old versions, default 4, max 32.
     size_t max_snapshot_bytes;       // Parsed/compiled snapshots, default 4 MiB, max 32 MiB.
+    size_t result_history_len;       // Bounded terminal receipts, default 32, max 128.
     size_t event_queue_len;          // Default 16, max 64; excludes the current event.
     size_t max_active_events;        // Default 4, max 16. Set 1 for global serialization.
     size_t max_event_bytes;          // Queued/active/copying envelopes, default 256 KiB, max 16 MiB.
@@ -118,4 +120,8 @@ esp_err_t claw_event_router_add_rule_json(claw_event_router_handle_t handle, con
 esp_err_t claw_event_router_update_rule_json(claw_event_router_handle_t handle, const char *json);
 esp_err_t claw_event_router_delete_rule(claw_event_router_handle_t handle, const char *id);
 esp_err_t claw_event_router_get_last_result(claw_event_router_handle_t handle, claw_event_router_result_t *out);
+// NOT_FINISHED while admitted; NOT_FOUND for an unknown/evicted/foreign ID.
+// Restricted callers can query only their own host identity and parent Session.
+esp_err_t claw_event_router_get_event_result(claw_event_router_handle_t handle, const char *event_id,
+                                             const claw_execution_context_t *context, claw_event_router_result_t *out);
 void claw_event_router_free_buffer(void *buffer);

@@ -82,7 +82,7 @@ static esp_err_t scheduler_save_definition(claw_scheduler_handle_t handle)
 
 static esp_err_t scheduler_load(claw_scheduler_handle_t handle)
 {
-    for (size_t i = 0; i < handle->capacity; ++i) if (handle->entries[i].publishing) return ESP_ERR_INVALID_STATE;
+    for (size_t i = 0; i < handle->capacity; ++i) if ((handle->entries[i].publishing || handle->entries[i].pending_event_id[0])) return ESP_ERR_INVALID_STATE;
     claw_scheduler_item_t *items = calloc(handle->capacity, sizeof(*items));
     claw_scheduler_entry_t *entries = calloc(handle->capacity, sizeof(*entries));
     if (!items || !entries) { free(items); free(entries); return ESP_ERR_NO_MEM; }
@@ -103,6 +103,11 @@ static esp_err_t scheduler_load(claw_scheduler_handle_t handle)
     if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) goto done;
     for (size_t i = 0; i < count; ++i) {
         // Never replay a past tick on restart. Refresh from now, retaining counts and pause state.
+        if (handle->config.await_completion && entries[i].status == CLAW_SCHEDULER_STATUS_RUNNING) {
+            // An interrupted accepted operation is uncertain; do not replay it.
+            entries[i].status = CLAW_SCHEDULER_STATUS_ERROR;
+            entries[i].last_error_code = ESP_ERR_INVALID_STATE;
+        }
         if (entries[i].status == CLAW_SCHEDULER_STATUS_ERROR) { entries[i].next_fire_ms = -1; continue; }
         err = scheduler_refresh(handle, &entries[i], claw_scheduler_now_ms());
         if (err != ESP_OK) goto done;
@@ -149,7 +154,7 @@ static esp_err_t scheduler_publish_event(claw_scheduler_handle_t handle, const c
     rendered = cJSON_PrintUnformatted(root);
     if (!rendered) goto done;
     if (strlen(rendered) > SCHEDULER_EVENT_PAYLOAD_BYTES) { err = ESP_ERR_INVALID_SIZE; goto done; }
-    snprintf(event->event_id, sizeof(event->event_id), "sch-%08" PRIx32 "-%08" PRIx32, (uint32_t)now, esp_random());
+    strcpy(event->event_id, entry->pending_event_id);
     strlcpy(event->source, "scheduler", sizeof(event->source));
     strlcpy(event->event_type, entry->item.event_type, sizeof(event->event_type));
     strlcpy(event->source_channel, entry->item.source_channel, sizeof(event->source_channel));
@@ -174,35 +179,80 @@ done:
     return err;
 }
 
-// Entry is marked publishing before releasing the mutex. Mutations of this entry and reload return busy.
+// Called locked. Success means all selected routing actions completed.
+static void finish_fire(claw_scheduler_handle_t handle, claw_scheduler_entry_t *entry, esp_err_t result)
+{
+    entry->pending_event_id[0] = 0;
+    entry->completion_received = false;
+    entry->last_error_code = result;
+    if (result == ESP_OK) {
+        entry->last_success_ms = claw_scheduler_now_ms();
+        ++entry->run_count;
+        entry->status = entry->paused_after_fire ? CLAW_SCHEDULER_STATUS_PAUSED : CLAW_SCHEDULER_STATUS_SCHEDULED;
+        if (entry->item.kind == CLAW_SCHEDULER_ITEM_ONCE) {
+            entry->next_fire_ms = -1;
+            if (!entry->paused_after_fire)
+                entry->status = CLAW_SCHEDULER_STATUS_COMPLETED;
+        } else
+            (void)scheduler_refresh(handle, entry, claw_scheduler_now_ms());
+    } else {
+        entry->status = CLAW_SCHEDULER_STATUS_ERROR;
+        entry->next_fire_ms = -1;
+    }
+}
+esp_err_t claw_scheduler_complete_event(claw_scheduler_handle_t handle, const char *id, esp_err_t result)
+{
+    if (!handle || !id || !id[0])
+        return ESP_ERR_INVALID_ARG;
+    scheduler_lock(handle);
+    esp_err_t err = ESP_ERR_NOT_FOUND;
+    for (size_t i = 0; i < handle->capacity; i++) {
+        claw_scheduler_entry_t *entry = &handle->entries[i];
+        if (!entry->occupied || strcmp(entry->pending_event_id, id))
+            continue;
+        if (entry->completion_received)
+            break;
+        if (entry->publishing) {
+            entry->completion_received = true;
+            entry->completion_result = result;
+            err = ESP_OK;
+        } else {
+            finish_fire(handle, entry, result);
+            err = handle->config.persist_after_fire ? scheduler_save_state(handle) : ESP_OK;
+        }
+        break;
+    }
+    scheduler_unlock(handle);
+    return err;
+}
+// Entry and receipt are pinned before invoking the borrowed publisher.
 static esp_err_t scheduler_fire(claw_scheduler_handle_t handle, claw_scheduler_entry_t *entry, bool immediate)
 {
-    if (entry->publishing || atomic_load(&handle->stopping) || entry->run_count == INT_MAX) return ESP_ERR_INVALID_STATE;
+    if (entry->publishing || entry->pending_event_id[0] || atomic_load(&handle->stopping) || entry->run_count == INT_MAX)
+        return ESP_ERR_INVALID_STATE;
     int64_t now = claw_scheduler_now_ms();
     int64_t planned = immediate ? now : entry->next_fire_ms;
-    bool paused = entry->status == CLAW_SCHEDULER_STATUS_PAUSED;
+    entry->paused_after_fire = entry->status == CLAW_SCHEDULER_STATUS_PAUSED;
     entry->publishing = true;
     entry->status = CLAW_SCHEDULER_STATUS_RUNNING;
+    entry->last_fire_ms = now;
+    snprintf(entry->pending_event_id, sizeof(entry->pending_event_id), "sch-%08" PRIx32 "-%08" PRIx32,
+             (uint32_t)now, esp_random());
+    // Checkpoint uncertainty before publishing an operation that may have side effects.
+    if (handle->config.await_completion && handle->config.persist_after_fire && scheduler_save_state(handle) != ESP_OK) {
+        entry->publishing = false;
+        finish_fire(handle, entry, ESP_FAIL);
+        return ESP_FAIL;
+    }
     scheduler_unlock(handle);
     esp_err_t err = scheduler_publish_event(handle, entry, planned, now);
     scheduler_lock(handle);
     entry->publishing = false;
-    entry->last_fire_ms = now;
-    entry->last_error_code = err;
-    if (err == ESP_OK) {
-        entry->last_success_ms = now;
-        ++entry->run_count;
-        entry->status = paused ? CLAW_SCHEDULER_STATUS_PAUSED : CLAW_SCHEDULER_STATUS_SCHEDULED;
-        if (entry->item.kind == CLAW_SCHEDULER_ITEM_ONCE) {
-            entry->next_fire_ms = -1;
-            if (!paused) entry->status = CLAW_SCHEDULER_STATUS_COMPLETED;
-        } else (void)scheduler_refresh(handle, entry, now);
-    } else {
-        // An uncertain delivery is not automatically retried on the next tick.
-        entry->status = CLAW_SCHEDULER_STATUS_ERROR;
-        entry->next_fire_ms = -1;
-    }
-    return err; // Success means event accepted, not script/agent completion.
+    if (err != ESP_OK || !handle->config.await_completion)
+        finish_fire(handle, entry, err);
+    else if (entry->completion_received)
+        finish_fire(handle, entry, entry->completion_result);
+    return err; // Publication accepted; use snapshot for the eventual action result.
 }
 
 static void scheduler_worker(void *ctx)
@@ -337,7 +387,7 @@ static esp_err_t scheduler_put(claw_scheduler_handle_t handle, const claw_schedu
     if (err != ESP_OK) { free(normalized); return err; }
     scheduler_lock(handle);
     claw_scheduler_entry_t *entry = scheduler_find(handle, normalized->id);
-    if ((update && !entry) || (!update && entry) || (entry && entry->publishing)) {
+    if ((update && !entry) || (!update && entry) || (entry && (entry->publishing || entry->pending_event_id[0]))) {
         err = entry ? ESP_ERR_INVALID_STATE : ESP_ERR_NOT_FOUND;
         goto done;
     }
@@ -365,7 +415,7 @@ static esp_err_t scheduler_change(claw_scheduler_handle_t handle, const char *id
     if (!handle || !id || !id[0]) return ESP_ERR_INVALID_ARG;
     scheduler_lock(handle);
     claw_scheduler_entry_t *entry = scheduler_find(handle, id);
-    esp_err_t err = entry ? entry->publishing ? ESP_ERR_INVALID_STATE : ESP_OK : ESP_ERR_NOT_FOUND;
+    esp_err_t err = entry ? (entry->publishing || entry->pending_event_id[0]) ? ESP_ERR_INVALID_STATE : ESP_OK : ESP_ERR_NOT_FOUND;
     if (err != ESP_OK) goto done;
     *handle->backup = *entry;
     if (change == CHANGE_REMOVE) memset(entry, 0, sizeof(*entry));
@@ -456,7 +506,7 @@ esp_err_t claw_scheduler_handle_time_sync(claw_scheduler_handle_t handle)
     int64_t now = claw_scheduler_now_ms();
     for (size_t i = 0; i < handle->capacity; ++i) {
         claw_scheduler_entry_t *entry = &handle->entries[i];
-        if (entry->occupied && !entry->publishing && entry->status != CLAW_SCHEDULER_STATUS_ERROR &&
+        if (entry->occupied && !entry->publishing && !entry->pending_event_id[0] && entry->status != CLAW_SCHEDULER_STATUS_ERROR &&
             scheduler_refresh(handle, entry, now) != ESP_OK) err = ESP_FAIL;
     }
     (void)scheduler_save_state(handle);

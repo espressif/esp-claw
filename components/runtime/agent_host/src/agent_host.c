@@ -40,7 +40,8 @@ typedef struct {
     agent_host_input_control_t input_control;
     char *output;
     size_t output_length, output_capacity;
-    bool discarded, suppressed;
+    bool discarded, suppressed, output_pending;
+    int64_t output_retry_us;
 } session_t;
 typedef struct {
     uint32_t session_id, turn_id;
@@ -340,9 +341,16 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
         break;
     }
     unlock(h);
-    if (publish)
-        (void)notify(h, &view);
+    esp_err_t publication = publish ? notify(h, &view) : ESP_OK;
     lock(h);
+    if (event->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_END && publish && publication == ESP_ERR_NOT_FINISHED && !h->stopping) {
+        // Nothing was accepted. Pin the existing bounded output and route; only
+        // this Session pauses stream reads while other Sessions continue.
+        s->output_pending = true;
+        s->output_retry_us = esp_timer_get_time() + (int64_t)STREAM_POLL_MS * 1000;
+        return;
+    }
+    s->output_pending = false;
     s->publishing_request = false;
     if (event->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_END)
         reset_output(s);
@@ -442,9 +450,19 @@ static void worker(void *arg)
                 active = true;
                 continue;
             }
+            if (s->output_pending) {
+                if (h->stopping || esp_timer_get_time() >= s->output_retry_us) {
+                    const claw_agent_event_t end = {.kind = CLAW_AGENT_EVENT_KIND_OUTPUT_END};
+                    process_event(h, s, &end);
+                }
+                if (s->output_pending) {
+                    active = true;
+                    continue;
+                }
+            }
             // A callback (or another caller during it) may submit a new input.
             // Recheck the receipt barrier after every borrowed event callback.
-            for (unsigned n = 0; s->open && !s->input_operation && n < STREAM_EVENTS_PER_PASS; ++n) {
+            for (unsigned n = 0; s->open && !s->input_operation && !s->output_pending && n < STREAM_EVENTS_PER_PASS; ++n) {
                 claw_agent_event_t event = {0};
                 esp_err_t err = claw_agent_session_receive(s->id, &event, 0);
                 if (err == ESP_ERR_TIMEOUT)

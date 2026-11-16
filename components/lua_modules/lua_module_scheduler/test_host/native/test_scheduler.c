@@ -21,6 +21,8 @@ static atomic_int publish_result;
 static claw_scheduler_handle_t active_service;
 static claw_scheduler_snapshot_t snapshot;
 static const char *mount_root;
+static char pending_id[48];
+static bool complete_inline;
 
 int __real_mkdir(const char *path, mode_t mode);
 int __wrap_mkdir(const char *path, mode_t mode)
@@ -40,6 +42,9 @@ int gettimeofday(struct timeval *out, void *zone)
 static esp_err_t publish(const claw_event_t *event, void *ctx)
 {
     assert(ctx==&publications);
+    strcpy(pending_id, event->event_id);
+    if (complete_inline)
+        assert(claw_scheduler_complete_event(active_service, event->event_id, ESP_OK) == ESP_OK);
     cJSON *payload=cJSON_Parse(event->payload_json);assert(payload);
     cJSON *id=cJSON_GetObjectItemCaseSensitive(payload,"schedule_id");assert(cJSON_IsString(id));
     assert(cJSON_IsString(cJSON_GetObjectItemCaseSensitive(payload,"planned_time_ms")));
@@ -188,6 +193,26 @@ int main(int argc,char **argv)
     assert(access(path,F_OK)==0&&access(backup,F_OK)!=0);
     assert(claw_scheduler_get_snapshot(active_service,"recovered",&snapshot)==ESP_OK);
     assert(claw_scheduler_delete(active_service)==ESP_OK);
+    host_nvs_clear();
+    assert(!unlink(path));
+    config.await_completion = true;
+    assert(claw_scheduler_create(&config, &active_service) == ESP_OK);
+    assert(claw_scheduler_parse_item_json_string("{\"id\":\"receipt\",\"kind\":\"once\",\"start_at_ms\":\"1893456000001\"}", item) == ESP_OK);
+    assert(claw_scheduler_add(active_service, item) == ESP_OK);
+    atomic_store(&publish_result, ESP_OK);
+    assert(claw_scheduler_trigger_now(active_service, "receipt") == ESP_OK);
+    assert(claw_scheduler_get_snapshot(active_service, "receipt", &snapshot) == ESP_OK);
+    assert(snapshot.status == CLAW_SCHEDULER_STATUS_RUNNING && snapshot.run_count == 0);
+    assert(claw_scheduler_remove(active_service, "receipt") == ESP_ERR_INVALID_STATE);
+    assert(claw_scheduler_complete_event(active_service, pending_id, ESP_FAIL) == ESP_OK);
+    assert(claw_scheduler_get_snapshot(active_service, "receipt", &snapshot) == ESP_OK);
+    assert(snapshot.status == CLAW_SCHEDULER_STATUS_ERROR && snapshot.run_count == 0);
+    assert(claw_scheduler_complete_event(active_service, pending_id, ESP_OK) == ESP_ERR_NOT_FOUND);
+    complete_inline = true;
+    assert(claw_scheduler_trigger_now(active_service, "receipt") == ESP_OK);
+    assert(claw_scheduler_get_snapshot(active_service, "receipt", &snapshot) == ESP_OK);
+    assert(snapshot.status == CLAW_SCHEDULER_STATUS_COMPLETED && snapshot.run_count == 1);
+    assert(claw_scheduler_delete(active_service) == ESP_OK);
     host_nvs_clear();free(path);free(backup);free(system);free(data);free(results);free(item);
     puts("Scheduler lifecycle, concurrency, precision, persistence and real Lua integration passed");
     return 0;

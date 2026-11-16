@@ -17,12 +17,14 @@ typedef enum {
     ROUTER_STATS,
     EVENT_CANCEL,
     EVENT_PURGE,
-    ROUTER_LAST
+    ROUTER_LAST,
+    EVENT_RESULT
 } operation_t;
 static int error(lua_State *L, esp_err_t err)
 {
     return claw_lua_module_error(L,
-                                 err == ESP_ERR_NOT_FOUND       ? "not_found"
+                                 err == ESP_ERR_NOT_FINISHED    ? "pending"
+                                 : err == ESP_ERR_NOT_FOUND       ? "not_found"
                                  : err == ESP_ERR_INVALID_ARG   ? "invalid_rule"
                                  : err == ESP_ERR_INVALID_SIZE  ? "too_large"
                                  : err == ESP_ERR_INVALID_STATE ? "conflict"
@@ -61,8 +63,8 @@ static int call(lua_State *L, operation_t op)
         size_t bytes;
         value = lua_tolstring(L, -1, &bytes);
         luaL_argcheck(L, bytes <= 128 * 1024, 1, "rule exceeds input budget");
-    } else if (op == RULE_GET || op == RULE_REMOVE || op == EVENT_CANCEL)
-        value = string(L, 1, op == EVENT_CANCEL ? 47 : 63, false);
+    } else if (op == RULE_GET || op == RULE_REMOVE || op == EVENT_CANCEL || op == EVENT_RESULT)
+        value = string(L, 1, op == EVENT_CANCEL || op == EVENT_RESULT ? 47 : 63, false);
     else if (op == EVENT_PURGE) {
         value = string(L, 1, 31, true);
         source = string(L, 2, 31, true);
@@ -104,9 +106,11 @@ static int call(lua_State *L, operation_t op)
         lua_setfield(L, -2, "revision");
         return 1;
     }
-    if (op == ROUTER_LAST) {
+    if (op == ROUTER_LAST || op == EVENT_RESULT) {
         claw_event_router_result_t *r = lua_newuserdatauv(L, sizeof(*r), 0);
-        esp_err_t err = claw_event_router_get_last_result(h, r);
+        esp_err_t err = op == EVENT_RESULT
+                            ? claw_event_router_get_event_result(h, value, claw_lua_runtime_context(L), r)
+                            : claw_event_router_get_last_result(h, r);
         if (err != ESP_OK)
             return error(L, err);
         lua_createtable(L, 0, 8);
@@ -122,6 +126,7 @@ static int call(lua_State *L, operation_t op)
 #define TEXT(name)                                                                                                     \
     lua_pushstring(L, r->name);                                                                                        \
     lua_setfield(L, -2, #name)
+        TEXT(event_id);
         TEXT(first_rule_id);
         TEXT(ack);
 #undef TEXT
@@ -189,6 +194,7 @@ static int call(lua_State *L, operation_t op)
     {                                                                                                                  \
         return call(L, op);                                                                                            \
     }
+WRAP(event_result, EVENT_RESULT)
 WRAP(list, RULE_LIST)
 WRAP(snapshot, RULE_SNAPSHOT) WRAP(replace, RULE_REPLACE) WRAP(stats, ROUTER_STATS)
 WRAP(get, RULE_GET) WRAP(add, RULE_ADD) WRAP(update, RULE_UPDATE) WRAP(remove_rule, RULE_REMOVE)
@@ -207,6 +213,7 @@ WRAP(get, RULE_GET) WRAP(add, RULE_ADD) WRAP(update, RULE_UPDATE) WRAP(remove_ru
                                          {"cancel", cancel_event},
                                          {"purge", purge_queue},
                                          {"last_result", last_result},
+                                         {"result", event_result},
                                          {NULL, NULL}};
     luaL_newlib(L, functions);
     return 1;

@@ -21,6 +21,9 @@ typedef struct {
     const char *text; // Complete output at OUTPUT_END, otherwise NULL.
 } agent_host_event_t;
 // Synchronous, borrowed event data; called without service locks. Keep bounded.
+// OUTPUT_END may return NOT_FINISHED only before accepting work: the host pins
+// its bounded output/route and retries while other Sessions continue. Other
+// errors are terminal. Accepted output is never automatically replayed.
 // May use session APIs, but may not stop/delete this service from the callback.
 typedef esp_err_t (*agent_host_event_cb_t)(const agent_host_event_t *event, void *user_ctx);
 typedef struct {

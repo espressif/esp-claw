@@ -53,6 +53,13 @@ typedef struct {
 
 typedef enum { ROUTER_EXEC_READY, ROUTER_EXEC_WAITING, ROUTER_EXEC_DONE } router_execution_state_t;
 
+typedef struct {
+    claw_event_router_result_t result;
+    claw_execution_source_t source;
+    uint64_t session_id;
+    char principal[128];
+} router_receipt_t;
+
 struct claw_event_router_t {
     claw_event_router_config_t config;
     char *rules_path, *recovery_path;
@@ -66,6 +73,8 @@ struct claw_event_router_t {
     uint64_t revision;
     router_execution_t *execution;
     claw_event_router_result_t last;
+    router_receipt_t *receipts;
+    size_t next_receipt;
 };
 
 void router_lock(claw_event_router_handle_t h);

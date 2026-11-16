@@ -159,6 +159,9 @@ esp_err_t router_publish(claw_event_router_handle_t h, const claw_event_t *event
         for (router_event_t *p = h->head; p && err == ESP_OK; p = p->next)
             if (!strcmp(p->event.event_id, packet->event.event_id))
                 err = ESP_ERR_INVALID_STATE;
+        for (size_t i = 0; i < h->config.result_history_len && err == ESP_OK; i++)
+            if (!strcmp(h->receipts[i].result.event_id, packet->event.event_id))
+                err = ESP_ERR_INVALID_STATE;
         if (err == ESP_OK) {
             if (h->tail)
                 h->tail->next = packet;
@@ -254,9 +257,16 @@ static router_event_t *take_terminal(claw_event_router_handle_t h, TickType_t *w
 }
 static void retire_packet(claw_event_router_handle_t h, router_event_t *packet)
 {
+    strcpy(packet->result.event_id, packet->event.event_id);
     packet->result.handled_at_ms = claw_utils_time_now_ms();
     router_lock(h);
     h->last = packet->result;
+    router_receipt_t *receipt = &h->receipts[h->next_receipt];
+    receipt->result = packet->result;
+    receipt->source = packet->context.source;
+    receipt->session_id = packet->context.session_id;
+    strcpy(receipt->principal, packet->context.principal);
+    h->next_receipt = (h->next_receipt + 1) % h->config.result_history_len;
     router_unlock(h);
     packet->next = NULL;
     router_lock(h);
@@ -291,7 +301,7 @@ static void result_worker(void *arg)
         }
         if (h->config.on_result) {
             callback_router = h;
-            h->config.on_result(&packet->event, &packet->result, h->config.user_ctx);
+            h->config.on_result(&packet->event, &packet->result, &packet->context, h->config.user_ctx);
             callback_router = NULL;
         }
         size_t bytes = packet->bytes;
@@ -385,6 +395,7 @@ esp_err_t claw_event_router_create(const claw_event_router_config_t *config, cla
 #define DEFAULT(name, value)                                                                                           \
     if (!h->config.name)                                                                                               \
     h->config.name = value
+    DEFAULT(result_history_len, 32);
     DEFAULT(max_rules, 32);
     DEFAULT(max_actions_per_rule, 8);
     DEFAULT(max_document_bytes, 128 * 1024);
@@ -397,7 +408,7 @@ esp_err_t claw_event_router_create(const claw_event_router_config_t *config, cla
     DEFAULT(event_timeout_ms, 10000);
     DEFAULT(task_stack_bytes, 16384);
 #undef DEFAULT
-    if (h->config.max_rules > 128 || h->config.max_actions_per_rule > 16 || h->config.max_document_bytes > 256 * 1024 ||
+    if (h->config.result_history_len > 128 || h->config.max_rules > 128 || h->config.max_actions_per_rule > 16 || h->config.max_document_bytes > 256 * 1024 ||
         h->config.max_rule_snapshots < 2 || h->config.max_rule_snapshots > 32 || h->config.max_snapshot_bytes > 32 * 1024 * 1024 ||
         h->config.max_active_events > 16 || h->config.max_event_bytes > 16 * 1024 * 1024 ||
         h->config.event_queue_len > 64 || h->config.script_timeout_ms > 30000 || h->config.event_timeout_ms > 120000 ||
@@ -405,6 +416,7 @@ esp_err_t claw_event_router_create(const claw_event_router_config_t *config, cla
         free(h);
         return ESP_ERR_INVALID_ARG;
     }
+    h->receipts = calloc(h->config.result_history_len, sizeof(*h->receipts));
     h->execution = calloc(h->config.max_active_events, sizeof(*h->execution));
     h->revision = (uint64_t)esp_random() << 32;
     h->rules_path = strdup(config->rules_path);
@@ -419,7 +431,7 @@ esp_err_t claw_event_router_create(const claw_event_router_config_t *config, cla
     atomic_init(&h->results_running, false);
     atomic_init(&h->running, false);
     esp_err_t err = ESP_ERR_NO_MEM;
-    if (!h->execution || !h->rules_path || (config->recovery_rules_path && !h->recovery_path) || !h->mutex || !h->edits ||
+    if (!h->receipts || !h->execution || !h->rules_path || (config->recovery_rules_path && !h->recovery_path) || !h->mutex || !h->edits ||
         !h->lifecycle || !h->wake || !h->result_wake)
         goto fail;
     err = router_rules_load(h, true);
@@ -439,6 +451,7 @@ fail:
         vSemaphoreDelete(h->wake);
     if (h->result_wake)
         vSemaphoreDelete(h->result_wake);
+    free(h->receipts);
     free(h->execution);
     free(h->rules_path);
     free(h->recovery_path);
@@ -522,6 +535,7 @@ esp_err_t claw_event_router_delete(claw_event_router_handle_t h)
     vSemaphoreDelete(h->lifecycle);
     vSemaphoreDelete(h->wake);
     vSemaphoreDelete(h->result_wake);
+    free(h->receipts);
     free(h->execution);
     free(h->rules_path);
     free(h->recovery_path);
@@ -591,4 +605,34 @@ esp_err_t claw_event_router_get_stats(claw_event_router_handle_t h, claw_event_r
         out->active += h->execution[i].packet != NULL;
     router_unlock(h);
     return ESP_OK;
+}
+
+esp_err_t claw_event_router_get_event_result(claw_event_router_handle_t h, const char *id,
+                                             const claw_execution_context_t *ctx, claw_event_router_result_t *out)
+{
+    if (!h || !id || !id[0] || !out || !context_valid(ctx))
+        return ESP_ERR_INVALID_ARG;
+    esp_err_t err = ESP_ERR_NOT_FOUND;
+    router_lock(h);
+    for (size_t i = 0; i < h->config.result_history_len; i++) {
+        router_receipt_t *r = &h->receipts[i];
+        bool allowed = (ctx->source != CLAW_EXECUTION_MODEL && ctx->source != CLAW_EXECUTION_MCP) ||
+                       (ctx->source == r->source && ctx->session_id == r->session_id &&
+                        !strcmp(ctx->principal, r->principal));
+        if (allowed && !strcmp(r->result.event_id, id)) {
+            *out = r->result;
+            err = ESP_OK;
+            break;
+        }
+    }
+    for (router_event_t *p = h->head; p && err == ESP_ERR_NOT_FOUND; p = p->next)
+        if (!strcmp(p->event.event_id, id) && owned(p, ctx))
+            err = ESP_ERR_NOT_FINISHED;
+    for (size_t i = 0; i < h->config.max_active_events && err == ESP_ERR_NOT_FOUND; i++) {
+        router_event_t *p = h->execution[i].packet;
+        if (p && !strcmp(p->event.event_id, id) && owned(p, ctx))
+            err = ESP_ERR_NOT_FINISHED;
+    }
+    router_unlock(h);
+    return err;
 }

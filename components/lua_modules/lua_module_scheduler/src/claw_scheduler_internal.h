@@ -25,6 +25,9 @@
 typedef struct {
     bool occupied;
     bool publishing;
+    bool completion_received, paused_after_fire;
+    esp_err_t completion_result;
+    char pending_event_id[48];
     claw_scheduler_item_t item;
     claw_scheduler_status_t status;
     int64_t next_fire_ms;

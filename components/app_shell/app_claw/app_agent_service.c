@@ -196,6 +196,8 @@ done:
     free(json);
     free(owned_text);
     free(event);
+    if (raw->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_END && (err == CLAW_LUA_ERR_BUSY || err == ESP_ERR_NO_MEM))
+        return ESP_ERR_NOT_FINISHED;
     return err;
 }
 agent_host_handle_t app_agent_service_get(void)

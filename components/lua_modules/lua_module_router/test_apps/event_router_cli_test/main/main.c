@@ -30,8 +30,9 @@ static int list_rules(int argc, char **argv)
     claw_event_router_free_buffer(json);
     return err == ESP_OK ? 0 : 1;
 }
-static void completed(const claw_event_t *event, const claw_event_router_result_t *result, void *ctx)
+static void completed(const claw_event_t *event, const claw_event_router_result_t *result, const claw_execution_context_t *execution, void *ctx)
 {
+    (void)execution;
     (void)event;
     smoke_t *smoke = ctx;
     smoke->result = *result;

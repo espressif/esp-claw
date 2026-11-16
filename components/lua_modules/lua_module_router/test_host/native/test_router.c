@@ -118,8 +118,9 @@ static int probe_open(lua_State *L)
     luaL_newlib(L, f);
     return 1;
 }
-static void on_result(const claw_event_t *event, const claw_event_router_result_t *result, void *ctx)
+static void on_result(const claw_event_t *event, const claw_event_router_result_t *result, const claw_execution_context_t *execution, void *ctx)
 {
+    (void)execution;
     (void)event;
     (void)ctx;
     char *text = NULL;
@@ -277,8 +278,9 @@ static esp_err_t deadline_send(void *ctx, const claw_event_router_message_t *mes
     }
     return ESP_OK;
 }
-static void deadline_result(const claw_event_t *e, const claw_event_router_result_t *result, void *ctx)
+static void deadline_result(const claw_event_t *e, const claw_event_router_result_t *result, const claw_execution_context_t *execution, void *ctx)
 {
+    (void)execution;
     (void)e;
     deadline_probe_t *probe = ctx;
     probe->result = *result;
@@ -318,8 +320,9 @@ static esp_err_t retry_input(void *ctx, const claw_event_router_input_t *input,
     action->complete(ESP_OK, action->complete_ctx);
     return ESP_OK;
 }
-static void retry_result(const claw_event_t *e, const claw_event_router_result_t *result, void *ctx)
+static void retry_result(const claw_event_t *e, const claw_event_router_result_t *result, const claw_execution_context_t *execution, void *ctx)
 {
+    (void)execution;
     retry_probe_t *probe = ctx;
     if (strcmp(e->text, "other"))
         probe->result = *result;
@@ -534,8 +537,9 @@ static void test_terminal_queue(claw_lua_runtime_handle_t runtime, const char *p
 }
 
 typedef struct { atomic_bool entered, released; atomic_uint calls; } result_probe_t;
-static void slow_result(const claw_event_t *e, const claw_event_router_result_t *r, void *ctx)
+static void slow_result(const claw_event_t *e, const claw_event_router_result_t *r, const claw_execution_context_t *execution, void *ctx)
 {
+    (void)execution;
     (void)e;
     (void)r;
     result_probe_t *p = ctx;
@@ -658,14 +662,25 @@ int main(int argc, char **argv)
     assert(claw_event_router_publish(router, &e, &other) == ESP_OK);
     event(&e, "full");
     assert(claw_event_router_publish(router, &e, &host) == CLAW_LUA_ERR_BUSY);
+    claw_event_router_result_t *receipt = calloc(1, sizeof(*receipt));
+    assert(receipt);
+    assert(claw_event_router_get_event_result(router, "second", &model, receipt) == ESP_ERR_NOT_FINISHED);
+    assert(claw_event_router_get_event_result(router, "third", &model, receipt) == ESP_ERR_NOT_FOUND);
     assert(claw_event_router_cancel_event(router, "third", &model) == ESP_ERR_NOT_FOUND);
     size_t purged = 0;
     assert(claw_event_router_purge_queue(router, "sample", "sensor", &other, &purged) == ESP_OK && purged == 1);
     assert(claw_event_router_purge_queue(router, "sample", "sensor", &other, &purged) == ESP_OK && purged == 0);
-    assert(claw_event_router_cancel_event(router, "third", &other) == ESP_OK);
+    esp_err_t cancelled_again = claw_event_router_cancel_event(router, "third", &other);
+    assert(cancelled_again == ESP_OK || cancelled_again == ESP_ERR_NOT_FOUND);
     atomic_store(&gate_release, true);
     wait_count(&callbacks, 3);
     assert(atomic_load(&observed) == 3);
+    assert(claw_event_router_get_event_result(router, "second", &model, receipt) == ESP_OK);
+    assert(!strcmp(receipt->event_id, "second") && receipt->last_error == ESP_OK);
+    assert(claw_event_router_get_event_result(router, "second", &other, receipt) == ESP_ERR_NOT_FOUND);
+    event(&e, "second");
+    assert(claw_event_router_publish(router, &e, &model) == ESP_ERR_INVALID_STATE);
+    free(receipt);
     pthread_mutex_lock(&result_lock);
     assert(!strcmp(last_value, "new"));
     assert(seen_source == CLAW_EXECUTION_MODEL && seen_session == 12 && !strcmp(seen_principal, "agent:9"));

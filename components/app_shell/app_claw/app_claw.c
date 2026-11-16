@@ -56,9 +56,21 @@ static const char *APP_STARTUP_EVENT_SOURCE = "app_claw";
 static const char *APP_STARTUP_EVENT_TYPE = "startup";
 static const char *APP_STARTUP_EVENT_KEY = "boot_completed";
 
-static void app_claw_delivery(const claw_event_t *event, const claw_event_router_result_t *result, void *ctx)
+static void app_claw_delivery(const claw_event_t *event, const claw_event_router_result_t *result, const claw_execution_context_t *execution, void *ctx)
 {
     (void)ctx;
+#if CONFIG_APP_CLAW_SCHEDULER
+    if (execution->source == CLAW_EXECUTION_ROUTER && !strcmp(execution->principal, "native-event-ingress") &&
+        !strcmp(event->source, "scheduler") && app_scheduler_get()) {
+        esp_err_t outcome = result->last_error;
+        if (outcome == ESP_OK && (!result->action_count || result->route == CLAW_EVENT_ROUTER_DROPPED))
+            outcome = ESP_ERR_NOT_FOUND;
+        esp_err_t err = claw_scheduler_complete_event(app_scheduler_get(), event->event_id, outcome);
+        if (err != ESP_OK)
+            ESP_LOGW(TAG, "Cannot save scheduler completion: %s", esp_err_to_name(err));
+        return;
+    }
+#endif
     if (strcmp(event->source, "agent") || strcmp(event->event_type, "out_message") || !event->session_id)
         return;
     // A successful arbitrary Lua action proves processing, not an IM send.
@@ -681,6 +693,7 @@ static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_r
                                     .task_core = tskNO_AFFINITY,
                                     .publish_event = app_scheduler_publish,
                                     .persist_after_fire = true,
+                                    .await_completion = true,
                                 },
                                 &s_app->scheduler),
                             TAG, "Failed to create scheduler");

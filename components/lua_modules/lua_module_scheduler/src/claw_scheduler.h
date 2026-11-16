@@ -86,6 +86,7 @@ typedef struct {
     claw_scheduler_publish_fn publish_event;
     void *publish_ctx;
     bool persist_after_fire;
+    bool await_completion; // Publish acceptance leaves RUNNING until complete_event().
 } claw_scheduler_config_t;
 
 typedef struct claw_scheduler_t *claw_scheduler_handle_t;
@@ -104,6 +105,9 @@ esp_err_t claw_scheduler_remove(claw_scheduler_handle_t handle, const char *id);
 esp_err_t claw_scheduler_enable(claw_scheduler_handle_t handle, const char *id, bool enabled);
 esp_err_t claw_scheduler_pause(claw_scheduler_handle_t handle, const char *id);
 esp_err_t claw_scheduler_resume(claw_scheduler_handle_t handle, const char *id);
+// Host result bridge reports route/action completion, not an Agent turn or remote delivery.
+// Supports inline completion during publish. Duplicate/unknown receipts return not-found.
+esp_err_t claw_scheduler_complete_event(claw_scheduler_handle_t handle, const char *event_id, esp_err_t result);
 esp_err_t claw_scheduler_trigger_now(claw_scheduler_handle_t handle, const char *id);
 esp_err_t claw_scheduler_get_snapshot(claw_scheduler_handle_t handle, const char *id, claw_scheduler_snapshot_t *out);
 esp_err_t claw_scheduler_list(claw_scheduler_handle_t handle, claw_scheduler_snapshot_t *items, size_t capacity, size_t *count);
