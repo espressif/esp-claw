@@ -6,6 +6,19 @@ from router_native_migration import convert, SCRIPTS, MigrationError
 
 
 class NativeMigrationTest(unittest.TestCase):
+    def test_working_reply_is_explicit_and_preserves_customizations(self):
+        rule = {"id": "im_any_message_working_reply", "enabled": True,
+                "consume_on_match": False, "match": {
+                    "event_type": "message", "event_key": "text", "content_type": "text"},
+                "actions": [{"type": "im_send", "input": {
+                    "channel": "{{event.source_channel}}", "chat_id": "{{event.chat_id}}",
+                    "message": "🦞 ESP-Claw is snapping on it..."}, "fail_open": True}]}
+        self.assertTrue(convert([rule], Path("."))[0][0]["enabled"])
+        self.assertFalse(convert([rule], Path("."), remove_working_reply=True)[0][0]["enabled"])
+        self.assertTrue(rule["enabled"])
+        rule["actions"][0]["input"]["message"] = "custom"
+        self.assertTrue(convert([rule], Path("."), remove_working_reply=True)[0][0]["enabled"])
+
     def test_only_known_forwarders_and_no_in_place_changes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
