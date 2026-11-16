@@ -27,7 +27,8 @@ with tempfile.TemporaryDirectory(prefix="claw-mcp-") as directory:
     header.write_text(header.read_text().replace("typedef uint32_t esp_mcp_mgr_handle_t;",
         "typedef uintptr_t esp_mcp_mgr_handle_t;").replace("typedef uint32_t esp_mcp_transport_handle_t;",
         "typedef uintptr_t esp_mcp_transport_handle_t;"))
-    includes = [HERE / "include", REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/runtime/claw_lua_runtime/include',
+    (tmp / "sdkconfig.h").write_text("")
+    includes = [tmp, REPO / "components/foundation/settings/include", HERE / "include", REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/runtime/claw_lua_runtime/include',
         REPO / "components/network/mcp_protocol/include", LUA, CJSON, sdk / "include", sdk / "src/priv_include", HERE.parent / "src",
         REPO / "components/lua_modules/lua_module_http/src",
         REPO / "components/network/mcp_mdns/include", REPO / 'components/foundation/claw_utils/include',
@@ -36,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix="claw-mcp-") as directory:
     sources += [RUNTIME / ("src/" + name + ".c") for name in
         ("claw_lua_value", "claw_lua_vm", "claw_lua_runtime", "claw_lua_result", "claw_lua_buffer")]
     sources += [REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', CJSON / "cJSON.c",
-        REPO / 'components/foundation/claw_utils/src/claw_http_policy.c']
+        REPO / 'components/foundation/claw_utils/src/claw_service_ref.c', REPO / 'components/foundation/claw_utils/src/claw_http_policy.c']
     sources += sorted((sdk / "src").glob("*.c")) + sorted((HERE.parent / "src").glob("*.c"))
     sources += [HERE / "host_mcp_network.c", REPO / "components/network/mcp_protocol/src/mcp_protocol.c", REPO / 'components/foundation/claw_utils/src/claw_json.c']
     if SERVER:

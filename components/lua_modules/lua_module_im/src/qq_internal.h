@@ -1,5 +1,6 @@
 // Private QQ ownership: lifecycle/config, synchronized token cache, and worker-only ingress state.
 #pragma once
+#include "claw_im_limits.h"
 #include "claw_im_qq.h"
 #include "claw_im_attachment.h"
 #include "im_http.h"
@@ -7,8 +8,8 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include <stdatomic.h>
-#define QQ_APP_ID_BYTES 64
-#define QQ_SECRET_BYTES 128
+#define QQ_APP_ID_BYTES CLAW_IM_QQ_APP_ID_BYTES
+#define QQ_SECRET_BYTES CLAW_IM_QQ_SECRET_BYTES
 #define QQ_TOKEN_BYTES 512
 #define QQ_QUEUE_SIZE 8
 #define QQ_FRAME_BYTES (64 * 1024)

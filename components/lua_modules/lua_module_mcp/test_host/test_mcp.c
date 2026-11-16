@@ -33,7 +33,7 @@ int main(int argc,char **argv) {
         .default_timeout_ms=5000,.max_nested_depth=4,.task_stack_bytes=16384,.system_root=system,.data_root=data,.results_dir=results};
     claw_lua_runtime_handle_t runtime;assert(claw_lua_runtime_create(&config,&runtime)==ESP_OK);
     assert(claw_lua_runtime_register_module(runtime,"json",claw_lua_json_open,NULL,NULL)==ESP_OK);
-    assert(lua_module_mcp_register(runtime,"allowed.test",(mcp_mdns_handle_t)1)==ESP_OK);assert(claw_lua_runtime_start(runtime)==ESP_OK);
+    lua_mcp_module_handle_t module;assert(lua_module_mcp_register(runtime,"allowed.test",(mcp_mdns_handle_t)1,&module)==ESP_OK);assert(claw_lua_runtime_start(runtime)==ESP_OK);
     check(runtime,"return require('mcp').list_tools({server_url='https://allowed.test'})",CLAW_LUA_JOB_DONE,"nextCursor");
     assert(host_http_calls()==4);
     check(runtime,"return require('mcp').call_tool({server_url='https://allowed.test',tool_name='echo',arguments={q='hi'}})",CLAW_LUA_JOB_DONE,"structuredContent");

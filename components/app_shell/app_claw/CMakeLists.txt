@@ -58,11 +58,17 @@ if(CONFIG_APP_CLAW_ENABLE_CLI)
 endif()
 
 idf_component_register(
-    SRCS
+    SRCS "app_llm_settings.c" "app_lua_settings.c"
         ${app_claw_srcs}
     INCLUDE_DIRS
         "include"
-    REQUIRES
+    REQUIRES settings
+        lua_module_http
+        lua_module_web_search
+        lua_module_scheduler
+        lua_module_system
+        lua_module_mcp_server
+        claw_utils
         lua_module_im
         claw_lua_runtime
         claw_hw_registry

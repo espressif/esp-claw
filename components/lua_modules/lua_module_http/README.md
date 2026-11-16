@@ -44,3 +44,5 @@ local storage = require("storage")
 return require("http").request({url="https://example.com/file.bin",
   output_path=storage.join_path(storage.get_root_dir(), "download.bin"), max_bytes=1048576})
 ```
+
+Host policy updates apply to the next request. Each in-flight request retains its own policy snapshot; no Lua VM restart is needed.

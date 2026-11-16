@@ -1,3 +1,4 @@
+import { ConfigApplyStatus } from '../components/ui/ConfigApplyStatus';
 import { createEffect, createMemo, createSignal, Show, type Component } from 'solid-js';
 import { t } from '../i18n';
 import type { AppConfig } from '../api/client';
@@ -526,8 +527,10 @@ export const LlmPage: Component = () => {
         saving={tab.saving()}
         onSave={() => handleSave().catch(() => undefined)}
         onDiscard={tab.discard}
-        note={t('restartHint') as string}
+        note={t('configAutoApply') as string}
       />
+      <ConfigApplyStatus groups={["llm"]} />
+    <Show when={tab.error()}><div class="px-5 pb-4"><Button variant="secondary" onClick={() => void tab.reload()}>{t('configReloadDraft')}</Button></div></Show>
     </TabShell>
   );
 };

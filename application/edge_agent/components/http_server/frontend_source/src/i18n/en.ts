@@ -95,9 +95,23 @@ export const en = {
   saveBtn: 'Save Changes',
   saveTabBtn: 'Save Tab',
   discardBtn: 'Discard',
-  saveSuccess: 'Settings saved',
+  configMemoryTitle: "Memory",
+  configInternalFree: "Internal RAM free",
+  configInternalMin: "Internal RAM minimum free",
+  configLargestBlock: "Largest internal free block",
+  configPsramFree: "PSRAM free",
+  configHttpStackFree: "HTTP stack headroom",
+  configInactive: "Settings saved. Enable the corresponding Lua module to use them.",
+  configNotCompiled: "This component is not compiled into this firmware.",
+  configAutoApply: "Changes apply automatically after saving.",
+  configApplying: "Applying configuration…",
+  configRestartRequired: "Saved. Restart is required for the pending component changes.",
+  configUnavailable: "Saved, but this component is not available in this firmware.",
+  configApplyTimeout: "The accepted change is still unconfirmed. Reconnect to the device and reload its configuration.",
+  configReloadDraft: "Reload configuration (discard edits)",
+  saveSuccess: 'Settings saved and applied',
   saveError: 'Failed to save settings',
-  restartHint: 'Restart the device after saving to apply new settings',
+  restartHint: 'Lua module selection takes effect after restart',
 
   sectionWifi: 'Wi-Fi Settings',
   wifiSsid: 'Wi-Fi SSID',
@@ -374,8 +388,8 @@ export const en = {
   setupWechatConfigured: 'WeChat is configured',
   setupWechatLoginRequired: 'WeChat was added. Complete the QR login before continuing.',
   setupRestartBanner:
-    'Setup is complete. A device restart is required for all changes to take effect.',
-  setupRestartNow: 'Restart Now',
+    "Configuration saved and applied. You can start chatting.",
+  setupRestartNow: "Start chatting",
 };
 
 export type Dict = typeof en;

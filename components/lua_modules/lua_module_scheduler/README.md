@@ -37,3 +37,5 @@ local result, err = scheduler.add({id = "heartbeat", kind = "interval", interval
 if not result then return nil, err end
 return scheduler.get("heartbeat")
 ```
+
+The host can disable or enable the native service without rebuilding Lua VMs. Bindings borrow a stable service reference; disabling drains borrowers before deleting the native service and retains stored schedules/checkpoints. Calls while disabled return `unavailable`.

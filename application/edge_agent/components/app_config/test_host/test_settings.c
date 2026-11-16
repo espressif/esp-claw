@@ -1,202 +1,218 @@
 #include "app_config.h"
-#include "app_service_config.h"
-#include "settings_store.h"
+#include "claw_service_ref.h"
+#include "nvs.h"
+#include "claw_task.h"
 #include <assert.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-typedef struct {
-    char *key, *value;
-    bool wrong_type;
-} entry_t;
-static entry_t entries[128];
-static const char *fail_key;
-static const char *last_written;
-static unsigned mutations;
-static entry_t *get(const char *key, bool create)
+void host_fail_next_task(void);
+unsigned host_active_tasks(void);
+static unsigned applied[16];
+static char actual_timezone[32] = "CST-8";
+static unsigned fail_apply, inconsistent;
+static atomic_bool hold_apply, in_apply;
+static void on_inconsistent(const char *id, void *ctx) { (void)id; (void)ctx; ++inconsistent; }
+static bool runtime_available(const char *id, void *ctx) { (void)ctx; return strcmp(id, "web_search") != 0; }
+static esp_err_t apply(const char *id, const void *next, const void *previous, void *ctx)
 {
-    for (size_t i = 0; i < 128; i++)
-        if (entries[i].key && !strcmp(entries[i].key, key))
-            return &entries[i];
-    if (create)
-        for (size_t i = 0; i < 128; i++)
-            if (!entries[i].key) {
-                entries[i].key = strdup(key);
-                assert(entries[i].key);
-                return &entries[i];
-            }
-    return NULL;
+    (void)previous; (void)ctx;
+    if (!strcmp(id, "time")) {
+        atomic_store(&in_apply, true);
+        while (atomic_load(&hold_apply)) vTaskDelay(1);
+        strcpy(actual_timezone, ((const time_settings_t *)next)->time_timezone);
+        ++applied[0];
+        if (fail_apply) { --fail_apply; return ESP_FAIL; }
+    } else if (!strcmp(id, "llm")) ++applied[1];
+    else if (!strcmp(id, "web_search")) ++applied[2];
+    return ESP_OK;
 }
-static void reset(void)
+static cJSON *wait_result(app_config_handle_t handle, uint32_t operation)
 {
-    for (size_t i = 0; i < 128; i++) {
-        free(entries[i].key);
-        free(entries[i].value);
+    for (unsigned i = 0; i < 5000; ++i) {
+        cJSON *result = NULL;
+        assert(app_config_operation_json(handle, operation, &result) == ESP_OK);
+        if (cJSON_IsTrue(cJSON_GetObjectItem(result, "done"))) { vTaskDelay(2); return result; }
+        cJSON_Delete(result); vTaskDelay(1);
     }
-    memset(entries, 0, sizeof(entries));
-    fail_key = last_written = NULL;
-    mutations = 0;
+    assert(!"configuration worker failed to finish"); return NULL;
 }
-esp_err_t settings_store_init(const settings_store_config_t *config)
+static cJSON *run_patch(app_config_handle_t handle, const char *text, bool success)
 {
-    assert(!strcmp(config->namespace_name, "app"));
-    return ESP_OK;
+    cJSON *patch = cJSON_Parse(text); assert(patch);
+    uint32_t operation;
+    assert(app_config_submit(handle, patch, &operation, NULL) == ESP_OK);
+    cJSON *result = wait_result(handle, operation);
+    assert(cJSON_IsTrue(cJSON_GetObjectItem(result, "ok")) == success);
+    return result;
 }
-esp_err_t settings_store_has_key(const char *key, bool *out)
+static const cJSON *status(const cJSON *root, const char *id)
 {
-    *out = get(key, false) != NULL;
-    return ESP_OK;
+    const cJSON *item;
+    cJSON_ArrayForEach(item, cJSON_GetObjectItem(cJSON_GetObjectItem(root, "_meta"), "providers"))
+        if (!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(item, "id")), id)) return item;
+    assert(!"missing provider status"); return NULL;
 }
-esp_err_t settings_store_get_string(const char *key, char *buf, size_t size, const char *fallback)
+static double number(const cJSON *object, const char *name) { return cJSON_GetNumberValue(cJSON_GetObjectItem(object, name)); }
+static void reject(app_config_handle_t handle, const char *text, esp_err_t expected)
 {
-    entry_t *e = get(key, false);
-    if (e && e->wrong_type)
-        return ESP_ERR_NVS_TYPE_MISMATCH;
-    const char *text = e ? e->value : fallback;
-    if (strlen(text) >= size)
-        return ESP_ERR_NVS_INVALID_LENGTH;
-    strcpy(buf, text);
-    return ESP_OK;
+    unsigned before = host_nvs_writes();
+    cJSON *patch = cJSON_Parse(text); assert(patch);
+    uint32_t operation;
+    const char *message = NULL;
+    assert(app_config_submit(handle, patch, &operation, &message) == expected);
+    cJSON_Delete(patch);
+    if (message) assert(strlen(message) > 0); // Error text must outlive temporary component patches.
+    assert(host_nvs_writes() == before);
 }
-esp_err_t settings_store_set_string(const char *key, const char *text)
+static app_config_handle_t create(bool ready)
 {
-    if (fail_key && !strcmp(fail_key, key))
-        return ESP_FAIL;
-    entry_t *e = get(key, true);
-    assert(e);
-    char *copy = strdup(text);
-    assert(copy);
-    free(e->value);
-    e->value = copy;
-    e->wrong_type = false;
-    last_written = key;
-    ++mutations;
-    return ESP_OK;
-}
-esp_err_t settings_store_erase_key(const char *key)
-{
-    entry_t *e = get(key, false);
-    if (e) {
-        free(e->key);
-        free(e->value);
-        memset(e, 0, sizeof(*e));
-        ++mutations;
-    }
-    return ESP_OK;
-}
-esp_err_t settings_store_erase_all(void)
-{
-    assert(!"Configuration initialization must never erase stored settings");
-    return ESP_FAIL;
-}
-esp_err_t settings_store_commit(void)
-{
-    return ESP_OK;
-}
-const char *esp_err_to_name(esp_err_t err)
-{
-    (void)err;
-    return "host";
-}
-static void put(const char *key, const char *text)
-{
-    assert(settings_store_set_string(key, text) == ESP_OK);
-}
-static void expect(const char *key, const char *text)
-{
-    entry_t *e = get(key, false);
-    assert(e && !strcmp(e->value, text));
+    app_config_handle_t handle;
+    assert(app_config_create(&(app_config_options_t){.apply = apply, .on_inconsistent = on_inconsistent}, &handle) == ESP_OK);
+    assert(app_config_set_runtime_ready(handle, ready) == ESP_OK);
+    return handle;
 }
 int main(void)
 {
-    app_config_t *config = calloc(1, sizeof(*config));
-    assert(config);
-    app_claw_config_t *native = calloc(1, sizeof(*native));
-    assert(native);
-    assert(app_config_init() == ESP_OK);
-    expect("cfg_ver", "2");
-    assert(app_config_load(config) == ESP_OK);
-    assert(!strcmp(config->runtime_format, "2"));
-    app_config_to_claw(config, native);
-    assert(app_service_config_validate(native) == ESP_OK);
-    reset();
-    put("cfg_ver", "1");
-    put("llm_api_key", "keep-secret");
-    put("wifi_ssid", "keep-wifi");
-    put("en_cap_groups", "__none__");
-    put("custom_setting", "retain");
-    unsigned before = mutations;
-    assert(app_config_init() == ESP_OK && mutations == before);
-    assert(app_config_load(config) == ESP_OK);
-    assert(!strcmp(config->runtime_format, "1"));
-    expect("en_cap_groups", "__none__");
-    expect("llm_api_key", "keep-secret");
-    expect("custom_setting", "retain");
-    // Interrupted writes must not advance the format marker or delete legacy selection.
-    strcpy(config->runtime_format, "2");
-    strcpy(config->enabled_channels, "none");
-    strcpy(config->scheduler_enabled, "false");
-    fail_key = "en_channels";
-    assert(app_config_save(config) == ESP_FAIL);
-    expect("cfg_ver", "1");
-    expect("en_cap_groups", "__none__");
-    fail_key = NULL;
-    assert(app_config_save(config) == ESP_OK);
-    expect("cfg_ver", "2");
-    expect("en_channels", "none");
-    assert(!strcmp(last_written, "cfg_ver"));
-    assert(!get("en_cap_groups", false));
-    expect("custom_setting", "retain");
-    expect("llm_api_key", "keep-secret");
-    before = mutations;
-    strcpy(config->time_sync_enabled, "maybe");
-    assert(app_config_save(config) == ESP_ERR_INVALID_ARG && mutations == before);
-    strcpy(config->time_sync_enabled, "true");
-    strcpy(config->enabled_channels, "telegram,unknown");
-    assert(app_config_save(config) == ESP_ERR_INVALID_ARG && mutations == before);
-    strcpy(config->enabled_channels, "telegram,telegram");
-    assert(app_config_save(config) == ESP_ERR_INVALID_ARG);
-    strcpy(config->enabled_channels, " telegram , qq ");
-    assert(app_config_save(config) == ESP_OK);
-    assert(app_channel_enabled(config->enabled_channels, "telegram") &&
-           !app_channel_enabled(config->enabled_channels, "wechat"));
-    assert(app_channel_enabled("  ", "qq") && !app_channel_enabled("__none__", "qq"));
-    reset();
-    put("cfg_ver", "9999999999999999");
-    put("wifi_ssid", "never-reset");
-    before = mutations;
-    assert(app_config_init() == ESP_OK && mutations == before);
-    assert(app_config_load(config) == ESP_OK);
-    assert(!strcmp(config->runtime_format, "invalid"));
-    expect("wifi_ssid", "never-reset");
-    get("cfg_ver", false)->wrong_type = true;
-    assert(app_config_init() == ESP_OK && mutations == before);
-    assert(app_config_load(config) == ESP_OK);
-    assert(!strcmp(config->runtime_format, "invalid"));
-    reset();
-    put("en_cap_groups", "unknown_external_group");
-    before = mutations;
-    assert(app_config_init() == ESP_OK && mutations == before);
-    assert(!get("cfg_ver", false));
-    put("en_lua_mods", "storage,thread");
-    before = mutations;
-    app_config_migration_t *exported = calloc(1, sizeof(*exported));
-    assert(exported);
-    assert(app_config_load_migration(exported) == ESP_OK && mutations == before);
-    assert(!strcmp(exported->enabled_lua_modules, "storage,thread"));
-    assert(exported->enabled_cap_groups_present && !strcmp(exported->enabled_cap_groups, "unknown_external_group"));
-    reset();
-    assert(app_config_load_migration(exported) == ESP_OK);
-    assert(!exported->enabled_cap_groups_present && !exported->enabled_cap_groups[0]);
-    put("en_cap_groups", "");
-    assert(app_config_load_migration(exported) == ESP_OK && exported->enabled_cap_groups_present);
-    get("en_cap_groups", false)->wrong_type = true;
-    assert(app_config_load_migration(exported) == ESP_ERR_NVS_TYPE_MISMATCH);
-    free(exported);
-    reset();
-    free(config);
-    free(native);
-    puts("PASS: preserved legacy/corrupt settings, explicit format commit, partial failure and channel/service "
-         "validation");
+    settings_store_handle_t legacy, other;
+    assert(settings_store_create(&(settings_store_config_t){"app"}, &legacy) == ESP_OK);
+    assert(settings_store_create(&(settings_store_config_t){"independent"}, &other) == ESP_OK);
+    assert(settings_store_set_string(legacy, "cfg_ver", "2") == ESP_OK);
+    assert(settings_store_set_string(legacy, "llm_api_key", "legacy-secret") == ESP_OK);
+    assert(settings_store_set_string(legacy, "en_channels", "qq") == ESP_OK);
+    assert(settings_store_set_string(other, "cfg_ver", "independent") == ESP_OK);
+    app_config_handle_t handle = create(true);
+    assert(host_active_tasks() == 0);
+    char buffer[32];
+    assert(settings_store_get_string(other, "cfg_ver", buffer, sizeof(buffer), "") == ESP_OK && !strcmp(buffer, "independent"));
+    qq_settings_t qq;
+    telegram_settings_t telegram;
+    assert(app_config_read(handle, "im.qq", &qq, sizeof(qq)) == ESP_OK && !strcmp(qq.qq_enabled, "true"));
+    assert(app_config_read(handle, "im.telegram", &telegram, sizeof(telegram)) == ESP_OK && !strcmp(telegram.telegram_enabled, "false"));
+    cJSON *root = NULL;
+    assert(app_config_get_json(handle, "llm", NULL, &root) == ESP_OK);
+    assert(!cJSON_HasObjectItem(root, "wifi_ssid"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(root, "llm_api_key")), "********"));
+    cJSON_Delete(root);
+    // Oversized legacy credentials remain recoverable in their own form; a partial repair cannot erase them.
+    char oversized[CLAW_IM_TELEGRAM_TOKEN_BYTES + 1];
+    memset(oversized, 'x', sizeof(oversized) - 1); oversized[sizeof(oversized) - 1] = 0;
+    assert(settings_store_set_string(legacy, "tg_bot_token", oversized) == ESP_OK);
+    assert(app_config_get_json(handle, "im", NULL, &root) == ESP_OK);
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(root, "tg_bot_token")), "********"));
+    cJSON_Delete(root);
+    reject(handle, "{\"telegram_enabled\":\"true\"}", ESP_ERR_NVS_INVALID_LENGTH);
+    root = run_patch(handle, "{\"tg_bot_token\":\"\"}", true); cJSON_Delete(root);
+    assert(app_config_read(handle, "im.telegram", &telegram, sizeof(telegram)) == ESP_OK);
+    assert(!strcmp(telegram.telegram_enabled, "false") && !telegram.tg_bot_token[0]);
+    // Invalid legacy channel selection needs an explicit replacement; credentials alone cannot enable it.
+    assert(settings_store_set_string(legacy, "en_channels", "qq,typo") == ESP_OK);
+    reject(handle, "{\"qq_app_id\":\"example\"}", ESP_ERR_INVALID_ARG);
+    root = run_patch(handle, "{\"qq_enabled\":\"false\"}", true); cJSON_Delete(root);
+    assert(app_config_read(handle, "im.qq", &qq, sizeof(qq)) == ESP_OK && !strcmp(qq.qq_enabled, "false"));
+    assert(settings_store_set_string(legacy, "en_channels", "qq") == ESP_OK);
+
+    reject(handle, "{\"unknown\":\"value\"}", ESP_ERR_INVALID_ARG);
+    reject(handle, "{\"llm_timeout_ms\":\"4294967296\"}", ESP_ERR_INVALID_ARG);
+    reject(handle, "{\"llm_max_tokens\":\"-1\"}", ESP_ERR_INVALID_ARG);
+    reject(handle, "{\"time_timezone\":42}", ESP_ERR_INVALID_ARG);
+    reject(handle, "{\"time_timezone\":\"UTC0\",\"time_timezone\":\"UTC1\"}", ESP_ERR_INVALID_ARG);
+    reject(handle, "{\"wifi_password\":\"short\"}", ESP_ERR_INVALID_ARG);
+    reject(handle, "{\"llm_api_key\":\"********\"}", ESP_ERR_INVALID_ARG);
+    reject(handle, "{\"time_timezone\":\"UTC0\",\"_revisions\":{\"time\":99}}", ESP_ERR_INVALID_STATE);
+    reject(handle, "{\"time_timezone\":\"UTC0\",\"_revisions\":{\"time\":0.5}}", ESP_ERR_INVALID_ARG);
+    reject(handle, "{\"time_timezone\":\"UTC0\",\"_revisions\":{\"time\":0,\"time\":0}}", ESP_ERR_INVALID_ARG);
+    root = run_patch(handle, "{\"time_timezone\":\"UTC0\",\"_revisions\":{\"time\":0}}", true);
+    assert(number(status(root, "time"), "revision") == 1 && number(status(root, "time"), "active_revision") == 1);
+    assert(!strcmp(actual_timezone, "UTC0") && applied[0] == 1 && !applied[1] && !applied[2]);
+    cJSON_Delete(root);
+    reject(handle, "{\"time_timezone\":\"UTC1\",\"_revisions\":{\"time\":0}}", ESP_ERR_INVALID_STATE);
+    // An unrelated domain and its credentials never get rewritten.
+    assert(settings_store_get_string(legacy, "llm_api_key", buffer, sizeof(buffer), "") == ESP_OK && !strcmp(buffer, "legacy-secret"));
+    unsigned calls = applied[0];
+    root = run_patch(handle, "{\"time_timezone\":\"UTC0\"}", true); cJSON_Delete(root);
+    assert(applied[0] == calls);
+    fail_apply = true;
+    root = run_patch(handle, "{\"time_timezone\":\"UTC1\"}", false);
+    assert(!strcmp(actual_timezone, "UTC0") && number(status(root, "time"), "revision") == 1);
+    cJSON_Delete(root);
+    host_nvs_fail_commit();
+    root = run_patch(handle, "{\"time_timezone\":\"UTC2\"}", false); cJSON_Delete(root);
+    time_settings_t time;
+    assert(app_config_read(handle, "time", &time, sizeof(time)) == ESP_OK && !strcmp(time.time_timezone, "UTC0"));
+    assert(!strcmp(actual_timezone, "UTC0"));
+    host_nvs_fail_write("cfg_time");
+    root = run_patch(handle, "{\"time_timezone\":\"UTC3\"}", false); cJSON_Delete(root);
+    assert(app_config_read(handle, "time", &time, sizeof(time)) == ESP_OK && !strcmp(time.time_timezone, "UTC0"));
+    host_fail_next_task();
+    reject(handle, "{\"time_timezone\":\"UTC4\"}", ESP_ERR_NO_MEM);
+    // Reads stay responsive during an asynchronous native apply; another writer is rejected.
+    atomic_store(&hold_apply, true); atomic_store(&in_apply, false);
+    cJSON *patch = cJSON_Parse("{\"time_timezone\":\"UTC5\"}"); uint32_t operation;
+    assert(app_config_submit(handle, patch, &operation, NULL) == ESP_OK);
+    while (!atomic_load(&in_apply)) vTaskDelay(1);
+    assert(app_config_get_json(handle, "wifi", NULL, &root) == ESP_OK); cJSON_Delete(root);
+    reject(handle, "{\"time_timezone\":\"UTC6\"}", ESP_ERR_INVALID_STATE);
+    atomic_store(&hold_apply, false); root = wait_result(handle, operation); cJSON_Delete(root);
+    // Restart-only selections are durably saved without calling native apply.
+    root = run_patch(handle, "{\"enabled_lua_modules\":\"storage,thread\"}", true);
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(status(root, "lua_modules"), "state")), "requires_restart"));
+    assert(number(status(root, "lua_modules"), "active_revision") == 0); cJSON_Delete(root);
+    for (unsigned i = 0; i < 20; ++i) {
+        char patch_text[96]; snprintf(patch_text, sizeof(patch_text), "{\"time_timezone\":\"UTC%u\"}", i);
+        root = run_patch(handle, patch_text, true); cJSON_Delete(root);
+    }
+    // Repair writes a new record even when the replacement equals the default RAM value.
+    assert(settings_store_write_record(legacy, "cfg_time", "{\"version\":1,\"revision\":0,\"values\":{}}") == ESP_OK);
+    root = run_patch(handle, "{\"time_timezone\":\"CST-8\"}", true); cJSON_Delete(root);
+    assert(app_config_read(handle, "time", &time, sizeof(time)) == ESP_OK && !strcmp(time.time_timezone, "CST-8"));
+    fail_apply = 2;
+    root = run_patch(handle, "{\"time_timezone\":\"UTC7\"}", false); cJSON_Delete(root);
+    assert(inconsistent == 1);
+    assert(app_config_read(handle, "time", &time, sizeof(time)) == ESP_OK && !strcmp(time.time_timezone, "CST-8"));
+    assert(app_config_delete(handle, 1000) == ESP_OK);
+    assert(host_active_tasks() == 0);
+    // Failed migration never advances admission; legacy selection and credentials are retained.
+    assert(settings_store_set_string(legacy, "cfg_ver", "1") == ESP_OK);
+    assert(settings_store_set_string(legacy, "en_cap_groups", "cap_files") == ESP_OK);
+    handle = create(false);
+    host_nvs_fail_write("cfg_lua");
+    root = run_patch(handle, "{\"runtime_format\":\"2\",\"enabled_lua_modules\":\"json\"}", false); cJSON_Delete(root);
+    assert(app_config_get_format(handle, buffer, sizeof(buffer)) == ESP_OK && !strcmp(buffer, "1"));
+    root = run_patch(handle, "{\"runtime_format\":\"2\",\"enabled_lua_modules\":\"json\"}", true); cJSON_Delete(root);
+    assert(app_config_get_format(handle, buffer, sizeof(buffer)) == ESP_OK && !strcmp(buffer, "2"));
+    app_config_migration_t *exported = calloc(1, sizeof(*exported)); assert(exported);
+    assert(app_config_load_migration(handle, exported) == ESP_OK && exported->enabled_cap_groups_present);
+    assert(!strcmp(exported->enabled_cap_groups, "cap_files")); free(exported);
+    assert(app_config_delete(handle, 1000) == ESP_OK);
+    // A compiled but unregistered module saves its own settings without a false live-success report.
+    assert(app_config_create(&(app_config_options_t){.apply = apply, .runtime_available = runtime_available}, &handle) == ESP_OK);
+    assert(app_config_set_runtime_ready(handle, true) == ESP_OK);
+    root = run_patch(handle, "{\"search_provider\":\"brave\"}", true);
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(status(root, "web_search"), "state")), "saved"));
+    assert(applied[2] == 0); cJSON_Delete(root);
+    assert(app_config_delete(handle, 1000) == ESP_OK);
+    // Stable references prevent replacement/free while a borrower is active.
+    claw_service_ref_handle_t reference;
+    int first = 1, second = 2;
+    assert(claw_service_ref_create(&reference) == ESP_OK);
+    assert(claw_service_ref_set(reference, &first) == ESP_OK);
+    assert(claw_service_ref_acquire(reference) == &first);
+    assert(claw_service_ref_quiesce(reference, 0) == ESP_ERR_TIMEOUT);
+    assert(!claw_service_ref_acquire(reference));
+    assert(claw_service_ref_set(reference, &second) == ESP_ERR_INVALID_STATE);
+    assert(claw_service_ref_set(reference, &first) == ESP_OK);
+    assert(claw_service_ref_acquire(reference) == &first);
+    claw_service_ref_release(reference);
+    assert(claw_service_ref_quiesce(reference, 0) == ESP_ERR_TIMEOUT);
+    claw_service_ref_release(reference);
+    assert(claw_service_ref_quiesce(reference, 0) == ESP_OK);
+    assert(claw_service_ref_set(reference, &second) == ESP_OK);
+    assert(claw_service_ref_acquire(reference) == &second);
+    claw_service_ref_release(reference);
+    assert(claw_service_ref_delete(reference) == ESP_OK);
+    assert(settings_store_delete(legacy) == ESP_OK && settings_store_delete(other) == ESP_OK);
+    host_nvs_reset();
+    puts("PASS: isolated component records, strict validation, revisions, async reads, apply/storage rollback, migration, task failure and service leases");
 }

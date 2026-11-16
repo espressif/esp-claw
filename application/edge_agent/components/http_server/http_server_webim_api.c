@@ -18,8 +18,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
-#define WEBIM_WS_CLIENTS 8
-#define WEBIM_WS_WORK_MAX 8
+#define WEBIM_WS_CLIENTS CONFIG_APP_HTTP_WS_CLIENTS
+#define WEBIM_WS_WORK_MAX CONFIG_APP_HTTP_WS_CLIENTS
 
 typedef struct {
     httpd_handle_t server;

@@ -173,7 +173,10 @@ int main(int argc, char **argv)
     claw_mcp_server_handle_t server;
     claw_mcp_server_config_t config = {.runtime = runtime, .discovery = discovery};
     assert(claw_mcp_server_create(&config, &server) == ESP_OK);
-    assert(lua_module_mcp_server_register(runtime, server) == ESP_OK);
+    claw_service_ref_handle_t server_reference;
+    assert(claw_service_ref_create(&server_reference) == ESP_OK);
+    assert(claw_service_ref_set(server_reference, server) == ESP_OK);
+    assert(lua_module_mcp_server_register(runtime, server_reference) == ESP_OK);
     assert(lua_module_runtime_register(runtime) == ESP_OK);
     assert(lua_module_thread_register(runtime) == ESP_OK);
     assert(claw_lua_runtime_register_module(runtime, "test_scope", scope_open, NULL, NULL) == ESP_OK);
@@ -291,6 +294,7 @@ int main(int argc, char **argv)
     assert(claw_lua_runtime_stop(runtime, 5000) == ESP_OK);
     assert(claw_lua_runtime_delete(runtime) == ESP_OK);
     assert(claw_mcp_server_delete(server) == ESP_OK);
+    assert(claw_service_ref_delete(server_reference) == ESP_OK);
     assert(mcp_mdns_delete(discovery) == ESP_OK);
     assert(!host_mdns_active());
     assert(mcp_mdns_create(&identity, &discovery) == ESP_OK);

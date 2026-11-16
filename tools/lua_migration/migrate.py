@@ -167,7 +167,7 @@ def install(options):
         raise MigrationError('DATA verification failed; leave firmware paused')
     journal['ready_for_config']=True
     atomic_write(backup/'install.json',encoded(journal))
-    print('DATA installed and verified. Apply config.patch.json with POST /api/config LAST, then restart.')
+    print('DATA installed and verified. Apply config.patch.json with POST /api/config LAST; wait for the returned operation_id at /api/config/operations to report done=true and ok=true, then restart.')
     return 0
 
 

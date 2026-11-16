@@ -158,6 +158,15 @@ static lua_llm_inspect_handle_t s_inspect_module;
 #include "lua_module_vision.h"
 #endif
 
+#if CONFIG_APP_CLAW_LUA_MODULE_HTTP
+static lua_http_module_handle_t s_http_module;
+#endif
+#if CONFIG_APP_CLAW_LUA_MODULE_WEB_SEARCH
+static lua_search_module_handle_t s_search_module;
+#endif
+#if CONFIG_APP_CLAW_LUA_MODULE_MCP
+static lua_mcp_module_handle_t s_mcp_module;
+#endif
 static const char *TAG = "app_lua_modules";
 
 #define APP_LUA_EXTERNAL_MODULE_INITIAL_CAPACITY 4
@@ -360,7 +369,7 @@ static esp_err_t app_lua_register_cli(claw_lua_runtime_handle_t runtime, const a
 static esp_err_t app_lua_register_mcp_server(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
 {
     (void)config; (void)root;
-    return lua_module_mcp_server_register(runtime, app_mcp_server_get());
+    return lua_module_mcp_server_register(runtime, app_mcp_server_ref_get());
 }
 #endif
 
@@ -368,7 +377,7 @@ static esp_err_t app_lua_register_mcp_server(claw_lua_runtime_handle_t runtime, 
 static esp_err_t app_lua_register_mcp(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
 {
     (void)root;
-    return lua_module_mcp_register(runtime, config->search_http_allowlist, app_mcp_discovery_get());
+    return lua_module_mcp_register(runtime, config->http.search_http_allowlist, app_mcp_discovery_get(), &s_mcp_module);
 }
 #endif
 
@@ -376,18 +385,18 @@ static esp_err_t app_lua_register_mcp(claw_lua_runtime_handle_t runtime, const a
 static esp_err_t app_lua_register_http(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
 {
     (void)root;
-    return lua_module_http_register(runtime, config->search_http_allowlist);
+    return lua_module_http_register(runtime, config->http.search_http_allowlist, &s_http_module);
 }
 #endif
 #if CONFIG_APP_CLAW_LUA_MODULE_WEB_SEARCH
 static esp_err_t app_lua_register_web_search(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
 {
     (void)root;
-    const char *provider = config->search_provider[0] ? config->search_provider : "brave";
-    const char *key = !strcmp(provider, "bocha") ? config->search_bocha_key :
-                      !strcmp(provider, "tavily") ? config->search_tavily_key : config->search_brave_key;
+    const char *provider = config->search.search_provider[0] ? config->search.search_provider : "brave";
+    const char *key = !strcmp(provider, "bocha") ? config->search.search_bocha_key :
+                      !strcmp(provider, "tavily") ? config->search.search_tavily_key : config->search.search_brave_key;
     const lua_module_web_search_config_t search = {.provider = provider, .api_key = key ? key : ""};
-    return lua_module_web_search_register(runtime, &search);
+    return lua_module_web_search_register(runtime, &search, &s_search_module);
 }
 #endif
 
@@ -418,7 +427,7 @@ static esp_err_t app_lua_register_im(claw_lua_runtime_handle_t runtime, const ap
 static esp_err_t app_lua_register_scheduler(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
 {
     (void)config; (void)root;
-    return lua_module_scheduler_register(runtime, app_scheduler_get());
+    return lua_module_scheduler_register(runtime, app_scheduler_ref_get());
 }
 
 static esp_err_t app_lua_register_skill(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
@@ -453,7 +462,7 @@ static esp_err_t app_lua_parse_positive_number(const char *value,
     return ESP_OK;
 }
 
-static esp_err_t app_lua_prepare_llm_inspect(const app_claw_config_t *config,
+static esp_err_t app_lua_prepare_llm_inspect(const app_llm_settings_t *config,
                                              bool initial, claw_lua_runtime_handle_t runtime)
 {
     llm_inspect_config_t inspect_config = {
@@ -490,17 +499,43 @@ static esp_err_t app_lua_prepare_llm_inspect(const app_claw_config_t *config,
 static esp_err_t app_lua_register_llm_inspect(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
 {
     (void)root;
-    return app_lua_prepare_llm_inspect(config, true, runtime);
+    return app_lua_prepare_llm_inspect(&config->llm, true, runtime);
 }
 #endif
 
-esp_err_t app_lua_modules_update_config(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config)
+
+esp_err_t app_lua_modules_configure_llm(const app_llm_settings_t *config)
 {
     if (!config) return ESP_ERR_INVALID_ARG;
 #if CONFIG_APP_CLAW_LUA_MODULE_LLM_INSPECT
-    if (s_inspect_module) return app_lua_prepare_llm_inspect(config, false, runtime);
+    if (s_inspect_module) return app_lua_prepare_llm_inspect(config, false, NULL);
 #endif
     return ESP_OK;
+}
+esp_err_t app_lua_modules_configure_search(const web_search_settings_t *config)
+{
+    if (!config) return ESP_ERR_INVALID_ARG;
+#if CONFIG_APP_CLAW_LUA_MODULE_WEB_SEARCH
+    if (!s_search_module) return ESP_ERR_NOT_SUPPORTED;
+    const char *key = !strcmp(config->search_provider, "bocha") ? config->search_bocha_key :
+        !strcmp(config->search_provider, "tavily") ? config->search_tavily_key : config->search_brave_key;
+    const lua_module_web_search_config_t value = {.provider = config->search_provider, .api_key = key};
+    return lua_module_web_search_configure(s_search_module, &value);
+#else
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+esp_err_t app_lua_modules_configure_http(const http_settings_t *config)
+{
+    if (!config) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = ESP_ERR_NOT_SUPPORTED;
+#if CONFIG_APP_CLAW_LUA_MODULE_HTTP
+    if (s_http_module) err = lua_module_http_configure(s_http_module, config->search_http_allowlist);
+#endif
+#if CONFIG_APP_CLAW_LUA_MODULE_MCP
+    if (s_mcp_module) err = lua_module_mcp_configure(s_mcp_module, config->search_http_allowlist);
+#endif
+    return err;
 }
 
 /* --- lua_driver register wrappers --- */
@@ -809,7 +844,7 @@ static esp_err_t app_lua_register_system(claw_lua_runtime_handle_t runtime, cons
 {
     (void)config;
     (void)fatfs_base_path;
-    return lua_module_system_register_with_time_sync(runtime, app_time_sync_get());
+    return lua_module_system_register_with_time_sync(runtime, app_time_sync_ref_get());
 }
 #endif
 
@@ -1147,7 +1182,7 @@ esp_err_t app_lua_modules_register(claw_lua_runtime_handle_t runtime, const app_
         };
     }
 
-    err = app_lua_build_module_map(config->enabled_lua_modules,
+    err = app_lua_build_module_map(config->lua.enabled_lua_modules,
                                    entries,
                                    entry_count,
                                    selected_map);
@@ -1210,4 +1245,26 @@ esp_err_t app_lua_modules_get_compiled_modules(const app_lua_module_info_t **mod
     *modules = s_module_infos;
     *count = total_count;
     return ESP_OK;
+}
+
+bool app_lua_modules_config_available(const char *component)
+{
+    if (!component) return false;
+    if (!strcmp(component, "web_search")) {
+#if CONFIG_APP_CLAW_LUA_MODULE_WEB_SEARCH
+        return s_search_module != NULL;
+#else
+        return false;
+#endif
+    }
+    if (!strcmp(component, "http_policy")) {
+#if CONFIG_APP_CLAW_LUA_MODULE_HTTP
+        if (s_http_module) return true;
+#endif
+#if CONFIG_APP_CLAW_LUA_MODULE_MCP
+        if (s_mcp_module) return true;
+#endif
+        return false;
+    }
+    return true;
 }

@@ -772,8 +772,8 @@ static esp_err_t register_service_cli_commands(void)
     ESP_RETURN_ON_ERROR(register_lua(app_lua_runtime_get()), TAG, "Register Lua console");
 #endif
 #if CONFIG_APP_CLAW_SCHEDULER
-    if (app_scheduler_get())
-        ESP_RETURN_ON_ERROR(register_scheduler(app_scheduler_get()), TAG, "Register scheduler console");
+    if (app_scheduler_ref_get())
+        ESP_RETURN_ON_ERROR(register_scheduler(app_scheduler_ref_get()), TAG, "Register scheduler console");
 #endif
     return ESP_OK;
 }

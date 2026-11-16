@@ -41,7 +41,7 @@ python3 tools/lua_migration/migrate.py install --offline \
   --backup /path/to/install-backup
 ```
 
-只安装变化文件，修改前写入备份和日志。DATA 校验完成后，让新固件以格式 1 的暂停状态启动，然后**最后**将 `config.patch.json` POST 到 `/api/config` 并重启。补丁不包含凭据，因此保留原凭据。格式 2 在设置之后提交；部分写入可能需要重试／恢复，并非多键 NVS 事务。不要在安装 DATA 前启用新格式。
+只安装变化文件，修改前写入备份和日志。DATA 校验完成后，让新固件以格式 1 的暂停状态启动，然后**最后**将 `config.patch.json` POST 到 `/api/config`，等待返回的操作 ID 对应结果为 `done: true` 且 `ok: true` 后重启。补丁不包含凭据，因此保留原凭据。格式 2 在设置之后提交；部分写入可能需要重试／恢复，并非多键 NVS 事务。不要在安装 DATA 前启用新格式。
 
 ```sh
 python3 tools/lua_migration/migrate.py restore --offline \

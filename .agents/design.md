@@ -56,3 +56,7 @@ The application injects their dependencies and wires callbacks between domains.
 `claw-skill` is the sole Skill registry and package service. Lua and CLI call the
 same registry through `claw_agent.h`. DATA publication/removal updates the shared
 snapshot; SYSTEM stays read-only, and partial mutations must not be replayed.
+
+## Component settings
+
+Components own settings schemas and validation. `app_config` coordinates per-component revisions, single-record persistence, asynchronous application and rollback; `main` injects application callbacks. Shared settings code owns independent NVS handles and never depends on application services. The configuration management task exists only while an operation runs. Replaceable native services are borrowed through stable `claw_service_ref` objects; quiesce their leases before stopping/deleting an owner, and retain the reference until Lua/CLI borrowers are destroyed.

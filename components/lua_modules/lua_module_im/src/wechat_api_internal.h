@@ -1,8 +1,9 @@
 #pragma once
+#include "claw_im_limits.h"
 #include "wechat_api.h"
 #include "wechat_http.h"
-#define WECHAT_TOKEN_BYTES 256
-#define WECHAT_BASE_BYTES 160
+#define WECHAT_TOKEN_BYTES CLAW_IM_WECHAT_TOKEN_BYTES
+#define WECHAT_BASE_BYTES CLAW_IM_WECHAT_URL_BYTES
 #define WECHAT_APP_BYTES 64
 #define WECHAT_VERSION_BYTES 32
 #define WECHAT_ROUTE_BYTES 64

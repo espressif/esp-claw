@@ -23,3 +23,5 @@ Search blocks the current job for at most 15 seconds or its inherited deadline, 
 HTTP transport's cancellation behavior. Each call owns its buffers; concurrent searches share
 only immutable provider configuration. Response buffers and decoded values consume the job's
 shared Lua allocation budget. Large final values use the runtime's result reference mechanism.
+
+The host can update provider credentials at runtime. New searches use the replacement snapshot; in-flight calls keep their original provider and key. Only the selected key is retained by the active module.

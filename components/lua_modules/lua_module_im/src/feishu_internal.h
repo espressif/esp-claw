@@ -1,4 +1,5 @@
 #pragma once
+#include "claw_im_limits.h"
 #include "claw_im_feishu.h"
 #include "feishu_api.h"
 #include "feishu_frame.h"
@@ -6,8 +7,8 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include <stdatomic.h>
-#define FEISHU_APP_ID_BYTES 64
-#define FEISHU_SECRET_BYTES 256
+#define FEISHU_APP_ID_BYTES CLAW_IM_FEISHU_APP_ID_BYTES
+#define FEISHU_SECRET_BYTES CLAW_IM_FEISHU_SECRET_BYTES
 #define FEISHU_QUEUE_SIZE 8
 #define FEISHU_DEDUP_ITEMS 64
 #define FEISHU_MAX_ATTACHMENTS 16

@@ -37,10 +37,14 @@ typedef struct {
  */
 esp_err_t app_lua_modules_register_external(const app_lua_module_external_t *module);
 esp_err_t app_lua_modules_register(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *fatfs_base_path);
-esp_err_t app_lua_modules_update_config(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config);
+esp_err_t app_lua_modules_configure_llm(const app_llm_settings_t *config);
+esp_err_t app_lua_modules_configure_search(const web_search_settings_t *config);
+esp_err_t app_lua_modules_configure_http(const http_settings_t *config);
 esp_err_t app_lua_modules_get_compiled_modules(const app_lua_module_info_t **modules,
                                                size_t *count);
 
 #ifdef __cplusplus
 }
 #endif
+
+bool app_lua_modules_config_available(const char *component);

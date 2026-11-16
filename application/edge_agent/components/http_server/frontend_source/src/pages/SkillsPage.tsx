@@ -177,6 +177,7 @@ export const SkillsPage: Component<{ onRestartRequest: () => void }> = (props) =
         }}
         subtitle={t('restartHint') as string}
       />
+    <Show when={tab.error()}><div class="px-5 pb-4"><Button variant="secondary" onClick={() => void tab.reload()}>{t('configReloadDraft')}</Button></div></Show>
     </TabShell>
   );
 };

@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "sdkconfig.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -31,12 +32,13 @@ typedef struct {
 typedef struct {
     SemaphoreHandle_t webim_lock;
     httpd_handle_t webim_server;
-    struct { int fd; uint32_t generation; } webim_clients[8];
+    struct { int fd; uint32_t generation; } webim_clients[CONFIG_APP_HTTP_WS_CLIENTS];
     uint32_t webim_generation;
     size_t webim_work_count;
     http_webim_receipt_t webim_receipts[HTTP_WEBIM_RECEIPTS];
     size_t webim_receipt_next;
     httpd_handle_t server;
+    app_config_handle_t settings;
     char boot_id[17];
     char storage_base_path[HTTP_SERVER_PATH_MAX];
     http_server_services_t services;

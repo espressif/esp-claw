@@ -11,6 +11,7 @@
 #include "esp_err.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
+#include "wifi_settings.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -48,6 +49,7 @@ typedef struct {
 
 esp_err_t wifi_manager_init(void);
 esp_err_t wifi_manager_start(const wifi_manager_config_t *config);
+esp_err_t wifi_manager_apply_settings(const wifi_settings_t *settings);
 esp_err_t wifi_manager_apply_sta_config(const wifi_manager_config_t *config);
 esp_err_t wifi_manager_validate_config(const wifi_manager_config_t *config);
 esp_err_t wifi_manager_wait_connected(uint32_t timeout_ms);

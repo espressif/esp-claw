@@ -1,4 +1,5 @@
 #pragma once
+#include "claw_im_limits.h"
 #include "feishu_api.h"
 #include "im_http.h"
 #include "freertos/FreeRTOS.h"
@@ -6,8 +7,8 @@
 #include <stdatomic.h>
 #define FEISHU_API_BASE "https://open.feishu.cn/open-apis"
 #define FEISHU_ENDPOINT_URL "https://open.feishu.cn/callback/ws/endpoint"
-#define FEISHU_APP_ID_BYTES 64
-#define FEISHU_APP_SECRET_BYTES 256
+#define FEISHU_APP_ID_BYTES CLAW_IM_FEISHU_APP_ID_BYTES
+#define FEISHU_APP_SECRET_BYTES CLAW_IM_FEISHU_SECRET_BYTES
 #define FEISHU_TOKEN_BYTES 512
 #define FEISHU_RESOURCE_KEY_BYTES 256
 #define FEISHU_TOKEN_MAX_SECONDS (7 * 24 * 60 * 60)

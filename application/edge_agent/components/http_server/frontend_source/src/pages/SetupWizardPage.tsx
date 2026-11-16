@@ -28,7 +28,7 @@ import { getProviderLinks } from '../constants/externalLinks';
 import { WECHAT_DEFAULT_BASE_URL, WECHAT_DEFAULT_CDN_BASE_URL } from '../constants/wechat';
 import { SearchFields, type SearchConfig } from '../components/system/SearchFields';
 import { t } from '../i18n';
-import { appConfig, ensureConfigGroups, saveConfig, configGeneration } from '../state/config';
+import { appConfig, ensureConfigGroups, saveConfig, configGeneration, componentAvailable, appStatus } from '../state/config';
 import { pushToast } from '../state/toast';
 
 type TabId =
@@ -592,7 +592,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
       const absM = Math.abs(offsetMin) % 60;
       const sign = offsetMin >= 0 ? '' : '-';
       const tz = `UTC${sign}${absH}${absM ? ':' + String(absM).padStart(2, '0') : ''}`;
-      saveConfig({ time_timezone: tz }).catch(() => {
+      await saveConfig({ time_timezone: tz }).catch(() => {
         console.error('Failed to save time_timezone to config');
       });
     }
@@ -619,7 +619,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
         // Keep the stored baseline so repaired URLs are saved with this step.
         setImForm('wechat_base_url', nextIm.wechat_base_url.trim() || WECHAT_DEFAULT_BASE_URL);
         setImForm('wechat_cdn_base_url', nextIm.wechat_cdn_base_url.trim() || WECHAT_DEFAULT_CDN_BASE_URL);
-        setSelectedPlatforms(selectedPlatformsFromForm(nextIm));
+        setSelectedPlatforms(selectedPlatformsFromForm(nextIm).filter((id) => componentAvailable('im.' + id)));
         setWechatAdvancedOpen(
           !!(nextIm.wechat_token || nextIm.wechat_base_url || nextIm.wechat_account_id),
         );
@@ -642,7 +642,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
   ]);
 
   const remainingPlatforms = createMemo(() =>
-    PLATFORM_ORDER.filter((id) => !selectedPlatforms().includes(id)),
+    PLATFORM_ORDER.filter((id) => componentAvailable('im.' + id) && !selectedPlatforms().includes(id)),
   );
   const providerLinks = createMemo(() => getProviderLinks(provider()));
 
@@ -680,10 +680,10 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
     setSaving(true);
     setError(null);
     try {
-      await saveConfig(patch);
+      const result = await saveConfig(patch);
       if (version !== configGeneration()) return;
       onSaved();
-      pushToast(t('setupSavedStep') as string, 'success');
+      pushToast(result.requires_restart ? t('configRestartRequired') : result.inactive ? t('configInactive') : result.unavailable ? t('configUnavailable') : t('setupSavedStep') as string, 'success');
       next();
     } catch (err) {
       const message = (err as Error).message;
@@ -1223,7 +1223,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
 
                 <Match when={step() === 3}>
                   <div class="space-y-4">
-                    <Banner kind="success" message={t('setupRestartBanner') as string} />
+                    <Banner kind="success" message={appStatus()?.runtime_ready ? t('setupRestartBanner') as string : t('configRestartRequired') as string} />
                   </div>
                 </Match>
               </Switch>
@@ -1265,8 +1265,8 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                 </Button>
               </Show>
               <Show when={step() === 3}>
-                <Button variant="primary" onClick={() => props.onRestartRequest('webim')}>
-                  {t('setupRestartNow')}
+                <Button variant="primary" onClick={() => { if (appStatus()?.runtime_ready) window.location.hash = '#webim'; else props.onRestartRequest('webim'); }}>
+                  {appStatus()?.runtime_ready ? t('setupRestartNow') : t('sysInfoRestart')}
                 </Button>
               </Show>
             </div>

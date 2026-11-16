@@ -161,6 +161,14 @@ The firmware uses two logical filesystem roots, configured at boot through `claw
 - Lua module tests live beside modules under `components/lua_modules/<module>/test/` with descriptive names such as `json_roundtrip.lua`.
 - Embedded frontend changes should run `cd application/edge_agent/components/http_server/frontend_source && pnpm build` and `pnpm typecheck`.
 
+## Component Configuration Checks
+
+- Component schemas: `components/**/*_settings.def` (files are named `<component>_settings.def`); catalogue: `application/edge_agent/components/app_config/app_config_catalog.c`.
+- Generate WebUI types: `python3 application/edge_agent/components/app_config/tools/generate_frontend_schema.py`.
+- Configuration regression: `python3 application/edge_agent/components/app_config/test_host/run_tests.py`.
+- HTTP JSON regression: `python3 application/edge_agent/components/http_server/test_host/run_tests.py`.
+- Config writes return an operation ID; report saved/active revisions and failures separately. Lua module selection remains a boot setting.
+
 ## Common File Locations
 
 - App entry point: `application/edge_agent/main/main.c`

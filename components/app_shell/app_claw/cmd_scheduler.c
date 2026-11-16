@@ -8,7 +8,8 @@
 
 static int scheduler_command(void *ctx, int argc, char **argv)
 {
-    claw_scheduler_handle_t service = ctx;
+    claw_scheduler_handle_t service = claw_service_ref_acquire(ctx);
+    if (!service) { puts("Scheduler service is disabled"); return 1; }
     const char *operation = NULL, *id = NULL;
     char *json = NULL, *output = NULL;
     claw_scheduler_item_t *item = NULL;
@@ -54,11 +55,12 @@ static int scheduler_command(void *ctx, int argc, char **argv)
 done:
     if (err != ESP_OK) printf("Scheduler operation failed: %s\n", esp_err_to_name(err));
     else puts(output ? output : "Scheduler operation accepted");
+    claw_service_ref_release(ctx);
     free(item); free(json); free(output);
     return err == ESP_OK ? 0 : 1;
 }
 
-esp_err_t register_scheduler(claw_scheduler_handle_t scheduler)
+esp_err_t register_scheduler(claw_service_ref_handle_t scheduler)
 {
     if (!scheduler) return ESP_ERR_INVALID_ARG;
     const esp_console_cmd_t command = {

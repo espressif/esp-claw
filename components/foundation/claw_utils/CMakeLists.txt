@@ -6,6 +6,7 @@ idf_component_register(
         "src/claw_json.c"
         "src/claw_paths.c"
         "src/claw_task.c"
+        "src/claw_service_ref.c"
         "src/claw_version.c"
         "src/claw_utils_file.c"
         "src/claw_utils_string.c"
@@ -14,5 +15,6 @@ idf_component_register(
         "include"
     REQUIRES
         freertos
+        esp_timer
         cjson
 )

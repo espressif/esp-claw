@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "http_server_priv.h"
+#include "esp_heap_caps.h"
+#include "freertos/task.h"
 #include "app_claw.h"
 
 static esp_err_t status_handler(httpd_req_t *req)
@@ -30,6 +32,14 @@ static esp_err_t status_handler(httpd_req_t *req)
     http_server_json_add_string(root, "ap_ssid", status.ap_ssid);
     http_server_json_add_string(root, "ap_ip", status.ap_ip);
     http_server_json_add_string(root, "wifi_mode", status.wifi_mode);
+    cJSON *memory = cJSON_AddObjectToObject(root, "memory");
+    if (memory) {
+        cJSON_AddNumberToObject(memory, "internal_free", heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        cJSON_AddNumberToObject(memory, "internal_min_free", heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        cJSON_AddNumberToObject(memory, "internal_largest_block", heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        cJSON_AddNumberToObject(memory, "psram_free", heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+        cJSON_AddNumberToObject(memory, "http_stack_free", uxTaskGetStackHighWaterMark(NULL));
+    }
     return http_server_send_json_response(req, root);
 }
 

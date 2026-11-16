@@ -1,9 +1,14 @@
 idf_component_register(
     SRCS
         "app_config.c"
+        "app_config_catalog.c"
     INCLUDE_DIRS
         "include"
     REQUIRES
         app_claw
         settings
+        wifi_manager
+        claw_utils
+        esp_timer
+        freertos
 )

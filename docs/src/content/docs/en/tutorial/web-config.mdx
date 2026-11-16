@@ -6,6 +6,7 @@ description: Start chats, view status, and change settings from a browser on the
 import { Aside, Steps, Badge } from '@astrojs/starlight/components';
 import { Code, LinkCard } from 'starlight-theme-nova/components';
 import LinkToSource from '@/components/LinkToSource.astro';
+export const LiveBadge = () => <Badge text="Applies at runtime" variant="success" />;
 export const RestartBadge = () => <Badge text="Requires Restart" variant="tip" />;
 export const ApiBaseUrlHighlight = ['https://api.openai.com/v1', 'https://api.anthropic.com/v1', 'https://api.deepseek.com'];
 export const ApiBaseUrlExample = `https://api.openai.com/v1/chat/completions
@@ -59,27 +60,29 @@ Images can be uploaded and sent with messages; history retains file links in mes
   Check device connectivity, Agent configuration, and the corresponding IM channel. If channel delivery fails, saved answers remain available in Web history.
 </Aside>
 
+Settings are saved per component and the page waits for the actual application result; failures remain visible. With the application running, only Lua module selection requires restart; inactive modules or an unavailable runtime are reported separately. Wi-Fi changes may disconnect the page briefly; reconnect to confirm the result.
+
 ## System Settings
 
 ### Basic Settings
 
 Basic settings include Wi-Fi and timezone settings.
 
-- Wi-Fi settings configure SSID and password. <RestartBadge />
+- Wi-Fi settings configure SSID and password. <LiveBadge />
   - Currently, except ESP32-C5, other chips only support 2.4 GHz Wi-Fi.
   - Empty password means the current Wi-Fi has no password.
-- SoftAP settings configure SoftAP SSID, password, and start/stop behavior. <RestartBadge />
+- SoftAP settings configure SoftAP SSID, password, and start/stop behavior. <LiveBadge />
   - ESP-Claw enables SoftAP by default for provisioning and configuration adjustments.
   - Empty SSID means using the MAC-based default SSID (`esp-claw-XXXXXX`).
   - Empty password means open hotspot. If password is set, it must be at least 8 characters.
   - You can configure SoftAP to auto-disable after successful Wi-Fi connection. **For security, this is recommended.**
-- In Advanced settings, timezone settings adjust device timezone. <RestartBadge />
+- In Advanced settings, timezone settings adjust device timezone. <LiveBadge />
   - Must be in POSIX TZ string format. Recommended reference: [this table](https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv).
   - Example: timezone for Beijing/Hong Kong/Singapore is `CST-8`.
   - Timezone affects Schedule task execution and the time provided to LLM.
   - On first setup, the system attempts to infer timezone from browser automatically. This inference may be inaccurate and cannot infer DST details.
 
-### LLM Settings <RestartBadge />
+### LLM Settings <LiveBadge />
 
 LLM settings configure provider, API key, model, and other LLM options.
 For easier onboarding, ESP-Claw includes presets for common LLM providers. For those providers, you only need API key and model name.
@@ -113,13 +116,13 @@ If you use other models, tune LLM advanced options such as “supports vision in
 
 </Aside>
 
-### IM Settings <RestartBadge />
+### IM Settings <LiveBadge />
 
 The IM settings page lets you connect or adjust different instant messaging platforms, including WeChat, QQ, Feishu, Telegram, and more.
 
 #### WeChat
 
-To enable WeChat, click “Generate QR” and scan it with WeChat “Scan” to complete setup. Save and restart for changes to take effect.
+To enable WeChat, click “Generate QR” and scan it with WeChat “Scan” to complete setup. Save and wait for the channel update to complete.
 
 WeChat Base URL and CDN Base URL in Advanced settings usually do not need changes. Default values are:
 
@@ -131,25 +134,25 @@ https://novac2c.cdn.weixin.qq.com/c2c # WeChat CDN Base URL
 #### QQ
 
 To enable QQ, create a QQ bot on [QQ Open Platform](https://q.qq.com/qqbot/openclaw/login.html), then fill App ID and App Secret in the corresponding fields.
-Save and restart for changes to take effect.
+Save and wait for the channel update to complete.
 
 #### Feishu
 
 To enable Feishu, create a Feishu bot app on [Feishu Open Platform - Create Feishu Agent App](https://open.feishu.cn/page/launcher?from=backend_oneclick), then fill App ID and App Secret in the corresponding fields.
-Save and restart for changes to take effect.
+Save and wait for the channel update to complete.
 
 Note: Lark international edition is not supported yet.
 
 #### Telegram
 
 To enable Telegram, chat with [@botfather](https://t.me/botfather) in Telegram app, create a bot, and obtain Bot Token. Then fill the Bot Token field.
-Save and restart for changes to take effect.
+Save and wait for the channel update to complete.
 
 ### Network & Search Settings
 
 ESP-Claw can connect to Bocha, Brave, or Tavily search APIs to retrieve online resources during runtime; it can also issue HTTP requests (GET/POST/...) for real-time online access.
 
-**Search provider and API key**: only the selected provider's key is shown; switching providers preserves other keys. Select a provider and enter its key, then save and restart. Missing keys or failed requests do not trigger a provider switch.
+**Search provider and API key**: only the selected provider's key is shown; switching providers preserves other keys. Select a provider and enter its key, then save; the new settings apply to subsequent searches. Missing keys or failed requests do not trigger a provider switch.
 - Bocha API Key: obtain one from the [Bocha console](https://open.bochaai.com/).
 - Brave Search API Key: Brave Search API Key, see [Brave API docs](https://api-dashboard.search.brave.com/documentation/guides/authentication).
 - Tavily API Key: Tavily API Key, see [Tavily API docs](https://docs.tavily.com/documentation/quickstart).
@@ -167,9 +170,9 @@ After chatting with ESP-Claw, click “Refresh” or “Refresh All” to refres
 
 <LinkCard href="@lang/reference-project/memory" title="Memory Reference" description="Learn details about long-term memory, Soul, Identity, and User Info" />
 
-## Service Settings <RestartBadge />
+## Service Settings <LiveBadge />
 
-The Services page separately controls the scheduler, time synchronization and MCP server; save and restart to apply. Channel switches are on the IM page and Lua module switches are on the Lua Modules page.
+The Services page separately controls the scheduler, time synchronization and MCP server; save; the corresponding channel updates automatically to apply. Channel switches are on the IM page and Lua module switches are on the Lua Modules page.
 Firmware business entry points are fixed to `lua_exec`, `lua_run`, `lua_jobs` and `lua_stop`. Skills provide instructions and scripts without dynamically adding business tools.
 
 Legacy settings remain in NVS and application startup pauses until explicit migration. The settings page stays available; format changes do not erase credentials, sessions or user files.

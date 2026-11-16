@@ -6,6 +6,7 @@ description: 通过局域网浏览器发起聊天、查看状态与修改配置�
 import { Aside, Steps, Badge } from '@astrojs/starlight/components';
 import { Code, LinkCard } from 'starlight-theme-nova/components';
 import LinkToSource from '@/components/LinkToSource.astro';
+export const LiveBadge = () => <Badge text="运行时生效" variant="success" />;
 export const RestartBadge = () => <Badge text="重启生效" variant="tip" />;
 export const ApiBaseUrlHighlight = ['https://api.openai.com/v1', 'https://api.anthropic.com/v1', 'https://api.deepseek.com'];
 export const ApiBaseUrlExample = `https://api.openai.com/v1/chat/completions
@@ -43,7 +44,7 @@ Web 控制台的实现位于 <LinkToSource relativePath="application/edge_agent/
 
 ## 系统状态
 
-系统状态页面可以查看 ESP-Claw 的基本状态，包括网络信息、IP 地址、Wi-Fi 模式、SoftAP SSID 和 IP 等。
+系统状态页面显示网络信息、IP 地址、Wi-Fi 模式和 SoftAP 状态，还提供内部 RAM、PSRAM、最大连续空闲块与 HTTP 栈余量。
 
 ## 在线聊天
 
@@ -59,27 +60,29 @@ Agent 运行期间仍可切换会话；查看旧会话不会改变原 IM 当前�
   请检查设备连接、Agent 配置和对应 IM 通道。原渠道投递失败时，已保存的回答仍可在 Web 历史中查看。
 </Aside>
 
+配置按组件保存，页面等待设备返回实际应用结果；失败会显示错误。应用运行正常时，只有 Lua 模块选择需重启；模块未启用或应用尚未运行时，页面会显示未启用或待重启状态。Wi-Fi 切换可能短暂断连，请重新连接后确认结果。
+
 ## 系统设置
 
 ### 基础设置
 
 基础设置包括 Wi-Fi 设置和时区设置。
 
-- Wi-Fi 设置可以配置 SSID 和密码。<RestartBadge />
+- Wi-Fi 设置可以配置 SSID 和密码。<LiveBadge />
   - 目前，除 ESP32-C5 外，其他芯片仅支持 2.4 GHz 频段的 Wi-Fi。
   - 密码留空表示当前 Wi-Fi 无密码。
-- SoftAP 设置可以调整 SoftAP SSID、密码及启停。<RestartBadge />
+- SoftAP 设置可以调整 SoftAP SSID、密码及启停。<LiveBadge />
   - ESP-Claw 默认会启用 SoftAP，以便配网或调整配置。
   - SSID 留空表示采用基于 MAC 地址的默认 SSID（`esp-claw-XXXXXX`）。
   - 密码留空表示开放热点。如设置密码，长度至少 8 个字符。
   - 可以配置 SoftAP 在成功连接至 Wi-Fi 后自动关闭。**出于安全考量，建议启用此功能。**
-- 高级设置中，时区设置可以调整设备时区。<RestartBadge />
+- 高级设置中，时区设置可以调整设备时区。<LiveBadge />
   - 需为 POSIX TZ string 格式，推荐从[此表格](https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv)中查阅。
   - 例如：北京/香港/新加坡等地的时区为 `CST-8`。
   - 时区设置关系到 Schedule 定时任务的运行、LLM 获取到的时间等。
   - 初次设置时，系统会自动尝试通过浏览器推断当前时区。但此方法推断的时区可能不准确、并不能推断出夏令时等信息。
 
-### LLM 设置 <RestartBadge />
+### LLM 设置 <LiveBadge />
 
 LLM 设置可以调整 LLM 的配置，包括供应商、API Key、模型等。
 为方便使用，ESP-Claw 内置了一些常用的 LLM 供应商配置，选择这些供应商仅需输入 API Key 和模型名称。
@@ -113,13 +116,13 @@ ESP-Claw 推荐使用 `gpt-5.4`、`qwen3.6-plus`、`deepseek-v4-pro`、`claude-s
 
 </Aside>
 
-### IM 设置 <RestartBadge />
+### IM 设置 <LiveBadge />
 
 IM 设置页面可接入或调整不同的即时通讯平台，包括微信、QQ、飞书、Telegram 等。
 
 #### 微信
 
-如需启用微信，请点击「生成二维码」按钮，使用微信「扫一扫」功能扫描二维码完成配置。配置后，保存并重启即可生效。
+如需启用微信，请点击「生成二维码」按钮，使用微信「扫一扫」功能扫描二维码完成配置。配置后，保存后对应渠道自动更新。
 
 高级设置中的微信 Base URL 和 CDN Base URL 一般不需要修改。默认值为
 
@@ -131,25 +134,25 @@ https://novac2c.cdn.weixin.qq.com/c2c # WeChat CDN Base URL
 #### QQ
 
 如需启用 QQ，请在 [QQ开放平台](https://q.qq.com/qqbot/openclaw/login.html) 创建 QQ 机器人，随后将 App ID 和 App Secret 填入对应字段。
-配置后，保存并重启即可生效。
+配置后，保存后对应渠道自动更新。
 
 #### 飞书
 
 如需启用飞书，请在 [飞书开放平台-创建飞书智能体应用](https://open.feishu.cn/page/launcher?from=backend_oneclick) 创建飞书智能体应用，随后将 App ID 和 App Secret 填入对应字段。
-配置后，保存并重启即可生效。
+配置后，保存后对应渠道自动更新。
 
 注：暂不支持 Lark 飞书国际版。
 
 #### Telegram
 
 如需启用 Telegram，请与 Telegram APP 内的 [@botfather](https://t.me/botfather) 对话，创建机器人并获取 Bot Token。随后将 Bot Token 填入对应字段。
-配置后，保存并重启即可生效。
+配置后，保存后对应渠道自动更新。
 
 ### 网络和搜索设置
 
 ESP-Claw 可以接入 Bocha、Brave 或 Tavily 的搜索 API，并在运行中检索在线资源；也支持发起网络请求（GET/POST/...），实时请求在线资源。
 
-**搜索服务和 API Key**：页面仅显示所选服务的 Key，切换服务会保留其他 Key。选择服务并填写对应 Key，保存并重启后生效。缺少 Key 或请求失败时不会自动切换服务。
+**搜索服务和 API Key**：页面仅显示所选服务的 Key，切换服务会保留其他 Key。选择服务并填写对应 Key，保存后自动应用。缺少 Key 或请求失败时不会自动切换服务。
 - Bocha API Key：在[博查开放平台](https://open.bochaai.com/)获取。
 - Brave Search API Key：Brave Search API Key，详见 [Brave API 文档](https://api-dashboard.search.brave.com/documentation/guides/authentication)。
 - Tavily API Key：Tavily API Key，详见 [Tavily API 文档](https://docs.tavily.com/documentation/quickstart)。
@@ -167,9 +170,9 @@ ESP-Claw 可以接入 Bocha、Brave 或 Tavily 的搜索 API，并在运行中�
 
 <LinkCard href="@lang/reference-project/memory" title="Memory 参考文档" description="了解长期记忆、「灵魂」、「身份」与「用户信息」的详细信息" />
 
-## 服务设置 <RestartBadge />
+## 服务设置 <LiveBadge />
 
-服务页面分别控制调度器、时间同步和 MCP 服务端，保存并重启后生效。渠道开关位于 IM 页面，Lua 模块开关位于 Lua 模块页面。
+服务页面分别控制调度器、时间同步和 MCP 服务端，保存后自动应用。渠道开关位于 IM 页面，Lua 模块开关位于 Lua 模块页面。
 固件业务入口固定为 `lua_exec`、`lua_run`、`lua_jobs` 和 `lua_stop`。技能提供说明与脚本，不再动态增减业务工具。
 
 旧版配置会保留在 NVS 中，并暂停应用运行以等待显式迁移。配置页仍可访问；不会因为格式变化清空凭据、会话或用户文件。

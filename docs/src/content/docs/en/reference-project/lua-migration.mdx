@@ -41,7 +41,7 @@ python3 tools/lua_migration/migrate.py install --offline \
   --backup /path/to/install-backup
 ```
 
-Only changed files are installed, with backups and a journal written before mutation. After DATA verification, boot the new firmware in its paused format-1 state, then POST `config.patch.json` to `/api/config` **last** and restart. The patch contains no credentials, so existing credentials remain. Format 2 is committed after settings; a partial write can require retry/recovery and is not a multi-key NVS transaction. Do not enable the format before installing DATA.
+Only changed files are installed, with backups and a journal written before mutation. After DATA verification, boot the new firmware in its paused format-1 state, then POST `config.patch.json` to `/api/config` **last**, wait for the returned operation to report `done: true` and `ok: true`, and restart. The patch contains no credentials, so existing credentials remain. Format 2 is committed after settings; a partial write can require retry/recovery and is not a multi-key NVS transaction. Do not enable the format before installing DATA.
 
 ```sh
 python3 tools/lua_migration/migrate.py restore --offline \

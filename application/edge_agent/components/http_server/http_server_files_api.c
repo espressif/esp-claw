@@ -51,8 +51,29 @@ static int mkdir_parents(char *path, mode_t mode)
     return ensure_directory(path, mode);
 }
 
+
+#define HTTP_FILES_PAGE_DEFAULT 32
+#define HTTP_FILES_PAGE_MAX 64
+static esp_err_t file_list_number(httpd_req_t *req, const char *name, uint32_t fallback, uint32_t *out)
+{
+    char value[16];
+    esp_err_t err = http_server_query_get(req, name, value, sizeof(value));
+    if (err == ESP_ERR_NOT_FOUND) { *out = fallback; return ESP_OK; }
+    if (err != ESP_OK || value[0] < '0' || value[0] > '9') return ESP_ERR_INVALID_ARG;
+    char *end;
+    errno = 0;
+    unsigned long number = strtoul(value, &end, 10);
+    if (*end || errno || number > UINT32_MAX) return ESP_ERR_INVALID_ARG;
+    *out = (uint32_t)number;
+    return ESP_OK;
+}
+
 static esp_err_t files_list_handler(httpd_req_t *req)
 {
+    uint32_t offset, limit;
+    if (file_list_number(req, "offset", 0, &offset) != ESP_OK ||
+        file_list_number(req, "limit", HTTP_FILES_PAGE_DEFAULT, &limit) != ESP_OK || !limit || limit > HTTP_FILES_PAGE_MAX)
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid directory page");
     char relative_path[HTTP_SERVER_PATH_MAX] = "/";
     if (http_server_query_get(req, "path", relative_path, sizeof(relative_path)) != ESP_OK) {
         strlcpy(relative_path, "/", sizeof(relative_path));
@@ -78,15 +99,22 @@ static esp_err_t files_list_handler(httpd_req_t *req)
         return ESP_ERR_NO_MEM;
     }
 
-    http_server_json_add_string(root, "path", relative_path);
-    cJSON_AddItemToObject(root, "entries", entries);
+    if (!cJSON_AddStringToObject(root, "path", relative_path) || !cJSON_AddItemToObject(root, "entries", entries)) {
+        cJSON_Delete(entries);
+        goto no_memory;
+    }
 
+    uint32_t cursor = 0, emitted = 0;
+    bool more = false;
     struct dirent *entry = NULL;
     while ((entry = readdir(dir)) != NULL) {
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
             continue;
         }
 
+        if (cursor < offset) { ++cursor; continue; }
+        if (emitted == limit) { more = true; break; }
+        ++cursor;
         char child_relative[HTTP_SERVER_PATH_MAX];
         char child_full[HTTP_SERVER_PATH_MAX];
         if (!http_server_build_child_relative_path(relative_path, entry->d_name, child_relative, sizeof(child_relative)) ||
@@ -100,19 +128,25 @@ static esp_err_t files_list_handler(httpd_req_t *req)
         }
 
         cJSON *item = cJSON_CreateObject();
-        if (!item) {
-            continue;
+        if (!item) goto no_memory;
+        if (!cJSON_AddStringToObject(item, "name", entry->d_name) ||
+            !cJSON_AddStringToObject(item, "path", child_relative) ||
+            !cJSON_AddBoolToObject(item, "is_dir", S_ISDIR(st.st_mode)) ||
+            !cJSON_AddNumberToObject(item, "size", (double)st.st_size) || !cJSON_AddItemToArray(entries, item)) {
+            cJSON_Delete(item);
+            goto no_memory;
         }
-
-        http_server_json_add_string(item, "name", entry->d_name);
-        http_server_json_add_string(item, "path", child_relative);
-        cJSON_AddBoolToObject(item, "is_dir", S_ISDIR(st.st_mode));
-        cJSON_AddNumberToObject(item, "size", (double)st.st_size);
-        cJSON_AddItemToArray(entries, item);
+        ++emitted;
     }
 
+    if (!(more ? cJSON_AddNumberToObject(root, "next_offset", cursor) : cJSON_AddNullToObject(root, "next_offset"))) goto no_memory;
     closedir(dir);
     return http_server_send_json_response(req, root);
+no_memory:
+    closedir(dir);
+    cJSON_Delete(root);
+    httpd_resp_send_500(req);
+    return ESP_ERR_NO_MEM;
 }
 
 static esp_err_t file_download_handler(httpd_req_t *req)

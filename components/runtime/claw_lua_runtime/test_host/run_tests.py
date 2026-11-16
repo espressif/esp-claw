@@ -26,6 +26,7 @@ def main():
     sources += [REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_value.c', REPO / 'components/runtime/claw_lua_runtime/test_host/test_value.c']
     script = REPO / "components/lua_modules/lua_module_json/test/json_roundtrip.lua"
     with tempfile.TemporaryDirectory(prefix="claw-lua-value-") as directory:
+        (Path(directory)/"sdkconfig.h").write_text('#define CONFIG_APP_SEARCH_HTTP_ALLOWLIST "*"\n')
         rng = random.Random(427)
 
         def value(depth=0):
@@ -75,6 +76,7 @@ def main():
                "-I" + str(REPO / 'components/runtime/claw_lua_runtime/test_host/include'), "-I" + str(LUA), "-I" + str(cjson),
                "-I" + str(REPO / 'components/runtime/claw_lua_runtime/include'), "-I" + str(thread / "src"),
                "-I" + str(REPO / 'components/foundation/claw_utils/include'),
+               "-I" + str(REPO / "components/foundation/settings/include"), "-I" + directory,
                "-I" + str(REPO / "components/foundation/claw_hw_registry/include")]
         if suite in ("all", "runtime"):
             subprocess.run(cmd + list(map(str, runtime_sources)) + ["-Wl,--wrap=mkdir", "-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
@@ -88,7 +90,7 @@ def main():
             component = modules / ("lua_module_" + name)
             business += sorted(p for p in (component / "src").glob("*.c") if p.name not in {"llm_inspect_media.c", "claw_time_sync.c"})
             cmd += ["-I" + str(component / "src")]
-        business += [REPO / 'components/foundation/claw_utils/src/claw_http_policy.c', REPO / 'components/runtime/claw_lua_runtime/test_host/test_business.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_http.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_inspect_media.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_system.c']
+        business += [REPO / 'components/foundation/claw_utils/src/claw_service_ref.c', REPO / 'components/foundation/claw_utils/src/claw_http_policy.c', REPO / 'components/runtime/claw_lua_runtime/test_host/test_business.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_http.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_inspect_media.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_system.c']
         cmd += ["-I" + str(REPO / 'components/lua_modules/lua_module_system/src')]
         binary = Path(directory) / "business-tests"
         subprocess.run(cmd + list(map(str, business)) + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)

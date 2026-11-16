@@ -31,7 +31,7 @@ loaded at each call, so subsequent calls observe an atomically replaced script.
   Closing idle/partial HTTP connections can wait for SDK socket timeouts (2 s).
 
 When the host disables the server, all methods return `nil` with code
-`unavailable`. Changing the service switch requires a restart.
+`unavailable`. The host can change the switch at runtime. Bindings borrow a stable reference; disable drains borrowers and stops requests while retaining exports. Re-enable resumes a previously running server; first use still requires script registration.
 
 Failures return `nil, {code, message}`; invalid Lua types raise errors. There
 are no VM-owned callbacks or closures to retain. Definitions are in memory;

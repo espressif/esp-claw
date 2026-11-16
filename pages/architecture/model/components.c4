@@ -11,7 +11,7 @@ model {
         metadata { source 'components/foundation/claw_utils/' }
       }
       settings = component 'settings' {
-        description '通用 NVS 存储；业务配置 schema 由调用方拥有'
+        description '独立 NVS 句柄、版本化组件记录与 schema 编解码；字段由组件拥有'
         metadata { source 'components/foundation/settings/' }
       }
       claw_hw_registry = native_service 'claw_hw_registry' {

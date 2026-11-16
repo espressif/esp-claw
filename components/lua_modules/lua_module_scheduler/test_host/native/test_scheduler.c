@@ -161,7 +161,10 @@ int main(int argc,char **argv)
         .max_result_bytes=32768,.max_inline_result_bytes=1024,.log_bytes=256,.result_storage_bytes=65536,
         .result_ttl_seconds=600,.default_timeout_ms=5000,.max_nested_depth=4,.task_stack_bytes=16384};
     assert(claw_lua_runtime_create(&runtime_config,&runtime)==ESP_OK);
-    assert(lua_module_scheduler_register(runtime,active_service)==ESP_OK);
+    claw_service_ref_handle_t scheduler_reference;
+    assert(claw_service_ref_create(&scheduler_reference)==ESP_OK);
+    assert(claw_service_ref_set(scheduler_reference,active_service)==ESP_OK);
+    assert(lua_module_scheduler_register(runtime,scheduler_reference)==ESP_OK);
     assert(claw_lua_runtime_start(runtime)==ESP_OK);
     lua_run(runtime,"local s=require('scheduler'); for i=1,24 do assert(s.add({id='lua'..i,kind='interval',interval_ms=60000,text=string.rep('x',200)})) end; local list=assert(s.list()); assert(#list==24); assert(list[1].interval_ms=='60000'); assert(#list[24].text==200); assert(s.pause('lua1')); assert(s.resume('lua1')); assert(s.get('lua1').status=='scheduled'); return true",true);
     char *json=NULL;assert(claw_scheduler_list_json(active_service,&json)==ESP_OK&&strlen(json)>8192);free(json);
@@ -169,12 +172,17 @@ int main(int argc,char **argv)
     lua_run(runtime,"return require('scheduler').get('bad\\0suffix')",false);
     lua_run(runtime,"local s=require('scheduler'); assert(s.add({id='future',kind='once',start_at_ms='1893456000001'})); assert(s.get('future').start_at_ms=='1893456000001'); assert(s.enable('future',false)); assert(not s.get('future').enabled); return true",true);
     assert(claw_lua_runtime_stop(runtime,3000)==ESP_OK);assert(claw_lua_runtime_delete(runtime)==ESP_OK);
+    assert(claw_service_ref_quiesce(scheduler_reference,0)==ESP_OK);
+    assert(claw_service_ref_set(scheduler_reference,NULL)==ESP_OK);
     runtime_config.max_vm_bytes=24000;
     assert(claw_lua_runtime_create(&runtime_config,&runtime)==ESP_OK);
-    assert(lua_module_scheduler_register(runtime,active_service)==ESP_OK);
+    assert(lua_module_scheduler_register(runtime,scheduler_reference)==ESP_OK);
     assert(claw_lua_runtime_start(runtime)==ESP_OK);
+    lua_run(runtime,"local r,e=require('scheduler').list(); assert(r==nil and e.code=='unavailable'); return true",true);
+    assert(claw_service_ref_set(scheduler_reference,active_service)==ESP_OK);
     lua_run(runtime,"return require('scheduler').list()",false); // Owned native JSON must be released on Lua OOM.
     assert(claw_lua_runtime_stop(runtime,3000)==ESP_OK);assert(claw_lua_runtime_delete(runtime)==ESP_OK);
+    assert(claw_service_ref_delete(scheduler_reference)==ESP_OK);
     // Malformed reload preserves the current snapshot. A failed definition write rolls back RAM.
     put_file(path,"[{\"id\":\"bad\",\"kind\":\"unknown\"}]");assert(claw_scheduler_reload(active_service)!=ESP_OK);
     assert(claw_scheduler_get_snapshot(active_service,"lua1",&snapshot)==ESP_OK);

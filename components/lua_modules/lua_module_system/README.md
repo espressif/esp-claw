@@ -109,3 +109,5 @@ print(heap_info.free_size, heap_info.largest_free_block)
 local task = system.heap.get_current_task()
 print(task.name, task.stack_high_water_mark_bytes)
 ```
+
+The host time-sync switch can change at runtime. A stable service reference prevents requests from borrowing a deleted instance; `sync_time` returns `unavailable` while disabled. Host timezone updates also refresh scheduler calculations.

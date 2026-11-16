@@ -1,90 +1,30 @@
-/*
- * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
- *
- * SPDX-License-Identifier: Apache-2.0
- */
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
-
 #include "app_claw.h"
-#include "esp_err.h"
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
+#include "wifi_settings.h"
+#include "time_settings.h"
+#include "settings_schema.h"
 #define APP_CONFIG_RUNTIME_FORMAT "2"
-
-#define APP_CONFIG_STR_LEN        320
-#define APP_CONFIG_TIMEZONE_LEN   32
-
-#define APP_WIFI_SSID             CONFIG_APP_WIFI_SSID
-#define APP_WIFI_PASSWORD         CONFIG_APP_WIFI_PASSWORD
-#define APP_SEARCH_HTTP_ALLOWLIST CONFIG_APP_SEARCH_HTTP_ALLOWLIST
-
+#define APP_CONFIG_STR_LEN 320
+typedef struct app_config_t *app_config_handle_t;
+typedef esp_err_t (*app_config_apply_fn)(const char *component, const void *next, const void *previous, void *ctx);
+typedef struct { app_config_apply_fn apply; bool (*runtime_available)(const char *component, void *ctx); void (*on_inconsistent)(const char *component, void *ctx); void *ctx; } app_config_options_t;
 typedef struct {
     char runtime_format[8];
-    char wifi_ssid[APP_CONFIG_STR_LEN];
-    char wifi_password[APP_CONFIG_STR_LEN];
-    char ap_ssid[APP_CONFIG_STR_LEN];
-    char ap_password[APP_CONFIG_STR_LEN];
-    char ap_behavior[16];
-    char llm_api_key[APP_CONFIG_STR_LEN];
-    char llm_backend_type[32];
-    char llm_endpoint_provider[32];
-    char llm_model[64];
-    char llm_base_url[APP_CONFIG_STR_LEN];
-    char llm_auth_type[32];
-    char llm_timeout_ms[16];
-    char llm_max_tokens[16];
-    char llm_default_image_max_bytes[16];
-    char llm_max_tokens_field[32];
-    char llm_reasoning_effort[16];
-    char llm_supports_tools[8];
-    char llm_supports_vision[8];
-    char llm_image_remote_url_only[8];
-    char qq_app_id[32];
-    char qq_app_secret[APP_CONFIG_STR_LEN];
-    char qq_msg_type[8];
-    char feishu_app_id[64];
-    char feishu_app_secret[APP_CONFIG_STR_LEN];
-    char tg_bot_token[APP_CONFIG_STR_LEN];
-    char wechat_token[APP_CONFIG_STR_LEN];
-    char wechat_base_url[APP_CONFIG_STR_LEN];
-    char wechat_cdn_base_url[APP_CONFIG_STR_LEN];
-    char wechat_account_id[32];
-    char search_provider[16];
-    char search_bocha_key[APP_CONFIG_STR_LEN];
-    char search_brave_key[APP_CONFIG_STR_LEN];
-    char search_tavily_key[APP_CONFIG_STR_LEN];
-    char search_http_allowlist[APP_CONFIG_STR_LEN];
-    char enabled_channels[APP_CONFIG_STR_LEN];
-    char scheduler_enabled[8];
-    char time_sync_enabled[8];
-    char mcp_server_enabled[8];
-    char enabled_lua_modules[APP_CONFIG_STR_LEN];
-    char time_timezone[APP_CONFIG_TIMEZONE_LEN];
-} app_config_t;
-
-// Read-only upgrade export; contains no credentials. Absent legacy selection is
-// distinct from an explicitly empty selection (old compiled defaults).
-typedef struct {
-    char runtime_format[8];
-    char enabled_lua_modules[APP_CONFIG_STR_LEN];
-    char enabled_cap_groups[APP_CONFIG_STR_LEN];
-    char llm_visible_cap_groups[APP_CONFIG_STR_LEN];
-    bool enabled_cap_groups_present;
-    bool llm_visible_cap_groups_present;
+    char enabled_lua_modules[320], enabled_cap_groups[320], llm_visible_cap_groups[320];
+    bool enabled_cap_groups_present, llm_visible_cap_groups_present;
 } app_config_migration_t;
-esp_err_t app_config_load_migration(app_config_migration_t *out);
-
-esp_err_t app_config_init(void);
-void app_config_load_defaults(app_config_t *config);
-esp_err_t app_config_load(app_config_t *config);
-esp_err_t app_config_save(const app_config_t *config);
-esp_err_t app_config_validate_wifi(const app_config_t *config, const char **message);
-void app_config_to_claw(const app_config_t *config, app_claw_config_t *out);
-const char *app_config_get_timezone(const app_config_t *config);
-
-#ifdef __cplusplus
-}
-#endif
+// The application owns this object, its on-demand management worker and NVS handle.
+esp_err_t app_config_create(const app_config_options_t *options, app_config_handle_t *out);
+esp_err_t app_config_delete(app_config_handle_t handle, uint32_t timeout_ms);
+esp_err_t app_config_read(app_config_handle_t handle, const char *component, void *out, size_t size);
+esp_err_t app_config_load_runtime(app_config_handle_t handle, app_claw_config_t *out);
+esp_err_t app_config_get_format(app_config_handle_t handle, char *out, size_t size);
+esp_err_t app_config_set_runtime_ready(app_config_handle_t handle, bool ready);
+esp_err_t app_config_load_migration(app_config_handle_t handle, app_config_migration_t *out);
+// Filtered reads allocate only one component value at a time. Output includes revisions/status.
+esp_err_t app_config_get_json(app_config_handle_t handle, const char *groups, const char *fields, cJSON **out);
+// patch ownership transfers only on success. Optional _revisions maps component IDs to revisions.
+// A batch is a sequence of component transactions, not an all-component transaction.
+esp_err_t app_config_submit(app_config_handle_t handle, cJSON *patch, uint32_t *operation, const char **message);
+esp_err_t app_config_operation_json(app_config_handle_t handle, uint32_t operation, cJSON **out);

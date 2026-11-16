@@ -13,11 +13,11 @@ CJSON = REPO / 'application/edge_agent/managed_components/espressif__cjson/cJSON
 MODULE = REPO / 'components/lua_modules/lua_module_scheduler'
 with tempfile.TemporaryDirectory(prefix='claw-scheduler-') as temporary:
     binary = Path(temporary) / 'scheduler-tests'
-    includes = [REPO / 'components/lua_modules/lua_module_scheduler/test_host/native/include', REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/lua_modules/lua_module_scheduler/src', REPO / 'components/lua_modules/lua_module_scheduler/src', REPO / 'components/runtime/claw_lua_runtime/include', LUA, CJSON,
+    includes = [REPO/'components/foundation/settings/include', REPO / 'components/lua_modules/lua_module_scheduler/test_host/native/include', REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/lua_modules/lua_module_scheduler/src', REPO / 'components/lua_modules/lua_module_scheduler/src', REPO / 'components/runtime/claw_lua_runtime/include', LUA, CJSON,
                 MODULE/'src',
                 REPO / 'components/foundation/claw_utils/include', REPO/'components/foundation/claw_hw_registry/include']
     sources = sorted(p for p in LUA.glob('*.c') if p.name not in {'lua.c','luac.c','onelua.c'})
-    sources += [CJSON/'cJSON.c'] + sorted((REPO / 'components/lua_modules/lua_module_scheduler/src').glob('*.c'))
+    sources += [REPO/'components/foundation/claw_utils/src/claw_service_ref.c', CJSON/'cJSON.c'] + sorted((REPO / 'components/lua_modules/lua_module_scheduler/src').glob('*.c'))
     sources += [REPO / 'components/runtime/claw_lua_runtime/src'/name for name in ['claw_lua_value.c','claw_lua_vm.c','claw_lua_runtime.c','claw_lua_result.c','claw_lua_buffer.c']]
     sources += [REPO / 'components/lua_modules/lua_module_scheduler/test_host/native/test_scheduler.c', REPO / 'components/lua_modules/lua_module_scheduler/test_host/native/host_nvs.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', MODULE/'src/lua_module_scheduler.c']
     command = [os.environ.get('CC','cc'), '-std=gnu11', '-D_GNU_SOURCE', '-DLUA_32BITS=1', '-g', '-Wall', '-Wextra', '-Werror',
