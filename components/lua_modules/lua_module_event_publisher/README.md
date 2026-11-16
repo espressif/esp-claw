@@ -29,5 +29,8 @@ does not grant authority to control those sessions or send to those targets.
 The event's deadline is capped by the current job's remaining time and the router's
 limit. Accepted events are independent queued side effects: parent cancellation
 does not retract them. Use `router.cancel(event_id)` for explicit cancellation.
-Native emit chains additionally have an eight-hop limit. Lua relays retain the
-original deadline and remain subject to queue and job quotas.
+Native emits and Lua relays share one eight-hop causal limit. Router-created
+jobs inherit the next hop in their immutable host context; publishing cannot
+reset it. Relays retain the original deadline and queue/job quotas.
+Use `router.result(event_id)` to query a bounded terminal receipt; `pending`
+means the event is still admitted and `not_found` means unknown or evicted.

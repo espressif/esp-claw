@@ -637,6 +637,61 @@ static void test_target_order(claw_lua_runtime_handle_t runtime, const char *pat
     free(probe);
 }
 
+
+static atomic_uint relay_calls, relay_terminal;
+static int relay(lua_State *L)
+{
+    const claw_execution_context_t *ctx = claw_lua_runtime_context(L);
+    unsigned call = atomic_fetch_add(&relay_calls, 1) + 1;
+    assert(ctx->event_hops == call);
+    assert(ctx->event_lane && !strcmp(ctx->event_lane, "causal-chain"));
+    lua_pushboolean(L, call <= ROUTER_MAX_HOPS);
+    return 1;
+}
+static int relay_open(lua_State *L)
+{
+    static const luaL_Reg functions[] = {{"next", relay}, {NULL, NULL}};
+    luaL_newlib(L, functions);
+    return 1;
+}
+static void relay_result(const claw_event_t *event, const claw_event_router_result_t *result,
+                          const claw_execution_context_t *ctx, void *user)
+{
+    (void)event; (void)user;
+    if (ctx->event_hops == ROUTER_MAX_HOPS) {
+        assert(result->failed_actions == 1 && result->last_error != ESP_OK);
+        atomic_fetch_add(&relay_terminal, 1);
+    }
+}
+static void test_causal_depth(const claw_lua_runtime_config_t *runtime_config, const char *path, const char *script)
+{
+    claw_lua_runtime_handle_t runtime;
+    assert(claw_lua_runtime_create(runtime_config, &runtime) == ESP_OK);
+    file(script, "assert(require('relay').next()); local r,e=require('event_publisher').publish{"
+                 "source='sensor',event_type='sample'}; assert(r,e and e.message); return true");
+    char *json;
+    assert(asprintf(&json, "[{\"id\":\"relay\",\"actions\":[{\"type\":\"run_script\","
+                          "\"input\":{\"path\":\"%s\"}}]}]", script) > 0);
+    file(path, json); free(json);
+    claw_event_router_handle_t h;
+    const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path, .on_result = relay_result};
+    assert(claw_event_router_create(&config, &h) == ESP_OK);
+    assert(lua_module_event_publisher_register(runtime, h) == ESP_OK);
+    assert(claw_lua_runtime_register_module(runtime, "relay", relay_open, NULL, NULL) == ESP_OK);
+    assert(claw_lua_runtime_start(runtime) == ESP_OK);
+    assert(claw_event_router_start(h) == ESP_OK);
+    claw_event_t e;
+    event(&e, "relay-root");
+    const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_ROUTER, .principal = "relay", .event_lane = "causal-chain"};
+    assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
+    wait_count(&relay_terminal, 1);
+    assert(atomic_load(&relay_calls) == ROUTER_MAX_HOPS + 1);
+    assert(claw_event_router_stop(h, 3000) == ESP_OK);
+    assert(claw_lua_runtime_stop(runtime, 3000) == ESP_OK);
+    assert(claw_lua_runtime_delete(runtime) == ESP_OK);
+    assert(claw_event_router_delete(h) == ESP_OK);
+}
+
 int main(int argc, char **argv)
 {
     templates();
@@ -816,6 +871,7 @@ int main(int argc, char **argv)
     atomic_store(&gate_release, true);
     assert(claw_event_router_stop(router, 3000) == ESP_OK);
     assert(claw_event_router_start(router) == ESP_ERR_INVALID_STATE);
+    test_causal_depth(&config, rules, script);
     test_target_order(runtime, rules);
     test_result_isolation(runtime, rules);
     test_terminal_queue(runtime, rules);
