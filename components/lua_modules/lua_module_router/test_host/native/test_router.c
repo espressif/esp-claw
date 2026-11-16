@@ -581,6 +581,62 @@ static void test_result_isolation(claw_lua_runtime_handle_t runtime, const char 
     assert(claw_event_router_delete(h) == ESP_OK);
 }
 
+
+typedef struct {
+    atomic_uint first, same, other;
+    atomic_bool released;
+    claw_event_router_action_context_t action;
+} resource_probe_t;
+static esp_err_t target_input(void *ctx, const claw_event_router_input_t *input,
+                              const claw_event_router_action_context_t *action)
+{
+    resource_probe_t *p = ctx;
+    if (!strcmp(input->text, "hold")) {
+        assert(input->session_id == 42);
+        p->action = *action;
+        atomic_fetch_add(&p->first, 1);
+        return ESP_OK;
+    }
+    if (input->session_id == 42) {
+        assert(atomic_load(&p->released));
+        atomic_fetch_add(&p->same, 1);
+    } else {
+        assert(input->session_id == 43);
+        atomic_fetch_add(&p->other, 1);
+    }
+    action->complete(ESP_OK, action->complete_ctx);
+    return ESP_OK;
+}
+static void test_target_order(claw_lua_runtime_handle_t runtime, const char *path)
+{
+    file(path, "[{\"id\":\"target\",\"actions\":[{\"type\":\"agent_input\",\"input\":{"
+         "\"session_id\":\"{{event.session_id}}\",\"text\":\"{{event.text}}\"}}]}]");
+    resource_probe_t *probe = calloc(1, sizeof(*probe));
+    assert(probe);
+    claw_event_router_handle_t h;
+    const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path,
+        .agent_input = target_input, .action_ctx = probe, .max_active_events = 3};
+    assert(claw_event_router_create(&config, &h) == ESP_OK);
+    assert(claw_event_router_start(h) == ESP_OK);
+    claw_execution_context_t ctx = {.source = CLAW_EXECUTION_ROUTER, .principal = "targets", .session_id = 1};
+    claw_event_t e;
+    event(&e, "target-first"); e.text = "hold"; e.session_id = 42;
+    assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
+    wait_count(&probe->first, 1);
+    event(&e, "target-same"); e.text = "same"; e.session_id = 42; ctx.session_id = 2;
+    assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
+    event(&e, "target-other"); e.text = "other"; e.session_id = 43; ctx.session_id = 3;
+    assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
+    wait_count(&probe->other, 1);
+    assert(!atomic_load(&probe->same));
+    atomic_store(&probe->released, true);
+    probe->action.complete(ESP_OK, probe->action.complete_ctx);
+    wait_count(&probe->same, 1);
+    assert(claw_event_router_stop(h, 3000) == ESP_OK);
+    assert(claw_event_router_delete(h) == ESP_OK);
+    free(probe);
+}
+
 int main(int argc, char **argv)
 {
     templates();
@@ -760,6 +816,7 @@ int main(int argc, char **argv)
     atomic_store(&gate_release, true);
     assert(claw_event_router_stop(router, 3000) == ESP_OK);
     assert(claw_event_router_start(router) == ESP_ERR_INVALID_STATE);
+    test_target_order(runtime, rules);
     test_result_isolation(runtime, rules);
     test_terminal_queue(runtime, rules);
     test_lanes(runtime, rules);

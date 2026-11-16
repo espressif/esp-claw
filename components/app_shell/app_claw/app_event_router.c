@@ -79,7 +79,8 @@ static esp_err_t publish_native(const claw_event_t *event, const char *principal
         .request_id = event->request_id,
         .channel = event->target_channel[0] ? event->target_channel : event->source_channel,
         .chat_id = event->target_endpoint[0] ? event->target_endpoint : event->chat_id,
-        .correlation_id = event->correlation_id};
+        .correlation_id = event->correlation_id,
+        .event_lane = event->message_id[0] ? event->message_id : event->source};
     return claw_event_router_publish(s_router, event, &context);
 }
 esp_err_t app_event_router_publish(const claw_event_t *event)

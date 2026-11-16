@@ -41,6 +41,7 @@ static void free_packet(router_event_t *packet)
     free((void *)packet->context.channel);
     free((void *)packet->context.chat_id);
     free((void *)packet->context.correlation_id);
+    free((void *)packet->context.event_lane);
     free(packet);
 }
 static esp_err_t copy_string(const char *input, const char **out, size_t max)
@@ -58,8 +59,8 @@ static esp_err_t event_size(const claw_event_t *event, const claw_execution_cont
 {
     *bytes = sizeof(router_event_t);
     const char *strings[] = {event->text, event->payload_json, ctx->principal, ctx->tool_call_id,
-                             ctx->channel, ctx->chat_id, ctx->correlation_id};
-    static const size_t limits[] = {CLAW_EVENT_MAX_TEXT_BYTES, CLAW_EVENT_MAX_PAYLOAD_BYTES, 127, 1024, 15, 95, 95};
+                             ctx->channel, ctx->chat_id, ctx->correlation_id, ctx->event_lane};
+    static const size_t limits[] = {CLAW_EVENT_MAX_TEXT_BYTES, CLAW_EVENT_MAX_PAYLOAD_BYTES, 127, 1024, 15, 95, 95, 95};
     for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); i++) {
         if (!strings[i])
             continue;
@@ -120,7 +121,7 @@ esp_err_t router_publish(claw_event_router_handle_t h, const claw_event_t *event
     packet->context = *ctx;
     // Clear borrowed pointers before any allocation so every failure can use free_packet.
     packet->context.principal = packet->context.tool_call_id = packet->context.channel = NULL;
-    packet->context.chat_id = packet->context.correlation_id = NULL;
+    packet->context.chat_id = packet->context.correlation_id = packet->context.event_lane = NULL;
 #define COPY(name, max)                                                                                                \
     do {                                                                                                               \
         err = copy_string(ctx->name, &packet->context.name, max);                                                      \
@@ -132,6 +133,7 @@ esp_err_t router_publish(claw_event_router_handle_t h, const claw_event_t *event
     COPY(channel, 15);
     COPY(chat_id, 95);
     COPY(correlation_id, 95);
+    COPY(event_lane, 95);
 #undef COPY
     int64_t deadline = esp_timer_get_time() + (int64_t)h->config.event_timeout_ms * 1000;
     if (!packet->context.deadline_us || packet->context.deadline_us > deadline)
@@ -202,7 +204,12 @@ static bool same_key(const router_event_t *a, const router_event_t *b)
     if (a_chat || b_chat)
         return a_chat && b_chat && !strcmp(a->context.channel, b->context.channel) &&
                !strcmp(a->context.chat_id, b->context.chat_id);
-    return true; // Unkeyed triggers share a conservative fallback lane.
+    bool a_lane = a->context.event_lane && a->context.event_lane[0];
+    bool b_lane = b->context.event_lane && b->context.event_lane[0];
+    if (a_lane || b_lane)
+        return a_lane && b_lane && !strcmp(a->context.principal, b->context.principal) &&
+               !strcmp(a->context.event_lane, b->context.event_lane);
+    return true; // Hosts may opt unkeyed triggers into an explicit trusted lane.
 }
 static router_event_t *take_ready(claw_event_router_handle_t h)
 {

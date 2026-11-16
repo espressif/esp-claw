@@ -162,6 +162,7 @@ static void runtime_job_free(lua_job_t *job)
     free((void *)job->context.principal); free((void *)job->context.tool_call_id);
     free((void *)job->context.channel); free((void *)job->context.chat_id);
     free((void *)job->context.correlation_id);
+    free((void *)job->context.event_lane);
     free(job->log); free(job->value_json); free(job->reference_json); free(job->error);
     claw_lua_budget_release(job->budget);
     claw_lua_cancel_release(job->cancel);
@@ -192,6 +193,7 @@ static lua_job_t *runtime_job_create(claw_lua_runtime_handle_t handle, const cla
     job->context.turn_id = context->turn_id;
     job->context.request_id = context->request_id;
     job->context.deadline_us = context->deadline_us;
+    job->context.event_hops = context->event_hops;
     bool ok =
         runtime_copy_string(request->code, &job->request.code) &&
         runtime_copy_string(request->path, &job->request.path) &&
@@ -202,7 +204,8 @@ static lua_job_t *runtime_job_create(claw_lua_runtime_handle_t handle, const cla
         runtime_copy_string(context->tool_call_id, &job->context.tool_call_id) &&
         runtime_copy_string(context->channel, &job->context.channel) &&
         runtime_copy_string(context->chat_id, &job->context.chat_id) &&
-        runtime_copy_string(context->correlation_id, &job->context.correlation_id);
+        runtime_copy_string(context->correlation_id, &job->context.correlation_id) &&
+        runtime_copy_string(context->event_lane, &job->context.event_lane);
     if (ok) job->log = malloc(handle->config.log_bytes);
     if (ok) {
         if (parent) { job->budget = parent->budget; claw_lua_budget_retain(job->budget); }

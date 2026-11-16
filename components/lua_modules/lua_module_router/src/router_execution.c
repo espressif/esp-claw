@@ -115,6 +115,50 @@ static bool input_id(const cJSON *input, const char *key, uint32_t *out)
     *out = (uint32_t)number;
     return number != 0;
 }
+// The coordinator assigns FIFO tickets when a native action becomes ready.
+// Host lanes order events; these leases order actual target resources.
+static bool same_resource(const router_execution_t *a, const router_execution_t *b)
+{
+    if (!a->resource_kind || a->resource_kind != b->resource_kind)
+        return false;
+    if (a->resource_kind == 1)
+        return a->resource_session == b->resource_session;
+    return !strcmp(a->resource_channel, b->resource_channel) && !strcmp(a->resource_chat, b->resource_chat);
+}
+static esp_err_t claim_resource(router_execution_t *e, const claw_event_router_input_t *input,
+                                 const claw_event_router_message_t *message)
+{
+    claw_event_router_handle_t h = e->owner;
+    if (!e->resource_ticket) {
+        if (input) {
+            e->resource_session = input->session_id ? input->session_id : e->packet->context.session_id;
+            e->resource_kind = e->resource_session ? 1 : 0;
+        } else {
+            const char *channel = message->channel && message->channel[0] ? message->channel : e->packet->context.channel;
+            const char *chat = message->chat_id && message->chat_id[0] ? message->chat_id : e->packet->context.chat_id;
+            if (channel && channel[0] && chat && chat[0]) {
+                if (strlen(channel) >= sizeof(e->resource_channel) || strlen(chat) >= sizeof(e->resource_chat))
+                    return ESP_ERR_INVALID_SIZE;
+                strcpy(e->resource_channel, channel);
+                strcpy(e->resource_chat, chat);
+                e->resource_kind = 2;
+            }
+        }
+        if (!e->resource_kind)
+            return ESP_OK; // The injected adapter still validates missing targets.
+        if (h->next_resource_ticket == UINT64_MAX)
+            return ESP_ERR_INVALID_STATE;
+        e->resource_ticket = ++h->next_resource_ticket;
+    }
+    for (size_t i = 0; i < h->config.max_active_events; i++) {
+        router_execution_t *other = &h->execution[i];
+        if (other != e && other->packet && other->resource_ticket && same_resource(e, other) &&
+            (other->resource_claimed || other->resource_ticket < e->resource_ticket))
+            return ESP_ERR_NOT_FINISHED;
+    }
+    e->resource_claimed = true;
+    return ESP_OK;
+}
 static esp_err_t dispatch_native(router_execution_t *execution, const claw_event_router_input_t *input,
                                  const claw_event_router_message_t *message)
 {
@@ -137,10 +181,14 @@ static esp_err_t dispatch_native(router_execution_t *execution, const claw_event
     execution->cancel_sent = false;
     execution->native_action = true;
     router_unlock(h);
-    esp_err_t err = agent ? h->config.agent_input(h->config.action_ctx, input, &action)
+    esp_err_t err = claim_resource(execution, input, message);
+    if (err == ESP_OK)
+        err = agent ? h->config.agent_input(h->config.action_ctx, input, &action)
                           : h->config.im_send(h->config.action_ctx, message, &action);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         execution->waiting = false;
+        execution->resource_claimed = false;
+    }
     return err;
 }
 static esp_err_t begin_native(router_execution_t *execution, const cJSON *input, bool agent)
@@ -290,6 +338,9 @@ void router_execution_start(router_execution_t *execution)
 static router_execution_state_t action_finished(router_execution_t *execution, esp_err_t err)
 {
     execution->retrying = false;
+    execution->resource_claimed = false;
+    execution->resource_ticket = 0;
+    execution->resource_kind = 0;
     if (err != ESP_OK) {
         ++execution->result.failed_actions;
         execution->result.last_error = err;

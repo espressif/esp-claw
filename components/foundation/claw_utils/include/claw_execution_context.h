@@ -21,6 +21,7 @@ typedef struct {
     const char *channel;
     const char *chat_id;
     const char *correlation_id;
+    const char *event_lane; // Optional trusted ordering lane for non-Session triggers.
     int64_t deadline_us;
     uint32_t event_hops; // Trusted router causal depth; inherited by Lua jobs.
 } claw_execution_context_t;

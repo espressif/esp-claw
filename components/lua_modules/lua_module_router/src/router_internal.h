@@ -49,6 +49,11 @@ typedef struct {
     bool native_action, retrying;
     int64_t retry_at_us;
     esp_err_t completion_error;
+    uint64_t resource_ticket;
+    uint64_t resource_session;
+    unsigned resource_kind;
+    bool resource_claimed;
+    char resource_channel[16], resource_chat[96];
 } router_execution_t;
 
 typedef enum { ROUTER_EXEC_READY, ROUTER_EXEC_WAITING, ROUTER_EXEC_DONE } router_execution_state_t;
@@ -70,7 +75,7 @@ struct claw_event_router_t {
     router_event_t *head, *tail, *result_head, *result_tail;
     size_t queued, admitted_count, admitted_bytes;
     size_t snapshot_count, snapshot_bytes;
-    uint64_t revision;
+    uint64_t revision, next_resource_ticket;
     router_execution_t *execution;
     claw_event_router_result_t last;
     router_receipt_t *receipts;
