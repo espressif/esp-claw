@@ -27,6 +27,8 @@ static const claw_execution_context_t s_agent_context = {.source = CLAW_EXECUTIO
 
 struct claw_im_catalog_t {
     agent_host_handle_t agent;
+    claw_im_catalog_publish_fn publish_input;
+    void *publish_ctx;
     SemaphoreHandle_t lock;
     cJSON *items;
     uint64_t activity;
@@ -75,6 +77,8 @@ esp_err_t claw_im_catalog_create(const claw_im_catalog_config_t *config, claw_im
     }
     esp_err_t err = ESP_OK;
     handle->agent = config->agent;
+    handle->publish_input = config->publish_input;
+    handle->publish_ctx = config->publish_ctx;
     handle->lock = xSemaphoreCreateMutex();
     if (!handle || !handle->lock) { free(handle); return ESP_ERR_NO_MEM; }
     FILE *file = fopen(handle->path, "rb");
@@ -340,14 +344,40 @@ esp_err_t claw_im_catalog_read_history(claw_im_catalog_handle_t handle, uint32_t
 
 esp_err_t claw_im_catalog_submit(claw_im_catalog_handle_t handle, const claw_im_session_info_t *info, const char *text, const char *message_id)
 {
-    if (!info || !text || !message_id) return ESP_ERR_INVALID_ARG;
+    if (!handle || !info || !text || !message_id || !info->session_id)
+        return ESP_ERR_INVALID_ARG;
+    if (!handle->publish_input)
+        return ESP_ERR_NOT_SUPPORTED;
+    claw_event_t *event = calloc(1, sizeof(*event));
+    if (!event)
+        return ESP_ERR_NO_MEM;
+    esp_err_t err = ESP_ERR_INVALID_SIZE;
+    if (!info->channel[0] || !info->chat_id[0] || strlen(info->channel) >= sizeof(event->source_channel) ||
+        strlen(info->chat_id) >= sizeof(event->chat_id) || strlen(message_id) >= sizeof(event->message_id) ||
+        strlen(text) > CLAW_EVENT_MAX_TEXT_BYTES)
+        goto done;
     const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_SERVICE, .principal = "im-catalog",
         .channel = info->channel, .chat_id = info->chat_id, .correlation_id = message_id};
-    agent_host_handle_t service = handle->agent;
-    esp_err_t err = agent_host_session_open(service, &ctx, info->session_id);
-    if (err != ESP_OK) return err;
+    err = agent_host_session_open(handle->agent, &ctx, info->session_id);
+    if (err != ESP_OK)
+        goto done;
     err = claw_im_catalog_note(handle, info->session_id, info->channel, info->chat_id, text);
-    if (err == ESP_OK) err = agent_host_session_submit(service, &ctx, info->session_id, text);
+    if (err != ESP_OK)
+        goto done;
+    strcpy(event->source, "web");
+    strcpy(event->event_type, "message");
+    strcpy(event->content_type, "text");
+    strcpy(event->source_channel, info->channel);
+    strcpy(event->chat_id, info->chat_id);
+    strcpy(event->message_id, message_id);
+    strcpy(event->correlation_id, message_id);
+    snprintf(event->event_id, sizeof(event->event_id), "web-%08" PRIx32 "-%08" PRIx32, esp_random(), esp_random());
+    event->session_id = info->session_id;
+    event->session_policy = CLAW_SESSION_POLICY_CHAT;
+    event->text = (char *)text;
+    err = handle->publish_input(event, handle->publish_ctx);
+done:
+    free(event);
     return err;
 }
 

@@ -20,7 +20,7 @@ esp_err_t app_im_session_create(agent_host_handle_t agent, const char *catalog_p
 {
     if (s_session || s_catalog)
         return ESP_ERR_INVALID_STATE;
-    const claw_im_catalog_config_t catalog = {.path = catalog_path, .agent = agent};
+    const claw_im_catalog_config_t catalog = {.path = catalog_path, .agent = agent, .publish_input = publish};
     esp_err_t err = claw_im_catalog_create(&catalog, &s_catalog);
     if (err != ESP_OK)
         return err;

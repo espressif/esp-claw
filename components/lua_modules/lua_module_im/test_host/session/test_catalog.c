@@ -48,7 +48,17 @@ esp_err_t agent_host_session_open(agent_host_handle_t h, const claw_execution_co
 }
 esp_err_t agent_host_session_submit(agent_host_handle_t h, const claw_execution_context_t *ctx, uint32_t id, const char *text)
 {
-    assert(h && id && !strcmp(ctx->correlation_id, "client-id")); submits++; return fail_submit ? ESP_FAIL : ESP_OK;
+    (void)h; (void)ctx; (void)id; (void)text;
+    assert(false); return ESP_FAIL; // Web input must pass through the shared router ingress.
+}
+static esp_err_t publish_input(const claw_event_t *event, void *ctx)
+{
+    (void)ctx;
+    assert(event->session_id && !strcmp(event->source, "web") && !strcmp(event->event_type, "message"));
+    assert(!strcmp(event->source_channel, "web") && !strcmp(event->chat_id, "web-ui"));
+    assert(!strcmp(event->correlation_id, "client-id") && !strcmp(event->text, "hello"));
+    submits++;
+    return fail_submit ? ESP_FAIL : ESP_OK;
 }
 esp_err_t agent_host_session_create(agent_host_handle_t h, const claw_execution_context_t *ctx, claw_agent_session_persistence_t p, uint32_t *out)
 { return claw_agent_session_create(p,out); }
@@ -60,7 +70,7 @@ esp_err_t agent_host_session_delete(agent_host_handle_t h, const claw_execution_
 static void restart(void)
 {
     claw_im_catalog_delete(catalog);
-    assert(claw_im_catalog_create(&(claw_im_catalog_config_t){.path=catalog_path,.agent=(void *)1}, &catalog) == ESP_OK);
+    assert(claw_im_catalog_create(&(claw_im_catalog_config_t){.path=catalog_path,.agent=(void *)1,.publish_input=publish_input}, &catalog) == ESP_OK);
 }
 
 static void invalid_numbers(void)
@@ -72,7 +82,7 @@ static void invalid_numbers(void)
         assert(asprintf(&json,"[{\"session\":\"00000000000000000000000000000001\",\"session_id\":%s,\"activity_order\":%s}]",cases[i][0],cases[i][1])>0);
         FILE *file=fopen(catalog_path,"wb");assert(file);assert(fwrite(json,1,strlen(json),file)==strlen(json));fclose(file);
         claw_im_catalog_handle_t handle=NULL;
-        assert(claw_im_catalog_create(&(claw_im_catalog_config_t){.path=catalog_path,.agent=(void*)1},&handle)==ESP_ERR_INVALID_RESPONSE);
+        assert(claw_im_catalog_create(&(claw_im_catalog_config_t){.path=catalog_path,.agent=(void*)1,.publish_input=publish_input},&handle)==ESP_ERR_INVALID_RESPONSE);
         assert(!handle);
         file=fopen(catalog_path,"rb");assert(file);assert(fseek(file,0,SEEK_END)==0 && ftell(file)==(long)strlen(json));fclose(file);
         free(json);
@@ -80,7 +90,7 @@ static void invalid_numbers(void)
     FILE *file=fopen(catalog_path,"wb");assert(file);
     fputs("[{\"session\":\"00000000000000000000000000000001\",\"session_id\":4294967295,\"activity_order\":9007199254740991}]",file);fclose(file);
     claw_im_catalog_handle_t handle=NULL;
-    assert(claw_im_catalog_create(&(claw_im_catalog_config_t){.path=catalog_path,.agent=(void*)1},&handle)==ESP_OK);
+    assert(claw_im_catalog_create(&(claw_im_catalog_config_t){.path=catalog_path,.agent=(void*)1,.publish_input=publish_input},&handle)==ESP_OK);
     assert(claw_im_catalog_note(handle,UINT32_MAX,"web","chat","new")==ESP_ERR_INVALID_SIZE);
     assert(claw_im_catalog_delete(handle)==ESP_OK);
     assert(unlink(catalog_path)==0);
@@ -90,7 +100,7 @@ int main(int argc,char **argv)
 {
     assert(argc==2); root=argv[1];
     snprintf(catalog_path,sizeof(catalog_path),"%s/agent/ui_sessions.json",root);
-    assert(claw_im_catalog_create(&(claw_im_catalog_config_t){.path=catalog_path,.agent=(void *)1}, &catalog) == ESP_OK);
+    assert(claw_im_catalog_create(&(claw_im_catalog_config_t){.path=catalog_path,.agent=(void *)1,.publish_input=publish_input}, &catalog) == ESP_OK);
     claw_im_session_info_t *first=calloc(1,sizeof(*first)), *second=calloc(1,sizeof(*second));
     assert(first && second);
     assert(claw_im_catalog_create_session(catalog, first)==ESP_OK);

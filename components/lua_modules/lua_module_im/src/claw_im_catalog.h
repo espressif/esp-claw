@@ -4,6 +4,7 @@
  */
 #pragma once
 #include "agent_host.h"
+#include "claw_event.h"
 #include "cJSON.h"
 
 #define CLAW_SESSION_PUBLIC_ID_SIZE 33
@@ -24,7 +25,13 @@ typedef struct {
 /* Transport metadata only. Rust owns session lifecycle and transcripts.
  * Calls serialize on the object mutex; destroy only after stopping all callers. */
 typedef struct claw_im_catalog_t *claw_im_catalog_handle_t;
-typedef struct { const char *path; agent_host_handle_t agent; } claw_im_catalog_config_t;
+typedef esp_err_t (*claw_im_catalog_publish_fn)(const claw_event_t *event, void *ctx);
+typedef struct {
+    const char *path;
+    agent_host_handle_t agent;
+    claw_im_catalog_publish_fn publish_input; // Borrowed; same native ingress as platform IM.
+    void *publish_ctx;
+} claw_im_catalog_config_t;
 esp_err_t claw_im_catalog_create(const claw_im_catalog_config_t *config, claw_im_catalog_handle_t *ret_handle);
 // Failed dirty-state flush retains the object for retry; quiesce callers first.
 esp_err_t claw_im_catalog_delete(claw_im_catalog_handle_t handle);
