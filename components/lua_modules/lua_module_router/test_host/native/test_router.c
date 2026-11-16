@@ -486,6 +486,53 @@ static void test_lanes(claw_lua_runtime_handle_t runtime, const char *path)
     assert(claw_event_router_delete(h) == ESP_OK);
     free(json); free(e);
 }
+
+static atomic_uint cleanup_started;
+static claw_event_router_action_context_t cleanup_action;
+static esp_err_t cleanup_send(void *ctx, const claw_event_router_message_t *message,
+                              const claw_event_router_action_context_t *action)
+{
+    (void)ctx;
+    (void)message;
+    cleanup_action = *action;
+    atomic_fetch_add(&cleanup_started, 1);
+    return ESP_OK;
+}
+static void test_terminal_queue(claw_lua_runtime_handle_t runtime, const char *path)
+{
+    file(path, "[{\"id\":\"cleanup\",\"actions\":[{\"type\":\"im_send\",\"input\":{\"message\":\"hold\"}}]}]");
+    claw_event_router_handle_t h;
+    const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path,
+        .im_send = cleanup_send, .max_active_events = 1, .event_queue_len = 1,
+        .event_timeout_ms = 5000};
+    assert(claw_event_router_create(&config, &h) == ESP_OK);
+    assert(claw_event_router_start(h) == ESP_OK);
+    claw_execution_context_t ctx = {.source = CLAW_EXECUTION_ROUTER, .principal = "cleanup", .session_id = 1};
+    claw_event_t e;
+    event(&e, "cleanup-active");
+    assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
+    wait_count(&cleanup_started, 1);
+    for (unsigned cancel = 0; cancel < 2; cancel++) {
+        event(&e, cancel ? "cleanup-cancelled" : "cleanup-expired");
+        ctx.deadline_us = cancel ? 0 : esp_timer_get_time() + 20000;
+        assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
+        if (cancel)
+            assert(claw_event_router_cancel_event(h, e.event_id, &ctx) == ESP_OK);
+        claw_event_router_stats_t stats;
+        int64_t until = esp_timer_get_time() + 1000000;
+        do {
+            assert(claw_event_router_get_stats(h, &stats) == ESP_OK);
+            if (!stats.queued && stats.admitted_count == 1)
+                break;
+            usleep(1000);
+        } while (esp_timer_get_time() < until);
+        assert(!stats.queued && stats.active == 1 && stats.admitted_count == 1);
+    }
+    cleanup_action.complete(ESP_OK, cleanup_action.complete_ctx);
+    assert(claw_event_router_stop(h, 3000) == ESP_OK);
+    assert(claw_event_router_delete(h) == ESP_OK);
+}
+
 int main(int argc, char **argv)
 {
     templates();
@@ -654,6 +701,7 @@ int main(int argc, char **argv)
     atomic_store(&gate_release, true);
     assert(claw_event_router_stop(router, 3000) == ESP_OK);
     assert(claw_event_router_start(router) == ESP_ERR_INVALID_STATE);
+    test_terminal_queue(runtime, rules);
     test_lanes(runtime, rules);
     test_native_deadline(runtime, rules);
     test_native_retry(runtime, rules);

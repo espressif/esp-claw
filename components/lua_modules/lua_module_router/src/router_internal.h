@@ -27,6 +27,7 @@ typedef struct router_event_t {
     claw_event_t event;
     claw_execution_context_t context;
     bool cancelled;
+    claw_event_router_result_t result;
     size_t bytes;
     unsigned hops;
     struct router_event_t *next;

@@ -209,7 +209,10 @@ static router_event_t *take_ready(claw_event_router_handle_t h)
         for (size_t i = 0; i < h->config.max_active_events; i++)
             if (h->execution[i].packet && same_key(packet, h->execution[i].packet))
                 blocked = true;
-        if (!blocked) {
+        // Terminal queued work owns no external operation. Retire it even when
+        // its ordering key is occupied by a non-cooperative active action.
+        if (!blocked || packet->cancelled || h->stopping ||
+            esp_timer_get_time() >= packet->context.deadline_us) {
             *link = packet->next;
             if (h->tail == packet)
                 h->tail = previous;
@@ -222,12 +225,66 @@ static router_event_t *take_ready(claw_event_router_handle_t h)
     }
     return NULL;
 }
+// Called locked; expired/cancelled envelopes do not need an execution slot.
+static router_event_t *take_terminal(claw_event_router_handle_t h, TickType_t *wait)
+{
+    router_event_t **link = &h->head, *previous = NULL;
+    int64_t now = esp_timer_get_time();
+    while (*link) {
+        router_event_t *packet = *link;
+        if (packet->cancelled || h->stopping || now >= packet->context.deadline_us) {
+            *link = packet->next;
+            if (h->tail == packet)
+                h->tail = previous;
+            packet->next = NULL;
+            --h->queued;
+            packet->result.last_error = packet->cancelled || h->stopping ? ESP_ERR_INVALID_STATE : ESP_ERR_TIMEOUT;
+            return packet;
+        }
+        uint32_t ms = (uint32_t)((packet->context.deadline_us - now + 999) / 1000);
+        TickType_t ticks = pdMS_TO_TICKS(ms);
+        if (!ticks)
+            ticks = 1;
+        if (ticks < *wait)
+            *wait = ticks;
+        previous = packet;
+        link = &packet->next;
+    }
+    return NULL;
+}
+static void retire_packet(claw_event_router_handle_t h, router_event_t *packet)
+{
+    packet->result.handled_at_ms = claw_utils_time_now_ms();
+    router_lock(h);
+    h->last = packet->result;
+    router_unlock(h);
+    if (h->config.on_result) {
+        callback_router = h;
+        h->config.on_result(&packet->event, &packet->result, h->config.user_ctx);
+        callback_router = NULL;
+    }
+    size_t bytes = packet->bytes;
+    free_packet(packet);
+    router_lock(h);
+    --h->admitted_count;
+    h->admitted_bytes -= bytes;
+    router_unlock(h);
+}
 static void worker(void *arg)
 {
     claw_event_router_handle_t h = arg;
     for (;;) {
         bool progress = false, active = false;
         TickType_t wait = portMAX_DELAY;
+        for (;;) {
+            router_lock(h);
+            router_event_t *terminal = take_terminal(h, &wait);
+            router_unlock(h);
+            if (!terminal)
+                break;
+            retire_packet(h, terminal);
+            progress = true;
+        }
         for (size_t i = 0; i < h->config.max_active_events; i++) {
             router_execution_t *execution = &h->execution[i];
             router_lock(h);
@@ -258,26 +315,12 @@ static void worker(void *arg)
             progress = true;
             if (state == ROUTER_EXEC_READY)
                 continue;
-            claw_event_router_result_t *result = &execution->result;
-            result->handled_at_ms = claw_utils_time_now_ms();
+            packet->result = execution->result;
             router_execution_reset(execution);
-            router_lock(h);
-            h->last = *result;
-            router_unlock(h);
-            if (h->config.on_result) {
-                callback_router = h;
-                h->config.on_result(&packet->event, result, h->config.user_ctx);
-                callback_router = NULL;
-            }
-            size_t bytes = packet->bytes;
             router_lock(h);
             execution->packet = NULL;
             router_unlock(h);
-            free_packet(packet);
-            router_lock(h);
-            h->admitted_count--;
-            h->admitted_bytes -= bytes;
-            router_unlock(h);
+            retire_packet(h, packet);
         }
         router_lock(h);
         bool done = h->stopping && !active && !h->admitted_count;
