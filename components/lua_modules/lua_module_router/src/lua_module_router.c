@@ -96,9 +96,9 @@ static int call(lua_State *L, operation_t op)
         esp_err_t err = claw_event_router_get_stats(h, &stats);
         if (err != ESP_OK)
             return error(L, err);
-        lua_createtable(L, 0, 7);
+        lua_createtable(L, 0, 8);
 #define STAT(name) lua_pushinteger(L, stats.name); lua_setfield(L, -2, #name)
-        STAT(queued); STAT(active); STAT(admitted_count); STAT(admitted_bytes); STAT(snapshots); STAT(snapshot_bytes);
+        STAT(queued); STAT(active); STAT(parked); STAT(admitted_count); STAT(admitted_bytes); STAT(snapshots); STAT(snapshot_bytes);
 #undef STAT
         char text[24];
         snprintf(text, sizeof(text), "%" PRIu64, stats.revision);

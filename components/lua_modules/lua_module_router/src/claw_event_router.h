@@ -72,7 +72,7 @@ typedef struct {
     size_t max_snapshot_bytes;       // Parsed/compiled snapshots, default 4 MiB, max 32 MiB.
     size_t result_history_len;       // Bounded terminal receipts, default 32, max 128.
     size_t event_queue_len;          // Default 16, max 64; excludes the current event.
-    size_t max_active_events;        // Default 4, max 16. Set 1 for global serialization.
+    size_t max_active_events;        // Default 4, max 16. Set 1 for one active action; unaccepted retries may yield to other keys.
     size_t max_event_bytes;          // Queued/active/copying envelopes, default 256 KiB, max 16 MiB.
     uint32_t script_timeout_ms;      // Default 5000, max 30000.
     uint32_t event_timeout_ms;       // Default 10000, max 120000; includes queueing/actions/relays.
@@ -112,7 +112,7 @@ esp_err_t claw_event_router_read_rules(claw_event_router_handle_t handle, char *
 esp_err_t claw_event_router_replace_rules_json(claw_event_router_handle_t handle, const char *json,
                                               uint64_t expected_revision, uint64_t *out_revision);
 typedef struct {
-    size_t queued, active, admitted_count, admitted_bytes, snapshots, snapshot_bytes;
+    size_t queued, active, parked, admitted_count, admitted_bytes, snapshots, snapshot_bytes;
     uint64_t revision;
 } claw_event_router_stats_t;
 esp_err_t claw_event_router_get_stats(claw_event_router_handle_t handle, claw_event_router_stats_t *out);

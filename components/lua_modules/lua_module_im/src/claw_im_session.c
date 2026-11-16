@@ -744,6 +744,22 @@ esp_err_t claw_im_session_note_input_request(claw_im_session_handle_t h, const c
     return err;
 }
 
+esp_err_t claw_im_session_get_input_request(claw_im_session_handle_t h, const char *channel, const char *chat_id,
+                                            uint32_t session_id, uint32_t *request_id)
+{
+    if (!h || !claw_im_session_key_valid(channel, chat_id) || !session_id || !request_id)
+        return ESP_ERR_INVALID_ARG;
+    *request_id = 0;
+    esp_err_t err = claw_im_session_lock(h);
+    if (err != ESP_OK)
+        return err;
+    claw_im_session_cursor_t *cursor = claw_im_session_find_locked(h, channel, chat_id);
+    if (cursor && cursor->request_session_id == session_id)
+        *request_id = cursor->request_id;
+    claw_im_session_unlock(h);
+    return ESP_OK;
+}
+
 esp_err_t claw_im_session_clear_input_request(claw_im_session_handle_t h, uint32_t session_id, uint32_t request_id)
 {
     esp_err_t err;

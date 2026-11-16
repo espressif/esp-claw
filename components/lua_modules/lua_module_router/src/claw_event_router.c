@@ -42,6 +42,7 @@ static void free_packet(router_event_t *packet)
     free((void *)packet->context.chat_id);
     free((void *)packet->context.correlation_id);
     free((void *)packet->context.event_lane);
+    free(packet->resume);
     free(packet);
 }
 static esp_err_t copy_string(const char *input, const char **out, size_t max)
@@ -57,7 +58,7 @@ static esp_err_t copy_string(const char *input, const char **out, size_t max)
 }
 static esp_err_t event_size(const claw_event_t *event, const claw_execution_context_t *ctx, size_t *bytes)
 {
-    *bytes = sizeof(router_event_t);
+    *bytes = sizeof(router_event_t) + sizeof(router_execution_t);
     const char *strings[] = {event->text, event->payload_json, ctx->principal, ctx->tool_call_id,
                              ctx->channel, ctx->chat_id, ctx->correlation_id, ctx->event_lane};
     static const size_t limits[] = {CLAW_EVENT_MAX_TEXT_BYTES, CLAW_EVENT_MAX_PAYLOAD_BYTES, 127, 1024, 15, 95, 95, 95};
@@ -97,6 +98,11 @@ esp_err_t router_publish(claw_event_router_handle_t h, const claw_event_t *event
         return err;
     router_event_t *packet = calloc(1, sizeof(*packet));
     if (!packet) {
+        err = ESP_ERR_NO_MEM;
+        goto fail;
+    }
+    packet->resume = calloc(1, sizeof(*packet->resume));
+    if (!packet->resume) {
         err = ESP_ERR_NO_MEM;
         goto fail;
     }
@@ -162,6 +168,11 @@ esp_err_t router_publish(claw_event_router_handle_t h, const claw_event_t *event
         for (router_event_t *p = h->head; p && err == ESP_OK; p = p->next)
             if (!strcmp(p->event.event_id, packet->event.event_id))
                 err = ESP_ERR_INVALID_STATE;
+        for (router_event_t *p = h->result_head; p && err == ESP_OK; p = p->next)
+            if (!strcmp(p->event.event_id, packet->event.event_id))
+                err = ESP_ERR_INVALID_STATE;
+        if (h->callback_packet && !strcmp(h->callback_packet->event.event_id, packet->event.event_id))
+            err = ESP_ERR_INVALID_STATE;
         for (size_t i = 0; i < h->config.result_history_len && err == ESP_OK; i++)
             if (!strcmp(h->receipts[i].result.event_id, packet->event.event_id))
                 err = ESP_ERR_INVALID_STATE;
@@ -216,7 +227,11 @@ static router_event_t *take_ready(claw_event_router_handle_t h)
     router_event_t **link = &h->head, *previous = NULL;
     while (*link) {
         router_event_t *packet = *link;
-        bool blocked = false;
+        bool blocked = packet->parked && esp_timer_get_time() < packet->resume->retry_at_us;
+        // A parked earlier event still owns its host ordering lane.
+        for (router_event_t *earlier = h->head; earlier != packet; earlier = earlier->next)
+            if (same_key(earlier, packet))
+                blocked = true;
         for (size_t i = 0; i < h->config.max_active_events; i++)
             if (h->execution[i].packet && same_key(packet, h->execution[i].packet))
                 blocked = true;
@@ -228,7 +243,10 @@ static router_event_t *take_ready(claw_event_router_handle_t h)
             if (h->tail == packet)
                 h->tail = previous;
             packet->next = NULL;
-            h->queued--;
+            if (packet->parked)
+                --h->parked;
+            else
+                --h->queued;
             return packet;
         }
         previous = packet;
@@ -248,11 +266,18 @@ static router_event_t *take_terminal(claw_event_router_handle_t h, TickType_t *w
             if (h->tail == packet)
                 h->tail = previous;
             packet->next = NULL;
-            --h->queued;
+            if (packet->parked) {
+                --h->parked;
+                packet->result = packet->resume->result;
+            } else
+                --h->queued;
             packet->result.last_error = packet->cancelled || h->stopping ? ESP_ERR_INVALID_STATE : ESP_ERR_TIMEOUT;
             return packet;
         }
-        uint32_t ms = (uint32_t)((packet->context.deadline_us - now + 999) / 1000);
+        int64_t deadline = packet->context.deadline_us;
+        if (packet->parked && packet->resume->retry_at_us > now && packet->resume->retry_at_us < deadline)
+            deadline = packet->resume->retry_at_us;
+        uint32_t ms = deadline > now ? (uint32_t)((deadline - now + 999) / 1000) : 1;
         TickType_t ticks = pdMS_TO_TICKS(ms);
         if (!ticks)
             ticks = 1;
@@ -265,6 +290,10 @@ static router_event_t *take_terminal(claw_event_router_handle_t h, TickType_t *w
 }
 static void retire_packet(claw_event_router_handle_t h, router_event_t *packet)
 {
+    if (packet->parked) {
+        router_execution_reset(packet->resume);
+        packet->parked = false;
+    }
     strcpy(packet->result.event_id, packet->event.event_id);
     packet->result.handled_at_ms = claw_utils_time_now_ms();
     router_lock(h);
@@ -295,6 +324,7 @@ static void result_worker(void *arg)
         router_lock(h);
         router_event_t *packet = h->result_head;
         if (packet) {
+            h->callback_packet = packet;
             h->result_head = packet->next;
             if (!h->result_head)
                 h->result_tail = NULL;
@@ -313,6 +343,9 @@ static void result_worker(void *arg)
             callback_router = NULL;
         }
         size_t bytes = packet->bytes;
+        router_lock(h);
+        h->callback_packet = NULL;
+        router_unlock(h);
         free_packet(packet);
         router_lock(h);
         --h->admitted_count;
@@ -346,10 +379,15 @@ static void worker(void *arg)
             if (!execution->packet) {
                 router_event_t *packet = take_ready(h);
                 if (packet) {
-                    memset(execution, 0, sizeof(*execution));
-                    execution->owner = h;
-                    execution->packet = packet;
-                    starting = true;
+                    if (packet->parked) {
+                        *execution = *packet->resume;
+                        packet->parked = false;
+                    } else {
+                        memset(execution, 0, sizeof(*execution));
+                        execution->owner = h;
+                        execution->packet = packet;
+                        starting = true;
+                    }
                 }
             }
             router_event_t *packet = execution->packet;
@@ -361,6 +399,22 @@ static void worker(void *arg)
                 router_execution_start(execution);
             router_execution_state_t state = router_execution_step(execution);
             if (state == ROUTER_EXEC_WAITING) {
+                if (execution->retrying && !execution->waiting) {
+                    // NOT_FINISHED transferred no callback. It is safe to move
+                    // this state out of the reserved execution slot until retry.
+                    *packet->resume = *execution;
+                    router_lock(h);
+                    execution->packet = NULL;
+                    packet->parked = true;
+                    packet->next = h->head;
+                    h->head = packet;
+                    if (!h->tail)
+                        h->tail = packet;
+                    ++h->parked;
+                    router_unlock(h);
+                    progress = true;
+                    continue;
+                }
                 TickType_t deadline = router_execution_wait_ticks(execution);
                 if (deadline < wait)
                     wait = deadline;
@@ -606,7 +660,7 @@ esp_err_t claw_event_router_get_stats(claw_event_router_handle_t h, claw_event_r
     if (!h || !out)
         return ESP_ERR_INVALID_ARG;
     router_lock(h);
-    *out = (claw_event_router_stats_t){.queued = h->queued, .admitted_count = h->admitted_count,
+    *out = (claw_event_router_stats_t){.queued = h->queued, .parked = h->parked, .admitted_count = h->admitted_count,
         .admitted_bytes = h->admitted_bytes, .snapshots = h->snapshot_count,
         .snapshot_bytes = h->snapshot_bytes, .revision = h->revision};
     for (size_t i = 0; i < h->config.max_active_events; i++)
@@ -633,6 +687,16 @@ esp_err_t claw_event_router_get_event_result(claw_event_router_handle_t h, const
             break;
         }
     }
+    router_event_t *callback = h->callback_packet;
+    if (err == ESP_ERR_NOT_FOUND && callback && !strcmp(callback->event.event_id, id) && owned(callback, ctx)) {
+        *out = callback->result;
+        err = ESP_OK;
+    }
+    for (router_event_t *p = h->result_head; p && err == ESP_ERR_NOT_FOUND; p = p->next)
+        if (!strcmp(p->event.event_id, id) && owned(p, ctx)) {
+            *out = p->result;
+            err = ESP_OK;
+        }
     for (router_event_t *p = h->head; p && err == ESP_ERR_NOT_FOUND; p = p->next)
         if (!strcmp(p->event.event_id, id) && owned(p, ctx))
             err = ESP_ERR_NOT_FINISHED;

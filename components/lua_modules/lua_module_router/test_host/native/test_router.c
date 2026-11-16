@@ -339,7 +339,7 @@ static void test_native_retry(claw_lua_runtime_handle_t runtime, const char *pat
         claw_event_router_handle_t h;
         const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path,
             .im_send = retry_preceding, .agent_input = retry_input, .action_ctx = probe,
-            .on_result = retry_result, .user_ctx = probe, .max_active_events = 2,
+            .on_result = retry_result, .user_ctx = probe, .max_active_events = 1,
             .script_timeout_ms = 300, .event_timeout_ms = 5000};
         assert(claw_event_router_create(&config, &h) == ESP_OK);
         assert(claw_event_router_start(h) == ESP_OK);
@@ -416,9 +416,10 @@ static void test_lanes(claw_lua_runtime_handle_t runtime, const char *path)
     const char *rules = "[{\"id\":\"native\",\"ack\":\"ack {{event.source_channel}}\",\"actions\":["
                          "{\"type\":\"im_send\",\"input\":{\"message\":\"{{event.text}}\"}}]}]";
     file(path, rules);
+    size_t budget = 3 * (sizeof(router_event_t) + sizeof(router_execution_t)) + 512;
     claw_event_router_handle_t h;
     const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path, .im_send = lane_send,
-        .max_active_events = 2, .max_rule_snapshots = 2, .max_event_bytes = 4096, .event_timeout_ms = 5000};
+        .max_active_events = 2, .max_rule_snapshots = 2, .max_event_bytes = budget, .event_timeout_ms = 5000};
     assert(claw_event_router_create(&config, &h) == ESP_OK);
     assert(claw_event_router_start(h) == ESP_OK);
     assert(claw_event_router_add_rule_json(h,
@@ -461,8 +462,8 @@ static void test_lanes(claw_lua_runtime_handle_t runtime, const char *path)
         usleep(1000);
     }
     assert(!stats.admitted_count && !stats.admitted_bytes && stats.snapshots == 1);
-    char *large = malloc(4097);
-    assert(large); memset(large, 'x', 4096); large[4096] = 0;
+    char *large = malloc(budget + 1);
+    assert(large); memset(large, 'x', budget); large[budget] = 0;
     event(e, "oversize"); e->text = large;
     assert(claw_event_router_publish(h, e, &a) == CLAW_LUA_ERR_BUSY);
     free(large);
@@ -561,7 +562,7 @@ static void test_result_isolation(claw_lua_runtime_handle_t runtime, const char 
     result_probe_t probe = {0};
     claw_event_router_handle_t h;
     const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path,
-        .im_send = record_send, .action_ctx = &probe, .on_result = slow_result, .user_ctx = &probe};
+        .im_send = record_send, .action_ctx = &probe, .on_result = slow_result, .user_ctx = &probe, .result_history_len = 1};
     assert(claw_event_router_create(&config, &h) == ESP_OK);
     assert(claw_event_router_start(h) == ESP_OK);
     claw_execution_context_t ctx = {.source = CLAW_EXECUTION_ROUTER, .principal = "result", .session_id = 1};
@@ -575,6 +576,15 @@ static void test_result_isolation(claw_lua_runtime_handle_t runtime, const char 
     ctx.session_id = 2;
     assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
     wait_count(&probe.calls, 2);
+    claw_event_router_result_t *receipt = calloc(1, sizeof(*receipt));
+    assert(receipt);
+    int64_t finish = esp_timer_get_time() + 1000000;
+    while (claw_event_router_get_event_result(h, "independent-action", &ctx, receipt) == ESP_ERR_NOT_FINISHED &&
+           esp_timer_get_time() < finish) usleep(1000);
+    assert(claw_event_router_get_event_result(h, "slow-result", &ctx, receipt) == ESP_OK);
+    event(&e, "slow-result");
+    assert(claw_event_router_publish(h, &e, &ctx) == ESP_ERR_INVALID_STATE);
+    free(receipt);
     assert(claw_event_router_stop(h, 5) == ESP_ERR_TIMEOUT);
     atomic_store(&probe.released, true);
     assert(claw_event_router_stop(h, 3000) == ESP_OK);
@@ -615,7 +625,7 @@ static void test_target_order(claw_lua_runtime_handle_t runtime, const char *pat
     assert(probe);
     claw_event_router_handle_t h;
     const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path,
-        .agent_input = target_input, .action_ctx = probe, .max_active_events = 3};
+        .agent_input = target_input, .action_ctx = probe, .max_active_events = 2};
     assert(claw_event_router_create(&config, &h) == ESP_OK);
     assert(claw_event_router_start(h) == ESP_OK);
     claw_execution_context_t ctx = {.source = CLAW_EXECUTION_ROUTER, .principal = "targets", .session_id = 1};
@@ -645,7 +655,7 @@ static int relay(lua_State *L)
     unsigned call = atomic_fetch_add(&relay_calls, 1) + 1;
     assert(ctx->event_hops == call);
     assert(ctx->event_lane && !strcmp(ctx->event_lane, "causal-chain"));
-    lua_pushboolean(L, call <= ROUTER_MAX_HOPS);
+    lua_pushboolean(L, true);
     return 1;
 }
 static int relay_open(lua_State *L)

@@ -224,6 +224,9 @@ int main(void)
     assert(claw_im_session_get_selected(first, "web", "same-chat", &first_id) == ESP_OK);
     assert(claw_im_session_get_selected(second, "web", "same-chat", &second_id) == ESP_OK && first_id != second_id);
     assert(claw_im_session_note_input_request(first, "web", "same-chat", first_id, 55) == ESP_OK);
+    uint32_t request = 0;
+    assert(claw_im_session_get_input_request(first, "web", "same-chat", first_id, &request) == ESP_OK && request == 55);
+    assert(claw_im_session_get_input_request(first, "web", "same-chat", second_id, &request) == ESP_OK && !request);
     claw_im_session_input_t input;
     assert(claw_im_session_prepare_input(first, "web", "same-chat", CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT,
                                          &input) == ESP_OK &&

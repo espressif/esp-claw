@@ -62,6 +62,10 @@ esp_err_t claw_im_session_forget(claw_im_session_handle_t h, uint32_t session_id
 
 esp_err_t claw_im_session_note_input_request(claw_im_session_handle_t h, const char *channel, const char *chat_id,
                                              uint32_t session_id, uint32_t request_id);
+// Resolve a pending request for an explicitly selected Session without changing
+// the chat cursor; no match returns ESP_OK with request_id = 0.
+esp_err_t claw_im_session_get_input_request(claw_im_session_handle_t h, const char *channel, const char *chat_id,
+                                            uint32_t session_id, uint32_t *request_id);
 esp_err_t claw_im_session_clear_input_request(claw_im_session_handle_t h, uint32_t session_id, uint32_t request_id);
 esp_err_t claw_im_session_clear_session_input(claw_im_session_handle_t h, uint32_t session_id);
 

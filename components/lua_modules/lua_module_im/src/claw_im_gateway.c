@@ -396,9 +396,9 @@ static void send_worker(void *arg)
         release_async(h, p, bytes);
     }
 }
-esp_err_t claw_im_gateway_send_message_async(claw_im_gateway_handle_t h,
+static esp_err_t send_async(claw_im_gateway_handle_t h,
                                              const claw_im_gateway_message_t *message,
-                                             claw_im_gateway_send_complete_fn complete, void *ctx)
+                                             claw_im_gateway_send_complete_fn complete, void *ctx, bool try_only)
 {
     if (!h || !complete || !message_valid(message))
         return ESP_ERR_INVALID_ARG;
@@ -410,6 +410,7 @@ esp_err_t claw_im_gateway_send_message_async(claw_im_gateway_handle_t h,
     platform_t *p = find(h, message->channel);
     err = h->stopping ? ESP_ERR_INVALID_STATE : !p ? ESP_ERR_NOT_FOUND
           : !p->enabled ? ESP_ERR_INVALID_STATE
+          : try_only && (p->sending || p->asynchronous) ? ESP_ERR_NOT_FINISHED
           : h->send_requests >= h->max_send_requests || bytes > h->max_send_bytes - h->send_bytes ? ESP_ERR_NO_MEM
                                                                                                : ESP_OK;
     if (err == ESP_OK) {
@@ -479,6 +480,16 @@ esp_err_t claw_im_gateway_send_message_async(claw_im_gateway_handle_t h,
         release_async(h, p, bytes);
     }
     return err;
+}
+esp_err_t claw_im_gateway_send_message_async(claw_im_gateway_handle_t h, const claw_im_gateway_message_t *message,
+                                             claw_im_gateway_send_complete_fn complete, void *ctx)
+{
+    return send_async(h, message, complete, ctx, false);
+}
+esp_err_t claw_im_gateway_try_send_message_async(claw_im_gateway_handle_t h, const claw_im_gateway_message_t *message,
+                                                 claw_im_gateway_send_complete_fn complete, void *ctx)
+{
+    return send_async(h, message, complete, ctx, true);
 }
 esp_err_t claw_im_gateway_send_message(claw_im_gateway_handle_t h, const claw_im_gateway_message_t *message)
 {

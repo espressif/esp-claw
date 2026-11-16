@@ -13,6 +13,8 @@
 #define ROUTER_POLL_MS 10
 #define ROUTER_MAX_ARGS_BYTES (64 * 1024)
 
+typedef enum { ROUTER_RESOURCE_NONE, ROUTER_RESOURCE_AGENT, ROUTER_RESOURCE_IM } router_resource_kind_t;
+
 typedef struct router_plan_t router_plan_t;
 typedef struct router_rules_t {
     atomic_uint refs;
@@ -23,10 +25,12 @@ typedef struct router_rules_t {
     uint64_t revision;
 } router_rules_t;
 
+typedef struct router_execution_t router_execution_t;
 typedef struct router_event_t {
     claw_event_t event;
     claw_execution_context_t context;
-    bool cancelled;
+    bool cancelled, parked;
+    router_execution_t *resume;
     claw_event_router_result_t result;
     size_t bytes;
     unsigned hops;
@@ -35,7 +39,7 @@ typedef struct router_event_t {
 
 // One coordinator-owned execution. Completion callbacks only update the reserved
 // result fields under the router lock; they never advance rules or free state.
-typedef struct {
+struct router_execution_t {
     claw_event_router_handle_t owner;
     router_event_t *packet;
     claw_execution_context_t native_context;
@@ -51,10 +55,10 @@ typedef struct {
     esp_err_t completion_error;
     uint64_t resource_ticket;
     uint64_t resource_session;
-    unsigned resource_kind;
+    router_resource_kind_t resource_kind;
     bool resource_claimed;
     char resource_channel[16], resource_chat[96];
-} router_execution_t;
+};
 
 typedef enum { ROUTER_EXEC_READY, ROUTER_EXEC_WAITING, ROUTER_EXEC_DONE } router_execution_state_t;
 
@@ -72,8 +76,8 @@ struct claw_event_router_t {
     bool started, stopping;
     atomic_bool running, results_running;
     router_rules_t *rules;
-    router_event_t *head, *tail, *result_head, *result_tail;
-    size_t queued, admitted_count, admitted_bytes;
+    router_event_t *head, *tail, *result_head, *result_tail, *callback_packet;
+    size_t queued, parked, admitted_count, admitted_bytes;
     size_t snapshot_count, snapshot_bytes;
     uint64_t revision, next_resource_ticket;
     router_execution_t *execution;

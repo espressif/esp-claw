@@ -221,7 +221,7 @@ static esp_err_t notify(agent_host_handle_t h, const agent_host_event_t *event)
     callback_service = h;
     esp_err_t err = h->config.on_event(event, h->config.user_ctx);
     callback_service = previous;
-    if (err != ESP_OK)
+    if (err != ESP_OK && err != ESP_ERR_NOT_FINISHED)
         ESP_LOGW(TAG, "Event delivery failed session=%lu: %s", (unsigned long)event->session_id, esp_err_to_name(err));
     return err;
 }

@@ -236,6 +236,7 @@ static esp_err_t scheduler_fire(claw_scheduler_handle_t handle, claw_scheduler_e
     entry->publishing = true;
     entry->status = CLAW_SCHEDULER_STATUS_RUNNING;
     entry->last_fire_ms = now;
+    entry->last_error_code = ESP_OK;
     snprintf(entry->pending_event_id, sizeof(entry->pending_event_id), "sch-%08" PRIx32 "-%08" PRIx32,
              (uint32_t)now, esp_random());
     // Checkpoint uncertainty before publishing an operation that may have side effects.

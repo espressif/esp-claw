@@ -118,6 +118,11 @@ typedef void (*claw_im_gateway_send_complete_fn)(esp_err_t result, void *ctx);
 esp_err_t claw_im_gateway_send_message_async(claw_im_gateway_handle_t handle,
                                              const claw_im_gateway_message_t *message,
                                              claw_im_gateway_send_complete_fn complete, void *ctx);
+// Non-queueing admission for coordinators: a busy platform returns
+// ESP_ERR_NOT_FINISHED without retaining data or transferring a callback.
+esp_err_t claw_im_gateway_try_send_message_async(claw_im_gateway_handle_t handle,
+                                                 const claw_im_gateway_message_t *message,
+                                                 claw_im_gateway_send_complete_fn complete, void *ctx);
 esp_err_t claw_im_gateway_send_image(claw_im_gateway_handle_t handle, const claw_im_gateway_media_t *media);
 esp_err_t claw_im_gateway_send_file(claw_im_gateway_handle_t handle, const claw_im_gateway_media_t *media);
 esp_err_t claw_im_gateway_publish_inbound(claw_im_gateway_handle_t handle,

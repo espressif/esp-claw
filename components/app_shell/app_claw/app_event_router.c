@@ -38,7 +38,7 @@ static esp_err_t send_message(void *ctx, const claw_event_router_message_t *inpu
         .channel = channel, .chat_id = chat, .message = input->message, .message_id = input->message_id,
         .event_type = input->event_type, .link_url = input->link_url, .link_label = input->link_label,
         .control = &control};
-    return claw_im_gateway_send_message_async(app_im_gateway_get(), &message, action->complete, action->complete_ctx);
+    return claw_im_gateway_try_send_message_async(app_im_gateway_get(), &message, action->complete, action->complete_ctx);
 }
 claw_event_router_handle_t app_event_router_get(void)
 {

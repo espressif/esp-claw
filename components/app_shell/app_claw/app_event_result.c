@@ -7,7 +7,8 @@
 #include <string.h>
 static const char *TAG = "app_event_result";
 
-void app_event_router_on_result(const claw_event_t *event, const claw_event_router_result_t *result, const claw_execution_context_t *execution, void *ctx)
+void app_event_router_on_result(const claw_event_t *event, const claw_event_router_result_t *result,
+                                 const claw_execution_context_t *execution, void *ctx)
 {
     (void)ctx;
     if (!event || !result || !execution || execution->source != CLAW_EXECUTION_ROUTER ||

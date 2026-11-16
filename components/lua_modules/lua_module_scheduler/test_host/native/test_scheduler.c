@@ -204,6 +204,14 @@ int main(int argc,char **argv)
     assert(claw_scheduler_get_snapshot(active_service, "receipt", &snapshot) == ESP_OK);
     assert(snapshot.status == CLAW_SCHEDULER_STATUS_RUNNING && snapshot.run_count == 0);
     assert(claw_scheduler_remove(active_service, "receipt") == ESP_ERR_INVALID_STATE);
+    // Recreate after a checkpointed accepted operation: uncertainty must not
+    // become scheduled work or a false success after restart.
+    assert(claw_scheduler_delete(active_service) == ESP_OK);
+    assert(claw_scheduler_create(&config, &active_service) == ESP_OK);
+    assert(claw_scheduler_get_snapshot(active_service, "receipt", &snapshot) == ESP_OK);
+    assert(snapshot.status == CLAW_SCHEDULER_STATUS_ERROR && snapshot.run_count == 0);
+    assert(claw_scheduler_complete_event(active_service, pending_id, ESP_OK) == ESP_ERR_NOT_FOUND);
+    assert(claw_scheduler_trigger_now(active_service, "receipt") == ESP_OK);
     assert(claw_scheduler_complete_event(active_service, pending_id, ESP_FAIL) == ESP_OK);
     assert(claw_scheduler_get_snapshot(active_service, "receipt", &snapshot) == ESP_OK);
     assert(snapshot.status == CLAW_SCHEDULER_STATUS_ERROR && snapshot.run_count == 0);

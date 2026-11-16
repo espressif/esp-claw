@@ -121,7 +121,7 @@ static bool same_resource(const router_execution_t *a, const router_execution_t 
 {
     if (!a->resource_kind || a->resource_kind != b->resource_kind)
         return false;
-    if (a->resource_kind == 1)
+    if (a->resource_kind == ROUTER_RESOURCE_AGENT)
         return a->resource_session == b->resource_session;
     return !strcmp(a->resource_channel, b->resource_channel) && !strcmp(a->resource_chat, b->resource_chat);
 }
@@ -132,7 +132,7 @@ static esp_err_t claim_resource(router_execution_t *e, const claw_event_router_i
     if (!e->resource_ticket) {
         if (input) {
             e->resource_session = input->session_id ? input->session_id : e->packet->context.session_id;
-            e->resource_kind = e->resource_session ? 1 : 0;
+            e->resource_kind = e->resource_session ? ROUTER_RESOURCE_AGENT : ROUTER_RESOURCE_NONE;
         } else {
             const char *channel = message->channel && message->channel[0] ? message->channel : e->packet->context.channel;
             const char *chat = message->chat_id && message->chat_id[0] ? message->chat_id : e->packet->context.chat_id;
@@ -141,7 +141,7 @@ static esp_err_t claim_resource(router_execution_t *e, const claw_event_router_i
                     return ESP_ERR_INVALID_SIZE;
                 strcpy(e->resource_channel, channel);
                 strcpy(e->resource_chat, chat);
-                e->resource_kind = 2;
+                e->resource_kind = ROUTER_RESOURCE_IM;
             }
         }
         if (!e->resource_kind)
@@ -156,6 +156,16 @@ static esp_err_t claim_resource(router_execution_t *e, const claw_event_router_i
             (other->resource_claimed || other->resource_ticket < e->resource_ticket))
             return ESP_ERR_NOT_FINISHED;
     }
+    router_lock(h);
+    for (router_event_t *p = h->head; p; p = p->next) {
+        router_execution_t *other = p->resume;
+        if (p->parked && other->resource_ticket && same_resource(e, other) &&
+            other->resource_ticket < e->resource_ticket) {
+            router_unlock(h);
+            return ESP_ERR_NOT_FINISHED;
+        }
+    }
+    router_unlock(h);
     e->resource_claimed = true;
     return ESP_OK;
 }
@@ -340,7 +350,7 @@ static router_execution_state_t action_finished(router_execution_t *execution, e
     execution->retrying = false;
     execution->resource_claimed = false;
     execution->resource_ticket = 0;
-    execution->resource_kind = 0;
+    execution->resource_kind = ROUTER_RESOURCE_NONE;
     if (err != ESP_OK) {
         ++execution->result.failed_actions;
         execution->result.last_error = err;

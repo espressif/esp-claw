@@ -252,6 +252,8 @@ static void asynchronous(void)
         completions_t done = {.gateway = b.gateway};
         assert(claw_im_gateway_send_message_async(b.gateway, &message, sent, &done) == ESP_OK);
         wait_entered(&b);
+        assert(claw_im_gateway_try_send_message_async(b.gateway, &message, sent, &done) == ESP_ERR_NOT_FINISHED);
+        assert(!atomic_load(&done.count));
         char text[] = "owned message";
         claw_im_gateway_message_t queued = message;
         queued.message = text;
