@@ -212,7 +212,7 @@ model {
         metadata { source 'components/lua_modules/lua_module_runtime/src/lua_module_runtime.c; components/lua_modules/lua_module_runtime/lib/agent_test.lua' }
       }
       io = group 'HTTP / search / storage modules' {
-        description '聚合展示其余 I/O 模块；每个模块仍拥有自己的实现与资源契约'
+        description 'HTTP、搜索与存储各自拥有实现；storage 提供有界行读取、字面搜索和版本化编辑，按调用申请工作内存'
         metadata { source 'components/lua_modules/lua_module_http/; components/lua_modules/lua_module_web_search/; components/lua_modules/lua_module_storage/' }
       }
       hardware = group 'Hardware / media Lua modules' {

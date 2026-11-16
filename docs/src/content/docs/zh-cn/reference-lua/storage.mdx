@@ -21,3 +21,38 @@ return storage.read_file(path, {offset=0, max_bytes=4096})
 模块还提供目录列举与创建、元数据、复制、重命名、删除和剩余空间查询；具体签名与返回约定以打包 README 为准。现有操作通常在 I/O 失败时抛出 Lua 错误，`stat` 和 `remove_tree` 返回错误详情。
 
 Runtime 路径校验将访问限制在配置的根目录。结果文件只读并属于发起会话，递归修改不能删除或移动结果存储。普通 DATA 文件仍是应用共享存储。多文件流程不是事务；发布失败前可能已经成功写入文件。
+
+## 文本开发接口
+
+`read_lines`、`edit_file` 和 `grep_files` 在操作失败时返回 `nil, {code,message}`；参数无效时抛出 Lua 错误。文本文件必须是无 NUL 的 UTF-8，且不超过 8 MiB。模型工具保持原样，通过 Lua 调用这些接口。
+
+```lua
+local page = assert(storage.read_lines(path, {start_line=1,max_lines=80,max_bytes=8192}))
+-- page: {version,lines={{line,column,text,continued}},eof,next_cursor?}
+local edit = {expected_version=page.version,
+  edits={{old_text='hello',new_text='world',expected_matches=1}},dry_run=true}
+local preview = assert(storage.edit_file(path, edit))
+edit.dry_run = false
+local receipt = assert(storage.edit_file(path, edit))
+local opts = {query='world',include={'*.lua','*.txt'},context_lines=2,max_matches=50,max_bytes=8192}
+local found = assert(storage.grep_files(storage.get_root_dir(), opts))
+opts.cursor = found.next_cursor
+```
+
+读取位置使用从 1 开始的逻辑行号和 Unicode 码点列号。LF/CRLF 行尾不进入文本。长行拆成不截断 UTF-8 的片段，`continued=true` 表示该行还有后续；每个片段占用一个 `max_lines` 配额（默认 80，范围 1..1024）。`max_bytes` 限制包含元数据的 JSON 页面字节数（默认 8192，范围 1024..32768）。
+
+续读使用 `{cursor=page.next_cursor}`，不再传 `start_line`。每页会重新计算完整文件的哈希；`version_conflict` 表示文件已变化。`version` 是原始字节的 SHA256。文件结束时 `eof=true` 且没有游标。游标表可以通过 JSON 往返传递，但应当作不透明值。
+
+编辑必须提供 `expected_version`，以及针对同一份原始字节的 1..16 条字面替换。`expected_matches` 默认是 1；缺少匹配、匹配过多或出现重叠，都会在替换前失败。每条旧/新片段上限为 512/2048 字节，合计不超过 8192 字节。`dry_run` 返回匹配数、大小和预计版本，不写文件。
+
+替换通过独占创建的临时文件流式写入，并使用 fsync、持久化日志和备份重命名。保留的 `.claw-edit.new/.txn/.bak` 旁文件支持在下次访问目标时校验哈希并恢复，重启后也适用。`recovery_conflict` 会保留状态不明确的文件；`cleanup_pending=true` 表示替换已提交但需要重试清理。这里提供 FAT 上的恢复流程，不保证 POSIX 原子性或介质掉电持久性。空闲空间必须能容纳完整额外文件和日志。
+
+搜索接受大小写敏感、无换行的 1..256 字节 UTF-8 字面查询、最多 16 个文件名通配规则（`*`/`?`）和 0..4 行上下文。每个逻辑行返回首次匹配，包含路径、版本、行列号、256 字节片段和有界的前后上下文；过长或不完整的上下文会明确标记。默认跳过二进制、无效 UTF-8 文件和隐藏名称；隐藏名称可用 `include_hidden=true` 纳入。
+
+搜索默认值：`recursive=true`、`max_files=128`、`max_entries=4096`、`max_depth=16`、`max_scan_bytes=1048576`、`max_ms=1000`。哈希验证和上下文 I/O 都计入字节额度。`complete=false` 包含 `reason` 和 `next_cursor`；应检查原因，必要时提高对应额度。`scan_limit` 下的 `required_scan_bytes` 给出完整文件验证加扫描余量的需求。续查必须保持搜索条件一致，额度可以调整。
+
+搜索游标在重启或同一个 storage 实例发生文件系统修改后失效。续查使用原生目录顺序和当前文件哈希，不提供应对外部目录变化的整棵树快照。原生 VFS、HTTP 和 Lua io 写入需要另行协调。工作缓冲（8 KiB）、遍历/编辑状态和句柄按调用申请，在返回或异常时释放；仅保留小型互斥锁和代数状态，不新增任务。
+
+完整额度、错误码、回执和恢复行为见打包 README。执行 `python3 components/runtime/claw_lua_runtime/test_host/run_tests.py --suite storage`，可在两种 Lua 数值 ABI 下运行 ASan/UBSan 测试，覆盖独立哈希校验、大文件和注入 I/O 故障后的恢复。
+
+搜索遇到中断编辑留下的旁文件时，会返回 `recovery_required` 和 `blocked_path`。访问该目标以触发恢复，然后重新搜索；不会把暂时缺失的目标静默当作搜索成功但没有命中。

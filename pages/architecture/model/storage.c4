@@ -31,8 +31,8 @@ model {
         }
       }
       data = store 'DATA · 可写 flash / SD' {
-        description '通过 claw_paths 或 Lua storage API 定位；不能固定为 /fatfs'
-        metadata { source 'components/foundation/claw_utils/include/claw_paths.h' }
+        description '通过 claw_paths 或 Lua storage API 定位；不能固定为 /fatfs。storage 编辑在目标旁暂存 .claw-edit.new/.txn/.bak，按哈希校验恢复'
+        metadata { source 'components/foundation/claw_utils/include/claw_paths.h; components/lua_modules/lua_module_storage/src/storage_edit.c' }
         agent = directory 'agent/ · Rust state' {
           description 'Rust Session 历史、记忆与持久化状态；IM Catalog 文件单独列出'
           metadata { source 'agent-framework/crates/claw-persistence/; agent-framework/crates/claw-memory/' }
