@@ -5,7 +5,7 @@ import { dismissToast, toastList } from '../../state/toast';
 export function ToastViewport() {
   return (
     <Portal>
-      <div class="pointer-events-none fixed bottom-4 left-1/2 z-[2000] flex w-full max-w-xs -translate-x-1/2 flex-col items-center gap-2 px-4">
+      <div class="toast-viewport pointer-events-none fixed bottom-4 left-1/2 z-[2000] flex w-full max-w-xs -translate-x-1/2 flex-col items-center gap-2 px-4">
         <For each={toastList()}>
           {(toast) => (
             <div

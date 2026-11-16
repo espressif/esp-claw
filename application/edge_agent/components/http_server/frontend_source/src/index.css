@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+@import './styles/shell.css';
+@import './styles/chat.css';
 
 @theme {
   --color-bg-base: #0a0b0e;

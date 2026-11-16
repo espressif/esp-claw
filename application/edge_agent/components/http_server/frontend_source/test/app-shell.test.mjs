@@ -1,0 +1,484 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { SourceTextModule } from 'node:vm';
+import { Window } from 'happy-dom';
+
+// Exercise the shipped bundle with an in-memory DOM and fake device responses.
+// This covers application behavior; it is not a browser layout or keyboard rendering test.
+const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
+const bundle = html.match(/<script type="module"[^>]*>([\s\S]*?)<\/script>/)[1];
+const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)]
+  .map((match) => match[1])
+  .join('\n');
+const schema = await readFile(new URL('../src/api/configSchema.ts', import.meta.url), 'utf8');
+const components = JSON.parse(schema.match(/COMPONENT_FIELDS = ([\s\S]*?) as const/)[1]);
+const groups = JSON.parse(schema.match(/GROUP_FIELDS = ([\s\S]*?) as const/)[1]);
+const pageTitles = {
+  status: 'System Status',
+  basic: 'Basic Settings',
+  llm: 'LLM',
+  im: 'IM',
+  webreq: 'Network & Search Config',
+  memory: 'Memory Files',
+  services: 'Services',
+  skills: 'Lua Modules',
+  files: 'Files',
+};
+
+async function until(check, label) {
+  for (let i = 0; i < 150; ++i) {
+    if (check()) return;
+    await delay(20);
+  }
+  assert.fail(`Timed out: ${label}`);
+}
+
+async function setup(width, page = 'basic') {
+  const w = new Window({
+    url: `http://device.test/?lang=en#${page}`,
+    settings: { disableJavaScriptFileLoading: true, disableCSSFileLoading: true },
+  });
+  w.happyDOM.setViewport({ width, height: 800 });
+  const errors = [];
+  w.addEventListener('error', (event) => {
+    errors.push(String(event.error ?? event.message));
+    event.preventDefault();
+  });
+  w.confirm = () => true;
+  w.marked = { parse: (text) => `<p>${text}</p>` };
+  w.DOMPurify = { sanitize: (text) => text };
+  w.WebSocket = class {
+    static CLOSING = 2;
+    readyState = 1;
+    send() {}
+    close() {
+      this.readyState = 3;
+    }
+  };
+  const viewport = new w.EventTarget();
+  Object.assign(viewport, { height: 800, width, scale: 1, offsetTop: 0 });
+  Object.defineProperty(w, 'visualViewport', { value: viewport });
+  const values = Object.fromEntries(
+    Object.values(components)
+      .flat()
+      .map((key) => [key, '']),
+  );
+  Object.assign(values, {
+    ap_behavior: 'keep',
+    time_timezone: 'UTC0',
+    scheduler_enabled: 'true',
+    time_sync_enabled: 'true',
+    mcp_server_enabled: 'true',
+    llm_backend_type: 'openai_compatible',
+    llm_model: 'demo',
+    llm_base_url: 'https://example.invalid',
+    llm_api_key: '********',
+    llm_auth_type: 'bearer',
+    llm_endpoint_provider: 'static',
+    llm_timeout_ms: '120000',
+    llm_max_tokens: '8192',
+    llm_default_image_max_bytes: '524288',
+    llm_reasoning_effort: 'medium',
+    llm_supports_tools: 'true',
+    llm_supports_vision: 'false',
+    llm_image_remote_url_only: 'false',
+    qq_msg_type: '0',
+    search_provider: 'brave',
+    wechat_base_url: 'https://example.invalid',
+    wechat_cdn_base_url: 'https://example.invalid',
+  });
+  const revisions = Object.fromEntries(Object.keys(components).map((key) => [key, 0]));
+  const metadata = () => ({
+    providers: Object.keys(components).map((id) => ({
+      id,
+      group: Object.keys(groups).find((group) => groups[group].includes(components[id][0])),
+      fields: components[id],
+      available: true,
+      apply_mode: id === 'lua_modules' ? 'restart' : 'runtime',
+      revision: revisions[id],
+      active_revision: revisions[id],
+      state: 'applied',
+      error: '',
+    })),
+  });
+  const requests = [];
+  let holdWrite;
+  let operation = 0;
+  const respond = (value, status = 200) =>
+    new w.Response(typeof value === 'string' ? value : JSON.stringify(value), {
+      status,
+      headers: { 'Content-Type': typeof value === 'string' ? 'text/plain' : 'application/json' },
+    });
+  w.fetch = async (input, options = {}) => {
+    const url = new URL(String(input), w.location.href);
+    assert.equal(
+      url.hostname,
+      'device.test',
+      'Tests must not contact a real device or external service',
+    );
+    const path = url.pathname;
+    requests.push({ path, method: options.method ?? 'GET', body: options.body });
+    if (path === '/api/status')
+      return respond({
+        runtime_ready: true,
+        boot_id: 'ui-test',
+        wifi_connected: true,
+        ip: '192.0.2.1',
+        ap_active: false,
+        ap_ssid: '',
+        ap_ip: '',
+        wifi_mode: 'sta',
+        storage_base_path: '/data',
+        memory: {
+          internal_free: 150000,
+          internal_min_free: 100000,
+          internal_largest_block: 70000,
+          psram_free: 10000000,
+          http_stack_free: 9000,
+        },
+      });
+    if (path === '/api/config') {
+      if (options.method === 'POST') {
+        const patch = JSON.parse(options.body);
+        Object.assign(values, patch);
+        ++operation;
+        return respond(
+          { operation_id: operation, done: true, ok: true, error: '', _meta: metadata() },
+          202,
+        );
+      }
+      return respond({ ...values, runtime_format: '2', _meta: metadata() });
+    }
+    if (path === '/api/lua-modules')
+      return respond({
+        items: ['system', 'storage', 'http'].map((module_id) => ({
+          module_id,
+          display_name: module_id,
+        })),
+      });
+    if (path === '/api/files')
+      return respond({
+        path: url.searchParams.get('path'),
+        entries: [{ name: 'user.md', path: '/memory/user.md', is_dir: false, size: 10 }],
+        next_offset: null,
+      });
+    if (path === '/api/files/upload') {
+      if (holdWrite) await holdWrite;
+      return respond({ ok: true });
+    }
+    if (path.startsWith('/files/')) return respond('Original memory text');
+    if (path === '/api/wechat/login/status') return respond({ active: false, completed: false });
+    if (path === '/api/webim/sessions')
+      return respond({
+        items: [
+          {
+            session: 'one',
+            title: 'First conversation',
+            source: 'web',
+            alias: '',
+            chat_id: '',
+            activity_order: 1,
+            reply_channel: 'web',
+            can_send: true,
+            run_state: 'idle',
+          },
+        ],
+        has_more: false,
+        next_cursor: 0,
+        boot_id: 'ui-test',
+      });
+    if (path === '/api/webim/sessions/one/messages')
+      return respond({
+        messages: [{ seq: 1, role: 'assistant', text: 'Hello' }],
+        total: 1,
+        revision: 1,
+        has_more: false,
+        next_before: 0,
+        run_state: 'idle',
+        boot_id: 'ui-test',
+      });
+    throw new Error(`Missing fake response: ${path}`);
+  };
+  w.document.head.innerHTML = `<style>${css}</style>`;
+  w.document.body.innerHTML = '<div id="root"></div>';
+  try {
+    const module = new SourceTextModule(bundle, {
+      context: w,
+      initializeImportMeta(meta) {
+        meta.url = w.location.href;
+        meta.resolve = (specifier) => new URL(specifier, w.location.href).href;
+      },
+    });
+    await module.link((specifier) => {
+      throw new Error(`Unexpected external module: ${specifier}`);
+    });
+    await module.evaluate();
+    await until(
+      () => w.document.querySelector('.shell-header, .setup-card'),
+      'application mounted',
+    );
+  } catch (error) {
+    await w.happyDOM.abort();
+    w.close();
+    throw new Error(`${error.message}\n${errors.join('\n')}`, { cause: error });
+  }
+  await delay(60);
+  return {
+    w,
+    errors,
+    requests,
+    values,
+    viewport,
+    holdWrites(promise) {
+      holdWrite = promise;
+    },
+    async close() {
+      await w.happyDOM.abort();
+      w.close();
+    },
+  };
+}
+
+for (const width of [360, 1440])
+  test(`All pages mount and preserve one shell at ${width}px`, async () => {
+    const app = await setup(width);
+    try {
+      for (const page of [
+        'status',
+        'basic',
+        'llm',
+        'im',
+        'webreq',
+        'memory',
+        'services',
+        'skills',
+        'files',
+        'webim',
+      ]) {
+        app.w.location.hash = page;
+        await until(
+          () =>
+            page === 'webim'
+              ? app.w.document.querySelector('.web-chat')
+              : app.w.document.querySelector('.page-header-title')?.textContent ===
+                pageTitles[page],
+          `${page} mounted`,
+        );
+        await delay(60);
+        assert.equal(app.w.document.querySelectorAll('.shell-header').length, 1, page);
+        if (page === 'webim') assert.ok(app.w.document.querySelector('.chat-input'));
+        assert.deepEqual(app.errors, [], page);
+      }
+      app.w.location.hash = 'start';
+      await until(() => app.w.document.querySelector('.setup-body'), 'setup wizard scroller');
+      assert.ok(app.w.document.querySelector('.setup-actions'));
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  });
+
+test('Mobile edits mount the save bar outside the page scroller', async () => {
+  const app = await setup(390);
+  try {
+    await until(
+      () => app.w.document.querySelectorAll('.form-field input').length > 0,
+      'settings loaded',
+    );
+    assert.equal(app.w.document.querySelector('.app-footer .save-panel'), null);
+    const input = app.w.document.querySelector('.form-field input');
+    input.value = 'new-network';
+    input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    await until(() => app.w.document.querySelector('.app-footer .save-panel'), 'save bar');
+    assert.equal(app.w.document.querySelector('.app-main .save-panel'), null);
+    const discard = [...app.w.document.querySelectorAll('.app-footer button')].find((button) =>
+      button.textContent.includes('Discard'),
+    );
+    assert.ok(discard);
+    discard.click();
+    await until(
+      () => !app.w.document.querySelector('.app-footer .save-panel'),
+      'save bar dismissed',
+    );
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Mobile chat changes views without losing its draft; Enter adds a newline', async () => {
+  const app = await setup(390, 'webim');
+  try {
+    await until(() => app.w.document.querySelector('.chat-input'), 'composer');
+    await delay(80);
+    const input = app.w.document.querySelector('.chat-input');
+    input.value = 'Unsent draft';
+    input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    const enter = new app.w.KeyboardEvent('keydown', {
+      key: 'Enter',
+      bubbles: true,
+      cancelable: true,
+    });
+    input.dispatchEvent(enter);
+    assert.equal(enter.defaultPrevented, false);
+    app.w.document.querySelector('.shell-header [aria-label="Conversations"]').click();
+    await until(() => app.w.document.querySelector('.chat-sessions'), 'conversation list');
+    assert.equal(app.w.document.querySelector('.chat-conversation').hidden, true);
+    app.w.document.querySelector('[aria-label="Back to conversation"]').click();
+    await until(() => !app.w.document.querySelector('.chat-sessions'), 'back to conversation');
+    assert.equal(app.w.document.querySelector('.chat-input').value, 'Unsent draft');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Visible viewport changes resize the shared shell without changing zoom', async () => {
+  const app = await setup(390);
+  try {
+    const input = app.w.document.querySelector('.form-field input');
+    input.focus();
+    app.viewport.height = 420;
+    app.viewport.dispatchEvent(new app.w.Event('resize'));
+    await until(
+      () => app.w.document.documentElement.style.getPropertyValue('--app-height') === '420px',
+      'keyboard viewport',
+    );
+    assert.equal(app.w.document.documentElement.dataset.keyboard, 'true');
+    app.viewport.scale = 1.5;
+    app.viewport.height = 300;
+    app.viewport.dispatchEvent(new app.w.Event('resize'));
+    await delay(40);
+    assert.equal(app.w.document.documentElement.style.getPropertyValue('--app-height'), '420px');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Desktop Enter keeps its send shortcut without intercepting Shift or IME', async () => {
+  const app = await setup(1440, 'webim');
+  try {
+    const input = app.w.document.querySelector('.chat-input');
+    for (const [options, prevented] of [
+      [{}, true],
+      [{ shiftKey: true }, false],
+      [{ isComposing: true }, false],
+    ]) {
+      const event = new app.w.KeyboardEvent('keydown', {
+        key: 'Enter',
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      });
+      input.dispatchEvent(event);
+      assert.equal(event.defaultPrevented, prevented);
+    }
+    assert.equal(
+      app.requests.filter((request) => request.method === 'POST').length,
+      0,
+      'Empty drafts are never sent',
+    );
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Saving memory keeps edits made during the request unsaved', async () => {
+  const app = await setup(390, 'memory');
+  let release;
+  try {
+    const input = app.w.document.querySelector('textarea[aria-label="User Info"]');
+    assert.ok(input);
+    const edit = (value) => {
+      input.value = value;
+      input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    };
+    edit('Submitted memory');
+    app.holdWrites(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    const save = () =>
+      [...app.w.document.querySelectorAll('.app-footer button')].find(
+        (button) => button.textContent === 'Save changes',
+      );
+    await until(() => save(), 'memory save actions');
+    save().click();
+    await until(
+      () => app.requests.some((request) => request.path === '/api/files/upload'),
+      'memory write',
+    );
+    edit('Still typing');
+    release();
+    await until(() => save() && !save().disabled, 'new edits remain unsaved');
+    const write = app.requests.find((request) => request.path === '/api/files/upload');
+    assert.equal(await write.body.text(), 'Submitted memory');
+    [...app.w.document.querySelectorAll('.app-footer button')]
+      .find((button) => button.textContent === 'Discard')
+      .click();
+    assert.equal(input.value, 'Submitted memory');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    release?.();
+    await app.close();
+  }
+});
+
+test('File editor preserves newer text and confirms before discarding it', async () => {
+  const app = await setup(390, 'files');
+  let release;
+  try {
+    [...app.w.document.querySelectorAll('button')]
+      .find((button) => button.textContent === 'Dev Mode')
+      .click();
+    app.w.document.querySelector('.file-entry-name').click();
+    await until(
+      () => app.w.document.querySelector('.file-editor-input')?.value === 'Original memory text',
+      'file loaded',
+    );
+    const input = app.w.document.querySelector('.file-editor-input');
+    assert.equal(input.closest('dialog').open, true);
+    const edit = (value) => {
+      input.value = value;
+      input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    };
+    edit('Submitted file');
+    app.holdWrites(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    const save = () =>
+      [...app.w.document.querySelectorAll('.file-editor-modal .modal-actions button')].find(
+        (button) => button.textContent === 'Save',
+      );
+    save().click();
+    await until(
+      () => app.requests.some((request) => request.path === '/api/files/upload'),
+      'file write',
+    );
+    edit('Newer file text');
+    release();
+    await until(() => save() && !save().disabled, 'newer file stays editable');
+    assert.equal(input.value, 'Newer file text');
+    assert.equal(
+      await app.requests.find((request) => request.path === '/api/files/upload').body.text(),
+      'Submitted file',
+    );
+    app.w.confirm = () => false;
+    app.w.document.querySelector('.file-editor-modal [aria-label="Close"]').click();
+    assert.equal(input.closest('dialog').open, true);
+    app.w.confirm = () => true;
+    app.w.document.querySelector('.file-editor-modal [aria-label="Close"]').click();
+    await until(() => !app.w.document.querySelector('.file-editor-input'), 'editor closed');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    release?.();
+    await app.close();
+  }
+});

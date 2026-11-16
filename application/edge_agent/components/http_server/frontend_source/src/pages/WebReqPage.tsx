@@ -1,6 +1,6 @@
 import { Button } from '../components/ui/Button';
 import { ConfigApplyStatus } from '../components/ui/ConfigApplyStatus';
-import { createSignal, Show, type Component } from 'solid-js';
+import { Show, type Component } from 'solid-js';
 import { t } from '../i18n';
 import type { AppConfig } from '../api/client';
 import { createConfigTab } from '../state/configTab';
@@ -44,7 +44,7 @@ export const WebReqPage: Component<{ onRestartRequest: () => void }> = (props) =
     <TabShell>
       <PageHeader title={t('navWebReq') as string} />
       <Show when={tab.error()}>
-        <div class="px-5 pt-4">
+        <div class="page-inset pt-4">
           <Banner kind="error" message={tab.error() ?? undefined} />
         </div>
       </Show>
@@ -76,8 +76,14 @@ export const WebReqPage: Component<{ onRestartRequest: () => void }> = (props) =
         onDiscard={tab.discard}
         note={t('configAutoApply') as string}
       />
-      <ConfigApplyStatus groups={["search"]} />
-    <Show when={tab.error()}><div class="px-5 pb-4"><Button variant="secondary" onClick={() => void tab.reload()}>{t('configReloadDraft')}</Button></div></Show>
+      <ConfigApplyStatus groups={['search']} />
+      <Show when={tab.error()}>
+        <div class="page-inset pb-4">
+          <Button variant="secondary" onClick={() => void tab.reload()}>
+            {t('configReloadDraft')}
+          </Button>
+        </div>
+      </Show>
     </TabShell>
   );
 };

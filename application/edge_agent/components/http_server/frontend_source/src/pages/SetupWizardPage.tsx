@@ -28,7 +28,14 @@ import { getProviderLinks } from '../constants/externalLinks';
 import { WECHAT_DEFAULT_BASE_URL, WECHAT_DEFAULT_CDN_BASE_URL } from '../constants/wechat';
 import { SearchFields, type SearchConfig } from '../components/system/SearchFields';
 import { t } from '../i18n';
-import { appConfig, ensureConfigGroups, saveConfig, configGeneration, componentAvailable, appStatus } from '../state/config';
+import {
+  appConfig,
+  ensureConfigGroups,
+  saveConfig,
+  configGeneration,
+  componentAvailable,
+  appStatus,
+} from '../state/config';
 import { pushToast } from '../state/toast';
 
 type TabId =
@@ -618,8 +625,13 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
         searchBaseline = searchToPatch(nextSearch);
         // Keep the stored baseline so repaired URLs are saved with this step.
         setImForm('wechat_base_url', nextIm.wechat_base_url.trim() || WECHAT_DEFAULT_BASE_URL);
-        setImForm('wechat_cdn_base_url', nextIm.wechat_cdn_base_url.trim() || WECHAT_DEFAULT_CDN_BASE_URL);
-        setSelectedPlatforms(selectedPlatformsFromForm(nextIm).filter((id) => componentAvailable('im.' + id)));
+        setImForm(
+          'wechat_cdn_base_url',
+          nextIm.wechat_cdn_base_url.trim() || WECHAT_DEFAULT_CDN_BASE_URL,
+        );
+        setSelectedPlatforms(
+          selectedPlatformsFromForm(nextIm).filter((id) => componentAvailable('im.' + id)),
+        );
         setWechatAdvancedOpen(
           !!(nextIm.wechat_token || nextIm.wechat_base_url || nextIm.wechat_account_id),
         );
@@ -642,7 +654,9 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
   ]);
 
   const remainingPlatforms = createMemo(() =>
-    PLATFORM_ORDER.filter((id) => componentAvailable('im.' + id) && !selectedPlatforms().includes(id)),
+    PLATFORM_ORDER.filter(
+      (id) => componentAvailable('im.' + id) && !selectedPlatforms().includes(id),
+    ),
   );
   const providerLinks = createMemo(() => getProviderLinks(provider()));
 
@@ -683,7 +697,16 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
       const result = await saveConfig(patch);
       if (version !== configGeneration()) return;
       onSaved();
-      pushToast(result.requires_restart ? t('configRestartRequired') : result.inactive ? t('configInactive') : result.unavailable ? t('configUnavailable') : t('setupSavedStep') as string, 'success');
+      pushToast(
+        result.requires_restart
+          ? t('configRestartRequired')
+          : result.inactive
+            ? t('configInactive')
+            : result.unavailable
+              ? t('configUnavailable')
+              : (t('setupSavedStep') as string),
+        'success',
+      );
       next();
     } catch (err) {
       const message = (err as Error).message;
@@ -695,9 +718,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
   };
 
   const saveLlm = async () => {
-    const requiredFields: Array<[string, string]> = [
-      [llmForm.llm_model, t('llmModel') as string],
-    ];
+    const requiredFields: Array<[string, string]> = [[llmForm.llm_model, t('llmModel') as string]];
     if (!llmForm.llm_endpoint_provider || llmForm.llm_endpoint_provider === 'static') {
       requiredFields.push([llmForm.llm_base_url, t('llmBaseUrl') as string]);
       if (llmForm.llm_auth_type !== 'none') {
@@ -873,7 +894,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
   const renderPlatformCard = (id: PlatformId) => (
     <div class="rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-white/[0.02] overflow-hidden">
       {/* Card header */}
-      <div class="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-[var(--color-border-subtle)] bg-white/[0.015]">
+      <div class="flex items-center justify-between gap-3 page-inset py-3.5 border-b border-[var(--color-border-subtle)] bg-white/[0.015]">
         <h3 class="m-0 text-[0.9rem] font-semibold text-[var(--color-text-primary)]">
           {platformLabel(id)}
         </h3>
@@ -993,10 +1014,10 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
   );
 
   return (
-    <div class="min-h-screen bg-[radial-gradient(circle_at_top,rgba(232,54,45,0.12),transparent_36%),linear-gradient(180deg,#16161b_0%,#0e1014_100%)]">
-      <div class="max-w-4xl mx-auto px-4 py-8 sm:px-6 sm:py-10">
-        <div class="rounded-[var(--radius-lg)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-card)] overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.28)]">
-          <div class="px-6 py-6 border-b border-[var(--color-border-subtle)]">
+    <div class="setup-shell bg-[radial-gradient(circle_at_top,rgba(232,54,45,0.12),transparent_36%),linear-gradient(180deg,#16161b_0%,#0e1014_100%)]">
+      <div class="setup-container max-w-4xl mx-auto px-4 py-8 sm:px-6 sm:py-10">
+        <div class="setup-card rounded-[var(--radius-lg)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-card)] shadow-[0_24px_80px_rgba(0,0,0,0.28)]">
+          <div class="setup-head px-6 py-6 border-b border-[var(--color-border-subtle)]">
             <div class="flex items-start justify-between gap-4">
               <div>
                 <p class="m-0 text-[0.78rem] uppercase tracking-[0.18em] text-[var(--color-accent-soft)]">
@@ -1005,7 +1026,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                 <h1 class="m-0 mt-2 text-2xl font-semibold text-[var(--color-text-primary)]">
                   {t('setupTitle')}
                 </h1>
-                <p class="m-0 mt-2 text-[0.92rem] text-[var(--color-text-muted)] max-w-2xl">
+                <p class="setup-intro m-0 mt-2 text-[0.92rem] text-[var(--color-text-muted)] max-w-2xl">
                   {t('setupIntro')}
                 </p>
               </div>
@@ -1013,12 +1034,12 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                 <LanguageSwitcher />
               </div>
             </div>
-            <div class="grid gap-2 sm:grid-cols-4 mt-5">
+            <div class="setup-steps grid gap-2 sm:grid-cols-4 mt-5">
               <For each={steps()}>
                 {(item, index) => (
                   <div
                     class={[
-                      'rounded-[var(--radius-sm)] border px-3 py-3',
+                      'setup-step rounded-[var(--radius-sm)] border px-3 py-3',
                       index() === step()
                         ? 'border-[var(--color-border-accent)] bg-[var(--color-accent)]/10'
                         : index() < step()
@@ -1038,7 +1059,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
             </div>
           </div>
 
-          <div class="p-6 sm:p-8">
+          <div class="setup-body p-6 sm:p-8">
             <Show when={loading()}>
               <Banner kind="info" message={t('statusLoading') as string} />
             </Show>
@@ -1223,14 +1244,21 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
 
                 <Match when={step() === 3}>
                   <div class="space-y-4">
-                    <Banner kind="success" message={appStatus()?.runtime_ready ? t('setupRestartBanner') as string : t('configRestartRequired') as string} />
+                    <Banner
+                      kind="success"
+                      message={
+                        appStatus()?.runtime_ready
+                          ? (t('setupRestartBanner') as string)
+                          : (t('configRestartRequired') as string)
+                      }
+                    />
                   </div>
                 </Match>
               </Switch>
             </Show>
           </div>
 
-          <div class="px-6 py-5 border-t border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-3">
+          <div class="setup-actions px-6 py-5 border-t border-[var(--color-border-subtle)] flex flex-wrap items-center justify-between gap-3">
             <div>
               <Show when={step() > 0 && step() < 3}>
                 <Button variant="ghost" onClick={prev} disabled={saving()}>
@@ -1265,7 +1293,13 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                 </Button>
               </Show>
               <Show when={step() === 3}>
-                <Button variant="primary" onClick={() => { if (appStatus()?.runtime_ready) window.location.hash = '#webim'; else props.onRestartRequest('webim'); }}>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    if (appStatus()?.runtime_ready) window.location.hash = '#webim';
+                    else props.onRestartRequest('webim');
+                  }}
+                >
                   {appStatus()?.runtime_ready ? t('setupRestartNow') : t('sysInfoRestart')}
                 </Button>
               </Show>

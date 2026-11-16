@@ -1,5 +1,7 @@
-import { createEffect, onCleanup, Show, type JSX, type ParentComponent } from 'solid-js';
-import { Portal } from 'solid-js/web';
+import { Show, createUniqueId, type JSX, type ParentComponent } from 'solid-js';
+import { X } from 'lucide-solid';
+import { t } from '../../i18n';
+import { DialogFrame } from './DialogFrame';
 
 type ModalProps = {
   open: boolean;
@@ -8,71 +10,40 @@ type ModalProps = {
   subtitle?: JSX.Element;
   actions?: JSX.Element;
   widthClass?: string;
+  class?: string;
 };
 
 export const Modal: ParentComponent<ModalProps> = (props) => {
-  createEffect(() => {
-    if (props.open) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-  });
-  onCleanup(() => {
-    document.body.style.overflow = '';
-  });
-
+  const titleId = createUniqueId();
   return (
-    <Show when={props.open}>
-      <Portal>
-        <div
-          class="fixed inset-0 z-[1000] flex items-center justify-center p-6 bg-black/60 backdrop-blur-sm"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) props.onClose();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') props.onClose();
-          }}
-          tabindex={-1}
-          role="dialog"
-          aria-modal="true"
-        >
-          <div
-            class={[
-              'flex flex-col rounded-[var(--radius-lg)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-card)] shadow-[0_24px_60px_rgba(0,0,0,0.35)] overflow-hidden',
-              props.widthClass ?? 'w-full max-w-3xl max-h-[calc(100vh-3rem)]',
-            ].join(' ')}
-          >
-            <Show when={props.title || props.subtitle}>
-              <div class="flex items-start justify-between gap-4 p-5 pb-3 flex-wrap">
-                <div class="flex flex-col gap-1">
-                  <Show when={props.title}>
-                    <h2 class="text-base font-bold text-[var(--color-text-primary)] m-0">
-                      {props.title}
-                    </h2>
-                  </Show>
-                  <Show when={props.subtitle}>
-                    <div class="text-[0.8rem] text-[var(--color-text-muted)]">{props.subtitle}</div>
-                  </Show>
-                </div>
-                <button
-                  type="button"
-                  onClick={props.onClose}
-                  class="text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] text-[0.85rem] px-2 py-1 rounded-[var(--radius-sm)] hover:bg-white/5"
-                >
-                  ✕
-                </button>
-              </div>
-            </Show>
-            <div class="flex-1 overflow-auto">{props.children}</div>
-            <Show when={props.actions}>
-              <div class="flex flex-wrap gap-2 justify-end px-5 py-4 border-t border-[var(--color-border-subtle)]">
-                {props.actions}
-              </div>
-            </Show>
-          </div>
+    <DialogFrame
+      open={props.open}
+      onClose={props.onClose}
+      class={`app-modal ${props.widthClass ?? 'w-full max-w-3xl'} ${props.class ?? ''}`}
+      labelledBy={titleId}
+    >
+      <div class="modal-header">
+        <div class="min-w-0 flex-1">
+          <h2 id={titleId} class="m-0 text-base font-semibold">
+            {props.title ?? t('moreOptions')}
+          </h2>
+          <Show when={props.subtitle}>
+            <div class="modal-subtitle">{props.subtitle}</div>
+          </Show>
         </div>
-      </Portal>
-    </Show>
+        <button
+          type="button"
+          class="shell-icon"
+          aria-label={t('closeDialog')}
+          onClick={props.onClose}
+        >
+          <X size={19} />
+        </button>
+      </div>
+      <div class="modal-body">{props.children}</div>
+      <Show when={props.actions}>
+        <div class="modal-actions">{props.actions}</div>
+      </Show>
+    </DialogFrame>
   );
 };

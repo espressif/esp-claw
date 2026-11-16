@@ -37,19 +37,28 @@ Open in browser:
 or
 `http://<device-ip>/`
 
+Opening the device address without a page fragment defaults to Web Chat at `#webim`. Use `#status` for System Status or `#start` for the setup wizard.
+
 <Aside type="note">
   - If `.local` cannot be resolved, use the IP printed in serial logs, or check DHCP assignments in your router admin page.
   - Default port is **80**; if default port or mDNS domain is changed, use the updated port/domain.
 </Aside>
 
+## Phone and Desktop Layouts
+
+All pages share one header on phones: the left menu switches pages, and the right “More” menu provides languages, documentation, and project links. Content uses the available width. Editing settings reveals Save and Discard actions at the bottom, without scrolling to the end of the page.
+Pages follow the browser’s visible area so inputs and action buttons remain available when the keyboard opens. Desktop layouts retain side navigation and wider content.
+
 ## System Status
 
-The System Status page shows basic ESP-Claw status, including network information, IP address, Wi-Fi mode, SoftAP SSID, and SoftAP IP.
+The System Status page shows network information, IP address, Wi-Fi mode, and SoftAP status, plus internal RAM, PSRAM, the largest free block, and HTTP task stack headroom.
 
 ## Web Chat
 
 Web Chat lists saved Web and IM conversations on the device. Filter by source, switch conversations, and restore history. Chat histories are independent; the Agent’s profile and long-term memory remain shared.
 Select “New conversation” to start a Web conversation, created on the first send. Rename or delete it from its menu. Refreshing restores the selected conversation; drafts remain only in the current page.
+
+Phones show the current conversation at full width. The header’s “Conversations” button opens a full-page list; the back arrow or browser Back returns to the conversation, preserving its draft and reading position. The composer grows with its text. On phones, Enter adds a newline; use Send or Ctrl/⌘ + Enter to send. On desktops, Enter sends and Shift + Enter adds a newline. Enter during IME composition does not send.
 
 When continuing an IM conversation, the Agent uses its original context and sends answers to the IM destination shown beside the composer. Web displays saved messages. Web input itself is not additionally forwarded to IM.
 You can switch while the Agent works. Viewing an older conversation does not change the current IM conversation. Deletion clears Agent history on the device, not messages on the IM platform. Conversations with pending requests cannot be deleted.
@@ -166,6 +175,8 @@ The Memory Management page is for viewing long-term memory and managing “Soul�
 - **Long-term Memory** is a human-readable file generated from structured memory. Editing this file does not directly modify structured memory, so it is read-only for inspection.
 - **Soul**, **Identity**, and **User Info** are editable files used to store personalized information for the device and user.
 
+Use the shared “Save changes” or “Discard” actions at the bottom after editing. You can keep typing during a save; newer text remains marked as unsaved. Refreshing a modified file requires confirmation.
+
 After chatting with ESP-Claw, click “Refresh” or “Refresh All” to refresh memory files and view the latest memory content.
 
 <LinkCard href="@lang/reference-project/memory" title="Memory Reference" description="Learn details about long-term memory, Soul, Identity, and User Info" />
@@ -191,6 +202,8 @@ For ESP-Claw runtime filesystem structure, see [Filesystem layout](@lang/referen
 
 By default, File Management is read-only. Write actions are enabled only after turning on “Admin Mode” (Dev Mode).
 After enabling “Admin Mode”, you can manually add Skills, edit automation rules, modify Lua scripts, and more.
+
+On phones, the file list uses vertical rows to avoid cramped table columns. The text editor follows the visible area and keeps the editor, Refresh, and Save available when the keyboard opens.
 
 <Aside type="danger" title="Warning">
   After enabling “Admin Mode”, operate carefully. Deleting important files or invalid JSON may cause system failures, even reboot loops.

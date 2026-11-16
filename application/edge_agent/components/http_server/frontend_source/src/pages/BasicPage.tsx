@@ -72,7 +72,7 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
     <TabShell>
       <PageHeader title={t('navBasic') as string} description={t('configAutoApply') as string} />
       <Show when={tab.error()}>
-        <div class="px-5 pt-4">
+        <div class="page-inset pt-4">
           <Banner kind="error" message={tab.error() ?? undefined} />
         </div>
       </Show>
@@ -140,8 +140,14 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
         onDiscard={tab.discard}
         note={t('configAutoApply') as string}
       />
-      <ConfigApplyStatus groups={["wifi", "time"]} />
-    <Show when={tab.error()}><div class="px-5 pb-4"><Button variant="secondary" onClick={() => void tab.reload()}>{t('configReloadDraft')}</Button></div></Show>
+      <ConfigApplyStatus groups={['wifi', 'time']} />
+      <Show when={tab.error()}>
+        <div class="page-inset pb-4">
+          <Button variant="secondary" onClick={() => void tab.reload()}>
+            {t('configReloadDraft')}
+          </Button>
+        </div>
+      </Show>
     </TabShell>
   );
 };

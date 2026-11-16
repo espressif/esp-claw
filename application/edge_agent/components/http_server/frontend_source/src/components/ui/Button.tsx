@@ -10,7 +10,7 @@ type ButtonProps = JSX.ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 const baseClasses =
-  'inline-flex items-center justify-center gap-1.5 font-medium font-sans whitespace-nowrap rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed disabled:opacity-50';
+  'ui-button inline-flex items-center justify-center gap-1.5 font-medium font-sans whitespace-nowrap rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed disabled:opacity-50';
 
 const variantClasses: Record<Variant, string> = {
   primary:
