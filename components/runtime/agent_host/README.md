@@ -63,3 +63,8 @@ consumption. Control/close commands retain their independent reliable path.
 These bounds cover queued input text, not all Agent memory or output events.
 Stop retains callbacks until receipts terminate and streams drain; actor removal
 closes and drains pending acknowledgements even if a cloned control still lives.
+
+For `OUTPUT_END`, an event callback may return `ESP_ERR_NOT_FINISHED` only
+before accepting the output. The host retains the existing bounded text and
+route, pauses reads for that Session, and retries while other Sessions progress.
+Accepted output and uncertain backend effects are never automatically replayed.

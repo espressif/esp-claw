@@ -38,4 +38,3 @@ void app_event_router_on_result(const claw_event_t *event, const claw_event_rout
     if (err != ESP_OK)
         ESP_LOGW(TAG, "Cannot save delivery status: %s", esp_err_to_name(err));
 }
-

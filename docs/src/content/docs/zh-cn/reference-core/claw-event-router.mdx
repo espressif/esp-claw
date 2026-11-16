@@ -5,7 +5,7 @@ description: 有界事件调度、原生动作和版本化规则。
 
 import LinkToSource from '@/components/LinkToSource.astro';
 
-`claw_event_router` 默认持有有界队列和四个执行槽。同一可信 Session 的事件保序，其他 Session 可在动作等待时继续推进；无 Session 时使用宿主 channel/chat，无法确定目标的触发共用串行通道。设置 `max_active_events=1` 可恢复全局串行。
+`claw_event_router` 默认持有有界队列和四个执行槽。同一可信 Session 的事件保序；无 Session 时依次使用宿主 channel/chat、显式 principal/lane 和串行回退域。原生动作另外按实际目标 Session 或 channel/chat 取得 FIFO 租约。`max_active_events=1` 限制为一个活动动作；未接纳的原生重试可让出槽给其他 key。
 
 ## 模块边界
 
@@ -23,7 +23,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 `stop(handle, wait_ms)` 是终态操作：拒绝新事件、取消活动任务，并在一个等待预算内排空队列。超时保留存活对象。`delete(handle)` 前须停止外部调用，并先销毁借用 router 的 Lua jobs／模块。
 
-结果回调在 router 锁外借用原始事件和聚合结果，可发布事件、查询或编辑规则，但不能停止或删除自身 router。Lua 动作成功表示脚本已完成；模块回执可能仅表示下游工作已接受。
+结果回调在独立结果线程、router 锁外借用原始事件、聚合结果和可信上下文，可发布事件、查询或编辑规则，但不能停止或删除自身 router。回调中的写盘不阻塞协调线程；事件额度保留至回调返回，停止会排空两个线程。应用副作用只接受校验后的原生根事件。
 
 ## 规则与持久化
 
@@ -43,13 +43,17 @@ JSON 读取返回完整的自有分配，由 `free_buffer` 释放，替代旧固
 | 规则文档 | 128 KiB／256 KiB |
 | 排队事件（不含活动事件） | 16／64 |
 | 活动事件 | 4／16 |
-| 事件副本字节（复制中＋排队＋活动） | 256 KiB／16 MiB |
+| 事件副本字节（复制中＋排队＋活动＋结果回调） | 256 KiB／16 MiB |
 | 保留规则快照／字节 | 4／32；4 MiB／32 MiB |
 | 脚本／原生动作超时 | 5 秒／30 秒；同时受事件总期限限制 |
 | 含排队时间的事件期限 | 10 秒／120 秒 |
 | 渲染后的输入 | 64 KiB |
-| 原生 emit 链 | 8 跳；继承原期限 |
+| 原生 emit 与 Lua 转发链 | 共用 8 跳；继承原期限 |
 
 CPU 循环通过 Lua hook 响应取消；原生模块须配合取消和期限。停止不会强制删除任务，也不会重放结果不确定的动作。
 
 原生动作按实际回调时刻判断自身期限，超时后返回成功仍记为超时；资源保留至真实完成。若配置 `fail_open` 且事件总期限未到，才继续后续动作。Agent 接纳等待也适用于回调内新提交的输入；未收到回执前不会继续消费该 Session 的流事件。
+
+取消或过期的排队事件无需等待活动槽或同 key 动作即可回收。`get_event_result`／Lua `router.result(id)` 按事件 ID 查询终态；默认保留 32 条内存回执（最多 128 条），`pending` 表示尚未结束，`not_found` 表示未知、越权或已淘汰。近期重复 ID 会被拒绝；重启清空回执。Agent 输出只有在未被接纳时才保留并重试，不自动重放已接纳动作。
+
+尚未接纳的原生重试保留规则快照、目标 FIFO 票据、宿主 lane 和原期限，并让出执行槽。`stats().parked` 单独报告这些执行，预留状态仍计入信封额度。Router 使用 Gateway 非排队接纳接口，慢平台不会用待发送请求占满活动槽。

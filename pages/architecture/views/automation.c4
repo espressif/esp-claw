@@ -24,13 +24,13 @@ views {
 
   dynamic view automation_sources {
     title '展开 · 事件从哪里来'
-    description '定时、启动和显式发布都是事件来源。时间同步只校准调度时钟。Lua 发布继承宿主身份与期限，但新事件从 hops = 0 开始；只有 Router 原生 emit_event 递增父事件的 hops。'
+    description '定时、启动和显式发布都是事件来源。时间同步校准调度时钟，可信终态回执更新动作成功状态。Lua 发布与原生 emit_event 共享宿主因果深度和原始期限。'
     order 5
 
     esp.lua_modules.system.time_sync -> esp.lua_modules.scheduler.service '校准时钟'
     esp.lua_modules.scheduler.service -> esp.lua_modules.router.service '到期事件'
     esp.triggers.startup -> esp.lua_modules.router.service 'startup'
-    esp.triggers.published -> esp.lua_modules.router.service '显式发布：hops = 0'
+    esp.triggers.published -> esp.lua_modules.router.service '显式发布：继承可信因果深度'
 
     include esp.lua_modules.system.time_sync with { title '时间同步'; description ''; technology '' }
     include esp.lua_modules.scheduler.service with { title 'Scheduler'; description 'once / interval / cron'; technology '' }

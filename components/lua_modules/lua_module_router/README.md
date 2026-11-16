@@ -19,13 +19,18 @@ return router.list()
 - `remove(id)` deletes a definition. `reload()` loads DATA rules and never repairs
   malformed/legacy rules from recovery defaults.
 - `cancel(event_id)` requests cancellation of queued or active work.
-- `purge(event_type?, source?)` cancels matching queued events; returns
-  `{status="cancel_requested", cancelled=N}`. It does not cancel active work.
+- `purge(event_type?, source?)` cancels matching queued or parked events; returns
+  `{status="cancel_requested", cancelled=N}`. It does not cancel accepted active work.
+- `result(event_id)` returns the terminal receipt for that ID; `pending` means
+  admitted but unfinished, `not_found` means unknown, foreign or evicted. The
+  host retains 32 receipts by default (maximum 128), including `event_id`;
+  receipts are in RAM and reset on reboot. Recent duplicate IDs are rejected.
 - `last_result()` returns the latest processed event's route, counters, error,
   first rule ID, acknowledgement, executed `revision` and decimal `handled_at_ms`.
 
 Mutations return `{status="saved"|"removed"|"cancel_requested"}`. Operational
-errors return `nil, {code, message}`; argument type errors raise. Queued cancellation releases its slot when the worker drains it. Cancellation is
+errors return `nil, {code, message}`; argument type errors raise. Queued cancellation and expiry release their envelope independently of active
+keys and slots; even a stuck same-key action cannot prevent queue cleanup. Cancellation is
 cooperative and does not undo accepted external operations. Model/MCP jobs can
 cancel only events with the same source, principal and parent-session context.
 Rule editing is a device automation control-plane operation; it is not a sandbox
@@ -79,13 +84,18 @@ type; embedded placeholders require scalar values. Missing references fail.
 are decimal strings. Rendered inputs are limited to 64 KiB. There is no `last`
 output or capability dispatch; put dependent operations in the same Lua script.
 In-flight events retain their rule snapshot while CRUD/file I/O remains available.
-One coordinator advances a resumable execution state machine. Lua completion
+One coordinator advances a resumable execution state machine. A separate result
+worker invokes `on_result` with the original immutable host context; slow callback
+I/O cannot block coordination. Callback envelopes remain charged to admission,
+so result backlogs apply bounded backpressure and stop drains both workers. Lua completion
 updates the execution's reserved result slot and wakes the coordinator; there is
 no per-action waiting task or semaphore. Four slots advance distinct trusted keys
-by default (maximum 16); `max_active_events=1` restores global serialization. Keys
-use host Session first, then host channel/chat, then a common unkeyed fallback.
-Event source/session/chat fields cannot change scheduling authority. Same-key
-events, rules and actions remain ordered; callbacks may arrive before begin returns. Idle
+by default (maximum 16); `max_active_events=1` allows one active action; an unaccepted native retry may
+yield the slot to another key. Keys
+use host Session first, then host channel/chat, then an optional host-supplied principal/lane pair, then a common unkeyed fallback.
+Event source/session/chat fields cannot change scheduling authority. Native actions also acquire FIFO leases for their actual target Session or
+channel/chat; different host lanes cannot overlap on that resource. Leases last
+through real completion. Same-key events, rules and actions remain ordered; callbacks may arrive before begin returns. Idle
 coordination sleeps until publication, completion, cancellation or the next action/event
 deadline. Cancellation retains an active job until its real completion.
 Save failure retains the previous definition; interrupted FAT replacement recovers
@@ -112,9 +122,25 @@ by the document limit and serialized by the edits lock. Rule writes run in the
 calling management task, not the event worker. Stop also drains admitted file
 transactions; timeout retains their owner until the real caller exits.
 
-Fresh SYSTEM recovery rules use `im_send` and `agent_input`; existing DATA rules
+Fresh SYSTEM recovery rules submit ordinary input without a preceding working
+notification. They use `im_send` and `agent_input`; existing DATA rules
 and compatibility scripts are preserved. `tools/router_native_migration.py`
 creates a separately validated candidate and original backup from exported rules
 and the actual exported SYSTEM scripts. Explicit script timeouts and custom
 forwarders are not converted. Review and apply using `snapshot()` / `replace()`;
 restore the original through the same API if needed. No migration runs at boot.
+
+Native emits and Lua relays share the eight-hop causal limit and original
+deadline; Router-created jobs inherit the next hop as trusted host metadata.
+Web IM and platform IM input both pass through these rules. Scheduler action
+results are reported through the authenticated result bridge; input acceptance
+does not imply Agent turn completion or remote message delivery.
+The migration tool option `--remove-working-reply` disables only the unchanged
+built-in pre-input working reply in a separately reviewed candidate.
+
+A native action returning `ESP_ERR_NOT_FINISHED` retains its snapshot, target
+FIFO ticket, host lane and original deadline in pre-reserved parked state, then
+yields its execution slot. `stats().parked` counts these admitted executions
+separately from queued and active slots; their state remains charged to the
+envelope budget. Earlier actions are not replayed. Router IM actions use the
+Gateway try-admission API so a busy platform does not fill Router active slots.

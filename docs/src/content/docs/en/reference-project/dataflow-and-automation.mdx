@@ -9,7 +9,7 @@ import RouterRulesSchema from '@/assets/router_rules.schema.json?raw';
 
 ## Event flow
 
-Native IM ingress resolves a numeric session and pending request through the IM session service. The application publishes an owned event and a separate trusted context. The router runs matching rules in order; each `run_script` action starts a bounded Lua job with that context.
+Native IM ingress resolves a numeric Session and pending request through IM sessions; Web IM preserves the explicitly selected Session. Both publish to Router with shared rules, quotas and input interrupt/response semantics. The application supplies an owned envelope and separate trusted context, inherited by each bounded `run_script` job.
 
 The native Agent service consumes Rust Session streams, preserves each accepted input’s reply route and publishes complete output as `source="agent", event_type="out_message"`. It does not send partial token fragments. The native `im_send` action submits to the IM Gateway; backend acceptance does not imply remote read/delivery.
 
@@ -21,13 +21,13 @@ The native Agent service consumes Rust Session streams, preserves each accepted 
 | `im_session_command.lua` | Compose `im.session.command` and `im.send_message` in one job |
 | `im_send.lua` | Pass typed arguments to `im.send_message` |
 
-Recovery rules first consume `/session` commands, optionally send a working reply, route ordinary messages to Agent, acknowledge attachments and send Agent outputs. No hidden C fallback runs after unmatched rules. New events can be added by editing rules and writing independent Lua scripts.
+Recovery rules consume `/session` commands, route ordinary messages to Agent, acknowledge attachments and send Agent outputs. No working notification precedes Agent input by default. No hidden C fallback follows unmatched rules; extend handling through rules and independent Lua scripts.
 
-Fresh recovery rules use native actions for working replies, Agent input and final output: ordinary text round trips create zero forwarding Lua jobs instead of three. `/session` remains a Lua job; old forwarding scripts remain available. Existing DATA rules are never overwritten automatically.
+Fresh recovery rules use native actions for Agent input and final output, creating no forwarding Lua jobs for ordinary text round trips. `/session` remains a Lua job; old forwarding scripts remain available. Existing DATA rules are never overwritten automatically.
 
 Source: <LinkToSource relativePath="application/edge_agent/fatfs_image/system/.recovery/router_rules/router_rules.json" />
 
-To migrate an export, run `python3 tools/router_native_migration.py <exported-rules.json> --system-root <exported-SYSTEM> --output <new-review-directory>`. It validates both documents with the firmware parser, checks the actual forwarding scripts and creates a candidate plus an unchanged original for rollback. Custom scripts and explicit script timeouts remain manual. Review the candidate and apply it with `router.replace(candidate, snapshot.revision)`; keep the original for rollback.
+To migrate an export, run `python3 tools/router_native_migration.py <exported-rules.json> --system-root <exported-SYSTEM> --output <new-review-directory>`. It validates and produces a candidate plus unchanged original; `--remove-working-reply` disables only the unmodified built-in working notification in the candidate. Custom scripts and explicit timeouts remain manual. Review and apply using `router.replace(candidate, snapshot.revision)`; keep the original for rollback.
 
 ## Rule definitions
 
@@ -76,13 +76,13 @@ return receipt -- {status="accepted", event_id=...}
 
 Event fields do not grant execution authority. Lua publishers keep their host identity, reply target and deadline. Accepted publication survives normal caller completion and is not retracted automatically by caller cancellation. Use `router.cancel(id)` or `router.purge(type?, source?)`; model/MCP callers can cancel only their scoped events. Cancellation cannot undo earlier IM sends or accepted Agent inputs.
 
-Defaults: 16 queued events, 5 s per script, 10 s per event including queueing, 64 KiB rendered action input. Exhaustion/timeout fails explicitly; no blind retry or replay. Native emit chains have eight hops; Lua relays retain the original deadline. [Event Router](@lang/reference-core/claw-event-router) lists all bounds.
+Defaults: 16 queued events, 5 s per script, 10 s per event including queueing, 64 KiB rendered input. Cancelled/expired queue entries retire independently. Native emits and Lua relays share eight hops and the original deadline. `router.result(receipt.event_id)` queries bounded terminal receipts; unfinished returns `pending`, unknown/foreign/evicted returns `not_found`. [Event Router](@lang/reference-core/claw-event-router) lists all bounds.
 
 ## Agent stages and schedules
 
 The Agent bridge emits `agent_stage` for completed tool calls and `agent_event` for lifecycle/usage events. Add explicit Lua rules to react to them. Completed assistant/error/input-request text is sent through `out_message`; partial tokens remain internal.
 
-`require("scheduler")` manages native schedules. Its accepted trigger becomes an event with `source="scheduler"`; match its `event_type`/`event_key` and run a Lua script. A scheduler receipt means queue admission, not that the script or Agent has completed.
+`require("scheduler")` manages native schedules publishing `source="scheduler"` events. Trigger receipts mean admission; firmware state stays `running` until Router actions finish, then updates counts, success time or error. `agent_input` completion means actor acceptance; `im_send` completion means backend return. An uncertain in-flight operation becomes an error after restart without automatic replay.
 
 ## Console and schema
 

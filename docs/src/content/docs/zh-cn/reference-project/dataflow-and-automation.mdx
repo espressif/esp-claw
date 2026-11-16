@@ -9,7 +9,7 @@ import RouterRulesSchema from '@/assets/router_rules.schema.json?raw';
 
 ## 事件流程
 
-原生 IM 入口通过 IM session 服务确定数字会话和待响应请求。应用发布自有事件与独立可信上下文；router 顺序执行匹配规则，每个 `run_script` 动作携带该上下文启动有界 Lua job。
+原生 IM 入口通过 IM session 服务确定数字会话和待响应请求，Web IM 保留显式选择的会话；两者都发布到 Router，使用相同的规则、限额和输入打断／响应语义。应用发布自有事件与独立可信上下文，每个 `run_script` 动作携带该上下文启动有界 Lua job。
 
 原生 Agent 服务消费 Rust Session 事件流，保留每次已接受输入的回复路由，并将完整输出发布为 `source="agent", event_type="out_message"`。不发送部分 token 片段。原生 `im_send` 动作提交到 IM Gateway；后端接受不代表远端已读或已送达。
 
@@ -21,13 +21,13 @@ import RouterRulesSchema from '@/assets/router_rules.schema.json?raw';
 | `im_session_command.lua` | 在一个 job 内组合 `im.session.command` 和 `im.send_message` |
 | `im_send.lua` | 将类型化参数传给 `im.send_message` |
 
-恢复规则先消费 `/session` 命令，再按规则发送工作中回复、将普通消息交给 Agent、确认附件并发送 Agent 输出。未匹配规则后不会运行隐藏 C 兜底。新增事件处理通过编辑规则和独立 Lua 脚本实现。
+恢复规则消费 `/session` 命令，将普通消息交给 Agent、确认附件并发送 Agent 输出。默认不在 Agent 输入前发送工作中提示。未匹配规则后不会运行隐藏 C 兜底；扩展处理使用规则和独立 Lua 脚本。
 
-新的恢复规则对工作中回复、Agent 输入和最终输出使用原生动作：普通文本往返的转发 Lua job 从三个降为零。`/session` 仍使用 Lua job，旧转发脚本继续保留；不会自动覆盖已有 DATA 规则。
+新的恢复规则对 Agent 输入和最终输出使用原生动作，普通文本往返不创建转发 Lua job。`/session` 仍使用 Lua job，旧转发脚本继续保留；不会自动覆盖已有 DATA 规则。
 
 Source: <LinkToSource relativePath="application/edge_agent/fatfs_image/system/.recovery/router_rules/router_rules.json" />
 
-迁移导出数据时运行 `python3 tools/router_native_migration.py <导出的规则.json> --system-root <导出的SYSTEM> --output <新的审阅目录>`。工具用固件解析器验证前后文档、核对实际转发脚本，生成候选与用于回滚的原文，不修改源文件。自定义脚本和显式脚本超时仍需手工处理。审阅后通过 `router.replace(candidate, snapshot.revision)` 应用，保留原文用于回滚。
+迁移导出数据时运行 `python3 tools/router_native_migration.py <导出的规则.json> --system-root <导出的SYSTEM> --output <新的审阅目录>`。工具验证并生成候选与原文，不修改源文件；`--remove-working-reply` 仅在候选中禁用未定制的内置工作提示。自定义脚本和显式超时需手工处理。审阅后通过 `router.replace(candidate, snapshot.revision)` 应用，保留原文用于回滚。
 
 ## 规则定义
 
@@ -76,13 +76,13 @@ return receipt -- {status="accepted", event_id=...}
 
 事件字段不会授予执行权限。Lua 发布保留宿主身份、回复目标和期限。已接受的发布在调用者正常结束后继续存在，也不会因调用者取消而自动撤回。可用 `router.cancel(id)` 或 `router.purge(type?, source?)`；模型／MCP 只能取消自己作用域内的事件。取消不能撤销此前 IM 发送或已接受的 Agent 输入。
 
-默认值：16 个排队事件，每脚本 5 秒，每事件含排队 10 秒，渲染后动作输入 64 KiB。资源耗尽／超时明确失败，不盲目重试或重放。原生 emit 链最多 8 跳；Lua 转发保留原期限。[Event Router](@lang/reference-core/claw-event-router)列出完整限额。
+默认值：16 个排队事件，每脚本 5 秒，每事件含排队 10 秒，渲染后输入 64 KiB。取消／过期队列项独立回收。原生 emit 与 Lua 转发共用八跳及原始期限。`router.result(receipt.event_id)` 查询有界终态回执；未结束返回 `pending`，未知、越权或淘汰返回 `not_found`。[Event Router](@lang/reference-core/claw-event-router)列出完整限额。
 
 ## Agent 阶段与定时调度
 
 Agent 桥为已完成工具调用发布 `agent_stage`，为生命周期／usage 发布 `agent_event`。可添加显式 Lua 规则处理它们。完整助手输出、错误和输入请求文本通过 `out_message` 发送，部分 token 保留在内部。
 
-`require("scheduler")` 管理原生计划。被接受的触发转成 `source="scheduler"` 事件；匹配其 `event_type`／`event_key` 并执行 Lua 脚本。调度回执表示队列接入，不代表脚本或 Agent 已完成。
+`require("scheduler")` 管理原生计划，触发发布 `source="scheduler"` 事件。触发回执表示入队；固件保持 `running`，直到 Router 动作完成后才更新次数、成功时间或错误。`agent_input` 完成仅表示 actor 接纳；`im_send` 完成表示后端返回。重启后的不确定运行记为错误，不自动重放。
 
 ## Console 与 schema
 

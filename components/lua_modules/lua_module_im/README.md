@@ -81,9 +81,21 @@ doubles. No device credentials or real messages are used.
 
 The native Gateway also provides `claw_im_gateway_send_message_async`: it copies
 text/options, queues the request and completes exactly once after the backend
-returns. The single internal sender starts lazily; the Router needs no Lua job or
-forwarding worker. The default quota is 16 outstanding sends / 256 KiB, shared
+returns. The bounded internal worker pool starts lazily; the Router needs no Lua job or
+forwarding worker. A bounded Gateway worker pool (default four, capped by
+platform capacity) skips occupied platforms while preserving platform FIFO
+order. One slow backend does not occupy the other workers. The default quota is 16 outstanding sends / 256 KiB, shared
 with synchronous text/media APIs. Queue and active SDK calls retain backend leases
 and quota through completion. Rejection transfers no callback ownership. Stop
 cancels queued work and waits for a real SDK return; timeout never frees its owner.
 The synchronous Lua API remains synchronous and does not enter this queue.
+
+Web IM Catalog submissions publish typed `message` events through the same
+Router ingress as platform IM; there is no direct Agent submission fallback.
+Rules, admission errors and interrupt/input-request semantics therefore apply
+to both paths. Catalog input records describe submission attempts; HTTP
+acceptance still means queued, not completed routing.
+
+Native coordinators may use `claw_im_gateway_try_send_message_async`; a busy
+platform returns `ESP_ERR_NOT_FINISHED` without accepting a request or callback.
+This lets Router park unaccepted work and keep other targets progressing.

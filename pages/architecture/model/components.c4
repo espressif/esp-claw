@@ -110,8 +110,8 @@ model {
           metadata { source 'components/app_shell/app_claw/app_agent_service.c' }
         }
         automation_bridge = adapter 'Automation bridge' {
-          description '连接调度发布、时间同步及 Router 结果回调；Agent 出站结果在 Router 协调线程同步保存 Catalog 并通知，写盘会阻塞其他 key。'
-          metadata { source 'components/app_shell/app_claw/app_claw.c' }
+          description '连接调度发布、时间同步及可信结果回调；独立结果线程保存 Agent Catalog 并回填 Scheduler 动作结果，不阻塞协调循环。'
+          metadata { source 'components/app_shell/app_claw/app_claw.c; components/app_shell/app_claw/app_event_result.c' }
         }
         ui_bridge = adapter 'Launcher / tasks bridge' {
           description 'Launcher 选择转为 Lua job；任务查询、停止和刷新通过应用回调连接'
@@ -146,7 +146,7 @@ model {
           metadata { source 'components/lua_modules/lua_module_im/src/lua_module_im.c' }
         }
         gateway = native_service 'IM Gateway' {
-          description '按 channel + chat_id 发送；一个内置异步 worker，和同步调用共享默认 16 请求 / 256 KiB 额度。SDK 返回且完成回调结束后释放请求，再归还额度和后端 lease。'
+          description '按 channel + chat_id 发送；默认四个异步 worker，平台内保序、跨平台推进，和同步调用共享默认 16 请求 / 256 KiB 额度。SDK 返回且完成回调结束后释放请求，再归还额度和后端 lease。'
           metadata { source 'components/lua_modules/lua_module_im/src/claw_im_gateway.c' }
         }
         local = native_service 'Local / Web backend' {
@@ -158,18 +158,18 @@ model {
           metadata { source 'components/lua_modules/lua_module_im/src/claw_im_session.c' }
         }
         catalog = native_service 'IM Catalog' {
-          description 'Web IM 目录、展示元数据和通知；通过 agent_host 提交，历史通过 C ABI 读取。note / set_delivery 在调用任务中同步保存 DATA 文件。'
+          description 'Web IM 目录、展示元数据和通知；通过应用入口发布 Router 消息，历史通过 C ABI 读取。note / set_delivery 在调用任务中同步保存 DATA 文件。'
           metadata { source 'components/lua_modules/lua_module_im/src/claw_im_catalog.c' }
         }
       }
       router = lua_module 'lua_module_router' {
         metadata { source 'components/lua_modules/lua_module_router/' }
         api = lua_api 'router API' {
-          description 'snapshot / replace 管理版本规则；stats / last_result 查询，cancel / purge 设置取消标志。绑定借用长期 Router 句柄。'
+          description 'snapshot / replace 管理版本规则；stats / last_result / result(id) 查询，cancel / purge 设置取消标志。绑定借用长期 Router 句柄。'
           metadata { source 'components/lua_modules/lua_module_router/src/lua_module_router.c' }
         }
         service = native_service 'Event Router' {
-          description '一个对象、一个协调线程；默认 16 个排队事件、4 个活动槽和 256 KiB 消息额度。可信 Session / channel+chat / 无 key 回退域保序，跨 key 推进；完成回填原槽。规则在执行开始时取得快照，取消后仍等真实完成再回收。'
+          description '一个对象、协调和结果两个线程；默认 16 个排队事件、4 个活动槽、256 KiB 信封额度和 32 条内存回执。可信宿主 lane 保序，原生动作按实际目标取得 FIFO 租约。取消／过期队列独立回收；已接纳操作等真实完成。'
           metadata { source 'components/lua_modules/lua_module_router/src/claw_event_router.c; components/lua_modules/lua_module_router/src/router_execution.c; components/lua_modules/lua_module_router/src/router_rules.c; components/lua_modules/lua_module_router/src/router_compiled.c' }
         }
       }

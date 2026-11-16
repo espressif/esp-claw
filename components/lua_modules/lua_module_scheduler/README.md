@@ -5,9 +5,10 @@
 - `list()` returns an array of entries and runtime state; `get(id)` returns one entry.
 - `add(item)` / `update(item)` accept a complete table, with required `id` and `kind` (`once`, `interval`, or `cron`). Updates replace the definition. `enabled` defaults to true.
 - `remove(id)`, `enable(id, boolean)`, `pause(id)`, `resume(id)`, and `reload()` persist changes. They return `{id?, status = "saved" | "removed"}`.
-- `trigger(id)` returns `{id, status = "accepted"}` when the event publisher accepts the event. It does not wait for a routed script or Agent response. A manually triggered paused schedule stays paused.
+- `trigger(id)` returns `{id, status = "accepted"}` when the event publisher accepts the event. It does not wait for a routed script or Agent response. In the firmware, state remains `running` until Router actions finish; inspect
+  `get(id)` for their result. A manually triggered paused schedule stays paused.
 
-All methods return `nil, {code, message}` on service, validation, capacity, or storage errors. Invalid Lua argument types raise an error. An entry being published cannot be changed; reload also returns `busy` while a publication is in progress. Never retry a whole script automatically after a result delivery error.
+All methods return `nil, {code, message}` on service, validation, capacity, or storage errors. Invalid Lua argument types raise an error. An entry being published or awaiting a completion receipt cannot be changed; reload also returns `busy` while either is in progress. Never retry a whole script automatically after a result delivery error.
 
 Schedule fields:
 
@@ -26,9 +27,9 @@ Schedule fields:
 
 Millisecond fields in returned state and events are **decimal strings** to preserve exact values on 32-bit Lua. Lists and payloads are never silently truncated. The service supports up to 128 entries (host default: 32), and bounded 256 KiB persistence documents. It does not use Lua's log buffer as a data channel.
 
-Missed ticks are counted and skipped; restart does not replay past ticks. `run_count` and `last_success_ms` track accepted events, not completed business operations. A failed or uncertain publication becomes `error` and is not automatically retried. `resume`, an update, or a manual trigger is an explicit new attempt.
+Missed ticks are counted and skipped; restart does not replay past ticks. `run_count` and `last_success_ms` track completed routing actions in the firmware (`await_completion=true`). An `agent_input` action completes at actor acceptance, not when its turn finishes; an `im_send` action completes when its backend returns, not at remote delivery. Other hosts may explicitly retain publication-only accounting. A failed or uncertain publication becomes `error` and is not automatically retried. `resume`, an update, or a manual trigger is an explicit new attempt.
 
-Definitions are persisted with synchronized temporary files and a recoverable FAT rename sequence. Runtime checkpoints use the `scheduler` NVS namespace. Definition success remains success if the subsequent runtime checkpoint fails; the failure is logged. Power loss can still lose the latest accepted-event count: this API does not promise exactly-once delivery. Initial absolute schedules wait for the native time service to report a valid clock.
+Definitions are persisted with synchronized temporary files and a recoverable FAT rename sequence. Runtime checkpoints use the `scheduler` NVS namespace. Definition success remains success if the subsequent runtime checkpoint fails; the failure is logged. The firmware checkpoints `running` before publishing; an uncertain in-flight operation becomes `error` after restart and is not replayed. Power loss can still lose the latest completion count: this API does not promise exactly-once delivery. Initial absolute schedules wait for the native time service to report a valid clock.
 
 ```lua
 local scheduler = require("scheduler")

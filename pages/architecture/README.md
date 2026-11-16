@@ -26,7 +26,7 @@ corepack pnpm dev
 | `router_concurrency` | 同 key 保序、跨 key 推进及执行限制 |
 | `router_cancellation` / `lifecycle` | 局部取消与整个应用关停的不同顺序 |
 | `router_rule_update` | 调用方同步规则事务与 revision |
-| `router_delivery` | 协调线程上的结果回调、Catalog 同步写盘 |
+| `router_delivery` | 独立结果线程、可信回调与 Catalog 写盘 |
 | `web_im` / `web_im_details` / `web_im_output` | Web IM 提交、Catalog 通知和 web 后端通知 |
 | `automation_sources` | Scheduler、启动与显式事件发布 |
 | `storage` / `ownership` | 存储位置与源码职责 |
@@ -35,11 +35,11 @@ corepack pnpm dev
 ## 实现边界
 
 - `agent_host` 在每次 `OUTPUT_END` 交付此前聚合的文本，保留原 turn 的回复目标；一次 turn 可包含多次输出。应用桥仍构造 `claw_event_t` 和 payload JSON，公开 Router 发布接口复制借用的事件与可信上下文。
-- Router 默认规则使用原生 `agent_input`、`im_send`，只对真正需要脚本的动作创建 Lua Job。普通文本示例的“处理中”、Agent 输入和一次输出省去了三个转发 Job；Agent 自己的 Lua 工具和 `/session` 脚本仍保留。
-- `event_publisher.publish()` 继承宿主身份和期限，但公共发布入口从 `hops = 0` 开始；只有 Router 原生 `emit_event` 继承并递增父事件的 hops。Lua 重发的链路不能套用同一跳数限制。
+- Router 默认规则使用原生 `agent_input`、`im_send`，只对真正需要脚本的动作创建 Lua Job。默认不发送前置“处理中”提示，普通输入和输出不创建转发 Job；Agent 自己的 Lua 工具和 `/session` 脚本仍保留。
+- `event_publisher.publish()` 与原生 `emit_event` 共用可信因果深度及原始期限；Router 创建的 Lua Job 继承下一跳，循环发布不能重置八跳限制。
 - Router 在 DATA 主文件和备份缺失时读取 SYSTEM 恢复种子并持久化；Scheduler 定义缺失时只把 SYSTEM 种子加载到内存，管理修改时才保存定义。运行检查点位于 NVS。
-- 默认 Agent 出站结果回调在 Router 协调线程同步更新 Catalog，包含序列化、`fsync` 与文件替换，返回前会阻塞其他 key。持久会话入站的 Catalog `note` 也会同步写盘；规则事务移出协调循环不代表消息路径没有 I/O。
-- Web IM 输入经 HTTP / Catalog 直接提交 Agent。Catalog change 和 Gateway 的 web 后端 outbound 都能触发 `sessions.changed`；通知后浏览器读取 Session 历史。`OUTPUT_END` 在应用事件桥中先发布 Router 事件，不直接通知 Catalog。
+- 默认结果回调在独立结果线程校验原生来源、Session、request 与根事件身份后更新 Catalog 或回填 Scheduler。写盘不阻塞协调线程；回调信封仍计入额度。持久会话入站的 Catalog `note` 仍在入口同步写盘。
+- Web IM 输入经 HTTP / Catalog 与平台 IM 共用应用 Router 入口，保留所选 Session 并关联待响应请求。Catalog change 和 Gateway 的 web 后端 outbound 都能触发 `sessions.changed`；通知后浏览器读取 Session 历史。`OUTPUT_END` 在应用事件桥中先发布 Router 事件，不直接通知 Catalog。
 - 局部 Router stop 可以在后端仍在执行时设置取消标志并等待真实完成。应用关停则先停止并排空 Gateway 入站、发送与回调，成功后才停止 Router；任何阶段超时都会保留对象及依赖。
 
 ## EventRouter 六阶段交付记录
@@ -56,3 +56,15 @@ corepack pnpm dev
 代码依据包括 [Router 状态机](../../components/lua_modules/lua_module_router/src/router_execution.c)、[Agent host](../../components/runtime/agent_host/src/agent_host.c)、[IM Gateway](../../components/lua_modules/lua_module_im/src/claw_im_gateway.c) 和 [规则事务](../../components/lua_modules/lua_module_router/src/router_rules.c)。
 
 恢复种子不会覆盖已有用户规则。通过 [迁移工具](../../tools/router_native_migration.py) 生成候选后，使用 `router.snapshot()` 读取当前 revision，再通过 `router.replace(candidate, snapshot.revision)` 应用；回退也需要重新读取 revision。普通转发 Job 的减少不等同实机延迟或内存收益，性能仍需在相同板卡与网络条件下测量。
+
+## EventRouter 隔离与回执修复
+
+- 取消与过期队列项独立回收；结果回调使用单独有界线程。
+- Gateway 默认四个 worker 跨平台推进，平台内发送和回调保持顺序。
+- `router.result(id)` 查询默认 32 条内存终态回执；近期重复 ID 拒绝，重启清空。
+- Scheduler 以路由动作结果累计成功，重启后的不确定在途操作记为错误；Agent 输入完成仅指接纳。
+- Agent 输出未接纳时保留原缓冲重试，已接纳操作不自动重放。
+- 原生动作对实际目标取得 FIFO 租约，可信 lane 支持独立触发器。
+- `--remove-working-reply` 为已有默认提示规则生成显式迁移候选，保留定制规则。
+
+未接纳原生动作保留快照和期限并让出执行槽，`stats().parked` 单独计数，状态预先计入额度。Router 使用 Gateway try-admission，不把慢平台待发送请求留在活动槽。`max_active_events=1` 限制一个活动动作；未接纳重试仍可让出槽给其他 key。
