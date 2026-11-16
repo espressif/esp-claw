@@ -98,6 +98,7 @@ typedef struct {
     size_t raw_staging_bytes;
     lv_display_t *display;
     lv_indev_t *touch_indev;
+    lv_obj_t *idle_screen; // Initial blank screen, owned by the LVGL display.
     lv_obj_t *default_screen;
     lv_obj_t *dummy_input_blocker;
     SemaphoreHandle_t dummy_mutex;
@@ -700,6 +701,7 @@ esp_err_t display_service_start(const display_service_config_t *config)
 
     s_display.display = display_service_register_adapter_display(lcd_cfg, lcd_handles, buffer_lines);
     ESP_GOTO_ON_FALSE(s_display.display != NULL, ESP_FAIL, fail, TAG, "register LVGL adapter display failed");
+    s_display.idle_screen = lv_display_get_screen_active(s_display.display);
 
     if (s_display.touch) {
         esp_lv_adapter_touch_config_t touch_config = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(s_display.display, s_display.touch);
@@ -774,6 +776,7 @@ void display_service_stop(void)
     memset(s_display.clients, 0, sizeof(s_display.clients));
     memset(s_display.sessions, 0, sizeof(s_display.sessions));
     s_display.client_count = 0;
+    s_display.idle_screen = NULL;
     s_display.default_screen = NULL;
     s_display.scene_owner_name[0] = '\0';
     s_display.scene_flags = 0;
@@ -1084,6 +1087,12 @@ esp_err_t display_service_set_default_screen(lv_obj_t *screen)
 
 void display_service_set_default_screen_locked(lv_obj_t *screen)
 {
+    // Keep LVGL's refresh task on a live screen while the UI deletes its root.
+    // The adapter owns and releases the initial blank screen with the display.
+    if (!screen && s_display.display && s_display.idle_screen && s_display.default_screen &&
+        lv_display_get_screen_active(s_display.display) == s_display.default_screen) {
+        lv_screen_load(s_display.idle_screen);
+    }
     s_display.default_screen = screen;
 }
 

@@ -1,5 +1,6 @@
 // Exercise production job/VM/result code with concurrent threads and real files.
 #include <assert.h>
+#include <errno.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,8 +15,20 @@
 
 static atomic_uint s_effects;
 static atomic_uint s_cleanup_count;
+static const char *s_mount_root;
 void host_advance_time(int64_t us);
 void host_fail_next_task(void);
+
+int __real_mkdir(const char *path, mode_t mode);
+int __wrap_mkdir(const char *path, mode_t mode)
+{
+    // ESP-IDF FATFS rejects mkdir on the mounted DATA root with EINVAL.
+    if (s_mount_root && !strcmp(path, s_mount_root)) {
+        errno = EINVAL;
+        return -1;
+    }
+    return __real_mkdir(path, mode);
+}
 
 typedef struct {
     claw_lua_runtime_handle_t runtime;
@@ -182,6 +195,7 @@ int main(int argc, char **argv)
     assert(asprintf(&data, "%s/data", argv[1]) > 0);
     assert(asprintf(&system, "%s/system", argv[1]) > 0);
     assert(asprintf(&results, "%s/data/runtime/results", argv[1]) > 0);
+    s_mount_root = data;
     claw_lua_runtime_config_t config = {
         .max_jobs = 8, .max_concurrent = 4, .max_script_bytes = 65536,
         .max_args_bytes = 65536, .max_vm_bytes = 512 * 1024,
@@ -273,10 +287,20 @@ int main(int argc, char **argv)
     request.code = "while true do end";
     request.timeout_ms = 10000;
     request.timeout_set = true;
-    for (unsigned i = 0; i < 4; ++i) assert(claw_lua_runtime_submit(runtime, &request, &context, ids[i]) == ESP_OK);
-    claw_lua_job_id_t extra;
-    assert(claw_lua_runtime_submit(runtime, &request, &context, extra) != ESP_OK);
     claw_execution_context_t router = {.source = CLAW_EXECUTION_ROUTER, .principal = "router"};
+    claw_lua_job_id_t extra, rejected_id;
+    // A router job uses its reserved slot, then borrows ordinary capacity.
+    // Mixed traffic must still stay within max_concurrent + one reserved slot.
+    assert(claw_lua_runtime_submit(runtime, &request, &context, extra) == ESP_OK);
+    for (unsigned i = 0; i < 4; ++i) assert(claw_lua_runtime_submit(runtime, &request, &router, ids[i]) == ESP_OK);
+    assert(claw_lua_runtime_submit(runtime, &request, &router, rejected_id) == CLAW_LUA_ERR_BUSY);
+    assert(claw_lua_runtime_submit(runtime, &request, &context, rejected_id) == CLAW_LUA_ERR_BUSY);
+    for (unsigned i = 0; i < 4; ++i) assert(claw_lua_runtime_cancel(runtime, ids[i], &router) == ESP_OK);
+    assert(claw_lua_runtime_cancel(runtime, extra, &context) == ESP_OK);
+    for (unsigned i = 0; i < 4; ++i) { json = wait_job(runtime, ids[i], &router, CLAW_LUA_JOB_STOPPED); free(json); }
+    json = wait_job(runtime, extra, &context, CLAW_LUA_JOB_STOPPED); free(json);
+    for (unsigned i = 0; i < 4; ++i) assert(claw_lua_runtime_submit(runtime, &request, &context, ids[i]) == ESP_OK);
+    assert(claw_lua_runtime_submit(runtime, &request, &context, extra) != ESP_OK);
     json = run(runtime, &router, "return 'control alive'", CLAW_LUA_JOB_DONE); free(json);
     assert(claw_lua_runtime_delete(runtime) == ESP_ERR_INVALID_STATE);
     assert(claw_lua_runtime_cancel_all(runtime, NULL, &context) == ESP_OK);

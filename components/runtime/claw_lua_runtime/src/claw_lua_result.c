@@ -86,6 +86,18 @@ static char *result_join(const char *directory, const char *name)
     return path;
 }
 
+static esp_err_t result_ensure_directory(const char *path)
+{
+    struct stat info;
+    // FATFS mount roots already exist, but mkdir(root) returns EINVAL rather
+    // than EEXIST. Inspect existing paths before attempting to create them.
+    if (stat(path, &info) == 0) return S_ISDIR(info.st_mode) ? ESP_OK : ESP_FAIL;
+    if (errno != ENOENT) return ESP_FAIL;
+    if (mkdir(path, 0700) == 0) return ESP_OK;
+    // Another creator may have won the race; a regular file is never valid.
+    return errno == EEXIST && stat(path, &info) == 0 && S_ISDIR(info.st_mode) ? ESP_OK : ESP_FAIL;
+}
+
 static esp_err_t result_prepare_directory(const char *directory)
 {
     char *path = strdup(directory);
@@ -93,10 +105,11 @@ static esp_err_t result_prepare_directory(const char *directory)
     for (char *p = path + 1; *p; ++p) {
         if (*p != '/') continue;
         *p = '\0';
-        if (mkdir(path, 0700) && errno != EEXIST) { free(path); return ESP_FAIL; }
+        esp_err_t err = result_ensure_directory(path);
+        if (err != ESP_OK) { free(path); return err; }
         *p = '/';
     }
-    esp_err_t err = (mkdir(path, 0700) && errno != EEXIST) ? ESP_FAIL : ESP_OK;
+    esp_err_t err = result_ensure_directory(path);
     free(path);
     if (err != ESP_OK) return err;
     DIR *dir = opendir(directory);

@@ -5,7 +5,7 @@ views {
   dynamic view message_flow {
     variant sequence
     title '主流程 · 一次 IM 往返'
-    description '原生默认规则的普通文本路径：先等“处理中”发送返回，再输入 Agent。会话准备、接纳确认和工具执行通过节点展开；最终回复不等同平台远端送达。'
+    description '原生默认规则的普通文本路径：先等“处理中”发送返回，再输入 Agent。此图展示一次 OUTPUT_END 输出；同一 turn 可多次输出，发送返回不等同平台远端送达。'
     order 2
 
     platforms -> esp.lua_modules.im.gateway '收到文本'
@@ -13,8 +13,8 @@ views {
     esp.lua_modules.router.service -> esp.lua_modules.im.gateway '发送“处理中”'
     esp.lua_modules.im.gateway -> esp.lua_modules.router.service '发送返回'
     esp.lua_modules.router.service -> esp.runtime.agent_host '输入 Agent'
-    esp.runtime.agent_host -> esp.lua_modules.router.service '完整结果事件'
-    esp.lua_modules.router.service -> esp.lua_modules.im.gateway '发送最终回复'
+    esp.runtime.agent_host -> esp.lua_modules.router.service 'OUTPUT_END 输出事件'
+    esp.lua_modules.router.service -> esp.lua_modules.im.gateway '发送本次输出'
     esp.lua_modules.im.gateway -> platforms '调用平台发送'
 
     include platforms with { title 'IM 平台'; description ''; technology ''; navigateTo index }

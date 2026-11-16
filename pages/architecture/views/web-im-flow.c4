@@ -5,14 +5,14 @@ views {
   dynamic view web_im {
     variant sequence
     title '主流程 · Web IM 提交与读历史'
-    description 'HTTP 经 IM Catalog 直接提交 Agent，输入不绕 Router。变化通知只提示浏览器重新读取历史；出站 Router 结果独立于历史保存。Catalog、应用回调和 C ABI 在这里折叠。'
+    description 'HTTP 经 IM Catalog 直接提交 Agent。通知来自 Catalog change 或 web 后端 outbound，浏览器随后读取历史；出站 Router 结果独立于历史保存。两条通知路径在细节图展开。'
     order 7
 
     browser -> esp.http '提交文本'
     esp.http -> esp.runtime.agent_host '经 Catalog 提交'
-    esp.runtime.agent_host -> esp.http '经 Catalog 通知会话变化'
+    esp.runtime.agent_host -> esp.http '会话变化通知（折叠两条路径）'
     esp.http -> browser 'sessions.changed'
-    browser -> esp.http '读取增量历史'
+    browser -> esp.http '读取最近历史 / 分页'
     esp.http -> esp.rust.memory '经 Catalog / C ABI 读取'
     esp.rust.memory -> esp.http '历史记录'
     esp.http -> browser '展示消息'
@@ -20,7 +20,7 @@ views {
     include browser with { title '浏览器'; description ''; technology ''; navigateTo context }
     include esp.http with { title 'HTTP / Web IM'; description ''; technology ''; navigateTo web_im_details }
     include esp.runtime.agent_host with { title 'Agent'; description ''; technology ''; navigateTo runtime }
-    include esp.rust.memory with { title 'Session 历史'; description ''; technology ''; navigateTo storage_data }
+    include esp.rust.memory with { title 'Session 历史'; description ''; technology ''; navigateTo storage }
     style * { size small }
     autoLayout LeftRight 80 45
   }
@@ -28,20 +28,45 @@ views {
   dynamic view web_im_details {
     variant sequence
     title '细节 · Web IM 的目录与通知'
-    description 'Catalog 管理展示信息与 change callback。这里展示提交和通知的边界；普通历史读取由 Catalog 调用 C ABI，浏览器按通知拉取。'
+    description 'Catalog 通知路径：提交更新目录，非 OUTPUT_END 事件也触发 change callback。OUTPUT_END 先发布 Router 事件；点击应用回调展开 web 后端通知，点击 Catalog 查看同步写盘。'
     order 24
 
     esp.http -> esp.lua_modules.im.catalog '定位会话并提交'
     esp.lua_modules.im.catalog -> esp.runtime.agent_host 'open / submit + 回复目标'
-    esp.runtime.agent_host -> esp.app_shell.app_claw.agent_bridge '借用 Session 事件'
-    esp.app_shell.app_claw.agent_bridge -> esp.lua_modules.im.catalog '通知状态变化'
+    esp.runtime.agent_host -> esp.app_shell.app_claw.agent_bridge '非 OUTPUT_END 的 Session 事件'
+    esp.app_shell.app_claw.agent_bridge -> esp.lua_modules.im.catalog 'notify：会话状态变化'
     esp.lua_modules.im.catalog -> esp.http 'change callback'
     esp.http -> browser 'sessions.changed'
 
     include esp.http with { title 'HTTP / Web IM'; description ''; technology ''; navigateTo web_im }
-    include esp.lua_modules.im.catalog with { title 'IM Catalog'; description ''; technology ''; navigateTo storage_data }
+    include esp.lua_modules.im.catalog with { title 'IM Catalog'; description ''; technology ''; navigateTo router_delivery }
     include esp.runtime.agent_host with { title 'agent_host'; description ''; technology ''; navigateTo runtime }
-    include esp.app_shell.app_claw.agent_bridge with { title '应用回调'; description ''; technology ''; navigateTo ownership_app }
+    include esp.app_shell.app_claw.agent_bridge with { title '应用回调'; description ''; technology ''; navigateTo web_im_output }
+    include browser with { title '浏览器'; description ''; technology ''; navigateTo web_im }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view web_im_output {
+    variant sequence
+    title '细节 · Web IM 输出通知'
+    description 'OUTPUT_END 在应用桥接中构造 payload JSON 并发布 Router。web 后端的 outbound 回调向 HTTP 任务排队刷新通知；Gateway 完成不等待 WebSocket 发送。Router 的 on_result 还会同步保存 Catalog 并通知。'
+    order 25
+
+    esp.app_shell.app_claw.agent_bridge -> esp.lua_modules.router.service 'OUTPUT_END：发布输出段'
+    esp.lua_modules.router.service -> esp.lua_modules.im.gateway 'im_send：channel = web'
+    esp.lua_modules.im.gateway -> esp.lua_modules.im.local '调用 web 后端'
+    esp.lua_modules.im.local -> esp.http 'outbound：排队刷新通知'
+    parallel {
+      esp.http -> browser 'HTTP 任务：sessions.changed'
+      esp.lua_modules.im.gateway -> esp.lua_modules.router.service '发送完成；随后执行 on_result'
+    }
+
+    include esp.app_shell.app_claw.agent_bridge with { title '应用事件桥'; description 'host worker 回调'; technology ''; navigateTo web_im_details }
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo router_delivery }
+    include esp.lua_modules.im.gateway with { title 'IM Gateway'; description ''; technology ''; navigateTo im_egress }
+    include esp.lua_modules.im.local with { title 'Web 后端'; description 'claw_im_local'; technology ''; navigateTo ownership }
+    include esp.http with { title 'HTTP / Web IM'; description ''; technology ''; navigateTo web_im_details }
     include browser with { title '浏览器'; description ''; technology ''; navigateTo web_im }
     style * { size small }
     autoLayout LeftRight 80 45

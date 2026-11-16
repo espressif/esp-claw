@@ -77,7 +77,7 @@ def main():
                "-I" + str(REPO / 'components/foundation/claw_utils/include'),
                "-I" + str(REPO / "components/foundation/claw_hw_registry/include")]
         if suite in ("all", "runtime"):
-            subprocess.run(cmd + list(map(str, runtime_sources)) + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
+            subprocess.run(cmd + list(map(str, runtime_sources)) + ["-Wl,--wrap=mkdir", "-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
             shutil.copytree(thread / "test_apps/thread_smoke_test/main/lua", Path(directory) / "data/thread_test")
             subprocess.run([str(binary), directory], check=True)
         if suite == "runtime":

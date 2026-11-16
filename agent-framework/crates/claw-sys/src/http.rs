@@ -228,6 +228,7 @@ mod espidf_driver {
     // `esp_err_t` sentinels from components/esp_common/include/esp_err.h.
     const ESP_OK: c_int = 0;
     const ESP_FAIL: c_int = -1;
+    const ESP_ERR_HTTP_WRITE_DATA: c_int = 0x7003;
     /// ESP-IDF's async HTTP sentinel when an operation is still in progress
     /// (`ESP_ERR_HTTP_BASE + 7`, see `esp_http_client.h`).
     const ESP_ERR_HTTP_EAGAIN: c_int = 0x7007;
@@ -262,6 +263,7 @@ mod espidf_driver {
     // ON_HEADERS_COMPLETE and ON_STATUS_CODE between ON_HEADER and ON_DATA.
     // `claw_rs_idf_compat.c` asserts every value consumed here so an SDK enum
     // change fails the firmware build instead of silently dropping body data.
+    const HTTP_EVENT_HEADERS_SENT: c_int = 2;
     const HTTP_EVENT_ON_HEADER: c_int = 3;
     const HTTP_EVENT_ON_STATUS_CODE: c_int = 5;
     const HTTP_EVENT_ON_DATA: c_int = 6;
@@ -378,6 +380,7 @@ mod espidf_driver {
     struct RequestCtx {
         body: Vec<u8>,
         abort: *const AtomicBool,
+        sending_body: bool,
     }
 
     extern "C" fn http_event_handler(evt: *mut esp_http_client_event_t) -> c_int {
@@ -391,10 +394,14 @@ mod espidf_driver {
             if !ctx.abort.is_null() && (*ctx.abort).load(Ordering::Relaxed) {
                 return ESP_FAIL;
             }
+            if evt.event_id == HTTP_EVENT_HEADERS_SENT {
+                ctx.sending_body = true;
+            }
             if matches!(
                 evt.event_id,
                 HTTP_EVENT_ON_HEADER | HTTP_EVENT_ON_STATUS_CODE | HTTP_EVENT_ON_DATA
             ) {
+                ctx.sending_body = false;
                 let status = esp_http_client_get_status_code(evt.client);
                 if evt.event_id == HTTP_EVENT_ON_DATA
                     && evt.data_len > 0
@@ -409,6 +416,7 @@ mod espidf_driver {
             // `perform` follows redirects internally. Do not let the
             // intermediate response body leak into the final response/stream.
             if evt.event_id == HTTP_EVENT_ON_FINISH {
+                ctx.sending_body = false;
                 let status = esp_http_client_get_status_code(evt.client);
                 if is_intermediate_status(status) {
                     ctx.body.clear();
@@ -607,6 +615,7 @@ mod espidf_driver {
             let mut ctx = Box::new(RequestCtx {
                 body: Vec::with_capacity(4096),
                 abort: core::ptr::null(),
+                sending_body: false,
             });
 
             let mut config: esp_http_client_config_t = unsafe { core::mem::zeroed() };
@@ -714,6 +723,7 @@ mod espidf_driver {
         ) -> Result<(), HttpError> {
             self.ctx.body.clear();
             self.ctx.abort = abort;
+            self.ctx.sending_body = false;
 
             // `set_url` copies the string internally; it only needs to live for
             // the duration of the call.
@@ -784,6 +794,18 @@ mod espidf_driver {
             let _ = unsafe { esp_http_client_get_errno(self.raw) };
             let err = unsafe { esp_http_client_perform(self.raw) };
             let transport_errno = unsafe { esp_http_client_get_errno(self.raw) };
+            // IDF 6.1 retains the POST offset after a successful short write,
+            // but returns WRITE_DATA rather than EAGAIN when TCP accepted only
+            // part of the body without setting errno. Resume the same request
+            // on the next cooperative step; closing/retrying truncates every
+            // body larger than the socket's send window. Header failures and
+            // writes with a real transport error must still fail normally.
+            if err == ESP_ERR_HTTP_WRITE_DATA
+                && transport_errno == ERRNO_NONE
+                && self.ctx.sending_body
+            {
+                return Ok(false);
+            }
             if err == ESP_ERR_HTTP_EAGAIN {
                 if matches!(
                     transport_errno,

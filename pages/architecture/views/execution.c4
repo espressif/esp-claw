@@ -18,7 +18,7 @@ views {
 
     include esp.rust.core with { title 'Agent 执行'; description ''; technology ''; navigateTo runtime }
     include llm with { title 'LLM 服务'; description ''; technology '' }
-    include esp.rust.tools with { title '固件 Lua 工具'; description ''; technology ''; navigateTo ownership_rust }
+    include esp.rust.tools with { title '固件 Lua 工具'; description ''; technology ''; navigateTo ownership }
     include esp.runtime.claw_lua_runtime with { title 'Lua Runtime'; description ''; technology ''; navigateTo lua_execution }
     style * { size small }
     autoLayout LeftRight 80 45
@@ -38,8 +38,8 @@ views {
 
     include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo automation }
     include esp.runtime.claw_lua_runtime with { title 'Lua Runtime'; description ''; technology ''; navigateTo tool_execution }
-    include esp.lua_modules.io with { title 'Lua 模块'; description 'I/O、硬件等 typed API'; technology ''; navigateTo ownership_lua }
-    include esp.storage.data.results with { title '受控结果文件'; description ''; technology ''; navigateTo storage_data }
+    include esp.lua_modules.io with { title 'Lua 模块'; description 'I/O、硬件等 typed API'; technology ''; navigateTo ownership }
+    include esp.storage.data.results with { title '受控结果文件'; description ''; technology ''; navigateTo storage }
     style * { size small }
     autoLayout LeftRight 80 45
   }
@@ -57,7 +57,7 @@ views {
     esp.app_shell.app_claw.im_bridge -> esp.lua_modules.router.service '事件 + 可信上下文'
 
     include esp.lua_modules.im.gateway with { title 'IM Gateway'; description ''; technology ''; navigateTo im_egress }
-    include esp.app_shell.app_claw.im_bridge with { title '应用回调'; description ''; technology ''; navigateTo ownership_app }
+    include esp.app_shell.app_claw.im_bridge with { title '应用回调'; description ''; technology ''; navigateTo ownership }
     include esp.lua_modules.im.sessions with { title '聊天绑定'; description 'channel/chat → Session'; technology ''; navigateTo web_im }
     include esp.runtime.agent_host with { title 'agent_host'; description ''; technology ''; navigateTo agent_admission }
     include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo message_flow }

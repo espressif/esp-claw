@@ -231,10 +231,13 @@ static esp_err_t write_rules(claw_event_router_handle_t h, const char *json)
     for (char *p = parent + 1; *p; ++p)
         if (*p == '/') {
             *p = 0;
-            int rc = mkdir(parent, 0755);
-            *p = '/';
-            if (rc && errno != EEXIST)
+            // mkdir on a FATFS mount root returns EINVAL, not EEXIST.
+            if (stat(parent, info) &&
+                (errno != ENOENT || (mkdir(parent, 0755) && errno != EEXIST) || stat(parent, info)))
                 goto done;
+            if (!S_ISDIR(info->st_mode))
+                goto done;
+            *p = '/';
         }
     // Repair an interrupted replacement before beginning another transaction.
     bool exists = stat(h->rules_path, info) == 0;

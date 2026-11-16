@@ -341,9 +341,11 @@ static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua
             goto rejected;
         }
     }
-    job->router_lane = !parent && context->source == CLAW_EXECUTION_ROUTER;
+    // The router's reserved slot guarantees progress under ordinary load; it
+    // must not prevent other router keys from using spare ordinary slots.
+    job->router_lane = !parent && context->source == CLAW_EXECUTION_ROUTER && !handle->router_running;
     if (slot == handle->config.max_jobs ||
-        (job->router_lane ? handle->router_running != 0 : handle->running >= handle->config.max_concurrent)) {
+        (!job->router_lane && handle->running >= handle->config.max_concurrent)) {
         err = CLAW_LUA_ERR_BUSY; goto rejected;
     }
     runtime_job_free(handle->jobs[slot]);

@@ -69,7 +69,7 @@ cargo_home="${CARGO_HOME:-}"
 if [[ -z "$cargo_home" ]]; then
     cargo_home="$(cd "$(dirname "$(command -v cargo)")/.." && pwd)"
 fi
-export RUSTFLAGS="--cfg espidf_time64 --remap-path-prefix=${SCRIPT_DIR}=/agent-framework --remap-path-prefix=${esp_sysroot}=/rust-esp --remap-path-prefix=${cargo_home}=/cargo"
+base_rustflags="--cfg espidf_time64 --remap-path-prefix=${SCRIPT_DIR}=/agent-framework --remap-path-prefix=${esp_sysroot}=/rust-esp --remap-path-prefix=${cargo_home}=/cargo"
 
 logging_feature="prod_logging"
 build_std_feature_args=(-Z build-std-features=optimize_for_size)
@@ -89,6 +89,12 @@ rust_targets=(
 )
 
 for rust_target in "${rust_targets[@]}"; do
+    export RUSTFLAGS="$base_rustflags"
+    if [[ "$rust_target" == "xtensa-esp32s3-espidf" ]]; then
+        # RUSTFLAGS overrides .cargo/config.toml, including the PSRAM atomic
+        # workaround. std and every dependency must use IDF's libcalls too.
+        export RUSTFLAGS="$RUSTFLAGS -C target-feature=-s32c1i"
+    fi
     echo "Building claw-cabi for ${rust_target} (${logging_feature})"
     cargo +esp build \
         --locked \

@@ -82,6 +82,14 @@ cargo +esp build --release -p claw-cabi \
 
 `CLAW_DEBUG=1` 时选择 `rich_logging`；production 模式还启用 `optimize_for_size` build-std feature。
 
+ESP32-S3 必须对整个 Rust 依赖树（包括 `std`）设置
+`-C target-feature=-s32c1i`。S3 的硬件原子指令不能安全操作 PSRAM 中的
+`Arc`、channel 和 Mutex 初始化状态；该选项让编译器调用 ESP-IDF 的原子函数。
+固件须启用 `CONFIG_STDATOMIC_S32C1I_SPIRAM_WORKAROUND`（GCC + PSRAM 时 IDF
+默认启用），C compatibility guard 会检查此条件。普通 Cargo 设备构建由
+`.cargo/config.toml` 设置，archive builder 显式保留相同选项；覆盖 `RUSTFLAGS`
+时也必须保留它。背景见 [esp-rs 的 PSRAM 原子操作说明](https://github.com/esp-rs/esp-idf-sys/issues/406)。
+
 ## Target 解析
 
 `cmake/ClawRustTarget.cmake` 将：

@@ -9,3 +9,9 @@
 [target.'cfg(target_os = "espidf")']
 # ESP-IDF v5+ uses a 64-bit time_t; this makes `libc` agree.
 rustflags = ["--cfg", "espidf_time64"]
+
+[target.xtensa-esp32s3-espidf]
+# S32C1I is unsafe for atomics allocated in PSRAM (including std/Arc/Mutex).
+# Emit libcalls so IDF's STDATOMIC_S32C1I_SPIRAM_WORKAROUND can select the
+# appropriate implementation. Apply this to std and all dependencies too.
+rustflags = ["-C", "target-feature=-s32c1i"]

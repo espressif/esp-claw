@@ -33,14 +33,14 @@ views {
     build_support.lua_module_builder -> build.system_stage '3. 同步模块资源'
     build.system_stage -> build.system_image 'FATFS 打包'
 
-    include build.system_sources with { title '应用 SYSTEM'; description ''; technology ''; navigateTo storage_system }
+    include build.system_sources with { title '应用 SYSTEM'; description ''; technology ''; navigateTo storage }
     include build.board_overlay with { title '板级覆盖'; description ''; technology '' }
     include build.lua_sources with { title 'Lua 资源'; description ''; technology '' }
     include build.component_skills with { title '组件 Skills'; description ''; technology '' }
     include build_support.lua_module_builder with { title 'Lua builder'; description ''; technology '' }
     include build_support.skill_builder with { title 'Skill builder'; description ''; technology '' }
     include build.system_stage with { title 'SYSTEM 暂存'; description ''; technology ''; navigateTo build_pipeline }
-    include build.system_image with { title 'system.bin'; description ''; technology ''; navigateTo storage_system }
+    include build.system_image with { title 'system.bin'; description ''; technology ''; navigateTo storage }
     style * { size small }
     autoLayout LeftRight 80 45
   }
@@ -55,7 +55,7 @@ views {
 
     include build.data_sources with { title 'DATA seed'; description ''; technology '' }
     include build.data_stage with { title 'DATA 暂存'; description ''; technology ''; navigateTo build_pipeline }
-    include build.data_image with { title 'storage.bin'; description ''; technology ''; navigateTo storage_data }
+    include build.data_image with { title 'storage.bin'; description ''; technology ''; navigateTo storage }
     style * { size small }
     autoLayout LeftRight 80 45
   }

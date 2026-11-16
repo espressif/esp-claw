@@ -40,7 +40,7 @@ views {
     include browser with { title '浏览器'; description ''; technology ''; navigateTo web_im }
     include platforms with { title 'IM 平台'; description ''; technology ''; navigateTo message_flow }
     include llm with { title 'LLM 服务'; description ''; technology ''; navigateTo runtime }
-    include hardware with { title '硬件'; description ''; technology ''; navigateTo ownership_media }
+    include hardware with { title '硬件'; description ''; technology ''; navigateTo ownership }
     style * { size small }
     autoLayout LeftRight 80 45
   }

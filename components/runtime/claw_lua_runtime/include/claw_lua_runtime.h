@@ -32,7 +32,7 @@ typedef void (*claw_lua_job_event_cb_t)(const char *job_id, claw_lua_job_status_
 
 typedef struct {
     size_t max_jobs;
-    size_t max_concurrent;
+    size_t max_concurrent; // Shared execution slots; Router also has one reserved slot.
     size_t max_script_bytes;
     size_t max_args_bytes;
     size_t max_vm_bytes;

@@ -19,12 +19,18 @@
 #error "claw-sys supports ESP-IDF v6.1.x only"
 #endif
 
+#if CONFIG_IDF_TARGET_ESP32S3 && !CONFIG_STDATOMIC_S32C1I_SPIRAM_WORKAROUND
+#error "claw-sys ESP32-S3 archives require IDF's PSRAM-safe atomic libcalls"
+#endif
+
 /* All ESP-IDF targets supported by this repository use a 32-bit C ABI. */
 _Static_assert(sizeof(void *) == 4, "claw-sys requires 32-bit ESP-IDF pointers");
 
 /* These values are consumed by the Rust HTTP event callback. */
 _Static_assert(HTTP_EVENT_ON_CONNECTED == 1,
                "ESP-IDF HTTP event ABI changed before ON_CONNECTED");
+_Static_assert(HTTP_EVENT_HEADERS_SENT == 2,
+               "ESP-IDF HTTP event ABI changed before HEADERS_SENT");
 _Static_assert(HTTP_EVENT_ON_HEADER == 3,
                "ESP-IDF HTTP event ABI changed before ON_HEADER");
 _Static_assert(HTTP_EVENT_ON_STATUS_CODE == 5,
@@ -33,6 +39,8 @@ _Static_assert(HTTP_EVENT_ON_DATA == 6,
                "ESP-IDF HTTP event ABI changed before ON_DATA");
 _Static_assert(HTTP_EVENT_ON_FINISH == 7,
                "ESP-IDF HTTP event ABI changed before ON_FINISH");
+_Static_assert(ESP_ERR_HTTP_WRITE_DATA == 0x7003,
+               "ESP-IDF HTTP write error ABI changed");
 
 /*
  * These offsets mirror esp_http_client_config_t in claw-sys/src/http.rs.

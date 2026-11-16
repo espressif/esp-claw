@@ -241,6 +241,7 @@ void system_ui_delete_home_locked(void)
         s_ui.home_clock_timer = NULL;
     }
     if (s_ui.home_screen) {
+        display_service_set_default_screen_locked(NULL);
         lv_obj_delete(s_ui.home_screen);
     }
     system_ui_launcher_delete_locked();

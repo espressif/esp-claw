@@ -23,6 +23,6 @@ with tempfile.TemporaryDirectory(prefix='claw-router-') as directory:
     binary = Path(directory) / 'test_router'
     cmd = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-DLUA_32BITS=1', '-g', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
     sources = list(dict.fromkeys(sources))
-    subprocess.run(cmd + ['-I' + str(p) for p in includes] + list(map(str, sources)) + ['-Wl,--wrap=rename', '-lm', '-ldl', '-pthread', '-o', str(binary)], check=True)
+    subprocess.run(cmd + ['-I' + str(p) for p in includes] + list(map(str, sources)) + ['-Wl,--wrap=rename', '-Wl,--wrap=mkdir', '-lm', '-ldl', '-pthread', '-o', str(binary)], check=True)
     subprocess.run([str(binary), directory], check=True)
     print('PASS: router snapshots, persistence rollback, cancellation, quotas, templates and Lua authority')

@@ -24,5 +24,5 @@ with tempfile.TemporaryDirectory(prefix='claw-scheduler-') as temporary:
                '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
     command += ['-I'+str(p) for p in includes]
     sources = list(dict.fromkeys(sources))
-    subprocess.run(command + list(map(str,sources)) + ['-pthread','-lm','-ldl','-o',str(binary)],check=True)
+    subprocess.run(command + list(map(str,sources)) + ['-Wl,--wrap=mkdir','-pthread','-lm','-ldl','-o',str(binary)],check=True)
     subprocess.run([str(binary), temporary],check=True)

@@ -28,7 +28,7 @@ model {
         metadata { source 'components/runtime/claw_lua_runtime/' }
       }
       agent_host = native_service 'agent_host' {
-        description '拥有 Session 流与回复关联；每个 Session 至多一个待接纳回执，由现有 worker 轮询。每次回调后重查回执再读流；取消及完成回调在锁外执行，关闭前保留在途回执。'
+        description '拥有 Session 流与回复关联；每次 OUTPUT_END 交付此前聚合的文本，一个 turn 可多次输出。每个 Session 至多一个待接纳回执，由现有 worker 轮询；回调后重查回执，控制及完成回调在锁外执行，关闭前保留在途回执。'
         metadata { source 'components/runtime/agent_host/src/agent_host.c; components/runtime/agent_host/include/agent_host.h' }
       }
       app_registry = native_service 'app_registry' {
@@ -106,11 +106,11 @@ model {
           metadata { source 'components/app_shell/app_claw/app_claw.c; components/app_shell/app_claw/app_im_session.c' }
         }
         agent_bridge = adapter 'Agent event bridge' {
-          description '转换借用的 Agent 事件；维护 IM 待响应状态，发布 Router 事件并通知 Catalog'
+          description '把借用的 Agent 事件转换为 claw_event_t 与 payload JSON；维护 IM 待响应状态，发布 Router 事件。非 OUTPUT_END 事件直接通知 Catalog。'
           metadata { source 'components/app_shell/app_claw/app_agent_service.c' }
         }
         automation_bridge = adapter 'Automation bridge' {
-          description '连接调度发布回调、时间同步成功回调及 Router 结果回调'
+          description '连接调度发布、时间同步及 Router 结果回调；Agent 出站结果在 Router 协调线程同步保存 Catalog 并通知，写盘会阻塞其他 key。'
           metadata { source 'components/app_shell/app_claw/app_claw.c' }
         }
         ui_bridge = adapter 'Launcher / tasks bridge' {
@@ -145,16 +145,20 @@ model {
         api = lua_api 'im API' {
           metadata { source 'components/lua_modules/lua_module_im/src/lua_module_im.c' }
         }
-        gateway = native_service 'IM Gateway + backends' {
+        gateway = native_service 'IM Gateway' {
           description '按 channel + chat_id 发送；一个内置异步 worker，和同步调用共享默认 16 请求 / 256 KiB 额度。SDK 返回且完成回调结束后释放请求，再归还额度和后端 lease。'
           metadata { source 'components/lua_modules/lua_module_im/src/claw_im_gateway.c' }
+        }
+        local = native_service 'Local / Web backend' {
+          description 'Gateway 的 web / local 私有后端；web 出站调用 HTTP 注册的 outbound 回调，触发 sessions.changed，正文通过 Session 历史读取。'
+          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_local.c' }
         }
         sessions = native_service 'IM Session bindings' {
           description '聊天到数字 Session 的绑定与待响应请求；持久绑定使用 NVS'
           metadata { source 'components/lua_modules/lua_module_im/src/claw_im_session.c' }
         }
         catalog = native_service 'IM Catalog' {
-          description 'Web IM 目录、展示元数据和通知；通过 agent_host 提交，历史通过 C ABI 读取'
+          description 'Web IM 目录、展示元数据和通知；通过 agent_host 提交，历史通过 C ABI 读取。note / set_delivery 在调用任务中同步保存 DATA 文件。'
           metadata { source 'components/lua_modules/lua_module_im/src/claw_im_catalog.c' }
         }
       }

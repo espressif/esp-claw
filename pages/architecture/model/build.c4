@@ -46,7 +46,7 @@ model {
       metadata { source 'application/edge_agent/CMakeLists.txt' }
     }
     data_image = artifact 'storage.bin · initial seed' {
-      description '可写 DATA 分区的初始镜像；运行时恢复仅复制缺失规则'
+      description '可写 DATA 分区的初始镜像；运行时缺失恢复由各服务负责'
       metadata { source 'application/edge_agent/CMakeLists.txt' }
     }
     firmware = artifact 'edge_agent.bin' {

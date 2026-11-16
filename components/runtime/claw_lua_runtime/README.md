@@ -17,7 +17,10 @@ Submit copies the code/path, arguments and trusted execution context before
 returning an accepted job ID. It starts an independent VM on a bounded task
 slot. Model job management is scoped by host principal and session; privileged
 Router/console/service contexts are supplied by native callers, never by script
-arguments. Router gets one reserved slot in addition to ordinary concurrency.
+arguments. Router gets one reserved slot in addition to ordinary concurrency;
+further Router jobs use available ordinary slots. Total execution remains bounded
+by `max_concurrent + 1`, so unrelated router keys can run Lua concurrently without
+removing the reserved slot's protection against ordinary job saturation.
 Admission failure is explicit; CLAW_LUA_ERR_BUSY means no new job was accepted.
 
 When timeout_set is false, the configured default applies. An explicitly

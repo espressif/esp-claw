@@ -273,20 +273,22 @@ static esp_err_t scheduler_write_file(const char *path, const char *text)
     char *parent = strdup(path);
     esp_err_t err = ESP_ERR_NO_MEM;
     FILE *file = NULL;
+    struct stat info;
     if (!temporary || !backup || !parent) goto done;
     err = ESP_FAIL;
     for (char *p = parent + 1; *p; ++p) if (*p == '/') {
         *p = 0;
-        int rc = mkdir(parent, 0755);
+        // Existing FATFS mount roots reject mkdir with EINVAL.
+        if (stat(parent, &info) &&
+            (errno != ENOENT || (mkdir(parent, 0755) && errno != EEXIST) || stat(parent, &info))) goto done;
+        if (!S_ISDIR(info.st_mode)) goto done;
         *p = '/';
-        if (rc && errno != EEXIST) goto done;
     }
     file = fopen(temporary, "wb");
     if (!file) goto done;
     if (fwrite(text, 1, strlen(text), file) != strlen(text) || fflush(file) || fsync(fileno(file))) goto done;
     if (fclose(file)) { file = NULL; goto done; }
     file = NULL;
-    struct stat info;
     bool exists = stat(path, &info) == 0;
     if (!exists && errno != ENOENT) goto done;
     if (exists && !S_ISREG(info.st_mode)) goto done;

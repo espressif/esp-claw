@@ -16,6 +16,22 @@
 
 static const char *TAG = "http_server_files_api";
 
+static int ensure_directory(const char *path, mode_t mode)
+{
+    struct stat info;
+    // FATFS mount roots exist, but mkdir(root) returns EINVAL, not EEXIST.
+    if (stat(path, &info) == 0) {
+        return S_ISDIR(info.st_mode) ? 0 : -1;
+    }
+    if (errno != ENOENT) {
+        return -1;
+    }
+    if (mkdir(path, mode) == 0) {
+        return 0;
+    }
+    return errno == EEXIST && stat(path, &info) == 0 && S_ISDIR(info.st_mode) ? 0 : -1;
+}
+
 static int mkdir_parents(char *path, mode_t mode)
 {
     if (!path || path[0] != '/') {
@@ -26,16 +42,13 @@ static int mkdir_parents(char *path, mode_t mode)
             continue;
         }
         *p = '\0';
-        if (mkdir(path, mode) != 0 && errno != EEXIST) {
+        if (ensure_directory(path, mode) != 0) {
             *p = '/';
             return -1;
         }
         *p = '/';
     }
-    if (mkdir(path, mode) != 0 && errno != EEXIST) {
-        return -1;
-    }
-    return 0;
+    return ensure_directory(path, mode);
 }
 
 static esp_err_t files_list_handler(httpd_req_t *req)
@@ -357,7 +370,7 @@ static esp_err_t files_mkdir_handler(httpd_req_t *req)
         if (mkdir_parents(mkdir_buf, 0775) != 0) {
             return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to create directory");
         }
-    } else if (mkdir(full_path, 0775) != 0 && errno != EEXIST) {
+    } else if (ensure_directory(full_path, 0775) != 0) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to create directory");
     }
 

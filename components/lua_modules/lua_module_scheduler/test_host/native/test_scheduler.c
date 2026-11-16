@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -19,6 +20,17 @@ static atomic_bool block_publish, entered_publish;
 static atomic_int publish_result;
 static claw_scheduler_handle_t active_service;
 static claw_scheduler_snapshot_t snapshot;
+static const char *mount_root;
+
+int __real_mkdir(const char *path, mode_t mode);
+int __wrap_mkdir(const char *path, mode_t mode)
+{
+    if (mount_root && !strcmp(path, mount_root)) {
+        errno = EINVAL; // Match ESP-IDF FATFS at the mounted root.
+        return -1;
+    }
+    return __real_mkdir(path, mode);
+}
 
 int gettimeofday(struct timeval *out, void *zone)
 {
@@ -64,6 +76,7 @@ static void lua_run(claw_lua_runtime_handle_t runtime,const char *code, bool ok)
 int main(int argc,char **argv)
 {
     assert(argc==2);
+    mount_root=argv[1];
     char *path=NULL,*system=NULL,*data=NULL,*results=NULL,*backup=NULL;
     assert(asprintf(&path,"%s/schedules.json",argv[1])>0);
     assert(asprintf(&backup,"%s.bak",path)>0);

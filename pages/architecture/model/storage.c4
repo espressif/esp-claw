@@ -26,7 +26,7 @@ model {
           metadata { source 'components/lua_modules/lua_module_ir/fs_image/; application/edge_agent/boards/' }
         }
         recovery = directory '.recovery/' {
-          description '原生动作规则恢复种子；启动只补充 DATA 缺失文件。已有用户规则须显式迁移，保留兼容脚本。'
+          description '规则恢复种子：Router 缺失时恢复并写入 DATA；Scheduler 缺失时只加载到内存。已有文件不静默覆盖，保留兼容脚本。'
           metadata { source 'application/edge_agent/fatfs_image/system/.recovery/' }
         }
       }
@@ -38,7 +38,7 @@ model {
           metadata { source 'agent-framework/crates/claw-persistence/; agent-framework/crates/claw-memory/' }
         }
         catalog = directory 'agent/ui_sessions.json' {
-          description 'IM Catalog 展示元数据；聊天绑定使用 NVS'
+          description 'IM Catalog 展示元数据；note / set_delivery 同步序列化、fsync 与替换文件。聊天绑定使用 NVS。'
           metadata { source 'components/lua_modules/lua_module_im/src/claw_im_catalog.c; components/app_shell/app_claw/app_claw.c' }
         }
         router_rules = directory 'router_rules/router_rules.json' {
@@ -46,7 +46,7 @@ model {
           metadata { source 'components/lua_modules/lua_module_router/src/router_rules.c; tools/router_native_migration.py' }
         }
         scheduler = directory 'scheduler/schedules.json' {
-          description '调度定义；运行检查点保存在 NVS'
+          description '调度定义；DATA 缺失时从 SYSTEM 恢复种子读入内存，管理修改时保存。运行检查点保存在 NVS。'
           metadata { source 'components/lua_modules/lua_module_scheduler/src/claw_scheduler_store.c' }
         }
         skills = directory 'skills/' {
@@ -92,10 +92,10 @@ model {
   esp.runtime.app_registry -[reads]-> esp.storage.system.apps '只读扫描固件 App'
   esp.runtime.app_registry -[writes]-> esp.storage.data.apps '扫描、发布与删除用户 App'
   esp.rust.memory -[writes]-> esp.storage.data.agent '读取历史、记忆并持久化状态'
-  esp.lua_modules.im.catalog -[writes]-> esp.storage.data.catalog '读写目录元数据'
+  esp.lua_modules.im.catalog -[writes]-> esp.storage.data.catalog 'note / set_delivery：同步 fsync 与文件替换'
   esp.lua_modules.im.sessions -[writes]-> esp.storage.nvs.bindings '恢复与保存聊天绑定'
-  esp.lua_modules.router.service -[writes]-> esp.storage.data.router_rules '启动加载；管理调用方持更新锁执行 fsync / rename'
-  esp.lua_modules.scheduler.service -[writes]-> esp.storage.data.scheduler '加载与保存调度定义'
+  esp.lua_modules.router.service -[writes]-> esp.storage.data.router_rules '缺失恢复时写入种子；管理调用方持更新锁执行 fsync / rename'
+  esp.lua_modules.scheduler.service -[writes]-> esp.storage.data.scheduler '加载定义；管理修改时保存，缺失回退不自动写回'
   esp.lua_modules.scheduler.service -[writes]-> esp.storage.nvs.checkpoints '加载与保存运行检查点'
   esp.foundation.settings -[writes]-> esp.storage.nvs.configuration '读取与保存配置值'
   esp.lua_modules.im.gateway -[writes]-> esp.storage.data.inbox '平台后端保存入站附件'
@@ -103,7 +103,6 @@ model {
   esp.runtime.claw_lua_runtime -[reads]-> esp.storage.system.scripts '加载只读内置库与路由脚本'
   esp.runtime.claw_lua_runtime -[reads]-> esp.storage.data.scripts '执行用户脚本'
   esp.runtime.claw_lua_runtime -[writes]-> esp.storage.data.results '写入、受控读取与过期清理'
-  esp.app_shell.app_claw.lifecycle -[reads]-> esp.storage.system.recovery '读取恢复种子'
-  esp.app_shell.app_claw.lifecycle -[writes]-> esp.storage.data.router_rules '仅缺失时初始化；不覆盖已有文件'
-  esp.app_shell.app_claw.lifecycle -[writes]-> esp.storage.data.scheduler '仅缺失时初始化；不覆盖已有文件'
+  esp.lua_modules.router.service -[reads]-> esp.storage.system.recovery '主文件与备份缺失时读取；恢复后写入 DATA'
+  esp.lua_modules.scheduler.service -[reads]-> esp.storage.system.recovery 'DATA 定义与备份缺失时读入内存'
 }

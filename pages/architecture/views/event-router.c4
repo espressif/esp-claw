@@ -5,7 +5,7 @@ views {
   dynamic view router_concurrency {
     variant sequence
     title '细节 · 同 key 保序，跨 key 推进'
-    description '一个协调线程，默认四个活动槽。key 取可信 Session，再取 channel/chat，缺失时共用回退域。同 key 下一事件等待前一事件真实结束；IM 的发送仍由单 worker 执行。'
+    description '一个协调线程，默认四个活动槽。key 取可信 Session，再取 channel/chat，缺失时共用回退域。同 key 下一事件等待前一事件真实结束；IM 发送使用单 worker，结果回调中的同步写盘仍会阻塞其他 key。'
     order 30
 
     esp.app_shell.app_claw.im_bridge -> esp.lua_modules.router.service '复制前预留额度'
@@ -42,7 +42,7 @@ views {
 
     include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo automation }
     include esp.runtime.agent_host with { title 'agent_host'; description ''; technology ''; navigateTo runtime }
-    include esp.rust.cabi with { title 'C ABI'; description ''; technology ''; navigateTo ownership_rust }
+    include esp.rust.cabi with { title 'C ABI'; description ''; technology ''; navigateTo ownership }
     include esp.rust.core with { title 'Rust Session'; description ''; technology ''; navigateTo runtime }
     style * { size small }
     autoLayout LeftRight 80 45
@@ -68,6 +68,9 @@ views {
     include esp.lua_modules.im.gateway with { title 'IM Gateway'; description '返回前持有消息和 lease'; technology ''; navigateTo im_egress }
     style * { size small }
     autoLayout LeftRight 80 45
+    style esp.lua_modules.router.api {
+      border none
+    }
   }
 
   dynamic view router_rule_update {
@@ -85,7 +88,28 @@ views {
 
     include esp.lua_modules.router.api with { title '管理 API'; description ''; technology ''; navigateTo automation }
     include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo router_cancellation }
-    include esp.storage.data.router_rules with { title 'DATA 路由规则'; description ''; technology ''; navigateTo storage_data }
+    include esp.storage.data.router_rules with { title 'DATA 路由规则'; description ''; technology ''; navigateTo storage }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view router_delivery {
+    variant sequence
+    title '细节 · 出站结果与同步写盘'
+    description '默认 on_result 在 Router 协调线程中同步执行。Agent out_message 的 processed / failed 状态写入 Catalog，包含文件序列化、fsync 和替换；返回前会阻塞其他 key 推进。历史由 Rust 独立保存。'
+    order 34
+
+    esp.lua_modules.router.service -> esp.app_shell.app_claw.automation_bridge '协调线程调用 on_result'
+    esp.app_shell.app_claw.automation_bridge -> esp.lua_modules.im.catalog 'set_delivery：processed / failed'
+    esp.lua_modules.im.catalog -> esp.storage.data.catalog '同步序列化 / fsync / 替换文件'
+    esp.storage.data.catalog -> esp.lua_modules.im.catalog '写盘结果'
+    esp.lua_modules.im.catalog -> esp.app_shell.app_claw.automation_bridge '通知变化并返回'
+    esp.app_shell.app_claw.automation_bridge -> esp.lua_modules.router.service '回调返回后继续推进事件'
+
+    include esp.lua_modules.router.service with { title 'EventRouter'; description '协调线程'; technology ''; navigateTo router_concurrency }
+    include esp.app_shell.app_claw.automation_bridge with { title '应用结果回调'; description 'app_claw_delivery'; technology ''; navigateTo ownership }
+    include esp.lua_modules.im.catalog with { title 'IM Catalog'; description '同步保存展示元数据'; technology ''; navigateTo web_im_details }
+    include esp.storage.data.catalog with { title 'agent/ui_sessions.json'; description 'DATA 元数据'; technology ''; navigateTo storage }
     style * { size small }
     autoLayout LeftRight 80 45
   }

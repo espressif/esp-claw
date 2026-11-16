@@ -1,6 +1,0 @@
-{
-  "$schema": "https://likec4.dev/schemas/config.json",
-  "name": "esp-claw-event-router-plan",
-  "title": "ESP-Claw EventRouter 优化方案（待实现）",
-  "exclude": ["**/node_modules/**", "**/dist/**"]
-}

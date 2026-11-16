@@ -20,6 +20,7 @@ static atomic_uint observed, callbacks;
 static atomic_int fail_rename;
 static atomic_bool hold_rename, rename_entered, release_rename;
 static atomic_uint native_calls;
+static const char *mount_root;
 static claw_event_router_handle_t router;
 static pthread_mutex_t result_lock = PTHREAD_MUTEX_INITIALIZER;
 static claw_event_router_result_t latest;
@@ -67,6 +68,16 @@ static esp_err_t native_send(void *ctx, const claw_event_router_message_t *messa
     return ESP_OK;
 }
 int __real_rename(const char *, const char *);
+int __real_mkdir(const char *, mode_t);
+int __wrap_mkdir(const char *path, mode_t mode)
+{
+    if (mount_root && !strcmp(path, mount_root)) {
+        errno = EINVAL; // Match ESP-IDF FATFS at the mounted root.
+        return -1;
+    }
+    return __real_mkdir(path, mode);
+}
+
 int __wrap_rename(const char *from, const char *to)
 {
     if (atomic_load(&hold_rename)) {
@@ -387,6 +398,7 @@ int main(int argc, char **argv)
 {
     templates();
     assert(argc == 2);
+    mount_root = argv[1];
     setvbuf(stdout, NULL, _IONBF, 0);
     char *data, *system, *results, *rules, *recovery, *script, *backup;
     assert(asprintf(&data, "%s/data", argv[1]) > 0);
