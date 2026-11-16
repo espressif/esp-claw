@@ -22,4 +22,5 @@ typedef struct {
     const char *chat_id;
     const char *correlation_id;
     int64_t deadline_us;
+    uint32_t event_hops; // Trusted router causal depth; inherited by Lua jobs.
 } claw_execution_context_t;

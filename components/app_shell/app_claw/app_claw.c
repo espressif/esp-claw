@@ -56,33 +56,6 @@ static const char *APP_STARTUP_EVENT_SOURCE = "app_claw";
 static const char *APP_STARTUP_EVENT_TYPE = "startup";
 static const char *APP_STARTUP_EVENT_KEY = "boot_completed";
 
-static void app_claw_delivery(const claw_event_t *event, const claw_event_router_result_t *result, const claw_execution_context_t *execution, void *ctx)
-{
-    (void)ctx;
-#if CONFIG_APP_CLAW_SCHEDULER
-    if (execution->source == CLAW_EXECUTION_ROUTER && !strcmp(execution->principal, "native-event-ingress") &&
-        !strcmp(event->source, "scheduler") && app_scheduler_get()) {
-        esp_err_t outcome = result->last_error;
-        if (outcome == ESP_OK && (!result->action_count || result->route == CLAW_EVENT_ROUTER_DROPPED))
-            outcome = ESP_ERR_NOT_FOUND;
-        esp_err_t err = claw_scheduler_complete_event(app_scheduler_get(), event->event_id, outcome);
-        if (err != ESP_OK)
-            ESP_LOGW(TAG, "Cannot save scheduler completion: %s", esp_err_to_name(err));
-        return;
-    }
-#endif
-    if (strcmp(event->source, "agent") || strcmp(event->event_type, "out_message") || !event->session_id)
-        return;
-    // A successful arbitrary Lua action proves processing, not an IM send.
-    bool processed = result->last_error == ESP_OK && result->action_count && result->route != CLAW_EVENT_ROUTER_DROPPED;
-    if (!processed && event->request_id)
-        (void)claw_im_session_clear_input_request(app_im_session_get(), event->session_id, event->request_id);
-    esp_err_t err =
-        claw_im_catalog_set_delivery(app_im_catalog_get(), event->session_id, processed ? "processed" : "failed");
-    if (err != ESP_OK)
-        ESP_LOGW(TAG, "Cannot save delivery status: %s", esp_err_to_name(err));
-}
-
 static esp_err_t app_claw_handle_im_gateway_inbound(const claw_im_gateway_inbound_event_t *inbound, void *user_ctx)
 {
     claw_event_t event = {0};
@@ -611,7 +584,7 @@ claw_scheduler_handle_t app_scheduler_get(void)
 static esp_err_t app_scheduler_publish(const claw_event_t *event, void *ctx)
 {
     (void)ctx;
-    return app_event_router_publish(event);
+    return app_event_router_publish_schedule(event);
 }
 #endif
 
@@ -625,7 +598,7 @@ static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_r
     app_claw_storage_paths_t *paths = &s_app->paths;
     claw_agent_config_t agent_config = {0};
 #if CONFIG_APP_CLAW_EVENT_ROUTER
-    claw_event_router_config_t router_config = {.on_result = app_claw_delivery};
+    claw_event_router_config_t router_config = {.on_result = app_event_router_on_result};
 #endif
     if (!config) {
         return ESP_ERR_INVALID_ARG;

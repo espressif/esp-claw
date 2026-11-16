@@ -141,6 +141,7 @@ esp_err_t router_publish(claw_event_router_handle_t h, const claw_event_t *event
         goto fail;
     }
     packet->hops = hops;
+    packet->context.event_hops = hops;
     if (!packet->event.event_id[0])
         snprintf(packet->event.event_id, sizeof(packet->event.event_id), "evt-%016" PRIx64 "-%08" PRIx32,
                  (uint64_t)esp_timer_get_time(), esp_random());
@@ -188,7 +189,7 @@ fail:
 esp_err_t claw_event_router_publish(claw_event_router_handle_t h, const claw_event_t *event,
                                     const claw_execution_context_t *ctx)
 {
-    return router_publish(h, event, ctx, 0);
+    return router_publish(h, event, ctx, ctx ? ctx->event_hops : 0);
 }
 
 // Keys come only from the immutable host context, never the event payload.

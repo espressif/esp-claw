@@ -68,19 +68,31 @@ esp_err_t app_event_router_delete(uint32_t wait_ms)
         s_router = NULL;
     return err;
 }
-esp_err_t app_event_router_publish(const claw_event_t *event)
+static esp_err_t publish_native(const claw_event_t *event, const char *principal)
 {
     if (!event)
         return ESP_ERR_INVALID_ARG;
     const claw_execution_context_t context = {
         .source = CLAW_EXECUTION_ROUTER,
-        .principal = "native-event-ingress",
+        .principal = principal,
         .session_id = event->session_id,
         .request_id = event->request_id,
         .channel = event->target_channel[0] ? event->target_channel : event->source_channel,
         .chat_id = event->target_endpoint[0] ? event->target_endpoint : event->chat_id,
         .correlation_id = event->correlation_id};
     return claw_event_router_publish(s_router, event, &context);
+}
+esp_err_t app_event_router_publish(const claw_event_t *event)
+{
+    return publish_native(event, "native-event-ingress");
+}
+esp_err_t app_event_router_publish_agent(const claw_event_t *event)
+{
+    return publish_native(event, APP_ROUTER_AGENT_PRINCIPAL);
+}
+esp_err_t app_event_router_publish_schedule(const claw_event_t *event)
+{
+    return publish_native(event, APP_ROUTER_SCHEDULER_PRINCIPAL);
 }
 esp_err_t app_event_router_publish_trigger(const char *source, const char *type, const char *key, const char *payload)
 {

@@ -186,7 +186,7 @@ static esp_err_t agent_event(const agent_host_event_t *view, void *user_ctx)
             goto done;
         tracked = true;
     }
-    err = app_event_router_publish(event);
+    err = app_event_router_publish_agent(event);
     if (err != ESP_OK && tracked)
         (void)claw_im_session_clear_input_request(app_im_session_get(), view->session_id, event->request_id);
 done:

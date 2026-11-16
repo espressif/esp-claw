@@ -43,6 +43,7 @@ set(app_claw_srcs
     "app_agent_service.c"
     "app_im_session.c"
     "app_event_router.c"
+    "app_event_result.c"
     "app_im_gateway.c"
 )
 

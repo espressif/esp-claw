@@ -11,6 +11,7 @@ MANAGED = REPO / "application/edge_agent/managed_components"
 LUA = MANAGED / "espressif__lua/lua"
 CJSON = MANAGED / "espressif__cjson/cJSON"
 with tempfile.TemporaryDirectory(prefix="claw-agent-service-") as directory:
+    (Path(directory)/"sdkconfig.h").write_text("#define CONFIG_APP_CLAW_SCHEDULER 1\n")
     sources = sorted(p for p in LUA.glob("*.c") if p.name not in {"lua.c", "luac.c", "onelua.c"})
     sources += [RUNTIME / ("src/" + name + ".c") for name in
         ("claw_lua_value", "claw_lua_vm", "claw_lua_runtime", "claw_lua_result", "claw_lua_buffer")]
@@ -18,8 +19,9 @@ with tempfile.TemporaryDirectory(prefix="claw-agent-service-") as directory:
         REPO / 'components/runtime/agent_host/src/agent_host.c', REPO / 'components/runtime/agent_host/test_host/test_agent_service.c',
         REPO / "components/lua_modules/lua_module_agent/src/lua_module_agent.c",
         REPO / "components/app_shell/app_claw/app_agent_service.c",
+        REPO / "components/app_shell/app_claw/app_event_result.c",
         REPO / "components/app_shell/app_claw/app_cli_mailbox.c"]
-    includes = [REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/runtime/claw_lua_runtime/include', LUA, CJSON, REPO / 'components/runtime/agent_host/include',
+    includes = [Path(directory), REPO / "components/lua_modules/lua_module_scheduler/src", REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/runtime/claw_lua_runtime/include', LUA, CJSON, REPO / 'components/runtime/agent_host/include',
         REPO / "agent-framework/crates/claw-cabi/include",
         REPO / "components/lua_modules/lua_module_agent/src",
         REPO / 'components/lua_modules/lua_module_im/src',

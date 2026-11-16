@@ -15,6 +15,7 @@
 #include "claw_paths.h"
 #include "claw_im_session.h"
 #include "app_event_router.h"
+#include "app_scheduler.h"
 
 static const char *roots[CLAW_PATH_ROOT_MAX];
 const char *claw_paths_get(claw_path_root_t root)
@@ -427,6 +428,40 @@ static char *run(claw_lua_runtime_handle_t runtime, const char *code, const claw
 // The production application bridge must maintain IM pending state before publication.
 static atomic_uint bridge_outputs, bridge_requests, bridge_cleared, bridge_closed, bridge_deleted;
 static atomic_bool im_pending, fail_publish;
+static atomic_uint delivery_updates;
+esp_err_t claw_im_catalog_set_delivery(claw_im_catalog_handle_t h, uint32_t id, const char *state)
+{
+    (void)h;
+    assert(id == 7 && state);
+    atomic_fetch_add(&delivery_updates, 1);
+    return ESP_OK;
+}
+claw_scheduler_handle_t app_scheduler_get(void) { return NULL; }
+esp_err_t claw_scheduler_complete_event(claw_scheduler_handle_t h, const char *id, esp_err_t result)
+{ (void)h; (void)id; (void)result; assert(false); return ESP_FAIL; }
+static void check_result_authority(void)
+{
+    claw_event_t *e = calloc(1, sizeof(*e));
+    claw_event_router_result_t *r = calloc(1, sizeof(*r));
+    assert(e && r);
+    strcpy(e->source, "agent"); strcpy(e->event_type, "out_message"); e->session_id = 7;
+    r->action_count = 1; r->route = CLAW_EVENT_ROUTER_PROCESSED;
+    claw_execution_context_t ctx = {.source = CLAW_EXECUTION_MODEL, .principal = APP_ROUTER_AGENT_PRINCIPAL, .session_id = 7};
+    app_event_router_on_result(e, r, &ctx, NULL);
+    assert(!atomic_load(&delivery_updates));
+    ctx.source = CLAW_EXECUTION_ROUTER;
+    ctx.session_id = 8;
+    app_event_router_on_result(e, r, &ctx, NULL);
+    ctx.session_id = 7; ctx.event_hops = 1;
+    app_event_router_on_result(e, r, &ctx, NULL);
+    ctx.event_hops = 0; ctx.principal = "native-event-ingress";
+    app_event_router_on_result(e, r, &ctx, NULL);
+    assert(!atomic_load(&delivery_updates));
+    ctx.principal = APP_ROUTER_AGENT_PRINCIPAL;
+    app_event_router_on_result(e, r, &ctx, NULL);
+    assert(atomic_load(&delivery_updates) == 1);
+    free(e); free(r);
+}
 claw_im_session_handle_t app_im_session_get(void)
 {
     return (void *)1;
@@ -476,7 +511,7 @@ esp_err_t claw_im_session_forget(claw_im_session_handle_t h, uint32_t id)
     atomic_fetch_add(&bridge_deleted, 1);
     return ESP_OK;
 }
-esp_err_t app_event_router_publish(const claw_event_t *e)
+esp_err_t app_event_router_publish_agent(const claw_event_t *e)
 {
     assert(!strcmp(e->source, "agent"));
     assert(e->session_id);
@@ -775,6 +810,7 @@ static void test_terminal_stream_reentry(void)
 }
 int main(int argc, char **argv)
 {
+    check_result_authority();
     assert(argc == 2);
     test_async_admission();
     test_reentrant_admission(false);

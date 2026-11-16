@@ -60,7 +60,9 @@ static esp_err_t begin_script(router_execution_t *execution, const cJSON *input)
                                   .timeout_ms = timeout ? (uint32_t)timeout->valueint : h->config.script_timeout_ms,
                                   .on_complete = script_complete,
                                   .completion_ctx = execution};
-    esp_err_t err = claw_lua_runtime_submit(h->config.runtime, &request, &execution->packet->context, execution->job);
+    execution->native_context = execution->packet->context;
+    execution->native_context.event_hops = execution->packet->hops + 1;
+    esp_err_t err = claw_lua_runtime_submit(h->config.runtime, &request, &execution->native_context, execution->job);
     free(json);
     // Rejection never transfers callback ownership. A successful submit may
     // already have completed; do not clear its completion record here.
