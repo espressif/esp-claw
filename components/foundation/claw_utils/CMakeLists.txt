@@ -5,6 +5,7 @@ idf_component_register(
         "src/claw_http_policy.c"
         "src/claw_json.c"
         "src/claw_paths.c"
+        "src/claw_png.c"
         "src/claw_task.c"
         "src/claw_version.c"
         "src/claw_utils_file.c"

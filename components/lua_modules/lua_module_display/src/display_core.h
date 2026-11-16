@@ -51,3 +51,5 @@ bool display_frame_active(display_handle_t handle);
 display_raster_t *display_draw_view(display_handle_t handle);
 const display_config_t *display_get_config(display_handle_t handle);
 const display_stats_t *display_get_stats(display_handle_t handle);
+// Borrow the last completed frame on the owning task; unavailable during a frame.
+esp_err_t display_snapshot(display_handle_t handle, const uint8_t **pixels);

@@ -1,0 +1,6 @@
+local display, storage, runtime = require("display"), require("storage"), require("runtime")
+local screen <close> = display.open()
+screen:begin({clear="#103060"})
+screen:fill_rect(10, 10, 60, 40, "#f04020")
+screen:present()
+return screen:screenshot(storage.join_path(storage.get_root_dir(), "display-" .. runtime.context().job_id .. ".png"))

@@ -414,6 +414,8 @@ static cJSON *runtime_job_json(const lua_job_t *job, bool result)
               cJSON_AddStringToObject(root, "status", claw_lua_job_status_name(job->status)) &&
               cJSON_AddStringToObject(root, "name", job->request.name ? job->request.name : "") &&
               cJSON_AddStringToObject(root, "path", job->request.path ? job->request.path : "") &&
+              cJSON_AddStringToObject(root, "correlation_id", job->context.correlation_id ? job->context.correlation_id : "") &&
+              cJSON_AddStringToObject(root, "tool_call_id", job->context.tool_call_id ? job->context.tool_call_id : "") &&
               cJSON_AddStringToObject(root, "exclusive", job->request.exclusive ? job->request.exclusive : "") &&
               cJSON_AddNumberToObject(root, "elapsed_ms", ((job->finished_us ? job->finished_us : esp_timer_get_time()) - job->created_us) / 1000) &&
               cJSON_AddStringToObject(root, "log_next_seq", sequence) &&
@@ -428,6 +430,10 @@ static cJSON *runtime_job_json(const lua_job_t *job, bool result)
                 job->outcome == CLAW_LUA_VM_TIMEOUT ? "timeout" :
                 job->outcome == CLAW_LUA_VM_STOPPED ? "cancelled" : "execution_failed") &&
                 cJSON_AddStringToObject(error, "message", job->error ? job->error : "execution resources unavailable");
+            if (job->error && strstr(job->error, "stack traceback:"))
+                ok = ok && cJSON_AddStringToObject(error, "traceback", job->error) &&
+                     cJSON_AddBoolToObject(error, "traceback_truncated", strstr(job->error, "[traceback truncated]") != NULL);
+            if (job->request.path) ok = ok && cJSON_AddStringToObject(error, "path", job->request.path);
         }
     }
     if (!ok) { cJSON_Delete(root); return NULL; }

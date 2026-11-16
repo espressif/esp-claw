@@ -5,6 +5,7 @@ idf_component_register(
         "src"
     REQUIRES
         claw_lua_runtime
+        claw_utils
         esp_new_jpeg
         heap
     PRIV_REQUIRES

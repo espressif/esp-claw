@@ -966,6 +966,7 @@ const char *claw_lua_runtime_job_id(lua_State *L)
 }
 
 claw_lua_runtime_handle_t claw_lua_runtime_from_state(lua_State *L) { (void)L; return NULL; }
+bool display_service_session_is_active(display_service_session_handle_t session) { return display_service_session_is_valid(session); }
 
 esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t runtime, const char *id_or_name,
                                   const claw_execution_context_t *context)

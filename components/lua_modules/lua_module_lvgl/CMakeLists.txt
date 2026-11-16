@@ -15,6 +15,7 @@ idf_component_register(
         "src/lua_lvgl_object.c"
         "src/lua_lvgl_parse.c"
         "src/lua_lvgl_runtime.c"
+        "src/lua_lvgl_diagnostics.c"
         "src/lua_lvgl_style.c"
         "src/lua_lvgl_symbols.c"
         "src/lua_lvgl_value.c"
@@ -23,6 +24,7 @@ idf_component_register(
     REQUIRES
         claw_lua_runtime
         claw_utils
+        lua_module_image
         display_service
         esp_lcd
         esp_timer

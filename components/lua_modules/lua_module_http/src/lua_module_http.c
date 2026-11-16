@@ -6,7 +6,10 @@
 
 static int http_request(lua_State *L)
 {
-    return lua_http_request_with_policy(L, 1, claw_lua_module_context(L, "http"), true);
+    claw_lua_runtime_log(L, "http.request", "begin");
+    int count = lua_http_request_with_policy(L, 1, claw_lua_module_context(L, "http"), true);
+    claw_lua_runtime_log(L, "http.request", count == 2 && lua_isnil(L, -2) ? "failed" : "completed");
+    return count;
 }
 
 static int http_open(lua_State *L)

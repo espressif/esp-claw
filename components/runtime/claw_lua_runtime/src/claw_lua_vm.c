@@ -11,6 +11,8 @@
 
 #define LUA_VM_HOOK_INTERVAL 100
 #define LUA_VM_ERROR_BYTES 2048
+#define LUA_VM_ERROR_MESSAGE_BYTES 512
+#define LUA_VM_LOG_OPERATION_BYTES 64
 
 struct claw_lua_budget_t {
     atomic_size_t used;
@@ -239,6 +241,58 @@ static int vm_denied(lua_State *L)
     return luaL_error(L, "use the storage/system modules for host operations");
 }
 
+static int vm_traceback(lua_State *L)
+{
+    const char *message = lua_tostring(L, 1);
+    if (!message) message = "non-string Lua error";
+    // A long application error must not displace the actual call chain.
+    luaL_traceback(L, L, NULL, 1);
+    int stack = lua_gettop(L);
+    size_t message_length = strlen(message), copied_message = message_length;
+    if (copied_message > LUA_VM_ERROR_MESSAGE_BYTES) {
+        copied_message = LUA_VM_ERROR_MESSAGE_BYTES;
+        while (copied_message && (((unsigned char)message[copied_message] & 0xc0) == 0x80)) --copied_message;
+    }
+    lua_pushlstring(L, message, copied_message);
+    lua_pushliteral(L, "\n");
+    lua_pushvalue(L, stack);
+    if (copied_message < message_length) {
+        lua_pushliteral(L, "\n[traceback truncated]");
+        lua_concat(L, 4);
+    } else lua_concat(L, 3);
+    size_t length;
+    const char *trace = lua_tolstring(L, -1, &length);
+    if (length > LUA_VM_ERROR_BYTES) {
+        size_t copied = LUA_VM_ERROR_BYTES - sizeof("\n[traceback truncated]") + 1;
+        while (copied && (((unsigned char)trace[copied] & 0xc0) == 0x80)) --copied;
+        lua_pushlstring(L, trace, copied);
+        lua_pushliteral(L, "\n[traceback truncated]");
+        lua_concat(L, 2);
+    }
+    return 1;
+}
+
+int claw_lua_runtime_pcall(lua_State *L, int nargs, int nresults)
+{
+    int function = lua_gettop(L) - nargs;
+    lua_pushcfunction(L, vm_traceback);
+    lua_insert(L, function);
+    int status = lua_pcall(L, nargs, nresults, function);
+    lua_remove(L, function);
+    return status;
+}
+
+void claw_lua_runtime_log(lua_State *L, const char *operation, const char *message)
+{
+    const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
+    if (!call || !call->log || !operation || !message) return;
+    call->log(call->log_ctx, "[native] ", 9);
+    call->log(call->log_ctx, operation, strnlen(operation, LUA_VM_LOG_OPERATION_BYTES));
+    call->log(call->log_ctx, ": ", 2);
+    call->log(call->log_ctx, message, strnlen(message, LUA_VM_ERROR_BYTES));
+    call->log(call->log_ctx, "\n", 1);
+}
+
 static void vm_standard_libraries(lua_State *L)
 {
     static const luaL_Reg libraries[] = {
@@ -284,8 +338,9 @@ static int vm_main(lua_State *L)
     lua_setglobal(L, "args");
     lua_sethook(L, vm_hook, LUA_MASKCOUNT, LUA_VM_HOOK_INTERVAL);
     vm_hook(L, NULL);
-    int status = luaL_loadbufferx(L, vm->source, vm->source_length,
-                                  vm->call.request->path ? vm->call.request->path : "=lua_exec", "t");
+    const char *chunk = vm->call.request->path ? lua_pushfstring(L, "@%s", vm->call.request->path) : lua_pushliteral(L, "=lua_exec");
+    int status = luaL_loadbufferx(L, vm->source, vm->source_length, chunk, "t");
+    lua_remove(L, -2);
     if (status != LUA_OK) return lua_error(L);
     lua_call(L, 0, LUA_MULTRET);
     vm_hook(L, NULL); // pcall inside a script cannot turn a requested stop into success.
@@ -378,7 +433,7 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
         return CLAW_LUA_VM_SCRIPT_ERROR;
     }
     lua_pushcfunction(L, vm_main);
-    int status = lua_pcall(L, 0, 0, 0);
+    int status = claw_lua_runtime_pcall(L, 0, 0);
     if (status != LUA_OK) {
         if (vm->outcome == CLAW_LUA_VM_OK) vm->outcome = CLAW_LUA_VM_SCRIPT_ERROR;
         const char *message = lua_tostring(L, -1);

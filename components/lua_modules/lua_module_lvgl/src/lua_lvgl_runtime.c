@@ -8,13 +8,12 @@
 static const char *TAG = "lua_lvgl";
 lua_lvgl_state_t s_lvgl;
 
-static char s_lvgl_job_id[CLAW_LUA_JOB_ID_SIZE];
 static void lua_lvgl_exit_request_cb(display_service_session_handle_t session, void *user_ctx)
 {
     (void)session;
     const claw_execution_context_t context = {.source = CLAW_EXECUTION_SERVICE, .principal = "display-gesture"};
-    if (!s_lvgl_job_id[0]) return;
-    esp_err_t err = claw_lua_runtime_cancel(user_ctx, s_lvgl_job_id, &context);
+    if (!s_lvgl.job_id[0]) return;
+    esp_err_t err = claw_lua_runtime_cancel(user_ctx, s_lvgl.job_id, &context);
     if (err != ESP_OK) ESP_LOGW(TAG, "exit gesture cancellation failed: %s", esp_err_to_name(err));
 }
 
@@ -142,6 +141,7 @@ static void lua_lvgl_release_runtime_locked(void)
     s_lvgl.root_screen = NULL;
     s_lvgl.runtime_initialized = false;
     s_lvgl.runtime_owner = NULL;
+    s_lvgl.runtime = NULL;
     s_lvgl.flush_callbacks_registered = false;
     s_lvgl.flush_pending = false;
     s_lvgl.generation++;
@@ -157,7 +157,7 @@ static void lua_lvgl_session_cleanup_cb(display_service_session_handle_t session
         return;
     }
     lua_lvgl_release_runtime_locked();
-    s_lvgl_job_id[0] = '\0';
+    s_lvgl.job_id[0] = '\0';
     if (s_lvgl.mutex) {
         xSemaphoreGive(s_lvgl.mutex);
     }
@@ -234,7 +234,7 @@ static int lua_lvgl_init(lua_State *L)
     }
     lua_lvgl_unlock();
 
-    strlcpy(s_lvgl_job_id, job_id, sizeof(s_lvgl_job_id));
+    strlcpy(s_lvgl.job_id, job_id, sizeof(s_lvgl.job_id));
     err = display_service_open(&(display_service_session_config_t) {
         .owner_name = "lua_lvgl",
         .mode = DISPLAY_SERVICE_MODE_EXCLUSIVE_LVGL,
@@ -250,7 +250,7 @@ static int lua_lvgl_init(lua_State *L)
         },
     }, &session);
     if (err != ESP_OK) {
-        s_lvgl_job_id[0] = '\0';
+        s_lvgl.job_id[0] = '\0';
         return lua_lvgl_error_esp(L, "open display session", err);
     }
     display = display_service_session_display(session);
@@ -293,6 +293,7 @@ static int lua_lvgl_init(lua_State *L)
     s_lvgl.root_screen = root_screen;
     s_lvgl.runtime_initialized = true;
     s_lvgl.runtime_owner = L;
+    s_lvgl.runtime = claw_lua_runtime_from_state(L);
     s_lvgl.task_stop = false;
     lua_lvgl_unlock();
 

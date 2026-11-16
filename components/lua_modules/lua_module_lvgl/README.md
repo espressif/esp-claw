@@ -78,6 +78,61 @@ Shutdown:
 lvgl.deinit() -> true
 ```
 
+## Agent inspection, screenshots and test events
+
+`lvgl.status()` returns `{initialized,owner_job_id,width,height,snapshot_supported}`
+without claiming a display. This device-wide occupancy query does not grant
+permission to inspect or change that UI. Before initialization, support for the
+physical board remains unknown; module registration alone is not a hardware probe.
+
+`lvgl.inspect({max_nodes=64}?)` returns `{nodes,truncated}` for the active Lua
+screen. Nodes contain `node_id`, `parent_id` (0 for the root), `type`, `text`,
+`x/y/width/height`, `hidden`, `disabled`, `checked`, and `text_truncated`.
+Label text is bounded to 159 UTF-8 bytes. Traversal is limited to 1–256 nodes
+and 16 child levels, with truncation reported explicitly. Layout is updated
+before inspection. Lua-created/tracked widgets also have an opaque `target`
+token; internal native children may have no token. Tokens become invalid when
+the object is deleted or the UI runtime is replaced; node indices are only
+positions in that inspection result.
+
+`lvgl.screenshot(path, {max_bytes=4194304}?)` renders the active application
+screen and saves a lossless PNG. It captures the application's LVGL scene,
+not physical scanout or system overlay layers. It requires `LV_USE_SNAPSHOT`
+(enabled in application defaults). A disabled renderer returns `not_supported`.
+The `.png` path must be writable DATA and must not exist. Success returns
+`{path,mime_type="image/png",width,height,bytes,captured_at_us}`; the timestamp is
+a decimal string of monotonic device microseconds. The PNG can be passed to
+`llm_inspect.inspect_image` when that module is available.
+
+Snapshots use the calling job's allocation budget, with dimensions up to 4096
+and a `max_bytes` bound of 1–4 MiB for both the native snapshot buffer and the PNG
+output. UI lock acquisition has a timeout; rendering checks cancellation before
+and after the native renderer, which cannot be preempted mid-call. PNG encoding
+runs after unlocking and checks cancellation each row. Existing files are never overwritten;
+partial new output is removed on failure. Small memory budgets may reject capture
+even when the display itself is running. Inspection never allocates Lua tables
+while holding UI locks.
+
+`lvgl.test_event({target=...,event="clicked"|"pressed"|"released"})` dispatches
+an explicitly synthetic widget event. It returns `{status="accepted",synthetic=true}`;
+the owning UI job executes queued Lua callbacks when it calls `process_events`
+or `run`. Callbacks now receive `{synthetic=boolean}`; existing no-argument
+callbacks remain compatible. Coalesced events report synthetic=true if any
+coalesced event was synthetic. Hidden, disabled, deleted or inactive-screen
+targets fail. This tests event handling, not touch hit-testing or pointer physics,
+and it does not simulate all widget state changes normally driven by an input
+device. Observe the resulting tree/screenshot rather than assuming completion.
+
+All three APIs can be called from the UI job or another job in the same runtime
+with existing job-management authority for the UI owner. Ordinary model/MCP jobs
+from other sessions are refused; trusted service/router/console callers retain
+their existing authority. Diagnostics do not transfer display ownership. Event
+draining and subscription changes remain restricted to the owning UI VM. Errors
+return `nil,{code,message}`; malformed arguments can raise. Do not replay an
+event automatically after an uncertain result. See `test/lvgl_feedback.lua`.
+
+Host verification: `python3 components/lua_modules/lua_module_lvgl/test_host/run_tests.py`.
+
 ## Touch Input
 
 The board's LCD touch device is connected automatically. After `lvgl.init(...)`, widgets receive touch events without registering an input handle.

@@ -106,9 +106,19 @@ int main(int argc, char **argv)
     assert(asprintf(&data, "%s/business", argv[1])>0); assert(asprintf(&system,"%s/system",argv[1])>0);
     assert(asprintf(&results,"%s/results",data)>0); mkdir(data,0700); mkdir(system,0700);
     roots[CLAW_PATH_DATA]=data; roots[CLAW_PATH_SYSTEM]=system;
+    claw_hw_registry_handle_t hardware;
+    assert(claw_hw_registry_create(&hardware) == ESP_OK);
+    const claw_hw_resource_config_t resources[] = {{.resource="device:test-screen",.policy=CLAW_HW_EXCLUSIVE},
+        {.resource="device:test-bus",.policy=CLAW_HW_SHARED}};
+    assert(claw_hw_registry_register(hardware, resources, 2) == ESP_OK);
+    const char *keys[] = {"device:test-screen", "device:test-bus"};
+    const claw_hw_claim_config_t claim = {.owner="lua/job/1111111111111111",.resources=keys,.resource_count=2};
+    claw_hw_claim_id_t claim_id;
+    assert(claw_hw_registry_claim(hardware, &claim, &claim_id) == ESP_OK);
     claw_lua_runtime_config_t config = {.max_jobs=8,.max_concurrent=4,.max_script_bytes=65536,.max_args_bytes=65536,.max_vm_bytes=512*1024,
         .max_result_bytes=32768,.max_inline_result_bytes=1024,.log_bytes=256,.result_storage_bytes=32768,.result_ttl_seconds=600,
         .default_timeout_ms=5000,.max_nested_depth=4,.task_stack_bytes=16384,.system_root=system,.data_root=data,.results_dir=results};
+    config.hw_registry = hardware;
     const char *providers[]={"brave","tavily","bocha"};
     for(unsigned provider=0;provider<3;++provider) {
         claw_lua_runtime_handle_t runtime; assert(claw_lua_runtime_create(&config,&runtime)==ESP_OK);
@@ -129,6 +139,25 @@ int main(int argc, char **argv)
         json=run(runtime,"return require('web_search').search({query='provider_redirect'})",NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"provider_error"));free(json);
         assert(host_http_calls()==calls+1);
         if (!provider) {
+            char *development_path;
+            assert(asprintf(&development_path, "%s/development.lua", data) > 0);
+            json = run(runtime, NULL, development_path, CLAW_LUA_JOB_DONE); free(json); free(development_path);
+            json = run(runtime, "local function inner() error('nested failure') end; local function outer() inner(); return 1 end; local result=outer(); return result", NULL, CLAW_LUA_JOB_FAILED);
+            assert(strstr(json, "stack traceback:") && strstr(json, "inner") && strstr(json, "outer") && strstr(json, "\"traceback\"")); free(json);
+            json = run(runtime, "error(string.rep('错',1000))", NULL, CLAW_LUA_JOB_FAILED);
+            cJSON *failed = cJSON_Parse(json); assert(failed);
+            const char *failed_id = cJSON_GetStringValue(cJSON_GetObjectItem(failed, "job_id"));
+            char *diagnostic_code;
+            assert(asprintf(&diagnostic_code,"local d=require('runtime').diagnostics{job_id='%s'}; assert(d.job.error.traceback_truncated); return true",failed_id)>0);
+            cJSON_Delete(failed); free(json);
+            json = run(runtime, diagnostic_code, NULL, CLAW_LUA_JOB_DONE); free(json);
+            context.session_id = 123;
+            char *forbidden_code;
+            const char *id_begin = strstr(diagnostic_code,"job_id='") + strlen("job_id='");
+            assert(asprintf(&forbidden_code,"local r,e=require('runtime').diagnostics{job_id='%.16s'}; assert(r==nil and e.code=='not_found'); return true",id_begin)>0);
+            json = run(runtime, forbidden_code, NULL, CLAW_LUA_JOB_DONE); free(json);
+            context.session_id = UINT64_MAX;
+            free(forbidden_code); free(diagnostic_code);
             json=run(runtime,"assert(require('runtime').context().script_path == nil); return true",NULL,CLAW_LUA_JOB_DONE);free(json);
             extern void host_advance_time(int64_t);
             host_advance_time(31LL*24*60*60*1000000);
@@ -171,5 +200,8 @@ int main(int argc, char **argv)
         assert(host_system_pending_restarts()==0);
         printf("business module tests passed: %s\n",providers[provider]);
     }
+    assert(claw_hw_registry_release(hardware, claim_id) == ESP_OK);
+    assert(claw_hw_registry_unregister(hardware, keys, 2) == ESP_OK);
+    assert(claw_hw_registry_delete(hardware) == ESP_OK);
     free(data);free(system);free(results);return 0;
 }

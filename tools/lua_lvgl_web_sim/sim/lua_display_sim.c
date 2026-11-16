@@ -11,6 +11,8 @@
 #include "display_text.h"
 #include "display_bitmap.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "lua_image.h"
 #include "lauxlib.h"
 
 #define DISPLAY_SCREEN_MT "display.screen"
@@ -476,7 +478,30 @@ static int lua_display_unsupported(lua_State *L)
     return luaL_error(L, "display images are not supported in the simulator");
 }
 
+static int lua_display_screenshot(lua_State *L)
+{
+    size_t length;
+    const char *path = luaL_checklstring(L, 2, &length);
+    luaL_argcheck(L, strlen(path) == length, 2, "path contains NUL");
+    int maximum = LUA_IMAGE_SNAPSHOT_MAX_BYTES;
+    if (!lua_isnoneornil(L, 3)) {
+        luaL_checktype(L, 3, LUA_TTABLE);
+        maximum = lua_display_field_integer(L, 3, "max_bytes", maximum);
+        luaL_argcheck(L, maximum > 0 && maximum <= LUA_IMAGE_SNAPSHOT_MAX_BYTES, 3, "invalid max_bytes");
+    }
+    display_handle_t handle = lua_display_screen(L)->handle;
+    const uint8_t *pixels;
+    if (display_snapshot(handle, &pixels) != ESP_OK)
+        return claw_lua_module_error(L, "invalid_state", "screenshot requires a completed frame on its owning job");
+    const display_config_t *config = display_get_config(handle);
+    size_t bpp = config->pixel_format == DISPLAY_PIXEL_FORMAT_RGB565 ? 2 : 3;
+    return lua_image_write_snapshot(L, path, pixels, config->info.width, config->info.height,
+        (size_t)config->info.width * bpp, bpp == 2 ? LUA_IMAGE_FORMAT_RGB565LE : LUA_IMAGE_FORMAT_BGR888,
+        (size_t)maximum, esp_timer_get_time());
+}
+
 static const luaL_Reg s_screen_methods[] = {
+    {"screenshot", lua_display_screenshot},
     {"info", lua_display_info}, {"stats", lua_display_stats},
     {"close", lua_display_close}, {"begin", lua_display_begin}, {"present", lua_display_present},
     {"save", lua_display_save}, {"restore", lua_display_restore}, {"translate", lua_display_translate}, {"clip", lua_display_clip},
@@ -487,6 +512,19 @@ static const luaL_Reg s_screen_methods[] = {
     {"text", lua_display_text}, {"measure_text", lua_display_measure_text},
     {NULL, NULL},
 };
+
+static int lua_display_status(lua_State *L)
+{
+    lua_rawgetp(L, LUA_REGISTRYINDEX, &s_registry_screen_key);
+    lua_display_screen_t *screen = luaL_testudata(L, -1, DISPLAY_SCREEN_MT);
+    bool opened = screen && screen->handle;
+    lua_pop(L, 1);
+    lua_createtable(L, 0, 3);
+    lua_pushboolean(L, opened); lua_setfield(L, -2, "opened");
+    lua_pushboolean(L, false); lua_setfield(L, -2, "recovering");
+    lua_pushstring(L, opened ? claw_lua_runtime_job_id(L) : ""); lua_setfield(L, -2, "owner_job_id");
+    return 1;
+}
 
 int luaopen_display(lua_State *L)
 {
@@ -510,6 +548,7 @@ int luaopen_display(lua_State *L)
     lua_pop(L, 1);
     lua_createtable(L, 0, 3);
     lua_pushcfunction(L, lua_display_open); lua_setfield(L, -2, "open");
+    lua_pushcfunction(L, lua_display_status); lua_setfield(L, -2, "status");
     lua_pushcfunction(L, lua_display_pack_color); lua_setfield(L, -2, "color");
     lua_pushcfunction(L, lua_display_load_font); lua_setfield(L, -2, "load_font");
     return 1;

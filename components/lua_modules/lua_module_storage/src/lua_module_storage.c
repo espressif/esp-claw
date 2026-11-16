@@ -261,6 +261,7 @@ static int lua_module_storage_write_file(lua_State *L)
     if (fflush(file) || fsync(fileno(file))) ok = false;
     if (fclose(file)) ok = false;
     if (!ok) return luaL_error(L, "write failed: %s", path);
+    claw_lua_runtime_log(L, "storage.write_file", "completed");
     lua_pushboolean(L, true);
     return 1;
 }
@@ -289,6 +290,7 @@ static int lua_module_storage_read_file(lua_State *L)
     if (fclose(guard->file)) ok = false;
     guard->file = NULL;
     if (!ok) return luaL_error(L, "file read failed: %s", path);
+    claw_lua_runtime_log(L, "storage.read_file", "completed");
     lua_pushlstring(L, bytes, actual);
     claw_lua_buffer_release(buffer);
     return 1;
