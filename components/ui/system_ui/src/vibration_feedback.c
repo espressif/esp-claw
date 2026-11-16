@@ -21,10 +21,12 @@
 #define SYSTEM_UI_VIBRATION_DEVICE_NAME "vibration_motor"
 #define APP_CLAW_VIBRATION_PULSE_MS 25
 #define APP_CLAW_VIBRATION_MIN_INTERVAL_MS 80
+#define APP_CLAW_VIBRATION_ACTIVE_PERCENT 100
 
 static TimerHandle_t s_vibration_timer;
 static TickType_t s_last_pulse_tick;
 static bool s_vibration_ready;
+static bool s_vibration_device_acquired;
 static uint32_t s_vibration_active_duty;
 
 static TickType_t system_ui_vibration_ms_to_ticks(uint32_t ms)
@@ -83,19 +85,21 @@ esp_err_t system_ui_vibration_init(void)
         return ESP_OK;
     }
 
-    // Use the already initialized Board Manager LEDC device; system_ui only changes its duty.
+    ESP_GOTO_ON_ERROR(esp_board_manager_init_device_by_name(SYSTEM_UI_VIBRATION_DEVICE_NAME),
+                      fail, TAG, "init vibration motor LEDC device failed");
+    s_vibration_device_acquired = true;
     ESP_GOTO_ON_ERROR(esp_board_manager_get_device_handle(SYSTEM_UI_VIBRATION_DEVICE_NAME, (void **)&ledc_handle),
                       fail, TAG, "get vibration motor LEDC handle failed");
     ESP_GOTO_ON_ERROR(esp_board_manager_get_device_config(SYSTEM_UI_VIBRATION_DEVICE_NAME, (void **)&device_config),
                       fail, TAG, "get vibration motor LEDC config failed");
-    ESP_GOTO_ON_FALSE(device_config != NULL && device_config->ledc_name != NULL && device_config->default_percent <= 100,
+    ESP_GOTO_ON_FALSE(device_config != NULL && device_config->ledc_name != NULL,
                       ESP_ERR_INVALID_ARG, fail, TAG, "invalid vibration motor LEDC config");
     ESP_GOTO_ON_ERROR(esp_board_manager_get_periph_config(device_config->ledc_name, (void **)&periph_config),
                       fail, TAG, "get vibration motor LEDC peripheral config failed");
     ESP_GOTO_ON_FALSE(ledc_handle != NULL && periph_config != NULL && periph_config->duty_resolution < 31,
                       ESP_ERR_INVALID_ARG, fail, TAG, "invalid vibration motor LEDC peripheral config");
 
-    s_vibration_active_duty = (device_config->default_percent * ((1U << (uint32_t)periph_config->duty_resolution) - 1U)) / 100U;
+    s_vibration_active_duty = (APP_CLAW_VIBRATION_ACTIVE_PERCENT * ((1U << (uint32_t)periph_config->duty_resolution) - 1U)) / 100U;
     s_vibration_ready = true;
     ESP_GOTO_ON_ERROR(system_ui_vibration_set_enabled(false), fail, TAG, "disable vibration motor failed");
 
@@ -112,6 +116,13 @@ esp_err_t system_ui_vibration_init(void)
 fail:
     s_vibration_ready = false;
     s_vibration_active_duty = 0;
+    if (s_vibration_device_acquired) {
+        esp_err_t deinit_err = esp_board_manager_deinit_device_by_name(SYSTEM_UI_VIBRATION_DEVICE_NAME);
+        if (deinit_err != ESP_OK) {
+            ESP_LOGE(TAG, "release vibration motor after init failure failed: %s", esp_err_to_name(deinit_err));
+        }
+        s_vibration_device_acquired = false;
+    }
     return ret;
 }
 
@@ -128,6 +139,13 @@ void system_ui_vibration_deinit(void)
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "disable vibration motor during deinit failed: %s", esp_err_to_name(err));
         }
+    }
+    if (s_vibration_device_acquired) {
+        esp_err_t err = esp_board_manager_deinit_device_by_name(SYSTEM_UI_VIBRATION_DEVICE_NAME);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "release vibration motor failed: %s", esp_err_to_name(err));
+        }
+        s_vibration_device_acquired = false;
     }
     s_vibration_ready = false;
     s_vibration_active_duty = 0;
