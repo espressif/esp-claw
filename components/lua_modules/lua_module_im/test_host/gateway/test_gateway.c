@@ -286,12 +286,39 @@ static void asynchronous(void)
     assert(atomic_load(&done.count) == 0 && b.calls == 0);
     destroy(&b);
 }
+static void platform_isolation(void)
+{
+    backend_t slow = {.mode = BLOCK_SEND}, fast = {0};
+    create(&slow, 2);
+    fast.gateway = slow.gateway;
+    atomic_init(&fast.ready, true);
+    register_backend(&slow, "one"); enable(&slow, "one");
+    register_backend(&fast, "two"); enable(&fast, "two");
+    completions_t a = {.gateway = slow.gateway}, b = {.gateway = slow.gateway};
+    assert(claw_im_gateway_send_message_async(slow.gateway, &message, sent, &a) == ESP_OK);
+    wait_entered(&slow);
+    // A second same-platform request at the queue head cannot block platform two.
+    assert(claw_im_gateway_send_message_async(slow.gateway, &message, sent, &a) == ESP_OK);
+    claw_im_gateway_message_t other = message;
+    other.channel = "two";
+    assert(claw_im_gateway_send_message_async(slow.gateway, &other, sent, &b) == ESP_OK);
+    int64_t until = esp_timer_get_time() + 1000000;
+    while (!atomic_load(&b.count) && esp_timer_get_time() < until) usleep(1000);
+    assert(atomic_load(&b.count) == 1 && !atomic_load(&a.count));
+    assert(b.result[0] == ESP_OK);
+    atomic_store(&slow.released, true);
+    assert(claw_im_gateway_stop(slow.gateway, 3000) == ESP_OK);
+    assert(atomic_load(&a.count) == 2);
+    assert(claw_im_gateway_unregister_platform(slow.gateway, "two") == ESP_OK);
+    destroy(&slow);
+}
+
 int main(void)
 {
     claw_im_gateway_handle_t handle = NULL;
     assert(claw_im_gateway_create(&(claw_im_gateway_config_t){.max_platforms = 33}, &handle) == ESP_ERR_INVALID_ARG);
     assert(claw_im_gateway_drain_platform(NULL, "one", 0) == ESP_ERR_INVALID_ARG);
     assert(claw_im_gateway_delete(NULL) == ESP_OK);
-    basics(); leases(); nested(); control(); asynchronous();
+    basics(); leases(); nested(); control(); asynchronous(); platform_isolation();
     puts("gateway ownership/admission/leases/stop/reentry tests: PASS");
 }

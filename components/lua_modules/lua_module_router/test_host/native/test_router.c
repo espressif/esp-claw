@@ -533,6 +533,50 @@ static void test_terminal_queue(claw_lua_runtime_handle_t runtime, const char *p
     assert(claw_event_router_delete(h) == ESP_OK);
 }
 
+typedef struct { atomic_bool entered, released; atomic_uint calls; } result_probe_t;
+static void slow_result(const claw_event_t *e, const claw_event_router_result_t *r, void *ctx)
+{
+    (void)e;
+    (void)r;
+    result_probe_t *p = ctx;
+    atomic_store(&p->entered, true);
+    while (!atomic_load(&p->released)) usleep(1000);
+}
+static esp_err_t record_send(void *ctx, const claw_event_router_message_t *m,
+                             const claw_event_router_action_context_t *a)
+{
+    (void)m;
+    result_probe_t *p = ctx;
+    atomic_fetch_add(&p->calls, 1);
+    a->complete(ESP_OK, a->complete_ctx);
+    return ESP_OK;
+}
+static void test_result_isolation(claw_lua_runtime_handle_t runtime, const char *path)
+{
+    file(path, "[{\"id\":\"result\",\"actions\":[{\"type\":\"im_send\",\"input\":{\"message\":\"ok\"}}]}]");
+    result_probe_t probe = {0};
+    claw_event_router_handle_t h;
+    const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path,
+        .im_send = record_send, .action_ctx = &probe, .on_result = slow_result, .user_ctx = &probe};
+    assert(claw_event_router_create(&config, &h) == ESP_OK);
+    assert(claw_event_router_start(h) == ESP_OK);
+    claw_execution_context_t ctx = {.source = CLAW_EXECUTION_ROUTER, .principal = "result", .session_id = 1};
+    claw_event_t e;
+    event(&e, "slow-result");
+    assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
+    int64_t until = esp_timer_get_time() + 1000000;
+    while (!atomic_load(&probe.entered) && esp_timer_get_time() < until) usleep(1000);
+    assert(atomic_load(&probe.entered));
+    event(&e, "independent-action");
+    ctx.session_id = 2;
+    assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
+    wait_count(&probe.calls, 2);
+    assert(claw_event_router_stop(h, 5) == ESP_ERR_TIMEOUT);
+    atomic_store(&probe.released, true);
+    assert(claw_event_router_stop(h, 3000) == ESP_OK);
+    assert(claw_event_router_delete(h) == ESP_OK);
+}
+
 int main(int argc, char **argv)
 {
     templates();
@@ -701,6 +745,7 @@ int main(int argc, char **argv)
     atomic_store(&gate_release, true);
     assert(claw_event_router_stop(router, 3000) == ESP_OK);
     assert(claw_event_router_start(router) == ESP_ERR_INVALID_STATE);
+    test_result_isolation(runtime, rules);
     test_terminal_queue(runtime, rules);
     test_lanes(runtime, rules);
     test_native_deadline(runtime, rules);

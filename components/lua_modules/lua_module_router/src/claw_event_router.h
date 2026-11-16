@@ -55,7 +55,8 @@ typedef struct {
     char ack[256];
 } claw_event_router_result_t;
 
-// Borrowed values; called without router locks. Keep bounded and never stop or
+// Borrowed values; called on a separate bounded result worker without router locks.
+// Callback envelopes remain charged to admission until return. Never stop or
 // delete this router from its own callback. Publication/CRUD are reentrant.
 typedef void (*claw_event_router_result_cb_t)(const claw_event_t *event, const claw_event_router_result_t *result,
                                               void *ctx);

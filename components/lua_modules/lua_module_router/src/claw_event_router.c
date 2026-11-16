@@ -258,18 +258,54 @@ static void retire_packet(claw_event_router_handle_t h, router_event_t *packet)
     router_lock(h);
     h->last = packet->result;
     router_unlock(h);
-    if (h->config.on_result) {
-        callback_router = h;
-        h->config.on_result(&packet->event, &packet->result, h->config.user_ctx);
-        callback_router = NULL;
-    }
-    size_t bytes = packet->bytes;
-    free_packet(packet);
+    packet->next = NULL;
     router_lock(h);
-    --h->admitted_count;
-    h->admitted_bytes -= bytes;
+    if (h->result_tail)
+        h->result_tail->next = packet;
+    else
+        h->result_head = packet;
+    h->result_tail = packet;
+    xSemaphoreGive(h->result_wake);
     router_unlock(h);
 }
+// Callback I/O never occupies the coordinator. Envelopes keep admission charged
+// through callback exit; the result queue cannot exceed the event budget.
+static void result_worker(void *arg)
+{
+    claw_event_router_handle_t h = arg;
+    for (;;) {
+        router_lock(h);
+        router_event_t *packet = h->result_head;
+        if (packet) {
+            h->result_head = packet->next;
+            if (!h->result_head)
+                h->result_tail = NULL;
+        }
+        bool done = h->stopping && !atomic_load(&h->running) && !packet;
+        router_unlock(h);
+        if (done)
+            break;
+        if (!packet) {
+            xSemaphoreTake(h->result_wake, portMAX_DELAY);
+            continue;
+        }
+        if (h->config.on_result) {
+            callback_router = h;
+            h->config.on_result(&packet->event, &packet->result, h->config.user_ctx);
+            callback_router = NULL;
+        }
+        size_t bytes = packet->bytes;
+        free_packet(packet);
+        router_lock(h);
+        --h->admitted_count;
+        h->admitted_bytes -= bytes;
+        xSemaphoreGive(h->wake);
+        router_unlock(h);
+    }
+    atomic_store(&h->results_running, false);
+    claw_task_delete(NULL);
+}
+
 static void worker(void *arg)
 {
     claw_event_router_handle_t h = arg;
@@ -330,7 +366,10 @@ static void worker(void *arg)
         if (!progress)
             xSemaphoreTake(h->wake, wait);
     }
+    router_lock(h);
     atomic_store(&h->running, false);
+    xSemaphoreGive(h->result_wake);
+    router_unlock(h);
     claw_task_delete(NULL);
 }
 
@@ -376,10 +415,12 @@ esp_err_t claw_event_router_create(const claw_event_router_config_t *config, cla
     h->edits = xSemaphoreCreateMutex();
     h->lifecycle = xSemaphoreCreateMutex();
     h->wake = xSemaphoreCreateCounting(1, 0);
+    h->result_wake = xSemaphoreCreateCounting(1, 0);
+    atomic_init(&h->results_running, false);
     atomic_init(&h->running, false);
     esp_err_t err = ESP_ERR_NO_MEM;
     if (!h->execution || !h->rules_path || (config->recovery_rules_path && !h->recovery_path) || !h->mutex || !h->edits ||
-        !h->lifecycle || !h->wake)
+        !h->lifecycle || !h->wake || !h->result_wake)
         goto fail;
     err = router_rules_load(h, true);
     if (err != ESP_OK)
@@ -396,6 +437,8 @@ fail:
         vSemaphoreDelete(h->lifecycle);
     if (h->wake)
         vSemaphoreDelete(h->wake);
+    if (h->result_wake)
+        vSemaphoreDelete(h->result_wake);
     free(h->execution);
     free(h->rules_path);
     free(h->recovery_path);
@@ -421,8 +464,16 @@ esp_err_t claw_event_router_start(claw_event_router_handle_t h)
         if (claw_task_create(&task, worker, h, NULL) != pdPASS) {
             atomic_store(&h->running, false);
             err = ESP_ERR_NO_MEM;
-        } else
+        } else {
             h->started = true;
+            atomic_store(&h->results_running, true);
+            if (claw_task_create(&task, result_worker, h, NULL) != pdPASS) {
+                atomic_store(&h->results_running, false);
+                h->stopping = true;
+                xSemaphoreGive(h->wake);
+                err = ESP_ERR_NO_MEM;
+            }
+        }
     }
     router_unlock(h);
     xSemaphoreGive(h->lifecycle);
@@ -450,9 +501,9 @@ esp_err_t claw_event_router_stop(claw_event_router_handle_t h, uint32_t wait_ms)
         return ESP_ERR_TIMEOUT;
     }
     xSemaphoreGive(h->edits);
-    while (atomic_load(&h->running) && esp_timer_get_time() < deadline)
+    while ((atomic_load(&h->running) || atomic_load(&h->results_running)) && esp_timer_get_time() < deadline)
         vTaskDelay(pdMS_TO_TICKS(1));
-    esp_err_t err = atomic_load(&h->running) ? ESP_ERR_TIMEOUT : ESP_OK;
+    esp_err_t err = atomic_load(&h->running) || atomic_load(&h->results_running) ? ESP_ERR_TIMEOUT : ESP_OK;
     xSemaphoreGive(h->lifecycle);
     return err;
 }
@@ -460,7 +511,7 @@ esp_err_t claw_event_router_delete(claw_event_router_handle_t h)
 {
     if (!h)
         return ESP_OK;
-    if (callback_router == h || atomic_load(&h->running) || (h->started && !h->stopping))
+    if (callback_router == h || atomic_load(&h->running) || atomic_load(&h->results_running) || (h->started && !h->stopping))
         return ESP_ERR_INVALID_STATE;
     if (!xSemaphoreTake(h->edits, 0))
         return ESP_ERR_INVALID_STATE;
@@ -470,6 +521,7 @@ esp_err_t claw_event_router_delete(claw_event_router_handle_t h)
     vSemaphoreDelete(h->edits);
     vSemaphoreDelete(h->lifecycle);
     vSemaphoreDelete(h->wake);
+    vSemaphoreDelete(h->result_wake);
     free(h->execution);
     free(h->rules_path);
     free(h->recovery_path);

@@ -12,6 +12,8 @@
 #define DRAIN_POLL_MS 10
 #define DEFAULT_SEND_REQUESTS 16
 #define DEFAULT_SEND_BYTES (256 * 1024)
+#define DEFAULT_SEND_WORKERS 4
+#define MAX_SEND_WORKERS 16
 #define DEFAULT_SEND_STACK_BYTES (16 * 1024)
 
 esp_err_t claw_im_gateway_check_control(const claw_im_gateway_control_t *control)
@@ -59,7 +61,8 @@ struct claw_im_gateway_t {
     send_request_t *send_head, *send_tail;
     size_t send_requests, send_bytes, max_send_requests, max_send_bytes;
     uint32_t send_stack_bytes;
-    atomic_bool worker_running;
+    atomic_uint workers_running;
+    size_t max_send_workers;
     platform_t *platforms;
     size_t capacity;
     bool stopping;
@@ -104,7 +107,7 @@ static platform_t *find(claw_im_gateway_handle_t h, const char *channel)
 esp_err_t claw_im_gateway_create(const claw_im_gateway_config_t *config, claw_im_gateway_handle_t *out)
 {
     if (!config || !out || config->max_platforms > MAX_PLATFORMS ||
-        config->max_send_requests > 128 || config->max_send_bytes > 16 * 1024 * 1024 ||
+        config->max_send_workers > MAX_SEND_WORKERS || config->max_send_requests > 128 || config->max_send_bytes > 16 * 1024 * 1024 ||
         (config->send_stack_bytes && (config->send_stack_bytes < 8192 || config->send_stack_bytes > 65536)))
         return ESP_ERR_INVALID_ARG;
     *out = NULL;
@@ -114,11 +117,14 @@ esp_err_t claw_im_gateway_create(const claw_im_gateway_config_t *config, claw_im
     h->capacity = config->max_platforms ? config->max_platforms : DEFAULT_PLATFORMS;
     h->platforms = calloc(h->capacity, sizeof(*h->platforms));
     h->mutex = xSemaphoreCreateMutex();
-    h->send_wake = xSemaphoreCreateCounting(1, 0);
+    h->send_wake = xSemaphoreCreateCounting(MAX_SEND_WORKERS, 0);
     h->max_send_requests = config->max_send_requests ? config->max_send_requests : DEFAULT_SEND_REQUESTS;
     h->max_send_bytes = config->max_send_bytes ? config->max_send_bytes : DEFAULT_SEND_BYTES;
     h->send_stack_bytes = config->send_stack_bytes ? config->send_stack_bytes : DEFAULT_SEND_STACK_BYTES;
-    atomic_init(&h->worker_running, false);
+    atomic_init(&h->workers_running, 0);
+    h->max_send_workers = config->max_send_workers ? config->max_send_workers : DEFAULT_SEND_WORKERS;
+    if (h->max_send_workers > h->capacity)
+        h->max_send_workers = h->capacity;
     if (!h->platforms || !h->mutex || !h->send_wake) {
         if (h->send_wake)
             vSemaphoreDelete(h->send_wake);
@@ -202,7 +208,7 @@ static esp_err_t wait_idle(claw_im_gateway_handle_t h, const char *channel, uint
             if (h->platforms[i].used && (!channel || !strcmp(channel, h->platforms[i].channel)))
                 active += h->platforms[i].leases;
         unlock(h);
-        if (!active && (channel || !atomic_load(&h->worker_running)))
+        if (!active && (channel || !atomic_load(&h->workers_running)))
             return ESP_OK;
         if (esp_timer_get_time() >= deadline)
             return ESP_ERR_TIMEOUT;
@@ -235,7 +241,7 @@ esp_err_t claw_im_gateway_delete(claw_im_gateway_handle_t h)
     if (!h)
         return ESP_OK;
     lock(h);
-    bool busy = !h->stopping || atomic_load(&h->worker_running) || h->send_requests;
+    bool busy = !h->stopping || atomic_load(&h->workers_running) || h->send_requests;
     for (size_t i = 0; i < h->capacity; ++i)
         busy |= h->platforms[i].used;
     unlock(h);
@@ -338,25 +344,33 @@ static void send_worker(void *arg)
     claw_im_gateway_handle_t h = arg;
     for (;;) {
         lock(h);
-        send_request_t *request = h->send_head;
+        send_request_t **link = &h->send_head, *previous = NULL;
+        while (*link) {
+            platform_t *candidate = (*link)->platform;
+            // Skip a busy platform; callbacks as well as backend calls keep
+            // FIFO order within a platform, including during terminal stop.
+            if (!candidate->sending)
+                break;
+            previous = *link;
+            link = &(*link)->next;
+        }
+        send_request_t *request = *link;
         if (!request && h->stopping) {
-            atomic_store(&h->worker_running, false);
+            atomic_fetch_sub(&h->workers_running, 1);
             unlock(h);
             claw_task_delete(NULL);
             return;
         }
-        // Existing synchronous calls retain their platform lease. Do not race
-        // their backend, and do not consume a second worker just to wait.
-        if (!request || (request->platform->sending && !h->stopping && request->platform->enabled)) {
+        if (!request) {
             unlock(h);
-            xSemaphoreTake(h->send_wake, portMAX_DELAY);
+            xSemaphoreTake(h->send_wake, pdMS_TO_TICKS(DRAIN_POLL_MS));
             continue;
         }
-        h->send_head = request->next;
-        if (!h->send_head)
-            h->send_tail = NULL;
+        *link = request->next;
+        if (h->send_tail == request)
+            h->send_tail = previous;
         platform_t *p = request->platform;
-        bool claimed = !h->stopping && p->enabled;
+        bool claimed = !h->stopping && p->enabled && !p->sending;
         if (claimed)
             p->sending = true;
         unlock(h);
@@ -438,13 +452,17 @@ esp_err_t claw_im_gateway_send_message_async(claw_im_gateway_handle_t h,
     lock(h);
     if (h->stopping || !p->enabled)
         err = ESP_ERR_INVALID_STATE;
-    else if (!atomic_load(&h->worker_running)) {
+    else {
         const claw_task_config_t task = {.name = "im_send", .stack_size = h->send_stack_bytes, .priority = 3,
                                          .core_id = tskNO_AFFINITY, .stack_policy = CLAW_TASK_STACK_PREFER_PSRAM};
-        atomic_store(&h->worker_running, true);
-        if (claw_task_create(&task, send_worker, h, NULL) != pdPASS) {
-            atomic_store(&h->worker_running, false);
-            err = ESP_ERR_NO_MEM;
+        while (atomic_load(&h->workers_running) < h->max_send_workers) {
+            atomic_fetch_add(&h->workers_running, 1);
+            if (claw_task_create(&task, send_worker, h, NULL) != pdPASS) {
+                atomic_fetch_sub(&h->workers_running, 1);
+                if (!atomic_load(&h->workers_running))
+                    err = ESP_ERR_NO_MEM;
+                break;
+            }
         }
     }
     if (err == ESP_OK) {

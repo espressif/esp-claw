@@ -89,7 +89,8 @@ typedef struct {
     size_t max_platforms; // Default 8, maximum 32.
     size_t max_send_requests; // Shared synchronous/async admission, default 16, max 128.
     size_t max_send_bytes;    // Retained send data, default 256 KiB, max 16 MiB.
-    uint32_t send_stack_bytes; // Async worker, default 16 KiB, min 8 KiB.
+    size_t max_send_workers; // Bounded platform concurrency, default 4, max 16.
+    uint32_t send_stack_bytes; // Per async worker, default 16 KiB, min 8 KiB.
     claw_im_gateway_inbound_handler_fn inbound_handler;
     void *inbound_user_ctx;
 } claw_im_gateway_config_t;

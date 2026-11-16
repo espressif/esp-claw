@@ -56,11 +56,11 @@ typedef enum { ROUTER_EXEC_READY, ROUTER_EXEC_WAITING, ROUTER_EXEC_DONE } router
 struct claw_event_router_t {
     claw_event_router_config_t config;
     char *rules_path, *recovery_path;
-    SemaphoreHandle_t mutex, edits, lifecycle, wake;
+    SemaphoreHandle_t mutex, edits, lifecycle, wake, result_wake;
     bool started, stopping;
-    atomic_bool running;
+    atomic_bool running, results_running;
     router_rules_t *rules;
-    router_event_t *head, *tail;
+    router_event_t *head, *tail, *result_head, *result_tail;
     size_t queued, admitted_count, admitted_bytes;
     size_t snapshot_count, snapshot_bytes;
     uint64_t revision;
