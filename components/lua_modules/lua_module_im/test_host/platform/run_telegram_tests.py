@@ -19,6 +19,7 @@ with tempfile.TemporaryDirectory(prefix='claw-tg-') as directory:
                '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
     command += ['-I' + str(p) for p in includes] + list(map(str, sources))
     binary = Path(directory) / 'telegram'
+    command += [str(Path(__file__).resolve().parents[5] / 'components/lua_modules/lua_module_im/test_host/host_tasks.c')]
     subprocess.run(command + ['-pthread', '-lm', '-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc', '-o', str(binary)], check=True)
     data = Path(directory) / 'data'
     data.mkdir()

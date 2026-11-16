@@ -210,6 +210,114 @@
                   "type": "boolean"
                 }
               }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "input"
+              ],
+              "properties": {
+                "type": {
+                  "const": "im_send"
+                },
+                "fail_open": {
+                  "type": "boolean"
+                },
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "channel": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "chat_id": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "message": {
+                      "type": "string",
+                      "maxLength": 65536,
+                      "minLength": 1
+                    },
+                    "message_id": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "event_type": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "link_url": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "link_label": {
+                      "type": "string",
+                      "maxLength": 65536
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "input"
+              ],
+              "properties": {
+                "type": {
+                  "const": "agent_input"
+                },
+                "fail_open": {
+                  "type": "boolean"
+                },
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 65536,
+                      "minLength": 1
+                    },
+                    "session_id": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4294967295
+                        }
+                      ]
+                    },
+                    "request_id": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4294967295
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
             }
           ]
         }

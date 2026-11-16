@@ -23,5 +23,6 @@ with tempfile.TemporaryDirectory(prefix='claw-wechat-qr-') as directory:
                '-ffunction-sections', '-DTF_PSA_CRYPTO_CONFIG_FILE="qq_crypto_config.h"', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
     command += ['-I' + str(p) for p in includes] + list(map(str, sources))
     binary = Path(directory) / 'wechat-qr'
+    command += [str(Path(__file__).resolve().parents[5] / 'components/lua_modules/lua_module_im/test_host/host_tasks.c')]
     subprocess.run(command + ['-pthread', '-lm', '-lcrypto', '-Wl,--gc-sections,--wrap=malloc,--wrap=calloc,--wrap=realloc', '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True, timeout=60)

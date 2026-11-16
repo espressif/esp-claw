@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::ffi::CString;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::str::FromStr;
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::task::Waker;
 use std::time::{Duration, Instant};
@@ -15,7 +15,7 @@ use claw_agent::{
     stream::StreamPart, AgentError, AgentPersistenceConfig, AgentSystem, ApiPurpose,
     InputRequestId, InputRequestKind, IterationEvent, Message, OpenSessionError, SessionControl,
     SessionControlError, SessionDeleteError, SessionError, SessionEvent, SessionId,
-    SessionPersistence, SessionStream, TurnEvent, TurnOrigin,
+    SessionInputReceipt, SessionPersistence, SessionStream, TurnEvent, TurnOrigin,
 };
 use claw_api::{BackendKind, ClawApiConfig};
 use claw_interface::{ClawThread, CoreAffinity, Priority};
@@ -42,8 +42,8 @@ use crate::abi::{
     CLAW_AGENT_EVENT_KIND_TURN_STARTED, CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL,
     CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT,
     CLAW_AGENT_TURN_ORIGIN_TOOL_CALL, CLAW_AGENT_TURN_ORIGIN_USER, ESP_ERR_INVALID_ARG,
-    ESP_ERR_INVALID_SIZE, ESP_ERR_INVALID_STATE, ESP_ERR_NOT_FOUND, ESP_ERR_TIMEOUT, ESP_FAIL,
-    ESP_OK,
+    ESP_ERR_INVALID_SIZE, ESP_ERR_INVALID_STATE, ESP_ERR_NOT_FINISHED, ESP_ERR_NOT_FOUND,
+    ESP_ERR_NO_MEM, ESP_ERR_TIMEOUT, ESP_FAIL, ESP_OK,
 };
 #[cfg(feature = "cache_profile")]
 use crate::abi::{ClawAgentUsageEvent, CLAW_AGENT_EVENT_KIND_USAGE};
@@ -57,6 +57,10 @@ use crate::lua_tools::lua_tool_group;
 type DeviceAgent = AgentSystem<EspIdfFs, EspIdfHttp, EspIdfTimer>;
 
 const AGENT_BOOTSTRAP_STACK_SIZE: usize = 64 * 1024;
+const MAX_PENDING_INPUTS: usize = 32;
+const MAX_PENDING_INPUT_BYTES: usize = 256 * 1024;
+const MAX_INPUT_BYTES: usize = 64 * 1024;
+static NEXT_INPUT: AtomicU32 = AtomicU32::new(1);
 
 static RUNTIME: AtomicPtr<RuntimeController> = AtomicPtr::new(ptr::null_mut());
 static RUNTIME_LOCK: Mutex<()> = Mutex::new(());
@@ -70,6 +74,8 @@ struct RuntimeController {
     started: bool,
     /// Open sessions keyed by numeric session id.
     sessions: Mutex<HashMap<u32, Arc<OpenSession>>>,
+    inputs: HashMap<u64, (SessionInputReceipt, usize)>,
+    input_bytes: usize,
 }
 
 /// One open session connection. The stream is drained incrementally — one
@@ -124,6 +130,101 @@ pub extern "C" fn claw_agent_deinit() -> EspErr {
 /// `input` must point to valid UTF-8 C strings for this call.
 pub unsafe extern "C" fn claw_agent_session_submit(session_id: u32, text: *const c_char) -> EspErr {
     ffi_result(|| submit_session(session_id, text))
+}
+
+#[no_mangle]
+/// Enqueue an atomic interrupt/append, or a response when request_id is nonzero.
+/// # Safety
+/// text is a valid UTF-8 C string and out_operation is writable for one u64.
+pub unsafe extern "C" fn claw_agent_session_input_begin(
+    session_id: u32,
+    request_id: u32,
+    text: *const c_char,
+    out_operation: *mut u64,
+) -> EspErr {
+    ffi_result(|| {
+        let out = unsafe { out_operation.as_mut() }.ok_or(CabiError::InvalidArgument)?;
+        *out = 0;
+        if session_id == 0 || text.is_null() {
+            return Err(CabiError::InvalidArgument);
+        }
+        let text = unsafe { CStr::from_ptr(text) }
+            .to_str()
+            .map_err(|_| CabiError::InvalidArgument)?;
+        if text.len() > MAX_INPUT_BYTES {
+            return Err(CabiError::InvalidSize);
+        }
+        let _guard = RUNTIME_LOCK.try_lock().map_err(|_| CabiError::Pending)?;
+        let runtime = runtime_mut()?;
+        running_agent(runtime)?;
+        if runtime.inputs.len() >= MAX_PENDING_INPUTS
+            || text.len() > MAX_PENDING_INPUT_BYTES.saturating_sub(runtime.input_bytes)
+        {
+            return Err(CabiError::Capacity);
+        }
+        let session = runtime
+            .sessions
+            .try_lock()
+            .map_err(|_| CabiError::Pending)?
+            .get(&session_id)
+            .cloned()
+            .ok_or(CabiError::NotFound)?;
+        let operation = NEXT_INPUT
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
+                value.checked_add(1)
+            })
+            .map_err(|_| CabiError::Capacity)?;
+        let receipt = session
+            .control
+            .try_input(
+                Message::text(text),
+                (request_id != 0).then(|| InputRequestId::new(request_id)),
+            )
+            .map_err(session_control_error)?;
+        runtime.input_bytes = runtime.input_bytes.saturating_add(text.len());
+        runtime
+            .inputs
+            .insert(u64::from(operation), (receipt, text.len()));
+        *out = u64::from(operation);
+        Ok(())
+    })
+}
+
+#[no_mangle]
+/// Pending returns NOT_FINISHED. ESP_OK consumes the operation and writes its outcome.
+/// # Safety
+/// out_result is writable for one EspErr.
+pub unsafe extern "C" fn claw_agent_session_input_poll(
+    operation: u64,
+    out_result: *mut EspErr,
+) -> EspErr {
+    ffi_result(|| {
+        let out = unsafe { out_result.as_mut() }.ok_or(CabiError::InvalidArgument)?;
+        let _guard = RUNTIME_LOCK.try_lock().map_err(|_| CabiError::Pending)?;
+        let runtime = runtime_mut()?;
+        let (receipt, bytes) = runtime.inputs.get(&operation).ok_or(CabiError::NotFound)?;
+        let result = receipt.try_result().ok_or(CabiError::Pending)?;
+        *out = result.map_or_else(|error| session_control_error(error).esp_err(), |()| ESP_OK);
+        runtime.input_bytes = runtime.input_bytes.saturating_sub(*bytes);
+        runtime.inputs.remove(&operation);
+        Ok(())
+    })
+}
+
+#[no_mangle]
+/// Request cancellation before actor acceptance; continue polling to terminal.
+pub extern "C" fn claw_agent_session_input_cancel(operation: u64) -> EspErr {
+    ffi_result(|| {
+        let _guard = RUNTIME_LOCK.try_lock().map_err(|_| CabiError::Pending)?;
+        let runtime = runtime_mut()?;
+        runtime
+            .inputs
+            .get(&operation)
+            .ok_or(CabiError::NotFound)?
+            .0
+            .cancel();
+        Ok(())
+    })
 }
 
 #[no_mangle]
@@ -275,6 +376,8 @@ fn init(config: *const ClawAgentConfig) -> Result<(), CabiError> {
         agent,
         started: false,
         sessions: Mutex::new(HashMap::new()),
+        inputs: HashMap::new(),
+        input_bytes: 0,
     });
     RUNTIME.store(Box::into_raw(runtime), Ordering::Release);
     Ok(())
@@ -1067,9 +1170,11 @@ fn link_api_error(error: AgentError) -> CabiError {
 fn session_control_error(error: SessionControlError) -> CabiError {
     match error {
         SessionControlError::SessionClosed(_) => CabiError::NotFound,
+        SessionControlError::InputCapacity => CabiError::Capacity,
         SessionControlError::NotAwaitingInput(_)
         | SessionControlError::InputRequestMismatch { .. }
-        | SessionControlError::WorkerStopped => CabiError::InvalidState,
+        | SessionControlError::WorkerStopped
+        | SessionControlError::InputCancelled => CabiError::InvalidState,
     }
 }
 
@@ -1111,6 +1216,10 @@ fn ffi_result(op: impl FnOnce() -> Result<(), CabiError>) -> EspErr {
 
 #[derive(Debug, thiserror::Error)]
 enum CabiError {
+    #[error("input capacity exhausted")]
+    Capacity,
+    #[error("operation pending or runtime busy")]
+    Pending,
     #[error("invalid argument")]
     InvalidArgument,
     #[error("invalid state")]
@@ -1147,6 +1256,8 @@ impl CabiError {
 
     fn esp_err(&self) -> EspErr {
         match self {
+            Self::Capacity => ESP_ERR_NO_MEM,
+            Self::Pending => ESP_ERR_NOT_FINISHED,
             Self::InvalidArgument => ESP_ERR_INVALID_ARG,
             Self::InvalidState => ESP_ERR_INVALID_STATE,
             Self::InvalidSize => ESP_ERR_INVALID_SIZE,

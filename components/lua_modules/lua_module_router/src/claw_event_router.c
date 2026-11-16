@@ -11,8 +11,6 @@
 #include <string.h>
 
 static _Thread_local claw_event_router_handle_t callback_router;
-static const claw_execution_context_t control_context = {.source = CLAW_EXECUTION_ROUTER,
-                                                         .principal = "router-control"};
 void router_lock(claw_event_router_handle_t h)
 {
     xSemaphoreTake(h->mutex, portMAX_DELAY);
@@ -56,17 +54,53 @@ static esp_err_t copy_string(const char *input, const char **out, size_t max)
     *out = strdup(input);
     return *out ? ESP_OK : ESP_ERR_NO_MEM;
 }
-static esp_err_t publish(claw_event_router_handle_t h, const claw_event_t *event, const claw_execution_context_t *ctx,
+static esp_err_t event_size(const claw_event_t *event, const claw_execution_context_t *ctx, size_t *bytes)
+{
+    *bytes = sizeof(router_event_t);
+    const char *strings[] = {event->text, event->payload_json, ctx->principal, ctx->tool_call_id,
+                             ctx->channel, ctx->chat_id, ctx->correlation_id};
+    static const size_t limits[] = {CLAW_EVENT_MAX_TEXT_BYTES, CLAW_EVENT_MAX_PAYLOAD_BYTES, 127, 1024, 15, 95, 95};
+    for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); i++) {
+        if (!strings[i])
+            continue;
+        size_t n = strnlen(strings[i], limits[i] + 1);
+        if (n > limits[i])
+            return ESP_ERR_INVALID_SIZE;
+        *bytes += n + 1;
+    }
+    return ESP_OK;
+}
+esp_err_t router_publish(claw_event_router_handle_t h, const claw_event_t *event, const claw_execution_context_t *ctx,
                          unsigned hops)
 {
     if (!h || !event || !context_valid(ctx))
         return ESP_ERR_INVALID_ARG;
     if (hops > ROUTER_MAX_HOPS)
         return ESP_ERR_INVALID_SIZE;
+    size_t bytes;
+    esp_err_t err = event_size(event, ctx, &bytes);
+    if (err != ESP_OK)
+        return err;
+    router_lock(h);
+    if (!h->started || h->stopping)
+        err = ESP_ERR_INVALID_STATE;
+    else if (h->admitted_count >= h->config.event_queue_len + h->config.max_active_events ||
+              bytes > h->config.max_event_bytes - h->admitted_bytes)
+        err = CLAW_LUA_ERR_BUSY;
+    else {
+        h->admitted_count++;
+        h->admitted_bytes += bytes;
+    }
+    router_unlock(h);
+    if (err != ESP_OK)
+        return err;
     router_event_t *packet = calloc(1, sizeof(*packet));
-    if (!packet)
-        return ESP_ERR_NO_MEM;
-    esp_err_t err = claw_event_clone(event, &packet->event);
+    if (!packet) {
+        err = ESP_ERR_NO_MEM;
+        goto fail;
+    }
+    packet->bytes = bytes;
+    err = claw_event_clone(event, &packet->event);
     if (err != ESP_OK)
         goto fail;
     if (!event->source[0] || !event->event_type[0]) {
@@ -119,8 +153,9 @@ static esp_err_t publish(claw_event_router_handle_t h, const claw_event_t *event
         err = CLAW_LUA_ERR_BUSY;
     else {
         // Active and queued IDs are unique, making cancellation unambiguous.
-        if (h->active && !strcmp(h->active->event.event_id, packet->event.event_id))
-            err = ESP_ERR_INVALID_STATE;
+        for (size_t i = 0; i < h->config.max_active_events; i++)
+            if (h->execution[i].packet && !strcmp(h->execution[i].packet->event.event_id, packet->event.event_id))
+                err = ESP_ERR_INVALID_STATE;
         for (router_event_t *p = h->head; p && err == ESP_OK; p = p->next)
             if (!strcmp(p->event.event_id, packet->event.event_id))
                 err = ESP_ERR_INVALID_STATE;
@@ -140,249 +175,118 @@ static esp_err_t publish(claw_event_router_handle_t h, const claw_event_t *event
         return ESP_OK;
 fail:
     free_packet(packet);
+    router_lock(h);
+    h->admitted_count--;
+    h->admitted_bytes -= bytes;
+    xSemaphoreGive(h->wake);
+    router_unlock(h);
     return err;
 }
 esp_err_t claw_event_router_publish(claw_event_router_handle_t h, const claw_event_t *event,
                                     const claw_execution_context_t *ctx)
 {
-    return publish(h, event, ctx, 0);
+    return router_publish(h, event, ctx, 0);
 }
 
-static esp_err_t interrupted(claw_event_router_handle_t h, router_event_t *packet)
+// Keys come only from the immutable host context, never the event payload.
+static bool same_key(const router_event_t *a, const router_event_t *b)
 {
-    router_lock(h);
-    bool cancelled = h->stopping || packet->cancelled;
-    router_unlock(h);
-    return cancelled                                             ? ESP_ERR_INVALID_STATE
-           : esp_timer_get_time() >= packet->context.deadline_us ? ESP_ERR_TIMEOUT
-                                                                 : ESP_OK;
+    if (a->context.session_id || b->context.session_id)
+        return a->context.session_id && a->context.session_id == b->context.session_id;
+    bool a_chat = a->context.channel && a->context.channel[0] && a->context.chat_id && a->context.chat_id[0];
+    bool b_chat = b->context.channel && b->context.channel[0] && b->context.chat_id && b->context.chat_id[0];
+    if (a_chat || b_chat)
+        return a_chat && b_chat && !strcmp(a->context.channel, b->context.channel) &&
+               !strcmp(a->context.chat_id, b->context.chat_id);
+    return true; // Unkeyed triggers share a conservative fallback lane.
 }
-
-typedef struct {
-    atomic_uint refs;
-    atomic_bool completed;
-    claw_lua_job_status_t status;
-    SemaphoreHandle_t wake;
-} action_wait_t;
-static void release_wait(action_wait_t *wait)
+static router_event_t *take_ready(claw_event_router_handle_t h)
 {
-    if (atomic_fetch_sub(&wait->refs, 1) == 1) {
-        vSemaphoreDelete(wait->wake);
-        free(wait);
-    }
-}
-static void script_complete(const char *id, claw_lua_job_status_t status, void *ctx)
-{
-    (void)id;
-    action_wait_t *wait = ctx;
-    wait->status = status;
-    atomic_store(&wait->completed, true);
-    xSemaphoreGive(wait->wake);
-    release_wait(wait);
-}
-static esp_err_t run_script(claw_event_router_handle_t h, router_event_t *packet, const cJSON *input)
-{
-    const cJSON *args = cJSON_GetObjectItemCaseSensitive(input, "args");
-    const cJSON *path = cJSON_GetObjectItemCaseSensitive(input, "path");
-    if (!cJSON_IsString(path) || !path->valuestring[0] || strlen(path->valuestring) >= ROUTER_PATH_BYTES)
-        return ESP_ERR_INVALID_ARG;
-    char *json = args ? cJSON_PrintUnformatted(args) : strdup("{}");
-    if (!json)
-        return ESP_ERR_NO_MEM;
-    if (strlen(json) > ROUTER_MAX_ARGS_BYTES) {
-        free(json);
-        return ESP_ERR_INVALID_SIZE;
-    }
-    action_wait_t *wait = calloc(1, sizeof(*wait));
-    if (!wait) {
-        free(json);
-        return ESP_ERR_NO_MEM;
-    }
-    wait->wake = xSemaphoreCreateCounting(1, 0);
-    if (!wait->wake) {
-        free(json);
-        free(wait);
-        return ESP_ERR_NO_MEM;
-    }
-    atomic_init(&wait->refs, 2);
-    atomic_init(&wait->completed, false);
-    const cJSON *timeout = cJSON_GetObjectItemCaseSensitive(input, "timeout_ms");
-    claw_lua_request_t request = {.path = path->valuestring,
-                                  .args_json = json,
-                                  .timeout_set = true,
-                                  .timeout_ms = timeout ? (uint32_t)timeout->valueint : h->config.script_timeout_ms,
-                                  .on_complete = script_complete,
-                                  .completion_ctx = wait};
-    claw_lua_job_id_t id;
-    esp_err_t err = claw_lua_runtime_submit(h->config.runtime, &request, &packet->context, id);
-    free(json);
-    if (err != ESP_OK) {
-        release_wait(wait);
-        release_wait(wait);
-        return err;
-    }
-    router_lock(h);
-    memcpy(h->active_job, id, sizeof(id));
-    router_unlock(h);
-    esp_err_t cancellation = ESP_OK;
-    while (!atomic_load(&wait->completed)) {
-        esp_err_t current = interrupted(h, packet);
-        if (current != ESP_OK && cancellation == ESP_OK) {
-            cancellation = current;
-            (void)claw_lua_runtime_cancel(h->config.runtime, id, &control_context);
+    router_event_t **link = &h->head, *previous = NULL;
+    while (*link) {
+        router_event_t *packet = *link;
+        bool blocked = false;
+        for (size_t i = 0; i < h->config.max_active_events; i++)
+            if (h->execution[i].packet && same_key(packet, h->execution[i].packet))
+                blocked = true;
+        if (!blocked) {
+            *link = packet->next;
+            if (h->tail == packet)
+                h->tail = previous;
+            packet->next = NULL;
+            h->queued--;
+            return packet;
         }
-        xSemaphoreTake(wait->wake, pdMS_TO_TICKS(ROUTER_POLL_MS));
+        previous = packet;
+        link = &packet->next;
     }
-    router_lock(h);
-    h->active_job[0] = 0;
-    router_unlock(h);
-    err = wait->status == CLAW_LUA_JOB_DONE      ? ESP_OK
-          : wait->status == CLAW_LUA_JOB_TIMEOUT ? ESP_ERR_TIMEOUT
-                                                 : ESP_FAIL;
-    if (cancellation != ESP_OK)
-        err = cancellation;
-    release_wait(wait);
-    return err;
-}
-static esp_err_t execute_action(claw_event_router_handle_t h, router_event_t *packet, const cJSON *action,
-                                const cJSON *context)
-{
-    cJSON *input = NULL;
-    esp_err_t err = router_render(cJSON_GetObjectItemCaseSensitive(action, "input"), context, &input);
-    if (err != ESP_OK)
-        return err;
-    if (!strcmp(router_string(action, "type"), "run_script"))
-        err = run_script(h, packet, input);
-    else {
-        claw_event_t *event = calloc(1, sizeof(*event));
-        err = event ? claw_event_from_json(input, event) : ESP_ERR_NO_MEM;
-        if (err == ESP_OK)
-            err = publish(h, event, &packet->context, packet->hops + 1);
-        if (event)
-            claw_event_free(event);
-        free(event);
-    }
-    cJSON_Delete(input);
-    return err;
-}
-static esp_err_t render_ack(const cJSON *rule, const cJSON *context, claw_event_router_result_t *result)
-{
-    const cJSON *ack = cJSON_GetObjectItemCaseSensitive(rule, "ack");
-    if (!ack || result->ack[0])
-        return ESP_OK;
-    cJSON *rendered = NULL;
-    esp_err_t err = router_render(ack, context, &rendered);
-    if (err == ESP_OK) {
-        if (!cJSON_IsString(rendered) || strlen(rendered->valuestring) >= sizeof(result->ack))
-            err = ESP_ERR_INVALID_SIZE;
-        else
-            strcpy(result->ack, rendered->valuestring);
-    }
-    cJSON_Delete(rendered);
-    return err;
-}
-static void process_event(claw_event_router_handle_t h, router_event_t *packet, claw_event_router_result_t *result)
-{
-    router_rules_t *rules = router_rules_acquire(h);
-    cJSON *context = router_event_context(&packet->event);
-    esp_err_t err = interrupted(h, packet);
-    if (err == ESP_OK && (!rules || !context))
-        err = ESP_ERR_NO_MEM;
-    if (err != ESP_OK) {
-        result->last_error = err;
-        goto done;
-    }
-    const cJSON *rule;
-    cJSON_ArrayForEach(rule, rules->root)
-    {
-        const char *remainder = NULL;
-        if (!router_rule_matches(rule, &packet->event, &remainder))
-            continue;
-        if (!result->matched_rules++)
-            strcpy(result->first_rule_id, router_string(rule, "id"));
-        result->route = CLAW_EVENT_ROUTER_PROCESSED;
-        err = router_rule_context(context, rule, remainder);
-        if (err == ESP_OK)
-            err = render_ack(rule, context, result);
-        if (err != ESP_OK) {
-            result->last_error = err;
-            goto done;
-        }
-        const cJSON *action;
-        cJSON_ArrayForEach(action, cJSON_GetObjectItemCaseSensitive(rule, "actions"))
-        {
-            err = interrupted(h, packet);
-            if (err == ESP_OK) {
-                ++result->action_count;
-                if (!strcmp(router_string(action, "type"), "drop")) {
-                    result->route = CLAW_EVENT_ROUTER_DROPPED;
-                    goto done;
-                }
-                err = execute_action(h, packet, action, context);
-            }
-            if (err != ESP_OK) {
-                ++result->failed_actions;
-                result->last_error = err;
-                if (!router_bool(action, "fail_open", false))
-                    goto done;
-            }
-        }
-        if (router_bool(rule, "consume_on_match", false)) {
-            result->route = CLAW_EVENT_ROUTER_CONSUMED;
-            break;
-        }
-    }
-done:
-    router_rules_release(rules);
-    cJSON_Delete(context);
-    result->handled_at_ms = claw_utils_time_now_ms();
+    return NULL;
 }
 static void worker(void *arg)
 {
     claw_event_router_handle_t h = arg;
-    // One result belongs to the owner; do not put the large envelope on task stack.
-    claw_event_router_result_t *result = calloc(1, sizeof(*result));
     for (;;) {
-        router_lock(h);
-        router_event_t *packet = h->head;
-        if (packet) {
-            h->head = packet->next;
-            if (!h->head)
-                h->tail = NULL;
-            packet->next = NULL;
-            --h->queued;
-            h->active = packet;
+        bool progress = false, active = false;
+        TickType_t wait = portMAX_DELAY;
+        for (size_t i = 0; i < h->config.max_active_events; i++) {
+            router_execution_t *execution = &h->execution[i];
+            router_lock(h);
+            bool starting = false;
+            if (!execution->packet) {
+                router_event_t *packet = take_ready(h);
+                if (packet) {
+                    memset(execution, 0, sizeof(*execution));
+                    execution->owner = h;
+                    execution->packet = packet;
+                    starting = true;
+                }
+            }
+            router_event_t *packet = execution->packet;
+            router_unlock(h);
+            if (!packet)
+                continue;
+            active = true;
+            if (starting)
+                router_execution_start(execution);
+            router_execution_state_t state = router_execution_step(execution);
+            if (state == ROUTER_EXEC_WAITING) {
+                TickType_t deadline = router_execution_wait_ticks(execution);
+                if (deadline < wait)
+                    wait = deadline;
+                continue;
+            }
+            progress = true;
+            if (state == ROUTER_EXEC_READY)
+                continue;
+            claw_event_router_result_t *result = &execution->result;
+            result->handled_at_ms = claw_utils_time_now_ms();
+            router_execution_reset(execution);
+            router_lock(h);
+            h->last = *result;
+            router_unlock(h);
+            if (h->config.on_result) {
+                callback_router = h;
+                h->config.on_result(&packet->event, result, h->config.user_ctx);
+                callback_router = NULL;
+            }
+            size_t bytes = packet->bytes;
+            router_lock(h);
+            execution->packet = NULL;
+            router_unlock(h);
+            free_packet(packet);
+            router_lock(h);
+            h->admitted_count--;
+            h->admitted_bytes -= bytes;
+            router_unlock(h);
         }
-        bool done = h->stopping && !packet;
+        router_lock(h);
+        bool done = h->stopping && !active && !h->admitted_count;
         router_unlock(h);
         if (done)
             break;
-        if (!packet) {
-            xSemaphoreTake(h->wake, pdMS_TO_TICKS(ROUTER_POLL_MS));
-            continue;
-        }
-        // Allocation failure is reported, never an accepted event silently lost.
-        if (result) {
-            memset(result, 0, sizeof(*result));
-            process_event(h, packet, result);
-        }
-        router_lock(h);
-        if (result)
-            h->last = *result;
-        else {
-            memset(&h->last, 0, sizeof(h->last));
-            h->last.last_error = ESP_ERR_NO_MEM;
-        }
-        h->active = NULL;
-        router_unlock(h);
-        if (h->config.on_result) {
-            callback_router = h;
-            h->config.on_result(&packet->event, result ? result : &h->last, h->config.user_ctx);
-            callback_router = NULL;
-        }
-        free_packet(packet);
+        if (!progress)
+            xSemaphoreTake(h->wake, wait);
     }
-    free(result);
     atomic_store(&h->running, false);
     claw_task_delete(NULL);
 }
@@ -402,17 +306,25 @@ esp_err_t claw_event_router_create(const claw_event_router_config_t *config, cla
     DEFAULT(max_rules, 32);
     DEFAULT(max_actions_per_rule, 8);
     DEFAULT(max_document_bytes, 128 * 1024);
+    DEFAULT(max_rule_snapshots, 4);
+    DEFAULT(max_snapshot_bytes, 4 * 1024 * 1024);
     DEFAULT(event_queue_len, 16);
+    DEFAULT(max_active_events, 4);
+    DEFAULT(max_event_bytes, 256 * 1024);
     DEFAULT(script_timeout_ms, 5000);
     DEFAULT(event_timeout_ms, 10000);
     DEFAULT(task_stack_bytes, 16384);
 #undef DEFAULT
     if (h->config.max_rules > 128 || h->config.max_actions_per_rule > 16 || h->config.max_document_bytes > 256 * 1024 ||
+        h->config.max_rule_snapshots < 2 || h->config.max_rule_snapshots > 32 || h->config.max_snapshot_bytes > 32 * 1024 * 1024 ||
+        h->config.max_active_events > 16 || h->config.max_event_bytes > 16 * 1024 * 1024 ||
         h->config.event_queue_len > 64 || h->config.script_timeout_ms > 30000 || h->config.event_timeout_ms > 120000 ||
         h->config.task_stack_bytes < 8192 || h->config.task_stack_bytes > 64 * 1024) {
         free(h);
         return ESP_ERR_INVALID_ARG;
     }
+    h->execution = calloc(h->config.max_active_events, sizeof(*h->execution));
+    h->revision = (uint64_t)esp_random() << 32;
     h->rules_path = strdup(config->rules_path);
     h->recovery_path = config->recovery_rules_path ? strdup(config->recovery_rules_path) : NULL;
     h->config.rules_path = h->rules_path;
@@ -423,7 +335,7 @@ esp_err_t claw_event_router_create(const claw_event_router_config_t *config, cla
     h->wake = xSemaphoreCreateCounting(1, 0);
     atomic_init(&h->running, false);
     esp_err_t err = ESP_ERR_NO_MEM;
-    if (!h->rules_path || (config->recovery_rules_path && !h->recovery_path) || !h->mutex || !h->edits ||
+    if (!h->execution || !h->rules_path || (config->recovery_rules_path && !h->recovery_path) || !h->mutex || !h->edits ||
         !h->lifecycle || !h->wake)
         goto fail;
     err = router_rules_load(h, true);
@@ -432,6 +344,7 @@ esp_err_t claw_event_router_create(const claw_event_router_config_t *config, cla
     *out = h;
     return ESP_OK;
 fail:
+    router_rules_release(h->rules);
     if (h->mutex)
         vSemaphoreDelete(h->mutex);
     if (h->edits)
@@ -440,7 +353,7 @@ fail:
         vSemaphoreDelete(h->lifecycle);
     if (h->wake)
         vSemaphoreDelete(h->wake);
-    router_rules_release(h->rules);
+    free(h->execution);
     free(h->rules_path);
     free(h->recovery_path);
     free(h);
@@ -481,14 +394,19 @@ esp_err_t claw_event_router_stop(claw_event_router_handle_t h, uint32_t wait_ms)
     int64_t deadline = esp_timer_get_time() + (int64_t)wait_ms * 1000;
     if (!xSemaphoreTake(h->lifecycle, pdMS_TO_TICKS(wait_ms)))
         return ESP_ERR_TIMEOUT;
-    claw_lua_job_id_t id;
     router_lock(h);
     h->stopping = true;
-    memcpy(id, h->active_job, sizeof(id));
     xSemaphoreGive(h->wake);
     router_unlock(h);
-    if (id[0])
-        (void)claw_lua_runtime_cancel(h->config.runtime, id, &control_context);
+    // A caller-owned file transaction admitted before stop must finish; no
+    // task/VM holding edits may be destroyed while .new/.bak is in flight.
+    int64_t remaining = deadline - esp_timer_get_time();
+    TickType_t ticks = remaining > 0 ? pdMS_TO_TICKS((uint32_t)((remaining + 999) / 1000)) : 0;
+    if (!xSemaphoreTake(h->edits, ticks)) {
+        xSemaphoreGive(h->lifecycle);
+        return ESP_ERR_TIMEOUT;
+    }
+    xSemaphoreGive(h->edits);
     while (atomic_load(&h->running) && esp_timer_get_time() < deadline)
         vTaskDelay(pdMS_TO_TICKS(1));
     esp_err_t err = atomic_load(&h->running) ? ESP_ERR_TIMEOUT : ESP_OK;
@@ -501,11 +419,15 @@ esp_err_t claw_event_router_delete(claw_event_router_handle_t h)
         return ESP_OK;
     if (callback_router == h || atomic_load(&h->running) || (h->started && !h->stopping))
         return ESP_ERR_INVALID_STATE;
+    if (!xSemaphoreTake(h->edits, 0))
+        return ESP_ERR_INVALID_STATE;
+    xSemaphoreGive(h->edits);
     router_rules_release(h->rules);
     vSemaphoreDelete(h->mutex);
     vSemaphoreDelete(h->edits);
     vSemaphoreDelete(h->lifecycle);
     vSemaphoreDelete(h->wake);
+    free(h->execution);
     free(h->rules_path);
     free(h->recovery_path);
     free(h);
@@ -516,23 +438,23 @@ esp_err_t claw_event_router_cancel_event(claw_event_router_handle_t h, const cha
 {
     if (!h || !id || !id[0] || !context_valid(ctx))
         return ESP_ERR_INVALID_ARG;
-    claw_lua_job_id_t job = {0};
     esp_err_t err = ESP_ERR_NOT_FOUND;
     router_lock(h);
-    router_event_t *p = h->active;
-    if (p && !strcmp(p->event.event_id, id) && owned(p, ctx)) {
-        p->cancelled = true;
-        memcpy(job, h->active_job, sizeof(job));
-        err = ESP_OK;
+    router_event_t *p;
+    for (size_t i = 0; i < h->config.max_active_events; i++) {
+        p = h->execution[i].packet;
+        if (p && !strcmp(p->event.event_id, id) && owned(p, ctx)) {
+            p->cancelled = true;
+            err = ESP_OK;
+        }
     }
     for (p = h->head; p; p = p->next)
         if (!strcmp(p->event.event_id, id) && owned(p, ctx)) {
             p->cancelled = true;
             err = ESP_OK;
         }
+    xSemaphoreGive(h->wake);
     router_unlock(h);
-    if (job[0])
-        (void)claw_lua_runtime_cancel(h->config.runtime, job, &control_context);
     return err;
 }
 esp_err_t claw_event_router_purge_queue(claw_event_router_handle_t h, const char *type, const char *source,
@@ -559,6 +481,19 @@ esp_err_t claw_event_router_get_last_result(claw_event_router_handle_t h, claw_e
         return ESP_ERR_INVALID_ARG;
     router_lock(h);
     *out = h->last;
+    router_unlock(h);
+    return ESP_OK;
+}
+esp_err_t claw_event_router_get_stats(claw_event_router_handle_t h, claw_event_router_stats_t *out)
+{
+    if (!h || !out)
+        return ESP_ERR_INVALID_ARG;
+    router_lock(h);
+    *out = (claw_event_router_stats_t){.queued = h->queued, .admitted_count = h->admitted_count,
+        .admitted_bytes = h->admitted_bytes, .snapshots = h->snapshot_count,
+        .snapshot_bytes = h->snapshot_bytes, .revision = h->revision};
+    for (size_t i = 0; i < h->config.max_active_events; i++)
+        out->active += h->execution[i].packet != NULL;
     router_unlock(h);
     return ESP_OK;
 }

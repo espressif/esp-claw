@@ -28,8 +28,8 @@ model {
         metadata { source 'components/runtime/claw_lua_runtime/' }
       }
       agent_host = native_service 'agent_host' {
-        description '拥有设备 Session 流、调用者归属和回复关联；借用 Rust AgentSystem'
-        metadata { source 'components/runtime/agent_host/' }
+        description '拥有 Session 流与回复关联；每个 Session 至多一个待接纳回执，由现有 worker 轮询。每次回调后重查回执再读流；取消及完成回调在锁外执行，关闭前保留在途回执。'
+        metadata { source 'components/runtime/agent_host/src/agent_host.c; components/runtime/agent_host/include/agent_host.h' }
       }
       app_registry = native_service 'app_registry' {
         description 'SYSTEM / DATA App 包扫描与 DATA 发布删除；独立于 Skill registry'
@@ -146,7 +146,7 @@ model {
           metadata { source 'components/lua_modules/lua_module_im/src/lua_module_im.c' }
         }
         gateway = native_service 'IM Gateway + backends' {
-          description '按 channel + chat_id 发送；平台后端接收入站消息与附件'
+          description '按 channel + chat_id 发送；一个内置异步 worker，和同步调用共享默认 16 请求 / 256 KiB 额度。SDK 返回且完成回调结束后释放请求，再归还额度和后端 lease。'
           metadata { source 'components/lua_modules/lua_module_im/src/claw_im_gateway.c' }
         }
         sessions = native_service 'IM Session bindings' {
@@ -161,11 +161,12 @@ model {
       router = lua_module 'lua_module_router' {
         metadata { source 'components/lua_modules/lua_module_router/' }
         api = lua_api 'router API' {
+          description 'snapshot / replace 管理版本规则；stats / last_result 查询，cancel / purge 设置取消标志。绑定借用长期 Router 句柄。'
           metadata { source 'components/lua_modules/lua_module_router/src/lua_module_router.c' }
         }
         service = native_service 'Event Router' {
-          description '队列、规则和工作线程；按序匹配并执行三类动作'
-          metadata { source 'components/lua_modules/lua_module_router/src/claw_event_router.c' }
+          description '一个对象、一个协调线程；默认 16 个排队事件、4 个活动槽和 256 KiB 消息额度。可信 Session / channel+chat / 无 key 回退域保序，跨 key 推进；完成回填原槽。规则在执行开始时取得快照，取消后仍等真实完成再回收。'
+          metadata { source 'components/lua_modules/lua_module_router/src/claw_event_router.c; components/lua_modules/lua_module_router/src/router_execution.c; components/lua_modules/lua_module_router/src/router_rules.c; components/lua_modules/lua_module_router/src/router_compiled.c' }
         }
       }
       scheduler = lua_module 'lua_module_scheduler' {

@@ -80,6 +80,8 @@ pub claw_core::SessionCloseReason::Deleted
 pub claw_core::SessionCloseReason::Requested
 pub claw_core::SessionCloseReason::RuntimeShutdown
 pub enum claw_core::SessionControlError
+pub claw_core::SessionControlError::InputCancelled
+pub claw_core::SessionControlError::InputCapacity
 pub claw_core::SessionControlError::InputRequestMismatch
 pub claw_core::SessionControlError::InputRequestMismatch::expected: claw_core::InputRequestId
 pub claw_core::SessionControlError::InputRequestMismatch::received: claw_core::InputRequestId
@@ -216,6 +218,7 @@ pub async fn claw_core::SessionControl::interrupt(&self) -> core::result::Result
 pub async fn claw_core::SessionControl::respond(&self, claw_core::InputRequestId, claw_core::Message) -> core::result::Result<(), claw_core::SessionControlError>
 pub async fn claw_core::SessionControl::set_permission_level(&self, claw_permission::level::PermissionLevel) -> core::result::Result<(), claw_core::SessionControlError>
 pub async fn claw_core::SessionControl::set_reasoning_effort(&self, claw_core::ReasoningEffort) -> core::result::Result<(), claw_core::SessionControlError>
+pub fn claw_core::SessionControl::try_input(&self, claw_core::Message, core::option::Option<claw_core::InputRequestId>) -> core::result::Result<claw_core::SessionInputReceipt, claw_core::SessionControlError>
 pub struct claw_core::SessionHistory
 pub claw_core::SessionHistory::active: bool
 pub claw_core::SessionHistory::messages: alloc::vec::Vec<serde_json::value::Value>
@@ -235,6 +238,10 @@ impl serde_core::ser::Serialize for claw_core::SessionId
 pub fn claw_core::SessionId::serialize<S: serde_core::ser::Serializer>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error>
 impl<'de> serde_core::de::Deserialize<'de> for claw_core::SessionId
 pub fn claw_core::SessionId::deserialize<D: serde_core::de::Deserializer<'de>>(D) -> core::result::Result<Self, <D as serde_core::de::Deserializer>::Error>
+pub struct claw_core::SessionInputReceipt
+impl claw_core::SessionInputReceipt
+pub fn claw_core::SessionInputReceipt::cancel(&self)
+pub fn claw_core::SessionInputReceipt::try_result(&self) -> core::option::Option<core::result::Result<(), claw_core::SessionControlError>>
 pub struct claw_core::SessionStream
 impl core::ops::drop::Drop for claw_core::SessionStream
 pub fn claw_core::SessionStream::drop(&mut self)

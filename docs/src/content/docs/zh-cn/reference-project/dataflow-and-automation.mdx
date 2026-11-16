@@ -11,9 +11,9 @@ import RouterRulesSchema from '@/assets/router_rules.schema.json?raw';
 
 原生 IM 入口通过 IM session 服务确定数字会话和待响应请求。应用发布自有事件与独立可信上下文；router 顺序执行匹配规则，每个 `run_script` 动作携带该上下文启动有界 Lua job。
 
-原生 Agent 服务消费 Rust Session 事件流，保留每次已接受输入的回复路由，并将完整输出发布为 `source="agent", event_type="out_message"`。不发送部分 token 片段。路由脚本调用 `im.send_message`；后端接受不代表远端已读或已送达。
+原生 Agent 服务消费 Rust Session 事件流，保留每次已接受输入的回复路由，并将完整输出发布为 `source="agent", event_type="out_message"`。不发送部分 token 片段。原生 `im_send` 动作提交到 IM Gateway；后端接受不代表远端已读或已送达。
 
-## 默认脚本
+## 默认动作与兼容脚本
 
 | `/system/router_scripts/` 下的脚本 | 行为 |
 | --- | --- |
@@ -23,7 +23,11 @@ import RouterRulesSchema from '@/assets/router_rules.schema.json?raw';
 
 恢复规则先消费 `/session` 命令，再按规则发送工作中回复、将普通消息交给 Agent、确认附件并发送 Agent 输出。未匹配规则后不会运行隐藏 C 兜底。新增事件处理通过编辑规则和独立 Lua 脚本实现。
 
+新的恢复规则对工作中回复、Agent 输入和最终输出使用原生动作：普通文本往返的转发 Lua job 从三个降为零。`/session` 仍使用 Lua job，旧转发脚本继续保留；不会自动覆盖已有 DATA 规则。
+
 Source: <LinkToSource relativePath="application/edge_agent/fatfs_image/system/.recovery/router_rules/router_rules.json" />
+
+迁移导出数据时运行 `python3 tools/router_native_migration.py <导出的规则.json> --system-root <导出的SYSTEM> --output <新的审阅目录>`。工具用固件解析器验证前后文档、核对实际转发脚本，生成候选与用于回滚的原文，不修改源文件。自定义脚本和显式脚本超时仍需手工处理。审阅后通过 `router.replace(candidate, snapshot.revision)` 应用，保留原文用于回滚。
 
 ## 规则定义
 
@@ -35,11 +39,7 @@ DATA 的 `router_rules/router_rules.json` 是有序数组。SYSTEM 的 `.recover
   "enabled": true,
   "consume_on_match": true,
   "match": {"source": "agent", "event_type": "out_message"},
-  "actions": [{"type": "run_script", "input": {
-    "path": "/system/router_scripts/im_send.lua",
-    "args": {"message": "{{event.text}}"},
-    "timeout_ms": 5000
-  }}]
+  "actions": [{"type": "im_send", "input": {"message": "{{event.text}}"}}]
 }
 ```
 
@@ -53,6 +53,8 @@ DATA 的 `router_rules/router_rules.json` 是有序数组。SYSTEM 的 `.recover
 
 | 动作 | 输入 |
 | --- | --- |
+| `agent_input` | `{text,session_id?,request_id?}`；默认使用可信宿主 Session／request，以 Rust actor 接纳为完成 |
+| `im_send` | `{message,channel?,chat_id?,message_id?,event_type?,link_url?,link_label?}`；以后端返回为完成 |
 | `run_script` | `{path,args?,timeout_ms?}`；超时为正，至多 30 秒 |
 | `emit_event` | 类型化事件，必须有 `source` 和 `event_type` |
 | `drop` | 无输入；停止本事件 |

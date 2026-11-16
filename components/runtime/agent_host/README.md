@@ -37,3 +37,27 @@ do not use it to mutate sessions managed by this service.
 bridge with a Rust ABI double and IM/router doubles under ASan/UBSan. It verifies
 FIFO routing, rejected submissions, no stream takeover, aggregation, callback
 reentry, pending-response races, scoped access, integer precision and shutdown.
+
+Native asynchronous input uses `agent_host_session_input_async`. One acceptance
+receipt per Session is polled by the existing stream worker. It reserves the
+reply route before calling Rust, then waits for acceptance before reading that
+Session's stream, so early TURN_STARTED events cannot outrun their route. Other
+Sessions continue polling. This barrier is rechecked after every event callback,
+including reentrant submission followed by session deletion. A terminal receive
+error closes admission before notifying callers. Rejection rolls back the reserved route; accepted
+inputs keep it until their turn starts. Legacy input calls cannot overtake a
+pending async acceptance. Rust combines interrupt + append in one actor command,
+or validates/responds to a nonzero request id. Completion means actor acceptance,
+not LLM completion; cancellation cannot retract an already accepted input.
+Already requested cancellation rejects before Rust admission. Control and
+completion callbacks run outside the service mutex and reject lifecycle
+self-joins, just like stream callbacks; keep them bounded.
+
+The C ABI begin/poll/cancel functions never wait for actor acknowledgements or a
+busy runtime lock. At most 32 receipts / 256 KiB of submitted text are outstanding,
+with 64 KiB per input. Legacy and new Rust APIs share each live actor's 128-input /
+4 MiB text budget; permits stay attached through its mailbox and inbox until
+consumption. Control/close commands retain their independent reliable path.
+These bounds cover queued input text, not all Agent memory or output events.
+Stop retains callbacks until receipts terminate and streams drain; actor removal
+closes and drains pending acknowledgements even if a cloned control still lives.

@@ -2,19 +2,24 @@
 // SPDX-License-Identifier: Apache-2.0
 
 views {
-  view runtime of esp {
-    title '运行时模块'
-    description '点线表示应用管理或模块注册，实线表示调用，橙色虚线表示回调或事件流；均不表示 CMake 依赖。模块可见性与长期服务启停独立。'
-    order 3
-    include app_shell.app_claw.lifecycle, app_shell.app_claw.agent_bridge
-    include http, runtime.agent_host, runtime.claw_lua_runtime
-    include lua_modules.agent, lua_modules.im, lua_modules.router.service
-    include lua_modules.scheduler.service, lua_modules.mcp_server.service
-    include rust.cabi, rust.core, rust.tools
-    include lua_modules.router.service with { navigateTo automation }
-    include rust.core with { navigateTo message_flow }
-    include http with { navigateTo web_im }
+  dynamic view runtime {
+    variant sequence
+    title '展开 · Agent 如何工作'
+    description 'host 负责 Session 与回复目标，Rust 负责推理。这里折叠 C ABI 和应用回调；接纳后推理与 host 轮询可并行。点击会话入口看接纳，点击执行核心看工具。'
+    order 4
+
+    esp.runtime.agent_host -> esp.rust.core '通过 C ABI 提交输入'
+    esp.rust.core -> esp.rust.memory '读取上下文'
+    esp.rust.core -> llm '请求推理'
+    llm -> esp.rust.core '返回结果'
+    esp.rust.core -> esp.rust.memory '持久化历史'
+    esp.rust.core -> esp.runtime.agent_host '通过事件流交付输出'
+
+    include esp.runtime.agent_host with { title '会话入口'; description 'agent_host'; technology ''; navigateTo agent_admission }
+    include esp.rust.core with { title 'Agent 执行'; description 'Rust 推理循环'; technology ''; navigateTo tool_execution }
+    include esp.rust.memory with { title '历史与记忆'; description ''; technology ''; navigateTo storage }
+    include llm with { title 'LLM 服务'; description ''; technology ''; navigateTo context }
     style * { size small }
-    autoLayout LeftRight 80 50
+    autoLayout LeftRight 80 45
   }
 }

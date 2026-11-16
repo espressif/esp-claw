@@ -46,6 +46,41 @@ static uint32_t next_id = UINT32_MAX - 100;
 static atomic_uint submits, interrupts, responses, frees, allocated, serial, interrupt_order, submit_order;
 static atomic_bool fail_submit, hold_close, hold_submit, submit_held;
 static atomic_uint receive_failure_id;
+static atomic_uint terminal_failure_id;
+static atomic_bool hold_input, input_cancelled;
+static atomic_uint input_done;
+static esp_err_t input_result;
+static uint64_t input_token;
+static void input_complete(esp_err_t result, void *ctx)
+{
+    (void)ctx;
+    input_result = result;
+    atomic_fetch_add(&input_done, 1);
+}
+esp_err_t claw_agent_session_input_begin(uint32_t id, uint32_t request, const char *text, uint64_t *out)
+{
+    assert(id && text);
+    (void)request;
+    if (atomic_load(&fail_submit))
+        return ESP_FAIL;
+    *out = ++input_token;
+    atomic_store(&input_cancelled, false);
+    return ESP_OK;
+}
+esp_err_t claw_agent_session_input_poll(uint64_t operation, esp_err_t *out)
+{
+    assert(operation == input_token);
+    if (atomic_load(&hold_input))
+        return ESP_ERR_NOT_FINISHED;
+    *out = atomic_load(&input_cancelled) ? ESP_ERR_INVALID_STATE : ESP_OK;
+    return ESP_OK;
+}
+esp_err_t claw_agent_session_input_cancel(uint64_t operation)
+{
+    assert(operation == input_token);
+    atomic_store(&input_cancelled, true);
+    return ESP_OK;
+}
 static mock_session_t *find(uint32_t id)
 {
     for (size_t i = 0; i < 64; ++i)
@@ -222,6 +257,13 @@ esp_err_t claw_agent_session_receive(uint32_t id, claw_agent_event_t *out, uint3
 {
     assert(timeout_ms == 0);
     unsigned expected = id;
+    if (atomic_compare_exchange_strong(&terminal_failure_id, &expected, 0)) {
+        pthread_mutex_lock(&mock_lock);
+        find(id)->open = false;
+        pthread_mutex_unlock(&mock_lock);
+        return ESP_ERR_NOT_FOUND;
+    }
+    expected = id;
     if (atomic_compare_exchange_strong(&receive_failure_id, &expected, 0))
         return ESP_ERR_NO_MEM;
     pthread_mutex_lock(&mock_lock);
@@ -553,9 +595,182 @@ static void check_console_mailbox_limits(app_cli_mailbox_handle_t mailbox)
     app_cli_mailbox_forget(mailbox, 1);
     assert(!app_cli_mailbox_observe(mailbox, &view, &error));
 }
+static esp_err_t async_input(agent_host_handle_t h, const claw_execution_context_t *ctx, uint32_t id)
+{
+    const agent_host_input_control_t control = {.complete = input_complete};
+    esp_err_t err;
+    do {
+        err = agent_host_session_input_async(h, ctx, id, 0, "async", &control);
+        if (err == ESP_ERR_NOT_FINISHED)
+            usleep(1000);
+    } while (err == ESP_ERR_NOT_FINISHED);
+    return err;
+}
+static void test_async_admission(void)
+{
+    agent_host_handle_t h;
+    const agent_host_config_t config = {.max_pending_inputs = 1};
+    assert(agent_host_create(&config, &h) == ESP_OK);
+    uint32_t id;
+    assert(agent_host_session_create(h, &host, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, &id) == ESP_OK);
+    assert(agent_host_session_open(h, &host, id) == ESP_OK);
+    claw_execution_context_t ctx = host;
+    ctx.channel = "test";
+    ctx.chat_id = "async-chat";
+    ctx.correlation_id = "async-route";
+    atomic_store(&fail_submit, true);
+    assert(async_input(h, &ctx, id) == ESP_FAIL);
+    assert(!atomic_load(&input_done));
+    atomic_store(&fail_submit, false);
+    atomic_store(&hold_input, true);
+    assert(async_input(h, &ctx, id) == ESP_OK);
+    assert(agent_host_session_submit(h, &ctx, id, "cannot overtake") == ESP_ERR_NOT_FINISHED);
+    emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
+    usleep(20000);
+    assert(!atomic_load(&input_done));
+    agent_host_reply_route_t *route = calloc(1, sizeof(*route));
+    assert(route && agent_host_get_route(h, id, 1, route) != ESP_OK);
+    atomic_store(&hold_input, false);
+    wait_counter(&input_done, 1);
+    assert(input_result == ESP_OK);
+    esp_err_t err = ESP_FAIL;
+    for (unsigned i = 0; i < 3000 && err != ESP_OK; i++) {
+        err = agent_host_get_route(h, id, 1, route);
+        usleep(1000);
+    }
+    assert(err == ESP_OK && !strcmp(route->correlation_id, "async-route"));
+    free(route);
+    atomic_store(&hold_input, true);
+    assert(async_input(h, &ctx, id) == ESP_OK);
+    assert(agent_host_stop(h, 20) == ESP_ERR_TIMEOUT);
+    assert(agent_host_delete(h) == ESP_ERR_INVALID_STATE);
+    atomic_store(&hold_input, false);
+    wait_counter(&input_done, 2);
+    assert(input_result == ESP_ERR_INVALID_STATE);
+    assert(agent_host_stop(h, 3000) == ESP_OK);
+    assert(agent_host_delete(h) == ESP_OK);
+}
+typedef struct {
+    agent_host_handle_t h;
+    uint32_t id;
+    bool delete_after_submit;
+    atomic_bool cancel;
+    atomic_uint submitted, completed, checked, started, closed;
+    esp_err_t result;
+} reentry_probe_t;
+static bool reentry_cancelled(void *ctx)
+{
+    reentry_probe_t *probe = ctx;
+    size_t count;
+    esp_err_t err = agent_host_session_list(probe->h, &host, NULL, 0, &count);
+    assert(err == ESP_OK || err == ESP_ERR_INVALID_SIZE || err == ESP_ERR_INVALID_STATE);
+    assert(agent_host_stop(probe->h, 0) == ESP_ERR_INVALID_STATE);
+    atomic_fetch_add(&probe->checked, 1);
+    return atomic_load(&probe->cancel);
+}
+static void reentry_complete(esp_err_t result, void *ctx)
+{
+    reentry_probe_t *probe = ctx;
+    probe->result = result;
+    atomic_fetch_add(&probe->completed, 1);
+}
+static esp_err_t reentry_event(const agent_host_event_t *event, void *ctx)
+{
+    reentry_probe_t *probe = ctx;
+    if (event->kind != AGENT_HOST_STREAM)
+        return ESP_OK;
+    if (event->event->kind == CLAW_AGENT_EVENT_KIND_CLOSED) {
+        assert(atomic_load(&probe->completed) == 1);
+        atomic_fetch_add(&probe->closed, 1);
+        return ESP_OK;
+    }
+    if (event->event->kind != CLAW_AGENT_EVENT_KIND_TURN_STARTED)
+        return ESP_OK;
+    if (event->turn_id == 1) {
+        const agent_host_input_control_t control = {.stop_requested = reentry_cancelled, .stop_ctx = probe,
+            .complete = reentry_complete, .complete_ctx = probe};
+        assert(agent_host_session_input_async(probe->h, &host, probe->id, 0, "reentrant", &control) == ESP_OK);
+        if (probe->delete_after_submit)
+            assert(agent_host_session_delete(probe->h, &host, probe->id) == ESP_OK);
+        else
+            emit(probe->id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 2, NULL);
+        atomic_fetch_add(&probe->submitted, 1);
+    } else {
+        assert(event->turn_id == 2 && atomic_load(&probe->completed) == 1);
+        assert(probe->result == ESP_OK);
+        atomic_fetch_add(&probe->started, 1);
+    }
+    return ESP_OK;
+}
+static void test_reentrant_admission(bool deleting)
+{
+    reentry_probe_t probe = {.delete_after_submit = deleting};
+    const agent_host_config_t config = {.max_pending_inputs = 1, .on_event = reentry_event, .user_ctx = &probe};
+    assert(agent_host_create(&config, &probe.h) == ESP_OK);
+    assert(agent_host_session_create(probe.h, &host, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, &probe.id) == ESP_OK);
+    assert(agent_host_session_open(probe.h, &host, probe.id) == ESP_OK);
+    atomic_store(&hold_input, true);
+    assert(agent_host_session_submit(probe.h, &host, probe.id, "first") == ESP_OK);
+    emit(probe.id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
+    wait_counter(&probe.submitted, 1);
+    wait_counter(&probe.checked, 1);
+    usleep(20000);
+    assert(!atomic_load(&probe.completed) && !atomic_load(&probe.started) && !atomic_load(&probe.closed));
+    if (deleting) {
+        assert(agent_host_stop(probe.h, 20) == ESP_ERR_TIMEOUT);
+        assert(agent_host_delete(probe.h) == ESP_ERR_INVALID_STATE);
+    }
+    atomic_store(&hold_input, false);
+    wait_counter(&probe.completed, 1);
+    if (deleting) {
+        assert(probe.result == ESP_ERR_INVALID_STATE);
+        wait_counter(&probe.closed, 1);
+    } else {
+        wait_counter(&probe.started, 1);
+        const agent_host_input_control_t control = {.stop_requested = reentry_cancelled, .stop_ctx = &probe,
+            .complete = reentry_complete, .complete_ctx = &probe};
+        atomic_store(&probe.cancel, true);
+        uint64_t before = input_token;
+        assert(agent_host_session_input_async(probe.h, &host, probe.id, 0, "cancelled", &control) == ESP_ERR_INVALID_STATE);
+        assert(input_token == before && atomic_load(&probe.completed) == 1);
+    }
+    assert(agent_host_stop(probe.h, 3000) == ESP_OK);
+    assert(agent_host_delete(probe.h) == ESP_OK);
+}
+static esp_err_t closed_reentry(const agent_host_event_t *event, void *ctx)
+{
+    reentry_probe_t *probe = ctx;
+    if (event->kind != AGENT_HOST_STREAM)
+        return ESP_OK;
+    if (event->event->kind == CLAW_AGENT_EVENT_KIND_ERROR || event->event->kind == CLAW_AGENT_EVENT_KIND_CLOSED) {
+        const agent_host_input_control_t control = {.complete = reentry_complete, .complete_ctx = probe};
+        assert(agent_host_session_input_async(probe->h, &host, probe->id, 0, "closed", &control) == ESP_ERR_INVALID_STATE);
+        if (event->event->kind == CLAW_AGENT_EVENT_KIND_CLOSED)
+            atomic_fetch_add(&probe->closed, 1);
+    }
+    return ESP_OK;
+}
+static void test_terminal_stream_reentry(void)
+{
+    reentry_probe_t probe = {0};
+    const agent_host_config_t config = {.on_event = closed_reentry, .user_ctx = &probe};
+    assert(agent_host_create(&config, &probe.h) == ESP_OK);
+    assert(agent_host_session_create(probe.h, &host, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, &probe.id) == ESP_OK);
+    assert(agent_host_session_open(probe.h, &host, probe.id) == ESP_OK);
+    uint64_t before = input_token;
+    atomic_store(&terminal_failure_id, probe.id);
+    wait_counter(&probe.closed, 1);
+    assert(input_token == before && !atomic_load(&probe.completed));
+    assert(agent_host_stop(probe.h, 3000) == ESP_OK);
+    assert(agent_host_delete(probe.h) == ESP_OK);
+}
 int main(int argc, char **argv)
 {
     assert(argc == 2);
+    test_async_admission();
+    test_reentrant_admission(false);
+    test_reentrant_admission(true);
+    test_terminal_stream_reentry();
     test_nonblocking_resolver();
     agent_host_config_t limits = {
         .on_event = observe, .max_sessions = 16, .max_streams = 4, .max_pending_inputs = 2, .max_output_bytes = 16};

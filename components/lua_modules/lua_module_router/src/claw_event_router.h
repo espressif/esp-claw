@@ -10,6 +10,29 @@
 
 typedef struct claw_event_router_t *claw_event_router_handle_t;
 
+// Fixed, application-injected native actions. ESP_OK transfers exactly one
+// completion (possibly inline); rejection transfers nothing. Copy borrowed
+// request strings before returning. The control/completion contexts remain
+// valid until completion; never retain them afterwards. begin must not block.
+typedef struct {
+    const claw_execution_context_t *execution;
+    bool (*stop_requested)(void *ctx);
+    void *stop_ctx;
+    void (*complete)(esp_err_t result, void *ctx);
+    void *complete_ctx;
+} claw_event_router_action_context_t;
+typedef struct {
+    const char *channel, *chat_id, *message, *message_id, *event_type, *link_url, *link_label;
+} claw_event_router_message_t;
+typedef struct {
+    uint32_t session_id, request_id; // Zero uses the trusted execution context.
+    const char *text;
+} claw_event_router_input_t;
+typedef esp_err_t (*claw_event_router_im_send_fn)(void *ctx, const claw_event_router_message_t *message,
+                                                const claw_event_router_action_context_t *action);
+typedef esp_err_t (*claw_event_router_agent_input_fn)(void *ctx, const claw_event_router_input_t *input,
+                                                    const claw_event_router_action_context_t *action);
+
 typedef enum {
     CLAW_EVENT_ROUTER_UNMATCHED,
     CLAW_EVENT_ROUTER_PROCESSED,
@@ -24,6 +47,7 @@ typedef struct {
     uint32_t failed_actions;
     esp_err_t last_error;
     int64_t handled_at_ms;
+    uint64_t revision; // Snapshot acquired when this event starts execution.
     char first_rule_id[64];
     char ack[256];
 } claw_event_router_result_t;
@@ -39,10 +63,17 @@ typedef struct {
     size_t max_rules;                // Default 32, max 128.
     size_t max_actions_per_rule;     // Default 8, max 16.
     size_t max_document_bytes;       // Default 128 KiB, max 256 KiB.
+    size_t max_rule_snapshots;       // Current + retained old versions, default 4, max 32.
+    size_t max_snapshot_bytes;       // Parsed/compiled snapshots, default 4 MiB, max 32 MiB.
     size_t event_queue_len;          // Default 16, max 64; excludes the current event.
+    size_t max_active_events;        // Default 4, max 16. Set 1 for global serialization.
+    size_t max_event_bytes;          // Queued/active/copying envelopes, default 256 KiB, max 16 MiB.
     uint32_t script_timeout_ms;      // Default 5000, max 30000.
     uint32_t event_timeout_ms;       // Default 10000, max 120000; includes queueing/actions/relays.
     uint32_t task_stack_bytes;       // Default 16384, at least 8192.
+    claw_event_router_im_send_fn im_send; // Optional native actions; no registry or dispatch queue.
+    claw_event_router_agent_input_fn agent_input;
+    void *action_ctx; // Borrowed until this router has drained.
     claw_event_router_result_cb_t on_result;
     void *user_ctx;
 } claw_event_router_config_t;
@@ -69,6 +100,16 @@ esp_err_t claw_event_router_purge_queue(claw_event_router_handle_t handle, const
 esp_err_t claw_event_router_reload(claw_event_router_handle_t handle);
 esp_err_t claw_event_router_list_rules_json(claw_event_router_handle_t handle, char **out_json);
 esp_err_t claw_event_router_get_rule_json(claw_event_router_handle_t handle, const char *id, char **out_json);
+// Read JSON and revision from the same snapshot. Revisions are instance-scoped;
+// read again after reconnect/reboot. replace is compare-and-swap under edits lock.
+esp_err_t claw_event_router_read_rules(claw_event_router_handle_t handle, char **out_json, uint64_t *revision);
+esp_err_t claw_event_router_replace_rules_json(claw_event_router_handle_t handle, const char *json,
+                                              uint64_t expected_revision, uint64_t *out_revision);
+typedef struct {
+    size_t queued, active, admitted_count, admitted_bytes, snapshots, snapshot_bytes;
+    uint64_t revision;
+} claw_event_router_stats_t;
+esp_err_t claw_event_router_get_stats(claw_event_router_handle_t handle, claw_event_router_stats_t *out);
 esp_err_t claw_event_router_add_rule_json(claw_event_router_handle_t handle, const char *json);
 esp_err_t claw_event_router_update_rule_json(claw_event_router_handle_t handle, const char *json);
 esp_err_t claw_event_router_delete_rule(claw_event_router_handle_t handle, const char *id);

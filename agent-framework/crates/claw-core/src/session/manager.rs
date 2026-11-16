@@ -16,7 +16,7 @@ use crate::config::SharedApiManager;
 
 use super::actor::{SessionActor, SessionActorExit, SessionActorStatus};
 use super::approval::{LlmApprovalResolver, SharedApprovalResolver};
-use super::control::{SessionCommand, SessionControl};
+use super::control::{InputBudget, SessionCommand, SessionControl};
 use super::persistence::{session_instance, SESSION_MANAGER_STATE_NAME, SESSION_STATE_NAME};
 use super::state::{
     allocate_session_id, ensure_next_agent_id, ensure_next_session_id, AgentIdAllocatorHandle,
@@ -104,6 +104,7 @@ where
     Timer: ClawTimer + Default + 'static,
 {
     commands: Sender<SessionCommand>,
+    input_budget: std::sync::Arc<InputBudget>,
     actor: SessionActor<Filesystem, Http, Timer>,
     span: tracing::Span,
 }
@@ -297,7 +298,11 @@ where
             return Err(OpenSessionError::SessionNotFound(session));
         };
         let lease = task.actor.open(events)?;
-        let control = SessionControl::new(lease, task.commands.clone());
+        let control = SessionControl::new(
+            lease,
+            task.commands.clone(),
+            std::sync::Arc::clone(&task.input_budget),
+        );
         let stream = SessionStream::new(lease, task.commands.clone(), receiver);
         Ok((control, stream))
     }
@@ -428,6 +433,7 @@ where
         };
         entry.actor = Some(LiveActor {
             commands,
+            input_budget: std::sync::Arc::new(InputBudget::default()),
             actor,
             span,
         });

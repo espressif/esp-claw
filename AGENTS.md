@@ -46,6 +46,10 @@ The LikeC4 viewer runs at `http://127.0.0.1:5175`; `corepack pnpm preview` serve
 
 `model/components.c4` defines reusable component ownership; `runtime.c4`, `storage.c4`, and `build.c4` describe interactions, persistence, and build artifacts. Define each component once and reuse it across views. Containment denotes source ownership; call, callback, lifecycle, and storage relations are not CMake dependencies. Check that source metadata paths exist, then validate and build the architecture project after model edits.
 
+Keep `index` as the five-role main flow, with `navigateTo` links to focused detail views. Use short view-local titles/descriptions while retaining full source metadata in the shared model. Put action names on arrows, keep ordinary request flows brief, and separate lifecycle, acceptance/cancellation, storage and source ownership from the main flow. Use sequence layout for call/return protocols and inspect rendered diagrams after layout changes.
+
+The implemented EventRouter refactor and its six-stage delivery record are also documented in `pages/architecture_plan/` (viewer port 5176). It uses the same install/validate/build commands plus `corepack pnpm format:check`. `pages/architecture/` remains the current whole-system architecture; keep shared behavior aligned with the implementation. Label any future proposals explicitly, and point `metadata.source` to existing repository-relative files.
+
 Embedded settings UI:
 
 ```bash
@@ -63,7 +67,7 @@ The main entry point is `application/edge_agent/main/main.c`.
 ### Core Data Flow
 
 1. IM channels, scheduler jobs, Lua scripts, startup hooks, or CLI commands publish events or submit requests.
-2. `claw_event_router` matches events against the DATA root's `router_rules/router_rules.json` and executes `run_script`, `emit_event`, or `drop` actions. Lua scripts compose typed module APIs.
+2. `claw_event_router` matches events against the DATA root's `router_rules/router_rules.json` and executes `agent_input`, `im_send`, `run_script`, `emit_event`, or `drop` actions with bounded concurrency across trusted Session keys. Lua scripts compose typed module APIs.
 3. The native `agent_host` owns numeric Rust Session streams through `claw_agent.h`. The Rust Agent builds context, calls the LLM, executes four firmware Lua tools plus its internal tools, and persists state; the application bridge converts borrowed service events into router events.
 4. Outbound messages call the unified IM Gateway, which selects a private platform backend by `channel + chat_id`.
 

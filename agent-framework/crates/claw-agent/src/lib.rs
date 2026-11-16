@@ -18,9 +18,9 @@ pub use claw_core::{
     IterationId, IterationLoopError, Message, OpenSessionError, PermissionLevel, ReasoningEffort,
     SessionCloseReason, SessionControl, SessionControlError, SessionCreateError,
     SessionDeleteError, SessionError, SessionEvent, SessionEventError, SessionHistory,
-    SessionHistoryError, SessionId, SessionInputError, SessionPersistence, SessionStream,
-    SessionTurnError, ToolCall, ToolCallId, ToolOutput, TurnEvent, TurnEventError, TurnId,
-    TurnOrigin,
+    SessionHistoryError, SessionId, SessionInputError, SessionInputReceipt, SessionPersistence,
+    SessionStream, SessionTurnError, ToolCall, ToolCallId, ToolOutput, TurnEvent, TurnEventError,
+    TurnId, TurnOrigin,
 };
 use claw_core::{AgentRuntime, AgentRuntimeBuildError};
 use claw_interface::http::StreamingHttp;

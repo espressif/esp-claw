@@ -3,14 +3,41 @@
 
 views {
   view automation {
-    title '事件与自动化'
-    description '调度和时间同步通过应用回调连接。事件与可信上下文分别交给 Router；三类动作是逻辑分支，业务操作由脚本调用 Lua API。服务启停与模块可见性独立。'
-    order 6
-    include esp.lua_modules.scheduler.service, esp.lua_modules.system.time_sync
-    include esp.app_shell.app_claw.automation_bridge, esp.triggers.*
-    include esp.lua_modules.router.service, esp.actions.*, esp.runtime.claw_lua_runtime, esp.lua_modules.agent
-    exclude esp.lua_modules.router.service -> esp.runtime.claw_lua_runtime
-    exclude esp.lua_modules.router.service -> esp.app_shell.app_claw.automation_bridge
-    autoLayout LeftRight
+    title '展开 · Router 选择什么动作'
+    description '动作名称写在箭头上，不增加中间服务。emit_event 重新入队，drop 结束当前事件；其余动作交给对应执行器。点击 Router 查看并发，点击目标查看对应协议。'
+    order 3
+
+    include esp.lua_modules.router.api with { title '管理 API'; description '规则版本与状态'; technology ''; navigateTo router_rule_update }
+    include esp.lua_modules.router.service with { title 'EventRouter'; description '匹配与推进动作'; technology ''; navigateTo router_concurrency }
+    include esp.runtime.agent_host with { title 'Agent 会话'; description ''; technology ''; navigateTo agent_admission }
+    include esp.lua_modules.im.gateway with { title 'IM 收发'; description ''; technology ''; navigateTo im_egress }
+    include esp.runtime.claw_lua_runtime with { title 'Lua Job'; description ''; technology ''; navigateTo lua_execution }
+    exclude * -> *
+    include esp.lua_modules.router.api -> esp.lua_modules.router.service with { title '规则与控制'; navigateTo router_rule_update }
+    include esp.lua_modules.router.service -> esp.runtime.agent_host with { title 'agent_input'; navigateTo agent_admission }
+    include esp.lua_modules.router.service -> esp.lua_modules.im.gateway with { title 'im_send'; navigateTo im_egress }
+    include esp.lua_modules.router.service -> esp.runtime.claw_lua_runtime with { title 'run_script'; navigateTo lua_execution }
+    exclude esp.lua_modules, esp.lua_modules.im, esp.lua_modules.router, esp.runtime
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view automation_sources {
+    title '展开 · 事件从哪里来'
+    description '定时、启动和显式发布都是事件来源。时间同步只校准调度时钟。图中折叠应用注入的薄回调，不新增队列；Lua 发布继承宿主身份。'
+    order 5
+
+    esp.lua_modules.system.time_sync -> esp.lua_modules.scheduler.service '校准时钟'
+    esp.lua_modules.scheduler.service -> esp.lua_modules.router.service '到期事件'
+    esp.triggers.startup -> esp.lua_modules.router.service 'startup'
+    esp.triggers.published -> esp.lua_modules.router.service '显式发布'
+
+    include esp.lua_modules.system.time_sync with { title '时间同步'; description ''; technology '' }
+    include esp.lua_modules.scheduler.service with { title 'Scheduler'; description 'once / interval / cron'; technology '' }
+    include esp.triggers.startup with { title '启动完成'; description ''; technology '' }
+    include esp.triggers.published with { title 'Lua / CLI'; description ''; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo automation }
+    style * { size small }
+    autoLayout LeftRight 80 45
   }
 }

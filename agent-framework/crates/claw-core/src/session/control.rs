@@ -1,5 +1,7 @@
-use async_channel::Sender;
+use async_channel::{Receiver, Sender, TryRecvError};
 use claw_permission::PermissionLevel;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Arc;
 use strum::IntoStaticStr;
 
 use crate::agent::ReasoningEffort;
@@ -22,6 +24,80 @@ pub enum SessionControlError {
     },
     #[error("agent runtime is not running")]
     WorkerStopped,
+    #[error("session input capacity is exhausted")]
+    InputCapacity,
+    #[error("session input was cancelled before acceptance")]
+    InputCancelled,
+}
+
+const MAX_QUEUED_INPUTS: usize = 128;
+const MAX_QUEUED_INPUT_BYTES: usize = 4 * 1024 * 1024;
+
+// Shared by every control lease of one live actor. Permits remain attached to
+// message data through mailbox admission and the actor's FIFO, not just its ack.
+#[derive(Default)]
+pub(super) struct InputBudget {
+    count: AtomicUsize,
+    bytes: AtomicUsize,
+}
+pub(super) struct InputPermit {
+    budget: Arc<InputBudget>,
+    bytes: usize,
+}
+impl Drop for InputPermit {
+    fn drop(&mut self) {
+        self.budget.count.fetch_sub(1, Ordering::AcqRel);
+        self.budget.bytes.fetch_sub(self.bytes, Ordering::AcqRel);
+    }
+}
+pub(super) struct QueuedInput {
+    pub(super) message: Message,
+    pub(super) permit: InputPermit,
+}
+impl InputBudget {
+    fn reserve(self: &Arc<Self>, bytes: usize) -> Result<InputPermit, SessionControlError> {
+        self.count
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                (count < MAX_QUEUED_INPUTS).then(|| count.saturating_add(1))
+            })
+            .map_err(|_| SessionControlError::InputCapacity)?;
+        if self
+            .bytes
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+                used.checked_add(bytes)
+                    .filter(|next| *next <= MAX_QUEUED_INPUT_BYTES)
+            })
+            .is_err()
+        {
+            self.count.fetch_sub(1, Ordering::AcqRel);
+            return Err(SessionControlError::InputCapacity);
+        }
+        Ok(InputPermit {
+            budget: Arc::clone(self),
+            bytes,
+        })
+    }
+}
+
+/// Nonblocking observation of an input command's actor acceptance.
+/// Dropping a receipt does not retract an accepted input; call cancel before
+/// acceptance to request cancellation, then retain the receipt until terminal.
+pub struct SessionInputReceipt {
+    result: Receiver<Result<(), SessionControlError>>,
+    cancelled: Arc<AtomicBool>,
+}
+impl SessionInputReceipt {
+    pub fn try_result(&self) -> Option<Result<(), SessionControlError>> {
+        match self.result.try_recv() {
+            Ok(result) => Some(result),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Closed) => Some(Err(SessionControlError::WorkerStopped)),
+        }
+    }
+
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
 }
 
 #[derive(Clone, Copy, Debug, IntoStaticStr, PartialEq, Eq)]
@@ -35,13 +111,20 @@ pub(super) enum ControlOp {
 pub(super) enum SessionCommand {
     Append {
         lease: u64,
-        message: Message,
+        message: QueuedInput,
         ack: Sender<Result<(), SessionControlError>>,
     },
     Respond {
         lease: u64,
         request: InputRequestId,
-        message: Message,
+        message: QueuedInput,
+        ack: Sender<Result<(), SessionControlError>>,
+    },
+    Input {
+        lease: u64,
+        request: Option<InputRequestId>,
+        message: QueuedInput,
+        cancelled: Arc<AtomicBool>,
         ack: Sender<Result<(), SessionControlError>>,
     },
     Control {
@@ -70,17 +153,55 @@ pub(super) enum SessionCommand {
 pub struct SessionControl {
     lease: u64,
     commands: Sender<SessionCommand>,
+    input_budget: Arc<InputBudget>,
 }
 
 impl SessionControl {
-    pub(super) fn new(lease: u64, commands: Sender<SessionCommand>) -> Self {
-        Self { lease, commands }
+    pub(super) fn new(
+        lease: u64,
+        commands: Sender<SessionCommand>,
+        input_budget: Arc<InputBudget>,
+    ) -> Self {
+        Self {
+            lease,
+            commands,
+            input_budget,
+        }
+    }
+
+    fn queue_input(&self, message: Message) -> Result<QueuedInput, SessionControlError> {
+        let permit = self.input_budget.reserve(message.as_str().len())?;
+        Ok(QueuedInput { message, permit })
+    }
+
+    /// Submit without waiting: respond to request, or interrupt then append a
+    /// new message in one actor command. The receipt reports actor acceptance,
+    /// not completion of the turn. All input APIs share the actor's quota.
+    pub fn try_input(
+        &self,
+        message: Message,
+        request: Option<InputRequestId>,
+    ) -> Result<SessionInputReceipt, SessionControlError> {
+        let message = self.queue_input(message)?;
+        let (ack, result) = async_channel::bounded(1);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.commands
+            .try_send(SessionCommand::Input {
+                lease: self.lease,
+                request,
+                message,
+                cancelled: Arc::clone(&cancelled),
+                ack,
+            })
+            .map_err(|_| SessionControlError::WorkerStopped)?;
+        Ok(SessionInputReceipt { result, cancelled })
     }
 
     /// Append one message to this session's FIFO inbox.
     ///
     /// This resolves when the actor queues the message, not when its turn ends.
     pub async fn append(&self, message: Message) -> Result<(), SessionControlError> {
+        let message = self.queue_input(message)?;
         let (ack, result) = async_channel::bounded(1);
         self.commands
             .send(SessionCommand::Append {
@@ -106,6 +227,7 @@ impl SessionControl {
         request: InputRequestId,
         message: Message,
     ) -> Result<(), SessionControlError> {
+        let message = self.queue_input(message)?;
         let (ack, result) = async_channel::bounded(1);
         self.commands
             .send(SessionCommand::Respond {
@@ -203,5 +325,76 @@ impl SessionControl {
             .recv()
             .await
             .unwrap_or(Err(SessionControlError::WorkerStopped))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_input_apis_share_capacity_until_messages_are_released() {
+        let (sender, commands) = async_channel::unbounded();
+        let budget = Arc::new(InputBudget::default());
+        let control = SessionControl::new(1, sender, Arc::clone(&budget));
+        let clone = control.clone();
+        for _ in 0..MAX_QUEUED_INPUTS {
+            control.try_input(Message::text("x"), None).unwrap();
+        }
+        assert!(matches!(
+            clone.try_input(Message::text("x"), None),
+            Err(SessionControlError::InputCapacity)
+        ));
+        assert_eq!(
+            futures_lite::future::block_on(clone.append(Message::text("legacy"))),
+            Err(SessionControlError::InputCapacity)
+        );
+        assert_eq!(
+            futures_lite::future::block_on(
+                clone.respond(InputRequestId::new(1), Message::text("legacy"))
+            ),
+            Err(SessionControlError::InputCapacity)
+        );
+        drop(commands.try_recv().unwrap());
+        clone.try_input(Message::text("released"), None).unwrap();
+        drop(commands);
+        drop(clone);
+        drop(control);
+        assert_eq!(budget.count.load(Ordering::Acquire), 0);
+        assert_eq!(budget.bytes.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn byte_rejection_rolls_back_and_receipt_retains_cancellation() {
+        let budget = Arc::new(InputBudget::default());
+        let permit = budget.reserve(MAX_QUEUED_INPUT_BYTES).unwrap();
+        assert!(matches!(
+            budget.reserve(1),
+            Err(SessionControlError::InputCapacity)
+        ));
+        assert_eq!(budget.count.load(Ordering::Acquire), 1);
+        drop(permit);
+        let (sender, commands) = async_channel::unbounded();
+        let control = SessionControl::new(1, sender, Arc::clone(&budget));
+        let receipt = control.try_input(Message::text("cancel"), None).unwrap();
+        assert_eq!(receipt.try_result(), None);
+        receipt.cancel();
+        if let SessionCommand::Input { cancelled, ack, .. } = commands.try_recv().unwrap() {
+            assert!(cancelled.load(Ordering::Acquire));
+            ack.try_send(Err(SessionControlError::InputCancelled))
+                .unwrap();
+        }
+        assert_eq!(
+            receipt.try_result(),
+            Some(Err(SessionControlError::InputCancelled))
+        );
+        assert_eq!(budget.count.load(Ordering::Acquire), 0);
+        drop(commands);
+        assert!(matches!(
+            control.try_input(Message::text("closed"), None),
+            Err(SessionControlError::WorkerStopped)
+        ));
+        assert_eq!(budget.bytes.load(Ordering::Acquire), 0);
     }
 }

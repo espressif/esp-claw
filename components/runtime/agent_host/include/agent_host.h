@@ -50,6 +50,23 @@ esp_err_t agent_host_session_submit(agent_host_handle_t handle, const claw_execu
                                             uint32_t id, const char *text);
 esp_err_t agent_host_session_input(agent_host_handle_t handle, const claw_execution_context_t *ctx,
                                            uint32_t id, uint32_t request_id, const char *text);
+typedef struct {
+    bool (*stop_requested)(void *ctx);
+    void *stop_ctx;
+    int64_t deadline_us;
+    void (*complete)(esp_err_t result, void *ctx);
+    void *complete_ctx;
+} agent_host_input_control_t;
+// ESP_OK copies text into Rust and transfers exactly one completion callback.
+// Completion means actor acceptance, not turn completion. One pending receipt
+// per session; legacy input shares this exclusion and the Rust input quota.
+// NOT_FINISHED means a service/runtime lock is busy; no ownership transferred.
+// Caller retains callback/control context until completion, even after cancel.
+// Control/completion callbacks run without service locks; they may query/session
+// reenter but must remain bounded and may not stop/delete this service.
+esp_err_t agent_host_session_input_async(agent_host_handle_t handle, const claw_execution_context_t *ctx,
+                                        uint32_t id, uint32_t request_id, const char *text,
+                                        const agent_host_input_control_t *control);
 esp_err_t agent_host_session_respond(agent_host_handle_t handle, const claw_execution_context_t *ctx,
                                              uint32_t id, uint32_t request_id, const char *text);
 esp_err_t agent_host_session_interrupt(agent_host_handle_t handle, const claw_execution_context_t *ctx,

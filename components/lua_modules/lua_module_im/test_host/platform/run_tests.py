@@ -19,5 +19,6 @@ with tempfile.TemporaryDirectory(prefix="claw-im-attachments-") as directory:
     command = [os.environ.get("CC", "cc"), "-std=gnu11", "-D_GNU_SOURCE", "-g", "-Wall", "-Wextra", "-Werror",
                "-fsanitize=address,undefined", "-fno-omit-frame-pointer"]
     command += ["-I" + str(p) for p in includes] + list(map(str, sources))
+    command += [str(Path(__file__).resolve().parents[5] / 'components/lua_modules/lua_module_im/test_host/host_tasks.c')]
     subprocess.run(command + ["-pthread", "-o", str(binary)], check=True)
     subprocess.run([str(binary), directory], check=True, timeout=30)

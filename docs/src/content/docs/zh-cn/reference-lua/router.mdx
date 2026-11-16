@@ -11,10 +11,12 @@ import LinkToSource from '@/components/LinkToSource.astro';
 return require("router").list()
 ```
 
-`router` 通过 `list/get/add/update/remove/reload/cancel/purge/last_result` 管理宿主拥有的事件路由器。持久规则只支持 `run_script`、`emit_event` 和 `drop`。Agent 输入、消息、HTTP 和有依赖的操作放入具体 Lua 脚本。
+`router` 提供 `list/get/add/update/remove/reload/cancel/purge/last_result`，以及 `snapshot/replace/stats`。规则支持 `agent_input`、`im_send`、`run_script`、`emit_event` 和 `drop`；Agent／IM 转发使用原生动作，HTTP 与有依赖的业务逻辑使用 Lua。
 
 模板解析 `event`、`vars`、`rule` 和 `match`。完整占位符保留 JSON 类型，嵌入式占位符接受标量。不提供前一步动作输出变量。处理中的事件保留其规则快照，同时允许编辑定义。
 
 默认限制：32 条规则、每条八个动作、16 个排队事件、128 KiB 规则文档、每个脚本 5 秒、每个事件 10 秒（包含排队）。脚本超时必须为正且最多 30 秒。队列或 worker 耗尽返回 busy，不会自动重放。
 
 事件元数据不能改变继承的执行身份。原生事件链最多八跳，Lua 转发保留原始截止时间。保存时校验并原子替换定义；损坏或旧格式文件会保留并拒绝加载。结构与示例见[数据流与自动化](@lang/reference-project/dataflow-and-automation)。
+
+`snapshot()` 返回同一不可变版本的 `{rules, revision}`；`replace(rules, revision)` 仅在版本仍为当前值时提交，否则返回冲突。revision 是十进制字符串，重新连接或重启后须重读。`stats()` 返回排队／活动／已接纳事件、事件副本字节及保留快照数／字节；`last_result()` 包含实际执行版本。

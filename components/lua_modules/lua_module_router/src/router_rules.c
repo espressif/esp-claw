@@ -26,10 +26,20 @@ static bool no_legacy_reference(const cJSON *value)
     cJSON_ArrayForEach(item, value) if (!no_legacy_reference(item)) return false;
     return true;
 }
+static bool id_field(const cJSON *input, const char *key)
+{
+    const cJSON *value = cJSON_GetObjectItemCaseSensitive(input, key);
+    return !value || (cJSON_IsString(value) && value->valuestring[0] && strlen(value->valuestring) <= ROUTER_MAX_ARGS_BYTES) ||
+           (cJSON_IsNumber(value) && value->valuedouble >= 1 && value->valuedouble <= UINT32_MAX &&
+            floor(value->valuedouble) == value->valuedouble);
+}
 static bool valid_action(const cJSON *a)
 {
     static const char *const fields[] = {"type", "input", "fail_open", NULL};
     static const char *const script[] = {"path", "args", "timeout_ms", NULL};
+    static const char *const message[] = {"channel", "chat_id", "message", "message_id", "event_type",
+                                         "link_url", "link_label", NULL};
+    static const char *const agent[] = {"session_id", "request_id", "text", NULL};
     static const char *const emit[] = {"event_id",
                                        "source",
                                        "event_type",
@@ -58,6 +68,17 @@ static bool valid_action(const cJSON *a)
     if (!strcmp(type, "emit_event"))
         return router_object_fields(input, emit) && string_field(input, "source", 31, true) &&
                string_field(input, "event_type", 31, true);
+    if (!strcmp(type, "im_send")) {
+        if (!router_object_fields(input, message) || !string_field(input, "message", ROUTER_MAX_ARGS_BYTES, true))
+            return false;
+        for (size_t i = 0; message[i]; i++)
+            if (!string_field(input, message[i], ROUTER_MAX_ARGS_BYTES, false))
+                return false;
+        return true;
+    }
+    if (!strcmp(type, "agent_input"))
+        return router_object_fields(input, agent) && string_field(input, "text", ROUTER_MAX_ARGS_BYTES, true) &&
+               id_field(input, "session_id") && id_field(input, "request_id");
     if (strcmp(type, "run_script") || !router_object_fields(input, script) ||
         !string_field(input, "path", ROUTER_PATH_BYTES - 1, true))
         return false;
@@ -125,8 +146,18 @@ router_rules_t *router_rules_acquire(claw_event_router_handle_t h)
 void router_rules_release(router_rules_t *r)
 {
     if (r && atomic_fetch_sub(&r->refs, 1) == 1) {
+        claw_event_router_handle_t owner = r->owner;
+        size_t bytes = r->bytes;
+        router_plans_free(r->plans);
         cJSON_Delete(r->root);
         free(r);
+        // Admission may reuse the budget only after its storage is released.
+        if (owner) {
+            router_lock(owner);
+            owner->snapshot_count--;
+            owner->snapshot_bytes -= bytes;
+            router_unlock(owner);
+        }
     }
 }
 static void install_rules(claw_event_router_handle_t h, router_rules_t *next)
@@ -134,6 +165,7 @@ static void install_rules(claw_event_router_handle_t h, router_rules_t *next)
     router_lock(h);
     router_rules_t *old = h->rules;
     h->rules = next;
+    h->revision = next->revision;
     router_unlock(h);
     router_rules_release(old);
 }
@@ -254,19 +286,50 @@ done:
 }
 
 // On success this consumes root; on failure its caller still owns root.
+static size_t tree_bytes(const cJSON *node)
+{
+    if (!node)
+        return 0;
+    size_t bytes = sizeof(*node);
+    if (node->string)
+        bytes += strlen(node->string) + 1;
+    if (cJSON_IsString(node))
+        bytes += strlen(node->valuestring) + 1;
+    const cJSON *child;
+    cJSON_ArrayForEach(child, node)
+        bytes += tree_bytes(child);
+    return bytes;
+}
 static esp_err_t commit_rules(claw_event_router_handle_t h, cJSON *root, bool persist)
 {
     router_rules_t *next = calloc(1, sizeof(*next));
     if (!next)
         return ESP_ERR_NO_MEM;
-    esp_err_t err = ESP_OK;
-    if (persist) {
+    next->root = root;
+    esp_err_t err = router_compile(next);
+    next->bytes = sizeof(*next) + tree_bytes(root) + router_plans_bytes(next->plans);
+    router_lock(h);
+    if (err == ESP_OK && (h->snapshot_count >= h->config.max_rule_snapshots ||
+                          next->bytes > h->config.max_snapshot_bytes - h->snapshot_bytes))
+        err = ESP_ERR_NO_MEM;
+    if (err == ESP_OK && h->revision == UINT64_MAX)
+        err = ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK) {
+        next->owner = h;
+        next->revision = h->revision + 1;
+        h->snapshot_count++;
+        h->snapshot_bytes += next->bytes;
+    }
+    router_unlock(h);
+    if (err == ESP_OK && persist) {
         char *text = cJSON_PrintUnformatted(root);
         err = text ? write_rules(h, text) : ESP_ERR_NO_MEM;
         free(text);
     }
     if (err != ESP_OK) {
-        free(next);
+        next->root = NULL; // Caller still owns the candidate on failure.
+        atomic_init(&next->refs, 1);
+        router_rules_release(next);
         return err;
     }
     atomic_init(&next->refs, 1);
@@ -278,6 +341,13 @@ static esp_err_t commit_rules(claw_event_router_handle_t h, cJSON *root, bool pe
 esp_err_t router_rules_load(claw_event_router_handle_t h, bool recover_missing)
 {
     xSemaphoreTake(h->edits, portMAX_DELAY);
+    router_lock(h);
+    bool stopping = h->stopping;
+    router_unlock(h);
+    if (stopping) {
+        xSemaphoreGive(h->edits);
+        return ESP_ERR_INVALID_STATE;
+    }
     cJSON *root = NULL;
     esp_err_t err = read_rules(h, h->rules_path, &root);
     if (err == ESP_ERR_NOT_FOUND) {
@@ -328,6 +398,43 @@ static esp_err_t read_json(claw_event_router_handle_t h, const char *id, char **
     router_rules_release(r);
     return *out ? ESP_OK : value ? ESP_ERR_NO_MEM : ESP_ERR_NOT_FOUND;
 }
+esp_err_t claw_event_router_read_rules(claw_event_router_handle_t h, char **out, uint64_t *revision)
+{
+    if (!h || !out || !revision)
+        return ESP_ERR_INVALID_ARG;
+    *out = NULL;
+    router_rules_t *r = router_rules_acquire(h);
+    if (!r)
+        return ESP_ERR_INVALID_STATE;
+    *out = cJSON_PrintUnformatted(r->root);
+    *revision = r->revision;
+    router_rules_release(r);
+    return *out ? ESP_OK : ESP_ERR_NO_MEM;
+}
+esp_err_t claw_event_router_replace_rules_json(claw_event_router_handle_t h, const char *json,
+                                              uint64_t expected, uint64_t *revision)
+{
+    if (!h || !json || !expected || !revision)
+        return ESP_ERR_INVALID_ARG;
+    xSemaphoreTake(h->edits, portMAX_DELAY);
+    router_lock(h);
+    bool conflict = h->stopping || expected != h->revision;
+    router_unlock(h);
+    cJSON *root = NULL;
+    esp_err_t err = conflict ? ESP_ERR_INVALID_STATE : ESP_OK;
+    if (err == ESP_OK) {
+        root = claw_json_parse_bounded(json, strnlen(json, h->config.max_document_bytes + 1), h->config.max_document_bytes);
+        err = valid_rules(h, root) ? ESP_OK : ESP_ERR_INVALID_ARG;
+    }
+    if (err == ESP_OK)
+        err = commit_rules(h, root, true);
+    if (err == ESP_OK)
+        *revision = h->revision;
+    else
+        cJSON_Delete(root);
+    xSemaphoreGive(h->edits);
+    return err;
+}
 esp_err_t claw_event_router_list_rules_json(claw_event_router_handle_t h, char **out)
 {
     return read_json(h, NULL, out);
@@ -342,15 +449,23 @@ static esp_err_t edit_rules(claw_event_router_handle_t h, edit_t mode, const cha
 {
     if (!h || !input || !input[0])
         return ESP_ERR_INVALID_ARG;
+    xSemaphoreTake(h->edits, portMAX_DELAY);
+    router_lock(h);
+    bool stopping = h->stopping;
+    router_unlock(h);
+    if (stopping) {
+        xSemaphoreGive(h->edits);
+        return ESP_ERR_INVALID_STATE;
+    }
     cJSON *item = mode == EDIT_REMOVE ? NULL
                                       : claw_json_parse_bounded(input, strnlen(input, h->config.max_document_bytes + 1),
                                                                 h->config.max_document_bytes);
     if (mode != EDIT_REMOVE && (!router_json_valid(item) || !valid_rule(h, item))) {
         cJSON_Delete(item);
+        xSemaphoreGive(h->edits);
         return ESP_ERR_INVALID_ARG;
     }
     const char *id = mode == EDIT_REMOVE ? input : router_string(item, "id");
-    xSemaphoreTake(h->edits, portMAX_DELAY);
     router_rules_t *r = router_rules_acquire(h);
     cJSON *root = r ? cJSON_Duplicate(r->root, true) : NULL;
     router_rules_release(r);

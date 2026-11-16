@@ -3,23 +3,129 @@
 
 views {
   view ownership {
-    title '组件归属'
-    description '按源码职责域定位现有组件；包含关系不表示进程或实例。app_claw 装配长期服务，Lua 模块借用其句柄。构建工具与兼容覆盖在设备运行边界之外。'
-    order 2
-    include esp.foundation, esp.runtime, esp.network, esp.media, esp.ui, esp.app_shell
-    include esp.foundation.*, esp.runtime.*, esp.network.*, esp.media.*, esp.ui.*
-    include esp.app_shell.app_claw, esp.lua_modules, esp.rust
-    include build_support, build_support.*, compat, compat.*
-    include esp.app_shell.app_claw with { navigateTo runtime }
-    include build_support with { navigateTo build_pipeline }
-    include compat with { navigateTo build_pipeline }
+    title '参考 · 源码职责目录'
+    description '按目录展开组件；这里没有消息流或任务边界。运行时行为请返回主图。'
+    order 81
+    include esp.foundation with { title '基础工具'; description 'foundation/'; technology ''; navigateTo ownership_foundation }
+    include esp.runtime with { title '运行时'; description 'runtime/'; technology ''; navigateTo ownership_runtime }
+    include esp.network with { title '网络'; description 'network/'; technology ''; navigateTo ownership_network }
+    include esp.media with { title '媒体'; description 'media/'; technology ''; navigateTo ownership_media }
+    include esp.ui with { title '设备 UI'; description 'ui/'; technology ''; navigateTo ownership_ui }
+    include esp.app_shell with { title '应用装配'; description 'app_shell/'; technology ''; navigateTo ownership_app }
+    include esp.lua_modules with { title 'Lua 模块'; description 'lua_modules/'; technology ''; navigateTo ownership_lua }
+    include esp.rust with { title 'Rust 框架'; description 'rust/'; technology ''; navigateTo ownership_rust }
     exclude * -> *
-    style * { size xs }
-    style esp { color muted; opacity 0%; border none }
-    rank same { esp.foundation, esp.runtime, esp.network }
-    rank same { esp.media, esp.ui, esp.app_shell }
-    rank same { esp.lua_modules, esp.rust }
-    rank same { build_support, compat }
-    autoLayout TopBottom 70 35
+    style * { size small }
+    autoLayout TopBottom 60 35
+  }
+
+  view ownership_foundation {
+    title '源码 · foundation'
+    description '只展示该职责域的组件；节点导航进入相关运行流程，源码路径保留在元素信息中。'
+    order 82
+    include esp.foundation.claw_utils with { title '工具与路径'; description ''; technology ''; navigateTo storage }
+    include esp.foundation.settings with { title 'NVS 设置'; description ''; technology ''; navigateTo storage_nvs }
+    include esp.foundation.claw_hw_registry with { title '硬件资源登记'; description ''; technology ''; navigateTo lua_execution }
+    exclude * -> *
+    style * { size small }
+    autoLayout TopBottom 60 35
+  }
+
+  view ownership_runtime {
+    title '源码 · runtime'
+    description '只展示该职责域的组件；节点导航进入相关运行流程，源码路径保留在元素信息中。'
+    order 83
+    include esp.runtime.agent_host with { title 'agent_host'; description ''; technology ''; navigateTo runtime }
+    include esp.runtime.claw_lua_runtime with { title 'Lua Runtime'; description ''; technology ''; navigateTo lua_execution }
+    include esp.runtime.app_registry with { title 'App registry'; description ''; technology ''; navigateTo app_packages }
+    exclude * -> *
+    style * { size small }
+    autoLayout TopBottom 60 35
+  }
+
+  view ownership_network {
+    title '源码 · network'
+    description '只展示该职责域的组件；节点导航进入相关运行流程，源码路径保留在元素信息中。'
+    order 84
+    include esp.network.wifi_manager with { title 'Wi-Fi'; description ''; technology '' }
+    include esp.network.captive_dns with { title '配网 DNS'; description ''; technology '' }
+    include esp.network.http_reuse with { title 'HTTP 复用'; description ''; technology '' }
+    include esp.network.mcp_protocol with { title 'MCP 协议'; description ''; technology '' }
+    include esp.network.mcp_mdns with { title 'MCP 发现'; description ''; technology '' }
+    exclude * -> *
+    style * { size small }
+    autoLayout TopBottom 60 35
+  }
+
+  view ownership_media {
+    title '源码 · media'
+    description '只展示该职责域的组件；节点导航进入相关运行流程，源码路径保留在元素信息中。'
+    order 85
+    include esp.media.audio_hub with { title '音频资源'; description ''; technology '' }
+    include esp.media.audio_playback with { title '音频播放'; description ''; technology '' }
+    include esp.media.display_service with { title '显示服务'; description ''; technology '' }
+    include esp.media.esp_painter with { title '图形绘制'; description ''; technology '' }
+    exclude * -> *
+    style * { size small }
+    autoLayout TopBottom 60 35
+  }
+
+  view ownership_ui {
+    title '源码 · ui'
+    description '只展示该职责域的组件；节点导航进入相关运行流程，源码路径保留在元素信息中。'
+    order 86
+    include esp.ui.system_ui with { title 'System UI'; description ''; technology ''; navigateTo app_packages }
+    exclude * -> *
+    style * { size small }
+    autoLayout TopBottom 60 35
+  }
+
+  view ownership_app {
+    title '源码 · app'
+    description '只展示该职责域的组件；节点导航进入相关运行流程，源码路径保留在元素信息中。'
+    order 87
+    include esp.app_shell.app_claw.lifecycle with { title '生命周期'; description ''; technology ''; navigateTo lifecycle }
+    include esp.app_shell.app_claw.im_bridge with { title 'IM 入站桥接'; description ''; technology ''; navigateTo im_ingress }
+    include esp.app_shell.app_claw.agent_bridge with { title 'Agent 事件桥接'; description ''; technology ''; navigateTo web_im_details }
+    include esp.app_shell.app_claw.automation_bridge with { title '自动化回调'; description ''; technology ''; navigateTo automation_sources }
+    include esp.app_shell.app_claw.ui_bridge with { title 'UI 回调'; description ''; technology ''; navigateTo app_packages }
+    include esp.app_shell.app_claw.cli with { title 'CLI'; description ''; technology ''; navigateTo lua_execution }
+    exclude * -> *
+    style * { size small }
+    autoLayout TopBottom 60 35
+  }
+
+  view ownership_lua {
+    title '源码 · lua'
+    description '只展示该职责域的组件；节点导航进入相关运行流程，源码路径保留在元素信息中。'
+    order 88
+    include esp.lua_modules.agent with { title 'Agent API'; description ''; technology ''; navigateTo agent_admission }
+    include esp.lua_modules.im with { title 'IM API 与服务'; description ''; technology ''; navigateTo message_flow }
+    include esp.lua_modules.router with { title 'Router API 与服务'; description ''; technology ''; navigateTo automation }
+    include esp.lua_modules.scheduler with { title 'Scheduler'; description ''; technology ''; navigateTo automation_sources }
+    include esp.lua_modules.system with { title 'System / 时间同步'; description ''; technology ''; navigateTo automation_sources }
+    include esp.lua_modules.skill with { title 'Skill API'; description ''; technology ''; navigateTo skill_packages }
+    include esp.lua_modules.app with { title 'App API'; description ''; technology ''; navigateTo app_packages }
+    include esp.lua_modules.mcp with { title 'MCP 客户端'; description ''; technology '' }
+    include esp.lua_modules.mcp_server with { title 'MCP 服务端'; description ''; technology '' }
+    include esp.lua_modules.io with { title 'I/O API'; description ''; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.hardware with { title '硬件 / 媒体 API'; description ''; technology ''; navigateTo lua_execution }
+    exclude * -> *
+    style * { size small }
+    autoLayout TopBottom 60 35
+  }
+
+  view ownership_rust {
+    title '源码 · rust'
+    description '只展示该职责域的组件；节点导航进入相关运行流程，源码路径保留在元素信息中。'
+    order 89
+    include esp.rust.cabi with { title 'C ABI'; description ''; technology ''; navigateTo agent_admission }
+    include esp.rust.core with { title 'Agent 核心'; description ''; technology ''; navigateTo runtime }
+    include esp.rust.tools with { title '工具'; description ''; technology ''; navigateTo tool_execution }
+    include esp.rust.skills with { title 'Skill registry'; description ''; technology ''; navigateTo skill_packages }
+    include esp.rust.memory with { title '历史与记忆'; description ''; technology ''; navigateTo storage_data }
+    exclude * -> *
+    style * { size small }
+    autoLayout TopBottom 60 35
   }
 }

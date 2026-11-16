@@ -1,15 +1,15 @@
 ---
 title: Event Router
-description: 对象持有的事件队列和有序 Lua 脚本动作。
+description: 有界事件调度、原生动作和版本化规则。
 ---
 
 import LinkToSource from '@/components/LinkToSource.astro';
 
-`claw_event_router` 持有规则、有界事件队列和一个顺序调度器。Agent、IM 等业务操作由 Lua modules 暴露；router 不再依赖 capability registry，也没有内置的 Agent／消息兜底路由。
+`claw_event_router` 默认持有有界队列和四个执行槽。同一可信 Session 的事件保序，其他 Session 可在动作等待时继续推进；无 Session 时使用宿主 channel/chat，无法确定目标的触发共用串行通道。设置 `max_active_events=1` 可恢复全局串行。
 
 ## 模块边界
 
-原生入口 → 事件 + 可信宿主上下文 → router → Lua job → 类型化原生模块。模块可以发布后续事件；被接受的发布是独立的异步副作用。
+原生入口 → router → `agent_input`／`im_send`／Lua job。应用通过固定回调注入服务，不增加转发队列；完成唤醒同一协调循环。被接受的事件发布仍是独立的异步副作用。
 
 | Header | API |
 | --- | --- |
@@ -27,9 +27,9 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 ## 规则与持久化
 
-规则仍为 JSON 数组，仅支持 `run_script`、`emit_event` 和 `drop`。有依赖关系的操作写在同一个 Lua 脚本中；拒绝 `last.*`、`call_cap`、`send_message`、`cap`、`caller` 和旧 `source_cap` 字段。详见[数据流与自动化](@lang/reference-project/dataflow-and-automation)。
+规则仍为 JSON 数组，支持 `agent_input`、`im_send`、`run_script`、`emit_event` 和 `drop`；没有隐式兜底或 capability registry。有依赖的业务逻辑仍放在 Lua 中，见[数据流与自动化](@lang/reference-project/dataflow-and-automation)。
 
-每个在途事件持有不可变规则快照。CRUD 串行编辑文件，写入并同步临时文件，在 FAT 替换期间保留备份，成功后才交换内存状态；失败保留旧定义。DATA 文件缺失时可恢复有效备份或 SYSTEM 种子；损坏／旧格式 DATA 绝不会被静默替换。
+每个在途事件持有不可变规则快照。CRUD 串行编辑文件，写入并同步临时文件，在 FAT 替换期间保留备份，成功后才交换内存状态；失败保留旧定义。DATA 文件缺失时可恢复有效备份或 SYSTEM 种子；损坏／旧格式 DATA 绝不会被静默替换。 快照在开始执行时获取；`read_rules` 同时返回 JSON 和 revision，`replace_rules_json` 拒绝过期版本。revision 只属于当前实例，重启后须重读；旧快照计入容量，停止会等待已接纳的文件事务。
 
 JSON 读取返回完整的自有分配，由 `free_buffer` 释放，替代旧固定大小输出缓冲区。超限明确失败，不静默截断。
 
@@ -42,9 +42,14 @@ JSON 读取返回完整的自有分配，由 `free_buffer` 释放，替代旧固
 | 规则数／每规则动作数 | 32／128；8／16 |
 | 规则文档 | 128 KiB／256 KiB |
 | 排队事件（不含活动事件） | 16／64 |
-| 脚本超时 | 5 秒／30 秒；必须为正 |
+| 活动事件 | 4／16 |
+| 事件副本字节（复制中＋排队＋活动） | 256 KiB／16 MiB |
+| 保留规则快照／字节 | 4／32；4 MiB／32 MiB |
+| 脚本／原生动作超时 | 5 秒／30 秒；同时受事件总期限限制 |
 | 含排队时间的事件期限 | 10 秒／120 秒 |
 | 渲染后的输入 | 64 KiB |
 | 原生 emit 链 | 8 跳；继承原期限 |
 
 CPU 循环通过 Lua hook 响应取消；原生模块须配合取消和期限。停止不会强制删除任务，也不会重放结果不确定的动作。
+
+原生动作按实际回调时刻判断自身期限，超时后返回成功仍记为超时；资源保留至真实完成。若配置 `fail_open` 且事件总期限未到，才继续后续动作。Agent 接纳等待也适用于回调内新提交的输入；未收到回执前不会继续消费该 Session 的流事件。

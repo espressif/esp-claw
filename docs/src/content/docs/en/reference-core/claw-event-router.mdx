@@ -1,15 +1,15 @@
 ---
 title: Event Router
-description: Instance-owned event queues and ordered Lua script actions.
+description: Bounded event scheduling, native actions and versioned rules.
 ---
 
 import LinkToSource from '@/components/LinkToSource.astro';
 
-`claw_event_router` owns rules, a bounded event queue and one ordered dispatcher. Agent, IM and other business operations are exposed by Lua modules. The router has no capability registry or built-in Agent/message fallback.
+`claw_event_router` owns a bounded queue and four execution slots by default. Events sharing a trusted Session run in order; other Sessions progress while actions wait. Without a Session, channel/chat forms the key; unkeyed triggers share one fallback lane. Set `max_active_events=1` for global serialization.
 
 ## Boundaries
 
-Native ingress → event + trusted host context → router → Lua job → typed native module. A module may publish a later event; accepted publication is a separate asynchronous side effect.
+Native ingress → router → `agent_input` / `im_send` / Lua job. Fixed application callbacks inject services; they add no forwarding queue. Completion wakes the same coordinator, and accepted publication remains a separate asynchronous side effect.
 
 | Header | API |
 | --- | --- |
@@ -27,9 +27,9 @@ The result callback borrows the original envelope and aggregate result outside r
 
 ## Rules and persistence
 
-Rules remain a JSON array. Only `run_script`, `emit_event` and `drop` actions exist. Dependent operations belong in one Lua script; `last.*`, `call_cap`, `send_message`, `cap`, `caller` and old `source_cap` fields are rejected. See [Dataflow and automation](@lang/reference-project/dataflow-and-automation).
+Rules remain a JSON array supporting `agent_input`, `im_send`, `run_script`, `emit_event` and `drop`. There is no implicit fallback or capability registry. Dependent business logic stays in Lua; see [Dataflow and automation](@lang/reference-project/dataflow-and-automation).
 
-Each in-flight event holds an immutable rule snapshot. CRUD serializes file edits, writes and syncs a temporary file, preserves a backup during FAT replacement, then swaps memory state. Failure keeps the old definition. A missing DATA file may restore a valid backup or SYSTEM recovery seed; malformed/legacy DATA is never silently replaced.
+Each in-flight event holds an immutable rule snapshot. CRUD serializes file edits, writes and syncs a temporary file, preserves a backup during FAT replacement, then swaps memory state. Failure keeps the old definition. A missing DATA file may restore a valid backup or SYSTEM recovery seed; malformed/legacy DATA is never silently replaced. Snapshots are acquired at execution start. `read_rules` returns JSON with its revision; `replace_rules_json` rejects stale revisions. Revisions are instance-scoped: reread after reboot. Old snapshots count toward capacity; stop waits for admitted file transactions.
 
 JSON reads return complete owned allocations (`free_buffer` releases them), replacing the old fixed-size output buffers. Limits apply explicitly; output is never silently truncated.
 
@@ -42,9 +42,14 @@ Event `source`, session and chat fields are metadata. Execution authority comes 
 | Rules / actions per rule | 32 / 128; 8 / 16 |
 | Rule document | 128 KiB / 256 KiB |
 | Queued events (excluding active) | 16 / 64 |
-| Script timeout | 5 s / 30 s; positive |
+| Active events | 4 / 16 |
+| Event envelope bytes (copying + queued + active) | 256 KiB / 16 MiB |
+| Retained rule snapshots / bytes | 4 / 32; 4 MiB / 32 MiB |
+| Script / native action timeout | 5 s / 30 s; also bounded by the event deadline |
 | Event deadline, including queue time | 10 s / 120 s |
 | Rendered input | 64 KiB |
 | Native emit chain | 8 hops; inherited deadline |
 
 CPU loops observe Lua cancellation hooks; native modules must cooperate with cancellation/deadlines. Stop never force-deletes a task or replays an action whose outcome is uncertain.
+
+Native action deadlines are checked at the actual completion callback: late success is still a timeout, and resources remain owned until real completion. Later actions run only when `fail_open` allows it and the event deadline has not expired. Agent acceptance also gates inputs submitted from callbacks; that Session's stream does not advance until its receipt settles.

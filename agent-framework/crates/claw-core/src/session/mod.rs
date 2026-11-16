@@ -12,7 +12,7 @@ mod state;
 mod stream;
 
 pub use approval::ApprovalResolverError;
-pub use control::{SessionControl, SessionControlError};
+pub use control::{SessionControl, SessionControlError, SessionInputReceipt};
 pub use manager::{
     OpenSessionError, SessionCreateError, SessionDeleteError, SessionHistory, SessionHistoryError,
     SessionId, SessionPersistence,

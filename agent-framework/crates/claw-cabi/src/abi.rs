@@ -4,6 +4,8 @@ pub type EspErr = c_int;
 
 pub const ESP_OK: EspErr = 0;
 pub const ESP_FAIL: EspErr = -1;
+pub const ESP_ERR_NO_MEM: EspErr = 0x101;
+pub const ESP_ERR_NOT_FINISHED: EspErr = 0x10c;
 pub const ESP_ERR_INVALID_ARG: EspErr = 0x102;
 pub const ESP_ERR_INVALID_STATE: EspErr = 0x103;
 pub const ESP_ERR_INVALID_SIZE: EspErr = 0x104;

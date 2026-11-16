@@ -18,6 +18,8 @@
 static atomic_bool gate_entered, gate_release;
 static atomic_uint observed, callbacks;
 static atomic_int fail_rename;
+static atomic_bool hold_rename, rename_entered, release_rename;
+static atomic_uint native_calls;
 static claw_event_router_handle_t router;
 static pthread_mutex_t result_lock = PTHREAD_MUTEX_INITIALIZER;
 static claw_event_router_result_t latest;
@@ -25,9 +27,53 @@ static claw_execution_source_t seen_source;
 static uint64_t seen_session;
 static char seen_principal[128];
 static char last_value[100];
+static claw_event_router_action_context_t blocked_action;
+static atomic_uint lane_blocked, lane_other, lane_same;
+static uint64_t blocked_revision, other_revision;
+static esp_err_t lane_send(void *ctx, const claw_event_router_message_t *message,
+                           const claw_event_router_action_context_t *action)
+{
+    (void)ctx;
+    router_execution_t *execution = action->complete_ctx;
+    assert(execution->context == NULL); // Compiled native/ack path did not construct event JSON.
+    if (!strcmp(message->message, "blocked")) {
+        blocked_action = *action;
+        blocked_revision = execution->result.revision;
+        atomic_fetch_add(&lane_blocked, 1);
+        return ESP_OK;
+    }
+    if (!strcmp(message->message, "other")) {
+        other_revision = execution->result.revision;
+        atomic_fetch_add(&lane_other, 1);
+    } else {
+        assert(!strcmp(message->message, "same"));
+        atomic_fetch_add(&lane_same, 1);
+    }
+    action->complete(ESP_OK, action->complete_ctx);
+    return ESP_OK;
+}
+static esp_err_t native_send(void *ctx, const claw_event_router_message_t *message,
+                             const claw_event_router_action_context_t *action)
+{
+    (void)ctx;
+    assert(action->execution->source == CLAW_EXECUTION_ROUTER);
+    assert(action->execution->session_id == 42);
+    assert(!action->stop_requested(action->stop_ctx));
+    atomic_fetch_add(&native_calls, 1);
+    if (!strcmp(message->message, "reject"))
+        return ESP_FAIL; // Rejected begin must not wait for a callback.
+    assert(!strcmp(message->message, " /session new"));
+    action->complete(ESP_OK, action->complete_ctx); // Completion before begin returns.
+    return ESP_OK;
+}
 int __real_rename(const char *, const char *);
 int __wrap_rename(const char *from, const char *to)
 {
+    if (atomic_load(&hold_rename)) {
+        atomic_store(&rename_entered, true);
+        while (!atomic_load(&release_rename))
+            usleep(1000);
+    }
     int fail = atomic_load(&fail_rename);
     if (fail > 0 && atomic_fetch_sub(&fail_rename, 1) == 1) {
         errno = EIO;
@@ -185,6 +231,158 @@ static void templates(void)
     assert(router_render(value, NULL, &out) == ESP_ERR_INVALID_SIZE);
     cJSON_Delete(value);
 }
+typedef struct {
+    claw_event_router_handle_t h;
+    const char *json;
+    uint64_t revision;
+    esp_err_t result;
+} edit_probe_t;
+static void *held_edit(void *ctx)
+{
+    edit_probe_t *probe = ctx;
+    probe->result = claw_event_router_replace_rules_json(probe->h, probe->json, probe->revision, &probe->revision);
+    return NULL;
+}
+typedef struct {
+    claw_event_router_action_context_t action;
+    claw_event_router_result_t result;
+    atomic_uint started, finished;
+} deadline_probe_t;
+static esp_err_t deadline_send(void *ctx, const claw_event_router_message_t *message,
+                               const claw_event_router_action_context_t *action)
+{
+    deadline_probe_t *probe = ctx;
+    if (!strcmp(message->message, "slow")) {
+        probe->action = *action;
+        atomic_fetch_add(&probe->started, 1);
+    } else {
+        assert(!strcmp(message->message, "after"));
+        assert(!action->stop_requested(action->stop_ctx));
+        atomic_fetch_add(&probe->started, 1);
+        action->complete(ESP_OK, action->complete_ctx);
+        // Simulate a descheduled coordinator after timely inline completion:
+        // observing the completion later must not turn it into another timeout.
+        usleep(30000);
+    }
+    return ESP_OK;
+}
+static void deadline_result(const claw_event_t *e, const claw_event_router_result_t *result, void *ctx)
+{
+    (void)e;
+    deadline_probe_t *probe = ctx;
+    probe->result = *result;
+    atomic_fetch_add(&probe->finished, 1);
+}
+static void test_native_deadline(claw_lua_runtime_handle_t runtime, const char *path)
+{
+    file(path, "[{\"id\":\"deadline\",\"actions\":["
+         "{\"type\":\"im_send\",\"fail_open\":true,\"input\":{\"message\":\"slow\"}},"
+         "{\"type\":\"im_send\",\"input\":{\"message\":\"after\"}}]}]");
+    deadline_probe_t probe = {0};
+    claw_event_router_handle_t h;
+    const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path,
+        .im_send = deadline_send, .action_ctx = &probe, .on_result = deadline_result, .user_ctx = &probe,
+        .script_timeout_ms = 20, .event_timeout_ms = 5000};
+    assert(claw_event_router_create(&config, &h) == ESP_OK);
+    assert(claw_event_router_start(h) == ESP_OK);
+    claw_event_t e;
+    event(&e, "late-success");
+    const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_ROUTER, .principal = "deadline-test"};
+    assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
+    wait_count(&probe.started, 1);
+    while (esp_timer_get_time() < probe.action.execution->deadline_us)
+        usleep(1000);
+    assert(probe.action.stop_requested(probe.action.stop_ctx));
+    claw_event_router_stats_t stats;
+    assert(claw_event_router_get_stats(h, &stats) == ESP_OK && stats.admitted_count == 1);
+    assert(!atomic_load(&probe.finished) && atomic_load(&probe.started) == 1);
+    // A non-cooperative SDK still owns the slot until its real completion.
+    probe.action.complete(ESP_OK, probe.action.complete_ctx);
+    wait_count(&probe.finished, 1);
+    assert(probe.result.failed_actions == 1 && probe.result.last_error == ESP_ERR_TIMEOUT);
+    assert(probe.result.action_count == 2 && atomic_load(&probe.started) == 2);
+    assert(claw_event_router_stop(h, 3000) == ESP_OK);
+    assert(claw_event_router_get_stats(h, &stats) == ESP_OK && !stats.admitted_count && !stats.admitted_bytes);
+    assert(claw_event_router_delete(h) == ESP_OK);
+}
+static void test_lanes(claw_lua_runtime_handle_t runtime, const char *path)
+{
+    const char *rules = "[{\"id\":\"native\",\"ack\":\"ack {{event.source_channel}}\",\"actions\":["
+                         "{\"type\":\"im_send\",\"input\":{\"message\":\"{{event.text}}\"}}]}]";
+    file(path, rules);
+    claw_event_router_handle_t h;
+    const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path, .im_send = lane_send,
+        .max_active_events = 2, .max_rule_snapshots = 2, .max_event_bytes = 4096, .event_timeout_ms = 5000};
+    assert(claw_event_router_create(&config, &h) == ESP_OK);
+    assert(claw_event_router_start(h) == ESP_OK);
+    assert(claw_event_router_add_rule_json(h,
+        "{\"id\":\"bad\",\"actions\":[{\"type\":\"im_send\",\"input\":{\"message\":\"x\",\"channel\":{}}}]}"
+        ) == ESP_ERR_INVALID_ARG);
+    assert(claw_event_router_add_rule_json(h,
+        "{\"id\":\"bad\",\"actions\":[{\"type\":\"agent_input\",\"input\":{\"text\":\"x\",\"session_id\":-1}}]}"
+        ) == ESP_ERR_INVALID_ARG);
+    claw_execution_context_t a = {.source = CLAW_EXECUTION_ROUTER, .principal = "host", .session_id = 1};
+    claw_execution_context_t b = a;
+    b.session_id = 2;
+    claw_event_t *e = calloc(1, sizeof(*e));
+    assert(e);
+    event(e, "blocked"); e->text = "blocked";
+    assert(claw_event_router_publish(h, e, &a) == ESP_OK);
+    wait_count(&lane_blocked, 1);
+    uint64_t revision, next;
+    char *json;
+    assert(claw_event_router_read_rules(h, &json, &revision) == ESP_OK);
+    assert(revision == blocked_revision);
+    assert(claw_event_router_replace_rules_json(h, json, revision, &next) == ESP_OK && next != revision);
+    assert(claw_event_router_replace_rules_json(h, json, revision, &revision) == ESP_ERR_INVALID_STATE);
+    assert(claw_event_router_replace_rules_json(h, json, next, &revision) == ESP_ERR_NO_MEM);
+    claw_event_router_stats_t stats;
+    assert(claw_event_router_get_stats(h, &stats) == ESP_OK && stats.snapshots == 2 && stats.revision == next);
+    event(e, "same"); e->text = "same"; e->session_id = 999; // Cannot forge scheduling authority.
+    assert(claw_event_router_publish(h, e, &a) == ESP_OK);
+    event(e, "other"); e->text = "other";
+    assert(claw_event_router_publish(h, e, &b) == ESP_OK);
+    wait_count(&lane_other, 1);
+    assert(other_revision == next && !atomic_load(&lane_same));
+    assert(claw_event_router_cancel_event(h, "blocked", &a) == ESP_OK);
+    assert(blocked_action.stop_requested(blocked_action.stop_ctx));
+    blocked_action.complete(ESP_OK, blocked_action.complete_ctx);
+    wait_count(&lane_same, 1);
+    for (unsigned i = 0; i < 3000; i++) {
+        assert(claw_event_router_get_stats(h, &stats) == ESP_OK);
+        if (!stats.admitted_count)
+            break;
+        usleep(1000);
+    }
+    assert(!stats.admitted_count && !stats.admitted_bytes && stats.snapshots == 1);
+    char *large = malloc(4097);
+    assert(large); memset(large, 'x', 4096); large[4096] = 0;
+    event(e, "oversize"); e->text = large;
+    assert(claw_event_router_publish(h, e, &a) == CLAW_LUA_ERR_BUSY);
+    free(large);
+    atomic_store(&fail_rename, 2);
+    assert(claw_event_router_replace_rules_json(h, json, next, &revision) == ESP_FAIL);
+    atomic_store(&fail_rename, 0);
+    assert(claw_event_router_get_stats(h, &stats) == ESP_OK && stats.revision == next && stats.snapshots == 1);
+    assert(claw_event_router_replace_rules_json(h, json, next, &revision) == ESP_OK);
+    edit_probe_t probe = {.h = h, .json = json, .revision = revision};
+    atomic_store(&hold_rename, true);
+    pthread_t editor;
+    assert(!pthread_create(&editor, NULL, held_edit, &probe));
+    for (unsigned i = 0; i < 3000 && !atomic_load(&rename_entered); i++)
+        usleep(1000);
+    assert(atomic_load(&rename_entered));
+    assert(claw_event_router_stop(h, 10) == ESP_ERR_TIMEOUT);
+    assert(claw_event_router_delete(h) == ESP_ERR_INVALID_STATE);
+    atomic_store(&release_rename, true);
+    assert(!pthread_join(editor, NULL));
+    assert(probe.result == ESP_OK);
+    atomic_store(&hold_rename, false);
+    assert(claw_event_router_stop(h, 3000) == ESP_OK);
+    assert(claw_event_router_replace_rules_json(h, json, revision, &next) == ESP_ERR_INVALID_STATE);
+    assert(claw_event_router_delete(h) == ESP_OK);
+    free(json); free(e);
+}
 int main(int argc, char **argv)
 {
     templates();
@@ -227,8 +425,10 @@ int main(int argc, char **argv)
                                           .rules_path = rules,
                                           .recovery_rules_path = recovery,
                                           .event_queue_len = 2,
+                                          .max_active_events = 1,
                                           .event_timeout_ms = 2000,
                                           .script_timeout_ms = 1000,
+                                          .im_send = native_send,
                                           .on_result = on_result};
     assert(claw_event_router_create(&options, &router) == ESP_OK);
     assert(lua_module_router_register(runtime, router) == ESP_OK);
@@ -323,6 +523,18 @@ int main(int argc, char **argv)
     pthread_mutex_lock(&result_lock);
     assert(latest.route == CLAW_EVENT_ROUTER_DROPPED && latest.failed_actions == 1 && latest.action_count == 2);
     pthread_mutex_unlock(&result_lock);
+    assert(claw_event_router_update_rule_json(router,
+        "{\"id\":\"test\",\"actions\":["
+        "{\"type\":\"im_send\",\"input\":{\"message\":\"{{event.text}}\"}},"
+        "{\"type\":\"im_send\",\"input\":{\"message\":\"reject\"},\"fail_open\":true},"
+        "{\"type\":\"drop\"}]}") == ESP_OK);
+    event(&e, "native-inline");
+    assert(claw_event_router_publish(router, &e, &host) == ESP_OK);
+    wait_count(&callbacks, 7);
+    assert(atomic_load(&native_calls) == 2);
+    pthread_mutex_lock(&result_lock);
+    assert(latest.route == CLAW_EVENT_ROUTER_DROPPED && latest.failed_actions == 1 && latest.action_count == 3);
+    pthread_mutex_unlock(&result_lock);
     file(script, "local p=require('probe'); if args.gate then p.gate() end; p.record(args.value); return true");
     // Active cancellation stays owned and terminal stop retains a blocked native call.
     atomic_store(&gate_release, false);
@@ -338,6 +550,8 @@ int main(int argc, char **argv)
     atomic_store(&gate_release, true);
     assert(claw_event_router_stop(router, 3000) == ESP_OK);
     assert(claw_event_router_start(router) == ESP_ERR_INVALID_STATE);
+    test_lanes(runtime, rules);
+    test_native_deadline(runtime, rules);
     assert(claw_lua_runtime_stop(runtime, 3000) == ESP_OK);
     assert(claw_lua_runtime_delete(runtime) == ESP_OK);
     assert(claw_event_router_delete(router) == ESP_OK);

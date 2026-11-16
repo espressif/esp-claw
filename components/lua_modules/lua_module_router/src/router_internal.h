@@ -13,18 +13,43 @@
 #define ROUTER_POLL_MS 10
 #define ROUTER_MAX_ARGS_BYTES (64 * 1024)
 
+typedef struct router_plan_t router_plan_t;
 typedef struct router_rules_t {
     atomic_uint refs;
     cJSON *root;
+    router_plan_t *plans;
+    claw_event_router_handle_t owner;
+    size_t bytes;
+    uint64_t revision;
 } router_rules_t;
 
 typedef struct router_event_t {
     claw_event_t event;
     claw_execution_context_t context;
     bool cancelled;
+    size_t bytes;
     unsigned hops;
     struct router_event_t *next;
 } router_event_t;
+
+// One coordinator-owned execution. Completion callbacks only update the reserved
+// result fields under the router lock; they never advance rules or free state.
+typedef struct {
+    claw_event_router_handle_t owner;
+    router_event_t *packet;
+    claw_execution_context_t native_context;
+    router_rules_t *rules;
+    cJSON *context;
+    const cJSON *next_rule, *rule, *action;
+    const char *remainder;
+    claw_event_router_result_t result;
+    claw_lua_job_id_t job;
+    bool waiting, completed, cancel_sent;
+    bool native_action;
+    esp_err_t completion_error;
+} router_execution_t;
+
+typedef enum { ROUTER_EXEC_READY, ROUTER_EXEC_WAITING, ROUTER_EXEC_DONE } router_execution_state_t;
 
 struct claw_event_router_t {
     claw_event_router_config_t config;
@@ -33,16 +58,31 @@ struct claw_event_router_t {
     bool started, stopping;
     atomic_bool running;
     router_rules_t *rules;
-    router_event_t *head, *tail, *active;
-    size_t queued;
-    claw_lua_job_id_t active_job;
+    router_event_t *head, *tail;
+    size_t queued, admitted_count, admitted_bytes;
+    size_t snapshot_count, snapshot_bytes;
+    uint64_t revision;
+    router_execution_t *execution;
     claw_event_router_result_t last;
 };
 
 void router_lock(claw_event_router_handle_t h);
 void router_unlock(claw_event_router_handle_t h);
+esp_err_t router_publish(claw_event_router_handle_t h, const claw_event_t *event,
+                         const claw_execution_context_t *ctx, unsigned hops);
+void router_execution_start(router_execution_t *execution);
+router_execution_state_t router_execution_step(router_execution_t *execution);
+void router_execution_reset(router_execution_t *execution);
+TickType_t router_execution_wait_ticks(router_execution_t *execution);
 router_rules_t *router_rules_acquire(claw_event_router_handle_t h);
 void router_rules_release(router_rules_t *rules);
+esp_err_t router_compile(router_rules_t *rules);
+size_t router_plans_bytes(const router_plan_t *plans);
+void router_plans_free(router_plan_t *plans);
+// Direct scalar templates borrow literals/event fields. Only mixed templates
+// allocate an exact-size string in owned; unsupported JSON paths use old renderer.
+esp_err_t router_scalar(router_rules_t *rules, const cJSON *node, const claw_event_t *event,
+                        const char **value, char **owned);
 esp_err_t router_rules_load(claw_event_router_handle_t h, bool recover_missing);
 
 // Strict objects reject duplicate/unknown fields, nested duplicate JSON keys,

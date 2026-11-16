@@ -1,0 +1,33 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  view index {
+    title '01 · 精简主链路（已实现）'
+    description 'IM / 定时 / Lua 事件 → 一个 Router → Agent、IM 或 Lua。应用薄回调不形成中转队列；固定动作直接调用服务。琥珀色表示改造。普通文本往返目标省去 3 个转发 Lua Job，实际收益需测量。'
+    order 1
+    include device.modules.im, device.modules.scheduler, device.modules.publisher
+    include device.modules.router with { navigateTo router_pipeline }
+    include device.runtime.host, device.runtime.lua, device.agent
+    exclude * -> * where kind is controls or kind is owns or kind is reads or kind is writes or kind is completion
+    exclude device.modules.im.bindings -> device.runtime.host
+    exclude device.runtime.lua -> device.runtime.host
+    exclude device.runtime.lua -> device.modules.im.sender
+    exclude device.runtime.lua -> device.modules.router.admin
+    exclude device.agent -> device.runtime.lua
+    style * { size small }
+    autoLayout LeftRight 100 45
+  }
+
+  view ownership {
+    title '02 · 源码归属：回调不是执行层'
+    description '分组仅表示源码目录。app_claw 创建对象并注入固定函数表；薄回调和类型转换不另设队列。IM 发送属于 IM 模块；agent_host 继续拥有 Session 流；不新建 Agent 转发 worker。'
+    order 2
+    include device.app.wiring, device.app.console
+    include device.modules.router, device.modules.im, device.modules.scheduler
+    include device.runtime.host, device.runtime.lua
+    exclude * -> * where kind is not owns
+    style * { size small }
+    autoLayout TopBottom 85 40
+  }
+}

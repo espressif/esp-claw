@@ -1,6 +1,7 @@
 use core::pin::Pin;
 use core::task::{Context, Poll};
 use std::collections::{BTreeSet, VecDeque};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use async_channel::{Receiver, Sender};
@@ -17,7 +18,7 @@ use super::approval::{
     ApprovalCompletion, ApprovalDisplay, ApprovalFlow, ApprovalRespondError, LlmApprovalResolver,
     SharedApprovalResolver,
 };
-use super::control::{ControlOp, SessionCommand, SessionControlError};
+use super::control::{ControlOp, QueuedInput, SessionCommand, SessionControlError};
 use super::manager::{OpenSessionError, SessionDeleteError, SharedAgentManager};
 use super::orchestration::{
     AgentNotice, HostDispatchOutcome, HostInterruptOutcome, OrchestrationHost,
@@ -202,7 +203,7 @@ where
     agent_id_allocator: AgentIdAllocatorHandle,
 
     agents: AgentSlots<Http, Timer>,
-    inbox: VecDeque<Message>,
+    inbox: VecDeque<QueuedInput>,
     active_turn: Option<ActiveTurn>,
     next_turn: u32,
     approval: ApprovalFlow<LlmApprovalResolver<Http, Timer>>,
@@ -216,6 +217,20 @@ where
     client: Option<OpenSession>,
     next_lease: u64,
     lifecycle: ActorLifecycle,
+}
+
+impl<Filesystem, Http, Timer> Drop for SessionActor<Filesystem, Http, Timer>
+where
+    Filesystem: ClawFs + 'static,
+    Http: ClawHttp + StreamingHttp + Default + 'static,
+    Timer: ClawTimer + Default + 'static,
+{
+    fn drop(&mut self) {
+        // Cloned controls may outlive the actor. Closing alone leaves buffered
+        // commands (and ack senders/permits) alive until those controls drop.
+        self.commands.close();
+        while self.commands.try_recv().is_ok() {}
+    }
 }
 
 impl<Filesystem, Http, Timer> SessionActor<Filesystem, Http, Timer>
@@ -345,6 +360,24 @@ where
                 message,
                 ack,
             } => self.respond(lease, request, message, ack),
+            SessionCommand::Input {
+                lease,
+                request,
+                message,
+                cancelled,
+                ack,
+            } => {
+                if cancelled.load(Ordering::Acquire) {
+                    let _ = ack.try_send(Err(SessionControlError::InputCancelled));
+                } else if let Some(request) = request {
+                    self.respond(lease, request, message, ack);
+                } else if self.accepts(lease) {
+                    self.apply_control(ControlOp::Interrupt);
+                    self.append(lease, message, ack);
+                } else {
+                    self.reject_closed(ack);
+                }
+            }
             SessionCommand::Control { lease, op, ack } => self.control(lease, op, ack),
             SessionCommand::SetReasoningEffort { lease, effort, ack } => {
                 if self.accepts(lease) {
@@ -381,7 +414,7 @@ where
     fn append(
         &mut self,
         lease: u64,
-        message: Message,
+        message: QueuedInput,
         ack: Sender<Result<(), SessionControlError>>,
     ) {
         if !self.accepts(lease) {
@@ -396,7 +429,7 @@ where
         &mut self,
         lease: u64,
         request: InputRequestId,
-        message: Message,
+        message: QueuedInput,
         ack: Sender<Result<(), SessionControlError>>,
     ) {
         if !self.accepts(lease) {
@@ -405,7 +438,7 @@ where
         }
         let result = self
             .approval
-            .respond(request, message)
+            .respond(request, message.message)
             .map_err(|error| match error {
                 ApprovalRespondError::NotWaiting | ApprovalRespondError::Resolving => {
                     SessionControlError::NotAwaitingInput(self.session)
@@ -426,6 +459,11 @@ where
             self.reject_closed(ack);
             return;
         }
+        self.apply_control(op);
+        let _ = ack.try_send(Ok(()));
+    }
+
+    fn apply_control(&mut self, op: ControlOp) {
         match op {
             ControlOp::Interrupt => {
                 if let Some(root) = self.root_mut() {
@@ -443,7 +481,6 @@ where
                 self.emit_approval_display(display);
             }
         }
-        let _ = ack.try_send(Ok(()));
     }
 
     fn close(&mut self, lease: u64, ack: Sender<Result<(), SessionControlError>>) {
@@ -575,7 +612,7 @@ where
         if self.active_turn.is_some() || self.inbox.is_empty() {
             return false;
         }
-        let Some(message) = self.inbox.pop_front() else {
+        let Some(QueuedInput { message, permit }) = self.inbox.pop_front() else {
             return false;
         };
         if message.as_str().trim().is_empty() {
@@ -592,7 +629,7 @@ where
         match self.dispatch_root(message) {
             Ok(()) => true,
             Err(RootDispatchError::Retry(message)) => {
-                self.inbox.push_front(message);
+                self.inbox.push_front(QueuedInput { message, permit });
                 false
             }
             Err(RootDispatchError::Invariant) => {

@@ -306,6 +306,20 @@ esp_err_t claw_agent_session_read_history(uint32_t session_id, size_t before,
  */
 esp_err_t claw_agent_session_submit(uint32_t session_id, const char *text);
 
+/** Nonblocking input admission. request_id == 0 atomically interrupts/appends;
+ * otherwise responds to the specified input request. ESP_OK copies text and
+ * returns an operation; rejection owns nothing (NOT_FINISHED means busy).
+ * At most 32 outstanding receipts / 256 KiB text; individual text <= 64 KiB.
+ * poll returns NOT_FINISHED until terminal; ESP_OK consumes the operation and
+ * writes actor acceptance/rejection, not turn completion, to out_result.
+ * cancel only requests cancellation before acceptance. Always poll to terminal.
+ * Quiesce/poll operations before runtime deinit. No new executor or input queue.
+ */
+esp_err_t claw_agent_session_input_begin(uint32_t session_id, uint32_t request_id,
+                                       const char *text, uint64_t *out_operation);
+esp_err_t claw_agent_session_input_poll(uint64_t operation, esp_err_t *out_result);
+esp_err_t claw_agent_session_input_cancel(uint64_t operation);
+
 /*
  * Respond to INPUT_REQUESTED inside the current turn.
  *

@@ -1,0 +1,52 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  dynamic view rule_update {
+    variant sequence
+    title '08 · 规则保存：管理调用方执行'
+    description '没有独立存储 worker。管理调用任务持更新锁，校验/编译候选快照并同步提交；I/O 不持 Router 运行锁。查询/取消不争用更新锁。事务引用持续到真实完成，调用方断开不释放在途事务。'
+    order 8
+    operator -> device.modules.router.admin '同步更新 + expected_revision；旧版本返回 conflict；快照超额拒绝'
+    device.modules.router.admin -> device.modules.router.rules '更新锁内检查版本；编译并预留候选快照'
+    device.modules.router.admin -> storage.data.rules '调用方任务执行 fsync + .new/.bak'
+    device.modules.router.admin <- storage.data.rules '持久化结果；失败保留旧定义'
+    device.modules.router.admin -> device.modules.router.rules '成功后短锁交换快照；旧引用继续有效'
+    operator <- device.modules.router.admin '返回提交结果，释放事务引用'
+    style * { size small }
+    autoLayout LeftRight
+  }
+
+  dynamic view cancellation {
+    variant sequence
+    title '09 · 取消与停止：标志 + 唤醒'
+    description '控制直接设置对象状态，不进入普通事件 FIFO；取消检查回调在服务锁外执行。原生动作按实际完成时刻检查自身期限，SDK 返回前保留参数、执行槽、key 和 lease。先释放内存再归还额度。停止超时保持 Draining；全部调用方与规则事务退出后才能删除服务。'
+    order 9
+    device.app.wiring -> device.modules.scheduler '停止到期事件'
+    device.app.wiring -> device.modules.im '停止入站；保留出站依赖'
+    device.app.wiring -> device.modules.router '短锁设置 stopping，拒绝入队并唤醒'
+    parallel {
+      device.modules.router -> device.runtime.lua '协作取消 Job'
+      device.modules.router -> device.modules.im '取消标志；阻塞发送仍持有资源'
+      device.modules.router -> device.runtime.host '取消尚未接纳操作；已接受 turn 不回滚'
+    }
+    device.app.wiring <- device.modules.router '等待超时：保持 Draining，可继续查询'
+    device.modules.router <- device.modules.im 'SDK 真正返回，完成位唤醒原循环'
+    device.modules.router -> device.modules.router '释放已结束活动槽、消息引用、key 与快照'
+    device.app.wiring <- device.modules.router '所有动作和规则事务排空，停止成功'
+    style * { size small }
+    autoLayout LeftRight
+  }
+
+  view storage {
+    title '10 · 存储：退出消息关键路径'
+    description '规则在修改时持久化，在开始处理时取得内存快照。SYSTEM / DATA / NVS 归属不变；大结果按需要落盘。首次 Session 创建/恢复仍可能访问存储，不能宣称所有消息都零 I/O。'
+    order 10
+    include storage.system.recovery, storage.data.*, storage.nvs.checkpoints
+    include device.modules.router.admin, device.modules.router.rules
+    include device.modules.scheduler, device.runtime.lua
+    exclude * -> * where kind is not reads and kind is not writes
+    style * { size small }
+    autoLayout LeftRight 100 45
+  }
+}

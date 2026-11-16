@@ -1,0 +1,53 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+model {
+  platforms -[events]-> device.modules.im '入站消息'
+  device.modules.im.bindings -[calls]-> device.runtime.host '首次建会话 / 恢复；普通路径命中缓存'
+  device.modules.im -[events]-> device.modules.router.inbox '消息 + 可信路由（薄回调）'
+  device.modules.scheduler -[events]-> device.modules.router.inbox '到期事件'
+  device.modules.publisher -[events]-> device.modules.router.inbox '显式业务事件'
+  device.runtime.host -[events]-> device.modules.router.inbox '完整输出 / 输入请求 / 现有规则需要的事件'
+
+  device.modules.router.inbox -[calls]-> device.modules.router.dispatch '同一循环取事件；无二次排队'
+  device.modules.router.dispatch -[reads]-> device.modules.router.rules '取得快照，按序匹配已编译动作'
+  device.modules.router.dispatch -[calls]-> device.runtime.host 'agent_input：固定函数指针直调'
+  device.modules.router.dispatch -[calls]-> device.modules.im.sender 'im_send：提交内置发送队列'
+  device.modules.router.dispatch -[calls]-> device.runtime.lua 'run_script：提交现有 Job 队列'
+  device.modules.router.dispatch -[events]-> device.modules.router.inbox '仅显式 emit_event 才重新入队；继承 deadline / hops'
+  device.runtime.host -[completion]-> device.modules.router.dispatch 'actor 接纳结果，回填活动槽'
+  device.modules.im.sender -[completion]-> device.modules.router.dispatch '实际发送调用终态，回填活动槽'
+  device.runtime.lua -[completion]-> device.modules.router.dispatch '真实 Job 终态，回填活动槽'
+
+  device.runtime.host -[calls]-> device.agent '非阻塞 C ABI → 既有 mailbox + 可轮询回执'
+  device.agent -[events]-> device.runtime.host '现有 Session 流：输出 / 请求 / 生命周期'
+  device.agent -[calls]-> llm 'LLM / tool loop'
+  device.agent -[calls]-> device.runtime.lua '模型显式调用 Lua 工具'
+  device.modules.im.sender -[calls]-> platforms 'worker 调用私有平台后端'
+  device.runtime.lua -[calls]-> device.runtime.host 'typed Agent API，直接共享服务准入'
+  device.runtime.lua -[calls]-> device.modules.im.sender 'typed IM 同步 API，共享发送额度与 lease'
+
+  operator -[calls]-> device.app.console '管理命令'
+  device.app.console -[calls]-> device.modules.router.admin '规则修改在调用方任务执行'
+  device.runtime.lua -[calls]-> device.modules.router.admin '授权管理 API；只阻塞该管理 Job'
+  device.modules.router.admin -[controls]-> device.modules.router.dispatch '短锁读取状态 / 取消标志 / stop，唤醒原循环'
+  device.modules.router.admin -[controls]-> device.modules.router.inbox '停止接纳；释放排队事件'
+  device.modules.router.admin -[writes]-> device.modules.router.rules '持久化后短锁交换快照'
+  device.modules.router.dispatch -[controls]-> device.runtime.host '取消尚未接纳的操作；已接受 turn 不回滚'
+  device.modules.router.dispatch -[controls]-> device.modules.im.sender '取消标记；SDK 返回前保留所有权'
+  device.modules.router.dispatch -[controls]-> device.runtime.lua '协作取消 Job'
+
+  device.app.wiring -[owns]-> device.modules.router '创建；注入固定函数表 / 借用句柄'
+  device.app.wiring -[owns]-> device.modules.im '创建；先停入站，出站排空后删除'
+  device.app.wiring -[owns]-> device.modules.scheduler '创建；先停定时事件'
+  device.app.wiring -[owns]-> device.runtime.host '创建；Session 流与回复路由单一 owner'
+  device.app.wiring -[owns]-> device.runtime.lua '创建；全部调用方退出后删除'
+  device.app.wiring -[controls]-> device.modules.router.admin '停止 / drain；超时保留 owner'
+
+  device.modules.router.admin -[reads]-> storage.system.recovery '仅缺失时恢复种子'
+  device.modules.router.admin -[writes]-> storage.data.rules '调用方任务：fsync + .new/.bak'
+  device.modules.scheduler -[writes]-> storage.data.schedules '调度定义'
+  device.modules.scheduler -[writes]-> storage.nvs.checkpoints '运行检查点'
+  device.runtime.lua -[reads]-> storage.system.recovery '兼容旧规则与 /session 脚本'
+  device.runtime.lua -[writes]-> storage.data.artifacts '需要时写结果文件'
+}

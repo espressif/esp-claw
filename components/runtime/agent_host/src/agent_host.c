@@ -34,6 +34,10 @@ typedef struct {
     agent_host_reply_route_t active;
     pending_t *head, *tail;
     size_t pending_count;
+    uint64_t input_operation;
+    uint32_t input_request;
+    pending_t *input_route;
+    agent_host_input_control_t input_control;
     char *output;
     size_t output_length, output_capacity;
     bool discarded, suppressed;
@@ -358,6 +362,72 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
         forget_routes(h, s->id);
     }
 }
+static void remove_pending(session_t *s, pending_t *item)
+{
+    pending_t **link = &s->head, *previous = NULL;
+    while (*link && *link != item) {
+        previous = *link;
+        link = &(*link)->next;
+    }
+    if (*link) {
+        *link = item->next;
+        if (s->tail == item)
+            s->tail = previous;
+        s->pending_count--;
+        free(item);
+    }
+}
+// User controls may query/reenter this service, just like event callbacks.
+// Call without the service lock and reject lifecycle self-joins.
+static bool input_stopped(agent_host_handle_t h, const agent_host_input_control_t *control)
+{
+    agent_host_handle_t previous = callback_service;
+    callback_service = h;
+    bool stopped = control->stop_requested && control->stop_requested(control->stop_ctx);
+    callback_service = previous;
+    return stopped;
+}
+// Existing stream worker owns receipt retirement. Do not drain this stream
+// until acceptance is known: TURN_STARTED may already be buffered by Rust.
+static bool poll_input(agent_host_handle_t h, session_t *s)
+{
+    if (!s->input_operation)
+        return true;
+    agent_host_input_control_t control = s->input_control;
+    // Only this worker retires receipts/removes sessions, so the operation pins
+    // s while the caller's cancellation callback runs outside the mutex.
+    unlock(h);
+    bool stopped = input_stopped(h, &control);
+    lock(h);
+    if (stopped || h->stopping || s->closing ||
+        (control.deadline_us && esp_timer_get_time() >= control.deadline_us))
+        (void)claw_agent_session_input_cancel(s->input_operation);
+    esp_err_t result = ESP_FAIL;
+    esp_err_t err = claw_agent_session_input_poll(s->input_operation, &result);
+    if (err == ESP_ERR_NOT_FINISHED)
+        return false;
+    if (err != ESP_OK)
+        result = err;
+    if (result != ESP_OK && s->input_route)
+        remove_pending(s, s->input_route);
+    uint32_t request = s->input_request;
+    s->input_operation = 0;
+    s->input_route = NULL;
+    if (result == ESP_OK && request)
+        s->request_id = 0;
+    unlock(h);
+    agent_host_handle_t previous = callback_service;
+    callback_service = h;
+    if (result == ESP_OK && request) {
+        const agent_host_event_t event = {.kind = AGENT_HOST_RESPONDED, .session_id = s->id,
+                                          .request_id = request};
+        (void)notify(h, &event);
+    }
+    control.complete(result, control.complete_ctx);
+    callback_service = previous;
+    lock(h);
+    return !s->input_operation;
+}
 static void worker(void *arg)
 {
     agent_host_handle_t h = arg;
@@ -368,20 +438,29 @@ static void worker(void *arg)
             session_t *s = h->sessions[i];
             if (!s)
                 continue;
-            for (unsigned n = 0; s->open && n < STREAM_EVENTS_PER_PASS; ++n) {
+            if (!poll_input(h, s)) {
+                active = true;
+                continue;
+            }
+            // A callback (or another caller during it) may submit a new input.
+            // Recheck the receipt barrier after every borrowed event callback.
+            for (unsigned n = 0; s->open && !s->input_operation && n < STREAM_EVENTS_PER_PASS; ++n) {
                 claw_agent_event_t event = {0};
                 esp_err_t err = claw_agent_session_receive(s->id, &event, 0);
                 if (err == ESP_ERR_TIMEOUT)
                     break;
                 progress = true;
                 if (err != ESP_OK) {
+                    bool terminal = err == ESP_ERR_NOT_FOUND || err == ESP_ERR_INVALID_STATE;
+                    if (terminal)
+                        s->closing = true; // Reject reentrant input before reporting the stream error.
                     claw_agent_event_t failure = {.kind = CLAW_AGENT_EVENT_KIND_ERROR,
                                                   .data.error.message = "Agent event stream is unavailable"};
                     if (!s->receive_failed) {
                         s->receive_failed = true;
                         process_event(h, s, &failure);
                     }
-                    if (err == ESP_ERR_NOT_FOUND || err == ESP_ERR_INVALID_STATE) {
+                    if (terminal) {
                         failure.kind = CLAW_AGENT_EVENT_KIND_CLOSED;
                         process_event(h, s, &failure);
                     } else if (!s->closing) {
@@ -395,8 +474,8 @@ static void worker(void *arg)
                 process_event(h, s, &event);
                 claw_agent_event_free(&event);
             }
-            active |= s->open;
-            if (s->deleted && !s->open)
+            active |= s->open || s->input_operation;
+            if (s->deleted && !s->open && !s->input_operation)
                 remove_session(h, s);
         }
         resolve_waiters(h);
@@ -624,6 +703,8 @@ static esp_err_t submit(agent_host_handle_t h, const claw_execution_context_t *c
     err = authorize(s, ctx, id);
     if (err == ESP_OK && (h->stopping || !s || !s->open || s->closing || s->deleted))
         err = ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK && s->input_operation)
+        err = ESP_ERR_NOT_FINISHED;
     if (err == ESP_OK && s->pending_count >= h->config.max_pending_inputs)
         err = ESP_ERR_NO_MEM;
     // TURN_STARTED cannot consume a route until the Rust actor accepts this input.
@@ -657,6 +738,57 @@ esp_err_t agent_host_session_input(agent_host_handle_t h, const claw_execution_c
     return request_id ? agent_host_session_respond(h, ctx, id, request_id, text)
                       : submit(h, ctx, id, text, true);
 }
+esp_err_t agent_host_session_input_async(agent_host_handle_t h, const claw_execution_context_t *ctx,
+                                        uint32_t id, uint32_t request_id, const char *text,
+                                        const agent_host_input_control_t *control)
+{
+    if (!h || !valid_context(ctx) || !text || !control || !control->complete)
+        return ESP_ERR_INVALID_ARG;
+    if (input_stopped(h, control))
+        return ESP_ERR_INVALID_STATE;
+    if (xSemaphoreTake(h->mutex, 0) != pdTRUE)
+        return ESP_ERR_NOT_FINISHED;
+    session_t *s = find(h, id);
+    esp_err_t err = authorize(s, ctx, id);
+    if (err == ESP_OK && (h->stopping || !s || !s->open || s->closing || s->deleted || s->input_operation))
+        err = ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK && request_id && (s->publishing_request || s->request_id != request_id))
+        err = ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK && !request_id && s->pending_count >= h->config.max_pending_inputs)
+        err = ESP_ERR_NO_MEM;
+    if (err == ESP_OK && control->deadline_us && esp_timer_get_time() >= control->deadline_us)
+        err = ESP_ERR_TIMEOUT;
+    pending_t *p = NULL;
+    if (err == ESP_OK && !request_id) {
+        p = calloc(1, sizeof(*p));
+        err = p ? copy_route(ctx, &p->route) : ESP_ERR_NO_MEM;
+        if (err == ESP_OK) {
+            if (s->tail)
+                s->tail->next = p;
+            else
+                s->head = p;
+            s->tail = p;
+            s->pending_count++;
+        } else {
+            free(p);
+            p = NULL;
+        }
+    }
+    if (err == ESP_OK) {
+        err = claw_agent_session_input_begin(id, request_id, text, &s->input_operation);
+        if (err == ESP_OK) {
+            s->input_control = *control;
+            s->input_request = request_id;
+            s->input_route = p;
+        } else if (p) {
+            remove_pending(s, p);
+        }
+    }
+    unlock(h);
+    if (err == ESP_OK)
+        xSemaphoreGive(h->wake);
+    return err;
+}
 esp_err_t agent_host_session_respond(agent_host_handle_t h, const claw_execution_context_t *ctx,
                                              uint32_t id, uint32_t request_id, const char *text)
 {
@@ -666,7 +798,7 @@ esp_err_t agent_host_session_respond(agent_host_handle_t h, const claw_execution
     session_t *s = find(h, id);
     esp_err_t err = authorize(s, ctx, id);
     if (err == ESP_OK && (h->stopping || !s || !s->open || s->closing || s->deleted || s->publishing_request ||
-                          s->request_id != request_id))
+                          s->input_operation || s->request_id != request_id))
         err = ESP_ERR_INVALID_STATE;
     if (err == ESP_OK)
         err = claw_agent_session_respond(id, request_id, text);

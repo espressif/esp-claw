@@ -11,9 +11,9 @@ import RouterRulesSchema from '@/assets/router_rules.schema.json?raw';
 
 Native IM ingress resolves a numeric session and pending request through the IM session service. The application publishes an owned event and a separate trusted context. The router runs matching rules in order; each `run_script` action starts a bounded Lua job with that context.
 
-The native Agent service consumes Rust Session streams, preserves each accepted input’s reply route and publishes complete output as `source="agent", event_type="out_message"`. It does not send partial token fragments. Router scripts call `im.send_message`; backend acceptance does not imply remote read/delivery.
+The native Agent service consumes Rust Session streams, preserves each accepted input’s reply route and publishes complete output as `source="agent", event_type="out_message"`. It does not send partial token fragments. The native `im_send` action submits to the IM Gateway; backend acceptance does not imply remote read/delivery.
 
-## Default scripts
+## Default actions and compatibility scripts
 
 | Script under `/system/router_scripts/` | Behavior |
 | --- | --- |
@@ -23,7 +23,11 @@ The native Agent service consumes Rust Session streams, preserves each accepted 
 
 Recovery rules first consume `/session` commands, optionally send a working reply, route ordinary messages to Agent, acknowledge attachments and send Agent outputs. No hidden C fallback runs after unmatched rules. New events can be added by editing rules and writing independent Lua scripts.
 
+Fresh recovery rules use native actions for working replies, Agent input and final output: ordinary text round trips create zero forwarding Lua jobs instead of three. `/session` remains a Lua job; old forwarding scripts remain available. Existing DATA rules are never overwritten automatically.
+
 Source: <LinkToSource relativePath="application/edge_agent/fatfs_image/system/.recovery/router_rules/router_rules.json" />
+
+To migrate an export, run `python3 tools/router_native_migration.py <exported-rules.json> --system-root <exported-SYSTEM> --output <new-review-directory>`. It validates both documents with the firmware parser, checks the actual forwarding scripts and creates a candidate plus an unchanged original for rollback. Custom scripts and explicit script timeouts remain manual. Review the candidate and apply it with `router.replace(candidate, snapshot.revision)`; keep the original for rollback.
 
 ## Rule definitions
 
@@ -35,11 +39,7 @@ DATA `router_rules/router_rules.json` contains an ordered array. SYSTEM `.recove
   "enabled": true,
   "consume_on_match": true,
   "match": {"source": "agent", "event_type": "out_message"},
-  "actions": [{"type": "run_script", "input": {
-    "path": "/system/router_scripts/im_send.lua",
-    "args": {"message": "{{event.text}}"},
-    "timeout_ms": 5000
-  }}]
+  "actions": [{"type": "im_send", "input": {"message": "{{event.text}}"}}]
 }
 ```
 
@@ -53,6 +53,8 @@ Text mode defaults to `exact`. `prefix` trims leading ASCII whitespace, requires
 
 | Action | Input |
 | --- | --- |
+| `agent_input` | `{text,session_id?,request_id?}`; defaults to the trusted host Session/request; completes on Rust actor acceptance |
+| `im_send` | `{message,channel?,chat_id?,message_id?,event_type?,link_url?,link_label?}`; completes when the backend returns |
 | `run_script` | `{path,args?,timeout_ms?}`; positive timeout, at most 30 s |
 | `emit_event` | Typed event envelope with required `source` and `event_type` |
 | `drop` | No input; stop this event |

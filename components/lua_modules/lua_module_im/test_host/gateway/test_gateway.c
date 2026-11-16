@@ -15,6 +15,7 @@ typedef struct {
     atomic_bool entered, released, ready;
     int mode;
     size_t calls, bytes, inbound_calls;
+    char last_text[64];
 } backend_t;
 
 int64_t esp_timer_get_time(void)
@@ -44,6 +45,7 @@ static esp_err_t send_message(const claw_im_gateway_message_t *message, void *ct
     backend_t *b = ctx;
     ++b->calls;
     b->bytes = strlen(message->message);
+    snprintf(b->last_text, sizeof(b->last_text), "%s", message->message);
     assert(claw_im_gateway_stop(b->gateway, 0) == ESP_ERR_INVALID_STATE);
     assert(claw_im_gateway_drain_platform(b->gateway, message->channel, 0) == ESP_ERR_INVALID_STATE);
     assert(claw_im_gateway_unregister_platform(b->gateway, message->channel) == ESP_ERR_INVALID_STATE);
@@ -225,12 +227,71 @@ static void nested(void)
     assert(claw_im_gateway_channel_is_available(b.gateway, "one"));
     destroy(&b); destroy(&a);
 }
+typedef struct {
+    claw_im_gateway_handle_t gateway;
+    atomic_uint count;
+    esp_err_t result[2];
+} completions_t;
+static void sent(esp_err_t result, void *ctx)
+{
+    completions_t *done = ctx;
+    assert(claw_im_gateway_stop(done->gateway, 0) == ESP_ERR_INVALID_STATE);
+    unsigned index = atomic_load(&done->count);
+    assert(index < 2);
+    done->result[index] = result;
+    atomic_fetch_add(&done->count, 1);
+}
+static void asynchronous(void)
+{
+    for (unsigned stop = 0; stop < 2; ++stop) {
+        backend_t b = {.mode = BLOCK_SEND};
+        const claw_im_gateway_config_t config = {.max_platforms = 1, .max_send_requests = 2};
+        assert(claw_im_gateway_create(&config, &b.gateway) == ESP_OK);
+        atomic_init(&b.ready, true);
+        register_backend(&b, "one"); enable(&b, "one");
+        completions_t done = {.gateway = b.gateway};
+        assert(claw_im_gateway_send_message_async(b.gateway, &message, sent, &done) == ESP_OK);
+        wait_entered(&b);
+        char text[] = "owned message";
+        claw_im_gateway_message_t queued = message;
+        queued.message = text;
+        assert(claw_im_gateway_send_message_async(b.gateway, &queued, sent, &done) == ESP_OK);
+        memset(text, 'x', sizeof(text) - 1);
+        assert(claw_im_gateway_send_message_async(b.gateway, &message, sent, &done) == ESP_ERR_NO_MEM);
+        assert(claw_im_gateway_unregister_platform(b.gateway, "one") == ESP_ERR_INVALID_STATE);
+        assert(claw_im_gateway_send_message(b.gateway, &message) == ESP_ERR_INVALID_STATE);
+        if (stop) {
+            assert(claw_im_gateway_stop(b.gateway, 1) == ESP_ERR_TIMEOUT);
+            assert(claw_im_gateway_delete(b.gateway) == ESP_ERR_INVALID_STATE);
+        }
+        atomic_store(&b.released, true);
+        int64_t deadline = esp_timer_get_time() + 3000000;
+        while (atomic_load(&done.count) != 2 && esp_timer_get_time() < deadline) usleep(1000);
+        assert(atomic_load(&done.count) == 2);
+        assert(done.result[0] == ESP_OK);
+        assert(done.result[1] == (stop ? CLAW_IM_ERR_CANCELLED : ESP_OK));
+        assert(b.calls == (stop ? 1 : 2));
+        if (!stop) assert(!strcmp(b.last_text, "owned message"));
+        assert(claw_im_gateway_stop(b.gateway, 3000) == ESP_OK);
+        destroy(&b);
+    }
+    backend_t b = {0};
+    const claw_im_gateway_config_t config = {.max_platforms = 1, .max_send_bytes = 1};
+    assert(claw_im_gateway_create(&config, &b.gateway) == ESP_OK);
+    atomic_init(&b.ready, true);
+    register_backend(&b, "one"); enable(&b, "one");
+    completions_t done = {.gateway = b.gateway};
+    assert(claw_im_gateway_send_message_async(b.gateway, &message, sent, &done) == ESP_ERR_NO_MEM);
+    assert(claw_im_gateway_send_message(b.gateway, &message) == ESP_ERR_NO_MEM);
+    assert(atomic_load(&done.count) == 0 && b.calls == 0);
+    destroy(&b);
+}
 int main(void)
 {
     claw_im_gateway_handle_t handle = NULL;
     assert(claw_im_gateway_create(&(claw_im_gateway_config_t){.max_platforms = 33}, &handle) == ESP_ERR_INVALID_ARG);
     assert(claw_im_gateway_drain_platform(NULL, "one", 0) == ESP_ERR_INVALID_ARG);
     assert(claw_im_gateway_delete(NULL) == ESP_OK);
-    basics(); leases(); nested(); control();
+    basics(); leases(); nested(); control(); asynchronous();
     puts("gateway ownership/admission/leases/stop/reentry tests: PASS");
 }

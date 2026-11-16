@@ -9,6 +9,12 @@ return router.list()
 ```
 
 - `list()` returns all rule definitions; `get(id)` returns one.
+- `snapshot()` returns `{rules, revision}` from the same immutable version.
+- `replace(rules, revision)` atomically replaces the document only if the revision
+  is still current; success returns `{status="saved", revision=...}`. Revisions
+  are instance-scoped decimal strings; reread after reconnect/reboot.
+- `stats()` returns queued/active/admitted counts, admitted envelope bytes,
+  retained snapshot counts/bytes and the current revision.
 - `add(rule)` and `update(rule)` persist an entire definition; IDs are unique.
 - `remove(id)` deletes a definition. `reload()` loads DATA rules and never repairs
   malformed/legacy rules from recovery defaults.
@@ -16,7 +22,7 @@ return router.list()
 - `purge(event_type?, source?)` cancels matching queued events; returns
   `{status="cancel_requested", cancelled=N}`. It does not cancel active work.
 - `last_result()` returns the latest processed event's route, counters, error,
-  first rule ID, acknowledgement and decimal `handled_at_ms`.
+  first rule ID, acknowledgement, executed `revision` and decimal `handled_at_ms`.
 
 Mutations return `{status="saved"|"removed"|"cancel_requested"}`. Operational
 errors return `nil, {code, message}`; argument type errors raise. Queued cancellation releases its slot when the worker drains it. Cancellation is
@@ -49,6 +55,14 @@ is `text` for message events, otherwise `message_id` or `event_id`.
 Actions execute in order: `run_script` accepts `{path,args?,timeout_ms?}`;
 `emit_event` accepts the envelope documented by `event_publisher`; `drop` has no
 input and ends processing. An action error stops the event unless `fail_open=true`.
+Native `im_send` accepts `{message,channel?,chat_id?,message_id?,event_type?,link_url?,link_label?}`.
+The application supplies its nonblocking adapter; omitted destinations use the
+trusted host route, and restricted callers cannot override that route. Completion
+means the platform backend returned, not remote delivery. The application also injects
+`agent_input` with `{text,session_id?,request_id?}`; without that adapter the action
+returns not-supported. Numeric IDs accept positive numbers or decimal strings.
+These fixed native actions use the same ordered rule and failure semantics as
+scripts. Existing Lua scripts remain supported.
 `consume_on_match` ends processing after that rule. Defaults: 32 rules, eight
 actions/rule, 128 KiB document, 16 queued events, 5 s/script and 10 s/event,
 including queue time. Script timeout is positive and at most 30 s. Queue full and
@@ -61,5 +75,42 @@ type; embedded placeholders require scalar values. Missing references fail.
 are decimal strings. Rendered inputs are limited to 64 KiB. There is no `last`
 output or capability dispatch; put dependent operations in the same Lua script.
 In-flight events retain their rule snapshot while CRUD/file I/O remains available.
+One coordinator advances a resumable execution state machine. Lua completion
+updates the execution's reserved result slot and wakes the coordinator; there is
+no per-action waiting task or semaphore. Four slots advance distinct trusted keys
+by default (maximum 16); `max_active_events=1` restores global serialization. Keys
+use host Session first, then host channel/chat, then a common unkeyed fallback.
+Event source/session/chat fields cannot change scheduling authority. Same-key
+events, rules and actions remain ordered; callbacks may arrive before begin returns. Idle
+coordination sleeps until publication, completion, cancellation or the next action/event
+deadline. Cancellation retains an active job until its real completion.
 Save failure retains the previous definition; interrupted FAT replacement recovers
 its `.bak`. Corrupt or legacy rules fail explicitly and are never overwritten.
+
+Event admission reserves count and bytes before copying. The default envelope
+budget is 256 KiB (maximum 16 MiB), including copying, queued and active events.
+Native actions inherit the smaller of the event deadline and the configured
+`script_timeout_ms` cap, preserving the default forwarding-script deadline.
+The cap is checked at actual native completion: late success is a timeout,
+while timely completion stays successful if the coordinator resumes later.
+An action timeout retains its slot until real completion; `fail_open` may then
+continue if the event deadline still permits. Admission budgets are returned
+only after the corresponding envelope/snapshot storage is freed.
+Native templates for literal and string event fields are compiled on rule load;
+whole fields borrow data until the service copies it, mixed strings allocate their
+exact length. Arbitrary payload/vars/typed JSON uses the compatibility renderer,
+constructed only when needed. Script args keep their existing JSON contract.
+
+Current, retained and candidate snapshots share a default four-snapshot / 4 MiB
+budget (maximum 32 / 32 MiB; at least two snapshots). Exhaustion fails before
+persisting a candidate. Temporary parsing/serialization is additionally bounded
+by the document limit and serialized by the edits lock. Rule writes run in the
+calling management task, not the event worker. Stop also drains admitted file
+transactions; timeout retains their owner until the real caller exits.
+
+Fresh SYSTEM recovery rules use `im_send` and `agent_input`; existing DATA rules
+and compatibility scripts are preserved. `tools/router_native_migration.py`
+creates a separately validated candidate and original backup from exported rules
+and the actual exported SYSTEM scripts. Explicit script timeouts and custom
+forwarders are not converted. Review and apply using `snapshot()` / `replace()`;
+restore the original through the same API if needed. No migration runs at boot.

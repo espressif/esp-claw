@@ -11,10 +11,12 @@ Source: <LinkToSource relativePath="components/lua_modules/lua_module_router/REA
 return require("router").list()
 ```
 
-`router` manages the host-owned event router through `list/get/add/update/remove/reload/cancel/purge/last_result`. Persistent rules support exactly `run_script`, `emit_event`, and `drop`. Put Agent input, messaging, HTTP, and dependent operations inside typed Lua scripts.
+`router` provides `list/get/add/update/remove/reload/cancel/purge/last_result` plus `snapshot/replace/stats`. Rules support `agent_input`, `im_send`, `run_script`, `emit_event` and `drop`. Agent/IM forwarding uses native actions; HTTP and dependent business logic use Lua.
 
 Templates resolve `event`, `vars`, `rule`, and `match`. A complete placeholder preserves JSON type; embedded placeholders accept scalars. There is no previous-action output variable. In-flight events retain their rule snapshot while definitions can be edited.
 
 Default limits: 32 rules, eight actions per rule, 16 queued events, 128 KiB rule document, 5 s per script and 10 s per event including queue time. Script timeouts are positive and at most 30 s. Queue/worker exhaustion returns busy. There is no automatic replay.
 
 Event metadata cannot change the inherited execution identity. Native event chains have an eight-hop limit; Lua relays retain the original deadline. Saving validates and atomically replaces definitions; corrupt/legacy files are retained and rejected. See [dataflow and automation](@lang/reference-project/dataflow-and-automation) for schema and examples.
+
+`snapshot()` returns `{rules, revision}` from one immutable version. `replace(rules, revision)` commits only if that revision is current, otherwise returns a conflict. Revisions are decimal strings and must be reread after reconnect/reboot. `stats()` reports queued/active/admitted events, envelope bytes and retained snapshot counts/bytes; `last_result()` includes the executed revision.

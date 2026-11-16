@@ -46,11 +46,11 @@ model {
       description 'Rust Agent 唯一实现归属'
       metadata { source 'agent-framework/' }
       cabi = rust_component 'claw-cabi' {
-        description 'claw_agent.h：Session、历史、事件流与共享 Skill API'
-        metadata { source 'agent-framework/crates/claw-cabi/' }
+        description 'claw_agent.h：Session、历史、事件流与共享 Skill API。异步 input begin / poll / cancel 不等待 actor；最多 32 回执 / 256 KiB 输入文本，单条 64 KiB。旧同步 API 保留。'
+        metadata { source 'agent-framework/crates/claw-cabi/include/claw_agent.h; agent-framework/crates/claw-cabi/src/runtime.rs' }
       }
       core = rust_component 'claw-agent + claw-core' {
-        description '会话队列、上下文组装、LLM 迭代、输出与中断'
+        description '会话队列、上下文组装、LLM 迭代、输出与中断。每个 actor 的新旧输入共享 128 条 / 4 MiB 文本额度，消费前持有 permit；命令通道保留独立 control / close 接纳，actor 退出排空待接纳回执。'
         metadata { source 'agent-framework/crates/claw-agent/; agent-framework/crates/claw-core/; agent-framework/crates/claw-api/' }
       }
       tools = rust_component 'Tools' {
@@ -76,21 +76,7 @@ model {
         metadata { source 'components/lua_modules/lua_module_event_publisher/; components/app_shell/app_claw/app_claw_cli.c' }
       }
     }
-    actions = group 'Router actions' {
-      description '规则中的逻辑动作，不拥有独立服务实例'
-      run_script = action 'run_script' {
-        description '携带可信执行上下文运行脚本；动作失败默认终止当前事件'
-        metadata { source 'components/lua_modules/lua_module_router/src/claw_event_router.c' }
-      }
-      emit_event = action 'emit_event' {
-        description '发布后续事件，保留原期限；原生 emit 链最多 8 跳'
-        metadata { source 'components/lua_modules/lua_module_router/src/claw_event_router.c' }
-      }
-      drop = action 'drop' {
-        description '终止当前事件的后续处理'
-        metadata { source 'components/lua_modules/lua_module_router/src/claw_event_router.c' }
-      }
-    }
+
   }
 
   user -[calls]-> platforms '聊天与附件'
@@ -109,13 +95,13 @@ model {
   esp.http -[calls]-> esp.config '读取与保存业务配置'
   esp.config -[calls]-> esp.foundation.settings '通过通用存储访问 NVS'
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.runtime.claw_lua_runtime '创建、启动、取消与销毁'
-  esp.app_shell.app_claw.lifecycle -[manages]-> esp.runtime.agent_host '创建并排空 Session 流'
+  esp.app_shell.app_claw.lifecycle -[manages]-> esp.runtime.agent_host '创建；排空接纳回执与 Session 流后释放'
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.runtime.app_registry '初始化与释放 App registry'
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.rust.cabi '初始化、启动与关闭 AgentSystem'
-  esp.app_shell.app_claw.lifecycle -[manages]-> esp.lua_modules.im.gateway '装配平台实例并停止入站'
+  esp.app_shell.app_claw.lifecycle -[manages]-> esp.lua_modules.im.gateway '装配平台；停止入站并排空发送，超时保留实例'
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.lua_modules.im.sessions '创建聊天绑定对象'
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.lua_modules.im.catalog '创建会话目录对象'
-  esp.app_shell.app_claw.lifecycle -[manages]-> esp.lua_modules.router.service '创建队列与工作线程'
+  esp.app_shell.app_claw.lifecycle -[manages]-> esp.lua_modules.router.service '创建协调线程；停止时排空动作和规则事务'
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.lua_modules.scheduler.service '按配置创建、启动与停止'
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.lua_modules.system.time_sync '按配置创建、启动与停止'
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.lua_modules.mcp_server.service '按配置装配 HTTP/MCP 服务'
@@ -137,7 +123,7 @@ model {
   esp.lua_modules.app -[calls]-> esp.runtime.app_registry 'app.publish/remove'
   esp.lua_modules.im.api -[calls]-> esp.lua_modules.im.gateway 'im.send_message'
   esp.lua_modules.im.api -[calls]-> esp.lua_modules.im.sessions '聊天 Session 操作'
-  esp.lua_modules.router.api -[calls]-> esp.lua_modules.router.service '路由规则与状态'
+  esp.lua_modules.router.api -[calls]-> esp.lua_modules.router.service '规则 snapshot / replace、状态与直接取消'
   esp.lua_modules.scheduler.api -[calls]-> esp.lua_modules.scheduler.service '调度定义与状态'
   esp.lua_modules.system.api -[calls]-> esp.lua_modules.system.time_sync '时间同步 API'
   esp.lua_modules.mcp_server.api -[calls]-> esp.lua_modules.mcp_server.service '导出与服务状态'
@@ -155,8 +141,8 @@ model {
   esp.lua_modules.im.sessions -[calls]-> esp.lua_modules.im.catalog '登记会话展示信息'
   esp.lua_modules.im.sessions -[event_flow]-> esp.app_shell.app_claw.im_bridge '注入的 publish 回调'
   esp.app_shell.app_claw.im_bridge -[event_flow]-> esp.lua_modules.router.service '发布事件与可信上下文'
-  esp.runtime.agent_host -[calls]-> esp.rust.cabi 'Session 操作与事件流轮询'
-  esp.rust.cabi -[event_flow]-> esp.runtime.agent_host '返回 Session 事件；由 host 消费'
+  esp.runtime.agent_host -[calls]-> esp.rust.cabi 'Session 操作；input begin / poll / cancel 与流轮询'
+  esp.rust.cabi -[event_flow]-> esp.runtime.agent_host '接纳回执；确认后由 host 消费 Session 事件'
   esp.runtime.agent_host -[event_flow]-> esp.app_shell.app_claw.agent_bridge '借用事件与回复路由；输出按 turn 聚合'
   esp.app_shell.app_claw.agent_bridge -[calls]-> esp.lua_modules.im.sessions '更新待响应请求及会话状态'
   esp.app_shell.app_claw.agent_bridge -[event_flow]-> esp.lua_modules.router.service '转换完整输出、工具阶段及生命周期事件'
@@ -186,12 +172,18 @@ model {
   esp.app_shell.app_claw.ui_bridge -[calls]-> esp.runtime.claw_lua_runtime '提交、查询或停止 Lua jobs'
   esp.runtime.claw_lua_runtime -[event_flow]-> esp.app_shell.app_claw.ui_bridge 'job 状态回调'
   esp.app_shell.app_claw.ui_bridge -[calls]-> esp.ui.system_ui '刷新任务面板'
-  esp.lua_modules.router.service -[calls]-> esp.runtime.claw_lua_runtime '匹配 run_script 后提交 job'
+  esp.lua_modules.router.service -[calls]-> esp.runtime.claw_lua_runtime 'run_script 提交 Job；必要时协作取消'
+  esp.runtime.claw_lua_runtime -[event_flow]-> esp.lua_modules.router.service 'Job 完成：回填活动槽并唤醒协调线程'
   esp.triggers.startup -[event_flow]-> esp.lua_modules.router.service '发布 startup'
   esp.triggers.published -[event_flow]-> esp.lua_modules.router.service '发布显式事件'
-  esp.lua_modules.router.service -[calls]-> esp.actions.run_script 'run_script'
-  esp.lua_modules.router.service -[calls]-> esp.actions.emit_event 'emit_event'
-  esp.lua_modules.router.service -[calls]-> esp.actions.drop 'drop'
-  esp.actions.run_script -[calls]-> esp.runtime.claw_lua_runtime '执行脚本并传递可信上下文'
-  esp.actions.emit_event -[event_flow]-> esp.lua_modules.router.service '重新入队；保留期限与限制跳数'
+  esp.lua_modules.router.service -[calls]-> esp.runtime.agent_host 'agent_input：经固定应用回调提交'
+  esp.lua_modules.router.service -[calls]-> esp.lua_modules.im.gateway 'im_send：经固定应用回调提交'
+  esp.runtime.agent_host -[event_flow]-> esp.lua_modules.router.service '接纳 / 拒绝回填活动槽；不再封装业务事件'
+  esp.lua_modules.im.gateway -[event_flow]-> esp.lua_modules.router.service '后端返回后回填活动槽；以完成时刻判定动作超时'
+
+  // Summary paths fold the application callbacks shown in the detail views.
+  // They describe logical data flow, not additional direct calls or queues.
+  esp.lua_modules.im.gateway -[logical_flow]-> esp.lua_modules.router.service '收到消息（含会话准备与应用回调）'
+  esp.lua_modules.scheduler.service -[logical_flow]-> esp.lua_modules.router.service '事件触发（经应用发布回调）'
+  esp.runtime.agent_host -[logical_flow]-> esp.lua_modules.router.service 'Agent 结果（经应用事件桥）'
 }

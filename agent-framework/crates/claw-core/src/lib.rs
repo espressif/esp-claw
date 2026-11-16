@@ -43,6 +43,6 @@ pub use session::{
     ApprovalResolverError, ContextProviderError, InputRequestId, InputRequestKind, IterationEvent,
     OpenSessionError, SessionCloseReason, SessionControl, SessionControlError, SessionCreateError,
     SessionDeleteError, SessionError, SessionEvent, SessionEventError, SessionHistory,
-    SessionHistoryError, SessionId, SessionInputError, SessionPersistence, SessionStream,
-    SessionTurnError, TurnEvent, TurnEventError, TurnId, TurnOrigin,
+    SessionHistoryError, SessionId, SessionInputError, SessionInputReceipt, SessionPersistence,
+    SessionStream, SessionTurnError, TurnEvent, TurnEventError, TurnId, TurnOrigin,
 };

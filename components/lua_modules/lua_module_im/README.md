@@ -31,8 +31,8 @@ raise Lua argument errors before dispatch. Native operational failures return
 `timeout`, `cancelled`, `no_memory`, `im_failed`). No input or response is silently
 truncated. Provider APIs can impose additional limits.
 
-One outbound operation per channel is admitted; concurrent callers on the same
-channel receive `invalid_state`. There are no automatic retries. A receipt means
+One synchronous outbound operation per channel is admitted; concurrent synchronous
+callers or calls overtaking queued asynchronous sends receive `invalid_state`. There are no automatic retries. A receipt means
 the backend accepted the request, not that the recipient read it. The Gateway
 passes a cancellation callback and a deadline capped at 120 seconds or the parent
 job's remaining time, whichever is shorter. Native providers must check them at
@@ -78,3 +78,12 @@ Feishu has no separate capability group or model tool.
 Host validation: `python3 components/lua_modules/lua_module_im/test_host/run_tests.py`
 uses real Lua, Gateway and IM-binding implementations with NVS/Agent/network
 doubles. No device credentials or real messages are used.
+
+The native Gateway also provides `claw_im_gateway_send_message_async`: it copies
+text/options, queues the request and completes exactly once after the backend
+returns. The single internal sender starts lazily; the Router needs no Lua job or
+forwarding worker. The default quota is 16 outstanding sends / 256 KiB, shared
+with synchronous text/media APIs. Queue and active SDK calls retain backend leases
+and quota through completion. Rejection transfers no callback ownership. Stop
+cancels queued work and waits for a real SDK return; timeout never frees its owner.
+The synchronous Lua API remains synchronous and does not enter this queue.

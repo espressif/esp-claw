@@ -37,14 +37,11 @@
     },
     "actions": [
       {
-        "type": "run_script",
+        "type": "im_send",
         "input": {
-          "path": "/system/router_scripts/im_send.lua",
-          "args": {
-            "channel": "{{event.source_channel}}",
-            "chat_id": "{{event.chat_id}}",
-            "message": "🦞 ESP-Claw is snapping on it..."
-          }
+          "channel": "{{event.source_channel}}",
+          "chat_id": "{{event.chat_id}}",
+          "message": "🦞 ESP-Claw is snapping on it..."
         },
         "fail_open": true
       }
@@ -60,14 +57,11 @@
     },
     "actions": [
       {
-        "type": "run_script",
+        "type": "im_send",
         "input": {
-          "path": "/system/router_scripts/im_send.lua",
-          "args": {
-            "channel": "{{event.source_channel}}",
-            "chat_id": "{{event.chat_id}}",
-            "message": "File received from {{event.source_channel}}"
-          }
+          "channel": "{{event.source_channel}}",
+          "chat_id": "{{event.chat_id}}",
+          "message": "File received from {{event.source_channel}}"
         }
       }
     ]
@@ -84,12 +78,9 @@
     },
     "actions": [
       {
-        "type": "run_script",
+        "type": "im_send",
         "input": {
-          "path": "/system/router_scripts/im_send.lua",
-          "args": {
-            "message": "{{event.text}}"
-          }
+          "message": "{{event.text}}"
         }
       }
     ]
@@ -107,12 +98,9 @@
     },
     "actions": [
       {
-        "type": "run_script",
+        "type": "agent_input",
         "input": {
-          "path": "/system/router_scripts/agent_input.lua",
-          "args": {
-            "text": "{{event.text}}"
-          }
+          "text": "{{event.text}}"
         }
       }
     ]

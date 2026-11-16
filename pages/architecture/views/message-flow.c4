@@ -3,42 +3,25 @@
 
 views {
   dynamic view message_flow {
-    title 'Agent 消息流程'
-    description '默认规则下的一条普通 IM 文本，示例包含一次 Lua 工具调用。应用回调连接 Gateway、Session 和 Router；Agent host 消费 Rust 事件，应用桥接后只路由完整输出。工具步骤仅在模型请求时发生。'
-    order 4
+    variant sequence
+    title '主流程 · 一次 IM 往返'
+    description '原生默认规则的普通文本路径：先等“处理中”发送返回，再输入 Agent。会话准备、接纳确认和工具执行通过节点展开；最终回复不等同平台远端送达。'
+    order 2
 
-    platforms -> esp.lua_modules.im.gateway '接收普通 IM 文本'
-    esp.lua_modules.im.gateway -> esp.app_shell.app_claw.im_bridge '调用注入的入站回调'
-    esp.app_shell.app_claw.im_bridge -> esp.lua_modules.im.sessions '准备聊天 Session 与待响应请求'
-    esp.lua_modules.im.sessions -> esp.runtime.agent_host '解析或创建数字 Session'
-    esp.lua_modules.im.sessions -> esp.app_shell.app_claw.im_bridge '通过 publish 回调交付输入事件'
-    esp.app_shell.app_claw.im_bridge -> esp.lua_modules.router.service '发布消息事件与独立可信上下文'
-    esp.lua_modules.router.service -> esp.runtime.claw_lua_runtime 'run_script: agent_input.lua'
-    esp.runtime.claw_lua_runtime -> esp.lua_modules.agent 'require("agent").session.input'
-    esp.lua_modules.agent -> esp.runtime.agent_host '提交输入并保留回复目标'
-    esp.runtime.agent_host -> esp.rust.cabi '调用 claw_agent.h Session API'
-    esp.rust.cabi -> esp.rust.core '排队并启动一轮处理'
-    esp.rust.core -> esp.rust.memory '读取历史、档案与长期记忆'
-    esp.rust.core -> llm '提交上下文并请求推理'
-    llm -> esp.rust.core '返回工具调用（此例需要工具）'
-    esp.rust.core -> esp.rust.tools '执行 lua_exec 示例'
-    esp.rust.tools -> esp.runtime.claw_lua_runtime '执行有界 Lua job'
-    esp.runtime.claw_lua_runtime -> esp.lua_modules.io '脚本按需调用类型化 I/O API'
-    esp.lua_modules.io -> esp.runtime.claw_lua_runtime '返回模块结果'
-    esp.runtime.claw_lua_runtime -> esp.rust.tools '返回结构化结果或受控文件引用'
-    esp.rust.tools -> esp.rust.core '工具结果加入下一轮上下文'
-    esp.rust.core -> llm '继续推理'
-    llm -> esp.rust.core '生成助手输出'
-    esp.rust.core -> esp.rust.memory '持久化会话状态与历史'
-    esp.rust.core -> esp.rust.cabi '产生 Session 输出事件'
-    esp.rust.cabi -> esp.runtime.agent_host 'host 轮询消费事件流并聚合输出'
-    esp.runtime.agent_host -> esp.app_shell.app_claw.agent_bridge '借用完整输出与回复路由'
-    esp.app_shell.app_claw.agent_bridge -> esp.lua_modules.router.service '发布 source=agent, event_type=out_message'
-    esp.lua_modules.router.service -> esp.runtime.claw_lua_runtime 'run_script: im_send.lua'
-    esp.runtime.claw_lua_runtime -> esp.lua_modules.im.api 'require("im").send_message(args)'
-    esp.lua_modules.im.api -> esp.lua_modules.im.gateway '按 channel + chat_id 发送'
-    esp.lua_modules.im.gateway -> platforms '后端接受发送；不等同远端送达'
+    platforms -> esp.lua_modules.im.gateway '收到文本'
+    esp.lua_modules.im.gateway -> esp.lua_modules.router.service '带会话的消息'
+    esp.lua_modules.router.service -> esp.lua_modules.im.gateway '发送“处理中”'
+    esp.lua_modules.im.gateway -> esp.lua_modules.router.service '发送返回'
+    esp.lua_modules.router.service -> esp.runtime.agent_host '输入 Agent'
+    esp.runtime.agent_host -> esp.lua_modules.router.service '完整结果事件'
+    esp.lua_modules.router.service -> esp.lua_modules.im.gateway '发送最终回复'
+    esp.lua_modules.im.gateway -> platforms '调用平台发送'
 
-    autoLayout LeftRight
+    include platforms with { title 'IM 平台'; description ''; technology ''; navigateTo index }
+    include esp.lua_modules.im.gateway with { title 'IM 收发'; description ''; technology ''; navigateTo im_ingress }
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo automation }
+    include esp.runtime.agent_host with { title 'Agent'; description ''; technology ''; navigateTo runtime }
+    style * { size small }
+    autoLayout LeftRight 80 45
   }
 }

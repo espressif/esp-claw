@@ -29,6 +29,63 @@ type DiskAgentSystem =
     AgentSystem<DiskFs, Sse<BlockingHttpAdapter<SharedScriptHttp>>, ImmediateTimer>;
 
 #[test]
+fn nonblocking_input_receipt_reports_actor_acceptance() {
+    let _script = serialize_script();
+    let system = build_mem_system(&mem_root("async-input"), vec![assistant_text("accepted")]);
+    let session = system
+        .new_session(claw_agent::SessionPersistence::Ephemeral)
+        .unwrap();
+    let (control, mut events) = system.open_session(session).unwrap();
+    let receipt = control.try_input(Message::text("hello"), None).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        if let Some(result) = receipt.try_result() {
+            assert_eq!(result, Ok(()));
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    let output = drain_until_turn_ended(&mut events);
+    assert_eq!(output_fragments(&output), vec!["accepted"]);
+    let receipt = control
+        .try_input(
+            Message::text("stale"),
+            Some(claw_agent::InputRequestId::new(123)),
+        )
+        .unwrap();
+    loop {
+        if let Some(result) = receipt.try_result() {
+            assert_eq!(result, Err(SessionControlError::NotAwaitingInput(session)));
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn deleting_actor_settles_receipts_while_controls_remain_alive() {
+    let _script = serialize_script();
+    let system = build_mem_system(&mem_root("async-delete"), Vec::new());
+    let session = system
+        .new_session(claw_agent::SessionPersistence::Ephemeral)
+        .unwrap();
+    let (control, _events) = system.open_session(session).unwrap();
+    let receipts: Vec<_> = (0..128)
+        .filter_map(|_| control.try_input(Message::text(""), None).ok())
+        .collect();
+    system.delete_session(session).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    for receipt in receipts {
+        while receipt.try_result().is_none() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+    }
+}
+
+#[test]
 fn submit_streams_csv_reply_cases() {
     let _script = serialize_script();
 

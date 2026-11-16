@@ -18,7 +18,7 @@ model {
           metadata { source 'application/edge_agent/fatfs_image/system/apps/' }
         }
         scripts = directory 'scripts / router_scripts' {
-          description '内置 Lua 库和默认路由脚本'
+          description '内置 Lua 库、/session 脚本及旧转发兼容脚本；原生默认动作不再创建转发 Lua Job'
           metadata { source 'application/edge_agent/fatfs_image/system/router_scripts/; components/build_support/lua_module_builder/' }
         }
         assets = directory 'Module / board assets' {
@@ -26,7 +26,7 @@ model {
           metadata { source 'components/lua_modules/lua_module_ir/fs_image/; application/edge_agent/boards/' }
         }
         recovery = directory '.recovery/' {
-          description '规则恢复种子；应用启动时仅补充 DATA 中缺失的文件'
+          description '原生动作规则恢复种子；启动只补充 DATA 缺失文件。已有用户规则须显式迁移，保留兼容脚本。'
           metadata { source 'application/edge_agent/fatfs_image/system/.recovery/' }
         }
       }
@@ -42,8 +42,8 @@ model {
           metadata { source 'components/lua_modules/lua_module_im/src/claw_im_catalog.c; components/app_shell/app_claw/app_claw.c' }
         }
         router_rules = directory 'router_rules/router_rules.json' {
-          description 'Router 规则定义'
-          metadata { source 'components/lua_modules/lua_module_router/' }
+          description 'DATA 单文档和 .new/.bak 事务替换、失败恢复；磁盘成功后交换内存快照。revision 仅属于当前实例，重启重读；旧快照继续计入默认 4 份 / 4 MiB 额度。'
+          metadata { source 'components/lua_modules/lua_module_router/src/router_rules.c; tools/router_native_migration.py' }
         }
         scheduler = directory 'scheduler/schedules.json' {
           description '调度定义；运行检查点保存在 NVS'
@@ -94,7 +94,7 @@ model {
   esp.rust.memory -[writes]-> esp.storage.data.agent '读取历史、记忆并持久化状态'
   esp.lua_modules.im.catalog -[writes]-> esp.storage.data.catalog '读写目录元数据'
   esp.lua_modules.im.sessions -[writes]-> esp.storage.nvs.bindings '恢复与保存聊天绑定'
-  esp.lua_modules.router.service -[writes]-> esp.storage.data.router_rules '加载与管理路由规则'
+  esp.lua_modules.router.service -[writes]-> esp.storage.data.router_rules '启动加载；管理调用方持更新锁执行 fsync / rename'
   esp.lua_modules.scheduler.service -[writes]-> esp.storage.data.scheduler '加载与保存调度定义'
   esp.lua_modules.scheduler.service -[writes]-> esp.storage.nvs.checkpoints '加载与保存运行检查点'
   esp.foundation.settings -[writes]-> esp.storage.nvs.configuration '读取与保存配置值'

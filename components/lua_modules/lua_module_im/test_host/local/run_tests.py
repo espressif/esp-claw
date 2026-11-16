@@ -15,5 +15,6 @@ with tempfile.TemporaryDirectory(prefix="claw-im-local-") as directory:
                "-I" + str(Path(__file__).resolve().parents[5] / 'components/runtime/claw_lua_runtime/test_host/include'), str(Path(__file__).resolve().parents[5] / 'components/lua_modules/lua_module_im/test_host/local/test_local.c'),
                str(Path(__file__).resolve().parents[5] / 'components/lua_modules/lua_module_im/src/claw_im_local.c'), str(Path(__file__).resolve().parents[5] / 'components/lua_modules/lua_module_im/src/claw_im_gateway.c'),
                str(Path(__file__).resolve().parents[5] / 'components/runtime/claw_lua_runtime/test_host/host_sync.c'), "-pthread", "-o", str(binary)]
+    command += [str(Path(__file__).resolve().parents[5] / 'components/lua_modules/lua_module_im/test_host/host_tasks.c')]
     subprocess.run(command, check=True)
     subprocess.run([str(binary)], check=True, timeout=30)
