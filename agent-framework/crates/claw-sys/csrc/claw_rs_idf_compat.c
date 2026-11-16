@@ -10,6 +10,8 @@
  * links claw-sys so an unsupported SDK fails at build time instead of passing
  * a misaligned esp_http_client_config_t to esp_http_client_init().
  */
+#include <errno.h>
+#include <fcntl.h>
 #include <stddef.h>
 
 #include "esp_http_client.h"
@@ -18,6 +20,16 @@
 #if ESP_IDF_VERSION_MAJOR != 6 || ESP_IDF_VERSION_MINOR != 1
 #error "claw-sys supports ESP-IDF v6.1.x only"
 #endif
+
+#if !CONFIG_LIBC_NEWLIB
+#error "claw-sys archives use the Newlib ABI; set CONFIG_LIBC_NEWLIB=y"
+#endif
+
+/* Rust std's pinned libc uses Newlib's file flags. Picolibc differs. */
+_Static_assert(O_APPEND == 8 && O_CREAT == 512 && O_TRUNC == 1024,
+               "ESP-IDF file flags do not match Rust std's Newlib ABI");
+_Static_assert(EAGAIN == 11 && EINPROGRESS == 119,
+               "ESP-IDF errno values do not match claw-sys HTTP polling");
 
 #if CONFIG_IDF_TARGET_ESP32S3 && !CONFIG_STDATOMIC_S32C1I_SPIRAM_WORKAROUND
 #error "claw-sys ESP32-S3 archives require IDF's PSRAM-safe atomic libcalls"

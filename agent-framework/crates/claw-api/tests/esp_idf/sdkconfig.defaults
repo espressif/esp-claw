@@ -1,6 +1,19 @@
 # Watchdog off: a live LLM round-trip over TLS can hold the main task for a while.
 # CONFIG_ESP_TASK_WDT_INIT is not set
 
+# Match the Newlib ABI used by the pinned Rust std build.
+CONFIG_LIBC_NEWLIB=y
+
+# Match the S3 runtime's PSRAM setup and IDF atomic libcall implementation.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_TYPE_AUTO=y
+CONFIG_SPIRAM_SPEED_80M=y
+CONFIG_SPIRAM_USE_MALLOC=y
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768
+CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
+
 # Custom partition table with a large factory app (Rust std + claw-api + TLS + Wi-Fi).
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"

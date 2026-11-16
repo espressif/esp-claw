@@ -441,16 +441,20 @@ continues independently when messaging is disabled or credentials change.
 
 Each reply contains at most 32 messages; each message has at most 64 items and 16
 attachments. The complete message is validated before admission/effects. Text is
-assembled without truncation up to 64 KiB; strings preserve message IDs exactly,
-while JSON numeric IDs must be nonnegative integers no greater than 2^53−1.
+assembled without truncation up to 64 KiB; strings preserve message IDs exactly.
+The API parser recovers unquoted uint64 `message_id` values from the original
+JSON tokens as decimal strings before admission, including values above 2^53−1.
+Already-parsed numeric IDs without wire tokens must still be nonnegative integers
+no greater than 2^53−1, since lost double precision cannot be recovered.
 Selected fields reject duplicates, wrong types, malformed UTF-8 and excess length.
 Media URL/key/filename validation occurs before any text is published. URLs are
 HTTPS, encrypted download parameters at most 512 bytes, filenames at most 255.
 
 The poll cursor advances only after the valid messages are admitted. Allocation
 or queue failure retains it, allowing redelivery; malformed messages are logged
-and skipped so a bad item does not block all later updates. The inbound worker
-keeps 64 recent chat/message hashes. It records a message before effects, publishes
+and skipped with an error name and field path so a bad item does not block all
+later updates. Logs do not include message bodies or context tokens. The inbound
+worker keeps 64 recent chat/message hashes. It records a message before effects, publishes
 text before attachments and stops at the first effect error; it does not replay
 partial sends/downloads. Admission is volatile, not a durable delivery guarantee:
 stopping discards unstarted queued messages. Attachment filenames include item
@@ -466,6 +470,8 @@ suppressed until a normal message resets that chat's counter.
 cache and atomic file helpers with protocol-call/RTOS doubles under ASan/UBSan.
 It covers creation/task failures, stop timeout and retry, self-stop rejection,
 credential changes, two instances, context quota/snapshots, stage suppression,
-64 KiB text/large IDs/invalid fields, queue-full cursor retention/redelivery, and
-polling during a blocked attachment operation. Protocol, HTTP, QR and cipher/file
+64 KiB text, exact wire uint64 IDs (including adjacent IDs and UINT64_MAX),
+invalid fields, ID recovery allocation failures, large-ID deduplication/context,
+queue-full cursor retention/redelivery, and polling during a blocked attachment
+operation. Protocol, HTTP, QR and cipher/file
 suites cover the underlying implementations separately; no provider is contacted.

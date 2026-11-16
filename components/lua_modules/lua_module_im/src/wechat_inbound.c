@@ -51,10 +51,12 @@ static esp_err_t poll_once(claw_im_wechat_handle_t h)
         }
         cJSON *item = cJSON_DetachItemFromArray((cJSON *)messages, 0);
         wechat_message_t *m = NULL;
-        err = wechat_message_parse(item, &m);
+        const char *field = NULL;
+        err = wechat_message_parse(item, &m, &field);
         if (err == ESP_ERR_INVALID_RESPONSE || err == ESP_ERR_INVALID_SIZE || err == ESP_ERR_INVALID_ARG) {
             // Malformed messages are rejected without effects; they cannot poison all subsequent updates.
-            ESP_LOGW(TAG, "Rejected malformed inbound message: %d", err);
+            ESP_LOGW(TAG, "Rejected malformed inbound message: %s (%d), field=%s", esp_err_to_name(err), err,
+                     field ? field : "unknown");
             err = ESP_OK;
             continue;
         }

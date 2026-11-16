@@ -2,6 +2,9 @@
 # main task for a while during a single Unity case.
 # CONFIG_ESP_TASK_WDT_INIT is not set
 
+# Match the Newlib ABI used by the pinned Rust std build.
+CONFIG_LIBC_NEWLIB=y
+
 # Custom partition table matching edge_agent, with room for Rust std + TLS.
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"

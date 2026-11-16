@@ -14,6 +14,9 @@ typedef struct claw_event_router_t *claw_event_router_handle_t;
 // completion (possibly inline); rejection transfers nothing. Copy borrowed
 // request strings before returning. The control/completion contexts remain
 // valid until completion; never retain them afterwards. begin must not block.
+// ESP_ERR_NOT_FINISHED means no work was accepted: the router retries this
+// action cooperatively within its original deadline, without replaying earlier
+// actions. Other rejection errors are terminal (subject to fail_open).
 typedef struct {
     const claw_execution_context_t *execution;
     bool (*stop_requested)(void *ctx);

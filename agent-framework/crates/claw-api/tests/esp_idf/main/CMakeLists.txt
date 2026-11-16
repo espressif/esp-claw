@@ -12,6 +12,7 @@ idf_component_register(
         "test_claw_api.c"
         "test_wifi.c"
         "../../../../claw-sys/csrc/claw_rs_idf_compat.c"
+        "../../../../claw-sys/csrc/claw_rs_http_poll.c"
         "../../../../claw-sys/csrc/claw_rs_log.c"
     INCLUDE_DIRS
         "."
@@ -63,4 +64,5 @@ set_target_properties(claw_api_selftest_rust PROPERTIES
 add_dependencies(claw_api_selftest_rust claw_api_selftest_build)
 
 target_link_libraries(${COMPONENT_LIB} PUBLIC claw_api_selftest_rust)
+target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=select")
 add_dependencies(${COMPONENT_LIB} claw_api_selftest_build)

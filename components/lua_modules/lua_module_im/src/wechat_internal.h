@@ -59,7 +59,8 @@ esp_err_t wechat_remember_context(claw_im_wechat_handle_t h, const char *chat, c
 esp_err_t wechat_send_message(const claw_im_gateway_message_t *message, void *ctx);
 esp_err_t wechat_send_image(const claw_im_gateway_media_t *message, void *ctx);
 // Parse consumes root on every path. All known fields/attachments are checked before effects.
-esp_err_t wechat_message_parse(cJSON *root, wechat_message_t **out);
+// Optional error_field receives a static field path on validation failure.
+esp_err_t wechat_message_parse(cJSON *root, wechat_message_t **out, const char **error_field);
 void wechat_message_delete(wechat_message_t *message);
 esp_err_t wechat_member(const cJSON *root, const char *name, const cJSON **out);
 esp_err_t wechat_string(const cJSON *root, const char *name, size_t max, bool required, const char **out);

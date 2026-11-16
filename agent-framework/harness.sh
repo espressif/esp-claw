@@ -102,6 +102,7 @@ run_claw_cabi_feature_matrix() {
 }
 
 run cargo fmt --all --check
+run python3 crates/claw-sys/tests/test_http_poll.py
 run cargo clippy "${workspace_flags[@]}" -- -D warnings
 run_package_all_features clippy
 run_claw_cabi_feature_matrix clippy

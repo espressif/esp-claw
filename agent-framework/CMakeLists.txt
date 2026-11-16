@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS
         "crates/claw-sys/csrc/claw_rs_idf_compat.c"
+        "crates/claw-sys/csrc/claw_rs_http_poll.c"
         "crates/claw-sys/csrc/claw_rs_log.c"
     INCLUDE_DIRS
         "crates/claw-cabi/include"
@@ -88,6 +89,7 @@ set_target_properties(claw_cabi_rust PROPERTIES
 )
 
 target_link_libraries(${COMPONENT_LIB} PUBLIC claw_cabi_rust)
+target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=select")
 
 if(CLAW_RUST_PREBUILT_DIR)
     add_dependencies(claw_cabi_rust claw_rust_unpack)

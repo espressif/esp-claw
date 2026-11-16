@@ -63,6 +63,10 @@ means the platform backend returned, not remote delivery. The application also i
 returns not-supported. Numeric IDs accept positive numbers or decimal strings.
 These fixed native actions use the same ordered rule and failure semantics as
 scripts. Existing Lua scripts remain supported.
+If a native adapter returns `ESP_ERR_NOT_FINISHED` before accepting work, the
+router retries that action every 10 ms within its original action/event deadline.
+Earlier actions are not replayed; cancellation and other routing keys continue
+to progress. Accepted actions retain exactly one completion callback.
 `consume_on_match` ends processing after that rule. Defaults: 32 rules, eight
 actions/rule, 128 KiB document, 16 queued events, 5 s/script and 10 s/event,
 including queue time. Script timeout is positive and at most 30 s. Queue full and

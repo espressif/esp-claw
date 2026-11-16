@@ -41,12 +41,17 @@ lto = false
 
 根 `CMakeLists.txt` 注册：
 
-- `claw-sys/csrc` 的 C compatibility/log shims。
+- `claw-sys/csrc` 的 C compatibility/log/HTTP poll shims。
 - `claw-cabi/include` 的公开 header。
 - ESP HTTP、Timer、TLS、mbedtls、FreeRTOS、pthread dependencies。
 - 一个 imported static library `claw_cabi_rust`。
 
 最终 component 使用 `WHOLE_ARCHIVE`，确保 Rust staticlib 所需符号不因普通 archive dead stripping 被漏掉。
+
+HTTP poll shim 通过 `--wrap=select` 将 Rust HTTP `perform` 调用内的 socket
+等待限制为 10 ms，令协作调度器能处理取消和会话历史读取；请求总期限仍由 Rust
+driver 管理。作用域按任务隔离，其他客户端保留正常 `select` 行为。集成静态库时
+须同时链接该 shim 和 wrapper 选项，两个设备测试应用使用相同配置。
 
 ## Prebuilt 路径
 
@@ -81,6 +86,11 @@ cargo +esp build --release -p claw-cabi \
 ```
 
 `CLAW_DEBUG=1` 时选择 `rich_logging`；production 模式还启用 `optimize_for_size` build-std feature。
+
+固件与设备测试应用须设置 `CONFIG_LIBC_NEWLIB=y`。当前固定 Rust 工具链的
+`std` 使用 Newlib ABI；ESP-IDF 6.1 默认的 Picolibc 虽有部分兼容模式，
+`O_CREAT`、`O_APPEND` 等文件打开标志仍不同，会使 transcript 追加失败。
+C compatibility guard 校验 libc 选择、文件标志和 HTTP 轮询使用的 errno 值。
 
 ESP32-S3 必须对整个 Rust 依赖树（包括 `std`）设置
 `-C target-feature=-s32c1i`。S3 的硬件原子指令不能安全操作 PSRAM 中的

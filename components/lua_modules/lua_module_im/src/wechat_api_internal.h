@@ -23,6 +23,8 @@ typedef struct {
 void wechat_api_control_init(wechat_api_control_t *out, claw_im_wechat_api_handle_t h,
                              const claw_im_gateway_control_t *parent, uint32_t timeout_ms);
 bool wechat_api_text_valid(const char *text, size_t maximum, bool empty);
+// Bounded response parsing; recover numeric message_id tokens as exact decimal strings.
+esp_err_t wechat_api_parse_json(const char *text, size_t length, cJSON **out);
 esp_err_t wechat_api_post(claw_im_wechat_api_handle_t h, const char *endpoint, cJSON *body, uint32_t timeout_ms, bool long_poll,
                           const claw_im_gateway_control_t *control, cJSON **out);
 esp_err_t wechat_api_add_base(cJSON *body);

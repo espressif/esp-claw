@@ -47,7 +47,9 @@ including reentrant submission followed by session deletion. A terminal receive
 error closes admission before notifying callers. Rejection rolls back the reserved route; accepted
 inputs keep it until their turn starts. Legacy input calls cannot overtake a
 pending async acceptance. Rust combines interrupt + append in one actor command,
-or validates/responds to a nonzero request id. Completion means actor acceptance,
+and `ESP_ERR_NOT_FINISHED` rejects temporary lock/receipt contention without
+transferring ownership; the native Router adapter retries within its deadline.
+For a nonzero request id, Rust validates and responds instead. Completion means actor acceptance,
 not LLM completion; cancellation cannot retract an already accepted input.
 Already requested cancellation rejects before Rust admission. Control and
 completion callbacks run outside the service mutex and reject lifecycle

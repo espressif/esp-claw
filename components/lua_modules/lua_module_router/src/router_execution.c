@@ -120,10 +120,12 @@ static esp_err_t dispatch_native(router_execution_t *execution, const claw_event
     bool agent = input != NULL;
     if ((agent && !h->config.agent_input) || (!agent && !h->config.im_send))
         return ESP_ERR_NOT_SUPPORTED;
-    execution->native_context = execution->packet->context;
-    int64_t deadline = esp_timer_get_time() + (int64_t)h->config.script_timeout_ms * 1000;
-    if (execution->native_context.deadline_us > deadline)
-        execution->native_context.deadline_us = deadline;
+    if (!execution->retrying) {
+        execution->native_context = execution->packet->context;
+        int64_t deadline = esp_timer_get_time() + (int64_t)h->config.script_timeout_ms * 1000;
+        if (execution->native_context.deadline_us > deadline)
+            execution->native_context.deadline_us = deadline;
+    }
     const claw_event_router_action_context_t action = {
         .execution = &execution->native_context, .stop_requested = native_stopped, .stop_ctx = execution,
         .complete = native_complete, .complete_ctx = execution};
@@ -285,6 +287,7 @@ void router_execution_start(router_execution_t *execution)
 
 static router_execution_state_t action_finished(router_execution_t *execution, esp_err_t err)
 {
+    execution->retrying = false;
     if (err != ESP_OK) {
         ++execution->result.failed_actions;
         execution->result.last_error = err;
@@ -325,12 +328,28 @@ router_execution_state_t router_execution_step(router_execution_t *execution)
     if (!execution->rules)
         return ROUTER_EXEC_DONE;
     if (execution->action) {
-        ++execution->result.action_count;
+        if (execution->retrying) {
+            int64_t now = esp_timer_get_time();
+            if (now >= execution->native_context.deadline_us)
+                return action_finished(execution, ESP_ERR_TIMEOUT);
+            if (now < execution->retry_at_us)
+                return ROUTER_EXEC_WAITING;
+        } else {
+            ++execution->result.action_count;
+        }
         if (!strcmp(router_string(execution->action, "type"), "drop")) {
             execution->result.route = CLAW_EVENT_ROUTER_DROPPED;
             return ROUTER_EXEC_DONE;
         }
         esp_err_t err = begin_action(execution);
+        if (execution->native_action && err == ESP_ERR_NOT_FINISHED) {
+            // No callback or side effect was accepted. Retain this action and
+            // its deadline; other routing keys may run during the backoff.
+            execution->retrying = true;
+            execution->retry_at_us = esp_timer_get_time() + (int64_t)ROUTER_POLL_MS * 1000;
+            return ROUTER_EXEC_WAITING;
+        }
+        execution->retrying = false;
         return execution->waiting ? ROUTER_EXEC_WAITING : action_finished(execution, err);
     }
     if (execution->rule && router_bool(execution->rule, "consume_on_match", false)) {
@@ -367,6 +386,8 @@ TickType_t router_execution_wait_ticks(router_execution_t *execution)
     int64_t deadline = execution->packet->context.deadline_us;
     if (execution->native_action && execution->native_context.deadline_us < deadline)
         deadline = execution->native_context.deadline_us;
+    if (execution->retrying && execution->retry_at_us < deadline)
+        deadline = execution->retry_at_us;
     int64_t remaining = deadline - esp_timer_get_time();
     if (remaining <= 0)
         return 0;

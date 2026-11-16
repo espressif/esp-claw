@@ -144,8 +144,7 @@ esp_err_t __wrap_claw_im_wechat_api_poll(claw_im_wechat_api_handle_t api, const 
     const char *body = (!cursor || !*cursor) && reply[index]
                            ? reply[index]
                            : "{\"get_updates_buf\":\"next\",\"msgs\":[],\"longpolling_timeout_ms\":35000}";
-    *out = cJSON_Parse(body);
-    return *out ? ESP_OK : ESP_ERR_NO_MEM;
+    return wechat_api_parse_json(body, strlen(body), out);
 }
 esp_err_t __wrap_claw_im_wechat_api_send_text(claw_im_wechat_api_handle_t api, const claw_im_gateway_message_t *m,
                                               const char *context)
@@ -261,7 +260,7 @@ static void parse_tests(void)
     const char *valid = "{\"message_id\":\"9007199254740993\",\"from_user_id\":\"chat\",\"item_list\":[{\"type\":1,"
                         "\"text_item\":{\"text\":\"hello\"}}]}";
     wechat_message_t *m = NULL;
-    assert(wechat_message_parse(cJSON_Parse(valid), &m) == ESP_OK);
+    assert(wechat_message_parse(cJSON_Parse(valid), &m, NULL) == ESP_OK);
     assert(!strcmp(m->id, "9007199254740993") && !strcmp(m->text, "hello"));
     wechat_message_delete(m);
     for (int i = 0; i < 10; i++) {
@@ -269,7 +268,7 @@ static void parse_tests(void)
         assert(root);
         budget = i;
         allocation_failed = false;
-        esp_err_t err = wechat_message_parse(root, &m);
+        esp_err_t err = wechat_message_parse(root, &m, NULL);
         budget = -1;
         if (allocation_failed)
             assert(err != ESP_OK && !m);
@@ -287,7 +286,7 @@ static void parse_tests(void)
                              "\"media\":{\"full_url\":\"https://cdn.test/image\",\"aes_key\":\"invalid\"}}}]}",
                              "{\"message_id\":1,\"from_user_id\":\"chat\",\"item_list\":[{\"type\":1.5}]}"};
     for (unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); i++)
-        assert(wechat_message_parse(cJSON_Parse(invalid[i]), &m) != ESP_OK && !m);
+        assert(wechat_message_parse(cJSON_Parse(invalid[i]), &m, NULL) != ESP_OK && !m);
     cJSON *root = cJSON_Parse(valid);
     char *long_text = malloc(CLAW_IM_TEXT_BYTES + 2);
     assert(long_text);
@@ -295,21 +294,81 @@ static void parse_tests(void)
     long_text[CLAW_IM_TEXT_BYTES] = 0;
     cJSON *part = cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(root, "item_list"), 0), "text_item");
     assert(cJSON_SetValuestring(cJSON_GetObjectItem(part, "text"), long_text));
-    assert(wechat_message_parse(root, &m) == ESP_OK && strlen(m->text) == CLAW_IM_TEXT_BYTES);
+    assert(wechat_message_parse(root, &m, NULL) == ESP_OK && strlen(m->text) == CLAW_IM_TEXT_BYTES);
     wechat_message_delete(m);
     root = cJSON_Parse(valid);
     part = cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(root, "item_list"), 0), "text_item");
     long_text[CLAW_IM_TEXT_BYTES] = 'a';
     long_text[CLAW_IM_TEXT_BYTES + 1] = 0;
     assert(cJSON_SetValuestring(cJSON_GetObjectItem(part, "text"), long_text));
-    assert(wechat_message_parse(root, &m) != ESP_OK && !m);
+    assert(wechat_message_parse(root, &m, NULL) != ESP_OK && !m);
     free(long_text);
+}
+static void wire_id_tests(void)
+{
+    // These are unquoted uint64 values as returned by getupdates, not doubles
+    // constructed after parsing. Adjacent IDs must remain distinct for dedup.
+    const char *ids[] = {"0", "9007199254740991", "9007199254740992", "9007199254740993",
+                         "18446744073709551614", "18446744073709551615"};
+    for (unsigned i = 0; i < sizeof(ids) / sizeof(*ids); i++) {
+        char wire[256];
+        snprintf(wire, sizeof(wire), "{\"message_id\":%s,\"from_user_id\":\"chat\",\"group_id\":null,"
+                                    "\"item_list\":[{\"type\":1,\"text_item\":{\"text\":\"你好\"}}]}", ids[i]);
+        cJSON *root = NULL;
+        assert(wechat_api_parse_json(wire, strlen(wire), &root) == ESP_OK);
+        wechat_message_t *m = NULL;
+        const char *field = "unchanged";
+        assert(wechat_message_parse(root, &m, &field) == ESP_OK && !field);
+        assert(!strcmp(m->id, ids[i]) && !strcmp(m->text, "你好"));
+        wechat_message_delete(m);
+    }
+    const char *invalid[] = {
+        "{\"message_id\":18446744073709551616,\"from_user_id\":\"chat\",\"item_list\":[]}",
+        "{\"message_id\":-1,\"from_user_id\":\"chat\",\"item_list\":[]}",
+        "{\"message_id\":1.5,\"from_user_id\":\"chat\",\"item_list\":[]}",
+        "{\"message_id\":9007199254740992,\"message_id\":9007199254740993,\"from_user_id\":\"chat\",\"item_list\":[]}"};
+    for (unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
+        cJSON *root = NULL;
+        assert(wechat_api_parse_json(invalid[i], strlen(invalid[i]), &root) == ESP_OK);
+        wechat_message_t *m = NULL;
+        const char *field = NULL;
+        assert(wechat_message_parse(root, &m, &field) == ESP_ERR_INVALID_RESPONSE && !m);
+        assert(field && !strcmp(field, "message_id"));
+    }
+    // Decoded object keys locate IDs, so escaped spellings work too. Strings
+    // containing JSON-looking text, and unrelated numbers, are never rewritten.
+    const char *wire = " {\"msgs\":[{\"message\\u005fid\" : 18446744073709551615,\"item_list\":[],"
+                       "\"text\":\"\\\"message_id\\\":9007199254740993\\\\\",\"seq\":42}],\"ret\":0} ";
+    cJSON *root = NULL;
+    assert(wechat_api_parse_json(wire, strlen(wire), &root) == ESP_OK);
+    cJSON *item = cJSON_GetArrayItem(cJSON_GetObjectItem(root, "msgs"), 0);
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(item, "message_id")), "18446744073709551615"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(item, "text")), "\"message_id\":9007199254740993\\"));
+    assert(cJSON_IsNumber(cJSON_GetObjectItem(item, "seq")));
+    cJSON_Delete(root);
+    bool complete = false;
+    for (int point = 0; point < 80; point++) {
+        budget = point;
+        allocation_failed = false;
+        esp_err_t err = wechat_api_parse_json(wire, strlen(wire), &root);
+        budget = -1;
+        if (allocation_failed)
+            assert(err != ESP_OK && !root);
+        else {
+            assert(err == ESP_OK);
+            cJSON_Delete(root);
+            complete = true;
+            break;
+        }
+    }
+    assert(complete);
 }
 int main(int argc, char **argv)
 {
     assert(argc == 2);
     data_root = argv[1];
     parse_tests();
+    wire_id_tests();
     for (int i = 0; i < 14; i++) {
         claw_im_gateway_handle_t g = gateway(0);
         claw_im_wechat_handle_t h = NULL;
@@ -415,6 +474,26 @@ int main(int argc, char **argv)
     dispose(owner, g);
     join_workers();
     free(wire);
+    reset();
+    // A malformed message does not prevent admission of two adjacent large IDs;
+    // the repeated ID is delivered only once, with its reply context retained.
+    reply[0] = "{\"get_updates_buf\":\"next\",\"msgs\":["
+               "{\"message_id\":-1,\"from_user_id\":\"chat\",\"item_list\":[]},"
+               "{\"message_id\":9007199254740992,\"from_user_id\":\"chat\",\"context_token\":\"wire-context\","
+               "\"item_list\":[{\"type\":1,\"text_item\":{\"text\":\"你好\"}}]},"
+               "{\"message_id\":9007199254740993,\"from_user_id\":\"chat\",\"context_token\":\"wire-context\","
+               "\"item_list\":[{\"type\":1,\"text_item\":{\"text\":\"hello\"}}]},"
+               "{\"message_id\":9007199254740993,\"from_user_id\":\"chat\",\"item_list\":[]}]}";
+    g = gateway(0);
+    owner = create(g, "one");
+    assert(claw_im_wechat_start(owner) == ESP_OK);
+    wait_count(&events[0], 2);
+    wait_flag(&saw_cursor);
+    assert(atomic_load(&events[0]) == 2);
+    expected_context = "wire-context";
+    assert(send(g, NULL) == ESP_OK && atomic_load(&correct_snapshot));
+    dispose(owner, g);
+    join_workers();
     reset();
     reply[0] = "{\"get_updates_buf\":\"next\",\"msgs\":[{\"message_id\":\"9007199254740993\",\"from_user_id\":\"chat\","
                "\"item_list\":[{\"type\":2,\"image_item\":{\"media\":{\"full_url\":\"https://cdn.test/"

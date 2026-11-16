@@ -60,7 +60,8 @@ typedef struct {
 // ESP_OK copies text into Rust and transfers exactly one completion callback.
 // Completion means actor acceptance, not turn completion. One pending receipt
 // per session; legacy input shares this exclusion and the Rust input quota.
-// NOT_FINISHED means a service/runtime lock is busy; no ownership transferred.
+// NOT_FINISHED means a busy service/runtime lock or a pending input receipt;
+// no ownership transferred, so the caller may retry within its deadline.
 // Caller retains callback/control context until completion, even after cancel.
 // Control/completion callbacks run without service locks; they may query/session
 // reenter but must remain bounded and may not stop/delete this service.

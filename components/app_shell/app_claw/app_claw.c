@@ -772,7 +772,8 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
             ESP_LOGE(TAG, "Startup cleanup retained live objects: %s; retry app_claw_stop", esp_err_to_name(cleanup));
         return err;
     }
-    ESP_LOGI(TAG, "App Claw runtime started");
+    ESP_LOGI(TAG, "App Claw runtime started; caller stack minimum free: %u bytes",
+             (unsigned)uxTaskGetStackHighWaterMark(NULL));
     return ESP_OK;
 }
 

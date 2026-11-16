@@ -135,27 +135,38 @@ static esp_err_t item_text(const cJSON *item, const char **out, int *type)
     err = wechat_member(item, "text_item", &part);
     return err == ESP_OK ? wechat_string(part, "text", CLAW_IM_TEXT_BYTES, false, out) : err;
 }
-esp_err_t wechat_message_parse(cJSON *root, wechat_message_t **out)
+esp_err_t wechat_message_parse(cJSON *root, wechat_message_t **out, const char **error_field)
 {
     *out = NULL;
+    if (error_field)
+        *error_field = NULL;
     wechat_message_t *m = calloc(1, sizeof(*m));
     if (!m) {
         cJSON_Delete(root);
         return ESP_ERR_NO_MEM;
     }
     m->root = root;
+    const char *field = "from_user_id";
     esp_err_t err = wechat_string(root, "from_user_id", CLAW_IM_CHAT_BYTES - 1, true, &m->sender);
     const char *group = NULL;
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
+        field = "group_id";
         err = wechat_string(root, "group_id", CLAW_IM_CHAT_BYTES - 1, false, &group);
+    }
     m->chat = group && *group ? group : m->sender;
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
+        field = "context_token";
         err = wechat_string(root, "context_token", CLAW_IM_WECHAT_CONTEXT_BYTES, false, &m->context);
-    if (err == ESP_OK)
+    }
+    if (err == ESP_OK) {
+        field = "message_id";
         err = message_id(root, m->id, sizeof(m->id));
+    }
     const cJSON *items = NULL, *item = NULL;
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
+        field = "item_list";
         err = wechat_member(root, "item_list", &items);
+    }
     if (err == ESP_OK && (!cJSON_IsArray(items) || cJSON_GetArraySize(items) > WECHAT_MAX_ITEMS))
         err = ESP_ERR_INVALID_RESPONSE;
     size_t text_size = 0;
@@ -165,6 +176,7 @@ esp_err_t wechat_message_parse(cJSON *root, wechat_message_t **out)
         {
             const char *text = NULL;
             int type = 0;
+            field = "item_list[].type/text_item";
             err = item_text(item, &text, &type);
             if (err != ESP_OK)
                 break;
@@ -175,6 +187,7 @@ esp_err_t wechat_message_parse(cJSON *root, wechat_message_t **out)
                 break;
             }
             if (type >= 2) {
+                field = "item_list[].attachment";
                 if (m->attachment_count == WECHAT_MAX_ATTACHMENTS) {
                     err = ESP_ERR_INVALID_SIZE;
                     break;
@@ -204,7 +217,10 @@ esp_err_t wechat_message_parse(cJSON *root, wechat_message_t **out)
         }
         m->text[used] = 0;
         *out = m;
-    } else
+    } else {
+        if (error_field)
+            *error_field = field;
         wechat_message_delete(m);
+    }
     return err;
 }

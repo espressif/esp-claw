@@ -284,6 +284,98 @@ static void deadline_result(const claw_event_t *e, const claw_event_router_resul
     probe->result = *result;
     atomic_fetch_add(&probe->finished, 1);
 }
+typedef struct {
+    atomic_uint attempts, preceding, accepted, other, finished;
+    atomic_bool release;
+    int64_t deadline;
+    claw_event_router_result_t result;
+} retry_probe_t;
+static esp_err_t retry_preceding(void *ctx, const claw_event_router_message_t *message,
+                                  const claw_event_router_action_context_t *action)
+{
+    (void)message;
+    retry_probe_t *probe = ctx;
+    atomic_fetch_add(&probe->preceding, 1);
+    action->complete(ESP_OK, action->complete_ctx);
+    return ESP_OK;
+}
+static esp_err_t retry_input(void *ctx, const claw_event_router_input_t *input,
+                             const claw_event_router_action_context_t *action)
+{
+    retry_probe_t *probe = ctx;
+    if (!strcmp(input->text, "other")) {
+        atomic_fetch_add(&probe->other, 1);
+        action->complete(ESP_OK, action->complete_ctx);
+        return ESP_OK;
+    }
+    if (!probe->deadline)
+        probe->deadline = action->execution->deadline_us;
+    assert(probe->deadline == action->execution->deadline_us);
+    atomic_fetch_add(&probe->attempts, 1);
+    if (!atomic_load(&probe->release))
+        return ESP_ERR_NOT_FINISHED;
+    atomic_fetch_add(&probe->accepted, 1);
+    action->complete(ESP_OK, action->complete_ctx);
+    return ESP_OK;
+}
+static void retry_result(const claw_event_t *e, const claw_event_router_result_t *result, void *ctx)
+{
+    retry_probe_t *probe = ctx;
+    if (strcmp(e->text, "other"))
+        probe->result = *result;
+    atomic_fetch_add(&probe->finished, 1);
+}
+static void test_native_retry(claw_lua_runtime_handle_t runtime, const char *path)
+{
+    file(path, "[{\"id\":\"retry\",\"actions\":["
+         "{\"type\":\"im_send\",\"input\":{\"message\":\"once\"}},"
+         "{\"type\":\"agent_input\",\"input\":{\"text\":\"{{event.text}}\"}}]}]");
+    for (unsigned mode = 0; mode < 4; ++mode) {
+        retry_probe_t *probe = calloc(1, sizeof(*probe));
+        assert(probe);
+        claw_event_router_handle_t h;
+        const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path,
+            .im_send = retry_preceding, .agent_input = retry_input, .action_ctx = probe,
+            .on_result = retry_result, .user_ctx = probe, .max_active_events = 2,
+            .script_timeout_ms = 300, .event_timeout_ms = 5000};
+        assert(claw_event_router_create(&config, &h) == ESP_OK);
+        assert(claw_event_router_start(h) == ESP_OK);
+        claw_event_t e;
+        event(&e, "retry-busy");
+        e.text = "busy";
+        e.session_id = 1;
+        const claw_execution_context_t ctx = {
+            .source = CLAW_EXECUTION_ROUTER, .principal = "retry-test", .session_id = 1};
+        assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
+        wait_count(&probe->attempts, 2);
+        event(&e, "retry-other");
+        e.text = "other";
+        e.session_id = 2;
+        claw_execution_context_t other_ctx = ctx;
+        other_ctx.session_id = 2;
+        assert(claw_event_router_publish(h, &e, &other_ctx) == ESP_OK);
+        wait_count(&probe->other, 1); // A busy key cannot stall other sessions.
+        if (mode == 0)
+            atomic_store(&probe->release, true);
+        else if (mode == 2)
+            assert(claw_event_router_cancel_event(h, "retry-busy", &ctx) == ESP_OK);
+        else if (mode == 3)
+            assert(claw_event_router_stop(h, 1000) == ESP_OK);
+        wait_count(&probe->finished, 2);
+        assert(probe->result.action_count == 2); // No recount/replay of earlier actions.
+        assert(atomic_load(&probe->preceding) == 2);
+        assert(atomic_load(&probe->accepted) == (mode == 0 ? 1u : 0u));
+        assert(atomic_load(&probe->attempts) < 40); // Bounded cooperative backoff.
+        assert(probe->result.last_error == (mode == 0 ? ESP_OK : mode == 1 ? ESP_ERR_TIMEOUT : ESP_ERR_INVALID_STATE));
+        assert(probe->result.failed_actions == (mode == 1 ? 1u : 0u));
+        assert(claw_event_router_stop(h, 1000) == ESP_OK);
+        claw_event_router_stats_t stats;
+        assert(claw_event_router_get_stats(h, &stats) == ESP_OK);
+        assert(!stats.active && !stats.queued && !stats.admitted_count && !stats.admitted_bytes);
+        assert(claw_event_router_delete(h) == ESP_OK);
+        free(probe);
+    }
+}
 static void test_native_deadline(claw_lua_runtime_handle_t runtime, const char *path)
 {
     file(path, "[{\"id\":\"deadline\",\"actions\":["
@@ -564,6 +656,7 @@ int main(int argc, char **argv)
     assert(claw_event_router_start(router) == ESP_ERR_INVALID_STATE);
     test_lanes(runtime, rules);
     test_native_deadline(runtime, rules);
+    test_native_retry(runtime, rules);
     assert(claw_lua_runtime_stop(runtime, 3000) == ESP_OK);
     assert(claw_lua_runtime_delete(runtime) == ESP_OK);
     assert(claw_event_router_delete(router) == ESP_OK);

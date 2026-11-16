@@ -625,6 +625,9 @@ static void test_async_admission(void)
     atomic_store(&hold_input, true);
     assert(async_input(h, &ctx, id) == ESP_OK);
     assert(agent_host_session_submit(h, &ctx, id, "cannot overtake") == ESP_ERR_NOT_FINISHED);
+    const agent_host_input_control_t pending_control = {.complete = input_complete};
+    assert(agent_host_session_input_async(h, &ctx, id, 0, "also cannot overtake", &pending_control) ==
+           ESP_ERR_NOT_FINISHED);
     emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
     usleep(20000);
     assert(!atomic_load(&input_done));

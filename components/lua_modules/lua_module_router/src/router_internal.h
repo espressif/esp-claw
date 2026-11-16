@@ -45,7 +45,8 @@ typedef struct {
     claw_event_router_result_t result;
     claw_lua_job_id_t job;
     bool waiting, completed, cancel_sent;
-    bool native_action;
+    bool native_action, retrying;
+    int64_t retry_at_us;
     esp_err_t completion_error;
 } router_execution_t;
 

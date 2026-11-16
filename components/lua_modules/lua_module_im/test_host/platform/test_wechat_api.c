@@ -73,7 +73,8 @@ enum {
     UPLOAD_FAIL,
     SEND_IMAGE_FAIL,
     BAD_UPLOAD_URL,
-    CANCEL_REPLY
+    CANCEL_REPLY,
+    LARGE_ID_REPLY
 };
 static pthread_mutex_t history_mutex = PTHREAD_MUTEX_INITIALIZER;
 static char collected[65537], last_id[32], image_key[45];
@@ -190,6 +191,10 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t h)
         assert(cJSON_IsString(cJSON_GetObjectItem(body, "get_updates_buf")));
         atomic_fetch_add(&polls, 1);
         response = "{\"ret\":0,\"get_updates_buf\":\"next\",\"longpolling_timeout_ms\":35000,\"msgs\":[]}";
+        if (fault == LARGE_ID_REPLY)
+            response = "{\"ret\":0,\"get_updates_buf\":\"next\",\"msgs\":["
+                       "{\"message_id\":9007199254740992},{\"message_id\":9007199254740993},"
+                       "{\"message_id\":18446744073709551615}]}";
     } else if (strstr(h->config.url, "getuploadurl")) {
         atomic_fetch_add(&negotiations, 1);
         assert(cJSON_GetObjectItem(body, "rawsize")->valuedouble == 17 &&
@@ -407,6 +412,16 @@ int main(int argc, char **argv)
     cJSON *result = NULL;
     assert(claw_im_wechat_api_poll(h, "", 55001, NULL, &result) == ESP_ERR_INVALID_ARG && !calls && !result);
     assert(claw_im_wechat_api_poll(h, "cursor", 1000, NULL, &result) == ESP_OK);
+    cJSON_Delete(result);
+    reset();
+    mode = LARGE_ID_REPLY;
+    assert(claw_im_wechat_api_poll(h, "cursor", 1000, NULL, &result) == ESP_OK);
+    const char *ids[] = {"9007199254740992", "9007199254740993", "18446744073709551615"};
+    for (unsigned i = 0; i < sizeof(ids) / sizeof(*ids); i++) {
+        cJSON *msg = cJSON_GetArrayItem(cJSON_GetObjectItem(result, "msgs"), i);
+        const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(msg, "message_id"));
+        assert(id && !strcmp(id, ids[i]));
+    }
     cJSON_Delete(result);
     claw_im_wechat_api_handle_t invalid = NULL;
     assert(claw_im_wechat_api_create(&(claw_im_wechat_api_config_t){.token = "one\r\n"}, &invalid) ==

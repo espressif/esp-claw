@@ -750,8 +750,10 @@ esp_err_t agent_host_session_input_async(agent_host_handle_t h, const claw_execu
         return ESP_ERR_NOT_FINISHED;
     session_t *s = find(h, id);
     esp_err_t err = authorize(s, ctx, id);
-    if (err == ESP_OK && (h->stopping || !s || !s->open || s->closing || s->deleted || s->input_operation))
+    if (err == ESP_OK && (h->stopping || !s || !s->open || s->closing || s->deleted))
         err = ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK && s->input_operation)
+        err = ESP_ERR_NOT_FINISHED;
     if (err == ESP_OK && request_id && (s->publishing_request || s->request_id != request_id))
         err = ESP_ERR_INVALID_STATE;
     if (err == ESP_OK && !request_id && s->pending_count >= h->config.max_pending_inputs)

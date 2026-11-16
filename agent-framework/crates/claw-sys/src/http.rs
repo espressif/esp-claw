@@ -234,7 +234,7 @@ mod espidf_driver {
     const ESP_ERR_HTTP_EAGAIN: c_int = 0x7007;
     const ERRNO_NONE: c_int = 0;
     const ERRNO_EAGAIN: c_int = 11;
-    const ERRNO_EINPROGRESS: c_int = 115;
+    const ERRNO_EINPROGRESS: c_int = 119;
     const ESP_LOG_ERROR: c_int = 1;
 
     /// Give FreeRTOS's idle and system tasks a real scheduling window after a
@@ -354,7 +354,7 @@ mod espidf_driver {
         fn esp_http_client_set_timeout_ms(client: *mut c_void, timeout_ms: c_int) -> c_int;
         fn esp_http_client_delete_header(client: *mut c_void, key: *const c_char) -> c_int;
         fn esp_http_client_reset_redirect_counter(client: *mut c_void) -> c_int;
-        fn esp_http_client_perform(client: *mut c_void) -> c_int;
+        fn claw_rs_http_perform_step(client: *mut c_void) -> c_int;
         fn esp_http_client_get_errno(client: *mut c_void) -> c_int;
         fn esp_http_client_get_status_code(client: *mut c_void) -> c_int;
         fn esp_http_client_close(client: *mut c_void) -> c_int;
@@ -792,7 +792,7 @@ mod espidf_driver {
             // take the errno produced by this step so failures cannot leak
             // across steps or reconnected sockets.
             let _ = unsafe { esp_http_client_get_errno(self.raw) };
-            let err = unsafe { esp_http_client_perform(self.raw) };
+            let err = unsafe { claw_rs_http_perform_step(self.raw) };
             let transport_errno = unsafe { esp_http_client_get_errno(self.raw) };
             // IDF 6.1 retains the POST offset after a successful short write,
             // but returns WRITE_DATA rather than EAGAIN when TCP accepted only
