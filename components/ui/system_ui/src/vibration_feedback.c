@@ -16,6 +16,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/timers.h"
+#include <stdatomic.h>
 
 #define TAG "ui_vibration"
 #define SYSTEM_UI_VIBRATION_DEVICE_NAME "vibration_motor"
@@ -23,11 +24,20 @@
 #define APP_CLAW_VIBRATION_MIN_INTERVAL_MS 80
 #define APP_CLAW_VIBRATION_ACTIVE_PERCENT 100
 
-static TimerHandle_t s_vibration_timer;
-static TickType_t s_last_pulse_tick;
-static bool s_vibration_ready;
-static bool s_vibration_device_acquired;
-static uint32_t s_vibration_active_duty;
+typedef struct {
+    TimerHandle_t timer;
+    TickType_t last_pulse_tick;
+    bool ready;
+    bool device_acquired;
+    uint32_t active_duty;
+    // Immutable while initialized; no board lookup in timer context.
+    ledc_mode_t speed_mode;
+    ledc_channel_t channel;
+    atomic_int stop_error;
+} system_ui_vibration_state_t;
+
+// The UI's vibration instance owns its device reference and one-shot timer.
+static system_ui_vibration_state_t s_vibration;
 
 static TickType_t system_ui_vibration_ms_to_ticks(uint32_t ms)
 {
@@ -38,19 +48,13 @@ static TickType_t system_ui_vibration_ms_to_ticks(uint32_t ms)
 
 static esp_err_t system_ui_vibration_set_enabled(bool enabled)
 {
-    periph_ledc_handle_t *ledc_handle = NULL;
-
-    ESP_RETURN_ON_FALSE(s_vibration_ready, ESP_ERR_INVALID_STATE, TAG, "vibration LEDC is not ready");
-    ESP_RETURN_ON_ERROR(esp_board_manager_get_device_handle(SYSTEM_UI_VIBRATION_DEVICE_NAME, (void **)&ledc_handle),
-                        TAG, "get vibration motor LEDC handle failed");
-    ESP_RETURN_ON_FALSE(ledc_handle != NULL, ESP_ERR_INVALID_STATE, TAG, "vibration LEDC handle is NULL");
+    if (!s_vibration.ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
 
     // Match the ESP-IDF LEDC flow: set duty first, then update duty to apply it.
-    ESP_RETURN_ON_ERROR(ledc_set_duty(ledc_handle->speed_mode, ledc_handle->channel, enabled ? s_vibration_active_duty : 0),
-                        TAG, "set vibration motor duty failed");
-    ESP_RETURN_ON_ERROR(ledc_update_duty(ledc_handle->speed_mode, ledc_handle->channel),
-                        TAG, "update vibration motor duty failed");
-    return ESP_OK;
+    esp_err_t err = ledc_set_duty(s_vibration.speed_mode, s_vibration.channel, enabled ? s_vibration.active_duty : 0);
+    return err == ESP_OK ? ledc_update_duty(s_vibration.speed_mode, s_vibration.channel) : err;
 }
 
 static void system_ui_vibration_timer_cb(TimerHandle_t timer)
@@ -59,7 +63,9 @@ static void system_ui_vibration_timer_cb(TimerHandle_t timer)
 
     esp_err_t err = system_ui_vibration_set_enabled(false);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "stop vibration motor failed: %s", esp_err_to_name(err));
+        // Formatting and console forwarding can overflow the 2 KiB timer stack.
+        // Report failures from the next ordinary UI callback instead.
+        atomic_store(&s_vibration.stop_error, err);
     }
 }
 
@@ -77,7 +83,7 @@ esp_err_t system_ui_vibration_init(void)
     periph_ledc_config_t *periph_config = NULL;
     periph_ledc_handle_t *ledc_handle = NULL;
 
-    if (s_vibration_timer != NULL) {
+    if (s_vibration.timer != NULL) {
         return ESP_OK;
     }
     if (!esp_board_manager_check_name(SYSTEM_UI_VIBRATION_DEVICE_NAME)) {
@@ -87,7 +93,7 @@ esp_err_t system_ui_vibration_init(void)
 
     ESP_GOTO_ON_ERROR(esp_board_manager_init_device_by_name(SYSTEM_UI_VIBRATION_DEVICE_NAME),
                       fail, TAG, "init vibration motor LEDC device failed");
-    s_vibration_device_acquired = true;
+    s_vibration.device_acquired = true;
     ESP_GOTO_ON_ERROR(esp_board_manager_get_device_handle(SYSTEM_UI_VIBRATION_DEVICE_NAME, (void **)&ledc_handle),
                       fail, TAG, "get vibration motor LEDC handle failed");
     ESP_GOTO_ON_ERROR(esp_board_manager_get_device_config(SYSTEM_UI_VIBRATION_DEVICE_NAME, (void **)&device_config),
@@ -99,57 +105,60 @@ esp_err_t system_ui_vibration_init(void)
     ESP_GOTO_ON_FALSE(ledc_handle != NULL && periph_config != NULL && periph_config->duty_resolution < 31,
                       ESP_ERR_INVALID_ARG, fail, TAG, "invalid vibration motor LEDC peripheral config");
 
-    s_vibration_active_duty = (APP_CLAW_VIBRATION_ACTIVE_PERCENT * ((1U << (uint32_t)periph_config->duty_resolution) - 1U)) / 100U;
-    s_vibration_ready = true;
+    s_vibration.active_duty = (APP_CLAW_VIBRATION_ACTIVE_PERCENT * ((1U << (uint32_t)periph_config->duty_resolution) - 1U)) / 100U;
+    s_vibration.speed_mode = ledc_handle->speed_mode;
+    s_vibration.channel = ledc_handle->channel;
+    atomic_store(&s_vibration.stop_error, ESP_OK);
+    s_vibration.ready = true;
     ESP_GOTO_ON_ERROR(system_ui_vibration_set_enabled(false), fail, TAG, "disable vibration motor failed");
 
-    s_vibration_timer = xTimerCreate("ui_vibration", system_ui_vibration_ms_to_ticks(APP_CLAW_VIBRATION_PULSE_MS), pdFALSE, NULL, system_ui_vibration_timer_cb);
-    if (s_vibration_timer == NULL) {
+    s_vibration.timer = xTimerCreate("ui_vibration", system_ui_vibration_ms_to_ticks(APP_CLAW_VIBRATION_PULSE_MS), pdFALSE, NULL, system_ui_vibration_timer_cb);
+    if (s_vibration.timer == NULL) {
         ESP_LOGE(TAG, "create vibration timer failed");
         ret = ESP_ERR_NO_MEM;
         goto fail;
     }
-    s_last_pulse_tick = 0;
+    s_vibration.last_pulse_tick = 0;
     ESP_LOGI(TAG, "vibration motor enabled: %s", SYSTEM_UI_VIBRATION_DEVICE_NAME);
     return ESP_OK;
 
 fail:
-    s_vibration_ready = false;
-    s_vibration_active_duty = 0;
-    if (s_vibration_device_acquired) {
+    s_vibration.ready = false;
+    s_vibration.active_duty = 0;
+    if (s_vibration.device_acquired) {
         esp_err_t deinit_err = esp_board_manager_deinit_device_by_name(SYSTEM_UI_VIBRATION_DEVICE_NAME);
         if (deinit_err != ESP_OK) {
             ESP_LOGE(TAG, "release vibration motor after init failure failed: %s", esp_err_to_name(deinit_err));
         }
-        s_vibration_device_acquired = false;
+        s_vibration.device_acquired = false;
     }
     return ret;
 }
 
 void system_ui_vibration_deinit(void)
 {
-    if (s_vibration_timer != NULL) {
-        (void)xTimerStop(s_vibration_timer, portMAX_DELAY);
-        (void)xTimerDelete(s_vibration_timer, portMAX_DELAY);
-        s_vibration_timer = NULL;
+    if (s_vibration.timer != NULL) {
+        (void)xTimerStop(s_vibration.timer, portMAX_DELAY);
+        (void)xTimerDelete(s_vibration.timer, portMAX_DELAY);
+        s_vibration.timer = NULL;
     }
 
-    if (s_vibration_ready) {
+    if (s_vibration.ready) {
         esp_err_t err = system_ui_vibration_set_enabled(false);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "disable vibration motor during deinit failed: %s", esp_err_to_name(err));
         }
     }
-    if (s_vibration_device_acquired) {
+    if (s_vibration.device_acquired) {
         esp_err_t err = esp_board_manager_deinit_device_by_name(SYSTEM_UI_VIBRATION_DEVICE_NAME);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "release vibration motor failed: %s", esp_err_to_name(err));
         }
-        s_vibration_device_acquired = false;
+        s_vibration.device_acquired = false;
     }
-    s_vibration_ready = false;
-    s_vibration_active_duty = 0;
-    s_last_pulse_tick = 0;
+    s_vibration.ready = false;
+    s_vibration.active_duty = 0;
+    s_vibration.last_pulse_tick = 0;
 }
 
 void system_ui_click_feedback(void)
@@ -157,13 +166,17 @@ void system_ui_click_feedback(void)
     TickType_t now = xTaskGetTickCount();
     TickType_t min_interval = system_ui_vibration_ms_to_ticks(APP_CLAW_VIBRATION_MIN_INTERVAL_MS);
 
-    if (s_vibration_timer == NULL) {
+    if (s_vibration.timer == NULL) {
         return;
     }
-    if (s_last_pulse_tick != 0 && now - s_last_pulse_tick < min_interval) {
+    esp_err_t stop_err = atomic_exchange(&s_vibration.stop_error, ESP_OK);
+    if (stop_err != ESP_OK) {
+        ESP_LOGE(TAG, "stop vibration motor failed: %s", esp_err_to_name(stop_err));
+    }
+    if (s_vibration.last_pulse_tick != 0 && now - s_vibration.last_pulse_tick < min_interval) {
         return;
     }
-    s_last_pulse_tick = now;
+    s_vibration.last_pulse_tick = now;
 
     // Keep the motor active only until the one-shot timer switches it off.
     esp_err_t err = system_ui_vibration_set_enabled(true);
@@ -171,8 +184,8 @@ void system_ui_click_feedback(void)
         ESP_LOGE(TAG, "start vibration motor failed: %s", esp_err_to_name(err));
         return;
     }
-    (void)xTimerStop(s_vibration_timer, 0);
-    if (xTimerChangePeriod(s_vibration_timer, system_ui_vibration_ms_to_ticks(APP_CLAW_VIBRATION_PULSE_MS), 0) != pdPASS) {
+    (void)xTimerStop(s_vibration.timer, 0);
+    if (xTimerChangePeriod(s_vibration.timer, system_ui_vibration_ms_to_ticks(APP_CLAW_VIBRATION_PULSE_MS), 0) != pdPASS) {
         ESP_LOGE(TAG, "start vibration timer failed");
         (void)system_ui_vibration_set_enabled(false);
     }

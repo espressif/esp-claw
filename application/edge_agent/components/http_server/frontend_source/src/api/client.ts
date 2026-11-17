@@ -515,3 +515,7 @@ export function sendWebimMessage(session: string, messageId: string, text: strin
     signal: AbortSignal.timeout(15000),
   }, 'Could not send message');
 }
+
+export function cancelWebimTurn(session: string) {
+  return request<{ ok: boolean }>(`/api/webim/sessions/${encodeURIComponent(session)}/cancel`, { method: 'POST', signal: AbortSignal.timeout(10000) }, 'Could not stop generation');
+}

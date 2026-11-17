@@ -79,6 +79,7 @@ fn session_events_close_each_content_stream_explicitly() {
             SessionEvent::Turn(TurnEvent::Iteration(IterationEvent::Output(
                 StreamPart::End,
             ))),
+            SessionEvent::Turn(TurnEvent::Iteration(IterationEvent::ToolStarted(started))),
             SessionEvent::Turn(TurnEvent::Iteration(IterationEvent::ToolResult(
                 StreamPart::Delta((call, _)),
             ))),
@@ -102,7 +103,7 @@ fn session_events_close_each_content_stream_explicitly() {
                 StreamPart::End,
             ))),
             SessionEvent::Turn(TurnEvent::Iteration(IterationEvent::Ended)),
-        ] if reasoning == "thinking"
+        ] if reasoning == "thinking" && started == call
             && call == &ToolCall {
                 id: "call_matrix_1".to_string(),
                 name: "matrix_echo".to_string(),

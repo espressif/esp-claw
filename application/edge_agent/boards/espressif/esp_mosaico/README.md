@@ -131,6 +131,41 @@ runtime starts successfully, without waiting for an LLM response or Wi-Fi login.
 Failures before that point are not automatically marked healthy. Paused runtime
 migration likewise requires diagnosis before acceptance.
 
+### Hang diagnostics without restarting
+
+Board-owned, fixed line-buffered Iris streams keep background logs alive after
+`app_main` returns. A global `ESP_LOG` bridge covers pre-existing tasks; new tasks
+inherit the persistent streams. Agent markers include Session/turn ids and tool
+names, without arguments or result bodies. Unbuffered formatting is avoided to
+keep newlib's temporary formatting buffers off small event-task stacks.
+
+Board RPC service `0x434c` exposes task names/states/priorities/stack watermarks
+(method 2), asynchronous all-task backtrace capture/status/release (method 3),
+and generation-checked snapshot chunks (method 4). It does not acquire Lua,
+Agent, HTTP or LVGL locks. Capture briefly pauses scheduling through the SDK
+unwinder; it does not restart the device. The 64 KiB internal-RAM buffer and
+8 KiB worker stack are allocated only on request. The collector releases the
+buffer after saving the snapshot. Truncation is reported explicitly; ROM or
+vendor code without frame pointers may end a trace before its full caller chain.
+
+```sh
+python3 boards/espressif/esp_mosaico/tools/collect_diagnostics.py \
+  --device-id DEVICE_ID --elf /path/to/matching/edge_agent.elf \
+  --output /path/to/capture
+```
+
+Export ESP-IDF for `riscv32-esp-elf-addr2line`, or pass `--addr2line`. The collector
+verifies the live firmware SHA against the ELF, saves task state, raw PC/SP pairs
+and source symbols, and checks that Boot ID stayed unchanged. Capture continuous
+logs separately with `mosaico.py iris logs`.
+
+Rust caller chains require a diagnostic archive built with
+`RUSTFLAGS='--cfg espidf_time64 -C force-frame-pointers=yes'` and
+`cargo +esp build --release -p claw-cabi --features prod_logging --target riscv32imafc-esp-espidf -Z build-std=std,panic_abort -Z build-std-features=optimize_for_size`.
+Compress it as `<diagnostic-prebuilt>/esp32s31/libclaw_cabi.a.zst` and configure
+IDF with `-D CLAW_RUST_PREBUILT_DIR=<diagnostic-prebuilt>`. Preserve matching
+ELF/BIN/MAP files; normal prebuilt archives may omit Rust frame pointers.
+
 ### Explicit ESP-Claw configuration reset
 
 If existing legacy settings cannot be migrated, keep them until the operator

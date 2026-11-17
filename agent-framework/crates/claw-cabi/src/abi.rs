@@ -68,6 +68,10 @@ pub const CLAW_AGENT_EVENT_KIND_CLOSED: c_int = 12;
 #[cfg(feature = "cache_profile")]
 pub const CLAW_AGENT_EVENT_KIND_USAGE: c_int = 13;
 
+pub const CLAW_AGENT_EVENT_KIND_TOOL_STARTED: c_int = 14;
+pub const CLAW_AGENT_EVENT_KIND_CANCELLED: c_int = 15;
+pub const CLAW_AGENT_EVENT_KIND_INTERRUPTED: c_int = 16;
+
 pub const CLAW_AGENT_TURN_ORIGIN_USER: c_int = 0;
 pub const CLAW_AGENT_TURN_ORIGIN_TOOL_CALL: c_int = 1;
 
@@ -112,6 +116,15 @@ pub struct ClawAgentToolCallEvent {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct ClawAgentToolResultEvent {
+    pub call: ClawAgentToolCallEvent,
+    pub ok: bool,
+    pub background: bool,
+    pub summary: *mut c_char,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct ClawAgentTurnEndedEvent {
     pub turn_id: u32,
 }
@@ -138,6 +151,7 @@ pub union ClawAgentEventData {
     pub iteration: ClawAgentIterationEvent,
     pub text_delta: ClawAgentTextDeltaEvent,
     pub tool_call: ClawAgentToolCallEvent,
+    pub tool_result: ClawAgentToolResultEvent,
     pub turn_ended: ClawAgentTurnEndedEvent,
     pub error: ClawAgentErrorEvent,
     pub usage: ClawAgentUsageEvent,

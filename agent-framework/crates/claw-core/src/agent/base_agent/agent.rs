@@ -697,6 +697,11 @@ where
                                 .record_inflight_toolcalls(calls);
                             futures_lite::future::yield_now().await;
                         }
+                        IterationLoopEvent::Iteration(IterationEvent::ToolStarted(call)) => {
+                            yield Ok(BaseAgentEvent::Iteration(StreamPart::Delta(
+                                AgentIterationEvent::ToolStarted(call),
+                            )));
+                        }
                         IterationLoopEvent::Iteration(IterationEvent::ToolResult(part)) => {
                             match part {
                                 StreamPart::Delta((call, output)) => {

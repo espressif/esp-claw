@@ -77,6 +77,7 @@ pub(crate) enum AgentIterationEvent {
     Output(StreamPart<String>),
     #[cfg(feature = "cache_profile")]
     Usage(ProviderUsage),
+    ToolStarted(ToolCall),
     ToolResult(StreamPart<(ToolCall, ToolOutput)>),
 }
 

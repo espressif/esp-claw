@@ -29,6 +29,7 @@ typedef esp_err_t (*agent_host_event_cb_t)(const agent_host_event_t *event, void
 typedef struct {
     agent_host_event_cb_t on_event;
     void *user_ctx;
+    bool emit_output_deltas;   // Also observe fragments; OUTPUT_END still owns aggregation.
     size_t max_sessions;       // Tracked ownership records, default 128, maximum 512.
     size_t max_streams;        // Default 32, at most max_sessions.
     size_t max_pending_inputs; // Per stream, default 32, maximum 128.

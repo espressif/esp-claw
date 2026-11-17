@@ -23,6 +23,7 @@ Currently supported:
 See <LinkToSource relativePath="application/edge_agent/boards/" />.
 
 ESP-Mosaico (ESP32-S31, hardware v1.1 / v1.2) has a board definition; see <LinkToSource relativePath="application/edge_agent/boards/espressif/esp_mosaico/README.md" />. It always retains Vibe Mode, with a 6MB application slot, 3MB SYSTEM and 5056KiB DATA; camera support is disabled. Iris, maintenance tools and the product bootloader load only for this board. Initial installation seeds DATA; routine updates preserve it.
+Board diagnostics can collect cross-task logs and task backtraces over USB without restarting a hung application; see the board README for the matching diagnostic ELF and collector.
 
 Mosaico uses ESP-IDF 6.2 commit `0dbf385b4a1ca51336b1961d9ce440f75cc0cb9f`, matching Vibe Mode and including the fix that clears retained PSRAM ECC configuration across firmware software resets. SDK selection for other boards is unchanged.
 

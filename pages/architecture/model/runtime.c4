@@ -31,8 +31,8 @@ model {
       metadata { source 'application/edge_agent/main/main.c' }
     }
     http = component 'HTTP config / Web IM' {
-      description 'HTTP 会话 API 直达 IM Catalog；Catalog change 与 web 后端 outbound 回调触发 sessions.changed，浏览器再取历史。'
-      metadata { source 'application/edge_agent/components/http_server/http_server_webim_sessions.c; application/edge_agent/components/http_server/http_server_webim_api.c' }
+      description 'HTTP 会话 API 直达 IM Catalog；订阅当前会话的临时 Agent 事件，经 16 槽有界队列每 50 ms 合并推送，过程不写盘；保留 sessions.changed 与历史同步。'
+      metadata { source 'application/edge_agent/components/http_server/http_server_webim_sessions.c; application/edge_agent/components/http_server/http_server_webim_api.c; application/edge_agent/components/http_server/http_server_webim_stream.c' }
     }
     config = component 'app_config' {
       description '业务配置 schema、读取与保存；借助通用 settings 存储'
@@ -43,7 +43,7 @@ model {
       metadata { source 'application/edge_agent/boards/; components/app_shell/app_claw/app_claw_hw_bridge.c' }
     }
     mosaico = component 'Mosaico Vibe integration' {
-      description '仅 esp_mosaico：独立 USB Iris、保留维护固件、启动成功后健康确认；其他板使用空生命周期钩子'
+      description '仅 esp_mosaico：独立 USB Iris、保留维护固件、启动后健康确认；跨任务日志流与按需全任务栈快照独立于 Agent / HTTP / LVGL；其他板使用空生命周期钩子'
       metadata { source 'application/edge_agent/boards/espressif/esp_mosaico/components/mosaico_integration/; application/edge_agent/main/board_lifecycle.h' }
     }
     rust = group 'agent-framework/' {
@@ -89,7 +89,7 @@ model {
   platforms -[event_flow]-> esp.lua_modules.im.gateway '平台消息回调'
   esp.lua_modules.im.gateway -[calls]-> platforms '后端接受发送；不等同远端送达'
   browser -[calls]-> esp.http 'HTTP 配置与 Web IM 请求'
-  esp.http -[event_flow]-> browser 'WebSocket sessions.changed 通知；正文另取历史'
+  esp.http -[event_flow]-> browser 'WebSocket 文字增量 / 工具进度；结束与重连同步历史'
   mcp_client -[calls]-> esp.lua_modules.mcp_server.service 'MCP HTTP 请求'
   esp.main -[calls]-> esp.app_shell.app_claw.lifecycle '启动应用'
   esp.main -[calls]-> esp.http '启动配置入口'
@@ -149,7 +149,7 @@ model {
   esp.app_shell.app_claw.im_bridge -[event_flow]-> esp.lua_modules.router.service '发布事件与可信上下文'
   esp.runtime.agent_host -[calls]-> esp.rust.cabi 'Session 操作；input begin / poll / cancel 与流轮询'
   esp.rust.cabi -[event_flow]-> esp.runtime.agent_host '接纳回执；确认后由 host 消费 Session 事件'
-  esp.runtime.agent_host -[event_flow]-> esp.app_shell.app_claw.agent_bridge 'OUTPUT_END 交付聚合文本；保留原 turn 回复路由'
+  esp.runtime.agent_host -[event_flow]-> esp.app_shell.app_claw.agent_bridge '文字增量、工具开始 / 结果、停止状态；OUTPUT_END 聚合文本与原回复路由'
   esp.app_shell.app_claw.agent_bridge -[calls]-> esp.lua_modules.im.sessions '更新待响应请求及会话状态'
   esp.app_shell.app_claw.agent_bridge -[event_flow]-> esp.lua_modules.router.service '转换输出段、工具阶段及生命周期事件；构造 payload JSON'
   esp.app_shell.app_claw.agent_bridge -[calls]-> esp.lua_modules.im.catalog '非 OUTPUT_END 事件：通知状态变化'
@@ -159,6 +159,7 @@ model {
   esp.app_shell.app_claw.automation_bridge -[event_flow]-> esp.lua_modules.router.service '发布调度事件'
   esp.lua_modules.system.time_sync -[event_flow]-> esp.app_shell.app_claw.automation_bridge 'on_sync_success 回调'
   esp.app_shell.app_claw.automation_bridge -[calls]-> esp.lua_modules.scheduler.service '校准时钟；接收可信调度事件终态'
+  esp.app_shell.app_claw.agent_bridge -[event_flow]-> esp.http '借用回调：非阻塞复制临时 Agent 事件，溢出通知重同步'
   esp.http -[calls]-> esp.lua_modules.im.catalog '目录、会话提交及历史 API'
   esp.lua_modules.im.catalog -[calls]-> esp.runtime.agent_host '打开所选 Session'
   esp.lua_modules.im.catalog -[event_flow]-> esp.app_shell.app_claw.im_bridge 'publish_input：与平台 IM 共用入口'

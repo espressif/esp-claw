@@ -201,12 +201,17 @@ impl ChatDriver {
                 let saw_output = std::mem::take(&mut self.saw_output);
                 RenderOutcome::TurnEnded { user, saw_output }
             }
+            SessionEvent::Turn(TurnEvent::Cancelled | TurnEvent::Interrupted) => {
+                RenderOutcome::Continue
+            }
             SessionEvent::Closed(_) => {
                 self.content.finish(editor)?;
                 RenderOutcome::Closed
             }
             SessionEvent::Turn(TurnEvent::Iteration(
-                IterationEvent::Started { .. } | IterationEvent::Ended,
+                IterationEvent::Started { .. }
+                | IterationEvent::ToolStarted(_)
+                | IterationEvent::Ended,
             )) => RenderOutcome::Continue,
         };
         Ok(outcome)

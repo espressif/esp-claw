@@ -28,7 +28,7 @@ model {
         metadata { source 'components/runtime/claw_lua_runtime/' }
       }
       agent_host = native_service 'agent_host' {
-        description '拥有 Session 流与回复关联；每次 OUTPUT_END 交付此前聚合的文本，一个 turn 可多次输出。每个 Session 至多一个待接纳回执，由现有 worker 轮询；回调后重查回执，控制及完成回调在锁外执行，关闭前保留在途回执。'
+        description '拥有 Session 流与回复关联；同时交付 OUTPUT_DELTA 与 OUTPUT_END 聚合文本，一个 turn 可多次输出。每个 Session 至多一个待接纳回执，由现有 worker 轮询；回调后重查回执，控制及完成回调在锁外执行，关闭前保留在途回执。'
         metadata { source 'components/runtime/agent_host/src/agent_host.c; components/runtime/agent_host/include/agent_host.h' }
       }
       app_registry = native_service 'app_registry' {

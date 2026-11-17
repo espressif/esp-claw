@@ -53,6 +53,7 @@ pub(crate) enum IterationEvent {
     /// BaseAgent records these calls before polling the iteration again and
     /// allowing tool execution to begin.
     BeforeToolCalls(Vec<ToolCall>),
+    ToolStarted(ToolCall),
     ToolResult(StreamPart<(ToolCall, ToolOutput)>),
 }
 

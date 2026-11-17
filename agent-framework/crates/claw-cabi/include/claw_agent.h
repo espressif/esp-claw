@@ -15,6 +15,7 @@
 extern "C" {
 #endif
 
+#define CLAW_AGENT_TOOL_RESULT_PREVIEW_BYTES 192
 #define CLAW_AGENT_CHANNEL_BYTES 16
 #define CLAW_AGENT_ROUTE_BYTES 96
 typedef struct {
@@ -97,8 +98,8 @@ typedef enum {
     CLAW_AGENT_EVENT_KIND_REASONING_END = 4,
     CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA = 5,
     CLAW_AGENT_EVENT_KIND_OUTPUT_END = 6,
-    /* One completed tool result. The payload retains the original call
-     * metadata; the C boundary currently does not expose the result body. */
+    /* One tool result. tool_result retains call metadata, success/background
+     * state and a bounded summary; accepted background work is not completed. */
     CLAW_AGENT_EVENT_KIND_TOOL_CALL = 7,
     CLAW_AGENT_EVENT_KIND_TOOL_CALLS_END = 8,
     CLAW_AGENT_EVENT_KIND_ITERATION_ENDED = 9,
@@ -107,6 +108,11 @@ typedef enum {
     CLAW_AGENT_EVENT_KIND_CLOSED = 12,
     /* Present only when claw-cabi is built with cache_profile. */
     CLAW_AGENT_EVENT_KIND_USAGE = 13,
+    /* Authorized dispatch, before the tool handler is polled. */
+    CLAW_AGENT_EVENT_KIND_TOOL_STARTED = 14,
+    /* Execution stopped; TURN_ENDED follows. Neither has a payload. */
+    CLAW_AGENT_EVENT_KIND_CANCELLED = 15,
+    CLAW_AGENT_EVENT_KIND_INTERRUPTED = 16,
 } claw_agent_event_kind_t;
 
 typedef enum {
@@ -134,6 +140,14 @@ typedef struct {
     char *name;
     char *arguments_json;
 } claw_agent_tool_call_event_t;
+
+typedef struct {
+    /* Same prefix as tool_call for existing consumers of TOOL_CALL. */
+    claw_agent_tool_call_event_t call;
+    bool ok;
+    bool background; /* Accepted for background execution, not completed yet. */
+    const char *summary; /* UTF-8 result preview, at most 192 bytes; owned by event. */
+} claw_agent_tool_result_event_t;
 
 typedef struct {
     uint32_t request_id;
@@ -176,7 +190,9 @@ typedef union {
     claw_agent_iteration_event_t iteration;
     /* Used by REASONING_DELTA and OUTPUT_DELTA. */
     claw_agent_text_delta_event_t text_delta;
+    /* TOOL_STARTED uses tool_call; TOOL_CALL uses tool_result. */
     claw_agent_tool_call_event_t tool_call;
+    claw_agent_tool_result_event_t tool_result;
     claw_agent_turn_ended_event_t turn_ended;
     claw_agent_error_event_t error;
     /* Used by USAGE. */

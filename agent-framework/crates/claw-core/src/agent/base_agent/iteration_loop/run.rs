@@ -58,6 +58,7 @@ struct ToolPhase<'a> {
     pending: VecDeque<PendingApproval<'a>>,
     active_permission: Option<PendingApproval<'a>>,
     ready_results: VecDeque<(ToolCall, ToolOutput)>,
+    started: VecDeque<ToolCall>,
     remaining_results: usize,
     results_ended: bool,
 }
@@ -315,6 +316,7 @@ impl<'a> ToolPhase<'a> {
                 }),
             }
         }
+        let started = allowed.iter().map(ScheduledCall::tool_call).collect();
         let (joined, detached) = dispatch_scheduled_calls(tools, allowed);
 
         Ok(Self {
@@ -324,6 +326,7 @@ impl<'a> ToolPhase<'a> {
             pending,
             active_permission: None,
             ready_results,
+            started,
             remaining_results,
             results_ended: false,
         })
@@ -334,6 +337,11 @@ impl<'a> ToolPhase<'a> {
         control: &super::super::stream::RunControl,
     ) -> Result<Option<IterationLoopEvent>, IterationLoopError> {
         loop {
+            if let Some(call) = self.started.pop_front() {
+                return Ok(Some(IterationLoopEvent::Iteration(
+                    IterationEvent::ToolStarted(call),
+                )));
+            }
             if let Some(detached) = self.detached.pop_front() {
                 return Ok(Some(IterationLoopEvent::Detached(detached)));
             }
@@ -427,6 +435,7 @@ impl<'a> ToolPhase<'a> {
                         .ok_or(IterationLoopError::IncompleteToolBatch)?;
                     match decision {
                         ToolPermission::Allow => {
+                            self.started.push_back(waiting.call.tool_call());
                             let (joined, detached) =
                                 dispatch_scheduled_calls(self.tools, vec![waiting.call]);
                             self.merge_joined(joined);
@@ -657,7 +666,20 @@ mod tests {
             ToolPhase::new(tool_calls, &tools, &permission, None).expect("phase prepares");
 
         let events = block_on(async {
-            let mut events = Vec::new();
+            let started = phase
+                .next(&control)
+                .await
+                .expect("start event")
+                .expect("tool dispatched");
+            assert!(
+                matches!(&started, IterationLoopEvent::Iteration(IterationEvent::ToolStarted(call)) if call.id == "call-allow")
+            );
+            assert_eq!(
+                executions.load(Ordering::SeqCst),
+                0,
+                "start precedes polling the handler"
+            );
+            let mut events = vec![started];
             while let Some(event) = phase.next(&control).await.expect("tool phase advances") {
                 events.push(event);
             }
@@ -665,7 +687,7 @@ mod tests {
         });
 
         assert!(matches!(
-            events.first(),
+            events.get(1),
             Some(IterationLoopEvent::ApprovalRequired { tool_call_id, .. })
                 if *tool_call_id == ToolCallId::new(0)
         ));

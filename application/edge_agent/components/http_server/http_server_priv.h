@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdatomic.h>
 
 #include "cJSON.h"
 #include "esp_http_server.h"
@@ -21,6 +22,8 @@
 #define HTTP_SERVER_UPLOAD_MAX_SIZE   (64 * 1024 * 1024)
 
 #define HTTP_WEBIM_RECEIPTS 16
+#define HTTP_WEBIM_WS_CLIENTS 8
+struct http_webim_stream_t;
 typedef struct {
     char message_id[65];
     char session[33];
@@ -31,7 +34,13 @@ typedef struct {
 typedef struct {
     SemaphoreHandle_t webim_lock;
     httpd_handle_t webim_server;
-    struct { int fd; uint32_t generation; } webim_clients[8];
+    struct {
+        int fd;
+        uint32_t generation, session_id;
+        char session[33];
+    } webim_clients[HTTP_WEBIM_WS_CLIENTS];
+    struct http_webim_stream_t *webim_stream;
+    atomic_bool webim_stream_gap;
     uint32_t webim_generation;
     size_t webim_work_count;
     http_webim_receipt_t webim_receipts[HTTP_WEBIM_RECEIPTS];
@@ -83,3 +92,7 @@ void http_server_webim_stop(void);
 
 // Borrowed descriptor must have static lifetime. Protects service handles during shutdown.
 esp_err_t http_server_register_runtime_route(httpd_handle_t server, const httpd_uri_t *route);
+
+esp_err_t http_server_webim_stream_start(void);
+esp_err_t http_server_webim_stream_bind(void);
+void http_server_webim_stream_delete(void);

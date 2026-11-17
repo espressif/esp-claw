@@ -147,6 +147,7 @@ esp_err_t http_server_stop(void)
     esp_err_t err = httpd_stop(s_ctx.server);
     if (err == ESP_OK) {
         s_ctx.server = NULL;
+        http_server_webim_stream_delete();
     }
     return err;
 }

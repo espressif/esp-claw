@@ -313,7 +313,7 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
         break;
     case CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA:
         append_output(h, s, event->data.text_delta.text);
-        publish = false;
+        publish = h->config.emit_output_deltas && !s->discarded && !s->suppressed;
         break;
     case CLAW_AGENT_EVENT_KIND_OUTPUT_END:
         if (s->discarded) {

@@ -915,9 +915,17 @@ where
                         (message, true, false)
                     }
                     AgentOutcome::Interrupted => {
+                        if is_root {
+                            self.emit_turn(TurnEvent::Interrupted);
+                        }
                         ("subagent was interrupted".to_owned(), false, false)
                     }
-                    AgentOutcome::Cancelled => ("subagent was cancelled".to_owned(), false, true),
+                    AgentOutcome::Cancelled => {
+                        if is_root {
+                            self.emit_turn(TurnEvent::Cancelled);
+                        }
+                        ("subagent was cancelled".to_owned(), false, true)
+                    }
                 };
                 if cancelled {
                     self.orchestration.observe(agent, AgentNotice::Cancelled);
@@ -951,6 +959,9 @@ where
             StreamPart::Delta(AgentIterationEvent::Output(part)) => IterationEvent::Output(part),
             #[cfg(feature = "cache_profile")]
             StreamPart::Delta(AgentIterationEvent::Usage(usage)) => IterationEvent::Usage { usage },
+            StreamPart::Delta(AgentIterationEvent::ToolStarted(call)) => {
+                IterationEvent::ToolStarted(call)
+            }
             StreamPart::Delta(AgentIterationEvent::ToolResult(part)) => {
                 IterationEvent::ToolResult(part)
             }

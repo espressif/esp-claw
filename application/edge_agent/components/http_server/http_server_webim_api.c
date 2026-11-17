@@ -7,6 +7,7 @@
 #include "app_im_session.h"
 #include "http_server_priv.h"
 #include "app_claw.h"
+#include "app_agent_service.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -81,6 +82,7 @@ void http_server_webim_ws_fd_remove(int fd)
 void http_server_webim_stop(void)
 {
     if (app_claw_acquire()) {
+        app_agent_service_set_stream_callback(NULL, NULL);
         claw_im_catalog_set_change_callback(app_im_catalog_get(), NULL, NULL);
         app_claw_release();
     }
@@ -97,6 +99,7 @@ esp_err_t http_server_webim_bind_im(void)
     if (!app_claw_acquire()) return ESP_ERR_INVALID_STATE;
     claw_im_catalog_set_change_callback(app_im_catalog_get(), catalog_changed, NULL);
     esp_err_t err = claw_im_local_register_cb(app_im_local_get(), outbound, NULL);
+    if (err == ESP_OK) err = http_server_webim_stream_bind();
     app_claw_release();
     return err;
 }
@@ -128,25 +131,37 @@ static esp_err_t ws_handler(httpd_req_t *req)
     const char *type = cJSON_GetStringValue(cJSON_GetObjectItem(json, "type"));
     const char *scope = cJSON_GetStringValue(cJSON_GetObjectItem(json, "scope"));
     bool subscribe = type && scope && strcmp(type, "subscribe") == 0 && strcmp(scope, "webim") == 0;
+    claw_im_session_info_t *info = NULL;
+    const char *session = cJSON_GetStringValue(cJSON_GetObjectItem(json, "session"));
+    if (subscribe && session && session[0]) {
+        info = calloc(1, sizeof(*info));
+        err = info ? claw_im_catalog_get(app_im_catalog_get(), session, info) : ESP_ERR_NO_MEM;
+        if (err != ESP_OK) subscribe = false;
+    }
     cJSON_Delete(json);
-    if (!subscribe) return err;
+    if (!subscribe) { free(info); return err; }
     http_server_ctx_t *ctx = http_server_ctx();
     bool registered = false;
     xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);
     int available = -1;
     for (size_t i = 0; i < WEBIM_WS_CLIENTS; i++) {
-        if (ctx->webim_clients[i].fd == fd) { registered = true; break; }
+        if (ctx->webim_clients[i].fd == fd) { available = i; break; }
         if (ctx->webim_clients[i].fd < 0 && available < 0) available = i;
     }
     if (!registered && available >= 0) {
+        if (ctx->webim_clients[available].fd != fd ||
+            ctx->webim_clients[available].session_id != (info ? info->session_id : 0))
+            ctx->webim_clients[available].generation = ++ctx->webim_generation;
         ctx->webim_clients[available].fd = fd;
-        ctx->webim_clients[available].generation = ++ctx->webim_generation;
+        ctx->webim_clients[available].session_id = info ? info->session_id : 0;
+        strlcpy(ctx->webim_clients[available].session, info ? info->id : "", sizeof(ctx->webim_clients[available].session));
         registered = true;
     }
     xSemaphoreGive(ctx->webim_lock);
-    if (!registered) { httpd_sess_trigger_close(req->handle, fd); return ESP_ERR_NO_MEM; }
-    char response[96];
-    snprintf(response, sizeof(response), "{\"type\":\"subscribed\",\"boot_id\":\"%s\"}", ctx->boot_id);
+    if (!registered) { free(info); httpd_sess_trigger_close(req->handle, fd); return ESP_ERR_NO_MEM; }
+    char response[128];
+    snprintf(response, sizeof(response), "{\"type\":\"subscribed\",\"boot_id\":\"%s\",\"session\":\"%s\"}", ctx->boot_id, info ? info->id : "");
+    free(info);
     packet = (httpd_ws_frame_t){.type = HTTPD_WS_TYPE_TEXT, .payload = (uint8_t *)response, .len = strlen(response)};
     return httpd_ws_send_frame(req, &packet);
 }
@@ -157,6 +172,8 @@ esp_err_t http_server_register_webim_routes(httpd_handle_t server)
     if (!ctx->webim_lock) ctx->webim_lock = xSemaphoreCreateMutex();
     if (!ctx->webim_lock) return ESP_ERR_NO_MEM;
     ctx->webim_server = server;
+    esp_err_t stream_err = http_server_webim_stream_start();
+    if (stream_err != ESP_OK) return stream_err;
     for (size_t i = 0; i < WEBIM_WS_CLIENTS; i++) ctx->webim_clients[i].fd = -1;
     static const httpd_uri_t routes[] = {
         {.uri = "/api/webim/status", .method = HTTP_GET, .handler = status_handler},

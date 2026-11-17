@@ -4,15 +4,16 @@
 views {
   dynamic view web_im {
     variant sequence
-    title '主流程 · Web IM 提交与读历史'
-    description 'HTTP 经 IM Catalog 发布 Router 消息，再接纳到 Agent。通知来自 Catalog change 或 web 后端 outbound，浏览器随后读取历史；出站 Router 结果独立于历史保存。两条通知路径在细节图展开。'
+    title '主流程 · Web IM 流式聊天'
+    description '订阅当前会话后经 Catalog 和 Router 提交 Agent。文字与工具状态通过有界队列推送，执行过程只在浏览器内存中保留；结束、重连和溢出后同步持久化历史。'
     order 7
 
-    browser -> esp.http '提交文本'
+    browser -> esp.http '订阅当前会话；提交文本'
     esp.http -> esp.lua_modules.router.service '经 Catalog / 应用入口发布'
     esp.lua_modules.router.service -> esp.runtime.agent_host 'agent_input：接纳输入'
-    esp.runtime.agent_host -> esp.http '会话变化通知（折叠两条路径）'
-    esp.http -> browser 'sessions.changed'
+    esp.runtime.agent_host -> esp.http '经应用桥：文字增量 / 工具开始和完成'
+    esp.http -> browser '50 ms 合并推送；可折叠过程与独立答案'
+    esp.http -> browser '结束通知 / 溢出重同步'
     browser -> esp.http '读取最近历史 / 分页'
     esp.http -> esp.rust.memory '经 Catalog / C ABI 读取'
     esp.rust.memory -> esp.http '历史记录'
@@ -30,7 +31,7 @@ views {
   dynamic view web_im_details {
     variant sequence
     title '细节 · Web IM 的目录与通知'
-    description 'Catalog 通知路径：提交更新目录，非 OUTPUT_END 事件也触发 change callback。OUTPUT_END 先发布 Router 事件；点击应用回调展开 web 后端通知，点击 Catalog 查看同步写盘。'
+    description '临时文字与工具状态经应用桥直接进入 HTTP 有界队列，不写盘。生命周期变化仍触发 Catalog 通知；OUTPUT_END 保留 Router 投递，历史由 Rust 保存。'
     order 24
 
     esp.http -> esp.lua_modules.im.catalog '定位会话并提交'
@@ -38,7 +39,10 @@ views {
     esp.lua_modules.im.catalog -> esp.app_shell.app_claw.im_bridge 'publish_input：消息 + 所选 Session'
     esp.app_shell.app_claw.im_bridge -> esp.lua_modules.router.service '关联待响应请求；发布可信消息'
     esp.lua_modules.router.service -> esp.runtime.agent_host 'agent_input：打断或响应'
-    esp.runtime.agent_host -> esp.app_shell.app_claw.agent_bridge '非 OUTPUT_END 的 Session 事件'
+    esp.runtime.agent_host -> esp.app_shell.app_claw.agent_bridge '文字增量 / 工具状态'
+    esp.app_shell.app_claw.agent_bridge -> esp.http 'try enqueue：溢出标记重同步'
+    esp.http -> browser '文字流 / 可折叠过程'
+    esp.runtime.agent_host -> esp.app_shell.app_claw.agent_bridge '生命周期变化'
     esp.app_shell.app_claw.agent_bridge -> esp.lua_modules.im.catalog 'notify：会话状态变化'
     esp.lua_modules.im.catalog -> esp.http 'change callback'
     esp.http -> browser 'sessions.changed'

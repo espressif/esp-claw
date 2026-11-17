@@ -59,6 +59,7 @@ pub claw_core::IterationEvent::Reasoning(claw_utils::stream::StreamPart<alloc::s
 pub claw_core::IterationEvent::Started
 pub claw_core::IterationEvent::Started::iteration: claw_core::IterationId
 pub claw_core::IterationEvent::ToolResult(claw_utils::stream::StreamPart<(claw_api::types::ToolCall, claw_tool::tool::ToolOutput)>)
+pub claw_core::IterationEvent::ToolStarted(claw_api::types::ToolCall)
 pub enum claw_core::IterationLoopError
 pub claw_core::IterationLoopError::ChatInit(claw_api::errors::ChatError)
 pub claw_core::IterationLoopError::ChatStream(claw_api::errors::ChatError)
@@ -124,6 +125,7 @@ pub claw_core::SessionTurnError::Agent(claw_core::BaseAgentError)
 pub claw_core::SessionTurnError::AgentCreate(claw_core::AgentCreateError)
 pub claw_core::SessionTurnError::ContextProvider(claw_core::ContextProviderError)
 pub enum claw_core::TurnEvent
+pub claw_core::TurnEvent::Cancelled
 pub claw_core::TurnEvent::EffectOutput(claw_utils::stream::StreamPart<alloc::string::String>)
 pub claw_core::TurnEvent::Ended
 pub claw_core::TurnEvent::Ended::turn: claw_core::TurnId
@@ -131,6 +133,7 @@ pub claw_core::TurnEvent::Error(claw_core::TurnEventError)
 pub claw_core::TurnEvent::InputRequested
 pub claw_core::TurnEvent::InputRequested::kind: claw_core::InputRequestKind
 pub claw_core::TurnEvent::InputRequested::request: claw_core::InputRequestId
+pub claw_core::TurnEvent::Interrupted
 pub claw_core::TurnEvent::Iteration(claw_core::IterationEvent)
 pub claw_core::TurnEvent::Started
 pub claw_core::TurnEvent::Started::origin: claw_core::TurnOrigin

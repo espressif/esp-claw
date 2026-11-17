@@ -93,6 +93,10 @@ pub enum TurnEvent {
     EffectOutput(StreamPart<String>),
     /// A recoverable problem scoped to this turn.
     Error(TurnEventError),
+    /// Execution was cancelled; the turn still emits `Ended` afterward.
+    Cancelled,
+    /// Execution was interrupted; the turn still emits `Ended` afterward.
+    Interrupted,
     /// The turn ended.
     Ended {
         /// The session-local turn this bracket closes.
@@ -104,7 +108,7 @@ pub enum TurnEvent {
 ///
 /// The three content streams are emitted in this order:
 /// `Reasoning(Delta)* -> Reasoning(End) -> Output(Delta)* -> Output(End) ->
-/// ToolResult(Delta)* -> ToolResult(End)`. Every content stream emits exactly one
+/// (ToolStarted | ToolResult(Delta))* -> ToolResult(End)`. Every content stream emits exactly one
 /// [`StreamPart::End`], including streams with no deltas.
 #[derive(Debug)]
 pub enum IterationEvent {
@@ -117,6 +121,8 @@ pub enum IterationEvent {
     Reasoning(StreamPart<String>),
     /// Assistant-visible model text. Deltas are append fragments.
     Output(StreamPart<String>),
+    /// An authorized tool dispatched for execution (before polling its handler).
+    ToolStarted(ToolCall),
     /// Completed tool executions. Each delta contains the original request and
     /// its result; `End` means no more results will be emitted this iteration.
     ToolResult(StreamPart<(ToolCall, ToolOutput)>),

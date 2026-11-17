@@ -10,11 +10,18 @@
 #include "app_event_router.h"
 #include "claw_im_session.h"
 #include "esp_timer.h"
+#include "esp_log.h"
+#include "sdkconfig.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 #define PERMISSION_MESSAGE_MAX (128 * 1024)
 typedef struct {
     agent_host_handle_t service;
     app_agent_service_config_t config;
+    SemaphoreHandle_t stream_lock;
+    agent_host_event_cb_t stream_callback;
+    void *stream_ctx;
 } app_agent_owner_t;
 static app_agent_owner_t *s_owner;
 
@@ -138,7 +145,29 @@ static esp_err_t agent_event(const agent_host_event_t *view, void *user_ctx)
         return claw_im_session_clear_input_request(app_im_session_get(), view->session_id, view->request_id);
     if (view->kind == AGENT_HOST_DELETED)
         return claw_im_session_forget(app_im_session_get(), view->session_id);
+    xSemaphoreTake(owner->stream_lock, portMAX_DELAY);
+    if (owner->stream_callback)
+        (void)owner->stream_callback(view, owner->stream_ctx);
+    xSemaphoreGive(owner->stream_lock);
     const claw_agent_event_t *raw = view->event;
+#if CONFIG_APP_CLAW_AGENT_EVENT_LOG
+    if (raw->kind == CLAW_AGENT_EVENT_KIND_TURN_STARTED || raw->kind == CLAW_AGENT_EVENT_KIND_TURN_ENDED ||
+        raw->kind == CLAW_AGENT_EVENT_KIND_ERROR || raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED ||
+        raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL) {
+        const char *name = "";
+        const char *stage = "turn";
+        if (raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED || raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL) {
+            name = raw->data.tool_call.name ? raw->data.tool_call.name : "";
+            stage = raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED ? "tool_start" : "tool_result";
+        }
+        ESP_LOGI("agent_trace", "session=%" PRIu32 " turn=%" PRIu32 " kind=%d stage=%s tool=%.64s",
+                 view->session_id, view->turn_id, (int)raw->kind, stage, name);
+    }
+#endif
+    // Streaming fragments bypass routing, persistence and catalog invalidation.
+    if (raw->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA || raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED ||
+        raw->kind == CLAW_AGENT_EVENT_KIND_CANCELLED || raw->kind == CLAW_AGENT_EVENT_KIND_INTERRUPTED)
+        return ESP_OK;
     if (raw->kind == CLAW_AGENT_EVENT_KIND_TURN_ENDED)
         (void)claw_im_session_clear_session_input(app_im_session_get(), view->session_id);
     if (raw->kind == CLAW_AGENT_EVENT_KIND_CLOSED)
@@ -219,12 +248,19 @@ esp_err_t app_agent_service_create(const app_agent_service_config_t *config)
         return ESP_ERR_NO_MEM;
     if (config)
         owner->config = *config;
-    const agent_host_config_t native = {.on_event = agent_event, .user_ctx = owner};
+    owner->stream_lock = xSemaphoreCreateMutex();
+    if (!owner->stream_lock) {
+        free(owner);
+        return ESP_ERR_NO_MEM;
+    }
+    const agent_host_config_t native = {.on_event = agent_event, .user_ctx = owner, .emit_output_deltas = true};
     esp_err_t err = agent_host_create(&native, &owner->service);
     if (err == ESP_OK)
         s_owner = owner;
-    else
+    else {
+        vSemaphoreDelete(owner->stream_lock);
         free(owner);
+    }
     return err;
 }
 esp_err_t app_agent_service_stop(uint32_t timeout_ms)
@@ -237,8 +273,20 @@ esp_err_t app_agent_service_delete(void)
         return ESP_OK;
     esp_err_t err = agent_host_delete(s_owner->service);
     if (err == ESP_OK) {
+        vSemaphoreDelete(s_owner->stream_lock);
         free(s_owner);
         s_owner = NULL;
     }
     return err;
+}
+
+esp_err_t app_agent_service_set_stream_callback(agent_host_event_cb_t callback, void *ctx)
+{
+    if (!s_owner)
+        return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(s_owner->stream_lock, portMAX_DELAY);
+    s_owner->stream_callback = callback;
+    s_owner->stream_ctx = ctx;
+    xSemaphoreGive(s_owner->stream_lock);
+    return ESP_OK;
 }

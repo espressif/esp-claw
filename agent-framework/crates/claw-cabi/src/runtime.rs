@@ -30,20 +30,21 @@ use futures_core::Stream;
 use crate::abi::{
     ClawAgentApiConfig, ClawAgentConfig, ClawAgentErrorEvent, ClawAgentEvent, ClawAgentEventData,
     ClawAgentInputRequestedEvent, ClawAgentIterationEvent, ClawAgentTextDeltaEvent,
-    ClawAgentToolCallEvent, ClawAgentTurnEndedEvent, ClawAgentTurnStartedEvent, EspErr,
-    CLAW_AGENT_API_PURPOSE_COMPACTION, CLAW_AGENT_API_PURPOSE_MEMORY,
-    CLAW_AGENT_API_PURPOSE_ROOT_AGENT, CLAW_AGENT_API_PURPOSE_SUBAGENT,
-    CLAW_AGENT_EVENT_KIND_CLOSED, CLAW_AGENT_EVENT_KIND_ERROR,
-    CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, CLAW_AGENT_EVENT_KIND_ITERATION_ENDED,
+    ClawAgentToolCallEvent, ClawAgentToolResultEvent, ClawAgentTurnEndedEvent,
+    ClawAgentTurnStartedEvent, EspErr, CLAW_AGENT_API_PURPOSE_COMPACTION,
+    CLAW_AGENT_API_PURPOSE_MEMORY, CLAW_AGENT_API_PURPOSE_ROOT_AGENT,
+    CLAW_AGENT_API_PURPOSE_SUBAGENT, CLAW_AGENT_EVENT_KIND_CANCELLED, CLAW_AGENT_EVENT_KIND_CLOSED,
+    CLAW_AGENT_EVENT_KIND_ERROR, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED,
+    CLAW_AGENT_EVENT_KIND_INTERRUPTED, CLAW_AGENT_EVENT_KIND_ITERATION_ENDED,
     CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA,
     CLAW_AGENT_EVENT_KIND_OUTPUT_END, CLAW_AGENT_EVENT_KIND_REASONING_DELTA,
     CLAW_AGENT_EVENT_KIND_REASONING_END, CLAW_AGENT_EVENT_KIND_TOOL_CALL,
-    CLAW_AGENT_EVENT_KIND_TOOL_CALLS_END, CLAW_AGENT_EVENT_KIND_TURN_ENDED,
-    CLAW_AGENT_EVENT_KIND_TURN_STARTED, CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL,
-    CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT,
-    CLAW_AGENT_TURN_ORIGIN_TOOL_CALL, CLAW_AGENT_TURN_ORIGIN_USER, ESP_ERR_INVALID_ARG,
-    ESP_ERR_INVALID_SIZE, ESP_ERR_INVALID_STATE, ESP_ERR_NOT_FINISHED, ESP_ERR_NOT_FOUND,
-    ESP_ERR_NO_MEM, ESP_ERR_TIMEOUT, ESP_FAIL, ESP_OK,
+    CLAW_AGENT_EVENT_KIND_TOOL_CALLS_END, CLAW_AGENT_EVENT_KIND_TOOL_STARTED,
+    CLAW_AGENT_EVENT_KIND_TURN_ENDED, CLAW_AGENT_EVENT_KIND_TURN_STARTED,
+    CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL,
+    CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT, CLAW_AGENT_TURN_ORIGIN_TOOL_CALL,
+    CLAW_AGENT_TURN_ORIGIN_USER, ESP_ERR_INVALID_ARG, ESP_ERR_INVALID_SIZE, ESP_ERR_INVALID_STATE,
+    ESP_ERR_NOT_FINISHED, ESP_ERR_NOT_FOUND, ESP_ERR_NO_MEM, ESP_ERR_TIMEOUT, ESP_FAIL, ESP_OK,
 };
 #[cfg(feature = "cache_profile")]
 use crate::abi::{ClawAgentUsageEvent, CLAW_AGENT_EVENT_KIND_USAGE};
@@ -77,6 +78,10 @@ struct RuntimeController {
     inputs: HashMap<u64, (SessionInputReceipt, usize)>,
     input_bytes: usize,
 }
+
+// Preview bounds and the detached-acceptance protocol emitted by claw-tool.
+const TOOL_RESULT_PREVIEW_BYTES: usize = 192;
+const DETACHED_ACCEPTED_PREFIX: &str = "[detached:accepted]\n";
 
 /// One open session connection. The stream is drained incrementally — one
 /// [`SessionEvent`] per `receive` — while commands use the cloneable control half.
@@ -923,6 +928,8 @@ fn write_turn_event(event: TurnEvent) -> Result<ClawAgentEvent, CabiError> {
             Ok(empty_event(CLAW_AGENT_EVENT_KIND_OUTPUT_END))
         }
         TurnEvent::Error(error) => debug_error_event(&error),
+        TurnEvent::Cancelled => Ok(empty_event(CLAW_AGENT_EVENT_KIND_CANCELLED)),
+        TurnEvent::Interrupted => Ok(empty_event(CLAW_AGENT_EVENT_KIND_INTERRUPTED)),
         TurnEvent::Ended { turn } => Ok(ClawAgentEvent {
             kind: CLAW_AGENT_EVENT_KIND_TURN_ENDED,
             data: ClawAgentEventData {
@@ -954,10 +961,21 @@ fn write_iteration_event(event: IterationEvent) -> Result<ClawAgentEvent, CabiEr
         IterationEvent::Output(StreamPart::End) => {
             Ok(empty_event(CLAW_AGENT_EVENT_KIND_OUTPUT_END))
         }
-        IterationEvent::ToolResult(StreamPart::Delta((call, _output))) => Ok(ClawAgentEvent {
-            kind: CLAW_AGENT_EVENT_KIND_TOOL_CALL,
+        IterationEvent::ToolStarted(call) => Ok(ClawAgentEvent {
+            kind: CLAW_AGENT_EVENT_KIND_TOOL_STARTED,
             data: ClawAgentEventData {
                 tool_call: tool_call_event(&call)?,
+            },
+        }),
+        IterationEvent::ToolResult(StreamPart::Delta((call, output))) => Ok(ClawAgentEvent {
+            kind: CLAW_AGENT_EVENT_KIND_TOOL_CALL,
+            data: ClawAgentEventData {
+                tool_result: ClawAgentToolResultEvent {
+                    call: tool_call_event(&call)?,
+                    ok: output.ok,
+                    background: output.content.starts_with(DETACHED_ACCEPTED_PREFIX),
+                    summary: tool_result_preview(&output.content)?,
+                },
             },
         }),
         IterationEvent::ToolResult(StreamPart::End) => {
@@ -988,6 +1006,20 @@ fn text_event(kind: c_int, text: &str) -> Result<ClawAgentEvent, CabiError> {
             },
         },
     })
+}
+
+fn tool_result_preview(text: &str) -> Result<*mut c_char, CabiError> {
+    // Bound before allocation, and again after escaping embedded NULs.
+    let sanitized = preview_prefix(text)?.replace('\0', "\\0");
+    cstring(preview_prefix(&sanitized)?).map(CString::into_raw)
+}
+
+fn preview_prefix(text: &str) -> Result<&str, CabiError> {
+    let mut end = text.len().min(TOOL_RESULT_PREVIEW_BYTES);
+    while !text.is_char_boundary(end) {
+        end = end.saturating_sub(1);
+    }
+    text.get(..end).ok_or(CabiError::InvalidArgument)
 }
 
 fn tool_call_event(call: &claw_agent::ToolCall) -> Result<ClawAgentToolCallEvent, CabiError> {
@@ -1039,8 +1071,11 @@ fn free_event(event: *mut ClawAgentEvent) {
         CLAW_AGENT_EVENT_KIND_REASONING_DELTA | CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA => {
             free_cstring(unsafe { event.data.text_delta.text });
         }
-        CLAW_AGENT_EVENT_KIND_TOOL_CALL => {
+        CLAW_AGENT_EVENT_KIND_TOOL_CALL | CLAW_AGENT_EVENT_KIND_TOOL_STARTED => {
             let call = unsafe { event.data.tool_call };
+            if event.kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL {
+                free_cstring(unsafe { event.data.tool_result.summary });
+            }
             free_cstring(call.id);
             free_cstring(call.name);
             free_cstring(call.arguments_json);

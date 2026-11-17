@@ -7,6 +7,12 @@ menu "App Claw Config"
             Enable the console REPL managed by app_claw. When disabled, app_claw
             does not build or start the serial CLI.
 
+    config APP_CLAW_AGENT_EVENT_LOG
+        bool "Log Agent lifecycle and tool execution markers"
+        default n
+        help
+            Emit bounded diagnostic markers without tool arguments or results.
+
     config APP_CLAW_SYSTEM_UI_ENABLE
         bool "LVGL system UI runtime"
         depends on ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT

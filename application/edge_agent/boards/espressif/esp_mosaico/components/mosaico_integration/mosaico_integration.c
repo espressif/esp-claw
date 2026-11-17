@@ -1,5 +1,6 @@
 /* Mosaico-only assembly. Iris owns application USB; the product REPL owns UART. */
 #include "board_lifecycle.h"
+#include "mosaico_diagnostics.h"
 #include "esp_iris.h"
 #include "iris_ota_support.h"
 #include "sdkconfig.h"
@@ -21,6 +22,8 @@
 #define MOSAICO_CLAW_CONFIG_NAMESPACE "app"
 #define MOSAICO_CLAW_RESET_CONFIRMATION "reset-esp-claw-config"
 #define MOSAICO_CLAW_RESTART_DELAY_MS 500
+#define MOSAICO_DIAGNOSTIC_CAPTURE_BYTES (64 * 1024)
+static mosaico_diagnostics_handle_t s_diagnostics;
 
 /* Only an explicit local maintenance request may clear application settings.
  * Keep sysmeta, all other NVS namespaces and both FATFS roots untouched. */
@@ -49,6 +52,12 @@ esp_err_t edge_agent_board_start(void)
 {
     esp_err_t err = esp_iris_rpc_register(MOSAICO_CLAW_MAINTENANCE_SERVICE,
         MOSAICO_CLAW_RESET_CONFIG_METHOD, reset_claw_config, NULL);
+    if (err != ESP_OK) return err;
+    const mosaico_diagnostics_config_t diagnostics = {
+        .service_id = MOSAICO_CLAW_MAINTENANCE_SERVICE,
+        .stack_capture_bytes = MOSAICO_DIAGNOSTIC_CAPTURE_BYTES,
+    };
+    err = mosaico_diagnostics_create(&diagnostics, &s_diagnostics);
     if (err != ESP_OK) return err;
     iris_ota_support_start();
     return ESP_OK;

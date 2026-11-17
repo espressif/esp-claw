@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "app_im_gateway.h"
+#include "app_agent_service.h"
 #include "app_im_session.h"
 #include "http_server_priv.h"
 
@@ -145,7 +146,8 @@ static esp_err_t session_handler(httpd_req_t *req)
     for (size_t i = 0; i < length; i++) if (!isxdigit((unsigned char)id[i])) return http_server_webim_error(req, ESP_ERR_INVALID_ARG);
     const char *suffix = path + length;
     bool messages = strncmp(suffix, "/messages", 9) == 0 && (suffix[9] == 0 || suffix[9] == '?');
-    if (!messages && *suffix && *suffix != '?') return http_server_webim_error(req, ESP_ERR_NOT_FOUND);
+    bool cancel = strcmp(suffix, "/cancel") == 0;
+    if (!messages && !cancel && *suffix && *suffix != '?') return http_server_webim_error(req, ESP_ERR_NOT_FOUND);
     claw_im_session_info_t *info = calloc(1, sizeof(*info));
     if (!info) return http_server_webim_error(req, ESP_ERR_NO_MEM);
     esp_err_t err = claw_im_catalog_get(app_im_catalog_get(), id, info);
@@ -159,7 +161,11 @@ static esp_err_t session_handler(httpd_req_t *req)
             cJSON_AddStringToObject(result, "delivery_state", info->delivery_state);
             cJSON_AddStringToObject(result, "boot_id", http_server_ctx()->boot_id);
         }
-    } else if (err == ESP_OK && !messages) {
+    } else if (err == ESP_OK && cancel && req->method == HTTP_POST) {
+        const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_SERVICE, .principal = "webim"};
+        err = info->agent_id ? ESP_ERR_INVALID_ARG : agent_host_session_cancel(app_agent_service_get(), &ctx, info->session_id);
+        if (err == ESP_OK) { result = cJSON_CreateObject(); if (result) cJSON_AddBoolToObject(result, "ok", true); }
+    } else if (err == ESP_OK && !messages && !cancel) {
         if (req->method == HTTP_PATCH) {
             err = http_server_parse_json_body(req, &body);
             const char *title = cJSON_GetStringValue(cJSON_GetObjectItem(body, "title"));
@@ -246,6 +252,7 @@ esp_err_t http_server_register_webim_session_routes(httpd_handle_t server)
         {.uri = SESSION_URI, .method = HTTP_GET, .handler = sessions_handler},
         {.uri = SESSION_URI, .method = HTTP_POST, .handler = sessions_handler},
         {.uri = SESSION_URI "/*", .method = HTTP_GET, .handler = session_handler},
+        {.uri = SESSION_URI "/*", .method = HTTP_POST, .handler = session_handler},
         {.uri = SESSION_URI "/*", .method = HTTP_PATCH, .handler = session_handler},
         {.uri = SESSION_URI "/*", .method = HTTP_DELETE, .handler = session_handler},
     };
