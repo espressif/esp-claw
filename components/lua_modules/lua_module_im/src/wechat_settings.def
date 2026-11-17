@@ -1,0 +1,6 @@
+// Component-owned fields: name, legacy NVS key, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(wechat_token, "wechat_token", CLAW_IM_WECHAT_TOKEN_BYTES, "", SETTINGS_TEXT, SETTINGS_SECRET, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(wechat_base_url, "wechat_base_url", CLAW_IM_WECHAT_URL_BYTES, "https://ilinkai.weixin.qq.com", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(wechat_cdn_base_url, "wechat_cdn_url", CLAW_IM_WECHAT_URL_BYTES, "https://novac2c.cdn.weixin.qq.com/c2c", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(wechat_account_id, "wechat_acct_id", 32, "default", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(wechat_enabled, "wechat_enabled", 8, "true", SETTINGS_BOOL, 0, NULL, 0, UINT32_MAX)

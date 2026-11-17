@@ -24,9 +24,16 @@ static const char *server_text(lua_State *L, const char *field, size_t limit)
     lua_pop(L, 1);
     return text;
 }
+static bool server_available(lua_State *L)
+{
+    claw_service_ref_handle_t reference = claw_lua_module_context(L, "mcp_server");
+    void *service = claw_service_ref_acquire(reference);
+    if (service) claw_service_ref_release(reference);
+    return service != NULL;
+}
 static int server_register_script(lua_State *L)
 {
-    if (!claw_lua_module_context(L, "mcp_server"))
+    if (!server_available(L))
         return claw_lua_module_error(L, "unavailable", "MCP server is disabled");
     luaL_checktype(L, 1, LUA_TTABLE);
     claw_mcp_script_config_t *config = lua_newuserdatauv(L, sizeof(*config), 0);
@@ -76,7 +83,11 @@ static int server_register_script(lua_State *L)
     lua_setfield(L, -2, "status");
     if (claw_lua_runtime_stop_requested(L))
         return claw_lua_module_error(L, "cancelled", "Job stopped before registration");
-    esp_err_t err = claw_mcp_server_register_script(claw_lua_module_context(L, "mcp_server"), config);
+    claw_service_ref_handle_t reference = claw_lua_module_context(L, "mcp_server");
+    claw_mcp_server_handle_t service = claw_service_ref_acquire(reference);
+    if (!service) return claw_lua_module_error(L, "unavailable", "MCP server is disabled");
+    esp_err_t err = claw_mcp_server_register_script(service, config);
+    claw_service_ref_release(reference);
     return err == ESP_OK ? 1 : server_error(L, err);
 }
 static int server_control(lua_State *L, bool start)
@@ -89,19 +100,22 @@ static int server_control(lua_State *L, bool start)
     lua_setfield(L, -2, "status");
     if (claw_lua_runtime_stop_requested(L))
         return claw_lua_module_error(L, "cancelled", "Job stopped before server operation");
-    claw_mcp_server_handle_t service = claw_lua_module_context(L, "mcp_server");
+    claw_service_ref_handle_t reference = claw_lua_module_context(L, "mcp_server");
+    claw_mcp_server_handle_t service = claw_service_ref_acquire(reference);
+    if (!service) return claw_lua_module_error(L, "unavailable", "MCP server is disabled");
     esp_err_t err = start ? claw_mcp_server_start(service) : claw_mcp_server_stop(service);
+    claw_service_ref_release(reference);
     return err == ESP_OK ? 1 : server_error(L, err);
 }
 static int server_start(lua_State *L)
 {
-    if (!claw_lua_module_context(L, "mcp_server"))
+    if (!server_available(L))
         return claw_lua_module_error(L, "unavailable", "MCP server is disabled");
     return server_control(L, true);
 }
 static int server_stop(lua_State *L)
 {
-    if (!claw_lua_module_context(L, "mcp_server"))
+    if (!server_available(L))
         return claw_lua_module_error(L, "unavailable", "MCP server is disabled");
     return server_control(L, false);
 }
@@ -112,7 +126,7 @@ static int server_open(lua_State *L)
     luaL_newlib(L, functions);
     return 1;
 }
-esp_err_t lua_module_mcp_server_register(claw_lua_runtime_handle_t runtime, claw_mcp_server_handle_t service)
+esp_err_t lua_module_mcp_server_register(claw_lua_runtime_handle_t runtime, claw_service_ref_handle_t service)
 {
     return claw_lua_runtime_register_module(runtime, "mcp_server", server_open, service, NULL);
 }

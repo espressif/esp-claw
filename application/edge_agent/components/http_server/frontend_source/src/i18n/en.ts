@@ -6,7 +6,8 @@ export const en = {
   chatProcessCancelled: 'Cancelled',
   chatProcessInterrupted: 'Live updates interrupted',
   chatProcessPartial: 'Showing activity received since opening this conversation.',
-  chatProcessTruncated: 'Activity preview reached its limit. The answer remains available in history.',
+  chatProcessTruncated:
+    'Activity preview reached its limit. The answer remains available in history.',
   chatAwaitingInput: 'Waiting for your approval or reply',
   chatToolSteps: 'tools',
   chatToolExec: 'Run script',
@@ -21,6 +22,12 @@ export const en = {
   chatArgumentsPreview: 'Arguments preview; long content may be shortened.',
   chatStop: 'Stop',
   chatStopping: 'Stopping…',
+  moreOptions: 'More options',
+  languageLabel: 'Language',
+  closeDialog: 'Close',
+  chatBack: 'Back to conversation',
+  memorySaveAll: 'Save changes',
+
   chatDeliveryFailed: 'Answer saved, but delivery to the original channel failed.',
   chatNew: 'New conversation',
   chatAll: 'All sources',
@@ -37,7 +44,8 @@ export const en = {
   chatEarlier: 'Earlier messages',
   chatRename: 'Rename',
   chatDelete: 'Delete conversation',
-  chatDeleteHint: 'Delete the Agent history on this device? Messages in the original IM will not be deleted.',
+  chatDeleteHint:
+    'Delete the Agent history on this device? Messages in the original IM will not be deleted.',
   chatCancel: 'Cancel',
   chatSave: 'Save',
   chatTitle: 'Conversation title',
@@ -58,13 +66,15 @@ export const en = {
   pageTitle: 'Device Settings',
   pageSubtitle: 'View system operation basic information and status',
 
-  deviceDisconnected: 'The settings shown were last read from the device. Editing and saving are paused until the connection returns.',
+  deviceDisconnected:
+    'The settings shown were last read from the device. Editing and saving are paused until the connection returns.',
   deviceDisconnectedTitle: 'Device disconnected',
   deviceConnectingTitle: 'Connecting to device',
   deviceConnectingDescription: 'The settings page will load automatically when connected.',
   deviceReconnecting: 'Reconnecting automatically…',
   deviceRetry: 'Retry now',
-  deviceConnectionHint: 'Check that the device is powered on and your computer or phone is on the same network.',
+  deviceConnectionHint:
+    'Check that the device is powered on and your computer or phone is on the same network.',
   deviceRestarted: 'Device restarted. Any unsaved changes were discarded. Reloading settings.',
   configSyncFailed: 'Settings could not be synced. Reload before saving.',
   configReload: 'Reload settings',
@@ -117,9 +127,24 @@ export const en = {
   saveBtn: 'Save Changes',
   saveTabBtn: 'Save Tab',
   discardBtn: 'Discard',
-  saveSuccess: 'Settings saved',
+  configMemoryTitle: 'Memory',
+  configInternalFree: 'Internal RAM free',
+  configInternalMin: 'Internal RAM minimum free',
+  configLargestBlock: 'Largest internal free block',
+  configPsramFree: 'PSRAM free',
+  configHttpStackFree: 'HTTP stack headroom',
+  configInactive: 'Settings saved. Enable the corresponding Lua module to use them.',
+  configNotCompiled: 'This component is not compiled into this firmware.',
+  configAutoApply: 'Changes apply automatically after saving.',
+  configApplying: 'Applying configuration…',
+  configRestartRequired: 'Saved. Restart is required for the pending component changes.',
+  configUnavailable: 'Saved, but this component is not available in this firmware.',
+  configApplyTimeout:
+    'The accepted change is still unconfirmed. Reconnect to the device and reload its configuration.',
+  configReloadDraft: 'Reload configuration (discard edits)',
+  saveSuccess: 'Settings saved and applied',
   saveError: 'Failed to save settings',
-  restartHint: 'Restart the device after saving to apply new settings',
+  restartHint: 'Lua module selection takes effect after restart',
 
   sectionWifi: 'Wi-Fi Settings',
   wifiSsid: 'Wi-Fi SSID',
@@ -250,7 +275,8 @@ export const en = {
   wechatLoginOpenLink: 'Open login link',
 
   sectionWebReqSearch: 'Search',
-  webreqSearchNote: 'Only the selected provider is used. Missing keys or failed requests do not trigger a fallback. Save and restart to apply.',
+  webreqSearchNote:
+    'Only the selected provider is used. Missing keys or failed requests do not trigger a fallback. Save and restart to apply.',
   webreqSearchProvider: 'Search provider',
   webreqBochaKey: 'Bocha API Key',
   sectionWebReqNetwork: 'Network Requests',
@@ -261,10 +287,12 @@ export const en = {
   webreqHttpAllowlistNote:
     'Use comma-separated domains/IPs. Wildcard * is supported, and a standalone * allows all domains/IPs.',
 
-  migrationRequired: 'Existing configuration and automation require migration before the runtime can start. Export the configuration and DATA files, migrate them, then import the completed bundle.',
+  migrationRequired:
+    'Existing configuration and automation require migration before the runtime can start. Export the configuration and DATA files, migrate them, then import the completed bundle.',
   moduleEnabled: 'Enabled',
   channelEnabled: 'Connect this channel',
-  servicesDescription: 'Enable native services at startup. Module availability is configured separately. Changes take effect after restart.',
+  servicesDescription:
+    'Enable native services at startup. Module availability is configured separately. Changes take effect after restart.',
   serviceScheduler: 'Scheduled events',
   serviceTimeSync: 'Network time synchronization',
   serviceMcpServer: 'Allow the MCP script server',
@@ -395,9 +423,8 @@ export const en = {
   setupImAdded: 'All available platforms have been added.',
   setupWechatConfigured: 'WeChat is configured',
   setupWechatLoginRequired: 'WeChat was added. Complete the QR login before continuing.',
-  setupRestartBanner:
-    'Setup is complete. A device restart is required for all changes to take effect.',
-  setupRestartNow: 'Restart Now',
+  setupRestartBanner: 'Configuration saved and applied. You can start chatting.',
+  setupRestartNow: 'Start chatting',
 };
 
 export type Dict = typeof en;

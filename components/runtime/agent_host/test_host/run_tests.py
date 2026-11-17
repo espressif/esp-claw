@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix="claw-agent-service-") as directory:
     sources = sorted(p for p in LUA.glob("*.c") if p.name not in {"lua.c", "luac.c", "onelua.c"})
     sources += [RUNTIME / ("src/" + name + ".c") for name in
         ("claw_lua_value", "claw_lua_vm", "claw_lua_runtime", "claw_lua_result", "claw_lua_buffer")]
-    sources += [REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', CJSON / "cJSON.c",
+    sources += [REPO / 'components/foundation/claw_utils/src/claw_service_ref.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', CJSON / "cJSON.c",
         REPO / 'components/runtime/agent_host/src/agent_host.c', REPO / 'components/runtime/agent_host/test_host/test_agent_service.c',
         REPO / "components/lua_modules/lua_module_agent/src/lua_module_agent.c",
         REPO / "components/app_shell/app_claw/app_agent_service.c",

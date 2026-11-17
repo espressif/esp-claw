@@ -432,7 +432,8 @@ export const FilesPage: Component = () => {
 
   const reloadEditor = async () => {
     const state = editor();
-    if (!state.path) return;
+    if (!state.path || state.saving || state.loading) return;
+    if (dirtyEditor() && !window.confirm(t('unsavedConfirmLeave'))) return;
     setEditor({ ...state, loading: true, error: null });
     try {
       const { content } = await fetchFileContent(state.path);
@@ -450,7 +451,7 @@ export const FilesPage: Component = () => {
   const saveEditor = async () => {
     if (folderUploading()) return;
     const state = editor();
-    if (!state.path) return;
+    if (!state.path || state.saving || state.loading) return;
     if (state.readOnly) {
       pushToast(t('fileDevModeRequired') as string, 'error');
       return;
@@ -458,7 +459,7 @@ export const FilesPage: Component = () => {
     setEditor({ ...state, saving: true, error: null });
     try {
       await saveFileContent(state.path, state.content);
-      setEditor((prev) => ({ ...prev, baseline: prev.content, saving: false }));
+      setEditor((prev) => ({ ...prev, baseline: state.content, saving: false }));
       pushToast(t('fileEditorSaved') as string, 'success');
       await loadList();
     } catch (err) {
@@ -467,6 +468,7 @@ export const FilesPage: Component = () => {
   };
 
   const closeEditor = () => {
+    if (editor().saving) return;
     if (dirtyEditor() && !window.confirm(t('unsavedConfirmLeave') as string)) {
       return;
     }
@@ -497,11 +499,11 @@ export const FilesPage: Component = () => {
         }
       />
       <Show when={error()}>
-        <div class="px-5 pt-4">
+        <div class="page-inset pt-4">
           <Banner kind="error" message={error() ?? undefined} />
         </div>
       </Show>
-      <div class="px-5 pt-4 flex flex-wrap items-center gap-2">
+      <div class="page-inset pt-4 flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           variant="secondary"
@@ -510,13 +512,13 @@ export const FilesPage: Component = () => {
         >
           {t('fileUpDir')}
         </Button>
-        <code class="inline-flex items-center h-9 px-3 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] text-[0.82rem] font-mono text-[var(--color-text-secondary)]">
+        <code class="file-location inline-flex items-center h-9 px-3 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] text-[0.82rem] font-mono text-[var(--color-text-secondary)]">
           {currentPath()}
         </code>
       </div>
 
       <Show when={devMode()}>
-        <div class="px-5 pt-3 flex flex-wrap gap-2 items-center">
+        <div class="page-inset pt-3 flex flex-wrap gap-2 items-center">
           <input
             type="text"
             placeholder={t('fileNewFolder') as string}
@@ -534,7 +536,7 @@ export const FilesPage: Component = () => {
             {t('fileCreateFolder')}
           </Button>
         </div>
-        <div class="px-5 pt-3 flex flex-wrap gap-2 items-center">
+        <div class="page-inset pt-3 flex flex-wrap gap-2 items-center">
           <input
             type="text"
             placeholder={t('fileUploadPath') as string}
@@ -543,7 +545,7 @@ export const FilesPage: Component = () => {
             onInput={(event) => setUploadPath(event.currentTarget.value)}
             disabled={folderUploading()}
           />
-          <div class="flex items-center gap-2 flex-1 min-w-[180px] h-9 px-2 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)]">
+          <div class="file-upload-picker flex items-center gap-2 flex-1 min-w-[180px] h-9 px-2 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)]">
             <input
               ref={fileInputRef}
               type="file"
@@ -573,8 +575,8 @@ export const FilesPage: Component = () => {
             {t('fileUpload')}
           </Button>
         </div>
-        <div class="px-5 pt-3 flex flex-wrap gap-2 items-center">
-          <div class="flex items-center gap-2 flex-1 min-w-[280px] h-9 px-2 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)]">
+        <div class="page-inset pt-3 flex flex-wrap gap-2 items-center">
+          <div class="file-upload-picker flex items-center gap-2 flex-1 min-w-[280px] h-9 px-2 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)]">
             <input
               ref={(element) => {
                 folderInputRef = element;
@@ -613,7 +615,7 @@ export const FilesPage: Component = () => {
           </Button>
         </div>
         <Show when={folderUploading()}>
-          <div class="px-5 pt-2">
+          <div class="page-inset pt-2">
             <div class="mb-1.5 flex items-center justify-between gap-3 text-[0.76rem] text-[var(--color-text-muted)]">
               <span class="min-w-0 truncate" title={folderUploadCurrent()}>
                 {tf('fileFolderUploading', {
@@ -634,9 +636,9 @@ export const FilesPage: Component = () => {
         </Show>
       </Show>
 
-      <div class="p-5">
+      <div class="page-section">
         <div class="rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] overflow-hidden">
-          <table class="w-full">
+          <table class="file-table w-full" aria-label={t('navFiles')}>
             <thead>
               <tr class="bg-[var(--color-bg-card)]">
                 <th class="text-left px-4 py-2.5 text-[0.72rem] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
@@ -667,11 +669,14 @@ export const FilesPage: Component = () => {
                 <For each={entries()}>
                   {(entry) => (
                     <tr class="border-t border-[var(--color-border-subtle)] hover:bg-white/[0.02]">
-                      <td
-                        class="px-4 py-2.5 text-[0.88rem] text-[var(--color-text-primary)] break-all cursor-pointer"
-                        onClick={() => void handleEntryActivate(entry)}
-                      >
-                        {entry.name}
+                      <td class="px-4 py-2.5 text-[0.88rem] text-[var(--color-text-primary)] break-all">
+                        <button
+                          type="button"
+                          class="file-entry-name"
+                          onClick={() => void handleEntryActivate(entry)}
+                        >
+                          {entry.name}
+                        </button>
                       </td>
                       <td
                         class="px-4 py-2.5 text-[0.82rem] text-[var(--color-text-secondary)] cursor-pointer"
@@ -761,7 +766,7 @@ const FolderDownloadPopup: Component<{
       {(download) => (
         <Portal>
           <div
-            class="fixed bottom-5 right-5 z-[1100] w-[min(22rem,calc(100vw-2.5rem))] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-card)] shadow-[0_18px_48px_rgba(0,0,0,0.38)]"
+            class="file-transfer-progress fixed right-5 z-[1100] w-[min(22rem,calc(100vw-2.5rem))] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-card)] shadow-[0_18px_48px_rgba(0,0,0,0.38)]"
             role="status"
             aria-live="polite"
           >
@@ -818,6 +823,7 @@ const FileEditorModal: Component<{
     <Modal
       open={props.state().open}
       onClose={props.onClose}
+      class="file-editor-modal"
       title={t('fileEditorTitle') as string}
       subtitle={
         <code class="font-mono text-[0.8rem] text-[var(--color-text-muted)]">
@@ -830,7 +836,7 @@ const FileEditorModal: Component<{
             size="sm"
             variant="secondary"
             onClick={props.onReload}
-            disabled={props.state().loading}
+            disabled={props.state().loading || props.state().saving}
           >
             {t('fileEditorRefresh')}
           </Button>
@@ -839,7 +845,12 @@ const FileEditorModal: Component<{
               size="sm"
               variant="primary"
               onClick={props.onSave}
-              disabled={props.state().saving || props.writeBusy}
+              disabled={
+                props.state().saving ||
+                props.state().loading ||
+                props.writeBusy ||
+                props.state().content === props.state().baseline
+              }
             >
               {props.state().saving ? '…' : t('fileEditorSave')}
             </Button>
@@ -847,14 +858,16 @@ const FileEditorModal: Component<{
         </>
       }
     >
-      <div class="p-5 flex flex-col gap-3">
+      <div class="file-editor-content">
         <Show when={props.state().error}>
           <Banner kind="error" message={props.state().error ?? undefined} />
         </Show>
         <textarea
           spellcheck={false}
+          aria-label={t('fileEditorTitle')}
           readonly={props.state().readOnly}
-          class="w-full min-h-[420px] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)] p-4 text-[0.88rem] leading-6 font-mono text-[var(--color-text-primary)] focus:outline-none focus:border-[rgba(232,54,45,0.4)]"
+          disabled={props.state().loading}
+          class="file-editor-input"
           value={props.state().content}
           onInput={(event) => props.onContentChange(event.currentTarget.value)}
         />

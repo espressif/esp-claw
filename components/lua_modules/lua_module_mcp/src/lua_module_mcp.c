@@ -11,13 +11,16 @@
 #include "esp_timer.h"
 #include "lauxlib.h"
 #include "mcp_mdns.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 #define MCP_REQUEST_METATABLE "claw.mcp.request"
 #define MCP_DEFAULT_RESPONSE_BYTES 32768
 #define MCP_DISCOVERY_MAX_TIMEOUT_MS 10000
 #define MCP_TEXT_MAX_BYTES 1024
 
-typedef struct { char *allowlist; atomic_bool busy; mcp_mdns_handle_t discovery; } mcp_module_t;
+struct lua_mcp_module_t { SemaphoreHandle_t mutex; http_settings_t policy; atomic_bool busy; mcp_mdns_handle_t discovery; };
+typedef struct lua_mcp_module_t mcp_module_t;
 typedef struct {
     lua_mcp_transport_config_t transport;
     mcp_module_t *module;
@@ -28,6 +31,7 @@ typedef struct {
     esp_err_t error;
     int rpc_error;
     size_t result_bytes;
+    http_settings_t policy;
     char url[LUA_MCP_MAX_URL_BYTES];
     char endpoint[LUA_MCP_MAX_ENDPOINT_BYTES];
 } mcp_request_t;
@@ -118,7 +122,10 @@ static int mcp_operation(lua_State *L, bool call)
     int url_bytes = snprintf(request->url, sizeof(request->url), "%s%s%s", base, slash || endpoint[0] == '/' ? "" : "/",
                              slash && endpoint[0] == '/' ? endpoint + 1 : endpoint);
     luaL_argcheck(L, url_bytes > 0 && (size_t)url_bytes < sizeof(request->url), 1, "MCP endpoint URL exceeds limit");
-    if (!claw_http_url_allowed(request->url, module->allowlist)) return claw_lua_module_error(L, "host_denied", "MCP URL is outside the configured HTTP host policy");
+    xSemaphoreTake(module->mutex, portMAX_DELAY);
+    request->policy = module->policy;
+    xSemaphoreGive(module->mutex);
+    if (!claw_http_url_allowed(request->url, request->policy.search_http_allowlist)) return claw_lua_module_error(L, "host_denied", "MCP URL is outside the configured HTTP host policy");
     request->transport.url = request->url;
     request->transport.endpoint = request->endpoint;
     request->transport.body = claw_lua_buffer_new(L);
@@ -199,18 +206,28 @@ static int mcp_open(lua_State *L)
     static const luaL_Reg functions[] = {{"list_tools", mcp_list}, {"call_tool", mcp_call}, {"discover", mcp_discover}, {NULL, NULL}};
     luaL_newlib(L, functions); return 1;
 }
-static void mcp_module_delete(void *ctx) { mcp_module_t *module = ctx; free(module->allowlist); free(module); }
+static void mcp_module_delete(void *ctx) { mcp_module_t *module = ctx; if (module->mutex) vSemaphoreDelete(module->mutex); free(module); }
 
-esp_err_t lua_module_mcp_register(claw_lua_runtime_handle_t runtime, const char *allowlist_csv, mcp_mdns_handle_t discovery)
+esp_err_t lua_module_mcp_register(claw_lua_runtime_handle_t runtime, const char *allowlist_csv, mcp_mdns_handle_t discovery, lua_mcp_module_handle_t *out)
 {
-    if (!allowlist_csv || !discovery) return ESP_ERR_INVALID_ARG;
+    if (!out || !allowlist_csv || !discovery) return ESP_ERR_INVALID_ARG;
+    *out = NULL;
     mcp_module_t *module = calloc(1, sizeof(*module));
     if (!module) return ESP_ERR_NO_MEM;
     module->discovery = discovery;
-    module->allowlist = strdup(allowlist_csv);
-    if (!module->allowlist) { free(module); return ESP_ERR_NO_MEM; }
+    module->mutex = xSemaphoreCreateMutex();
+    if (!module->mutex || lua_module_mcp_configure(module, allowlist_csv) != ESP_OK) { mcp_module_delete(module); return ESP_ERR_NO_MEM; }
     atomic_init(&module->busy, false);
     esp_err_t err = claw_lua_runtime_register_module(runtime, "mcp", mcp_open, module, mcp_module_delete);
-    if (err != ESP_OK) mcp_module_delete(module);
+    if (err != ESP_OK) mcp_module_delete(module); else *out = module;
     return err;
+}
+
+esp_err_t lua_module_mcp_configure(lua_mcp_module_handle_t module, const char *allowlist)
+{
+    if (!module || !allowlist || strlen(allowlist) >= sizeof(module->policy.search_http_allowlist)) return ESP_ERR_INVALID_ARG;
+    xSemaphoreTake(module->mutex, portMAX_DELAY);
+    strcpy(module->policy.search_http_allowlist, allowlist);
+    xSemaphoreGive(module->mutex);
+    return ESP_OK;
 }

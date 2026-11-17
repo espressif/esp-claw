@@ -72,13 +72,14 @@ esp_err_t http_server_init(const http_server_config_t *config)
     if (!config || !config->storage_base_path || config->storage_base_path[0] != '/') {
         return ESP_ERR_INVALID_ARG;
     }
-    if (!config->services.load_config || !config->services.save_config || !config->services.get_wifi_status) {
+    if (!config->settings || !config->services.get_wifi_status) {
         return ESP_ERR_INVALID_ARG;
     }
 
     memset(&s_ctx, 0, sizeof(s_ctx));
     strlcpy(s_ctx.storage_base_path, config->storage_base_path, sizeof(s_ctx.storage_base_path));
     s_ctx.services = config->services;
+    s_ctx.settings = config->settings;
     // Identify this server lifetime without persisting state in NVS.
     snprintf(s_ctx.boot_id, sizeof(s_ctx.boot_id), "%08lx%08lx", (unsigned long)esp_random(),
              (unsigned long)esp_random());
@@ -102,8 +103,8 @@ esp_err_t http_server_start(void)
     config.server_port = 80;
     config.ctrl_port = HTTP_SERVER_CTRL_PORT;
     config.max_uri_handlers = 48;
-    config.stack_size = 12 * 1024;
-    config.max_open_sockets = 12;
+    config.stack_size = CONFIG_APP_HTTP_TASK_STACK;
+    config.max_open_sockets = CONFIG_APP_HTTP_MAX_CLIENTS;
     config.lru_purge_enable = true;
 
     uint32_t task_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;

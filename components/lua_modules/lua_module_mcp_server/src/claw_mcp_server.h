@@ -28,3 +28,5 @@ esp_err_t claw_mcp_server_start(claw_mcp_server_handle_t handle);
 esp_err_t claw_mcp_server_stop(claw_mcp_server_handle_t handle);
 // Call after stop, and after borrowers (including Lua VMs) have been quiesced.
 esp_err_t claw_mcp_server_delete(claw_mcp_server_handle_t handle);
+
+bool claw_mcp_server_is_running(claw_mcp_server_handle_t handle);

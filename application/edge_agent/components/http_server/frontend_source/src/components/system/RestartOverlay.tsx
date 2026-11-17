@@ -20,8 +20,8 @@ export const RestartOverlay: Component<RestartOverlayProps> = (props) => {
   return (
     <Show when={props.state.open}>
       <Portal>
-        <div class="fixed inset-0 z-[1200] flex items-center justify-center p-6 bg-black/60 backdrop-blur-sm">
-          <div class="w-full max-w-md rounded-[var(--radius-lg)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-card)] shadow-[0_24px_60px_rgba(0,0,0,0.35)] p-6">
+        <div class="restart-overlay fixed inset-0 z-[1200] flex items-center justify-center p-6 bg-black/60 backdrop-blur-sm">
+          <div class="restart-card w-full max-w-md rounded-[var(--radius-lg)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-card)] shadow-[0_24px_60px_rgba(0,0,0,0.35)] p-6">
             <div class="flex flex-col gap-4">
               <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-full border border-[var(--color-border-accent)] bg-[var(--color-accent)]/10 flex items-center justify-center">

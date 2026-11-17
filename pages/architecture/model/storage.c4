@@ -72,7 +72,7 @@ model {
       }
       nvs = store 'NVS' {
         configuration = directory 'Device settings' {
-          description '通用 settings 存储；app_config 拥有业务 schema'
+          description '组件拥有 schema；NVS app 保存独立版本化记录，旧键为只读回退'
           metadata { source 'components/foundation/settings/; application/edge_agent/components/app_config/' }
         }
         bindings = directory 'claw_im · chat bindings' {
@@ -97,7 +97,7 @@ model {
   esp.lua_modules.router.service -[writes]-> esp.storage.data.router_rules '缺失恢复时写入种子；管理调用方持更新锁执行 fsync / rename'
   esp.lua_modules.scheduler.service -[writes]-> esp.storage.data.scheduler '加载定义；管理修改时保存，缺失回退不自动写回'
   esp.lua_modules.scheduler.service -[writes]-> esp.storage.nvs.checkpoints '加载与保存运行检查点'
-  esp.foundation.settings -[writes]-> esp.storage.nvs.configuration '读取与保存配置值'
+  esp.foundation.settings -[writes]-> esp.storage.nvs.configuration '独立 NVS 句柄；按组件读写完整记录'
   esp.lua_modules.im.gateway -[writes]-> esp.storage.data.inbox '平台后端保存入站附件'
   esp.http -[writes]-> esp.storage.data.inbox '保存 Web IM 上传'
   esp.runtime.claw_lua_runtime -[reads]-> esp.storage.system.scripts '加载只读内置库与路由脚本'

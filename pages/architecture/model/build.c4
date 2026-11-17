@@ -29,6 +29,18 @@ model {
       description 'lib/、README.md、test/ 与 fs_image/；按已解析组件收集'
       metadata { source 'components/lua_modules/; .agents/spec/lua-module-spec.md' }
     }
+    settings_schema = directory 'Component settings schemas' {
+      description '组件字段、默认值、容量和校验元数据；配置目录关联页面分组'
+      metadata { source 'components/foundation/settings/include/settings_schema.h; application/edge_agent/components/app_config/app_config_catalog.c; components/network/wifi_manager/include/wifi_settings.def; components/app_shell/app_claw/include/app_llm_settings.def' }
+    }
+    config_types = build_tool 'Settings type generator' {
+      description '从组件 schema 与配置目录生成前端字段类型和分组，检查生成内容是否过期'
+      metadata { source 'application/edge_agent/components/app_config/tools/generate_frontend_schema.py' }
+    }
+    frontend = artifact 'Embedded settings UI' {
+      description '构建时生成配置类型，打包为 gzip 单文件并嵌入 HTTP 服务'
+      metadata { source 'application/edge_agent/components/http_server/frontend_source/package.json; application/edge_agent/components/http_server/frontend_source/dist/index.html.gz; application/edge_agent/components/http_server/CMakeLists.txt' }
+    }
     data_sources = directory 'Application DATA seed' {
       description '独立的 writable DATA 初始内容'
       metadata { source 'application/edge_agent/fatfs_image/storage/' }
@@ -64,6 +76,9 @@ model {
   build.board_metadata -[builds]-> build_support.skill_builder '生成板级 Skill'
   build.component_skills -[builds]-> build_support.skill_builder '收集组件 Skills'
   build.lua_sources -[builds]-> build_support.lua_module_builder '读取模块资源与文档'
+  build.settings_schema -[builds]-> build.config_types '解析字段与组件分组'
+  build.config_types -[builds]-> build.frontend '生成 configSchema.ts'
+  build.frontend -[builds]-> build.firmware '嵌入网页资源'
   build_support.lua_module_builder -[builds]-> build_support.skill_builder '先生成 builtin_lua_modules Skill，再同步打包'
   build_support.skill_builder -[builds]-> build.system_stage '3. 同步 /skills'
   build_support.lua_module_builder -[builds]-> build.system_stage '3. 同步 builtin/lib 与模块 fs_image；冲突报错'

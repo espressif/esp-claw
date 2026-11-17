@@ -17,7 +17,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 1. **初始化 NVS 并载入配置**
 
     上电后，`edge_agent` 会先尝试初始化 NVS 分区（`nvs_flash_init`）。
-    随后，通过 `app_config_init` + `app_config_load`，将Wi‑Fi、LLM、IM、搜索、时区等读入内存，完成基本配置初始化。
+    随后，创建 `app_config` 对象并按组件读取 Wi-Fi 和时区；应用启动时读取各组件配置。运行期间不保留全部配置镜像。
 
 2. **初始化 Board Manager 与可选 Emote**
 
@@ -112,7 +112,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
     - ... IM 附件
 </FileTree>
 
-配置更新只重连凭据或启用状态发生变化的渠道。LLM 设置仅在变化时替换；模块选择和服务开关重启后生效。更新失败会恢复先前的运行配置；如果恢复失败，应用关闭运行入口并保留资源等待清理。
+配置更新通过按需创建的管理任务串行执行，只更新相关组件。LLM、IM、搜索、HTTP 策略、时区和原生服务开关在运行中生效；Lua 模块选择需重启。失败恢复原记录和运行配置；恢复失败则关闭应用入口，保留诊断与资源清理。
 
 NVS 初始化错误会在配置、Wi-Fi 或应用服务启动前停止启动。固件记录错误并保留整个分区，不会因版本不匹配或页面耗尽自动擦除 NVS。恢复需要兼容备份或操作者的显式操作。在这一早期故障状态下，设置 HTTP 服务不可用。
 

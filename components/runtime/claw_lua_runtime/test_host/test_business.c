@@ -125,9 +125,11 @@ int main(int argc, char **argv)
         assert(claw_lua_runtime_register_module(runtime,"json",claw_lua_json_open,NULL,NULL)==ESP_OK);
         assert(lua_module_system_register(runtime)==ESP_OK);
         assert(lua_module_runtime_register(runtime)==ESP_OK); assert(lua_module_storage_register(runtime)==ESP_OK);
-        assert(lua_module_http_register(runtime,"allowed.test,other.test,skills-lab.esp-claw.com")==ESP_OK);
+        lua_http_module_handle_t http_module;
+        assert(lua_module_http_register(runtime,"allowed.test,other.test,skills-lab.esp-claw.com",&http_module)==ESP_OK);
         lua_module_web_search_config_t search={.provider=providers[provider],.api_key="test-key"};
-        assert(lua_module_web_search_register(runtime,&search)==ESP_OK);
+        lua_search_module_handle_t search_module;
+        assert(lua_module_web_search_register(runtime,&search,&search_module)==ESP_OK);
         assert(claw_lua_runtime_add_package_path(runtime, data)==ESP_OK);
         lua_llm_inspect_handle_t inspect;
         llm_inspect_config_t inspect_config={.backend_type="openai_responses",.model="old",.base_url="https://allowed.test/v1",.auth_type="none",.supports_vision=true};
@@ -195,6 +197,13 @@ int main(int argc, char **argv)
             answer=run(runtime,code,NULL,CLAW_LUA_JOB_FAILED);free(answer);free(code);context.session_id=UINT64_MAX;
             cJSON_Delete(snapshot);free(json);
         }
+        assert(lua_module_http_configure(http_module, "other.test")==ESP_OK);
+        json=run(runtime,"return require('http').request({url='https://allowed.test/ok'})",NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"host_denied"));free(json);
+        assert(lua_module_http_configure(http_module,"allowed.test,other.test,skills-lab.esp-claw.com")==ESP_OK);
+        search.api_key="";assert(lua_module_web_search_configure(search_module,&search)==ESP_OK);
+        json=run(runtime,"return require('web_search').search({query='test'})",NULL,CLAW_LUA_JOB_FAILED);assert(strstr(json,"not_configured"));free(json);
+        search.api_key="rotated-key";assert(lua_module_web_search_configure(search_module,&search)==ESP_OK);
+        json=run(runtime,"return require('web_search').search({query='test'})",NULL,CLAW_LUA_JOB_DONE);free(json);
         assert(!host_http_active());
         assert(claw_lua_runtime_stop(runtime,5000)==ESP_OK);assert(claw_lua_runtime_delete(runtime)==ESP_OK);
         assert(host_system_pending_restarts()==0);

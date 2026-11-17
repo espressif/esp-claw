@@ -14,6 +14,7 @@
 #include "app_lua_modules.h"
 #include "app_service_config.h"
 #include "app_lifecycle.h"
+#include "claw_service_ref.h"
 #if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE
 #include "system_ui.h"
 #endif
@@ -260,11 +261,8 @@ typedef struct {
     app_claw_storage_paths_t paths;
     bool start_attempted, agent_initialized, audio_owned;
     SemaphoreHandle_t config_lock, updates;
-    app_claw_config_t config;
-    bool config_valid;
+    claw_service_ref_handle_t scheduler_ref, time_sync_ref;
     atomic_bool running, stopping;
-    app_claw_save_config_fn save_config;
-    void *save_config_ctx;
     app_claw_network_ready_fn network_ready;
     void *network_ready_ctx;
     claw_scheduler_handle_t scheduler;
@@ -369,29 +367,6 @@ static esp_err_t app_claw_ensure_config_lock(void)
     return ready ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
-static esp_err_t app_claw_store_current_config(const app_claw_config_t *config)
-{
-    ESP_RETURN_ON_FALSE(config, ESP_ERR_INVALID_ARG, TAG, "config is NULL");
-    ESP_RETURN_ON_ERROR(app_claw_ensure_config_lock(), TAG, "config lock unavailable");
-
-    xSemaphoreTake(s_app->config_lock, portMAX_DELAY);
-    s_app->config = *config;
-    s_app->config_valid = true;
-    xSemaphoreGive(s_app->config_lock);
-    return ESP_OK;
-}
-
-esp_err_t app_claw_set_save_config_callback(app_claw_save_config_fn save_config, void *user_ctx)
-{
-    ESP_RETURN_ON_ERROR(app_claw_ensure_config_lock(), TAG, "config lock unavailable");
-
-    xSemaphoreTake(s_app->config_lock, portMAX_DELAY);
-    s_app->save_config = save_config;
-    s_app->save_config_ctx = user_ctx;
-    xSemaphoreGive(s_app->config_lock);
-    return ESP_OK;
-}
-
 esp_err_t app_claw_set_network_ready_callback(app_claw_network_ready_fn network_ready, void *user_ctx)
 {
     ESP_RETURN_ON_ERROR(app_claw_ensure_config_lock(), TAG, "config lock unavailable");
@@ -399,21 +374,6 @@ esp_err_t app_claw_set_network_ready_callback(app_claw_network_ready_fn network_
     xSemaphoreTake(s_app->config_lock, portMAX_DELAY);
     s_app->network_ready = network_ready;
     s_app->network_ready_ctx = user_ctx;
-    xSemaphoreGive(s_app->config_lock);
-    return ESP_OK;
-}
-
-esp_err_t app_claw_get_config(app_claw_config_t *out_config)
-{
-    ESP_RETURN_ON_FALSE(out_config, ESP_ERR_INVALID_ARG, TAG, "out_config is NULL");
-    ESP_RETURN_ON_ERROR(app_claw_ensure_config_lock(), TAG, "config lock unavailable");
-
-    xSemaphoreTake(s_app->config_lock, portMAX_DELAY);
-    if (!s_app->config_valid) {
-        xSemaphoreGive(s_app->config_lock);
-        return ESP_ERR_INVALID_STATE;
-    }
-    *out_config = s_app->config;
     xSemaphoreGive(s_app->config_lock);
     return ESP_OK;
 }
@@ -497,7 +457,10 @@ static void app_time_sync_success(bool had_valid_time, void *ctx)
 {
     (void)ctx;
     (void)had_valid_time;
-    esp_err_t err = claw_scheduler_handle_time_sync(app_scheduler_get());
+    claw_scheduler_handle_t scheduler = claw_service_ref_acquire(app_scheduler_ref_get());
+    if (!scheduler) return;
+    esp_err_t err = claw_scheduler_handle_time_sync(scheduler);
+    claw_service_ref_release(app_scheduler_ref_get());
     if (err != ESP_OK)
         ESP_LOGW(TAG, "Scheduler time rebase failed: %s", esp_err_to_name(err));
 }
@@ -550,7 +513,7 @@ static esp_err_t build_storage_paths(app_claw_storage_paths_t *paths)
     return ESP_OK;
 }
 
-static void app_claw_fill_api_config(const app_claw_config_t *config, claw_agent_api_config_t *api)
+static void app_claw_fill_api_config(const app_llm_settings_t *config, claw_agent_api_config_t *api)
 {
     *api = (claw_agent_api_config_t){
         .api_key = config->llm_api_key,
@@ -567,18 +530,9 @@ static void app_claw_fill_api_config(const app_claw_config_t *config, claw_agent
     };
 }
 
-static esp_err_t app_claw_validate_endpoint(const app_claw_config_t *config)
+claw_service_ref_handle_t app_scheduler_ref_get(void)
 {
-    if (config->llm_endpoint_provider[0] && strcmp(config->llm_endpoint_provider, "static") != 0) {
-        ESP_LOGE(TAG, "Rust runtime does not support endpoint provider: %s", config->llm_endpoint_provider);
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-    return ESP_OK;
-}
-
-claw_scheduler_handle_t app_scheduler_get(void)
-{
-    return s_app ? s_app->scheduler : NULL;
+    return s_app ? s_app->scheduler_ref : NULL;
 }
 #if CONFIG_APP_CLAW_SCHEDULER
 static esp_err_t app_scheduler_publish(const claw_event_t *event, void *ctx)
@@ -588,11 +542,77 @@ static esp_err_t app_scheduler_publish(const claw_event_t *event, void *ctx)
 }
 #endif
 
-claw_time_sync_handle_t app_time_sync_get(void)
+claw_service_ref_handle_t app_time_sync_ref_get(void)
 {
-    return s_app ? s_app->time_sync : NULL;
+    return s_app ? s_app->time_sync_ref : NULL;
 }
 
+
+static esp_err_t configure_scheduler(bool enabled)
+{
+#if CONFIG_APP_CLAW_SCHEDULER
+    app_claw_state_t *app = s_app;
+    if (enabled && app->scheduler) {
+        ESP_RETURN_ON_ERROR(claw_scheduler_stop(app->scheduler, 5000), TAG, "Join scheduler before reopening");
+        ESP_RETURN_ON_ERROR(claw_scheduler_start(app->scheduler), TAG, "Restart scheduler");
+        return claw_service_ref_set(app->scheduler_ref, app->scheduler);
+    }
+    if (!enabled) {
+        ESP_RETURN_ON_ERROR(claw_service_ref_quiesce(app->scheduler_ref, 5000), TAG, "Drain scheduler borrowers");
+        if (app->scheduler) {
+            ESP_RETURN_ON_ERROR(claw_scheduler_stop(app->scheduler, 5000), TAG, "Stop scheduler");
+            ESP_RETURN_ON_ERROR(claw_scheduler_delete(app->scheduler), TAG, "Delete scheduler");
+            app->scheduler = NULL;
+        }
+        return claw_service_ref_set(app->scheduler_ref, NULL);
+    }
+    const claw_scheduler_config_t config = {
+        .schedules_path = app->paths.scheduler_rules_path, .recovery_schedules_path = app->paths.scheduler_recovery_path,
+        .tick_ms = 1000, .max_items = 32, .task_stack_size = 6144, .task_priority = 5, .task_core = tskNO_AFFINITY,
+        .publish_event = app_scheduler_publish, .persist_after_fire = true, .await_completion = true,
+    };
+    ESP_RETURN_ON_ERROR(claw_scheduler_create(&config, &app->scheduler), TAG, "Create scheduler");
+    esp_err_t err = claw_scheduler_start(app->scheduler);
+    if (err == ESP_OK) err = claw_service_ref_set(app->scheduler_ref, app->scheduler);
+    if (err != ESP_OK) { (void)claw_scheduler_stop(app->scheduler, 5000); (void)claw_scheduler_delete(app->scheduler); app->scheduler = NULL; }
+    return err;
+#else
+    (void)enabled; return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+static esp_err_t configure_time_sync(bool enabled)
+{
+#if CONFIG_APP_CLAW_TIME_SYNC
+    app_claw_state_t *app = s_app;
+    if (enabled && app->time_sync) {
+        ESP_RETURN_ON_ERROR(claw_time_sync_stop(app->time_sync, 5000), TAG, "Join time sync before reopening");
+        ESP_RETURN_ON_ERROR(claw_time_sync_start(app->time_sync), TAG, "Restart time sync");
+        return claw_service_ref_set(app->time_sync_ref, app->time_sync);
+    }
+    if (!enabled) {
+        ESP_RETURN_ON_ERROR(claw_service_ref_quiesce(app->time_sync_ref, 5000), TAG, "Drain time sync borrowers");
+        if (app->time_sync) {
+            ESP_RETURN_ON_ERROR(claw_time_sync_stop(app->time_sync, 5000), TAG, "Stop time sync");
+            ESP_RETURN_ON_ERROR(claw_time_sync_delete(app->time_sync), TAG, "Delete time sync");
+            app->time_sync = NULL;
+        }
+        return claw_service_ref_set(app->time_sync_ref, NULL);
+    }
+    const claw_time_sync_config_t config = {
+        .network_ready = app->network_ready, .network_ready_ctx = app->network_ready_ctx,
+#if CONFIG_APP_CLAW_SCHEDULER
+        .on_sync_success = app_time_sync_success,
+#endif
+    };
+    ESP_RETURN_ON_ERROR(claw_time_sync_create(&config, &app->time_sync), TAG, "Create time sync");
+    esp_err_t err = claw_time_sync_start(app->time_sync);
+    if (err == ESP_OK) err = claw_service_ref_set(app->time_sync_ref, app->time_sync);
+    if (err != ESP_OK) { (void)claw_time_sync_stop(app->time_sync, 5000); (void)claw_time_sync_delete(app->time_sync); app->time_sync = NULL; }
+    return err;
+#else
+    (void)enabled; return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
 static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_registry_handle_t registry)
 {
     app_claw_storage_paths_t *paths = &s_app->paths;
@@ -604,7 +624,8 @@ static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_r
         return ESP_ERR_INVALID_ARG;
     }
     ESP_RETURN_ON_ERROR(app_service_config_validate(config), TAG, "Invalid native service settings");
-    ESP_RETURN_ON_ERROR(app_claw_store_current_config(config), TAG, "Failed to store Claw config");
+    ESP_RETURN_ON_ERROR(claw_service_ref_create(&s_app->scheduler_ref), TAG, "Create scheduler reference");
+    ESP_RETURN_ON_ERROR(claw_service_ref_create(&s_app->time_sync_ref), TAG, "Create time sync reference");
     ESP_RETURN_ON_ERROR(build_storage_paths(paths), TAG, "Failed to resolve storage paths");
     ESP_RETURN_ON_ERROR(app_claw_ensure_directory(paths->agent_root_dir), TAG, "Failed to create agent root");
     ESP_RETURN_ON_ERROR(app_claw_ensure_directory(paths->skills_root_dir), TAG, "Failed to create skills root");
@@ -613,23 +634,8 @@ static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_r
 #if CONFIG_APP_CLAW_LUA_RUNTIME
     ESP_RETURN_ON_ERROR(app_lua_runtime_create(registry, app_claw_lua_job_event_cb, NULL), TAG,
                         "create Lua runtime failed");
-    ESP_RETURN_ON_ERROR(app_mcp_create(app_lua_runtime_get(), !strcmp(config->mcp_server_enabled, "true")), TAG,
+    ESP_RETURN_ON_ERROR(app_mcp_create(app_lua_runtime_get(), !strcmp(config->mcp_server.mcp_server_enabled, "true")), TAG,
                         "create MCP services failed");
-#endif
-#if CONFIG_APP_CLAW_TIME_SYNC
-    if (!strcmp(config->time_sync_enabled, "true"))
-        ESP_RETURN_ON_ERROR(claw_time_sync_create(
-                                &(claw_time_sync_config_t){
-                                    .network_ready = s_app->network_ready,
-                                    .network_ready_ctx = s_app->network_ready_ctx,
-#if CONFIG_APP_CLAW_SCHEDULER
-                                    .on_sync_success = app_time_sync_success,
-#else
-                                    .on_sync_success = NULL,
-#endif
-                                },
-                                &s_app->time_sync),
-                            TAG, "Create time synchronization service");
 #endif
     ESP_RETURN_ON_ERROR(app_agent_service_create(&(app_agent_service_config_t){
 #if CONFIG_APP_CLAW_ENABLE_CLI
@@ -653,24 +659,6 @@ static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_r
     ESP_RETURN_ON_ERROR(app_event_router_create(&router_config), TAG, "Failed to init event router");
 #endif
 
-#if CONFIG_APP_CLAW_SCHEDULER
-    if (!strcmp(config->scheduler_enabled, "true"))
-        ESP_RETURN_ON_ERROR(claw_scheduler_create(
-                                &(claw_scheduler_config_t){
-                                    .schedules_path = paths->scheduler_rules_path,
-                                    .recovery_schedules_path = paths->scheduler_recovery_path,
-                                    .tick_ms = 1000,
-                                    .max_items = 32,
-                                    .task_stack_size = 6144,
-                                    .task_priority = 5,
-                                    .task_core = tskNO_AFFINITY,
-                                    .publish_event = app_scheduler_publish,
-                                    .persist_after_fire = true,
-                                    .await_completion = true,
-                                },
-                                &s_app->scheduler),
-                            TAG, "Failed to create scheduler");
-#endif
 #if CONFIG_APP_CLAW_EVENT_ROUTER
     ESP_RETURN_ON_ERROR(app_im_gateway_create(app_claw_handle_im_gateway_inbound, NULL), TAG,
                         "Failed to configure IM Gateway ingress");
@@ -684,7 +672,6 @@ static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_r
     ESP_RETURN_ON_ERROR(init_apps(paths), TAG, "Failed to init Apps");
 #endif
 
-    ESP_RETURN_ON_ERROR(app_claw_validate_endpoint(config), TAG, "Invalid LLM endpoint");
     agent_config.persistence_dir = paths->agent_root_dir;
     agent_config.skills_root_dir = paths->skills_root_dir;
     agent_config.system_skills_root_dir = paths->system_skills_root_dir;
@@ -693,14 +680,14 @@ static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_r
     agent_config.tool_route_ctx = app_agent_service_get();
 
     ESP_LOGI(TAG, "Initializing AgentSystem backend=%s base_url=%s model=%s token=%s",
-             config->llm_backend_type[0] ? config->llm_backend_type : "(unbound)",
-             config->llm_base_url[0] ? config->llm_base_url : "(empty)",
-             config->llm_model[0] ? config->llm_model : "(empty)", config->llm_api_key[0] ? "configured" : "missing");
+             config->llm.llm_backend_type[0] ? config->llm.llm_backend_type : "(unbound)",
+             config->llm.llm_base_url[0] ? config->llm.llm_base_url : "(empty)",
+             config->llm.llm_model[0] ? config->llm.llm_model : "(empty)", config->llm.llm_api_key[0] ? "configured" : "missing");
     ESP_RETURN_ON_ERROR(claw_agent_init(&agent_config), TAG, "Failed to initialize AgentSystem");
     s_app->agent_initialized = true;
-    if (config->llm_backend_type[0] || config->llm_model[0] || config->llm_base_url[0] || config->llm_api_key[0]) {
+    if (config->llm.llm_backend_type[0] || config->llm.llm_model[0] || config->llm.llm_base_url[0] || config->llm.llm_api_key[0]) {
         claw_agent_api_config_t api;
-        app_claw_fill_api_config(config, &api);
+        app_claw_fill_api_config(&config->llm, &api);
         ESP_RETURN_ON_ERROR(claw_agent_link_api(&api, CLAW_AGENT_API_PURPOSE_ROOT_AGENT, true), TAG,
                             "Failed to link root API");
     }
@@ -710,17 +697,23 @@ static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_r
     ESP_RETURN_ON_ERROR(claw_event_router_start(app_event_router_get()), TAG, "Failed to start event router");
 #endif
 #if CONFIG_APP_CLAW_SCHEDULER
-    if (s_app->scheduler)
-        ESP_RETURN_ON_ERROR(claw_scheduler_start(s_app->scheduler), TAG, "Failed to start scheduler");
+    ESP_RETURN_ON_ERROR(configure_scheduler(!strcmp(config->scheduler.scheduler_enabled, "true")), TAG, "Configure scheduler");
 #endif
-
 #if CONFIG_APP_CLAW_TIME_SYNC
-    if (s_app->time_sync)
-        ESP_RETURN_ON_ERROR(claw_time_sync_start(s_app->time_sync), TAG, "Start time synchronization service");
+    ESP_RETURN_ON_ERROR(configure_time_sync(!strcmp(config->time_sync.time_sync_enabled, "true")), TAG, "Configure time sync");
 #endif
-
-    ESP_RETURN_ON_ERROR(app_im_gateway_configure(config, NULL, paths->im_attachment_root), TAG,
-                        "Configure native IM backends");
+#if CONFIG_APP_CLAW_IM_TG
+    ESP_RETURN_ON_ERROR(app_im_gateway_configure("im.telegram", &config->telegram, paths->im_attachment_root), TAG, "Configure Telegram");
+#endif
+#if CONFIG_APP_CLAW_IM_QQ
+    ESP_RETURN_ON_ERROR(app_im_gateway_configure("im.qq", &config->qq, paths->im_attachment_root), TAG, "Configure QQ");
+#endif
+#if CONFIG_APP_CLAW_IM_FEISHU
+    ESP_RETURN_ON_ERROR(app_im_gateway_configure("im.feishu", &config->feishu, paths->im_attachment_root), TAG, "Configure Feishu");
+#endif
+#if CONFIG_APP_CLAW_IM_WECHAT
+    ESP_RETURN_ON_ERROR(app_im_gateway_configure("im.wechat", &config->wechat, paths->im_attachment_root), TAG, "Configure WeChat");
+#endif
 
 #if CONFIG_APP_CLAW_ENABLE_CLI
     ESP_RETURN_ON_ERROR(app_claw_cli_start(registry), TAG, "Failed to start CLI");
@@ -737,7 +730,6 @@ esp_err_t app_claw_start(const app_claw_config_t *config, claw_hw_registry_handl
     if (!config || !registry)
         return ESP_ERR_INVALID_ARG;
     ESP_RETURN_ON_ERROR(app_service_config_validate(config), TAG, "Invalid service configuration");
-    ESP_RETURN_ON_ERROR(app_claw_validate_endpoint(config), TAG, "Invalid LLM endpoint");
     ESP_RETURN_ON_ERROR(app_claw_ensure_config_lock(), TAG, "Create application owner");
     app_claw_state_t *app = atomic_load(&s_app);
     xSemaphoreTake(app->updates, portMAX_DELAY);
@@ -780,6 +772,8 @@ static esp_err_t app_claw_drain_locked(app_claw_state_t *app, int64_t deadline)
         ESP_RETURN_ON_ERROR(claw_scheduler_stop(app->scheduler, app_lifecycle_remaining_ms(deadline)), TAG,
                             "Drain scheduler");
 #endif
+    if (app->scheduler_ref) ESP_RETURN_ON_ERROR(claw_service_ref_quiesce(app->scheduler_ref, app_lifecycle_remaining_ms(deadline)), TAG, "Drain scheduler leases");
+    if (app->time_sync_ref) ESP_RETURN_ON_ERROR(claw_service_ref_quiesce(app->time_sync_ref, app_lifecycle_remaining_ms(deadline)), TAG, "Drain time leases");
     ESP_RETURN_ON_ERROR(app_im_gateway_stop(app_lifecycle_remaining_ms(deadline)), TAG, "Drain IM ingress and sends");
     ESP_RETURN_ON_ERROR(app_mcp_stop(), TAG, "Drain MCP requests");
 #if CONFIG_APP_CLAW_EVENT_ROUTER
@@ -824,6 +818,8 @@ static esp_err_t app_claw_drain_locked(app_claw_state_t *app, int64_t deadline)
         app->time_sync = NULL;
     }
 #endif
+    if (app->scheduler_ref) { ESP_RETURN_ON_ERROR(claw_service_ref_delete(app->scheduler_ref), TAG, "Delete scheduler reference"); app->scheduler_ref = NULL; }
+    if (app->time_sync_ref) { ESP_RETURN_ON_ERROR(claw_service_ref_delete(app->time_sync_ref), TAG, "Delete time reference"); app->time_sync_ref = NULL; }
     app_registry_deinit();
     if (app->audio_owned) {
         ESP_RETURN_ON_ERROR(audio_hub_stop(), TAG, "Stop application audio hub");
@@ -842,82 +838,47 @@ static esp_err_t app_claw_drain(void *ctx, int64_t deadline)
     return err;
 }
 
-esp_err_t app_claw_update_config(const app_claw_config_t *config)
+
+esp_err_t app_claw_configure(const char *component, const void *config)
 {
-    if (!config)
-        return ESP_ERR_INVALID_ARG;
-    if (!app_claw_is_running())
-        return ESP_ERR_INVALID_STATE;
-    ESP_RETURN_ON_ERROR(app_service_config_validate(config), TAG, "Invalid native service settings");
-    ESP_RETURN_ON_ERROR(app_claw_validate_endpoint(config), TAG, "Invalid LLM endpoint");
-    app_claw_config_t *previous = malloc(sizeof(*previous));
-    if (!previous)
-        return ESP_ERR_NO_MEM;
-    // Serialize reconfiguration without holding the reader lock during network
-    // shutdown, module updates or Agent calls. The callback path may read config.
+    if (!component || !config) return ESP_ERR_INVALID_ARG;
+    if (!app_claw_acquire()) return ESP_ERR_INVALID_STATE;
     xSemaphoreTake(s_app->updates, portMAX_DELAY);
-    if (!app_claw_is_running()) {
-        xSemaphoreGive(s_app->updates);
-        free(previous);
-        return ESP_ERR_INVALID_STATE;
-    }
-    xSemaphoreTake(s_app->config_lock, portMAX_DELAY);
-    *previous = s_app->config;
-    xSemaphoreGive(s_app->config_lock);
-    claw_agent_api_config_t api_config;
-    app_claw_fill_api_config(config, &api_config);
-    bool llm_changed = app_llm_config_changed(previous, config);
-    bool rollback_failed = false;
-    esp_err_t err = app_im_gateway_configure(config, previous, NULL);
-    if (err == ESP_OK && llm_changed)
-        err = app_lua_modules_update_config(app_lua_runtime_get(), config);
-    if (err == ESP_OK && llm_changed)
-        err = claw_agent_link_api(&api_config, CLAW_AGENT_API_PURPOSE_ROOT_AGENT, true);
-    if (err == ESP_OK) {
-        xSemaphoreTake(s_app->config_lock, portMAX_DELAY);
-        s_app->config = *config;
-        s_app->config_valid = true;
-        xSemaphoreGive(s_app->config_lock);
-    } else {
-        esp_err_t rollback = app_im_gateway_configure(previous, config, NULL);
-        if (rollback == ESP_OK && llm_changed)
-            rollback = app_lua_modules_update_config(app_lua_runtime_get(), previous);
-        rollback_failed = rollback != ESP_OK;
-        if (rollback_failed)
-            ESP_LOGE(TAG, "Failed to restore service configuration: %s", esp_err_to_name(rollback));
+    esp_err_t err = ESP_ERR_NOT_SUPPORTED;
+    if (!app_claw_is_running()) err = ESP_ERR_INVALID_STATE;
+    else if (!strcmp(component, "llm")) {
+        const app_llm_settings_t *llm = config;
+        err = settings_schema_validate(&app_llm_settings_schema, llm, NULL);
+        if (err == ESP_OK) err = app_lua_modules_configure_llm(llm);
+        if (err == ESP_OK) {
+            claw_agent_api_config_t api;
+            app_claw_fill_api_config(llm, &api);
+            err = claw_agent_link_api(&api, CLAW_AGENT_API_PURPOSE_ROOT_AGENT, true);
+        }
+    } else if (!strncmp(component, "im.", 3)) err = app_im_gateway_configure(component, config, NULL);
+    else if (!strcmp(component, "web_search")) err = app_lua_modules_configure_search(config);
+    else if (!strcmp(component, "http_policy")) err = app_lua_modules_configure_http(config);
+    else if (!strcmp(component, "scheduler")) err = configure_scheduler(!strcmp(((const scheduler_settings_t *)config)->scheduler_enabled, "true"));
+    else if (!strcmp(component, "time_sync")) err = configure_time_sync(!strcmp(((const time_sync_settings_t *)config)->time_sync_enabled, "true"));
+    else if (!strcmp(component, "mcp_server")) err = app_mcp_configure(!strcmp(((const mcp_server_settings_t *)config)->mcp_server_enabled, "true"));
+    else if (!strcmp(component, "time_rebase")) {
+#if CONFIG_APP_CLAW_SCHEDULER
+        claw_scheduler_handle_t scheduler = claw_service_ref_acquire(s_app->scheduler_ref);
+        err = scheduler ? claw_scheduler_handle_time_sync(scheduler) : ESP_OK;
+        if (scheduler) claw_service_ref_release(s_app->scheduler_ref);
+#else
+        err = ESP_OK;
+#endif
     }
     xSemaphoreGive(s_app->updates);
-    free(previous);
-    if (rollback_failed) {
-        // A failed restore cannot be advertised as the prior, consistent runtime.
-        esp_err_t stopped = app_claw_stop(15000);
-        if (stopped != ESP_OK)
-            ESP_LOGE(TAG, "Configuration rollback shutdown retained objects: %s", esp_err_to_name(stopped));
-    }
+    app_claw_release();
     return err;
 }
 
-esp_err_t app_claw_apply_config(const app_claw_config_t *config)
+bool app_claw_component_active(const char *component)
 {
-    app_claw_save_config_fn save_config = NULL;
-    void *save_user_ctx = NULL;
-    esp_err_t err;
-
-    if (!config) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    ESP_RETURN_ON_ERROR(app_claw_ensure_config_lock(), TAG, "config lock unavailable");
-
-    xSemaphoreTake(s_app->config_lock, portMAX_DELAY);
-    save_config = s_app->save_config;
-    save_user_ctx = s_app->save_config_ctx;
-    xSemaphoreGive(s_app->config_lock);
-
-    if (save_config) {
-        err = save_config(config, save_user_ctx);
-        if (err != ESP_OK) {
-            return err;
-        }
-    }
-    return app_claw_update_config(config);
+    if (!component || !app_claw_acquire()) return false;
+    bool available = app_claw_is_running() && app_lua_modules_config_available(component);
+    app_claw_release();
+    return available;
 }

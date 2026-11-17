@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include "sdkconfig.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -22,7 +23,7 @@
 #define HTTP_SERVER_UPLOAD_MAX_SIZE   (64 * 1024 * 1024)
 
 #define HTTP_WEBIM_RECEIPTS 16
-#define HTTP_WEBIM_WS_CLIENTS 8
+#define HTTP_WEBIM_WS_CLIENTS CONFIG_APP_HTTP_WS_CLIENTS
 struct http_webim_stream_t;
 typedef struct {
     char message_id[65];
@@ -46,6 +47,7 @@ typedef struct {
     http_webim_receipt_t webim_receipts[HTTP_WEBIM_RECEIPTS];
     size_t webim_receipt_next;
     httpd_handle_t server;
+    app_config_handle_t settings;
     char boot_id[17];
     char storage_base_path[HTTP_SERVER_PATH_MAX];
     http_server_services_t services;

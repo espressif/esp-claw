@@ -1,3 +1,4 @@
+#include "claw_service_ref.h"
 #pragma once
 #include "lua_module_system.h"
 #include "claw_time_sync.h"
@@ -6,4 +7,4 @@ void lua_system_add_details(lua_State *L, int table, int sections);
 #define SYSTEM_TASK_SNAPSHOT_MAX 512
 #define SYSTEM_TASK_SNAPSHOT_RESERVE 4
 void lua_system_add_services(lua_State *L);
-esp_err_t lua_system_register(claw_lua_runtime_handle_t runtime, claw_time_sync_handle_t time_sync);
+esp_err_t lua_system_register(claw_lua_runtime_handle_t runtime, claw_service_ref_handle_t time_sync);

@@ -1,4 +1,12 @@
-import { createEffect, createSignal, For, onCleanup, Show, type Component } from 'solid-js';
+import {
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+  type Component,
+} from 'solid-js';
 import { createStore } from 'solid-js/store';
 import { t } from '../i18n';
 import { fetchFileContent, fetchFileList, saveFileContent, type FileEntry } from '../api/client';
@@ -8,6 +16,7 @@ import { CollapsibleConfigBlock } from '../components/ui/ConfigBlocks';
 import { Button } from '../components/ui/Button';
 import { Banner } from '../components/ui/Banner';
 import { markDirty } from '../state/dirty';
+import { SavePanel } from '../components/ui/SavePanel';
 import { pushToast } from '../state/toast';
 
 type MemoryFile = {
@@ -51,7 +60,7 @@ export const MemoryPage: Component = () => {
   const [state, setState] = createStore<Record<string, MemoryStateItem>>(initialState());
   const [globalError, setGlobalError] = createSignal<string | null>(null);
   const [refreshing, setRefreshing] = createSignal(false);
-  const [initialized, setInitialized] = createSignal(false);
+  const saving = () => MEMORY_FILES.some((file) => state[file.path]!.saving);
 
   const isDirty = () =>
     MEMORY_FILES.some((file) => state[file.path]!.current !== state[file.path]!.baseline);
@@ -63,6 +72,8 @@ export const MemoryPage: Component = () => {
   onCleanup(() => markDirty('memory', false));
 
   const loadAll = async () => {
+    if (saving() || refreshing()) return;
+    if (isDirty() && !window.confirm(t('unsavedConfirmLeave'))) return;
     setGlobalError(null);
     setRefreshing(true);
     try {
@@ -92,7 +103,6 @@ export const MemoryPage: Component = () => {
           error: null,
         });
       }
-      setInitialized(true);
     } catch (err) {
       setGlobalError((err as Error).message);
     } finally {
@@ -101,6 +111,9 @@ export const MemoryPage: Component = () => {
   };
 
   const refreshOne = async (path: string) => {
+    if (saving() || refreshing() || state[path]!.loading) return;
+    if (state[path]!.current !== state[path]!.baseline && !window.confirm(t('unsavedConfirmLeave')))
+      return;
     setState(path, 'loading', true);
     setState(path, 'error', null);
     try {
@@ -123,30 +136,40 @@ export const MemoryPage: Component = () => {
   };
 
   const saveOne = async (path: string) => {
+    const content = state[path]!.current;
     setState(path, 'saving', true);
     setState(path, 'error', null);
     try {
-      await saveFileContent(path, state[path]!.current);
-      setState(path, 'baseline', state[path]!.current);
+      await saveFileContent(path, content);
+      setState(path, 'baseline', content);
       setState(path, 'exists', true);
-      pushToast(t('fileEditorSaved') as string, 'success');
+      return true;
     } catch (err) {
       setState(path, 'error', (err as Error).message);
       pushToast((err as Error).message, 'error');
+      return false;
     } finally {
       setState(path, 'saving', false);
     }
   };
 
-  const discardOne = (path: string) => {
-    setState(path, 'current', state[path]!.baseline);
+  const saveAll = async () => {
+    if (saving() || refreshing()) return;
+    for (const file of MEMORY_FILES) {
+      if (
+        file.editable &&
+        state[file.path]!.current !== state[file.path]!.baseline &&
+        !(await saveOne(file.path))
+      )
+        return;
+    }
+    pushToast(t('fileEditorSaved'), 'success');
+  };
+  const discardAll = () => {
+    for (const file of MEMORY_FILES) setState(file.path, 'current', state[file.path]!.baseline);
   };
 
-  createEffect(() => {
-    if (!initialized()) {
-      loadAll();
-    }
-  });
+  onMount(() => void loadAll());
 
   return (
     <TabShell>
@@ -154,13 +177,18 @@ export const MemoryPage: Component = () => {
         title={t('memoryTitle') as string}
         description={t('memoryDescription') as string}
         actions={
-          <Button size="sm" variant="secondary" onClick={loadAll} disabled={refreshing()}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={loadAll}
+            disabled={refreshing() || saving()}
+          >
             {t('memoryRefreshAll')}
           </Button>
         }
       />
       <Show when={globalError()}>
-        <div class="px-5 pt-4">
+        <div class="page-inset pt-4">
           <Banner kind="error" message={globalError() ?? undefined} />
         </div>
       </Show>
@@ -174,14 +202,21 @@ export const MemoryPage: Component = () => {
                 title={t(file.titleKey) as string}
                 defaultOpen
                 headerEnd={
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => refreshOne(file.path)}
-                    disabled={data().loading}
-                  >
-                    {t('memoryRefresh')}
-                  </Button>
+                  <>
+                    <Show when={dirty()}>
+                      <span class="text-xs text-[var(--color-orange)]">
+                        {t('unsavedIndicator')}
+                      </span>
+                    </Show>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => refreshOne(file.path)}
+                      disabled={data().loading || refreshing() || saving()}
+                    >
+                      {t('memoryRefresh')}
+                    </Button>
+                  </>
                 }
               >
                 <div class="flex flex-col gap-3 pt-2">
@@ -200,9 +235,11 @@ export const MemoryPage: Component = () => {
                   >
                     <textarea
                       spellcheck={false}
+                      aria-label={t(file.titleKey)}
                       readonly={!file.editable}
+                      disabled={refreshing() || data().loading}
                       class={[
-                        'w-full min-h-[220px] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)] p-3 text-[0.88rem] leading-6 font-mono text-[var(--color-text-primary)] focus:outline-none focus:border-[rgba(232,54,45,0.4)]',
+                        'memory-editor w-full min-h-[220px] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)] p-3 text-[0.88rem] leading-6 font-mono text-[var(--color-text-primary)] focus:outline-none focus:border-[rgba(232,54,45,0.4)]',
                         file.titleKey === 'memoryCardLongTerm' ? 'min-h-[300px]' : '',
                       ].join(' ')}
                       value={data().current}
@@ -212,37 +249,19 @@ export const MemoryPage: Component = () => {
                       }}
                     />
                   </Show>
-                  <Show when={file.editable}>
-                    <div class="flex flex-wrap items-center justify-end gap-2">
-                      <Show when={dirty()}>
-                        <span class="text-[0.78rem] text-[var(--color-orange)] font-medium mr-auto sm:mr-0">
-                          ●&nbsp;{t('unsavedIndicator')}
-                        </span>
-                      </Show>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={!dirty() || data().saving}
-                        onClick={() => discardOne(file.path)}
-                      >
-                        {t('discardBtn')}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        disabled={!dirty() || data().saving}
-                        onClick={() => saveOne(file.path)}
-                      >
-                        {data().saving ? '…' : t('fileEditorSave')}
-                      </Button>
-                    </div>
-                  </Show>
                 </div>
               </CollapsibleConfigBlock>
             );
           }}
         </For>
       </div>
+      <SavePanel
+        dirty={isDirty()}
+        saving={saving() || refreshing()}
+        onSave={() => void saveAll()}
+        onDiscard={discardAll}
+        saveLabel={t('memorySaveAll')}
+      />
     </TabShell>
   );
 };

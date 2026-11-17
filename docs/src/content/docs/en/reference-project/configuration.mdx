@@ -10,13 +10,13 @@ import LinkToSource from '@/components/LinkToSource.astro';
 ESP-Claw `edge_agent` uses menuconfig (`sdkconfig`) for initial default settings, and uses NVS to persist runtime configuration changes.
 
 `edge_agent` stores configuration in the NVS namespace `app`.
-At boot, it loads default values from menuconfig first, then overrides them with keys stored in NVS (if present).
-The field list and read/write logic are in <LinkToSource relativePath="application/edge_agent/components/app_config/app_config.c" />.
+Read precedence is: component record → legacy individual NVS keys → build defaults. Each component uses a complete record with a format version and revision.
+Coordination and read/write logic are in <LinkToSource relativePath="application/edge_agent/components/app_config/app_config.c" />.
 
 <Aside title="How to understand precedence">
-  **Effective runtime value = use NVS value if present; otherwise use compile-time default.**
+  **Saved and active settings are reported separately; they can differ while awaiting restart or after an apply failure.**
 
-  So: once you save from Web or serial tools for the first time, NVS takes precedence; to “restore factory defaults”, clear the related NVS keys.
+  Old credentials and keys are not automatically deleted. Component records override legacy keys; restore a compatible NVS backup before returning to old firmware.
 </Aside>
 
 ## edge_agent configuration fields
@@ -28,9 +28,55 @@ For detailed explanations of these fields, see the Web configuration documentati
 
 ## Native Services and Configuration Format
 
-`enabled_channels` selects `telegram,qq,feishu,wechat`; an empty string enables all and `none` disables all. `scheduler_enabled`, `time_sync_enabled` and `mcp_server_enabled` accept only the strings `true` or `false`; service switches require a restart. `enabled_lua_modules` independently controls module registration.
+IM channels use independent `telegram_enabled`, `qq_enabled`, `feishu_enabled`, and `wechat_enabled` switches. Legacy `enabled_channels` CSV remains readable and convertible. Service switches apply at runtime; `enabled_lua_modules` independently controls startup registration and requires restart.
 
-`runtime_format` identifies the configuration protocol, currently `2`. Fresh installs initialize automatically; existing legacy or corrupt markers are preserved and pause application startup. Migration commits the version marker only after writing all fields, retaining the old selection on failure for retry. Reading settings does not persist defaults.
+`runtime_format` identifies the configuration protocol, currently `2`. Fresh installs initialize automatically; existing legacy or corrupt markers are preserved and pause application startup. Migration commits the version marker last after writing component records, retaining the old selection on failure for retry. Reading settings does not persist defaults.
+
+## Component settings and application
+
+Each component defines its fields, defaults, capacities, and validation; the application coordinates persistence and service lifecycles. See <LinkToSource relativePath="application/edge_agent/components/app_config/app_config_catalog.c" />.
+
+| Configuration domain | Application |
+| --- | --- |
+| `wifi` | Test the new station before saving; retain the prior AP during testing and restore prior settings on failure |
+| `llm` | New settings at the next Agent iteration; in-flight calls retain their original configuration |
+| `im.telegram`, `im.qq`, `im.feishu`, `im.wechat` | Update channels independently; disabling releases backend resources |
+| `web_search`, `http_policy` | New settings on the next call; in-flight calls retain their snapshot |
+| `scheduler`, `time_sync`, `mcp_server` | Start or stop native services at runtime |
+| `time` | Update timezone and refresh schedule calculations |
+| `lua_modules` | Takes effect after restart |
+
+Wi-Fi changes may disconnect the page briefly. Station testing waits up to 20 seconds; failure restores the prior settings, and reconnecting may take additional time. Reconnect and inspect configuration if the result remains unconfirmed.
+When the corresponding search or HTTP Lua module is not registered, settings are saved as inactive; enable that module and restart to use them. Switches for components absent from the firmware are disabled.
+Disabling Scheduler preserves definitions and checkpoints. Disabling MCP retains exports; re-enabling can resume a previously running server, while first use still requires script registration.
+
+## Configuration API and results
+
+`GET /api/config?groups=time` reads groups and also accepts component IDs such as `groups=im.qq`. `_meta.providers` reports saved and active revisions, availability, and state.
+Submit changed fields only, with the affected component revisions in `_revisions`. A stale revision or an existing configuration operation returns `409`; reload before editing again. Values retain the string protocol, including `true` / `false` strings for booleans.
+Unknown fields, duplicates, incorrect types, and out-of-range numbers are rejected. Secret fields return only `********`; omit unchanged fields, explicitly send an empty string to clear them, and never submit the placeholder.
+
+```sh
+curl 'http://esp-claw.local/api/config?groups=time'
+curl -H 'Content-Type: application/json' -d '{"time_timezone":"UTC0","_revisions":{"time":3}}' http://esp-claw.local/api/config
+curl 'http://esp-claw.local/api/config/operations?operation_id=12'
+```
+
+Replace `3` and `12` with the revision read from the device and the returned operation ID. `202` means acceptance only; wait for `done: true`, then inspect `ok` and component states.
+States include `applied`, `applying`, `requires_restart`, `saved` (the module is inactive), `failed`, and `unavailable` (absent from this firmware).
+A failed live update retains its prior record and attempts to restore the prior runtime; failed restoration closes application admission while retaining settings and diagnostics. Multi-component requests run in order, stop at the first failure, and retain earlier successful results.
+Other settings remain visible when a legacy field exceeds component capacity; repair must explicitly replace unreadable fields and preserves other legacy data. A corrupt complete record requires full replacement or backup restoration.
+
+## Wi-Fi CLI
+
+`wifi --set --ssid <ssid> --password <password>` asynchronously saves and applies through the same processor and prints an operation ID; add `--apply` to wait. Standalone `wifi --apply` reapplies saved settings.
+`wifi --status` reports runtime and saved settings; `wifi --scan` scans APs. Web and CLI edits share serialization and component revisions.
+
+## Resources and diagnostics
+
+Edits allocate temporary values per component, with no resident management task when idle or application-wide configuration mirror. HTTP JSON streams through a fixed 512 B buffer; directory pages default to 32 entries and allow up to 64, with the browser fetching later pages.
+System status reports free and minimum free internal RAM, its largest free block, free PSRAM, and HTTP stack headroom for board measurements.
+`APP_HTTP_TASK_STACK` defaults to 12288 B, `APP_HTTP_MAX_CLIENTS` to 6, and `APP_HTTP_WS_CLIENTS` to 2; adjust through menuconfig and retain measured stack headroom.
 
 ## Compile-time Kconfig options
 

@@ -1,5 +1,6 @@
 // Private Telegram state: lifecycle owns config; only the poll worker changes the update offset.
 #pragma once
+#include "claw_im_limits.h"
 #include "claw_im_tg.h"
 #include "claw_im_attachment.h"
 #include "cJSON.h"
@@ -7,7 +8,7 @@
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include <stdatomic.h>
-#define TG_TOKEN_BYTES 192
+#define TG_TOKEN_BYTES CLAW_IM_TELEGRAM_TOKEN_BYTES
 #define TG_TEXT_CHUNK_BYTES 4096
 #define TG_ATTACHMENT_QUEUE 8
 #define TG_POLL_SECONDS 1

@@ -10,9 +10,10 @@ import {
 /* Aligns with ImPage: flat list + row header + tinted body. */
 
 const ROW_CLASS =
-  'flex items-center gap-3 py-3 px-5 hover:bg-white/[0.015] transition-colors select-none';
+  'flex items-center gap-3 py-3 page-inset hover:bg-white/[0.015] transition-colors select-none';
 
-const BODY_CLASS = 'px-5 pb-5 pt-1 bg-white/[0.015] border-t border-[var(--color-border-subtle)]';
+const BODY_CLASS =
+  'page-inset pb-5 pt-1 bg-white/[0.015] border-t border-[var(--color-border-subtle)]';
 
 export const ChevronIcon: Component<{ open: boolean }> = (props) => (
   <svg
@@ -37,7 +38,7 @@ type StaticConfigBlockProps = { title: string; class?: string };
 /** Non-collapsible block: title row + always-visible body (ImPage-style, no chevron). */
 export const StaticConfigBlock: ParentComponent<StaticConfigBlockProps> = (props) => (
   <div class={props.class}>
-    <div class="flex items-center gap-3 py-3 px-5 select-none">
+    <div class="flex items-center gap-3 py-3 page-inset select-none">
       <span class="text-[0.9rem] font-semibold text-[var(--color-text-primary)] truncate">
         {props.title}
       </span>

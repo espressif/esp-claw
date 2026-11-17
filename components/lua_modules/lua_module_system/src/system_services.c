@@ -10,7 +10,7 @@
 #define SYSTEM_RESTART_MIN_DELAY_MS 100
 #define SYSTEM_RESTART_MAX_DELAY_MS 60000
 
-typedef struct {esp_timer_handle_t restart; claw_time_sync_handle_t time_sync;} system_context_t;
+typedef struct {esp_timer_handle_t restart; claw_service_ref_handle_t time_sync;} system_context_t;
 
 void lua_system_push_uint(lua_State *L, uint64_t value)
 {
@@ -37,7 +37,10 @@ static int system_sync_time(lua_State *L)
     system_context_t *context = claw_lua_module_context(L,"system");
     if (!context->time_sync) return claw_lua_module_error(L,"unavailable","time synchronization service is disabled");
     lua_createtable(L,0,1);lua_pushliteral(L,"accepted");lua_setfield(L,-2,"status");
-    esp_err_t err = claw_time_sync_request(context->time_sync);
+    claw_time_sync_handle_t service = claw_service_ref_acquire(context->time_sync);
+    if (!service) return claw_lua_module_error(L,"unavailable","time synchronization service is disabled");
+    esp_err_t err = claw_time_sync_request(service);
+    claw_service_ref_release(context->time_sync);
     if (err != ESP_OK) return claw_lua_module_error(L,"unavailable",esp_err_to_name(err));
     return 1;
 }
@@ -56,7 +59,7 @@ static void system_delete(void *ctx)
     free(context);
 }
 
-esp_err_t lua_system_register(claw_lua_runtime_handle_t runtime, claw_time_sync_handle_t time_sync)
+esp_err_t lua_system_register(claw_lua_runtime_handle_t runtime, claw_service_ref_handle_t time_sync)
 {
     system_context_t *context=calloc(1,sizeof(*context));
     if (!context) return ESP_ERR_NO_MEM;

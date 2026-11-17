@@ -1,3 +1,4 @@
+import { ConfigApplyStatus } from '../components/ui/ConfigApplyStatus';
 import { createEffect, createMemo, createSignal, Show, type Component } from 'solid-js';
 import { t } from '../i18n';
 import type { AppConfig } from '../api/client';
@@ -367,17 +368,21 @@ export const LlmPage: Component = () => {
     <TabShell>
       <PageHeader title={t('navLlm') as string} description={t('sectionLlm') as string} />
       <Show when={tab.loading()}>
-        <div class="px-5 pt-4">
+        <div class="page-inset pt-4">
           <Banner kind="info" message={t('statusLoading') as string} />
         </div>
       </Show>
       <Show when={validationError() ?? tab.error()}>
-        <div class="px-5 pt-4">
+        <div class="page-inset pt-4">
           <Banner kind="error" message={validationError() ?? tab.error() ?? undefined} />
         </div>
       </Show>
       {/* Wait for the loaded baseline before accepting edits. */}
-      <fieldset class="min-w-0 border-0 p-0 m-0 mt-2 divide-y divide-[var(--color-border-subtle)]" disabled={tab.loading()} aria-busy={tab.loading()}>
+      <fieldset
+        class="min-w-0 border-0 p-0 m-0 mt-2 divide-y divide-[var(--color-border-subtle)]"
+        disabled={tab.loading()}
+        aria-busy={tab.loading()}
+      >
         <StaticConfigBlock title={t('sectionLlm') as string}>
           <div class="flex flex-col gap-3 pt-2">
             <div class="flex flex-col gap-2">
@@ -526,8 +531,16 @@ export const LlmPage: Component = () => {
         saving={tab.saving()}
         onSave={() => handleSave().catch(() => undefined)}
         onDiscard={tab.discard}
-        note={t('restartHint') as string}
+        note={t('configAutoApply') as string}
       />
+      <ConfigApplyStatus groups={['llm']} />
+      <Show when={tab.error()}>
+        <div class="page-inset pb-4">
+          <Button variant="secondary" onClick={() => void tab.reload()}>
+            {t('configReloadDraft')}
+          </Button>
+        </div>
+      </Show>
     </TabShell>
   );
 };

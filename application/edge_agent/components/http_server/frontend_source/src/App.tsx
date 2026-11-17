@@ -1,4 +1,14 @@
-import { createEffect, createMemo, createSignal, lazy, on, onCleanup, onMount, Show, Suspense } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  lazy,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  Suspense,
+} from 'solid-js';
 import type { Component } from 'solid-js';
 
 import { fetchStatus, restartDevice } from './api/client';
@@ -21,6 +31,7 @@ import {
   reloadStatus,
 } from './state/config';
 import { pushToast } from './state/toast';
+import { installViewport } from './state/responsive';
 
 const StatusPage = lazy(() =>
   import('./pages/StatusPage').then((mod) => ({ default: mod.StatusPage })),
@@ -62,10 +73,11 @@ function readTabFromHash(): RouteId {
   const hash = window.location.hash.replace(/^#\/?/, '');
   if (hash === 'search') return 'webreq';
   if (hash === 'start') return 'start';
-  return LEAF_IDS.includes(hash as TabId) ? (hash as TabId) : 'status';
+  return LEAF_IDS.includes(hash as TabId) ? (hash as TabId) : 'webim';
 }
 
 const App: Component = () => {
+  installViewport();
   const statusReady = createMemo(() => appStatus() !== null);
   const [currentTab, setCurrentTab] = createSignal<RouteId>(readTabFromHash());
   const [restartOverlay, setRestartOverlay] = createSignal<RestartOverlayState>({
@@ -136,9 +148,11 @@ const App: Component = () => {
     setCurrentTab(next);
   };
 
-  createEffect(on([configGeneration, statusReady], () => {
-    if (statusReady()) void bootstrap();
-  }));
+  createEffect(
+    on([configGeneration, statusReady], () => {
+      if (statusReady()) void bootstrap();
+    }),
+  );
 
   const bootstrap = async () => {
     const tasks: Array<[string, () => Promise<unknown>]> = [
@@ -259,7 +273,7 @@ const App: Component = () => {
         <Show when={configGeneration() + 1} keyed>
           {(_generation) => (
             <fieldset
-              class="min-w-0 border-0 m-0 p-0"
+              class="app-session min-w-0 border-0 m-0 p-0"
               disabled={!deviceConnected() || configSyncError()}
             >
               <Show

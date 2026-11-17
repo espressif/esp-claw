@@ -1,5 +1,6 @@
 import { Show, type Component, type JSX } from 'solid-js';
 import { t } from '../../i18n';
+import { LanguageSwitcher } from './LanguageSwitcher';
 import { appStatus, deviceConnected } from '../../state/config';
 
 export const Logo: Component<{ class?: string }> = (props) => (
@@ -100,23 +101,26 @@ export const StatusSummary: Component<{ class?: string; compact?: boolean }> = (
 };
 
 type StatusBarProps = {
+  title: JSX.Element;
   leadingSlot?: JSX.Element;
-  slot?: () => any;
+  actions?: JSX.Element;
 };
 
-export const StatusBar: Component<StatusBarProps> = (props) => {
-  return (
-    <header class="flex items-center justify-between gap-3 h-14 px-4 sm:px-5 border-b border-[var(--color-border-subtle)] bg-[rgba(10,11,14,0.85)] backdrop-blur-md sticky top-0 z-40">
-      <div class="flex items-center gap-3 sm:gap-4 min-w-0">
-        {props.leadingSlot}
-        <a href="/" class="flex items-center text-[var(--color-text-primary)] no-underline">
-          <Logo />
-        </a>
-        <div class="hidden lg:flex">
-          <StatusSummary />
-        </div>
+export const StatusBar: Component<StatusBarProps> = (props) => (
+  <header class="shell-header">
+    <div class="shell-header-start">
+      {props.leadingSlot}
+      <a href="/" class="desktop-only shell-logo" aria-label="ESP-Claw">
+        <Logo />
+      </a>
+      <h1 class="shell-title compact-only">{props.title}</h1>
+      <div class="desktop-only">
+        <StatusSummary />
       </div>
-      <div class="flex items-center gap-2">{props.slot?.()}</div>
-    </header>
-  );
-};
+    </div>
+    <div class="shell-header-actions">
+      {props.actions}
+      <LanguageSwitcher />
+    </div>
+  </header>
+);

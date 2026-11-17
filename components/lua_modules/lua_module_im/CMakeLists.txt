@@ -27,6 +27,8 @@ list(APPEND srcs
     "src/claw_im_catalog.c"
     "src/claw_im_session_command.c"
 )
-idf_component_register(SRCS ${srcs} INCLUDE_DIRS "src"
-    REQUIRES claw_lua_runtime agent_host claw_utils agent-framework nvs_flash
+idf_component_register(
+    SRCS "src/telegram_settings.c" "src/qq_settings.c" "src/feishu_settings.c" "src/wechat_settings.c"
+ ${srcs} INCLUDE_DIRS "src"
+    REQUIRES settings claw_lua_runtime agent_host claw_utils agent-framework nvs_flash
         esp_http_client esp_timer esp_hw_support freertos mbedtls cjson ${platform_dependencies})

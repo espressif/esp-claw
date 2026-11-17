@@ -35,7 +35,7 @@ model {
       metadata { source 'application/edge_agent/components/http_server/http_server_webim_sessions.c; application/edge_agent/components/http_server/http_server_webim_api.c; application/edge_agent/components/http_server/http_server_webim_stream.c' }
     }
     config = component 'app_config' {
-      description '业务配置 schema、读取与保存；借助通用 settings 存储'
+      description '按组件修订号、按需管理任务、应用与回滚；组件拥有 schema'
       metadata { source 'application/edge_agent/components/app_config/' }
     }
     board = component 'Board Manager' {
@@ -97,8 +97,11 @@ model {
   esp.main -[calls]-> esp.mosaico 'Mosaico 启动 Iris；本地 runtime 成功后确认健康'
   esp.main -[calls]-> esp.network.wifi_manager '配置 AP / STA'
   esp.main -[calls]-> esp.network.captive_dns '按配网模式启动 DNS'
-  esp.http -[calls]-> esp.config '读取与保存业务配置'
-  esp.config -[calls]-> esp.foundation.settings '通过通用存储访问 NVS'
+  esp.http -[calls]-> esp.config '读取组件配置；提交变更并查询应用结果'
+  esp.config -[calls]-> esp.foundation.settings '读取组件 schema；保存单个版本化记录'
+  esp.config -[calls]-> esp.main '回调：应用或恢复变更组件'
+  esp.main -[calls]-> esp.config '拥有配置对象；注入应用与恢复回调'
+  esp.main -[calls]-> esp.app_shell.app_claw.lifecycle '仅重新配置变更组件；失败保留诊断入口'
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.runtime.claw_lua_runtime '创建、启动、取消与销毁'
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.runtime.agent_host '创建；排空接纳回执与 Session 流后释放'
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.runtime.app_registry '初始化与释放 App registry'

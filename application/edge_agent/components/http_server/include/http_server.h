@@ -39,8 +39,6 @@ typedef struct {
 } http_server_wechat_login_status_t;
 
 typedef struct {
-    esp_err_t (*load_config)(app_config_t *config);
-    esp_err_t (*save_config)(const app_config_t *config);
     esp_err_t (*get_wifi_status)(http_server_wifi_status_t *status);
     esp_err_t (*restart_device)(void);
     esp_err_t (*wechat_login_start)(const char *account_id, bool force);
@@ -50,6 +48,7 @@ typedef struct {
 
 typedef struct {
     const char *storage_base_path;
+    app_config_handle_t settings;
     http_server_services_t services;
 } http_server_config_t;
 

@@ -238,3 +238,12 @@ esp_err_t claw_mcp_server_delete(claw_mcp_server_handle_t server)
     free(server);
     return ESP_OK;
 }
+
+bool claw_mcp_server_is_running(claw_mcp_server_handle_t handle)
+{
+    if (!handle) return false;
+    xSemaphoreTake(handle->control, portMAX_DELAY);
+    bool running = handle->running;
+    xSemaphoreGive(handle->control);
+    return running;
+}

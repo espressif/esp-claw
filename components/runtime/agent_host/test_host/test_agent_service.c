@@ -436,7 +436,7 @@ esp_err_t claw_im_catalog_set_delivery(claw_im_catalog_handle_t h, uint32_t id, 
     atomic_fetch_add(&delivery_updates, 1);
     return ESP_OK;
 }
-claw_scheduler_handle_t app_scheduler_get(void) { return NULL; }
+claw_service_ref_handle_t app_scheduler_ref_get(void) { return NULL; }
 esp_err_t claw_scheduler_complete_event(claw_scheduler_handle_t h, const char *id, esp_err_t result)
 { (void)h; (void)id; (void)result; assert(false); return ESP_FAIL; }
 static void check_result_authority(void)

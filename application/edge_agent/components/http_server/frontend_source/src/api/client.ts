@@ -4,111 +4,29 @@ const TAR_MAX_FILES = 50;
 
 type BlobBytes = Uint8Array<ArrayBuffer>;
 
-export type AppConfig = {
-  wifi_ssid: string;
-  wifi_password: string;
-  ap_ssid: string;
-  ap_password: string;
-  ap_behavior: string;
-  llm_api_key: string;
-  llm_backend_type: string;
-  llm_endpoint_provider: string;
-  llm_model: string;
-  llm_base_url: string;
-  llm_auth_type: string;
-  llm_timeout_ms: string;
-  llm_max_tokens: string;
-  llm_default_image_max_bytes: string;
-  llm_max_tokens_field: string;
-  llm_reasoning_effort: string;
-  llm_supports_tools: string;
-  llm_supports_vision: string;
-  llm_image_remote_url_only: string;
-  qq_app_id: string;
-  qq_app_secret: string;
-  qq_msg_type: string;
-  feishu_app_id: string;
-  feishu_app_secret: string;
-  tg_bot_token: string;
-  wechat_token: string;
-  wechat_base_url: string;
-  wechat_cdn_base_url: string;
-  wechat_account_id: string;
-  search_brave_key: string;
-  search_provider: string;
-  search_bocha_key: string;
-  search_tavily_key: string;
-  search_http_allowlist: string;
-  runtime_format: string;
-  enabled_channels: string;
-  scheduler_enabled: string;
-  time_sync_enabled: string;
-  mcp_server_enabled: string;
-  enabled_lua_modules: string;
-  time_timezone: string;
+import type { AppConfig, ConfigGroup } from './configSchema';
+export type { AppConfig, ConfigGroup, ConfigComponent } from './configSchema';
+export { GROUP_FIELDS, COMPONENT_FIELDS, SECRET_CONFIG_FIELDS } from './configSchema';
+
+export type ConfigComponentStatus = {
+  id: import('./configSchema').ConfigComponent;
+  group: ConfigGroup;
+  available: boolean;
+  apply_mode: 'runtime' | 'restart';
+  revision: number;
+  active_revision: number;
+  state: 'applied' | 'applying' | 'saved' | 'requires_restart' | 'failed' | 'unavailable';
+  error: string;
 };
-
-/** Server-side configuration groups (must stay in sync with
- * CONFIG_FIELDS in http_server_config_api.c). */
-export type ConfigGroup = 'wifi' | 'llm' | 'im' | 'search' | 'services' | 'skills' | 'time';
-
-export const GROUP_FIELDS: Record<ConfigGroup, (keyof AppConfig)[]> = {
-  wifi: ['wifi_ssid', 'wifi_password', 'ap_ssid', 'ap_password', 'ap_behavior'],
-  llm: [
-    'llm_api_key',
-    'llm_backend_type',
-    'llm_endpoint_provider',
-    'llm_model',
-    'llm_base_url',
-    'llm_auth_type',
-    'llm_timeout_ms',
-    'llm_max_tokens',
-    'llm_default_image_max_bytes',
-    'llm_max_tokens_field',
-    'llm_reasoning_effort',
-    'llm_supports_tools',
-    'llm_supports_vision',
-    'llm_image_remote_url_only',
-  ],
-  im: [
-    'enabled_channels',
-    'qq_app_id',
-    'qq_app_secret',
-    'qq_msg_type',
-    'feishu_app_id',
-    'feishu_app_secret',
-    'tg_bot_token',
-    'wechat_token',
-    'wechat_base_url',
-    'wechat_cdn_base_url',
-    'wechat_account_id',
-  ],
-  search: [
-    'search_provider',
-    'search_bocha_key',
-    'search_brave_key',
-    'search_tavily_key',
-    'search_http_allowlist',
-  ],
-  services: ['runtime_format', 'scheduler_enabled', 'time_sync_enabled', 'mcp_server_enabled'],
-  skills: ['enabled_lua_modules'],
-  time: ['time_timezone'],
+export type ConfigMeta = { providers: ConfigComponentStatus[] };
+export type ConfigResponse = Partial<AppConfig> & { _meta: ConfigMeta };
+export type ConfigOperation = {
+  operation_id: number;
+  done: boolean;
+  ok: boolean;
+  error: string;
+  _meta: ConfigMeta;
 };
-
-/** Sensitive NVS fields masked on GET (must stay in sync with
- * is_sensitive_config_field() in http_server_config_api.c). */
-export const SECRET_CONFIG_FIELDS: readonly (keyof AppConfig)[] = [
-  'wifi_password',
-  'ap_password',
-  'llm_api_key',
-  'qq_app_secret',
-  'feishu_app_secret',
-  'tg_bot_token',
-  'wechat_token',
-  'search_brave_key',
-  'search_tavily_key',
-  'search_bocha_key',
-];
 
 /** Build a partial-write patch containing only keys whose values differ
  * from the baseline. Unchanged secrets are omitted so masked GET values
@@ -133,6 +51,7 @@ export function blankConfig(): Partial<AppConfig> {
 }
 
 export type StatusInfo = {
+  memory?: { internal_free: number; internal_min_free: number; internal_largest_block: number; psram_free: number; http_stack_free: number };
   runtime_ready: boolean;
   boot_id: string;
   wifi_connected: boolean;
@@ -194,6 +113,10 @@ async function parseError(response: Response, fallback: string): Promise<Error> 
   return new Error(fallback);
 }
 
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
 async function request<T>(
   url: string,
   init: RequestInit | undefined,
@@ -204,7 +127,8 @@ async function request<T>(
     ...init,
   });
   if (!response.ok) {
-    throw await parseError(response, fallbackError);
+    const error = await parseError(response, fallbackError);
+    throw new ApiError(response.status, error.message);
   }
   const contentType = response.headers.get('Content-Type') || '';
   if (contentType.includes('application/json')) {
@@ -220,39 +144,34 @@ export function fetchStatus(signal?: AbortSignal) {
 /** Fetch a subset of the configuration, filtered by group names. */
 export function fetchConfigGroups(groups: ConfigGroup[] | 'all') {
   if (groups === 'all') {
-    return request<Partial<AppConfig>>('/api/config', { signal: AbortSignal.timeout(10000) }, 'Failed to load config');
+    return request<ConfigResponse>('/api/config', { signal: AbortSignal.timeout(10000) }, 'Failed to load config');
   }
   if (groups.length === 0) {
-    return Promise.resolve({} as Partial<AppConfig>);
+    return Promise.resolve({ _meta: { providers: [] } } as ConfigResponse);
   }
   const qs = 'groups=' + encodeURIComponent(groups.join(','));
-  return request<Partial<AppConfig>>('/api/config?' + qs, { signal: AbortSignal.timeout(10000) }, 'Failed to load config');
+  return request<ConfigResponse>('/api/config?' + qs, { signal: AbortSignal.timeout(10000) }, 'Failed to load config');
 }
 
 /** Fetch individual named fields (advanced). */
 export function fetchConfigFields(fields: (keyof AppConfig)[]) {
-  if (fields.length === 0) return Promise.resolve({} as Partial<AppConfig>);
+  if (fields.length === 0) return Promise.resolve({ _meta: { providers: [] } } as ConfigResponse);
   const qs = 'fields=' + encodeURIComponent(fields.join(','));
-  return request<Partial<AppConfig>>('/api/config?' + qs, { signal: AbortSignal.timeout(10000) }, 'Failed to load config');
+  return request<ConfigResponse>('/api/config?' + qs, { signal: AbortSignal.timeout(10000) }, 'Failed to load config');
 }
 
 /** Partial save: only keys present in the patch are written; absent
  * keys remain untouched in NVS. */
-export async function saveConfigPatch(patch: Partial<AppConfig>) {
-  return request<{
-    ok?: boolean;
-    applied?: number;
-    message?: string;
-    error?: string;
-  }>(
-    '/api/config',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    },
-    'Failed to save config',
-  );
+export function saveConfigPatch(patch: Partial<AppConfig>, revisions: Record<string, number>) {
+  return request<ConfigOperation>('/api/config', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...patch, _revisions: revisions }),
+    signal: AbortSignal.timeout(10000),
+  }, 'Failed to submit configuration');
+}
+export function fetchConfigOperation(operation: number) {
+  return request<ConfigOperation>('/api/config/operations?operation_id=' + operation,
+    { signal: AbortSignal.timeout(4000) }, 'Failed to read configuration operation');
 }
 
 export async function fetchLuaModules() {
@@ -265,12 +184,17 @@ export async function fetchLuaModules() {
 }
 
 export async function fetchFileList(path: string, signal?: AbortSignal) {
-  const data = await request<{ path: string; entries: FileEntry[] }>(
-    '/api/files?path=' + encodeURIComponent(path),
-    { signal },
-    'Failed to load file list',
-  );
-  return data;
+  const entries = new Map<string, FileEntry>();
+  let offset = 0;
+  for (;;) {
+    const page = await request<{ path: string; entries: FileEntry[]; next_offset?: number | null }>(
+      '/api/files?path=' + encodeURIComponent(path) + '&offset=' + offset + '&limit=32',
+      { signal }, 'Failed to load file list');
+    for (const entry of page.entries) entries.set(entry.path, entry);
+    if (page.next_offset == null) return { path: page.path, entries: [...entries.values()] };
+    if (page.next_offset <= offset) throw new Error('Invalid directory page');
+    offset = page.next_offset;
+  }
 }
 
 export async function fetchFileContent(path: string, options: { allowMissing?: boolean } = {}) {

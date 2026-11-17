@@ -26,6 +26,7 @@
 static const char *TAG = "wifi_manager";
 
 #define WIFI_CONNECTED_BIT BIT0
+#define WIFI_CONFIG_TEST_MS 20000
 
 #ifndef CONFIG_APP_WIFI_AP_SSID_PREFIX
 #define CONFIG_APP_WIFI_AP_SSID_PREFIX "esp-claw"
@@ -103,7 +104,7 @@ static bool wifi_manager_ap_behavior_is_valid(const char *ap_behavior)
 
 static void copy_owned_string(char *dst, size_t dst_size, const char *src)
 {
-    strlcpy(dst, src ? src : "", dst_size);
+    if (dst != src) strlcpy(dst, src ? src : "", dst_size);
 }
 
 static void sync_owned_config(const wifi_manager_config_t *config)
@@ -174,20 +175,23 @@ static void compose_ap_ssid(void)
     ESP_LOGI(TAG, "Provisioning AP SSID: %s", s_ap_ssid);
 }
 
-static void apply_ap_config(void)
+static esp_err_t apply_ap_config(void)
 {
-    wifi_config_t ap_cfg = {0};
-    ap_cfg.ap.ssid_len = strlen(s_ap_ssid);
-    memcpy(ap_cfg.ap.ssid, s_ap_ssid, ap_cfg.ap.ssid_len);
-    ap_cfg.ap.channel = wifi_manager_ap_channel();
-    ap_cfg.ap.max_connection = wifi_manager_ap_max_conn();
+    wifi_config_t *ap_cfg = calloc(1, sizeof(*ap_cfg));
+    if (!ap_cfg) return ESP_ERR_NO_MEM;
+    ap_cfg->ap.ssid_len = strlen(s_ap_ssid);
+    memcpy(ap_cfg->ap.ssid, s_ap_ssid, ap_cfg->ap.ssid_len);
+    ap_cfg->ap.channel = wifi_manager_ap_channel();
+    ap_cfg->ap.max_connection = wifi_manager_ap_max_conn();
     if (s_config.ap_password && s_config.ap_password[0] != '\0') {
-        ap_cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
-        strlcpy((char *)ap_cfg.ap.password, s_config.ap_password, sizeof(ap_cfg.ap.password));
+        ap_cfg->ap.authmode = WIFI_AUTH_WPA2_PSK;
+        strlcpy((char *)ap_cfg->ap.password, s_config.ap_password, sizeof(ap_cfg->ap.password));
     } else {
-        ap_cfg.ap.authmode = WIFI_AUTH_OPEN;
+        ap_cfg->ap.authmode = WIFI_AUTH_OPEN;
     }
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap_cfg));
+    esp_err_t err = esp_wifi_set_config(WIFI_IF_AP, ap_cfg);
+    free(ap_cfg);
+    return err;
 }
 
 static void refresh_ap_ip_str(void)
@@ -210,7 +214,7 @@ esp_err_t wifi_manager_validate_config(const wifi_manager_config_t *config)
 {
     if (!config) return ESP_ERR_INVALID_ARG;
     if (config->sta_ssid && config->sta_ssid[0] != '\0') {
-        if (strlen(config->sta_ssid) >= sizeof(((wifi_config_t *)0)->sta.ssid)) return ESP_ERR_INVALID_ARG;
+        if (strlen(config->sta_ssid) > sizeof(((wifi_config_t *)0)->sta.ssid)) return ESP_ERR_INVALID_ARG;
     }
     if (config->sta_password && config->sta_password[0] != '\0') {
         size_t n = strlen(config->sta_password);
@@ -245,29 +249,28 @@ static esp_err_t configure_sta_mode(const wifi_manager_config_t *config)
     reset_sta_runtime_state();
 
     if (s_sta_configured) {
-        wifi_config_t sta_cfg = {0};
-        strlcpy((char *)sta_cfg.sta.ssid, s_config.sta_ssid, sizeof(sta_cfg.sta.ssid));
-        strlcpy((char *)sta_cfg.sta.password,
+        wifi_config_t *sta_cfg = calloc(1, sizeof(*sta_cfg));
+        if (!sta_cfg) return ESP_ERR_NO_MEM;
+        memcpy(sta_cfg->sta.ssid, s_config.sta_ssid, strlen(s_config.sta_ssid));
+        strlcpy((char *)sta_cfg->sta.password,
                 s_config.sta_password ? s_config.sta_password : "",
-                sizeof(sta_cfg.sta.password));
-        sta_cfg.sta.threshold.authmode = wifi_manager_sta_password_is_set() ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
-        sta_cfg.sta.pmf_cfg.capable = true;
-        sta_cfg.sta.pmf_cfg.required = false;
+                sizeof(sta_cfg->sta.password));
+        sta_cfg->sta.threshold.authmode = wifi_manager_sta_password_is_set() ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+        sta_cfg->sta.pmf_cfg.capable = true;
+        sta_cfg->sta.pmf_cfg.required = false;
 
         s_mode = WM_STATE_APSTA;
         err = esp_wifi_set_mode(WIFI_MODE_APSTA);
-        if (err != ESP_OK) return err;
-        apply_ap_config();
-        err = esp_wifi_set_config(WIFI_IF_STA, &sta_cfg);
-        if (err != ESP_OK) return err;
-        return ESP_OK;
+        if (err == ESP_OK) err = apply_ap_config();
+        if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, sta_cfg);
+        free(sta_cfg);
+        return err;
     }
 
     s_mode = WM_STATE_PROVISION_AP;
     err = esp_wifi_set_mode(WIFI_MODE_AP);
     if (err != ESP_OK) return err;
-    apply_ap_config();
-    return ESP_OK;
+    return apply_ap_config();
 }
 
 static void arm_reconnect(void)
@@ -294,7 +297,7 @@ static void reopen_ap_if_needed(void)
         ESP_LOGW(TAG, "Failed to reopen AP: %s", esp_err_to_name(err));
         return;
     }
-    apply_ap_config();
+    if (apply_ap_config() != ESP_OK) ESP_LOGW(TAG, "Failed to restore AP configuration");
     s_mode = WM_STATE_APSTA;
 }
 
@@ -550,5 +553,44 @@ cleanup:
         esp_err_t restore_err = esp_wifi_set_mode(original_mode);
         if (err == ESP_OK && restore_err != ESP_OK) err = restore_err;
     }
+    return err;
+}
+
+esp_err_t wifi_manager_apply_settings(const wifi_settings_t *settings)
+{
+    if (!settings) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = settings_schema_validate(&wifi_settings_schema, settings, NULL);
+    if (err != ESP_OK) return err;
+    bool station_changed = strcmp(s_sta_ssid, settings->wifi_ssid) || strcmp(s_sta_password, settings->wifi_password);
+    wifi_settings_t *old_ap = calloc(1, sizeof(*old_ap));
+    if (!old_ap) return ESP_ERR_NO_MEM;
+    strlcpy(old_ap->ap_ssid, s_ap_ssid_override, sizeof(old_ap->ap_ssid));
+    strlcpy(old_ap->ap_password, s_ap_password, sizeof(old_ap->ap_password));
+    wifi_manager_config_t stage = {
+        .sta_ssid = settings->wifi_ssid, .sta_password = settings->wifi_password,
+        .ap_ssid = old_ap->ap_ssid, .ap_password = old_ap->ap_password, .ap_behavior = "keep",
+        .ap_ssid_prefix = s_config.ap_ssid_prefix,
+        .ap_channel = s_config.ap_channel, .ap_max_conn = s_config.ap_max_conn,
+    };
+    if (station_changed) {
+        err = wifi_manager_apply_sta_config(&stage);
+        if (err == ESP_OK && settings->wifi_ssid[0]) err = wifi_manager_wait_connected(WIFI_CONFIG_TEST_MS);
+    }
+    free(old_ap);
+    if (err != ESP_OK) return err; // The coordinator restores the prior complete settings.
+    stage.ap_ssid = settings->ap_ssid;
+    stage.ap_password = settings->ap_password;
+    stage.ap_behavior = settings->ap_behavior;
+    sync_owned_config(&stage);
+    compose_ap_ssid();
+    // Apply AP changes without resetting the established station connection.
+    wifi_mode_t mode = s_sta_configured ? WIFI_MODE_APSTA : WIFI_MODE_AP;
+    err = esp_wifi_set_mode(mode);
+    if (err == ESP_OK) err = apply_ap_config();
+    if (err == ESP_OK && s_connected && wifi_manager_close_on_sta()) {
+        err = esp_wifi_set_mode(WIFI_MODE_STA);
+        if (err == ESP_OK) s_mode = WM_STATE_STA_ONLY;
+    } else if (err == ESP_OK) s_mode = s_sta_configured ? WM_STATE_APSTA : WM_STATE_PROVISION_AP;
+    if (err == ESP_OK) notify_state_changed(true);
     return err;
 }

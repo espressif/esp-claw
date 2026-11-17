@@ -104,7 +104,7 @@ export const SkillsPage: Component<{ onRestartRequest: () => void }> = (props) =
         title={t('sectionLuaModules') as string}
         description={t('luaModulesDescription') as string}
       />
-      <div class="px-5 py-4 flex flex-col gap-3 border-b border-[var(--color-border-subtle)]">
+      <div class="page-inset py-4 flex flex-col gap-3 border-b border-[var(--color-border-subtle)]">
         <div class="flex flex-wrap gap-2 items-center">
           <input
             type="search"
@@ -123,7 +123,7 @@ export const SkillsPage: Component<{ onRestartRequest: () => void }> = (props) =
         <p class="text-[0.78rem] text-[var(--color-text-muted)] m-0">{summary()}</p>
       </div>
 
-      <div class="p-5">
+      <div class="page-section">
         <Show when={appLuaModules().length === 0}>
           <Banner kind="info" message={t('luaModulesLoading') as string} />
         </Show>
@@ -142,7 +142,10 @@ export const SkillsPage: Component<{ onRestartRequest: () => void }> = (props) =
               <tr class="border-t border-[var(--color-border-subtle)] hover:bg-white/[0.02]">
                 <td class="px-4 py-2.5 text-[0.88rem] text-[var(--color-text-primary)]">
                   <div class="flex flex-col gap-0.5">
-                    <span class="font-semibold">{item.display_name || item.module_id}</span>
+                    <span class="font-semibold break-words">
+                      {item.display_name || item.module_id}
+                    </span>
+                    <span class="module-mobile-id compact-only">{item.module_id}</span>
                   </div>
                 </td>
                 <td class="px-4 py-2.5 font-mono text-[0.78rem] text-[var(--color-text-muted)] break-all">
@@ -151,7 +154,8 @@ export const SkillsPage: Component<{ onRestartRequest: () => void }> = (props) =
                 <td class="px-4 py-2.5 text-center">
                   <Switch
                     checked={enabledSet().has(item.module_id)}
-
+                    label={item.display_name || item.module_id}
+                    labelClass="sr-only"
                     onChange={(checked) => toggle(item.module_id, checked)}
                   />
                 </td>
@@ -177,6 +181,13 @@ export const SkillsPage: Component<{ onRestartRequest: () => void }> = (props) =
         }}
         subtitle={t('restartHint') as string}
       />
+      <Show when={tab.error()}>
+        <div class="page-inset pb-4">
+          <Button variant="secondary" onClick={() => void tab.reload()}>
+            {t('configReloadDraft')}
+          </Button>
+        </div>
+      </Show>
     </TabShell>
   );
 };

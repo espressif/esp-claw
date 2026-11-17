@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "lauxlib.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 #define WEB_SEARCH_RESULT_COUNT 5
 #define WEB_SEARCH_MAX_QUERY_BYTES 1024
@@ -12,7 +14,8 @@
 #define WEB_SEARCH_MAX_RESPONSE_BYTES (256 * 1024)
 
 typedef enum { SEARCH_BRAVE, SEARCH_TAVILY, SEARCH_BOCHA } search_provider_t;
-typedef struct { search_provider_t provider; char *key; } search_config_t;
+typedef struct { search_provider_t provider; char key[WEB_SEARCH_MAX_KEY_BYTES]; } search_config_t;
+struct lua_search_module_t { SemaphoreHandle_t mutex; search_config_t current; };
 
 static int search_decode(lua_State *L)
 {
@@ -34,7 +37,11 @@ static void search_field(lua_State *L, int source, int target, const char *from,
 
 static int search_run(lua_State *L)
 {
-    const search_config_t *config = claw_lua_module_context(L, "web_search");
+    lua_search_module_handle_t module = claw_lua_module_context(L, "web_search");
+    search_config_t *config = lua_newuserdatauv(L, sizeof(*config), 0);
+    xSemaphoreTake(module->mutex, portMAX_DELAY);
+    *config = module->current;
+    xSemaphoreGive(module->mutex);
     if (!config || !config->key[0]) return claw_lua_module_error(L, "not_configured", "selected search provider has no API key");
     luaL_checktype(L, 1, LUA_TTABLE);
     lua_pushliteral(L, "query"); lua_rawget(L, 1);
@@ -134,26 +141,38 @@ static int search_open(lua_State *L)
     return 1;
 }
 
+
 static void search_delete(void *ctx)
 {
-    search_config_t *config = ctx;
-    if (config->key) { memset(config->key, 0, strlen(config->key)); free(config->key); }
-    free(config);
+    lua_search_module_handle_t module = ctx;
+    memset(module->current.key, 0, sizeof(module->current.key));
+    if (module->mutex) vSemaphoreDelete(module->mutex);
+    free(module);
 }
-
-esp_err_t lua_module_web_search_register(claw_lua_runtime_handle_t runtime, const lua_module_web_search_config_t *config)
+esp_err_t lua_module_web_search_configure(lua_search_module_handle_t handle, const lua_module_web_search_config_t *config)
 {
-    if (!config || !config->provider || !config->api_key || strlen(config->api_key) >= WEB_SEARCH_MAX_KEY_BYTES) return ESP_ERR_INVALID_ARG;
+    if (!handle || !config || !config->provider || !config->api_key || strlen(config->api_key) >= WEB_SEARCH_MAX_KEY_BYTES) return ESP_ERR_INVALID_ARG;
     search_provider_t provider;
     if (!strcmp(config->provider, "brave")) provider = SEARCH_BRAVE;
     else if (!strcmp(config->provider, "bocha")) provider = SEARCH_BOCHA;
     else if (!strcmp(config->provider, "tavily")) provider = SEARCH_TAVILY;
     else return ESP_ERR_INVALID_ARG;
-    search_config_t *state = calloc(1, sizeof(*state));
-    if (!state) return ESP_ERR_NO_MEM;
-    state->provider = provider; state->key = strdup(config->api_key);
-    if (!state->key) { free(state); return ESP_ERR_NO_MEM; }
-    esp_err_t err = claw_lua_runtime_register_module(runtime, "web_search", search_open, state, search_delete);
-    if (err != ESP_OK) search_delete(state);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
+    handle->current.provider = provider;
+    memset(handle->current.key, 0, sizeof(handle->current.key));
+    strcpy(handle->current.key, config->api_key);
+    xSemaphoreGive(handle->mutex);
+    return ESP_OK;
+}
+esp_err_t lua_module_web_search_register(claw_lua_runtime_handle_t runtime, const lua_module_web_search_config_t *config, lua_search_module_handle_t *out)
+{
+    if (!out) return ESP_ERR_INVALID_ARG;
+    *out = NULL;
+    lua_search_module_handle_t module = calloc(1, sizeof(*module));
+    if (!module) return ESP_ERR_NO_MEM;
+    module->mutex = xSemaphoreCreateMutex();
+    esp_err_t err = module->mutex ? lua_module_web_search_configure(module, config) : ESP_ERR_NO_MEM;
+    if (err == ESP_OK) err = claw_lua_runtime_register_module(runtime, "web_search", search_open, module, search_delete);
+    if (err != ESP_OK) search_delete(module); else *out = module;
     return err;
 }

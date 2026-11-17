@@ -77,6 +77,10 @@ export const NAV_TREE: NavNode[] = [
 ];
 
 export const LEAF_IDS = collectLeafIds(NAV_TREE);
+export const navigationLabel = (id: TabId) =>
+  NAV_TREE.flatMap((node) => (node.kind === 'leaf' ? [node] : node.children)).find(
+    (node) => node.id === id,
+  )?.labelKey ?? 'navStatus';
 
 function collectLeafIds(nodes: NavNode[]): TabId[] {
   const out: TabId[] = [];
@@ -160,7 +164,6 @@ export const Sidebar: Component<SidebarProps> = (props) => {
 
   const handleSelect = (id: TabId) => {
     props.onSelect(id);
-    props.onCloseMobile?.();
   };
 
   const renderLeaf = (leaf: LeafNode, options: { indent?: boolean }) => (
@@ -270,10 +273,7 @@ export const Sidebar: Component<SidebarProps> = (props) => {
     <aside
       class={[
         isMobileDrawer()
-          ? [
-              'fixed inset-y-0 left-0 z-50 w-72 max-w-[88vw] border-r border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)]/95 backdrop-blur-md flex flex-col transition-transform duration-200 lg:hidden',
-              props.mobileOpen ? 'translate-x-0' : '-translate-x-full',
-            ].join(' ')
+          ? ['mobile-navigation flex h-full w-full flex-col bg-[var(--color-bg-surface)]'].join(' ')
           : [
               'hidden lg:flex border-r border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)]/60 flex-col transition-[width] duration-200',
               props.collapsed ? 'w-16' : 'w-60',

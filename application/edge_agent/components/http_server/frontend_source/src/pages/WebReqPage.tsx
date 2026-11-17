@@ -1,4 +1,6 @@
-import { createSignal, Show, type Component } from 'solid-js';
+import { Button } from '../components/ui/Button';
+import { ConfigApplyStatus } from '../components/ui/ConfigApplyStatus';
+import { Show, type Component } from 'solid-js';
 import { t } from '../i18n';
 import type { AppConfig } from '../api/client';
 import { createConfigTab } from '../state/configTab';
@@ -9,7 +11,6 @@ import { TextInput } from '../components/ui/FormField';
 import { SearchFields, type SearchConfig } from '../components/system/SearchFields';
 import { SavePanel } from '../components/ui/SavePanel';
 import { Banner } from '../components/ui/Banner';
-import { RestartConfirmModal } from '../components/system/RestartConfirmModal';
 
 type WebReqForm = SearchConfig & {
   search_http_allowlist: string;
@@ -34,18 +35,16 @@ export const WebReqPage: Component<{ onRestartRequest: () => void }> = (props) =
       search_http_allowlist: form.search_http_allowlist.trim(),
     }),
   });
-  const [confirmOpen, setConfirmOpen] = createSignal(false);
 
   const handleSave = async () => {
     await tab.save();
-    setConfirmOpen(true);
   };
 
   return (
     <TabShell>
       <PageHeader title={t('navWebReq') as string} />
       <Show when={tab.error()}>
-        <div class="px-5 pt-4">
+        <div class="page-inset pt-4">
           <Banner kind="error" message={tab.error() ?? undefined} />
         </div>
       </Show>
@@ -75,17 +74,16 @@ export const WebReqPage: Component<{ onRestartRequest: () => void }> = (props) =
         saving={tab.saving()}
         onSave={() => handleSave().catch(() => undefined)}
         onDiscard={tab.discard}
-        note={t('restartHint') as string}
+        note={t('configAutoApply') as string}
       />
-      <RestartConfirmModal
-        open={confirmOpen()}
-        onClose={() => setConfirmOpen(false)}
-        onConfirm={() => {
-          setConfirmOpen(false);
-          props.onRestartRequest();
-        }}
-        subtitle={t('restartHint') as string}
-      />
+      <ConfigApplyStatus groups={['search']} />
+      <Show when={tab.error()}>
+        <div class="page-inset pb-4">
+          <Button variant="secondary" onClick={() => void tab.reload()}>
+            {t('configReloadDraft')}
+          </Button>
+        </div>
+      </Show>
     </TabShell>
   );
 };

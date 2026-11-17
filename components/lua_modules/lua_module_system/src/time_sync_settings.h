@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+#include "settings_schema.h"
+typedef struct {
+#define SETTINGS_FIELD SETTINGS_DECLARE_FIELD
+#include "time_sync_settings.def"
+#undef SETTINGS_FIELD
+} time_sync_settings_t;
+extern const settings_schema_t time_sync_settings_schema;
