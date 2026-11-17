@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "lua_module_storage.h"
+#include "storage_text.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -73,10 +74,9 @@ static storage_guard_t *storage_guard_new(lua_State *L)
 
 static const char *storage_path(lua_State *L, int index, bool write, bool recursive)
 {
-    size_t length;
-    const char *path = luaL_checklstring(L, index, &length);
-    luaL_argcheck(L, length == strlen(path), index, "path contains a NUL byte");
-    luaL_argcheck(L, claw_lua_runtime_path_access(L, path, write, recursive), index, "path is outside the permitted storage scope");
+    const char *path = storage_text_path(L, index, write, recursive);
+    const char *error = storage_edit_recover(L, path);
+    if (error) luaL_error(L, "%s", error);
     return path;
 }
 
@@ -238,6 +238,7 @@ static int lua_module_storage_stat(lua_State *L)
 
 static int lua_module_storage_mkdir(lua_State *L)
 {
+    storage_context_changed(L);
     const char *path = storage_path(L, 1, true, false);
 
     if (mkdir(path, 0755) != 0 && errno != EEXIST) {
@@ -250,6 +251,7 @@ static int lua_module_storage_mkdir(lua_State *L)
 
 static int lua_module_storage_write_file(lua_State *L)
 {
+    storage_context_changed(L);
     const char *path = storage_path(L, 1, true, false);
     size_t length;
     const char *content = luaL_checklstring(L, 2, &length);
@@ -261,6 +263,7 @@ static int lua_module_storage_write_file(lua_State *L)
     if (fflush(file) || fsync(fileno(file))) ok = false;
     if (fclose(file)) ok = false;
     if (!ok) return luaL_error(L, "write failed: %s", path);
+    claw_lua_runtime_log(L, "storage.write_file", "completed");
     lua_pushboolean(L, true);
     return 1;
 }
@@ -289,6 +292,7 @@ static int lua_module_storage_read_file(lua_State *L)
     if (fclose(guard->file)) ok = false;
     guard->file = NULL;
     if (!ok) return luaL_error(L, "file read failed: %s", path);
+    claw_lua_runtime_log(L, "storage.read_file", "completed");
     lua_pushlstring(L, bytes, actual);
     claw_lua_buffer_release(buffer);
     return 1;
@@ -296,6 +300,7 @@ static int lua_module_storage_read_file(lua_State *L)
 
 static int lua_module_storage_copy_file(lua_State *L)
 {
+    storage_context_changed(L);
     const char *source = storage_path(L, 1, false, false);
     const char *destination = storage_path(L, 2, true, false);
     luaL_argcheck(L, strcmp(source, destination) != 0, 2, "source and destination are identical");
@@ -344,7 +349,7 @@ static int lua_module_storage_listdir(lua_State *L)
     lua_Integer index = 0;
     struct dirent *entry;
     while ((entry = readdir(guard->directory))) {
-        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..") || storage_text_internal(entry->d_name)) continue;
         const char *full = lua_pushfstring(L, "%s/%s", path, entry->d_name);
         if (!claw_lua_runtime_path_access(L, full, false, false)) { lua_pop(L, 1); continue; }
         if (++index > STORAGE_LIST_MAX_ENTRIES) return luaL_error(L, "directory exceeds entry budget");
@@ -360,6 +365,7 @@ static int lua_module_storage_listdir(lua_State *L)
 
 static int lua_module_storage_remove(lua_State *L)
 {
+    storage_context_changed(L);
     const char *path = storage_path(L, 1, true, true);
 
     /* ESP-IDF remove() may only unlink; directories require rmdir(). */
@@ -394,6 +400,7 @@ static int storage_tree_stat(const char *path, struct stat *st)
 
 static int storage_remove_tree(storage_tree_t *tree, unsigned depth)
 {
+    if (storage_text_internal(tree->path)) return EBUSY;
     struct stat st;
     if (storage_tree_stat(tree->path, &st) != 0) return errno == ENOENT ? 0 : errno;
     if (!S_ISDIR(st.st_mode)) return unlink(tree->path) == 0 || errno == ENOENT ? 0 : errno;
@@ -423,6 +430,7 @@ static int storage_remove_tree(storage_tree_t *tree, unsigned depth)
 
 static int lua_module_storage_remove_tree(lua_State *L)
 {
+    storage_context_changed(L);
     size_t len = 0;
     const char *path = luaL_checklstring(L, 1, &len);
     luaL_argcheck(L, strlen(path) == len, 1, "path contains a NUL byte");
@@ -441,11 +449,14 @@ static int lua_module_storage_remove_tree(lua_State *L)
     }
     if (!error && len >= STORAGE_TREE_PATH_MAX) error = ENAMETOOLONG;
     if (!error && !claw_lua_runtime_path_access(L, path, true, true)) error = EACCES;
+    if (!error && storage_text_internal(path)) error = EBUSY;
     if (error) {
         lua_pushnil(L);
         storage_push_error(L, "remove_tree", path, error);
         return 2;
     }
+    const char *recovery = storage_edit_recover(L, path);
+    if (recovery) return storage_text_error(L, recovery, "cannot recover target before recursive removal");
     /* Lua owns the buffer even if allocating an error table raises an exception. */
     storage_tree_t *tree = lua_newuserdata(L, sizeof(*tree));
     bool missing_parent = false;
@@ -474,6 +485,7 @@ static int lua_module_storage_remove_tree(lua_State *L)
 
 static int lua_module_storage_rename(lua_State *L)
 {
+    storage_context_changed(L);
     const char *old_path = storage_path(L, 1, true, true);
     const char *new_path = storage_path(L, 2, true, true);
 
@@ -584,30 +596,23 @@ static int lua_module_storage_set_app_setting(lua_State *L)
 int luaopen_storage(lua_State *L)
 {
     lua_newtable(L);
+    storage_register_locked(L, "read_lines", storage_read_lines);
+    storage_register_locked(L, "edit_file", storage_edit_file);
+    storage_register_locked(L, "grep_files", storage_grep_files);
     lua_pushcfunction(L, lua_module_storage_get_root_dir);
     lua_setfield(L, -2, "get_root_dir");
     lua_pushcfunction(L, lua_module_storage_join_path);
     lua_setfield(L, -2, "join_path");
-    lua_pushcfunction(L, lua_module_storage_exists);
-    lua_setfield(L, -2, "exists");
-    lua_pushcfunction(L, lua_module_storage_stat);
-    lua_setfield(L, -2, "stat");
-    lua_pushcfunction(L, lua_module_storage_mkdir);
-    lua_setfield(L, -2, "mkdir");
-    lua_pushcfunction(L, lua_module_storage_write_file);
-    lua_setfield(L, -2, "write_file");
-    lua_pushcfunction(L, lua_module_storage_read_file);
-    lua_setfield(L, -2, "read_file");
-    lua_pushcfunction(L, lua_module_storage_copy_file);
-    lua_setfield(L, -2, "copy_file");
-    lua_pushcfunction(L, lua_module_storage_listdir);
-    lua_setfield(L, -2, "listdir");
-    lua_pushcfunction(L, lua_module_storage_remove);
-    lua_setfield(L, -2, "remove");
-    lua_pushcfunction(L, lua_module_storage_remove_tree);
-    lua_setfield(L, -2, "remove_tree");
-    lua_pushcfunction(L, lua_module_storage_rename);
-    lua_setfield(L, -2, "rename");
+    storage_register_locked(L, "exists", lua_module_storage_exists);
+    storage_register_locked(L, "stat", lua_module_storage_stat);
+    storage_register_locked(L, "mkdir", lua_module_storage_mkdir);
+    storage_register_locked(L, "write_file", lua_module_storage_write_file);
+    storage_register_locked(L, "read_file", lua_module_storage_read_file);
+    storage_register_locked(L, "copy_file", lua_module_storage_copy_file);
+    storage_register_locked(L, "listdir", lua_module_storage_listdir);
+    storage_register_locked(L, "remove", lua_module_storage_remove);
+    storage_register_locked(L, "remove_tree", lua_module_storage_remove_tree);
+    storage_register_locked(L, "rename", lua_module_storage_rename);
     lua_pushcfunction(L, lua_module_storage_get_free_space);
     lua_setfield(L, -2, "get_free_space");
     lua_pushcfunction(L, lua_module_storage_get_app_setting);
@@ -619,5 +624,9 @@ int luaopen_storage(lua_State *L)
 
 esp_err_t lua_module_storage_register(claw_lua_runtime_handle_t runtime)
 {
-    return claw_lua_runtime_register_module(runtime, "storage", luaopen_storage, NULL, NULL);
+    storage_context_handle_t context = storage_context_create();
+    if (!context) return ESP_ERR_NO_MEM;
+    esp_err_t error = claw_lua_runtime_register_module(runtime, "storage", luaopen_storage, context, storage_context_delete);
+    if (error != ESP_OK) storage_context_delete(context);
+    return error;
 }

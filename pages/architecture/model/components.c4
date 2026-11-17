@@ -7,7 +7,7 @@ model {
       description '源码职责域；分组本身不是运行实例'
       metadata { source 'components/foundation/' }
       claw_utils = component 'claw_utils' {
-        description '路径、事件、JSON 和执行上下文等基础工具'
+        description '路径、事件、JSON、执行上下文和流式 PNG 编码等基础工具'
         metadata { source 'components/foundation/claw_utils/' }
       }
       settings = component 'settings' {
@@ -24,7 +24,7 @@ model {
       description '源码职责域；分组本身不是运行实例'
       metadata { source 'components/runtime/' }
       claw_lua_runtime = lua_runtime 'claw_lua_runtime' {
-        description '有界 Lua jobs、可信宿主上下文、取消、结构化结果及文件引用'
+        description '有界 VM、可信上下文与取消；预检编译、任务诊断、调用堆栈及结构化结果引用'
         metadata { source 'components/runtime/claw_lua_runtime/' }
       }
       agent_host = native_service 'agent_host' {
@@ -207,13 +207,17 @@ model {
           metadata { source 'components/lua_modules/lua_module_mcp_server/src/claw_mcp_server.c' }
         }
       }
+      development = lua_module 'lua_module_runtime' {
+        description 'runtime 发现、预检、诊断与资源查询 API；agent_test 使用显式替身执行断言用例'
+        metadata { source 'components/lua_modules/lua_module_runtime/src/lua_module_runtime.c; components/lua_modules/lua_module_runtime/lib/agent_test.lua' }
+      }
       io = group 'HTTP / search / storage modules' {
-        description '聚合展示其余 I/O 模块；每个模块仍拥有自己的实现与资源契约'
+        description 'HTTP、搜索与存储各自拥有实现；storage 提供有界行读取、字面搜索和版本化编辑，按调用申请工作内存'
         metadata { source 'components/lua_modules/lua_module_http/; components/lua_modules/lua_module_web_search/; components/lua_modules/lua_module_storage/' }
       }
       hardware = group 'Hardware / media Lua modules' {
-        description '聚合展示驱动和媒体绑定；受 Kconfig、板级能力和资源占用约束'
-        metadata { source 'components/lua_modules/lua_driver_gpio/; components/lua_modules/lua_module_audio/; components/lua_modules/lua_module_display/' }
+        description '驱动和媒体绑定；显示截图与有界控件检查；合成事件由 UI 所属 job 处理'
+        metadata { source 'components/lua_modules/lua_driver_gpio/; components/lua_modules/lua_module_audio/; components/lua_modules/lua_module_display/; components/lua_modules/lua_module_lvgl/; components/lua_modules/lua_module_image/' }
       }
     }
   }

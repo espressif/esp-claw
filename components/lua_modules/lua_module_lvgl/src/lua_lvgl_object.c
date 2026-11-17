@@ -184,6 +184,7 @@ lua_lvgl_obj_ud_t *lua_lvgl_push_obj_ex(lua_State *L, lv_obj_t *obj, lua_lvgl_ob
     atomic_init(&record->refs, 2);
     record->obj = obj;
     record->generation = s_lvgl.generation;
+    record->diagnostic_id = ++s_lvgl.next_diagnostic_id;
     record->type = type;
     record->valid = true;
     record->owned = owned;

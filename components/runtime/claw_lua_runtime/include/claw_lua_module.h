@@ -40,3 +40,14 @@ int claw_lua_module_error(lua_State *L, const char *code, const char *message);
 bool claw_lua_runtime_path_access(lua_State *L, const char *path, bool write, bool recursive);
 // Pushes registered native modules and resolvable Lua libraries, with doc paths.
 int claw_lua_runtime_push_modules(lua_State *L);
+// Agent development APIs; errors use the ordinary nil/detail convention.
+int claw_lua_runtime_check(lua_State *L);
+int claw_lua_runtime_diagnostics(lua_State *L);
+int claw_lua_runtime_resources(lua_State *L);
+int claw_lua_runtime_capabilities(lua_State *L);
+// Scope checks reuse job management authority. Does not grant control of a job.
+bool claw_lua_runtime_job_access(lua_State *L, const char *job_id);
+// Protected callbacks retain a bounded traceback on the stack on failure.
+int claw_lua_runtime_pcall(lua_State *L, int nargs, int nresults);
+// Append job-scoped native diagnostics. Never pass credentials or payloads.
+void claw_lua_runtime_log(lua_State *L, const char *operation, const char *message);

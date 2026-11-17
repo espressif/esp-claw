@@ -1,6 +1,11 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
+static inline void *heap_caps_aligned_alloc(size_t alignment, size_t size, int caps) {
+    (void)caps;return aligned_alloc(alignment,(size+alignment-1)&~(alignment-1));
+}
+static inline void heap_caps_free(void *pointer) {free(pointer);}
 #define MALLOC_CAP_DEFAULT 1
 #define MALLOC_CAP_INTERNAL 2
 #define MALLOC_CAP_SPIRAM 4

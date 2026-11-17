@@ -268,6 +268,14 @@ esp_err_t display_clip(display_handle_t handle, int x, int y, int w, int h)
 }
 
 bool display_frame_active(display_handle_t handle) { return display_is_owner(handle) && handle->frame_active; }
+esp_err_t display_snapshot(display_handle_t handle, const uint8_t **pixels)
+{
+    if (!pixels) return ESP_ERR_INVALID_ARG;
+    *pixels = NULL;
+    if (!display_is_owner(handle) || handle->frame_active || !handle->panel_initialized) return ESP_ERR_INVALID_STATE;
+    *pixels = handle->framebuffers[handle->visible_index];
+    return ESP_OK;
+}
 display_raster_t *display_draw_view(display_handle_t handle) { return display_frame_active(handle) ? &handle->raster : NULL; }
 const display_config_t *display_get_config(display_handle_t handle) { return display_is_owner(handle) ? &handle->config : NULL; }
 const display_stats_t *display_get_stats(display_handle_t handle) { return display_is_owner(handle) ? &handle->stats : NULL; }

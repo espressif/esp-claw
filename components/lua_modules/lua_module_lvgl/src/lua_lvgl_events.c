@@ -36,6 +36,15 @@
 
 static const char *TAG = "lua_lvgl_evt";
 
+static void lua_lvgl_require_event_owner(lua_State *L)
+{
+    esp_err_t err = lua_lvgl_lock();
+    if (err != ESP_OK) lua_lvgl_error_esp(L, "lock", err);
+    bool owner = s_lvgl.runtime_initialized && s_lvgl.runtime_owner == L;
+    lua_lvgl_unlock();
+    if (!owner) luaL_error(L, "LVGL event callbacks must run on the owning UI job");
+}
+
 typedef struct {
     const char *name;
     lv_event_code_t code;
@@ -129,6 +138,8 @@ static lua_lvgl_event_sub_t *lua_lvgl_dequeue_sub_locked(void)
     }
     head->queue_next = NULL;
     head->queued = false;
+    head->dispatched_synthetic = head->synthetic;
+    head->synthetic = false;
     return head;
 }
 
@@ -141,9 +152,11 @@ static void lua_lvgl_event_trampoline(lv_event_t *e)
 {
     lua_lvgl_event_sub_t *sub = (lua_lvgl_event_sub_t *)lv_event_get_user_data(e);
 
-    if (!sub || sub->dead || sub->queued || sub->callback_ref == LUA_NOREF) {
+    if (!sub || sub->dead || sub->callback_ref == LUA_NOREF) {
         return;
     }
+    sub->synthetic |= lua_lvgl_event_is_synthetic(e);
+    if (sub->queued) return;
     lua_lvgl_enqueue_sub_locked(sub);
 }
 
@@ -216,6 +229,7 @@ void lua_lvgl_record_release_events_locked(lua_lvgl_obj_record_t *record)
 
 int lua_lvgl_obj_on(lua_State *L)
 {
+    lua_lvgl_require_event_owner(L);
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     const char *name = luaL_checkstring(L, 2);
     lv_event_code_t code = LV_EVENT_ALL;
@@ -323,6 +337,7 @@ static bool lua_lvgl_match_all(const lua_lvgl_event_sub_t *sub, const void *ctx)
 
 int lua_lvgl_obj_off(lua_State *L)
 {
+    lua_lvgl_require_event_owner(L);
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     int top = lua_gettop(L);
     esp_err_t err;
@@ -458,14 +473,18 @@ static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms)
         }
 
         callback_ref = sub->callback_ref;
+        bool synthetic = sub->dispatched_synthetic;
         /* sub may be detached by user-installed callback below (e.g.
          * obj:off in the handler). That path either frees sub or marks it
          * dead; either way we are done with it for this fire. */
 
         lua_rawgeti(L, LUA_REGISTRYINDEX, callback_ref);
-        if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
+        lua_createtable(L, 0, 1);
+        lua_pushboolean(L, synthetic); lua_setfield(L, -2, "synthetic");
+        if (claw_lua_runtime_pcall(L, 1, 0) != LUA_OK) {
             const char *msg = lua_tostring(L, -1);
 
+            claw_lua_runtime_log(L, "lvgl.callback", msg ? msg : "callback failed");
             ESP_LOGE(TAG, "lvgl event callback error: %s", msg ? msg : "(nil)");
             lua_pop(L, 1);
         }
@@ -476,6 +495,7 @@ static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms)
 
 static int lua_lvgl_process_events(lua_State *L)
 {
+    lua_lvgl_require_event_owner(L);
     int timeout_ms = lua_isnoneornil(L, 1) ? 0 : (int)luaL_checkinteger(L, 1);
     int count;
 
@@ -492,6 +512,7 @@ static int lua_lvgl_process_events(lua_State *L)
 
 static int lua_lvgl_run(lua_State *L)
 {
+    lua_lvgl_require_event_owner(L);
     int period_ms = 200;
     int total = 0;
 

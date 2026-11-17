@@ -13,6 +13,9 @@
 #include "lua_image_convert.h"
 #include "lua.h"
 
+#define LUA_IMAGE_SNAPSHOT_MAX_BYTES (4 * 1024 * 1024)
+#define LUA_IMAGE_SNAPSHOT_MAX_DIMENSION 4096
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -88,6 +91,12 @@ esp_err_t lua_image_borrow_frame(lua_State *L, int index, lua_image_frame_borrow
  * - Borrowed views are valid only during the current C call and must not be retained.
  */
 esp_err_t lua_image_require_format(lua_State *L, int frame_index, lua_image_format_t format, lua_image_view_t *out);
+
+// Internal producer helper: exclusive PNG file, job-budgeted row buffer and metadata result.
+// Pixels remain borrowed for the call; never invoke while holding a display lock.
+int lua_image_write_snapshot(lua_State *L, const char *path, const uint8_t *pixels, uint32_t width,
+                             uint32_t height, size_t stride, lua_image_format_t format,
+                             size_t max_bytes, int64_t captured_us);
 
 /**
  * @brief Register the image Lua module under the name "image".

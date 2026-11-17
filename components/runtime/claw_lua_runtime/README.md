@@ -41,6 +41,14 @@ is separate from this operation.
 
 ## Results and logs
 
+The `runtime` Lua module exposes compile-only `check`, ownership-scoped
+`diagnostics`, module `capabilities` and read-only hardware `resources`. Its
+`agent_test` library runs explicit-double assertion cases. See
+`components/lua_modules/lua_module_runtime/README.md` and its `lib/agent_test.md`.
+Protected execution and callbacks can use `claw_lua_runtime_pcall` to retain a
+UTF-8-safe, bounded traceback; native bindings opt into scoped diagnostics through
+`claw_lua_runtime_log`. These APIs do not capture process-wide ESP logs.
+
 Scripts return a single JSON-compatible value, no value, or (value, nil).
 Returning (nil, {code, message}) is a business failure; legacy (nil, error_string)
 is normalized into a structured error. Other multiple returns are rejected.

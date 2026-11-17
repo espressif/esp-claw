@@ -79,6 +79,30 @@ Lua 的数值配置不保证所有大整数都能精确表示。ID 使用十进�
 
 前台工具 future 被取消时会请求取消对应 Lua job。完成通知只交付一次；旧后台任务在另一轮对话运行时完成，会保留来源并等待后续处理，不会把结果混入新一轮输入。
 
+## 开发验证与反馈
+
+`runtime.check({code=...})` 或 `runtime.check({path=...})` 只编译、不执行脚本。成功返回 `{valid=true,bytes,path}`；语法错误返回 `nil,{code,message,path,line}`。检查受脚本大小和 VM 预算限制，不加载依赖或访问硬件。
+
+`require("agent_test")` 提供参数校验和有断言的测试用例。每个用例使用独立环境与显式模块替身，返回通过/失败数量、失败原因及耗时。测试应设置有限 `timeout_ms`；无限循环会导致整个 job 超时，无法产生完整报告。可信替身和验证回调本身仍可执行宿主操作。
+
+```lua
+return require("agent_test").run {
+    code = "return args.a + require('sensor').value",
+    modules = {sensor={value=3}},
+    cases = {{args={a=2},expected=5}},
+}
+```
+
+`runtime.diagnostics({job_id?,since_seq?,max_bytes?})` 返回任务与日志快照，默认查询当前任务；继承 `lua_jobs` 的归属、游标和大小限制。执行错误包含有界调用堆栈；LVGL 回调错误和已接入的原生操作诊断写入所属 job 日志。它不捕获全局 ESP 日志。任务快照还包含入口路径和关联标识。
+
+`runtime.capabilities()` 返回模块发现结果与资源查询支持状态；模块就绪状态明确为 `unknown`，需通过模块自身 API 确认。`runtime.resources(resource?)` 返回已登记资源的共享/独占策略、占用者、用户数与可申请状态；`display.status()` 和 `lvgl.status()` 补充显示占用 job。资源占用不代表电气或硬件就绪，也不授予其他任务的访问权。
+
+LVGL 的 `inspect` 可读取控件树、标签文本、边界和状态，`screenshot` 生成活动应用画面的 PNG，`test_event` 注入显式合成的控件事件。查询和截图受 UI job 的既有管理权限约束；Lua 回调仍由 UI 所属 job 执行。即时绘制接口使用 `screen:screenshot(path)`，必须在所属任务完成 `present()` 后调用。截图不包含物理面板读回或系统覆盖层。
+
+PNG 使用 DATA 下尚不存在的 `.png` 路径，返回路径、类型、尺寸、字节数和单调时间戳；可传给可用的 `llm_inspect.inspect_image`。截图受 VM 内存、最大 4 MiB 输出及渲染后端限制，失败会明确返回原因。控件事件测试不等于触摸命中或完整输入设备仿真。
+
+完整参数、返回值和示例见 <LinkToSource relativePath="components/lua_modules/lua_module_runtime/README.md" />、<LinkToSource relativePath="components/lua_modules/lua_module_lvgl/README.md" /> 和 <LinkToSource relativePath="components/lua_modules/lua_module_display/README.md" />。
+
 ## 原生接口与模块边界
 
 原生入口在 <LinkToSource relativePath="components/runtime/claw_lua_runtime/include/claw_lua_runtime.h" />。调用方使用 `create/start/submit/get/list/tail/cancel/stop/delete`，不需要依赖 Lua 头文件。

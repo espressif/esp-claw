@@ -43,6 +43,29 @@ The drawing format follows the built-in screen's color depth. No panel byte-orde
 
 Cache this table if it is needed every frame.
 
+### Screenshot feedback
+
+`display.status()` returns `{opened,recovering,owner_job_id}` for the raw Lua
+display module without acquiring the screen. Check `lvgl.status()` separately
+for an LVGL owner. Occupancy metadata does not grant access to another job.
+
+`screen:screenshot(path, {max_bytes=4194304}?)` writes an exclusive lossless PNG
+of the last completed application frame. Call it on the owning job after
+`present()` and before the next `begin()`; it does not read the physical panel
+or system overlays. An unpresented/active frame returns `nil,detail` with
+`invalid_state`. The `.png` destination must be a writable DATA path and must
+not already exist. Existing files are never overwritten; incomplete new files
+are removed on I/O failure or cancellation.
+
+Success returns `{path,mime_type="image/png",width,height,bytes,captured_at_us}`.
+The capture timestamp is a decimal string of device monotonic microseconds.
+The file can be read or passed to `llm_inspect.inspect_image` when available.
+PNG rows stream through a job-budgeted buffer; no extra full frame is allocated.
+Dimensions are at most 4096 each and output is bounded to `max_bytes` (1–4 MiB).
+Encoding checks cancellation each row. Failures return `nil,{code,message}`;
+codes include `path_denied`, `already_exists`, `too_large`, `no_memory`,
+`cancelled` and `capture_failed`. See `test/display_capture.lua` for a finite test.
+
 `screen:stats()` returns the latest frame statistics:
 
 | Field | Meaning |

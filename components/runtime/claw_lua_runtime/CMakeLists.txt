@@ -2,6 +2,7 @@ idf_component_register(
     SRCS
         "src/claw_lua_value.c"
         "src/claw_lua_buffer.c"
+        "src/claw_lua_development.c"
         "src/claw_lua_vm.c"
         "src/claw_lua_hw.c"
         "src/claw_lua_runtime.c"

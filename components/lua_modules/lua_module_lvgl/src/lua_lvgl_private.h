@@ -141,6 +141,8 @@ typedef struct lua_lvgl_event_sub {
     struct lua_lvgl_event_sub *queue_next; /* in s_lvgl.event_queue */
     bool queued;
     bool dead;
+    bool synthetic;
+    bool dispatched_synthetic;
 } lua_lvgl_event_sub_t;
 
 /* A registry ref deferred for unref so it can always be released on the
@@ -169,6 +171,7 @@ typedef struct lua_lvgl_obj_record {
     int data_height;
     int value_cache;
     uint32_t generation;
+    uint32_t diagnostic_id;
     lua_lvgl_obj_type_t type;
     bool valid;
     bool owned;
@@ -228,6 +231,10 @@ typedef struct {
     bool flush_callbacks_registered;
     volatile bool flush_pending;
     lua_State *runtime_owner;
+    claw_lua_runtime_handle_t runtime;
+    char job_id[CLAW_LUA_JOB_ID_SIZE];
+    uint32_t next_diagnostic_id;
+    bool synthetic_dispatch; // Accessed only under the UI locks; nested events inherit it.
     lua_lvgl_obj_record_t *records;
     lua_lvgl_event_sub_t *event_queue_head;
     lua_lvgl_event_sub_t *event_queue_tail;
@@ -307,6 +314,8 @@ lv_font_t *lua_lvgl_validate_font_locked(const lua_lvgl_font_ud_t *ud, const cha
 void lua_lvgl_apply_font_style_field(lua_State *L, int index, lv_obj_t *obj);
 void lua_lvgl_apply_default_font_locked(lv_obj_t *obj);
 extern const luaL_Reg lua_lvgl_font_module_funcs[];
+extern const luaL_Reg lua_lvgl_diagnostic_funcs[];
+bool lua_lvgl_event_is_synthetic(lv_event_t *event);
 
 /* lua_lvgl_symbols.c */
 void lua_lvgl_push_symbol_table(lua_State *L);

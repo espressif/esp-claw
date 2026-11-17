@@ -50,6 +50,7 @@ views {
     include esp.lua_modules.app with { title 'App API'; description 'lua_module_app'; technology ''; navigateTo app_packages }
     include esp.lua_modules.mcp with { title 'MCP 客户端'; description 'lua_module_mcp'; technology '' }
     include esp.lua_modules.mcp_server with { title 'MCP 服务端'; description 'lua_module_mcp_server'; technology '' }
+    include esp.lua_modules.development with { title '开发验证 API'; description 'runtime / agent_test'; technology ''; navigateTo lua_execution }
     include esp.lua_modules.io with { title 'I/O API'; description 'HTTP / search / storage'; technology ''; navigateTo lua_execution }
     include esp.lua_modules.hardware with { title '硬件 / 媒体 API'; description '驱动与媒体绑定'; technology ''; navigateTo lua_execution }
     include esp.rust.cabi with { title 'C ABI'; description 'claw-cabi'; technology ''; navigateTo agent_admission }

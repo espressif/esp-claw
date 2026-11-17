@@ -68,6 +68,11 @@ set(LUA_SOURCES
 set(ESP_CLAW_SIM_SOURCES
     sim/esp_claw_sim.c
     sim/sim_esp_compat.c
+    sim/sim_development.c
+    ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_png.c
+    ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src/claw_lua_value.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_snapshot.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src/lua_lvgl_diagnostics.c
     sim/lua_display_sim.c
     sim/lua_audio_sim.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/display_color.c
@@ -113,6 +118,7 @@ set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT
 target_include_directories(${target_name} PRIVATE
     ${LUA_SRC_DIR}
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src
     ${ESP_CLAW_ROOT}/components/media/esp_painter/include
     ${PROJECT_SOURCE_DIR}/sim/compat
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/include

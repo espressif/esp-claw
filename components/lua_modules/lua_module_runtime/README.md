@@ -17,3 +17,59 @@
 Read the returned documentation paths with `storage.read_file`. Libraries can
 change between discovery and loading. Module loading still applies the runtime's
 script size and VM allocation limits. This module does not disclose credentials.
+
+## Preflight and tests
+
+`runtime.check({code=...})` or `runtime.check({path=...})` compiles text Lua without
+executing it, loading its dependencies or claiming hardware. Exactly one input is
+required. Success returns `{valid=true,bytes,path}`; failure returns `nil,detail`.
+Syntax details include `code="syntax_error"`, `message`, `path` and `line` when
+reported by Lua. Path authority, script size and the current job memory budget
+apply. Syntax success does not prove module availability or hardware behavior.
+
+`require("agent_test")` provides `validate(args,schema)` and `run({code|path,cases,
+schema?,modules?})`. Read [agent_test](lib/agent_test.md) for input schemas,
+assertions and explicit module doubles. Submit tests with a finite `timeout_ms`.
+
+## Diagnostics
+
+`runtime.diagnostics({job_id?,since_seq?,max_bytes?})` returns `{job,logs}` for the
+selected job (default: current job), using the same ownership and retained-history
+rules as `lua_jobs`. `since_seq` is a uint64 decimal string; `max_bytes` is 1–16384,
+default 4096, and is also limited by the host log ring. The snapshots are acquired
+separately; a running job can advance between them. `logs` contains `log`,
+`log_encoding`, `log_next_seq` and `log_truncated`.
+
+Execution errors preserve a bounded traceback in `error.message` and, when
+available, `error.traceback`; `traceback_truncated` marks shortened output. Error
+messages keep at most 512 bytes so the call chain fits the 2048-byte total bound.
+The entry `path`, `correlation_id` and `tool_call_id` are included in job snapshots.
+Existing error codes distinguish execution, business, timeout, cancellation and
+result delivery failures. LVGL callback failures are recorded in the UI job log
+with their traceback; callbacks continue to use the owning UI job.
+
+Integrated native diagnostics currently cover HTTP request begin/completion,
+storage read/write completion, screenshots and synthetic LVGL events/callbacks.
+They omit request URLs, headers, bodies and file contents. This is not a global
+ESP log capture. Native modules can opt in through `claw_lua_runtime_log` and use
+`claw_lua_runtime_pcall` for protected callback tracebacks.
+
+## Capabilities and resource ownership
+
+`runtime.capabilities()` returns `{modules,resource_query_supported}`. Module
+entries retain the discovery fields and add `readiness="unknown"` with a reason:
+listing or compiling a module does not initialize it or probe hardware. Check
+the module's own APIs for service configuration and hardware readiness.
+For display conflicts, `display.status()` and `lvgl.status()` expose their
+current owner job without claiming the screen, including Lua presenters whose
+logical ownership is separate from the board driver's registry claims.
+
+`runtime.resources(resource?)` returns up to 256 registered resource/owner rows.
+Each row has `resource`, `owner`, `policy` (`shared`/`exclusive`), `users`, and
+`available` (unclaimed or shareable). Owners using runtime job tags also supply
+`job_id`. Availability only describes registry claims, not electrical readiness.
+The read-only query does not acquire, release, stop or steal resources. Occupancy
+metadata is device-wide; it does not grant access to another job's logs or UI.
+An absent registry returns `nil,{code="not_supported",message}`; an unknown key
+returns `not_found`. Concurrent registry growth can return `busy`; repeat only
+the query. Results remain subject to the calling job's allocation budget.

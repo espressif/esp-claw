@@ -100,6 +100,7 @@ bool display_service_is_started(void);
 esp_err_t display_service_open(const display_service_session_config_t *config, display_service_session_handle_t *ret_session);
 esp_err_t display_service_close(display_service_session_handle_t session);
 bool display_service_session_is_valid(display_service_session_handle_t session);
+bool display_service_session_is_active(display_service_session_handle_t session);
 lv_display_t *display_service_session_display(display_service_session_handle_t session);
 esp_err_t display_service_session_load_screen(display_service_session_handle_t session, lv_obj_t *screen);
 esp_err_t display_service_session_load_screen_locked(display_service_session_handle_t session, lv_obj_t *screen);
