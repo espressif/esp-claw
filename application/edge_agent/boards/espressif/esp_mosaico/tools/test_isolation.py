@@ -13,6 +13,22 @@ BOARD = Path(__file__).resolve().parents[1]
 
 
 class IsolationTests(unittest.TestCase):
+    def test_unsafe_saved_driver_settings_fail_before_sdk_patching(self):
+        cases = [('OFF', 16, 32, 16, 'requires CONFIG_I2S_ISR_IRAM_SAFE=y'),
+                 ('ON', 3, 6, 3, 'requires the PSRAM Wi-Fi RX profile')]
+        for iram, static_rx, dynamic_rx, ba_window, message in cases:
+            with self.subTest(iram=iram, static_rx=static_rx), tempfile.TemporaryDirectory() as directory:
+                script = Path(directory) / 'test.cmake'
+                script.write_text(f'''set(CONFIG_I2S_ISR_IRAM_SAFE {iram})
+set(CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM {static_rx})
+set(CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM {dynamic_rx})
+set(CONFIG_ESP_WIFI_RX_BA_WIN {ba_window})
+include("{BOARD}/idf_compat.cmake")
+''')
+                result = subprocess.run(['cmake', '-P', str(script)], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+
     def test_setup_with_existing_checkout(self):
         spec = importlib.util.spec_from_file_location('mosaico_board_tools', BOARD / 'mosaico.py')
         module = importlib.util.module_from_spec(spec)

@@ -22,7 +22,7 @@
 #define MOSAICO_CLAW_CONFIG_NAMESPACE "app"
 #define MOSAICO_CLAW_RESET_CONFIRMATION "reset-esp-claw-config"
 #define MOSAICO_CLAW_RESTART_DELAY_MS 500
-#define MOSAICO_DIAGNOSTIC_CAPTURE_BYTES (64 * 1024)
+#define MOSAICO_DIAGNOSTIC_CAPTURE_BYTES (32 * 1024)
 static mosaico_diagnostics_handle_t s_diagnostics;
 
 /* Only an explicit local maintenance request may clear application settings.

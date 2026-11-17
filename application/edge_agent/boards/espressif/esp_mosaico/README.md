@@ -62,9 +62,37 @@ matching the retained Vibe Mode firmware. It includes the PSRAM ECC reset fix
 (`938833c3b82`), which clears ECC permissions left by a previous image across
 software resets. Keep this SDK selection local to Mosaico builds.
 
-Hardware testing with this SDK still reproduces startup/runtime crashes. Matching
-Core Dumps include PSRAM access faults in display SPI and audio I2S interrupts;
-the root cause remains under investigation. Matching the Vibe Mode SDK alone is not a fix.
+The pinned SDK needs the board-local workarounds in `idf_compat.cmake`:
+
+- Newlib aliases its FILE-pool, environment and allocator locks. `fclose` holds
+  the FILE-pool lock while entering FATFS, while raw Rust FATFS writes enter
+  `get_fattime`/`localtime_r` and acquire the environment lock. Concurrent writes
+  can deadlock HTTP, the Agent and the display clock. Give the FILE pool a
+  separate, initialized recursive mutex; retain Newlib's other lock semantics.
+- SPI LCD IO embeds transaction descriptors read and modified by the SPI ISR.
+  Ordinary `calloc` puts this object in PSRAM with `ALWAYSINTERNAL=0`; matching
+  Core Dumps show a load access fault in `spi_trans_dma_error_check`. Allocate
+  this control object in internal RAM. Pixel buffers still use PSRAM.
+- Enable `CONFIG_I2S_ISR_IRAM_SAFE` so the SDK also allocates audio controller,
+  channel and ISR control state in internal RAM.
+- Use the SDK's PSRAM Wi-Fi receive profile: 16 static RX buffers, 32 dynamic
+  RX buffers and a 16-frame Block Ack window. The shared constrained 3/6/3
+  profile is not used on this board. Stress testing with that profile lost
+  network reception while USB diagnostics and the application tasks stayed live.
+
+Only the Mosaico build substitutes the two SDK translation units, generating
+them under `build/mosaico_idf_compat/`. The SDK checkout stays untouched. If a
+required patch location changes, configuration fails until it is reviewed.
+`check-build` verifies separate linked lock addresses, patched compilation and
+the driver settings. Defaults do not override saved values; existing `sdkconfig`
+files must also apply these settings, or configuration fails with instructions:
+
+```ini
+CONFIG_I2S_ISR_IRAM_SAFE=y
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
+CONFIG_ESP_WIFI_RX_BA_WIN=16
+```
 
 ```sh
 # From application/edge_agent, with ESP-IDF 6.2 exported:
@@ -118,6 +146,18 @@ python3 boards/espressif/esp_mosaico/mosaico.py iris memory
 python3 boards/espressif/esp_mosaico/mosaico.py iris crash
 ```
 
+WebIM regression uses real WebSocket subscriptions, new sessions, Unicode
+messages, LLM replies and read-only Lua tools. It checks HTTP responsiveness,
+stream completion, persisted replies and an unchanged Boot ID. Each successful
+round deletes its own session to release its LLM socket; a failed round keeps
+its session for diagnosis:
+
+```sh
+boards/espressif/esp_mosaico/.deps/host-env/bin/python \
+  boards/espressif/esp_mosaico/tools/stress_webim.py http://DEVICE_IP \
+  --rounds 12 --report .gateway/diagnostics/webim-regression.json
+```
+
 `edge_agent-system-update.irisfw` contains only the partition table, application
 and SYSTEM. Native `idf.py flash` also excludes DATA and Vibe Mode; it includes
 the product bootloader and is intended for an already compatible base install.
@@ -143,7 +183,7 @@ Board RPC service `0x434c` exposes task names/states/priorities/stack watermarks
 (method 2), asynchronous all-task backtrace capture/status/release (method 3),
 and generation-checked snapshot chunks (method 4). It does not acquire Lua,
 Agent, HTTP or LVGL locks. Capture briefly pauses scheduling through the SDK
-unwinder; it does not restart the device. The 64 KiB internal-RAM buffer and
+unwinder; it does not restart the device. The 32 KiB internal-RAM buffer and
 8 KiB worker stack are allocated only on request. The collector releases the
 buffer after saving the snapshot. Truncation is reported explicitly; ROM or
 vendor code without frame pointers may end a trace before its full caller chain.

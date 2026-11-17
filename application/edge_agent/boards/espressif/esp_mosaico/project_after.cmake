@@ -1,6 +1,7 @@
 if(NOT CONFIG_PARTITION_TABLE_OFFSET EQUAL 32768)
     message(FATAL_ERROR "Mosaico requires partition table offset 0x8000")
 endif()
+include("${CMAKE_CURRENT_LIST_DIR}/idf_compat.cmake")
 # Application + SYSTEM only. Never publish writable user DATA in routine updates.
 idf_build_get_property(_mosaico_python PYTHON)
 if(NOT ESP_IRIS_PYTHON)

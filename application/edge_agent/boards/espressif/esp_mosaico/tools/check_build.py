@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import struct
 
 
@@ -29,6 +30,25 @@ def check(build, mosaico):
     assert config['ESP_IRIS_RECOVERY_ABI'] == 2
     assert not config.get('ESP_IRIS_OTA')
     assert not config.get('APP_CLAW_LUA_MODULE_CAMERA')
+    assert config['I2S_ISR_IRAM_SAFE'], 'I2S ISR state must stay in internal RAM'
+    assert config['ESP_WIFI_STATIC_RX_BUFFER_NUM'] >= 16
+    assert config['ESP_WIFI_DYNAMIC_RX_BUFFER_NUM'] >= config['ESP_WIFI_STATIC_RX_BUFFER_NUM']
+    assert 16 <= config['ESP_WIFI_RX_BA_WIN'] <= config['ESP_WIFI_STATIC_RX_BUFFER_NUM']
+    # Verify the linked image, since source-only checks miss an unused patch or
+    # a second SDK object that silently restores the original lock aliases.
+    link_map = (build / 'edge_agent.map').read_text()
+    lock_addresses = {}
+    for name in ('sfp', 'env', 'malloc'):
+        symbol = f'__lock___{name}_recursive_mutex'
+        match = re.search(r'^\s*(0x[0-9a-f]+)\s+' + symbol + r'\s*$', link_map, re.MULTILINE)
+        assert match, f'Missing Newlib lock: {symbol}'
+        lock_addresses[name] = int(match[1], 16)
+    assert lock_addresses['sfp'] not in (lock_addresses['env'], lock_addresses['malloc']), lock_addresses
+    sources = [Path(entry['file']).resolve() for entry in json.loads((build / 'compile_commands.json').read_text())]
+    for component, relative in [('esp_libc', 'src/locks.c'), ('esp_lcd', 'spi/esp_lcd_panel_io_spi.c')]:
+        patched = build / 'mosaico_idf_compat' / component / relative
+        assert patched in sources, f'SDK workaround not compiled: {patched}'
+        assert sum(path.name == patched.name for path in sources) == 1, f'Duplicate SDK source: {patched.name}'
     offsets = {int(offset, 0): Path(file).name for offset, file in files.items()}
     assert offsets[0x210000] == 'edge_agent.bin'
     assert offsets[0x810000] == 'system.bin'
@@ -58,6 +78,7 @@ def check(build, mosaico):
         writes = {image['target_offset'] for image in images}
         assert writes == {0x8000, 0x210000, 0x810000} | ({0xb10000} if count == 4 else set())
     print('Mosaico retained layout, USB ownership and DATA-preserving flash: PASS')
+    print('Mosaico Newlib FILE-pool lock isolation, internal driver state and Wi-Fi RX profile: PASS')
 
 
 if __name__ == '__main__':

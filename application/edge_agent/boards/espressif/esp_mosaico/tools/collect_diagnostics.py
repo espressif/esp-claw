@@ -105,7 +105,8 @@ def main() -> int:
         (args.output / "symbols.txt").write_text(decoded.stdout)
         print(f"Saved {len(data)} stack bytes and {len(addresses)} symbolized addresses", flush=True)
         if capture["truncated"]:
-            print("Snapshot reached its 64 KiB bound; stacks.json marks it truncated", file=sys.stderr)
+            print(f"Snapshot reached its capture bound ({capture['bytes']} bytes); stacks.json marks it truncated",
+                  file=sys.stderr)
     final = status()
     (args.output / "device-after.json").write_text(json.dumps(final, indent=2) + "\n")
     if final["boot_id"] != initial["boot_id"]:

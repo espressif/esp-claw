@@ -26,6 +26,7 @@ ESP-Mosaico（ESP32-S31，硬件 v1.1 / v1.2）已提供板级配置，详见 <L
 板级诊断可通过 USB 采集跨任务日志和任务调用栈，无需重启卡住的应用；匹配的诊断 ELF 和采集工具用法见板级 README。
 
 Mosaico 使用与 Vibe Mode 一致的 ESP-IDF 6.2 commit `0dbf385b4a1ca51336b1961d9ce440f75cc0cb9f`，包含跨固件软件复位时清除 PSRAM ECC 残留配置的修复。其他开发板的 SDK 选择不变。
+板级构建还会应用并发文件访问和屏幕中断状态的兼容性修复。复用已有 `sdkconfig` 时，请应用板级 README 列出的 I2S 中断和 Wi-Fi 接收配置后重新构建；检查方法和 WebIM 回归命令也见板级 README。
 
 <Aside title="需要适配新的开发板？" type="tip">
     ESP-Claw 使用 ESP Board Manager 适配多种开发板。
