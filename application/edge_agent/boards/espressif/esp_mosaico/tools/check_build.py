@@ -7,6 +7,11 @@ import re
 import struct
 
 
+# The pre-profile image used 113680 bytes of .data + .bss. Keep at least
+# 60 KiB of that internal DRAM available; IRAM savings do not count here.
+MAX_STATIC_DRAM_BYTES = 113680 - 60 * 1024
+
+
 def check(build, mosaico):
     config = json.loads((build / 'config/sdkconfig.json').read_text())
     description = json.loads((build / 'project_description.json').read_text())
@@ -34,9 +39,24 @@ def check(build, mosaico):
     assert config['ESP_WIFI_STATIC_RX_BUFFER_NUM'] >= 16
     assert config['ESP_WIFI_DYNAMIC_RX_BUFFER_NUM'] >= config['ESP_WIFI_STATIC_RX_BUFFER_NUM']
     assert 16 <= config['ESP_WIFI_RX_BA_WIN'] <= config['ESP_WIFI_STATIC_RX_BUFFER_NUM']
+    assert config['SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY']
+    assert config['ESP_IRIS_WIRE_BUFFERS_PSRAM']
+    assert config['ESP_IRIS_USB_FIFO_PSRAM']
+    assert config['ESP_IRIS_LOG_RING_STORAGE_PSRAM']
+    assert config['SPI_FLASH_AUTO_SUSPEND']
+    assert not config.get('ESP_IRIS_OTA') and not config.get('ESP_IRIS_SYSTEM_UPDATE')
+    assert not config.get('SPI_FLASH_PLACE_FUNCTIONS_IN_IRAM')
     # Verify the linked image, since source-only checks miss an unused patch or
     # a second SDK object that silently restores the original lock aliases.
     link_map = (build / 'edge_agent.map').read_text()
+    dram_sections = {}
+    for name in ('.dram0.data', '.dram0.bss'):
+        match = re.search(r'^' + re.escape(name) + r'\s+0x[0-9a-f]+\s+(0x[0-9a-f]+)\s*$',
+                          link_map, re.MULTILINE)
+        assert match, f'Missing DRAM section: {name}'
+        dram_sections[name] = int(match[1], 16)
+    static_dram = sum(dram_sections.values())
+    assert static_dram <= MAX_STATIC_DRAM_BYTES, (dram_sections, MAX_STATIC_DRAM_BYTES)
     lock_addresses = {}
     for name in ('sfp', 'env', 'malloc'):
         symbol = f'__lock___{name}_recursive_mutex'
@@ -79,6 +99,7 @@ def check(build, mosaico):
         assert writes == {0x8000, 0x210000, 0x810000} | ({0xb10000} if count == 4 else set())
     print('Mosaico retained layout, USB ownership and DATA-preserving flash: PASS')
     print('Mosaico Newlib FILE-pool lock isolation, internal driver state and Wi-Fi RX profile: PASS')
+    print(f'Mosaico internal static DRAM: {static_dram} bytes (budget {MAX_STATIC_DRAM_BYTES}): PASS')
 
 
 if __name__ == '__main__':

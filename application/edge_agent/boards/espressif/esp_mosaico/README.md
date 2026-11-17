@@ -92,7 +92,30 @@ CONFIG_I2S_ISR_IRAM_SAFE=y
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=16
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
 CONFIG_ESP_WIFI_RX_BA_WIN=16
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+CONFIG_ESP_IRIS_WIRE_BUFFERS_PSRAM=y
+CONFIG_ESP_IRIS_USB_FIFO_PSRAM=y
+CONFIG_ESP_IRIS_LOG_RING_STORAGE_INTERNAL=n
+CONFIG_ESP_IRIS_LOG_RING_STORAGE_PSRAM=y
+CONFIG_SPI_FLASH_PLACE_FUNCTIONS_IN_IRAM=n
 ```
+
+The internal DRAM profile places SDK-supported network BSS, application objects
+marked `EXT_RAM_BSS_ATTR` (including task-only HTTP state), Iris wire buffers,
+USB CDC software FIFOs and the retained log ring in PSRAM. Frame, FIFO and log
+capacities stay unchanged. The pinned SDK includes the
+XIP/external-BSS linker fix (`c566ace1f66`). Flash auto-suspend remains enabled;
+optional Flash driver code and constants use mapped memory. ISR control state,
+USB DMA buffers and synchronization objects that require internal RAM stay
+internal. The application must not enable Iris OTA or System Update writers;
+routine firmware updates continue through retained Vibe Mode.
+
+`check-build` limits internal `.dram0.data + .dram0.bss` to 52,240 bytes,
+at least 60 KiB below the previous 113,680-byte image. IRAM changes are excluded
+from this budget. The validated profile uses 51,128 bytes (31,088 data and
+20,040 BSS), releasing 62,552 bytes of internal static DRAM. The PSRAM log ring
+remains included in Core Dumps, but logs
+may be unavailable after PSRAM, cache or MSPI corruption.
 
 ```sh
 # From application/edge_agent, with ESP-IDF 6.2 exported:

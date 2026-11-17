@@ -13,6 +13,25 @@ BOARD = Path(__file__).resolve().parents[1]
 
 
 class IsolationTests(unittest.TestCase):
+    def test_stale_saved_dram_profile_fails_before_sdk_patching(self):
+        options = ['SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY', 'ESP_IRIS_WIRE_BUFFERS_PSRAM',
+                   'ESP_IRIS_USB_FIFO_PSRAM', 'ESP_IRIS_LOG_RING_STORAGE_PSRAM', 'SPI_FLASH_AUTO_SUSPEND',
+                   'SPI_FLASH_PLACE_FUNCTIONS_IN_IRAM']
+        for stale in options:
+            with self.subTest(stale=stale), tempfile.TemporaryDirectory() as directory:
+                script = Path(directory) / 'test.cmake'
+                settings = {key: key != 'SPI_FLASH_PLACE_FUNCTIONS_IN_IRAM' for key in options}
+                settings[stale] = not settings[stale]
+                script.write_text('''set(CONFIG_I2S_ISR_IRAM_SAFE ON)
+set(CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM 16)
+set(CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM 32)
+set(CONFIG_ESP_WIFI_RX_BA_WIN 16)
+''' + ''.join(f'set(CONFIG_{key} {"ON" if enabled else "OFF"})\n'
+              for key, enabled in settings.items()) + f'include("{BOARD}/idf_compat.cmake")\n')
+                result = subprocess.run(['cmake', '-P', str(script)], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f'requires CONFIG_{stale}=', result.stderr)
+
     def test_unsafe_saved_driver_settings_fail_before_sdk_patching(self):
         cases = [('OFF', 16, 32, 16, 'requires CONFIG_I2S_ISR_IRAM_SAFE=y'),
                  ('ON', 3, 6, 3, 'requires the PSRAM Wi-Fi RX profile')]

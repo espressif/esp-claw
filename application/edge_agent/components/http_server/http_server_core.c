@@ -12,12 +12,14 @@
 #include <unistd.h>
 
 #include "esp_check.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
 
 static const char *TAG = "http_server";
 
-static http_server_ctx_t s_ctx;
+/* Task-only metadata; mutexes and HTTP transport resources are owned separately. */
+static EXT_RAM_BSS_ATTR http_server_ctx_t s_ctx;
 
 static esp_err_t runtime_handler(httpd_req_t *req)
 {

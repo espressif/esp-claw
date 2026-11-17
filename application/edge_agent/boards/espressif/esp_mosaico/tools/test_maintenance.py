@@ -13,6 +13,7 @@ TEST = r'''
 #include <string.h>
 #include "esp_iris.h"
 #include "board_lifecycle.h"
+#include "mosaico_diagnostics.h"
 #include "nvs.h"
 static esp_iris_rpc_handler_t callback;
 static int opened, erased, committed, closed, restarted, healthy;
@@ -21,6 +22,11 @@ esp_err_t esp_iris_rpc_register(uint16_t service, uint16_t method, esp_iris_rpc_
  assert(service == 0x434c && method == 1 && !ctx); callback = handler; return ESP_OK;
 }
 void iris_ota_support_start(void) {}
+esp_err_t mosaico_diagnostics_create(const mosaico_diagnostics_config_t *config,
+                                    mosaico_diagnostics_handle_t *out) {
+ assert(config && config->service_id == 0x434c && config->stack_capture_bytes == 32768);
+ *out = (mosaico_diagnostics_handle_t)config; return ESP_OK;
+}
 esp_err_t esp_iris_mark_healthy(void) { ++healthy; return ESP_OK; }
 esp_err_t esp_iris_schedule_restart(uint32_t delay) { assert(delay == 500); ++restarted; return ESP_OK; }
 esp_err_t nvs_open(const char *name, int mode, nvs_handle_t *out) {
@@ -50,7 +56,7 @@ with tempfile.TemporaryDirectory() as directory:
     (root/'sdkconfig.h').write_text('#define CONFIG_ESP_BOARD_ESP_MOSAICO 1\n#define CONFIG_ESP_IRIS_TRANSPORT_USB 1\n')
     (root/'nvs.h').write_text('#pragma once\n#include "esp_err.h"\ntypedef unsigned nvs_handle_t;\n#define NVS_READWRITE 1\nesp_err_t nvs_open(const char *,int,nvs_handle_t *);\nesp_err_t nvs_erase_all(nvs_handle_t);\nesp_err_t nvs_commit(nvs_handle_t);\nvoid nvs_close(nvs_handle_t);\n')
     (root/'test.c').write_text(TEST)
-    includes=[root,APP/'main',REPO/'components/runtime/claw_lua_runtime/test_host/include',
+    includes=[root,APP/'main',BOARD/'components/mosaico_integration',REPO/'components/runtime/claw_lua_runtime/test_host/include',
               UTILS/'ESP-Iris/components/esp_iris/include',UTILS/'mosaico-tools/components/esp_mosaico_app_recovery/include']
     subprocess.run(['cc','-std=c11','-Wall','-Werror','-fsanitize=address,undefined',
                     *['-I'+str(p) for p in includes],str(root/'test.c'),

@@ -26,7 +26,7 @@ ESP-Mosaico (ESP32-S31, hardware v1.1 / v1.2) has a board definition; see <LinkT
 Board diagnostics can collect cross-task logs and task backtraces over USB without restarting a hung application; see the board README for the matching diagnostic ELF and collector.
 
 Mosaico uses ESP-IDF 6.2 commit `0dbf385b4a1ca51336b1961d9ce440f75cc0cb9f`, matching Vibe Mode and including the fix that clears retained PSRAM ECC configuration across firmware software resets. SDK selection for other boards is unchanged.
-Its board build also applies compatibility fixes for concurrent file access and display interrupt state. When reusing an existing `sdkconfig`, apply the I2S ISR and Wi-Fi receive settings listed in the board README and rebuild; the README also provides checks and the WebIM regression command.
+Its board build also applies compatibility fixes for concurrent file access and display interrupt state. Supported network BSS, Iris frame buffers and retained logs use PSRAM to preserve internal DRAM without reducing their capacities; PSRAM/cache faults can make retained logs unavailable. When reusing an existing `sdkconfig`, apply the internal DRAM, I2S ISR and Wi-Fi receive settings listed in the board README and rebuild; the README also provides checks and the WebIM regression command.
 
 <Aside title="Need to adapt a new development board?" type="tip">
     ESP-Claw uses ESP Board Manager to support multiple development boards.

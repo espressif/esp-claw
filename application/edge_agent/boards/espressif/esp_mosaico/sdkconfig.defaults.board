@@ -10,11 +10,15 @@ CONFIG_SPIRAM_SPEED_250M=y
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 CONFIG_SPIRAM_MEMTEST=y
 
-# This configuration is temporarily disabled due to an issue in IDF 6.1.
-CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=n
+# The pinned SDK fixes XIP PSRAM / external BSS placement (c566ace1f66).
+# Keep task/ISR control objects internal; relocate supported network/application BSS.
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 CONFIG_SPIRAM_ALLOW_NOINIT_SEG_EXTERNAL_MEMORY=n
 
 CONFIG_SPI_FLASH_AUTO_SUSPEND=y
+# Auto-suspend allows the SDK to keep operation code and associated constants
+# in mapped memory instead of reserving internal SRAM for noflash sections.
+CONFIG_SPI_FLASH_PLACE_FUNCTIONS_IN_IRAM=n
 
 # Keep I2S channel/controller state and its ISR dependencies in internal RAM.
 # Default-capability allocation otherwise sends these objects to PSRAM.
@@ -57,6 +61,12 @@ CONFIG_ESP_IRIS_TRANSPORT_UART=n
 CONFIG_ESP_IRIS_TRANSPORT_USB_SERIAL_JTAG=n
 CONFIG_ESP_IRIS_TRANSPORT_TCP=n
 CONFIG_ESP_IRIS_DATA_LINK=y
+# Preserve frame/log capacities while freeing internal DRAM. Flash updates run
+# in retained Vibe Mode; the application is not an Iris OTA/system writer.
+CONFIG_ESP_IRIS_WIRE_BUFFERS_PSRAM=y
+CONFIG_ESP_IRIS_USB_FIFO_PSRAM=y
+CONFIG_ESP_IRIS_LOG_RING_STORAGE_PSRAM=y
+CONFIG_ESP_IRIS_LOG_RING_STORAGE_INTERNAL=n
 CONFIG_ESP_IRIS_NVS_PARTITION_NAME="sysmeta"
 CONFIG_ESP_IRIS_USB_EARLY_LOGS=y
 CONFIG_ESP_IRIS_REDIRECT_STDIO=y

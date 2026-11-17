@@ -10,6 +10,23 @@ if(CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM LESS 16 OR
     message(FATAL_ERROR "Mosaico requires the PSRAM Wi-Fi RX profile; update the existing sdkconfig to STATIC_RX_BUFFER_NUM=16, DYNAMIC_RX_BUFFER_NUM=32 and RX_BA_WIN=16")
 endif()
 
+# Defaults do not replace saved sdkconfig values. Require the board's DRAM
+# profile explicitly so an incremental build cannot silently retain large
+# protocol buffers or network BSS in internal RAM.
+foreach(option
+        SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY
+        ESP_IRIS_WIRE_BUFFERS_PSRAM
+        ESP_IRIS_USB_FIFO_PSRAM
+        ESP_IRIS_LOG_RING_STORAGE_PSRAM
+        SPI_FLASH_AUTO_SUSPEND)
+    if(NOT CONFIG_${option})
+        message(FATAL_ERROR "Mosaico requires CONFIG_${option}=y; update the existing sdkconfig for the internal DRAM profile")
+    endif()
+endforeach()
+if(CONFIG_SPI_FLASH_PLACE_FUNCTIONS_IN_IRAM)
+    message(FATAL_ERROR "Mosaico requires CONFIG_SPI_FLASH_PLACE_FUNCTIONS_IN_IRAM=n; update the existing sdkconfig for the internal DRAM profile")
+endif()
+
 function(mosaico_replace_idf_source component relative_path before after)
     idf_component_get_property(component_dir ${component} COMPONENT_DIR)
     idf_component_get_property(component_lib ${component} COMPONENT_LIB)
