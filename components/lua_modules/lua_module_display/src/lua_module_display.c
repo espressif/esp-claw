@@ -702,6 +702,22 @@ static int lua_display_status(lua_State *L)
     return 1;
 }
 
+static int lua_display_probe(lua_State *L)
+{
+    const char *state = "not_started";
+    if (display_service_is_started()) {
+        state = "unknown";
+        if (display_service_lock() == ESP_OK) {
+            state = display_service_has_exclusive_session() ? "busy" : "available";
+            display_service_unlock();
+        }
+    }
+    lua_createtable(L, 0, 1);
+    lua_pushstring(L, state);
+    lua_setfield(L, -2, "state");
+    return 1;
+}
+
 int luaopen_display(lua_State *L)
 {
     lua_pushboolean(L, false);
@@ -721,6 +737,7 @@ int luaopen_display(lua_State *L)
     lua_createtable(L, 0, 3);
     lua_pushcfunction(L, lua_display_open); lua_setfield(L, -2, "open");
     lua_pushcfunction(L, lua_display_status); lua_setfield(L, -2, "status");
+    lua_pushcfunction(L, lua_display_probe); lua_setfield(L, -2, "probe");
     lua_pushcfunction(L, lua_display_pack_color); lua_setfield(L, -2, "color");
     lua_pushcfunction(L, lua_display_load_font); lua_setfield(L, -2, "load_font");
     return 1;

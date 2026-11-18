@@ -1,32 +1,44 @@
-# Native MCP script service
+# Native MCP service
 
-`claw_mcp_server` owns an MCP SDK engine, copied script exports, HTTP listener
-and bounded client sessions. It borrows the application Lua runtime and mDNS
-object. `create/register_script/start/stop/delete` are independent of Lua VM
-lifetimes. Registrations may change only while stopped. Host shutdown order is:
-stop accepting MCP requests, stop/join Lua jobs, delete the runtime and its
-borrowed module contexts, delete the server, then delete mDNS.
+`claw_mcp_server` owns copied exports, the HTTP listener and bounded client sessions.
+It borrows the application Lua Runtime and mDNS handle. Lua bindings borrow the
+stable service reference. Start development listening only after Runtime/module
+initialization. Stop HTTP ingress, cancel session jobs, then let application
+shutdown drain Runtime before deleting borrowed objects.
 
-`lua_module_mcp_server` contains Lua argument/result conversion. This service
-does not depend on any Lua business module. `mcp_protocol` pins the SDK and
-validates its JSON wire boundary; it contains no Lua code. The HTTP transport
-keeps request body, session and callback context alive until the SDK returns.
-The SDK's context-free callback is bridged with a scoped thread-local pointer;
-MCP task augmentation is disabled so callbacks cannot escape to SDK workers.
+The server uses a bounded native JSON-RPC/Streamable HTTP adapter rather than the
+MCP SDK's engine, task store or context-free callbacks. `mcp_protocol` still owns
+the shared bounded JSON parser and the client's SDK dependency. Exported scripts
+and development starts submit existing Runtime jobs with immutable host context;
+no transport thread waits indefinitely for execution. Queries and cancel can run
+while all execution slots are occupied.
 
-HTTP handling is serial. The control mutex guards start/stop/registration;
-it is never held while waiting for a script. The stop flag is atomic. The
-handler polls job completion/disconnect every 50 ms. Cancelled jobs release
-native resources at the next cooperative checkpoint; HTTP shutdown itself
-does not forcibly delete Lua tasks. Session DELETE, expiry and server stop
-cancel all jobs owned by that session. Session ids are host-generated and
-cannot grant console/service privileges.
+HTTP's task serializes session and workspace operations. The control mutex guards
+start/stop/registration and is not held during requests. Runtime synchronizes its
+own jobs. Inspection calls execute fixed read-only code on the caller task through
+Runtime's production VM and allocation/deadline handling; the host must quiesce
+inspection before stopping/deleting Runtime. They never execute provided user code.
 
-The existing unauthenticated LAN access policy is preserved. Browser origins
-are rejected. This transport implements POST JSON request/response, initialized
-notifications, bounded sessions and DELETE; it does not implement separate
-GET subscriptions, OAuth or SDK task workers. See
-`components/lua_modules/lua_module_mcp_server/README.md` for limits and Lua APIs.
+The host may select `http_stack_in_psram` for the 12 KiB HTTP stack, provided the
+platform supports external task stacks and cache-safe Flash writes. App Claw
+gates this policy on PSRAM, external task creation and Flash auto-suspend. There
+is no internal fallback on PSRAM exhaustion. Task control blocks and synchronization
+remain internal; ordinary heap placement follows the board's allocator policy.
 
-Run `python3 components/lua_modules/lua_module_mcp_server/test_host/native/run_tests.py` for
-real SDK/Lua/runtime ASan/UBSan tests with HTTP socket and mDNS platform doubles.
+On listener stop, removing the mDNS advertisement also frees the owned SDK
+responder under the shared discovery mutex. Subsequent client discovery can
+restart it. Mosaico's board-only SDK patch owns protocol state within the
+responder allocation, allocates task control dynamically with FreeRTOS WithCaps,
+and keeps its root in external BSS; it adds no internal static storage.
+
+Development tools require an explicit host opt-in. They preserve the trusted-LAN
+policy; no OAuth, public-network authentication or 2026 protocol profile is claimed.
+See the component README for wire behavior, ownership and resource bounds.
+
+App development borrows the application's `claw_app_service` alongside Runtime.
+Launcher and MCP share that service for registered-entry startup and exclusive
+display jobs. The service serializes package mutations against starts and refuses
+to modify active packages. App registry owns manifest validation and locked
+rename-based commits; MCP owns bounded session staging and transport encoding.
+MCP job contexts stay scoped to their session, while Launcher retains its own
+host identity. There is no separate App worker or transport-owned App registry.

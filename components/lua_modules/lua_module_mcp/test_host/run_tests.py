@@ -35,9 +35,9 @@ with tempfile.TemporaryDirectory(prefix="claw-mcp-") as directory:
         REPO / "components/foundation/claw_hw_registry/include"]
     sources = sorted(p for p in LUA.glob("*.c") if p.name not in {"lua.c", "luac.c", "onelua.c"})
     sources += [RUNTIME / ("src/" + name + ".c") for name in
-        ("claw_lua_value", "claw_lua_vm", "claw_lua_runtime", "claw_lua_result", "claw_lua_buffer")]
+        ("claw_lua_value", "claw_lua_development", "claw_lua_vm", "claw_lua_runtime", "claw_lua_result", "claw_lua_buffer")]
     sources += [REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', CJSON / "cJSON.c",
-        REPO / 'components/foundation/claw_utils/src/claw_service_ref.c', REPO / 'components/foundation/claw_utils/src/claw_http_policy.c']
+        REPO / "components/foundation/claw_hw_registry/src/claw_hw_registry.c", REPO / 'components/foundation/claw_utils/src/claw_service_ref.c', REPO / 'components/foundation/claw_utils/src/claw_http_policy.c']
     sources += sorted((sdk / "src").glob("*.c")) + sorted((HERE.parent / "src").glob("*.c"))
     sources += [HERE / "host_mcp_network.c", REPO / "components/network/mcp_protocol/src/mcp_protocol.c", REPO / 'components/foundation/claw_utils/src/claw_json.c']
     if SERVER:
@@ -45,6 +45,9 @@ with tempfile.TemporaryDirectory(prefix="claw-mcp-") as directory:
         includes += [REPO / 'components/lua_modules/lua_module_mcp_server/src', REPO / 'components/lua_modules/lua_module_mcp_server/src']
         sources += sorted((REPO / 'components/lua_modules/lua_module_mcp_server/src').glob("*.c")) + sorted((REPO / 'components/lua_modules/lua_module_mcp_server/test_host/native').glob("*.c"))
         sources += [REPO / "components/network/mcp_mdns/src/mcp_mdns.c"]
+        includes += [REPO / 'components/runtime/app_registry/include', REPO / 'components/lua_modules/lua_module_app/src']
+        sources += sorted((REPO / 'components/runtime/app_registry/src').glob('*.c'))
+        sources += sorted((REPO / 'components/lua_modules/lua_module_app/src').glob('*.c'))
         for name in ("mcp_server", "runtime", "thread"):
             component = REPO / ("components/lua_modules/lua_module_" + name)
             sources += sorted((component / "src").glob("*.c"))
@@ -56,9 +59,9 @@ with tempfile.TemporaryDirectory(prefix="claw-mcp-") as directory:
         "-g", "-Wall", "-Wextra", "-Wno-unused-parameter", "-fsanitize=address,undefined",
         "-fno-omit-frame-pointer", "-include", str(HERE / "include/host_sdk.h")]
     if SERVER:
-        command += ["-DHOST_REAL_MDNS=1"]
+        command += ["-DHOST_REAL_MDNS=1", "-Wl,--wrap=rename"]
     sources = list(dict.fromkeys(sources))
     command += ["-I" + str(p) for p in includes] + list(map(str, sources))
     subprocess.run(command + ["-lm", "-ldl", "-pthread", "-o", str(binary)], check=True)
     subprocess.run([str(binary), directory], check=True)
-    print("PASS: MCP server/MDNS ownership, exported jobs and HTTP cancellation" if SERVER else "PASS: MCP SDK initialize/list/call, SSE, errors, limits, cancellation and cleanup")
+    print("PASS: MCP server/MDNS ownership, asynchronous jobs, inspection and session cancellation" if SERVER else "PASS: MCP SDK initialize/list/call, SSE, errors, limits, cancellation and cleanup")

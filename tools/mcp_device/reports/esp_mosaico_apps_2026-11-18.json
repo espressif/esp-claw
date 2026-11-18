@@ -1,0 +1,471 @@
+{
+  "generated_at": "2026-11-18T05:13:36.614025+00:00",
+  "board": "esp_mosaico",
+  "chip": "esp32s31",
+  "device_id": "4553502d4952495301001c2904d0b8e2",
+  "endpoint": "http://192.168.1.216:18791/mcp",
+  "comparison": "App development added to the existing dynamic MCP/Lua server",
+  "static": {
+    "before": {
+      "application_bin_bytes": 5025584,
+      "application_elf_sha256": "b4833e73f6ba8c299036e8d5324018557ac868bd15d9e726aa1959e059fb7fcb",
+      "sdkconfig_sha256": "844733074beee07a4019956e69824e8268a1d4ba4459c011155e450130870f70",
+      "configuration": {
+        "CONFIG_IDF_TARGET": "\"esp32s31\"",
+        "CONFIG_ESP_BOARD_NAME": "\"esp_mosaico\"",
+        "CONFIG_FREERTOS_NUMBER_OF_CORES": "2",
+        "CONFIG_APP_CLAW_MCP_SERVER": "y",
+        "CONFIG_APP_CLAW_MCP_STACK_PSRAM": "y",
+        "CONFIG_APP_CLAW_MCP_DEVELOPMENT": "y",
+        "CONFIG_CLAW_LUA_MAX_JOBS": "16",
+        "CONFIG_CLAW_LUA_MAX_CONCURRENT": "4",
+        "CONFIG_CLAW_LUA_MAX_SCRIPT_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_ARGS_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_VM_BYTES": "524288",
+        "CONFIG_CLAW_LUA_MAX_RESULT_BYTES": "131072",
+        "CONFIG_CLAW_LUA_INLINE_RESULT_BYTES": "16384",
+        "CONFIG_CLAW_LUA_LOG_BYTES": "4096",
+        "CONFIG_CLAW_LUA_RESULT_STORAGE_BYTES": "262144",
+        "CONFIG_CLAW_LUA_RESULT_TTL_SECONDS": "600",
+        "CONFIG_CLAW_LUA_DEFAULT_TIMEOUT_MS": "60000",
+        "CONFIG_CLAW_LUA_MAX_NESTED_DEPTH": "4",
+        "CONFIG_CLAW_LUA_TASK_STACK_BYTES": "16384"
+      },
+      "system_image_bytes": 3145728,
+      "system_allocated_cluster_bytes": 2719744,
+      "internal_static_bytes": 51128,
+      "sections": {
+        ".iram0.text": 103418,
+        ".dram0.data": 31088,
+        ".dram0.bss": 20040,
+        ".flash.text": 3858400,
+        ".flash.rodata": 1032100,
+        ".ext_ram.bss": 39472
+      }
+    },
+    "after": {
+      "application_bin_bytes": 5041712,
+      "application_elf_sha256": "fad489c845814c4561f62b92520b553a64340d1e043090e357daff490f0e16dd",
+      "sdkconfig_sha256": "844733074beee07a4019956e69824e8268a1d4ba4459c011155e450130870f70",
+      "configuration": {
+        "CONFIG_IDF_TARGET": "\"esp32s31\"",
+        "CONFIG_ESP_BOARD_NAME": "\"esp_mosaico\"",
+        "CONFIG_FREERTOS_NUMBER_OF_CORES": "2",
+        "CONFIG_APP_CLAW_MCP_SERVER": "y",
+        "CONFIG_APP_CLAW_MCP_STACK_PSRAM": "y",
+        "CONFIG_APP_CLAW_MCP_DEVELOPMENT": "y",
+        "CONFIG_CLAW_LUA_MAX_JOBS": "16",
+        "CONFIG_CLAW_LUA_MAX_CONCURRENT": "4",
+        "CONFIG_CLAW_LUA_MAX_SCRIPT_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_ARGS_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_VM_BYTES": "524288",
+        "CONFIG_CLAW_LUA_MAX_RESULT_BYTES": "131072",
+        "CONFIG_CLAW_LUA_INLINE_RESULT_BYTES": "16384",
+        "CONFIG_CLAW_LUA_LOG_BYTES": "4096",
+        "CONFIG_CLAW_LUA_RESULT_STORAGE_BYTES": "262144",
+        "CONFIG_CLAW_LUA_RESULT_TTL_SECONDS": "600",
+        "CONFIG_CLAW_LUA_DEFAULT_TIMEOUT_MS": "60000",
+        "CONFIG_CLAW_LUA_MAX_NESTED_DEPTH": "4",
+        "CONFIG_CLAW_LUA_TASK_STACK_BYTES": "16384"
+      },
+      "system_image_bytes": 3145728,
+      "system_allocated_cluster_bytes": 2727936,
+      "internal_static_bytes": 51128,
+      "sections": {
+        ".iram0.text": 103418,
+        ".dram0.data": 31088,
+        ".dram0.bss": 20040,
+        ".flash.text": 3869408,
+        ".flash.rodata": 1037220,
+        ".ext_ram.bss": 39472
+      }
+    }
+  },
+  "baseline_report": "tools/mcp_device/reports/esp_mosaico_dynamic_2026-11-18.json",
+  "measurements": {
+    "baseline-cold": {
+      "summary": {
+        "free_internal_bytes": 197299,
+        "free_spiram_bytes": 9999432,
+        "total_internal_bytes": 431475,
+        "total_spiram_bytes": 11846736,
+        "task_count": 27,
+        "http_cpu_percent_one_core": 0.0,
+        "free_internal_range_bytes": [
+          197299,
+          197299
+        ],
+        "free_spiram_range_bytes": [
+          9999408,
+          9999560
+        ]
+      },
+      "samples": [
+        {
+          "free_internal_bytes": 197299,
+          "free_spiram_bytes": 9999560,
+          "task_count": 27,
+          "http_tasks": [
+            {
+              "id": 20,
+              "name": "httpd",
+              "percent_one_core": 0.0,
+              "stack_free_min_bytes": 11332
+            },
+            {
+              "id": 15,
+              "name": "httpd",
+              "percent_one_core": 0.0,
+              "stack_free_min_bytes": 9728
+            }
+          ],
+          "http_cpu_percent_one_core": 0.0,
+          "device_cpu_busy_percent_two_cores": 1.8195873716545634,
+          "sample_ms": 13146,
+          "requests": 0,
+          "observed_requests_per_second": 0.0,
+          "total_internal_bytes": 431475,
+          "total_spiram_bytes": 11846736,
+          "iris_boot_id": 12190685786179393931,
+          "raw_evidence": "baseline-cold-idle-1.json"
+        },
+        {
+          "free_internal_bytes": 197299,
+          "free_spiram_bytes": 9999408,
+          "task_count": 27,
+          "http_tasks": [
+            {
+              "id": 15,
+              "name": "httpd",
+              "percent_one_core": 0.0,
+              "stack_free_min_bytes": 9728
+            },
+            {
+              "id": 20,
+              "name": "httpd",
+              "percent_one_core": 0.0,
+              "stack_free_min_bytes": 11332
+            }
+          ],
+          "http_cpu_percent_one_core": 0.0,
+          "device_cpu_busy_percent_two_cores": 1.8206353408268399,
+          "sample_ms": 13142,
+          "requests": 0,
+          "observed_requests_per_second": 0.0,
+          "total_internal_bytes": 431475,
+          "total_spiram_bytes": 11846736,
+          "iris_boot_id": 12190685786179393931,
+          "raw_evidence": "baseline-cold-idle-2.json"
+        },
+        {
+          "free_internal_bytes": 197299,
+          "free_spiram_bytes": 9999432,
+          "task_count": 27,
+          "http_tasks": [
+            {
+              "id": 20,
+              "name": "httpd",
+              "percent_one_core": 0.0,
+              "stack_free_min_bytes": 11332
+            },
+            {
+              "id": 15,
+              "name": "httpd",
+              "percent_one_core": 0.0,
+              "stack_free_min_bytes": 9728
+            }
+          ],
+          "http_cpu_percent_one_core": 0.0,
+          "device_cpu_busy_percent_two_cores": 1.8087036387097726,
+          "sample_ms": 13173,
+          "requests": 0,
+          "observed_requests_per_second": 0.0,
+          "total_internal_bytes": 431475,
+          "total_spiram_bytes": 11846736,
+          "iris_boot_id": 12190685786179393931,
+          "raw_evidence": "baseline-cold-idle-3.json"
+        }
+      ],
+      "firmware_identity_verified": true,
+      "station_ip": "192.168.1.216",
+      "wifi_mode": "apsta"
+    },
+    "final-cold": {
+      "summary": {
+        "free_internal_bytes": 197247,
+        "free_spiram_bytes": 9986824,
+        "total_internal_bytes": 431475,
+        "total_spiram_bytes": 11830608,
+        "task_count": 27,
+        "http_cpu_percent_one_core": 0.0,
+        "free_internal_range_bytes": [
+          197247,
+          197247
+        ],
+        "free_spiram_range_bytes": [
+          9986824,
+          9986824
+        ]
+      },
+      "samples": [
+        {
+          "free_internal_bytes": 197247,
+          "free_spiram_bytes": 9986824,
+          "task_count": 27,
+          "http_tasks": [
+            {
+              "id": 20,
+              "name": "httpd",
+              "percent_one_core": 0.0,
+              "stack_free_min_bytes": 11328
+            },
+            {
+              "id": 15,
+              "name": "httpd",
+              "percent_one_core": 0.0,
+              "stack_free_min_bytes": 9864
+            }
+          ],
+          "http_cpu_percent_one_core": 0.0,
+          "device_cpu_busy_percent_two_cores": 1.7683395830427173,
+          "sample_ms": 13169,
+          "requests": 0,
+          "observed_requests_per_second": 0.0,
+          "total_internal_bytes": 431475,
+          "total_spiram_bytes": 11830608,
+          "iris_boot_id": 9494962927006878383,
+          "raw_evidence": "final-cold-idle-1.json"
+        },
+        {
+          "free_internal_bytes": 197247,
+          "free_spiram_bytes": 9986824,
+          "task_count": 27,
+          "http_tasks": [
+            {
+              "id": 15,
+              "name": "httpd",
+              "percent_one_core": 0.0,
+              "stack_free_min_bytes": 9864
+            },
+            {
+              "id": 20,
+              "name": "httpd",
+              "percent_one_core": 0.0,
+              "stack_free_min_bytes": 11328
+            }
+          ],
+          "http_cpu_percent_one_core": 0.0,
+          "device_cpu_busy_percent_two_cores": 1.757772325329995,
+          "sample_ms": 13238,
+          "requests": 0,
+          "observed_requests_per_second": 0.0,
+          "total_internal_bytes": 431475,
+          "total_spiram_bytes": 11830608,
+          "iris_boot_id": 9494962927006878383,
+          "raw_evidence": "final-cold-idle-2.json"
+        },
+        {
+          "free_internal_bytes": 197247,
+          "free_spiram_bytes": 9986824,
+          "task_count": 27,
+          "http_tasks": [
+            {
+              "id": 20,
+              "name": "httpd",
+              "percent_one_core": 0.0,
+              "stack_free_min_bytes": 11328
+            },
+            {
+              "id": 15,
+              "name": "httpd",
+              "percent_one_core": 0.0,
+              "stack_free_min_bytes": 9864
+            }
+          ],
+          "http_cpu_percent_one_core": 0.0,
+          "device_cpu_busy_percent_two_cores": 1.7520256437748998,
+          "sample_ms": 13178,
+          "requests": 0,
+          "observed_requests_per_second": 0.0,
+          "total_internal_bytes": 431475,
+          "total_spiram_bytes": 11830608,
+          "iris_boot_id": 9494962927006878383,
+          "raw_evidence": "final-cold-idle-3.json"
+        }
+      ],
+      "firmware_identity_verified": true,
+      "station_ip": "192.168.1.216",
+      "wifi_mode": "apsta"
+    }
+  },
+  "verification": {
+    "device-final": {
+      "ok": true,
+      "checks": 67,
+      "evidence": {
+        "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-device-final.json",
+        "bytes": 4477,
+        "sha256": "01c63717bfb0bfd1b87fef77cc8f5f4537bb262ce61c8c9b9c47655da8eeaef6"
+      },
+      "no_unexpected_restart": true,
+      "cleanup_errors": [],
+      "optional_captures_unavailable": [
+        {
+          "name": "launcher-restored",
+          "reason": "{\"details\": {\"log\": \"/home/lishenhang/esp/idf-gitlab/02_esp-rep/esp-claw/application/edge_agent/boards/espressif/esp_mosaico/.runs/20261118T045423Z-screenshot/raw.log\"}, \"error\": \"device_unavailable\", \"exit_code\": 4, \"message\": \"The ESP-Iris Gateway request failed.\", \"ok\": false}\n"
+        }
+      ]
+    },
+    "persistence": {
+      "ok": true,
+      "checks": 9,
+      "evidence": {
+        "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-persistence.json",
+        "bytes": 5747,
+        "sha256": "bfea7cc50a1ea229aa32aacf0c8bd4f061f4a7ace70a8bb7c1d5883a03804a44"
+      }
+    },
+    "lua-regression": {
+      "ok": true,
+      "checks": 137,
+      "evidence": {
+        "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-lua-regression.json",
+        "bytes": 25751,
+        "sha256": "a7f91600864f35d8eb68af42fc358d8ec645721fc808ae14927dbc5b723e4859"
+      }
+    },
+    "sdk": {
+      "ok": true,
+      "checks": 4,
+      "evidence": {
+        "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-sdk.json",
+        "bytes": 271,
+        "sha256": "63c915d029b250991c884ab5dbd0edc937d583a13ace2b2246a1eb4024223a7f"
+      },
+      "version": "1.30.0",
+      "protocol": "2025-11-25"
+    }
+  },
+  "static_delta": {
+    "application_bin_bytes": 16128,
+    "system_allocated_cluster_bytes": 8192,
+    "internal_static_bytes": 0,
+    "sections": {
+      ".iram0.text": 0,
+      ".dram0.data": 0,
+      ".dram0.bss": 0,
+      ".flash.text": 11008,
+      ".flash.rodata": 5120,
+      ".ext_ram.bss": 0
+    }
+  },
+  "controlled_idle_delta": {
+    "internal_heap_extra_used_bytes": 52,
+    "internal_total_extra_used_including_static_bytes": 52,
+    "spiram_extra_used_including_xip_bytes": 12608,
+    "spiram_total_heap_reduction_bytes": 16128,
+    "spiram_dynamic_heap_extra_used_bytes": -3520,
+    "additional_tasks": 0
+  },
+  "validation": {
+    "host.log": {
+      "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-host.log",
+      "bytes": 202,
+      "sha256": "e4c1cb2483de83188759c7153d865cc3732351a3ddca7ec25b51b03083afea91"
+    },
+    "runtime.log": {
+      "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-runtime.log",
+      "bytes": 1146,
+      "sha256": "1f14cd00009cf5f45b91a00e6ec84ba818eda97a6d9cc13607b64056e6c9eebf"
+    },
+    "reference-tests.log": {
+      "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-reference-tests.log",
+      "bytes": 98,
+      "sha256": "c346f1228fe88f4ab3cb336ffa610dc3a34ec7c7bb7d05df7a1c222f2d928881"
+    },
+    "doc-lines.log": {
+      "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-doc-lines.log",
+      "bytes": 76,
+      "sha256": "5ec97eef1ad1022a08078a259288e61941cc9134841c6d84ba44086f7430696a"
+    },
+    "docs-build.log": {
+      "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-docs-build.log",
+      "bytes": 6929,
+      "sha256": "8270def7aa27eb83b438356507dc2dfc72109903e6ce1ad68598608f58adc863"
+    },
+    "architecture-validate.log": {
+      "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-architecture-validate.log",
+      "bytes": 463,
+      "sha256": "009b2fcfbda6a28450ec0d6eed6a696f0495911bc5ad21fdf2e53c698458328b"
+    },
+    "architecture-build.log": {
+      "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-architecture-build.log",
+      "bytes": 4523,
+      "sha256": "9c8899de44603110378e7bfddafe3bac969fbfb981cb1904077554d30d2657d4"
+    },
+    "build.log": {
+      "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-build.log",
+      "bytes": 23293,
+      "sha256": "38f196f6b2471e813119695244a93d97ec01ae84f9e80ff326e273b677042d59"
+    },
+    "board-check.log": {
+      "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-board-check.log",
+      "bytes": 224,
+      "sha256": "94643ef5edcad4154b359ce44122bc482d0b708ffe654c87f9c2f878955b3476"
+    }
+  },
+  "device_screenshot": {
+    "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/esp-claw-app-mcp-device-final-app-running.png",
+    "bytes": 699915,
+    "sha256": "905cf81e63c65d10885b161534e9606e6d411ec024003ea8eeb67147e6bbe5c3"
+  },
+  "rendered_architecture": {
+    "path": "application/edge_agent/build_mosaico_memory/mcp_validation_apps/app_packages.png",
+    "bytes": 170163,
+    "sha256": "3032d44b3b90f5d501cb7f683c28c959d1bdcba6da7839d816e8cbc397aaf7db"
+  },
+  "poll_measurement": {
+    "free_internal_bytes": 196983,
+    "free_spiram_bytes": 9898128,
+    "task_count": 27,
+    "http_tasks": [
+      {
+        "id": 15,
+        "name": "httpd",
+        "percent_one_core": 0.0,
+        "stack_free_min_bytes": 9736
+      },
+      {
+        "id": 20,
+        "name": "httpd",
+        "percent_one_core": 0.5064488301111195,
+        "stack_free_min_bytes": 6340
+      }
+    ],
+    "http_cpu_percent_one_core": 0.5064488301111195,
+    "device_cpu_busy_percent_two_cores": 2.3874097147876228,
+    "sample_ms": 13515,
+    "requests": 22,
+    "observed_requests_per_second": 1.6278209396966334
+  },
+  "state_ownership": {
+    "new_internal_static_bytes": 0,
+    "new_external_static_bytes": 0,
+    "added_worker_tasks": 0,
+    "app_service": "Application-owned dynamic object and mutex, borrowing the existing Lua Runtime.",
+    "synchronization": "FreeRTOS mutexes/control state remain dynamically allocated in internal RAM.",
+    "xip": "This SDK copies code and rodata into PSRAM; their growth reduces the available PSRAM heap."
+  },
+  "notes": [
+    "Both firmware archives preserve DATA/NVS and were identified by ELF SHA on device before sampling.",
+    "Same station credentials, AP+STA mode, board, pinned ESP-IDF, Runtime budgets and partition layout.",
+    "Each profile waited 30 seconds after identity/network checks, then took three idle samples using the same Iris diagnostics.",
+    "Idle deltas use medians; Wi-Fi and diagnostics can vary. Ranges are retained and these are whole-device observations, not allocator attribution.",
+    "The earlier unsynchronized idle samples are retained as evidence but excluded from controlled deltas.",
+    "App verification covers binary/nested uploads, local require, display use/release, revisions, update, failure, cancellation and uninstall.",
+    "Persistence verification deliberately restarts the board; this is separate from the no-unexpected-restart App test.",
+    "Native App PNG capture succeeded. Optional Iris screen-mirror capture was unavailable and is not counted as a verified screenshot.",
+    "Package replacement rolls back ordinary failures; power loss between directory renames requires manual recovery from the hidden previous directory.",
+    "Development mode retains opt-in trusted-LAN access and the existing bounded 2025 MCP protocol profile."
+  ]
+}

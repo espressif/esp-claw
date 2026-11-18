@@ -13,9 +13,15 @@
 #include "esp_netif.h"
 #include "lwip/ip_addr.h"
 #include "mdns.h"
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#define MCP_MDNS_STATIC_ATTR EXT_RAM_BSS_ATTR
+#else
+#define MCP_MDNS_STATIC_ATTR
+#endif
 
 // Reservation only; all resources and state belong to the object.
-static atomic_flag sdk_reserved = ATOMIC_FLAG_INIT;
+static MCP_MDNS_STATIC_ATTR atomic_flag sdk_reserved = ATOMIC_FLAG_INIT;
 struct mcp_mdns_t {
     mcp_mdns_config_t config;
     SemaphoreHandle_t mutex;
@@ -267,8 +273,13 @@ esp_err_t mcp_mdns_remove_service(mcp_mdns_handle_t handle)
         return ESP_ERR_INVALID_ARG;
     xSemaphoreTake(handle->mutex, portMAX_DELAY);
     esp_err_t err = handle->advertised ? mdns_service_remove(MCP_MDNS_SERVICE_TYPE, MCP_MDNS_SERVICE_PROTO) : ESP_OK;
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         handle->advertised = false;
+        if (handle->started) {
+            mdns_free();
+            handle->started = false;
+        }
+    }
     xSemaphoreGive(handle->mutex);
     return err;
 }

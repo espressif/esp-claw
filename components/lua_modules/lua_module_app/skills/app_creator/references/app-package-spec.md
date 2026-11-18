@@ -41,11 +41,13 @@ apps/
 - The encoded manifest must not exceed 4096 bytes.
 - `id` is required, must contain 1–63 ASCII letters, digits, underscores, or hyphens, and must match the package directory name.
 - `entry` is required and must reference an existing package-relative `.lua` file.
-- `icon` is optional and accepts a package-relative `.jpg` or `.jpeg` file. A complete package should include the referenced file; the Launcher falls back to its default icon if the field or file is absent.
+- `icon` is optional and accepts a package-relative `.jpg` or `.jpeg` file. For MCP validation and installation, include the referenced file with its exact spelling and case. Omit the field to use the default icon. The Launcher also uses the default when an existing package on disk has lost its icon file.
 - `display_name` defaults to `id`.
 - `args` must be an object when present.
 - `order` must be an integer when present and defaults to `0`.
 - `visible` must be a boolean when present and defaults to `true`.
+- For visible packages, `display_name` must fit in 39 UTF-8 bytes and compact JSON `args` in 383 bytes to fit Launcher metadata. Supply a shorter display name when a long id is used.
+- The resolved absolute entry and icon paths must fit in 255 bytes for execution and Launcher compatibility.
 - Package-relative paths must not be absolute, contain `..`, or contain backslashes.
 - Unknown fields are ignored for forward compatibility. Preserve fields that are not being intentionally changed.
 - Simulator-specific fields and inferred peripherals do not belong in `launcher.json`.

@@ -69,6 +69,26 @@ def check(build, mosaico):
         patched = build / 'mosaico_idf_compat' / component / relative
         assert patched in sources, f'SDK workaround not compiled: {patched}'
         assert sum(path.name == patched.name for path in sources) == 1, f'Duplicate SDK source: {patched.name}'
+    if config.get('APP_CLAW_LUA_MODULE_MCP') or config.get('APP_CLAW_MCP_SERVER'):
+        dynamic_sources = ['service', 'pcb', 'netif', 'networking_lwip', 'send', 'utils', 'receive', 'querier', 'responder']
+        if config.get('MDNS_ENABLE_BROWSE'):
+            dynamic_sources.append('browser')
+        for module in dynamic_sources:
+            filename = f'mdns_{module}.c'
+            patched = build / 'mosaico_idf_compat/espressif__mdns' / filename
+            assert patched in sources, f'Mosaico mDNS dynamic state was not compiled: {filename}'
+            assert sum(path.name == filename for path in sources) == 1
+        for section in dram_sections:
+            body = re.search(r'^' + re.escape(section) + r'\s+0x[^\n]*\n(.*?)(?=^\S|\Z)',
+                             link_map, re.MULTILINE | re.DOTALL)[1]
+            allocations = re.findall(r'^\s+(?:\.\S+\s+)?0x[0-9a-f]+\s+(0x[0-9a-f]+)\s+([^\n]+)',
+                                     body, re.MULTILINE)
+            for size, owner in allocations:
+                if any(name in owner for name in ('libespressif__mdns.a(', 'libmcp_mdns.a(', 'liblua_module_mcp_server.a(')):
+                    assert int(size, 16) == 0, f'MCP internal static allocation: {section} {owner}'
+        service = (build / 'mosaico_idf_compat/espressif__mdns/mdns_service.c').read_text()
+        assert 'xTaskCreatePinnedToCoreWithCaps(' in service and 'vTaskDeleteWithCaps(task_handle)' in service
+        assert 'static StaticTask_t' not in service
     offsets = {int(offset, 0): Path(file).name for offset, file in files.items()}
     assert offsets[0x210000] == 'edge_agent.bin'
     assert offsets[0x810000] == 'system.bin'

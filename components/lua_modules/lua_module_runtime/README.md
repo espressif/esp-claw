@@ -56,9 +56,11 @@ ESP log capture. Native modules can opt in through `claw_lua_runtime_log` and us
 
 ## Capabilities and resource ownership
 
-`runtime.capabilities()` returns `{modules,resource_query_supported}`. Module
+`runtime.capabilities()` returns `{modules,resource_query_supported,limits}`. Module
 entries retain the discovery fields and add `readiness="unknown"` with a reason:
-listing or compiling a module does not initialize it or probe hardware. Check
+listing or compiling a module does not initialize it or probe hardware. The `limits` table reports the actual job/concurrency, script/argument/VM/result/log
+budgets, default timeout and nesting limit; counters beyond Lua integer range use
+decimal strings. Check
 the module's own APIs for service configuration and hardware readiness.
 For display conflicts, `display.status()` and `lvgl.status()` expose their
 current owner job without claiming the screen, including Lua presenters whose

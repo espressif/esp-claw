@@ -403,7 +403,7 @@ static esp_err_t app_lua_register_web_search(claw_lua_runtime_handle_t runtime, 
 static esp_err_t app_lua_register_app(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)
 {
     (void)config; (void)root;
-    return lua_module_app_register(runtime);
+    return lua_module_app_register(runtime, app_claw_app_service_get());
 }
 
 static esp_err_t app_lua_register_router(claw_lua_runtime_handle_t runtime, const app_claw_config_t *config, const char *root)

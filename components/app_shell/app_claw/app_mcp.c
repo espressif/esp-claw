@@ -3,6 +3,8 @@
 #include <stdlib.h>
 typedef struct {
     claw_lua_runtime_handle_t runtime;
+    claw_app_service_handle_t apps;
+    bool ready;
 #if CONFIG_APP_CLAW_LUA_MODULE_MCP || CONFIG_APP_CLAW_MCP_SERVER
     mcp_mdns_handle_t discovery;
 #endif
@@ -19,12 +21,13 @@ mcp_mdns_handle_t app_mcp_discovery_get(void) { return s_mcp ? s_mcp->discovery 
 #if CONFIG_APP_CLAW_MCP_SERVER
 claw_service_ref_handle_t app_mcp_server_ref_get(void) { return s_mcp ? s_mcp->reference : NULL; }
 #endif
-esp_err_t app_mcp_create(claw_lua_runtime_handle_t runtime, bool enabled)
+esp_err_t app_mcp_create(claw_lua_runtime_handle_t runtime, claw_app_service_handle_t apps, bool enabled)
 {
     if (s_mcp) return ESP_ERR_INVALID_STATE;
     s_mcp = calloc(1, sizeof(*s_mcp));
     if (!s_mcp) return ESP_ERR_NO_MEM;
     s_mcp->runtime = runtime;
+    s_mcp->apps = apps;
     esp_err_t err = ESP_OK;
 #if CONFIG_APP_CLAW_LUA_MODULE_MCP || CONFIG_APP_CLAW_MCP_SERVER
     const mcp_mdns_config_t config = {.hostname = MCP_MDNS_DEFAULT_HOSTNAME, .instance_name = MCP_MDNS_DEFAULT_INSTANCE,
@@ -53,16 +56,37 @@ esp_err_t app_mcp_configure(bool enabled)
         return err;
     }
     if (!s_mcp->server) {
-        const claw_mcp_server_config_t config = {.runtime = s_mcp->runtime, .discovery = s_mcp->discovery};
+        const claw_mcp_server_config_t config = {.runtime = s_mcp->runtime, .discovery = s_mcp->discovery, .apps = s_mcp->apps,
+#ifdef CONFIG_APP_CLAW_MCP_DEVELOPMENT
+            .development_enabled = true,
+#endif
+#ifdef CONFIG_APP_CLAW_MCP_STACK_PSRAM
+            .http_stack_in_psram = true,
+#endif
+        };
         err = claw_mcp_server_create(&config, &s_mcp->server);
     }
-    if (err == ESP_OK && s_mcp->resume) err = claw_mcp_server_start(s_mcp->server);
+    bool autostart = false;
+#ifdef CONFIG_APP_CLAW_MCP_DEVELOPMENT
+    autostart = s_mcp->ready;
+#endif
+    if (err == ESP_OK && (s_mcp->resume || autostart)) err = claw_mcp_server_start(s_mcp->server);
     if (err == ESP_OK) s_mcp->resume = false;
     return err == ESP_OK ? claw_service_ref_set(s_mcp->reference, s_mcp->server) : err;
 #else
     (void)enabled; return ESP_ERR_NOT_SUPPORTED;
 #endif
 }
+esp_err_t app_mcp_start(void)
+{
+    if (!s_mcp) return ESP_ERR_INVALID_STATE;
+    s_mcp->ready = true;
+#if CONFIG_APP_CLAW_MCP_SERVER && CONFIG_APP_CLAW_MCP_DEVELOPMENT
+    if (s_mcp->server) return claw_mcp_server_start(s_mcp->server);
+#endif
+    return ESP_OK;
+}
+
 esp_err_t app_mcp_stop(void)
 {
 #if CONFIG_APP_CLAW_MCP_SERVER

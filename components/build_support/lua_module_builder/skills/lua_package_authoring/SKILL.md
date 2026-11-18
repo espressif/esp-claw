@@ -35,8 +35,8 @@ For a launcher App:
 
 - Store scripts under `<APPS_ROOT>/<app_id>/scripts/`.
 - Keep the `launcher.json` entry package-relative, such as `scripts/main.lua`.
-- The runtime prepends the running script directory to `package.path`, so package-local Lua modules beside the entry script can be loaded with `require("module_name")`.
-- Derive asset paths from the running script path, for example with `debug.getinfo(1, "S").source`, and then resolve the App directory. Do not hard-code `/system`, `/fatfs`, or an SD mount point.
+- The runtime's controlled `require` searcher checks the running script directory before configured Lua library directories, so modules beside the entry script can be loaded with `require("module_name")`. Registered native modules retain precedence; changing `package.path` does not add arbitrary search roots.
+- Derive asset paths from `require("runtime").context().script_path`, then resolve the App directory. For a `scripts/main.lua` entry, `script_path:match("^(.*)/scripts/[^/]+$")` gives the package directory. Do not hard-code `/system`, `/fatfs`, or an SD mount point, or assume the Lua `debug` library is exposed.
 - Do not reference files owned by a Skill or another App.
 
 For writable user data, use `storage.get_root_dir()` with `storage.join_path(...)`. Reject unsafe user-controlled path fragments, addresses, GPIOs, sizes, and other resource identifiers before use. Reuse stable filenames during updates instead of creating numbered variants.

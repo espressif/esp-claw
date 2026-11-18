@@ -9,6 +9,7 @@
 #include "lauxlib.h"
 
 #define DEVELOPMENT_RESOURCE_MAX 256
+#define DEVELOPMENT_INSPECTION_TIMEOUT_US (1000LL * 1000)
 #define DEVELOPMENT_LOG_MAX 16384
 #define DEVELOPMENT_FILE_MT "claw.development.file"
 #define DEVELOPMENT_SNAPSHOT_MT "claw.development.snapshot"
@@ -209,6 +210,17 @@ int claw_lua_runtime_resources(lua_State *L)
     return 1;
 }
 
+static void development_limit(lua_State *L, const char *name, uint64_t value)
+{
+    if (value <= (uint64_t)LUA_MAXINTEGER) lua_pushinteger(L, (lua_Integer)value);
+    else {
+        char decimal[24];
+        snprintf(decimal, sizeof(decimal), "%" PRIu64, value);
+        lua_pushstring(L, decimal);
+    }
+    lua_setfield(L, -2, name);
+}
+
 int claw_lua_runtime_capabilities(lua_State *L)
 {
     lua_createtable(L, 0, 2);
@@ -224,6 +236,56 @@ int claw_lua_runtime_capabilities(lua_State *L)
     lua_setfield(L, result, "modules");
     lua_pushboolean(L, claw_lua_runtime_config(claw_lua_runtime_from_state(L))->hw_registry != NULL);
     lua_setfield(L, result, "resource_query_supported");
+    const claw_lua_runtime_config_t *config = claw_lua_runtime_config(claw_lua_runtime_from_state(L));
+    lua_createtable(L, 0, 10);
+    development_limit(L, "max_jobs", config->max_jobs);
+    development_limit(L, "max_concurrent", config->max_concurrent);
+    development_limit(L, "max_script_bytes", config->max_script_bytes);
+    development_limit(L, "max_args_bytes", config->max_args_bytes);
+    development_limit(L, "max_vm_bytes", config->max_vm_bytes);
+    development_limit(L, "max_result_bytes", config->max_result_bytes);
+    development_limit(L, "max_inline_result_bytes", config->max_inline_result_bytes);
+    development_limit(L, "log_bytes", config->log_bytes);
+    development_limit(L, "default_timeout_ms", config->default_timeout_ms);
+    development_limit(L, "max_nested_depth", config->max_nested_depth);
+    lua_setfield(L, result, "limits");
     lua_pushvalue(L, result);
     return 1;
+}
+
+// Fixed host queries share the production VM, discovery, path checks and budgets.
+// Never accept caller-supplied executable code here (check only compiles it).
+esp_err_t claw_lua_runtime_inspect(claw_lua_runtime_handle_t handle, claw_lua_inspect_t query,
+                                   const char *args_json, const claw_execution_context_t *context, char **out_json)
+{
+    if (!handle || !context || !context->principal || !context->principal[0] || !out_json ||
+        context->source < CLAW_EXECUTION_MODEL || context->source > CLAW_EXECUTION_MCP ||
+        query > CLAW_LUA_INSPECT_DISPLAY || query < CLAW_LUA_INSPECT_MODULES)
+        return ESP_ERR_INVALID_ARG;
+    *out_json = NULL;
+    const claw_lua_runtime_config_t *config = claw_lua_runtime_config(handle);
+    claw_lua_vm_call_t *call = calloc(1, sizeof(*call));
+    if (!call) return ESP_ERR_NO_MEM;
+    call->runtime = handle;
+    call->context = context;
+    call->job_id = "inspection";
+    call->deadline_us = esp_timer_get_time() + DEVELOPMENT_INSPECTION_TIMEOUT_US;
+    call->budget = claw_lua_budget_create(config->max_vm_bytes);
+    call->cancel = claw_lua_cancel_create(NULL);
+    const char *code = "return require('runtime').check(args)";
+    if (query == CLAW_LUA_INSPECT_MODULES) code = "return require('runtime').capabilities()";
+    if (query == CLAW_LUA_INSPECT_DISPLAY) {
+        code = "if not package.preload.display then return {state='module_unavailable'} end "
+               "return require('display').probe()";
+    }
+    claw_lua_request_t request = {
+        .code = code,
+        .args_json = args_json ? args_json : "{}",
+    };
+    esp_err_t err = call->budget && call->cancel
+                        ? claw_lua_runtime_execute_child(call, &request, out_json) : ESP_ERR_NO_MEM;
+    claw_lua_cancel_release(call->cancel);
+    claw_lua_budget_release(call->budget);
+    free(call);
+    return err;
 }

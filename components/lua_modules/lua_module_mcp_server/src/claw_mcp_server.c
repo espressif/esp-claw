@@ -1,4 +1,4 @@
-// MCP engine and script definitions share the owning service's explicit lifecycle.
+// Host-owned exports and listener. Execution remains in claw_lua_runtime.
 #include "mcp_server_internal.h"
 #include <ctype.h>
 #include <stdio.h>
@@ -75,8 +75,6 @@ esp_err_t claw_mcp_server_create(const claw_mcp_server_config_t *config, claw_mc
         if (err == ESP_OK && (!server->endpoint || !server->uri))
             err = ESP_ERR_NO_MEM;
     }
-    if (err == ESP_OK)
-        err = esp_mcp_create(&server->engine);
     if (err != ESP_OK) {
         claw_mcp_server_delete(server);
         return err;
@@ -87,7 +85,7 @@ esp_err_t claw_mcp_server_create(const claw_mcp_server_config_t *config, claw_mc
 
 esp_err_t claw_mcp_server_register_script(claw_mcp_server_handle_t server, const claw_mcp_script_config_t *config)
 {
-    if (!server || !config || !server_name_valid(config->name) || !config->description ||
+    if (!server || !config || claw_mcp_development_tool(config->name) || !server_name_valid(config->name) || !config->description ||
         strlen(config->description) >= CLAW_MCP_MAX_DESCRIPTION || !server_path_valid(config->path) ||
         config->property_count > CLAW_MCP_MAX_PROPERTIES || !config->timeout_ms ||
         config->timeout_ms > CLAW_MCP_MAX_TIMEOUT_MS)
@@ -126,28 +124,8 @@ esp_err_t claw_mcp_server_register_script(claw_mcp_server_handle_t server, const
         if (!script->config.properties[i])
             err = ESP_ERR_NO_MEM;
     }
-    esp_mcp_tool_t *tool =
-        err == ESP_OK ? esp_mcp_tool_create_ex(config->name, NULL, config->description, claw_mcp_execute_script) : NULL;
-    if (err == ESP_OK && !tool)
-        err = ESP_ERR_NO_MEM;
-    if (err == ESP_OK)
-        err = esp_mcp_tool_set_task_support(tool, "forbidden");
-    for (size_t i = 0; err == ESP_OK && i < config->property_count; ++i) {
-        esp_mcp_property_t *property = esp_mcp_property_create_with_string(config->properties[i], "");
-        err = property ? esp_mcp_tool_add_property(tool, property) : ESP_ERR_NO_MEM;
-        if (property && err != ESP_OK)
-            esp_mcp_property_destroy(property);
-    }
-    if (err == ESP_OK)
-        err = esp_mcp_add_tool(server->engine, tool);
-    if (err == ESP_OK) {
-        script->tool = tool;
-        ++server->script_count;
-    } else {
-        if (tool)
-            esp_mcp_tool_destroy(tool);
-        server_script_free(script);
-    }
+    if (err == ESP_OK) ++server->script_count;
+    else server_script_free(script);
     xSemaphoreGive(server->control);
     return err;
 }
@@ -162,21 +140,18 @@ esp_err_t claw_mcp_server_start(claw_mcp_server_handle_t server)
         xSemaphoreGive(server->control);
         return ESP_OK;
     }
+    if (server->http) {
+        xSemaphoreGive(server->control);
+        return ESP_ERR_INVALID_STATE;
+    }
     atomic_store(&server->stopping, false);
-    const esp_mcp_mgr_config_t config = {
-        .transport = claw_mcp_http_transport, .config = server, .instance = server->engine};
-    esp_err_t err = esp_mcp_mgr_init(config, &server->manager);
-    if (err == ESP_OK)
-        err = esp_mcp_mgr_start(server->manager);
-    if (err == ESP_OK)
-        err = esp_mcp_mgr_register_endpoint(server->manager, server->endpoint, NULL);
-    if (err == ESP_OK)
-        err = mcp_mdns_add_service(server->config.discovery);
-    if (err != ESP_OK && server->manager) {
+    esp_err_t err = claw_mcp_http_start(server);
+    if (err == ESP_OK) err = mcp_mdns_add_service(server->config.discovery);
+    if (err != ESP_OK && server->http) {
         atomic_store(&server->stopping, true);
-        esp_mcp_mgr_stop(server->manager);
-        esp_mcp_mgr_deinit(server->manager);
-        server->manager = 0;
+        esp_err_t stopped = httpd_stop(server->http);
+        if (stopped == ESP_OK) server->http = NULL;
+        else err = stopped;
     }
     server->running = err == ESP_OK;
     xSemaphoreGive(server->control);
@@ -191,14 +166,11 @@ esp_err_t claw_mcp_server_stop(claw_mcp_server_handle_t server)
         return ESP_ERR_INVALID_STATE;
     atomic_store(&server->stopping, true);
     esp_err_t err = ESP_OK;
-    if (server->manager) {
-        err = esp_mcp_mgr_stop(server->manager);
-        if (err == ESP_OK) {
-            err = esp_mcp_mgr_deinit(server->manager);
-            server->manager = 0;
-        }
+    if (server->http) {
+        err = httpd_stop(server->http);
+        if (err == ESP_OK) server->http = NULL;
     }
-    if (!server->manager) {
+    if (!server->http) {
         server->running = false;
         for (unsigned i = 0; i < MCP_SERVER_MAX_SESSIONS; ++i)
             claw_mcp_clear_session(server, &server->sessions[i]);
@@ -216,7 +188,6 @@ void claw_mcp_clear_session(claw_mcp_server_handle_t server, mcp_session_t *sess
         const claw_execution_context_t context = {
             .source = CLAW_EXECUTION_MCP, .principal = "mcp-server", .session_id = session->id};
         (void)claw_lua_runtime_cancel_all(server->config.runtime, NULL, &context);
-        (void)esp_mcp_clear_session_state(server->engine, session->token);
     }
     memset(session, 0, sizeof(*session));
 }
@@ -225,10 +196,8 @@ esp_err_t claw_mcp_server_delete(claw_mcp_server_handle_t server)
 {
     if (!server)
         return ESP_OK;
-    if (server->running || server->manager || server->http)
+    if (server->running || server->http)
         return ESP_ERR_INVALID_STATE;
-    if (server->engine)
-        esp_mcp_destroy(server->engine);
     for (size_t i = 0; i < server->script_count; ++i)
         server_script_free(&server->scripts[i]);
     if (server->control)

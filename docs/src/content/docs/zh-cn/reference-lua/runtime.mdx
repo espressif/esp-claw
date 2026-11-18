@@ -95,7 +95,7 @@ return require("agent_test").run {
 
 `runtime.diagnostics({job_id?,since_seq?,max_bytes?})` 返回任务与日志快照，默认查询当前任务；继承 `lua_jobs` 的归属、游标和大小限制。执行错误包含有界调用堆栈；LVGL 回调错误和已接入的原生操作诊断写入所属 job 日志。它不捕获全局 ESP 日志。任务快照还包含入口路径和关联标识。
 
-`runtime.capabilities()` 返回模块发现结果与资源查询支持状态；模块就绪状态明确为 `unknown`，需通过模块自身 API 确认。`runtime.resources(resource?)` 返回已登记资源的共享/独占策略、占用者、用户数与可申请状态；`display.status()` 和 `lvgl.status()` 补充显示占用 job。资源占用不代表电气或硬件就绪，也不授予其他任务的访问权。
+`runtime.capabilities()` 返回模块发现结果与资源查询支持状态；模块就绪状态明确为 `unknown`，需通过模块自身 API 确认。`runtime.resources(resource?)` 返回已登记资源的共享/独占策略、占用者、用户数与可申请状态；`display.status()` 和 `lvgl.status()` 补充显示占用 job。资源占用不代表电气或硬件就绪，也不授予其他任务的访问权。 `limits` 表提供实际任务数／并发数、脚本／参数／VM／结果／日志预算、默认超时和嵌套限制。
 
 LVGL 的 `inspect` 可读取控件树、标签文本、边界和状态，`screenshot` 生成活动应用画面的 PNG，`test_event` 注入显式合成的控件事件。查询和截图受 UI job 的既有管理权限约束；Lua 回调仍由 UI 所属 job 执行。即时绘制接口使用 `screen:screenshot(path)`，必须在所属任务完成 `present()` 后调用。截图不包含物理面板读回或系统覆盖层。
 
@@ -112,3 +112,5 @@ PNG 使用 DATA 下尚不存在的 `.png` 路径，返回路径、类型、尺�
 Lua module 负责把具体业务 API 暴露给脚本；原生服务负责状态、并发和生命周期。模型工具只连接 runtime，不扫描或分发业务 capability。
 
 <LinkCard title="Lua 扩展模块" href="./lua-modules" description="可用模块、注册方式与扩展接口" />
+
+文件任务的受控 `require` 搜索器先查找入口脚本所在目录，再查找宿主配置的 Lua 库目录；原生模块优先。App 可以用 `require("helper")` 加载同目录的包内模块。修改 `package.path` 不会增加任意文件系统搜索根。

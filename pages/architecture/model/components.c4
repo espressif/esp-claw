@@ -136,8 +136,15 @@ model {
         metadata { source 'components/lua_modules/lua_module_skill/' }
       }
       app = lua_module 'lua_module_app' {
-        description 'app.publish/remove 委托独立 App registry'
+        description 'App 包 API 与 Launcher / MCP 共享原生生命周期'
         metadata { source 'components/lua_modules/lua_module_app/' }
+        api = lua_api 'app API' {
+          metadata { source 'components/lua_modules/lua_module_app/src/lua_module_app.c' }
+        }
+        service = native_service 'App service' {
+          description '运行保护、注册入口启动与独占显示；借用 Lua Runtime'
+          metadata { source 'components/lua_modules/lua_module_app/src/claw_app_service.c' }
+        }
       }
       im = lua_module 'lua_module_im' {
         description 'IM API 与 Gateway、聊天绑定、会话目录、平台后端实现的唯一源码归属'

@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -101,6 +103,93 @@ def write_generated_skill(skill_output_dir: Path, entries: list[dict]) -> None:
     (generated_skill_dir / GENERATED_SKILL_FILE).write_text(content, encoding='utf-8')
 
 
+def markdown_sections(content: bytes) -> list[dict]:
+    sections = []
+    used = set()
+    fence = None
+    offset = 0
+    for line in content.splitlines(keepends=True):
+        text = line.decode('utf-8').rstrip('\r\n')
+        marker = re.match(r'^ {0,3}(`{3,}|~{3,})(.*)$', text)
+        if marker:
+            run, tail = marker.groups()
+            if fence is None:
+                fence = run
+            elif run[0] == fence[0] and len(run) >= len(fence) and not tail.strip():
+                fence = None
+        elif fence is None and (heading := re.match(r'^ {0,3}#{2,6}\s+(.+)$', text)):
+            title = re.sub(r'\s+#+\s*$', '', heading[1]).strip()
+            slug = re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:72] or 'section'
+            key = slug
+            index = 2
+            while key in used:
+                key = f'{slug}-{index}'
+                index += 1
+            if sections:
+                sections[-1]['bytes'] = offset - sections[-1]['offset']
+            used.add(key)
+            sections.append(dict(id=key, title=title, offset=offset))
+        offset += len(line)
+    if sections:
+        sections[-1]['bytes'] = len(content) - sections[-1]['offset']
+    return sections
+
+
+def write_reference_index(skill_output_dir: Path, sources: list[ComponentSource]) -> None:
+    """One firmware-matched catalogue for device and external Agents."""
+    references = []
+    section_index = bytearray()
+    destination = skill_output_dir / GENERATED_SKILL_ID / 'scripts' / 'reference_index.json'
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    quickstart_output = destination.with_name('app_quickstart.json')
+    quickstart_output.unlink(missing_ok=True)
+    for source in sources:
+        module = source.name.removeprefix('lua_module_').removeprefix('lua_driver_')
+        files = [('doc', module, source.root / 'README.md',
+                  f'skills/{GENERATED_SKILL_ID}/scripts/docs/{source.name}.md')]
+        if source.name == 'lua_module_app':
+            files.append(('package_spec', module, source.root / 'skills/app_creator/references/app-package-spec.md',
+                          'skills/app_creator/references/app-package-spec.md'))
+            quickstart_path = source.root / 'quickstart/photo.json'
+            if quickstart_path.is_file():
+                quickstart = json.loads(quickstart_path.read_text(encoding='utf-8'))
+                for file in quickstart['files']:
+                    if 'source' in file:
+                        file['content'] = (quickstart_path.parent / file.pop('source')).read_text(encoding='utf-8')
+                quickstart_output.write_text(json.dumps(quickstart, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
+                if quickstart_output.stat().st_size > 8192:
+                    raise LuaSyncError('App quickstart exceeds the 8192-byte reference budget')
+                files.append(('quickstart', module, quickstart_output,
+                              f'skills/{GENERATED_SKILL_ID}/scripts/app_quickstart.json'))
+        for path in sorted((source.root / 'test').rglob('*.lua')):
+            files.append(('example', module, path,
+                          f'skills/{GENERATED_SKILL_ID}/scripts/builtin/test/{path.relative_to(source.root / "test")}'))
+        for path in sorted((source.root / 'lib').rglob('*.md')):
+            relative = path.relative_to(source.root / 'lib')
+            files.append(('doc', str(relative.with_suffix('')).replace('/', '.'), path,
+                          f'scripts/builtin/lib/{relative}'))
+        for kind, name, path, target in files:
+            if not path.is_file():
+                continue
+            content = path.read_bytes()
+            entry = dict(module=name, owner=source.name, kind=kind, path=target,
+                         bytes=len(content), sha256=hashlib.sha256(content).hexdigest())
+            if kind in ('doc', 'package_spec'):
+                sections = markdown_sections(content)
+                if sections:
+                    encoded = json.dumps(sections, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+                    if len(encoded) > 8192:
+                        raise LuaSyncError(f'Section list exceeds 8192 bytes: {path}')
+                    entry.update(sections_offset=len(section_index), sections_bytes=len(encoded))
+                    section_index.extend(encoded)
+                    section_index.extend(b'\n')
+            references.append(entry)
+    encoded = json.dumps(dict(version=2, references=references), ensure_ascii=False,
+                         separators=(',', ':')) + '\n'
+    destination.write_text(encoded, encoding='utf-8')
+    destination.with_name('reference_sections.jsonl').write_bytes(section_index)
+
+
 def main() -> int:
     args = parse_args()
     build_dir = Path(args.build_dir).resolve()
@@ -109,6 +198,7 @@ def main() -> int:
     sources = collect_build_component_sources(build_dir, name_prefix=('lua_module_', 'lua_driver_'))
     entries = collect_lua_module_skill_entries(sources)
     write_generated_skill(skill_output_dir, entries)
+    write_reference_index(skill_output_dir, sources)
     console.success(f'CLAW lua modules skill generation updated {len(entries)} module entries into {skill_output_dir}')
     return 0
 

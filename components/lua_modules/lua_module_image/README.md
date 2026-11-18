@@ -112,7 +112,7 @@ do
 end
 ```
 
-## Example: load JPEG from disk
+## `image.load_file`
 
 ```lua
 local display = require("display")

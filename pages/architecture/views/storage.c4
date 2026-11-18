@@ -23,6 +23,7 @@ views {
     include esp.storage.data.skills with { title 'skills/'; description '用户 Skill 包；同 id 优先于 SYSTEM'; technology ''; navigateTo skill_packages }
     include esp.storage.data.apps with { title 'apps/'; description '用户 App 包；独立于 Skill registry'; technology ''; navigateTo app_packages }
     include esp.storage.data.scripts with { title 'scripts/'; description '用户 Lua 脚本'; technology ''; navigateTo lua_execution }
+    include esp.storage.data.mcp with { title 'mcp/<session>/'; description '分块暂存与不可变开发脚本；按会话清理'; technology ''; navigateTo lua_execution }
     include esp.storage.data.inbox with { title 'inbox/'; description '平台附件与 Web IM 上传'; technology ''; navigateTo im_ingress }
     include esp.storage.data.results with { title 'lua_results/'; description '受控临时结果；按归属访问和过期清理'; technology ''; navigateTo lua_execution }
     include esp.storage.nvs.configuration with { title '设备设置'; description '设备配置；app_config 拥有业务 schema'; technology '' }

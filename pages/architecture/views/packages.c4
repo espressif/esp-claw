@@ -14,17 +14,25 @@ views {
   }
 
   dynamic view app_packages {
+    variant sequence
     title '包 · App'
-    description 'Launcher 枚举独立 App registry；SYSTEM 内置和 DATA 安装包不引用 Skill 文件。'
+    description 'Launcher 与 MCP 共享 App 生命周期；registry 提交完整 DATA 包，包文件独立于 Skill。'
     order 95
 
     esp.ui.system_ui -> esp.runtime.app_registry '枚举 App'
-    esp.lua_modules.app -> esp.runtime.app_registry '发布 / 删除'
+    esp.lua_modules.app.api -> esp.lua_modules.app.service '发布 / 删除'
+    esp.lua_modules.mcp_server.service -> esp.lua_modules.app.service '安装 / 启动'
+    esp.ui.system_ui -> esp.lua_modules.app.service '宿主回调：启动'
+    esp.lua_modules.app.service -> esp.runtime.app_registry '验证 / 目录提交'
+    esp.lua_modules.app.service -> esp.runtime.claw_lua_runtime '独占 display 的 App job'
     esp.runtime.app_registry -> esp.storage.system.apps '读取内置包'
     esp.runtime.app_registry -> esp.storage.data.apps '管理安装包'
 
     include esp.ui.system_ui with { title 'Launcher'; description ''; technology ''; navigateTo ownership }
-    include esp.lua_modules.app with { title 'Lua App API'; description ''; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.app.api with { title 'Lua App API'; description ''; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.app.service with { title 'App service'; description '共享运行保护与启动'; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.mcp_server.service with { title 'MCP'; description 'App 项目开发'; technology ''; navigateTo lua_execution }
+    include esp.runtime.claw_lua_runtime with { title 'Lua Runtime'; description '执行 / 取消 / 日志'; technology ''; navigateTo lua_execution }
     include esp.runtime.app_registry with { title 'App registry'; description ''; technology ''; navigateTo packages }
     include esp.storage.system.apps with { title 'SYSTEM Apps'; description ''; technology ''; navigateTo storage }
     include esp.storage.data.apps with { title 'DATA Apps'; description ''; technology ''; navigateTo storage }

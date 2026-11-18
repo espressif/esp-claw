@@ -228,25 +228,9 @@ static void app_claw_app_select_cb(const system_ui_launcher_item_t *selection, v
     }
     if (!app_claw_acquire())
         return;
-    claw_lua_request_t request = {
-        .path = selection->action,
-        .args_json = selection->args_json,
-        .name = selection->id,
-        .exclusive = "display",
-        .replace = true,
-        .timeout_set = true,
-        .timeout_ms = 0,
-    };
     claw_lua_job_id_t id;
-    // Wait briefly for the previous App to release display hardware before retrying.
-    const int64_t deadline = esp_timer_get_time() + 500000;
-    esp_err_t err;
-    do {
-        err = claw_lua_runtime_submit(app_lua_runtime_get(), &request, &s_launcher_context, id);
-        if (err != CLAW_LUA_ERR_BUSY)
-            break;
-        vTaskDelay(pdMS_TO_TICKS(20));
-    } while (esp_timer_get_time() < deadline);
+    esp_err_t err = claw_app_service_start(app_claw_app_service_get(), selection->id,
+        selection->args_json, true, &s_launcher_context, id);
     if (err != ESP_OK)
         ESP_LOGE(TAG, "launcher submission failed: %s", esp_err_to_name(err));
     else
@@ -267,8 +251,14 @@ typedef struct {
     void *network_ready_ctx;
     claw_scheduler_handle_t scheduler;
     claw_time_sync_handle_t time_sync;
+    claw_app_service_handle_t apps;
 } app_claw_state_t;
 static _Atomic(app_claw_state_t *) s_app;
+claw_app_service_handle_t app_claw_app_service_get(void)
+{
+    app_claw_state_t *app = atomic_load(&s_app);
+    return app ? app->apps : NULL;
+}
 static esp_err_t app_claw_drain(void *ctx, int64_t deadline_us);
 
 bool app_claw_is_running(void)
@@ -634,7 +624,9 @@ static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_r
 #if CONFIG_APP_CLAW_LUA_RUNTIME
     ESP_RETURN_ON_ERROR(app_lua_runtime_create(registry, app_claw_lua_job_event_cb, NULL), TAG,
                         "create Lua runtime failed");
-    ESP_RETURN_ON_ERROR(app_mcp_create(app_lua_runtime_get(), !strcmp(config->mcp_server.mcp_server_enabled, "true")), TAG,
+    ESP_RETURN_ON_ERROR(claw_app_service_create(&(claw_app_service_config_t){.runtime = app_lua_runtime_get()}, &s_app->apps),
+                        TAG, "create App lifecycle failed");
+    ESP_RETURN_ON_ERROR(app_mcp_create(app_lua_runtime_get(), s_app->apps, !strcmp(config->mcp_server.mcp_server_enabled, "true")), TAG,
                         "create MCP services failed");
 #endif
     ESP_RETURN_ON_ERROR(app_agent_service_create(&(app_agent_service_config_t){
@@ -667,6 +659,7 @@ static esp_err_t app_claw_start_inner(const app_claw_config_t *config, claw_hw_r
 #endif
     ESP_RETURN_ON_ERROR(app_lua_runtime_prepare(config, paths), TAG, "Failed to register Lua modules");
     ESP_RETURN_ON_ERROR(claw_lua_runtime_start(app_lua_runtime_get()), TAG, "Failed to start Lua runtime");
+    ESP_RETURN_ON_ERROR(app_mcp_start(), TAG, "Failed to start MCP development listener");
 
 #if CONFIG_APP_CLAW_LUA_RUNTIME
     ESP_RETURN_ON_ERROR(init_apps(paths), TAG, "Failed to init Apps");
@@ -803,6 +796,8 @@ static esp_err_t app_claw_drain_locked(app_claw_state_t *app, int64_t deadline)
     ESP_RETURN_ON_ERROR(app_event_router_delete(app_lifecycle_remaining_ms(deadline)), TAG, "Delete router");
 #endif
     ESP_RETURN_ON_ERROR(app_mcp_delete(), TAG, "Delete MCP services");
+    ESP_RETURN_ON_ERROR(claw_app_service_delete(app->apps), TAG, "Delete App lifecycle");
+    app->apps = NULL;
     ESP_RETURN_ON_ERROR(app_im_gateway_delete(), TAG, "Delete IM platforms and gateway");
     ESP_RETURN_ON_ERROR(app_im_session_delete(), TAG, "Delete IM session state");
     ESP_RETURN_ON_ERROR(app_agent_service_delete(), TAG, "Delete Agent service");

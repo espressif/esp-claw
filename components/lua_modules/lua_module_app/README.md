@@ -14,4 +14,70 @@ Deletion may be partial if storage fails; do not automatically retry an entire s
 ```lua
 return require("app").publish("example_app")
 ```
-App publication does not launch the App; the System UI Launcher controls its job.
+App publication does not launch the App. Launcher and MCP start Apps through the
+shared native App service, which submits ordinary Lua Runtime jobs.
+
+## MCP App development
+
+For a photo App, start with `app.reference({topic="quickstart"})` or read
+`espclaw://app/quickstart`. It returns upload-ready text files and a local JPEG
+input slot, with decoded upload limits, required modules and tool steps. Use
+`lua.probe({topic="display"})` to check the display service before starting.
+`app.reference` also serves the package `spec`, this `guide`, and a Lua `example`.
+
+Package-local Lua modules beside the entry script load with `require("helper")`;
+registered native modules retain precedence. Use `runtime.context().script_path`
+to derive the package directory for assets. For the conventional `scripts/main.lua`
+entry, `script_path:match("^(.*)/scripts/[^/]+$")` gives the App directory. Join
+asset paths with `storage.join_path`; never hard-code a SYSTEM or DATA mount.
+
+1. `app.begin({app_id})` prepares or resumes a session project.
+2. `app.upload({app_id,path,content,encoding?,offset?,final?})` transfers every file,
+   including `launcher.json`, Lua files and assets. Paths are package relative;
+   use `encoding="base64"` for binary data. Offset and `next_offset` count decoded
+   bytes. Append only at the confirmed cursor; do not retry a lost mutation blindly.
+3. `app.files({app_id})` inventories staging. `app.validate({app_id})` checks the
+   manifest, entry, referenced icon, quotas and the syntax of every Lua file.
+   Manifest errors identify the failing `error.field` and `error.path` where
+   applicable. It never executes the package. Keep its `revision`.
+4. `app.install({app_id,revision})` creates a DATA App and consumes staging. An
+   update also requires `expected_revision` from `app.list({app_id})`. The revision
+   is a CRC32 of ordered paths and file contents; it is a concurrency check, not
+   authentication. Installing a DATA override of a SYSTEM App is supported.
+5. `app.start({app_id,args?,replace?})` uses the same shared native App service as
+   Launcher: registered entry and default args, exclusive display, no time limit,
+   cooperative cancellation. Supplied args replace the manifest's entire args
+   object. Start returns acceptance; inspect `app.status({job_id})` and read
+   `app.logs({job_id,since_seq?,max_bytes?})`. Preserve `log_next_seq` and check
+   `log_truncated`. Large results remain readable through `lua.result`.
+6. `app.stop({job_id})` requests cancellation. Poll for terminal status before
+   changing files. `replace=true` can replace this MCP session's work, with a
+   bounded cleanup wait; it does not cancel another session's App.
+7. `app.remove({app_id,expected_revision})` removes a stopped DATA App. Removing an
+   override reveals the baked SYSTEM App. `app.discard({app_id})` only removes the
+   current session's staging project.
+
+Installed packages survive MCP session deletion and device reboot. Session DELETE,
+expiry reclamation and MCP shutdown cancel session-owned debug jobs; Apps started
+from Launcher have their own host identity. App status/log/stop access is scoped
+to the originating session. Disconnecting one HTTP request leaves accepted work
+running. Retained job history can be evicted; it is not a persistent App history.
+
+Four projects per session, 64 files including staging, 512 KiB/file, 2 MiB/project,
+eight path levels and 8192 decoded bytes/chunk are allowed. Lua syntax checking
+also follows Runtime's script and VM budgets. Paths use ASCII letters, digits,
+underscore, hyphen, dot and slash; dot segments, hidden names, aliases, differing
+case spellings, and reserved `.part`/`.old` suffixes are rejected. Incomplete
+uploads cannot be installed. Workspace files persist for recovery until discarded.
+Visible packages also follow Launcher limits: display names use at most 39 UTF-8
+bytes and serialized default args at most 383 bytes. Absolute entry/icon paths
+must fit in 255 bytes. Use an explicit short display name for a longer App id.
+
+Running Apps block package publication, installation and removal, including calls
+from Lua `app.publish/remove`. Installation validates staging, moves the old DATA
+directory to hidden `.<id>.previous`, commits the new directory and refreshes the
+registry under its lock. Ordinary failures attempt rollback. A successful install
+can report `cleanup_pending=true` if the old backup could not be removed. Power
+loss across the two directory renames is not transactional: a remaining hidden
+backup blocks another install and must be recovered explicitly. No SYSTEM files
+are written and installation never downloads missing firmware capabilities.

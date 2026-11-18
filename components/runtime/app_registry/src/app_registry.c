@@ -10,10 +10,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "cJSON.h"
+#include "claw_json.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -146,7 +148,7 @@ static esp_err_t read_file_dup(const char *path, char **out_text)
     read_bytes = fread(text, 1, (size_t)size, file);
     bool failed = ferror(file) != 0;
     fclose(file);
-    if (failed || read_bytes != (size_t)size) {
+    if (failed || read_bytes != (size_t)size || memchr(text, 0, read_bytes)) {
         free(text);
         return ESP_FAIL;
     }
@@ -176,7 +178,17 @@ static void free_entries(app_registry_owned_entry_t *entries, size_t count)
     free(entries);
 }
 
-static esp_err_t parse_manifest(const char *app_id, const char *app_dir, app_registry_manage_mode_t manage_mode, app_registry_owned_entry_t *out)
+static void validation_issue(app_registry_validation_issue_t *issue, const char *field,
+                             const char *path, const char *message)
+{
+    if (!issue) return;
+    issue->field = field;
+    issue->message = message;
+    issue->path = path ? strdup(path) : NULL;
+}
+
+static esp_err_t parse_manifest(const char *app_id, const char *app_dir, app_registry_manage_mode_t manage_mode,
+                                bool complete, app_registry_owned_entry_t *out, app_registry_validation_issue_t *issue)
 {
     char *manifest_path = path_join_dup(app_dir, APP_REGISTRY_MANIFEST_NAME);
     char *text = NULL;
@@ -189,6 +201,10 @@ static esp_err_t parse_manifest(const char *app_id, const char *app_dir, app_reg
     }
     err = read_file_dup(manifest_path, &text);
     if (err != ESP_OK) {
+        validation_issue(issue, NULL, APP_REGISTRY_MANIFEST_NAME,
+                         err == ESP_ERR_NOT_FOUND ? "Upload launcher.json to the package root" :
+                         err == ESP_ERR_INVALID_SIZE ? "launcher.json exceeds the manifest size limit" :
+                         "Cannot read launcher.json as a text file");
         if (err == ESP_ERR_NOT_FOUND) {
             ESP_LOGW(TAG, "app manifest missing: id=%s path=%s", app_id, manifest_path);
         } else {
@@ -197,11 +213,21 @@ static esp_err_t parse_manifest(const char *app_id, const char *app_dir, app_reg
         free(manifest_path);
         return err;
     }
-    root = cJSON_ParseWithOpts(text, NULL, true);
+    root = claw_json_parse_bounded(text, strlen(text), APP_REGISTRY_MANIFEST_MAX_BYTES);
     free(text);
     if (!cJSON_IsObject(root)) {
+        validation_issue(issue, NULL, APP_REGISTRY_MANIFEST_NAME, "Expected a valid bounded JSON object");
         err = ESP_ERR_INVALID_ARG;
         goto cleanup;
+    }
+    const cJSON *member;
+    cJSON_ArrayForEach(member, root) {
+        for (const cJSON *previous = root->child; previous != member; previous = previous->next)
+            if (!strcmp(previous->string, member->string)) {
+                validation_issue(issue, NULL, APP_REGISTRY_MANIFEST_NAME, "Remove duplicate top-level JSON fields");
+                err = ESP_ERR_INVALID_ARG;
+                goto cleanup;
+            }
     }
 
     cJSON *schema = cJSON_GetObjectItemCaseSensitive(root, "schema_version");
@@ -214,12 +240,27 @@ static esp_err_t parse_manifest(const char *app_id, const char *app_dir, app_reg
     cJSON *visible = cJSON_GetObjectItemCaseSensitive(root, "visible");
     bool has_icon = icon != NULL;
     bool has_args = args != NULL;
-    if (!cJSON_IsNumber(schema) || schema->valuedouble != (double)schema->valueint || schema->valueint != APP_REGISTRY_SCHEMA_VERSION ||
-            !cJSON_IsString(id) || !id->valuestring || !app_registry_id_is_valid(id->valuestring) || strcmp(id->valuestring, app_id) != 0 ||
-            !cJSON_IsString(entry) || !entry->valuestring || !relative_path_is_valid(entry->valuestring) || !has_suffix(entry->valuestring, ".lua") ||
-            (has_icon && (!cJSON_IsString(icon) || !relative_path_is_valid(icon->valuestring) || (!has_suffix(icon->valuestring, ".jpg") && !has_suffix(icon->valuestring, ".jpeg")))) ||
-            (display_name && (!cJSON_IsString(display_name) || !display_name->valuestring || !display_name->valuestring[0])) || (has_args && !cJSON_IsObject(args)) ||
-            (order && (!cJSON_IsNumber(order) || order->valuedouble != (double)order->valueint)) || (visible && !cJSON_IsBool(visible))) {
+    const char *bad = NULL, *hint = NULL;
+    if (!cJSON_IsNumber(schema) || schema->valuedouble != (double)schema->valueint || schema->valueint != APP_REGISTRY_SCHEMA_VERSION) {
+        bad = "schema_version"; hint = "Use schema_version 1";
+    } else if (!cJSON_IsString(id) || !app_registry_id_is_valid(id->valuestring) || strcmp(id->valuestring, app_id)) {
+        bad = "id"; hint = "Set id to the App id passed to app.begin";
+    } else if (!cJSON_IsString(entry) || !relative_path_is_valid(entry->valuestring) || !has_suffix(entry->valuestring, ".lua")) {
+        bad = "entry"; hint = "Use a package-relative .lua entry path";
+    } else if (has_icon && (!cJSON_IsString(icon) || !relative_path_is_valid(icon->valuestring) ||
+                            (!has_suffix(icon->valuestring, ".jpg") && !has_suffix(icon->valuestring, ".jpeg")))) {
+        bad = "icon"; hint = "Use a package-relative .jpg or .jpeg path, or omit icon";
+    } else if (display_name && (!cJSON_IsString(display_name) || !display_name->valuestring || !display_name->valuestring[0])) {
+        bad = "display_name"; hint = "Use a nonempty string";
+    } else if (has_args && !cJSON_IsObject(args)) {
+        bad = "args"; hint = "Use a JSON object for default App arguments";
+    } else if (order && (!cJSON_IsNumber(order) || order->valuedouble != (double)order->valueint)) {
+        bad = "order"; hint = "Use an integer for Launcher ordering";
+    } else if (visible && !cJSON_IsBool(visible)) {
+        bad = "visible"; hint = "Use true or false";
+    }
+    if (bad) {
+        validation_issue(issue, bad, APP_REGISTRY_MANIFEST_NAME, hint);
         err = ESP_ERR_INVALID_ARG;
         goto cleanup;
     }
@@ -237,14 +278,31 @@ static esp_err_t parse_manifest(const char *app_id, const char *app_dir, app_reg
         err = ESP_ERR_NO_MEM;
         goto cleanup;
     }
+    if (complete) {
+        if (strlen(out->entry) >= APP_REGISTRY_EXEC_PATH_BYTES) bad = "entry";
+        else if (out->icon && strlen(out->icon) >= APP_REGISTRY_EXEC_PATH_BYTES) bad = "icon";
+        else if (out->visible && strlen(out->display_name) >= APP_REGISTRY_LAUNCHER_TITLE_BYTES) bad = "display_name";
+        else if (out->visible && strlen(out->args_json) >= APP_REGISTRY_LAUNCHER_ARGS_BYTES) bad = "args";
+        if (bad) {
+            validation_issue(issue, bad, APP_REGISTRY_MANIFEST_NAME, "Field exceeds the Launcher byte limit; see app.reference(spec)");
+            err = ESP_ERR_INVALID_SIZE;
+            goto cleanup;
+        }
+    }
 
     struct stat st = {0};
     if (stat(out->entry, &st) != 0 || !S_ISREG(st.st_mode)) {
+        validation_issue(issue, "entry", entry->valuestring, "Upload the referenced entry script at this path");
         ESP_LOGW(TAG, "app entry missing: id=%s path=%s", app_id, out->entry);
         err = ESP_ERR_NOT_FOUND;
         goto cleanup;
     }
     if (out->icon && (stat(out->icon, &st) != 0 || !S_ISREG(st.st_mode))) {
+        if (complete) {
+            validation_issue(issue, "icon", icon->valuestring, "Upload the referenced JPEG or omit icon to use the default");
+            err = ESP_ERR_NOT_FOUND;
+            goto cleanup;
+        }
         ESP_LOGW(TAG, "app icon missing, using default: id=%s path=%s", app_id, out->icon);
         free(out->icon);
         out->icon = NULL;
@@ -327,7 +385,7 @@ static esp_err_t load_root(const char *root_dir, app_registry_manage_mode_t mana
             free(app_dir);
             continue;
         }
-        esp_err_t err = parse_manifest(item->d_name, app_dir, manage_mode, &entry);
+        esp_err_t err = parse_manifest(item->d_name, app_dir, manage_mode, false, &entry, NULL);
         free(app_dir);
         if (err == ESP_ERR_NO_MEM) {
             closedir(dir);
@@ -588,7 +646,7 @@ esp_err_t app_registry_publish(const char *app_id)
         return ESP_ERR_INVALID_STATE;
     }
     app_dir = path_join_dup(s_registry.roots[0], app_id);
-    err = app_dir ? parse_manifest(app_id, app_dir, APP_REGISTRY_MANAGE_MODE_RUNTIME, &entry) : ESP_ERR_NO_MEM;
+    err = app_dir ? parse_manifest(app_id, app_dir, APP_REGISTRY_MANAGE_MODE_RUNTIME, false, &entry, NULL) : ESP_ERR_NO_MEM;
     free_entry(&entry);
     if (err == ESP_OK) {
         err = reload_registry_locked();
@@ -637,5 +695,124 @@ esp_err_t app_registry_remove(const char *app_id)
     if (err == ESP_OK) {
         notify_registry_changed();
     }
+    return err;
+}
+
+esp_err_t app_registry_validate(const char *app_id, const char *directory)
+{
+    return app_registry_validate_details(app_id, directory, NULL);
+}
+
+esp_err_t app_registry_validate_details(const char *app_id, const char *directory, app_registry_validation_issue_t *issue)
+{
+    if (issue) *issue = (app_registry_validation_issue_t){0};
+    if (!app_registry_id_is_valid(app_id) || !directory) return ESP_ERR_INVALID_ARG;
+    app_package_handle_t package = NULL;
+    esp_err_t err = app_package_create(&(app_package_config_t){.directory = directory}, &package);
+    app_registry_owned_entry_t entry = {0};
+    if (err != ESP_OK) {
+        validation_issue(issue, "files", NULL,
+                         err == ESP_ERR_INVALID_STATE ? "Complete all uploads and remove leftover staging files" :
+                         err == ESP_ERR_INVALID_SIZE ? "Check the project file, size and path depth limits" :
+                         err == ESP_ERR_NOT_FOUND ? "Start the project with app.begin and upload the complete package" :
+                         "Check package filenames and byte limits with app.files");
+    } else {
+        err = parse_manifest(app_id, directory, APP_REGISTRY_MANAGE_MODE_RUNTIME, true, &entry, issue);
+    }
+    if (err == ESP_OK) {
+        bool entry_found = false, icon_found = entry.icon == NULL;
+        size_t prefix = strlen(directory) + 1;
+        for (size_t i = 0; i < app_package_file_count(package); ++i) {
+            const char *relative = app_package_file(package, i);
+            if (!strcmp(entry.entry + prefix, relative)) entry_found = true;
+            if (entry.icon && !strcmp(entry.icon + prefix, relative)) icon_found = true;
+        }
+        if (!entry_found || !icon_found) {
+            validation_issue(issue, !entry_found ? "entry" : "icon", (!entry_found ? entry.entry : entry.icon) + prefix,
+                             "Use the exact spelling and case of the uploaded file");
+            err = ESP_ERR_INVALID_ARG;
+        }
+    }
+    free_entry(&entry);
+    app_package_delete(package);
+    return err;
+}
+static esp_err_t directory_revision(const char *directory, char out[APP_PACKAGE_REVISION_SIZE])
+{
+    app_package_handle_t package = NULL;
+    esp_err_t err = app_package_create(&(app_package_config_t){.directory = directory}, &package);
+    if (err == ESP_OK) err = app_package_revision(package, out);
+    app_package_delete(package);
+    return err;
+}
+esp_err_t app_registry_revision(const char *app_id, char out[APP_PACKAGE_REVISION_SIZE])
+{
+    if (!app_registry_id_is_valid(app_id) || !out) return ESP_ERR_INVALID_ARG;
+    if (!s_registry.initialized) return ESP_ERR_INVALID_STATE;
+    if (xSemaphoreTake(s_registry.lock, pdMS_TO_TICKS(APP_REGISTRY_LOCK_TIMEOUT_MS)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    esp_err_t err = ESP_ERR_NOT_FOUND;
+    for (size_t i = 0; i < s_registry.entry_count; ++i)
+        if (!strcmp(s_registry.entries[i].app_id, app_id)) { err = directory_revision(s_registry.entries[i].app_dir, out); break; }
+    xSemaphoreGive(s_registry.lock);
+    return err;
+}
+static bool directory_id_alias(const char *root, const char *id)
+{
+    DIR *dir = opendir(root);
+    if (!dir) return false;
+    struct dirent *item;
+    bool alias = false;
+    while ((item = readdir(dir)))
+        if (!strcasecmp(item->d_name, id) && strcmp(item->d_name, id)) { alias = true; break; }
+    closedir(dir);
+    return alias;
+}
+esp_err_t app_registry_install(const app_registry_install_config_t *config, app_registry_install_result_t *out)
+{
+    if (!config || !out || !config->source_directory || !app_registry_id_is_valid(config->app_id)) return ESP_ERR_INVALID_ARG;
+    memset(out, 0, sizeof(*out));
+    esp_err_t err = app_registry_validate(config->app_id, config->source_directory);
+    if (err != ESP_OK) return err;
+    if (!s_registry.initialized) return ESP_ERR_INVALID_STATE;
+    if (xSemaphoreTake(s_registry.lock, pdMS_TO_TICKS(APP_REGISTRY_LOCK_TIMEOUT_MS)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    char *target = NULL, *backup = NULL;
+    bool had_target = false, moved_old = false, moved_new = false;
+    struct stat st;
+    if (!s_registry.root_count) { err = ESP_ERR_INVALID_STATE; goto done; }
+    if (directory_id_alias(s_registry.roots[0], config->app_id)) { err = ESP_ERR_INVALID_ARG; goto done; }
+    target = path_join_dup(s_registry.roots[0], config->app_id);
+    if (!target || asprintf(&backup, "%s/.%s.previous", s_registry.roots[0], config->app_id) < 0) { err = ESP_ERR_NO_MEM; goto done; }
+    if (!strcmp(target, config->source_directory) || !strncmp(config->source_directory, target, strlen(target))) {
+        err = ESP_ERR_INVALID_ARG; goto done;
+    }
+    if (!stat(backup, &st)) { err = ESP_ERR_INVALID_STATE; goto done; }
+    had_target = !stat(target, &st);
+    char revision[APP_PACKAGE_REVISION_SIZE];
+    if (had_target != (config->expected_revision != NULL)) { err = ESP_ERR_INVALID_STATE; goto done; }
+    if (had_target) {
+        err = directory_revision(target, revision);
+        if (err == ESP_OK && strcmp(revision, config->expected_revision)) err = ESP_ERR_INVALID_STATE;
+        if (err != ESP_OK) goto done;
+    }
+    err = directory_revision(config->source_directory, out->revision);
+    if (err != ESP_OK) goto done;
+    if (mkdir(s_registry.roots[0], 0775) && errno != EEXIST) { err = ESP_FAIL; goto done; }
+    if (had_target) {
+        if (rename(target, backup)) { err = ESP_FAIL; goto done; }
+        moved_old = true;
+    }
+    if (rename(config->source_directory, target)) { err = ESP_FAIL; goto rollback; }
+    moved_new = true;
+    err = reload_registry_locked();
+    if (err != ESP_OK) goto rollback;
+    if (moved_old) out->cleanup_pending = remove_directory_recursive(backup) != ESP_OK;
+    goto done;
+rollback:
+    if (moved_new && rename(target, config->source_directory)) err = ESP_ERR_INVALID_STATE;
+    if (moved_old && rename(backup, target)) err = ESP_ERR_INVALID_STATE;
+done:
+    free(target); free(backup);
+    xSemaphoreGive(s_registry.lock);
+    if (err == ESP_OK) notify_registry_changed();
     return err;
 }

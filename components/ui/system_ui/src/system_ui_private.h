@@ -7,6 +7,7 @@
 #include <stdatomic.h>
 
 #include "system_ui.h"
+#include "app_registry.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -37,8 +38,8 @@ extern "C" {
 #define SYSTEM_UI_PATH_MAX 256
 #define SYSTEM_UI_LAUNCHER_MAX_APPS 32
 #define SYSTEM_UI_LAUNCHER_ID_LEN 64
-#define SYSTEM_UI_LAUNCHER_TITLE_LEN 40
-#define SYSTEM_UI_LAUNCHER_ARGS_LEN 384
+#define SYSTEM_UI_LAUNCHER_TITLE_LEN APP_REGISTRY_LAUNCHER_TITLE_BYTES
+#define SYSTEM_UI_LAUNCHER_ARGS_LEN APP_REGISTRY_LAUNCHER_ARGS_BYTES
 #define SYSTEM_UI_LAUNCHER_MAX_TILES 16
 #define SYSTEM_UI_JOBS_MAX_ITEMS 8
 #define SYSTEM_UI_EVENT_QUEUE_LEN 12

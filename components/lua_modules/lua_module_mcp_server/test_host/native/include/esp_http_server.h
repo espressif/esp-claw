@@ -1,5 +1,6 @@
 #pragma once
 #include "esp_err.h"
+#include "esp_heap_caps.h"
 #include <stddef.h>
 #include <stdint.h>
 typedef struct host_server_s *httpd_handle_t;
@@ -19,10 +20,11 @@ typedef struct {
 typedef struct {
     uint16_t server_port, ctrl_port;
     unsigned max_uri_handlers, stack_size, recv_wait_timeout, send_wait_timeout;
+    uint32_t task_caps;
 } httpd_config_t;
 #define HTTPD_DEFAULT_CONFIG()                                                                                         \
     {                                                                                                                  \
-        .server_port = 80, .ctrl_port = 32768                                                                          \
+        .server_port = 80, .ctrl_port = 32768, .task_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT                         \
     }
 #define HTTPD_RESP_USE_STRLEN -1
 esp_err_t httpd_start(httpd_handle_t *out, const httpd_config_t *config);
@@ -46,3 +48,4 @@ host_response_t host_server_request(httpd_method_t method, const char *body, con
                                     const char *origin);
 void host_server_disconnect(void);
 bool host_server_inflight(void);
+uint32_t host_server_task_caps(void);

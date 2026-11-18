@@ -80,7 +80,24 @@ The pinned SDK needs the board-local workarounds in `idf_compat.cmake`:
   profile is not used on this board. Stress testing with that profile lost
   network reception while USB diagnostics and the application tasks stayed live.
 
-Only the Mosaico build substitutes the two SDK translation units, generating
+When MCP is compiled, the board generates a lifecycle-owned mDNS variant: network
+tables, queues and parser/transmit scratch state are allocated dynamically in
+PSRAM when the responder starts and freed on shutdown. Only the singleton root
+and ownership reservation remain in external BSS. FreeRTOS dynamically allocates
+the task control block internally and the stack in PSRAM. The build check rejects
+any MCP/mDNS internal static allocation and verifies unique patched source builds.
+`tools/test_mdns_dynamic.py` checks every allocation failure and 100 teardown cycles
+under ASan/UBSan. `CONFIG_APP_CLAW_MCP_STACK_PSRAM` defaults on
+with this board's external-stack and Flash-auto-suspend configuration and places
+the independent MCP HTTP task's 12 KiB stack in PSRAM. Allocation failure fails
+listener startup without falling back to an internal stack.
+
+Stopping the MCP listener also releases its mDNS responder. A later MCP discovery
+query can restart it under the shared handle's mutex; persistent query results
+have their own copied storage. Dynamic internal TCB and synchronization costs
+still exist while the service runs, even when internal static overhead is zero.
+
+Only the Mosaico build substitutes these SDK translation units, generating
 them under `build/mosaico_idf_compat/`. The SDK checkout stays untouched. If a
 required patch location changes, configuration fails until it is reviewed.
 `check-build` verifies separate linked lock addresses, patched compilation and

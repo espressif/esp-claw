@@ -16,6 +16,12 @@ struct host_server_s {
 static httpd_handle_t server;
 static atomic_uint inflight, mdns_active;
 static atomic_int peer = -1;
+static atomic_bool fail_registration, fail_stop, fail_start;
+static uint32_t last_task_caps;
+uint32_t host_server_task_caps(void) { return last_task_caps; }
+void host_server_fail_registration(void) { atomic_store(&fail_registration, true); }
+void host_server_fail_stop(void) { atomic_store(&fail_stop, true); }
+void host_server_fail_start(void) { atomic_store(&fail_start, true); }
 typedef struct {
     const char *body, *session, *protocol, *origin;
     size_t consumed;
@@ -25,11 +31,15 @@ typedef struct {
 esp_err_t httpd_start(httpd_handle_t *out, const httpd_config_t *config)
 {
     assert(!server && config->recv_wait_timeout == 2);
+    assert(config->stack_size == 12 * 1024);
+    last_task_caps = config->task_caps;
+    if (atomic_exchange(&fail_start, false)) return ESP_ERR_NO_MEM;
     *out = server = calloc(1, sizeof(*server));
     return *out ? ESP_OK : ESP_ERR_NO_MEM;
 }
 esp_err_t httpd_stop(httpd_handle_t handle)
 {
+    if (atomic_exchange(&fail_stop, false)) return ESP_FAIL;
     while (atomic_load(&inflight))
         usleep(1000);
     assert(handle == server);
@@ -39,6 +49,7 @@ esp_err_t httpd_stop(httpd_handle_t handle)
 }
 esp_err_t httpd_register_uri_handler(httpd_handle_t handle, const httpd_uri_t *uri)
 {
+    if (atomic_exchange(&fail_registration, false)) return ESP_FAIL;
     assert(handle->count < 3);
     handle->uris[handle->count++] = *uri;
     return ESP_OK;

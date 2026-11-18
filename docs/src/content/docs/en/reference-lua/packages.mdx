@@ -15,4 +15,6 @@ Create a complete package in DATA `skills/<id>/` or `apps/<id>/` using storage o
 
 `skill.remove(id)` and `app.remove(id)` remove runtime packages. SYSTEM packages are read-only. IDs accept 1–63 characters from letters, digits, `_`, and `-`. Native failures return `nil, {code, message}`; storage failure can leave a partially removed package.
 
-Skill publication/removal immediately refreshes the shared Rust Agent catalog; `skill_reload` is only needed after external file changes. Skill activation loads instructions; it does not add model tools, enable modules, or grant permissions. App launch belongs to the System UI Launcher. Apps and Skills own separate files and must not depend on each other’s resources.
+Skill publication/removal immediately refreshes the shared Rust Agent catalog; `skill_reload` is only needed after external file changes. Skill activation loads instructions; it does not add model tools, enable modules, or grant permissions. System UI Launcher and MCP launch Apps through the shared native App service. Apps and Skills own separate files and must not depend on each other’s resources.
+
+App publication, update and removal reject a running target. Stop its job and confirm resource cleanup before changing package files. See [MCP App development](../mcp/#app-development) for complete project upload, package validation, revision-controlled installation and debugging.

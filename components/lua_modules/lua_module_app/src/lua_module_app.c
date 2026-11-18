@@ -13,9 +13,10 @@ static int package_change(lua_State *L, bool remove)
     // Allocate the success receipt before changing storage. Never replay on delivery failure.
     lua_createtable(L, 0, 1);
     lua_pushvalue(L, 1); lua_setfield(L, -2, "app_id");
-    esp_err_t err = remove ? app_registry_remove(id) : app_registry_publish(id);
+    claw_app_service_handle_t service = claw_lua_module_context(L, "app");
+    esp_err_t err = remove ? claw_app_service_remove(service, id, NULL) : claw_app_service_publish(service, id);
     if (err != ESP_OK) return claw_lua_module_error(L,
-        err == ESP_ERR_NOT_FOUND ? "app_not_found" : err == ESP_ERR_TIMEOUT ? "busy" :
+        err == ESP_ERR_NOT_FOUND ? "app_not_found" : err == ESP_ERR_TIMEOUT || err == CLAW_LUA_ERR_BUSY ? "busy" :
         err == ESP_ERR_INVALID_STATE && remove ? "readonly_app" :
         err == ESP_ERR_INVALID_ARG ? "invalid_app" : remove ? "remove_failed" : "publish_failed",
         esp_err_to_name(err));
@@ -31,7 +32,7 @@ static int package_open(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_app_register(claw_lua_runtime_handle_t runtime)
+esp_err_t lua_module_app_register(claw_lua_runtime_handle_t runtime, claw_app_service_handle_t service)
 {
-    return claw_lua_runtime_register_module(runtime, "app", package_open, NULL, NULL);
+    return claw_lua_runtime_register_module(runtime, "app", package_open, service, NULL);
 }

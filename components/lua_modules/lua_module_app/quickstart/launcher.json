@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "id": "photo_viewer",
+  "display_name": "Photo viewer",
+  "entry": "scripts/main.lua"
+}

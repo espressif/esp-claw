@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
 set(COMPONENTS main)
-set(EXTRA_COMPONENT_DIRS "../..")
+set(EXTRA_COMPONENT_DIRS "../.." "../../../../foundation/claw_utils")
 
 if(NOT DEFINED IDF_TARGET)
     set(IDF_TARGET "esp32s3" CACHE STRING "ESP-IDF target")

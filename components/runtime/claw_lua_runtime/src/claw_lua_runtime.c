@@ -339,7 +339,9 @@ static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua
         if (same_name || same_exclusive) {
             // Replacement cannot overlap hardware ownership: cancel the old job
             // and return busy until its cleanup has actually finished.
-            if (request->replace) { claw_lua_cancel_request(other->cancel); other->status = CLAW_LUA_JOB_STOPPING; }
+            if (request->replace && !claw_lua_job_status_terminal(other->status)) {
+                claw_lua_cancel_request(other->cancel); other->status = CLAW_LUA_JOB_STOPPING;
+            }
             err = CLAW_LUA_ERR_BUSY;
             goto rejected;
         }
@@ -763,13 +765,22 @@ static int runtime_searcher(lua_State *L)
     claw_lua_runtime_handle_t handle = claw_lua_runtime_from_state(L);
     const char *name = luaL_checkstring(L, 1);
     if (!name[0] || strchr(name, '/') || strchr(name, '\\') || name[0] == '.' || strstr(name, "..")) return luaL_error(L, "invalid module path");
-    for (lua_path_entry_t *entry = handle->paths; entry; entry = entry->next) {
-        size_t size = strlen(entry->directory) + strlen(name) + 6;
+    const char *script = claw_lua_runtime_script_path(L);
+    const char *slash = script ? strrchr(script, '/') : NULL;
+    bool adjacent = slash != NULL;
+    lua_path_entry_t *entry = handle->paths;
+    while (adjacent || entry) {
+        const char *directory = adjacent ? script : entry->directory;
+        size_t directory_length = adjacent ? (size_t)(slash - script) : strlen(directory);
+        if (adjacent) adjacent = false;
+        else entry = entry->next;
+        size_t size = directory_length + strlen(name) + 6;
         char *path = malloc(size);
         if (!path) return luaL_error(L, "cannot allocate module path");
-        snprintf(path, size, "%s/%s.lua", entry->directory, name);
-        char *relative = path + strlen(entry->directory) + 1;
+        snprintf(path, size, "%.*s/%s.lua", (int)directory_length, directory, name);
+        char *relative = path + directory_length + 1;
         for (char *p = relative; p < relative + strlen(name); ++p) if (*p == '.') *p = '/';
+        if (!claw_lua_runtime_path_access(L, path, false, false)) { free(path); continue; }
         FILE *file = fopen(path, "rb");
         if (!file) { free(path); continue; }
         bool ok = !fseek(file, 0, SEEK_END);

@@ -9,12 +9,16 @@
 #include <stddef.h>
 
 #include "esp_err.h"
+#include "app_package.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 #define APP_REGISTRY_ID_MAX_LEN 63
+#define APP_REGISTRY_LAUNCHER_TITLE_BYTES 40
+#define APP_REGISTRY_LAUNCHER_ARGS_BYTES 384
+#define APP_REGISTRY_EXEC_PATH_BYTES 256
 
 typedef enum {
     APP_REGISTRY_MANAGE_MODE_READONLY = 0,
@@ -47,6 +51,25 @@ esp_err_t app_registry_register_changed_cb(app_registry_changed_cb_t callback, v
 esp_err_t app_registry_foreach(app_registry_entry_cb_t callback, void *user_ctx);
 esp_err_t app_registry_publish(const char *app_id);
 esp_err_t app_registry_remove(const char *app_id);
+// Validate a staged complete package without registering or executing it.
+esp_err_t app_registry_validate(const char *app_id, const char *directory);
+typedef struct {
+    const char *field; // Static manifest field name, or "files" for the package tree.
+    const char *message; // Static description of the failed check.
+    char *path; // Optional package-relative path. Caller frees with free().
+} app_registry_validation_issue_t;
+esp_err_t app_registry_validate_details(const char *app_id, const char *directory,
+                                        app_registry_validation_issue_t *issue);
+esp_err_t app_registry_revision(const char *app_id, char out[APP_PACKAGE_REVISION_SIZE]);
+typedef struct {
+    const char *app_id;
+    const char *source_directory; // Complete staging directory on the DATA filesystem.
+    const char *expected_revision; // NULL creates only; otherwise replaces exactly this DATA revision.
+} app_registry_install_config_t;
+typedef struct { char revision[APP_PACKAGE_REVISION_SIZE]; bool cleanup_pending; } app_registry_install_result_t;
+// Rename-based commit under the registry lock. Ordinary errors restore the old
+// package; an interrupted commit leaves hidden .<id>.previous for recovery.
+esp_err_t app_registry_install(const app_registry_install_config_t *config, app_registry_install_result_t *out);
 bool app_registry_id_is_valid(const char *app_id);
 
 #ifdef __cplusplus

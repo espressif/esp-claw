@@ -27,6 +27,7 @@ esp_err_t mcp_mdns_create(const mcp_mdns_config_t *config, mcp_mdns_handle_t *ou
 esp_err_t mcp_mdns_delete(mcp_mdns_handle_t handle);
 esp_err_t mcp_mdns_start(mcp_mdns_handle_t handle);
 esp_err_t mcp_mdns_add_service(mcp_mdns_handle_t handle);
+// Removes advertisement and releases SDK resources; later start/query restarts it.
 esp_err_t mcp_mdns_remove_service(mcp_mdns_handle_t handle);
 // Immutable strings are borrowed until delete. Advertisement state is copied.
 esp_err_t mcp_mdns_get_config(mcp_mdns_handle_t handle, mcp_mdns_config_t *out);

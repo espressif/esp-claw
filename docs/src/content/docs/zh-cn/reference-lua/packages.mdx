@@ -15,4 +15,6 @@ return require("skill").publish("example_skill")
 
 `skill.remove(id)` 和 `app.remove(id)` 删除运行时包。SYSTEM 包只读。ID 为 1–63 个字母、数字、`_` 或 `-`。原生错误返回 `nil, {code, message}`，存储故障可能留下部分删除的包。
 
-Skill 发布或删除后立即刷新共享的 Rust Agent 目录；仅在外部修改文件后需要 `skill_reload`。Skill 激活加载说明，不增加模型工具、不启用模块、不授予权限。App 启动由 System UI Launcher 负责。App 与 Skill 分别拥有文件，不能依赖彼此的资源。
+Skill 发布或删除后立即刷新共享的 Rust Agent 目录；仅在外部修改文件后需要 `skill_reload`。Skill 激活加载说明，不增加模型工具、不启用模块、不授予权限。System UI Launcher 和 MCP 通过共享原生 App 服务启动应用。App 与 Skill 分别拥有文件，不能依赖彼此的资源。
+
+App 发布、更新和卸载会拒绝正在运行的目标。先停止任务并确认资源清理完成，再更改包文件。MCP 的完整项目上传、包校验、版本控制安装与调试流程见 [MCP App 开发](../mcp/#app-开发)。

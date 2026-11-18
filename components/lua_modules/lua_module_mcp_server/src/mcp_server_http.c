@@ -1,111 +1,52 @@
-// Serial Streamable HTTP requests carry scoped SDK callback context and session identity.
+// Small Streamable HTTP binding; no SDK workers or callback-global state.
 #include "mcp_server_internal.h"
-#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include "esp_heap_caps.h"
 #include "esp_random.h"
 #include "esp_timer.h"
-#include "lwip/sockets.h"
 #include "mcp_protocol.h"
 
-_Thread_local mcp_call_t *claw_mcp_current_call;
-typedef struct {
-    claw_mcp_server_handle_t server;
-} mcp_http_t;
-static mcp_http_t *http_from_handle(esp_mcp_transport_handle_t handle)
-{
-    return (mcp_http_t *)(uintptr_t)handle;
-}
+#define MCP_SERVER_HTTP_STACK_BYTES (12 * 1024)
 
-static bool client_connected(httpd_req_t *request)
+void claw_mcp_context(const mcp_session_t *session, claw_execution_context_t *out)
 {
-    char byte;
-    int received = recv(httpd_req_to_sockfd(request), &byte, 1, MSG_PEEK | MSG_DONTWAIT);
-    return received > 0 || (received < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR));
+    *out = (claw_execution_context_t){.source = CLAW_EXECUTION_MCP, .principal = "mcp-server",
+        .session_id = session->id, .channel = "mcp", .correlation_id = session->token};
 }
-
-esp_err_t claw_mcp_execute_script(const esp_mcp_property_list_t *properties, esp_mcp_tool_result_t *result)
-{
-    (void)properties;
-    mcp_call_t *call = claw_mcp_current_call;
-    if (!call || !call->script || !call->arguments)
-        return ESP_ERR_INVALID_STATE;
-    claw_lua_request_t request = {.path = call->script->config.path,
-                                  .args_json = call->arguments,
-                                  .timeout_ms = call->script->config.timeout_ms,
-                                  .timeout_set = true,
-                                  .max_inline_result_bytes = MCP_SERVER_INLINE_BYTES};
-    call->context =
-        (claw_execution_context_t){.source = CLAW_EXECUTION_MCP,
-                                   .principal = "mcp-server",
-                                   .session_id = call->session->id,
-                                   .channel = "mcp",
-                                   .correlation_id = call->session->token,
-                                   .deadline_us = esp_timer_get_time() + (int64_t)request.timeout_ms * 1000};
-    esp_err_t err = claw_lua_runtime_submit(call->server->config.runtime, &request, &call->context, call->job);
-    if (err != ESP_OK)
-        return err;
-    claw_lua_job_snapshot_t snapshot = {0};
-    while (true) {
-        if (atomic_load(&call->server->stopping) || !client_connected(call->http) ||
-            esp_timer_get_time() >= call->context.deadline_us) {
-            claw_lua_runtime_cancel(call->server->config.runtime, call->job, &call->context);
-            return ESP_ERR_TIMEOUT;
-        }
-        err = claw_lua_runtime_wait(call->server->config.runtime, call->job, &call->context, MCP_SERVER_POLL_MS,
-                                    &snapshot);
-        if (err != ESP_OK) {
-            claw_lua_runtime_cancel(call->server->config.runtime, call->job, &call->context);
-            return err;
-        }
-        if (claw_lua_job_status_terminal(snapshot.status))
-            break;
-        claw_lua_runtime_snapshot_free(&snapshot);
-    }
-    if (!snapshot.json || snapshot.length > MCP_SERVER_INLINE_BYTES + 2048)
-        err = ESP_ERR_INVALID_SIZE;
-    else {
-        err = esp_mcp_tool_result_set_structured_json(result, snapshot.json);
-        if (err == ESP_OK)
-            err = esp_mcp_tool_result_add_text(result, snapshot.status == CLAW_LUA_JOB_DONE
-                                                           ? "Script completed; see structuredContent"
-                                                           : "Script failed; see structuredContent");
-        if (err == ESP_OK)
-            err = esp_mcp_tool_result_set_is_error(result, snapshot.status != CLAW_LUA_JOB_DONE);
-    }
-    claw_lua_runtime_snapshot_free(&snapshot);
-    return err;
-}
-
 static esp_err_t http_error(httpd_req_t *request, const char *status, const char *message)
 {
     httpd_resp_set_status(request, status);
-    httpd_resp_set_type(request, "text/plain");
     return httpd_resp_send(request, message, HTTPD_RESP_USE_STRLEN);
 }
-static esp_err_t http_invalid_params(mcp_call_t *call, const char *message)
+static cJSON *rpc_error(int code, const char *message)
 {
-    cJSON *id = cJSON_GetObjectItemCaseSensitive(call->request, "id");
-    if (!id) {
-        httpd_resp_set_status(call->http, "202 Accepted");
-        return httpd_resp_send(call->http, NULL, 0);
+    cJSON *error = cJSON_CreateObject();
+    if (!error || !cJSON_AddNumberToObject(error, "code", code) || !cJSON_AddStringToObject(error, "message", message)) {
+        cJSON_Delete(error); return NULL;
     }
-    cJSON *root = cJSON_CreateObject();
-    cJSON *error = root ? cJSON_AddObjectToObject(root, "error") : NULL;
-    bool ok = error && cJSON_AddNumberToObject(error, "code", -32602) &&
-              cJSON_AddStringToObject(error, "message", message) && cJSON_AddStringToObject(root, "jsonrpc", "2.0");
-    cJSON *copy = ok ? cJSON_Duplicate(id, true) : NULL;
-    if (copy && !cJSON_AddItemToObject(root, "id", copy)) { cJSON_Delete(copy); copy = NULL; }
-    char *json = copy ? cJSON_PrintUnformatted(root) : NULL;
-    cJSON_Delete(root);
-    if (!json) return http_error(call->http, "503 Service Unavailable", "No memory");
-    httpd_resp_set_type(call->http, "application/json");
-    httpd_resp_set_hdr(call->http, "Mcp-Session-Id", call->session->token);
-    esp_err_t err = httpd_resp_send(call->http, json, HTTPD_RESP_USE_STRLEN);
-    free(json);
+    return error;
+}
+static esp_err_t rpc_send(httpd_req_t *request, const cJSON *id, cJSON *value, bool failed)
+{
+    cJSON *response = cJSON_CreateObject();
+    cJSON *copy = id ? cJSON_Duplicate(id, true) : cJSON_CreateNull();
+    bool ok = response && value && copy && cJSON_AddStringToObject(response, "jsonrpc", "2.0");
+    if (ok) { cJSON_AddItemToObjectCS(response, "id", copy); copy = NULL; cJSON_AddItemToObjectCS(response, failed ? "error" : "result", value); value = NULL; }
+    char *text = ok ? cJSON_PrintUnformatted(response) : NULL;
+    cJSON_Delete(response); cJSON_Delete(copy); cJSON_Delete(value);
+    if (!text) return http_error(request, "503 Service Unavailable", "No memory");
+    httpd_resp_set_type(request, "application/json");
+    httpd_resp_set_hdr(request, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_send(request, text, HTTPD_RESP_USE_STRLEN);
+    free(text);
     return err;
+}
+static bool protocol_valid(const char *protocol)
+{
+    return protocol && (!strcmp(protocol, "2025-03-26") || !strcmp(protocol, "2025-06-18") || !strcmp(protocol, "2025-11-25"));
 }
 static mcp_session_t *http_session(claw_mcp_server_handle_t server, const char *token)
 {
@@ -113,296 +54,238 @@ static mcp_session_t *http_session(claw_mcp_server_handle_t server, const char *
     mcp_session_t *found = NULL;
     for (unsigned i = 0; i < MCP_SERVER_MAX_SESSIONS; ++i) {
         mcp_session_t *session = &server->sessions[i];
-        if (session->token[0] && now >= session->expires_us) {
-            claw_mcp_clear_session(server, session);
-        }
-        if (token && token[0] && !strcmp(session->token, token))
-            found = session;
+        if (session->token[0] && now >= session->expires_us) claw_mcp_clear_session(server, session);
+        if (token && token[0] && !strcmp(session->token, token)) found = session;
     }
     return found;
 }
-static mcp_session_t *http_new_session(claw_mcp_server_handle_t server)
+static mcp_session_t *http_new_session(claw_mcp_server_handle_t server, const char *protocol)
 {
     for (unsigned i = 0; i < MCP_SERVER_MAX_SESSIONS; ++i) {
         mcp_session_t *session = &server->sessions[i];
-        if (session->token[0])
-            continue;
+        if (session->token[0]) continue;
         uint32_t a = esp_random(), b = esp_random();
         session->id = ((uint64_t)a << 32) | b;
         snprintf(session->token, sizeof(session->token), "%08lx%08lx%08lx%08lx", (unsigned long)a, (unsigned long)b,
-                 (unsigned long)esp_random(), (unsigned long)esp_random());
+            (unsigned long)esp_random(), (unsigned long)esp_random());
         session->expires_us = esp_timer_get_time() + MCP_SERVER_SESSION_TTL_US;
-        strcpy(session->protocol, MCP_PROTOCOL_VERSION);
+        strcpy(session->protocol, protocol_valid(protocol) ? protocol : MCP_PROTOCOL_VERSION);
         return session;
     }
     return NULL;
 }
-static bool http_script_arguments(mcp_call_t *call)
+static cJSON *initialize_result(const mcp_session_t *session, bool development)
 {
-    cJSON *params = cJSON_GetObjectItemCaseSensitive(call->request, "params");
-    const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(params, "name"));
-    cJSON *args = cJSON_GetObjectItemCaseSensitive(params, "arguments");
-    if (!name || (args && !cJSON_IsObject(args)))
-        return false;
-    for (size_t i = 0; i < call->server->script_count; ++i)
-        if (!strcmp(name, call->server->scripts[i].config.name))
-            call->script = &call->server->scripts[i];
-    if (!call->script)
-        return false;
-    // The SDK ignores extra fields. Reject them here instead of silently discarding inputs.
-    cJSON *property;
-    cJSON_ArrayForEach(property, args)
-    {
-        bool known = false;
-        for (size_t i = 0; i < call->script->config.property_count; ++i)
-            if (!strcmp(property->string, call->script->config.properties[i]))
-                known = true;
-        if (!known || !cJSON_IsString(property))
-            return false;
-        for (cJSON *earlier = args->child; earlier != property; earlier = earlier->next)
-            if (!strcmp(earlier->string, property->string))
-                return false;
+    cJSON *result = cJSON_CreateObject();
+    cJSON *info = result ? cJSON_AddObjectToObject(result, "serverInfo") : NULL;
+    cJSON *capabilities = result ? cJSON_AddObjectToObject(result, "capabilities") : NULL;
+    bool ok = info && capabilities && cJSON_AddStringToObject(result, "protocolVersion", session->protocol) &&
+        cJSON_AddStringToObject(info, "name", "esp-claw") && cJSON_AddStringToObject(info, "version", "1.0.0") &&
+        cJSON_AddObjectToObject(capabilities, "tools");
+    if (development) ok = ok && cJSON_AddObjectToObject(capabilities, "resources");
+    ok = ok && cJSON_AddStringToObject(result, "instructions", development ? MCP_SERVER_GUIDE :
+        "Exported Lua tools return Runtime snapshots. Nonterminal status is acceptance; use explicitly configured reader exports to inspect or cancel jobs. Keep the MCP session; DELETE cancels its jobs.");
+    if (!ok) { cJSON_Delete(result); return NULL; }
+    return result;
+}
+#define MCP_RESOURCE_MAX_BYTES (32 * 1024)
+#define LUA_DOC_PREFIX "espclaw://lua/docs/"
+#define APP_DOC_PREFIX "espclaw://app/"
+
+static cJSON *resources_list(bool apps, bool templates)
+{
+    if (templates) {
+        return cJSON_Parse("{\"resourceTemplates\":["
+            "{\"uriTemplate\":\"espclaw://lua/docs/{module}\",\"name\":\"Lua module reference (up to 32 KiB)\",\"mimeType\":\"text/markdown\"},"
+            "{\"uriTemplate\":\"espclaw://lua/docs/{module}/sections\",\"name\":\"Lua API section list\",\"mimeType\":\"application/json\"},"
+            "{\"uriTemplate\":\"espclaw://lua/docs/{module}/sections/{section}\",\"name\":\"Lua API section\",\"mimeType\":\"text/markdown\"}]}");
     }
-    call->arguments = args ? cJSON_PrintUnformatted(args) : strdup("{}");
-    if (!call->arguments)
-        return false;
-    // SDK 2.0.2's argument parser requires even properties with defaults. Keep
-    // original args for Lua and add schema defaults only in the SDK's request copy.
-    if (!args)
-        args = cJSON_AddObjectToObject(params, "arguments");
-    if (!args)
-        return false;
-    for (size_t i = 0; i < call->script->config.property_count; ++i) {
-        const char *property_name = call->script->config.properties[i];
-        if (!cJSON_GetObjectItemCaseSensitive(args, property_name) && !cJSON_AddStringToObject(args, property_name, ""))
-            return false;
-    }
-    char *input = cJSON_PrintUnformatted(call->request);
-    if (!input || strlen(input) > MCP_SERVER_MAX_INPUT_BYTES) {
-        free(input);
-        return false;
-    }
-    free(call->input);
-    call->input = input;
-    return true;
+    return cJSON_Parse(apps ?
+        "{\"resources\":[{\"uri\":\"espclaw://lua/guide\",\"name\":\"Lua development guide\",\"mimeType\":\"text/markdown\"},"
+        "{\"uri\":\"espclaw://app/quickstart\",\"name\":\"Upload-ready photo App quickstart\",\"mimeType\":\"application/json\"},"
+        "{\"uri\":\"espclaw://app/spec\",\"name\":\"App package specification\",\"mimeType\":\"text/markdown\"},"
+        "{\"uri\":\"espclaw://app/guide\",\"name\":\"App development guide\",\"mimeType\":\"text/markdown\"},"
+        "{\"uri\":\"espclaw://app/example\",\"name\":\"Lua App starter example\",\"mimeType\":\"text/x-lua\"}]}" :
+        "{\"resources\":[{\"uri\":\"espclaw://lua/guide\",\"name\":\"Lua development guide\",\"mimeType\":\"text/markdown\"}]}");
 }
 
+static cJSON *resource_query(claw_mcp_server_handle_t server, const char *uri, const char **mime)
+{
+    cJSON *args = cJSON_CreateObject(), *value = NULL;
+    if (!args) return NULL;
+    if (!strncmp(uri, LUA_DOC_PREFIX, sizeof(LUA_DOC_PREFIX) - 1)) {
+        const char *name = uri + sizeof(LUA_DOC_PREFIX) - 1;
+        const char *suffix = strchr(name, '/');
+        size_t length = suffix ? (size_t)(suffix - name) : strlen(name);
+        char *module = length && length <= 63 ? strndup(name, length) : NULL;
+        bool ok = module && cJSON_AddStringToObject(args, "module", module);
+        free(module);
+        if (suffix && !strcmp(suffix, "/sections")) {
+            *mime = "application/json";
+            ok = ok && cJSON_AddStringToObject(args, "kind", "sections");
+        } else {
+            ok = ok && cJSON_AddStringToObject(args, "kind", "doc");
+            if (suffix) {
+                ok = ok && !strncmp(suffix, "/sections/", strlen("/sections/"));
+                if (ok) {
+                    const char *section = suffix + strlen("/sections/");
+                    ok = *section && strlen(section) <= 95 && !strchr(section, '/') &&
+                         cJSON_AddStringToObject(args, "section", section);
+                }
+            }
+        }
+        if (ok) value = claw_mcp_reference_query(args, MCP_RESOURCE_MAX_BYTES);
+    } else if (server->config.apps && !strncmp(uri, APP_DOC_PREFIX, sizeof(APP_DOC_PREFIX) - 1)) {
+        const char *topic = uri + sizeof(APP_DOC_PREFIX) - 1;
+        if (!strcmp(topic, "quickstart")) *mime = "application/json";
+        if (!strcmp(topic, "example")) *mime = "text/x-lua";
+        if ((!strcmp(topic, "quickstart") || !strcmp(topic, "spec") || !strcmp(topic, "guide") || !strcmp(topic, "example")) &&
+            cJSON_AddStringToObject(args, "topic", topic)) value = claw_mcp_app_reference(server, args);
+    }
+    cJSON_Delete(args);
+    return value;
+}
+
+static cJSON *resource_read(claw_mcp_server_handle_t server, const cJSON *params)
+{
+    const char *uri = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(params, "uri"));
+    if (!uri) return NULL;
+    const char *mime = "text/markdown", *text = NULL;
+    char *json = NULL;
+    cJSON *value = NULL;
+    if (!strcmp(uri, "espclaw://lua/guide")) {
+        text = MCP_SERVER_GUIDE;
+    } else {
+        value = resource_query(server, uri, &mime);
+        if (value && !cJSON_HasObjectItem(value, "error") && !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(value, "has_more"))) {
+            if (!strcmp(mime, "application/json")) text = json = cJSON_PrintUnformatted(value);
+            else text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(value, "text"));
+        }
+    }
+    cJSON *result = text ? cJSON_CreateObject() : NULL;
+    cJSON *contents = result ? cJSON_AddArrayToObject(result, "contents") : NULL;
+    cJSON *item = contents ? cJSON_CreateObject() : NULL;
+    if (!item || !cJSON_AddStringToObject(item, "uri", uri) || !cJSON_AddStringToObject(item, "mimeType", mime) ||
+        !cJSON_AddStringToObject(item, "text", text)) {
+        cJSON_Delete(item);
+        cJSON_Delete(result);
+        result = NULL;
+    } else cJSON_AddItemToArray(contents, item);
+    cJSON_Delete(value);
+    free(json);
+    return result;
+}
 static esp_err_t http_handle(httpd_req_t *request)
 {
     claw_mcp_server_handle_t server = request->user_ctx;
-    if (atomic_load(&server->stopping))
-        return http_error(request, "503 Service Unavailable", "Server is stopping");
-    // This LAN service has no browser origin allowlist. Non-browser MCP clients omit Origin.
-    if (httpd_req_get_hdr_value_len(request, "Origin"))
-        return http_error(request, "403 Forbidden", "Browser origins are not enabled");
+    if (atomic_load(&server->stopping)) return http_error(request, "503 Service Unavailable", "Server stopping");
+    if (httpd_req_get_hdr_value_len(request, "Origin")) return http_error(request, "403 Forbidden", "Browser origins disabled");
     if (request->method == HTTP_GET) {
         httpd_resp_set_hdr(request, "Allow", "POST, DELETE");
-        return http_error(request, "405 Method Not Allowed", "GET subscription streams are not supported");
+        return http_error(request, "405 Method Not Allowed", "Use bounded JSON requests");
     }
     char token[MCP_SERVER_SESSION_BYTES] = {0};
     size_t token_bytes = httpd_req_get_hdr_value_len(request, "Mcp-Session-Id");
-    if (token_bytes >= sizeof(token) ||
-        (token_bytes && httpd_req_get_hdr_value_str(request, "Mcp-Session-Id", token, sizeof(token)) != ESP_OK))
+    if (token_bytes >= sizeof(token) || (token_bytes && httpd_req_get_hdr_value_str(request, "Mcp-Session-Id", token, sizeof(token)) != ESP_OK))
         return http_error(request, "400 Bad Request", "Invalid session header");
     mcp_session_t *session = http_session(server, token);
-    if (token_bytes && !session)
-        return http_error(request, "404 Not Found", "MCP session expired or unknown");
+    if (token_bytes && !session) return http_error(request, "404 Not Found", "Unknown or expired session");
     if (request->method == HTTP_DELETE) {
-        if (!session)
-            return http_error(request, "400 Bad Request", "MCP session is required");
+        if (!session) return http_error(request, "400 Bad Request", "Session required");
         claw_mcp_clear_session(server, session);
         httpd_resp_set_status(request, "204 No Content");
         return httpd_resp_send(request, NULL, 0);
     }
     if (!request->content_len || request->content_len > MCP_SERVER_MAX_INPUT_BYTES)
-        return http_error(request, "413 Content Too Large", "MCP request exceeds 16 KiB");
-    char content_type[64];
-    if (httpd_req_get_hdr_value_str(request, "Content-Type", content_type, sizeof(content_type)) != ESP_OK ||
-        strncasecmp(content_type, "application/json", 16) || (content_type[16] && content_type[16] != ';'))
+        return http_error(request, "413 Content Too Large", "Request exceeds 16 KiB");
+    char type[32];
+    if (httpd_req_get_hdr_value_str(request, "Content-Type", type, sizeof(type)) != ESP_OK ||
+        strncasecmp(type, "application/json", 16) || (type[16] && type[16] != ';'))
         return http_error(request, "415 Unsupported Media Type", "Expected application/json");
-    mcp_call_t *call = calloc(1, sizeof(*call));
-    if (!call)
-        return http_error(request, "503 Service Unavailable", "No memory");
-    call->server = server;
-    call->http = request;
-    call->session = session;
-    call->input = malloc(request->content_len + 1);
-    const char *failure = "Cannot allocate MCP input";
-    esp_err_t err = ESP_FAIL;
-    if (!call->input)
-        goto done;
+    char *body = malloc(request->content_len + 1);
+    if (!body) return http_error(request, "503 Service Unavailable", "No memory");
     size_t received = 0;
     while (received < request->content_len && !atomic_load(&server->stopping)) {
-        int size = httpd_req_recv(request, call->input + received, request->content_len - received);
-        if (size <= 0) {
-            failure = "Incomplete MCP input";
-            goto done;
+        int size = httpd_req_recv(request, body + received, request->content_len - received);
+        if (size <= 0) break;
+        received += size;
+    }
+    cJSON *root = received == request->content_len ? mcp_protocol_parse_json(body, received) : NULL;
+    free(body);
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(root, "id");
+    const char *method = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "method"));
+    const char *jsonrpc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "jsonrpc"));
+    const cJSON *params = cJSON_GetObjectItemCaseSensitive(root, "params");
+    cJSON *result = NULL;
+    bool failed = false;
+    if (!cJSON_IsObject(root) || !method || !jsonrpc || strcmp(jsonrpc, "2.0") ||
+        (id && !cJSON_IsString(id) && !cJSON_IsNumber(id))) {
+        result = rpc_error(root ? -32600 : -32700, root ? "Invalid Request" : "Parse error"); failed = true;
+    } else if (!strcmp(method, "initialize")) {
+        const char *protocol = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(params, "protocolVersion"));
+        if (!id || !cJSON_IsObject(params)) { result = rpc_error(-32602, "Initialize params required"); failed = true; }
+        else {
+            if (!session) session = http_new_session(server, protocol);
+            if (!session) { cJSON_Delete(root); return http_error(request, "503 Service Unavailable", "Session capacity reached"); }
+            result = initialize_result(session, server->config.development_enabled);
         }
-        received += (size_t)size;
-    }
-    if (received != request->content_len) {
-        failure = "Server is stopping";
-        goto done;
-    }
-    call->input[received] = 0;
-    call->request = mcp_protocol_parse_json(call->input, received);
-    const char *method = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(call->request, "method"));
-    const char *jsonrpc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(call->request, "jsonrpc"));
-    if (!cJSON_IsObject(call->request) || !method || !jsonrpc || strcmp(jsonrpc, "2.0")) {
-        failure = "Invalid or oversized MCP JSON";
-        goto done;
-    }
-    bool initialize = !strcmp(method, "initialize");
-    if (!session && !initialize) {
-        failure = "MCP session is required";
-        goto done;
-    }
-    if (!session) {
-        session = http_new_session(server);
-        call->session = session;
-        if (!session) {
-            err = http_error(request, "503 Service Unavailable", "MCP session limit reached");
-            failure = NULL;
-            goto done;
+    } else if (!strcmp(method, "server/discover")) {
+        // Let newer clients detect this deliberately bounded 2025 profile.
+        result = rpc_error(-32601, "This server supports the 2025 initialize lifecycle"); failed = true;
+    } else if (!session) {
+        cJSON_Delete(root); return http_error(request, "400 Bad Request", "Initialize first");
+    } else {
+        char version[32];
+        if (httpd_req_get_hdr_value_str(request, "MCP-Protocol-Version", version, sizeof(version)) != ESP_OK || strcmp(version, session->protocol)) {
+            cJSON_Delete(root); return http_error(request, "400 Bad Request", "Protocol version mismatch");
         }
+        session->expires_us = esp_timer_get_time() + MCP_SERVER_SESSION_TTL_US;
+        if (!strcmp(method, "notifications/initialized") && !id) session->initialized = true;
+        else if (!session->initialized) { result = rpc_error(-32000, "Session not initialized"); failed = true; }
+        else if (!strcmp(method, "tools/list")) result = claw_mcp_tools_list(server);
+        else if (!strcmp(method, "tools/call")) {
+            const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(params, "name"));
+            const cJSON *args = cJSON_GetObjectItemCaseSensitive(params, "arguments");
+            if (!id || !name || (args && !cJSON_IsObject(args)) || cJSON_GetObjectItemCaseSensitive(params, "task")) {
+                result = rpc_error(-32602, "Expected tool name and object arguments; MCP Tasks not advertised"); failed = true;
+            } else {
+                result = claw_mcp_tools_call(server, session, name, args);
+                if (!result) { result = rpc_error(-32602, "Unknown tool or invalid arguments"); failed = true; }
+            }
+        } else if (server->config.development_enabled && (!strcmp(method, "resources/list") || !strcmp(method, "resources/templates/list"))) result = resources_list(server->config.apps != NULL, !strcmp(method, "resources/templates/list"));
+        else if (server->config.development_enabled && !strcmp(method, "resources/read")) {
+            result = resource_read(server, params);
+            if (!result) { result = rpc_error(-32602, "Unknown, oversized or unreadable resource; use the module sections resource or lua.reference pagination"); failed = true; }
+        } else if (!strcmp(method, "ping")) result = cJSON_CreateObject();
+        else { result = rpc_error(-32601, "Method not found"); failed = true; }
     }
-    if (!initialize) {
-        char protocol[32];
-        if (httpd_req_get_hdr_value_str(request, "MCP-Protocol-Version", protocol, sizeof(protocol)) != ESP_OK ||
-            strcmp(protocol, session->protocol)) {
-            failure = "MCP-Protocol-Version does not match session";
-            goto done;
-        }
-    }
-    if (!strcmp(method, "tools/call") && !http_script_arguments(call)) {
-        err = http_invalid_params(call, "Unknown tool or invalid string properties");
-        failure = NULL;
-        goto done;
-    }
-    // Do not expose SDK task workers: the scoped callback context is synchronous.
-    cJSON *params = cJSON_GetObjectItemCaseSensitive(call->request, "params");
-    if (cJSON_GetObjectItemCaseSensitive(params, "task")) {
-        err = http_invalid_params(call, "MCP task augmentation is not supported");
-        failure = NULL;
-        goto done;
-    }
-    session->expires_us = esp_timer_get_time() + MCP_SERVER_SESSION_TTL_US;
-    // Match the existing LAN policy (no auth required); Origin/session checks passed.
-    err = esp_mcp_mgr_set_request_context(server->manager, session->token, NULL, true);
-    uint16_t response_length = 0;
-    if (err == ESP_OK) {
-        claw_mcp_current_call = call;
-        err = esp_mcp_mgr_req_handle(server->manager, server->endpoint, (const uint8_t *)call->input,
-                                     (uint16_t)strlen(call->input), &call->response, &response_length);
-        claw_mcp_current_call = NULL;
-    }
-    (void)esp_mcp_mgr_set_request_context(server->manager, NULL, NULL, false);
-    if (err != ESP_OK) {
-        failure = "MCP protocol request failed";
-        goto done;
-    }
-    if (initialize && call->response) {
-        cJSON *response = mcp_protocol_parse_json((char *)call->response, response_length);
-        const char *protocol = cJSON_GetStringValue(
-            cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(response, "result"), "protocolVersion"));
-        if (protocol && strlen(protocol) < sizeof(session->protocol))
-            strcpy(session->protocol, protocol);
-        cJSON_Delete(response);
-    }
-    httpd_resp_set_hdr(request, "Mcp-Session-Id", session->token);
-    httpd_resp_set_type(request, "application/json");
-    if (!response_length)
-        httpd_resp_set_status(request, "202 Accepted");
-    err = httpd_resp_send(request, (char *)call->response, response_length);
-    failure = NULL;
-done:
-    claw_mcp_current_call = NULL;
-    if (call->response)
-        esp_mcp_mgr_req_destroy_response(server->manager, call->response);
-    cJSON_Delete(call->request);
-    free(call->input);
-    free(call->arguments);
-    free(call);
-    return failure ? http_error(request, "400 Bad Request", failure) : err;
+    if (session) httpd_resp_set_hdr(request, "Mcp-Session-Id", session->token);
+    esp_err_t err;
+    if (!id && cJSON_IsObject(root) && method && jsonrpc && !strcmp(jsonrpc, "2.0")) {
+        cJSON_Delete(result); httpd_resp_set_status(request, "202 Accepted"); err = httpd_resp_send(request, NULL, 0);
+    } else err = rpc_send(request, id, result, failed);
+    cJSON_Delete(root);
+    return err;
 }
-
-static esp_err_t http_init(esp_mcp_mgr_handle_t manager, esp_mcp_transport_handle_t *out)
+esp_err_t claw_mcp_http_start(claw_mcp_server_handle_t server)
 {
-    (void)manager;
-    mcp_http_t *http = calloc(1, sizeof(*http));
-    *out = (esp_mcp_transport_handle_t)(uintptr_t)http;
-    return http ? ESP_OK : ESP_ERR_NO_MEM;
-}
-static esp_err_t http_start(esp_mcp_transport_handle_t handle, void *config)
-{
-    mcp_http_t *http = http_from_handle(handle);
-    http->server = config;
     httpd_config_t *options = malloc(sizeof(*options));
-    if (!options)
-        return ESP_ERR_NO_MEM;
+    if (!options) return ESP_ERR_NO_MEM;
     *options = (httpd_config_t)HTTPD_DEFAULT_CONFIG();
-    options->server_port = http->server->identity.server_port;
-    options->ctrl_port = http->server->identity.ctrl_port;
+    options->server_port = server->identity.server_port;
+    options->ctrl_port = server->identity.ctrl_port;
     options->max_uri_handlers = 3;
-    options->stack_size = 12288;
+    options->stack_size = MCP_SERVER_HTTP_STACK_BYTES;
+    if (server->config.http_stack_in_psram)
+        options->task_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
     options->recv_wait_timeout = 2;
     options->send_wait_timeout = 2;
-    esp_err_t err = httpd_start(&http->server->http, options);
+    esp_err_t err = httpd_start(&server->http, options);
     free(options);
-    return err;
-}
-static esp_err_t http_stop(esp_mcp_transport_handle_t handle)
-{
-    mcp_http_t *http = http_from_handle(handle);
-    if (!http->server || !http->server->http)
-        return ESP_OK;
-    esp_err_t err = httpd_stop(http->server->http);
-    if (err == ESP_OK)
-        http->server->http = NULL;
-    return err;
-}
-static esp_err_t http_delete(esp_mcp_transport_handle_t handle)
-{
-    esp_err_t err = http_stop(handle);
-    if (err == ESP_OK)
-        free(http_from_handle(handle));
-    return err;
-}
-static esp_err_t http_config(const void *config, void **out)
-{
-    *out = (void *)config;
-    return config ? ESP_OK : ESP_ERR_INVALID_ARG;
-}
-static esp_err_t http_config_delete(void *config)
-{
-    (void)config;
-    return ESP_OK;
-}
-static esp_err_t http_register(esp_mcp_transport_handle_t handle, const char *name, void *ctx)
-{
-    (void)name;
-    (void)ctx;
-    claw_mcp_server_handle_t server = http_from_handle(handle)->server;
     const httpd_method_t methods[] = {HTTP_POST, HTTP_GET, HTTP_DELETE};
-    for (unsigned i = 0; i < sizeof(methods) / sizeof(*methods); ++i) {
-        httpd_uri_t uri = {.uri = server->uri, .method = methods[i], .handler = http_handle, .user_ctx = server};
-        esp_err_t err = httpd_register_uri_handler(server->http, &uri);
-        if (err != ESP_OK)
-            return err;
+    for (unsigned i = 0; err == ESP_OK && i < sizeof(methods) / sizeof(*methods); ++i) {
+        const httpd_uri_t uri = {.uri = server->uri, .method = methods[i], .handler = http_handle, .user_ctx = server};
+        err = httpd_register_uri_handler(server->http, &uri);
     }
-    return ESP_OK;
+    return err;
 }
-static esp_err_t http_unregister(esp_mcp_transport_handle_t handle, const char *name)
-{
-    (void)name;
-    claw_mcp_server_handle_t server = http_from_handle(handle)->server;
-    return server->http ? httpd_unregister_uri(server->http, server->uri) : ESP_OK;
-}
-const esp_mcp_transport_t claw_mcp_http_transport = {.init = http_init,
-                                                     .deinit = http_delete,
-                                                     .start = http_start,
-                                                     .stop = http_stop,
-                                                     .create_config = http_config,
-                                                     .delete_config = http_config_delete,
-                                                     .register_endpoint = http_register,
-                                                     .unregister_endpoint = http_unregister};

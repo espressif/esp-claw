@@ -1,0 +1,348 @@
+{
+  "generated_at": "2026-11-17T13:58:47.545322+00:00",
+  "board": "esp_mosaico",
+  "chip": "esp32s31",
+  "protocol_profile": "2025-03-26 / 2025-06-18 / 2025-11-25",
+  "configurations": {
+    "disabled": "Original configuration: MCP client/server both compiled out",
+    "legacy": "Original server implementation compiled in; object created, listener not started",
+    "new": "Native development server, automatic listener and mDNS; same Runtime budgets"
+  },
+  "static": {
+    "disabled": {
+      "application_bin_bytes": 4957936,
+      "application_elf_sha256": "4cd07009273cc522a30a6994e869f38bedd3cb483817a4713c8c1ce12f8281f0",
+      "sdkconfig_sha256": "bbaf83cc092072bec5cbb612e12c4aeec2e2040f83f2f660b31a3f075ef85d2e",
+      "configuration": {
+        "CONFIG_IDF_TARGET": "\"esp32s31\"",
+        "CONFIG_ESP_BOARD_NAME": "\"esp_mosaico\"",
+        "CONFIG_FREERTOS_NUMBER_OF_CORES": "2",
+        "CONFIG_CLAW_LUA_MAX_JOBS": "16",
+        "CONFIG_CLAW_LUA_MAX_CONCURRENT": "4",
+        "CONFIG_CLAW_LUA_MAX_SCRIPT_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_ARGS_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_VM_BYTES": "524288",
+        "CONFIG_CLAW_LUA_MAX_RESULT_BYTES": "131072",
+        "CONFIG_CLAW_LUA_INLINE_RESULT_BYTES": "16384",
+        "CONFIG_CLAW_LUA_LOG_BYTES": "4096",
+        "CONFIG_CLAW_LUA_RESULT_STORAGE_BYTES": "262144",
+        "CONFIG_CLAW_LUA_RESULT_TTL_SECONDS": "600",
+        "CONFIG_CLAW_LUA_DEFAULT_TIMEOUT_MS": "60000",
+        "CONFIG_CLAW_LUA_MAX_NESTED_DEPTH": "4",
+        "CONFIG_CLAW_LUA_TASK_STACK_BYTES": "16384"
+      },
+      "system_image_bytes": 3145728,
+      "system_allocated_cluster_bytes": 2682880,
+      "internal_static_bytes": 51128,
+      "sections": {
+        ".iram0.text": 103418,
+        ".dram0.data": 31088,
+        ".dram0.bss": 20040,
+        ".flash.text": 3801952,
+        ".flash.rodata": 1020900,
+        ".ext_ram.bss": 39464
+      }
+    },
+    "legacy": {
+      "application_bin_bytes": 5079456,
+      "application_elf_sha256": "be2daefebf913c299a7c46be696d76b3491fb620c055545df373136c043a92c5",
+      "sdkconfig_sha256": "56b776d1ea1a85385335368a7aa124b924e9129396e7d856ab4fe9a15c0da664",
+      "configuration": {
+        "CONFIG_IDF_TARGET": "\"esp32s31\"",
+        "CONFIG_ESP_BOARD_NAME": "\"esp_mosaico\"",
+        "CONFIG_FREERTOS_NUMBER_OF_CORES": "2",
+        "CONFIG_APP_CLAW_MCP_SERVER": "y",
+        "CONFIG_CLAW_LUA_MAX_JOBS": "16",
+        "CONFIG_CLAW_LUA_MAX_CONCURRENT": "4",
+        "CONFIG_CLAW_LUA_MAX_SCRIPT_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_ARGS_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_VM_BYTES": "524288",
+        "CONFIG_CLAW_LUA_MAX_RESULT_BYTES": "131072",
+        "CONFIG_CLAW_LUA_INLINE_RESULT_BYTES": "16384",
+        "CONFIG_CLAW_LUA_LOG_BYTES": "4096",
+        "CONFIG_CLAW_LUA_RESULT_STORAGE_BYTES": "262144",
+        "CONFIG_CLAW_LUA_RESULT_TTL_SECONDS": "600",
+        "CONFIG_CLAW_LUA_DEFAULT_TIMEOUT_MS": "60000",
+        "CONFIG_CLAW_LUA_MAX_NESTED_DEPTH": "4",
+        "CONFIG_CLAW_LUA_TASK_STACK_BYTES": "16384"
+      },
+      "system_image_bytes": 3145728,
+      "system_allocated_cluster_bytes": 2682880,
+      "internal_static_bytes": 53560,
+      "sections": {
+        ".iram0.text": 103418,
+        ".dram0.data": 31136,
+        ".dram0.bss": 22424,
+        ".flash.text": 3902176,
+        ".flash.rodata": 1042148,
+        ".ext_ram.bss": 39464
+      }
+    },
+    "new": {
+      "application_bin_bytes": 5025440,
+      "application_elf_sha256": "a323792eaa1008462dd2a8013f12cc0350cc9cca43d8474e277b436ca34902ef",
+      "sdkconfig_sha256": "6faede23350605a85694f8f18c9aa336623430aecb9530f8caa09cfee5fcf579",
+      "configuration": {
+        "CONFIG_IDF_TARGET": "\"esp32s31\"",
+        "CONFIG_ESP_BOARD_NAME": "\"esp_mosaico\"",
+        "CONFIG_FREERTOS_NUMBER_OF_CORES": "2",
+        "CONFIG_APP_CLAW_MCP_SERVER": "y",
+        "CONFIG_APP_CLAW_MCP_DEVELOPMENT": "y",
+        "CONFIG_CLAW_LUA_MAX_JOBS": "16",
+        "CONFIG_CLAW_LUA_MAX_CONCURRENT": "4",
+        "CONFIG_CLAW_LUA_MAX_SCRIPT_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_ARGS_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_VM_BYTES": "524288",
+        "CONFIG_CLAW_LUA_MAX_RESULT_BYTES": "131072",
+        "CONFIG_CLAW_LUA_INLINE_RESULT_BYTES": "16384",
+        "CONFIG_CLAW_LUA_LOG_BYTES": "4096",
+        "CONFIG_CLAW_LUA_RESULT_STORAGE_BYTES": "262144",
+        "CONFIG_CLAW_LUA_RESULT_TTL_SECONDS": "600",
+        "CONFIG_CLAW_LUA_DEFAULT_TIMEOUT_MS": "60000",
+        "CONFIG_CLAW_LUA_MAX_NESTED_DEPTH": "4",
+        "CONFIG_CLAW_LUA_TASK_STACK_BYTES": "16384"
+      },
+      "system_image_bytes": 3145728,
+      "system_allocated_cluster_bytes": 2715648,
+      "internal_static_bytes": 52096,
+      "sections": {
+        ".iram0.text": 103418,
+        ".dram0.data": 31136,
+        ".dram0.bss": 20960,
+        ".flash.text": 3858016,
+        ".flash.rodata": 1032292,
+        ".ext_ram.bss": 40928
+      }
+    }
+  },
+  "measurements": {
+    "disabled-idle": {
+      "free_internal_bytes": 196383,
+      "free_spiram_bytes": 10016860,
+      "task_count": 27,
+      "http_tasks": [
+        {
+          "id": 15,
+          "name": "httpd",
+          "percent_one_core": 0.0,
+          "stack_free_min_bytes": 11356
+        }
+      ],
+      "http_cpu_percent_one_core": 0.0,
+      "device_cpu_busy_percent_two_cores": 2.733303374205178,
+      "sample_ms": 12988,
+      "requests": 0,
+      "observed_requests_per_second": 0.0
+    },
+    "legacy-idle": {
+      "free_internal_bytes": 193023,
+      "free_spiram_bytes": 9873696,
+      "task_count": 27,
+      "http_tasks": [
+        {
+          "id": 15,
+          "name": "httpd",
+          "percent_one_core": 0.0,
+          "stack_free_min_bytes": 11356
+        }
+      ],
+      "http_cpu_percent_one_core": 0.0,
+      "device_cpu_busy_percent_two_cores": 1.767576540913268,
+      "sample_ms": 13039,
+      "requests": 0,
+      "observed_requests_per_second": 0.0
+    },
+    "new-idle": {
+      "free_internal_bytes": 181479,
+      "free_spiram_bytes": 9939552,
+      "task_count": 29,
+      "http_tasks": [
+        {
+          "id": 15,
+          "name": "httpd",
+          "percent_one_core": 0.0,
+          "stack_free_min_bytes": 11360
+        },
+        {
+          "id": 20,
+          "name": "httpd",
+          "percent_one_core": 0.0,
+          "stack_free_min_bytes": 11356
+        }
+      ],
+      "http_cpu_percent_one_core": 0.0,
+      "device_cpu_busy_percent_two_cores": 1.8250443828341076,
+      "sample_ms": 13037,
+      "requests": 0,
+      "observed_requests_per_second": 0.0
+    },
+    "new-poll": {
+      "free_internal_bytes": 181479,
+      "free_spiram_bytes": 9939312,
+      "task_count": 29,
+      "http_tasks": [
+        {
+          "id": 15,
+          "name": "httpd",
+          "percent_one_core": 0.0,
+          "stack_free_min_bytes": 11360
+        },
+        {
+          "id": 20,
+          "name": "httpd",
+          "percent_one_core": 0.5290578350831434,
+          "stack_free_min_bytes": 9796
+        }
+      ],
+      "http_cpu_percent_one_core": 0.5290578350831434,
+      "device_cpu_busy_percent_two_cores": 4.708662108044493,
+      "sample_ms": 13087,
+      "requests": 22,
+      "observed_requests_per_second": 1.6810575380148238
+    }
+  },
+  "verification": {
+    "final-device": {
+      "ok": true,
+      "checks": 137,
+      "duration_seconds": 19.396219730377197,
+      "boot_id_before": "3aa7c3660f921d41",
+      "boot_id_after": "3aa7c3660f921d41",
+      "memory_before": {
+        "internal_free": 190015,
+        "internal_min_free": 143264,
+        "internal_largest_block": 110592,
+        "psram_free": 9855612,
+        "http_stack_free": 9684
+      },
+      "memory_saturated": {
+        "internal_free": 188591,
+        "internal_min_free": 143264,
+        "internal_largest_block": 110592,
+        "psram_free": 9726732,
+        "http_stack_free": 9684
+      },
+      "memory_after": {
+        "internal_free": 190015,
+        "internal_min_free": 143264,
+        "internal_largest_block": 110592,
+        "psram_free": 9855904,
+        "http_stack_free": 9684
+      },
+      "four_job_extra_internal_bytes": 1424,
+      "four_job_extra_spiram_bytes": 128880
+    },
+    "repeat-device": {
+      "ok": true,
+      "checks": 137,
+      "duration_seconds": 19.145875453948975,
+      "boot_id_before": "3aa7c3660f921d41",
+      "boot_id_after": "3aa7c3660f921d41",
+      "memory_before": {
+        "internal_free": 190015,
+        "internal_min_free": 143264,
+        "internal_largest_block": 110592,
+        "psram_free": 9855904,
+        "http_stack_free": 9684
+      },
+      "memory_saturated": {
+        "internal_free": 188591,
+        "internal_min_free": 143264,
+        "internal_largest_block": 110592,
+        "psram_free": 9726296,
+        "http_stack_free": 9684
+      },
+      "memory_after": {
+        "internal_free": 190015,
+        "internal_min_free": 143264,
+        "internal_largest_block": 110592,
+        "psram_free": 9853432,
+        "http_stack_free": 9684
+      },
+      "four_job_extra_internal_bytes": 1424,
+      "four_job_extra_spiram_bytes": 129608
+    },
+    "sdk": {
+      "ok": true,
+      "sdk": "1.30.0",
+      "protocol": "2025-11-25",
+      "checks": [
+        "typed tool catalogue",
+        "standard resource listing and reading",
+        "structured objects accepted by SDK models",
+        "upload, preflight, asynchronous execution, logs and cleanup"
+      ]
+    }
+  },
+  "mcp_http_stack": {
+    "task_number": 20,
+    "configured_bytes": 12288,
+    "observed_minimum_free_bytes": 6336,
+    "observed_peak_used_bytes": 5952
+  },
+  "firmware_identity_verified": true,
+  "validation": {
+    "native_sanitizers": {
+      "status": "passed",
+      "evidence": "host-tests.log"
+    },
+    "runtime_business": {
+      "status": "passed",
+      "evidence": "runtime-tests.log"
+    },
+    "client_regression": {
+      "status": "passed",
+      "evidence": "client-tests.log"
+    },
+    "board": {
+      "status": "passed",
+      "evidence": "board-check.log"
+    },
+    "reference_generation": {
+      "status": "passed",
+      "evidence": "reference-generation.log"
+    },
+    "docs": {
+      "status": "passed",
+      "evidence": "docs-build.log"
+    },
+    "architecture": {
+      "status": "passed",
+      "evidence": "architecture-build.log"
+    },
+    "board_budget_bytes": 52240,
+    "rendered_storage_view": "storage.png"
+  },
+  "deltas": {
+    "disabled": {
+      "application_bin_bytes": 67504,
+      "system_allocated_cluster_bytes": 32768,
+      "internal_static_bytes": 968,
+      "internal_heap_extra_used_bytes": 14904,
+      "spiram_heap_extra_used_bytes": 77308,
+      "additional_tasks": 2
+    },
+    "legacy": {
+      "application_bin_bytes": -54016,
+      "system_allocated_cluster_bytes": 32768,
+      "internal_static_bytes": -1464,
+      "internal_heap_extra_used_bytes": 11544,
+      "spiram_heap_extra_used_bytes": -65856,
+      "additional_tasks": 2
+    }
+  },
+  "notes": [
+    "All images use the same board, pinned ESP-IDF and partition layout. Routine installs preserve writable DATA and NVS.",
+    "Legacy comparison includes a created server object but no listener; the new configuration includes its active HTTP/mDNS listener.",
+    "Heap measurements use identical Iris task/heap collection. Runtime task snapshots cause transient diagnostic allocations.",
+    "Whole-device CPU varies with Wi-Fi and display activity. HTTP task CPU is reported in percent of one core; polling is up to 5 Hz, with actual rate recorded.",
+    "Retained job history and log rings account for post-test heap use; peak/minimum values include boot, networking and diagnostics.",
+    "The fixed-size SYSTEM image is unchanged in size. Allocated FAT cluster bytes reflect the documentation/catalogue increase.",
+    "SDK interoperability uses official Python mcp 1.x, matching the explicitly advertised 2025 protocol profile.",
+    "Development mode is opt-in and retains trusted-LAN access; OAuth and the 2026 protocol lifecycle are not implemented."
+  ],
+  "test_artifact_cleanup": {
+    "removed_test_files": 8,
+    "removed_empty_workspaces": 17
+  }
+}

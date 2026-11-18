@@ -95,7 +95,7 @@ return require("agent_test").run {
 
 `runtime.diagnostics({job_id?,since_seq?,max_bytes?})` returns job and log snapshots, defaulting to the current job, with the same ownership, cursor and size rules as `lua_jobs`. Execution errors include bounded tracebacks; LVGL callback failures and integrated native-operation diagnostics are written to the owning job log. This does not capture global ESP logs. Job snapshots also contain the entry path and correlation identifiers.
 
-`runtime.capabilities()` returns module discovery and resource-query support; module readiness is explicitly `unknown` until checked through the module's own API. `runtime.resources(resource?)` returns registered resource policies, owners, user counts and claim availability; `display.status()` and `lvgl.status()` add the display owner job. Occupancy does not establish electrical/hardware readiness or grant access to other jobs.
+`runtime.capabilities()` returns module discovery and resource-query support; module readiness is explicitly `unknown` until checked through the module's own API. `runtime.resources(resource?)` returns registered resource policies, owners, user counts and claim availability; `display.status()` and `lvgl.status()` add the display owner job. Occupancy does not establish electrical/hardware readiness or grant access to other jobs. Its `limits` table reports actual job/concurrency, script/argument/VM/result/log budgets, the default timeout and nesting limit.
 
 LVGL `inspect` reads widget trees, label text, bounds and state; `screenshot` creates a PNG of the active application scene; `test_event` injects an explicitly synthetic widget event. Queries and captures require existing management authority over the UI job; Lua callbacks still execute on its owning job. Immediate drawing uses `screen:screenshot(path)` on the owning job after `present()`. Captures do not include physical-panel readback or system overlay layers.
 
@@ -112,3 +112,5 @@ A successful `submit` takes ownership of an optional `on_complete` callback, cal
 Lua modules expose specific business APIs to scripts; native services own state, concurrency, and lifecycle. Model tools connect only to the runtime and do not discover or dispatch business capabilities.
 
 <LinkCard title="Lua extension modules" href="./lua-modules" description="Available modules, registration, and extension APIs" />
+
+For file jobs, the controlled `require` searcher checks the entry script's directory before host-configured Lua library directories; native modules take precedence. Apps can load adjacent package modules with `require("helper")`. Changing `package.path` does not add arbitrary filesystem search roots.

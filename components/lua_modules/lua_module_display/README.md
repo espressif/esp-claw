@@ -49,6 +49,13 @@ Cache this table if it is needed every frame.
 display module without acquiring the screen. Check `lvgl.status()` separately
 for an LVGL owner. Occupancy metadata does not grant access to another job.
 
+`display.probe()` returns `{state}` for the shared display service without
+opening it. `available` means the service is running with no exclusive owner,
+`busy` means an exclusive session is active, `not_started` means the display
+service is stopped and `unknown` means its lock could not be acquired. This is
+a snapshot. MCP exposes it through `lua.probe({topic="display"})`, which also
+reports `module_unavailable` if the display binding is disabled.
+
 `screen:screenshot(path, {max_bytes=4194304}?)` writes an exclusive lossless PNG
 of the last completed application frame. Call it on the owning job after
 `present()` and before the next `begin()`; it does not read the physical panel

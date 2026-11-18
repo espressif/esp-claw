@@ -100,6 +100,16 @@ esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t handle, const char *
                                   const claw_execution_context_t *context);
 esp_err_t claw_lua_runtime_cancel_all(claw_lua_runtime_handle_t handle, const char *exclusive,
                                       const claw_execution_context_t *context);
+// Bounded, synchronous read-only inspection on the caller task; does not consume
+// a worker slot or create retained jobs. Host must quiesce calls before stop/delete.
+typedef enum {
+    CLAW_LUA_INSPECT_MODULES,
+    CLAW_LUA_INSPECT_CHECK,
+    CLAW_LUA_INSPECT_DISPLAY,
+} claw_lua_inspect_t;
+esp_err_t claw_lua_runtime_inspect(claw_lua_runtime_handle_t handle, claw_lua_inspect_t query,
+                                   const char *args_json, const claw_execution_context_t *context, char **out_json);
+
 void claw_lua_runtime_snapshot_free(claw_lua_job_snapshot_t *snapshot);
 void claw_lua_runtime_buffer_free(void *buffer);
 const char *claw_lua_job_status_name(claw_lua_job_status_t status);

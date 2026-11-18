@@ -15,6 +15,8 @@
 #include "time_sync_settings.h"
 #include "mcp_server_settings.h"
 #include "app_lua_settings.h"
+#include "claw_app_service.h"
+claw_app_service_handle_t app_claw_app_service_get(void);
 #define APP_CLAW_STR_LEN 320
 #define APP_CLAW_SHORT_STR_LEN 32
 #define APP_CLAW_MODEL_LEN 64

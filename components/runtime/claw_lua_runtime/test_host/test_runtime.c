@@ -47,6 +47,14 @@ static void completed(const char *id, claw_lua_job_status_t status, void *ctx)
     assert(claw_lua_runtime_get(probe->runtime, id, probe->context, &snapshot) == ESP_OK);
     assert(snapshot.status == status);
     probe->json = snapshot.json; // Snapshot has its own native allocation.
+    claw_lua_job_id_t replacement_id;
+    const claw_lua_request_t replacement = {.code = "return true", .exclusive = "completion-probe", .replace = true};
+    // The completed record stays active/pinned during callbacks. Replacement
+    // must wait without changing its terminal status back to STOPPING.
+    assert(claw_lua_runtime_submit(probe->runtime, &replacement, probe->context, replacement_id) == CLAW_LUA_ERR_BUSY);
+    assert(claw_lua_runtime_get(probe->runtime, id, probe->context, &snapshot) == ESP_OK);
+    assert(snapshot.status == status);
+    claw_lua_runtime_snapshot_free(&snapshot);
     atomic_fetch_add(&probe->count, 1);
 }
 
@@ -62,9 +70,14 @@ static void test_completion(claw_lua_runtime_handle_t runtime, const claw_execut
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         probe->expected = cases[i].status;
         claw_lua_request_t request = {.code = cases[i].code, .timeout_set = true, .timeout_ms = 30,
-            .on_complete = completed, .completion_ctx = probe};
+            .on_complete = completed, .completion_ctx = probe, .exclusive = "completion-probe"};
         claw_lua_job_id_t id;
-        assert(claw_lua_runtime_submit(runtime, &request, context, id) == ESP_OK);
+        esp_err_t submitted = CLAW_LUA_ERR_BUSY;
+        for (unsigned n = 0; n < 1000 && submitted == CLAW_LUA_ERR_BUSY; ++n) {
+            submitted = claw_lua_runtime_submit(runtime, &request, context, id);
+            if (submitted == CLAW_LUA_ERR_BUSY) usleep(1000);
+        }
+        assert(submitted == ESP_OK);
         if (cases[i].status == CLAW_LUA_JOB_STOPPED) assert(claw_lua_runtime_cancel(runtime, id, context) == ESP_OK);
         for (unsigned n = 0; n < 5000 && atomic_load(&probe->count) <= i; n++) usleep(1000);
         assert(atomic_load(&probe->count) == i + 1);
