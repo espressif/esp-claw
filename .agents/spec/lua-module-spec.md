@@ -123,6 +123,7 @@ Rules:
 Rules:
 
 - C bindings must register only the Lua APIs documented in `README.md`.
+- C-backed modules export one `claw_lua_module_desc_t` from their header. Stateless modules use `CLAW_LUA_MODULE_DEFINE`; modules needing a service handle document the context the application must pass when adding the descriptor.
 - C code must avoid dangling pointers and must clearly define resource ownership.
 - Critical error paths should have concise log entries.
 

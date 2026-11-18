@@ -536,10 +536,13 @@ void app_main(void)
     ESP_ERROR_CHECK(init_mock_codecs());
     ESP_ERROR_CHECK(claw_paths_set(CLAW_PATH_SYSTEM, "/system"));
     ESP_ERROR_CHECK(claw_paths_set(CLAW_PATH_DATA, TEST_FATFS_BASE_PATH));
-    const audio_hub_config_t hub = {
-        .mixer = {.sample_rate = TEST_MOCK_RATE, .channels = TEST_MOCK_CHANNELS, .bits = TEST_MOCK_BITS},
-        .capture = {.sample_rate = TEST_MOCK_RATE, .channels = TEST_MOCK_CHANNELS, .bits = TEST_MOCK_BITS},
-    };
+    audio_hub_config_t hub = AUDIO_HUB_DEFAULT_CONFIG();
+    hub.mixer.sample_rate = TEST_MOCK_RATE;
+    hub.mixer.channels = TEST_MOCK_CHANNELS;
+    hub.mixer.bits = TEST_MOCK_BITS;
+    hub.capture.sample_rate = TEST_MOCK_RATE;
+    hub.capture.channels = TEST_MOCK_CHANNELS;
+    hub.capture.bits = TEST_MOCK_BITS;
     ESP_ERROR_CHECK(audio_hub_start(&hub));
     ESP_ERROR_CHECK(init_lua_runtime());
     unity_run_menu();

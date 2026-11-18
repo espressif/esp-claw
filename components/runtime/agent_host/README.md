@@ -12,9 +12,15 @@ event data only until return; it must be bounded and must not stop/delete the
 service. Session operations may reenter from callbacks. Permission responses are
 rejected until publication finishes to avoid clearing IM state before it is set.
 
-The application bridge updates pending IM state before queuing a permission
-notification; it clears that state on response/end/close and clears bindings on
-deletion. Publication errors are logged, not retried. The service itself retains
+Events go first to up to `AGENT_HOST_MAX_OBSERVERS` notification observers in
+registration order, then to the single accepting `on_event` sink. An observer
+may claim an event (the CLI claims its own Sessions), hiding it from later
+observers and the sink. Observers must stay bounded and must not call this
+service; removal waits for an in-flight call. A pinned `OUTPUT_END` retry reaches
+only the sink, so observers see each event once. The IM host observes Session
+response/end/close/deletion and Web IM observes transient previews; the
+application sink records pending IM approvals before publishing to the router.
+Publication errors are logged, not retried. The service itself retains
 no Lua closures, router handles or IM references. Reply lookup requires an exact
 active session and turn; it never guesses a target from another turn. Background
 turns inherit the last started turn's route, never a later queued input's route.
@@ -26,12 +32,19 @@ service and drains their terminal events. A stop timeout retains the live handle
 retry stop after the stream/callback progresses. Delete refuses a running service.
 External native stream consumers must keep their own ownership and lifecycle.
 
-Defaults: 128 tracked sessions, 32 simultaneous streams, 32 queued inputs per
-stream, 32 KiB output per stream. Limits are explicit in config; allocation/queue
+`AGENT_HOST_DEFAULT_CONFIG()` recommends 128 tracked sessions, 32 simultaneous
+streams, 32 queued inputs per stream and 32 KiB output per stream. Zero limits
+are rejected rather than defaulted; allocation/queue
 failure precedes submission. Model/MCP ownership is scoped by source, principal
 and parent session, and remains valid after VM exit but not after service deletion
 or device reboot. Native `claw_agent.h` remains available for independent consumers;
 do not use it to mutate sessions managed by this service.
+
+`agent_host_console` provides the `ask`, `ask_once`, `session`, `respond` and
+`skill` console commands. Create it right after the service so its observer is
+first and claims CLI-created Sessions through a private mailbox; register its
+commands from the `claw_console` registration hook. Delete it after the console
+engine and before this service.
 
 `test_host/run_tests.py` runs production service, Lua runtime/bindings and application
 bridge with a Rust ABI double and IM/router doubles under ASan/UBSan. It verifies

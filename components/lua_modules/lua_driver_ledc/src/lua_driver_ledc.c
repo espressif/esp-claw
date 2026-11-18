@@ -448,3 +448,5 @@ esp_err_t lua_driver_ledc_register(claw_lua_runtime_handle_t runtime)
     if (!s_ledc_lock) return ESP_ERR_NO_MEM;
     return claw_lua_runtime_register_module(runtime, "ledc", luaopen_ledc, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_driver_ledc_desc, "ledc", lua_driver_ledc_register);

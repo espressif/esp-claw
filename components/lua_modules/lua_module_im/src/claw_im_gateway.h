@@ -86,14 +86,20 @@ typedef struct {
 typedef esp_err_t (*claw_im_gateway_inbound_handler_fn)(const claw_im_gateway_inbound_event_t *event, void *user_ctx);
 
 typedef struct {
-    size_t max_platforms; // Default 8, maximum 32.
-    size_t max_send_requests; // Shared synchronous/async admission, default 16, max 128.
-    size_t max_send_bytes;    // Retained send data, default 256 KiB, max 16 MiB.
-    size_t max_send_workers; // Bounded platform concurrency, default 4, max 16.
-    uint32_t send_stack_bytes; // Per async worker, default 16 KiB, min 8 KiB.
-    claw_im_gateway_inbound_handler_fn inbound_handler;
+    size_t max_platforms;      // 1..32.
+    size_t max_send_requests;  // Shared synchronous/async admission, 1..128.
+    size_t max_send_bytes;     // Retained send data, up to 16 MiB.
+    size_t max_send_workers;   // Bounded platform concurrency, 1..16; capped by max_platforms.
+    uint32_t send_stack_bytes; // Per async worker, 8..64 KiB.
+    claw_im_gateway_inbound_handler_fn inbound_handler; // Optional; NULL drops inbound events.
     void *inbound_user_ctx;
 } claw_im_gateway_config_t;
+
+#define CLAW_IM_GATEWAY_DEFAULT_CONFIG()                                                                               \
+    {                                                                                                                  \
+        .max_platforms = 8, .max_send_requests = 16, .max_send_bytes = 256 * 1024, .max_send_workers = 4,              \
+        .send_stack_bytes = 16 * 1024,                                                                                 \
+    }
 esp_err_t claw_im_gateway_create(const claw_im_gateway_config_t *config, claw_im_gateway_handle_t *out);
 // Terminal admission stop, then wait for borrowed callbacks. Timeout retains handle.
 esp_err_t claw_im_gateway_stop(claw_im_gateway_handle_t handle, uint32_t timeout_ms);

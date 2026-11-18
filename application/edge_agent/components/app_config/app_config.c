@@ -1,5 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // SPDX-License-Identifier: Apache-2.0
 #include "app_config_priv.h"
+#include "llm_settings.h"
+#include "web_search_settings.h"
 #include <stdatomic.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -17,7 +24,7 @@
 #define CONFIG_JOB_DELAY_MS 150
 #define CONFIG_DELETE_POLL_MS 10
 typedef enum { CONFIG_APPLIED, CONFIG_APPLYING, CONFIG_SAVED, CONFIG_RESTART, CONFIG_FAILED, CONFIG_UNAVAILABLE } config_state_t;
-typedef struct { uint32_t revision, active; config_state_t state; esp_err_t error; } provider_state_t;
+typedef struct { uint32_t revision, active; config_state_t state; esp_err_t error; app_config_apply_fn apply; void *apply_ctx; } provider_state_t;
 typedef struct { app_config_handle_t owner; cJSON *patch; uint32_t id; bool migration; } config_job_t;
 struct app_config_t {
     settings_store_handle_t store;
@@ -103,7 +110,7 @@ static esp_err_t load_value(app_config_handle_t handle, size_t index, void *out,
         }
         free(selection);
     } else if (!strcmp(schema->id, "llm")) {
-        app_llm_settings_t *llm = out;
+        llm_settings_t *llm = out;
         if (!strcmp(llm->llm_backend_type, "anthropic_compatible") &&
             (!llm->llm_auth_type[0] || !strcmp(llm->llm_auth_type, "none"))) strcpy(llm->llm_auth_type, "api-key");
     } else if (!strcmp(schema->id, "web_search")) {
@@ -160,23 +167,14 @@ esp_err_t app_config_read(app_config_handle_t handle, const char *component, voi
     unlock(handle);
     return err;
 }
-esp_err_t app_config_load_runtime(app_config_handle_t handle, app_claw_config_t *out)
+esp_err_t app_config_bind(app_config_handle_t handle, const char *component, app_config_apply_fn apply, void *ctx)
 {
-    if (!handle || !out) return ESP_ERR_INVALID_ARG;
-    memset(out, 0, sizeof(*out));
-#define READ(id, member) do { esp_err_t err = app_config_read(handle, id, &out->member, sizeof(out->member)); if (err != ESP_OK) return err; } while (0)
-    READ("llm", llm);
-    READ("im.telegram", telegram);
-    READ("im.qq", qq);
-    READ("im.feishu", feishu);
-    READ("im.wechat", wechat);
-    READ("web_search", search);
-    READ("http_policy", http);
-    READ("scheduler", scheduler);
-    READ("time_sync", time_sync);
-    READ("mcp_server", mcp_server);
-    READ("lua_modules", lua);
-#undef READ
+    int index = provider_index(component);
+    if (!handle || index < 0) return ESP_ERR_INVALID_ARG;
+    lock(handle);
+    handle->providers[index].apply = apply;
+    handle->providers[index].apply_ctx = ctx;
+    unlock(handle);
     return ESP_OK;
 }
 esp_err_t app_config_set_runtime_ready(app_config_handle_t handle, bool ready)
@@ -189,8 +187,7 @@ esp_err_t app_config_set_runtime_ready(app_config_handle_t handle, bool ready)
         const app_config_provider_t *provider = &app_config_providers[i];
         provider_state_t *state = &handle->providers[i];
         if (state->error != ESP_OK) continue;
-        bool registered = !provider->runtime || !handle->options.runtime_available ||
-                          handle->options.runtime_available(provider->schema->id, handle->options.ctx);
+        bool registered = !provider->runtime || state->apply;
         bool active = provider->available && (!(provider->runtime || provider->restart) || ready) && registered;
         state->state = !provider->available ? CONFIG_UNAVAILABLE : active ? CONFIG_APPLIED : ready && !registered ? CONFIG_SAVED : CONFIG_RESTART;
         if (active) state->active = state->revision;
@@ -425,16 +422,17 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
     lock(handle);
     bool runtime_ready = handle->runtime_ready;
     handle->providers[index].state = CONFIG_APPLYING;
+    app_config_apply_fn apply = handle->providers[index].apply;
+    void *apply_ctx = handle->providers[index].apply_ctx;
     unlock(handle);
-    bool registered = !provider->runtime || !handle->options.runtime_available ||
-                      handle->options.runtime_available(schema->id, handle->options.ctx);
+    bool registered = apply != NULL;
     bool hot = registered && !repairing && !job->migration && provider->available && !provider->restart &&
                (!provider->runtime || runtime_ready);
     if (hot) {
-        err = handle->options.apply(schema->id, next, previous, handle->options.ctx);
+        err = apply(next, previous, apply_ctx);
         if (err == ESP_ERR_NOT_SUPPORTED) { hot = false; registered = false; err = ESP_OK; }
         else if (err != ESP_OK) {
-            esp_err_t restored = handle->options.apply(schema->id, previous, next, handle->options.ctx);
+            esp_err_t restored = apply(previous, next, apply_ctx);
             if (restored != ESP_OK && handle->options.on_inconsistent) handle->options.on_inconsistent(schema->id, handle->options.ctx);
             goto cleanup;
         }
@@ -450,7 +448,7 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
     unlock(handle);
     if (err != ESP_OK) {
         if (hot) {
-            esp_err_t restored = handle->options.apply(schema->id, previous, next, handle->options.ctx);
+            esp_err_t restored = apply(previous, next, apply_ctx);
             if (restored != ESP_OK && handle->options.on_inconsistent) handle->options.on_inconsistent(schema->id, handle->options.ctx);
         }
         // Reinstall the old complete value even if commit failure made durability uncertain.
@@ -558,11 +556,6 @@ esp_err_t app_config_load_migration(app_config_handle_t handle, app_config_migra
     if (!handle || !out) return ESP_ERR_INVALID_ARG;
     memset(out, 0, sizeof(*out));
     esp_err_t err = app_config_get_format(handle, out->runtime_format, sizeof(out->runtime_format));
-    app_lua_settings_t *selection = calloc(1, sizeof(*selection));
-    if (!selection) return ESP_ERR_NO_MEM;
-    if (err == ESP_OK) err = app_config_read(handle, "lua_modules", selection, sizeof(*selection));
-    if (err == ESP_OK) strcpy(out->enabled_lua_modules, selection->enabled_lua_modules);
-    free(selection);
     if (err == ESP_OK) err = settings_store_has_key(handle->store, "en_cap_groups", &out->enabled_cap_groups_present);
     if (err == ESP_OK) err = settings_store_has_key(handle->store, "vis_cap_groups", &out->llm_visible_cap_groups_present);
     if (err == ESP_OK) err = settings_store_get_string(handle->store, "en_cap_groups", out->enabled_cap_groups, sizeof(out->enabled_cap_groups), "");
@@ -571,7 +564,7 @@ esp_err_t app_config_load_migration(app_config_handle_t handle, app_config_migra
 }
 esp_err_t app_config_create(const app_config_options_t *options, app_config_handle_t *out)
 {
-    if (!options || !options->apply || !out || app_config_provider_count > CONFIG_PROVIDER_LIMIT) return ESP_ERR_INVALID_ARG;
+    if (!options || !out || app_config_provider_count > CONFIG_PROVIDER_LIMIT) return ESP_ERR_INVALID_ARG;
     *out = NULL;
     app_config_handle_t handle = calloc(1, sizeof(*handle));
     if (!handle) return ESP_ERR_NO_MEM;

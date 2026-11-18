@@ -127,7 +127,7 @@
         ],
       },
       {
-        id: 'esp.app_shell.app_claw.lifecycle',
+        id: 'esp.main.lifecycle',
         x: 687,
         y: 0,
         width: 240,
@@ -350,7 +350,7 @@
       links: null,
     },
     {
-      id: 'esp.app_shell.app_claw.lifecycle',
+      id: 'esp.main.lifecycle',
       parent: null,
       level: 0,
       children: [],
@@ -362,7 +362,7 @@
         'step-07',
       ],
       title: '应用生命周期',
-      modelRef: 'esp.app_shell.app_claw.lifecycle',
+      modelRef: 'esp.main.lifecycle',
       shape: 'rectangle',
       color: 'secondary',
       style: {
@@ -559,7 +559,7 @@
     {
       id: 'step-03',
       parent: null,
-      source: 'esp.app_shell.app_claw.lifecycle',
+      source: 'esp.main.lifecycle',
       target: 'esp.lua_modules.router.service',
       label: 'stop：拒绝新事件并排空',
       relations: [
@@ -616,7 +616,7 @@
       id: 'step-04',
       parent: null,
       source: 'esp.lua_modules.router.service',
-      target: 'esp.app_shell.app_claw.lifecycle',
+      target: 'esp.main.lifecycle',
       label: '若超时，保留实例与依赖',
       relations: [],
       color: 'gray',
@@ -763,7 +763,7 @@
     {
       id: 'step-07',
       parent: null,
-      source: 'esp.app_shell.app_claw.lifecycle',
+      source: 'esp.main.lifecycle',
       target: 'esp.lua_modules.router.service',
       label: '动作 / 事务排空后，重试 stop',
       relations: [

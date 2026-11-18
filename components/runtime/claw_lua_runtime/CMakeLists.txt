@@ -7,6 +7,9 @@ idf_component_register(
         "src/claw_lua_hw.c"
         "src/claw_lua_runtime.c"
         "src/claw_lua_result.c"
+        "src/claw_lua_module_registry.c"
+        "src/claw_lua_console.c"
     INCLUDE_DIRS "include"
     REQUIRES espressif__lua claw_utils claw_hw_registry espressif__cjson pthread esp_timer esp_hw_support
+    PRIV_REQUIRES console
 )

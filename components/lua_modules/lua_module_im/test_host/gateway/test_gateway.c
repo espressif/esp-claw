@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Real gateway callbacks on independent POSIX tasks; no capability registry stub.
 #include "claw_im_gateway.h"
 #include <assert.h>
@@ -74,8 +79,10 @@ static esp_err_t inbound(const claw_im_gateway_inbound_event_t *event, void *ctx
 }
 static void create(backend_t *b, size_t capacity)
 {
-    const claw_im_gateway_config_t config = {.max_platforms = capacity, .inbound_handler = inbound,
-                                              .inbound_user_ctx = b};
+    claw_im_gateway_config_t config = CLAW_IM_GATEWAY_DEFAULT_CONFIG();
+    config.max_platforms = capacity;
+    config.inbound_handler = inbound;
+    config.inbound_user_ctx = b;
     assert(claw_im_gateway_create(&config, &b->gateway) == ESP_OK);
     atomic_init(&b->ready, true);
     atomic_init(&b->entered, false);
@@ -245,7 +252,9 @@ static void asynchronous(void)
 {
     for (unsigned stop = 0; stop < 2; ++stop) {
         backend_t b = {.mode = BLOCK_SEND};
-        const claw_im_gateway_config_t config = {.max_platforms = 1, .max_send_requests = 2};
+        claw_im_gateway_config_t config = CLAW_IM_GATEWAY_DEFAULT_CONFIG();
+        config.max_platforms = 1;
+        config.max_send_requests = 2;
         assert(claw_im_gateway_create(&config, &b.gateway) == ESP_OK);
         atomic_init(&b.ready, true);
         register_backend(&b, "one"); enable(&b, "one");
@@ -278,7 +287,9 @@ static void asynchronous(void)
         destroy(&b);
     }
     backend_t b = {0};
-    const claw_im_gateway_config_t config = {.max_platforms = 1, .max_send_bytes = 1};
+    claw_im_gateway_config_t config = CLAW_IM_GATEWAY_DEFAULT_CONFIG();
+    config.max_platforms = 1;
+    config.max_send_bytes = 1;
     assert(claw_im_gateway_create(&config, &b.gateway) == ESP_OK);
     atomic_init(&b.ready, true);
     register_backend(&b, "one"); enable(&b, "one");
@@ -318,7 +329,11 @@ static void platform_isolation(void)
 int main(void)
 {
     claw_im_gateway_handle_t handle = NULL;
-    assert(claw_im_gateway_create(&(claw_im_gateway_config_t){.max_platforms = 33}, &handle) == ESP_ERR_INVALID_ARG);
+    claw_im_gateway_config_t config = CLAW_IM_GATEWAY_DEFAULT_CONFIG();
+    config.max_platforms = 33;
+    assert(claw_im_gateway_create(&config, &handle) == ESP_ERR_INVALID_ARG);
+    config.max_platforms = 0;
+    assert(claw_im_gateway_create(&config, &handle) == ESP_ERR_INVALID_ARG);
     assert(claw_im_gateway_drain_platform(NULL, "one", 0) == ESP_ERR_INVALID_ARG);
     assert(claw_im_gateway_delete(NULL) == ESP_OK);
     basics(); leases(); nested(); control(); asynchronous(); platform_isolation();

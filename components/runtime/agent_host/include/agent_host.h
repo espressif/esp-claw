@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Application-owned session control and the sole consumer of its Rust streams.
 #pragma once
 #include "claw_agent.h"
@@ -26,15 +31,24 @@ typedef struct {
 // errors are terminal. Accepted output is never automatically replayed.
 // May use session APIs, but may not stop/delete this service from the callback.
 typedef esp_err_t (*agent_host_event_cb_t)(const agent_host_event_t *event, void *user_ctx);
+// Notification-only view, run before on_event in registration order. Return true
+// to claim the event: later observers and on_event skip it. Pinned OUTPUT_END
+// retries are not observed again. Keep bounded; must not call this service.
+typedef bool (*agent_host_observer_cb_t)(const agent_host_event_t *event, void *user_ctx);
+#define AGENT_HOST_MAX_OBSERVERS 4
 typedef struct {
-    agent_host_event_cb_t on_event;
+    agent_host_event_cb_t on_event; // Accepting sink; NULL drops unclaimed events.
     void *user_ctx;
     bool emit_output_deltas;   // Also observe fragments; OUTPUT_END still owns aggregation.
-    size_t max_sessions;       // Tracked ownership records, default 128, maximum 512.
-    size_t max_streams;        // Default 32, at most max_sessions.
-    size_t max_pending_inputs; // Per stream, default 32, maximum 128.
-    size_t max_output_bytes;   // Per stream, default 32 KiB, maximum 256 KiB.
+    size_t max_sessions;       // Tracked ownership records, 1..512.
+    size_t max_streams;        // 1..max_sessions.
+    size_t max_pending_inputs; // Per stream, 1..128.
+    size_t max_output_bytes;   // Per stream, 1..256 KiB.
 } agent_host_config_t;
+#define AGENT_HOST_DEFAULT_CONFIG()                                                                                    \
+    {                                                                                                                  \
+        .max_sessions = 128, .max_streams = 32, .max_pending_inputs = 32, .max_output_bytes = 32 * 1024,               \
+    }
 
 typedef enum {
     AGENT_HOST_TURN_NONE,
@@ -55,6 +69,9 @@ typedef struct {
 // Rust AgentSystem is borrowed, initialized/started/stopped/deinitialized by host.
 // Create may precede Rust init; no session calls until Rust start.
 esp_err_t agent_host_create(const agent_host_config_t *config, agent_host_handle_t *out);
+// Observer context is borrowed until removal; removal waits for an in-flight call.
+esp_err_t agent_host_add_observer(agent_host_handle_t handle, agent_host_observer_cb_t cb, void *user_ctx);
+esp_err_t agent_host_remove_observer(agent_host_handle_t handle, agent_host_observer_cb_t cb, void *user_ctx);
 // Stops accepting calls, closes and drains owned streams. Timeout retains handle.
 // Quiesce external callers first. Stop is terminal; delete after success.
 esp_err_t agent_host_stop(agent_host_handle_t handle, uint32_t timeout_ms);

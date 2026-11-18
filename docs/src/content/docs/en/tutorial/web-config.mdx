@@ -7,7 +7,6 @@ import { Aside, Steps, Badge } from '@astrojs/starlight/components';
 import { Code, LinkCard } from 'starlight-theme-nova/components';
 import LinkToSource from '@/components/LinkToSource.astro';
 export const LiveBadge = () => <Badge text="Applies at runtime" variant="success" />;
-export const RestartBadge = () => <Badge text="Requires Restart" variant="tip" />;
 export const ApiBaseUrlHighlight = ['https://api.openai.com/v1', 'https://api.anthropic.com/v1', 'https://api.deepseek.com'];
 export const ApiBaseUrlExample = `https://api.openai.com/v1/chat/completions
 https://api.anthropic.com/v1/messages
@@ -69,7 +68,7 @@ Images can be uploaded and sent with messages; history retains file links in mes
   Check device connectivity, Agent configuration, and the corresponding IM channel. If channel delivery fails, saved answers remain available in Web history.
 </Aside>
 
-Settings are saved per component and the page waits for the actual application result; failures remain visible. With the application running, only Lua module selection requires restart; inactive modules or an unavailable runtime are reported separately. Wi-Fi changes may disconnect the page briefly; reconnect to confirm the result.
+Settings are saved per component and the page waits for the actual application result; failures remain visible. When the corresponding Lua module is not compiled in or the runtime is unavailable, the page reports the setting as inactive. Wi-Fi changes may disconnect the page briefly; reconnect to confirm the result.
 
 ## System Settings
 
@@ -183,15 +182,11 @@ After chatting with ESP-Claw, click “Refresh” or “Refresh All” to refres
 
 ## Service Settings <LiveBadge />
 
-The Services page separately controls the scheduler, time synchronization and MCP server; save; the corresponding channel updates automatically to apply. Channel switches are on the IM page and Lua module switches are on the Lua Modules page.
+The Services page separately controls the scheduler, time synchronization and MCP server; save; the corresponding channel updates automatically to apply. Channel switches are on the IM page; Lua modules are chosen by build-time Kconfig and have no Web switches.
 Firmware business entry points are fixed to `lua_exec`, `lua_run`, `lua_jobs` and `lua_stop`. Skills provide instructions and scripts without dynamically adding business tools.
 
 Legacy settings remain in NVS and application startup pauses until explicit migration. The settings page stays available; format changes do not erase credentials, sessions or user files.
 When the migration notice appears, migrate settings and DATA files before starting the application.
-
-## Lua Modules Management <RestartBadge />
-
-Lua Modules Management controls whether Lua modules **translated from IDF low-level modules** are enabled. These are different from Lua modules provided by Skills.
 
 <LinkCard href="@lang/reference-lua/lua-modules" title="Lua Modules Reference" description="Learn details about Lua modules" />
 

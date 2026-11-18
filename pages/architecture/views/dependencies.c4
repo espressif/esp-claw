@@ -4,11 +4,10 @@
 views {
   view component_dependencies {
     title '参考 · 组件组合与依赖'
-    description '嵌套框表示源码组合；虚线箭头从依赖方指向被依赖方，依据 CMake / 组件清单。展示主要组件及选定直接依赖；省略 SDK、公共工具及各 Lua 模块共有的 claw_lua_runtime 依赖。回调注入不构成反向构建依赖；可选 UI 按配置引入。'
+    description '嵌套框表示源码组合；虚线箭头从依赖方指向被依赖方，依据 CMake / 组件清单。展示主要组件及选定直接依赖；省略 SDK、公共工具及各 Lua 模块共有的 claw_lua_runtime 依赖。HTTP / 配置通过注入的租约与回调访问运行时，不构成反向构建依赖；可选 UI 按配置引入。'
     order 82
 
-    include esp.app_shell with { title '应用装配 · app_shell/'; description ''; technology '' }
-    include esp.app_shell.app_claw with { title 'app_claw'; description '装配、模块注册与桥接'; technology ''; navigateTo lifecycle }
+    include esp.main with { title 'main'; description '组合根：装配、模块注册与桥接'; technology ''; navigateTo lifecycle }
     include esp.http with { title 'http_server'; description '配置 / Web IM'; technology ''; navigateTo web_im }
     include esp.config with { title 'app_config'; description '配置协调'; technology ''; navigateTo storage }
 

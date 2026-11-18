@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 import argparse
 import copy
 import json
@@ -33,7 +35,7 @@ class MigrationTests(unittest.TestCase):
                     'llm_api_key':'must-not-be-exported'}
         self.config.write_bytes(common.encoded(self.old))
         self.options = argparse.Namespace(data=self.data,config=self.config,output=self.root/'bundle',
-            compiled_groups=None, compiled_modules=None,old_device_root='/old-data',device_data_root='/sdcard',
+            compiled_groups=None,old_device_root='/old-data',device_data_root='/sdcard',
             scheduler='true',time_sync='true',mcp_server='false')
         self.write('router_rules/router_rules.json', common.encoded([{'id':'session','match':{'source_cap':'im'},'actions':[
             {'type':'call_cap','cap':'agent','input':{'method':'session.command','args':{'text':'{{event.text}}'}}},
@@ -64,7 +66,7 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(config['enabled_channels'],'telegram')
         self.assertNotIn('llm_api_key',config)
         self.assertNotIn('llm_api_key',common.document(bundle/'selection.source.json'))
-        self.assertNotIn('capability',config['enabled_lua_modules'])
+        self.assertNotIn('enabled_lua_modules',config)
         rule=common.document(bundle/'data/router_rules/router_rules.json')[0]
         self.assertEqual(len(rule['actions']),1)
         self.assertEqual(rule['actions'][0]['input']['path'],'/system/router_scripts/im_session_command.lua')

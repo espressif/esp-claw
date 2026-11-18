@@ -983,3 +983,5 @@ esp_err_t lua_module_mqtt_register(claw_lua_runtime_handle_t runtime)
     esp_err_t err = claw_lua_runtime_register_module(runtime, "mqtt", luaopen_mqtt, NULL, NULL);
     return err == ESP_OK ? claw_lua_runtime_register_cleanup(runtime, lua_mqtt_exit_cleanup) : err;
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_mqtt_desc, "mqtt", lua_module_mqtt_register);

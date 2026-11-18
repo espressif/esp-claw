@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Prepare, install or restore an offline Lua-modules DATA migration."""
 import argparse
 import hashlib
@@ -26,10 +28,10 @@ def prepare(options):
     report = {'format':2, 'ready':False, 'manual':[], 'changes':[], 'interrupted_calls':[],
               'notes':['All migrated schedules are disabled. Old cap_sched NVS checkpoints are retained in NVS, not reused. Review counters before explicitly enabling schedules.',
                        'Inflight Agent calls remain unknown-completion reminders and are never replayed by migration or native recovery.',
-                       'Review module selection and Lua script behavior; syntax checking does not prove runtime compatibility.']}
+                       'Review Lua script behavior; syntax checking does not prove runtime compatibility.']}
     changes = {}
-    known_sources = document(Path(__file__).with_name("known_sources.json"))
-    report["known_source_upgrades"] = []
+    known_sources = document(Path(__file__).with_name('known_sources.json'))
+    report['known_source_upgrades'] = []
     config = None
     try:
         config = convert.configuration(document(options.config),options)
@@ -202,7 +204,6 @@ def main():
     p.add_argument('--config',type=Path,required=True)
     p.add_argument('--output',type=Path,required=True)
     p.add_argument('--compiled-groups')
-    p.add_argument('--compiled-modules')
     p.add_argument('--old-device-root',required=True)
     p.add_argument('--device-data-root',required=True)
     for name in ('scheduler','time-sync','mcp-server'):

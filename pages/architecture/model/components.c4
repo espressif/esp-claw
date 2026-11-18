@@ -24,12 +24,16 @@ model {
       description '源码职责域；分组本身不是运行实例'
       metadata { source 'components/runtime/' }
       claw_lua_runtime = lua_runtime 'claw_lua_runtime' {
-        description '有界 VM、可信上下文与取消；预检编译、任务诊断、调用堆栈及结构化结果引用'
-        metadata { source 'components/runtime/claw_lua_runtime/' }
+        description '有界 VM、可信上下文与取消；预检编译、任务诊断、调用堆栈及结构化结果引用；启动期 Lua 模块描述符注册表（添加描述符与上下文 → 一次性安装全部已编译模块）'
+        metadata { source 'components/runtime/claw_lua_runtime/; components/runtime/claw_lua_runtime/src/claw_lua_module_registry.c' }
       }
       agent_host = native_service 'agent_host' {
         description '拥有 Session 流与回复关联；同时交付 OUTPUT_DELTA 与 OUTPUT_END 聚合文本，一个 turn 可多次输出。每个 Session 至多一个待接纳回执，由现有 worker 轮询；回调后重查回执，控制及完成回调在锁外执行，关闭前保留在途回执。'
         metadata { source 'components/runtime/agent_host/src/agent_host.c; components/runtime/agent_host/include/agent_host.h' }
+      }
+      agent_host_console = adapter 'agent_host console' {
+        description 'CLI 首位 observer 与私有 mailbox；ask / ask_once / session / respond / skill 命令以句柄为上下文'
+        metadata { source 'components/runtime/agent_host/src/agent_host_console.c; components/runtime/agent_host/src/agent_host_mailbox.c' }
       }
       app_registry = native_service 'app_registry' {
         description 'SYSTEM / DATA App 包扫描与 DATA 发布删除；独立于 Skill registry'
@@ -90,37 +94,9 @@ model {
         description 'Launcher、主屏与任务面板；Mosaico 首页根据 Session 活动快照播放龙虾动画'
         metadata { source 'components/ui/system_ui/' }
       }
-    }
-
-    app_shell = group 'app_shell/' {
-      metadata { source 'components/app_shell/' }
-      app_claw = component 'app_claw' {
-        description '装配、生命周期、模块注册与跨模块桥接；子节点是同一组件内的职责，不是独立服务'
-        metadata { source 'components/app_shell/app_claw/' }
-        lifecycle = adapter 'Assembly + lifecycle' {
-          description '创建或接管长期服务，注入借用句柄；模块可见性不决定服务生命周期'
-          metadata { source 'components/app_shell/app_claw/app_claw.c; components/app_shell/app_claw/app_lua_modules.c' }
-        }
-        im_bridge = adapter 'IM event bridge' {
-          description '接收入站回调、准备聊天 Session，并通过注入回调发布 Router 事件'
-          metadata { source 'components/app_shell/app_claw/app_claw.c; components/app_shell/app_claw/app_im_session.c' }
-        }
-        agent_bridge = adapter 'Agent event bridge' {
-          description '把借用的 Agent 事件转换为 claw_event_t 与 payload JSON；维护 IM 待响应状态，发布 Router 事件。非 OUTPUT_END 事件直接通知 Catalog。'
-          metadata { source 'components/app_shell/app_claw/app_agent_service.c' }
-        }
-        automation_bridge = adapter 'Automation bridge' {
-          description '连接调度发布、时间同步及可信结果回调；独立结果线程保存 Agent Catalog 并回填 Scheduler 动作结果，不阻塞协调循环。'
-          metadata { source 'components/app_shell/app_claw/app_claw.c; components/app_shell/app_claw/app_event_result.c' }
-        }
-        ui_bridge = adapter 'Launcher / tasks bridge' {
-          description 'Launcher 选择转为 Lua job；应用回调连接任务面板和 Mosaico 首页的 Agent 活动查询'
-          metadata { source 'components/app_shell/app_claw/app_claw.c' }
-        }
-        cli = adapter 'CLI' {
-          description '原生诊断、Lua 执行与共享 Skill registry 入口'
-          metadata { source 'components/app_shell/app_claw/app_claw_cli.c; components/app_shell/app_claw/cmd_lua.c' }
-        }
+      claw_console = component 'claw_console' {
+        description '单实例 REPL 引擎：启动、停止与命令注册钩子；不拥有任何业务命令'
+        metadata { source 'components/ui/claw_console/' }
       }
     }
 
@@ -151,6 +127,10 @@ model {
         metadata { source 'components/lua_modules/lua_module_im/' }
         api = lua_api 'im API' {
           metadata { source 'components/lua_modules/lua_module_im/src/lua_module_im.c' }
+        }
+        host = native_service 'IM host' {
+          description '拥有 Catalog、Session、Gateway 与 web / local / WeChat QR 后端；按组件设置启停平台。入站消息准备聊天 Session，经注入 publish 回调发布 Router 事件。'
+          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_host.c' }
         }
         gateway = native_service 'IM Gateway' {
           description '按 channel + chat_id 发送；默认四个异步 worker，平台内保序、跨平台推进，和同步调用共享默认 16 请求 / 256 KiB 额度。SDK 返回且完成回调结束后释放请求，再归还额度和后端 lease。'
@@ -186,8 +166,8 @@ model {
           metadata { source 'components/lua_modules/lua_module_scheduler/src/lua_module_scheduler.c' }
         }
         service = native_service 'Scheduler' {
-          description '可选长期服务；定义使用 DATA，运行检查点使用 NVS'
-          metadata { source 'components/lua_modules/lua_module_scheduler/src/claw_scheduler.c' }
+          description '可选长期服务；service 对象按设置启停并发布借用引用。定义默认使用 DATA，运行检查点使用 NVS'
+          metadata { source 'components/lua_modules/lua_module_scheduler/src/claw_scheduler.c; components/lua_modules/lua_module_scheduler/src/claw_scheduler_service.c' }
         }
       }
       system = lua_module 'lua_module_system' {
@@ -196,8 +176,8 @@ model {
           metadata { source 'components/lua_modules/lua_module_system/src/lua_module_system.c' }
         }
         time_sync = native_service 'Time sync' {
-          description '可选 SNTP 服务；同步成功通过应用回调校准调度时钟'
-          metadata { source 'components/lua_modules/lua_module_system/src/claw_time_sync.c' }
+          description '可选 SNTP 服务；service 对象按设置启停，同步成功通过应用回调校准调度时钟'
+          metadata { source 'components/lua_modules/lua_module_system/src/claw_time_sync.c; components/lua_modules/lua_module_system/src/claw_time_sync_service.c' }
         }
       }
       mcp = lua_module 'lua_module_mcp' {
@@ -210,8 +190,8 @@ model {
           metadata { source 'components/lua_modules/lua_module_mcp_server/src/lua_module_mcp_server.c' }
         }
         service = native_service 'MCP server' {
-          description '可选 HTTP/MCP 服务；按调用身份提交有界 Lua jobs'
-          metadata { source 'components/lua_modules/lua_module_mcp_server/src/claw_mcp_server.c' }
+          description '可选 HTTP/MCP 服务；service 对象按设置延迟创建与启停，按调用身份提交有界 Lua jobs'
+          metadata { source 'components/lua_modules/lua_module_mcp_server/src/claw_mcp_server.c; components/lua_modules/lua_module_mcp_server/src/claw_mcp_service.c' }
         }
       }
       development = lua_module 'lua_module_runtime' {

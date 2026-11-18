@@ -24,3 +24,5 @@ esp_err_t lua_module_ir_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "ir", luaopen_ir, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_ir_desc, "ir", lua_module_ir_register);

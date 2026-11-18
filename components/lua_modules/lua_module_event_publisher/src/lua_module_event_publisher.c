@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "lua_module_event_publisher.h"
 #include "claw_event_json.h"
 #include "claw_json.h"
@@ -73,3 +78,9 @@ esp_err_t lua_module_event_publisher_register(claw_lua_runtime_handle_t runtime,
 {
     return claw_lua_runtime_register_module(runtime, "event_publisher", luaopen_event_publisher, router, NULL);
 }
+static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
+{
+    return lua_module_event_publisher_register(runtime, ctx);
+}
+const claw_lua_module_desc_t lua_module_event_publisher_desc = {
+    .id = "event_publisher", .install = install};

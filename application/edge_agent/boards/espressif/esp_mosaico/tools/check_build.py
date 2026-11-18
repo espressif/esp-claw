@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Offline acceptance of board isolation, retained layout and update scope."""
 import argparse
 import json
@@ -34,7 +36,7 @@ def check(build, mosaico):
     assert config['ESP_IRIS_NVS_PARTITION_NAME'] == 'sysmeta'
     assert config['ESP_IRIS_RECOVERY_ABI'] == 2
     assert not config.get('ESP_IRIS_OTA')
-    assert not config.get('APP_CLAW_LUA_MODULE_CAMERA')
+    assert not config.get('APP_LUA_MODULE_CAMERA')
     assert config['I2S_ISR_IRAM_SAFE'], 'I2S ISR state must stay in internal RAM'
     assert config['ESP_WIFI_STATIC_RX_BUFFER_NUM'] >= 16
     assert config['ESP_WIFI_DYNAMIC_RX_BUFFER_NUM'] >= config['ESP_WIFI_STATIC_RX_BUFFER_NUM']

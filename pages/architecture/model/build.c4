@@ -31,7 +31,7 @@ model {
     }
     settings_schema = directory 'Component settings schemas' {
       description '组件字段、默认值、容量和校验元数据；配置目录关联页面分组'
-      metadata { source 'components/foundation/settings/include/settings_schema.h; application/edge_agent/components/app_config/app_config_catalog.c; components/network/wifi_manager/include/wifi_settings.def; components/app_shell/app_claw/include/app_llm_settings.def' }
+      metadata { source 'components/foundation/settings/include/settings_schema.h; application/edge_agent/components/app_config/app_config_catalog.c; components/network/wifi_manager/include/wifi_settings.def; components/runtime/agent_host/include/llm_settings.def' }
     }
     config_types = build_tool 'Settings type generator' {
       description '从组件 schema 与配置目录生成前端字段类型和分组，检查生成内容是否过期'

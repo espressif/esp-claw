@@ -988,3 +988,5 @@ esp_err_t lua_module_image_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, LUA_MODULE_IMAGE_NAME, luaopen_image, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_image_desc, "image", lua_module_image_register);

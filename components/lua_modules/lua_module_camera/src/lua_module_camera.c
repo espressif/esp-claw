@@ -682,3 +682,5 @@ esp_err_t lua_module_camera_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, LUA_MODULE_CAMERA_NAME, luaopen_camera, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_camera_desc, "camera", lua_module_camera_register);

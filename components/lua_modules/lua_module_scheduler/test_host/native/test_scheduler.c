@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include <assert.h>
 #include <errno.h>
 #include <pthread.h>
@@ -89,7 +94,8 @@ int main(int argc,char **argv)
     assert(asprintf(&data,"%s/data",argv[1])>0);
     assert(asprintf(&results,"%s/results",data)>0);
     assert(!mkdir(system,0700));assert(!mkdir(data,0700));
-    claw_scheduler_config_t config={.schedules_path=path,.tick_ms=10,.max_items=32,.publish_event=publish,.publish_ctx=&publications,.persist_after_fire=true};
+    claw_scheduler_config_t config=CLAW_SCHEDULER_DEFAULT_CONFIG();
+    config.schedules_path=path;config.tick_ms=10;config.publish_event=publish;config.publish_ctx=&publications;config.persist_after_fire=true;
     assert(claw_scheduler_create(&config,&active_service)==ESP_OK);
     claw_scheduler_item_t *item=calloc(1,sizeof(*item));assert(item);
     assert(claw_scheduler_parse_item_json_string("{\"id\":\"fast\",\"kind\":\"interval\",\"interval_ms\":1,\"start_at_ms\":\"1\"}",item)==ESP_OK);

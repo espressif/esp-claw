@@ -436,3 +436,5 @@ esp_err_t lua_driver_adc_register(claw_lua_runtime_handle_t runtime)
     }
     return claw_lua_runtime_register_module(runtime, "adc", luaopen_adc, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_driver_adc_desc, "adc", lua_driver_adc_register);

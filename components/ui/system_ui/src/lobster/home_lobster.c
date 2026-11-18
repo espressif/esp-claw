@@ -31,7 +31,7 @@ struct system_ui_home_lobster_t {
     lv_obj_t *caption;
     lv_timer_t *timer;
     lobster_playback_t playback;
-#if CONFIG_APP_CLAW_AGENT_EVENT_LOG
+#if CONFIG_APP_AGENT_EVENT_LOG
     lv_display_t *display;
     int64_t sample_start_us;
     uint32_t presented_frames;
@@ -51,7 +51,7 @@ static const char *const captions[] = {
     [LOBSTER_CAPTION_INTERRUPTED] = "Agent interrupted",
 };
 
-#if CONFIG_APP_CLAW_AGENT_EVENT_LOG
+#if CONFIG_APP_AGENT_EVENT_LOG
 static const char *const poses[] = {"IDLE", "HELLO", "WORK", "HAPPY"};
 
 static void frame_presented(lv_event_t *event)
@@ -83,7 +83,7 @@ void system_ui_home_lobster_hide_locked(void)
     if (!view)
         return;
     view->playback.visible = false;
-#if CONFIG_APP_CLAW_AGENT_EVENT_LOG
+#if CONFIG_APP_AGENT_EVENT_LOG
     view->frame_pending = false;
     view->sample_start_us = 0;
     view->presented_frames = 0;
@@ -114,14 +114,14 @@ static void render_frame(lv_timer_t *timer)
     if (err == ESP_OK) {
         bool entering = !view->playback.visible;
         lobster_caption_t previous_caption = view->playback.caption;
-#if CONFIG_APP_CLAW_AGENT_EVENT_LOG
+#if CONFIG_APP_AGENT_EVENT_LOG
         lobster_pose_t previous_pose = view->playback.pose;
         int64_t previous_start = view->playback.started_at_us;
 #endif
         lobster_playback_update(&view->playback, &activity, now_us, esp_random);
         if (entering || previous_caption != view->playback.caption)
             lv_label_set_text_static(view->caption, captions[view->playback.caption]);
-#if CONFIG_APP_CLAW_AGENT_EVENT_LOG
+#if CONFIG_APP_AGENT_EVENT_LOG
         if (entering || previous_pose != view->playback.pose || previous_start != view->playback.started_at_us)
             ESP_LOGI(SYSTEM_UI_TAG, "Home lobster %s (%s)", poses[view->playback.pose], captions[view->playback.caption]);
 #endif
@@ -131,7 +131,7 @@ static void render_frame(lv_timer_t *timer)
 
     float seconds = (float)(now_us - view->playback.started_at_us) / 1000000.0f;
     if (lobster_scene_render(view->scene, view->pixels, LOBSTER_SURFACE_PIXELS, view->playback.pose, seconds)) {
-#if CONFIG_APP_CLAW_AGENT_EVENT_LOG
+#if CONFIG_APP_AGENT_EVENT_LOG
         view->frame_pending = !view->sample_reported;
 #endif
         lv_obj_invalidate(view->image);
@@ -146,7 +146,7 @@ void system_ui_home_lobster_delete_locked(void)
     s_ui.home_lobster = NULL;
     if (view->timer)
         lv_timer_delete(view->timer);
-#if CONFIG_APP_CLAW_AGENT_EVENT_LOG
+#if CONFIG_APP_AGENT_EVENT_LOG
     if (view->display)
         lv_display_remove_event_cb_with_user_data(view->display, frame_presented, view);
 #endif
@@ -209,7 +209,7 @@ esp_err_t system_ui_home_lobster_create_locked(void)
     view->timer = lv_timer_create(render_frame, HOME_LOBSTER_FRAME_MS, view);
     if (!view->timer)
         goto no_memory;
-#if CONFIG_APP_CLAW_AGENT_EVENT_LOG
+#if CONFIG_APP_AGENT_EVENT_LOG
     view->display = lv_obj_get_display(s_ui.home_screen);
     lv_display_add_event_cb(view->display, frame_presented, LV_EVENT_REFR_READY, view);
 #endif

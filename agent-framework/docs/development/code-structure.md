@@ -123,7 +123,7 @@ Framework 之外的重要路径：
 
 | 路径 | 责任 |
 | --- | --- |
-| `components/app_shell/app_claw/` | 固件 lifecycle、config、原生服务与 Lua 模块装配 |
+| `application/edge_agent/main/` | 组合根：固件 lifecycle、config 绑定、原生服务与 Lua 模块装配 |
 | `components/runtime/agent_host/` | Session 控制、唯一事件流消费者；应用负责 Event Router bridge |
 | `components/runtime/claw_lua_runtime/` | Lua VM、任务、预算、取消与结果存储 |
 | `components/lua_modules/lua_module_router/` | 固件事件规则 |

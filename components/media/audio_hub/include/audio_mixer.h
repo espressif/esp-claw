@@ -35,6 +35,12 @@ typedef struct {
     int      output_volume;     /* codec DAC volume [0, 100] */
 } audio_mixer_config_t;
 
+#define AUDIO_MIXER_DEFAULT_CONFIG()                                                                                   \
+    {                                                                                                                  \
+        .sample_rate = 16000, .channels = 1, .bits = 16, .frame_ms = 20, .system_full_gain = 1.0f,                    \
+        .app_full_gain = 1.0f, .app_ducked_gain = 0.3f, .duck_release_ms = 300, .output_volume = 80,                  \
+    }
+
 esp_err_t audio_mixer_start(const audio_mixer_config_t *config, audio_mixer_handle_t *out_mixer);
 esp_err_t audio_mixer_stop (audio_mixer_handle_t mixer);
 

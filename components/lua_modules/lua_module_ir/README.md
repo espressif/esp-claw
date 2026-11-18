@@ -1,6 +1,6 @@
 # Lua IR
 
-The `ir` module sends and receives infrared remote-control signals through the RMT peripheral, and converts between protocol fields (a NEC address and command, an air-conditioner state, ...) and raw IR waveforms. The firmware registers it when `CONFIG_APP_CLAW_LUA_MODULE_IR` is enabled.
+The `ir` module sends and receives infrared remote-control signals through the RMT peripheral, and converts between protocol fields (a NEC address and command, an air-conditioner state, ...) and raw IR waveforms. The firmware registers it when `CONFIG_APP_LUA_MODULE_IR` is enabled.
 
 ```lua
 local ir = require("ir")
@@ -372,7 +372,7 @@ assert(ok, err)
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `CONFIG_APP_CLAW_LUA_MODULE_IR` | `n` | Build and register the module |
+| `CONFIG_APP_LUA_MODULE_IR` | `n` | Build and register the module |
 | `CONFIG_LUA_MODULE_IR_DEFAULT_CARRIER_HZ` | 38000 (30000–56000) | Default `carrier_hz` |
 | `CONFIG_LUA_MODULE_IR_DEFAULT_TX_RESOLUTION_HZ` | 1000000 | Default `tx_resolution_hz` |
 | `CONFIG_LUA_MODULE_IR_DEFAULT_RX_RESOLUTION_HZ` | 500000 | Default `rx_resolution_hz` |

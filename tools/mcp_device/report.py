@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Combine firmware section sizes and reproducible device measurements as JSON."""
 from __future__ import annotations
 import argparse
@@ -43,7 +45,7 @@ def static_sizes(folder: Path):
     selected = {}
     if config_path.exists():
         for line in config_path.read_text().splitlines():
-            if re.match(r'^CONFIG_(IDF_TARGET=|ESP_BOARD_NAME=|FREERTOS_NUMBER_OF_CORES=|CLAW_LUA_|APP_CLAW_(?:MCP|LUA_MODULE_MCP))', line) and '=' in line:
+            if re.match(r'^CONFIG_(IDF_TARGET=|ESP_BOARD_NAME=|FREERTOS_NUMBER_OF_CORES=|CLAW_LUA_|APP_(?:MCP|LUA_MODULE_MCP))', line) and '=' in line:
                 key, value = line.split('=', 1)
                 selected[key] = value
     return dict(application_bin_bytes=(folder / 'edge_agent.bin').stat().st_size,

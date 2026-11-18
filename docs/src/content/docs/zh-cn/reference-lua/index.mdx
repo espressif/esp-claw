@@ -5,7 +5,7 @@ description: 业务流程、Agent 会话和硬件共用的脚本接口。
 
 import LinkToSource from '@/components/LinkToSource.astro';
 
-源码：<LinkToSource relativePath="components/app_shell/app_claw/app_lua_modules.c" />
+源码：<LinkToSource relativePath="application/edge_agent/main/app_lua_modules.c" />
 
 固件向 Agent 暴露 `lua_exec`、`lua_run`、`lua_jobs` 和 `lua_stop`。脚本通过 `require("module")` 调用具体 API。Rust 框架保留自己的 Skill、对话和子 Agent 工具。
 

@@ -22,7 +22,6 @@
 #define CATALOG_MAX_ACTIVITY_ORDER UINT64_C(9007199254740991)
 #define HISTORY_MAX_BYTES (1024 * 1024)
 
-/* Initialized by app_claw before any ingress or HTTP callbacks run. */
 static const claw_execution_context_t s_agent_context = {.source = CLAW_EXECUTION_SERVICE, .principal = "im-catalog"};
 
 struct claw_im_catalog_t {

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Concurrent native sends validate callback lifetime, stop budgets and no metadata truncation.
 #include "claw_im_local.h"
 #include <assert.h>
@@ -39,7 +44,7 @@ static esp_err_t outbound(const claw_im_gateway_message_t *message, void *ctx)
 }
 static void create(fixture_t *f)
 {
-    assert(claw_im_gateway_create(&(claw_im_gateway_config_t){0}, &f->gateway) == ESP_OK);
+    assert(claw_im_gateway_create(&(claw_im_gateway_config_t)CLAW_IM_GATEWAY_DEFAULT_CONFIG(), &f->gateway) == ESP_OK);
     assert(claw_im_local_create(&(claw_im_local_config_t){.gateway = f->gateway}, &f->local) == ESP_OK);
 }
 static void destroy(fixture_t *f)
@@ -112,7 +117,9 @@ int main(void)
     assert(!duplicate && claw_im_gateway_channel_is_available(first.gateway, "web"));
     // A partial registration caused by capacity exhaustion is rolled back completely.
     claw_im_gateway_handle_t small;
-    assert(claw_im_gateway_create(&(claw_im_gateway_config_t){.max_platforms = 1}, &small) == ESP_OK);
+    claw_im_gateway_config_t small_config = CLAW_IM_GATEWAY_DEFAULT_CONFIG();
+    small_config.max_platforms = 1;
+    assert(claw_im_gateway_create(&small_config, &small) == ESP_OK);
     assert(claw_im_local_create(&(claw_im_local_config_t){.gateway = small}, &duplicate) == ESP_ERR_NO_MEM && !duplicate);
     assert(claw_im_gateway_stop(small, 0) == ESP_OK);
     assert(claw_im_gateway_delete(small) == ESP_OK);

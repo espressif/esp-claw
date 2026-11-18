@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "http_server_webim_stream.c"
 #include <stdio.h>
 
@@ -6,7 +11,7 @@ static bool mutex = true, queue_available = true;
 static void (*queued)(void *);
 static void *queued_ctx;
 static size_t queued_count;
-static agent_host_event_cb_t callback;
+static agent_host_observer_cb_t callback;
 static void *callback_ctx;
 static cJSON *sent;
 struct host_timer_t { esp_timer_create_args_t config; };
@@ -19,7 +24,8 @@ esp_err_t esp_timer_create(const esp_timer_create_args_t *config, esp_timer_hand
 esp_err_t esp_timer_start_periodic(esp_timer_handle_t timer, uint64_t delay) { assert(timer && delay == STREAM_FLUSH_US); return ESP_OK; }
 esp_err_t esp_timer_stop(esp_timer_handle_t timer) { assert(timer); return ESP_OK; }
 esp_err_t esp_timer_delete(esp_timer_handle_t timer) { free(timer); return ESP_OK; }
-esp_err_t app_agent_service_set_stream_callback(agent_host_event_cb_t cb, void *ctx) { callback = cb; callback_ctx = ctx; return ESP_OK; }
+esp_err_t agent_host_add_observer(agent_host_handle_t agent, agent_host_observer_cb_t cb, void *ctx) { assert(agent); callback = cb; callback_ctx = ctx; return ESP_OK; }
+esp_err_t agent_host_remove_observer(agent_host_handle_t agent, agent_host_observer_cb_t cb, void *ctx) { assert(agent && cb == callback && ctx == callback_ctx); callback = NULL; return ESP_OK; }
 esp_err_t httpd_queue_work(httpd_handle_t server, void (*cb)(void *), void *arg) { assert(server); if (!queue_available) return ESP_FAIL; assert(!queued); queued = cb; queued_ctx = arg; queued_count++; return ESP_OK; }
 int httpd_ws_get_fd_info(httpd_handle_t server, int fd) { assert(server && fd > 0); return HTTPD_WS_CLIENT_WEBSOCKET; }
 esp_err_t httpd_ws_send_frame_async(httpd_handle_t server, int fd, httpd_ws_frame_t *frame) { assert(server && frame->type == HTTPD_WS_TYPE_TEXT); cJSON *json = cJSON_ParseWithLength((char *)frame->payload, frame->len); assert(json); cJSON_AddNumberToObject(json, "fd", fd); cJSON_AddItemToArray(sent, json); return ESP_OK; }
@@ -35,7 +41,7 @@ static void emit(int kind, const char *text) {
         if (kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL) { event.data.tool_result.ok = true; event.data.tool_result.summary = "result preview"; }
     }
     const agent_host_event_t view = {.kind = AGENT_HOST_STREAM, .session_id = 7, .turn_id = 2, .event = &event};
-    assert(callback(&view, callback_ctx) == ESP_OK);
+    assert(!callback(&view, callback_ctx));
 }
 static const char *field(cJSON *item, const char *key) { const char *text = cJSON_GetStringValue(cJSON_GetObjectItem(item, key)); assert(text); return text; }
 int main(void) {
@@ -45,7 +51,7 @@ int main(void) {
     context.webim_clients[0].fd = 1; context.webim_clients[0].generation = 1; context.webim_clients[0].session_id = 7; strcpy(context.webim_clients[0].session, "a");
     context.webim_clients[1].fd = 2; context.webim_clients[1].generation = 2; context.webim_clients[1].session_id = 8; strcpy(context.webim_clients[1].session, "b");
     assert(http_server_webim_stream_start() == ESP_OK);
-    assert(http_server_webim_stream_bind() == ESP_OK);
+    assert(http_server_webim_stream_bind((agent_host_handle_t)1) == ESP_OK);
     clear_sent();
     char text[1801], joined[1801] = {0};
     for (size_t i = 0; i < 600; i++) memcpy(text + i * 3, "中", 3);

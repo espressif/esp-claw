@@ -213,7 +213,7 @@ It does not contact Feishu or claim device-level validation.
 ## Feishu backend
 
 `claw_im_feishu_create` owns the HTTP service, a stopped Gateway registration,
-immutable attachment settings and two workers. `APP_CLAW_IM_FEISHU` enables the
+immutable attachment settings and two workers. `CLAW_IM_FEISHU` enables the
 native provider. Credentials can change only after a successful stop; changing
 credentials creates a fresh HTTP token cache and clears this instance's recent
 message cache. Gateway and host callback lifetimes must outlive the provider.
@@ -431,7 +431,7 @@ independent instances. It does not contact the WeChat service.
 
 `claw_im_wechat` owns a Gateway registration, immutable API client, separate poll
 and inbound workers, an eight-message queue, deduplication and chat context.
-`APP_CLAW_IM_WECHAT` enables it directly; no IM capability component remains.
+`CLAW_IM_WECHAT` enables it directly; no IM capability component remains.
 Create registers a stopped backend. Start requires credentials; a partial start
 must be drained before retry. Stop disables Gateway admission, cancels requests
 and waits for leases/workers within one timeout. Timeout retains the owner and

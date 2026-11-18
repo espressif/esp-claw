@@ -73,11 +73,12 @@ The main entry point is `application/edge_agent/main/main.c`.
 
 ## Key Subsystems
 
-- **Application shell** (`application/edge_agent/main/main.c`, `components/app_shell/app_claw/`): boot flow, storage paths, native service ownership, Lua module registration, CLI, and agent startup.
+- **Composition root** (`application/edge_agent/main/`): `main.c` boots the board, config and HTTP entry; `app_runtime.c` resolves storage paths, creates/starts/stops every native service in dependency order and binds live settings; `app_bridges.c` connects Agent, Router, IM and scheduler callbacks; `app_lua_modules.c` installs Lua modules; `app_cli.c` and `app_ui.c` wire the console and System UI. There is no shared application-shell component; other applications (for example `application/mcp_server_point/`) compose only the objects they need.
 - **Agent core** (`agent-framework/crates/claw-agent/`, `claw-core/`, `claw-api/`, and `claw-cabi/`): request queue, context building, LLM backend runtime, tool-call loop, media inference, interrupts, context persistence, and response delivery.
 - **Event router** (`components/lua_modules/lua_module_router/`): declarative event routing and actions backed by router rules in FATFS.
 - **Lua runtime** (`components/runtime/claw_lua_runtime/`): bounded jobs, trusted host context, cancellation, structured results and result files.
-- **Native services** (`components/lua_modules/*/src/`): IM, scheduler, router, time sync and MCP server implementations belong to their Lua module. The application owns persistent service instances; Lua bindings borrow their handles. `components/runtime/agent_host/` owns device Session streams and reply routes; shared components use the responsibility directories defined in [design.md](.agents/design.md).
+- **Console** (`components/ui/claw_console/`): REPL engine only. Each component owns its commands (`agent_host_console`, `claw_lua_console`, `claw_hw_registry_console`, `claw_scheduler_console`, `claw_event_router_console`); `application/edge_agent/main/app_cli.c` composes them.
+- **Native services** (`components/lua_modules/*/src/`): IM, scheduler, router, time sync and MCP server implementations belong to their Lua module. The application owns persistent service instances created through each module's service object (`claw_im_host`, `claw_*_service`, `claw_event_router`) with explicit configs (`XXX_DEFAULT_CONFIG()` plus paths resolved by `app_runtime.c`); Lua bindings borrow their handles. `components/runtime/agent_host/` owns device Session streams and reply routes; shared components use the responsibility directories defined in [design.md](.agents/design.md).
 - **Memory** (`agent-framework/crates/claw-memory/`): append-only transcripts, profile documents, long-term facts, persistence, and context compaction seams.
 - **Skills** (`agent-framework/crates/claw-skill/`, component `skills/` directories): one Rust registry owns discovery, document activation and DATA package publication/removal. Agent, CLI and Lua share it through the C ABI; there is no C registry or persistent loaded-skill state.
 - **Apps** (`components/runtime/app_registry/`, SYSTEM/DATA `apps/` directories): standalone Lua App packages consumed by the System UI Launcher.
@@ -167,13 +168,13 @@ The firmware uses two logical filesystem roots, configured at boot through `claw
 - Generate WebUI types: `python3 application/edge_agent/components/app_config/tools/generate_frontend_schema.py`.
 - Configuration regression: `python3 application/edge_agent/components/app_config/test_host/run_tests.py`.
 - HTTP JSON regression: `python3 application/edge_agent/components/http_server/test_host/run_tests.py`.
-- Config writes return an operation ID; report saved/active revisions and failures separately. Lua module selection remains a boot setting.
+- Config writes return an operation ID; report saved/active revisions and failures separately. Lua modules are selected only by build-time Kconfig; every compiled module is installed.
 
 ## Common File Locations
 
 - App entry point: `application/edge_agent/main/main.c`
-- Native service configuration: `components/app_shell/app_claw/app_service_config.c`
-- Lua module registration: `components/app_shell/app_claw/app_lua_modules.c`
+- Native service composition and lifecycle: `application/edge_agent/main/app_runtime.c` (admission via `components/foundation/claw_utils/include/claw_lifecycle.h`)
+- Lua module registry: `components/runtime/claw_lua_runtime/include/claw_lua_module_registry.h`; both stateless and service-bound modules are installed in `application/edge_agent/main/app_lua_modules.c`
 - App config schema/storage: `application/edge_agent/components/app_config/`
 - Board definitions: `application/edge_agent/boards/`
 

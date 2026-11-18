@@ -7,7 +7,7 @@ import { Steps, FileTree } from '@astrojs/starlight/components';
 import { LinkCard } from 'starlight-theme-nova/components'
 import LinkToSource from '@/components/LinkToSource.astro';
 
-This walkthrough uses sample app `application/edge_agent`, covering entry <LinkToSource relativePath="application/edge_agent/main/main.c" /> and wiring in <LinkToSource relativePath="components/app_shell/app_claw/app_claw.c" />.
+This walkthrough uses sample app `application/edge_agent`, covering entry <LinkToSource relativePath="application/edge_agent/main/main.c" /> and the composition root files beside it, mainly <LinkToSource relativePath="application/edge_agent/main/app_runtime.c" />. There is no shared application-shell component: `main/` creates and connects component objects directly.
 
 ## `main.c` entry
 
@@ -17,12 +17,11 @@ This walkthrough uses sample app `application/edge_agent`, covering entry <LinkT
 1. **Init NVS and load settings**
 
     On boot, `edge_agent` initializes the NVS partition (`nvs_flash_init`).
-    Then `app_config_create` opens the settings store. Startup reads component settings as needed and releases its temporary aggregate after starting the application.
+    Then `app_config_create` opens the settings store, and `main` binds the `wifi` and `time` components for live apply. Startup reads component settings as needed; no full settings mirror is kept.
 
-2. **Init Board Manager and optional Emote**
+2. **Init hardware registry and Board Manager**
 
-    Call `esp_board_manager_init` to assemble board-level device handles.<br />
-    If `CONFIG_APP_CLAW_SYSTEM_UI_ENABLE` is enabled, `app_claw_ui_start` is also invoked afterward to start the emote-display component and set the screen to an offline hint state.
+    Create the hardware registry, attach the Board Manager bridge (`claw_hw_board_init`) and call `esp_board_manager_init` to assemble board-level device handles.
 
 3. **Mount FATFS**
 
@@ -31,24 +30,25 @@ This walkthrough uses sample app `application/edge_agent`, covering entry <LinkT
 
 4. **Init Wi‑Fi and state callback**
 
+    After `app_runtime_create` allocates the runtime object and binds the remaining components, `app_ui_start` starts System UI when `CONFIG_APP_SYSTEM_UI_ENABLE` is enabled.<br />
     Attempt Wi‑Fi init (`wifi_manager_init` / `wifi_manager_start`): connect to configured SSID and start SoftAP for Web configuration and offline operations.<br />
     - After `wifi_manager_init`, `wifi_manager_register_state_callback` is registered: if emote is enabled, it updates emote and text status on Wi‑Fi connect/disconnect, and can display intermediate state such as current AP SSID.<br />
     - On failure, log and continue. Offline rules and Lua can still run without a Wi‑Fi link.
 
 5. **Start HTTP server**
 
-    Bring up the config HTTP server (`http_server_init` / `http_server_start`) for Web-based settings.
+    Bring up the config HTTP server (`http_server_init` / `http_server_start`) for Web-based settings. Runtime routes borrow Agent and IM handles through the lease from `app_runtime_http_lease`.
     Captive DNS (`captive_dns_start`) is started as well, so SoftAP provisioning can auto-redirect to the portal page.
 
 6. **Start ESP-Claw Agent stack**
 
-    Call `app_claw_start(s_claw_config, s_hw_registry)` for the current configuration format; preserve legacy settings and pause the application while keeping Web settings available.
+    Call `app_runtime_start(s_runtime)` for the current configuration format; preserve legacy settings and pause the application while keeping Web settings available.
 
 </Steps>
 
-## `app_claw.c` Application Wiring
+## `app_runtime.c` Application Wiring
 
-<LinkToSource relativePath="components/app_shell/app_claw/app_claw.c" /> manages native services, the Lua runtime, Agent and console. Business APIs are injected through Lua modules; Rust registers four firmware Lua tools plus its internal tools.
+<LinkToSource relativePath="application/edge_agent/main/app_runtime.c" /> manages native services, the Lua runtime, Agent and console. `app_bridges.c` connects Agent, Router, IM and scheduler callbacks, `app_lua_modules.c` installs Lua modules, and `app_cli.c` / `app_ui.c` wire the console and System UI. Business APIs are injected through Lua modules; Rust registers four firmware Lua tools plus its internal tools.
 
 <Steps>
 1. **Validate Settings and Create Objects**
@@ -71,13 +71,13 @@ This walkthrough uses sample app `application/edge_agent`, covering entry <LinkT
 
 ## Startup Failure and Shutdown
 
-Failed application startup invokes `app_claw_stop(15000)` and retains the settings HTTP service. Legacy configuration formats pause before application startup; neither path falls back to capability adapters. `runtime_ready` in `/api/status` indicates complete application readiness.
+Failed application startup invokes `app_runtime_stop` with a 15 s deadline and retains the settings HTTP service. Legacy configuration formats pause before application startup; neither path falls back to capability adapters. `runtime_ready` in `/api/status` indicates complete application readiness.
 
 Shutdown rejects new HTTP/Launcher requests and waits for existing requests, then stops the UI, time synchronization, scheduling, IM/MCP ingress, router and Agent streams. After Rust releases its tools, Lua cancels and drains jobs before services and registry caches are deleted; sessions, memory, rules and user files are preserved.
 
-Shutdown uses one overall wait deadline. When SDK cleanup or a task is still in progress, callers receive a timeout; the application retains any active cleanup worker and unreleased objects. Call `app_claw_stop` again to wait or retry. Console reads and active commands stop cooperatively without externally killing tasks. Runtime shutdown is terminal for this boot; restart the device after changing settings.
+Shutdown uses one overall wait deadline. When SDK cleanup or a task is still in progress, callers receive a timeout; the application retains any active cleanup worker and unreleased objects. Call `app_runtime_stop` again to wait or retry. Console reads and active commands stop cooperatively without externally killing tasks. Runtime shutdown is terminal for this boot; restart the device after changing settings.
 
-Implementation: <LinkToSource relativePath="components/app_shell/app_claw/app_lifecycle.c" /> owns admission counts and cleanup work; <LinkToSource relativePath="components/app_shell/app_claw/app_console.c" /> owns console initialization, its task and terminal resources.
+Implementation: <LinkToSource relativePath="components/foundation/claw_utils/src/claw_lifecycle.c" /> owns admission leases and cleanup work; <LinkToSource relativePath="components/ui/claw_console/src/claw_console.c" /> owns console initialization, its task and terminal resources.
 
 ## Filesystem layout
 
@@ -112,7 +112,7 @@ Implementation: <LinkToSource relativePath="components/app_shell/app_claw/app_li
     - ... IM attachments
 </FileTree>
 
-Configuration changes run serially on an on-demand management task and touch only affected components. LLM, IM, search, HTTP policy, timezone, and native service switches apply at runtime; Lua module selection requires restart. Failures restore prior records and runtime; failed restoration closes application admission while retaining diagnostics and cleanup owners.
+Configuration changes run serially on an on-demand management task and touch only affected components. LLM, IM, search, HTTP policy, timezone, and native service switches apply at runtime; the Lua module set is fixed by build-time Kconfig. Failures restore prior records and runtime; failed restoration closes application admission while retaining diagnostics and cleanup owners.
 
 NVS initialization errors stop boot before configuration, Wi-Fi, or application services start. The firmware logs the error and preserves the entire partition; it never automatically erases NVS for a version mismatch or exhausted pages. Recovery requires a compatible backup or an explicit operator action. The settings HTTP service is unavailable in this early failure state.
 

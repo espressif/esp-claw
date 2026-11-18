@@ -51,7 +51,24 @@ typedef struct {
     char boot_id[17];
     char storage_base_path[HTTP_SERVER_PATH_MAX];
     http_server_services_t services;
+    http_server_runtime_lease_t runtime;
+    const http_server_runtime_t *_Atomic services_view;
 } http_server_ctx_t;
+
+typedef struct {
+    bool active;
+    bool configured;
+    bool completed;
+    bool persisted;
+    char session_key[64];
+    char status[32];
+    char message[160];
+    char qr_data_url[256];
+    char account_id[64];
+    char user_id[96];
+    char token[256];
+    char base_url[160];
+} http_server_wechat_login_status_t;
 
 http_server_ctx_t *http_server_ctx(void);
 
@@ -74,11 +91,10 @@ bool http_server_build_child_relative_path(const char *base_path,
                                            size_t out_path_size);
 
 esp_err_t http_server_register_assets_routes(httpd_handle_t server);
-esp_err_t http_server_register_lua_modules_routes(httpd_handle_t server);
 esp_err_t http_server_register_config_routes(httpd_handle_t server);
 esp_err_t http_server_register_status_routes(httpd_handle_t server);
 esp_err_t http_server_register_files_routes(httpd_handle_t server);
-#if CONFIG_APP_CLAW_LUA_MODULE_HTTP_SERVER
+#if CONFIG_APP_LUA_MODULE_HTTP_SERVER
 esp_err_t http_server_register_lua_app_routes(httpd_handle_t server);
 #endif
 esp_err_t http_server_register_wechat_routes(httpd_handle_t server);
@@ -94,7 +110,12 @@ void http_server_webim_stop(void);
 
 // Borrowed descriptor must have static lifetime. Protects service handles during shutdown.
 esp_err_t http_server_register_runtime_route(httpd_handle_t server, const httpd_uri_t *route);
+// Each non-NULL acquire needs one release; http_server_runtime() is valid only in between.
+const http_server_runtime_t *http_server_runtime_acquire(void);
+void http_server_runtime_release(void);
+const http_server_runtime_t *http_server_runtime(void);
 
 esp_err_t http_server_webim_stream_start(void);
-esp_err_t http_server_webim_stream_bind(void);
+esp_err_t http_server_webim_stream_bind(agent_host_handle_t agent);
+void http_server_webim_stream_unbind(agent_host_handle_t agent);
 void http_server_webim_stream_delete(void);

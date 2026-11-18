@@ -30,15 +30,11 @@ esp_err_t audio_hub_start(const audio_hub_config_t *config)
         return ESP_ERR_INVALID_STATE;
     }
 
-    audio_mixer_config_t mixer_cfg = {0};
-    audio_capture_config_t capture_cfg = {0};
-    if (config) {
-        mixer_cfg = config->mixer;
-        capture_cfg = config->capture;
-    }
+    if (!config)
+        return ESP_ERR_INVALID_ARG;
 
     audio_mixer_handle_t mixer = NULL;
-    esp_err_t err = audio_mixer_start(&mixer_cfg, &mixer);
+    esp_err_t err = audio_mixer_start(&config->mixer, &mixer);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "start mixer failed: %s", esp_err_to_name(err));
         return err;
@@ -46,7 +42,7 @@ esp_err_t audio_hub_start(const audio_hub_config_t *config)
 
     s_mixer = mixer;
     audio_capture_handle_t capture = NULL;
-    err = audio_capture_start(&capture_cfg, &capture);
+    err = audio_capture_start(&config->capture, &capture);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "start capture failed: %s", esp_err_to_name(err));
         esp_err_t stop_err = audio_mixer_stop(mixer);

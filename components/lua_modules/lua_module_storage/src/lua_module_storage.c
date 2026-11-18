@@ -630,3 +630,5 @@ esp_err_t lua_module_storage_register(claw_lua_runtime_handle_t runtime)
     if (error != ESP_OK) storage_context_delete(context);
     return error;
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_storage_desc, "storage", lua_module_storage_register);

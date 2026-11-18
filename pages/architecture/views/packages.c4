@@ -47,13 +47,13 @@ views {
 
     esp.rust.core -> esp.rust.skills '发现 / 激活'
     esp.lua_modules.skill -> esp.rust.skills '经 C ABI 发布 / 删除'
-    esp.app_shell.app_claw.cli -> esp.rust.skills '经 C ABI 查询'
+    esp.runtime.agent_host_console -> esp.rust.skills '经 C ABI 查询'
     esp.rust.skills -> esp.storage.system.skills '读取内置包'
     esp.rust.skills -> esp.storage.data.skills '管理安装包'
 
     include esp.rust.core with { title 'Agent'; description ''; technology ''; navigateTo runtime }
     include esp.lua_modules.skill with { title 'Lua Skill API'; description ''; technology ''; navigateTo lua_execution }
-    include esp.app_shell.app_claw.cli with { title 'CLI'; description ''; technology ''; navigateTo ownership }
+    include esp.runtime.agent_host_console with { title 'CLI skill'; description ''; technology ''; navigateTo ownership }
     include esp.rust.skills with { title 'Skill registry'; description ''; technology ''; navigateTo packages }
     include esp.storage.system.skills with { title 'SYSTEM Skills'; description ''; technology ''; navigateTo storage }
     include esp.storage.data.skills with { title 'DATA Skills'; description ''; technology ''; navigateTo storage }

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "claw_scheduler_internal.h"
 #include <inttypes.h>
@@ -286,15 +291,13 @@ esp_err_t claw_scheduler_create(const claw_scheduler_config_t *config, claw_sche
     if (!config || !out || !config->schedules_path || !config->schedules_path[0] ||
         strlen(config->schedules_path) >= CLAW_SCHEDULER_PATH_BUF_LEN ||
         (config->recovery_schedules_path && strlen(config->recovery_schedules_path) >= CLAW_SCHEDULER_PATH_BUF_LEN) ||
-        config->max_items > CLAW_SCHEDULER_MAX_ITEMS || config->tick_ms > SCHEDULER_MAX_TICK_MS) return ESP_ERR_INVALID_ARG;
+        !config->max_items || config->max_items > CLAW_SCHEDULER_MAX_ITEMS || !config->tick_ms ||
+        config->tick_ms > SCHEDULER_MAX_TICK_MS || !config->task_stack_size || !config->publish_event) return ESP_ERR_INVALID_ARG;
     *out = NULL;
     claw_scheduler_handle_t handle = calloc(1, sizeof(*handle));
     if (!handle) return ESP_ERR_NO_MEM;
     handle->config = *config;
-    handle->capacity = config->max_items ? config->max_items : CLAW_SCHEDULER_DEFAULT_MAX_ITEMS;
-    handle->config.tick_ms = config->tick_ms ? config->tick_ms : CLAW_SCHEDULER_DEFAULT_TICK_MS;
-    handle->config.task_stack_size = config->task_stack_size ? config->task_stack_size : CLAW_SCHEDULER_DEFAULT_STACK;
-    handle->config.task_priority = config->task_priority ? config->task_priority : CLAW_SCHEDULER_DEFAULT_PRIORITY;
+    handle->capacity = config->max_items;
     strlcpy(handle->schedules_path, config->schedules_path, sizeof(handle->schedules_path));
     if (config->recovery_schedules_path) strlcpy(handle->recovery_path, config->recovery_schedules_path, sizeof(handle->recovery_path));
     handle->config.schedules_path = handle->schedules_path;

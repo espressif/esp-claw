@@ -50,14 +50,14 @@ views {
     description '这是源码调用关系，不是五个任务。会话绑定属于 IM，数字 Session 流属于 agent_host；薄应用回调不新增队列。'
     order 20
 
-    esp.lua_modules.im.gateway -> esp.app_shell.app_claw.im_bridge '入站回调'
-    esp.app_shell.app_claw.im_bridge -> esp.lua_modules.im.sessions '准备聊天输入'
+    esp.lua_modules.im.gateway -> esp.lua_modules.im.host '入站回调'
+    esp.lua_modules.im.host -> esp.lua_modules.im.sessions '准备聊天输入'
     esp.lua_modules.im.sessions -> esp.runtime.agent_host '解析 / 创建 Session'
-    esp.lua_modules.im.sessions -> esp.app_shell.app_claw.im_bridge 'publish 回调'
-    esp.app_shell.app_claw.im_bridge -> esp.lua_modules.router.service '事件 + 可信上下文'
+    esp.lua_modules.im.sessions -> esp.lua_modules.im.host 'publish 回调'
+    esp.lua_modules.im.host -> esp.lua_modules.router.service '事件 + 可信上下文'
 
     include esp.lua_modules.im.gateway with { title 'IM Gateway'; description ''; technology ''; navigateTo im_egress }
-    include esp.app_shell.app_claw.im_bridge with { title '应用回调'; description ''; technology ''; navigateTo ownership }
+    include esp.lua_modules.im.host with { title 'IM host'; description ''; technology ''; navigateTo ownership }
     include esp.lua_modules.im.sessions with { title '聊天绑定'; description 'channel/chat → Session'; technology ''; navigateTo web_im }
     include esp.runtime.agent_host with { title 'agent_host'; description ''; technology ''; navigateTo agent_admission }
     include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo message_flow }

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Telegram lifecycle: cooperative worker shutdown and Gateway leases protect all borrowed state.
 #include "tg_internal.h"
 #include "claw_task.h"
@@ -41,7 +46,7 @@ esp_err_t claw_im_tg_create(const claw_im_tg_config_t *config, claw_im_tg_handle
 {
     if (!config || !config->gateway || !out || !token_valid(config->bot_token ? config->bot_token : "") ||
         (config->storage_root_dir && strlen(config->storage_root_dir) >= CLAW_IM_PATH_BYTES) ||
-        (config->enable_inbound_attachments && (!config->storage_root_dir || !config->storage_root_dir[0])) ||
+        (config->enable_inbound_attachments && (!config->storage_root_dir || !config->storage_root_dir[0] || !config->max_inbound_file_bytes)) ||
         config->max_inbound_file_bytes > CLAW_IM_ATTACHMENT_MAX_BYTES)
         return ESP_ERR_INVALID_ARG;
     *out = NULL;
@@ -49,7 +54,7 @@ esp_err_t claw_im_tg_create(const claw_im_tg_config_t *config, claw_im_tg_handle
     if (!h)
         return ESP_ERR_NO_MEM;
     h->gateway = config->gateway;
-    h->max_file_bytes = config->max_inbound_file_bytes ? config->max_inbound_file_bytes : 2 * 1024 * 1024;
+    h->max_file_bytes = config->max_inbound_file_bytes;
     h->enable_attachments = config->enable_inbound_attachments;
     strcpy(h->token, config->bot_token ? config->bot_token : "");
     strcpy(h->root, config->storage_root_dir ? config->storage_root_dir : "");

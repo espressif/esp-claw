@@ -372,3 +372,5 @@ esp_err_t lua_driver_uart_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "uart", luaopen_uart, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_driver_uart_desc, "uart", lua_driver_uart_register);

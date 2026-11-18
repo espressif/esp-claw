@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "lua_module_skill.h"
 #include "claw_agent.h"
 #include "lauxlib.h"
@@ -35,3 +40,5 @@ esp_err_t lua_module_skill_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "skill", package_open, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_skill_desc, "skill", lua_module_skill_register);

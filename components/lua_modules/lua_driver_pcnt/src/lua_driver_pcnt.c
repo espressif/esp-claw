@@ -486,3 +486,5 @@ esp_err_t lua_driver_pcnt_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "pcnt", luaopen_pcnt, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_driver_pcnt_desc, "pcnt", lua_driver_pcnt_register);

@@ -5,7 +5,7 @@ model {
   extend esp {
     storage = group 'Storage roots' {
       description 'SYSTEM 只读；DATA 挂载 flash 或 SD；原生配置与检查点还使用 NVS'
-      metadata { source 'components/foundation/claw_utils/src/claw_paths.c; components/app_shell/app_claw/app_claw.c' }
+      metadata { source 'components/foundation/claw_utils/src/claw_paths.c; application/edge_agent/main/app_runtime.c' }
       system = store 'SYSTEM · /system · 只读' {
         description '固件构建生成的只读镜像'
         metadata { source 'application/edge_agent/fatfs_image/system/' }
@@ -39,7 +39,7 @@ model {
         }
         catalog = directory 'agent/ui_sessions.json' {
           description 'IM Catalog 展示元数据；note / set_delivery 同步序列化、fsync 与替换文件。聊天绑定使用 NVS。'
-          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_catalog.c; components/app_shell/app_claw/app_claw.c' }
+          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_catalog.c; components/lua_modules/lua_module_im/src/claw_im_host.c' }
         }
         router_rules = directory 'router_rules/router_rules.json' {
           description 'DATA 单文档和 .new/.bak 事务替换、失败恢复；磁盘成功后交换内存快照。revision 仅属于当前实例，重启重读；旧快照继续计入默认 4 份 / 4 MiB 额度。'
@@ -59,7 +59,7 @@ model {
         }
         scripts = directory 'scripts/' {
           description '用户 Lua 脚本'
-          metadata { source 'components/app_shell/app_claw/app_lua_runtime.c; components/app_shell/app_claw/app_claw.c' }
+          metadata { source 'application/edge_agent/main/app_runtime.c; application/edge_agent/main/app_runtime.c' }
         }
         mcp = directory 'mcp/<session>/' {
           description '开发上传暂存与不可变版本；会话内限制文件数，完成后显式清理'
@@ -71,7 +71,7 @@ model {
         }
         results = directory 'lua_results/' {
           description 'runtime 管理的临时结果；限制总量和有效期，按归属访问并清理'
-          metadata { source 'components/runtime/claw_lua_runtime/src/claw_lua_result.c; components/app_shell/app_claw/app_lua_runtime.c' }
+          metadata { source 'components/runtime/claw_lua_runtime/src/claw_lua_result.c; application/edge_agent/main/app_runtime.c' }
         }
       }
       nvs = store 'NVS' {
@@ -81,7 +81,7 @@ model {
         }
         bindings = directory 'claw_im · chat bindings' {
           description '聊天到 Session 的持久绑定；待响应请求属于运行时状态'
-          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_session.c; components/app_shell/app_claw/app_im_session.c' }
+          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_session.c; components/lua_modules/lua_module_im/src/claw_im_host.c' }
         }
         checkpoints = directory 'scheduler · checkpoints' {
           description '调度运行检查点；与 DATA 中的定义分离'

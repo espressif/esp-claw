@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Typed asynchronous session control; authorization uses the immutable host context.
 #include "lua_module_agent.h"
 #include <inttypes.h>
@@ -266,3 +271,8 @@ esp_err_t lua_module_agent_register(claw_lua_runtime_handle_t runtime, agent_hos
         return ESP_ERR_INVALID_ARG;
     return claw_lua_runtime_register_module(runtime, "agent", open_agent, service, NULL);
 }
+static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
+{
+    return lua_module_agent_register(runtime, ctx);
+}
+const claw_lua_module_desc_t lua_module_agent_desc = {.id = "agent", .install = install};

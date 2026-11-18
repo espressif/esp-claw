@@ -33,6 +33,11 @@ typedef struct {
     uint32_t ring_frames;   /* per-subscriber ring depth */
 } audio_capture_config_t;
 
+#define AUDIO_CAPTURE_DEFAULT_CONFIG()                                                                                 \
+    {                                                                                                                  \
+        .sample_rate = 16000, .channels = 1, .bits = 16, .frame_ms = 20, .ring_frames = 8,                            \
+    }
+
 typedef struct {
     /* Fields set to 0 inherit the hub's internal format. */
     uint32_t sample_rate;

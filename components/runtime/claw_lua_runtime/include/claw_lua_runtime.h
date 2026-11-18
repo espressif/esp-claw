@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Instance-owned Lua jobs. Public callers do not depend on lua.h.
 #pragma once
 #include <stdbool.h>
@@ -51,6 +56,18 @@ typedef struct {
     claw_lua_job_event_cb_t on_job_event;
     void *user_ctx;
 } claw_lua_runtime_config_t;
+
+// Limits from this component's Kconfig (caller includes sdkconfig.h); roots, results_dir and hw_registry must be set.
+#define CLAW_LUA_RUNTIME_DEFAULT_CONFIG()                                                                              \
+    {                                                                                                                  \
+        .max_jobs = CONFIG_CLAW_LUA_MAX_JOBS, .max_concurrent = CONFIG_CLAW_LUA_MAX_CONCURRENT,                        \
+        .max_script_bytes = CONFIG_CLAW_LUA_MAX_SCRIPT_BYTES, .max_args_bytes = CONFIG_CLAW_LUA_MAX_ARGS_BYTES,        \
+        .max_vm_bytes = CONFIG_CLAW_LUA_MAX_VM_BYTES, .max_result_bytes = CONFIG_CLAW_LUA_MAX_RESULT_BYTES,            \
+        .max_inline_result_bytes = CONFIG_CLAW_LUA_INLINE_RESULT_BYTES, .log_bytes = CONFIG_CLAW_LUA_LOG_BYTES,        \
+        .result_storage_bytes = CONFIG_CLAW_LUA_RESULT_STORAGE_BYTES,                                                  \
+        .result_ttl_seconds = CONFIG_CLAW_LUA_RESULT_TTL_SECONDS, .default_timeout_ms = CONFIG_CLAW_LUA_DEFAULT_TIMEOUT_MS, \
+        .max_nested_depth = CONFIG_CLAW_LUA_MAX_NESTED_DEPTH, .task_stack_bytes = CONFIG_CLAW_LUA_TASK_STACK_BYTES,    \
+    }
 
 typedef struct {
     const char *code;

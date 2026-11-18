@@ -1,4 +1,11 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "router_internal.h"
+#include "claw_event_router_console.h"
+#include "esp_console.h"
 #include "claw_lua_module.h"
 #include "claw_lua_value.h"
 #include "lua_module_router.h"
@@ -337,10 +344,17 @@ static void test_native_retry(claw_lua_runtime_handle_t runtime, const char *pat
         retry_probe_t *probe = calloc(1, sizeof(*probe));
         assert(probe);
         claw_event_router_handle_t h;
-        const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path,
-            .im_send = retry_preceding, .agent_input = retry_input, .action_ctx = probe,
-            .on_result = retry_result, .user_ctx = probe, .max_active_events = 1,
-            .script_timeout_ms = 300, .event_timeout_ms = 5000};
+        claw_event_router_config_t config = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
+        config.runtime = runtime;
+        config.rules_path = path;
+        config.im_send = retry_preceding;
+        config.agent_input = retry_input;
+        config.action_ctx = probe;
+        config.on_result = retry_result;
+        config.user_ctx = probe;
+        config.max_active_events = 1;
+        config.script_timeout_ms = 300;
+        config.event_timeout_ms = 5000;
         assert(claw_event_router_create(&config, &h) == ESP_OK);
         assert(claw_event_router_start(h) == ESP_OK);
         claw_event_t e;
@@ -386,9 +400,15 @@ static void test_native_deadline(claw_lua_runtime_handle_t runtime, const char *
          "{\"type\":\"im_send\",\"input\":{\"message\":\"after\"}}]}]");
     deadline_probe_t probe = {0};
     claw_event_router_handle_t h;
-    const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path,
-        .im_send = deadline_send, .action_ctx = &probe, .on_result = deadline_result, .user_ctx = &probe,
-        .script_timeout_ms = 20, .event_timeout_ms = 5000};
+    claw_event_router_config_t config = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
+    config.runtime = runtime;
+    config.rules_path = path;
+    config.im_send = deadline_send;
+    config.action_ctx = &probe;
+    config.on_result = deadline_result;
+    config.user_ctx = &probe;
+    config.script_timeout_ms = 20;
+    config.event_timeout_ms = 5000;
     assert(claw_event_router_create(&config, &h) == ESP_OK);
     assert(claw_event_router_start(h) == ESP_OK);
     claw_event_t e;
@@ -418,8 +438,14 @@ static void test_lanes(claw_lua_runtime_handle_t runtime, const char *path)
     file(path, rules);
     size_t budget = 3 * (sizeof(router_event_t) + sizeof(router_execution_t)) + 512;
     claw_event_router_handle_t h;
-    const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path, .im_send = lane_send,
-        .max_active_events = 2, .max_rule_snapshots = 2, .max_event_bytes = budget, .event_timeout_ms = 5000};
+    claw_event_router_config_t config = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
+    config.runtime = runtime;
+    config.rules_path = path;
+    config.im_send = lane_send;
+    config.max_active_events = 2;
+    config.max_rule_snapshots = 2;
+    config.max_event_bytes = budget;
+    config.event_timeout_ms = 5000;
     assert(claw_event_router_create(&config, &h) == ESP_OK);
     assert(claw_event_router_start(h) == ESP_OK);
     assert(claw_event_router_add_rule_json(h,
@@ -506,9 +532,13 @@ static void test_terminal_queue(claw_lua_runtime_handle_t runtime, const char *p
 {
     file(path, "[{\"id\":\"cleanup\",\"actions\":[{\"type\":\"im_send\",\"input\":{\"message\":\"hold\"}}]}]");
     claw_event_router_handle_t h;
-    const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path,
-        .im_send = cleanup_send, .max_active_events = 1, .event_queue_len = 1,
-        .event_timeout_ms = 5000};
+    claw_event_router_config_t config = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
+    config.runtime = runtime;
+    config.rules_path = path;
+    config.im_send = cleanup_send;
+    config.max_active_events = 1;
+    config.event_queue_len = 1;
+    config.event_timeout_ms = 5000;
     assert(claw_event_router_create(&config, &h) == ESP_OK);
     assert(claw_event_router_start(h) == ESP_OK);
     claw_execution_context_t ctx = {.source = CLAW_EXECUTION_ROUTER, .principal = "cleanup", .session_id = 1};
@@ -561,8 +591,14 @@ static void test_result_isolation(claw_lua_runtime_handle_t runtime, const char 
     file(path, "[{\"id\":\"result\",\"actions\":[{\"type\":\"im_send\",\"input\":{\"message\":\"ok\"}}]}]");
     result_probe_t probe = {0};
     claw_event_router_handle_t h;
-    const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path,
-        .im_send = record_send, .action_ctx = &probe, .on_result = slow_result, .user_ctx = &probe, .result_history_len = 1};
+    claw_event_router_config_t config = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
+    config.runtime = runtime;
+    config.rules_path = path;
+    config.im_send = record_send;
+    config.action_ctx = &probe;
+    config.on_result = slow_result;
+    config.user_ctx = &probe;
+    config.result_history_len = 1;
     assert(claw_event_router_create(&config, &h) == ESP_OK);
     assert(claw_event_router_start(h) == ESP_OK);
     claw_execution_context_t ctx = {.source = CLAW_EXECUTION_ROUTER, .principal = "result", .session_id = 1};
@@ -624,8 +660,12 @@ static void test_target_order(claw_lua_runtime_handle_t runtime, const char *pat
     resource_probe_t *probe = calloc(1, sizeof(*probe));
     assert(probe);
     claw_event_router_handle_t h;
-    const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path,
-        .agent_input = target_input, .action_ctx = probe, .max_active_events = 2};
+    claw_event_router_config_t config = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
+    config.runtime = runtime;
+    config.rules_path = path;
+    config.agent_input = target_input;
+    config.action_ctx = probe;
+    config.max_active_events = 2;
     assert(claw_event_router_create(&config, &h) == ESP_OK);
     assert(claw_event_router_start(h) == ESP_OK);
     claw_execution_context_t ctx = {.source = CLAW_EXECUTION_ROUTER, .principal = "targets", .session_id = 1};
@@ -684,7 +724,10 @@ static void test_causal_depth(const claw_lua_runtime_config_t *runtime_config, c
                           "\"input\":{\"path\":\"%s\"}}]}]", script) > 0);
     file(path, json); free(json);
     claw_event_router_handle_t h;
-    const claw_event_router_config_t config = {.runtime = runtime, .rules_path = path, .on_result = relay_result};
+    claw_event_router_config_t config = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
+    config.runtime = runtime;
+    config.rules_path = path;
+    config.on_result = relay_result;
     assert(claw_event_router_create(&config, &h) == ESP_OK);
     assert(lua_module_event_publisher_register(runtime, h) == ESP_OK);
     assert(claw_lua_runtime_register_module(runtime, "relay", relay_open, NULL, NULL) == ESP_OK);
@@ -702,6 +745,42 @@ static void test_causal_depth(const claw_lua_runtime_config_t *runtime_config, c
     assert(claw_event_router_delete(h) == ESP_OK);
 }
 
+static esp_console_cmd_t console_command;
+static char emitted[96];
+esp_err_t esp_console_cmd_register(const esp_console_cmd_t *command)
+{
+    console_command = *command;
+    return ESP_OK;
+}
+static esp_err_t emit_message(const char *source, const char *channel, const char *chat_id, const char *text, void *ctx)
+{
+    assert(ctx == (void *)7);
+    snprintf(emitted, sizeof(emitted), "%s/%s/%s/%s", source, channel, chat_id, text);
+    return ESP_OK;
+}
+static int run_auto(int argc, char **argv)
+{
+    return console_command.func_w_context(console_command.context, argc, argv);
+}
+// The `auto` command maps subcommands to router calls and the injected IM hook.
+static void check_console(void)
+{
+    claw_event_router_console_config_t console = {.router = router};
+    assert(claw_event_router_console_register(&(claw_event_router_console_config_t){0}) == ESP_ERR_INVALID_ARG);
+    assert(claw_event_router_console_register(&console) == ESP_OK && !strcmp(console_command.command, "auto"));
+    assert(run_auto(1, (char *[]){"auto"}) == 1);
+    assert(run_auto(2, (char *[]){"auto", "bogus"}) == 1);
+    assert(run_auto(2, (char *[]){"auto", "rules"}) == 0);
+    assert(run_auto(3, (char *[]){"auto", "rule", "missing"}) == 1);
+    assert(run_auto(3, (char *[]){"auto", "add_rule", "{}"}) == 1);
+    assert(run_auto(3, (char *[]){"auto", "delete_rule", "missing"}) == 1);
+    assert(run_auto(6, (char *[]){"auto", "emit_trigger", "cli", "type", "key", "[1]"}) == 1);
+    char *message[] = {"auto", "emit_message", "cli", "web", "chat", "hello", "world"};
+    assert(run_auto(7, message) == 1);
+    console.emit_message = emit_message;
+    console.emit_message_ctx = (void *)7;
+    assert(run_auto(7, message) == 0 && !strcmp(emitted, "cli/web/chat/hello world"));
+}
 int main(int argc, char **argv)
 {
     templates();
@@ -741,15 +820,16 @@ int main(int argc, char **argv)
                                         .task_stack_bytes = 16384,
                                         .max_nested_depth = 4};
     assert(claw_lua_runtime_create(&config, &runtime) == ESP_OK);
-    claw_event_router_config_t options = {.runtime = runtime,
-                                          .rules_path = rules,
-                                          .recovery_rules_path = recovery,
-                                          .event_queue_len = 2,
-                                          .max_active_events = 1,
-                                          .event_timeout_ms = 2000,
-                                          .script_timeout_ms = 1000,
-                                          .im_send = native_send,
-                                          .on_result = on_result};
+    claw_event_router_config_t options = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
+    options.runtime = runtime;
+    options.rules_path = rules;
+    options.recovery_rules_path = recovery;
+    options.event_queue_len = 2;
+    options.max_active_events = 1;
+    options.event_timeout_ms = 2000;
+    options.script_timeout_ms = 1000;
+    options.im_send = native_send;
+    options.on_result = on_result;
     assert(claw_event_router_create(&options, &router) == ESP_OK);
     assert(lua_module_router_register(runtime, router) == ESP_OK);
     assert(lua_module_event_publisher_register(runtime, router) == ESP_OK);
@@ -757,6 +837,7 @@ int main(int argc, char **argv)
     assert(claw_lua_runtime_register_module(runtime, "json", claw_lua_json_open, NULL, NULL) == ESP_OK);
     assert(claw_lua_runtime_start(runtime) == ESP_OK);
     assert(claw_event_router_start(router) == ESP_OK);
+    check_console();
     const claw_execution_context_t host = {.source = CLAW_EXECUTION_ROUTER, .principal = "ingress", .session_id = 42};
     const claw_execution_context_t model = {.source = CLAW_EXECUTION_MODEL, .principal = "agent:9", .session_id = 12};
     const claw_execution_context_t other = {

@@ -618,3 +618,5 @@ esp_err_t lua_module_environmental_sensor_register(claw_lua_runtime_handle_t run
 {
     return claw_lua_runtime_register_module(runtime, LUA_MODULE_ENVIRONMENTAL_SENSOR_NAME, luaopen_environmental_sensor, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_environmental_sensor_desc, "environmental_sensor", lua_module_environmental_sensor_register);

@@ -309,3 +309,5 @@ esp_err_t lua_module_knob_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "knob", luaopen_knob, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_knob_desc, "knob", lua_module_knob_register);

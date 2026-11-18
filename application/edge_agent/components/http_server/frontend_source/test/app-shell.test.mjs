@@ -23,7 +23,6 @@ const pageTitles = {
   webreq: 'Network & Search Config',
   memory: 'Memory Files',
   services: 'Services',
-  skills: 'Lua Modules',
   files: 'Files',
 };
 
@@ -151,13 +150,6 @@ async function setup(width, page = 'basic') {
       }
       return respond({ ...values, runtime_format: '2', _meta: metadata() });
     }
-    if (path === '/api/lua-modules')
-      return respond({
-        items: ['system', 'storage', 'http'].map((module_id) => ({
-          module_id,
-          display_name: module_id,
-        })),
-      });
     if (path === '/api/files')
       return respond({
         path: url.searchParams.get('path'),
@@ -253,7 +245,6 @@ for (const width of [360, 1440])
         'webreq',
         'memory',
         'services',
-        'skills',
         'files',
         'webim',
       ]) {

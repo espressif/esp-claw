@@ -17,10 +17,6 @@
 
 #define CLAW_SCHEDULER_STATE_KEY_SUFFIX       ".state"
 #define CLAW_SCHEDULER_PATH_BUF_LEN           224
-#define CLAW_SCHEDULER_DEFAULT_TICK_MS        1000
-#define CLAW_SCHEDULER_DEFAULT_MAX_ITEMS      32
-#define CLAW_SCHEDULER_DEFAULT_STACK          6144
-#define CLAW_SCHEDULER_DEFAULT_PRIORITY       5
 
 typedef struct {
     bool occupied;

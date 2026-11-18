@@ -3,11 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-#include "app_im_gateway.h"
-#include "app_im_session.h"
 #include "http_server_priv.h"
-#include "app_claw.h"
-#include "app_agent_service.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -81,10 +77,11 @@ void http_server_webim_ws_fd_remove(int fd)
 
 void http_server_webim_stop(void)
 {
-    if (app_claw_acquire()) {
-        app_agent_service_set_stream_callback(NULL, NULL);
-        claw_im_catalog_set_change_callback(app_im_catalog_get(), NULL, NULL);
-        app_claw_release();
+    const http_server_runtime_t *runtime = http_server_runtime_acquire();
+    if (runtime) {
+        http_server_webim_stream_unbind(runtime->agent);
+        claw_im_catalog_set_change_callback(runtime->catalog, NULL, NULL);
+        http_server_runtime_release();
     }
     http_server_ctx_t *ctx = http_server_ctx();
     if (!ctx->webim_lock) return;
@@ -96,11 +93,12 @@ void http_server_webim_stop(void)
 
 esp_err_t http_server_webim_bind_im(void)
 {
-    if (!app_claw_acquire()) return ESP_ERR_INVALID_STATE;
-    claw_im_catalog_set_change_callback(app_im_catalog_get(), catalog_changed, NULL);
-    esp_err_t err = claw_im_local_register_cb(app_im_local_get(), outbound, NULL);
-    if (err == ESP_OK) err = http_server_webim_stream_bind();
-    app_claw_release();
+    const http_server_runtime_t *runtime = http_server_runtime_acquire();
+    if (!runtime) return ESP_ERR_INVALID_STATE;
+    claw_im_catalog_set_change_callback(runtime->catalog, catalog_changed, NULL);
+    esp_err_t err = claw_im_local_register_cb(runtime->local, outbound, NULL);
+    if (err == ESP_OK) err = http_server_webim_stream_bind(runtime->agent);
+    http_server_runtime_release();
     return err;
 }
 
@@ -108,7 +106,7 @@ static esp_err_t status_handler(httpd_req_t *req)
 {
     cJSON *root = cJSON_CreateObject();
     if (!root) return http_server_webim_error(req, ESP_ERR_NO_MEM);
-    cJSON_AddBoolToObject(root, "bound", claw_im_gateway_channel_is_available(app_im_gateway_get(), "web"));
+    cJSON_AddBoolToObject(root, "bound", claw_im_gateway_channel_is_available(http_server_runtime()->gateway, "web"));
     cJSON_AddStringToObject(root, "boot_id", http_server_ctx()->boot_id);
     return http_server_send_json_response(req, root);
 }
@@ -135,7 +133,7 @@ static esp_err_t ws_handler(httpd_req_t *req)
     const char *session = cJSON_GetStringValue(cJSON_GetObjectItem(json, "session"));
     if (subscribe && session && session[0]) {
         info = calloc(1, sizeof(*info));
-        err = info ? claw_im_catalog_get(app_im_catalog_get(), session, info) : ESP_ERR_NO_MEM;
+        err = info ? claw_im_catalog_get(http_server_runtime()->catalog, session, info) : ESP_ERR_NO_MEM;
         if (err != ESP_OK) subscribe = false;
     }
     cJSON_Delete(json);

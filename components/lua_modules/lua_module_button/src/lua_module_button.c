@@ -537,3 +537,5 @@ esp_err_t lua_module_button_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "button", luaopen_button, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_button_desc, "button", lua_module_button_register);

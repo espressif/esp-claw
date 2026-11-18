@@ -12,17 +12,17 @@ views {
     include esp.network with { title 'components/network/'; description ''; technology '' }
     include esp.media with { title 'components/media/'; description ''; technology '' }
     include esp.ui with { title 'components/ui/'; description ''; technology '' }
-    include esp.app_shell with { title 'components/app_shell/'; description ''; technology '' }
+    include esp.main with { title 'application/edge_agent/main/'; description '组合根'; technology '' }
     include esp.lua_modules with { title 'components/lua_modules/'; description ''; technology '' }
     include esp.rust with { title 'agent-framework/'; description ''; technology '' }
     include build_support with { title 'components/build_support/'; description ''; technology '' }
     include compat with { title 'components/compat/'; description ''; technology '' }
-    include esp.app_shell.app_claw with { title 'app_claw'; description '装配、生命周期与跨模块桥接'; technology ''; navigateTo component_dependencies }
 
     include esp.foundation.claw_utils with { title '工具与路径'; description 'claw_utils'; technology ''; navigateTo storage }
     include esp.foundation.settings with { title 'NVS 设置'; description 'settings'; technology ''; navigateTo storage }
     include esp.foundation.claw_hw_registry with { title '硬件资源登记'; description 'claw_hw_registry'; technology ''; navigateTo lua_execution }
     include esp.runtime.agent_host with { title 'agent_host'; description ''; technology ''; navigateTo runtime }
+    include esp.runtime.agent_host_console with { title 'Agent console'; description 'agent_host'; technology ''; navigateTo runtime }
     include esp.runtime.claw_lua_runtime with { title 'Lua Runtime'; description 'claw_lua_runtime'; technology ''; navigateTo lua_execution }
     include esp.runtime.app_registry with { title 'App registry'; description 'app_registry'; technology ''; navigateTo app_packages }
     include esp.network.wifi_manager with { title 'Wi-Fi'; description 'wifi_manager'; technology '' }
@@ -34,13 +34,15 @@ views {
     include esp.media.audio_playback with { title '音频播放'; description 'audio_playback'; technology '' }
     include esp.media.display_service with { title '显示服务'; description 'display_service'; technology '' }
     include esp.media.esp_painter with { title '图形绘制'; description 'esp_painter'; technology '' }
+    include esp.ui.claw_console with { title 'REPL 引擎'; description 'claw_console'; technology ''; navigateTo lua_execution }
     include esp.ui.system_ui with { title 'System UI'; description 'system_ui'; technology ''; navigateTo app_packages }
-    include esp.app_shell.app_claw.lifecycle with { title '生命周期'; description ''; technology ''; navigateTo lifecycle }
-    include esp.app_shell.app_claw.im_bridge with { title 'IM 入站桥接'; description ''; technology ''; navigateTo im_ingress }
-    include esp.app_shell.app_claw.agent_bridge with { title 'Agent 事件桥接'; description ''; technology ''; navigateTo web_im_details }
-    include esp.app_shell.app_claw.automation_bridge with { title '自动化回调'; description ''; technology ''; navigateTo automation_sources }
-    include esp.app_shell.app_claw.ui_bridge with { title 'UI 回调'; description ''; technology ''; navigateTo app_packages }
-    include esp.app_shell.app_claw.cli with { title 'CLI'; description ''; technology ''; navigateTo lua_execution }
+    include esp.main.lifecycle with { title '生命周期'; description 'app_runtime'; technology ''; navigateTo lifecycle }
+    include esp.main.lua_modules with { title 'Lua 模块装配'; description 'app_lua_modules'; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.im.host with { title 'IM host'; description ''; technology ''; navigateTo im_ingress }
+    include esp.main.agent_bridge with { title 'Agent 事件桥接'; description ''; technology ''; navigateTo web_im_details }
+    include esp.main.automation_bridge with { title '自动化回调'; description ''; technology ''; navigateTo automation_sources }
+    include esp.main.ui_bridge with { title 'UI 回调'; description ''; technology ''; navigateTo app_packages }
+    include esp.main.cli with { title 'CLI'; description ''; technology ''; navigateTo lua_execution }
     include esp.lua_modules.agent with { title 'Agent API'; description 'lua_module_agent'; technology ''; navigateTo agent_admission }
     include esp.lua_modules.im with { title 'IM API 与服务'; description 'lua_module_im'; technology ''; navigateTo message_flow }
     include esp.lua_modules.router with { title 'Router API 与服务'; description 'lua_module_router'; technology ''; navigateTo automation }

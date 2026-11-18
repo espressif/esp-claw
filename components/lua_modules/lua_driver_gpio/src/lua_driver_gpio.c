@@ -162,3 +162,5 @@ esp_err_t lua_driver_gpio_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "gpio", luaopen_gpio, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_driver_gpio_desc, "gpio", lua_driver_gpio_register);

@@ -27,13 +27,13 @@ return require("mcp").list_tools({server_url="http://esp-claw.local:18791"})
 
 ## 设备开发
 
-在可信局域网内显式启用 `CONFIG_APP_CLAW_MCP_DEVELOPMENT` 和 `CONFIG_APP_CLAW_MCP_SERVER`。服务设置启用时，宿主在 Runtime 初始化后启动监听。先调用 `device.describe`，通过 `lua.modules` 发现实际模块，再用 `lua.reference` 阅读匹配固件的 API 文档和示例；有文档不代表模块可用或硬件已就绪。
+在可信局域网内显式启用 `CONFIG_APP_MCP_DEVELOPMENT` 和 `CONFIG_APP_MCP_SERVER`。服务设置启用时，宿主在 Runtime 初始化后启动监听。先调用 `device.describe`，通过 `lua.modules` 发现实际模块，再用 `lua.reference` 阅读匹配固件的 API 文档和示例；有文档不代表模块可用或硬件已就绪。
 
 用 `lua.upload` 分块上传 UTF-8 脚本并取得不可变的发布路径，`lua.check` 只编译不执行，`lua.start` 异步接受任务。通过 `lua.jobs`/`lua.logs` 查询，用 `lua.result` 读取大结果，`lua.cancel` 请求协作取消，结束后用 `lua.remove` 清理脚本。保留日志和文件游标；提交响应丢失后不要盲目重试。只读查询不占任务槽。参数和限制详见模块 README。
 
 该端点仍未鉴权，并拒绝浏览器 Origin 头。开发工具默认关闭。支持的 Streamable HTTP 配置为 `2025-03-26` / `2025-06-18` / `2025-11-25`，最多八个会话，请求上限 16 KiB。不声明 GET 订阅、MCP Tasks 或 `2026-07-28` 生命周期。运行时服务开关无需重启；启用未编译能力或改变 Lua 模块选择需要更新固件或重启配置。
 
-`CONFIG_APP_CLAW_MCP_STACK_PSRAM` 将 12 KiB HTTP 任务栈放入 PSRAM；支持外部任务栈且启用 Flash 自动挂起时默认开启，其他配置使用内部栈。自动挂起用于保证该任务上传文件和查询 VM 访问 Flash 时的缓存安全。PSRAM 栈分配失败会导致监听启动失败，不回退到内部 RAM。任务控制块、同步对象和部分网络控制资源仍占用内部 RAM。
+`CONFIG_APP_MCP_STACK_PSRAM` 将 12 KiB HTTP 任务栈放入 PSRAM；支持外部任务栈且启用 Flash 自动挂起时默认开启，其他配置使用内部栈。自动挂起用于保证该任务上传文件和查询 VM 访问 Flash 时的缓存安全。PSRAM 栈分配失败会导致监听启动失败，不回退到内部 RAM。任务控制块、同步对象和部分网络控制资源仍占用内部 RAM。
 
 Mosaico 的 mDNS 协议状态与收发、解析缓冲区在服务启动时从 PSRAM 动态申请，关闭时释放；单例入口位于外部静态区，任务控制块从内部堆动态申请。构建检查拒绝新增 MCP/mDNS 内部静态存储，但这不代表运行时内部堆占用为零。停止 MCP 监听会释放 mDNS 服务，后续发现查询可在共享句柄的互斥保护下重新启动它。
 

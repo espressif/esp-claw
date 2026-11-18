@@ -652,9 +652,9 @@ idf.py build
 当前实现的关键入口用于核对迁移，不作为迁移后的 API：
 
 - [Lua runtime 生命周期和上下文](../../components/claw_modules/claw_lua_runtime/include/claw_lua_runtime.h)
-- [应用启动顺序](../../components/app_shell/app_claw/app_claw.c)
-- [Lua 模块注册和配置](../../components/app_shell/app_claw/app_lua_modules.c)
-- [原生 Lua 控制台](../../components/app_shell/app_claw/cmd_lua.c)
+- [应用启动顺序](../../application/edge_agent/main/app_runtime.c)
+- [Lua 模块注册和配置](../../application/edge_agent/main/app_lua_modules.c)
+- [原生 Lua 控制台](../../components/runtime/claw_lua_runtime/src/claw_lua_console.c)
 - [JSON 值转换](../../components/lua_modules/lua_module_json/src/lua_module_json.c)
 - [thread 的跨 VM 输出桥](../../components/lua_modules/lua_module_thread/src/thread_job.c)
 - [thread 同步对象和限额](../../components/lua_modules/lua_module_thread/src/thread_sync.c)

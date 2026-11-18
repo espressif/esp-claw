@@ -97,7 +97,6 @@ export const en = {
   navWebReq: 'Network & Search Config',
   navMemory: 'Memory',
   navServices: 'Services',
-  navLuaModules: 'Lua Modules',
   navFiles: 'Files',
   navWebIm: 'Web Chat',
 
@@ -298,17 +297,6 @@ export const en = {
   serviceMcpServer: 'Allow the MCP script server',
   serviceMcpHint: 'A Lua script still configures exports and starts the listener.',
 
-  sectionLuaModules: 'Lua Modules',
-  luaModulesDescription:
-    'Choose which Lua modules are available to scripts. This does not start or stop native services. Changes take effect after restart.',
-  luaModulesSearchPlaceholder: 'Search modules…',
-  luaModulesSummary: '{enabled} enabled / {total} total',
-  luaModulesSelectAll: 'Select All',
-  luaModulesClearAll: 'Clear All',
-  luaModulesLoading: 'Loading Lua modules…',
-  luaModulesLoadError: 'Failed to load Lua modules',
-  luaModulesNameCol: 'Lua Module',
-  luaModulesNoResult: 'No Lua module matches the current filter.',
   idCol: 'ID',
 
   sectionAdvanced: 'Advanced Settings',

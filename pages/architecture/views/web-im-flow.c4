@@ -31,28 +31,26 @@ views {
   dynamic view web_im_details {
     variant sequence
     title '细节 · Web IM 的目录与通知'
-    description '临时文字与工具状态经应用桥直接进入 HTTP 有界队列，不写盘。生命周期变化仍触发 Catalog 通知；OUTPUT_END 保留 Router 投递，历史由 Rust 保存。'
+    description '临时文字与工具状态经 agent_host observer 直接进入 HTTP 有界队列，不写盘。IM host observer 在生命周期变化时通知 Catalog；OUTPUT_END 保留 Router 投递，历史由 Rust 保存。'
     order 24
 
     esp.http -> esp.lua_modules.im.catalog '定位会话并提交'
     esp.lua_modules.im.catalog -> esp.runtime.agent_host 'open：所选 Session'
-    esp.lua_modules.im.catalog -> esp.app_shell.app_claw.im_bridge 'publish_input：消息 + 所选 Session'
-    esp.app_shell.app_claw.im_bridge -> esp.lua_modules.router.service '关联待响应请求；发布可信消息'
+    esp.lua_modules.im.catalog -> esp.lua_modules.im.host 'publish_input：消息 + 所选 Session'
+    esp.lua_modules.im.host -> esp.lua_modules.router.service '关联待响应请求；发布可信消息'
     esp.lua_modules.router.service -> esp.runtime.agent_host 'agent_input：打断或响应'
-    esp.runtime.agent_host -> esp.app_shell.app_claw.agent_bridge '文字增量 / 工具状态'
-    esp.app_shell.app_claw.agent_bridge -> esp.http 'try enqueue：溢出标记重同步'
+    esp.runtime.agent_host -> esp.http 'observer：文字增量 / 工具状态 try enqueue'
     esp.http -> browser '文字流 / 可折叠过程'
-    esp.runtime.agent_host -> esp.app_shell.app_claw.agent_bridge '生命周期变化'
-    esp.app_shell.app_claw.agent_bridge -> esp.lua_modules.im.catalog 'notify：会话状态变化'
+    esp.runtime.agent_host -> esp.lua_modules.im.host 'observer：生命周期变化'
+    esp.lua_modules.im.host -> esp.lua_modules.im.catalog 'notify：会话状态变化'
     esp.lua_modules.im.catalog -> esp.http 'change callback'
     esp.http -> browser 'sessions.changed'
 
     include esp.http with { title 'HTTP / Web IM'; description ''; technology ''; navigateTo web_im }
     include esp.lua_modules.im.catalog with { title 'IM Catalog'; description ''; technology ''; navigateTo router_delivery }
-    include esp.app_shell.app_claw.im_bridge with { title '应用入口'; description ''; technology ''; navigateTo im_ingress }
+    include esp.lua_modules.im.host with { title 'IM host'; description ''; technology ''; navigateTo im_ingress }
     include esp.lua_modules.router.service with { title 'Router'; description ''; technology ''; navigateTo router_concurrency }
-    include esp.runtime.agent_host with { title 'agent_host'; description ''; technology ''; navigateTo runtime }
-    include esp.app_shell.app_claw.agent_bridge with { title '应用回调'; description ''; technology ''; navigateTo web_im_output }
+    include esp.runtime.agent_host with { title 'agent_host'; description 'observer + sink'; technology ''; navigateTo web_im_output }
     include browser with { title '浏览器'; description ''; technology ''; navigateTo web_im }
     style * { size small }
     autoLayout LeftRight 80 45
@@ -64,7 +62,7 @@ views {
     description 'OUTPUT_END 在应用桥接中构造 payload JSON 并发布 Router。web 后端的 outbound 回调向 HTTP 任务排队刷新通知；Gateway 完成不等待 WebSocket 发送。Router 独立结果线程中的 on_result 保存 Catalog 并通知。'
     order 25
 
-    esp.app_shell.app_claw.agent_bridge -> esp.lua_modules.router.service 'OUTPUT_END：发布输出段'
+    esp.main.agent_bridge -> esp.lua_modules.router.service 'OUTPUT_END：发布输出段'
     esp.lua_modules.router.service -> esp.lua_modules.im.gateway 'im_send：channel = web'
     esp.lua_modules.im.gateway -> esp.lua_modules.im.local '调用 web 后端'
     esp.lua_modules.im.local -> esp.http 'outbound：排队刷新通知'
@@ -73,7 +71,7 @@ views {
       esp.lua_modules.im.gateway -> esp.lua_modules.router.service '发送完成；随后执行 on_result'
     }
 
-    include esp.app_shell.app_claw.agent_bridge with { title '应用事件桥'; description 'host worker 回调'; technology ''; navigateTo web_im_details }
+    include esp.main.agent_bridge with { title '应用事件桥'; description 'host worker 回调'; technology ''; navigateTo web_im_details }
     include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo router_delivery }
     include esp.lua_modules.im.gateway with { title 'IM Gateway'; description ''; technology ''; navigateTo im_egress }
     include esp.lua_modules.im.local with { title 'Web 后端'; description 'claw_im_local'; technology ''; navigateTo ownership }

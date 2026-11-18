@@ -750,3 +750,5 @@ esp_err_t lua_module_display_register(claw_lua_runtime_handle_t runtime)
     esp_err_t err = claw_lua_runtime_register_module(runtime, "display", luaopen_display, NULL, NULL);
     return err == ESP_OK ? claw_lua_runtime_register_cleanup(runtime, lua_display_exit_cleanup) : err;
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_display_desc, "display", lua_module_display_register);
