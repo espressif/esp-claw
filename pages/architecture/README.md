@@ -30,7 +30,10 @@ corepack pnpm dev
 | `web_im` / `web_im_details` / `web_im_output` | Web IM 提交、Catalog 通知和 web 后端通知 |
 | `automation_sources` | Scheduler、启动与显式事件发布 |
 | `storage` / `ownership` | 存储位置与源码职责 |
+| `component_dependencies` | 主要组件的源码组合与选定直接构建依赖（CMake / 组件清单） |
 | `build_pipeline` | 固件、SYSTEM 与 DATA 初始镜像 |
+
+`component_dependencies` 用嵌套框表示源码组合，虚线箭头从依赖方指向被依赖方；每条依赖的 `metadata.source` 指向声明它的 `CMakeLists.txt` 或 `idf_component.yml`。该图省略 SDK、公共工具与各 Lua 模块共有的 `claw_lua_runtime` 依赖；Router 到 Lua Runtime 的 job 依赖单独保留。`agent-framework` 按一个 IDF 组件折叠，点击可查看 Rust 执行细节。应用通过回调连接 Router、Agent 和 IM，不据此添加反向构建依赖；可选 UI 是否引入取决于配置。
 
 ## 实现边界
 

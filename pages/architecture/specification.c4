@@ -19,7 +19,7 @@ specification {
   element directory { style { shape document; color amber } }
   element artifact { style { shape document; color gray } }
 
-  // Direction describes the named interaction, not a CMake dependency.
+  // Runtime relationships describe the named interaction, not a CMake dependency.
   relationship calls { color primary; line solid }
   relationship manages { color gray; line dotted }
   relationship registers { color green; line dotted }
@@ -28,4 +28,5 @@ specification {
   relationship reads { color indigo; line dashed }
   relationship writes { color amber; line solid }
   relationship builds { color gray; line dashed }
+  relationship depends_on { color indigo; line dashed }
 }

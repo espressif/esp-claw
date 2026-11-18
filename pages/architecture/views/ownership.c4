@@ -17,7 +17,7 @@ views {
     include esp.rust with { title 'agent-framework/'; description ''; technology '' }
     include build_support with { title 'components/build_support/'; description ''; technology '' }
     include compat with { title 'components/compat/'; description ''; technology '' }
-    include esp.app_shell.app_claw with { title 'app_claw'; description '装配、生命周期与跨模块桥接'; technology '' }
+    include esp.app_shell.app_claw with { title 'app_claw'; description '装配、生命周期与跨模块桥接'; technology ''; navigateTo component_dependencies }
 
     include esp.foundation.claw_utils with { title '工具与路径'; description 'claw_utils'; technology ''; navigateTo storage }
     include esp.foundation.settings with { title 'NVS 设置'; description 'settings'; technology ''; navigateTo storage }
