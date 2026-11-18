@@ -31,7 +31,6 @@ struct system_ui_home_lobster_t {
     lv_obj_t *caption;
     lv_timer_t *timer;
     lobster_playback_t playback;
-    uint32_t frame_tick;
 #if CONFIG_APP_CLAW_AGENT_EVENT_LOG
     lv_display_t *display;
     int64_t sample_start_us;
@@ -105,18 +104,8 @@ static void render_frame(lv_timer_t *timer)
             lv_tileview_get_tile_active(s_ui.tileview) != s_ui.home_tile || s_ui.jobs_visible ||
             display_service_has_exclusive_session()) {
         system_ui_home_lobster_hide_locked();
-        lv_timer_set_period(timer, HOME_LOBSTER_FRAME_MS);
         return;
     }
-
-    // Keep the 20 fps cadence when LVGL's tick or display flush delays a frame.
-    uint32_t tick = lv_tick_get();
-    uint32_t elapsed_ms = view->playback.visible ? tick - view->frame_tick : HOME_LOBSTER_FRAME_MS;
-    uint32_t late_ms = elapsed_ms % HOME_LOBSTER_FRAME_MS;
-    lv_timer_set_period(timer, HOME_LOBSTER_FRAME_MS - late_ms);
-    if (elapsed_ms < HOME_LOBSTER_FRAME_MS)
-        return;
-    view->frame_tick = tick - late_ms;
 
     system_ui_agent_activity_t activity;
     esp_err_t err = s_ui.get_agent_activity(&activity, s_ui.agent_activity_ctx);

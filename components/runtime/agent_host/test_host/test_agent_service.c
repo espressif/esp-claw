@@ -909,7 +909,7 @@ static void test_activity_snapshot(void)
     assert(claw_agent_session_delete(first) == ESP_OK);
     assert(claw_agent_session_delete(second) == ESP_OK);
     // Keep the main fixture's response counters independent of this fixture.
-    atomic_store(&responses, 0);
+    atomic_fetch_sub(&responses, 1);
 }
 
 int main(int argc, char **argv)
