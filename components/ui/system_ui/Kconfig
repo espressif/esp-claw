@@ -1,0 +1,4 @@
+config SYSTEM_UI_HOME_LOBSTER
+    bool "Show the Agent lobster on the Mosaico home screen"
+    depends on ESP_BOARD_ESP_MOSAICO && APP_CLAW_SYSTEM_UI_ENABLE && SPIRAM
+    default y

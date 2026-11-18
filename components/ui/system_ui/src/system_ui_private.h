@@ -179,6 +179,10 @@ typedef struct {
     char job_id[SYSTEM_UI_JOB_ID_LEN];
 } system_ui_jobs_row_t;
 
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+typedef struct system_ui_home_lobster_t *system_ui_home_lobster_handle_t;
+#endif
+
 typedef struct {
     lv_obj_t *home_screen;
     lv_obj_t *home_tile;
@@ -188,6 +192,11 @@ typedef struct {
     lv_obj_t *time_label;
     lv_obj_t *date_label;
     lv_timer_t *home_clock_timer;
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+    system_ui_home_lobster_handle_t home_lobster;
+    system_ui_agent_activity_cb_t get_agent_activity;
+    void *agent_activity_ctx;
+#endif
     lv_obj_t *overlay_root;
     lv_obj_t *overlay_dot;
     lv_timer_t *overlay_timer;
@@ -262,6 +271,11 @@ esp_err_t system_ui_create_home_locked(void);
 void system_ui_home_update_locked(void);
 void system_ui_delete_home_locked(void);
 void system_ui_load_screen_locked(lv_obj_t *screen);
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+esp_err_t system_ui_home_lobster_create_locked(void);
+void system_ui_home_lobster_hide_locked(void);
+void system_ui_home_lobster_delete_locked(void);
+#endif
 
 esp_err_t system_ui_launcher_load_locked(void);
 esp_err_t system_ui_launcher_create_pages_locked(void);

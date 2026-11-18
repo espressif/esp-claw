@@ -10,9 +10,16 @@
 
 #include "display_service.h"
 #include "esp_check.h"
+#include "esp_log.h"
 
 #define SYSTEM_UI_HOME_CLOCK_CENTER_PCT 45
 #define SYSTEM_UI_HOME_DATE_Y_PCT 56
+#define SYSTEM_UI_HOME_COMPACT_TIME_WIDTH 104
+#define SYSTEM_UI_HOME_COMPACT_DATE_WIDTH 168
+#define SYSTEM_UI_HOME_COMPACT_TIME_X (-86)
+#define SYSTEM_UI_HOME_COMPACT_DATE_X 50
+#define SYSTEM_UI_HOME_COMPACT_CLOCK_Y 60
+#define SYSTEM_UI_HOME_COMPACT_CLOCK_HEIGHT 34
 
 typedef struct {
     int32_t pad;
@@ -136,24 +143,40 @@ static esp_err_t system_ui_create_home_tile_locked(void)
     lv_obj_clear_flag(s_ui.home_tile, LV_OBJ_FLAG_SCROLLABLE);
     system_ui_apply_font(s_ui.home_tile);
 
+    bool compact_clock = false;
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+    esp_err_t lobster = system_ui_home_lobster_create_locked();
+    compact_clock = lobster == ESP_OK;
+    if (lobster != ESP_OK && lobster != ESP_ERR_NOT_SUPPORTED) {
+        ESP_LOGW(SYSTEM_UI_TAG, "Home lobster unavailable: %s", esp_err_to_name(lobster));
+    }
+#endif
     ESP_RETURN_ON_ERROR(system_ui_home_create_status_bar_locked(&layout), SYSTEM_UI_TAG, "create status bar failed");
 
     s_ui.time_label = lv_label_create(s_ui.home_tile);
     ESP_RETURN_ON_FALSE(s_ui.time_label != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create time failed");
-    lv_obj_set_size(s_ui.time_label, layout.clock_w, layout.clock_h);
+    lv_obj_set_size(s_ui.time_label, compact_clock ? SYSTEM_UI_HOME_COMPACT_TIME_WIDTH : layout.clock_w,
+                    compact_clock ? SYSTEM_UI_HOME_COMPACT_CLOCK_HEIGHT : layout.clock_h);
     lv_label_set_long_mode(s_ui.time_label, LV_LABEL_LONG_CLIP);
     lv_obj_set_style_text_color(s_ui.time_label, system_ui_color(SYSTEM_UI_COLOR_TEXT), 0);
     lv_obj_set_style_text_align(s_ui.time_label, LV_TEXT_ALIGN_CENTER, 0);
-    system_ui_apply_clock_font(s_ui.time_label);
-    lv_obj_align(s_ui.time_label, LV_ALIGN_TOP_MID, 0, layout.clock_y);
+    if (compact_clock) {
+        system_ui_apply_font(s_ui.time_label);
+        lv_obj_align(s_ui.time_label, LV_ALIGN_TOP_MID, SYSTEM_UI_HOME_COMPACT_TIME_X,
+                     SYSTEM_UI_HOME_COMPACT_CLOCK_Y);
+    } else {
+        system_ui_apply_clock_font(s_ui.time_label);
+        lv_obj_align(s_ui.time_label, LV_ALIGN_TOP_MID, 0, layout.clock_y);
+    }
 
     s_ui.date_label = lv_label_create(s_ui.home_tile);
     ESP_RETURN_ON_FALSE(s_ui.date_label != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create date failed");
-    lv_obj_set_width(s_ui.date_label, layout.clock_w);
+    lv_obj_set_width(s_ui.date_label, compact_clock ? SYSTEM_UI_HOME_COMPACT_DATE_WIDTH : layout.clock_w);
     lv_obj_set_style_text_color(s_ui.date_label, system_ui_color(SYSTEM_UI_COLOR_MUTED), 0);
     lv_obj_set_style_text_align(s_ui.date_label, LV_TEXT_ALIGN_CENTER, 0);
     system_ui_apply_font(s_ui.date_label);
-    lv_obj_align(s_ui.date_label, LV_ALIGN_TOP_MID, 0, layout.date_y);
+    lv_obj_align(s_ui.date_label, LV_ALIGN_TOP_MID, compact_clock ? SYSTEM_UI_HOME_COMPACT_DATE_X : 0,
+                 compact_clock ? SYSTEM_UI_HOME_COMPACT_CLOCK_Y : layout.date_y);
 
     s_ui.home_clock_timer = lv_timer_create(system_ui_home_clock_timer_cb, 1000, NULL);
     ESP_RETURN_ON_FALSE(s_ui.home_clock_timer != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create home clock timer failed");
@@ -236,6 +259,9 @@ esp_err_t system_ui_reload_home(void)
 
 void system_ui_delete_home_locked(void)
 {
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+    system_ui_home_lobster_delete_locked();
+#endif
     if (s_ui.home_clock_timer) {
         lv_timer_delete(s_ui.home_clock_timer);
         s_ui.home_clock_timer = NULL;

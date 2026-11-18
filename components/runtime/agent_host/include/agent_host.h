@@ -36,6 +36,22 @@ typedef struct {
     size_t max_output_bytes;   // Per stream, default 32 KiB, maximum 256 KiB.
 } agent_host_config_t;
 
+typedef enum {
+    AGENT_HOST_TURN_NONE,
+    AGENT_HOST_TURN_SUCCEEDED,
+    AGENT_HOST_TURN_FAILED,
+    AGENT_HOST_TURN_CANCELLED,
+    AGENT_HOST_TURN_INTERRUPTED,
+} agent_host_turn_result_t;
+
+typedef struct {
+    size_t active_turns;
+    size_t waiting_turns; // Subset of active_turns awaiting approval.
+    agent_host_turn_result_t last_result;
+    uint32_t completion_seq;
+    int64_t completed_at_us; // esp_timer_get_time() clock.
+} agent_host_activity_t;
+
 // Rust AgentSystem is borrowed, initialized/started/stopped/deinitialized by host.
 // Create may precede Rust init; no session calls until Rust start.
 esp_err_t agent_host_create(const agent_host_config_t *config, agent_host_handle_t *out);
@@ -43,6 +59,11 @@ esp_err_t agent_host_create(const agent_host_config_t *config, agent_host_handle
 // Quiesce external callers first. Stop is terminal; delete after success.
 esp_err_t agent_host_stop(agent_host_handle_t handle, uint32_t timeout_ms);
 esp_err_t agent_host_delete(agent_host_handle_t handle);
+// Snapshot of observed turns across owned streams. The result describes the turn
+// that last returned the host to idle, and expires as soon as another turn starts.
+// Returns ESP_ERR_NOT_FINISHED immediately on lock contention. The caller keeps
+// the service alive through the call; out is written only on success.
+esp_err_t agent_host_try_get_activity(agent_host_handle_t handle, agent_host_activity_t *out);
 esp_err_t agent_host_session_create(agent_host_handle_t handle, const claw_execution_context_t *ctx,
                                             claw_agent_session_persistence_t persistence, uint32_t *out_id);
 esp_err_t agent_host_session_open(agent_host_handle_t handle, const claw_execution_context_t *ctx,

@@ -280,6 +280,12 @@ static void system_ui_state_observer_cb(display_service_state_event_t event, voi
         return;
     }
 
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+    if (event == DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_LVGL_ENTERED ||
+        event == DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_RAW_ENTERED) {
+        system_ui_home_lobster_hide_locked();
+    }
+#endif
     switch (event) {
     case DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_LVGL_ENTERED:
         if (!display_service_exclusive_allows_system_overlay()) {
@@ -352,6 +358,10 @@ static void system_ui_delete_ui_locked(void)
     system_ui_delete_jobs_locked();
     system_ui_delete_overlay_locked();
     system_ui_delete_home_locked();
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+    s_ui.get_agent_activity = NULL;
+    s_ui.agent_activity_ctx = NULL;
+#endif
     system_ui_destroy_font_locked();
     system_ui_clear_callbacks_locked();
 }
@@ -395,6 +405,10 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
     ESP_GOTO_ON_ERROR(system_ui_vibration_init(), fail, SYSTEM_UI_TAG, "init vibration failed");
 
     ESP_GOTO_ON_ERROR(system_ui_lock(), fail, SYSTEM_UI_TAG, "lock failed");
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+    s_ui.get_agent_activity = config ? config->get_agent_activity : NULL;
+    s_ui.agent_activity_ctx = config ? config->agent_activity_ctx : NULL;
+#endif
     system_ui_create_font_locked(config && config->font_path ? config->font_path : SYSTEM_UI_DEFAULT_FONT_PATH,
                                  config ? config->font_size : SYSTEM_UI_DEFAULT_FONT_SIZE);
     ret = system_ui_create_home_locked();
@@ -418,29 +432,14 @@ fail:
     return ret;
 }
 
-esp_err_t system_ui_quiesce(uint32_t timeout_ms)
-{
-    s_ui.event_task_stop = true;
-    if (s_ui.event_task && s_ui.event_queue) {
-        system_ui_work_event_t event = {.type = SYSTEM_UI_WORK_EVENT_STOP, .generation = s_ui.generation};
-        (void)xQueueSend(s_ui.event_queue, &event, 0);
-    }
-    int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
-    while (s_ui.event_task) {
-        if (esp_timer_get_time() >= deadline)
-            return ESP_ERR_TIMEOUT;
-        vTaskDelay(pdMS_TO_TICKS(1) ? pdMS_TO_TICKS(1) : 1);
-    }
-    system_ui_stop();
-    return ESP_OK;
-}
-
-void system_ui_stop(void)
+static esp_err_t system_ui_teardown(void)
 {
     s_ui.generation++;
     system_ui_stop_event_task();
 
-    if (display_service_is_started() && system_ui_lock() == ESP_OK) {
+    if (display_service_is_started()) {
+        // The LVGL timer borrows application state until it is deleted under this lock.
+        ESP_RETURN_ON_ERROR(system_ui_lock(), SYSTEM_UI_TAG, "lock for UI teardown failed");
         system_ui_delete_ui_locked();
         system_ui_unlock();
     } else {
@@ -462,6 +461,28 @@ void system_ui_stop(void)
         (void)display_service_close(s_ui.display_session);
         s_ui.display_session = NULL;
     }
+    return ESP_OK;
+}
+
+esp_err_t system_ui_quiesce(uint32_t timeout_ms)
+{
+    s_ui.event_task_stop = true;
+    if (s_ui.event_task && s_ui.event_queue) {
+        system_ui_work_event_t event = {.type = SYSTEM_UI_WORK_EVENT_STOP, .generation = s_ui.generation};
+        (void)xQueueSend(s_ui.event_queue, &event, 0);
+    }
+    int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+    while (s_ui.event_task) {
+        if (esp_timer_get_time() >= deadline)
+            return ESP_ERR_TIMEOUT;
+        vTaskDelay(pdMS_TO_TICKS(1) ? pdMS_TO_TICKS(1) : 1);
+    }
+    return system_ui_teardown();
+}
+
+void system_ui_stop(void)
+{
+    (void)system_ui_teardown();
 }
 
 bool system_ui_is_started(void)

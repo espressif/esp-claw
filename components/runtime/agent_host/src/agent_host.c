@@ -28,6 +28,8 @@ typedef struct {
     uint32_t id, turn_id, request_id, last_turn_id;
     bool open, closing, deleted, publishing_request, receive_failed;
     bool restricted, active_route_valid;
+    bool turn_did_work;
+    agent_host_turn_result_t turn_failure;
     claw_execution_source_t owner_source;
     uint64_t owner_session;
     char principal[PRINCIPAL_BYTES];
@@ -63,6 +65,9 @@ struct agent_host_t {
     route_history_t *routes;
     size_t route_next, route_wait_count;
     route_wait_t *route_waits;
+    agent_host_turn_result_t last_result;
+    uint32_t completion_seq;
+    int64_t completed_at_us;
     bool stopping; // Protected by mutex; lifecycle methods serialized by host.
     atomic_bool running;
 };
@@ -78,6 +83,54 @@ static void unlock(agent_host_handle_t h)
 {
     xSemaphoreGive(h->mutex);
 }
+
+static agent_host_activity_t activity_locked(agent_host_handle_t h)
+{
+    agent_host_activity_t activity = {
+        .last_result = h->last_result,
+        .completion_seq = h->completion_seq,
+        .completed_at_us = h->completed_at_us,
+    };
+    for (size_t i = 0; i < h->config.max_sessions; ++i) {
+        const session_t *session = h->sessions[i];
+        if (session && session->turn_id) {
+            ++activity.active_turns;
+            activity.waiting_turns += session->request_id && !session->closing;
+        }
+    }
+    return activity;
+}
+
+esp_err_t agent_host_try_get_activity(agent_host_handle_t h, agent_host_activity_t *out)
+{
+    if (!h || !out)
+        return ESP_ERR_INVALID_ARG;
+    if (xSemaphoreTake(h->mutex, 0) != pdTRUE)
+        return ESP_ERR_NOT_FINISHED;
+    esp_err_t err = h->stopping ? ESP_ERR_INVALID_STATE : ESP_OK;
+    if (err == ESP_OK)
+        *out = activity_locked(h);
+    unlock(h);
+    return err;
+}
+
+// Called after clearing the retiring turn ID while still under the host lock.
+static void finish_activity_locked(agent_host_handle_t h, const session_t *session)
+{
+    agent_host_turn_result_t result = session->turn_failure;
+    if (result == AGENT_HOST_TURN_NONE) {
+        if (session->closing || h->stopping)
+            result = AGENT_HOST_TURN_CANCELLED;
+        else if (session->turn_did_work)
+            result = AGENT_HOST_TURN_SUCCEEDED;
+    }
+    if (result != AGENT_HOST_TURN_NONE && activity_locked(h).active_turns == 0) {
+        h->last_result = result;
+        ++h->completion_seq;
+        h->completed_at_us = esp_timer_get_time();
+    }
+}
+
 static bool restricted(const claw_execution_context_t *ctx)
 {
     return ctx->source == CLAW_EXECUTION_MODEL || ctx->source == CLAW_EXECUTION_MCP;
@@ -273,6 +326,10 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
     case CLAW_AGENT_EVENT_KIND_TURN_STARTED:
         reset_output(s);
         s->suppressed = false;
+        s->turn_did_work = false;
+        s->turn_failure = AGENT_HOST_TURN_NONE;
+        h->last_result = AGENT_HOST_TURN_NONE;
+        h->completed_at_us = 0;
         s->turn_id = event->data.turn_started.turn_id;
         s->last_turn_id = s->turn_id;
         view.turn_id = s->turn_id;
@@ -316,7 +373,9 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
         publish = h->config.emit_output_deltas && !s->discarded && !s->suppressed;
         break;
     case CLAW_AGENT_EVENT_KIND_OUTPUT_END:
+        s->turn_did_work = true;
         if (s->discarded) {
+            s->turn_failure = AGENT_HOST_TURN_FAILED;
             error.data.error.message = "Agent output exceeded its buffer budget or could not be allocated";
             view.event = &error;
         } else if (!s->suppressed && s->output_length)
@@ -327,6 +386,18 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
     case CLAW_AGENT_EVENT_KIND_ERROR:
         reset_output(s);
         s->suppressed = true;
+        s->turn_failure = AGENT_HOST_TURN_FAILED;
+        break;
+    case CLAW_AGENT_EVENT_KIND_ITERATION_STARTED:
+    case CLAW_AGENT_EVENT_KIND_TOOL_STARTED:
+        s->turn_did_work = true;
+        break;
+    case CLAW_AGENT_EVENT_KIND_CANCELLED:
+    case CLAW_AGENT_EVENT_KIND_INTERRUPTED:
+        if (s->turn_failure != AGENT_HOST_TURN_FAILED) {
+            s->turn_failure = event->kind == CLAW_AGENT_EVENT_KIND_CANCELLED
+                ? AGENT_HOST_TURN_CANCELLED : AGENT_HOST_TURN_INTERRUPTED;
+        }
         break;
     case CLAW_AGENT_EVENT_KIND_CLOSED:
         s->closing = true;
@@ -357,6 +428,9 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
     if (event->kind == CLAW_AGENT_EVENT_KIND_TURN_ENDED || event->kind == CLAW_AGENT_EVENT_KIND_CLOSED) {
         reset_output(s);
         s->request_id = s->turn_id = 0;
+        if (view.turn_id && (event->kind == CLAW_AGENT_EVENT_KIND_CLOSED ||
+                            event->data.turn_ended.turn_id == view.turn_id))
+            finish_activity_locked(h, s);
         memset(&s->active, 0, sizeof(s->active));
         s->active_route_valid = false;
     }

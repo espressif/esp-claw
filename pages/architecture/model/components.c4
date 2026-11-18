@@ -87,7 +87,7 @@ model {
       description '源码职责域；分组本身不是运行实例'
       metadata { source 'components/ui/' }
       system_ui = component 'system_ui' {
-        description 'Launcher、主屏与任务面板；消费 App registry 和显示服务'
+        description 'Launcher、主屏与任务面板；Mosaico 首页根据 Session 活动快照播放龙虾动画'
         metadata { source 'components/ui/system_ui/' }
       }
     }
@@ -114,7 +114,7 @@ model {
           metadata { source 'components/app_shell/app_claw/app_claw.c; components/app_shell/app_claw/app_event_result.c' }
         }
         ui_bridge = adapter 'Launcher / tasks bridge' {
-          description 'Launcher 选择转为 Lua job；任务查询、停止和刷新通过应用回调连接'
+          description 'Launcher 选择转为 Lua job；应用回调连接任务面板和 Mosaico 首页的 Agent 活动查询'
           metadata { source 'components/app_shell/app_claw/app_claw.c' }
         }
         cli = adapter 'CLI' {

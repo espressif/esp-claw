@@ -585,6 +585,8 @@ static void test_nonblocking_resolver(void)
     assert(agent_host_resolve_route(probe.service, probe.id, 1, resolved_route, &resolved[32]) ==
            ESP_ERR_NOT_FINISHED);
     assert(!atomic_load(&resolved[32].count));
+    agent_host_activity_t busy = {.active_turns = 7};
+    assert(agent_host_try_get_activity(probe.service, &busy) == ESP_ERR_NOT_FINISHED && busy.active_turns == 7);
     atomic_store(&hold_submit, false);
     pthread_join(thread, NULL);
     assert(agent_host_stop(probe.service, 3000) == ESP_OK);
@@ -808,6 +810,108 @@ static void test_terminal_stream_reentry(void)
     assert(agent_host_stop(probe.h, 3000) == ESP_OK);
     assert(agent_host_delete(probe.h) == ESP_OK);
 }
+
+static agent_host_activity_t wait_activity(agent_host_handle_t handle, size_t active, size_t waiting,
+                                           agent_host_turn_result_t result)
+{
+    agent_host_activity_t activity;
+    for (unsigned i = 0; i < 3000; ++i) {
+        if (agent_host_try_get_activity(handle, &activity) == ESP_OK &&
+                activity.active_turns == active && activity.waiting_turns == waiting &&
+                activity.last_result == result) {
+            return activity;
+        }
+        usleep(1000);
+    }
+    assert(false && "Agent activity did not match");
+    return (agent_host_activity_t){0};
+}
+
+static esp_err_t observe_activity_output(const agent_host_event_t *event, void *ctx)
+{
+    atomic_uint *output_count = ctx;
+    if (event->kind == AGENT_HOST_STREAM && event->event->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_END)
+        atomic_fetch_add(output_count, 1);
+    return ESP_OK;
+}
+
+static void test_activity_snapshot(void)
+{
+    agent_host_handle_t handle;
+    atomic_uint output_count = 0;
+    const agent_host_config_t config = {.on_event = observe_activity_output, .user_ctx = &output_count};
+    assert(agent_host_create(&config, &handle) == ESP_OK);
+    uint32_t first, second;
+    assert(agent_host_session_create(handle, &host, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, &first) == ESP_OK);
+    assert(agent_host_session_create(handle, &host, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, &second) == ESP_OK);
+    assert(agent_host_session_open(handle, &host, first) == ESP_OK);
+    assert(agent_host_session_open(handle, &host, second) == ESP_OK);
+    assert(wait_activity(handle, 0, 0, AGENT_HOST_TURN_NONE).completion_seq == 0);
+
+    emit(first, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
+    emit(first, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "intermediate");
+    emit(first, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
+    wait_counter(&output_count, 1);
+    assert(wait_activity(handle, 1, 0, AGENT_HOST_TURN_NONE).completion_seq == 0);
+    emit(first, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 9, NULL);
+    wait_activity(handle, 1, 1, AGENT_HOST_TURN_NONE);
+    emit(second, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
+    emit(second, CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, 1, NULL);
+    wait_activity(handle, 2, 1, AGENT_HOST_TURN_NONE);
+    esp_err_t err = ESP_ERR_INVALID_STATE;
+    for (unsigned i = 0; i < 100 && err == ESP_ERR_INVALID_STATE; ++i) {
+        err = agent_host_session_respond(handle, &host, first, 9, "approve");
+        if (err == ESP_ERR_INVALID_STATE)
+            usleep(1000);
+    }
+    assert(err == ESP_OK);
+    wait_activity(handle, 2, 0, AGENT_HOST_TURN_NONE);
+    emit(first, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 1, NULL);
+    assert(wait_activity(handle, 1, 0, AGENT_HOST_TURN_NONE).completion_seq == 0);
+    emit(second, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 1, NULL);
+    agent_host_activity_t completed = wait_activity(handle, 0, 0, AGENT_HOST_TURN_SUCCEEDED);
+    assert(completed.completion_seq == 1 && completed.completed_at_us > 0);
+
+    emit(first, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 2, NULL);
+    emit(first, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 2, NULL);
+    assert(wait_activity(handle, 0, 0, AGENT_HOST_TURN_NONE).completion_seq == 1);
+
+    const struct {
+        claw_agent_event_kind_t event;
+        agent_host_turn_result_t result;
+    } endings[] = {
+        {CLAW_AGENT_EVENT_KIND_ERROR, AGENT_HOST_TURN_FAILED},
+        {CLAW_AGENT_EVENT_KIND_CANCELLED, AGENT_HOST_TURN_CANCELLED},
+        {CLAW_AGENT_EVENT_KIND_INTERRUPTED, AGENT_HOST_TURN_INTERRUPTED},
+    };
+    for (unsigned i = 0; i < sizeof(endings) / sizeof(endings[0]); ++i) {
+        uint32_t turn = 3 + i;
+        emit(first, CLAW_AGENT_EVENT_KIND_TURN_STARTED, turn, NULL);
+        emit(first, CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, 1, NULL);
+        emit(first, endings[i].event, 0, "model failed");
+        emit(first, CLAW_AGENT_EVENT_KIND_TURN_ENDED, turn, NULL);
+        agent_host_activity_t outcome = wait_activity(handle, 0, 0, endings[i].result);
+        assert(outcome.completion_seq == 2 + i && outcome.completed_at_us >= completed.completed_at_us);
+    }
+
+    emit(second, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 2, NULL);
+    emit(second, CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, 1, NULL);
+    wait_activity(handle, 1, 0, AGENT_HOST_TURN_NONE);
+    atomic_store(&hold_close, true);
+    assert(agent_host_session_close(handle, &host, second) == ESP_OK);
+    atomic_store(&hold_close, false);
+    // Shutdown can emit TURN_ENDED without a separate CANCELLED event.
+    emit(second, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 2, NULL);
+    emit(second, CLAW_AGENT_EVENT_KIND_CLOSED, 0, NULL);
+    assert(wait_activity(handle, 0, 0, AGENT_HOST_TURN_CANCELLED).completion_seq == 5);
+    assert(agent_host_stop(handle, 3000) == ESP_OK);
+    assert(agent_host_delete(handle) == ESP_OK);
+    assert(claw_agent_session_delete(first) == ESP_OK);
+    assert(claw_agent_session_delete(second) == ESP_OK);
+    // Keep the main fixture's response counters independent of this fixture.
+    atomic_store(&responses, 0);
+}
+
 int main(int argc, char **argv)
 {
     check_result_authority();
@@ -817,6 +921,7 @@ int main(int argc, char **argv)
     test_reentrant_admission(true);
     test_terminal_stream_reentry();
     test_nonblocking_resolver();
+    test_activity_snapshot();
     agent_host_config_t limits = {
         .on_event = observe, .max_sessions = 16, .max_streams = 4, .max_pending_inputs = 2, .max_output_bytes = 16};
     assert(agent_host_create(&limits, &service) == ESP_OK);

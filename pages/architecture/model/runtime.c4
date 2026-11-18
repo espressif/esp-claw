@@ -134,6 +134,8 @@ model {
   esp.lua_modules.app.api -[calls]-> esp.lua_modules.app.service 'app.publish/remove'
   esp.app_shell.app_claw.lifecycle -[manages]-> esp.lua_modules.app.service '创建；Runtime 排空后释放'
   esp.ui.system_ui -[calls]-> esp.lua_modules.app.service '经宿主回调启动注册 App'
+  esp.ui.system_ui -[calls]-> esp.app_shell.app_claw.ui_bridge '首页可见时尝试读取 Agent 活动'
+  esp.app_shell.app_claw.ui_bridge -[calls]-> esp.runtime.agent_host '非阻塞读取活跃轮次、审批等待与最近终态'
   esp.lua_modules.app.service -[calls]-> esp.runtime.app_registry '校验、目录提交与发布/卸载'
   esp.lua_modules.app.service -[calls]-> esp.runtime.claw_lua_runtime '注册入口、可信身份与独占 display'
   esp.lua_modules.mcp_server.service -[calls]-> esp.lua_modules.app.service 'App 项目安装与共享启动'

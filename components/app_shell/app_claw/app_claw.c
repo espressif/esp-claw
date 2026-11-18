@@ -368,10 +368,51 @@ esp_err_t app_claw_set_network_ready_callback(app_claw_network_ready_fn network_
     return ESP_OK;
 }
 
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+static esp_err_t app_claw_ui_get_agent_activity(system_ui_agent_activity_t *out, void *user_ctx)
+{
+    (void)user_ctx;
+    // Running publishes the service handle. Shutdown quiesces the LVGL timer
+    // before releasing the handle, including a read already in flight.
+    if (!app_claw_is_running()) {
+        *out = (system_ui_agent_activity_t){.phase = SYSTEM_UI_AGENT_NOT_READY};
+        return ESP_OK;
+    }
+
+    agent_host_activity_t activity;
+    esp_err_t err = agent_host_try_get_activity(app_agent_service_get(), &activity);
+    if (err != ESP_OK)
+        return err;
+
+    static const system_ui_agent_result_t results[] = {
+        [AGENT_HOST_TURN_NONE] = SYSTEM_UI_AGENT_RESULT_NONE,
+        [AGENT_HOST_TURN_SUCCEEDED] = SYSTEM_UI_AGENT_RESULT_SUCCEEDED,
+        [AGENT_HOST_TURN_FAILED] = SYSTEM_UI_AGENT_RESULT_FAILED,
+        [AGENT_HOST_TURN_CANCELLED] = SYSTEM_UI_AGENT_RESULT_CANCELLED,
+        [AGENT_HOST_TURN_INTERRUPTED] = SYSTEM_UI_AGENT_RESULT_INTERRUPTED,
+    };
+    system_ui_agent_phase_t phase = SYSTEM_UI_AGENT_IDLE;
+    if (activity.active_turns)
+        phase = activity.active_turns > activity.waiting_turns ? SYSTEM_UI_AGENT_WORKING : SYSTEM_UI_AGENT_WAITING;
+    *out = (system_ui_agent_activity_t) {
+        .phase = phase,
+        .last_result = results[activity.last_result],
+        .completion_seq = activity.completion_seq,
+        .completed_at_us = activity.completed_at_us,
+    };
+    return ESP_OK;
+}
+#endif
+
 esp_err_t app_claw_ui_start(void)
 {
 #if CONFIG_APP_CLAW_SYSTEM_UI_ENABLE
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+    const system_ui_config_t ui_config = {.get_agent_activity = app_claw_ui_get_agent_activity};
+    ESP_RETURN_ON_ERROR(system_ui_start(&ui_config), TAG, "start system UI failed");
+#else
     ESP_RETURN_ON_ERROR(system_ui_start(NULL), TAG, "start system UI failed");
+#endif
 #if CONFIG_APP_CLAW_LUA_RUNTIME
     const system_ui_callbacks_t callbacks = {
         .on_launcher_select = app_claw_app_select_cb,

@@ -282,6 +282,9 @@ void system_ui_jobs_set_visible_locked(bool visible)
     }
     s_ui.jobs_visible = visible;
     if (visible) {
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+        system_ui_home_lobster_hide_locked();
+#endif
         system_ui_jobs_refresh_locked();
         lv_obj_remove_flag(s_ui.jobs_root, LV_OBJ_FLAG_HIDDEN);
         lv_obj_move_foreground(s_ui.jobs_root);
