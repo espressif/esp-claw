@@ -73,7 +73,3 @@ Transcript 是事实源，compaction 是“怎样装进当前 LLM context”的�
 ## 怎样增加一个新 Tool？
 
 实现 `ToolSpec` 与 sync/async/detached handler，归入有语义的 `ToolGroup`，声明风险 action，添加成功、错误、权限和取消测试。不要仅为 Tool 暴露新的全局状态。
-
-## 迁移总结放在哪里？
-
-[`rust-migration-summary.md`](../rust-migration-summary.md) 记录分支规模与历史。它回答“改了什么”，不是使用或 API 文档的替代品。

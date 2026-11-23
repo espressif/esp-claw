@@ -238,10 +238,8 @@ git diff -- snapshots/
 - 新增或变更公开 API 时同步 rustdoc、snapshot、示例和迁移说明。
 - 根据改动范围运行 Host、设备、文档和 archive 校验。
 
-## Roadmap 与迁移记录
+## 架构决策
 
-- 当前 Roadmap：[`roadmap.md`](roadmap.md)
-- Rust 迁移变更记录：[`rust-migration-summary.md`](rust-migration-summary.md)
 - 关键架构决策：[`docs/adr/`](docs/adr/README.md)
 
 ## License

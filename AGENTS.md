@@ -48,7 +48,7 @@ The LikeC4 viewer runs at `http://127.0.0.1:5175`; `corepack pnpm preview` serve
 
 Keep `index` as the five-role main flow, with `navigateTo` links to focused detail views. Use short view-local titles/descriptions while retaining full source metadata in the shared model. Put action names on arrows, keep ordinary request flows brief, and separate lifecycle, acceptance/cancellation, storage and source ownership from the main flow. Use sequence layout for call/return protocols and inspect rendered diagrams after layout changes.
 
-`pages/architecture/` is the single maintained LikeC4 project for the current whole-system architecture and implemented EventRouter refactor. Its `README.md` records the six delivery stages and links to the focused views; do not maintain a second copy of these models. Label any future proposals explicitly, and point `metadata.source` to existing repository-relative files.
+`pages/architecture/` is the single maintained LikeC4 project for the current whole-system architecture and implemented EventRouter refactor. Its `README.md` lists the focused views and implementation boundaries; do not maintain a second copy of these models. Label any future proposals explicitly, and point `metadata.source` to existing repository-relative files.
 
 Embedded settings UI:
 

@@ -45,22 +45,11 @@ corepack pnpm dev
 - Web IM 输入经 HTTP / Catalog 与平台 IM 共用应用 Router 入口，保留所选 Session 并关联待响应请求。Catalog change 和 Gateway 的 web 后端 outbound 都能触发 `sessions.changed`；通知后浏览器读取 Session 历史。`OUTPUT_END` 在应用事件桥中先发布 Router 事件，不直接通知 Catalog。
 - 局部 Router stop 可以在后端仍在执行时设置取消标志并等待真实完成。应用关停则先停止并排空 Gateway 入站、发送与回调，成功后才停止 Router；任何阶段超时都会保留对象及依赖。
 
-## EventRouter 六阶段交付记录
-
-| 阶段 | 已实施内容 |
-| --- | --- |
-| 1 | 可挂起的事件执行状态机；真实完成回填活动槽 |
-| 2 | Gateway 内置有界异步发送与原生 `im_send` |
-| 3 | 非阻塞 Agent C ABI / host 提交与原生 `agent_input` |
-| 4 | 原生默认规则、标量模板编译与显式迁移工具 |
-| 5 | 按可信 key 并发，限制事件、快照与发送额度 |
-| 6 | 规则 revision、旧快照保留及停止时事务排空 |
-
-代码依据包括 [Router 状态机](../../components/lua_modules/lua_module_router/src/router_execution.c)、[Agent host](../../components/runtime/agent_host/src/agent_host.c)、[IM Gateway](../../components/lua_modules/lua_module_im/src/claw_im_gateway.c) 和 [规则事务](../../components/lua_modules/lua_module_router/src/router_rules.c)。
+## 规则迁移
 
 恢复种子不会覆盖已有用户规则。通过 [迁移工具](../../tools/router_native_migration.py) 生成候选后，使用 `router.snapshot()` 读取当前 revision，再通过 `router.replace(candidate, snapshot.revision)` 应用；回退也需要重新读取 revision。普通转发 Job 的减少不等同实机延迟或内存收益，性能仍需在相同板卡与网络条件下测量。
 
-## EventRouter 隔离与回执修复
+## EventRouter 隔离与回执
 
 - 取消与过期队列项独立回收；结果回调使用单独有界线程。
 - Gateway 默认四个 worker 跨平台推进，平台内发送和回调保持顺序。

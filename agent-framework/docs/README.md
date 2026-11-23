@@ -65,7 +65,6 @@ docs/
 2. 行为契约：对应测试和 `snapshots/*.txt`。
 3. 构建行为：`Cargo.toml`、`CMakeLists.txt`、`build-idf-staticlib.sh` 与 CI。
 4. 稳定设计原则：本目录 `architecture/` 与已接受 ADR。
-5. 历史或计划：`rust-migration-summary.md`、`roadmap.md` 和 crate 内 roadmap；它们不是当前 API 的替代品。
 
 ## 维护规则
 
