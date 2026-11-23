@@ -13,7 +13,8 @@ REPO = CRATE.parents[2]
 
 LAYOUTS = [
     ("lua_abi::ExecutionContext", "claw_execution_context_t",
-     "source session_id agent_id turn_id request_id principal tool_call_id channel chat_id correlation_id deadline_us"),
+     "source session_id agent_id turn_id request_id principal tool_call_id channel chat_id correlation_id "
+     "event_lane deadline_us event_hops"),
     ("lua_abi::LuaRequest", "claw_lua_request_t",
      "code path args_json name exclusive timeout_ms timeout_set max_inline_result_bytes replace on_complete completion_ctx"),
     ("lua_abi::JobSnapshot", "claw_lua_job_snapshot_t", "job_id status json length"),

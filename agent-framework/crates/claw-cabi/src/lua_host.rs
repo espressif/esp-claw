@@ -81,7 +81,9 @@ impl InvocationContext {
                 .route
                 .as_ref()
                 .map_or(core::ptr::null(), |route| route.correlation_id.as_ptr()),
+            event_lane: core::ptr::null(),
             deadline_us: 0, // Runtime sets the request deadline; children inherit it.
+            event_hops: 0,
         }
     }
 }

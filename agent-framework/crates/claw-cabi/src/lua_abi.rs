@@ -18,7 +18,9 @@ pub(crate) struct ExecutionContext {
     pub channel: *const c_char,
     pub chat_id: *const c_char,
     pub correlation_id: *const c_char,
+    pub event_lane: *const c_char,
     pub deadline_us: i64,
+    pub event_hops: u32,
 }
 
 pub(crate) type CompletionCallback = unsafe extern "C" fn(*const c_char, c_int, *mut c_void);

@@ -3,6 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
+python3 crates/claw-cabi/test_host/check_lua_abi.py
 cargo check --workspace --all-targets
 
 # Snapshots depend on rustdoc output, so they are generated with one pinned nightly.
