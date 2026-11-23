@@ -22,17 +22,22 @@ static const char *roots[CLAW_PATH_ROOT_MAX];
 const char *claw_paths_get(claw_path_root_t root) { return roots[root]; }
 esp_err_t claw_paths_get_space(claw_path_root_t root, uint64_t *total, uint64_t *available) { (void)root; *total=16ULL*1024*1024*1024; *available=15ULL*1024*1024*1024; return ESP_OK; }
 static claw_execution_context_t context = {.source=CLAW_EXECUTION_MODEL, .principal="business", .session_id=UINT64_MAX};
-static char *run(claw_lua_runtime_handle_t runtime, const char *code, const char *path, claw_lua_job_status_t expected)
+static char *run_with_timeout(claw_lua_runtime_handle_t runtime, const char *code, const char *path,
+                              uint32_t timeout_ms, claw_lua_job_status_t expected)
 {
-    claw_lua_request_t request = {.code=code, .path=path};
+    claw_lua_request_t request = {.code = code, .path = path, .timeout_ms = timeout_ms, .timeout_set = timeout_ms > 0};
     claw_lua_job_id_t id;
     assert(claw_lua_runtime_submit(runtime, &request, &context, id) == ESP_OK);
     claw_lua_job_snapshot_t snapshot = {0};
-    esp_err_t err = claw_lua_runtime_wait(runtime, id, &context, 5000, &snapshot);
+    esp_err_t err = claw_lua_runtime_wait(runtime, id, &context, timeout_ms ? timeout_ms : 5000, &snapshot);
     if (err != ESP_OK || snapshot.status != expected) fprintf(stderr, "business job failed: %s\n", snapshot.json ? snapshot.json : "no snapshot");
     assert(err == ESP_OK && snapshot.status == expected);
     char *json = snapshot.json; snapshot.json = NULL; claw_lua_runtime_snapshot_free(&snapshot);
     return json;
+}
+static char *run(claw_lua_runtime_handle_t runtime, const char *code, const char *path, claw_lua_job_status_t expected)
+{
+    return run_with_timeout(runtime, code, path, 0, expected);
 }
 static void inspection_tests(claw_lua_runtime_handle_t runtime, lua_llm_inspect_handle_t module, llm_inspect_config_t *config)
 {
@@ -183,6 +188,13 @@ int main(int argc, char **argv)
             FILE *src=fopen(argv[2],"rb");assert(src); char *path;assert(asprintf(&path,"%s/business_tests.lua",data)>0);
             FILE *dst=fopen(path,"wb");assert(dst);int ch;while((ch=fgetc(src))!=EOF) fputc(ch,dst);fclose(src);fclose(dst);
             json=run(runtime,NULL,path,CLAW_LUA_JOB_DONE);free(json);free(path);
+            json = run_with_timeout(runtime,
+                "local s=require('storage'); local p=s.join_path(s.get_root_dir(),'slow.bin');"
+                "local r,e=require('http').request{url='https://allowed.test/slow-file',output_path=p,"
+                " timeout_ms=160000,io_timeout_ms=20000}; assert(r,e and e.message);"
+                "assert(r.bytes==13 and s.read_file(p)==string.rep('x',13)); return true",
+                NULL, 180000, CLAW_LUA_JOB_DONE);
+            free(json);
             for (unsigned attempt = 0; attempt < 20; ++attempt) {
                 json=run(runtime,"local held={}; for i=1,16 do held[i]=string.rep('z',25000) end; local ok,r=pcall(require('http').request,{url='https://allowed.test/large',max_bytes=70000}); assert(#held==16); assert(not ok or r==nil); return true",NULL,CLAW_LUA_JOB_DONE);free(json);
             }

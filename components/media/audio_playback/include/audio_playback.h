@@ -20,6 +20,7 @@ typedef enum {
     AUDIO_PLAYER_STOPPED,
     AUDIO_PLAYER_FINISHED,
     AUDIO_PLAYER_ERROR,
+    AUDIO_PLAYER_PREPARING,
 } audio_playback_state_t;
 
 typedef struct {

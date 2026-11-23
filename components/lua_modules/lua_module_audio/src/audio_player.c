@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "audio_private.h"
+#include "claw_lua_module.h"
 
 /* Only the player that acquired an output may release it. */
 static void audio_player_release_output(audio_player_t *player)
@@ -16,22 +17,23 @@ static void audio_player_release_output(audio_player_t *player)
     xSemaphoreGive(player->lock);
 }
 
+static void audio_player_log_control(lua_State *L, const char *action)
+{
+    const char *job_id = claw_lua_runtime_job_id(L);
+    ESP_LOGI(TAG, "Player control action=%s job=%s", action, job_id ? job_id : "-");
+}
+
 static const char *audio_player_state_name(audio_playback_state_t state)
 {
-    switch (state) {
-    case AUDIO_PLAYER_PLAYING: return "playing";
-    case AUDIO_PLAYER_PAUSED: return "paused";
-    case AUDIO_PLAYER_STOPPED: return "stopped";
-    case AUDIO_PLAYER_FINISHED: return "finished";
-    case AUDIO_PLAYER_ERROR: return "error";
-    default: return "idle";
-    }
+    return state == AUDIO_PLAYER_PLAYING ? "playing" : audio_playback_state_name(state);
 }
 
 static esp_err_t audio_player_write_pcm(const void *data, size_t bytes, void *ctx)
 {
     audio_player_t *player = (audio_player_t *)ctx;
-    if (!player || player->closed || !player->output || player->output->closed) {
+    // The output remains pinned until audio_playback_delete() joins the renderer.
+    // Already queued PCM can still arrive after Lua has started closing the player.
+    if (!player || !player->output) {
         ESP_LOGE(TAG, "Player write callback received invalid output");
         return ESP_ERR_INVALID_STATE;
     }
@@ -106,15 +108,21 @@ int lua_audio_player_new(lua_State *L)
     return 1;
 }
 
-int lua_audio_player_close(lua_State *L)
+static int audio_player_close(lua_State *L, const char *action)
 {
     audio_player_t *player = (audio_player_t *)luaL_checkudata(L, 1, AUDIO_PLAYER_META);
     if (!player || player->closed) {
         lua_pushboolean(L, 1);
         return 1;
     }
+    xSemaphoreTake(player->lock, portMAX_DELAY);
+    bool running = player->running;
     player->closed = true;
+    xSemaphoreGive(player->lock);
     if (player->service) {
+        if (running) {
+            audio_player_log_control(L, action);
+        }
         audio_playback_delete(player->service);
         player->service = NULL;
     }
@@ -137,9 +145,14 @@ int lua_audio_player_close(lua_State *L)
     return 1;
 }
 
+int lua_audio_player_close(lua_State *L)
+{
+    return audio_player_close(L, "close");
+}
+
 int lua_audio_player_gc(lua_State *L)
 {
-    return lua_audio_player_close(L);
+    return audio_player_close(L, "gc");
 }
 
 int lua_audio_player_play(lua_State *L)
@@ -192,6 +205,7 @@ int lua_audio_player_play(lua_State *L)
 int lua_audio_player_stop(lua_State *L)
 {
     audio_player_t *player = lua_audio_check_player(L, 1, "stop");
+    audio_player_log_control(L, "stop");
     esp_err_t err = audio_playback_stop(player->service);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Player stop failed: %s", esp_err_to_name(err));
@@ -242,7 +256,8 @@ int lua_audio_player_poll(lua_State *L)
         player->music_info.bits = status.source_format.bits;
         player->music_info.bitrate = (int)status.bitrate;
         player->has_music_info = status.source_format.sample_rate > 0 && status.source_format.channels > 0 && status.source_format.bits > 0;
-        player->running = status.state == AUDIO_PLAYER_PLAYING || status.state == AUDIO_PLAYER_PAUSED;
+        player->running = status.state == AUDIO_PLAYER_PREPARING ||
+                          status.state == AUDIO_PLAYER_PLAYING || status.state == AUDIO_PLAYER_PAUSED;
         xSemaphoreGive(player->lock);
     }
 

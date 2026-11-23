@@ -144,6 +144,13 @@ file URI automatically. Set `opts.wait = true` to wait until playback ends.
 
 Starting a new playback stops any current playback on the same player.
 
+For a download-and-play request, finish the HTTP download first. Check that
+the response is HTTP 200 and nonempty, then pass its `output_path` to
+`player:play(path, { wait = true })`. Check the return value and confirm
+`player:poll().state == "finished"` before reporting completion. The job must
+stay alive until playback finishes. To run in the background, use `lua_run`
+with the player and its output owned by that script.
+
 ### `player:stop()` / `player:pause()` / `player:resume()`
 
 Controls playback and returns `true`, or `nil, error_message`.
@@ -154,13 +161,16 @@ Returns:
 
 ```lua
 {
-  state = "idle" | "playing" | "paused" | "stopped" | "finished" | "error",
+  state = "idle" | "preparing" | "playing" | "paused" | "stopped" | "finished" | "error",
   running = boolean,
   music_info = { sample_rate = integer, channels = integer, bits = integer, bitrate = integer }, -- optional
 }
 ```
 
+`running` is true while preparing, playing or paused.
 `music_info` is present after media format information becomes available.
+Use `output:status()` for buffering and missed frames, and `player:poll()` for
+the playback state.
 
 ### `player:close()`
 

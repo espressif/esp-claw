@@ -10,6 +10,7 @@
 struct host_http_t {esp_http_client_config_t config; char *url; const char *body; int body_length, status; bool closed;};
 static atomic_uint active, calls;
 static atomic_bool inspect_pause, inspect_started;
+extern void host_advance_time(int64_t us);
 void host_http_pause_inspection(bool pause) { atomic_store(&inspect_started, false); atomic_store(&inspect_pause, pause); }
 bool host_http_inspection_started(void) { return atomic_load(&inspect_started); }
 unsigned host_http_active(void) { return atomic_load(&active); }
@@ -39,7 +40,18 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
     atomic_fetch_add(&calls, 1); c->closed = false; c->status = 200;
     const char *location = NULL, *body = "a\0b"; size_t length = 3;
     char *allocated = NULL;
-    if (strstr(c->url, "/redirect/relative")) location = "../ok";
+    if (strstr(c->url, "/slow-file")) {
+        event(c, HTTP_EVENT_ON_HEADERS_COMPLETE, NULL, NULL, NULL, 0);
+        for (unsigned chunk = 0; chunk < 13; ++chunk) {
+            assert(c->config.timeout_ms == 20000);
+            host_advance_time(10000000);
+            event(c, HTTP_EVENT_ON_DATA, NULL, NULL, "x", 1);
+            assert(!c->closed);
+        }
+        return ESP_OK;
+    } else if (strstr(c->url, "/job-deadline")) {
+        assert(c->config.timeout_ms > 0 && c->config.timeout_ms <= 5000);
+    } else if (strstr(c->url, "/redirect/relative")) location = "../ok";
     else if (strstr(c->url, "/redirect/denied")) location = "https://denied.test/ok";
     else if (strstr(c->url, "/redirect/cross")) location = "https://other.test/ok";
     else if (strstr(c->url, "/redirect/downgrade")) location = "http://allowed.test/ok";
@@ -50,7 +62,7 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
     else if (strstr(c->url, "/404")) c->status = 404;
     else if (strstr(c->url, "/empty")) length = 0;
     else if (strstr(c->url, "/large")) { length = 70000; allocated = malloc(length); assert(allocated); memset(allocated, 'x', length); body = allocated; }
-    else if (strstr(c->url, "/timeout")) { extern void host_advance_time(int64_t); host_advance_time(200000); }
+    else if (strstr(c->url, "/timeout")) { host_advance_time(200000); }
     else if (strstr(c->url, "/transport")) return ESP_FAIL;
     else if (strstr(c->url, "skills-lab.esp-claw.com")) {
         if (strstr(c->url, "_metadata.json")) body="{\"files\":[\"launcher.json\",\"scripts/main.lua\",\"icon.bin\"]}";

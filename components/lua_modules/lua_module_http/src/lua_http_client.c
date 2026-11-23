@@ -23,7 +23,8 @@
 #define HTTP_DEFAULT_BODY_BYTES (64 * 1024)
 #define HTTP_DEFAULT_FILE_BYTES (8 * 1024 * 1024)
 #define HTTP_DEFAULT_TIMEOUT_MS 15000
-#define HTTP_MAX_TIMEOUT_MS 120000
+#define HTTP_MAX_BUFFERED_TIMEOUT_MS 120000
+#define HTTP_MAX_IO_TIMEOUT_MS 120000
 #define HTTP_MAX_REDIRECTS 5
 
 typedef struct {
@@ -37,6 +38,7 @@ typedef struct {
     bool follow_redirects, redirect_body, owns_temp;
     int status;
     int64_t deadline;
+    int io_timeout_ms;
     const char *error_code;
     const char *error_message;
     char current_url[HTTP_MAX_URL_BYTES];
@@ -56,6 +58,19 @@ static int http_gc(lua_State *L) { http_dispose(lua_touserdata(L, 1)); return 0;
 static void http_error(http_request_t *request, const char *code, const char *message)
 {
     if (!request->error_code) { request->error_code = code; request->error_message = message; }
+}
+
+static void http_check_deadline(http_request_t *request, int64_t now)
+{
+    if (now >= request->deadline) http_error(request, "timeout", "HTTP deadline exceeded");
+    else if (claw_lua_runtime_stop_requested(request->L)) http_error(request, "cancelled", "HTTP execution stopped");
+}
+
+static int http_io_timeout(const http_request_t *request, int64_t now)
+{
+    int64_t remaining_ms = (request->deadline - now + 999) / 1000;
+    if (remaining_ms < 1) return 1;
+    return remaining_ms < request->io_timeout_ms ? (int)remaining_ms : request->io_timeout_ms;
 }
 
 static bool http_redirect_status(int status)
@@ -85,13 +100,17 @@ static esp_err_t http_event(esp_http_client_event_t *event)
     if (!request) return ESP_OK;
     // Ignore close/disconnect notifications, including those emitted recursively by close.
     if (event->event_id != HTTP_EVENT_ON_HEADER && event->event_id != HTTP_EVENT_ON_HEADERS_COMPLETE && event->event_id != HTTP_EVENT_ON_DATA) return ESP_OK;
-    if (claw_lua_runtime_stop_requested(request->L)) http_error(request, "cancelled", "HTTP execution stopped");
-    else if (esp_timer_get_time() >= request->deadline) http_error(request, "timeout", "HTTP deadline exceeded");
+    http_check_deadline(request, esp_timer_get_time());
     if (request->error_code) { esp_http_client_close(event->client); return ESP_FAIL; }
     if (event->event_id == HTTP_EVENT_ON_HEADER && event->header_key && event->header_value) {
-        if (!http_append(request->headers, &request->header_size, event->header_key, strlen(event->header_key) + 1, HTTP_MAX_HEADER_BYTES) ||
-            !http_append(request->headers, &request->header_size, event->header_value, strlen(event->header_value) + 1, HTTP_MAX_HEADER_BYTES)) {
-            http_error(request, "response_too_large", "HTTP headers exceed the response or allocation budget");
+        size_t key_length = strlen(event->header_key) + 1;
+        size_t value_length = strlen(event->header_value) + 1;
+        size_t remaining = HTTP_MAX_HEADER_BYTES - request->header_size;
+        if (key_length > remaining || value_length > remaining - key_length) {
+            http_error(request, "response_too_large", "HTTP response headers exceed the 8 KiB header limit");
+        } else if (!http_append(request->headers, &request->header_size, event->header_key, key_length, HTTP_MAX_HEADER_BYTES) ||
+                   !http_append(request->headers, &request->header_size, event->header_value, value_length, HTTP_MAX_HEADER_BYTES)) {
+            http_error(request, "no_memory", "HTTP response header allocation budget exceeded");
         }
         if (!strcasecmp(event->header_key, "Location")) {
             if (strlen(event->header_value) >= sizeof(request->redirect)) http_error(request, "invalid_redirect", "redirect URL exceeds limit");
@@ -112,9 +131,7 @@ static esp_err_t http_event(esp_http_client_event_t *event)
         }
     }
     if (request->error_code) { esp_http_client_close(event->client); return ESP_FAIL; }
-    // Shorten subsequent blocking reads to the remaining request deadline.
-    int64_t remaining = request->deadline - esp_timer_get_time();
-    if (remaining > 0) esp_http_client_set_timeout_ms(event->client, (int)((remaining + 999) / 1000));
+    esp_http_client_set_timeout_ms(event->client, http_io_timeout(request, esp_timer_get_time()));
     return ESP_OK;
 }
 
@@ -133,9 +150,11 @@ static const char *http_string(lua_State *L, int options, const char *field, boo
 static size_t http_integer(lua_State *L, int options, const char *field, size_t fallback, size_t maximum)
 {
     lua_pushstring(L, field); lua_rawget(L, options);
-    lua_Integer value = lua_isnil(L, -1) ? (lua_Integer)fallback : luaL_checkinteger(L, -1);
+    int valid = 1;
+    lua_Integer value = lua_isnil(L, -1) ? (lua_Integer)fallback : lua_tointegerx(L, -1, &valid);
     lua_pop(L, 1);
-    luaL_argcheck(L, value > 0 && (uint64_t)value <= maximum, options, "HTTP numeric option exceeds its limit");
+    luaL_argcheck(L, valid && value > 0 && (uint64_t)value <= maximum, options,
+                  lua_pushfstring(L, "HTTP %s must be in 1..%I", field, (lua_Integer)maximum));
     return (size_t)value;
 }
 
@@ -185,7 +204,9 @@ int lua_http_request_with_policy(lua_State *L, int options, const char *allowlis
     if (output && (strlen(output) >= CLAW_LUA_JOB_PATH_SIZE || !claw_lua_runtime_path_access(L, output, true, false)))
         return claw_lua_module_error(L, "path_denied", "HTTP output_path is outside writable storage");
     esp_http_client_method_t method = http_method(L, options);
-    uint32_t timeout = (uint32_t)http_integer(L, options, "timeout_ms", HTTP_DEFAULT_TIMEOUT_MS, HTTP_MAX_TIMEOUT_MS);
+    uint32_t timeout = (uint32_t)http_integer(L, options, "timeout_ms", HTTP_DEFAULT_TIMEOUT_MS,
+                                             output ? INT32_MAX : HTTP_MAX_BUFFERED_TIMEOUT_MS);
+    int io_timeout = (int)http_integer(L, options, "io_timeout_ms", HTTP_MAX_IO_TIMEOUT_MS, HTTP_MAX_IO_TIMEOUT_MS);
     size_t maximum = http_integer(L, options, "max_bytes", output ? HTTP_DEFAULT_FILE_BYTES : HTTP_DEFAULT_BODY_BYTES, output ? INT32_MAX : HTTP_MAX_BODY_BYTES);
     lua_getfield(L, options, "body");
     size_t body_length = 0;
@@ -195,6 +216,7 @@ int lua_http_request_with_policy(lua_State *L, int options, const char *allowlis
     int headers = lua_gettop(L);
     bool custom_headers = false;
     http_headers(L, headers, NULL, &custom_headers); // Validate completely before creating resources or issuing a request.
+    int64_t now = esp_timer_get_time();
     timeout = claw_lua_runtime_remaining_ms(L, timeout);
     if (!timeout) return claw_lua_module_error(L, "cancelled", "HTTP execution deadline already reached");
     if (luaL_newmetatable(L, HTTP_GUARD_MT)) {
@@ -207,7 +229,8 @@ int lua_http_request_with_policy(lua_State *L, int options, const char *allowlis
     int guard = lua_gettop(L);
     lua_toclose(L, guard);
     request->L = L; request->follow_redirects = follow_redirects; request->limit = maximum;
-    request->deadline = esp_timer_get_time() + (int64_t)timeout * 1000;
+    request->deadline = now + (int64_t)timeout * 1000;
+    request->io_timeout_ms = io_timeout;
     strcpy(request->current_url, url);
     request->body = claw_lua_buffer_new(L); lua_setiuservalue(L, guard, 1);
     request->headers = claw_lua_buffer_new(L); lua_setiuservalue(L, guard, 2);
@@ -219,7 +242,8 @@ int lua_http_request_with_policy(lua_State *L, int options, const char *allowlis
     }
     request->config.url = url; request->config.method = method;
     request->config.event_handler = http_event; request->config.user_data = request;
-    request->config.timeout_ms = timeout; request->config.buffer_size = 4096;
+    request->config.timeout_ms = http_io_timeout(request, now);
+    request->config.buffer_size = 4096;
     request->config.crt_bundle_attach = esp_crt_bundle_attach;
     request->config.disable_auto_redirect = true;
     if (!request->error_code) request->client = esp_http_client_init(&request->config);
@@ -227,8 +251,13 @@ int lua_http_request_with_policy(lua_State *L, int options, const char *allowlis
     if (!request->error_code && !http_headers(L, headers, request->client, &custom_headers)) http_error(request, "no_memory", "cannot set request headers");
     if (!request->error_code && body && esp_http_client_set_post_field(request->client, body, (int)body_length) != ESP_OK) http_error(request, "invalid_request", "cannot set request body");
     for (unsigned hop = 0; !request->error_code; ++hop) {
+        now = esp_timer_get_time();
+        http_check_deadline(request, now);
+        if (request->error_code) break;
+        esp_http_client_set_timeout_ms(request->client, http_io_timeout(request, now));
         request->body_size = request->header_size = 0; request->redirect[0] = '\0'; request->redirect_body = false;
         esp_err_t err = esp_http_client_perform(request->client);
+        http_check_deadline(request, esp_timer_get_time());
         if (err != ESP_OK) http_error(request, "transport_error", esp_err_to_name(err));
         if (request->error_code || !request->redirect_body) break;
         if (hop == HTTP_MAX_REDIRECTS) { http_error(request, "redirect_limit", "too many HTTP redirects"); break; }
@@ -247,9 +276,6 @@ int lua_http_request_with_policy(lua_State *L, int options, const char *allowlis
         }
         lua_pop(L, 1);
         if (err != ESP_OK) http_error(request, "invalid_redirect", "cannot apply redirect URL");
-        int64_t remaining = request->deadline - esp_timer_get_time();
-        if (remaining <= 0 || claw_lua_runtime_stop_requested(L)) http_error(request, "timeout", "HTTP deadline exceeded");
-        else esp_http_client_set_timeout_ms(request->client, (int)((remaining + 999) / 1000));
     }
     if (request->client) { esp_http_client_cleanup(request->client); request->client = NULL; }
     if (request->file) {
@@ -257,6 +283,7 @@ int lua_http_request_with_policy(lua_State *L, int options, const char *allowlis
         if (fclose(request->file)) http_error(request, "file_write_failed", "cannot close HTTP response file");
         request->file = NULL;
     }
+    http_check_deadline(request, esp_timer_get_time());
     if (!request->error_code && output) {
         if (rename(request->temporary, output)) http_error(request, "file_commit_failed", "cannot commit HTTP response; existing destination was preserved");
         else request->owns_temp = false;

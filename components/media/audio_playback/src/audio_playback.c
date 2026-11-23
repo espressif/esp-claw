@@ -109,7 +109,7 @@ static esp_err_t player_err_to_esp(esp_player_err_t err)
 static audio_playback_state_t translate_state(esp_player_state_t state)
 {
     switch (state) {
-    case ESP_PLAYER_STATE_PREPARING:
+    case ESP_PLAYER_STATE_PREPARING: return AUDIO_PLAYER_PREPARING;
     case ESP_PLAYER_STATE_PLAYING: return AUDIO_PLAYER_PLAYING;
     case ESP_PLAYER_STATE_PAUSED: return AUDIO_PLAYER_PAUSED;
     case ESP_PLAYER_STATE_STOPPED: return AUDIO_PLAYER_STOPPED;
@@ -170,11 +170,13 @@ static void refresh_status(audio_playback_handle_t service)
     esp_player_track_info_t track = {0};
     const bool have_state = esp_player_get_state(service->player, &state) ==
         ESP_PLAYER_ERR_OK;
-    const bool have_position = esp_player_get_play_time(
+    const bool track_ready = have_state && (state == ESP_PLAYER_STATE_PLAYING ||
+        state == ESP_PLAYER_STATE_PAUSED || state == ESP_PLAYER_STATE_FINISHED);
+    const bool have_position = track_ready && esp_player_get_play_time(
         service->player, &position) == ESP_PLAYER_ERR_OK;
-    const bool have_duration = esp_player_get_duration(
+    const bool have_duration = track_ready && esp_player_get_duration(
         service->player, &duration) == ESP_PLAYER_ERR_OK;
-    const bool have_track = esp_player_get_track_info(service->player,
+    const bool have_track = track_ready && esp_player_get_track_info(service->player,
         ESP_PLAYER_TRACK_TYPE_AUDIO, 0, &track) == ESP_PLAYER_ERR_OK;
 
     xSemaphoreTake(service->lock, portMAX_DELAY);
@@ -411,7 +413,13 @@ esp_err_t audio_playback_get_status(
 const char *audio_playback_state_name(audio_playback_state_t state)
 {
     static const char *const names[] = {
-        "idle", "running", "paused", "stopped", "finished", "error",
+        [AUDIO_PLAYER_IDLE] = "idle",
+        [AUDIO_PLAYER_PLAYING] = "running",
+        [AUDIO_PLAYER_PAUSED] = "paused",
+        [AUDIO_PLAYER_STOPPED] = "stopped",
+        [AUDIO_PLAYER_FINISHED] = "finished",
+        [AUDIO_PLAYER_ERROR] = "error",
+        [AUDIO_PLAYER_PREPARING] = "preparing",
     };
     return (unsigned)state < sizeof(names) / sizeof(names[0])
         ? names[state] : "unknown";
