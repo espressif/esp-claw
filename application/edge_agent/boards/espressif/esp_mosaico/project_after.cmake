@@ -1,5 +1,7 @@
 set(MOSAICO_IRIS_PYTHON "${CMAKE_CURRENT_LIST_DIR}/.deps/host-env/bin/python")
 
+include("${CMAKE_CURRENT_LIST_DIR}/lwip_tcp_psram.cmake")
+
 # Build an Iris System Update bundle from the app and SYSTEM, plus optional extra data images.
 function(mosaico_add_bundle target output)
     add_custom_target(${target}

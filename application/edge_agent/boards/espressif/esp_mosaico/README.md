@@ -50,6 +50,17 @@ The camera module uses the left slot only:
 
 Camera support is currently disabled. The reserved left-slot wiring is retained for future adaptation; camera discovery and capture are not part of this board configuration.
 
+## TCP receive settings
+
+Mosaico defaults to a 23,040-byte TCP receive window and 18 receive queue slots
+per TCP socket. Socket receive queues allocate their FreeRTOS control block and
+slots in PSRAM and release them when lwIP deletes the queue. The shared TCP/IP
+thread mailbox stays in internal RAM for ISR posting.
+
+An existing Mosaico `sdkconfig` can override the board defaults. Set
+`CONFIG_LWIP_TCP_WND_DEFAULT=23040` and `CONFIG_LWIP_TCP_RECVMBOX_SIZE=18` there
+to apply the new settings to an incremental build.
+
 ## Vibe Mode integration
 
 This board keeps the retained Vibe Mode maintenance firmware and is updated
