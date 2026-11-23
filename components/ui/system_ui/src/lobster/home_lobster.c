@@ -15,12 +15,11 @@
 #include "lobster_playback.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
 
-#define HOME_LOBSTER_PANEL_SIZE 480
 #define HOME_LOBSTER_FRAME_MS 50
-#define HOME_LOBSTER_SCALE 2
-#define HOME_LOBSTER_CENTER_OFFSET_Y 16
-#define HOME_LOBSTER_CAPTION_Y 424
-#define HOME_LOBSTER_CAPTION_WIDTH 400
+#define HOME_LOBSTER_MIN_PANEL_SIDE 240
+#define HOME_LOBSTER_MAX_SCALE (LV_SCALE_NONE * 2)
+#define HOME_LOBSTER_CAPTION_INSET_PCT 12
+#define HOME_LOBSTER_CAPTION_MAX_WIDTH 400
 #define HOME_LOBSTER_SAMPLE_US INT64_C(5000000)
 
 struct system_ui_home_lobster_t {
@@ -44,7 +43,7 @@ static const char *const captions[] = {
     [LOBSTER_CAPTION_NOT_READY] = "Agent not ready",
     [LOBSTER_CAPTION_IDLE] = "Agent idle",
     [LOBSTER_CAPTION_WORKING] = "Agent working",
-    [LOBSTER_CAPTION_WAITING] = "Waiting for approval",
+    [LOBSTER_CAPTION_WAITING] = "Approval needed",
     [LOBSTER_CAPTION_SUCCEEDED] = "Agent finished",
     [LOBSTER_CAPTION_FAILED] = "Agent failed",
     [LOBSTER_CAPTION_CANCELLED] = "Agent cancelled",
@@ -120,7 +119,7 @@ static void render_frame(lv_timer_t *timer)
 #endif
         lobster_playback_update(&view->playback, &activity, now_us, esp_random);
         if (entering || previous_caption != view->playback.caption)
-            lv_label_set_text_static(view->caption, captions[view->playback.caption]);
+            lv_label_set_text(view->caption, captions[view->playback.caption]);
 #if CONFIG_APP_AGENT_EVENT_LOG
         if (entering || previous_pose != view->playback.pose || previous_start != view->playback.started_at_us)
             ESP_LOGI(SYSTEM_UI_TAG, "Home lobster %s (%s)", poses[view->playback.pose], captions[view->playback.caption]);
@@ -161,9 +160,23 @@ void system_ui_home_lobster_delete_locked(void)
     free(view);
 }
 
-esp_err_t system_ui_home_lobster_create_locked(void)
+esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad)
 {
-    if (!s_ui.get_agent_activity || s_ui.width != HOME_LOBSTER_PANEL_SIZE || s_ui.height != HOME_LOBSTER_PANEL_SIZE)
+    int32_t short_side = system_ui_short_side_from(s_ui.width, s_ui.height);
+    if (!s_ui.get_agent_activity || short_side < HOME_LOBSTER_MIN_PANEL_SIDE)
+        return ESP_ERR_NOT_SUPPORTED;
+
+    const lv_font_t *font = s_ui.font ? s_ui.font : lv_font_get_default();
+    int32_t line_height = lv_font_get_line_height(font);
+    int32_t caption_y = (int32_t)s_ui.height -
+                        system_ui_max_i32(line_height + pad / 2,
+                                          (int32_t)s_ui.height * HOME_LOBSTER_CAPTION_INSET_PCT / 100);
+    int32_t bottom = caption_y - system_ui_clamp_i32(short_side / 30, 4, 16);
+    int32_t available_width = (int32_t)s_ui.width - pad * 2;
+    int32_t available_height = bottom - top;
+    int32_t scale = system_ui_min_i32(available_width * LV_SCALE_NONE / LOBSTER_SURFACE_WIDTH,
+                                     available_height * LV_SCALE_NONE / LOBSTER_SURFACE_HEIGHT);
+    if (scale < LV_SCALE_NONE / 2)
         return ESP_ERR_NOT_SUPPORTED;
 
     system_ui_home_lobster_handle_t view = calloc(1, sizeof(*view));
@@ -192,19 +205,20 @@ esp_err_t system_ui_home_lobster_create_locked(void)
         goto no_memory;
     lv_image_set_src(view->image, &view->source);
     lv_image_set_antialias(view->image, false);
-    lv_image_set_scale(view->image, LV_SCALE_NONE * HOME_LOBSTER_SCALE);
-    lv_obj_align(view->image, LV_ALIGN_CENTER, 0, HOME_LOBSTER_CENTER_OFFSET_Y);
+    lv_image_set_scale(view->image, system_ui_min_i32(scale, HOME_LOBSTER_MAX_SCALE));
+    lv_obj_align(view->image, LV_ALIGN_CENTER, 0, (top + bottom - (int32_t)s_ui.height) / 2);
     lv_obj_remove_flag(view->image, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
     view->caption = lv_label_create(s_ui.home_tile);
     if (!view->caption)
         goto no_memory;
-    lv_label_set_text_static(view->caption, captions[LOBSTER_CAPTION_NOT_READY]);
-    lv_obj_set_width(view->caption, HOME_LOBSTER_CAPTION_WIDTH);
+    lv_label_set_text(view->caption, captions[LOBSTER_CAPTION_NOT_READY]);
+    lv_obj_set_size(view->caption, system_ui_min_i32(available_width, HOME_LOBSTER_CAPTION_MAX_WIDTH), line_height);
+    lv_label_set_long_mode(view->caption, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(view->caption, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_color(view->caption, system_ui_color(SYSTEM_UI_COLOR_MUTED), 0);
     system_ui_apply_font(view->caption);
-    lv_obj_align(view->caption, LV_ALIGN_TOP_MID, 0, HOME_LOBSTER_CAPTION_Y);
+    lv_obj_align(view->caption, LV_ALIGN_TOP_MID, 0, caption_y);
 
     view->timer = lv_timer_create(render_frame, HOME_LOBSTER_FRAME_MS, view);
     if (!view->timer)

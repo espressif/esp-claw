@@ -202,6 +202,50 @@ static void check_composition(const char *directory, const char *pose)
     lv_draw_buf_destroy(snapshot);
 }
 
+static void test_home_layout(int32_t width, int32_t height, bool animated)
+{
+    lv_display_t *display = lv_display_create(width, height);
+    assert(display);
+    lv_display_set_default(display);
+    lv_display_set_buffers(display, display_buffer, NULL, sizeof(display_buffer), LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_flush_cb(display, refresh_done);
+    s_ui = (system_ui_state_t){.width = width, .height = height, .started = true, .get_agent_activity = read_agent};
+    agent = (system_ui_agent_activity_t){.phase = SYSTEM_UI_AGENT_IDLE};
+    assert(system_ui_create_home_locked() == ESP_OK);
+    assert((s_ui.home_lobster != NULL) == animated);
+    advance(50);
+
+    if (animated) {
+        lv_obj_t *caption = lv_obj_get_child(s_ui.home_tile, 1);
+        assert(strcmp(lv_label_get_text(caption), "Agent idle") == 0);
+        lv_area_t status_area, time_area, caption_area;
+        lv_obj_get_coords(lv_obj_get_parent(s_ui.status_label), &status_area);
+        lv_obj_get_coords(s_ui.time_label, &time_area);
+        lv_obj_get_coords(caption, &caption_area);
+        assert(caption_area.y2 < height && caption_area.x1 >= 0 && caption_area.x2 < width);
+        assert(status_area.x2 < time_area.x1 || status_area.y2 < time_area.y1);
+        int32_t header_bottom = system_ui_max_i32(status_area.y2, time_area.y2);
+
+        lv_draw_buf_t *snapshot = lv_snapshot_take(s_ui.home_screen, LV_COLOR_FORMAT_RGB565);
+        assert(snapshot && snapshot->header.w == width && snapshot->header.h == height);
+        unsigned red_pixels = 0;
+        for (int32_t y = 0; y < height; ++y) {
+            const uint16_t *row = (const uint16_t *)(snapshot->data + y * snapshot->header.stride);
+            for (int32_t x = 0; x < width; ++x) {
+                uint16_t pixel = row[x];
+                if ((pixel >> 11) > 18 && ((pixel >> 5) & 63) < 25 && (pixel & 31) < 13) {
+                    assert(y > header_bottom && y < caption_area.y1 && x > 0 && x < width - 1);
+                    ++red_pixels;
+                }
+            }
+        }
+        assert(red_pixels > 2500);
+        lv_draw_buf_destroy(snapshot);
+    }
+    system_ui_delete_home_locked();
+    lv_display_delete(display);
+}
+
 int main(int argc, char **argv)
 {
     test_playback();
@@ -237,7 +281,7 @@ int main(int argc, char **argv)
     assert(strcmp(lv_label_get_text(caption), "Agent working") == 0);
     snapshot_busy = false;
     advance(50);
-    assert(strcmp(lv_label_get_text(caption), "Waiting for approval") == 0);
+    assert(strcmp(lv_label_get_text(caption), "Approval needed") == 0);
     agent.phase = SYSTEM_UI_AGENT_WORKING;
     advance(50);
     assert(strcmp(lv_label_get_text(caption), "Agent working") == 0);
@@ -284,7 +328,15 @@ int main(int argc, char **argv)
     assert(strcmp(lv_label_get_text(lv_obj_get_child(s_ui.home_tile, 1)), "Agent idle") == 0);
     system_ui_delete_home_locked();
     lv_display_delete(display);
+    test_home_layout(320, 240, true);
+    test_home_layout(240, 240, true);
+    test_home_layout(284, 240, true);
+    test_home_layout(240, 284, true);
+    test_home_layout(360, 360, true);
+    test_home_layout(800, 480, true);
+    test_home_layout(1024, 600, true);
+    test_home_layout(135, 240, false);
     lv_deinit();
-    puts("PASS: Mosaico playback, four composed poses, display ownership and clock fallback");
+    puts("PASS: home layouts, four composed poses, display ownership and clock fallback");
     return 0;
 }

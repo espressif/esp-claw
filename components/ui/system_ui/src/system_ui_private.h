@@ -272,7 +272,7 @@ void system_ui_home_update_locked(void);
 void system_ui_delete_home_locked(void);
 void system_ui_load_screen_locked(lv_obj_t *screen);
 #if CONFIG_SYSTEM_UI_HOME_LOBSTER
-esp_err_t system_ui_home_lobster_create_locked(void);
+esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad);
 void system_ui_home_lobster_hide_locked(void);
 void system_ui_home_lobster_delete_locked(void);
 #endif
