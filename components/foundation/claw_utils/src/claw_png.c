@@ -43,10 +43,17 @@ static void png_row(const claw_png_config_t *config, uint32_t y)
     const uint8_t *source = config->pixels + config->stride * y;
     for (uint32_t x = 0; x < config->width; ++x) {
         uint8_t *pixel = row + 6 + (size_t)x * 3;
-        if (config->format == CLAW_PNG_RGB565LE) {
-            uint16_t color = source[x * 2] | ((uint16_t)source[x * 2 + 1] << 8);
+        if (config->format == CLAW_PNG_RGB565LE || config->format == CLAW_PNG_RGB565BE) {
+            const uint8_t *input = source + (size_t)x * 2;
+            uint16_t color = config->format == CLAW_PNG_RGB565LE ?
+                             input[0] | ((uint16_t)input[1] << 8) :
+                             input[1] | ((uint16_t)input[0] << 8);
             unsigned r = color >> 11, g = (color >> 5) & 63, b = color & 31;
             pixel[0] = (r << 3) | (r >> 2); pixel[1] = (g << 2) | (g >> 4); pixel[2] = (b << 3) | (b >> 2);
+        } else if (config->format == CLAW_PNG_GRAY8) {
+            pixel[0] = source[x];
+            pixel[1] = source[x];
+            pixel[2] = source[x];
         } else {
             const uint8_t *input = source + (size_t)x * 3;
             pixel[0] = input[config->format == CLAW_PNG_BGR888 ? 2 : 0];
@@ -59,9 +66,15 @@ esp_err_t claw_png_write(const claw_png_config_t *config, size_t *bytes)
 {
     if (bytes) *bytes = 0;
     if (!config || !bytes || !config->path || !config->pixels || !config->row_buffer || !config->width || !config->height ||
-        config->format < CLAW_PNG_RGB565LE || config->format > CLAW_PNG_BGR888 || config->width > (PNG_DEFLATE_MAX - 1) / 3 ||
-        config->row_capacity < (size_t)config->width * 3 + 6 ||
-        config->stride < (size_t)config->width * (config->format == CLAW_PNG_RGB565LE ? 2 : 3) ||
+        config->format < CLAW_PNG_RGB565LE || config->format > CLAW_PNG_GRAY8 || config->width > (PNG_DEFLATE_MAX - 1) / 3 ||
+        config->row_capacity < (size_t)config->width * 3 + 6) return ESP_ERR_INVALID_ARG;
+    size_t pixel_bytes = 3;
+    if (config->format == CLAW_PNG_RGB565LE || config->format == CLAW_PNG_RGB565BE) {
+        pixel_bytes = 2;
+    } else if (config->format == CLAW_PNG_GRAY8) {
+        pixel_bytes = 1;
+    }
+    if (config->stride < (size_t)config->width * pixel_bytes ||
         config->height > SIZE_MAX / config->stride) return ESP_ERR_INVALID_ARG;
     uint64_t total = PNG_FIXED_BYTES + (uint64_t)config->height * (PNG_ROW_OVERHEAD + (uint64_t)config->width * 3);
     if (total > config->max_bytes || total > SIZE_MAX) return ESP_ERR_INVALID_SIZE;
@@ -85,8 +98,12 @@ esp_err_t claw_png_write(const claw_png_config_t *config, size_t *bytes)
     }
     uint8_t adler[4]; png_u32(adler, (b << 16) | a);
     if (ok) ok = png_chunk(file, "IDAT", adler, sizeof(adler)) && png_chunk(file, "IEND", NULL, 0);
-    if (fflush(file) || fsync(fileno(file))) ok = false;
+    if (ok && (fflush(file) || fsync(fileno(file)))) ok = false;
     if (fclose(file)) ok = false;
+    if (ok && config->cancelled && config->cancelled(config->ctx)) {
+        error = ESP_ERR_NOT_FINISHED;
+        ok = false;
+    }
     if (!ok) { unlink(config->path); return error; }
     *bytes = (size_t)total;
     return ESP_OK;

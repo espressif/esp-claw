@@ -11,6 +11,8 @@
 
 #include "esp_err.h"
 
+#define LUA_IMAGE_MAX_PIXELS (1920U * 1080U)
+
 #ifdef __cplusplus
 extern "C" {
 #endif

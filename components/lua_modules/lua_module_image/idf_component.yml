@@ -2,3 +2,6 @@ dependencies:
   claw_lua_runtime:
     path: ../../runtime/claw_lua_runtime
   espressif/esp_new_jpeg: ^1.0.0
+  espressif/libpng:
+    version: ^1.6.59
+    require: private

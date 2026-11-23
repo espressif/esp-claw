@@ -110,7 +110,9 @@ model {
   esp.lua_modules.mcp_server.service -[writes]-> esp.storage.data.mcp '脚本版本；App 项目目录与二进制暂存'
   esp.runtime.claw_lua_runtime -[reads]-> esp.storage.data.mcp '执行会话接受的不可变脚本版本'
   esp.runtime.claw_lua_runtime -[writes]-> esp.storage.data.results '写入、受控读取与过期清理'
-  esp.lua_modules.hardware -[writes]-> esp.storage.data '独占创建用户指定路径的 PNG；失败移除部分文件'
+  esp.lua_modules.hardware -[reads]-> esp.storage.system '按 Lua 路径权限读取 PNG'
+  esp.lua_modules.hardware -[reads]-> esp.storage.data '按 Lua 路径权限读取 PNG'
+  esp.lua_modules.hardware -[writes]-> esp.storage.data '图像保存和截图独占创建 PNG；失败移除部分文件'
   esp.lua_modules.router.service -[reads]-> esp.storage.system.recovery '主文件与备份缺失时读取；恢复后写入 DATA'
   esp.lua_modules.scheduler.service -[reads]-> esp.storage.system.recovery 'DATA 定义与备份缺失时读入内存'
 }

@@ -17,18 +17,19 @@
 #include "esp_jpeg_dec.h"
 #include "esp_log.h"
 #include "lauxlib.h"
+#include "lua_image_png.h"
 #include "lua_image_resize.h"
 
 #define LUA_MODULE_IMAGE_NAME "image"
 #define LUA_IMAGE_FRAME_MT "image.frame"
 #define LUA_IMAGE_MAX_FILE_BYTES (4U * 1024U * 1024U)
-#define LUA_IMAGE_MAX_PIXELS (1920U * 1080U)
 
 static const char *TAG = "image";
 
 typedef enum {
     LUA_IMAGE_FILE_FORMAT_UNKNOWN,
     LUA_IMAGE_FILE_FORMAT_JPEG,
+    LUA_IMAGE_FILE_FORMAT_PNG,
 } lua_image_file_format_t;
 
 typedef struct {
@@ -147,6 +148,9 @@ static lua_image_file_format_t lua_image_guess_file_format(const char *path)
 {
     if (lua_image_has_suffix_ci(path, ".jpg") || lua_image_has_suffix_ci(path, ".jpeg")) {
         return LUA_IMAGE_FILE_FORMAT_JPEG;
+    }
+    if (lua_image_has_suffix_ci(path, ".png")) {
+        return LUA_IMAGE_FILE_FORMAT_PNG;
     }
     return LUA_IMAGE_FILE_FORMAT_UNKNOWN;
 }
@@ -339,39 +343,27 @@ static void lua_image_create_frame_metatable(lua_State *L)
     lua_pop(L, 1);
 }
 
-esp_err_t lua_image_push_frame(lua_State *L,
-                               const uint8_t *data,
-                               size_t bytes,
-                               const lua_image_frame_info_t *info,
-                               lua_image_frame_release_fn_t release_cb,
-                               void *release_ctx)
+static lua_image_frame_ud_t *lua_image_new_frame(lua_State *L)
 {
-    lua_image_frame_ud_t *frame;
-    lua_image_store_t *store = NULL;
-    lua_image_buffer_t *buffer = NULL;
-    lua_image_format_t format;
+    lua_image_create_frame_metatable(L);
+    lua_image_frame_ud_t *frame = lua_newuserdata(L, sizeof(*frame));
+    *frame = (lua_image_frame_ud_t) {0};
+    luaL_getmetatable(L, LUA_IMAGE_FRAME_MT);
+    lua_setmetatable(L, -2);
+    return frame;
+}
 
-    if (L == NULL || data == NULL || info == NULL || release_cb == NULL) {
-        ESP_LOGE(TAG, "invalid image frame push args");
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (!lua_image_format_from_string(info->pixel_format, &format)) {
-        ESP_LOGE(TAG, "push frame unsupported pixel format: %s", info->pixel_format[0] ? info->pixel_format : "(empty)");
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-
-    store = (lua_image_store_t *)calloc(1, sizeof(*store));
+static esp_err_t lua_image_init_frame(lua_image_frame_ud_t *frame, lua_image_format_t format,
+                                      const uint8_t *data, size_t bytes, const lua_image_frame_info_t *info,
+                                      lua_image_frame_release_fn_t release_cb, void *release_ctx)
+{
+    lua_image_store_t *store = calloc(1, sizeof(*store));
     if (store == NULL) {
         ESP_LOGE(TAG, "image store alloc failed");
         return ESP_ERR_NO_MEM;
     }
     store->ref_count = 1;
-    buffer = lua_image_store_get_buffer(store, format);
-    if (buffer == NULL) {
-        free(store);
-        ESP_LOGE(TAG, "invalid frame format index: %d", (int)format);
-        return ESP_ERR_INVALID_ARG;
-    }
+    lua_image_buffer_t *buffer = &store->buffers[format];
     buffer->data = (uint8_t *)data;
     buffer->bytes = bytes;
     buffer->info = *info;
@@ -381,23 +373,38 @@ esp_err_t lua_image_push_frame(lua_State *L,
     buffer->valid = true;
     buffer->owns_data = true;
 
-    /* Make sure the frame metatable exists even if luaopen_image()
-     * has not been called yet (e.g. producer registered before module). */
-    lua_image_create_frame_metatable(L);
-
-    frame = (lua_image_frame_ud_t *)lua_newuserdata(L, sizeof(*frame));
-    memset(frame, 0, sizeof(*frame));
     frame->store = store;
     frame->format = format;
-    frame->closed = false;
-    luaL_getmetatable(L, LUA_IMAGE_FRAME_MT);
-    lua_setmetatable(L, -2);
     return ESP_OK;
+}
+
+esp_err_t lua_image_push_frame(lua_State *L,
+                               const uint8_t *data,
+                               size_t bytes,
+                               const lua_image_frame_info_t *info,
+                               lua_image_frame_release_fn_t release_cb,
+                               void *release_ctx)
+{
+    lua_image_format_t format;
+    if (L == NULL || data == NULL || info == NULL || release_cb == NULL) {
+        ESP_LOGE(TAG, "invalid image frame push args");
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!lua_image_format_from_string(info->pixel_format, &format)) {
+        ESP_LOGE(TAG, "push frame unsupported pixel format: %s", info->pixel_format[0] ? info->pixel_format : "(empty)");
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+
+    lua_image_frame_ud_t *frame = lua_image_new_frame(L);
+    esp_err_t err = lua_image_init_frame(frame, format, data, bytes, info, release_cb, release_ctx);
+    if (err != ESP_OK) {
+        lua_pop(L, 1);
+    }
+    return err;
 }
 
 static int lua_image_push_frame_view(lua_State *L, lua_image_store_t *store, lua_image_format_t format)
 {
-    lua_image_frame_ud_t *frame;
     lua_image_buffer_t *buffer = lua_image_store_get_buffer(store, format);
 
     if (L == NULL || store == NULL || store->closed || buffer == NULL || !buffer->valid || buffer->data == NULL) {
@@ -405,15 +412,10 @@ static int lua_image_push_frame_view(lua_State *L, lua_image_store_t *store, lua
         return luaL_error(L, "image frame view unavailable");
     }
 
-    lua_image_create_frame_metatable(L);
+    lua_image_frame_ud_t *frame = lua_image_new_frame(L);
     lua_image_store_ref(store);
-    frame = (lua_image_frame_ud_t *)lua_newuserdata(L, sizeof(*frame));
-    memset(frame, 0, sizeof(*frame));
     frame->store = store;
     frame->format = format;
-    frame->closed = false;
-    luaL_getmetatable(L, LUA_IMAGE_FRAME_MT);
-    lua_setmetatable(L, -2);
     return 1;
 }
 
@@ -835,12 +837,59 @@ static int lua_module_image_resize(lua_State *L)
     return 1;
 }
 
-/* image.load_file(path)
- * Loads an image file into an owned image.frame. The frame owns the file buffer
- * and releases it when frame:release(), <close>, or __gc runs. */
+static int lua_image_load_png(lua_State *L, const char *path, size_t path_length)
+{
+    if (strlen(path) != path_length || !claw_lua_runtime_path_access(L, path, false, false)) {
+        return luaL_error(L, "image.load_file PNG path is not readable: %s", path);
+    }
+
+    // Reserve the Lua userdata before allocating the native pixel buffer.
+    lua_image_frame_ud_t *frame = lua_image_new_frame(L);
+    lua_image_view_t view = {0};
+    esp_err_t err = lua_image_png_read(L, path, &view);
+    if (err != ESP_OK) {
+        return luaL_error(L, "image.load_file PNG decode failed for %s: %s", path, esp_err_to_name(err));
+    }
+
+    const lua_image_frame_info_t info = {.width = view.width, .height = view.height, .pixel_format = "RGB3"};
+    err = lua_image_init_frame(frame, view.format, view.data, view.bytes, &info, lua_image_free_owned_frame, NULL);
+    if (err != ESP_OK) {
+        lua_image_release_view(&view);
+        return luaL_error(L, "image.load_file PNG frame creation failed: %s", esp_err_to_name(err));
+    }
+    return 1;
+}
+
+static int lua_image_save_png(lua_State *L, const char *path, size_t path_length)
+{
+    if (strlen(path) != path_length || !claw_lua_runtime_path_access(L, path, true, false)) {
+        return luaL_error(L, "image.save_file PNG path is not writable: %s", path);
+    }
+
+    lua_image_frame_ud_t *frame = lua_image_check_frame(L, 2);
+    const lua_image_buffer_t *buffer = lua_image_frame_get_buffer(frame);
+    if (buffer == NULL) {
+        return luaL_error(L, "image.save_file image.frame is already released");
+    }
+    lua_image_source_t source;
+    esp_err_t err = lua_image_source_from_buffer(buffer, frame->format, &source);
+    if (err == ESP_OK) {
+        err = lua_image_png_write(L, path, &source);
+    }
+    if (err == ESP_ERR_INVALID_STATE) {
+        return luaL_error(L, "image.save_file PNG destination already exists: %s", path);
+    }
+    if (err != ESP_OK) {
+        return luaL_error(L, "image.save_file PNG encode failed for %s: %s", path, esp_err_to_name(err));
+    }
+    return 0;
+}
+
+/* image.load_file(path) loads an owned image.frame. */
 static int lua_module_image_load_file(lua_State *L)
 {
-    const char *path = luaL_checkstring(L, 1);
+    size_t path_length;
+    const char *path = luaL_checklstring(L, 1, &path_length);
     lua_image_file_format_t format = lua_image_guess_file_format(path);
     FILE *file = NULL;
     long file_size = 0;
@@ -853,6 +902,9 @@ static int lua_module_image_load_file(lua_State *L)
     lua_image_frame_info_t info = {0};
     esp_err_t err;
 
+    if (format == LUA_IMAGE_FILE_FORMAT_PNG) {
+        return lua_image_load_png(L, path, path_length);
+    }
     if (format != LUA_IMAGE_FILE_FORMAT_JPEG) {
         return luaL_error(L, "image.load_file unsupported image file suffix: %s", path);
     }
@@ -932,12 +984,16 @@ static int lua_module_image_load_file(lua_State *L)
  * Saves an image.frame using the format implied by the file suffix. */
 static int lua_module_image_save_file(lua_State *L)
 {
-    const char *path = luaL_checkstring(L, 1);
+    size_t path_length;
+    const char *path = luaL_checklstring(L, 1, &path_length);
     lua_image_file_format_t format = lua_image_guess_file_format(path);
     lua_image_view_t view = {0};
     FILE *file = NULL;
     esp_err_t err;
 
+    if (format == LUA_IMAGE_FILE_FORMAT_PNG) {
+        return lua_image_save_png(L, path, path_length);
+    }
     if (format != LUA_IMAGE_FILE_FORMAT_JPEG) {
         return luaL_error(L, "image.save_file unsupported image file suffix: %s", path);
     }

@@ -135,8 +135,25 @@ do
 end
 ```
 
-`load_file()` and `save_file()` currently support `.jpg` / `.jpeg`. The frame metadata reports the JPEG width, height, byte size, and
-`pixel_format = "JPEG"`.
+`load_file()` and `save_file()` support `.jpg`, `.jpeg`, and `.png`, with
+case-insensitive suffixes. JPEG loads report `pixel_format = "JPEG"`. PNG loads
+report `pixel_format = "RGB3"` (RGB888), including for grayscale, palette, and
+interlaced images. PNG decoding discards alpha, preserves RGB values, and scales
+16-bit samples to 8 bits.
+
+PNG reads use the runtime's SYSTEM and DATA path permissions. PNG saves create
+a new file in writable DATA and raise an error if the path already exists.
+The RGB PNG uses lossless DEFLATE storage blocks. YUV and JPEG/MJPEG frames are
+converted to RGB before writing.
+
+```lua
+local image = require("image")
+local storage = require("storage")
+
+local root = storage.get_root_dir()
+local frame <close> = image.load_file(storage.join_path(root, "picture.png"))
+image.save_file(storage.join_path(root, "copy.png"), frame)
+```
 
 ## Resource limits
 
@@ -144,8 +161,11 @@ This module is designed for MCU-class devices and rejects oversized images
 before conversion:
 
 - JPEG files loaded from disk are limited to 4 MiB.
-- Decoded or converted frames are limited to 1920 x 1080 pixels.
-- Conversion and JPEG encoding may allocate additional buffers.
+- PNG files are limited to 8 MiB and each PNG dimension is limited to 4096 pixels.
+- Decoded or converted frames are limited to 1920 × 1080 total pixels. PNG
+  decoding allocates three bytes per output pixel in PSRAM.
+- Conversions and JPEG encoding may allocate additional buffers. PNG saves stream
+  one output row at a time.
 
 Use camera resolutions and file sizes that fit the available memory budget, and release all `image.frame` views promptly.
 

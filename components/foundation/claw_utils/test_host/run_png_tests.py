@@ -17,7 +17,9 @@ with tempfile.TemporaryDirectory(prefix="claw-png-") as directory:
                     "-I" + str(ROOT / "components/runtime/claw_lua_runtime/test_host/include"),
                     str(HERE / "test_png.c"), str(HERE.parent / "src/claw_png.c"), "-o", str(binary)], check=True)
     subprocess.run([binary, directory], check=True)
-    for format in range(3):
+    rgb = bytes([0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 255, 255, 255, 255])
+    gray = bytes([0, 0, 0, 0, 37, 37, 37, 0, 129, 129, 129, 255, 255, 255])
+    for format, expected in enumerate((rgb, rgb, rgb, rgb, gray)):
         data = (Path(directory) / f"{format}.png").read_bytes()
         assert data[:8] == b"\x89PNG\r\n\x1a\n"
         offset, compressed = 8, bytearray()
@@ -27,5 +29,5 @@ with tempfile.TemporaryDirectory(prefix="claw-png-") as directory:
             assert zlib.crc32(kind + payload) == struct.unpack_from(">I", data, offset + 8 + size)[0]
             if kind == b"IDAT": compressed.extend(payload)
             offset += size + 12
-        assert zlib.decompress(compressed) == bytes([0,255,0,0,0,255,0,0,0,0,255,255,255,255])
-    print("PNG: exact RGB565/RGB/BGR pixels, CRC/DEFLATE, byte bounds, exclusive output and cancellation passed")
+        assert zlib.decompress(compressed) == expected
+    print("PNG: exact RGB565/RGB/BGR/gray pixels, CRC/DEFLATE, byte bounds, exclusive output and cancellation passed")

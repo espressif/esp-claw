@@ -4,7 +4,13 @@
 #include <stdint.h>
 #include "esp_err.h"
 
-typedef enum { CLAW_PNG_RGB565LE, CLAW_PNG_RGB888, CLAW_PNG_BGR888 } claw_png_format_t;
+typedef enum {
+    CLAW_PNG_RGB565LE,
+    CLAW_PNG_RGB888,
+    CLAW_PNG_BGR888,
+    CLAW_PNG_RGB565BE,
+    CLAW_PNG_GRAY8,
+} claw_png_format_t;
 typedef struct {
     const char *path; // Exclusive destination; caller validates filesystem authority.
     const uint8_t *pixels;

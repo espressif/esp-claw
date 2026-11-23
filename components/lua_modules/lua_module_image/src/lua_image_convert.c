@@ -19,7 +19,6 @@
 
 #define LUA_IMAGE_JPEG_QUALITY 80
 #define LUA_IMAGE_MIN_JPEG_BUFFER_SIZE (64 * 1024)
-#define LUA_IMAGE_MAX_PIXELS (1920U * 1080U)
 
 static const char *TAG = "image_convert";
 
