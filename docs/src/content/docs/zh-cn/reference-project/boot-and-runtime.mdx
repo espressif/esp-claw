@@ -25,24 +25,24 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 3. **挂载 FATFS 文件系统**
 
-    尝试将 FATFS 文件系统挂载至 `<DATA>` 虚拟路径。<br />
-    如果挂载失败，`ESP_ERROR_CHECK` 会触发 `abort`，设备将重启。文件系统是 ESP-Claw 正常运行的必要条件。
+    挂载只读的 SYSTEM，并优先使用 Board Manager 已挂载的 SD 卡作为 DATA，否则挂载 flash DATA 分区。随后注册两个逻辑根路径。
+    如果 `app_fs_init` 失败，`ESP_ERROR_CHECK` 会终止本次启动。
 
-4. **初始化 Wi‑Fi 与状态回调**
+4. **初始化 Wi‑Fi、System UI 和 HTTP 服务**
 
-    `app_runtime_create` 分配运行时对象并绑定其余组件；若启用 `CONFIG_APP_SYSTEM_UI_ENABLE`，随后由 `app_ui_start` 启动 System UI。<br />
-    尝试初始化 Wi‑Fi（`wifi_manager_init` / `wifi_manager_start`）：连接至配置的 SSID、启动 SoftAP 便于 Web 配置与离线操作。<br />
-    - 在 `wifi_manager_init` 之后会注册 `wifi_manager_register_state_callback`：若启用了 emote，会在 Wi‑Fi 连接/断开时更新表情与文案状态，并可显示当前 AP SSID 等中间态信息。<br />
-    - 如果初始化失败，则打印错误日志，并继续启动过程。即使未连接 Wi-Fi，ESP-Claw 也可以正常使用离线规则、运行 Lua 脚本等。
+    调用 `wifi_manager_init`。初始化失败时，`ESP_ERROR_CHECK` 会终止本次启动。
+    调用 `app_runtime_create` 创建运行时对象。若启用 `CONFIG_APP_SYSTEM_UI_ENABLE`，随后调用 `app_ui_start` 启动 System UI。
+    调用 `http_server_init` 并注册 Wi‑Fi 状态回调。回调将 STA 连接状态和当前 SoftAP 的 SSID 传递给 System UI。
 
-5. **启动 HTTP 服务器**
+5. **启动 Wi‑Fi 和设置门户**
 
-    启动 HTTP 服务器（`http_server_init` / `http_server_start`），供用户通过 Web 配置页面调整系统配置。运行时路由通过 `app_runtime_http_lease` 提供的租约借用 Agent 与 IM 句柄。
-    同时会启动 captive DNS（`captive_dns_start`），便于 SoftAP 配网场景下自动跳转到门户页。
+    `wifi_manager_start` 成功后启动 HTTP 监听，并尝试启动 captive DNS，以便 SoftAP 配网时弹出设置门户。STA 可以继续在后台连接。
+    HTTP 运行时路由通过 `app_runtime_http_lease` 提供的租约借用 Agent 与 IM 句柄。
+    `wifi_manager_start` 失败时，固件记录错误并跳过 HTTP 监听和 captive DNS，随后继续尝试启动应用。
 
 6. **启动 ESP-Claw Agent 子系统**
 
-    配置格式为当前版本时调用 `app_runtime_start(s_runtime)`；旧配置保留并暂停应用，Web 配置仍可访问。
+    配置格式为当前版本时调用 `app_runtime_start(s_runtime)`。旧配置会保留，应用暂停启动，已启动的设置门户仍可访问。
 
 </Steps>
 
@@ -53,27 +53,27 @@ import LinkToSource from '@/components/LinkToSource.astro';
 <Steps>
 1. **校验配置并创建对象**
 
-    校验服务开关与 LLM endpoint，解析 SYSTEM／DATA 路径。创建 runtime、MCP、Agent service、IM session/catalog、router、scheduler 和 IM gateway 对象。只有缺失的规则文件才使用 recovery 默认值；坏文件保留并报错。
+    校验服务配置并解析 SYSTEM／DATA 路径。创建 Lua runtime、App 与 MCP 服务、Agent 会话服务、IM 会话、router 和 IM gateway 所需的对象。规则文件缺失时可使用恢复种子；格式错误的文件会保留并报告错误。
 
-2. **注册 Lua 模块与数据目录**
+2. **启动 Lua runtime 并初始化 App 目录**
 
-    将服务句柄与配置注入模块，设置 SYSTEM 内置库路径，启动 runtime。加载 C Skill 与 App 目录；DATA 中的用户文件与会话保持原位置。
+    将服务句柄与配置注入模块，设置 SYSTEM 内置库路径并启动 Lua runtime。若启用了 MCP 开发服务，则启动其监听端口。随后初始化 App 目录。
 
 3. **启动 Agent 与事件处理**
 
-    Rust 配置借用 runtime 和可信路由解析器，初始化并启动 AgentSystem。随后启动 router、调度器、时间同步和启用的 IM 后端；长驻状态由原生对象拥有。
+    初始化 AgentSystem 时，Rust 使用 Lua runtime 和可信路由解析器，并建立共享 Skill 目录。先扫描 DATA `skills/`，再扫描 SYSTEM `skills/`，同 ID 时 DATA 优先。启动 AgentSystem 后，再启动已启用的 router、调度器、时间同步和 IM 后端。
 
 4. **启动控制台并开放应用入口**
 
-    注册直接调用原生服务的命令，启动独立的控制台任务，发布 startup 事件。完整启动成功后才开放 Web IM、微信登录、Lua Web 路由与 Launcher 的应用请求。
+    如果构建启用了控制台，注册直接调用原生服务的命令并启动独立的控制台任务。已启用的 router 会收到 startup 事件。应用装配成功后开放 Web IM、微信登录、Lua Web 路由与 Launcher 的应用请求。
 
 </Steps>
 
 ## 启动失败与关闭
 
-应用启动失败会以 15 s 期限执行 `app_runtime_stop`，保留配置 HTTP 服务。旧配置格式会先暂停应用启动；两种情况都不会通过 capability 适配回退运行。`/api/status` 的 `runtime_ready` 表示应用是否完整就绪。
+应用装配失败时，`app_runtime_start` 会调用 `app_runtime_stop`，以 15 s 为期限清理已创建的资源。配置格式过旧时，应用会在装配前暂停。两种情况下，已启动的设置 HTTP 服务都会保留。`/api/status` 的 `runtime_ready` 表示应用启动是否成功。
 
-关闭先拒绝新 HTTP／Launcher 请求并等待在途请求离开，再停止 UI、时间同步、调度与 IM／MCP 输入、router 和 Agent 会话流。Rust Agent 释放工具后，Lua runtime 取消并排空任务，随后删除服务对象和注册表缓存；不删除会话、记忆、规则或用户文件。
+关闭先拒绝新 HTTP／Launcher 应用请求并等待在途请求退出，再停止 UI 请求、时间同步、调度、IM／MCP 和 router。随后请求取消 Lua 任务，停止 Agent 会话流并释放 AgentSystem，再等待 Lua runtime 排空任务，最后释放服务对象。会话、记忆、规则和用户文件均保留。
 
 关闭使用一个总等待期限。SDK 操作仍在清理或任务尚未退出时，调用方收到超时；尚在执行的清理任务和未释放对象继续由应用持有，可再次调用 `app_runtime_stop` 等待或重试。控制台读取和运行中的命令使用协作停止，不从外部强杀任务。应用关闭后本次启动不再重建运行时，修改设置后重启设备。
 
@@ -83,16 +83,20 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 <FileTree>
 - DATA
-  - sessions
-    - ... 会话历史
-  - memory
-    - MEMORY.md 供人类阅读的记忆视图（只读）
-    - memory_records.jsonl 结构化记忆记录
-    - memory_index.json 摘要标签与关键词索引
-    - memory_digest.log 记忆操作摘要日志
-    - user.md 用户画像
-    - soul.md 人设
-    - identity.md 身份
+  - agent
+    - sessions/ 持久会话状态
+    - transcript/ 对话记录
+    - profile
+      - user.md 用户画像
+      - soul.md 人设
+      - identity.md 身份
+    - long_term
+      - g
+        - memory_records.jsonl 全局长期记忆
+      - a
+        - agent_kind
+          - memory_records.jsonl 此类 Agent 的长期记忆
+    - ui_sessions.json IM 会话目录
   - skills
     - skill_id
       - SKILL.md Skill 元数据与正文
@@ -110,6 +114,9 @@ import LinkToSource from '@/components/LinkToSource.astro';
     - schedules.json.state 调度任务运行时状态
   - inbox
     - ... IM 附件
+- SYSTEM 只读根
+  - skills
+    - ... 固件内置 Skill 包
 </FileTree>
 
 配置更新通过按需创建的管理任务串行执行，只更新相关组件。LLM、IM、搜索、HTTP 策略、时区和原生服务开关在运行中生效；Lua 模块集合由编译期 Kconfig 决定。失败恢复原记录和运行配置；恢复失败则关闭应用入口，保留诊断与资源清理。

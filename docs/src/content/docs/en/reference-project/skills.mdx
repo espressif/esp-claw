@@ -20,6 +20,6 @@ Describe when to activate the Skill, the exact module APIs, argument limits, cle
 
 Use `lua_exec` for a short script or synchronous file job, `lua_run` for a background file job, `lua_jobs` to inspect results/logs, and `lua_stop` to request cancellation. Use return values for data and print only for diagnostics. Background acceptance does not mean the workflow completed.
 
-Activation supplies instructions, not additional permissions or module registrations. Do not include legacy group metadata. Apps and Skills must not reference each other’s files. Before publication, check all referenced files and syntax; then call `skill.publish(id)` and framework `skill_reload`.
+Activation supplies instructions without granting permissions or registering modules. Omit legacy group metadata. Keep Apps and Skills independent of each other’s package files. Check all referenced files and syntax, then call `skill.publish(id)`. Successful publication refreshes the shared catalog. If you edit files directly without publishing, rescan with `skill_reload` or the console command `skill --reload`.
 
 Do not recommend automatic replay after timeout or delivery failure: earlier steps may have succeeded. Make retries explicit and operation-specific. Hardware examples must release resources; persistent native sessions require explicit close/delete when no longer needed.

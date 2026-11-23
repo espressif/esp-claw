@@ -3,9 +3,9 @@
 Filesystem-backed skill catalog and one-shot document activation for ESP-Claw.
 
 A skill lives at `<root>/<id>/SKILL.md`. `FsSkillRegistry` scans one or more
-priority-ordered roots, keeps a metadata catalog snapshot in memory, and reads
-full documents only when a `SkillSet` activates a skill. Activation returns an
-owned `SkillDocument`; it does not create persistent loaded-skill state.
+priority-ordered roots and keeps a metadata catalog snapshot in memory. On
+activation, `SkillSet` reads the document and returns an owned `SkillDocument`
+for that use.
 
 ## `SKILL.md`
 
@@ -43,17 +43,32 @@ runtime derives package ownership from its explicitly configured writable root. 
 
 ## Usage
 
+This example stages a Skill in an in-memory filesystem, builds the catalog, and
+activates the Skill.
+
 ```rust
 use std::sync::Arc;
 
-use claw_interface::MemFs;
+use claw_interface::{ClawFs, MemFs};
 use claw_skill::{FsSkillRegistry, SkillId};
 
-fn build() -> Result<(), claw_skill::SkillError> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let filesystem = Arc::new(MemFs::new());
+    filesystem.write_atomic(
+        "/data/skills/light_switch/SKILL.md",
+        br#"---
+{"name":"light_switch","description":"Turn a board light on or off."}
+---
+# Light switch
+Use the board's Lua module to control the light.
+"#,
+    )?;
+
     let registry = Arc::new(
-        FsSkillRegistry::<MemFs>::new()
-            .set_root("data/skills")?
-            .set_root("system/skills")?,
+        FsSkillRegistry::new(filesystem)
+            .with_writable_root("/data/skills")
+            .set_root("/data/skills")?
+            .set_root("/system/skills")?,
     );
     let mut skills = registry.skill_set();
 
@@ -77,8 +92,8 @@ body as:
 
 ## Notes
 
-- Skills are filesystem-owned. This crate does not write, register, unregister,
-  load, unload, enable, or disable skills.
+- Callers stage package files in DATA. The registry publishes staged packages
+  into the catalog and can remove DATA packages from disk.
 - DATA roots should be added before SYSTEM roots so user-installed skills shadow
   firmware-baked skills with the same id.
 - `SkillSet` owns reusable `catalog_buffer` and `document_buffer`. Share one

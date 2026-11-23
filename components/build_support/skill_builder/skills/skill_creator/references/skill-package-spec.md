@@ -91,4 +91,4 @@ Place Skill-owned Lua scripts under `scripts/` and invoke them through `{CUR_SKI
 - Firmware-provided Skills are installed under the read-only SYSTEM Skill root.
 - Runtime-installed Skills are stored under the writable DATA Skill root.
 - A DATA Skill shadows a SYSTEM Skill with the same id; removing the DATA override reveals the SYSTEM Skill again.
-- Malformed or unreadable Skills are logged and skipped without preventing other valid Skills from loading.
+- Discovery skips directories without a `SKILL.md`. A read error or invalid frontmatter in a discovered document fails the scan. A failed initial scan prevents Agent initialization. A failed reload keeps the previous catalog snapshot.

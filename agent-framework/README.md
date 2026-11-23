@@ -7,7 +7,7 @@
 
 Claw Agent Framework 是 ESP-Claw 的 Rust Agent Runtime。它负责 LLM 调用、Session、Tool、Memory、Skill、Permission、Persistence 与多 Agent 编排，并通过 C ABI 嵌入 ESP-IDF 固件。
 
-这个目录既可以作为 Host 上可测试的 Rust workspace 使用，也可以构建成 `libclaw_cabi.a`，由 ESP-Claw 固件链接。设备驱动、Lua、Event Router、IM 和既有 C Capabilities 仍保留在仓库其他目录中。
+这个目录既可以作为 Host 上可测试的 Rust workspace 使用，也可以构建成 `libclaw_cabi.a`，由 ESP-Claw 固件链接。设备驱动和 Event Router、IM 等原生服务由固件组件实现。Agent 通过 `lua_exec`、`lua_run`、`lua_jobs` 和 `lua_stop` 使用注入的 Lua runtime。
 
 > 如果你只是想烧录和使用 ESP-Claw 设备，请从[项目首页](../README_CN.md)或[用户文档站](https://esp-claw.com/zh-cn/)开始。本文档面向 Framework 使用者、嵌入者和贡献者。
 
@@ -18,6 +18,7 @@ Framework 将 Agent 业务逻辑和平台实现分开：
 - `claw-agent` 提供公开的 `AgentSystem` 装配入口。
 - `claw-core` 驱动 Session、Turn、Iteration、Tool loop 与 multiagent。
 - `claw-api` 统一 OpenAI-compatible 与 Anthropic-compatible LLM API。
+- `claw-skill` 管理共享的 Skill 目录、文档激活和 DATA 包的发布与删除。Agent、设备控制台和 Lua 共用这套注册表。
 - `claw-interface` 定义文件系统、HTTP、线程、执行器和 Timer 接口。
 - `claw-sys` 实现 ESP-IDF 平台适配。
 - `claw-cabi` 通过 [`claw_agent.h`](crates/claw-cabi/include/claw_agent.h) 向 C 暴露 Runtime。
@@ -29,6 +30,7 @@ flowchart LR
     Core --> API[claw-api]
     Core --> Context[claw-context]
     Core --> Memory[claw-memory]
+    Core --> Skill[claw-skill]
     Core --> Tool[claw-tool]
     Core --> Persist[claw-persistence]
     API --> Interface[claw-interface]
@@ -38,10 +40,12 @@ flowchart LR
     Sys --> IDF[ESP-IDF]
     CApp[C application] <--> CABI[claw-cabi]
     CABI --> Agent
-    Tool <--> CCap[C Capabilities]
+    CABI --> Skill
+    Tool --> LuaTools[Firmware Lua tools]
+    LuaTools --> LuaRuntime[Injected Lua runtime]
 ```
 
-详细设计见[架构总览](docs/architecture/overview.md)。
+实现边界见[架构说明](architecture.md)。
 
 ## 核心能力
 
@@ -177,7 +181,6 @@ cd ../../agent-framework
 ```text
 agent-framework/
 ├── crates/                 # 生产 Rust crates
-├── c-legacy/               # 过渡期 C adapter
 ├── bench/                  # profiling 与 LLM tape
 ├── cmake/                  # ESP-IDF/Rust target 解析
 ├── docs/                   # Framework 使用、开发与架构文档
