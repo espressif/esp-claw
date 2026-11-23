@@ -104,8 +104,8 @@ pub fn claw_tool::ToolRegistry::new<Filesystem>(claw_persistence::SharedPersiste
 pub fn claw_tool::ToolRegistry::register_group(&self, claw_tool::ToolGroup) -> core::result::Result<(), claw_tool::ToolRegistryError>
 pub fn claw_tool::ToolRegistry::start_all(&self) -> core::result::Result<(), claw_tool::ToolRegistryError>
 pub fn claw_tool::ToolRegistry::stop_all(&self) -> core::result::Result<(), claw_tool::ToolRegistryError>
-pub fn claw_tool::ToolRegistry::tool_set(&alloc::sync::Arc<Self>) -> claw_tool::ToolSet
-pub fn claw_tool::ToolRegistry::tool_set_with_blacklist(&alloc::sync::Arc<Self>, &'static [&'static str]) -> claw_tool::ToolSet
+pub fn claw_tool::ToolRegistry::tool_set(&alloc::rcs::arc::Arc<Self>) -> claw_tool::ToolSet
+pub fn claw_tool::ToolRegistry::tool_set_with_blacklist(&alloc::rcs::arc::Arc<Self>, &'static [&'static str]) -> claw_tool::ToolSet
 pub fn claw_tool::ToolRegistry::tool_version(&self) -> claw_tool::ToolRegistryVersion
 impl core::fmt::Debug for claw_tool::ToolRegistry
 pub fn claw_tool::ToolRegistry::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result

@@ -34,7 +34,8 @@ cargo test --workspace --all-targets
 `check.sh` 需要：
 
 ```bash
-cargo +stable install cargo-public-api --locked
+rustup toolchain install "$(cat public-api-toolchain)" --profile minimal
+cargo +stable install cargo-public-api --version 0.52.0 --locked
 ```
 
 ### Python 工具

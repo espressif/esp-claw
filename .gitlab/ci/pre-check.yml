@@ -9,8 +9,8 @@ pre_check_agent_framework:
     - apt-get update
     - apt-get install --yes --no-install-recommends pkg-config zstd
     - rustup component add --toolchain stable rustfmt clippy
-    - rustup toolchain install nightly --profile minimal
-    - cargo +stable install cargo-public-api --locked
+    - rustup toolchain install "$(cat agent-framework/public-api-toolchain)" --profile minimal
+    - cargo +stable install cargo-public-api --version 0.52.0 --locked
     - cargo install espup --version 0.17.1 --locked
     - espup install --std --stable-version 1.96.0 --toolchain-version 1.95.0.0 --targets esp32s3,esp32c5,esp32p4 --export-file /tmp/export-esp.sh
     - . /tmp/export-esp.sh

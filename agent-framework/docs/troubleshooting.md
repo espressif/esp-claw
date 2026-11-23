@@ -2,18 +2,19 @@
 
 先从第一处错误开始排查。Cargo、CMake 和 linker 后续往往会产生大量级联错误，只复制最后一行通常没有帮助。
 
-## `cargo-public-api is required`
+## `cargo-public-api and nightly-… are required`
 
-安装工具：
+Snapshot 依赖 rustdoc 输出，`public-api-toolchain` 固定了生成所用的 nightly。在 `agent-framework/` 下安装：
 
 ```bash
-cargo +stable install cargo-public-api --locked
+rustup toolchain install "$(cat public-api-toolchain)" --profile minimal
+cargo +stable install cargo-public-api --version 0.52.0 --locked
 ```
 
 确认当前 shell 可找到：
 
 ```bash
-cargo public-api --version
+cargo "+$(cat public-api-toolchain)" public-api --version
 ```
 
 ## `Prebuilt Rust archive not found`

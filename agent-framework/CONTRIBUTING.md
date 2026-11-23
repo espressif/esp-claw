@@ -21,7 +21,8 @@ rustup component add rustfmt clippy
 Public API 检查还需要：
 
 ```bash
-cargo +stable install cargo-public-api --locked
+rustup toolchain install "$(cat public-api-toolchain)" --profile minimal
+cargo +stable install cargo-public-api --version 0.52.0 --locked
 ```
 
 设备构建、Python 工具和完整版本要求见[安装指南](docs/installation.md)。

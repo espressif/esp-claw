@@ -48,7 +48,7 @@ pub struct claw_persistence::Persistence<Filesystem: claw_interface::fs::ClawFs>
 impl<Filesystem: claw_interface::fs::ClawFs> claw_persistence::Persistence<Filesystem>
 pub fn claw_persistence::Persistence<Filesystem>::collection<T>(&self, impl core::convert::Into<alloc::string::String>) -> core::result::Result<claw_persistence::Collection<'_, Filesystem, T>, claw_persistence::PersistenceError> where T: claw_persistence::DurableStateCodec + core::marker::Send + 'static
 pub fn claw_persistence::Persistence<Filesystem>::maybe_persist(&self) -> core::result::Result<(), claw_persistence::PersistenceError>
-pub fn claw_persistence::Persistence<Filesystem>::new(alloc::sync::Arc<Filesystem>, impl core::convert::Into<alloc::string::String>) -> core::result::Result<Self, claw_persistence::PersistenceError>
+pub fn claw_persistence::Persistence<Filesystem>::new(alloc::rcs::arc::Arc<Filesystem>, impl core::convert::Into<alloc::string::String>) -> core::result::Result<Self, claw_persistence::PersistenceError>
 pub fn claw_persistence::Persistence<Filesystem>::singleton<T>(&self, impl core::convert::Into<alloc::string::String>) -> core::result::Result<claw_persistence::Singleton<'_, Filesystem, T>, claw_persistence::PersistenceError> where T: claw_persistence::DurableStateCodec + core::marker::Send + 'static
 pub struct claw_persistence::Singleton<'a, Filesystem: claw_interface::fs::ClawFs, T>
 impl<Filesystem, T> claw_persistence::Singleton<'_, Filesystem, T> where Filesystem: claw_interface::fs::ClawFs, T: claw_persistence::DurableStateCodec + core::marker::Send + 'static
@@ -67,4 +67,4 @@ pub const claw_persistence::DurableStateCodec::SCHEMA_VERSION: claw_persistence:
 pub fn claw_persistence::DurableStateCodec::decode_state(claw_persistence::SchemaVersion, claw_persistence::StateSlice<'_>) -> core::result::Result<Self, claw_persistence::DurablePartError>
 pub fn claw_persistence::DurableStateCodec::encode_state(&self) -> core::result::Result<claw_persistence::StateBlob<'_>, claw_persistence::DurablePartError>
 pub type claw_persistence::SchemaVersion = u32
-pub type claw_persistence::SharedPersistence<Filesystem> = alloc::sync::Arc<claw_persistence::Persistence<Filesystem>>
+pub type claw_persistence::SharedPersistence<Filesystem> = alloc::rcs::arc::Arc<claw_persistence::Persistence<Filesystem>>

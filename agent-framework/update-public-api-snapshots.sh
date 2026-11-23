@@ -3,8 +3,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-if ! cargo public-api --version >/dev/null 2>&1; then
-    echo "cargo-public-api is required. Install it with: cargo +stable install cargo-public-api" >&2
+# Snapshots depend on rustdoc output, so they are generated with one pinned nightly.
+toolchain="$(<public-api-toolchain)"
+if ! cargo "+${toolchain}" public-api --version >/dev/null 2>&1; then
+    echo "cargo-public-api and ${toolchain} are required. Install them with:" >&2
+    echo "  rustup toolchain install ${toolchain} --profile minimal" >&2
+    echo "  cargo +stable install cargo-public-api --version 0.52.0 --locked" >&2
     exit 1
 fi
 
@@ -30,6 +34,6 @@ crates=(
 
 for crate in "${crates[@]}"; do
     echo "updating public API snapshot: ${crate}"
-    cargo public-api --manifest-path "crates/${crate}/Cargo.toml" --color never -sss \
+    cargo "+${toolchain}" public-api --manifest-path "crates/${crate}/Cargo.toml" --color never -sss \
         >"snapshots/${crate}.txt"
 done
