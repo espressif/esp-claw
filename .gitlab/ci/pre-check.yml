@@ -8,7 +8,8 @@ pre_check_agent_framework:
   script:
     - apt-get update
     - apt-get install --yes --no-install-recommends pkg-config zstd
-    - rustup component add --toolchain stable rustfmt clippy
+    # Stable only builds cargo-public-api; the workspace uses agent-framework/rust-toolchain.toml.
+    - rustup toolchain install stable --profile minimal
     - rustup toolchain install "$(cat agent-framework/public-api-toolchain)" --profile minimal
     - cargo +stable install cargo-public-api --version 0.52.0 --locked
     - cargo install espup --version 0.17.1 --locked

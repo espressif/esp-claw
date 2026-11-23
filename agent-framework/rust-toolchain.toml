@@ -1,5 +1,7 @@
-# Default to the stable host toolchain for normal `cargo check`/`cargo test`.
+# Pin the host toolchain so new stable lints cannot break `clippy -D warnings`;
+# keep it in sync with the CI image and espup `--stable-version`.
 # ESP32-S3 firmware builds call `cargo +esp ...` explicitly because xtensa is
 # only supported by Espressif's fork of Rust. Install it with `espup install`.
 [toolchain]
-channel = "stable"
+channel = "1.96.0"
+components = ["rustfmt", "clippy"]

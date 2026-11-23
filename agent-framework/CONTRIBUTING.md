@@ -11,11 +11,10 @@
 
 ## 开发环境
 
-Host 开发至少需要 Rust stable、rustfmt 和 Clippy：
+Host 开发使用 `rust-toolchain.toml` 固定的 Rust 1.96.0、rustfmt 和 Clippy，rustup 会自动安装；也可手动安装：
 
 ```bash
-rustup toolchain install stable
-rustup component add rustfmt clippy
+rustup toolchain install 1.96.0 --component rustfmt,clippy
 ```
 
 Public API 检查还需要：
