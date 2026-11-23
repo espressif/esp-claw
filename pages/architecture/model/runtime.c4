@@ -67,8 +67,8 @@ model {
       metadata { source 'application/edge_agent/boards/; components/foundation/claw_hw_board/' }
     }
     mosaico = component 'Mosaico Vibe integration' {
-      description '仅 esp_mosaico：独立 USB Iris、保留维护固件、启动后健康确认；跨任务日志流与按需全任务栈快照独立于 Agent / HTTP / LVGL；其他板使用空生命周期钩子'
-      metadata { source 'application/edge_agent/boards/espressif/esp_mosaico/components/mosaico_integration/; application/edge_agent/main/board_lifecycle.h' }
+      description '仅 esp_mosaico：覆盖 main 的 weak 启动钩子，启动独占应用 USB 的 Iris；保留 Vibe Mode 维护固件'
+      metadata { source 'application/edge_agent/boards/espressif/esp_mosaico/components/mosaico_integration/; application/edge_agent/main/main.c' }
     }
     rust = group 'agent-framework/' {
       description 'Rust Agent 唯一实现归属'
@@ -117,7 +117,7 @@ model {
   mcp_client -[calls]-> esp.lua_modules.mcp_server.service '发现资料、上传与异步任务操作'
   esp.main -[calls]-> esp.http '启动配置入口'
   esp.main -[calls]-> esp.board '初始化板级设备'
-  esp.main -[calls]-> esp.mosaico 'Mosaico 启动 Iris；本地 runtime 成功后确认健康'
+  esp.main -[calls]-> esp.mosaico '启动 Iris'
   esp.main -[calls]-> esp.network.wifi_manager '配置 AP / STA'
   esp.main -[calls]-> esp.network.captive_dns '按配网模式启动 DNS'
   esp.http -[calls]-> esp.config '读取组件配置；提交变更并查询应用结果'

@@ -6,7 +6,6 @@
 #include "app_fs.h"
 #include "app_runtime.h"
 #include "app_ui.h"
-#include "board_lifecycle.h"
 #include "claw_hw_board.h"
 #include "claw_version.h"
 #include "claw_paths.h"
@@ -287,9 +286,14 @@ static void memory_monitor_task(void *arg)
 }
 #endif
 
+/* Board-local components may override this to start services before the runtime. */
+__attribute__((weak)) void edge_agent_board_start(void)
+{
+}
+
 void app_main(void)
 {
-    ESP_ERROR_CHECK(edge_agent_board_start());
+    edge_agent_board_start();
     esp_log_level_set("esp-x509-crt-bundle", ESP_LOG_WARN);
     esp_log_level_set("http_reuse", ESP_LOG_WARN);
 
@@ -407,6 +411,5 @@ void app_main(void)
     xTaskCreate(memory_monitor_task, "mem_mon", 4096, NULL, 1, NULL);
 #endif
 
-    if (runtime_err == ESP_OK) ESP_ERROR_CHECK(edge_agent_board_ready());
     app_free_runtime_state();
 }

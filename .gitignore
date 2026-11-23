@@ -1,7 +1,5 @@
 # Build output
 build/
-application/edge_agent/build_mosaico/
-application/edge_agent/build_mosaico_memory/
 tmp/
 releases/
 
@@ -65,6 +63,3 @@ logger.log
 simulator_log.log
 simulator_trace.log
 trace.json
-
-# Local Mosaico Gateway state and credentials
-application/edge_agent/.gateway/
