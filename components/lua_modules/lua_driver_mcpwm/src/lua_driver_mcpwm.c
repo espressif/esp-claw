@@ -554,3 +554,5 @@ esp_err_t lua_driver_mcpwm_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "mcpwm", luaopen_mcpwm, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_driver_mcpwm_desc, "mcpwm", lua_driver_mcpwm_register);

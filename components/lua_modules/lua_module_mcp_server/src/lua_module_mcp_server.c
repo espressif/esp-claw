@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Lua exposes copied script registration and the host-owned server lifecycle.
 #include "lua_module_mcp_server.h"
 #include <string.h>
@@ -130,3 +135,8 @@ esp_err_t lua_module_mcp_server_register(claw_lua_runtime_handle_t runtime, claw
 {
     return claw_lua_runtime_register_module(runtime, "mcp_server", server_open, service, NULL);
 }
+static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
+{
+    return lua_module_mcp_server_register(runtime, ctx);
+}
+const claw_lua_module_desc_t lua_module_mcp_server_desc = {.id = "mcp_server", .install = install};

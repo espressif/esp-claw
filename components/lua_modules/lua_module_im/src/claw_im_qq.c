@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // QQ lifecycle never touches the SDK WebSocket; its owning worker closes it before leaving.
 #include "qq_internal.h"
 #include "claw_task.h"
@@ -36,7 +41,7 @@ esp_err_t claw_im_qq_create(const claw_im_qq_config_t *c, claw_im_qq_handle_t *o
     if (!c || !c->gateway || !out ||
         !credentials_valid(c->app_id ? c->app_id : "", c->app_secret ? c->app_secret : "", c->message_type) ||
         (c->storage_root_dir && strlen(c->storage_root_dir) >= CLAW_IM_PATH_BYTES) ||
-        (c->enable_inbound_attachments && (!c->storage_root_dir || !c->storage_root_dir[0])) ||
+        (c->enable_inbound_attachments && (!c->storage_root_dir || !c->storage_root_dir[0] || !c->max_inbound_file_bytes)) ||
         c->max_inbound_file_bytes > CLAW_IM_ATTACHMENT_MAX_BYTES)
         return ESP_ERR_INVALID_ARG;
     *out = NULL;
@@ -50,7 +55,7 @@ esp_err_t claw_im_qq_create(const claw_im_qq_config_t *c, claw_im_qq_handle_t *o
     strcpy(h->root, c->storage_root_dir ? c->storage_root_dir : "");
     h->message_type = c->message_type;
     h->enable_attachments = c->enable_inbound_attachments;
-    h->max_file_bytes = c->max_inbound_file_bytes ? c->max_inbound_file_bytes : 2 * 1024 * 1024;
+    h->max_file_bytes = c->max_inbound_file_bytes;
     atomic_init(&h->refresh_token, false);
     atomic_init(&h->stop, true);
     atomic_init(&h->started, false);

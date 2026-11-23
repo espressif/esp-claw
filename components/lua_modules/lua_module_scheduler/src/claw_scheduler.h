@@ -89,6 +89,12 @@ typedef struct {
     bool await_completion; // Publish acceptance leaves RUNNING until complete_event().
 } claw_scheduler_config_t;
 
+// Recommended task limits; paths, callbacks and completion policy stay explicit.
+#define CLAW_SCHEDULER_DEFAULT_CONFIG()                                                                                \
+    {                                                                                                                  \
+        .tick_ms = 1000, .max_items = 32, .task_stack_size = 6144, .task_priority = 5, .task_core = tskNO_AFFINITY,    \
+    }
+
 typedef struct claw_scheduler_t *claw_scheduler_handle_t;
 
 #define CLAW_SCHEDULER_MAX_ITEMS 128

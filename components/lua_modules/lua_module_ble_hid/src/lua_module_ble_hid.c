@@ -1326,3 +1326,5 @@ esp_err_t lua_module_ble_hid_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, LUA_MODULE_BLE_HID_NAME, luaopen_ble_hid, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_ble_hid_desc, "ble_hid", lua_module_ble_hid_register);

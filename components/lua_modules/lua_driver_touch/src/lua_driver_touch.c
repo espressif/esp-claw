@@ -562,3 +562,5 @@ esp_err_t lua_driver_touch_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "touch", luaopen_touch, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_driver_touch_desc, "touch", lua_driver_touch_register);

@@ -8,7 +8,6 @@ import {
   MessagesSquare,
   Search,
   Settings,
-  SquareFunction,
   WifiPen,
 } from 'lucide-solid';
 import { createMemo, createSignal, For, Show, type Component } from 'solid-js';
@@ -26,7 +25,6 @@ const IconIm: Component = () => <MessageSquareCode class={iconClass} />;
 const IconSearch: Component = () => <Search class={iconClass} />;
 const IconMemory: Component = () => <DatabaseZap class={iconClass} />;
 const IconServices: Component = () => <Blocks class={iconClass} />;
-const IconSkills: Component = () => <SquareFunction class={iconClass} />;
 const IconFiles: Component = () => <Folder class={iconClass} />;
 const IconWebIm: Component = () => <MessagesSquare class={iconClass} />;
 
@@ -41,7 +39,6 @@ export type LeafNode = {
     | 'navWebReq'
     | 'navMemory'
     | 'navServices'
-    | 'navLuaModules'
     | 'navFiles'
     | 'navWebIm';
   icon: Component;
@@ -72,7 +69,6 @@ export const NAV_TREE: NavNode[] = [
   { kind: 'leaf', id: 'memory', labelKey: 'navMemory', icon: IconMemory },
   { kind: 'leaf', id: 'webim', labelKey: 'navWebIm', icon: IconWebIm },
   { kind: 'leaf', id: 'services', labelKey: 'navServices', icon: IconServices },
-  { kind: 'leaf', id: 'skills', labelKey: 'navLuaModules', icon: IconSkills },
   { kind: 'leaf', id: 'files', labelKey: 'navFiles', icon: IconFiles },
 ];
 

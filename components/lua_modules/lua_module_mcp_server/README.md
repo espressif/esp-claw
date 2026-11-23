@@ -6,15 +6,15 @@ registry. The endpoint is the host-configured `/mcp` (default port 18791).
 
 ## Development mode
 
-Build with `CONFIG_APP_CLAW_MCP_SERVER=y` and explicitly opt in with
-`CONFIG_APP_CLAW_MCP_DEVELOPMENT=y`. The host starts the listener after Lua Runtime
+Build with `CONFIG_APP_MCP_SERVER=y` and explicitly opt in with
+`CONFIG_APP_MCP_DEVELOPMENT=y`. The host starts the listener after Lua Runtime
 initialization when the `mcp_server_enabled` service setting is true. The runtime
 service switch can stop/resume the listener without a reboot. Development mode
 is off by default; it retains the existing **unauthenticated trusted-LAN policy**.
 It is not an OAuth endpoint and must not be exposed as a public development service.
 Browser Origin headers are rejected.
 
-`CONFIG_APP_CLAW_MCP_STACK_PSRAM` places the 12 KiB HTTP task stack in PSRAM;
+`CONFIG_APP_MCP_STACK_PSRAM` places the 12 KiB HTTP task stack in PSRAM;
 it defaults on when PSRAM, external task stacks and Flash auto-suspend are enabled.
 Flash auto-suspend is required because this task uploads files and creates query
 VMs that may access Flash. Other configurations retain the internal stack.

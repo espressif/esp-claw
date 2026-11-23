@@ -33,7 +33,7 @@ return claw_lua_runtime_register_module(runtime, "example",
 
 在 `claw_lua_runtime_start` 前注册，启动后注册表冻结。使用 `claw_lua_module_context(L, "example")` 获取注入上下文。成功或失败时按原生注册 API 的归属契约处理。原生服务必须比借用句柄的所有 VM 活得更久；析构函数只释放模块拥有的上下文。
 
-应用依赖服务和模块；模块依赖其服务和 runtime 绑定 API。Runtime 不依赖业务模块。将模块的构建选项、依赖、注册函数和选择/发现条目加入 `app_claw`。纯 Lua 组件可以使用空的 `idf_component_register()`。
+应用依赖服务和模块；模块依赖其服务和 runtime 绑定 API。Runtime 不依赖业务模块。将模块的构建选项和依赖加入应用，并把模块描述符加入应用的模块表（`application/edge_agent/main/app_lua_modules.c`）。纯 Lua 组件可以使用空的 `idf_component_register()`。
 
 ## 调用、数据与清理
 

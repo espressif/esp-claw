@@ -3,3 +3,5 @@ dependencies:
     path: ../../../agent-framework
   claw_utils:
     path: ../../foundation/claw_utils
+  settings:
+    path: ../../foundation/settings

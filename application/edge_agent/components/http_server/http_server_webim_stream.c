@@ -1,6 +1,11 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Transient Agent activity, owned by the HTTP server. No transcript/storage writes.
 #include "http_server_priv.h"
-#include "app_agent_service.h"
+#include "agent_host.h"
 #include "esp_timer.h"
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -47,12 +52,12 @@ static void copy_preview(char *out, size_t size, const char *text)
     out[n] = 0;
 }
 
-// The app bridge synchronizes unregister against this callback. Never wait for
+// agent_host synchronizes observer removal against this callback. Never wait for
 // the HTTP task or a socket here; overflow explicitly invalidates live previews.
-static esp_err_t observe(const agent_host_event_t *view, void *arg)
+static bool observe(const agent_host_event_t *view, void *arg)
 {
     http_server_ctx_t *ctx = arg;
-    if (view->kind != AGENT_HOST_STREAM || !view->event) return ESP_OK;
+    if (view->kind != AGENT_HOST_STREAM || !view->event) return false;
     const claw_agent_event_t *event = view->event;
     switch (event->kind) {
     case CLAW_AGENT_EVENT_KIND_TURN_STARTED:
@@ -68,18 +73,18 @@ static esp_err_t observe(const agent_host_event_t *view, void *arg)
     case CLAW_AGENT_EVENT_KIND_CANCELLED:
     case CLAW_AGENT_EVENT_KIND_INTERRUPTED:
         break;
-    default: return ESP_OK;
+    default: return false;
     }
     if (xSemaphoreTake(ctx->webim_lock, 0) != pdTRUE) {
         atomic_store(&ctx->webim_stream_gap, true);
-        return ESP_OK;
+        return false;
     }
     struct http_webim_stream_t *stream = ctx->webim_stream;
-    if (!stream) { xSemaphoreGive(ctx->webim_lock); return ESP_OK; }
+    if (!stream) { xSemaphoreGive(ctx->webim_lock); return false; }
     bool watched = false;
     for (size_t i = 0; ctx->webim_server && i < HTTP_WEBIM_WS_CLIENTS; i++)
         watched |= ctx->webim_clients[i].fd >= 0 && ctx->webim_clients[i].session_id == view->session_id;
-    if (!watched) { xSemaphoreGive(ctx->webim_lock); return ESP_OK; }
+    if (!watched) { xSemaphoreGive(ctx->webim_lock); return false; }
     const char *text = event->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA ? event->data.text_delta.text : "";
     if (!text) text = "";
     do {
@@ -127,7 +132,7 @@ static esp_err_t observe(const agent_host_event_t *view, void *arg)
         }
     } while (*text);
     xSemaphoreGive(ctx->webim_lock);
-    return ESP_OK;
+    return false;
 }
 
 static const char *kind_name(claw_agent_event_kind_t kind)
@@ -249,9 +254,14 @@ esp_err_t http_server_webim_stream_start(void)
     return err;
 }
 
-esp_err_t http_server_webim_stream_bind(void)
+esp_err_t http_server_webim_stream_bind(agent_host_handle_t agent)
 {
-    return app_agent_service_set_stream_callback(observe, http_server_ctx());
+    return agent_host_add_observer(agent, observe, http_server_ctx());
+}
+
+void http_server_webim_stream_unbind(agent_host_handle_t agent)
+{
+    (void)agent_host_remove_observer(agent, observe, http_server_ctx());
 }
 
 // Called after stopping HTTP and detaching the app callback. Pending HTTP work

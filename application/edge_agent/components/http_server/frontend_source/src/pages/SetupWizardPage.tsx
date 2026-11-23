@@ -47,7 +47,6 @@ type TabId =
   | 'memory'
   | 'webim'
   | 'services'
-  | 'skills'
   | 'files';
 
 type SetupWizardPageProps = {

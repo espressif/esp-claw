@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Exercises real lifecycle/workers/protocol parsing and file streaming; no native success stubs.
 #include "claw_im_tg.h"
 #include "claw_paths.h"
@@ -219,8 +224,10 @@ static void *send_thread(void *arg)
 int main(int argc, char **argv)
 {
     assert(argc == 2); root_dir = argv[1];
-    claw_im_gateway_handle_t g; assert(claw_im_gateway_create(&(claw_im_gateway_config_t){.inbound_handler=ingress}, &g) == ESP_OK);
-    claw_im_tg_config_t config = {.gateway=g,.bot_token="123:token",.storage_root_dir=root_dir,.enable_inbound_attachments=true};
+    claw_im_gateway_config_t gateway_config = CLAW_IM_GATEWAY_DEFAULT_CONFIG();
+    gateway_config.inbound_handler = ingress;
+    claw_im_gateway_handle_t g; assert(claw_im_gateway_create(&gateway_config, &g) == ESP_OK);
+    claw_im_tg_config_t config = {.gateway=g,.bot_token="123:token",.storage_root_dir=root_dir,.enable_inbound_attachments=true,.max_inbound_file_bytes=2*1024*1024};
     claw_im_tg_handle_t h, duplicate = NULL; assert(claw_im_tg_create(&config, &h) == ESP_OK); callback_owner = h;
     assert(claw_im_tg_create(&config, &duplicate) == ESP_ERR_INVALID_STATE && !duplicate);
     assert(!claw_im_gateway_channel_is_available(g, "telegram"));
@@ -277,8 +284,8 @@ int main(int argc, char **argv)
     assert(claw_im_gateway_stop(g, 1000) == ESP_OK && claw_im_gateway_delete(g) == ESP_OK);
     reset(GOOD);
     claw_im_gateway_handle_t other; claw_im_tg_handle_t two;
-    assert(claw_im_gateway_create(&(claw_im_gateway_config_t){0}, &g) == ESP_OK);
-    assert(claw_im_gateway_create(&(claw_im_gateway_config_t){0}, &other) == ESP_OK);
+    assert(claw_im_gateway_create(&(claw_im_gateway_config_t)CLAW_IM_GATEWAY_DEFAULT_CONFIG(), &g) == ESP_OK);
+    assert(claw_im_gateway_create(&(claw_im_gateway_config_t)CLAW_IM_GATEWAY_DEFAULT_CONFIG(), &other) == ESP_OK);
     config.gateway = g; config.enable_inbound_attachments = false;
     assert(claw_im_tg_create(&config, &h) == ESP_OK);
     config.gateway = other; config.bot_token = "456:other";

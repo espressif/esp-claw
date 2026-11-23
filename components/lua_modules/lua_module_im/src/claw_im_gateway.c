@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Native channel dispatch with explicit ownership, bounded admission and callback leases.
 #include "claw_im_gateway.h"
 #include <stdatomic.h>
@@ -7,14 +12,9 @@
 #include "esp_timer.h"
 #include "freertos/semphr.h"
 
-#define DEFAULT_PLATFORMS 8
 #define MAX_PLATFORMS 32
 #define DRAIN_POLL_MS 10
-#define DEFAULT_SEND_REQUESTS 16
-#define DEFAULT_SEND_BYTES (256 * 1024)
-#define DEFAULT_SEND_WORKERS 4
 #define MAX_SEND_WORKERS 16
-#define DEFAULT_SEND_STACK_BYTES (16 * 1024)
 
 esp_err_t claw_im_gateway_check_control(const claw_im_gateway_control_t *control)
 {
@@ -106,23 +106,24 @@ static platform_t *find(claw_im_gateway_handle_t h, const char *channel)
 }
 esp_err_t claw_im_gateway_create(const claw_im_gateway_config_t *config, claw_im_gateway_handle_t *out)
 {
-    if (!config || !out || config->max_platforms > MAX_PLATFORMS ||
-        config->max_send_workers > MAX_SEND_WORKERS || config->max_send_requests > 128 || config->max_send_bytes > 16 * 1024 * 1024 ||
-        (config->send_stack_bytes && (config->send_stack_bytes < 8192 || config->send_stack_bytes > 65536)))
+    if (!config || !out || !config->max_platforms || config->max_platforms > MAX_PLATFORMS || !config->max_send_workers ||
+        config->max_send_workers > MAX_SEND_WORKERS || !config->max_send_requests || config->max_send_requests > 128 ||
+        !config->max_send_bytes || config->max_send_bytes > 16 * 1024 * 1024 || config->send_stack_bytes < 8192 ||
+        config->send_stack_bytes > 65536)
         return ESP_ERR_INVALID_ARG;
     *out = NULL;
     claw_im_gateway_handle_t h = calloc(1, sizeof(*h));
     if (!h)
         return ESP_ERR_NO_MEM;
-    h->capacity = config->max_platforms ? config->max_platforms : DEFAULT_PLATFORMS;
+    h->capacity = config->max_platforms;
     h->platforms = calloc(h->capacity, sizeof(*h->platforms));
     h->mutex = xSemaphoreCreateMutex();
     h->send_wake = xSemaphoreCreateCounting(MAX_SEND_WORKERS, 0);
-    h->max_send_requests = config->max_send_requests ? config->max_send_requests : DEFAULT_SEND_REQUESTS;
-    h->max_send_bytes = config->max_send_bytes ? config->max_send_bytes : DEFAULT_SEND_BYTES;
-    h->send_stack_bytes = config->send_stack_bytes ? config->send_stack_bytes : DEFAULT_SEND_STACK_BYTES;
+    h->max_send_requests = config->max_send_requests;
+    h->max_send_bytes = config->max_send_bytes;
+    h->send_stack_bytes = config->send_stack_bytes;
     atomic_init(&h->workers_running, 0);
-    h->max_send_workers = config->max_send_workers ? config->max_send_workers : DEFAULT_SEND_WORKERS;
+    h->max_send_workers = config->max_send_workers;
     if (h->max_send_workers > h->capacity)
         h->max_send_workers = h->capacity;
     if (!h->platforms || !h->mutex || !h->send_wake) {

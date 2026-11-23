@@ -19,13 +19,13 @@ python3 tools/lua_migration/migrate.py prepare \
   --scheduler true --time-sync true --mcp-server false
 ```
 
-Replace both device mount paths with the real old/new DATA roots; host paths are separate. Choose the three service flags for the target deployment. If an old selection is empty, supply `--compiled-groups` and/or `--compiled-modules` as CSV inventories from the **old build**. Empty selections formerly meant all compiled entries, so the new build cannot reconstruct them safely.
+Replace both device mount paths with the real old/new DATA roots; host paths are separate. Choose the three service flags for the target deployment. If the old group selection is empty, supply `--compiled-groups` as a CSV inventory from the **old build**. Empty selections formerly meant all compiled entries, so the new build cannot reconstruct them safely.
 
 A successful bundle contains `data/`, `config.patch.json`, `manifest.json` and `report.json`. Failure returns exit code 2 and reports manual work; it creates no installable manifest. Input files are never edited. Unknown groups, dynamic dispatch, unavailable standard libraries, invalid scripts, unsupported schemas and nonstandard result chains block preparation. Resolve them in a separate working copy and prepare a new output directory.
 
 ## What changes
 
-- Known channel groups become `enabled_channels`; supported business groups add typed Lua modules. The bootstrap modules remain enabled. Module selection controls API availability, not a security boundary. Review the generated selection before installation.
+- Known channel groups become `enabled_channels`. The legacy Lua module selection is not converted: the new firmware registers every compiled module, and the module set is chosen by build-time Kconfig. Review the generated configuration before installation.
 - Fixed Agent input, explicit IM messages and `source_cap` fields are converted. The standard `session.command → last.output → send_message` pair becomes one `im_session_command.lua` workflow. Other dependent chains require a manually written Lua workflow; arbitrary Lua programs are never rewritten with regular expressions. Exact SHA-256 matches of known firmware scripts/documents can be replaced with their reviewed current sources; these replacements are listed in the report.
 - Every migrated schedule is disabled. The old `cap_sched` NVS namespace remains in the NVS backup and is not imported into `scheduler`; review completed runs and counters before explicitly enabling a schedule as a new attempt. No missed or uncertain side effect is replayed during migration.
 - Known Skill group metadata is removed; incompatible instructions/scripts require manual conversion. Script syntax validation does not prove hardware or provider behavior.

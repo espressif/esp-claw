@@ -6,8 +6,10 @@
 #pragma once
 
 #include "claw_lua_module.h"
+#include "claw_lua_module_registry.h"
 #include "lua.h"
 #include "esp_err.h"
 
 int luaopen_button(lua_State *L);
 esp_err_t lua_module_button_register(claw_lua_runtime_handle_t runtime);
+extern const claw_lua_module_desc_t lua_module_button_desc;

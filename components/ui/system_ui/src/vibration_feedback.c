@@ -20,9 +20,9 @@
 
 #define TAG "ui_vibration"
 #define SYSTEM_UI_VIBRATION_DEVICE_NAME "vibration_motor"
-#define APP_CLAW_VIBRATION_PULSE_MS 25
-#define APP_CLAW_VIBRATION_MIN_INTERVAL_MS 80
-#define APP_CLAW_VIBRATION_ACTIVE_PERCENT 100
+#define SYSTEM_UI_VIBRATION_PULSE_MS 25
+#define SYSTEM_UI_VIBRATION_MIN_INTERVAL_MS 80
+#define SYSTEM_UI_VIBRATION_ACTIVE_PERCENT 100
 
 typedef struct {
     TimerHandle_t timer;
@@ -105,14 +105,14 @@ esp_err_t system_ui_vibration_init(void)
     ESP_GOTO_ON_FALSE(ledc_handle != NULL && periph_config != NULL && periph_config->duty_resolution < 31,
                       ESP_ERR_INVALID_ARG, fail, TAG, "invalid vibration motor LEDC peripheral config");
 
-    s_vibration.active_duty = (APP_CLAW_VIBRATION_ACTIVE_PERCENT * ((1U << (uint32_t)periph_config->duty_resolution) - 1U)) / 100U;
+    s_vibration.active_duty = (SYSTEM_UI_VIBRATION_ACTIVE_PERCENT * ((1U << (uint32_t)periph_config->duty_resolution) - 1U)) / 100U;
     s_vibration.speed_mode = ledc_handle->speed_mode;
     s_vibration.channel = ledc_handle->channel;
     atomic_store(&s_vibration.stop_error, ESP_OK);
     s_vibration.ready = true;
     ESP_GOTO_ON_ERROR(system_ui_vibration_set_enabled(false), fail, TAG, "disable vibration motor failed");
 
-    s_vibration.timer = xTimerCreate("ui_vibration", system_ui_vibration_ms_to_ticks(APP_CLAW_VIBRATION_PULSE_MS), pdFALSE, NULL, system_ui_vibration_timer_cb);
+    s_vibration.timer = xTimerCreate("ui_vibration", system_ui_vibration_ms_to_ticks(SYSTEM_UI_VIBRATION_PULSE_MS), pdFALSE, NULL, system_ui_vibration_timer_cb);
     if (s_vibration.timer == NULL) {
         ESP_LOGE(TAG, "create vibration timer failed");
         ret = ESP_ERR_NO_MEM;
@@ -164,7 +164,7 @@ void system_ui_vibration_deinit(void)
 void system_ui_click_feedback(void)
 {
     TickType_t now = xTaskGetTickCount();
-    TickType_t min_interval = system_ui_vibration_ms_to_ticks(APP_CLAW_VIBRATION_MIN_INTERVAL_MS);
+    TickType_t min_interval = system_ui_vibration_ms_to_ticks(SYSTEM_UI_VIBRATION_MIN_INTERVAL_MS);
 
     if (s_vibration.timer == NULL) {
         return;
@@ -185,7 +185,7 @@ void system_ui_click_feedback(void)
         return;
     }
     (void)xTimerStop(s_vibration.timer, 0);
-    if (xTimerChangePeriod(s_vibration.timer, system_ui_vibration_ms_to_ticks(APP_CLAW_VIBRATION_PULSE_MS), 0) != pdPASS) {
+    if (xTimerChangePeriod(s_vibration.timer, system_ui_vibration_ms_to_ticks(SYSTEM_UI_VIBRATION_PULSE_MS), 0) != pdPASS) {
         ESP_LOGE(TAG, "start vibration timer failed");
         (void)system_ui_vibration_set_enabled(false);
     }

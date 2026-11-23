@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "wechat_internal.h"
 #include "wechat_download.h"
 #include "claw_task.h"
@@ -210,9 +215,10 @@ static esp_err_t inbound(const claw_im_gateway_inbound_event_t *e, void *ctx)
 static claw_im_gateway_handle_t gateway(int index)
 {
     claw_im_gateway_handle_t g = NULL;
-    assert(claw_im_gateway_create(
-               &(claw_im_gateway_config_t){.inbound_handler = inbound, .inbound_user_ctx = (void *)(intptr_t)index},
-               &g) == ESP_OK);
+    claw_im_gateway_config_t config = CLAW_IM_GATEWAY_DEFAULT_CONFIG();
+    config.inbound_handler = inbound;
+    config.inbound_user_ctx = (void *)(intptr_t)index;
+    assert(claw_im_gateway_create(&config, &g) == ESP_OK);
     return g;
 }
 static claw_im_wechat_handle_t create(claw_im_gateway_handle_t g, const char *token)
@@ -221,7 +227,8 @@ static claw_im_wechat_handle_t create(claw_im_gateway_handle_t g, const char *to
     assert(claw_im_wechat_create(&(claw_im_wechat_config_t){.gateway = g,
                                                             .client = &(claw_im_wechat_client_config_t){.token = token},
                                                             .storage_root_dir = data_root,
-                                                            .enable_inbound_attachments = true},
+                                                            .enable_inbound_attachments = true,
+                                                            .max_inbound_file_bytes = 2 * 1024 * 1024},
                                  &h) == ESP_OK);
     return h;
 }

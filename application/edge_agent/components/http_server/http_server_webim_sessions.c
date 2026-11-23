@@ -3,9 +3,6 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-#include "app_im_gateway.h"
-#include "app_agent_service.h"
-#include "app_im_session.h"
 #include "http_server_priv.h"
 
 #include <stdlib.h>
@@ -14,6 +11,7 @@
 #include "claw_im_catalog.h"
 #include "claw_im_session.h"
 #include "claw_im_gateway.h"
+#include "agent_host.h"
 #include "esp_log.h"
 
 #define SESSION_URI "/api/webim/sessions"
@@ -44,7 +42,7 @@ static const char *reply_channel(const claw_im_session_info_t *info)
 
 static bool can_send(const claw_im_session_info_t *info)
 {
-    return info->agent_id == 0 && claw_im_gateway_channel_is_available(app_im_gateway_get(), reply_channel(info));
+    return info->agent_id == 0 && claw_im_gateway_channel_is_available(http_server_runtime()->gateway, reply_channel(info));
 }
 
 static cJSON *session_json(const claw_im_session_info_t *info)
@@ -86,7 +84,7 @@ static esp_err_t sessions_handler(httpd_req_t *req)
     if (!info) return http_server_webim_error(req, ESP_ERR_NO_MEM);
     esp_err_t err = ESP_OK;
     if (req->method == HTTP_POST) {
-        err = claw_im_catalog_create_session(app_im_catalog_get(), info);
+        err = claw_im_catalog_create_session(http_server_runtime()->catalog, info);
         if (err == ESP_OK) { result = session_json(info); httpd_resp_set_status(req, "201 Created"); }
     } else {
         size_t offset = 0, limit = 30;
@@ -94,16 +92,16 @@ static esp_err_t sessions_handler(httpd_req_t *req)
         http_server_query_get(req, "source", source, sizeof(source));
         err = query_number(req, "cursor", 0, 100000, &offset);
         if (err == ESP_OK) err = query_number(req, "limit", 30, 50, &limit);
-        if (err == ESP_OK) err = claw_im_catalog_list(app_im_catalog_get(), source, offset, limit, &result);
+        if (err == ESP_OK) err = claw_im_catalog_list(http_server_runtime()->catalog, source, offset, limit, &result);
         cJSON *items = cJSON_GetObjectItem(result, "items");
         for (cJSON *item = items ? items->child : NULL; item;) {
             cJSON *next = item->next;
             const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(item, "session"));
-            err = claw_im_catalog_get(app_im_catalog_get(), id, info);
+            err = claw_im_catalog_get(http_server_runtime()->catalog, id, info);
             if (err != ESP_OK) break;
             if (!info->title[0]) {
                 cJSON *history = NULL;
-                esp_err_t read_err = claw_im_catalog_read_history(app_im_catalog_get(), info->session_id, 0, 30, &history);
+                esp_err_t read_err = claw_im_catalog_read_history(http_server_runtime()->catalog, info->session_id, 0, 30, &history);
                 if (read_err == ESP_OK && cJSON_GetNumberValue(cJSON_GetObjectItem(history, "total")) == 0) {
                     cJSON_Delete(history);
                     cJSON_Delete(cJSON_DetachItemViaPointer(items, item));
@@ -118,7 +116,7 @@ static esp_err_t sessions_handler(httpd_req_t *req)
                     size_t n = strnlen(text, sizeof(info->title) - 1);
                     while (n && ((unsigned char)text[n] & 0xc0) == 0x80) n--;
                     memcpy(info->title, text, n); info->title[n] = 0;
-                    if (claw_im_catalog_rename(app_im_catalog_get(), id, info->title) != ESP_OK) ESP_LOGW("http_sessions", "Cannot save history title");
+                    if (claw_im_catalog_rename(http_server_runtime()->catalog, id, info->title) != ESP_OK) ESP_LOGW("http_sessions", "Cannot save history title");
                     cJSON_ReplaceItemInObject(item, "title", cJSON_CreateString(info->title));
                     break;
                 }
@@ -150,29 +148,29 @@ static esp_err_t session_handler(httpd_req_t *req)
     if (!messages && !cancel && *suffix && *suffix != '?') return http_server_webim_error(req, ESP_ERR_NOT_FOUND);
     claw_im_session_info_t *info = calloc(1, sizeof(*info));
     if (!info) return http_server_webim_error(req, ESP_ERR_NO_MEM);
-    esp_err_t err = claw_im_catalog_get(app_im_catalog_get(), id, info);
+    esp_err_t err = claw_im_catalog_get(http_server_runtime()->catalog, id, info);
     cJSON *result = NULL, *body = NULL;
     if (err == ESP_OK && messages && req->method == HTTP_GET) {
         size_t before = 0, limit = 30;
         err = query_number(req, "before", 0, 1000000, &before);
         if (err == ESP_OK) err = query_number(req, "limit", 30, 50, &limit);
-        if (err == ESP_OK) err = claw_im_catalog_read_history(app_im_catalog_get(), info->session_id, before, limit, &result);
+        if (err == ESP_OK) err = claw_im_catalog_read_history(http_server_runtime()->catalog, info->session_id, before, limit, &result);
         if (err == ESP_OK) {
             cJSON_AddStringToObject(result, "delivery_state", info->delivery_state);
             cJSON_AddStringToObject(result, "boot_id", http_server_ctx()->boot_id);
         }
     } else if (err == ESP_OK && cancel && req->method == HTTP_POST) {
         const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_SERVICE, .principal = "webim"};
-        err = info->agent_id ? ESP_ERR_INVALID_ARG : agent_host_session_cancel(app_agent_service_get(), &ctx, info->session_id);
+        err = info->agent_id ? ESP_ERR_INVALID_ARG : agent_host_session_cancel(http_server_runtime()->agent, &ctx, info->session_id);
         if (err == ESP_OK) { result = cJSON_CreateObject(); if (result) cJSON_AddBoolToObject(result, "ok", true); }
     } else if (err == ESP_OK && !messages && !cancel) {
         if (req->method == HTTP_PATCH) {
             err = http_server_parse_json_body(req, &body);
             const char *title = cJSON_GetStringValue(cJSON_GetObjectItem(body, "title"));
-            if (err == ESP_OK) err = claw_im_catalog_rename(app_im_catalog_get(), id, title);
+            if (err == ESP_OK) err = claw_im_catalog_rename(http_server_runtime()->catalog, id, title);
             if (err == ESP_OK) { strlcpy(info->title, title, sizeof(info->title)); result = session_json(info); }
         } else if (req->method == HTTP_DELETE) {
-            err = claw_im_catalog_delete_session(app_im_catalog_get(), id);
+            err = claw_im_catalog_delete_session(http_server_runtime()->catalog, id);
             if (err == ESP_OK) { result = cJSON_CreateObject(); cJSON_AddBoolToObject(result, "ok", true); }
         } else result = session_json(info);
     } else if (err == ESP_OK) err = ESP_ERR_INVALID_ARG;
@@ -206,7 +204,7 @@ esp_err_t http_server_webim_send_session(httpd_req_t *req)
         if (n < 0 || n >= WEBIM_MESSAGE_MAX + 1 - used) err = ESP_ERR_INVALID_SIZE;
     }
     if (err == ESP_OK && !combined[0]) err = ESP_ERR_INVALID_ARG;
-    if (err == ESP_OK) err = claw_im_catalog_get(app_im_catalog_get(), id, info);
+    if (err == ESP_OK) err = claw_im_catalog_get(http_server_runtime()->catalog, id, info);
     if (err == ESP_OK && !can_send(info)) err = ESP_ERR_NOT_SUPPORTED;
     http_server_ctx_t *ctx = http_server_ctx();
     uint32_t session_id = 0;
@@ -222,7 +220,7 @@ esp_err_t http_server_webim_send_session(httpd_req_t *req)
         }
     }
     if (err == ESP_OK && !duplicate) {
-        err = claw_im_catalog_submit(app_im_catalog_get(), info, combined, message_id);
+        err = claw_im_catalog_submit(http_server_runtime()->catalog, info, combined, message_id);
         if (err == ESP_OK) {
             session_id = info->session_id;
             http_webim_receipt_t *slot = &ctx->webim_receipts[ctx->webim_receipt_next++ % HTTP_WEBIM_RECEIPTS];

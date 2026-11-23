@@ -6,15 +6,14 @@ description: Source ownership and runtime storage roots.
 import LinkToSource from '@/components/LinkToSource.astro';
 
 ```text
-application/edge_agent/                 # main firmware and boards
+application/edge_agent/                 # main firmware and boards; main/ is the composition root
 agent-framework/crates/                 # Rust Agent, memory, tools, C ABI
 components/
   foundation/                          # utilities, NVS and hardware registry
   runtime/                             # Lua runtime, Agent host and App registry
   network/                             # connectivity, transport and protocols
   media/                               # audio, display and rendering
-  ui/                                  # system UI and Launcher
-  app_shell/                           # app_claw assembly and lifecycle
+  ui/                                  # system UI, Launcher and REPL engine
   build_support/                       # Lua and Skill resource packaging
   compat/                              # external dependency overrides
   lua_modules/                         # typed APIs, native services and drivers
@@ -59,7 +58,7 @@ Open `http://127.0.0.1:5175` in your browser. Model edits update automatically; 
 | Storage layers | SYSTEM, DATA, NVS, their readers and writers, and bounded temporary results |
 | Build and resource packaging | Board overlays, component resources, generated Skills, and separate DATA seeds |
 
-Directory groups represent source ownership, not separate processes or service instances. Solid call lines, dotted lifecycle and registration lines, and orange dashed event callbacks express different relations; they do not define CMake dependencies. `app_claw` manages persistent services and Lua bindings borrow their handles; module visibility is independent of service startup and shutdown.
+Directory groups represent source ownership, not separate processes or service instances. Solid call lines, dotted lifecycle and registration lines, and orange dashed event callbacks express different relations; they do not define CMake dependencies. The application's `main/` composition root manages persistent services and Lua bindings borrow their handles; module visibility is independent of service startup and shutdown.
 
 In the same directory, run `corepack pnpm validate` to check syntax, references, and layout, then `corepack pnpm build` to generate `dist/`. Builds use bundled Graphviz WASM, relative asset paths, and hash navigation; run `corepack pnpm preview` and open the address printed in its startup log to inspect the static output.
 

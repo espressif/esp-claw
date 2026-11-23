@@ -24,10 +24,15 @@ typedef struct {
     audio_capture_config_t capture;
 } audio_hub_config_t;
 
+#define AUDIO_HUB_DEFAULT_CONFIG()                                                                                     \
+    {                                                                                                                  \
+        .mixer = AUDIO_MIXER_DEFAULT_CONFIG(), .capture = AUDIO_CAPTURE_DEFAULT_CONFIG(),                              \
+    }
+
 /**
  * @brief Starts the shared mixer and capture hub.
  *
- * @param config Optional service configuration; NULL uses component defaults.
+ * @param config Required service configuration, e.g. AUDIO_HUB_DEFAULT_CONFIG().
  * @return ESP_OK on success, or an error from the failed component.
  */
 esp_err_t audio_hub_start(const audio_hub_config_t *config);

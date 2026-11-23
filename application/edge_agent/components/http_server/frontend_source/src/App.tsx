@@ -1,9 +1,7 @@
 import {
   createEffect,
-  createMemo,
   createSignal,
   lazy,
-  on,
   onCleanup,
   onMount,
   Show,
@@ -27,10 +25,8 @@ import {
   configSyncError,
   deviceConnected,
   invalidateConfig,
-  reloadLuaModules,
   reloadStatus,
 } from './state/config';
-import { pushToast } from './state/toast';
 import { installViewport } from './state/responsive';
 
 const StatusPage = lazy(() =>
@@ -49,9 +45,6 @@ const LlmPage = lazy(() => import('./pages/LlmPage').then((mod) => ({ default: m
 const ImPage = lazy(() => import('./pages/ImPage').then((mod) => ({ default: mod.ImPage })));
 const ServicesPage = lazy(() =>
   import('./pages/ServicesPage').then((mod) => ({ default: mod.ServicesPage })),
-);
-const SkillsPage = lazy(() =>
-  import('./pages/SkillsPage').then((mod) => ({ default: mod.SkillsPage })),
 );
 const FilesPage = lazy(() =>
   import('./pages/FilesPage').then((mod) => ({ default: mod.FilesPage })),
@@ -78,7 +71,6 @@ function readTabFromHash(): RouteId {
 
 const App: Component = () => {
   installViewport();
-  const statusReady = createMemo(() => appStatus() !== null);
   const [currentTab, setCurrentTab] = createSignal<RouteId>(readTabFromHash());
   const [restartOverlay, setRestartOverlay] = createSignal<RestartOverlayState>({
     open: false,
@@ -146,26 +138,6 @@ const App: Component = () => {
 
   const handleSelectTab = (next: TabId) => {
     setCurrentTab(next);
-  };
-
-  createEffect(
-    on([configGeneration, statusReady], () => {
-      if (statusReady()) void bootstrap();
-    }),
-  );
-
-  const bootstrap = async () => {
-    const tasks: Array<[string, () => Promise<unknown>]> = [
-      ['luaModules', () => reloadLuaModules()],
-    ];
-    for (const [label, task] of tasks) {
-      try {
-        await task();
-      } catch (err) {
-        const message = (err as Error).message || 'Failed to initialise: ' + label;
-        pushToast(message, 'error', 4500);
-      }
-    }
   };
 
   const scheduleNextPoll = () => {
@@ -320,13 +292,6 @@ const App: Component = () => {
                       </Show>
                       <Show when={currentTab() === 'services'}>
                         <ServicesPage
-                          onRestartRequest={() =>
-                            void handleRestartRequest({ reloadOnSuccess: true })
-                          }
-                        />
-                      </Show>
-                      <Show when={currentTab() === 'skills'}>
-                        <SkillsPage
                           onRestartRequest={() =>
                             void handleRestartRequest({ reloadOnSuccess: true })
                           }

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Device smoke test for the real router/Lua path; no capability registry.
 #include "claw_event_router.h"
 #include "claw_lua_module.h"
@@ -71,11 +76,12 @@ void app_main(void)
                                        .results_dir = "/data/runtime/results"};
     ESP_ERROR_CHECK(claw_lua_runtime_create(lua, &smoke->runtime));
     free(lua);
-    const claw_event_router_config_t config = {.runtime = smoke->runtime,
-                                               .rules_path = "/data/router/rules.json",
-                                               .recovery_rules_path = "/system/rules.json",
-                                               .on_result = completed,
-                                               .user_ctx = smoke};
+    claw_event_router_config_t config = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
+    config.runtime = smoke->runtime;
+    config.rules_path = "/data/router/rules.json";
+    config.recovery_rules_path = "/system/rules.json";
+    config.on_result = completed;
+    config.user_ctx = smoke;
     ESP_ERROR_CHECK(claw_event_router_create(&config, &smoke->router));
     ESP_ERROR_CHECK(claw_lua_runtime_start(smoke->runtime));
     ESP_ERROR_CHECK(claw_event_router_start(smoke->router));

@@ -3,8 +3,18 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-#include "app_claw.h"
+#include "claw_hw_registry.h"
+#include "claw_lua_module_registry.h"
+#include "claw_lua_runtime.h"
+#include "claw_mcp_service.h"
 #include "claw_paths.h"
+#include "lua_module_json.h"
+#include "lua_module_mcp_server.h"
+#include "lua_module_runtime.h"
+#include "lua_module_storage.h"
+#include "lua_module_thread.h"
+#include "mcp_mdns.h"
+#include "esp_check.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -18,18 +28,17 @@
 #include "freertos/task.h"
 #include "app_config.h"
 
-#include "app_mcp.h"
 #include "mcp_point_tools.h"
 
 #define APP_FATFS_PARTITION_LABEL "storage"
 #define APP_SYSTEM_BASE_PATH "/system"
 #define APP_SYSTEM_PARTITION_LABEL "system"
 #define APP_ENABLE_MEM_LOG        (0)
+#define APP_PATH_LEN              64
 
 static const char *TAG = "app";
 
 static app_config_t *s_config;
-static app_claw_config_t *s_claw_config;
 
 static const char *app_fatfs_base_path = "/fatfs";
 
@@ -40,22 +49,11 @@ static esp_err_t app_allocate_runtime_state(void)
     if (!s_config) {
         s_config = calloc(1, sizeof(*s_config));
     }
-    if (!s_claw_config) {
-        s_claw_config = calloc(1, sizeof(*s_claw_config));
-    }
-
-    if (!s_config || !s_claw_config) {
-        return ESP_ERR_NO_MEM;
-    }
-
-    return ESP_OK;
+    return s_config ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 static void app_free_runtime_state(void)
 {
-    free(s_claw_config);
-    s_claw_config = NULL;
-
     free(s_config);
     s_config = NULL;
 }
@@ -121,6 +119,79 @@ static esp_err_t init_fatfs(void)
     return ESP_OK;
 }
 
+// Network-only point: the Lua runtime plus the modules used by the packaged MCP scripts.
+static esp_err_t start_lua_runtime(claw_hw_registry_handle_t hw_registry, claw_lua_runtime_handle_t *out)
+{
+    static char results_dir[APP_PATH_LEN];
+    ESP_RETURN_ON_ERROR(claw_paths_join(CLAW_PATH_DATA, "lua_results", results_dir, sizeof(results_dir)), TAG,
+                        "Lua results path too long");
+    claw_lua_runtime_config_t config = CLAW_LUA_RUNTIME_DEFAULT_CONFIG();
+    config.system_root = claw_paths_get(CLAW_PATH_SYSTEM);
+    config.data_root = claw_paths_get(CLAW_PATH_DATA);
+    config.results_dir = results_dir;
+    config.hw_registry = hw_registry;
+    return claw_lua_runtime_create(&config, out);
+}
+
+static esp_err_t add_package_paths(claw_lua_runtime_handle_t runtime)
+{
+    static const char *const builtin[] = {"scripts/builtin", "scripts/builtin/lib"};
+    char path[APP_PATH_LEN];
+    for (size_t i = 0; i < sizeof(builtin) / sizeof(builtin[0]); ++i) {
+        ESP_RETURN_ON_ERROR(claw_paths_join(CLAW_PATH_SYSTEM, builtin[i], path, sizeof(path)), TAG, "Package path");
+        ESP_RETURN_ON_ERROR(claw_lua_runtime_add_package_path(runtime, path), TAG, "Add package path");
+    }
+    return ESP_OK;
+}
+
+static esp_err_t install_lua_modules(claw_lua_runtime_handle_t runtime, claw_service_ref_handle_t mcp_server)
+{
+    const struct {
+        const claw_lua_module_desc_t *desc;
+        void *ctx;
+    } modules[] = {
+        {&lua_module_thread_desc, NULL},
+        {&lua_module_json_desc, NULL},
+        {&lua_module_storage_desc, NULL},
+        {&lua_module_mcp_server_desc, mcp_server},
+    };
+    claw_lua_module_registry_handle_t registry = NULL;
+    esp_err_t err = claw_lua_module_registry_create(&registry);
+    for (size_t i = 0; err == ESP_OK && i < sizeof(modules) / sizeof(modules[0]); ++i)
+        err = claw_lua_module_registry_add(registry, modules[i].desc, modules[i].ctx);
+    if (err == ESP_OK)
+        err = lua_module_runtime_register(runtime);
+    if (err == ESP_OK)
+        err = claw_lua_module_registry_install(registry, runtime);
+    claw_lua_module_registry_delete(registry);
+    return err;
+}
+
+static esp_err_t start_mcp_point(claw_hw_registry_handle_t hw_registry)
+{
+    static claw_lua_runtime_handle_t s_runtime;
+    static mcp_mdns_handle_t s_discovery;
+    static claw_mcp_service_handle_t s_mcp;
+    ESP_RETURN_ON_ERROR(start_lua_runtime(hw_registry, &s_runtime), TAG, "Create Lua runtime");
+    ESP_RETURN_ON_ERROR(add_package_paths(s_runtime), TAG, "Lua package paths");
+    const mcp_mdns_config_t discovery = MCP_MDNS_DEFAULT_CONFIG();
+    ESP_RETURN_ON_ERROR(mcp_mdns_create(&discovery, &s_discovery), TAG, "Create MCP discovery");
+    const claw_mcp_service_config_t mcp = {.runtime = s_runtime, .discovery = s_discovery};
+    ESP_RETURN_ON_ERROR(claw_mcp_service_create(&mcp, &s_mcp), TAG, "Create MCP service");
+    const mcp_server_settings_t enabled = {.mcp_server_enabled = "true"};
+    ESP_RETURN_ON_ERROR(claw_mcp_service_apply_settings(s_mcp, &enabled), TAG, "Enable MCP service");
+    claw_service_ref_handle_t ref = claw_mcp_service_get_ref(s_mcp);
+    ESP_RETURN_ON_ERROR(install_lua_modules(s_runtime, ref), TAG, "Install Lua modules");
+    ESP_RETURN_ON_ERROR(claw_lua_runtime_start(s_runtime), TAG, "Start Lua runtime");
+    claw_mcp_server_handle_t server = claw_service_ref_acquire(ref);
+    ESP_RETURN_ON_FALSE(server, ESP_ERR_INVALID_STATE, TAG, "MCP server unavailable");
+    esp_err_t err = mcp_point_tools_register(server);
+    if (err == ESP_OK)
+        err = claw_mcp_server_start(server);
+    claw_service_ref_release(ref);
+    return err;
+}
+
 #if APP_ENABLE_MEM_LOG
 
 static void print_task_stack_info(void)
@@ -166,9 +237,7 @@ void app_main(void)
         return;
     }
     ESP_ERROR_CHECK(app_allocate_runtime_state());
-    ESP_ERROR_CHECK(app_config_init());
     ESP_ERROR_CHECK(app_config_load(s_config));
-    app_config_to_claw(s_config, s_claw_config);
     ESP_ERROR_CHECK(init_fatfs());
     ESP_ERROR_CHECK(wifi_manager_init());
     ESP_ERROR_CHECK(wifi_manager_register_state_callback(on_wifi_state_changed, NULL));
@@ -207,10 +276,7 @@ void app_main(void)
     /* No board hardware is exposed by this network-only application. */
     static claw_hw_registry_handle_t hw_registry;
     ESP_ERROR_CHECK(claw_hw_registry_create(&hw_registry));
-    ESP_ERROR_CHECK(app_claw_start(s_claw_config, hw_registry));
-
-    ESP_ERROR_CHECK(mcp_point_tools_register(app_mcp_server_get()));
-    ESP_ERROR_CHECK(claw_mcp_server_start(app_mcp_server_get()));
+    ESP_ERROR_CHECK(start_mcp_point(hw_registry));
 
 #if APP_ENABLE_MEM_LOG
     /* Start memory monitor: print internal free, min free, PSRAM free every 20s */

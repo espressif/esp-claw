@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "lua_module_router.h"
 #include "claw_lua_value.h"
 #include "lauxlib.h"
@@ -222,3 +227,8 @@ esp_err_t lua_module_router_register(claw_lua_runtime_handle_t runtime, claw_eve
 {
     return claw_lua_runtime_register_module(runtime, "router", open_router, router, NULL);
 }
+static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
+{
+    return lua_module_router_register(runtime, ctx);
+}
+const claw_lua_module_desc_t lua_module_router_desc = {.id = "router", .install = install};

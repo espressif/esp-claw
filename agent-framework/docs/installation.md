@@ -2,7 +2,7 @@
 
 Framework 有三种不同环境。先确定自己的目标，避免为了普通固件构建安装不必要的工具。
 
-| 使用场景 | Rust stable | Espressif Rust | ESP-IDF | zstd |
+| 使用场景 | Rust 1.96.0 | Espressif Rust | ESP-IDF | zstd |
 | --- | --- | --- | --- | --- |
 | 运行 Host 示例和测试 | 必需 | 不需要 | 不需要 | 不需要 |
 | 使用 committed archive 构建固件 | 不需要 | 不需要 | v6.1.x | 必需 |
@@ -12,14 +12,13 @@ CI 以 Linux 为权威环境。其他 OS 可以运行 Host Rust，但最终设�
 
 ## Host Rust 开发
 
-安装 [rustup](https://rustup.rs/) 后：
+安装 [rustup](https://rustup.rs/) 后，rustup 会按 `rust-toolchain.toml` 自动安装固定版本；也可手动安装：
 
 ```bash
-rustup toolchain install stable
-rustup component add rustfmt clippy
+rustup toolchain install 1.96.0 --component rustfmt,clippy
 ```
 
-当前 CI 使用 Rust 1.96.0；`rust-toolchain.toml` 跟随 stable。如果 stable 升级导致行为变化，应先在 CI 镜像和 snapshots 中显式验证。
+`rust-toolchain.toml` 固定 Rust 1.96.0，与 CI 镜像和 espup `--stable-version` 一致。升级时同步修改三处，并重新运行 `check.sh` 和 `harness.sh`。
 
 验证：
 
@@ -34,7 +33,8 @@ cargo test --workspace --all-targets
 `check.sh` 需要：
 
 ```bash
-cargo +stable install cargo-public-api --locked
+rustup toolchain install "$(cat public-api-toolchain)" --profile minimal
+cargo +stable install cargo-public-api --version 0.52.0 --locked
 ```
 
 ### Python 工具

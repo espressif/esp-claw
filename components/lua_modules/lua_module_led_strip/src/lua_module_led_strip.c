@@ -258,3 +258,5 @@ esp_err_t lua_module_led_strip_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "led_strip", luaopen_led_strip, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_led_strip_desc, "led_strip", lua_module_led_strip_register);

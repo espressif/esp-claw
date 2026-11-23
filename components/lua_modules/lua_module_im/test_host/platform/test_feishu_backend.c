@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #define FEISHU_BACKEND_TEST 1
 #include "test_feishu_api.c"
 #include "claw_im_feishu.h"
@@ -405,12 +410,15 @@ int main(int argc, char **argv)
     reset(GOOD);
     test_post();
     claw_im_gateway_handle_t gateway = NULL;
-    assert(claw_im_gateway_create(&(claw_im_gateway_config_t){.inbound_handler = inbound}, &gateway) == ESP_OK);
+    claw_im_gateway_config_t gateway_config = CLAW_IM_GATEWAY_DEFAULT_CONFIG();
+    gateway_config.inbound_handler = inbound;
+    assert(claw_im_gateway_create(&gateway_config, &gateway) == ESP_OK);
     claw_im_feishu_config_t config = {.gateway = gateway,
                                       .app_id = "one",
                                       .app_secret = "secret",
                                       .storage_root_dir = data_root,
-                                      .enable_inbound_attachments = true};
+                                      .enable_inbound_attachments = true,
+                                      .max_inbound_file_bytes = 2 * 1024 * 1024};
     bool created = false;
     for (int budget = 0; budget < 80; budget++) {
         allocation_budget = budget;
@@ -494,8 +502,8 @@ int main(int argc, char **argv)
     // Separate backends retain separate queues, token caches and SDK clients.
     claw_im_gateway_handle_t first = NULL, second = NULL;
     claw_im_feishu_handle_t one = NULL, two = NULL;
-    assert(claw_im_gateway_create(&(claw_im_gateway_config_t){0}, &first) == ESP_OK);
-    assert(claw_im_gateway_create(&(claw_im_gateway_config_t){0}, &second) == ESP_OK);
+    assert(claw_im_gateway_create(&(claw_im_gateway_config_t)CLAW_IM_GATEWAY_DEFAULT_CONFIG(), &first) == ESP_OK);
+    assert(claw_im_gateway_create(&(claw_im_gateway_config_t)CLAW_IM_GATEWAY_DEFAULT_CONFIG(), &second) == ESP_OK);
     config.gateway = first;
     config.app_id = "one";
     assert(claw_im_feishu_create(&config, &one) == ESP_OK);

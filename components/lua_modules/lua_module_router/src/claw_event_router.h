@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Instance-owned event admission, ordered Lua actions and persistent rule management.
 #pragma once
 #include <stdbool.h>
@@ -63,26 +68,35 @@ typedef void (*claw_event_router_result_cb_t)(const claw_event_t *event, const c
                                               const claw_execution_context_t *execution, void *ctx);
 typedef struct {
     claw_lua_runtime_handle_t runtime; // Borrowed; outlives this router and all its jobs.
-    const char *rules_path;
-    const char *recovery_rules_path; // Read only; used ONLY when rules_path is missing.
-    size_t max_rules;                // Default 32, max 128.
-    size_t max_actions_per_rule;     // Default 8, max 16.
-    size_t max_document_bytes;       // Default 128 KiB, max 256 KiB.
-    size_t max_rule_snapshots;       // Current + retained old versions, default 4, max 32.
-    size_t max_snapshot_bytes;       // Parsed/compiled snapshots, default 4 MiB, max 32 MiB.
-    size_t result_history_len;       // Bounded terminal receipts, default 32, max 128.
-    size_t event_queue_len;          // Default 16, max 64; excludes the current event.
-    size_t max_active_events;        // Default 4, max 16. Set 1 for one active action; unaccepted retries may yield to other keys.
-    size_t max_event_bytes;          // Queued/active/copying envelopes, default 256 KiB, max 16 MiB.
-    uint32_t script_timeout_ms;      // Default 5000, max 30000.
-    uint32_t event_timeout_ms;       // Default 10000, max 120000; includes queueing/actions/relays.
-    uint32_t task_stack_bytes;       // Default 16384, at least 8192.
+    const char *rules_path;          // Required writable rules document.
+    const char *recovery_rules_path; // Optional read-only seed; used ONLY when rules_path is missing.
+    size_t max_rules;                // 1..128.
+    size_t max_actions_per_rule;     // 1..16.
+    size_t max_document_bytes;       // Up to 256 KiB.
+    size_t max_rule_snapshots;       // Current + retained old versions, 2..32.
+    size_t max_snapshot_bytes;       // Parsed/compiled snapshots, up to 32 MiB.
+    size_t result_history_len;       // Bounded terminal receipts, 1..128.
+    size_t event_queue_len;          // 1..64; excludes the current event.
+    size_t max_active_events;        // 1..16. Set 1 for one active action; unaccepted retries may yield to other keys.
+    size_t max_event_bytes;          // Queued/active/copying envelopes, up to 16 MiB.
+    uint32_t script_timeout_ms;      // Up to 30000.
+    uint32_t event_timeout_ms;       // Up to 120000; includes queueing/actions/relays.
+    uint32_t task_stack_bytes;       // 8192..65536.
     claw_event_router_im_send_fn im_send; // Optional native actions; no registry or dispatch queue.
     claw_event_router_agent_input_fn agent_input;
     void *action_ctx; // Borrowed until this router has drained.
     claw_event_router_result_cb_t on_result;
     void *user_ctx;
 } claw_event_router_config_t;
+
+// Recommended limits; callers still provide paths, runtime and callbacks explicitly.
+#define CLAW_EVENT_ROUTER_DEFAULT_CONFIG()                                                                             \
+    {                                                                                                                  \
+        .max_rules = 32, .max_actions_per_rule = 8, .max_document_bytes = 128 * 1024, .max_rule_snapshots = 4,         \
+        .max_snapshot_bytes = 4 * 1024 * 1024, .result_history_len = 32, .event_queue_len = 16,                        \
+        .max_active_events = 4, .max_event_bytes = 256 * 1024, .script_timeout_ms = 5000, .event_timeout_ms = 10000,   \
+        .task_stack_bytes = 16384,                                                                                     \
+    }
 
 esp_err_t claw_event_router_create(const claw_event_router_config_t *config, claw_event_router_handle_t *out);
 esp_err_t claw_event_router_start(claw_event_router_handle_t handle);
@@ -94,6 +108,12 @@ esp_err_t claw_event_router_delete(claw_event_router_handle_t handle);
 // event source/payload fields. Full queue rejects without accepting the event.
 esp_err_t claw_event_router_publish(claw_event_router_handle_t handle, const claw_event_t *event,
                                     const claw_execution_context_t *context);
+// Trusted native producers only: the host context is derived from the event envelope.
+// NULL principal uses the generic native ingress identity.
+esp_err_t claw_event_router_publish_native(claw_event_router_handle_t handle, const claw_event_t *event,
+                                           const char *principal);
+esp_err_t claw_event_router_publish_trigger(claw_event_router_handle_t handle, const char *source, const char *type,
+                                            const char *key, const char *payload_json);
 esp_err_t claw_event_router_cancel_event(claw_event_router_handle_t handle, const char *event_id,
                                          const claw_execution_context_t *context);
 esp_err_t claw_event_router_purge_queue(claw_event_router_handle_t handle, const char *event_type, const char *source,

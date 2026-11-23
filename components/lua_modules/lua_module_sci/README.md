@@ -1,6 +1,6 @@
 # Lua DFRobot SCI
 
-`require("sci")` provides DFRobot SCI sensor-board commands over an existing `i2c` bus. Enable `CONFIG_APP_CLAW_LUA_MODULE_SCI` in the firmware.
+`require("sci")` provides DFRobot SCI sensor-board commands over an existing `i2c` bus. Enable `CONFIG_APP_LUA_MODULE_SCI` in the firmware.
 
 ## Quick start
 

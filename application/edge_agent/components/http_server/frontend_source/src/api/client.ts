@@ -63,11 +63,6 @@ export type StatusInfo = {
   storage_base_path: string;
 };
 
-export type LuaModuleItem = {
-  module_id: string;
-  display_name: string;
-};
-
 export type FileEntry = {
   name: string;
   path: string;
@@ -174,14 +169,6 @@ export function fetchConfigOperation(operation: number) {
     { signal: AbortSignal.timeout(4000) }, 'Failed to read configuration operation');
 }
 
-export async function fetchLuaModules() {
-  const data = await request<{ items: LuaModuleItem[] }>(
-    '/api/lua-modules',
-    undefined,
-    'Failed to load Lua modules',
-  );
-  return Array.isArray(data.items) ? data.items : [];
-}
 
 export async function fetchFileList(path: string, signal?: AbortSignal) {
   const entries = new Map<string, FileEntry>();

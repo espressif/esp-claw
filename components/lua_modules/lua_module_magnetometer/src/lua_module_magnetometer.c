@@ -610,3 +610,5 @@ esp_err_t lua_module_magnetometer_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "magnetometer", luaopen_magnetometer, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_magnetometer_desc, "magnetometer", lua_module_magnetometer_register);

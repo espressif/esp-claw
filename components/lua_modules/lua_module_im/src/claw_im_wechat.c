@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Messaging lifecycle owns workers and gateway leases; QR login is independent.
 #include "wechat_internal.h"
 #include "claw_task.h"
@@ -35,7 +40,7 @@ esp_err_t claw_im_wechat_create(const claw_im_wechat_config_t *c, claw_im_wechat
         return ESP_ERR_INVALID_ARG;
     *out = NULL;
     if (!c || !c->gateway || (c->storage_root_dir && strlen(c->storage_root_dir) >= CLAW_IM_PATH_BYTES) ||
-        (c->enable_inbound_attachments && (!c->storage_root_dir || !c->storage_root_dir[0])) ||
+        (c->enable_inbound_attachments && (!c->storage_root_dir || !c->storage_root_dir[0] || !c->max_inbound_file_bytes)) ||
         c->max_inbound_file_bytes > CLAW_IM_ATTACHMENT_MAX_BYTES)
         return ESP_ERR_INVALID_ARG;
     claw_im_wechat_handle_t h = calloc(1, sizeof(*h));
@@ -45,7 +50,7 @@ esp_err_t claw_im_wechat_create(const claw_im_wechat_config_t *c, claw_im_wechat
     h->drained = true;
     strcpy(h->root, c->storage_root_dir ? c->storage_root_dir : "");
     h->enable_attachments = c->enable_inbound_attachments;
-    h->max_file_bytes = c->max_inbound_file_bytes ? c->max_inbound_file_bytes : 2 * 1024 * 1024;
+    h->max_file_bytes = c->max_inbound_file_bytes;
     atomic_init(&h->stop, true);
     atomic_init(&h->started, false);
     atomic_init(&h->poll_live, false);

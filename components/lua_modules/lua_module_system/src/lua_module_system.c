@@ -371,3 +371,12 @@ esp_err_t lua_module_system_register_with_time_sync(claw_lua_runtime_handle_t ru
 {
     return lua_system_register(runtime, time_sync);
 }
+
+static esp_err_t lua_module_system_install(claw_lua_runtime_handle_t runtime, void *ctx)
+{
+    return lua_system_register(runtime, ctx);
+}
+
+const claw_lua_module_desc_t lua_module_system_desc = {
+    .id = "system", .install = lua_module_system_install,
+};

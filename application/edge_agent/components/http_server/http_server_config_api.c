@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // SPDX-License-Identifier: Apache-2.0
 #include "http_server_priv.h"
 #include <errno.h>
@@ -73,7 +78,7 @@ static esp_err_t config_migration_get_handler(httpd_req_t *req)
     cJSON *root = err == ESP_OK ? cJSON_CreateObject() : NULL;
     if (root) {
 #define ADD(name) if (!cJSON_AddStringToObject(root, #name, config->name)) err = ESP_ERR_NO_MEM
-        ADD(runtime_format); ADD(enabled_lua_modules); ADD(enabled_cap_groups); ADD(llm_visible_cap_groups);
+        ADD(runtime_format); ADD(enabled_cap_groups); ADD(llm_visible_cap_groups);
 #undef ADD
         if (!cJSON_AddBoolToObject(root, "enabled_cap_groups_present", config->enabled_cap_groups_present) ||
             !cJSON_AddBoolToObject(root, "llm_visible_cap_groups_present", config->llm_visible_cap_groups_present)) err = ESP_ERR_NO_MEM;

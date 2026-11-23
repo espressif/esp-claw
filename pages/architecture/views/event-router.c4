@@ -8,7 +8,7 @@ views {
     description '协调线程与结果线程分离，默认四个活动槽。可信 Session、channel/chat 或 principal/lane 保序；原生动作另外租用实际目标。未接纳重试让出活动槽，Gateway try-admission 避免慢平台堆满槽；结果写盘不占协调线程。'
     order 30
 
-    esp.app_shell.app_claw.im_bridge -> esp.lua_modules.router.service '复制前预留额度'
+    esp.lua_modules.im.host -> esp.lua_modules.router.service '复制前预留额度'
     parallel {
       esp.lua_modules.router.service -> esp.lua_modules.im.gateway 'key A：发送'
       esp.lua_modules.router.service -> esp.runtime.agent_host 'key B：输入'
@@ -17,7 +17,7 @@ views {
     esp.lua_modules.im.gateway -> esp.lua_modules.router.service 'A 发送完成'
     esp.lua_modules.router.service -> esp.lua_modules.router.service '释放 key；结果回调后归还信封额度'
 
-    include esp.app_shell.app_claw.im_bridge with { title '事件入口'; description ''; technology ''; navigateTo im_ingress }
+    include esp.lua_modules.im.host with { title '事件入口'; description ''; technology ''; navigateTo im_ingress }
     include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo router_cancellation }
     include esp.lua_modules.im.gateway with { title 'IM Gateway'; description ''; technology ''; navigateTo im_egress }
     include esp.runtime.agent_host with { title 'agent_host'; description ''; technology ''; navigateTo agent_admission }
@@ -56,15 +56,15 @@ views {
 
     esp.lua_modules.router.api -> esp.lua_modules.router.service 'cancel：设标志并唤醒'
     esp.lua_modules.router.service -> esp.lua_modules.router.api 'cancel_requested'
-    esp.app_shell.app_claw.lifecycle -> esp.lua_modules.router.service 'stop：拒绝新事件并排空'
-    esp.lua_modules.router.service -> esp.app_shell.app_claw.lifecycle '若超时，保留实例与依赖'
+    esp.main.lifecycle -> esp.lua_modules.router.service 'stop：拒绝新事件并排空'
+    esp.lua_modules.router.service -> esp.main.lifecycle '若超时，保留实例与依赖'
     esp.lua_modules.im.gateway -> esp.lua_modules.router.service 'SDK 真正返回；回填完成'
     esp.lua_modules.router.service -> esp.lua_modules.router.service '释放内存后归还额度'
-    esp.app_shell.app_claw.lifecycle -> esp.lua_modules.router.service '动作 / 事务排空后，重试 stop'
+    esp.main.lifecycle -> esp.lua_modules.router.service '动作 / 事务排空后，重试 stop'
 
     include esp.lua_modules.router.api with { title '控制 API'; description ''; technology ''; navigateTo router_rule_update }
     include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo index }
-    include esp.app_shell.app_claw.lifecycle with { title '应用生命周期'; description ''; technology ''; navigateTo lifecycle }
+    include esp.main.lifecycle with { title '应用生命周期'; description ''; technology ''; navigateTo lifecycle }
     include esp.lua_modules.im.gateway with { title 'IM Gateway'; description '返回前持有消息和 lease'; technology ''; navigateTo im_egress }
     style * { size small }
     autoLayout LeftRight 80 45
@@ -99,15 +99,15 @@ views {
     description 'on_result 在独立结果线程执行并携带可信上下文。原生根事件通过身份校验后，将 Agent processed / failed 写入 Catalog，或回填 Scheduler 动作结果；写盘不阻塞协调循环，信封额度保留至回调退出。历史由 Rust 保存。'
     order 34
 
-    esp.lua_modules.router.service -> esp.app_shell.app_claw.automation_bridge '结果线程调用 on_result + 可信上下文'
-    esp.app_shell.app_claw.automation_bridge -> esp.lua_modules.im.catalog 'set_delivery：processed / failed'
+    esp.lua_modules.router.service -> esp.main.automation_bridge '结果线程调用 on_result + 可信上下文'
+    esp.main.automation_bridge -> esp.lua_modules.im.catalog 'set_delivery：processed / failed'
     esp.lua_modules.im.catalog -> esp.storage.data.catalog '同步序列化 / fsync / 替换文件'
     esp.storage.data.catalog -> esp.lua_modules.im.catalog '写盘结果'
-    esp.lua_modules.im.catalog -> esp.app_shell.app_claw.automation_bridge '通知变化并返回'
-    esp.app_shell.app_claw.automation_bridge -> esp.lua_modules.router.service '回调返回后释放信封额度'
+    esp.lua_modules.im.catalog -> esp.main.automation_bridge '通知变化并返回'
+    esp.main.automation_bridge -> esp.lua_modules.router.service '回调返回后释放信封额度'
 
     include esp.lua_modules.router.service with { title 'EventRouter'; description '协调 + 结果线程'; technology ''; navigateTo router_concurrency }
-    include esp.app_shell.app_claw.automation_bridge with { title '应用结果回调'; description 'app_event_result'; technology ''; navigateTo ownership }
+    include esp.main.automation_bridge with { title '应用结果回调'; description 'app_event_result'; technology ''; navigateTo ownership }
     include esp.lua_modules.im.catalog with { title 'IM Catalog'; description '同步保存展示元数据'; technology ''; navigateTo web_im_details }
     include esp.storage.data.catalog with { title 'agent/ui_sessions.json'; description 'DATA 元数据'; technology ''; navigateTo storage }
     style * { size small }

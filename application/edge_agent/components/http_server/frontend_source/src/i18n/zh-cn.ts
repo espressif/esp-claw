@@ -94,7 +94,6 @@ export const zhCn: Dict = {
   navWebReq: '网络和搜索设置',
   navMemory: '记忆管理',
   navServices: '服务',
-  navLuaModules: 'Lua 模块管理',
   navFiles: '文件管理',
   navWebIm: '在线聊天',
 
@@ -285,16 +284,6 @@ export const zhCn: Dict = {
   serviceMcpServer: '允许 MCP 脚本服务器',
   serviceMcpHint: '仍需 Lua 脚本配置导出工具并启动监听。',
 
-  sectionLuaModules: 'Lua 模块',
-  luaModulesDescription: '选择 cap_lua 启动时要注册哪些已编译的 Lua 模块。修改后需重启生效。',
-  luaModulesSearchPlaceholder: '搜索模块…',
-  luaModulesSummary: '已启用 {enabled} / 共 {total}',
-  luaModulesSelectAll: '全选',
-  luaModulesClearAll: '清空',
-  luaModulesLoading: '正在加载 Lua 模块...',
-  luaModulesLoadError: '加载 Lua 模块列表失败',
-  luaModulesNameCol: 'Lua 模块',
-  luaModulesNoResult: '没有匹配当前筛选条件的 Lua 模块。',
   idCol: 'ID',
 
   sectionAdvanced: '高级设置',

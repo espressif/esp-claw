@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // FEISHU lifecycle never touches the SDK WebSocket; its owning worker closes it before leaving.
 #include "feishu_internal.h"
 #include "claw_task.h"
@@ -47,7 +52,7 @@ esp_err_t claw_im_feishu_create(const claw_im_feishu_config_t *c, claw_im_feishu
     if (!c || !c->gateway || !out ||
         !credentials_valid(c->app_id ? c->app_id : "", c->app_secret ? c->app_secret : "") ||
         (c->storage_root_dir && strlen(c->storage_root_dir) >= CLAW_IM_PATH_BYTES) ||
-        (c->enable_inbound_attachments && (!c->storage_root_dir || !c->storage_root_dir[0])) ||
+        (c->enable_inbound_attachments && (!c->storage_root_dir || !c->storage_root_dir[0] || !c->max_inbound_file_bytes)) ||
         c->max_inbound_file_bytes > CLAW_IM_ATTACHMENT_MAX_BYTES)
         return ESP_ERR_INVALID_ARG;
     *out = NULL;
@@ -60,7 +65,7 @@ esp_err_t claw_im_feishu_create(const claw_im_feishu_config_t *c, claw_im_feishu
     strcpy(h->secret, c->app_secret ? c->app_secret : "");
     strcpy(h->root, c->storage_root_dir ? c->storage_root_dir : "");
     h->enable_attachments = c->enable_inbound_attachments;
-    h->max_file_bytes = c->max_inbound_file_bytes ? c->max_inbound_file_bytes : 2 * 1024 * 1024;
+    h->max_file_bytes = c->max_inbound_file_bytes;
     atomic_init(&h->stop, true);
     atomic_init(&h->started, false);
     atomic_init(&h->connection_live, false);

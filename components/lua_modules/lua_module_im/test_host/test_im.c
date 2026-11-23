@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Lua executes the production gateway/session bindings with scoped identities and cancellation.
 #include "lua_module_im.h"
 #include "claw_im_session_command.h"
@@ -141,7 +146,7 @@ int main(int argc, char **argv)
     claw_lua_runtime_handle_t runtime;
     assert(claw_lua_runtime_create(&config, &runtime) == ESP_OK);
     claw_im_gateway_handle_t gateway;
-    assert(claw_im_gateway_create(&(claw_im_gateway_config_t){0}, &gateway) == ESP_OK);
+    assert(claw_im_gateway_create(&(claw_im_gateway_config_t)CLAW_IM_GATEWAY_DEFAULT_CONFIG(), &gateway) == ESP_OK);
     const claw_im_gateway_platform_ops_t ops = {.send_message = send, .send_file = media};
     assert(claw_im_gateway_register_platform(gateway, &(claw_im_gateway_platform_config_t){
         .channel = "web", .ops = &ops}) == ESP_OK);

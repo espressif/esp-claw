@@ -103,3 +103,5 @@ esp_err_t lua_module_board_manager_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "board_manager", luaopen_board_manager, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_board_manager_desc, "board_manager", lua_module_board_manager_register);

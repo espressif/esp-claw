@@ -19,7 +19,7 @@ model {
     }
     board_metadata = directory 'Board metadata' {
       description '所选板设备、外设和可选构建钩子；Mosaico 独占 Iris/产品 bootloader，固定前 2MiB 维护区；其他板不加载这些依赖'
-      metadata { source 'application/edge_agent/boards/; components/build_support/skill_builder/cmake/board_skill.cmake; application/edge_agent/tools/cmake/flash_partition_defaults.cmake; application/edge_agent/boards/espressif/esp_mosaico/partitions.csv; application/edge_agent/boards/espressif/esp_mosaico/project.cmake; application/edge_agent/boards/espressif/esp_mosaico/project_after.cmake' }
+      metadata { source 'application/edge_agent/boards/; components/build_support/skill_builder/cmake/board_skill.cmake; application/edge_agent/tools/cmake/flash_partition_defaults.cmake; application/edge_agent/tools/cmake/selected_board.cmake; application/edge_agent/boards/espressif/esp_mosaico/partitions.csv; application/edge_agent/boards/espressif/esp_mosaico/project.cmake; application/edge_agent/boards/espressif/esp_mosaico/project_after.cmake' }
     }
     component_skills = directory 'Component skills/' {
       description '当前构建组件的 Skill 文档与资源'
@@ -31,7 +31,7 @@ model {
     }
     settings_schema = directory 'Component settings schemas' {
       description '组件字段、默认值、容量和校验元数据；配置目录关联页面分组'
-      metadata { source 'components/foundation/settings/include/settings_schema.h; application/edge_agent/components/app_config/app_config_catalog.c; components/network/wifi_manager/include/wifi_settings.def; components/app_shell/app_claw/include/app_llm_settings.def' }
+      metadata { source 'components/foundation/settings/include/settings_schema.h; application/edge_agent/components/app_config/app_config_catalog.c; components/network/wifi_manager/include/wifi_settings.def; components/runtime/agent_host/include/llm_settings.def' }
     }
     config_types = build_tool 'Settings type generator' {
       description '从组件 schema 与配置目录生成前端字段类型和分组，检查生成内容是否过期'
@@ -58,7 +58,7 @@ model {
       metadata { source 'application/edge_agent/CMakeLists.txt' }
     }
     data_image = artifact 'storage.bin · initial seed' {
-      description '可写 DATA 初始镜像；Mosaico 仅首次 install 包包含它，普通 flash/update 排除 DATA'
+      description '可写 DATA 初始镜像；Mosaico 仅首次 install 包包含它，Iris 日常更新保留 DATA'
       metadata { source 'application/edge_agent/CMakeLists.txt' }
     }
     firmware = artifact 'edge_agent.bin' {

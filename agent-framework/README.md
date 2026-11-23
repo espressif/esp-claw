@@ -1,6 +1,6 @@
 # Claw Agent Framework
 
-[![Rust](https://img.shields.io/badge/Rust-stable-orange.svg)](rust-toolchain.toml)
+[![Rust](https://img.shields.io/badge/Rust-1.96.0-orange.svg)](rust-toolchain.toml)
 [![ESP-IDF](https://img.shields.io/badge/ESP--IDF-v6.1-red.svg)](docs/installation.md)
 [![CI](https://img.shields.io/badge/CI-check%20%2B%20harness-blue.svg)](docs/development/testing.md)
 [![License](https://img.shields.io/badge/License-Apache--2.0-green.svg)](../LICENSE)
@@ -61,7 +61,7 @@ flowchart LR
 
 | 项目 | 当前支持 |
 | --- | --- |
-| Host Rust | stable；CI 当前使用 Rust 1.96.0 |
+| Host Rust | 1.96.0（`rust-toolchain.toml` 固定，与 CI 一致） |
 | ESP-IDF | 仅 v6.1.x；已验证 `release/v6.1` @ `3e24f276` |
 | 设备目标 | `esp32s3`、`esp32c5`、`esp32p4`、`esp32s31` |
 | LLM API | OpenAI-compatible、Anthropic-compatible |
@@ -238,10 +238,8 @@ git diff -- snapshots/
 - 新增或变更公开 API 时同步 rustdoc、snapshot、示例和迁移说明。
 - 根据改动范围运行 Host、设备、文档和 archive 校验。
 
-## Roadmap 与迁移记录
+## 架构决策
 
-- 当前 Roadmap：[`roadmap.md`](roadmap.md)
-- Rust 迁移变更记录：[`rust-migration-summary.md`](rust-migration-summary.md)
 - 关键架构决策：[`docs/adr/`](docs/adr/README.md)
 
 ## License

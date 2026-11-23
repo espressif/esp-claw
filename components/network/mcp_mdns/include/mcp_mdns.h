@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // One host-owned mDNS lifecycle shared by MCP discovery and advertisement.
 #pragma once
 #include <stdbool.h>
@@ -21,6 +26,11 @@ typedef struct {
     uint16_t server_port;
     uint16_t ctrl_port;
 } mcp_mdns_config_t;
+#define MCP_MDNS_DEFAULT_CONFIG() {                                                                    \
+    .hostname = MCP_MDNS_DEFAULT_HOSTNAME, .instance_name = MCP_MDNS_DEFAULT_INSTANCE,                \
+    .endpoint = MCP_MDNS_DEFAULT_ENDPOINT, .server_port = MCP_MDNS_DEFAULT_SERVER_PORT,                \
+    .ctrl_port = MCP_MDNS_DEFAULT_CTRL_PORT,                                                           \
+}
 // create copies all strings; only one object may own the SDK mDNS singleton.
 esp_err_t mcp_mdns_create(const mcp_mdns_config_t *config, mcp_mdns_handle_t *out);
 // Host quiesces borrowers before delete. SDK teardown only affects this owner.

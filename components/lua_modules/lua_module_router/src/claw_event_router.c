@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "router_internal.h"
 #include "claw_event_json.h"
 #include "claw_json.h"
@@ -9,6 +14,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#define ROUTER_NATIVE_INGRESS_PRINCIPAL "native-event-ingress"
+#define ROUTER_TRIGGER_CONTENT_TYPE "trigger"
 
 static _Thread_local claw_event_router_handle_t callback_router;
 void router_lock(claw_event_router_handle_t h)
@@ -203,6 +211,42 @@ esp_err_t claw_event_router_publish(claw_event_router_handle_t h, const claw_eve
                                     const claw_execution_context_t *ctx)
 {
     return router_publish(h, event, ctx, ctx ? ctx->event_hops : 0);
+}
+esp_err_t claw_event_router_publish_native(claw_event_router_handle_t h, const claw_event_t *event, const char *principal)
+{
+    if (!event)
+        return ESP_ERR_INVALID_ARG;
+    const claw_execution_context_t context = {
+        .source = CLAW_EXECUTION_ROUTER,
+        .principal = principal ? principal : ROUTER_NATIVE_INGRESS_PRINCIPAL,
+        .session_id = event->session_id,
+        .request_id = event->request_id,
+        .channel = event->target_channel[0] ? event->target_channel : event->source_channel,
+        .chat_id = event->target_endpoint[0] ? event->target_endpoint : event->chat_id,
+        .correlation_id = event->correlation_id,
+        .event_lane = event->message_id[0] ? event->message_id : event->source};
+    return claw_event_router_publish(h, event, &context);
+}
+esp_err_t claw_event_router_publish_trigger(claw_event_router_handle_t h, const char *source, const char *type,
+                                            const char *key, const char *payload_json)
+{
+    claw_event_t *event = calloc(1, sizeof(*event));
+    if (!event)
+        return ESP_ERR_NO_MEM;
+    esp_err_t err = ESP_ERR_INVALID_ARG;
+    if (!source || !type || !key || strlen(source) >= sizeof(event->source) ||
+        strlen(type) >= sizeof(event->event_type) || strlen(key) >= sizeof(event->message_id))
+        goto done;
+    strcpy(event->source, source);
+    strcpy(event->event_type, type);
+    strcpy(event->message_id, key);
+    strcpy(event->content_type, ROUTER_TRIGGER_CONTENT_TYPE);
+    event->session_policy = CLAW_SESSION_POLICY_TRIGGER;
+    event->payload_json = (char *)payload_json;
+    err = claw_event_router_publish_native(h, event, NULL);
+done:
+    free(event);
+    return err;
 }
 
 // Keys come only from the immutable host context, never the event payload.
@@ -454,27 +498,13 @@ esp_err_t claw_event_router_create(const claw_event_router_config_t *config, cla
     if (!h)
         return ESP_ERR_NO_MEM;
     h->config = *config;
-#define DEFAULT(name, value)                                                                                           \
-    if (!h->config.name)                                                                                               \
-    h->config.name = value
-    DEFAULT(result_history_len, 32);
-    DEFAULT(max_rules, 32);
-    DEFAULT(max_actions_per_rule, 8);
-    DEFAULT(max_document_bytes, 128 * 1024);
-    DEFAULT(max_rule_snapshots, 4);
-    DEFAULT(max_snapshot_bytes, 4 * 1024 * 1024);
-    DEFAULT(event_queue_len, 16);
-    DEFAULT(max_active_events, 4);
-    DEFAULT(max_event_bytes, 256 * 1024);
-    DEFAULT(script_timeout_ms, 5000);
-    DEFAULT(event_timeout_ms, 10000);
-    DEFAULT(task_stack_bytes, 16384);
-#undef DEFAULT
-    if (h->config.result_history_len > 128 || h->config.max_rules > 128 || h->config.max_actions_per_rule > 16 || h->config.max_document_bytes > 256 * 1024 ||
-        h->config.max_rule_snapshots < 2 || h->config.max_rule_snapshots > 32 || h->config.max_snapshot_bytes > 32 * 1024 * 1024 ||
-        h->config.max_active_events > 16 || h->config.max_event_bytes > 16 * 1024 * 1024 ||
-        h->config.event_queue_len > 64 || h->config.script_timeout_ms > 30000 || h->config.event_timeout_ms > 120000 ||
-        h->config.task_stack_bytes < 8192 || h->config.task_stack_bytes > 64 * 1024) {
+    const claw_event_router_config_t *c = &h->config;
+    if (!c->result_history_len || c->result_history_len > 128 || !c->max_rules || c->max_rules > 128 ||
+        !c->max_actions_per_rule || c->max_actions_per_rule > 16 || !c->max_document_bytes || c->max_document_bytes > 256 * 1024 ||
+        c->max_rule_snapshots < 2 || c->max_rule_snapshots > 32 || !c->max_snapshot_bytes || c->max_snapshot_bytes > 32 * 1024 * 1024 ||
+        !c->max_active_events || c->max_active_events > 16 || !c->max_event_bytes || c->max_event_bytes > 16 * 1024 * 1024 ||
+        !c->event_queue_len || c->event_queue_len > 64 || !c->script_timeout_ms || c->script_timeout_ms > 30000 ||
+        !c->event_timeout_ms || c->event_timeout_ms > 120000 || c->task_stack_bytes < 8192 || c->task_stack_bytes > 64 * 1024) {
         free(h);
         return ESP_ERR_INVALID_ARG;
     }

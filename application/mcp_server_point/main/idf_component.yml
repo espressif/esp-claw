@@ -16,8 +16,35 @@ dependencies:
     rules:
       - if: "target in [esp32p4]"
 
-  app_claw:
-    path: ../../../components/app_shell/app_claw
+  claw_hw_registry:
+    path: ../../../components/foundation/claw_hw_registry
+
+  claw_lua_runtime:
+    path: ../../../components/runtime/claw_lua_runtime
+
+  claw_utils:
+    path: ../../../components/foundation/claw_utils
+
+  mcp_mdns:
+    path: ../../../components/network/mcp_mdns
+
+  lua_module_json:
+    path: ../../../components/lua_modules/lua_module_json
+
+  lua_module_runtime:
+    path: ../../../components/lua_modules/lua_module_runtime
+
+  lua_module_storage:
+    path: ../../../components/lua_modules/lua_module_storage
+
+  lua_module_thread:
+    path: ../../../components/lua_modules/lua_module_thread
+
+  skill_builder:
+    path: ../../../components/build_support/skill_builder
+
+  lua_module_builder:
+    path: ../../../components/build_support/lua_module_builder
 
   app_config:
     path: ../components/app_config

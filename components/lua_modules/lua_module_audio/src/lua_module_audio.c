@@ -98,3 +98,5 @@ esp_err_t lua_module_audio_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "audio", luaopen_audio, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_audio_desc, "audio", lua_module_audio_register);

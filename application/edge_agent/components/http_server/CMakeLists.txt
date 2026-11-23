@@ -16,7 +16,6 @@ set(http_server_srcs
     "http_server_core.c"
     "http_server_assets.c"
     "http_server_config_api.c"
-    "http_server_lua_modules_api.c"
     "http_server_status_api.c"
     "http_server_files_api.c"
     "http_server_wechat_api.c"
@@ -29,12 +28,13 @@ set(http_server_srcs
 
 set(http_server_requires
     app_config
-    app_claw
+    agent_host
+    lua_module_im
     esp_http_server
     heap
 )
 
-if(CONFIG_APP_CLAW_LUA_MODULE_HTTP_SERVER)
+if(CONFIG_APP_LUA_MODULE_HTTP_SERVER)
     list(APPEND http_server_srcs "http_server_lua_app_api.c")
     list(APPEND http_server_requires lua_module_http_server)
 endif()

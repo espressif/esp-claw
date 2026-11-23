@@ -1,2 +1,0 @@
-// Component-owned fields: name, legacy NVS key, capacity, default, type, flags, choices, range.
-SETTINGS_FIELD(enabled_lua_modules, "en_lua_mods", 320, "", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "lua_module_app.h"
 #include "app_registry.h"
 #include "lauxlib.h"
@@ -36,3 +41,9 @@ esp_err_t lua_module_app_register(claw_lua_runtime_handle_t runtime, claw_app_se
 {
     return claw_lua_runtime_register_module(runtime, "app", package_open, service, NULL);
 }
+
+static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
+{
+    return lua_module_app_register(runtime, ctx);
+}
+const claw_lua_module_desc_t lua_module_app_desc = {.id = "app", .install = install};

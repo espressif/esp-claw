@@ -4,9 +4,9 @@ include("${CMAKE_SOURCE_DIR}/tools/cmake/selected_board.cmake")
 include("${CMAKE_SOURCE_DIR}/tools/cmake/flash_partition_defaults.cmake")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-if(EDGE_AGENT_BOOTLOADER_COMPONENT_DIRS)
-    idf_build_set_property(BOOTLOADER_EXTRA_COMPONENT_DIRS
-        "${EDGE_AGENT_BOOTLOADER_COMPONENT_DIRS}" APPEND)
+# Optional board hooks: project.cmake runs before project(), project_after.cmake at the end.
+if(EDGE_AGENT_BOARD_PATH AND EXISTS "${EDGE_AGENT_BOARD_PATH}/project.cmake")
+    include("${EDGE_AGENT_BOARD_PATH}/project.cmake")
 endif()
 project(edge_agent VERSION 0.1.0)
 
@@ -51,7 +51,7 @@ add_custom_target(edge_agent_prepare_system_fs_image ALL
 )
 
 fatfs_create_rawflash_image(system "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}" FLASH_IN_PROJECT)
-fatfs_create_spiflash_image(storage "${EDGE_AGENT_FATFS_BUILD_ROOT}" ${EDGE_AGENT_STORAGE_FLASH_ARGS})
+fatfs_create_spiflash_image(storage "${EDGE_AGENT_FATFS_BUILD_ROOT}" FLASH_IN_PROJECT)
 
 # Skill / Lua resources are now baked into the read-only system partition
 # so storage can be reformatted at runtime without losing them.

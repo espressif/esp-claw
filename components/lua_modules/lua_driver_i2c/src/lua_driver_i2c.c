@@ -430,3 +430,5 @@ esp_err_t lua_driver_i2c_register(claw_lua_runtime_handle_t runtime)
 {
     return claw_lua_runtime_register_module(runtime, "i2c", luaopen_i2c, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_driver_i2c_desc, "i2c", lua_driver_i2c_register);

@@ -19,13 +19,13 @@ python3 tools/lua_migration/migrate.py prepare \
   --scheduler true --time-sync true --mcp-server false
 ```
 
-将两个设备挂载路径替换为实际的新旧 DATA 根目录；主机路径另行指定。按目标部署选择三个服务开关。如果旧选择为空，使用 `--compiled-groups` 和／或 `--compiled-modules` 提供**旧构建**中的 CSV 清单。旧空值表示全部已编译项，新构建无法安全推断该清单。
+将两个设备挂载路径替换为实际的新旧 DATA 根目录；主机路径另行指定。按目标部署选择三个服务开关。如果旧能力组选择为空，使用 `--compiled-groups` 提供**旧构建**中的 CSV 清单。旧空值表示全部已编译项，新构建无法安全推断该清单。
 
 成功的输出包含 `data/`、`config.patch.json`、`manifest.json` 和 `report.json`。失败返回退出码 2 并报告人工处理项，不生成可安装清单。输入文件始终不修改。未知组、动态分发、不可用标准库、无效脚本、不支持的格式及非标准结果链会阻止准备。请在独立工作副本中修正，并使用新的输出目录重新准备。
 
 ## 转换范围
 
-- 已知渠道组转换为 `enabled_channels`，支持的业务组加入对应 Lua 模块。启动工作流所需模块保持启用。模块选择控制 API 可用性，不是安全边界。安装前检查生成的选择项。
+- 已知渠道组转换为 `enabled_channels`。旧的 Lua 模块选择不再转换：新固件注册全部已编译模块，模块集合由编译期 Kconfig 决定。安装前检查生成的配置项。
 - 转换固定的 Agent 输入、明确的 IM 消息和 `source_cap` 字段。标准 `session.command → last.output → send_message` 组合转换为一个 `im_session_command.lua` 流程。其他依赖链需要人工编写 Lua 流程；不会使用正则表达式改写任意 Lua 程序。与已知固件脚本／文档的 SHA-256 完全匹配时，可以替换为已审阅的当前源码；报告会列出这些替换。
 - 所有迁移的定时任务均禁用。旧 `cap_sched` NVS 命名空间保留在 NVS 备份中，不导入 `scheduler`；应检查已完成执行和计数，再明确启用任务作为一次新尝试。迁移不会重放错过或结果不确定的副作用。
 - 删除已知 Skill 组元数据；不兼容的说明和脚本需要人工转换。脚本语法验证不能证明硬件或服务商行为正确。

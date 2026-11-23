@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Rust FFI and IM/router doubles drive production stream ownership and Lua bindings.
 #include <assert.h>
 #include <pthread.h>
@@ -7,15 +12,14 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include "app_agent_service.h"
-#include "app_cli_mailbox.h"
-#include "app_im_session.h"
+#include "app_bridges.h"
+#include "agent_host_mailbox.h"
+#include "agent_host_console.h"
+#include "esp_console.h"
 #include "lua_module_agent.h"
 #include "claw_lua_value.h"
 #include "claw_paths.h"
 #include "claw_im_session.h"
-#include "app_event_router.h"
-#include "app_scheduler.h"
 
 static const char *roots[CLAW_PATH_ROOT_MAX];
 const char *claw_paths_get(claw_path_root_t root)
@@ -387,6 +391,24 @@ static esp_err_t observe(const agent_host_event_t *e, void *ctx)
     atomic_fetch_add(&observed, 1);
     return ESP_OK;
 }
+static atomic_uint observed_ends;
+static bool count_ends(const agent_host_event_t *e, void *ctx)
+{
+    (void)ctx;
+    if (e->kind == AGENT_HOST_STREAM && e->event->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_END)
+        atomic_fetch_add(&observed_ends, 1);
+    return false;
+}
+static void check_observer_table(void)
+{
+    for (uintptr_t i = 1; i <= AGENT_HOST_MAX_OBSERVERS; ++i)
+        assert(agent_host_add_observer(service, count_ends, (void *)i) == ESP_OK);
+    assert(agent_host_add_observer(service, count_ends, NULL) == ESP_ERR_NO_MEM);
+    for (uintptr_t i = 1; i <= AGENT_HOST_MAX_OBSERVERS; ++i)
+        assert(agent_host_remove_observer(service, count_ends, (void *)i) == ESP_OK);
+    assert(agent_host_remove_observer(service, count_ends, NULL) == ESP_ERR_NOT_FOUND);
+    assert(agent_host_add_observer(service, count_ends, NULL) == ESP_OK);
+}
 static void wait_counter(atomic_uint *counter, unsigned expected)
 {
     for (unsigned i = 0; i < 3000 && atomic_load(counter) < expected; ++i)
@@ -429,16 +451,24 @@ static char *run(claw_lua_runtime_handle_t runtime, const char *code, const claw
 static atomic_uint bridge_outputs, bridge_requests, bridge_cleared, bridge_closed, bridge_deleted;
 static atomic_bool im_pending, fail_publish;
 static atomic_uint delivery_updates;
-esp_err_t claw_im_catalog_set_delivery(claw_im_catalog_handle_t h, uint32_t id, const char *state)
+static app_bridges_t test_bridges;
+esp_err_t claw_im_host_record_delivery(claw_im_host_handle_t h, uint32_t session_id, uint32_t request_id, bool processed)
 {
     (void)h;
-    assert(id == 7 && state);
+    (void)request_id;
+    assert(session_id == 7 && processed);
     atomic_fetch_add(&delivery_updates, 1);
     return ESP_OK;
 }
-claw_service_ref_handle_t app_scheduler_ref_get(void) { return NULL; }
-esp_err_t claw_scheduler_complete_event(claw_scheduler_handle_t h, const char *id, esp_err_t result)
+esp_err_t claw_scheduler_service_complete_event(claw_scheduler_service_handle_t h, const char *id, esp_err_t result)
 { (void)h; (void)id; (void)result; assert(false); return ESP_FAIL; }
+esp_err_t claw_scheduler_service_handle_time_sync(claw_scheduler_service_handle_t h)
+{ (void)h; assert(false); return ESP_FAIL; }
+claw_im_gateway_handle_t claw_im_host_get_gateway(claw_im_host_handle_t h)
+{ (void)h; return NULL; }
+esp_err_t claw_im_gateway_try_send_message_async(claw_im_gateway_handle_t h, const claw_im_gateway_message_t *message,
+                                                 claw_im_gateway_send_complete_fn complete, void *ctx)
+{ (void)h; (void)message; (void)complete; (void)ctx; assert(false); return ESP_FAIL; }
 static void check_result_authority(void)
 {
     claw_event_t *e = calloc(1, sizeof(*e));
@@ -447,28 +477,25 @@ static void check_result_authority(void)
     strcpy(e->source, "agent"); strcpy(e->event_type, "out_message"); e->session_id = 7;
     r->action_count = 1; r->route = CLAW_EVENT_ROUTER_PROCESSED;
     claw_execution_context_t ctx = {.source = CLAW_EXECUTION_MODEL, .principal = APP_ROUTER_AGENT_PRINCIPAL, .session_id = 7};
-    app_event_router_on_result(e, r, &ctx, NULL);
+    app_bridges_on_result(e, r, &ctx, &test_bridges);
     assert(!atomic_load(&delivery_updates));
     ctx.source = CLAW_EXECUTION_ROUTER;
     ctx.session_id = 8;
-    app_event_router_on_result(e, r, &ctx, NULL);
+    app_bridges_on_result(e, r, &ctx, &test_bridges);
     ctx.session_id = 7; ctx.event_hops = 1;
-    app_event_router_on_result(e, r, &ctx, NULL);
+    app_bridges_on_result(e, r, &ctx, &test_bridges);
     ctx.event_hops = 0; ctx.principal = "native-event-ingress";
-    app_event_router_on_result(e, r, &ctx, NULL);
+    app_bridges_on_result(e, r, &ctx, &test_bridges);
     assert(!atomic_load(&delivery_updates));
     ctx.principal = APP_ROUTER_AGENT_PRINCIPAL;
-    app_event_router_on_result(e, r, &ctx, NULL);
+    app_bridges_on_result(e, r, &ctx, &test_bridges);
     assert(atomic_load(&delivery_updates) == 1);
     free(e); free(r);
 }
-claw_im_session_handle_t app_im_session_get(void)
+claw_im_session_handle_t claw_im_host_get_session(claw_im_host_handle_t h)
 {
+    (void)h;
     return (void *)1;
-}
-claw_im_catalog_handle_t app_im_catalog_get(void)
-{
-    return NULL;
 }
 void claw_im_catalog_notify(claw_im_catalog_handle_t h)
 {
@@ -511,8 +538,10 @@ esp_err_t claw_im_session_forget(claw_im_session_handle_t h, uint32_t id)
     atomic_fetch_add(&bridge_deleted, 1);
     return ESP_OK;
 }
-esp_err_t app_event_router_publish_agent(const claw_event_t *e)
+esp_err_t claw_event_router_publish_native(claw_event_router_handle_t h, const claw_event_t *e, const char *principal)
 {
+    (void)h;
+    assert(principal && !strcmp(principal, APP_ROUTER_AGENT_PRINCIPAL));
     assert(!strcmp(e->source, "agent"));
     assert(e->session_id);
     assert(e->payload_json);
@@ -572,7 +601,9 @@ static void *blocked_submit(void *ctx)
 static void test_nonblocking_resolver(void)
 {
     submit_probe_t probe = {0};
-    agent_host_config_t config = {.max_sessions = 1, .max_streams = 1};
+    agent_host_config_t config = AGENT_HOST_DEFAULT_CONFIG();
+    config.max_sessions = 1;
+    config.max_streams = 1;
     assert(agent_host_create(&config, &probe.service) == ESP_OK);
     assert(agent_host_session_create(probe.service, &host, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL,
                                              &probe.id) == ESP_OK);
@@ -594,20 +625,95 @@ static void test_nonblocking_resolver(void)
     assert(claw_agent_session_delete(probe.id) == ESP_OK);
 }
 
-static bool console_observer(const agent_host_event_t *view, void *ctx, esp_err_t *error)
+static bool console_observer(const agent_host_event_t *view, void *ctx)
 {
-    return app_cli_mailbox_observe(ctx, view, error);
+    return agent_host_mailbox_observe(ctx, view, NULL);
 }
-static void check_console_mailbox_limits(app_cli_mailbox_handle_t mailbox)
+// Stands in for the IM host observer: IM state follows Sessions the CLI did not claim.
+#define CONSOLE_MAX_COMMANDS 8
+static esp_console_cmd_t console_commands[CONSOLE_MAX_COMMANDS];
+static size_t console_command_count;
+esp_err_t esp_console_cmd_register(const esp_console_cmd_t *command)
+{
+    assert(console_command_count < CONSOLE_MAX_COMMANDS);
+    console_commands[console_command_count++] = *command;
+    return ESP_OK;
+}
+static int run_command(int argc, char **argv)
+{
+    for (size_t i = 0; i < console_command_count; ++i)
+        if (!strcmp(console_commands[i].command, argv[0]))
+            return console_commands[i].func_w_context(console_commands[i].context, argc, argv);
+    assert(!"unknown console command");
+    return -1;
+}
+esp_err_t claw_agent_skills_reload(void)
+{
+    return ESP_OK;
+}
+esp_err_t claw_agent_skills_list(char *buffer, size_t size)
+{
+    snprintf(buffer, size, "demo");
+    return ESP_OK;
+}
+esp_err_t claw_agent_skills_catalog(char *buffer, size_t size)
+{
+    return claw_agent_skills_list(buffer, size);
+}
+esp_err_t claw_agent_skill_document(const char *skill_id, char *buffer, size_t size)
+{
+    (void)buffer;
+    (void)size;
+    return strcmp(skill_id, "demo") ? ESP_ERR_NOT_FOUND : ESP_OK;
+}
+// Console commands carry their handle; the console observer claims only its own Sessions.
+static void check_agent_console(agent_host_handle_t agent)
+{
+    agent_host_console_handle_t console;
+    assert(agent_host_console_create(NULL, &console) == ESP_ERR_INVALID_ARG);
+    assert(agent_host_console_create(agent, &console) == ESP_OK);
+    assert(agent_host_console_register_commands(console) == ESP_OK && console_command_count == 5);
+    assert(run_command(1, (char *[]){"session"}) == 0);
+    assert(run_command(1, (char *[]){"ask"}) == 1);
+    assert(run_command(1, (char *[]){"ask_once"}) == 1);
+    assert(run_command(2, (char *[]){"respond", "yes"}) == 1);
+    assert(run_command(2, (char *[]){"session", "0"}) == 1);
+    assert(run_command(2, (char *[]){"session", "999"}) == 1);
+    assert(run_command(1, (char *[]){"skill"}) == 1);
+    assert(run_command(2, (char *[]){"skill", "bogus"}) == 1);
+    assert(run_command(2, (char *[]){"skill", "load"}) == 1);
+    assert(run_command(2, (char *[]){"skill", "list"}) == 0);
+    assert(run_command(3, (char *[]){"skill", "load", "demo"}) == 0);
+    assert(run_command(3, (char *[]){"skill", "load", "missing"}) == 1);
+    assert(run_command(2, (char *[]){"skill", "reload"}) == 0);
+    assert(run_command(2, (char *[]){"session", "new"}) == 0);
+    // Switching succeeds only after the console mailbox observed CLOSED for the previous Session.
+    assert(run_command(2, (char *[]){"session", "new"}) == 0);
+    assert(agent_host_console_delete(console) == ESP_OK);
+}
+static bool im_observer(const agent_host_event_t *view, void *ctx)
+{
+    (void)ctx;
+    if (view->kind == AGENT_HOST_RESPONDED)
+        (void)claw_im_session_clear_input_request(claw_im_host_get_session(NULL), view->session_id, view->request_id);
+    else if (view->kind == AGENT_HOST_DELETED)
+        (void)claw_im_session_forget(claw_im_host_get_session(NULL), view->session_id);
+    else if (view->event->kind == CLAW_AGENT_EVENT_KIND_TURN_ENDED)
+        (void)claw_im_session_clear_session_input(claw_im_host_get_session(NULL), view->session_id);
+    else if (view->event->kind == CLAW_AGENT_EVENT_KIND_CLOSED)
+        (void)claw_im_session_mark_closed(claw_im_host_get_session(NULL), view->session_id);
+    return false;
+}
+static void check_console_mailbox_limits(agent_host_mailbox_handle_t mailbox)
 {
     for (uint32_t i = 1; i <= 32; ++i)
-        assert(app_cli_mailbox_track(mailbox, i) == ESP_OK);
-    assert(app_cli_mailbox_track(mailbox, 33) == ESP_ERR_NO_MEM);
+        assert(agent_host_mailbox_track(mailbox, i) == ESP_OK);
+    assert(agent_host_mailbox_track(mailbox, 33) == ESP_ERR_NO_MEM);
     for (uint32_t i = 2; i <= 32; ++i)
-        app_cli_mailbox_forget(mailbox, i);
-    assert(app_cli_mailbox_prepare_open(mailbox, 1) == ESP_OK);
-    app_cli_mailbox_open_failed(mailbox, 1);
-    assert(app_cli_mailbox_prepare_open(mailbox, 1) == ESP_OK);
+        agent_host_mailbox_forget(mailbox, i);
+    assert(agent_host_mailbox_prepare_open(mailbox, 1) == ESP_OK);
+    agent_host_mailbox_open_failed(mailbox, 1);
+    assert(agent_host_mailbox_prepare_open(mailbox, 1) == ESP_OK);
     claw_agent_event_t raw = {.kind = CLAW_AGENT_EVENT_KIND_OUTPUT_END};
     char *large = malloc(128 * 1024);
     assert(large);
@@ -616,27 +722,27 @@ static void check_console_mailbox_limits(app_cli_mailbox_handle_t mailbox)
     agent_host_event_t view = {
         .kind = AGENT_HOST_STREAM, .session_id = 1, .event = &raw, .text = large, .turn_id = 3};
     esp_err_t error = ESP_OK;
-    assert(app_cli_mailbox_observe(mailbox, &view, &error) && error == ESP_OK);
+    assert(agent_host_mailbox_observe(mailbox, &view, &error) && error == ESP_OK);
     // Copy survives producer mutation/free; budget failure is explicit and sticky.
     large[0] = 'y';
     view.text = "overflow";
-    assert(app_cli_mailbox_observe(mailbox, &view, &error) && error == ESP_ERR_INVALID_SIZE);
+    assert(agent_host_mailbox_observe(mailbox, &view, &error) && error == ESP_ERR_INVALID_SIZE);
     free(large);
-    app_cli_event_t result = {0};
-    assert(app_cli_mailbox_receive(mailbox, 1, 0, &result) == ESP_ERR_INVALID_SIZE && !result.text);
-    assert(app_cli_mailbox_wait_closed(mailbox, 1, 1) == ESP_ERR_TIMEOUT);
+    agent_host_mailbox_event_t result = {0};
+    assert(agent_host_mailbox_receive(mailbox, 1, 0, &result) == ESP_ERR_INVALID_SIZE && !result.text);
+    assert(agent_host_mailbox_wait_closed(mailbox, 1, 1) == ESP_ERR_TIMEOUT);
     raw.kind = CLAW_AGENT_EVENT_KIND_CLOSED;
-    assert(app_cli_mailbox_observe(mailbox, &view, &error));
-    assert(app_cli_mailbox_wait_closed(mailbox, 1, 0) == ESP_OK);
-    assert(app_cli_mailbox_prepare_open(mailbox, 1) == ESP_OK);
+    assert(agent_host_mailbox_observe(mailbox, &view, &error));
+    assert(agent_host_mailbox_wait_closed(mailbox, 1, 0) == ESP_OK);
+    assert(agent_host_mailbox_prepare_open(mailbox, 1) == ESP_OK);
     raw.kind = CLAW_AGENT_EVENT_KIND_TOOL_CALL;
     raw.data.tool_call.name = "tool";
     for (unsigned i = 0; i < 16; ++i)
-        assert(app_cli_mailbox_observe(mailbox, &view, &error) && error == ESP_OK);
-    assert(app_cli_mailbox_observe(mailbox, &view, &error) && error == ESP_ERR_NO_MEM);
-    assert(app_cli_mailbox_receive(mailbox, 1, 0, &result) == ESP_ERR_NO_MEM);
-    app_cli_mailbox_forget(mailbox, 1);
-    assert(!app_cli_mailbox_observe(mailbox, &view, &error));
+        assert(agent_host_mailbox_observe(mailbox, &view, &error) && error == ESP_OK);
+    assert(agent_host_mailbox_observe(mailbox, &view, &error) && error == ESP_ERR_NO_MEM);
+    assert(agent_host_mailbox_receive(mailbox, 1, 0, &result) == ESP_ERR_NO_MEM);
+    agent_host_mailbox_forget(mailbox, 1);
+    assert(!agent_host_mailbox_observe(mailbox, &view, &error));
 }
 static esp_err_t async_input(agent_host_handle_t h, const claw_execution_context_t *ctx, uint32_t id)
 {
@@ -652,7 +758,8 @@ static esp_err_t async_input(agent_host_handle_t h, const claw_execution_context
 static void test_async_admission(void)
 {
     agent_host_handle_t h;
-    const agent_host_config_t config = {.max_pending_inputs = 1};
+    agent_host_config_t config = AGENT_HOST_DEFAULT_CONFIG();
+    config.max_pending_inputs = 1;
     assert(agent_host_create(&config, &h) == ESP_OK);
     uint32_t id;
     assert(agent_host_session_create(h, &host, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, &id) == ESP_OK);
@@ -751,7 +858,10 @@ static esp_err_t reentry_event(const agent_host_event_t *event, void *ctx)
 static void test_reentrant_admission(bool deleting)
 {
     reentry_probe_t probe = {.delete_after_submit = deleting};
-    const agent_host_config_t config = {.max_pending_inputs = 1, .on_event = reentry_event, .user_ctx = &probe};
+    agent_host_config_t config = AGENT_HOST_DEFAULT_CONFIG();
+    config.max_pending_inputs = 1;
+    config.on_event = reentry_event;
+    config.user_ctx = &probe;
     assert(agent_host_create(&config, &probe.h) == ESP_OK);
     assert(agent_host_session_create(probe.h, &host, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, &probe.id) == ESP_OK);
     assert(agent_host_session_open(probe.h, &host, probe.id) == ESP_OK);
@@ -799,7 +909,9 @@ static esp_err_t closed_reentry(const agent_host_event_t *event, void *ctx)
 static void test_terminal_stream_reentry(void)
 {
     reentry_probe_t probe = {0};
-    const agent_host_config_t config = {.on_event = closed_reentry, .user_ctx = &probe};
+    agent_host_config_t config = AGENT_HOST_DEFAULT_CONFIG();
+    config.on_event = closed_reentry;
+    config.user_ctx = &probe;
     assert(agent_host_create(&config, &probe.h) == ESP_OK);
     assert(agent_host_session_create(probe.h, &host, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, &probe.id) == ESP_OK);
     assert(agent_host_session_open(probe.h, &host, probe.id) == ESP_OK);
@@ -839,7 +951,9 @@ static void test_activity_snapshot(void)
 {
     agent_host_handle_t handle;
     atomic_uint output_count = 0;
-    const agent_host_config_t config = {.on_event = observe_activity_output, .user_ctx = &output_count};
+    agent_host_config_t config = AGENT_HOST_DEFAULT_CONFIG();
+    config.on_event = observe_activity_output;
+    config.user_ctx = &output_count;
     assert(agent_host_create(&config, &handle) == ESP_OK);
     uint32_t first, second;
     assert(agent_host_session_create(handle, &host, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, &first) == ESP_OK);
@@ -922,9 +1036,16 @@ int main(int argc, char **argv)
     test_terminal_stream_reentry();
     test_nonblocking_resolver();
     test_activity_snapshot();
-    agent_host_config_t limits = {
-        .on_event = observe, .max_sessions = 16, .max_streams = 4, .max_pending_inputs = 2, .max_output_bytes = 16};
+    agent_host_config_t limits = AGENT_HOST_DEFAULT_CONFIG();
+    limits.max_output_bytes = 0;
+    assert(agent_host_create(&limits, &service) == ESP_ERR_INVALID_ARG && !service);
+    limits.on_event = observe;
+    limits.max_sessions = 16;
+    limits.max_streams = 4;
+    limits.max_pending_inputs = 2;
+    limits.max_output_bytes = 16;
     assert(agent_host_create(&limits, &service) == ESP_OK);
+    check_observer_table();
     uint32_t external;
     assert(claw_agent_session_create(CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, &external) == ESP_OK);
     assert(claw_agent_session_open(external) == ESP_OK);
@@ -961,8 +1082,8 @@ int main(int argc, char **argv)
     assert(!atomic_load(&resolved[0].count));
     emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
     emit(id, CLAW_AGENT_EVENT_KIND_REASONING_DELTA, 0, "private");
-    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "hel");
-    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "lo");
+    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "he");
+    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "llo");
     emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
     emit(id, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 1, NULL);
     wait_counter(&outputs, 1);
@@ -1127,6 +1248,9 @@ int main(int argc, char **argv)
             enqueue(&sessions[i], &closed);
         }
     pthread_mutex_unlock(&mock_lock);
+    // Pinned OUTPUT_END retries reach the sink again but never the observers.
+    assert(atomic_load(&observed_ends) == atomic_load(&outputs));
+    assert(agent_host_remove_observer(service, count_ends, NULL) == ESP_OK);
     assert(agent_host_stop(service, 3000) == ESP_OK);
     assert(agent_host_delete(service) == ESP_OK);
     service = NULL;
@@ -1139,12 +1263,16 @@ int main(int argc, char **argv)
     assert(claw_agent_session_receive(external, &closed, 0) == ESP_OK);
     claw_agent_event_free(&closed);
 
-    app_cli_mailbox_handle_t mailbox;
-    assert(app_cli_mailbox_create(&mailbox) == ESP_OK);
+    agent_host_mailbox_handle_t mailbox;
+    assert(agent_host_mailbox_create(&mailbox) == ESP_OK);
     check_console_mailbox_limits(mailbox);
-    assert(app_agent_service_create(
-               &(app_agent_service_config_t){.observer = console_observer, .observer_ctx = mailbox}) == ESP_OK);
-    service = app_agent_service_get();
+    agent_host_config_t bridge = AGENT_HOST_DEFAULT_CONFIG();
+    bridge.on_event = app_bridges_agent_event;
+    bridge.user_ctx = &test_bridges;
+    bridge.emit_output_deltas = true;
+    assert(agent_host_create(&bridge, &service) == ESP_OK);
+    assert(agent_host_add_observer(service, console_observer, mailbox) == ESP_OK);
+    assert(agent_host_add_observer(service, im_observer, NULL) == ESP_OK);
     id = new_session(&host);
     assert(agent_host_session_submit(service, &a, id, "hello") == ESP_OK);
     complete(id, 7, "hello");
@@ -1174,8 +1302,8 @@ int main(int argc, char **argv)
     uint32_t cli_id;
     assert(agent_host_session_create(service, &console, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, &cli_id) ==
            ESP_OK);
-    assert(app_cli_mailbox_track(mailbox, cli_id) == ESP_OK);
-    assert(app_cli_mailbox_prepare_open(mailbox, cli_id) == ESP_OK);
+    assert(agent_host_mailbox_track(mailbox, cli_id) == ESP_OK);
+    assert(agent_host_mailbox_prepare_open(mailbox, cli_id) == ESP_OK);
     assert(agent_host_session_open(service, &console, cli_id) == ESP_OK);
     assert(agent_host_session_submit(service, &console, cli_id, "cli prompt") == ESP_OK);
     char *full = malloc(32769);
@@ -1184,17 +1312,17 @@ int main(int argc, char **argv)
     full[32768] = 0;
     complete(cli_id, 42, full);
     free(full);
-    app_cli_event_t copied = {0};
-    assert(app_cli_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK &&
+    agent_host_mailbox_event_t copied = {0};
+    assert(agent_host_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK &&
            copied.kind == CLAW_AGENT_EVENT_KIND_TURN_STARTED && copied.turn_id == 42);
-    app_cli_event_free(&copied);
-    assert(app_cli_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK &&
+    agent_host_mailbox_event_free(&copied);
+    assert(agent_host_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK &&
            copied.kind == CLAW_AGENT_EVENT_KIND_OUTPUT_END && copied.turn_id == 42);
     assert(strlen(copied.text) == 32768 && copied.text[0] == 'z' && copied.text[32767] == 'z');
-    app_cli_event_free(&copied);
-    assert(app_cli_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK &&
+    agent_host_mailbox_event_free(&copied);
+    assert(agent_host_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK &&
            copied.kind == CLAW_AGENT_EVENT_KIND_TURN_ENDED);
-    app_cli_event_free(&copied);
+    agent_host_mailbox_event_free(&copied);
     agent_host_reply_route_t *console_route = calloc(1, sizeof(*console_route));
     assert(console_route);
     assert(agent_host_get_route(service, cli_id, 42, console_route) == ESP_OK && !console_route->channel[0]);
@@ -1203,12 +1331,12 @@ int main(int argc, char **argv)
     assert(agent_host_session_submit(service, &console, cli_id, "approve") == ESP_OK);
     emit(cli_id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 43, NULL);
     emit(cli_id, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 123, NULL);
-    assert(app_cli_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK && copied.turn_id == 43);
-    app_cli_event_free(&copied);
-    assert(app_cli_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK && copied.request_id == 123 &&
+    assert(agent_host_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK && copied.turn_id == 43);
+    agent_host_mailbox_event_free(&copied);
+    assert(agent_host_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK && copied.request_id == 123 &&
            copied.turn_id == 43);
     assert(strstr(copied.text, "need access") && strstr(copied.text, "Arguments:"));
-    app_cli_event_free(&copied);
+    agent_host_mailbox_event_free(&copied);
     err = ESP_ERR_INVALID_STATE;
     for (unsigned i = 0; i < 100 && err == ESP_ERR_INVALID_STATE; ++i) {
         err = agent_host_session_respond(service, &console, cli_id, 123, "yes");
@@ -1217,16 +1345,17 @@ int main(int argc, char **argv)
     assert(err == ESP_OK && atomic_load(&bridge_requests) == 2);
     atomic_store(&hold_close, true);
     assert(agent_host_session_close(service, &console, cli_id) == ESP_OK);
-    assert(app_cli_mailbox_wait_closed(mailbox, cli_id, 10) == ESP_ERR_TIMEOUT &&
-           app_cli_mailbox_owns(mailbox, cli_id));
+    assert(agent_host_mailbox_wait_closed(mailbox, cli_id, 10) == ESP_ERR_TIMEOUT &&
+           agent_host_mailbox_owns(mailbox, cli_id));
     atomic_store(&hold_close, false);
     emit(cli_id, CLAW_AGENT_EVENT_KIND_CLOSED, 0, NULL);
-    assert(app_cli_mailbox_wait_closed(mailbox, cli_id, 3000) == ESP_OK);
+    assert(agent_host_mailbox_wait_closed(mailbox, cli_id, 3000) == ESP_OK);
     assert(agent_host_session_delete(service, &console, cli_id) == ESP_OK);
-    app_cli_mailbox_forget(mailbox, cli_id);
-    assert(app_agent_service_stop(3000) == ESP_OK);
-    assert(app_agent_service_delete() == ESP_OK);
-    app_cli_mailbox_delete(mailbox);
+    agent_host_mailbox_forget(mailbox, cli_id);
+    check_agent_console(service);
+    assert(agent_host_stop(service, 3000) == ESP_OK);
+    assert(agent_host_delete(service) == ESP_OK);
+    agent_host_mailbox_delete(mailbox);
     assert(atomic_load(&allocated) == atomic_load(&frees));
     free(data);
     free(system);

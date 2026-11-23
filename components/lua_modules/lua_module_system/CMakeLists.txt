@@ -3,6 +3,7 @@ idf_component_register(
         "src/lua_module_system.c"
         "src/system_services.c"
         "src/claw_time_sync.c"
+        "src/claw_time_sync_service.c"
         "src/system_info.c"
     INCLUDE_DIRS
         "src"

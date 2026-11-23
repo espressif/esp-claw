@@ -85,19 +85,10 @@ struct audio_mixer_t {
     volatile bool              running;
 };
 
-static void mixer_apply_defaults(audio_mixer_config_t *cfg)
+static bool mixer_config_valid(const audio_mixer_config_t *cfg)
 {
-    if (cfg->sample_rate == 0) cfg->sample_rate = 16000;
-    if (cfg->channels == 0)    cfg->channels = 1;
-    if (cfg->bits == 0)        cfg->bits = 16;
-    if (cfg->frame_ms == 0)    cfg->frame_ms = 20;
-    if (cfg->system_full_gain == 0.0f) cfg->system_full_gain = 1.0f;
-    if (cfg->app_full_gain == 0.0f)    cfg->app_full_gain = 1.0f;
-    if (cfg->app_ducked_gain == 0.0f)  cfg->app_ducked_gain = 0.3f;
-    if (cfg->duck_release_ms == 0)     cfg->duck_release_ms = 300;
-    if (cfg->output_volume <= 0 || cfg->output_volume > 100) {
-        cfg->output_volume = 80;
-    }
+    return cfg->sample_rate && cfg->channels && cfg->bits && cfg->frame_ms && cfg->system_full_gain >= 0.0f &&
+           cfg->app_full_gain >= 0.0f && cfg->app_ducked_gain >= 0.0f && cfg->output_volume >= 0 && cfg->output_volume <= 100;
 }
 
 static esp_err_t mixer_apply_uac_format(struct audio_mixer_t *m)
@@ -282,7 +273,7 @@ static void mixer_free_all(struct audio_mixer_t *m)
 esp_err_t audio_mixer_start(const audio_mixer_config_t *config,
                             audio_mixer_handle_t *out_mixer)
 {
-    if (config == NULL || out_mixer == NULL) {
+    if (config == NULL || out_mixer == NULL || !mixer_config_valid(config)) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -291,7 +282,6 @@ esp_err_t audio_mixer_start(const audio_mixer_config_t *config,
         return ESP_ERR_NO_MEM;
     }
     m->cfg = *config;
-    mixer_apply_defaults(&m->cfg);
 
     m->mtx = xSemaphoreCreateMutex();
     if (m->mtx == NULL) {

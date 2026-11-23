@@ -85,12 +85,8 @@ import LinkToSource from '@/components/LinkToSource.astro';
    idf.py menuconfig
    ```
    推荐修改以下配置：
-   - <kbd>(Top)</kbd> → <kbd>App Claw Config</kbd>
+   - <kbd>(Top)</kbd> → <kbd>App Config</kbd>
      - 参考 [配置说明](@lang/reference-project/configuration#basic-config) 配置基础设置。
-   - <kbd>(Top)</kbd> → <kbd>Component config</kbd> → <kbd>ESP-Claw Core</kbd> → <kbd>Agent stage notification verbosity</kbd>
-     - 默认 Simple；
-     - 若希望 Event Router 收到 `agent_stage` 事件（例如经 `router_rules.json` 把工具调用进度发到 IM），请选择 Verbose。
-     - 详见 [数据流与自动化](@lang/reference-project/dataflow-and-automation#agent_stage-事件与执行过程通知)。
    - <kbd>(Top)</kbd> → <kbd>Component config</kbd> → <kbd>ESP System Settings</kbd>
      - 配置 `Channel for console output`，使其与开发板硬件一致。
 

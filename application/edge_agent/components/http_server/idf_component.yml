@@ -1,10 +1,11 @@
 dependencies:
   espressif/cjson:
     version: ^1.7.19
+  agent_host:
+    path: ../../../../components/runtime/agent_host
   lua_module_im:
     path: ../../../../components/lua_modules/lua_module_im
   lua_module_http_server:
     rules:
-    - if: $CONFIG{APP_CLAW_LUA_RUNTIME} == True
-    - if: $CONFIG{APP_CLAW_LUA_MODULE_HTTP_SERVER} == True
+    - if: $CONFIG{APP_LUA_MODULE_HTTP_SERVER} == True
     path: ../../../../components/lua_modules/lua_module_http_server

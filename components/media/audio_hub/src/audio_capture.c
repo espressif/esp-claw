@@ -35,7 +35,7 @@ static const char *TAG = "audio_capture";
 #define AUDIO_CAPTURE_IDLE_DELAY_MS     20
 #define AUDIO_CAPTURE_IO_SLICE_MS       20
 #define AUDIO_CAPTURE_CODEC_DEVICE_NAME "audio_adc"
-/* Preserve the existing app_claw capture level; callers can lower it at runtime. */
+/* Preserve the existing application capture level; callers can lower it at runtime. */
 #define AUDIO_CAPTURE_DEFAULT_INPUT_GAIN_DB AUDIO_CAPTURE_INPUT_GAIN_DB_MAX
 
 /* UAC virtual registers are optional and identify themselves by magic. */
@@ -105,14 +105,6 @@ struct audio_capture_t {
     float                      input_gain_db;
 };
 
-static void capture_apply_defaults(audio_capture_config_t *cfg)
-{
-    if (cfg->sample_rate == 0) cfg->sample_rate = 16000;
-    if (cfg->channels == 0)    cfg->channels = 1;
-    if (cfg->bits == 0)        cfg->bits = 16;
-    if (cfg->frame_ms == 0)    cfg->frame_ms = 20;
-    if (cfg->ring_frames == 0) cfg->ring_frames = 8;
-}
 
 static esp_err_t capture_apply_uac_format(struct audio_capture_t *h)
 {
@@ -367,7 +359,8 @@ static void capture_free_all(struct audio_capture_t *h)
 esp_err_t audio_capture_start(const audio_capture_config_t *config,
                               audio_capture_handle_t *out_capture)
 {
-    if (config == NULL || out_capture == NULL) {
+    if (config == NULL || out_capture == NULL || !config->sample_rate || !config->channels || !config->bits ||
+        !config->frame_ms || !config->ring_frames) {
         return ESP_ERR_INVALID_ARG;
     }
     struct audio_capture_t *h = (struct audio_capture_t *)calloc(1, sizeof(*h));
@@ -375,7 +368,6 @@ esp_err_t audio_capture_start(const audio_capture_config_t *config,
         return ESP_ERR_NO_MEM;
     }
     h->cfg = *config;
-    capture_apply_defaults(&h->cfg);
     h->input_gain_db = AUDIO_CAPTURE_DEFAULT_INPUT_GAIN_DB;
 
     h->mtx = xSemaphoreCreateMutex();

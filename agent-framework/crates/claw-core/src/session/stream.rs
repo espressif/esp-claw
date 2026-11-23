@@ -5,7 +5,7 @@
 //! an [`IterationEvent`] bracket. Only the root Agent is externally visible, so
 //! content events need no Agent id.
 //!
-//! See `.agents/design/sse.md` for the full model (ordering, SSE forward-compat).
+//! See `agent-framework/docs/adr/0003-session-event-stream.md` for the model.
 
 use core::pin::Pin;
 use core::task::{Context, Poll};

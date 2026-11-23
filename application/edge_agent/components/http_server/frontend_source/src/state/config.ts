@@ -9,12 +9,10 @@ import {
   type ConfigComponent,
   type ConfigComponentStatus,
   type ConfigMeta,
-  fetchLuaModules,
   fetchStatus,
   saveConfigPatch,
   type AppConfig,
   type ConfigGroup,
-  type LuaModuleItem,
   type StatusInfo,
 } from '../api/client';
 
@@ -73,22 +71,9 @@ export function invalidateConfig() {
     setConfigStore(reconcile({}));
     setLoadedGroups(new Set<ConfigGroup>());
     setConfigError(false);
-    setLuaModules([]);
     setProviders({});
     setGeneration((value) => value + 1);
   });
-}
-
-/* ── Lua modules ─────────────────────────────────────── */
-
-const [luaModules, setLuaModules] = createSignal<LuaModuleItem[]>([]);
-export const appLuaModules = luaModules;
-
-export async function reloadLuaModules() {
-  const version = generation();
-  const items = await fetchLuaModules();
-  if (version === generation()) setLuaModules(items);
-  return items;
 }
 
 /* ── Partial configuration cache ────────────────────────────────────── */

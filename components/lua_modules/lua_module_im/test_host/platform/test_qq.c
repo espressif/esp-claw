@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Production QQ workers/Gateway/protocol, with independent SDK threads and real base64/file checks.
 #include "claw_im_qq.h"
 #include "claw_paths.h"
@@ -518,12 +523,15 @@ int main(int argc, char **argv)
     assert(argc == 2);
     data_root = argv[1];
     claw_im_gateway_handle_t g;
-    assert(claw_im_gateway_create(&(claw_im_gateway_config_t){.inbound_handler = ingress}, &g) == ESP_OK);
+    claw_im_gateway_config_t gateway_config = CLAW_IM_GATEWAY_DEFAULT_CONFIG();
+    gateway_config.inbound_handler = ingress;
+    assert(claw_im_gateway_create(&gateway_config, &g) == ESP_OK);
     claw_im_qq_config_t config = {.gateway = g,
                                   .app_id = "one",
                                   .app_secret = "secret",
                                   .storage_root_dir = data_root,
-                                  .enable_inbound_attachments = true};
+                                  .enable_inbound_attachments = true,
+                                  .max_inbound_file_bytes = 2 * 1024 * 1024};
     claw_im_qq_handle_t h, other = NULL;
     assert(claw_im_qq_create(&config, &h) == ESP_OK);
     current = h;
@@ -660,8 +668,8 @@ int main(int argc, char **argv)
     assert(claw_im_qq_delete(h) == ESP_OK);
     assert(claw_im_gateway_stop(g, 0) == ESP_OK && claw_im_gateway_delete(g) == ESP_OK);
     claw_im_gateway_handle_t second;
-    assert(claw_im_gateway_create(&(claw_im_gateway_config_t){0}, &g) == ESP_OK);
-    assert(claw_im_gateway_create(&(claw_im_gateway_config_t){0}, &second) == ESP_OK);
+    assert(claw_im_gateway_create(&(claw_im_gateway_config_t)CLAW_IM_GATEWAY_DEFAULT_CONFIG(), &g) == ESP_OK);
+    assert(claw_im_gateway_create(&(claw_im_gateway_config_t)CLAW_IM_GATEWAY_DEFAULT_CONFIG(), &second) == ESP_OK);
     config.gateway = g;
     config.app_id = "one";
     config.enable_inbound_attachments = false;

@@ -1,6 +1,6 @@
 # MCP Lua point
 
-This network-only application assembles the native Lua runtime and MCP server through `app_claw`. It has no capability registry. Lua modules call native services, and the six explicitly registered MCP exports execute packaged Lua scripts.
+This network-only application composes its objects directly in `main/main.c`: a Lua runtime with the `thread`, `json`, `storage`, `runtime` and `mcp_server` modules, mDNS discovery and the MCP service. It has no capability registry. The six explicitly registered MCP exports execute packaged Lua scripts.
 
 The `system` FAT partition is mounted read-only at `/system`; it contains the MCP wrappers, built-in Lua libraries and generated documentation. The independent writable `storage` partition is the DATA root. Runtime code resolves it through `claw_paths` or `storage.get_root_dir()`. The partition layout has changed: back up DATA and NVS before flashing this version. Mount failure does not format DATA.
 

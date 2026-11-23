@@ -991,3 +991,5 @@ esp_err_t lua_module_http_server_handle_api(httpd_req_t *req)
     free(call);
     return err;
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_http_server_desc, "http_server", lua_module_http_server_register);

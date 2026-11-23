@@ -33,7 +33,7 @@ return claw_lua_runtime_register_module(runtime, "example",
 
 Register before `claw_lua_runtime_start`; registrations are frozen afterwards. Use `claw_lua_module_context(L, "example")` to retrieve injected context. Follow the native registration API’s ownership contract on success/failure. Native services must outlive every VM borrowing their handles; only module-owned context is released by its destructor.
 
-The application depends on services and modules; each module depends on its service and runtime binding API. The runtime does not depend on business modules. Add the module’s build option, dependency, registrar, and selection/discovery entry in `app_claw`. Pure Lua components can use an empty `idf_component_register()`.
+The application depends on services and modules; each module depends on its service and runtime binding API. The runtime does not depend on business modules. Add the module’s build option and dependency to the application, and its descriptor to the application's module table (`application/edge_agent/main/app_lua_modules.c`). Pure Lua components can use an empty `idf_component_register()`.
 
 ## Calls, data, and cleanup
 

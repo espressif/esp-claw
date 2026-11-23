@@ -336,3 +336,5 @@ esp_err_t lua_module_vision_register(claw_lua_runtime_handle_t runtime)
     return ESP_OK;
 #endif
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_vision_desc, "vision", lua_module_vision_register);

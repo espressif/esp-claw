@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Only transformations with known old/new semantics. Unknown workflows block."""
 import copy
 import re
@@ -18,7 +20,7 @@ CHANNELS = {'cap_im_tg': 'telegram', 'cap_im_qq': 'qq', 'cap_im_feishu': 'feishu
 LEGACY_CALL = re.compile(r'call_capability|[\"\']capability[\"\']|\bcapability\s*\.\s*call\b|\bassess_agent_capabilities\b|\bget_system_info\b|\bget_wifi_info\b|\blua_run_script(?:_async)?\b|\bscheduler_add\b|\badd_router_rule\b')
 FORBIDDEN_LUA = re.compile(r'\b(?:io|debug)\s*[.\[]|\bos\s*\.\s*(?:execute|remove|rename|exit)|\b(?:dofile|loadfile)\s*\(')
 
-LEGACY_TOOLS = set("agent send_message send_image send_file add_router_rule copy_file delete_file delete_router_rule get_current_time get_router_rule get_system_info http_request inspect_image list_dir list_router_rules lua_get_async_job lua_list_async_jobs lua_run_script lua_run_script_async lua_stop_all_async_jobs lua_stop_async_job lua_tail_async_job mcp_call_tool mcp_discover mcp_list_tools move_file publish_app publish_skill read_file reload_router_rules remove_app remove_skill restart_device scheduler_add scheduler_disable scheduler_enable scheduler_get scheduler_list scheduler_pause scheduler_reload scheduler_remove scheduler_resume scheduler_trigger_now scheduler_update update_router_rule web_search write_file".split())
+LEGACY_TOOLS = set('agent send_message send_image send_file add_router_rule copy_file delete_file delete_router_rule get_current_time get_router_rule get_system_info http_request inspect_image list_dir list_router_rules lua_get_async_job lua_list_async_jobs lua_run_script lua_run_script_async lua_stop_all_async_jobs lua_stop_async_job lua_tail_async_job mcp_call_tool mcp_discover mcp_list_tools move_file publish_app publish_skill read_file reload_router_rules remove_app remove_skill restart_device scheduler_add scheduler_disable scheduler_enable scheduler_get scheduler_list scheduler_pause scheduler_reload scheduler_remove scheduler_resume scheduler_trigger_now scheduler_update update_router_rule web_search write_file'.split())
 
 
 def dynamic_require(text):
@@ -56,18 +58,8 @@ def configuration(old, options):
     require(not (set(groups) - GROUP_MODULES.keys()), 'unknown external groups require manual conversion: ' + ','.join(sorted(set(groups) - GROUP_MODULES.keys())))
     visibility = csv(old.get('llm_visible_cap_groups', ''))
     require(not (set(visibility) - GROUP_MODULES.keys()), 'unknown legacy visible groups')
-    require('enabled_lua_modules' in old, 'old Lua module selection is missing')
-    modules = csv(old['enabled_lua_modules'])
-    if not old['enabled_lua_modules'].strip():
-        require(options.compiled_modules is not None, 'empty modules require --compiled-modules from the old build')
-        modules = csv(options.compiled_modules)
-    known_modules = {'adc','gpio','i2c','mcpwm','pcnt','rmt','touch','uart','audio','ble','ble_hid','camera','delay','display','environmental_sensor','event_publisher','http_server','json','mqtt','image','thread','imu','ir','knob','lcd','ledc','led_strip','lvgl','magnetometer','sci','storage','system','vision','capability','call_capability'} | set(GROUP_MODULES.values())
-    require(not (set(modules)-known_modules), 'unknown external Lua modules require manual review')
-    modules = set(modules) - {'capability', 'call_capability'}
-    modules.update(GROUP_MODULES[g] for g in groups)
-    # Runtime/route bootstrap and JSON/file discovery must remain usable.
-    modules.update(('agent', 'im', 'json', 'storage', 'thread', 'event_publisher', 'router'))
-    result = {'runtime_format': '2', 'enabled_lua_modules': ','.join(sorted(modules)),
+    # Format 2 installs every compiled Lua module, so the legacy module selection is not converted.
+    result = {'runtime_format': '2',
               'enabled_channels': ','.join(CHANNELS[g] for g in CHANNELS if g in groups) or 'none'}
     for name in ('scheduler', 'time_sync', 'mcp_server'):
         result[name + '_enabled'] = getattr(options, name)

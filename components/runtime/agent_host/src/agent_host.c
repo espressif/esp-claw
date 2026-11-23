@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Bounded session ownership, input-route FIFO and fair nonblocking stream polling.
 #include "agent_host.h"
 #include <stdatomic.h>
@@ -8,10 +13,6 @@
 #include "esp_timer.h"
 #include "freertos/semphr.h"
 
-#define DEFAULT_SESSIONS 128
-#define DEFAULT_STREAMS 32
-#define DEFAULT_PENDING 32
-#define DEFAULT_OUTPUT_BYTES (32 * 1024)
 #define STREAM_EVENTS_PER_PASS 8
 #define STREAM_POLL_MS 10
 #define SERVICE_STACK_BYTES 8192
@@ -58,9 +59,15 @@ typedef struct route_wait_t {
     agent_host_reply_route_t route;
     struct route_wait_t *next;
 } route_wait_t;
+typedef struct {
+    agent_host_observer_cb_t cb;
+    void *ctx;
+} observer_t;
 struct agent_host_t {
     agent_host_config_t config;
     SemaphoreHandle_t mutex, wake;
+    SemaphoreHandle_t observer_lock; // Held while observers run, so removal waits.
+    observer_t observers[AGENT_HOST_MAX_OBSERVERS]; // Compacted in registration order.
     session_t **sessions;
     route_history_t *routes;
     size_t route_next, route_wait_count;
@@ -266,13 +273,18 @@ static void remove_session(agent_host_handle_t h, session_t *s)
     free(s->output);
     free(s);
 }
-static esp_err_t notify(agent_host_handle_t h, const agent_host_event_t *event)
+static esp_err_t notify(agent_host_handle_t h, const agent_host_event_t *event, bool observe)
 {
-    if (!h->config.on_event)
-        return ESP_OK;
     agent_host_handle_t previous = callback_service;
     callback_service = h;
-    esp_err_t err = h->config.on_event(event, h->config.user_ctx);
+    bool claimed = false;
+    if (observe) {
+        xSemaphoreTake(h->observer_lock, portMAX_DELAY);
+        for (size_t i = 0; !claimed && i < AGENT_HOST_MAX_OBSERVERS && h->observers[i].cb; ++i)
+            claimed = h->observers[i].cb(event, h->observers[i].ctx);
+        xSemaphoreGive(h->observer_lock);
+    }
+    esp_err_t err = claimed || !h->config.on_event ? ESP_OK : h->config.on_event(event, h->config.user_ctx);
     callback_service = previous;
     if (err != ESP_OK && err != ESP_ERR_NOT_FINISHED)
         ESP_LOGW(TAG, "Event delivery failed session=%lu: %s", (unsigned long)event->session_id, esp_err_to_name(err));
@@ -321,6 +333,7 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
                                        .event = event,
                                        .route = &s->active};
     claw_agent_event_t error = {.kind = CLAW_AGENT_EVENT_KIND_ERROR};
+    const bool observe = !s->output_pending;
     bool publish = true;
     switch (event->kind) {
     case CLAW_AGENT_EVENT_KIND_TURN_STARTED:
@@ -412,7 +425,7 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
         break;
     }
     unlock(h);
-    esp_err_t publication = publish ? notify(h, &view) : ESP_OK;
+    esp_err_t publication = publish ? notify(h, &view, observe) : ESP_OK;
     lock(h);
     if (event->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_END && publish && publication == ESP_ERR_NOT_FINISHED && !h->stopping) {
         // Nothing was accepted. Pin the existing bounded output and route; only
@@ -503,7 +516,7 @@ static bool poll_input(agent_host_handle_t h, session_t *s)
     if (result == ESP_OK && request) {
         const agent_host_event_t event = {.kind = AGENT_HOST_RESPONDED, .session_id = s->id,
                                           .request_id = request};
-        (void)notify(h, &event);
+        (void)notify(h, &event, true);
     }
     control.complete(result, control.complete_ctx);
     callback_service = previous;
@@ -589,29 +602,23 @@ esp_err_t agent_host_create(const agent_host_config_t *config, agent_host_handle
     if (!config || !out)
         return ESP_ERR_INVALID_ARG;
     *out = NULL;
+    if (!config->max_sessions || config->max_sessions > 512 || !config->max_streams ||
+        config->max_streams > config->max_sessions || !config->max_pending_inputs || config->max_pending_inputs > 128 ||
+        !config->max_output_bytes || config->max_output_bytes > 256 * 1024) {
+        ESP_LOGE(TAG, "Invalid session limits");
+        return ESP_ERR_INVALID_ARG;
+    }
     agent_host_handle_t h = calloc(1, sizeof(*h));
     if (!h)
         return ESP_ERR_NO_MEM;
     h->config = *config;
-    if (!h->config.max_sessions)
-        h->config.max_sessions = DEFAULT_SESSIONS;
-    if (!h->config.max_streams)
-        h->config.max_streams = DEFAULT_STREAMS;
-    if (!h->config.max_pending_inputs)
-        h->config.max_pending_inputs = DEFAULT_PENDING;
-    if (!h->config.max_output_bytes)
-        h->config.max_output_bytes = DEFAULT_OUTPUT_BYTES;
-    if (h->config.max_sessions > 512 || h->config.max_streams > h->config.max_sessions ||
-        h->config.max_pending_inputs > 128 || h->config.max_output_bytes > 256 * 1024) {
-        free(h);
-        return ESP_ERR_INVALID_ARG;
-    }
     h->sessions = calloc(h->config.max_sessions, sizeof(*h->sessions));
     h->routes = calloc(ROUTE_HISTORY_ITEMS, sizeof(*h->routes));
     h->mutex = xSemaphoreCreateMutex();
+    h->observer_lock = xSemaphoreCreateMutex();
     h->wake = xSemaphoreCreateCounting(1, 0);
     atomic_init(&h->running, false);
-    if (!h->sessions || !h->routes || !h->mutex || !h->wake)
+    if (!h->sessions || !h->routes || !h->mutex || !h->observer_lock || !h->wake)
         goto no_memory;
     const claw_task_config_t task = {.name = "agent_events",
                                      .stack_size = SERVICE_STACK_BYTES,
@@ -626,6 +633,8 @@ esp_err_t agent_host_create(const agent_host_config_t *config, agent_host_handle
 no_memory:
     if (h->mutex)
         vSemaphoreDelete(h->mutex);
+    if (h->observer_lock)
+        vSemaphoreDelete(h->observer_lock);
     if (h->wake)
         vSemaphoreDelete(h->wake);
     free(h->routes);
@@ -669,11 +678,47 @@ esp_err_t agent_host_delete(agent_host_handle_t h)
         if (h->sessions[i])
             remove_session(h, h->sessions[i]);
     vSemaphoreDelete(h->mutex);
+    vSemaphoreDelete(h->observer_lock);
     vSemaphoreDelete(h->wake);
     free(h->routes);
     free(h->sessions);
     free(h);
     return ESP_OK;
+}
+esp_err_t agent_host_add_observer(agent_host_handle_t h, agent_host_observer_cb_t cb, void *user_ctx)
+{
+    if (!h || !cb)
+        return ESP_ERR_INVALID_ARG;
+    esp_err_t err = ESP_ERR_NO_MEM;
+    xSemaphoreTake(h->observer_lock, portMAX_DELAY);
+    for (size_t i = 0; i < AGENT_HOST_MAX_OBSERVERS; ++i) {
+        if (!h->observers[i].cb) {
+            h->observers[i] = (observer_t){.cb = cb, .ctx = user_ctx};
+            err = ESP_OK;
+            break;
+        }
+    }
+    xSemaphoreGive(h->observer_lock);
+    if (err != ESP_OK)
+        ESP_LOGE(TAG, "Observer table full");
+    return err;
+}
+esp_err_t agent_host_remove_observer(agent_host_handle_t h, agent_host_observer_cb_t cb, void *user_ctx)
+{
+    if (!h || !cb)
+        return ESP_ERR_INVALID_ARG;
+    esp_err_t err = ESP_ERR_NOT_FOUND;
+    xSemaphoreTake(h->observer_lock, portMAX_DELAY);
+    for (size_t i = 0; i < AGENT_HOST_MAX_OBSERVERS; ++i) {
+        if (h->observers[i].cb == cb && h->observers[i].ctx == user_ctx) {
+            memmove(&h->observers[i], &h->observers[i + 1], (AGENT_HOST_MAX_OBSERVERS - i - 1) * sizeof(observer_t));
+            h->observers[AGENT_HOST_MAX_OBSERVERS - 1] = (observer_t){0};
+            err = ESP_OK;
+            break;
+        }
+    }
+    xSemaphoreGive(h->observer_lock);
+    return err;
 }
 esp_err_t agent_host_session_create(agent_host_handle_t h, const claw_execution_context_t *ctx,
                                             claw_agent_session_persistence_t persistence, uint32_t *out_id)
@@ -902,7 +947,7 @@ esp_err_t agent_host_session_respond(agent_host_handle_t h, const claw_execution
     if (err == ESP_OK) {
         const agent_host_event_t event = {
             .kind = AGENT_HOST_RESPONDED, .session_id = id, .request_id = request_id};
-        (void)notify(h, &event);
+        (void)notify(h, &event, true);
     }
     return err;
 }
@@ -945,7 +990,7 @@ static esp_err_t control(agent_host_handle_t h, const claw_execution_context_t *
     unlock(h);
     if (err == ESP_OK && op == CONTROL_DELETE) {
         const agent_host_event_t event = {.kind = AGENT_HOST_DELETED, .session_id = id};
-        (void)notify(h, &event);
+        (void)notify(h, &event, true);
     }
     return err;
 }

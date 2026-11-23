@@ -10,7 +10,7 @@ If a behavior can live in a native service, Lua module, skill, router rule, boar
 
 ## Extend through Lua modules and skills
 
-Typed Lua APIs live under `components/lua_modules/` and are registered through `components/app_shell/app_claw/app_lua_modules.c`. Persistent connections and state belong to native service instances, injected by the application. Do not reintroduce a generic business RPC registry or per-function model tools.
+Typed Lua APIs live under `components/lua_modules/`. Each module exports a `claw_lua_module_desc_t`; the application adds descriptors with their service context to a boot-time `claw_lua_module_registry` and installs every compiled module once. Persistent connections and state belong to native service instances, injected by the application. Do not reintroduce a generic business RPC registry or per-function model tools.
 
 Skills are user-facing instructions and assets. Built-in skill sources live under component `skills/` directories and are synced into the read-only SYSTEM image at build time. Prefer skills for model know-how and workflows; prefer Lua modules over native services for callable firmware functions.
 
@@ -18,7 +18,7 @@ Standalone Lua Apps are separate from Skills. Built-in Apps live under the appli
 
 ## Keep Lua modules modular
 
-Lua drivers and modules live under `components/lua_modules/` and are registered through `components/app_shell/app_claw/app_lua_modules.c`. Hardware-specific modules should stay guarded by the existing Kconfig and board capability checks.
+Lua drivers and modules live under `components/lua_modules/`. Stateless and service-bound modules are declared in the application's composition root, `application/edge_agent/main/app_lua_modules.c`. Hardware-specific modules should stay guarded by the existing Kconfig and board capability checks.
 
 Do not add board-specific assumptions to generic Lua modules. Put board-specific setup in the board directory or in the board manager data.
 
@@ -34,24 +34,31 @@ Edit source FATFS content or board overlays, not generated staged output.
 
 Business-specific native services live in their Lua module `src/` directories.
 The application owns persistent handles; module visibility never owns service
-lifetime. `runtime/agent_host` owns device Session streams and reply correlation,
+lifetime. A replaceable service exposes one owner object beside its core
+(`claw_im_host`, `claw_scheduler_service`, `claw_time_sync_service`,
+`claw_mcp_service`): `create` takes injected callbacks and explicit paths and
+limits (start from `XXX_DEFAULT_CONFIG()`; components hold no hidden fallback
+values), `apply_settings` consumes the component's
+typed settings, `get_ref` exposes the borrowed `claw_service_ref`, and
+`stop`/`delete` quiesce borrowers and keep the owner alive on failure. `runtime/agent_host` owns device Session streams and reply correlation,
 while the Rust framework owns Agent execution. Shared components are grouped by
 responsibility under `components/`, keeping their existing component names:
 
 | Directory | Components | Boundary |
 | --- | --- | --- |
-| `foundation/` | `claw_utils`, `settings`, `claw_hw_registry` | Shared utilities, NVS storage and hardware resource ownership |
+| `foundation/` | `claw_utils`, `settings`, `claw_hw_registry`, `claw_hw_board` | Shared utilities, admission lifecycle, NVS storage, hardware resource ownership and board-manager bridge |
 | `runtime/` | `claw_lua_runtime`, `agent_host`, `app_registry` | Lua execution, device Sessions and Lua App packages |
 | `network/` | `wifi_manager`, `captive_dns`, `http_reuse`, `mcp_protocol`, `mcp_mdns` | Connectivity, transport, shared protocols and discovery |
 | `media/` | `audio_hub`, `audio_playback`, `display_service`, `esp_painter` | Audio and display resources and rendering |
-| `ui/` | `system_ui` | Launcher, screens and device interaction |
-| `app_shell/` | `app_claw` | Service assembly, lifecycle, module registration and cross-module bridges |
+| `ui/` | `system_ui`, `claw_console` | Launcher, screens, device interaction and the REPL engine |
 | `build_support/` | `skill_builder`, `lua_module_builder` | Build-time resource generation, synchronization and packaging |
 | `compat/` | `esp_video` | Temporary external dependency overrides |
 
 Keep module-specific business implementations in `lua_modules/`; do not recreate
-a generic service directory. Shared components must not depend on `app_claw`.
-The application injects their dependencies and wires callbacks between domains.
+a generic service directory or a shared application shell. Service assembly,
+lifecycle order, module registration and cross-domain bridges live in each
+application's `main/` composition root (`application/edge_agent/main/app_runtime.c`,
+`app_bridges.c`, `app_lua_modules.c`); components never depend on an application.
 
 `claw-skill` is the sole Skill registry and package service. Lua and CLI call the
 same registry through `claw_agent.h`. DATA publication/removal updates the shared

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Native Telegram backend. All outbound calls go through the borrowed IM Gateway.
 #pragma once
 #include "claw_im_gateway.h"
@@ -6,7 +11,7 @@ typedef struct {
     claw_im_gateway_handle_t gateway;
     const char *bot_token;         // Copied; empty means configured but inactive.
     const char *storage_root_dir;  // Copied DATA attachment root.
-    size_t max_inbound_file_bytes; // Zero selects 2 MiB; maximum 16 MiB.
+    size_t max_inbound_file_bytes; // Required with inbound attachments; maximum 16 MiB.
     bool enable_inbound_attachments;
 } claw_im_tg_config_t;
 esp_err_t claw_im_tg_create(const claw_im_tg_config_t *config, claw_im_tg_handle_t *out);

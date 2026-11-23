@@ -3,7 +3,6 @@ export type AppConfig = {
   ap_behavior: string;
   ap_password: string;
   ap_ssid: string;
-  enabled_lua_modules: string;
   feishu_app_id: string;
   feishu_app_secret: string;
   feishu_enabled: string;
@@ -46,25 +45,6 @@ export type AppConfig = {
   wifi_ssid: string;
 };
 export const COMPONENT_FIELDS = {
-  "llm": [
-    "llm_api_key",
-    "llm_backend_type",
-    "llm_endpoint_provider",
-    "llm_model",
-    "llm_base_url",
-    "llm_auth_type",
-    "llm_timeout_ms",
-    "llm_max_tokens",
-    "llm_default_image_max_bytes",
-    "llm_max_tokens_field",
-    "llm_reasoning_effort",
-    "llm_supports_tools",
-    "llm_supports_vision",
-    "llm_image_remote_url_only"
-  ],
-  "lua_modules": [
-    "enabled_lua_modules"
-  ],
   "http_policy": [
     "search_http_allowlist"
   ],
@@ -114,10 +94,7 @@ export const COMPONENT_FIELDS = {
     "ap_ssid",
     "ap_password",
     "ap_behavior"
-  ]
-} as const;
-export type ConfigComponent = keyof typeof COMPONENT_FIELDS;
-export const GROUP_FIELDS = {
+  ],
   "llm": [
     "llm_api_key",
     "llm_backend_type",
@@ -133,10 +110,10 @@ export const GROUP_FIELDS = {
     "llm_supports_tools",
     "llm_supports_vision",
     "llm_image_remote_url_only"
-  ],
-  "skills": [
-    "enabled_lua_modules"
-  ],
+  ]
+} as const;
+export type ConfigComponent = keyof typeof COMPONENT_FIELDS;
+export const GROUP_FIELDS = {
   "search": [
     "search_http_allowlist",
     "search_provider",
@@ -175,6 +152,22 @@ export const GROUP_FIELDS = {
     "ap_ssid",
     "ap_password",
     "ap_behavior"
+  ],
+  "llm": [
+    "llm_api_key",
+    "llm_backend_type",
+    "llm_endpoint_provider",
+    "llm_model",
+    "llm_base_url",
+    "llm_auth_type",
+    "llm_timeout_ms",
+    "llm_max_tokens",
+    "llm_default_image_max_bytes",
+    "llm_max_tokens_field",
+    "llm_reasoning_effort",
+    "llm_supports_tools",
+    "llm_supports_vision",
+    "llm_image_remote_url_only"
   ]
 } as const;
 export type ConfigGroup = keyof typeof GROUP_FIELDS;

@@ -1,4 +1,12 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "app_config.h"
+#include "claw_im_limits.h"
+#include "qq_settings.h"
+#include "telegram_settings.h"
 #include "claw_service_ref.h"
 #include "nvs.h"
 #include "claw_task.h"
@@ -14,10 +22,10 @@ static char actual_timezone[32] = "CST-8";
 static unsigned fail_apply, inconsistent;
 static atomic_bool hold_apply, in_apply;
 static void on_inconsistent(const char *id, void *ctx) { (void)id; (void)ctx; ++inconsistent; }
-static bool runtime_available(const char *id, void *ctx) { (void)ctx; return strcmp(id, "web_search") != 0; }
-static esp_err_t apply(const char *id, const void *next, const void *previous, void *ctx)
+static esp_err_t apply(const void *next, const void *previous, void *ctx)
 {
-    (void)previous; (void)ctx;
+    const char *id = ctx;
+    (void)previous;
     if (!strcmp(id, "time")) {
         atomic_store(&in_apply, true);
         while (atomic_load(&hold_apply)) vTaskDelay(1);
@@ -27,6 +35,16 @@ static esp_err_t apply(const char *id, const void *next, const void *previous, v
     } else if (!strcmp(id, "llm")) ++applied[1];
     else if (!strcmp(id, "web_search")) ++applied[2];
     return ESP_OK;
+}
+static const char *const components[] = {"wifi", "llm", "im.telegram", "im.qq", "im.feishu", "im.wechat", "web_search",
+                                         "http_policy", "scheduler", "time_sync", "mcp_server", "time"};
+// skip names a compiled component whose service is not registered.
+static void bind_all(app_config_handle_t handle, const char *skip)
+{
+    for (size_t i = 0; i < sizeof(components) / sizeof(components[0]); ++i)
+        if (!skip || strcmp(components[i], skip))
+            assert(app_config_bind(handle, components[i], apply, (void *)components[i]) == ESP_OK);
+    assert(app_config_bind(handle, "unknown", apply, NULL) == ESP_ERR_INVALID_ARG);
 }
 static cJSON *wait_result(app_config_handle_t handle, uint32_t operation)
 {
@@ -69,7 +87,8 @@ static void reject(app_config_handle_t handle, const char *text, esp_err_t expec
 static app_config_handle_t create(bool ready)
 {
     app_config_handle_t handle;
-    assert(app_config_create(&(app_config_options_t){.apply = apply, .on_inconsistent = on_inconsistent}, &handle) == ESP_OK);
+    assert(app_config_create(&(app_config_options_t){.on_inconsistent = on_inconsistent}, &handle) == ESP_OK);
+    bind_all(handle, NULL);
     assert(app_config_set_runtime_ready(handle, ready) == ESP_OK);
     return handle;
 }
@@ -155,10 +174,6 @@ int main(void)
     assert(app_config_get_json(handle, "wifi", NULL, &root) == ESP_OK); cJSON_Delete(root);
     reject(handle, "{\"time_timezone\":\"UTC6\"}", ESP_ERR_INVALID_STATE);
     atomic_store(&hold_apply, false); root = wait_result(handle, operation); cJSON_Delete(root);
-    // Restart-only selections are durably saved without calling native apply.
-    root = run_patch(handle, "{\"enabled_lua_modules\":\"storage,thread\"}", true);
-    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(status(root, "lua_modules"), "state")), "requires_restart"));
-    assert(number(status(root, "lua_modules"), "active_revision") == 0); cJSON_Delete(root);
     for (unsigned i = 0; i < 20; ++i) {
         char patch_text[96]; snprintf(patch_text, sizeof(patch_text), "{\"time_timezone\":\"UTC%u\"}", i);
         root = run_patch(handle, patch_text, true); cJSON_Delete(root);
@@ -177,17 +192,18 @@ int main(void)
     assert(settings_store_set_string(legacy, "cfg_ver", "1") == ESP_OK);
     assert(settings_store_set_string(legacy, "en_cap_groups", "cap_files") == ESP_OK);
     handle = create(false);
-    host_nvs_fail_write("cfg_lua");
-    root = run_patch(handle, "{\"runtime_format\":\"2\",\"enabled_lua_modules\":\"json\"}", false); cJSON_Delete(root);
+    host_nvs_fail_write("cfg_time");
+    root = run_patch(handle, "{\"runtime_format\":\"2\",\"time_timezone\":\"UTC8\"}", false); cJSON_Delete(root);
     assert(app_config_get_format(handle, buffer, sizeof(buffer)) == ESP_OK && !strcmp(buffer, "1"));
-    root = run_patch(handle, "{\"runtime_format\":\"2\",\"enabled_lua_modules\":\"json\"}", true); cJSON_Delete(root);
+    root = run_patch(handle, "{\"runtime_format\":\"2\",\"time_timezone\":\"UTC8\"}", true); cJSON_Delete(root);
     assert(app_config_get_format(handle, buffer, sizeof(buffer)) == ESP_OK && !strcmp(buffer, "2"));
     app_config_migration_t *exported = calloc(1, sizeof(*exported)); assert(exported);
     assert(app_config_load_migration(handle, exported) == ESP_OK && exported->enabled_cap_groups_present);
     assert(!strcmp(exported->enabled_cap_groups, "cap_files")); free(exported);
     assert(app_config_delete(handle, 1000) == ESP_OK);
     // A compiled but unregistered module saves its own settings without a false live-success report.
-    assert(app_config_create(&(app_config_options_t){.apply = apply, .runtime_available = runtime_available}, &handle) == ESP_OK);
+    assert(app_config_create(&(app_config_options_t){0}, &handle) == ESP_OK);
+    bind_all(handle, "web_search");
     assert(app_config_set_runtime_ready(handle, true) == ESP_OK);
     root = run_patch(handle, "{\"search_provider\":\"brave\"}", true);
     assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(status(root, "web_search"), "state")), "saved"));

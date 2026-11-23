@@ -28,7 +28,7 @@ For detailed explanations of these fields, see the Web configuration documentati
 
 ## Native Services and Configuration Format
 
-IM channels use independent `telegram_enabled`, `qq_enabled`, `feishu_enabled`, and `wechat_enabled` switches. Legacy `enabled_channels` CSV remains readable and convertible. Service switches apply at runtime; `enabled_lua_modules` independently controls startup registration and requires restart.
+IM channels use independent `telegram_enabled`, `qq_enabled`, `feishu_enabled`, and `wechat_enabled` switches. Legacy `enabled_channels` CSV remains readable and convertible. Service switches apply at runtime. Lua modules are selected by build-time Kconfig; every compiled module is registered at startup, and the Web UI has no module switches.
 
 `runtime_format` identifies the configuration protocol, currently `2`. Fresh installs initialize automatically; existing legacy or corrupt markers are preserved and pause application startup. Migration commits the version marker last after writing component records, retaining the old selection on failure for retry. Reading settings does not persist defaults.
 
@@ -44,10 +44,9 @@ Each component defines its fields, defaults, capacities, and validation; the app
 | `web_search`, `http_policy` | New settings on the next call; in-flight calls retain their snapshot |
 | `scheduler`, `time_sync`, `mcp_server` | Start or stop native services at runtime |
 | `time` | Update timezone and refresh schedule calculations |
-| `lua_modules` | Takes effect after restart |
 
 Wi-Fi changes may disconnect the page briefly. Station testing waits up to 20 seconds; failure restores the prior settings, and reconnecting may take additional time. Reconnect and inspect configuration if the result remains unconfirmed.
-When the corresponding search or HTTP Lua module is not registered, settings are saved as inactive; enable that module and restart to use them. Switches for components absent from the firmware are disabled.
+When the corresponding search or HTTP Lua module is not compiled into the firmware, settings are saved as inactive; enable that module in Kconfig and rebuild to use them. Switches for components absent from the firmware are disabled.
 Disabling Scheduler preserves definitions and checkpoints. Disabling MCP retains exports; re-enabling can resume a previously running server, while first use still requires script registration.
 
 ## Configuration API and results
@@ -82,14 +81,13 @@ System status reports free and minimum free internal RAM, its largest free block
 
 In addition to the runtime-editable NVS settings above, some behaviors are controlled by compile-time **Kconfig** (`menuconfig`) options. They are not editable at runtime and require rebuilding firmware after changes:
 
-- **`APP_CLAW_MEMORY_MODE`**: selects the long-term memory mode.
-  - **Structured (full structured memory, default)**: enables structured memory extraction; Rust memory tools remain available; injects summary-tag catalog instead of full `MEMORY.md`.
-  - **Lightweight**: skips structured extraction and injects `MEMORY.md` text directly into context; suitable for memory- or context-window-constrained scenarios.
-- **`APP_CLAW_ENABLE_EMOTE`**: whether to enable the LCD emote/status display component at boot. Only meaningful on boards with LCD; disabling it saves a small amount of heap memory.
+- **`APP_SYSTEM_UI_ENABLE`**: enables the LVGL System UI (Launcher, status and task panel). Only available on boards with an LCD and enabled by default there.
+- **`APP_ENABLE_CLI`**, **`APP_EVENT_ROUTER`**, **`APP_SCHEDULER`**, **`APP_TIME_SYNC`**, **`APP_MCP_SERVER`**: build the console, event router, scheduler, time synchronization and MCP server into the firmware.
+- **`APP_LUA_MODULE_*`** / **`APP_LUA_DRIVER_*`**: select the Lua modules and drivers compiled into the firmware.
+- **`CLAW_IM_*`**: select the IM backends (QQ, Feishu, Telegram, WeChat, local/Web IM).
 
-You can view and modify these options via `idf.py menuconfig` → `(Top)` → `App Claw Config`.
+You can view and modify these options via `idf.py menuconfig` → `(Top)` → `App Config` and `IM Backends`.
 
 <Aside type="caution" title="Security note">
   The configuration page and NVS contain secret tokens. Do not publicly share exported config files or full-device NVS dumps.
 </Aside>
-

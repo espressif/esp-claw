@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Exercise the production stream queue with fake HTTP/timer scheduling and ASan/UBSan."""
 from pathlib import Path
 import os
@@ -7,14 +9,14 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[4]
-CJSON = REPO / "application/edge_agent/managed_components/espressif__cjson/cJSON"
-HOST = REPO / "components/runtime/claw_lua_runtime/test_host/include"
-with tempfile.TemporaryDirectory(prefix="claw-webim-stream-") as folder:
+CJSON = REPO / 'application/edge_agent/managed_components/espressif__cjson/cJSON'
+HOST = REPO / 'components/runtime/claw_lua_runtime/test_host/include'
+with tempfile.TemporaryDirectory(prefix='claw-webim-stream-') as folder:
     directory = Path(folder)
     # Keep the production implementation intact; replace only its platform header.
-    source = (HERE.parent / "http_server_webim_stream.c").read_text()
-    (directory / "http_server_webim_stream.c").write_text(source.replace('"http_server_priv.h"', '"webim_stream_stubs.h"'))
-    (directory / "esp_timer.h").write_text('''#pragma once
+    source = (HERE.parent / 'http_server_webim_stream.c').read_text()
+    (directory / 'http_server_webim_stream.c').write_text(source.replace('"http_server_priv.h"', '"webim_stream_stubs.h"'))
+    (directory / 'esp_timer.h').write_text('''#pragma once
 #include <stdint.h>
 #include <stdbool.h>
 #include "esp_err.h"
@@ -27,13 +29,12 @@ esp_err_t esp_timer_stop(esp_timer_handle_t);
 esp_err_t esp_timer_delete(esp_timer_handle_t);
 ''')
     includes = [directory, HERE, HOST, CJSON,
-                REPO / "components/runtime/agent_host/include",
-                REPO / "components/foundation/claw_utils/include",
-                REPO / "components/app_shell/app_claw/include",
-                REPO / "agent-framework/crates/claw-cabi/include"]
-    binary = directory / "test_webim_stream"
-    subprocess.run([os.environ.get("CC", "cc"), "-std=gnu11", "-g", "-Wall", "-Wextra", "-Werror",
-                    "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-                    *["-I" + str(path) for path in includes], str(HERE / "test_webim_stream.c"),
-                    str(CJSON / "cJSON.c"), "-o", str(binary)], check=True)
+                REPO / 'components/runtime/agent_host/include',
+                REPO / 'components/foundation/claw_utils/include',
+                REPO / 'agent-framework/crates/claw-cabi/include']
+    binary = directory / 'test_webim_stream'
+    subprocess.run([os.environ.get('CC', 'cc'), '-std=gnu11', '-g', '-Wall', '-Wextra', '-Werror',
+                    '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
+                    *['-I' + str(path) for path in includes], str(HERE / 'test_webim_stream.c'),
+                    str(CJSON / 'cJSON.c'), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
