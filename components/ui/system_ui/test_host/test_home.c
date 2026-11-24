@@ -20,6 +20,10 @@ static bool framebuffer_oom;
 static bool display_exclusive;
 static bool snapshot_busy;
 static uint16_t display_buffer[480 * 40];
+static uint8_t refreshed_pixels[480][480];
+static bool track_refresh;
+static lv_point_t pointer_position;
+static lv_indev_state_t pointer_state;
 
 uint32_t esp_random(void)
 {
@@ -60,6 +64,7 @@ bool display_service_has_exclusive_session(void) { return display_exclusive; }
 esp_err_t system_ui_lock(void) { return ESP_OK; }
 void system_ui_unlock(void) {}
 void system_ui_load_screen_locked(lv_obj_t *screen) { lv_screen_load(screen); }
+void system_ui_add_click_feedback(lv_obj_t *obj) { (void)obj; }
 esp_err_t system_ui_launcher_load_locked(void)
 {
     s_ui.launcher_app_count = 1;
@@ -97,9 +102,94 @@ static void advance(uint32_t elapsed_ms)
 
 static void refresh_done(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
-    (void)area;
     (void)pixels;
+    if (track_refresh) {
+        assert(area->x1 >= 0 && area->x2 < 480 && area->y1 >= 0 && area->y2 < 480);
+        for (int32_t y = area->y1; y <= area->y2; ++y) {
+            memset(&refreshed_pixels[y][area->x1], 1, lv_area_get_width(area));
+        }
+    }
     lv_display_flush_ready(display);
+}
+
+static void read_pointer(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void)indev;
+    data->point = pointer_position;
+    data->state = pointer_state;
+}
+
+static void send_pointer(lv_indev_t *indev, int32_t x, int32_t y, lv_indev_state_t state)
+{
+    pointer_position = (lv_point_t){.x = x, .y = y};
+    pointer_state = state;
+    lv_indev_read(indev);
+    advance(20);
+}
+
+static void tap_and_check_refresh(lv_indev_t *indev, lv_obj_t *content, int32_t y)
+{
+    send_pointer(indev, 240, y, LV_INDEV_STATE_PRESSED);
+    memset(refreshed_pixels, 0, sizeof(refreshed_pixels));
+    track_refresh = true;
+    send_pointer(indev, 240, y, LV_INDEV_STATE_RELEASED);
+    advance(50);
+    track_refresh = false;
+
+    lv_area_t area;
+    lv_obj_get_coords(content, &area);
+    for (int32_t row = area.y1; row <= area.y2; ++row) {
+        for (int32_t col = area.x1; col <= area.x2; ++col) {
+            assert(refreshed_pixels[row][col]);
+        }
+    }
+}
+
+static void test_network_view(lv_display_t *display)
+{
+    lv_obj_t *image = lv_obj_get_child(s_ui.home_tile, 0);
+    lv_obj_t *caption = lv_obj_get_child(s_ui.home_tile, 1);
+    lv_obj_t *content = lv_obj_get_child(s_ui.home_tile, 2);
+    s_ui.network = (system_ui_network_snapshot_t) {
+        .sta_connected = true, .sta_ssid = "Office", .sta_ip = "192.168.1.42",
+    };
+
+    lv_indev_t *indev = lv_indev_create();
+    assert(indev);
+    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_display(indev, display);
+    lv_indev_set_read_cb(indev, read_pointer);
+    lv_indev_set_mode(indev, LV_INDEV_MODE_EVENT);
+
+    tap_and_check_refresh(indev, content, 240);
+    assert(lv_obj_has_flag(image, LV_OBJ_FLAG_HIDDEN));
+    assert(lv_obj_has_flag(caption, LV_OBJ_FLAG_HIDDEN));
+    assert(lv_obj_get_child_count(content) == 3);
+    assert(!lv_obj_has_flag(lv_obj_get_child(content, 0), LV_OBJ_FLAG_HIDDEN));
+    assert(strcmp(lv_label_get_text(lv_obj_get_child(content, 1)), "Wi-Fi: Office") == 0);
+    lv_obj_t *address = lv_obj_get_child(content, 2);
+    assert(strcmp(lv_label_get_text(address), "IP: 192.168.1.42") == 0);
+
+    lv_area_t address_area;
+    lv_obj_get_coords(address, &address_area);
+    int32_t y = (address_area.y1 + address_area.y2) / 2;
+    for (int32_t x = 416; x >= 64; x -= 32) {
+        send_pointer(indev, x, y, LV_INDEV_STATE_PRESSED);
+    }
+    send_pointer(indev, 64, y, LV_INDEV_STATE_RELEASED);
+    for (int i = 0; i < 30; ++i) {
+        advance(20);
+    }
+    assert(lv_tileview_get_tile_active(s_ui.tileview) == s_ui.launcher_first_tile);
+
+    lv_tileview_set_tile(s_ui.tileview, s_ui.home_tile, LV_ANIM_OFF);
+    advance(50);
+    assert(lv_obj_get_child_count(content) == 3);
+    tap_and_check_refresh(indev, content, y);
+    assert(!lv_obj_has_flag(image, LV_OBJ_FLAG_HIDDEN));
+    assert(!lv_obj_has_flag(caption, LV_OBJ_FLAG_HIDDEN));
+    assert(lv_obj_get_child_count(content) == 0);
+    lv_indev_delete(indev);
 }
 
 static void finish(system_ui_agent_result_t result)
@@ -326,6 +416,7 @@ int main(int argc, char **argv)
     assert(system_ui_reload_home() == ESP_OK && s_ui.home_lobster);
     advance(50);
     assert(strcmp(lv_label_get_text(lv_obj_get_child(s_ui.home_tile, 1)), "Agent idle") == 0);
+    test_network_view(display);
     system_ui_delete_home_locked();
     lv_display_delete(display);
     test_home_layout(320, 240, true);
@@ -337,6 +428,6 @@ int main(int argc, char **argv)
     test_home_layout(1024, 600, true);
     test_home_layout(135, 240, false);
     lv_deinit();
-    puts("PASS: home layouts, four composed poses, display ownership and clock fallback");
+    puts("PASS: home layouts, composed poses, QR toggle repaint, launcher swipe, display ownership and clock fallback");
     return 0;
 }

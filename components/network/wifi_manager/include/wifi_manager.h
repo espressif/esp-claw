@@ -35,10 +35,16 @@ typedef struct {
     bool ap_active;
     bool sta_configured;
     const char *sta_ip;
+    const char *sta_ssid;
     const char *ap_ip;
     const char *ap_ssid;
     const char *mode;
 } wifi_manager_status_t;
+
+typedef struct {
+    char ssid[33];
+    char password[64];
+} wifi_manager_ap_credentials_t;
 
 typedef struct {
     char ssid[33];
@@ -55,6 +61,7 @@ esp_err_t wifi_manager_validate_config(const wifi_manager_config_t *config);
 esp_err_t wifi_manager_wait_connected(uint32_t timeout_ms);
 esp_err_t wifi_manager_register_state_callback(wifi_manager_state_cb_t cb, void *user_ctx);
 void wifi_manager_get_status(wifi_manager_status_t *status);
+esp_err_t wifi_manager_get_ap_credentials(wifi_manager_ap_credentials_t *credentials);
 esp_netif_t *wifi_manager_get_ap_netif(void);
 esp_err_t wifi_manager_scan_aps(wifi_manager_scan_record_t *records,
                                 uint16_t max_records,

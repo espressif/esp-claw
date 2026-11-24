@@ -119,9 +119,11 @@ static void system_ui_handle_network_status_event(const system_ui_work_event_t *
         return;
     }
     if (s_ui.started && event->generation == s_ui.generation) {
-        s_ui.sta_connected = event->network_status.sta_connected;
-        strlcpy(s_ui.ap_ssid, event->network_status.ap_ssid, sizeof(s_ui.ap_ssid));
+        s_ui.network = event->network_status;
         system_ui_home_update_locked();
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+        system_ui_home_lobster_update_network_locked();
+#endif
     }
     system_ui_unlock();
 }
@@ -516,7 +518,22 @@ esp_err_t system_ui_set_callbacks(const system_ui_callbacks_t *callbacks, void *
 esp_err_t system_ui_update_network(const system_ui_network_state_t *state)
 {
     ESP_RETURN_ON_FALSE(state != NULL, ESP_ERR_INVALID_ARG, SYSTEM_UI_TAG, "network state missing");
-    return system_ui_set_network_status(state->sta_connected, state->ap_ssid);
+    ESP_RETURN_ON_FALSE(s_ui.started, ESP_ERR_INVALID_STATE, SYSTEM_UI_TAG, "runtime not started");
+
+    /* Let the UI event task take the LVGL lock and copy borrowed strings before queuing. */
+    system_ui_work_event_t event = {
+        .type = SYSTEM_UI_WORK_EVENT_NETWORK_STATUS,
+        .generation = s_ui.generation,
+    };
+    system_ui_network_snapshot_t *network = &event.network_status;
+    network->sta_connected = state->sta_connected;
+    network->ap_credentials_available = state->ap_password != NULL;
+    strlcpy(network->sta_ssid, state->sta_ssid ? state->sta_ssid : "", sizeof(network->sta_ssid));
+    strlcpy(network->sta_ip, state->sta_ip ? state->sta_ip : "", sizeof(network->sta_ip));
+    strlcpy(network->ap_ssid, state->ap_ssid ? state->ap_ssid : "", sizeof(network->ap_ssid));
+    strlcpy(network->ap_ip, state->ap_ip ? state->ap_ip : "", sizeof(network->ap_ip));
+    strlcpy(network->ap_password, state->ap_password ? state->ap_password : "", sizeof(network->ap_password));
+    return system_ui_post_work_event(&event, pdMS_TO_TICKS(100));
 }
 
 esp_err_t system_ui_set_activity(bool active)

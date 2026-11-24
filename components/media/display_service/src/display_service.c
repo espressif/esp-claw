@@ -40,6 +40,22 @@ static const char *TAG = "display_service";
 #define DISPLAY_SERVICE_RAW_STAGING_BYTES (32 * 1024)
 #define DISPLAY_SERVICE_RAW_STAGING_MIN_BYTES (4 * 1024)
 
+#if CONFIG_ESP_BOARD_ESP_MOSAICO
+#define DISPLAY_SERVICE_CO5300_COLUMN_MASK 3
+#define DISPLAY_SERVICE_CO5300_ROW_MASK 1
+
+static void display_service_round_co5300_area(lv_area_t *area, void *user_data)
+{
+    (void)user_data;
+    /* LVGL uses inclusive ends. Expand before rendering so the DMA data matches
+     * the aligned CO5300 address window, including the bottom row of each strip. */
+    area->x1 &= ~DISPLAY_SERVICE_CO5300_COLUMN_MASK;
+    area->x2 |= DISPLAY_SERVICE_CO5300_COLUMN_MASK;
+    area->y1 &= ~DISPLAY_SERVICE_CO5300_ROW_MASK;
+    area->y2 |= DISPLAY_SERVICE_CO5300_ROW_MASK;
+}
+#endif
+
 typedef void (*display_service_scene_cleanup_cb_t)(void *owner_ctx, void *user_ctx);
 
 typedef enum {
@@ -701,6 +717,10 @@ esp_err_t display_service_start(const display_service_config_t *config)
 
     s_display.display = display_service_register_adapter_display(lcd_cfg, lcd_handles, buffer_lines);
     ESP_GOTO_ON_FALSE(s_display.display != NULL, ESP_FAIL, fail, TAG, "register LVGL adapter display failed");
+#if CONFIG_ESP_BOARD_ESP_MOSAICO
+    ESP_GOTO_ON_ERROR(esp_lv_adapter_set_area_rounder_cb(s_display.display, display_service_round_co5300_area, NULL),
+                      fail, TAG, "register CO5300 area rounder failed");
+#endif
     s_display.idle_screen = lv_display_get_screen_active(s_display.display);
 
     if (s_display.touch) {

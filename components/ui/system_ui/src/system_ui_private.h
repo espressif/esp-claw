@@ -145,6 +145,20 @@ typedef enum {
     SYSTEM_UI_TOUCH_GESTURE_SHOW_JOBS,
 } system_ui_touch_gesture_t;
 
+#define SYSTEM_UI_WIFI_SSID_CAPACITY 33
+#define SYSTEM_UI_WIFI_PASSWORD_CAPACITY 64
+#define SYSTEM_UI_IPV4_CAPACITY 16
+
+typedef struct {
+    bool sta_connected;
+    bool ap_credentials_available;
+    char sta_ssid[SYSTEM_UI_WIFI_SSID_CAPACITY];
+    char sta_ip[SYSTEM_UI_IPV4_CAPACITY];
+    char ap_ssid[SYSTEM_UI_WIFI_SSID_CAPACITY];
+    char ap_ip[SYSTEM_UI_IPV4_CAPACITY];
+    char ap_password[SYSTEM_UI_WIFI_PASSWORD_CAPACITY];
+} system_ui_network_snapshot_t;
+
 typedef struct {
     system_ui_work_event_type_t type;
     uint32_t generation;
@@ -158,10 +172,7 @@ typedef struct {
             system_ui_jobs_stop_all_cb_t stop_all_cb;
             void *stop_all_user_ctx;
         } jobs_action;
-        struct {
-            bool sta_connected;
-            char ap_ssid[64];
-        } network_status;
+        system_ui_network_snapshot_t network_status;
     };
     char launcher_id[SYSTEM_UI_LAUNCHER_ID_LEN];
     char launcher_title[SYSTEM_UI_LAUNCHER_TITLE_LEN];
@@ -244,8 +255,7 @@ typedef struct {
     bool home_reload_pending;
     system_ui_touch_gesture_t touch_gesture;
     bool jobs_visible;
-    bool sta_connected;
-    char ap_ssid[64];
+    system_ui_network_snapshot_t network;
     char font_path[SYSTEM_UI_PATH_MAX];
 } system_ui_state_t;
 
@@ -275,6 +285,7 @@ void system_ui_load_screen_locked(lv_obj_t *screen);
 esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad);
 void system_ui_home_lobster_hide_locked(void);
 void system_ui_home_lobster_delete_locked(void);
+void system_ui_home_lobster_update_network_locked(void);
 #endif
 
 esp_err_t system_ui_launcher_load_locked(void);
@@ -307,7 +318,6 @@ void system_ui_unlock(void);
 esp_err_t system_ui_callback_lock(void);
 void system_ui_callback_unlock(void);
 
-esp_err_t system_ui_set_network_status(bool sta_connected, const char *ap_ssid);
 esp_err_t system_ui_overlay_set_visible(bool visible);
 esp_err_t system_ui_launcher_set_select_callback(system_ui_launcher_select_cb_t cb, void *user_ctx);
 esp_err_t system_ui_jobs_set_provider(system_ui_jobs_provider_cb_t cb, void *user_ctx);

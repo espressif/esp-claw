@@ -87,12 +87,12 @@ static void system_ui_home_clock_timer_cb(lv_timer_t *timer)
 void system_ui_home_update_locked(void)
 {
     char status[96];
-    if (s_ui.sta_connected && s_ui.ap_ssid[0]) {
-        snprintf(status, sizeof(status), "WIFI ON  |  AP %s", s_ui.ap_ssid);
-    } else if (s_ui.sta_connected) {
+    if (s_ui.network.sta_connected && s_ui.network.ap_ssid[0]) {
+        snprintf(status, sizeof(status), "WIFI ON  |  AP %s", s_ui.network.ap_ssid);
+    } else if (s_ui.network.sta_connected) {
         snprintf(status, sizeof(status), "WIFI ON");
-    } else if (s_ui.ap_ssid[0]) {
-        snprintf(status, sizeof(status), "WIFI OFF  |  AP %s", s_ui.ap_ssid);
+    } else if (s_ui.network.ap_ssid[0]) {
+        snprintf(status, sizeof(status), "WIFI OFF  |  AP %s", s_ui.network.ap_ssid);
     } else {
         snprintf(status, sizeof(status), "WIFI OFF");
     }
@@ -303,18 +303,4 @@ void system_ui_delete_home_locked(void)
     s_ui.status_label = NULL;
     s_ui.time_label = NULL;
     s_ui.date_label = NULL;
-}
-
-esp_err_t system_ui_set_network_status(bool sta_connected, const char *ap_ssid)
-{
-    system_ui_work_event_t event = {
-        .type = SYSTEM_UI_WORK_EVENT_NETWORK_STATUS,
-    };
-
-    /* Network callbacks run from the system event task, so keep this path non-blocking and let the UI event task take the LVGL lock. */
-    ESP_RETURN_ON_FALSE(s_ui.started, ESP_ERR_INVALID_STATE, SYSTEM_UI_TAG, "runtime not started");
-    event.generation = s_ui.generation;
-    event.network_status.sta_connected = sta_connected;
-    strlcpy(event.network_status.ap_ssid, ap_ssid ? ap_ssid : "", sizeof(event.network_status.ap_ssid));
-    return system_ui_post_work_event(&event, pdMS_TO_TICKS(100));
 }

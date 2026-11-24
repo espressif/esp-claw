@@ -80,7 +80,7 @@ esp_err_t http_server_captive_404_handler(httpd_req_t *req, httpd_err_code_t err
     httpd_resp_set_status(req, "302 Found");
     httpd_resp_set_hdr(req, "Location", location);
     httpd_resp_set_hdr(req, "Connection", "close");
-    return httpd_resp_send(req, NULL, 0);
+    return httpd_resp_sendstr(req, "Open the device settings page");
 }
 
 esp_err_t http_server_init(const http_server_config_t *config)

@@ -64,6 +64,7 @@ static char s_ip_addr[16] = "0.0.0.0";
 static char s_ap_ip[16] = "192.168.4.1";
 static EXT_RAM_BSS_ATTR char s_ap_ssid[33];
 static EXT_RAM_BSS_ATTR char s_sta_ssid[33];
+static EXT_RAM_BSS_ATTR char s_connected_sta_ssid[33];
 static EXT_RAM_BSS_ATTR char s_sta_password[65];
 static EXT_RAM_BSS_ATTR char s_ap_ssid_override[33];
 static EXT_RAM_BSS_ATTR char s_ap_password[65];
@@ -206,6 +207,7 @@ static void refresh_ap_ip_str(void)
 static void reset_sta_runtime_state(void)
 {
     strlcpy(s_ip_addr, "0.0.0.0", sizeof(s_ip_addr));
+    s_connected_sta_ssid[0] = '\0';
     s_connected = false;
     xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
 }
@@ -319,10 +321,20 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
             }
             return;
 
+        case WIFI_EVENT_STA_CONNECTED: {
+            const wifi_event_sta_connected_t *connection = event_data;
+            size_t length = connection->ssid_len;
+            if (length >= sizeof(s_connected_sta_ssid)) length = sizeof(s_connected_sta_ssid) - 1;
+            memcpy(s_connected_sta_ssid, connection->ssid, length);
+            s_connected_sta_ssid[length] = '\0';
+            return;
+        }
+
         case WIFI_EVENT_STA_DISCONNECTED: {
             const wifi_event_sta_disconnected_t *disc = event_data;
             uint16_t reason = disc ? disc->reason : 0;
             strlcpy(s_ip_addr, "0.0.0.0", sizeof(s_ip_addr));
+            s_connected_sta_ssid[0] = '\0';
             if (s_connected) {
                 s_connected = false;
                 notify_state_changed(false);
@@ -355,7 +367,12 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         }
     }
 
-    if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+    if (event_base == IP_EVENT && event_id == IP_EVENT_STA_LOST_IP && s_connected) {
+        s_connected = false;
+        strlcpy(s_ip_addr, "0.0.0.0", sizeof(s_ip_addr));
+        xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
+        notify_state_changed(false);
+    } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *event = event_data;
         snprintf(s_ip_addr, sizeof(s_ip_addr), IPSTR, IP2STR(&event->ip_info.ip));
         s_connected = true;
@@ -415,6 +432,7 @@ esp_err_t wifi_manager_init(void)
     ESP_ERROR_CHECK(esp_wifi_init(&cfg));
     ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL, NULL));
     ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event_handler, NULL, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_LOST_IP, &wifi_event_handler, NULL, NULL));
 
     const esp_timer_create_args_t timer_args = { .callback = reconnect_timer_cb, .name = "wifi_reconnect" };
     ESP_ERROR_CHECK(esp_timer_create(&timer_args, &s_reconnect_timer));
@@ -489,9 +507,31 @@ void wifi_manager_get_status(wifi_manager_status_t *status)
     status->ap_active = s_ap_active;
     status->sta_configured = s_sta_configured;
     status->sta_ip = s_ip_addr;
+    status->sta_ssid = s_connected_sta_ssid[0] ? s_connected_sta_ssid : s_sta_ssid;
     status->ap_ip = s_ap_ip;
     status->ap_ssid = s_ap_ssid;
     status->mode = wifi_manager_mode_string(s_mode);
+}
+
+esp_err_t wifi_manager_get_ap_credentials(wifi_manager_ap_credentials_t *credentials)
+{
+    if (!credentials) return ESP_ERR_INVALID_ARG;
+    if (!s_ap_active) return ESP_ERR_INVALID_STATE;
+
+    wifi_config_t *config = calloc(1, sizeof(*config));
+    if (!config) return ESP_ERR_NO_MEM;
+    esp_err_t err = esp_wifi_get_config(WIFI_IF_AP, config);
+    if (err == ESP_OK) {
+        memcpy(credentials->ssid, config->ap.ssid, sizeof(config->ap.ssid));
+        credentials->ssid[sizeof(credentials->ssid) - 1] = '\0';
+        credentials->password[0] = '\0';
+        if (config->ap.authmode != WIFI_AUTH_OPEN) {
+            memcpy(credentials->password, config->ap.password, sizeof(credentials->password) - 1);
+            credentials->password[sizeof(credentials->password) - 1] = '\0';
+        }
+    }
+    free(config);
+    return err;
 }
 
 esp_netif_t *wifi_manager_get_ap_netif(void)

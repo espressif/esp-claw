@@ -18,7 +18,7 @@ def main():
     config = BUILD / "lv_conf.h"
     config.write_text(
         "#pragma once\n#define LV_CONF_H\n#define LV_COLOR_DEPTH 16\n"
-        "#define LV_USE_OS LV_OS_NONE\n#define LV_USE_SNAPSHOT 1\n"
+        "#define LV_USE_OS LV_OS_NONE\n#define LV_USE_SNAPSHOT 1\n#define LV_USE_QRCODE 1\n"
         "#define LV_USE_LOG 0\n#define LV_MEM_SIZE (4 * 1024 * 1024)\n"
         "#define LV_FONT_MONTSERRAT_24 1\n#define LV_FONT_DEFAULT &lv_font_montserrat_24\n"
     )
