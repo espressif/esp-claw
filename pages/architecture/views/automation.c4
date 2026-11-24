@@ -8,12 +8,14 @@ views {
     order 3
 
     include esp.lua_modules.router.api with { title '管理 API'; description '规则版本与状态'; technology ''; navigateTo router_rule_update }
+    include esp.http with { title 'Web 自动化页'; description '规则与定时任务编辑'; technology '' }
     include esp.lua_modules.router.service with { title 'EventRouter'; description '匹配与推进动作'; technology ''; navigateTo router_concurrency }
     include esp.runtime.agent_host with { title 'Agent 会话'; description ''; technology ''; navigateTo agent_admission }
     include esp.lua_modules.im.gateway with { title 'IM 收发'; description ''; technology ''; navigateTo im_egress }
     include esp.runtime.claw_lua_runtime with { title 'Lua Job'; description ''; technology ''; navigateTo lua_execution }
     exclude * -> *
     include esp.lua_modules.router.api -> esp.lua_modules.router.service with { title '规则与控制'; navigateTo router_rule_update }
+    include esp.http -> esp.lua_modules.router.service with { title '规则 CAS 替换'; navigateTo router_rule_update }
     include esp.lua_modules.router.service -> esp.runtime.agent_host with { title 'agent_input'; navigateTo agent_admission }
     include esp.lua_modules.router.service -> esp.lua_modules.im.gateway with { title 'im_send'; navigateTo im_egress }
     include esp.lua_modules.router.service -> esp.runtime.claw_lua_runtime with { title 'run_script'; navigateTo lua_execution }

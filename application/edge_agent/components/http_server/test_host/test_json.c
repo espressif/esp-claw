@@ -57,6 +57,14 @@ int main(void)
     const char *valid = "{\"text\":\"你好\",\"ok\":true}";
     req = (httpd_req_t){.input = valid, .content_len = (int)strlen(valid)};
     assert(http_server_parse_json_body(&req, &parsed) == ESP_OK);
-    cJSON_Delete(parsed); free(text);
+    cJSON_Delete(parsed);
+    char *body = NULL;
+    req = (httpd_req_t){.input = text, .content_len = 32768};
+    assert(http_server_read_body(&req, 32767, &body) == ESP_ERR_INVALID_SIZE && !body);
+    req = (httpd_req_t){.input = "", .content_len = 0};
+    assert(http_server_read_body(&req, 32768, &body) == ESP_ERR_INVALID_ARG && !body);
+    req = (httpd_req_t){.input = text, .content_len = 32768};
+    assert(http_server_read_body(&req, 32768, &body) == ESP_OK && strlen(body) == 32768 && !strcmp(body, text));
+    free(body); free(text);
     puts("PASS: bounded streaming JSON, escaping, large strings, failed sends and strict input limits");
 }

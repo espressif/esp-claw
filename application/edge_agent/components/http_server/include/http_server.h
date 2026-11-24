@@ -33,6 +33,8 @@ typedef struct claw_im_gateway_t *claw_im_gateway_handle_t;
 typedef struct claw_im_local_t *claw_im_local_handle_t;
 typedef struct claw_im_catalog_t *claw_im_catalog_handle_t;
 typedef struct claw_im_wechat_qr_t *claw_im_wechat_qr_handle_t;
+typedef struct claw_event_router_t *claw_event_router_handle_t;
+typedef struct claw_service_ref_t *claw_service_ref_handle_t;
 
 // Borrowed application services; valid only while a runtime lease is held.
 typedef struct {
@@ -41,6 +43,8 @@ typedef struct {
     claw_im_local_handle_t local;
     claw_im_catalog_handle_t catalog;
     claw_im_wechat_qr_handle_t wechat_qr; // NULL when WeChat login is not compiled in
+    claw_event_router_handle_t router;    // NULL when the event router is not compiled in
+    claw_service_ref_handle_t scheduler;  // Scheduler reference; NULL when not compiled in
 } http_server_runtime_t;
 
 typedef struct {

@@ -55,8 +55,8 @@ model {
       }
     }
     http = component 'HTTP config / Web IM' {
-      description 'HTTP 会话 API 直达 IM Catalog；订阅当前会话的临时 Agent 事件，经 16 槽有界队列每 50 ms 合并推送，过程不写盘；保留 sessions.changed 与历史同步。'
-      metadata { source 'application/edge_agent/components/http_server/http_server_webim_sessions.c; application/edge_agent/components/http_server/http_server_webim_api.c; application/edge_agent/components/http_server/http_server_webim_stream.c' }
+      description 'HTTP 会话 API 直达 IM Catalog；订阅当前会话的临时 Agent 事件，经 16 槽有界队列每 50 ms 合并推送，过程不写盘；保留 sessions.changed 与历史同步。自动化 API 借用 Router 句柄与 Scheduler service ref 编辑规则和定时任务。'
+      metadata { source 'application/edge_agent/components/http_server/http_server_webim_sessions.c; application/edge_agent/components/http_server/http_server_webim_api.c; application/edge_agent/components/http_server/http_server_webim_stream.c; application/edge_agent/components/http_server/http_server_automation_api.c' }
     }
     config = component 'app_config' {
       description '按组件修订号、按需管理任务、应用与回滚；组件拥有 schema'
@@ -172,6 +172,8 @@ model {
   esp.lua_modules.im.api -[calls]-> esp.lua_modules.im.sessions '聊天 Session 操作'
   esp.lua_modules.router.api -[calls]-> esp.lua_modules.router.service '规则 snapshot / replace、状态与直接取消'
   esp.lua_modules.scheduler.api -[calls]-> esp.lua_modules.scheduler.service '调度定义与状态'
+  esp.http -[calls]-> esp.lua_modules.router.service '自动化页：读取规则；按 revision 整表 CAS 替换'
+  esp.http -[calls]-> esp.lua_modules.scheduler.service '自动化页：借用 service ref 列表、增删改、启停与立即触发'
   esp.lua_modules.system.api -[calls]-> esp.lua_modules.system.time_sync '时间同步 API'
   esp.lua_modules.mcp_server.api -[calls]-> esp.lua_modules.mcp_server.service '导出与服务状态'
   esp.lua_modules.mcp_server.service -[calls]-> esp.runtime.claw_lua_runtime '异步 job、日志、取消与只读语法/显示预检'

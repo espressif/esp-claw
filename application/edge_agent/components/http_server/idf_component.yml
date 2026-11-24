@@ -9,3 +9,11 @@ dependencies:
     rules:
     - if: $CONFIG{APP_LUA_MODULE_HTTP_SERVER} == True
     path: ../../../../components/lua_modules/lua_module_http_server
+  lua_module_router:
+    rules:
+    - if: $CONFIG{APP_EVENT_ROUTER} == True
+    path: ../../../../components/lua_modules/lua_module_router
+  lua_module_scheduler:
+    rules:
+    - if: $CONFIG{APP_SCHEDULER} == True
+    path: ../../../../components/lua_modules/lua_module_scheduler

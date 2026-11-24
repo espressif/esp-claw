@@ -83,6 +83,8 @@ esp_err_t http_server_send_embedded_file(httpd_req_t *req,
 void http_server_json_add_string(cJSON *root, const char *key, const char *value);
 esp_err_t http_server_send_json_response(httpd_req_t *req, cJSON *root);
 esp_err_t http_server_parse_json_body(httpd_req_t *req, cJSON **out_root);
+// Reads a non-empty body of at most max_bytes as a NUL-terminated heap string owned by the caller.
+esp_err_t http_server_read_body(httpd_req_t *req, size_t max_bytes, char **out_body);
 void http_server_json_read_string(cJSON *root, const char *key, char *buffer, size_t buffer_size);
 esp_err_t http_server_resolve_storage_path(const char *relative_path, char *full_path, size_t full_path_size);
 bool http_server_build_child_relative_path(const char *base_path,
@@ -96,6 +98,9 @@ esp_err_t http_server_register_status_routes(httpd_handle_t server);
 esp_err_t http_server_register_files_routes(httpd_handle_t server);
 #if CONFIG_APP_LUA_MODULE_HTTP_SERVER
 esp_err_t http_server_register_lua_app_routes(httpd_handle_t server);
+#endif
+#if CONFIG_APP_EVENT_ROUTER
+esp_err_t http_server_register_automation_routes(httpd_handle_t server);
 #endif
 esp_err_t http_server_register_wechat_routes(httpd_handle_t server);
 esp_err_t http_server_register_webim_routes(httpd_handle_t server);

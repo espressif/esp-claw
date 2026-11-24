@@ -407,6 +407,8 @@ static esp_err_t start_inner(app_runtime_handle_t rt, const app_startup_settings
 #if CONFIG_CLAW_IM_WECHAT
         .wechat_qr = claw_im_host_get_wechat_qr(rt->core.im),
 #endif
+        .router = rt->core.router,
+        .scheduler = rt->core.scheduler ? claw_scheduler_service_get_ref(rt->core.scheduler) : NULL,
     };
     return ESP_OK;
 }

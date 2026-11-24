@@ -39,6 +39,15 @@ if(CONFIG_APP_LUA_MODULE_HTTP_SERVER)
     list(APPEND http_server_requires lua_module_http_server)
 endif()
 
+if(CONFIG_APP_EVENT_ROUTER)
+    list(APPEND http_server_srcs "http_server_automation_api.c")
+    list(APPEND http_server_requires lua_module_router)
+endif()
+
+if(CONFIG_APP_SCHEDULER)
+    list(APPEND http_server_requires lua_module_scheduler)
+endif()
+
 idf_component_register(
     SRCS
         ${http_server_srcs}

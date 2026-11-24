@@ -123,28 +123,54 @@ esp_err_t http_server_send_json_response(httpd_req_t *req, cJSON *root)
     return err;
 }
 
-esp_err_t http_server_parse_json_body(httpd_req_t *req, cJSON **out_root)
+#define HTTP_JSON_BODY_MAX_BYTES 8192
+
+esp_err_t http_server_read_body(httpd_req_t *req, size_t max_bytes, char **out_body)
 {
-    if (!out_root || req->content_len <= 0 || req->content_len > 8192) {
+    if (!req || !out_body) {
         return ESP_ERR_INVALID_ARG;
     }
+    *out_body = NULL;
+    if (req->content_len <= 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if ((size_t)req->content_len > max_bytes) {
+        return ESP_ERR_INVALID_SIZE;
+    }
 
-    char *body = calloc(1, req->content_len + 1);
+    size_t length = (size_t)req->content_len;
+    char *body = malloc(length + 1);
     if (!body) {
         return ESP_ERR_NO_MEM;
     }
 
-    int received = 0;
-    while (received < req->content_len) {
-        int ret = httpd_req_recv(req, body + received, req->content_len - received);
+    size_t received = 0;
+    while (received < length) {
+        int ret = httpd_req_recv(req, body + received, length - received);
         if (ret <= 0) {
             free(body);
             return (ret == HTTPD_SOCK_ERR_TIMEOUT) ? ESP_ERR_TIMEOUT : ESP_FAIL;
         }
-        received += ret;
+        received += (size_t)ret;
+    }
+    body[length] = '\0';
+    *out_body = body;
+    return ESP_OK;
+}
+
+esp_err_t http_server_parse_json_body(httpd_req_t *req, cJSON **out_root)
+{
+    if (!out_root || req->content_len <= 0 || req->content_len > HTTP_JSON_BODY_MAX_BYTES) {
+        return ESP_ERR_INVALID_ARG;
     }
 
-    cJSON *root = claw_json_parse_bounded(body, req->content_len, 8192);
+    char *body = NULL;
+    esp_err_t err = http_server_read_body(req, HTTP_JSON_BODY_MAX_BYTES, &body);
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    cJSON *root = claw_json_parse_bounded(body, req->content_len, HTTP_JSON_BODY_MAX_BYTES);
     free(body);
     if (!root) {
         return ESP_ERR_INVALID_RESPONSE;

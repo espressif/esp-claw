@@ -23,9 +23,14 @@ static esp_err_t status_handler(httpd_req_t *req)
     }
 
     http_server_json_add_string(root, "boot_id", ctx->boot_id);
-    bool runtime_ready = http_server_runtime_acquire() != NULL;
-    if (runtime_ready) http_server_runtime_release();
-    cJSON_AddBoolToObject(root, "runtime_ready", runtime_ready);
+    const http_server_runtime_t *runtime = http_server_runtime_acquire();
+    cJSON_AddBoolToObject(root, "runtime_ready", runtime != NULL);
+    cJSON *automation = cJSON_AddObjectToObject(root, "automation");
+    if (automation) {
+        cJSON_AddBoolToObject(automation, "router", runtime && runtime->router);
+        cJSON_AddBoolToObject(automation, "scheduler", runtime && runtime->scheduler);
+    }
+    if (runtime) http_server_runtime_release();
     cJSON_AddBoolToObject(root, "wifi_connected", status.wifi_connected);
     http_server_json_add_string(root, "ip", status.ip);
     http_server_json_add_string(root, "storage_base_path", ctx->storage_base_path);
