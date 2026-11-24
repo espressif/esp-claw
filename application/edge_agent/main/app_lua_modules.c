@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "app_lua_modules.h"
+#include "app_board_lua_modules.h"
 
 #include <errno.h>
 #include <stdint.h>
@@ -427,6 +428,11 @@ static esp_err_t add_modules(claw_lua_module_registry_handle_t registry, const a
     for (size_t i = 0; i < sizeof(s_modules) / sizeof(s_modules[0]); i++)
         ESP_RETURN_ON_ERROR(claw_lua_module_registry_add(registry, s_modules[i], NULL), TAG, "Add Lua module %s",
                             s_modules[i]->id);
+    size_t board_module_count = 0;
+    const claw_lua_module_desc_t *const *board_modules = app_board_lua_modules_get(&board_module_count);
+    for (size_t i = 0; i < board_module_count; ++i)
+        ESP_RETURN_ON_ERROR(claw_lua_module_registry_add(registry, board_modules[i], NULL), TAG,
+                            "Add board Lua module %s", board_modules[i]->id);
     const struct {
         const claw_lua_module_desc_t *desc;
         void *ctx;

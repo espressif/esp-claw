@@ -21,6 +21,10 @@ model {
       description '所选板设备、外设和可选构建钩子；Mosaico 独占 Iris/产品 bootloader，固定前 2MiB 维护区；其他板不加载这些依赖'
       metadata { source 'application/edge_agent/boards/; components/build_support/skill_builder/cmake/board_skill.cmake; application/edge_agent/tools/cmake/flash_partition_defaults.cmake; application/edge_agent/tools/cmake/selected_board.cmake; application/edge_agent/boards/espressif/esp_mosaico/partitions.csv; application/edge_agent/boards/espressif/esp_mosaico/project.cmake; application/edge_agent/boards/espressif/esp_mosaico/project_after.cmake' }
     }
+    board_lua_components = directory 'Board Lua components' {
+      description '从 Board Manager 所选板路径的 components/ 自动发现 lua_module_* 与 lua_driver_*；板路径可来自仓库、managed component 或自定义搜索路径'
+      metadata { source 'application/edge_agent/tools/cmake/selected_board.cmake; application/edge_agent/tools/cmake/board_lua_modules.cmake; application/edge_agent/main/app_board_lua_modules.h' }
+    }
     component_skills = directory 'Component skills/' {
       description '当前构建组件的 Skill 文档与资源'
       metadata { source 'components/build_support/skill_builder/COMPONENT_SKILL_BUILD.md' }
@@ -71,6 +75,8 @@ model {
   build.idf -[builds]-> build.firmware '编译与链接'
   build.idf -[builds]-> build_support.skill_builder '运行 Skill 同步目标'
   build.idf -[builds]-> build_support.lua_module_builder '运行 Lua 资源生成目标'
+  build.board_lua_components -[builds]-> build.idf '发现组件并生成注册表'
+  build.board_lua_components -[builds]-> build_support.lua_module_builder '收集板级模块资源与文档'
   build.system_sources -[builds]-> build.system_stage '1. 复制应用 SYSTEM'
   build.board_overlay -[builds]-> build.system_stage '2. 叠加所选板 SYSTEM 内容'
   build.board_metadata -[builds]-> build_support.skill_builder '生成板级 Skill'

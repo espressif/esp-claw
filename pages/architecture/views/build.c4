@@ -26,6 +26,7 @@ views {
 
     build.system_sources -> build.system_stage '1. 复制'
     build.board_overlay -> build.system_stage '2. 叠加'
+    build.board_lua_components -> build_support.lua_module_builder '收集板级模块资源'
     build.lua_sources -> build_support.lua_module_builder '生成库 / 文档'
     build.component_skills -> build_support.skill_builder '收集 Skills'
     build_support.lua_module_builder -> build_support.skill_builder '生成文档 Skill'
@@ -35,6 +36,7 @@ views {
 
     include build.system_sources with { title '应用 SYSTEM'; description ''; technology ''; navigateTo storage }
     include build.board_overlay with { title '板级覆盖'; description ''; technology '' }
+    include build.board_lua_components with { title '板级 Lua 组件'; description ''; technology '' }
     include build.lua_sources with { title 'Lua 资源'; description ''; technology '' }
     include build.component_skills with { title '组件 Skills'; description ''; technology '' }
     include build_support.lua_module_builder with { title 'Lua builder'; description ''; technology '' }

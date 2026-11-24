@@ -2,6 +2,10 @@
 
 This document defines the source layout and authoring rules for components under `components/lua_modules/`.
 
+The board selected by Board Manager may also provide private modules in its `components/` directory. Directories named
+`lua_module_*` or `lua_driver_*` there are automatically added to the Edge Agent build, regardless of whether the board
+comes from the repository, a managed component, or a custom board search path.
+
 Two naming conventions exist:
 
 - `lua_driver_xx` — low-level hardware peripheral drivers (ADC, GPIO, I2C, LEDC, MCPWM, RMT, Touch, UART).
@@ -135,6 +139,23 @@ Rules:
 
 - Pure Lua modules may use an empty `idf_component_register()`.
 - C-backed modules must list their source files and include directories.
+
+## Board-Local Modules
+
+Board-local modules live under `<selected-board-path>/components/` and follow the same layout and resource sync rules as
+shared modules. Their component names must not conflict with a shared component under `components/lua_modules/`.
+
+A pure Lua board component needs no additional declaration. A stateless C-backed module that should be installed into
+the Lua runtime provides `claw_lua_module.cmake` beside its `CMakeLists.txt`:
+
+```cmake
+set(CLAW_LUA_MODULE_DESCRIPTOR lua_module_example_desc)
+set(CLAW_LUA_MODULE_KIND STATELESS)
+```
+
+The descriptor must have external linkage and the component must link everything required by its install callback.
+Modules that borrow application services or settings are not eligible for automatic registration; add those explicitly
+in the application composition root with the required context.
 
 ## Sync Output Rules
 
