@@ -1,0 +1,2 @@
+set(CLAW_LUA_MODULE_DESCRIPTOR lua_module_mosaico_modules_desc)
+set(CLAW_LUA_MODULE_KIND STATELESS)
