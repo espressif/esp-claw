@@ -1,5 +1,9 @@
 # router — event rules
 
+## Delivering an App command
+
+A native device event can match an action such as `{"type":"app_command","input":{"app_id":"player","command":"pause","payload":{},"reply":true}}`. The target manifest must authorize both the rule ID and the native ingress principal. The action completes on queue admission. `router.result(event_id)` includes the requested `command_ids` and the first `command_id`. Use `app.command_result(command_id)` with the originating authority to obtain a business reply. Rules can collect up to four such IDs per event. An offline App is never started by this action.
+
 `require("router")` manages persistent event rules and queued events. The host
 owns the router and its worker; Lua cannot stop or destroy the service.
 

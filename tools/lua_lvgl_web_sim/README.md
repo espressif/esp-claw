@@ -47,6 +47,12 @@ are unavailable. Remote streams retain the local proxy at port 8092; use the run
 
 ## Validation
 
+The cooperative Lua scheduler models job inboxes, progress, terminal watches,
+soft cancellation, byte rings and LVGL readiness. Run
+`lua tools/lua_lvgl_web_sim/tests/ipc_contract.lua` from the repository root
+with Lua 5.4. Mount the same test as `/ipc_contract.lua` to exercise the
+compiled browser runtime. Use device benchmarks for allocation counts and latency.
+
 Upload `tests/display_contract.lua` and check `DISPLAY_CONTRACT_OK`.
 Duplicate screen-open errors are expected. Upload `tests/display_font_contract.lua`
 and check `DISPLAY_FONT_CONTRACT_OK`; truncated-font errors are expected.

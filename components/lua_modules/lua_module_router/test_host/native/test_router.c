@@ -393,6 +393,46 @@ static void test_native_retry(claw_lua_runtime_handle_t runtime, const char *pat
         free(probe);
     }
 }
+static esp_err_t command_admission(void *ctx, const claw_execution_context_t *ingress, const char *rule_id,
+                                   const char *app, const char *name, const char *json, claw_router_command_id_t id)
+{
+    deadline_probe_t *probe = ctx;
+    assert(ingress->source == CLAW_EXECUTION_ROUTER && !strcmp(ingress->principal, "button"));
+    assert(!strcmp(rule_id, "press") && !strcmp(app, "player") && !strcmp(name, "pause"));
+    assert(!strcmp(json, "{\"from\":\"button\"}") && id);
+    strcpy(id, "0000000000000001");
+    atomic_fetch_add(&probe->started, 1);
+    return ESP_OK;
+}
+
+static void test_app_command(claw_lua_runtime_handle_t runtime, const char *path)
+{
+    file(path, "[{\"id\":\"press\",\"actions\":[{\"type\":\"app_command\",\"input\":{\"app_id\":\"player\","
+               "\"command\":\"pause\",\"payload\":{\"from\":\"button\"},\"reply\":true}}]}]");
+    deadline_probe_t probe = {0};
+    claw_event_router_config_t config = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
+    config.runtime = runtime;
+    config.rules_path = path;
+    config.app_command = command_admission;
+    config.action_ctx = config.user_ctx = &probe;
+    config.on_result = deadline_result;
+    claw_event_router_handle_t h;
+    assert(claw_event_router_create(&config, &h) == ESP_OK && claw_event_router_start(h) == ESP_OK);
+    claw_event_t e;
+    event(&e, "native-button");
+    assert(claw_event_router_publish_native(h, &e, "button") == ESP_OK);
+    wait_count(&probe.finished, 1);
+    assert(!probe.result.failed_actions && probe.result.command_count == 1);
+    assert(!strcmp(probe.result.command_ids[0], "0000000000000001"));
+    event(&e, "script-button");
+    const claw_execution_context_t ctx = {.source=CLAW_EXECUTION_ROUTER,.principal="button",.session_id=e.session_id};
+    assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
+    wait_count(&probe.finished, 2);
+    assert(probe.result.last_error == ESP_ERR_NOT_ALLOWED && !probe.result.command_count);
+    assert(atomic_load(&probe.started) == 1);
+    assert(claw_event_router_stop(h, 3000) == ESP_OK && claw_event_router_delete(h) == ESP_OK);
+}
+
 static void test_native_deadline(claw_lua_runtime_handle_t runtime, const char *path)
 {
     file(path, "[{\"id\":\"deadline\",\"actions\":["
@@ -968,6 +1008,7 @@ int main(int argc, char **argv)
     test_terminal_queue(runtime, rules);
     test_lanes(runtime, rules);
     test_native_deadline(runtime, rules);
+    test_app_command(runtime, rules);
     test_native_retry(runtime, rules);
     assert(claw_lua_runtime_stop(runtime, 3000) == ESP_OK);
     assert(claw_lua_runtime_delete(runtime) == ESP_OK);

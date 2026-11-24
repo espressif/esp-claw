@@ -2,6 +2,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+static inline void *heap_caps_malloc(size_t bytes, int caps) { (void)caps; return malloc(bytes); }
 static inline void *heap_caps_aligned_alloc(size_t alignment, size_t size, int caps) {
     (void)caps;return aligned_alloc(alignment,(size+alignment-1)&~(alignment-1));
 }

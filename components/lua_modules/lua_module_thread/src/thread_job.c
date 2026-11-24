@@ -89,7 +89,7 @@ static int thread_job_start(lua_State *L)
     lua_pushliteral(L, "accepted"); lua_setfield(L, -2, "status");
     lua_pushliteral(L, "job_id");
     claw_lua_job_id_t id;
-    esp_err_t err = claw_lua_runtime_start_child(L, &request, id);
+    esp_err_t err = lua_module_thread_submit(L, &request, lua_gettop(L) - 1, id);
     if (err != ESP_OK) return job_error(L, err);
     lua_pushstring(L, id); lua_rawset(L, -3);
     return 1;

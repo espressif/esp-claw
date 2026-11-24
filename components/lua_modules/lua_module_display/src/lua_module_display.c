@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "claw_lua_ipc.h"
 #include "lua_module_display.h"
 
 #include <limits.h>
@@ -231,6 +232,7 @@ static void lua_display_exit_cleanup(lua_State *L)
 
 static int lua_display_open(lua_State *L)
 {
+    if (claw_lua_ipc_background(L)) return luaL_error(L, "background Apps cannot open the display");
     int count = 1;
     if (!lua_isnoneornil(L, 1)) {
         luaL_checktype(L, 1, LUA_TTABLE);

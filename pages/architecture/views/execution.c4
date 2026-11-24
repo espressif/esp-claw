@@ -2,6 +2,25 @@
 // SPDX-License-Identifier: Apache-2.0
 
 views {
+  dynamic view lua_ipc {
+    variant sequence
+    title '展开 · 命令如何到达运行中的 App'
+    description 'Router 收到原生事件。App Service 校验规则与入口，Runtime 唤醒拥有端点的任务，业务回执单独查询。'
+    esp.lua_modules.router.service -> esp.main.automation_bridge 'app_command'
+    esp.main.automation_bridge -> esp.lua_modules.app.service '传入规则与可信来源'
+    esp.lua_modules.app.service -> esp.runtime.claw_lua_runtime.ipc '定位实例并入队'
+    esp.runtime.claw_lua_runtime.ipc -> esp.runtime.claw_lua_runtime.vm '唤醒运行 App 的 Job'
+    esp.runtime.claw_lua_runtime.vm -> esp.lua_modules.app.api 'App 脚本取命令并处理'
+    esp.lua_modules.app.api -> esp.lua_modules.app.service '按 command_id 回复'
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; navigateTo automation }
+    include esp.main.automation_bridge with { title '应用桥接'; description '' }
+    include esp.lua_modules.app.service with { title 'App Service'; description '' }
+    include esp.runtime.claw_lua_runtime.ipc with { title 'Job 收件箱'; description '' }
+    include esp.runtime.claw_lua_runtime.vm with { title 'App 所在 VM'; description ''; navigateTo lua_execution }
+    include esp.lua_modules.app.api with { title 'App Lua API'; description '' }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
   dynamic view tool_execution {
     variant sequence
     title '细节 · 一次工具调用'

@@ -38,6 +38,7 @@ int luaopen_audio(lua_State *L)
         {"set_volume", lua_audio_input_set_volume},
         {"get_volume", lua_audio_input_get_volume},
         {"read",       lua_audio_input_read},
+        {"read_into",  lua_audio_input_read_into},
         {NULL, NULL},
     };
     static const luaL_Reg player_methods[] = {

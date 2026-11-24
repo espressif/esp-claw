@@ -73,6 +73,11 @@ esp_err_t audio_capture_sub_info(audio_capture_sub_handle_t sub, uint32_t *sampl
 
 /* Bytes discarded by this subscriber since it was opened. */
 esp_err_t audio_capture_sub_get_dropped_bytes(audio_capture_sub_handle_t sub, uint64_t *dropped_bytes);
+// Called on the capture task under the hub lock. Only signal a consumer here.
+// Close/detach synchronizes with the last callback.
+typedef void (*audio_capture_ready_cb_t)(void *ctx);
+esp_err_t audio_capture_sub_register_ready_cb(audio_capture_sub_handle_t sub, audio_capture_ready_cb_t cb, void *ctx);
+size_t audio_capture_sub_available(audio_capture_sub_handle_t sub);
 
 #ifdef __cplusplus
 }

@@ -266,6 +266,24 @@ static esp_err_t ensure_context(router_execution_t *execution)
                               : ESP_ERR_NO_MEM;
 }
 
+static esp_err_t send_app_command(router_execution_t *e, const cJSON *input)
+{
+    claw_event_router_handle_t h = e->owner;
+    if (!e->packet->native_ingress) return ESP_ERR_NOT_ALLOWED;
+    if (!h->config.app_command) return ESP_ERR_NOT_SUPPORTED;
+    bool reply = router_bool(input, "reply", false);
+    if (reply && e->result.command_count >= CLAW_ROUTER_COMMAND_RECEIPTS) return ESP_ERR_INVALID_SIZE;
+    const cJSON *payload = cJSON_GetObjectItemCaseSensitive(input, "payload");
+    char *json = payload ? cJSON_PrintUnformatted(payload) : strdup("null");
+    if (!json) return ESP_ERR_NO_MEM;
+    esp_err_t err = h->config.app_command(h->config.action_ctx, &e->packet->context, router_string(e->rule, "id"),
+        router_string(input, "app_id"), router_string(input, "command"), json,
+        reply ? e->result.command_ids[e->result.command_count] : NULL);
+    free(json);
+    if (err == ESP_OK && reply) e->result.command_count++;
+    return err;
+}
+
 static esp_err_t begin_action(router_execution_t *execution)
 {
     claw_event_router_handle_t h = execution->owner;
@@ -287,13 +305,16 @@ static esp_err_t begin_action(router_execution_t *execution)
         return err;
     if (!strcmp(type, "run_script"))
         err = begin_script(execution, input);
+    else if (!strcmp(type, "app_command"))
+        err = send_app_command(execution, input);
     else if (!strcmp(type, "im_send") || !strcmp(type, "agent_input"))
         err = begin_native(execution, input, !strcmp(type, "agent_input"));
     else {
         claw_event_t *event = calloc(1, sizeof(*event));
         err = event ? claw_event_from_json(input, event) : ESP_ERR_NO_MEM;
         if (err == ESP_OK)
-            err = router_publish(h, event, &execution->packet->context, execution->packet->hops + 1);
+            err = router_publish(h, event, &execution->packet->context, execution->packet->hops + 1,
+                                 execution->packet->native_ingress);
         if (event)
             claw_event_free(event);
         free(event);

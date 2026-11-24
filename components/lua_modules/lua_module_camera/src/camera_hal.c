@@ -67,17 +67,22 @@ static camera_state_t s_camera = {
     .fd = -1,
 };
 
-static esp_err_t camera_lock(void)
+static esp_err_t camera_take_lock(TickType_t wait)
 {
     if (s_camera.lock == NULL) {
         s_camera.lock = xSemaphoreCreateMutexStatic(&s_camera_lock_buf);
     }
 
-    if (xSemaphoreTake(s_camera.lock, pdMS_TO_TICKS(2000)) != pdTRUE) {
+    if (xSemaphoreTake(s_camera.lock, wait) != pdTRUE) {
         ESP_LOGE(TAG, "Camera mutex timeout");
         return ESP_ERR_TIMEOUT;
     }
     return ESP_OK;
+}
+
+static esp_err_t camera_lock(void)
+{
+    return camera_take_lock(pdMS_TO_TICKS(2000));
 }
 
 static void camera_unlock(void)
@@ -809,7 +814,9 @@ esp_err_t camera_capture_frame(int timeout_ms, uint8_t **frame_data_out, size_t 
 esp_err_t camera_release_frame(void *frame_data)
 {
     camera_borrowed_frame_t *slot = NULL;
-    esp_err_t err = camera_lock();
+    // Another VM can be inside a longer, bounded capture. A finalizer has no
+    // second chance to return this buffer after its frame descriptor is freed.
+    esp_err_t err = camera_take_lock(portMAX_DELAY);
 
     if (err != ESP_OK) {
         return err;
@@ -848,7 +855,7 @@ esp_err_t camera_release_frame(void *frame_data)
 
 esp_err_t camera_close(void)
 {
-    esp_err_t err = camera_lock();
+    esp_err_t err = camera_take_lock(portMAX_DELAY);
 
     if (err != ESP_OK) {
         return err;

@@ -6,8 +6,11 @@ local thread = require("thread")
 local a = assert(args, "missing store task")
 local root = storage.get_root_dir()
 local cache = storage.join_path(root, "cache", "app_store")
-local stage = cache .. "/staging"
-local installed_path
+local job_id = assert(require("runtime").context().job_id)
+local stage = storage.join_path(cache, "staging", job_id)
+local intent = cache .. "/commit-" .. job_id .. ".json"
+local clock = thread.benchmark and thread.benchmark.clock_us
+local timing = clock and {http_us = 0, commit_us = 0}
 
 local function tr(en, zh)
     return a.language == "zh" and zh or en
@@ -23,6 +26,7 @@ local function mkdir(path)
 end
 
 local function remove_tree(path)
+    if not storage.exists(path) then return end
     local ok, err = storage.remove_tree(path)
     if not ok then error(err.message) end
 end
@@ -42,11 +46,11 @@ local function encode(path)
 end
 
 local function cancelled()
-    if storage.exists(cache .. "/cancel") then error("Cancelled") end
+    if thread.ipc.cancel_requested() then error("Cancelled", 0) end
 end
 
 local function progress(text, value)
-    thread.sync.queue_send(a.queue, json.encode({ text = text, value = value or 0 }), 0)
+    assert(thread.ipc.report_progress({ text = text, value = value or 0 }))
 end
 
 local function checked(value, err)
@@ -56,10 +60,13 @@ end
 
 local function fetch(path, target, limit)
     cancelled()
-    local response = checked(http.request {
+    local started = clock and clock()
+    local response, err = http.request {
         url = a.server .. path, method = "GET", timeout_ms = 20000,
         output_path = target, max_bytes = target and (limit or 10 * 1024 * 1024) or 60000,
-    })
+    }
+    if timing then timing.http_us = timing.http_us + ((clock() - started) & 0x7fffffff) end
+    response = checked(response, err)
     if response.status ~= 200 then
         if target and storage.exists(target) then storage.remove(target) end
         error("Download failed: " .. path .. " (HTTP " .. response.status .. ")")
@@ -132,13 +139,15 @@ local function install()
     assert(manifest.schema_version == 1 and manifest.id == a.id and valid_path(manifest.entry) and manifest.entry:match("%.lua$") and seen[manifest.entry], "invalid launcher")
     assert(manifest.icon == nil or (valid_path(manifest.icon) and seen[manifest.icon]), "invalid launcher icon")
     cancelled()
-    mkdir(root .. "/apps")
-    assert(not storage.exists(target), "App appeared during download")
-    storage.rename(stage, target)
-    installed_path = target
     progress(tr("Publishing app", "正在发布应用"), 100)
-    checked(app.publish(a.id))
-    installed_path = nil
+    local revision = checked(app.staged_revision())
+    storage.write_file(intent .. ".tmp", json.encode({id=a.id, revision=revision}))
+    storage.rename(intent .. ".tmp", intent)
+    cancelled()
+    local started = clock and clock()
+    local revision, err = app.install_staged(a.id)
+    if timing then timing.commit_us = (clock() - started) & 0x7fffffff end
+    return checked(revision, err)
 end
 
 local function clear_apps()
@@ -161,7 +170,7 @@ local function run()
     assert(type(a.server) == "string" and a.server:match("^https?://[^/]+$"), "invalid store server")
     mkdir(cache)
     if a.action == "catalog" then refresh()
-    elseif a.action == "install" then install()
+    elseif a.action == "install" then return install()
     elseif a.action == "clear_apps" then clear_apps()
     elseif a.action == "remove" then
         assert(valid_id(a.id) and a.id ~= "app_store", "invalid App id")
@@ -171,18 +180,13 @@ local function run()
     else error("unknown store task") end
 end
 
-local ok, err = xpcall(run, tostring)
+local ok, result = xpcall(run, tostring)
 if not ok then
-    print("[AppStore] " .. tostring(err))
-    -- Staging is owned here. A publication may have succeeded before delivery
-    -- failed; retain installed files and never undo that uncertain side effect.
-    if installed_path then print("[AppStore] retained installed files: " .. installed_path) end
-    for _, path in ipairs({ a.action == "install" and stage or false }) do
-        if path then
-            local cleaned, cleanup_err = pcall(remove_tree, path)
-            if not cleaned then print("[AppStore] cleanup: " .. tostring(cleanup_err)) end
-        end
+    if a.action == "install" then
+        local cleaned, err = pcall(remove_tree, stage)
+        if not cleaned then print("[AppStore] cleanup: " .. tostring(err)) end
+        if result == "Cancelled" and storage.exists(intent) then storage.remove(intent) end
     end
+    return nil, {code = result == "Cancelled" and "cancelled" or "store_failed", message = result, timing = timing}
 end
-storage.write_file(cache .. "/result.tmp", json.encode({ ok = ok, error = not ok and tostring(err):match("^[^\n]+") or nil }))
-storage.rename(cache .. "/result.tmp", cache .. "/result.json")
+return {action = a.action, app_id = a.id, revision = result, timing = timing}

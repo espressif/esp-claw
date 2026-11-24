@@ -2,6 +2,7 @@
 #include "claw_lua_value.h"
 
 #include <errno.h>
+#include <inttypes.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -18,6 +19,17 @@
 
 // Immutable address used solely as the null identity; no runtime state.
 static const char s_null;
+
+void claw_lua_value_push_uint64(lua_State *L, uint64_t value)
+{
+    if (value <= (uint64_t)LUA_MAXINTEGER) {
+        lua_pushinteger(L, (lua_Integer)value);
+    } else {
+        char decimal[21];
+        snprintf(decimal, sizeof(decimal), "%" PRIu64, value);
+        lua_pushstring(L, decimal);
+    }
+}
 
 typedef struct {
     char *buffer;

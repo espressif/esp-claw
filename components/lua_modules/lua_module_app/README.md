@@ -1,5 +1,17 @@
 # App packages
 
+## Commands to a running App
+
+A foreground or background App can call `app.send_command(target_id, command, payload, {reply=true})`. Its manifest identity is inherited by its workers. The target's manifest authorizes each command. Success returns an admission receipt. Asking for a reply adds a `command_id`.
+
+The target root waits for `"inbox"`, takes `app.receive_command()` and processes `command` and `payload`. Use `app.reply(message.command_id, value)` when a reply was requested. The sender queries `app.command_result(id)` for `status` and the optional reply `value`. Messages stay with the original target instance. An offline target returns `not_running`, a full inbox returns `full` and an unauthorized source returns `denied`. An accepted message may still end with `not_delivered` or `unknown` if the target exits. Check the application's actual state before repeating a command with side effects.
+
+`app.list()` returns registry entries. The App Store downloads under the current job's DATA staging directory, obtains `app.staged_revision()` and commits through `app.install_staged(id)`. `app.revision(id)` returns the published package revision used during recovery.
+
+In benchmark builds the App Store worker includes cumulative `timing.http_us`
+and `timing.commit_us` in its terminal result. They measure the HTTP calls and
+the native installation transaction separately from waking a blocked IPC job.
+
 `require("app").publish(id)` validates a complete existing DATA App package and
 refreshes its native registry. `require("app").remove(id)` removes a runtime package and
 refreshes the registry. Firmware-baked SYSTEM packages cannot be removed.

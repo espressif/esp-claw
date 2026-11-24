@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "claw_lua_ipc.h"
 #pragma once
 
 #include <inttypes.h>
@@ -70,6 +71,7 @@ typedef struct {
 typedef struct audio_device_t {
     audio_device_kind_t kind;
     void *sink_handle;
+    claw_lua_ipc_handle_t wake;
     audio_format_t fmt;
     int volume;
     bool closed;
@@ -175,6 +177,7 @@ int lua_audio_input_set_volume(lua_State *L);
 int lua_audio_input_get_volume(lua_State *L);
 int lua_audio_output_write(lua_State *L);
 int lua_audio_input_read(lua_State *L);
+int lua_audio_input_read_into(lua_State *L);
 int lua_audio_output_play_tone(lua_State *L);
 
 int lua_audio_player_new(lua_State *L);

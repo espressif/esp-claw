@@ -46,7 +46,7 @@ def main():
     sources += [REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_value.c', REPO / 'components/runtime/claw_lua_runtime/test_host/test_value.c']
     script = REPO / 'components/lua_modules/lua_module_json/test/json_roundtrip.lua'
     with tempfile.TemporaryDirectory(prefix='claw-lua-value-') as directory:
-        (Path(directory)/'sdkconfig.h').write_text('#define CONFIG_APP_SEARCH_HTTP_ALLOWLIST "*"\n')
+        (Path(directory)/'sdkconfig.h').write_text('#define CONFIG_APP_SEARCH_HTTP_ALLOWLIST "*"\n#define CONFIG_CLAW_THREAD_IPC_BENCHMARK 1\n')
         rng = random.Random(427)
 
         def value(depth=0):
@@ -76,6 +76,10 @@ def main():
                    '-I' + str(REPO / 'components/runtime/claw_lua_runtime/include')]
             subprocess.run(cmd + list(map(str, sources)) + ['-lm', '-ldl', '-o', str(binary)], check=True)
             subprocess.run([str(binary), str(script)], check=True)
+            if bits:
+                for contract in ('components/lua_modules/lua_module_app/test_host/app_store_worker.lua',
+                                 'tools/lua_lvgl_web_sim/tests/ipc_contract.lua'):
+                    subprocess.run([str(binary), contract], cwd=REPO, check=True)
             output = subprocess.run([str(binary), str(oracle)], check=True, capture_output=True, text=True)
             decoded = [json.loads(line) for line in output.stdout.splitlines()[:-1]]
             assert decoded == cases, "Lua round trips differ from Python's JSON parser"
@@ -86,11 +90,12 @@ def main():
         cjson = MANAGED / 'espressif__cjson/cJSON'
         thread = REPO / 'components/lua_modules/lua_module_thread'
         runtime_sources = [p for p in sources if p.name != 'test_value.c']
-        runtime_sources += [cjson / 'cJSON.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_vm.c',
+        runtime_sources += [cjson / 'cJSON.c', COMPONENT / 'src/claw_lua_ipc.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_vm.c',
                             COMPONENT / 'src/claw_lua_development.c', REPO / 'components/foundation/claw_hw_registry/src/claw_hw_registry.c',
                             REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_runtime.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_result.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_buffer.c',
                             REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', REPO / 'components/runtime/claw_lua_runtime/test_host/test_runtime.c',
-                            thread / 'src/lua_module_thread.c', thread / 'src/thread_job.c', thread / 'src/thread_sync.c']
+                            thread / 'src/lua_module_thread.c', thread / 'src/thread_job.c', thread / 'src/thread_sync.c',
+                            thread / 'src/thread_ipc.c', thread / 'src/thread_benchmark.c']
         binary = Path(directory) / 'runtime'
         cmd = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-g', '-Wall', '-Wextra', '-Werror',
                '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-DLUA_32BITS=1',
@@ -100,8 +105,13 @@ def main():
                '-I' + str(REPO / 'components/foundation/settings/include'), '-I' + directory,
                '-I' + str(REPO / 'components/foundation/claw_hw_registry/include')]
         if suite in ('all', 'runtime'):
-            subprocess.run(cmd + list(map(str, runtime_sources)) + ['-Wl,--wrap=mkdir', '-lm', '-ldl', '-pthread', '-o', str(binary)], check=True)
+            image = REPO / 'components/lua_modules/lua_module_image'
+            media = [image / 'src/lua_image.c', image / 'test_host/frame_probe.c']
+            media_flags = ['-I' + str(image / 'src'), '-I' + str(MANAGED / 'espressif__esp_new_jpeg/include')]
+            subprocess.run(cmd + media_flags + list(map(str, runtime_sources + media)) + ['-Wl,--wrap=mkdir', '-lm', '-ldl', '-pthread', '-o', str(binary)], check=True)
             shutil.copytree(thread / 'test_apps/thread_smoke_test/main/lua', Path(directory) / 'data/thread_test')
+            shutil.copy(thread / 'test/thread_ipc_benchmark.lua', Path(directory) / 'data/thread_test')
+            shutil.copy(image / 'test_host/frame_transfer.lua', Path(directory) / 'data/thread_test')
             subprocess.run([str(binary), directory], check=True)
         if suite == 'runtime':
             return

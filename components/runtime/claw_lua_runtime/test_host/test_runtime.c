@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include "cJSON.h"
 #include "claw_lua_module.h"
+#include "claw_lua_ipc.h"
 #include "claw_lua_value.h"
 #include "lauxlib.h"
 #include "lua_module_thread.h"
@@ -18,6 +19,8 @@ static atomic_uint s_cleanup_count;
 static const char *s_mount_root;
 void host_advance_time(int64_t us);
 void host_fail_next_task(void);
+int luaopen_image(lua_State *L);
+int host_open_frame_probe(lua_State *L);
 
 int __real_mkdir(const char *path, mode_t mode);
 int __wrap_mkdir(const char *path, mode_t mode)
@@ -212,7 +215,7 @@ int main(int argc, char **argv)
     claw_lua_runtime_config_t config = {
         .max_jobs = 8, .max_concurrent = 4, .max_script_bytes = 65536,
         .max_args_bytes = 65536, .max_vm_bytes = 512 * 1024,
-        .max_result_bytes = 32768, .max_inline_result_bytes = 1024,
+        .max_result_bytes = 32768, .max_inline_result_bytes = 8192,
         .log_bytes = 256, .result_storage_bytes = 32768,
         .result_ttl_seconds = 600, .default_timeout_ms = 1000, .max_nested_depth = 4,
         .task_stack_bytes = 16384, .system_root = system, .data_root = data, .results_dir = results,
@@ -221,6 +224,8 @@ int main(int argc, char **argv)
     assert(claw_lua_runtime_create(&config, &runtime) == ESP_OK);
     assert(claw_lua_runtime_register_module(runtime, "json", claw_lua_json_open, NULL, NULL) == ESP_OK);
     assert(claw_lua_runtime_register_module(runtime, "probe", probe_open, NULL, NULL) == ESP_OK);
+    assert(claw_lua_runtime_register_module(runtime, "image", luaopen_image, NULL, NULL) == ESP_OK);
+    assert(claw_lua_runtime_register_module(runtime, "frame_probe", host_open_frame_probe, NULL, NULL) == ESP_OK);
     assert(lua_module_thread_register(runtime) == ESP_OK);
     assert(claw_lua_runtime_register_module(runtime, "delay", host_delay_open, NULL, NULL) == ESP_OK);
     assert(claw_lua_runtime_register_cleanup(runtime, probe_cleanup) == ESP_OK);
@@ -349,7 +354,21 @@ int main(int argc, char **argv)
     json = wait_job(runtime, "budget-child", &context, CLAW_LUA_JOB_FAILED);
     assert(strstr(json, "memory")); free(json);
     json = run(runtime, &context, "assert(os.time and os.date and not os.execute and not os.remove); return true", CLAW_LUA_JOB_DONE); free(json);
-    const char *cases[] = {"api", "run_args", "full_flow", "job_named_replace", "job_exclusive", "queue_semantics",
+    const claw_lua_request_t recipient = {.code="local i=require('thread').ipc; assert(i.wait({'inbox'}).inbox); return i.self():recv()", .timeout_ms=5000,.timeout_set=true};
+    claw_lua_job_id_t recipient_id;
+    assert(claw_lua_ipc_submit(runtime,&recipient,&context,&(claw_lua_ipc_config_t){.depth=1,.item_bytes=8},recipient_id,NULL)==ESP_OK);
+    char *sender = NULL;
+    assert(asprintf(&sender,"local tx,e=require('thread').ipc.open('%s'); assert(not tx and e.code=='not_found'); return true",recipient_id)>0);
+    free(run(runtime,&other,sender,CLAW_LUA_JOB_DONE));
+    claw_execution_context_t foreign=context;
+    foreign.principal="different principal";
+    free(run(runtime,&foreign,sender,CLAW_LUA_JOB_DONE));
+    free(sender);
+    assert(asprintf(&sender,"return assert(require('thread').ipc.open('%s')):send('done')",recipient_id)>0);
+    free(run(runtime,&context,sender,CLAW_LUA_JOB_DONE));
+    free(sender);
+    free(wait_job(runtime,recipient_id,&context,CLAW_LUA_JOB_DONE));
+    const char *cases[] = {"api", "ipc_flow", "ipc_pinned", "run_args", "full_flow", "job_named_replace", "job_exclusive", "queue_semantics",
         "semaphore_counting", "lock_contention", "stop_queue", "stop_lock", "invalid_args_opts", "sync_errors", "stability_cycles", "concurrency", "cleanup_all"};
     char *harness = NULL;
     assert(asprintf(&harness, "%s/thread_test/harness.lua", data) > 0);
@@ -363,6 +382,34 @@ int main(int argc, char **argv)
         printf("thread integration case passed: %s\n", cases[i]);
     }
     free(harness);
+    char *frame_test = NULL;
+    assert(asprintf(&frame_test, "%s/thread_test/frame_transfer.lua", data) > 0);
+    request = (claw_lua_request_t){.path=frame_test, .timeout_ms=5000, .timeout_set=true};
+    assert(claw_lua_runtime_submit(runtime, &request, &context, extra) == ESP_OK);
+    free(wait_job(runtime, extra, &context, CLAW_LUA_JOB_DONE));
+    free(frame_test);
+    char *benchmark = NULL;
+    assert(asprintf(&benchmark, "%s/thread_test/thread_ipc_benchmark.lua", data) > 0);
+    request = (claw_lua_request_t){.path = benchmark, .args_json = "{\"count\":10000}", .timeout_set = true, .timeout_ms = 120000};
+    assert(claw_lua_runtime_submit(runtime, &request, &context, extra) == ESP_OK);
+    claw_lua_job_snapshot_t measured;
+    assert(claw_lua_runtime_wait(runtime, extra, &context, 125000, &measured) == ESP_OK);
+    printf("IPC host benchmark: %s\n", measured.json);
+    assert(measured.status == CLAW_LUA_JOB_DONE);
+    cJSON *report = cJSON_Parse(measured.json);
+    const cJSON *rows = cJSON_GetObjectItem(report, "value");
+    assert(cJSON_GetArraySize(rows) == 8);
+    const cJSON *row = NULL;
+    cJSON_ArrayForEach(row, rows) {
+        assert(cJSON_GetNumberValue(cJSON_GetObjectItem(row, "count")) == 10000);
+        assert(cJSON_GetNumberValue(cJSON_GetObjectItem(row, "peak_queued")) == 1);
+        const char *mode = cJSON_GetStringValue(cJSON_GetObjectItem(row, "mode"));
+        if (!strcmp(mode, "lua_to_lua") || !strcmp(mode, "c_to_lua"))
+            assert(cJSON_GetNumberValue(cJSON_GetObjectItem(row, "backing_allocations")) == 0);
+    }
+    cJSON_Delete(report);
+    claw_lua_runtime_snapshot_free(&measured);
+    free(benchmark);
     json = run(runtime, &context, "assert(require('thread').sync.queue_create('private')); return true", CLAW_LUA_JOB_DONE); free(json);
     json = run(runtime, &other, "local q=require('thread').sync; local v,e=q.queue_recv('private',0); assert(v==nil and e=='not_found'); assert(q.queue_create('private')); return true", CLAW_LUA_JOB_DONE); free(json);
     json = run(runtime, &context, "local s=require('thread').sync; assert(s.lock_create('exit-lock')); assert(coroutine.resume(coroutine.create(function() assert(s.lock('exit-lock',0)) end))); return true", CLAW_LUA_JOB_DONE); free(json);

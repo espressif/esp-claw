@@ -35,6 +35,8 @@ typedef struct {
     int order;
     bool visible;
     app_registry_manage_mode_t manage_mode;
+    bool background;
+    const char *commands_json; // Optional manifest permissions, borrowed during foreach.
 } app_registry_entry_t;
 
 typedef esp_err_t (*app_registry_entry_cb_t)(const app_registry_entry_t *entry, void *user_ctx);

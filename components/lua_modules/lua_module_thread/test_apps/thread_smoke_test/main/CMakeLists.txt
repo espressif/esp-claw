@@ -1,6 +1,7 @@
 idf_component_register(
     SRCS
         "test_app_main.c"
+        "thread_test_isr.c"
     INCLUDE_DIRS
         "."
     EMBED_TXTFILES
@@ -16,6 +17,7 @@ idf_component_register(
         "lua/sync_echo.lua"
     PRIV_REQUIRES
         claw_lua_runtime
+        esp_driver_gptimer
         esp_timer
         fatfs
         lua_module_delay

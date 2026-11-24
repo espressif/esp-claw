@@ -49,6 +49,12 @@ esp_err_t claw_lua_buffer_resize(claw_lua_buffer_handle_t handle, size_t capacit
 }
 
 void *claw_lua_buffer_data(claw_lua_buffer_handle_t handle) { return handle->data; }
+claw_lua_buffer_handle_t claw_lua_buffer_check(lua_State *L, int index)
+{
+    claw_lua_buffer_handle_t buffer = luaL_checkudata(L, index, LUA_BUFFER_MT);
+    luaL_argcheck(L, buffer->budget != NULL, index, "buffer is released");
+    return buffer;
+}
 size_t claw_lua_buffer_capacity(claw_lua_buffer_handle_t handle) { return handle->capacity; }
 
 int claw_lua_module_error(lua_State *L, const char *code, const char *message)

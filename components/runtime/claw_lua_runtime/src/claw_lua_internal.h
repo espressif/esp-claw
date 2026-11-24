@@ -2,6 +2,7 @@
 #pragma once
 #include <stdatomic.h>
 #include "claw_lua_module.h"
+#include "claw_lua_ipc.h"
 #include "claw_lua_value.h"
 
 typedef struct claw_lua_budget_t *claw_lua_budget_handle_t;
@@ -25,6 +26,10 @@ typedef struct {
     claw_lua_cancel_handle_t cancel;
     int64_t deadline_us;
     claw_lua_budget_handle_t budget;
+    claw_lua_ipc_handle_t ipc;
+    const char *app_id;
+    const char *app_instance;
+    bool background;
     unsigned depth;
     claw_lua_log_fn log;
     void *log_ctx;
@@ -49,6 +54,12 @@ claw_lua_cancel_handle_t claw_lua_cancel_create(claw_lua_cancel_handle_t parent)
 void claw_lua_cancel_release(claw_lua_cancel_handle_t cancel);
 void claw_lua_cancel_request(claw_lua_cancel_handle_t cancel);
 bool claw_lua_cancel_requested(claw_lua_cancel_handle_t cancel);
+void claw_lua_runtime_wake_cancelled(claw_lua_runtime_handle_t runtime);
+esp_err_t claw_lua_ipc_create(claw_lua_budget_handle_t budget, const claw_lua_ipc_config_t *config,
+                              claw_lua_ipc_handle_t observer, claw_lua_ipc_handle_t *out);
+void claw_lua_ipc_finish(claw_lua_ipc_handle_t endpoint);
+void claw_lua_ipc_publish_terminal(claw_lua_ipc_handle_t endpoint);
+bool claw_lua_ipc_pinned(claw_lua_ipc_handle_t endpoint);
 claw_lua_runtime_handle_t claw_lua_current_runtime(void);
 bool claw_lua_vm_cleaning(lua_State *L);
 esp_err_t claw_lua_hw_dispatch_create(claw_lua_hw_dispatch_handle_t *out);

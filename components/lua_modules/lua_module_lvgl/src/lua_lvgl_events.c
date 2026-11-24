@@ -116,6 +116,7 @@ void lua_lvgl_drain_pending_unrefs_locked(lua_State *L)
 static void lua_lvgl_enqueue_sub_locked(lua_lvgl_event_sub_t *sub)
 {
     sub->queued = true;
+    sub->queued_us = esp_timer_get_time();
     sub->queue_next = NULL;
     if (s_lvgl.event_queue_tail) {
         s_lvgl.event_queue_tail->queue_next = sub;
@@ -123,6 +124,7 @@ static void lua_lvgl_enqueue_sub_locked(lua_lvgl_event_sub_t *sub)
         s_lvgl.event_queue_head = sub;
     }
     s_lvgl.event_queue_tail = sub;
+    claw_lua_ipc_signal(s_lvgl.ipc_owner, CLAW_IPC_LVGL);
 }
 
 static lua_lvgl_event_sub_t *lua_lvgl_dequeue_sub_locked(void)
@@ -133,8 +135,10 @@ static lua_lvgl_event_sub_t *lua_lvgl_dequeue_sub_locked(void)
         return NULL;
     }
     s_lvgl.event_queue_head = head->queue_next;
+    head->dispatched_queued_us = head->queued_us;
     if (!s_lvgl.event_queue_head) {
         s_lvgl.event_queue_tail = NULL;
+        claw_lua_ipc_clear_signal(s_lvgl.ipc_owner, CLAW_IPC_LVGL);
     }
     head->queue_next = NULL;
     head->queued = false;
@@ -422,14 +426,13 @@ static void lua_lvgl_destroy_dead_sub(lua_State *L, lua_lvgl_event_sub_t *sub)
 
 /* Drain events for up to timeout_ms (0 = single non-blocking pass) or until
  * Lua runtime signals stop. Returns the number of callbacks invoked. */
-static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms)
+static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms, lua_Integer limit)
 {
     int processed = 0;
-    int64_t deadline_us = (timeout_ms > 0)
-                              ? esp_timer_get_time() + (int64_t)timeout_ms * 1000
-                              : 0;
+    int64_t deadline_us = timeout_ms > 0 ? esp_timer_get_time() +
+        (int64_t)claw_lua_runtime_remaining_ms(L, (uint32_t)timeout_ms) * 1000 : 0;
 
-    for (;;) {
+    while (processed < limit) {
         lua_lvgl_event_sub_t *sub;
         int callback_ref;
 
@@ -461,9 +464,7 @@ static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms)
              * otherwise any render work drops the simulator below 50 fps. */
             vTaskDelay(pdMS_TO_TICKS(10));
 #else
-            /* Sleep briefly and re-check both stop and deadline. 20ms is
-             * about one LVGL tick and keeps stop responsiveness ~50Hz. */
-            vTaskDelay(pdMS_TO_TICKS(20));
+            claw_lua_ipc_sleep(claw_lua_ipc_self(L), deadline_us);
 #endif
             continue;
         }
@@ -479,8 +480,10 @@ static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms)
          * dead; either way we are done with it for this fire. */
 
         lua_rawgeti(L, LUA_REGISTRYINDEX, callback_ref);
-        lua_createtable(L, 0, 1);
+        lua_createtable(L, 0, 2);
         lua_pushboolean(L, synthetic); lua_setfield(L, -2, "synthetic");
+        lua_pushnumber(L, (lua_Number)(esp_timer_get_time() - sub->dispatched_queued_us));
+        lua_setfield(L, -2, "queue_latency_us");
         if (claw_lua_runtime_pcall(L, 1, 0) != LUA_OK) {
             const char *msg = lua_tostring(L, -1);
 
@@ -505,7 +508,9 @@ static int lua_lvgl_process_events(lua_State *L)
     if (timeout_ms < 0) {
         timeout_ms = 0;
     }
-    count = lua_lvgl_drain_events_for(L, timeout_ms);
+    lua_Integer limit = luaL_optinteger(L, 2, LUA_MAXINTEGER);
+    luaL_argcheck(L, limit > 0, 2, "positive event limit required");
+    count = lua_lvgl_drain_events_for(L, timeout_ms, limit);
     lua_pushinteger(L, count);
     return 1;
 }
@@ -526,7 +531,7 @@ static int lua_lvgl_run(lua_State *L)
         }
     }
     while (!claw_lua_runtime_stop_requested(L)) {
-        total += lua_lvgl_drain_events_for(L, period_ms);
+        total += lua_lvgl_drain_events_for(L, period_ms, LUA_MAXINTEGER);
     }
     lua_pushinteger(L, total);
     return 1;

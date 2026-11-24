@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "claw_lua_module.h"
+#include "claw_lua_ipc.h"
 #include "display_service.h"
 #include "esp_check.h"
 #include "esp_err.h"
@@ -143,6 +144,7 @@ typedef struct lua_lvgl_event_sub {
     bool dead;
     bool synthetic;
     bool dispatched_synthetic;
+    int64_t queued_us, dispatched_queued_us;
 } lua_lvgl_event_sub_t;
 
 /* A registry ref deferred for unref so it can always be released on the
@@ -231,6 +233,7 @@ typedef struct {
     bool flush_callbacks_registered;
     volatile bool flush_pending;
     lua_State *runtime_owner;
+    claw_lua_ipc_handle_t ipc_owner;
     claw_lua_runtime_handle_t runtime;
     char job_id[CLAW_LUA_JOB_ID_SIZE];
     uint32_t next_diagnostic_id;

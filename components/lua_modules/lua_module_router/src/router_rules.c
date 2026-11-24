@@ -40,6 +40,7 @@ static bool valid_action(const cJSON *a)
     static const char *const message[] = {"channel", "chat_id", "message", "message_id", "event_type",
                                          "link_url", "link_label", NULL};
     static const char *const agent[] = {"session_id", "request_id", "text", NULL};
+    static const char *const command[] = {"app_id", "command", "payload", "reply", NULL};
     static const char *const emit[] = {"event_id",
                                        "source",
                                        "event_type",
@@ -75,6 +76,11 @@ static bool valid_action(const cJSON *a)
             if (!string_field(input, message[i], ROUTER_MAX_ARGS_BYTES, false))
                 return false;
         return true;
+    }
+    if (!strcmp(type, "app_command")) {
+        const cJSON *reply = cJSON_GetObjectItemCaseSensitive(input, "reply");
+        return router_object_fields(input, command) && string_field(input, "app_id", ROUTER_MAX_ARGS_BYTES, true) &&
+               string_field(input, "command", ROUTER_MAX_ARGS_BYTES, true) && (!reply || cJSON_IsBool(reply));
     }
     if (!strcmp(type, "agent_input"))
         return router_object_fields(input, agent) && string_field(input, "text", ROUTER_MAX_ARGS_BYTES, true) &&

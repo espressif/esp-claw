@@ -135,6 +135,14 @@ static int call(lua_State *L, operation_t op)
         TEXT(first_rule_id);
         TEXT(ack);
 #undef TEXT
+        if (r->command_count) {
+            lua_createtable(L, r->command_count, 0);
+            for (unsigned i = 0; i < r->command_count; i++) {
+                lua_pushstring(L, r->command_ids[i]); lua_rawseti(L, -2, i + 1);
+            }
+            lua_setfield(L, -2, "command_ids");
+            if (r->command_count == 1) { lua_pushstring(L, r->command_ids[0]); lua_setfield(L, -2, "command_id"); }
+        }
         char timestamp[24];
         snprintf(timestamp, sizeof(timestamp), "%" PRId64, r->handled_at_ms);
         lua_pushstring(L, timestamp);

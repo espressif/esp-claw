@@ -17,6 +17,7 @@
 #include "esp_vfs_fat.h"
 #include "lua_module_delay.h"
 #include "lua_module_thread.h"
+#include "thread_test_isr.h"
 #include "unity.h"
 #include "unity_test_runner.h"
 #include "wear_levelling.h"
@@ -220,6 +221,21 @@ void tearDown(void)
 TEST_CASE("thread functional: require module exposes job and sync APIs", "[thread][functional]")
 {
     run_lua_case("api", 5000, "api ok");
+}
+
+TEST_CASE("job inbox, latest progress, stream overflow and cancellation", "[thread][ipc]")
+{
+    run_lua_case("ipc_flow", 5000, "ipc_flow ok");
+    run_lua_case("ipc_pinned", 15000, "case ipc_pinned ok");
+}
+
+TEST_CASE("hardware timer interrupt wakes the Lua owner", "[thread][ipc]")
+{
+    thread_test_isr_result_t result;
+    TEST_ASSERT_EQUAL(ESP_OK, thread_test_isr(s_runtime, &s_context, &result));
+    TEST_ASSERT_EQUAL_UINT(THREAD_TEST_ISR_SAMPLES, result.alarms);
+    TEST_ASSERT_EQUAL_UINT(THREAD_TEST_ISR_SAMPLES, result.in_isr);
+    TEST_ASSERT_EQUAL_UINT(THREAD_TEST_ISR_SAMPLES, result.lua_wakeups);
 }
 
 TEST_CASE("thread functional: run passes args and captures output", "[thread][functional]")

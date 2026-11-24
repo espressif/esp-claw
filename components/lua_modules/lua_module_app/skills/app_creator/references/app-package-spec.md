@@ -55,6 +55,28 @@ apps/
 
 ## Runtime Publication
 
+### Running instances and commands
+
+`run_mode` defaults to `"foreground"`. Set it to `"background"` for an explicitly started App that can coexist with the foreground App. Its root job and descendants share its background quota and cannot take the display. Each App ID has at most one registered running instance. Each start receives a new instance identity.
+
+An optional `commands` object authorizes individual operations on the root job. Use exact source App IDs for direct messages and exact rule/principal pairs for trusted native Router ingress. For example, this manifest fragment authorizes two sources of `pause`.
+
+```json
+{
+  "run_mode": "background",
+  "commands": {
+    "pause": {
+      "apps": ["remote_control"],
+      "rules": [{"id":"headset_button","principal":"headset"}]
+    }
+  }
+}
+```
+
+The target consumes each command from its inbox using the App module. A package without a command declaration accepts no public commands. Replies and pending commands are scoped to the original instance.
+
+### Installing a package
+
 - Write all supporting files before `launcher.json` so an incomplete package is not mistaken for a finished App.
 - Publish only a complete App that already exists below the DATA App root.
 - Publishing validates the package and reloads the registry; it does not add missing firmware capabilities or Lua modules.

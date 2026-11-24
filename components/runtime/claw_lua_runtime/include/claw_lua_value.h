@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include "lua.h"
 
 #ifdef __cplusplus
@@ -25,6 +26,8 @@ typedef bool (*claw_lua_value_write_fn)(void *ctx, const char *data, size_t leng
 claw_lua_value_error_t claw_lua_json_write(lua_State *L, int index,
                                          claw_lua_value_write_fn write, void *ctx);
 const char *claw_lua_value_error_name(claw_lua_value_error_t error);
+// Preserve counters on builds with a 32-bit Lua integer and float.
+void claw_lua_value_push_uint64(lua_State *L, uint64_t value);
 // Quote a UTF-8 byte span without requiring a VM; caller frees the output.
 claw_lua_value_error_t claw_lua_json_quote(const char *text, size_t length, char **out_json);
 // Push one value; invalid input raises a Lua error. Decoding allocates through

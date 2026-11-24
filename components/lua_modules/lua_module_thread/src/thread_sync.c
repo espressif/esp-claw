@@ -14,6 +14,10 @@
 
 #include "claw_lua_module.h"
 #include "esp_err.h"
+#include "sdkconfig.h"
+#if CONFIG_CLAW_THREAD_IPC_BENCHMARK
+#include <stdatomic.h>
+#endif
 #include "lauxlib.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -44,6 +48,9 @@ typedef struct thread_sync_object {
         SemaphoreHandle_t mutex;
     } handle;
     size_t item_size;
+#if CONFIG_CLAW_THREAD_IPC_BENCHMARK
+    atomic_uint send_allocations;
+#endif
     uint32_t waiter_count;
     lua_State *lock_owner;
     char *principal;
@@ -244,6 +251,9 @@ static int thread_sync_queue_create(lua_State *L)
     bool owner_ok = thread_sync_set_owner(L, obj, name);
     obj->type = THREAD_SYNC_TYPE_QUEUE;
     obj->item_size = item_size;
+#if CONFIG_CLAW_THREAD_IPC_BENCHMARK
+    atomic_init(&obj->send_allocations, 0);
+#endif
     obj->handle.queue = xQueueCreate(depth, storage_size);
     if (!owner_ok || !obj->handle.queue) {
         if (obj->handle.queue) {
@@ -371,6 +381,9 @@ static int thread_sync_queue_send(lua_State *L)
         return thread_sync_push_false_error(L, "no_mem");
     }
     item->len = len;
+#if CONFIG_CLAW_THREAD_IPC_BENCHMARK
+    atomic_fetch_add_explicit(&obj->send_allocations, 1, memory_order_relaxed);
+#endif
     memcpy(item->data, data, len);
 
     do {
@@ -399,11 +412,39 @@ static int thread_sync_queue_send(lua_State *L)
     return thread_sync_push_false_error(L, "timeout");
 }
 
+#if CONFIG_CLAW_THREAD_IPC_BENCHMARK
+int thread_sync_benchmark_allocations(lua_State *L)
+{
+    const char *name = thread_sync_check_name(L, 1);
+    thread_sync_object_t *queue = thread_sync_acquire(L, name, THREAD_SYNC_TYPE_QUEUE);
+    if (!queue) return thread_sync_push_nil_error(L, "not_found");
+    unsigned count = atomic_load_explicit(&queue->send_allocations, memory_order_relaxed);
+    thread_sync_release(L, queue);
+    lua_pushinteger(L, count);
+    return 1;
+}
+#endif
+
 static int thread_sync_queue_recv(lua_State *L)
 {
     const char *name = thread_sync_check_name(L, 1);
     uint32_t timeout_ms = thread_sync_timeout_arg(L, 2);
-    thread_sync_queue_item_t *item = lua_newuserdatauv(L, thread_sync_queue_storage_size(THREAD_SYNC_QUEUE_ITEM_SIZE_MAX), 0);
+    static const char scratch_key;
+    if (!timeout_ms) {
+        thread_sync_object_t *probe = thread_sync_acquire(L, name, THREAD_SYNC_TYPE_QUEUE);
+        if (!probe) return thread_sync_push_nil_error(L, "not_found");
+        bool empty = !uxQueueMessagesWaiting(probe->handle.queue);
+        thread_sync_release(L, probe);
+        if (empty) return thread_sync_push_nil_error(L, claw_lua_runtime_stop_requested(L) ? "stopped" : "timeout");
+    }
+    // Allocate before pinning the native queue so Lua OOM cannot strand a waiter.
+    lua_rawgetp(L, LUA_REGISTRYINDEX, &scratch_key);
+    thread_sync_queue_item_t *item = lua_touserdata(L, -1);
+    if (!item) {
+        lua_pop(L, 1);
+        item = lua_newuserdatauv(L, thread_sync_queue_storage_size(THREAD_SYNC_QUEUE_ITEM_SIZE_MAX), 0);
+        lua_rawsetp(L, LUA_REGISTRYINDEX, &scratch_key);
+    }
     thread_sync_object_t *obj = thread_sync_acquire(L, name, THREAD_SYNC_TYPE_QUEUE);
     BaseType_t ok = pdFALSE;
     uint32_t waited_ms = 0;

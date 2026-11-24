@@ -6,6 +6,13 @@
 #include "audio_hub.h"
 #include "audio_private.h"
 #include "claw_lua_module.h"
+#include "claw_lua_value.h"
+#include "esp_timer.h"
+
+static void capture_ready(void *ctx)
+{
+    claw_lua_ipc_signal(ctx, CLAW_IPC_STREAM);
+}
 
 bool audio_device_acquire(audio_device_t *dev)
 {
@@ -200,6 +207,18 @@ static int lua_audio_new_device(lua_State *L, audio_device_kind_t kind)
         err = audio_device_open_output(dev);
     } else {
         err = audio_device_open_input(dev, &req_fmt);
+        if (err == ESP_OK) {
+            dev->wake = claw_lua_ipc_self(L);
+            claw_lua_ipc_retain(dev->wake);
+            err = audio_capture_sub_register_ready_cb(dev->sink_handle, capture_ready, dev->wake);
+            if (err != ESP_OK) {
+                audio_capture_close_subscriber(dev->sink_handle);
+                claw_lua_ipc_release(dev->wake);
+                dev->wake = NULL;
+                dev->sink_handle = NULL;
+                dev->closed = true;
+            }
+        }
     }
 
     if (err == ESP_ERR_NOT_FOUND) {
@@ -241,6 +260,8 @@ static void audio_device_close_backend(audio_device_t *dev)
         audio_mixer_close_track((audio_mixer_track_handle_t)dev->sink_handle);
     } else {
         audio_capture_close_subscriber((audio_capture_sub_handle_t)dev->sink_handle);
+        claw_lua_ipc_release(dev->wake);
+        dev->wake = NULL;
     }
     dev->sink_handle = NULL;
 }
@@ -303,6 +324,13 @@ int lua_audio_device_info(lua_State *L)
     lua_newtable(L);
     lua_pushstring(L, dev->kind == AUDIO_DEVICE_OUTPUT ? "output" : "input");
     lua_setfield(L, -2, "role");
+    if (!dev->closed && dev->kind == AUDIO_DEVICE_INPUT) {
+        uint64_t dropped;
+        if (audio_capture_sub_get_dropped_bytes(dev->sink_handle, &dropped) == ESP_OK) {
+            claw_lua_value_push_uint64(L, dropped);
+            lua_setfield(L, -2, "dropped_bytes");
+        }
+    }
     lua_pushboolean(L, !dev->closed);
     lua_setfield(L, -2, "opened");
     lua_pushinteger(L, dev->fmt.sample_rate);
@@ -401,6 +429,28 @@ int lua_audio_output_write(lua_State *L)
         return lua_audio_push_error(L, "audio output: write failed");
     }
     lua_pushinteger(L, len);
+    return 1;
+}
+
+int lua_audio_input_read_into(lua_State *L)
+{
+    audio_device_t *dev = lua_audio_check_device(L, 1, AUDIO_DEVICE_INPUT, "read_into");
+    claw_lua_buffer_handle_t buffer = claw_lua_buffer_check(L, 2);
+    size_t capacity = claw_lua_buffer_capacity(buffer);
+    lua_Integer bytes = luaL_optinteger(L, 3, (lua_Integer)capacity);
+    lua_Integer timeout = luaL_optinteger(L, 4, 0);
+    luaL_argcheck(L, bytes > 0 && (size_t)bytes <= capacity, 3, "outside buffer");
+    luaL_argcheck(L, timeout >= 0 && timeout <= INT32_MAX, 4, "invalid timeout");
+    if (!audio_device_acquire(dev)) return lua_audio_push_error(L, "audio input: busy");
+    int64_t deadline = esp_timer_get_time() + (int64_t)claw_lua_runtime_remaining_ms(L, (uint32_t)timeout) * 1000;
+    size_t got;
+    do {
+        got = audio_capture_sub_read(dev->sink_handle, claw_lua_buffer_data(buffer), (size_t)bytes, 0);
+    } while (!got && timeout && !claw_lua_runtime_stop_requested(L) &&
+             !claw_lua_ipc_cancel_requested(dev->wake) && claw_lua_ipc_sleep(dev->wake, deadline));
+    if (audio_capture_sub_available(dev->sink_handle)) capture_ready(dev->wake);
+    audio_device_release(dev);
+    lua_pushinteger(L, (lua_Integer)got);
     return 1;
 }
 

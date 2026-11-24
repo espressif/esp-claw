@@ -26,6 +26,14 @@ model {
       claw_lua_runtime = lua_runtime 'claw_lua_runtime' {
         description '有界 VM、可信上下文与取消；预检编译、任务诊断、调用堆栈及结构化结果引用；启动期 Lua 模块描述符注册表（添加描述符与上下文 → 一次性安装全部已编译模块）'
         metadata { source 'components/runtime/claw_lua_runtime/; components/runtime/claw_lua_runtime/src/claw_lua_module_registry.c' }
+        ipc = component 'Job IPC' {
+          description '每个实例的收件箱、等待与观察关系。端点保管未取走的帧描述符，设备模块归还缓冲区。'
+          metadata { source 'components/runtime/claw_lua_runtime/include/claw_lua_ipc.h; components/runtime/claw_lua_runtime/src/claw_lua_ipc.c' }
+        }
+        vm = component 'Lua VM' {
+          description '执行所属 Job 的脚本与 Lua 回调。'
+          metadata { source 'components/runtime/claw_lua_runtime/src/claw_lua_vm.c' }
+        }
       }
       agent_host = native_service 'agent_host' {
         description '拥有 Session 流与回复关联；同时交付 OUTPUT_DELTA 与 OUTPUT_END 聚合文本，一个 turn 可多次输出。每个 Session 至多一个待接纳回执，由现有 worker 轮询；回调后重查回执，控制及完成回调在锁外执行，关闭前保留在途回执。'
@@ -193,6 +201,10 @@ model {
           description '可选 HTTP/MCP 服务；service 对象按设置延迟创建与启停，按调用身份提交有界 Lua jobs'
           metadata { source 'components/lua_modules/lua_module_mcp_server/src/claw_mcp_server.c; components/lua_modules/lua_module_mcp_server/src/claw_mcp_service.c' }
         }
+      }
+      thread = lua_module 'thread' {
+        description 'Job 收发、等待、共享进度与协作取消'
+        metadata { source 'components/lua_modules/lua_module_thread/src/thread_ipc.c' }
       }
       development = lua_module 'lua_module_runtime' {
         description 'runtime 发现、预检、诊断与资源查询 API；agent_test 使用显式替身执行断言用例'

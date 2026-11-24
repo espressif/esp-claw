@@ -159,6 +159,7 @@ bool claw_lua_runtime_request_stop(lua_State *L)
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
     if (!call) return false;
     claw_lua_cancel_request(call->cancel);
+    claw_lua_runtime_wake_cancelled(call->runtime);
     return true;
 }
 

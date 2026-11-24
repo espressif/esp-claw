@@ -77,6 +77,50 @@ end
 
 local cases = {}
 
+function cases.ipc_child()
+    local ipc = thread.ipc
+    for n = 1, 100 do assert(ipc.report_progress(n)) end
+    assert(ipc.wait({"cancel"}).cancel)
+    local ready = ipc.wait({"inbox", "stream"}, 0)
+    assert(ready.inbox and ready.stream and ready.cancel)
+    local rx, buf = ipc.self(), assert(ipc.buffer(8))
+    assert(rx:recv_into(buf) == 3 and ipc.bytes(buf, 3) == "a\0b")
+    assert(rx:read_into(buf, 3) == 3 and ipc.bytes(buf, 3) == "abc")
+    assert(rx:read_into(buf) == 2 and ipc.bytes(buf, 2) == "de")
+    assert(rx:stats().dropped_bytes == 2)
+    return "received"
+end
+
+function cases.ipc_flow()
+    local ipc = thread.ipc
+    local child = assert(thread.start(base .. "/harness.lua", {case="ipc_child", base=base}, {
+        name="ipc-flow", inbox={depth=1, item_size=8}, stream_bytes=5, watch=true}))
+    local tx, writer = assert(ipc.open(child.job_id)), assert(ipc.stream_writer(child.job_id))
+    local _, busy = ipc.stream_writer(child.job_id)
+    assert(busy.code == "busy")
+    assert(tx:send("a\0b"))
+    local _, full = tx:send("overflow")
+    assert(full.code == "full")
+    assert(writer:write("abcdefg") == 5)
+    local deadline = ipc.deadline(3000)
+    local value, sequence
+    repeat
+        assert(ipc.wait({child.watch}, deadline)[child.watch] == "progress")
+        value, sequence = child.watch:progress()
+    until value == 100
+    assert(sequence == 100)
+    assert(ipc.request_cancel(child.job_id))
+    assert(ipc.wait({child.watch}, deadline)[child.watch] == "terminal")
+    local result = assert(child.watch:result())
+    assert(result.status == "done" and result.value == "received")
+    local _, closed = tx:send("x")
+    assert(closed.code == "closed")
+    writer:close()
+    child.watch:close()
+    tx:close()
+    print("ipc_flow ok")
+end
+
 function cases.cleanup_all()
     for _, prefix in ipairs({
         "full", "named", "exclusive", "queue", "sem", "lock", "stopq", "stoplock",
@@ -88,6 +132,27 @@ function cases.cleanup_all()
         cleanup("stable" .. tostring(i))
     end
     print("cleanup_all ok")
+end
+
+function cases.ipc_quick() return 17 end
+function cases.ipc_pinned()
+    local ipc=thread.ipc
+    local path=base.."/harness.lua"
+    local function quick(name)
+        return assert(thread.start(path,{case="ipc_quick",base=base},{name=name,inbox=true,watch=true}))
+    end
+    local first=quick("pinned-restart")
+    local old=assert(ipc.open(first.job_id))
+    assert(ipc.wait({first.watch},3000)[first.watch]=="terminal")
+    for i=1,20 do
+        local j=quick("pinned-restart")
+        assert(j.job_id~=first.job_id)
+        assert(ipc.wait({j.watch},3000)[j.watch]=="terminal")
+        assert(j.watch:result().value==17)
+    end
+    assert(thread.get(first.job_id).value==17 and first.watch:result().value==17)
+    assert(select(2,old:send("x")).code=="closed")
+    assert(select(2,old:send(string.rep("x",4097))).code=="closed")
 end
 
 function cases.api()
@@ -413,5 +478,6 @@ end
 
 local case = assert(args.case, "args.case is required")
 assert(cases[case], "unknown case: " .. tostring(case))
-cases[case]()
+local result = cases[case]()
 print("case " .. case .. " ok")
+return result

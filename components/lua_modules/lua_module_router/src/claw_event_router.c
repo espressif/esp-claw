@@ -81,7 +81,7 @@ static esp_err_t event_size(const claw_event_t *event, const claw_execution_cont
     return ESP_OK;
 }
 esp_err_t router_publish(claw_event_router_handle_t h, const claw_event_t *event, const claw_execution_context_t *ctx,
-                         unsigned hops)
+                         unsigned hops, bool native_ingress)
 {
     if (!h || !event || !context_valid(ctx))
         return ESP_ERR_INVALID_ARG;
@@ -157,6 +157,7 @@ esp_err_t router_publish(claw_event_router_handle_t h, const claw_event_t *event
         goto fail;
     }
     packet->hops = hops;
+    packet->native_ingress = native_ingress;
     packet->context.event_hops = hops;
     if (!packet->event.event_id[0])
         snprintf(packet->event.event_id, sizeof(packet->event.event_id), "evt-%016" PRIx64 "-%08" PRIx32,
@@ -210,7 +211,7 @@ fail:
 esp_err_t claw_event_router_publish(claw_event_router_handle_t h, const claw_event_t *event,
                                     const claw_execution_context_t *ctx)
 {
-    return router_publish(h, event, ctx, ctx ? ctx->event_hops : 0);
+    return router_publish(h, event, ctx, ctx ? ctx->event_hops : 0, false);
 }
 esp_err_t claw_event_router_publish_native(claw_event_router_handle_t h, const claw_event_t *event, const char *principal)
 {
@@ -225,7 +226,7 @@ esp_err_t claw_event_router_publish_native(claw_event_router_handle_t h, const c
         .chat_id = event->target_endpoint[0] ? event->target_endpoint : event->chat_id,
         .correlation_id = event->correlation_id,
         .event_lane = event->message_id[0] ? event->message_id : event->source};
-    return claw_event_router_publish(h, event, &context);
+    return router_publish(h, event, &context, 0, true);
 }
 esp_err_t claw_event_router_publish_trigger(claw_event_router_handle_t h, const char *source, const char *type,
                                             const char *key, const char *payload_json)

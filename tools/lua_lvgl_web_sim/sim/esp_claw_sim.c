@@ -28,6 +28,7 @@
 
 extern esp_err_t lua_lvgl_deinit_runtime(void);
 extern void sim_esp_compat_pump_once(void);
+extern int sim_ipc_lvgl_ready(lua_State *L);
 
 typedef struct {
     uint8_t r;
@@ -1668,9 +1669,19 @@ static int lua_thread_unlock(lua_State *L)
     return 1;
 }
 
+static int sim_clock_ms(lua_State *L)
+{
+    lua_pushnumber(L, emscripten_get_now());
+    return 1;
+}
+
 static int luaopen_thread(lua_State *L)
 {
     lua_newtable(L);
+    lua_pushcfunction(L, sim_ipc_lvgl_ready);
+    lua_setfield(L, -2, "_lvgl_ready");
+    lua_pushcfunction(L, sim_clock_ms);
+    lua_setfield(L, -2, "_clock_ms");
     lua_pushcfunction(L, lua_thread_start);
     lua_setfield(L, -2, "start");
     lua_pushcfunction(L, lua_thread_get);
@@ -1881,7 +1892,8 @@ int esp_claw_sim_run_file(const char *path)
     lua_sethook(s_lua, sim_lua_stop_hook, LUA_MASKCOUNT, 1000);
     sim_register_modules(s_lua);
     sim_extend_package_path(s_lua, path);
-    rc = luaL_loadbuffer(s_lua, script, strlen(script), path);
+    rc = luaL_dofile(s_lua, "/sim/ipc.lua");
+    if (rc == LUA_OK) rc = luaL_loadbuffer(s_lua, script, strlen(script), path);
     free(script);
     if (rc == LUA_OK) {
         rc = lua_pcall(s_lua, 0, 0, 0);

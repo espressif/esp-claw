@@ -112,8 +112,11 @@ configure_file(esp_claw_shell.html esp_claw_shell.html @ONLY)
 set(ESP_CLAW_SIM_COMMON_LINK_FLAGS "-O3 --shell-file ${CMAKE_CURRENT_BINARY_DIR}/esp_claw_shell.html -s USE_SDL=2 -s ASYNCIFY=1 -s ASYNCIFY_STACK_SIZE=262144 -s EXPORTED_RUNTIME_METHODS=['ccall','FS']")
 set(ESP_CLAW_SIM_RUNTIME_ASSETS "--preload-file ${PROJECT_SOURCE_DIR}/sim_assets/fonts@/fonts --preload-file ${PROJECT_SOURCE_DIR}/sim_assets/audio.lua@/sim/audio.lua")
 set(ESP_CLAW_SIM_EMBED_ASSETS "--embed-file ${PROJECT_SOURCE_DIR}/sim_assets/fonts@/fonts --embed-file ${PROJECT_SOURCE_DIR}/sim_assets/audio.lua@/sim/audio.lua")
+string(APPEND ESP_CLAW_SIM_RUNTIME_ASSETS " --preload-file ${PROJECT_SOURCE_DIR}/sim_assets/ipc.lua@/sim/ipc.lua")
+string(APPEND ESP_CLAW_SIM_EMBED_ASSETS " --embed-file ${PROJECT_SOURCE_DIR}/sim_assets/ipc.lua@/sim/ipc.lua")
 
 function(configure_esp_claw_sim_target target_name)
+set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/sim_assets/ipc.lua")
 set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/esp_claw_shell.html" "${PROJECT_SOURCE_DIR}/sim_assets/audio.lua")
 target_include_directories(${target_name} PRIVATE
     ${LUA_SRC_DIR}

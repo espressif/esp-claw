@@ -7,6 +7,10 @@
 
 #include "claw_lua_module.h"
 #include "lauxlib.h"
+#include "sdkconfig.h"
+#if CONFIG_CLAW_THREAD_IPC_BENCHMARK
+void lua_module_thread_push_benchmark(lua_State *L);
+#endif
 
 #define LUA_MODULE_THREAD_NAME "thread"
 
@@ -14,6 +18,12 @@ int luaopen_thread(lua_State *L)
 {
     lua_newtable(L);
     lua_module_thread_register_job_funcs(L);
+    lua_module_thread_push_ipc(L);
+    lua_setfield(L, -2, "ipc");
+#if CONFIG_CLAW_THREAD_IPC_BENCHMARK
+    lua_module_thread_push_benchmark(L);
+    lua_setfield(L, -2, "benchmark");
+#endif
 
     lua_module_thread_push_sync(L);
     lua_setfield(L, -2, "sync");

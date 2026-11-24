@@ -35,6 +35,7 @@ static int diagnostic_error(lua_State *L, esp_err_t err)
 // Caller unlocks only on success. No Lua allocation while locks are held.
 static esp_err_t diagnostic_lock(lua_State *L)
 {
+    if (claw_lua_ipc_background(L)) return ESP_ERR_NOT_ALLOWED;
     if (claw_lua_runtime_stop_requested(L)) return ESP_ERR_NOT_FINISHED;
     esp_err_t err = lua_lvgl_lock();
     if (err != ESP_OK) return err;

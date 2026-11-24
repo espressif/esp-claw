@@ -452,6 +452,25 @@ static atomic_uint bridge_outputs, bridge_requests, bridge_cleared, bridge_close
 static atomic_bool im_pending, fail_publish;
 static atomic_uint delivery_updates;
 static app_bridges_t test_bridges;
+esp_err_t claw_app_service_send_command(claw_app_service_handle_t handle, const claw_app_command_source_t *source,
+                                        const char *app_id, const char *command, const char *payload,
+                                        claw_app_command_id_t receipt)
+{
+    assert(handle == (claw_app_service_handle_t)&test_bridges);
+    assert(source->host->source == CLAW_EXECUTION_ROUTER && !source->instance);
+    assert(!strcmp(source->rule, "agent-to-ui") && !strcmp(app_id, "panel"));
+    assert(!strcmp(command, "show") && !strcmp(payload, "{}"));
+    strcpy(receipt, "1234567890abcdef");
+    return ESP_OK;
+}
+static void check_app_command_bridge(void)
+{
+    const claw_execution_context_t host = {.source = CLAW_EXECUTION_ROUTER};
+    app_bridges_t bridges = {.apps = (claw_app_service_handle_t)&test_bridges};
+    claw_router_command_id_t receipt;
+    assert(app_bridges_app_command(&bridges, &host, "agent-to-ui", "panel", "show", "{}", receipt) == ESP_OK);
+    assert(!strcmp(receipt, "1234567890abcdef"));
+}
 esp_err_t claw_im_host_record_delivery(claw_im_host_handle_t h, uint32_t session_id, uint32_t request_id, bool processed)
 {
     (void)h;
@@ -1028,6 +1047,7 @@ static void test_activity_snapshot(void)
 
 int main(int argc, char **argv)
 {
+    check_app_command_bridge();
     check_result_authority();
     assert(argc == 2);
     test_async_admission();

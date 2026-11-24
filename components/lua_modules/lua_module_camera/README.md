@@ -14,8 +14,8 @@ local camera = require("camera")
 - The module manages one active camera stream. Open the camera before calling
   `info()`, `list_formats()`, `get_frame()`, `flush()`, `set_vflip()`, or
   `set_hmirror()`.
-- A frame returned by `get_frame()` must be released before `camera.close()`.
-  The recommended pattern is a Lua 5.4+ `<close>` variable.
+- Each frame returned by `get_frame()` holds a driver buffer. Use a Lua 5.4+
+  `<close>` variable or transfer its sole view with `frame:send(sender)`.
 
 ```lua
 do
@@ -46,7 +46,9 @@ Returns an array of currently available capture devices:
 Pass a device's `path` to `camera.open()`. `capabilities` is a device-provided
 bitmask; this module does not provide constants for decoding it.
 
-The camera remains in use until `camera.close()` or job exit; garbage collection alone does not close it. If close fails, retry it before another job opens the camera. Frame objects have separate cleanup requirements, described below.
+The opening VM and each outstanding driver buffer retain the capture session.
+Explicit close or VM exit releases the VM's reference. A receiver can return
+its frame after the opening VM has exited.
 
 ## Open and close
 
@@ -77,8 +79,11 @@ The device may adjust a requested width, height, or format. Always call
 
 ### `camera.close()`
 
-Closes the active stream and returns `true`. It raises an error until every
-frame and every view derived from a frame has been released.
+Detaches the calling VM and returns `true`. Outstanding frames, including
+descriptors queued for another VM, keep the driver session and its hardware
+lease alive. Returning the last frame closes the stream. A new capture session
+can acquire the device after that point. The board's configured capture-buffer
+count bounds the number of outstanding frames.
 
 ## Inspect the active stream
 
@@ -91,8 +96,15 @@ Returns:
   width = integer,
   height = integer,
   pixel_format = string, -- four-character FOURCC
+  borrowed_frames = integer, -- driver buffers currently held by frames
 }
 ```
+
+The XIAO ESP32S3 Sense fixture `test/camera_ipc_frames.lua` runs two timed
+640×480 JPEG captures. Enable `CONFIG_CLAW_THREAD_IPC_BENCHMARK` and use two
+driver buffers. The first capture measures the native capture/release loop.
+The second transfers descriptors between Lua jobs and reports actual fps,
+peak borrowed buffers and returned frames.
 
 ### `camera.is_open()`
 

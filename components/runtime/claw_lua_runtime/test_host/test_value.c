@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "claw_lua_value.h"
 #include "lauxlib.h"
 #include "lualib.h"
@@ -38,6 +39,11 @@ int main(int argc, char **argv)
     assert(L);
     luaL_openlibs(L);
     load_json(L);
+    claw_lua_value_push_uint64(L, 16777217);
+    assert(lua_isinteger(L, -1) && lua_tointeger(L, -1) == 16777217);
+    claw_lua_value_push_uint64(L, UINT64_MAX);
+    assert(strcmp(lua_tostring(L, -1), "18446744073709551615") == 0);
+    lua_pop(L, 2);
     if (luaL_dofile(L, argv[1]) != LUA_OK) {
         fprintf(stderr, "%s\n", lua_tostring(L, -1));
         return 1;

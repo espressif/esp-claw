@@ -104,6 +104,8 @@ Closes the output device.
 
 ### `input:info()`
 
+The input snapshot includes `dropped_bytes`, the cumulative loss for this subscriber. For continuous PCM, allocate a reusable buffer with `require("thread").ipc.buffer(bytes)` and call `input:read_into(buffer[,bytes[,timeout_ms]])`. The return value is the number of bytes delivered. A short read is valid. Zero timeout probes the subscriber immediately. The capture task wakes the waiting job when data is ready. Close the input to detach the subscriber.
+
 Returns the same fields as `output:info()`, with `role = "input"`.
 
 ### `input:set_volume(percent)` / `input:get_volume()`

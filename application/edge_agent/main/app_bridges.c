@@ -14,6 +14,14 @@
 
 static const char *TAG = "app_bridges";
 
+esp_err_t app_bridges_app_command(void *ctx, const claw_execution_context_t *host, const char *rule,
+    const char *app_id, const char *command, const char *payload_json, claw_router_command_id_t reply_id)
+{
+    app_bridges_t *bridges = ctx;
+    const claw_app_command_source_t source = {.host = host, .rule = rule};
+    return claw_app_service_send_command(bridges->apps, &source, app_id, command, payload_json, reply_id);
+}
+
 #if CONFIG_APP_AGENT_EVENT_LOG
 static void trace_agent_event(const agent_host_event_t *view)
 {

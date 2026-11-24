@@ -141,6 +141,9 @@ static void lua_lvgl_release_runtime_locked(void)
     s_lvgl.root_screen = NULL;
     s_lvgl.runtime_initialized = false;
     s_lvgl.runtime_owner = NULL;
+    claw_lua_ipc_clear_signal(s_lvgl.ipc_owner, CLAW_IPC_LVGL);
+    claw_lua_ipc_release(s_lvgl.ipc_owner);
+    s_lvgl.ipc_owner = NULL;
     s_lvgl.runtime = NULL;
     s_lvgl.flush_callbacks_registered = false;
     s_lvgl.flush_pending = false;
@@ -216,6 +219,7 @@ static int lua_lvgl_init(lua_State *L)
     if (job_id == NULL) {
         return luaL_error(L, "lvgl init requires an asynchronous Lua job context");
     }
+    if (claw_lua_ipc_background(L)) return luaL_error(L, "background Apps cannot own a display");
 
     if (!s_lvgl.mutex) {
         s_lvgl.mutex = xSemaphoreCreateMutex();
@@ -293,6 +297,8 @@ static int lua_lvgl_init(lua_State *L)
     s_lvgl.root_screen = root_screen;
     s_lvgl.runtime_initialized = true;
     s_lvgl.runtime_owner = L;
+    s_lvgl.ipc_owner = claw_lua_ipc_self(L);
+    claw_lua_ipc_retain(s_lvgl.ipc_owner);
     s_lvgl.runtime = claw_lua_runtime_from_state(L);
     s_lvgl.task_stop = false;
     lua_lvgl_unlock();

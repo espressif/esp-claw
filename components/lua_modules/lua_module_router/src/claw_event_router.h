@@ -40,6 +40,11 @@ typedef esp_err_t (*claw_event_router_im_send_fn)(void *ctx, const claw_event_ro
                                                 const claw_event_router_action_context_t *action);
 typedef esp_err_t (*claw_event_router_agent_input_fn)(void *ctx, const claw_event_router_input_t *input,
                                                     const claw_event_router_action_context_t *action);
+// Admission is synchronous. Payload and trusted native ingress context are borrowed.
+#define CLAW_ROUTER_COMMAND_RECEIPTS 4
+typedef char claw_router_command_id_t[17];
+typedef esp_err_t (*claw_event_router_app_command_fn)(void *ctx, const claw_execution_context_t *ingress,
+    const char *rule, const char *app_id, const char *command, const char *payload_json, claw_router_command_id_t reply_id);
 
 typedef enum {
     CLAW_EVENT_ROUTER_UNMATCHED,
@@ -59,6 +64,8 @@ typedef struct {
     uint64_t revision; // Snapshot acquired when this event starts execution.
     char first_rule_id[64];
     char ack[256];
+    uint8_t command_count;
+    claw_router_command_id_t command_ids[CLAW_ROUTER_COMMAND_RECEIPTS];
 } claw_event_router_result_t;
 
 // Borrowed values; called on a separate bounded result worker without router locks.
@@ -84,6 +91,7 @@ typedef struct {
     uint32_t task_stack_bytes;       // 8192..65536.
     claw_event_router_im_send_fn im_send; // Optional native actions; no registry or dispatch queue.
     claw_event_router_agent_input_fn agent_input;
+    claw_event_router_app_command_fn app_command;
     void *action_ctx; // Borrowed until this router has drained.
     claw_event_router_result_cb_t on_result;
     void *user_ctx;

@@ -22,6 +22,7 @@ corepack pnpm dev
 | --- | --- |
 | `index` | IM、事件入口、Router、Agent、Lua 五个运行职责 |
 | `message_flow` / `runtime` | 默认 IM 往返与 Agent 执行 |
+| `lua_ipc` | 规则向已运行的 App 投递命令、唤醒其 Job 并接收业务回复 |
 | `agent_admission` | 异步接纳回执与 Session 流读取 |
 | `router_concurrency` | 同 key 保序、跨 key 推进及执行限制 |
 | `router_cancellation` / `lifecycle` | 局部取消与整个应用关停的不同顺序 |

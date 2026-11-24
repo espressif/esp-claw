@@ -1,6 +1,7 @@
 local lvgl, storage, json = require("lvgl"), require("storage"), require("json")
-local thread, image, delay = require("thread"), require("image"), require("delay")
+local thread, image, app = require("thread"), require("image"), require("app")
 local display_shape = require("display_shape")
+local recovery = require("store_recovery")
 local scripts = assert(require("runtime").context().script_path:match("^(.*)/[^/]+$"))
 local root = storage.get_root_dir()
 local cache = storage.join_path(root, "cache", "app_store")
@@ -9,7 +10,9 @@ local launch = args or {}
 local default_server = (launch.server or "https://skills-lab.esp-claw.com"):gsub("/+$", "")
 -- A shape in args overrides the board outline and draws a preview mask, for testing on other panels.
 local shape_override = launch.shape and { shape = launch.shape, corner_radius = launch.corner_radius } or nil
-local job, queue = "app_store_worker", "app_store_progress"
+local worker_name = "app_store_worker"
+local worker, target_id
+local published = {}
 local items, selected, task = {}, nil, nil
 local running, closing, owned = true, false, false
 local language, server, server_draft, tab = "en", default_server, default_server, 1
@@ -90,23 +93,22 @@ local function save_settings()
     storage.set_app_setting(settings_key, json.encode({ language = language, server = server }))
 end
 
-local function erase(path)
-    if storage.exists(path) then storage.remove(path) end
-end
-
 local function worker_active()
-    local info = thread.get(job)
-    local state = info and info.status
+    local info = thread.get(worker_name)
+    local state = type(info) == "table" and info.status
     return state == "running" or state == "queued" or state == "stopping"
 end
 
 local function installed(id)
-    if storage.exists("/system/apps/" .. id .. "/launcher.json") then return "builtin" end
-    if storage.exists(root .. "/apps/" .. id .. "/launcher.json") then return "installed" end
+    return published[id]
 end
 
 local function reload()
     items = read(cache .. "/catalog.json") or {}
+    published = {}
+    for _, entry in ipairs(assert(app.list())) do
+        published[entry.app_id] = entry.manage_mode == "runtime" and "installed" or "builtin"
+    end
     local seen = {}
     for _, item in ipairs(items) do seen[item.id] = true end
     for _, base in ipairs({ root .. "/apps", "/system/apps" }) do
@@ -234,17 +236,15 @@ end
 
 local function start(action, item)
     if task or worker_active() then notice = t("busy"); return end
-    erase(cache .. "/result.json")
-    erase(cache .. "/cancel")
-    while thread.sync.queue_recv(queue, 0) do end
-    local ok, err = thread.start(scripts .. "/store_worker.lua", { action = action, id = item and item.id, size = item and item.totalSize, server = server, language = language, queue = queue }, { name = job, exclusive = job, replace = false, timeout_ms = 0 })
-    if not ok then print("[AppStore] start: " .. tostring(err)); notice = t("start_failed"); return end
+    local receipt, err = thread.start(scripts .. "/store_worker.lua", { action = action, id = item and item.id, size = item and item.totalSize, server = server, language = language }, { name = worker_name, exclusive = worker_name, replace = false, timeout_ms = 0, watch = true })
+    if not receipt then print("[AppStore] start: " .. tostring(err.message)); notice = t("start_failed"); return end
+    worker, target_id = receipt, item and item.id
     task, notice, percent, confirm, settings_confirm, dirty = action, t("connecting"), 0, false, nil, true
 end
 
 local function exit()
-    if task or worker_active() then
-        storage.write_file(cache .. "/cancel", "1")
+    if worker then
+        thread.ipc.request_cancel(worker.job_id)
         closing, notice = true, t("cancelling")
     else
         running = false
@@ -409,7 +409,7 @@ local function render_settings(parent, x, y, w, h)
     local cache_text = settings_confirm == "cache" and with_icon(S.WARNING, t("confirm")) or with_icon(S.TRASH, t("clear_cache"))
     local apps_text = settings_confirm == "apps" and with_icon(S.WARNING, t("confirm")) or with_icon(S.TRASH, t("clear_apps"))
     button(form, cache_text, M.pad, cursor, danger_w, function()
-        if task then notice = t("busy"); return end
+        if task or worker_active() then notice, dirty = t("busy"), true; return end
         if settings_confirm == "cache" then clear_cache() else settings_confirm, notice, dirty = "cache", t("confirm_cache"), true end
     end, "danger")
     local apps_y = stacked and cursor + M.button_h + M.gap or cursor
@@ -623,7 +623,8 @@ local function render()
 end
 
 local function failure(result)
-    local message = result and result.error or "worker stopped"
+    local detail = result and result.error
+    local message = type(detail) == "table" and detail.message or detail or "worker stopped"
     print("[AppStore] " .. message)
     if message:find("Cancelled", 1, true) then return t("cancelled") end
     if message:find("storage", 1, true) or message:find("write", 1, true) then return t("storage_failed") end
@@ -642,11 +643,7 @@ local function run()
     lvgl.init()
     owned = true
     load_settings()
-    assert(not worker_active(), "App Store worker is still running; retry shortly")
     for _, path in ipairs({ root .. "/cache", cache }) do if not storage.exists(path) then storage.mkdir(path) end end
-    while thread.sync.queue_recv(queue, 0) do end
-    thread.sync.queue_delete(queue)
-    assert(thread.sync.queue_create(queue, { depth = 8, item_size = 512 }))
     screen = lvgl.create_screen()
     width, height = screen:get_size()
     assert(width >= 125 and height >= 240, "App Store needs a 125x240 or larger display")
@@ -659,39 +656,31 @@ local function run()
     screen:clear_flag("SCROLLABLE")
     screen:load()
     reload()
-    start("catalog")
-    local ticks = 0
+    if recovery.reopen() then notice = t("installed_done") else start("catalog") end
     while running do
-        lvgl.process_events(0)
         if dirty and not url_editor then dirty = false; render() end
-        ticks = ticks + 1
-        if ticks % 8 == 0 then
-            while true do
-                local message = thread.sync.queue_recv(queue, 0)
-                if not message then break end
-                local payload = json.decode(message)
-                if not closing then notice, percent = payload.text, payload.value end
-            end
-            if task and not worker_active() then
-                local result = read(cache .. "/result.json")
-                notice = result and result.ok and (task == "install" and t("installed_done") or task == "clear_apps" and t("apps_cleared") or t("done")) or failure(result)
-                task, percent = nil, 0
-                reload()
-                if closing then running = false end
-            end
-            update_status()
+        update_status()
+        local watch = worker and worker.watch
+        local ready = assert(thread.ipc.wait({ "lvgl", watch }))
+        if ready.lvgl then lvgl.process_events(0, 8) end
+        if watch and ready[watch] == "progress" and not closing then
+            local payload = watch:progress()
+            if payload then notice, percent = payload.text, payload.value end
+        elseif watch and ready[watch] == "progress" then
+            watch:progress()
+        elseif watch and ready[watch] == "terminal" then
+            local result = watch:result()
+            local committed = task == "install" and target_id and recovery.reconcile(worker.job_id)
+            notice = (committed or result and result.status == "done") and
+                (task == "install" and t("installed_done") or task == "clear_apps" and t("apps_cleared") or t("done")) or failure(result)
+            worker, task, target_id, percent = nil, nil, nil, 0
+            reload()
+            if closing then running = false end
         end
-        delay.delay_ms(30)
     end
 end
 
 local ok, err = xpcall(run, tostring)
-if task then pcall(storage.write_file, cache .. "/cancel", "1") end
+if worker then thread.ipc.request_cancel(worker.job_id); worker.watch:close() end
 if owned then lvgl.deinit() end
-if not worker_active() then
-    pcall(function()
-        while thread.sync.queue_recv(queue, 0) do end
-        thread.sync.queue_delete(queue)
-    end)
-end
 if not ok then error(err) end

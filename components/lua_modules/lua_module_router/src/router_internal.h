@@ -29,7 +29,7 @@ typedef struct router_execution_t router_execution_t;
 typedef struct router_event_t {
     claw_event_t event;
     claw_execution_context_t context;
-    bool cancelled, parked;
+    bool cancelled, parked, native_ingress;
     router_execution_t *resume;
     claw_event_router_result_t result;
     size_t bytes;
@@ -89,7 +89,7 @@ struct claw_event_router_t {
 void router_lock(claw_event_router_handle_t h);
 void router_unlock(claw_event_router_handle_t h);
 esp_err_t router_publish(claw_event_router_handle_t h, const claw_event_t *event,
-                         const claw_execution_context_t *ctx, unsigned hops);
+                         const claw_execution_context_t *ctx, unsigned hops, bool native_ingress);
 void router_execution_start(router_execution_t *execution);
 router_execution_state_t router_execution_step(router_execution_t *execution);
 void router_execution_reset(router_execution_t *execution);

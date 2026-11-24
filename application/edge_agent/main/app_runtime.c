@@ -251,6 +251,8 @@ static esp_err_t create_router_and_im(app_runtime_handle_t rt)
     router.recovery_rules_path = rt->paths.router_recovery_path;
     router.im_send = app_bridges_send_message;
     router.agent_input = app_bridges_agent_input;
+    rt->core.apps = rt->apps;
+    router.app_command = app_bridges_app_command;
     router.action_ctx = &rt->core;
     router.on_result = app_bridges_on_result;
     router.user_ctx = &rt->core;

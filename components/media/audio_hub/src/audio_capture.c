@@ -62,6 +62,8 @@ struct audio_capture_subscriber {
     StreamBufferHandle_t     ring;
     SemaphoreHandle_t        io_mtx;
     uint64_t                 dropped_bytes;
+    audio_capture_ready_cb_t ready;
+    void                    *ready_ctx;
     char                    *owner_tag;
     struct audio_capture_t  *parent;
 };
@@ -76,6 +78,7 @@ static size_t capture_ring_send_drop_new(struct audio_capture_subscriber *sub, c
     }
     size_t dropped = 0;
     size_t sent = xStreamBufferSend(sb, data, bytes, 0);
+    if (sent && sub->ready) sub->ready(sub->ready_ctx);
     dropped += bytes - sent;
     if (dropped > 0) {
         sub->dropped_bytes += dropped;
@@ -586,6 +589,8 @@ esp_err_t audio_capture_close_subscriber(audio_capture_sub_handle_t sub)
     }
     xSemaphoreTake(sub->io_mtx, portMAX_DELAY);
     sub->open = false;
+    sub->ready = NULL;
+    sub->ready_ctx = NULL;
     capture_delete_ring(sub);
     sub_reset_conv(sub);
     if (sub->owner_tag) { free(sub->owner_tag); sub->owner_tag = NULL; }
@@ -656,4 +661,27 @@ esp_err_t audio_capture_sub_get_dropped_bytes(audio_capture_sub_handle_t sub,
     *dropped_bytes = sub->dropped_bytes;
     xSemaphoreGive(h->mtx);
     return ESP_OK;
+}
+
+esp_err_t audio_capture_sub_register_ready_cb(audio_capture_sub_handle_t sub, audio_capture_ready_cb_t cb, void *ctx)
+{
+    if (!sub || !sub->parent) return ESP_ERR_INVALID_ARG;
+    xSemaphoreTake(sub->parent->mtx, portMAX_DELAY);
+    esp_err_t err = sub->open ? ESP_OK : ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK) {
+        sub->ready = cb;
+        sub->ready_ctx = ctx;
+        if (cb && xStreamBufferBytesAvailable(sub->ring)) cb(ctx);
+    }
+    xSemaphoreGive(sub->parent->mtx);
+    return err;
+}
+
+size_t audio_capture_sub_available(audio_capture_sub_handle_t sub)
+{
+    if (!sub || !sub->io_mtx) return 0;
+    xSemaphoreTake(sub->io_mtx, portMAX_DELAY);
+    size_t bytes = sub->open ? xStreamBufferBytesAvailable(sub->ring) : 0;
+    xSemaphoreGive(sub->io_mtx);
+    return bytes;
 }

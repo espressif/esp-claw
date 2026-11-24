@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "claw_lua_ipc.h"
 #include "lua_module_lcd.h"
 
 #include <stdbool.h>
@@ -568,6 +569,7 @@ static int lua_lcd_device_get_info(lua_State *L)
 
 static int lua_lcd_new(lua_State *L)
 {
+    if (claw_lua_ipc_background(L)) return luaL_error(L, "background Apps cannot open the LCD");
     return luaL_error(L, "lua_module_lcd: raw hardware creation is not supported until resource ownership is integrated");
 
     lua_lcd_create_config_t cfg;

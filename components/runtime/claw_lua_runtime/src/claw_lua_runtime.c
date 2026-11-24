@@ -62,6 +62,10 @@ typedef struct {
     char *reference_json;
     char *error;
     claw_lua_budget_handle_t budget;
+    claw_lua_ipc_handle_t ipc;
+    char *app_id;
+    claw_lua_job_id_t app_instance;
+    bool background;
 } lua_job_t;
 
 struct claw_lua_runtime_t {
@@ -71,6 +75,7 @@ struct claw_lua_runtime_t {
     bool frozen;
     size_t running;
     size_t router_running;
+    size_t background_running;
     lua_module_entry_t *modules;
     lua_cleanup_entry_t *cleanups;
     lua_path_entry_t *paths;
@@ -164,6 +169,8 @@ static void runtime_job_free(lua_job_t *job)
     free((void *)job->context.correlation_id);
     free((void *)job->context.event_lane);
     free(job->log); free(job->value_json); free(job->reference_json); free(job->error);
+    claw_lua_ipc_release(job->ipc);
+    free(job->app_id);
     claw_lua_budget_release(job->budget);
     claw_lua_cancel_release(job->cancel);
     free(job);
@@ -276,6 +283,10 @@ static void runtime_job_task(void *arg)
     if (err == ESP_OK && call) {
         call->runtime = handle; call->request = &job->request; call->context = &job->context;
         call->job_id = job->id; call->cancel = job->cancel; call->depth = job->depth; call->deadline_us = job->deadline_us;
+        call->ipc = job->ipc;
+        call->app_id = job->app_id;
+        call->app_instance = job->app_instance;
+        call->background = job->background;
         call->budget = job->budget; call->log = runtime_log; call->log_ctx = job;
         call->write = claw_lua_result_write; call->write_ctx = sink;
         job->outcome = claw_lua_vm_execute(call, &job->error);
@@ -293,6 +304,7 @@ static void runtime_job_task(void *arg)
     }
     free(call);
     claw_lua_result_sink_delete(sink);
+    claw_lua_ipc_finish(job->ipc);
     pthread_mutex_lock(&handle->mutex);
     job->finished_us = esp_timer_get_time();
     switch (job->outcome) {
@@ -312,19 +324,49 @@ static void runtime_job_task(void *arg)
     pthread_mutex_lock(&handle->mutex);
     if (job->router_lane) --handle->router_running;
     else --handle->running;
+    if (job->background) --handle->background_running;
     job->active = false;
+    // A woken parent can submit its next child with the released slot.
+    claw_lua_ipc_publish_terminal(job->ipc);
     pthread_mutex_unlock(&handle->mutex);
     claw_task_delete(NULL);
 }
 
-static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua_request_t *request,
-                                  const claw_execution_context_t *context, claw_lua_job_id_t out_id, const claw_lua_vm_call_t *parent)
+static void wake_cancelled_locked(claw_lua_runtime_handle_t handle)
 {
+    for (size_t i = 0; i < handle->config.max_jobs; i++) {
+        lua_job_t *job = handle->jobs[i];
+        if (job && job->active && claw_lua_cancel_requested(job->cancel)) claw_lua_ipc_signal(job->ipc, 0);
+    }
+}
+
+void claw_lua_runtime_wake_cancelled(claw_lua_runtime_handle_t handle)
+{
+    pthread_mutex_lock(&handle->mutex);
+    wake_cancelled_locked(handle);
+    pthread_mutex_unlock(&handle->mutex);
+}
+
+static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua_request_t *request,
+                                const claw_execution_context_t *context, claw_lua_job_id_t out_id,
+                                const claw_lua_vm_call_t *parent, const claw_lua_ipc_config_t *ipc,
+                                claw_lua_ipc_handle_t *endpoint)
+{
+    if (endpoint) *endpoint = NULL;
     if (!handle || !out_id || !runtime_context_valid(context) || !runtime_request_valid(handle, request)) return ESP_ERR_INVALID_ARG;
     lua_job_t *job = runtime_job_create(handle, request, context, parent);
     if (!job) return ESP_ERR_NO_MEM;
+    const char *app_id = parent ? parent->app_id : ipc ? ipc->app_id : NULL;
+    job->background = parent ? parent->background : ipc && ipc->background;
+    if (app_id) {
+        job->app_id = strdup(app_id);
+        if (!job->app_id) { runtime_job_free(job); return ESP_ERR_NO_MEM; }
+        memcpy(job->app_instance, parent ? parent->app_instance : job->id, sizeof(job->app_instance));
+    }
+    bool watch = parent && ipc && ipc->watch && endpoint;
+    esp_err_t err = claw_lua_ipc_create(job->budget, ipc, watch ? parent->ipc : NULL, &job->ipc);
+    if (err != ESP_OK) { runtime_job_free(job); return err; }
     pthread_mutex_lock(&handle->mutex);
-    esp_err_t err = ESP_OK;
     if (!handle->started) { err = ESP_ERR_INVALID_STATE; goto rejected; }
     size_t slot = handle->config.max_jobs;
     int64_t oldest = INT64_MAX;
@@ -332,7 +374,9 @@ static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua
         lua_job_t *other = handle->jobs[i];
         if (!other) { slot = i; oldest = -1; continue; }
         if (!strcmp(other->id, job->id)) { err = ESP_ERR_INVALID_STATE; goto rejected; }
-        if (!other->active && other->created_us < oldest) { slot = i; oldest = other->created_us; }
+        if (!other->active && !claw_lua_ipc_pinned(other->ipc) && other->created_us < oldest) {
+            slot = i; oldest = other->created_us;
+        }
         if (!other->active || !runtime_owned(other, context)) continue;
         bool same_name = request->name && other->request.name && !strcmp(request->name, other->request.name);
         bool same_exclusive = request->exclusive && other->request.exclusive && !strcmp(request->exclusive, other->request.exclusive);
@@ -341,6 +385,7 @@ static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua
             // and return busy until its cleanup has actually finished.
             if (request->replace && !claw_lua_job_status_terminal(other->status)) {
                 claw_lua_cancel_request(other->cancel); other->status = CLAW_LUA_JOB_STOPPING;
+                wake_cancelled_locked(handle);
             }
             err = CLAW_LUA_ERR_BUSY;
             goto rejected;
@@ -348,8 +393,9 @@ static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua
     }
     // The router's reserved slot guarantees progress under ordinary load; it
     // must not prevent other router keys from using spare ordinary slots.
-    job->router_lane = !parent && context->source == CLAW_EXECUTION_ROUTER && !handle->router_running;
+    job->router_lane = !parent && !job->app_id && context->source == CLAW_EXECUTION_ROUTER && !handle->router_running;
     if (slot == handle->config.max_jobs ||
+        (job->background && handle->background_running + 2 >= handle->config.max_concurrent) ||
         (!job->router_lane && handle->running >= handle->config.max_concurrent)) {
         err = CLAW_LUA_ERR_BUSY; goto rejected;
     }
@@ -359,12 +405,14 @@ static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua
     job->status = CLAW_LUA_JOB_QUEUED;
     if (job->router_lane) ++handle->router_running;
     else ++handle->running;
+    if (job->background) ++handle->background_running;
     const claw_task_config_t task_config = {
         .name = "lua_job", .stack_size = handle->config.task_stack_bytes,
         .priority = LUA_RUNTIME_TASK_PRIORITY, .core_id = tskNO_AFFINITY,
         .stack_policy = CLAW_TASK_STACK_PREFER_PSRAM,
     };
     if (claw_task_create(&task_config, runtime_job_task, job, NULL) != pdPASS) {
+        if (job->background) --handle->background_running;
         if (job->router_lane) --handle->router_running;
         else --handle->running;
         handle->jobs[slot] = NULL;
@@ -372,6 +420,10 @@ static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua
         goto rejected;
     }
     memcpy(out_id, job->id, sizeof(job->id));
+    if (endpoint) {
+        claw_lua_ipc_retain(job->ipc);
+        *endpoint = job->ipc;
+    }
     pthread_mutex_unlock(&handle->mutex);
     return ESP_OK;
 rejected:
@@ -383,16 +435,51 @@ rejected:
 esp_err_t claw_lua_runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua_request_t *request,
                                   const claw_execution_context_t *context, claw_lua_job_id_t out_id)
 {
-    return runtime_submit(handle, request, context, out_id, NULL);
+    return runtime_submit(handle, request, context, out_id, NULL, NULL, NULL);
+}
+
+esp_err_t claw_lua_ipc_submit(claw_lua_runtime_handle_t handle, const claw_lua_request_t *request,
+                              const claw_execution_context_t *context, const claw_lua_ipc_config_t *config,
+                              claw_lua_job_id_t id, claw_lua_ipc_handle_t *endpoint)
+{
+    return runtime_submit(handle, request, context, id, NULL, config, endpoint);
 }
 
 esp_err_t claw_lua_runtime_start_child(lua_State *L, const claw_lua_request_t *request, claw_lua_job_id_t out_id)
+{
+    return claw_lua_ipc_start(L, request, NULL, out_id, NULL);
+}
+
+esp_err_t claw_lua_ipc_start(lua_State *L, const claw_lua_request_t *request, const claw_lua_ipc_config_t *config,
+                             claw_lua_job_id_t out_id, claw_lua_ipc_handle_t *endpoint)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
     if (!call || !request || !out_id) return ESP_ERR_INVALID_ARG;
     if (claw_lua_runtime_stop_requested(L)) return ESP_ERR_INVALID_STATE;
     if (call->depth >= call->runtime->config.max_nested_depth) return ESP_ERR_INVALID_SIZE;
-    return runtime_submit(call->runtime, request, call->context, out_id, call);
+    return runtime_submit(call->runtime, request, call->context, out_id, call, config, endpoint);
+}
+
+esp_err_t claw_lua_ipc_open(lua_State *L, const char *id, claw_lua_ipc_handle_t *out)
+{
+    const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
+    if (!out || !id || !call || !call->ipc) return ESP_ERR_INVALID_ARG;
+    *out = NULL;
+    claw_lua_runtime_handle_t h = call->runtime;
+    pthread_mutex_lock(&h->mutex);
+    for (size_t i = 0; i < h->config.max_jobs; i++) {
+        lua_job_t *job = h->jobs[i];
+        if (job && !strcmp(id, job->id) && job->context.source == call->context->source &&
+            job->context.session_id == call->context->session_id &&
+            !strcmp(job->context.principal, call->context->principal) &&
+            !strcmp(job->app_instance, call->app_instance ? call->app_instance : "")) {
+            claw_lua_ipc_retain(job->ipc);
+            *out = job->ipc;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&h->mutex);
+    return *out ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
 static lua_job_t *runtime_find_locked(claw_lua_runtime_handle_t handle, const char *selector,
@@ -568,6 +655,7 @@ esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t handle, const char *
     if (job && job->active && !claw_lua_job_status_terminal(job->status)) {
         claw_lua_cancel_request(job->cancel);
         job->status = CLAW_LUA_JOB_STOPPING;
+        wake_cancelled_locked(handle);
     }
     pthread_mutex_unlock(&handle->mutex);
     return job ? ESP_OK : ESP_ERR_NOT_FOUND;
@@ -584,6 +672,7 @@ esp_err_t claw_lua_runtime_cancel_all(claw_lua_runtime_handle_t handle, const ch
         claw_lua_cancel_request(job->cancel);
         job->status = CLAW_LUA_JOB_STOPPING;
     }
+    wake_cancelled_locked(handle);
     pthread_mutex_unlock(&handle->mutex);
     return ESP_OK;
 }
@@ -622,6 +711,7 @@ esp_err_t claw_lua_runtime_stop(claw_lua_runtime_handle_t handle, uint32_t wait_
             job->status = CLAW_LUA_JOB_STOPPING;
         }
     }
+    wake_cancelled_locked(handle);
     pthread_mutex_unlock(&handle->mutex);
     int64_t deadline = esp_timer_get_time() + (int64_t)wait_ms * 1000;
     for (;;) {

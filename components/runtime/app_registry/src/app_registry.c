@@ -37,6 +37,8 @@ typedef struct {
     char *entry;
     char *icon;
     char *args_json;
+    char *commands_json;
+    bool background;
     int order;
     bool visible;
     app_registry_manage_mode_t manage_mode;
@@ -156,6 +158,35 @@ static esp_err_t read_file_dup(const char *path, char **out_text)
     return ESP_OK;
 }
 
+static bool bounded_string(const cJSON *value, size_t maximum)
+{
+    return cJSON_IsString(value) && value->valuestring[0] && strlen(value->valuestring) <= maximum;
+}
+
+static bool command_permissions_valid(const cJSON *commands)
+{
+    if (!commands) return true;
+    if (!cJSON_IsObject(commands)) return false;
+    const cJSON *command, *field, *item;
+    cJSON_ArrayForEach(command, commands) {
+        if (!app_registry_id_is_valid(command->string) || !cJSON_IsObject(command) ||
+            cJSON_GetObjectItemCaseSensitive(commands, command->string) != command) return false;
+        cJSON_ArrayForEach(field, command) {
+            bool apps = !strcmp(field->string, "apps");
+            if ((!apps && strcmp(field->string, "rules")) || !cJSON_IsArray(field) ||
+                cJSON_GetObjectItemCaseSensitive(command, field->string) != field) return false;
+            cJSON_ArrayForEach(item, field) {
+                if (apps) {
+                    if (!cJSON_IsString(item) || !app_registry_id_is_valid(item->valuestring)) return false;
+                } else if (!cJSON_IsObject(item) || cJSON_GetArraySize(item) != 2 ||
+                        !bounded_string(cJSON_GetObjectItemCaseSensitive(item, "id"), 63) ||
+                        !bounded_string(cJSON_GetObjectItemCaseSensitive(item, "principal"), 127)) return false;
+            }
+        }
+    }
+    return true;
+}
+
 static void free_entry(app_registry_owned_entry_t *entry)
 {
     if (!entry) {
@@ -167,6 +198,7 @@ static void free_entry(app_registry_owned_entry_t *entry)
     free(entry->entry);
     free(entry->icon);
     free(entry->args_json);
+    free(entry->commands_json);
     memset(entry, 0, sizeof(*entry));
 }
 
@@ -238,6 +270,8 @@ static esp_err_t parse_manifest(const char *app_id, const char *app_dir, app_reg
     cJSON *args = cJSON_GetObjectItemCaseSensitive(root, "args");
     cJSON *order = cJSON_GetObjectItemCaseSensitive(root, "order");
     cJSON *visible = cJSON_GetObjectItemCaseSensitive(root, "visible");
+    cJSON *mode = cJSON_GetObjectItemCaseSensitive(root, "run_mode");
+    cJSON *commands = cJSON_GetObjectItemCaseSensitive(root, "commands");
     bool has_icon = icon != NULL;
     bool has_args = args != NULL;
     const char *bad = NULL, *hint = NULL;
@@ -258,6 +292,11 @@ static esp_err_t parse_manifest(const char *app_id, const char *app_dir, app_reg
         bad = "order"; hint = "Use an integer for Launcher ordering";
     } else if (visible && !cJSON_IsBool(visible)) {
         bad = "visible"; hint = "Use true or false";
+    } else if (mode && (!cJSON_IsString(mode) ||
+               (strcmp(mode->valuestring, "foreground") && strcmp(mode->valuestring, "background")))) {
+        bad = "run_mode"; hint = "Choose foreground or background";
+    } else if (!command_permissions_valid(commands)) {
+        bad = "commands"; hint = "Declare command names with apps or native principal/rule allowlists";
     }
     if (bad) {
         validation_issue(issue, bad, APP_REGISTRY_MANIFEST_NAME, hint);
@@ -271,10 +310,13 @@ static esp_err_t parse_manifest(const char *app_id, const char *app_dir, app_reg
     out->entry = path_join_dup(app_dir, entry->valuestring);
     out->icon = has_icon ? path_join_dup(app_dir, icon->valuestring) : NULL;
     out->args_json = has_args ? cJSON_PrintUnformatted(args) : strdup("{}");
+    out->commands_json = commands && commands->child ? cJSON_PrintUnformatted(commands) : NULL;
+    out->background = mode && !strcmp(mode->valuestring, "background");
     out->order = order ? order->valueint : 0;
     out->visible = visible ? cJSON_IsTrue(visible) : true;
     out->manage_mode = manage_mode;
-    if (!out->app_id || !out->app_dir || !out->display_name || !out->entry || !out->args_json || (has_icon && !out->icon)) {
+    if (!out->app_id || !out->app_dir || !out->display_name || !out->entry || !out->args_json ||
+        (commands && commands->child && !out->commands_json) || (has_icon && !out->icon)) {
         err = ESP_ERR_NO_MEM;
         goto cleanup;
     }
@@ -615,6 +657,8 @@ esp_err_t app_registry_foreach(app_registry_entry_cb_t callback, void *user_ctx)
             .order = entry->order,
             .visible = entry->visible,
             .manage_mode = entry->manage_mode,
+            .background = entry->background,
+            .commands_json = entry->commands_json,
         };
         esp_err_t err = callback(&view, user_ctx);
         if (err != ESP_OK) {

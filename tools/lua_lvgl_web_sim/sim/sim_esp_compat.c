@@ -14,6 +14,7 @@
 #include "lvgl.h"
 
 #include "claw_lua_module.h"
+#include "claw_lua_ipc.h"
 #include "claw_paths.h"
 #include "display_arbiter.h"
 #include "display_service.h"
@@ -957,6 +958,23 @@ bool claw_lua_runtime_stop_requested(lua_State *L)
 {
     (void)L;
     return EM_ASM_INT({ return Module.__stopRequested ? 1 : 0; }) != 0;
+}
+
+// Browser LVGL has one active display on the Asyncify thread.
+struct claw_lua_ipc_t { unsigned signals; };
+static struct claw_lua_ipc_t sim_ui_endpoint;
+claw_lua_ipc_handle_t claw_lua_ipc_self(lua_State *L) { (void)L; return &sim_ui_endpoint; }
+void claw_lua_ipc_retain(claw_lua_ipc_handle_t e) { (void)e; }
+void claw_lua_ipc_release(claw_lua_ipc_handle_t e) { (void)e; }
+void claw_lua_ipc_signal(claw_lua_ipc_handle_t e, unsigned bits) { if (e) e->signals |= bits; }
+void claw_lua_ipc_clear_signal(claw_lua_ipc_handle_t e, unsigned bits) { if (e) e->signals &= ~bits; }
+bool claw_lua_ipc_background(lua_State *L) { (void)L; return false; }
+uint32_t claw_lua_runtime_remaining_ms(lua_State *L, uint32_t ms) { (void)L; return ms; }
+int sim_ipc_lvgl_ready(lua_State *L)
+{
+    sim_esp_compat_pump_once();
+    lua_pushboolean(L, (sim_ui_endpoint.signals & CLAW_IPC_LVGL) != 0);
+    return 1;
 }
 
 const char *claw_lua_runtime_job_id(lua_State *L)
