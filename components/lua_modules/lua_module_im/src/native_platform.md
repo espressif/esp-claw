@@ -450,8 +450,10 @@ Selected fields reject duplicates, wrong types, malformed UTF-8 and excess lengt
 Media URL/key/filename validation occurs before any text is published. URLs are
 HTTPS, encrypted download parameters at most 512 bytes, filenames at most 255.
 
-The poll cursor advances only after the valid messages are admitted. Allocation
-or queue failure retains it, allowing redelivery; malformed messages are logged
+The poll cursor advances only after the valid messages are admitted. A full queue
+is retried in 50 ms slices for up to 1 s so redelivered duplicates can drain while
+the inbound worker runs. Allocation failure or a queue that stays full retains the cursor,
+allowing redelivery; malformed messages are logged
 and skipped with an error name and field path so a bad item does not block all
 later updates. Logs do not include message bodies or context tokens. The inbound
 worker keeps 64 recent chat/message hashes. It records a message before effects, publishes

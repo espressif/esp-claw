@@ -16,6 +16,14 @@ static void delay(claw_im_wechat_handle_t h, uint32_t ms)
     for (uint32_t waited = 0; waited < ms && !atomic_load(&h->stop); waited += WECHAT_IDLE_MS)
         vTaskDelay(pdMS_TO_TICKS(WECHAT_IDLE_MS));
 }
+// Waits for queue space in slices so redelivered duplicates drain while stop stays responsive.
+static bool enqueue(claw_im_wechat_handle_t h, wechat_message_t *m)
+{
+    for (uint32_t waited = 0; waited < WECHAT_ENQUEUE_MS && !atomic_load(&h->stop); waited += WECHAT_IDLE_MS)
+        if (xQueueSend(h->messages, &m, pdMS_TO_TICKS(WECHAT_IDLE_MS)) == pdTRUE)
+            return true;
+    return false;
+}
 void wechat_discard_messages(claw_im_wechat_handle_t h)
 {
     wechat_message_t *m;
@@ -60,7 +68,7 @@ static esp_err_t poll_once(claw_im_wechat_handle_t h)
             err = ESP_OK;
             continue;
         }
-        if (err == ESP_OK && xQueueSend(h->messages, &m, 0) != pdTRUE) {
+        if (err == ESP_OK && !enqueue(h, m)) {
             wechat_message_delete(m);
             err = ESP_ERR_TIMEOUT;
         }

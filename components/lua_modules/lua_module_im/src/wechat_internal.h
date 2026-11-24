@@ -16,6 +16,7 @@
 #define WECHAT_IDLE_MS 50
 #define WECHAT_RETRY_MS 2000
 #define WECHAT_LOCK_MS 1000
+#define WECHAT_ENQUEUE_MS 1000
 struct wechat_chat_t {
     char id[CLAW_IM_CHAT_BYTES];
     char *context;
