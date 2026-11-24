@@ -322,6 +322,33 @@ for (const width of [360, 1440])
     }
   });
 
+test('Dialogs close on backdrop clicks but not on drags that end on the backdrop', async () => {
+  const app = await setup(1440, 'schedules');
+  try {
+    const { w } = app;
+    const newTask = () =>
+      [...w.document.querySelectorAll('.page-header button')].find(
+        (button) => button.textContent.includes('New task') && !button.disabled,
+      );
+    await until(newTask, 'schedules loaded');
+    newTask().click();
+    await until(() => w.document.querySelector('dialog[open] input'), 'editor opened');
+    const dialog = w.document.querySelector('dialog[open]');
+    const backdrop = { bubbles: true, clientX: -5, clientY: -5 };
+    const input = dialog.querySelector('input');
+    input.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true }));
+    dialog.dispatchEvent(new w.MouseEvent('click', backdrop));
+    await delay(20);
+    assert.equal(dialog.open, true, 'drag from inside must keep the dialog open');
+    dialog.dispatchEvent(new w.PointerEvent('pointerdown', backdrop));
+    dialog.dispatchEvent(new w.MouseEvent('click', backdrop));
+    await until(() => !w.document.querySelector('dialog[open]'), 'backdrop click closes');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('Mobile edits mount the save bar outside the page scroller', async () => {
   const app = await setup(390);
   try {

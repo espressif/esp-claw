@@ -12,6 +12,18 @@ type DialogFrameProps = {
 /** Native modal focus, Escape handling and restoration, shared by navigation and editors. */
 export const DialogFrame: ParentComponent<DialogFrameProps> = (props) => {
   let element!: HTMLDialogElement;
+  // A drag that starts inside and ends on the backdrop still dispatches click on the dialog.
+  let pressedOutside = false;
+  const outside = (event: MouseEvent) => {
+    if (event.target !== element) return false;
+    const bounds = element.getBoundingClientRect();
+    return (
+      event.clientX < bounds.left ||
+      event.clientX > bounds.right ||
+      event.clientY < bounds.top ||
+      event.clientY > bounds.bottom
+    );
+  };
   createEffect(() => {
     if (props.open && !element.open) element.showModal();
     else if (!props.open && element.open) element.close();
@@ -30,16 +42,13 @@ export const DialogFrame: ParentComponent<DialogFrameProps> = (props) => {
           event.preventDefault();
           props.onClose();
         }}
+        onPointerDown={(event) => {
+          pressedOutside = outside(event);
+        }}
         onClick={(event) => {
-          if (event.target !== element) return;
-          const bounds = element.getBoundingClientRect();
-          if (
-            event.clientX < bounds.left ||
-            event.clientX > bounds.right ||
-            event.clientY < bounds.top ||
-            event.clientY > bounds.bottom
-          )
-            props.onClose();
+          const close = pressedOutside && outside(event);
+          pressedOutside = false;
+          if (close) props.onClose();
         }}
       >
         <Show when={props.open}>{props.children}</Show>
