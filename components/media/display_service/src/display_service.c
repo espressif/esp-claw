@@ -1309,10 +1309,8 @@ static esp_err_t display_service_exit_dummy_draw(const char *owner)
     /* Restore visibility before releasing RAW ownership, including overlay suspension. */
     ret = s_display.panel ? esp_lcd_panel_disp_on_off(s_display.panel, true) : ESP_ERR_INVALID_STATE;
     if (ret != ESP_OK) {
-        ESP_LOGE(TAG, "restore panel visibility failed: %s", esp_err_to_name(ret));
-        display_service_unlock();
-        display_service_dummy_unlock();
-        return ret;
+        ESP_LOGW(TAG, "restore panel visibility failed: %s", esp_err_to_name(ret));
+        ret = ESP_OK; /* Best effort: RAW ownership must still be released */
     }
     display_service_delete_dummy_input_blocker_locked();
     if (s_display.display != NULL && !s_display.dummy_draw_suspended) {
