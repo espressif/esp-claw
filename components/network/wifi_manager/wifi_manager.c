@@ -335,6 +335,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
             uint16_t reason = disc ? disc->reason : 0;
             strlcpy(s_ip_addr, "0.0.0.0", sizeof(s_ip_addr));
             s_connected_sta_ssid[0] = '\0';
+            xEventGroupClearBits(s_wifi_event_group, WIFI_CONNECTED_BIT);
             if (s_connected) {
                 s_connected = false;
                 notify_state_changed(false);
