@@ -123,8 +123,9 @@ unchecked copies. Inbound admission is volatile and does not promise replay or
 exactly-once delivery; stop discards queued work. Up to 16 attachments per message
 are processed. Their filenames include a per-message ordinal so successive
 attachments cannot overwrite an already published file reference. Existing files
-are preserved. Message IDs and chat IDs fail explicitly if they exceed Gateway
-limits.
+are preserved. Chat IDs fail explicitly if they exceed Gateway limits. QQ message
+IDs (about 117 bytes) exceed the 95-byte limit, so longer IDs are replaced by a
+stable `qq-<fnv1a64>` digest used for events, deduplication and attachment keys.
 
 QQ text uses 1,500-byte UTF-8 chunks and stops on the first error. Media uploads
 encode 3 KiB file chunks to Base64 and send them directly as one JSON request,

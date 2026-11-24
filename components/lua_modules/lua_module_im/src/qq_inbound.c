@@ -6,14 +6,18 @@
 #include "claw_utils_time.h"
 #include "esp_log.h"
 #include "freertos/task.h"
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #define QQ_ATTACHMENTS_PER_MESSAGE 16
 #define QQ_URL_BYTES 2048
+#define QQ_FNV_OFFSET UINT64_C(14695981039346656037)
+#define QQ_FNV_PRIME UINT64_C(1099511628211)
 static const char *TAG = "im_qq";
 typedef struct {
     char chat[CLAW_IM_CHAT_BYTES];
+    char id[CLAW_IM_CHAT_BYTES];
     const char *sender, *message, *text;
     unsigned attachment_index;
 } message_t;
@@ -26,19 +30,32 @@ static const char *string(cJSON *root, const char *key)
 {
     return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, key));
 }
+static uint64_t fnv1a(uint64_t hash, const char *text)
+{
+    for (const unsigned char *p = (const unsigned char *)text; *p; ++p) {
+        hash ^= *p;
+        hash *= QQ_FNV_PRIME;
+    }
+    return hash;
+}
 static uint64_t message_hash(const message_t *message)
 {
-    uint64_t hash = UINT64_C(14695981039346656037);
+    uint64_t hash = QQ_FNV_OFFSET;
     const char *parts[] = {message->chat, message->message};
     for (size_t i = 0; i < 2; ++i) {
-        for (const unsigned char *p = (const unsigned char *)parts[i]; *p; ++p) {
-            hash ^= *p;
-            hash *= UINT64_C(1099511628211);
-        }
+        hash = fnv1a(hash, parts[i]);
         hash ^= 0;
-        hash *= UINT64_C(1099511628211);
+        hash *= QQ_FNV_PRIME;
     }
     return hash ? hash : 1;
+}
+// QQ message ids (~117 bytes) exceed the shared IM id limit; long ids map to a stable digest.
+static void normalize_id(const char *id, char *out, size_t size)
+{
+    if (strlen(id) < size)
+        strcpy(out, id);
+    else
+        snprintf(out, size, "qq-%016" PRIx64, fnv1a(QQ_FNV_OFFSET, id));
 }
 void qq_discard_frames(claw_im_qq_handle_t h)
 {
@@ -135,8 +152,10 @@ static esp_err_t dispatch(claw_im_qq_handle_t h, cJSON *root)
     cJSON *data = cJSON_GetObjectItemCaseSensitive(root, "d");
     const char *kind = string(root, "t"), *id = string(data, "id"), *target = NULL, *sender = NULL, *prefix = NULL;
     cJSON *author = cJSON_GetObjectItemCaseSensitive(data, "author");
-    if (!kind || !id || !*id || strlen(id) >= CLAW_IM_CHAT_BYTES)
+    if (!kind || !id || !*id) {
+        ESP_LOGW(TAG, "Missing %s message id", kind ? kind : "event");
         return ESP_ERR_INVALID_RESPONSE;
+    }
     if (!strcmp(kind, "C2C_MESSAGE_CREATE")) {
         target = string(author, "user_openid");
         sender = target;
@@ -149,14 +168,18 @@ static esp_err_t dispatch(claw_im_qq_handle_t h, cJSON *root)
         return ESP_ERR_NOT_SUPPORTED;
     const char *text = string(data, "content");
     if (!target || !*target || strlen(target) + strlen(prefix) >= CLAW_IM_CHAT_BYTES ||
-        (sender && strlen(sender) >= CLAW_IM_CHAT_BYTES) || (text && strlen(text) > CLAW_IM_TEXT_BYTES))
+        (sender && strlen(sender) >= CLAW_IM_CHAT_BYTES) || (text && strlen(text) > CLAW_IM_TEXT_BYTES)) {
+        ESP_LOGW(TAG, "Invalid %s fields: target=%u sender=%u text=%u bytes", kind, target ? (unsigned)strlen(target) : 0,
+                 sender ? (unsigned)strlen(sender) : 0, text ? (unsigned)strlen(text) : 0);
         return ESP_ERR_INVALID_SIZE;
+    }
     message_t *message = calloc(1, sizeof(*message));
     if (!message)
         return ESP_ERR_NO_MEM;
     snprintf(message->chat, sizeof(message->chat), "%s%s", prefix, target);
     message->sender = sender ? sender : "";
-    message->message = id;
+    normalize_id(id, message->id, sizeof(message->id));
+    message->message = message->id;
     message->text = text ? text : "";
     uint64_t hash = message_hash(message);
     for (size_t i = 0; i < QQ_DEDUP_ITEMS; ++i)
@@ -170,7 +193,7 @@ static esp_err_t dispatch(claw_im_qq_handle_t h, cJSON *root)
                                                        .channel = "qq",
                                                        .chat_id = message->chat,
                                                        .sender_id = message->sender,
-                                                       .message_id = id,
+                                                       .message_id = message->message,
                                                        .event_type = "message",
                                                        .content_type = "text",
                                                        .text = text,

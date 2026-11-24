@@ -119,6 +119,7 @@ static bool cancel(void *ctx)
     (void)ctx;
     return atomic_load(&cancelled);
 }
+static char long_id[118], last_id[CLAW_IM_CHAT_BYTES];
 static atomic_bool online;
 static bool network_online(void *ctx)
 {
@@ -417,6 +418,13 @@ static void *ws_worker(void *ptr)
         else if (next == 4) {
             ws_chunk(c, "{", 1, 20, 0, 1, true);
             ws_chunk(c, "}", 1, 20, 5, 1, true);
+        } else if (next == 5) {
+            char frame[512];
+            snprintf(frame, sizeof(frame),
+                     "{\"op\":0,\"s\":3,\"t\":\"C2C_MESSAGE_CREATE\",\"d\":{\"id\":\"%s\",\"author\":{\"user_openid\":"
+                     "\"user\"},\"content\":\"long\"}}",
+                     long_id);
+            ws_json(c, frame, true);
         }
         usleep(1000);
     }
@@ -491,7 +499,9 @@ static esp_err_t ingress(const claw_im_gateway_inbound_event_t *e, void *ctx)
     assert(!strcmp(e->channel, "qq"));
     assert(claw_im_qq_stop(current, 0) == ESP_ERR_INVALID_STATE);
     if (!strcmp(e->event_type, "message")) {
-        assert(!strcmp(e->chat_id, !strcmp(e->message_id, "first") ? "c2c:user" : "group:group-id"));
+        bool c2c = !strcmp(e->message_id, "first") || !strncmp(e->message_id, "qq-", 3);
+        assert(!strcmp(e->chat_id, c2c ? "c2c:user" : "group:group-id"));
+        strcpy(last_id, e->message_id);
         atomic_fetch_add(&text_events, 1);
     } else {
         int index = atomic_load(&media_events);
@@ -623,6 +633,15 @@ int main(int argc, char **argv)
     atomic_store(&feed, 1);
     usleep(30000);
     assert(atomic_load(&text_events) == 1);
+    memcpy(long_id, "ROBOT1.0_", 9);
+    for (size_t i = 9; i < sizeof(long_id) - 1; ++i)
+        long_id[i] = (char)('A' + i % 26);
+    atomic_store(&feed, 5);
+    wait_count(&text_events, 2);
+    assert(strlen(last_id) == 19 && !strncmp(last_id, "qq-", 3));
+    atomic_store(&feed, 5);
+    usleep(30000);
+    assert(atomic_load(&text_events) == 2);
     atomic_store(&feed, 2);
     wait_count(&media_events, 2);
     assert(strcmp(paths[0], paths[1]));
