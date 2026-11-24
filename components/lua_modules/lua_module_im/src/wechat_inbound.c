@@ -94,6 +94,8 @@ void wechat_poll_task(void *ctx)
             delay(h, WECHAT_IDLE_MS);
             continue;
         }
+        if (!claw_im_gateway_wait_network(h->gateway, &h->stop))
+            break;
         esp_err_t err = poll_once(h);
         if (err != ESP_OK && !atomic_load(&h->stop))
             ESP_LOGW(TAG, "Polling failed: %d", err);

@@ -221,7 +221,8 @@ static esp_err_t create_services(app_runtime_handle_t rt, const app_startup_sett
     ESP_RETURN_ON_ERROR(claw_scheduler_service_create(&scheduler, &rt->core.scheduler), TAG, "Create scheduler");
 #endif
 #if CONFIG_APP_TIME_SYNC
-    const claw_time_sync_config_t time_sync = {.on_sync_success = app_bridges_time_synced,
+    const claw_time_sync_config_t time_sync = {.network_ready = app_bridges_network_ready,
+                                               .on_sync_success = app_bridges_time_synced,
                                                .on_sync_success_ctx = &rt->core};
     ESP_RETURN_ON_ERROR(claw_time_sync_service_create(&time_sync, &rt->time_sync), TAG, "Create time sync service");
 #endif
@@ -264,6 +265,7 @@ static esp_err_t create_router_and_im(app_runtime_handle_t rt)
     im.publish_ctx = &rt->core;
     im.catalog_path = rt->paths.im_catalog_path;
     im.attachment_root = rt->paths.im_attachment_root;
+    im.gateway.network_ready = app_bridges_network_ready;
     return claw_im_host_create(&im, &rt->core.im);
 }
 

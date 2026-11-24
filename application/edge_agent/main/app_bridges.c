@@ -11,6 +11,7 @@
 #include "claw_im_gateway.h"
 #include "esp_log.h"
 #include "sdkconfig.h"
+#include "wifi_manager.h"
 
 static const char *TAG = "app_bridges";
 
@@ -150,4 +151,12 @@ void app_bridges_time_synced(bool had_valid_time, void *ctx)
     esp_err_t err = bridges->scheduler ? claw_scheduler_service_handle_time_sync(bridges->scheduler) : ESP_OK;
     if (err != ESP_OK)
         ESP_LOGW(TAG, "Scheduler time rebase failed: %s", esp_err_to_name(err));
+}
+
+bool app_bridges_network_ready(void *ctx)
+{
+    (void)ctx;
+    wifi_manager_status_t status = {0};
+    wifi_manager_get_status(&status);
+    return status.sta_connected;
 }

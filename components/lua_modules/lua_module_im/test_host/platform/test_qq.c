@@ -119,6 +119,12 @@ static bool cancel(void *ctx)
     (void)ctx;
     return atomic_load(&cancelled);
 }
+static atomic_bool online;
+static bool network_online(void *ctx)
+{
+    (void)ctx;
+    return atomic_load(&online);
+}
 static void wait_count(atomic_int *n, int value)
 {
     for (int i = 0; i < 6000 && atomic_load(n) < value; ++i)
@@ -688,8 +694,27 @@ int main(int argc, char **argv)
     assert(claw_im_qq_delete(h) == ESP_OK && claw_im_qq_delete(other) == ESP_OK);
     assert(claw_im_gateway_stop(g, 0) == ESP_OK && claw_im_gateway_delete(g) == ESP_OK);
     assert(claw_im_gateway_stop(second, 0) == ESP_OK && claw_im_gateway_delete(second) == ESP_OK);
+    gateway_config = (claw_im_gateway_config_t)CLAW_IM_GATEWAY_DEFAULT_CONFIG();
+    gateway_config.network_ready = network_online;
+    assert(claw_im_gateway_create(&gateway_config, &g) == ESP_OK);
+    config.gateway = g;
+    assert(claw_im_qq_create(&config, &h) == ESP_OK);
+    int token_count = atomic_load(&tokens), ws_count = atomic_load(&ws_created);
+    assert(claw_im_qq_start(h) == ESP_OK);
+    usleep(300000);
+    assert(atomic_load(&tokens) == token_count && atomic_load(&ws_created) == ws_count);
+    assert(claw_im_qq_stop(h, 1000) == ESP_OK);
+    join_workers();
+    before = atomic_load(&identified);
+    assert(claw_im_qq_start(h) == ESP_OK);
+    atomic_store(&online, true);
+    wait_count(&identified, before + 1);
+    assert(claw_im_qq_stop(h, 1000) == ESP_OK);
+    join_workers();
+    assert(claw_im_qq_delete(h) == ESP_OK);
+    assert(claw_im_gateway_stop(g, 0) == ESP_OK && claw_im_gateway_delete(g) == ESP_OK);
     assert(!atomic_load(&active_http) && !atomic_load(&active_ws) &&
            atomic_load(&ws_created) == atomic_load(&ws_destroyed));
     puts("PASS: QQ token synchronization, SDK connection ownership, fragmentation, streaming upload, limits, "
-         "cancellation and cleanup");
+         "cancellation, network gating and cleanup");
 }

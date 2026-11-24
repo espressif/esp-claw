@@ -15,6 +15,7 @@
 #define MAX_PLATFORMS 32
 #define DRAIN_POLL_MS 10
 #define MAX_SEND_WORKERS 16
+#define NETWORK_POLL_MS 200
 
 esp_err_t claw_im_gateway_check_control(const claw_im_gateway_control_t *control)
 {
@@ -68,6 +69,8 @@ struct claw_im_gateway_t {
     bool stopping;
     claw_im_gateway_inbound_handler_fn inbound;
     void *inbound_ctx;
+    bool (*network_ready)(void *ctx);
+    void *network_ready_ctx;
 };
 typedef struct callback_frame_t {
     claw_im_gateway_handle_t gateway;
@@ -137,6 +140,8 @@ esp_err_t claw_im_gateway_create(const claw_im_gateway_config_t *config, claw_im
     }
     h->inbound = config->inbound_handler;
     h->inbound_ctx = config->inbound_user_ctx;
+    h->network_ready = config->network_ready;
+    h->network_ready_ctx = config->network_ready_ctx;
     *out = h;
     return ESP_OK;
 }
@@ -303,6 +308,12 @@ bool claw_im_gateway_channel_is_available(claw_im_gateway_handle_t h, const char
     callback_frame = frame.previous;
     release(h, p, false, 0);
     return ready;
+}
+bool claw_im_gateway_wait_network(claw_im_gateway_handle_t h, const atomic_bool *stop)
+{
+    while (!atomic_load(stop) && h->network_ready && !h->network_ready(h->network_ready_ctx))
+        vTaskDelay(pdMS_TO_TICKS(NETWORK_POLL_MS));
+    return !atomic_load(stop);
 }
 static bool message_valid(const claw_im_gateway_message_t *message)
 {

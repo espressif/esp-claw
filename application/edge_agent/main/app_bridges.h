@@ -43,3 +43,5 @@ void app_bridges_on_result(const claw_event_t *event, const claw_event_router_re
 esp_err_t app_bridges_publish_im(const claw_event_t *event, void *ctx);
 esp_err_t app_bridges_publish_schedule(const claw_event_t *event, void *ctx);
 void app_bridges_time_synced(bool had_valid_time, void *ctx);
+// Adapts the wifi_manager STA connection state to the network_ready callbacks of IM and time sync.
+bool app_bridges_network_ready(void *ctx);

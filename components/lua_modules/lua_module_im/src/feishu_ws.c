@@ -456,7 +456,7 @@ void feishu_connection_task(void *ctx)
     claw_im_feishu_handle_t h = ctx;
     while (!atomic_load(&h->stop) && !atomic_load(&h->started))
         vTaskDelay(pdMS_TO_TICKS(10));
-    while (!atomic_load(&h->stop)) {
+    while (claw_im_gateway_wait_network(h->gateway, &h->stop)) {
         uint32_t retry = FEISHU_RETRY_MS;
         esp_err_t err = run_connection(h, &retry);
         if (err != ESP_OK && !atomic_load(&h->stop))

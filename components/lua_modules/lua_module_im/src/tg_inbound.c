@@ -272,7 +272,7 @@ void tg_poll_task(void *ctx)
 {
     claw_im_tg_handle_t h = ctx;
     if (await_start(h)) {
-        while (!atomic_load(&h->stop)) {
+        while (claw_im_gateway_wait_network(h->gateway, &h->stop)) {
             esp_err_t err = poll_once(h);
             if (err != ESP_OK && !atomic_load(&h->stop)) {
                 ESP_LOGW(TAG, "Polling failed: %s", esp_err_to_name(err));

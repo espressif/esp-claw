@@ -299,7 +299,7 @@ void qq_connection_task(void *ctx)
     claw_im_qq_handle_t h = ctx;
     while (!atomic_load(&h->stop) && !atomic_load(&h->started))
         vTaskDelay(pdMS_TO_TICKS(10));
-    while (!atomic_load(&h->stop)) {
+    while (claw_im_gateway_wait_network(h->gateway, &h->stop)) {
         esp_err_t err = run_connection(h);
         if (err != ESP_OK && !atomic_load(&h->stop))
             ESP_LOGW(TAG, "Connection ended: %s", esp_err_to_name(err));

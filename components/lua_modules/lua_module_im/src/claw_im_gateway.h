@@ -5,6 +5,7 @@
  */
 #pragma once
 
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -93,6 +94,8 @@ typedef struct {
     uint32_t send_stack_bytes; // Per async worker, 8..64 KiB.
     claw_im_gateway_inbound_handler_fn inbound_handler; // Optional; NULL drops inbound events.
     void *inbound_user_ctx;
+    bool (*network_ready)(void *ctx); // Optional; NULL treats the network as always ready.
+    void *network_ready_ctx;
 } claw_im_gateway_config_t;
 
 #define CLAW_IM_GATEWAY_DEFAULT_CONFIG()                                                                               \
@@ -114,6 +117,8 @@ esp_err_t claw_im_gateway_set_platform_enabled(claw_im_gateway_handle_t handle, 
 // Disable admission and wait for outstanding platform calls before stopping its resources.
 esp_err_t claw_im_gateway_drain_platform(claw_im_gateway_handle_t handle, const char *channel, uint32_t timeout_ms);
 bool claw_im_gateway_channel_is_available(claw_im_gateway_handle_t handle, const char *channel);
+// Blocks a platform worker until the network is ready; returns false once stop is set.
+bool claw_im_gateway_wait_network(claw_im_gateway_handle_t handle, const atomic_bool *stop);
 esp_err_t claw_im_gateway_send_message(claw_im_gateway_handle_t handle, const claw_im_gateway_message_t *message);
 // Copies message strings and the control record, borrowing control.ctx until
 // completion. ESP_OK transfers one callback, which may run before return.

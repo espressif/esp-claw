@@ -4,6 +4,8 @@
 
 The host serializes backend registration, start, drain, stop and unregister. New registrations are disabled. Start enables ingress before the provider begins receiving; `is_ready` separately controls outbound availability. Registration is idempotent only for an identical backend. Channel names are copied (15 bytes maximum); capacity defaults to 8 and is limited to 32.
 
+The optional `network_ready` callback gates platform connection workers: `wait_network` blocks a worker, polling every 200 ms, until the callback reports ready or the worker's stop flag is set. NULL means always ready. Outbound sends are not gated, so offline-capable channels such as Local stay available.
+
 Concurrent callers may send and publish ingress. One outbound send per channel is admitted; another returns `ESP_ERR_INVALID_STATE` without retry. Different channels can send concurrently, so a provider registered for multiple channels must synchronize its own mutable state. Callbacks run outside gateway locks. Readiness checks and ingress callbacks also hold leases on the backend. No callback may escape asynchronously with borrowed message pointers.
 
 To stop a backend, call `drain_platform`: it disables new calls and waits for existing leases, then stop the provider's own tasks and unregister. A timeout retains the live backend and can be retried. Terminal gateway `stop` disables all admission and drains all channels. Delete requires a stopped gateway, all backends unregistered, and host callers quiesced. Self-draining from a callback is rejected, including through nested calls to another gateway.

@@ -42,7 +42,7 @@ typedef struct {
     const char *catalog_path;         /*!< Required session catalog file */
     const char *attachment_root;      /*!< Required inbound attachment directory */
     size_t max_inbound_file_bytes;    /*!< Required per-attachment limit for platform backends */
-    claw_im_gateway_config_t gateway; /*!< Gateway limits; the inbound handler is owned by the host */
+    claw_im_gateway_config_t gateway; /*!< Gateway limits and network gate; the inbound handler is owned by the host */
 } claw_im_host_config_t;
 
 #define CLAW_IM_HOST_DEFAULT_CONFIG()                                                                                  \
