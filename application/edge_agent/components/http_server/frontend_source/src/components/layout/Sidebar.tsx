@@ -2,16 +2,20 @@ import {
   Activity,
   Blocks,
   Bot,
+  CalendarClock,
   DatabaseZap,
   Folder,
   MessageSquareCode,
   MessagesSquare,
+  Route,
   Search,
   Settings,
   WifiPen,
+  Workflow,
 } from 'lucide-solid';
 import { createMemo, createSignal, For, Show, type Component } from 'solid-js';
 import { t } from '../../i18n';
+import { appStatus } from '../../state/config';
 import { isDirty, type TabId } from '../../state/dirty';
 import { StatusSummary } from './StatusBar';
 
@@ -27,6 +31,11 @@ const IconMemory: Component = () => <DatabaseZap class={iconClass} />;
 const IconServices: Component = () => <Blocks class={iconClass} />;
 const IconFiles: Component = () => <Folder class={iconClass} />;
 const IconWebIm: Component = () => <MessagesSquare class={iconClass} />;
+const IconAutomation: Component = () => <Workflow class={iconClass} />;
+const IconSchedules: Component = () => <CalendarClock class={iconClass} />;
+const IconRules: Component = () => <Route class={iconClass} />;
+
+type AutomationService = 'router' | 'scheduler';
 
 export type LeafNode = {
   kind: 'leaf';
@@ -39,14 +48,18 @@ export type LeafNode = {
     | 'navWebReq'
     | 'navMemory'
     | 'navServices'
+    | 'navSchedules'
+    | 'navRules'
     | 'navFiles'
     | 'navWebIm';
   icon: Component;
+  /** Hidden unless the firmware reports this compiled service. */
+  requires?: AutomationService;
 };
 export type GroupNode = {
   kind: 'group';
   id: string;
-  labelKey: 'navSystemSettings';
+  labelKey: 'navSystemSettings' | 'navAutomation';
   icon: Component;
   children: LeafNode[];
 };
@@ -68,9 +81,21 @@ export const NAV_TREE: NavNode[] = [
   },
   { kind: 'leaf', id: 'memory', labelKey: 'navMemory', icon: IconMemory },
   { kind: 'leaf', id: 'webim', labelKey: 'navWebIm', icon: IconWebIm },
+  {
+    kind: 'group',
+    id: 'automation',
+    labelKey: 'navAutomation',
+    icon: IconAutomation,
+    children: [
+      { kind: 'leaf', id: 'schedules', labelKey: 'navSchedules', icon: IconSchedules, requires: 'scheduler' },
+      { kind: 'leaf', id: 'rules', labelKey: 'navRules', icon: IconRules, requires: 'router' },
+    ],
+  },
   { kind: 'leaf', id: 'services', labelKey: 'navServices', icon: IconServices },
   { kind: 'leaf', id: 'files', labelKey: 'navFiles', icon: IconFiles },
 ];
+
+const leafVisible = (leaf: LeafNode) => !leaf.requires || !!appStatus()?.automation?.[leaf.requires];
 
 export const LEAF_IDS = collectLeafIds(NAV_TREE);
 export const navigationLabel = (id: TabId) =>
@@ -203,6 +228,7 @@ export const Sidebar: Component<SidebarProps> = (props) => {
   const renderGroup = (group: GroupNode) => {
     const isOpen = () => expanded().has(group.id) || isCollapsed();
     const activeChild = () => groupContains(group, props.current);
+    const visibleChildren = () => group.children.filter(leafVisible);
     return (
       <div>
         <button
@@ -216,7 +242,7 @@ export const Sidebar: Component<SidebarProps> = (props) => {
           ].join(' ')}
           onClick={() => {
             if (isCollapsed()) {
-              const first = group.children[0];
+              const first = visibleChildren()[0];
               if (first) handleSelect(first.id);
             } else {
               toggleGroup(group.id);
@@ -256,7 +282,7 @@ export const Sidebar: Component<SidebarProps> = (props) => {
         </button>
         <Show when={!isCollapsed() && isOpen()}>
           <ul class="flex flex-col gap-0.5 mt-0.5">
-            <For each={group.children}>
+            <For each={visibleChildren()}>
               {(leaf) => <li>{renderLeaf(leaf, { indent: true })}</li>}
             </For>
           </ul>
@@ -336,9 +362,11 @@ export const Sidebar: Component<SidebarProps> = (props) => {
         <ul class="flex flex-col gap-0.5 px-2">
           <For each={NAV_TREE}>
             {(node) => (
-              <li>
-                {node.kind === 'leaf' ? renderLeaf(node, { indent: false }) : renderGroup(node)}
-              </li>
+              <Show when={node.kind === 'leaf' ? leafVisible(node) : node.children.some(leafVisible)}>
+                <li>
+                  {node.kind === 'leaf' ? renderLeaf(node, { indent: false }) : renderGroup(node)}
+                </li>
+              </Show>
             )}
           </For>
         </ul>

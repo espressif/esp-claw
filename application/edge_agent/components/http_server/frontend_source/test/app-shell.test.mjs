@@ -24,6 +24,8 @@ const pageTitles = {
   memory: 'Memory Files',
   services: 'Services',
   files: 'Files',
+  schedules: 'Scheduled Tasks',
+  rules: 'Event Rules',
 };
 
 async function until(check, label) {
@@ -137,6 +139,51 @@ async function setup(width, page = 'basic') {
           psram_free: 10000000,
           http_stack_free: 9000,
         },
+        automation: { router: true, scheduler: true },
+      });
+    if (path === '/api/automation/rules')
+      return respond({
+        revision: '1',
+        rules: [
+          {
+            id: 'morning_notify',
+            match: { event_type: 'schedule', event_key: 'morning' },
+            consume_on_match: true,
+            actions: [{ type: 'im_send', input: { channel: 'web', chat_id: 'one', message: 'Hi' } }],
+          },
+        ],
+      });
+    if (path === '/api/automation/schedules')
+      return respond({
+        enabled: true,
+        now_ms: '1790000000000',
+        items: [
+          {
+            id: 'morning',
+            enabled: true,
+            kind: 'cron',
+            start_at_ms: '0',
+            end_at_ms: '0',
+            interval_ms: '0',
+            cron_expr: '0 9 * * *',
+            max_runs: 0,
+            event_type: 'schedule',
+            event_key: 'morning',
+            source_channel: 'time',
+            chat_id: '',
+            content_type: 'trigger',
+            session_policy: 'trigger',
+            text: 'morning',
+            payload_json: '{}',
+            status: 'scheduled',
+            next_fire_ms: '1790010000000',
+            last_fire_ms: '0',
+            last_success_ms: '0',
+            last_error_code: 0,
+            run_count: 0,
+            missed_count: 0,
+          },
+        ],
       });
     if (path === '/api/config') {
       if (options.method === 'POST') {
@@ -246,6 +293,8 @@ for (const width of [360, 1440])
         'memory',
         'services',
         'files',
+        'schedules',
+        'rules',
         'webim',
       ]) {
         app.w.location.hash = page;
@@ -260,6 +309,8 @@ for (const width of [360, 1440])
         await delay(60);
         assert.equal(app.w.document.querySelectorAll('.shell-header').length, 1, page);
         if (page === 'webim') assert.ok(app.w.document.querySelector('.chat-input'));
+        if (page === 'schedules') assert.match(app.w.document.body.textContent, /Handled by\s*morning_notify/);
+        if (page === 'rules') assert.match(app.w.document.body.textContent, /Triggered by\s*morning/);
         assert.deepEqual(app.errors, [], page);
       }
       app.w.location.hash = 'start';

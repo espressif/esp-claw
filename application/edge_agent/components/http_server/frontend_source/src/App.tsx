@@ -46,6 +46,12 @@ const ImPage = lazy(() => import('./pages/ImPage').then((mod) => ({ default: mod
 const ServicesPage = lazy(() =>
   import('./pages/ServicesPage').then((mod) => ({ default: mod.ServicesPage })),
 );
+const SchedulesPage = lazy(() =>
+  import('./pages/SchedulesPage').then((mod) => ({ default: mod.SchedulesPage })),
+);
+const RulesPage = lazy(() =>
+  import('./pages/RulesPage').then((mod) => ({ default: mod.RulesPage })),
+);
 const FilesPage = lazy(() =>
   import('./pages/FilesPage').then((mod) => ({ default: mod.FilesPage })),
 );
@@ -296,6 +302,12 @@ const App: Component = () => {
                             void handleRestartRequest({ reloadOnSuccess: true })
                           }
                         />
+                      </Show>
+                      <Show when={currentTab() === 'schedules'}>
+                        <SchedulesPage />
+                      </Show>
+                      <Show when={currentTab() === 'rules'}>
+                        <RulesPage />
                       </Show>
                       <Show when={currentTab() === 'files'}>
                         <FilesPage />

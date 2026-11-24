@@ -61,6 +61,8 @@ export type StatusInfo = {
   ap_ip: string;
   wifi_mode: string;
   storage_base_path: string;
+  /** Compiled automation services; absent on older firmware. */
+  automation?: { router: boolean; scheduler: boolean };
 };
 
 export type FileEntry = {
@@ -112,7 +114,7 @@ export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
 
-async function request<T>(
+export async function request<T>(
   url: string,
   init: RequestInit | undefined,
   fallbackError: string,
