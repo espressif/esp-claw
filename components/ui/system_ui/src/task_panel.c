@@ -11,7 +11,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-
 static void system_ui_jobs_refresh_locked(void);
 
 void system_ui_jobs_request_refresh_locked(void)
@@ -107,9 +106,9 @@ static void system_ui_jobs_stop_event_cb(lv_event_t *event)
 }
 
 static esp_err_t system_ui_jobs_create_label(lv_obj_t *parent,
-                                              const char *text,
-                                              lv_color_t color,
-                                              lv_obj_t **ret_label)
+                                             const char *text,
+                                             lv_color_t color,
+                                             lv_obj_t **ret_label)
 {
     lv_obj_t *label = lv_label_create(parent);
 
@@ -151,8 +150,8 @@ static esp_err_t system_ui_jobs_create_row_locked(system_ui_jobs_row_t *slot)
     slot->row = row;
 
     ESP_RETURN_ON_ERROR(system_ui_jobs_create_label(row, "",
-                                                     system_ui_color(SYSTEM_UI_COLOR_TEXT),
-                                                     &slot->title),
+                                                    system_ui_color(SYSTEM_UI_COLOR_TEXT),
+                                                    &slot->title),
                         SYSTEM_UI_TAG, "create jobs title failed");
     lv_obj_set_width(slot->title, LV_PCT(56));
     lv_obj_set_height(slot->title, SYSTEM_UI_DEFAULT_FONT_SIZE + 4);
@@ -160,8 +159,8 @@ static esp_err_t system_ui_jobs_create_row_locked(system_ui_jobs_row_t *slot)
     lv_obj_align(slot->title, LV_ALIGN_TOP_LEFT, 0, 0);
 
     ESP_RETURN_ON_ERROR(system_ui_jobs_create_label(row, "",
-                                                     system_ui_color(SYSTEM_UI_COLOR_MUTED),
-                                                     &slot->status),
+                                                    system_ui_color(SYSTEM_UI_COLOR_MUTED),
+                                                    &slot->status),
                         SYSTEM_UI_TAG, "create jobs status failed");
     lv_obj_align(slot->status, LV_ALIGN_TOP_RIGHT, -stop_w - row_pad, row_pad / 2);
 
@@ -183,14 +182,14 @@ static esp_err_t system_ui_jobs_create_row_locked(system_ui_jobs_row_t *slot)
     slot->stop_button = stop_button;
 
     ESP_RETURN_ON_ERROR(system_ui_jobs_create_label(stop_button, "Stop",
-                                                     system_ui_color(SYSTEM_UI_COLOR_TEXT),
-                                                     &slot->stop_label),
+                                                    system_ui_color(SYSTEM_UI_COLOR_TEXT),
+                                                    &slot->stop_label),
                         SYSTEM_UI_TAG, "create jobs stop label failed");
     lv_obj_center(slot->stop_label);
 
     ESP_RETURN_ON_ERROR(system_ui_jobs_create_label(row, "",
-                                                     system_ui_color(SYSTEM_UI_COLOR_MUTED),
-                                                     &slot->detail),
+                                                    system_ui_color(SYSTEM_UI_COLOR_MUTED),
+                                                    &slot->detail),
                         SYSTEM_UI_TAG, "create jobs detail failed");
     lv_obj_set_width(slot->detail, LV_PCT(100));
     lv_label_set_long_mode(slot->detail, LV_LABEL_LONG_DOT);
@@ -209,7 +208,7 @@ static esp_err_t system_ui_jobs_create_rows_locked(void)
 }
 
 static void system_ui_jobs_update_row_locked(system_ui_jobs_row_t *slot,
-                                              const system_ui_job_item_t *item)
+                                             const system_ui_job_item_t *item)
 {
     if (!slot || !slot->row || !item) {
         return;
@@ -357,7 +356,7 @@ esp_err_t system_ui_create_jobs_locked(void)
     lv_obj_clear_flag(s_ui.jobs_panel, LV_OBJ_FLAG_SCROLLABLE);
 
     ESP_RETURN_ON_ERROR(system_ui_jobs_create_label(s_ui.jobs_panel, "Jobs",
-                                                     system_ui_color(SYSTEM_UI_COLOR_TEXT), &title),
+                                                    system_ui_color(SYSTEM_UI_COLOR_TEXT), &title),
                         SYSTEM_UI_TAG, "create jobs title failed");
     lv_obj_align(title, LV_ALIGN_TOP_LEFT, 0, 2);
 
@@ -379,8 +378,8 @@ esp_err_t system_ui_create_jobs_locked(void)
     lv_obj_add_event_cb(s_ui.jobs_stop_all_button, system_ui_jobs_stop_all_event_cb, LV_EVENT_CLICKED, NULL);
 
     ESP_RETURN_ON_ERROR(system_ui_jobs_create_label(s_ui.jobs_stop_all_button, "Stop All",
-                                                     system_ui_color(SYSTEM_UI_COLOR_TEXT),
-                                                     &s_ui.jobs_stop_all_label),
+                                                    system_ui_color(SYSTEM_UI_COLOR_TEXT),
+                                                    &s_ui.jobs_stop_all_label),
                         SYSTEM_UI_TAG, "create jobs stop all label failed");
     lv_obj_center(s_ui.jobs_stop_all_label);
 
@@ -398,8 +397,8 @@ esp_err_t system_ui_create_jobs_locked(void)
     ESP_RETURN_ON_ERROR(system_ui_jobs_create_rows_locked(), SYSTEM_UI_TAG, "create jobs rows failed");
 
     ESP_RETURN_ON_ERROR(system_ui_jobs_create_label(s_ui.jobs_panel, "No running jobs",
-                                                     system_ui_color(SYSTEM_UI_COLOR_MUTED),
-                                                     &s_ui.jobs_empty_label),
+                                                    system_ui_color(SYSTEM_UI_COLOR_MUTED),
+                                                    &s_ui.jobs_empty_label),
                         SYSTEM_UI_TAG, "create jobs empty label failed");
     lv_obj_align(s_ui.jobs_empty_label, LV_ALIGN_CENTER, 0, 14);
 

@@ -88,14 +88,15 @@ static void on_wifi_state_changed(bool connected, void *user_ctx)
     }
 }
 
-
 static void main_config_inconsistent(const char *component, void *ctx)
 {
     (void)ctx;
     ESP_LOGE(TAG, "Configuration recovery failed for %s; retaining diagnostics and closing runtime admission", component);
     (void)app_config_set_runtime_ready(s_settings, false);
     esp_err_t err = app_runtime_stop(s_runtime, APP_STOP_TIMEOUT_MS);
-    if (err != ESP_OK) ESP_LOGE(TAG, "Runtime cleanup still pending: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Runtime cleanup still pending: %s", esp_err_to_name(err));
+    }
 }
 
 static esp_err_t main_apply_wifi(const void *next, const void *previous, void *ctx)
@@ -108,7 +109,9 @@ static esp_err_t main_apply_time(const void *next, const void *previous, void *c
 {
     (void)previous; (void)ctx;
     const time_settings_t *config = next;
-    if (setenv("TZ", config->time_timezone, 1) != 0) return ESP_ERR_NO_MEM;
+    if (setenv("TZ", config->time_timezone, 1) != 0) {
+        return ESP_ERR_NO_MEM;
+    }
     tzset();
     return app_runtime_time_changed(s_runtime);
 }
@@ -147,7 +150,7 @@ static esp_err_t init_nvs(void)
     esp_err_t err = nvs_flash_init();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "NVS initialization failed (%s); storage preserved, startup stopped. "
-                      "Restore a compatible NVS backup or perform an explicit device recovery.",
+                 "Restore a compatible NVS backup or perform an explicit device recovery.",
                  esp_err_to_name(err));
     }
     return err;
@@ -273,13 +276,13 @@ void print_memory_info(const char *tag)
 static void memory_monitor_task(void *arg)
 {
     (void)arg;
-    #define PERF_REPORT_INTERVAL_MS 5000
+#define PERF_REPORT_INTERVAL_MS 5000
 
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(PERF_REPORT_INTERVAL_MS));
 
-       esp_gmf_oal_sys_get_real_time_stats(PERF_REPORT_INTERVAL_MS, 0);
-       print_memory_info(TAG);
+        esp_gmf_oal_sys_get_real_time_stats(PERF_REPORT_INTERVAL_MS, 0);
+        print_memory_info(TAG);
 
         ESP_LOGI(TAG, "=====================================================\n");
     }
@@ -305,18 +308,24 @@ void app_main(void)
         return;
     }
     ESP_ERROR_CHECK(app_allocate_runtime_state());
-    ESP_ERROR_CHECK(app_config_create(&(app_config_options_t){.on_inconsistent = main_config_inconsistent}, &s_settings));
+    ESP_ERROR_CHECK(app_config_create(&(app_config_options_t) {
+        .on_inconsistent = main_config_inconsistent
+    }, &s_settings));
     ESP_ERROR_CHECK(app_config_bind(s_settings, "wifi", main_apply_wifi, NULL));
     ESP_ERROR_CHECK(app_config_bind(s_settings, "time", main_apply_time, NULL));
     esp_err_t config_err = app_config_read(s_settings, "wifi", s_config, sizeof(*s_config));
-    if (config_err == ESP_OK) config_err = settings_schema_validate(&wifi_settings_schema, s_config, NULL);
+    if (config_err == ESP_OK) {
+        config_err = settings_schema_validate(&wifi_settings_schema, s_config, NULL);
+    }
     if (config_err != ESP_OK) {
         ESP_LOGE(TAG, "Wi-Fi settings unavailable; retaining stored data and opening recovery AP");
         memset(s_config, 0, sizeof(*s_config));
         strcpy(s_config->ap_behavior, "keep");
     }
     time_settings_t timezone;
-    if (app_config_read(s_settings, "time", &timezone, sizeof(timezone)) == ESP_OK) init_timezone(timezone.time_timezone);
+    if (app_config_read(s_settings, "time", &timezone, sizeof(timezone)) == ESP_OK) {
+        init_timezone(timezone.time_timezone);
+    }
     ESP_ERROR_CHECK(claw_hw_registry_create(&s_hw_registry));
     ESP_ERROR_CHECK(claw_hw_board_init(s_hw_registry));
     ESP_ERROR_CHECK(esp_board_manager_init());
@@ -363,9 +372,9 @@ void app_main(void)
     } else {
         ESP_ERROR_CHECK(http_server_start());
         if (captive_dns_start(&(captive_dns_config_t) {
-                .ap_netif = wifi_manager_get_ap_netif(),
-                .configure_dhcp_dns = true,
-            }) != ESP_OK) {
+        .ap_netif = wifi_manager_get_ap_netif(),
+            .configure_dhcp_dns = true,
+        }) != ESP_OK) {
             ESP_LOGW(TAG, "Captive DNS could not start, portal pop-up disabled");
         }
 
@@ -390,21 +399,26 @@ void app_main(void)
     ESP_ERROR_CHECK(app_config_get_format(s_settings, runtime_format, sizeof(runtime_format)));
     if (!strcmp(runtime_format, APP_CONFIG_RUNTIME_FORMAT)) {
         runtime_err = app_runtime_start(s_runtime);
-    }
-    else
+    } else {
         ESP_LOGW(TAG, "Runtime paused: configuration/data migration is required; settings remain available");
+    }
     ESP_ERROR_CHECK(app_config_set_runtime_ready(s_settings, runtime_err == ESP_OK));
-    if (runtime_err != ESP_OK)
+    if (runtime_err != ESP_OK) {
         ESP_LOGE(TAG, "Runtime unavailable (%s); retaining configuration/diagnostic server", esp_err_to_name(runtime_err));
+    }
 #if CONFIG_CLAW_IM_LOCAL
     if (runtime_err == ESP_OK) {
         esp_err_t webim_err = http_server_webim_bind_im();
-        if (webim_err != ESP_OK) ESP_LOGE(TAG, "Web IM callback unavailable: %s", esp_err_to_name(webim_err));
+        if (webim_err != ESP_OK) {
+            ESP_LOGE(TAG, "Web IM callback unavailable: %s", esp_err_to_name(webim_err));
+        }
     }
 #endif
 
 #if CONFIG_APP_ENABLE_CLI
-    if (runtime_err == ESP_OK) register_wifi_command(s_settings);
+    if (runtime_err == ESP_OK) {
+        register_wifi_command(s_settings);
+    }
 #endif
 
 #if APP_ENABLE_MEM_LOG

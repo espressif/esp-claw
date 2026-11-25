@@ -290,20 +290,24 @@ static int cli_version(lua_cli_call_handle_t call, int argc, const char *const *
 {
     (void)argv;
     (void)ctx;
-    if (argc != 1)
+    if (argc != 1) {
         return 2;
+    }
     return fprintf(lua_cli_call_output(call), "ESP-Claw %s (%s)\n", claw_get_version(), claw_get_git_version()) < 0;
 }
+
 static int cli_memory(lua_cli_call_handle_t call, int argc, const char *const *argv, void *ctx)
 {
     (void)argv;
     (void)ctx;
-    if (argc != 1)
+    if (argc != 1) {
         return 2;
+    }
     return fprintf(lua_cli_call_output(call), "internal_free=%zu psram_free=%zu bytes\n",
                    heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
                    heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) < 0;
 }
+
 static esp_err_t install_cli(claw_lua_runtime_handle_t runtime, void *ctx)
 {
     (void)ctx;
@@ -314,10 +318,12 @@ static esp_err_t install_cli(claw_lua_runtime_handle_t runtime, void *ctx)
     const lua_cli_config_t config = {.max_commands = APP_CLI_MAX_COMMANDS, .max_output_bytes = APP_CLI_OUTPUT_BYTES};
     lua_cli_handle_t module;
     esp_err_t err = lua_module_cli_register(runtime, &config, &module);
-    for (size_t i = 0; err == ESP_OK && i < sizeof(commands) / sizeof(commands[0]); ++i)
+    for (size_t i = 0; err == ESP_OK && i < sizeof(commands) / sizeof(commands[0]); ++i) {
         err = lua_cli_register_command(module, &commands[i]);
+    }
     return err;
 }
+
 static const claw_lua_module_desc_t s_cli_desc = {.id = "cli", .install = install_cli};
 #endif
 
@@ -328,6 +334,7 @@ static esp_err_t install_mcp(claw_lua_runtime_handle_t runtime, void *ctx)
     return lua_module_mcp_register(runtime, install->config->http->search_http_allowlist,
                                    install->config->mcp_discovery, &install->modules->mcp);
 }
+
 static const claw_lua_module_desc_t s_mcp_desc = {.id = "mcp", .install = install_mcp};
 #endif
 
@@ -337,6 +344,7 @@ static esp_err_t install_http(claw_lua_runtime_handle_t runtime, void *ctx)
     install_ctx_t *install = ctx;
     return lua_module_http_register(runtime, install->config->http->search_http_allowlist, &install->modules->http);
 }
+
 static const claw_lua_module_desc_t s_http_desc = {.id = "http", .install = install_http};
 #endif
 
@@ -346,14 +354,18 @@ static lua_module_web_search_config_t search_config(const web_search_settings_t 
     const char *provider = settings->search_provider[0] ? settings->search_provider : APP_SEARCH_DEFAULT;
     const char *key = !strcmp(provider, "bocha") ? settings->search_bocha_key :
                       !strcmp(provider, "tavily") ? settings->search_tavily_key : settings->search_brave_key;
-    return (lua_module_web_search_config_t){.provider = provider, .api_key = key};
+    return (lua_module_web_search_config_t) {
+        .provider = provider, .api_key = key
+    };
 }
+
 static esp_err_t install_web_search(claw_lua_runtime_handle_t runtime, void *ctx)
 {
     install_ctx_t *install = ctx;
     const lua_module_web_search_config_t search = search_config(install->config->search);
     return lua_module_web_search_register(runtime, &search, &install->modules->search);
 }
+
 static const claw_lua_module_desc_t s_web_search_desc = {.id = "web_search", .install = install_web_search};
 #endif
 
@@ -362,25 +374,29 @@ static esp_err_t install_im(claw_lua_runtime_handle_t runtime, void *ctx)
     claw_im_host_handle_t im = ctx;
     return lua_module_im_register(runtime, claw_im_host_get_gateway(im), claw_im_host_get_session(im));
 }
+
 static const claw_lua_module_desc_t s_im_desc = {.id = "im", .install = install_im};
 
 #if CONFIG_APP_LUA_MODULE_LLM_INSPECT
 static esp_err_t parse_positive(const char *value, size_t max_value, size_t *out)
 {
     *out = 0;
-    if (!value || !value[0])
+    if (!value || !value[0]) {
         return ESP_OK;
+    }
     char *end = NULL;
     errno = 0;
     unsigned long parsed = strtoul(value, &end, 10);
-    if (errno == ERANGE || !end || *end || parsed == 0 || parsed > max_value)
+    if (errno == ERANGE || !end || *end || parsed == 0 || parsed > max_value) {
         return ESP_ERR_INVALID_ARG;
+    }
     *out = (size_t)parsed;
     return ESP_OK;
 }
+
 static esp_err_t inspect_config(const llm_settings_t *settings, llm_inspect_config_t *out)
 {
-    *out = (llm_inspect_config_t){
+    *out = (llm_inspect_config_t) {
         .api_key = settings->llm_api_key,
         .backend_type = settings->llm_backend_type,
         .model = settings->llm_model,
@@ -397,6 +413,7 @@ static esp_err_t inspect_config(const llm_settings_t *settings, llm_inspect_conf
     out->max_tokens = (uint32_t)value;
     return parse_positive(settings->llm_default_image_max_bytes, SIZE_MAX, &out->image_max_bytes);
 }
+
 static esp_err_t install_llm_inspect(claw_lua_runtime_handle_t runtime, void *ctx)
 {
     install_ctx_t *install = ctx;
@@ -404,6 +421,7 @@ static esp_err_t install_llm_inspect(claw_lua_runtime_handle_t runtime, void *ct
     ESP_RETURN_ON_ERROR(inspect_config(install->config->llm, &config), TAG, "Invalid image inspection settings");
     return lua_module_llm_inspect_register(runtime, &config, &install->modules->inspect);
 }
+
 static const claw_lua_module_desc_t s_llm_inspect_desc = {.id = "llm_inspect", .install = install_llm_inspect};
 #endif
 
@@ -415,8 +433,9 @@ static esp_err_t add_package_paths(claw_lua_runtime_handle_t runtime)
     esp_err_t err = ESP_OK;
     for (size_t i = 0; err == ESP_OK && i < sizeof(builtin) / sizeof(builtin[0]); ++i) {
         err = claw_paths_join(CLAW_PATH_SYSTEM, builtin[i], path, APP_LUA_PATH_SIZE);
-        if (err == ESP_OK)
+        if (err == ESP_OK) {
             err = claw_lua_runtime_add_package_path(runtime, path);
+        }
     }
     free(path);
     return err;
@@ -425,14 +444,16 @@ static esp_err_t add_package_paths(claw_lua_runtime_handle_t runtime)
 static esp_err_t add_modules(claw_lua_module_registry_handle_t registry, const app_lua_modules_config_t *config,
                              install_ctx_t *install)
 {
-    for (size_t i = 0; i < sizeof(s_modules) / sizeof(s_modules[0]); i++)
+    for (size_t i = 0; i < sizeof(s_modules) / sizeof(s_modules[0]); i++) {
         ESP_RETURN_ON_ERROR(claw_lua_module_registry_add(registry, s_modules[i], NULL), TAG, "Add Lua module %s",
                             s_modules[i]->id);
+    }
     size_t board_module_count = 0;
     const claw_lua_module_desc_t *const *board_modules = app_board_lua_modules_get(&board_module_count);
-    for (size_t i = 0; i < board_module_count; ++i)
+    for (size_t i = 0; i < board_module_count; ++i) {
         ESP_RETURN_ON_ERROR(claw_lua_module_registry_add(registry, board_modules[i], NULL), TAG,
                             "Add board Lua module %s", board_modules[i]->id);
+    }
     const struct {
         const claw_lua_module_desc_t *desc;
         void *ctx;
@@ -468,9 +489,10 @@ static esp_err_t add_modules(claw_lua_module_registry_handle_t registry, const a
 #endif
     };
     (void)install;
-    for (size_t i = 0; i < sizeof(bound) / sizeof(bound[0]); ++i)
+    for (size_t i = 0; i < sizeof(bound) / sizeof(bound[0]); ++i) {
         ESP_RETURN_ON_ERROR(claw_lua_module_registry_add(registry, bound[i].desc, bound[i].ctx), TAG,
                             "Add Lua module %s", bound[i].desc->id);
+    }
     return ESP_OK;
 }
 
@@ -483,14 +505,18 @@ esp_err_t app_lua_modules_install(const app_lua_modules_config_t *config, app_lu
     install_ctx_t install = {.config = config, .modules = modules};
     claw_lua_module_registry_handle_t registry = NULL;
     esp_err_t err = add_package_paths(config->runtime);
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         err = claw_lua_module_registry_create(&registry);
-    if (err == ESP_OK)
+    }
+    if (err == ESP_OK) {
         err = add_modules(registry, config, &install);
-    if (err == ESP_OK)
+    }
+    if (err == ESP_OK) {
         err = lua_module_runtime_register(config->runtime);
-    if (err == ESP_OK)
+    }
+    if (err == ESP_OK) {
         err = claw_lua_module_registry_install(registry, config->runtime);
+    }
     // Installation is synchronous; the runtime keeps no reference to the registry.
     claw_lua_module_registry_delete(registry);
     // Handles of partially installed modules belong to the runtime; keep them for its deletion.
@@ -528,12 +554,14 @@ esp_err_t app_lua_modules_configure_http(app_lua_modules_handle_t handle, const 
     ESP_RETURN_ON_FALSE(handle && settings, ESP_ERR_INVALID_ARG, TAG, "invalid HTTP settings");
     esp_err_t err = ESP_ERR_NOT_SUPPORTED;
 #if CONFIG_APP_LUA_MODULE_HTTP
-    if (handle->http)
+    if (handle->http) {
         err = lua_module_http_configure(handle->http, settings->search_http_allowlist);
+    }
 #endif
 #if CONFIG_APP_LUA_MODULE_MCP
-    if (handle->mcp && (err == ESP_OK || err == ESP_ERR_NOT_SUPPORTED))
+    if (handle->mcp && (err == ESP_OK || err == ESP_ERR_NOT_SUPPORTED)) {
         err = lua_module_mcp_configure(handle->mcp, settings->search_http_allowlist);
+    }
 #endif
     return err;
 }

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Native WeChat message protocol. Immutable credentials; the host quiesces calls before deletion.
 #pragma once
 #include "claw_im_gateway.h"

@@ -59,22 +59,44 @@ size_t strlcpy(char *dst, const char *src, size_t size)
     return length;
 }
 
-void display_service_set_default_screen_locked(lv_obj_t *screen) { (void)screen; }
-bool display_service_has_exclusive_session(void) { return display_exclusive; }
-esp_err_t system_ui_lock(void) { return ESP_OK; }
+void display_service_set_default_screen_locked(lv_obj_t *screen)
+{
+    (void)screen;
+}
+
+bool display_service_has_exclusive_session(void)
+{
+    return display_exclusive;
+}
+
+esp_err_t system_ui_lock(void)
+{
+    return ESP_OK;
+}
+
 void system_ui_unlock(void) {}
-void system_ui_load_screen_locked(lv_obj_t *screen) { lv_screen_load(screen); }
-void system_ui_add_click_feedback(lv_obj_t *obj) { (void)obj; }
+void system_ui_load_screen_locked(lv_obj_t *screen)
+{
+    lv_screen_load(screen);
+}
+
+void system_ui_add_click_feedback(lv_obj_t *obj)
+{
+    (void)obj;
+}
+
 esp_err_t system_ui_launcher_load_locked(void)
 {
     s_ui.launcher_app_count = 1;
     return ESP_OK;
 }
+
 esp_err_t system_ui_launcher_create_pages_locked(void)
 {
     s_ui.launcher_first_tile = lv_tileview_add_tile(s_ui.tileview, 1, 0, LV_DIR_LEFT);
     return ESP_OK;
 }
+
 void system_ui_launcher_delete_locked(void) {}
 esp_err_t system_ui_post_work_event(const system_ui_work_event_t *event, TickType_t ticks)
 {
@@ -87,8 +109,9 @@ static esp_err_t read_agent(system_ui_agent_activity_t *out, void *ctx)
 {
     (void)ctx;
     ++activity_reads;
-    if (snapshot_busy)
+    if (snapshot_busy) {
         return ESP_ERR_NOT_FINISHED;
+    }
     *out = agent;
     return ESP_OK;
 }
@@ -121,7 +144,9 @@ static void read_pointer(lv_indev_t *indev, lv_indev_data_t *data)
 
 static void send_pointer(lv_indev_t *indev, int32_t x, int32_t y, lv_indev_state_t state)
 {
-    pointer_position = (lv_point_t){.x = x, .y = y};
+    pointer_position = (lv_point_t) {
+        .x = x, .y = y
+    };
     pointer_state = state;
     lv_indev_read(indev);
     advance(20);
@@ -287,8 +312,9 @@ static void check_composition(const char *directory, const char *pose)
         }
     }
     assert(red_pixels > 15000);
-    if (file)
+    if (file) {
         assert(fclose(file) == 0);
+    }
     lv_draw_buf_destroy(snapshot);
 }
 
@@ -299,8 +325,12 @@ static void test_home_layout(int32_t width, int32_t height, bool animated)
     lv_display_set_default(display);
     lv_display_set_buffers(display, display_buffer, NULL, sizeof(display_buffer), LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, refresh_done);
-    s_ui = (system_ui_state_t){.width = width, .height = height, .started = true, .get_agent_activity = read_agent};
-    agent = (system_ui_agent_activity_t){.phase = SYSTEM_UI_AGENT_IDLE};
+    s_ui = (system_ui_state_t) {
+        .width = width, .height = height, .started = true, .get_agent_activity = read_agent
+    };
+    agent = (system_ui_agent_activity_t) {
+        .phase = SYSTEM_UI_AGENT_IDLE
+    };
     assert(system_ui_create_home_locked() == ESP_OK);
     assert((s_ui.home_lobster != NULL) == animated);
     advance(50);
@@ -347,7 +377,9 @@ int main(int argc, char **argv)
     assert(display);
     lv_display_set_buffers(display, display_buffer, NULL, sizeof(display_buffer), LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(display, refresh_done);
-    s_ui = (system_ui_state_t){.width = 480, .height = 480, .started = true, .get_agent_activity = read_agent};
+    s_ui = (system_ui_state_t) {
+        .width = 480, .height = 480, .started = true, .get_agent_activity = read_agent
+    };
     assert(system_ui_create_home_locked() == ESP_OK && s_ui.home_lobster);
     lv_obj_t *caption = lv_obj_get_child(s_ui.home_tile, 1);
     advance(50);

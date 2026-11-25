@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """CLI: capture a live TRACE log from a monitor command and export Chrome trace.
 
 uv run --package claw-trace claw-trace-capture \

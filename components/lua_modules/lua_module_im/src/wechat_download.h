@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Complete HTTPS download, optional streaming WeChat decryption, then atomic DATA file commit.
 #pragma once
 #include "claw_im_gateway.h"

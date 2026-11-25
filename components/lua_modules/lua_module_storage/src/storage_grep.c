@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "storage_text.h"
 #include <errno.h>
 #include <string.h>
@@ -19,7 +24,7 @@ typedef struct {
     const char *globs[GREP_GLOBS_MAX], *query, *root;
     size_t glob_count, query_size, root_size, depth, max_depth;
     size_t files, entries, scanned, max_files, max_entries, max_scan, max_matches, max_bytes, context,
-        last_line, carry;
+           last_line, carry;
     size_t skipped_binary, skipped_hidden, required_scan;
     bool recursive, hidden, pending, blocked;
     int64_t deadline;
@@ -47,6 +52,7 @@ static bool glob(const char *p, const char *s)
     }
     return !*p;
 }
+
 static bool included(grep_state_t *s, const char *name)
 {
     if (!s->glob_count) {
@@ -59,6 +65,7 @@ static bool included(grep_state_t *s, const char *name)
     }
     return false;
 }
+
 static const char *grep_limit(lua_State *L, grep_state_t *s)
 {
     if (claw_lua_runtime_stop_requested(L)) {
@@ -72,6 +79,7 @@ static const char *grep_limit(lua_State *L, grep_state_t *s)
     }
     return NULL;
 }
+
 static void cursor(lua_State *L, grep_state_t *s, int result)
 {
     lua_createtable(L, 0, 13);
@@ -102,15 +110,16 @@ static void cursor(lua_State *L, grep_state_t *s, int result)
 #undef STRING_FIELD
 #undef INT_FIELD
 }
+
 static void options(lua_State *L, grep_state_t *s, storage_sha_handle_t hash)
 {
     luaL_checktype(L, 2, LUA_TTABLE);
     lua_getfield(L, 2, "query");
     s->query = storage_text_string(L, -1, &s->query_size);
     luaL_argcheck(L,
-        s->query_size && s->query_size <= STORAGE_TEXT_QUERY_MAX && storage_text_utf8(s->query, s->query_size)
-            && !strpbrk(s->query, "\r\n"),
-        2, "query must be 1..256 UTF-8 bytes without newline");
+                  s->query_size && s->query_size <= STORAGE_TEXT_QUERY_MAX && storage_text_utf8(s->query, s->query_size)
+                  && !strpbrk(s->query, "\r\n"),
+                  2, "query must be 1..256 UTF-8 bytes without newline");
     s->recursive = storage_text_boolean(L, 2, "recursive", true);
     s->hidden = storage_text_boolean(L, 2, "include_hidden", false);
     s->context = storage_text_option(L, 2, "context_lines", 2, 0, STORAGE_TEXT_CONTEXT_MAX);
@@ -133,14 +142,14 @@ static void options(lua_State *L, grep_state_t *s, storage_sha_handle_t hash)
             size_t n;
             s->globs[i] = storage_text_string(L, -1, &n);
             luaL_argcheck(L, n && n <= GREP_GLOB_MAX && !strchr(s->globs[i], '/'), 2,
-                "include accepts basename globs of at most 128 bytes");
+                          "include accepts basename globs of at most 128 bytes");
         }
     }
     if (!storage_sha_reset(hash)) {
         luaL_error(L, "SHA256 initialization failed");
     }
     if (!storage_sha_update(hash, s->root, s->root_size + 1)
-        || !storage_sha_update(hash, s->query, s->query_size + 1)) {
+            || !storage_sha_update(hash, s->query, s->query_size + 1)) {
         luaL_error(L, "SHA256 failed");
     }
     for (size_t i = 0; i < s->glob_count; ++i) {
@@ -156,6 +165,7 @@ static void options(lua_State *L, grep_state_t *s, storage_sha_handle_t hash)
         luaL_error(L, "SHA256 failed");
     }
 }
+
 static bool equal_field(lua_State *L, int i, const char *key, const char *value)
 {
     lua_getfield(L, i, key);
@@ -163,6 +173,7 @@ static bool equal_field(lua_State *L, int i, const char *key, const char *value)
     lua_pop(L, 1);
     return equal;
 }
+
 static const char *restore(lua_State *L, grep_state_t *s, storage_scope_handle_t scope)
 {
     memcpy(s->directory, s->root, s->root_size + 1);
@@ -175,15 +186,15 @@ static const char *restore(lua_State *L, grep_state_t *s, storage_scope_handle_t
             return "invalid_cursor";
         }
         if (storage_text_option(L, c, "epoch", 0, 0, UINT32_MAX) != storage_context_epoch(L)
-            || storage_text_option(L, c, "generation", 0, 0, UINT32_MAX) != storage_context_generation(L)) {
+                || storage_text_option(L, c, "generation", 0, 0, UINT32_MAX) != storage_context_generation(L)) {
             return "stale_cursor";
         }
         lua_getfield(L, c, "directory");
         size_t n;
         const char *p = storage_text_string(L, -1, &n);
         if (n >= sizeof(s->directory) || strncmp(p, s->root, s->root_size)
-            || (n > s->root_size && p[s->root_size] != '/')
-            || !claw_lua_runtime_path_access(L, p, false, false)) {
+                || (n > s->root_size && p[s->root_size] != '/')
+                || !claw_lua_runtime_path_access(L, p, false, false)) {
             return "invalid_cursor";
         }
         memcpy(s->directory, p, n + 1);
@@ -195,8 +206,8 @@ static const char *restore(lua_State *L, grep_state_t *s, storage_scope_handle_t
             lua_getfield(L, f, "path");
             p = storage_text_string(L, -1, &n);
             if (n >= sizeof(s->file) || strncmp(p, s->directory, strlen(s->directory))
-                || p[strlen(s->directory)] != '/' || strchr(p + strlen(s->directory) + 1, '/')
-                || !claw_lua_runtime_path_access(L, p, false, false) || storage_text_internal(p)) {
+                    || p[strlen(s->directory)] != '/' || strchr(p + strlen(s->directory) + 1, '/')
+                    || !claw_lua_runtime_path_access(L, p, false, false) || storage_text_internal(p)) {
                 return "invalid_cursor";
             }
             memcpy(s->file, p, n + 1);
@@ -263,6 +274,7 @@ static const char *restore(lua_State *L, grep_state_t *s, storage_scope_handle_t
     }
     return NULL;
 }
+
 /* Native directory order, bounded DFS. The cursor stores per-directory entry indices. */
 static const char *next_file(
     lua_State *L, grep_state_t *s, storage_scope_handle_t scope, bool *finished, struct stat *info)
@@ -307,7 +319,7 @@ static const char *next_file(
                 memcpy(s->file + parent + 1, entry->d_name, name - STORAGE_EDIT_SUFFIX_BYTES);
                 s->file[parent + 1 + name - STORAGE_EDIT_SUFFIX_BYTES] = 0;
                 if (included(s, s->file + parent + 1)
-                    && claw_lua_runtime_path_access(L, s->file, true, false)) {
+                        && claw_lua_runtime_path_access(L, s->file, true, false)) {
                     --s->indices[s->depth];
                     s->blocked = true;
                     return "recovery_required";
@@ -346,14 +358,17 @@ static const char *next_file(
         } else if (S_ISREG(info->st_mode) && included(s, entry->d_name)) {
             s->pending = true;
             s->version[0] = 0;
-            s->position = (storage_position_t) { .line = 1, .column = 1, .previous_count = 1 };
+            s->position = (storage_position_t) {
+                .line = 1, .column = 1, .previous_count = 1
+            };
             s->last_line = 0;
             return NULL;
         }
     }
 }
+
 static bool context(lua_State *L, grep_state_t *s, storage_reader_handle_t reader,
-    const storage_position_t *mark, char *fragment, int match)
+                    const storage_position_t *mark, char *fragment, int match)
 {
     storage_position_t *pos = &s->context_saved;
     storage_reader_position(reader, pos); /* restored after context reads */
@@ -389,7 +404,7 @@ static bool context(lua_State *L, grep_state_t *s, storage_reader_handle_t reade
         bool continued, eof;
         size_t previous_bytes = storage_reader_bytes(reader);
         int rc = storage_reader_fragment(
-            reader, fragment, STORAGE_TEXT_CONTEXT_BYTES, &length, &continued, &eof);
+                     reader, fragment, STORAGE_TEXT_CONTEXT_BYTES, &length, &continued, &eof);
         s->scanned += storage_reader_bytes(reader) - previous_bytes;
         if (rc <= 0) {
             if (rc < 0) {
@@ -436,6 +451,7 @@ static bool context(lua_State *L, grep_state_t *s, storage_reader_handle_t reade
     lua_setfield(L, match, "context_truncated");
     return storage_reader_seek(reader, pos);
 }
+
 int storage_grep_files(lua_State *L)
 {
     lua_settop(L, 2);
@@ -527,7 +543,7 @@ int storage_grep_files(lua_State *L)
         size_t offset = s->position.offset;
         *mark = s->position;
         error = storage_fingerprint(
-            L, file, hash, work, version, offset, &s->position, &text, &s->scanned, s->deadline);
+                    L, file, hash, work, version, offset, &s->position, &text, &s->scanned, s->deadline);
         if (error) {
             s->position = *mark;
             break;
@@ -581,7 +597,7 @@ int storage_grep_files(lua_State *L)
             bool continued;
             size_t bytes = storage_reader_bytes(reader);
             int rc = storage_reader_fragment(
-                reader, fragment, STORAGE_TEXT_FRAGMENT_MAX, &length, &continued, &eof);
+                         reader, fragment, STORAGE_TEXT_FRAGMENT_MAX, &length, &continued, &eof);
             s->scanned += storage_reader_bytes(reader) - bytes;
             if (rc < 0) {
                 error = "io_error";
@@ -618,7 +634,7 @@ int storage_grep_files(lua_State *L)
                     }
                 }
                 for (char *p = window; p < found; ++p) {
-                    if (((unsigned char)*p & 0xc0) != 0x80) {
+                    if (((unsigned char) * p & 0xc0) != 0x80) {
                         ++column;
                     }
                 }

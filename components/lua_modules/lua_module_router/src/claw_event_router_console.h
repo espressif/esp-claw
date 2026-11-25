@@ -8,7 +8,7 @@
 
 // Injects a chat message as if received by an IM channel; owned by the IM layer.
 typedef esp_err_t (*claw_event_router_console_emit_message_fn)(const char *source, const char *channel,
-                                                              const char *chat_id, const char *text, void *ctx);
+                                                               const char *chat_id, const char *text, void *ctx);
 typedef struct {
     claw_event_router_handle_t router;                      /*!< Required */
     claw_event_router_console_emit_message_fn emit_message; /*!< NULL disables `auto emit_message` */

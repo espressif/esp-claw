@@ -124,17 +124,19 @@ static esp_err_t build_storage_paths(app_storage_paths_t *paths)
         APP_PATH(CLAW_PATH_DATA, "scheduler/schedules.json", scheduler_path),
         APP_PATH(CLAW_PATH_SYSTEM, ".recovery/scheduler/schedules.json", scheduler_recovery_path),
     };
-    for (size_t i = 0; i < sizeof(layout) / sizeof(layout[0]); i++)
+    for (size_t i = 0; i < sizeof(layout) / sizeof(layout[0]); i++) {
         ESP_RETURN_ON_ERROR(claw_paths_join(layout[i].root, layout[i].subpath, (char *)paths + layout[i].offset,
                                             layout[i].size), TAG, "storage path too long: %s", layout[i].subpath);
+    }
     return ESP_OK;
 }
 
 static esp_err_t ensure_directory(const char *path)
 {
     struct stat st = {0};
-    if (stat(path, &st) == 0)
+    if (stat(path, &st) == 0) {
         return S_ISDIR(st.st_mode) ? ESP_OK : ESP_FAIL;
+    }
     return mkdir(path, 0755) == 0 ? ESP_OK : ESP_FAIL;
 }
 
@@ -161,8 +163,9 @@ static esp_err_t read_startup_settings(app_config_handle_t settings, app_startup
     for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); ++i) {
         void *value = (char *)out + items[i].offset;
         esp_err_t err = app_config_read(settings, items[i].component, value, items[i].schema->size);
-        if (err == ESP_OK)
+        if (err == ESP_OK) {
             err = settings_schema_validate(items[i].schema, value, NULL);
+        }
         ESP_RETURN_ON_ERROR(err, TAG, "Invalid %s settings", items[i].component);
     }
     return ESP_OK;
@@ -223,7 +226,8 @@ static esp_err_t create_services(app_runtime_handle_t rt, const app_startup_sett
 #if CONFIG_APP_TIME_SYNC
     const claw_time_sync_config_t time_sync = {.network_ready = app_bridges_network_ready,
                                                .on_sync_success = app_bridges_time_synced,
-                                               .on_sync_success_ctx = &rt->core};
+                                               .on_sync_success_ctx = &rt->core
+                                              };
     ESP_RETURN_ON_ERROR(claw_time_sync_service_create(&time_sync, &rt->time_sync), TAG, "Create time sync service");
 #endif
     (void)settings;
@@ -278,12 +282,12 @@ static esp_err_t install_lua_modules(app_runtime_handle_t rt, const app_startup_
         .router = rt->core.router,
         .im = rt->core.im,
         .scheduler = rt->core.scheduler ? claw_scheduler_service_get_ref(rt->core.scheduler) : NULL,
-        .time_sync = rt->time_sync ? claw_time_sync_service_get_ref(rt->time_sync) : NULL,
-        .mcp_server = rt->mcp ? claw_mcp_service_get_ref(rt->mcp) : NULL,
-        .mcp_discovery = rt->mcp_discovery,
-        .llm = &settings->llm,
-        .search = &settings->search,
-        .http = &settings->http,
+                             .time_sync = rt->time_sync ? claw_time_sync_service_get_ref(rt->time_sync) : NULL,
+                             .mcp_server = rt->mcp ? claw_mcp_service_get_ref(rt->mcp) : NULL,
+                             .mcp_discovery = rt->mcp_discovery,
+                             .llm = &settings->llm,
+                             .search = &settings->search,
+                             .http = &settings->http,
     };
     return app_lua_modules_install(&config, &rt->modules);
 }
@@ -337,12 +341,14 @@ static esp_err_t start_agent(app_runtime_handle_t rt, const llm_settings_t *llm)
 
 static esp_err_t apply_startup_settings(app_runtime_handle_t rt, const app_startup_settings_t *settings)
 {
-    if (rt->core.scheduler)
+    if (rt->core.scheduler) {
         ESP_RETURN_ON_ERROR(claw_scheduler_service_apply_settings(rt->core.scheduler, &settings->scheduler), TAG,
                             "Configure scheduler");
-    if (rt->time_sync)
+    }
+    if (rt->time_sync) {
         ESP_RETURN_ON_ERROR(claw_time_sync_service_apply_settings(rt->time_sync, &settings->time_sync), TAG,
                             "Configure time sync");
+    }
 #if CONFIG_CLAW_IM_TG
     ESP_RETURN_ON_ERROR(claw_im_host_apply_telegram(rt->core.im, &settings->telegram), TAG, "Configure Telegram");
 #endif
@@ -378,20 +384,22 @@ static esp_err_t start_inner(app_runtime_handle_t rt, const app_startup_settings
     ESP_RETURN_ON_ERROR(create_router_and_im(rt), TAG, "Create router and IM host");
     ESP_RETURN_ON_ERROR(install_lua_modules(rt, settings), TAG, "Install Lua modules");
     ESP_RETURN_ON_ERROR(claw_lua_runtime_start(rt->lua), TAG, "Start Lua runtime");
-    if (rt->mcp)
+    if (rt->mcp) {
         ESP_RETURN_ON_ERROR(claw_mcp_service_start(rt->mcp), TAG, "Start MCP development listener");
+    }
     ESP_RETURN_ON_ERROR(init_apps(rt), TAG, "Init Apps");
     ESP_RETURN_ON_ERROR(start_agent(rt, &settings->llm), TAG, "Start AgentSystem");
-    if (rt->core.router)
+    if (rt->core.router) {
         ESP_RETURN_ON_ERROR(claw_event_router_start(rt->core.router), TAG, "Start event router");
+    }
     ESP_RETURN_ON_ERROR(apply_startup_settings(rt, settings), TAG, "Configure services");
     if (rt->cli) {
         const app_cli_services_t cli = {
             .hardware = rt->hardware,
             .lua = rt->lua,
             .scheduler = rt->core.scheduler ? claw_scheduler_service_get_ref(rt->core.scheduler) : NULL,
-            .router = rt->core.router,
-            .sessions = claw_im_host_get_session(rt->core.im),
+                                 .router = rt->core.router,
+                                 .sessions = claw_im_host_get_session(rt->core.im),
         };
         ESP_RETURN_ON_ERROR(app_cli_start(rt->cli, &cli), TAG, "Start CLI");
     }
@@ -401,7 +409,7 @@ static esp_err_t start_inner(app_runtime_handle_t rt, const app_startup_settings
                                                               APP_STARTUP_EVENT_TYPE, APP_STARTUP_EVENT_KEY,
                                                               APP_STARTUP_EVENT_PAYLOAD), TAG, "Publish startup event");
     }
-    rt->http = (http_server_runtime_t){
+    rt->http = (http_server_runtime_t) {
         .agent = rt->core.agent,
         .gateway = claw_im_host_get_gateway(rt->core.im),
         .local = claw_im_host_get_local(rt->core.im),
@@ -426,30 +434,39 @@ static esp_err_t drain(void *ctx, int64_t deadline)
 #if CONFIG_APP_SYSTEM_UI_ENABLE
     ESP_RETURN_ON_ERROR(system_ui_quiesce(REMAINING()), TAG, "Drain System UI");
 #endif
-    if (rt->time_sync)
+    if (rt->time_sync) {
         ESP_RETURN_ON_ERROR(claw_time_sync_service_stop(rt->time_sync, REMAINING()), TAG, "Drain time sync");
-    if (rt->core.scheduler)
+    }
+    if (rt->core.scheduler) {
         ESP_RETURN_ON_ERROR(claw_scheduler_service_stop(rt->core.scheduler, REMAINING()), TAG, "Drain scheduler");
-    if (rt->core.im)
+    }
+    if (rt->core.im) {
         ESP_RETURN_ON_ERROR(claw_im_host_stop(rt->core.im, REMAINING()), TAG, "Drain IM ingress and sends");
-    if (rt->mcp)
+    }
+    if (rt->mcp) {
         ESP_RETURN_ON_ERROR(claw_mcp_service_stop(rt->mcp, REMAINING()), TAG, "Drain MCP requests");
-    if (rt->core.router)
+    }
+    if (rt->core.router) {
         ESP_RETURN_ON_ERROR(claw_event_router_stop(rt->core.router, REMAINING()), TAG, "Drain router");
+    }
     static const claw_execution_context_t shutdown = {.source = CLAW_EXECUTION_SERVICE,
-                                                      .principal = "application-shutdown"};
-    if (rt->lua)
+                                                      .principal = "application-shutdown"
+                                                     };
+    if (rt->lua) {
         ESP_RETURN_ON_ERROR(claw_lua_runtime_cancel_all(rt->lua, NULL, &shutdown), TAG, "Cancel Lua work");
-    if (rt->core.agent)
+    }
+    if (rt->core.agent) {
         ESP_RETURN_ON_ERROR(agent_host_stop(rt->core.agent, REMAINING()), TAG, "Drain Agent streams");
+    }
     if (rt->agent_initialized) {
         ESP_RETURN_ON_ERROR(claw_agent_stop(), TAG, "Stop Agent tools");
         esp_err_t err = claw_agent_deinit();
         rt->agent_initialized = false; // C ABI releases state even when deactivation reports failure.
         ESP_RETURN_ON_ERROR(err, TAG, "Deinitialize Agent");
     }
-    if (rt->lua)
+    if (rt->lua) {
         ESP_RETURN_ON_ERROR(claw_lua_runtime_stop(rt->lua, REMAINING()), TAG, "Drain Lua jobs");
+    }
     if (rt->cli) {
         ESP_RETURN_ON_ERROR(app_cli_join(rt->cli, REMAINING()), TAG, "Join console");
         ESP_RETURN_ON_ERROR(app_cli_delete(rt->cli), TAG, "Delete console");
@@ -535,7 +552,7 @@ LIVE_APPLY(wechat, claw_im_host_apply_wechat(rt->core.im, next))
 LIVE_APPLY(search, app_lua_modules_configure_search(rt->modules, next))
 LIVE_APPLY(http, app_lua_modules_configure_http(rt->modules, next))
 LIVE_APPLY(scheduler, rt->core.scheduler ? claw_scheduler_service_apply_settings(rt->core.scheduler, next)
-                                         : ESP_ERR_NOT_SUPPORTED)
+           : ESP_ERR_NOT_SUPPORTED)
 LIVE_APPLY(time_sync, rt->time_sync ? claw_time_sync_service_apply_settings(rt->time_sync, next) : ESP_ERR_NOT_SUPPORTED)
 LIVE_APPLY(mcp_server, rt->mcp ? claw_mcp_service_apply_settings(rt->mcp, next) : ESP_ERR_NOT_SUPPORTED)
 #undef LIVE_APPLY
@@ -570,13 +587,17 @@ esp_err_t app_runtime_create(const app_runtime_config_t *config, app_runtime_han
     ESP_RETURN_ON_FALSE(rt, ESP_ERR_NO_MEM, TAG, "no memory for runtime");
     rt->settings = config->settings;
     rt->hardware = config->hardware;
-    esp_err_t err = claw_lifecycle_create(&(claw_lifecycle_config_t){.drain = drain, .ctx = rt}, &rt->lifecycle);
-    if (err == ESP_OK)
+    esp_err_t err = claw_lifecycle_create(&(claw_lifecycle_config_t) {
+        .drain = drain, .ctx = rt
+    }, &rt->lifecycle);
+    if (err == ESP_OK) {
         err = bind_settings(rt->settings, rt);
+    }
     if (err != ESP_OK) {
         (void)bind_settings(rt->settings, NULL);
-        if (rt->lifecycle)
+        if (rt->lifecycle) {
             (void)claw_lifecycle_delete(rt->lifecycle);
+        }
         free(rt);
         return err;
     }
@@ -593,15 +614,18 @@ esp_err_t app_runtime_start(app_runtime_handle_t rt)
                         "runtime already started");
     app_startup_settings_t *settings = calloc(1, sizeof(*settings));
     esp_err_t err = settings ? read_startup_settings(rt->settings, settings) : ESP_ERR_NO_MEM;
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         err = start_inner(rt, settings);
+    }
     free(settings);
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         err = claw_lifecycle_open(rt->lifecycle);
+    }
     if (err != ESP_OK) {
         esp_err_t cleanup = app_runtime_stop(rt, APP_START_CLEANUP_MS);
-        if (cleanup != ESP_OK)
+        if (cleanup != ESP_OK) {
             ESP_LOGE(TAG, "Startup cleanup retained live objects: %s; retry app_runtime_stop", esp_err_to_name(cleanup));
+        }
         return err;
     }
     ESP_LOGI(TAG, "Runtime started; caller stack minimum free: %u bytes", (unsigned)uxTaskGetStackHighWaterMark(NULL));
@@ -628,7 +652,9 @@ static void http_release(void *ctx)
 
 http_server_runtime_lease_t app_runtime_http_lease(app_runtime_handle_t rt)
 {
-    return (http_server_runtime_lease_t){.acquire = http_acquire, .release = http_release, .ctx = rt};
+    return (http_server_runtime_lease_t) {
+        .acquire = http_acquire, .release = http_release, .ctx = rt
+    };
 }
 
 claw_lua_runtime_handle_t app_runtime_acquire_lua(app_runtime_handle_t rt)
@@ -653,8 +679,9 @@ void app_runtime_release(app_runtime_handle_t rt)
 
 esp_err_t app_runtime_time_changed(app_runtime_handle_t rt)
 {
-    if (!rt || !claw_lifecycle_acquire(rt->lifecycle))
+    if (!rt || !claw_lifecycle_acquire(rt->lifecycle)) {
         return ESP_OK;
+    }
     esp_err_t err = rt->core.scheduler ? claw_scheduler_service_handle_time_sync(rt->core.scheduler) : ESP_OK;
     claw_lifecycle_release(rt->lifecycle);
     return err;

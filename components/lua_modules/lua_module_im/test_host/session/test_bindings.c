@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Real IM object/command code with durable NVS and synchronous Agent callback doubles.
 #include <assert.h>
 #include <pthread.h>
@@ -29,26 +34,31 @@ const char *esp_err_to_name(esp_err_t err)
     (void)err;
     return "mock failure";
 }
+
 esp_err_t nvs_open(const char *name, int mode, nvs_handle_t *out)
 {
     pthread_mutex_lock(&store_lock);
-    for (unsigned i = 0; i < 8; ++i)
+    for (unsigned i = 0; i < 8; ++i) {
         if (!strcmp(stores[i].name, name)) {
             *out = i + 1;
             pthread_mutex_unlock(&store_lock);
             return ESP_OK;
         }
-    if (mode == NVS_READWRITE)
-        for (unsigned i = 0; i < 8; ++i)
+    }
+    if (mode == NVS_READWRITE) {
+        for (unsigned i = 0; i < 8; ++i) {
             if (!stores[i].name[0]) {
                 strcpy(stores[i].name, name);
                 *out = i + 1;
                 pthread_mutex_unlock(&store_lock);
                 return ESP_OK;
             }
+        }
+    }
     pthread_mutex_unlock(&store_lock);
     return ESP_ERR_NVS_NOT_FOUND;
 }
+
 void nvs_close(nvs_handle_t h)
 {
     pthread_mutex_lock(&store_lock);
@@ -56,6 +66,7 @@ void nvs_close(nvs_handle_t h)
     stores[h - 1].staged = NULL;
     pthread_mutex_unlock(&store_lock);
 }
+
 esp_err_t nvs_get_blob(nvs_handle_t h, const char *key, void *out, size_t *size)
 {
     assert(!strcmp(key, "bindings"));
@@ -63,13 +74,15 @@ esp_err_t nvs_get_blob(nvs_handle_t h, const char *key, void *out, size_t *size)
     store_t *s = &stores[h - 1];
     esp_err_t err = !s->durable ? ESP_ERR_NVS_NOT_FOUND : out && *size < s->size ? ESP_ERR_INVALID_SIZE : ESP_OK;
     if (err == ESP_OK) {
-        if (out)
+        if (out) {
             memcpy(out, s->durable, s->size);
+        }
         *size = s->size;
     }
     pthread_mutex_unlock(&store_lock);
     return err;
 }
+
 esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *data, size_t size)
 {
     assert(!strcmp(key, "bindings"));
@@ -83,10 +96,12 @@ esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *data, size_t
     pthread_mutex_unlock(&store_lock);
     return ESP_OK;
 }
+
 esp_err_t nvs_commit(nvs_handle_t h)
 {
-    if (atomic_load(&fail_commit))
+    if (atomic_load(&fail_commit)) {
         return ESP_FAIL;
+    }
     pthread_mutex_lock(&store_lock);
     store_t *s = &stores[h - 1];
     free(s->durable);
@@ -96,8 +111,9 @@ esp_err_t nvs_commit(nvs_handle_t h)
     pthread_mutex_unlock(&store_lock);
     return ESP_OK;
 }
+
 esp_err_t agent_host_session_create(agent_host_handle_t h, const claw_execution_context_t *ctx,
-                                            claw_agent_session_persistence_t persistence, uint32_t *out)
+                                    claw_agent_session_persistence_t persistence, uint32_t *out)
 {
     (void)persistence;
     assert(ctx && h);
@@ -111,20 +127,23 @@ esp_err_t agent_host_session_create(agent_host_handle_t h, const claw_execution_
     pthread_mutex_unlock(&agent_lock);
     return ESP_OK;
 }
+
 esp_err_t agent_host_session_open(agent_host_handle_t h, const claw_execution_context_t *ctx,
-                                          uint32_t id)
+                                  uint32_t id)
 {
     assert(ctx && h);
     atomic_fetch_add(&opened, 1);
-    if (atomic_load(&fail_open))
+    if (atomic_load(&fail_open)) {
         return ESP_FAIL;
+    }
     pthread_mutex_lock(&agent_lock);
     bool valid = id < 128 && live[id].live && live[id].owner == (uintptr_t)h;
     pthread_mutex_unlock(&agent_lock);
     return valid ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
+
 esp_err_t agent_host_session_delete(agent_host_handle_t h, const claw_execution_context_t *ctx,
-                                            uint32_t id)
+                                    uint32_t id)
 {
     assert(h && ctx);
     pthread_mutex_lock(&agent_lock);
@@ -135,29 +154,35 @@ esp_err_t agent_host_session_delete(agent_host_handle_t h, const claw_execution_
     // Mirrors the application bridge; catches IM cleanup performed under its own mutex.
     return claw_im_session_forget(owners[(uintptr_t)h], id);
 }
+
 esp_err_t agent_host_session_list(agent_host_handle_t h, const claw_execution_context_t *ctx,
-                                          uint32_t *ids, size_t capacity, size_t *count)
+                                  uint32_t *ids, size_t capacity, size_t *count)
 {
     assert(h && ctx);
     *count = 0;
     if (atomic_load(&long_list)) {
         *count = 512;
-        if (capacity < 512)
+        if (capacity < 512) {
             return ESP_ERR_INVALID_SIZE;
-        for (unsigned i = 0; i < 512; ++i)
+        }
+        for (unsigned i = 0; i < 512; ++i) {
             ids[i] = UINT32_C(3000000000) + i;
+        }
         return ESP_OK;
     }
     pthread_mutex_lock(&agent_lock);
-    for (unsigned i = 1; i <= next_id; ++i)
+    for (unsigned i = 1; i <= next_id; ++i) {
         if (live[i].live && live[i].owner == (uintptr_t)h) {
-            if (*count < capacity)
+            if (*count < capacity) {
                 ids[*count] = i;
+            }
             ++*count;
         }
+    }
     pthread_mutex_unlock(&agent_lock);
     return *count > capacity ? ESP_ERR_INVALID_SIZE : ESP_OK;
 }
+
 esp_err_t claw_im_catalog_note(claw_im_catalog_handle_t h, uint32_t id, const char *channel, const char *chat,
                                const char *text)
 {
@@ -168,6 +193,7 @@ esp_err_t claw_im_catalog_note(claw_im_catalog_handle_t h, uint32_t id, const ch
     (void)text;
     return ESP_OK;
 }
+
 typedef struct {
     claw_im_session_handle_t h;
     unsigned count;
@@ -190,16 +216,19 @@ static esp_err_t publish(const claw_event_t *event, void *ctx)
     assert(event->event_id[0] && !strcmp(event->correlation_id, "message-id"));
     return capture->fail ? ESP_FAIL : ESP_OK;
 }
+
 static claw_im_session_handle_t make(const char *name, unsigned agent, capture_t *capture)
 {
     claw_im_session_config_t config = {
-        .agent = (void *)(uintptr_t)agent, .bindings_namespace = name, .publish = publish, .publish_ctx = capture};
+        .agent = (void *)(uintptr_t)agent, .bindings_namespace = name, .publish = publish, .publish_ctx = capture
+    };
     claw_im_session_handle_t h = NULL;
     assert(claw_im_session_create(&config, &h) == ESP_OK);
     capture->h = h;
     owners[agent] = h;
     return h;
 }
+
 static void *prepare(void *param)
 {
     claw_im_session_input_t input;
@@ -208,15 +237,18 @@ static void *prepare(void *param)
     assert(input.session_id && !input.request_id);
     return NULL;
 }
+
 int main(void)
 {
     capture_t a = {0}, b = {0};
     claw_im_session_handle_t first = make("binding_a", 1, &a), second = make("binding_b", 2, &b);
     pthread_t threads[8];
-    for (unsigned i = 0; i < 8; ++i)
+    for (unsigned i = 0; i < 8; ++i) {
         assert(!pthread_create(&threads[i], NULL, prepare, first));
-    for (unsigned i = 0; i < 8; ++i)
+    }
+    for (unsigned i = 0; i < 8; ++i) {
         assert(!pthread_join(threads[i], NULL));
+    }
     assert(atomic_load(&created) == 1);
     prepare(second);
     assert(atomic_load(&created) == 2);
@@ -289,7 +321,8 @@ int main(void)
     assert(atomic_load(&deleted) == before + 1);
     atomic_store(&fail_open, false);
     const claw_execution_context_t command_ctx = {
-        .source = CLAW_EXECUTION_CONSOLE, .principal = "console", .channel = "web", .chat_id = "same-chat"};
+        .source = CLAW_EXECUTION_CONSOLE, .principal = "console", .channel = "web", .chat_id = "same-chat"
+    };
     char *message = malloc(CLAW_IM_SESSION_COMMAND_BYTES);
     assert(message);
     before = atomic_load(&created);
@@ -315,7 +348,8 @@ int main(void)
     uint32_t magic = *(uint32_t *)stores[0].durable;
     *(uint32_t *)stores[0].durable = 0;
     claw_im_session_config_t config = {
-        .agent = (void *)1, .bindings_namespace = "binding_a", .publish = publish, .publish_ctx = &a};
+        .agent = (void *)1, .bindings_namespace = "binding_a", .publish = publish, .publish_ctx = &a
+    };
     first = NULL;
     assert(claw_im_session_create(&config, &first) == ESP_ERR_INVALID_STATE && !first);
     assert(*(uint32_t *)stores[0].durable == 0);

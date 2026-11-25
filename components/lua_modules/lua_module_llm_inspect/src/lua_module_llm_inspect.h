@@ -32,7 +32,7 @@ typedef struct {
 typedef struct lua_llm_inspect_t *lua_llm_inspect_handle_t;
 // The registered module owns the handle. The application may borrow it until runtime deletion.
 esp_err_t lua_module_llm_inspect_register(claw_lua_runtime_handle_t runtime,
-    const llm_inspect_config_t *config, lua_llm_inspect_handle_t *out_handle);
+                                          const llm_inspect_config_t *config, lua_llm_inspect_handle_t *out_handle);
 esp_err_t lua_module_llm_inspect_configure(lua_llm_inspect_handle_t handle, const llm_inspect_config_t *config);
 
 #ifdef __cplusplus

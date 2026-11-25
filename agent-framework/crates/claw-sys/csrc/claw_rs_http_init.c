@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 /* Convert the fixed Rust HTTP ABI to the headers of the selected ESP-IDF.
  * New SDK fields remain at their zero/default values. */
 #include <stdlib.h>
@@ -5,10 +10,14 @@
 
 esp_http_client_handle_t claw_rs_http_client_init(const claw_rs_http_config_t *config)
 {
-    if (!config) return NULL;
+    if (!config) {
+        return NULL;
+    }
     /* SDK configs exceed the firmware's small-stack local-variable budget. */
     esp_http_client_config_t *native = calloc(1, sizeof(*native));
-    if (!native) return NULL;
+    if (!native) {
+        return NULL;
+    }
     native->url = config->url;
     native->host = config->host;
     native->port = config->port;

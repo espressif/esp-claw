@@ -1,4 +1,8 @@
-// SPDX-License-Identifier: Apache-2.0
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Generated from the original claw-animation.svg outlines; no raster frames.
 #include "lobster_meshes.h"
 static const int16_t tail_tip_xy[] = {

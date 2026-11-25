@@ -11,11 +11,13 @@
 
 static esp_err_t bounded_text(const char *text, size_t max_bytes)
 {
-    if (!text)
+    if (!text) {
         return ESP_OK;
+    }
     size_t length = strnlen(text, max_bytes + 1);
-    if (length > max_bytes)
+    if (length > max_bytes) {
         return ESP_ERR_INVALID_SIZE;
+    }
     return claw_json_utf8_valid(text, length) ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
 
@@ -41,8 +43,9 @@ static esp_err_t validate(const claw_event_t *event)
     CHECK_FIELD(correlation_id);
     CHECK_FIELD(content_type);
 #undef CHECK_FIELD
-    if (event->session_policy < CLAW_SESSION_POLICY_CHAT || event->session_policy > CLAW_SESSION_POLICY_NOSAVE)
+    if (event->session_policy < CLAW_SESSION_POLICY_CHAT || event->session_policy > CLAW_SESSION_POLICY_NOSAVE) {
         return ESP_ERR_INVALID_ARG;
+    }
     esp_err_t err = bounded_text(event->text, CLAW_EVENT_MAX_TEXT_BYTES);
     return err != ESP_OK ? err : bounded_text(event->payload_json, CLAW_EVENT_MAX_PAYLOAD_BYTES);
 }
@@ -55,8 +58,9 @@ esp_err_t claw_event_clone(const claw_event_t *src, claw_event_t *dst)
 
     memset(dst, 0, sizeof(*dst));
     esp_err_t err = validate(src);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         return err;
+    }
     memcpy(dst, src, sizeof(*dst));
     dst->text = NULL;
     dst->payload_json = NULL;

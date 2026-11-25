@@ -1,4 +1,8 @@
-// SPDX-License-Identifier: Apache-2.0
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "time_settings.h"
 #include <limits.h>
 #include <string.h>
@@ -14,7 +18,9 @@ esp_err_t time_settings_validate(const void *value, const char **message)
 {
     const time_settings_t *config = value;
     if (!config->time_timezone[0] || strchr(config->time_timezone, '\n')) {
-        if (message) *message = "A POSIX TZ string is required";
+        if (message) {
+            *message = "A POSIX TZ string is required";
+        }
         return ESP_ERR_INVALID_ARG;
     }
     return ESP_OK;

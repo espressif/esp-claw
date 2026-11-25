@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Shared envelope byte fidelity, bounded ownership and allocation failures.
 #include <assert.h>
 #include <stddef.h>
@@ -10,16 +15,18 @@ static unsigned fail_at, allocation;
 char *__real_strdup(const char *text);
 char *__wrap_strdup(const char *text)
 {
-    if (fail_at && ++allocation == fail_at)
+    if (fail_at && ++allocation == fail_at) {
         return NULL;
+    }
     return __real_strdup(text);
 }
 
 static void empty(const claw_event_t *event)
 {
     const unsigned char *bytes = (const unsigned char *)event;
-    for (size_t i = 0; i < sizeof(*event); i++)
+    for (size_t i = 0; i < sizeof(*event); i++) {
         assert(!bytes[i]);
+    }
 }
 
 int main(void)
@@ -108,8 +115,9 @@ int main(void)
     source->session_policy = (claw_session_policy_t)99;
     assert(claw_event_clone(source, out) == ESP_ERR_INVALID_ARG);
     assert(!claw_event_session_policy_to_string(source->session_policy));
-    for (int policy = CLAW_SESSION_POLICY_CHAT; policy <= CLAW_SESSION_POLICY_NOSAVE; policy++)
+    for (int policy = CLAW_SESSION_POLICY_CHAT; policy <= CLAW_SESSION_POLICY_NOSAVE; policy++) {
         assert(claw_event_session_policy_to_string(policy));
+    }
     assert(claw_event_clone(NULL, out) == ESP_ERR_INVALID_ARG);
     assert(claw_event_clone(source, NULL) == ESP_ERR_INVALID_ARG);
     claw_event_free(source);

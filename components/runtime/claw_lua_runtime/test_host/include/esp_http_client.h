@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #pragma once
 #include "esp_err.h"
 #include <stdbool.h>
@@ -6,8 +11,24 @@
 typedef struct host_http_t *esp_http_client_handle_t;
 typedef enum {HTTP_METHOD_GET, HTTP_METHOD_POST, HTTP_METHOD_PUT, HTTP_METHOD_PATCH, HTTP_METHOD_DELETE, HTTP_METHOD_HEAD} esp_http_client_method_t;
 typedef enum {HTTP_EVENT_ON_HEADER, HTTP_EVENT_ON_HEADERS_COMPLETE, HTTP_EVENT_ON_DATA, HTTP_EVENT_DISCONNECTED} esp_http_client_event_id_t;
-typedef struct {esp_http_client_event_id_t event_id; esp_http_client_handle_t client; void *user_data; const char *header_key, *header_value; void *data; int data_len;} esp_http_client_event_t;
-typedef struct {const char *url; esp_http_client_method_t method; esp_err_t (*event_handler)(esp_http_client_event_t *); void *user_data; int timeout_ms, buffer_size, buffer_size_tx; bool keep_alive_enable; esp_err_t (*crt_bundle_attach)(void *); bool disable_auto_redirect;} esp_http_client_config_t;
+typedef struct {
+    esp_http_client_event_id_t event_id;
+    esp_http_client_handle_t client;
+    void *user_data;
+    const char *header_key, *header_value;
+    void *data;
+    int data_len;
+} esp_http_client_event_t;
+typedef struct {
+    const char *url;
+    esp_http_client_method_t method;
+    esp_err_t (*event_handler)(esp_http_client_event_t *);
+    void *user_data;
+    int timeout_ms, buffer_size, buffer_size_tx;
+    bool keep_alive_enable;
+    esp_err_t (*crt_bundle_attach)(void *);
+    bool disable_auto_redirect;
+} esp_http_client_config_t;
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config);
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client);
 esp_err_t esp_http_client_close(esp_http_client_handle_t client);

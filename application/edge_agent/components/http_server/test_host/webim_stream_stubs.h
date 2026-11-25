@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #pragma once
 #include <assert.h>
 #include <stdbool.h>
@@ -15,11 +20,19 @@ typedef void *httpd_handle_t;
 typedef bool *SemaphoreHandle_t;
 int xSemaphoreTake(SemaphoreHandle_t lock, unsigned wait);
 void xSemaphoreGive(SemaphoreHandle_t lock);
-typedef struct { int type; uint8_t *payload; size_t len; } httpd_ws_frame_t;
+typedef struct {
+    int type;
+    uint8_t *payload;
+    size_t len;
+} httpd_ws_frame_t;
 typedef struct {
     SemaphoreHandle_t webim_lock;
     httpd_handle_t webim_server;
-    struct { int fd; uint32_t generation, session_id; char session[33]; } webim_clients[HTTP_WEBIM_WS_CLIENTS];
+    struct {
+        int fd;
+        uint32_t generation, session_id;
+        char session[33];
+    } webim_clients[HTTP_WEBIM_WS_CLIENTS];
     struct http_webim_stream_t *webim_stream;
     atomic_bool webim_stream_gap;
 } http_server_ctx_t;

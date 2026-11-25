@@ -405,7 +405,7 @@ static void lua_ble_stack_reserve_cccd_cfg(void)
     int rc;
 
     for (int i = 0; i < LUA_BLE_GATTS_MAX_CHARS; i++) {
-        s_cccd_reserve_chrs[i] = (struct ble_gatt_chr_def){
+        s_cccd_reserve_chrs[i] = (struct ble_gatt_chr_def) {
             .uuid       = &s_cccd_reserve_chr_uuid.u,
             .access_cb  = lua_ble_cccd_reserve_access_cb,
             .flags      = BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_INDICATE,
@@ -413,7 +413,7 @@ static void lua_ble_stack_reserve_cccd_cfg(void)
     }
     memset(&s_cccd_reserve_chrs[LUA_BLE_GATTS_MAX_CHARS], 0, sizeof(s_cccd_reserve_chrs[0]));
 
-    s_cccd_reserve_svcs[0] = (struct ble_gatt_svc_def){
+    s_cccd_reserve_svcs[0] = (struct ble_gatt_svc_def) {
         .type            = BLE_GATT_SVC_TYPE_PRIMARY,
         .uuid            = &s_cccd_reserve_svc_uuid.u,
         .characteristics = s_cccd_reserve_chrs,
@@ -513,7 +513,7 @@ static esp_err_t lua_ble_stack_stop(void)
             ret = err;
         } else {
             bool host_exit_timeout = s_host_exit_sem &&
-                xSemaphoreTake(s_host_exit_sem, pdMS_TO_TICKS(LUA_BLE_HOST_EXIT_TIMEOUT_MS)) != pdTRUE;
+                                     xSemaphoreTake(s_host_exit_sem, pdMS_TO_TICKS(LUA_BLE_HOST_EXIT_TIMEOUT_MS)) != pdTRUE;
             if (host_exit_timeout) {
                 ESP_LOGW(TAG, "[deinit]: host task exit wait timed out");
                 s_stack_unrecoverable = true;
@@ -550,4 +550,3 @@ static esp_err_t lua_ble_stack_stop(void)
     }
     return ret;
 }
-

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """CLI: reconstruct and pretty-print a ``TRACE`` log.
 
 uv run --package claw-trace python -m claw_trace device.log

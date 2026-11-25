@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Compile read-only host validators from the checked-out firmware sources."""
 import os
 from pathlib import Path

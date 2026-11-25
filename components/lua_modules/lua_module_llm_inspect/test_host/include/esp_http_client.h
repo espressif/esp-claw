@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
@@ -15,7 +20,8 @@ typedef struct {
 } esp_http_client_config_t;
 #define HTTP_METHOD_POST 1
 enum { HttpStatus_MovedPermanently = 301, HttpStatus_Found = 302, HttpStatus_SeeOther = 303,
-       HttpStatus_TemporaryRedirect = 307, HttpStatus_PermanentRedirect = 308 };
+       HttpStatus_TemporaryRedirect = 307, HttpStatus_PermanentRedirect = 308
+     };
 #define ESP_ERR_HTTP_EAGAIN 0x7007
 #define ESP_ERR_HTTP_MAX_REDIRECT 0x7001
 esp_err_t esp_http_client_set_redirection(esp_http_client_handle_t client);

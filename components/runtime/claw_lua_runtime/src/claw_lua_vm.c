@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Protected VM execution, cooperative cancellation and shared nested budgets.
 #include "claw_lua_internal.h"
 #include <errno.h>
@@ -43,7 +48,9 @@ static void vm_key_create(void)
 claw_lua_budget_handle_t claw_lua_budget_create(size_t limit)
 {
     claw_lua_budget_handle_t budget = calloc(1, sizeof(*budget));
-    if (!budget) return NULL;
+    if (!budget) {
+        return NULL;
+    }
     atomic_init(&budget->used, 0);
     atomic_init(&budget->references, 1);
     budget->limit = limit;
@@ -57,7 +64,9 @@ void claw_lua_budget_retain(claw_lua_budget_handle_t budget)
 
 void claw_lua_budget_release(claw_lua_budget_handle_t budget)
 {
-    if (budget && atomic_fetch_sub(&budget->references, 1) == 1) free(budget);
+    if (budget && atomic_fetch_sub(&budget->references, 1) == 1) {
+        free(budget);
+    }
 }
 
 struct claw_lua_cancel_t {
@@ -69,11 +78,15 @@ struct claw_lua_cancel_t {
 claw_lua_cancel_handle_t claw_lua_cancel_create(claw_lua_cancel_handle_t parent)
 {
     claw_lua_cancel_handle_t cancel = calloc(1, sizeof(*cancel));
-    if (!cancel) return NULL;
+    if (!cancel) {
+        return NULL;
+    }
     atomic_init(&cancel->requested, false);
     atomic_init(&cancel->references, 1);
     cancel->parent = parent;
-    if (parent) atomic_fetch_add(&parent->references, 1);
+    if (parent) {
+        atomic_fetch_add(&parent->references, 1);
+    }
     return cancel;
 }
 
@@ -92,13 +105,19 @@ void claw_lua_cancel_request(claw_lua_cancel_handle_t cancel)
 
 bool claw_lua_cancel_requested(claw_lua_cancel_handle_t cancel)
 {
-    for (; cancel; cancel = cancel->parent) if (atomic_load(&cancel->requested)) return true;
+    for (; cancel; cancel = cancel->parent) {
+        if (atomic_load(&cancel->requested)) {
+            return true;
+        }
+    }
     return false;
 }
 
 void *claw_lua_budget_resize(claw_lua_budget_handle_t budget, void *pointer, size_t old_size, size_t size)
 {
-    if (!pointer) old_size = 0;
+    if (!pointer) {
+        old_size = 0;
+    }
     if (!size) {
         free(pointer);
         atomic_fetch_sub(&budget->used, old_size);
@@ -108,15 +127,21 @@ void *claw_lua_budget_resize(claw_lua_budget_handle_t budget, void *pointer, siz
         size_t increase = size - old_size;
         size_t used = atomic_load(&budget->used);
         do {
-            if (used > budget->limit || increase > budget->limit - used) return NULL;
+            if (used > budget->limit || increase > budget->limit - used) {
+                return NULL;
+            }
         } while (!atomic_compare_exchange_weak(&budget->used, &used, used + increase));
     }
     void *next = realloc(pointer, size);
     if (!next) {
-        if (size > old_size) atomic_fetch_sub(&budget->used, size - old_size);
+        if (size > old_size) {
+            atomic_fetch_sub(&budget->used, size - old_size);
+        }
         return NULL;
     }
-    if (old_size > size) atomic_fetch_sub(&budget->used, old_size - size);
+    if (old_size > size) {
+        atomic_fetch_sub(&budget->used, old_size - size);
+    }
     return next;
 }
 
@@ -157,7 +182,9 @@ bool claw_lua_runtime_stop_requested(lua_State *L)
 bool claw_lua_runtime_request_stop(lua_State *L)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
-    if (!call) return false;
+    if (!call) {
+        return false;
+    }
     claw_lua_cancel_request(call->cancel);
     claw_lua_runtime_wake_cancelled(call->runtime);
     return true;
@@ -178,25 +205,37 @@ const char *claw_lua_runtime_script_path(lua_State *L)
 uint32_t claw_lua_runtime_remaining_ms(lua_State *L, uint32_t operation_ms)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
-    if (!call) return operation_ms;
-    if (claw_lua_cancel_requested(call->cancel)) return 0;
-    if (!call->deadline_us) return operation_ms;
+    if (!call) {
+        return operation_ms;
+    }
+    if (claw_lua_cancel_requested(call->cancel)) {
+        return 0;
+    }
+    if (!call->deadline_us) {
+        return operation_ms;
+    }
     int64_t remaining = call->deadline_us - esp_timer_get_time();
-    if (remaining <= 0) return 0;
+    if (remaining <= 0) {
+        return 0;
+    }
     uint64_t milliseconds = ((uint64_t)remaining + 999) / 1000;
     return milliseconds < operation_ms ? (uint32_t)milliseconds : operation_ms;
 }
 
 const char *claw_lua_current_owner_tag(void)
 {
-    if (pthread_once(&s_vm_key_once, vm_key_create) || s_vm_key_error) return NULL;
+    if (pthread_once(&s_vm_key_once, vm_key_create) || s_vm_key_error) {
+        return NULL;
+    }
     claw_lua_vm_t *vm = pthread_getspecific(s_vm_key);
     return vm ? vm->owner : NULL;
 }
 
 claw_lua_runtime_handle_t claw_lua_current_runtime(void)
 {
-    if (pthread_once(&s_vm_key_once, vm_key_create) || s_vm_key_error) return NULL;
+    if (pthread_once(&s_vm_key_once, vm_key_create) || s_vm_key_error) {
+        return NULL;
+    }
     claw_lua_vm_t *vm = pthread_getspecific(s_vm_key);
     return vm ? vm->call.runtime : NULL;
 }
@@ -224,12 +263,16 @@ static void vm_hook(lua_State *L, lua_Debug *ar)
 static int vm_print(lua_State *L)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
-    if (!call->log) return 0;
+    if (!call->log) {
+        return 0;
+    }
     int count = lua_gettop(L);
     for (int i = 1; i <= count; ++i) {
         size_t length;
         const char *text = luaL_tolstring(L, i, &length);
-        if (i > 1) call->log(call->log_ctx, "\t", 1);
+        if (i > 1) {
+            call->log(call->log_ctx, "\t", 1);
+        }
         call->log(call->log_ctx, text, length);
         lua_pop(L, 1);
     }
@@ -245,14 +288,18 @@ static int vm_denied(lua_State *L)
 static int vm_traceback(lua_State *L)
 {
     const char *message = lua_tostring(L, 1);
-    if (!message) message = "non-string Lua error";
+    if (!message) {
+        message = "non-string Lua error";
+    }
     // A long application error must not displace the actual call chain.
     luaL_traceback(L, L, NULL, 1);
     int stack = lua_gettop(L);
     size_t message_length = strlen(message), copied_message = message_length;
     if (copied_message > LUA_VM_ERROR_MESSAGE_BYTES) {
         copied_message = LUA_VM_ERROR_MESSAGE_BYTES;
-        while (copied_message && (((unsigned char)message[copied_message] & 0xc0) == 0x80)) --copied_message;
+        while (copied_message && (((unsigned char)message[copied_message] & 0xc0) == 0x80)) {
+            --copied_message;
+        }
     }
     lua_pushlstring(L, message, copied_message);
     lua_pushliteral(L, "\n");
@@ -260,12 +307,16 @@ static int vm_traceback(lua_State *L)
     if (copied_message < message_length) {
         lua_pushliteral(L, "\n[traceback truncated]");
         lua_concat(L, 4);
-    } else lua_concat(L, 3);
+    } else {
+        lua_concat(L, 3);
+    }
     size_t length;
     const char *trace = lua_tolstring(L, -1, &length);
     if (length > LUA_VM_ERROR_BYTES) {
         size_t copied = LUA_VM_ERROR_BYTES - sizeof("\n[traceback truncated]") + 1;
-        while (copied && (((unsigned char)trace[copied] & 0xc0) == 0x80)) --copied;
+        while (copied && (((unsigned char)trace[copied] & 0xc0) == 0x80)) {
+            --copied;
+        }
         lua_pushlstring(L, trace, copied);
         lua_pushliteral(L, "\n[traceback truncated]");
         lua_concat(L, 2);
@@ -286,7 +337,9 @@ int claw_lua_runtime_pcall(lua_State *L, int nargs, int nresults)
 void claw_lua_runtime_log(lua_State *L, const char *operation, const char *message)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
-    if (!call || !call->log || !operation || !message) return;
+    if (!call || !call->log || !operation || !message) {
+        return;
+    }
     call->log(call->log_ctx, "[native] ", 9);
     call->log(call->log_ctx, operation, strnlen(operation, LUA_VM_LOG_OPERATION_BYTES));
     call->log(call->log_ctx, ": ", 2);
@@ -335,22 +388,28 @@ static int vm_main(lua_State *L)
     if (vm->call.request->args_json) {
         claw_lua_json_decode(L, vm->call.request->args_json, strlen(vm->call.request->args_json));
         luaL_checktype(L, -1, LUA_TTABLE);
-    } else lua_newtable(L);
+    } else {
+        lua_newtable(L);
+    }
     lua_setglobal(L, "args");
     lua_sethook(L, vm_hook, LUA_MASKCOUNT, LUA_VM_HOOK_INTERVAL);
     vm_hook(L, NULL);
     const char *chunk = vm->call.request->path ? lua_pushfstring(L, "@%s", vm->call.request->path) : lua_pushliteral(L, "=lua_exec");
     int status = luaL_loadbufferx(L, vm->source, vm->source_length, chunk, "t");
     lua_remove(L, -2);
-    if (status != LUA_OK) return lua_error(L);
+    if (status != LUA_OK) {
+        return lua_error(L);
+    }
     lua_call(L, 0, LUA_MULTRET);
     vm_hook(L, NULL); // pcall inside a script cannot turn a requested stop into success.
     int count = lua_gettop(L);
     int result = 1;
     bool business_error = false;
-    if (!count) lua_pushnil(L);
-    else if (count == 2 && lua_isnil(L, 2)) lua_pop(L, 1);
-    else if (count == 2 && lua_isnil(L, 1) && (lua_istable(L, 2) || lua_type(L, 2) == LUA_TSTRING)) {
+    if (!count) {
+        lua_pushnil(L);
+    } else if (count == 2 && lua_isnil(L, 2)) {
+        lua_pop(L, 1);
+    } else if (count == 2 && lua_isnil(L, 1) && (lua_istable(L, 2) || lua_type(L, 2) == LUA_TSTRING)) {
         business_error = true;
         result = 2;
         if (lua_type(L, 2) == LUA_TSTRING) {
@@ -365,9 +424,13 @@ static int vm_main(lua_State *L)
             lua_pushliteral(L, "message"); lua_rawget(L, 2);
             bool valid_message = lua_type(L, -1) == LUA_TSTRING;
             lua_pop(L, 1);
-            if (!valid_code || !valid_message) return luaL_error(L, "invalid_return: error requires code and message strings");
+            if (!valid_code || !valid_message) {
+                return luaL_error(L, "invalid_return: error requires code and message strings");
+            }
         }
-    } else if (count != 1) return luaL_error(L, "invalid_return: pack multiple values into a table");
+    } else if (count != 1) {
+        return luaL_error(L, "invalid_return: pack multiple values into a table");
+    }
     vm->outcome = CLAW_LUA_VM_RESULT_ERROR;
     claw_lua_value_error_t err = claw_lua_json_write(L, result, vm->call.write, vm->call.write_ctx);
     if (err) {
@@ -385,20 +448,37 @@ static bool vm_read_source(claw_lua_vm_t *vm)
     const claw_lua_request_t *request = vm->call.request;
     if (request->code) {
         vm->source_length = strlen(request->code);
-        if (vm->source_length > config->max_script_bytes) return false;
+        if (vm->source_length > config->max_script_bytes) {
+            return false;
+        }
         vm->source = strdup(request->code);
         return vm->source != NULL;
     }
-    if (!claw_lua_runtime_path_allowed(vm->call.runtime, request->path)) return false;
+    if (!claw_lua_runtime_path_allowed(vm->call.runtime, request->path)) {
+        return false;
+    }
     FILE *file = fopen(request->path, "rb");
-    if (!file) return false;
-    if (fseek(file, 0, SEEK_END) != 0) { fclose(file); return false; }
+    if (!file) {
+        return false;
+    }
+    if (fseek(file, 0, SEEK_END) != 0) {
+        fclose(file);
+        return false;
+    }
     long length = ftell(file);
-    if (length < 0 || (size_t)length > config->max_script_bytes || fseek(file, 0, SEEK_SET)) { fclose(file); return false; }
+    if (length < 0 || (size_t)length > config->max_script_bytes || fseek(file, 0, SEEK_SET)) {
+        fclose(file);
+        return false;
+    }
     vm->source = malloc((size_t)length + 1);
-    if (!vm->source) { fclose(file); return false; }
+    if (!vm->source) {
+        fclose(file);
+        return false;
+    }
     bool ok = fread(vm->source, 1, (size_t)length, file) == (size_t)length && !ferror(file);
-    if (fclose(file)) ok = false;
+    if (fclose(file)) {
+        ok = false;
+    }
     vm->source_length = (size_t)length;
     vm->source[length] = '\0';
     return ok;
@@ -412,7 +492,9 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
         return CLAW_LUA_VM_SCRIPT_ERROR;
     }
     claw_lua_vm_t *vm = calloc(1, sizeof(*vm));
-    if (!vm) return CLAW_LUA_VM_SCRIPT_ERROR;
+    if (!vm) {
+        return CLAW_LUA_VM_SCRIPT_ERROR;
+    }
     vm->call = *call;
     snprintf(vm->owner, sizeof(vm->owner), "lua/job/%s", call->job_id);
     if (!vm_read_source(vm)) {
@@ -436,14 +518,19 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
     lua_pushcfunction(L, vm_main);
     int status = claw_lua_runtime_pcall(L, 0, 0);
     if (status != LUA_OK) {
-        if (vm->outcome == CLAW_LUA_VM_OK) vm->outcome = CLAW_LUA_VM_SCRIPT_ERROR;
+        if (vm->outcome == CLAW_LUA_VM_OK) {
+            vm->outcome = CLAW_LUA_VM_SCRIPT_ERROR;
+        }
         const char *message = lua_tostring(L, -1);
         *error = strndup(message ? message : "Lua execution failed", LUA_VM_ERROR_BYTES);
     }
     // Native waits may return cancellation through their own error convention.
     // The host cancellation/deadline is authoritative even if Lua raises first.
-    if (claw_lua_cancel_requested(call->cancel)) vm->outcome = CLAW_LUA_VM_STOPPED;
-    else if (call->deadline_us && esp_timer_get_time() >= call->deadline_us) vm->outcome = CLAW_LUA_VM_TIMEOUT;
+    if (claw_lua_cancel_requested(call->cancel)) {
+        vm->outcome = CLAW_LUA_VM_STOPPED;
+    } else if (call->deadline_us && esp_timer_get_time() >= call->deadline_us) {
+        vm->outcome = CLAW_LUA_VM_TIMEOUT;
+    }
     lua_sethook(L, NULL, 0, 0);
     vm->cleaning = true;
     if (!claw_lua_runtime_cleanup_modules(call->runtime, L)) {
@@ -462,7 +549,11 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
 esp_err_t claw_lua_runtime_run_child(lua_State *parent, const claw_lua_request_t *request, char **out_json)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(parent);
-    if (!call || !request || !out_json) return ESP_ERR_INVALID_ARG;
-    if (call->depth >= claw_lua_runtime_config(call->runtime)->max_nested_depth) return ESP_ERR_INVALID_SIZE;
+    if (!call || !request || !out_json) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (call->depth >= claw_lua_runtime_config(call->runtime)->max_nested_depth) {
+        return ESP_ERR_INVALID_SIZE;
+    }
     return claw_lua_runtime_execute_child(call, request, out_json);
 }

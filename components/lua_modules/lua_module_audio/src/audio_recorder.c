@@ -307,7 +307,7 @@ static int audio_recorder_record_aac(lua_State *L, audio_recorder_t *rec, const 
             .len = (uint32_t)aac_size,
         };
         if (esp_aac_enc_process(encoder, &in_frame, &out_frame) != ESP_AUDIO_ERR_OK ||
-            fwrite(aac_buf, 1, out_frame.encoded_bytes, f) != out_frame.encoded_bytes) {
+                fwrite(aac_buf, 1, out_frame.encoded_bytes, f) != out_frame.encoded_bytes) {
             ESP_LOGE(TAG, "AAC recorder encode/write failed");
             ret = ESP_FAIL;
             break;

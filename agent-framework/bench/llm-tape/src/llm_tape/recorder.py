@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Content-agnostic reverse proxy that records response byte chunks."""
 
 from __future__ import annotations

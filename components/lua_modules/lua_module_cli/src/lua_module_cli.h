@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Explicit command allowlist with per-call output and cancellation; no global console capture.
 #pragma once
 #include <stdio.h>

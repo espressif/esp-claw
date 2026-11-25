@@ -28,31 +28,38 @@ static void *run_worker(void *data)
     call.fn(call.arg);
     return NULL;
 }
+
 BaseType_t claw_task_create(const claw_task_config_t *cfg, TaskFunction_t fn, void *arg, TaskHandle_t *out)
 {
     (void)out;
     assert(cfg->stack_size == 8192);
-    if (atomic_exchange(&fail_task, false))
+    if (atomic_exchange(&fail_task, false)) {
         return 0;
+    }
     invocation_t *call = malloc(sizeof(*call));
     assert(call);
-    *call = (invocation_t){fn, arg};
+    *call = (invocation_t) {
+        fn, arg
+    };
     assert(created < 16);
     assert(pthread_create(&threads[created++], NULL, run_worker, call) == 0);
     return pdPASS;
 }
+
 void claw_task_delete(TaskHandle_t task)
 {
     assert(!task);
     atomic_fetch_sub(&active_workers, 1);
     pthread_exit(NULL);
 }
+
 int64_t esp_timer_get_time(void)
 {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
 }
+
 static void join_all(void)
 {
     while (joined < created) {
@@ -61,6 +68,7 @@ static void join_all(void)
     }
     assert(!atomic_load(&active_workers));
 }
+
 typedef struct {
     claw_lifecycle_handle_t owner;
     atomic_bool entered, hold;
@@ -75,13 +83,15 @@ static esp_err_t drain(void *ctx, int64_t deadline)
     assert(!claw_lifecycle_acquire(fixture->owner));
     assert(claw_lifecycle_stop(fixture->owner, 1) == ESP_ERR_INVALID_STATE);
     uint32_t before = claw_lifecycle_remaining_ms(deadline);
-    while (atomic_load(&fixture->hold))
+    while (atomic_load(&fixture->hold)) {
         usleep(1000);
+    }
     // A native operation may block longer than its caller's wait. Owner and
     // phase state must remain valid until that single worker completes.
     assert(claw_lifecycle_remaining_ms(deadline) <= before);
-    if (!fixture->stage)
+    if (!fixture->stage) {
         fixture->stage = 1;
+    }
     if (fixture->fail_middle) {
         fixture->fail_middle = false;
         return ESP_FAIL;
@@ -89,14 +99,18 @@ static esp_err_t drain(void *ctx, int64_t deadline)
     fixture->stage = 3;
     return ESP_OK;
 }
+
 static void new_owner(fixture_t *f)
 {
     f->stage = f->calls = 0;
     atomic_store(&f->entered, false);
     atomic_store(&f->hold, false);
     f->fail_middle = false;
-    assert(claw_lifecycle_create(&(claw_lifecycle_config_t){.drain = drain, .ctx = f}, &f->owner) == ESP_OK);
+    assert(claw_lifecycle_create(&(claw_lifecycle_config_t) {
+        .drain = drain, .ctx = f
+    }, &f->owner) == ESP_OK);
 }
+
 int main(void)
 {
     fixture_t *f = calloc(1, sizeof(*f));

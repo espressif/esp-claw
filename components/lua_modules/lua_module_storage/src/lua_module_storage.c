@@ -49,13 +49,22 @@ static int lua_module_storage_get_root_dir(lua_State *L)
 #define STORAGE_LIST_MAX_ENTRIES 1024
 #define STORAGE_GUARD_MT "storage.resources"
 
-typedef struct { FILE *file; DIR *directory; } storage_guard_t;
+typedef struct {
+    FILE *file;
+    DIR *directory;
+} storage_guard_t;
 
 static int storage_guard_close(lua_State *L)
 {
     storage_guard_t *guard = lua_touserdata(L, 1);
-    if (guard->file) { fclose(guard->file); guard->file = NULL; }
-    if (guard->directory) { closedir(guard->directory); guard->directory = NULL; }
+    if (guard->file) {
+        fclose(guard->file);
+        guard->file = NULL;
+    }
+    if (guard->directory) {
+        closedir(guard->directory);
+        guard->directory = NULL;
+    }
     return 0;
 }
 
@@ -66,7 +75,9 @@ static storage_guard_t *storage_guard_new(lua_State *L)
         lua_pushcfunction(L, storage_guard_close); lua_setfield(L, -2, "__close");
     }
     storage_guard_t *guard = lua_newuserdatauv(L, sizeof(*guard), 0);
-    *guard = (storage_guard_t){0};
+    *guard = (storage_guard_t) {
+        0
+    };
     lua_pushvalue(L, -2); lua_setmetatable(L, -2); lua_remove(L, -2);
     lua_toclose(L, -1);
     return guard;
@@ -76,13 +87,17 @@ static const char *storage_path(lua_State *L, int index, bool write, bool recurs
 {
     const char *path = storage_text_path(L, index, write, recursive);
     const char *error = storage_edit_recover(L, path);
-    if (error) luaL_error(L, "%s", error);
+    if (error) {
+        luaL_error(L, "%s", error);
+    }
     return path;
 }
 
 static size_t storage_option(lua_State *L, int index, const char *name, size_t fallback, size_t maximum)
 {
-    if (lua_isnoneornil(L, index)) return fallback;
+    if (lua_isnoneornil(L, index)) {
+        return fallback;
+    }
     luaL_checktype(L, index, LUA_TTABLE);
     lua_getfield(L, index, name);
     lua_Integer value = lua_isnil(L, -1) ? (lua_Integer)fallback : luaL_checkinteger(L, -1);
@@ -212,8 +227,9 @@ static void storage_push_error(lua_State *L, const char *operation, const char *
 
 static void storage_push_size(lua_State *L, uint64_t value)
 {
-    if (value <= LUA_MAXINTEGER) lua_pushinteger(L, (lua_Integer)value);
-    else {
+    if (value <= LUA_MAXINTEGER) {
+        lua_pushinteger(L, (lua_Integer)value);
+    } else {
         char text[24];
         snprintf(text, sizeof(text), "%" PRIu64, value);
         lua_pushstring(L, text);
@@ -258,11 +274,19 @@ static int lua_module_storage_write_file(lua_State *L)
     const char *mode = luaL_optstring(L, 3, "write");
     luaL_argcheck(L, !strcmp(mode, "write") || !strcmp(mode, "append") || !strcmp(mode, "create"), 3, "mode must be write, append, or create");
     FILE *file = fopen(path, !strcmp(mode, "append") ? "ab" : !strcmp(mode, "create") ? "wx" : "wb");
-    if (!file) return luaL_error(L, "cannot open file for writing: %s", path);
+    if (!file) {
+        return luaL_error(L, "cannot open file for writing: %s", path);
+    }
     bool ok = fwrite(content, 1, length, file) == length && !ferror(file);
-    if (fflush(file) || fsync(fileno(file))) ok = false;
-    if (fclose(file)) ok = false;
-    if (!ok) return luaL_error(L, "write failed: %s", path);
+    if (fflush(file) || fsync(fileno(file))) {
+        ok = false;
+    }
+    if (fclose(file)) {
+        ok = false;
+    }
+    if (!ok) {
+        return luaL_error(L, "write failed: %s", path);
+    }
     claw_lua_runtime_log(L, "storage.write_file", "completed");
     lua_pushboolean(L, true);
     return 1;
@@ -277,21 +301,39 @@ static int lua_module_storage_read_file(lua_State *L)
     storage_guard_t *guard = storage_guard_new(L);
     claw_lua_buffer_handle_t buffer = claw_lua_buffer_new(L);
     guard->file = fopen(path, "rb");
-    if (!guard->file) return luaL_error(L, "cannot open file for reading: %s", path);
-    if (fseek(guard->file, 0, SEEK_END)) return luaL_error(L, "seek failed: %s", path);
+    if (!guard->file) {
+        return luaL_error(L, "cannot open file for reading: %s", path);
+    }
+    if (fseek(guard->file, 0, SEEK_END)) {
+        return luaL_error(L, "seek failed: %s", path);
+    }
     long size = ftell(guard->file);
-    if (size < 0) return luaL_error(L, "file size unavailable: %s", path);
+    if (size < 0) {
+        return luaL_error(L, "file size unavailable: %s", path);
+    }
     size_t length = offset < (size_t)size ? (size_t)size - offset : 0;
-    if (!ranged && length > limit) return luaL_error(L, "file exceeds read budget; use offset and max_bytes");
-    if (length > limit) length = limit;
-    if (fseek(guard->file, (long)offset, SEEK_SET)) return luaL_error(L, "seek failed: %s", path);
-    if (claw_lua_buffer_resize(buffer, length + 1) != ESP_OK) return luaL_error(L, "read allocation budget exceeded");
+    if (!ranged && length > limit) {
+        return luaL_error(L, "file exceeds read budget; use offset and max_bytes");
+    }
+    if (length > limit) {
+        length = limit;
+    }
+    if (fseek(guard->file, (long)offset, SEEK_SET)) {
+        return luaL_error(L, "seek failed: %s", path);
+    }
+    if (claw_lua_buffer_resize(buffer, length + 1) != ESP_OK) {
+        return luaL_error(L, "read allocation budget exceeded");
+    }
     char *bytes = claw_lua_buffer_data(buffer);
     size_t actual = fread(bytes, 1, length, guard->file);
     bool ok = !ferror(guard->file);
-    if (fclose(guard->file)) ok = false;
+    if (fclose(guard->file)) {
+        ok = false;
+    }
     guard->file = NULL;
-    if (!ok) return luaL_error(L, "file read failed: %s", path);
+    if (!ok) {
+        return luaL_error(L, "file read failed: %s", path);
+    }
     claw_lua_runtime_log(L, "storage.read_file", "completed");
     lua_pushlstring(L, bytes, actual);
     claw_lua_buffer_release(buffer);
@@ -308,32 +350,63 @@ static int lua_module_storage_copy_file(lua_State *L)
     bool overwrite = false;
     if (lua_istable(L, 3)) {
         lua_getfield(L, 3, "overwrite");
-        if (!lua_isnil(L, -1)) luaL_checktype(L, -1, LUA_TBOOLEAN);
+        if (!lua_isnil(L, -1)) {
+            luaL_checktype(L, -1, LUA_TBOOLEAN);
+        }
         overwrite = lua_toboolean(L, -1); lua_pop(L, 1);
     }
     struct stat info;
-    if (stat(source, &info) || !S_ISREG(info.st_mode)) return luaL_error(L, "copy source is not a regular file");
-    if (info.st_size < 0 || (uint64_t)info.st_size > maximum) return luaL_error(L, "copy exceeds max_bytes");
+    if (stat(source, &info) || !S_ISREG(info.st_mode)) {
+        return luaL_error(L, "copy source is not a regular file");
+    }
+    if (info.st_size < 0 || (uint64_t)info.st_size > maximum) {
+        return luaL_error(L, "copy exceeds max_bytes");
+    }
     claw_lua_buffer_handle_t buffer = claw_lua_buffer_new(L);
-    if (claw_lua_buffer_resize(buffer, STORAGE_COPY_CHUNK_BYTES) != ESP_OK) return luaL_error(L, "copy allocation budget exceeded");
+    if (claw_lua_buffer_resize(buffer, STORAGE_COPY_CHUNK_BYTES) != ESP_OK) {
+        return luaL_error(L, "copy allocation budget exceeded");
+    }
     FILE *input = fopen(source, "rb");
-    if (!input) return luaL_error(L, "cannot open copy source");
+    if (!input) {
+        return luaL_error(L, "cannot open copy source");
+    }
     FILE *output = fopen(destination, overwrite ? "wb" : "wx");
-    if (!output) { fclose(input); return luaL_error(L, "cannot create copy destination"); }
+    if (!output) {
+        fclose(input);
+        return luaL_error(L, "cannot create copy destination");
+    }
     size_t total = 0;
     bool ok = true;
     while (!feof(input)) {
-        if (claw_lua_runtime_stop_requested(L)) { ok = false; break; }
+        if (claw_lua_runtime_stop_requested(L)) {
+            ok = false;
+            break;
+        }
         size_t bytes = fread(claw_lua_buffer_data(buffer), 1, STORAGE_COPY_CHUNK_BYTES, input);
-        if (ferror(input) || bytes > maximum - total) { ok = false; break; }
-        if (fwrite(claw_lua_buffer_data(buffer), 1, bytes, output) != bytes) { ok = false; break; }
+        if (ferror(input) || bytes > maximum - total) {
+            ok = false;
+            break;
+        }
+        if (fwrite(claw_lua_buffer_data(buffer), 1, bytes, output) != bytes) {
+            ok = false;
+            break;
+        }
         total += bytes;
     }
-    if (fclose(input)) ok = false;
-    if (fflush(output) || fsync(fileno(output))) ok = false;
-    if (fclose(output)) ok = false;
+    if (fclose(input)) {
+        ok = false;
+    }
+    if (fflush(output) || fsync(fileno(output))) {
+        ok = false;
+    }
+    if (fclose(output)) {
+        ok = false;
+    }
     claw_lua_buffer_release(buffer);
-    if (!ok) { unlink(destination); return luaL_error(L, "copy incomplete; destination removed"); }
+    if (!ok) {
+        unlink(destination);
+        return luaL_error(L, "copy incomplete; destination removed");
+    }
     lua_pushboolean(L, true);
     return 1;
 }
@@ -343,19 +416,33 @@ static int lua_module_storage_listdir(lua_State *L)
     const char *path = storage_path(L, 1, false, false);
     storage_guard_t *guard = storage_guard_new(L);
     guard->directory = opendir(path);
-    if (!guard->directory) return luaL_error(L, "opendir failed: %s", path);
+    if (!guard->directory) {
+        return luaL_error(L, "opendir failed: %s", path);
+    }
     claw_lua_json_new_array(L);
     int array = lua_gettop(L);
     lua_Integer index = 0;
     struct dirent *entry;
     while ((entry = readdir(guard->directory))) {
-        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..") || storage_text_internal(entry->d_name)) continue;
+        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..") || storage_text_internal(entry->d_name)) {
+            continue;
+        }
         const char *full = lua_pushfstring(L, "%s/%s", path, entry->d_name);
-        if (!claw_lua_runtime_path_access(L, full, false, false)) { lua_pop(L, 1); continue; }
-        if (++index > STORAGE_LIST_MAX_ENTRIES) return luaL_error(L, "directory exceeds entry budget");
+        if (!claw_lua_runtime_path_access(L, full, false, false)) {
+            lua_pop(L, 1);
+            continue;
+        }
+        if (++index > STORAGE_LIST_MAX_ENTRIES) {
+            return luaL_error(L, "directory exceeds entry budget");
+        }
         struct stat info;
-        if (!stat(full, &info)) lua_module_storage_push_stat_table(L, entry->d_name, &info);
-        else { lua_newtable(L); lua_pushstring(L, entry->d_name); lua_setfield(L, -2, "name"); }
+        if (!stat(full, &info)) {
+            lua_module_storage_push_stat_table(L, entry->d_name, &info);
+        } else {
+            lua_newtable(L);
+            lua_pushstring(L, entry->d_name);
+            lua_setfield(L, -2, "name");
+        }
         lua_rawseti(L, array, index);
         lua_pop(L, 1);
     }
@@ -400,31 +487,55 @@ static int storage_tree_stat(const char *path, struct stat *st)
 
 static int storage_remove_tree(storage_tree_t *tree, unsigned depth)
 {
-    if (storage_text_internal(tree->path)) return EBUSY;
+    if (storage_text_internal(tree->path)) {
+        return EBUSY;
+    }
     struct stat st;
-    if (storage_tree_stat(tree->path, &st) != 0) return errno == ENOENT ? 0 : errno;
-    if (!S_ISDIR(st.st_mode)) return unlink(tree->path) == 0 || errno == ENOENT ? 0 : errno;
-    if (depth >= STORAGE_TREE_DEPTH_MAX) return ELOOP;
+    if (storage_tree_stat(tree->path, &st) != 0) {
+        return errno == ENOENT ? 0 : errno;
+    }
+    if (!S_ISDIR(st.st_mode)) {
+        return unlink(tree->path) == 0 || errno == ENOENT ? 0 : errno;
+    }
+    if (depth >= STORAGE_TREE_DEPTH_MAX) {
+        return ELOOP;
+    }
 
     DIR *dir = opendir(tree->path);
-    if (!dir) return errno;
+    if (!dir) {
+        return errno;
+    }
     size_t parent_len = strlen(tree->path);
     int error = 0;
     while (!error) {
         errno = 0;
         struct dirent *entry = readdir(dir);
-        if (!entry) { error = errno; break; }
-        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) continue;
+        if (!entry) {
+            error = errno;
+            break;
+        }
+        if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) {
+            continue;
+        }
         size_t name_len = strlen(entry->d_name);
-        if (parent_len + name_len + 2 > sizeof(tree->path)) { error = ENAMETOOLONG; break; }
+        if (parent_len + name_len + 2 > sizeof(tree->path)) {
+            error = ENAMETOOLONG;
+            break;
+        }
         tree->path[parent_len] = '/';
         memcpy(tree->path + parent_len + 1, entry->d_name, name_len + 1);
         error = storage_remove_tree(tree, depth + 1);
         /* Retain the failing child's path for diagnostics. */
-        if (!error) tree->path[parent_len] = '\0';
+        if (!error) {
+            tree->path[parent_len] = '\0';
+        }
     }
-    if (closedir(dir) != 0 && !error) error = errno;
-    if (!error && rmdir(tree->path) != 0 && errno != ENOENT) error = errno;
+    if (closedir(dir) != 0 && !error) {
+        error = errno;
+    }
+    if (!error && rmdir(tree->path) != 0 && errno != ENOENT) {
+        error = errno;
+    }
     return error;
 }
 
@@ -436,44 +547,71 @@ static int lua_module_storage_remove_tree(lua_State *L)
     luaL_argcheck(L, strlen(path) == len, 1, "path contains a NUL byte");
     const char *root = lua_module_storage_base_path();
     size_t root_len = root ? strlen(root) : 0;
-    while (root_len > 1 && root[root_len - 1] == '/') root_len--;
+    while (root_len > 1 && root[root_len - 1] == '/') {
+        root_len--;
+    }
     int error = 0;
     /* Only canonical descendants of DATA are eligible for recursive deletion. */
-    if (!root_len || root[0] != '/' || len <= root_len + 1 || strncmp(path, root, root_len) || path[root_len] != '/') error = EINVAL;
-    for (const char *part = path; !error && *part;) {
-        if (*part == '/') part++;
-        size_t n = strcspn(part, "/");
-        if (!n || (n == 1 && part[0] == '.') || (n == 2 && !strncmp(part, "..", 2))) { error = EINVAL; break; }
-        part += n;
-        if (*part && !part[1]) error = EINVAL;
+    if (!root_len || root[0] != '/' || len <= root_len + 1 || strncmp(path, root, root_len) || path[root_len] != '/') {
+        error = EINVAL;
     }
-    if (!error && len >= STORAGE_TREE_PATH_MAX) error = ENAMETOOLONG;
-    if (!error && !claw_lua_runtime_path_access(L, path, true, true)) error = EACCES;
-    if (!error && storage_text_internal(path)) error = EBUSY;
+    for (const char *part = path; !error && *part;) {
+        if (*part == '/') {
+            part++;
+        }
+        size_t n = strcspn(part, "/");
+        if (!n || (n == 1 && part[0] == '.') || (n == 2 && !strncmp(part, "..", 2))) {
+            error = EINVAL;
+            break;
+        }
+        part += n;
+        if (*part && !part[1]) {
+            error = EINVAL;
+        }
+    }
+    if (!error && len >= STORAGE_TREE_PATH_MAX) {
+        error = ENAMETOOLONG;
+    }
+    if (!error && !claw_lua_runtime_path_access(L, path, true, true)) {
+        error = EACCES;
+    }
+    if (!error && storage_text_internal(path)) {
+        error = EBUSY;
+    }
     if (error) {
         lua_pushnil(L);
         storage_push_error(L, "remove_tree", path, error);
         return 2;
     }
     const char *recovery = storage_edit_recover(L, path);
-    if (recovery) return storage_text_error(L, recovery, "cannot recover target before recursive removal");
+    if (recovery) {
+        return storage_text_error(L, recovery, "cannot recover target before recursive removal");
+    }
     /* Lua owns the buffer even if allocating an error table raises an exception. */
     storage_tree_t *tree = lua_newuserdata(L, sizeof(*tree));
     bool missing_parent = false;
     memcpy(tree->path, path, len + 1);
     /* Reject symlink ancestors before walking; callers must own the tree exclusively. */
     for (size_t i = root_len + 1; i < len; i++) {
-        if (tree->path[i] != '/') continue;
+        if (tree->path[i] != '/') {
+            continue;
+        }
         tree->path[i] = '\0';
         struct stat st;
         if (storage_tree_stat(tree->path, &st) != 0) {
             error = errno;
             missing_parent = error == ENOENT;
-        } else if (!S_ISDIR(st.st_mode)) error = ENOTDIR;
-        if (error) break;
+        } else if (!S_ISDIR(st.st_mode)) {
+            error = ENOTDIR;
+        }
+        if (error) {
+            break;
+        }
         tree->path[i] = '/';
     }
-    if (!error) error = storage_remove_tree(tree, 0);
+    if (!error) {
+        error = storage_remove_tree(tree, 0);
+    }
     if (error && !missing_parent) {
         lua_pushnil(L);
         storage_push_error(L, "remove_tree", tree->path, error);
@@ -542,16 +680,26 @@ static int lua_module_storage_get_app_setting(lua_State *L)
     esp_err_t err = nvs_open(LUA_STORAGE_NVS_NAMESPACE, NVS_READONLY, &handle);
 
     if (err == ESP_ERR_NVS_NOT_FOUND) {
-        if (has_default) lua_pushvalue(L, 2); else lua_pushnil(L);
+        if (has_default) {
+            lua_pushvalue(L, 2);
+        } else {
+            lua_pushnil(L);
+        }
         return 1;
     }
-    if (err != ESP_OK) return luaL_error(L, "nvs_open failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "nvs_open failed: %s", esp_err_to_name(err));
+    }
 
     size_t size = 0;
     err = nvs_get_str(handle, key, NULL, &size);
     if (err == ESP_ERR_NVS_NOT_FOUND) {
         nvs_close(handle);
-        if (has_default) lua_pushvalue(L, 2); else lua_pushnil(L);
+        if (has_default) {
+            lua_pushvalue(L, 2);
+        } else {
+            lua_pushnil(L);
+        }
         return 1;
     }
     if (err != ESP_OK || size == 0 || size > LUA_STORAGE_SETTING_MAX_SIZE) {
@@ -584,11 +732,17 @@ static int lua_module_storage_set_app_setting(lua_State *L)
 
     nvs_handle_t handle;
     esp_err_t err = nvs_open(LUA_STORAGE_NVS_NAMESPACE, NVS_READWRITE, &handle);
-    if (err != ESP_OK) return luaL_error(L, "nvs_open failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "nvs_open failed: %s", esp_err_to_name(err));
+    }
     err = nvs_set_str(handle, key, value);
-    if (err == ESP_OK) err = nvs_commit(handle);
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
     nvs_close(handle);
-    if (err != ESP_OK) return luaL_error(L, "nvs_set_str(%s) failed: %s", key, esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "nvs_set_str(%s) failed: %s", key, esp_err_to_name(err));
+    }
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -625,9 +779,13 @@ int luaopen_storage(lua_State *L)
 esp_err_t lua_module_storage_register(claw_lua_runtime_handle_t runtime)
 {
     storage_context_handle_t context = storage_context_create();
-    if (!context) return ESP_ERR_NO_MEM;
+    if (!context) {
+        return ESP_ERR_NO_MEM;
+    }
     esp_err_t error = claw_lua_runtime_register_module(runtime, "storage", luaopen_storage, context, storage_context_delete);
-    if (error != ESP_OK) storage_context_delete(context);
+    if (error != ESP_OK) {
+        storage_context_delete(context);
+    }
     return error;
 }
 

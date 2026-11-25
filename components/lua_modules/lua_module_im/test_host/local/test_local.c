@@ -27,6 +27,7 @@ int64_t esp_timer_get_time(void)
     clock_gettime(CLOCK_MONOTONIC, &now);
     return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
+
 static esp_err_t outbound(const claw_im_gateway_message_t *message, void *ctx)
 {
     fixture_t *f = ctx;
@@ -39,14 +40,20 @@ static esp_err_t outbound(const claw_im_gateway_message_t *message, void *ctx)
     assert(claw_im_local_register_cb(f->local, NULL, NULL) == ESP_ERR_INVALID_STATE);
     assert(claw_im_local_register_cb(f->local, outbound, f) == ESP_OK);
     atomic_fetch_add(&f->calls, 1); atomic_fetch_add(&f->entered, 1);
-    while (atomic_load(&f->blocked)) usleep(1000);
+    while (atomic_load(&f->blocked)) {
+        usleep(1000);
+    }
     return f->fail ? ESP_FAIL : ESP_OK;
 }
+
 static void create(fixture_t *f)
 {
     assert(claw_im_gateway_create(&(claw_im_gateway_config_t)CLAW_IM_GATEWAY_DEFAULT_CONFIG(), &f->gateway) == ESP_OK);
-    assert(claw_im_local_create(&(claw_im_local_config_t){.gateway = f->gateway}, &f->local) == ESP_OK);
+    assert(claw_im_local_create(&(claw_im_local_config_t) {
+        .gateway = f->gateway
+    }, &f->local) == ESP_OK);
 }
+
 static void destroy(fixture_t *f)
 {
     assert(claw_im_local_stop(f->local, 0) == ESP_OK);
@@ -55,6 +62,7 @@ static void destroy(fixture_t *f)
     assert(claw_im_gateway_stop(f->gateway, 0) == ESP_OK);
     assert(claw_im_gateway_delete(f->gateway) == ESP_OK);
 }
+
 typedef struct {
     fixture_t *fixture;
     claw_im_gateway_message_t message;
@@ -65,6 +73,7 @@ static void *send(void *ctx)
     assert(claw_im_gateway_send_message(s->fixture->gateway, &s->message) == ESP_OK);
     return NULL;
 }
+
 int main(void)
 {
     fixture_t first = {0}, second = {0};
@@ -75,7 +84,8 @@ int main(void)
     memset(link, 'u', 900); link[900] = 0;
     memset(label, 'l', 120); label[120] = 0;
     claw_im_gateway_message_t message = {.channel = "web", .chat_id = "chat", .message_id = "1234",
-        .event_type = "reply", .message = text, .link_url = link, .link_label = label};
+                                         .event_type = "reply", .message = text, .link_url = link, .link_label = label
+                                        };
     assert(claw_im_gateway_send_message(first.gateway, &message) == ESP_ERR_INVALID_STATE);
     assert(claw_im_local_start(first.local) == ESP_OK);
     assert(!claw_im_gateway_channel_is_available(first.gateway, "web"));
@@ -99,7 +109,9 @@ int main(void)
     pthread_t one, two;
     assert(!pthread_create(&one, NULL, send, &web));
     assert(!pthread_create(&two, NULL, send, &local));
-    while (atomic_load(&first.entered) != 2) usleep(1000);
+    while (atomic_load(&first.entered) != 2) {
+        usleep(1000);
+    }
     assert(claw_im_local_register_cb(first.local, outbound, &second) == ESP_ERR_INVALID_STATE);
     assert(claw_im_local_stop(first.local, 1) == ESP_ERR_TIMEOUT);
     assert(claw_im_local_delete(first.local) == ESP_ERR_INVALID_STATE);
@@ -113,14 +125,18 @@ int main(void)
     assert(claw_im_gateway_send_message(first.gateway, &message) == ESP_OK);
     // A duplicate provider must not disturb the existing owner's registrations.
     claw_im_local_handle_t duplicate = NULL;
-    assert(claw_im_local_create(&(claw_im_local_config_t){.gateway = first.gateway}, &duplicate) == ESP_ERR_INVALID_STATE);
+    assert(claw_im_local_create(&(claw_im_local_config_t) {
+        .gateway = first.gateway
+    }, &duplicate) == ESP_ERR_INVALID_STATE);
     assert(!duplicate && claw_im_gateway_channel_is_available(first.gateway, "web"));
     // A partial registration caused by capacity exhaustion is rolled back completely.
     claw_im_gateway_handle_t small;
     claw_im_gateway_config_t small_config = CLAW_IM_GATEWAY_DEFAULT_CONFIG();
     small_config.max_platforms = 1;
     assert(claw_im_gateway_create(&small_config, &small) == ESP_OK);
-    assert(claw_im_local_create(&(claw_im_local_config_t){.gateway = small}, &duplicate) == ESP_ERR_NO_MEM && !duplicate);
+    assert(claw_im_local_create(&(claw_im_local_config_t) {
+        .gateway = small
+    }, &duplicate) == ESP_ERR_NO_MEM && !duplicate);
     assert(claw_im_gateway_stop(small, 0) == ESP_OK);
     assert(claw_im_gateway_delete(small) == ESP_OK);
     assert(claw_im_local_stop(first.local, 0) == ESP_OK);

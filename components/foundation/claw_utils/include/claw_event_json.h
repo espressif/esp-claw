@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Typed envelope codec shared by Lua event publication and router emit actions.
 #pragma once
 #include "claw_event.h"

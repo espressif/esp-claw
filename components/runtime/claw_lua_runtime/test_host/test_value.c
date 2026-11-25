@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Run the same boundary contracts with the firmware and desktop Lua ABIs.
 #include <assert.h>
 #include <stdio.h>
@@ -7,14 +12,22 @@
 #include "lauxlib.h"
 #include "lualib.h"
 
-typedef struct { size_t remaining; bool enabled; } fault_allocator_t;
+typedef struct {
+    size_t remaining;
+    bool enabled;
+} fault_allocator_t;
 
 static void *fault_alloc(void *ctx, void *ptr, size_t old_size, size_t size)
 {
     fault_allocator_t *fault = ctx;
-    if (!size) { free(ptr); return NULL; }
+    if (!size) {
+        free(ptr);
+        return NULL;
+    }
     if ((!ptr || size > old_size) && fault->enabled) {
-        if (!fault->remaining) return NULL;
+        if (!fault->remaining) {
+            return NULL;
+        }
         --fault->remaining;
     }
     return realloc(ptr, size);
@@ -62,8 +75,8 @@ int main(int argc, char **argv)
         lua_pushcfunction(L, load_json);
         assert(lua_pcall(L, 0, 0, 0) == LUA_OK);
         assert(luaL_loadstring(L,
-            "local j=require('json'); local v=j.decode([[{\"a\":[1,null,3],\"b\":{\"k\":\"text\\u0000\\ud83d\\ude00\"}}]]); "
-            "return j.encode({v,v,v,v,v})") == LUA_OK);
+                               "local j=require('json'); local v=j.decode([[{\"a\":[1,null,3],\"b\":{\"k\":\"text\\u0000\\ud83d\\ude00\"}}]]); "
+                               "return j.encode({v,v,v,v,v})") == LUA_OK);
         fault.enabled = true;
         fault.remaining = budget;
         int status = lua_pcall(L, 0, LUA_MULTRET, 0);

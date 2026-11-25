@@ -82,16 +82,16 @@ esp_err_t agent_host_delete(agent_host_handle_t handle);
 // the service alive through the call; out is written only on success.
 esp_err_t agent_host_try_get_activity(agent_host_handle_t handle, agent_host_activity_t *out);
 esp_err_t agent_host_session_create(agent_host_handle_t handle, const claw_execution_context_t *ctx,
-                                            claw_agent_session_persistence_t persistence, uint32_t *out_id);
+                                    claw_agent_session_persistence_t persistence, uint32_t *out_id);
 esp_err_t agent_host_session_open(agent_host_handle_t handle, const claw_execution_context_t *ctx,
-                                          uint32_t id);
+                                  uint32_t id);
 esp_err_t agent_host_session_list(agent_host_handle_t handle, const claw_execution_context_t *ctx,
-                                          uint32_t *ids, size_t capacity, size_t *count);
+                                  uint32_t *ids, size_t capacity, size_t *count);
 // submit queues a new turn; input interrupts before submit, or responds when request_id != 0.
 esp_err_t agent_host_session_submit(agent_host_handle_t handle, const claw_execution_context_t *ctx,
-                                            uint32_t id, const char *text);
+                                    uint32_t id, const char *text);
 esp_err_t agent_host_session_input(agent_host_handle_t handle, const claw_execution_context_t *ctx,
-                                           uint32_t id, uint32_t request_id, const char *text);
+                                   uint32_t id, uint32_t request_id, const char *text);
 typedef struct {
     bool (*stop_requested)(void *ctx);
     void *stop_ctx;
@@ -108,21 +108,21 @@ typedef struct {
 // Control/completion callbacks run without service locks; they may query/session
 // reenter but must remain bounded and may not stop/delete this service.
 esp_err_t agent_host_session_input_async(agent_host_handle_t handle, const claw_execution_context_t *ctx,
-                                        uint32_t id, uint32_t request_id, const char *text,
-                                        const agent_host_input_control_t *control);
+                                         uint32_t id, uint32_t request_id, const char *text,
+                                         const agent_host_input_control_t *control);
 esp_err_t agent_host_session_respond(agent_host_handle_t handle, const claw_execution_context_t *ctx,
-                                             uint32_t id, uint32_t request_id, const char *text);
+                                     uint32_t id, uint32_t request_id, const char *text);
 esp_err_t agent_host_session_interrupt(agent_host_handle_t handle, const claw_execution_context_t *ctx,
-                                               uint32_t id);
+                                       uint32_t id);
 esp_err_t agent_host_session_cancel(agent_host_handle_t handle, const claw_execution_context_t *ctx,
-                                            uint32_t id);
+                                    uint32_t id);
 esp_err_t agent_host_session_close(agent_host_handle_t handle, const claw_execution_context_t *ctx,
-                                           uint32_t id);
+                                   uint32_t id);
 esp_err_t agent_host_session_delete(agent_host_handle_t handle, const claw_execution_context_t *ctx,
-                                            uint32_t id);
+                                    uint32_t id);
 // Host-only lookup for actual tool execution. Never substitutes the last chat.
 esp_err_t agent_host_get_route(agent_host_handle_t handle, uint32_t id, uint32_t turn_id,
-                                       agent_host_reply_route_t *out);
+                               agent_host_reply_route_t *out);
 
 // Resolve a real turn's reply route without blocking the Rust cooperative executor.
 // ESP_OK transfers callback ownership: callback runs exactly once (possibly during this call).
@@ -132,4 +132,4 @@ esp_err_t agent_host_get_route(agent_host_handle_t handle, uint32_t id, uint32_t
 // A newly starting turn may wait up to 2 seconds for the stream owner to observe it.
 typedef claw_agent_tool_route_cb_t claw_agent_route_cb_t;
 esp_err_t agent_host_resolve_route(agent_host_handle_t handle, uint32_t session_id, uint32_t turn_id,
-                                           claw_agent_route_cb_t callback, void *user_ctx);
+                                   claw_agent_route_cb_t callback, void *user_ctx);

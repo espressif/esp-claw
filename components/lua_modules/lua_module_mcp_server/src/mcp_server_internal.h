@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // HTTP owns request/session mutation; Lua Runtime owns all executing jobs.
 #pragma once
 #include <stdatomic.h>
@@ -16,7 +21,9 @@
 #define MCP_SERVER_MAX_FILES 32
 #define MCP_SERVER_POLL_MS 20
 #define MCP_SERVER_GUIDE "ESP-Claw development: start with device.describe and lua.modules. For a photo App use app.reference(topic=quickstart) or espclaw://app/quickstart for upload-ready project files, the local JPEG input and preflight. App spec and guide are available via app.reference. To look up a Lua API, list a module's sections with lua.reference(kind=sections, module=...), then read a section by id. Check display readiness with lua.probe(topic=display). Upload, validate and install the complete App with the validated revision before starting. Keep the session for App status, logs and stop; DELETE cancels session debug jobs and retains installed Apps."
-typedef struct { claw_mcp_script_config_t config; } mcp_script_t;
+typedef struct {
+    claw_mcp_script_config_t config;
+} mcp_script_t;
 typedef struct {
     char token[MCP_SERVER_SESSION_BYTES];
     char protocol[32];

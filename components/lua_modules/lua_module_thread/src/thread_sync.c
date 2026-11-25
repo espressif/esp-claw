@@ -101,7 +101,9 @@ static bool thread_sync_matches(lua_State *L, thread_sync_object_t *obj, const c
 static thread_sync_object_t *thread_sync_find_locked(lua_State *L, const char *name)
 {
     for (thread_sync_object_t *obj = thread_sync_registry(L)->objects; obj; obj = obj->next) {
-        if (thread_sync_matches(L, obj, name)) return obj;
+        if (thread_sync_matches(L, obj, name)) {
+            return obj;
+        }
     }
     return NULL;
 }
@@ -134,11 +136,11 @@ static const char *thread_sync_check_name(lua_State *L, int index)
 }
 
 static uint32_t thread_sync_opt_uint(lua_State *L,
-                                      int opts_idx,
-                                      const char *field,
-                                      uint32_t default_value,
-                                      uint32_t min_value,
-                                      uint32_t max_value)
+                                     int opts_idx,
+                                     const char *field,
+                                     uint32_t default_value,
+                                     uint32_t min_value,
+                                     uint32_t max_value)
 {
     lua_Integer value = default_value;
 
@@ -172,8 +174,8 @@ static int thread_sync_push_false_error(lua_State *L, const char *error)
 }
 
 static thread_sync_object_t *thread_sync_acquire(lua_State *L,
-                                                   const char *name,
-                                                   thread_sync_type_t type)
+                                                 const char *name,
+                                                 thread_sync_type_t type)
 {
     thread_sync_object_t *obj = NULL;
 
@@ -237,11 +239,11 @@ static int thread_sync_queue_create(lua_State *L)
         return luaL_error(L, "thread.sync.queue_create: opts must be a table");
     }
     depth = thread_sync_opt_uint(L, opts_idx, "depth",
-                                  THREAD_SYNC_QUEUE_DEPTH_DEFAULT,
-                                  1, THREAD_SYNC_QUEUE_DEPTH_MAX);
+                                 THREAD_SYNC_QUEUE_DEPTH_DEFAULT,
+                                 1, THREAD_SYNC_QUEUE_DEPTH_MAX);
     item_size = thread_sync_opt_uint(L, opts_idx, "item_size",
-                                      THREAD_SYNC_QUEUE_ITEM_SIZE_DEFAULT,
-                                      1, THREAD_SYNC_QUEUE_ITEM_SIZE_MAX);
+                                     THREAD_SYNC_QUEUE_ITEM_SIZE_DEFAULT,
+                                     1, THREAD_SYNC_QUEUE_ITEM_SIZE_MAX);
     storage_size = thread_sync_queue_storage_size(item_size);
 
     obj = calloc(1, sizeof(*obj));
@@ -417,7 +419,9 @@ int thread_sync_benchmark_allocations(lua_State *L)
 {
     const char *name = thread_sync_check_name(L, 1);
     thread_sync_object_t *queue = thread_sync_acquire(L, name, THREAD_SYNC_TYPE_QUEUE);
-    if (!queue) return thread_sync_push_nil_error(L, "not_found");
+    if (!queue) {
+        return thread_sync_push_nil_error(L, "not_found");
+    }
     unsigned count = atomic_load_explicit(&queue->send_allocations, memory_order_relaxed);
     thread_sync_release(L, queue);
     lua_pushinteger(L, count);
@@ -432,10 +436,14 @@ static int thread_sync_queue_recv(lua_State *L)
     static const char scratch_key;
     if (!timeout_ms) {
         thread_sync_object_t *probe = thread_sync_acquire(L, name, THREAD_SYNC_TYPE_QUEUE);
-        if (!probe) return thread_sync_push_nil_error(L, "not_found");
+        if (!probe) {
+            return thread_sync_push_nil_error(L, "not_found");
+        }
         bool empty = !uxQueueMessagesWaiting(probe->handle.queue);
         thread_sync_release(L, probe);
-        if (empty) return thread_sync_push_nil_error(L, claw_lua_runtime_stop_requested(L) ? "stopped" : "timeout");
+        if (empty) {
+            return thread_sync_push_nil_error(L, claw_lua_runtime_stop_requested(L) ? "stopped" : "timeout");
+        }
     }
     // Allocate before pinning the native queue so Lua OOM cannot strand a waiter.
     lua_rawgetp(L, LUA_REGISTRYINDEX, &scratch_key);
@@ -715,7 +723,9 @@ int lua_module_thread_push_sync(lua_State *L)
 void thread_sync_cleanup(lua_State *L)
 {
     thread_sync_registry_t *registry = thread_sync_registry(L);
-    if (!registry) return;
+    if (!registry) {
+        return;
+    }
     thread_sync_lock_registry(L);
     for (thread_sync_object_t *obj = registry->objects; obj; obj = obj->next) {
         if (obj->type == THREAD_SYNC_TYPE_LOCK && obj->lock_owner == L) {
@@ -729,13 +739,19 @@ void thread_sync_cleanup(lua_State *L)
 void thread_sync_destroy(void *ctx)
 {
     thread_sync_registry_t *registry = ctx;
-    if (!registry) return;
+    if (!registry) {
+        return;
+    }
     while (registry->objects) {
         thread_sync_object_t *obj = registry->objects;
         registry->objects = obj->next;
-        if (obj->type == THREAD_SYNC_TYPE_QUEUE) vQueueDelete(obj->handle.queue);
-        else if (obj->type == THREAD_SYNC_TYPE_SEM) vSemaphoreDelete(obj->handle.sem);
-        else vSemaphoreDelete(obj->handle.mutex);
+        if (obj->type == THREAD_SYNC_TYPE_QUEUE) {
+            vQueueDelete(obj->handle.queue);
+        } else if (obj->type == THREAD_SYNC_TYPE_SEM) {
+            vSemaphoreDelete(obj->handle.sem);
+        } else {
+            vSemaphoreDelete(obj->handle.mutex);
+        }
         free(obj->principal); free(obj->name); free(obj);
     }
     vSemaphoreDelete(registry->lock);
@@ -746,9 +762,14 @@ esp_err_t thread_sync_create(void **out)
 {
     *out = NULL;
     thread_sync_registry_t *registry = calloc(1, sizeof(*registry));
-    if (!registry) return ESP_ERR_NO_MEM;
+    if (!registry) {
+        return ESP_ERR_NO_MEM;
+    }
     registry->lock = xSemaphoreCreateMutex();
-    if (!registry->lock) { free(registry); return ESP_ERR_NO_MEM; }
+    if (!registry->lock) {
+        free(registry);
+        return ESP_ERR_NO_MEM;
+    }
     *out = registry;
     return ESP_OK;
 }

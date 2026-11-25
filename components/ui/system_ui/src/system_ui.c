@@ -245,7 +245,7 @@ static void system_ui_touch_observer_cb(const display_service_touch_snapshot_t *
             s_touch_start_x = point->x;
             s_touch_start_y = point->y;
             if (!display_service_has_exclusive_session() && system_ui_system_overlay_allowed() &&
-                s_touch_start_y <= SYSTEM_UI_JOBS_SWIPE_EDGE_PX) {
+                    s_touch_start_y <= SYSTEM_UI_JOBS_SWIPE_EDGE_PX) {
                 s_ui.touch_gesture = SYSTEM_UI_TOUCH_GESTURE_SHOW_JOBS;
             }
         } else if (s_ui.touch_gesture == SYSTEM_UI_TOUCH_GESTURE_SHOW_JOBS && !s_ui.jobs_visible &&
@@ -284,7 +284,7 @@ static void system_ui_state_observer_cb(display_service_state_event_t event, voi
 
 #if CONFIG_SYSTEM_UI_HOME_LOBSTER
     if (event == DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_LVGL_ENTERED ||
-        event == DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_RAW_ENTERED) {
+            event == DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_RAW_ENTERED) {
         system_ui_home_lobster_hide_locked();
     }
 #endif
@@ -375,11 +375,11 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
         .owner_name = SYSTEM_UI_DISPLAY_OWNER_NAME,
         .mode = DISPLAY_SERVICE_MODE_SHARED_LVGL,
         .display_config =
-            {
-                .buffer_lines = config ? config->buffer_lines : 0,
-                .tick_ms = config ? config->tick_ms : 0,
-                .task_period_ms = config ? config->task_period_ms : 0,
-            },
+        {
+            .buffer_lines = config ? config->buffer_lines : 0,
+            .tick_ms = config ? config->tick_ms : 0,
+            .task_period_ms = config ? config->task_period_ms : 0,
+        },
     };
 
     if (s_ui.started) {
@@ -475,8 +475,9 @@ esp_err_t system_ui_quiesce(uint32_t timeout_ms)
     }
     int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
     while (s_ui.event_task) {
-        if (esp_timer_get_time() >= deadline)
+        if (esp_timer_get_time() >= deadline) {
             return ESP_ERR_TIMEOUT;
+        }
         vTaskDelay(pdMS_TO_TICKS(1) ? pdMS_TO_TICKS(1) : 1);
     }
     return system_ui_teardown();

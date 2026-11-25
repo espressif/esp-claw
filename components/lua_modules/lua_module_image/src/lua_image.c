@@ -331,13 +331,21 @@ static int frame_send(lua_State *L)
 {
     lua_image_frame_ud_t *frame = lua_image_check_frame(L, 1);
     claw_lua_ipc_handle_t e = claw_lua_ipc_check_sender(L, 2);
-    if (!frame->store || frame->closed) return claw_lua_module_error(L, "closed", "frame was released");
-    if (frame->store->ref_count != 1) return claw_lua_module_error(L, "shared", "release other views before transfer");
+    if (!frame->store || frame->closed) {
+        return claw_lua_module_error(L, "closed", "frame was released");
+    }
+    if (frame->store->ref_count != 1) {
+        return claw_lua_module_error(L, "shared", "release other views before transfer");
+    }
     frame->store->transferred_format = frame->format;
-    esp_err_t err = claw_lua_ipc_send_lease(e, (claw_ipc_lease_t){.type = &frame_type, .object = frame->store,
-        .release = release_transferred_frame});
-    if (err != ESP_OK) return claw_lua_module_error(L, err == CLAW_LUA_ERR_BUSY ? "full" :
-        err == ESP_ERR_INVALID_STATE ? "closed" : "unavailable", esp_err_to_name(err));
+    esp_err_t err = claw_lua_ipc_send_lease(e, (claw_ipc_lease_t) {
+        .type = &frame_type, .object = frame->store,
+        .release = release_transferred_frame
+    });
+    if (err != ESP_OK) {
+        return claw_lua_module_error(L, err == CLAW_LUA_ERR_BUSY ? "full" :
+                                     err == ESP_ERR_INVALID_STATE ? "closed" : "unavailable", esp_err_to_name(err));
+    }
     frame->store = NULL;
     frame->closed = true;
     lua_pushboolean(L, true);
@@ -375,7 +383,9 @@ static lua_image_frame_ud_t *lua_image_new_frame(lua_State *L)
 {
     lua_image_create_frame_metatable(L);
     lua_image_frame_ud_t *frame = lua_newuserdata(L, sizeof(*frame));
-    *frame = (lua_image_frame_ud_t) {0};
+    *frame = (lua_image_frame_ud_t) {
+        0
+    };
     luaL_getmetatable(L, LUA_IMAGE_FRAME_MT);
     lua_setmetatable(L, -2);
     return frame;
@@ -389,11 +399,15 @@ lua_image_frame_handle_t lua_image_prepare_frame(lua_State *L)
 static int receive_frame(lua_State *L)
 {
     claw_lua_ipc_handle_t e = claw_lua_ipc_self(L);
-    if (!claw_lua_ipc_ready(e, CLAW_IPC_INBOX)) return claw_lua_module_error(L, "empty", "inbox is empty");
+    if (!claw_lua_ipc_ready(e, CLAW_IPC_INBOX)) {
+        return claw_lua_module_error(L, "empty", "inbox is empty");
+    }
     lua_image_frame_ud_t *frame = lua_image_new_frame(L);
     claw_ipc_lease_t lease;
     esp_err_t err = claw_lua_ipc_recv_lease(e, &frame_type, &lease);
-    if (err != ESP_OK) return claw_lua_module_error(L, err == ESP_ERR_INVALID_RESPONSE ? "wrong_type" : "closed", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return claw_lua_module_error(L, err == ESP_ERR_INVALID_RESPONSE ? "wrong_type" : "closed", esp_err_to_name(err));
+    }
     frame->store = lease.object;
     frame->format = frame->store->transferred_format;
     return 1;
@@ -425,11 +439,11 @@ static esp_err_t lua_image_init_frame(lua_image_frame_ud_t *frame, lua_image_for
 }
 
 esp_err_t lua_image_adopt_frame(lua_image_frame_handle_t frame,
-                               const uint8_t *data,
-                               size_t bytes,
-                               const lua_image_frame_info_t *info,
-                               lua_image_frame_release_fn_t release_cb,
-                               void *release_ctx)
+                                const uint8_t *data,
+                                size_t bytes,
+                                const lua_image_frame_info_t *info,
+                                lua_image_frame_release_fn_t release_cb,
+                                void *release_ctx)
 {
     lua_image_format_t format;
     if (frame == NULL || frame->store || data == NULL || info == NULL || release_cb == NULL) {
@@ -447,7 +461,9 @@ esp_err_t lua_image_adopt_frame(lua_image_frame_handle_t frame,
 esp_err_t lua_image_push_frame(lua_State *L, const uint8_t *data, size_t bytes, const lua_image_frame_info_t *info,
                                lua_image_frame_release_fn_t release_cb, void *release_ctx)
 {
-    if (!L) return ESP_ERR_INVALID_ARG;
+    if (!L) {
+        return ESP_ERR_INVALID_ARG;
+    }
     lua_image_frame_ud_t *frame = lua_image_new_frame(L);
     esp_err_t err = lua_image_adopt_frame(frame, data, bytes, info, release_cb, release_ctx);
     if (err != ESP_OK) {
@@ -633,12 +649,12 @@ static esp_err_t lua_image_store_require_format(lua_image_store_t *store, lua_im
     }
 
     if (format == LUA_IMAGE_FORMAT_GRAY8 &&
-        lua_image_store_get_buffer(store, LUA_IMAGE_FORMAT_RGB565LE)->valid) {
+            lua_image_store_get_buffer(store, LUA_IMAGE_FORMAT_RGB565LE)->valid) {
         source_format = LUA_IMAGE_FORMAT_RGB565LE;
         goto convert;
     }
     if ((format == LUA_IMAGE_FORMAT_GRAY8 || format == LUA_IMAGE_FORMAT_JPEG) &&
-        lua_image_store_get_buffer(store, LUA_IMAGE_FORMAT_JPEG)->valid) {
+            lua_image_store_get_buffer(store, LUA_IMAGE_FORMAT_JPEG)->valid) {
         err = lua_image_store_require_format(store, LUA_IMAGE_FORMAT_RGB565LE);
         if (err != ESP_OK) {
             return err;
@@ -837,7 +853,7 @@ static int lua_module_image_resize(lua_State *L)
 
     direct = lua_image_store_get_buffer(source->store, source_format);
     if (lua_image_source_from_buffer(direct, source_format, &direct_src) == ESP_OK &&
-        lua_image_resize_ppa(&direct_src, output_format, dst_width, dst_height, filter, &output_view) == ESP_OK) {
+            lua_image_resize_ppa(&direct_src, output_format, dst_width, dst_height, filter, &output_view) == ESP_OK) {
         timestamp_us = direct->info.timestamp_us;
     } else {
         /* Cache the canonical format used by the CPU fallback. */
@@ -981,7 +997,7 @@ static int lua_module_image_load_file(lua_State *L)
         return luaL_error(L, "image.load_file seek failed for %s", path);
     }
 
-    data = (uint8_t *)heap_caps_malloc((size_t)file_size, MALLOC_CAP_8BIT|MALLOC_CAP_SPIRAM);
+    data = (uint8_t *)heap_caps_malloc((size_t)file_size, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
     if (data == NULL) {
         ESP_LOGE(TAG, "image.load_file file buffer alloc failed: %u bytes", (unsigned)file_size);
         fclose(file);
@@ -1011,7 +1027,7 @@ static int lua_module_image_load_file(lua_State *L)
         return luaL_error(L, "image.load_file invalid JPEG file: %s", path);
     }
     if ((size_t)header.width > SIZE_MAX / (size_t)header.height ||
-        (size_t)header.width * (size_t)header.height > LUA_IMAGE_MAX_PIXELS) {
+            (size_t)header.width * (size_t)header.height > LUA_IMAGE_MAX_PIXELS) {
         ESP_LOGE(TAG, "image.load_file JPEG exceeds pixel limit: %ux%u (limit=%u)",
                  (unsigned)header.width, (unsigned)header.height, (unsigned)LUA_IMAGE_MAX_PIXELS);
         free(data);

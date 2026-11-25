@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Small standard-library client for the device's 2025 Streamable HTTP profile."""
 from __future__ import annotations
 import argparse

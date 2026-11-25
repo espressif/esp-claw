@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Local/Web backend; outbound callbacks borrow the complete Gateway message until return.
 #pragma once
 #include "claw_im_gateway.h"

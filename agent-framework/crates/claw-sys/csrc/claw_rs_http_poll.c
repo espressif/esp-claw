@@ -24,9 +24,15 @@ int __wrap_select(int nfds, fd_set *readfds, fd_set *writefds,
     }
 
     fd_set saved_read, saved_write, saved_except;
-    if (readfds) saved_read = *readfds;
-    if (writefds) saved_write = *writefds;
-    if (exceptfds) saved_except = *exceptfds;
+    if (readfds) {
+        saved_read = *readfds;
+    }
+    if (writefds) {
+        saved_write = *writefds;
+    }
+    if (exceptfds) {
+        saved_except = *exceptfds;
+    }
     struct timeval poll_timeout = {.tv_usec = CLAW_HTTP_POLL_US};
     if (timeout && timeout->tv_sec == 0 && timeout->tv_usec < CLAW_HTTP_POLL_US) {
         poll_timeout = *timeout;
@@ -36,9 +42,15 @@ int __wrap_select(int nfds, fd_set *readfds, fd_set *writefds,
         /* IDF's async TLS connect reuses its fd_sets across polls. Also mark
          * pending body reads EAGAIN so perform preserves its parser/offsets,
          * rather than closing a partially received response on a poll timeout. */
-        if (readfds) *readfds = saved_read;
-        if (writefds) *writefds = saved_write;
-        if (exceptfds) *exceptfds = saved_except;
+        if (readfds) {
+            *readfds = saved_read;
+        }
+        if (writefds) {
+            *writefds = saved_write;
+        }
+        if (exceptfds) {
+            *exceptfds = saved_except;
+        }
         errno = EAGAIN;
     }
     return result;

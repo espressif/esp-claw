@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Module bindings and synchronous child VMs inherit the executing job context.
 #pragma once
 #include "claw_lua_runtime.h"
@@ -5,7 +10,7 @@
 
 typedef void (*claw_lua_exit_cleanup_fn_t)(lua_State *L);
 esp_err_t claw_lua_runtime_register_module(claw_lua_runtime_handle_t handle, const char *name,
-                                          lua_CFunction open, void *module_ctx, void (*delete_ctx)(void *));
+                                           lua_CFunction open, void *module_ctx, void (*delete_ctx)(void *));
 esp_err_t claw_lua_runtime_register_cleanup(claw_lua_runtime_handle_t handle, claw_lua_exit_cleanup_fn_t cleanup);
 esp_err_t claw_lua_runtime_add_package_path(claw_lua_runtime_handle_t handle, const char *directory);
 claw_lua_runtime_handle_t claw_lua_runtime_from_state(lua_State *L);

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "wechat_api.h"
 #include "claw_json.h"
 #include "esp_http_client.h"
@@ -15,25 +20,31 @@ void *__real_calloc(size_t n, size_t s);
 void *__real_realloc(void *p, size_t n);
 static bool allocation(void)
 {
-    if (budget < 0)
+    if (budget < 0) {
         return true;
-    if (budget--)
+    }
+    if (budget--) {
         return true;
+    }
     allocation_failed = true;
     return false;
 }
+
 void *__wrap_malloc(size_t n)
 {
     return allocation() ? __real_malloc(n) : NULL;
 }
+
 void *__wrap_calloc(size_t n, size_t s)
 {
     return allocation() ? __real_calloc(n, s) : NULL;
 }
+
 void *__wrap_realloc(void *p, size_t n)
 {
     return allocation() ? __real_realloc(p, n) : NULL;
 }
+
 static atomic_int mode, active, calls, polls, sends, uploads, negotiations, text_bytes;
 static atomic_bool cancelled;
 static int64_t now = 1000000, response_delay;
@@ -41,26 +52,32 @@ int64_t esp_timer_get_time(void)
 {
     return now;
 }
+
 const char *esp_err_to_name(esp_err_t e)
 {
     (void)e;
     return "host-error";
 }
+
 uint32_t esp_random(void)
 {
     static atomic_uint value = 1;
     return atomic_fetch_add(&value, 1);
 }
+
 void esp_fill_random(void *bytes, size_t n)
 {
-    for (size_t i = 0; i < n; i++)
+    for (size_t i = 0; i < n; i++) {
         ((unsigned char *)bytes)[i] = i + 1;
+    }
 }
+
 static bool stop(void *ctx)
 {
     (void)ctx;
     return atomic_load(&cancelled);
 }
+
 static const claw_im_gateway_control_t control = {.stop_requested = stop};
 enum {
     GOOD,
@@ -98,6 +115,7 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *c)
     atomic_fetch_add(&active, 1);
     return h;
 }
+
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t h)
 {
     free(h->body);
@@ -105,16 +123,19 @@ esp_err_t esp_http_client_cleanup(esp_http_client_handle_t h)
     atomic_fetch_sub(&active, 1);
     return ESP_OK;
 }
+
 esp_err_t esp_http_client_close(esp_http_client_handle_t h)
 {
     h->closed = true;
     return ESP_OK;
 }
+
 esp_err_t esp_http_client_set_timeout_ms(esp_http_client_handle_t h, int ms)
 {
     assert(ms > 0 && ms <= h->config.timeout_ms);
     return ESP_OK;
 }
+
 esp_err_t esp_http_client_set_header(esp_http_client_handle_t h, const char *k, const char *v)
 {
     assert(v && *v);
@@ -124,16 +145,18 @@ esp_err_t esp_http_client_set_header(esp_http_client_handle_t h, const char *k, 
     } else if (!strcmp(k, "X-WECHAT-UIN")) {
         assert(strlen(v) < sizeof(h->uin));
         strcpy(h->uin, v);
-    } else if (!strcmp(k, "iLink-App-Id"))
+    } else if (!strcmp(k, "iLink-App-Id")) {
         assert(!strcmp(v, "bot"));
-    else if (!strcmp(k, "iLink-App-ClientVersion"))
+    } else if (!strcmp(k, "iLink-App-ClientVersion")) {
         assert(!strcmp(v, "131329"));
-    else if (!strcmp(k, "AuthorizationType"))
+    } else if (!strcmp(k, "AuthorizationType")) {
         assert(!strcmp(v, "ilink_bot_token"));
-    else
+    } else {
         assert(!strcmp(k, "Content-Type") || !strcmp(k, "SKRouteTag"));
+    }
     return ESP_OK;
 }
+
 esp_err_t esp_http_client_open(esp_http_client_handle_t h, int size)
 {
     assert(size > 0);
@@ -144,16 +167,19 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t h, int size)
     atomic_fetch_add(&calls, 1);
     return ESP_OK;
 }
+
 int esp_http_client_write(esp_http_client_handle_t h, const char *bytes, int n)
 {
     assert(!h->closed && n > 0 && n <= 2048);
-    if (n > 23)
+    if (n > 23) {
         n = 23;
+    }
     assert((size_t)n <= h->size - h->written);
     memcpy(h->body + h->written, bytes, n);
     h->written += n;
     return n;
 }
+
 static void emit(esp_http_client_handle_t h, const char *body)
 {
     size_t n = strlen(body);
@@ -161,9 +187,11 @@ static void emit(esp_http_client_handle_t h, const char *body)
                                  .user_data = h->config.user_data,
                                  .event_id = HTTP_EVENT_ON_DATA,
                                  .data = (void *)body,
-                                 .data_len = (int)n};
+                                 .data_len = (int)n
+                                };
     (void)h->config.event_handler(&e);
 }
+
 int64_t esp_http_client_fetch_headers(esp_http_client_handle_t h)
 {
     assert(h->written == h->size);
@@ -177,7 +205,8 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t h)
                                      .user_data = h->config.user_data,
                                      .event_id = HTTP_EVENT_ON_HEADER,
                                      .header_key = "x-encrypted-param",
-                                     .header_value = "download-param"};
+                                     .header_value = "download-param"
+                                    };
         budget = saved;
         (void)h->config.event_handler(&e);
         h->complete = true;
@@ -191,10 +220,11 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t h)
         assert(cJSON_IsString(cJSON_GetObjectItem(body, "get_updates_buf")));
         atomic_fetch_add(&polls, 1);
         response = "{\"ret\":0,\"get_updates_buf\":\"next\",\"longpolling_timeout_ms\":35000,\"msgs\":[]}";
-        if (fault == LARGE_ID_REPLY)
+        if (fault == LARGE_ID_REPLY) {
             response = "{\"ret\":0,\"get_updates_buf\":\"next\",\"msgs\":["
                        "{\"message_id\":9007199254740992},{\"message_id\":9007199254740993},"
                        "{\"message_id\":18446744073709551615}]}";
+        }
     } else if (strstr(h->config.url, "getuploadurl")) {
         atomic_fetch_add(&negotiations, 1);
         assert(cJSON_GetObjectItem(body, "rawsize")->valuedouble == 17 &&
@@ -207,13 +237,14 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t h)
         assert(strstr(h->config.url, "sendmessage"));
         int count = atomic_fetch_add(&sends, 1) + 1;
         const cJSON *msg = cJSON_GetObjectItem(body, "msg"), *list = cJSON_GetObjectItem(msg, "item_list"),
-                    *item = cJSON_GetArrayItem(list, 0);
+                     *item = cJSON_GetArrayItem(list, 0);
         assert(cJSON_IsObject(msg) && cJSON_GetArraySize(list) == 1 && cJSON_IsObject(item));
         const char *context = cJSON_GetStringValue(cJSON_GetObjectItem(msg, "context_token"));
-        if (expected_context)
+        if (expected_context) {
             assert(context && !strcmp(context, expected_context));
-        else
+        } else {
             assert(!context);
+        }
         int type = cJSON_GetObjectItem(item, "type")->valueint;
         pthread_mutex_lock(&history_mutex);
         assert(history_count < 32);
@@ -236,28 +267,38 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t h)
             strcpy(image_key, cJSON_GetStringValue(cJSON_GetObjectItem(media, "aes_key")));
         }
         pthread_mutex_unlock(&history_mutex);
-        if ((fault == SPLIT_FAIL && count == 2) || (fault == SEND_IMAGE_FAIL && type == 2))
+        if ((fault == SPLIT_FAIL && count == 2) || (fault == SEND_IMAGE_FAIL && type == 2)) {
             response = "{\"ret\":1}";
+        }
     }
     cJSON_Delete(body);
     budget = saved;
-    if (fault == BAD_CODE)
+    if (fault == BAD_CODE) {
         response = "{\"ret\":\"0\"}";
-    if (fault == FRACTIONAL_CODE)
+    }
+    if (fault == FRACTIONAL_CODE) {
         response = "{\"ret\":0.5}";
-    if (fault == DUP_CODE)
+    }
+    if (fault == DUP_CODE) {
         response = "{\"ret\":0,\"ret\":1}";
-    if (fault == EMPTY_REPLY)
+    }
+    if (fault == EMPTY_REPLY) {
         response = "";
-    if (fault == BAD_JSON)
+    }
+    if (fault == BAD_JSON) {
         response = "true";
-    if (fault == CANCEL_REPLY)
+    }
+    if (fault == CANCEL_REPLY) {
         atomic_store(&cancelled, true);
-    if (response_delay) now += response_delay;
+    }
+    if (response_delay) {
+        now += response_delay;
+    }
     emit(h, response);
     h->complete = true;
     return strlen(response);
 }
+
 int esp_http_client_read(esp_http_client_handle_t h, char *b, int n)
 {
     (void)h;
@@ -265,14 +306,17 @@ int esp_http_client_read(esp_http_client_handle_t h, char *b, int n)
     (void)n;
     abort();
 }
+
 bool esp_http_client_is_complete_data_received(esp_http_client_handle_t h)
 {
     return h->complete;
 }
+
 int esp_http_client_get_status_code(esp_http_client_handle_t h)
 {
     return h->cdn && atomic_load(&mode) == UPLOAD_FAIL ? 500 : 200;
 }
+
 static void reset(void)
 {
     assert(!atomic_load(&active));
@@ -285,22 +329,29 @@ static void reset(void)
     expected_context = NULL;
     now = 1000000; response_delay = 0;
 }
+
 static claw_im_wechat_api_handle_t create(const char *token)
 {
     claw_im_wechat_api_handle_t h = NULL;
     const char *base = !strcmp(token, "two") ? "https://api.test/two/" : "https://api.test/one/";
-    assert(claw_im_wechat_api_create(&(claw_im_wechat_api_config_t){.token = token,
-                                                                    .base_url = base,
-                                                                    .cdn_base_url = "https://cdn.test/c2c",
-                                                                    .stop_requested = stop},
-                                     &h) == ESP_OK);
+    assert(claw_im_wechat_api_create(&(claw_im_wechat_api_config_t) {
+        .token = token,
+        .base_url = base,
+        .cdn_base_url = "https://cdn.test/c2c",
+        .stop_requested = stop
+    },
+    &h) == ESP_OK);
     return h;
 }
+
 static esp_err_t text_send(claw_im_wechat_api_handle_t h, const char *text)
 {
     return claw_im_wechat_api_send_text(
-        h, &(claw_im_gateway_message_t){.chat_id = "chat", .message = text, .control = &control}, expected_context);
+    h, &(claw_im_gateway_message_t) {
+        .chat_id = "chat", .message = text, .control = &control
+    }, expected_context);
 }
+
 static void *poll_concurrently(void *ctx)
 {
     for (int i = 0; i < 8; i++) {
@@ -310,6 +361,7 @@ static void *poll_concurrently(void *ctx)
     }
     return NULL;
 }
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -348,7 +400,9 @@ int main(int argc, char **argv)
     free(long_text);
     reset();
     const claw_im_gateway_control_t expired = {.deadline_us = now - 1};
-    assert(claw_im_wechat_api_send_text(h, &(claw_im_gateway_message_t){.chat_id="chat",.message="hello",.control=&expired}, NULL) == ESP_ERR_TIMEOUT && !calls);
+    assert(claw_im_wechat_api_send_text(h, &(claw_im_gateway_message_t) {
+        .chat_id = "chat", .message = "hello", .control = &expired
+    }, NULL) == ESP_ERR_TIMEOUT && !calls);
     bool complete = false;
     for (int point = 0; point < 160; point++) {
         reset();
@@ -357,9 +411,9 @@ int main(int argc, char **argv)
         esp_err_t err = text_send(h, "allocation test");
         budget = -1;
         assert(sends <= 1);
-        if (allocation_failed)
+        if (allocation_failed) {
             assert(err != ESP_OK);
-        else {
+        } else {
             assert(err == ESP_OK);
             complete = true;
             break;
@@ -390,9 +444,9 @@ int main(int argc, char **argv)
         esp_err_t err = claw_im_wechat_api_send_image(h, &media, NULL);
         budget = -1;
         assert(negotiations <= 1 && uploads <= 1 && sends <= 2);
-        if (allocation_failed)
+        if (allocation_failed) {
             assert(err != ESP_OK);
-        else {
+        } else {
             assert(err == ESP_OK);
             complete = true;
             break;
@@ -403,8 +457,9 @@ int main(int argc, char **argv)
     claw_im_wechat_api_handle_t second = create("two");
     pthread_t worker;
     assert(!pthread_create(&worker, NULL, poll_concurrently, second));
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 8; i++) {
         assert(text_send(h, "hi") == ESP_OK);
+    }
     pthread_join(worker, NULL);
     assert(polls == 8 && sends == 8);
     claw_im_wechat_api_delete(second);
@@ -424,12 +479,16 @@ int main(int argc, char **argv)
     }
     cJSON_Delete(result);
     claw_im_wechat_api_handle_t invalid = NULL;
-    assert(claw_im_wechat_api_create(&(claw_im_wechat_api_config_t){.token = "one\r\n"}, &invalid) ==
-               ESP_ERR_INVALID_ARG &&
-           !invalid);
-    assert(claw_im_wechat_api_create(&(claw_im_wechat_api_config_t){.base_url = "http://api.test"}, &invalid) ==
-               ESP_ERR_INVALID_ARG &&
-           !invalid);
+    assert(claw_im_wechat_api_create(&(claw_im_wechat_api_config_t) {
+        .token = "one\r\n"
+    }, &invalid) ==
+    ESP_ERR_INVALID_ARG &&
+    !invalid);
+    assert(claw_im_wechat_api_create(&(claw_im_wechat_api_config_t) {
+        .base_url = "http://api.test"
+    }, &invalid) ==
+    ESP_ERR_INVALID_ARG &&
+    !invalid);
     invalid = create("");
     assert(text_send(invalid, "hi") == ESP_ERR_INVALID_STATE);
     claw_im_wechat_api_delete(invalid);

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Bounded native JSON trees: depth 16, token separators/containers 4096; valid UTF-8, no embedded NUL.
 #pragma once
 #include <stddef.h>

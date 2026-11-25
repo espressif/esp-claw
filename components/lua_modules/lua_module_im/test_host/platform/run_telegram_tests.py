@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Native Telegram workers/Gateway/files with a byte-stream HTTP SDK double under sanitizers."""
 from pathlib import Path
 import os

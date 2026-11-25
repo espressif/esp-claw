@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -16,6 +21,7 @@ int __wrap_rename(const char *source, const char *target)
     }
     return __real_rename(source, target);
 }
+
 static cJSON *call(const char *session, const char *name, cJSON *args, bool error)
 {
     cJSON *body = cJSON_CreateObject(), *params = cJSON_CreateObject();
@@ -28,7 +34,11 @@ static cJSON *call(const char *session, const char *name, cJSON *args, bool erro
     free(text); cJSON_Delete(body); assert(response.status == 200);
     cJSON *root = cJSON_Parse(response.body); free(response.body); assert(root);
     cJSON *result = cJSON_GetObjectItemCaseSensitive(root, "result");
-    if (!result) { text = cJSON_PrintUnformatted(root); fprintf(stderr, "Missing App result: %s\n", text); free(text); }
+    if (!result) {
+        text = cJSON_PrintUnformatted(root);
+        fprintf(stderr, "Missing App result: %s\n", text);
+        free(text);
+    }
     assert(result);
     if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(result, "isError")) != error) {
         text = cJSON_PrintUnformatted(root); fprintf(stderr, "%s unexpected error state: %s\n", name, text); free(text); assert(false);
@@ -36,28 +46,45 @@ static cJSON *call(const char *session, const char *name, cJSON *args, bool erro
     cJSON *value = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(result, "structuredContent"), true);
     cJSON_Delete(root); assert(value); return value;
 }
-static cJSON *args(void) { cJSON *a = cJSON_CreateObject(); assert(a); cJSON_AddStringToObject(a, "app_id", "mcp_demo"); return a; }
-static void simple(const char *session, const char *name, bool error) { cJSON_Delete(call(session, name, args(), error)); }
+
+static cJSON *args(void)
+{
+    cJSON *a = cJSON_CreateObject();
+    assert(a);
+    cJSON_AddStringToObject(a, "app_id", "mcp_demo");
+    return a;
+}
+
+static void simple(const char *session, const char *name, bool error)
+{
+    cJSON_Delete(call(session, name, args(), error));
+}
+
 static cJSON *upload(const char *session, const char *path, const char *content, bool error)
 {
     cJSON *a = args(); cJSON_AddStringToObject(a, "path", path); cJSON_AddStringToObject(a, "content", content);
     return call(session, "app.upload", a, error);
 }
+
 static cJSON *job(const char *session, const char *name, const char *id, bool error)
 {
     cJSON *a = cJSON_CreateObject(); cJSON_AddStringToObject(a, "job_id", id); return call(session, name, a, error);
 }
+
 static void wait_terminal(const char *session, const char *id)
 {
     for (unsigned i = 0; i < 3000; ++i) {
         cJSON *value = job(session, "app.status", id, false);
         const char *status = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(value, "status"));
         bool done = !strcmp(status, "done") || !strcmp(status, "stopped"); cJSON_Delete(value);
-        if (done) return;
+        if (done) {
+            return;
+        }
         usleep(1000);
     }
     assert(!"App did not stop");
 }
+
 static char *validate(const char *session)
 {
     cJSON *value = call(session, "app.validate", args(), false);
@@ -65,12 +92,16 @@ static char *validate(const char *session)
     char *revision = strdup(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(value, "revision")));
     cJSON_Delete(value); assert(revision); return revision;
 }
+
 static void install(const char *session, const char *revision, const char *expected, bool error)
 {
     cJSON *a = args(); cJSON_AddStringToObject(a, "revision", revision);
-    if (expected) cJSON_AddStringToObject(a, "expected_revision", expected);
+    if (expected) {
+        cJSON_AddStringToObject(a, "expected_revision", expected);
+    }
     cJSON_Delete(call(session, "app.install", a, error));
 }
+
 void host_app_tests(const char *session, const char *stranger, const char *data_root)
 {
     const char *manifest = "{\"schema_version\":1,\"id\":\"mcp_demo\",\"entry\":\"scripts/main.lua\",\"args\":{\"value\":42}}";
@@ -83,7 +114,9 @@ void host_app_tests(const char *session, const char *stranger, const char *data_
     simple(session, "app.validate", true);
     cJSON_Delete(upload(session, "scripts/helper.lua", "return 7", false));
     const char *bad_paths[] = {"../escape.lua", "/absolute", "a//b", "a/./b", "a/b.", "x.part", "x.old", "Scripts/other.lua"};
-    for (unsigned i = 0; i < sizeof(bad_paths)/sizeof(*bad_paths); ++i) cJSON_Delete(upload(session, bad_paths[i], "return 1", true));
+    for (unsigned i = 0; i < sizeof(bad_paths) / sizeof(*bad_paths); ++i) {
+        cJSON_Delete(upload(session, bad_paths[i], "return 1", true));
+    }
     cJSON *a = args(); cJSON_AddStringToObject(a, "path", "assets/data.bin"); cJSON_AddStringToObject(a, "encoding", "base64");
     cJSON_AddStringToObject(a, "content", "Zh=="); cJSON_Delete(call(session, "app.upload", a, true));
     a = args(); cJSON_AddStringToObject(a, "path", "assets/data.bin"); cJSON_AddStringToObject(a, "encoding", "base64");
@@ -101,9 +134,13 @@ void host_app_tests(const char *session, const char *stranger, const char *data_
     simple(session, "app.validate", true);
     char *deep = calloc(1, 1024); assert(deep);
     strcpy(deep, "{\"schema_version\":1,\"id\":\"mcp_demo\",\"entry\":\"scripts/main.lua\",\"args\":{\"x\":");
-    for (unsigned i = 0; i < 20; ++i) strcat(deep, "[");
+    for (unsigned i = 0; i < 20; ++i) {
+        strcat(deep, "[");
+    }
     strcat(deep, "0");
-    for (unsigned i = 0; i < 20; ++i) strcat(deep, "]");
+    for (unsigned i = 0; i < 20; ++i) {
+        strcat(deep, "]");
+    }
     strcat(deep, "}}");
     cJSON_Delete(upload(session, "launcher.json", deep, false)); free(deep);
     simple(session, "app.validate", true);

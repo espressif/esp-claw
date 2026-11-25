@@ -17,14 +17,26 @@ static esp_err_t record(const char *id)
     strcat(s_order, ";");
     return ESP_OK;
 }
-static esp_err_t install_alpha(claw_lua_runtime_handle_t runtime) { (void)runtime; return record("alpha"); }
-static esp_err_t install_beta(claw_lua_runtime_handle_t runtime) { (void)runtime; return record("beta"); }
+
+static esp_err_t install_alpha(claw_lua_runtime_handle_t runtime)
+{
+    (void)runtime;
+    return record("alpha");
+}
+
+static esp_err_t install_beta(claw_lua_runtime_handle_t runtime)
+{
+    (void)runtime;
+    return record("beta");
+}
+
 static esp_err_t install_bound(claw_lua_runtime_handle_t runtime, void *ctx)
 {
     (void)runtime;
     s_seen_ctx = ctx;
     return record("bound");
 }
+
 static esp_err_t install_failing(claw_lua_runtime_handle_t runtime, void *ctx)
 {
     (void)runtime;

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "claw_png.h"
 #include <errno.h>
 #include <stdio.h>
@@ -17,7 +22,9 @@ static uint32_t png_crc(uint32_t crc, const uint8_t *data, size_t bytes)
 {
     for (size_t i = 0; i < bytes; ++i) {
         crc ^= data[i];
-        for (unsigned bit = 0; bit < 8; ++bit) crc = (crc >> 1) ^ (0xedb88320U & (0U - (crc & 1U)));
+        for (unsigned bit = 0; bit < 8; ++bit) {
+            crc = (crc >> 1) ^ (0xedb88320U & (0U - (crc & 1U)));
+        }
     }
     return crc;
 }
@@ -27,7 +34,9 @@ static bool png_chunk(FILE *file, const char *type, const uint8_t *data, size_t 
     uint8_t word[4];
     png_u32(word, (uint32_t)bytes);
     uint32_t crc = png_crc(png_crc(UINT32_MAX, (const uint8_t *)type, 4), data, bytes) ^ UINT32_MAX;
-    if (fwrite(word, 1, 4, file) != 4 || fwrite(type, 1, 4, file) != 4 || (bytes && fwrite(data, 1, bytes, file) != bytes)) return false;
+    if (fwrite(word, 1, 4, file) != 4 || fwrite(type, 1, 4, file) != 4 || (bytes && fwrite(data, 1, bytes, file) != bytes)) {
+        return false;
+    }
     png_u32(word, crc);
     return fwrite(word, 1, 4, file) == 4;
 }
@@ -64,10 +73,14 @@ static void png_row(const claw_png_config_t *config, uint32_t y)
 
 esp_err_t claw_png_write(const claw_png_config_t *config, size_t *bytes)
 {
-    if (bytes) *bytes = 0;
+    if (bytes) {
+        *bytes = 0;
+    }
     if (!config || !bytes || !config->path || !config->pixels || !config->row_buffer || !config->width || !config->height ||
-        config->format < CLAW_PNG_RGB565LE || config->format > CLAW_PNG_GRAY8 || config->width > (PNG_DEFLATE_MAX - 1) / 3 ||
-        config->row_capacity < (size_t)config->width * 3 + 6) return ESP_ERR_INVALID_ARG;
+            config->format < CLAW_PNG_RGB565LE || config->format > CLAW_PNG_GRAY8 || config->width > (PNG_DEFLATE_MAX - 1) / 3 ||
+            config->row_capacity < (size_t)config->width * 3 + 6) {
+        return ESP_ERR_INVALID_ARG;
+    }
     size_t pixel_bytes = 3;
     if (config->format == CLAW_PNG_RGB565LE || config->format == CLAW_PNG_RGB565BE) {
         pixel_bytes = 2;
@@ -75,12 +88,20 @@ esp_err_t claw_png_write(const claw_png_config_t *config, size_t *bytes)
         pixel_bytes = 1;
     }
     if (config->stride < (size_t)config->width * pixel_bytes ||
-        config->height > SIZE_MAX / config->stride) return ESP_ERR_INVALID_ARG;
+            config->height > SIZE_MAX / config->stride) {
+        return ESP_ERR_INVALID_ARG;
+    }
     uint64_t total = PNG_FIXED_BYTES + (uint64_t)config->height * (PNG_ROW_OVERHEAD + (uint64_t)config->width * 3);
-    if (total > config->max_bytes || total > SIZE_MAX) return ESP_ERR_INVALID_SIZE;
-    if (config->cancelled && config->cancelled(config->ctx)) return ESP_ERR_NOT_FINISHED;
+    if (total > config->max_bytes || total > SIZE_MAX) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if (config->cancelled && config->cancelled(config->ctx)) {
+        return ESP_ERR_NOT_FINISHED;
+    }
     FILE *file = fopen(config->path, "wx");
-    if (!file) return errno == EEXIST ? ESP_ERR_INVALID_STATE : ESP_FAIL;
+    if (!file) {
+        return errno == EEXIST ? ESP_ERR_INVALID_STATE : ESP_FAIL;
+    }
     static const uint8_t signature[] = {137, 80, 78, 71, 13, 10, 26, 10};
     static const uint8_t zlib[] = {0x78, 0x01};
     uint8_t header[13] = {0};
@@ -90,21 +111,37 @@ esp_err_t claw_png_write(const claw_png_config_t *config, size_t *bytes)
     esp_err_t error = ESP_FAIL;
     uint32_t a = 1, b = 0;
     for (uint32_t y = 0; ok && y < config->height; ++y) {
-        if (config->cancelled && config->cancelled(config->ctx)) { error = ESP_ERR_NOT_FINISHED; ok = false; break; }
+        if (config->cancelled && config->cancelled(config->ctx)) {
+            error = ESP_ERR_NOT_FINISHED;
+            ok = false;
+            break;
+        }
         png_row(config, y);
         size_t row_bytes = (size_t)config->width * 3 + 1;
-        for (size_t i = 0; i < row_bytes; ++i) { a = (a + config->row_buffer[5 + i]) % 65521; b = (b + a) % 65521; }
+        for (size_t i = 0; i < row_bytes; ++i) {
+            a = (a + config->row_buffer[5 + i]) % 65521;
+            b = (b + a) % 65521;
+        }
         ok = png_chunk(file, "IDAT", config->row_buffer, row_bytes + 5);
     }
     uint8_t adler[4]; png_u32(adler, (b << 16) | a);
-    if (ok) ok = png_chunk(file, "IDAT", adler, sizeof(adler)) && png_chunk(file, "IEND", NULL, 0);
-    if (ok && (fflush(file) || fsync(fileno(file)))) ok = false;
-    if (fclose(file)) ok = false;
+    if (ok) {
+        ok = png_chunk(file, "IDAT", adler, sizeof(adler)) && png_chunk(file, "IEND", NULL, 0);
+    }
+    if (ok && (fflush(file) || fsync(fileno(file)))) {
+        ok = false;
+    }
+    if (fclose(file)) {
+        ok = false;
+    }
     if (ok && config->cancelled && config->cancelled(config->ctx)) {
         error = ESP_ERR_NOT_FINISHED;
         ok = false;
     }
-    if (!ok) { unlink(config->path); return error; }
+    if (!ok) {
+        unlink(config->path);
+        return error;
+    }
     *bytes = (size_t)total;
     return ESP_OK;
 }

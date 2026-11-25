@@ -41,9 +41,9 @@ static const char *image_mime_from_path(const char *path)
 }
 
 esp_err_t llm_inspect_media_load(const char *path,
-                                     size_t image_max_bytes,
-                                     llm_inspect_media_t *out_media,
-                                     char **out_error_message)
+                                 size_t image_max_bytes,
+                                 llm_inspect_media_t *out_media,
+                                 char **out_error_message)
 {
     struct stat file_stat = {0};
     FILE *file = NULL;
@@ -85,9 +85,9 @@ esp_err_t llm_inspect_media_load(const char *path,
     }
     if ((uint64_t)file_stat.st_size > (uint64_t)image_max_bytes) {
         *out_error_message = llm_inspect_format(
-            "Image is too large (%llu bytes > %zu bytes)",
-            (unsigned long long)file_stat.st_size,
-            image_max_bytes);
+                                 "Image is too large (%llu bytes > %zu bytes)",
+                                 (unsigned long long)file_stat.st_size,
+                                 image_max_bytes);
         return ESP_ERR_INVALID_SIZE;
     }
 

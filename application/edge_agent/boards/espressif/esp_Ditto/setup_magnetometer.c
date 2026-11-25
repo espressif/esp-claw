@@ -20,10 +20,14 @@ static int magnetometer_sensor_init(void *config, int size, void **out)
     struct bmm150_dev *sensor = calloc(1, sizeof(*sensor));
     ESP_RETURN_ON_FALSE(sensor, ESP_ERR_NO_MEM, TAG, "Sensor allocation failed");
     esp_err_t err = bmm150_interface_init_from_master_bus(sensor, bus, cfg->i2c_addr, cfg->frequency);
-    if (err == ESP_OK && (bmm150_init(sensor) != BMM150_OK || sensor->chip_id != BMM150_CHIP_ID)) err = ESP_FAIL;
+    if (err == ESP_OK && (bmm150_init(sensor) != BMM150_OK || sensor->chip_id != BMM150_CHIP_ID)) {
+        err = ESP_FAIL;
+    }
     if (err == ESP_OK) {
         struct bmm150_settings settings = {.pwr_mode = BMM150_POWERMODE_NORMAL, .preset_mode = BMM150_PRESETMODE_REGULAR};
-        if (bmm150_set_presetmode(&settings, sensor) != BMM150_OK || bmm150_set_op_mode(&settings, sensor) != BMM150_OK) err = ESP_FAIL;
+        if (bmm150_set_presetmode(&settings, sensor) != BMM150_OK || bmm150_set_op_mode(&settings, sensor) != BMM150_OK) {
+            err = ESP_FAIL;
+        }
     }
     if (err != ESP_OK) {
         if (sensor->intf_ptr) {
@@ -45,7 +49,9 @@ static int magnetometer_sensor_deinit(void *handle)
 {
     struct bmm150_dev *sensor = handle;
     esp_err_t err = bmm150_interface_deinit_device(sensor);
-    if (err == ESP_OK) free(sensor);
+    if (err == ESP_OK) {
+        free(sensor);
+    }
     return err;
 }
 

@@ -105,7 +105,9 @@ static bool wifi_manager_ap_behavior_is_valid(const char *ap_behavior)
 
 static void copy_owned_string(char *dst, size_t dst_size, const char *src)
 {
-    if (dst != src) strlcpy(dst, src ? src : "", dst_size);
+    if (dst != src) {
+        strlcpy(dst, src ? src : "", dst_size);
+    }
 }
 
 static void sync_owned_config(const wifi_manager_config_t *config)
@@ -179,7 +181,9 @@ static void compose_ap_ssid(void)
 static esp_err_t apply_ap_config(void)
 {
     wifi_config_t *ap_cfg = calloc(1, sizeof(*ap_cfg));
-    if (!ap_cfg) return ESP_ERR_NO_MEM;
+    if (!ap_cfg) {
+        return ESP_ERR_NO_MEM;
+    }
     ap_cfg->ap.ssid_len = strlen(s_ap_ssid);
     memcpy(ap_cfg->ap.ssid, s_ap_ssid, ap_cfg->ap.ssid_len);
     ap_cfg->ap.channel = wifi_manager_ap_channel();
@@ -197,7 +201,9 @@ static esp_err_t apply_ap_config(void)
 
 static void refresh_ap_ip_str(void)
 {
-    if (!s_ap_netif) return;
+    if (!s_ap_netif) {
+        return;
+    }
     esp_netif_ip_info_t ip_info = {0};
     if (esp_netif_get_ip_info(s_ap_netif, &ip_info) == ESP_OK && ip_info.ip.addr != 0) {
         snprintf(s_ap_ip, sizeof(s_ap_ip), IPSTR, IP2STR(&ip_info.ip));
@@ -214,28 +220,44 @@ static void reset_sta_runtime_state(void)
 
 esp_err_t wifi_manager_validate_config(const wifi_manager_config_t *config)
 {
-    if (!config) return ESP_ERR_INVALID_ARG;
+    if (!config) {
+        return ESP_ERR_INVALID_ARG;
+    }
     if (config->sta_ssid && config->sta_ssid[0] != '\0') {
-        if (strlen(config->sta_ssid) > sizeof(((wifi_config_t *)0)->sta.ssid)) return ESP_ERR_INVALID_ARG;
+        if (strlen(config->sta_ssid) > sizeof(((wifi_config_t *)0)->sta.ssid)) {
+            return ESP_ERR_INVALID_ARG;
+        }
     }
     if (config->sta_password && config->sta_password[0] != '\0') {
         size_t n = strlen(config->sta_password);
-        if (n < 8 || n >= sizeof(((wifi_config_t *)0)->sta.password)) return ESP_ERR_INVALID_ARG;
+        if (n < 8 || n >= sizeof(((wifi_config_t *)0)->sta.password)) {
+            return ESP_ERR_INVALID_ARG;
+        }
     }
     if (config->ap_password && config->ap_password[0] != '\0') {
         size_t n = strlen(config->ap_password);
-        if (n < 8 || n >= sizeof(((wifi_config_t *)0)->ap.password)) return ESP_ERR_INVALID_ARG;
+        if (n < 8 || n >= sizeof(((wifi_config_t *)0)->ap.password)) {
+            return ESP_ERR_INVALID_ARG;
+        }
     }
-    if (config->ap_ssid && strlen(config->ap_ssid) > sizeof(((wifi_config_t *)0)->ap.ssid)) return ESP_ERR_INVALID_ARG;
-    if (config->ap_ssid_prefix && strlen(config->ap_ssid_prefix) >= sizeof(s_ap_ssid) - 7) return ESP_ERR_INVALID_ARG;
-    if (!wifi_manager_ap_behavior_is_valid(config->ap_behavior)) return ESP_ERR_INVALID_ARG;
+    if (config->ap_ssid && strlen(config->ap_ssid) > sizeof(((wifi_config_t *)0)->ap.ssid)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (config->ap_ssid_prefix && strlen(config->ap_ssid_prefix) >= sizeof(s_ap_ssid) - 7) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!wifi_manager_ap_behavior_is_valid(config->ap_behavior)) {
+        return ESP_ERR_INVALID_ARG;
+    }
     return ESP_OK;
 }
 
 static esp_err_t configure_sta_mode(const wifi_manager_config_t *config)
 {
     esp_err_t err = wifi_manager_validate_config(config);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
 
     sync_owned_config(config);
     compose_ap_ssid();
@@ -247,12 +269,16 @@ static esp_err_t configure_sta_mode(const wifi_manager_config_t *config)
              (s_config.ap_password && s_config.ap_password[0] != '\0') ? 0 : 1,
              s_config.ap_behavior ? s_config.ap_behavior : "keep");
 
-    if (s_reconnect_timer) esp_timer_stop(s_reconnect_timer);
+    if (s_reconnect_timer) {
+        esp_timer_stop(s_reconnect_timer);
+    }
     reset_sta_runtime_state();
 
     if (s_sta_configured) {
         wifi_config_t *sta_cfg = calloc(1, sizeof(*sta_cfg));
-        if (!sta_cfg) return ESP_ERR_NO_MEM;
+        if (!sta_cfg) {
+            return ESP_ERR_NO_MEM;
+        }
         memcpy(sta_cfg->sta.ssid, s_config.sta_ssid, strlen(s_config.sta_ssid));
         strlcpy((char *)sta_cfg->sta.password,
                 s_config.sta_password ? s_config.sta_password : "",
@@ -263,21 +289,29 @@ static esp_err_t configure_sta_mode(const wifi_manager_config_t *config)
 
         s_mode = WM_STATE_APSTA;
         err = esp_wifi_set_mode(WIFI_MODE_APSTA);
-        if (err == ESP_OK) err = apply_ap_config();
-        if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_STA, sta_cfg);
+        if (err == ESP_OK) {
+            err = apply_ap_config();
+        }
+        if (err == ESP_OK) {
+            err = esp_wifi_set_config(WIFI_IF_STA, sta_cfg);
+        }
         free(sta_cfg);
         return err;
     }
 
     s_mode = WM_STATE_PROVISION_AP;
     err = esp_wifi_set_mode(WIFI_MODE_AP);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     return apply_ap_config();
 }
 
 static void arm_reconnect(void)
 {
-    if (!s_reconnect_timer) return;
+    if (!s_reconnect_timer) {
+        return;
+    }
     esp_timer_stop(s_reconnect_timer);
     esp_err_t err = esp_timer_start_once(s_reconnect_timer, (uint64_t)WIFI_RETRY_MS * 1000ULL);
     if (err != ESP_OK) {
@@ -292,14 +326,18 @@ static void arm_reconnect(void)
  */
 static void reopen_ap_if_needed(void)
 {
-    if (s_mode != WM_STATE_STA_ONLY) return;
+    if (s_mode != WM_STATE_STA_ONLY) {
+        return;
+    }
     ESP_LOGI(TAG, "Reopening AP after STA disconnect (was closed via close_on_sta)");
     esp_err_t err = esp_wifi_set_mode(WIFI_MODE_APSTA);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Failed to reopen AP: %s", esp_err_to_name(err));
         return;
     }
-    if (apply_ap_config() != ESP_OK) ESP_LOGW(TAG, "Failed to restore AP configuration");
+    if (apply_ap_config() != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to restore AP configuration");
+    }
     s_mode = WM_STATE_APSTA;
 }
 
@@ -324,7 +362,9 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         case WIFI_EVENT_STA_CONNECTED: {
             const wifi_event_sta_connected_t *connection = event_data;
             size_t length = connection->ssid_len;
-            if (length >= sizeof(s_connected_sta_ssid)) length = sizeof(s_connected_sta_ssid) - 1;
+            if (length >= sizeof(s_connected_sta_ssid)) {
+                length = sizeof(s_connected_sta_ssid) - 1;
+            }
             memcpy(s_connected_sta_ssid, connection->ssid, length);
             s_connected_sta_ssid[length] = '\0';
             return;
@@ -377,7 +417,9 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base, int32_t e
         ip_event_got_ip_t *event = event_data;
         snprintf(s_ip_addr, sizeof(s_ip_addr), IPSTR, IP2STR(&event->ip_info.ip));
         s_connected = true;
-        if (s_reconnect_timer) esp_timer_stop(s_reconnect_timer);
+        if (s_reconnect_timer) {
+            esp_timer_stop(s_reconnect_timer);
+        }
         if (wifi_manager_close_on_sta() && s_ap_active) {
             ESP_LOGI(TAG, "STA connected, closing AP per ap_behavior=close_on_sta");
             esp_err_t ap_err = esp_wifi_set_mode(WIFI_MODE_STA);
@@ -399,17 +441,23 @@ static void notify_state_changed(bool force)
     static bool s_last_ap_active;
     static bool s_initialized;
 
-    if (!force && s_initialized && s_last_connected == s_connected && s_last_ap_active == s_ap_active) return;
+    if (!force && s_initialized && s_last_connected == s_connected && s_last_ap_active == s_ap_active) {
+        return;
+    }
     s_last_connected = s_connected;
     s_last_ap_active = s_ap_active;
     s_initialized = true;
-    if (s_state_cb) s_state_cb(s_connected, s_state_cb_user_ctx);
+    if (s_state_cb) {
+        s_state_cb(s_connected, s_state_cb_user_ctx);
+    }
 }
 
 static void reconnect_timer_cb(void *arg)
 {
     (void)arg;
-    if (!s_sta_configured) return;
+    if (!s_sta_configured) {
+        return;
+    }
     esp_err_t err = esp_wifi_connect();
     if (err != ESP_OK && err != ESP_ERR_WIFI_CONN) {
         ESP_LOGW(TAG, "esp_wifi_connect failed: %s; retrying in %d ms", esp_err_to_name(err), WIFI_RETRY_MS);
@@ -419,12 +467,16 @@ static void reconnect_timer_cb(void *arg)
 
 esp_err_t wifi_manager_init(void)
 {
-    if (s_wifi_event_group) return ESP_OK;
+    if (s_wifi_event_group) {
+        return ESP_OK;
+    }
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
 
     s_wifi_event_group = xEventGroupCreate();
-    if (!s_wifi_event_group) return ESP_ERR_NO_MEM;
+    if (!s_wifi_event_group) {
+        return ESP_ERR_NO_MEM;
+    }
 
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
@@ -446,14 +498,20 @@ esp_err_t wifi_manager_init(void)
 
 esp_err_t wifi_manager_start(const wifi_manager_config_t *config)
 {
-    if (!config) return ESP_ERR_INVALID_ARG;
+    if (!config) {
+        return ESP_ERR_INVALID_ARG;
+    }
 
     esp_err_t err = configure_sta_mode(config);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
 
     if (!s_wifi_started) {
         err = esp_wifi_start();
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         s_wifi_started = true;
     }
     return ESP_OK;
@@ -461,32 +519,48 @@ esp_err_t wifi_manager_start(const wifi_manager_config_t *config)
 
 esp_err_t wifi_manager_apply_sta_config(const wifi_manager_config_t *config)
 {
-    if (!config) return ESP_ERR_INVALID_ARG;
+    if (!config) {
+        return ESP_ERR_INVALID_ARG;
+    }
 
     bool was_connected = s_connected;
     esp_err_t err = configure_sta_mode(config);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
 
-    if (was_connected) notify_state_changed(false);
+    if (was_connected) {
+        notify_state_changed(false);
+    }
 
     if (!s_wifi_started) {
         err = esp_wifi_start();
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         s_wifi_started = true;
     }
 
-    if (!s_sta_configured) return ESP_OK;
+    if (!s_sta_configured) {
+        return ESP_OK;
+    }
 
     err = esp_wifi_disconnect();
-    if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_CONNECT) return err;
+    if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_CONNECT) {
+        return err;
+    }
     err = esp_wifi_connect();
-    if (err != ESP_OK && err != ESP_ERR_WIFI_CONN) return err;
+    if (err != ESP_OK && err != ESP_ERR_WIFI_CONN) {
+        return err;
+    }
     return ESP_OK;
 }
 
 esp_err_t wifi_manager_wait_connected(uint32_t timeout_ms)
 {
-    if (!s_sta_configured) return ESP_ERR_INVALID_STATE;
+    if (!s_sta_configured) {
+        return ESP_ERR_INVALID_STATE;
+    }
 
     TickType_t ticks = (timeout_ms == UINT32_MAX) ? portMAX_DELAY : pdMS_TO_TICKS(timeout_ms);
     EventBits_t bits = xEventGroupWaitBits(s_wifi_event_group, WIFI_CONNECTED_BIT, pdFALSE, pdFALSE, ticks);
@@ -497,13 +571,17 @@ esp_err_t wifi_manager_register_state_callback(wifi_manager_state_cb_t cb, void 
 {
     s_state_cb = cb;
     s_state_cb_user_ctx = user_ctx;
-    if (s_state_cb) s_state_cb(s_connected, s_state_cb_user_ctx);
+    if (s_state_cb) {
+        s_state_cb(s_connected, s_state_cb_user_ctx);
+    }
     return ESP_OK;
 }
 
 void wifi_manager_get_status(wifi_manager_status_t *status)
 {
-    if (!status) return;
+    if (!status) {
+        return;
+    }
     status->sta_connected = s_connected;
     status->ap_active = s_ap_active;
     status->sta_configured = s_sta_configured;
@@ -516,11 +594,17 @@ void wifi_manager_get_status(wifi_manager_status_t *status)
 
 esp_err_t wifi_manager_get_ap_credentials(wifi_manager_ap_credentials_t *credentials)
 {
-    if (!credentials) return ESP_ERR_INVALID_ARG;
-    if (!s_ap_active) return ESP_ERR_INVALID_STATE;
+    if (!credentials) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!s_ap_active) {
+        return ESP_ERR_INVALID_STATE;
+    }
 
     wifi_config_t *config = calloc(1, sizeof(*config));
-    if (!config) return ESP_ERR_NO_MEM;
+    if (!config) {
+        return ESP_ERR_NO_MEM;
+    }
     esp_err_t err = esp_wifi_get_config(WIFI_IF_AP, config);
     if (err == ESP_OK) {
         memcpy(credentials->ssid, config->ap.ssid, sizeof(config->ap.ssid));
@@ -549,35 +633,55 @@ esp_err_t wifi_manager_scan_aps(wifi_manager_scan_record_t *records, uint16_t ma
     uint16_t ap_count = 0;
     esp_err_t err;
 
-    if (!records || max_records == 0 || !out_count) return ESP_ERR_INVALID_ARG;
+    if (!records || max_records == 0 || !out_count) {
+        return ESP_ERR_INVALID_ARG;
+    }
     *out_count = 0;
 
     err = esp_wifi_get_mode(&original_mode);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
 
     scan_mode = original_mode;
     if (original_mode == WIFI_MODE_AP) {
         scan_mode = WIFI_MODE_APSTA;
         err = esp_wifi_set_mode(scan_mode);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
     } else if (original_mode != WIFI_MODE_STA && original_mode != WIFI_MODE_APSTA) {
         return ESP_ERR_INVALID_STATE;
     }
 
     err = esp_wifi_scan_start(&scan_cfg, true);
-    if (err != ESP_OK) goto cleanup;
+    if (err != ESP_OK) {
+        goto cleanup;
+    }
 
     err = esp_wifi_scan_get_ap_num(&ap_count);
-    if (err != ESP_OK) goto cleanup;
+    if (err != ESP_OK) {
+        goto cleanup;
+    }
 
-    if (ap_count == 0) { err = ESP_OK; goto cleanup; }
-    if (ap_count > max_records) ap_count = max_records;
+    if (ap_count == 0) {
+        err = ESP_OK;
+        goto cleanup;
+    }
+    if (ap_count > max_records) {
+        ap_count = max_records;
+    }
 
     ap_records = calloc(ap_count, sizeof(wifi_ap_record_t));
-    if (!ap_records) { err = ESP_ERR_NO_MEM; goto cleanup; }
+    if (!ap_records) {
+        err = ESP_ERR_NO_MEM;
+        goto cleanup;
+    }
 
     err = esp_wifi_scan_get_ap_records(&ap_count, ap_records);
-    if (err != ESP_OK) goto cleanup;
+    if (err != ESP_OK) {
+        goto cleanup;
+    }
 
     for (uint16_t i = 0; i < ap_count; ++i) {
         strlcpy(records[i].ssid, (const char *)ap_records[i].ssid, sizeof(records[i].ssid));
@@ -592,19 +696,27 @@ cleanup:
     free(ap_records);
     if (scan_mode != original_mode) {
         esp_err_t restore_err = esp_wifi_set_mode(original_mode);
-        if (err == ESP_OK && restore_err != ESP_OK) err = restore_err;
+        if (err == ESP_OK && restore_err != ESP_OK) {
+            err = restore_err;
+        }
     }
     return err;
 }
 
 esp_err_t wifi_manager_apply_settings(const wifi_settings_t *settings)
 {
-    if (!settings) return ESP_ERR_INVALID_ARG;
+    if (!settings) {
+        return ESP_ERR_INVALID_ARG;
+    }
     esp_err_t err = settings_schema_validate(&wifi_settings_schema, settings, NULL);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     bool station_changed = strcmp(s_sta_ssid, settings->wifi_ssid) || strcmp(s_sta_password, settings->wifi_password);
     wifi_settings_t *old_ap = calloc(1, sizeof(*old_ap));
-    if (!old_ap) return ESP_ERR_NO_MEM;
+    if (!old_ap) {
+        return ESP_ERR_NO_MEM;
+    }
     strlcpy(old_ap->ap_ssid, s_ap_ssid_override, sizeof(old_ap->ap_ssid));
     strlcpy(old_ap->ap_password, s_ap_password, sizeof(old_ap->ap_password));
     wifi_manager_config_t stage = {
@@ -615,10 +727,14 @@ esp_err_t wifi_manager_apply_settings(const wifi_settings_t *settings)
     };
     if (station_changed) {
         err = wifi_manager_apply_sta_config(&stage);
-        if (err == ESP_OK && settings->wifi_ssid[0]) err = wifi_manager_wait_connected(WIFI_CONFIG_TEST_MS);
+        if (err == ESP_OK && settings->wifi_ssid[0]) {
+            err = wifi_manager_wait_connected(WIFI_CONFIG_TEST_MS);
+        }
     }
     free(old_ap);
-    if (err != ESP_OK) return err; // The coordinator restores the prior complete settings.
+    if (err != ESP_OK) {
+        return err;    // The coordinator restores the prior complete settings.
+    }
     stage.ap_ssid = settings->ap_ssid;
     stage.ap_password = settings->ap_password;
     stage.ap_behavior = settings->ap_behavior;
@@ -627,11 +743,19 @@ esp_err_t wifi_manager_apply_settings(const wifi_settings_t *settings)
     // Apply AP changes without resetting the established station connection.
     wifi_mode_t mode = s_sta_configured ? WIFI_MODE_APSTA : WIFI_MODE_AP;
     err = esp_wifi_set_mode(mode);
-    if (err == ESP_OK) err = apply_ap_config();
+    if (err == ESP_OK) {
+        err = apply_ap_config();
+    }
     if (err == ESP_OK && s_connected && wifi_manager_close_on_sta()) {
         err = esp_wifi_set_mode(WIFI_MODE_STA);
-        if (err == ESP_OK) s_mode = WM_STATE_STA_ONLY;
-    } else if (err == ESP_OK) s_mode = s_sta_configured ? WM_STATE_APSTA : WM_STATE_PROVISION_AP;
-    if (err == ESP_OK) notify_state_changed(true);
+        if (err == ESP_OK) {
+            s_mode = WM_STATE_STA_ONLY;
+        }
+    } else if (err == ESP_OK) {
+        s_mode = s_sta_configured ? WM_STATE_APSTA : WM_STATE_PROVISION_AP;
+    }
+    if (err == ESP_OK) {
+        notify_state_changed(true);
+    }
     return err;
 }

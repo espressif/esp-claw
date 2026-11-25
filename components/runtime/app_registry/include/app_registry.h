@@ -68,7 +68,10 @@ typedef struct {
     const char *source_directory; // Complete staging directory on the DATA filesystem.
     const char *expected_revision; // NULL creates only; otherwise replaces exactly this DATA revision.
 } app_registry_install_config_t;
-typedef struct { char revision[APP_PACKAGE_REVISION_SIZE]; bool cleanup_pending; } app_registry_install_result_t;
+typedef struct {
+    char revision[APP_PACKAGE_REVISION_SIZE];
+    bool cleanup_pending;
+} app_registry_install_result_t;
 // Rename-based commit under the registry lock. Ordinary errors restore the old
 // package; an interrupted commit leaves hidden .<id>.previous for recovery.
 esp_err_t app_registry_install(const app_registry_install_config_t *config, app_registry_install_result_t *out);

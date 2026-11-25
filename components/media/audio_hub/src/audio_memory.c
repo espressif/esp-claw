@@ -21,9 +21,13 @@ static const char *TAG = "audio_memory";
 void *audio_mem_aligned_alloc(size_t alignment, size_t size)
 {
     void *ptr = heap_caps_aligned_alloc(alignment, size, AUDIO_MEM_PSRAM_CAPS);
-    if (ptr) return ptr;
+    if (ptr) {
+        return ptr;
+    }
     ptr = heap_caps_aligned_alloc(alignment, size, AUDIO_MEM_DRAM_CAPS);
-    if (ptr == NULL) ESP_LOGE(TAG, "aligned alloc failed size=%u", (unsigned)size);
+    if (ptr == NULL) {
+        ESP_LOGE(TAG, "aligned alloc failed size=%u", (unsigned)size);
+    }
     return ptr;
 }
 
@@ -40,13 +44,19 @@ StreamBufferHandle_t audio_mem_stream_buffer_create(size_t size, size_t trigger_
     }
     size_t storage_size = size + 1; /* StreamBuffer reserves one byte for full/empty state. */
     StreamBufferHandle_t buffer = xStreamBufferCreateWithCaps(storage_size, trigger_level, AUDIO_MEM_PSRAM_CAPS);
-    if (buffer) return buffer;
+    if (buffer) {
+        return buffer;
+    }
     buffer = xStreamBufferCreateWithCaps(storage_size, trigger_level, AUDIO_MEM_DRAM_CAPS);
-    if (buffer == NULL) ESP_LOGE(TAG, "stream buffer alloc failed size=%u", (unsigned)size);
+    if (buffer == NULL) {
+        ESP_LOGE(TAG, "stream buffer alloc failed size=%u", (unsigned)size);
+    }
     return buffer;
 }
 
 void audio_mem_stream_buffer_delete(StreamBufferHandle_t buffer)
 {
-    if (buffer) vStreamBufferDeleteWithCaps(buffer);
+    if (buffer) {
+        vStreamBufferDeleteWithCaps(buffer);
+    }
 }

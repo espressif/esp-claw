@@ -31,7 +31,7 @@ typedef struct {
     } canvas;
     struct {
         uint16_t width;
-    uint16_t height;
+        uint16_t height;
     } text_canvas;
     esp_painter_color_format_t color_format;
     const esp_painter_basic_font_t *default_font;
@@ -85,19 +85,19 @@ static uint32_t esp_painter_get_color(esp_painter_handle_t handle, esp_painter_c
 
     uint32_t color_value = 0;
     switch (painter->color_format) {
-        case ESP_PAINTER_COLOR_FORMAT_YUV420:
-        case ESP_PAINTER_COLOR_FORMAT_YUV422:
-        case ESP_PAINTER_COLOR_FORMAT_RGB565:
-            color_value = RGB565(r, g, b);
-            // Swap bytes if needed for RGB565
-            if (painter->swap_rgb565) {
-                color_value = ((color_value & 0xFF) << 8) | ((color_value >> 8) & 0xFF);
-            }
-            return color_value;
-        case ESP_PAINTER_COLOR_FORMAT_RGB888:
-            return RGB888(r, g, b);
-        default:
-            return 0;
+    case ESP_PAINTER_COLOR_FORMAT_YUV420:
+    case ESP_PAINTER_COLOR_FORMAT_YUV422:
+    case ESP_PAINTER_COLOR_FORMAT_RGB565:
+        color_value = RGB565(r, g, b);
+        // Swap bytes if needed for RGB565
+        if (painter->swap_rgb565) {
+            color_value = ((color_value & 0xFF) << 8) | ((color_value >> 8) & 0xFF);
+        }
+        return color_value;
+    case ESP_PAINTER_COLOR_FORMAT_RGB888:
+        return RGB888(r, g, b);
+    default:
+        return 0;
     }
 }
 
@@ -157,9 +157,9 @@ static void esp_painter_measure_text(const esp_painter_basic_font_t *font, const
 
 #if CONFIG_SOC_PPA_SUPPORTED
 static esp_err_t esp_painter_convert_yuv420_to_rgb565(esp_painter_handle_t handle, uint8_t *in_buffer, uint8_t *out_buffer,
-                                            uint32_t out_buffer_size,
-                                            uint32_t block_w, uint32_t block_h,
-                                            uint32_t block_offset_x, uint32_t block_offset_y)
+                                                      uint32_t out_buffer_size,
+                                                      uint32_t block_w, uint32_t block_h,
+                                                      uint32_t block_offset_x, uint32_t block_offset_y)
 {
     esp_painter_t *painter = (esp_painter_t *)handle;
     if (!painter || !in_buffer || !out_buffer) {
@@ -199,9 +199,9 @@ static esp_err_t esp_painter_convert_yuv420_to_rgb565(esp_painter_handle_t handl
 }
 
 static esp_err_t esp_painter_convert_rgb565_to_yuv420(esp_painter_handle_t handle, uint8_t *in_buffer, uint8_t *out_buffer, uint32_t buffer_size,
-                                            uint32_t in_width, uint32_t in_height,
-                                            uint32_t out_width, uint32_t out_height,
-                                            uint32_t out_offset_x, uint32_t out_offset_y)
+                                                      uint32_t in_width, uint32_t in_height,
+                                                      uint32_t out_width, uint32_t out_height,
+                                                      uint32_t out_offset_x, uint32_t out_offset_y)
 {
     esp_painter_t *painter = (esp_painter_t *)handle;
     if (!painter || !in_buffer || !out_buffer) {
@@ -242,7 +242,7 @@ static esp_err_t esp_painter_convert_rgb565_to_yuv420(esp_painter_handle_t handl
 #endif
 
 static esp_err_t esp_painter_draw_pixel(esp_painter_handle_t handle, uint8_t *buffer, uint32_t buffer_size,
-                           uint16_t x, uint16_t y, uint16_t color_value)
+                                        uint16_t x, uint16_t y, uint16_t color_value)
 {
     esp_painter_t *painter = (esp_painter_t *)handle;
     if (!painter || !buffer) {
@@ -251,7 +251,7 @@ static esp_err_t esp_painter_draw_pixel(esp_painter_handle_t handle, uint8_t *bu
 
 #if CONFIG_SOC_PPA_SUPPORTED
     bool using_ppa = (painter->color_format == ESP_PAINTER_COLOR_FORMAT_YUV420 ||
-                     painter->color_format == ESP_PAINTER_COLOR_FORMAT_YUV422);
+                      painter->color_format == ESP_PAINTER_COLOR_FORMAT_YUV422);
 #else
     bool using_ppa = false;
 #endif
@@ -274,35 +274,35 @@ static esp_err_t esp_painter_draw_pixel(esp_painter_handle_t handle, uint8_t *bu
     }
 
     switch (painter->color_format) {
-        case ESP_PAINTER_COLOR_FORMAT_RGB565: {
-            uint32_t offset = (y * painter->canvas.width + x) * 2;
-            if (offset + 2 > buffer_size) {
-                return ESP_ERR_INVALID_SIZE;
-            }
-            buffer[offset] = color_value & 0xFF;
-            buffer[offset + 1] = (color_value >> 8) & 0xFF;
-            break;
+    case ESP_PAINTER_COLOR_FORMAT_RGB565: {
+        uint32_t offset = (y * painter->canvas.width + x) * 2;
+        if (offset + 2 > buffer_size) {
+            return ESP_ERR_INVALID_SIZE;
         }
-        case ESP_PAINTER_COLOR_FORMAT_RGB888: {
-            uint32_t offset = (y * painter->canvas.width + x) * 3;
-            if (offset + 3 > buffer_size) {
-                return ESP_ERR_INVALID_SIZE;
-            }
-            buffer[offset] = color_value & 0xFF;
-            buffer[offset + 1] = (color_value >> 8) & 0xFF;
-            buffer[offset + 2] = (color_value >> 16) & 0xFF;
-            break;
+        buffer[offset] = color_value & 0xFF;
+        buffer[offset + 1] = (color_value >> 8) & 0xFF;
+        break;
+    }
+    case ESP_PAINTER_COLOR_FORMAT_RGB888: {
+        uint32_t offset = (y * painter->canvas.width + x) * 3;
+        if (offset + 3 > buffer_size) {
+            return ESP_ERR_INVALID_SIZE;
         }
-        default:
-            return ESP_ERR_NOT_SUPPORTED;
+        buffer[offset] = color_value & 0xFF;
+        buffer[offset + 1] = (color_value >> 8) & 0xFF;
+        buffer[offset + 2] = (color_value >> 16) & 0xFF;
+        break;
+    }
+    default:
+        return ESP_ERR_NOT_SUPPORTED;
     }
 
     return ESP_OK;
 }
 
 static esp_err_t esp_painter_draw_char(esp_painter_handle_t handle, uint8_t *buffer, uint32_t buffer_size,
-                               uint16_t x, uint16_t y, const esp_painter_basic_font_t *font,
-                               uint16_t color_value, char c)
+                                       uint16_t x, uint16_t y, const esp_painter_basic_font_t *font,
+                                       uint16_t color_value, char c)
 {
     esp_painter_t *painter = (esp_painter_t *)handle;
     if (!painter || !buffer) {
@@ -343,10 +343,10 @@ static esp_err_t esp_painter_draw_char(esp_painter_handle_t handle, uint8_t *buf
 }
 
 static esp_err_t esp_painter_draw_text(esp_painter_t *painter, uint8_t *buffer,
-                                uint32_t buffer_size, uint16_t x, uint16_t y,
-                                uint32_t text_width, uint32_t text_height,
-                                const esp_painter_basic_font_t *font,
-                                uint16_t color_value, const char *text)
+                                       uint32_t buffer_size, uint16_t x, uint16_t y,
+                                       uint32_t text_width, uint32_t text_height,
+                                       const esp_painter_basic_font_t *font,
+                                       uint16_t color_value, const char *text)
 {
     uint16_t cursor_x = x;
     uint16_t cursor_y = y;
@@ -358,29 +358,29 @@ static esp_err_t esp_painter_draw_text(esp_painter_t *painter, uint8_t *buffer,
         }
 
         switch (*text) {
-            case '\n':
+        case '\n':
+            cursor_x = x;
+            cursor_y += font->height;
+            break;
+        case '\r':
+            cursor_x = x;
+            break;
+        default:
+            if (cursor_x + font->width <= text_width) {
+                ret = esp_painter_draw_char(painter, buffer, buffer_size,
+                                            cursor_x, cursor_y, font, color_value, *text);
+                if (ret != ESP_OK) {
+                    ESP_LOGE(TAG, "Failed to draw char at (%d,%d)", cursor_x, cursor_y);
+                    return ret;
+                }
+            }
+            cursor_x += font->width;
+
+            if (cursor_x >= text_width) {
                 cursor_x = x;
                 cursor_y += font->height;
-                break;
-            case '\r':
-                cursor_x = x;
-                break;
-            default:
-                if (cursor_x + font->width <= text_width) {
-                    ret = esp_painter_draw_char(painter, buffer, buffer_size,
-                                              cursor_x, cursor_y, font, color_value, *text);
-                    if (ret != ESP_OK) {
-                        ESP_LOGE(TAG, "Failed to draw char at (%d,%d)", cursor_x, cursor_y);
-                        return ret;
-                    }
-                }
-                cursor_x += font->width;
-
-                if (cursor_x >= text_width) {
-                    cursor_x = x;
-                    cursor_y += font->height;
-                }
-                break;
+            }
+            break;
         }
         text++;
     }
@@ -388,8 +388,8 @@ static esp_err_t esp_painter_draw_text(esp_painter_t *painter, uint8_t *buffer,
 }
 
 esp_err_t esp_painter_draw_string(esp_painter_handle_t handle, uint8_t *buffer, uint32_t buffer_size,
-                                 uint16_t x, uint16_t y, const esp_painter_basic_font_t *font,
-                                 esp_painter_color_t color, const char* text)
+                                  uint16_t x, uint16_t y, const esp_painter_basic_font_t *font,
+                                  esp_painter_color_t color, const char* text)
 {
     esp_err_t ret = ESP_OK;
     esp_painter_t *painter = (esp_painter_t *)handle;
@@ -414,7 +414,7 @@ esp_err_t esp_painter_draw_string(esp_painter_handle_t handle, uint8_t *buffer, 
 
 #if CONFIG_SOC_PPA_SUPPORTED
     bool using_ppa = (painter->color_format == ESP_PAINTER_COLOR_FORMAT_YUV420 ||
-                     painter->color_format == ESP_PAINTER_COLOR_FORMAT_YUV422);
+                      painter->color_format == ESP_PAINTER_COLOR_FORMAT_YUV422);
     if (using_ppa) {
         uint16_t text_width = strlen(text) * font->width;
         uint16_t text_height = font->height;
@@ -429,19 +429,19 @@ esp_err_t esp_painter_draw_string(esp_painter_handle_t handle, uint8_t *buffer, 
         }
 
         uint8_t *ppa_output_buffer = heap_caps_aligned_alloc(
-            data_cache_line_size,
-            aligned_size,
-            MALLOC_CAP_SPIRAM
-        );
+                                         data_cache_line_size,
+                                         aligned_size,
+                                         MALLOC_CAP_SPIRAM
+                                     );
         if (!ppa_output_buffer) {
             ESP_LOGE(TAG, "Failed to allocate PPA output buffer");
             return ESP_ERR_NO_MEM;
         }
 
         int ret = esp_painter_convert_yuv420_to_rgb565(painter, buffer, ppa_output_buffer,
-                                                    aligned_size,
-                                                    text_width, text_height,
-                                                    x, y);
+                                                       aligned_size,
+                                                       text_width, text_height,
+                                                       x, y);
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "First PPA conversion failed");
             goto cleanup;
@@ -454,10 +454,10 @@ esp_err_t esp_painter_draw_string(esp_painter_handle_t handle, uint8_t *buffer, 
         }
 
         ret = esp_painter_convert_rgb565_to_yuv420(painter, ppa_output_buffer, buffer,
-                                                    buffer_size,
-                                                    text_width, text_height,
-                                                    painter->canvas.width, painter->canvas.height,
-                                                    x, y);
+                                                   buffer_size,
+                                                   text_width, text_height,
+                                                   painter->canvas.width, painter->canvas.height,
+                                                   x, y);
         if (ret != ESP_OK) {
             ESP_LOGE(TAG, "Second PPA conversion failed");
             goto cleanup;
@@ -542,8 +542,8 @@ esp_err_t esp_painter_draw_string_rgb565(esp_painter_handle_t handle, uint8_t *b
 }
 
 esp_err_t esp_painter_draw_string_format(esp_painter_handle_t handle, uint8_t *buffer, uint32_t buffer_size,
-                                       uint16_t x, uint16_t y, const esp_painter_basic_font_t *font,
-                                       esp_painter_color_t color, const char* fmt, ...)
+                                         uint16_t x, uint16_t y, const esp_painter_basic_font_t *font,
+                                         esp_painter_color_t color, const char* fmt, ...)
 {
     char buf[CONFIG_ESP_PAINTER_FORMAT_SIZE_MAX];
     va_list args;
@@ -574,7 +574,7 @@ esp_err_t esp_painter_init(esp_painter_config_t *config, esp_painter_handle_t *h
     painter->swap_rgb565 = config->swap_rgb565;
 
     if (config->color_format == ESP_PAINTER_COLOR_FORMAT_YUV420 ||
-        config->color_format == ESP_PAINTER_COLOR_FORMAT_YUV422) {
+            config->color_format == ESP_PAINTER_COLOR_FORMAT_YUV422) {
 #if CONFIG_SOC_PPA_SUPPORTED
         ppa_client_config_t ppa_srm_config = {
             .oper_type = PPA_OPERATION_SRM,
@@ -601,9 +601,8 @@ esp_err_t esp_painter_deinit(esp_painter_handle_t handle)
         return ESP_ERR_INVALID_ARG;
     }
 
-
 #if CONFIG_SOC_PPA_SUPPORTED
-    if(painter->ppa_client) {
+    if (painter->ppa_client) {
         ppa_unregister_client(painter->ppa_client);
         painter->ppa_client = NULL;
     }

@@ -138,8 +138,8 @@ esp_err_t lua_image_ppa_transform(const lua_image_source_t *src, lua_image_forma
     }
     memset(out, 0, sizeof(*out));
     if (src == NULL || src->data == NULL || src->width <= 0 || src->height <= 0 || dst_width <= 0 || dst_height <= 0 ||
-        !lua_image_ppa_input_config(src->format, &in_mode, &rgb_swap, &byte_swap, &in_bpp) ||
-        !lua_image_ppa_output_config(dst_format, &out_mode, &out_bpp)) {
+            !lua_image_ppa_input_config(src->format, &in_mode, &rgb_swap, &byte_swap, &in_bpp) ||
+            !lua_image_ppa_output_config(dst_format, &out_mode, &out_bpp)) {
         return ESP_ERR_NOT_SUPPORTED;
     }
     /* RGB-to-gray coefficients are global PPA state, so only gray pass-through is safe here. */
@@ -147,7 +147,7 @@ esp_err_t lua_image_ppa_transform(const lua_image_source_t *src, lua_image_forma
         return ESP_ERR_NOT_SUPPORTED;
     }
     if (((src->format == LUA_IMAGE_FORMAT_UYVY || src->format == LUA_IMAGE_FORMAT_YUYV) && (src->width & 1) != 0) ||
-        !lua_image_ppa_scale(src->width, dst_width, &scale_x) || !lua_image_ppa_scale(src->height, dst_height, &scale_y)) {
+            !lua_image_ppa_scale(src->width, dst_width, &scale_x) || !lua_image_ppa_scale(src->height, dst_height, &scale_y)) {
         return ESP_ERR_NOT_SUPPORTED;
     }
     if ((size_t)src->width > SIZE_MAX / (size_t)src->height / in_bpp || (size_t)dst_width > SIZE_MAX / (size_t)dst_height / out_bpp) {

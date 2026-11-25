@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """End-to-end App development over real MCP HTTP, with optional USB screenshots."""
 from __future__ import annotations
 import argparse

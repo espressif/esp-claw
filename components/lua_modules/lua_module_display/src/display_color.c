@@ -17,8 +17,12 @@ static inline uint8_t display_color_div255(uint32_t x)
 
 uint16_t display_color_blend_rgb565(uint16_t dst, display_color_t src)
 {
-    if (src.a == 0) return dst;
-    if (src.a == 255) return display_color_to_rgb565(src);
+    if (src.a == 0) {
+        return dst;
+    }
+    if (src.a == 255) {
+        return display_color_to_rgb565(src);
+    }
     uint32_t a = src.a, inv = 255U - a;
     uint32_t red = display_color_div255((src.r >> 3) * a + (dst >> 11) * inv + 127U);
     uint32_t green = display_color_div255((src.g >> 2) * a + ((dst >> 5) & 63U) * inv + 127U);
@@ -33,8 +37,12 @@ uint32_t display_color_to_rgb888(display_color_t color)
 
 uint32_t display_color_blend_rgb888(uint32_t dst, display_color_t src)
 {
-    if (src.a == 0) return dst;
-    if (src.a == 255) return display_color_to_rgb888(src);
+    if (src.a == 0) {
+        return dst;
+    }
+    if (src.a == 255) {
+        return display_color_to_rgb888(src);
+    }
     uint32_t a = src.a, inv_a = 255U - a;
     uint32_t dst_b = (dst >> 16) & 0xFFU, dst_g = (dst >> 8) & 0xFFU, dst_r = dst & 0xFFU;
     /* +127 for round-to-nearest. */
@@ -44,5 +52,12 @@ uint32_t display_color_blend_rgb888(uint32_t dst, display_color_t src)
     return (b << 16) | (g << 8) | r;
 }
 
-bool display_color_is_transparent(display_color_t color) { return color.a == 0; }
-bool display_color_is_opaque(display_color_t color) { return color.a == 255; }
+bool display_color_is_transparent(display_color_t color)
+{
+    return color.a == 0;
+}
+
+bool display_color_is_opaque(display_color_t color)
+{
+    return color.a == 255;
+}

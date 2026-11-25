@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // A single WeChat upload owns one open file, generated keys and a fixed-size cipher/HTTP pipeline.
 #pragma once
 #include "claw_im_gateway.h"

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Measure heap, task stacks and CPU counters through board-owned Iris diagnostics."""
 from __future__ import annotations
 import argparse

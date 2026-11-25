@@ -25,24 +25,29 @@ static _Thread_local claw_lifecycle_handle_t current_worker;
 uint32_t claw_lifecycle_remaining_ms(int64_t deadline)
 {
     int64_t remaining = deadline - esp_timer_get_time();
-    if (remaining <= 0)
+    if (remaining <= 0) {
         return 0;
+    }
     uint64_t ms = (remaining + 999) / 1000;
     return ms > UINT32_MAX ? UINT32_MAX : (uint32_t)ms;
 }
+
 static void poll_pause(uint32_t remaining)
 {
     uint32_t wait = remaining < SHUTDOWN_POLL_MS ? remaining : SHUTDOWN_POLL_MS;
     TickType_t ticks = pdMS_TO_TICKS(wait);
     vTaskDelay(ticks ? ticks : 1);
 }
+
 esp_err_t claw_lifecycle_create(const claw_lifecycle_config_t *config, claw_lifecycle_handle_t *out)
 {
-    if (!config || !config->drain || !out)
+    if (!config || !config->drain || !out) {
         return ESP_ERR_INVALID_ARG;
+    }
     *out = calloc(1, sizeof(**out));
-    if (!*out)
+    if (!*out) {
         return ESP_ERR_NO_MEM;
+    }
     (*out)->config = *config;
     (*out)->lock = xSemaphoreCreateMutex();
     if (!(*out)->lock) {
@@ -53,37 +58,47 @@ esp_err_t claw_lifecycle_create(const claw_lifecycle_config_t *config, claw_life
     atomic_init(&(*out)->worker_running, false);
     return ESP_OK;
 }
+
 esp_err_t claw_lifecycle_open(claw_lifecycle_handle_t h)
 {
-    if (!h)
+    if (!h) {
         return ESP_ERR_INVALID_ARG;
+    }
     xSemaphoreTake(h->lock, portMAX_DELAY);
     esp_err_t err = h->terminal || h->open ? ESP_ERR_INVALID_STATE : ESP_OK;
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         h->open = true;
+    }
     xSemaphoreGive(h->lock);
     return err;
 }
+
 bool claw_lifecycle_acquire(claw_lifecycle_handle_t h)
 {
-    if (!h)
+    if (!h) {
         return false;
+    }
     xSemaphoreTake(h->lock, portMAX_DELAY);
     bool allowed = h->open && h->leases < SIZE_MAX;
-    if (allowed)
+    if (allowed) {
         ++h->leases;
+    }
     xSemaphoreGive(h->lock);
     return allowed;
 }
+
 void claw_lifecycle_release(claw_lifecycle_handle_t h)
 {
-    if (!h)
+    if (!h) {
         return;
+    }
     xSemaphoreTake(h->lock, portMAX_DELAY);
-    if (h->leases)
+    if (h->leases) {
         --h->leases;
+    }
     xSemaphoreGive(h->lock);
 }
+
 static void cleanup_worker(void *ctx)
 {
     claw_lifecycle_handle_t h = ctx;
@@ -98,8 +113,9 @@ static void cleanup_worker(void *ctx)
             break;
         }
         uint32_t remaining = claw_lifecycle_remaining_ms(h->deadline);
-        if (!remaining)
+        if (!remaining) {
             break;
+        }
         poll_pause(remaining);
     }
     xSemaphoreTake(h->lock, portMAX_DELAY);
@@ -111,12 +127,15 @@ static void cleanup_worker(void *ctx)
     atomic_store(&h->worker_running, false);
     claw_task_delete(NULL);
 }
+
 esp_err_t claw_lifecycle_stop(claw_lifecycle_handle_t h, uint32_t timeout_ms)
 {
-    if (!h)
+    if (!h) {
         return ESP_OK;
-    if (current_worker == h)
+    }
+    if (current_worker == h) {
         return ESP_ERR_INVALID_STATE;
+    }
     int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
     xSemaphoreTake(h->lock, portMAX_DELAY);
     h->open = false;
@@ -132,7 +151,8 @@ esp_err_t claw_lifecycle_stop(claw_lifecycle_handle_t h, uint32_t timeout_ms)
                                                 .stack_size = SHUTDOWN_STACK_BYTES,
                                                 .priority = 5,
                                                 .core_id = tskNO_AFFINITY,
-                                                .stack_policy = CLAW_TASK_STACK_INTERNAL_ONLY};
+                                                .stack_policy = CLAW_TASK_STACK_INTERNAL_ONLY
+                                               };
         if (claw_task_create(&task, cleanup_worker, h, NULL) != pdPASS) {
             atomic_store(&h->worker_running, false);
             xSemaphoreGive(h->lock);
@@ -142,8 +162,9 @@ esp_err_t claw_lifecycle_stop(claw_lifecycle_handle_t h, uint32_t timeout_ms)
     xSemaphoreGive(h->lock);
     while (atomic_load(&h->worker_running)) {
         uint32_t remaining = claw_lifecycle_remaining_ms(deadline);
-        if (!remaining)
+        if (!remaining) {
             return ESP_ERR_TIMEOUT;
+        }
         poll_pause(remaining);
     }
     xSemaphoreTake(h->lock, portMAX_DELAY);
@@ -151,15 +172,18 @@ esp_err_t claw_lifecycle_stop(claw_lifecycle_handle_t h, uint32_t timeout_ms)
     xSemaphoreGive(h->lock);
     return result;
 }
+
 esp_err_t claw_lifecycle_delete(claw_lifecycle_handle_t h)
 {
-    if (!h)
+    if (!h) {
         return ESP_OK;
+    }
     xSemaphoreTake(h->lock, portMAX_DELAY);
     bool busy = h->open || h->leases || atomic_load(&h->worker_running) || (h->terminal && !h->complete);
     xSemaphoreGive(h->lock);
-    if (busy)
+    if (busy) {
         return ESP_ERR_INVALID_STATE;
+    }
     vSemaphoreDelete(h->lock);
     free(h);
     return ESP_OK;

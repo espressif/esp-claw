@@ -60,9 +60,9 @@ typedef struct http_reuse_lease {
 } http_reuse_lease_t;
 
 static STAILQ_HEAD(http_reuse_head, http_reuse_node)
-    s_pool = STAILQ_HEAD_INITIALIZER(s_pool);
+s_pool = STAILQ_HEAD_INITIALIZER(s_pool);
 static STAILQ_HEAD(http_reuse_lease_head, http_reuse_lease)
-    s_leases = STAILQ_HEAD_INITIALIZER(s_leases);
+s_leases = STAILQ_HEAD_INITIALIZER(s_leases);
 
 static SemaphoreHandle_t s_pool_mutex          = NULL;
 static TimerHandle_t     s_pool_reaper_timer   = NULL;
@@ -245,7 +245,7 @@ static esp_err_t endpoint_from_config(const esp_http_client_config_t *config, ht
     }
     ep->transport = config->transport_type;
     ep->port      = config->port > 0 ? config->port
-                                     : (config->transport_type == HTTP_TRANSPORT_OVER_SSL ? 443 : 80);
+                    : (config->transport_type == HTTP_TRANSPORT_OVER_SSL ? 443 : 80);
 
     return ESP_OK;
 }

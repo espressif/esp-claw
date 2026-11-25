@@ -24,7 +24,9 @@ static const char s_gpio_key;
 
 static esp_err_t lua_gpio_close(lua_gpio_t *gpio)
 {
-    if (!gpio->lease.id) return ESP_OK;
+    if (!gpio->lease.id) {
+        return ESP_OK;
+    }
     esp_err_t err = gpio_reset_pin(gpio->pin);
     return err == ESP_OK ? claw_lua_hw_release(&gpio->lease) : err;
 }
@@ -33,7 +35,9 @@ static int lua_gpio_gc(lua_State *L)
 {
     lua_gpio_t *gpio = lua_touserdata(L, 1);
     esp_err_t err = lua_gpio_close(gpio);
-    if (err != ESP_OK) ESP_LOGE("lua_gpio", "Cleanup failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGE("lua_gpio", "Cleanup failed: %s", esp_err_to_name(err));
+    }
     return 0;
 }
 
@@ -52,7 +56,9 @@ static lua_gpio_t *lua_gpio_claim(lua_State *L, int pin)
     if (!gpio) {
         lua_pop(L, 1);
         gpio = lua_newuserdata(L, sizeof(*gpio));
-        *gpio = (lua_gpio_t) { .pin = pin };
+        *gpio = (lua_gpio_t) {
+            .pin = pin
+        };
         if (luaL_newmetatable(L, "gpio.pin")) {
             lua_pushcfunction(L, lua_gpio_gc);
             lua_setfield(L, -2, "__gc");
@@ -63,7 +69,9 @@ static lua_gpio_t *lua_gpio_claim(lua_State *L, int pin)
     }
     if (!gpio->lease.id) {
         esp_err_t err = claw_lua_hw_claim_gpio(L, &gpio->lease, "lua/gpio", pin);
-        if (err != ESP_OK) luaL_error(L, "gpio claim failed: %s", esp_err_to_name(err));
+        if (err != ESP_OK) {
+            luaL_error(L, "gpio claim failed: %s", esp_err_to_name(err));
+        }
     }
     lua_pop(L, 2);
     return gpio;
@@ -77,7 +85,9 @@ static int lua_driver_gpio_close(lua_State *L)
         lua_rawgeti(L, -1, pin);
         lua_gpio_t *gpio = lua_touserdata(L, -1);
         esp_err_t err = gpio ? lua_gpio_close(gpio) : ESP_OK;
-        if (err != ESP_OK) return luaL_error(L, "gpio close failed: %s", esp_err_to_name(err));
+        if (err != ESP_OK) {
+            return luaL_error(L, "gpio close failed: %s", esp_err_to_name(err));
+        }
         lua_pop(L, 1);
     }
     lua_pop(L, 1);

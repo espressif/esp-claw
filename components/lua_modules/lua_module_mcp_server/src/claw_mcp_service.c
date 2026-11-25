@@ -83,7 +83,7 @@ esp_err_t claw_mcp_service_apply_settings(claw_mcp_service_handle_t handle, cons
 {
     ESP_RETURN_ON_FALSE(handle && settings, ESP_ERR_INVALID_ARG, TAG, "invalid arguments");
     return strcmp(settings->mcp_server_enabled, "true") == 0 ? mcp_service_enable(handle)
-                                                             : mcp_service_disable(handle, MCP_SERVICE_DRAIN_MS);
+           : mcp_service_disable(handle, MCP_SERVICE_DRAIN_MS);
 }
 
 claw_service_ref_handle_t claw_mcp_service_get_ref(claw_mcp_service_handle_t handle)

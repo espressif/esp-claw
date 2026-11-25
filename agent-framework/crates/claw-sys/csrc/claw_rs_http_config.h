@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 /* Stable input ABI shared with claw-sys/src/http.rs and existing Rust archives.
  * This is not an ESP-IDF SDK structure. Translate fields by name in C. */
 #pragma once

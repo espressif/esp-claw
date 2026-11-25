@@ -60,8 +60,12 @@ static int lua_bm_get_camera_paths(lua_State *L)
     /* Query only: the board owns the camera and its lifetime. */
     dev_camera_handle_t *camera = NULL;
     esp_err_t err = esp_board_manager_get_device_handle(ESP_BOARD_DEVICE_NAME_CAMERA, (void **)&camera);
-    if (err != ESP_OK) return push_err(L, err, "get_camera_paths");
-    if (camera == NULL || camera->dev_path == NULL) return push_err(L, ESP_ERR_NOT_FOUND, "get_camera_paths");
+    if (err != ESP_OK) {
+        return push_err(L, err, "get_camera_paths");
+    }
+    if (camera == NULL || camera->dev_path == NULL) {
+        return push_err(L, ESP_ERR_NOT_FOUND, "get_camera_paths");
+    }
 
     lua_newtable(L);
     lua_pushstring(L, camera->dev_path);

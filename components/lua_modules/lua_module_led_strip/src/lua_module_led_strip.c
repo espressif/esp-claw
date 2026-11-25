@@ -107,7 +107,9 @@ static esp_err_t led_strip_close(lua_module_led_strip_ud_t *ud)
 {
     if (ud->strip) {
         esp_err_t err = led_strip_del(ud->strip);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         ud->strip = NULL;
     }
     return claw_lua_hw_release(&ud->lease);
@@ -116,7 +118,9 @@ static esp_err_t led_strip_close(lua_module_led_strip_ud_t *ud)
 static int lua_module_led_strip_gc(lua_State *L)
 {
     lua_module_led_strip_ud_t *ud = luaL_testudata(L, 1, LUA_MODULE_LED_STRIP_METATABLE);
-    if (ud) (void)led_strip_close(ud);
+    if (ud) {
+        (void)led_strip_close(ud);
+    }
     return 0;
 }
 
@@ -182,7 +186,9 @@ static int lua_module_led_strip_close(lua_State *L)
 {
     lua_module_led_strip_ud_t *ud = luaL_checkudata(L, 1, LUA_MODULE_LED_STRIP_METATABLE);
     esp_err_t err = led_strip_close(ud);
-    if (err != ESP_OK) return luaL_error(L, "led_strip close failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "led_strip close failed: %s", esp_err_to_name(err));
+    }
     return 0;
 }
 
@@ -215,11 +221,17 @@ static int lua_module_led_strip_new(lua_State *L)
     };
 
     lua_module_led_strip_ud_t *ud = lua_newuserdata(L, sizeof(*ud));
-    *ud = (lua_module_led_strip_ud_t){0};
+    *ud = (lua_module_led_strip_ud_t) {
+        0
+    };
     luaL_setmetatable(L, LUA_MODULE_LED_STRIP_METATABLE);
     err = claw_lua_hw_claim_gpio(L, &ud->lease, "lua/led_strip", gpio);
-    if (err == CLAW_HW_ERR_CONFLICT) return luaL_error(L, "led_strip claim failed: GPIO %d is already in use", gpio);
-    if (err != ESP_OK) return luaL_error(L, "led_strip claim failed: GPIO %d: %s (code %d)", gpio, esp_err_to_name(err), (int)err);
+    if (err == CLAW_HW_ERR_CONFLICT) {
+        return luaL_error(L, "led_strip claim failed: GPIO %d is already in use", gpio);
+    }
+    if (err != ESP_OK) {
+        return luaL_error(L, "led_strip claim failed: GPIO %d: %s (code %d)", gpio, esp_err_to_name(err), (int)err);
+    }
     err = led_strip_new_rmt_device(&strip_config, &rmt_config, &ud->strip);
     if (err != ESP_OK) {
         (void)led_strip_close(ud);

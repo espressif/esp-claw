@@ -26,17 +26,27 @@ static esp_err_t qmc6309_create(lua_mag_backend_ctx_t *ctx, uint8_t address)
 {
     i2c_device_config_t config = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = address, .scl_speed_hz = ctx->frequency};
     esp_err_t err = i2c_master_bus_add_device(ctx->master_bus, &config, &ctx->i2c_dev_handle);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     ctx->sensor = ctx->i2c_dev_handle;
     uint8_t id;
     err = qmc_read(ctx, QMC6309_REG_CHIP_ID, &id, 1);
-    if (err != ESP_OK) return err;
-    if (id != QMC6309_CHIP_ID) return ESP_ERR_NOT_FOUND;
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (id != QMC6309_CHIP_ID) {
+        return ESP_ERR_NOT_FOUND;
+    }
     err = qmc_write(ctx, QMC6309_REG_CTRL2, QMC6309_CTRL2_SOFT_RESET);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     vTaskDelay(pdMS_TO_TICKS(10) + 1);
     err = qmc_write(ctx, QMC6309_REG_CTRL2, 0);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     vTaskDelay(pdMS_TO_TICKS(10) + 1);
     return qmc_write(ctx, QMC6309_REG_CTRL1, QMC6309_CTRL1_CONT_MODE);
 }
@@ -46,14 +56,22 @@ static esp_err_t qmc6309_read_sample(lua_mag_backend_ctx_t *ctx, lua_mag_sample_
     const int64_t deadline = esp_timer_get_time() + QMC6309_TIMEOUT_MS * 1000;
     while (true) {
         esp_err_t err = qmc_read(ctx, QMC6309_REG_STATUS, &out->status, 1);
-        if (err != ESP_OK) return err;
-        if (out->status & QMC6309_STATUS_DATA_READY) break;
-        if (esp_timer_get_time() >= deadline) return ESP_ERR_TIMEOUT;
+        if (err != ESP_OK) {
+            return err;
+        }
+        if (out->status & QMC6309_STATUS_DATA_READY) {
+            break;
+        }
+        if (esp_timer_get_time() >= deadline) {
+            return ESP_ERR_TIMEOUT;
+        }
         vTaskDelay(1);
     }
     uint8_t data[6];
     esp_err_t err = qmc_read(ctx, QMC6309_REG_DATA_X_LSB, data, sizeof(data));
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     out->x = (int16_t)(data[0] | (data[1] << 8));
     out->y = (int16_t)(data[2] | (data[3] << 8));
     out->z = (int16_t)(data[4] | (data[5] << 8));

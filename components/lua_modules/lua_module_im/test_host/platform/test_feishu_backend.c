@@ -28,40 +28,52 @@ static void *worker(void *arg)
     w.fn(w.arg);
     return NULL;
 }
+
 BaseType_t claw_task_create(const claw_task_config_t *config, TaskFunction_t fn, void *arg, TaskHandle_t *out)
 {
     assert(!out && config->stack_size >= 6144);
-    if (atomic_fetch_add(&create_count, 1) + 1 == atomic_load(&fail_create))
+    if (atomic_fetch_add(&create_count, 1) + 1 == atomic_load(&fail_create)) {
         return 0;
+    }
     worker_t *w = malloc(sizeof(*w));
     assert(w);
-    *w = (worker_t){fn, arg};
+    *w = (worker_t) {
+        fn, arg
+    };
     assert(worker_count < 128 && !pthread_create(&workers[worker_count++], NULL, worker, w));
     return pdPASS;
 }
+
 void claw_task_delete(TaskHandle_t task)
 {
     assert(!task);
     pthread_exit(NULL);
 }
+
 static void join_workers(void)
 {
-    for (unsigned i = 0; i < worker_count; i++)
+    for (unsigned i = 0; i < worker_count; i++) {
         assert(!pthread_join(workers[i], NULL));
+    }
     worker_count = 0;
 }
+
 static void wait_count(atomic_int *value, int target)
 {
-    for (int i = 0; i < 6000 && atomic_load(value) < target; i++)
+    for (int i = 0; i < 6000 && atomic_load(value) < target; i++) {
         usleep(1000);
+    }
     assert(atomic_load(value) >= target);
 }
+
 static void wait_flag(atomic_bool *value)
 {
-    for (int i = 0; i < 6000 && !atomic_load(value); i++)
+    for (int i = 0; i < 6000 && !atomic_load(value); i++) {
         usleep(1000);
+    }
     assert(atomic_load(value));
 }
+
 // Independent minimal protobuf fixture writer; production decoding/encoding uses the native codec.
 typedef struct {
     unsigned char *data;
@@ -74,22 +86,26 @@ static void put(fixture_t *f, const void *data, size_t length)
     memcpy(f->data + f->length, data, length);
     f->length += length;
 }
+
 static void varint(fixture_t *f, uint64_t value)
 {
     do {
         unsigned char b = value & 127;
         value >>= 7;
-        if (value)
+        if (value) {
             b |= 128;
+        }
         put(f, &b, 1);
     } while (value);
 }
+
 static void field(fixture_t *f, unsigned number, const void *data, size_t length)
 {
     varint(f, (number << 3) | 2);
     varint(f, length);
     put(f, data, length);
 }
+
 static void header(fixture_t *f, const char *key, const char *value)
 {
     fixture_t entry = {0};
@@ -98,6 +114,7 @@ static void header(fixture_t *f, const char *key, const char *value)
     field(f, 5, entry.data, entry.length);
     free(entry.data);
 }
+
 static fixture_t make_frame(const char *type, const char *id, int total, int sequence, const char *payload,
                             size_t length)
 {
@@ -120,10 +137,12 @@ static fixture_t make_frame(const char *type, const char *id, int total, int seq
         snprintf(number, sizeof(number), "%d", sequence);
         header(&f, "seq", number);
     }
-    if (payload)
+    if (payload) {
         field(&f, 8, payload, length);
+    }
     return f;
 }
+
 struct host_ws_t {
     esp_websocket_client_config_t config;
     pthread_t owner, thread;
@@ -141,7 +160,8 @@ static void deliver(esp_websocket_client_handle_t c, const fixture_t *f, bool fr
                                         .data_len = (int)f->length,
                                         .payload_len = (int)f->length,
                                         .fin = true,
-                                        .op_code = 2};
+                                        .op_code = 2
+                                       };
         c->callback(c->ctx, "ws", WEBSOCKET_EVENT_DATA, &e);
         return;
     }
@@ -152,7 +172,8 @@ static void deliver(esp_websocket_client_handle_t c, const fixture_t *f, bool fr
                                     .data_len = 3,
                                     .payload_len = (int)first,
                                     .fin = false,
-                                    .op_code = 2};
+                                    .op_code = 2
+                                   };
     c->callback(c->ctx, "ws", WEBSOCKET_EVENT_DATA, &e);
     e.data_ptr = (const char *)f->data + 3;
     e.data_len = first - 3;
@@ -166,10 +187,11 @@ static void deliver(esp_websocket_client_handle_t c, const fixture_t *f, bool fr
     e.op_code = 0;
     c->callback(c->ctx, "ws", WEBSOCKET_EVENT_DATA, &e);
 }
+
 static char *event_json(const char *id, bool post)
 {
     cJSON *root = cJSON_CreateObject(), *head = cJSON_AddObjectToObject(root, "header"),
-          *event = cJSON_AddObjectToObject(root, "event");
+           *event = cJSON_AddObjectToObject(root, "event");
     cJSON_AddStringToObject(head, "event_type", "im.message.receive_v1");
     cJSON *message = cJSON_AddObjectToObject(event, "message"), *sender = cJSON_AddObjectToObject(event, "sender");
     cJSON_AddStringToObject(cJSON_AddObjectToObject(sender, "sender_id"), "open_id", "ou_sender");
@@ -180,13 +202,14 @@ static char *event_json(const char *id, bool post)
     cJSON_AddStringToObject(
         message, "content",
         post ? "{\"zh_cn\":{\"title\":\"Title\",\"content\":[[{\"tag\":\"text\",\"text\":\"body\",\"style\":[\"bold\"]}"
-               ",{\"tag\":\"img\",\"image_key\":\"image-one\"},{\"tag\":\"img\",\"image_key\":\"image-two\"}]]}}"
-             : "{\"text\":\"@_user_1 hello\"}");
+        ",{\"tag\":\"img\",\"image_key\":\"image-one\"},{\"tag\":\"img\",\"image_key\":\"image-two\"}]]}}"
+        : "{\"text\":\"@_user_1 hello\"}");
     char *out = cJSON_PrintUnformatted(root);
     assert(out);
     cJSON_Delete(root);
     return out;
 }
+
 static void feed_event(esp_websocket_client_handle_t c, const char *id, bool post, bool split)
 {
     char *json = event_json(id, post);
@@ -207,6 +230,7 @@ static void feed_event(esp_websocket_client_handle_t c, const char *id, bool pos
     }
     free(json);
 }
+
 static void *sdk_thread(void *ctx)
 {
     esp_websocket_client_handle_t c = ctx;
@@ -222,8 +246,9 @@ static void *sdk_thread(void *ctx)
             feed_event(c, "text-1", false, false);
             feed_event(c, "text-1", false, false);
         }
-        if (command == 2)
+        if (command == 2) {
             feed_event(c, "post-1", true, true);
+        }
         if (command == 3) {
             esp_websocket_event_data_t e = {.client = c,
                                             .data_ptr = "broken",
@@ -231,7 +256,8 @@ static void *sdk_thread(void *ctx)
                                             .payload_len = 4,
                                             .payload_offset = 1,
                                             .op_code = 2,
-                                            .fin = true};
+                                            .fin = true
+                                           };
             c->callback(c->ctx, "ws", WEBSOCKET_EVENT_DATA, &e);
         }
         if (command == 4) {
@@ -252,6 +278,7 @@ static void *sdk_thread(void *ctx)
     c->callback(c->ctx, "ws", WEBSOCKET_EVENT_DISCONNECTED, NULL);
     return NULL;
 }
+
 esp_websocket_client_handle_t esp_websocket_client_init(const esp_websocket_client_config_t *config)
 {
     assert(config->disable_auto_reconnect && config->crt_bundle_attach && config->network_timeout_ms <= 2000);
@@ -266,6 +293,7 @@ esp_websocket_client_handle_t esp_websocket_client_init(const esp_websocket_clie
     atomic_fetch_add(&active_ws, 1);
     return c;
 }
+
 esp_err_t esp_websocket_register_events(esp_websocket_client_handle_t c, int event,
                                         void (*callback)(void *, esp_event_base_t, int32_t, void *), void *ctx)
 {
@@ -274,22 +302,27 @@ esp_err_t esp_websocket_register_events(esp_websocket_client_handle_t c, int eve
     c->ctx = ctx;
     return ESP_OK;
 }
+
 esp_err_t esp_websocket_client_start(esp_websocket_client_handle_t c)
 {
     assert(pthread_equal(c->owner, pthread_self()));
-    if (atomic_load(&fail_ws_start))
+    if (atomic_load(&fail_ws_start)) {
         return ESP_FAIL;
+    }
     assert(!pthread_create(&c->thread, NULL, sdk_thread, c));
     c->started = true;
     return ESP_OK;
 }
+
 int esp_websocket_client_send_bin(esp_websocket_client_handle_t c, const char *bytes, int length, TickType_t wait)
 {
     (void)wait;
     assert(pthread_equal(c->owner, pthread_self()));
     claw_im_feishu_frame_handle_t frame = NULL;
-    assert(claw_im_feishu_frame_create(&(claw_im_feishu_frame_config_t){(const uint8_t *)bytes, (size_t)length},
-                                       &frame) == ESP_OK);
+    assert(claw_im_feishu_frame_create(&(claw_im_feishu_frame_config_t) {
+        (const uint8_t *)bytes, (size_t)length
+    },
+    &frame) == ESP_OK);
     claw_im_feishu_frame_info_t info;
     assert(claw_im_feishu_frame_get_info(frame, &info) == ESP_OK);
     char type[24];
@@ -303,9 +336,9 @@ int esp_websocket_client_send_bin(esp_websocket_client_handle_t c, const char *b
         assert(ack);
         cJSON *code = cJSON_GetObjectItem(ack, "code");
         assert(cJSON_IsNumber(code));
-        if (code->valueint == 200)
+        if (code->valueint == 200) {
             atomic_fetch_add(&ack_good, 1);
-        else {
+        } else {
             assert(code->valueint == 500);
             atomic_fetch_add(&ack_bad, 1);
         }
@@ -314,34 +347,40 @@ int esp_websocket_client_send_bin(esp_websocket_client_handle_t c, const char *b
     claw_im_feishu_frame_delete(frame);
     return length;
 }
+
 esp_err_t esp_websocket_client_destroy(esp_websocket_client_handle_t c)
 {
     assert(pthread_equal(c->owner, pthread_self()));
     atomic_store(&destroy_entered, true);
-    while (atomic_load(&block_destroy))
+    while (atomic_load(&block_destroy)) {
         usleep(1000);
+    }
     atomic_store(&c->stop, true);
-    if (c->started)
+    if (c->started) {
         assert(!pthread_join(c->thread, NULL));
+    }
     free(c);
     atomic_fetch_sub(&active_ws, 1);
     atomic_fetch_add(&ws_destroyed, 1);
     return ESP_OK;
 }
+
 static esp_err_t inbound(const claw_im_gateway_inbound_event_t *event, void *ctx)
 {
     (void)ctx;
     assert(!strcmp(event->channel, "feishu") && !strcmp(event->chat_id, "ou_sender"));
     assert(claw_im_feishu_stop(current, 0) == ESP_ERR_INVALID_STATE); // Must not wait on this borrowed callback.
     if (!strcmp(event->event_type, "message")) {
-        if (!strcmp(event->message_id, "post-1"))
+        if (!strcmp(event->message_id, "post-1")) {
             assert(strstr(event->text, "**Title**") && strstr(event->text, "**body**"));
-        else
+        } else {
             assert(!strcmp(event->text, "hello"));
+        }
         atomic_fetch_add(&text_events, 1);
         atomic_store(&inbound_entered, true);
-        while (atomic_load(&block_inbound))
+        while (atomic_load(&block_inbound)) {
             usleep(1000);
+        }
     } else {
         cJSON *payload = cJSON_Parse(event->payload_json);
         assert(payload);
@@ -361,6 +400,7 @@ static esp_err_t inbound(const claw_im_gateway_inbound_event_t *event, void *ctx
     }
     return ESP_OK;
 }
+
 static void test_post(void)
 {
     cJSON *root = cJSON_Parse("{\"content\":[[{\"tag\":\"text\",\"text\":\"styled\",\"style\":[\"bold\",\"italic\","
@@ -378,9 +418,9 @@ static void test_post(void)
         allocation_failed = false;
         esp_err_t err = feishu_post_parse(root, post);
         allocation_budget = -1;
-        if (allocation_failed)
+        if (allocation_failed) {
             assert(err == ESP_ERR_NO_MEM && !post->text && !post->attachment_count);
-        else {
+        } else {
             assert(err == ESP_OK);
             free(post->text);
             passed = true;
@@ -403,6 +443,7 @@ static void test_post(void)
     cJSON_Delete(root);
     free(post);
 }
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -418,7 +459,8 @@ int main(int argc, char **argv)
                                       .app_secret = "secret",
                                       .storage_root_dir = data_root,
                                       .enable_inbound_attachments = true,
-                                      .max_inbound_file_bytes = 2 * 1024 * 1024};
+                                      .max_inbound_file_bytes = 2 * 1024 * 1024
+                                     };
     bool created = false;
     for (int budget = 0; budget < 80; budget++) {
         allocation_budget = budget;
@@ -444,7 +486,8 @@ int main(int argc, char **argv)
     wait_count(&heartbeat_count, 1);
     const claw_im_gateway_control_t control = {.stop_requested = stop, .ctx = &cancelled};
     claw_im_gateway_message_t outgoing = {
-        .channel = "feishu", .chat_id = "ou_one", .message = "hello", .control = &control};
+        .channel = "feishu", .chat_id = "ou_one", .message = "hello", .control = &control
+    };
     assert(claw_im_gateway_send_message(gateway, &outgoing) == ESP_OK);
     atomic_store(&cancelled, true);
     assert(claw_im_gateway_send_message(gateway, &outgoing) == CLAW_IM_ERR_CANCELLED);
@@ -512,15 +555,21 @@ int main(int argc, char **argv)
     assert(claw_im_feishu_create(&config, &two) == ESP_OK);
     assert(claw_im_feishu_start(one) == ESP_OK && claw_im_feishu_start(two) == ESP_OK);
     assert(claw_im_gateway_send_message(
-               first, &(claw_im_gateway_message_t){.channel = "feishu", .chat_id = "ou_one", .message = "one"}) ==
-           ESP_OK);
+    first, &(claw_im_gateway_message_t) {
+        .channel = "feishu", .chat_id = "ou_one", .message = "one"
+    }) ==
+    ESP_OK);
     assert(claw_im_gateway_send_message(
-               second, &(claw_im_gateway_message_t){.channel = "feishu", .chat_id = "oc_two", .message = "two"}) ==
-           ESP_OK);
+    second, &(claw_im_gateway_message_t) {
+        .channel = "feishu", .chat_id = "oc_two", .message = "two"
+    }) ==
+    ESP_OK);
     assert(claw_im_feishu_stop(one, 3000) == ESP_OK && claw_im_feishu_delete(one) == ESP_OK);
-    assert(claw_im_gateway_send_message(second, &(claw_im_gateway_message_t){.channel = "feishu",
-                                                                             .chat_id = "oc_two",
-                                                                             .message = "still two"}) == ESP_OK);
+    assert(claw_im_gateway_send_message(second, &(claw_im_gateway_message_t) {
+        .channel = "feishu",
+        .chat_id = "oc_two",
+        .message = "still two"
+    }) == ESP_OK);
     assert(claw_im_feishu_stop(two, 3000) == ESP_OK && claw_im_feishu_delete(two) == ESP_OK);
     join_workers();
     assert(claw_im_gateway_stop(first, 0) == ESP_OK && claw_im_gateway_delete(first) == ESP_OK);

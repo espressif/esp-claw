@@ -3,7 +3,6 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-// SPDX-License-Identifier: Apache-2.0
 #pragma once
 #include "wifi_settings.h"
 #include "time_settings.h"
@@ -13,7 +12,10 @@
 typedef struct app_config_t *app_config_handle_t;
 // ESP_ERR_NOT_SUPPORTED means "saved, not live": the owning service is not running.
 typedef esp_err_t (*app_config_apply_fn)(const void *next, const void *previous, void *ctx);
-typedef struct { void (*on_inconsistent)(const char *component, void *ctx); void *ctx; } app_config_options_t;
+typedef struct {
+    void (*on_inconsistent)(const char *component, void *ctx);
+    void *ctx;
+} app_config_options_t;
 typedef struct {
     char runtime_format[8];
     char enabled_cap_groups[320], llm_visible_cap_groups[320];

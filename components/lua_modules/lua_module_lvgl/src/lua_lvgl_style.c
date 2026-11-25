@@ -115,6 +115,7 @@ void lua_lvgl_apply_style_opts_locked(lua_State *L, int index, lv_obj_t *obj)
     lua_lvgl_apply_text_align_field(L, index, obj);
     lua_lvgl_apply_font_style_field(L, index, obj);
 }
+
 int lua_lvgl_set_style(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);

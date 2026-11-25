@@ -15,9 +15,10 @@ typedef enum { OP_ADD, OP_UPDATE, OP_REMOVE, OP_ENABLE, OP_PAUSE, OP_RESUME, OP_
 static int scheduler_error(lua_State *L, esp_err_t err)
 {
     return claw_lua_module_error(L, err == ESP_ERR_NOT_FOUND ? "not_found" :
-        err == ESP_ERR_INVALID_STATE ? "busy" : err == ESP_ERR_INVALID_ARG ? "invalid_schedule" :
-        err == ESP_ERR_INVALID_SIZE ? "too_large" : err == ESP_ERR_NO_MEM ? "no_memory" : "scheduler_failed", esp_err_to_name(err));
+                                 err == ESP_ERR_INVALID_STATE ? "busy" : err == ESP_ERR_INVALID_ARG ? "invalid_schedule" :
+                                 err == ESP_ERR_INVALID_SIZE ? "too_large" : err == ESP_ERR_NO_MEM ? "no_memory" : "scheduler_failed", esp_err_to_name(err));
 }
+
 static const char *scheduler_id(lua_State *L)
 {
     size_t length;
@@ -26,23 +27,43 @@ static const char *scheduler_id(lua_State *L)
     luaL_argcheck(L, length > 0 && length < CLAW_SCHEDULER_ID_LEN && length == strlen(id), 1, "invalid schedule id");
     return id;
 }
-static claw_scheduler_handle_t scheduler_handle(lua_State *L) { return claw_service_ref_acquire(claw_lua_module_context(L, "scheduler")); }
-static void scheduler_release(lua_State *L) { claw_service_ref_release(claw_lua_module_context(L, "scheduler")); }
+
+static claw_scheduler_handle_t scheduler_handle(lua_State *L)
+{
+    return claw_service_ref_acquire(claw_lua_module_context(L, "scheduler"));
+}
+
+static void scheduler_release(lua_State *L)
+{
+    claw_service_ref_release(claw_lua_module_context(L, "scheduler"));
+}
 
 static int scheduler_read(lua_State *L, bool one)
 {
     const char *id = one ? scheduler_id(L) : NULL;
     claw_scheduler_handle_t service = scheduler_handle(L);
-    if (!service) return claw_lua_module_error(L, "unavailable", "Scheduler service is disabled");
+    if (!service) {
+        return claw_lua_module_error(L, "unavailable", "Scheduler service is disabled");
+    }
     char *json = NULL;
     esp_err_t err = one ? claw_scheduler_get_state_json(service, id, &json) : claw_scheduler_list_json(service, &json);
     scheduler_release(L);
-    if (err != ESP_OK) return scheduler_error(L, err);
+    if (err != ESP_OK) {
+        return scheduler_error(L, err);
+    }
     claw_lua_json_push_owned(L, json);
     return 1;
 }
-static int scheduler_get(lua_State *L) { return scheduler_read(L, true); }
-static int scheduler_list(lua_State *L) { return scheduler_read(L, false); }
+
+static int scheduler_get(lua_State *L)
+{
+    return scheduler_read(L, true);
+}
+
+static int scheduler_list(lua_State *L)
+{
+    return scheduler_read(L, false);
+}
 
 static int scheduler_change(lua_State *L, scheduler_op_t op)
 {
@@ -57,18 +78,32 @@ static int scheduler_change(lua_State *L, scheduler_op_t op)
         luaL_argcheck(L, length <= SCHEDULER_INPUT_MAX_BYTES, 1, "schedule exceeds input budget");
         item = lua_newuserdatauv(L, sizeof(*item), 0);
         esp_err_t err = claw_scheduler_parse_item_json_string(json, item);
-        if (err != ESP_OK) return scheduler_error(L, err);
+        if (err != ESP_OK) {
+            return scheduler_error(L, err);
+        }
         id = item->id;
-    } else if (op != OP_RELOAD) id = scheduler_id(L);
-    if (op == OP_ENABLE) { luaL_checktype(L, 2, LUA_TBOOLEAN); enabled = lua_toboolean(L, 2); }
+    } else if (op != OP_RELOAD) {
+        id = scheduler_id(L);
+    }
+    if (op == OP_ENABLE) {
+        luaL_checktype(L, 2, LUA_TBOOLEAN);
+        enabled = lua_toboolean(L, 2);
+    }
     // The receipt is allocated before persistence/publication to reduce post-effect failures.
     lua_createtable(L, 0, 2);
-    if (id) { lua_pushstring(L, id); lua_setfield(L, -2, "id"); }
+    if (id) {
+        lua_pushstring(L, id);
+        lua_setfield(L, -2, "id");
+    }
     lua_pushstring(L, op == OP_TRIGGER ? "accepted" : op == OP_REMOVE ? "removed" : "saved");
     lua_setfield(L, -2, "status");
-    if (claw_lua_runtime_stop_requested(L)) return claw_lua_module_error(L, "cancelled", "Job was stopped before scheduler operation");
+    if (claw_lua_runtime_stop_requested(L)) {
+        return claw_lua_module_error(L, "cancelled", "Job was stopped before scheduler operation");
+    }
     claw_scheduler_handle_t service = scheduler_handle(L);
-    if (!service) return claw_lua_module_error(L, "unavailable", "Scheduler service is disabled");
+    if (!service) {
+        return claw_lua_module_error(L, "unavailable", "Scheduler service is disabled");
+    }
     esp_err_t err;
     switch (op) {
     case OP_ADD: err = claw_scheduler_add(service, item); break;

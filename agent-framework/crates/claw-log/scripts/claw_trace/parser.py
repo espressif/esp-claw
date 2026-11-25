@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Line-level parser for claw-log's flat-tree ``TRACE`` format.
 
 The authoritative grammar lives in ``claw-log/docs/trace-format.md``. A line is::

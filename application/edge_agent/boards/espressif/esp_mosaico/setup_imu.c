@@ -44,7 +44,7 @@ static int imu_sensor_init(void *config, int size, void **out)
     /* The sensor borrows the board bus; deleting it leaves the bus alive. */
     bmi270_handle_t sensor = NULL;
     esp_err_t err = bmi270_sensor_create_from_master_bus_with_address(bus, cfg->i2c_addr, &sensor,
-                                                                       bmi270_config_file, BMI2_GYRO_CROSS_SENS_ENABLE | BMI2_CRT_RTOSK_ENABLE);
+                                                                      bmi270_config_file, BMI2_GYRO_CROSS_SENS_ENABLE | BMI2_CRT_RTOSK_ENABLE);
     if (err == ESP_OK) {
         err = imu_sensor_configure(sensor);
     }

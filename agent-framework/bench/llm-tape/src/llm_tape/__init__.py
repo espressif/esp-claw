@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Raw-byte recording and original-timing replay for LLM HTTP APIs."""
 
 from .recorder import create_recorder_app

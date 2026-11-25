@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "storage_text.h"
 #include <string.h>
 #include "lauxlib.h"
@@ -53,11 +58,12 @@ bool storage_sha_reset(storage_sha_handle_t hash)
 #ifdef ESP_PLATFORM
     psa_hash_abort(&hash->operation);
     return psa_crypto_init() == PSA_SUCCESS
-        && psa_hash_setup(&hash->operation, PSA_ALG_SHA_256) == PSA_SUCCESS;
+           && psa_hash_setup(&hash->operation, PSA_ALG_SHA_256) == PSA_SUCCESS;
 #else
     return EVP_DigestInit_ex(hash->operation, EVP_sha256(), NULL) == 1;
 #endif
 }
+
 bool storage_sha_update(storage_sha_handle_t hash, const void *bytes, size_t length)
 {
 #ifdef ESP_PLATFORM
@@ -66,13 +72,14 @@ bool storage_sha_update(storage_sha_handle_t hash, const void *bytes, size_t len
     return EVP_DigestUpdate(hash->operation, bytes, length) == 1;
 #endif
 }
+
 bool storage_sha_finish(storage_sha_handle_t hash, char output[STORAGE_TEXT_SHA_SIZE])
 {
     unsigned char digest[32];
 #ifdef ESP_PLATFORM
     size_t length = 0;
     if (psa_hash_finish(&hash->operation, digest, sizeof(digest), &length) != PSA_SUCCESS
-        || length != sizeof(digest)) {
+            || length != sizeof(digest)) {
         return false;
     }
 #else

@@ -89,8 +89,8 @@ static esp_err_t parse_backend(const char *backend_type,
 }
 
 esp_err_t llm_inspect_runtime_create(const llm_inspect_config_t *config,
-                                         llm_inspect_runtime_handle_t *ret_handle,
-                                         char **out_error_message)
+                                     llm_inspect_runtime_handle_t *ret_handle,
+                                     char **out_error_message)
 {
     llm_inspect_runtime_handle_t runtime = NULL;
     esp_err_t err;
@@ -128,7 +128,7 @@ esp_err_t llm_inspect_runtime_create(const llm_inspect_config_t *config,
     runtime->model = strdup(config->model);
     runtime->base_url = strdup(config->base_url);
     runtime->auth_type = strdup(string_is_empty(config->auth_type) ?
-        (runtime->backend == LLM_INSPECT_BACKEND_ANTHROPIC_COMPATIBLE ? "api-key" : "bearer") : config->auth_type);
+                                (runtime->backend == LLM_INSPECT_BACKEND_ANTHROPIC_COMPATIBLE ? "api-key" : "bearer") : config->auth_type);
     runtime->max_tokens_field = strdup(string_is_empty(config->max_tokens_field) ?
                                        "max_tokens" : config->max_tokens_field);
     runtime->timeout_ms = config->timeout_ms ?
@@ -165,11 +165,11 @@ void llm_inspect_runtime_delete(llm_inspect_runtime_handle_t handle)
 }
 
 esp_err_t llm_inspect_runtime_infer_image(llm_inspect_runtime_handle_t handle,
-                                              const char *path,
-                                              const char *system_prompt,
-                                              const char *user_prompt,
-                                              char **out_text,
-                                              char **out_error_message)
+                                          const char *path,
+                                          const char *system_prompt,
+                                          const char *user_prompt,
+                                          char **out_text,
+                                          char **out_error_message)
 {
     llm_inspect_media_t media = {0};
     esp_err_t err;
@@ -194,9 +194,9 @@ esp_err_t llm_inspect_runtime_infer_image(llm_inspect_runtime_handle_t handle,
     }
 
     err = llm_inspect_media_load(path,
-                                     handle->image_max_bytes,
-                                     &media,
-                                     out_error_message);
+                                 handle->image_max_bytes,
+                                 &media,
+                                 out_error_message);
     if (err != ESP_OK) {
         return err;
     }
@@ -205,19 +205,19 @@ esp_err_t llm_inspect_runtime_infer_image(llm_inspect_runtime_handle_t handle,
     case LLM_INSPECT_BACKEND_OPENAI_RESPONSES:
     case LLM_INSPECT_BACKEND_OPENAI_COMPATIBLE:
         err = llm_inspect_openai_infer(handle,
-                                           &media,
-                                           system_prompt,
-                                           user_prompt,
-                                           out_text,
-                                           out_error_message);
+                                       &media,
+                                       system_prompt,
+                                       user_prompt,
+                                       out_text,
+                                       out_error_message);
         break;
     case LLM_INSPECT_BACKEND_ANTHROPIC_COMPATIBLE:
         err = llm_inspect_anthropic_infer(handle,
-                                              &media,
-                                              system_prompt,
-                                              user_prompt,
-                                              out_text,
-                                              out_error_message);
+                                          &media,
+                                          system_prompt,
+                                          user_prompt,
+                                          out_text,
+                                          out_error_message);
         break;
     default:
         *out_error_message = strdup("Unsupported image inference backend");

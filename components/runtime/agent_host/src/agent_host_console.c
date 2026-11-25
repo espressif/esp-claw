@@ -42,72 +42,88 @@ static bool observe(const agent_host_event_t *event, void *ctx)
     agent_host_console_handle_t c = ctx;
     return agent_host_mailbox_observe(c->mailbox, event, NULL);
 }
+
 static char *join_args(int argc, char **argv, int start)
 {
     size_t length = 1;
-    for (int i = start; i < argc; ++i)
+    for (int i = start; i < argc; ++i) {
         length += strlen(argv[i]) + 1;
+    }
     char *text = calloc(1, length);
     for (int i = start; text && i < argc; ++i) {
-        if (i > start)
+        if (i > start) {
             strcat(text, " ");
+        }
         strcat(text, argv[i]);
     }
     return text;
 }
+
 static esp_err_t open_session(agent_host_console_handle_t c, uint32_t id)
 {
     esp_err_t err = agent_host_mailbox_prepare_open(c->mailbox, id);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         return err;
+    }
     int64_t deadline = esp_timer_get_time() + CLI_STREAM_CLOSE_MS * 1000LL;
     // CLOSED is observed just before the service retires its stream record.
     // Retry only a rejected open; an accepted open is never repeated.
     do {
         err = agent_host_session_open(c->agent, &cli_context, id);
-        if (err != ESP_ERR_INVALID_STATE)
+        if (err != ESP_ERR_INVALID_STATE) {
             break;
+        }
         vTaskDelay(pdMS_TO_TICKS(CLI_OPEN_RETRY_MS) ? pdMS_TO_TICKS(CLI_OPEN_RETRY_MS) : 1);
     } while (esp_timer_get_time() < deadline);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         agent_host_mailbox_open_failed(c->mailbox, id);
+    }
     return err;
 }
+
 static void delete_session(agent_host_console_handle_t c, uint32_t id)
 {
     esp_err_t err = agent_host_session_delete(c->agent, &cli_context, id);
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         agent_host_mailbox_forget(c->mailbox, id);
-    else
+    } else {
         printf("Session cleanup failed; retained id=%" PRIu32 ": %s\n", id, esp_err_to_name(err));
+    }
 }
+
 static esp_err_t create_session(agent_host_console_handle_t c, uint32_t *out_id)
 {
     *out_id = 0;
     esp_err_t err =
         agent_host_session_create(c->agent, &cli_context, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, out_id);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         return err;
+    }
     // Track before opening: the service may emit immediately on another task.
     err = agent_host_mailbox_track(c->mailbox, *out_id);
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         err = open_session(c, *out_id);
+    }
     if (err != ESP_OK) {
         delete_session(c, *out_id);
         *out_id = 0;
     }
     return err;
 }
+
 static esp_err_t close_session(agent_host_console_handle_t c, uint32_t id)
 {
-    if (!id || agent_host_mailbox_wait_closed(c->mailbox, id, 0) == ESP_OK)
+    if (!id || agent_host_mailbox_wait_closed(c->mailbox, id, 0) == ESP_OK) {
         return ESP_OK;
+    }
     esp_err_t err = agent_host_session_close(c->agent, &cli_context, id);
     // A previous close may still be draining after its wait timed out.
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE)
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
         return err;
+    }
     return agent_host_mailbox_wait_closed(c->mailbox, id, CLI_STREAM_CLOSE_MS);
 }
+
 static void reset_turn(agent_host_console_handle_t c)
 {
     c->active_turn = c->pending_request = 0;
@@ -128,10 +144,11 @@ static cli_turn_result_t receive_and_print(agent_host_console_handle_t c, uint32
             return CLI_TURN_FAILED;
         }
         if (event.kind == CLAW_AGENT_EVENT_KIND_TURN_STARTED && event.origin == CLAW_AGENT_TURN_ORIGIN_USER &&
-            !target_turn_id) {
+                !target_turn_id) {
             target_turn_id = event.turn_id;
-            if (track_input)
+            if (track_input) {
                 c->active_turn = target_turn_id;
+            }
         }
         bool current = target_turn_id && event.turn_id == target_turn_id;
         cli_turn_result_t result = CLI_TURN_DONE;
@@ -162,8 +179,9 @@ static cli_turn_result_t receive_and_print(agent_host_console_handle_t c, uint32
             break;
         case CLAW_AGENT_EVENT_KIND_TURN_ENDED:
             if (current) {
-                if (track_input)
+                if (track_input) {
                     reset_turn(c);
+                }
                 result = saw_error ? CLI_TURN_FAILED : CLI_TURN_DONE;
                 finished = true;
             }
@@ -181,10 +199,12 @@ static cli_turn_result_t receive_and_print(agent_host_console_handle_t c, uint32
             break;
         }
         agent_host_mailbox_event_free(&event);
-        if (finished)
+        if (finished) {
             return result;
+        }
     }
 }
+
 static cli_turn_result_t submit_and_print(agent_host_console_handle_t c, const char *prompt, uint32_t session_id,
                                           bool track_input)
 {
@@ -194,8 +214,9 @@ static cli_turn_result_t submit_and_print(agent_host_console_handle_t c, const c
         printf("submit failed: %s\n", esp_err_to_name(err));
         return CLI_TURN_FAILED;
     }
-    if (track_input)
+    if (track_input) {
         c->turn_pending = true;
+    }
     return receive_and_print(c, session_id, track_input);
 }
 
@@ -218,17 +239,20 @@ static int cmd_ask(void *ctx, int argc, char **argv)
     esp_err_t err = ESP_OK;
     if (!c->current_session) {
         err = create_session(c, &c->current_session);
-        if (err == ESP_OK)
+        if (err == ESP_OK) {
             printf("Created ephemeral session %" PRIu32 "\n", c->current_session);
+        }
     }
     int rc = 1;
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         printf("session create failed: %s\n", esp_err_to_name(err));
-    else
+    } else {
         rc = submit_and_print(c, prompt, c->current_session, true) == CLI_TURN_FAILED;
+    }
     free(prompt);
     return rc;
 }
+
 static int cmd_ask_once(void *ctx, int argc, char **argv)
 {
     agent_host_console_handle_t c = ctx;
@@ -268,24 +292,28 @@ static int cmd_ask_once(void *ctx, int argc, char **argv)
     agent_host_mailbox_forget(c->mailbox, session_id);
     return rc;
 }
+
 static bool parse_session_id(const char *value, uint32_t *out_id)
 {
     char *end = NULL;
     unsigned long parsed = strtoul(value, &end, 10);
-    if (!value[0] || *end || parsed == 0 || parsed > UINT32_MAX)
+    if (!value[0] || *end || parsed == 0 || parsed > UINT32_MAX) {
         return false;
+    }
     *out_id = (uint32_t)parsed;
     return true;
 }
+
 static int cmd_session(void *ctx, int argc, char **argv)
 {
     agent_host_console_handle_t c = ctx;
     uint32_t previous = c->current_session, next = 0;
     if (argc == 1) {
-        if (!previous)
+        if (!previous) {
             printf("Current session: none (next ask creates an ephemeral session)\n");
-        else
+        } else {
             printf("Current session: %" PRIu32 " (ephemeral)\n", previous);
+        }
         return 0;
     }
     if (argc != 2) {
@@ -319,10 +347,12 @@ static int cmd_session(void *ctx, int argc, char **argv)
     if (err != ESP_OK) {
         printf("current session close failed: %s\n", esp_err_to_name(err));
         esp_err_t closed = close_session(c, next);
-        if (created && closed == ESP_OK)
+        if (created && closed == ESP_OK) {
             delete_session(c, next);
-        if (closed != ESP_OK)
+        }
+        if (closed != ESP_OK) {
             printf("Retained closing session %" PRIu32 "\n", next);
+        }
         return 1;
     }
     c->current_session = next;
@@ -330,6 +360,7 @@ static int cmd_session(void *ctx, int argc, char **argv)
     printf("Switched to session: %" PRIu32 "\n", next);
     return 0;
 }
+
 static int cmd_respond(void *ctx, int argc, char **argv)
 {
     agent_host_console_handle_t c = ctx;
@@ -355,6 +386,7 @@ static int cmd_respond(void *ctx, int argc, char **argv)
     c->pending_request = 0;
     return receive_and_print(c, c->current_session, true) == CLI_TURN_FAILED;
 }
+
 static int cmd_skill(void *ctx, int argc, char **argv)
 {
     (void)ctx;
@@ -384,11 +416,12 @@ static int cmd_skill(void *ctx, int argc, char **argv)
     }
     esp_err_t err = list      ? claw_agent_skills_list(output, SKILL_OUTPUT_BYTES)
                     : catalog ? claw_agent_skills_catalog(output, SKILL_OUTPUT_BYTES)
-                              : claw_agent_skill_document(argv[2], output, SKILL_OUTPUT_BYTES);
-    if (err == ESP_OK)
+                    : claw_agent_skill_document(argv[2], output, SKILL_OUTPUT_BYTES);
+    if (err == ESP_OK) {
         printf("%s\n", output);
-    else
+    } else {
         printf("skill %s failed: %s\n", argv[1], esp_err_to_name(err));
+    }
     free(output);
     return err == ESP_OK ? 0 : 1;
 }
@@ -401,8 +434,9 @@ esp_err_t agent_host_console_create(agent_host_handle_t agent, agent_host_consol
     ESP_RETURN_ON_FALSE(c, ESP_ERR_NO_MEM, TAG, "no memory for console");
     c->agent = agent;
     esp_err_t err = agent_host_mailbox_create(&c->mailbox);
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         err = agent_host_add_observer(agent, observe, c);
+    }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Create failed: %s", esp_err_to_name(err));
         agent_host_mailbox_delete(c->mailbox);
@@ -413,6 +447,7 @@ esp_err_t agent_host_console_create(agent_host_handle_t agent, agent_host_consol
     *ret_handle = c;
     return ESP_OK;
 }
+
 esp_err_t agent_host_console_register_commands(agent_host_console_handle_t c)
 {
     ESP_RETURN_ON_FALSE(c, ESP_ERR_INVALID_ARG, TAG, "invalid handle");
@@ -428,15 +463,18 @@ esp_err_t agent_host_console_register_commands(agent_host_console_handle_t c)
     };
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); ++i) {
         const esp_console_cmd_t cmd = {
-            .command = commands[i].command, .help = commands[i].help, .func_w_context = commands[i].func, .context = c};
+            .command = commands[i].command, .help = commands[i].help, .func_w_context = commands[i].func, .context = c
+        };
         ESP_RETURN_ON_ERROR(esp_console_cmd_register(&cmd), TAG, "Register %s", cmd.command);
     }
     return ESP_OK;
 }
+
 esp_err_t agent_host_console_delete(agent_host_console_handle_t c)
 {
-    if (!c)
+    if (!c) {
         return ESP_OK;
+    }
     if (c->observing) {
         ESP_RETURN_ON_ERROR(agent_host_remove_observer(c->agent, observe, c), TAG, "Stop observing");
         c->observing = false;

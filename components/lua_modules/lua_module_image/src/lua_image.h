@@ -63,7 +63,7 @@ typedef void (*lua_image_frame_release_fn_t)(void *ctx, const uint8_t *data);
 typedef struct lua_image_frame_t *lua_image_frame_handle_t;
 lua_image_frame_handle_t lua_image_prepare_frame(lua_State *L);
 esp_err_t lua_image_adopt_frame(lua_image_frame_handle_t frame, const uint8_t *data, size_t bytes,
-    const lua_image_frame_info_t *info, lua_image_frame_release_fn_t release_cb, void *release_ctx);
+                                const lua_image_frame_info_t *info, lua_image_frame_release_fn_t release_cb, void *release_ctx);
 
 /**
  * @brief Push a new image.frame userdata onto the Lua stack.

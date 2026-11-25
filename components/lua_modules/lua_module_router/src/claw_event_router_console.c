@@ -25,29 +25,35 @@ static int report(esp_err_t err, const char *name, const char *done)
     printf("%s\n", done);
     return 0;
 }
+
 static int print_owned(esp_err_t err, const char *name, char *output)
 {
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         printf("%s\n", output);
-    else
+    } else {
         printf("%s failed: %s\n", name, esp_err_to_name(err));
+    }
     free(output);
     return err == ESP_OK ? 0 : 1;
 }
+
 static int usage(const char *text)
 {
     printf("Usage: %s\n", text);
     return 1;
 }
+
 static char *join_args(int argc, char **argv, int start)
 {
     size_t length = 1;
-    for (int i = start; i < argc; ++i)
+    for (int i = start; i < argc; ++i) {
         length += strlen(argv[i]) + 1;
+    }
     char *text = calloc(1, length);
     for (int i = start; text && i < argc; ++i) {
-        if (i > start)
+        if (i > start) {
             strcat(text, " ");
+        }
         strcat(text, argv[i]);
     }
     return text;
@@ -59,6 +65,7 @@ static int auto_reload(const claw_event_router_console_config_t *config, int arg
     (void)argv;
     return report(claw_event_router_reload(config->router), "auto_reload", "automation rules reloaded");
 }
+
 static int auto_rules(const claw_event_router_console_config_t *config, int argc, char **argv)
 {
     (void)argc;
@@ -67,21 +74,25 @@ static int auto_rules(const claw_event_router_console_config_t *config, int argc
     esp_err_t err = claw_event_router_list_rules_json(config->router, &output);
     return print_owned(err, "auto_rules", output);
 }
+
 static int auto_rule(const claw_event_router_console_config_t *config, int argc, char **argv)
 {
-    if (argc != 2)
+    if (argc != 2) {
         return usage("auto_rule <id>");
+    }
     char *output = NULL;
     esp_err_t err = claw_event_router_get_rule_json(config->router, argv[1], &output);
     return print_owned(err, "auto_rule", output);
 }
+
 static int auto_last(const claw_event_router_console_config_t *config, int argc, char **argv)
 {
     (void)argc;
     (void)argv;
     claw_event_router_result_t *result = calloc(1, sizeof(*result));
-    if (!result)
+    if (!result) {
         return 1;
+    }
     esp_err_t err = claw_event_router_get_last_result(config->router, result);
     if (err == ESP_OK) {
         printf("matched=%s matched_rules=%" PRIu32 " action_count=%" PRIu32 " failed_actions=%" PRIu32
@@ -97,31 +108,40 @@ static int auto_last(const claw_event_router_console_config_t *config, int argc,
     free(result);
     return err == ESP_OK ? 0 : 1;
 }
+
 static int auto_add_rule(const claw_event_router_console_config_t *config, int argc, char **argv)
 {
-    if (argc != 2)
+    if (argc != 2) {
         return usage("auto_add_rule <rule_json>");
+    }
     return report(claw_event_router_add_rule_json(config->router, argv[1]), "auto_add_rule", "automation rule added");
 }
+
 static int auto_update_rule(const claw_event_router_console_config_t *config, int argc, char **argv)
 {
-    if (argc != 2)
+    if (argc != 2) {
         return usage("auto_update_rule <rule_json>");
+    }
     return report(claw_event_router_update_rule_json(config->router, argv[1]), "auto_update_rule",
                   "automation rule updated");
 }
+
 static int auto_delete_rule(const claw_event_router_console_config_t *config, int argc, char **argv)
 {
-    if (argc != 2)
+    if (argc != 2) {
         return usage("auto_delete_rule <id>");
+    }
     return report(claw_event_router_delete_rule(config->router, argv[1]), "auto_delete_rule", "automation rule deleted");
 }
+
 static int auto_emit_message(const claw_event_router_console_config_t *config, int argc, char **argv)
 {
-    if (argc < 5)
+    if (argc < 5) {
         return usage("auto_emit_message <source> <channel> <chat_id> <text>");
-    if (!config->emit_message)
+    }
+    if (!config->emit_message) {
         return report(ESP_ERR_NOT_SUPPORTED, "auto_emit_message", "");
+    }
     char *text = join_args(argc, argv, 4);
     if (!text) {
         printf("Out of memory\n");
@@ -129,15 +149,18 @@ static int auto_emit_message(const claw_event_router_console_config_t *config, i
     }
     esp_err_t err = config->emit_message(argv[1], argv[2], argv[3], text, config->emit_message_ctx);
     free(text);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         return report(err, "auto_emit_message", "");
+    }
     printf("message event published via %s to %s:%s\n", argv[1], argv[2], argv[3]);
     return 0;
 }
+
 static int auto_emit_trigger(const claw_event_router_console_config_t *config, int argc, char **argv)
 {
-    if (argc != 5)
+    if (argc != 5) {
         return usage("auto_emit_trigger <source> <event_type> <event_key> <payload_json>");
+    }
     cJSON *json = cJSON_Parse(argv[4]);
     bool object = cJSON_IsObject(json);
     cJSON_Delete(json);
@@ -146,8 +169,9 @@ static int auto_emit_trigger(const claw_event_router_console_config_t *config, i
         return 1;
     }
     esp_err_t err = claw_event_router_publish_trigger(config->router, argv[1], argv[2], argv[3], argv[4]);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         return report(err, "auto_emit_trigger", "");
+    }
     printf("trigger event published via %s type=%s key=%s\n", argv[1], argv[2], argv[3]);
     return 0;
 }
@@ -166,9 +190,11 @@ static const struct {
 static int auto_command(void *ctx, int argc, char **argv)
 {
     if (argc >= 2) {
-        for (size_t i = 0; i < sizeof(s_subcommands) / sizeof(s_subcommands[0]); ++i)
-            if (!strcmp(argv[1], s_subcommands[i].name))
+        for (size_t i = 0; i < sizeof(s_subcommands) / sizeof(s_subcommands[0]); ++i) {
+            if (!strcmp(argv[1], s_subcommands[i].name)) {
                 return s_subcommands[i].fn(ctx, argc - 1, &argv[1]);
+            }
+        }
         printf("Unknown auto subcommand: %s\n", argv[1]);
     }
     printf(AUTO_USAGE "\n");
@@ -177,12 +203,13 @@ static int auto_command(void *ctx, int argc, char **argv)
 
 esp_err_t claw_event_router_console_register(const claw_event_router_console_config_t *config)
 {
-    if (!config || !config->router)
+    if (!config || !config->router) {
         return ESP_ERR_INVALID_ARG;
+    }
     const esp_console_cmd_t command = {
         .command = "auto",
         .help = "Automation operations: auto "
-                "<reload|rules|rule|add_rule|update_rule|delete_rule|last|emit_message|emit_trigger> ...",
+        "<reload|rules|rule|add_rule|update_rule|delete_rule|last|emit_message|emit_trigger> ...",
         .func_w_context = auto_command,
         .context = (void *)config,
     };

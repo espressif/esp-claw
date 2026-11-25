@@ -33,14 +33,18 @@ static const ir_protocol_t *const s_protocols[] = {
 
 const ir_protocol_t *const *ir_builtin_protocols(size_t *count)
 {
-    if (count) *count = sizeof(s_protocols) / sizeof(s_protocols[0]);
+    if (count) {
+        *count = sizeof(s_protocols) / sizeof(s_protocols[0]);
+    }
     return s_protocols;
 }
 
 const ir_protocol_t *ir_builtin_find(const char *id)
 {
     for (size_t i = 0; id && i < sizeof(s_protocols) / sizeof(s_protocols[0]); ++i) {
-        if (!strcmp(s_protocols[i]->id, id)) return s_protocols[i];
+        if (!strcmp(s_protocols[i]->id, id)) {
+            return s_protocols[i];
+        }
     }
     return NULL;
 }

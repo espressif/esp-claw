@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Per-line adapters (preprocessors) for :func:`claw_trace.parse`.
 
 A :data:`LineAdapter` is ``Callable[[str], Optional[str]]``: it receives one raw

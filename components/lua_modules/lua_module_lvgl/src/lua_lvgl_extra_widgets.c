@@ -69,6 +69,7 @@ static int lua_lvgl_table(lua_State *L)
 {
     return lua_lvgl_create_widget(L, LUA_LVGL_OBJ_TABLE);
 }
+
 int lua_lvgl_list_add_text(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);

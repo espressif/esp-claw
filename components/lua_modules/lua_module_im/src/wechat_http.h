@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // WeChat JSON, CDN and long-poll transport. Single caller; callbacks must not reenter the object.
 #pragma once
 #include "claw_im_gateway.h"

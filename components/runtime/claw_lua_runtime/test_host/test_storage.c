@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include <assert.h>
 #include <errno.h>
 #include <stdatomic.h>
@@ -16,6 +21,7 @@ const char *claw_paths_get(claw_path_root_t root)
 {
     return roots[root];
 }
+
 esp_err_t claw_paths_get_space(claw_path_root_t root, uint64_t *total, uint64_t *free_bytes)
 {
     (void)root;
@@ -23,6 +29,7 @@ esp_err_t claw_paths_get_space(claw_path_root_t root, uint64_t *total, uint64_t 
     *free_bytes = 9000000;
     return ESP_OK;
 }
+
 static atomic_int rename_call, rename_fail, rename_fail_also, fsync_fail, allocation_fail_size;
 int __real_rename(const char *, const char *);
 int __wrap_rename(const char *a, const char *b)
@@ -34,6 +41,7 @@ int __wrap_rename(const char *a, const char *b)
     }
     return __real_rename(a, b);
 }
+
 int __real_fsync(int);
 int __wrap_fsync(int fd)
 {
@@ -43,6 +51,7 @@ int __wrap_fsync(int fd)
     }
     return __real_fsync(fd);
 }
+
 esp_err_t __real_claw_lua_buffer_resize(claw_lua_buffer_handle_t, size_t);
 esp_err_t __wrap_claw_lua_buffer_resize(claw_lua_buffer_handle_t buffer, size_t size)
 {
@@ -52,6 +61,7 @@ esp_err_t __wrap_claw_lua_buffer_resize(claw_lua_buffer_handle_t buffer, size_t 
     }
     return __real_claw_lua_buffer_resize(buffer, size);
 }
+
 static int fault_arm(lua_State *L)
 {
     atomic_store(&rename_call, 0);
@@ -61,11 +71,13 @@ static int fault_arm(lua_State *L)
     atomic_store(&allocation_fail_size, (int)luaL_optinteger(L, 4, 0));
     return 0;
 }
+
 static int fault_open(lua_State *L)
 {
     lua_pushcfunction(L, fault_arm);
     return 1;
 }
+
 static void execute(claw_lua_runtime_handle_t runtime, const char *code, const char *path)
 {
     claw_execution_context_t ctx
@@ -94,12 +106,13 @@ static void execute(claw_lua_runtime_handle_t runtime, const char *code, const c
     assert(result.status == CLAW_LUA_JOB_DONE);
     claw_lua_runtime_snapshot_free(&result);
 }
+
 static void concurrent_edits(claw_lua_runtime_handle_t runtime)
 {
     execute(runtime,
-        "local s=require('storage');assert(s.write_file(s.get_root_dir()..'/race.txt','original'));return "
-        "true",
-        NULL);
+            "local s=require('storage');assert(s.write_file(s.get_root_dir()..'/race.txt','original'));return "
+            "true",
+            NULL);
     const char *code = "local s=require('storage');local root=s.get_root_dir();"
                        "local v=require('json').decode(s.read_file(root..'/oracle.json')).race_version;"
                        "local "
@@ -139,28 +152,29 @@ int main(int argc, char **argv)
     roots[CLAW_PATH_DATA] = data;
     roots[CLAW_PATH_SYSTEM] = system;
     claw_lua_runtime_config_t cfg = { .max_jobs = 4,
-        .max_concurrent = 2,
-        .max_script_bytes = 65536,
-        .max_args_bytes = 4096,
-        .max_vm_bytes = 512 * 1024,
-        .max_result_bytes = 32768,
-        .max_inline_result_bytes = 1024,
-        .log_bytes = 1024,
-        .result_storage_bytes = 32768,
-        .result_ttl_seconds = 600,
-        .default_timeout_ms = 20000,
-        .max_nested_depth = 4,
-        .task_stack_bytes = 16384,
-        .system_root = system,
-        .data_root = data,
-        .results_dir = results };
+                                      .max_concurrent = 2,
+                                      .max_script_bytes = 65536,
+                                      .max_args_bytes = 4096,
+                                      .max_vm_bytes = 512 * 1024,
+                                      .max_result_bytes = 32768,
+                                      .max_inline_result_bytes = 1024,
+                                      .log_bytes = 1024,
+                                      .result_storage_bytes = 32768,
+                                      .result_ttl_seconds = 600,
+                                      .default_timeout_ms = 20000,
+                                      .max_nested_depth = 4,
+                                      .task_stack_bytes = 16384,
+                                      .system_root = system,
+                                      .data_root = data,
+                                      .results_dir = results
+                                    };
     for (unsigned restart = 0; restart < 2; ++restart) {
         claw_lua_runtime_handle_t runtime;
         assert(claw_lua_runtime_create(&cfg, &runtime) == ESP_OK);
         assert(lua_module_storage_register(runtime) == ESP_OK);
         assert(claw_lua_runtime_register_module(runtime, "json", claw_lua_json_open, NULL, NULL) == ESP_OK);
         assert(claw_lua_runtime_register_module(runtime, "storage_test_fault", fault_open, NULL, NULL)
-            == ESP_OK);
+               == ESP_OK);
         assert(claw_lua_runtime_start(runtime) == ESP_OK);
         if (!restart) {
             execute(runtime, NULL, argv[2]);

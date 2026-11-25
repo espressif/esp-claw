@@ -19,8 +19,12 @@
 #define DISPLAY_FONT_MT "display.font"
 static const char *TAG = "lua_display";
 static char s_registry_screen_key;
-typedef struct { display_handle_t handle; } lua_display_screen_t;
-typedef struct { display_font_handle_t handle; } lua_display_font_t;
+typedef struct {
+    display_handle_t handle;
+} lua_display_screen_t;
+typedef struct {
+    display_font_handle_t handle;
+} lua_display_font_t;
 
 /* Keep argument and drawing semantics aligned with lua_module_display.c. */
 static int lua_display_error(lua_State *L, const char *operation, esp_err_t err)
@@ -30,16 +34,22 @@ static int lua_display_error(lua_State *L, const char *operation, esp_err_t err)
 
 static int lua_display_integer(lua_State *L, int index, const char *name)
 {
-    if (!lua_isinteger(L, index)) luaL_error(L, "display %s must be an integer", name);
+    if (!lua_isinteger(L, index)) {
+        luaL_error(L, "display %s must be an integer", name);
+    }
     lua_Integer value = lua_tointeger(L, index);
-    if (value < INT_MIN || value > INT_MAX) luaL_error(L, "display %s is out of range", name);
+    if (value < INT_MIN || value > INT_MAX) {
+        luaL_error(L, "display %s is out of range", name);
+    }
     return (int)value;
 }
 
 static uint8_t lua_display_byte(lua_State *L, int index, const char *name)
 {
     int value = lua_display_integer(L, index, name);
-    if (value < 0 || value > 255) luaL_error(L, "display %s must be in [0, 255]", name);
+    if (value < 0 || value > 255) {
+        luaL_error(L, "display %s must be in [0, 255]", name);
+    }
     return value;
 }
 
@@ -61,7 +71,9 @@ static int lua_display_field_integer(lua_State *L, int table, const char *field,
 static bool lua_display_field_boolean(lua_State *L, int table, const char *field, bool fallback)
 {
     lua_display_raw_field(L, table, field);
-    if (!lua_isnil(L, -1) && !lua_isboolean(L, -1)) luaL_error(L, "display %s must be a boolean", field);
+    if (!lua_isnil(L, -1) && !lua_isboolean(L, -1)) {
+        luaL_error(L, "display %s must be a boolean", field);
+    }
     bool value = lua_isnil(L, -1) ? fallback : lua_toboolean(L, -1);
     lua_pop(L, 1);
     return value;
@@ -71,7 +83,10 @@ static uint8_t lua_display_color_channel(lua_State *L, int table, const char *na
 {
     table = lua_absindex(L, table);
     lua_display_raw_field(L, table, name);
-    if (lua_isnil(L, -1)) { lua_pop(L, 1); lua_rawgeti(L, table, ordinal); }
+    if (lua_isnil(L, -1)) {
+        lua_pop(L, 1);
+        lua_rawgeti(L, table, ordinal);
+    }
     uint8_t value = lua_isnil(L, -1) ? fallback : lua_display_byte(L, -1, name);
     lua_pop(L, 1);
     return value;
@@ -79,9 +94,15 @@ static uint8_t lua_display_color_channel(lua_State *L, int table, const char *na
 
 static int lua_display_hex_digit(char digit)
 {
-    if (digit >= '0' && digit <= '9') return digit - '0';
-    if (digit >= 'a' && digit <= 'f') return digit - 'a' + 10;
-    if (digit >= 'A' && digit <= 'F') return digit - 'A' + 10;
+    if (digit >= '0' && digit <= '9') {
+        return digit - '0';
+    }
+    if (digit >= 'a' && digit <= 'f') {
+        return digit - 'a' + 10;
+    }
+    if (digit >= 'A' && digit <= 'F') {
+        return digit - 'A' + 10;
+    }
     return -1;
 }
 
@@ -90,18 +111,24 @@ static display_color_t lua_display_color(lua_State *L, int index)
     display_color_t color = { .a = 255 };
     if (lua_isinteger(L, index)) {
         int64_t value = lua_tointeger(L, index);
-        if (value < INT32_MIN || value > UINT32_MAX) luaL_error(L, "display packed color is out of range");
+        if (value < INT32_MIN || value > UINT32_MAX) {
+            luaL_error(L, "display packed color is out of range");
+        }
         uint32_t packed = (uint32_t)value;
         color.r = (packed >> 16) & 255; color.g = (packed >> 8) & 255;
         color.b = packed & 255; color.a = (packed >> 24) & 255;
     } else if (lua_type(L, index) == LUA_TSTRING) {
         size_t length;
         const char *value = lua_tolstring(L, index, &length);
-        if ((length != 7 && length != 9) || value[0] != '#') luaL_error(L, "display color must be #rrggbb or #rrggbbaa");
+        if ((length != 7 && length != 9) || value[0] != '#') {
+            luaL_error(L, "display color must be #rrggbb or #rrggbbaa");
+        }
         uint8_t *channels[] = {&color.r, &color.g, &color.b, &color.a};
         for (size_t i = 0; i < (length - 1) / 2; ++i) {
             int hi = lua_display_hex_digit(value[1 + i * 2]), lo = lua_display_hex_digit(value[2 + i * 2]);
-            if (hi < 0 || lo < 0) luaL_error(L, "display color contains a non-hex digit");
+            if (hi < 0 || lo < 0) {
+                luaL_error(L, "display color contains a non-hex digit");
+            }
             *channels[i] = (hi << 4) | lo;
         }
     } else if (lua_istable(L, index)) {
@@ -109,30 +136,40 @@ static display_color_t lua_display_color(lua_State *L, int index)
         color.g = lua_display_color_channel(L, index, "g", 2, 0);
         color.b = lua_display_color_channel(L, index, "b", 3, 0);
         color.a = lua_display_color_channel(L, index, "a", 4, 255);
-    } else luaL_error(L, "display color must be packed ARGB, hex, or table");
+    } else {
+        luaL_error(L, "display color must be packed ARGB, hex, or table");
+    }
     return color;
 }
 
 static lua_display_screen_t *lua_display_screen(lua_State *L)
 {
     lua_display_screen_t *screen = luaL_checkudata(L, 1, DISPLAY_SCREEN_MT);
-    if (screen->handle == NULL) luaL_error(L, "display screen is closed");
+    if (screen->handle == NULL) {
+        luaL_error(L, "display screen is closed");
+    }
     return screen;
 }
 
 static display_raster_t *lua_display_draw(lua_State *L)
 {
     display_raster_t *raster = display_draw_view(lua_display_screen(L)->handle);
-    if (raster == NULL) luaL_error(L, "display frame is not active");
+    if (raster == NULL) {
+        luaL_error(L, "display frame is not active");
+    }
     return raster;
 }
 
 static int lua_display_close(lua_State *L)
 {
     lua_display_screen_t *screen = luaL_checkudata(L, 1, DISPLAY_SCREEN_MT);
-    if (screen->handle == NULL) return 0;
+    if (screen->handle == NULL) {
+        return 0;
+    }
     esp_err_t err = display_delete(screen->handle);
-    if (err != ESP_OK) return lua_display_error(L, "close", err);
+    if (err != ESP_OK) {
+        return lua_display_error(L, "close", err);
+    }
     screen->handle = NULL;
     lua_pushboolean(L, false);
     lua_rawsetp(L, LUA_REGISTRYINDEX, &s_registry_screen_key);
@@ -145,8 +182,11 @@ void sim_display_cleanup(lua_State *L)
     lua_display_screen_t *screen = luaL_testudata(L, -1, DISPLAY_SCREEN_MT);
     if (screen && screen->handle) {
         esp_err_t err = display_delete(screen->handle);
-        if (err != ESP_OK) ESP_LOGE(TAG, "cleanup failed: %s", esp_err_to_name(err));
-        else screen->handle = NULL;
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "cleanup failed: %s", esp_err_to_name(err));
+        } else {
+            screen->handle = NULL;
+        }
     }
     lua_pop(L, 1);
 }
@@ -158,7 +198,9 @@ static int lua_display_open(lua_State *L)
         luaL_checktype(L, 1, LUA_TTABLE);
         count = lua_display_field_integer(L, 1, "framebuffer_count", 1);
     }
-    if (count < 1 || count > 2) return luaL_error(L, "display framebuffer_count must be 1 or 2");
+    if (count < 1 || count > 2) {
+        return luaL_error(L, "display framebuffer_count must be 1 or 2");
+    }
     lua_display_screen_t *screen = lua_newuserdatauv(L, sizeof(*screen), 0);
     screen->handle = NULL;
     luaL_setmetatable(L, DISPLAY_SCREEN_MT);
@@ -167,12 +209,18 @@ static int lua_display_open(lua_State *L)
         .owner_name = "lua_display", .mode = DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW,
     }, &session);
     display_service_info_t info = {0};
-    if (err == ESP_OK) err = display_service_session_get_info(session, &info);
-    if (err == ESP_OK) err = display_create(&(display_config_t) {
-        .session = session, .info = info, .pixel_format = DISPLAY_PIXEL_FORMAT_RGB565, .framebuffer_count = count,
-    }, &screen->handle);
+    if (err == ESP_OK) {
+        err = display_service_session_get_info(session, &info);
+    }
+    if (err == ESP_OK) {
+        err = display_create(&(display_config_t) {
+            .session = session, .info = info, .pixel_format = DISPLAY_PIXEL_FORMAT_RGB565, .framebuffer_count = count,
+        }, &screen->handle);
+    }
     if (err != ESP_OK) {
-        if (session) (void)display_service_close(session);
+        if (session) {
+            (void)display_service_close(session);
+        }
         ESP_LOGE(TAG, "open failed: %s", esp_err_to_name(err));
         return lua_display_error(L, "open", err);
     }
@@ -233,7 +281,10 @@ static int lua_display_begin(lua_State *L)
     if (!lua_isnoneornil(L, 2)) {
         luaL_checktype(L, 2, LUA_TTABLE);
         lua_display_raw_field(L, 2, "clear");
-        if (!lua_isnil(L, -1)) { clear = true; color = lua_display_color(L, -1); }
+        if (!lua_isnil(L, -1)) {
+            clear = true;
+            color = lua_display_color(L, -1);
+        }
         lua_pop(L, 1);
     }
     esp_err_t err = display_begin(screen->handle, clear, color);
@@ -244,9 +295,14 @@ static int lua_display_present(lua_State *L)
 {
     lua_display_screen_t *screen = lua_display_screen(L);
     bool full = false, updated = false;
-    if (!lua_isnoneornil(L, 2)) { luaL_checktype(L, 2, LUA_TTABLE); full = lua_display_field_boolean(L, 2, "full", false); }
+    if (!lua_isnoneornil(L, 2)) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        full = lua_display_field_boolean(L, 2, "full", false);
+    }
     esp_err_t err = display_present(screen->handle, full, &updated);
-    if (err != ESP_OK) return lua_display_error(L, "present", err);
+    if (err != ESP_OK) {
+        return lua_display_error(L, "present", err);
+    }
     lua_pushboolean(L, updated);
     return 1;
 }
@@ -325,7 +381,9 @@ static int lua_display_arc(lua_State *L)
 {
     int cx = lua_display_integer(L, 2, "cx"), cy = lua_display_integer(L, 3, "cy"), radius = lua_display_integer(L, 4, "radius");
     double start = luaL_checknumber(L, 5), end = luaL_checknumber(L, 6);
-    if (!isfinite(start) || !isfinite(end)) luaL_error(L, "display arc angles must be finite");
+    if (!isfinite(start) || !isfinite(end)) {
+        luaL_error(L, "display arc angles must be finite");
+    }
     display_color_t color = lua_display_color(L, 7);
     display_raster_arc(lua_display_draw(L), cx, cy, radius, start, end, color);
     return 0;
@@ -366,7 +424,9 @@ static int lua_display_touch(lua_State *L)
     const display_config_t *config = display_get_config(lua_display_screen(L)->handle);
     display_service_touch_snapshot_t snapshot = {0};
     esp_err_t err = display_service_session_get_touch_snapshot(config->session, &snapshot);
-    if (err != ESP_OK) return lua_display_error(L, "touch", err);
+    if (err != ESP_OK) {
+        return lua_display_error(L, "touch", err);
+    }
     lua_createtable(L, 0, 1);
     lua_createtable(L, snapshot.count, 0);
     for (uint8_t i = 0; i < snapshot.count; ++i) {
@@ -397,7 +457,9 @@ static int lua_display_load_font(lua_State *L)
     lua_setmetatable(L, -2);
     display_font_handle_t handle = NULL;
     esp_err_t err = display_font_create(path, &handle);
-    if (err != ESP_OK) return lua_display_error(L, "load_font", err);
+    if (err != ESP_OK) {
+        return lua_display_error(L, "load_font", err);
+    }
     font->handle = handle;
     return 1;
 }
@@ -405,16 +467,22 @@ static int lua_display_load_font(lua_State *L)
 static display_text_options_t lua_display_text_options(lua_State *L, int index)
 {
     display_text_options_t options = { .font_size = 24, .color = {.r = 255, .g = 255, .b = 255, .a = 255} };
-    if (lua_isnoneornil(L, index)) return options;
+    if (lua_isnoneornil(L, index)) {
+        return options;
+    }
     luaL_checktype(L, index, LUA_TTABLE);
     options.font_size = lua_display_field_integer(L, index, "font_size", 24);
     lua_display_raw_field(L, index, "color");
-    if (!lua_isnil(L, -1)) options.color = lua_display_color(L, -1);
+    if (!lua_isnil(L, -1)) {
+        options.color = lua_display_color(L, -1);
+    }
     lua_pop(L, 1);
     lua_display_raw_field(L, index, "font");
     if (!lua_isnil(L, -1)) {
         lua_display_font_t *font = luaL_checkudata(L, -1, DISPLAY_FONT_MT);
-        if (font->handle == NULL) luaL_error(L, "display font is closed");
+        if (font->handle == NULL) {
+            luaL_error(L, "display font is closed");
+        }
         options.font = font->handle;
     }
     lua_pop(L, 1);
@@ -430,7 +498,9 @@ static int lua_display_measure_text(lua_State *L)
     display_text_options_t options = lua_display_text_options(L, 3);
     int width = 0, height = 0;
     esp_err_t err = display_text_measure(text, length, &options, &width, &height);
-    if (err != ESP_OK) return lua_display_error(L, "measure_text", err);
+    if (err != ESP_OK) {
+        return lua_display_error(L, "measure_text", err);
+    }
     lua_pushinteger(L, width);
     lua_pushinteger(L, height);
     return 2;
@@ -458,15 +528,24 @@ static int lua_display_blit(lua_State *L)
     lua_display_raw_field(L, 5, "format");
     const char *format = luaL_checkstring(L, -1);
     display_bitmap_format_t bitmap_format = DISPLAY_BITMAP_RGB565;
-    if (strcmp(format, "rgb565") == 0) bitmap_format = DISPLAY_BITMAP_RGB565;
-    else if (strcmp(format, "rgb888") == 0) bitmap_format = DISPLAY_BITMAP_RGB888;
-    else if (strcmp(format, "bgr888") == 0) bitmap_format = DISPLAY_BITMAP_BGR888;
-    else luaL_error(L, "display blit format is invalid");
+    if (strcmp(format, "rgb565") == 0) {
+        bitmap_format = DISPLAY_BITMAP_RGB565;
+    } else if (strcmp(format, "rgb888") == 0) {
+        bitmap_format = DISPLAY_BITMAP_RGB888;
+    } else if (strcmp(format, "bgr888") == 0) {
+        bitmap_format = DISPLAY_BITMAP_BGR888;
+    } else {
+        luaL_error(L, "display blit format is invalid");
+    }
     lua_pop(L, 1);
-    if (width <= 0 || height <= 0) luaL_error(L, "display blit requires positive width and height");
+    if (width <= 0 || height <= 0) {
+        luaL_error(L, "display blit requires positive width and height");
+    }
     size_t bpp = bitmap_format == DISPLAY_BITMAP_RGB565 ? 2 : 3;
     if ((size_t)width > SIZE_MAX / (size_t)height || (size_t)width * (size_t)height > SIZE_MAX / bpp ||
-        bytes != (size_t)width * (size_t)height * bpp) luaL_error(L, "display blit byte length does not match dimensions");
+            bytes != (size_t)width * (size_t)height * bpp) {
+        luaL_error(L, "display blit byte length does not match dimensions");
+    }
     display_bitmap_view_t view = {.pixels = pixels, .length = bytes, .width = width, .height = height, .format = bitmap_format};
     display_bitmap_options_t options = {.opacity = 255};
     esp_err_t err = display_bitmap_draw(lua_display_draw(L), x, y, &view, &options);
@@ -491,13 +570,14 @@ static int lua_display_screenshot(lua_State *L)
     }
     display_handle_t handle = lua_display_screen(L)->handle;
     const uint8_t *pixels;
-    if (display_snapshot(handle, &pixels) != ESP_OK)
+    if (display_snapshot(handle, &pixels) != ESP_OK) {
         return claw_lua_module_error(L, "invalid_state", "screenshot requires a completed frame on its owning job");
+    }
     const display_config_t *config = display_get_config(handle);
     size_t bpp = config->pixel_format == DISPLAY_PIXEL_FORMAT_RGB565 ? 2 : 3;
     return lua_image_write_snapshot(L, path, pixels, config->info.width, config->info.height,
-        (size_t)config->info.width * bpp, bpp == 2 ? LUA_IMAGE_FORMAT_RGB565LE : LUA_IMAGE_FORMAT_BGR888,
-        (size_t)maximum, esp_timer_get_time());
+                                    (size_t)config->info.width * bpp, bpp == 2 ? LUA_IMAGE_FORMAT_RGB565LE : LUA_IMAGE_FORMAT_BGR888,
+                                    (size_t)maximum, esp_timer_get_time());
 }
 
 static const luaL_Reg s_screen_methods[] = {

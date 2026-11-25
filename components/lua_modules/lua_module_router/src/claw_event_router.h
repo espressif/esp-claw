@@ -37,14 +37,14 @@ typedef struct {
     const char *text;
 } claw_event_router_input_t;
 typedef esp_err_t (*claw_event_router_im_send_fn)(void *ctx, const claw_event_router_message_t *message,
-                                                const claw_event_router_action_context_t *action);
+                                                  const claw_event_router_action_context_t *action);
 typedef esp_err_t (*claw_event_router_agent_input_fn)(void *ctx, const claw_event_router_input_t *input,
-                                                    const claw_event_router_action_context_t *action);
+                                                      const claw_event_router_action_context_t *action);
 // Admission is synchronous. Payload and trusted native ingress context are borrowed.
 #define CLAW_ROUTER_COMMAND_RECEIPTS 4
 typedef char claw_router_command_id_t[17];
 typedef esp_err_t (*claw_event_router_app_command_fn)(void *ctx, const claw_execution_context_t *ingress,
-    const char *rule, const char *app_id, const char *command, const char *payload_json, claw_router_command_id_t reply_id);
+                                                      const char *rule, const char *app_id, const char *command, const char *payload_json, claw_router_command_id_t reply_id);
 
 typedef enum {
     CLAW_EVENT_ROUTER_UNMATCHED,
@@ -138,7 +138,7 @@ esp_err_t claw_event_router_get_rule_json(claw_event_router_handle_t handle, con
 // read again after reconnect/reboot. replace is compare-and-swap under edits lock.
 esp_err_t claw_event_router_read_rules(claw_event_router_handle_t handle, char **out_json, uint64_t *revision);
 esp_err_t claw_event_router_replace_rules_json(claw_event_router_handle_t handle, const char *json,
-                                              uint64_t expected_revision, uint64_t *out_revision);
+                                               uint64_t expected_revision, uint64_t *out_revision);
 typedef struct {
     size_t queued, active, parked, admitted_count, admitted_bytes, snapshots, snapshot_bytes;
     uint64_t revision;

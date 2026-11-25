@@ -1,4 +1,8 @@
-// SPDX-License-Identifier: Apache-2.0
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "lobster_raster.h"
 
 #include <math.h>
@@ -11,7 +15,10 @@ typedef uint32_t __attribute__((may_alias)) pixel_pair_t;
 
 static void solid_pixels(uint16_t *pixels, size_t count, uint16_t color)
 {
-    if (count && ((uintptr_t)pixels & 3U)) { *pixels++ = color; --count; }
+    if (count && ((uintptr_t)pixels & 3U)) {
+        *pixels++ = color;
+        --count;
+    }
     pixel_pair_t *pairs = (pixel_pair_t *)pixels;
     uint32_t packed = (uint32_t)color | ((uint32_t)color << 16);
     while (count >= 16) {
@@ -19,8 +26,13 @@ static void solid_pixels(uint16_t *pixels, size_t count, uint16_t color)
         pairs[4] = packed; pairs[5] = packed; pairs[6] = packed; pairs[7] = packed;
         pairs += 8; count -= 16;
     }
-    while (count >= 2) { *pairs++ = packed; count -= 2; }
-    if (count) *(uint16_t *)pairs = color;
+    while (count >= 2) {
+        *pairs++ = packed;
+        count -= 2;
+    }
+    if (count) {
+        *(uint16_t *)pairs = color;
+    }
 }
 
 void lobster_raster_clear(lobster_raster_t *r, uint16_t color)
@@ -43,7 +55,7 @@ static uint16_t blend(uint16_t bg, uint16_t fg, unsigned alpha)
 }
 
 lobster_matrix_t lobster_matrix(float x, float y, float angle, float dx, float dy,
-                               float sx, float sy)
+                                float sx, float sy)
 {
     const float radians = angle * 0.01745329252f;
     const float c = cosf(radians), s = sinf(radians);
@@ -57,20 +69,24 @@ lobster_matrix_t lobster_compose(lobster_matrix_t p, lobster_matrix_t q)
 {
     return (lobster_matrix_t) {
         p.a * q.a + p.b * q.c, p.a * q.b + p.b * q.d,
-        p.c * q.a + p.d * q.c, p.c * q.b + p.d * q.d,
-        p.a * q.tx + p.b * q.ty + p.tx,
-        p.c * q.tx + p.d * q.ty + p.ty,
+            p.c * q.a + p.d * q.c, p.c * q.b + p.d * q.d,
+            p.a * q.tx + p.b * q.ty + p.tx,
+            p.c * q.tx + p.d * q.ty + p.ty,
     };
 }
 
 static lobster_point_t apply(lobster_matrix_t m, float x, float y)
 {
-    return (lobster_point_t) {m.a * x + m.b * y + m.tx, m.c * x + m.d * y + m.ty};
+    return (lobster_point_t) {
+        m.a * x + m.b * y + m.tx, m.c * x + m.d * y + m.ty
+    };
 }
 
 static inline void coverage_delta(lobster_raster_t *r, int x, int amount)
 {
-    if (!amount) return;
+    if (!amount) {
+        return;
+    }
     r->events[(unsigned)x >> 5] |= 1U << ((unsigned)x & 31U);
     r->coverage[x] += amount;
 }
@@ -78,17 +94,30 @@ static inline void coverage_delta(lobster_raster_t *r, int x, int amount)
 static void color_run(uint16_t *row, int x, int end, int coverage,
                       uint16_t color, unsigned opacity)
 {
-    if (!coverage || end <= x) return;
+    if (!coverage || end <= x) {
+        return;
+    }
     unsigned alpha = ((unsigned)coverage * opacity) / (VERTICAL_SAMPLES * SAMPLE_COVERAGE);
-    if (alpha >= 256U) solid_pixels(row + x, end - x, color);
-    else if (alpha) for (; x < end; ++x) row[x] = blend(row[x], color, alpha);
+    if (alpha >= 256U) {
+        solid_pixels(row + x, end - x, color);
+    } else if (alpha) {
+        for (; x < end; ++x) {
+            row[x] = blend(row[x], color, alpha);
+        }
+    }
 }
 
 static void coverage_span(lobster_raster_t *r, float a, float b)
 {
-    if (a < 0) a = 0;
-    if (b > r->width) b = (float)r->width;
-    if (b <= a) return;
+    if (a < 0) {
+        a = 0;
+    }
+    if (b > r->width) {
+        b = (float)r->width;
+    }
+    if (b <= a) {
+        return;
+    }
     int first = (int)floorf(a), last = (int)ceilf(b) - 1;
     if (first == last) {
         int amount = (int)((b - a) * SAMPLE_COVERAGE);
@@ -112,24 +141,50 @@ static void fill(lobster_raster_t *r, const lobster_point_t *points, size_t n,
     float lo = (float)r->height, hi = 0;
     int xmin = (int)r->width, xmax = 0;
     for (size_t i = 0; i < n; ++i) {
-        if (points[i].y < lo) lo = points[i].y;
-        if (points[i].y > hi) hi = points[i].y;
-        if (points[i].x < xmin) xmin = (int)floorf(points[i].x);
-        if (points[i].x > xmax) xmax = (int)ceilf(points[i].x);
+        if (points[i].y < lo) {
+            lo = points[i].y;
+        }
+        if (points[i].y > hi) {
+            hi = points[i].y;
+        }
+        if (points[i].x < xmin) {
+            xmin = (int)floorf(points[i].x);
+        }
+        if (points[i].x > xmax) {
+            xmax = (int)ceilf(points[i].x);
+        }
     }
     int y0 = (int)floorf(lo), y1 = (int)ceilf(hi);
-    if (y0 < 0) y0 = 0;
-    if (y1 > (int)r->height) y1 = (int)r->height;
-    if (xmin < 0) xmin = 0;
-    if (xmax > (int)r->width) xmax = (int)r->width;
-    if (xmax <= xmin) return;
+    if (y0 < 0) {
+        y0 = 0;
+    }
+    if (y1 > (int)r->height) {
+        y1 = (int)r->height;
+    }
+    if (xmin < 0) {
+        xmin = 0;
+    }
+    if (xmax > (int)r->width) {
+        xmax = (int)r->width;
+    }
+    if (xmax <= xmin) {
+        return;
+    }
     size_t edge_count = 0;
     for (size_t i = 0, j = n - 1; i < n; j = i++) {
         lobster_point_t a = points[j], b = points[i];
-        if (fabsf(a.y - b.y) < 0.000001f) continue;
-        if (a.y > b.y) { lobster_point_t swap = a; a = b; b = swap; }
+        if (fabsf(a.y - b.y) < 0.000001f) {
+            continue;
+        }
+        if (a.y > b.y) {
+            lobster_point_t swap = a;
+            a = b;
+            b = swap;
+        }
         size_t index = edge_count++;
-        r->edges[index] = (lobster_edge_t) {a.y, b.y, a.x, (b.x - a.x) / (b.y - a.y)};
+        r->edges[index] = (lobster_edge_t) {
+            a.y, b.y, a.x, (b.x - a.x) / (b.y - a.y)
+        };
         size_t k = index;
         while (k && r->edges[r->order[k - 1]].ymin > a.y) {
             r->order[k] = r->order[k - 1];
@@ -144,12 +199,17 @@ static void fill(lobster_raster_t *r, const lobster_point_t *points, size_t n,
         for (int sample = 0; sample < VERTICAL_SAMPLES; ++sample) {
             float scan = y + (sample + 0.5f) / VERTICAL_SAMPLES;
             for (size_t k = 0; k < active_count;) {
-                if (r->edges[r->active[k]].ymax <= scan) r->active[k] = r->active[--active_count];
-                else ++k;
+                if (r->edges[r->active[k]].ymax <= scan) {
+                    r->active[k] = r->active[--active_count];
+                } else {
+                    ++k;
+                }
             }
             while (next_edge < edge_count && r->edges[r->order[next_edge]].ymin <= scan) {
                 unsigned edge = r->order[next_edge++];
-                if (r->edges[edge].ymax > scan) r->active[active_count++] = edge;
+                if (r->edges[edge].ymax > scan) {
+                    r->active[active_count++] = edge;
+                }
             }
             size_t count = 0;
             for (size_t i = 0; i < active_count; ++i) {
@@ -162,7 +222,9 @@ static void fill(lobster_raster_t *r, const lobster_point_t *points, size_t n,
                 }
                 r->crossings[k] = x;
             }
-            for (size_t i = 0; i + 1 < count; i += 2) coverage_span(r, r->crossings[i], r->crossings[i + 1]);
+            for (size_t i = 0; i + 1 < count; i += 2) {
+                coverage_span(r, r->crossings[i], r->crossings[i + 1]);
+            }
         }
         uint16_t *row = r->pixels + (size_t)y * r->width;
         int coverage = 0;
@@ -189,7 +251,9 @@ static void offset(lobster_raster_t *r, size_t n, float distance)
     for (size_t i = 0, j = n - 1; i < n; j = i++) {
         area += r->points[j].x * r->points[i].y - r->points[i].x * r->points[j].y;
     }
-    if (area < 0) distance = -distance;
+    if (area < 0) {
+        distance = -distance;
+    }
     for (size_t i = 0; i < n; ++i) {
         lobster_point_t before = r->points[(i + n - 1) % n];
         lobster_point_t here = r->points[i], after = r->points[(i + 1) % n];
@@ -205,8 +269,12 @@ static void offset(lobster_raster_t *r, size_t n, float distance)
         float factor = fabsf(denominator) > 0.1f ? distance / denominator : 0;
         float limit = fabsf(distance) * 2.5f;
         float length = sqrtf(nx * nx + ny * ny);
-        if (length > 0 && fabsf(factor) * length > limit) factor = copysignf(limit / length, factor);
-        r->expanded[i] = (lobster_point_t) {here.x + nx * factor, here.y + ny * factor};
+        if (length > 0 && fabsf(factor) * length > limit) {
+            factor = copysignf(limit / length, factor);
+        }
+        r->expanded[i] = (lobster_point_t) {
+            here.x + nx * factor, here.y + ny * factor
+        };
     }
 }
 
@@ -218,12 +286,14 @@ static void shape(lobster_raster_t *r, size_t n, uint16_t color, uint16_t stroke
         fill(r, r->expanded, n, stroke, opacity);
         offset(r, n, -line_width * 0.5f);
         fill(r, r->expanded, n, color, opacity);
-    } else fill(r, r->points, n, color, opacity);
+    } else {
+        fill(r, r->points, n, color, opacity);
+    }
 }
 
 void lobster_raster_mesh(lobster_raster_t *r, const lobster_mesh_t *mesh,
-                        lobster_matrix_t matrix, uint16_t color, uint16_t stroke,
-                        float line_width, unsigned opacity)
+                         lobster_matrix_t matrix, uint16_t color, uint16_t stroke,
+                         float line_width, unsigned opacity)
 {
     for (size_t i = 0; i < mesh->count; ++i) {
         r->points[i] = apply(matrix, mesh->xy[i * 2] * 0.25f, mesh->xy[i * 2 + 1] * 0.25f);
@@ -232,8 +302,8 @@ void lobster_raster_mesh(lobster_raster_t *r, const lobster_mesh_t *mesh,
 }
 
 void lobster_raster_ellipse(lobster_raster_t *r, lobster_matrix_t matrix,
-                           float x, float y, float rx, float ry, uint16_t color,
-                           uint16_t stroke, float line_width, unsigned opacity)
+                            float x, float y, float rx, float ry, uint16_t color,
+                            uint16_t stroke, float line_width, unsigned opacity)
 {
     unsigned n = rx > 60 || ry > 60 ? 64 : 32;
     for (unsigned i = 0; i < n; ++i) {

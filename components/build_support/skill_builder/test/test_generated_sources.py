@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Generated skills share source conflict and stale-file rules without modifying source trees."""
 import json
 from pathlib import Path

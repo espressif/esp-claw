@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Exercise the actual poll shim with a socket and a minimal IDF entrypoint."""
 import pathlib
 import subprocess
 import tempfile
 
-SOURCE = pathlib.Path(__file__).resolve().parents[1] / "csrc/claw_rs_http_poll.c"
+SOURCE = pathlib.Path(__file__).resolve().parents[1] / 'csrc/claw_rs_http_poll.c'
 TEST = r'''
 #include <assert.h>
 #include <errno.h>
@@ -80,18 +82,18 @@ int main(void)
 }
 '''
 
-with tempfile.TemporaryDirectory(prefix="claw-http-poll-") as directory:
+with tempfile.TemporaryDirectory(prefix='claw-http-poll-') as directory:
     root = pathlib.Path(directory)
-    (root / "esp_http_client.h").write_text(
-        "typedef int esp_err_t;\n"
-        "typedef void *esp_http_client_handle_t;\n"
-        "esp_err_t esp_http_client_perform(esp_http_client_handle_t);\n"
+    (root / 'esp_http_client.h').write_text(
+        'typedef int esp_err_t;\n'
+        'typedef void *esp_http_client_handle_t;\n'
+        'esp_err_t esp_http_client_perform(esp_http_client_handle_t);\n'
     )
-    (root / "test.c").write_text(TEST)
-    binary = root / "test"
+    (root / 'test.c').write_text(TEST)
+    binary = root / 'test'
     subprocess.run([
-        "cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror",
-        "-pthread", "-I", str(root), str(SOURCE), str(root / "test.c"),
-        "-Wl,--wrap=select", "-o", str(binary),
+        'cc', '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-Wall', '-Wextra', '-Werror',
+        '-pthread', '-I', str(root), str(SOURCE), str(root / 'test.c'),
+        '-Wl,--wrap=select', '-o', str(binary),
     ], check=True)
     subprocess.run([str(binary)], check=True, timeout=10)

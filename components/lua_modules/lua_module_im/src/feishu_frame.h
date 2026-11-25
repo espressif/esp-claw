@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Feishu wire codec. No transport, Lua VM, global state, or capability dispatch.
 #pragma once
 #include "esp_err.h"

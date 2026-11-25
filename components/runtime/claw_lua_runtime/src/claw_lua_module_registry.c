@@ -76,7 +76,9 @@ esp_err_t claw_lua_module_registry_add(claw_lua_module_registry_handle_t handle,
         handle->entries = entries;
         handle->capacity = capacity;
     }
-    handle->entries[handle->count++] = (registry_entry_t){.desc = desc, .ctx = ctx};
+    handle->entries[handle->count++] = (registry_entry_t) {
+        .desc = desc, .ctx = ctx
+    };
     return ESP_OK;
 }
 

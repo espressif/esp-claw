@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Read-only development queries. All buffers belong to the calling job budget.
 #include "claw_lua_internal.h"
 #include <inttypes.h>
@@ -32,7 +37,10 @@ static size_t development_size(lua_State *L, int table, const char *name, size_t
 static int development_close(lua_State *L)
 {
     FILE **file = lua_touserdata(L, 1);
-    if (*file) { fclose(*file); *file = NULL; }
+    if (*file) {
+        fclose(*file);
+        *file = NULL;
+    }
     return 0;
 }
 
@@ -51,12 +59,15 @@ int claw_lua_runtime_check(lua_State *L)
     if (code) {
         luaL_checktype(L, 2, LUA_TSTRING);
         source = lua_tolstring(L, 2, &length);
-        if (length > config->max_script_bytes) return claw_lua_module_error(L, "too_large", "script exceeds compile budget");
+        if (length > config->max_script_bytes) {
+            return claw_lua_module_error(L, "too_large", "script exceeds compile budget");
+        }
     } else {
         luaL_checktype(L, 3, LUA_TSTRING);
         const char *file_path = lua_tolstring(L, 3, &length);
-        if (strlen(file_path) != length || length >= CLAW_LUA_JOB_PATH_SIZE || !claw_lua_runtime_path_access(L, file_path, false, false))
+        if (strlen(file_path) != length || length >= CLAW_LUA_JOB_PATH_SIZE || !claw_lua_runtime_path_access(L, file_path, false, false)) {
             return claw_lua_module_error(L, "path_denied", "script path is not accessible");
+        }
         FILE **guard = lua_newuserdata(L, sizeof(*guard));
         *guard = NULL;
         if (luaL_newmetatable(L, DEVELOPMENT_FILE_MT)) {
@@ -64,9 +75,13 @@ int claw_lua_runtime_check(lua_State *L)
         }
         lua_setmetatable(L, -2);
         *guard = fopen(file_path, "rb");
-        if (!*guard) return claw_lua_module_error(L, "read_failed", "cannot open script");
+        if (!*guard) {
+            return claw_lua_module_error(L, "read_failed", "cannot open script");
+        }
         long bytes = -1;
-        if (!fseek(*guard, 0, SEEK_END)) bytes = ftell(*guard);
+        if (!fseek(*guard, 0, SEEK_END)) {
+            bytes = ftell(*guard);
+        }
         if (bytes < 0 || (size_t)bytes > config->max_script_bytes || fseek(*guard, 0, SEEK_SET)) {
             fclose(*guard); *guard = NULL;
             return claw_lua_module_error(L, "too_large", "cannot read script within compile budget");
@@ -78,9 +93,13 @@ int claw_lua_runtime_check(lua_State *L)
         }
         size_t read = fread(claw_lua_buffer_data(buffer), 1, length, *guard);
         bool ok = read == length && !ferror(*guard);
-        if (fclose(*guard)) ok = false;
+        if (fclose(*guard)) {
+            ok = false;
+        }
         *guard = NULL;
-        if (!ok) return claw_lua_module_error(L, "read_failed", "cannot read complete script");
+        if (!ok) {
+            return claw_lua_module_error(L, "read_failed", "cannot read complete script");
+        }
         source = claw_lua_buffer_data(buffer);
         name = lua_pushfstring(L, "@%s", file_path);
     }
@@ -127,7 +146,10 @@ static int development_snapshot_free(lua_State *L)
 int claw_lua_runtime_diagnostics(lua_State *L)
 {
     lua_settop(L, 1);
-    if (lua_isnoneornil(L, 1)) { lua_newtable(L); lua_replace(L, 1); }
+    if (lua_isnoneornil(L, 1)) {
+        lua_newtable(L);
+        lua_replace(L, 1);
+    }
     luaL_checktype(L, 1, LUA_TTABLE);
     development_field(L, 1, "job_id");
     const char *id = lua_isnil(L, -1) ? claw_lua_runtime_job_id(L) : luaL_checkstring(L, -1);
@@ -152,25 +174,37 @@ int claw_lua_runtime_diagnostics(lua_State *L)
     }
     lua_setmetatable(L, -2);
     esp_err_t err = claw_lua_runtime_get(claw_lua_runtime_from_state(L), id, claw_lua_runtime_context(L), snapshot);
-    if (err != ESP_OK) return claw_lua_module_error(L, "not_found", "job is unavailable in this session");
+    if (err != ESP_OK) {
+        return claw_lua_module_error(L, "not_found", "job is unavailable in this session");
+    }
     // Native buffers guard the copied JSON even if decoding raises or runs out of memory.
     claw_lua_buffer_handle_t copy = claw_lua_buffer_new(L);
     err = claw_lua_buffer_resize(copy, snapshot->length + 1);
-    if (err == ESP_OK) memcpy(claw_lua_buffer_data(copy), snapshot->json, snapshot->length + 1);
+    if (err == ESP_OK) {
+        memcpy(claw_lua_buffer_data(copy), snapshot->json, snapshot->length + 1);
+    }
     claw_lua_runtime_snapshot_free(snapshot);
-    if (err != ESP_OK) return claw_lua_module_error(L, "no_memory", "diagnostic allocation budget exceeded");
+    if (err != ESP_OK) {
+        return claw_lua_module_error(L, "no_memory", "diagnostic allocation budget exceeded");
+    }
     lua_createtable(L, 0, 2);
     int result = lua_gettop(L);
     claw_lua_json_decode(L, claw_lua_buffer_data(copy), strlen(claw_lua_buffer_data(copy)));
     lua_setfield(L, result, "job");
     char *logs = NULL;
     err = claw_lua_runtime_tail(claw_lua_runtime_from_state(L), id, claw_lua_runtime_context(L), since, maximum, &logs);
-    if (err != ESP_OK) return claw_lua_module_error(L, "not_found", "job logs are no longer available");
+    if (err != ESP_OK) {
+        return claw_lua_module_error(L, "not_found", "job logs are no longer available");
+    }
     size_t bytes = strlen(logs) + 1;
     err = claw_lua_buffer_resize(copy, bytes);
-    if (err == ESP_OK) memcpy(claw_lua_buffer_data(copy), logs, bytes);
+    if (err == ESP_OK) {
+        memcpy(claw_lua_buffer_data(copy), logs, bytes);
+    }
     claw_lua_runtime_buffer_free(logs);
-    if (err != ESP_OK) return claw_lua_module_error(L, "no_memory", "diagnostic allocation budget exceeded");
+    if (err != ESP_OK) {
+        return claw_lua_module_error(L, "no_memory", "diagnostic allocation budget exceeded");
+    }
     claw_lua_json_decode(L, claw_lua_buffer_data(copy), bytes - 1);
     lua_setfield(L, result, "logs");
     claw_lua_buffer_release(copy);
@@ -182,17 +216,28 @@ int claw_lua_runtime_resources(lua_State *L)
 {
     const claw_lua_runtime_config_t *config = claw_lua_runtime_config(claw_lua_runtime_from_state(L));
     const char *resource = lua_isnoneornil(L, 1) ? NULL : luaL_checkstring(L, 1);
-    if (!config->hw_registry) return claw_lua_module_error(L, "not_supported", "hardware registry is unavailable");
+    if (!config->hw_registry) {
+        return claw_lua_module_error(L, "not_supported", "hardware registry is unavailable");
+    }
     size_t count = 0;
     esp_err_t err = claw_hw_registry_query(config->hw_registry, resource, NULL, 0, &count);
-    if (err == ESP_ERR_NOT_FOUND) return claw_lua_module_error(L, "not_found", "resource is not registered");
-    if (err != ESP_OK && err != ESP_ERR_INVALID_SIZE) return claw_lua_module_error(L, "query_failed", esp_err_to_name(err));
-    if (count > DEVELOPMENT_RESOURCE_MAX) return claw_lua_module_error(L, "too_large", "hardware query exceeds entry budget");
+    if (err == ESP_ERR_NOT_FOUND) {
+        return claw_lua_module_error(L, "not_found", "resource is not registered");
+    }
+    if (err != ESP_OK && err != ESP_ERR_INVALID_SIZE) {
+        return claw_lua_module_error(L, "query_failed", esp_err_to_name(err));
+    }
+    if (count > DEVELOPMENT_RESOURCE_MAX) {
+        return claw_lua_module_error(L, "too_large", "hardware query exceeds entry budget");
+    }
     claw_lua_buffer_handle_t buffer = claw_lua_buffer_new(L);
-    if (claw_lua_buffer_resize(buffer, (count ? count : 1) * sizeof(claw_hw_entry_t)) != ESP_OK)
+    if (claw_lua_buffer_resize(buffer, (count ? count : 1) * sizeof(claw_hw_entry_t)) != ESP_OK) {
         return claw_lua_module_error(L, "no_memory", "hardware query allocation budget exceeded");
+    }
     err = claw_hw_registry_query(config->hw_registry, resource, claw_lua_buffer_data(buffer), count, &count);
-    if (err != ESP_OK) return claw_lua_module_error(L, "busy", "hardware registry changed; query again");
+    if (err != ESP_OK) {
+        return claw_lua_module_error(L, "busy", "hardware registry changed; query again");
+    }
     claw_lua_json_new_array(L);
     const claw_hw_entry_t *entries = claw_lua_buffer_data(buffer);
     for (size_t i = 0; i < count; ++i) {
@@ -203,7 +248,10 @@ int claw_lua_runtime_resources(lua_State *L)
         lua_pushstring(L, entry->policy == CLAW_HW_SHARED ? "shared" : "exclusive"); lua_setfield(L, -2, "policy");
         lua_pushinteger(L, entry->users); lua_setfield(L, -2, "users");
         lua_pushboolean(L, !entry->users || entry->policy == CLAW_HW_SHARED); lua_setfield(L, -2, "available");
-        if (!strncmp(entry->owner, "lua/job/", 8)) { lua_pushstring(L, entry->owner + 8); lua_setfield(L, -2, "job_id"); }
+        if (!strncmp(entry->owner, "lua/job/", 8)) {
+            lua_pushstring(L, entry->owner + 8);
+            lua_setfield(L, -2, "job_id");
+        }
         lua_rawseti(L, -2, (lua_Integer)i + 1);
     }
     claw_lua_buffer_release(buffer);
@@ -212,8 +260,9 @@ int claw_lua_runtime_resources(lua_State *L)
 
 static void development_limit(lua_State *L, const char *name, uint64_t value)
 {
-    if (value <= (uint64_t)LUA_MAXINTEGER) lua_pushinteger(L, (lua_Integer)value);
-    else {
+    if (value <= (uint64_t)LUA_MAXINTEGER) {
+        lua_pushinteger(L, (lua_Integer)value);
+    } else {
         char decimal[24];
         snprintf(decimal, sizeof(decimal), "%" PRIu64, value);
         lua_pushstring(L, decimal);
@@ -259,13 +308,16 @@ esp_err_t claw_lua_runtime_inspect(claw_lua_runtime_handle_t handle, claw_lua_in
                                    const char *args_json, const claw_execution_context_t *context, char **out_json)
 {
     if (!handle || !context || !context->principal || !context->principal[0] || !out_json ||
-        context->source < CLAW_EXECUTION_MODEL || context->source > CLAW_EXECUTION_MCP ||
-        query > CLAW_LUA_INSPECT_DISPLAY || query < CLAW_LUA_INSPECT_MODULES)
+            context->source < CLAW_EXECUTION_MODEL || context->source > CLAW_EXECUTION_MCP ||
+            query > CLAW_LUA_INSPECT_DISPLAY || query < CLAW_LUA_INSPECT_MODULES) {
         return ESP_ERR_INVALID_ARG;
+    }
     *out_json = NULL;
     const claw_lua_runtime_config_t *config = claw_lua_runtime_config(handle);
     claw_lua_vm_call_t *call = calloc(1, sizeof(*call));
-    if (!call) return ESP_ERR_NO_MEM;
+    if (!call) {
+        return ESP_ERR_NO_MEM;
+    }
     call->runtime = handle;
     call->context = context;
     call->job_id = "inspection";
@@ -273,7 +325,9 @@ esp_err_t claw_lua_runtime_inspect(claw_lua_runtime_handle_t handle, claw_lua_in
     call->budget = claw_lua_budget_create(config->max_vm_bytes);
     call->cancel = claw_lua_cancel_create(NULL);
     const char *code = "return require('runtime').check(args)";
-    if (query == CLAW_LUA_INSPECT_MODULES) code = "return require('runtime').capabilities()";
+    if (query == CLAW_LUA_INSPECT_MODULES) {
+        code = "return require('runtime').capabilities()";
+    }
     if (query == CLAW_LUA_INSPECT_DISPLAY) {
         code = "if not package.preload.display then return {state='module_unavailable'} end "
                "return require('display').probe()";
@@ -283,7 +337,7 @@ esp_err_t claw_lua_runtime_inspect(claw_lua_runtime_handle_t handle, claw_lua_in
         .args_json = args_json ? args_json : "{}",
     };
     esp_err_t err = call->budget && call->cancel
-                        ? claw_lua_runtime_execute_child(call, &request, out_json) : ESP_ERR_NO_MEM;
+                    ? claw_lua_runtime_execute_child(call, &request, out_json) : ESP_ERR_NO_MEM;
     claw_lua_cancel_release(call->cancel);
     claw_lua_budget_release(call->budget);
     free(call);

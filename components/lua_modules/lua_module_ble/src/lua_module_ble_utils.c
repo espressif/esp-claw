@@ -201,7 +201,7 @@ void lua_ble_connection_clear_index(uint8_t conn_index)
     s_conns[conn_index].mtu = s_preferred_mtu;
     for (size_t i = 0; i < LUA_BLE_NOTIFY_SUBSCRIPTION_MAX; i++) {
         if (s_notify_subscriptions[i].attr_handle != 0 &&
-            s_notify_subscriptions[i].conn_index == conn_index) {
+                s_notify_subscriptions[i].conn_index == conn_index) {
             memset(&s_notify_subscriptions[i], 0, sizeof(s_notify_subscriptions[i]));
         }
     }
@@ -328,7 +328,7 @@ void lua_ble_notify_subscription_update(uint8_t conn_index, uint16_t attr_handle
     lua_ble_runtime_lock();
     for (size_t i = 0; i < LUA_BLE_NOTIFY_SUBSCRIPTION_MAX; i++) {
         if (s_notify_subscriptions[i].attr_handle == attr_handle &&
-            s_notify_subscriptions[i].conn_index == conn_index) {
+                s_notify_subscriptions[i].conn_index == conn_index) {
             if (!notify_enabled && !indicate_enabled) {
                 memset(&s_notify_subscriptions[i], 0, sizeof(s_notify_subscriptions[i]));
                 lua_ble_runtime_unlock();
@@ -340,7 +340,7 @@ void lua_ble_notify_subscription_update(uint8_t conn_index, uint16_t attr_handle
             return;
         }
         if (empty_index == LUA_BLE_NOTIFY_SUBSCRIPTION_MAX &&
-            s_notify_subscriptions[i].attr_handle == 0) {
+                s_notify_subscriptions[i].attr_handle == 0) {
             empty_index = i;
         }
     }
@@ -369,7 +369,7 @@ bool lua_module_ble_is_notify_subscribed(uint8_t conn_index, uint16_t attr_handl
     lua_ble_runtime_lock();
     for (size_t i = 0; i < LUA_BLE_NOTIFY_SUBSCRIPTION_MAX; i++) {
         if (s_notify_subscriptions[i].attr_handle == attr_handle &&
-            s_notify_subscriptions[i].conn_index == conn_index) {
+                s_notify_subscriptions[i].conn_index == conn_index) {
             bool enabled = s_notify_subscriptions[i].notify_enabled;
             lua_ble_runtime_unlock();
             return enabled;
@@ -387,7 +387,7 @@ bool lua_module_ble_is_indicate_subscribed(uint8_t conn_index, uint16_t attr_han
     lua_ble_runtime_lock();
     for (size_t i = 0; i < LUA_BLE_NOTIFY_SUBSCRIPTION_MAX; i++) {
         if (s_notify_subscriptions[i].attr_handle == attr_handle &&
-            s_notify_subscriptions[i].conn_index == conn_index) {
+                s_notify_subscriptions[i].conn_index == conn_index) {
             bool enabled = s_notify_subscriptions[i].indicate_enabled;
             lua_ble_runtime_unlock();
             return enabled;
@@ -396,4 +396,3 @@ bool lua_module_ble_is_indicate_subscribed(uint8_t conn_index, uint16_t attr_han
     lua_ble_runtime_unlock();
     return false;
 }
-

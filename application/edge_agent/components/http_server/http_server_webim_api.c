@@ -31,14 +31,20 @@ static void notify_client(void *arg)
     bool valid = false;
     xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);
     for (size_t i = 0; i < WEBIM_WS_CLIENTS; i++) {
-        if (ctx->webim_clients[i].fd == job->fd && ctx->webim_clients[i].generation == job->generation && ctx->webim_server == job->server) valid = true;
+        if (ctx->webim_clients[i].fd == job->fd && ctx->webim_clients[i].generation == job->generation && ctx->webim_server == job->server) {
+            valid = true;
+        }
     }
-    if (ctx->webim_work_count) ctx->webim_work_count--;
+    if (ctx->webim_work_count) {
+        ctx->webim_work_count--;
+    }
     xSemaphoreGive(ctx->webim_lock);
     if (valid && httpd_ws_get_fd_info(job->server, job->fd) == HTTPD_WS_CLIENT_WEBSOCKET) {
         const char *json = "{\"type\":\"sessions.changed\"}";
         httpd_ws_frame_t packet = {.type = HTTPD_WS_TYPE_TEXT, .payload = (uint8_t *)json, .len = strlen(json)};
-        if (httpd_ws_send_frame_async(job->server, job->fd, &packet) != ESP_OK) http_server_webim_ws_fd_remove(job->fd);
+        if (httpd_ws_send_frame_async(job->server, job->fd, &packet) != ESP_OK) {
+            http_server_webim_ws_fd_remove(job->fd);
+        }
     }
     free(job);
 }
@@ -47,14 +53,26 @@ static void catalog_changed(void *arg)
 {
     (void)arg;
     http_server_ctx_t *ctx = http_server_ctx();
-    if (!ctx->webim_lock) return;
+    if (!ctx->webim_lock) {
+        return;
+    }
     xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);
     for (size_t i = 0; ctx->webim_server && i < WEBIM_WS_CLIENTS && ctx->webim_work_count < WEBIM_WS_WORK_MAX; i++) {
-        if (ctx->webim_clients[i].fd < 0) continue;
+        if (ctx->webim_clients[i].fd < 0) {
+            continue;
+        }
         webim_notice_t *job = malloc(sizeof(*job));
-        if (!job) { ESP_LOGW("http_webim", "No memory for notification"); break; }
-        *job = (webim_notice_t){ctx->webim_server, ctx->webim_clients[i].fd, ctx->webim_clients[i].generation};
-        if (httpd_queue_work(ctx->webim_server, notify_client, job) != ESP_OK) { free(job); break; }
+        if (!job) {
+            ESP_LOGW("http_webim", "No memory for notification");
+            break;
+        }
+        *job = (webim_notice_t) {
+            ctx->webim_server, ctx->webim_clients[i].fd, ctx->webim_clients[i].generation
+        };
+        if (httpd_queue_work(ctx->webim_server, notify_client, job) != ESP_OK) {
+            free(job);
+            break;
+        }
         ctx->webim_work_count++;
     }
     xSemaphoreGive(ctx->webim_lock);
@@ -62,16 +80,24 @@ static void catalog_changed(void *arg)
 
 static esp_err_t outbound(const claw_im_gateway_message_t *message, void *arg)
 {
-    if (message && message->channel && strcmp(message->channel, "web") == 0) catalog_changed(arg);
+    if (message && message->channel && strcmp(message->channel, "web") == 0) {
+        catalog_changed(arg);
+    }
     return ESP_OK;
 }
 
 void http_server_webim_ws_fd_remove(int fd)
 {
     http_server_ctx_t *ctx = http_server_ctx();
-    if (!ctx->webim_lock) return;
+    if (!ctx->webim_lock) {
+        return;
+    }
     xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);
-    for (size_t i = 0; i < WEBIM_WS_CLIENTS; i++) if (ctx->webim_clients[i].fd == fd) ctx->webim_clients[i].fd = -1;
+    for (size_t i = 0; i < WEBIM_WS_CLIENTS; i++) {
+        if (ctx->webim_clients[i].fd == fd) {
+            ctx->webim_clients[i].fd = -1;
+        }
+    }
     xSemaphoreGive(ctx->webim_lock);
 }
 
@@ -84,20 +110,28 @@ void http_server_webim_stop(void)
         http_server_runtime_release();
     }
     http_server_ctx_t *ctx = http_server_ctx();
-    if (!ctx->webim_lock) return;
+    if (!ctx->webim_lock) {
+        return;
+    }
     xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);
     ctx->webim_server = NULL;
-    for (size_t i = 0; i < WEBIM_WS_CLIENTS; i++) ctx->webim_clients[i].fd = -1;
+    for (size_t i = 0; i < WEBIM_WS_CLIENTS; i++) {
+        ctx->webim_clients[i].fd = -1;
+    }
     xSemaphoreGive(ctx->webim_lock);
 }
 
 esp_err_t http_server_webim_bind_im(void)
 {
     const http_server_runtime_t *runtime = http_server_runtime_acquire();
-    if (!runtime) return ESP_ERR_INVALID_STATE;
+    if (!runtime) {
+        return ESP_ERR_INVALID_STATE;
+    }
     claw_im_catalog_set_change_callback(runtime->catalog, catalog_changed, NULL);
     esp_err_t err = claw_im_local_register_cb(runtime->local, outbound, NULL);
-    if (err == ESP_OK) err = http_server_webim_stream_bind(runtime->agent);
+    if (err == ESP_OK) {
+        err = http_server_webim_stream_bind(runtime->agent);
+    }
     http_server_runtime_release();
     return err;
 }
@@ -105,7 +139,9 @@ esp_err_t http_server_webim_bind_im(void)
 static esp_err_t status_handler(httpd_req_t *req)
 {
     cJSON *root = cJSON_CreateObject();
-    if (!root) return http_server_webim_error(req, ESP_ERR_NO_MEM);
+    if (!root) {
+        return http_server_webim_error(req, ESP_ERR_NO_MEM);
+    }
     cJSON_AddBoolToObject(root, "bound", claw_im_gateway_channel_is_available(http_server_runtime()->gateway, "web"));
     cJSON_AddStringToObject(root, "boot_id", http_server_ctx()->boot_id);
     return http_server_send_json_response(req, root);
@@ -113,15 +149,27 @@ static esp_err_t status_handler(httpd_req_t *req)
 
 static esp_err_t ws_handler(httpd_req_t *req)
 {
-    if (req->method == HTTP_GET) return ESP_OK;
+    if (req->method == HTTP_GET) {
+        return ESP_OK;
+    }
     httpd_ws_frame_t packet = {0};
     esp_err_t err = httpd_ws_recv_frame(req, &packet, 0);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     int fd = httpd_req_to_sockfd(req);
-    if (packet.type == HTTPD_WS_TYPE_CLOSE) { http_server_webim_ws_fd_remove(fd); return ESP_OK; }
-    if (packet.len > 512) { httpd_sess_trigger_close(req->handle, fd); return ESP_ERR_INVALID_SIZE; }
+    if (packet.type == HTTPD_WS_TYPE_CLOSE) {
+        http_server_webim_ws_fd_remove(fd);
+        return ESP_OK;
+    }
+    if (packet.len > 512) {
+        httpd_sess_trigger_close(req->handle, fd);
+        return ESP_ERR_INVALID_SIZE;
+    }
     uint8_t *data = calloc(1, packet.len + 1);
-    if (!data) return ESP_ERR_NO_MEM;
+    if (!data) {
+        return ESP_ERR_NO_MEM;
+    }
     packet.payload = data;
     err = httpd_ws_recv_frame(req, &packet, packet.len);
     cJSON *json = err == ESP_OK ? cJSON_Parse((char *)data) : NULL;
@@ -134,45 +182,70 @@ static esp_err_t ws_handler(httpd_req_t *req)
     if (subscribe && session && session[0]) {
         info = calloc(1, sizeof(*info));
         err = info ? claw_im_catalog_get(http_server_runtime()->catalog, session, info) : ESP_ERR_NO_MEM;
-        if (err != ESP_OK) subscribe = false;
+        if (err != ESP_OK) {
+            subscribe = false;
+        }
     }
     cJSON_Delete(json);
-    if (!subscribe) { free(info); return err; }
+    if (!subscribe) {
+        free(info);
+        return err;
+    }
     http_server_ctx_t *ctx = http_server_ctx();
     bool registered = false;
     xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);
     int available = -1;
     for (size_t i = 0; i < WEBIM_WS_CLIENTS; i++) {
-        if (ctx->webim_clients[i].fd == fd) { available = i; break; }
-        if (ctx->webim_clients[i].fd < 0 && available < 0) available = i;
+        if (ctx->webim_clients[i].fd == fd) {
+            available = i;
+            break;
+        }
+        if (ctx->webim_clients[i].fd < 0 && available < 0) {
+            available = i;
+        }
     }
     if (!registered && available >= 0) {
         if (ctx->webim_clients[available].fd != fd ||
-            ctx->webim_clients[available].session_id != (info ? info->session_id : 0))
+                ctx->webim_clients[available].session_id != (info ? info->session_id : 0)) {
             ctx->webim_clients[available].generation = ++ctx->webim_generation;
+        }
         ctx->webim_clients[available].fd = fd;
         ctx->webim_clients[available].session_id = info ? info->session_id : 0;
         strlcpy(ctx->webim_clients[available].session, info ? info->id : "", sizeof(ctx->webim_clients[available].session));
         registered = true;
     }
     xSemaphoreGive(ctx->webim_lock);
-    if (!registered) { free(info); httpd_sess_trigger_close(req->handle, fd); return ESP_ERR_NO_MEM; }
+    if (!registered) {
+        free(info);
+        httpd_sess_trigger_close(req->handle, fd);
+        return ESP_ERR_NO_MEM;
+    }
     char response[128];
     snprintf(response, sizeof(response), "{\"type\":\"subscribed\",\"boot_id\":\"%s\",\"session\":\"%s\"}", ctx->boot_id, info ? info->id : "");
     free(info);
-    packet = (httpd_ws_frame_t){.type = HTTPD_WS_TYPE_TEXT, .payload = (uint8_t *)response, .len = strlen(response)};
+    packet = (httpd_ws_frame_t) {
+        .type = HTTPD_WS_TYPE_TEXT, .payload = (uint8_t *)response, .len = strlen(response)
+    };
     return httpd_ws_send_frame(req, &packet);
 }
 
 esp_err_t http_server_register_webim_routes(httpd_handle_t server)
 {
     http_server_ctx_t *ctx = http_server_ctx();
-    if (!ctx->webim_lock) ctx->webim_lock = xSemaphoreCreateMutex();
-    if (!ctx->webim_lock) return ESP_ERR_NO_MEM;
+    if (!ctx->webim_lock) {
+        ctx->webim_lock = xSemaphoreCreateMutex();
+    }
+    if (!ctx->webim_lock) {
+        return ESP_ERR_NO_MEM;
+    }
     ctx->webim_server = server;
     esp_err_t stream_err = http_server_webim_stream_start();
-    if (stream_err != ESP_OK) return stream_err;
-    for (size_t i = 0; i < WEBIM_WS_CLIENTS; i++) ctx->webim_clients[i].fd = -1;
+    if (stream_err != ESP_OK) {
+        return stream_err;
+    }
+    for (size_t i = 0; i < WEBIM_WS_CLIENTS; i++) {
+        ctx->webim_clients[i].fd = -1;
+    }
     static const httpd_uri_t routes[] = {
         {.uri = "/api/webim/status", .method = HTTP_GET, .handler = status_handler},
         {.uri = "/api/webim/send", .method = HTTP_POST, .handler = http_server_webim_send_session},
@@ -180,7 +253,9 @@ esp_err_t http_server_register_webim_routes(httpd_handle_t server)
     };
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
         esp_err_t err = http_server_register_runtime_route(server, &routes[i]);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
     }
     return ESP_OK;
 }

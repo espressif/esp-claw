@@ -292,7 +292,7 @@ static void watcher_store_locked(watcher_context_t *watcher, const mosaico_modul
 
     pending->has_previous_descriptor = false;
     if ((changes & MOSAICO_MODULE_CHANGE_PRESENCE) && info->presence == MOSAICO_MODULE_PRESENCE_ABSENT &&
-        watcher->has_last_valid[slot]) {
+            watcher->has_last_valid[slot]) {
         pending->previous_descriptor = watcher->last_valid[slot];
         pending->has_previous_descriptor = true;
         watcher->has_last_valid[slot] = false;

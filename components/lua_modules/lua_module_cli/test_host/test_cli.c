@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Native callbacks exercise owned argv, explicit streams and runtime cleanup boundaries.
 #include <assert.h>
 #include <stdatomic.h>
@@ -14,28 +19,34 @@ const char *claw_paths_get(claw_path_root_t root)
 {
     return roots[root];
 }
+
 static atomic_bool paused, started;
 static FILE *normal_stdout;
 static const claw_execution_context_t context = {
-    .source = CLAW_EXECUTION_MODEL, .principal = "cli-test", .session_id = 123};
+    .source = CLAW_EXECUTION_MODEL, .principal = "cli-test", .session_id = 123
+};
 static int echo(lua_cli_call_handle_t call, int argc, const char *const *argv, void *ctx)
 {
     (void)ctx;
     assert(stdout == normal_stdout);
     assert(lua_cli_call_context(call)->session_id == 123);
-    for (int i = 1; i < argc; ++i)
+    for (int i = 1; i < argc; ++i) {
         fprintf(lua_cli_call_output(call), "[%s]", argv[i]);
+    }
     return 0;
 }
+
 static int large(lua_cli_call_handle_t call, int argc, const char *const *argv, void *ctx)
 {
     (void)argc;
     (void)argv;
     (void)ctx;
-    for (unsigned i = 0; i < 100 && !lua_cli_call_stop_requested(call); ++i)
+    for (unsigned i = 0; i < 100 && !lua_cli_call_stop_requested(call); ++i) {
         fputs("搜索", lua_cli_call_output(call));
+    }
     return 0;
 }
+
 static int fail(lua_cli_call_handle_t call, int argc, const char *const *argv, void *ctx)
 {
     (void)argc;
@@ -44,6 +55,7 @@ static int fail(lua_cli_call_handle_t call, int argc, const char *const *argv, v
     fputs("details", lua_cli_call_output(call));
     return 7;
 }
+
 static int binary(lua_cli_call_handle_t call, int argc, const char *const *argv, void *ctx)
 {
     (void)argc;
@@ -53,16 +65,19 @@ static int binary(lua_cli_call_handle_t call, int argc, const char *const *argv,
     fwrite(bytes, 1, sizeof(bytes), lua_cli_call_output(call));
     return 0;
 }
+
 static int blocking(lua_cli_call_handle_t call, int argc, const char *const *argv, void *ctx)
 {
     (void)argc;
     (void)argv;
     (void)ctx;
     atomic_store(&started, true);
-    while (atomic_load(&paused) && !lua_cli_call_stop_requested(call))
+    while (atomic_load(&paused) && !lua_cli_call_stop_requested(call)) {
         usleep(1000);
+    }
     return 0;
 }
+
 static char *run(claw_lua_runtime_handle_t runtime, const char *code, claw_lua_job_status_t status)
 {
     claw_lua_request_t request = {.code = code};
@@ -70,14 +85,16 @@ static char *run(claw_lua_runtime_handle_t runtime, const char *code, claw_lua_j
     assert(claw_lua_runtime_submit(runtime, &request, &context, id) == ESP_OK);
     claw_lua_job_snapshot_t result = {0};
     assert(claw_lua_runtime_wait(runtime, id, &context, 5000, &result) == ESP_OK);
-    if (result.status != status)
+    if (result.status != status) {
         fprintf(stderr, "Unexpected CLI result: %s\n", result.json);
+    }
     assert(result.status == status);
     char *json = result.json;
     result.json = NULL;
     claw_lua_runtime_snapshot_free(&result);
     return json;
 }
+
 static int nested(lua_cli_call_handle_t call, int argc, const char *const *argv, void *ctx)
 {
     (void)argc;
@@ -88,15 +105,18 @@ static int nested(lua_cli_call_handle_t call, int argc, const char *const *argv,
     fputs("nested blocked", lua_cli_call_output(call));
     return 0;
 }
+
 static void check(claw_lua_runtime_handle_t runtime, const char *code, claw_lua_job_status_t status,
                   const char *fragment)
 {
     char *json = run(runtime, code, status);
-    if (!strstr(json, fragment))
+    if (!strstr(json, fragment)) {
         fprintf(stderr, "Missing %s in %s\n", fragment, json);
+    }
     assert(strstr(json, fragment));
     free(json);
 }
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -124,7 +144,8 @@ int main(int argc, char **argv)
                                         .task_stack_bytes = 16384,
                                         .system_root = system,
                                         .data_root = data,
-                                        .results_dir = results};
+                                        .results_dir = results
+                                       };
     claw_lua_runtime_handle_t runtime;
     assert(claw_lua_runtime_create(&config, &runtime) == ESP_OK);
     lua_cli_handle_t module;
@@ -139,9 +160,11 @@ int main(int argc, char **argv)
         {.name = "fail", .description = "Nonzero exit", .usage = "fail", .execute = fail},
         {.name = "binary", .description = "Binary output", .usage = "binary", .execute = binary},
         {.name = "block", .description = "Wait cooperatively", .usage = "block", .execute = blocking},
-        {.name = "nested", .description = "Reentrant call", .usage = "nested", .execute = nested, .user_ctx = runtime}};
-    for (unsigned i = 0; i < sizeof(commands) / sizeof(*commands); ++i)
+        {.name = "nested", .description = "Reentrant call", .usage = "nested", .execute = nested, .user_ctx = runtime}
+    };
+    for (unsigned i = 0; i < sizeof(commands) / sizeof(*commands); ++i) {
         assert(lua_cli_register_command(module, &commands[i]) == ESP_OK);
+    }
     assert(lua_cli_register_command(module, &commands[0]) == ESP_ERR_INVALID_STATE);
     check(runtime, "return require('cli').run([[echo a 'b c' \"\" x\\ y]])", CLAW_LUA_JOB_DONE, "[a][b c][][x y]");
     check(runtime, "return require('cli').run('echo ; denied')", CLAW_LUA_JOB_DONE, "[;][denied]");
@@ -160,15 +183,18 @@ int main(int argc, char **argv)
         atomic_store(&paused, true);
         atomic_store(&started, false);
         claw_lua_request_t request = {
-            .code = "return require('cli').run('block')", .timeout_ms = cancel ? 5000 : 50, .timeout_set = true};
+            .code = "return require('cli').run('block')", .timeout_ms = cancel ? 5000 : 50, .timeout_set = true
+        };
         claw_lua_job_id_t id;
         assert(claw_lua_runtime_submit(runtime, &request, &context, id) == ESP_OK);
-        for (unsigned i = 0; i < 3000 && !atomic_load(&started); ++i)
+        for (unsigned i = 0; i < 3000 && !atomic_load(&started); ++i) {
             usleep(1000);
+        }
         assert(atomic_load(&started));
         check(runtime, "return require('cli').run('echo blocked')", CLAW_LUA_JOB_FAILED, "busy");
-        if (cancel)
+        if (cancel) {
             assert(claw_lua_runtime_cancel(runtime, id, &context) == ESP_OK);
+        }
         claw_lua_job_snapshot_t result = {0};
         assert(claw_lua_runtime_wait(runtime, id, &context, 5000, &result) == ESP_OK);
         assert(result.status == (cancel ? CLAW_LUA_JOB_STOPPED : CLAW_LUA_JOB_TIMEOUT));

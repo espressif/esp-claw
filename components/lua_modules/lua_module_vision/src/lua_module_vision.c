@@ -315,7 +315,10 @@ esp_err_t lua_module_vision_register(claw_lua_runtime_handle_t runtime)
         return err;
     }
 #endif
-    static const struct { const char *name; lua_CFunction open; } modules[] = {
+    static const struct {
+        const char *name;
+        lua_CFunction open;
+    } modules[] = {
 #if CONFIG_LUA_MODULE_VISION_MOTION_DETECT
         {"motion_detect", luaopen_motion_detect},
 #endif
@@ -331,7 +334,9 @@ esp_err_t lua_module_vision_register(claw_lua_runtime_handle_t runtime)
     };
     for (size_t i = 0; i < sizeof(modules) / sizeof(modules[0]); ++i) {
         esp_err_t result = claw_lua_runtime_register_module(runtime, modules[i].name, modules[i].open, NULL, NULL);
-        if (result != ESP_OK) return result;
+        if (result != ESP_OK) {
+            return result;
+        }
     }
     return ESP_OK;
 #endif

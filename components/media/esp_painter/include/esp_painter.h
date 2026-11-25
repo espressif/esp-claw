@@ -65,16 +65,16 @@ typedef struct {
 esp_err_t esp_painter_init(esp_painter_config_t *config, esp_painter_handle_t *handle);
 
 esp_err_t esp_painter_draw_string(esp_painter_handle_t handle, uint8_t *buffer, uint32_t buffer_size,
-                                 uint16_t x, uint16_t y, const esp_painter_basic_font_t *font,
-                                 esp_painter_color_t color, const char* text);
+                                  uint16_t x, uint16_t y, const esp_painter_basic_font_t *font,
+                                  esp_painter_color_t color, const char* text);
 
 esp_err_t esp_painter_draw_string_rgb565(esp_painter_handle_t handle, uint8_t *buffer, uint32_t buffer_size,
                                          uint16_t x, uint16_t y, const esp_painter_basic_font_t *font,
                                          uint16_t color565, const char *text);
 
 esp_err_t esp_painter_draw_string_format(esp_painter_handle_t handle, uint8_t *buffer, uint32_t buffer_size,
-                                       uint16_t x, uint16_t y, const esp_painter_basic_font_t *font,
-                                       esp_painter_color_t color, const char* fmt, ...);
+                                         uint16_t x, uint16_t y, const esp_painter_basic_font_t *font,
+                                         esp_painter_color_t color, const char* fmt, ...);
 
 esp_err_t esp_painter_deinit(esp_painter_handle_t handle);
 

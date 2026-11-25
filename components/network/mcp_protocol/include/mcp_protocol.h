@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Shared limits at the MCP SDK's cJSON/16-bit wire boundary.
 #pragma once
 #include <stdbool.h>

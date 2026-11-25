@@ -1,11 +1,21 @@
-// SPDX-License-Identifier: Apache-2.0
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #pragma once
 #include "lobster_meshes.h"
 #include "lobster_scene.h"
 
-typedef struct { float x, y; } lobster_point_t;
-typedef struct { float a, b, c, d, tx, ty; } lobster_matrix_t;
-typedef struct { float ymin, ymax, x, slope; } lobster_edge_t;
+typedef struct {
+    float x, y;
+} lobster_point_t;
+typedef struct {
+    float a, b, c, d, tx, ty;
+} lobster_matrix_t;
+typedef struct {
+    float ymin, ymax, x, slope;
+} lobster_edge_t;
 typedef struct {
     uint16_t *pixels;
     unsigned width, height;
@@ -24,7 +34,7 @@ void lobster_raster_clear(lobster_raster_t *r, uint16_t color);
 lobster_matrix_t lobster_matrix(float x, float y, float angle, float dx, float dy, float sx, float sy);
 lobster_matrix_t lobster_compose(lobster_matrix_t parent, lobster_matrix_t child);
 void lobster_raster_mesh(lobster_raster_t *r, const lobster_mesh_t *mesh, lobster_matrix_t matrix,
-                        uint16_t color, uint16_t stroke, float line_width, unsigned opacity);
+                         uint16_t color, uint16_t stroke, float line_width, unsigned opacity);
 void lobster_raster_ellipse(lobster_raster_t *r, lobster_matrix_t matrix, float x, float y,
-                           float rx, float ry, uint16_t color, uint16_t stroke,
-                           float line_width, unsigned opacity);
+                            float rx, float ry, uint16_t color, uint16_t stroke,
+                            float line_width, unsigned opacity);

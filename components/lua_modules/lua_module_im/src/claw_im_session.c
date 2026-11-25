@@ -111,7 +111,7 @@ static esp_err_t claw_im_session_load_bindings_locked(claw_im_session_handle_t h
         return err;
     }
     if (blob_size < sizeof(*header) ||
-        blob_size > sizeof(*header) + CLAW_IM_SESSION_CURSOR_CAPACITY * sizeof(*records)) {
+            blob_size > sizeof(*header) + CLAW_IM_SESSION_CURSOR_CAPACITY * sizeof(*records)) {
         ESP_LOGE(TAG, "binding store has invalid size=%u", (unsigned)blob_size);
         nvs_close(handle);
         return ESP_ERR_INVALID_SIZE;
@@ -132,7 +132,7 @@ static esp_err_t claw_im_session_load_bindings_locked(claw_im_session_handle_t h
 
     header = blob;
     if (header->magic != CLAW_IM_SESSION_BINDING_MAGIC || header->version != CLAW_IM_SESSION_BINDING_VERSION ||
-        header->count > CLAW_IM_SESSION_CURSOR_CAPACITY) {
+            header->count > CLAW_IM_SESSION_CURSOR_CAPACITY) {
         ESP_LOGE(TAG, "binding store header invalid: magic=%" PRIx32 " version=%u count=%u", header->magic,
                  (unsigned)header->version, (unsigned)header->count);
         free(blob);
@@ -152,8 +152,8 @@ static esp_err_t claw_im_session_load_bindings_locked(claw_im_session_handle_t h
         const claw_im_session_binding_record_t *record = &records[i];
 
         if (record->session_id == 0 || !memchr(record->channel, '\0', sizeof(record->channel)) ||
-            !memchr(record->chat_id, '\0', sizeof(record->chat_id)) ||
-            !claw_im_session_key_valid(record->channel, record->chat_id)) {
+                !memchr(record->chat_id, '\0', sizeof(record->chat_id)) ||
+                !claw_im_session_key_valid(record->channel, record->chat_id)) {
             ESP_LOGE(TAG, "binding store record %u is invalid", (unsigned)i);
             memset(h->cursors, 0, sizeof(h->cursors));
             free(blob);
@@ -161,7 +161,7 @@ static esp_err_t claw_im_session_load_bindings_locked(claw_im_session_handle_t h
         }
         for (size_t j = 0; j < i; j++) {
             if (strcmp(h->cursors[j].channel, record->channel) == 0 &&
-                strcmp(h->cursors[j].chat_id, record->chat_id) == 0) {
+                    strcmp(h->cursors[j].chat_id, record->chat_id) == 0) {
                 ESP_LOGE(TAG, "binding store record %u is duplicated", (unsigned)i);
                 memset(h->cursors, 0, sizeof(h->cursors));
                 free(blob);
@@ -251,8 +251,9 @@ static esp_err_t claw_im_session_persist_bindings_locked(claw_im_session_handle_
 
 static esp_err_t claw_im_session_lock(claw_im_session_handle_t h)
 {
-    if (!h)
+    if (!h) {
         return ESP_ERR_INVALID_ARG;
+    }
     esp_err_t err;
     xSemaphoreTake(h->mutex, portMAX_DELAY);
     err = claw_im_session_load_bindings_locked(h);
@@ -378,20 +379,21 @@ static esp_err_t claw_im_session_wrap_message(const char *channel, const char *c
     }
     *out_message = NULL;
     if (!claw_im_session_xml_escaped_size(channel, &channel_size) ||
-        !claw_im_session_xml_escaped_size(chat_id, &chat_id_size) ||
-        !claw_im_session_xml_escaped_size(text, &text_size) ||
-        !claw_im_session_add_size(&total_size, sizeof(open) - 1) ||
-        !claw_im_session_add_size(&total_size, channel_size) ||
-        !claw_im_session_add_size(&total_size, sizeof(chat_id_open) - 1) ||
-        !claw_im_session_add_size(&total_size, chat_id_size) ||
-        !claw_im_session_add_size(&total_size, sizeof(body_open) - 1) ||
-        !claw_im_session_add_size(&total_size, text_size) ||
-        !claw_im_session_add_size(&total_size, sizeof(close) - 1)) {
+            !claw_im_session_xml_escaped_size(chat_id, &chat_id_size) ||
+            !claw_im_session_xml_escaped_size(text, &text_size) ||
+            !claw_im_session_add_size(&total_size, sizeof(open) - 1) ||
+            !claw_im_session_add_size(&total_size, channel_size) ||
+            !claw_im_session_add_size(&total_size, sizeof(chat_id_open) - 1) ||
+            !claw_im_session_add_size(&total_size, chat_id_size) ||
+            !claw_im_session_add_size(&total_size, sizeof(body_open) - 1) ||
+            !claw_im_session_add_size(&total_size, text_size) ||
+            !claw_im_session_add_size(&total_size, sizeof(close) - 1)) {
         return ESP_ERR_INVALID_SIZE;
     }
 
-    if (total_size > CLAW_IM_SESSION_MESSAGE_BYTES + 1)
+    if (total_size > CLAW_IM_SESSION_MESSAGE_BYTES + 1) {
         return ESP_ERR_INVALID_SIZE;
+    }
     message = malloc(total_size);
     if (!message) {
         return ESP_ERR_NO_MEM;
@@ -417,36 +419,44 @@ esp_err_t claw_im_session_publish_message(claw_im_session_handle_t h, const char
                                           const char *chat_id, claw_agent_session_persistence_t persistence,
                                           const char *text, const char *sender_id, const char *message_id)
 {
-    if (!h || !source || !source[0] || !claw_im_session_key_valid(channel, chat_id) || !text)
+    if (!h || !source || !source[0] || !claw_im_session_key_valid(channel, chat_id) || !text) {
         return ESP_ERR_INVALID_ARG;
-    if (strlen(text) > CLAW_IM_SESSION_MESSAGE_BYTES)
+    }
+    if (strlen(text) > CLAW_IM_SESSION_MESSAGE_BYTES) {
         return ESP_ERR_INVALID_SIZE;
+    }
     claw_event_t *event = calloc(1, sizeof(*event));
-    if (!event)
+    if (!event) {
         return ESP_ERR_NO_MEM;
+    }
     esp_err_t err = ESP_ERR_INVALID_SIZE;
     char *wrapped = NULL;
     if (strlen(source) >= sizeof(event->source) || strlen(channel) >= sizeof(event->source_channel) ||
-        (sender_id && strlen(sender_id) >= sizeof(event->sender_id)) ||
-        (message_id && strlen(message_id) >= sizeof(event->message_id)))
+            (sender_id && strlen(sender_id) >= sizeof(event->sender_id)) ||
+            (message_id && strlen(message_id) >= sizeof(event->message_id))) {
         goto done;
+    }
     claw_im_session_input_t input = {0};
     if (!claw_im_session_command_matches(text)) {
         err = claw_im_session_wrap_message(channel, chat_id, text, &wrapped);
-        if (err != ESP_OK)
+        if (err != ESP_OK) {
             goto done;
+        }
         err = claw_im_session_prepare_input(h, channel, chat_id, persistence, &input);
-        if (err != ESP_OK)
+        if (err != ESP_OK) {
             goto done;
+        }
         if (h->catalog && persistence == CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT) {
             esp_err_t note = claw_im_catalog_note(h->catalog, input.session_id, channel, chat_id, text);
-            if (note != ESP_OK)
+            if (note != ESP_OK) {
                 ESP_LOGW(TAG, "Cannot update session catalog: %s", esp_err_to_name(note));
+            }
         }
     }
     err = claw_im_session_lock(h);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         goto done;
+    }
     uint64_t sequence = ++h->sequence;
     claw_im_session_unlock(h);
     snprintf(event->event_id, sizeof(event->event_id), "im-%s-%" PRIu64, h->bindings_namespace, sequence);
@@ -455,8 +465,9 @@ esp_err_t claw_im_session_publish_message(claw_im_session_handle_t h, const char
     strcpy(event->chat_id, chat_id);
     strcpy(event->event_type, "message");
     strcpy(event->content_type, "text");
-    if (sender_id)
+    if (sender_id) {
         strcpy(event->sender_id, sender_id);
+    }
     if (message_id) {
         strcpy(event->message_id, message_id);
         strcpy(event->correlation_id, message_id);
@@ -609,7 +620,9 @@ esp_err_t claw_im_session_select(claw_im_session_handle_t h, const char *channel
         return err;
     }
     cursor = claw_im_session_find_locked(h, channel, chat_id);
-    if (!cursor) cursor = claw_im_session_allocate_locked(h);
+    if (!cursor) {
+        cursor = claw_im_session_allocate_locked(h);
+    }
     if (!cursor) {
         claw_im_session_unlock(h);
         return ESP_ERR_NO_MEM;
@@ -747,15 +760,18 @@ esp_err_t claw_im_session_note_input_request(claw_im_session_handle_t h, const c
 esp_err_t claw_im_session_get_input_request(claw_im_session_handle_t h, const char *channel, const char *chat_id,
                                             uint32_t session_id, uint32_t *request_id)
 {
-    if (!h || !claw_im_session_key_valid(channel, chat_id) || !session_id || !request_id)
+    if (!h || !claw_im_session_key_valid(channel, chat_id) || !session_id || !request_id) {
         return ESP_ERR_INVALID_ARG;
+    }
     *request_id = 0;
     esp_err_t err = claw_im_session_lock(h);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         return err;
+    }
     claw_im_session_cursor_t *cursor = claw_im_session_find_locked(h, channel, chat_id);
-    if (cursor && cursor->request_session_id == session_id)
+    if (cursor && cursor->request_session_id == session_id) {
         *request_id = cursor->request_id;
+    }
     claw_im_session_unlock(h);
     return ESP_OK;
 }
@@ -773,7 +789,7 @@ esp_err_t claw_im_session_clear_input_request(claw_im_session_handle_t h, uint32
     }
     for (size_t i = 0; i < CLAW_IM_SESSION_CURSOR_CAPACITY; i++) {
         if (h->cursors[i].occupied && h->cursors[i].request_session_id == session_id &&
-            h->cursors[i].request_id == request_id) {
+                h->cursors[i].request_id == request_id) {
             h->cursors[i].request_session_id = 0;
             h->cursors[i].request_id = 0;
         }
@@ -806,12 +822,14 @@ esp_err_t claw_im_session_clear_session_input(claw_im_session_handle_t h, uint32
 esp_err_t claw_im_session_create(const claw_im_session_config_t *config, claw_im_session_handle_t *out)
 {
     if (!config || !out || !config->agent || !config->publish || !config->bindings_namespace ||
-        !config->bindings_namespace[0] || strlen(config->bindings_namespace) >= 16)
+            !config->bindings_namespace[0] || strlen(config->bindings_namespace) >= 16) {
         return ESP_ERR_INVALID_ARG;
+    }
     *out = NULL;
     claw_im_session_handle_t h = calloc(1, sizeof(*h));
-    if (!h)
+    if (!h) {
         return ESP_ERR_NO_MEM;
+    }
     h->agent = config->agent;
     h->catalog = config->catalog;
     h->publish = config->publish;
@@ -832,25 +850,31 @@ esp_err_t claw_im_session_create(const claw_im_session_config_t *config, claw_im
     *out = h;
     return ESP_OK;
 }
+
 esp_err_t claw_im_session_delete(claw_im_session_handle_t h)
 {
-    if (!h)
+    if (!h) {
         return ESP_OK;
+    }
     esp_err_t err = claw_im_session_lock(h);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         return err;
+    }
     claw_im_session_unlock(h);
     vSemaphoreDelete(h->mutex);
     free(h);
     return ESP_OK;
 }
+
 esp_err_t claw_im_session_command(claw_im_session_handle_t h, const claw_execution_context_t *ctx, const char *message,
                                   char *output, size_t output_size)
 {
-    if (!h || !ctx || !message || !output)
+    if (!h || !ctx || !message || !output) {
         return ESP_ERR_INVALID_ARG;
-    if (output_size < CLAW_IM_SESSION_COMMAND_BYTES)
+    }
+    if (output_size < CLAW_IM_SESSION_COMMAND_BYTES) {
         return ESP_ERR_INVALID_SIZE;
+    }
     output[0] = 0;
     return claw_im_session_command_run(h, h->agent, ctx, message, output, output_size);
 }

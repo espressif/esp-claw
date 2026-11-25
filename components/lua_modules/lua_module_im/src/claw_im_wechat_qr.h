@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Independent QR login owner. Credentials are returned for explicit host/user persistence, never auto-saved.
 #pragma once
 #include "claw_im_gateway.h"

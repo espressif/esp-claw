@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Shared, length-aware JSON values for module, argument and job boundaries.
 #pragma once
 
@@ -24,7 +29,7 @@ typedef bool (*claw_lua_value_write_fn)(void *ctx, const char *data, size_t leng
 // The sink owns its buffers. Call inside a Lua protected boundary: stack growth
 // can raise OOM, even though value-validation failures are returned explicitly.
 claw_lua_value_error_t claw_lua_json_write(lua_State *L, int index,
-                                         claw_lua_value_write_fn write, void *ctx);
+                                           claw_lua_value_write_fn write, void *ctx);
 const char *claw_lua_value_error_name(claw_lua_value_error_t error);
 // Preserve counters on builds with a 32-bit Lua integer and float.
 void claw_lua_value_push_uint64(lua_State *L, uint64_t value);

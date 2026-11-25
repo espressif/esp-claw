@@ -31,7 +31,7 @@ typedef struct {
 // retry asynchronously; admission and completion share a 2 second host deadline.
 typedef void (*claw_agent_tool_route_cb_t)(esp_err_t result, const claw_agent_tool_route_t *route, void *user_ctx);
 typedef esp_err_t (*claw_agent_resolve_route_fn_t)(void *ctx, uint32_t session_id, uint32_t turn_id,
-                                                 claw_agent_tool_route_cb_t callback, void *callback_ctx);
+                                                   claw_agent_tool_route_cb_t callback, void *callback_ctx);
 struct claw_lua_runtime_t;
 
 typedef struct {
@@ -332,7 +332,7 @@ esp_err_t claw_agent_session_submit(uint32_t session_id, const char *text);
  * Quiesce/poll operations before runtime deinit. No new executor or input queue.
  */
 esp_err_t claw_agent_session_input_begin(uint32_t session_id, uint32_t request_id,
-                                       const char *text, uint64_t *out_operation);
+                                         const char *text, uint64_t *out_operation);
 esp_err_t claw_agent_session_input_poll(uint64_t operation, esp_err_t *out_result);
 esp_err_t claw_agent_session_input_cancel(uint64_t operation);
 

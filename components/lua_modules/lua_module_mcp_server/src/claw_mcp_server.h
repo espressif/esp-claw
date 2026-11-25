@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Host-owned MCP service: exports are copied script descriptions, never Lua closures.
 #pragma once
 #include "claw_lua_runtime.h"

@@ -1,4 +1,8 @@
-// SPDX-License-Identifier: Apache-2.0
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "lobster_scene.h"
 #include "lobster_raster.h"
 
@@ -7,25 +11,34 @@
 
 #define TAU 6.28318530718f
 
-struct lobster_scene { lobster_raster_t raster; };
+struct lobster_scene {
+    lobster_raster_t raster;
+};
 typedef struct {
     float y, tilt, sx, sy, far, near, head, mid, tip;
     float antenna_l, antenna_r, gaze_x, gaze_y, eye, feet, near_x, near_y, sparkle;
 } pose_t;
 
-static float wave(float t, float period, float phase) { return sinf(t * TAU / period + phase); }
-static float limit(float x, float lo, float hi) { return fminf(hi, fmaxf(lo, x)); }
+static float wave(float t, float period, float phase)
+{
+    return sinf(t * TAU / period + phase);
+}
+
+static float limit(float x, float lo, float hi)
+{
+    return fminf(hi, fmaxf(lo, x));
+}
 
 static pose_t pose(lobster_pose_t state, float t)
 {
     pose_t p = {
         .y = wave(t, 3.4f, 0) * 6, .tilt = wave(t, 6, 0) * 0.6f,
         .sx = 1 + wave(t, 3.4f, 0) * 0.008f, .sy = 1 + wave(t, 3.4f, 0) * 0.012f,
-        .far = wave(t, 4.2f, 0.5f) * 2, .near = wave(t, 4.6f, 1.7f) * 2,
-        .head = wave(t, 3.4f, 0.2f) * 1.5f, .mid = wave(t, 3.4f, -0.1f) * 2.2f,
-        .tip = wave(t, 3.4f, -0.5f) * 3,
-        .antenna_l = wave(t, 3.1f, 0) * 2.6f, .antenna_r = wave(t, 3.8f, 1.1f) * 2.8f,
-        .gaze_x = -2, .eye = 1,
+                                      .far = wave(t, 4.2f, 0.5f) * 2, .near = wave(t, 4.6f, 1.7f) * 2,
+                                      .head = wave(t, 3.4f, 0.2f) * 1.5f, .mid = wave(t, 3.4f, -0.1f) * 2.2f,
+                                      .tip = wave(t, 3.4f, -0.5f) * 3,
+                                      .antenna_l = wave(t, 3.1f, 0) * 2.6f, .antenna_r = wave(t, 3.8f, 1.1f) * 2.8f,
+                                      .gaze_x = -2, .eye = 1,
     };
     switch (state) {
     case LOBSTER_HELLO: {
@@ -77,7 +90,9 @@ static pose_t pose(lobster_pose_t state, float t)
     default: break;
     }
     float blink = fmodf(t + 0.9f, 4.9f);
-    if (blink < 0.16f) p.eye *= 1 - sinf(blink / 0.16f * TAU / 2) * 0.96f;
+    if (blink < 0.16f) {
+        p.eye *= 1 - sinf(blink / 0.16f * TAU / 2) * 0.96f;
+    }
     return p;
 }
 

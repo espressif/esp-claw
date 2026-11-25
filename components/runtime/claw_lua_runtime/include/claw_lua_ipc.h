@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Instance-bound Lua job mailboxes. Native senders retain an endpoint until detached.
 #pragma once
 #include "claw_lua_module.h"

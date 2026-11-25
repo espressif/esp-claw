@@ -46,7 +46,7 @@ typedef struct {
 } audio_capture_sub_format_t;
 
 esp_err_t audio_capture_start(const audio_capture_config_t *config, audio_capture_handle_t *out_capture);
-esp_err_t audio_capture_stop (audio_capture_handle_t capture);
+esp_err_t audio_capture_stop(audio_capture_handle_t capture);
 
 /* Codec ADC input gain in dB. Values must be in [0, AUDIO_CAPTURE_INPUT_GAIN_DB_MAX]. */
 esp_err_t audio_capture_set_input_gain(audio_capture_handle_t capture, float gain_db);

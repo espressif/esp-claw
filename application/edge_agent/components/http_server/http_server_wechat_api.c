@@ -28,8 +28,9 @@ static esp_err_t login_cancel(void)
 static esp_err_t login_get_status(http_server_wechat_login_status_t *status)
 {
     claw_im_wechat_qr_handle_t qr = http_server_runtime()->wechat_qr;
-    if (!qr)
+    if (!qr) {
         return ESP_ERR_INVALID_STATE;
+    }
     esp_err_t ret = ESP_OK;
     claw_im_wechat_qr_status_t *raw = calloc(1, sizeof(*raw));
     wechat_settings_t *config = calloc(1, sizeof(*config));

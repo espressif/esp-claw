@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "storage_text.h"
 #include <errno.h>
 #include <string.h>
@@ -21,6 +26,7 @@ static int scope_close(lua_State *L)
     }
     return 0;
 }
+
 storage_scope_handle_t storage_scope_new(lua_State *L)
 {
     if (luaL_newmetatable(L, "storage.text_resources")) {
@@ -37,11 +43,13 @@ storage_scope_handle_t storage_scope_new(lua_State *L)
     lua_toclose(L, -1);
     return scope;
 }
+
 FILE *storage_scope_open(storage_scope_handle_t s, unsigned i, const char *p, const char *m)
 {
     storage_scope_close(s, i);
     return s->files[i] = fopen(p, m);
 }
+
 void storage_scope_close(storage_scope_handle_t s, unsigned i)
 {
     if (s->files[i]) {
@@ -49,17 +57,20 @@ void storage_scope_close(storage_scope_handle_t s, unsigned i)
         s->files[i] = NULL;
     }
 }
+
 bool storage_scope_finish(storage_scope_handle_t s, unsigned i)
 {
     FILE *f = s->files[i];
     s->files[i] = NULL;
     return !f || fclose(f) == 0;
 }
+
 DIR *storage_scope_opendir(storage_scope_handle_t s, unsigned i, const char *p)
 {
     storage_scope_closedir(s, i);
     return s->directories[i] = opendir(p);
 }
+
 void storage_scope_closedir(storage_scope_handle_t s, unsigned i)
 {
     if (s->directories[i]) {
@@ -67,6 +78,7 @@ void storage_scope_closedir(storage_scope_handle_t s, unsigned i)
         s->directories[i] = NULL;
     }
 }
+
 void *storage_work_new(lua_State *L, size_t bytes)
 {
     claw_lua_buffer_handle_t buffer = claw_lua_buffer_new(L);
@@ -76,6 +88,7 @@ void *storage_work_new(lua_State *L, size_t bytes)
     }
     return claw_lua_buffer_data(buffer);
 }
+
 bool storage_text_internal(const char *p)
 {
     static const char *suffixes[] = { ".claw-edit.new", ".claw-edit.bak", ".claw-edit.txn" };
@@ -94,6 +107,7 @@ bool storage_text_internal(const char *p)
     }
     return false;
 }
+
 int storage_text_stat(const char *p, struct stat *s)
 {
 #ifdef ESP_PLATFORM
@@ -102,12 +116,14 @@ int storage_text_stat(const char *p, struct stat *s)
     return lstat(p, s);
 #endif
 }
+
 const char *storage_text_string(lua_State *L, int i, size_t *n)
 {
     const char *s = luaL_checklstring(L, i, n);
     luaL_argcheck(L, strlen(s) == *n, i, "string contains a NUL byte");
     return s;
 }
+
 const char *storage_text_path(lua_State *L, int i, bool write, bool recursive)
 {
     size_t n;
@@ -115,7 +131,7 @@ const char *storage_text_path(lua_State *L, int i, bool write, bool recursive)
     luaL_argcheck(L, n < STORAGE_TEXT_PATH_MAX - 20, i, "path is too long");
     luaL_argcheck(L, !storage_text_internal(p), i, "reserved edit recovery path");
     luaL_argcheck(L, claw_lua_runtime_path_access(L, p, write, recursive), i,
-        "path is outside the permitted storage scope");
+                  "path is outside the permitted storage scope");
 #ifndef ESP_PLATFORM
     char *check = storage_work_new(L, n + 1);
     memcpy(check, p, n + 1);
@@ -132,6 +148,7 @@ const char *storage_text_path(lua_State *L, int i, bool write, bool recursive)
 #endif
     return p;
 }
+
 int storage_text_error(lua_State *L, const char *code, const char *message)
 {
     lua_pushnil(L);
@@ -142,6 +159,7 @@ int storage_text_error(lua_State *L, const char *code, const char *message)
     lua_setfield(L, -2, "message");
     return 2;
 }
+
 size_t storage_text_option(lua_State *L, int o, const char *name, size_t fallback, size_t min, size_t max)
 {
     if (lua_isnoneornil(L, o)) {
@@ -154,6 +172,7 @@ size_t storage_text_option(lua_State *L, int o, const char *name, size_t fallbac
     luaL_argcheck(L, v >= 0 && (uint64_t)v >= min && (uint64_t)v <= max, o, "option outside supported range");
     return (size_t)v;
 }
+
 bool storage_text_boolean(lua_State *L, int o, const char *name, bool fallback)
 {
     if (lua_isnoneornil(L, o)) {
@@ -168,6 +187,7 @@ bool storage_text_boolean(lua_State *L, int o, const char *name, bool fallback)
     lua_pop(L, 1);
     return value;
 }
+
 typedef struct {
     size_t bytes, limit;
 } text_count_t;
@@ -181,6 +201,7 @@ static bool text_count(void *p, const char *data, size_t bytes)
     c->bytes += bytes;
     return true;
 }
+
 bool storage_text_fits(lua_State *L, int i, size_t max, size_t reserve)
 {
     if (reserve > max) {
@@ -189,6 +210,7 @@ bool storage_text_fits(lua_State *L, int i, size_t max, size_t reserve)
     text_count_t c = { .limit = max - reserve };
     return claw_lua_json_write(L, i, text_count, &c) == CLAW_LUA_VALUE_OK;
 }
+
 /* Strict scalar UTF-8 validation, including overlong encodings and surrogates. */
 typedef struct {
     uint32_t value, min;
@@ -207,7 +229,7 @@ static void utf8_byte(utf8_t *s, unsigned char c)
         }
         s->value = (s->value << 6) | (c & 63);
         if (!--s->remaining
-            && (s->value < s->min || s->value > 0x10ffff || (s->value >= 0xd800 && s->value <= 0xdfff))) {
+                && (s->value < s->min || s->value > 0x10ffff || (s->value >= 0xd800 && s->value <= 0xdfff))) {
             s->valid = false;
         }
     } else if (!c) {
@@ -230,6 +252,7 @@ static void utf8_byte(utf8_t *s, unsigned char c)
         s->valid = false;
     }
 }
+
 bool storage_text_utf8(const char *p, size_t n)
 {
     utf8_t s = { .valid = true };
@@ -238,6 +261,7 @@ bool storage_text_utf8(const char *p, size_t n)
     }
     return s.valid && !s.remaining;
 }
+
 static void position_byte(storage_position_t *p, unsigned char c)
 {
     ++p->offset;
@@ -253,8 +277,9 @@ static void position_byte(storage_position_t *p, unsigned char c)
         ++p->column;
     }
 }
+
 const char *storage_fingerprint(lua_State *L, FILE *f, storage_sha_handle_t h, void *work, char out[65],
-    size_t offset, storage_position_t *pos, bool *text, size_t *scanned, int64_t deadline)
+                                size_t offset, storage_position_t *pos, bool *text, size_t *scanned, int64_t deadline)
 {
     if (fseek(f, 0, SEEK_SET) || !storage_sha_reset(h)) {
         return "io_error";
@@ -263,7 +288,9 @@ const char *storage_fingerprint(lua_State *L, FILE *f, storage_sha_handle_t h, v
     size_t total = 0;
     bool invalid_cursor = false;
     if (pos) {
-        *pos = (storage_position_t) { .line = 1, .column = 1, .previous_count = 1 };
+        *pos = (storage_position_t) {
+            .line = 1, .column = 1, .previous_count = 1
+        };
     }
     for (;;) {
         if (claw_lua_runtime_stop_requested(L)) {
@@ -310,6 +337,7 @@ const char *storage_fingerprint(lua_State *L, FILE *f, storage_sha_handle_t h, v
     }
     return NULL;
 }
+
 struct storage_reader_t {
     FILE *file;
     unsigned char *buffer;
@@ -324,11 +352,13 @@ storage_reader_handle_t storage_reader_new(lua_State *L, FILE *file, void *buffe
     };
     return r;
 }
+
 void storage_reader_file(storage_reader_handle_t r, FILE *f)
 {
     r->file = f;
     r->bytes = 0;
 }
+
 bool storage_reader_seek(storage_reader_handle_t r, const storage_position_t *p)
 {
     if (fseek(r->file, (long)p->offset, SEEK_SET)) {
@@ -338,14 +368,17 @@ bool storage_reader_seek(storage_reader_handle_t r, const storage_position_t *p)
     r->position = *p;
     return true;
 }
+
 void storage_reader_position(storage_reader_handle_t r, storage_position_t *p)
 {
     *p = r->position;
 }
+
 size_t storage_reader_bytes(storage_reader_handle_t r)
 {
     return r->bytes;
 }
+
 static int reader_peek(storage_reader_handle_t r)
 {
     if (r->next == r->used) {
@@ -355,6 +388,7 @@ static int reader_peek(storage_reader_handle_t r)
     }
     return r->next < r->used ? r->buffer[r->next] : EOF;
 }
+
 static int reader_take(storage_reader_handle_t r)
 {
     int c = reader_peek(r);
@@ -364,6 +398,7 @@ static int reader_take(storage_reader_handle_t r)
     }
     return c;
 }
+
 int storage_reader_fragment(
     storage_reader_handle_t r, char *out, size_t max, size_t *length, bool *continued, bool *eof)
 {
@@ -402,6 +437,7 @@ int storage_reader_fragment(
     }
     return any ? 1 : 0;
 }
+
 void storage_text_cursor(lua_State *L, const char *p, const char *v, const storage_position_t *pos)
 {
     lua_createtable(L, 0, 5);
@@ -416,6 +452,7 @@ void storage_text_cursor(lua_State *L, const char *p, const char *v, const stora
     lua_pushinteger(L, (lua_Integer)pos->column);
     lua_setfield(L, -2, "column");
 }
+
 bool storage_text_resume(lua_State *L, int o, const char *p, const char **version, size_t *offset)
 {
     if (lua_isnoneornil(L, o)) {

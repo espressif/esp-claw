@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Run the IM catalog adapter against a fake Rust ABI and real JSON/storage."""
 from pathlib import Path
 import os

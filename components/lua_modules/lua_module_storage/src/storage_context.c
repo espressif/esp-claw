@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "storage_text.h"
 #include <errno.h>
 #include <pthread.h>
@@ -81,7 +86,9 @@ static int storage_locked(lua_State *L)
         lua_setfield(L, -2, "__close");
     }
     storage_lock_t *guard = lua_newuserdata(L, sizeof(*guard));
-    *guard = (storage_lock_t) { .context = context };
+    *guard = (storage_lock_t) {
+        .context = context
+    };
     lua_pushvalue(L, -2);
     lua_setmetatable(L, -2);
     lua_remove(L, -2);
@@ -117,10 +124,12 @@ uint32_t storage_context_generation(lua_State *L)
 {
     return ((storage_context_handle_t)claw_lua_module_context(L, "storage"))->generation;
 }
+
 uint32_t storage_context_epoch(lua_State *L)
 {
     return ((storage_context_handle_t)claw_lua_module_context(L, "storage"))->epoch;
 }
+
 void storage_context_changed(lua_State *L)
 {
     storage_context_handle_t c = claw_lua_module_context(L, "storage");

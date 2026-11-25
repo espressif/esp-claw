@@ -12,9 +12,13 @@ static void lua_lvgl_exit_request_cb(display_service_session_handle_t session, v
 {
     (void)session;
     const claw_execution_context_t context = {.source = CLAW_EXECUTION_SERVICE, .principal = "display-gesture"};
-    if (!s_lvgl.job_id[0]) return;
+    if (!s_lvgl.job_id[0]) {
+        return;
+    }
     esp_err_t err = claw_lua_runtime_cancel(user_ctx, s_lvgl.job_id, &context);
-    if (err != ESP_OK) ESP_LOGW(TAG, "exit gesture cancellation failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "exit gesture cancellation failed: %s", esp_err_to_name(err));
+    }
 }
 
 esp_err_t lua_lvgl_lock(void)
@@ -193,6 +197,7 @@ esp_err_t lua_lvgl_deinit_runtime(void)
     }
     return ESP_OK;
 }
+
 static int lua_lvgl_init(lua_State *L)
 {
     int buffer_lines = LUA_MODULE_LVGL_DEFAULT_BUFFER_LINES;
@@ -219,7 +224,9 @@ static int lua_lvgl_init(lua_State *L)
     if (job_id == NULL) {
         return luaL_error(L, "lvgl init requires an asynchronous Lua job context");
     }
-    if (claw_lua_ipc_background(L)) return luaL_error(L, "background Apps cannot own a display");
+    if (claw_lua_ipc_background(L)) {
+        return luaL_error(L, "background Apps cannot own a display");
+    }
 
     if (!s_lvgl.mutex) {
         s_lvgl.mutex = xSemaphoreCreateMutex();
@@ -244,9 +251,9 @@ static int lua_lvgl_init(lua_State *L)
         .mode = DISPLAY_SERVICE_MODE_EXCLUSIVE_LVGL,
         .flags = DISPLAY_SERVICE_SESSION_FLAG_RESTORE_DEFAULT_ON_RELEASE |
                  DISPLAY_SERVICE_SESSION_FLAG_ALLOW_SYSTEM_OVERLAY,
-        .cleanup_cb = lua_lvgl_session_cleanup_cb,
-        .exit_request_cb = lua_lvgl_exit_request_cb,
-        .user_ctx = claw_lua_runtime_from_state(L),
+                 .cleanup_cb = lua_lvgl_session_cleanup_cb,
+                 .exit_request_cb = lua_lvgl_exit_request_cb,
+                 .user_ctx = claw_lua_runtime_from_state(L),
         .display_config = {
             .buffer_lines = (uint32_t)buffer_lines,
             .tick_ms = (uint32_t)tick_ms,
@@ -323,6 +330,7 @@ static int lua_lvgl_deinit(lua_State *L)
     lua_pushboolean(L, 1);
     return 1;
 }
+
 void lua_lvgl_exit_cleanup(lua_State *L)
 {
     /* Single-script subsystem: only the runtime owner triggers a deinit on

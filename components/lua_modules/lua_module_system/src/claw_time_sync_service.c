@@ -86,7 +86,7 @@ esp_err_t claw_time_sync_service_apply_settings(claw_time_sync_service_handle_t 
 {
     ESP_RETURN_ON_FALSE(handle && settings, ESP_ERR_INVALID_ARG, TAG, "invalid arguments");
     return strcmp(settings->time_sync_enabled, "true") == 0 ? time_sync_service_enable(handle)
-                                                            : time_sync_service_disable(handle);
+           : time_sync_service_disable(handle);
 }
 
 claw_service_ref_handle_t claw_time_sync_service_get_ref(claw_time_sync_service_handle_t handle)

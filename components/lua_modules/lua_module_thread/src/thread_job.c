@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Job bindings use structured values; native result buffers are always released.
 #include "lua_module_thread.h"
 #include <errno.h>
@@ -11,7 +16,7 @@ static int job_error(lua_State *L, esp_err_t err)
     lua_pushnil(L);
     lua_newtable(L);
     lua_pushstring(L, err == CLAW_LUA_ERR_BUSY ? "busy" :
-        err == ESP_ERR_NOT_FOUND ? "not_found" : err == ESP_ERR_NO_MEM ? "no_memory" : "invalid_request");
+                   err == ESP_ERR_NOT_FOUND ? "not_found" : err == ESP_ERR_NO_MEM ? "no_memory" : "invalid_request");
     lua_setfield(L, -2, "code");
     lua_pushstring(L, esp_err_to_name(err)); lua_setfield(L, -2, "message");
     return 2;
@@ -50,7 +55,9 @@ static void job_request(lua_State *L, claw_lua_request_t *request)
         request->name = job_string(L, 3, "name");
         request->exclusive = job_string(L, 3, "exclusive");
         lua_getfield(L, 3, "replace");
-        if (!lua_isnil(L, -1)) luaL_checktype(L, -1, LUA_TBOOLEAN);
+        if (!lua_isnil(L, -1)) {
+            luaL_checktype(L, -1, LUA_TBOOLEAN);
+        }
         request->replace = lua_toboolean(L, -1);
         lua_pop(L, 1);
     }
@@ -68,7 +75,9 @@ static int thread_job_run(lua_State *L)
     job_request(L, &request);
     char *json = NULL;
     esp_err_t err = claw_lua_runtime_run_child(L, &request, &json);
-    if (err != ESP_OK) return job_error(L, err);
+    if (err != ESP_OK) {
+        return job_error(L, err);
+    }
     claw_lua_json_push_owned(L, json);
     lua_getfield(L, -1, "ok");
     bool ok = lua_toboolean(L, -1); lua_pop(L, 1);
@@ -90,7 +99,9 @@ static int thread_job_start(lua_State *L)
     lua_pushliteral(L, "job_id");
     claw_lua_job_id_t id;
     esp_err_t err = lua_module_thread_submit(L, &request, lua_gettop(L) - 1, id);
-    if (err != ESP_OK) return job_error(L, err);
+    if (err != ESP_OK) {
+        return job_error(L, err);
+    }
     lua_pushstring(L, id); lua_rawset(L, -3);
     return 1;
 }
@@ -100,9 +111,13 @@ static int thread_job_list(lua_State *L)
     const char *status = luaL_optstring(L, 1, NULL);
     char *json = NULL;
     esp_err_t err = claw_lua_runtime_list(claw_lua_runtime_from_state(L), claw_lua_runtime_context(L), &json);
-    if (err != ESP_OK) return job_error(L, err);
+    if (err != ESP_OK) {
+        return job_error(L, err);
+    }
     claw_lua_json_push_owned(L, json);
-    if (!status) return 1;
+    if (!status) {
+        return 1;
+    }
     int array = lua_gettop(L);
     lua_newtable(L);
     lua_Integer count = 0;
@@ -110,7 +125,11 @@ static int thread_job_list(lua_State *L)
         lua_rawgeti(L, array, i); lua_getfield(L, -1, "status");
         bool match = !strcmp(lua_tostring(L, -1), status);
         lua_pop(L, 1);
-        if (match) lua_rawseti(L, -2, ++count); else lua_pop(L, 1);
+        if (match) {
+            lua_rawseti(L, -2, ++count);
+        } else {
+            lua_pop(L, 1);
+        }
     }
     return 1;
 }
@@ -120,7 +139,9 @@ static int thread_job_get(lua_State *L)
     const char *selector = job_text(L, 1);
     claw_lua_job_snapshot_t snapshot;
     esp_err_t err = claw_lua_runtime_get(claw_lua_runtime_from_state(L), selector, claw_lua_runtime_context(L), &snapshot);
-    if (err != ESP_OK) return job_error(L, err);
+    if (err != ESP_OK) {
+        return job_error(L, err);
+    }
     claw_lua_json_push_owned(L, snapshot.json);
     return 1;
 }
@@ -137,8 +158,10 @@ static int thread_job_tail(lua_State *L)
     luaL_argcheck(L, limit > 0, 3, "max_bytes must be positive");
     char *json = NULL;
     esp_err_t err = claw_lua_runtime_tail(claw_lua_runtime_from_state(L), selector,
-        claw_lua_runtime_context(L), since, (size_t)limit, &json);
-    if (err != ESP_OK) return job_error(L, err);
+                                          claw_lua_runtime_context(L), since, (size_t)limit, &json);
+    if (err != ESP_OK) {
+        return job_error(L, err);
+    }
     claw_lua_json_push_owned(L, json);
     return 1;
 }
@@ -147,7 +170,9 @@ static int thread_job_stop(lua_State *L)
 {
     const char *selector = job_text(L, 1);
     esp_err_t err = claw_lua_runtime_cancel(claw_lua_runtime_from_state(L), selector, claw_lua_runtime_context(L));
-    if (err != ESP_OK) return job_error(L, err);
+    if (err != ESP_OK) {
+        return job_error(L, err);
+    }
     return thread_job_get(L); // stopping is an acknowledgement, never a completed result.
 }
 

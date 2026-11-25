@@ -33,7 +33,9 @@ esp_err_t app_config_load(app_config_t *config)
         return ESP_ERR_INVALID_ARG;
     }
     settings_store_handle_t store = NULL;
-    esp_err_t err = settings_store_create(&(settings_store_config_t) {.namespace_name = APP_CONFIG_NAMESPACE}, &store);
+    esp_err_t err = settings_store_create(&(settings_store_config_t) {
+        .namespace_name = APP_CONFIG_NAMESPACE
+    }, &store);
     for (size_t i = 0; err == ESP_OK && i < sizeof(s_fields) / sizeof(s_fields[0]); ++i) {
         err = settings_store_get_string(store, s_fields[i].key, (char *)config + s_fields[i].offset, s_fields[i].size,
                                         s_fields[i].default_value);

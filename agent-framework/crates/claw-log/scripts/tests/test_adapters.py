@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Tests for the per-line adapter hook and the built-in adapters."""
 
 from __future__ import annotations

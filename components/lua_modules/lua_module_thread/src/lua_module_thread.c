@@ -35,9 +35,14 @@ esp_err_t lua_module_thread_register(claw_lua_runtime_handle_t runtime)
 {
     void *registry = NULL;
     esp_err_t err = thread_sync_create(&registry);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     err = claw_lua_runtime_register_module(runtime, LUA_MODULE_THREAD_NAME, luaopen_thread, registry, thread_sync_destroy);
-    if (err != ESP_OK) { thread_sync_destroy(registry); return err; }
+    if (err != ESP_OK) {
+        thread_sync_destroy(registry);
+        return err;
+    }
     return claw_lua_runtime_register_cleanup(runtime, thread_sync_cleanup);
 }
 

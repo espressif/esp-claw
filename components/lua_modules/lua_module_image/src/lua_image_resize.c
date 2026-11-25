@@ -53,7 +53,7 @@ esp_err_t lua_image_resize_ppa(const lua_image_source_t *src, lua_image_format_t
     }
     memset(out, 0, sizeof(*out));
     if (filter != LUA_IMAGE_RESIZE_FILTER_BILINEAR || bpp == 0 || dst_width <= 0 || dst_height <= 0 ||
-        (size_t)dst_width > LUA_IMAGE_RESIZE_MAX_PIXELS / (size_t)dst_height) {
+            (size_t)dst_width > LUA_IMAGE_RESIZE_MAX_PIXELS / (size_t)dst_height) {
         return ESP_ERR_NOT_SUPPORTED;
     }
     return lua_image_ppa_transform(src, dst_format, dst_width, dst_height, out);

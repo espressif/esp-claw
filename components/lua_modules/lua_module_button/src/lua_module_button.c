@@ -197,9 +197,13 @@ static esp_err_t btn_close(btn_lua_handle_ud_t *ud)
     if (ud->handle) {
         btn_lua_reg_t *reg = btn_find_reg(ud->state, ud->handle);
         esp_err_t err = claw_lua_hw_timer_call(btn_delete_driver, ud);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         ud->handle = NULL;
-        if (reg) btn_remove_reg(ud->state, reg);
+        if (reg) {
+            btn_remove_reg(ud->state, reg);
+        }
     }
     return claw_lua_hw_release(&ud->lease);
 }
@@ -207,7 +211,9 @@ static esp_err_t btn_close(btn_lua_handle_ud_t *ud)
 static int lua_btn_handle_gc(lua_State *L)
 {
     btn_lua_handle_ud_t *ud = luaL_testudata(L, 1, BTN_HANDLE_METATABLE);
-    if (ud) (void)btn_close(ud);
+    if (ud) {
+        (void)btn_close(ud);
+    }
     return 0;
 }
 
@@ -246,7 +252,7 @@ static esp_err_t btn_update_callback(void *arg)
 {
     btn_operation_t *op = arg;
     return op->enable ? iot_button_register_cb(op->handle, op->event, NULL, btn_c_event_cb, op->object)
-                      : iot_button_unregister_cb(op->handle, op->event, NULL);
+           : iot_button_unregister_cb(op->handle, op->event, NULL);
 }
 
 static esp_err_t btn_read_level(void *arg)
@@ -287,11 +293,15 @@ static int lua_btn_new(lua_State *L)
     };
 
     btn_lua_handle_ud_t *ud = lua_newuserdata(L, sizeof(*ud));
-    *ud = (btn_lua_handle_ud_t){ .context = btn_context(L) };
+    *ud = (btn_lua_handle_ud_t) {
+        .context = btn_context(L)
+    };
     lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
     ud->state = lua_tothread(L, -1);
     lua_pop(L, 1);
-    if (ud->context->generation == UINT64_MAX) return luaL_error(L, "button generation exhausted");
+    if (ud->context->generation == UINT64_MAX) {
+        return luaL_error(L, "button generation exhausted");
+    }
     ud->generation = ++ud->context->generation;
     luaL_setmetatable(L, BTN_HANDLE_METATABLE);
     esp_err_t err = claw_lua_hw_claim_gpio(L, &ud->lease, "lua/button", gpio_num);
@@ -301,8 +311,11 @@ static int lua_btn_new(lua_State *L)
     }
     if (err == ESP_OK) {
         btn_lua_reg_t *reg = btn_add_reg(L, ud->handle);
-        if (reg) reg->generation = ud->generation;
-        else err = ESP_ERR_NO_MEM;
+        if (reg) {
+            reg->generation = ud->generation;
+        } else {
+            err = ESP_ERR_NO_MEM;
+        }
     }
     if (err != ESP_OK || !ud->handle) {
         (void)btn_close(ud);
@@ -339,7 +352,9 @@ static int lua_btn_get_key_level(lua_State *L)
 
     btn_operation_t op = { .handle = handle };
     esp_err_t err = claw_lua_hw_timer_call(btn_read_level, &op);
-    if (err != ESP_OK) return luaL_error(L, "button read failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "button read failed: %s", esp_err_to_name(err));
+    }
     lua_pushinteger(L, op.level);
     return 1;
 }

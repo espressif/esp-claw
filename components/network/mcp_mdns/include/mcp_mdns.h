@@ -31,6 +31,7 @@ typedef struct {
     .endpoint = MCP_MDNS_DEFAULT_ENDPOINT, .server_port = MCP_MDNS_DEFAULT_SERVER_PORT,                \
     .ctrl_port = MCP_MDNS_DEFAULT_CTRL_PORT,                                                           \
 }
+
 // create copies all strings; only one object may own the SDK mDNS singleton.
 esp_err_t mcp_mdns_create(const mcp_mdns_config_t *config, mcp_mdns_handle_t *out);
 // Host quiesces borrowers before delete. SDK teardown only affects this owner.

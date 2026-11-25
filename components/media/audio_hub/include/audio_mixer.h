@@ -42,7 +42,7 @@ typedef struct {
     }
 
 esp_err_t audio_mixer_start(const audio_mixer_config_t *config, audio_mixer_handle_t *out_mixer);
-esp_err_t audio_mixer_stop (audio_mixer_handle_t mixer);
+esp_err_t audio_mixer_stop(audio_mixer_handle_t mixer);
 
 esp_err_t audio_mixer_set_output_volume(audio_mixer_handle_t mixer, int percent);
 esp_err_t audio_mixer_get_output_volume(audio_mixer_handle_t mixer, int *out_percent);
@@ -62,7 +62,7 @@ typedef struct {
 esp_err_t audio_mixer_track_get_status(audio_mixer_track_handle_t track, audio_mixer_track_status_t *status);
 
 esp_err_t audio_mixer_track_flush(audio_mixer_track_handle_t track);
-esp_err_t audio_mixer_track_stop (audio_mixer_track_handle_t track);
+esp_err_t audio_mixer_track_stop(audio_mixer_track_handle_t track);
 esp_err_t audio_mixer_track_info(audio_mixer_track_handle_t track, uint32_t *sample_rate, uint8_t *channels, uint8_t *bits);
 
 #ifdef __cplusplus

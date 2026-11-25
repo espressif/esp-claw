@@ -19,30 +19,36 @@ static bool add_string(cJSON *json, const char *key, const char *text)
 {
     return cJSON_AddStringToObject(json, key, text ? text : "") != NULL;
 }
+
 static bool add_counter(cJSON *json, const char *key, uint64_t value)
 {
     char text[24];
     snprintf(text, sizeof(text), "%" PRIu64, value);
     return add_string(json, key, text);
 }
+
 static char *permission_message(const claw_agent_input_requested_event_t *request)
 {
     const char *name = request->tool_call.name ? request->tool_call.name : "unknown";
     const char *args = request->tool_call.arguments_json ? request->tool_call.arguments_json : "{}";
     const char *reason = request->reason ? request->reason : "";
     if (strlen(name) > PERMISSION_MESSAGE_MAX || strlen(args) > PERMISSION_MESSAGE_MAX ||
-        strlen(reason) > PERMISSION_MESSAGE_MAX)
+            strlen(reason) > PERMISSION_MESSAGE_MAX) {
         return NULL;
+    }
     const char *format =
         "Permission approval needed:\nTool: %s\nArguments: %s\nReason: %s\n\nReply with approval or rejection.";
     int size = snprintf(NULL, 0, format, name, args, reason);
-    if (size < 0 || size > PERMISSION_MESSAGE_MAX)
+    if (size < 0 || size > PERMISSION_MESSAGE_MAX) {
         return NULL;
+    }
     char *message = malloc((size_t)size + 1);
-    if (message)
+    if (message) {
         snprintf(message, (size_t)size + 1, format, name, args, reason);
+    }
     return message;
 }
+
 static esp_err_t translate(const agent_host_event_t *view, agent_host_router_event_t *routed, cJSON *payload)
 {
     const claw_agent_event_t *raw = view->event;
@@ -59,8 +65,9 @@ static esp_err_t translate(const agent_host_event_t *view, agent_host_router_eve
         break;
     case CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED: {
         const claw_agent_input_requested_event_t *r = &raw->data.input_requested;
-        if (!r->request_id || r->kind != CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL)
+        if (!r->request_id || r->kind != CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL) {
             return ESP_ERR_INVALID_ARG;
+        }
         kind = "input_requested";
         type = "out_message";
         content = "input_request";
@@ -109,7 +116,7 @@ static esp_err_t translate(const agent_host_event_t *view, agent_host_router_eve
         kind = "usage";
         const claw_agent_usage_event_t *u = &raw->data.usage;
 #define USAGE(field)                                                                                                   \
-    (u->field == UINT64_MAX ? cJSON_AddNullToObject(payload, #field) != NULL : add_counter(payload, #field, u->field))
+(u->field == UINT64_MAX ? cJSON_AddNullToObject(payload, #field) != NULL : add_counter(payload, #field, u->field))
         ok = USAGE(input_tokens) && USAGE(output_tokens) && USAGE(cache_read_tokens) && USAGE(cache_write_tokens);
 #undef USAGE
         break;
@@ -118,12 +125,14 @@ static esp_err_t translate(const agent_host_event_t *view, agent_host_router_eve
         // Streaming fragments and unknown kinds bypass routing.
         return ESP_ERR_NOT_SUPPORTED;
     }
-    if (!ok || !add_string(payload, "kind", kind))
+    if (!ok || !add_string(payload, "kind", kind)) {
         return ESP_ERR_NO_MEM;
+    }
     strcpy(event->event_type, type);
     strcpy(event->content_type, content ? content : kind);
     return ESP_OK;
 }
+
 static esp_err_t fill_header(const agent_host_event_t *view, claw_event_t *event)
 {
     strcpy(event->source, "agent");
@@ -134,11 +143,13 @@ static esp_err_t fill_header(const agent_host_event_t *view, claw_event_t *event
     event->timestamp_ms = (int64_t)now.tv_sec * 1000 + now.tv_usec / 1000;
     snprintf(event->event_id, sizeof(event->event_id), "agent-%" PRIu32 "-%" PRId64, view->session_id,
              esp_timer_get_time());
-    if (!view->route)
+    if (!view->route) {
         return ESP_OK;
+    }
     // Service rejects oversized routes. Router channel has a smaller bound.
-    if (strlen(view->route->channel) >= sizeof(event->target_channel))
+    if (strlen(view->route->channel) >= sizeof(event->target_channel)) {
         return ESP_ERR_INVALID_SIZE;
+    }
     strlcpy(event->source_channel, view->route->channel, sizeof(event->source_channel));
     strlcpy(event->target_channel, view->route->channel, sizeof(event->target_channel));
     strlcpy(event->chat_id, view->route->chat_id, sizeof(event->chat_id));
@@ -149,16 +160,19 @@ static esp_err_t fill_header(const agent_host_event_t *view, claw_event_t *event
 
 esp_err_t agent_host_router_event_create(const agent_host_event_t *view, agent_host_router_event_t **out)
 {
-    if (!view || !out)
+    if (!view || !out) {
         return ESP_ERR_INVALID_ARG;
+    }
     *out = NULL;
-    if (view->kind != AGENT_HOST_STREAM || !view->event)
+    if (view->kind != AGENT_HOST_STREAM || !view->event) {
         return ESP_ERR_NOT_SUPPORTED;
+    }
     agent_host_router_event_t *routed = calloc(1, sizeof(*routed));
     cJSON *payload = cJSON_CreateObject();
     esp_err_t err = routed && payload ? translate(view, routed, payload) : ESP_ERR_NO_MEM;
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         err = fill_header(view, &routed->event);
+    }
     if (err == ESP_OK) {
         routed->payload_json = cJSON_PrintUnformatted(payload);
         routed->event.payload_json = routed->payload_json;
@@ -172,10 +186,12 @@ esp_err_t agent_host_router_event_create(const agent_host_event_t *view, agent_h
     *out = routed;
     return ESP_OK;
 }
+
 void agent_host_router_event_free(agent_host_router_event_t *routed)
 {
-    if (!routed)
+    if (!routed) {
         return;
+    }
     free(routed->text);
     free(routed->payload_json);
     free(routed);

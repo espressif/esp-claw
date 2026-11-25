@@ -18,41 +18,52 @@ static bool stopped(void *ctx)
     return atomic_load(&control->owner->stop) || (control->parent && control->parent->stop_requested &&
                                                   control->parent->stop_requested(control->parent->ctx));
 }
+
 void tg_control_init(tg_control_t *control, claw_im_tg_handle_t owner, const claw_im_gateway_control_t *parent,
                      uint32_t timeout_ms)
 {
     control->owner = owner;
     control->parent = parent;
-    control->control = (claw_im_gateway_control_t){
-        .stop_requested = stopped, .ctx = control, .deadline_us = esp_timer_get_time() + (int64_t)timeout_ms * 1000};
-    if (parent && parent->deadline_us > 0 && parent->deadline_us < control->control.deadline_us)
+    control->control = (claw_im_gateway_control_t) {
+        .stop_requested = stopped, .ctx = control, .deadline_us = esp_timer_get_time() + (int64_t)timeout_ms * 1000
+    };
+    if (parent && parent->deadline_us > 0 && parent->deadline_us < control->control.deadline_us) {
         control->control.deadline_us = parent->deadline_us;
+    }
 }
+
 static bool ready(void *ctx)
 {
     claw_im_tg_handle_t h = ctx;
     return atomic_load(&h->started);
 }
+
 static bool token_valid(const char *token)
 {
-    if (!token || strnlen(token, TG_TOKEN_BYTES) >= TG_TOKEN_BYTES)
+    if (!token || strnlen(token, TG_TOKEN_BYTES) >= TG_TOKEN_BYTES) {
         return false;
-    for (const unsigned char *p = (const unsigned char *)token; *p; ++p)
-        if (!isalnum(*p) && *p != ':' && *p != '-' && *p != '_')
+    }
+    for (const unsigned char *p = (const unsigned char *)token; *p; ++p) {
+        if (!isalnum(*p) && *p != ':' && *p != '-' && *p != '_') {
             return false;
+        }
+    }
     return true;
 }
+
 esp_err_t claw_im_tg_create(const claw_im_tg_config_t *config, claw_im_tg_handle_t *out)
 {
     if (!config || !config->gateway || !out || !token_valid(config->bot_token ? config->bot_token : "") ||
-        (config->storage_root_dir && strlen(config->storage_root_dir) >= CLAW_IM_PATH_BYTES) ||
-        (config->enable_inbound_attachments && (!config->storage_root_dir || !config->storage_root_dir[0] || !config->max_inbound_file_bytes)) ||
-        config->max_inbound_file_bytes > CLAW_IM_ATTACHMENT_MAX_BYTES)
+            (config->storage_root_dir && strlen(config->storage_root_dir) >= CLAW_IM_PATH_BYTES) ||
+            (config->enable_inbound_attachments && (!config->storage_root_dir || !config->storage_root_dir[0] || !config->max_inbound_file_bytes)) ||
+            config->max_inbound_file_bytes > CLAW_IM_ATTACHMENT_MAX_BYTES) {
         return ESP_ERR_INVALID_ARG;
+    }
     *out = NULL;
     claw_im_tg_handle_t h = calloc(1, sizeof(*h));
-    if (!h)
+    if (!h) {
         return ESP_ERR_NO_MEM;
+    }
     h->gateway = config->gateway;
     h->max_file_bytes = config->max_inbound_file_bytes;
     h->enable_attachments = config->enable_inbound_attachments;
@@ -68,27 +79,33 @@ esp_err_t claw_im_tg_create(const claw_im_tg_config_t *config, claw_im_tg_handle
     esp_err_t err = h->mutex && h->attachments ? ESP_OK : ESP_ERR_NO_MEM;
     if (err == ESP_OK) {
         const claw_im_gateway_platform_ops_t ops = {
-            .is_ready = ready, .send_message = tg_send_message, .send_image = tg_send_image, .send_file = tg_send_file};
+            .is_ready = ready, .send_message = tg_send_message, .send_image = tg_send_image, .send_file = tg_send_file
+        };
         const claw_im_gateway_platform_config_t platform = {.channel = "telegram", .ops = &ops, .user_ctx = h};
         err = claw_im_gateway_register_platform(h->gateway, &platform);
     }
     if (err != ESP_OK) {
-        if (h->attachments)
+        if (h->attachments) {
             vQueueDelete(h->attachments);
-        if (h->mutex)
+        }
+        if (h->mutex) {
             vSemaphoreDelete(h->mutex);
+        }
         free(h);
         return err;
     }
     *out = h;
     return ESP_OK;
 }
+
 esp_err_t claw_im_tg_set_token(claw_im_tg_handle_t h, const char *token)
 {
-    if (!h || !token_valid(token))
+    if (!h || !token_valid(token)) {
         return ESP_ERR_INVALID_ARG;
-    if (xSemaphoreTake(h->mutex, 0) != pdTRUE)
+    }
+    if (xSemaphoreTake(h->mutex, 0) != pdTRUE) {
         return ESP_ERR_INVALID_STATE;
+    }
     esp_err_t err = h->drained ? ESP_OK : ESP_ERR_INVALID_STATE;
     if (err == ESP_OK && strcmp(token, h->token)) {
         strcpy(h->token, token);
@@ -97,15 +114,19 @@ esp_err_t claw_im_tg_set_token(claw_im_tg_handle_t h, const char *token)
     xSemaphoreGive(h->mutex);
     return err;
 }
+
 esp_err_t claw_im_tg_start(claw_im_tg_handle_t h)
 {
-    if (!h)
+    if (!h) {
         return ESP_ERR_INVALID_ARG;
-    if (xSemaphoreTake(h->mutex, 0) != pdTRUE)
+    }
+    if (xSemaphoreTake(h->mutex, 0) != pdTRUE) {
         return ESP_ERR_INVALID_STATE;
+    }
     esp_err_t err = ESP_OK;
-    if (atomic_load(&h->started))
+    if (atomic_load(&h->started)) {
         goto done;
+    }
     if (!h->drained || !h->token[0]) {
         err = ESP_ERR_INVALID_STATE;
         goto done;
@@ -116,7 +137,8 @@ esp_err_t claw_im_tg_start(claw_im_tg_handle_t h)
                                .stack_size = 8192,
                                .priority = 5,
                                .core_id = tskNO_AFFINITY,
-                               .stack_policy = CLAW_TASK_STACK_PREFER_PSRAM};
+                               .stack_policy = CLAW_TASK_STACK_PREFER_PSRAM
+                              };
     if (h->enable_attachments) {
         atomic_store(&h->attachment_live, true);
         if (claw_task_create(&task, tg_attachment_task, h, NULL) != pdPASS) {
@@ -144,16 +166,20 @@ done:
     xSemaphoreGive(h->mutex);
     return err;
 }
+
 esp_err_t claw_im_tg_stop(claw_im_tg_handle_t h, uint32_t timeout_ms)
 {
-    if (!h)
+    if (!h) {
         return ESP_ERR_INVALID_ARG;
-    if (xSemaphoreTake(h->mutex, 0) != pdTRUE)
+    }
+    if (xSemaphoreTake(h->mutex, 0) != pdTRUE) {
         return ESP_ERR_INVALID_STATE;
+    }
     const claw_im_gateway_control_t wait = {.deadline_us = esp_timer_get_time() + (int64_t)timeout_ms * 1000};
     esp_err_t err = claw_im_gateway_drain_platform(h->gateway, "telegram", 0);
-    if (err != ESP_OK && err != ESP_ERR_TIMEOUT)
-        goto done; // Includes self-stop from an inbound/outbound Gateway callback.
+    if (err != ESP_OK && err != ESP_ERR_TIMEOUT) {
+        goto done;    // Includes self-stop from an inbound/outbound Gateway callback.
+    }
     atomic_store(&h->started, false);
     atomic_store(&h->stop, true);
     h->drained = false;
@@ -173,16 +199,20 @@ done:
     xSemaphoreGive(h->mutex);
     return err;
 }
+
 esp_err_t claw_im_tg_delete(claw_im_tg_handle_t h)
 {
-    if (!h)
+    if (!h) {
         return ESP_OK;
-    if (xSemaphoreTake(h->mutex, 0) != pdTRUE)
+    }
+    if (xSemaphoreTake(h->mutex, 0) != pdTRUE) {
         return ESP_ERR_INVALID_STATE;
+    }
     esp_err_t err = h->drained ? claw_im_gateway_unregister_platform(h->gateway, "telegram") : ESP_ERR_INVALID_STATE;
     xSemaphoreGive(h->mutex);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         return err;
+    }
     tg_discard_attachments(h);
     vQueueDelete(h->attachments);
     vSemaphoreDelete(h->mutex);

@@ -7,8 +7,15 @@
 
 #include <string.h>
 
-static int64_t max64(int64_t a, int64_t b) { return a > b ? a : b; }
-static int64_t min64(int64_t a, int64_t b) { return a < b ? a : b; }
+static int64_t max64(int64_t a, int64_t b)
+{
+    return a > b ? a : b;
+}
+
+static int64_t min64(int64_t a, int64_t b)
+{
+    return a < b ? a : b;
+}
 
 static display_color_t read_color(const uint8_t *p, display_bitmap_format_t format, uint8_t opacity)
 {
@@ -45,8 +52,8 @@ esp_err_t display_bitmap_draw(display_raster_t *r, int x, int y, const display_b
                               const display_bitmap_options_t *options)
 {
     if (!r || !r->pixels || r->width <= 0 || r->height <= 0 || (r->bpp != 2 && r->bpp != 3) ||
-        !view || !view->pixels || view->width <= 0 || view->height <= 0 ||
-        view->format < DISPLAY_BITMAP_RGB565 || view->format > DISPLAY_BITMAP_RGB888) {
+            !view || !view->pixels || view->width <= 0 || view->height <= 0 ||
+            view->format < DISPLAY_BITMAP_RGB565 || view->format > DISPLAY_BITMAP_RGB888) {
         return ESP_ERR_INVALID_ARG;
     }
     const int bpp = view->format == DISPLAY_BITMAP_RGB565 ? 2 : 3;
@@ -56,15 +63,15 @@ esp_err_t display_bitmap_draw(display_raster_t *r, int x, int y, const display_b
     size_t row_bytes = (size_t)view->width * bpp;
     size_t stride = view->stride ? view->stride : row_bytes;
     if (stride < row_bytes || (size_t)(view->height - 1) > (SIZE_MAX - row_bytes) / stride ||
-        view->length < (size_t)(view->height - 1) * stride + row_bytes ||
-        r->stride < (size_t)r->width * r->bpp || (size_t)r->height > SIZE_MAX / r->stride) {
+            view->length < (size_t)(view->height - 1) * stride + row_bytes ||
+            r->stride < (size_t)r->width * r->bpp || (size_t)r->height > SIZE_MAX / r->stride) {
         return ESP_ERR_INVALID_SIZE;
     }
     display_bitmap_options_t defaults = { .opacity = 255 };
     const display_bitmap_options_t *o = options ? options : &defaults;
     if (o->mode < DISPLAY_BITMAP_RAW || o->mode > DISPLAY_BITMAP_CROP || o->width < 0 || o->height < 0 ||
-        o->source_x < 0 || o->source_y < 0 || o->source_x >= view->width || o->source_y >= view->height ||
-        o->source_width < 0 || o->source_height < 0) {
+            o->source_x < 0 || o->source_y < 0 || o->source_x >= view->width || o->source_y >= view->height ||
+            o->source_width < 0 || o->source_height < 0) {
         return ESP_ERR_INVALID_ARG;
     }
     int sx = o->source_x, sy = o->source_y;
@@ -115,7 +122,9 @@ esp_err_t display_bitmap_draw(display_raster_t *r, int x, int y, const display_b
         size_t bytes = (size_t)(right - left) * bpp;
         const uint8_t *src = view->pixels + (size_t)(sy + top - dy) * stride + (size_t)(sx + left - dx) * bpp;
         uint8_t *dst = r->pixels + (size_t)top * r->stride + (size_t)left * r->bpp;
-        for (int row = 0; row < bottom - top; row++) memcpy(dst + (size_t)row * r->stride, src + (size_t)row * stride, bytes);
+        for (int row = 0; row < bottom - top; row++) {
+            memcpy(dst + (size_t)row * r->stride, src + (size_t)row * stride, bytes);
+        }
         display_dirty_mark(r->dirty, (int)left, (int)top, (int)(right - left), (int)(bottom - top));
         return ESP_OK;
     }

@@ -56,8 +56,8 @@ esp_err_t audio_playback_create(
     audio_playback_handle_t *ret_player);
 void audio_playback_delete(audio_playback_handle_t player);
 esp_err_t audio_playback_play(audio_playback_handle_t player,
-                                    const char *uri, uint64_t total_bytes,
-                                    bool wait_until_finished);
+                              const char *uri, uint64_t total_bytes,
+                              bool wait_until_finished);
 esp_err_t audio_playback_stop(audio_playback_handle_t player);
 esp_err_t audio_playback_pause(audio_playback_handle_t player);
 esp_err_t audio_playback_resume(audio_playback_handle_t player);

@@ -37,93 +37,111 @@ static void *run_worker(void *unused)
     worker_data.fn(worker_data.arg);
     return NULL;
 }
+
 BaseType_t claw_task_create(const claw_task_config_t *cfg, TaskFunction_t fn, void *arg, TaskHandle_t *out)
 {
     assert(cfg->stack_size == 10240);
     (void)out;
-    if (fail_task)
+    if (fail_task) {
         return 0;
+    }
     worker_data.fn = fn;
     worker_data.arg = arg;
     return pthread_create(&worker_thread, NULL, run_worker, NULL) == 0 ? pdPASS : 0;
 }
+
 void claw_task_delete(TaskHandle_t task)
 {
     assert(!task);
     atomic_fetch_sub(&worker_count, 1);
     pthread_exit(NULL);
 }
+
 int64_t esp_timer_get_time(void)
 {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
 }
+
 const char *esp_err_to_name(esp_err_t e)
 {
     (void)e;
     return "host";
 }
+
 esp_err_t esp_console_init(const esp_console_config_t *cfg)
 {
     assert(!initialized && cfg->max_cmdline_length == 512);
-    if (fail_init)
+    if (fail_init) {
         return ESP_FAIL;
+    }
     initialized = true;
     ++initializes;
     return ESP_OK;
 }
+
 esp_err_t esp_console_deinit(void)
 {
     assert(initialized && !atomic_load(&worker_count));
-    if (fail_deinit)
+    if (fail_deinit) {
         return ESP_FAIL;
+    }
     initialized = false;
     ++deinitializes;
     return ESP_OK;
 }
+
 esp_err_t esp_stdio_install_io_driver(void)
 {
     assert(!installed);
-    if (fail_install)
+    if (fail_install) {
         return ESP_FAIL;
+    }
     installed = true;
     ++installs;
     return ESP_OK;
 }
+
 void esp_stdio_uninstall_io_driver(void)
 {
     assert(installed && !atomic_load(&worker_count));
     installed = false;
     ++uninstalls;
 }
+
 esp_err_t esp_console_register_help_command(void)
 {
     assert(!help);
     help = true;
     return ESP_OK;
 }
+
 esp_err_t esp_console_deregister_help_command(void)
 {
     assert(help);
     help = false;
     return ESP_OK;
 }
+
 esp_err_t esp_console_run(const char *line, int *result)
 {
     assert(installed && initialized && !strcmp(line, "ask"));
     atomic_store(&command_entered, true);
-    while (atomic_load(&hold_command))
+    while (atomic_load(&hold_command)) {
         usleep(1000);
+    }
     atomic_fetch_add(&executed, 1);
     *result = 0;
     return ESP_OK;
 }
+
 void esp_console_get_completion(const char *line, void *out)
 {
     (void)line;
     (void)out;
 }
+
 char *esp_console_get_hint(const char *line, int *a, int *b)
 {
     (void)line;
@@ -131,46 +149,56 @@ char *esp_console_get_hint(const char *line, int *a, int *b)
     (void)b;
     return NULL;
 }
+
 void linenoiseSetReadFunction(ssize_t (*fn)(int, void *, size_t))
 {
     reader = fn;
 }
+
 void linenoiseSetDumbMode(int x)
 {
     (void)x;
 }
+
 int linenoiseProbe(void)
 {
     linenoiseSetReadCharacteristics();
     return 0;
 }
+
 void linenoiseSetMultiLine(int x)
 {
     (void)x;
 }
+
 void linenoiseSetCompletionCallback(void (*f)(const char *, void *))
 {
     (void)f;
 }
+
 void linenoiseSetHintsCallback(linenoiseHintsCallback *f)
 {
     (void)f;
 }
+
 int linenoiseSetMaxLineLen(size_t size)
 {
     assert(size == 512);
     return 0;
 }
+
 int linenoiseHistorySetMaxLen(int n)
 {
     assert(n == 32);
     return 1;
 }
+
 int linenoiseHistoryAdd(const char *line)
 {
     (void)line;
     return 1;
 }
+
 void linenoiseHistoryFree(void) {}
 char *linenoise(const char *prompt)
 {
@@ -178,21 +206,26 @@ char *linenoise(const char *prompt)
     char input;
     return reader(STDIN_FILENO, &input, 1) > 0 ? strdup("ask") : NULL;
 }
+
 void linenoiseFree(void *ptr)
 {
     free(ptr);
 }
+
 static esp_err_t register_commands(void *ctx)
 {
     assert(ctx == (void *)1);
     return fail_register ? ESP_FAIL : ESP_OK;
 }
+
 static void wait_entered(void)
 {
-    for (unsigned i = 0; i < 1000 && !atomic_load(&command_entered); ++i)
+    for (unsigned i = 0; i < 1000 && !atomic_load(&command_entered); ++i) {
         usleep(1000);
+    }
     assert(atomic_load(&command_entered));
 }
+
 int main(void)
 {
     claw_console_config_t config = {.prompt = "app> ", .register_commands = register_commands, .ctx = (void *)1};
