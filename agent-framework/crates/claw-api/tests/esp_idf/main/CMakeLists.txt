@@ -11,6 +11,7 @@ idf_component_register(
         "test_app_main.c"
         "test_claw_api.c"
         "test_wifi.c"
+        "../../../../claw-sys/csrc/claw_rs_atomic.c"
         "../../../../claw-sys/csrc/claw_rs_idf_compat.c"
         "../../../../claw-sys/csrc/claw_rs_http_init.c"
         "../../../../claw-sys/csrc/claw_rs_http_poll.c"
