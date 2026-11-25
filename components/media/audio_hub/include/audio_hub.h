@@ -17,47 +17,83 @@ extern "C" {
 #endif
 
 /**
- * @brief Configuration passed to audio_hub_start().
+ * @brief Combined configuration for the shared audio mixer and capture hubs
  */
 typedef struct {
-    audio_mixer_config_t mixer;
-    audio_capture_config_t capture;
+    audio_mixer_config_t mixer;     /*!< Audio mixer configuration */
+    audio_capture_config_t capture; /*!< Audio capture configuration */
 } audio_hub_config_t;
 
+/**
+ * @brief Default configuration for audio_hub_start()
+ */
 #define AUDIO_HUB_DEFAULT_CONFIG()                                                                                     \
     {                                                                                                                  \
         .mixer = AUDIO_MIXER_DEFAULT_CONFIG(), .capture = AUDIO_CAPTURE_DEFAULT_CONFIG(),                              \
     }
 
 /**
- * @brief Starts the shared mixer and capture hub.
+ * @brief Start the shared audio mixer and capture hubs
  *
- * @param config Required service configuration, e.g. AUDIO_HUB_DEFAULT_CONFIG().
- * @return ESP_OK on success, or an error from the failed component.
+ *        Idempotent when both hubs are already started. Rolls back the mixer if capture fails
+ *        to start.
+ *
+ * @param[in] config  Service configuration (e.g. AUDIO_HUB_DEFAULT_CONFIG())
+ *
+ * @return
+ *       - ESP_OK                 On success, or already started
+ *       - ESP_ERR_INVALID_ARG    config is NULL
+ *       - ESP_ERR_INVALID_STATE  Hub is in a partially started state
+ *       - ESP_ERR_NOT_SUPPORTED  Board audio codec support is disabled
+ *       - Others                 Error from audio_mixer_start() or audio_capture_start()
  */
 esp_err_t audio_hub_start(const audio_hub_config_t *config);
 
 /**
- * @brief Returns whether both audio hubs are running.
+ * @brief Check whether both the shared mixer and capture hubs are running
+ *
+ * @return
+ *       - true   Both mixer and capture hubs are started
+ *       - false  Not started, partially started, or board audio codec support is disabled
  */
 bool audio_hub_is_started(void);
 
-// Quiesce all mixer/capture clients before stopping; release partial starts too.
+/**
+ * @brief Stop the shared audio capture and mixer hubs
+ *
+ *        Also cleans up partially started hubs.
+ *
+ * @note Quiesce and close all mixer tracks and capture subscribers before calling this function.
+ *
+ * @return
+ *       - ESP_OK  On success, or nothing was running
+ *       - Others  Error from audio_capture_stop() or audio_mixer_stop()
+ */
 esp_err_t audio_hub_stop(void);
 
 /**
- * @brief Gets the shared mixer handle.
+ * @brief Get the shared audio mixer handle
  *
- * @param out_mixer Output handle.
- * @return ESP_OK on success, or ESP_ERR_INVALID_STATE when not started.
+ * @param[out] out_mixer  Shared mixer handle
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    out_mixer is NULL
+ *       - ESP_ERR_INVALID_STATE  Mixer is not started
+ *       - ESP_ERR_NOT_SUPPORTED  Board audio codec support is disabled
  */
 esp_err_t audio_hub_get_mixer(audio_mixer_handle_t *out_mixer);
 
 /**
- * @brief Gets the shared capture handle.
+ * @brief Get the shared audio capture handle
  *
- * @param out_capture Output handle.
- * @return ESP_OK on success, or ESP_ERR_INVALID_STATE when not started.
+ * @param[out] out_capture  Shared capture handle
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    out_capture is NULL
+ *       - ESP_ERR_INVALID_STATE  Capture is not started
+ *       - ESP_ERR_NOT_SUPPORTED  Board audio codec support is disabled
  */
 esp_err_t audio_hub_get_capture(audio_capture_handle_t *out_capture);
 

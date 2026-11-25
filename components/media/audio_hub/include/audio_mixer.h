@@ -15,54 +15,213 @@
 extern "C" {
 #endif
 
+/**
+ * @brief Track role in the audio mixer
+ */
 typedef enum {
-    AUDIO_MIXER_TRACK_SYSTEM = 0,
-    AUDIO_MIXER_TRACK_APP,
+    AUDIO_MIXER_TRACK_SYSTEM = 0, /*!< System playback track; active audio ducks the app track */
+    AUDIO_MIXER_TRACK_APP,        /*!< Application playback track */
 } audio_mixer_track_role_t;
 
+/**
+ * @brief Audio mixer handle
+ *
+ *        Mixes system and application PCM tracks with automatic ducking and writes the output
+ *        stream to the board DAC codec.
+ */
 typedef struct audio_mixer_t     *audio_mixer_handle_t;
+
+/**
+ * @brief Audio mixer track handle
+ */
 typedef struct audio_mixer_track *audio_mixer_track_handle_t;
 
+/**
+ * @brief Audio mixer configuration
+ */
 typedef struct {
-    uint32_t sample_rate;
-    uint8_t  channels;
-    uint8_t  bits;
-    uint32_t frame_ms;
-    float    system_full_gain;
-    float    app_full_gain;
-    float    app_ducked_gain;
-    uint32_t duck_release_ms;
-    int      output_volume;     /* codec DAC volume [0, 100] */
+    uint32_t sample_rate;      /*!< Output sample rate in Hz */
+    uint8_t  channels;         /*!< Number of output channels */
+    uint8_t  bits;             /*!< Bits per sample */
+    uint32_t frame_ms;         /*!< Mixer frame duration in milliseconds */
+    float    system_full_gain; /*!< Linear gain applied to the system track (>= 0.0f) */
+    float    app_full_gain;    /*!< Linear gain applied to the app track when unducked (>= 0.0f) */
+    float    app_ducked_gain;  /*!< Linear gain applied to the app track while ducked (>= 0.0f) */
+    uint32_t duck_release_ms;  /*!< Hold/fade release duration in milliseconds after system audio ends */
+    int      output_volume;    /*!< Initial codec DAC output volume in [0, 100] */
 } audio_mixer_config_t;
 
+/**
+ * @brief Default audio mixer configuration (16 kHz, 1 channel, 16-bit, 20 ms frames, volume 80)
+ */
 #define AUDIO_MIXER_DEFAULT_CONFIG()                                                                                   \
     {                                                                                                                  \
         .sample_rate = 16000, .channels = 1, .bits = 16, .frame_ms = 20, .system_full_gain = 1.0f,                    \
         .app_full_gain = 1.0f, .app_ducked_gain = 0.3f, .duck_release_ms = 300, .output_volume = 80,                  \
     }
 
+/**
+ * @brief Start an audio mixer instance
+ *
+ * @param[in]  config     Mixer configuration
+ * @param[out] out_mixer  Created mixer handle
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    config or out_mixer is NULL, or config fields are out of range
+ *       - ESP_ERR_NO_MEM         Out of memory or task creation failed
+ *       - ESP_ERR_INVALID_STATE  Board DAC codec missing, failed to open, invalid UAC format, or esp_ae_mixer open failed
+ *       - Others                 Error from esp_board_manager_get_device_handle()
+ */
 esp_err_t audio_mixer_start(const audio_mixer_config_t *config, audio_mixer_handle_t *out_mixer);
+
+/**
+ * @brief Stop and destroy an audio mixer instance
+ *
+ * @note Close all open tracks before calling this function.
+ *
+ * @param[in] mixer  Mixer handle
+ *
+ * @return
+ *       - ESP_OK               On success
+ *       - ESP_ERR_INVALID_ARG  mixer is NULL
+ */
 esp_err_t audio_mixer_stop(audio_mixer_handle_t mixer);
 
+/**
+ * @brief Set the codec DAC output volume
+ *
+ * @param[in] mixer    Mixer handle
+ * @param[in] percent  Output volume percentage in [0, 100]
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    mixer is NULL or percent is outside [0, 100]
+ *       - ESP_ERR_INVALID_STATE  Codec device is not available
+ *       - ESP_FAIL               Codec rejected the volume setting
+ */
 esp_err_t audio_mixer_set_output_volume(audio_mixer_handle_t mixer, int percent);
+
+/**
+ * @brief Get the current codec DAC output volume
+ *
+ *        Falls back to the cached volume if the codec does not support reading it back.
+ *
+ * @param[in]  mixer        Mixer handle
+ * @param[out] out_percent  Current output volume percentage in [0, 100]
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    mixer or out_percent is NULL
+ *       - ESP_ERR_INVALID_STATE  Codec device is not available
+ */
 esp_err_t audio_mixer_get_output_volume(audio_mixer_handle_t mixer, int *out_percent);
 
+/**
+ * @brief Open a playback track for a role
+ *
+ *        Only one track may be open per role at a time.
+ *
+ * @param[in]  mixer      Mixer handle
+ * @param[in]  role       Track role
+ * @param[in]  owner_tag  Non-empty owner label for diagnostics, copied internally
+ * @param[out] out_track  Opened track handle
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    mixer, out_track, or owner_tag is NULL/empty, or invalid role
+ *       - ESP_ERR_INVALID_STATE  Track role is already open
+ *       - ESP_ERR_NO_MEM         Out of memory
+ */
 esp_err_t audio_mixer_open_track(audio_mixer_handle_t mixer, audio_mixer_track_role_t role, const char *owner_tag, audio_mixer_track_handle_t *out_track);
+
+/**
+ * @brief Close an open mixer track and discard queued audio
+ *
+ * @param[in] track  Track handle
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    track is NULL or invalid
+ *       - ESP_ERR_INVALID_STATE  Track is already closed
+ */
 esp_err_t audio_mixer_close_track(audio_mixer_track_handle_t track);
+
+/**
+ * @brief Write PCM bytes into a mixer track ring buffer
+ *
+ *        Retries briefly up to an internal timeout if the ring buffer is full.
+ *
+ * @param[in] track  Track handle
+ * @param[in] pcm    PCM sample buffer in the mixer's native format
+ * @param[in] bytes  Number of bytes to write
+ *
+ * @return Number of bytes accepted into the ring buffer, or 0 on invalid arguments or closed track
+ */
 size_t audio_mixer_track_write(audio_mixer_track_handle_t track, const void *pcm, size_t bytes);
 
+/**
+ * @brief Runtime queue and underrun statistics for a mixer track
+ */
 typedef struct {
-    size_t queued_bytes;
-    size_t capacity_bytes;
-    uint64_t consumed_frames;
-    uint64_t missing_frames;
+    size_t queued_bytes;      /*!< Bytes currently buffered in the track ring */
+    size_t capacity_bytes;    /*!< Total ring buffer capacity in bytes */
+    uint64_t consumed_frames; /*!< Frames consumed by the mixer since streaming began */
+    uint64_t missing_frames;  /*!< Frames zero-filled due to underrun since streaming began */
 } audio_mixer_track_status_t;
 
-/* Counters start at first PCM and reset on open/stop; idle after PCM counts as missing. */
+/**
+ * @brief Read current queue occupancy and frame counters for a track
+ *
+ *        Frame counters start on the first PCM write and reset on open or audio_mixer_track_stop().
+ *        Idle periods after the first write are counted as missing frames until stopped.
+ *
+ * @param[in]  track   Track handle
+ * @param[out] status  Track status snapshot
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    track or status is NULL
+ *       - ESP_ERR_INVALID_STATE  Track is closed
+ */
 esp_err_t audio_mixer_track_get_status(audio_mixer_track_handle_t track, audio_mixer_track_status_t *status);
 
+/**
+ * @brief Wait until all queued PCM bytes on a track have been drained by the mixer
+ *
+ * @param[in] track  Track handle
+ *
+ * @return
+ *       - ESP_OK                 Buffer drained or track closed
+ *       - ESP_ERR_INVALID_ARG    track is NULL or invalid
+ *       - ESP_ERR_INVALID_STATE  Track is closed
+ *       - ESP_ERR_TIMEOUT        Buffer did not drain within the internal wait limit
+ */
 esp_err_t audio_mixer_track_flush(audio_mixer_track_handle_t track);
+
+/**
+ * @brief Immediately discard queued PCM data and reset streaming counters on a track
+ *
+ * @param[in] track  Track handle
+ *
+ * @return
+ *       - ESP_OK               On success
+ *       - ESP_ERR_INVALID_ARG  track is NULL or invalid
+ */
 esp_err_t audio_mixer_track_stop(audio_mixer_track_handle_t track);
+
+/**
+ * @brief Query the mixer PCM format required for writing to a track
+ *
+ * @param[in]  track        Track handle
+ * @param[out] sample_rate  Sample rate in Hz, or NULL to ignore
+ * @param[out] channels     Channel count, or NULL to ignore
+ * @param[out] bits         Bits per sample, or NULL to ignore
+ *
+ * @return
+ *       - ESP_OK               On success
+ *       - ESP_ERR_INVALID_ARG  track is NULL or invalid
+ */
 esp_err_t audio_mixer_track_info(audio_mixer_track_handle_t track, uint32_t *sample_rate, uint8_t *channels, uint8_t *bits);
 
 #ifdef __cplusplus

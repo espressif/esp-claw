@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+
 #pragma once
 
 #include <stdbool.h>
@@ -14,56 +15,140 @@
 extern "C" {
 #endif
 
+/**
+ * @brief Wi-Fi connection and SoftAP status snapshot
+ */
 typedef struct {
-    bool wifi_connected;
-    const char *ip;
-    bool ap_active;
-    const char *ap_ssid;
-    const char *ap_ip;
-    const char *wifi_mode;
+    bool wifi_connected;   /*!< True when STA interface is connected */
+    const char *ip;        /*!< Borrowed STA IP address string, or NULL */
+    bool ap_active;        /*!< True when SoftAP interface is active */
+    const char *ap_ssid;   /*!< Borrowed SoftAP SSID string, or NULL */
+    const char *ap_ip;     /*!< Borrowed SoftAP IP address string, or NULL */
+    const char *wifi_mode; /*!< Borrowed Wi-Fi mode label, or NULL */
 } http_server_wifi_status_t;
 
+/**
+ * @brief Platform service callbacks provided to the HTTP server
+ */
 typedef struct {
-    esp_err_t (*get_wifi_status)(http_server_wifi_status_t *status);
-    esp_err_t (*restart_device)(void);
+    esp_err_t (*get_wifi_status)(http_server_wifi_status_t *status); /*!< Query current Wi-Fi status. Required */
+    esp_err_t (*restart_device)(void);                               /*!< Trigger a device reboot. Optional */
 } http_server_services_t;
 
+/**
+ * @brief Forward declaration of the agent host handle
+ */
 typedef struct agent_host_t *agent_host_handle_t;
+
+/**
+ * @brief Forward declaration of the IM gateway handle
+ */
 typedef struct claw_im_gateway_t *claw_im_gateway_handle_t;
+
+/**
+ * @brief Forward declaration of the local IM transport handle
+ */
 typedef struct claw_im_local_t *claw_im_local_handle_t;
+
+/**
+ * @brief Forward declaration of the IM catalog handle
+ */
 typedef struct claw_im_catalog_t *claw_im_catalog_handle_t;
+
+/**
+ * @brief Forward declaration of the WeChat QR login handle
+ */
 typedef struct claw_im_wechat_qr_t *claw_im_wechat_qr_handle_t;
+
+/**
+ * @brief Forward declaration of the event router handle
+ */
 typedef struct claw_event_router_t *claw_event_router_handle_t;
+
+/**
+ * @brief Forward declaration of a service reference handle
+ */
 typedef struct claw_service_ref_t *claw_service_ref_handle_t;
 
-// Borrowed application services; valid only while a runtime lease is held.
+/**
+ * @brief Borrowed application services exposed to HTTP handlers
+ *
+ *        Pointers are valid only while a runtime lease acquired via http_server_runtime_lease_t is held.
+ */
 typedef struct {
-    agent_host_handle_t agent;
-    claw_im_gateway_handle_t gateway;
-    claw_im_local_handle_t local;
-    claw_im_catalog_handle_t catalog;
-    claw_im_wechat_qr_handle_t wechat_qr; // NULL when WeChat login is not compiled in
-    claw_event_router_handle_t router;    // NULL when the event router is not compiled in
-    claw_service_ref_handle_t scheduler;  // Scheduler reference; NULL when not compiled in
+    agent_host_handle_t agent;           /*!< Agent host handle */
+    claw_im_gateway_handle_t gateway;    /*!< IM gateway handle */
+    claw_im_local_handle_t local;        /*!< Local IM transport handle */
+    claw_im_catalog_handle_t catalog;    /*!< IM catalog handle */
+    claw_im_wechat_qr_handle_t wechat_qr; /*!< WeChat QR login handle; NULL when WeChat login is not compiled in */
+    claw_event_router_handle_t router;   /*!< Event router handle; NULL when the event router is not compiled in */
+    claw_service_ref_handle_t scheduler; /*!< Scheduler reference; NULL when not compiled in */
 } http_server_runtime_t;
 
+/**
+ * @brief Runtime lease callbacks for accessing application services safely
+ */
 typedef struct {
-    const http_server_runtime_t *(*acquire)(void *ctx); // NULL while the runtime is unavailable
-    void (*release)(void *ctx);                         // Once per non-NULL acquire
-    void *ctx;
+    const http_server_runtime_t *(*acquire)(void *ctx); /*!< Acquire a runtime lease; returns NULL while unavailable. Required */
+    void (*release)(void *ctx);                         /*!< Release a lease; called once per non-NULL acquire. Required */
+    void *ctx;                                          /*!< Borrowed context passed to acquire and release */
 } http_server_runtime_lease_t;
 
+/**
+ * @brief HTTP configuration server initialization parameters
+ */
 typedef struct {
-    const char *storage_base_path;
-    app_config_handle_t settings;
-    http_server_services_t services;
-    http_server_runtime_lease_t runtime; // Required
+    const char *storage_base_path;       /*!< Absolute mount root path for file browsing; must start with '/'. Required */
+    app_config_handle_t settings;        /*!< Borrowed application configuration handle. Required */
+    http_server_services_t services;     /*!< Platform service callbacks */
+    http_server_runtime_lease_t runtime; /*!< Runtime service lease callbacks. Required */
 } http_server_config_t;
 
+/**
+ * @brief Initialize the HTTP server module state
+ *
+ *        Stores configuration and generates a per-boot identifier without starting the server.
+ *
+ * @param[in] config  Server configuration, copied by the module
+ *
+ * @return
+ *       - ESP_OK               On success
+ *       - ESP_ERR_INVALID_ARG  config is NULL, storage_base_path is invalid, or required handles/callbacks are NULL
+ */
 esp_err_t http_server_init(const http_server_config_t *config);
+
+/**
+ * @brief Start the HTTP server and register all routes
+ *
+ *        No-op returning ESP_OK if the server is already running.
+ *
+ * @return
+ *       - ESP_OK  Server started or already running
+ *       - Others  Error from httpd_start() or route/error handler registration
+ */
 esp_err_t http_server_start(void);
+
+/**
+ * @brief Stop the HTTP server and release Web IM stream state
+ *
+ *        No-op returning ESP_OK if the server is not running.
+ *
+ * @return
+ *       - ESP_OK  Server stopped or not running
+ *       - Others  Error from httpd_stop()
+ */
 esp_err_t http_server_stop(void);
-// Subscribe Web IM to the running services; call after the runtime starts.
+
+/**
+ * @brief Subscribe Web IM handlers to the running application services
+ *
+ * @note Call after the application runtime has started.
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_STATE  Application runtime lease is unavailable
+ *       - Others                 Error from claw_im_local_register_cb() or Web IM stream binding
+ */
 esp_err_t http_server_webim_bind_im(void);
 
 #ifdef __cplusplus
