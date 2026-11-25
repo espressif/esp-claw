@@ -65,20 +65,30 @@ static size_t find_resource(claw_hw_registry_handle_t h, const char *key)
 
 static esp_err_t i2c_parent(claw_hw_registry_handle_t h, const char *key, size_t *parent)
 {
-    if (strncmp(key, I2C_ADDRESS_PREFIX, sizeof(I2C_ADDRESS_PREFIX) - 1) != 0) return ESP_ERR_NOT_FOUND;
+    if (strncmp(key, I2C_ADDRESS_PREFIX, sizeof(I2C_ADDRESS_PREFIX) - 1) != 0) {
+        return ESP_ERR_NOT_FOUND;
+    }
     const char *number = key + sizeof(I2C_ADDRESS_PREFIX) - 1;
     char *end;
     unsigned long port = strtoul(number, &end, 10);
-    if (end == number || *end != ':' || port > INT_MAX) return ESP_ERR_INVALID_ARG;
+    if (end == number || *end != ':' || port > INT_MAX) {
+        return ESP_ERR_INVALID_ARG;
+    }
     number = end + 1;
     unsigned long address = strtoul(number, &end, 16);
-    if (end == number || *end || address > 0x7f) return ESP_ERR_INVALID_ARG;
+    if (end == number || *end || address > 0x7f) {
+        return ESP_ERR_INVALID_ARG;
+    }
     char canonical[CLAW_HW_KEY_SIZE];
     claw_hw_key_i2c_addr(canonical, sizeof(canonical), (int)port, (int)address);
-    if (strcmp(key, canonical) != 0) return ESP_ERR_INVALID_ARG;
+    if (strcmp(key, canonical) != 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
     claw_hw_key_i2c_controller(canonical, sizeof(canonical), (int)port);
     size_t slot = find_resource(h, canonical);
-    if (slot == SIZE_MAX) return ESP_ERR_NOT_FOUND;
+    if (slot == SIZE_MAX) {
+        return ESP_ERR_NOT_FOUND;
+    }
     *parent = slot + 1;
     return ESP_OK;
 }
@@ -114,13 +124,19 @@ static esp_err_t unlock(claw_hw_registry_handle_t h, esp_err_t result)
 static void *grow_table(void *table, size_t *allocated, size_t used, size_t extra, size_t item_size)
 {
     size_t limit = SIZE_MAX / item_size;
-    if (used > limit || extra > limit - used) return NULL;
+    if (used > limit || extra > limit - used) {
+        return NULL;
+    }
     size_t needed = used + extra;
-    if (needed <= *allocated) return table;
+    if (needed <= *allocated) {
+        return table;
+    }
     size_t padding = (TABLE_GROWTH_STEP - needed % TABLE_GROWTH_STEP) % TABLE_GROWTH_STEP;
     size_t slots = needed + (padding < limit - needed ? padding : limit - needed);
     void *grown = realloc(table, slots * item_size);
-    if (!grown) return NULL;
+    if (!grown) {
+        return NULL;
+    }
     memset((char *)grown + *allocated * item_size, 0, (slots - *allocated) * item_size);
     *allocated = slots;
     return grown;
@@ -181,8 +197,8 @@ esp_err_t claw_hw_registry_register(claw_hw_registry_handle_t h, const claw_hw_r
     }
     for (size_t i = 0; i < count; ++i) {
         if (!valid_text(resources[i].resource, CLAW_HW_KEY_SIZE) ||
-            strncmp(resources[i].resource, I2C_ADDRESS_PREFIX, sizeof(I2C_ADDRESS_PREFIX) - 1) == 0 ||
-            (resources[i].policy != CLAW_HW_EXCLUSIVE && resources[i].policy != CLAW_HW_SHARED)) {
+                strncmp(resources[i].resource, I2C_ADDRESS_PREFIX, sizeof(I2C_ADDRESS_PREFIX) - 1) == 0 ||
+                (resources[i].policy != CLAW_HW_EXCLUSIVE && resources[i].policy != CLAW_HW_SHARED)) {
             return ESP_ERR_INVALID_ARG;
         }
         for (size_t j = 0; j < i; ++j) {
@@ -203,7 +219,9 @@ esp_err_t claw_hw_registry_register(claw_hw_registry_handle_t h, const claw_hw_r
     }
     size_t used = h->alloc_resources - available;
     resource_t *grown = grow_table(h->resources, &h->alloc_resources, used, count, sizeof(resource_t));
-    if (!grown) return unlock(h, ESP_ERR_NO_MEM);
+    if (!grown) {
+        return unlock(h, ESP_ERR_NO_MEM);
+    }
     h->resources = grown;
     size_t slot = 0;
     for (size_t i = 0; i < count; ++i) {
@@ -231,7 +249,9 @@ esp_err_t claw_hw_registry_unregister(claw_hw_registry_handle_t h, const char *c
             return unlock(h, ESP_ERR_INVALID_STATE);
         }
         for (size_t j = 0; j < h->alloc_resources; ++j) {
-            if (h->resources[j].parent == slot + 1) return unlock(h, ESP_ERR_INVALID_STATE);
+            if (h->resources[j].parent == slot + 1) {
+                return unlock(h, ESP_ERR_INVALID_STATE);
+            }
         }
     }
     for (size_t i = 0; i < count; ++i) {
@@ -254,13 +274,17 @@ static esp_err_t check_claim(claw_hw_registry_handle_t h, const claw_hw_claim_co
         if (find_resource(h, config->resources[i]) == SIZE_MAX) {
             size_t parent;
             esp_err_t err = i2c_parent(h, config->resources[i], &parent);
-            if (err != ESP_OK) return err;
+            if (err != ESP_OK) {
+                return err;
+            }
             ++*new_resources;
         }
     }
     for (size_t i = 0; i < config->resource_count; ++i) {
         size_t slot = find_resource(h, config->resources[i]);
-        if (slot == SIZE_MAX) continue;
+        if (slot == SIZE_MAX) {
+            continue;
+        }
         resource_t *resource = &h->resources[slot];
         if (resource->policy == CLAW_HW_EXCLUSIVE && resource->users) {
             strcpy(conflict->key, resource->key);
@@ -282,7 +306,7 @@ esp_err_t claw_hw_registry_claim(claw_hw_registry_handle_t h, const claw_hw_clai
         *ret_id = CLAW_HW_CLAIM_INVALID;
     }
     if (!h || !config || !ret_id || !valid_text(config->owner, CLAW_HW_OWNER_SIZE) ||
-        validate_keys(config->resources, config->resource_count) != ESP_OK) {
+            validate_keys(config->resources, config->resource_count) != ESP_OK) {
         return ESP_ERR_INVALID_ARG;
     }
     xSemaphoreTake(h->lock, portMAX_DELAY);
@@ -305,7 +329,9 @@ esp_err_t claw_hw_registry_claim(claw_hw_registry_handle_t h, const claw_hw_clai
         available += !h->bindings[i].used;
     }
     size_t free_resources = 0;
-    for (size_t i = 0; i < h->alloc_resources; ++i) free_resources += !h->resources[i].key[0];
+    for (size_t i = 0; i < h->alloc_resources; ++i) {
+        free_resources += !h->resources[i].key[0];
+    }
     size_t used_resources = h->alloc_resources - free_resources;
     size_t used_bindings = h->alloc_bindings - available;
     if (h->last_id == UINT64_MAX) {
@@ -315,13 +341,19 @@ esp_err_t claw_hw_registry_claim(claw_hw_registry_handle_t h, const claw_hw_clai
     }
     /* Grow all tables before publishing resources, claims or bindings. Indices remain stable. */
     resource_t *resources = grow_table(h->resources, &h->alloc_resources, used_resources, new_resources, sizeof(resource_t));
-    if (!resources) return unlock(h, ESP_ERR_NO_MEM);
+    if (!resources) {
+        return unlock(h, ESP_ERR_NO_MEM);
+    }
     h->resources = resources;
     claim_t *claims = grow_table(h->claims, &h->alloc_claims, claim, 1, sizeof(claim_t));
-    if (!claims) return unlock(h, ESP_ERR_NO_MEM);
+    if (!claims) {
+        return unlock(h, ESP_ERR_NO_MEM);
+    }
     h->claims = claims;
     binding_t *bindings = grow_table(h->bindings, &h->alloc_bindings, used_bindings, config->resource_count, sizeof(binding_t));
-    if (!bindings) return unlock(h, ESP_ERR_NO_MEM);
+    if (!bindings) {
+        return unlock(h, ESP_ERR_NO_MEM);
+    }
     h->bindings = bindings;
     h->claims[claim].id = ++h->last_id;
     strcpy(h->claims[claim].owner, config->owner);
@@ -332,7 +364,9 @@ esp_err_t claw_hw_registry_claim(claw_hw_registry_handle_t h, const claw_hw_clai
         }
         size_t resource = find_resource(h, config->resources[i]);
         if (resource == SIZE_MAX) {
-            while (h->resources[resource_slot].key[0]) ++resource_slot;
+            while (h->resources[resource_slot].key[0]) {
+                ++resource_slot;
+            }
             resource = resource_slot;
             resource_t *entry = &h->resources[resource];
             /* The parent and capacity were validated under this same lock. */
@@ -340,7 +374,9 @@ esp_err_t claw_hw_registry_claim(claw_hw_registry_handle_t h, const claw_hw_clai
             strcpy(entry->key, config->resources[i]);
             entry->policy = CLAW_HW_EXCLUSIVE;
         }
-        h->bindings[binding] = (binding_t){.used = true, .resource = resource, .claim = claim};
+        h->bindings[binding] = (binding_t) {
+            .used = true, .resource = resource, .claim = claim
+        };
         ++h->resources[resource].users;
     }
     *ret_id = h->claims[claim].id;
@@ -364,7 +400,9 @@ esp_err_t claw_hw_registry_release(claw_hw_registry_handle_t h, claw_hw_claim_id
         binding_t *binding = &h->bindings[i];
         if (binding->used && binding->claim == claim) {
             resource_t *resource = &h->resources[binding->resource];
-            if (--resource->users == 0 && resource->parent) memset(resource, 0, sizeof(*resource));
+            if (--resource->users == 0 && resource->parent) {
+                memset(resource, 0, sizeof(*resource));
+            }
             binding->used = false;
         }
     }

@@ -1,6 +1,8 @@
 dependencies:
   claw_lua_runtime:
     path: ../../runtime/claw_lua_runtime
+  lua_module_app:
+    path: ../lua_module_app
   mcp_mdns:
     path: ../../network/mcp_mdns
   mcp_protocol:

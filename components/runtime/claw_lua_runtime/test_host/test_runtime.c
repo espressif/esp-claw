@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Exercise production job/VM/result code with concurrent threads and real files.
 #include <assert.h>
 #include <errno.h>
@@ -66,23 +71,33 @@ static void test_completion(claw_lua_runtime_handle_t runtime, const claw_execut
     completion_probe_t *probe = calloc(1, sizeof(*probe));
     assert(probe);
     probe->runtime = runtime; probe->context = context;
-    static const struct { const char *code; claw_lua_job_status_t status; } cases[] = {
+    static const struct {
+        const char *code;
+        claw_lua_job_status_t status;
+    } cases[] = {
         {"return false", CLAW_LUA_JOB_DONE}, {"error('failed')", CLAW_LUA_JOB_FAILED},
         {"while true do end", CLAW_LUA_JOB_TIMEOUT}, {"while true do end", CLAW_LUA_JOB_STOPPED},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         probe->expected = cases[i].status;
         claw_lua_request_t request = {.code = cases[i].code, .timeout_set = true, .timeout_ms = 30,
-            .on_complete = completed, .completion_ctx = probe, .exclusive = "completion-probe"};
+                                      .on_complete = completed, .completion_ctx = probe, .exclusive = "completion-probe"
+                                     };
         claw_lua_job_id_t id;
         esp_err_t submitted = CLAW_LUA_ERR_BUSY;
         for (unsigned n = 0; n < 1000 && submitted == CLAW_LUA_ERR_BUSY; ++n) {
             submitted = claw_lua_runtime_submit(runtime, &request, context, id);
-            if (submitted == CLAW_LUA_ERR_BUSY) usleep(1000);
+            if (submitted == CLAW_LUA_ERR_BUSY) {
+                usleep(1000);
+            }
         }
         assert(submitted == ESP_OK);
-        if (cases[i].status == CLAW_LUA_JOB_STOPPED) assert(claw_lua_runtime_cancel(runtime, id, context) == ESP_OK);
-        for (unsigned n = 0; n < 5000 && atomic_load(&probe->count) <= i; n++) usleep(1000);
+        if (cases[i].status == CLAW_LUA_JOB_STOPPED) {
+            assert(claw_lua_runtime_cancel(runtime, id, context) == ESP_OK);
+        }
+        for (unsigned n = 0; n < 5000 && atomic_load(&probe->count) <= i; n++) {
+            usleep(1000);
+        }
         assert(atomic_load(&probe->count) == i + 1);
         assert(probe->json && strstr(probe->json, id));
         free(probe->json); probe->json = NULL;
@@ -109,7 +124,9 @@ static int probe_child(lua_State *L)
     claw_lua_request_t request = {.code = luaL_checkstring(L, 1)};
     char *json = NULL;
     esp_err_t err = claw_lua_runtime_run_child(L, &request, &json);
-    if (err != ESP_OK) return luaL_error(L, "child rejected: %d", err);
+    if (err != ESP_OK) {
+        return luaL_error(L, "child rejected: %d", err);
+    }
     claw_lua_json_push_owned(L, json);
     return 1;
 }
@@ -117,10 +134,13 @@ static int probe_child(lua_State *L)
 static int probe_start(lua_State *L)
 {
     claw_lua_request_t request = {.code = luaL_checkstring(L, 1), .name = luaL_optstring(L, 2, NULL),
-        .timeout_ms = 0, .timeout_set = true};
+                                  .timeout_ms = 0, .timeout_set = true
+                                 };
     claw_lua_job_id_t id;
     esp_err_t err = claw_lua_runtime_start_child(L, &request, id);
-    if (err != ESP_OK) return luaL_error(L, "start rejected: %d", err);
+    if (err != ESP_OK) {
+        return luaL_error(L, "start rejected: %d", err);
+    }
     lua_pushstring(L, id);
     return 1;
 }
@@ -128,7 +148,9 @@ static int probe_start(lua_State *L)
 static int probe_cancel(lua_State *L)
 {
     esp_err_t err = claw_lua_runtime_cancel(claw_lua_runtime_from_state(L), luaL_checkstring(L, 1), claw_lua_runtime_context(L));
-    if (err != ESP_OK) return luaL_error(L, "cancel rejected: %d", err);
+    if (err != ESP_OK) {
+        return luaL_error(L, "cancel rejected: %d", err);
+    }
     return 0;
 }
 
@@ -151,7 +173,10 @@ static int probe_open(lua_State *L)
 static int host_delay(lua_State *L)
 {
     lua_Integer ms = luaL_checkinteger(L, 1);
-    while (ms > 0 && !claw_lua_runtime_stop_requested(L)) { usleep(1000); --ms; }
+    while (ms > 0 && !claw_lua_runtime_stop_requested(L)) {
+        usleep(1000);
+        --ms;
+    }
     return 0;
 }
 
@@ -180,7 +205,9 @@ static char *wait_job(claw_lua_runtime_handle_t runtime, const char *id, const c
         claw_lua_job_snapshot_t snapshot;
         assert(claw_lua_runtime_get(runtime, id, context, &snapshot) == ESP_OK);
         if (claw_lua_job_status_terminal(snapshot.status)) {
-            if (snapshot.status != expected) fprintf(stderr, "unexpected result: %s\n", snapshot.json);
+            if (snapshot.status != expected) {
+                fprintf(stderr, "unexpected result: %s\n", snapshot.json);
+            }
             assert(snapshot.status == expected);
             return snapshot.json;
         }
@@ -192,7 +219,7 @@ static char *wait_job(claw_lua_runtime_handle_t runtime, const char *id, const c
 }
 
 static char *run(claw_lua_runtime_handle_t runtime, const claw_execution_context_t *context,
-                  const char *code, claw_lua_job_status_t expected)
+                 const char *code, claw_lua_job_status_t expected)
 {
     claw_lua_job_id_t id;
     char *owned = strdup(code);
@@ -310,19 +337,31 @@ int main(int argc, char **argv)
     // A router job uses its reserved slot, then borrows ordinary capacity.
     // Mixed traffic must still stay within max_concurrent + one reserved slot.
     assert(claw_lua_runtime_submit(runtime, &request, &context, extra) == ESP_OK);
-    for (unsigned i = 0; i < 4; ++i) assert(claw_lua_runtime_submit(runtime, &request, &router, ids[i]) == ESP_OK);
+    for (unsigned i = 0; i < 4; ++i) {
+        assert(claw_lua_runtime_submit(runtime, &request, &router, ids[i]) == ESP_OK);
+    }
     assert(claw_lua_runtime_submit(runtime, &request, &router, rejected_id) == CLAW_LUA_ERR_BUSY);
     assert(claw_lua_runtime_submit(runtime, &request, &context, rejected_id) == CLAW_LUA_ERR_BUSY);
-    for (unsigned i = 0; i < 4; ++i) assert(claw_lua_runtime_cancel(runtime, ids[i], &router) == ESP_OK);
+    for (unsigned i = 0; i < 4; ++i) {
+        assert(claw_lua_runtime_cancel(runtime, ids[i], &router) == ESP_OK);
+    }
     assert(claw_lua_runtime_cancel(runtime, extra, &context) == ESP_OK);
-    for (unsigned i = 0; i < 4; ++i) { json = wait_job(runtime, ids[i], &router, CLAW_LUA_JOB_STOPPED); free(json); }
+    for (unsigned i = 0; i < 4; ++i) {
+        json = wait_job(runtime, ids[i], &router, CLAW_LUA_JOB_STOPPED);
+        free(json);
+    }
     json = wait_job(runtime, extra, &context, CLAW_LUA_JOB_STOPPED); free(json);
-    for (unsigned i = 0; i < 4; ++i) assert(claw_lua_runtime_submit(runtime, &request, &context, ids[i]) == ESP_OK);
+    for (unsigned i = 0; i < 4; ++i) {
+        assert(claw_lua_runtime_submit(runtime, &request, &context, ids[i]) == ESP_OK);
+    }
     assert(claw_lua_runtime_submit(runtime, &request, &context, extra) != ESP_OK);
     json = run(runtime, &router, "return 'control alive'", CLAW_LUA_JOB_DONE); free(json);
     assert(claw_lua_runtime_delete(runtime) == ESP_ERR_INVALID_STATE);
     assert(claw_lua_runtime_cancel_all(runtime, NULL, &context) == ESP_OK);
-    for (unsigned i = 0; i < 4; ++i) { json = wait_job(runtime, ids[i], &context, CLAW_LUA_JOB_STOPPED); free(json); }
+    for (unsigned i = 0; i < 4; ++i) {
+        json = wait_job(runtime, ids[i], &context, CLAW_LUA_JOB_STOPPED);
+        free(json);
+    }
     request.code = "require('probe').block(); return 1";
     request.timeout_ms = 10;
     assert(claw_lua_runtime_submit(runtime, &request, &context, extra) == ESP_OK);
@@ -334,14 +373,21 @@ int main(int argc, char **argv)
     json = wait_job(runtime, extra, &context, CLAW_LUA_JOB_STOPPED); free(json);
     json = run(runtime, &context, "return string.rep('z',2000000)", CLAW_LUA_JOB_FAILED); free(json);
     // Detached descendants inherit deadline and allocation budget even after the parent exits.
-    request = (claw_lua_request_t){.code = "return require('probe').start('while true do end','deadline-child')", .timeout_set = true, .timeout_ms = 30};
+    request = (claw_lua_request_t) {
+        .code = "return require('probe').start('while true do end','deadline-child')", .timeout_set = true, .timeout_ms = 30
+    };
     assert(claw_lua_runtime_submit(runtime, &request, &context, extra) == ESP_OK);
     json = wait_job(runtime, extra, &context, CLAW_LUA_JOB_DONE); free(json);
     json = wait_job(runtime, "deadline-child", &context, CLAW_LUA_JOB_TIMEOUT); free(json);
-    request = (claw_lua_request_t){.code = "require('probe').start('while true do end','cancel-child'); while true do end", .timeout_set = true, .timeout_ms = 0};
+    request = (claw_lua_request_t) {
+        .code = "require('probe').start('while true do end','cancel-child'); while true do end", .timeout_set = true, .timeout_ms = 0
+    };
     assert(claw_lua_runtime_submit(runtime, &request, &context, extra) == ESP_OK);
     for (unsigned i = 0; i < 1000; ++i) {
-        if (claw_lua_runtime_get(runtime, "cancel-child", &context, &snapshot) == ESP_OK) { claw_lua_runtime_snapshot_free(&snapshot); break; }
+        if (claw_lua_runtime_get(runtime, "cancel-child", &context, &snapshot) == ESP_OK) {
+            claw_lua_runtime_snapshot_free(&snapshot);
+            break;
+        }
         usleep(1000);
     }
     assert(claw_lua_runtime_cancel(runtime, extra, &context) == ESP_OK);
@@ -354,28 +400,33 @@ int main(int argc, char **argv)
     json = wait_job(runtime, "budget-child", &context, CLAW_LUA_JOB_FAILED);
     assert(strstr(json, "memory")); free(json);
     json = run(runtime, &context, "assert(os.time and os.date and not os.execute and not os.remove); return true", CLAW_LUA_JOB_DONE); free(json);
-    const claw_lua_request_t recipient = {.code="local i=require('thread').ipc; assert(i.wait({'inbox'}).inbox); return i.self():recv()", .timeout_ms=5000,.timeout_set=true};
+    const claw_lua_request_t recipient = {.code = "local i=require('thread').ipc; assert(i.wait({'inbox'}).inbox); return i.self():recv()", .timeout_ms = 5000, .timeout_set = true};
     claw_lua_job_id_t recipient_id;
-    assert(claw_lua_ipc_submit(runtime,&recipient,&context,&(claw_lua_ipc_config_t){.depth=1,.item_bytes=8},recipient_id,NULL)==ESP_OK);
+    assert(claw_lua_ipc_submit(runtime, &recipient, &context, &(claw_lua_ipc_config_t) {
+        .depth = 1, .item_bytes = 8
+    }, recipient_id, NULL) == ESP_OK);
     char *sender = NULL;
-    assert(asprintf(&sender,"local tx,e=require('thread').ipc.open('%s'); assert(not tx and e.code=='not_found'); return true",recipient_id)>0);
-    free(run(runtime,&other,sender,CLAW_LUA_JOB_DONE));
-    claw_execution_context_t foreign=context;
-    foreign.principal="different principal";
-    free(run(runtime,&foreign,sender,CLAW_LUA_JOB_DONE));
+    assert(asprintf(&sender, "local tx,e=require('thread').ipc.open('%s'); assert(not tx and e.code=='not_found'); return true", recipient_id) > 0);
+    free(run(runtime, &other, sender, CLAW_LUA_JOB_DONE));
+    claw_execution_context_t foreign = context;
+    foreign.principal = "different principal";
+    free(run(runtime, &foreign, sender, CLAW_LUA_JOB_DONE));
     free(sender);
-    assert(asprintf(&sender,"return assert(require('thread').ipc.open('%s')):send('done')",recipient_id)>0);
-    free(run(runtime,&context,sender,CLAW_LUA_JOB_DONE));
+    assert(asprintf(&sender, "return assert(require('thread').ipc.open('%s')):send('done')", recipient_id) > 0);
+    free(run(runtime, &context, sender, CLAW_LUA_JOB_DONE));
     free(sender);
-    free(wait_job(runtime,recipient_id,&context,CLAW_LUA_JOB_DONE));
+    free(wait_job(runtime, recipient_id, &context, CLAW_LUA_JOB_DONE));
     const char *cases[] = {"api", "ipc_flow", "ipc_pinned", "run_args", "full_flow", "job_named_replace", "job_exclusive", "queue_semantics",
-        "semaphore_counting", "lock_contention", "stop_queue", "stop_lock", "invalid_args_opts", "sync_errors", "stability_cycles", "concurrency", "cleanup_all"};
+                           "semaphore_counting", "lock_contention", "stop_queue", "stop_lock", "invalid_args_opts", "sync_errors", "stability_cycles", "concurrency", "cleanup_all"
+                          };
     char *harness = NULL;
     assert(asprintf(&harness, "%s/thread_test/harness.lua", data) > 0);
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         char *args_json = NULL;
         assert(asprintf(&args_json, "{\"case\":\"%s\",\"base\":\"%s/thread_test\"}", cases[i], data) > 0);
-        request = (claw_lua_request_t){.path = harness, .args_json = args_json, .timeout_ms = 20000, .timeout_set = true};
+        request = (claw_lua_request_t) {
+            .path = harness, .args_json = args_json, .timeout_ms = 20000, .timeout_set = true
+        };
         assert(claw_lua_runtime_submit(runtime, &request, &context, extra) == ESP_OK);
         free(args_json);
         json = wait_job(runtime, extra, &context, CLAW_LUA_JOB_DONE); free(json);
@@ -384,13 +435,17 @@ int main(int argc, char **argv)
     free(harness);
     char *frame_test = NULL;
     assert(asprintf(&frame_test, "%s/thread_test/frame_transfer.lua", data) > 0);
-    request = (claw_lua_request_t){.path=frame_test, .timeout_ms=5000, .timeout_set=true};
+    request = (claw_lua_request_t) {
+        .path = frame_test, .timeout_ms = 5000, .timeout_set = true
+    };
     assert(claw_lua_runtime_submit(runtime, &request, &context, extra) == ESP_OK);
     free(wait_job(runtime, extra, &context, CLAW_LUA_JOB_DONE));
     free(frame_test);
     char *benchmark = NULL;
     assert(asprintf(&benchmark, "%s/thread_test/thread_ipc_benchmark.lua", data) > 0);
-    request = (claw_lua_request_t){.path = benchmark, .args_json = "{\"count\":10000}", .timeout_set = true, .timeout_ms = 120000};
+    request = (claw_lua_request_t) {
+        .path = benchmark, .args_json = "{\"count\":10000}", .timeout_set = true, .timeout_ms = 120000
+    };
     assert(claw_lua_runtime_submit(runtime, &request, &context, extra) == ESP_OK);
     claw_lua_job_snapshot_t measured;
     assert(claw_lua_runtime_wait(runtime, extra, &context, 125000, &measured) == ESP_OK);
@@ -404,8 +459,9 @@ int main(int argc, char **argv)
         assert(cJSON_GetNumberValue(cJSON_GetObjectItem(row, "count")) == 10000);
         assert(cJSON_GetNumberValue(cJSON_GetObjectItem(row, "peak_queued")) == 1);
         const char *mode = cJSON_GetStringValue(cJSON_GetObjectItem(row, "mode"));
-        if (!strcmp(mode, "lua_to_lua") || !strcmp(mode, "c_to_lua"))
+        if (!strcmp(mode, "lua_to_lua") || !strcmp(mode, "c_to_lua")) {
             assert(cJSON_GetNumberValue(cJSON_GetObjectItem(row, "backing_allocations")) == 0);
+        }
     }
     cJSON_Delete(report);
     claw_lua_runtime_snapshot_free(&measured);

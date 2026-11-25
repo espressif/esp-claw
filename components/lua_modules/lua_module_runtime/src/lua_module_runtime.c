@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "lua_module_runtime.h"
 #include <inttypes.h>
 #include <stdio.h>
@@ -12,13 +17,18 @@ static void runtime_id(lua_State *L, const char *field, uint64_t value)
 
 static void runtime_text(lua_State *L, const char *field, const char *text)
 {
-    if (text) { lua_pushstring(L, text); lua_setfield(L, -2, field); }
+    if (text) {
+        lua_pushstring(L, text);
+        lua_setfield(L, -2, field);
+    }
 }
 
 static int runtime_context(lua_State *L)
 {
     const claw_execution_context_t *context = claw_lua_runtime_context(L);
-    if (!context) return claw_lua_module_error(L, "invalid_state", "no execution context");
+    if (!context) {
+        return claw_lua_module_error(L, "invalid_state", "no execution context");
+    }
     static const char *sources[] = {"model", "router", "console", "service", "mcp"};
     lua_createtable(L, 0, 10);
     runtime_text(L, "source", sources[context->source]);

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """serial-log: stream complete subprocess log lines to per-line callbacks.
 
 Spawn a command that emits logs (typically ``idf.py monitor``) and receive each

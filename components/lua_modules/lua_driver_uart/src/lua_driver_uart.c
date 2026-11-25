@@ -50,7 +50,7 @@ static esp_err_t lua_driver_uart_destroy(lua_driver_uart_ud_t *ud)
 static lua_driver_uart_ud_t *lua_driver_uart_get_ud(lua_State *L, int idx)
 {
     lua_driver_uart_ud_t *ud = (lua_driver_uart_ud_t *)luaL_checkudata(
-        L, idx, LUA_DRIVER_UART_METATABLE);
+                                   L, idx, LUA_DRIVER_UART_METATABLE);
     if (!ud || !ud->installed || ud->closing) {
         luaL_error(L, "uart: invalid or closed port");
     }
@@ -185,8 +185,12 @@ static int lua_driver_uart_new(lua_State *L)
         err = uart_driver_install(ud->port, LUA_DRIVER_UART_RX_BUF_SIZE, LUA_DRIVER_UART_TX_BUF_SIZE, 0, NULL, 0);
         ud->installed = err == ESP_OK;
     }
-    if (err == ESP_OK) err = uart_param_config(ud->port, &cfg);
-    if (err == ESP_OK) err = uart_set_pin(ud->port, (int)tx, (int)rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    if (err == ESP_OK) {
+        err = uart_param_config(ud->port, &cfg);
+    }
+    if (err == ESP_OK) {
+        err = uart_set_pin(ud->port, (int)tx, (int)rx, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+    }
     if (err != ESP_OK) {
         (void)lua_driver_uart_destroy(ud);
         return luaL_error(L, "uart new failed: %s", esp_err_to_name(err));
@@ -327,8 +331,10 @@ static int lua_driver_uart_flush_input(lua_State *L)
 static int lua_driver_uart_gc(lua_State *L)
 {
     lua_driver_uart_ud_t *ud = (lua_driver_uart_ud_t *)luaL_testudata(
-        L, 1, LUA_DRIVER_UART_METATABLE);
-    if (ud) (void)lua_driver_uart_destroy(ud);
+                                   L, 1, LUA_DRIVER_UART_METATABLE);
+    if (ud) {
+        (void)lua_driver_uart_destroy(ud);
+    }
     return 0;
 }
 
@@ -336,7 +342,9 @@ static int lua_driver_uart_close(lua_State *L)
 {
     lua_driver_uart_ud_t *ud = luaL_checkudata(L, 1, LUA_DRIVER_UART_METATABLE);
     esp_err_t err = lua_driver_uart_destroy(ud);
-    if (err != ESP_OK) return luaL_error(L, "uart close failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "uart close failed: %s", esp_err_to_name(err));
+    }
     return 0;
 }
 

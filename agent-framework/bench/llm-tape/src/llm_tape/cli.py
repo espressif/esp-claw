@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Command-line interface for recording and replaying LLM byte tapes."""
 
 from __future__ import annotations

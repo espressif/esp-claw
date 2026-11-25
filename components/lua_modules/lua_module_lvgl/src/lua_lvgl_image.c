@@ -73,7 +73,9 @@ static int image_set_raw(lua_State *L, lv_color_format_t format)
     /* LVGL borrows both pointers; the object record owns them until replacement or deletion. */
     lua_lvgl_obj_record_t *record = ud->record;
     lv_image_set_src(obj, dsc);
-    if (record->data2) lv_image_cache_drop(record->data2);
+    if (record->data2) {
+        lv_image_cache_drop(record->data2);
+    }
     free(record->data);
     free(record->data2);
     record->data = data;

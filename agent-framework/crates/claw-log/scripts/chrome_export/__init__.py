@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Standalone tool: export a ``claw_trace`` forest to the Chrome Trace Event
 Format (loadable in ``chrome://tracing`` or https://ui.perfetto.dev).
 

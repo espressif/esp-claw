@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "lua_module_web_search.h"
 #include "lua_http_client.h"
 #include "claw_lua_value.h"
@@ -14,8 +19,14 @@
 #define WEB_SEARCH_MAX_RESPONSE_BYTES (256 * 1024)
 
 typedef enum { SEARCH_BRAVE, SEARCH_TAVILY, SEARCH_BOCHA } search_provider_t;
-typedef struct { search_provider_t provider; char key[WEB_SEARCH_MAX_KEY_BYTES]; } search_config_t;
-struct lua_search_module_t { SemaphoreHandle_t mutex; search_config_t current; };
+typedef struct {
+    search_provider_t provider;
+    char key[WEB_SEARCH_MAX_KEY_BYTES];
+} search_config_t;
+struct lua_search_module_t {
+    SemaphoreHandle_t mutex;
+    search_config_t current;
+};
 
 static int search_decode(lua_State *L)
 {
@@ -31,7 +42,10 @@ static void search_field(lua_State *L, int source, int target, const char *from,
     if (fallback && (lua_type(L, -1) != LUA_TSTRING || !lua_rawlen(L, -1))) {
         lua_pop(L, 1); lua_getfield(L, source, fallback);
     }
-    if (lua_type(L, -1) != LUA_TSTRING) { lua_pop(L, 1); lua_pushliteral(L, ""); }
+    if (lua_type(L, -1) != LUA_TSTRING) {
+        lua_pop(L, 1);
+        lua_pushliteral(L, "");
+    }
     lua_setfield(L, target, to);
 }
 
@@ -42,7 +56,9 @@ static int search_run(lua_State *L)
     xSemaphoreTake(module->mutex, portMAX_DELAY);
     *config = module->current;
     xSemaphoreGive(module->mutex);
-    if (!config || !config->key[0]) return claw_lua_module_error(L, "not_configured", "selected search provider has no API key");
+    if (!config || !config->key[0]) {
+        return claw_lua_module_error(L, "not_configured", "selected search provider has no API key");
+    }
     luaL_checktype(L, 1, LUA_TTABLE);
     lua_pushliteral(L, "query"); lua_rawget(L, 1);
     size_t query_length;
@@ -68,8 +84,13 @@ static int search_run(lua_State *L)
         size_t used = 0;
         for (size_t i = 0; i < query_length; ++i) {
             unsigned char c = query[i];
-            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("-_.~", c)) encoded[used++] = (char)c;
-            else { encoded[used++] = '%'; encoded[used++] = hex[c >> 4]; encoded[used++] = hex[c & 15]; }
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || strchr("-_.~", c)) {
+                encoded[used++] = (char)c;
+            } else {
+                encoded[used++] = '%';
+                encoded[used++] = hex[c >> 4];
+                encoded[used++] = hex[c & 15];
+            }
         }
         encoded[used] = '\0';
         lua_pushfstring(L, "https://api.search.brave.com/res/v1/web/search?q=%s&count=%d", encoded, WEB_SEARCH_RESULT_COUNT);
@@ -91,7 +112,9 @@ static int search_run(lua_State *L)
     }
     lua_setfield(L, request, "headers");
     int count = lua_http_request_with_policy(L, request, policy, false); // Provider credentials never follow redirects.
-    if (count == 2) return 2;
+    if (count == 2) {
+        return 2;
+    }
     int response = lua_gettop(L);
     lua_getfield(L, response, "status");
     int status = (int)lua_tointeger(L, -1); lua_pop(L, 1);
@@ -100,28 +123,48 @@ static int search_run(lua_State *L)
         return claw_lua_module_error(L, "provider_error", lua_tostring(L, -1));
     }
     lua_pushcfunction(L, search_decode); lua_getfield(L, response, "body");
-    if (lua_pcall(L, 1, 1, 0) != LUA_OK) return claw_lua_module_error(L, "invalid_response", lua_tostring(L, -1));
-    if (!lua_istable(L, -1)) return claw_lua_module_error(L, "invalid_response", "search response must be an object");
+    if (lua_pcall(L, 1, 1, 0) != LUA_OK) {
+        return claw_lua_module_error(L, "invalid_response", lua_tostring(L, -1));
+    }
+    if (!lua_istable(L, -1)) {
+        return claw_lua_module_error(L, "invalid_response", "search response must be an object");
+    }
     if (config->provider == SEARCH_BOCHA) {
         lua_getfield(L, -1, "code"); bool ok = lua_tointeger(L, -1) == 200; lua_pop(L, 1);
-        if (!ok) return claw_lua_module_error(L, "provider_error", "Bocha search did not succeed");
+        if (!ok) {
+            return claw_lua_module_error(L, "provider_error", "Bocha search did not succeed");
+        }
         lua_getfield(L, -1, "data");
-        if (!lua_istable(L, -1)) return claw_lua_module_error(L, "invalid_response", "Bocha response has no data object");
+        if (!lua_istable(L, -1)) {
+            return claw_lua_module_error(L, "invalid_response", "Bocha response has no data object");
+        }
         lua_getfield(L, -1, "webPages");
-        if (lua_istable(L, -1)) lua_getfield(L, -1, "value");
+        if (lua_istable(L, -1)) {
+            lua_getfield(L, -1, "value");
+        }
     } else if (config->provider == SEARCH_BRAVE) {
         lua_getfield(L, -1, "web");
-        if (lua_istable(L, -1)) lua_getfield(L, -1, "results");
-    } else lua_getfield(L, -1, "results");
+        if (lua_istable(L, -1)) {
+            lua_getfield(L, -1, "results");
+        }
+    } else {
+        lua_getfield(L, -1, "results");
+    }
     int results = lua_gettop(L);
-    if (!lua_istable(L, results) && !lua_isnil(L, results)) return claw_lua_module_error(L, "invalid_response", "search results must be an array");
+    if (!lua_istable(L, results) && !lua_isnil(L, results)) {
+        return claw_lua_module_error(L, "invalid_response", "search results must be an array");
+    }
     claw_lua_json_new_array(L);
     int output = lua_gettop(L);
     size_t length = lua_istable(L, results) ? lua_rawlen(L, results) : 0;
-    if (length > WEB_SEARCH_RESULT_COUNT) length = WEB_SEARCH_RESULT_COUNT;
+    if (length > WEB_SEARCH_RESULT_COUNT) {
+        length = WEB_SEARCH_RESULT_COUNT;
+    }
     for (size_t i = 1; i <= length; ++i) {
         lua_rawgeti(L, results, (lua_Integer)i);
-        if (!lua_istable(L, -1)) return claw_lua_module_error(L, "invalid_response", "search result must be an object");
+        if (!lua_istable(L, -1)) {
+            return claw_lua_module_error(L, "invalid_response", "search result must be an object");
+        }
         int item = lua_gettop(L);
         lua_createtable(L, 0, 3);
         int normalized = lua_gettop(L);
@@ -141,22 +184,31 @@ static int search_open(lua_State *L)
     return 1;
 }
 
-
 static void search_delete(void *ctx)
 {
     lua_search_module_handle_t module = ctx;
     memset(module->current.key, 0, sizeof(module->current.key));
-    if (module->mutex) vSemaphoreDelete(module->mutex);
+    if (module->mutex) {
+        vSemaphoreDelete(module->mutex);
+    }
     free(module);
 }
+
 esp_err_t lua_module_web_search_configure(lua_search_module_handle_t handle, const lua_module_web_search_config_t *config)
 {
-    if (!handle || !config || !config->provider || !config->api_key || strlen(config->api_key) >= WEB_SEARCH_MAX_KEY_BYTES) return ESP_ERR_INVALID_ARG;
+    if (!handle || !config || !config->provider || !config->api_key || strlen(config->api_key) >= WEB_SEARCH_MAX_KEY_BYTES) {
+        return ESP_ERR_INVALID_ARG;
+    }
     search_provider_t provider;
-    if (!strcmp(config->provider, "brave")) provider = SEARCH_BRAVE;
-    else if (!strcmp(config->provider, "bocha")) provider = SEARCH_BOCHA;
-    else if (!strcmp(config->provider, "tavily")) provider = SEARCH_TAVILY;
-    else return ESP_ERR_INVALID_ARG;
+    if (!strcmp(config->provider, "brave")) {
+        provider = SEARCH_BRAVE;
+    } else if (!strcmp(config->provider, "bocha")) {
+        provider = SEARCH_BOCHA;
+    } else if (!strcmp(config->provider, "tavily")) {
+        provider = SEARCH_TAVILY;
+    } else {
+        return ESP_ERR_INVALID_ARG;
+    }
     xSemaphoreTake(handle->mutex, portMAX_DELAY);
     handle->current.provider = provider;
     memset(handle->current.key, 0, sizeof(handle->current.key));
@@ -164,15 +216,26 @@ esp_err_t lua_module_web_search_configure(lua_search_module_handle_t handle, con
     xSemaphoreGive(handle->mutex);
     return ESP_OK;
 }
+
 esp_err_t lua_module_web_search_register(claw_lua_runtime_handle_t runtime, const lua_module_web_search_config_t *config, lua_search_module_handle_t *out)
 {
-    if (!out) return ESP_ERR_INVALID_ARG;
+    if (!out) {
+        return ESP_ERR_INVALID_ARG;
+    }
     *out = NULL;
     lua_search_module_handle_t module = calloc(1, sizeof(*module));
-    if (!module) return ESP_ERR_NO_MEM;
+    if (!module) {
+        return ESP_ERR_NO_MEM;
+    }
     module->mutex = xSemaphoreCreateMutex();
     esp_err_t err = module->mutex ? lua_module_web_search_configure(module, config) : ESP_ERR_NO_MEM;
-    if (err == ESP_OK) err = claw_lua_runtime_register_module(runtime, "web_search", search_open, module, search_delete);
-    if (err != ESP_OK) search_delete(module); else *out = module;
+    if (err == ESP_OK) {
+        err = claw_lua_runtime_register_module(runtime, "web_search", search_open, module, search_delete);
+    }
+    if (err != ESP_OK) {
+        search_delete(module);
+    } else {
+        *out = module;
+    }
     return err;
 }

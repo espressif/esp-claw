@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "storage_text.h"
 #include <string.h>
 #include "lauxlib.h"
@@ -86,7 +91,7 @@ int storage_read_lines(lua_State *L)
         }
         storage_reader_position(reader, position);
         int rc = storage_reader_fragment(reader, fragment,
-            max_bytes < 8192 ? max_bytes / 16 : STORAGE_TEXT_FRAGMENT_MAX, &length, &continued, &eof);
+                                         max_bytes < 8192 ? max_bytes / 16 : STORAGE_TEXT_FRAGMENT_MAX, &length, &continued, &eof);
         if (rc < 0) {
             return storage_text_error(L, "io_error", "cannot read line");
         }
@@ -117,7 +122,7 @@ int storage_read_lines(lua_State *L)
             eof = false;
             if (!count) {
                 return storage_text_error(
-                    L, "result_limit", "increase max_bytes to fit the cursor and one fragment");
+                           L, "result_limit", "increase max_bytes to fit the cursor and one fragment");
             }
             break;
         }

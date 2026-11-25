@@ -176,7 +176,7 @@ static esp_err_t lua_color_detect_parse_lab(lua_State *L, int opts_idx, lua_colo
         return ESP_OK;
     }
     if (found != sizeof(names) / sizeof(names[0]) || values[0] < 0 || values[1] > 100 || values[2] < -128 || values[3] > 127 ||
-        values[4] < -128 || values[5] > 127 || values[0] > values[1] || values[2] > values[3] || values[4] > values[5]) {
+            values[4] < -128 || values[5] > 127 || values[0] > values[1] || values[2] > values[3] || values[4] > values[5]) {
         return ESP_ERR_INVALID_ARG;
     }
     config->use_lab = true;
@@ -253,13 +253,13 @@ static esp_err_t lua_color_detect_parse_config(lua_State *L, int opts_idx, int f
     }
 
     if (config->source_x < 0 || config->source_y < 0 || config->source_width <= 0 || config->source_height <= 0 ||
-        config->source_x > frame_width || config->source_y > frame_height || config->source_width > frame_width - config->source_x ||
-        config->source_height > frame_height - config->source_y || config->min_pixels <= 0 ||
-        config->x_stride <= 0 || config->x_stride > LUA_COLOR_DETECT_MAX_STRIDE ||
-        config->y_stride <= 0 || config->y_stride > LUA_COLOR_DETECT_MAX_STRIDE ||
-        config->source_x > INT16_MAX || config->source_y > INT16_MAX || config->source_width > INT16_MAX ||
-        config->source_height > INT16_MAX || (!config->use_lab && (config->h_min < 0 || config->h_max > 180 ||
-        config->h_min > config->h_max || config->s_min >= config->s_max || config->v_min >= config->v_max))) {
+            config->source_x > frame_width || config->source_y > frame_height || config->source_width > frame_width - config->source_x ||
+            config->source_height > frame_height - config->source_y || config->min_pixels <= 0 ||
+            config->x_stride <= 0 || config->x_stride > LUA_COLOR_DETECT_MAX_STRIDE ||
+            config->y_stride <= 0 || config->y_stride > LUA_COLOR_DETECT_MAX_STRIDE ||
+            config->source_x > INT16_MAX || config->source_y > INT16_MAX || config->source_width > INT16_MAX ||
+            config->source_height > INT16_MAX || (!config->use_lab && (config->h_min < 0 || config->h_max > 180 ||
+                                                                       config->h_min > config->h_max || config->s_min >= config->s_max || config->v_min >= config->v_max))) {
         return ESP_ERR_INVALID_ARG;
     }
 

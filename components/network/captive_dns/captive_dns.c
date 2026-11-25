@@ -115,7 +115,7 @@ static int dns_build_response(const uint8_t *req, int req_len,
     resp[pos++] = (redirect_ip >> 24) & 0xFF;
     resp[pos++] = (redirect_ip >> 16) & 0xFF;
     resp[pos++] = (redirect_ip >>  8) & 0xFF;
-    resp[pos++] = (redirect_ip      ) & 0xFF;
+    resp[pos++] = (redirect_ip) & 0xFF;
     return pos;
 }
 

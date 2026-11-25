@@ -53,7 +53,6 @@ esp_err_t app_fs_get_storage_space(void *ctx,
  */
 esp_err_t app_fs_init(void);
 
-
 #ifdef __cplusplus
 }
 #endif

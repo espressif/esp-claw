@@ -29,22 +29,32 @@ int64_t esp_timer_get_time(void)
     clock_gettime(CLOCK_MONOTONIC, &now);
     return (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 }
+
 static void pause_callback(backend_t *b, int mode)
 {
-    if (b->mode != mode) return;
+    if (b->mode != mode) {
+        return;
+    }
     atomic_store(&b->entered, true);
-    while (!atomic_load(&b->released)) usleep(1000);
+    while (!atomic_load(&b->released)) {
+        usleep(1000);
+    }
 }
+
 static void wait_entered(backend_t *b)
 {
-    while (!atomic_load(&b->entered)) usleep(1000);
+    while (!atomic_load(&b->entered)) {
+        usleep(1000);
+    }
 }
+
 static bool ready(void *ctx)
 {
     backend_t *b = ctx;
     pause_callback(b, BLOCK_READY);
     return atomic_load(&b->ready);
 }
+
 static esp_err_t send_message(const claw_im_gateway_message_t *message, void *ctx)
 {
     backend_t *b = ctx;
@@ -55,12 +65,15 @@ static esp_err_t send_message(const claw_im_gateway_message_t *message, void *ct
     assert(claw_im_gateway_drain_platform(b->gateway, message->channel, 0) == ESP_ERR_INVALID_STATE);
     assert(claw_im_gateway_unregister_platform(b->gateway, message->channel) == ESP_ERR_INVALID_STATE);
     pause_callback(b, BLOCK_SEND);
-    if (b->mode == NESTED_OUTER)
+    if (b->mode == NESTED_OUTER) {
         assert(claw_im_gateway_send_message(b->other, message) == ESP_OK);
-    if (b->mode == NESTED_INNER)
+    }
+    if (b->mode == NESTED_INNER) {
         assert(claw_im_gateway_stop(b->other, 0) == ESP_ERR_INVALID_STATE);
+    }
     return ESP_OK;
 }
+
 static esp_err_t send_file(const claw_im_gateway_media_t *media, void *ctx)
 {
     backend_t *b = ctx;
@@ -68,6 +81,7 @@ static esp_err_t send_file(const claw_im_gateway_media_t *media, void *ctx)
     assert(!strcmp(media->path, "/system/test.txt"));
     return ESP_FAIL;
 }
+
 static esp_err_t inbound(const claw_im_gateway_inbound_event_t *event, void *ctx)
 {
     backend_t *b = ctx;
@@ -77,6 +91,7 @@ static esp_err_t inbound(const claw_im_gateway_inbound_event_t *event, void *ctx
     pause_callback(b, BLOCK_INBOUND);
     return ESP_FAIL;
 }
+
 static void create(backend_t *b, size_t capacity)
 {
     claw_im_gateway_config_t config = CLAW_IM_GATEWAY_DEFAULT_CONFIG();
@@ -88,20 +103,25 @@ static void create(backend_t *b, size_t capacity)
     atomic_init(&b->entered, false);
     atomic_init(&b->released, false);
 }
+
 static void register_backend(backend_t *b, const char *channel)
 {
     const claw_im_gateway_platform_ops_t ops = {.is_ready = ready, .send_message = send_message,
-                                               .send_file = send_file};
+                                                .send_file = send_file
+                                               };
     const claw_im_gateway_platform_config_t config = {.channel = channel, .ops = &ops, .user_ctx = b};
     assert(claw_im_gateway_register_platform(b->gateway, &config) == ESP_OK);
 }
+
 static void enable(backend_t *b, const char *channel)
 {
     assert(claw_im_gateway_set_platform_enabled(b->gateway, channel, true) == ESP_OK);
 }
+
 static const claw_im_gateway_message_t message = {.channel = "one", .chat_id = "chat", .message = "hello"};
 static const claw_im_gateway_inbound_event_t event = {
-    .source = "test", .channel = "one", .chat_id = "chat", .message_id = "id", .text = "hello"};
+    .source = "test", .channel = "one", .chat_id = "chat", .message_id = "id", .text = "hello"
+};
 static void destroy(backend_t *b)
 {
     assert(claw_im_gateway_stop(b->gateway, 0) == ESP_OK);
@@ -110,7 +130,12 @@ static void destroy(backend_t *b)
     assert(claw_im_gateway_delete(b->gateway) == ESP_OK);
     b->gateway = NULL;
 }
-static bool cancelled(void *ctx) { return *(bool *)ctx; }
+
+static bool cancelled(void *ctx)
+{
+    return *(bool *)ctx;
+}
+
 static void control(void)
 {
     backend_t b = {0};
@@ -129,6 +154,7 @@ static void control(void)
     assert(claw_im_gateway_remaining_ms(&execution, 10) == 10);
     destroy(&b);
 }
+
 static void basics(void)
 {
     backend_t b = {0}, isolated = {0};
@@ -179,17 +205,20 @@ static void basics(void)
     assert(claw_im_gateway_delete(isolated.gateway) == ESP_OK);
     destroy(&b);
 }
+
 static void *call(void *arg)
 {
     backend_t *b = arg;
-    if (b->mode == BLOCK_READY)
+    if (b->mode == BLOCK_READY) {
         assert(claw_im_gateway_channel_is_available(b->gateway, "one"));
-    else if (b->mode == BLOCK_INBOUND)
+    } else if (b->mode == BLOCK_INBOUND) {
         assert(claw_im_gateway_publish_inbound(b->gateway, &event) == ESP_FAIL);
-    else
+    } else {
         assert(claw_im_gateway_send_message(b->gateway, &message) == ESP_OK);
+    }
     return NULL;
 }
+
 static void leases(void)
 {
     for (int mode = BLOCK_SEND; mode <= BLOCK_INBOUND; ++mode) {
@@ -222,6 +251,7 @@ static void leases(void)
         destroy(&b);
     }
 }
+
 static void nested(void)
 {
     backend_t a = {.mode = NESTED_OUTER}, b = {.mode = NESTED_INNER};
@@ -234,6 +264,7 @@ static void nested(void)
     assert(claw_im_gateway_channel_is_available(b.gateway, "one"));
     destroy(&b); destroy(&a);
 }
+
 typedef struct {
     claw_im_gateway_handle_t gateway;
     atomic_uint count;
@@ -248,6 +279,7 @@ static void sent(esp_err_t result, void *ctx)
     done->result[index] = result;
     atomic_fetch_add(&done->count, 1);
 }
+
 static void asynchronous(void)
 {
     for (unsigned stop = 0; stop < 2; ++stop) {
@@ -277,12 +309,16 @@ static void asynchronous(void)
         }
         atomic_store(&b.released, true);
         int64_t deadline = esp_timer_get_time() + 3000000;
-        while (atomic_load(&done.count) != 2 && esp_timer_get_time() < deadline) usleep(1000);
+        while (atomic_load(&done.count) != 2 && esp_timer_get_time() < deadline) {
+            usleep(1000);
+        }
         assert(atomic_load(&done.count) == 2);
         assert(done.result[0] == ESP_OK);
         assert(done.result[1] == (stop ? CLAW_IM_ERR_CANCELLED : ESP_OK));
         assert(b.calls == (stop ? 1 : 2));
-        if (!stop) assert(!strcmp(b.last_text, "owned message"));
+        if (!stop) {
+            assert(!strcmp(b.last_text, "owned message"));
+        }
         assert(claw_im_gateway_stop(b.gateway, 3000) == ESP_OK);
         destroy(&b);
     }
@@ -299,6 +335,7 @@ static void asynchronous(void)
     assert(atomic_load(&done.count) == 0 && b.calls == 0);
     destroy(&b);
 }
+
 static void platform_isolation(void)
 {
     backend_t slow = {.mode = BLOCK_SEND}, fast = {0};
@@ -316,7 +353,9 @@ static void platform_isolation(void)
     other.channel = "two";
     assert(claw_im_gateway_send_message_async(slow.gateway, &other, sent, &b) == ESP_OK);
     int64_t until = esp_timer_get_time() + 1000000;
-    while (!atomic_load(&b.count) && esp_timer_get_time() < until) usleep(1000);
+    while (!atomic_load(&b.count) && esp_timer_get_time() < until) {
+        usleep(1000);
+    }
     assert(atomic_load(&b.count) == 1 && !atomic_load(&a.count));
     assert(b.result[0] == ESP_OK);
     atomic_store(&slow.released, true);

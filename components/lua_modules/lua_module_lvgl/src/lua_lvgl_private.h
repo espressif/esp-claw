@@ -43,11 +43,13 @@ static inline void lua_lvgl_web_spinner_set_anim_duration(lv_obj_t *obj, uint32_
     (void)obj;
     (void)duration;
 }
+
 static inline void lua_lvgl_web_spinner_set_arc_sweep(lv_obj_t *obj, uint32_t sweep)
 {
     (void)obj;
     (void)sweep;
 }
+
 static inline void lua_lvgl_web_tabview_set_tab_text(lv_obj_t *tv, uint32_t index, const char *text)
 {
     (void)tv;

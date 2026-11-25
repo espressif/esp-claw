@@ -12,10 +12,12 @@ build_doc:
       optional: true
   script:
     - curl -fsSL https://d2lang.com/install.sh | sh -s --
+    - apt-get update && apt-get install -y --no-install-recommends doxygen
     - cd docs
     - corepack enable
     - pnpm ci
     - pnpm run generate-firmware-json ../firmware_output
+    - pnpm run generate-api-reference --fail-on-warning
     - pnpm run build
   artifacts:
     when: always

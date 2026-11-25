@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """WeChat bounded HTTP transport with SDK event/read/write doubles."""
 from pathlib import Path
 import os

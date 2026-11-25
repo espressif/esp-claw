@@ -14,9 +14,9 @@
 #include <time.h>
 
 static bool claw_scheduler_parse_cron_field(const char *token,
-                                           int min_value,
-                                           int max_value,
-                                           uint64_t *allowed)
+                                            int min_value,
+                                            int max_value,
+                                            uint64_t *allowed)
 {
     int value;
     int step;
@@ -34,12 +34,20 @@ static bool claw_scheduler_parse_cron_field(const char *token,
 
     if (strncmp(token, "*/", 2) == 0) {
         const char *digits = token + 2;
-        if (!*digits) return false;
-        for (const char *p = digits; *p; ++p) if (!isdigit((unsigned char)*p)) return false;
+        if (!*digits) {
+            return false;
+        }
+        for (const char *p = digits; *p; ++p) {
+            if (!isdigit((unsigned char) * p)) {
+                return false;
+            }
+        }
         char *end;
         errno = 0;
         long parsed = strtol(digits, &end, 10);
-        if (errno || *end || parsed > max_value - min_value + 1 || parsed <= 0) return false;
+        if (errno || *end || parsed > max_value - min_value + 1 || parsed <= 0) {
+            return false;
+        }
         step = (int)parsed;
         if (step <= 0) {
             return false;
@@ -53,7 +61,7 @@ static bool claw_scheduler_parse_cron_field(const char *token,
     }
 
     for (const char *p = token; *p; ++p) {
-        if (!isdigit((unsigned char)*p)) {
+        if (!isdigit((unsigned char) * p)) {
             return false;
         }
     }
@@ -61,7 +69,9 @@ static bool claw_scheduler_parse_cron_field(const char *token,
     char *end;
     errno = 0;
     long parsed = strtol(token, &end, 10);
-    if (errno || *end || parsed < min_value || parsed > max_value) return false;
+    if (errno || *end || parsed < min_value || parsed > max_value) {
+        return false;
+    }
     value = (int)parsed;
     if (value < min_value || value > max_value) {
         return false;
@@ -119,8 +129,8 @@ static bool claw_scheduler_parse_cron_expr(const char *expr, claw_scheduler_cron
 }
 
 static bool claw_scheduler_compute_next_cron_fire(const claw_scheduler_item_t *item,
-                                                 int64_t anchor_ms,
-                                                 int64_t *out_next_fire_ms)
+                                                  int64_t anchor_ms,
+                                                  int64_t *out_next_fire_ms)
 {
     claw_scheduler_cron_spec_t spec;
     int64_t candidate_ms;
@@ -135,13 +145,15 @@ static bool claw_scheduler_compute_next_cron_fire(const claw_scheduler_item_t *i
         time_t seconds = (time_t)(candidate_ms / 1000LL);
         struct tm tm_info = {0};
 
-        if (!localtime_r(&seconds, &tm_info)) return false;
+        if (!localtime_r(&seconds, &tm_info)) {
+            return false;
+        }
 
         if ((spec.minute & (UINT64_C(1) << (tm_info.tm_min))) &&
-            (spec.hour & (UINT64_C(1) << (tm_info.tm_hour))) &&
-            (spec.mday & (UINT64_C(1) << (tm_info.tm_mday))) &&
-            (spec.month & (UINT64_C(1) << (tm_info.tm_mon + 1))) &&
-            (spec.wday & (UINT64_C(1) << (tm_info.tm_wday)))) {
+                (spec.hour & (UINT64_C(1) << (tm_info.tm_hour))) &&
+                (spec.mday & (UINT64_C(1) << (tm_info.tm_mday))) &&
+                (spec.month & (UINT64_C(1) << (tm_info.tm_mon + 1))) &&
+                (spec.wday & (UINT64_C(1) << (tm_info.tm_wday)))) {
             *out_next_fire_ms = candidate_ms;
             return true;
         }
@@ -191,17 +203,23 @@ esp_err_t claw_scheduler_validate_item(const claw_scheduler_item_t *item)
         return ESP_ERR_INVALID_ARG;
     }
     if (item->start_at_ms < 0 || item->end_at_ms < 0 || item->interval_ms < 0 || item->max_runs < 0 ||
-        item->start_at_ms > INT64_C(253402300799999) || item->end_at_ms > INT64_C(253402300799999) ||
-        item->interval_ms > INT64_C(253402300799999) ||
-        (item->end_at_ms && item->end_at_ms < item->start_at_ms)) return ESP_ERR_INVALID_ARG;
+            item->start_at_ms > INT64_C(253402300799999) || item->end_at_ms > INT64_C(253402300799999) ||
+            item->interval_ms > INT64_C(253402300799999) ||
+            (item->end_at_ms && item->end_at_ms < item->start_at_ms)) {
+        return ESP_ERR_INVALID_ARG;
+    }
 #define CHECK_TEXT(field) if (!memchr(item->field, 0, sizeof(item->field))) return ESP_ERR_INVALID_SIZE
     CHECK_TEXT(id); CHECK_TEXT(event_key); CHECK_TEXT(event_type); CHECK_TEXT(cron_expr); CHECK_TEXT(source_channel);
     CHECK_TEXT(chat_id); CHECK_TEXT(content_type); CHECK_TEXT(session_policy); CHECK_TEXT(text); CHECK_TEXT(payload_json);
 #undef CHECK_TEXT
-    if (!claw_scheduler_payload_valid(item->payload_json)) return ESP_ERR_INVALID_ARG;
+    if (!claw_scheduler_payload_valid(item->payload_json)) {
+        return ESP_ERR_INVALID_ARG;
+    }
     if (strcmp(item->session_policy, "trigger") && strcmp(item->session_policy, "chat") &&
-        strcmp(item->session_policy, "global") && strcmp(item->session_policy, "ephemeral") &&
-        strcmp(item->session_policy, "nosave")) return ESP_ERR_INVALID_ARG;
+            strcmp(item->session_policy, "global") && strcmp(item->session_policy, "ephemeral") &&
+            strcmp(item->session_policy, "nosave")) {
+        return ESP_ERR_INVALID_ARG;
+    }
     switch (item->kind) {
     case CLAW_SCHEDULER_ITEM_ONCE:
         if (item->start_at_ms <= 0) {
@@ -215,7 +233,9 @@ esp_err_t claw_scheduler_validate_item(const claw_scheduler_item_t *item)
         break;
     case CLAW_SCHEDULER_ITEM_CRON:
         claw_scheduler_cron_spec_t spec;
-        if (!claw_scheduler_parse_cron_expr(item->cron_expr, &spec)) return ESP_ERR_INVALID_ARG;
+        if (!claw_scheduler_parse_cron_expr(item->cron_expr, &spec)) {
+            return ESP_ERR_INVALID_ARG;
+        }
         break;
     default:
         return ESP_ERR_INVALID_ARG;
@@ -225,14 +245,14 @@ esp_err_t claw_scheduler_validate_item(const claw_scheduler_item_t *item)
 }
 
 esp_err_t claw_scheduler_compute_next_fire(const claw_scheduler_item_t *item,
-                                          int64_t anchor_ms,
-                                          int run_count,
-                                          int64_t *out_next_fire_ms)
+                                           int64_t anchor_ms,
+                                           int run_count,
+                                           int64_t *out_next_fire_ms)
 {
     int64_t next_fire_ms = -1;
 
     if (!item || !out_next_fire_ms || anchor_ms < 0 ||
-        anchor_ms > INT64_C(253402300799999) || run_count < 0) {
+            anchor_ms > INT64_C(253402300799999) || run_count < 0) {
         return ESP_ERR_INVALID_ARG;
     }
 
@@ -257,11 +277,15 @@ esp_err_t claw_scheduler_compute_next_fire(const claw_scheduler_item_t *item,
             next_fire_ms = item->start_at_ms;
             if (next_fire_ms <= anchor_ms) {
                 int64_t steps = (anchor_ms - next_fire_ms) / item->interval_ms + 1;
-                if (steps > (INT64_MAX - next_fire_ms) / item->interval_ms) return ESP_ERR_INVALID_ARG;
+                if (steps > (INT64_MAX - next_fire_ms) / item->interval_ms) {
+                    return ESP_ERR_INVALID_ARG;
+                }
                 next_fire_ms += steps * item->interval_ms;
             }
         } else {
-            if (anchor_ms > INT64_MAX - item->interval_ms) return ESP_ERR_INVALID_ARG;
+            if (anchor_ms > INT64_MAX - item->interval_ms) {
+                return ESP_ERR_INVALID_ARG;
+            }
             next_fire_ms = anchor_ms + item->interval_ms;
         }
         break;

@@ -188,8 +188,9 @@ static const char *const poses[] = {"IDLE", "HELLO", "WORK", "HAPPY"};
 static void frame_presented(lv_event_t *event)
 {
     system_ui_home_lobster_handle_t view = lv_event_get_user_data(event);
-    if (!view->frame_pending || view->sample_reported)
+    if (!view->frame_pending || view->sample_reported) {
         return;
+    }
     view->frame_pending = false;
 
     int64_t now_us = esp_timer_get_time();
@@ -211,8 +212,9 @@ static void frame_presented(lv_event_t *event)
 void system_ui_home_lobster_hide_locked(void)
 {
     system_ui_home_lobster_handle_t view = s_ui.home_lobster;
-    if (!view)
+    if (!view) {
         return;
+    }
     view->playback.visible = false;
 #if CONFIG_APP_AGENT_EVENT_LOG
     view->frame_pending = false;
@@ -253,15 +255,18 @@ static void render_frame(lv_timer_t *timer)
         int64_t previous_start = view->playback.started_at_us;
 #endif
         lobster_playback_update(&view->playback, &activity, now_us, esp_random);
-        if (entering || previous_caption != view->playback.caption)
+        if (entering || previous_caption != view->playback.caption) {
             lv_label_set_text(view->caption, captions[view->playback.caption]);
+        }
 #if CONFIG_APP_AGENT_EVENT_LOG
-        if (entering || previous_pose != view->playback.pose || previous_start != view->playback.started_at_us)
+        if (entering || previous_pose != view->playback.pose || previous_start != view->playback.started_at_us) {
             ESP_LOGI(SYSTEM_UI_TAG, "Home lobster %s (%s)", poses[view->playback.pose], captions[view->playback.caption]);
+        }
 #endif
     }
-    if (!view->playback.visible)
+    if (!view->playback.visible) {
         return;
+    }
 
     float seconds = (float)(now_us - view->playback.started_at_us) / 1000000.0f;
     if (lobster_scene_render(view->scene, view->pixels, LOBSTER_SURFACE_PIXELS, view->playback.pose, seconds)) {
@@ -275,19 +280,24 @@ static void render_frame(lv_timer_t *timer)
 void system_ui_home_lobster_delete_locked(void)
 {
     system_ui_home_lobster_handle_t view = s_ui.home_lobster;
-    if (!view)
+    if (!view) {
         return;
+    }
     s_ui.home_lobster = NULL;
-    if (view->timer)
+    if (view->timer) {
         lv_timer_delete(view->timer);
+    }
 #if CONFIG_APP_AGENT_EVENT_LOG
-    if (view->display)
+    if (view->display) {
         lv_display_remove_event_cb_with_user_data(view->display, frame_presented, view);
+    }
 #endif
-    if (view->caption)
+    if (view->caption) {
         lv_obj_delete(view->caption);
-    if (view->content)
+    }
+    if (view->content) {
         lv_obj_delete(view->content);
+    }
     if (view->image) {
         lv_obj_delete(view->image);
         lv_image_cache_drop(&view->source);
@@ -300,8 +310,9 @@ void system_ui_home_lobster_delete_locked(void)
 esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad)
 {
     int32_t short_side = system_ui_short_side_from(s_ui.width, s_ui.height);
-    if (!s_ui.get_agent_activity || short_side < HOME_LOBSTER_MIN_PANEL_SIDE)
+    if (!s_ui.get_agent_activity || short_side < HOME_LOBSTER_MIN_PANEL_SIDE) {
         return ESP_ERR_NOT_SUPPORTED;
+    }
 
     const lv_font_t *font = s_ui.font ? s_ui.font : lv_font_get_default();
     int32_t line_height = lv_font_get_line_height(font);
@@ -312,18 +323,21 @@ esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad)
     int32_t available_width = (int32_t)s_ui.width - pad * 2;
     int32_t available_height = bottom - top;
     int32_t scale = system_ui_min_i32(available_width * LV_SCALE_NONE / LOBSTER_SURFACE_WIDTH,
-                                     available_height * LV_SCALE_NONE / LOBSTER_SURFACE_HEIGHT);
-    if (scale < LV_SCALE_NONE / 2)
+                                      available_height * LV_SCALE_NONE / LOBSTER_SURFACE_HEIGHT);
+    if (scale < LV_SCALE_NONE / 2) {
         return ESP_ERR_NOT_SUPPORTED;
+    }
 
     system_ui_home_lobster_handle_t view = calloc(1, sizeof(*view));
-    if (!view)
+    if (!view) {
         return ESP_ERR_NO_MEM;
+    }
     s_ui.home_lobster = view;
     view->scene = lobster_scene_create();
     view->pixels = heap_caps_malloc(LOBSTER_SURFACE_PIXELS * sizeof(*view->pixels), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!view->scene || !view->pixels)
+    if (!view->scene || !view->pixels) {
         goto no_memory;
+    }
     (void)lobster_scene_render(view->scene, view->pixels, LOBSTER_SURFACE_PIXELS, LOBSTER_IDLE, 0);
 
     view->source = (lv_image_dsc_t) {
@@ -338,8 +352,9 @@ esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad)
         .data = (const uint8_t *)view->pixels,
     };
     view->image = lv_image_create(s_ui.home_tile);
-    if (!view->image)
+    if (!view->image) {
         goto no_memory;
+    }
     lv_image_set_src(view->image, &view->source);
     lv_image_set_antialias(view->image, false);
     scale = system_ui_min_i32(scale, HOME_LOBSTER_MAX_SCALE);
@@ -348,8 +363,9 @@ esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad)
     lv_obj_remove_flag(view->image, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
     view->caption = lv_label_create(s_ui.home_tile);
-    if (!view->caption)
+    if (!view->caption) {
         goto no_memory;
+    }
     lv_label_set_text(view->caption, captions[LOBSTER_CAPTION_NOT_READY]);
     lv_obj_set_size(view->caption, system_ui_min_i32(available_width, HOME_LOBSTER_CAPTION_MAX_WIDTH), line_height);
     lv_label_set_long_mode(view->caption, LV_LABEL_LONG_DOT);
@@ -359,8 +375,9 @@ esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad)
     lv_obj_align(view->caption, LV_ALIGN_TOP_MID, 0, caption_y);
 
     view->content = lv_obj_create(s_ui.home_tile);
-    if (!view->content)
+    if (!view->content) {
         goto no_memory;
+    }
     int32_t content_height = caption_y + line_height - top;
     int32_t row_gap = system_ui_max_i32(pad / 3, 4);
     view->network_qr_side = system_ui_min_i32(HOME_LOBSTER_NETWORK_MAX_QR_SIDE, content_height - 2 * (line_height + row_gap));
@@ -376,8 +393,9 @@ esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad)
     lv_obj_add_event_cb(view->content, toggle_home_content, LV_EVENT_SHORT_CLICKED, view);
 
     view->timer = lv_timer_create(render_frame, HOME_LOBSTER_FRAME_MS, view);
-    if (!view->timer)
+    if (!view->timer) {
         goto no_memory;
+    }
 #if CONFIG_APP_AGENT_EVENT_LOG
     view->display = lv_obj_get_display(s_ui.home_screen);
     lv_display_add_event_cb(view->display, frame_presented, LV_EVENT_REFR_READY, view);

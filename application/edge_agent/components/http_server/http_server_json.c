@@ -36,35 +36,45 @@ void http_server_json_add_string(cJSON *root, const char *key, const char *value
     cJSON_AddStringToObject(root, key, value ? value : "");
 }
 
-
 #define HTTP_JSON_CHUNK_BYTES 512
 #define HTTP_JSON_MAX_DEPTH 32
-typedef struct { httpd_req_t *req; size_t used; char bytes[HTTP_JSON_CHUNK_BYTES]; } json_stream_t;
+typedef struct {
+    httpd_req_t *req;
+    size_t used;
+    char bytes[HTTP_JSON_CHUNK_BYTES];
+} json_stream_t;
 static esp_err_t json_write(json_stream_t *stream, const char *bytes, size_t size)
 {
     while (size) {
         size_t take = sizeof(stream->bytes) - stream->used;
-        if (take > size) take = size;
+        if (take > size) {
+            take = size;
+        }
         memcpy(stream->bytes + stream->used, bytes, take);
         stream->used += take; bytes += take; size -= take;
         if (stream->used == sizeof(stream->bytes)) {
             esp_err_t err = httpd_resp_send_chunk(stream->req, stream->bytes, stream->used);
-            if (err != ESP_OK) return err;
+            if (err != ESP_OK) {
+                return err;
+            }
             stream->used = 0;
         }
     }
     return ESP_OK;
 }
+
 static esp_err_t json_string(json_stream_t *stream, const char *text)
 {
     esp_err_t err = json_write(stream, "\"", 1);
     const char *begin = text ? text : "";
     const char *cursor = begin;
     while (err == ESP_OK && *cursor) {
-        unsigned char value = (unsigned char)*cursor;
+        unsigned char value = (unsigned char) * cursor;
         if (value < 32 || value == '"' || value == '\\') {
             err = json_write(stream, begin, cursor - begin);
-            if (err != ESP_OK) break;
+            if (err != ESP_OK) {
+                break;
+            }
             if (value < 32) {
                 static const char hex[] = "0123456789abcdef";
                 char escaped[] = {'\\', 'u', '0', '0', hex[value >> 4], hex[value & 15]};
@@ -77,33 +87,51 @@ static esp_err_t json_string(json_stream_t *stream, const char *text)
         }
         ++cursor;
     }
-    if (err == ESP_OK) err = json_write(stream, begin, cursor - begin);
+    if (err == ESP_OK) {
+        err = json_write(stream, begin, cursor - begin);
+    }
     return err == ESP_OK ? json_write(stream, "\"", 1) : err;
 }
+
 static esp_err_t json_value(json_stream_t *stream, const cJSON *value, unsigned depth)
 {
-    if (!value || depth > HTTP_JSON_MAX_DEPTH) return ESP_ERR_INVALID_ARG;
-    if (cJSON_IsString(value)) return json_string(stream, value->valuestring);
+    if (!value || depth > HTTP_JSON_MAX_DEPTH) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (cJSON_IsString(value)) {
+        return json_string(stream, value->valuestring);
+    }
     bool object = cJSON_IsObject(value);
     if (object || cJSON_IsArray(value)) {
         esp_err_t err = json_write(stream, object ? "{" : "[", 1);
         const cJSON *child;
         cJSON_ArrayForEach(child, value) {
-            if (err != ESP_OK) break;
-            if (child != value->child) err = json_write(stream, ",", 1);
+            if (err != ESP_OK) {
+                break;
+            }
+            if (child != value->child) {
+                err = json_write(stream, ",", 1);
+            }
             if (err == ESP_OK && object) {
                 err = json_string(stream, child->string);
-                if (err == ESP_OK) err = json_write(stream, ":", 1);
+                if (err == ESP_OK) {
+                    err = json_write(stream, ":", 1);
+                }
             }
-            if (err == ESP_OK) err = json_value(stream, child, depth + 1);
+            if (err == ESP_OK) {
+                err = json_value(stream, child, depth + 1);
+            }
         }
         return err == ESP_OK ? json_write(stream, object ? "}" : "]", 1) : err;
     }
     // Numeric/boolean/null leaves fit a fixed buffer; large text is streamed above.
     char scalar[32];
-    if (!cJSON_PrintPreallocated((cJSON *)value, scalar, sizeof(scalar), false)) return ESP_ERR_INVALID_RESPONSE;
+    if (!cJSON_PrintPreallocated((cJSON *)value, scalar, sizeof(scalar), false)) {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
     return json_write(stream, scalar, strlen(scalar));
 }
+
 esp_err_t http_server_send_json_response(httpd_req_t *req, cJSON *root)
 {
     json_stream_t *stream = calloc(1, sizeof(*stream));
@@ -116,8 +144,12 @@ esp_err_t http_server_send_json_response(httpd_req_t *req, cJSON *root)
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store, max-age=0");
     esp_err_t err = json_value(stream, root, 0);
-    if (err == ESP_OK && stream->used) err = httpd_resp_send_chunk(req, stream->bytes, stream->used);
-    if (err == ESP_OK) err = httpd_resp_send_chunk(req, NULL, 0);
+    if (err == ESP_OK && stream->used) {
+        err = httpd_resp_send_chunk(req, stream->bytes, stream->used);
+    }
+    if (err == ESP_OK) {
+        err = httpd_resp_send_chunk(req, NULL, 0);
+    }
     cJSON_Delete(root);
     free(stream);
     return err;

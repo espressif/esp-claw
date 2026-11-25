@@ -33,7 +33,9 @@ lua_lvgl_obj_ud_t *lua_lvgl_check_ud(lua_State *L, int index)
 lv_obj_t *lua_lvgl_lock_widget(lua_State *L, lua_lvgl_obj_ud_t *ud, lua_lvgl_obj_type_t expected)
 {
     esp_err_t err = lua_lvgl_lock();
-    if (err != ESP_OK) lua_lvgl_error_esp(L, "lock", err);
+    if (err != ESP_OK) {
+        lua_lvgl_error_esp(L, "lock", err);
+    }
     const char *error = NULL;
     lua_lvgl_obj_type_t type;
     lv_obj_t *obj = lua_lvgl_validate_ud_locked(ud, &type, &error);
@@ -69,7 +71,9 @@ void lua_lvgl_record_release_resources(lua_lvgl_obj_record_t *record)
         record->string_array = NULL;
         record->string_array_count = 0;
     }
-    if (record->type == LUA_LVGL_OBJ_IMAGE && record->data2) lv_image_cache_drop(record->data2);
+    if (record->type == LUA_LVGL_OBJ_IMAGE && record->data2) {
+        lv_image_cache_drop(record->data2);
+    }
     free(record->data);
     record->data = NULL;
     record->data_size = 0;
@@ -94,8 +98,8 @@ static void lua_lvgl_obj_delete_event_cb(lv_event_t *event)
 }
 
 lv_obj_t *lua_lvgl_validate_ud_locked(const lua_lvgl_obj_ud_t *ud,
-                                             lua_lvgl_obj_type_t *out_type,
-                                             const char **out_error)
+                                      lua_lvgl_obj_type_t *out_type,
+                                      const char **out_error)
 {
     lua_lvgl_obj_record_t *record = ud ? ud->record : NULL;
 
@@ -126,7 +130,9 @@ lv_obj_t *lua_lvgl_validate_ud_locked(const lua_lvgl_obj_ud_t *ud,
 
 static void lua_lvgl_record_unref(lua_lvgl_obj_record_t *record)
 {
-    if (atomic_fetch_sub(&record->refs, 1) == 1) free(record);
+    if (atomic_fetch_sub(&record->refs, 1) == 1) {
+        free(record);
+    }
 }
 
 void lua_lvgl_sweep_records_locked(void)
@@ -157,7 +163,9 @@ static int lua_lvgl_new_obj_ud(lua_State *L)
 
 lua_lvgl_obj_ud_t *lua_lvgl_push_obj_ex(lua_State *L, lv_obj_t *obj, lua_lvgl_obj_type_t type, bool owned)
 {
-    if (!obj) return NULL;
+    if (!obj) {
+        return NULL;
+    }
     /* Allocation may trigger GC or fail while the caller holds the LVGL lock. */
     lua_pushcfunction(L, lua_lvgl_new_obj_ud);
     lua_pushinteger(L, type);
@@ -176,7 +184,9 @@ lua_lvgl_obj_ud_t *lua_lvgl_push_obj_ex(lua_State *L, lv_obj_t *obj, lua_lvgl_ob
         }
     }
     lua_lvgl_obj_record_t *record = calloc(1, sizeof(*record));
-    if (!record) return NULL;
+    if (!record) {
+        return NULL;
+    }
     if (!lv_obj_add_event_cb(obj, lua_lvgl_obj_delete_event_cb, LV_EVENT_DELETE, record)) {
         free(record);
         return NULL;
@@ -198,6 +208,7 @@ lua_lvgl_obj_ud_t *lua_lvgl_push_obj(lua_State *L, lv_obj_t *obj, lua_lvgl_obj_t
 {
     return lua_lvgl_push_obj_ex(L, obj, type, true);
 }
+
 void lua_lvgl_invalidate_records_locked(void)
 {
     lua_lvgl_obj_record_t *record;
@@ -266,7 +277,9 @@ static lv_obj_t *lock_object(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     esp_err_t err = lua_lvgl_lock();
-    if (err != ESP_OK) lua_lvgl_error_esp(L, "lock", err);
+    if (err != ESP_OK) {
+        lua_lvgl_error_esp(L, "lock", err);
+    }
     const char *error = NULL;
     lv_obj_t *obj = lua_lvgl_validate_ud_locked(ud, NULL, &error);
     if (!obj) {
@@ -283,8 +296,11 @@ static int set_object_flag(lua_State *L, bool enabled)
     /* Parse before locking: Lua argument errors unwind the C stack. */
     int index = luaL_checkoption(L, 2, NULL, names);
     lv_obj_t *obj = lock_object(L);
-    if (enabled) lv_obj_add_flag(obj, flags[index]);
-    else lv_obj_remove_flag(obj, flags[index]);
+    if (enabled) {
+        lv_obj_add_flag(obj, flags[index]);
+    } else {
+        lv_obj_remove_flag(obj, flags[index]);
+    }
     lua_lvgl_unlock();
     lua_pushboolean(L, 1);
     return 1;

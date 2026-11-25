@@ -78,7 +78,9 @@ static size_t capture_ring_send_drop_new(struct audio_capture_subscriber *sub, c
     }
     size_t dropped = 0;
     size_t sent = xStreamBufferSend(sb, data, bytes, 0);
-    if (sent && sub->ready) sub->ready(sub->ready_ctx);
+    if (sent && sub->ready) {
+        sub->ready(sub->ready_ctx);
+    }
     dropped += bytes - sent;
     if (dropped > 0) {
         sub->dropped_bytes += dropped;
@@ -108,7 +110,6 @@ struct audio_capture_t {
     float                      input_gain_db;
 };
 
-
 static esp_err_t capture_apply_uac_format(struct audio_capture_t *h)
 {
     int magic = 0;
@@ -121,8 +122,12 @@ static esp_err_t capture_apply_uac_format(struct audio_capture_t *h)
     int channels = 0;
     int bits = 0;
     ret = esp_codec_dev_read_reg(h->codec_dev, AUDIO_CAPTURE_UAC_FORMAT_SAMPLE_RATE_REG, &sample_rate);
-    if (ret == ESP_CODEC_DEV_OK) ret = esp_codec_dev_read_reg(h->codec_dev, AUDIO_CAPTURE_UAC_FORMAT_CHANNELS_REG, &channels);
-    if (ret == ESP_CODEC_DEV_OK) ret = esp_codec_dev_read_reg(h->codec_dev, AUDIO_CAPTURE_UAC_FORMAT_BITS_REG, &bits);
+    if (ret == ESP_CODEC_DEV_OK) {
+        ret = esp_codec_dev_read_reg(h->codec_dev, AUDIO_CAPTURE_UAC_FORMAT_CHANNELS_REG, &channels);
+    }
+    if (ret == ESP_CODEC_DEV_OK) {
+        ret = esp_codec_dev_read_reg(h->codec_dev, AUDIO_CAPTURE_UAC_FORMAT_BITS_REG, &bits);
+    }
     if (ret != ESP_CODEC_DEV_OK || sample_rate <= 0 || channels <= 0 || bits <= 0 || bits % 8 != 0) {
         ESP_LOGE(TAG, "invalid UAC format ret=%d rate=%d ch=%d bits=%d", ret, sample_rate, channels, bits);
         return ESP_ERR_INVALID_STATE;
@@ -158,12 +163,33 @@ static bool fmt_matches_hub(const audio_capture_sub_format_t *fmt, const audio_c
 
 static void sub_reset_conv(struct audio_capture_subscriber *s)
 {
-    if (s->rate_cvt) { esp_ae_rate_cvt_close(s->rate_cvt); s->rate_cvt = NULL; }
-    if (s->ch_cvt)   { esp_ae_ch_cvt_close(s->ch_cvt);     s->ch_cvt = NULL; }
-    if (s->bit_cvt)  { esp_ae_bit_cvt_close(s->bit_cvt);   s->bit_cvt = NULL; }
-    if (s->rate_buf) { audio_mem_free(s->rate_buf); s->rate_buf = NULL; s->rate_buf_size = 0; }
-    if (s->ch_buf)   { audio_mem_free(s->ch_buf);   s->ch_buf = NULL;   s->ch_buf_size = 0; }
-    if (s->bit_buf)  { audio_mem_free(s->bit_buf);  s->bit_buf = NULL;  s->bit_buf_size = 0; }
+    if (s->rate_cvt) {
+        esp_ae_rate_cvt_close(s->rate_cvt);
+        s->rate_cvt = NULL;
+    }
+    if (s->ch_cvt)   {
+        esp_ae_ch_cvt_close(s->ch_cvt);
+        s->ch_cvt = NULL;
+    }
+    if (s->bit_cvt)  {
+        esp_ae_bit_cvt_close(s->bit_cvt);
+        s->bit_cvt = NULL;
+    }
+    if (s->rate_buf) {
+        audio_mem_free(s->rate_buf);
+        s->rate_buf = NULL;
+        s->rate_buf_size = 0;
+    }
+    if (s->ch_buf)   {
+        audio_mem_free(s->ch_buf);
+        s->ch_buf = NULL;
+        s->ch_buf_size = 0;
+    }
+    if (s->bit_buf)  {
+        audio_mem_free(s->bit_buf);
+        s->bit_buf = NULL;
+        s->bit_buf_size = 0;
+    }
     s->rate_max_samples = 0;
 }
 
@@ -201,7 +227,9 @@ static esp_err_t sub_build_conv(struct audio_capture_subscriber *s, const struct
         s->rate_max_samples = max_out;
         s->rate_buf_size = (size_t)max_out * stage_ch * (stage_bits / 8);
         s->rate_buf = audio_mem_aligned_alloc(16, s->rate_buf_size);
-        if (s->rate_buf == NULL) return ESP_ERR_NO_MEM;
+        if (s->rate_buf == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
         stage_rate = tgt->sample_rate;
     } else {
         s->rate_max_samples = hub->samples_per_frame;
@@ -223,7 +251,9 @@ static esp_err_t sub_build_conv(struct audio_capture_subscriber *s, const struct
         }
         s->ch_buf_size = (size_t)s->rate_max_samples * tgt->channels * (stage_bits / 8);
         s->ch_buf = audio_mem_aligned_alloc(16, s->ch_buf_size);
-        if (s->ch_buf == NULL) return ESP_ERR_NO_MEM;
+        if (s->ch_buf == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
         stage_ch = tgt->channels;
     }
 
@@ -241,7 +271,9 @@ static esp_err_t sub_build_conv(struct audio_capture_subscriber *s, const struct
         }
         s->bit_buf_size = (size_t)s->rate_max_samples * stage_ch * (tgt->bits / 8);
         s->bit_buf = audio_mem_aligned_alloc(16, s->bit_buf_size);
-        if (s->bit_buf == NULL) return ESP_ERR_NO_MEM;
+        if (s->bit_buf == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
         stage_bits = tgt->bits;
     }
 
@@ -264,21 +296,27 @@ static void sub_dispatch_frame(struct audio_capture_subscriber *s, const uint8_t
     if (s->rate_cvt) {
         uint32_t out_samples = s->rate_max_samples;
         esp_ae_err_t aerr = esp_ae_rate_cvt_process(s->rate_cvt, (esp_ae_sample_t)cur, cur_samples, (esp_ae_sample_t)s->rate_buf, &out_samples);
-        if (aerr != ESP_AE_ERR_OK) return;
+        if (aerr != ESP_AE_ERR_OK) {
+            return;
+        }
         cur = s->rate_buf;
         cur_samples = out_samples;
         cur_bytes = (size_t)out_samples * cur_channels * (cur_bits / 8);
     }
     if (s->ch_cvt) {
         esp_ae_err_t aerr = esp_ae_ch_cvt_process(s->ch_cvt, cur_samples, (esp_ae_sample_t)cur, (esp_ae_sample_t)s->ch_buf);
-        if (aerr != ESP_AE_ERR_OK) return;
+        if (aerr != ESP_AE_ERR_OK) {
+            return;
+        }
         cur = s->ch_buf;
         cur_channels = s->fmt.channels;
         cur_bytes = (size_t)cur_samples * cur_channels * (cur_bits / 8);
     }
     if (s->bit_cvt) {
         esp_ae_err_t aerr = esp_ae_bit_cvt_process(s->bit_cvt, cur_samples, (esp_ae_sample_t)cur, (esp_ae_sample_t)s->bit_buf);
-        if (aerr != ESP_AE_ERR_OK) return;
+        if (aerr != ESP_AE_ERR_OK) {
+            return;
+        }
         cur = s->bit_buf;
         cur_bits = s->fmt.bits;
         cur_bytes = (size_t)cur_samples * cur_channels * (cur_bits / 8);
@@ -296,7 +334,10 @@ static void capture_task(void *arg)
         xSemaphoreTake(h->mtx, portMAX_DELAY);
         bool any_open = false;
         for (int i = 0; i < AUDIO_CAPTURE_SUB_ROLE_COUNT; ++i) {
-            if (h->subs[i].open) { any_open = true; break; }
+            if (h->subs[i].open) {
+                any_open = true;
+                break;
+            }
         }
         xSemaphoreGive(h->mtx);
 
@@ -315,7 +356,9 @@ static void capture_task(void *arg)
         xSemaphoreTake(h->mtx, portMAX_DELAY);
         for (int i = 0; i < AUDIO_CAPTURE_SUB_ROLE_COUNT; ++i) {
             struct audio_capture_subscriber *s = &h->subs[i];
-            if (!s->open) continue;
+            if (!s->open) {
+                continue;
+            }
             if (s->rate_cvt == NULL && s->ch_cvt == NULL && s->bit_cvt == NULL) {
                 (void)capture_ring_send_drop_new(s, h->hub_frame, h->frame_bytes);
             } else {
@@ -331,13 +374,21 @@ static void capture_task(void *arg)
 
 static void capture_free_all(struct audio_capture_t *h)
 {
-    if (h == NULL) return;
+    if (h == NULL) {
+        return;
+    }
     for (int i = 0; i < AUDIO_CAPTURE_SUB_ROLE_COUNT; ++i) {
         struct audio_capture_subscriber *s = &h->subs[i];
         sub_reset_conv(s);
         capture_delete_ring(s);
-        if (s->io_mtx) { vSemaphoreDelete(s->io_mtx); s->io_mtx = NULL; }
-        if (s->owner_tag) { free(s->owner_tag); s->owner_tag = NULL; }
+        if (s->io_mtx) {
+            vSemaphoreDelete(s->io_mtx);
+            s->io_mtx = NULL;
+        }
+        if (s->owner_tag) {
+            free(s->owner_tag);
+            s->owner_tag = NULL;
+        }
         s->open = false;
     }
     if (h->hub_frame) {
@@ -363,7 +414,7 @@ esp_err_t audio_capture_start(const audio_capture_config_t *config,
                               audio_capture_handle_t *out_capture)
 {
     if (config == NULL || out_capture == NULL || !config->sample_rate || !config->channels || !config->bits ||
-        !config->frame_ms || !config->ring_frames) {
+            !config->frame_ms || !config->ring_frames) {
         return ESP_ERR_INVALID_ARG;
     }
     struct audio_capture_t *h = (struct audio_capture_t *)calloc(1, sizeof(*h));
@@ -374,15 +425,24 @@ esp_err_t audio_capture_start(const audio_capture_config_t *config,
     h->input_gain_db = AUDIO_CAPTURE_DEFAULT_INPUT_GAIN_DB;
 
     h->mtx = xSemaphoreCreateMutex();
-    if (h->mtx == NULL) { capture_free_all(h); return ESP_ERR_NO_MEM; }
+    if (h->mtx == NULL) {
+        capture_free_all(h);
+        return ESP_ERR_NO_MEM;
+    }
     h->task_done = xSemaphoreCreateBinary();
-    if (h->task_done == NULL) { capture_free_all(h); return ESP_ERR_NO_MEM; }
+    if (h->task_done == NULL) {
+        capture_free_all(h);
+        return ESP_ERR_NO_MEM;
+    }
 
     for (int i = 0; i < AUDIO_CAPTURE_SUB_ROLE_COUNT; ++i) {
         h->subs[i].role = (audio_capture_subscriber_role_t)i;
         h->subs[i].parent = h;
         h->subs[i].io_mtx = xSemaphoreCreateMutex();
-        if (h->subs[i].io_mtx == NULL) { capture_free_all(h); return ESP_ERR_NO_MEM; }
+        if (h->subs[i].io_mtx == NULL) {
+            capture_free_all(h);
+            return ESP_ERR_NO_MEM;
+        }
     }
 
     void *dev_handle = NULL;
@@ -421,12 +481,20 @@ esp_err_t audio_capture_start(const audio_capture_config_t *config,
 
     h->bytes_per_frame   = (size_t)h->cfg.channels * (h->cfg.bits / 8);
     h->samples_per_frame = (h->cfg.sample_rate * h->cfg.frame_ms) / 1000;
-    if (h->samples_per_frame == 0) h->samples_per_frame = 1;
+    if (h->samples_per_frame == 0) {
+        h->samples_per_frame = 1;
+    }
     h->frame_bytes       = h->samples_per_frame * h->bytes_per_frame;
-    if (h->frame_bytes == 0) { capture_free_all(h); return ESP_ERR_INVALID_ARG; }
+    if (h->frame_bytes == 0) {
+        capture_free_all(h);
+        return ESP_ERR_INVALID_ARG;
+    }
 
     h->hub_frame = audio_mem_aligned_alloc(16, h->frame_bytes);
-    if (h->hub_frame == NULL) { capture_free_all(h); return ESP_ERR_NO_MEM; }
+    if (h->hub_frame == NULL) {
+        capture_free_all(h);
+        return ESP_ERR_NO_MEM;
+    }
 
     /* Apply mic gain after open because esp_codec_dev_open() restores its cached default input settings. */
     if (h->input_gain_db > 0.0f) {
@@ -512,7 +580,7 @@ esp_err_t audio_capture_get_input_gain(audio_capture_handle_t capture, float *ou
 esp_err_t audio_capture_open_subscriber(audio_capture_handle_t capture, audio_capture_subscriber_role_t role, const audio_capture_sub_format_t *fmt, const char *owner_tag, audio_capture_sub_handle_t *out_sub)
 {
     if (capture == NULL || out_sub == NULL ||
-        owner_tag == NULL || owner_tag[0] == '\0') {
+            owner_tag == NULL || owner_tag[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
     }
     if (role != AUDIO_CAPTURE_SUB_SYSTEM && role != AUDIO_CAPTURE_SUB_APP) {
@@ -528,11 +596,19 @@ esp_err_t audio_capture_open_subscriber(audio_capture_handle_t capture, audio_ca
     }
 
     audio_capture_sub_format_t tgt = {0};
-    if (fmt) tgt = *fmt;
+    if (fmt) {
+        tgt = *fmt;
+    }
     /* Inherit hub defaults for any 0 field. */
-    if (tgt.sample_rate == 0) tgt.sample_rate = capture->cfg.sample_rate;
-    if (tgt.channels    == 0) tgt.channels    = capture->cfg.channels;
-    if (tgt.bits        == 0) tgt.bits        = capture->cfg.bits;
+    if (tgt.sample_rate == 0) {
+        tgt.sample_rate = capture->cfg.sample_rate;
+    }
+    if (tgt.channels    == 0) {
+        tgt.channels    = capture->cfg.channels;
+    }
+    if (tgt.bits        == 0) {
+        tgt.bits        = capture->cfg.bits;
+    }
     s->fmt = tgt;
 
     s->owner_tag = strdup(owner_tag);
@@ -556,7 +632,9 @@ esp_err_t audio_capture_open_subscriber(audio_capture_handle_t capture, audio_ca
     /* Ring is sized in target frames (post-conversion). */
     size_t sub_frame_bytes = (size_t)((s->fmt.sample_rate * capture->cfg.frame_ms) / 1000)
                              * s->fmt.channels * (s->fmt.bits / 8);
-    if (sub_frame_bytes == 0) sub_frame_bytes = capture->frame_bytes;
+    if (sub_frame_bytes == 0) {
+        sub_frame_bytes = capture->frame_bytes;
+    }
     size_t ring_bytes = sub_frame_bytes * capture->cfg.ring_frames;
     s->ring = audio_mem_stream_buffer_create(ring_bytes, 1);
     if (s->ring == NULL) {
@@ -593,7 +671,10 @@ esp_err_t audio_capture_close_subscriber(audio_capture_sub_handle_t sub)
     sub->ready_ctx = NULL;
     capture_delete_ring(sub);
     sub_reset_conv(sub);
-    if (sub->owner_tag) { free(sub->owner_tag); sub->owner_tag = NULL; }
+    if (sub->owner_tag) {
+        free(sub->owner_tag);
+        sub->owner_tag = NULL;
+    }
     xSemaphoreGive(sub->io_mtx);
     xSemaphoreGive(h->mtx);
     return ESP_OK;
@@ -601,7 +682,9 @@ esp_err_t audio_capture_close_subscriber(audio_capture_sub_handle_t sub)
 
 esp_err_t audio_capture_sub_flush(audio_capture_sub_handle_t sub)
 {
-    if (sub == NULL || sub->parent == NULL || sub->io_mtx == NULL) return ESP_ERR_INVALID_ARG;
+    if (sub == NULL || sub->parent == NULL || sub->io_mtx == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
     struct audio_capture_t *h = sub->parent;
     xSemaphoreTake(h->mtx, portMAX_DELAY);
     xSemaphoreTake(sub->io_mtx, portMAX_DELAY);
@@ -629,10 +712,14 @@ size_t audio_capture_sub_read(audio_capture_sub_handle_t sub, void *pcm, size_t 
             return 0;
         }
         uint32_t wait_ms = timeout_ms == UINT32_MAX ? AUDIO_CAPTURE_IO_SLICE_MS : timeout_ms;
-        if (wait_ms > AUDIO_CAPTURE_IO_SLICE_MS) wait_ms = AUDIO_CAPTURE_IO_SLICE_MS;
+        if (wait_ms > AUDIO_CAPTURE_IO_SLICE_MS) {
+            wait_ms = AUDIO_CAPTURE_IO_SLICE_MS;
+        }
         size_t got = xStreamBufferReceive(sub->ring, pcm, bytes, pdMS_TO_TICKS(wait_ms));
         xSemaphoreGive(sub->io_mtx);
-        if (got > 0 || timeout_ms == 0) return got;
+        if (got > 0 || timeout_ms == 0) {
+            return got;
+        }
         if (timeout_ms != UINT32_MAX && pdTICKS_TO_MS(xTaskGetTickCount() - started) >= timeout_ms) {
             return 0;
         }
@@ -644,9 +731,15 @@ esp_err_t audio_capture_sub_info(audio_capture_sub_handle_t sub, uint32_t *sampl
     if (sub == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (sample_rate) *sample_rate = sub->fmt.sample_rate;
-    if (channels)    *channels    = sub->fmt.channels;
-    if (bits)        *bits        = sub->fmt.bits;
+    if (sample_rate) {
+        *sample_rate = sub->fmt.sample_rate;
+    }
+    if (channels) {
+        *channels    = sub->fmt.channels;
+    }
+    if (bits) {
+        *bits        = sub->fmt.bits;
+    }
     return ESP_OK;
 }
 
@@ -665,13 +758,17 @@ esp_err_t audio_capture_sub_get_dropped_bytes(audio_capture_sub_handle_t sub,
 
 esp_err_t audio_capture_sub_register_ready_cb(audio_capture_sub_handle_t sub, audio_capture_ready_cb_t cb, void *ctx)
 {
-    if (!sub || !sub->parent) return ESP_ERR_INVALID_ARG;
+    if (!sub || !sub->parent) {
+        return ESP_ERR_INVALID_ARG;
+    }
     xSemaphoreTake(sub->parent->mtx, portMAX_DELAY);
     esp_err_t err = sub->open ? ESP_OK : ESP_ERR_INVALID_STATE;
     if (err == ESP_OK) {
         sub->ready = cb;
         sub->ready_ctx = ctx;
-        if (cb && xStreamBufferBytesAvailable(sub->ring)) cb(ctx);
+        if (cb && xStreamBufferBytesAvailable(sub->ring)) {
+            cb(ctx);
+        }
     }
     xSemaphoreGive(sub->parent->mtx);
     return err;
@@ -679,7 +776,9 @@ esp_err_t audio_capture_sub_register_ready_cb(audio_capture_sub_handle_t sub, au
 
 size_t audio_capture_sub_available(audio_capture_sub_handle_t sub)
 {
-    if (!sub || !sub->io_mtx) return 0;
+    if (!sub || !sub->io_mtx) {
+        return 0;
+    }
     xSemaphoreTake(sub->io_mtx, portMAX_DELAY);
     size_t bytes = sub->open ? xStreamBufferBytesAvailable(sub->ring) : 0;
     xSemaphoreGive(sub->io_mtx);

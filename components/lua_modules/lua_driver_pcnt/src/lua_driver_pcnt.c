@@ -140,7 +140,7 @@ static pcnt_channel_edge_action_t lua_driver_pcnt_get_edge_action_field(lua_Stat
 
     lua_getfield(L, table_idx, name);
     value = lua_driver_pcnt_parse_edge_action(
-        L, lua_isnil(L, -1) ? default_value : luaL_checkstring(L, -1));
+                L, lua_isnil(L, -1) ? default_value : luaL_checkstring(L, -1));
     lua_pop(L, 1);
 
     return value;
@@ -155,7 +155,7 @@ static pcnt_channel_level_action_t lua_driver_pcnt_get_level_action_field(lua_St
 
     lua_getfield(L, table_idx, name);
     value = lua_driver_pcnt_parse_level_action(
-        L, lua_isnil(L, -1) ? default_value : luaL_checkstring(L, -1));
+                L, lua_isnil(L, -1) ? default_value : luaL_checkstring(L, -1));
     lua_pop(L, 1);
 
     return value;
@@ -194,7 +194,9 @@ static void lua_driver_pcnt_resolve_channel_config(lua_State *L,
 
 static esp_err_t lua_driver_pcnt_destroy(lua_driver_pcnt_ud_t *ud)
 {
-    if (!ud) return ESP_OK;
+    if (!ud) {
+        return ESP_OK;
+    }
     ud->closing = true;
     if (ud->running) {
         ESP_RETURN_ON_ERROR(pcnt_unit_stop(ud->unit), TAG, "stop unit failed");
@@ -226,7 +228,9 @@ static esp_err_t lua_driver_pcnt_destroy(lua_driver_pcnt_ud_t *ud)
 static bool lua_driver_pcnt_owns_gpio(lua_driver_pcnt_ud_t *ud, int gpio)
 {
     for (size_t i = 0; i < ud->channel_count; ++i) {
-        if (ud->channels[i].gpios[0] == gpio || ud->channels[i].gpios[1] == gpio) return true;
+        if (ud->channels[i].gpios[0] == gpio || ud->channels[i].gpios[1] == gpio) {
+            return true;
+        }
     }
     return false;
 }
@@ -235,12 +239,18 @@ static esp_err_t lua_driver_pcnt_add_channel_from_table(lua_State *L, lua_driver
 {
     lua_driver_pcnt_channel_config_t config;
     lua_driver_pcnt_resolve_channel_config(L, table_idx, &config);
-    if (ud->enabled) return ESP_ERR_INVALID_STATE;
+    if (ud->enabled) {
+        return ESP_ERR_INVALID_STATE;
+    }
     if (ud->channel_count == ud->channel_capacity) {
-        if (ud->channel_capacity > SIZE_MAX / (2 * sizeof(*ud->channels))) return ESP_ERR_NO_MEM;
+        if (ud->channel_capacity > SIZE_MAX / (2 * sizeof(*ud->channels))) {
+            return ESP_ERR_NO_MEM;
+        }
         size_t capacity = ud->channel_capacity ? ud->channel_capacity * 2 : 2;
         void *channels = realloc(ud->channels, capacity * sizeof(*ud->channels));
-        if (!channels) return ESP_ERR_NO_MEM;
+        if (!channels) {
+            return ESP_ERR_NO_MEM;
+        }
         ud->channels = channels;
         ud->channel_capacity = capacity;
     }
@@ -258,20 +268,27 @@ static esp_err_t lua_driver_pcnt_add_channel_from_table(lua_State *L, lua_driver
         keys[count++] = claw_hw_key_gpio(level_key, sizeof(level_key), channel->gpios[1]);
     }
     esp_err_t err = count ? claw_lua_hw_claim(L, &channel->lease, "lua/pcnt", keys, count) : ESP_OK;
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     /* Retain the slot before SDK calls so failed cleanup remains reachable. */
     ++ud->channel_count;
     err = pcnt_new_channel(ud->unit, &config.chan_config, &channel->handle);
-    if (err == ESP_OK) err = pcnt_channel_set_edge_action(channel->handle, config.pos_edge, config.neg_edge);
-    if (err == ESP_OK) err = pcnt_channel_set_level_action(channel->handle, config.high_level, config.low_level);
+    if (err == ESP_OK) {
+        err = pcnt_channel_set_edge_action(channel->handle, config.pos_edge, config.neg_edge);
+    }
+    if (err == ESP_OK) {
+        err = pcnt_channel_set_level_action(channel->handle, config.high_level, config.low_level);
+    }
     if (err != ESP_OK) {
         esp_err_t cleanup = channel->handle ? pcnt_del_channel(channel->handle) : ESP_OK;
         if (cleanup == ESP_OK) {
             channel->handle = NULL;
             cleanup = claw_lua_hw_release(&channel->lease);
         }
-        if (cleanup == ESP_OK) --ud->channel_count;
-        else {
+        if (cleanup == ESP_OK) {
+            --ud->channel_count;
+        } else {
             ud->closing = true;
             ESP_LOGE(TAG, "channel rollback retained: %s", esp_err_to_name(cleanup));
         }
@@ -298,9 +315,9 @@ static int lua_driver_pcnt_new(lua_State *L)
     luaL_checktype(L, 1, LUA_TTABLE);
 
     int low_limit = lua_driver_pcnt_get_int_field(
-        L, 1, "low_limit", LUA_DRIVER_PCNT_DEFAULT_LOW_LIMIT);
+                        L, 1, "low_limit", LUA_DRIVER_PCNT_DEFAULT_LOW_LIMIT);
     int high_limit = lua_driver_pcnt_get_int_field(
-        L, 1, "high_limit", LUA_DRIVER_PCNT_DEFAULT_HIGH_LIMIT);
+                         L, 1, "high_limit", LUA_DRIVER_PCNT_DEFAULT_HIGH_LIMIT);
     bool accum_count = lua_driver_pcnt_get_bool_field(L, 1, "accum_count", false);
     bool has_channel_config = lua_driver_pcnt_table_has_channel_config(L, 1);
 

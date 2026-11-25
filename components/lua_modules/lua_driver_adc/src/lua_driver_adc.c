@@ -190,7 +190,7 @@ static esp_err_t lua_driver_adc_release_cali(lua_driver_adc_ud_t *ud)
 static lua_driver_adc_ud_t *lua_driver_adc_get_ud(lua_State *L, int idx)
 {
     lua_driver_adc_ud_t *ud = (lua_driver_adc_ud_t *)luaL_checkudata(
-        L, idx, LUA_DRIVER_ADC_METATABLE);
+                                  L, idx, LUA_DRIVER_ADC_METATABLE);
     if (!ud || !ud->unit || ud->closing) {
         luaL_error(L, "adc channel: invalid or closed handle");
     }
@@ -235,7 +235,7 @@ static void lua_driver_adc_parse_config(lua_State *L, adc_atten_t *atten, adc_bi
 
     luaL_argcheck(L, atten_value >= ADC_ATTEN_DB_0 && atten_value < SOC_ADC_ATTEN_NUM, 2, "atten unsupported on this chip");
     luaL_argcheck(L, bitwidth_value == ADC_BITWIDTH_DEFAULT ||
-                         (bitwidth_value >= SOC_ADC_RTC_MIN_BITWIDTH && bitwidth_value <= SOC_ADC_RTC_MAX_BITWIDTH),
+                  (bitwidth_value >= SOC_ADC_RTC_MIN_BITWIDTH && bitwidth_value <= SOC_ADC_RTC_MAX_BITWIDTH),
                   2, "bitwidth unsupported on this chip");
     *atten = (adc_atten_t)atten_value;
     *bitwidth = (adc_bitwidth_t)bitwidth_value;
@@ -276,7 +276,9 @@ static int lua_driver_adc_new(lua_State *L)
         claw_hw_key_adc_channel(key_buf[1], sizeof(key_buf[1]), unit_id, channel),
     };
     err = claw_lua_hw_claim(L, &ud->lease, "lua/adc-channel", keys, 2);
-    if (err != ESP_OK) return luaL_error(L, "adc claim failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "adc claim failed: %s", esp_err_to_name(err));
+    }
     err = lua_driver_adc_acquire_channel(L, gpio, unit_id, channel, atten, bitwidth, &ud->unit);
     if (err != ESP_OK) {
         (void)lua_driver_adc_close_ud(ud);
@@ -352,10 +354,14 @@ static esp_err_t lua_driver_adc_close_ud(lua_driver_adc_ud_t *ud)
 {
     ud->closing = true;
     esp_err_t cali_err = lua_driver_adc_release_cali(ud);
-    if (cali_err != ESP_OK) return cali_err;
+    if (cali_err != ESP_OK) {
+        return cali_err;
+    }
     if (ud->unit != NULL) {
         esp_err_t err = lua_driver_adc_release_channel(ud->gpio_num, ud->unit_id);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         ud->unit = NULL;
     }
     return claw_lua_hw_release(&ud->lease);
@@ -364,7 +370,7 @@ static esp_err_t lua_driver_adc_close_ud(lua_driver_adc_ud_t *ud)
 static int lua_driver_adc_gc(lua_State *L)
 {
     lua_driver_adc_ud_t *ud = (lua_driver_adc_ud_t *)luaL_testudata(
-        L, 1, LUA_DRIVER_ADC_METATABLE);
+                                  L, 1, LUA_DRIVER_ADC_METATABLE);
     if (ud) {
         lua_driver_adc_close_ud(ud);
     }
@@ -374,9 +380,11 @@ static int lua_driver_adc_gc(lua_State *L)
 static int lua_driver_adc_close(lua_State *L)
 {
     lua_driver_adc_ud_t *ud = (lua_driver_adc_ud_t *)luaL_checkudata(
-        L, 1, LUA_DRIVER_ADC_METATABLE);
+                                  L, 1, LUA_DRIVER_ADC_METATABLE);
     esp_err_t err = lua_driver_adc_close_ud(ud);
-    if (err != ESP_OK) return luaL_error(L, "adc close failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "adc close failed: %s", esp_err_to_name(err));
+    }
     return 0;
 }
 

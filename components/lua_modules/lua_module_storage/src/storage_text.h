@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #pragma once
 #include <dirent.h>
 #include <stdio.h>
@@ -60,8 +65,8 @@ bool storage_sha_update(storage_sha_handle_t hash, const void *bytes, size_t len
 bool storage_sha_finish(storage_sha_handle_t hash, char output[STORAGE_TEXT_SHA_SIZE]);
 // Hash the full file, classify UTF-8/NUL text, and derive the true cursor position.
 const char *storage_fingerprint(lua_State *L, FILE *file, storage_sha_handle_t hash, void *work,
-    char output[STORAGE_TEXT_SHA_SIZE], size_t offset, storage_position_t *position, bool *text,
-    size_t *scanned, int64_t deadline);
+                                char output[STORAGE_TEXT_SHA_SIZE], size_t offset, storage_position_t *position, bool *text,
+                                size_t *scanned, int64_t deadline);
 storage_reader_handle_t storage_reader_new(lua_State *L, FILE *file, void *buffer);
 void storage_reader_file(storage_reader_handle_t reader, FILE *file);
 bool storage_reader_seek(storage_reader_handle_t reader, const storage_position_t *position);

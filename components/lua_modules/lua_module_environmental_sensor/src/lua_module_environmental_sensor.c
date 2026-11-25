@@ -38,7 +38,9 @@ static int option_int(lua_State *L, const char *name, int def, int min, int max)
     lua_getfield(L, 1, name);
     lua_Integer value = lua_isnil(L, -1) ? def : luaL_checkinteger(L, -1);
     lua_pop(L, 1);
-    if (value < min || value > max) luaL_error(L, "environmental_sensor: invalid %s", name);
+    if (value < min || value > max) {
+        luaL_error(L, "environmental_sensor: invalid %s", name);
+    }
     return (int)value;
 }
 
@@ -66,7 +68,9 @@ static esp_err_t lua_module_bme690_release(lua_module_bme690_ud_t *ud)
     ud->sensor_initialized = false;
     if (ud->i2c_dev_handle) {
         esp_err_t err = i2c_master_bus_rm_device(ud->i2c_dev_handle);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         ud->i2c_dev_handle = NULL;
     }
     lua_driver_i2c_unref_bus(ud->bus_owner);
@@ -84,9 +88,13 @@ static BME69X_INTF_RET_TYPE lua_module_bme690_i2c_read(uint8_t reg, uint8_t *dat
 static BME69X_INTF_RET_TYPE lua_module_bme690_i2c_write(uint8_t reg, const uint8_t *data, uint32_t len, void *arg)
 {
     lua_module_bme690_ud_t *ud = arg;
-    if (len > UINT8_MAX) return BME69X_E_COM_FAIL;
+    if (len > UINT8_MAX) {
+        return BME69X_E_COM_FAIL;
+    }
     uint8_t *buffer = malloc(len + 1);
-    if (!buffer) return BME69X_E_COM_FAIL;
+    if (!buffer) {
+        return BME69X_E_COM_FAIL;
+    }
     buffer[0] = reg;
     memcpy(buffer + 1, data, len);
     esp_err_t err = i2c_master_transmit(ud->i2c_dev_handle, buffer, len + 1, LUA_MODULE_BME690_I2C_TIMEOUT_MS);
@@ -97,8 +105,11 @@ static BME69X_INTF_RET_TYPE lua_module_bme690_i2c_write(uint8_t reg, const uint8
 static void lua_module_bme690_delay_us(uint32_t us, void *arg)
 {
     (void)arg;
-    if (us < 1000) esp_rom_delay_us(us);
-    else vTaskDelay(pdMS_TO_TICKS((us + 999) / 1000) + 1);
+    if (us < 1000) {
+        esp_rom_delay_us(us);
+    } else {
+        vTaskDelay(pdMS_TO_TICKS((us + 999) / 1000) + 1);
+    }
 }
 
 static esp_err_t lua_module_bme690_apply_default_runtime_config(lua_module_bme690_ud_t *handle)
@@ -172,7 +183,9 @@ static int lua_module_bme690_close(lua_State *L)
 {
     lua_module_bme690_ud_t *ud = luaL_checkudata(L, 1, LUA_MODULE_BME690_METATABLE);
     esp_err_t err = lua_module_bme690_release(ud);
-    if (err != ESP_OK) return luaL_error(L, "environmental_sensor close failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "environmental_sensor close failed: %s", esp_err_to_name(err));
+    }
     lua_pushnil(L);
     lua_setuservalue(L, 1);
     return 0;
@@ -182,7 +195,9 @@ static int lua_module_bme690_gc(lua_State *L)
 {
     lua_module_bme690_ud_t *ud = luaL_checkudata(L, 1, LUA_MODULE_BME690_METATABLE);
     esp_err_t err = lua_module_bme690_release(ud);
-    if (err != ESP_OK) ESP_LOGE(TAG, "BME690 cleanup failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "BME690 cleanup failed: %s", esp_err_to_name(err));
+    }
     return 0;
 }
 
@@ -325,13 +340,18 @@ static int lua_module_bme690_new(lua_State *L)
             .amb_temp = CONFIG_BME690_AMBIENT_TEMP,
         };
         int8_t result = bme69x_init(&ud->sensor_handle);
-        if (result != BME69X_OK || ud->sensor_handle.chip_id != BME69X_CHIP_ID) err = ESP_ERR_NOT_FOUND;
-        else err = lua_module_bme690_apply_default_runtime_config(ud);
+        if (result != BME69X_OK || ud->sensor_handle.chip_id != BME69X_CHIP_ID) {
+            err = ESP_ERR_NOT_FOUND;
+        } else {
+            err = lua_module_bme690_apply_default_runtime_config(ud);
+        }
     }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "BME690 init failed at 0x%02x: %s", address, esp_err_to_name(err));
         esp_err_t cleanup = lua_module_bme690_release(ud);
-        if (cleanup != ESP_OK) ESP_LOGE(TAG, "BME690 cleanup failed: %s", esp_err_to_name(cleanup));
+        if (cleanup != ESP_OK) {
+            ESP_LOGE(TAG, "BME690 cleanup failed: %s", esp_err_to_name(cleanup));
+        }
         return luaL_error(L, "environmental_sensor.new failed: %s", esp_err_to_name(err));
     }
     ud->sensor_initialized = true;
@@ -356,16 +376,16 @@ static dht_sensor_type_t lua_module_dht_sensor_type_from_string(const char *sens
         return DHT_TYPE_DHT11;
     }
     if (strcmp(sensor_type_str, "dht22") == 0 ||
-        strcmp(sensor_type_str, "am2301") == 0 ||
-        strcmp(sensor_type_str, "am2302") == 0 ||
-        strcmp(sensor_type_str, "am2321") == 0 ||
-        strcmp(sensor_type_str, "dht21") == 0) {
+            strcmp(sensor_type_str, "am2301") == 0 ||
+            strcmp(sensor_type_str, "am2302") == 0 ||
+            strcmp(sensor_type_str, "am2321") == 0 ||
+            strcmp(sensor_type_str, "dht21") == 0) {
         return DHT_TYPE_AM2301;
     }
     if (strcmp(sensor_type_str, "si7021") == 0) {
         return DHT_TYPE_SI7021;
     }
-    return (dht_sensor_type_t)-1;
+    return (dht_sensor_type_t) -1;
 }
 
 static lua_module_dht_ud_t *lua_module_dht_get_ud(lua_State *L, int idx)
@@ -390,7 +410,9 @@ static esp_err_t lua_module_dht_release(lua_module_dht_ud_t *ud)
     ud->closed = true;
     if (ud->lease.id) {
         esp_err_t err = gpio_reset_pin(ud->pin);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
     }
     return claw_lua_hw_release(&ud->lease);
 }
@@ -399,7 +421,9 @@ static int lua_module_dht_close(lua_State *L)
 {
     lua_module_dht_ud_t *ud = luaL_checkudata(L, 1, LUA_MODULE_DHT_METATABLE);
     esp_err_t err = lua_module_dht_release(ud);
-    if (err != ESP_OK) return luaL_error(L, "dht close failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "dht close failed: %s", esp_err_to_name(err));
+    }
     return 0;
 }
 
@@ -407,7 +431,9 @@ static int lua_module_dht_gc(lua_State *L)
 {
     lua_module_dht_ud_t *ud = luaL_checkudata(L, 1, LUA_MODULE_DHT_METATABLE);
     esp_err_t err = lua_module_dht_release(ud);
-    if (err != ESP_OK) ESP_LOGE(TAG, "DHT cleanup failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "DHT cleanup failed: %s", esp_err_to_name(err));
+    }
     return 0;
 }
 
@@ -487,7 +513,9 @@ static int lua_module_dht_read_raw_method(lua_State *L)
 static int lua_module_dht_new(lua_State *L)
 {
     int pin = option_int(L, "pin", -1, 0, GPIO_NUM_MAX - 1);
-    if (!GPIO_IS_VALID_OUTPUT_GPIO(pin)) return luaL_error(L, "dht pin must support input and output");
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(pin)) {
+        return luaL_error(L, "dht pin must support input and output");
+    }
 
     lua_getfield(L, 1, "sensor_type");
     const char *sensor_type_str = lua_isnoneornil(L, -1) ? NULL : luaL_checkstring(L, -1);
@@ -506,7 +534,9 @@ static int lua_module_dht_new(lua_State *L)
 
     luaL_setmetatable(L, LUA_MODULE_DHT_METATABLE);
     esp_err_t err = claw_lua_hw_claim_gpio(L, &ud->lease, "lua/dht", pin);
-    if (err != ESP_OK) return luaL_error(L, "dht pin claim failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "dht pin claim failed: %s", esp_err_to_name(err));
+    }
     ud->closed = false;
     return 1;
 }
@@ -581,10 +611,12 @@ static int lua_module_environmental_sensor_new(lua_State *L)
     while (lua_next(L, 1)) {
         const char *key = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : NULL;
         bool valid = key && (strcmp(key, "type") == 0 || (dht ?
-            strcmp(key, "pin") == 0 || strcmp(key, "sensor_type") == 0 :
-            strcmp(key, "bus") == 0 || strcmp(key, "address") == 0 || strcmp(key, "frequency") == 0 ||
-            strcmp(key, "heater_temp") == 0 || strcmp(key, "heater_duration") == 0));
-        if (!valid) return luaL_error(L, "environmental_sensor: unsupported option");
+                                                          strcmp(key, "pin") == 0 || strcmp(key, "sensor_type") == 0 :
+                                                          strcmp(key, "bus") == 0 || strcmp(key, "address") == 0 || strcmp(key, "frequency") == 0 ||
+                                                          strcmp(key, "heater_temp") == 0 || strcmp(key, "heater_duration") == 0));
+        if (!valid) {
+            return luaL_error(L, "environmental_sensor: unsupported option");
+        }
         lua_pop(L, 1);
     }
     if (dht) {

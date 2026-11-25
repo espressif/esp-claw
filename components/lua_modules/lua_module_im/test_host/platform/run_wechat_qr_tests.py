@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """WeChat QR generations and lifecycle with real workers and bounded HTTP."""
 from pathlib import Path
 import os

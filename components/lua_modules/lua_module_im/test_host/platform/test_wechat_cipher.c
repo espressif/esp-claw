@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "wechat_cipher.h"
 #include "aes/esp_aes.h"
 #include "mbedtls/base64.h"
@@ -14,20 +19,24 @@ void *__wrap_calloc(size_t count, size_t size)
 {
     return fail_allocation ? NULL : __real_calloc(count, size);
 }
+
 int64_t esp_timer_get_time(void)
 {
     return now;
 }
+
 const char *esp_err_to_name(esp_err_t e)
 {
     (void)e;
     return "host-error";
 }
+
 static bool cancelled(void *ctx)
 {
     (void)ctx;
     return stopped;
 }
+
 typedef struct {
     unsigned char *bytes;
     size_t length, capacity, calls;
@@ -38,30 +47,37 @@ static esp_err_t write_bytes(const unsigned char *bytes, size_t length, void *ct
     sink_t *sink = ctx;
     assert(length > 0 && length <= 1024 && length <= sink->capacity - sink->length);
     sink->calls++;
-    if (sink->failure == 1)
+    if (sink->failure == 1) {
         return ESP_FAIL;
+    }
     memcpy(sink->bytes + sink->length, bytes, length);
     sink->length += length;
-    if (sink->failure == 2)
+    if (sink->failure == 2) {
         stopped = true;
-    if (sink->failure == 3)
+    }
+    if (sink->failure == 3) {
         now = 3000;
+    }
     return ESP_OK;
 }
+
 static const unsigned char key[16] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
 static const claw_im_gateway_control_t control = {.stop_requested = cancelled, .deadline_us = 2000};
 static claw_im_wechat_cipher_handle_t create(bool encrypt, size_t maximum, sink_t *sink)
 {
     claw_im_wechat_cipher_handle_t cipher = NULL;
-    assert(claw_im_wechat_cipher_create(&(claw_im_wechat_cipher_config_t){.key = key,
-                                                                          .encrypt = encrypt,
-                                                                          .max_plaintext_bytes = maximum,
-                                                                          .control = &control,
-                                                                          .write = write_bytes,
-                                                                          .write_ctx = sink},
-                                        &cipher) == ESP_OK);
+    assert(claw_im_wechat_cipher_create(&(claw_im_wechat_cipher_config_t) {
+        .key = key,
+        .encrypt = encrypt,
+        .max_plaintext_bytes = maximum,
+        .control = &control,
+        .write = write_bytes,
+        .write_ctx = sink
+    },
+    &cipher) == ESP_OK);
     return cipher;
 }
+
 static void encrypt_reference(const unsigned char *input, size_t length, unsigned char *out, size_t *out_length)
 {
     EVP_CIPHER_CTX *c = EVP_CIPHER_CTX_new();
@@ -73,19 +89,22 @@ static void encrypt_reference(const unsigned char *input, size_t length, unsigne
     *out_length = first + second;
     EVP_CIPHER_CTX_free(c);
 }
+
 static void roundtrip(size_t length, size_t chunk)
 {
     unsigned char *plain = malloc(length + 1), *encrypted = malloc(length + 32), *decoded = malloc(length + 16),
-                  *reference = malloc(length + 32);
+                   *reference = malloc(length + 32);
     assert(plain && encrypted && decoded && reference);
-    for (size_t i = 0; i < length; i++)
+    for (size_t i = 0; i < length; i++) {
         plain[i] = i % 251;
+    }
     sink_t encryption = {.bytes = encrypted, .capacity = length + 32};
     claw_im_wechat_cipher_handle_t c = create(true, length ? length : 1, &encryption);
     for (size_t offset = 0; offset < length;) {
         size_t n = length - offset;
-        if (n > chunk)
+        if (n > chunk) {
             n = chunk;
+        }
         assert(claw_im_wechat_cipher_update(c, plain + offset, n) == ESP_OK);
         offset += n;
     }
@@ -100,8 +119,9 @@ static void roundtrip(size_t length, size_t chunk)
     c = create(false, length ? length : 1, &decryption);
     for (size_t offset = 0; offset < encryption.length;) {
         size_t n = encryption.length - offset;
-        if (n > chunk)
+        if (n > chunk) {
             n = chunk;
+        }
         assert(claw_im_wechat_cipher_update(c, encrypted + offset, n) == ESP_OK);
         offset += n;
     }
@@ -112,6 +132,7 @@ static void roundtrip(size_t length, size_t chunk)
     free(decoded);
     free(reference);
 }
+
 static void keys(void)
 {
     unsigned char result[16];
@@ -122,8 +143,9 @@ static void keys(void)
     assert(claw_im_wechat_key_decode_hex(raw, 32, result) == ESP_OK && !memcmp(result, key, 16));
     free(raw);
     assert(claw_im_wechat_key_decode_hex("1z0102030405060708090a0b0c0d0e0f", 32, result) != ESP_OK);
-    for (size_t i = 0; i < 16; i++)
+    for (size_t i = 0; i < 16; i++) {
         assert(!result[i]);
+    }
     assert(claw_im_wechat_key_decode("AAECAwQFBgcICQoLDA0ODw==", result) == ESP_OK && !memcmp(result, key, 16));
     unsigned char encoded[64];
     size_t length;
@@ -135,10 +157,13 @@ static void keys(void)
                              "AAAAAAAAAAAAAAAAAAAAAA=A",
                              "AAAAAAAAAAAAAAAAAAAA====",
                              "AAECAwQFBgcICQoLDA0ODx==",
-                             "not-base64-key-string!!!!"};
-    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); i++)
+                             "not-base64-key-string!!!!"
+                            };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); i++) {
         assert(claw_im_wechat_key_decode(invalid[i], result) != ESP_OK);
+    }
 }
+
 static void failures(void)
 {
     unsigned char data[4096] = {0}, output[8192];
@@ -199,12 +224,15 @@ static void failures(void)
     config.max_plaintext_bytes = CLAW_IM_WECHAT_CRYPTO_MAX_BYTES + 1;
     assert(claw_im_wechat_cipher_create(&config, &c) == ESP_ERR_INVALID_ARG && !c);
 }
+
 static void nist(void)
 {
     static const unsigned char plaintext[16] = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
-                                                0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff};
+                                                0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff
+                                               };
     static const unsigned char expected[16] = {0x69, 0xc4, 0xe0, 0xd8, 0x6a, 0x7b, 0x04, 0x30,
-                                               0xd8, 0xcd, 0xb7, 0x80, 0x70, 0xb4, 0xc5, 0x5a};
+                                               0xd8, 0xcd, 0xb7, 0x80, 0x70, 0xb4, 0xc5, 0x5a
+                                              };
     unsigned char output[32];
     sink_t sink = {.bytes = output, .capacity = sizeof(output)};
     claw_im_wechat_cipher_handle_t c = create(true, 16, &sink);
@@ -212,15 +240,18 @@ static void nist(void)
     assert(sink.length == 32 && !memcmp(output, expected, 16));
     claw_im_wechat_cipher_delete(c);
 }
+
 int main(void)
 {
     keys();
     nist();
     const size_t lengths[] = {0, 1, 15, 16, 17, 1023, 1024, 1025, 200003};
     const size_t chunks[] = {1, 7, 16, 31, 1024, 4096};
-    for (size_t i = 0; i < sizeof(lengths) / sizeof(*lengths); i++)
-        for (size_t j = 0; j < sizeof(chunks) / sizeof(*chunks); j++)
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(*lengths); i++) {
+        for (size_t j = 0; j < sizeof(chunks) / sizeof(*chunks); j++) {
             roundtrip(lengths[i], chunks[j]);
+        }
+    }
     failures();
     puts("WeChat streaming cipher tests passed");
 }

@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Glue tool: capture a live TRACE log from a monitor command, export Chrome trace.
 
 This package wires three independent pieces together and owns no parsing or

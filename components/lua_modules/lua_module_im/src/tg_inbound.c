@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Telegram polling, bounded attachment handoff, and ingress publication. No Lua or Agent dependencies.
 #include "tg_internal.h"
 #include "claw_task.h"
@@ -28,43 +33,52 @@ typedef struct {
 } saved_t;
 static void free_job(attachment_t *job)
 {
-    if (!job)
+    if (!job) {
         return;
+    }
     free(job->file_id);
     free(job->filename);
     free(job->mime);
     free(job->caption);
     free(job);
 }
+
 void tg_discard_attachments(claw_im_tg_handle_t h)
 {
     attachment_t *job;
-    while (xQueueReceive(h->attachments, &job, 0) == pdTRUE)
+    while (xQueueReceive(h->attachments, &job, 0) == pdTRUE) {
         free_job(job);
+    }
 }
+
 static const char *string(cJSON *root, const char *key)
 {
     return cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, key));
 }
+
 static bool id(cJSON *value, int64_t *out)
 {
     if (!cJSON_IsNumber(value) || !isfinite(value->valuedouble) || fabs(value->valuedouble) > (double)TG_SAFE_ID ||
-        floor(value->valuedouble) != value->valuedouble)
+            floor(value->valuedouble) != value->valuedouble) {
         return false;
+    }
     *out = (int64_t)value->valuedouble;
     return true;
 }
+
 static esp_err_t queue_attachment(claw_im_tg_handle_t h, cJSON *part, const attachment_t *source, const char *caption)
 {
     const char *file_id = string(part, "file_id"), *filename = string(part, "file_name"),
-               *mime = string(part, "mime_type");
+                *mime = string(part, "mime_type");
     if (!file_id || !file_id[0] || strlen(file_id) > TG_FILE_ID_BYTES ||
-        (filename && strlen(filename) >= CLAW_IM_PATH_BYTES) || (mime && strlen(mime) > 128) ||
-        (caption && strlen(caption) > TG_TEXT_CHUNK_BYTES))
+            (filename && strlen(filename) >= CLAW_IM_PATH_BYTES) || (mime && strlen(mime) > 128) ||
+            (caption && strlen(caption) > TG_TEXT_CHUNK_BYTES)) {
         return ESP_ERR_INVALID_RESPONSE;
+    }
     attachment_t *job = malloc(sizeof(*job));
-    if (!job)
+    if (!job) {
         return ESP_ERR_NO_MEM;
+    }
     *job = *source;
     job->file_id = strdup(file_id);
     job->filename = strdup(filename ? filename : "");
@@ -80,17 +94,20 @@ static esp_err_t queue_attachment(claw_im_tg_handle_t h, cJSON *part, const atta
     }
     return ESP_OK;
 }
+
 static esp_err_t handle_message(claw_im_tg_handle_t h, cJSON *message)
 {
     int64_t chat, sender = 0, message_id;
     cJSON *from = cJSON_GetObjectItemCaseSensitive(message, "from");
     if (!id(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(message, "chat"), "id"), &chat) ||
-        !id(cJSON_GetObjectItemCaseSensitive(message, "message_id"), &message_id) || message_id < 0 ||
-        (from && !id(cJSON_GetObjectItemCaseSensitive(from, "id"), &sender)))
+            !id(cJSON_GetObjectItemCaseSensitive(message, "message_id"), &message_id) || message_id < 0 ||
+            (from && !id(cJSON_GetObjectItemCaseSensitive(from, "id"), &sender))) {
         return ESP_ERR_INVALID_RESPONSE;
+    }
     attachment_t *job = calloc(1, sizeof(*job));
-    if (!job)
+    if (!job) {
         return ESP_ERR_NO_MEM;
+    }
     snprintf(job->chat, sizeof(job->chat), "%" PRId64, chat);
     snprintf(job->sender, sizeof(job->sender), "%" PRId64, sender);
     snprintf(job->message, sizeof(job->message), "%" PRId64, message_id);
@@ -117,77 +134,93 @@ static esp_err_t handle_message(claw_im_tg_handle_t h, cJSON *message)
                                                            .event_type = "message",
                                                            .content_type = "text",
                                                            .text = text,
-                                                           .timestamp_ms = claw_utils_time_now_ms()};
+                                                           .timestamp_ms = claw_utils_time_now_ms()
+                                                          };
             err = claw_im_gateway_publish_inbound(h->gateway, &event);
         }
     }
     free(job);
     return err;
 }
+
 static esp_err_t poll_once(claw_im_tg_handle_t h)
 {
     cJSON *body = cJSON_CreateObject(), *root = NULL;
     esp_err_t err = ESP_OK;
     if (!body || !cJSON_AddNumberToObject(body, "timeout", TG_POLL_SECONDS) ||
-        !cJSON_AddNumberToObject(body, "limit", 16) ||
-        (h->next_update_id && !cJSON_AddNumberToObject(body, "offset", (double)h->next_update_id)))
+            !cJSON_AddNumberToObject(body, "limit", 16) ||
+            (h->next_update_id && !cJSON_AddNumberToObject(body, "offset", (double)h->next_update_id))) {
         err = ESP_ERR_NO_MEM;
-    if (err == ESP_OK)
+    }
+    if (err == ESP_OK) {
         err = tg_request(h, "getUpdates", body, NULL, &root);
+    }
     cJSON_Delete(body);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         return err;
+    }
     cJSON *updates = cJSON_GetObjectItemCaseSensitive(root, "result");
-    if (!cJSON_IsArray(updates))
+    if (!cJSON_IsArray(updates)) {
         err = ESP_ERR_INVALID_RESPONSE;
+    }
     cJSON *item;
-    cJSON_ArrayForEach(item, updates)
-    {
-        if (err != ESP_OK || atomic_load(&h->stop))
+    cJSON_ArrayForEach(item, updates) {
+        if (err != ESP_OK || atomic_load(&h->stop)) {
             break;
+        }
         int64_t update;
         if (!id(cJSON_GetObjectItemCaseSensitive(item, "update_id"), &update) || update < 0 || update == TG_SAFE_ID) {
             err = ESP_ERR_INVALID_RESPONSE;
             break;
         }
-        if (update < h->next_update_id)
+        if (update < h->next_update_id) {
             continue;
+        }
         cJSON *message = cJSON_GetObjectItemCaseSensitive(item, "message");
-        if (cJSON_IsObject(message))
+        if (cJSON_IsObject(message)) {
             err = handle_message(h, message);
+        }
         // Invalid/unsupported input is skipped; transient local admission failures retry this update.
         if (err == ESP_ERR_INVALID_RESPONSE || err == ESP_ERR_INVALID_ARG || err == ESP_ERR_INVALID_SIZE) {
             ESP_LOGW(TAG, "Rejected malformed update %" PRId64, update);
             err = ESP_OK;
         }
-        if (err != ESP_OK)
+        if (err != ESP_OK) {
             break;
+        }
         h->next_update_id = update + 1;
     }
     cJSON_Delete(root);
     return err;
 }
+
 static bool remote_path_valid(const char *path)
 {
-    if (!path || !*path || path[0] == '/' || strlen(path) >= TG_REMOTE_PATH_BYTES || strstr(path, ".."))
+    if (!path || !*path || path[0] == '/' || strlen(path) >= TG_REMOTE_PATH_BYTES || strstr(path, "..")) {
         return false;
-    for (const unsigned char *p = (const unsigned char *)path; *p; ++p)
+    }
+    for (const unsigned char *p = (const unsigned char *)path; *p; ++p) {
         if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '/' ||
-              *p == '.' || *p == '_' || *p == '-'))
+                *p == '.' || *p == '_' || *p == '-')) {
             return false;
+        }
+    }
     return true;
 }
+
 static esp_err_t save_attachment(claw_im_tg_handle_t h, attachment_t *job)
 {
     tg_control_t control;
     tg_control_init(&control, h, NULL, TG_REQUEST_MS);
     cJSON *body = cJSON_CreateObject(), *root = NULL;
     esp_err_t err = body && cJSON_AddStringToObject(body, "file_id", job->file_id) ? ESP_OK : ESP_ERR_NO_MEM;
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         err = tg_request(h, "getFile", body, &control.control, &root);
+    }
     cJSON_Delete(body);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         return err;
+    }
     const char *remote = string(cJSON_GetObjectItemCaseSensitive(root, "result"), "file_path");
     if (!remote_path_valid(remote)) {
         cJSON_Delete(root);
@@ -204,14 +237,17 @@ static esp_err_t save_attachment(claw_im_tg_handle_t h, attachment_t *job)
                                                saved->name, sizeof(saved->name), saved->path, sizeof(saved->path));
     saved->url = claw_utils_string_dup_printf(TG_API_BASE "/file/bot%s/%s", h->token, remote);
     cJSON_Delete(root);
-    if (!saved->url)
+    if (!saved->url) {
         err = ESP_ERR_NO_MEM;
+    }
     claw_im_attachment_download_result_t download = {0};
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         err = claw_im_attachment_download(
-            &(claw_im_attachment_download_config_t){
-                .url = saved->url, .path = saved->path, .max_bytes = h->max_file_bytes, .control = &control.control},
-            &download);
+        &(claw_im_attachment_download_config_t) {
+            .url = saved->url, .path = saved->path, .max_bytes = h->max_file_bytes, .control = &control.control
+        },
+        &download);
+    }
     if (err == ESP_OK) {
         const claw_im_attachment_payload_config_t payload = {.platform = "telegram",
                                                              .attachment_kind = job->kind,
@@ -224,7 +260,8 @@ static esp_err_t save_attachment(claw_im_tg_handle_t h, attachment_t *job)
                                                              .source_key = "platform_file_id",
                                                              .source_value = job->file_id,
                                                              .size_bytes = download.size_bytes,
-                                                             .saved_at_ms = claw_utils_time_now_ms()};
+                                                             .saved_at_ms = claw_utils_time_now_ms()
+                                                            };
         err = claw_im_attachment_build_payload_json(&payload, &saved->payload);
     }
     if (err == ESP_OK) {
@@ -237,7 +274,8 @@ static esp_err_t save_attachment(claw_im_tg_handle_t h, attachment_t *job)
                                                        .content_type = job->content_type,
                                                        .text = "",
                                                        .payload_json = saved->payload,
-                                                       .timestamp_ms = claw_utils_time_now_ms()};
+                                                       .timestamp_ms = claw_utils_time_now_ms()
+                                                      };
         err = claw_im_gateway_publish_inbound(h->gateway, &event);
     }
     free(saved->url);
@@ -245,29 +283,35 @@ static esp_err_t save_attachment(claw_im_tg_handle_t h, attachment_t *job)
     free(saved);
     return err;
 }
+
 static bool await_start(claw_im_tg_handle_t h)
 {
-    while (!atomic_load(&h->stop) && !atomic_load(&h->started))
+    while (!atomic_load(&h->stop) && !atomic_load(&h->started)) {
         vTaskDelay(pdMS_TO_TICKS(10));
+    }
     return !atomic_load(&h->stop);
 }
+
 void tg_attachment_task(void *ctx)
 {
     claw_im_tg_handle_t h = ctx;
     if (await_start(h)) {
         while (!atomic_load(&h->stop)) {
             attachment_t *job = NULL;
-            if (xQueueReceive(h->attachments, &job, pdMS_TO_TICKS(100)) != pdTRUE)
+            if (xQueueReceive(h->attachments, &job, pdMS_TO_TICKS(100)) != pdTRUE) {
                 continue;
+            }
             esp_err_t err = atomic_load(&h->stop) ? CLAW_IM_ERR_CANCELLED : save_attachment(h, job);
             free_job(job);
-            if (err != ESP_OK)
+            if (err != ESP_OK) {
                 ESP_LOGW(TAG, "Attachment processing failed: %s", esp_err_to_name(err));
+            }
         }
     }
     atomic_store(&h->attachment_live, false);
     claw_task_delete(NULL);
 }
+
 void tg_poll_task(void *ctx)
 {
     claw_im_tg_handle_t h = ctx;
@@ -276,8 +320,9 @@ void tg_poll_task(void *ctx)
             esp_err_t err = poll_once(h);
             if (err != ESP_OK && !atomic_load(&h->stop)) {
                 ESP_LOGW(TAG, "Polling failed: %s", esp_err_to_name(err));
-                for (unsigned i = 0; i < TG_RETRY_MS / 50 && !atomic_load(&h->stop); ++i)
+                for (unsigned i = 0; i < TG_RETRY_MS / 50 && !atomic_load(&h->stop); ++i) {
                     vTaskDelay(pdMS_TO_TICKS(50));
+                }
             }
         }
     }

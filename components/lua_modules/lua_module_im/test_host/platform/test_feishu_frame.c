@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "feishu_frame.h"
 #include <assert.h>
 #include <stdbool.h>
@@ -12,10 +17,12 @@ void *__wrap_malloc(size_t size)
 {
     return fail_allocation ? NULL : __real_malloc(size);
 }
+
 void *__wrap_calloc(size_t n, size_t size)
 {
     return fail_allocation ? NULL : __real_calloc(n, size);
 }
+
 static const uint8_t required[] = {8, 0, 16, 0, 24, 42, 32, 1};
 static const uint8_t golden[] = {
     8,  0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 1, // uint64 max
@@ -28,16 +35,22 @@ static const uint8_t golden[] = {
 static claw_im_feishu_frame_handle_t decode(const uint8_t *data, size_t length)
 {
     claw_im_feishu_frame_handle_t h = NULL;
-    assert(claw_im_feishu_frame_create(&(claw_im_feishu_frame_config_t){data, length}, &h) == ESP_OK);
+    assert(claw_im_feishu_frame_create(&(claw_im_feishu_frame_config_t) {
+        data, length
+    }, &h) == ESP_OK);
     assert(h);
     return h;
 }
+
 static void invalid(const uint8_t *data, size_t length)
 {
     claw_im_feishu_frame_handle_t h = (void *)1;
-    assert(claw_im_feishu_frame_create(&(claw_im_feishu_frame_config_t){data, length}, &h) != ESP_OK);
+    assert(claw_im_feishu_frame_create(&(claw_im_feishu_frame_config_t) {
+        data, length
+    }, &h) != ESP_OK);
     assert(!h);
 }
+
 static void appended_invalid(const uint8_t *tail, size_t length)
 {
     uint8_t *data = malloc(sizeof(required) + length);
@@ -46,6 +59,7 @@ static void appended_invalid(const uint8_t *tail, size_t length)
     invalid(data, sizeof(required) + length);
     free(data);
 }
+
 static void golden_test(void)
 {
     uint8_t *input = malloc(sizeof(golden));
@@ -83,18 +97,22 @@ static void golden_test(void)
     assert(claw_im_feishu_frame_encode_response(h, ack, sizeof(ack) - 1, &response, &length) == ESP_ERR_NO_MEM);
     assert(!response && !length);
     claw_im_feishu_frame_handle_t absent = (void *)1;
-    assert(claw_im_feishu_frame_create(&(claw_im_feishu_frame_config_t){golden, sizeof(golden)}, &absent) ==
-           ESP_ERR_NO_MEM);
+    assert(claw_im_feishu_frame_create(&(claw_im_feishu_frame_config_t) {
+        golden, sizeof(golden)
+    }, &absent) ==
+    ESP_ERR_NO_MEM);
     assert(!absent);
     fail_allocation = false;
     claw_im_feishu_frame_delete(h);
 }
+
 static void malformed_test(void)
 {
     invalid(NULL, 0);
     invalid(required, CLAW_IM_FEISHU_FRAME_BYTES + 1);
-    for (size_t i = 0; i < sizeof(required); i++)
+    for (size_t i = 0; i < sizeof(required); i++) {
         invalid(required, i);
+    }
     static const uint8_t zero_tag[] = {0};
     static const uint8_t overflow[] = {66, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 2};
     static const uint8_t size32[] = {66, 0x80, 0x80, 0x80, 0x80, 0x10};
@@ -126,8 +144,9 @@ static void malformed_test(void)
         {group, sizeof(group)},
         {too_large_field, sizeof(too_large_field)},
     };
-    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++)
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
         appended_invalid(cases[i].data, cases[i].length);
+    }
     uint8_t signed_overflow[] = {8, 0, 16, 0, 24, 0x80, 0x80, 0x80, 0x80, 8, 32, 1};
     invalid(signed_overflow, sizeof(signed_overflow));
     uint8_t negative[] = {8, 0, 16, 0, 24, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 1, 32, 1};
@@ -158,6 +177,7 @@ static void malformed_test(void)
     too_long[39] = 'v';
     appended_invalid(too_long, sizeof(too_long));
 }
+
 static void ping_and_limit_test(void)
 {
     uint8_t *encoded = NULL;
@@ -186,6 +206,7 @@ static void ping_and_limit_test(void)
     assert(claw_im_feishu_frame_encode_ping(1, &encoded, &length) == ESP_ERR_NO_MEM);
     fail_allocation = false;
 }
+
 static void mutations_test(void)
 {
     // Deterministic malformed-wire corpus: accepted mutations must remain safely re-encodable.
@@ -198,7 +219,9 @@ static void mutations_test(void)
             data[rng % sizeof(data)] ^= (uint8_t)(rng >> 24);
         }
         claw_im_feishu_frame_handle_t h = NULL;
-        esp_err_t err = claw_im_feishu_frame_create(&(claw_im_feishu_frame_config_t){data, sizeof(data)}, &h);
+        esp_err_t err = claw_im_feishu_frame_create(&(claw_im_feishu_frame_config_t) {
+            data, sizeof(data)
+        }, &h);
         if (err == ESP_OK) {
             uint8_t *reply = NULL;
             size_t length = 0;
@@ -207,10 +230,12 @@ static void mutations_test(void)
             claw_im_feishu_frame_delete(decoded);
             free(reply);
             claw_im_feishu_frame_delete(h);
-        } else
+        } else {
             assert(!h);
+        }
     }
 }
+
 int main(void)
 {
     golden_test();

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Owned MCP exchanges bridge the SDK protocol into bounded structured Lua values.
 #include "lua_module_mcp.h"
 #include "mcp_transport.h"
@@ -19,7 +24,12 @@
 #define MCP_DISCOVERY_MAX_TIMEOUT_MS 10000
 #define MCP_TEXT_MAX_BYTES 1024
 
-struct lua_mcp_module_t { SemaphoreHandle_t mutex; http_settings_t policy; atomic_bool busy; mcp_mdns_handle_t discovery; };
+struct lua_mcp_module_t {
+    SemaphoreHandle_t mutex;
+    http_settings_t policy;
+    atomic_bool busy;
+    mcp_mdns_handle_t discovery;
+};
 typedef struct lua_mcp_module_t mcp_module_t;
 typedef struct {
     lua_mcp_transport_config_t transport;
@@ -38,16 +48,34 @@ typedef struct {
 
 static void mcp_request_dispose(mcp_request_t *request)
 {
-    if (request->manager) { esp_mcp_mgr_stop(request->manager); esp_mcp_mgr_deinit(request->manager); request->manager = 0; }
-    if (request->engine) { esp_mcp_destroy(request->engine); request->engine = NULL; }
-    if (request->active) { atomic_store(&request->module->busy, false); request->active = false; }
+    if (request->manager) {
+        esp_mcp_mgr_stop(request->manager);
+        esp_mcp_mgr_deinit(request->manager);
+        request->manager = 0;
+    }
+    if (request->engine) {
+        esp_mcp_destroy(request->engine);
+        request->engine = NULL;
+    }
+    if (request->active) {
+        atomic_store(&request->module->busy, false);
+        request->active = false;
+    }
 }
-static int mcp_request_gc(lua_State *L) { mcp_request_dispose(lua_touserdata(L, 1)); return 0; }
+
+static int mcp_request_gc(lua_State *L)
+{
+    mcp_request_dispose(lua_touserdata(L, 1));
+    return 0;
+}
 
 static const char *mcp_option_text(lua_State *L, const char *name, bool required, size_t limit)
 {
     lua_pushstring(L, name); lua_rawget(L, 1);
-    if (!required && lua_isnil(L, -1)) { lua_pop(L, 1); return NULL; }
+    if (!required && lua_isnil(L, -1)) {
+        lua_pop(L, 1);
+        return NULL;
+    }
     luaL_checktype(L, -1, LUA_TSTRING);
     size_t length;
     const char *text = lua_tolstring(L, -1, &length);
@@ -55,6 +83,7 @@ static const char *mcp_option_text(lua_State *L, const char *name, bool required
     lua_pop(L, 1);
     return text;
 }
+
 static uint32_t mcp_option_integer(lua_State *L, const char *name, uint32_t fallback, uint32_t maximum)
 {
     lua_pushstring(L, name); lua_rawget(L, 1);
@@ -63,17 +92,28 @@ static uint32_t mcp_option_integer(lua_State *L, const char *name, uint32_t fall
     luaL_argcheck(L, value > 0 && (uint64_t)value <= maximum, 1, "MCP numeric option exceeds its limit");
     return (uint32_t)value;
 }
+
 static esp_err_t mcp_response(int code, const char *name, const char *json, void *ctx, uint32_t id)
 {
     (void)name; (void)id;
     mcp_request_t *request = ctx;
     request->seen = true;
     request->rpc_error = code;
-    if (code > 1 || !json) { request->error = code > 1 ? code : ESP_ERR_INVALID_RESPONSE; return request->error; }
+    if (code > 1 || !json) {
+        request->error = code > 1 ? code : ESP_ERR_INVALID_RESPONSE;
+        return request->error;
+    }
     size_t length = strlen(json);
-    if (length > request->transport.max_bytes) { request->error = ESP_ERR_INVALID_SIZE; return request->error; }
-    if (claw_lua_buffer_capacity(request->result) < length + 1) request->error = claw_lua_buffer_resize(request->result, length + 1);
-    if (request->error != ESP_OK) return request->error;
+    if (length > request->transport.max_bytes) {
+        request->error = ESP_ERR_INVALID_SIZE;
+        return request->error;
+    }
+    if (claw_lua_buffer_capacity(request->result) < length + 1) {
+        request->error = claw_lua_buffer_resize(request->result, length + 1);
+    }
+    if (request->error != ESP_OK) {
+        return request->error;
+    }
     memcpy(claw_lua_buffer_data(request->result), json, length + 1);
     request->result_bytes = length;
     return ESP_OK;
@@ -85,7 +125,9 @@ static int mcp_operation(lua_State *L, bool call)
     mcp_module_t *module = claw_lua_module_context(L, "mcp");
     const char *base = mcp_option_text(L, "server_url", true, LUA_MCP_MAX_URL_BYTES);
     const char *endpoint = mcp_option_text(L, "endpoint", false, LUA_MCP_MAX_ENDPOINT_BYTES);
-    if (!endpoint || !endpoint[0]) endpoint = MCP_MDNS_DEFAULT_ENDPOINT;
+    if (!endpoint || !endpoint[0]) {
+        endpoint = MCP_MDNS_DEFAULT_ENDPOINT;
+    }
     luaL_argcheck(L, !strpbrk(base, "?#") && !strpbrk(endpoint, "?#\\") && !strstr(endpoint, "://"), 1, "server_url and endpoint must not contain queries, fragments or nested URL authorities");
     const char *name = call ? mcp_option_text(L, "tool_name", true, MCP_TEXT_MAX_BYTES) : NULL;
     const char *cursor = call ? NULL : mcp_option_text(L, "cursor", false, MCP_TEXT_MAX_BYTES);
@@ -125,28 +167,43 @@ static int mcp_operation(lua_State *L, bool call)
     xSemaphoreTake(module->mutex, portMAX_DELAY);
     request->policy = module->policy;
     xSemaphoreGive(module->mutex);
-    if (!claw_http_url_allowed(request->url, request->policy.search_http_allowlist)) return claw_lua_module_error(L, "host_denied", "MCP URL is outside the configured HTTP host policy");
+    if (!claw_http_url_allowed(request->url, request->policy.search_http_allowlist)) {
+        return claw_lua_module_error(L, "host_denied", "MCP URL is outside the configured HTTP host policy");
+    }
     request->transport.url = request->url;
     request->transport.endpoint = request->endpoint;
     request->transport.body = claw_lua_buffer_new(L);
     request->transport.frame = claw_lua_buffer_new(L);
     request->result = claw_lua_buffer_new(L);
     timeout = claw_lua_runtime_remaining_ms(L, timeout);
-    if (!timeout || claw_lua_runtime_stop_requested(L)) return claw_lua_module_error(L, "cancelled", "MCP request was stopped before dispatch");
+    if (!timeout || claw_lua_runtime_stop_requested(L)) {
+        return claw_lua_module_error(L, "cancelled", "MCP request was stopped before dispatch");
+    }
     request->transport.deadline_us = esp_timer_get_time() + (int64_t)timeout * 1000;
-    if (atomic_exchange(&module->busy, true)) return claw_lua_module_error(L, "busy", "Another MCP operation is in progress");
+    if (atomic_exchange(&module->busy, true)) {
+        return claw_lua_module_error(L, "busy", "Another MCP operation is in progress");
+    }
     request->active = true;
     esp_err_t err = esp_mcp_create(&request->engine);
     if (err == ESP_OK) {
         const esp_mcp_mgr_config_t config = {.transport = lua_mcp_transport, .config = &request->transport, .instance = request->engine};
         err = esp_mcp_mgr_init(config, &request->manager);
     }
-    if (err == ESP_OK) err = esp_mcp_mgr_start(request->manager);
-    if (err == ESP_OK) err = esp_mcp_mgr_register_endpoint(request->manager, request->endpoint, NULL);
+    if (err == ESP_OK) {
+        err = esp_mcp_mgr_start(request->manager);
+    }
+    if (err == ESP_OK) {
+        err = esp_mcp_mgr_register_endpoint(request->manager, request->endpoint, NULL);
+    }
     esp_mcp_mgr_req_t operation = {.ep_name = request->endpoint, .cb = mcp_response, .user_ctx = request,
-        .u.init = {.protocol_version = LUA_MCP_PROTOCOL_VERSION, .name = "esp-claw", .version = "1.0.0", .title = "ESP-Claw"}};
-    if (err == ESP_OK) err = esp_mcp_mgr_post_info_init(request->manager, &operation);
-    if (err == ESP_OK && (!request->seen || request->error || request->rpc_error || request->transport.error_code)) err = ESP_FAIL;
+                                   .u.init = {.protocol_version = LUA_MCP_PROTOCOL_VERSION, .name = "esp-claw", .version = "1.0.0", .title = "ESP-Claw"}
+                                  };
+    if (err == ESP_OK) {
+        err = esp_mcp_mgr_post_info_init(request->manager, &operation);
+    }
+    if (err == ESP_OK && (!request->seen || request->error || request->rpc_error || request->transport.error_code)) {
+        err = ESP_FAIL;
+    }
     if (err == ESP_OK) {
         request->seen = false;
         request->result_bytes = 0;
@@ -159,13 +216,19 @@ static int mcp_operation(lua_State *L, bool call)
         }
     }
     mcp_request_dispose(request);
-    if (request->transport.error_code) return claw_lua_module_error(L, request->transport.error_code, request->transport.error_message);
-    if (request->error) return claw_lua_module_error(L, request->error == ESP_ERR_INVALID_SIZE ? "response_too_large" : "mcp_failed", esp_err_to_name(request->error));
+    if (request->transport.error_code) {
+        return claw_lua_module_error(L, request->transport.error_code, request->transport.error_message);
+    }
+    if (request->error) {
+        return claw_lua_module_error(L, request->error == ESP_ERR_INVALID_SIZE ? "response_too_large" : "mcp_failed", esp_err_to_name(request->error));
+    }
     if (request->rpc_error < 0) {
         int count = claw_lua_module_error(L, "protocol_error", claw_lua_buffer_data(request->result));
         lua_pushinteger(L, request->rpc_error); lua_setfield(L, -2, "rpc_code"); return count;
     }
-    if (err != ESP_OK || !request->seen || !request->result_bytes) return claw_lua_module_error(L, "mcp_failed", "MCP exchange did not produce a complete result");
+    if (err != ESP_OK || !request->seen || !request->result_bytes) {
+        return claw_lua_module_error(L, "mcp_failed", "MCP exchange did not produce a complete result");
+    }
     if (request->rpc_error == 1) {
         int count = claw_lua_module_error(L, "remote_error", "Remote MCP tool returned isError=true");
         claw_lua_json_decode(L, claw_lua_buffer_data(request->result), request->result_bytes);
@@ -175,57 +238,104 @@ static int mcp_operation(lua_State *L, bool call)
     claw_lua_json_decode(L, claw_lua_buffer_data(request->result), request->result_bytes);
     return 1;
 }
-static int mcp_list(lua_State *L) { return mcp_operation(L, false); }
-static int mcp_call(lua_State *L) { return mcp_operation(L, true); }
+
+static int mcp_list(lua_State *L)
+{
+    return mcp_operation(L, false);
+}
+
+static int mcp_call(lua_State *L)
+{
+    return mcp_operation(L, true);
+}
 
 static int mcp_discover(lua_State *L)
 {
-    if (lua_isnoneornil(L, 1)) { lua_settop(L, 1); lua_newtable(L); lua_replace(L, 1); }
+    if (lua_isnoneornil(L, 1)) {
+        lua_settop(L, 1);
+        lua_newtable(L);
+        lua_replace(L, 1);
+    }
     luaL_checktype(L, 1, LUA_TTABLE);
     uint32_t timeout = mcp_option_integer(L, "timeout_ms", MCP_MDNS_DEFAULT_TIMEOUT_MS, MCP_DISCOVERY_MAX_TIMEOUT_MS);
     lua_pushliteral(L, "include_self"); lua_rawget(L, 1);
-    if (!lua_isnil(L, -1)) luaL_checktype(L, -1, LUA_TBOOLEAN);
+    if (!lua_isnil(L, -1)) {
+        luaL_checktype(L, -1, LUA_TBOOLEAN);
+    }
     bool include_self = lua_isnil(L, -1) || lua_toboolean(L, -1); lua_pop(L, 1);
     mcp_module_t *module = claw_lua_module_context(L, "mcp");
     timeout = claw_lua_runtime_remaining_ms(L, timeout);
-    if (!timeout || claw_lua_runtime_stop_requested(L)) return claw_lua_module_error(L, "cancelled", "MCP discovery stopped");
-    if (atomic_exchange(&module->busy, true)) return claw_lua_module_error(L, "busy", "Another MCP operation is in progress");
+    if (!timeout || claw_lua_runtime_stop_requested(L)) {
+        return claw_lua_module_error(L, "cancelled", "MCP discovery stopped");
+    }
+    if (atomic_exchange(&module->busy, true)) {
+        return claw_lua_module_error(L, "busy", "Another MCP operation is in progress");
+    }
     cJSON *result = NULL;
     esp_err_t err = mcp_mdns_query_devices(module->discovery, timeout, include_self, &result);
     char *json = err == ESP_OK ? cJSON_PrintUnformatted(result) : NULL;
     cJSON_Delete(result);
     atomic_store(&module->busy, false);
-    if (claw_lua_runtime_stop_requested(L)) { free(json); return claw_lua_module_error(L, "cancelled", "MCP discovery stopped"); }
-    if (!json) return claw_lua_module_error(L, "discovery_failed", esp_err_to_name(err != ESP_OK ? err : ESP_ERR_NO_MEM));
-    if (strlen(json) > LUA_MCP_MAX_RESPONSE_BYTES) { free(json); return claw_lua_module_error(L, "response_too_large", "MCP discovery output exceeds limit"); }
+    if (claw_lua_runtime_stop_requested(L)) {
+        free(json);
+        return claw_lua_module_error(L, "cancelled", "MCP discovery stopped");
+    }
+    if (!json) {
+        return claw_lua_module_error(L, "discovery_failed", esp_err_to_name(err != ESP_OK ? err : ESP_ERR_NO_MEM));
+    }
+    if (strlen(json) > LUA_MCP_MAX_RESPONSE_BYTES) {
+        free(json);
+        return claw_lua_module_error(L, "response_too_large", "MCP discovery output exceeds limit");
+    }
     claw_lua_json_push_owned(L, json);
     return 1;
 }
+
 static int mcp_open(lua_State *L)
 {
     static const luaL_Reg functions[] = {{"list_tools", mcp_list}, {"call_tool", mcp_call}, {"discover", mcp_discover}, {NULL, NULL}};
     luaL_newlib(L, functions); return 1;
 }
-static void mcp_module_delete(void *ctx) { mcp_module_t *module = ctx; if (module->mutex) vSemaphoreDelete(module->mutex); free(module); }
+
+static void mcp_module_delete(void *ctx)
+{
+    mcp_module_t *module = ctx;
+    if (module->mutex) {
+        vSemaphoreDelete(module->mutex);
+    } free(module);
+}
 
 esp_err_t lua_module_mcp_register(claw_lua_runtime_handle_t runtime, const char *allowlist_csv, mcp_mdns_handle_t discovery, lua_mcp_module_handle_t *out)
 {
-    if (!out || !allowlist_csv || !discovery) return ESP_ERR_INVALID_ARG;
+    if (!out || !allowlist_csv || !discovery) {
+        return ESP_ERR_INVALID_ARG;
+    }
     *out = NULL;
     mcp_module_t *module = calloc(1, sizeof(*module));
-    if (!module) return ESP_ERR_NO_MEM;
+    if (!module) {
+        return ESP_ERR_NO_MEM;
+    }
     module->discovery = discovery;
     module->mutex = xSemaphoreCreateMutex();
-    if (!module->mutex || lua_module_mcp_configure(module, allowlist_csv) != ESP_OK) { mcp_module_delete(module); return ESP_ERR_NO_MEM; }
+    if (!module->mutex || lua_module_mcp_configure(module, allowlist_csv) != ESP_OK) {
+        mcp_module_delete(module);
+        return ESP_ERR_NO_MEM;
+    }
     atomic_init(&module->busy, false);
     esp_err_t err = claw_lua_runtime_register_module(runtime, "mcp", mcp_open, module, mcp_module_delete);
-    if (err != ESP_OK) mcp_module_delete(module); else *out = module;
+    if (err != ESP_OK) {
+        mcp_module_delete(module);
+    } else {
+        *out = module;
+    }
     return err;
 }
 
 esp_err_t lua_module_mcp_configure(lua_mcp_module_handle_t module, const char *allowlist)
 {
-    if (!module || !allowlist || strlen(allowlist) >= sizeof(module->policy.search_http_allowlist)) return ESP_ERR_INVALID_ARG;
+    if (!module || !allowlist || strlen(allowlist) >= sizeof(module->policy.search_http_allowlist)) {
+        return ESP_ERR_INVALID_ARG;
+    }
     xSemaphoreTake(module->mutex, portMAX_DELAY);
     strcpy(module->policy.search_http_allowlist, allowlist);
     xSemaphoreGive(module->mutex);

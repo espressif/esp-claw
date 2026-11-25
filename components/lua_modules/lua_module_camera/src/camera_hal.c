@@ -347,8 +347,7 @@ static esp_err_t camera_find_closest_size_locked(uint32_t pixel_format, uint32_t
                                  &found, &best_score, &best_width, &best_height);
             break;
         case V4L2_FRMSIZE_TYPE_STEPWISE:
-        case V4L2_FRMSIZE_TYPE_CONTINUOUS:
-        {
+        case V4L2_FRMSIZE_TYPE_CONTINUOUS: {
             uint32_t step_width = fsize.type == V4L2_FRMSIZE_TYPE_CONTINUOUS ? 1 : fsize.stepwise.step_width;
             uint32_t step_height = fsize.type == V4L2_FRMSIZE_TYPE_CONTINUOUS ? 1 : fsize.stepwise.step_height;
             uint32_t width = camera_round_to_step(target_width, fsize.stepwise.min_width, fsize.stepwise.max_width, step_width);
@@ -1116,7 +1115,7 @@ esp_err_t camera_enum_frame_size(uint32_t pixel_format, uint32_t index,
          *          or other "device gone" condition).
          * For all of these we fall back to G_FMT instead of failing the script. */
         if (saved_errno == EINVAL || saved_errno == ENOTTY ||
-            saved_errno == ESRCH || saved_errno == ENODEV) {
+                saved_errno == ESRCH || saved_errno == ENODEV) {
             return ESP_ERR_NOT_FOUND;
         }
         ESP_LOGW(TAG, "VIDIOC_ENUM_FRAMESIZES(%u) failed (errno=%d)", (unsigned)index, saved_errno);
@@ -1211,7 +1210,7 @@ esp_err_t camera_enum_frame_interval(uint32_t pixel_format,
         int saved_errno = errno;
         camera_unlock();
         if (saved_errno == EINVAL || saved_errno == ENOTTY ||
-            saved_errno == ESRCH || saved_errno == ENODEV) {
+                saved_errno == ESRCH || saved_errno == ENODEV) {
             return ESP_ERR_NOT_FOUND;
         }
         ESP_LOGW(TAG, "VIDIOC_ENUM_FRAMEINTERVALS(%u) failed (errno=%d)", (unsigned)index, saved_errno);

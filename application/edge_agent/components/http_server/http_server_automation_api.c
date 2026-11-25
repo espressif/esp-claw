@@ -45,7 +45,9 @@ static esp_err_t automation_error(httpd_req_t *req, esp_err_t err, const char *c
     }
     ESP_LOGW(TAG, "%s: %s", req->uri, esp_err_to_name(err));
     cJSON *body = cJSON_CreateObject();
-    if (!body) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    if (!body) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
     cJSON_AddStringToObject(body, "error", code);
     cJSON_AddStringToObject(body, "message", esp_err_to_name(err));
     httpd_resp_set_status(req, status);
@@ -58,9 +60,15 @@ static esp_err_t send_wrapped_json(httpd_req_t *req, const char *prefix, const c
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store, max-age=0");
     esp_err_t err = httpd_resp_send_chunk(req, prefix, HTTPD_RESP_USE_STRLEN);
-    if (err == ESP_OK && json) err = httpd_resp_send_chunk(req, json, HTTPD_RESP_USE_STRLEN);
-    if (err == ESP_OK) err = httpd_resp_send_chunk(req, "}", 1);
-    if (err == ESP_OK) err = httpd_resp_send_chunk(req, NULL, 0);
+    if (err == ESP_OK && json) {
+        err = httpd_resp_send_chunk(req, json, HTTPD_RESP_USE_STRLEN);
+    }
+    if (err == ESP_OK) {
+        err = httpd_resp_send_chunk(req, "}", 1);
+    }
+    if (err == ESP_OK) {
+        err = httpd_resp_send_chunk(req, NULL, 0);
+    }
     return err;
 }
 
@@ -73,12 +81,20 @@ static esp_err_t send_ok(httpd_req_t *req)
 static esp_err_t parse_revision(httpd_req_t *req, uint64_t *out)
 {
     char text[REVISION_TEXT_LEN] = {0};
-    if (http_server_query_get(req, "revision", text, sizeof(text)) != ESP_OK || !text[0]) return ESP_ERR_INVALID_ARG;
-    for (const char *p = text; *p; ++p) if (*p < '0' || *p > '9') return ESP_ERR_INVALID_ARG;
+    if (http_server_query_get(req, "revision", text, sizeof(text)) != ESP_OK || !text[0]) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (const char *p = text; *p; ++p) {
+        if (*p < '0' || *p > '9') {
+            return ESP_ERR_INVALID_ARG;
+        }
+    }
     char *end = NULL;
     errno = 0;
     unsigned long long value = strtoull(text, &end, 10);
-    if (errno || *end || !value) return ESP_ERR_INVALID_ARG;
+    if (errno || *end || !value) {
+        return ESP_ERR_INVALID_ARG;
+    }
     *out = value;
     return ESP_OK;
 }
@@ -88,7 +104,9 @@ static esp_err_t rules_get_handler(httpd_req_t *req)
     char *rules = NULL;
     uint64_t revision = 0;
     esp_err_t err = claw_event_router_read_rules(http_server_runtime()->router, &rules, &revision);
-    if (err != ESP_OK) return automation_error(req, err, "rules_unavailable");
+    if (err != ESP_OK) {
+        return automation_error(req, err, "rules_unavailable");
+    }
     char prefix[RESPONSE_PREFIX_LEN];
     snprintf(prefix, sizeof(prefix), "{\"revision\":\"%" PRIu64 "\",\"rules\":", revision);
     err = send_wrapped_json(req, prefix, rules);
@@ -102,10 +120,16 @@ static esp_err_t rules_put_handler(httpd_req_t *req)
     uint64_t expected = 0, revision = 0;
     char *body = NULL;
     esp_err_t err = parse_revision(req, &expected);
-    if (err == ESP_OK) err = http_server_read_body(req, RULES_BODY_MAX_BYTES, &body);
-    if (err == ESP_OK) err = claw_event_router_replace_rules_json(http_server_runtime()->router, body, expected, &revision);
+    if (err == ESP_OK) {
+        err = http_server_read_body(req, RULES_BODY_MAX_BYTES, &body);
+    }
+    if (err == ESP_OK) {
+        err = claw_event_router_replace_rules_json(http_server_runtime()->router, body, expected, &revision);
+    }
     free(body);
-    if (err != ESP_OK) return automation_error(req, err, "revision_conflict");
+    if (err != ESP_OK) {
+        return automation_error(req, err, "revision_conflict");
+    }
     char response[RESPONSE_PREFIX_LEN];
     snprintf(response, sizeof(response), "{\"revision\":\"%" PRIu64 "\"}", revision);
     httpd_resp_set_type(req, "application/json");
@@ -137,7 +161,9 @@ static esp_err_t schedule_apply(schedule_op_t op, const char *id, const claw_sch
 {
     claw_service_ref_handle_t ref = http_server_runtime()->scheduler;
     claw_scheduler_handle_t scheduler = ref ? claw_service_ref_acquire(ref) : NULL;
-    if (!scheduler) return ESP_ERR_NOT_SUPPORTED;
+    if (!scheduler) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     esp_err_t err;
     switch (op) {
     case SCHEDULE_OP_ADD: err = claw_scheduler_add(scheduler, item); break;
@@ -160,7 +186,9 @@ static esp_err_t read_schedule(httpd_req_t *req, claw_scheduler_item_t **out)
     claw_scheduler_item_t *item = calloc(1, sizeof(*item));
     char *body = NULL;
     esp_err_t err = item ? http_server_read_body(req, SCHEDULE_BODY_MAX_BYTES, &body) : ESP_ERR_NO_MEM;
-    if (err == ESP_OK) err = claw_scheduler_parse_item_json_string(body, item);
+    if (err == ESP_OK) {
+        err = claw_scheduler_parse_item_json_string(body, item);
+    }
     free(body);
     if (err != ESP_OK) {
         free(item);
@@ -177,8 +205,12 @@ static esp_err_t schedules_get_handler(httpd_req_t *req)
     bool enabled = scheduler != NULL;
     char *items = NULL;
     esp_err_t err = enabled ? claw_scheduler_list_json(scheduler, &items) : ESP_OK;
-    if (enabled) claw_service_ref_release(ref);
-    if (err != ESP_OK) return automation_error(req, err, "schedule_conflict");
+    if (enabled) {
+        claw_service_ref_release(ref);
+    }
+    if (err != ESP_OK) {
+        return automation_error(req, err, "schedule_conflict");
+    }
 
     struct timeval now = {0};
     gettimeofday(&now, NULL);
@@ -195,9 +227,13 @@ static esp_err_t schedule_create_handler(httpd_req_t *req)
 {
     claw_scheduler_item_t *item = NULL;
     esp_err_t err = read_schedule(req, &item);
-    if (err == ESP_OK) err = schedule_apply(SCHEDULE_OP_ADD, NULL, item);
+    if (err == ESP_OK) {
+        err = schedule_apply(SCHEDULE_OP_ADD, NULL, item);
+    }
     free(item);
-    if (err != ESP_OK) return automation_error(req, err, "schedule_conflict");
+    if (err != ESP_OK) {
+        return automation_error(req, err, "schedule_conflict");
+    }
     httpd_resp_set_status(req, "201 Created");
     return send_ok(req);
 }
@@ -208,16 +244,22 @@ static esp_err_t schedule_path(httpd_req_t *req, char **out_id, char *action, si
     const char *path = req->uri + strlen(SCHEDULES_URI "/");
     size_t length = strcspn(path, "/?");
     action[0] = '\0';
-    if (!length) return ESP_ERR_INVALID_ARG;
+    if (!length) {
+        return ESP_ERR_INVALID_ARG;
+    }
     if (path[length] == '/') {
         const char *name = path + length + 1;
         size_t name_length = strcspn(name, "?");
-        if (!name_length || name_length >= action_size) return ESP_ERR_NOT_FOUND;
+        if (!name_length || name_length >= action_size) {
+            return ESP_ERR_NOT_FOUND;
+        }
         memcpy(action, name, name_length);
         action[name_length] = '\0';
     }
     char *id = strndup(path, length);
-    if (!id) return ESP_ERR_NO_MEM;
+    if (!id) {
+        return ESP_ERR_NO_MEM;
+    }
     http_server_url_decode_inplace(id);
     if (!id[0] || strlen(id) >= CLAW_SCHEDULER_ID_LEN) {
         free(id);
@@ -248,9 +290,13 @@ static esp_err_t schedule_handler(httpd_req_t *req)
     } else if (err == ESP_OK && req->method == HTTP_PUT) {
         op = SCHEDULE_OP_UPDATE;
         err = read_schedule(req, &item);
-        if (err == ESP_OK && strcmp(item->id, id)) err = ESP_ERR_INVALID_ARG;
+        if (err == ESP_OK && strcmp(item->id, id)) {
+            err = ESP_ERR_INVALID_ARG;
+        }
     }
-    if (err == ESP_OK) err = schedule_apply(op, id, item);
+    if (err == ESP_OK) {
+        err = schedule_apply(op, id, item);
+    }
     free(id);
     free(item);
     return err == ESP_OK ? send_ok(req) : automation_error(req, err, "schedule_conflict");
@@ -272,7 +318,9 @@ esp_err_t http_server_register_automation_routes(httpd_handle_t server)
     };
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
         esp_err_t err = http_server_register_runtime_route(server, &routes[i]);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
     }
     return ESP_OK;
 }

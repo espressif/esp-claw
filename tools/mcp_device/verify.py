@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Exercise uploads, real Lua jobs, references and scope boundaries on a device."""
 from __future__ import annotations
 import argparse
@@ -64,7 +66,7 @@ def verify(url: str, report: Path, rounds: int):
             check(f'async receipt {i}', receipt['status'] == 'accepted')
             job = client.wait(receipt['job_id'])
             check(f'structured result {i}', job['status'] == 'done' and job['value']['answer'] == i + 1)
-        large_source = "return 7\n--" + "文" * 6000 + "\n"
+        large_source = 'return 7\n--' + '文' * 6000 + '\n'
         published = client.upload('chunked.lua', large_source)
         paths.append(published['path'])
         check('script larger than wire request uploaded in chunks', published['next_offset'] == len(large_source.encode()))

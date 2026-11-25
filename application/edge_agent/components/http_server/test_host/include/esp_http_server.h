@@ -1,11 +1,26 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #pragma once
 #include "esp_err.h"
 #include <stddef.h>
 #include <stdint.h>
 typedef void *httpd_handle_t;
 typedef int httpd_err_code_t;
-typedef struct { int content_len; const char *input; size_t cursor; void *user_ctx; } httpd_req_t;
-typedef struct { const char *uri; int method; esp_err_t (*handler)(httpd_req_t *); void *user_ctx; } httpd_uri_t;
+typedef struct {
+    int content_len;
+    const char *input;
+    size_t cursor;
+    void *user_ctx;
+} httpd_req_t;
+typedef struct {
+    const char *uri;
+    int method;
+    esp_err_t (*handler)(httpd_req_t *);
+    void *user_ctx;
+} httpd_uri_t;
 #define HTTPD_SOCK_ERR_TIMEOUT -3
 esp_err_t httpd_resp_set_type(httpd_req_t *, const char *);
 esp_err_t httpd_resp_set_hdr(httpd_req_t *, const char *, const char *);

@@ -112,7 +112,7 @@ static esp_err_t recover_missing_files(const char *src_dir, const char *dst_dir)
         char src_path[256];
         char dst_path[256];
         if (snprintf(src_path, sizeof(src_path), "%s/%s", src_dir, entry->d_name) >= (int)sizeof(src_path) ||
-            snprintf(dst_path, sizeof(dst_path), "%s/%s", dst_dir, entry->d_name) >= (int)sizeof(dst_path)) {
+                snprintf(dst_path, sizeof(dst_path), "%s/%s", dst_dir, entry->d_name) >= (int)sizeof(dst_path)) {
             ESP_LOGW(TAG, "path too long, skipping %s/%s", src_dir, entry->d_name);
             result = ESP_ERR_INVALID_SIZE;
             continue;

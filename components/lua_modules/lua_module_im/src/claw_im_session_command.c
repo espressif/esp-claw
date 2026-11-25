@@ -426,9 +426,10 @@ esp_err_t claw_im_session_command_run(claw_im_session_handle_t session, agent_ho
     }
     output[0] = '\0';
     if (!service || !ctx ||
-        (ctx->source != CLAW_EXECUTION_ROUTER && ctx->source != CLAW_EXECUTION_SERVICE &&
-         ctx->source != CLAW_EXECUTION_CONSOLE))
+            (ctx->source != CLAW_EXECUTION_ROUTER && ctx->source != CLAW_EXECUTION_SERVICE &&
+             ctx->source != CLAW_EXECUTION_CONSOLE)) {
         return ESP_ERR_NOT_ALLOWED;
+    }
     if (!claw_im_session_command_matches(message)) {
         return ESP_ERR_INVALID_ARG;
     }

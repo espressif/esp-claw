@@ -31,7 +31,7 @@ esp_err_t app_bridges_agent_event(const agent_host_event_t *event, void *ctx);
 
 // Router actions and result callback.
 esp_err_t app_bridges_app_command(void *ctx, const claw_execution_context_t *host, const char *rule,
-    const char *app_id, const char *command, const char *payload_json, claw_router_command_id_t reply_id);
+                                  const char *app_id, const char *command, const char *payload_json, claw_router_command_id_t reply_id);
 esp_err_t app_bridges_agent_input(void *ctx, const claw_event_router_input_t *input,
                                   const claw_event_router_action_context_t *action);
 esp_err_t app_bridges_send_message(void *ctx, const claw_event_router_message_t *input,

@@ -178,9 +178,13 @@ static esp_err_t init_lua_runtime(void)
         .system_root = "/system", .data_root = TEST_FATFS_BASE_PATH, .results_dir = TEST_FATFS_BASE_PATH "/lua_results",
     };
     esp_err_t err = claw_lua_runtime_create(&config, &s_runtime);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     err = lua_module_thread_register(s_runtime);
-    if (err == ESP_OK) err = lua_module_delay_register(s_runtime);
+    if (err == ESP_OK) {
+        err = lua_module_delay_register(s_runtime);
+    }
     return err == ESP_OK ? claw_lua_runtime_start(s_runtime) : err;
 }
 

@@ -62,39 +62,39 @@ typedef struct {
 } llm_inspect_http_response_t;
 
 esp_err_t llm_inspect_runtime_create(const llm_inspect_config_t *config,
-                                         llm_inspect_runtime_handle_t *ret_handle,
-                                         char **out_error_message);
+                                     llm_inspect_runtime_handle_t *ret_handle,
+                                     char **out_error_message);
 void llm_inspect_runtime_delete(llm_inspect_runtime_handle_t handle);
 esp_err_t llm_inspect_runtime_infer_image(llm_inspect_runtime_handle_t handle,
-                                              const char *path,
-                                              const char *system_prompt,
-                                              const char *user_prompt,
-                                              char **out_text,
-                                              char **out_error_message);
-
-esp_err_t llm_inspect_media_load(const char *path,
-                                     size_t image_max_bytes,
-                                     llm_inspect_media_t *out_media,
-                                     char **out_error_message);
-void llm_inspect_media_free(llm_inspect_media_t *media);
-
-esp_err_t llm_inspect_http_post_json(const llm_inspect_http_request_t *request,
-                                         llm_inspect_http_response_t *out_response,
-                                         char **out_error_message);
-void llm_inspect_http_response_free(llm_inspect_http_response_t *response);
-
-esp_err_t llm_inspect_openai_infer(const struct llm_inspect_runtime *runtime,
-                                       const llm_inspect_media_t *media,
-                                       const char *system_prompt,
-                                       const char *user_prompt,
-                                       char **out_text,
-                                       char **out_error_message);
-esp_err_t llm_inspect_anthropic_infer(const struct llm_inspect_runtime *runtime,
-                                          const llm_inspect_media_t *media,
+                                          const char *path,
                                           const char *system_prompt,
                                           const char *user_prompt,
                                           char **out_text,
                                           char **out_error_message);
+
+esp_err_t llm_inspect_media_load(const char *path,
+                                 size_t image_max_bytes,
+                                 llm_inspect_media_t *out_media,
+                                 char **out_error_message);
+void llm_inspect_media_free(llm_inspect_media_t *media);
+
+esp_err_t llm_inspect_http_post_json(const llm_inspect_http_request_t *request,
+                                     llm_inspect_http_response_t *out_response,
+                                     char **out_error_message);
+void llm_inspect_http_response_free(llm_inspect_http_response_t *response);
+
+esp_err_t llm_inspect_openai_infer(const struct llm_inspect_runtime *runtime,
+                                   const llm_inspect_media_t *media,
+                                   const char *system_prompt,
+                                   const char *user_prompt,
+                                   char **out_text,
+                                   char **out_error_message);
+esp_err_t llm_inspect_anthropic_infer(const struct llm_inspect_runtime *runtime,
+                                      const llm_inspect_media_t *media,
+                                      const char *system_prompt,
+                                      const char *user_prompt,
+                                      char **out_text,
+                                      char **out_error_message);
 
 char *llm_inspect_format(const char *format, ...);
 char *llm_inspect_join_url(const char *base_url, const char *path);

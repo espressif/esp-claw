@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Test persistent exports and session boundaries through the actual SDK HTTP adapter.
 #include <assert.h>
 #include <stdio.h>
@@ -22,6 +27,7 @@ const char *claw_paths_get(claw_path_root_t root)
 {
     return roots[root];
 }
+
 void host_advance_time(int64_t us);
 void host_server_fail_registration(void);
 void host_server_fail_stop(void);
@@ -34,6 +40,7 @@ static int path_allowed(lua_State *L)
     lua_pushboolean(L, claw_lua_runtime_path_access(L, luaL_checkstring(L, 1), false, false));
     return 1;
 }
+
 static int scope_open(lua_State *L)
 {
     lua_newtable(L);
@@ -41,6 +48,7 @@ static int scope_open(lua_State *L)
     lua_setfield(L, -2, "path_allowed");
     return 1;
 }
+
 static void write_script(const char *name, const char *code)
 {
     char *path;
@@ -51,6 +59,7 @@ static void write_script(const char *name, const char *code)
     assert(!fclose(f));
     free(path);
 }
+
 static void run(claw_lua_runtime_handle_t runtime, const char *code, claw_lua_job_status_t expected)
 {
     claw_lua_request_t request = {.code = code};
@@ -58,21 +67,25 @@ static void run(claw_lua_runtime_handle_t runtime, const char *code, claw_lua_jo
     assert(claw_lua_runtime_submit(runtime, &request, &host, id) == ESP_OK);
     claw_lua_job_snapshot_t result = {0};
     assert(claw_lua_runtime_wait(runtime, id, &host, 5000, &result) == ESP_OK);
-    if (result.status != expected)
+    if (result.status != expected) {
         fprintf(stderr, "Unexpected Lua result: %s\n", result.json);
+    }
     assert(result.status == expected);
     claw_lua_runtime_snapshot_free(&result);
 }
+
 static cJSON *response_json(host_response_t response, int status)
 {
-    if (response.status != status)
+    if (response.status != status) {
         fprintf(stderr, "HTTP status %d: %s\n", response.status, response.body);
+    }
     assert(response.status == status);
     cJSON *result = cJSON_Parse(response.body);
     free(response.body);
     assert(result);
     return result;
 }
+
 static void initialize(char token[33])
 {
     host_response_t response =
@@ -92,11 +105,13 @@ static void initialize(char token[33])
     cJSON_Delete(root);
     response = host_server_request(HTTP_POST, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}", token,
                                    "2025-11-25", NULL);
-    if (response.status != 202)
+    if (response.status != 202) {
         fprintf(stderr, "Initialized error %d: %s\n", response.status, response.body);
+    }
     assert(response.status == 202);
     free(response.body);
 }
+
 static host_response_t call(const char *token, const char *name, const char *args)
 {
     char *body;
@@ -109,6 +124,7 @@ static host_response_t call(const char *token, const char *name, const char *arg
     free(body);
     return response;
 }
+
 static cJSON *snapshot(cJSON *root)
 {
     cJSON *result = cJSON_GetObjectItem(root, "result");
@@ -121,6 +137,7 @@ static cJSON *snapshot(cJSON *root)
     assert(value);
     return value;
 }
+
 static void await_running(claw_lua_runtime_handle_t runtime)
 {
     for (unsigned i = 0; i < 3000; ++i) {
@@ -128,8 +145,9 @@ static void await_running(claw_lua_runtime_handle_t runtime)
         assert(claw_lua_runtime_list(runtime, &host, &json) == ESP_OK);
         bool running = strstr(json, "\"status\":\"running\"") != NULL;
         free(json);
-        if (running)
+        if (running) {
             return;
+        }
         usleep(1000);
     }
     assert(!"job did not start");
@@ -143,6 +161,7 @@ static cJSON *object_call(const char *token, const char *name, cJSON *args)
     free(json); cJSON_Delete(args);
     return root;
 }
+
 static char *upload_script(const char *token, const char *name, const char *source)
 {
     cJSON *args = cJSON_CreateObject();
@@ -156,12 +175,14 @@ static char *upload_script(const char *token, const char *name, const char *sour
     cJSON_Delete(root);
     return path;
 }
+
 static cJSON *id_call(const char *token, const char *tool, const char *id)
 {
     cJSON *args = cJSON_CreateObject();
     cJSON_AddStringToObject(args, "job_id", id);
     return object_call(token, tool, args);
 }
+
 static void development_tests(claw_lua_runtime_handle_t runtime, const char *first, const char *second)
 {
     cJSON *root = response_json(call(first, "device.describe", "{}"), 200);
@@ -222,6 +243,7 @@ static void development_tests(claw_lua_runtime_handle_t runtime, const char *fir
     root = response_json(call(first, "lua.modules", "{\"a\":1,\"a\":2}"), 200);
     assert(cJSON_GetObjectItem(root, "error")); cJSON_Delete(root);
 }
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -248,7 +270,8 @@ int main(int argc, char **argv)
                                                 .task_stack_bytes = 16384,
                                                 .system_root = system,
                                                 .data_root = data,
-                                                .results_dir = results};
+                                                .results_dir = results
+                                               };
     claw_lua_runtime_handle_t runtime;
     assert(claw_lua_runtime_create(&runtime_config, &runtime) == ESP_OK);
     assert(app_registry_init() == ESP_OK);
@@ -258,10 +281,13 @@ int main(int argc, char **argv)
     assert(app_registry_add_directory(apps_root) == ESP_OK);
     assert(app_registry_reload() == ESP_OK);
     claw_app_service_handle_t apps;
-    assert(claw_app_service_create(&(claw_app_service_config_t){.runtime = runtime}, &apps) == ESP_OK);
+    assert(claw_app_service_create(&(claw_app_service_config_t) {
+        .runtime = runtime
+    }, &apps) == ESP_OK);
     mcp_mdns_handle_t discovery = NULL, duplicate = NULL;
     mcp_mdns_config_t identity = {
-        .hostname = "test", .instance_name = "Test", .endpoint = "mcp", .server_port = 18791, .ctrl_port = 18792};
+        .hostname = "test", .instance_name = "Test", .endpoint = "mcp", .server_port = 18791, .ctrl_port = 18792
+    };
     assert(mcp_mdns_create(&identity, &discovery) == ESP_OK);
     assert(mcp_mdns_create(&identity, &duplicate) == ESP_ERR_INVALID_STATE);
     assert(!host_mdns_active());
@@ -443,7 +469,7 @@ int main(int argc, char **argv)
     assert(lua_module_mcp_server_register(runtime, NULL) == ESP_OK);
     assert(claw_lua_runtime_start(runtime) == ESP_OK);
     run(runtime, "local s=require('mcp_server'); for _,f in ipairs({s.start,s.stop,s.register_script}) do "
-                     "local r,e=f({}); assert(r==nil and e.code=='unavailable') end", CLAW_LUA_JOB_DONE);
+        "local r,e=f({}); assert(r==nil and e.code=='unavailable') end", CLAW_LUA_JOB_DONE);
     assert(claw_lua_runtime_stop(runtime, 5000) == ESP_OK);
     assert(claw_lua_runtime_delete(runtime) == ESP_OK);
     free(data);

@@ -1,27 +1,47 @@
-// Trusted host identity propagated across jobs and native module calls.
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
 #pragma once
+
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * @brief Trusted execution origin for jobs and native module calls
+ */
 typedef enum {
-    CLAW_EXECUTION_MODEL,
-    CLAW_EXECUTION_ROUTER,
-    CLAW_EXECUTION_CONSOLE,
-    CLAW_EXECUTION_SERVICE,
-    CLAW_EXECUTION_MCP,
+    CLAW_EXECUTION_MODEL,   /*!< Initiated by an LLM tool call */
+    CLAW_EXECUTION_ROUTER,  /*!< Initiated by an event router action */
+    CLAW_EXECUTION_CONSOLE, /*!< Initiated from the interactive console */
+    CLAW_EXECUTION_SERVICE, /*!< Initiated by a native background service */
+    CLAW_EXECUTION_MCP,     /*!< Initiated by an MCP request */
 } claw_execution_source_t;
 
+/**
+ * @brief Trusted host identity propagated across jobs and native module calls
+ */
 typedef struct {
-    claw_execution_source_t source;
-    uint64_t session_id;
-    uint64_t agent_id;
-    uint64_t turn_id;
-    uint64_t request_id;
-    const char *principal;
-    const char *tool_call_id;
-    const char *channel;
-    const char *chat_id;
-    const char *correlation_id;
-    const char *event_lane; // Optional trusted ordering lane for non-Session triggers.
-    int64_t deadline_us;
-    uint32_t event_hops; // Trusted router causal depth; inherited by Lua jobs.
+    claw_execution_source_t source; /*!< Execution origin */
+    uint64_t session_id;            /*!< Numeric session ID, or 0 if not session-scoped */
+    uint64_t agent_id;              /*!< Numeric agent ID, or 0 if not applicable */
+    uint64_t turn_id;               /*!< Numeric turn ID, or 0 if not applicable */
+    uint64_t request_id;            /*!< Numeric request ID, or 0 if not applicable */
+    const char *principal;          /*!< Borrowed principal identifier, or NULL */
+    const char *tool_call_id;       /*!< Borrowed tool call identifier, or NULL */
+    const char *channel;            /*!< Borrowed IM channel name, or NULL */
+    const char *chat_id;            /*!< Borrowed chat identifier, or NULL */
+    const char *correlation_id;     /*!< Borrowed correlation identifier, or NULL */
+    const char *event_lane;         /*!< Optional trusted ordering lane for non-session triggers, or NULL */
+    int64_t deadline_us;            /*!< Absolute deadline in esp_timer_get_time() microseconds, or 0 if unbounded */
+    uint32_t event_hops;            /*!< Trusted router causal depth, inherited by Lua jobs */
 } claw_execution_context_t;
+
+#ifdef __cplusplus
+}
+#endif

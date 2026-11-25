@@ -268,13 +268,13 @@ static int lua_module_system_ip(lua_State *L)
 
 static int lua_module_system_info(lua_State *L)
 {
-    if (!lua_isnoneornil(L,1)) {
-        luaL_checktype(L,1,LUA_TTABLE);lua_getfield(L,1,"sections");
-        if (!lua_isnil(L,-1)) {
-            luaL_checktype(L,-1,LUA_TTABLE);int sections=lua_gettop(L);
-            lua_createtable(L,0,7);lua_system_add_details(L,-1,sections);return 1;
+    if (!lua_isnoneornil(L, 1)) {
+        luaL_checktype(L, 1, LUA_TTABLE); lua_getfield(L, 1, "sections");
+        if (!lua_isnil(L, -1)) {
+            luaL_checktype(L, -1, LUA_TTABLE); int sections = lua_gettop(L);
+            lua_createtable(L, 0, 7); lua_system_add_details(L, -1, sections); return 1;
         }
-        lua_pop(L,1);
+        lua_pop(L, 1);
     }
     char date_buf[32];
     struct tm local_time;

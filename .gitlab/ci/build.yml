@@ -4,7 +4,7 @@
   stage: build
   tags:
     - build
-  image: espressif/idf:v6.1-beta1
+  image: espressif/idf:v6.1.1
   variables:
     # Enable ccache for all build jobs. See configure_ci_environment.sh for more ccache related settings.
     IDF_CCACHE_ENABLE: "1"
@@ -18,23 +18,8 @@
   artifacts:
     when: always
     paths:
-      - "**/build*/size.json"
-      - "**/build*/build_log.txt"
-      - "**/build*/*.bin"
-      - "**/build*/*.map"
-      - "**/build*/*.elf"
-      - "**/build*/flasher_args.json"
-      - "**/build*/flash_args"
-      - "**/build*/flash_project_args"
-      - "**/build*/config/sdkconfig.json"
-      - "**/build*/bootloader/*.bin"
-      - "**/build*/bootloader/*.elf"
-      - "**/build*/partition_table/*.bin"
-      - "**/build*/mmap_build/**/*.bin"
-      - "**/build*/**/*.bin"
       - "firmware_output/*.tar.gz"
       - "firmware_output/*.json"
-      - size_info.txt
     expire_in: 1 week
   variables:
     IDF_CI_BUILD: "1"

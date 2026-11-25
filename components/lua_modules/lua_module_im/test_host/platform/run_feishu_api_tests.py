@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Real Feishu HTTP protocol/token concurrency/files with byte-stream HTTP and RTOS doubles."""
 from pathlib import Path
 import os

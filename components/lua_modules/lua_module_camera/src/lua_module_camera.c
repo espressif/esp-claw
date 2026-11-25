@@ -34,11 +34,15 @@ typedef struct {
 
 static esp_err_t session_release(camera_session_t *session)
 {
-    if (!session || atomic_fetch_sub(&session->refs, 1) != 1) return ESP_OK;
+    if (!session || atomic_fetch_sub(&session->refs, 1) != 1) {
+        return ESP_OK;
+    }
     esp_err_t err = ESP_OK;
     if (session->lease.id) {
         err = camera_close();
-        if (err == ESP_OK) err = claw_lua_hw_release(&session->lease);
+        if (err == ESP_OK) {
+            err = claw_lua_hw_release(&session->lease);
+        }
     }
     free(session);
     return err;
@@ -49,7 +53,9 @@ static int lua_camera_gc(lua_State *L)
     camera_session_t **slot = lua_touserdata(L, 1);
     esp_err_t err = session_release(*slot);
     *slot = NULL;
-    if (err != ESP_OK) ESP_LOGE("lua_camera", "Cleanup failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGE("lua_camera", "Cleanup failed: %s", esp_err_to_name(err));
+    }
     return 0;
 }
 
@@ -72,7 +78,9 @@ static camera_session_t **camera_session_slot(lua_State *L, bool create)
     lua_pop(L, 1);
     if (create && !*slot) {
         *slot = calloc(1, sizeof(**slot));
-        if (!*slot) luaL_error(L, "cannot allocate camera session");
+        if (!*slot) {
+            luaL_error(L, "cannot allocate camera session");
+        }
         atomic_init(&(*slot)->refs, 1);
     }
     return slot;
@@ -87,7 +95,9 @@ static claw_lua_hw_lease_t *lua_camera_lease(lua_State *L, bool create)
 static void lua_camera_require(lua_State *L)
 {
     claw_lua_hw_lease_t *lease = lua_camera_lease(L, false);
-    if (!lease || !lease->id) luaL_error(L, "camera is not owned by this Lua environment");
+    if (!lease || !lease->id) {
+        luaL_error(L, "camera is not owned by this Lua environment");
+    }
 }
 
 static const char *lua_module_camera_source_name(esp_video_device_source_t source)
@@ -146,7 +156,9 @@ static void lua_module_camera_frame_release_cb(void *ctx, const uint8_t *data)
         }
     }
     esp_err_t err = session_release(ctx);
-    if (err != ESP_OK) ESP_LOGE(TAG, "failed to close camera session: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "failed to close camera session: %s", esp_err_to_name(err));
+    }
 }
 
 /* Pack a 4-char FOURCC string into the V4L2 uint32 code. Rejects anything that
@@ -158,9 +170,9 @@ static int lua_module_camera_parse_fourcc(lua_State *L, const char *fourcc, uint
         return luaL_error(L, "pixel format must be a 4-char FOURCC string (got %d chars)", (int)len);
     }
     *out = ((uint32_t)(uint8_t)fourcc[0])
-         | ((uint32_t)(uint8_t)fourcc[1] << 8)
-         | ((uint32_t)(uint8_t)fourcc[2] << 16)
-         | ((uint32_t)(uint8_t)fourcc[3] << 24);
+           | ((uint32_t)(uint8_t)fourcc[1] << 8)
+           | ((uint32_t)(uint8_t)fourcc[2] << 16)
+           | ((uint32_t)(uint8_t)fourcc[3] << 24);
     return 0;
 }
 
@@ -292,7 +304,7 @@ static int lua_module_camera_open(lua_State *L)
             if (!lua_istable(L, -1)) {
                 lua_pop(L, 1);
                 return luaL_error(L,
-                    "camera.open opts.format must be an array of FOURCC strings, e.g. { \"RGBP\" }");
+                                  "camera.open opts.format must be an array of FOURCC strings, e.g. { \"RGBP\" }");
             }
             lua_Integer raw_count = luaL_len(L, -1);
             if (raw_count <= 0) {
@@ -328,7 +340,9 @@ static int lua_module_camera_open(lua_State *L)
         char key[CLAW_HW_KEY_SIZE];
         const char *keys[] = { claw_hw_key_device(key, sizeof(key), "camera") };
         err = claw_lua_hw_claim(L, lease, "lua/camera", keys, 1);
-        if (err != ESP_OK) return luaL_error(L, "camera claim failed: %s", esp_err_to_name(err));
+        if (err != ESP_OK) {
+            return luaL_error(L, "camera claim failed: %s", esp_err_to_name(err));
+        }
     }
 
     /* Fast path: nothing to enumerate. Pass through to the HAL — either no
@@ -680,13 +694,19 @@ static int camera_benchmark_capture(lua_State *L)
     int64_t start = esp_timer_get_time(), end = start + (int64_t)seconds * 1000000;
     unsigned frames = 0;
     while (esp_timer_get_time() < end) {
-        if (claw_lua_runtime_stop_requested(L)) return luaL_error(L, "benchmark stopped");
+        if (claw_lua_runtime_stop_requested(L)) {
+            return luaL_error(L, "benchmark stopped");
+        }
         uint8_t *data;
         size_t bytes;
         camera_frame_info_t info;
         esp_err_t err = camera_capture_frame(1000, &data, &bytes, &info);
-        if (err == ESP_OK) err = camera_release_frame(data);
-        if (err != ESP_OK) return luaL_error(L, "capture/return failed: %s", esp_err_to_name(err));
+        if (err == ESP_OK) {
+            err = camera_release_frame(data);
+        }
+        if (err != ESP_OK) {
+            return luaL_error(L, "capture/return failed: %s", esp_err_to_name(err));
+        }
         frames++;
     }
     lua_pushnumber(L, (lua_Number)frames * 1000000 / (esp_timer_get_time() - start));
@@ -698,7 +718,9 @@ static int lua_module_camera_close(lua_State *L)
 {
     camera_session_t **slot = camera_session_slot(L, false);
     esp_err_t err = slot ? session_release(*slot) : ESP_OK;
-    if (slot) *slot = NULL;
+    if (slot) {
+        *slot = NULL;
+    }
 
     if (err != ESP_OK) {
         return luaL_error(L, "camera close failed: %s", esp_err_to_name(err));

@@ -228,7 +228,7 @@ static esp_err_t lua_image_decode_jpeg_to_rgb565le(const lua_image_source_t *src
     }
 
     out_len = (int)header.width * (int)header.height * 2;
-    pixels = (uint8_t *)heap_caps_aligned_calloc(16, 1, (size_t)out_len, MALLOC_CAP_8BIT|MALLOC_CAP_SPIRAM);
+    pixels = (uint8_t *)heap_caps_aligned_calloc(16, 1, (size_t)out_len, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
     if (!pixels) {
         ESP_LOGE(TAG, "JPEG decode RGB565 buffer alloc failed: %u bytes", (unsigned)out_len);
         jpeg_dec_close(decoder);
@@ -308,8 +308,8 @@ static esp_err_t lua_image_require_rgb565le(const lua_image_source_t *src, lua_i
         for (size_t i = 0; i < pixel_count; i++) {
             const uint8_t *p = src->data + i * 3;
             pixels[i] = src->format == LUA_IMAGE_FORMAT_RGB888 ?
-                lua_image_rgb888_to_rgb565(p[0], p[1], p[2]) :
-                lua_image_rgb888_to_rgb565(p[2], p[1], p[0]);
+                        lua_image_rgb888_to_rgb565(p[0], p[1], p[2]) :
+                        lua_image_rgb888_to_rgb565(p[2], p[1], p[0]);
         }
         break;
     case LUA_IMAGE_FORMAT_GRAY8:
@@ -430,8 +430,8 @@ static esp_err_t lua_image_require_bgr888(const lua_image_source_t *src, lua_ima
         }
         for (size_t i = 0; i < pixel_count; i++) {
             uint16_t pixel = src->format == LUA_IMAGE_FORMAT_RGB565LE ?
-                ((uint16_t)src->data[i * 2] | ((uint16_t)src->data[i * 2 + 1] << 8)) :
-                (((uint16_t)src->data[i * 2] << 8) | src->data[i * 2 + 1]);
+                             ((uint16_t)src->data[i * 2] | ((uint16_t)src->data[i * 2 + 1] << 8)) :
+                             (((uint16_t)src->data[i * 2] << 8) | src->data[i * 2 + 1]);
             uint8_t r = 0;
             uint8_t g = 0;
             uint8_t b = 0;
@@ -539,7 +539,7 @@ static esp_err_t lua_image_require_gray8(const lua_image_source_t *src, lua_imag
         return err;
     }
 
-    gray = (uint8_t *)heap_caps_malloc(pixel_count, MALLOC_CAP_8BIT|MALLOC_CAP_SPIRAM);
+    gray = (uint8_t *)heap_caps_malloc(pixel_count, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
     if (!gray) {
         ESP_LOGE(TAG, "motion gray buffer alloc failed: %u bytes", (unsigned)pixel_count);
         return ESP_ERR_NO_MEM;
@@ -559,8 +559,8 @@ static esp_err_t lua_image_require_gray8(const lua_image_source_t *src, lua_imag
         }
         for (size_t i = 0; i < pixel_count; i++) {
             uint16_t pixel = src->format == LUA_IMAGE_FORMAT_RGB565LE ?
-                ((uint16_t)src->data[i * 2] | ((uint16_t)src->data[i * 2 + 1] << 8)) :
-                (((uint16_t)src->data[i * 2] << 8) | src->data[i * 2 + 1]);
+                             ((uint16_t)src->data[i * 2] | ((uint16_t)src->data[i * 2 + 1] << 8)) :
+                             (((uint16_t)src->data[i * 2] << 8) | src->data[i * 2 + 1]);
             gray[i] = lua_image_rgb565_to_gray(pixel);
         }
         break;
@@ -578,8 +578,8 @@ static esp_err_t lua_image_require_gray8(const lua_image_source_t *src, lua_imag
         for (size_t i = 0; i < pixel_count; i++) {
             const uint8_t *p = src->data + i * 3;
             gray[i] = src->format == LUA_IMAGE_FORMAT_RGB888 ?
-                lua_image_rgb888_to_gray(p[0], p[1], p[2]) :
-                lua_image_rgb888_to_gray(p[2], p[1], p[0]);
+                      lua_image_rgb888_to_gray(p[0], p[1], p[2]) :
+                      lua_image_rgb888_to_gray(p[2], p[1], p[0]);
         }
         break;
     case LUA_IMAGE_FORMAT_YUYV:
@@ -660,7 +660,7 @@ static esp_err_t lua_image_encode_to_jpeg(const lua_image_view_t *source, jpeg_p
     }
 
     if (((uintptr_t)source->data & 0x0fU) != 0) {
-        aligned_input = (uint8_t *)heap_caps_aligned_alloc(16, input_size, MALLOC_CAP_8BIT|MALLOC_CAP_SPIRAM);
+        aligned_input = (uint8_t *)heap_caps_aligned_alloc(16, input_size, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
         if (!aligned_input) {
             ESP_LOGE(TAG, "JPEG encode aligned input alloc failed: %u bytes", (unsigned)input_size);
             return ESP_ERR_NO_MEM;
@@ -669,7 +669,7 @@ static esp_err_t lua_image_encode_to_jpeg(const lua_image_view_t *source, jpeg_p
         input = aligned_input;
     }
 
-    jpeg = (uint8_t *)heap_caps_malloc(out_capacity, MALLOC_CAP_8BIT|MALLOC_CAP_SPIRAM);
+    jpeg = (uint8_t *)heap_caps_malloc(out_capacity, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
     if (!jpeg) {
         ESP_LOGE(TAG, "JPEG output alloc failed: need=%u free=%u largest=%u", (unsigned)out_capacity,
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),

@@ -46,6 +46,12 @@ Before editing docs, search both code and docs to find the current source of tru
 - Do not create a new standalone docs page for most `lua_module_*` or `lua_driver_*` additions unless the user explicitly asks for one.
 - Keep the built-in module lists complete and synchronized with the codebase.
 
+## C API Reference
+
+- `reference-api/` pages are generated from public header Doxygen comments by `pnpm run generate-api-reference`; they are gitignored and must not be edited by hand.
+- Coverage is the `INPUT` list in `docs/doxygen/Doxyfile`; keep `.patterns-docs_api` in `.gitlab/ci/rules.yml` and the docs preview rule in `.gitlab/ci/deploy.yml` in sync when adding directories.
+- Fix API wording in the header comments (see [c.md](coding_styles/c.md)). CI runs the generator with `--fail-on-warning`, so Doxygen warnings fail the doc build.
+
 ## Multilingual Alignment Rules
 
 - Every doc change in one language must be mirrored in the other supported languages.

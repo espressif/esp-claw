@@ -165,22 +165,34 @@ static bool bounded_string(const cJSON *value, size_t maximum)
 
 static bool command_permissions_valid(const cJSON *commands)
 {
-    if (!commands) return true;
-    if (!cJSON_IsObject(commands)) return false;
+    if (!commands) {
+        return true;
+    }
+    if (!cJSON_IsObject(commands)) {
+        return false;
+    }
     const cJSON *command, *field, *item;
     cJSON_ArrayForEach(command, commands) {
         if (!app_registry_id_is_valid(command->string) || !cJSON_IsObject(command) ||
-            cJSON_GetObjectItemCaseSensitive(commands, command->string) != command) return false;
+                cJSON_GetObjectItemCaseSensitive(commands, command->string) != command) {
+            return false;
+        }
         cJSON_ArrayForEach(field, command) {
             bool apps = !strcmp(field->string, "apps");
             if ((!apps && strcmp(field->string, "rules")) || !cJSON_IsArray(field) ||
-                cJSON_GetObjectItemCaseSensitive(command, field->string) != field) return false;
+                    cJSON_GetObjectItemCaseSensitive(command, field->string) != field) {
+                return false;
+            }
             cJSON_ArrayForEach(item, field) {
                 if (apps) {
-                    if (!cJSON_IsString(item) || !app_registry_id_is_valid(item->valuestring)) return false;
+                    if (!cJSON_IsString(item) || !app_registry_id_is_valid(item->valuestring)) {
+                        return false;
+                    }
                 } else if (!cJSON_IsObject(item) || cJSON_GetArraySize(item) != 2 ||
-                        !bounded_string(cJSON_GetObjectItemCaseSensitive(item, "id"), 63) ||
-                        !bounded_string(cJSON_GetObjectItemCaseSensitive(item, "principal"), 127)) return false;
+                           !bounded_string(cJSON_GetObjectItemCaseSensitive(item, "id"), 63) ||
+                           !bounded_string(cJSON_GetObjectItemCaseSensitive(item, "principal"), 127)) {
+                    return false;
+                }
             }
         }
     }
@@ -213,7 +225,9 @@ static void free_entries(app_registry_owned_entry_t *entries, size_t count)
 static void validation_issue(app_registry_validation_issue_t *issue, const char *field,
                              const char *path, const char *message)
 {
-    if (!issue) return;
+    if (!issue) {
+        return;
+    }
     issue->field = field;
     issue->message = message;
     issue->path = path ? strdup(path) : NULL;
@@ -254,12 +268,13 @@ static esp_err_t parse_manifest(const char *app_id, const char *app_dir, app_reg
     }
     const cJSON *member;
     cJSON_ArrayForEach(member, root) {
-        for (const cJSON *previous = root->child; previous != member; previous = previous->next)
+        for (const cJSON *previous = root->child; previous != member; previous = previous->next) {
             if (!strcmp(previous->string, member->string)) {
                 validation_issue(issue, NULL, APP_REGISTRY_MANIFEST_NAME, "Remove duplicate top-level JSON fields");
                 err = ESP_ERR_INVALID_ARG;
                 goto cleanup;
             }
+        }
     }
 
     cJSON *schema = cJSON_GetObjectItemCaseSensitive(root, "schema_version");
@@ -293,7 +308,7 @@ static esp_err_t parse_manifest(const char *app_id, const char *app_dir, app_reg
     } else if (visible && !cJSON_IsBool(visible)) {
         bad = "visible"; hint = "Use true or false";
     } else if (mode && (!cJSON_IsString(mode) ||
-               (strcmp(mode->valuestring, "foreground") && strcmp(mode->valuestring, "background")))) {
+                        (strcmp(mode->valuestring, "foreground") && strcmp(mode->valuestring, "background")))) {
         bad = "run_mode"; hint = "Choose foreground or background";
     } else if (!command_permissions_valid(commands)) {
         bad = "commands"; hint = "Declare command names with apps or native principal/rule allowlists";
@@ -316,15 +331,20 @@ static esp_err_t parse_manifest(const char *app_id, const char *app_dir, app_reg
     out->visible = visible ? cJSON_IsTrue(visible) : true;
     out->manage_mode = manage_mode;
     if (!out->app_id || !out->app_dir || !out->display_name || !out->entry || !out->args_json ||
-        (commands && commands->child && !out->commands_json) || (has_icon && !out->icon)) {
+            (commands && commands->child && !out->commands_json) || (has_icon && !out->icon)) {
         err = ESP_ERR_NO_MEM;
         goto cleanup;
     }
     if (complete) {
-        if (strlen(out->entry) >= APP_REGISTRY_EXEC_PATH_BYTES) bad = "entry";
-        else if (out->icon && strlen(out->icon) >= APP_REGISTRY_EXEC_PATH_BYTES) bad = "icon";
-        else if (out->visible && strlen(out->display_name) >= APP_REGISTRY_LAUNCHER_TITLE_BYTES) bad = "display_name";
-        else if (out->visible && strlen(out->args_json) >= APP_REGISTRY_LAUNCHER_ARGS_BYTES) bad = "args";
+        if (strlen(out->entry) >= APP_REGISTRY_EXEC_PATH_BYTES) {
+            bad = "entry";
+        } else if (out->icon && strlen(out->icon) >= APP_REGISTRY_EXEC_PATH_BYTES) {
+            bad = "icon";
+        } else if (out->visible && strlen(out->display_name) >= APP_REGISTRY_LAUNCHER_TITLE_BYTES) {
+            bad = "display_name";
+        } else if (out->visible && strlen(out->args_json) >= APP_REGISTRY_LAUNCHER_ARGS_BYTES) {
+            bad = "args";
+        }
         if (bad) {
             validation_issue(issue, bad, APP_REGISTRY_MANIFEST_NAME, "Field exceeds the Launcher byte limit; see app.reference(spec)");
             err = ESP_ERR_INVALID_SIZE;
@@ -529,13 +549,16 @@ static esp_err_t remove_directory_recursive(const char *path)
 
 void app_registry_deinit(void)
 {
-    for (size_t i = 0; i < s_registry.entry_count; ++i)
+    for (size_t i = 0; i < s_registry.entry_count; ++i) {
         free_entry(&s_registry.entries[i]);
+    }
     free(s_registry.entries);
-    for (size_t i = 0; i < s_registry.root_count; ++i)
+    for (size_t i = 0; i < s_registry.root_count; ++i) {
         free(s_registry.roots[i]);
-    if (s_registry.lock)
+    }
+    if (s_registry.lock) {
         vSemaphoreDelete(s_registry.lock);
+    }
     memset(&s_registry, 0, sizeof(s_registry));
 }
 
@@ -629,7 +652,9 @@ esp_err_t app_registry_register_changed_cb(app_registry_changed_cb_t callback, v
         xSemaphoreGive(s_registry.lock);
         return ESP_ERR_NO_MEM;
     }
-    s_registry.listeners[free_index] = (app_registry_listener_t) {.callback = callback, .user_ctx = user_ctx};
+    s_registry.listeners[free_index] = (app_registry_listener_t) {
+        .callback = callback, .user_ctx = user_ctx
+    };
     xSemaphoreGive(s_registry.lock);
     return ESP_OK;
 }
@@ -749,10 +774,18 @@ esp_err_t app_registry_validate(const char *app_id, const char *directory)
 
 esp_err_t app_registry_validate_details(const char *app_id, const char *directory, app_registry_validation_issue_t *issue)
 {
-    if (issue) *issue = (app_registry_validation_issue_t){0};
-    if (!app_registry_id_is_valid(app_id) || !directory) return ESP_ERR_INVALID_ARG;
+    if (issue) {
+        *issue = (app_registry_validation_issue_t) {
+            0
+        };
+    }
+    if (!app_registry_id_is_valid(app_id) || !directory) {
+        return ESP_ERR_INVALID_ARG;
+    }
     app_package_handle_t package = NULL;
-    esp_err_t err = app_package_create(&(app_package_config_t){.directory = directory}, &package);
+    esp_err_t err = app_package_create(&(app_package_config_t) {
+        .directory = directory
+    }, &package);
     app_registry_owned_entry_t entry = {0};
     if (err != ESP_OK) {
         validation_issue(issue, "files", NULL,
@@ -768,8 +801,12 @@ esp_err_t app_registry_validate_details(const char *app_id, const char *director
         size_t prefix = strlen(directory) + 1;
         for (size_t i = 0; i < app_package_file_count(package); ++i) {
             const char *relative = app_package_file(package, i);
-            if (!strcmp(entry.entry + prefix, relative)) entry_found = true;
-            if (entry.icon && !strcmp(entry.icon + prefix, relative)) icon_found = true;
+            if (!strcmp(entry.entry + prefix, relative)) {
+                entry_found = true;
+            }
+            if (entry.icon && !strcmp(entry.icon + prefix, relative)) {
+                icon_found = true;
+            }
         }
         if (!entry_found || !icon_found) {
             validation_issue(issue, !entry_found ? "entry" : "icon", (!entry_found ? entry.entry : entry.icon) + prefix,
@@ -781,82 +818,154 @@ esp_err_t app_registry_validate_details(const char *app_id, const char *director
     app_package_delete(package);
     return err;
 }
+
 static esp_err_t directory_revision(const char *directory, char out[APP_PACKAGE_REVISION_SIZE])
 {
     app_package_handle_t package = NULL;
-    esp_err_t err = app_package_create(&(app_package_config_t){.directory = directory}, &package);
-    if (err == ESP_OK) err = app_package_revision(package, out);
+    esp_err_t err = app_package_create(&(app_package_config_t) {
+        .directory = directory
+    }, &package);
+    if (err == ESP_OK) {
+        err = app_package_revision(package, out);
+    }
     app_package_delete(package);
     return err;
 }
+
 esp_err_t app_registry_revision(const char *app_id, char out[APP_PACKAGE_REVISION_SIZE])
 {
-    if (!app_registry_id_is_valid(app_id) || !out) return ESP_ERR_INVALID_ARG;
-    if (!s_registry.initialized) return ESP_ERR_INVALID_STATE;
-    if (xSemaphoreTake(s_registry.lock, pdMS_TO_TICKS(APP_REGISTRY_LOCK_TIMEOUT_MS)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    if (!app_registry_id_is_valid(app_id) || !out) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!s_registry.initialized) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (xSemaphoreTake(s_registry.lock, pdMS_TO_TICKS(APP_REGISTRY_LOCK_TIMEOUT_MS)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
     esp_err_t err = ESP_ERR_NOT_FOUND;
-    for (size_t i = 0; i < s_registry.entry_count; ++i)
-        if (!strcmp(s_registry.entries[i].app_id, app_id)) { err = directory_revision(s_registry.entries[i].app_dir, out); break; }
+    for (size_t i = 0; i < s_registry.entry_count; ++i) {
+        if (!strcmp(s_registry.entries[i].app_id, app_id)) {
+            err = directory_revision(s_registry.entries[i].app_dir, out);
+            break;
+        }
+    }
     xSemaphoreGive(s_registry.lock);
     return err;
 }
+
 static bool directory_id_alias(const char *root, const char *id)
 {
     DIR *dir = opendir(root);
-    if (!dir) return false;
+    if (!dir) {
+        return false;
+    }
     struct dirent *item;
     bool alias = false;
-    while ((item = readdir(dir)))
-        if (!strcasecmp(item->d_name, id) && strcmp(item->d_name, id)) { alias = true; break; }
+    while ((item = readdir(dir))) {
+        if (!strcasecmp(item->d_name, id) && strcmp(item->d_name, id)) {
+            alias = true;
+            break;
+        }
+    }
     closedir(dir);
     return alias;
 }
+
 esp_err_t app_registry_install(const app_registry_install_config_t *config, app_registry_install_result_t *out)
 {
-    if (!config || !out || !config->source_directory || !app_registry_id_is_valid(config->app_id)) return ESP_ERR_INVALID_ARG;
+    if (!config || !out || !config->source_directory || !app_registry_id_is_valid(config->app_id)) {
+        return ESP_ERR_INVALID_ARG;
+    }
     memset(out, 0, sizeof(*out));
     esp_err_t err = app_registry_validate(config->app_id, config->source_directory);
-    if (err != ESP_OK) return err;
-    if (!s_registry.initialized) return ESP_ERR_INVALID_STATE;
-    if (xSemaphoreTake(s_registry.lock, pdMS_TO_TICKS(APP_REGISTRY_LOCK_TIMEOUT_MS)) != pdTRUE) return ESP_ERR_TIMEOUT;
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (!s_registry.initialized) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (xSemaphoreTake(s_registry.lock, pdMS_TO_TICKS(APP_REGISTRY_LOCK_TIMEOUT_MS)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
     char *target = NULL, *backup = NULL;
     bool had_target = false, moved_old = false, moved_new = false;
     struct stat st;
-    if (!s_registry.root_count) { err = ESP_ERR_INVALID_STATE; goto done; }
-    if (directory_id_alias(s_registry.roots[0], config->app_id)) { err = ESP_ERR_INVALID_ARG; goto done; }
+    if (!s_registry.root_count) {
+        err = ESP_ERR_INVALID_STATE;
+        goto done;
+    }
+    if (directory_id_alias(s_registry.roots[0], config->app_id)) {
+        err = ESP_ERR_INVALID_ARG;
+        goto done;
+    }
     target = path_join_dup(s_registry.roots[0], config->app_id);
-    if (!target || asprintf(&backup, "%s/.%s.previous", s_registry.roots[0], config->app_id) < 0) { err = ESP_ERR_NO_MEM; goto done; }
+    if (!target || asprintf(&backup, "%s/.%s.previous", s_registry.roots[0], config->app_id) < 0) {
+        err = ESP_ERR_NO_MEM;
+        goto done;
+    }
     if (!strcmp(target, config->source_directory) || !strncmp(config->source_directory, target, strlen(target))) {
         err = ESP_ERR_INVALID_ARG; goto done;
     }
-    if (!stat(backup, &st)) { err = ESP_ERR_INVALID_STATE; goto done; }
+    if (!stat(backup, &st)) {
+        err = ESP_ERR_INVALID_STATE;
+        goto done;
+    }
     had_target = !stat(target, &st);
     char revision[APP_PACKAGE_REVISION_SIZE];
-    if (had_target != (config->expected_revision != NULL)) { err = ESP_ERR_INVALID_STATE; goto done; }
+    if (had_target != (config->expected_revision != NULL)) {
+        err = ESP_ERR_INVALID_STATE;
+        goto done;
+    }
     if (had_target) {
         err = directory_revision(target, revision);
-        if (err == ESP_OK && strcmp(revision, config->expected_revision)) err = ESP_ERR_INVALID_STATE;
-        if (err != ESP_OK) goto done;
+        if (err == ESP_OK && strcmp(revision, config->expected_revision)) {
+            err = ESP_ERR_INVALID_STATE;
+        }
+        if (err != ESP_OK) {
+            goto done;
+        }
     }
     err = directory_revision(config->source_directory, out->revision);
-    if (err != ESP_OK) goto done;
-    if (mkdir(s_registry.roots[0], 0775) && errno != EEXIST) { err = ESP_FAIL; goto done; }
+    if (err != ESP_OK) {
+        goto done;
+    }
+    if (mkdir(s_registry.roots[0], 0775) && errno != EEXIST) {
+        err = ESP_FAIL;
+        goto done;
+    }
     if (had_target) {
-        if (rename(target, backup)) { err = ESP_FAIL; goto done; }
+        if (rename(target, backup)) {
+            err = ESP_FAIL;
+            goto done;
+        }
         moved_old = true;
     }
-    if (rename(config->source_directory, target)) { err = ESP_FAIL; goto rollback; }
+    if (rename(config->source_directory, target)) {
+        err = ESP_FAIL;
+        goto rollback;
+    }
     moved_new = true;
     err = reload_registry_locked();
-    if (err != ESP_OK) goto rollback;
-    if (moved_old) out->cleanup_pending = remove_directory_recursive(backup) != ESP_OK;
+    if (err != ESP_OK) {
+        goto rollback;
+    }
+    if (moved_old) {
+        out->cleanup_pending = remove_directory_recursive(backup) != ESP_OK;
+    }
     goto done;
 rollback:
-    if (moved_new && rename(target, config->source_directory)) err = ESP_ERR_INVALID_STATE;
-    if (moved_old && rename(backup, target)) err = ESP_ERR_INVALID_STATE;
+    if (moved_new && rename(target, config->source_directory)) {
+        err = ESP_ERR_INVALID_STATE;
+    }
+    if (moved_old && rename(backup, target)) {
+        err = ESP_ERR_INVALID_STATE;
+    }
 done:
     free(target); free(backup);
     xSemaphoreGive(s_registry.lock);
-    if (err == ESP_OK) notify_registry_changed();
+    if (err == ESP_OK) {
+        notify_registry_changed();
+    }
     return err;
 }

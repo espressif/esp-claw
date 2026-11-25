@@ -27,48 +27,59 @@ void *__real_calloc(size_t n, size_t s);
 void *__real_realloc(void *p, size_t n);
 static bool allocation(size_t n)
 {
-    if (measure && n > largest)
+    if (measure && n > largest) {
         largest = n;
-    if (allocation_budget < 0)
+    }
+    if (allocation_budget < 0) {
         return true;
-    if (allocation_budget--)
+    }
+    if (allocation_budget--) {
         return true;
+    }
     allocation_failed = true;
     return false;
 }
+
 void *__wrap_malloc(size_t n)
 {
     return allocation(n) ? __real_malloc(n) : NULL;
 }
+
 void *__wrap_calloc(size_t n, size_t s)
 {
     return allocation(n * s) ? __real_calloc(n, s) : NULL;
 }
+
 void *__wrap_realloc(void *p, size_t n)
 {
     return allocation(n) ? __real_realloc(p, n) : NULL;
 }
+
 static const char *data_root;
 const char *claw_paths_get(claw_path_root_t root)
 {
     return root == CLAW_PATH_DATA ? data_root : NULL;
 }
+
 const char *esp_err_to_name(esp_err_t err)
 {
     (void)err;
     return "host-error";
 }
+
 int64_t esp_timer_get_time(void)
 {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
 }
+
 uint32_t esp_random(void)
 {
     static atomic_uint n = 1;
     return atomic_fetch_add(&n, 1);
 }
+
 static pthread_t workers[128];
 static unsigned worker_count;
 static atomic_int create_count, fail_create;
@@ -83,31 +94,39 @@ static void *worker(void *arg)
     w.fn(w.arg);
     return NULL;
 }
+
 BaseType_t claw_task_create(const claw_task_config_t *config, TaskFunction_t fn, void *arg, TaskHandle_t *out)
 {
     assert(!out && config->stack_size >= 6144);
-    if (atomic_fetch_add(&create_count, 1) + 1 == atomic_load(&fail_create))
+    if (atomic_fetch_add(&create_count, 1) + 1 == atomic_load(&fail_create)) {
         return 0;
+    }
     worker_t *w = malloc(sizeof(*w));
     assert(w);
-    *w = (worker_t){fn, arg};
+    *w = (worker_t) {
+        fn, arg
+    };
     assert(worker_count < 128 && !pthread_create(&workers[worker_count++], NULL, worker, w));
     return pdPASS;
 }
+
 void claw_task_delete(TaskHandle_t task)
 {
     assert(!task);
     pthread_exit(NULL);
 }
+
 static void join_workers(void)
 {
-    for (unsigned i = 0; i < worker_count; ++i)
+    for (unsigned i = 0; i < worker_count; ++i) {
         assert(!pthread_join(workers[i], NULL));
+    }
     worker_count = 0;
 }
+
 enum { GOOD, BAD_OK, BAD_ID, BAD_STATUS, INVALID_TOKEN, OVER_BODY, CANCEL_BODY, BLOCK_BODY, SPLIT_FAIL };
 static atomic_int mode, active_http, sends, tokens, uploads, close_count, active_ws, ws_created, ws_destroyed,
-    identified, heartbeats;
+       identified, heartbeats;
 static atomic_int feed, text_events, media_events, sent_bytes;
 static atomic_bool cancelled, send_entered, release_send, block_destroy, destroy_entered, fail_ws_start;
 static atomic_bool block_token, token_entered;
@@ -119,6 +138,7 @@ static bool cancel(void *ctx)
     (void)ctx;
     return atomic_load(&cancelled);
 }
+
 static char long_id[118], last_id[CLAW_IM_CHAT_BYTES];
 static atomic_bool online;
 static bool network_online(void *ctx)
@@ -126,18 +146,23 @@ static bool network_online(void *ctx)
     (void)ctx;
     return atomic_load(&online);
 }
+
 static void wait_count(atomic_int *n, int value)
 {
-    for (int i = 0; i < 6000 && atomic_load(n) < value; ++i)
+    for (int i = 0; i < 6000 && atomic_load(n) < value; ++i) {
         usleep(1000);
+    }
     assert(atomic_load(n) >= value);
 }
+
 static void wait_flag(atomic_bool *flag)
 {
-    for (int i = 0; i < 6000 && !atomic_load(flag); ++i)
+    for (int i = 0; i < 6000 && !atomic_load(flag); ++i) {
         usleep(1000);
+    }
     assert(atomic_load(flag));
 }
+
 static void reset(int value)
 {
     atomic_store(&mode, value);
@@ -145,6 +170,7 @@ static void reset(int value)
     atomic_store(&sent_bytes, 0);
     atomic_store(&cancelled, false);
 }
+
 struct host_http_t {
     esp_http_client_config_t config;
     const char *post;
@@ -159,14 +185,17 @@ static bool token_url(esp_http_client_handle_t c)
 {
     return strstr(c->config.url, "getAppAccessToken") != NULL;
 }
+
 static bool gateway_url(esp_http_client_handle_t c)
 {
     return strstr(c->config.url, "/gateway") != NULL;
 }
+
 static bool cdn_url(esp_http_client_handle_t c)
 {
     return strstr(c->config.url, "https://cdn/") != NULL;
 }
+
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config)
 {
     assert(config->disable_auto_redirect && config->crt_bundle_attach && config->timeout_ms > 0 &&
@@ -178,6 +207,7 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *co
     atomic_fetch_add(&active_http, 1);
     return c;
 }
+
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t c)
 {
     free(c->bytes);
@@ -185,41 +215,49 @@ esp_err_t esp_http_client_cleanup(esp_http_client_handle_t c)
     atomic_fetch_sub(&active_http, 1);
     return ESP_OK;
 }
+
 esp_err_t esp_http_client_close(esp_http_client_handle_t c)
 {
     if (!c->closed) {
         esp_http_client_event_t e = {
-            .client = c, .user_data = c->config.user_data, .event_id = HTTP_EVENT_DISCONNECTED};
+            .client = c, .user_data = c->config.user_data, .event_id = HTTP_EVENT_DISCONNECTED
+        };
         assert(c->config.event_handler(&e) == ESP_OK);
         c->closed = true;
         atomic_fetch_add(&close_count, 1);
     }
     return ESP_OK;
 }
+
 esp_err_t esp_http_client_set_header(esp_http_client_handle_t c, const char *key, const char *value)
 {
     if (!strcmp(key, "Authorization")) {
         assert(strlen(value) < sizeof(c->auth));
         strcpy(c->auth, value);
-    } else
+    } else {
         assert(!strcmp(key, "Content-Type"));
+    }
     return ESP_OK;
 }
+
 esp_err_t esp_http_client_set_post_field(esp_http_client_handle_t c, const char *body, int size)
 {
     assert((size_t)size == strlen(body));
     c->post = body;
     return ESP_OK;
 }
+
 static void emit(esp_http_client_handle_t c, const char *body, size_t size)
 {
     esp_http_client_event_t e = {.client = c,
                                  .user_data = c->config.user_data,
                                  .event_id = HTTP_EVENT_ON_DATA,
                                  .data = (void *)body,
-                                 .data_len = (int)size};
+                                 .data_len = (int)size
+                                };
     (void)c->config.event_handler(&e);
 }
+
 esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
 {
     int budget = allocation_budget;
@@ -232,27 +270,28 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
         assert(json);
         atomic_fetch_add(&tokens, 1);
         atomic_store(&token_entered, true);
-        while (atomic_load(&block_token))
+        while (atomic_load(&block_token)) {
             usleep(1000);
+        }
         const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(json, "appId"));
         assert(id);
         body = !strcmp(id, "one") ? "{\"access_token\":\"token-one\",\"expires_in\":\"7200\"}"
-                                  : "{\"access_token\":\"token-two\",\"expires_in\":7200}";
+               : "{\"access_token\":\"token-two\",\"expires_in\":7200}";
     } else if (gateway_url(c)) {
         assert(!c->post && c->auth[0]);
         body =
             !strcmp(c->auth, "QQBot token-one") ? "{\"url\":\"wss://qq.test/one\"}" : "{\"url\":\"wss://qq.test/two\"}";
-    } else if (cdn_url(c))
+    } else if (cdn_url(c)) {
         body = strstr(c->config.url, "first") ? "first-file" : "second-file";
-    else {
+    } else {
         assert(json && c->auth[0]);
         int count = atomic_fetch_add(&sends, 1) + 1;
         cJSON *type = cJSON_GetObjectItem(json, "msg_type");
         assert(cJSON_IsNumber(type));
-        if (type->valueint == 7)
+        if (type->valueint == 7) {
             assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetObjectItem(json, "media"), "file_info")),
                            "file-token"));
-        else {
+        } else {
             cJSON *target = type->valueint == 2 ? cJSON_GetObjectItem(json, "markdown") : json;
             const char *text = cJSON_GetStringValue(cJSON_GetObjectItem(target, "content"));
             assert(text && strlen(text) <= 1500);
@@ -260,13 +299,14 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
         }
         if (c->mode == BLOCK_BODY) {
             atomic_store(&send_entered, true);
-            while (!atomic_load(&release_send))
+            while (!atomic_load(&release_send)) {
                 usleep(1000);
+            }
         }
         body = (c->mode == BAD_OK || (c->mode == SPLIT_FAIL && count == 2)) ? "{\"code\":9000}"
                : c->mode == BAD_ID                                          ? "{\"id\":null}"
                : c->mode == INVALID_TOKEN                                   ? "{\"code\":11244}"
-                                                                            : "{\"id\":\"sent-id\"}";
+               : "{\"id\":\"sent-id\"}";
     }
     cJSON_Delete(json);
     allocation_budget = budget;
@@ -275,8 +315,9 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
         char *part = __real_malloc(4096);
         assert(part);
         memset(part, 'x', 4096);
-        for (int i = 0; i < 40 && !c->closed; ++i)
+        for (int i = 0; i < 40 && !c->closed; ++i) {
             emit(c, part, 4096);
+        }
         free(part);
         assert(c->closed);
         return ESP_OK;
@@ -286,19 +327,23 @@ esp_err_t esp_http_client_perform(esp_http_client_handle_t c)
         atomic_store(&cancelled, true);
         emit(c, body + 1, strlen(body) - 1);
         assert(c->closed);
-    } else
+    } else {
         emit(c, body, strlen(body));
+    }
     c->complete = true;
     return ESP_OK;
 }
+
 int esp_http_client_get_status_code(esp_http_client_handle_t c)
 {
     return c->mode == INVALID_TOKEN ? 400 : c->mode == BAD_STATUS ? 500 : 200;
 }
+
 bool esp_http_client_is_complete_data_received(esp_http_client_handle_t c)
 {
     return c->complete;
 }
+
 esp_err_t esp_http_client_open(esp_http_client_handle_t c, int size)
 {
     assert(c->auth[0] && strstr(c->config.url, "/files"));
@@ -309,16 +354,19 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t c, int size)
     atomic_fetch_add(&uploads, 1);
     return ESP_OK;
 }
+
 int esp_http_client_write(esp_http_client_handle_t c, const char *bytes, int size)
 {
     int n = size > 137 ? 137 : size;
     assert(c->stream && c->written + n <= c->declared);
     memcpy(c->bytes + c->written, bytes, n);
     c->written += n;
-    if (c->mode == CANCEL_BODY)
+    if (c->mode == CANCEL_BODY) {
         atomic_store(&cancelled, true);
+    }
     return n;
 }
+
 int64_t esp_http_client_fetch_headers(esp_http_client_handle_t c)
 {
     assert(c->written == c->declared);
@@ -335,8 +383,9 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t c)
     size_t decoded;
     assert(!mbedtls_base64_decode(raw, upload_size, &decoded, (const unsigned char *)encoded, strlen(encoded)) &&
            decoded == upload_size);
-    for (size_t i = 0; i < decoded; ++i)
+    for (size_t i = 0; i < decoded; ++i) {
         assert(raw[i] == (unsigned char)(i % 251));
+    }
     free(raw);
     cJSON_Delete(json);
     allocation_budget = budget;
@@ -346,17 +395,20 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t c)
     c->offset = 4;
     return strlen(c->answer);
 }
+
 int esp_http_client_read(esp_http_client_handle_t c, char *out, int size)
 {
     int n = strlen(c->answer) - c->offset;
-    if (n > size)
+    if (n > size) {
         n = size;
+    }
     memcpy(out, c->answer + c->offset, n);
     emit(c, out, n);
     c->offset += n;
     c->complete = c->offset == strlen(c->answer);
     return n;
 }
+
 struct host_ws_t {
     esp_websocket_client_config_t config;
     pthread_t owner, task;
@@ -369,6 +421,7 @@ static void event(esp_websocket_client_handle_t c, int id, void *data)
 {
     c->callback(c->ctx, "ws", id, data);
 }
+
 static void ws_chunk(esp_websocket_client_handle_t c, const char *bytes, int size, int total, int offset, int opcode,
                      bool fin)
 {
@@ -379,9 +432,11 @@ static void ws_chunk(esp_websocket_client_handle_t c, const char *bytes, int siz
                                     .payload_len = total,
                                     .payload_offset = offset,
                                     .op_code = opcode,
-                                    .fin = fin};
+                                    .fin = fin
+                                   };
     event(c, WEBSOCKET_EVENT_DATA, &e);
 }
+
 static void ws_json(esp_websocket_client_handle_t c, const char *json, bool fragmented)
 {
     int n = strlen(json), first = 7;
@@ -394,28 +449,30 @@ static void ws_json(esp_websocket_client_handle_t c, const char *json, bool frag
         ws_chunk(c, json + first, n - first, n, first, 1, true);
     }
 }
+
 static void *ws_worker(void *ptr)
 {
     esp_websocket_client_handle_t c = ptr;
     event(c, WEBSOCKET_EVENT_CONNECTED, NULL);
     ws_json(c, "{\"op\":10,\"d\":{\"heartbeat_interval\":1000}}", true);
     while (!atomic_load(&c->stop)) {
-        if (atomic_exchange(&c->ack, false))
+        if (atomic_exchange(&c->ack, false)) {
             ws_json(c, "{\"op\":11,\"d\":null}", false);
+        }
         int next = atomic_exchange(&feed, 0);
         if (next == 1 || next == 2) {
             const char *text =
                 next == 1
-                    ? "{\"op\":0,\"s\":1,\"t\":\"C2C_MESSAGE_CREATE\",\"d\":{\"id\":\"first\",\"author\":{\"user_"
-                      "openid\":\"user\"},\"content\":\"hello\"}}"
-                    : "{\"op\":0,\"s\":2,\"t\":\"GROUP_AT_MESSAGE_CREATE\",\"d\":{\"id\":\"second\",\"group_openid\":"
-                      "\"group-id\",\"author\":{\"member_openid\":\"member\"},\"content\":\"files\",\"attachments\":[{"
-                      "\"url\":\"https://cdn/first.txt\",\"filename\":\"first.txt\"},{\"url\":\"https://cdn/"
-                      "second.txt\",\"filename\":\"second.txt\"}]}}";
+                ? "{\"op\":0,\"s\":1,\"t\":\"C2C_MESSAGE_CREATE\",\"d\":{\"id\":\"first\",\"author\":{\"user_"
+                "openid\":\"user\"},\"content\":\"hello\"}}"
+                : "{\"op\":0,\"s\":2,\"t\":\"GROUP_AT_MESSAGE_CREATE\",\"d\":{\"id\":\"second\",\"group_openid\":"
+                "\"group-id\",\"author\":{\"member_openid\":\"member\"},\"content\":\"files\",\"attachments\":[{"
+                "\"url\":\"https://cdn/first.txt\",\"filename\":\"first.txt\"},{\"url\":\"https://cdn/"
+                "second.txt\",\"filename\":\"second.txt\"}]}}";
             ws_json(c, text, true);
-        } else if (next == 3)
+        } else if (next == 3) {
             ws_chunk(c, "x", 1, 65537, 0, 1, true);
-        else if (next == 4) {
+        } else if (next == 4) {
             ws_chunk(c, "{", 1, 20, 0, 1, true);
             ws_chunk(c, "}", 1, 20, 5, 1, true);
         } else if (next == 5) {
@@ -431,6 +488,7 @@ static void *ws_worker(void *ptr)
     event(c, WEBSOCKET_EVENT_DISCONNECTED, NULL);
     return NULL;
 }
+
 esp_websocket_client_handle_t esp_websocket_client_init(const esp_websocket_client_config_t *config)
 {
     assert(config->network_timeout_ms == 2000 && config->crt_bundle_attach && config->disable_auto_reconnect);
@@ -444,6 +502,7 @@ esp_websocket_client_handle_t esp_websocket_client_init(const esp_websocket_clie
     atomic_fetch_add(&ws_created, 1);
     return c;
 }
+
 esp_err_t esp_websocket_register_events(esp_websocket_client_handle_t c, int id,
                                         void (*cb)(void *, esp_event_base_t, int32_t, void *), void *ctx)
 {
@@ -452,15 +511,18 @@ esp_err_t esp_websocket_register_events(esp_websocket_client_handle_t c, int id,
     c->ctx = ctx;
     return ESP_OK;
 }
+
 esp_err_t esp_websocket_client_start(esp_websocket_client_handle_t c)
 {
     assert(pthread_equal(c->owner, pthread_self()));
-    if (atomic_exchange(&fail_ws_start, false))
+    if (atomic_exchange(&fail_ws_start, false)) {
         return ESP_FAIL;
+    }
     assert(!pthread_create(&c->task, NULL, ws_worker, c));
     c->running = true;
     return ESP_OK;
 }
+
 int esp_websocket_client_send_text(esp_websocket_client_handle_t c, const char *text, int size, TickType_t wait)
 {
     assert(pthread_equal(c->owner, pthread_self()) && wait <= 1000 && size == (int)strlen(text));
@@ -479,20 +541,24 @@ int esp_websocket_client_send_text(esp_websocket_client_handle_t c, const char *
     cJSON_Delete(root);
     return size;
 }
+
 esp_err_t esp_websocket_client_destroy(esp_websocket_client_handle_t c)
 {
     assert(pthread_equal(c->owner, pthread_self()));
     atomic_store(&destroy_entered, true);
-    while (atomic_load(&block_destroy))
+    while (atomic_load(&block_destroy)) {
         usleep(1000);
+    }
     atomic_store(&c->stop, true);
-    if (c->running)
+    if (c->running) {
         assert(!pthread_join(c->task, NULL));
+    }
     free(c);
     atomic_fetch_sub(&active_ws, 1);
     atomic_fetch_add(&ws_destroyed, 1);
     return ESP_OK;
 }
+
 static esp_err_t ingress(const claw_im_gateway_inbound_event_t *e, void *ctx)
 {
     (void)ctx;
@@ -520,20 +586,27 @@ static esp_err_t ingress(const claw_im_gateway_inbound_event_t *e, void *ctx)
     }
     return ESP_OK;
 }
+
 static void *send_blocked(void *ptr)
 {
     assert(claw_im_gateway_send_message(
-               ptr, &(claw_im_gateway_message_t){.channel = "qq", .chat_id = "c2c:user", .message = "hold"}) ==
-           CLAW_IM_ERR_CANCELLED);
+    ptr, &(claw_im_gateway_message_t) {
+        .channel = "qq", .chat_id = "c2c:user", .message = "hold"
+    }) ==
+    CLAW_IM_ERR_CANCELLED);
     return NULL;
 }
+
 static void *send_during_token_refresh(void *ptr)
 {
     assert(claw_im_gateway_send_message(
-               ptr, &(claw_im_gateway_message_t){.channel = "qq", .chat_id = "c2c:user", .message = "concurrent"}) ==
-           ESP_OK);
+    ptr, &(claw_im_gateway_message_t) {
+        .channel = "qq", .chat_id = "c2c:user", .message = "concurrent"
+    }) ==
+    ESP_OK);
     return NULL;
 }
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -547,7 +620,8 @@ int main(int argc, char **argv)
                                   .app_secret = "secret",
                                   .storage_root_dir = data_root,
                                   .enable_inbound_attachments = true,
-                                  .max_inbound_file_bytes = 2 * 1024 * 1024};
+                                  .max_inbound_file_bytes = 2 * 1024 * 1024
+                                 };
     claw_im_qq_handle_t h, other = NULL;
     assert(claw_im_qq_create(&config, &h) == ESP_OK);
     current = h;
@@ -571,7 +645,8 @@ int main(int argc, char **argv)
     assert(claw_im_qq_set_credentials(h, "two", "new", 0) == ESP_ERR_INVALID_STATE);
     const claw_im_gateway_control_t control = {.stop_requested = cancel};
     claw_im_gateway_message_t message = {
-        .channel = "qq", .chat_id = "c2c:user", .message = "hello", .control = &control};
+        .channel = "qq", .chat_id = "c2c:user", .message = "hello", .control = &control
+    };
     reset(INVALID_TOKEN);
     assert(claw_im_gateway_send_message(g, &message) == ESP_ERR_INVALID_RESPONSE && atomic_load(&sends) == 1);
     reset(GOOD);
@@ -612,11 +687,13 @@ int main(int argc, char **argv)
     snprintf(path, sizeof(path), "%s/upload.bin", data_root);
     FILE *f = fopen(path, "wb");
     assert(f);
-    for (size_t i = 0; i < upload_size; ++i)
+    for (size_t i = 0; i < upload_size; ++i) {
         fputc(i % 251, f);
+    }
     fclose(f);
     const claw_im_gateway_media_t media = {
-        .channel = "qq", .chat_id = "group:g", .path = path, .caption = "caption", .control = &control};
+        .channel = "qq", .chat_id = "group:g", .path = path, .caption = "caption", .control = &control
+    };
     reset(GOOD);
     measure = true;
     largest = 0;
@@ -634,8 +711,9 @@ int main(int argc, char **argv)
     usleep(30000);
     assert(atomic_load(&text_events) == 1);
     memcpy(long_id, "ROBOT1.0_", 9);
-    for (size_t i = 9; i < sizeof(long_id) - 1; ++i)
+    for (size_t i = 9; i < sizeof(long_id) - 1; ++i) {
         long_id[i] = (char)('A' + i % 26);
+    }
     atomic_store(&feed, 5);
     wait_count(&text_events, 2);
     assert(strlen(last_id) == 19 && !strncmp(last_id, "qq-", 3));

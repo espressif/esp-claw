@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #pragma once
 #include "claw_lua_module.h"
 #include "esp_mcp_mgr.h"
@@ -10,7 +15,6 @@
 #define LUA_MCP_MAX_URL_BYTES 2048
 #define LUA_MCP_MAX_ENDPOINT_BYTES 128
 #define LUA_MCP_PROTOCOL_VERSION MCP_PROTOCOL_VERSION
-
 
 typedef struct {
     lua_State *L;

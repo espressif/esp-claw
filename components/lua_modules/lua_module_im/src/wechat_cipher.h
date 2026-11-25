@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // WeChat wire-compatible AES-128-ECB + PKCS#7. The sink must discard partial output on any error.
 // Single caller; the write callback must not reenter this object. This preserves the existing wire protocol.
 #pragma once

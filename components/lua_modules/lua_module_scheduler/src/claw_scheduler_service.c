@@ -44,8 +44,8 @@ esp_err_t claw_scheduler_service_create(const claw_scheduler_service_config_t *c
     handle->config.recovery_schedules_path = config->recovery_schedules_path ? handle->recovery_path : NULL;
     esp_err_t err = ESP_ERR_INVALID_SIZE;
     if (strlcpy(handle->schedules_path, config->schedules_path, CLAW_SCHEDULER_PATH_BUF_LEN) < CLAW_SCHEDULER_PATH_BUF_LEN &&
-        (!config->recovery_schedules_path ||
-         strlcpy(handle->recovery_path, config->recovery_schedules_path, CLAW_SCHEDULER_PATH_BUF_LEN) < CLAW_SCHEDULER_PATH_BUF_LEN)) {
+            (!config->recovery_schedules_path ||
+             strlcpy(handle->recovery_path, config->recovery_schedules_path, CLAW_SCHEDULER_PATH_BUF_LEN) < CLAW_SCHEDULER_PATH_BUF_LEN)) {
         err = claw_service_ref_create(&handle->ref);
     }
     if (err != ESP_OK) {
@@ -97,7 +97,7 @@ esp_err_t claw_scheduler_service_apply_settings(claw_scheduler_service_handle_t 
 {
     ESP_RETURN_ON_FALSE(handle && settings, ESP_ERR_INVALID_ARG, TAG, "invalid arguments");
     return strcmp(settings->scheduler_enabled, "true") == 0 ? scheduler_service_enable(handle)
-                                                            : scheduler_service_disable(handle);
+           : scheduler_service_disable(handle);
 }
 
 claw_service_ref_handle_t claw_scheduler_service_get_ref(claw_scheduler_service_handle_t handle)

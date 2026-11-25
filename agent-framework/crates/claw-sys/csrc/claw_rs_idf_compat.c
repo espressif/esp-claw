@@ -32,7 +32,8 @@ _Static_assert(O_APPEND == 8 && O_CREAT == 512 && O_TRUNC == 1024,
 _Static_assert(EAGAIN == 11 && EINPROGRESS == 119,
                "ESP-IDF errno values do not match claw-sys HTTP polling");
 
-#if CONFIG_IDF_TARGET_ESP32S3 && !CONFIG_STDATOMIC_S32C1I_SPIRAM_WORKAROUND
+/* Without PSRAM, claw_rs_atomic.c provides the atomic libcalls instead. */
+#if CONFIG_IDF_TARGET_ESP32S3 && CONFIG_SPIRAM && !CONFIG_STDATOMIC_S32C1I_SPIRAM_WORKAROUND
 #error "claw-sys ESP32-S3 archives require IDF's PSRAM-safe atomic libcalls"
 #endif
 

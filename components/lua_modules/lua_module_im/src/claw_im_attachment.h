@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Stateless attachment helpers; files commit only after the complete bounded transfer succeeds.
 #pragma once
 #include "claw_im_gateway.h"

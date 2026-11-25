@@ -79,7 +79,7 @@ static esp_err_t init_nvs(void)
     esp_err_t err = nvs_flash_init();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "NVS initialization failed (%s); storage preserved, startup stopped. "
-                      "Restore a compatible NVS backup or perform an explicit device recovery.",
+                 "Restore a compatible NVS backup or perform an explicit device recovery.",
                  esp_err_to_name(err));
     }
     return err;
@@ -157,12 +157,15 @@ static esp_err_t install_lua_modules(claw_lua_runtime_handle_t runtime, claw_ser
     };
     claw_lua_module_registry_handle_t registry = NULL;
     esp_err_t err = claw_lua_module_registry_create(&registry);
-    for (size_t i = 0; err == ESP_OK && i < sizeof(modules) / sizeof(modules[0]); ++i)
+    for (size_t i = 0; err == ESP_OK && i < sizeof(modules) / sizeof(modules[0]); ++i) {
         err = claw_lua_module_registry_add(registry, modules[i].desc, modules[i].ctx);
-    if (err == ESP_OK)
+    }
+    if (err == ESP_OK) {
         err = lua_module_runtime_register(runtime);
-    if (err == ESP_OK)
+    }
+    if (err == ESP_OK) {
         err = claw_lua_module_registry_install(registry, runtime);
+    }
     claw_lua_module_registry_delete(registry);
     return err;
 }
@@ -186,8 +189,9 @@ static esp_err_t start_mcp_point(claw_hw_registry_handle_t hw_registry)
     claw_mcp_server_handle_t server = claw_service_ref_acquire(ref);
     ESP_RETURN_ON_FALSE(server, ESP_ERR_INVALID_STATE, TAG, "MCP server unavailable");
     esp_err_t err = mcp_point_tools_register(server);
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         err = claw_mcp_server_start(server);
+    }
     claw_service_ref_release(ref);
     return err;
 }

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Native Feishu HTTP protocol. The host owns lifecycle and quiesces calls before deletion.
 #pragma once
 #include "claw_im_attachment.h"

@@ -23,15 +23,17 @@ esp_err_t audio_hub_start(const audio_hub_config_t *config)
     ESP_LOGI(TAG, "audio codec is not supported by this board");
     return ESP_ERR_NOT_SUPPORTED;
 #else
-    if (s_mixer && s_capture)
+    if (s_mixer && s_capture) {
         return ESP_OK;
+    }
     if (s_mixer || s_capture) {
         ESP_LOGE(TAG, "service is partially started");
         return ESP_ERR_INVALID_STATE;
     }
 
-    if (!config)
+    if (!config) {
         return ESP_ERR_INVALID_ARG;
+    }
 
     audio_mixer_handle_t mixer = NULL;
     esp_err_t err = audio_mixer_start(&config->mixer, &mixer);
@@ -46,10 +48,11 @@ esp_err_t audio_hub_start(const audio_hub_config_t *config)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "start capture failed: %s", esp_err_to_name(err));
         esp_err_t stop_err = audio_mixer_stop(mixer);
-        if (stop_err == ESP_OK)
+        if (stop_err == ESP_OK) {
             s_mixer = NULL;
-        else
+        } else {
             ESP_LOGW(TAG, "rollback mixer failed: %s", esp_err_to_name(stop_err));
+        }
         return err;
     }
 
@@ -65,14 +68,16 @@ esp_err_t audio_hub_stop(void)
 #if CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
     if (s_capture) {
         esp_err_t err = audio_capture_stop(s_capture);
-        if (err != ESP_OK)
+        if (err != ESP_OK) {
             return err;
+        }
         s_capture = NULL;
     }
     if (s_mixer) {
         esp_err_t err = audio_mixer_stop(s_mixer);
-        if (err != ESP_OK)
+        if (err != ESP_OK) {
             return err;
+        }
         s_mixer = NULL;
     }
 #endif
@@ -90,8 +95,9 @@ bool audio_hub_is_started(void)
 
 esp_err_t audio_hub_get_mixer(audio_mixer_handle_t *out_mixer)
 {
-    if (out_mixer == NULL)
+    if (out_mixer == NULL) {
         return ESP_ERR_INVALID_ARG;
+    }
 #if !CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
     *out_mixer = NULL;
     return ESP_ERR_NOT_SUPPORTED;
@@ -107,8 +113,9 @@ esp_err_t audio_hub_get_mixer(audio_mixer_handle_t *out_mixer)
 
 esp_err_t audio_hub_get_capture(audio_capture_handle_t *out_capture)
 {
-    if (out_capture == NULL)
+    if (out_capture == NULL) {
         return ESP_ERR_INVALID_ARG;
+    }
 #if !CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
     *out_capture = NULL;
     return ESP_ERR_NOT_SUPPORTED;

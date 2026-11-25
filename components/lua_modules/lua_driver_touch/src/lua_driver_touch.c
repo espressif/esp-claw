@@ -89,7 +89,9 @@ static int lua_driver_touch_gpio_to_channel(int gpio_num)
 {
     /* Use the target's map instead of assuming GPIO and channel numbers match. */
     for (int channel = TOUCH_MIN_CHAN_ID; channel <= TOUCH_MAX_CHAN_ID; ++channel) {
-        if (touch_sensor_channel_io_map[channel] == gpio_num) return channel;
+        if (touch_sensor_channel_io_map[channel] == gpio_num) {
+            return channel;
+        }
     }
     return -1;
 }
@@ -160,7 +162,9 @@ static esp_err_t lua_driver_touch_initial_scan(lua_driver_touch_handle_t *handle
 
 static esp_err_t lua_driver_touch_destroy_handle(lua_driver_touch_handle_t *handle)
 {
-    if (!handle) return ESP_OK;
+    if (!handle) {
+        return ESP_OK;
+    }
     if (handle->scanning) {
         ESP_RETURN_ON_ERROR(touch_sensor_stop_continuous_scanning(handle->sens_handle), TAG, "stop scanning failed");
         handle->scanning = false;
@@ -203,7 +207,9 @@ static esp_err_t lua_driver_touch_create_handle(const lua_touch_resolved_cfg_t *
     memcpy(handle->gpio_num, cfg->gpio_num, sizeof(handle->gpio_num));
 
     esp_err_t err = touch_sensor_new_controller(&sens_cfg, &handle->sens_handle);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
 
     for (int i = 0; i < cfg->key_count; i++) {
         handle->channel_id[i] = lua_driver_touch_gpio_to_channel(cfg->gpio_num[i]);
@@ -349,7 +355,9 @@ static esp_err_t lua_driver_touch_destroy(lua_driver_touch_ud_t *ud)
 static int lua_driver_touch_gc(lua_State *L)
 {
     lua_driver_touch_ud_t *ud = luaL_testudata(L, 1, LUA_DRIVER_TOUCH_METATABLE);
-    if (ud) (void)lua_driver_touch_destroy(ud);
+    if (ud) {
+        (void)lua_driver_touch_destroy(ud);
+    }
     return 0;
 }
 
@@ -357,7 +365,9 @@ static int lua_driver_touch_close(lua_State *L)
 {
     lua_driver_touch_ud_t *ud = luaL_checkudata(L, 1, LUA_DRIVER_TOUCH_METATABLE);
     esp_err_t err = lua_driver_touch_destroy(ud);
-    if (err != ESP_OK) return luaL_error(L, "touch close failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "touch close failed: %s", esp_err_to_name(err));
+    }
     return 0;
 }
 
@@ -464,7 +474,9 @@ static const lua_touch_board_config_t *lua_driver_touch_board_config(void)
     for (const esp_board_device_desc_t *desc = g_esp_board_devices; desc && desc->name; desc = desc->next) {
         if (strcmp(desc->name, "touch_keys") == 0 && desc->cfg && desc->cfg_size == sizeof(lua_touch_board_config_t)) {
             const lua_touch_board_config_t *config = desc->cfg;
-            if (config->type && strcmp(config->type, "custom") == 0 && config->chip && strcmp(config->chip, "esp32s3_touch") == 0) return config;
+            if (config->type && strcmp(config->type, "custom") == 0 && config->chip && strcmp(config->chip, "esp32s3_touch") == 0) {
+                return config;
+            }
         }
     }
     return NULL;
@@ -526,7 +538,9 @@ static int lua_driver_touch_new(lua_State *L)
     }
     esp_err_t err = claw_lua_hw_claim(L, &ud->lease, "lua/touch", keys, cfg.key_count);
     lua_pop(L, 2);
-    if (err == ESP_OK) err = lua_driver_touch_create_handle(&cfg, &ud->handle);
+    if (err == ESP_OK) {
+        err = lua_driver_touch_create_handle(&cfg, &ud->handle);
+    }
     if (err != ESP_OK) {
         (void)lua_driver_touch_destroy(ud);
         return luaL_error(L, "touch.new failed: %s", esp_err_to_name(err));

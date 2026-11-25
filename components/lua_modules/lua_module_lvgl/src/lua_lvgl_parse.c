@@ -361,6 +361,7 @@ void lua_lvgl_apply_common_opts_locked(lv_obj_t *obj, const lua_lvgl_opts_t *opt
         lv_obj_align(obj, LV_ALIGN_TOP_LEFT, opts->x, opts->y);
     }
 }
+
 char *lua_lvgl_build_options_string(lua_State *L, int index, const char *field)
 {
     char *result = NULL;

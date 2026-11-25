@@ -20,7 +20,6 @@
 #include "uac_codec.h"
 #include "esp_lcd_panel_st7789.h"
 
-
 static const char *TAG = "setup_device";
 
 typedef enum {
@@ -356,7 +355,6 @@ static int usb_camera_deinit(void *device_handle)
 
 CUSTOM_DEVICE_IMPLEMENT(camera, usb_camera_init, usb_camera_deinit);
 
-
 const static dev_audio_codec_config_t esp_bmgr_fake_audio_dac_cfg = {
     .name = "audio_dac",
     .chip = "none",
@@ -416,7 +414,6 @@ const static dev_audio_codec_config_t esp_bmgr_fake_audio_dac_cfg = {
     .eq_enabled = false,
     .alc_enabled = false,
 };
-
 
 const static dev_audio_codec_config_t esp_bmgr_fake_audio_adc_cfg = {
     .name = "audio_adc",
@@ -481,7 +478,7 @@ const static dev_audio_codec_config_t esp_bmgr_fake_audio_adc_cfg = {
 static int audio_dac_init(void *config, int cfg_size, void **device_handle)
 {
     (void)cfg_size;
-    ESP_RETURN_ON_FALSE(config != NULL && device_handle != NULL ,
+    ESP_RETURN_ON_FALSE(config != NULL && device_handle != NULL,
                         // cfg_size == sizeof(dev_custom_audio_dac_config_t),
                         ESP_ERR_INVALID_ARG, TAG, "invalid UAC speaker config");
 
@@ -527,7 +524,7 @@ CUSTOM_DEVICE_IMPLEMENT(audio_dac, audio_dac_init, audio_dac_deinit);
 static int audio_adc_init(void *config, int cfg_size, void **device_handle)
 {
     (void)cfg_size;
-    ESP_RETURN_ON_FALSE(config != NULL && device_handle != NULL ,
+    ESP_RETURN_ON_FALSE(config != NULL && device_handle != NULL,
                         // cfg_size == sizeof(dev_custom_audio_adc_config_t),
                         ESP_ERR_INVALID_ARG, TAG, "invalid UAC microphone config");
 

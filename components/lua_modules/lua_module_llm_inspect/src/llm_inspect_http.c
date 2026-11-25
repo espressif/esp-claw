@@ -104,23 +104,40 @@ static esp_err_t http_event_handler(esp_http_client_event_t *event)
         return ESP_ERR_INVALID_ARG;
     }
     if (event->event_id != HTTP_EVENT_ON_DATA && event->event_id != HTTP_EVENT_ON_HEADER &&
-        event->event_id != HTTP_EVENT_ON_HEADERS_COMPLETE) return ESP_OK;
-    if (buffer->error != ESP_OK) { esp_http_client_close(event->client); return buffer->error; }
-    uint32_t remaining = buffer->request->remaining_ms ?
-        buffer->request->remaining_ms(buffer->request->execution_ctx, buffer->request->timeout_ms) : buffer->request->timeout_ms;
-    int64_t operation_us = buffer->deadline_us - esp_timer_get_time();
-    if (operation_us <= 0) remaining = 0;
-    else if ((uint64_t)operation_us / 1000 < remaining) remaining = (uint32_t)((operation_us + 999) / 1000);
-    if (!remaining) buffer->error = ESP_ERR_TIMEOUT;
-    else if (event->event_id == HTTP_EVENT_ON_HEADER) {
-        buffer->header_bytes += (event->header_key ? strlen(event->header_key) : 0) + (event->header_value ? strlen(event->header_value) : 0);
-        if (buffer->header_bytes > LLM_INSPECT_HTTP_MAX_HEADER_BYTES) buffer->error = ESP_ERR_INVALID_SIZE;
-    } else if (event->event_id == HTTP_EVENT_ON_DATA) {
-        if (event->data_len < 0 || (event->data_len && memchr(event->data, 0, (size_t)event->data_len))) buffer->error = ESP_ERR_INVALID_RESPONSE;
-        else buffer->error = response_buffer_append(buffer, event->data, (size_t)event->data_len);
+            event->event_id != HTTP_EVENT_ON_HEADERS_COMPLETE) {
+        return ESP_OK;
     }
-    if (buffer->error != ESP_OK) esp_http_client_close(event->client);
-    else esp_http_client_set_timeout_ms(event->client, (int)remaining);
+    if (buffer->error != ESP_OK) {
+        esp_http_client_close(event->client);
+        return buffer->error;
+    }
+    uint32_t remaining = buffer->request->remaining_ms ?
+                         buffer->request->remaining_ms(buffer->request->execution_ctx, buffer->request->timeout_ms) : buffer->request->timeout_ms;
+    int64_t operation_us = buffer->deadline_us - esp_timer_get_time();
+    if (operation_us <= 0) {
+        remaining = 0;
+    } else if ((uint64_t)operation_us / 1000 < remaining) {
+        remaining = (uint32_t)((operation_us + 999) / 1000);
+    }
+    if (!remaining) {
+        buffer->error = ESP_ERR_TIMEOUT;
+    } else if (event->event_id == HTTP_EVENT_ON_HEADER) {
+        buffer->header_bytes += (event->header_key ? strlen(event->header_key) : 0) + (event->header_value ? strlen(event->header_value) : 0);
+        if (buffer->header_bytes > LLM_INSPECT_HTTP_MAX_HEADER_BYTES) {
+            buffer->error = ESP_ERR_INVALID_SIZE;
+        }
+    } else if (event->event_id == HTTP_EVENT_ON_DATA) {
+        if (event->data_len < 0 || (event->data_len && memchr(event->data, 0, (size_t)event->data_len))) {
+            buffer->error = ESP_ERR_INVALID_RESPONSE;
+        } else {
+            buffer->error = response_buffer_append(buffer, event->data, (size_t)event->data_len);
+        }
+    }
+    if (buffer->error != ESP_OK) {
+        esp_http_client_close(event->client);
+    } else {
+        esp_http_client_set_timeout_ms(event->client, (int)remaining);
+    }
     return buffer->error;
 }
 
@@ -176,8 +193,8 @@ static char *parse_http_error(const char *body, int status_code)
 }
 
 esp_err_t llm_inspect_http_post_json(const llm_inspect_http_request_t *request,
-                                         llm_inspect_http_response_t *out_response,
-                                         char **out_error_message)
+                                     llm_inspect_http_response_t *out_response,
+                                     char **out_error_message)
 {
     response_buffer_t response_buffer = {0};
     esp_http_client_config_t *client_config = NULL;
@@ -211,14 +228,20 @@ esp_err_t llm_inspect_http_post_json(const llm_inspect_http_request_t *request,
     }
 
     client_config = calloc(1, sizeof(*client_config));
-    if (!client_config) { ret = ESP_ERR_NO_MEM; goto cleanup; }
+    if (!client_config) {
+        ret = ESP_ERR_NO_MEM;
+        goto cleanup;
+    }
     response_buffer.request = request;
     client_config->url = request->url;
     client_config->event_handler = http_event_handler;
     client_config->user_data = &response_buffer;
     client_config->timeout_ms = request->remaining_ms ?
-        request->remaining_ms(request->execution_ctx, request->timeout_ms) : request->timeout_ms;
-    if (!client_config->timeout_ms) { ret = ESP_ERR_TIMEOUT; goto cleanup; }
+                                request->remaining_ms(request->execution_ctx, request->timeout_ms) : request->timeout_ms;
+    if (!client_config->timeout_ms) {
+        ret = ESP_ERR_TIMEOUT;
+        goto cleanup;
+    }
     response_buffer.deadline_us = esp_timer_get_time() + (int64_t)client_config->timeout_ms * 1000;
     client_config->disable_auto_redirect = true;
     client_config->buffer_size = 4096;
@@ -239,7 +262,10 @@ esp_err_t llm_inspect_http_post_json(const llm_inspect_http_request_t *request,
 
     auth_header = build_auth_header(request->auth_type, request->api_key);
     if (!auth_header && request->api_key && request->api_key[0] &&
-        (!request->auth_type || strcmp(request->auth_type, "none"))) { ret = ESP_ERR_NO_MEM; goto cleanup; }
+            (!request->auth_type || strcmp(request->auth_type, "none"))) {
+        ret = ESP_ERR_NO_MEM;
+        goto cleanup;
+    }
     if (auth_header) {
         ESP_GOTO_ON_ERROR(esp_http_client_set_header(client,
                                                      auth_header_name(request->auth_type),
@@ -261,12 +287,16 @@ esp_err_t llm_inspect_http_post_json(const llm_inspect_http_request_t *request,
                       cleanup, TAG, "Failed to set HTTP request body");
 
     ret = esp_http_client_perform(client);
-    if (response_buffer.error != ESP_OK) ret = response_buffer.error;
+    if (response_buffer.error != ESP_OK) {
+        ret = response_buffer.error;
+    }
     if (ret == ESP_OK && (esp_timer_get_time() >= response_buffer.deadline_us ||
-        (request->remaining_ms && !request->remaining_ms(request->execution_ctx, request->timeout_ms)))) ret = ESP_ERR_TIMEOUT;
+                          (request->remaining_ms && !request->remaining_ms(request->execution_ctx, request->timeout_ms)))) {
+        ret = ESP_ERR_TIMEOUT;
+    }
     if (ret != ESP_OK) {
         *out_error_message = llm_inspect_format("HTTP request failed: %s",
-                                                    esp_err_to_name(ret));
+                                                esp_err_to_name(ret));
         goto cleanup;
     }
 
@@ -285,7 +315,7 @@ esp_err_t llm_inspect_http_post_json(const llm_inspect_http_request_t *request,
 cleanup:
     if (ret != ESP_OK && !*out_error_message) {
         *out_error_message = llm_inspect_format("HTTP setup failed: %s",
-                                                    esp_err_to_name(ret));
+                                                esp_err_to_name(ret));
     }
     free(auth_header);
     if (client) {

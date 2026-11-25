@@ -2,6 +2,6 @@
 nvs,       data, nvs,     0xA000,   0x6000
 otadata,   data, ota,     0x10000,  0x2000
 phy_init,  data, phy,     0x12000,  0x1000
-ota_0,     app,  ota_0,         ,   3800K
-system,    data, fat,           ,   2600K
-storage,   data, fat,           ,   1664K
+ota_0,     app,  ota_0,         ,   4480K
+system,    data, fat,           ,   2752K
+storage,   data, fat,           ,   832K

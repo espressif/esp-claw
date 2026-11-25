@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Exercise the real router, Lua runtime and bindings using only POSIX platform glue."""
 from pathlib import Path
 import os

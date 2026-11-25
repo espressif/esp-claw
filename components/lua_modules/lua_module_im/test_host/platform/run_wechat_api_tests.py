@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """WeChat native message protocol and media sequencing with production HTTP/cipher/file IO."""
 from pathlib import Path
 import os

@@ -144,7 +144,9 @@ static esp_err_t png_decode(png_reader_t *reader, lua_image_view_t *out)
 
 esp_err_t lua_image_png_read(lua_State *L, const char *path, lua_image_view_t *out)
 {
-    *out = (lua_image_view_t) {0};
+    *out = (lua_image_view_t) {
+        0
+    };
     if (claw_lua_runtime_stop_requested(L)) {
         return ESP_ERR_NOT_FINISHED;
     }
@@ -179,7 +181,9 @@ esp_err_t lua_image_png_read(lua_State *L, const char *path, lua_image_view_t *o
     }
     if (err != ESP_OK) {
         free(reader->pixels);
-        *out = (lua_image_view_t) {0};
+        *out = (lua_image_view_t) {
+            0
+        };
     }
     free(reader);
     return err;
@@ -218,7 +222,7 @@ static esp_err_t png_encode(const char *path, const lua_image_view_t *view, claw
     }
 
     if (!png_dimensions_valid(view->width, view->height) ||
-        (size_t)view->width * view->height * pixel_bytes > view->bytes) {
+            (size_t)view->width * view->height * pixel_bytes > view->bytes) {
         return ESP_ERR_INVALID_SIZE;
     }
     const claw_png_config_t config = {

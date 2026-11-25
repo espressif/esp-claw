@@ -204,22 +204,30 @@ static int lua_driver_rmt_push_symbols(lua_State *L, const rmt_symbol_word_t *sy
 
 static esp_err_t lua_driver_rmt_tx_release(lua_driver_rmt_tx_ud_t *ud)
 {
-    if (!ud) return ESP_OK;
+    if (!ud) {
+        return ESP_OK;
+    }
     ud->closing = true;
     esp_err_t err;
     if (ud->enabled && ud->channel) {
         err = rmt_disable(ud->channel);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         ud->enabled = false;
     }
     if (ud->channel) {
         err = rmt_del_channel(ud->channel);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         ud->channel = NULL;
     }
     if (ud->encoder) {
         err = rmt_del_encoder(ud->encoder);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         ud->encoder = NULL;
     }
     free(ud->symbols);
@@ -229,17 +237,23 @@ static esp_err_t lua_driver_rmt_tx_release(lua_driver_rmt_tx_ud_t *ud)
 
 static esp_err_t lua_driver_rmt_rx_release(lua_driver_rmt_rx_ud_t *ud)
 {
-    if (!ud) return ESP_OK;
+    if (!ud) {
+        return ESP_OK;
+    }
     ud->closing = true;
     esp_err_t err;
     if (ud->enabled && ud->channel) {
         err = rmt_disable(ud->channel);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         ud->enabled = false;
     }
     if (ud->channel) {
         err = rmt_del_channel(ud->channel);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         ud->channel = NULL;
     }
     if (ud->queue) {
@@ -285,7 +299,9 @@ static int lua_driver_rmt_tx_new(lua_State *L)
     luaL_getmetatable(L, LUA_DRIVER_RMT_TX_METATABLE);
     lua_setmetatable(L, -2);
     esp_err_t claim_err = claw_lua_hw_claim_gpio(L, &ud->lease, "lua/rmt-tx", gpio_num);
-    if (claim_err != ESP_OK) return luaL_error(L, "rmt GPIO claim failed: %s", esp_err_to_name(claim_err));
+    if (claim_err != ESP_OK) {
+        return luaL_error(L, "rmt GPIO claim failed: %s", esp_err_to_name(claim_err));
+    }
 
     rmt_tx_channel_config_t tx_cfg = {
         .clk_src = RMT_CLK_SRC_DEFAULT,
@@ -348,7 +364,7 @@ static int lua_driver_rmt_rx_new(lua_State *L)
         lua_driver_rmt_table_opt_u32(L, 1, "signal_range_max_ns", LUA_DRIVER_RMT_DEFAULT_RX_MAX_NS);
 
     if (resolution_hz == 0 || mem_block_symbols <= 0 ||
-        max_symbols <= 0 || max_symbols > LUA_DRIVER_RMT_MAX_SYMBOLS || min_ns >= max_ns) {
+            max_symbols <= 0 || max_symbols > LUA_DRIVER_RMT_MAX_SYMBOLS || min_ns >= max_ns) {
         return luaL_error(L, "rmt rx: invalid resolution/range/buffer options");
     }
 
@@ -365,7 +381,9 @@ static int lua_driver_rmt_rx_new(lua_State *L)
     luaL_getmetatable(L, LUA_DRIVER_RMT_RX_METATABLE);
     lua_setmetatable(L, -2);
     esp_err_t claim_err = claw_lua_hw_claim_gpio(L, &ud->lease, "lua/rmt-rx", gpio_num);
-    if (claim_err != ESP_OK) return luaL_error(L, "rmt GPIO claim failed: %s", esp_err_to_name(claim_err));
+    if (claim_err != ESP_OK) {
+        return luaL_error(L, "rmt GPIO claim failed: %s", esp_err_to_name(claim_err));
+    }
 
     rmt_rx_channel_config_t rx_cfg = {
         .clk_src = RMT_CLK_SRC_DEFAULT,
@@ -423,9 +441,13 @@ static int lua_driver_rmt_tx_send(lua_State *L)
         return luaL_error(L, "rmt tx: symbol count must be 1-%d", LUA_DRIVER_RMT_MAX_SYMBOLS);
     }
 
-    if (ud->symbols) return luaL_error(L, "rmt tx has an unfinished transfer; close first");
+    if (ud->symbols) {
+        return luaL_error(L, "rmt tx has an unfinished transfer; close first");
+    }
     ud->symbols = calloc((size_t)count, sizeof(*ud->symbols));
-    if (!ud->symbols) return luaL_error(L, "rmt tx: out of memory");
+    if (!ud->symbols) {
+        return luaL_error(L, "rmt tx: out of memory");
+    }
     rmt_symbol_word_t *symbols = ud->symbols;
 
     for (lua_Integer i = 0; i < count; i++) {
@@ -442,7 +464,7 @@ static int lua_driver_rmt_tx_send(lua_State *L)
     }
 
     err = rmt_tx_wait_all_done(ud->channel, lua_driver_rmt_timeout_ms(
-                                  L, 3, LUA_DRIVER_RMT_DEFAULT_TX_TIMEOUT_MS));
+                                   L, 3, LUA_DRIVER_RMT_DEFAULT_TX_TIMEOUT_MS));
     if (err != ESP_OK) {
         return luaL_error(L, "rmt tx: wait failed: %s", esp_err_to_name(err));
     }

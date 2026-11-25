@@ -18,16 +18,19 @@ static void context(const claw_execution_context_t *ctx)
 {
     assert(ctx->source == CLAW_EXECUTION_CONSOLE && !strcmp(ctx->principal, "console"));
 }
+
 esp_err_t esp_console_cmd_register(const esp_console_cmd_t *cmd)
 {
     command = *cmd;
     return ESP_OK;
 }
+
 const char *esp_err_to_name(esp_err_t error)
 {
     (void)error;
     return "host";
 }
+
 esp_err_t claw_lua_runtime_submit(claw_lua_runtime_handle_t r, const claw_lua_request_t *req,
                                   const claw_execution_context_t *ctx, claw_lua_job_id_t id)
 {
@@ -38,6 +41,7 @@ esp_err_t claw_lua_runtime_submit(claw_lua_runtime_handle_t r, const claw_lua_re
     strcpy(id, "job-1");
     return ESP_OK;
 }
+
 esp_err_t claw_lua_runtime_wait(claw_lua_runtime_handle_t r, const char *id, const claw_execution_context_t *ctx,
                                 uint32_t ms, claw_lua_job_snapshot_t *out)
 {
@@ -51,11 +55,13 @@ esp_err_t claw_lua_runtime_wait(claw_lua_runtime_handle_t r, const char *id, con
     out->json[49152] = '\0';
     return ESP_OK;
 }
+
 esp_err_t claw_lua_runtime_get(claw_lua_runtime_handle_t r, const char *id, const claw_execution_context_t *ctx,
                                claw_lua_job_snapshot_t *out)
 {
     return claw_lua_runtime_wait(r, id, ctx, 0, out);
 }
+
 esp_err_t claw_lua_runtime_list(claw_lua_runtime_handle_t r, const claw_execution_context_t *ctx, char **out)
 {
     (void)r;
@@ -64,6 +70,7 @@ esp_err_t claw_lua_runtime_list(claw_lua_runtime_handle_t r, const claw_executio
     assert(*out);
     return ESP_OK;
 }
+
 esp_err_t claw_lua_runtime_tail(claw_lua_runtime_handle_t r, const char *id, const claw_execution_context_t *ctx,
                                 uint64_t since, size_t bytes, char **out)
 {
@@ -77,6 +84,7 @@ esp_err_t claw_lua_runtime_tail(claw_lua_runtime_handle_t r, const char *id, con
     assert(*out);
     return ESP_OK;
 }
+
 esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t r, const char *id, const claw_execution_context_t *ctx)
 {
     (void)r;
@@ -85,15 +93,18 @@ esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t r, const char *id, c
     ++cancellations;
     return cancel_error;
 }
+
 void claw_lua_runtime_buffer_free(void *buffer)
 {
     free(buffer);
 }
+
 void claw_lua_runtime_snapshot_free(claw_lua_job_snapshot_t *out)
 {
     free(out->json);
     memset(out, 0, sizeof(*out));
 }
+
 static int run(int argc, const char **argv)
 {
     return command.func_w_context(command.context, argc, (char **)argv);

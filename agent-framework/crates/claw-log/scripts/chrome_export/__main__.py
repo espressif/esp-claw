@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """CLI for the standalone Chrome Trace exporter: ``claw-trace-chrome``.
 
 uv run --package claw-trace claw-trace-chrome device.log -o trace.json

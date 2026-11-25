@@ -287,7 +287,7 @@ static void lua_lcd_parse_config(lua_State *L, int index, lua_lcd_create_config_
     out_cfg->spi_mode = lua_lcd_get_optional_int_field(L, -1, "spi_mode", 0);
     out_cfg->trans_queue_depth = lua_lcd_get_optional_int_field(L, -1, "trans_queue_depth", 10);
     out_cfg->pclk_hz = (unsigned int)lua_lcd_get_optional_int_field(
-        L, -1, "pclk_hz", (int)out_cfg->preset->default_pclk_hz);
+                           L, -1, "pclk_hz", (int)out_cfg->preset->default_pclk_hz);
     if (out_cfg->mode == LUA_LCD_BUS_MODE_SPI) {
         out_cfg->dc = lua_lcd_get_required_int_field(L, -1, "dc");
     } else {
@@ -300,7 +300,7 @@ static void lua_lcd_parse_config(lua_State *L, int index, lua_lcd_create_config_
     out_cfg->reset_gpio_num = lua_lcd_get_optional_int_field(L, -1, "reset", -1);
     out_cfg->rgb_order = lua_lcd_parse_color_space(L, color_space, out_cfg->preset->default_rgb_order);
     out_cfg->bits_per_pixel = (uint32_t)lua_lcd_get_optional_int_field(
-        L, -1, "bits_per_pixel", (int)out_cfg->preset->default_bits_per_pixel);
+                                  L, -1, "bits_per_pixel", (int)out_cfg->preset->default_bits_per_pixel);
     out_cfg->reset_active_high = lua_lcd_get_optional_bool_field(L, -1, "reset_active_high", false);
     out_cfg->x_gap = lua_lcd_get_optional_int_field(L, -1, "x_gap", 0);
     out_cfg->y_gap = lua_lcd_get_optional_int_field(L, -1, "y_gap", 0);
@@ -569,7 +569,9 @@ static int lua_lcd_device_get_info(lua_State *L)
 
 static int lua_lcd_new(lua_State *L)
 {
-    if (claw_lua_ipc_background(L)) return luaL_error(L, "background Apps cannot open the LCD");
+    if (claw_lua_ipc_background(L)) {
+        return luaL_error(L, "background Apps cannot open the LCD");
+    }
     return luaL_error(L, "lua_module_lcd: raw hardware creation is not supported until resource ownership is integrated");
 
     lua_lcd_create_config_t cfg;

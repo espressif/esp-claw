@@ -30,11 +30,13 @@ static int list_rules(int argc, char **argv)
     (void)argv;
     char *json = NULL;
     esp_err_t err = claw_event_router_list_rules_json(s_smoke->router, &json);
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         puts(json);
+    }
     claw_event_router_free_buffer(json);
     return err == ESP_OK ? 0 : 1;
 }
+
 static void completed(const claw_event_t *event, const claw_event_router_result_t *result, const claw_execution_context_t *execution, void *ctx)
 {
     (void)execution;
@@ -43,6 +45,7 @@ static void completed(const claw_event_t *event, const claw_event_router_result_
     smoke->result = *result;
     xSemaphoreGive(smoke->completed);
 }
+
 void app_main(void)
 {
     smoke_t *smoke = calloc(1, sizeof(*smoke));
@@ -51,29 +54,32 @@ void app_main(void)
     smoke->completed = xSemaphoreCreateCounting(1, 0);
     assert(smoke->completed);
     const esp_vfs_fat_mount_config_t mount = {
-        .format_if_mount_failed = false, .max_files = 8, .allocation_unit_size = 4096};
+        .format_if_mount_failed = false, .max_files = 8, .allocation_unit_size = 4096
+    };
     ESP_ERROR_CHECK(esp_vfs_fat_spiflash_mount_ro("/system", "system", &mount));
     ESP_ERROR_CHECK(esp_vfs_fat_spiflash_mount_rw_wl("/data", "storage", &mount, &smoke->storage));
     ESP_ERROR_CHECK(claw_paths_set(CLAW_PATH_SYSTEM, "/system"));
     ESP_ERROR_CHECK(claw_paths_set(CLAW_PATH_DATA, "/data"));
     claw_lua_runtime_config_t *lua = calloc(1, sizeof(*lua));
     assert(lua);
-    *lua = (claw_lua_runtime_config_t){.max_jobs = 8,
-                                       .max_concurrent = 2,
-                                       .max_script_bytes = 65536,
-                                       .max_args_bytes = 65536,
-                                       .max_vm_bytes = 512 * 1024,
-                                       .max_result_bytes = 32768,
-                                       .max_inline_result_bytes = 4096,
-                                       .log_bytes = 1024,
-                                       .result_storage_bytes = 65536,
-                                       .result_ttl_seconds = 600,
-                                       .default_timeout_ms = 1000,
-                                       .max_nested_depth = 4,
-                                       .task_stack_bytes = 16384,
-                                       .system_root = claw_paths_get(CLAW_PATH_SYSTEM),
-                                       .data_root = claw_paths_get(CLAW_PATH_DATA),
-                                       .results_dir = "/data/runtime/results"};
+    *lua = (claw_lua_runtime_config_t) {
+        .max_jobs = 8,
+        .max_concurrent = 2,
+        .max_script_bytes = 65536,
+        .max_args_bytes = 65536,
+        .max_vm_bytes = 512 * 1024,
+        .max_result_bytes = 32768,
+        .max_inline_result_bytes = 4096,
+        .log_bytes = 1024,
+        .result_storage_bytes = 65536,
+        .result_ttl_seconds = 600,
+        .default_timeout_ms = 1000,
+        .max_nested_depth = 4,
+        .task_stack_bytes = 16384,
+        .system_root = claw_paths_get(CLAW_PATH_SYSTEM),
+        .data_root = claw_paths_get(CLAW_PATH_DATA),
+        .results_dir = "/data/runtime/results"
+    };
     ESP_ERROR_CHECK(claw_lua_runtime_create(lua, &smoke->runtime));
     free(lua);
     claw_event_router_config_t config = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
@@ -88,7 +94,8 @@ void app_main(void)
     const esp_console_config_t console = {.max_cmdline_length = 512, .max_cmdline_args = 4};
     ESP_ERROR_CHECK(esp_console_init(&console));
     const esp_console_cmd_t command = {
-        .command = "router_list", .help = "List typed Lua routing rules", .func = list_rules};
+        .command = "router_list", .help = "List typed Lua routing rules", .func = list_rules
+    };
     ESP_ERROR_CHECK(esp_console_cmd_register(&command));
     int result;
     ESP_ERROR_CHECK(esp_console_run("router_list", &result));

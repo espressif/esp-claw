@@ -444,4 +444,3 @@ int lua_ble_process_events(lua_State *L)
     lua_pushinteger(L, processed);
     return 1;
 }
-

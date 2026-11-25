@@ -167,7 +167,7 @@ static esp_err_t system_ui_create_home_tile_locked(void)
     }
     inline_time = inline_time && compact_clock;
     bool show_date = !compact_clock || (!inline_time &&
-                     content_w >= SYSTEM_UI_HOME_COMPACT_TIME_WIDTH + SYSTEM_UI_HOME_COMPACT_DATE_WIDTH);
+                                        content_w >= SYSTEM_UI_HOME_COMPACT_TIME_WIDTH + SYSTEM_UI_HOME_COMPACT_DATE_WIDTH);
     ESP_RETURN_ON_ERROR(system_ui_home_create_status_bar_locked(&layout, inline_time ? compact_time_w : 0),
                         SYSTEM_UI_TAG, "create status bar failed");
 

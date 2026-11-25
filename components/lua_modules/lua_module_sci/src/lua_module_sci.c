@@ -100,7 +100,7 @@ typedef struct {
 static lua_module_sci_ud_t *lua_module_sci_get_ud(lua_State *L, int idx)
 {
     lua_module_sci_ud_t *ud = (lua_module_sci_ud_t *)luaL_checkudata(
-        L, idx, LUA_MODULE_SCI_METATABLE);
+                                  L, idx, LUA_MODULE_SCI_METATABLE);
     if (!ud || !ud->open || !ud->dev) {
         luaL_error(L, "sci: invalid or closed device");
     }
@@ -325,18 +325,26 @@ static esp_err_t lua_module_sci_release(lua_module_sci_ud_t *ud)
     ud->open = false;
     if (ud->pending_dev) {
         esp_err_t err = i2c_master_bus_rm_device(ud->pending_dev);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         ud->pending_dev = NULL;
     }
     esp_err_t err = claw_lua_hw_release(&ud->pending_lease);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     if (ud->dev) {
         err = i2c_master_bus_rm_device(ud->dev);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         ud->dev = NULL;
     }
     err = claw_lua_hw_release(&ud->lease);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     lua_driver_i2c_unref_bus(ud->bus_owner);
     ud->bus_owner = NULL;
     ud->bus = NULL;
@@ -344,12 +352,14 @@ static esp_err_t lua_module_sci_release(lua_module_sci_ud_t *ud)
 }
 
 static esp_err_t lua_module_sci_add_device(lua_State *L, lua_module_sci_ud_t *ud, uint8_t address,
-                                         claw_lua_hw_lease_t *lease, i2c_master_dev_handle_t *dev)
+                                           claw_lua_hw_lease_t *lease, i2c_master_dev_handle_t *dev)
 {
     char key[CLAW_HW_KEY_SIZE];
     const char *keys[] = {claw_hw_key_i2c_addr(key, sizeof(key), ud->port, address)};
     esp_err_t err = claw_lua_hw_claim(L, lease, "lua/sci", keys, 1);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     i2c_device_config_t config = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = address,
@@ -396,7 +406,9 @@ static int lua_module_sci_new(lua_State *L)
     esp_err_t err = lua_module_sci_add_device(L, ud, address, &ud->lease, &ud->dev);
     if (err != ESP_OK) {
         esp_err_t cleanup = lua_module_sci_release(ud);
-        if (cleanup != ESP_OK) ESP_LOGE("sci", "Open cleanup failed: %s", esp_err_to_name(cleanup));
+        if (cleanup != ESP_OK) {
+            ESP_LOGE("sci", "Open cleanup failed: %s", esp_err_to_name(cleanup));
+        }
         return luaL_error(L, "sci.new failed: %s", esp_err_to_name(err));
     }
     ud->open = true;
@@ -407,7 +419,9 @@ static int lua_module_sci_close(lua_State *L)
 {
     lua_module_sci_ud_t *ud = luaL_checkudata(L, 1, LUA_MODULE_SCI_METATABLE);
     esp_err_t err = lua_module_sci_release(ud);
-    if (err != ESP_OK) return luaL_error(L, "sci.close failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "sci.close failed: %s", esp_err_to_name(err));
+    }
     lua_pushnil(L);
     lua_setuservalue(L, 1);
     return 0;
@@ -417,7 +431,9 @@ static int lua_module_sci_gc(lua_State *L)
 {
     lua_module_sci_ud_t *ud = luaL_checkudata(L, 1, LUA_MODULE_SCI_METATABLE);
     esp_err_t err = lua_module_sci_release(ud);
-    if (err != ESP_OK) ESP_LOGE("sci", "Cleanup failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGE("sci", "Cleanup failed: %s", esp_err_to_name(err));
+    }
     return 0;
 }
 
@@ -497,7 +513,9 @@ static int lua_module_sci_set_address(lua_State *L)
     esp_err_t err = lua_module_sci_add_device(L, ud, addr, &ud->pending_lease, &ud->pending_dev);
     if (err != ESP_OK) {
         esp_err_t cleanup = claw_lua_hw_release(&ud->pending_lease);
-        if (cleanup != ESP_OK) ud->open = false;
+        if (cleanup != ESP_OK) {
+            ud->open = false;
+        }
         return luaL_error(L, "sci address reservation failed: %s", esp_err_to_name(err));
     }
     uint8_t code = lua_module_sci_command_error(ud, SCI_CMD_SET_ADDR, &addr, 1);
@@ -507,10 +525,14 @@ static int lua_module_sci_set_address(lua_State *L)
         return luaL_error(L, "sci address change failed with code %d; close and reopen at the device address", code);
     }
     err = i2c_master_bus_rm_device(ud->dev);
-    if (err != ESP_OK) return luaL_error(L, "sci address cleanup failed: %s; close the device", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "sci address cleanup failed: %s; close the device", esp_err_to_name(err));
+    }
     ud->dev = NULL;
     err = claw_lua_hw_release(&ud->lease);
-    if (err != ESP_OK) return luaL_error(L, "sci address release failed: %s; close the device", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "sci address release failed: %s; close the device", esp_err_to_name(err));
+    }
     ud->dev = ud->pending_dev;
     ud->pending_dev = NULL;
     ud->lease = ud->pending_lease;
@@ -525,7 +547,9 @@ static int lua_module_sci_set_port(lua_State *L)
 {
     lua_module_sci_ud_t *ud = lua_module_sci_get_ud(L, 1);
     lua_Integer port = luaL_checkinteger(L, 2);
-    if (port < 1 || port > 3) return luaL_error(L, "sci port must be 1, 2, or 3");
+    if (port < 1 || port > 3) {
+        return luaL_error(L, "sci port must be 1, 2, or 3");
+    }
     const char *sku = luaL_checkstring(L, 3);
     size_t len = strlen(sku);
     if (len > LUA_MODULE_SCI_MAX_SKU_LEN) {
@@ -543,7 +567,9 @@ static int lua_module_sci_get_port(lua_State *L)
 {
     lua_module_sci_ud_t *ud = lua_module_sci_get_ud(L, 1);
     lua_Integer port = luaL_checkinteger(L, 2);
-    if (port < 1 || port > 3) return luaL_error(L, "sci port must be 1, 2, or 3");
+    if (port < 1 || port > 3) {
+        return luaL_error(L, "sci port must be 1, 2, or 3");
+    }
     uint8_t cmd = lua_module_sci_port_to_cmd(L, port);
     sci_response_t resp;
     uint8_t code = SCI_ERR_NONE;
@@ -617,10 +643,25 @@ static int lua_module_sci_simple_error_cmd(lua_State *L, uint8_t cmd)
     return 1;
 }
 
-static int lua_module_sci_enable_record(lua_State *L) { return lua_module_sci_simple_error_cmd(L, SCI_CMD_RECORD_ON); }
-static int lua_module_sci_disable_record(lua_State *L) { return lua_module_sci_simple_error_cmd(L, SCI_CMD_RECORD_OFF); }
-static int lua_module_sci_oled_on(lua_State *L) { return lua_module_sci_simple_error_cmd(L, SCI_CMD_SCREEN_ON); }
-static int lua_module_sci_oled_off(lua_State *L) { return lua_module_sci_simple_error_cmd(L, SCI_CMD_SCREEN_OFF); }
+static int lua_module_sci_enable_record(lua_State *L)
+{
+    return lua_module_sci_simple_error_cmd(L, SCI_CMD_RECORD_ON);
+}
+
+static int lua_module_sci_disable_record(lua_State *L)
+{
+    return lua_module_sci_simple_error_cmd(L, SCI_CMD_RECORD_OFF);
+}
+
+static int lua_module_sci_oled_on(lua_State *L)
+{
+    return lua_module_sci_simple_error_cmd(L, SCI_CMD_SCREEN_ON);
+}
+
+static int lua_module_sci_oled_off(lua_State *L)
+{
+    return lua_module_sci_simple_error_cmd(L, SCI_CMD_SCREEN_OFF);
+}
 
 static int lua_module_sci_get_information(lua_State *L)
 {
@@ -639,10 +680,25 @@ static int lua_module_sci_get_field(lua_State *L, uint8_t cmd)
     return lua_module_sci_push_string_command(L, ud, cmd, &port_mask, 1);
 }
 
-static int lua_module_sci_get_sku(lua_State *L) { return lua_module_sci_get_field(L, SCI_CMD_GET_SKU); }
-static int lua_module_sci_get_keys(lua_State *L) { return lua_module_sci_get_field(L, SCI_CMD_GET_NAME); }
-static int lua_module_sci_get_values(lua_State *L) { return lua_module_sci_get_field(L, SCI_CMD_GET_VALUE); }
-static int lua_module_sci_get_units(lua_State *L) { return lua_module_sci_get_field(L, SCI_CMD_GET_UNIT); }
+static int lua_module_sci_get_sku(lua_State *L)
+{
+    return lua_module_sci_get_field(L, SCI_CMD_GET_SKU);
+}
+
+static int lua_module_sci_get_keys(lua_State *L)
+{
+    return lua_module_sci_get_field(L, SCI_CMD_GET_NAME);
+}
+
+static int lua_module_sci_get_values(lua_State *L)
+{
+    return lua_module_sci_get_field(L, SCI_CMD_GET_VALUE);
+}
+
+static int lua_module_sci_get_units(lua_State *L)
+{
+    return lua_module_sci_get_field(L, SCI_CMD_GET_UNIT);
+}
 
 static int lua_module_sci_key_lookup(lua_State *L, uint8_t base_cmd)
 {
@@ -659,7 +715,9 @@ static int lua_module_sci_key_lookup(lua_State *L, uint8_t base_cmd)
     uint8_t *args = stack_buf;
     size_t len = key_len;
 
-    if (key_len > LUA_MODULE_SCI_MAX_PAYLOAD) return luaL_error(L, "sci key lookup argument too long");
+    if (key_len > LUA_MODULE_SCI_MAX_PAYLOAD) {
+        return luaL_error(L, "sci key lookup argument too long");
+    }
     if (sku_len > LUA_MODULE_SCI_MAX_SKU_LEN) {
         return luaL_error(L, "sci sku length must be <= %d", LUA_MODULE_SCI_MAX_SKU_LEN);
     }
@@ -769,9 +827,9 @@ static int lua_module_sci_set_rtc(lua_State *L)
         lua_pop(L, 1);
     }
     if (values[0] < 0 || values[0] > 59 || values[1] < 0 || values[1] > 59 ||
-        values[2] < 0 || values[2] > 23 || values[3] < 1 || values[3] > 31 ||
-        values[4] < 0 || values[4] > UINT8_MAX || values[5] < 1 || values[5] > 12 ||
-        values[6] < 0 || values[6] > UINT16_MAX) {
+            values[2] < 0 || values[2] > 23 || values[3] < 1 || values[3] > 31 ||
+            values[4] < 0 || values[4] > UINT8_MAX || values[5] < 1 || values[5] > 12 ||
+            values[6] < 0 || values[6] > UINT16_MAX) {
         return luaL_error(L, "sci: invalid RTC fields");
     }
     uint8_t args[8] = {

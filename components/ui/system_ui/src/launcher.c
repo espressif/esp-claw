@@ -153,11 +153,11 @@ static void system_ui_launcher_unload_icons(void)
 }
 
 static void system_ui_launcher_scale_rgb565_nearest(const uint8_t *src,
-                                                     uint16_t src_w,
-                                                     uint16_t src_h,
-                                                     uint8_t *dst,
-                                                     uint16_t dst_w,
-                                                     uint16_t dst_h)
+                                                    uint16_t src_w,
+                                                    uint16_t src_h,
+                                                    uint8_t *dst,
+                                                    uint16_t dst_w,
+                                                    uint16_t dst_h)
 {
     const uint16_t *src_pixels = (const uint16_t *)src;
     uint16_t *dst_pixels = (uint16_t *)dst;
@@ -173,10 +173,10 @@ static void system_ui_launcher_scale_rgb565_nearest(const uint8_t *src,
 }
 
 static esp_err_t system_ui_launcher_decode_jpeg_icon(const uint8_t *jpeg_data,
-                                                      size_t jpeg_data_size,
-                                                      uint16_t target_side,
-                                                      uint8_t **out_pixels,
-                                                      size_t *out_pixels_size)
+                                                     size_t jpeg_data_size,
+                                                     uint16_t target_side,
+                                                     uint8_t **out_pixels,
+                                                     size_t *out_pixels_size)
 {
     jpeg_dec_config_t config = DEFAULT_JPEG_DEC_CONFIG();
     jpeg_dec_handle_t decoder = NULL;
@@ -242,10 +242,10 @@ static esp_err_t system_ui_launcher_decode_jpeg_icon(const uint8_t *jpeg_data,
 }
 
 static esp_err_t system_ui_launcher_load_icon_file(const char *path,
-                                                    uint16_t target_side,
-                                                    lv_image_dsc_t *out_dsc,
-                                                    uint8_t **out_data,
-                                                    size_t *out_data_size)
+                                                   uint16_t target_side,
+                                                   lv_image_dsc_t *out_dsc,
+                                                   uint8_t **out_data,
+                                                   size_t *out_data_size)
 {
     uint8_t *file_data = NULL;
     size_t file_data_size = 0;
@@ -459,9 +459,9 @@ static void system_ui_launcher_app_event_cb(lv_event_t *event)
 }
 
 static esp_err_t system_ui_launcher_create_app_card(lv_obj_t *tile,
-                                                     const system_ui_launcher_grid_t *grid,
-                                                     size_t tile_index,
-                                                     system_ui_launcher_app_t *app)
+                                                    const system_ui_launcher_grid_t *grid,
+                                                    size_t tile_index,
+                                                    system_ui_launcher_app_t *app)
 {
     int32_t col = (int32_t)(tile_index % (size_t)grid->cols);
     int32_t row = (int32_t)(tile_index / (size_t)grid->cols);

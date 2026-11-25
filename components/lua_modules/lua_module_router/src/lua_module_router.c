@@ -34,19 +34,22 @@ static int error(lua_State *L, esp_err_t err)
                                  : err == ESP_ERR_INVALID_SIZE  ? "too_large"
                                  : err == ESP_ERR_INVALID_STATE ? "conflict"
                                  : err == ESP_ERR_NO_MEM        ? "no_memory"
-                                                                : "router_failed",
+                                 : "router_failed",
                                  esp_err_to_name(err));
 }
+
 static const char *string(lua_State *L, int index, size_t max, bool optional)
 {
-    if (optional && lua_isnoneornil(L, index))
+    if (optional && lua_isnoneornil(L, index)) {
         return NULL;
+    }
     size_t size;
     luaL_checktype(L, index, LUA_TSTRING);
     const char *value = luaL_checklstring(L, index, &size);
     luaL_argcheck(L, size && size <= max && strlen(value) == size, index, "invalid string length");
     return value;
 }
+
 static int call(lua_State *L, operation_t op)
 {
     const char *value = NULL, *source = NULL;
@@ -68,22 +71,24 @@ static int call(lua_State *L, operation_t op)
         size_t bytes;
         value = lua_tolstring(L, -1, &bytes);
         luaL_argcheck(L, bytes <= 128 * 1024, 1, "rule exceeds input budget");
-    } else if (op == RULE_GET || op == RULE_REMOVE || op == EVENT_CANCEL || op == EVENT_RESULT)
+    } else if (op == RULE_GET || op == RULE_REMOVE || op == EVENT_CANCEL || op == EVENT_RESULT) {
         value = string(L, 1, op == EVENT_CANCEL || op == EVENT_RESULT ? 47 : 63, false);
-    else if (op == EVENT_PURGE) {
+    } else if (op == EVENT_PURGE) {
         value = string(L, 1, 31, true);
         source = string(L, 2, 31, true);
     }
     claw_event_router_handle_t h = claw_lua_module_context(L, "router");
-    if (!h)
+    if (!h) {
         return claw_lua_module_error(L, "unavailable", "Router is disabled");
+    }
     if (op == RULE_LIST || op == RULE_GET || op == RULE_SNAPSHOT) {
         char *json = NULL;
         esp_err_t err = op == RULE_SNAPSHOT ? claw_event_router_read_rules(h, &json, &revision)
                         : op == RULE_LIST ? claw_event_router_list_rules_json(h, &json)
-                                        : claw_event_router_get_rule_json(h, value, &json);
-        if (err != ESP_OK)
+                        : claw_event_router_get_rule_json(h, value, &json);
+        if (err != ESP_OK) {
             return error(L, err);
+        }
         claw_lua_json_push_owned(L, json);
         if (op == RULE_SNAPSHOT) {
             lua_createtable(L, 0, 2);
@@ -99,8 +104,9 @@ static int call(lua_State *L, operation_t op)
     if (op == ROUTER_STATS) {
         claw_event_router_stats_t stats;
         esp_err_t err = claw_event_router_get_stats(h, &stats);
-        if (err != ESP_OK)
+        if (err != ESP_OK) {
             return error(L, err);
+        }
         lua_createtable(L, 0, 8);
 #define STAT(name) lua_pushinteger(L, stats.name); lua_setfield(L, -2, #name)
         STAT(queued); STAT(active); STAT(parked); STAT(admitted_count); STAT(admitted_bytes); STAT(snapshots); STAT(snapshot_bytes);
@@ -114,10 +120,11 @@ static int call(lua_State *L, operation_t op)
     if (op == ROUTER_LAST || op == EVENT_RESULT) {
         claw_event_router_result_t *r = lua_newuserdatauv(L, sizeof(*r), 0);
         esp_err_t err = op == EVENT_RESULT
-                            ? claw_event_router_get_event_result(h, value, claw_lua_runtime_context(L), r)
-                            : claw_event_router_get_last_result(h, r);
-        if (err != ESP_OK)
+                        ? claw_event_router_get_event_result(h, value, claw_lua_runtime_context(L), r)
+                        : claw_event_router_get_last_result(h, r);
+        if (err != ESP_OK) {
             return error(L, err);
+        }
         lua_createtable(L, 0, 8);
 #define NUMBER(name)                                                                                                   \
     lua_pushinteger(L, r->name);                                                                                       \
@@ -141,7 +148,10 @@ static int call(lua_State *L, operation_t op)
                 lua_pushstring(L, r->command_ids[i]); lua_rawseti(L, -2, i + 1);
             }
             lua_setfield(L, -2, "command_ids");
-            if (r->command_count == 1) { lua_pushstring(L, r->command_ids[0]); lua_setfield(L, -2, "command_id"); }
+            if (r->command_count == 1) {
+                lua_pushstring(L, r->command_ids[0]);
+                lua_setfield(L, -2, "command_id");
+            }
         }
         char timestamp[24];
         snprintf(timestamp, sizeof(timestamp), "%" PRId64, r->handled_at_ms);
@@ -154,11 +164,12 @@ static int call(lua_State *L, operation_t op)
     }
     lua_createtable(L, 0, 2);
     lua_pushstring(L, op == EVENT_CANCEL || op == EVENT_PURGE ? "cancel_requested"
-                      : op == RULE_REMOVE                     ? "removed"
-                                                              : "saved");
+                   : op == RULE_REMOVE                     ? "removed"
+                   : "saved");
     lua_setfield(L, -2, "status");
-    if (claw_lua_runtime_stop_requested(L))
+    if (claw_lua_runtime_stop_requested(L)) {
         return claw_lua_module_error(L, "cancelled", "Job stopped before router operation");
+    }
     const claw_execution_context_t *ctx = claw_lua_runtime_context(L);
     size_t cancelled = 0;
     esp_err_t err;
@@ -188,8 +199,9 @@ static int call(lua_State *L, operation_t op)
         err = ESP_ERR_INVALID_ARG;
         break;
     }
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         return error(L, err);
+    }
     if (op == RULE_REPLACE) {
         char text[24];
         snprintf(text, sizeof(text), "%" PRIu64, revision);
@@ -211,32 +223,36 @@ WRAP(event_result, EVENT_RESULT)
 WRAP(list, RULE_LIST)
 WRAP(snapshot, RULE_SNAPSHOT) WRAP(replace, RULE_REPLACE) WRAP(stats, ROUTER_STATS)
 WRAP(get, RULE_GET) WRAP(add, RULE_ADD) WRAP(update, RULE_UPDATE) WRAP(remove_rule, RULE_REMOVE)
-    WRAP(reload, RULE_RELOAD) WRAP(cancel_event, EVENT_CANCEL) WRAP(purge_queue, EVENT_PURGE)
-        WRAP(last_result, ROUTER_LAST)
+WRAP(reload, RULE_RELOAD) WRAP(cancel_event, EVENT_CANCEL) WRAP(purge_queue, EVENT_PURGE)
+WRAP(last_result, ROUTER_LAST)
 #undef WRAP
-            static int open_router(lua_State *L)
+static int open_router(lua_State *L)
 {
     static const luaL_Reg functions[] = {{"list", list},
-                                         {"snapshot", snapshot}, {"replace", replace}, {"stats", stats},
-                                         {"get", get},
-                                         {"add", add},
-                                         {"update", update},
-                                         {"remove", remove_rule},
-                                         {"reload", reload},
-                                         {"cancel", cancel_event},
-                                         {"purge", purge_queue},
-                                         {"last_result", last_result},
-                                         {"result", event_result},
-                                         {NULL, NULL}};
+        {"snapshot", snapshot}, {"replace", replace}, {"stats", stats},
+        {"get", get},
+        {"add", add},
+        {"update", update},
+        {"remove", remove_rule},
+        {"reload", reload},
+        {"cancel", cancel_event},
+        {"purge", purge_queue},
+        {"last_result", last_result},
+        {"result", event_result},
+        {NULL, NULL}
+    };
     luaL_newlib(L, functions);
     return 1;
 }
+
 esp_err_t lua_module_router_register(claw_lua_runtime_handle_t runtime, claw_event_router_handle_t router)
 {
     return claw_lua_runtime_register_module(runtime, "router", open_router, router, NULL);
 }
+
 static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
 {
     return lua_module_router_register(runtime, ctx);
 }
+
 const claw_lua_module_desc_t lua_module_router_desc = {.id = "router", .install = install};

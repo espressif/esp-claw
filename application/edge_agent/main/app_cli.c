@@ -41,12 +41,14 @@ static esp_err_t register_commands(void *ctx)
     ESP_RETURN_ON_ERROR(claw_hw_registry_console_register(cli->services.hardware), TAG, "Register hwmap");
     ESP_RETURN_ON_ERROR(claw_lua_console_register(cli->services.lua), TAG, "Register Lua console");
 #if CONFIG_APP_SCHEDULER
-    if (cli->services.scheduler)
+    if (cli->services.scheduler) {
         ESP_RETURN_ON_ERROR(claw_scheduler_console_register(cli->services.scheduler), TAG, "Register scheduler");
+    }
 #endif
     if (cli->services.router) {
-        cli->router = (claw_event_router_console_config_t){
-            .router = cli->services.router, .emit_message = emit_im_message, .emit_message_ctx = cli};
+        cli->router = (claw_event_router_console_config_t) {
+            .router = cli->services.router, .emit_message = emit_im_message, .emit_message_ctx = cli
+        };
         ESP_RETURN_ON_ERROR(claw_event_router_console_register(&cli->router), TAG, "Register automation");
     }
     return ESP_OK;
@@ -85,8 +87,9 @@ esp_err_t app_cli_start(app_cli_handle_t cli, const app_cli_services_t *services
 
 void app_cli_request_stop(app_cli_handle_t cli)
 {
-    if (cli && cli->console)
+    if (cli && cli->console) {
         (void)claw_console_request_stop(cli->console);
+    }
 }
 
 esp_err_t app_cli_join(app_cli_handle_t cli, uint32_t timeout_ms)
@@ -96,8 +99,9 @@ esp_err_t app_cli_join(app_cli_handle_t cli, uint32_t timeout_ms)
 
 esp_err_t app_cli_delete(app_cli_handle_t cli)
 {
-    if (!cli)
+    if (!cli) {
         return ESP_OK;
+    }
     ESP_RETURN_ON_ERROR(claw_console_delete(cli->console), TAG, "Delete console");
     cli->console = NULL;
     ESP_RETURN_ON_ERROR(agent_host_console_delete(cli->agent), TAG, "Delete Agent console");

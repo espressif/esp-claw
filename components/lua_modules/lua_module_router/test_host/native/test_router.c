@@ -60,6 +60,7 @@ static esp_err_t lane_send(void *ctx, const claw_event_router_message_t *message
     action->complete(ESP_OK, action->complete_ctx);
     return ESP_OK;
 }
+
 static esp_err_t native_send(void *ctx, const claw_event_router_message_t *message,
                              const claw_event_router_action_context_t *action)
 {
@@ -68,12 +69,14 @@ static esp_err_t native_send(void *ctx, const claw_event_router_message_t *messa
     assert(action->execution->session_id == 42);
     assert(!action->stop_requested(action->stop_ctx));
     atomic_fetch_add(&native_calls, 1);
-    if (!strcmp(message->message, "reject"))
-        return ESP_FAIL; // Rejected begin must not wait for a callback.
+    if (!strcmp(message->message, "reject")) {
+        return ESP_FAIL;    // Rejected begin must not wait for a callback.
+    }
     assert(!strcmp(message->message, " /session new"));
     action->complete(ESP_OK, action->complete_ctx); // Completion before begin returns.
     return ESP_OK;
 }
+
 int __real_rename(const char *, const char *);
 int __real_mkdir(const char *, mode_t);
 int __wrap_mkdir(const char *path, mode_t mode)
@@ -89,8 +92,9 @@ int __wrap_rename(const char *from, const char *to)
 {
     if (atomic_load(&hold_rename)) {
         atomic_store(&rename_entered, true);
-        while (!atomic_load(&release_rename))
+        while (!atomic_load(&release_rename)) {
             usleep(1000);
+        }
     }
     int fail = atomic_load(&fail_rename);
     if (fail > 0 && atomic_fetch_sub(&fail_rename, 1) == 1) {
@@ -99,14 +103,17 @@ int __wrap_rename(const char *from, const char *to)
     }
     return __real_rename(from, to);
 }
+
 static int gate(lua_State *L)
 {
     (void)L;
     atomic_store(&gate_entered, true);
-    while (!atomic_load(&gate_release))
+    while (!atomic_load(&gate_release)) {
         usleep(1000);
+    }
     return 0;
 }
+
 static int record(lua_State *L)
 {
     const claw_execution_context_t *context = claw_lua_runtime_context(L);
@@ -119,12 +126,14 @@ static int record(lua_State *L)
     atomic_fetch_add(&observed, 1);
     return 0;
 }
+
 static int probe_open(lua_State *L)
 {
     static const luaL_Reg f[] = {{"gate", gate}, {"record", record}, {NULL, NULL}};
     luaL_newlib(L, f);
     return 1;
 }
+
 static void on_result(const claw_event_t *event, const claw_event_router_result_t *result, const claw_execution_context_t *execution, void *ctx)
 {
     (void)execution;
@@ -139,6 +148,7 @@ static void on_result(const claw_event_t *event, const claw_event_router_result_
     pthread_mutex_unlock(&result_lock);
     atomic_fetch_add(&callbacks, 1);
 }
+
 static void file(const char *path, const char *text)
 {
     FILE *f = fopen(path, "wb");
@@ -146,20 +156,25 @@ static void file(const char *path, const char *text)
     assert(fwrite(text, 1, strlen(text), f) == strlen(text));
     assert(!fclose(f));
 }
+
 static void wait_count(atomic_uint *counter, unsigned n)
 {
     int64_t deadline = esp_timer_get_time() + 5000000;
-    while (atomic_load(counter) < n && esp_timer_get_time() < deadline)
+    while (atomic_load(counter) < n && esp_timer_get_time() < deadline) {
         usleep(1000);
+    }
     assert(atomic_load(counter) >= n);
 }
+
 static void await_gate(void)
 {
     int64_t deadline = esp_timer_get_time() + 3000000;
-    while (!atomic_load(&gate_entered) && esp_timer_get_time() < deadline)
+    while (!atomic_load(&gate_entered) && esp_timer_get_time() < deadline) {
         usleep(1000);
+    }
     assert(atomic_load(&gate_entered));
 }
+
 static void event(claw_event_t *e, const char *id)
 {
     memset(e, 0, sizeof(*e));
@@ -170,6 +185,7 @@ static void event(claw_event_t *e, const char *id)
     e->payload_json = "{\"number\":7,\"flag\":true,\"items\":[null,\"雪\"]}";
     e->session_id = UINT32_MAX;
 }
+
 static char *rule(const char *path, bool with_gate, const char *value)
 {
     char *json = NULL;
@@ -191,6 +207,7 @@ static char *rule(const char *path, bool with_gate, const char *value)
     }
     return json;
 }
+
 static char *run(claw_lua_runtime_handle_t runtime, const claw_execution_context_t *ctx, const char *code)
 {
     claw_lua_job_id_t id;
@@ -198,14 +215,16 @@ static char *run(claw_lua_runtime_handle_t runtime, const claw_execution_context
     assert(claw_lua_runtime_submit(runtime, &request, ctx, id) == ESP_OK);
     claw_lua_job_snapshot_t out;
     assert(claw_lua_runtime_wait(runtime, id, ctx, 4000, &out) == ESP_OK);
-    if (out.status != CLAW_LUA_JOB_DONE)
+    if (out.status != CLAW_LUA_JOB_DONE) {
         fprintf(stderr, "Lua failed: %s\n", out.json);
+    }
     assert(out.status == CLAW_LUA_JOB_DONE);
     char *json = out.json;
     out.json = NULL;
     claw_lua_runtime_snapshot_free(&out);
     return json;
 }
+
 static void templates(void)
 {
     claw_event_t e;
@@ -250,6 +269,7 @@ static void templates(void)
     assert(router_render(value, NULL, &out) == ESP_ERR_INVALID_SIZE);
     cJSON_Delete(value);
 }
+
 typedef struct {
     claw_event_router_handle_t h;
     const char *json;
@@ -262,6 +282,7 @@ static void *held_edit(void *ctx)
     probe->result = claw_event_router_replace_rules_json(probe->h, probe->json, probe->revision, &probe->revision);
     return NULL;
 }
+
 typedef struct {
     claw_event_router_action_context_t action;
     claw_event_router_result_t result;
@@ -285,6 +306,7 @@ static esp_err_t deadline_send(void *ctx, const claw_event_router_message_t *mes
     }
     return ESP_OK;
 }
+
 static void deadline_result(const claw_event_t *e, const claw_event_router_result_t *result, const claw_execution_context_t *execution, void *ctx)
 {
     (void)execution;
@@ -293,6 +315,7 @@ static void deadline_result(const claw_event_t *e, const claw_event_router_resul
     probe->result = *result;
     atomic_fetch_add(&probe->finished, 1);
 }
+
 typedef struct {
     atomic_uint attempts, preceding, accepted, other, finished;
     atomic_bool release;
@@ -300,7 +323,7 @@ typedef struct {
     claw_event_router_result_t result;
 } retry_probe_t;
 static esp_err_t retry_preceding(void *ctx, const claw_event_router_message_t *message,
-                                  const claw_event_router_action_context_t *action)
+                                 const claw_event_router_action_context_t *action)
 {
     (void)message;
     retry_probe_t *probe = ctx;
@@ -308,6 +331,7 @@ static esp_err_t retry_preceding(void *ctx, const claw_event_router_message_t *m
     action->complete(ESP_OK, action->complete_ctx);
     return ESP_OK;
 }
+
 static esp_err_t retry_input(void *ctx, const claw_event_router_input_t *input,
                              const claw_event_router_action_context_t *action)
 {
@@ -317,24 +341,29 @@ static esp_err_t retry_input(void *ctx, const claw_event_router_input_t *input,
         action->complete(ESP_OK, action->complete_ctx);
         return ESP_OK;
     }
-    if (!probe->deadline)
+    if (!probe->deadline) {
         probe->deadline = action->execution->deadline_us;
+    }
     assert(probe->deadline == action->execution->deadline_us);
     atomic_fetch_add(&probe->attempts, 1);
-    if (!atomic_load(&probe->release))
+    if (!atomic_load(&probe->release)) {
         return ESP_ERR_NOT_FINISHED;
+    }
     atomic_fetch_add(&probe->accepted, 1);
     action->complete(ESP_OK, action->complete_ctx);
     return ESP_OK;
 }
+
 static void retry_result(const claw_event_t *e, const claw_event_router_result_t *result, const claw_execution_context_t *execution, void *ctx)
 {
     (void)execution;
     retry_probe_t *probe = ctx;
-    if (strcmp(e->text, "other"))
+    if (strcmp(e->text, "other")) {
         probe->result = *result;
+    }
     atomic_fetch_add(&probe->finished, 1);
 }
+
 static void test_native_retry(claw_lua_runtime_handle_t runtime, const char *path)
 {
     file(path, "[{\"id\":\"retry\",\"actions\":["
@@ -362,7 +391,8 @@ static void test_native_retry(claw_lua_runtime_handle_t runtime, const char *pat
         e.text = "busy";
         e.session_id = 1;
         const claw_execution_context_t ctx = {
-            .source = CLAW_EXECUTION_ROUTER, .principal = "retry-test", .session_id = 1};
+            .source = CLAW_EXECUTION_ROUTER, .principal = "retry-test", .session_id = 1
+        };
         assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
         wait_count(&probe->attempts, 2);
         event(&e, "retry-other");
@@ -372,12 +402,13 @@ static void test_native_retry(claw_lua_runtime_handle_t runtime, const char *pat
         other_ctx.session_id = 2;
         assert(claw_event_router_publish(h, &e, &other_ctx) == ESP_OK);
         wait_count(&probe->other, 1); // A busy key cannot stall other sessions.
-        if (mode == 0)
+        if (mode == 0) {
             atomic_store(&probe->release, true);
-        else if (mode == 2)
+        } else if (mode == 2) {
             assert(claw_event_router_cancel_event(h, "retry-busy", &ctx) == ESP_OK);
-        else if (mode == 3)
+        } else if (mode == 3) {
             assert(claw_event_router_stop(h, 1000) == ESP_OK);
+        }
         wait_count(&probe->finished, 2);
         assert(probe->result.action_count == 2); // No recount/replay of earlier actions.
         assert(atomic_load(&probe->preceding) == 2);
@@ -393,6 +424,7 @@ static void test_native_retry(claw_lua_runtime_handle_t runtime, const char *pat
         free(probe);
     }
 }
+
 static esp_err_t command_admission(void *ctx, const claw_execution_context_t *ingress, const char *rule_id,
                                    const char *app, const char *name, const char *json, claw_router_command_id_t id)
 {
@@ -408,7 +440,7 @@ static esp_err_t command_admission(void *ctx, const claw_execution_context_t *in
 static void test_app_command(claw_lua_runtime_handle_t runtime, const char *path)
 {
     file(path, "[{\"id\":\"press\",\"actions\":[{\"type\":\"app_command\",\"input\":{\"app_id\":\"player\","
-               "\"command\":\"pause\",\"payload\":{\"from\":\"button\"},\"reply\":true}}]}]");
+         "\"command\":\"pause\",\"payload\":{\"from\":\"button\"},\"reply\":true}}]}]");
     deadline_probe_t probe = {0};
     claw_event_router_config_t config = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
     config.runtime = runtime;
@@ -425,7 +457,7 @@ static void test_app_command(claw_lua_runtime_handle_t runtime, const char *path
     assert(!probe.result.failed_actions && probe.result.command_count == 1);
     assert(!strcmp(probe.result.command_ids[0], "0000000000000001"));
     event(&e, "script-button");
-    const claw_execution_context_t ctx = {.source=CLAW_EXECUTION_ROUTER,.principal="button",.session_id=e.session_id};
+    const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_ROUTER, .principal = "button", .session_id = e.session_id};
     assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
     wait_count(&probe.finished, 2);
     assert(probe.result.last_error == ESP_ERR_NOT_ALLOWED && !probe.result.command_count);
@@ -456,8 +488,9 @@ static void test_native_deadline(claw_lua_runtime_handle_t runtime, const char *
     const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_ROUTER, .principal = "deadline-test"};
     assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
     wait_count(&probe.started, 1);
-    while (esp_timer_get_time() < probe.action.execution->deadline_us)
+    while (esp_timer_get_time() < probe.action.execution->deadline_us) {
         usleep(1000);
+    }
     assert(probe.action.stop_requested(probe.action.stop_ctx));
     claw_event_router_stats_t stats;
     assert(claw_event_router_get_stats(h, &stats) == ESP_OK && stats.admitted_count == 1);
@@ -471,10 +504,11 @@ static void test_native_deadline(claw_lua_runtime_handle_t runtime, const char *
     assert(claw_event_router_get_stats(h, &stats) == ESP_OK && !stats.admitted_count && !stats.admitted_bytes);
     assert(claw_event_router_delete(h) == ESP_OK);
 }
+
 static void test_lanes(claw_lua_runtime_handle_t runtime, const char *path)
 {
     const char *rules = "[{\"id\":\"native\",\"ack\":\"ack {{event.source_channel}}\",\"actions\":["
-                         "{\"type\":\"im_send\",\"input\":{\"message\":\"{{event.text}}\"}}]}]";
+                        "{\"type\":\"im_send\",\"input\":{\"message\":\"{{event.text}}\"}}]}]";
     file(path, rules);
     size_t budget = 3 * (sizeof(router_event_t) + sizeof(router_execution_t)) + 512;
     claw_event_router_handle_t h;
@@ -489,11 +523,11 @@ static void test_lanes(claw_lua_runtime_handle_t runtime, const char *path)
     assert(claw_event_router_create(&config, &h) == ESP_OK);
     assert(claw_event_router_start(h) == ESP_OK);
     assert(claw_event_router_add_rule_json(h,
-        "{\"id\":\"bad\",\"actions\":[{\"type\":\"im_send\",\"input\":{\"message\":\"x\",\"channel\":{}}}]}"
-        ) == ESP_ERR_INVALID_ARG);
+                                           "{\"id\":\"bad\",\"actions\":[{\"type\":\"im_send\",\"input\":{\"message\":\"x\",\"channel\":{}}}]}"
+                                          ) == ESP_ERR_INVALID_ARG);
     assert(claw_event_router_add_rule_json(h,
-        "{\"id\":\"bad\",\"actions\":[{\"type\":\"agent_input\",\"input\":{\"text\":\"x\",\"session_id\":-1}}]}"
-        ) == ESP_ERR_INVALID_ARG);
+                                           "{\"id\":\"bad\",\"actions\":[{\"type\":\"agent_input\",\"input\":{\"text\":\"x\",\"session_id\":-1}}]}"
+                                          ) == ESP_ERR_INVALID_ARG);
     claw_execution_context_t a = {.source = CLAW_EXECUTION_ROUTER, .principal = "host", .session_id = 1};
     claw_execution_context_t b = a;
     b.session_id = 2;
@@ -523,8 +557,9 @@ static void test_lanes(claw_lua_runtime_handle_t runtime, const char *path)
     wait_count(&lane_same, 1);
     for (unsigned i = 0; i < 3000; i++) {
         assert(claw_event_router_get_stats(h, &stats) == ESP_OK);
-        if (!stats.admitted_count)
+        if (!stats.admitted_count) {
             break;
+        }
         usleep(1000);
     }
     assert(!stats.admitted_count && !stats.admitted_bytes && stats.snapshots == 1);
@@ -542,8 +577,9 @@ static void test_lanes(claw_lua_runtime_handle_t runtime, const char *path)
     atomic_store(&hold_rename, true);
     pthread_t editor;
     assert(!pthread_create(&editor, NULL, held_edit, &probe));
-    for (unsigned i = 0; i < 3000 && !atomic_load(&rename_entered); i++)
+    for (unsigned i = 0; i < 3000 && !atomic_load(&rename_entered); i++) {
         usleep(1000);
+    }
     assert(atomic_load(&rename_entered));
     assert(claw_event_router_stop(h, 10) == ESP_ERR_TIMEOUT);
     assert(claw_event_router_delete(h) == ESP_ERR_INVALID_STATE);
@@ -568,6 +604,7 @@ static esp_err_t cleanup_send(void *ctx, const claw_event_router_message_t *mess
     atomic_fetch_add(&cleanup_started, 1);
     return ESP_OK;
 }
+
 static void test_terminal_queue(claw_lua_runtime_handle_t runtime, const char *path)
 {
     file(path, "[{\"id\":\"cleanup\",\"actions\":[{\"type\":\"im_send\",\"input\":{\"message\":\"hold\"}}]}]");
@@ -590,14 +627,16 @@ static void test_terminal_queue(claw_lua_runtime_handle_t runtime, const char *p
         event(&e, cancel ? "cleanup-cancelled" : "cleanup-expired");
         ctx.deadline_us = cancel ? 0 : esp_timer_get_time() + 20000;
         assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
-        if (cancel)
+        if (cancel) {
             assert(claw_event_router_cancel_event(h, e.event_id, &ctx) == ESP_OK);
+        }
         claw_event_router_stats_t stats;
         int64_t until = esp_timer_get_time() + 1000000;
         do {
             assert(claw_event_router_get_stats(h, &stats) == ESP_OK);
-            if (!stats.queued && stats.admitted_count == 1)
+            if (!stats.queued && stats.admitted_count == 1) {
                 break;
+            }
             usleep(1000);
         } while (esp_timer_get_time() < until);
         assert(!stats.queued && stats.active == 1 && stats.admitted_count == 1);
@@ -607,7 +646,10 @@ static void test_terminal_queue(claw_lua_runtime_handle_t runtime, const char *p
     assert(claw_event_router_delete(h) == ESP_OK);
 }
 
-typedef struct { atomic_bool entered, released; atomic_uint calls; } result_probe_t;
+typedef struct {
+    atomic_bool entered, released;
+    atomic_uint calls;
+} result_probe_t;
 static void slow_result(const claw_event_t *e, const claw_event_router_result_t *r, const claw_execution_context_t *execution, void *ctx)
 {
     (void)execution;
@@ -615,8 +657,11 @@ static void slow_result(const claw_event_t *e, const claw_event_router_result_t 
     (void)r;
     result_probe_t *p = ctx;
     atomic_store(&p->entered, true);
-    while (!atomic_load(&p->released)) usleep(1000);
+    while (!atomic_load(&p->released)) {
+        usleep(1000);
+    }
 }
+
 static esp_err_t record_send(void *ctx, const claw_event_router_message_t *m,
                              const claw_event_router_action_context_t *a)
 {
@@ -626,6 +671,7 @@ static esp_err_t record_send(void *ctx, const claw_event_router_message_t *m,
     a->complete(ESP_OK, a->complete_ctx);
     return ESP_OK;
 }
+
 static void test_result_isolation(claw_lua_runtime_handle_t runtime, const char *path)
 {
     file(path, "[{\"id\":\"result\",\"actions\":[{\"type\":\"im_send\",\"input\":{\"message\":\"ok\"}}]}]");
@@ -646,7 +692,9 @@ static void test_result_isolation(claw_lua_runtime_handle_t runtime, const char 
     event(&e, "slow-result");
     assert(claw_event_router_publish(h, &e, &ctx) == ESP_OK);
     int64_t until = esp_timer_get_time() + 1000000;
-    while (!atomic_load(&probe.entered) && esp_timer_get_time() < until) usleep(1000);
+    while (!atomic_load(&probe.entered) && esp_timer_get_time() < until) {
+        usleep(1000);
+    }
     assert(atomic_load(&probe.entered));
     event(&e, "independent-action");
     ctx.session_id = 2;
@@ -656,7 +704,9 @@ static void test_result_isolation(claw_lua_runtime_handle_t runtime, const char 
     assert(receipt);
     int64_t finish = esp_timer_get_time() + 1000000;
     while (claw_event_router_get_event_result(h, "independent-action", &ctx, receipt) == ESP_ERR_NOT_FINISHED &&
-           esp_timer_get_time() < finish) usleep(1000);
+            esp_timer_get_time() < finish) {
+        usleep(1000);
+    }
     assert(claw_event_router_get_event_result(h, "slow-result", &ctx, receipt) == ESP_OK);
     event(&e, "slow-result");
     assert(claw_event_router_publish(h, &e, &ctx) == ESP_ERR_INVALID_STATE);
@@ -666,7 +716,6 @@ static void test_result_isolation(claw_lua_runtime_handle_t runtime, const char 
     assert(claw_event_router_stop(h, 3000) == ESP_OK);
     assert(claw_event_router_delete(h) == ESP_OK);
 }
-
 
 typedef struct {
     atomic_uint first, same, other;
@@ -693,6 +742,7 @@ static esp_err_t target_input(void *ctx, const claw_event_router_input_t *input,
     action->complete(ESP_OK, action->complete_ctx);
     return ESP_OK;
 }
+
 static void test_target_order(claw_lua_runtime_handle_t runtime, const char *path)
 {
     file(path, "[{\"id\":\"target\",\"actions\":[{\"type\":\"agent_input\",\"input\":{"
@@ -727,7 +777,6 @@ static void test_target_order(claw_lua_runtime_handle_t runtime, const char *pat
     free(probe);
 }
 
-
 static atomic_uint relay_calls, relay_terminal;
 static int relay(lua_State *L)
 {
@@ -738,14 +787,16 @@ static int relay(lua_State *L)
     lua_pushboolean(L, true);
     return 1;
 }
+
 static int relay_open(lua_State *L)
 {
     static const luaL_Reg functions[] = {{"next", relay}, {NULL, NULL}};
     luaL_newlib(L, functions);
     return 1;
 }
+
 static void relay_result(const claw_event_t *event, const claw_event_router_result_t *result,
-                          const claw_execution_context_t *ctx, void *user)
+                         const claw_execution_context_t *ctx, void *user)
 {
     (void)event; (void)user;
     if (ctx->event_hops == ROUTER_MAX_HOPS) {
@@ -753,15 +804,16 @@ static void relay_result(const claw_event_t *event, const claw_event_router_resu
         atomic_fetch_add(&relay_terminal, 1);
     }
 }
+
 static void test_causal_depth(const claw_lua_runtime_config_t *runtime_config, const char *path, const char *script)
 {
     claw_lua_runtime_handle_t runtime;
     assert(claw_lua_runtime_create(runtime_config, &runtime) == ESP_OK);
     file(script, "assert(require('relay').next()); local r,e=require('event_publisher').publish{"
-                 "source='sensor',event_type='sample'}; assert(r,e and e.message); return true");
+         "source='sensor',event_type='sample'}; assert(r,e and e.message); return true");
     char *json;
     assert(asprintf(&json, "[{\"id\":\"relay\",\"actions\":[{\"type\":\"run_script\","
-                          "\"input\":{\"path\":\"%s\"}}]}]", script) > 0);
+                    "\"input\":{\"path\":\"%s\"}}]}]", script) > 0);
     file(path, json); free(json);
     claw_event_router_handle_t h;
     claw_event_router_config_t config = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
@@ -792,35 +844,53 @@ esp_err_t esp_console_cmd_register(const esp_console_cmd_t *command)
     console_command = *command;
     return ESP_OK;
 }
+
 static esp_err_t emit_message(const char *source, const char *channel, const char *chat_id, const char *text, void *ctx)
 {
     assert(ctx == (void *)7);
     snprintf(emitted, sizeof(emitted), "%s/%s/%s/%s", source, channel, chat_id, text);
     return ESP_OK;
 }
+
 static int run_auto(int argc, char **argv)
 {
     return console_command.func_w_context(console_command.context, argc, argv);
 }
+
 // The `auto` command maps subcommands to router calls and the injected IM hook.
 static void check_console(void)
 {
     claw_event_router_console_config_t console = {.router = router};
-    assert(claw_event_router_console_register(&(claw_event_router_console_config_t){0}) == ESP_ERR_INVALID_ARG);
+    assert(claw_event_router_console_register(&(claw_event_router_console_config_t) {
+        0
+    }) == ESP_ERR_INVALID_ARG);
     assert(claw_event_router_console_register(&console) == ESP_OK && !strcmp(console_command.command, "auto"));
-    assert(run_auto(1, (char *[]){"auto"}) == 1);
-    assert(run_auto(2, (char *[]){"auto", "bogus"}) == 1);
-    assert(run_auto(2, (char *[]){"auto", "rules"}) == 0);
-    assert(run_auto(3, (char *[]){"auto", "rule", "missing"}) == 1);
-    assert(run_auto(3, (char *[]){"auto", "add_rule", "{}"}) == 1);
-    assert(run_auto(3, (char *[]){"auto", "delete_rule", "missing"}) == 1);
-    assert(run_auto(6, (char *[]){"auto", "emit_trigger", "cli", "type", "key", "[1]"}) == 1);
+    assert(run_auto(1, (char *[]) {"auto"}) == 1);
+    assert(run_auto(2, (char *[]) {
+        "auto", "bogus"
+    }) == 1);
+    assert(run_auto(2, (char *[]) {
+        "auto", "rules"
+    }) == 0);
+    assert(run_auto(3, (char *[]) {
+        "auto", "rule", "missing"
+    }) == 1);
+    assert(run_auto(3, (char *[]) {
+        "auto", "add_rule", "{}"
+    }) == 1);
+    assert(run_auto(3, (char *[]) {
+        "auto", "delete_rule", "missing"
+    }) == 1);
+    assert(run_auto(6, (char *[]) {
+        "auto", "emit_trigger", "cli", "type", "key", "[1]"
+    }) == 1);
     char *message[] = {"auto", "emit_message", "cli", "web", "chat", "hello", "world"};
     assert(run_auto(7, message) == 1);
     console.emit_message = emit_message;
     console.emit_message_ctx = (void *)7;
     assert(run_auto(7, message) == 0 && !strcmp(emitted, "cli/web/chat/hello world"));
 }
+
 int main(int argc, char **argv)
 {
     templates();
@@ -858,7 +928,8 @@ int main(int argc, char **argv)
                                         .result_storage_bytes = 65536,
                                         .result_ttl_seconds = 600,
                                         .task_stack_bytes = 16384,
-                                        .max_nested_depth = 4};
+                                        .max_nested_depth = 4
+                                       };
     assert(claw_lua_runtime_create(&config, &runtime) == ESP_OK);
     claw_event_router_config_t options = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
     options.runtime = runtime;
@@ -881,7 +952,8 @@ int main(int argc, char **argv)
     const claw_execution_context_t host = {.source = CLAW_EXECUTION_ROUTER, .principal = "ingress", .session_id = 42};
     const claw_execution_context_t model = {.source = CLAW_EXECUTION_MODEL, .principal = "agent:9", .session_id = 12};
     const claw_execution_context_t other = {
-        .source = CLAW_EXECUTION_MODEL, .principal = "agent:other", .session_id = 12};
+        .source = CLAW_EXECUTION_MODEL, .principal = "agent:other", .session_id = 12
+    };
     assert(claw_event_router_add_rule_json(router, "{\"id\":\"x\",\"actions\":[{\"type\":\"call_cap\"}]}") ==
            ESP_ERR_INVALID_ARG);
     assert(claw_event_router_add_rule_json(router, "{\"id\":\"x\",\"id\":\"y\",\"actions\":[{\"type\":\"drop\"}]}") ==
@@ -976,10 +1048,10 @@ int main(int argc, char **argv)
     assert(latest.route == CLAW_EVENT_ROUTER_DROPPED && latest.failed_actions == 1 && latest.action_count == 2);
     pthread_mutex_unlock(&result_lock);
     assert(claw_event_router_update_rule_json(router,
-        "{\"id\":\"test\",\"actions\":["
-        "{\"type\":\"im_send\",\"input\":{\"message\":\"{{event.text}}\"}},"
-        "{\"type\":\"im_send\",\"input\":{\"message\":\"reject\"},\"fail_open\":true},"
-        "{\"type\":\"drop\"}]}") == ESP_OK);
+                                              "{\"id\":\"test\",\"actions\":["
+                                              "{\"type\":\"im_send\",\"input\":{\"message\":\"{{event.text}}\"}},"
+                                              "{\"type\":\"im_send\",\"input\":{\"message\":\"reject\"},\"fail_open\":true},"
+                                              "{\"type\":\"drop\"}]}") == ESP_OK);
     event(&e, "native-inline");
     assert(claw_event_router_publish(router, &e, &host) == ESP_OK);
     wait_count(&callbacks, 7);

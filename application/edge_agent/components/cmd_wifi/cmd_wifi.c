@@ -127,7 +127,9 @@ static int cmd_wifi_status(void)
 static int cmd_wifi_scan(void)
 {
     wifi_manager_scan_record_t *records = calloc(WIFI_SCAN_LIMIT, sizeof(*records));
-    if (!records) return log_error("scan", ESP_ERR_NO_MEM, "scan_allocation_failed");
+    if (!records) {
+        return log_error("scan", ESP_ERR_NO_MEM, "scan_allocation_failed");
+    }
     uint16_t count = 0;
     esp_err_t err = wifi_manager_scan_aps(records, WIFI_SCAN_LIMIT, &count);
 
@@ -151,25 +153,33 @@ static int cmd_wifi_scan(void)
     return 0;
 }
 
-
 static int wait_operation(uint32_t operation)
 {
     int64_t deadline = esp_timer_get_time() + 45000000;
     for (;;) {
         cJSON *result = NULL;
         esp_err_t err = app_config_operation_json(s_settings, operation, &result);
-        if (err != ESP_OK) return log_error("apply", err, "configuration_operation_unavailable");
+        if (err != ESP_OK) {
+            return log_error("apply", err, "configuration_operation_unavailable");
+        }
         bool done = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(result, "done"));
         bool ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(result, "ok"));
         cJSON_Delete(result);
-        if (done) return ok ? 0 : log_error("apply", ESP_FAIL, "configuration_apply_failed");
-        if (esp_timer_get_time() >= deadline) return log_error("apply", ESP_ERR_TIMEOUT, "configuration_still_applying");
+        if (done) {
+            return ok ? 0 : log_error("apply", ESP_FAIL, "configuration_apply_failed");
+        }
+        if (esp_timer_get_time() >= deadline) {
+            return log_error("apply", ESP_ERR_TIMEOUT, "configuration_still_applying");
+        }
         vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
+
 static int submit_wifi(cJSON *patch, bool wait)
 {
-    if (!patch) return log_error("set", ESP_ERR_NO_MEM, "failed_to_allocate_patch");
+    if (!patch) {
+        return log_error("set", ESP_ERR_NO_MEM, "failed_to_allocate_patch");
+    }
     uint32_t operation;
     const char *message = NULL;
     esp_err_t err = app_config_submit(s_settings, patch, &operation, &message);
@@ -181,19 +191,28 @@ static int submit_wifi(cJSON *patch, bool wait)
     ESP_LOGI(TAG, "cmd=set ok=1 msg=configuration_accepted operation_id=%lu", (unsigned long)operation);
     return wait ? wait_operation(operation) : 0;
 }
+
 static int cmd_wifi_apply(void)
 {
     cJSON *patch = cJSON_CreateObject();
-    if (patch && !cJSON_AddStringToObject(patch, "_apply", "wifi")) { cJSON_Delete(patch); patch = NULL; }
+    if (patch && !cJSON_AddStringToObject(patch, "_apply", "wifi")) {
+        cJSON_Delete(patch);
+        patch = NULL;
+    }
     return submit_wifi(patch, true);
 }
+
 static int cmd_wifi_set(bool wait)
 {
-    if (!wifi_args.ssid->count) return log_error("set", ESP_ERR_INVALID_ARG, "missing_ssid");
+    if (!wifi_args.ssid->count) {
+        return log_error("set", ESP_ERR_INVALID_ARG, "missing_ssid");
+    }
     cJSON *patch = cJSON_CreateObject();
-    if (!patch) return log_error("set", ESP_ERR_NO_MEM, "failed_to_allocate_patch");
+    if (!patch) {
+        return log_error("set", ESP_ERR_NO_MEM, "failed_to_allocate_patch");
+    }
     if (!cJSON_AddStringToObject(patch, "wifi_ssid", wifi_args.ssid->sval[0]) ||
-        (wifi_args.password->count && !cJSON_AddStringToObject(patch, "wifi_password", wifi_args.password->sval[0]))) {
+            (wifi_args.password->count && !cJSON_AddStringToObject(patch, "wifi_password", wifi_args.password->sval[0]))) {
         cJSON_Delete(patch);
         return log_error("set", ESP_ERR_NO_MEM, "failed_to_allocate_patch");
     }
@@ -244,12 +263,12 @@ void register_wifi_command(app_config_handle_t settings)
     const esp_console_cmd_t wifi_cmd = {
         .command = "wifi",
         .help = "Wi-Fi operations (key=value structured log output via ESP_LOGI/LOGW).\n"
-                "Examples:\n"
-                " wifi --status\n"
-                " wifi --scan\n"
-                " wifi --set --ssid MyWiFi --password secret\n"
-                " wifi --set --ssid MyWiFi --password secret --apply\n"
-                " wifi --apply\n",
+        "Examples:\n"
+        " wifi --status\n"
+        " wifi --scan\n"
+        " wifi --set --ssid MyWiFi --password secret\n"
+        " wifi --set --ssid MyWiFi --password secret --apply\n"
+        " wifi --apply\n",
         .func = wifi_func,
         .argtable = &wifi_args,
     };

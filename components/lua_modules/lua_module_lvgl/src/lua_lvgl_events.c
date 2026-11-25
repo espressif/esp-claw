@@ -39,10 +39,14 @@ static const char *TAG = "lua_lvgl_evt";
 static void lua_lvgl_require_event_owner(lua_State *L)
 {
     esp_err_t err = lua_lvgl_lock();
-    if (err != ESP_OK) lua_lvgl_error_esp(L, "lock", err);
+    if (err != ESP_OK) {
+        lua_lvgl_error_esp(L, "lock", err);
+    }
     bool owner = s_lvgl.runtime_initialized && s_lvgl.runtime_owner == L;
     lua_lvgl_unlock();
-    if (!owner) luaL_error(L, "LVGL event callbacks must run on the owning UI job");
+    if (!owner) {
+        luaL_error(L, "LVGL event callbacks must run on the owning UI job");
+    }
 }
 
 typedef struct {
@@ -160,7 +164,9 @@ static void lua_lvgl_event_trampoline(lv_event_t *e)
         return;
     }
     sub->synthetic |= lua_lvgl_event_is_synthetic(e);
-    if (sub->queued) return;
+    if (sub->queued) {
+        return;
+    }
     lua_lvgl_enqueue_sub_locked(sub);
 }
 
@@ -430,7 +436,7 @@ static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms, lua_Integer l
 {
     int processed = 0;
     int64_t deadline_us = timeout_ms > 0 ? esp_timer_get_time() +
-        (int64_t)claw_lua_runtime_remaining_ms(L, (uint32_t)timeout_ms) * 1000 : 0;
+                          (int64_t)claw_lua_runtime_remaining_ms(L, (uint32_t)timeout_ms) * 1000 : 0;
 
     while (processed < limit) {
         lua_lvgl_event_sub_t *sub;

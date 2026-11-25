@@ -23,7 +23,7 @@ esp_err_t claw_paths_set(claw_path_root_t root, const char *path)
                         ESP_ERR_INVALID_ARG, TAG, "bad root %d", (int)root);
     ESP_RETURN_ON_FALSE(path && path[0], ESP_ERR_INVALID_ARG, TAG, "empty path");
     ESP_RETURN_ON_FALSE(strlcpy(s_root_dirs[root], path, sizeof(s_root_dirs[root])) <
-                            sizeof(s_root_dirs[root]),
+                        sizeof(s_root_dirs[root]),
                         ESP_ERR_INVALID_SIZE, TAG, "root path too long: %s", path);
     s_space_providers[root] = NULL;
     s_space_provider_ctx[root] = NULL;

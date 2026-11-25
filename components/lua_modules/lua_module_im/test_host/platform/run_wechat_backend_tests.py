@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """WeChat owner/queue/message parsing with native gateway/files and protocol call doubles."""
 from pathlib import Path
 import os

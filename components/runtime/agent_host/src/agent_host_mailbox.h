@@ -26,6 +26,6 @@ void agent_host_mailbox_open_failed(agent_host_mailbox_handle_t handle, uint32_t
 // Returns false only for untracked sessions. Never prints or calls Agent APIs.
 bool agent_host_mailbox_observe(agent_host_mailbox_handle_t handle, const agent_host_event_t *view, esp_err_t *error);
 esp_err_t agent_host_mailbox_receive(agent_host_mailbox_handle_t handle, uint32_t id, uint32_t timeout_ms,
-                                  agent_host_mailbox_event_t *out);
+                                     agent_host_mailbox_event_t *out);
 esp_err_t agent_host_mailbox_wait_closed(agent_host_mailbox_handle_t handle, uint32_t id, uint32_t timeout_ms);
 void agent_host_mailbox_event_free(agent_host_mailbox_event_t *event);

@@ -103,8 +103,12 @@ static esp_err_t mixer_apply_uac_format(struct audio_mixer_t *m)
     int channels = 0;
     int bits = 0;
     ret = esp_codec_dev_read_reg(m->codec_dev, AUDIO_MIXER_UAC_FORMAT_SAMPLE_RATE_REG, &sample_rate);
-    if (ret == ESP_CODEC_DEV_OK) ret = esp_codec_dev_read_reg(m->codec_dev, AUDIO_MIXER_UAC_FORMAT_CHANNELS_REG, &channels);
-    if (ret == ESP_CODEC_DEV_OK) ret = esp_codec_dev_read_reg(m->codec_dev, AUDIO_MIXER_UAC_FORMAT_BITS_REG, &bits);
+    if (ret == ESP_CODEC_DEV_OK) {
+        ret = esp_codec_dev_read_reg(m->codec_dev, AUDIO_MIXER_UAC_FORMAT_CHANNELS_REG, &channels);
+    }
+    if (ret == ESP_CODEC_DEV_OK) {
+        ret = esp_codec_dev_read_reg(m->codec_dev, AUDIO_MIXER_UAC_FORMAT_BITS_REG, &bits);
+    }
     if (ret != ESP_CODEC_DEV_OK || sample_rate <= 0 || channels <= 0 || bits <= 0 || bits % 8 != 0) {
         ESP_LOGE(TAG, "invalid UAC format ret=%d rate=%d ch=%d bits=%d", ret, sample_rate, channels, bits);
         return ESP_ERR_INVALID_STATE;
@@ -230,20 +234,34 @@ static esp_err_t mixer_alloc_scratch(struct audio_mixer_t *m)
 
 static void mixer_free_scratch(struct audio_mixer_t *m)
 {
-    if (m->scratch_system) { audio_mem_free(m->scratch_system); m->scratch_system = NULL; }
-    if (m->scratch_app)    { audio_mem_free(m->scratch_app);    m->scratch_app = NULL; }
-    if (m->scratch_out)    { audio_mem_free(m->scratch_out);    m->scratch_out = NULL; }
+    if (m->scratch_system) {
+        audio_mem_free(m->scratch_system);
+        m->scratch_system = NULL;
+    }
+    if (m->scratch_app)    {
+        audio_mem_free(m->scratch_app);
+        m->scratch_app = NULL;
+    }
+    if (m->scratch_out)    {
+        audio_mem_free(m->scratch_out);
+        m->scratch_out = NULL;
+    }
 }
 
 static void mixer_free_all(struct audio_mixer_t *m)
 {
-    if (m == NULL) return;
+    if (m == NULL) {
+        return;
+    }
     if (m->task != NULL) {
         m->task = NULL; /* task self-deletes when `running` goes false */
     }
     for (int i = 0; i < AUDIO_MIXER_TRACK_ROLE_COUNT; ++i) {
         mixer_delete_ring(&m->tracks[i]);
-        if (m->tracks[i].io_mtx) { vSemaphoreDelete(m->tracks[i].io_mtx); m->tracks[i].io_mtx = NULL; }
+        if (m->tracks[i].io_mtx) {
+            vSemaphoreDelete(m->tracks[i].io_mtx);
+            m->tracks[i].io_mtx = NULL;
+        }
         if (m->tracks[i].owner_tag) {
             free(m->tracks[i].owner_tag);
             m->tracks[i].owner_tag = NULL;
@@ -331,7 +349,9 @@ esp_err_t audio_mixer_start(const audio_mixer_config_t *config,
 
     m->bytes_per_frame   = (size_t)m->cfg.channels * (m->cfg.bits / 8);
     m->samples_per_frame = (m->cfg.sample_rate * m->cfg.frame_ms) / 1000;
-    if (m->samples_per_frame == 0) m->samples_per_frame = 1;
+    if (m->samples_per_frame == 0) {
+        m->samples_per_frame = 1;
+    }
     m->frame_bytes       = m->samples_per_frame * m->bytes_per_frame;
     if (m->frame_bytes == 0) {
         mixer_free_all(m);
@@ -452,7 +472,7 @@ esp_err_t audio_mixer_get_output_volume(audio_mixer_handle_t mixer, int *out_per
 esp_err_t audio_mixer_open_track(audio_mixer_handle_t mixer, audio_mixer_track_role_t role, const char *owner_tag, audio_mixer_track_handle_t *out_track)
 {
     if (mixer == NULL || out_track == NULL ||
-        owner_tag == NULL || owner_tag[0] == '\0') {
+            owner_tag == NULL || owner_tag[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
     }
     if (role != AUDIO_MIXER_TRACK_SYSTEM && role != AUDIO_MIXER_TRACK_APP) {
@@ -523,7 +543,9 @@ size_t audio_mixer_track_write(audio_mixer_track_handle_t track,
             break;
         }
         total += xStreamBufferSend(track->ring, src + total, bytes - total, 0);
-        if (total > 0) track->streaming = true;
+        if (total > 0) {
+            track->streaming = true;
+        }
         xSemaphoreGive(track->io_mtx);
         if (total == bytes || pdTICKS_TO_MS(xTaskGetTickCount() - started) >= AUDIO_MIXER_WRITE_TIMEOUT_MS) {
             break;
@@ -580,15 +602,23 @@ esp_err_t audio_mixer_track_info(audio_mixer_track_handle_t track, uint32_t *sam
         return ESP_ERR_INVALID_ARG;
     }
     const audio_mixer_config_t *cfg = &track->parent->cfg;
-    if (sample_rate) *sample_rate = cfg->sample_rate;
-    if (channels)    *channels    = cfg->channels;
-    if (bits)        *bits        = cfg->bits;
+    if (sample_rate) {
+        *sample_rate = cfg->sample_rate;
+    }
+    if (channels) {
+        *channels    = cfg->channels;
+    }
+    if (bits) {
+        *bits        = cfg->bits;
+    }
     return ESP_OK;
 }
 
 esp_err_t audio_mixer_track_get_status(audio_mixer_track_handle_t track, audio_mixer_track_status_t *status)
 {
-    if (!track || !track->parent || !status) return ESP_ERR_INVALID_ARG;
+    if (!track || !track->parent || !status) {
+        return ESP_ERR_INVALID_ARG;
+    }
     xSemaphoreTake(track->io_mtx, portMAX_DELAY);
     if (!track->open || !track->ring) {
         xSemaphoreGive(track->io_mtx);

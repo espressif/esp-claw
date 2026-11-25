@@ -1,5 +1,6 @@
 idf_component_register(
     SRCS
+        "crates/claw-sys/csrc/claw_rs_atomic.c"
         "crates/claw-sys/csrc/claw_rs_idf_compat.c"
         "crates/claw-sys/csrc/claw_rs_http_init.c"
         "crates/claw-sys/csrc/claw_rs_http_poll.c"

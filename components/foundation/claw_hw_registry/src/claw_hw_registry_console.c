@@ -29,8 +29,9 @@ static int hwmap_command(void *ctx, int argc, char **argv)
     // The registry may grow between sizing and copying; retry a bounded number of times.
     for (unsigned attempt = 0; attempt < HWMAP_QUERY_ATTEMPTS; attempt++) {
         err = claw_hw_registry_query(ctx, resource, entries, capacity, &count);
-        if (err != ESP_ERR_INVALID_SIZE)
+        if (err != ESP_ERR_INVALID_SIZE) {
             break;
+        }
         free(entries);
         entries = calloc(count, sizeof(*entries));
         if (!entries) {
@@ -57,8 +58,9 @@ static int hwmap_command(void *ctx, int argc, char **argv)
 
 esp_err_t claw_hw_registry_console_register(claw_hw_registry_handle_t registry)
 {
-    if (!registry)
+    if (!registry) {
         return ESP_ERR_INVALID_ARG;
+    }
     const esp_console_cmd_t command = {
         .command = "hwmap",
         .help = "Dump the hardware lease registry: hwmap [query <resource>]",

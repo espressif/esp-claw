@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Private VM/job boundary; neither side exposes its owning object layout.
 #pragma once
 #include <stdatomic.h>
@@ -48,7 +53,7 @@ void claw_lua_runtime_load_modules(claw_lua_runtime_handle_t handle, lua_State *
 bool claw_lua_runtime_cleanup_modules(claw_lua_runtime_handle_t handle, lua_State *L);
 bool claw_lua_runtime_path_allowed(claw_lua_runtime_handle_t handle, const char *path);
 esp_err_t claw_lua_runtime_execute_child(const claw_lua_vm_call_t *parent,
-                                       const claw_lua_request_t *request, char **out_json);
+                                         const claw_lua_request_t *request, char **out_json);
 
 claw_lua_cancel_handle_t claw_lua_cancel_create(claw_lua_cancel_handle_t parent);
 void claw_lua_cancel_release(claw_lua_cancel_handle_t cancel);

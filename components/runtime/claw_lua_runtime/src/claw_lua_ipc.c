@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // The endpoint outlives a closed job while a driver, observer or sender retains it.
 #include "claw_lua_internal.h"
 #include <limits.h>
@@ -44,11 +49,17 @@ esp_err_t claw_lua_ipc_create(claw_lua_budget_handle_t budget, const claw_lua_ip
     *out = NULL;
     unsigned depth = cfg ? cfg->depth : 0, bytes = cfg ? cfg->item_bytes : 0;
     if (!!depth != !!bytes || depth > CLAW_IPC_MAX_DEPTH || bytes > CLAW_IPC_MAX_BYTES ||
-        (cfg && cfg->stream_bytes > CLAW_IPC_MAX_STREAM_BYTES))
+            (cfg && cfg->stream_bytes > CLAW_IPC_MAX_STREAM_BYTES)) {
         return ESP_ERR_INVALID_ARG;
+    }
     claw_lua_ipc_handle_t e = calloc(1, sizeof(*e));
-    if (!e) return ESP_ERR_NO_MEM;
-    if (pthread_mutex_init(&e->lock, NULL)) { free(e); return ESP_ERR_NO_MEM; }
+    if (!e) {
+        return ESP_ERR_NO_MEM;
+    }
+    if (pthread_mutex_init(&e->lock, NULL)) {
+        free(e);
+        return ESP_ERR_NO_MEM;
+    }
     atomic_init(&e->refs, 1);
     atomic_init(&e->signals, 0);
     e->budget = budget;
@@ -58,28 +69,41 @@ esp_err_t claw_lua_ipc_create(claw_lua_budget_handle_t budget, const claw_lua_ip
     e->item_bytes = bytes;
     const size_t align = _Alignof(ipc_slot_t);
     e->stride = (sizeof(ipc_slot_t) + bytes + align - 1) / align * align;
-    if (depth) e->slots = claw_lua_budget_resize(budget, NULL, 0, depth * e->stride);
+    if (depth) {
+        e->slots = claw_lua_budget_resize(budget, NULL, 0, depth * e->stride);
+    }
     e->stream_bytes = cfg ? cfg->stream_bytes : 0;
-    if (e->stream_bytes) e->stream = claw_lua_budget_resize(budget, NULL, 0, e->stream_bytes);
+    if (e->stream_bytes) {
+        e->stream = claw_lua_budget_resize(budget, NULL, 0, e->stream_bytes);
+    }
     if (!e->wake || (depth && !e->slots) || (e->stream_bytes && !e->stream)) {
         claw_lua_ipc_release(e);
         return ESP_ERR_NO_MEM;
     }
     e->observer = observer;
     e->backing_allocations = (depth != 0) + (e->stream_bytes != 0);
-    if (observer) claw_lua_ipc_retain(observer);
+    if (observer) {
+        claw_lua_ipc_retain(observer);
+    }
     *out = e;
     return ESP_OK;
 }
 
-void claw_lua_ipc_retain(claw_lua_ipc_handle_t e) { if (e) atomic_fetch_add(&e->refs, 1); }
+void claw_lua_ipc_retain(claw_lua_ipc_handle_t e)
+{
+    if (e) {
+        atomic_fetch_add(&e->refs, 1);
+    }
+}
 
 static void clear_slots(claw_lua_ipc_handle_t e)
 {
     // Closed first: nobody can read or append while producer callbacks run.
     while (e->count) {
         ipc_slot_t *slot = slot_at(e, e->head);
-        if (slot->lease.release) slot->lease.release(slot->lease.object);
+        if (slot->lease.release) {
+            slot->lease.release(slot->lease.object);
+        }
         e->head = (e->head + 1) % e->depth;
         e->count--;
     }
@@ -95,26 +119,38 @@ static void clear_slots(claw_lua_ipc_handle_t e)
 
 void claw_lua_ipc_release(claw_lua_ipc_handle_t e)
 {
-    if (!e || atomic_fetch_sub(&e->refs, 1) != 1) return;
+    if (!e || atomic_fetch_sub(&e->refs, 1) != 1) {
+        return;
+    }
     clear_slots(e);
-    if (e->progress) claw_lua_budget_resize(e->budget, e->progress, CLAW_IPC_PROGRESS_BYTES + 1, 0);
+    if (e->progress) {
+        claw_lua_budget_resize(e->budget, e->progress, CLAW_IPC_PROGRESS_BYTES + 1, 0);
+    }
     claw_lua_budget_release(e->budget);
     claw_lua_ipc_release(e->observer);
-    if (e->wake) vSemaphoreDelete(e->wake);
+    if (e->wake) {
+        vSemaphoreDelete(e->wake);
+    }
     pthread_mutex_destroy(&e->lock);
     free(e);
 }
 
 void claw_lua_ipc_signal(claw_lua_ipc_handle_t e, unsigned bits)
 {
-    if (!e) return;
-    if (bits) atomic_fetch_or(&e->signals, bits);
+    if (!e) {
+        return;
+    }
+    if (bits) {
+        atomic_fetch_or(&e->signals, bits);
+    }
     xSemaphoreGive(e->wake);
 }
 
 bool claw_lua_ipc_signal_from_isr(claw_lua_ipc_handle_t e)
 {
-    if (!e) return false;
+    if (!e) {
+        return false;
+    }
     atomic_fetch_or(&e->signals, CLAW_IPC_DRIVER);
 #ifdef ESP_PLATFORM
     BaseType_t woken = pdFALSE;
@@ -128,12 +164,16 @@ bool claw_lua_ipc_signal_from_isr(claw_lua_ipc_handle_t e)
 
 void claw_lua_ipc_clear_signal(claw_lua_ipc_handle_t e, unsigned bits)
 {
-    if (e) atomic_fetch_and(&e->signals, ~bits);
+    if (e) {
+        atomic_fetch_and(&e->signals, ~bits);
+    }
 }
 
 void claw_lua_ipc_finish(claw_lua_ipc_handle_t e)
 {
-    if (!e) return;
+    if (!e) {
+        return;
+    }
     pthread_mutex_lock(&e->lock);
     e->closed = true;
     pthread_mutex_unlock(&e->lock);
@@ -159,7 +199,9 @@ bool claw_lua_ipc_is_closed(claw_lua_ipc_handle_t e)
 
 void claw_lua_ipc_unwatch(claw_lua_ipc_handle_t e)
 {
-    if (!e) return;
+    if (!e) {
+        return;
+    }
     pthread_mutex_lock(&e->lock);
     claw_lua_ipc_handle_t observer = e->observer;
     e->observer = NULL;
@@ -169,31 +211,46 @@ void claw_lua_ipc_unwatch(claw_lua_ipc_handle_t e)
 
 bool claw_lua_ipc_pinned(claw_lua_ipc_handle_t e)
 {
-    if (!e) return false;
+    if (!e) {
+        return false;
+    }
     pthread_mutex_lock(&e->lock);
     bool pinned = e->observer != NULL;
     pthread_mutex_unlock(&e->lock);
     return pinned;
 }
 
-size_t claw_lua_ipc_item_bytes(claw_lua_ipc_handle_t e) { return e ? e->item_bytes : 0; }
+size_t claw_lua_ipc_item_bytes(claw_lua_ipc_handle_t e)
+{
+    return e ? e->item_bytes : 0;
+}
 
 static esp_err_t push(claw_lua_ipc_handle_t e, const void *data, size_t length, claw_ipc_lease_t lease)
 {
-    if (!e) return ESP_ERR_NOT_SUPPORTED;
+    if (!e) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     pthread_mutex_lock(&e->lock);
     esp_err_t err = ESP_OK;
-    if (e->closed) err = ESP_ERR_INVALID_STATE;
-    else if (!e->depth) err = ESP_ERR_NOT_SUPPORTED;
-    else if (length > e->item_bytes) err = ESP_ERR_INVALID_SIZE;
-    else if (e->count == e->depth) err = CLAW_LUA_ERR_BUSY;
-    else {
+    if (e->closed) {
+        err = ESP_ERR_INVALID_STATE;
+    } else if (!e->depth) {
+        err = ESP_ERR_NOT_SUPPORTED;
+    } else if (length > e->item_bytes) {
+        err = ESP_ERR_INVALID_SIZE;
+    } else if (e->count == e->depth) {
+        err = CLAW_LUA_ERR_BUSY;
+    } else {
         ipc_slot_t *slot = slot_at(e, (e->head + e->count) % e->depth);
         slot->length = length;
         slot->lease = lease;
-        if (length) memcpy(slot + 1, data, length);
+        if (length) {
+            memcpy(slot + 1, data, length);
+        }
         e->count++;
-        if (e->count > e->peak_count) e->peak_count = e->count;
+        if (e->count > e->peak_count) {
+            e->peak_count = e->count;
+        }
         claw_lua_ipc_signal(e, 0);
     }
     pthread_mutex_unlock(&e->lock);
@@ -202,38 +259,60 @@ static esp_err_t push(claw_lua_ipc_handle_t e, const void *data, size_t length, 
 
 esp_err_t claw_lua_ipc_send(claw_lua_ipc_handle_t e, const void *data, size_t length)
 {
-    if (!data && length) return ESP_ERR_INVALID_ARG;
-    return push(e, data, length, (claw_ipc_lease_t){0});
+    if (!data && length) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return push(e, data, length, (claw_ipc_lease_t) {
+        0
+    });
 }
 
 esp_err_t claw_lua_ipc_send_typed(claw_lua_ipc_handle_t e, const void *type, const void *data, size_t length)
 {
-    if (!type || (!data && length)) return ESP_ERR_INVALID_ARG;
-    return push(e, data, length, (claw_ipc_lease_t){.type = type});
+    if (!type || (!data && length)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return push(e, data, length, (claw_ipc_lease_t) {
+        .type = type
+    });
 }
 
 esp_err_t claw_lua_ipc_send_lease(claw_lua_ipc_handle_t e, claw_ipc_lease_t lease)
 {
-    if (!lease.object || !lease.type || !lease.release) return ESP_ERR_INVALID_ARG;
+    if (!lease.object || !lease.type || !lease.release) {
+        return ESP_ERR_INVALID_ARG;
+    }
     return push(e, NULL, 0, lease);
 }
 
 static esp_err_t pop(claw_lua_ipc_handle_t e, const void *type, claw_ipc_lease_t *lease,
                      void *buffer, size_t capacity, size_t *length)
 {
-    if (!e || !e->depth) return ESP_ERR_NOT_SUPPORTED;
+    if (!e || !e->depth) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     pthread_mutex_lock(&e->lock);
     esp_err_t err = ESP_OK;
-    if (e->closed) err = ESP_ERR_INVALID_STATE;
-    else if (!e->count) err = ESP_ERR_NOT_FINISHED;
-    else {
+    if (e->closed) {
+        err = ESP_ERR_INVALID_STATE;
+    } else if (!e->count) {
+        err = ESP_ERR_NOT_FINISHED;
+    } else {
         ipc_slot_t *slot = slot_at(e, e->head);
-        if (type != slot->lease.type) err = ESP_ERR_INVALID_RESPONSE;
-        else if (slot->length > capacity) err = ESP_ERR_INVALID_SIZE;
-        else {
-            if (length) *length = slot->length;
-            if (slot->length) memcpy(buffer, slot + 1, slot->length);
-            if (lease) *lease = slot->lease;
+        if (type != slot->lease.type) {
+            err = ESP_ERR_INVALID_RESPONSE;
+        } else if (slot->length > capacity) {
+            err = ESP_ERR_INVALID_SIZE;
+        } else {
+            if (length) {
+                *length = slot->length;
+            }
+            if (slot->length) {
+                memcpy(buffer, slot + 1, slot->length);
+            }
+            if (lease) {
+                *lease = slot->lease;
+            }
             e->head = (e->head + 1) % e->depth;
             e->count--;
         }
@@ -244,40 +323,59 @@ static esp_err_t pop(claw_lua_ipc_handle_t e, const void *type, claw_ipc_lease_t
 
 esp_err_t claw_lua_ipc_recv(claw_lua_ipc_handle_t e, void *buffer, size_t capacity, size_t *length)
 {
-    if (!buffer || !length) return ESP_ERR_INVALID_ARG;
+    if (!buffer || !length) {
+        return ESP_ERR_INVALID_ARG;
+    }
     return pop(e, NULL, NULL, buffer, capacity, length);
 }
+
 esp_err_t claw_lua_ipc_recv_lease(claw_lua_ipc_handle_t e, const void *type, claw_ipc_lease_t *lease)
 {
-    if (!type || !lease) return ESP_ERR_INVALID_ARG;
+    if (!type || !lease) {
+        return ESP_ERR_INVALID_ARG;
+    }
     return pop(e, type, lease, NULL, 0, NULL);
 }
 
 esp_err_t claw_lua_ipc_recv_typed(claw_lua_ipc_handle_t e, const void *type, void *buffer, size_t capacity, size_t *length)
 {
-    if (!type || !buffer || !length) return ESP_ERR_INVALID_ARG;
+    if (!type || !buffer || !length) {
+        return ESP_ERR_INVALID_ARG;
+    }
     return pop(e, type, NULL, buffer, capacity, length);
 }
 
 unsigned claw_lua_ipc_ready(claw_lua_ipc_handle_t e, unsigned mask)
 {
-    if (!e) return 0;
+    if (!e) {
+        return 0;
+    }
     unsigned ready = atomic_fetch_and(&e->signals, ~(mask & ~CLAW_IPC_LVGL)) & mask;
     pthread_mutex_lock(&e->lock);
-    if (!e->closed && e->count) ready |= CLAW_IPC_INBOX;
-    if (!e->closed && e->available) ready |= CLAW_IPC_STREAM;
-    if (e->soft_cancel) ready |= CLAW_IPC_CANCEL;
+    if (!e->closed && e->count) {
+        ready |= CLAW_IPC_INBOX;
+    }
+    if (!e->closed && e->available) {
+        ready |= CLAW_IPC_STREAM;
+    }
+    if (e->soft_cancel) {
+        ready |= CLAW_IPC_CANCEL;
+    }
     pthread_mutex_unlock(&e->lock);
     return ready & mask;
 }
 
 bool claw_lua_ipc_sleep(claw_lua_ipc_handle_t e, int64_t deadline)
 {
-    if (!e) return false;
+    if (!e) {
+        return false;
+    }
     TickType_t wait = portMAX_DELAY;
     if (deadline) {
         int64_t left = deadline - esp_timer_get_time();
-        if (left <= 0) return false;
+        if (left <= 0) {
+            return false;
+        }
         uint64_t ms = ((uint64_t)left + 999) / 1000;
 #ifdef ESP_PLATFORM
         uint64_t ticks = (ms * configTICK_RATE_HZ + 999) / 1000;
@@ -285,19 +383,27 @@ bool claw_lua_ipc_sleep(claw_lua_ipc_handle_t e, int64_t deadline)
         uint64_t ticks = pdMS_TO_TICKS(ms);
 #endif
         wait = ticks >= portMAX_DELAY ? portMAX_DELAY - 1 : (TickType_t)ticks;
-        if (!wait) wait = 1;
+        if (!wait) {
+            wait = 1;
+        }
     }
     return xSemaphoreTake(e->wake, wait) == pdTRUE || (deadline && esp_timer_get_time() < deadline);
 }
 
 esp_err_t claw_lua_ipc_request_cancel(claw_lua_ipc_handle_t e)
 {
-    if (!e) return ESP_ERR_INVALID_ARG;
+    if (!e) {
+        return ESP_ERR_INVALID_ARG;
+    }
     pthread_mutex_lock(&e->lock);
     bool closed = e->closed;
-    if (!closed) e->soft_cancel = true;
+    if (!closed) {
+        e->soft_cancel = true;
+    }
     pthread_mutex_unlock(&e->lock);
-    if (!closed) claw_lua_ipc_signal(e, 0);
+    if (!closed) {
+        claw_lua_ipc_signal(e, 0);
+    }
     return closed ? ESP_ERR_INVALID_STATE : ESP_OK;
 }
 
@@ -309,25 +415,33 @@ bool claw_lua_ipc_cancel_requested(claw_lua_ipc_handle_t e)
 void claw_lua_ipc_stats(claw_lua_ipc_handle_t e, claw_lua_ipc_stats_t *out)
 {
     pthread_mutex_lock(&e->lock);
-    *out = (claw_lua_ipc_stats_t){.queued = e->closed ? 0 : e->count, .peak_queued = e->peak_count,
+    *out = (claw_lua_ipc_stats_t) {
+        .queued = e->closed ? 0 : e->count, .peak_queued = e->peak_count,
         .backing_allocations = e->backing_allocations,
-        .stream_available = e->closed ? 0 : e->available, .stream_capacity = e->stream_bytes, .dropped_bytes = e->dropped};
+        .stream_available = e->closed ? 0 : e->available, .stream_capacity = e->stream_bytes, .dropped_bytes = e->dropped
+    };
     pthread_mutex_unlock(&e->lock);
 }
 
 esp_err_t claw_lua_ipc_stream_claim(claw_lua_ipc_handle_t e)
 {
-    if (!e || !e->stream_bytes) return ESP_ERR_NOT_SUPPORTED;
+    if (!e || !e->stream_bytes) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     pthread_mutex_lock(&e->lock);
     esp_err_t err = e->closed ? ESP_ERR_INVALID_STATE : e->writer ? CLAW_LUA_ERR_BUSY : ESP_OK;
-    if (err == ESP_OK) e->writer = true;
+    if (err == ESP_OK) {
+        e->writer = true;
+    }
     pthread_mutex_unlock(&e->lock);
     return err;
 }
 
 void claw_lua_ipc_stream_detach(claw_lua_ipc_handle_t e)
 {
-    if (!e) return;
+    if (!e) {
+        return;
+    }
     pthread_mutex_lock(&e->lock);
     e->writer = false;
     pthread_mutex_unlock(&e->lock);
@@ -335,21 +449,29 @@ void claw_lua_ipc_stream_detach(claw_lua_ipc_handle_t e)
 
 esp_err_t claw_lua_ipc_stream_write(claw_lua_ipc_handle_t e, const void *data, size_t bytes, size_t *written)
 {
-    if (!e || !data || !written) return ESP_ERR_INVALID_ARG;
+    if (!e || !data || !written) {
+        return ESP_ERR_INVALID_ARG;
+    }
     pthread_mutex_lock(&e->lock);
     esp_err_t err = e->closed || !e->writer ? ESP_ERR_INVALID_STATE : ESP_OK;
     if (err == ESP_OK) {
         size_t n = e->stream_bytes - e->available;
-        if (n > bytes) n = bytes;
+        if (n > bytes) {
+            n = bytes;
+        }
         size_t tail = (e->read_at + e->available) % e->stream_bytes;
         size_t first = e->stream_bytes - tail;
-        if (first > n) first = n;
+        if (first > n) {
+            first = n;
+        }
         memcpy(e->stream + tail, data, first);
         memcpy(e->stream, (const unsigned char *)data + first, n - first);
         e->available += n;
         e->dropped += bytes - n;
         *written = n;
-        if (n) claw_lua_ipc_signal(e, 0);
+        if (n) {
+            claw_lua_ipc_signal(e, 0);
+        }
     }
     pthread_mutex_unlock(&e->lock);
     return err;
@@ -357,13 +479,17 @@ esp_err_t claw_lua_ipc_stream_write(claw_lua_ipc_handle_t e, const void *data, s
 
 esp_err_t claw_lua_ipc_stream_read(claw_lua_ipc_handle_t e, void *buffer, size_t capacity, size_t *length)
 {
-    if (!e || !buffer || !length || !e->stream_bytes) return ESP_ERR_INVALID_ARG;
+    if (!e || !buffer || !length || !e->stream_bytes) {
+        return ESP_ERR_INVALID_ARG;
+    }
     pthread_mutex_lock(&e->lock);
     esp_err_t err = e->closed ? ESP_ERR_INVALID_STATE : ESP_OK;
     if (err == ESP_OK) {
         size_t n = e->available < capacity ? e->available : capacity;
         size_t first = e->stream_bytes - e->read_at;
-        if (first > n) first = n;
+        if (first > n) {
+            first = n;
+        }
         memcpy(buffer, e->stream + e->read_at, first);
         memcpy((unsigned char *)buffer + first, e->stream, n - first);
         e->available -= n;
@@ -376,8 +502,12 @@ esp_err_t claw_lua_ipc_stream_read(claw_lua_ipc_handle_t e, void *buffer, size_t
 
 esp_err_t claw_lua_ipc_progress(claw_lua_ipc_handle_t e, const char *json, size_t len)
 {
-    if (!e || !json) return ESP_ERR_INVALID_ARG;
-    if (len > CLAW_IPC_PROGRESS_BYTES) return ESP_ERR_INVALID_SIZE;
+    if (!e || !json) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (len > CLAW_IPC_PROGRESS_BYTES) {
+        return ESP_ERR_INVALID_SIZE;
+    }
     pthread_mutex_lock(&e->lock);
     if (e->closed) {
         pthread_mutex_unlock(&e->lock);
@@ -385,7 +515,9 @@ esp_err_t claw_lua_ipc_progress(claw_lua_ipc_handle_t e, const char *json, size_
     }
     if (!e->progress) {
         e->progress = claw_lua_budget_resize(e->budget, NULL, 0, CLAW_IPC_PROGRESS_BYTES + 1);
-        if (e->progress) e->backing_allocations++;
+        if (e->progress) {
+            e->backing_allocations++;
+        }
     }
     esp_err_t err = e->progress ? ESP_OK : ESP_ERR_NO_MEM;
     if (err == ESP_OK) {
@@ -415,7 +547,9 @@ esp_err_t claw_lua_ipc_read_progress(claw_lua_ipc_handle_t e, uint64_t *sequence
     if (e->progress) {
         *json = strdup(e->progress);
         err = *json ? ESP_OK : ESP_ERR_NO_MEM;
-        if (*json) *sequence = e->sequence;
+        if (*json) {
+            *sequence = e->sequence;
+        }
     }
     pthread_mutex_unlock(&e->lock);
     return err;
@@ -426,16 +560,19 @@ claw_lua_ipc_handle_t claw_lua_ipc_self(lua_State *L)
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
     return call ? call->ipc : NULL;
 }
+
 const char *claw_lua_ipc_app(lua_State *L)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
     return call ? call->app_id : NULL;
 }
+
 const char *claw_lua_ipc_instance(lua_State *L)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
     return call && call->app_id ? call->app_instance : NULL;
 }
+
 bool claw_lua_ipc_background(lua_State *L)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);

@@ -511,7 +511,9 @@ static int lua_driver_mcpwm_new(lua_State *L)
         config.channel_count > 1 ? claw_hw_key_gpio(key_b, sizeof(key_b), config.gpio[1]) : NULL,
     };
     esp_err_t err = claw_lua_hw_claim(L, &ud->lease, "lua/mcpwm", keys, config.channel_count);
-    if (err == ESP_OK) err = lua_driver_mcpwm_create(ud);
+    if (err == ESP_OK) {
+        err = lua_driver_mcpwm_create(ud);
+    }
     if (err != ESP_OK) {
         (void)lua_driver_mcpwm_destroy(ud);
         return luaL_error(L, "mcpwm new failed: %s", esp_err_to_name(err));

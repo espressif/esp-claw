@@ -30,13 +30,16 @@ static void set_job_title(system_ui_task_item_t *item, const char *path, const c
         const char *slash = strrchr(path, '/');
         title = slash ? slash + 1 : path;
     }
-    if (job_value_is_empty(title) && !job_value_is_empty(name))
+    if (job_value_is_empty(title) && !job_value_is_empty(name)) {
         title = name;
-    if (job_value_is_empty(title))
+    }
+    if (job_value_is_empty(title)) {
         title = job_id ? job_id : "";
+    }
     size_t len = strlen(title);
-    if (len > 4 && !strcmp(title + len - 4, ".lua"))
+    if (len > 4 && !strcmp(title + len - 4, ".lua")) {
         len -= 4;
+    }
     snprintf(item->title, sizeof(item->title), "%.*s", (int)len, title);
 }
 
@@ -49,24 +52,27 @@ static const char *job_string(const cJSON *item, const char *name)
 static size_t jobs_provider(system_ui_task_item_t *out, size_t max, void *ctx)
 {
     claw_lua_runtime_handle_t lua = out && max ? app_runtime_acquire_lua(ctx) : NULL;
-    if (!lua)
+    if (!lua) {
         return 0;
+    }
     char *json = NULL;
     esp_err_t err = claw_lua_runtime_list(lua, &s_launcher_context, &json);
     app_runtime_release(ctx);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         return 0;
+    }
     cJSON *jobs = cJSON_Parse(json);
     free(json);
     size_t count = 0;
     const cJSON *job;
-    cJSON_ArrayForEach(job, jobs)
-    {
+    cJSON_ArrayForEach(job, jobs) {
         const char *status = job_string(job, "status");
-        if (strcmp(status, "queued") && strcmp(status, "running") && strcmp(status, "stopping"))
+        if (strcmp(status, "queued") && strcmp(status, "running") && strcmp(status, "stopping")) {
             continue;
-        if (count == max)
+        }
+        if (count == max) {
             break;
+        }
         const char *id = job_string(job, "job_id");
         strlcpy(out[count].id, id, sizeof(out[count].id));
         set_job_title(&out[count], job_string(job, "path"), job_string(job, "name"), id);
@@ -83,13 +89,15 @@ static size_t jobs_provider(system_ui_task_item_t *out, size_t max, void *ctx)
 static esp_err_t cancel_jobs(app_runtime_handle_t runtime, const char *job_id)
 {
     claw_lua_runtime_handle_t lua = app_runtime_acquire_lua(runtime);
-    if (!lua)
+    if (!lua) {
         return ESP_ERR_INVALID_STATE;
+    }
     esp_err_t err = job_id ? claw_lua_runtime_cancel(lua, job_id, &s_launcher_context)
-                           : claw_lua_runtime_cancel_all(lua, NULL, &s_launcher_context);
+                    : claw_lua_runtime_cancel_all(lua, NULL, &s_launcher_context);
     app_runtime_release(runtime);
-    if (err == ESP_OK)
+    if (err == ESP_OK) {
         (void)system_ui_refresh_tasks();
+    }
     return err;
 }
 
@@ -105,8 +113,9 @@ static esp_err_t stop_all_jobs(void *ctx)
 
 static bool action_is_lua_script(const char *action)
 {
-    if (!action || action[0] != '/' || strstr(action, ".."))
+    if (!action || action[0] != '/' || strstr(action, "..")) {
         return false;
+    }
     size_t len = strlen(action);
     return len > 4 && !strcmp(action + len - 4, ".lua");
 }
@@ -118,15 +127,17 @@ static void launcher_select(const system_ui_launcher_item_t *selection, void *ct
         return;
     }
     claw_app_service_handle_t apps = app_runtime_acquire_apps(ctx);
-    if (!apps)
+    if (!apps) {
         return;
+    }
     claw_lua_job_id_t id;
     esp_err_t err = claw_app_service_start(apps, selection->id, selection->args_json, true, &s_launcher_context, id);
     app_runtime_release(ctx);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         ESP_LOGE(TAG, "launcher submission failed: %s", esp_err_to_name(err));
-    else
+    } else {
         ESP_LOGI(TAG, "launcher accepted job=%s action=%s", id, selection->action);
+    }
 }
 
 #if CONFIG_SYSTEM_UI_HOME_LOBSTER
@@ -135,14 +146,17 @@ static esp_err_t get_agent_activity(system_ui_agent_activity_t *out, void *ctx)
 {
     agent_host_handle_t agent = app_runtime_acquire_agent(ctx);
     if (!agent) {
-        *out = (system_ui_agent_activity_t){.phase = SYSTEM_UI_AGENT_NOT_READY};
+        *out = (system_ui_agent_activity_t) {
+            .phase = SYSTEM_UI_AGENT_NOT_READY
+        };
         return ESP_OK;
     }
     agent_host_activity_t activity;
     esp_err_t err = agent_host_try_get_activity(agent, &activity);
     app_runtime_release(ctx);
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         return err;
+    }
 
     static const system_ui_agent_result_t results[] = {
         [AGENT_HOST_TURN_NONE] = SYSTEM_UI_AGENT_RESULT_NONE,
@@ -152,9 +166,10 @@ static esp_err_t get_agent_activity(system_ui_agent_activity_t *out, void *ctx)
         [AGENT_HOST_TURN_INTERRUPTED] = SYSTEM_UI_AGENT_RESULT_INTERRUPTED,
     };
     system_ui_agent_phase_t phase = SYSTEM_UI_AGENT_IDLE;
-    if (activity.active_turns)
+    if (activity.active_turns) {
         phase = activity.active_turns > activity.waiting_turns ? SYSTEM_UI_AGENT_WORKING : SYSTEM_UI_AGENT_WAITING;
-    *out = (system_ui_agent_activity_t){
+    }
+    *out = (system_ui_agent_activity_t) {
         .phase = phase,
         .last_result = results[activity.last_result],
         .completion_seq = activity.completion_seq,
@@ -207,11 +222,13 @@ void app_ui_refresh_tasks(void)
 
 void app_ui_reload_home(void)
 {
-    if (!system_ui_is_started())
+    if (!system_ui_is_started()) {
         return;
+    }
     esp_err_t err = system_ui_reload_home();
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         ESP_LOGW(TAG, "Reload UI after launcher change failed: %s", esp_err_to_name(err));
+    }
 }
 
 #else

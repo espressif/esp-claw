@@ -67,9 +67,9 @@ esp_err_t test_wifi_connect(const char *ssid, const char *password)
         ESP_ERROR_CHECK(esp_wifi_init(&init_config));
 
         ESP_ERROR_CHECK(esp_event_handler_instance_register(
-            WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL, NULL));
+                            WIFI_EVENT, ESP_EVENT_ANY_ID, &wifi_event_handler, NULL, NULL));
         ESP_ERROR_CHECK(esp_event_handler_instance_register(
-            IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event_handler, NULL, NULL));
+                            IP_EVENT, IP_EVENT_STA_GOT_IP, &wifi_event_handler, NULL, NULL));
 
         s_wifi_event_group = xEventGroupCreate();
         s_initialized = true;
@@ -88,8 +88,8 @@ esp_err_t test_wifi_connect(const char *ssid, const char *password)
     ESP_ERROR_CHECK(esp_wifi_start());
 
     EventBits_t bits = xEventGroupWaitBits(
-        s_wifi_event_group, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
-        pdFALSE, pdFALSE, portMAX_DELAY);
+                           s_wifi_event_group, WIFI_CONNECTED_BIT | WIFI_FAIL_BIT,
+                           pdFALSE, pdFALSE, portMAX_DELAY);
 
     if (bits & WIFI_CONNECTED_BIT) {
         ESP_LOGI(TAG, "connected to ssid=%s", ssid);

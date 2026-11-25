@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """claw-trace: parse claw-log's flat-tree ``TRACE`` format and rebuild the tree.
 
 See ``claw-log/docs/trace-format.md`` for the authoritative grammar.

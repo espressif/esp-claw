@@ -380,12 +380,19 @@ static esp_err_t init_mock_codecs(void)
 esp_err_t __wrap_esp_board_manager_get_device_handle(const char *name, void **out)
 {
     static dev_audio_codec_handles_t output, input;
-    if (!name || !out) return ESP_ERR_INVALID_ARG;
+    if (!name || !out) {
+        return ESP_ERR_INVALID_ARG;
+    }
     output.codec_dev = s_output_codec.dev;
     input.codec_dev = s_input_codec.dev;
-    if (!strcmp(name, "audio_dac")) *out = &output;
-    else if (!strcmp(name, "audio_adc")) *out = &input;
-    else { *out = NULL; return ESP_ERR_NOT_FOUND; }
+    if (!strcmp(name, "audio_dac")) {
+        *out = &output;
+    } else if (!strcmp(name, "audio_adc")) {
+        *out = &input;
+    } else {
+        *out = NULL;
+        return ESP_ERR_NOT_FOUND;
+    }
     return ESP_OK;
 }
 
@@ -422,8 +429,8 @@ static int lua_audio_test_wait_output(lua_State *L)
     luaL_argcheck(L, minimum > 0, 1, "expected positive byte count");
     TickType_t start = xTaskGetTickCount();
     while (atomic_load(&s_output_codec.data.write_bytes) < (uint32_t)minimum &&
-           xTaskGetTickCount() - start < pdMS_TO_TICKS(TEST_OUTPUT_WAIT_MS) &&
-           !claw_lua_runtime_stop_requested(L)) {
+            xTaskGetTickCount() - start < pdMS_TO_TICKS(TEST_OUTPUT_WAIT_MS) &&
+            !claw_lua_runtime_stop_requested(L)) {
         vTaskDelay(1);
     }
     lua_pushboolean(L, atomic_load(&s_output_codec.data.write_bytes) >= (uint32_t)minimum);
@@ -454,10 +461,16 @@ static esp_err_t init_lua_runtime(void)
         .system_root = "/system", .data_root = TEST_FATFS_BASE_PATH, .results_dir = TEST_FATFS_BASE_PATH "/lua_results",
     };
     esp_err_t err = claw_lua_runtime_create(&config, &s_runtime);
-    if (err != ESP_OK) return err;
+    if (err != ESP_OK) {
+        return err;
+    }
     err = lua_module_audio_register(s_runtime);
-    if (err == ESP_OK) err = lua_module_storage_register(s_runtime);
-    if (err == ESP_OK) err = claw_lua_runtime_register_module(s_runtime, "audio_test", luaopen_audio_test, NULL, NULL);
+    if (err == ESP_OK) {
+        err = lua_module_storage_register(s_runtime);
+    }
+    if (err == ESP_OK) {
+        err = claw_lua_runtime_register_module(s_runtime, "audio_test", luaopen_audio_test, NULL, NULL);
+    }
     return err == ESP_OK ? claw_lua_runtime_start(s_runtime) : err;
 }
 

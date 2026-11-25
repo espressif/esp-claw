@@ -648,10 +648,10 @@ static esp_err_t display_service_load_board_display(dev_display_lcd_config_t **o
     }
     /* RAW RGB565 pixels are little-endian; only big-endian panel IO needs a byte swap. */
     s_display.raw_rgb565_swap = lcd_cfg->bits_per_pixel == 16 &&
-        (s_display.info.panel_interface == DISPLAY_SERVICE_PANEL_INTERFACE_SPI ||
-         s_display.info.panel_interface == DISPLAY_SERVICE_PANEL_INTERFACE_I80 ||
-         s_display.info.panel_interface == DISPLAY_SERVICE_PANEL_INTERFACE_PARLIO) &&
-        lcd_cfg->data_endian == LCD_RGB_DATA_ENDIAN_BIG;
+                                (s_display.info.panel_interface == DISPLAY_SERVICE_PANEL_INTERFACE_SPI ||
+                                 s_display.info.panel_interface == DISPLAY_SERVICE_PANEL_INTERFACE_I80 ||
+                                 s_display.info.panel_interface == DISPLAY_SERVICE_PANEL_INTERFACE_PARLIO) &&
+                                lcd_cfg->data_endian == LCD_RGB_DATA_ENDIAN_BIG;
     (void)esp_lcd_panel_disp_on_off(s_display.panel, true);
     return ESP_OK;
 #endif
@@ -1110,7 +1110,7 @@ void display_service_set_default_screen_locked(lv_obj_t *screen)
     // Keep LVGL's refresh task on a live screen while the UI deletes its root.
     // The adapter owns and releases the initial blank screen with the display.
     if (!screen && s_display.display && s_display.idle_screen && s_display.default_screen &&
-        lv_display_get_screen_active(s_display.display) == s_display.default_screen) {
+            lv_display_get_screen_active(s_display.display) == s_display.default_screen) {
         lv_screen_load(s_display.idle_screen);
     }
     s_display.default_screen = screen;
@@ -1358,7 +1358,9 @@ static void display_service_swap_rgb565(uint8_t *dst, const uint8_t *src, size_t
     if ((((uintptr_t)dst | (uintptr_t)src) & 1U) == 0) {
         uint16_t *dst16 = (uint16_t *)dst;
         const uint16_t *src16 = (const uint16_t *)src;
-        for (size_t i = 0; i < pixels; ++i) dst16[i] = __builtin_bswap16(src16[i]);
+        for (size_t i = 0; i < pixels; ++i) {
+            dst16[i] = __builtin_bswap16(src16[i]);
+        }
         return;
     }
     for (size_t i = 0; i < pixels; ++i) {
@@ -1368,7 +1370,7 @@ static void display_service_swap_rgb565(uint8_t *dst, const uint8_t *src, size_t
 }
 
 static esp_err_t display_service_dummy_draw_blit_staged_locked(int x_start, int y_start, int x_end, int y_end,
-                                                                const void *frame_buffer, size_t stride_bytes, bool wait)
+                                                               const void *frame_buffer, size_t stride_bytes, bool wait)
 {
     ESP_RETURN_ON_FALSE(wait, ESP_ERR_NOT_SUPPORTED, TAG, "staged RAW blit requires wait=true");
     ESP_RETURN_ON_FALSE(x_start >= 0 && y_start >= 0 && x_end > x_start && y_end > y_start &&
@@ -1378,7 +1380,9 @@ static esp_err_t display_service_dummy_draw_blit_staged_locked(int x_start, int 
     const size_t bytes_per_pixel = s_display.info.bits_per_pixel / 8;
     ESP_RETURN_ON_FALSE(bytes_per_pixel == 2 || bytes_per_pixel == 3, ESP_ERR_NOT_SUPPORTED, TAG, "RAW pixel format unsupported");
     const size_t row_bytes = (size_t)width * bytes_per_pixel;
-    if (stride_bytes == 0) stride_bytes = row_bytes;
+    if (stride_bytes == 0) {
+        stride_bytes = row_bytes;
+    }
     ESP_RETURN_ON_FALSE(stride_bytes >= row_bytes && (size_t)(height - 1) <= (SIZE_MAX - row_bytes) / stride_bytes,
                         ESP_ERR_INVALID_ARG, TAG, "RAW stride invalid");
     if (s_display.raw_staging_bytes < row_bytes) {
@@ -1388,7 +1392,9 @@ static esp_err_t display_service_dummy_draw_blit_staged_locked(int x_start, int 
         /* Prefer a smaller DMA buffer to copying through PSRAM. Reuse it for every rectangle. */
         for (;;) {
             strip = heap_caps_aligned_alloc(16, capacity, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-            if (strip != NULL || capacity <= minimum) break;
+            if (strip != NULL || capacity <= minimum) {
+                break;
+            }
             capacity = capacity / 2 < minimum ? minimum : capacity / 2;
         }
         if (strip == NULL) {
@@ -1404,26 +1410,36 @@ static esp_err_t display_service_dummy_draw_blit_staged_locked(int x_start, int 
         s_display.raw_staging_bytes = capacity;
     }
     int rows_per_chunk = s_display.raw_staging_bytes / row_bytes;
-    if (rows_per_chunk > height) rows_per_chunk = height;
+    if (rows_per_chunk > height) {
+        rows_per_chunk = height;
+    }
     const uint8_t *source = frame_buffer;
     for (int row = 0; row < height; row += rows_per_chunk) {
         const int rows = height - row < rows_per_chunk ? height - row : rows_per_chunk;
         if (stride_bytes == row_bytes) {
             const uint8_t *src = source + (size_t)row * row_bytes;
             size_t chunk_bytes = (size_t)rows * row_bytes;
-            if (s_display.raw_rgb565_swap) display_service_swap_rgb565(s_display.raw_staging, src, chunk_bytes / 2);
-            else memcpy(s_display.raw_staging, src, chunk_bytes);
+            if (s_display.raw_rgb565_swap) {
+                display_service_swap_rgb565(s_display.raw_staging, src, chunk_bytes / 2);
+            } else {
+                memcpy(s_display.raw_staging, src, chunk_bytes);
+            }
         } else {
             for (int i = 0; i < rows; ++i) {
                 const uint8_t *src = source + (size_t)(row + i) * stride_bytes;
                 uint8_t *dst = s_display.raw_staging + (size_t)i * row_bytes;
-                if (s_display.raw_rgb565_swap) display_service_swap_rgb565(dst, src, width);
-                else memcpy(dst, src, row_bytes);
+                if (s_display.raw_rgb565_swap) {
+                    display_service_swap_rgb565(dst, src, width);
+                } else {
+                    memcpy(dst, src, row_bytes);
+                }
             }
         }
         esp_err_t err = esp_lv_adapter_dummy_draw_blit(s_display.display, x_start, y_start + row, x_end, y_start + row + rows,
-                                                        s_display.raw_staging, true);
-        if (err != ESP_OK) return err;
+                                                       s_display.raw_staging, true);
+        if (err != ESP_OK) {
+            return err;
+        }
     }
     return ESP_OK;
 }
@@ -1456,7 +1472,9 @@ static esp_err_t display_service_dummy_draw_blit(const char *owner,
         ret = ESP_ERR_INVALID_ARG;
     } else {
         const size_t row_bytes = (size_t)(x_end - x_start) * (s_display.info.bits_per_pixel / 8);
-        if (stride_bytes == 0) stride_bytes = row_bytes;
+        if (stride_bytes == 0) {
+            stride_bytes = row_bytes;
+        }
         ret = s_display.raw_rgb565_swap || stride_bytes != row_bytes ?
               display_service_dummy_draw_blit_staged_locked(x_start, y_start, x_end, y_end, frame_buffer, stride_bytes, wait) :
               esp_lv_adapter_dummy_draw_blit(s_display.display, x_start, y_start, x_end, y_end, frame_buffer, wait);

@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Pure rich-text conversion: no publishing or downloads before the complete bounded content is valid.
 #include "feishu_internal.h"
 #include <stdlib.h>
@@ -8,37 +13,49 @@ typedef struct {
 } buffer_t;
 static esp_err_t append(buffer_t *b, const char *text, size_t length)
 {
-    if (length > CLAW_IM_TEXT_BYTES - b->len)
+    if (length > CLAW_IM_TEXT_BYTES - b->len) {
         return ESP_ERR_INVALID_SIZE;
+    }
     size_t needed = b->len + length + 1;
     if (needed > b->cap) {
         size_t capacity = b->cap ? b->cap * 2 : 1024;
-        if (capacity < needed)
+        if (capacity < needed) {
             capacity = needed;
-        if (capacity > CLAW_IM_TEXT_BYTES + 1)
+        }
+        if (capacity > CLAW_IM_TEXT_BYTES + 1) {
             capacity = CLAW_IM_TEXT_BYTES + 1;
+        }
         char *next = realloc(b->buf, capacity);
-        if (!next)
+        if (!next) {
             return ESP_ERR_NO_MEM;
+        }
         b->buf = next;
         b->cap = capacity;
     }
-    if (length)
+    if (length) {
         memcpy(b->buf + b->len, text, length);
+    }
     b->len += length;
     b->buf[b->len] = 0;
     return ESP_OK;
 }
+
 static esp_err_t add_attachment(feishu_post_t *out, const char *kind, const char *key, const char *name)
 {
-    for (size_t i = 0; i < out->attachment_count; i++)
-        if (!strcmp(out->attachments[i].kind, kind) && !strcmp(out->attachments[i].key, key))
+    for (size_t i = 0; i < out->attachment_count; i++) {
+        if (!strcmp(out->attachments[i].kind, kind) && !strcmp(out->attachments[i].key, key)) {
             return ESP_OK;
-    if (out->attachment_count == FEISHU_MAX_ATTACHMENTS || strlen(key) >= 256 || strlen(name) >= 256)
+        }
+    }
+    if (out->attachment_count == FEISHU_MAX_ATTACHMENTS || strlen(key) >= 256 || strlen(name) >= 256) {
         return ESP_ERR_INVALID_SIZE;
-    out->attachments[out->attachment_count++] = (feishu_attachment_t){.kind = kind, .key = key, .name = name};
+    }
+    out->attachments[out->attachment_count++] = (feishu_attachment_t) {
+        .kind = kind, .key = key, .name = name
+    };
     return ESP_OK;
 }
+
 static bool post_post_has_style(cJSON *style, const char *name)
 {
     cJSON *item = NULL;
@@ -47,8 +64,7 @@ static bool post_post_has_style(cJSON *style, const char *name)
         return false;
     }
 
-    cJSON_ArrayForEach(item, style)
-    {
+    cJSON_ArrayForEach(item, style) {
         if (cJSON_IsString(item) && item->valuestring && strcmp(item->valuestring, name) == 0) {
             return true;
         }
@@ -81,8 +97,7 @@ static cJSON *post_post_select_body(cJSON *root)
         }
     }
 
-    cJSON_ArrayForEach(body, root)
-    {
+    cJSON_ArrayForEach(body, root) {
         content = cJSON_IsObject(body) ? cJSON_GetObjectItem(body, "content") : NULL;
         if (cJSON_IsArray(content)) {
             return body;
@@ -187,9 +202,9 @@ static esp_err_t post_post_append_element(buffer_t *markdown, cJSON *element, fe
             return post_post_append_styled_text(markdown, text, style_json);
         }
         if ((err = append(markdown, "[", 1)) != ESP_OK ||
-            (err = post_post_append_styled_text(markdown, text, style_json)) != ESP_OK ||
-            (err = append(markdown, "](", 2)) != ESP_OK || (err = append(markdown, href, strlen(href))) != ESP_OK ||
-            (err = append(markdown, ")", 1)) != ESP_OK) {
+                (err = post_post_append_styled_text(markdown, text, style_json)) != ESP_OK ||
+                (err = append(markdown, "](", 2)) != ESP_OK || (err = append(markdown, href, strlen(href))) != ESP_OK ||
+                (err = append(markdown, ")", 1)) != ESP_OK) {
             return err;
         }
         return ESP_OK;
@@ -199,7 +214,7 @@ static esp_err_t post_post_append_element(buffer_t *markdown, cJSON *element, fe
         user_id_json = cJSON_GetObjectItem(element, "user_id");
         name_json = cJSON_GetObjectItem(element, "user_name");
         if (cJSON_IsString(user_id_json) && user_id_json->valuestring &&
-            strcmp(user_id_json->valuestring, "all") == 0) {
+                strcmp(user_id_json->valuestring, "all") == 0) {
             return append(markdown, "@all", 4);
         }
         if (cJSON_IsString(name_json) && name_json->valuestring && name_json->valuestring[0]) {
@@ -224,10 +239,11 @@ static esp_err_t post_post_append_element(buffer_t *markdown, cJSON *element, fe
             return ESP_OK;
         }
         err = add_attachment(out, "image", key, "");
-        if (err != ESP_OK)
+        if (err != ESP_OK) {
             return err;
+        }
         if ((err = append(markdown, "![image](feishu:image:", sizeof("![image](feishu:image:") - 1)) != ESP_OK ||
-            (err = append(markdown, key, strlen(key))) != ESP_OK || (err = append(markdown, ")", 1)) != ESP_OK) {
+                (err = append(markdown, key, strlen(key))) != ESP_OK || (err = append(markdown, ")", 1)) != ESP_OK) {
             return err;
         }
         return ESP_OK;
@@ -238,16 +254,17 @@ static esp_err_t post_post_append_element(buffer_t *markdown, cJSON *element, fe
         key = cJSON_IsString(file_key_json) ? file_key_json->valuestring : NULL;
         name_json = cJSON_GetObjectItem(element, "file_name");
         text = cJSON_IsString(name_json) && name_json->valuestring && name_json->valuestring[0] ? name_json->valuestring
-                                                                                                : "file";
+               : "file";
         if (!key || !key[0]) {
             return append(markdown, text, strlen(text));
         }
         err = add_attachment(out, "file", key, text);
-        if (err != ESP_OK)
+        if (err != ESP_OK) {
             return err;
+        }
         if ((err = append(markdown, "[", 1)) != ESP_OK || (err = append(markdown, text, strlen(text))) != ESP_OK ||
-            (err = append(markdown, "](feishu:file:", sizeof("](feishu:file:") - 1)) != ESP_OK ||
-            (err = append(markdown, key, strlen(key))) != ESP_OK || (err = append(markdown, ")", 1)) != ESP_OK) {
+                (err = append(markdown, "](feishu:file:", sizeof("](feishu:file:") - 1)) != ESP_OK ||
+                (err = append(markdown, key, strlen(key))) != ESP_OK || (err = append(markdown, ")", 1)) != ESP_OK) {
             return err;
         }
         return ESP_OK;
@@ -259,11 +276,11 @@ static esp_err_t post_post_append_element(buffer_t *markdown, cJSON *element, fe
             return err;
         }
         if (cJSON_IsString(language_json) && language_json->valuestring && language_json->valuestring[0] &&
-            (err = append(markdown, language_json->valuestring, strlen(language_json->valuestring))) != ESP_OK) {
+                (err = append(markdown, language_json->valuestring, strlen(language_json->valuestring))) != ESP_OK) {
             return err;
         }
         if ((err = append(markdown, "\n", 1)) != ESP_OK || (err = append(markdown, text, strlen(text))) != ESP_OK ||
-            (err = append(markdown, "\n```\n", 5)) != ESP_OK) {
+                (err = append(markdown, "\n```\n", 5)) != ESP_OK) {
             return err;
         }
         return ESP_OK;
@@ -278,46 +295,53 @@ static esp_err_t post_post_append_element(buffer_t *markdown, cJSON *element, fe
 
 esp_err_t feishu_post_parse(cJSON *root, feishu_post_t *out)
 {
-    if (!out)
+    if (!out) {
         return ESP_ERR_INVALID_ARG;
+    }
     memset(out, 0, sizeof(*out));
     cJSON *body = post_post_select_body(root);
     cJSON *content = cJSON_GetObjectItemCaseSensitive(body, "content");
-    if (!cJSON_IsArray(content))
+    if (!cJSON_IsArray(content)) {
         return ESP_ERR_INVALID_RESPONSE;
+    }
     buffer_t b = {0};
     esp_err_t err = append(&b, "", 0);
     const char *title = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "title"));
     if (err == ESP_OK && title && *title) {
         err = append(&b, "**", 2);
-        if (err == ESP_OK)
+        if (err == ESP_OK) {
             err = append(&b, title, strlen(title));
-        if (err == ESP_OK)
+        }
+        if (err == ESP_OK) {
             err = append(&b, "**\n\n", 4);
+        }
     }
     cJSON *paragraph, *element;
-    cJSON_ArrayForEach(paragraph, content)
-    {
-        if (err != ESP_OK)
+    cJSON_ArrayForEach(paragraph, content) {
+        if (err != ESP_OK) {
             break;
-        if (!cJSON_IsArray(paragraph))
-            continue;
-        cJSON_ArrayForEach(element, paragraph)
-        {
-            err = post_post_append_element(&b, element, out);
-            if (err != ESP_OK)
-                break;
         }
-        if (err == ESP_OK)
+        if (!cJSON_IsArray(paragraph)) {
+            continue;
+        }
+        cJSON_ArrayForEach(element, paragraph) {
+            err = post_post_append_element(&b, element, out);
+            if (err != ESP_OK) {
+                break;
+            }
+        }
+        if (err == ESP_OK) {
             err = append(&b, "\n", 1);
+        }
     }
     if (err != ESP_OK) {
         free(b.buf);
         memset(out, 0, sizeof(*out));
         return err;
     }
-    while (b.len && strchr("\r\n \t", b.buf[b.len - 1]))
+    while (b.len && strchr("\r\n \t", b.buf[b.len - 1])) {
         b.buf[--b.len] = 0;
+    }
     out->text = b.buf;
     return ESP_OK;
 }

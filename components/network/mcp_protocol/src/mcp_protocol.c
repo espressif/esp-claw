@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Apply the MCP SDK's 16-bit wire limit to the shared bounded JSON parser.
 #include "mcp_protocol.h"
 #include "claw_json.h"

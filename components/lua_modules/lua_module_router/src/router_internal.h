@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 // Private router state: immutable rules snapshots, owned event queue and short state locks.
 #pragma once
 #include "claw_event_router.h"

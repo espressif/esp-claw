@@ -34,26 +34,32 @@ static esp_err_t runtime_handler(httpd_req_t *req)
     http_server_runtime_release();
     return err;
 }
+
 const http_server_runtime_t *http_server_runtime_acquire(void)
 {
     const http_server_runtime_t *runtime = s_ctx.runtime.acquire ? s_ctx.runtime.acquire(s_ctx.runtime.ctx) : NULL;
-    if (runtime)
+    if (runtime) {
         atomic_store(&s_ctx.services_view, runtime);
+    }
     return runtime;
 }
+
 void http_server_runtime_release(void)
 {
     s_ctx.runtime.release(s_ctx.runtime.ctx);
 }
+
 const http_server_runtime_t *http_server_runtime(void)
 {
     return atomic_load(&s_ctx.services_view);
 }
+
 esp_err_t http_server_register_runtime_route(httpd_handle_t server, const httpd_uri_t *route)
 {
     // route must be a static descriptor: the SDK stores this borrowed context.
-    if (!route || !route->handler)
+    if (!route || !route->handler) {
         return ESP_ERR_INVALID_ARG;
+    }
     httpd_uri_t guarded = *route;
     guarded.handler = runtime_handler;
     guarded.user_ctx = (void *)route;

@@ -40,27 +40,27 @@ esp_err_t claw_scheduler_build_state_path(const char *schedules_path, char *out_
 void claw_scheduler_apply_defaults(claw_scheduler_item_t *item);
 esp_err_t claw_scheduler_validate_item(const claw_scheduler_item_t *item);
 esp_err_t claw_scheduler_compute_next_fire(const claw_scheduler_item_t *item,
-                                          int64_t anchor_ms,
-                                          int run_count,
-                                          int64_t *out_next_fire_ms);
+                                           int64_t anchor_ms,
+                                           int run_count,
+                                           int64_t *out_next_fire_ms);
 esp_err_t claw_scheduler_load_items(const char *path,
-                                   claw_scheduler_item_t *items,
-                                   size_t max_items,
-                                   size_t *out_count);
+                                    claw_scheduler_item_t *items,
+                                    size_t max_items,
+                                    size_t *out_count);
 esp_err_t claw_scheduler_parse_item_json_string(const char *json, claw_scheduler_item_t *item);
 esp_err_t claw_scheduler_save_items(const char *path,
-                                   const claw_scheduler_entry_t *entries,
-                                   size_t entry_count);
+                                    const claw_scheduler_entry_t *entries,
+                                    size_t entry_count);
 esp_err_t claw_scheduler_load_state(const char *path,
-                                   claw_scheduler_entry_t *entries,
-                                   size_t entry_count);
+                                    claw_scheduler_entry_t *entries,
+                                    size_t entry_count);
 esp_err_t claw_scheduler_save_state(const char *path,
-                                   const claw_scheduler_entry_t *entries,
-                                   size_t entry_count);
+                                    const claw_scheduler_entry_t *entries,
+                                    size_t entry_count);
 esp_err_t claw_scheduler_build_aux_path(const char *path,
-                                       const char *suffix,
-                                       char *out_path,
-                                       size_t out_path_size);
+                                        const char *suffix,
+                                        char *out_path,
+                                        size_t out_path_size);
 esp_err_t claw_scheduler_entry_to_json(const claw_scheduler_entry_t *entry,
-                                      bool include_item,
-                                      cJSON **out_json);
+                                       bool include_item,
+                                       cJSON **out_json);

@@ -62,7 +62,9 @@ int lua_lvgl_line_set_points(lua_State *L)
     lua_lvgl_obj_record_t *record = ud->record;
     lv_point_precise_t *points = record->line_points;
     size_t size = count * sizeof(*points);
-    if (count != record->line_point_count) points = malloc(size);
+    if (count != record->line_point_count) {
+        points = malloc(size);
+    }
     if (!points) {
         lua_lvgl_unlock();
         ESP_LOGE("lua_lvgl", "Line allocation failed (%zu bytes)", size);
@@ -72,7 +74,9 @@ int lua_lvgl_line_set_points(lua_State *L)
     lv_obj_invalidate(obj);
     memcpy(points, source, size);
     lv_line_set_points(obj, points, count);
-    if (points != record->line_points) free(record->line_points);
+    if (points != record->line_points) {
+        free(record->line_points);
+    }
     record->line_points = points;
     record->line_point_count = count;
     lua_lvgl_unlock();

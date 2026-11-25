@@ -23,7 +23,9 @@ typedef struct {
     bool ok, background, background_turn;
     union {
         char text[STREAM_TEXT_BYTES];
-        struct { char id[96], name[64], arguments[384], result[CLAW_AGENT_TOOL_RESULT_PREVIEW_BYTES + 1]; } tool;
+        struct {
+            char id[96], name[64], arguments[384], result[CLAW_AGENT_TOOL_RESULT_PREVIEW_BYTES + 1];
+        } tool;
     } data;
 } stream_packet_t;
 
@@ -38,15 +40,21 @@ struct http_webim_stream_t {
 static size_t utf8_prefix(const char *text, size_t limit)
 {
     size_t size = strnlen(text, limit + 1);
-    if (size <= limit) return size;
+    if (size <= limit) {
+        return size;
+    }
     size = limit;
-    while (size && ((unsigned char)text[size] & 0xc0) == 0x80) size--;
+    while (size && ((unsigned char)text[size] & 0xc0) == 0x80) {
+        size--;
+    }
     return size;
 }
 
 static void copy_preview(char *out, size_t size, const char *text)
 {
-    if (!text) text = "";
+    if (!text) {
+        text = "";
+    }
     size_t n = utf8_prefix(text, size - 1);
     memcpy(out, text, n);
     out[n] = 0;
@@ -57,7 +65,9 @@ static void copy_preview(char *out, size_t size, const char *text)
 static bool observe(const agent_host_event_t *view, void *arg)
 {
     http_server_ctx_t *ctx = arg;
-    if (view->kind != AGENT_HOST_STREAM || !view->event) return false;
+    if (view->kind != AGENT_HOST_STREAM || !view->event) {
+        return false;
+    }
     const claw_agent_event_t *event = view->event;
     switch (event->kind) {
     case CLAW_AGENT_EVENT_KIND_TURN_STARTED:
@@ -80,31 +90,48 @@ static bool observe(const agent_host_event_t *view, void *arg)
         return false;
     }
     struct http_webim_stream_t *stream = ctx->webim_stream;
-    if (!stream) { xSemaphoreGive(ctx->webim_lock); return false; }
+    if (!stream) {
+        xSemaphoreGive(ctx->webim_lock);
+        return false;
+    }
     bool watched = false;
-    for (size_t i = 0; ctx->webim_server && i < HTTP_WEBIM_WS_CLIENTS; i++)
+    for (size_t i = 0; ctx->webim_server && i < HTTP_WEBIM_WS_CLIENTS; i++) {
         watched |= ctx->webim_clients[i].fd >= 0 && ctx->webim_clients[i].session_id == view->session_id;
-    if (!watched) { xSemaphoreGive(ctx->webim_lock); return false; }
+    }
+    if (!watched) {
+        xSemaphoreGive(ctx->webim_lock);
+        return false;
+    }
     const char *text = event->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA ? event->data.text_delta.text : "";
-    if (!text) text = "";
+    if (!text) {
+        text = "";
+    }
     do {
         stream_packet_t *packet = NULL;
         if (event->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA && stream->count) {
             stream_packet_t *tail = &stream->queue[(stream->head + stream->count - 1) % STREAM_QUEUE_ITEMS];
             bool same = tail->kind == event->kind && tail->session_id == view->session_id && tail->turn_id == view->turn_id;
-            for (size_t i = 0; same && i < HTTP_WEBIM_WS_CLIENTS; i++)
+            for (size_t i = 0; same && i < HTTP_WEBIM_WS_CLIENTS; i++) {
                 same = tail->generations[i] == ctx->webim_clients[i].generation;
-            if (same && strlen(tail->data.text) < STREAM_TEXT_BYTES - 4) packet = tail;
+            }
+            if (same && strlen(tail->data.text) < STREAM_TEXT_BYTES - 4) {
+                packet = tail;
+            }
         }
         if (!packet) {
-            if (stream->count == STREAM_QUEUE_ITEMS) { atomic_store(&ctx->webim_stream_gap, true); break; }
+            if (stream->count == STREAM_QUEUE_ITEMS) {
+                atomic_store(&ctx->webim_stream_gap, true);
+                break;
+            }
             packet = &stream->queue[(stream->head + stream->count++) % STREAM_QUEUE_ITEMS];
             memset(packet, 0, sizeof(*packet));
             packet->kind = event->kind;
             packet->session_id = view->session_id;
             packet->turn_id = view->turn_id;
             packet->timestamp_ms = esp_timer_get_time() / 1000;
-            for (size_t i = 0; i < HTTP_WEBIM_WS_CLIENTS; i++) packet->generations[i] = ctx->webim_clients[i].generation;
+            for (size_t i = 0; i < HTTP_WEBIM_WS_CLIENTS; i++) {
+                packet->generations[i] = ctx->webim_clients[i].generation;
+            }
         }
         if (event->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA) {
             size_t used = strlen(packet->data.text);
@@ -159,17 +186,27 @@ static void flush(void *arg)
     http_server_ctx_t *ctx = arg;
     xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);
     struct http_webim_stream_t *stream = ctx->webim_stream;
-    if (!ctx->webim_server || !stream) { xSemaphoreGive(ctx->webim_lock); return; }
+    if (!ctx->webim_server || !stream) {
+        xSemaphoreGive(ctx->webim_lock);
+        return;
+    }
     httpd_handle_t server = ctx->webim_server;
     bool gap = atomic_exchange(&ctx->webim_stream_gap, false);
-    if (gap) stream->head = stream->count = 0;
+    if (gap) {
+        stream->head = stream->count = 0;
+    }
     // Bound each HTTP work item so ordinary requests still get a turn.
     size_t remaining = stream->count;
     xSemaphoreGive(ctx->webim_lock);
     while (gap || remaining > 0) {
-        if (!gap) remaining--;
+        if (!gap) {
+            remaining--;
+        }
         xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);
-        if (!ctx->webim_server) { xSemaphoreGive(ctx->webim_lock); break; }
+        if (!ctx->webim_server) {
+            xSemaphoreGive(ctx->webim_lock);
+            break;
+        }
         stream_packet_t *packet = &stream->sending;
         if (!gap) {
             *packet = stream->queue[stream->head];
@@ -182,38 +219,49 @@ static void flush(void *arg)
             xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);
             int fd = ctx->webim_clients[i].fd;
             bool valid = ctx->webim_server == server && fd >= 0 && ctx->webim_clients[i].session_id &&
-                (gap || (ctx->webim_clients[i].session_id == packet->session_id &&
-                         ctx->webim_clients[i].generation == packet->generations[i]));
+                         (gap || (ctx->webim_clients[i].session_id == packet->session_id &&
+                                  ctx->webim_clients[i].generation == packet->generations[i]));
             strlcpy(session, ctx->webim_clients[i].session, sizeof(session));
             xSemaphoreGive(ctx->webim_lock);
-            if (!valid) continue;
+            if (!valid) {
+                continue;
+            }
             cJSON *json = cJSON_CreateObject();
-            if (!json) { atomic_store(&ctx->webim_stream_gap, true); break; }
+            if (!json) {
+                atomic_store(&ctx->webim_stream_gap, true);
+                break;
+            }
             bool ok = cJSON_AddStringToObject(json, "type", gap ? "stream.reset" : "agent.event") &&
-                cJSON_AddStringToObject(json, "session", session);
+                      cJSON_AddStringToObject(json, "session", session);
             if (!gap) {
                 ok = ok && cJSON_AddStringToObject(json, "kind", kind_name(packet->kind)) &&
-                    cJSON_AddNumberToObject(json, "turn_id", packet->turn_id) &&
-                    cJSON_AddNumberToObject(json, "timestamp_ms", (double)packet->timestamp_ms) &&
-                    cJSON_AddNumberToObject(json, "iteration_id", packet->iteration_id);
-                if (packet->kind == CLAW_AGENT_EVENT_KIND_TURN_STARTED)
+                     cJSON_AddNumberToObject(json, "turn_id", packet->turn_id) &&
+                     cJSON_AddNumberToObject(json, "timestamp_ms", (double)packet->timestamp_ms) &&
+                     cJSON_AddNumberToObject(json, "iteration_id", packet->iteration_id);
+                if (packet->kind == CLAW_AGENT_EVENT_KIND_TURN_STARTED) {
                     ok = ok && cJSON_AddNumberToObject(json, "source_turn_id", packet->source_turn_id) &&
-                        cJSON_AddStringToObject(json, "origin", packet->background_turn ? "tool_call" : "user");
-                if (packet->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA || packet->kind == CLAW_AGENT_EVENT_KIND_ERROR)
+                         cJSON_AddStringToObject(json, "origin", packet->background_turn ? "tool_call" : "user");
+                }
+                if (packet->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA || packet->kind == CLAW_AGENT_EVENT_KIND_ERROR) {
                     ok = ok && cJSON_AddStringToObject(json, "text", packet->data.text);
-                if (packet->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED || packet->kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL)
+                }
+                if (packet->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED || packet->kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL) {
                     ok = ok && cJSON_AddStringToObject(json, "tool_call_id", packet->data.tool.id) &&
-                        cJSON_AddStringToObject(json, "tool_name", packet->data.tool.name) &&
-                        cJSON_AddStringToObject(json, "arguments", packet->data.tool.arguments) &&
-                        cJSON_AddStringToObject(json, "result", packet->data.tool.result) &&
-                        cJSON_AddBoolToObject(json, "ok", packet->ok) && cJSON_AddBoolToObject(json, "background", packet->background);
+                         cJSON_AddStringToObject(json, "tool_name", packet->data.tool.name) &&
+                         cJSON_AddStringToObject(json, "arguments", packet->data.tool.arguments) &&
+                         cJSON_AddStringToObject(json, "result", packet->data.tool.result) &&
+                         cJSON_AddBoolToObject(json, "ok", packet->ok) && cJSON_AddBoolToObject(json, "background", packet->background);
+                }
             }
             char *text = ok ? cJSON_PrintUnformatted(json) : NULL;
             cJSON_Delete(json);
-            if (!text) { atomic_store(&ctx->webim_stream_gap, true); break; }
+            if (!text) {
+                atomic_store(&ctx->webim_stream_gap, true);
+                break;
+            }
             httpd_ws_frame_t frame = {.type = HTTPD_WS_TYPE_TEXT, .payload = (uint8_t *)text, .len = strlen(text)};
             if (httpd_ws_get_fd_info(server, fd) != HTTPD_WS_CLIENT_WEBSOCKET ||
-                httpd_ws_send_frame_async(server, fd, &frame) != ESP_OK) {
+                    httpd_ws_send_frame_async(server, fd, &frame) != ESP_OK) {
                 http_server_webim_ws_fd_remove(fd);
                 httpd_sess_trigger_close(server, fd);
             }
@@ -229,28 +277,45 @@ static void flush(void *arg)
 static void tick(void *arg)
 {
     http_server_ctx_t *ctx = arg;
-    if (xSemaphoreTake(ctx->webim_lock, 0) != pdTRUE) return;
+    if (xSemaphoreTake(ctx->webim_lock, 0) != pdTRUE) {
+        return;
+    }
     struct http_webim_stream_t *stream = ctx->webim_stream;
     httpd_handle_t server = ctx->webim_server;
     bool queue = server && stream && !stream->work_pending && (stream->count || atomic_load(&ctx->webim_stream_gap));
-    if (queue) stream->work_pending = true;
-    if (queue && httpd_queue_work(server, flush, ctx) != ESP_OK) stream->work_pending = false;
+    if (queue) {
+        stream->work_pending = true;
+    }
+    if (queue && httpd_queue_work(server, flush, ctx) != ESP_OK) {
+        stream->work_pending = false;
+    }
     xSemaphoreGive(ctx->webim_lock);
 }
 
 esp_err_t http_server_webim_stream_start(void)
 {
     http_server_ctx_t *ctx = http_server_ctx();
-    if (ctx->webim_stream) return ESP_OK;
+    if (ctx->webim_stream) {
+        return ESP_OK;
+    }
     struct http_webim_stream_t *stream = calloc(1, sizeof(*stream));
-    if (!stream) return ESP_ERR_NO_MEM;
+    if (!stream) {
+        return ESP_ERR_NO_MEM;
+    }
     atomic_init(&ctx->webim_stream_gap, false);
     const esp_timer_create_args_t config = {.callback = tick, .arg = ctx, .name = "webim_stream", .skip_unhandled_events = true};
     esp_err_t err = esp_timer_create(&config, &stream->timer);
-    if (err != ESP_OK) { free(stream); return err; }
+    if (err != ESP_OK) {
+        free(stream);
+        return err;
+    }
     ctx->webim_stream = stream;
     err = esp_timer_start_periodic(stream->timer, STREAM_FLUSH_US);
-    if (err != ESP_OK) { ctx->webim_stream = NULL; esp_timer_delete(stream->timer); free(stream); }
+    if (err != ESP_OK) {
+        ctx->webim_stream = NULL;
+        esp_timer_delete(stream->timer);
+        free(stream);
+    }
     return err;
 }
 
@@ -270,7 +335,9 @@ void http_server_webim_stream_delete(void)
 {
     http_server_ctx_t *ctx = http_server_ctx();
     struct http_webim_stream_t *stream = ctx->webim_stream;
-    if (!stream) return;
+    if (!stream) {
+        return;
+    }
     esp_timer_stop(stream->timer);
     esp_timer_delete(stream->timer);
     xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);

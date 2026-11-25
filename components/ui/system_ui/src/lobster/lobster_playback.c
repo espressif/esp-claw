@@ -50,8 +50,9 @@ void lobster_playback_update(lobster_playback_t *playback, const system_ui_agent
         } else if (activity->phase == SYSTEM_UI_AGENT_WAITING) {
             caption = LOBSTER_CAPTION_WAITING;
         }
-        if (playback->caption != caption)
+        if (playback->caption != caption) {
             play(playback, pose, caption, now_us);
+        }
         return;
     }
 
@@ -67,10 +68,12 @@ void lobster_playback_update(lobster_playback_t *playback, const system_ui_agent
     }
 
     if (now_us < playback->effect_until_us &&
-            (playback->pose == LOBSTER_HELLO || result != SYSTEM_UI_AGENT_RESULT_NONE))
+            (playback->pose == LOBSTER_HELLO || result != SYSTEM_UI_AGENT_RESULT_NONE)) {
         return;
-    if (playback->pose != LOBSTER_IDLE || playback->caption != LOBSTER_CAPTION_IDLE)
+    }
+    if (playback->pose != LOBSTER_IDLE || playback->caption != LOBSTER_CAPTION_IDLE) {
         play(playback, LOBSTER_IDLE, LOBSTER_CAPTION_IDLE, now_us);
+    }
     if (playback->hello_at_us == 0) {
         unsigned range = LOBSTER_HELLO_MAX_SECONDS - LOBSTER_HELLO_MIN_SECONDS + 1;
         unsigned delay_seconds = LOBSTER_HELLO_MIN_SECONDS + random_value() % range;

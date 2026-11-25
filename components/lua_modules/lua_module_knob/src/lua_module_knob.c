@@ -3,7 +3,6 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-/* SPDX-License-Identifier: Apache-2.0 */
 #include "lua_module_knob.h"
 
 #include <string.h>
@@ -57,7 +56,9 @@ static int push_knobs(lua_State *L)
 static knob_event_t event_from_str(const char *name)
 {
     for (int i = 0; i < KNOB_EVENT_MAX; ++i) {
-        if (!strcmp(name, s_event_names[i])) return i;
+        if (!strcmp(name, s_event_names[i])) {
+            return i;
+        }
     }
     return KNOB_EVENT_MAX;
 }
@@ -65,7 +66,9 @@ static knob_event_t event_from_str(const char *name)
 static knob_lua_handle_t *check_knob(lua_State *L)
 {
     knob_lua_handle_t *ud = luaL_checkudata(L, 1, KNOB_HANDLE_METATABLE);
-    if (!ud->handle) luaL_error(L, "knob handle is closed");
+    if (!ud->handle) {
+        luaL_error(L, "knob handle is closed");
+    }
     return ud;
 }
 
@@ -73,7 +76,9 @@ static void knob_event_cb(void *handle, void *arg)
 {
     knob_lua_handle_t *ud = arg;
     const knob_event_item_t event = {.event = iot_knob_get_event(handle), .count = iot_knob_get_count_value(handle)};
-    if (xQueueSend(ud->queue, &event, 0) != pdTRUE) ESP_LOGW(TAG, "Event queue full");
+    if (xQueueSend(ud->queue, &event, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "Event queue full");
+    }
 }
 
 /* Vendor global lists and callbacks are accessed only from ESP_TIMER_TASK. */
@@ -81,10 +86,14 @@ static esp_err_t create_knob(void *arg)
 {
     knob_lua_handle_t *ud = arg;
     ud->handle = iot_knob_create(&ud->config);
-    if (!ud->handle) return ESP_FAIL;
+    if (!ud->handle) {
+        return ESP_FAIL;
+    }
     for (int i = 0; i < KNOB_EVENT_MAX; ++i) {
         esp_err_t err = iot_knob_register_cb(ud->handle, i, knob_event_cb, ud);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
     }
     return ESP_OK;
 }
@@ -93,7 +102,9 @@ static esp_err_t delete_knob(void *arg)
 {
     knob_lua_handle_t *ud = arg;
     esp_err_t err = iot_knob_delete(ud->handle);
-    if (err == ESP_OK) ud->handle = NULL;
+    if (err == ESP_OK) {
+        ud->handle = NULL;
+    }
     return err;
 }
 
@@ -122,7 +133,9 @@ static esp_err_t close_knob(knob_lua_handle_t *ud)
 static int lua_knob_gc(lua_State *L)
 {
     knob_lua_handle_t *ud = luaL_testudata(L, 1, KNOB_HANDLE_METATABLE);
-    if (ud) (void)close_knob(ud);
+    if (ud) {
+        (void)close_knob(ud);
+    }
     return 0;
 }
 
@@ -132,7 +145,7 @@ static int lua_knob_new(lua_State *L)
     lua_Integer gpio_b = luaL_checkinteger(L, 2);
     int direction = luaL_optinteger(L, 3, 0);
     if (gpio_a < 0 || gpio_a >= GPIO_NUM_MAX || gpio_b < 0 || gpio_b >= GPIO_NUM_MAX ||
-        !GPIO_IS_VALID_GPIO(gpio_a) || !GPIO_IS_VALID_GPIO(gpio_b) || gpio_a == gpio_b || (direction != 0 && direction != 1)) {
+            !GPIO_IS_VALID_GPIO(gpio_a) || !GPIO_IS_VALID_GPIO(gpio_b) || gpio_a == gpio_b || (direction != 0 && direction != 1)) {
         return luaL_error(L, "knob.new: invalid GPIO or direction");
     }
     int table = push_knobs(L);
@@ -142,14 +155,20 @@ static int lua_knob_new(lua_State *L)
         ++count;
         lua_pop(L, 1);
     }
-    if (count >= KNOB_MAX_HANDLES) return luaL_error(L, "too many knob handles");
+    if (count >= KNOB_MAX_HANDLES) {
+        return luaL_error(L, "too many knob handles");
+    }
     knob_lua_handle_t *ud = lua_newuserdata(L, sizeof(*ud));
     memset(ud, 0, sizeof(*ud));
-    for (int i = 0; i < KNOB_EVENT_MAX; ++i) ud->refs[i] = LUA_NOREF;
+    for (int i = 0; i < KNOB_EVENT_MAX; ++i) {
+        ud->refs[i] = LUA_NOREF;
+    }
     lua_rawgeti(L, LUA_REGISTRYINDEX, LUA_RIDX_MAINTHREAD);
     ud->state = lua_tothread(L, -1);
     lua_pop(L, 1);
-    ud->config = (knob_config_t){.gpio_encoder_a = gpio_a, .gpio_encoder_b = gpio_b, .default_direction = direction};
+    ud->config = (knob_config_t) {
+        .gpio_encoder_a = gpio_a, .gpio_encoder_b = gpio_b, .default_direction = direction
+    };
     luaL_setmetatable(L, KNOB_HANDLE_METATABLE);
     char key_a[CLAW_HW_KEY_SIZE], key_b[CLAW_HW_KEY_SIZE];
     const char *keys[] = {claw_hw_key_gpio(key_a, sizeof(key_a), gpio_a), claw_hw_key_gpio(key_b, sizeof(key_b), gpio_b)};
@@ -198,7 +217,9 @@ typedef struct {
 static esp_err_t knob_count_op(void *arg)
 {
     knob_count_request_t *request = arg;
-    if (request->clear) return iot_knob_clear_count_value(request->handle);
+    if (request->clear) {
+        return iot_knob_clear_count_value(request->handle);
+    }
     request->value = iot_knob_get_count_value(request->handle);
     return ESP_OK;
 }
@@ -207,7 +228,9 @@ static int lua_knob_get_count(lua_State *L)
 {
     knob_count_request_t request = {.handle = check_knob(L)->handle};
     esp_err_t err = claw_lua_hw_timer_call(knob_count_op, &request);
-    if (err != ESP_OK) return luaL_error(L, "knob.get_count failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "knob.get_count failed: %s", esp_err_to_name(err));
+    }
     lua_pushinteger(L, request.value);
     return 1;
 }
@@ -216,7 +239,9 @@ static int lua_knob_clear_count(lua_State *L)
 {
     knob_count_request_t request = {.handle = check_knob(L)->handle, .clear = true};
     esp_err_t err = claw_lua_hw_timer_call(knob_count_op, &request);
-    if (err != ESP_OK) return luaL_error(L, "knob.clear_count failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "knob.clear_count failed: %s", esp_err_to_name(err));
+    }
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -226,10 +251,14 @@ static int lua_knob_on(lua_State *L)
     knob_lua_handle_t *ud = check_knob(L);
     knob_event_t event = event_from_str(luaL_checkstring(L, 2));
     luaL_checktype(L, 3, LUA_TFUNCTION);
-    if (event == KNOB_EVENT_MAX) return luaL_error(L, "unknown knob event");
+    if (event == KNOB_EVENT_MAX) {
+        return luaL_error(L, "unknown knob event");
+    }
     lua_pushvalue(L, 3);
     int ref = luaL_ref(L, LUA_REGISTRYINDEX);
-    if (ud->refs[event] != LUA_NOREF) luaL_unref(L, LUA_REGISTRYINDEX, ud->refs[event]);
+    if (ud->refs[event] != LUA_NOREF) {
+        luaL_unref(L, LUA_REGISTRYINDEX, ud->refs[event]);
+    }
     ud->refs[event] = ref;
     lua_pushboolean(L, 1);
     return 1;
@@ -240,7 +269,9 @@ static int lua_knob_off(lua_State *L)
     knob_lua_handle_t *ud = check_knob(L);
     const char *name = luaL_optstring(L, 2, NULL);
     knob_event_t event = name ? event_from_str(name) : KNOB_EVENT_MAX;
-    if (name && event == KNOB_EVENT_MAX) return luaL_error(L, "unknown knob event");
+    if (name && event == KNOB_EVENT_MAX) {
+        return luaL_error(L, "unknown knob event");
+    }
     for (int i = 0; i < KNOB_EVENT_MAX; ++i) {
         if ((!name || i == event) && ud->refs[i] != LUA_NOREF) {
             luaL_unref(L, LUA_REGISTRYINDEX, ud->refs[i]);
@@ -270,7 +301,9 @@ static int lua_knob_dispatch(lua_State *L)
         knob_lua_handle_t *ud = lua_touserdata(L, -1);
         knob_event_item_t event;
         while (ud->queue && xQueueReceive(ud->queue, &event, 0) == pdTRUE) {
-            if ((unsigned)event.event >= KNOB_EVENT_MAX || ud->refs[event.event] == LUA_NOREF) continue;
+            if ((unsigned)event.event >= KNOB_EVENT_MAX || ud->refs[event.event] == LUA_NOREF) {
+                continue;
+            }
             lua_rawgeti(L, LUA_REGISTRYINDEX, ud->refs[event.event]);
             lua_newtable(L);
             lua_pushstring(L, s_event_names[event.event]);

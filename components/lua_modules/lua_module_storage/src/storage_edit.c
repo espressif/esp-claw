@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "storage_text.h"
 #include <errno.h>
 #include <string.h>
@@ -29,16 +34,19 @@ static edit_state_t *edit_state(lua_State *L, const char *path)
     snprintf(s->journal, sizeof(s->journal), "%s.claw-edit.txn", path);
     return s;
 }
+
 static bool path_exists(const char *p)
 {
     return access(p, F_OK) == 0;
 }
+
 static bool sync_file(FILE *f)
 {
     return fflush(f) == 0 && fsync(fileno(f)) == 0;
 }
+
 static bool same_hash(lua_State *L, storage_scope_handle_t scope, const char *path, const char *expected,
-    storage_sha_handle_t hash, void *work, char *actual)
+                      storage_sha_handle_t hash, void *work, char *actual)
 {
     FILE *f = storage_scope_open(scope, 2, path, "rb");
     if (!f) {
@@ -49,6 +57,7 @@ static bool same_hash(lua_State *L, storage_scope_handle_t scope, const char *pa
     storage_scope_close(scope, 2);
     return !error && !strcmp(actual, expected);
 }
+
 /* A journal is durable before the original is renamed. Keep all evidence on ambiguity.
  * FAT does not promise POSIX atomic replacement or directory fsync durability. */
 static const char *edit_recover_impl(lua_State *L, const char *path)
@@ -102,7 +111,7 @@ static const char *edit_recover_impl(lua_State *L, const char *path)
     storage_scope_close(scope, 0);
     size_t magic = strlen(EDIT_JOURNAL);
     if (bytes != magic + 130 || memcmp(data, EDIT_JOURNAL, magic) || data[magic + 64] != '\n'
-        || data[magic + 129] != '\n') {
+            || data[magic + 129] != '\n') {
         return "recovery_conflict";
     }
     memcpy(s->original, data + magic, 64);
@@ -147,6 +156,7 @@ static int edit_recover_call(lua_State *L)
     lua_pushlightuserdata(L, (void *)error);
     return 1;
 }
+
 const char *storage_edit_recover(lua_State *L, const char *path)
 {
     /* A nested C frame releases recovery work before the caller resumes scanning. */
@@ -178,10 +188,10 @@ static void edit_options(lua_State *L, edit_state_t *s)
         lua_getfield(L, entry, "new_text");
         e->new_text = storage_text_string(L, -1, &e->new_size);
         luaL_argcheck(L, e->old_size && e->old_size <= EDIT_OLD_MAX && e->new_size <= EDIT_NEW_MAX, 2,
-            "edit fragment exceeds limit");
+                      "edit fragment exceeds limit");
         luaL_argcheck(L,
-            storage_text_utf8(e->old_text, e->old_size) && storage_text_utf8(e->new_text, e->new_size), 2,
-            "edit fragments must be UTF-8 text");
+                      storage_text_utf8(e->old_text, e->old_size) && storage_text_utf8(e->new_text, e->new_size), 2,
+                      "edit fragments must be UTF-8 text");
         e->expected = storage_text_option(L, entry, "expected_matches", 1, 1, STORAGE_TEXT_FILE_MAX);
         total += e->old_size + e->new_size;
         s->max_pattern = s->max_pattern > e->old_size ? s->max_pattern : e->old_size;
@@ -189,6 +199,7 @@ static void edit_options(lua_State *L, edit_state_t *s)
     }
     luaL_argcheck(L, total <= EDIT_TOTAL_MAX, 2, "combined edit fragments exceed 8192 bytes");
 }
+
 static const char *emit(storage_sha_handle_t hash, FILE *output, const void *data, size_t n, size_t *bytes)
 {
     if (n > STORAGE_TEXT_FILE_MAX - *bytes) {
@@ -200,10 +211,11 @@ static const char *emit(storage_sha_handle_t hash, FILE *output, const void *dat
     *bytes += n;
     return NULL;
 }
+
 /* Scan every original byte, retaining max_pattern-1 bytes between reads. Detect
  * overlapping occurrences before commit; all edits refer to the same preimage. */
 static const char *edit_scan(lua_State *L, edit_state_t *s, FILE *input, FILE *output, char *work,
-    storage_sha_handle_t old_hash, storage_sha_handle_t new_hash)
+                             storage_sha_handle_t old_hash, storage_sha_handle_t new_hash)
 {
     if (fseek(input, 0, SEEK_SET) || !storage_sha_reset(old_hash) || !storage_sha_reset(new_hash)) {
         return "io_error";
@@ -401,7 +413,7 @@ int storage_edit_file(lua_State *L)
     if (rename(s->temporary, path)) {
         bool restored = rename(s->backup, path) == 0;
         return storage_text_error(L, restored ? "commit_failed" : "recovery_required",
-            "replacement failed; recovery files retained");
+                                  "replacement failed; recovery files retained");
     }
     bool pending = unlink(s->backup) != 0;
     if (!pending) {

@@ -156,14 +156,16 @@ static bool im_host_observe_agent(const agent_host_event_t *event, void *ctx)
 static esp_err_t im_host_create_objects(claw_im_host_handle_t handle, const claw_im_host_config_t *config)
 {
     const claw_im_catalog_config_t catalog = {
-        .path = config->catalog_path, .agent = config->agent, .publish_input = im_host_publish_web, .publish_ctx = handle};
+        .path = config->catalog_path, .agent = config->agent, .publish_input = im_host_publish_web, .publish_ctx = handle
+    };
     ESP_RETURN_ON_ERROR(claw_im_catalog_create(&catalog, &handle->catalog), TAG, "Create IM catalog");
 
     const claw_im_session_config_t session = {.agent = config->agent,
                                               .catalog = handle->catalog,
                                               .bindings_namespace = IM_HOST_BINDINGS_NAMESPACE,
                                               .publish = im_host_publish,
-                                              .publish_ctx = handle};
+                                              .publish_ctx = handle
+                                             };
     ESP_RETURN_ON_ERROR(claw_im_session_create(&session, &handle->session), TAG, "Create IM session");
     ESP_RETURN_ON_ERROR(agent_host_add_observer(handle->agent, im_host_observe_agent, handle), TAG,
                         "Observe Agent Sessions");
@@ -174,14 +176,18 @@ static esp_err_t im_host_create_objects(claw_im_host_handle_t handle, const claw
     gateway.inbound_user_ctx = handle;
     ESP_RETURN_ON_ERROR(claw_im_gateway_create(&gateway, &handle->gateway), TAG, "Create IM gateway");
 #if CONFIG_CLAW_IM_LOCAL
-    ESP_RETURN_ON_ERROR(claw_im_local_create(&(claw_im_local_config_t){.gateway = handle->gateway, .log_messages = true},
-                                             &handle->local),
-                        TAG, "Create local IM");
+    ESP_RETURN_ON_ERROR(claw_im_local_create(&(claw_im_local_config_t) {
+        .gateway = handle->gateway, .log_messages = true
+    },
+    &handle->local),
+    TAG, "Create local IM");
     ESP_RETURN_ON_ERROR(claw_im_local_start(handle->local), TAG, "Start local IM");
 #endif
 #if CONFIG_CLAW_IM_WECHAT
-    ESP_RETURN_ON_ERROR(claw_im_wechat_qr_create(&(claw_im_wechat_qr_config_t){0}, &handle->wechat_qr), TAG,
-                        "Create WeChat QR login");
+    ESP_RETURN_ON_ERROR(claw_im_wechat_qr_create(&(claw_im_wechat_qr_config_t) {
+        0
+    }, &handle->wechat_qr), TAG,
+    "Create WeChat QR login");
 #endif
     return ESP_OK;
 }
@@ -189,7 +195,7 @@ static esp_err_t im_host_create_objects(claw_im_host_handle_t handle, const claw
 esp_err_t claw_im_host_create(const claw_im_host_config_t *config, claw_im_host_handle_t *ret_handle)
 {
     ESP_RETURN_ON_FALSE(config && config->agent && config->catalog_path && config->attachment_root &&
-                            config->attachment_root[0] && config->max_inbound_file_bytes && ret_handle,
+                        config->attachment_root[0] && config->max_inbound_file_bytes && ret_handle,
                         ESP_ERR_INVALID_ARG, TAG, "invalid arguments");
     ESP_RETURN_ON_FALSE(strlen(config->attachment_root) < CLAW_IM_PATH_BYTES, ESP_ERR_INVALID_SIZE, TAG,
                         "attachment root too long");
@@ -228,7 +234,8 @@ static esp_err_t start_telegram(claw_im_host_handle_t handle, const telegram_set
                                         .bot_token = settings->tg_bot_token,
                                         .storage_root_dir = handle->attachment_root,
                                         .max_inbound_file_bytes = handle->max_inbound_file_bytes,
-                                        .enable_inbound_attachments = true};
+                                        .enable_inbound_attachments = true
+                                       };
         err = claw_im_tg_create(&tg, &handle->tg);
     } else {
         err = claw_im_tg_stop(handle->tg, IM_HOST_RECONFIGURE_MS);
@@ -275,7 +282,8 @@ static esp_err_t start_qq(claw_im_host_handle_t handle, const qq_settings_t *set
                                         .storage_root_dir = handle->attachment_root,
                                         .max_inbound_file_bytes = handle->max_inbound_file_bytes,
                                         .enable_inbound_attachments = true,
-                                        .message_type = type};
+                                        .message_type = type
+                                       };
         err = claw_im_qq_create(&qq, &handle->qq);
     } else {
         err = claw_im_qq_stop(handle->qq, IM_HOST_RECONFIGURE_MS);
@@ -326,7 +334,8 @@ static esp_err_t start_feishu(claw_im_host_handle_t handle, const feishu_setting
                                                 .app_secret = settings->feishu_app_secret,
                                                 .storage_root_dir = handle->attachment_root,
                                                 .max_inbound_file_bytes = handle->max_inbound_file_bytes,
-                                                .enable_inbound_attachments = true};
+                                                .enable_inbound_attachments = true
+                                               };
         err = claw_im_feishu_create(&feishu, &handle->feishu);
     } else {
         err = claw_im_feishu_stop(handle->feishu, IM_HOST_RECONFIGURE_MS);
@@ -367,14 +376,16 @@ static esp_err_t start_wechat(claw_im_host_handle_t handle, const wechat_setting
 {
     const claw_im_wechat_client_config_t client = {.token = settings->wechat_token,
                                                    .base_url = settings->wechat_base_url,
-                                                   .cdn_base_url = settings->wechat_cdn_base_url};
+                                                   .cdn_base_url = settings->wechat_cdn_base_url
+                                                  };
     esp_err_t err;
     if (!handle->wechat) {
         const claw_im_wechat_config_t wechat = {.gateway = handle->gateway,
                                                 .client = &client,
                                                 .storage_root_dir = handle->attachment_root,
                                                 .max_inbound_file_bytes = handle->max_inbound_file_bytes,
-                                                .enable_inbound_attachments = true};
+                                                .enable_inbound_attachments = true
+                                               };
         err = claw_im_wechat_create(&wechat, &handle->wechat);
     } else {
         err = claw_im_wechat_stop(handle->wechat, IM_HOST_RECONFIGURE_MS);
@@ -439,11 +450,13 @@ esp_err_t claw_im_host_record_delivery(claw_im_host_handle_t handle, uint32_t se
                                        bool processed)
 {
     ESP_RETURN_ON_FALSE(handle && session_id, ESP_ERR_INVALID_ARG, TAG, "invalid delivery");
-    if (!processed && request_id)
+    if (!processed && request_id) {
         (void)claw_im_session_clear_input_request(handle->session, session_id, request_id);
+    }
     esp_err_t err = claw_im_catalog_set_delivery(handle->catalog, session_id, processed ? "processed" : "failed");
-    if (err != ESP_OK)
+    if (err != ESP_OK) {
         ESP_LOGW(TAG, "Cannot save delivery status: %s", esp_err_to_name(err));
+    }
     return err;
 }
 
@@ -483,7 +496,7 @@ esp_err_t claw_im_host_stop(claw_im_host_handle_t handle, uint32_t timeout_ms)
                             "Stop local IM");
     }
     return handle->gateway ? claw_im_gateway_stop(handle->gateway, claw_im_gateway_remaining_ms(&wait, timeout_ms))
-                           : ESP_OK;
+           : ESP_OK;
 }
 
 esp_err_t claw_im_host_delete(claw_im_host_handle_t handle)

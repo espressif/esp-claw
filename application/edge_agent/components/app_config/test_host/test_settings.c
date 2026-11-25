@@ -21,41 +21,64 @@ static unsigned applied[16];
 static char actual_timezone[32] = "CST-8";
 static unsigned fail_apply, inconsistent;
 static atomic_bool hold_apply, in_apply;
-static void on_inconsistent(const char *id, void *ctx) { (void)id; (void)ctx; ++inconsistent; }
+static void on_inconsistent(const char *id, void *ctx)
+{
+    (void)id;
+    (void)ctx;
+    ++inconsistent;
+}
+
 static esp_err_t apply(const void *next, const void *previous, void *ctx)
 {
     const char *id = ctx;
     (void)previous;
     if (!strcmp(id, "time")) {
         atomic_store(&in_apply, true);
-        while (atomic_load(&hold_apply)) vTaskDelay(1);
+        while (atomic_load(&hold_apply)) {
+            vTaskDelay(1);
+        }
         strcpy(actual_timezone, ((const time_settings_t *)next)->time_timezone);
         ++applied[0];
-        if (fail_apply) { --fail_apply; return ESP_FAIL; }
-    } else if (!strcmp(id, "llm")) ++applied[1];
-    else if (!strcmp(id, "web_search")) ++applied[2];
+        if (fail_apply) {
+            --fail_apply;
+            return ESP_FAIL;
+        }
+    } else if (!strcmp(id, "llm")) {
+        ++applied[1];
+    } else if (!strcmp(id, "web_search")) {
+        ++applied[2];
+    }
     return ESP_OK;
 }
+
 static const char *const components[] = {"wifi", "llm", "im.telegram", "im.qq", "im.feishu", "im.wechat", "web_search",
-                                         "http_policy", "scheduler", "time_sync", "mcp_server", "time"};
+                                         "http_policy", "scheduler", "time_sync", "mcp_server", "time"
+                                        };
 // skip names a compiled component whose service is not registered.
 static void bind_all(app_config_handle_t handle, const char *skip)
 {
-    for (size_t i = 0; i < sizeof(components) / sizeof(components[0]); ++i)
-        if (!skip || strcmp(components[i], skip))
+    for (size_t i = 0; i < sizeof(components) / sizeof(components[0]); ++i) {
+        if (!skip || strcmp(components[i], skip)) {
             assert(app_config_bind(handle, components[i], apply, (void *)components[i]) == ESP_OK);
+        }
+    }
     assert(app_config_bind(handle, "unknown", apply, NULL) == ESP_ERR_INVALID_ARG);
 }
+
 static cJSON *wait_result(app_config_handle_t handle, uint32_t operation)
 {
     for (unsigned i = 0; i < 5000; ++i) {
         cJSON *result = NULL;
         assert(app_config_operation_json(handle, operation, &result) == ESP_OK);
-        if (cJSON_IsTrue(cJSON_GetObjectItem(result, "done"))) { vTaskDelay(2); return result; }
+        if (cJSON_IsTrue(cJSON_GetObjectItem(result, "done"))) {
+            vTaskDelay(2);
+            return result;
+        }
         cJSON_Delete(result); vTaskDelay(1);
     }
     assert(!"configuration worker failed to finish"); return NULL;
 }
+
 static cJSON *run_patch(app_config_handle_t handle, const char *text, bool success)
 {
     cJSON *patch = cJSON_Parse(text); assert(patch);
@@ -65,14 +88,22 @@ static cJSON *run_patch(app_config_handle_t handle, const char *text, bool succe
     assert(cJSON_IsTrue(cJSON_GetObjectItem(result, "ok")) == success);
     return result;
 }
+
 static const cJSON *status(const cJSON *root, const char *id)
 {
     const cJSON *item;
     cJSON_ArrayForEach(item, cJSON_GetObjectItem(cJSON_GetObjectItem(root, "_meta"), "providers"))
-        if (!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(item, "id")), id)) return item;
+    if (!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(item, "id")), id)) {
+        return item;
+    }
     assert(!"missing provider status"); return NULL;
 }
-static double number(const cJSON *object, const char *name) { return cJSON_GetNumberValue(cJSON_GetObjectItem(object, name)); }
+
+static double number(const cJSON *object, const char *name)
+{
+    return cJSON_GetNumberValue(cJSON_GetObjectItem(object, name));
+}
+
 static void reject(app_config_handle_t handle, const char *text, esp_err_t expected)
 {
     unsigned before = host_nvs_writes();
@@ -81,22 +112,28 @@ static void reject(app_config_handle_t handle, const char *text, esp_err_t expec
     const char *message = NULL;
     assert(app_config_submit(handle, patch, &operation, &message) == expected);
     cJSON_Delete(patch);
-    if (message) assert(strlen(message) > 0); // Error text must outlive temporary component patches.
+    if (message) {
+        assert(strlen(message) > 0);    // Error text must outlive temporary component patches.
+    }
     assert(host_nvs_writes() == before);
 }
+
 static app_config_handle_t create(bool ready)
 {
     app_config_handle_t handle;
-    assert(app_config_create(&(app_config_options_t){.on_inconsistent = on_inconsistent}, &handle) == ESP_OK);
+    assert(app_config_create(&(app_config_options_t) {
+        .on_inconsistent = on_inconsistent
+    }, &handle) == ESP_OK);
     bind_all(handle, NULL);
     assert(app_config_set_runtime_ready(handle, ready) == ESP_OK);
     return handle;
 }
+
 int main(void)
 {
     settings_store_handle_t legacy, other;
-    assert(settings_store_create(&(settings_store_config_t){"app"}, &legacy) == ESP_OK);
-    assert(settings_store_create(&(settings_store_config_t){"independent"}, &other) == ESP_OK);
+    assert(settings_store_create(&(settings_store_config_t) {"app"}, &legacy) == ESP_OK);
+    assert(settings_store_create(&(settings_store_config_t) {"independent"}, &other) == ESP_OK);
     assert(settings_store_set_string(legacy, "cfg_ver", "2") == ESP_OK);
     assert(settings_store_set_string(legacy, "llm_api_key", "legacy-secret") == ESP_OK);
     assert(settings_store_set_string(legacy, "en_channels", "qq") == ESP_OK);
@@ -170,7 +207,9 @@ int main(void)
     atomic_store(&hold_apply, true); atomic_store(&in_apply, false);
     cJSON *patch = cJSON_Parse("{\"time_timezone\":\"UTC5\"}"); uint32_t operation;
     assert(app_config_submit(handle, patch, &operation, NULL) == ESP_OK);
-    while (!atomic_load(&in_apply)) vTaskDelay(1);
+    while (!atomic_load(&in_apply)) {
+        vTaskDelay(1);
+    }
     assert(app_config_get_json(handle, "wifi", NULL, &root) == ESP_OK); cJSON_Delete(root);
     reject(handle, "{\"time_timezone\":\"UTC6\"}", ESP_ERR_INVALID_STATE);
     atomic_store(&hold_apply, false); root = wait_result(handle, operation); cJSON_Delete(root);
@@ -202,7 +241,9 @@ int main(void)
     assert(!strcmp(exported->enabled_cap_groups, "cap_files")); free(exported);
     assert(app_config_delete(handle, 1000) == ESP_OK);
     // A compiled but unregistered module saves its own settings without a false live-success report.
-    assert(app_config_create(&(app_config_options_t){0}, &handle) == ESP_OK);
+    assert(app_config_create(&(app_config_options_t) {
+        0
+    }, &handle) == ESP_OK);
     bind_all(handle, "web_search");
     assert(app_config_set_runtime_ready(handle, true) == ESP_OK);
     root = run_patch(handle, "{\"search_provider\":\"brave\"}", true);

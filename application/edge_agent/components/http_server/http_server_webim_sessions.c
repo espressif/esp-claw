@@ -20,14 +20,29 @@
 esp_err_t http_server_webim_error(httpd_req_t *req, esp_err_t err)
 {
     const char *status = "500 Internal Server Error", *code = "storage_error";
-    if (err == ESP_ERR_NOT_FOUND) { status = "404 Not Found"; code = "session_not_found"; }
-    else if (err == ESP_ERR_INVALID_ARG) { status = "400 Bad Request"; code = "invalid_request"; }
-    else if (err == ESP_ERR_INVALID_SIZE) { status = "413 Content Too Large"; code = "content_too_large"; }
-    else if (err == ESP_ERR_INVALID_STATE) { status = "409 Conflict"; code = "session_busy"; }
-    else if (err == ESP_ERR_NOT_SUPPORTED) { status = "409 Conflict"; code = "channel_unavailable"; }
-    else if (err == ESP_ERR_NO_MEM || err == ESP_ERR_TIMEOUT) { status = "503 Service Unavailable"; code = "busy_or_full"; }
+    if (err == ESP_ERR_NOT_FOUND) {
+        status = "404 Not Found";
+        code = "session_not_found";
+    } else if (err == ESP_ERR_INVALID_ARG) {
+        status = "400 Bad Request";
+        code = "invalid_request";
+    } else if (err == ESP_ERR_INVALID_SIZE) {
+        status = "413 Content Too Large";
+        code = "content_too_large";
+    } else if (err == ESP_ERR_INVALID_STATE) {
+        status = "409 Conflict";
+        code = "session_busy";
+    } else if (err == ESP_ERR_NOT_SUPPORTED) {
+        status = "409 Conflict";
+        code = "channel_unavailable";
+    } else if (err == ESP_ERR_NO_MEM || err == ESP_ERR_TIMEOUT) {
+        status = "503 Service Unavailable";
+        code = "busy_or_full";
+    }
     cJSON *body = cJSON_CreateObject();
-    if (!body) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    if (!body) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory");
+    }
     cJSON_AddStringToObject(body, "error", code);
     cJSON_AddStringToObject(body, "message", code);
     httpd_resp_set_status(req, status);
@@ -48,7 +63,9 @@ static bool can_send(const claw_im_session_info_t *info)
 static cJSON *session_json(const claw_im_session_info_t *info)
 {
     cJSON *item = cJSON_CreateObject();
-    if (!item) return NULL;
+    if (!item) {
+        return NULL;
+    }
     cJSON_AddStringToObject(item, "session", info->id);
     cJSON_AddStringToObject(item, "title", info->title);
     cJSON_AddStringToObject(item, "source", info->channel);
@@ -67,12 +84,22 @@ static esp_err_t query_number(httpd_req_t *req, const char *key, size_t fallback
 {
     char buf[24];
     *out = fallback;
-    if (http_server_query_get(req, key, buf, sizeof(buf)) != ESP_OK) return ESP_OK;
-    if (!buf[0]) return ESP_ERR_INVALID_ARG;
-    for (const char *p = buf; *p; p++) if (!isdigit((unsigned char)*p)) return ESP_ERR_INVALID_ARG;
+    if (http_server_query_get(req, key, buf, sizeof(buf)) != ESP_OK) {
+        return ESP_OK;
+    }
+    if (!buf[0]) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (const char *p = buf; *p; p++) {
+        if (!isdigit((unsigned char) * p)) {
+            return ESP_ERR_INVALID_ARG;
+        }
+    }
     char *end;
     unsigned long value = strtoul(buf, &end, 10);
-    if (*end || value > max) return ESP_ERR_INVALID_ARG;
+    if (*end || value > max) {
+        return ESP_ERR_INVALID_ARG;
+    }
     *out = value;
     return ESP_OK;
 }
@@ -81,24 +108,35 @@ static esp_err_t sessions_handler(httpd_req_t *req)
 {
     claw_im_session_info_t *info = calloc(1, sizeof(*info));
     cJSON *result = NULL;
-    if (!info) return http_server_webim_error(req, ESP_ERR_NO_MEM);
+    if (!info) {
+        return http_server_webim_error(req, ESP_ERR_NO_MEM);
+    }
     esp_err_t err = ESP_OK;
     if (req->method == HTTP_POST) {
         err = claw_im_catalog_create_session(http_server_runtime()->catalog, info);
-        if (err == ESP_OK) { result = session_json(info); httpd_resp_set_status(req, "201 Created"); }
+        if (err == ESP_OK) {
+            result = session_json(info);
+            httpd_resp_set_status(req, "201 Created");
+        }
     } else {
         size_t offset = 0, limit = 30;
         char source[16] = "all";
         http_server_query_get(req, "source", source, sizeof(source));
         err = query_number(req, "cursor", 0, 100000, &offset);
-        if (err == ESP_OK) err = query_number(req, "limit", 30, 50, &limit);
-        if (err == ESP_OK) err = claw_im_catalog_list(http_server_runtime()->catalog, source, offset, limit, &result);
+        if (err == ESP_OK) {
+            err = query_number(req, "limit", 30, 50, &limit);
+        }
+        if (err == ESP_OK) {
+            err = claw_im_catalog_list(http_server_runtime()->catalog, source, offset, limit, &result);
+        }
         cJSON *items = cJSON_GetObjectItem(result, "items");
         for (cJSON *item = items ? items->child : NULL; item;) {
             cJSON *next = item->next;
             const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(item, "session"));
             err = claw_im_catalog_get(http_server_runtime()->catalog, id, info);
-            if (err != ESP_OK) break;
+            if (err != ESP_OK) {
+                break;
+            }
             if (!info->title[0]) {
                 cJSON *history = NULL;
                 esp_err_t read_err = claw_im_catalog_read_history(http_server_runtime()->catalog, info->session_id, 0, 30, &history);
@@ -112,11 +150,17 @@ static esp_err_t sessions_handler(httpd_req_t *req)
                 cJSON_ArrayForEach(message, cJSON_GetObjectItem(history, "messages")) {
                     const char *role = cJSON_GetStringValue(cJSON_GetObjectItem(message, "role"));
                     const char *text = cJSON_GetStringValue(cJSON_GetObjectItem(message, "text"));
-                    if (!role || strcmp(role, "user") != 0 || !text || !text[0]) continue;
+                    if (!role || strcmp(role, "user") != 0 || !text || !text[0]) {
+                        continue;
+                    }
                     size_t n = strnlen(text, sizeof(info->title) - 1);
-                    while (n && ((unsigned char)text[n] & 0xc0) == 0x80) n--;
+                    while (n && ((unsigned char)text[n] & 0xc0) == 0x80) {
+                        n--;
+                    }
                     memcpy(info->title, text, n); info->title[n] = 0;
-                    if (claw_im_catalog_rename(http_server_runtime()->catalog, id, info->title) != ESP_OK) ESP_LOGW("http_sessions", "Cannot save history title");
+                    if (claw_im_catalog_rename(http_server_runtime()->catalog, id, info->title) != ESP_OK) {
+                        ESP_LOGW("http_sessions", "Cannot save history title");
+                    }
                     cJSON_ReplaceItemInObject(item, "title", cJSON_CreateString(info->title));
                     break;
                 }
@@ -127,10 +171,15 @@ static esp_err_t sessions_handler(httpd_req_t *req)
             cJSON_AddStringToObject(item, "run_state", "idle");
             item = next;
         }
-        if (result) cJSON_AddStringToObject(result, "boot_id", http_server_ctx()->boot_id);
+        if (result) {
+            cJSON_AddStringToObject(result, "boot_id", http_server_ctx()->boot_id);
+        }
     }
     free(info);
-    if (err != ESP_OK || !result) { cJSON_Delete(result); return http_server_webim_error(req, err != ESP_OK ? err : ESP_ERR_NO_MEM); }
+    if (err != ESP_OK || !result) {
+        cJSON_Delete(result);
+        return http_server_webim_error(req, err != ESP_OK ? err : ESP_ERR_NO_MEM);
+    }
     return http_server_send_json_response(req, result);
 }
 
@@ -138,23 +187,37 @@ static esp_err_t session_handler(httpd_req_t *req)
 {
     const char *path = req->uri + strlen(SESSION_URI) + 1;
     size_t length = strcspn(path, "/?");
-    if (length != CLAW_SESSION_PUBLIC_ID_SIZE - 1) return http_server_webim_error(req, ESP_ERR_INVALID_ARG);
+    if (length != CLAW_SESSION_PUBLIC_ID_SIZE - 1) {
+        return http_server_webim_error(req, ESP_ERR_INVALID_ARG);
+    }
     char id[CLAW_SESSION_PUBLIC_ID_SIZE];
     memcpy(id, path, length); id[length] = 0;
-    for (size_t i = 0; i < length; i++) if (!isxdigit((unsigned char)id[i])) return http_server_webim_error(req, ESP_ERR_INVALID_ARG);
+    for (size_t i = 0; i < length; i++) {
+        if (!isxdigit((unsigned char)id[i])) {
+            return http_server_webim_error(req, ESP_ERR_INVALID_ARG);
+        }
+    }
     const char *suffix = path + length;
     bool messages = strncmp(suffix, "/messages", 9) == 0 && (suffix[9] == 0 || suffix[9] == '?');
     bool cancel = strcmp(suffix, "/cancel") == 0;
-    if (!messages && !cancel && *suffix && *suffix != '?') return http_server_webim_error(req, ESP_ERR_NOT_FOUND);
+    if (!messages && !cancel && *suffix && *suffix != '?') {
+        return http_server_webim_error(req, ESP_ERR_NOT_FOUND);
+    }
     claw_im_session_info_t *info = calloc(1, sizeof(*info));
-    if (!info) return http_server_webim_error(req, ESP_ERR_NO_MEM);
+    if (!info) {
+        return http_server_webim_error(req, ESP_ERR_NO_MEM);
+    }
     esp_err_t err = claw_im_catalog_get(http_server_runtime()->catalog, id, info);
     cJSON *result = NULL, *body = NULL;
     if (err == ESP_OK && messages && req->method == HTTP_GET) {
         size_t before = 0, limit = 30;
         err = query_number(req, "before", 0, 1000000, &before);
-        if (err == ESP_OK) err = query_number(req, "limit", 30, 50, &limit);
-        if (err == ESP_OK) err = claw_im_catalog_read_history(http_server_runtime()->catalog, info->session_id, before, limit, &result);
+        if (err == ESP_OK) {
+            err = query_number(req, "limit", 30, 50, &limit);
+        }
+        if (err == ESP_OK) {
+            err = claw_im_catalog_read_history(http_server_runtime()->catalog, info->session_id, before, limit, &result);
+        }
         if (err == ESP_OK) {
             cJSON_AddStringToObject(result, "delivery_state", info->delivery_state);
             cJSON_AddStringToObject(result, "boot_id", http_server_ctx()->boot_id);
@@ -162,20 +225,40 @@ static esp_err_t session_handler(httpd_req_t *req)
     } else if (err == ESP_OK && cancel && req->method == HTTP_POST) {
         const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_SERVICE, .principal = "webim"};
         err = info->agent_id ? ESP_ERR_INVALID_ARG : agent_host_session_cancel(http_server_runtime()->agent, &ctx, info->session_id);
-        if (err == ESP_OK) { result = cJSON_CreateObject(); if (result) cJSON_AddBoolToObject(result, "ok", true); }
+        if (err == ESP_OK) {
+            result = cJSON_CreateObject();
+            if (result) {
+                cJSON_AddBoolToObject(result, "ok", true);
+            }
+        }
     } else if (err == ESP_OK && !messages && !cancel) {
         if (req->method == HTTP_PATCH) {
             err = http_server_parse_json_body(req, &body);
             const char *title = cJSON_GetStringValue(cJSON_GetObjectItem(body, "title"));
-            if (err == ESP_OK) err = claw_im_catalog_rename(http_server_runtime()->catalog, id, title);
-            if (err == ESP_OK) { strlcpy(info->title, title, sizeof(info->title)); result = session_json(info); }
+            if (err == ESP_OK) {
+                err = claw_im_catalog_rename(http_server_runtime()->catalog, id, title);
+            }
+            if (err == ESP_OK) {
+                strlcpy(info->title, title, sizeof(info->title));
+                result = session_json(info);
+            }
         } else if (req->method == HTTP_DELETE) {
             err = claw_im_catalog_delete_session(http_server_runtime()->catalog, id);
-            if (err == ESP_OK) { result = cJSON_CreateObject(); cJSON_AddBoolToObject(result, "ok", true); }
-        } else result = session_json(info);
-    } else if (err == ESP_OK) err = ESP_ERR_INVALID_ARG;
+            if (err == ESP_OK) {
+                result = cJSON_CreateObject();
+                cJSON_AddBoolToObject(result, "ok", true);
+            }
+        } else {
+            result = session_json(info);
+        }
+    } else if (err == ESP_OK) {
+        err = ESP_ERR_INVALID_ARG;
+    }
     free(info); cJSON_Delete(body);
-    if (err != ESP_OK || !result) { cJSON_Delete(result); return http_server_webim_error(req, err != ESP_OK ? err : ESP_ERR_NO_MEM); }
+    if (err != ESP_OK || !result) {
+        cJSON_Delete(result);
+        return http_server_webim_error(req, err != ESP_OK ? err : ESP_ERR_NO_MEM);
+    }
     return http_server_send_json_response(req, result);
 }
 
@@ -189,33 +272,61 @@ esp_err_t http_server_webim_send_session(httpd_req_t *req)
     cJSON *files = cJSON_GetObjectItem(body, "files");
     char *combined = calloc(1, WEBIM_MESSAGE_MAX + 1);
     claw_im_session_info_t *info = calloc(1, sizeof(*info));
-    if (!combined || !info) err = ESP_ERR_NO_MEM;
-    if (err == ESP_OK && (!id || strlen(id) != 32 || !message_id || !message_id[0] || strlen(message_id) > 64 || !text)) err = ESP_ERR_INVALID_ARG;
-    if (err == ESP_OK && strlen(text) > WEBIM_MESSAGE_MAX) err = ESP_ERR_INVALID_SIZE;
-    if (err == ESP_OK) strlcpy(combined, text, WEBIM_MESSAGE_MAX + 1);
-    if (err == ESP_OK && files && (!cJSON_IsArray(files) || cJSON_GetArraySize(files) > 4)) err = ESP_ERR_INVALID_ARG;
+    if (!combined || !info) {
+        err = ESP_ERR_NO_MEM;
+    }
+    if (err == ESP_OK && (!id || strlen(id) != 32 || !message_id || !message_id[0] || strlen(message_id) > 64 || !text)) {
+        err = ESP_ERR_INVALID_ARG;
+    }
+    if (err == ESP_OK && strlen(text) > WEBIM_MESSAGE_MAX) {
+        err = ESP_ERR_INVALID_SIZE;
+    }
+    if (err == ESP_OK) {
+        strlcpy(combined, text, WEBIM_MESSAGE_MAX + 1);
+    }
+    if (err == ESP_OK && files && (!cJSON_IsArray(files) || cJSON_GetArraySize(files) > 4)) {
+        err = ESP_ERR_INVALID_ARG;
+    }
     cJSON *file;
     cJSON_ArrayForEach(file, files) {
-        if (err != ESP_OK) break;
+        if (err != ESP_OK) {
+            break;
+        }
         const char *path = cJSON_GetStringValue(file);
-        if (!path || strncmp(path, "/inbox/webim/", 13) != 0 || !http_server_path_is_safe(path)) { err = ESP_ERR_INVALID_ARG; break; }
+        if (!path || strncmp(path, "/inbox/webim/", 13) != 0 || !http_server_path_is_safe(path)) {
+            err = ESP_ERR_INVALID_ARG;
+            break;
+        }
         size_t used = strlen(combined);
         int n = snprintf(combined + used, WEBIM_MESSAGE_MAX + 1 - used, "\n/files%s", path);
-        if (n < 0 || n >= WEBIM_MESSAGE_MAX + 1 - used) err = ESP_ERR_INVALID_SIZE;
+        if (n < 0 || n >= WEBIM_MESSAGE_MAX + 1 - used) {
+            err = ESP_ERR_INVALID_SIZE;
+        }
     }
-    if (err == ESP_OK && !combined[0]) err = ESP_ERR_INVALID_ARG;
-    if (err == ESP_OK) err = claw_im_catalog_get(http_server_runtime()->catalog, id, info);
-    if (err == ESP_OK && !can_send(info)) err = ESP_ERR_NOT_SUPPORTED;
+    if (err == ESP_OK && !combined[0]) {
+        err = ESP_ERR_INVALID_ARG;
+    }
+    if (err == ESP_OK) {
+        err = claw_im_catalog_get(http_server_runtime()->catalog, id, info);
+    }
+    if (err == ESP_OK && !can_send(info)) {
+        err = ESP_ERR_NOT_SUPPORTED;
+    }
     http_server_ctx_t *ctx = http_server_ctx();
     uint32_t session_id = 0;
     bool duplicate = false;
     if (err == ESP_OK) {
         for (size_t i = 0; i < HTTP_WEBIM_RECEIPTS; i++) {
             http_webim_receipt_t *old = &ctx->webim_receipts[i];
-            if (strcmp(old->message_id, message_id) != 0) continue;
+            if (strcmp(old->message_id, message_id) != 0) {
+                continue;
+            }
             duplicate = true;
-            if (strcmp(old->session, id) != 0 || !old->text || strcmp(old->text, combined) != 0) err = ESP_ERR_INVALID_STATE;
-            else session_id = old->session_id;
+            if (strcmp(old->session, id) != 0 || !old->text || strcmp(old->text, combined) != 0) {
+                err = ESP_ERR_INVALID_STATE;
+            } else {
+                session_id = old->session_id;
+            }
             break;
         }
     }
@@ -240,7 +351,9 @@ esp_err_t http_server_webim_send_session(httpd_req_t *req)
         httpd_resp_set_status(req, "202 Accepted");
     }
     cJSON_Delete(body); free(combined); free(info);
-    if (err != ESP_OK || !result) return http_server_webim_error(req, err != ESP_OK ? err : ESP_ERR_NO_MEM);
+    if (err != ESP_OK || !result) {
+        return http_server_webim_error(req, err != ESP_OK ? err : ESP_ERR_NO_MEM);
+    }
     return http_server_send_json_response(req, result);
 }
 
@@ -256,7 +369,9 @@ esp_err_t http_server_register_webim_session_routes(httpd_handle_t server)
     };
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
         esp_err_t err = http_server_register_runtime_route(server, &routes[i]);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
     }
     return ESP_OK;
 }

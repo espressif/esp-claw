@@ -90,7 +90,7 @@ done:
 static bool format_valid(const audio_playback_format_t *format)
 {
     return format && format->sample_rate && format->channels && format->bits &&
-        (format->bits % 8U) == 0;
+           (format->bits % 8U) == 0;
 }
 
 static esp_err_t player_err_to_esp(esp_player_err_t err)
@@ -126,7 +126,7 @@ static int render_writer(uint8_t *pcm, uint32_t bytes, void *ctx)
         return -1;
     }
     return service->config.write(pcm, bytes, service->config.write_ctx) ==
-            ESP_OK ? 0 : -1;
+           ESP_OK ? 0 : -1;
 }
 
 static esp_err_t create_render_pool(esp_gmf_pool_handle_t *ret_pool)
@@ -138,19 +138,19 @@ static esp_err_t create_render_pool(esp_gmf_pool_handle_t *ret_pool)
     esp_gmf_element_handle_t element = NULL;
     esp_ae_ch_cvt_cfg_t channel = DEFAULT_ESP_GMF_CH_CVT_CONFIG();
     if (esp_gmf_ch_cvt_init(&channel, &element) != ESP_GMF_ERR_OK ||
-        esp_gmf_pool_register_element(*ret_pool, element, NULL) !=
+            esp_gmf_pool_register_element(*ret_pool, element, NULL) !=
             ESP_GMF_ERR_OK) {
         goto fail;
     }
     esp_ae_bit_cvt_cfg_t bits = DEFAULT_ESP_GMF_BIT_CVT_CONFIG();
     if (esp_gmf_bit_cvt_init(&bits, &element) != ESP_GMF_ERR_OK ||
-        esp_gmf_pool_register_element(*ret_pool, element, NULL) !=
+            esp_gmf_pool_register_element(*ret_pool, element, NULL) !=
             ESP_GMF_ERR_OK) {
         goto fail;
     }
     esp_ae_rate_cvt_cfg_t rate = DEFAULT_ESP_GMF_RATE_CVT_CONFIG();
     if (esp_gmf_rate_cvt_init(&rate, &element) != ESP_GMF_ERR_OK ||
-        esp_gmf_pool_register_element(*ret_pool, element, NULL) !=
+            esp_gmf_pool_register_element(*ret_pool, element, NULL) !=
             ESP_GMF_ERR_OK) {
         goto fail;
     }
@@ -169,15 +169,15 @@ static void refresh_status(audio_playback_handle_t service)
     uint64_t duration = 0;
     esp_player_track_info_t track = {0};
     const bool have_state = esp_player_get_state(service->player, &state) ==
-        ESP_PLAYER_ERR_OK;
+                            ESP_PLAYER_ERR_OK;
     const bool track_ready = have_state && (state == ESP_PLAYER_STATE_PLAYING ||
-        state == ESP_PLAYER_STATE_PAUSED || state == ESP_PLAYER_STATE_FINISHED);
+                                            state == ESP_PLAYER_STATE_PAUSED || state == ESP_PLAYER_STATE_FINISHED);
     const bool have_position = track_ready && esp_player_get_play_time(
-        service->player, &position) == ESP_PLAYER_ERR_OK;
+                                   service->player, &position) == ESP_PLAYER_ERR_OK;
     const bool have_duration = track_ready && esp_player_get_duration(
-        service->player, &duration) == ESP_PLAYER_ERR_OK;
+                                   service->player, &duration) == ESP_PLAYER_ERR_OK;
     const bool have_track = track_ready && esp_player_get_track_info(service->player,
-        ESP_PLAYER_TRACK_TYPE_AUDIO, 0, &track) == ESP_PLAYER_ERR_OK;
+                                                                     ESP_PLAYER_TRACK_TYPE_AUDIO, 0, &track) == ESP_PLAYER_ERR_OK;
 
     xSemaphoreTake(service->lock, portMAX_DELAY);
     if (have_state) {
@@ -185,11 +185,11 @@ static void refresh_status(audio_playback_handle_t service)
     }
     if (have_position) {
         service->status.position_ms = position > INT64_MAX
-            ? INT64_MAX : (int64_t)position;
+                                      ? INT64_MAX : (int64_t)position;
     }
     if (have_duration) {
         service->status.duration_ms = duration > INT64_MAX
-            ? INT64_MAX : (int64_t)duration;
+                                      ? INT64_MAX : (int64_t)duration;
     }
     if (have_track && track.track_type == ESP_PLAYER_TRACK_TYPE_AUDIO) {
         service->status.source_format = (audio_playback_format_t) {
@@ -203,7 +203,7 @@ static void refresh_status(audio_playback_handle_t service)
 }
 
 static esp_player_err_t on_player_event(esp_player_event_msg_t *message,
-    void *ctx)
+                                        void *ctx)
 {
     audio_playback_handle_t service = ctx;
     if (!service || !message) {
@@ -267,7 +267,7 @@ esp_err_t audio_playback_create(
     audio_playback_handle_t *ret_service)
 {
     if (!config || !ret_service || !config->write ||
-        !format_valid(&config->output_format)) {
+            !format_valid(&config->output_format)) {
         return ESP_ERR_INVALID_ARG;
     }
     *ret_service = NULL;
@@ -305,8 +305,8 @@ esp_err_t audio_playback_create(
     };
     if (esp_audio_render_create(&render_config, &service->render) !=
             ESP_AUDIO_RENDER_ERR_OK ||
-        esp_audio_render_stream_get(service->render,
-            ESP_AUDIO_RENDER_FIRST_STREAM, &service->render_stream) !=
+            esp_audio_render_stream_get(service->render,
+                                        ESP_AUDIO_RENDER_FIRST_STREAM, &service->render_stream) !=
             ESP_AUDIO_RENDER_ERR_OK) {
         destroy_service(service);
         return ESP_FAIL;
@@ -316,7 +316,7 @@ esp_err_t audio_playback_create(
     player_config.audio_render_hd = service->render_stream;
     if (esp_player_init(&player_config, &service->player) !=
             ESP_PLAYER_ERR_OK ||
-        esp_player_set_event_cb(service->player, on_player_event, service) !=
+            esp_player_set_event_cb(service->player, on_player_event, service) !=
             ESP_PLAYER_ERR_OK) {
         destroy_service(service);
         return ESP_FAIL;
@@ -338,7 +338,7 @@ void audio_playback_delete(audio_playback_handle_t service)
 }
 
 esp_err_t audio_playback_play(audio_playback_handle_t service,
-    const char *uri, uint64_t total_bytes, bool wait_until_finished)
+                              const char *uri, uint64_t total_bytes, bool wait_until_finished)
 {
     (void)total_bytes;
     if (!service || !uri || !uri[0]) {
@@ -346,9 +346,9 @@ esp_err_t audio_playback_play(audio_playback_handle_t service,
     }
     esp_player_state_t state = ESP_PLAYER_STATE_IDLE;
     if (esp_player_get_state(service->player, &state) == ESP_PLAYER_ERR_OK &&
-        (state == ESP_PLAYER_STATE_PREPARING ||
-         state == ESP_PLAYER_STATE_PLAYING ||
-         state == ESP_PLAYER_STATE_PAUSED)) {
+            (state == ESP_PLAYER_STATE_PREPARING ||
+             state == ESP_PLAYER_STATE_PLAYING ||
+             state == ESP_PLAYER_STATE_PAUSED)) {
         esp_player_err_t stop_err = esp_player_stop(service->player);
         if (stop_err != ESP_PLAYER_ERR_OK) {
             return player_err_to_esp(stop_err);
@@ -363,11 +363,11 @@ esp_err_t audio_playback_play(audio_playback_handle_t service,
     xSemaphoreGive(service->lock);
 
     esp_player_data_src_t source = ESP_PLAYER_DATA_SRC(
-        uri, ESP_PLAYER_MASK_AUDIO);
+                                       uri, ESP_PLAYER_MASK_AUDIO);
     esp_player_err_t err = esp_player_set_data_src(service->player, &source);
     if (err == ESP_PLAYER_ERR_OK) {
         err = wait_until_finished ? esp_player_run_to_end(service->player)
-                                  : esp_player_run(service->player);
+              : esp_player_run(service->player);
     }
     if (err != ESP_PLAYER_ERR_OK) {
         xSemaphoreTake(service->lock, portMAX_DELAY);
@@ -381,19 +381,19 @@ esp_err_t audio_playback_play(audio_playback_handle_t service,
 esp_err_t audio_playback_stop(audio_playback_handle_t service)
 {
     return service ? player_err_to_esp(esp_player_stop(service->player))
-                   : ESP_ERR_INVALID_ARG;
+           : ESP_ERR_INVALID_ARG;
 }
 
 esp_err_t audio_playback_pause(audio_playback_handle_t service)
 {
     return service ? player_err_to_esp(esp_player_pause(service->player))
-                   : ESP_ERR_INVALID_ARG;
+           : ESP_ERR_INVALID_ARG;
 }
 
 esp_err_t audio_playback_resume(audio_playback_handle_t service)
 {
     return service ? player_err_to_esp(esp_player_resume(service->player))
-                   : ESP_ERR_INVALID_ARG;
+           : ESP_ERR_INVALID_ARG;
 }
 
 esp_err_t audio_playback_get_status(
@@ -422,5 +422,5 @@ const char *audio_playback_state_name(audio_playback_state_t state)
         [AUDIO_PLAYER_PREPARING] = "preparing",
     };
     return (unsigned)state < sizeof(names) / sizeof(names[0])
-        ? names[state] : "unknown";
+           ? names[state] : "unknown";
 }

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Run the real HTTP adapter against shifted SDK layouts, without a device."""
 from pathlib import Path
 import subprocess
 import tempfile
 
-CSRC = Path(__file__).resolve().parents[1] / "csrc"
+CSRC = Path(__file__).resolve().parents[1] / 'csrc'
 # Model the SDK contract independently of the stable Rust struct, including
 # optional fields inserted before the callbacks and a larger SDK-only tail.
 SDK = r'''
@@ -101,15 +103,15 @@ int main(void)
     puts("Rust HTTP config translation: PASS");
 }
 '''
-with tempfile.TemporaryDirectory(prefix="claw-http-config-") as directory:
+with tempfile.TemporaryDirectory(prefix='claw-http-config-') as directory:
     root = Path(directory)
-    (root / "esp_http_client.h").write_text(SDK)
-    (root / "test.c").write_text(TEST)
+    (root / 'esp_http_client.h').write_text(SDK)
+    (root / 'test.c').write_text(TEST)
     for new_sdk in (0, 1):
-        binary = root / f"test-{new_sdk}"
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-            "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-            f"-DTEST_NEW_SDK={new_sdk}", "-I", str(root), "-I", str(CSRC),
-            str(CSRC / "claw_rs_http_init.c"), str(root / "test.c"),
-            "-Wl,--wrap=calloc", "-o", str(binary)], check=True)
+        binary = root / f'test-{new_sdk}'
+        subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+            '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
+            f'-DTEST_NEW_SDK={new_sdk}', '-I', str(root), '-I', str(CSRC),
+            str(CSRC / 'claw_rs_http_init.c'), str(root / 'test.c'),
+            '-Wl,--wrap=calloc', '-o', str(binary)], check=True)
         subprocess.run([str(binary)], check=True)

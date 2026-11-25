@@ -17,12 +17,20 @@
 
 static cJSON *parse_response(const char *body)
 {
-    if (!body) return NULL;
+    if (!body) {
+        return NULL;
+    }
     for (const char *p = body; *p; ++p) {
-        if (*p != '\\') continue;
+        if (*p != '\\') {
+            continue;
+        }
         ++p;
-        if (!*p) return NULL;
-        if (*p == 'u' && !strncmp(p + 1, "0000", 4)) return NULL;
+        if (!*p) {
+            return NULL;
+        }
+        if (*p == 'u' && !strncmp(p + 1, "0000", 4)) {
+            return NULL;
+        }
     }
     return cJSON_ParseWithOpts(body, NULL, true);
 }
@@ -197,16 +205,24 @@ cleanup:
 static esp_err_t convert_responses_body(char **body, const struct llm_inspect_runtime *runtime)
 {
     cJSON *root = cJSON_Parse(*body);
-    if (!root) return ESP_ERR_NO_MEM;
+    if (!root) {
+        return ESP_ERR_NO_MEM;
+    }
     cJSON *input = cJSON_DetachItemFromObject(root, "messages");
     bool ok = input && cJSON_AddItemToObject(root, "input", input);
-    if (!ok) { cJSON_Delete(input); cJSON_Delete(root); return ESP_ERR_NO_MEM; }
+    if (!ok) {
+        cJSON_Delete(input);
+        cJSON_Delete(root);
+        return ESP_ERR_NO_MEM;
+    }
     cJSON_DeleteItemFromObject(root, runtime->max_tokens_field);
     ok = cJSON_AddNumberToObject(root, "max_output_tokens", runtime->max_tokens) && cJSON_AddBoolToObject(root, "store", false);
     cJSON *message, *part;
     cJSON_ArrayForEach(message, input) {
         cJSON *content = cJSON_GetObjectItem(message, "content");
-        if (!cJSON_IsArray(content)) continue;
+        if (!cJSON_IsArray(content)) {
+            continue;
+        }
         cJSON_ArrayForEach(part, content) {
             const char *type = cJSON_GetStringValue(cJSON_GetObjectItem(part, "type"));
             if (type && strcmp(type, "text") == 0) {
@@ -214,15 +230,21 @@ static esp_err_t convert_responses_body(char **body, const struct llm_inspect_ru
             } else if (type && strcmp(type, "image_url") == 0) {
                 const char *url = cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetObjectItem(part, "image_url"), "url"));
                 cJSON *value = url ? cJSON_CreateString(url) : NULL;
-                if (!value) ok = false;
-                else if (!cJSON_ReplaceItemInObject(part, "image_url", value)) { cJSON_Delete(value); ok = false; }
+                if (!value) {
+                    ok = false;
+                } else if (!cJSON_ReplaceItemInObject(part, "image_url", value)) {
+                    cJSON_Delete(value);
+                    ok = false;
+                }
                 ok = ok && cJSON_ReplaceItemInObject(part, "type", cJSON_CreateString("input_image"));
             }
         }
     }
     char *converted = ok ? cJSON_PrintUnformatted(root) : NULL;
     cJSON_Delete(root);
-    if (!converted) return ESP_ERR_NO_MEM;
+    if (!converted) {
+        return ESP_ERR_NO_MEM;
+    }
     free(*body); *body = converted;
     return ESP_OK;
 }
@@ -239,19 +261,33 @@ static esp_err_t parse_responses_text(const char *body, char **out, char **error
     cJSON_ArrayForEach(item, output) {
         cJSON_ArrayForEach(part, cJSON_GetObjectItem(item, "content")) {
             const char *text = cJSON_GetStringValue(cJSON_GetObjectItem(part, "text"));
-            if (!text) continue;
-            if (strlen(text) > SIZE_MAX - size) { cJSON_Delete(root); return ESP_ERR_INVALID_SIZE; }
+            if (!text) {
+                continue;
+            }
+            if (strlen(text) > SIZE_MAX - size) {
+                cJSON_Delete(root);
+                return ESP_ERR_INVALID_SIZE;
+            }
             size += strlen(text);
         }
     }
-    if (size == 1) { cJSON_Delete(root); *error = strdup("Responses image inference contains no text"); return ESP_ERR_INVALID_RESPONSE; }
+    if (size == 1) {
+        cJSON_Delete(root);
+        *error = strdup("Responses image inference contains no text");
+        return ESP_ERR_INVALID_RESPONSE;
+    }
     *out = calloc(1, size);
-    if (!*out) { cJSON_Delete(root); return json_oom(error); }
+    if (!*out) {
+        cJSON_Delete(root);
+        return json_oom(error);
+    }
     size_t offset = 0;
     cJSON_ArrayForEach(item, output) {
         cJSON_ArrayForEach(part, cJSON_GetObjectItem(item, "content")) {
             const char *text = cJSON_GetStringValue(cJSON_GetObjectItem(part, "text"));
-            if (!text) continue;
+            if (!text) {
+                continue;
+            }
             size_t length = strlen(text);
             memcpy(*out + offset, text, length); offset += length;
         }
@@ -261,11 +297,11 @@ static esp_err_t parse_responses_text(const char *body, char **out, char **error
 }
 
 esp_err_t llm_inspect_openai_infer(const struct llm_inspect_runtime *runtime,
-                                       const llm_inspect_media_t *media,
-                                       const char *system_prompt,
-                                       const char *user_prompt,
-                                       char **out_text,
-                                       char **out_error_message)
+                                   const llm_inspect_media_t *media,
+                                   const char *system_prompt,
+                                   const char *user_prompt,
+                                   char **out_text,
+                                   char **out_error_message)
 {
     llm_inspect_http_request_t request = {0};
     llm_inspect_http_response_t response = {0};
@@ -286,7 +322,10 @@ esp_err_t llm_inspect_openai_infer(const struct llm_inspect_runtime *runtime,
     bool responses = runtime->backend == LLM_INSPECT_BACKEND_OPENAI_RESPONSES;
     if (responses) {
         err = convert_responses_body(&body, runtime);
-        if (err != ESP_OK) { free(body); return json_oom(out_error_message); }
+        if (err != ESP_OK) {
+            free(body);
+            return json_oom(out_error_message);
+        }
     }
     url = llm_inspect_join_url(runtime->base_url, responses ? "/responses" : LLM_INSPECT_OPENAI_PATH);
     if (!url) {
@@ -304,7 +343,7 @@ esp_err_t llm_inspect_openai_infer(const struct llm_inspect_runtime *runtime,
     err = llm_inspect_http_post_json(&request, &response, out_error_message);
     if (err == ESP_OK) {
         err = responses ? parse_responses_text(response.body, out_text, out_error_message) :
-                          parse_openai_text(response.body, out_text, out_error_message);
+              parse_openai_text(response.body, out_text, out_error_message);
     }
 
     llm_inspect_http_response_free(&response);
@@ -470,11 +509,11 @@ static esp_err_t parse_anthropic_text(const char *response_body,
 }
 
 esp_err_t llm_inspect_anthropic_infer(const struct llm_inspect_runtime *runtime,
-                                          const llm_inspect_media_t *media,
-                                          const char *system_prompt,
-                                          const char *user_prompt,
-                                          char **out_text,
-                                          char **out_error_message)
+                                      const llm_inspect_media_t *media,
+                                      const char *system_prompt,
+                                      const char *user_prompt,
+                                      char **out_text,
+                                      char **out_error_message)
 {
     llm_inspect_http_request_t request = {0};
     llm_inspect_http_response_t response = {0};

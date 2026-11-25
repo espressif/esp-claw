@@ -1,3 +1,8 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
 #include "claw_im_wechat_qr.h"
 #include "wechat_api.h"
 #include "claw_task.h"
@@ -17,25 +22,31 @@ void *__real_calloc(size_t n, size_t s);
 void *__real_realloc(void *p, size_t n);
 static bool allocation(void)
 {
-    if (budget < 0)
+    if (budget < 0) {
         return true;
-    if (budget--)
+    }
+    if (budget--) {
         return true;
+    }
     allocation_failed = true;
     return false;
 }
+
 void *__wrap_malloc(size_t n)
 {
     return allocation() ? __real_malloc(n) : NULL;
 }
+
 void *__wrap_calloc(size_t n, size_t s)
 {
     return allocation() ? __real_calloc(n, s) : NULL;
 }
+
 void *__wrap_realloc(void *p, size_t n)
 {
     return allocation() ? __real_realloc(p, n) : NULL;
 }
+
 static atomic_int active, begins, polls, mode, block_kind, worker_count;
 static atomic_bool blocked, release_http, fail_task;
 static atomic_llong time_bias;
@@ -45,16 +56,19 @@ int64_t esp_timer_get_time(void)
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000 + atomic_load(&time_bias);
 }
+
 const char *esp_err_to_name(esp_err_t e)
 {
     (void)e;
     return "host-error";
 }
+
 uint32_t esp_random(void)
 {
     static atomic_uint v = 1;
     return atomic_fetch_add(&v, 1);
 }
+
 static pthread_t workers[32];
 static unsigned threads;
 typedef struct {
@@ -66,6 +80,7 @@ static void cleanup(void *arg)
     free(arg);
     atomic_fetch_sub(&worker_count, 1);
 }
+
 static void *work(void *arg)
 {
     work_t *w = arg;
@@ -74,30 +89,38 @@ static void *work(void *arg)
     pthread_cleanup_pop(1);
     return NULL;
 }
+
 BaseType_t claw_task_create(const claw_task_config_t *c, TaskFunction_t fn, void *arg, TaskHandle_t *out)
 {
     assert(!out && c->stack_size >= 6144);
-    if (atomic_load(&fail_task))
+    if (atomic_load(&fail_task)) {
         return 0;
+    }
     work_t *w = __real_malloc(sizeof(*w));
     assert(w);
-    *w = (work_t){fn, arg};
+    *w = (work_t) {
+        fn, arg
+    };
     atomic_fetch_add(&worker_count, 1);
     assert(threads < 32 && !pthread_create(&workers[threads++], NULL, work, w));
     return pdPASS;
 }
+
 void claw_task_delete(TaskHandle_t task)
 {
     assert(!task);
     pthread_exit(NULL);
 }
+
 static void join_workers(void)
 {
-    for (unsigned i = 0; i < threads; i++)
+    for (unsigned i = 0; i < threads; i++) {
         assert(!pthread_join(workers[i], NULL));
+    }
     threads = 0;
     assert(!atomic_load(&worker_count) && !atomic_load(&active));
 }
+
 enum { GOOD, EXPIRED, REDIRECT, BAD_REDIRECT, MISSING_TOKEN, DUP_TOKEN, BAD_TOKEN, TIMEOUT, BAD_CODE };
 struct host_http_t {
     esp_http_client_config_t config;
@@ -113,22 +136,26 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *c)
     atomic_fetch_add(&active, 1);
     return h;
 }
+
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t h)
 {
     free(h);
     atomic_fetch_sub(&active, 1);
     return ESP_OK;
 }
+
 esp_err_t esp_http_client_close(esp_http_client_handle_t h)
 {
     h->closed = true;
     return ESP_OK;
 }
+
 esp_err_t esp_http_client_set_timeout_ms(esp_http_client_handle_t h, int ms)
 {
     assert(ms > 0 && ms <= h->config.timeout_ms);
     return ESP_OK;
 }
+
 esp_err_t esp_http_client_set_header(esp_http_client_handle_t h, const char *key, const char *value)
 {
     (void)h;
@@ -136,12 +163,14 @@ esp_err_t esp_http_client_set_header(esp_http_client_handle_t h, const char *key
     assert(strcmp(key, "Authorization") && strcmp(key, "AuthorizationType"));
     return ESP_OK;
 }
+
 esp_err_t esp_http_client_open(esp_http_client_handle_t h, int size)
 {
     (void)h;
     assert(!size);
     return ESP_OK;
 }
+
 int esp_http_client_write(esp_http_client_handle_t h, const char *bytes, int size)
 {
     (void)h;
@@ -149,6 +178,7 @@ int esp_http_client_write(esp_http_client_handle_t h, const char *bytes, int siz
     (void)size;
     abort();
 }
+
 int64_t esp_http_client_fetch_headers(esp_http_client_handle_t h)
 {
     bool begin = strstr(h->config.url, "get_bot_qrcode"), two = strstr(h->config.url, "/two/");
@@ -156,40 +186,48 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t h)
     int kind = begin ? 1 : 2;
     if (atomic_compare_exchange_strong(&block_kind, &kind, 0)) {
         atomic_store(&blocked, true);
-        while (!atomic_load(&release_http))
-            usleep(1000); // SDK can outlast the host's stop deadline.
+        while (!atomic_load(&release_http)) {
+            usleep(1000);    // SDK can outlast the host's stop deadline.
+        }
     }
     const char *reply;
-    if (begin)
+    if (begin) {
         reply = "{\"qrcode\":\"code+/?&\",\"qrcode_img_content\":\"https://qr.test/image\"}";
-    else {
+    } else {
         assert(strstr(h->config.url, "qrcode=code%2B%2F%3F%26"));
         reply = two ? "{\"status\":\"confirmed\",\"bot_token\":\"two-token\",\"ilink_bot_id\":\"bot-two\"}"
-                    : "{\"status\":\"confirmed\",\"bot_token\":\"one-token\",\"ilink_bot_id\":\"bot-one\",\"ilink_user_"
-                      "id\":\"user-one\"}";
+                : "{\"status\":\"confirmed\",\"bot_token\":\"one-token\",\"ilink_bot_id\":\"bot-one\",\"ilink_user_"
+                "id\":\"user-one\"}";
     }
     int fault = atomic_load(&mode);
-    if (begin && fault == BAD_CODE)
+    if (begin && fault == BAD_CODE) {
         reply = "{\"qrcode\":false,\"qrcode_img_content\":\"qr\"}";
-    if (!begin && fault == EXPIRED)
+    }
+    if (!begin && fault == EXPIRED) {
         reply = "{\"status\":\"expired\"}";
-    if (!begin && fault == BAD_REDIRECT)
+    }
+    if (!begin && fault == BAD_REDIRECT) {
         reply = "{\"status\":\"scaned_but_redirect\",\"redirect_host\":\"evil.test/path\"}";
-    if (!begin && fault == MISSING_TOKEN)
+    }
+    if (!begin && fault == MISSING_TOKEN) {
         reply = "{\"status\":\"confirmed\",\"ilink_bot_id\":\"bot\"}";
-    if (!begin && fault == DUP_TOKEN)
+    }
+    if (!begin && fault == DUP_TOKEN) {
         reply = "{\"status\":\"confirmed\",\"bot_token\":\"one\",\"bot_token\":\"two\",\"ilink_bot_id\":\"bot\"}";
-    if (!begin && fault == BAD_TOKEN)
+    }
+    if (!begin && fault == BAD_TOKEN) {
         reply = "{\"status\":\"confirmed\",\"bot_token\":\"a\\r\\nb\",\"ilink_bot_id\":\"bot\"}";
+    }
     if (!begin && fault == REDIRECT) {
-        if (n == 1)
+        if (n == 1) {
             reply = "{\"status\":\"wait\"}";
-        else if (n == 2)
+        } else if (n == 2) {
             reply = "{\"status\":\"scanned\"}";
-        else if (n == 3)
+        } else if (n == 3) {
             reply = "{\"status\":\"scaned_but_redirect\",\"redirect_host\":\"redirect.test\"}";
-        else
+        } else {
             assert(strstr(h->config.url, "https://redirect.test/"));
+        }
     }
     if (!begin && fault == TIMEOUT && n == 1) {
         // A socket timeout does not itself expire a five-minute QR code.
@@ -200,11 +238,13 @@ int64_t esp_http_client_fetch_headers(esp_http_client_handle_t h)
                                  .user_data = h->config.user_data,
                                  .event_id = HTTP_EVENT_ON_DATA,
                                  .data = (void *)reply,
-                                 .data_len = (int)strlen(reply)};
+                                 .data_len = (int)strlen(reply)
+                                };
     (void)h->config.event_handler(&e);
     h->complete = true;
     return strlen(reply);
 }
+
 int esp_http_client_read(esp_http_client_handle_t h, char *b, int n)
 {
     (void)h;
@@ -212,15 +252,18 @@ int esp_http_client_read(esp_http_client_handle_t h, char *b, int n)
     (void)n;
     abort();
 }
+
 bool esp_http_client_is_complete_data_received(esp_http_client_handle_t h)
 {
     return h->complete;
 }
+
 int esp_http_client_get_status_code(esp_http_client_handle_t h)
 {
     (void)h;
     return 200;
 }
+
 static void reset(void)
 {
     assert(!atomic_load(&active) && !atomic_load(&worker_count));
@@ -229,34 +272,43 @@ static void reset(void)
     blocked = release_http = fail_task = false;
     time_bias = 0;
 }
+
 static claw_im_wechat_qr_handle_t create(const char *base)
 {
     claw_im_wechat_qr_handle_t h = NULL;
-    assert(claw_im_wechat_qr_create(&(claw_im_wechat_qr_config_t){.base_url = base}, &h) == ESP_OK);
+    assert(claw_im_wechat_qr_create(&(claw_im_wechat_qr_config_t) {
+        .base_url = base
+    }, &h) == ESP_OK);
     return h;
 }
+
 static void wait_blocked(void)
 {
-    for (int i = 0; i < 6000 && !atomic_load(&blocked); i++)
+    for (int i = 0; i < 6000 && !atomic_load(&blocked); i++) {
         usleep(1000);
+    }
     assert(atomic_load(&blocked));
 }
+
 static void status(claw_im_wechat_qr_handle_t h, const char *expected, claw_im_wechat_qr_status_t *s)
 {
     for (int i = 0; i < 6500; i++) {
         assert(claw_im_wechat_qr_get_status(h, s) == ESP_OK);
-        if (!strcmp(s->status, expected))
+        if (!strcmp(s->status, expected)) {
             return;
+        }
         usleep(1000);
     }
     fprintf(stderr, "expected %s, got %s\n", expected, s->status);
     abort();
 }
+
 static void dispose(claw_im_wechat_qr_handle_t h)
 {
     assert(claw_im_wechat_qr_stop(h, 1000) == ESP_OK);
     assert(claw_im_wechat_qr_delete(h) == ESP_OK);
 }
+
 int main(void)
 {
     claw_im_wechat_qr_status_t *s = malloc(sizeof(*s));
@@ -264,7 +316,9 @@ int main(void)
     // QR GET endpoints never attach the stored messaging token; arguments and parent deadlines still apply.
     claw_im_wechat_api_handle_t api = NULL;
     assert(claw_im_wechat_api_create(
-               &(claw_im_wechat_api_config_t){.token = "secret", .base_url = "https://api.test/one"}, &api) == ESP_OK);
+    &(claw_im_wechat_api_config_t) {
+        .token = "secret", .base_url = "https://api.test/one"
+    }, &api) == ESP_OK);
     cJSON *result = NULL;
     assert(claw_im_wechat_api_get_qrcode(api, NULL, &result) == ESP_OK);
     cJSON_Delete(result);
@@ -293,11 +347,13 @@ int main(void)
         claw_im_wechat_qr_handle_t h = NULL;
         budget = i;
         allocation_failed = false;
-        esp_err_t err = claw_im_wechat_qr_create(&(claw_im_wechat_qr_config_t){0}, &h);
+        esp_err_t err = claw_im_wechat_qr_create(&(claw_im_wechat_qr_config_t) {
+            0
+        }, &h);
         budget = -1;
-        if (allocation_failed)
+        if (allocation_failed) {
             assert(err != ESP_OK && !h);
-        else {
+        } else {
             assert(err == ESP_OK);
             dispose(h);
         }
@@ -360,17 +416,21 @@ int main(void)
         assert(claw_im_wechat_qr_start_login(h, NULL, false) == ESP_OK);
         const char *expected = mode == EXPIRED                       ? "expired"
                                : mode == REDIRECT || mode == TIMEOUT ? "confirmed"
-                                                                     : "error";
+                               : "error";
         status(h, expected, s);
         assert(!s->active);
-        if (mode == REDIRECT)
+        if (mode == REDIRECT) {
             assert(!strcmp(s->base_url, "https://redirect.test"));
-        if (mode == TIMEOUT)
+        }
+        if (mode == TIMEOUT) {
             assert(atomic_load(&begins) == 1);
-        if (mode == EXPIRED)
+        }
+        if (mode == EXPIRED) {
             assert(atomic_load(&begins) == 3);
-        if (!strcmp(expected, "error"))
+        }
+        if (!strcmp(expected, "error")) {
             assert(!s->token[0] && !s->completed);
+        }
         dispose(h);
         join_workers();
     }

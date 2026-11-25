@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+# SPDX-License-Identifier: Apache-2.0
 """Stream complete log lines from a subprocess to per-line callbacks.
 
 The single public type is :class:`LogStream`. It spawns a child process (e.g.
