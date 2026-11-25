@@ -2,7 +2,7 @@ version: 1.0.0
 # Peripherals for ESP-Mosaico hardware revision v1.1 / v1.2.
 # v1.0 uses different I2C (SDA 0, SCL 1) and LCD SCLK/RST pins and is not supported here.
 peripherals:
-  # Mainboard I2C0: touch, ES8311, BMI270, BMM150 x2, BQ27220 and camera SCCB.
+  # Mainboard I2C0: touch, ES8311, BMI270, BMM150 x2 and BQ27220.
   - name: i2c_master
     type: i2c
     role: master
@@ -11,6 +11,16 @@ peripherals:
       pins:
         sda: 56
         scl: 3
+
+  # Expansion-slot I2C1: module EEPROM and camera SCCB. The BSP owns its runtime handle.
+  - name: i2c_subboard
+    type: i2c
+    role: master
+    config:
+      port: 1
+      pins:
+        sda: 0
+        scl: 1
 
   # CO5300 QSPI LCD bus (SPI2).
   - name: spi_display

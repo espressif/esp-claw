@@ -7,5 +7,6 @@ targets:
 
 dependencies:
   mosaico_module_mgr:
-    version: "*"
-    override_path: /home/zhouli/esp/esp-mosaico-bsp/components/mosaico_module_mgr
+    git: https://github.com/esp-mosaico/esp-mosaico-bsp.git
+    version: "d1eef04"
+    path: components/mosaico_module_mgr

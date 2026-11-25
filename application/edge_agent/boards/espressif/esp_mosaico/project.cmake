@@ -10,6 +10,7 @@ list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults.boa
 list(APPEND EXTRA_COMPONENT_DIRS
     "${MOSAICO_UTILS_ROOT}/ESP-Iris/components/esp_iris"
     "${MOSAICO_UTILS_ROOT}/mosaico-tools/components/esp_mosaico_app_recovery"
+    "${CMAKE_CURRENT_LIST_DIR}/components/mosaico_camera_service"
     "${CMAKE_CURRENT_LIST_DIR}/components/mosaico_integration")
 idf_build_set_property(BOOTLOADER_EXTRA_COMPONENT_DIRS
     "${MOSAICO_UTILS_ROOT}/mosaico-tools/bootloader_components" APPEND)

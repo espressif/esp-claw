@@ -190,9 +190,8 @@ devices:
     peripherals:
       - name: i2c_master
 
-  # Reserved DVP camera wiring; camera support is currently disabled.
+  # Resource-only DVP camera definition; camera_service owns initialization.
   - name: camera
-    gen_skip: true
     type: camera
     version: default
     sub_type: dvp
@@ -218,5 +217,11 @@ devices:
           data_io_6: 18
           data_io_7: 13
     peripherals:
-      - name: i2c_master
+      - name: i2c_subboard
         frequency: 100000
+
+  # Module discovery and left-slot camera registration, implemented in mosaico_integration.
+  # Kept last so it starts after every other device; failures are logged only.
+  - name: camera_service
+    type: custom
+    version: 1.0.0
