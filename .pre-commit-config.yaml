@@ -20,6 +20,7 @@ repos:
         # items are:
         # 1 - some file extensions
         # 2 - any file matching *test*/*expected* (for host tests, if possible use this naming pattern always)
+        #     and test fixtures, whose trailing whitespace may be significant
         # 3 - any file with known-warnings in the name
         # 4 - any directory named 'testdata'
         # 5 - protobuf auto-generated files
@@ -27,6 +28,7 @@ repos:
           (?x)^(
             .+\.(md|rst|map|bin)|
             .+test.*\/.*expected.*|
+            .+\/tests\/fixtures\/.+|
             .+known-warnings.*|
             .+\/testdata\/.+|
             .*_pb2.py|
@@ -59,6 +61,7 @@ repos:
       - id: astyle_py
         # If you are modifying astyle version, update tools/format.sh as well
         args: ['--astyle-version=3.4.7', '--rules=.gitlab/ci/astyle-rules.yml']
+        require_serial: true
   - repo: https://github.com/espressif/conventional-precommit-linter
     rev: v1.10.0
     hooks:

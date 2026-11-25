@@ -120,6 +120,14 @@
       changes: *patterns-docs
     - when: never
 
+.rules:pre_check:pre_commit:
+  rules:
+    - <<: *if-protected-push
+    - <<: *if-label-pre_check
+    - <<: *if-trigger-job
+    - <<: *if-mr
+    - when: never
+
 .rules:pre_check:agent_framework:
   rules:
     - <<: *if-protected-push
