@@ -28,6 +28,7 @@ Docs site:
 ```bash
 cd docs
 pnpm install
+pnpm run generate-api-reference  # optional, needs doxygen; C API pages from public headers
 pnpm build
 pnpm dev
 ```

@@ -36,6 +36,12 @@
 .patterns-docs: &patterns-docs
   - "docs/**/*"
 
+# Public headers rendered into the C API reference, keep in sync with docs/doxygen/Doxyfile
+# and the docs preview rule in deploy.yml
+.patterns-docs_api: &patterns-docs_api
+  - "components/foundation/*/include/**/*"
+  - "components/runtime/*/include/**/*"
+
 .patterns-simulator: &patterns-simulator
   - "components/runtime/claw_lua_runtime/**/*"
   - "components/lua_modules/**/*"
@@ -144,6 +150,8 @@
     - <<: *if-trigger-job
     - <<: *if-mr
       changes: *patterns-docs
+    - <<: *if-mr
+      changes: *patterns-docs_api
     - when: never
 
 .rules:build:simulator:

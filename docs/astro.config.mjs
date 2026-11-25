@@ -97,6 +97,16 @@ export default defineConfig({
                 { slug: "reference-lua/lua-modules" },
               ]
             },
+            {
+              label: "C API",
+              translations: {
+                en: "C API",
+                "zh-CN": "C API 参考",
+              },
+              items: [
+                { autogenerate: { directory: "reference-api" } },
+              ]
+            },
           ],
           translations: {
             en: "Reference",
