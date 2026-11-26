@@ -18,9 +18,6 @@ workflow:
         PIPELINE_COMMIT_SHA: $CI_COMMIT_SHA
     - when: always
 
-variables:
-  IOT_SOLUTION_PATH: "$CI_PROJECT_DIR"
-
 include:
   - '.gitlab/ci/rules.yml'
   - '.gitlab/ci/pre-check.yml'

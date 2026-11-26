@@ -4,10 +4,9 @@
 
 # build system, if changed, build all apps
 .patterns-build_system: &patterns-build_system
-  # For test
-  # - "tools/build_apps.py"
-  - "conftest.py"
-  - "pytest.ini"
+  - ".gitlab/ci/build.yml"
+  - ".gitlab/ci/build_apps.py"
+  - ".gitlab/ci/package_firmware.py"
 
 # components folder, in the alphabetic order
 .patterns-components_lua_modules: &patterns-components_lua_modules
@@ -19,7 +18,6 @@
   - "components/network/**/*"
   - "components/media/**/*"
   - "components/ui/**/*"
-  - "components/app_shell/**/*"
   - "components/build_support/**/*"
   - "components/compat/**/*"
 
