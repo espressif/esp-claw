@@ -19,7 +19,9 @@
 #include "esp_log.h"
 #include "lauxlib.h"
 #include "lua_image_png.h"
+#include "lua_image_ppa.h"
 #include "lua_image_resize.h"
+#include "lua_image_transform.h"
 
 #define LUA_MODULE_IMAGE_NAME "image"
 #define LUA_IMAGE_FRAME_MT "image.frame"
@@ -754,17 +756,27 @@ static int lua_module_image_convert(lua_State *L)
     return lua_image_push_frame_view(L, source->store, format);
 }
 
-/* Pick the resize output format. Caller may pin it through opts.format;
+/* Pick the output format of resize, crop and rotate. Caller may pin it through opts.format;
  * otherwise we mirror the source frame's logical channels (GRAY8 stays
  * gray, everything else lifts to RGB565LE). */
-static lua_image_format_t lua_image_resize_pick_output(lua_image_format_t source_format,
-                                                       bool format_explicit,
-                                                       lua_image_format_t requested)
+static lua_image_format_t lua_image_check_output_format(lua_State *L, int opts, lua_image_format_t source_format, const char *name)
 {
-    if (format_explicit) {
-        return requested;
+    lua_image_format_t format = source_format == LUA_IMAGE_FORMAT_GRAY8 ? LUA_IMAGE_FORMAT_GRAY8 : LUA_IMAGE_FORMAT_RGB565LE;
+
+    if (opts != 0) {
+        lua_getfield(L, opts, "format");
+        if (!lua_isnil(L, -1)) {
+            lua_Integer value = luaL_checkinteger(L, -1);
+            if (!lua_image_check_format_value(value, &format)) {
+                luaL_error(L, "%s invalid format constant: %d", name, (int)value);
+            }
+        }
+        lua_pop(L, 1);
     }
-    return source_format == LUA_IMAGE_FORMAT_GRAY8 ? LUA_IMAGE_FORMAT_GRAY8 : LUA_IMAGE_FORMAT_RGB565LE;
+    if (format != LUA_IMAGE_FORMAT_RGB565LE && format != LUA_IMAGE_FORMAT_GRAY8) {
+        luaL_error(L, "%s output format must be RGB565 or GRAY8, got %s", name, lua_image_format_name(format));
+    }
+    return format;
 }
 
 static bool lua_image_resize_parse_filter(const char *name, lua_image_resize_filter_t *out)
@@ -790,8 +802,6 @@ static int lua_module_image_resize(lua_State *L)
     lua_image_frame_ud_t *source = lua_image_check_frame(L, 1);
     int dst_width;
     int dst_height;
-    lua_image_format_t requested_format = LUA_IMAGE_FORMAT_RGB565LE;
-    bool format_explicit = false;
     const char *filter_name = NULL;
     lua_image_resize_filter_t filter;
     lua_image_format_t source_format;
@@ -824,16 +834,7 @@ static int lua_module_image_resize(lua_State *L)
         return luaL_error(L, "image.resize width/height must be positive");
     }
 
-    lua_getfield(L, 2, "format");
-    if (!lua_isnil(L, -1)) {
-        lua_Integer fv = luaL_checkinteger(L, -1);
-        if (!lua_image_check_format_value(fv, &requested_format)) {
-            lua_pop(L, 1);
-            return luaL_error(L, "image.resize invalid format constant: %d", (int)fv);
-        }
-        format_explicit = true;
-    }
-    lua_pop(L, 1);
+    output_format = lua_image_check_output_format(L, 2, source_format, "image.resize");
 
     lua_getfield(L, 2, "filter");
     if (!lua_isnil(L, -1)) {
@@ -844,12 +845,6 @@ static int lua_module_image_resize(lua_State *L)
         return luaL_error(L, "image.resize unsupported filter: %s", filter_name);
     }
     lua_pop(L, 1);
-
-    output_format = lua_image_resize_pick_output(source_format, format_explicit, requested_format);
-    if (output_format != LUA_IMAGE_FORMAT_RGB565LE && output_format != LUA_IMAGE_FORMAT_GRAY8) {
-        return luaL_error(L, "image.resize output format must be RGB565 or GRAY8, got %s",
-                          lua_image_format_name(output_format));
-    }
 
     direct = lua_image_store_get_buffer(source->store, source_format);
     if (lua_image_source_from_buffer(direct, source_format, &direct_src) == ESP_OK &&
@@ -904,6 +899,128 @@ static int lua_module_image_resize(lua_State *L)
     output_view.bytes = 0;
     output_view.owned = false;
     return 1;
+}
+
+/* Copy rect out of the source frame, rotated clockwise by angle, into a new independent frame.
+ * The PPA reads the original buffer directly; otherwise the frame is converted to the cached output
+ * format, which the PPA or the CPU then crops and rotates. */
+static int lua_image_push_crop_rotate(lua_State *L, const lua_image_frame_ud_t *source, const lua_image_rect_t *rect, int angle,
+                                      lua_image_format_t output_format, const char *name)
+{
+    const lua_image_buffer_t *direct = lua_image_frame_get_buffer(source);
+    if (direct == NULL) {
+        return luaL_error(L, "%s source frame is released", name);
+    }
+    int64_t timestamp_us = direct->info.timestamp_us;
+    // Reserve the Lua userdata before allocating the native pixel buffer.
+    lua_image_frame_ud_t *frame = lua_image_new_frame(L);
+    lua_image_source_t src;
+    lua_image_view_t output = {0};
+    esp_err_t err = lua_image_source_from_buffer(direct, source->format, &src);
+    if (err == ESP_OK) {
+        err = lua_image_ppa_crop_rotate(&src, rect, angle, output_format, &output);
+    }
+    if (err != ESP_OK) {
+        err = lua_image_store_require_format(source->store, output_format);
+        if (err != ESP_OK) {
+            return luaL_error(L, "%s source conversion failed: %s", name, esp_err_to_name(err));
+        }
+        const lua_image_buffer_t *canonical = lua_image_store_get_buffer(source->store, output_format);
+        if (lua_image_source_from_buffer(canonical, output_format, &src) != ESP_OK) {
+            return luaL_error(L, "%s converted buffer missing", name);
+        }
+        err = lua_image_ppa_crop_rotate(&src, rect, angle, output_format, &output);
+        if (err != ESP_OK) {
+            const lua_image_view_t view = {
+                .data = canonical->data,
+                .bytes = canonical->bytes,
+                .width = canonical->info.width,
+                .height = canonical->info.height,
+                .format = output_format,
+            };
+            err = lua_image_transform_view(&view, rect, angle, &output);
+        }
+        if (err != ESP_OK) {
+            return luaL_error(L, "%s failed: %s", name, esp_err_to_name(err));
+        }
+    }
+
+    lua_image_frame_info_t info = {.width = output.width, .height = output.height, .timestamp_us = timestamp_us};
+    strlcpy(info.pixel_format, lua_image_format_fourcc(output_format), sizeof(info.pixel_format));
+    err = lua_image_init_frame(frame, output_format, output.data, output.bytes, &info, lua_image_free_owned_frame, NULL);
+    if (err != ESP_OK) {
+        lua_image_release_view(&output);
+        return luaL_error(L, "%s frame creation failed: %s", name, esp_err_to_name(err));
+    }
+    return 1;
+}
+
+static int lua_image_opt_int(lua_State *L, int opts, const char *field, int fallback, const char *name)
+{
+    int isnum = 0;
+    lua_getfield(L, opts, field);
+    if (lua_isnil(L, -1)) {
+        lua_pop(L, 1);
+        return fallback;
+    }
+    lua_Integer value = lua_tointegerx(L, -1, &isnum);
+    if (!isnum || (lua_Integer)(int)value != value) {
+        return luaL_error(L, "%s opts.%s must be an integer", name, field);
+    }
+    lua_pop(L, 1);
+    return (int)value;
+}
+
+/* image.crop(frame, { [x = 0], [y = 0], width, height, [format = image.RGB565|image.GRAY8] })
+ * Returns a new image.frame with the width x height rectangle whose top-left corner is (x, y). */
+static int lua_module_image_crop(lua_State *L)
+{
+    const lua_image_frame_ud_t *source = lua_image_check_frame(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    const lua_image_buffer_t *buffer = lua_image_frame_get_buffer(source);
+    if (buffer == NULL) {
+        return luaL_error(L, "image.crop source frame is released");
+    }
+
+    lua_image_rect_t rect;
+    rect.x = lua_image_opt_int(L, 2, "x", 0, "image.crop");
+    rect.y = lua_image_opt_int(L, 2, "y", 0, "image.crop");
+    rect.width = lua_image_opt_int(L, 2, "width", 0, "image.crop");
+    rect.height = lua_image_opt_int(L, 2, "height", 0, "image.crop");
+    int width = buffer->info.width;
+    int height = buffer->info.height;
+    if (rect.width <= 0 || rect.height <= 0) {
+        return luaL_error(L, "image.crop width/height must be positive");
+    }
+    if (rect.x < 0 || rect.y < 0 || rect.x > width - rect.width || rect.y > height - rect.height) {
+        return luaL_error(L, "image.crop rectangle %d,%d %dx%d is outside the %dx%d frame", rect.x, rect.y, rect.width, rect.height,
+                          width, height);
+    }
+    lua_image_format_t format = lua_image_check_output_format(L, 2, source->format, "image.crop");
+    return lua_image_push_crop_rotate(L, source, &rect, 0, format, "image.crop");
+}
+
+/* image.rotate(frame, angle, [{ format = image.RGB565|image.GRAY8 }])
+ * Returns a new image.frame rotated clockwise; angle is a multiple of 90 degrees and may be negative. */
+static int lua_module_image_rotate(lua_State *L)
+{
+    const lua_image_frame_ud_t *source = lua_image_check_frame(L, 1);
+    lua_Integer angle = luaL_checkinteger(L, 2);
+    int opts = lua_isnoneornil(L, 3) ? 0 : 3;
+    if (opts != 0) {
+        luaL_checktype(L, opts, LUA_TTABLE);
+    }
+    const lua_image_buffer_t *buffer = lua_image_frame_get_buffer(source);
+    if (buffer == NULL) {
+        return luaL_error(L, "image.rotate source frame is released");
+    }
+    if (angle % 90 != 0) {
+        return luaL_error(L, "image.rotate angle must be a multiple of 90, got %I", (LUAI_UACINT)angle);
+    }
+
+    const lua_image_rect_t rect = {.width = buffer->info.width, .height = buffer->info.height};
+    lua_image_format_t format = lua_image_check_output_format(L, opts, source->format, "image.rotate");
+    return lua_image_push_crop_rotate(L, source, &rect, (int)((angle % 360 + 360) % 360), format, "image.rotate");
 }
 
 static int lua_image_load_png(lua_State *L, const char *path, size_t path_length)
@@ -1097,6 +1214,8 @@ int luaopen_image(lua_State *L)
     static const luaL_Reg funcs[] = {
         {"convert", lua_module_image_convert},
         {"resize", lua_module_image_resize},
+        {"crop", lua_module_image_crop},
+        {"rotate", lua_module_image_rotate},
         {"load_file", lua_module_image_load_file},
         {"save_file", lua_module_image_save_file},
         {"receive_frame", receive_frame},

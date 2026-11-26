@@ -106,12 +106,13 @@ def main():
                '-I' + str(REPO / 'components/foundation/claw_hw_registry/include')]
         if suite in ('all', 'runtime'):
             image = REPO / 'components/lua_modules/lua_module_image'
-            media = [image / 'src/lua_image.c', image / 'test_host/frame_probe.c']
+            media = [image / 'src/lua_image.c', image / 'src/lua_image_transform.c', image / 'test_host/frame_probe.c']
             media_flags = ['-I' + str(image / 'src'), '-I' + str(MANAGED / 'espressif__esp_new_jpeg/include')]
             subprocess.run(cmd + media_flags + list(map(str, runtime_sources + media)) + ['-Wl,--wrap=mkdir', '-lm', '-ldl', '-pthread', '-o', str(binary)], check=True)
             shutil.copytree(thread / 'test_apps/thread_smoke_test/main/lua', Path(directory) / 'data/thread_test')
             shutil.copy(thread / 'test/thread_ipc_benchmark.lua', Path(directory) / 'data/thread_test')
             shutil.copy(image / 'test_host/frame_transfer.lua', Path(directory) / 'data/thread_test')
+            shutil.copy(image / 'test_host/frame_transform.lua', Path(directory) / 'data/thread_test')
             subprocess.run([str(binary), directory], check=True)
         if suite == 'runtime':
             return

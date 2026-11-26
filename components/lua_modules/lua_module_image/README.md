@@ -14,6 +14,8 @@ Shared image type and conversion helpers for Lua. Frames produced by `camera` or
   `image.*` format.
 - `image.resize(frame, opts)` returns a new, independent `image.frame` scaled
   to `opts.width` x `opts.height`. See "Example: resize" below.
+- `image.crop(frame, opts)` and `image.rotate(frame, angle[, opts])` return a new,
+  independent `image.frame`. See "Example: crop and rotate" below.
 - `image.load_file(path)` reads an image file and returns an `image.frame`.
 - `image.save_file(path, frame)` saves a frame using the format implied by the
   file suffix. It returns no values on success.
@@ -115,6 +117,43 @@ do
     local thumb <close> = image.resize(frame, { width = 160, height = 120 })
     local jpeg  <close> = image.convert(thumb, image.JPEG)
     image.save_file(storage.join_path(storage.get_root_dir(), "thumb.jpg"), jpeg)
+end
+```
+
+On chips with a PPA (ESP32-P4, ESP32-S31), `filter = "bilinear"` runs on the PPA when both scale ratios are
+exact multiples of 1/16 (for example 640 × 480 to 320 × 240). Other ratios, the
+default `"nearest"` filter and RGB-to-gray output use the CPU.
+
+## Example: crop and rotate
+
+`image.crop(frame, opts)` copies the `opts.width` × `opts.height` rectangle
+whose top-left corner is `opts.x`, `opts.y` (both default to 0). The rectangle
+must lie inside the frame.
+
+`image.rotate(frame, angle[, opts])` rotates clockwise. `angle` must be a
+multiple of 90 and may be negative, so `-90` turns the image counter-clockwise.
+Width and height swap for 90 and 270 degrees.
+
+Both accept `opts.format` with the same rules as `image.resize`. On chips with
+a PPA the original buffer is converted, cropped and rotated in one pass. JPEG
+sources, RGB-to-gray output and YUV 4:2:2 crops with an odd `x` or `width` are
+first converted as a whole frame to the output format; that conversion is cached
+on the source frame until it is released, and the PPA (or the CPU without one)
+then crops and rotates it. On a 16 MB PSRAM board, release full-frame results
+promptly when working at 1280 × 720.
+
+```lua
+local camera = require("camera")
+local image = require("image")
+
+do
+    local frame <close> = camera.get_frame(1000)
+    local square <close> = image.crop(frame, { x = 80, y = 0, width = 480, height = 480 })
+    local upright <close> = image.rotate(square, 90)
+
+    -- 2x digital zoom: crop the centre, then scale it back up.
+    local centre <close> = image.crop(frame, { x = 160, y = 120, width = 320, height = 240 })
+    local zoom <close> = image.resize(centre, { width = 640, height = 480, filter = "bilinear" })
 end
 ```
 

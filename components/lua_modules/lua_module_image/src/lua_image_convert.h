@@ -43,6 +43,16 @@ typedef struct {
 } lua_image_source_t;
 
 /**
+ * @brief Pixel rectangle inside a source image.
+ */
+typedef struct {
+    int x;
+    int y;
+    int width;
+    int height;
+} lua_image_rect_t;
+
+/**
  * @brief Converted or borrowed image view returned by lua_image_convert_view().
  *
  * When @c owned is true the buffer was allocated by lua_image and must

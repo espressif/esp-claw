@@ -12,3 +12,12 @@
 
 esp_err_t lua_image_ppa_transform(const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
                                   lua_image_view_t *out);
+
+/**
+ * @brief Crop @p rect from @p src and rotate it clockwise by @p angle (0, 90, 180 or 270) in one PPA pass.
+ *
+ * Returns ESP_ERR_NOT_SUPPORTED when the PPA cannot handle the format, alignment or
+ * conversion, so the caller can fall back to the CPU path.
+ */
+esp_err_t lua_image_ppa_crop_rotate(const lua_image_source_t *src, const lua_image_rect_t *rect, int angle, lua_image_format_t dst_format,
+                                    lua_image_view_t *out);

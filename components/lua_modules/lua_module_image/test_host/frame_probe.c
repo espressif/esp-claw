@@ -6,10 +6,12 @@
 // Test fixture shared by the host suite and the on-device JPEG relay.
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 #include "lua_image.h"
 #include "lauxlib.h"
 #ifndef ESP_PLATFORM
 #include "lua_image_png.h"
+#include "lua_image_ppa.h"
 #include "lua_image_resize.h"
 #include "esp_jpeg_dec.h"
 #endif
@@ -86,10 +88,40 @@ static int frame_identify(lua_State *L)
     return luaL_error(L, "JPEG buffer address or byte length changed");
 }
 
+static void free_pattern(void *ctx, const uint8_t *data)
+{
+    (void)ctx;
+    free((void *)data);
+}
+
+// pattern(width, height, fourcc) creates an owned GREY or RGBP frame whose byte i is (i * 7 + 3) % 256.
+static int frame_pattern(lua_State *L)
+{
+    lua_Integer width = luaL_checkinteger(L, 1), height = luaL_checkinteger(L, 2);
+    const char *fourcc = luaL_optstring(L, 3, "GREY");
+    size_t bpp = strcmp(fourcc, "RGBP") == 0 ? 2 : 1;
+    luaL_argcheck(L, width > 0 && width <= 256 && height > 0 && height <= 256, 1, "expected 1..256 pixels");
+    size_t bytes = (size_t)width * (size_t)height * bpp;
+    uint8_t *data = malloc(bytes);
+    if (data == NULL) {
+        return luaL_error(L, "cannot allocate pattern");
+    }
+    for (size_t i = 0; i < bytes; i++) {
+        data[i] = (uint8_t)(i * 7 + 3);
+    }
+    lua_image_frame_info_t info = {.width = (int)width, .height = (int)height, .bytes = bytes};
+    strlcpy(info.pixel_format, fourcc, sizeof(info.pixel_format));
+    if (lua_image_push_frame(L, data, bytes, &info, free_pattern, NULL) != ESP_OK) {
+        free(data);
+        return luaL_error(L, "cannot create pattern frame");
+    }
+    return 1;
+}
+
 int host_open_frame_probe(lua_State *L)
 {
     static const luaL_Reg api[] = {{"new", frame_new}, {"check", frame_check}, {"returns", frame_returns},
-        {"remember", frame_remember}, {"identify", frame_identify}, {NULL, NULL}
+        {"remember", frame_remember}, {"identify", frame_identify}, {"pattern", frame_pattern}, {NULL, NULL}
     };
     luaL_newlib(L, api);
     return 1;
@@ -134,6 +166,17 @@ esp_err_t lua_image_resize_ppa(const lua_image_source_t *s, lua_image_format_t f
     (void)w;
     (void)h;
     (void)f;
+    (void)o;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t lua_image_ppa_crop_rotate(const lua_image_source_t *s, const lua_image_rect_t *r, int angle, lua_image_format_t format,
+                                    lua_image_view_t *o)
+{
+    (void)s;
+    (void)r;
+    (void)angle;
+    (void)format;
     (void)o;
     return ESP_ERR_NOT_SUPPORTED;
 }

@@ -446,6 +446,13 @@ int main(int argc, char **argv)
     assert(claw_lua_runtime_submit(runtime, &request, &context, extra) == ESP_OK);
     free(wait_job(runtime, extra, &context, CLAW_LUA_JOB_DONE));
     free(frame_test);
+    assert(asprintf(&frame_test, "%s/thread_test/frame_transform.lua", data) > 0);
+    request = (claw_lua_request_t) {
+        .path = frame_test, .timeout_ms = 5000, .timeout_set = true
+    };
+    assert(claw_lua_runtime_submit(runtime, &request, &context, extra) == ESP_OK);
+    free(wait_job(runtime, extra, &context, CLAW_LUA_JOB_DONE));
+    free(frame_test);
     char *benchmark = NULL;
     assert(asprintf(&benchmark, "%s/thread_test/thread_ipc_benchmark.lua", data) > 0);
     request = (claw_lua_request_t) {
