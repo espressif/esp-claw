@@ -63,15 +63,6 @@ peripherals:
       mode: GPIO_MODE_OUTPUT       # GPIO mode
       pull_up: true                # Enable pull-up resistor
 
-  # CHIP BLACKLIGHT POWER CONTROL
-  - name: gpio_backlight_control
-    type: gpio
-    role: io
-    config:
-      pin: 47                      # GPIO47 - BL_EN (CHIP BLACKLIGHT POWER CONTROL)
-      mode: GPIO_MODE_OUTPUT
-      default_level: 1
-
   # SD POWER CONTROL
   - name: gpio_sd_power
     type: gpio
