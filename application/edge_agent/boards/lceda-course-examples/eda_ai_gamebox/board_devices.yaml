@@ -27,14 +27,14 @@ devices:
         data_endian: LCD_RGB_DATA_ENDIAN_BIG
         vendor_config: NULL
     peripherals:
-      - name: spi_display
+      - spi_name: spi_display
 
   # LCD backlight
   - name: lcd_brightness
     type: ledc_ctrl
     version: default
     peripherals:
-      - name: ledc_backlight
+      - ledc_name: ledc_backlight
 
   # 五向按键
   - name: dpad_up
@@ -44,7 +44,7 @@ devices:
       active_level: 0
       default_level: 1
     peripherals:
-      - name: gpio_dpad_up
+      - gpio_name: gpio_dpad_up
 
   - name: dpad_down
     type: gpio_ctrl
@@ -53,7 +53,7 @@ devices:
       active_level: 0
       default_level: 1
     peripherals:
-      - name: gpio_dpad_down
+      - gpio_name: gpio_dpad_down
 
   - name: dpad_left
     type: gpio_ctrl
@@ -62,7 +62,7 @@ devices:
       active_level: 0
       default_level: 1
     peripherals:
-      - name: gpio_dpad_left
+      - gpio_name: gpio_dpad_left
 
   - name: dpad_right
     type: gpio_ctrl
@@ -71,7 +71,7 @@ devices:
       active_level: 0
       default_level: 1
     peripherals:
-      - name: gpio_dpad_right
+      - gpio_name: gpio_dpad_right
 
   - name: dpad_center
     type: gpio_ctrl
@@ -80,7 +80,7 @@ devices:
       active_level: 0
       default_level: 1
     peripherals:
-      - name: gpio_dpad_center
+      - gpio_name: gpio_dpad_center
 
   # XYAB 按键
   - name: btn_x
@@ -90,7 +90,7 @@ devices:
       active_level: 0
       default_level: 1
     peripherals:
-      - name: gpio_btn_x
+      - gpio_name: gpio_btn_x
 
   - name: btn_y
     type: gpio_ctrl
@@ -99,7 +99,7 @@ devices:
       active_level: 0
       default_level: 1
     peripherals:
-      - name: gpio_btn_y
+      - gpio_name: gpio_btn_y
 
   - name: btn_a
     type: gpio_ctrl
@@ -108,7 +108,7 @@ devices:
       active_level: 0
       default_level: 1
     peripherals:
-      - name: gpio_btn_a
+      - gpio_name: gpio_btn_a
 
   - name: btn_b
     type: gpio_ctrl
@@ -117,11 +117,11 @@ devices:
       active_level: 0
       default_level: 1
     peripherals:
-      - name: gpio_btn_b
+      - gpio_name: gpio_btn_b
 
   # 无源蜂鸣器
   - name: buzzer
     type: ledc_ctrl
     version: default
     peripherals:
-      - name: ledc_buzzer
+      - ledc_name: ledc_buzzer

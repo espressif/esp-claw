@@ -20,17 +20,14 @@ devices:
     config:
       adc_enabled: false
       dac_enabled: true
-      dac_max_channel: 1
-      # DAC channel mask, 1-enable, 0-disable, layout: left,right
-      dac_channel_mask: "1"     # Left channel enable
-      dac_init_gain: 0          # dB
-      mclk_enabled: true
+      sys_cfg:
+        no_mclk: false
     peripherals:
-      - name: gpio_pa_control
+      - pa_name: gpio_pa_control
         gain: 6                 # dB
         active_level: 1         # High = PA enabled
-      - name: i2s_audio_out
-      - name: i2c_master
+      - i2s_name: i2s_audio_out
+      - i2c_name: i2c_master
         address: 0x30           # 8-bit address (7-bit 0x18 << 1)
         frequency: 400000       # Hz
 
@@ -41,13 +38,11 @@ devices:
     version: default
     config:
       adc_enabled: true
-      adc_max_channel: 4
-      # Bit0=Mic0, Bit1=Mic1(ref), Bit2=Mic2, Bit3=Mic3 — dual mic + reference
-      adc_channel_mask: "0011"
-      adc_init_gain: 0          # dB
+      adc_cfg:
+        label: [FL, RE, NA, NA]  # MIC2 carries the DAC reference
     peripherals:
-      - name: i2s_audio_in
-      - name: i2c_master
+      - i2s_name: i2s_audio_in
+      - i2c_name: i2c_master
         address: 0x80           # 8-bit address (7-bit 0x40 << 1)
         frequency: 400000       # Hz
 

@@ -6,6 +6,8 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
+#include "esp_err.h"
 #include "claw_hw_registry.h"
 
 #ifdef __cplusplus
@@ -34,6 +36,10 @@ typedef struct {
     int b; /* Address/channel/timer, SDMMC bus width, or zero. */
 } claw_hw_board_resource_t;
 
+/* Matches both esp_board_periph_*_func and esp_board_device_*_func. */
+typedef esp_err_t (*claw_hw_board_init_func_t)(void *config, int size, void **handle);
+typedef esp_err_t (*claw_hw_board_deinit_func_t)(void *handle);
+
 typedef struct {
     const char *name;
     bool device;
@@ -41,6 +47,8 @@ typedef struct {
     const claw_hw_board_resource_t *resources;
     size_t resource_count;
     bool board_owned;
+    claw_hw_board_init_func_t init;     /* Generated per-entry hook forwarding to claw_hw_board_driver_init() */
+    claw_hw_board_deinit_func_t deinit; /* Generated per-entry hook forwarding to claw_hw_board_driver_deinit() */
 } claw_hw_board_group_t;
 
 typedef struct {
@@ -51,10 +59,20 @@ typedef struct {
 /* Generated from the selected board YAML at configure time. */
 extern const claw_hw_board_config_t claw_hw_board_generated;
 
-/* Lifecycle hooks called by the build-local Board Manager driver copies. */
-esp_err_t claw_hw_board_driver_init(const char *name, bool device, esp_err_t (*init)(void *, int, void **), void *config,
-                                    int size, void **handle);
-esp_err_t claw_hw_board_driver_deinit(const char *name, bool device, esp_err_t (*deinit)(void *), void *handle);
+/* Ownership wrappers around the Board Manager driver ops of groups[index]. */
+esp_err_t claw_hw_board_driver_init(size_t index, void *config, int size, void **handle);
+esp_err_t claw_hw_board_driver_deinit(size_t index, void *handle);
+
+/* Board Manager ops carry no name, so each entry gets its own forwarding pair. */
+#define CLAW_HW_BOARD_DEFINE_HOOKS(index) \
+    static esp_err_t claw_hw_board_init_##index(void *config, int size, void **handle) \
+    { \
+        return claw_hw_board_driver_init(index, config, size, handle); \
+    } \
+    static esp_err_t claw_hw_board_deinit_##index(void *handle) \
+    { \
+        return claw_hw_board_driver_deinit(index, handle); \
+    }
 
 #ifdef __cplusplus
 }

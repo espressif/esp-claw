@@ -25,13 +25,12 @@ devices:
     config:
       adc_enabled: false
       dac_enabled: true
-      mclk_enabled: true
-      dac_max_channel: 1
-      dac_channel_mask: "1"          # Left channel enabled
+      sys_cfg:
+        no_mclk: false
     peripherals:
-      - name: i2s_audio_out
+      - i2s_name: i2s_audio_out
       - &es8311_i2c_master
-        name: i2c_master
+        i2c_name: i2c_master
         address: 0x30                # 7-bit 0x18 shifted
         frequency: 400000
 
@@ -42,11 +41,10 @@ devices:
     config:
       adc_enabled: true
       dac_enabled: false
-      adc_max_channel: 1
-      adc_channel_mask: "1"
-      adc_channel_labels: ['MIC']
+      adc_cfg:
+        label: [FC]
     peripherals:
-      - name: i2s_audio_in
+      - i2s_name: i2s_audio_in
       - *es8311_i2c_master
 
   # On-board 1.14" ST7789 LCD (135x240, with 52/40 panel offset)
@@ -72,4 +70,4 @@ devices:
         data_endian: LCD_RGB_DATA_ENDIAN_BIG
         vendor_config: NULL
     peripherals:
-      - name: spi_display
+      - spi_name: spi_display

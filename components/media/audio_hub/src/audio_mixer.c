@@ -87,7 +87,7 @@ struct audio_mixer_t {
 
 static bool mixer_config_valid(const audio_mixer_config_t *cfg)
 {
-    return cfg->sample_rate && cfg->channels && cfg->bits && cfg->frame_ms && cfg->system_full_gain >= 0.0f &&
+    return cfg->sample_rate && cfg->channels && cfg->channels <= ESP_CODEC_DEV_MAX_BUS_SLOT && cfg->bits && cfg->frame_ms && cfg->system_full_gain >= 0.0f &&
            cfg->app_full_gain >= 0.0f && cfg->app_ducked_gain >= 0.0f && cfg->output_volume >= 0 && cfg->output_volume <= 100;
 }
 
@@ -330,6 +330,7 @@ esp_err_t audio_mixer_start(const audio_mixer_config_t *config,
     esp_codec_dev_sample_info_t fs = {
         .sample_rate      = m->cfg.sample_rate,
         .channel          = m->cfg.channels,
+        .channel_mask     = (uint16_t)((1U << m->cfg.channels) - 1U),
         .bits_per_sample  = m->cfg.bits,
     };
     int cret = esp_codec_dev_open(m->codec_dev, &fs);

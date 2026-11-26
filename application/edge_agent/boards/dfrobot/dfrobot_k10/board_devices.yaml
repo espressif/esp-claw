@@ -17,7 +17,7 @@ devices:
       output_io_level_mask: [1, 1]
       input_io_mask: [2, 12]
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         i2c_addr: [0x40]   # 8-bit for TCA9555 ADDRESS_000 (7-bit 0x20)
 
   # Speaker path: I2S TX to NS4168 (CTRL selects I2S right slot in hardware).
@@ -28,12 +28,8 @@ devices:
     config:
       adc_enabled: false
       dac_enabled: true
-      dac_max_channel: 2
-      dac_channel_mask: "11"
-      dac_init_gain: 0
-      mclk_enabled: false
     peripherals:
-      - name: i2s_audio_out
+      - i2s_name: i2s_audio_out
 
   # Microphones: ES7243E, I2S Philips stereo (STD RX) @ 24 kHz on I2S0.
   # I2C 0x22 = 8-bit style address for 7-bit 0x11 (AD0 high on K10).
@@ -44,13 +40,11 @@ devices:
     config:
       adc_enabled: true
       dac_enabled: false
-      adc_max_channel: 2
-      adc_channel_mask: "11"
-      adc_init_gain: 0
-      mclk_enabled: true
+      sys_cfg:
+        no_mclk: false
     peripherals:
-      - name: i2s_audio_in
-      - name: i2c_master
+      - i2s_name: i2s_audio_in
+      - i2c_name: i2c_master
         address: 0x22
         frequency: 400000
 
@@ -87,7 +81,7 @@ devices:
           data_io_14: -1
           data_io_15: -1
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         frequency: 100000
 
   # LCD: ILI9341 320×240 via SPI3
@@ -119,7 +113,7 @@ devices:
         flags:
           reset_active_high: false
     peripherals:
-      - name: spi_master
+      - spi_name: spi_master
 
   # LED strip: 3× WS2812
   - name: led_strip

@@ -78,7 +78,6 @@ class BoardResources:
     devices: list[tuple[str, str]] = field(default_factory=list)
     ignored_custom: list[str] = field(default_factory=list)
     groups: list = field(default_factory=list)
-    deferred_peripherals: list[str] = field(default_factory=list)
 
     def add(self, kind, a, b=0):
         resource = Resource(kind, a, b)
@@ -172,11 +171,19 @@ def peripheral_refs(item):
     return sequence(refs, item['name'])
 
 
+def ref_name(reference, where):
+    """Return the peripheral bound by a legacy `name` or a role selector such as `i2c_name`."""
+    names = [value for key, value in mapping(reference, where).items() if key == 'name' or key.endswith('_name')]
+    if len(names) != 1:
+        raise BoardResourceError(f'{where}: peripheral reference must bind exactly one name')
+    return names[0]
+
+
 def i2c_addresses(out, item, peripherals):
     kind = item['type']
     for reference in peripheral_refs(item):
         reference = mapping(reference, item['name'])
-        name = reference.get('name')
+        name = ref_name(reference, item['name'])
         if name not in peripherals:
             raise BoardResourceError(f"{item['name']}: unknown or skipped peripheral {name!r}")
         peripheral = peripherals[name]
@@ -221,7 +228,7 @@ def parse_device(out, item, peripherals):
         refs = peripheral_refs(item)
         if len(refs) != 1:
             raise BoardResourceError(f'{name}: Sensor requires one I2C peripheral')
-        peripheral = peripherals.get(mapping(refs[0], name).get('name'), {})
+        peripheral = peripherals.get(ref_name(refs[0], name), {})
         if peripheral.get('type') != 'i2c':
             raise BoardResourceError(f'{name}: Sensor requires an I2C peripheral')
         port = number(mapping(peripheral.get('config'), name).get('port', -1), 'i2c', name)
@@ -351,9 +358,11 @@ def parse_board(board_dir):
     skipped, active = set(), set()
     for item in devices.values():
         refs = skipped if item.get('init_skip', False) else active
-        refs.update(mapping(ref, item['name']).get('name') for ref in peripheral_refs(item))
-    # Keep shared and standalone peripherals in the startup initialization list.
-    board.deferred_peripherals = sorted(peripherals.keys() & (skipped - active))
+        refs.update(ref_name(ref, item['name']) for ref in peripheral_refs(item))
+    # A startup-initialized peripheral would hold resources of a device that is never started.
+    for name in sorted(peripherals.keys() & (skipped - active)):
+        if not peripherals[name].get('init_skip', False):
+            raise BoardResourceError(f'{name}: only init_skip devices use this peripheral; set init_skip: true on it')
     aliases = {}
     for is_device, items in ((False, peripherals), (True, devices)):
         for item in items.values():
@@ -383,6 +392,7 @@ def render(board):
     lines = ['/* Generated from board YAML. Do not edit. */', '#include "claw_hw_board_priv.h"', '#include "driver/ledc.h"']
     rows = []
     for index, (name, device, group, part) in enumerate(board.groups):
+        lines.append(f'CLAW_HW_BOARD_DEFINE_HOOKS({index})')
         if group == index and part.resources:
             lines.append(f'static const claw_hw_board_resource_t resources_{index}[] = {{')
             for r in part.resources:
@@ -391,53 +401,11 @@ def render(board):
             lines.append('};')
         resources = f'resources_{group}' if part.resources else 'NULL'
         board_owned = device and any(kind in ('display_lcd', 'lcd_touch') for _, kind in part.devices)
-        rows.append(f'    {{{json.dumps(name)}, {str(device).lower()}, {group}, {resources}, {len(part.resources)}, {str(board_owned).lower()}}},')
+        rows.append(f'    {{{json.dumps(name)}, {str(device).lower()}, {group}, {resources}, {len(part.resources)}, {str(board_owned).lower()}, claw_hw_board_init_{index}, claw_hw_board_deinit_{index}}},')
     if rows:
         lines.extend(['static const claw_hw_board_group_t groups[] = {', *rows, '};'])
     lines.append(f'const claw_hw_board_config_t claw_hw_board_generated = {{{"groups" if rows else "NULL"}, {len(rows)}}};')
     return '\n'.join(lines) + '\n'
-
-
-def adapt_manager(source_dir, output_dir, deferred_peripherals=()):
-    # Compile local copies with hooks at the actual driver calls; keep vendor files intact.
-    for kind in ('periph', 'device'):
-        filename = f'esp_board_{kind}.c'
-        source = (source_dir / 'src' / filename).read_text()
-        device = str(kind == 'device').lower()
-        marker = '#include "esp_board_' + kind + '.h"'
-        declarations = '\nextern esp_err_t claw_hw_board_driver_init(const char *, bool, esp_err_t (*)(void *, int, void **), void *, int, void **);\nextern esp_err_t claw_hw_board_driver_deinit(const char *, bool, esp_err_t (*)(void *), void *);'
-        if marker not in source:
-            raise BoardResourceError(f'{filename}: missing board header')
-        source = source.replace(marker, marker + declarations, 1)
-        replacements = {
-            'handle->init((void *)desc->cfg, desc->cfg_size, &list->periph_handle)': f'claw_hw_board_driver_init(name, {device}, handle->init, (void *)desc->cfg, desc->cfg_size, &list->periph_handle)',
-            'handle->init((void *)cfg, cfg_size, &handle->device_handle)': f'claw_hw_board_driver_init(name, {device}, handle->init, (void *)cfg, cfg_size, &handle->device_handle)',
-            'handle->deinit(list->periph_handle)': f'claw_hw_board_driver_deinit(name, {device}, handle->deinit, list->periph_handle)',
-            'handle->deinit(handle->device_handle)': f'claw_hw_board_driver_deinit(name, {device}, handle->deinit, handle->device_handle)',
-        }
-        count = 0
-        for old, new in replacements.items():
-            count += source.count(old)
-            source = source.replace(old, new)
-        if count != (3 if kind == 'periph' else 2):
-            raise BoardResourceError(f'{filename}: driver call sites changed; review hardware hooks')
-        # Board Manager must retain its reference when peripheral close fails.
-        if kind == 'periph':
-            source = source.replace('        ESP_BOARD_RETURN_ON_ERROR(ret, TAG, "Failed to deinit periph: %s", name);', '        if (ret != ESP_OK) list->ref_count++;\n        ESP_BOARD_RETURN_ON_ERROR(ret, TAG, "Failed to deinit periph: %s", name);')
-            if deferred_peripherals:
-                marker = '        ret = esp_board_periph_init(desc->name);'
-                if source.count(marker) != 1:
-                    raise BoardResourceError(f'{filename}: startup call site changed; review deferred initialization')
-                condition = ' || '.join(f'strcmp(desc->name, {json.dumps(name)}) == 0' for name in deferred_peripherals)
-                guard = ('        /* Initialize peripherals of skipped devices only on explicit request. */\n'
-                         f'        if ({condition}) {{\n'
-                         '            desc = desc->next;\n'
-                         '            continue;\n'
-                         '        }\n')
-                source = source.replace(marker, guard + marker, 1)
-        target = output_dir / filename
-        if not target.exists() or target.read_text() != source:
-            target.write_text(source)
 
 
 def main(argv=None):
@@ -445,7 +413,6 @@ def main(argv=None):
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument('--board-dir', type=Path)
     source.add_argument('--empty', action='store_true')
-    parser.add_argument('--manager-dir', type=Path)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args(argv)
     try:
@@ -456,8 +423,6 @@ def main(argv=None):
             temporary = args.output.with_suffix(args.output.suffix + '.tmp')
             temporary.write_text(content)
             temporary.replace(args.output)
-        if args.manager_dir:
-            adapt_manager(args.manager_dir, args.output.parent, board.deferred_peripherals)
         if board.ignored_custom:
             print('Hardware resources: custom devices ignored: ' + ', '.join(board.ignored_custom), file=sys.stderr)
     except (BoardResourceError, OSError, yaml.YAMLError) as error:

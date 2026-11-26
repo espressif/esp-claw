@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/cdefs.h>
 #include <sys/stat.h>
 
 #include "audio_codec_data_if.h"
@@ -240,9 +241,14 @@ static int test_data_close(const audio_codec_data_if_t *h)
     return ESP_CODEC_DEV_OK;
 }
 
-static int test_codec_open(const audio_codec_if_t *h, void *cfg, int cfg_size)
+static test_codec_if_t *codec_from_base(const audio_hw_base_t *h)
 {
-    test_codec_if_t *codec = (test_codec_if_t *)h;
+    return __containerof(h, test_codec_if_t, base.hw_base);
+}
+
+static int test_codec_open(const audio_hw_base_t *h, void *cfg, int cfg_size)
+{
+    test_codec_if_t *codec = codec_from_base(h);
 
     (void)cfg;
     (void)cfg_size;
@@ -250,9 +256,9 @@ static int test_codec_open(const audio_codec_if_t *h, void *cfg, int cfg_size)
     return ESP_CODEC_DEV_OK;
 }
 
-static bool test_codec_is_open(const audio_codec_if_t *h)
+static bool test_codec_is_open(const audio_hw_base_t *h)
 {
-    return ((const test_codec_if_t *)h)->opened;
+    return codec_from_base(h)->opened;
 }
 
 static int test_codec_enable(const audio_codec_if_t *h, bool enable)
@@ -263,47 +269,52 @@ static int test_codec_enable(const audio_codec_if_t *h, bool enable)
     return ESP_CODEC_DEV_OK;
 }
 
-static int test_codec_set_fs(const audio_codec_if_t *h, esp_codec_dev_sample_info_t *fs)
+static int test_codec_set_fs(const audio_hw_base_t *h, esp_codec_dev_sample_info_t *fs, esp_codec_dev_type_t type)
 {
-    test_codec_if_t *codec = (test_codec_if_t *)h;
+    test_codec_if_t *codec = codec_from_base(h);
 
+    (void)type;
     codec->fs = *fs;
     return ESP_CODEC_DEV_OK;
 }
 
-static int test_codec_mute(const audio_codec_if_t *h, bool mute)
+static int test_codec_mute(const audio_codec_if_t *h, int ch_mask, bool mute)
 {
     test_codec_if_t *codec = (test_codec_if_t *)h;
 
+    (void)ch_mask;
     codec->muted = mute;
     return ESP_CODEC_DEV_OK;
 }
 
-static int test_codec_set_vol(const audio_codec_if_t *h, float db)
+static int test_codec_set_vol(const audio_codec_if_t *h, int ch_mask, float db)
 {
     test_codec_if_t *codec = (test_codec_if_t *)h;
 
+    (void)ch_mask;
     codec->vol_db = db;
     return ESP_CODEC_DEV_OK;
 }
 
-static int test_codec_set_mic_gain(const audio_codec_if_t *h, float db)
+static int test_codec_set_mic_gain(const audio_codec_if_t *h, int ch_mask, float db)
 {
     test_codec_if_t *codec = (test_codec_if_t *)h;
 
+    (void)ch_mask;
     codec->mic_gain_db = db;
     return ESP_CODEC_DEV_OK;
 }
 
-static int test_codec_mute_mic(const audio_codec_if_t *h, bool mute)
+static int test_codec_mute_mic(const audio_codec_if_t *h, int ch_mask, bool mute)
 {
     test_codec_if_t *codec = (test_codec_if_t *)h;
 
+    (void)ch_mask;
     codec->mic_muted = mute;
     return ESP_CODEC_DEV_OK;
 }
 
-static int test_codec_get_reg(const audio_codec_if_t *h, int reg, int *value)
+static int test_codec_get_reg(const audio_hw_base_t *h, int reg, int *value)
 {
     (void)h;
 
@@ -315,28 +326,41 @@ static int test_codec_get_reg(const audio_codec_if_t *h, int reg, int *value)
     return ESP_CODEC_DEV_NOT_SUPPORT;
 }
 
-static int test_codec_close(const audio_codec_if_t *h)
+static int test_codec_close(const audio_hw_base_t *h)
 {
-    test_codec_if_t *codec = (test_codec_if_t *)h;
+    test_codec_if_t *codec = codec_from_base(h);
 
     codec->opened = false;
     codec->enabled = false;
     return ESP_CODEC_DEV_OK;
 }
 
+static const audio_hw_adc_if_t s_test_adc_if = {
+    .ops = {
+        .enable = test_codec_enable,
+        .mute = test_codec_mute_mic,
+        .set_vol = test_codec_set_mic_gain,
+    },
+};
+
+static const audio_hw_dac_if_t s_test_dac_if = {
+    .ops = {
+        .enable = test_codec_enable,
+        .mute = test_codec_mute,
+        .set_vol = test_codec_set_vol,
+    },
+};
+
 static void init_mock_ifaces(test_codec_dev_t *mock)
 {
     memset(mock, 0, sizeof(*mock));
-    mock->codec.base.open = test_codec_open;
-    mock->codec.base.is_open = test_codec_is_open;
-    mock->codec.base.enable = test_codec_enable;
-    mock->codec.base.set_fs = test_codec_set_fs;
-    mock->codec.base.mute = test_codec_mute;
-    mock->codec.base.set_vol = test_codec_set_vol;
-    mock->codec.base.set_mic_gain = test_codec_set_mic_gain;
-    mock->codec.base.mute_mic = test_codec_mute_mic;
-    mock->codec.base.get_reg = test_codec_get_reg;
-    mock->codec.base.close = test_codec_close;
+    mock->codec.base.hw_base.open = test_codec_open;
+    mock->codec.base.hw_base.is_open = test_codec_is_open;
+    mock->codec.base.hw_base.set_fs = test_codec_set_fs;
+    mock->codec.base.hw_base.get_reg = test_codec_get_reg;
+    mock->codec.base.hw_base.close = test_codec_close;
+    mock->codec.base.adc_if = &s_test_adc_if;
+    mock->codec.base.dac_if = &s_test_dac_if;
     mock->data.base.open = test_data_open;
     mock->data.base.is_open = test_data_is_open;
     mock->data.base.enable = test_data_enable;
@@ -344,7 +368,7 @@ static void init_mock_ifaces(test_codec_dev_t *mock)
     mock->data.base.read = test_data_read;
     mock->data.base.write = test_data_write;
     mock->data.base.close = test_data_close;
-    mock->codec.base.open(&mock->codec.base, NULL, 0);
+    mock->codec.base.hw_base.open(&mock->codec.base.hw_base, NULL, 0);
     mock->data.base.open(&mock->data.base, NULL, 0);
 }
 

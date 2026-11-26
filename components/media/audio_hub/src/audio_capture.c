@@ -413,7 +413,7 @@ static void capture_free_all(struct audio_capture_t *h)
 esp_err_t audio_capture_start(const audio_capture_config_t *config,
                               audio_capture_handle_t *out_capture)
 {
-    if (config == NULL || out_capture == NULL || !config->sample_rate || !config->channels || !config->bits ||
+    if (config == NULL || out_capture == NULL || !config->sample_rate || !config->channels || config->channels > ESP_CODEC_DEV_MAX_BUS_SLOT || !config->bits ||
             !config->frame_ms || !config->ring_frames) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -463,6 +463,7 @@ esp_err_t audio_capture_start(const audio_capture_config_t *config,
     esp_codec_dev_sample_info_t fs = {
         .sample_rate      = h->cfg.sample_rate,
         .channel          = h->cfg.channels,
+        .channel_mask     = (uint16_t)((1U << h->cfg.channels) - 1U),
         .bits_per_sample  = h->cfg.bits,
     };
     int cret = esp_codec_dev_open(h->codec_dev, &fs);

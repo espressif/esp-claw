@@ -17,10 +17,8 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     elseif(CONFIG_ESP_BOARD_NAME)
         message(FATAL_ERROR "Generate board manager configuration before building board resources")
     endif()
-    idf_component_get_property(board_manager_dir espressif__esp_board_manager COMPONENT_DIR)
-    list(APPEND board_inputs "${board_manager_dir}/src/esp_board_periph.c" "${board_manager_dir}/src/esp_board_device.c")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${board_inputs})
-    execute_process(COMMAND "${PYTHON}" "${board_generator}" ${board_args} --output "${board_resources}" --manager-dir "${board_manager_dir}"
+    execute_process(COMMAND "${PYTHON}" "${board_generator}" ${board_args} --output "${board_resources}"
         RESULT_VARIABLE board_result ERROR_VARIABLE board_error)
     if(NOT board_result EQUAL 0)
         message(FATAL_ERROR "Board resource generation failed: ${board_error}")
@@ -38,14 +36,3 @@ idf_component_register(
     REQUIRES claw_hw_registry
     PRIV_REQUIRES esp_driver_gpio esp_driver_ledc espressif__esp_board_manager
 )
-
-# Use build-local Board Manager copies with hooks around its driver lifecycle.
-if(NOT CMAKE_BUILD_EARLY_EXPANSION)
-    idf_component_get_property(board_manager_lib espressif__esp_board_manager COMPONENT_LIB)
-    get_target_property(board_manager_sources ${board_manager_lib} SOURCES)
-    foreach(kind periph device)
-        list(FILTER board_manager_sources EXCLUDE REGEX "(^|/)esp_board_${kind}\\.c$")
-        list(APPEND board_manager_sources "${CMAKE_CURRENT_BINARY_DIR}/esp_board_${kind}.c")
-    endforeach()
-    set_property(TARGET ${board_manager_lib} PROPERTY SOURCES "${board_manager_sources}")
-endif()

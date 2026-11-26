@@ -8,7 +8,7 @@ dependencies:
   idf:
     version: '>=6.1'
   espressif/esp_board_manager:
-    version: ^0.6
+    version: ^0.7.6
     public: true
   claw_hw_board:
     path: ../../../components/foundation/claw_hw_board

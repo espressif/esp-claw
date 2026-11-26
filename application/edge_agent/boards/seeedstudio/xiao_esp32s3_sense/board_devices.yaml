@@ -38,7 +38,7 @@ devices:
           data_io_6: 11
           data_io_7: 48
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         frequency: 100000
 
   - name: audio_adc
@@ -48,12 +48,8 @@ devices:
     config:
       adc_enabled: true
       dac_enabled: false
-      adc_max_channel: 1
-      adc_channel_mask: "1"
-      adc_init_gain: 0
-      mclk_enabled: false
     peripherals:
-      - name: i2s_audio_in
+      - i2s_name: i2s_audio_in
 
   - name: fs_sdcard
     type: fs_fat
@@ -71,10 +67,8 @@ devices:
         #   CS = GPIO21, SCK = GPIO7, MISO = GPIO8, MOSI = GPIO9
         # GPIO21 is shared with the user LED on the XIAO; CS wins.
         cs_gpio_num: 21
-        # 10 MHz is a safe ceiling for the Sense expansion board's short SD
-        # card traces. If 0x107 (CRC) errors appear at boot, drop this to
-        # 1 MHz; the SDMMC driver still auto-negotiates to 400 kHz for the
-        # CMD0/ACMD41 init phase.
-        frequency: 10000000
+        # Board Manager accepts only SDMMC_FREQ_* names here. If 0x107 (CRC)
+        # errors appear at boot, drop this to SDMMC_FREQ_PROBING (400 kHz).
+        frequency: SDMMC_FREQ_DEFAULT
     peripherals:
-      - name: spi_sdcard
+      - spi_name: spi_sdcard

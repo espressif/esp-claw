@@ -1,5 +1,5 @@
 dependencies:
   espressif/esp_board_manager:
-    version: ^0.6
+    version: ^0.7.6
   claw_hw_registry:
     path: ../claw_hw_registry

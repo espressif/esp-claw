@@ -8,14 +8,14 @@ devices:
       active_level: 1
       default_level: 0
     peripherals:
-      - name: gpio_power_audio
+      - gpio_name: gpio_power_audio
 
   # LCD and SDCard Power Control before LCD init
   - name: lcd_sdcard_power
     type: power_ctrl
     sub_type: gpio
     peripherals:
-    - name: gpio_power_lcd_sdcard
+    - gpio_name: gpio_power_lcd_sdcard
       active_level: 0
 
   - name: lcd_brightness
@@ -24,7 +24,7 @@ devices:
     config:
       default_percent: 100  # 0-100, default 0 percent
     peripherals:
-      - name: ledc_backlight               # LEDC peripheral for GPIO 44
+      - ledc_name: ledc_backlight          # LEDC peripheral for GPIO 44
 
   - name: audio_dac
     chip: es8311
@@ -33,21 +33,19 @@ devices:
     config:
       adc_enabled: false
       dac_enabled: true
-      dac_max_channel: 1
-      # DAC channel mask, 1-enable, 0-disable, layout: left,right
-      dac_channel_mask: "1"            # Left, Right enable
-      mclk_enabled: true
+      sys_cfg:
+        no_mclk: false
 
     # Power amplifier configuration
     peripherals:
-      - name: gpio_pa_control
+      - pa_name: gpio_pa_control
         gain: 6                          # dB
         active_level: 1                  # 0-low, 1-high
 
       # I2S interface configuration
-      - name: i2s_audio_out
+      - i2s_name: i2s_audio_out
       # I2C interface configuration
-      - name: i2c_master
+      - i2c_name: i2c_master
         address: 0x30
         frequency: 400000                # Hz
 
@@ -58,19 +56,15 @@ devices:
     version: default
     config:
       adc_enabled: true
-      adc_max_channel: 4
-      # The channel mask, 1-enable, 0-disable
-      # e.g."0111", bit0: Mic0 enable, bit1: Mic1 enable, bit2: Mic2 enable, bit3: Mic3 enable, bit4: Mic4 disable
-      adc_channel_mask: "0111"         # Mic0, Mic1, Mic2 enable
-      adc_channel_labels: ['NA', 'RE', 'FR', 'FL'] # MSB ~ LSB
-      adc_init_gain: 0                 # dB
+      adc_cfg:
+        label: [FL, FR, RE, NA]
 
     # I2S interface configuration
     peripherals:
       # I2S interface configuration
-      - name: i2s_audio_in
+      - i2s_name: i2s_audio_in
       # I2C interface configuration
-      - name: i2c_master
+      - i2c_name: i2c_master
         address: 0x80
         frequency: 400000                # Hz
 
@@ -120,7 +114,7 @@ devices:
         vendor_config: NULL
 
     peripherals:
-    - name: spi_display                  # SPI peripheral for LCD communication
+    - spi_name: spi_display              # SPI peripheral for LCD communication
 
   # Touch Panel Configuration
   - name: lcd_touch
@@ -137,7 +131,7 @@ devices:
         y_max: 360
         int_gpio_num: 10
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         i2c_addr: 0x2a
 
   - name: imu_sensor
@@ -173,4 +167,4 @@ devices:
       active_level: 0
       default_level: 1
     peripherals:
-      - name: gpio_led_g
+      - gpio_name: gpio_led_g

@@ -7,7 +7,7 @@ devices:
     sub_type: "dvp"
     init_skip: true
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         frequency: 100000
 
   - name: camera
@@ -25,11 +25,8 @@ devices:
     config:
       adc_enabled: true
       dac_enabled: false
-      adc_max_channel: 1
-      adc_channel_mask: "1"
-      adc_init_gain: 0
     peripherals:
-      - name: i2s_audio_in
+      - i2s_name: i2s_audio_in
 
   # SPI Display Device (ST7789 320x240 landscape, rotated right from portrait)
   # SCLK=IO5, SDA=IO7, RST=IO6, DC=IO8, CS=IO4
@@ -59,7 +56,7 @@ devices:
         vendor_config: NULL
 
     peripherals:
-    - name: spi_display
+    - spi_name: spi_display
 
   # IMU Sensor (BMI270, I2C SCL=IO40 SDA=IO39, INT=IO18)
   - name: imu_sensor

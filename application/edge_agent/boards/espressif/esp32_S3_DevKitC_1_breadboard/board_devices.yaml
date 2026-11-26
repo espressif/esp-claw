@@ -22,7 +22,7 @@ devices:
     version: default
     init_skip: true
     peripherals:
-      - name: i2s_audio_out
+      - i2s_name: i2s_audio_out
 
   - name: fake_camera # Just for invoking camera dependencies, no actual camera hardware connected
     type: camera
@@ -30,7 +30,7 @@ devices:
     sub_type: "dvp"
     init_skip: true
     peripherals:
-      - name: i2c_master                   # Must match a periph_i2c name; provides SCCB i2c_handle to esp_video
+      - i2c_name: i2c_master               # Must match a periph_i2c name; provides SCCB i2c_handle to esp_video
         frequency: 100000                   # SCCB I2C frequency (Hz)
 
   - name: camera
@@ -78,4 +78,4 @@ devices:
         data_endian: LCD_RGB_DATA_ENDIAN_BIG
         vendor_config: NULL
     peripherals:
-      - name: spi_display
+      - spi_name: spi_display
