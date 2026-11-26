@@ -71,7 +71,7 @@ anyhow = "1"
 [lints.rust]
 unsafe_code = "forbid"
 
-# Restriction lints per AGENTS.md (panic detection). `deny` (not `forbid`) so the
+# Restriction lints per .agents/coding_styles/rust.md (panic detection). `deny` (not `forbid`) so the
 # `trace.rs` test module can opt out with `#[allow(...)]` where panicking is fine.
 [lints.clippy]
 unwrap_used = "deny"

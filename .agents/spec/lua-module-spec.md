@@ -13,75 +13,43 @@ Two naming conventions exist:
 
 ## Directory Layout
 
-A standard component directory uses this layout:
-
-```text
-lua_driver_xx/
-├── CMakeLists.txt
-├── README.md
-├── skills/
-│   └── skill_id/
-│       ├── SKILL.md
-│       └── scripts/
-│           └── foo.lua
-├── test/
-│   └── xxx.lua
-├── lib/
-│   ├── lib_xx.md
-│   └── lib_xx.lua
-└── src/
-    ├── lua_driver_xx.c
-    └── lua_driver_xx.h
-```
+`lua_driver_xx` components use the same layout with `lua_driver_xx.c/.h` sources:
 
 ```text
 lua_module_xx/
-├── CMakeLists.txt
-├── README.md
-├── skills/
+├── CMakeLists.txt        # required
+├── README.md             # required
+├── skills/               # optional
 │   └── skill_id/
 │       ├── SKILL.md
 │       └── scripts/
 │           └── foo.lua
-├── test/
+├── test/                 # optional
 │   └── xxx.lua
-├── lib/
+├── lib/                  # optional
 │   ├── lib_xx.md
 │   └── lib_xx.lua
-├── fs_image/
+├── fs_image/             # optional
 │   └── xx/
 │       └── data.json
-└── src/
+└── src/                  # optional
     ├── lua_module_xx.c
     └── lua_module_xx.h
 ```
-
-Required entries:
-
-- `CMakeLists.txt`
-- `README.md`
-
-Optional entries:
-
-- `skills/`
-- `test/`
-- `lib/`
-- `fs_image/`
-- `src/`
 
 Do not add new top-level source directories without updating this spec and the build tooling.
 
 ## README.md Rules
 
-`README.md` is the required module document. It must describe the module for users and AI to develop with.
+`README.md` is the required module document. It is synced into the firmware as agent-facing operating instructions, so it must stay accurate for users and AI to develop with. Module discovery, not bundled documentation, is authoritative for availability.
 
 It must describe:
 
 - What the module does.
 - Which Lua APIs or reusable Lua libraries it provides.
 - How to call those APIs.
-- Arguments, return values, error behavior, and cleanup requirements.
-- Hardware resource ownership, blocking behavior, and concurrency limits when relevant.
+- Arguments, return values, error behavior, cancellation, and cleanup requirements.
+- Hardware resource ownership, native resource limits, blocking behavior, and concurrency limits when relevant.
 
 Rules:
 
@@ -139,6 +107,13 @@ Rules:
 
 - Pure Lua modules may use an empty `idf_component_register()`.
 - C-backed modules must list their source files and include directories.
+
+## Registration and Configuration
+
+- A shared module needs its installer entry in `application/edge_agent/main/app_lua_modules.c`, its build dependency, and a Kconfig option where optional.
+- Modules are selected only by build-time Kconfig, and every compiled module is installed at boot. Settings saved for a module that is not compiled (for example search or HTTP) stay inactive.
+- Native service switches (`telegram_enabled`, `qq_enabled`, `feishu_enabled`, `wechat_enabled`, scheduler, time sync, MCP) are separate runtime settings applied by the component configuration coordinator without a restart.
+- Skills load documentation; they neither enable modules nor grant permissions.
 
 ## Board-Local Modules
 

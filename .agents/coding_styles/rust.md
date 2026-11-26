@@ -21,9 +21,8 @@ Rust Best Practices by Finn(Ziheng) Sheng.
   - When bubbling up lower-level errors, wrap them explicitly (e.g., `ApiError(ApiError)`), don't flatten into strings or generic variants
 - Use `thiserror` for better readability of error type definitions and automatic trait implementations
 - Production Rust paths below `claw-agent` must not return `Result<_, String>` or convert errors to strings while propagating them. Keep typed enum errors and nested sources all the way up the stack. Use `Variant(#[from] LowerError)` when the lower error maps 1-to-1 into a variant; when the same lower error type can occur in multiple stages, use stage-specific variants with `#[source]` instead of flattening the context into a string.
-- Only callers at or above `claw-agent` may render typed errors into strings for user-facing, FFI, logging, protocol, or other boundary output. CLI binaries, examples, and other non-production entrypoints may use `anyhow` or string errors for convenience. No other production path may use `anyhow`, `Result<_, String>`, or `error.to_string()` as an error propagation mechanism.
-- **The 1-to-1 rule**: Every variant in a function's error type must be actually returnable by that function. If a variant can never occur, it should not be in that enum. Avoid "theoretical" error variants that callers must handle but will never see
-- Only use `anyhow` when you need to collect errors of different types and convert them to string/display them (e.g., at program boundaries, CLI output, or logging). Do not use `anyhow` for library error types where callers need to match on specific errors
+- Only callers at or above `claw-agent` may render typed errors into strings for user-facing, FFI, logging, protocol, or other boundary output. CLI binaries, examples, and other non-production entrypoints may use `anyhow` or string errors for convenience. No other production path may use `anyhow`, `Result<_, String>`, or `error.to_string()` as an error propagation mechanism, and library error types that callers match on never use `anyhow`.
+- **The 1-to-1 rule**: Every variant in a function's error type must be actually returnable by that function. If a variant can never occur, it should not be in that enum. Avoid "theoretical" error variants that callers must handle but will never see.
 - **Propagate failures; do not absorb them silently.** A function that swallows an error — via a silent fallback, a logged-and-dropped error, or a stub that returns a fake success — hides real failures from callers. The caller cannot observe, react to, or propagate something it never receives. Return the error and let the caller decide how to handle it. This applies equally to test doubles: a stub or scripted fake that silently returns a default when it runs out of canned responses masks unexpected calls and produces false-passing tests.
 - **Never add a fallback for missing configuration without an explicit user prompt.** If a required environment variable is absent, a config file cannot be read, or a required input is missing, fail immediately with a clear error message. Do not substitute a hardcoded default (e.g. `unwrap_or_else(|_| "https://api.openai.com".into())`), silently skip loading (e.g. `let _ = load_env()`), or guess at intent. Silent fallbacks mask misconfiguration, cause hard-to-diagnose misbehavior, and prevent the user from knowing their setup is wrong. Only add a fallback when the user has explicitly asked for one and the fallback value is documented at the call site.
 
@@ -49,36 +48,18 @@ Rust Best Practices by Finn(Ziheng) Sheng.
 - `export_state` should encode `self.state` directly instead of rebuilding ad hoc snapshots from scattered fields. Checkpoint restore should produce `XxxState`; runtime resources such as filesystem, HTTP, timers, factories, handles, and config remain normal constructor inputs.
 - Missing checkpoint data may fall back to `XxxState::default()`. Corrupt, schema-mismatched, or integrity-failed checkpoint data must be surfaced or resolved by loading an older valid checkpoint, not silently defaulted.
 
-## Clippy Lints for Panic Detection
+## ESP-IDF Constraints
 
-Enable these restriction lints in `Cargo.toml` to catch panicking functions at compile time:
+- `std::fs::remove_dir_all` and `DirEntry::metadata` can pull in `lstat`, which ESP-IDF does not export. Use the `EspIdfFs` implementation in `claw-sys`; it uses stat on the symlink-free FATFS/SD VFS and a bounded heap traversal.
+- Keep all four prebuilt archives (`crates/claw-cabi/prebuilt/<target>/`) synchronized and link a firmware application after changes.
 
-```toml
-[lints.clippy]
-unwrap_used = "deny"      # Detects .unwrap() calls
-expect_used = "deny"     # Detects .expect() calls
-indexing_slicing = "deny" # Detects vec[i] and slice[i] (use .get() instead)
-panic = "deny"            # Detects panic!() calls
-todo = "deny"             # Detects todo!() calls
-unimplemented = "deny"    # Detects unimplemented!() calls
-unreachable = "deny"      # Detects unreachable!() calls
-arithmetic_side_effects = "deny" # Detects +, -, *, /, % that could panic
-```
+## Lints
 
-Note: These are **restriction lints** (off by default). They may have false positives in test code — use `#[allow(clippy::unwrap_used)]` on test modules where panicking is acceptable.
+Crates declare lints in their own `Cargo.toml` (there is no workspace lint table). New crates copy the `[lints]` block from `crates/claw-core/Cargo.toml`:
 
-## Detecting Unsafe Code
-
-Use the built-in Rust lint (not Clippy) to forbid `unsafe` blocks:
-
-```toml
-[lints.rust]
-unsafe_code = "forbid"
-```
-
-- `forbid`: Strongest — `unsafe` code triggers a compile error and cannot be overridden with `allow`
-- `deny`: `unsafe` triggers a compile error but can be overridden with `allow` in specific modules
-- `warn` / `allow`: Not recommended for firmware where safety is critical
+- `[lints.clippy]`: `unwrap_used`, `expect_used`, `indexing_slicing`, `panic` and `arithmetic_side_effects` are `deny`; `todo`, `unimplemented` and `unreachable` are `warn` (`claw-log` denies them too).
+- `[lints.rust]`: `unsafe_code = "forbid"`; only the FFI crate `claw-cabi` sets `allow`.
+- Tests and build-time generators (for example `claw-core/manifest_gen/`) may allow the panic lints per module. Runtime code allows a lint only on the smallest item that is provably safe (for example float arithmetic).
 
 ## Reducing Boilerplate Code
 
