@@ -18,14 +18,18 @@
 #include <strings.h>
 #include "cJSON.h"
 #include "claw_task.h"
+#include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "lauxlib.h"
 
 #define LUA_RUNTIME_POLL_MS 10
+#define LUA_RUNTIME_FAILURE_LOG_BYTES 256
 #define LUA_RUNTIME_TASK_PRIORITY 5
 #define LUA_RUNTIME_MAX_SLOTS 64
 #define LUA_RUNTIME_TASK_STACK_MIN 8192
+
+static const char *TAG = "lua_runtime";
 
 typedef struct lua_module_entry_t {
     char *name;
@@ -201,6 +205,21 @@ static void runtime_job_free(lua_job_t *job)
     free(job);
 }
 
+// Script output only reaches the job log, so report failures on the console with the first error line.
+static void runtime_log_failure(const lua_job_t *job, claw_lua_job_status_t status)
+{
+    if (status != CLAW_LUA_JOB_FAILED && status != CLAW_LUA_JOB_TIMEOUT) {
+        return;
+    }
+    const char *error = job->error ? job->error : job->value_json ? job->value_json : "no error detail";
+    size_t length = strcspn(error, "\n");
+    char line[LUA_RUNTIME_FAILURE_LOG_BYTES];
+    snprintf(line, sizeof(line), "job %s (%s) %s: %.*s", job->id,
+             job->request.name ? job->request.name : job->request.path ? job->request.path : "inline",
+             status == CLAW_LUA_JOB_TIMEOUT ? "timed out" : "failed", (int)length, error);
+    ESP_LOGW(TAG, "%s", line);
+}
+
 static bool runtime_copy_string(const char *source, const char **target)
 {
     *target = source ? strdup(source) : NULL;
@@ -370,7 +389,9 @@ static void runtime_job_task(void *arg)
     case CLAW_LUA_VM_TIMEOUT: job->status = CLAW_LUA_JOB_TIMEOUT; break;
     default: job->status = CLAW_LUA_JOB_FAILED; break;
     }
+    claw_lua_job_status_t status = job->status;
     pthread_mutex_unlock(&handle->mutex);
+    runtime_log_failure(job, status);
     // The record remains pinned until callbacks complete, including reentrant get.
     if (job->request.on_complete) {
         job->request.on_complete(job->id, job->status, job->request.completion_ctx);

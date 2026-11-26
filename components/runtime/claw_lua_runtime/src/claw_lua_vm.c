@@ -285,6 +285,19 @@ static int vm_denied(lua_State *L)
     return luaL_error(L, "use the storage/system modules for host operations");
 }
 
+// debug.traceback([message [, level]]) for the running coroutine. The rest of the debug library
+// (hooks, locals, upvalues, registry) is withheld because it can bypass the stop hook and module isolation.
+static int vm_debug_traceback(lua_State *L)
+{
+    const char *message = lua_tostring(L, 1);
+    if (!message && !lua_isnoneornil(L, 1)) {
+        lua_settop(L, 1);
+        return 1;
+    }
+    luaL_traceback(L, L, message, (int)luaL_optinteger(L, 2, 1));
+    return 1;
+}
+
 static int vm_traceback(lua_State *L)
 {
     const char *message = lua_tostring(L, 1);
@@ -376,7 +389,14 @@ static void vm_standard_libraries(lua_State *L)
     lua_pushnil(L); lua_rawseti(L, -2, 2);
     lua_pushnil(L); lua_rawseti(L, -2, 3);
     lua_pushnil(L); lua_rawseti(L, -2, 4);
-    lua_pop(L, 2);
+    lua_pop(L, 1);
+    lua_newtable(L);
+    lua_pushcfunction(L, vm_debug_traceback); lua_setfield(L, -2, "traceback");
+    lua_pushvalue(L, -1); lua_setglobal(L, LUA_DBLIBNAME);
+    // Keep require("debug") on this table instead of searching App files.
+    lua_getfield(L, -2, "loaded");
+    lua_pushvalue(L, -2); lua_setfield(L, -2, LUA_DBLIBNAME);
+    lua_pop(L, 3);
     lua_pushcfunction(L, vm_print); lua_setglobal(L, "print");
 }
 

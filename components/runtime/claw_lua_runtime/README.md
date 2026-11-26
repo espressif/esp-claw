@@ -39,6 +39,21 @@ allocation budget, cancellation and remaining deadline. It does not acquire
 another worker slot. The nesting depth is bounded. Asynchronous job submission
 is separate from this operation.
 
+## Script environment
+
+Each VM opens the base, package, coroutine, table, string, math, utf8 and os
+libraries. `io`, `dofile`, `loadfile`, C module loading and the host-mutating
+`os` functions are unavailable; `require` searches the script's directory and
+registered package directories. `debug` contains only
+`traceback([message [, level]])` for the running coroutine, so
+`xpcall(fn, debug.traceback)` works. Hooks, locals, upvalues and the registry are
+withheld because they could bypass the stop hook and module isolation.
+
+Cancellation raises `execution cancelled` from the instruction hook; blocking
+module calls such as `delay` raise `stop requested`. A failed or timed-out job
+logs its name and the first line of its error as a console warning; `print`
+output stays in the job log ring.
+
 ## Results and logs
 
 The `runtime` Lua module exposes compile-only `check`, ownership-scoped
