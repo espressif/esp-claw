@@ -4,10 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "app_config_priv.h"
-#include "llm_settings.h"
-#include "web_search_settings.h"
 #include <stdatomic.h>
-#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,7 +31,6 @@ typedef struct {
     app_config_handle_t owner;
     cJSON *patch;
     uint32_t id;
-    bool migration;
 } config_job_t;
 struct app_config_t {
     settings_store_handle_t store;
@@ -95,142 +91,9 @@ static bool csv_has(const char *csv, const char *word)
     return false;
 }
 
-static esp_err_t channel_mask(const char *selection, unsigned *mask)
-{
-    if (!selection || !mask || strlen(selection) >= APP_CONFIG_STR_LEN) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    const char *start = selection, *end = selection + strlen(selection);
-    while (start < end && isspace((unsigned char) * start)) {
-        ++start;
-    }
-    while (end > start && isspace((unsigned char)end[-1])) {
-        --end;
-    }
-    *mask = 0;
-    if (start == end) {
-        *mask = 15;
-        return ESP_OK;
-    }
-    if (((size_t)(end - start) == 4 && !memcmp(start, "none", 4)) ||
-            ((size_t)(end - start) == 8 && !memcmp(start, "__none__", 8))) {
-        return ESP_OK;
-    }
-    const char *channels[] = {"telegram", "qq", "feishu", "wechat"};
-    while (start < end) {
-        const char *comma = memchr(start, ',', end - start);
-        const char *limit = comma ? comma : end;
-        while (start < limit && isspace((unsigned char) * start)) {
-            ++start;
-        }
-        const char *trim = limit;
-        while (trim > start && isspace((unsigned char)trim[-1])) {
-            --trim;
-        }
-        unsigned bit = 0;
-        for (size_t i = 0; i < 4; ++i) {
-            if ((size_t)(trim - start) == strlen(channels[i]) && !memcmp(start, channels[i], trim - start)) {
-                bit = 1U << i;
-            }
-        }
-        if (!bit || (*mask & bit) || (comma && comma + 1 == end)) {
-            return ESP_ERR_INVALID_ARG;
-        }
-        *mask |= bit;
-        start = comma ? comma + 1 : end;
-    }
-    return ESP_OK;
-}
-
 static esp_err_t load_value(app_config_handle_t handle, size_t index, void *out, uint32_t *revision)
 {
-    const settings_schema_t *schema = app_config_providers[index].schema;
-    esp_err_t err = settings_schema_load(handle->store, schema, out, revision);
-    esp_err_t loaded_error = err;
-    if (*revision || (err != ESP_OK && err != ESP_ERR_NVS_TYPE_MISMATCH && err != ESP_ERR_NVS_INVALID_LENGTH)) {
-        return err;
-    }
-    if (!strncmp(schema->id, "im.", 3)) {
-        char *selection = calloc(1, APP_CONFIG_STR_LEN);
-        if (!selection) {
-            return ESP_ERR_NO_MEM;
-        }
-        err = settings_store_get_string(handle->store, "en_channels", selection, APP_CONFIG_STR_LEN, "");
-        if (err == ESP_OK) {
-            const settings_field_t *flag = &schema->fields[schema->field_count - 1];
-            unsigned mask;
-            err = channel_mask(selection, &mask);
-            const char *channels[] = {"telegram", "qq", "feishu", "wechat"};
-            for (size_t i = 0; err == ESP_OK && i < 4; ++i) {
-                if (!strcmp(schema->id + 3, channels[i])) {
-                    strcpy((char *)out + flag->offset, (mask & (1U << i)) ? "true" : "false");
-                }
-            }
-        }
-        free(selection);
-    } else if (!strcmp(schema->id, "llm")) {
-        llm_settings_t *llm = out;
-        if (!strcmp(llm->llm_backend_type, "anthropic_compatible") &&
-                (!llm->llm_auth_type[0] || !strcmp(llm->llm_auth_type, "none"))) {
-            strcpy(llm->llm_auth_type, "api-key");
-        }
-    } else if (!strcmp(schema->id, "web_search")) {
-        web_search_settings_t *search = out;
-        bool selected = false;
-        err = settings_store_has_key(handle->store, "search_provider", &selected);
-        if (err == ESP_OK && !selected && !search->search_tavily_key[0] && search->search_brave_key[0]) {
-            strcpy(search->search_provider, "brave");
-        }
-    }
-    return loaded_error != ESP_OK ? loaded_error : err;
-}
-
-esp_err_t app_config_get_format(app_config_handle_t handle, char *out, size_t size)
-{
-    if (!handle || !out || size < 8) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    esp_err_t err = settings_store_get_string(handle->store, "cfg_ver", out, size, "");
-    if (err == ESP_ERR_NVS_TYPE_MISMATCH || err == ESP_ERR_NVS_INVALID_LENGTH) {
-        strcpy(out, "invalid");
-        return ESP_OK;
-    }
-    return err;
-}
-
-static esp_err_t initialize_format(app_config_handle_t handle)
-{
-    char format[8];
-    esp_err_t err = app_config_get_format(handle, format, sizeof(format));
-    if (err != ESP_OK || format[0]) {
-        return err;
-    }
-    bool existing = false;
-    for (size_t i = 0; !existing && i < app_config_provider_count; ++i) {
-        const settings_schema_t *schema = app_config_providers[i].schema;
-        for (size_t j = 0; !existing && j < schema->field_count; ++j) {
-            err = settings_store_has_key(handle->store, schema->fields[j].legacy_key, &existing);
-            if (err != ESP_OK) {
-                return err;
-            }
-        }
-        char *record = NULL;
-        err = settings_store_read_record(handle->store, schema->record_key, &record);
-        free(record);
-        if (err == ESP_OK) {
-            existing = true;
-        } else if (err != ESP_ERR_NOT_FOUND) {
-            return err;
-        }
-    }
-    const char *old_keys[] = {"en_channels", "en_cap_groups", "vis_cap_groups"};
-    for (size_t i = 0; !existing && i < sizeof(old_keys) / sizeof(old_keys[0]); ++i) {
-        err = settings_store_has_key(handle->store, old_keys[i], &existing);
-        if (err != ESP_OK) {
-            return err;
-        }
-    }
-    return existing ? ESP_OK : settings_store_set_string(handle->store, "cfg_ver", APP_CONFIG_RUNTIME_FORMAT);
+    return settings_schema_load(handle->store, app_config_providers[index].schema, out, revision);
 }
 
 esp_err_t app_config_read(app_config_handle_t handle, const char *component, void *out, size_t size)
@@ -392,13 +255,6 @@ esp_err_t app_config_get_json(app_config_handle_t handle, const char *groups, co
         }
         free(value);
     }
-    if (err == ESP_OK && (!groups || csv_has(groups, "services"))) {
-        char format[8];
-        err = app_config_get_format(handle, format, sizeof(format));
-        if (err == ESP_OK && !cJSON_AddStringToObject(root, "runtime_format", format)) {
-            err = ESP_ERR_NO_MEM;
-        }
-    }
     if (err == ESP_OK) {
         err = add_metadata(handle, root, selected);
     }
@@ -446,73 +302,20 @@ static bool touches(const settings_schema_t *schema, const cJSON *patch)
     return false;
 }
 
-static esp_err_t normalize_channels(cJSON *patch)
-{
-    cJSON *selection = cJSON_GetObjectItemCaseSensitive(patch, "enabled_channels");
-    if (!selection) {
-        return ESP_OK;
-    }
-    if (!cJSON_IsString(selection)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    unsigned seen;
-    esp_err_t err = channel_mask(selection->valuestring, &seen);
-    if (err != ESP_OK) {
-        return err;
-    }
-    const char *flags[] = {"telegram_enabled", "qq_enabled", "feishu_enabled", "wechat_enabled"};
-    for (size_t i = 0; i < 4; ++i) {
-        if (cJSON_HasObjectItem(patch, flags[i])) {
-            return ESP_ERR_INVALID_ARG;
-        }
-        if (!cJSON_AddStringToObject(patch, flags[i], (seen & (1U << i)) ? "true" : "false")) {
-            return ESP_ERR_NO_MEM;
-        }
-    }
-    cJSON_DeleteItemFromObjectCaseSensitive(patch, "enabled_channels");
-    return ESP_OK;
-}
-
 static bool patch_repairs(app_config_handle_t handle, const settings_schema_t *schema, const cJSON *patch)
 {
     char *record = NULL;
     esp_err_t stored = settings_store_read_record(handle->store, schema->record_key, &record);
     free(record);
-    if (stored != ESP_ERR_NOT_FOUND) {
-        for (size_t i = 0; i < schema->field_count; ++i) {
-            if (!cJSON_HasObjectItem(patch, schema->fields[i].name)) {
-                return false;
-            }
-        }
-        return stored == ESP_OK || stored == ESP_ERR_NVS_TYPE_MISMATCH || stored == ESP_ERR_INVALID_SIZE;
-    }
-    size_t scratch_size = schema->size > APP_CONFIG_STR_LEN ? schema->size : APP_CONFIG_STR_LEN;
-    void *scratch = malloc(scratch_size);
-    if (!scratch) {
+    if (stored == ESP_ERR_NOT_FOUND) {
         return false;
     }
-    bool valid = true;
-    if (!strncmp(schema->id, "im.", 3)) {
-        unsigned mask;
-        esp_err_t err = settings_store_get_string(handle->store, "en_channels", scratch, scratch_size, "");
-        if (err == ESP_OK) {
-            err = channel_mask(scratch, &mask);
-        }
-        if (err != ESP_OK && !cJSON_HasObjectItem(patch, schema->fields[schema->field_count - 1].name)) {
-            valid = false;
-        }
-    }
     for (size_t i = 0; i < schema->field_count; ++i) {
-        const settings_field_t *field = &schema->fields[i];
-        esp_err_t err = settings_store_get_string(handle->store, field->legacy_key, (char *)scratch + field->offset, field->size, field->fallback);
-        if (err != ESP_OK && (!cJSON_HasObjectItem(patch, field->name) ||
-                              (err != ESP_ERR_NVS_TYPE_MISMATCH && err != ESP_ERR_NVS_INVALID_LENGTH))) {
-            valid = false;
-            break;
+        if (!cJSON_HasObjectItem(patch, schema->fields[i].name)) {
+            return false;
         }
     }
-    free(scratch);
-    return valid;
+    return stored == ESP_OK || stored == ESP_ERR_NVS_TYPE_MISMATCH || stored == ESP_ERR_INVALID_SIZE;
 }
 
 static esp_err_t validate_patch(app_config_handle_t handle, cJSON *patch, const char **message)
@@ -520,13 +323,10 @@ static esp_err_t validate_patch(app_config_handle_t handle, cJSON *patch, const 
     if (!cJSON_IsObject(patch) || !patch->child) {
         return ESP_ERR_INVALID_ARG;
     }
-    esp_err_t err = normalize_channels(patch);
-    if (err != ESP_OK) {
-        return err;
-    }
+    esp_err_t err = ESP_OK;
     const cJSON *item;
     cJSON_ArrayForEach(item, patch) {
-        bool known = !strcmp(item->string, "_revisions") || !strcmp(item->string, "_apply") || !strcmp(item->string, "runtime_format");
+        bool known = !strcmp(item->string, "_revisions") || !strcmp(item->string, "_apply");
         for (size_t i = 0; !known && i < app_config_provider_count; ++i) {
             known = settings_schema_find(app_config_providers[i].schema, item->string) != NULL;
         }
@@ -543,10 +343,6 @@ static esp_err_t validate_patch(app_config_handle_t handle, cJSON *patch, const 
     }
     const cJSON *force = cJSON_GetObjectItemCaseSensitive(patch, "_apply");
     if (force && (!cJSON_IsString(force) || provider_index(force->valuestring) < 0)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    const cJSON *format = cJSON_GetObjectItemCaseSensitive(patch, "runtime_format");
-    if (format && (!cJSON_IsString(format) || strcmp(format->valuestring, APP_CONFIG_RUNTIME_FORMAT))) {
         return ESP_ERR_INVALID_ARG;
     }
     const cJSON *revisions = cJSON_GetObjectItemCaseSensitive(patch, "_revisions");
@@ -603,7 +399,7 @@ static esp_err_t validate_patch(app_config_handle_t handle, cJSON *patch, const 
             return ESP_ERR_INVALID_STATE;
         }
     }
-    return touched || format ? ESP_OK : ESP_ERR_INVALID_ARG;
+    return touched ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
 
 static esp_err_t apply_component(app_config_handle_t handle, size_t index, const config_job_t *job)
@@ -652,7 +448,7 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
     void *apply_ctx = handle->providers[index].apply_ctx;
     unlock(handle);
     bool registered = apply != NULL;
-    bool hot = registered && !repairing && !job->migration && provider->available && !provider->restart &&
+    bool hot = registered && !repairing && provider->available && !provider->restart &&
                (!provider->runtime || runtime_ready);
     if (hot) {
         err = apply(next, previous, apply_ctx);
@@ -718,11 +514,6 @@ static void config_worker(void *arg)
             err = apply_component(handle, i, job);
         }
     }
-    lock(handle);
-    if (err == ESP_OK && job->migration) {
-        err = settings_store_set_string(handle->store, "cfg_ver", APP_CONFIG_RUNTIME_FORMAT);
-    }
-    unlock(handle);
     cJSON_Delete(job->patch);
     free(job);
     lock(handle);
@@ -757,30 +548,25 @@ esp_err_t app_config_submit(app_config_handle_t handle, cJSON *patch, uint32_t *
             job->id = 1;
         }
         job->patch = patch;
-        char format[8];
-        err = app_config_get_format(handle, format, sizeof(format));
-        job->migration = cJSON_HasObjectItem(patch, "runtime_format") && strcmp(format, APP_CONFIG_RUNTIME_FORMAT);
-        if (err == ESP_OK) {
-            const claw_task_config_t task = {.name = "config_apply", .stack_size = CONFIG_TASK_STACK, .priority = 4,
-                                             .core_id = tskNO_AFFINITY, .stack_policy = CLAW_TASK_STACK_PREFER_PSRAM
-                                            };
-            atomic_store(&handle->exited, false);
-            if (claw_task_create(&task, config_worker, job, NULL) != pdPASS) {
-                atomic_store(&handle->exited, true);
-                err = ESP_ERR_NO_MEM;
-            } else {
-                handle->operation = job->id;
-                handle->operation_components = 0;
-                for (size_t i = 0; i < app_config_provider_count; ++i) {
-                    if (touches(app_config_providers[i].schema, patch)) {
-                        handle->operation_components |= 1U << i;
-                    }
+        const claw_task_config_t task = {.name = "config_apply", .stack_size = CONFIG_TASK_STACK, .priority = 4,
+                                         .core_id = tskNO_AFFINITY, .stack_policy = CLAW_TASK_STACK_PREFER_PSRAM
+                                        };
+        atomic_store(&handle->exited, false);
+        if (claw_task_create(&task, config_worker, job, NULL) != pdPASS) {
+            atomic_store(&handle->exited, true);
+            err = ESP_ERR_NO_MEM;
+        } else {
+            handle->operation = job->id;
+            handle->operation_components = 0;
+            for (size_t i = 0; i < app_config_provider_count; ++i) {
+                if (touches(app_config_providers[i].schema, patch)) {
+                    handle->operation_components |= 1U << i;
                 }
-                handle->busy = true;
-                handle->operation_error = ESP_OK;
-                handle->message[0] = '\0';
-                *operation = job->id;
             }
+            handle->busy = true;
+            handle->operation_error = ESP_OK;
+            handle->message[0] = '\0';
+            *operation = job->id;
         }
     }
     if (err != ESP_OK) {
@@ -818,28 +604,6 @@ esp_err_t app_config_operation_json(app_config_handle_t handle, uint32_t operati
     return ESP_OK;
 }
 
-esp_err_t app_config_load_migration(app_config_handle_t handle, app_config_migration_t *out)
-{
-    if (!handle || !out) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    memset(out, 0, sizeof(*out));
-    esp_err_t err = app_config_get_format(handle, out->runtime_format, sizeof(out->runtime_format));
-    if (err == ESP_OK) {
-        err = settings_store_has_key(handle->store, "en_cap_groups", &out->enabled_cap_groups_present);
-    }
-    if (err == ESP_OK) {
-        err = settings_store_has_key(handle->store, "vis_cap_groups", &out->llm_visible_cap_groups_present);
-    }
-    if (err == ESP_OK) {
-        err = settings_store_get_string(handle->store, "en_cap_groups", out->enabled_cap_groups, sizeof(out->enabled_cap_groups), "");
-    }
-    if (err == ESP_OK) {
-        err = settings_store_get_string(handle->store, "vis_cap_groups", out->llm_visible_cap_groups, sizeof(out->llm_visible_cap_groups), "");
-    }
-    return err;
-}
-
 esp_err_t app_config_create(const app_config_options_t *options, app_config_handle_t *out)
 {
     if (!options || !out || app_config_provider_count > CONFIG_PROVIDER_LIMIT) {
@@ -856,9 +620,6 @@ esp_err_t app_config_create(const app_config_options_t *options, app_config_hand
     esp_err_t err = settings_store_create(&(settings_store_config_t) {
         .namespace_name = "app"
     }, &handle->store);
-    if (err == ESP_OK) {
-        err = initialize_format(handle);
-    }
     handle->mutex = xSemaphoreCreateMutex();
     if (err == ESP_OK && !handle->mutex) {
         err = ESP_ERR_NO_MEM;

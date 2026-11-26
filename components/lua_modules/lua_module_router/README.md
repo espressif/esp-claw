@@ -21,7 +21,7 @@ return router.list()
   retained snapshot counts/bytes and the current revision.
 - `add(rule)` and `update(rule)` persist an entire definition; IDs are unique.
 - `remove(id)` deletes a definition. `reload()` loads DATA rules and never repairs
-  malformed/legacy rules from recovery defaults.
+  malformed rules from recovery defaults.
 - `cancel(event_id)` requests cancellation of queued or active work.
 - `purge(event_type?, source?)` cancels matching queued or parked events; returns
   `{status="cancel_requested", cancelled=N}`. It does not cancel accepted active work.
@@ -103,7 +103,7 @@ through real completion. Same-key events, rules and actions remain ordered; call
 coordination sleeps until publication, completion, cancellation or the next action/event
 deadline. Cancellation retains an active job until its real completion.
 Save failure retains the previous definition; interrupted FAT replacement recovers
-its `.bak`. Corrupt or legacy rules fail explicitly and are never overwritten.
+its `.bak`. Corrupt rules fail explicitly and are never overwritten.
 
 Event admission reserves count and bytes before copying. The default envelope
 budget is 256 KiB (maximum 16 MiB), including copying, queued and active events.
@@ -127,20 +127,14 @@ calling management task, not the event worker. Stop also drains admitted file
 transactions; timeout retains their owner until the real caller exits.
 
 Fresh SYSTEM recovery rules submit ordinary input without a preceding working
-notification. They use `im_send` and `agent_input`; existing DATA rules
-and compatibility scripts are preserved. `tools/router_native_migration.py`
-creates a separately validated candidate and original backup from exported rules
-and the actual exported SYSTEM scripts. Explicit script timeouts and custom
-forwarders are not converted. Review and apply using `snapshot()` / `replace()`;
-restore the original through the same API if needed. No migration runs at boot.
+notification. They use `im_send` and `agent_input`; existing DATA rules are
+never overwritten.
 
 Native emits and Lua relays share the eight-hop causal limit and original
 deadline; Router-created jobs inherit the next hop as trusted host metadata.
 Web IM and platform IM input both pass through these rules. Scheduler action
 results are reported through the authenticated result bridge; input acceptance
 does not imply Agent turn completion or remote message delivery.
-The migration tool option `--remove-working-reply` disables only the unchanged
-built-in pre-input working reply in a separately reviewed candidate.
 
 A native action returning `ESP_ERR_NOT_FINISHED` retains its snapshot, target
 FIFO ticket, host lane and original deadline in pre-reserved parked state, then

@@ -9,6 +9,6 @@ Source: <LinkToSource relativePath="agent-framework/crates/claw-memory/" /> · <
 
 `claw-memory` owns memory domain structures, `claw-context` builds the bounded view for a model request, and `claw-persistence` supplies storage. Session history, profiles, and long-term information serve different purposes and are not Lua runtime state.
 
-Replacing firmware tools does not rewrite transcripts or memory. The offline migration only converts recognized tool/group references in versioned Agent metadata; it preserves history and memory byte-for-byte. An interrupted tool operation is reported as unknown completion and is not re-executed.
+Replacing firmware tools does not rewrite transcripts or memory. An interrupted tool operation is reported as unknown completion and is not re-executed.
 
-Back up the complete DATA root and NVS before migration. Schema owners distinguish absent, corrupt, unsupported-version, and I/O failure states. Do not repair a failed load by deleting the user’s stored state. See [migration](@lang/reference-project/lua-migration) and the Rust memory model.
+Back up the complete DATA root and NVS before an upgrade. Schema owners distinguish absent, corrupt, unsupported-version, and I/O failure states. Do not repair a failed load by deleting the user’s stored state. See the Rust memory model.

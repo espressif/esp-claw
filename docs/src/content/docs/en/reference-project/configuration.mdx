@@ -10,13 +10,13 @@ import LinkToSource from '@/components/LinkToSource.astro';
 ESP-Claw `edge_agent` uses menuconfig (`sdkconfig`) for initial default settings, and uses NVS to persist runtime configuration changes.
 
 `edge_agent` stores configuration in the NVS namespace `app`.
-Read precedence is: component record → legacy individual NVS keys → build defaults. Each component uses a complete record with a format version and revision.
+Read precedence is: component record → build defaults. Each component uses a complete record with a format version and revision.
 Coordination and read/write logic are in <LinkToSource relativePath="application/edge_agent/components/app_config/app_config.c" />.
 
 <Aside title="How to understand precedence">
   **Saved and active settings are reported separately; they can differ while awaiting restart or after an apply failure.**
 
-  Old credentials and keys are not automatically deleted. Component records override legacy keys; restore a compatible NVS backup before returning to old firmware.
+  Per-field NVS keys from old firmware are ignored and not deleted; restore a compatible NVS backup before returning to old firmware.
 </Aside>
 
 ## edge_agent configuration fields
@@ -28,9 +28,7 @@ For detailed explanations of these fields, see the Web configuration documentati
 
 ## Native Services and Configuration Format
 
-IM channels use independent `telegram_enabled`, `qq_enabled`, `feishu_enabled`, and `wechat_enabled` switches. Legacy `enabled_channels` CSV remains readable and convertible. Service switches apply at runtime. Lua modules are selected by build-time Kconfig; every compiled module is registered at startup, and the Web UI has no module switches.
-
-`runtime_format` identifies the configuration protocol, currently `2`. Fresh installs initialize automatically; existing legacy or corrupt markers are preserved and pause application startup. Migration commits the version marker last after writing component records, retaining the old selection on failure for retry. Reading settings does not persist defaults.
+IM channels use independent `telegram_enabled`, `qq_enabled`, `feishu_enabled`, and `wechat_enabled` switches. Service switches apply at runtime. Lua modules are selected by build-time Kconfig; every compiled module is registered at startup, and the Web UI has no module switches.
 
 ## Component settings and application
 
@@ -64,7 +62,7 @@ curl 'http://esp-claw.local/api/config/operations?operation_id=12'
 Replace `3` and `12` with the revision read from the device and the returned operation ID. `202` means acceptance only; wait for `done: true`, then inspect `ok` and component states.
 States include `applied`, `applying`, `requires_restart`, `saved` (the module is inactive), `failed`, and `unavailable` (absent from this firmware).
 A failed live update retains its prior record and attempts to restore the prior runtime; failed restoration closes application admission while retaining settings and diagnostics. Multi-component requests run in order, stop at the first failure, and retain earlier successful results.
-Other settings remain visible when a legacy field exceeds component capacity; repair must explicitly replace unreadable fields and preserves other legacy data. A corrupt complete record requires full replacement or backup restoration.
+A corrupt component record keeps other settings visible; repair requires full replacement or backup restoration.
 
 ## Wi-Fi CLI
 

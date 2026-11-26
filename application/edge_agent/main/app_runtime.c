@@ -41,7 +41,7 @@
 #define APP_PATH_LEN               64
 #define APP_FILE_PATH_LEN          96
 #define APP_START_CLEANUP_MS       15000
-#define APP_STARTUP_EVENT_SOURCE   "app_claw" // Wire value matched by deployed router rules
+#define APP_STARTUP_EVENT_SOURCE   "app"      // Wire value matched by deployed router rules
 #define APP_STARTUP_EVENT_TYPE     "startup"
 #define APP_STARTUP_EVENT_KEY      "boot_completed"
 #define APP_STARTUP_EVENT_PAYLOAD  "{\"phase\":\"boot_completed\"}"

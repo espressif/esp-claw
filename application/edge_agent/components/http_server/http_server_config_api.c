@@ -86,38 +86,9 @@ static esp_err_t config_operation_handler(httpd_req_t *req)
     return err == ESP_OK ? http_server_send_json_response(req, root) : config_error(req, err, NULL);
 }
 
-static esp_err_t config_migration_get_handler(httpd_req_t *req)
-{
-    app_config_migration_t *config = calloc(1, sizeof(*config));
-    if (!config) {
-        return config_error(req, ESP_ERR_NO_MEM, NULL);
-    }
-    esp_err_t err = app_config_load_migration(http_server_ctx()->settings, config);
-    cJSON *root = err == ESP_OK ? cJSON_CreateObject() : NULL;
-    if (root) {
-#define ADD(name) if (!cJSON_AddStringToObject(root, #name, config->name)) err = ESP_ERR_NO_MEM
-        ADD(runtime_format); ADD(enabled_cap_groups); ADD(llm_visible_cap_groups);
-#undef ADD
-        if (!cJSON_AddBoolToObject(root, "enabled_cap_groups_present", config->enabled_cap_groups_present) ||
-                !cJSON_AddBoolToObject(root, "llm_visible_cap_groups_present", config->llm_visible_cap_groups_present)) {
-            err = ESP_ERR_NO_MEM;
-        }
-    } else if (err == ESP_OK) {
-        err = ESP_ERR_NO_MEM;
-    }
-    free(config);
-    if (err != ESP_OK) {
-        cJSON_Delete(root);
-        return config_error(req, err, "Cannot export migration selection; preserve NVS backup");
-    }
-    httpd_resp_set_hdr(req, "Content-Disposition", "attachment; filename=lua-migration-selection.json");
-    return http_server_send_json_response(req, root);
-}
-
 esp_err_t http_server_register_config_routes(httpd_handle_t server)
 {
     const httpd_uri_t routes[] = {
-        {.uri = "/api/config/migration", .method = HTTP_GET, .handler = config_migration_get_handler},
         {.uri = "/api/config/operations", .method = HTTP_GET, .handler = config_operation_handler},
         {.uri = "/api/config", .method = HTTP_GET, .handler = config_get_handler},
         {.uri = "/api/config", .method = HTTP_POST, .handler = config_post_handler},

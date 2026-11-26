@@ -29,7 +29,7 @@ A separate result worker invokes callbacks outside router locks with the origina
 
 Rules remain a JSON array supporting `agent_input`, `im_send`, `run_script`, `emit_event` and `drop`. There is no implicit fallback or capability registry. Dependent business logic stays in Lua; see [Dataflow and automation](@lang/reference-project/dataflow-and-automation).
 
-Each in-flight event holds an immutable rule snapshot. CRUD serializes file edits, writes and syncs a temporary file, preserves a backup during FAT replacement, then swaps memory state. Failure keeps the old definition. A missing DATA file may restore a valid backup or SYSTEM recovery seed; malformed/legacy DATA is never silently replaced. Snapshots are acquired at execution start. `read_rules` returns JSON with its revision; `replace_rules_json` rejects stale revisions. Revisions are instance-scoped: reread after reboot. Old snapshots count toward capacity; stop waits for admitted file transactions.
+Each in-flight event holds an immutable rule snapshot. CRUD serializes file edits, writes and syncs a temporary file, preserves a backup during FAT replacement, then swaps memory state. Failure keeps the old definition. A missing DATA file may restore a valid backup or SYSTEM recovery seed; malformed DATA is never silently replaced. Snapshots are acquired at execution start. `read_rules` returns JSON with its revision; `replace_rules_json` rejects stale revisions. Revisions are instance-scoped: reread after reboot. Old snapshots count toward capacity; stop waits for admitted file transactions.
 
 JSON reads return complete owned allocations (`free_buffer` releases them), replacing the old fixed-size output buffers. Limits apply explicitly; output is never silently truncated.
 

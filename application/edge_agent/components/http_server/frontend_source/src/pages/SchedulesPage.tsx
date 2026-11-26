@@ -43,7 +43,7 @@ export const SchedulesPage: Component = () => {
   const [wizardOpen, setWizardOpen] = createSignal(false);
   const [deleting, setDeleting] = createSignal<ScheduleState | null>(null);
   const [cascade, setCascade] = createSignal(true);
-  const routerAvailable = () => !!appStatus()?.automation?.router;
+  const routerAvailable = () => !!appStatus()?.automation.router;
   const idle = () => !editing() && !wizardOpen() && !deleting() && !busyId();
   const deletingRuleIds = () => {
     const item = deleting();

@@ -70,7 +70,6 @@ type RestartRequestOptions = {
 
 function readTabFromHash(): RouteId {
   const hash = window.location.hash.replace(/^#\/?/, '');
-  if (hash === 'search') return 'webreq';
   if (hash === 'start') return 'start';
   return LEAF_IDS.includes(hash as TabId) ? (hash as TabId) : 'webim';
 }

@@ -215,7 +215,6 @@ export const en = {
   llmMaxTokensPlaceholder: '8192',
   llmAdvanced: 'LLM Advanced Options',
   llmBackend: 'Backend Type',
-  llmEndpointProvider: 'Connection Provider',
   llmBackendPlaceholder: 'openai_responses / openai_compatible / anthropic_compatible',
   llmBaseUrl: 'Base URL',
   llmBaseUrlPlaceholder: 'https://api.openai.com/v1',
@@ -227,7 +226,6 @@ export const en = {
   llmMaxTokensFieldPlaceholder: 'max_tokens / max_completion_tokens / ...',
   llmReasoningEffort: 'Reasoning Effort',
   llmReasoningEffortPlaceholder: 'none / low / medium / high / xhigh / max',
-  llmSupportsTools: '[LLM Model] Supports tool calls',
   llmSupportsVision: '[LLM Model] Supports vision input',
   llmImageRemoteUrlOnly: 'Image input must be remote URL',
   llmValidationRequiredFields: 'Complete required LLM fields before saving: {fields}.',
@@ -286,8 +284,6 @@ export const en = {
   webreqHttpAllowlistNote:
     'Use comma-separated domains/IPs. Wildcard * is supported, and a standalone * allows all domains/IPs.',
 
-  migrationRequired:
-    'Existing configuration and automation require migration before the runtime can start. Export the configuration and DATA files, migrate them, then import the completed bundle.',
   moduleEnabled: 'Enabled',
   channelEnabled: 'Connect this channel',
   servicesDescription:

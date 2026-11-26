@@ -15,16 +15,6 @@ extern "C" {
 #endif
 
 /**
- * @brief Runtime configuration format version string
- */
-#define APP_CONFIG_RUNTIME_FORMAT "2"
-
-/**
- * @brief Maximum string field buffer length in bytes, including NUL terminator
- */
-#define APP_CONFIG_STR_LEN 320
-
-/**
  * @brief Application configuration manager handle
  *
  *        The application owns this object, its on-demand management worker, and its NVS handle.
@@ -57,18 +47,9 @@ typedef struct {
 } app_config_options_t;
 
 /**
- * @brief Legacy configuration migration snapshot
- */
-typedef struct {
-    char runtime_format[8];                                       /*!< Stored runtime format version string */
-    char enabled_cap_groups[320], llm_visible_cap_groups[320];    /*!< Legacy enabled and LLM-visible capability group strings */
-    bool enabled_cap_groups_present, llm_visible_cap_groups_present; /*!< Whether each legacy capability group key exists */
-} app_config_migration_t;
-
-/**
  * @brief Create an application configuration manager
  *
- *        Opens the backing NVS store, initializes the format version if absent, and loads initial component state.
+ *        Opens the backing NVS store and loads initial component state.
  *
  * @param[in]  options  Creation options, copied by the object
  * @param[out] out      Created configuration handle
@@ -77,7 +58,7 @@ typedef struct {
  *       - ESP_OK               On success
  *       - ESP_ERR_INVALID_ARG  options or out is NULL, or provider count exceeds limit
  *       - ESP_ERR_NO_MEM       Out of memory
- *       - Others               Error from settings store or format initialization
+ *       - Others               Error from settings store
  */
 esp_err_t app_config_create(const app_config_options_t *options, app_config_handle_t *out);
 
@@ -131,22 +112,6 @@ esp_err_t app_config_read(app_config_handle_t handle, const char *component, voi
 esp_err_t app_config_bind(app_config_handle_t handle, const char *component, app_config_apply_fn apply, void *ctx);
 
 /**
- * @brief Read the stored runtime configuration format version
- *
- *        Writes "invalid" and returns ESP_OK if the stored NVS value has a type or length mismatch.
- *
- * @param[in]  handle  Configuration handle
- * @param[out] out     Output buffer for the format string
- * @param[in]  size    Size of out in bytes; must be at least 8
- *
- * @return
- *       - ESP_OK               On success
- *       - ESP_ERR_INVALID_ARG  handle or out is NULL, or size is less than 8
- *       - Others               Error from settings store
- */
-esp_err_t app_config_get_format(app_config_handle_t handle, char *out, size_t size);
-
-/**
  * @brief Update whether runtime services are ready for live configuration apply
  *
  *        Clears the initial booting state and refreshes per-component availability and active revisions.
@@ -159,19 +124,6 @@ esp_err_t app_config_get_format(app_config_handle_t handle, char *out, size_t si
  *       - ESP_ERR_INVALID_ARG  handle is NULL
  */
 esp_err_t app_config_set_runtime_ready(app_config_handle_t handle, bool ready);
-
-/**
- * @brief Load legacy capability group keys and format version for migration
- *
- * @param[in]  handle  Configuration handle
- * @param[out] out     Migration snapshot populated from storage
- *
- * @return
- *       - ESP_OK               On success
- *       - ESP_ERR_INVALID_ARG  handle or out is NULL
- *       - Others               Error from settings store
- */
-esp_err_t app_config_load_migration(app_config_handle_t handle, app_config_migration_t *out);
 
 /**
  * @brief Export configuration values and metadata as JSON
@@ -190,7 +142,6 @@ esp_err_t app_config_load_migration(app_config_handle_t handle, app_config_migra
  *       - ESP_OK               On success
  *       - ESP_ERR_INVALID_ARG  handle or out is NULL
  *       - ESP_ERR_NO_MEM       Out of memory
- *       - Others               Error from app_config_get_format()
  */
 esp_err_t app_config_get_json(app_config_handle_t handle, const char *groups, const char *fields, cJSON **out);
 

@@ -10,13 +10,13 @@ import LinkToSource from '@/components/LinkToSource.astro';
 ESP-Claw `edge_agent` 使用 menuconfig (sdkconfig) 保存初始化默认配置，使用 NVS 持久化运行时修改的配置。
 
 `edge_agent` 会将配置储存在 NVS 命名空间 `app` 里。
-读取优先级为：组件记录 → 旧版独立 NVS 键 → 编译默认值。每个组件使用一个带格式版本和修订号的完整记录。
+读取优先级为：组件记录 → 编译默认值。每个组件使用一个带格式版本和修订号的完整记录。
 协调与读写逻辑位于 <LinkToSource relativePath="application/edge_agent/components/app_config/app_config.c" />。
 
 <Aside title="优先级如何理解">
   **保存配置与生效配置分别报告；待重启或应用失败时，两者可能不同。**
 
-  旧凭据和旧键不会自动删除。已有组件记录优先于旧键；恢复旧固件前需恢复与它兼容的 NVS 备份。
+  旧固件的独立 NVS 键不再读取，也不会自动删除；恢复旧固件前需恢复与它兼容的 NVS 备份。
 </Aside>
 
 ## edge_agent 配置字段
@@ -28,9 +28,7 @@ ESP-Claw 不建议通过 menuconfig 修改配置，因为它们可能会被 NVS 
 
 ## 原生服务与配置格式
 
-各 IM 渠道使用独立的 `telegram_enabled`、`qq_enabled`、`feishu_enabled`、`wechat_enabled` 开关。旧 `enabled_channels` CSV 仍可读取和转换。服务开关在运行中生效。Lua 模块由编译期 Kconfig 决定，固件中编译的模块在启动时全部注册，网页端不提供模块开关。
-
-`runtime_format` 标识配置协议，当前为 `2`。新装自动初始化；已有旧格式或损坏的标记保留原值并暂停应用启动。迁移写入组件记录成功后最后提交版本标记，失败时保留旧选择以便重试。读取配置不写入默认值。
+各 IM 渠道使用独立的 `telegram_enabled`、`qq_enabled`、`feishu_enabled`、`wechat_enabled` 开关。服务开关在运行中生效。Lua 模块由编译期 Kconfig 决定，固件中编译的模块在启动时全部注册，网页端不提供模块开关。
 
 ## 组件配置与生效方式
 
@@ -64,7 +62,7 @@ curl 'http://esp-claw.local/api/config/operations?operation_id=12'
 示例中的 `3` 和 `12` 分别替换为读取到的修订号与提交返回的操作 ID。`202` 仅表示受理，需等待 `done: true` 后检查 `ok` 和各组件状态。
 状态包括 `applied`、`applying`、`requires_restart`、`saved`（对应模块未启用）、`failed` 和 `unavailable`（当前固件不可用）。
 运行时应用失败保留原记录并尝试恢复原运行配置；恢复失败会关闭应用入口，保留配置和诊断页面。多组件请求依次执行，在首个失败处停止，已成功组件保留结果。
-旧字段超过组件容量时仍可查看其他设置；修复必须显式替换损坏字段，其余旧数据保留。损坏的完整组件记录需完整替换或恢复备份。
+损坏的组件记录不影响查看其他设置；修复需完整替换或恢复备份。
 
 ## Wi-Fi CLI
 

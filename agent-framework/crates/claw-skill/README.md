@@ -26,7 +26,7 @@ Use the appropriate Lua module to control the light ...
 ```
 
 Required top-level fields: `name` and `description`. `author` and `metadata` are
-optional. Legacy `metadata.cap_groups` is rejected (including null). `metadata.manage_mode` accepts `readonly`, `web`, or `runtime`; device
+optional. `metadata.manage_mode` accepts `readonly` or `runtime`; device
 runtime derives package ownership from its explicitly configured writable root. `metadata.category`,
 `metadata.peripherals`, and `metadata.tags` are parsed and retained.
 

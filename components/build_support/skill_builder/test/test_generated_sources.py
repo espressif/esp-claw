@@ -29,7 +29,6 @@ class GeneratedSourceTests(unittest.TestCase):
                 document = package / 'SKILL.md'
                 document.write_text(render_markdown({'board': name, 'chip': 'test'}, [], False))
                 self.assertEqual(parse_skill_meta(document)['name'], 'board_hardware_info')
-                self.assertNotIn('cap_groups', document.read_text())
             command = [sys.executable, str(TOOLS / 'sync_component_skills.py'), '--build-dir', str(build),
                        '--skill-output-dir', str(output)]
             subprocess.run(command + ['--generated-source-root', str(generated[0])], check=True, capture_output=True)

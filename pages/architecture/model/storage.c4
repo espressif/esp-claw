@@ -18,7 +18,7 @@ model {
           metadata { source 'application/edge_agent/fatfs_image/system/apps/' }
         }
         scripts = directory 'scripts / router_scripts' {
-          description '内置 Lua 库、/session 脚本及旧转发兼容脚本；原生默认动作不再创建转发 Lua Job'
+          description '内置 Lua 库与 /session 脚本；原生默认动作不创建转发 Lua Job'
           metadata { source 'application/edge_agent/fatfs_image/system/router_scripts/; components/build_support/lua_module_builder/' }
         }
         assets = directory 'Module / board assets' {
@@ -26,7 +26,7 @@ model {
           metadata { source 'components/lua_modules/lua_module_ir/fs_image/; application/edge_agent/boards/' }
         }
         recovery = directory '.recovery/' {
-          description '规则恢复种子：Router 缺失时恢复并写入 DATA；Scheduler 缺失时只加载到内存。已有文件不静默覆盖，保留兼容脚本。'
+          description '规则恢复种子：Router 缺失时恢复并写入 DATA；Scheduler 缺失时只加载到内存。已有文件不静默覆盖。'
           metadata { source 'application/edge_agent/fatfs_image/system/.recovery/' }
         }
       }
@@ -43,7 +43,7 @@ model {
         }
         router_rules = directory 'router_rules/router_rules.json' {
           description 'DATA 单文档和 .new/.bak 事务替换、失败恢复；磁盘成功后交换内存快照。revision 仅属于当前实例，重启重读；旧快照继续计入默认 4 份 / 4 MiB 额度。'
-          metadata { source 'components/lua_modules/lua_module_router/src/router_rules.c; tools/router_native_migration.py' }
+          metadata { source 'components/lua_modules/lua_module_router/src/router_rules.c' }
         }
         scheduler = directory 'scheduler/schedules.json' {
           description '调度定义；DATA 缺失时从 SYSTEM 恢复种子读入内存，管理修改时保存。运行检查点保存在 NVS。'

@@ -1,2 +1,2 @@
-// Component-owned fields: name, legacy NVS key, capacity, default, type, flags, choices, range.
-SETTINGS_FIELD(time_sync_enabled, "svc_time_sync", 8, "true", SETTINGS_BOOL, 0, NULL, 0, UINT32_MAX)
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(time_sync_enabled, 8, "true", SETTINGS_BOOL, 0, NULL, 0, UINT32_MAX)

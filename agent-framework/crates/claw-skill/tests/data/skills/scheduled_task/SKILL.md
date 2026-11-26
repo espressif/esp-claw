@@ -86,12 +86,7 @@ provides one.
     "trigger_count": {
       "type": "integer",
       "default": 0,
-      "description": "Maximum number of times to trigger. Use 0 for unlimited. Preferred over max_runs."
-    },
-    "max_runs": {
-      "type": "integer",
-      "default": 0,
-      "description": "Compatibility alias for trigger_count. Use trigger_count for new calls."
+      "description": "Maximum number of times to trigger. Use 0 for unlimited."
     }
   },
   "required": ["task_id", "kind", "mode"]
@@ -127,7 +122,7 @@ Run a Lua script every 120 seconds:
 - It does not update existing rules. If an id already exists, the module error is reported directly.
 - If router rule creation succeeds but scheduler creation fails, the script best-effort deletes the newly added router rule and reports both the scheduler error and rollback result.
 - `wake_agent` sets scheduler `event_type: "message"`, `event_key: "text"`, `source_channel` from `chat_channel`, `chat_id` from `chat_id`, and `content_type: "text"`.
-- `trigger_count` maps to scheduler `max_runs`; `0` means unlimited. If both `trigger_count` and `max_runs` are provided, `trigger_count` wins.
+- `trigger_count` maps to scheduler `max_runs`; `0` means unlimited.
 
 ## User Reporting
 

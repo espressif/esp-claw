@@ -58,17 +58,6 @@ esp_err_t settings_store_get_string(settings_store_handle_t handle, const char *
     return err;
 }
 
-esp_err_t settings_store_has_key(settings_store_handle_t handle, const char *key, bool *exists)
-{
-    if (!handle || !key || !exists) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    size_t size = 0;
-    esp_err_t err = nvs_get_str(handle->nvs, key, NULL, &size);
-    *exists = err == ESP_OK || err == ESP_ERR_NVS_TYPE_MISMATCH;
-    return err == ESP_ERR_NVS_NOT_FOUND || err == ESP_ERR_NVS_TYPE_MISMATCH ? ESP_OK : err;
-}
-
 esp_err_t settings_store_set_string(settings_store_handle_t handle, const char *key, const char *value)
 {
     if (!handle || !key || !value) {

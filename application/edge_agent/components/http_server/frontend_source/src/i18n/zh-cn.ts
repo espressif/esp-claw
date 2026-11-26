@@ -207,7 +207,6 @@ export const zhCn: Dict = {
   llmMaxTokensPlaceholder: '8192',
   llmAdvanced: 'LLM 高级选项',
   llmBackend: '后端类型',
-  llmEndpointProvider: '接入方式',
   llmBackendPlaceholder: 'openai_responses / openai_compatible / anthropic_compatible',
   llmBaseUrl: 'Base URL',
   llmBaseUrlPlaceholder: 'https://api.openai.com/v1',
@@ -219,7 +218,6 @@ export const zhCn: Dict = {
   llmMaxTokensFieldPlaceholder: 'max_tokens / max_completion_tokens / ...',
   llmReasoningEffort: '推理强度',
   llmReasoningEffortPlaceholder: 'none / low / medium / high / xhigh / max',
-  llmSupportsTools: '[LLM 模型] 支持工具调用',
   llmSupportsVision: '[LLM 模型] 支持视觉输入',
   llmImageRemoteUrlOnly: '图片输入仅允许远程 URL',
   llmValidationRequiredFields: '保存前请补全 LLM 必填项：{fields}。',
@@ -274,8 +272,6 @@ export const zhCn: Dict = {
   webreqHttpAllowlistPlaceholder: 'api.example.com,*.example.org,203.0.113.10',
   webreqHttpAllowlistNote: '使用逗号分隔的域名/IP，支持通配符*，单独*表示允许全部域名/IP',
 
-  migrationRequired:
-    '现有配置与自动化需要迁移后才能启动运行时。请导出配置和 DATA 文件，完成迁移后再导入完整结果。',
   moduleEnabled: '启用',
   channelEnabled: '连接此渠道',
   servicesDescription: '设置启动时启用的原生服务。模块可用性单独配置，重启后生效。',

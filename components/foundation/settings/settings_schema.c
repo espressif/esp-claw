@@ -131,18 +131,7 @@ esp_err_t settings_schema_load(settings_store_handle_t store, const settings_sch
     char *record = NULL;
     esp_err_t err = settings_store_read_record(store, schema->record_key, &record);
     if (err == ESP_ERR_NOT_FOUND) {
-        esp_err_t first_error = ESP_OK;
-        for (size_t i = 0; i < schema->field_count; ++i) {
-            const settings_field_t *field = &schema->fields[i];
-            err = settings_store_get_string(store, field->legacy_key, (char *)out + field->offset, field->size, field->fallback);
-            if (err != ESP_OK) {
-                if (first_error == ESP_OK) {
-                    first_error = err;
-                }
-                strlcpy((char *)out + field->offset, (field->flags & SETTINGS_SECRET) ? "********" : field->fallback, field->size);
-            }
-        }
-        return first_error; // Preserve legacy values for repair; validate on mutation.
+        return ESP_OK;
     }
     if (err != ESP_OK) {
         return err;

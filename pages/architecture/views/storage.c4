@@ -13,7 +13,7 @@ views {
 
     include esp.storage.system.skills with { title 'skills/'; description '固件包只读扫描；同 id 时 DATA 优先'; technology ''; navigateTo skill_packages }
     include esp.storage.system.apps with { title 'apps/'; description '固件 App 包；与 Skill 文件独立'; technology ''; navigateTo app_packages }
-    include esp.storage.system.scripts with { title '内置库 / 兼容脚本'; description '内置库、会话脚本与旧转发兼容'; technology ''; navigateTo lua_execution }
+    include esp.storage.system.scripts with { title '内置库 / 路由脚本'; description '内置库与会话脚本'; technology ''; navigateTo lua_execution }
     include esp.storage.system.assets with { title '模块 / 板级资源'; description '板级覆盖、模块 fs_image 与 IR 协议库'; technology ''; navigateTo build_system }
     include esp.storage.system.recovery with { title '.recovery/'; description 'Router 补缺写盘；Scheduler 内存回退'; technology ''; navigateTo router_rule_update }
     include esp.storage.data.agent with { title 'agent/'; description 'Rust Session 历史、记忆与持久化状态'; technology ''; navigateTo runtime }

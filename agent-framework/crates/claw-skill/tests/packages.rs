@@ -77,7 +77,7 @@ fn shared_projection_observes_publish_remove_and_system_fallback() {
 }
 
 #[test]
-fn failed_publish_retains_snapshot_and_rejects_legacy_permissions() {
+fn failed_publish_retains_snapshot() {
     let fs = Arc::new(MemFs::new());
     put(fs.as_ref(), "data", "good", "ok");
     let registry = FsSkillRegistry::new(fs.clone())
@@ -88,7 +88,7 @@ fn failed_publish_retains_snapshot_and_rejects_legacy_permissions() {
     fs.write_atomic(
         "data/bad/SKILL.md",
         br#"---
-{"name":"bad","description":"old","metadata":{"cap_groups":[]}}
+{"name":"bad","description":"old","metadata":{"manage_mode":"web"}}
 ---
 body"#,
     )
@@ -192,7 +192,7 @@ fn partial_removal_refreshes_without_replay() {
 }
 
 #[test]
-fn rejects_null_legacy_field_and_ignores_unrelated_files() {
+fn ignores_retired_metadata_and_unrelated_files() {
     let fs = Arc::new(MemFs::new());
     fs.write_atomic("data/README.txt", b"user notes").unwrap();
     put(fs.as_ref(), "data", "ok", "ok");
@@ -205,11 +205,8 @@ fn rejects_null_legacy_field_and_ignores_unrelated_files() {
 body"#,
     )
     .unwrap();
-    assert!(matches!(
-        registry.reload(),
-        Err(SkillError::InvalidFrontmatter(_, _))
-    ));
-    assert_eq!(registry.catalog().skills().len(), 1);
+    registry.reload().unwrap();
+    assert_eq!(registry.catalog().skills().len(), 2);
     for metadata in ["null", "[]", "true"] {
         let text = format!(
             "---\n{{\"name\":\"bad\",\"description\":\"bad\",\"metadata\":{metadata}}}\n---\nbody"
@@ -220,7 +217,7 @@ body"#,
             registry.reload(),
             Err(SkillError::InvalidJson(_, _))
         ));
-        assert_eq!(registry.catalog().skills().len(), 1);
+        assert_eq!(registry.catalog().skills().len(), 2);
     }
 }
 

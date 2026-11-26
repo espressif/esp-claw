@@ -77,12 +77,10 @@ async function setup(width, page = 'basic') {
     llm_base_url: 'https://example.invalid',
     llm_api_key: '********',
     llm_auth_type: 'bearer',
-    llm_endpoint_provider: 'static',
     llm_timeout_ms: '120000',
     llm_max_tokens: '8192',
     llm_default_image_max_bytes: '524288',
     llm_reasoning_effort: 'medium',
-    llm_supports_tools: 'true',
     llm_supports_vision: 'false',
     llm_image_remote_url_only: 'false',
     qq_msg_type: '0',
@@ -195,7 +193,7 @@ async function setup(width, page = 'basic') {
           202,
         );
       }
-      return respond({ ...values, runtime_format: '2', _meta: metadata() });
+      return respond({ ...values, _meta: metadata() });
     }
     if (path === '/api/files')
       return respond({
