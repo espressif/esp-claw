@@ -1,10 +1,8 @@
 # Native IM platform support
 
-This component owns the native Telegram, QQ and Feishu backends and common attachment handling for
-the network IM backends. It
-does not depend on Lua or the capability registry. Platform connections are
-migrated into this component in subsequent batches; Local/Web is a separate
-`claw_im_local` component so local UI does not pull in network protocols.
+This component owns the native Telegram, QQ, Feishu and WeChat backends and common attachment
+handling for the network IM backends. It does not depend on Lua or the capability registry.
+Local/Web is a separate `claw_im_local` component so local UI does not pull in network protocols.
 
 `claw_im_attachment_guess_extension` copies a dot plus at most seven alphanumeric
 characters into `CLAW_IM_ATTACHMENT_EXT_BYTES` bytes. Filename and URL queries or
@@ -104,8 +102,7 @@ inbound retry/attachment publication. It does not contact Telegram or run hardwa
 `claw_im_qq_create/start/stop/delete` follows the same Gateway ownership contract.
 The host copies credentials, the DATA root and message type (0 text or 2
 markdown). `set_credentials` requires successful stop/drain and resets token and
-dedup state when credentials change. Old enablement choices remain honored by the
-application until the offline configuration migration removes the old whitelist.
+dedup state when credentials change.
 
 The connection worker exclusively owns its SDK client and connection-local
 protocol/assembly state. The host never races it by stopping the SDK handle.

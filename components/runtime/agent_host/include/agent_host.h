@@ -353,7 +353,7 @@ typedef struct {
  *
  *        On ESP_OK, text is copied into Rust and ownership of exactly one control->complete()
  *        callback is transferred. Completion reports actor acceptance, not turn completion. At most
- *        one pending input receipt is allowed per session; legacy input shares this exclusion and
+ *        one pending input receipt is allowed per session; synchronous input shares this exclusion and
  *        the Rust input quota. On ESP_ERR_NOT_FINISHED, no ownership is transferred and the caller
  *        may retry within its deadline.
  *

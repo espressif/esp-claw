@@ -213,7 +213,7 @@ typedef struct {
 /**
  * @brief Create an event router instance and load its initial rules snapshot
  *
- *        Unknown legacy fields/actions fail explicitly; corrupt rules files are never replaced
+ *        Unknown fields/actions fail explicitly; corrupt rules files are never replaced
  *        by recovery defaults.
  *
  * @param[in]  config  Router configuration; paths are copied, runtime and callbacks are borrowed
@@ -445,7 +445,7 @@ esp_err_t claw_event_router_read_rules(claw_event_router_handle_t handle, char *
  * @brief Atomically replace all rules using compare-and-swap on revision
  *
  *        Serialized under the edits lock, fsync/renamed to rules_path, then swapped into memory.
- *        Unknown legacy fields/actions fail explicitly.
+ *        Unknown fields/actions fail explicitly.
  *
  * @param[in]  handle             Event router handle
  * @param[in]  json               Complete JSON array of validated rules

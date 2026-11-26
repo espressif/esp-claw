@@ -9,11 +9,8 @@ function(lua_module_builder_require_args function_name prefix)
 endfunction()
 
 function(lua_module_builder_configure_builtin_lua_sync)
-    # DOCS_OUTPUT_DIR is parsed for backward compatibility but no longer used:
-    # module docs are now bundled into the builtin_lua_modules skill source tree
-    # so {CUR_SKILL_DIR}/scripts/docs/... resolves correctly at runtime.
     # SYSTEM_OUTPUT_DIR is optional: when set, each module's fs_image/ tree is overlaid onto it.
-    set(one_value_args TARGET BUILTIN_OUTPUT_DIR DOCS_OUTPUT_DIR SYSTEM_OUTPUT_DIR)
+    set(one_value_args TARGET BUILTIN_OUTPUT_DIR SYSTEM_OUTPUT_DIR)
     cmake_parse_arguments(arg "" "${one_value_args}" "" ${ARGN})
 
     lua_module_builder_require_args(lua_module_builder_configure_builtin_lua_sync arg TARGET BUILTIN_OUTPUT_DIR)

@@ -127,9 +127,6 @@
 #if CONFIG_APP_LUA_MODULE_KNOB
 #include "lua_module_knob.h"
 #endif
-#if CONFIG_APP_LUA_MODULE_LCD
-#include "lua_module_lcd.h"
-#endif
 #if CONFIG_APP_LUA_MODULE_LED_STRIP
 #include "lua_module_led_strip.h"
 #endif
@@ -255,9 +252,6 @@ static const claw_lua_module_desc_t *const s_modules[] = {
 #endif
 #if CONFIG_APP_LUA_MODULE_KNOB
     &lua_module_knob_desc,
-#endif
-#if CONFIG_APP_LUA_MODULE_LCD
-    &lua_module_lcd_desc,
 #endif
 #if CONFIG_APP_LUA_DRIVER_LEDC
     &lua_driver_ledc_desc,

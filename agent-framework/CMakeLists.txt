@@ -20,7 +20,6 @@ idf_component_register(
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/ClawRustTarget.cmake")
 claw_resolve_rust_target(claw_rust_target "${IDF_TARGET}")
-claw_resolve_idf_libc_target(claw_idf_libc_target)
 set(claw_rust_profile "release")
 set(CLAW_RUST_PREBUILT_DIR
     "${CMAKE_CURRENT_SOURCE_DIR}/crates/claw-cabi/prebuilt" CACHE PATH
@@ -51,12 +50,6 @@ if(CLAW_RUST_PREBUILT_DIR)
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${claw_rust_unpack_dir}"
         COMMAND "${CLAW_ZSTD_EXECUTABLE}" -d -f -q
                 "${claw_rust_prebuilt_archive}" -o "${claw_rust_lib}"
-        # Existing Rust archives call the SDK entry directly with the stable
-        # 6.1 input layout. Rebind only the build copy to our translating shim.
-        # Source archives already reference this shim; objcopy is then a no-op.
-        COMMAND "${CMAKE_OBJCOPY}"
-                --redefine-sym esp_http_client_init=claw_rs_http_client_init
-                "${claw_rust_lib}"
         DEPENDS "${claw_rust_prebuilt_archive}"
         COMMENT "Unpacking prebuilt Claw Rust archive (${IDF_TARGET})"
         VERBATIM
@@ -93,7 +86,7 @@ endif()
 add_library(claw_cabi_rust STATIC IMPORTED GLOBAL)
 set_target_properties(claw_cabi_rust PROPERTIES
     IMPORTED_LOCATION "${claw_rust_lib}"
-    INTERFACE_LINK_LIBRARIES "idf::esp_http_client;idf::esp_timer;idf::esp-tls;idf::mbedtls;${claw_idf_libc_target};idf::freertos;idf::pthread"
+    INTERFACE_LINK_LIBRARIES "idf::esp_http_client;idf::esp_timer;idf::esp-tls;idf::mbedtls;idf::esp_libc;idf::freertos;idf::pthread"
 )
 
 target_link_libraries(${COMPONENT_LIB} PUBLIC claw_cabi_rust)

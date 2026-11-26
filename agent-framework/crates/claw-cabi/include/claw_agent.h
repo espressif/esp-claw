@@ -159,8 +159,6 @@ typedef enum {
 typedef enum {
     CLAW_AGENT_TURN_ORIGIN_USER = 0,      /*!< User-submitted turn */
     CLAW_AGENT_TURN_ORIGIN_TOOL_CALL = 1, /*!< Turn originated by a detached tool completion */
-    CLAW_AGENT_TURN_ORIGIN_SUBAGENT = 1,  /*!< @deprecated Compatibility alias for CLAW_AGENT_TURN_ORIGIN_TOOL_CALL;
-                                               root-visible background turns originate from detached tool completions */
 } claw_agent_turn_origin_t;
 
 /**

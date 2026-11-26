@@ -68,9 +68,6 @@ static inline void lua_lvgl_web_tabview_set_tab_text(lv_obj_t *tv, uint32_t inde
 #define LUA_MODULE_LVGL_TASK_STACK 8192
 #define LUA_MODULE_LVGL_TASK_PRIO 5
 #define LUA_MODULE_LVGL_TASK_STOP_TIMEOUT_MS 5000
-#define LUA_MODULE_LVGL_PANEL_IF_IO 0
-#define LUA_MODULE_LVGL_PANEL_IF_RGB 1
-#define LUA_MODULE_LVGL_PANEL_IF_MIPI_DSI 2
 #define LUA_MODULE_LVGL_FS_LETTER 'D'
 #define LUA_MODULE_LVGL_PATH_MAX 256
 #define LUA_LVGL_FONT_MT "lvgl.font"
@@ -226,7 +223,6 @@ typedef struct {
     esp_lcd_panel_io_handle_t io;
     int width;
     int height;
-    int panel_if;
     uint32_t generation;
     uint32_t tick_ms;
     uint32_t task_period_ms;

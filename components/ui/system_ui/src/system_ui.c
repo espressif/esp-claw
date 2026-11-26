@@ -62,9 +62,9 @@ esp_err_t system_ui_post_work_event(const system_ui_work_event_t *event, TickTyp
 
 static void system_ui_handle_jobs_refresh_event(uint32_t generation)
 {
-    system_ui_job_item_t items[SYSTEM_UI_JOBS_MAX_ITEMS] = {0};
+    system_ui_task_item_t items[SYSTEM_UI_JOBS_MAX_ITEMS] = {0};
     size_t count = 0;
-    system_ui_jobs_provider_cb_t provider_cb = NULL;
+    system_ui_tasks_provider_cb_t provider_cb = NULL;
     void *provider_user_ctx = NULL;
 
     if (system_ui_callback_lock() == ESP_OK) {

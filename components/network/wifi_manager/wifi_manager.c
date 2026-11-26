@@ -44,10 +44,7 @@ static const char *TAG = "wifi_manager";
  * and no "give up" state: the AP is always reachable while STA is not
  * connected, so users can always fix credentials via the portal.
  */
-#ifndef CONFIG_APP_WIFI_RETRY_MS
-#define CONFIG_APP_WIFI_RETRY_MS 10000
-#endif
-#define WIFI_RETRY_MS CONFIG_APP_WIFI_RETRY_MS
+#define WIFI_RETRY_MS 10000
 
 typedef enum {
     WM_STATE_OFF = 0,
