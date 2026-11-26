@@ -95,7 +95,7 @@ export const NAV_TREE: NavNode[] = [
   { kind: 'leaf', id: 'files', labelKey: 'navFiles', icon: IconFiles },
 ];
 
-const leafVisible = (leaf: LeafNode) => !leaf.requires || !!appStatus()?.automation?.[leaf.requires];
+const leafVisible = (leaf: LeafNode) => !leaf.requires || !!appStatus()?.automation[leaf.requires];
 
 export const LEAF_IDS = collectLeafIds(NAV_TREE);
 export const navigationLabel = (id: TabId) =>

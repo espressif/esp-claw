@@ -16,6 +16,14 @@ corepack pnpm dev
 
 开发地址为 `http://127.0.0.1:5175`。`corepack pnpm preview` 查看静态构建，地址以启动日志为准。
 
+## 维护规则
+
+- 本目录是唯一维护的 LikeC4 项目，不维护第二份模型；未来方案须显式标注为提案。
+- 源模型位于 `model/`，视图定义位于 `views/`，共享元素类型位于 `specification.c4`。`metadata.source` 相对仓库根目录，且必须指向存在的文件。
+- `model/components.c4` 定义可复用组件归属；`runtime.c4`、`storage.c4`、`build.c4` 描述交互、持久化和构建产物。每个组件只定义一次并在各视图中复用。包含关系表示源码归属；调用、回调、生命周期和存储关系不是 CMake 依赖。
+- `index` 保持五个运行职责的主流程，并通过 `navigateTo` 链接到细节视图。视图内使用简短标题和描述，完整 source 元数据保留在共享模型中。动作名写在箭头上，普通请求流保持简洁；生命周期、接纳／取消、存储和源码归属与主流程分开。调用／返回协议使用 sequence 布局。
+- 修改模型后运行 `validate` 和 `build`；调整布局后检查渲染结果。
+
 ## 阅读入口
 
 | 视图 | 内容 |
@@ -46,10 +54,6 @@ corepack pnpm dev
 - Web IM 输入经 HTTP / Catalog 与平台 IM 共用应用 Router 入口，保留所选 Session 并关联待响应请求。Catalog change 和 Gateway 的 web 后端 outbound 都能触发 `sessions.changed`；通知后浏览器读取 Session 历史。`OUTPUT_END` 在应用事件桥中先发布 Router 事件，不直接通知 Catalog。
 - 局部 Router stop 可以在后端仍在执行时设置取消标志并等待真实完成。应用关停则先停止并排空 Gateway 入站、发送与回调，成功后才停止 Router；任何阶段超时都会保留对象及依赖。
 
-## 规则迁移
-
-恢复种子不会覆盖已有用户规则。通过 [迁移工具](../../tools/router_native_migration.py) 生成候选后，使用 `router.snapshot()` 读取当前 revision，再通过 `router.replace(candidate, snapshot.revision)` 应用；回退也需要重新读取 revision。普通转发 Job 的减少不等同实机延迟或内存收益，性能仍需在相同板卡与网络条件下测量。
-
 ## EventRouter 隔离与回执
 
 - 取消与过期队列项独立回收；结果回调使用单独有界线程。
@@ -58,6 +62,5 @@ corepack pnpm dev
 - Scheduler 以路由动作结果累计成功，重启后的不确定在途操作记为错误；Agent 输入完成仅指接纳。
 - Agent 输出未接纳时保留原缓冲重试，已接纳操作不自动重放。
 - 原生动作对实际目标取得 FIFO 租约，可信 lane 支持独立触发器。
-- `--remove-working-reply` 为已有默认提示规则生成显式迁移候选，保留定制规则。
 
 未接纳原生动作保留快照和期限并让出执行槽，`stats().parked` 单独计数，状态预先计入额度。Router 使用 Gateway try-admission，不把慢平台待发送请求留在活动槽。`max_active_events=1` 限制一个活动动作；未接纳重试仍可让出槽给其他 key。

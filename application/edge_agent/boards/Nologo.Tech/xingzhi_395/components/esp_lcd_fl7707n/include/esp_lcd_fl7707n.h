@@ -6,7 +6,6 @@
 #if SOC_MIPI_DSI_SUPPORTED
 #include "esp_lcd_panel_vendor.h"
 #include "esp_lcd_mipi_dsi.h"
-#include "esp_idf_version.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -82,37 +81,6 @@ esp_err_t esp_lcd_new_panel_fl7707n(const esp_lcd_panel_io_handle_t io, const es
         .lcd_cmd_bits = 8,             \
         .lcd_param_bits = 8,           \
     }
-
-#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(6, 0, 0)
-/**
- * @brief MIPI DPI configuration structure
- *
- * @note  refresh_rate = (dpi_clock_freq_mhz * 1000000) / (h_res + hsync_pulse_width + hsync_back_porch + hsync_front_porch)
- *                                                      / (v_res + vsync_pulse_width + vsync_back_porch + vsync_front_porch)
- *
- * @param[in] px_format Pixel format of the panel
- *
- */
-#define FL7707N_720_720_PANEL_60HZ_DPI_CONFIG(px_format) \
-    {                                                    \
-        .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,     \
-        .dpi_clock_freq_mhz = 48,                        \
-        .virtual_channel = 0,                            \
-        .pixel_format = px_format,                       \
-        .num_fbs = 1,                                    \
-        .video_timing = {                                \
-            .h_size = 720,                               \
-            .v_size = 720,                               \
-            .hsync_back_porch = 120,                     \
-            .hsync_pulse_width = 60,                     \
-            .hsync_front_porch = 106,                    \
-            .vsync_back_porch = 20,                      \
-            .vsync_pulse_width = 4,                      \
-            .vsync_front_porch = 20,                     \
-        },                                               \
-        .flags.use_dma2d = true,                         \
-    }
-#endif
 
 /**
  * @brief MIPI DPI configuration structure

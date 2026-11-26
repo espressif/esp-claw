@@ -42,9 +42,9 @@ impl fmt::Display for SkillId {
     parse_err_fn = ParseSkillManageModeError::new
 )]
 pub enum SkillManageMode {
-    /// `"readonly"` and `"web"` are both treated as read-only on device.
+    /// `"readonly"` skills are read-only on device.
     #[default]
-    #[strum(to_string = "readonly", serialize = "web")]
+    #[strum(serialize = "readonly")]
     Readonly,
     /// `"runtime"` skills may be owned by runtime installers.
     #[strum(serialize = "runtime")]
@@ -53,7 +53,7 @@ pub enum SkillManageMode {
 
 /// Failure parsing a skill management mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
-#[error("unknown skill manage mode; expected readonly, web, or runtime")]
+#[error("unknown skill manage mode; expected readonly or runtime")]
 pub struct ParseSkillManageModeError;
 
 impl ParseSkillManageModeError {
@@ -261,8 +261,6 @@ struct RawFrontMatter {
 #[derive(Default, Deserialize)]
 struct RawMetadata {
     manage_mode: Option<String>,
-    #[serde(default, deserialize_with = "legacy_field_present")]
-    cap_groups: bool,
     #[serde(default)]
     category: Vec<String>,
     #[serde(default)]
@@ -276,13 +274,6 @@ fn metadata_object<'de, D: serde::Deserializer<'de>>(
 ) -> Result<Option<RawMetadata>, D::Error> {
     // Missing metadata is optional; an explicit null/array/scalar is malformed.
     RawMetadata::deserialize(deserializer).map(Some)
-}
-
-fn legacy_field_present<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<bool, D::Error> {
-    let _ = serde_json::Value::deserialize(deserializer)?;
-    Ok(true)
 }
 
 pub(crate) fn parse_front_matter(id: SkillId, root: &str, head: &str) -> Result<Skill, SkillError> {
@@ -353,12 +344,6 @@ fn required_string(
 }
 
 fn parse_metadata(id: &SkillId, raw: RawMetadata) -> Result<SkillFrontmatterMetadata, SkillError> {
-    if raw.cap_groups {
-        return Err(SkillError::InvalidFrontmatter(
-            id.clone(),
-            "legacy cap_groups requires offline migration".into(),
-        ));
-    }
     let manage_mode = raw.manage_mode.unwrap_or_else(|| "readonly".into());
     let manage_mode = SkillManageMode::try_from(manage_mode.as_str()).map_err(|_| {
         SkillError::InvalidFrontmatter(

@@ -16,7 +16,7 @@ import { RuleActionFields } from './RuleActionFields';
 const MATCH_INPUTS: { key: Exclude<RuleMatchField, 'text'>; suggestions: string[] }[] = [
   { key: 'event_type', suggestions: ['message', 'schedule', 'out_message', 'attachment_saved', 'startup'] },
   { key: 'event_key', suggestions: ['text'] },
-  { key: 'source', suggestions: ['agent', 'scheduler', 'app_claw'] },
+  { key: 'source', suggestions: ['agent', 'scheduler', 'app'] },
   { key: 'channel', suggestions: ['web', 'feishu', 'wechat', 'qq', 'telegram', 'time'] },
   { key: 'chat_id', suggestions: [] },
   { key: 'content_type', suggestions: ['text', 'trigger'] },

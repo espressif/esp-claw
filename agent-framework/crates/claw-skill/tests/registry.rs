@@ -119,17 +119,14 @@ fn front_matter_name_must_match_directory() {
 }
 
 #[test]
-fn skill_manage_mode_uses_canonical_labels_and_aliases() {
+fn skill_manage_mode_uses_canonical_labels() {
     let label: &'static str = SkillManageMode::Readonly.into();
     assert_eq!(label, "readonly");
     assert_eq!(
         SkillManageMode::try_from("readonly"),
         Ok(SkillManageMode::Readonly)
     );
-    assert_eq!(
-        SkillManageMode::try_from("web"),
-        Ok(SkillManageMode::Readonly)
-    );
+    assert!(SkillManageMode::try_from("web").is_err());
     assert_eq!(
         SkillManageMode::try_from("runtime"),
         Ok(SkillManageMode::Runtime)
@@ -151,6 +148,6 @@ fn registry_error(filesystem: MemFs) -> SkillError {
 
 fn skill_md(name: &str) -> String {
     format!(
-        "---\n{{\"name\":\"{name}\",\"description\":\"d\",\"metadata\":{{\"manage_mode\":\"web\"}}}}\n---\nbody"
+        "---\n{{\"name\":\"{name}\",\"description\":\"d\",\"metadata\":{{\"manage_mode\":\"readonly\"}}}}\n---\nbody"
     )
 }

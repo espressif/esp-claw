@@ -18,4 +18,4 @@ Kinds are `once`, `interval`, and five-field `cron`. Cron supports `*`, `*/N`, o
 
 Schedules publish events routed by [Router](./router); dependent business steps belong in one Lua script. Definition files live under DATA `scheduler/`, and runtime checkpoints use NVS. Default capacity is 32 entries, maximum 128, with bounded 256 KiB persistence documents. Updates replace the whole definition.
 
-Missed ticks are skipped without restart replay. Firmware updates counts and success time after Router actions finish; admitted work stays `running`, and Agent input waits only for acceptance. Failure or an uncertain operation after restart becomes an error without automatic retry; resume/update/manual trigger is an explicit new attempt. Imported definitions remain disabled for review.
+Missed ticks are skipped without restart replay. Firmware updates counts and success time after Router actions finish; admitted work stays `running`, and Agent input waits only for acceptance. Failure or an uncertain operation after restart becomes an error without automatic retry; resume/update/manual trigger is an explicit new attempt.

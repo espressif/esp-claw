@@ -17,7 +17,7 @@ Templates resolve `event`, `vars`, `rule`, and `match`. A complete placeholder p
 
 Default limits: 32 rules, eight actions per rule, 16 queued events, 128 KiB rule document, 5 s per script and 10 s per event including queue time. Script timeouts are positive and at most 30 s. Queue/worker exhaustion returns busy. There is no automatic replay.
 
-Event metadata cannot change host identity, lane or causal depth. Native emits and Lua relays share eight hops and the original deadline. Cancelled/expired queue entries retire independently; accepted external actions retain ownership until real completion. Saves validate and atomically replace definitions; malformed/legacy files remain intact and fail loading. See [Dataflow and automation](@lang/reference-project/dataflow-and-automation).
+Event metadata cannot change host identity, lane or causal depth. Native emits and Lua relays share eight hops and the original deadline. Cancelled/expired queue entries retire independently; accepted external actions retain ownership until real completion. Saves validate and atomically replace definitions; malformed files remain intact and fail loading. See [Dataflow and automation](@lang/reference-project/dataflow-and-automation).
 
 `snapshot()` returns `{rules, revision}` from one immutable version. `replace(rules, revision)` commits only if that revision is current, otherwise returns a conflict. Revisions are decimal strings and must be reread after reconnect/reboot. `stats()` reports queued/active/admitted events, envelope bytes and retained snapshot counts/bytes; `last_result()` includes the executed revision.
 

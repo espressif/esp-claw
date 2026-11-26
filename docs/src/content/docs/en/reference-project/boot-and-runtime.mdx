@@ -42,7 +42,7 @@ This walkthrough uses sample app `application/edge_agent`, covering entry <LinkT
 
 6. **Start ESP-Claw Agent stack**
 
-    Call `app_runtime_start(s_runtime)` for the current configuration format. With a legacy format, preserve settings and pause application startup. The settings portal remains available if it already started.
+    Call `app_runtime_start(s_runtime)`. If it fails, the settings portal remains available if it already started.
 
 </Steps>
 
@@ -71,7 +71,7 @@ This walkthrough uses sample app `application/edge_agent`, covering entry <LinkT
 
 ## Startup Failure and Shutdown
 
-If application wiring fails, `app_runtime_start` calls `app_runtime_stop` with a 15 s deadline to clean up allocated resources. A legacy configuration format pauses the application before wiring begins. In both cases, the settings HTTP service remains available if it already started. `runtime_ready` in `/api/status` indicates whether application startup succeeded.
+If application wiring fails, `app_runtime_start` calls `app_runtime_stop` with a 15 s deadline to clean up allocated resources. The settings HTTP service remains available if it already started. `runtime_ready` in `/api/status` indicates whether application startup succeeded.
 
 Shutdown rejects new HTTP and Launcher application requests and waits for in-flight requests. It then quiesces the UI and stops time synchronization, scheduling, IM, MCP, and the router. It requests cancellation of Lua jobs, stops Agent streams and releases AgentSystem, then waits for the Lua runtime to drain before releasing services. Sessions, memory, rules, and user files are preserved.
 

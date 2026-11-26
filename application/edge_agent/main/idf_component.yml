@@ -194,10 +194,6 @@ dependencies:
     rules:
     - if: $CONFIG{APP_LUA_MODULE_KNOB} == True
     path: ../../../components/lua_modules/lua_module_knob
-  lua_module_lcd:
-    rules:
-    - if: $CONFIG{APP_LUA_MODULE_LCD} == True
-    path: ../../../components/lua_modules/lua_module_lcd
   lua_driver_ledc:
     rules:
     - if: $CONFIG{APP_LUA_DRIVER_LEDC} == True

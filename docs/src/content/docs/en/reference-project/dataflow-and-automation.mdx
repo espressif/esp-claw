@@ -13,25 +13,21 @@ Native IM ingress resolves a numeric Session and pending request through IM sess
 
 The native Agent service consumes Rust Session streams, preserves each accepted input’s reply route and publishes complete output as `source="agent", event_type="out_message"`. It does not send partial token fragments. The native `im_send` action submits to the IM Gateway; backend acceptance does not imply remote read/delivery.
 
-## Default actions and compatibility scripts
+## Default actions and built-in scripts
 
 | Script under `/system/router_scripts/` | Behavior |
 | --- | --- |
-| `agent_input.lua` | `agent.session.input{text=args.text}` using the host’s session/request |
 | `im_session_command.lua` | Compose `im.session.command` and `im.send_message` in one job |
-| `im_send.lua` | Pass typed arguments to `im.send_message` |
 
 Recovery rules consume `/session` commands, route ordinary messages to Agent, acknowledge attachments and send Agent outputs. No working notification precedes Agent input by default. No hidden C fallback follows unmatched rules; extend handling through rules and independent Lua scripts.
 
-Fresh recovery rules use native actions for Agent input and final output, creating no forwarding Lua jobs for ordinary text round trips. `/session` remains a Lua job; old forwarding scripts remain available. Existing DATA rules are never overwritten automatically.
+Fresh recovery rules use native actions for Agent input and final output, creating no forwarding Lua jobs for ordinary text round trips. `/session` remains a Lua job. Existing DATA rules are never overwritten automatically.
 
 Source: <LinkToSource relativePath="application/edge_agent/fatfs_image/system/.recovery/router_rules/router_rules.json" />
 
-To migrate an export, run `python3 tools/router_native_migration.py <exported-rules.json> --system-root <exported-SYSTEM> --output <new-review-directory>`. It validates and produces a candidate plus unchanged original; `--remove-working-reply` disables only the unmodified built-in working notification in the candidate. Custom scripts and explicit timeouts remain manual. Review and apply using `router.replace(candidate, snapshot.revision)`; keep the original for rollback.
-
 ## Rule definitions
 
-DATA `router_rules/router_rules.json` contains an ordered array. SYSTEM `.recovery/router_rules/router_rules.json` seeds only a missing DATA file. Corrupt or old-format rules fail explicitly and retain their contents. In-flight events keep their snapshot; committed edits affect later events.
+DATA `router_rules/router_rules.json` contains an ordered array. SYSTEM `.recovery/router_rules/router_rules.json` seeds only a missing DATA file. Corrupt rules fail explicitly and retain their contents. In-flight events keep their snapshot; committed edits affect later events.
 
 ```json
 {

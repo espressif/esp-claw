@@ -75,7 +75,7 @@ TEST_CASE("claw_sys StreamingHttp drop then reuses client", "[claw_sys][streamin
 TEST_CASE("claw_sys StreamingHttp fairly drains 3 concurrent responses",
           "[claw_sys][streaming][network]")
 {
-    int ok = claw_sys_selftest_run_three_streaming_posts(TEST_HTTPS_URL);
+    int ok = claw_sys_selftest_run_streaming_posts(TEST_HTTPS_URL, 3);
     printf("concurrent streaming posts succeeded=%d\n", ok);
     TEST_ASSERT_EQUAL_INT(3, ok);
 }

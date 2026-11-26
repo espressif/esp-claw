@@ -50,7 +50,7 @@ Rules:
 - `description` must concisely describe the user intent and any prerequisite that affects whether the Skill applies. Prefer common user wording over internal script or module names.
 - `author` is optional. When present, it must be a non-empty string. An author containing angle brackets must use `Name <email>` with exactly one valid email address.
 - `metadata` is optional and must be an object when present.
-- Legacy `metadata.cap_groups` is rejected. Skills supply instructions, not execution permissions; document the Lua modules required by the workflow in the body.
+- Skills supply instructions, not execution permissions; document the Lua modules required by the workflow in the body.
 - `metadata.category` must contain at least one allowed category when present.
 - `metadata.peripherals` may contain allowed peripheral values.
 - `metadata.tags` must be an array of strings when present. Tags are free-form but must not repeat category or peripheral values.

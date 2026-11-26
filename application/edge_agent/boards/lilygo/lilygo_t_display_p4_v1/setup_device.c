@@ -14,7 +14,6 @@
 #include "esp_board_device.h"
 #include "esp_check.h"
 #include "esp_err.h"
-#include "esp_idf_version.h"
 #include "esp_io_expander_tca95xx_16bit.h"
 #include "esp_lcd_hi8561.h"
 #include "esp_lcd_mipi_dsi.h"
@@ -79,11 +78,7 @@ static esp_err_t new_i2c_panel_io(i2c_master_bus_handle_t i2c_bus,
                                   const esp_lcd_panel_io_i2c_config_t *io_config,
                                   esp_lcd_panel_io_handle_t *ret_io)
 {
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
     return esp_lcd_new_panel_io_i2c(i2c_bus, io_config, ret_io);
-#else
-    return esp_lcd_new_panel_io_i2c_v2(i2c_bus, io_config, ret_io);
-#endif
 }
 
 static bool s_panel_variant_detected;

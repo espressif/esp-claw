@@ -61,8 +61,8 @@ export type StatusInfo = {
   ap_ip: string;
   wifi_mode: string;
   storage_base_path: string;
-  /** Compiled automation services; absent on older firmware. */
-  automation?: { router: boolean; scheduler: boolean };
+  /** Compiled automation services. */
+  automation: { router: boolean; scheduler: boolean };
 };
 
 export type FileEntry = {

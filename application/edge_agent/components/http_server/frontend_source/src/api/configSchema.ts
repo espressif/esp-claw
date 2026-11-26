@@ -11,13 +11,11 @@ export type AppConfig = {
   llm_backend_type: string;
   llm_base_url: string;
   llm_default_image_max_bytes: string;
-  llm_endpoint_provider: string;
   llm_image_remote_url_only: string;
   llm_max_tokens: string;
   llm_max_tokens_field: string;
   llm_model: string;
   llm_reasoning_effort: string;
-  llm_supports_tools: string;
   llm_supports_vision: string;
   llm_timeout_ms: string;
   mcp_server_enabled: string;
@@ -25,7 +23,6 @@ export type AppConfig = {
   qq_app_secret: string;
   qq_enabled: string;
   qq_msg_type: string;
-  runtime_format: string;
   scheduler_enabled: string;
   search_bocha_key: string;
   search_brave_key: string;
@@ -98,7 +95,6 @@ export const COMPONENT_FIELDS = {
   "llm": [
     "llm_api_key",
     "llm_backend_type",
-    "llm_endpoint_provider",
     "llm_model",
     "llm_base_url",
     "llm_auth_type",
@@ -107,7 +103,6 @@ export const COMPONENT_FIELDS = {
     "llm_default_image_max_bytes",
     "llm_max_tokens_field",
     "llm_reasoning_effort",
-    "llm_supports_tools",
     "llm_supports_vision",
     "llm_image_remote_url_only"
   ]
@@ -140,8 +135,7 @@ export const GROUP_FIELDS = {
   "services": [
     "mcp_server_enabled",
     "scheduler_enabled",
-    "time_sync_enabled",
-    "runtime_format"
+    "time_sync_enabled"
   ],
   "time": [
     "time_timezone"
@@ -156,7 +150,6 @@ export const GROUP_FIELDS = {
   "llm": [
     "llm_api_key",
     "llm_backend_type",
-    "llm_endpoint_provider",
     "llm_model",
     "llm_base_url",
     "llm_auth_type",
@@ -165,7 +158,6 @@ export const GROUP_FIELDS = {
     "llm_default_image_max_bytes",
     "llm_max_tokens_field",
     "llm_reasoning_effort",
-    "llm_supports_tools",
     "llm_supports_vision",
     "llm_image_remote_url_only"
   ]

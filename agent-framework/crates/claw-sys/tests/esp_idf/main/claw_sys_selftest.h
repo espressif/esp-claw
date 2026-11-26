@@ -52,9 +52,6 @@ int claw_sys_selftest_streaming_cancel_reuse(const char *url);
 /* Drop after the first body chunk, then reuse the same EspIdfHttp. */
 int claw_sys_selftest_streaming_drop_reuse(const char *url);
 
-/* Run and fully drain three concurrent streaming POSTs. Returns successes. */
-int claw_sys_selftest_run_three_streaming_posts(const char *url);
-
 /* Run two streaming POSTs and one buffered POST concurrently. */
 int claw_sys_selftest_run_mixed_http(const char *url);
 

@@ -21,7 +21,6 @@ components/
 application/edge_agent/fatfs_image/
   system/                              # firmware-baked read-only content
   storage/                             # writable DATA seed
-tools/lua_migration/                    # offline conversion and validation
 docs/                                  # paired English/Chinese site
 pages/architecture/                    # LikeC4 models and local viewer
 ```
@@ -30,7 +29,7 @@ SYSTEM 挂载于 `/system`，包含内置库、生成的 Skill 文档、固件 A
 
 可写 Agent 状态、历史、记忆、用户 App/Skill/脚本、路由规则、调度定义和 inbox 附件属于 DATA。结果引用是带配额和有效期的 runtime 临时文件。原生配置和运行检查点还使用 NVS。
 
-升级前备份完整 DATA 和 NVS。恢复种子只补充缺失文件，不能替换无效用户文件。格式变更遵循[迁移](./lua-migration)，板级生成和构建见[源码构建](./build-from-source)。
+升级前备份完整 DATA 和 NVS。恢复种子只补充缺失文件，不能替换无效用户文件。板级生成和构建见[源码构建](./build-from-source)。
 
 ## 交互架构图（LikeC4）
 

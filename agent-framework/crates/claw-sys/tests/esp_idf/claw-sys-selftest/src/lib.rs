@@ -615,15 +615,6 @@ pub unsafe extern "C" fn claw_sys_selftest_run_streaming_posts(
     c_int::try_from(successes.get()).unwrap_or(c_int::MAX)
 }
 
-/// Backward-compatible three-stream entry point used by older test runners.
-///
-/// # Safety
-/// `url` must point to a valid NUL-terminated HTTPS URL.
-#[no_mangle]
-pub unsafe extern "C" fn claw_sys_selftest_run_three_streaming_posts(url: *const c_char) -> c_int {
-    claw_sys_selftest_run_streaming_posts(url, 3)
-}
-
 /// Run two streaming POSTs and one buffered POST concurrently. This reproduces
 /// the production shape where an Agent SSE response and compaction/helper LLM
 /// call share the ESP-IDF TLS/lwIP stack without sharing a client handle.

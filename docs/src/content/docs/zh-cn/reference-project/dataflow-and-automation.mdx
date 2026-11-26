@@ -13,25 +13,21 @@ import RouterRulesSchema from '@/assets/router_rules.schema.json?raw';
 
 原生 Agent 服务消费 Rust Session 事件流，保留每次已接受输入的回复路由，并将完整输出发布为 `source="agent", event_type="out_message"`。不发送部分 token 片段。原生 `im_send` 动作提交到 IM Gateway；后端接受不代表远端已读或已送达。
 
-## 默认动作与兼容脚本
+## 默认动作与内置脚本
 
 | `/system/router_scripts/` 下的脚本 | 行为 |
 | --- | --- |
-| `agent_input.lua` | 使用宿主 session／request 调用 `agent.session.input{text=args.text}` |
 | `im_session_command.lua` | 在一个 job 内组合 `im.session.command` 和 `im.send_message` |
-| `im_send.lua` | 将类型化参数传给 `im.send_message` |
 
 恢复规则消费 `/session` 命令，将普通消息交给 Agent、确认附件并发送 Agent 输出。默认不在 Agent 输入前发送工作中提示。未匹配规则后不会运行隐藏 C 兜底；扩展处理使用规则和独立 Lua 脚本。
 
-新的恢复规则对 Agent 输入和最终输出使用原生动作，普通文本往返不创建转发 Lua job。`/session` 仍使用 Lua job，旧转发脚本继续保留；不会自动覆盖已有 DATA 规则。
+新的恢复规则对 Agent 输入和最终输出使用原生动作，普通文本往返不创建转发 Lua job。`/session` 仍使用 Lua job；不会自动覆盖已有 DATA 规则。
 
 Source: <LinkToSource relativePath="application/edge_agent/fatfs_image/system/.recovery/router_rules/router_rules.json" />
 
-迁移导出数据时运行 `python3 tools/router_native_migration.py <导出的规则.json> --system-root <导出的SYSTEM> --output <新的审阅目录>`。工具验证并生成候选与原文，不修改源文件；`--remove-working-reply` 仅在候选中禁用未定制的内置工作提示。自定义脚本和显式超时需手工处理。审阅后通过 `router.replace(candidate, snapshot.revision)` 应用，保留原文用于回滚。
-
 ## 规则定义
 
-DATA 的 `router_rules/router_rules.json` 是有序数组。SYSTEM 的 `.recovery/router_rules/router_rules.json` 仅为缺失 DATA 文件提供种子。损坏或旧格式规则明确失败并保留内容；在途事件使用原快照，已提交编辑影响后续事件。
+DATA 的 `router_rules/router_rules.json` 是有序数组。SYSTEM 的 `.recovery/router_rules/router_rules.json` 仅为缺失 DATA 文件提供种子。损坏规则明确失败并保留内容；在途事件使用原快照，已提交编辑影响后续事件。
 
 ```json
 {

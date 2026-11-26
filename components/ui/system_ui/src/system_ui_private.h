@@ -44,16 +44,7 @@ extern "C" {
 #define SYSTEM_UI_JOBS_MAX_ITEMS 8
 #define SYSTEM_UI_EVENT_QUEUE_LEN 12
 
-#define SYSTEM_UI_JOB_TITLE_LEN SYSTEM_UI_TASK_TITLE_LEN
-#define SYSTEM_UI_JOB_STATUS_LEN SYSTEM_UI_TASK_STATUS_LEN
-#define SYSTEM_UI_JOB_DETAIL_LEN SYSTEM_UI_TASK_DETAIL_LEN
-#define SYSTEM_UI_JOB_ID_LEN SYSTEM_UI_TASK_ID_LEN
-
 typedef system_ui_launcher_item_t system_ui_launcher_selection_t;
-typedef system_ui_task_item_t system_ui_job_item_t;
-typedef system_ui_tasks_provider_cb_t system_ui_jobs_provider_cb_t;
-typedef system_ui_task_action_cb_t system_ui_job_action_cb_t;
-typedef system_ui_tasks_stop_all_cb_t system_ui_jobs_stop_all_cb_t;
 
 #ifndef SYSTEM_UI_THEME_PIXEL_MONO_INVERTED
 #define SYSTEM_UI_THEME_PIXEL_MONO_INVERTED 0
@@ -166,10 +157,10 @@ typedef struct {
         system_ui_launcher_selection_t launcher_selection;
         struct {
             bool stop_all;
-            char job_id[SYSTEM_UI_JOB_ID_LEN];
-            system_ui_job_action_cb_t action_cb;
+            char job_id[SYSTEM_UI_TASK_ID_LEN];
+            system_ui_task_action_cb_t action_cb;
             void *action_user_ctx;
-            system_ui_jobs_stop_all_cb_t stop_all_cb;
+            system_ui_tasks_stop_all_cb_t stop_all_cb;
             void *stop_all_user_ctx;
         } jobs_action;
         system_ui_network_snapshot_t network_status;
@@ -187,7 +178,7 @@ typedef struct {
     lv_obj_t *detail;
     lv_obj_t *stop_button;
     lv_obj_t *stop_label;
-    char job_id[SYSTEM_UI_JOB_ID_LEN];
+    char job_id[SYSTEM_UI_TASK_ID_LEN];
 } system_ui_jobs_row_t;
 
 #if CONFIG_SYSTEM_UI_HOME_LOBSTER
@@ -217,18 +208,18 @@ typedef struct {
     lv_obj_t *jobs_empty_label;
     lv_obj_t *jobs_stop_all_button;
     lv_obj_t *jobs_stop_all_label;
-    system_ui_jobs_provider_cb_t jobs_provider_cb;
+    system_ui_tasks_provider_cb_t jobs_provider_cb;
     void *jobs_provider_user_ctx;
-    system_ui_job_action_cb_t jobs_action_cb;
+    system_ui_task_action_cb_t jobs_action_cb;
     void *jobs_action_user_ctx;
-    system_ui_jobs_stop_all_cb_t jobs_stop_all_cb;
+    system_ui_tasks_stop_all_cb_t jobs_stop_all_cb;
     void *jobs_stop_all_user_ctx;
     bool jobs_stop_task_running;
     bool jobs_refresh_running;
     bool jobs_refresh_pending;
     bool jobs_snapshot_valid;
     size_t jobs_item_count;
-    system_ui_job_item_t jobs_items[SYSTEM_UI_JOBS_MAX_ITEMS];
+    system_ui_task_item_t jobs_items[SYSTEM_UI_JOBS_MAX_ITEMS];
     system_ui_jobs_row_t jobs_rows[SYSTEM_UI_JOBS_MAX_ITEMS];
     system_ui_launcher_select_cb_t launcher_select_cb;
     void *launcher_select_user_ctx;
@@ -312,7 +303,7 @@ void system_ui_create_font_locked(const char *font_path, uint32_t font_size);
 void system_ui_destroy_font_locked(void);
 
 esp_err_t system_ui_post_work_event(const system_ui_work_event_t *event, TickType_t wait_ticks);
-void system_ui_jobs_refresh_snapshot_locked(const system_ui_job_item_t *items, size_t count);
+void system_ui_jobs_refresh_snapshot_locked(const system_ui_task_item_t *items, size_t count);
 esp_err_t system_ui_lock(void);
 void system_ui_unlock(void);
 esp_err_t system_ui_callback_lock(void);
@@ -320,9 +311,9 @@ void system_ui_callback_unlock(void);
 
 esp_err_t system_ui_overlay_set_visible(bool visible);
 esp_err_t system_ui_launcher_set_select_callback(system_ui_launcher_select_cb_t cb, void *user_ctx);
-esp_err_t system_ui_jobs_set_provider(system_ui_jobs_provider_cb_t cb, void *user_ctx);
-esp_err_t system_ui_jobs_set_action_callback(system_ui_job_action_cb_t cb, void *user_ctx);
-esp_err_t system_ui_jobs_set_stop_all_callback(system_ui_jobs_stop_all_cb_t cb, void *user_ctx);
+esp_err_t system_ui_jobs_set_provider(system_ui_tasks_provider_cb_t cb, void *user_ctx);
+esp_err_t system_ui_jobs_set_action_callback(system_ui_task_action_cb_t cb, void *user_ctx);
+esp_err_t system_ui_jobs_set_stop_all_callback(system_ui_tasks_stop_all_cb_t cb, void *user_ctx);
 esp_err_t system_ui_jobs_request_refresh(void);
 esp_err_t system_ui_jobs_set_visible(bool visible);
 bool system_ui_jobs_is_visible(void);

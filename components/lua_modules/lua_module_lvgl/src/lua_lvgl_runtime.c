@@ -140,7 +140,6 @@ static void lua_lvgl_release_runtime_locked(void)
     s_lvgl.io = NULL;
     s_lvgl.width = 0;
     s_lvgl.height = 0;
-    s_lvgl.panel_if = LUA_MODULE_LVGL_PANEL_IF_IO;
     s_lvgl.display = NULL;
     s_lvgl.root_screen = NULL;
     s_lvgl.runtime_initialized = false;
@@ -209,18 +208,14 @@ static int lua_lvgl_init(lua_State *L)
     display_service_session_handle_t session = NULL;
     esp_err_t err;
 
-    if (lua_lvgl_opt_table(L, 6)) {
-        buffer_lines = lua_lvgl_get_opt_int_field(L, 6, "buffer_lines", buffer_lines);
-        tick_ms = lua_lvgl_get_opt_int_field(L, 6, "tick_ms", tick_ms);
-        task_period_ms = lua_lvgl_get_opt_int_field(L, 6, "task_period_ms", task_period_ms);
-    } else if (lua_lvgl_opt_table(L, 1)) {
+    if (lua_lvgl_opt_table(L, 1)) {
         buffer_lines = lua_lvgl_get_opt_int_field(L, 1, "buffer_lines", buffer_lines);
         tick_ms = lua_lvgl_get_opt_int_field(L, 1, "tick_ms", tick_ms);
         task_period_ms = lua_lvgl_get_opt_int_field(L, 1, "task_period_ms", task_period_ms);
     }
     luaL_argcheck(L, buffer_lines > 0, 1, "buffer_lines must be positive");
-    luaL_argcheck(L, tick_ms > 0, 6, "tick_ms must be positive");
-    luaL_argcheck(L, task_period_ms > 0, 6, "task_period_ms must be positive");
+    luaL_argcheck(L, tick_ms > 0, 1, "tick_ms must be positive");
+    luaL_argcheck(L, task_period_ms > 0, 1, "task_period_ms must be positive");
     if (job_id == NULL) {
         return luaL_error(L, "lvgl init requires an asynchronous Lua job context");
     }

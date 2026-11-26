@@ -68,17 +68,11 @@ local CHIP_PROFILES = {
 }
 
 -- ---------------------------------------------------------------------------
--- Resolve which chip profile to use.
---   1. Explicit opts.chip overrides everything.
---   2. Otherwise fall back to a compile-time default via _G.FUEL_GAUGE_CHIP
---      (set by the C registration shim, if any).
---   3. Last resort: "bq27220".
+-- Resolve which chip profile to use: opts.chip, or "bq27220" by default.
 -- ---------------------------------------------------------------------------
 
 local function resolve_chip(opts)
-    local name = opts.chip
-        or (type(_G.FUEL_GAUGE_CHIP) == "string" and _G.FUEL_GAUGE_CHIP)
-        or "bq27220"
+    local name = opts.chip or "bq27220"
     name = string.lower(name)
     local profile = CHIP_PROFILES[name]
     if not profile then

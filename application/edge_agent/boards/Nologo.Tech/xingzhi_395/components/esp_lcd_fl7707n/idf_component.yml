@@ -5,4 +5,3 @@ description: ESP LCD FL7707N(MIPI-DSI)
 dependencies:
   idf: ">=5.3"
   cmake_utilities: "0.*"
-

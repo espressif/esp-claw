@@ -21,7 +21,6 @@ components/
 application/edge_agent/fatfs_image/
   system/                              # firmware-baked read-only content
   storage/                             # writable DATA seed
-tools/lua_migration/                    # offline conversion and validation
 docs/                                  # paired English/Chinese site
 pages/architecture/                    # LikeC4 models and local viewer
 ```
@@ -30,7 +29,7 @@ SYSTEM mounts at `/system` and contains built-in libraries, generated Skill docu
 
 Writable Agent state, history, memory, user Apps/Skills/scripts, router rules, scheduler definitions, and inbox attachments belong to DATA. Result references are temporary runtime-owned files with quotas and expiry. Native configuration and runtime checkpoints also use NVS.
 
-Back up complete DATA and NVS before an upgrade. Recovery seeds fill missing files; they must not replace invalid user files. Follow [migration](./lua-migration) for the format change and [build from source](./build-from-source) for board generation and builds.
+Back up complete DATA and NVS before an upgrade. Recovery seeds fill missing files; they must not replace invalid user files. See [build from source](./build-from-source) for board generation and builds.
 
 ## Interactive architecture diagrams (LikeC4)
 

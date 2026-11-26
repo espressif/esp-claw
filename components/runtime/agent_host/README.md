@@ -58,7 +58,7 @@ Session's stream, so early TURN_STARTED events cannot outrun their route. Other
 Sessions continue polling. This barrier is rechecked after every event callback,
 including reentrant submission followed by session deletion. A terminal receive
 error closes admission before notifying callers. Rejection rolls back the reserved route; accepted
-inputs keep it until their turn starts. Legacy input calls cannot overtake a
+inputs keep it until their turn starts. Synchronous input calls cannot overtake a
 pending async acceptance. Rust combines interrupt + append in one actor command,
 and `ESP_ERR_NOT_FINISHED` rejects temporary lock/receipt contention without
 transferring ownership; the native Router adapter retries within its deadline.
@@ -70,7 +70,7 @@ self-joins, just like stream callbacks; keep them bounded.
 
 The C ABI begin/poll/cancel functions never wait for actor acknowledgements or a
 busy runtime lock. At most 32 receipts / 256 KiB of submitted text are outstanding,
-with 64 KiB per input. Legacy and new Rust APIs share each live actor's 128-input /
+with 64 KiB per input. Synchronous and async Rust APIs share each live actor's 128-input /
 4 MiB text budget; permits stay attached through its mailbox and inbox until
 consumption. Control/close commands retain their independent reliable path.
 These bounds cover queued input text, not all Agent memory or output events.

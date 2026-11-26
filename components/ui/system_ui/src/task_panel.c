@@ -34,9 +34,9 @@ void system_ui_jobs_request_refresh_locked(void)
 
 static void system_ui_jobs_start_stop_task_locked(const char *job_id, bool stop_all)
 {
-    system_ui_job_action_cb_t action_cb = NULL;
+    system_ui_task_action_cb_t action_cb = NULL;
     void *action_user_ctx = NULL;
-    system_ui_jobs_stop_all_cb_t stop_all_cb = NULL;
+    system_ui_tasks_stop_all_cb_t stop_all_cb = NULL;
     void *stop_all_user_ctx = NULL;
 
     if (s_ui.jobs_stop_task_running) {
@@ -208,7 +208,7 @@ static esp_err_t system_ui_jobs_create_rows_locked(void)
 }
 
 static void system_ui_jobs_update_row_locked(system_ui_jobs_row_t *slot,
-                                             const system_ui_job_item_t *item)
+                                             const system_ui_task_item_t *item)
 {
     if (!slot || !slot->row || !item) {
         return;
@@ -253,7 +253,7 @@ static void system_ui_jobs_refresh_locked(void)
     }
 }
 
-void system_ui_jobs_refresh_snapshot_locked(const system_ui_job_item_t *items, size_t count)
+void system_ui_jobs_refresh_snapshot_locked(const system_ui_task_item_t *items, size_t count)
 {
     if (count > SYSTEM_UI_JOBS_MAX_ITEMS) {
         count = SYSTEM_UI_JOBS_MAX_ITEMS;
@@ -428,7 +428,7 @@ void system_ui_delete_jobs_locked(void)
     system_ui_jobs_clear_row_slots_locked();
 }
 
-esp_err_t system_ui_jobs_set_provider(system_ui_jobs_provider_cb_t cb, void *user_ctx)
+esp_err_t system_ui_jobs_set_provider(system_ui_tasks_provider_cb_t cb, void *user_ctx)
 {
     ESP_RETURN_ON_FALSE(s_ui.started && s_ui.jobs_root, ESP_ERR_INVALID_STATE,
                         SYSTEM_UI_TAG, "jobs overlay not ready");
@@ -450,7 +450,7 @@ esp_err_t system_ui_jobs_set_provider(system_ui_jobs_provider_cb_t cb, void *use
     return ESP_OK;
 }
 
-esp_err_t system_ui_jobs_set_action_callback(system_ui_job_action_cb_t cb, void *user_ctx)
+esp_err_t system_ui_jobs_set_action_callback(system_ui_task_action_cb_t cb, void *user_ctx)
 {
     ESP_RETURN_ON_FALSE(s_ui.started && s_ui.jobs_root, ESP_ERR_INVALID_STATE,
                         SYSTEM_UI_TAG, "jobs overlay not ready");
@@ -461,7 +461,7 @@ esp_err_t system_ui_jobs_set_action_callback(system_ui_job_action_cb_t cb, void 
     return ESP_OK;
 }
 
-esp_err_t system_ui_jobs_set_stop_all_callback(system_ui_jobs_stop_all_cb_t cb, void *user_ctx)
+esp_err_t system_ui_jobs_set_stop_all_callback(system_ui_tasks_stop_all_cb_t cb, void *user_ctx)
 {
     ESP_RETURN_ON_FALSE(s_ui.started && s_ui.jobs_root, ESP_ERR_INVALID_STATE,
                         SYSTEM_UI_TAG, "jobs overlay not ready");

@@ -46,11 +46,6 @@ export const ServicesPage: Component<{ onRestartRequest: () => void }> = (props)
           <Banner kind="error" message={tab.error() ?? undefined} />
         </div>
       </Show>
-      <Show when={appConfig().runtime_format !== undefined && appConfig().runtime_format !== '2'}>
-        <div class="page-inset pt-4">
-          <Banner kind="info" message={t('migrationRequired') as string} />
-        </div>
-      </Show>
       <div class="page-section space-y-5">
         <For each={entries}>
           {(entry) => (

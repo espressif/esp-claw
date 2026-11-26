@@ -7,7 +7,6 @@ Framework 同时参与 Cargo workspace 和 ESP-IDF CMake build。理解两条构
 根 `Cargo.toml` 包含：
 
 - `crates/*`：生产 crates。
-- `c-legacy/*`：过渡 adapter。
 - `bench/*`：Host profiling crates。
 - 两个 device-only selftest staticlib crate。
 
@@ -110,7 +109,7 @@ ESP32-S3 必须对整个 Rust 依赖树（包括 `std`）设置
 - `esp32p4`
 - `esp32s31`
 
-映射为对应 Rust ESP-IDF target，并解析 IDF v6.1 libc archive target。新增 target 必须同时更新 resolver、tests、espup install targets、archive builder、prebuilt layout 和 CI firmware matrix。
+映射为对应 Rust ESP-IDF target。新增 target 必须同时更新 resolver、tests、espup install targets、archive builder、prebuilt layout 和 CI firmware matrix。
 
 ## Archive builder
 

@@ -47,7 +47,7 @@ export const RulesPage: Component = () => {
     try {
       const [doc, list] = await Promise.all([
         fetchRules(),
-        appStatus()?.automation?.scheduler ? fetchSchedules().catch(() => null) : Promise.resolve(null),
+        appStatus()?.automation.scheduler ? fetchSchedules().catch(() => null) : Promise.resolve(null),
       ]);
       setBaseline(doc);
       setDraft(cloneJson(doc.rules));

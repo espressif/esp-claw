@@ -394,14 +394,7 @@ void app_main(void)
         }
     }
 
-    esp_err_t runtime_err = ESP_ERR_INVALID_STATE;
-    char runtime_format[8];
-    ESP_ERROR_CHECK(app_config_get_format(s_settings, runtime_format, sizeof(runtime_format)));
-    if (!strcmp(runtime_format, APP_CONFIG_RUNTIME_FORMAT)) {
-        runtime_err = app_runtime_start(s_runtime);
-    } else {
-        ESP_LOGW(TAG, "Runtime paused: configuration/data migration is required; settings remain available");
-    }
+    esp_err_t runtime_err = app_runtime_start(s_runtime);
     ESP_ERROR_CHECK(app_config_set_runtime_ready(s_settings, runtime_err == ESP_OK));
     if (runtime_err != ESP_OK) {
         ESP_LOGE(TAG, "Runtime unavailable (%s); retaining configuration/diagnostic server", esp_err_to_name(runtime_err));

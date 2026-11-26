@@ -64,16 +64,6 @@ Common `opts`:
 - `tick_ms`: LVGL tick period, default `5`
 - `task_period_ms`: LVGL handler task period, default `10`
 
-Legacy scripts may still call `lvgl.init(panel_handle, io_handle, width, height, panel_if, opts)`. The positional display parameters are ignored; only `opts` is used.
-
-Legacy constants are still exported for older scripts:
-
-- `lvgl.PANEL_IF_IO`
-- `lvgl.PANEL_IF_RGB`
-- `lvgl.PANEL_IF_MIPI_DSI`
-
-They are not needed by `lvgl.init([opts])`.
-
 Shutdown:
 
 ```text

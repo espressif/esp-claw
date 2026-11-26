@@ -5,7 +5,6 @@
  */
 #include "app_config.h"
 #include "claw_im_limits.h"
-#include "qq_settings.h"
 #include "telegram_settings.h"
 #include "claw_service_ref.h"
 #include "nvs.h"
@@ -131,43 +130,36 @@ static app_config_handle_t create(bool ready)
 
 int main(void)
 {
-    settings_store_handle_t legacy, other;
-    assert(settings_store_create(&(settings_store_config_t) {"app"}, &legacy) == ESP_OK);
+    settings_store_handle_t store, other;
+    assert(settings_store_create(&(settings_store_config_t) {"app"}, &store) == ESP_OK);
     assert(settings_store_create(&(settings_store_config_t) {"independent"}, &other) == ESP_OK);
-    assert(settings_store_set_string(legacy, "cfg_ver", "2") == ESP_OK);
-    assert(settings_store_set_string(legacy, "llm_api_key", "legacy-secret") == ESP_OK);
-    assert(settings_store_set_string(legacy, "en_channels", "qq") == ESP_OK);
-    assert(settings_store_set_string(other, "cfg_ver", "independent") == ESP_OK);
+    // Obsolete per-field keys are neither read nor erased.
+    assert(settings_store_set_string(store, "llm_api_key", "stale-secret") == ESP_OK);
+    assert(settings_store_set_string(store, "en_channels", "qq") == ESP_OK);
+    assert(settings_store_set_string(other, "marker", "independent") == ESP_OK);
     app_config_handle_t handle = create(true);
     assert(host_active_tasks() == 0);
     char buffer[32];
-    assert(settings_store_get_string(other, "cfg_ver", buffer, sizeof(buffer), "") == ESP_OK && !strcmp(buffer, "independent"));
-    qq_settings_t qq;
+    assert(settings_store_get_string(other, "marker", buffer, sizeof(buffer), "") == ESP_OK && !strcmp(buffer, "independent"));
     telegram_settings_t telegram;
-    assert(app_config_read(handle, "im.qq", &qq, sizeof(qq)) == ESP_OK && !strcmp(qq.qq_enabled, "true"));
-    assert(app_config_read(handle, "im.telegram", &telegram, sizeof(telegram)) == ESP_OK && !strcmp(telegram.telegram_enabled, "false"));
+    assert(app_config_read(handle, "im.telegram", &telegram, sizeof(telegram)) == ESP_OK && !strcmp(telegram.telegram_enabled, "true"));
     cJSON *root = NULL;
     assert(app_config_get_json(handle, "llm", NULL, &root) == ESP_OK);
     assert(!cJSON_HasObjectItem(root, "wifi_ssid"));
-    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(root, "llm_api_key")), "********"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(root, "llm_api_key")), ""));
     cJSON_Delete(root);
-    // Oversized legacy credentials remain recoverable in their own form; a partial repair cannot erase them.
-    char oversized[CLAW_IM_TELEGRAM_TOKEN_BYTES + 1];
-    memset(oversized, 'x', sizeof(oversized) - 1); oversized[sizeof(oversized) - 1] = 0;
-    assert(settings_store_set_string(legacy, "tg_bot_token", oversized) == ESP_OK);
+    // A corrupt record stays visible as failed; only a complete replacement repairs it.
+    char *corrupt = malloc(CLAW_IM_TELEGRAM_TOKEN_BYTES + 96); assert(corrupt);
+    int length = snprintf(corrupt, CLAW_IM_TELEGRAM_TOKEN_BYTES + 96, "{\"version\":1,\"revision\":1,\"values\":{\"tg_bot_token\":\"");
+    memset(corrupt + length, 'x', CLAW_IM_TELEGRAM_TOKEN_BYTES); strcpy(corrupt + length + CLAW_IM_TELEGRAM_TOKEN_BYTES, "\"}}");
+    assert(settings_store_write_record(store, "cfg_telegram", corrupt) == ESP_OK); free(corrupt);
     assert(app_config_get_json(handle, "im", NULL, &root) == ESP_OK);
-    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(root, "tg_bot_token")), "********"));
+    assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItem(status(root, "im.telegram"), "state")), "failed"));
     cJSON_Delete(root);
-    reject(handle, "{\"telegram_enabled\":\"true\"}", ESP_ERR_NVS_INVALID_LENGTH);
-    root = run_patch(handle, "{\"tg_bot_token\":\"\"}", true); cJSON_Delete(root);
+    reject(handle, "{\"telegram_enabled\":\"false\"}", ESP_ERR_INVALID_SIZE);
+    root = run_patch(handle, "{\"tg_bot_token\":\"\",\"telegram_enabled\":\"false\"}", true); cJSON_Delete(root);
     assert(app_config_read(handle, "im.telegram", &telegram, sizeof(telegram)) == ESP_OK);
     assert(!strcmp(telegram.telegram_enabled, "false") && !telegram.tg_bot_token[0]);
-    // Invalid legacy channel selection needs an explicit replacement; credentials alone cannot enable it.
-    assert(settings_store_set_string(legacy, "en_channels", "qq,typo") == ESP_OK);
-    reject(handle, "{\"qq_app_id\":\"example\"}", ESP_ERR_INVALID_ARG);
-    root = run_patch(handle, "{\"qq_enabled\":\"false\"}", true); cJSON_Delete(root);
-    assert(app_config_read(handle, "im.qq", &qq, sizeof(qq)) == ESP_OK && !strcmp(qq.qq_enabled, "false"));
-    assert(settings_store_set_string(legacy, "en_channels", "qq") == ESP_OK);
 
     reject(handle, "{\"unknown\":\"value\"}", ESP_ERR_INVALID_ARG);
     reject(handle, "{\"llm_timeout_ms\":\"4294967296\"}", ESP_ERR_INVALID_ARG);
@@ -184,8 +176,7 @@ int main(void)
     assert(!strcmp(actual_timezone, "UTC0") && applied[0] == 1 && !applied[1] && !applied[2]);
     cJSON_Delete(root);
     reject(handle, "{\"time_timezone\":\"UTC1\",\"_revisions\":{\"time\":0}}", ESP_ERR_INVALID_STATE);
-    // An unrelated domain and its credentials never get rewritten.
-    assert(settings_store_get_string(legacy, "llm_api_key", buffer, sizeof(buffer), "") == ESP_OK && !strcmp(buffer, "legacy-secret"));
+    assert(settings_store_get_string(store, "llm_api_key", buffer, sizeof(buffer), "") == ESP_OK && !strcmp(buffer, "stale-secret"));
     unsigned calls = applied[0];
     root = run_patch(handle, "{\"time_timezone\":\"UTC0\"}", true); cJSON_Delete(root);
     assert(applied[0] == calls);
@@ -218,7 +209,7 @@ int main(void)
         root = run_patch(handle, patch_text, true); cJSON_Delete(root);
     }
     // Repair writes a new record even when the replacement equals the default RAM value.
-    assert(settings_store_write_record(legacy, "cfg_time", "{\"version\":1,\"revision\":0,\"values\":{}}") == ESP_OK);
+    assert(settings_store_write_record(store, "cfg_time", "{\"version\":1,\"revision\":0,\"values\":{}}") == ESP_OK);
     root = run_patch(handle, "{\"time_timezone\":\"CST-8\"}", true); cJSON_Delete(root);
     assert(app_config_read(handle, "time", &time, sizeof(time)) == ESP_OK && !strcmp(time.time_timezone, "CST-8"));
     fail_apply = 2;
@@ -227,19 +218,6 @@ int main(void)
     assert(app_config_read(handle, "time", &time, sizeof(time)) == ESP_OK && !strcmp(time.time_timezone, "CST-8"));
     assert(app_config_delete(handle, 1000) == ESP_OK);
     assert(host_active_tasks() == 0);
-    // Failed migration never advances admission; legacy selection and credentials are retained.
-    assert(settings_store_set_string(legacy, "cfg_ver", "1") == ESP_OK);
-    assert(settings_store_set_string(legacy, "en_cap_groups", "cap_files") == ESP_OK);
-    handle = create(false);
-    host_nvs_fail_write("cfg_time");
-    root = run_patch(handle, "{\"runtime_format\":\"2\",\"time_timezone\":\"UTC8\"}", false); cJSON_Delete(root);
-    assert(app_config_get_format(handle, buffer, sizeof(buffer)) == ESP_OK && !strcmp(buffer, "1"));
-    root = run_patch(handle, "{\"runtime_format\":\"2\",\"time_timezone\":\"UTC8\"}", true); cJSON_Delete(root);
-    assert(app_config_get_format(handle, buffer, sizeof(buffer)) == ESP_OK && !strcmp(buffer, "2"));
-    app_config_migration_t *exported = calloc(1, sizeof(*exported)); assert(exported);
-    assert(app_config_load_migration(handle, exported) == ESP_OK && exported->enabled_cap_groups_present);
-    assert(!strcmp(exported->enabled_cap_groups, "cap_files")); free(exported);
-    assert(app_config_delete(handle, 1000) == ESP_OK);
     // A compiled but unregistered module saves its own settings without a false live-success report.
     assert(app_config_create(&(app_config_options_t) {
         0
@@ -269,7 +247,7 @@ int main(void)
     assert(claw_service_ref_acquire(reference) == &second);
     claw_service_ref_release(reference);
     assert(claw_service_ref_delete(reference) == ESP_OK);
-    assert(settings_store_delete(legacy) == ESP_OK && settings_store_delete(other) == ESP_OK);
+    assert(settings_store_delete(store) == ESP_OK && settings_store_delete(other) == ESP_OK);
     host_nvs_reset();
-    puts("PASS: isolated component records, strict validation, revisions, async reads, apply/storage rollback, migration, task failure and service leases");
+    puts("PASS: isolated component records, strict validation, revisions, async reads, apply/storage rollback, record repair, task failure and service leases");
 }

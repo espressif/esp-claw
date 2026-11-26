@@ -374,7 +374,7 @@
       },
       tags: [],
       metadata: {
-        source: 'components/app_shell/app_claw/app_claw.c; components/app_shell/app_claw/app_lua_modules.c',
+        source: 'application/edge_agent/main/app_runtime.c; components/foundation/claw_utils/src/claw_lifecycle.c',
       },
       technology: '',
       kind: 'adapter',

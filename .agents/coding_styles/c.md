@@ -8,8 +8,7 @@
 - Use xxx_handle_t handle as the first parameter of object methods.
 - Prefer esp_err_t as the return type for public APIs.
 - Use const xxx_config_t *config as create input and xxx_handle_t *ret_handle as output.
-- Resources must be allocated in create and fully released in delete.
-- Internal resources may include memory, GPIO, I2C, SPI, timers, tasks, queues, and mutexes.
+- Resources (memory, GPIO, I2C, SPI, timers, tasks, queues, mutexes) must be allocated in create and fully released in delete.
 - Protect shared state with mutexes or semaphores when accessed by multiple tasks.
 - Register callbacks with xxx_register_cb(), using handle, event, and user_ctx.
 - For polymorphism, use an xxx_ops_t function pointer table and put base struct as the first member.

@@ -5,8 +5,7 @@ local router = require("router")
 local ARG_SCHEMA = {
     enabled = arg_schema.bool({ default = true }),
     interval_ms = arg_schema.int({ default = 0, min = 0 }),
-    max_runs = arg_schema.int({ default = 0, min = 0 }),
-    trigger_count = arg_schema.int({ default = -1, min = 0 }),
+    trigger_count = arg_schema.int({ default = 0, min = 0 }),
 }
 
 local raw_args = type(args) == "table" and args or {}
@@ -71,7 +70,6 @@ local function validate_script_path(path)
 end
 
 local function build_schedule(task_id, kind, mode, text)
-    local max_runs = ctx.trigger_count >= 0 and ctx.trigger_count or ctx.max_runs
     local schedule = {
         id = task_id,
         enabled = ctx.enabled,
@@ -88,7 +86,7 @@ local function build_schedule(task_id, kind, mode, text)
         session_policy = mode == "wake_agent" and "chat" or "trigger",
         text = text,
         payload_json = "{}",
-        max_runs = max_runs,
+        max_runs = ctx.trigger_count,
     }
 
     if mode == "wake_agent" then
@@ -130,14 +128,11 @@ local function build_router_rule(task_id, mode, text)
         rule.id = task_id .. "_notify"
         rule.description = "Send a fixed IM message for scheduled task " .. task_id .. "."
         rule.actions[1] = {
-            type = "run_script",
+            type = "im_send",
             input = {
-                path = "/system/router_scripts/im_send.lua",
-                args = {
-                    channel = require_string("chat_channel"),
-                    chat_id = require_string("chat_id"),
-                    message = text,
-                },
+                channel = require_string("chat_channel"),
+                chat_id = require_string("chat_id"),
+                message = text,
             },
         }
     elseif mode == "run_script" then

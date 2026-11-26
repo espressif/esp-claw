@@ -42,7 +42,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 6. **启动 ESP-Claw Agent 子系统**
 
-    配置格式为当前版本时调用 `app_runtime_start(s_runtime)`。旧配置会保留，应用暂停启动，已启动的设置门户仍可访问。
+    调用 `app_runtime_start(s_runtime)`。启动失败时，已启动的设置门户仍可访问。
 
 </Steps>
 
@@ -71,7 +71,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 ## 启动失败与关闭
 
-应用装配失败时，`app_runtime_start` 会调用 `app_runtime_stop`，以 15 s 为期限清理已创建的资源。配置格式过旧时，应用会在装配前暂停。两种情况下，已启动的设置 HTTP 服务都会保留。`/api/status` 的 `runtime_ready` 表示应用启动是否成功。
+应用装配失败时，`app_runtime_start` 会调用 `app_runtime_stop`，以 15 s 为期限清理已创建的资源。已启动的设置 HTTP 服务会保留。`/api/status` 的 `runtime_ready` 表示应用启动是否成功。
 
 关闭先拒绝新 HTTP／Launcher 应用请求并等待在途请求退出，再停止 UI 请求、时间同步、调度、IM／MCP 和 router。随后请求取消 Lua 任务，停止 Agent 会话流并释放 AgentSystem，再等待 Lua runtime 排空任务，最后释放服务对象。会话、记忆、规则和用户文件均保留。
 

@@ -71,20 +71,6 @@ esp_err_t settings_store_delete(settings_store_handle_t handle);
 esp_err_t settings_store_get_string(settings_store_handle_t handle, const char *key, char *buf, size_t size, const char *fallback);
 
 /**
- * @brief Check whether a key exists in the store's NVS namespace
- *
- * @param[in]  handle  Settings store handle
- * @param[in]  key     NVS key name
- * @param[out] exists  Set to true if the key exists (regardless of NVS value type), false otherwise
- *
- * @return
- *       - ESP_OK               On success
- *       - ESP_ERR_INVALID_ARG  handle, key, or exists is NULL
- *       - Others               Error from nvs_get_str()
- */
-esp_err_t settings_store_has_key(settings_store_handle_t handle, const char *key, bool *exists);
-
-/**
  * @brief Write and commit a string key in NVS
  *
  * @param[in] handle  Settings store handle

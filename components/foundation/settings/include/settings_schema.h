@@ -35,12 +35,12 @@ enum {
  * @brief Metadata descriptor for a single field in a settings configuration struct
  */
 typedef struct {
-    const char *name, *legacy_key, *fallback; /*!< JSON/field name, legacy NVS key, and default string */
-    size_t offset, size;                      /*!< Byte offset and buffer size in the config struct */
-    settings_field_type_t type;               /*!< Field validation type */
-    unsigned flags;                           /*!< Bitmask of field flags (e.g. SETTINGS_SECRET) */
-    const char *choices;                      /*!< Optional pipe-separated allowed values; empty string is permitted */
-    uint32_t minimum, maximum;                /*!< Inclusive range bounds for SETTINGS_UINT fields */
+    const char *name, *fallback;  /*!< JSON/field name and default string */
+    size_t offset, size;          /*!< Byte offset and buffer size in the config struct */
+    settings_field_type_t type;   /*!< Field validation type */
+    unsigned flags;               /*!< Bitmask of field flags (e.g. SETTINGS_SECRET) */
+    const char *choices;          /*!< Optional pipe-separated allowed values; empty string is permitted */
+    uint32_t minimum, maximum;    /*!< Inclusive range bounds for SETTINGS_UINT fields */
 } settings_field_t;
 
 /**
@@ -57,13 +57,13 @@ typedef struct {
 /**
  * @brief Declare a fixed-size character array field inside a settings config struct
  */
-#define SETTINGS_DECLARE_FIELD(name, key, size, fallback, type, flags, choices, min, max) char name[size];
+#define SETTINGS_DECLARE_FIELD(name, size, fallback, type, flags, choices, min, max) char name[size];
 
 /**
  * @brief Define a settings_field_t initializer entry using SETTINGS_CONFIG_TYPE for offsetof()
  */
-#define SETTINGS_DEFINE_FIELD(name, key, size, fallback, type, flags, choices, min, max) \
-    {#name, key, fallback, offsetof(SETTINGS_CONFIG_TYPE, name), size, type, flags, choices, min, max},
+#define SETTINGS_DEFINE_FIELD(name, size, fallback, type, flags, choices, min, max) \
+    {#name, fallback, offsetof(SETTINGS_CONFIG_TYPE, name), size, type, flags, choices, min, max},
 
 /**
  * @brief Define a settings_schema_t initializer from a config type and field descriptor array
@@ -84,21 +84,20 @@ const settings_field_t *settings_schema_find(const settings_schema_t *schema, co
 /**
  * @brief Load a settings struct and revision from persistent storage
  *
- *        Initializes out with schema defaults, then reads the versioned JSON record. When the
- *        record does not exist, falls back to reading each field's legacy NVS key and preserves
- *        legacy values for repair (validation runs on mutation).
+ *        Initializes out with schema defaults, then reads the versioned JSON record. A missing
+ *        record leaves the defaults in place.
  *
  * @param[in]  store     Settings store handle
  * @param[in]  schema    Settings schema
  * @param[out] out       Destination config struct of at least schema->size bytes
- * @param[out] revision  Loaded record revision, or 0 when loaded from defaults/legacy keys
+ * @param[out] revision  Loaded record revision, or 0 when the record does not exist
  *
  * @return
  *       - ESP_OK                 On success
  *       - ESP_ERR_INVALID_ARG    store, schema, out, or revision is NULL
  *       - ESP_ERR_INVALID_STATE  Stored JSON record has an invalid envelope, version, or revision
  *       - ESP_ERR_INVALID_SIZE   A field value in the record is non-string or exceeds field size
- *       - Others                 Error from settings_store_read_record() or settings_store_get_string()
+ *       - Others                 Error from settings_store_read_record()
  */
 esp_err_t settings_schema_load(settings_store_handle_t store, const settings_schema_t *schema, void *out, uint32_t *revision);
 

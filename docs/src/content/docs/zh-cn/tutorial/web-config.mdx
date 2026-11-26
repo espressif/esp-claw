@@ -185,9 +185,6 @@ ESP-Claw 可以接入 Bocha、Brave 或 Tavily 的搜索 API，并在运行中�
 服务页面分别控制调度器、时间同步和 MCP 服务端，保存后自动应用。渠道开关位于 IM 页面；Lua 模块由编译期 Kconfig 决定，网页端不提供开关。
 固件业务入口固定为 `lua_exec`、`lua_run`、`lua_jobs` 和 `lua_stop`。技能提供说明与脚本，不再动态增减业务工具。
 
-旧版配置会保留在 NVS 中，并暂停应用运行以等待显式迁移。配置页仍可访问；不会因为格式变化清空凭据、会话或用户文件。
-页面显示迁移提示时，应完成配置与 DATA 数据迁移后再启动应用。
-
 <LinkCard href="@lang/reference-lua/lua-modules" title="Lua 模块参考文档" description="了解 Lua 模块的详细信息" />
 
 ## 文件管理

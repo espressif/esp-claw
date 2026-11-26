@@ -7,12 +7,10 @@
 | 目录 | 内容 | 为什么独立 |
 | --- | --- | --- |
 | `crates/` | Runtime production crates | Domain 与 adapter 可分别测试/复用 |
-| `c-legacy/` | 过渡 C adapter | 明确标记非最终架构，避免污染纯 Rust crates |
 | `bench/` | Profiling 与 replay 工具 | 不进入固件 dependency closure |
 | `cmake/` | IDF/Rust target resolution | 将 build mapping 从业务代码分离 |
 | `docs/` | Framework 文档 | 与产品用户站点分工 |
 | `snapshots/` | Public Rust API | 独立审查 API 变化 |
-| `core/event-router/` | Rust 侧 Router design 研究 | 当前不是固件 Event Router implementation |
 
 ## Crate 分层
 

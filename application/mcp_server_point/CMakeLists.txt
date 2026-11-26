@@ -16,7 +16,6 @@ skill_builder_configure_skill_sync(TARGET fatfs_system_bin SKILL_OUTPUT_DIR "${M
 lua_module_builder_configure_builtin_lua_sync(
     TARGET fatfs_system_bin
     BUILTIN_OUTPUT_DIR "${MCP_POINT_SYSTEM_DIR}/scripts/builtin"
-    DOCS_OUTPUT_DIR "${MCP_POINT_SYSTEM_DIR}/scripts/docs"
     SYSTEM_OUTPUT_DIR "${MCP_POINT_SYSTEM_DIR}"
 )
 add_dependencies(skill_builder_sync_skills mcp_point_prepare_system)
