@@ -107,7 +107,7 @@ devices:
         no_mclk: false
     peripherals:
       - pa_name: gpio_pa_control
-        gain: 6
+        gain: 7.6  # dB. NS4150B gain is 240k / Rin with Rin = 100k on both revisions
         active_level: 1
       - i2s_name: i2s_audio_out
       - &es8311_i2c
