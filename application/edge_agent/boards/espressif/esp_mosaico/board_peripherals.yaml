@@ -1,6 +1,6 @@
 version: 1.0.0
 # Peripherals for ESP-Mosaico hardware revision v1.1 / v1.2.
-# v1.0 uses different I2C (SDA 0, SCL 1) and LCD SCLK/RST pins and is not supported here.
+# v1.0 differences live in board_revision_diff_v1_0.yaml and are applied at runtime.
 peripherals:
   # Mainboard I2C0: touch, ES8311, BMI270, BMM150 x2 and BQ27220.
   - name: i2c_master

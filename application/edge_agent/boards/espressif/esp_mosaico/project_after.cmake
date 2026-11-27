@@ -4,6 +4,11 @@ include("${CMAKE_CURRENT_LIST_DIR}/idf_source.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/lwip_tcp_psram.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/newlib_file_pool.cmake")
 
+# Board Manager 0.7.6 emits `i < 0` loops for revisions that remove no resources.
+idf_component_get_property(gen_bmgr_lib gen_bmgr_codes COMPONENT_LIB)
+set_source_files_properties("${CMAKE_SOURCE_DIR}/components/gen_bmgr_codes/gen_board_revision_v1_0.c"
+    TARGET_DIRECTORY ${gen_bmgr_lib} PROPERTIES COMPILE_OPTIONS "-Wno-type-limits")
+
 # Build an Iris System Update bundle from the app and SYSTEM, plus optional extra data images.
 function(mosaico_add_bundle target output)
     add_custom_target(${target}

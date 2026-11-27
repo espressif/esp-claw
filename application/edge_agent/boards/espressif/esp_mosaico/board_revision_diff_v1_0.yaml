@@ -1,0 +1,46 @@
+version: 1.0.0
+# ESP-Mosaico v1.0 differences from the v1.1 / v1.2 base tables, applied at runtime from eFuse USER_DATA.
+# i2c_subboard stays declared: claw_hw_board resolves every base resource by name. It is never
+# initialized here; on v1.0 the BSP reaches the expansion slots through the attached mainboard I2C0.
+peripherals:
+  # Mainboard I2C0 also carries the expansion-slot bus on v1.0.
+  - name: i2c_master
+    config:
+      pins: {sda: 0, scl: 1}
+
+  # LCD SCLK and reset are swapped relative to v1.1 / v1.2.
+  - name: spi_display
+    config:
+      spi_bus_config: {sclk_io_num: 44}
+
+  # ES8311 3.3 V rail gate, present on v1.0 only.
+  - name: gpio_power_audio
+    type: gpio
+    role: io
+    config:
+      pin: 56
+      mode: GPIO_MODE_OUTPUT
+      default_level: 0
+
+devices:
+  - name: audio_power
+    type: power_ctrl
+    sub_type: gpio
+    peripherals:
+      - gpio_name: gpio_power_audio
+        active_level: 1
+
+  - name: audio_dac
+    power_ctrl_device: audio_power
+
+  - name: audio_adc
+    power_ctrl_device: audio_power
+
+  - name: display_lcd
+    config:
+      lcd_panel_config: {reset_gpio_num: 42}
+
+  - name: camera
+    peripherals:
+      - i2c_name: i2c_master
+        frequency: 100000

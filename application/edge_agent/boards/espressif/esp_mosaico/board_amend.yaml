@@ -1,0 +1,5 @@
+version: "1.0"
+description: ESP-Mosaico hardware revisions; the base tables describe v1.1 / v1.2
+board_revisions:
+  v1_0:
+    - board_revision_diff_v1_0.yaml
