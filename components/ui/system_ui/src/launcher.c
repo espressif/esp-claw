@@ -583,7 +583,8 @@ static esp_err_t system_ui_launcher_create_page_locked(size_t page_index)
     if (page_index == 0) {
         s_ui.launcher_first_tile = tile;
     }
-    lv_obj_set_style_bg_color(tile, system_ui_color(SYSTEM_UI_COLOR_BG), 0);
+    /* Follow the home tile so pages match when the home view overrides the theme background. */
+    lv_obj_set_style_bg_color(tile, lv_obj_get_style_bg_color(s_ui.home_tile, LV_PART_MAIN), 0);
     lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
     lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
     system_ui_apply_font(tile);
