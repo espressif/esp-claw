@@ -18,11 +18,14 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_check.h"
+#include "nvs.h"
 #include "esp_board_manager_includes.h"
 
 #define APP_FS_SYSTEM_PARTITION_LABEL   "system"
 #define APP_FS_STORAGE_PARTITION_LABEL  "storage"
 #define APP_FS_SDCARD_DEVICE_NAME       "fs_sdcard"
+#define APP_FS_NVS_NAMESPACE            "app_fs"
+#define APP_FS_NVS_FORMAT_KEY           "format_req"
 
 #define APP_FS_RAMFS_MAX_FILES          (8)
 #define APP_FS_RAMFS_MAX_BYTES          (512 * 1024)
@@ -156,12 +159,50 @@ static esp_err_t recover_missing_files(const char *src_dir, const char *dst_dir)
     return result;
 }
 
+esp_err_t app_fs_request_storage_format(void *ctx)
+{
+    (void)ctx;
+    nvs_handle_t nvs;
+    ESP_RETURN_ON_ERROR(nvs_open(APP_FS_NVS_NAMESPACE, NVS_READWRITE, &nvs), TAG, "Failed to open format request");
+    esp_err_t err = nvs_set_u8(nvs, APP_FS_NVS_FORMAT_KEY, 1);
+    if (err == ESP_OK) {
+        err = nvs_commit(nvs);
+    }
+    nvs_close(nvs);
+    ESP_RETURN_ON_ERROR(err, TAG, "Failed to persist format request");
+    ESP_LOGW(TAG, "DATA storage will be formatted on next boot");
+    return ESP_OK;
+}
+
+// Consume a pending format request. The request is erased before formatting so
+// one request destroys DATA at most once; if it cannot be erased, nothing is formatted.
+static bool take_storage_format_request(void)
+{
+    nvs_handle_t nvs;
+    uint8_t requested = 0;
+    if (nvs_open(APP_FS_NVS_NAMESPACE, NVS_READWRITE, &nvs) != ESP_OK) {
+        return false;
+    }
+    esp_err_t err = nvs_get_u8(nvs, APP_FS_NVS_FORMAT_KEY, &requested);
+    if (err == ESP_OK) {
+        err = nvs_erase_key(nvs, APP_FS_NVS_FORMAT_KEY);
+        if (err == ESP_OK) {
+            err = nvs_commit(nvs);
+        }
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "Failed to consume format request, skipping format: %s", esp_err_to_name(err));
+        }
+    }
+    nvs_close(nvs);
+    return err == ESP_OK && requested;
+}
+
 #if defined(CONFIG_ESP_BOARD_DEV_FS_FAT_SUPPORT)
-// Return the mount point of the SD card that the board manager mounted, or NULL
-// when there is no usable SD card. The mount point is taken from the device
-// handle (board_devices.yaml decides where the card lives) rather than assumed.
+// Return the SD card device that the board manager mounted, or NULL when there
+// is no usable SD card. The mount point is taken from the device handle
+// (board_devices.yaml decides where the card lives) rather than assumed.
 // Hot-plug is out of scope, so the handle is sampled once at boot.
-static const char *storage_sdcard_mount_point(void)
+static dev_fs_fat_handle_t *storage_sdcard_handle(void)
 {
     dev_fs_fat_handle_t *handle = NULL;
     esp_err_t err = esp_board_device_get_handle(APP_FS_SDCARD_DEVICE_NAME, (void **)&handle);
@@ -175,7 +216,7 @@ static const char *storage_sdcard_mount_point(void)
         return NULL;
     }
 
-    return handle->mount_point;
+    return handle;
 }
 #endif  /* CONFIG_ESP_BOARD_DEV_FS_FAT_SUPPORT */
 
@@ -200,6 +241,8 @@ static esp_err_t app_fs_init_storage(void)
 {
     char recovery_path[64];
     ESP_RETURN_ON_ERROR(build_recovery_path(recovery_path, sizeof(recovery_path)), TAG, "Failed to build recovery path");
+    // Apply a requested format before any service opens DATA; recovery below re-seeds it.
+    bool format_requested = take_storage_format_request();
 
 #if defined(CONFIG_ESP_BOARD_DEV_FS_FAT_SUPPORT)
     // 1. Prefer an SD card that the board manager already mounted. The active
@@ -207,10 +250,15 @@ static esp_err_t app_fs_init_storage(void)
     //    the rest of the app follows it via app_fs_storage_base_path(). The
     //    flash fatfs partition is left unmounted in this case. Only available
     //    when the board manager was built with fs_fat (SD card) support.
-    const char *sd_mount = storage_sdcard_mount_point();
-    if (sd_mount) {
-        strlcpy(s_storage_base_path, sd_mount, sizeof(s_storage_base_path));
+    dev_fs_fat_handle_t *sdcard = storage_sdcard_handle();
+    if (sdcard) {
+        strlcpy(s_storage_base_path, sdcard->mount_point, sizeof(s_storage_base_path));
         ESP_LOGI(TAG, "Using SD card at '%s' as fatfs storage", s_storage_base_path);
+        if (format_requested) {
+            ESP_LOGW(TAG, "Formatting SD card storage as requested");
+            esp_err_t fmt = esp_vfs_fat_sdcard_format(s_storage_base_path, sdcard->card);
+            ESP_RETURN_ON_ERROR(fmt, TAG, "SD card format failed: %s", esp_err_to_name(fmt));
+        }
         esp_err_t rec = recover_missing_files(recovery_path, s_storage_base_path);
         if (rec != ESP_OK) {
             ESP_LOGW(TAG, "Recovery into SD card incomplete: %s", esp_err_to_name(rec));
@@ -230,6 +278,16 @@ static esp_err_t app_fs_init_storage(void)
         .use_one_fat = false,
     };
     strlcpy(s_storage_base_path, s_flash_storage_base_path, sizeof(s_storage_base_path));
+    if (format_requested) {
+        // An explicit format request may also replace a filesystem that no longer mounts.
+        esp_vfs_fat_mount_config_t format_config = mount_config;
+        format_config.format_if_mount_failed = true;
+        ESP_LOGW(TAG, "Formatting flash storage as requested");
+        esp_err_t fmt = esp_vfs_fat_spiflash_format_cfg_rw_wl(s_flash_storage_base_path,
+                                                              APP_FS_STORAGE_PARTITION_LABEL,
+                                                              &format_config);
+        ESP_RETURN_ON_ERROR(fmt, TAG, "Flash storage format failed: %s", esp_err_to_name(fmt));
+    }
     esp_err_t err = esp_vfs_fat_spiflash_mount_rw_wl(s_flash_storage_base_path,
                                                      APP_FS_STORAGE_PARTITION_LABEL,
                                                      &mount_config,

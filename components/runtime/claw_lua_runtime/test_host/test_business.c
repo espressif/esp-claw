@@ -37,6 +37,15 @@ esp_err_t claw_paths_get_space(claw_path_root_t root, uint64_t *total, uint64_t 
     return ESP_OK;
 }
 
+static unsigned format_requests;
+static esp_err_t format_result = ESP_OK;
+static esp_err_t request_storage_format(void *ctx)
+{
+    assert(ctx == &format_requests);
+    format_requests += format_result == ESP_OK;
+    return format_result;
+}
+
 static claw_execution_context_t context = {.source = CLAW_EXECUTION_MODEL, .principal = "business", .session_id = UINT64_MAX};
 static char *run_with_timeout(claw_lua_runtime_handle_t runtime, const char *code, const char *path,
                               uint32_t timeout_ms, claw_lua_job_status_t expected)
@@ -157,7 +166,8 @@ int main(int argc, char **argv)
     for (unsigned provider = 0; provider < 3; ++provider) {
         claw_lua_runtime_handle_t runtime; assert(claw_lua_runtime_create(&config, &runtime) == ESP_OK);
         assert(claw_lua_runtime_register_module(runtime, "json", claw_lua_json_open, NULL, NULL) == ESP_OK);
-        assert(lua_module_system_register(runtime) == ESP_OK);
+        const lua_module_system_config_t system_config = {.request_storage_format = request_storage_format, .storage_format_ctx = &format_requests};
+        assert(lua_module_system_register_with_config(runtime, &system_config) == ESP_OK);
         assert(lua_module_runtime_register(runtime) == ESP_OK); assert(lua_module_storage_register(runtime) == ESP_OK);
         lua_http_module_handle_t http_module;
         assert(lua_module_http_register(runtime, "allowed.test,other.test,skills-lab.esp-claw.com", &http_module) == ESP_OK);
@@ -202,6 +212,14 @@ int main(int argc, char **argv)
             json = run(runtime, "return require('system').restart(500)", NULL, CLAW_LUA_JOB_DONE); free(json); assert(host_system_pending_restarts() == 1);
             json = run(runtime, "return require('system').restart(500)", NULL, CLAW_LUA_JOB_FAILED); assert(strstr(json, "busy")); free(json);
             host_system_fire_timers(); assert(host_system_restart_count() == 1);
+            json = run(runtime, "local r=require('system').format_storage(); assert(r.status=='accepted' and r.delay_ms==500); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
+            assert(format_requests == 1 && host_system_pending_restarts() == 1);
+            json = run(runtime, "return require('system').format_storage()", NULL, CLAW_LUA_JOB_FAILED); assert(strstr(json, "busy")); free(json);
+            assert(format_requests == 1);
+            host_system_fire_timers(); assert(host_system_restart_count() == 2);
+            format_result = ESP_FAIL;
+            json = run(runtime, "return require('system').format_storage()", NULL, CLAW_LUA_JOB_FAILED); assert(strstr(json, "format_failed")); free(json);
+            assert(format_requests == 1 && host_system_pending_restarts() == 0); format_result = ESP_OK;
             json = run(runtime, "return require('system').restart(99)", NULL, CLAW_LUA_JOB_FAILED); free(json);
             json = run(runtime, "return require('system').restart(60000)", NULL, CLAW_LUA_JOB_DONE); free(json);
             inspection_tests(runtime, inspect, &inspect_config);

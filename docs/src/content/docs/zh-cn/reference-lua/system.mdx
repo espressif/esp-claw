@@ -1,6 +1,6 @@
 ---
 title: 系统与时间
-description: 设备信息、重启和原生时间同步。
+description: 设备信息、重启、存储格式化和原生时间同步。
 ---
 
 import LinkToSource from '@/components/LinkToSource.astro';
@@ -16,3 +16,5 @@ return require("system").info({sections={"chip", "memory", "wifi", "uptime"}})
 `system.sync_time()` 请求异步 SNTP 同步。接受请求不代表时钟已有效。原生时间同步具有独立的宿主开关和生命周期；启用 Lua 模块不会启动该服务。
 
 `system.restart(delay_ms)` 请求在 100–60000 毫秒后重启，默认 500 毫秒。待处理的原生定时器在 VM 退出后仍有效，重复请求返回 `busy`。销毁 runtime 会取消待处理重启。运行错误返回 `nil, {code, message}`。
+
+`system.format_storage()` **只格式化 DATA 存储，NVS 中的 Wi-Fi、LLM、IM 凭据等配置保留**。它记录一次性格式化请求并在 500 毫秒后重启；下次启动时，在任何服务打开文件前格式化 DATA（SD 卡或 Flash `storage` 分区），再恢复 `/system/.recovery` 中的默认文件。已有待处理重启时返回 `busy`；应用未接入时返回 `unavailable`。调用前必须获得用户明确确认。

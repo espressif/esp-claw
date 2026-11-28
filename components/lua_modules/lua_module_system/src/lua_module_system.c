@@ -367,9 +367,9 @@ esp_err_t lua_module_system_register(claw_lua_runtime_handle_t runtime)
     return lua_system_register(runtime, NULL);
 }
 
-esp_err_t lua_module_system_register_with_time_sync(claw_lua_runtime_handle_t runtime, claw_service_ref_handle_t time_sync)
+esp_err_t lua_module_system_register_with_config(claw_lua_runtime_handle_t runtime, const lua_module_system_config_t *config)
 {
-    return lua_system_register(runtime, time_sync);
+    return lua_system_register(runtime, config);
 }
 
 static esp_err_t lua_module_system_install(claw_lua_runtime_handle_t runtime, void *ctx)

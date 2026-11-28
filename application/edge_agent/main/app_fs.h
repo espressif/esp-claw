@@ -40,6 +40,21 @@ esp_err_t app_fs_get_storage_space(void *ctx,
                                    uint64_t *free_bytes);
 
 /**
+ * @brief  Persist a one-shot request to format the writable storage on next boot.
+ *
+ *         app_fs_init() consumes the request, formats the active storage (SD card
+ *         or flash) before mounting it for services, then restores the recovery
+ *         seed files. The caller is responsible for restarting the device.
+ *
+ * @param[in] ctx  Unused
+ *
+ * @return
+ *       - ESP_OK  The request is stored in NVS
+ *       - Others  NVS error; no format will happen
+ */
+esp_err_t app_fs_request_storage_format(void *ctx);
+
+/**
  * @brief  Initialize all filesystems.
  *
  *         Must be called after esp_board_manager_init() since it relies on the

@@ -46,6 +46,7 @@
 #include "lua_module_event_publisher.h"
 #endif
 #if CONFIG_APP_LUA_MODULE_SYSTEM
+#include "app_fs.h"
 #include "lua_module_system.h"
 #endif
 
@@ -173,6 +174,9 @@ struct app_lua_modules_t {
 typedef struct {
     const app_lua_modules_config_t *config;
     struct app_lua_modules_t *modules;
+#if CONFIG_APP_LUA_MODULE_SYSTEM
+    lua_module_system_config_t system;
+#endif
 } install_ctx_t;
 
 /* Stateless modules selected by this application's Kconfig */
@@ -479,7 +483,7 @@ static esp_err_t add_modules(claw_lua_module_registry_handle_t registry, const a
         {&lua_module_event_publisher_desc, config->router},
 #endif
 #if CONFIG_APP_LUA_MODULE_SYSTEM
-        {&lua_module_system_desc, config->time_sync},
+        {&lua_module_system_desc, &install->system},
 #endif
     };
     (void)install;
@@ -496,7 +500,16 @@ esp_err_t app_lua_modules_install(const app_lua_modules_config_t *config, app_lu
                         ESP_ERR_INVALID_ARG, TAG, "invalid install arguments");
     struct app_lua_modules_t *modules = calloc(1, sizeof(*modules));
     ESP_RETURN_ON_FALSE(modules, ESP_ERR_NO_MEM, TAG, "no memory for Lua modules");
-    install_ctx_t install = {.config = config, .modules = modules};
+    install_ctx_t install = {
+        .config = config,
+        .modules = modules,
+#if CONFIG_APP_LUA_MODULE_SYSTEM
+        .system = {
+            .time_sync = config->time_sync,
+            .request_storage_format = app_fs_request_storage_format,
+        },
+#endif
+    };
     claw_lua_module_registry_handle_t registry = NULL;
     esp_err_t err = add_package_paths(config->runtime);
     if (err == ESP_OK) {

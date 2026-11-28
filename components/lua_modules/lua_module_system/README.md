@@ -62,6 +62,13 @@ This module describes how to correctly use system when writing Lua scripts.
 - Returns `{status = "accepted", delay_ms = ...}`, or `nil, {code, message}`; a pending restart returns `busy`
 - The native timer belongs to the module instance and survives the calling job. Destroying the runtime cancels a pending restart. Acceptance does not mean the device has already restarted.
 
+### `system.format_storage()`
+- **Formats only DATA storage; settings in NVS (Wi-Fi, LLM, IM credentials) are kept.**
+- Erases every DATA file; get explicit user confirmation first.
+- Records a one-shot format request, then restarts after 500 ms through the same timer as `system.restart()`
+- On the next boot, the active DATA storage (SD card or flash `storage` partition) is formatted before any service opens it, then the defaults in `/system/.recovery` are restored.
+- Returns `{status = "accepted", delay_ms = 500}`, or `nil, {code, message}`: `unavailable` when the application did not wire formatting, `busy` while a restart is pending (no request is recorded), `format_failed` when the request could not be stored
+
 ### `system.sync_time()`
 - Returns `{status = "accepted"}`, or `nil, {code, message}` if the native time service is unavailable
 - Requests asynchronous SNTP synchronization. Requests coalesce; network readiness, retries, and shutdown are managed by the native service, independently of the Lua job or module enablement.

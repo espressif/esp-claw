@@ -1,6 +1,6 @@
 ---
 title: System and time
-description: Device information, restart, and native time synchronization.
+description: Device information, restart, storage formatting, and native time synchronization.
 ---
 
 import LinkToSource from '@/components/LinkToSource.astro';
@@ -16,3 +16,5 @@ return require("system").info({sections={"chip", "memory", "wifi", "uptime"}})
 `system.sync_time()` requests asynchronous SNTP synchronization. Acceptance does not mean the clock is valid yet. Native time synchronization has a separate host enable switch and lifecycle; enabling this Lua module does not start the service.
 
 `system.restart(delay_ms)` requests a restart after 100–60000 ms, default 500 ms. The pending native timer survives VM exit; a second request returns `busy`. Destroying the runtime cancels a pending restart. Operational failures return `nil, {code, message}`.
+
+`system.format_storage()` **formats only DATA storage; Wi-Fi, LLM, IM credentials and other settings in NVS are kept**. It records a one-shot format request and restarts after 500 ms. On the next boot, DATA (SD card or the flash `storage` partition) is formatted before any service opens it, then the defaults in `/system/.recovery` are restored. It returns `busy` while a restart is pending and `unavailable` when the application has not wired it. Always get explicit user confirmation before calling it.

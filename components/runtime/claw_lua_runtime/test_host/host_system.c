@@ -60,6 +60,11 @@ esp_err_t esp_timer_start_once(esp_timer_handle_t timer, uint64_t delay)
     return ESP_OK;
 }
 
+bool esp_timer_is_active(esp_timer_handle_t timer)
+{
+    return timer->active;
+}
+
 esp_err_t esp_timer_stop(esp_timer_handle_t timer)
 {
     timer->active = false;
