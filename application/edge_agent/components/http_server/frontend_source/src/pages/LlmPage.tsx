@@ -70,9 +70,9 @@ const PROVIDER_PRESETS: Record<PresetKey, ProviderPreset> = {
     llm_auth_type: 'bearer',
     llm_max_tokens_field: 'max_completion_tokens',
     llm_default_image_max_bytes: '524288',
-    llm_supports_vision: false,
+    llm_supports_vision: true,
     llm_image_remote_url_only: false,
-    llm_model: 'deepseek-v4-pro',
+    llm_model: 'deepseek-v4-flash',
     advanced: false,
   },
   anthropic: {
