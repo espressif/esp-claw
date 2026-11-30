@@ -67,7 +67,7 @@ static void http_dispose(http_request_t *request)
     }
 }
 
-static int http_gc(lua_State *L)
+static int http_close(lua_State *L)
 {
     http_dispose(lua_touserdata(L, 1));
     return 0;
@@ -295,9 +295,10 @@ int lua_http_request_with_policy(lua_State *L, int options, const char *allowlis
     if (!timeout) {
         return claw_lua_module_error(L, "cancelled", "HTTP execution deadline already reached");
     }
+    // Close-only on purpose: emergency collections skip finalizers, so a __gc guard would pin
+    // its multi-KiB request state once the shared budget is exhausted. lua_toclose always disposes it.
     if (luaL_newmetatable(L, HTTP_GUARD_MT)) {
-        lua_pushcfunction(L, http_gc); lua_setfield(L, -2, "__gc");
-        lua_pushcfunction(L, http_gc); lua_setfield(L, -2, "__close");
+        lua_pushcfunction(L, http_close); lua_setfield(L, -2, "__close");
     }
     http_request_t *request = lua_newuserdatauv(L, sizeof(*request), 2);
     memset(request, 0, sizeof(*request));
