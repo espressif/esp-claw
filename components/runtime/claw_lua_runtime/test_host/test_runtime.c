@@ -230,6 +230,50 @@ static char *run(claw_lua_runtime_handle_t runtime, const claw_execution_context
     return wait_job(runtime, id, context, expected);
 }
 
+static void write_file(const char *path, const char *text)
+{
+    FILE *file = fopen(path, "wb");
+    assert(file && fputs(text, file) >= 0 && !fclose(file));
+}
+
+// Standard library surface of a file job; environment/main.lua is copied in by run_tests.py.
+static void test_script_environment(claw_lua_runtime_handle_t runtime, const claw_execution_context_t *context,
+                                    const char *data, const char *system, const char *root)
+{
+    static const char *const files[][2] = {
+        {"mod.lua", "return (... or 0) + 1"}, {"env.lua", "return value"}, {"bin.lua", "\x1bLua"},
+        {"helper.lua", "return 'helper'"}, {"pkg/init.lua", "return 'init'"},
+    };
+    char *dir = NULL, *path = NULL, *outside = NULL, *args = NULL, *tail = NULL;
+    assert(asprintf(&dir, "%s/environment/pkg", data) > 0 && asprintf(&outside, "%s/outside.lua", root) > 0);
+    assert(!mkdir(dir, 0700) || errno == EEXIST);
+    free(dir);
+    assert(asprintf(&dir, "%s/environment", data) > 0);
+    for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); ++i) {
+        assert(asprintf(&path, "%s/%s", dir, files[i][0]) > 0);
+        write_file(path, files[i][1]);
+        free(path);
+    }
+    write_file(outside, "return 1");
+    assert(asprintf(&path, "%s/main.lua", dir) > 0);
+    assert(asprintf(&args, "{\"outside\":\"%s\",\"system\":\"%s\",\"root\":\"%s\"}", outside, system, root) > 0);
+    claw_lua_request_t request = {.path = path, .args_json = args};
+    claw_lua_job_id_t id;
+    assert(claw_lua_runtime_submit(runtime, &request, context, id) == ESP_OK);
+    free(wait_job(runtime, id, context, CLAW_LUA_JOB_DONE));
+    // A script replacing the file finalizer must not keep runtime slots after its job ends.
+    char *leak = NULL;
+    assert(asprintf(&leak, "local mt=getmetatable(io.stdout); mt.__gc=function() end; mt.__close=mt.__gc; "
+                    "for _=1,4 do assert(io.open('%s/mod.lua')) end; return true", dir) > 0);
+    free(run(runtime, context, leak, CLAW_LUA_JOB_DONE));
+    free(run(runtime, context, leak, CLAW_LUA_JOB_DONE));
+    free(leak);
+    // print flushes pending io.write output first; stderr shares the job log.
+    assert(claw_lua_runtime_tail(runtime, id, context, 0, 256, &tail) == ESP_OK);
+    assert(strstr(tail, "wp\\u000ae\\u000a"));
+    free(tail); free(dir); free(path); free(outside); free(args);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -432,11 +476,25 @@ int main(int argc, char **argv)
     free(json);
     json = wait_job(runtime, "budget-child", &context, CLAW_LUA_JOB_FAILED);
     assert(strstr(json, "memory")); free(json);
-    json = run(runtime, &context, "assert(os.time and os.date and not os.execute and not os.remove); return true", CLAW_LUA_JOB_DONE); free(json);
+    // os.exit ends the job; pcall and coroutines only postpone it.
+    json = run(runtime, &context, "pcall(os.exit, true); while true do end", CLAW_LUA_JOB_DONE);
+    assert(strstr(json, "\"value\":null")); free(json);
+    json = run(runtime, &context, "coroutine.resume(coroutine.create(os.exit), 3); while true do end", CLAW_LUA_JOB_FAILED);
+    assert(strstr(json, "exited with status 3")); free(json);
+    json = run(runtime, &context, "os.exit(false)", CLAW_LUA_JOB_FAILED);
+    assert(strstr(json, "exited with status 1")); free(json);
+    json = run(runtime, &context, "x = setmetatable({}, {__gc = function() os.exit(7) end}); return true", CLAW_LUA_JOB_FAILED);
+    assert(strstr(json, "exited with status 7")); free(json);
+    // A synchronous child is its own script: its exit status reaches the parent as the child's result.
+    json = run(runtime, &context, "local p=require('probe'); local ok=p.child('os.exit(true)'); local bad=p.child('os.exit(5)'); "
+               "assert(ok.ok and not bad.ok and bad.error.message=='script exited with status 5'); return 'parent alive'",
+               CLAW_LUA_JOB_DONE);
+    assert(strstr(json, "parent alive")); free(json);
     json = run(runtime, &context, "local ok,tb=xpcall(function() error('boom') end, debug.traceback); "
                "assert(not ok and tb:find('boom',1,true) and tb:find('stack traceback',1,true)); local t={}; "
                "assert(debug.traceback(t)==t and debug.traceback():find('stack traceback',1,true)); return true",
                CLAW_LUA_JOB_DONE); free(json);
+    test_script_environment(runtime, &context, data, system, argv[1]);
     const claw_lua_request_t recipient = {.code = "local i=require('thread').ipc; assert(i.wait({'inbox'}).inbox); return i.self():recv()", .timeout_ms = 5000, .timeout_set = true};
     claw_lua_job_id_t recipient_id;
     assert(claw_lua_ipc_submit(runtime, &recipient, &context, &(claw_lua_ipc_config_t) {

@@ -6,7 +6,6 @@ local function request(path, opts)
 end
 local context = runtime.context()
 assert(context.script_path == root .. '/business_tests.lua')
-assert(io == nil and require('debug') == debug and next(debug) == 'traceback' and next(debug, 'traceback') == nil)
 assert(context.session_id == '18446744073709551615' and context.source == 'model')
 context.source = 'service'; assert(runtime.context().source == 'model')
 local r = assert(request('ok')); assert(r.body == 'a\0b' and r.bytes == 3 and r.status == 200)

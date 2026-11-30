@@ -24,6 +24,8 @@
 #define LUA_VM_ERROR_MESSAGE_BYTES 512
 #define LUA_VM_LOG_OPERATION_BYTES 64
 #define LUA_VM_WARN_PREFIX "Lua warning: "
+#define LUA_VM_EXIT_MESSAGE "os.exit"
+#define LUA_VM_OUTPUT_BUFFER_BYTES 512
 #ifdef CONFIG_CLAW_LUA_CONSOLE_OUTPUT
 #define LUA_VM_CONSOLE_OUTPUT 1
 #else
@@ -47,6 +49,15 @@ typedef struct {
     bool cleaning;
     bool warn_off;
     bool warn_continued;
+    bool exiting;
+    int exit_status;
+    // Job standard streams: stdin is always at end of file, stdout/stderr feed the job log.
+    FILE *input;
+    FILE *output;
+    FILE *error;
+    char output_buffer[LUA_VM_OUTPUT_BUFFER_BYTES];
+    // Files opened through Lua io; each holds one runtime slot. The global cap bounds a single VM.
+    FILE *files[CLAW_LUA_MAX_OPEN_FILES];
 } claw_lua_vm_t;
 
 // TLS holds a borrowed VM frame, restored after a synchronous nested execution.
@@ -190,8 +201,9 @@ const claw_execution_context_t *claw_lua_runtime_context(lua_State *L)
 
 bool claw_lua_runtime_stop_requested(lua_State *L)
 {
-    const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
-    return call && (claw_lua_cancel_requested(call->cancel) || (call->deadline_us && esp_timer_get_time() >= call->deadline_us));
+    claw_lua_vm_t *vm = vm_from_state(L);
+    return vm && (vm->exiting || claw_lua_cancel_requested(vm->call.cancel) ||
+                  (vm->call.deadline_us && esp_timer_get_time() >= vm->call.deadline_us));
 }
 
 bool claw_lua_runtime_request_stop(lua_State *L)
@@ -219,11 +231,12 @@ const char *claw_lua_runtime_script_path(lua_State *L)
 
 uint32_t claw_lua_runtime_remaining_ms(lua_State *L, uint32_t operation_ms)
 {
-    const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
-    if (!call) {
+    claw_lua_vm_t *vm = vm_from_state(L);
+    if (!vm) {
         return operation_ms;
     }
-    if (claw_lua_cancel_requested(call->cancel)) {
+    const claw_lua_vm_call_t *call = &vm->call;
+    if (vm->exiting || claw_lua_cancel_requested(call->cancel)) {
         return 0;
     }
     if (!call->deadline_us) {
@@ -273,6 +286,20 @@ static void vm_hook(lua_State *L, lua_Debug *ar)
         vm->outcome = CLAW_LUA_VM_TIMEOUT;
         luaL_error(L, "execution deadline exceeded");
     }
+    // Like cancellation, pcall in the script only postpones a requested exit.
+    if (vm->exiting) {
+        luaL_error(L, LUA_VM_EXIT_MESSAGE);
+    }
+}
+
+int claw_lua_vm_exit(lua_State *L, int status)
+{
+    claw_lua_vm_t *vm = vm_from_state(L);
+    if (!vm->exiting) {
+        vm->exiting = true;
+        vm->exit_status = status;
+    }
+    return luaL_error(L, LUA_VM_EXIT_MESSAGE);
 }
 
 static const char *vm_console_label(const claw_lua_vm_call_t *call)
@@ -280,9 +307,97 @@ static const char *vm_console_label(const claw_lua_vm_call_t *call)
     return call->request->name ? call->request->name : call->request->path ? call->request->path : call->job_id;
 }
 
+static void vm_emit(claw_lua_vm_t *vm, FILE *console, const char *text, size_t length)
+{
+    if (vm->call.log) {
+        vm->call.log(vm->call.log_ctx, text, length);
+    }
+    if (LUA_VM_CONSOLE_OUTPUT) {
+        fwrite(text, 1, length, console);
+        fflush(console);
+    }
+}
+
+static ssize_t vm_stdin_read(void *cookie, char *buffer, size_t length)
+{
+    (void)cookie; (void)buffer; (void)length;
+    return 0;
+}
+
+static ssize_t vm_stdout_write(void *cookie, const char *text, size_t length)
+{
+    vm_emit(cookie, stdout, text, length);
+    return (ssize_t)length;
+}
+
+static ssize_t vm_stderr_write(void *cookie, const char *text, size_t length)
+{
+    vm_emit(cookie, stderr, text, length);
+    return (ssize_t)length;
+}
+
+void claw_lua_vm_file_track(lua_State *L, FILE *file)
+{
+    claw_lua_vm_t *vm = vm_from_state(L);
+    for (size_t i = 0; i < CLAW_LUA_MAX_OPEN_FILES; ++i) {
+        if (!vm->files[i]) {
+            vm->files[i] = file;
+            return;
+        }
+    }
+}
+
+void claw_lua_vm_file_untrack(lua_State *L, FILE *file)
+{
+    claw_lua_vm_t *vm = vm_from_state(L);
+    for (size_t i = 0; i < CLAW_LUA_MAX_OPEN_FILES; ++i) {
+        if (vm->files[i] == file) {
+            vm->files[i] = NULL;
+            return;
+        }
+    }
+}
+
+// Files whose finalizer the script replaced are still open after lua_close.
+static void vm_close_files(claw_lua_vm_t *vm)
+{
+    for (size_t i = 0; i < CLAW_LUA_MAX_OPEN_FILES; ++i) {
+        if (vm->files[i]) {
+            fclose(vm->files[i]);
+            vm->files[i] = NULL;
+            claw_lua_runtime_file_release(vm->call.runtime);
+        }
+    }
+}
+
+static void vm_close_streams(claw_lua_vm_t *vm)
+{
+    FILE **streams[] = {&vm->input, &vm->output, &vm->error};
+    for (size_t i = 0; i < sizeof(streams) / sizeof(streams[0]); ++i) {
+        if (*streams[i]) {
+            fclose(*streams[i]);
+            *streams[i] = NULL;
+        }
+    }
+}
+
+// Like C stdio: stdout is line buffered, stderr unbuffered.
+static bool vm_open_streams(claw_lua_vm_t *vm)
+{
+    vm->input = fopencookie(vm, "r", (cookie_io_functions_t) {.read = vm_stdin_read});
+    vm->output = fopencookie(vm, "w", (cookie_io_functions_t) {.write = vm_stdout_write});
+    vm->error = fopencookie(vm, "w", (cookie_io_functions_t) {.write = vm_stderr_write});
+    if (vm->input && vm->output && vm->error && !setvbuf(vm->input, NULL, _IONBF, 0) &&
+            !setvbuf(vm->output, vm->output_buffer, _IOLBF, sizeof(vm->output_buffer)) && !setvbuf(vm->error, NULL, _IONBF, 0)) {
+        return true;
+    }
+    vm_close_streams(vm);
+    return false;
+}
+
 static int vm_print(lua_State *L)
 {
-    const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
+    claw_lua_vm_t *vm = vm_from_state(L);
     int count = lua_gettop(L);
     // One write per line keeps concurrent jobs from interleaving on the console.
     luaL_Buffer line;
@@ -298,25 +413,15 @@ static int vm_print(lua_State *L)
     luaL_pushresult(&line);
     size_t length;
     const char *text = lua_tolstring(L, -1, &length);
-    if (call->log) {
-        call->log(call->log_ctx, text, length);
-    }
-    if (LUA_VM_CONSOLE_OUTPUT) {
-        fwrite(text, 1, length, stdout);
-        fflush(stdout);
-    }
+    // Keep order with buffered io.write output, then emit the line in one piece.
+    fflush(vm->output);
+    vm_emit(vm, stdout, text, length);
     return 0;
 }
 
 static void vm_warn_write(claw_lua_vm_t *vm, const char *text)
 {
-    size_t length = strlen(text);
-    if (vm->call.log) {
-        vm->call.log(vm->call.log_ctx, text, length);
-    }
-    if (LUA_VM_CONSOLE_OUTPUT) {
-        fwrite(text, 1, length, stderr);
-    }
+    fputs(text, vm->error);
 }
 
 // Mirrors the lauxlib warning state machine (on by default in Lua 5.5, "@on"/"@off" controls).
@@ -341,9 +446,6 @@ static void vm_warn(void *ud, const char *message, int tocont)
     vm->warn_continued = tocont;
     if (!tocont) {
         vm_warn_write(vm, "\n");
-        if (LUA_VM_CONSOLE_OUTPUT) {
-            fflush(stderr);
-        }
     }
 }
 
@@ -352,24 +454,6 @@ static int vm_panic(lua_State *L)
     const char *message = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "error object is not a string";
     ESP_LOGE(TAG, "PANIC: unprotected error in call to Lua API (%s)", message);
     return 0;
-}
-
-static int vm_denied(lua_State *L)
-{
-    return luaL_error(L, "use the storage/system modules for host operations");
-}
-
-// debug.traceback([message [, level]]) for the running coroutine. The rest of the debug library
-// (hooks, locals, upvalues, registry) is withheld because it can bypass the stop hook and module isolation.
-static int vm_debug_traceback(lua_State *L)
-{
-    const char *message = lua_tostring(L, 1);
-    if (!message && !lua_isnoneornil(L, 1)) {
-        lua_settop(L, 1);
-        return 1;
-    }
-    luaL_traceback(L, L, message, (int)luaL_optinteger(L, 2, 1));
-    return 1;
 }
 
 static int vm_traceback(lua_State *L)
@@ -445,50 +529,11 @@ void claw_lua_runtime_log(lua_State *L, const char *operation, const char *messa
     call->log(call->log_ctx, "\n", 1);
 }
 
-static void vm_standard_libraries(lua_State *L)
-{
-    static const luaL_Reg libraries[] = {
-        {LUA_GNAME, luaopen_base}, {LUA_LOADLIBNAME, luaopen_package},
-        {LUA_COLIBNAME, luaopen_coroutine}, {LUA_TABLIBNAME, luaopen_table},
-        {LUA_STRLIBNAME, luaopen_string}, {LUA_MATHLIBNAME, luaopen_math},
-        {LUA_UTF8LIBNAME, luaopen_utf8}, {LUA_OSLIBNAME, luaopen_os}, {NULL, NULL},
-    };
-    for (const luaL_Reg *lib = libraries; lib->name; ++lib) {
-        luaL_requiref(L, lib->name, lib->func, 1);
-        lua_pop(L, 1);
-    }
-    // Keep time helpers used by Apps; all host mutations go through modules.
-    lua_getglobal(L, "os");
-    static const char *const denied[] = {"execute", "exit", "getenv", "remove", "rename", "setlocale", "tmpname"};
-    for (size_t i = 0; i < sizeof(denied) / sizeof(denied[0]); ++i) {
-        lua_pushnil(L); lua_setfield(L, -2, denied[i]);
-    }
-    lua_pop(L, 1);
-    lua_pushcfunction(L, vm_denied); lua_setglobal(L, "dofile");
-    lua_pushcfunction(L, vm_denied); lua_setglobal(L, "loadfile");
-    lua_getglobal(L, "package");
-    lua_pushnil(L); lua_setfield(L, -2, "loadlib");
-    lua_pushliteral(L, ""); lua_setfield(L, -2, "cpath");
-    // Only preload and the application's controlled Lua searcher remain.
-    lua_getfield(L, -1, "searchers");
-    lua_pushnil(L); lua_rawseti(L, -2, 2);
-    lua_pushnil(L); lua_rawseti(L, -2, 3);
-    lua_pushnil(L); lua_rawseti(L, -2, 4);
-    lua_pop(L, 1);
-    lua_newtable(L);
-    lua_pushcfunction(L, vm_debug_traceback); lua_setfield(L, -2, "traceback");
-    lua_pushvalue(L, -1); lua_setglobal(L, LUA_DBLIBNAME);
-    // Keep require("debug") on this table instead of searching App files.
-    lua_getfield(L, -2, "loaded");
-    lua_pushvalue(L, -2); lua_setfield(L, -2, LUA_DBLIBNAME);
-    lua_pop(L, 3);
-    lua_pushcfunction(L, vm_print); lua_setglobal(L, "print");
-}
-
 static int vm_main(lua_State *L)
 {
     claw_lua_vm_t *vm = vm_from_state(L);
-    vm_standard_libraries(L);
+    claw_lua_stdlib_open(L, vm->input, vm->output, vm->error);
+    lua_pushcfunction(L, vm_print); lua_setglobal(L, "print");
     claw_lua_runtime_load_modules(vm->call.runtime, L);
     if (vm->call.request->args_json) {
         claw_lua_json_decode(L, vm->call.request->args_json, strlen(vm->call.request->args_json));
@@ -607,10 +652,15 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
         free(vm->source); free(vm);
         return CLAW_LUA_VM_SCRIPT_ERROR;
     }
+    if (!vm_open_streams(vm)) {
+        *error = strdup("cannot create standard streams");
+        free(vm->source); free(vm);
+        return CLAW_LUA_VM_SCRIPT_ERROR;
+    }
     lua_State *L = lua_newstate(vm_alloc, call->budget, esp_random());
     if (!L) {
         *error = strdup("VM allocation budget exceeded");
-        free(vm->source); free(vm);
+        vm_close_streams(vm); free(vm->source); free(vm);
         return CLAW_LUA_VM_SCRIPT_ERROR;
     }
     *(claw_lua_vm_t **)lua_getextraspace(L) = vm;
@@ -618,7 +668,7 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
     lua_setwarnf(L, vm_warn, vm);
     void *previous = pthread_getspecific(s_vm_key);
     if (pthread_setspecific(s_vm_key, vm)) {
-        lua_close(L); free(vm->source); free(vm);
+        lua_close(L); vm_close_streams(vm); free(vm->source); free(vm);
         *error = strdup("cannot bind VM task context");
         return CLAW_LUA_VM_SCRIPT_ERROR;
     }
@@ -630,6 +680,25 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
         }
         const char *message = lua_tostring(L, -1);
         *error = strndup(message ? message : "Lua execution failed", LUA_VM_ERROR_BYTES);
+    }
+    // vm_main checks for an exit before writing a result, so an exit here never follows a delivered result.
+    bool exit_settled = vm->exiting;
+    if (exit_settled) {
+        free(*error);
+        *error = NULL;
+        if (vm->exit_status == EXIT_SUCCESS) {
+            lua_settop(L, 0);
+            lua_pushnil(L);
+            vm->outcome = claw_lua_json_write(L, 1, call->write, call->write_ctx) ? CLAW_LUA_VM_RESULT_ERROR : CLAW_LUA_VM_OK;
+            if (vm->outcome != CLAW_LUA_VM_OK) {
+                *error = strdup("script exited; result delivery failed");
+            }
+        } else {
+            vm->outcome = CLAW_LUA_VM_SCRIPT_ERROR;
+            if (asprintf(error, "script exited with status %d", vm->exit_status) < 0) {
+                *error = NULL;
+            }
+        }
     }
     // Native waits may return cancellation through their own error convention.
     // The host cancellation/deadline is authoritative even if Lua raises first.
@@ -646,6 +715,18 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
         *error = strdup("module cleanup failed");
     }
     lua_close(L);
+    // A finalizer may still call os.exit; a failure status then overrides the delivered result.
+    if (!exit_settled && vm->exiting && vm->exit_status != EXIT_SUCCESS &&
+            (vm->outcome == CLAW_LUA_VM_OK || vm->outcome == CLAW_LUA_VM_BUSINESS_ERROR)) {
+        vm->outcome = CLAW_LUA_VM_SCRIPT_ERROR;
+        free(*error);
+        if (asprintf(error, "script exited with status %d", vm->exit_status) < 0) {
+            *error = NULL;
+        }
+    }
+    vm_close_files(vm);
+    // Flushes buffered output into the job log while the log owner is still alive.
+    vm_close_streams(vm);
     pthread_setspecific(s_vm_key, previous);
     claw_lua_vm_outcome_t outcome = vm->outcome;
     free(vm->source);

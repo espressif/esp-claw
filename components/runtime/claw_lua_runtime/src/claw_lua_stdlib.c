@@ -1,0 +1,494 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+// Stock Lua libraries; only entry points that name files, spawn commands or touch process state are wrapped.
+#include "claw_lua_internal.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "lauxlib.h"
+#include "lualib.h"
+
+#define STDLIB_MAX_FILE_BUFFER 4096
+#define STDLIB_BINARY_DENIED "binary chunks are not supported"
+#define STDLIB_DEBUG_INFO_ALL "Slnrtu"
+#define STDLIB_C_LOCALE "C"
+
+// Calls the original function in upvalue 1 with the current arguments.
+static int stdlib_delegate(lua_State *L)
+{
+    lua_pushvalue(L, lua_upvalueindex(1));
+    lua_insert(L, 1);
+    lua_call(L, lua_gettop(L) - 1, LUA_MULTRET);
+    return lua_gettop(L);
+}
+
+// Pushes the standard (fail, message, errno) triple.
+static int stdlib_fail(lua_State *L, int error, const char *path)
+{
+    errno = error;
+    return luaL_fileresult(L, 0, path);
+}
+
+// Raises the error liolib reports when io.lines/io.input/io.output cannot open a file.
+static int stdlib_open_error(lua_State *L, const char *path, int error)
+{
+    return luaL_error(L, "cannot open file '%s' (%s)", path, strerror(error));
+}
+
+// liolib's io_fclose, plus returning the runtime-wide open-file slot.
+static int stdlib_fclose(lua_State *L)
+{
+    luaL_Stream *stream = luaL_checkudata(L, 1, LUA_FILEHANDLE);
+    claw_lua_vm_file_untrack(L, stream->f);
+    errno = 0;
+    int closed = fclose(stream->f) == 0;
+    claw_lua_runtime_file_release(claw_lua_runtime_from_state(L));
+    return luaL_fileresult(L, closed, NULL);
+}
+
+static bool stdlib_file_reserve(lua_State *L)
+{
+    claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    if (claw_lua_runtime_file_reserve(runtime)) {
+        return true;
+    }
+    // Unreachable handles of this VM keep their slots until finalized.
+    lua_gc(L, LUA_GCCOLLECT);
+    return claw_lua_runtime_file_reserve(runtime);
+}
+
+// Calls the original opener in upvalue 1 holding a file slot, which moves to the file at result index
+// `file`. Returns the result count, or -1 without touching the stack when no slot is free.
+static int stdlib_open_counted(lua_State *L, int file)
+{
+    if (!stdlib_file_reserve(L)) {
+        return -1;
+    }
+    claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    lua_pushvalue(L, lua_upvalueindex(1));
+    lua_insert(L, 1);
+    if (lua_pcall(L, lua_gettop(L) - 1, LUA_MULTRET, 0) != LUA_OK) {
+        claw_lua_runtime_file_release(runtime);
+        return lua_error(L);
+    }
+    luaL_Stream *stream = lua_gettop(L) >= file ? luaL_testudata(L, file, LUA_FILEHANDLE) : NULL;
+    if (stream && stream->closef) {
+        stream->closef = stdlib_fclose;
+        claw_lua_vm_file_track(L, stream->f);
+    } else {
+        claw_lua_runtime_file_release(runtime);
+    }
+    return lua_gettop(L);
+}
+
+// liolib's l_checkmode: '[rwa]%+?b*'.
+static bool stdlib_mode_valid(const char *mode)
+{
+    return *mode && strchr("rwa", *mode++) && (*mode != '+' || (++mode, true)) && strspn(mode, "b") == strlen(mode);
+}
+
+static int stdlib_io_open(lua_State *L)
+{
+    const char *path = luaL_checkstring(L, 1);
+    const char *mode = luaL_optstring(L, 2, "r");
+    luaL_argcheck(L, stdlib_mode_valid(mode), 2, "invalid mode");
+    if (!claw_lua_runtime_path_access(L, path, mode[0] != 'r' || strchr(mode, '+'), false)) {
+        return stdlib_fail(L, EACCES, path);
+    }
+    int results = stdlib_open_counted(L, 1);
+    return results < 0 ? stdlib_fail(L, EMFILE, path) : results;
+}
+
+static int stdlib_io_lines(lua_State *L)
+{
+    if (lua_isnoneornil(L, 1)) {
+        return stdlib_delegate(L);
+    }
+    const char *path = luaL_checkstring(L, 1);
+    if (!claw_lua_runtime_path_access(L, path, false, false)) {
+        return stdlib_open_error(L, path, EACCES);
+    }
+    int results = stdlib_open_counted(L, 4);
+    return results < 0 ? stdlib_open_error(L, path, EMFILE) : results;
+}
+
+static int stdlib_io_file(lua_State *L, bool write)
+{
+    const char *path = lua_isnoneornil(L, 1) ? NULL : lua_tostring(L, 1);
+    if (!path) {
+        return stdlib_delegate(L);
+    }
+    if (!claw_lua_runtime_path_access(L, path, write, false)) {
+        return stdlib_open_error(L, path, EACCES);
+    }
+    int results = stdlib_open_counted(L, 1);
+    return results < 0 ? stdlib_open_error(L, path, EMFILE) : results;
+}
+
+static int stdlib_io_input(lua_State *L)
+{
+    return stdlib_io_file(L, false);
+}
+
+static int stdlib_io_output(lua_State *L)
+{
+    return stdlib_io_file(L, true);
+}
+
+// The C library places temporary files outside the writable DATA root.
+static int stdlib_io_tmpfile(lua_State *L)
+{
+    return stdlib_fail(L, EACCES, NULL);
+}
+
+// Stdio buffers live outside the VM budget, so a requested size is only a hint up to a fixed cap.
+static int stdlib_file_setvbuf(lua_State *L)
+{
+    lua_Integer size = luaL_optinteger(L, 3, LUAL_BUFFERSIZE);
+    if (size < 0) {
+        // Stock setvbuf would turn this into a huge size_t request that can only fail.
+        return stdlib_fail(L, EINVAL, NULL);
+    }
+    if (size > STDLIB_MAX_FILE_BUFFER) {
+        lua_pushinteger(L, STDLIB_MAX_FILE_BUFFER);
+        lua_replace(L, 3);
+    }
+    return stdlib_delegate(L);
+}
+
+static int stdlib_os_remove(lua_State *L)
+{
+    const char *path = luaL_checkstring(L, 1);
+    if (!claw_lua_runtime_path_access(L, path, true, true)) {
+        return stdlib_fail(L, EACCES, path);
+    }
+    return stdlib_delegate(L);
+}
+
+static int stdlib_os_rename(lua_State *L)
+{
+    const char *from = luaL_checkstring(L, 1), *to = luaL_checkstring(L, 2);
+    if (!claw_lua_runtime_path_access(L, from, true, true) || !claw_lua_runtime_path_access(L, to, true, true)) {
+        return stdlib_fail(L, EACCES, NULL);
+    }
+    return stdlib_delegate(L);
+}
+
+// No command processor: like system() reporting none, and like a command system() could not start.
+static int stdlib_os_execute(lua_State *L)
+{
+    if (!luaL_optstring(L, 1, NULL)) {
+        lua_pushboolean(L, 0);
+        return 1;
+    }
+    errno = ENOSYS;
+    return luaL_execresult(L, -1);
+}
+
+// Only the C locale is available; changing the process-wide locale would affect every task.
+static int stdlib_os_setlocale(lua_State *L)
+{
+    static const char *const categories[] = {"all", "collate", "ctype", "monetary", "numeric", "time", NULL};
+    const char *locale = luaL_optstring(L, 1, NULL);
+    luaL_checkoption(L, 2, "all", categories);
+    if (locale && strcmp(locale, STDLIB_C_LOCALE) && locale[0]) {
+        luaL_pushfail(L);
+        return 1;
+    }
+    if (locale) {
+        lua_pushliteral(L, STDLIB_C_LOCALE);
+        lua_replace(L, 1);
+    }
+    return stdlib_delegate(L);
+}
+
+// The job is the program: os.exit ends it, and its VM is always closed.
+static int stdlib_os_exit(lua_State *L)
+{
+    int status = EXIT_SUCCESS;
+    if (lua_isboolean(L, 1)) {
+        status = lua_toboolean(L, 1) ? EXIT_SUCCESS : EXIT_FAILURE;
+    } else {
+        status = (int)luaL_optinteger(L, 1, EXIT_SUCCESS);
+    }
+    return claw_lua_vm_exit(L, status);
+}
+
+// "t" when the load mode admits text chunks; NULL when only binary chunks were requested.
+static const char *stdlib_text_mode(lua_State *L, int index)
+{
+    return strchr(luaL_optstring(L, index, "bt"), 't') ? "t" : NULL;
+}
+
+static int stdlib_binary_denied(lua_State *L)
+{
+    luaL_pushfail(L);
+    lua_pushliteral(L, STDLIB_BINARY_DENIED);
+    return 2;
+}
+
+static int stdlib_load(lua_State *L)
+{
+    const char *mode = stdlib_text_mode(L, 3);
+    if (!mode) {
+        return stdlib_binary_denied(L);
+    }
+    if (lua_gettop(L) < 3) {
+        lua_settop(L, 3);
+    }
+    lua_pushstring(L, mode);
+    lua_replace(L, 3);
+    return stdlib_delegate(L);
+}
+
+static int stdlib_load_file(lua_State *L, const char *path, const char *mode)
+{
+    if (!path) {
+        // The job's standard input is always at end of file.
+        return luaL_loadbufferx(L, "", 0, "=stdin", mode);
+    }
+    if (!claw_lua_runtime_path_access(L, path, false, false)) {
+        lua_pushfstring(L, "cannot open %s: %s", path, strerror(EACCES));
+        return LUA_ERRFILE;
+    }
+    return luaL_loadfilex(L, path, mode);
+}
+
+static int stdlib_loadfile(lua_State *L)
+{
+    const char *path = luaL_optstring(L, 1, NULL);
+    const char *mode = stdlib_text_mode(L, 2);
+    if (!mode) {
+        return stdlib_binary_denied(L);
+    }
+    bool env = !lua_isnone(L, 3);
+    if (stdlib_load_file(L, path, mode) != LUA_OK) {
+        luaL_pushfail(L);
+        lua_insert(L, -2);
+        return 2;
+    }
+    if (env) {
+        lua_pushvalue(L, 3);
+        if (!lua_setupvalue(L, -2, 1)) {
+            lua_pop(L, 1);
+        }
+    }
+    return 1;
+}
+
+static int stdlib_dofile_done(lua_State *L, int status, lua_KContext context)
+{
+    (void)status; (void)context;
+    return lua_gettop(L) - 1;
+}
+
+static int stdlib_dofile(lua_State *L)
+{
+    const char *path = luaL_optstring(L, 1, NULL);
+    lua_settop(L, 1);
+    if (stdlib_load_file(L, path, "t") != LUA_OK) {
+        return lua_error(L);
+    }
+    lua_callk(L, 0, LUA_MULTRET, 0, stdlib_dofile_done);
+    return stdlib_dofile_done(L, LUA_OK, 0);
+}
+
+// debug.getinfo without option 'f': a stack level can hold a runtime-internal C entry point.
+static int stdlib_debug_getinfo(lua_State *L)
+{
+    int what = lua_type(L, 1) == LUA_TTHREAD ? 3 : 2, level = what - 1;
+    if (lua_type(L, level) == LUA_TNUMBER && (what == 2 || lua_tothread(L, 1) == L)) {
+        // Skip this wrapper's own frame so levels match the standard function.
+        lua_Integer index = luaL_checkinteger(L, level);
+        if (index >= 0) {
+            luaL_argcheck(L, index < LUA_MAXINTEGER, level, "level out of range");
+            lua_pushinteger(L, index + 1);
+            lua_replace(L, level);
+        }
+    }
+    if (lua_isnoneornil(L, what)) {
+        lua_settop(L, what - 1);
+        lua_pushliteral(L, STDLIB_DEBUG_INFO_ALL);
+    } else {
+        luaL_argcheck(L, !strchr(luaL_checkstring(L, what), 'f'), what, "option 'f' is not available");
+    }
+    lua_pushvalue(L, lua_upvalueindex(1));
+    lua_insert(L, 1);
+    lua_call(L, lua_gettop(L) - 1, 1);
+    return 1;
+}
+
+static bool stdlib_readable(lua_State *L, const char *path)
+{
+    if (!claw_lua_runtime_path_access(L, path, false, false)) {
+        return false;
+    }
+    FILE *file = fopen(path, "r");
+    if (!file) {
+        return false;
+    }
+    fclose(file);
+    return true;
+}
+
+// loadlib's searchpath with the runtime read policy applied to every candidate.
+static const char *stdlib_find(lua_State *L, const char *name, const char *path, const char *sep, const char *dirsep)
+{
+    if (*sep && strchr(name, *sep)) {
+        name = luaL_gsub(L, name, sep, dirsep);
+    }
+    const char *list = luaL_gsub(L, path, LUA_PATH_MARK, name);
+    for (const char *start = list;;) {
+        size_t length = strcspn(start, LUA_PATH_SEP);
+        const char *candidate = lua_pushlstring(L, start, length);
+        if (length && stdlib_readable(L, candidate)) {
+            return candidate;
+        }
+        lua_pop(L, 1);
+        if (!start[length]) {
+            break;
+        }
+        start += length + 1;
+    }
+    lua_pushliteral(L, "no file '");
+    luaL_gsub(L, list, LUA_PATH_SEP, "'\n\tno file '");
+    lua_pushliteral(L, "'");
+    lua_concat(L, 3);
+    return NULL;
+}
+
+static int stdlib_searchpath(lua_State *L)
+{
+    if (stdlib_find(L, luaL_checkstring(L, 1), luaL_checkstring(L, 2), luaL_optstring(L, 3, "."),
+                    luaL_optstring(L, 4, LUA_DIRSEP))) {
+        return 1;
+    }
+    luaL_pushfail(L);
+    lua_insert(L, -2);
+    return 2;
+}
+
+// loadlib's searcher_Lua over package.path (upvalue 1 is the package table), loading text chunks only.
+static int stdlib_searcher(lua_State *L)
+{
+    const char *name = luaL_checkstring(L, 1);
+    lua_getfield(L, lua_upvalueindex(1), "path");
+    const char *path = lua_tostring(L, -1);
+    if (!path) {
+        return luaL_error(L, "'package.path' must be a string");
+    }
+    const char *file = stdlib_find(L, name, path, ".", LUA_DIRSEP);
+    if (!file) {
+        return 1;
+    }
+    if (luaL_loadfilex(L, file, "t") != LUA_OK) {
+        return luaL_error(L, "error loading module '%s' from file '%s':\n\t%s", name, file, lua_tostring(L, -1));
+    }
+    lua_pushstring(L, file);
+    return 2;
+}
+
+// Replaces t[name] of the table on top with `function`, keeping the original as its upvalue.
+static void stdlib_wrap(lua_State *L, const char *name, lua_CFunction function)
+{
+    lua_getfield(L, -1, name);
+    lua_pushcclosure(L, function, 1);
+    lua_setfield(L, -2, name);
+}
+
+static void stdlib_set(lua_State *L, const char *name, lua_CFunction function)
+{
+    lua_pushcfunction(L, function);
+    lua_setfield(L, -2, name);
+}
+
+static void stdlib_stream(lua_State *L, const char *name, FILE *file)
+{
+    lua_getfield(L, -1, name);
+    ((luaL_Stream *)luaL_checkudata(L, -1, LUA_FILEHANDLE))->f = file;
+    lua_pop(L, 1);
+}
+
+// The debug subset also backs require("debug"): hooks, locals, upvalues and the registry would
+// bypass the stop hook and module isolation.
+static void stdlib_open_debug(lua_State *L)
+{
+    lua_newtable(L);
+    luaopen_debug(L);
+    lua_getfield(L, -1, "traceback");
+    lua_setfield(L, -3, "traceback");
+    lua_getfield(L, -1, "getinfo");
+    lua_pushcclosure(L, stdlib_debug_getinfo, 1);
+    lua_setfield(L, -3, "getinfo");
+    lua_pop(L, 1);
+    lua_pushvalue(L, -1);
+    lua_setglobal(L, LUA_DBLIBNAME);
+    lua_getfield(L, LUA_REGISTRYINDEX, LUA_LOADED_TABLE);
+    lua_insert(L, -2);
+    lua_setfield(L, -2, LUA_DBLIBNAME);
+    lua_pop(L, 1);
+}
+
+void claw_lua_stdlib_open(lua_State *L, FILE *input, FILE *output, FILE *error)
+{
+    static const luaL_Reg libraries[] = {
+        {LUA_GNAME, luaopen_base}, {LUA_LOADLIBNAME, luaopen_package}, {LUA_COLIBNAME, luaopen_coroutine},
+        {LUA_TABLIBNAME, luaopen_table}, {LUA_IOLIBNAME, luaopen_io}, {LUA_OSLIBNAME, luaopen_os},
+        {LUA_STRLIBNAME, luaopen_string}, {LUA_MATHLIBNAME, luaopen_math}, {LUA_UTF8LIBNAME, luaopen_utf8},
+        {NULL, NULL},
+    };
+    for (const luaL_Reg *library = libraries; library->name; ++library) {
+        luaL_requiref(L, library->name, library->func, 1);
+        lua_pop(L, 1);
+    }
+    lua_pushglobaltable(L);
+    stdlib_wrap(L, "load", stdlib_load);
+    stdlib_set(L, "loadfile", stdlib_loadfile);
+    stdlib_set(L, "dofile", stdlib_dofile);
+    lua_pop(L, 1);
+
+    lua_getglobal(L, LUA_IOLIBNAME);
+    stdlib_wrap(L, "open", stdlib_io_open);
+    stdlib_wrap(L, "lines", stdlib_io_lines);
+    stdlib_wrap(L, "input", stdlib_io_input);
+    stdlib_wrap(L, "output", stdlib_io_output);
+    stdlib_set(L, "tmpfile", stdlib_io_tmpfile);
+    // The default input/output registry entries reference these same handles.
+    stdlib_stream(L, "stdin", input);
+    stdlib_stream(L, "stdout", output);
+    stdlib_stream(L, "stderr", error);
+    lua_pop(L, 1);
+    luaL_getmetatable(L, LUA_FILEHANDLE);
+    lua_getfield(L, -1, "__index");
+    stdlib_wrap(L, "setvbuf", stdlib_file_setvbuf);
+    lua_pop(L, 2);
+
+    lua_getglobal(L, LUA_OSLIBNAME);
+    stdlib_wrap(L, "remove", stdlib_os_remove);
+    stdlib_wrap(L, "rename", stdlib_os_rename);
+    stdlib_wrap(L, "setlocale", stdlib_os_setlocale);
+    stdlib_set(L, "execute", stdlib_os_execute);
+    stdlib_set(L, "exit", stdlib_os_exit);
+    lua_pop(L, 1);
+
+    // No dynamic libraries: the C searchers could only probe files outside the path policy.
+    lua_getglobal(L, LUA_LOADLIBNAME);
+    lua_pushliteral(L, "");
+    lua_setfield(L, -2, "cpath");
+    stdlib_set(L, "searchpath", stdlib_searchpath);
+    lua_getfield(L, -1, "searchers");
+    lua_pushvalue(L, -2);
+    lua_pushcclosure(L, stdlib_searcher, 1);
+    lua_rawseti(L, -2, 2);
+    lua_pushnil(L);
+    lua_rawseti(L, -2, 4);
+    lua_pushnil(L);
+    lua_rawseti(L, -2, 3);
+    lua_pop(L, 2);
+
+    stdlib_open_debug(L);
+}

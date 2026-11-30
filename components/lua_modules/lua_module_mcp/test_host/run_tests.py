@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix='claw-mcp-') as directory:
         REPO / 'components/foundation/claw_hw_registry/include']
     sources = sorted(p for p in LUA.glob('*.c') if p.name not in {'lua.c', 'luac.c', 'onelua.c'})
     sources += [RUNTIME / ('src/' + name + '.c') for name in
-        ('claw_lua_value', 'claw_lua_development', 'claw_lua_vm', 'claw_lua_runtime', 'claw_lua_result', 'claw_lua_buffer', 'claw_lua_ipc')]
+        ('claw_lua_value', 'claw_lua_development', 'claw_lua_vm', 'claw_lua_stdlib', 'claw_lua_runtime', 'claw_lua_result', 'claw_lua_buffer', 'claw_lua_ipc')]
     sources += [REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', CJSON / 'cJSON.c',
         REPO / 'components/foundation/claw_hw_registry/src/claw_hw_registry.c', REPO / 'components/foundation/claw_utils/src/claw_service_ref.c', REPO / 'components/foundation/claw_utils/src/claw_http_policy.c']
     sources += sorted((sdk / 'src').glob('*.c')) + sorted((HERE.parent / 'src').glob('*.c'))

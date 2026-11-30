@@ -12,7 +12,7 @@ Use `lua_exec` with `require("http")`. Discover module documentation with
 
 Use a unique `output_path` under `storage.get_root_dir()` for large or binary
 downloads. Create any parent directory with `storage.mkdir`. Use `storage`
-for local files. The device Lua VM does not expose `io`.
+to write local files.
 
 Estimate the total download time from the file size and throughput. For a slow
 file, set the HTTP `timeout_ms` and give the enclosing `lua_exec` or `lua_run`

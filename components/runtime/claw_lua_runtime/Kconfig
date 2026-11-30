@@ -51,6 +51,15 @@ menu "Lua runtime budgets"
         int "Lua job task stack bytes"
         range 8192 65536
         default 16384
+    config CLAW_LUA_MAX_OPEN_FILES
+        int "Files opened through Lua io at once, across all jobs"
+        range 1 16
+        default 4
+        help
+            Each open file holds a filesystem file slot and its cache outside the Lua
+            allocation budget. When the limit is reached, the opening VM collects
+            garbage once to close unreachable handles; if no slot frees up, the open
+            fails like an operating system reporting "Too many open files".
 endmenu
 
 menu "Lua runtime output"

@@ -15,7 +15,7 @@ CJSON = MANAGED / 'espressif__cjson/cJSON'
 with tempfile.TemporaryDirectory(prefix='claw-cli-') as directory:
     sources = sorted(p for p in LUA.glob('*.c') if p.name not in {'lua.c', 'luac.c', 'onelua.c'})
     sources += [RUNTIME / ('src/' + name + '.c') for name in
-        ('claw_lua_value', 'claw_lua_vm', 'claw_lua_runtime', 'claw_lua_result', 'claw_lua_buffer', 'claw_lua_ipc')]
+        ('claw_lua_value', 'claw_lua_vm', 'claw_lua_stdlib', 'claw_lua_runtime', 'claw_lua_result', 'claw_lua_buffer', 'claw_lua_ipc')]
     sources += [REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', CJSON / 'cJSON.c',
         HERE.parent / 'src/lua_module_cli.c', HERE / 'test_cli.c']
     includes = [REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/runtime/claw_lua_runtime/include', LUA, CJSON, HERE.parent / 'src',

@@ -41,13 +41,44 @@ is separate from this operation.
 
 ## Script environment
 
-Each VM opens the base, package, coroutine, table, string, math, utf8 and os
-libraries. `io`, `dofile`, `loadfile`, C module loading and the host-mutating
-`os` functions are unavailable; `require` searches the script's directory and
-registered package directories. `debug` contains only
-`traceback([message [, level]])` for the running coroutine, so
-`xpcall(fn, debug.traceback)` works. Hooks, locals, upvalues and the registry are
-withheld because they could bypass the stop hook and module isolation.
+Each VM opens the stock Lua 5.5 base, package, coroutine, table, io, os,
+string, math and utf8 libraries. Functions keep their standard signatures and
+results; the runtime only intervenes where a function names a file, starts a
+command or changes process state:
+
+- Files are reached by absolute path under the runtime path policy: SYSTEM and
+  DATA are readable, only DATA is writable, and result files stay private to
+  their session. The policy checks path text, which relies on the FAT volumes
+  having no links. A denied `io.open`, `os.remove` or `os.rename` returns
+  `nil, message, errno` with `EACCES`; `io.lines`, `io.input` and `io.output`
+  raise their standard "cannot open file" error.
+- `CONFIG_CLAW_LUA_MAX_OPEN_FILES` limits the files all jobs hold open through
+  `io`. At the limit the opening VM collects garbage once, then reports
+  `EMFILE`. Close handles explicitly or with `<close>`; files still open when
+  the job ends are closed by the runtime. `file:setvbuf` caps buffer sizes at
+  4096 bytes and rejects negative sizes, because stdio buffers live outside
+  the Lua allocation budget.
+- `io.stdin` is always at end of file. `io.stdout`, `io.stderr`, `print` and
+  `warn` write to the job log and, by default, the console.
+- `load`, `loadfile` and `dofile` accept text chunks only. `require` uses the
+  standard `package.path` searcher; `package.path` starts with the entry
+  script's directory, then registered package directories, each as
+  `dir/?.lua;dir/?/init.lua`. Dynamic libraries are unavailable, so
+  `package.searchers` holds the preload and Lua searchers only.
+- `os.exit([code])` ends the running script, either the job or a child VM
+  started by `thread.run`: success (`true`, `0` or no code) returns a `null`
+  result, any other status fails it with `script exited with status N`. Like
+  cancellation, `pcall` only postpones it.
+- `io.tmpfile` fails with `EACCES` because the C library places temporary
+  files outside DATA. `os.execute` reports no command processor, `io.popen` is
+  not supported and `os.setlocale` only accepts the C locale.
+- `debug` contains `traceback` and `getinfo` without option `f`, so a script
+  can find its path with `debug.getinfo(1, "S").source`. Function references,
+  hooks, locals, upvalues and the registry are withheld because they could
+  bypass the stop hook and module isolation.
+
+`io` writes do not take part in `storage` locking or `edit_file` recovery; use
+`storage` for files other modules edit concurrently.
 
 Cancellation raises `execution cancelled` from the instruction hook; blocking
 module calls such as `delay` raise `stop requested`. A failed or timed-out job

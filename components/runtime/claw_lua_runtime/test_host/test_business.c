@@ -226,10 +226,10 @@ int main(int argc, char **argv)
             char *installer; assert(asprintf(&installer, "%s/installer.lua", data) > 0);
             FILE *in = fopen(argv[3], "rb"),*out = fopen(installer, "wb"); assert(in && out);
             int byte; while ((byte = fgetc(in)) != EOF) fputc(byte, out); fclose(in); fclose(out); free(installer);
-            json = run(runtime, "args={action='fetch_metadata',kind='app',id='fixture'}; return require('installer')", NULL, CLAW_LUA_JOB_DONE); assert(strstr(json, "launcher.json")); free(json);
+            json = run(runtime, "args={action='fetch_metadata',kind='app',id='fixture'}; return (require('installer'))", NULL, CLAW_LUA_JOB_DONE); assert(strstr(json, "launcher.json")); free(json);
             json = run(runtime, "args={action='install',kind='app',id='fixture',files={'launcher.json','scripts/main.lua','icon.bin'}}; local r=require('installer'); assert(r.publication_required); local s=require('storage'); assert(s.read_file(s.get_root_dir()..'/apps/fixture/scripts/main.lua')=='return true'); return r", NULL, CLAW_LUA_JOB_DONE); free(json);
             unsigned calls_before = host_http_calls();
-            json = run(runtime, "args={action='install',kind='app',id='fixture',files={'launcher.json','../bad'}}; return require('installer')", NULL, CLAW_LUA_JOB_FAILED); free(json); assert(host_http_calls() == calls_before);
+            json = run(runtime, "args={action='install',kind='app',id='fixture',files={'launcher.json','../bad'}}; return (require('installer'))", NULL, CLAW_LUA_JOB_FAILED); free(json); assert(host_http_calls() == calls_before);
             json = run(runtime, "return require('web_search').search({query='LONGQUERY'..string.rep('x',1000)})", NULL, CLAW_LUA_JOB_DONE); free(json);
             // Execute the checked-in script from an allowed path.
             FILE *src = fopen(argv[2], "rb"); assert(src); char *path; assert(asprintf(&path, "%s/business_tests.lua", data) > 0);

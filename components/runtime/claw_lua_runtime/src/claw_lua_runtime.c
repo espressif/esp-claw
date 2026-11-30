@@ -88,6 +88,7 @@ struct claw_lua_runtime_t {
     lua_module_entry_t *modules;
     lua_cleanup_entry_t *cleanups;
     lua_path_entry_t *paths;
+    atomic_size_t open_files;
     lua_job_t **jobs;
     claw_lua_result_store_handle_t results;
     claw_lua_hw_dispatch_handle_t hw_dispatch;
@@ -171,6 +172,22 @@ bool claw_lua_runtime_path_access(lua_State *L, const char *path, bool write, bo
         return true;
     }
     return !write && claw_lua_result_path_owned(handle->results, path, claw_lua_runtime_context(L));
+}
+
+bool claw_lua_runtime_file_reserve(claw_lua_runtime_handle_t handle)
+{
+    size_t open = atomic_load(&handle->open_files);
+    do {
+        if (open >= CLAW_LUA_MAX_OPEN_FILES) {
+            return false;
+        }
+    } while (!atomic_compare_exchange_weak(&handle->open_files, &open, open + 1));
+    return true;
+}
+
+void claw_lua_runtime_file_release(claw_lua_runtime_handle_t handle)
+{
+    atomic_fetch_sub(&handle->open_files, 1);
 }
 
 static bool runtime_context_valid(const claw_execution_context_t *context)
@@ -961,6 +978,7 @@ esp_err_t claw_lua_runtime_create(const claw_lua_runtime_config_t *config, claw_
         return ESP_ERR_NO_MEM;
     }
     handle->config = *config;
+    atomic_init(&handle->open_files, 0);
     handle->config.system_root = strdup(config->system_root);
     handle->config.data_root = strdup(config->data_root);
     handle->config.results_dir = strdup(config->results_dir);
@@ -1118,72 +1136,16 @@ esp_err_t claw_lua_runtime_add_package_path(claw_lua_runtime_handle_t handle, co
     return ESP_OK;
 }
 
-static int runtime_searcher(lua_State *L)
+static void runtime_add_package_templates(luaL_Buffer *path, const char *directory, size_t length)
 {
-    claw_lua_runtime_handle_t handle = claw_lua_runtime_from_state(L);
-    const char *name = luaL_checkstring(L, 1);
-    if (!name[0] || strchr(name, '/') || strchr(name, '\\') || name[0] == '.' || strstr(name, "..")) {
-        return luaL_error(L, "invalid module path");
+    static const char *const templates[] = {"/" LUA_PATH_MARK ".lua", "/" LUA_PATH_MARK "/init.lua"};
+    for (size_t i = 0; i < sizeof(templates) / sizeof(templates[0]); ++i) {
+        if (luaL_bufflen(path)) {
+            luaL_addstring(path, LUA_PATH_SEP);
+        }
+        luaL_addlstring(path, directory, length);
+        luaL_addstring(path, templates[i]);
     }
-    const char *script = claw_lua_runtime_script_path(L);
-    const char *slash = script ? strrchr(script, '/') : NULL;
-    bool adjacent = slash != NULL;
-    lua_path_entry_t *entry = handle->paths;
-    while (adjacent || entry) {
-        const char *directory = adjacent ? script : entry->directory;
-        size_t directory_length = adjacent ? (size_t)(slash - script) : strlen(directory);
-        if (adjacent) {
-            adjacent = false;
-        } else {
-            entry = entry->next;
-        }
-        size_t size = directory_length + strlen(name) + 6;
-        char *path = malloc(size);
-        if (!path) {
-            return luaL_error(L, "cannot allocate module path");
-        }
-        snprintf(path, size, "%.*s/%s.lua", (int)directory_length, directory, name);
-        char *relative = path + directory_length + 1;
-        for (char *p = relative; p < relative + strlen(name); ++p) {
-            if (*p == '.') {
-                *p = '/';
-            }
-        }
-        if (!claw_lua_runtime_path_access(L, path, false, false)) {
-            free(path);
-            continue;
-        }
-        FILE *file = fopen(path, "rb");
-        if (!file) {
-            free(path);
-            continue;
-        }
-        bool ok = !fseek(file, 0, SEEK_END);
-        long length = ok ? ftell(file) : -1;
-        ok = ok && length >= 0 && (size_t)length <= handle->config.max_script_bytes && !fseek(file, 0, SEEK_SET);
-        char *source = ok ? malloc((size_t)length + 1) : NULL;
-        if (source) {
-            ok = fread(source, 1, (size_t)length, file) == (size_t)length && !ferror(file);
-        } else {
-            ok = false;
-        }
-        if (fclose(file)) {
-            ok = false;
-        }
-        if (!ok) {
-            free(path);
-            free(source);
-            return luaL_error(L, "cannot load module within budget");
-        }
-        int status = luaL_loadbufferx(L, source, (size_t)length, path, "t");
-        free(source); free(path);
-        if (status != LUA_OK) {
-            return lua_error(L);
-        }
-        return 1;
-    }
-    lua_pushliteral(L, "no Lua file in configured module directories");
-    return 1;
 }
 
 void claw_lua_runtime_load_modules(claw_lua_runtime_handle_t handle, lua_State *L)
@@ -1194,9 +1156,20 @@ void claw_lua_runtime_load_modules(claw_lua_runtime_handle_t handle, lua_State *
         lua_pushcfunction(L, entry->open); lua_setfield(L, -2, entry->name);
     }
     lua_pop(L, 1);
-    lua_getfield(L, -1, "searchers");
-    lua_pushcfunction(L, runtime_searcher); lua_rawseti(L, -2, 2);
-    lua_pop(L, 2);
+    // Standard package.path: the entry script's directory, then host-registered library directories.
+    luaL_Buffer path;
+    luaL_buffinit(L, &path);
+    const char *script = claw_lua_runtime_script_path(L);
+    const char *slash = script ? strrchr(script, '/') : NULL;
+    if (slash) {
+        runtime_add_package_templates(&path, script, (size_t)(slash - script));
+    }
+    for (lua_path_entry_t *entry = handle->paths; entry; entry = entry->next) {
+        runtime_add_package_templates(&path, entry->directory, strlen(entry->directory));
+    }
+    luaL_pushresult(&path);
+    lua_setfield(L, -2, "path");
+    lua_pop(L, 1);
 }
 
 static int runtime_cleanup_call(lua_State *L)

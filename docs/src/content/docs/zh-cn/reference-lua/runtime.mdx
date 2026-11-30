@@ -115,4 +115,4 @@ Lua module 负责把具体业务 API 暴露给脚本；原生服务负责状态�
 
 <LinkCard title="Lua 扩展模块" href="./lua-modules" description="可用模块、注册方式与扩展接口" />
 
-文件任务的受控 `require` 搜索器先查找入口脚本所在目录，再查找宿主配置的 Lua 库目录；原生模块优先。App 可以用 `require("helper")` 加载同目录的包内模块。修改 `package.path` 不会增加任意文件系统搜索根。
+`require` 使用标准的 `package.path` 搜索器，原生模块优先。`package.path` 初始为入口脚本所在目录和宿主配置的 Lua 库目录，每个目录对应 `dir/?.lua;dir/?/init.lua`；App 可以用 `require("helper")` 加载同目录的包内模块。脚本可以修改 `package.path`，但只能找到运行时路径策略允许读取的文件。`os.exit([code])` 结束当前脚本（job 或 `thread.run` 启动的子 VM）：成功状态返回 `null` 结果，其他状态以 `script exited with status N` 失败。

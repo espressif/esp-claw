@@ -6,9 +6,19 @@
 // Private VM/job boundary; neither side exposes its owning object layout.
 #pragma once
 #include <stdatomic.h>
+#include <stdio.h>
 #include "claw_lua_module.h"
 #include "claw_lua_ipc.h"
 #include "claw_lua_value.h"
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+
+#ifdef CONFIG_CLAW_LUA_MAX_OPEN_FILES
+#define CLAW_LUA_MAX_OPEN_FILES CONFIG_CLAW_LUA_MAX_OPEN_FILES
+#else
+#define CLAW_LUA_MAX_OPEN_FILES 4
+#endif
 
 typedef struct claw_lua_budget_t *claw_lua_budget_handle_t;
 typedef struct claw_lua_cancel_t *claw_lua_cancel_handle_t;
@@ -47,6 +57,16 @@ void claw_lua_budget_retain(claw_lua_budget_handle_t budget);
 void claw_lua_budget_release(claw_lua_budget_handle_t budget);
 claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char **error);
 const claw_lua_vm_call_t *claw_lua_vm_call(lua_State *L);
+// Ends the job with a process-style exit status; never returns.
+int claw_lua_vm_exit(lua_State *L, int status);
+// Opens the standard libraries with the job's standard streams; the caller keeps owning the streams.
+void claw_lua_stdlib_open(lua_State *L, FILE *input, FILE *output, FILE *error);
+// Runtime-wide slots for files opened through Lua io.
+bool claw_lua_runtime_file_reserve(claw_lua_runtime_handle_t handle);
+void claw_lua_runtime_file_release(claw_lua_runtime_handle_t handle);
+// The VM closes files still tracked at exit, so a script replacing the file finalizer cannot leak them.
+void claw_lua_vm_file_track(lua_State *L, FILE *file);
+void claw_lua_vm_file_untrack(lua_State *L, FILE *file);
 
 const claw_lua_runtime_config_t *claw_lua_runtime_config(claw_lua_runtime_handle_t handle);
 void claw_lua_runtime_load_modules(claw_lua_runtime_handle_t handle, lua_State *L);

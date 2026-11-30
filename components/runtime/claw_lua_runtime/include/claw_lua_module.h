@@ -61,7 +61,8 @@ esp_err_t claw_lua_runtime_register_cleanup(claw_lua_runtime_handle_t handle, cl
 /**
  * @brief Add a search directory for Lua require() module resolution
  *
- *        Directory must reside under system_root or data_root. Duplicate directories are ignored.
+ *        Each VM's package.path lists the entry script's directory, then these directories in
+ *        registration order, as dir/?.lua;dir/?/init.lua. Directory must reside under system_root or data_root. Duplicate directories are ignored.
  *        Must be called before claw_lua_runtime_start().
  *
  * @param[in] handle     Lua runtime handle
@@ -104,12 +105,12 @@ const claw_execution_context_t *claw_lua_runtime_context(lua_State *L);
 void *claw_lua_module_context(lua_State *L, const char *name);
 
 /**
- * @brief Check whether cancellation or deadline expiration has been triggered for a VM
+ * @brief Check whether cancellation, deadline expiration or os.exit has ended a VM's work
  *
  * @param[in] L  Lua state of a managed VM
  *
  * @return
- *       - true   Cancellation requested or deadline reached
+ *       - true   Cancellation requested, deadline reached or os.exit called
  *       - false  Still active, or L is not managed
  */
 bool claw_lua_runtime_stop_requested(lua_State *L);

@@ -60,7 +60,7 @@ def main():
     cjson = MANAGED / 'espressif__cjson/cJSON'
     sources = [p for p in lua.glob('*.c') if p.name not in {'lua.c', 'luac.c', 'onelua.c'}]
     sources += [RUNTIME / 'src' / name for name in (
-        'claw_lua_value.c', 'claw_lua_buffer.c', 'claw_lua_vm.c', 'claw_lua_runtime.c', 'claw_lua_ipc.c', 'claw_lua_result.c', 'claw_lua_development.c')]
+        'claw_lua_value.c', 'claw_lua_buffer.c', 'claw_lua_vm.c', 'claw_lua_stdlib.c', 'claw_lua_runtime.c', 'claw_lua_ipc.c', 'claw_lua_result.c', 'claw_lua_development.c')]
     sources += [RUNTIME / 'test_host/host_platform.c', RUNTIME / 'test_host/host_sync.c', cjson / 'cJSON.c',
                 REPO / 'components/foundation/claw_hw_registry/src/claw_hw_registry.c',
                 REPO / 'components/foundation/claw_utils/src/claw_png.c',

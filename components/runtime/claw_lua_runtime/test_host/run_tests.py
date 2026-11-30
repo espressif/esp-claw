@@ -90,7 +90,7 @@ def main():
         cjson = MANAGED / 'espressif__cjson/cJSON'
         thread = REPO / 'components/lua_modules/lua_module_thread'
         runtime_sources = [p for p in sources if p.name != 'test_value.c']
-        runtime_sources += [cjson / 'cJSON.c', COMPONENT / 'src/claw_lua_ipc.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_vm.c',
+        runtime_sources += [cjson / 'cJSON.c', COMPONENT / 'src/claw_lua_ipc.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_vm.c', COMPONENT / 'src/claw_lua_stdlib.c',
                             COMPONENT / 'src/claw_lua_development.c', REPO / 'components/foundation/claw_hw_registry/src/claw_hw_registry.c',
                             REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_runtime.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_result.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_buffer.c',
                             REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', REPO / 'components/runtime/claw_lua_runtime/test_host/test_runtime.c',
@@ -113,6 +113,8 @@ def main():
             shutil.copy(thread / 'test/thread_ipc_benchmark.lua', Path(directory) / 'data/thread_test')
             shutil.copy(image / 'test_host/frame_transfer.lua', Path(directory) / 'data/thread_test')
             shutil.copy(image / 'test_host/frame_transform.lua', Path(directory) / 'data/thread_test')
+            (Path(directory) / 'data/environment').mkdir()
+            shutil.copy(HERE / 'environment.lua', Path(directory) / 'data/environment/main.lua')
             subprocess.run([str(binary), directory], check=True)
         if suite == 'runtime':
             return

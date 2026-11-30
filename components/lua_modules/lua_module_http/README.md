@@ -55,7 +55,7 @@ The module does not implement automatic retry or resume.
 For a slow file download, give the Lua job more time than the HTTP request.
 For example, submit this with `lua_exec.timeout_ms = 660000`, or save the code
 as a Lua file and submit it with `lua_run.timeout_ms = 660000` for background work.
-The device Lua VM does not expose `io`. Resolve the writable root with `storage`.
+Resolve the writable root with `storage`.
 
 ```lua
 local storage = require("storage")

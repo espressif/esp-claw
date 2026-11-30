@@ -115,4 +115,4 @@ Lua modules expose specific business APIs to scripts; native services own state,
 
 <LinkCard title="Lua extension modules" href="./lua-modules" description="Available modules, registration, and extension APIs" />
 
-For file jobs, the controlled `require` searcher checks the entry script's directory before host-configured Lua library directories; native modules take precedence. Apps can load adjacent package modules with `require("helper")`. Changing `package.path` does not add arbitrary filesystem search roots.
+`require` uses the standard `package.path` searcher; native modules take precedence. `package.path` starts with the entry script's directory and host-configured Lua library directories, each as `dir/?.lua;dir/?/init.lua`; Apps can load adjacent package modules with `require("helper")`. Scripts may change `package.path`, but only files the runtime path policy allows reading are found. `os.exit([code])` ends the current script (the job or a child VM started by `thread.run`): a success status returns a `null` result, any other status fails it with `script exited with status N`.
