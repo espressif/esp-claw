@@ -18,7 +18,11 @@ menu "Lua runtime budgets"
     config CLAW_LUA_MAX_VM_BYTES
         int "Lua allocation budget shared by a job and its children"
         range 32768 4194304
+        default 4194304 if SPIRAM
         default 524288
+        help
+            Caps one job family's Lua heap and native buffers so a runaway script fails alone
+            instead of exhausting memory shared with the agent, network and drivers.
     config CLAW_LUA_MAX_RESULT_BYTES
         int "Maximum encoded result bytes"
         range 1024 262144
