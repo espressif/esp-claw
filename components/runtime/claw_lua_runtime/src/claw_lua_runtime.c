@@ -144,6 +144,11 @@ const char *claw_lua_runtime_temp_root(lua_State *L)
     return claw_lua_runtime_from_state(L)->config.temp_root;
 }
 
+const char *claw_lua_runtime_command_module(lua_State *L)
+{
+    return claw_lua_runtime_from_state(L)->config.command_module;
+}
+
 static bool runtime_under_casefold(const char *root, const char *path)
 {
     size_t length = strlen(root);
@@ -957,7 +962,7 @@ esp_err_t claw_lua_runtime_create(const claw_lua_runtime_config_t *config, claw_
             config->system_root[0] != '/' || config->data_root[0] != '/' ||
             strstr(config->system_root, "..") || strstr(config->data_root, "..") || strstr(config->results_dir, "..") ||
             (config->temp_root && (config->temp_root[0] != '/' || strstr(config->temp_root, ".."))) ||
-            !config->max_jobs || config->max_jobs > LUA_RUNTIME_MAX_SLOTS || !config->max_concurrent ||
+            (config->command_module && !config->command_module[0]) || !config->max_jobs || config->max_jobs > LUA_RUNTIME_MAX_SLOTS || !config->max_concurrent ||
             config->max_concurrent >= config->max_jobs || !config->max_script_bytes || !config->max_args_bytes ||
             !config->max_vm_bytes || !config->max_result_bytes || !config->max_inline_result_bytes ||
             config->max_inline_result_bytes > config->max_result_bytes || !config->log_bytes ||
@@ -978,15 +983,17 @@ esp_err_t claw_lua_runtime_create(const claw_lua_runtime_config_t *config, claw_
     handle->config.data_root = strdup(config->data_root);
     handle->config.results_dir = strdup(config->results_dir);
     handle->config.temp_root = config->temp_root ? strdup(config->temp_root) : NULL;
+    handle->config.command_module = config->command_module ? strdup(config->command_module) : NULL;
     handle->jobs = calloc(config->max_jobs, sizeof(*handle->jobs));
     bool mutex_ready = pthread_mutex_init(&handle->mutex, NULL) == 0;
     if (!mutex_ready || !handle->config.system_root || !handle->config.data_root || !handle->config.results_dir ||
-            (config->temp_root && !handle->config.temp_root) || !handle->jobs) {
+            (config->temp_root && !handle->config.temp_root) || (config->command_module && !handle->config.command_module) ||
+            !handle->jobs) {
         if (mutex_ready) {
             pthread_mutex_destroy(&handle->mutex);
         }
         free((void *)handle->config.system_root); free((void *)handle->config.data_root); free((void *)handle->config.results_dir);
-        free((void *)handle->config.temp_root);
+        free((void *)handle->config.temp_root); free((void *)handle->config.command_module);
         free(handle->jobs); free(handle); return ESP_ERR_NO_MEM;
     }
     esp_err_t err = claw_lua_result_store_create(config, &handle->results);
@@ -1040,7 +1047,7 @@ esp_err_t claw_lua_runtime_delete(claw_lua_runtime_handle_t handle)
     claw_lua_result_store_delete(handle->results);
     pthread_mutex_destroy(&handle->mutex);
     free((void *)handle->config.system_root); free((void *)handle->config.data_root); free((void *)handle->config.results_dir);
-    free((void *)handle->config.temp_root);
+    free((void *)handle->config.temp_root); free((void *)handle->config.command_module);
     free(handle->jobs); free(handle);
     return ESP_OK;
 }

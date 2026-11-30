@@ -22,11 +22,6 @@
 #include "lua_module_runtime.h"
 #include "lua_module_scheduler.h"
 #include "lua_module_skill.h"
-#if CONFIG_APP_LUA_MODULE_CLI
-#include "claw_version.h"
-#include "esp_heap_caps.h"
-#include "lua_module_cli.h"
-#endif
 #if CONFIG_APP_MCP_SERVER
 #include "lua_module_mcp_server.h"
 #endif
@@ -153,8 +148,6 @@
 static const char *TAG = "app_lua_modules";
 
 #define APP_LUA_PATH_SIZE        128
-#define APP_CLI_MAX_COMMANDS     8
-#define APP_CLI_OUTPUT_BYTES     4096
 #define APP_SEARCH_DEFAULT       "brave"
 
 struct app_lua_modules_t {
@@ -288,49 +281,6 @@ static const claw_lua_module_desc_t *const s_modules[] = {
 
 /* Modules bound to application services or settings */
 
-#if CONFIG_APP_LUA_MODULE_CLI
-// Bounded, side-effect-free diagnostics with explicit per-call output streams.
-static int cli_version(lua_cli_call_handle_t call, int argc, const char *const *argv, void *ctx)
-{
-    (void)argv;
-    (void)ctx;
-    if (argc != 1) {
-        return 2;
-    }
-    return fprintf(lua_cli_call_output(call), "ESP-Claw %s (%s)\n", claw_get_version(), claw_get_git_version()) < 0;
-}
-
-static int cli_memory(lua_cli_call_handle_t call, int argc, const char *const *argv, void *ctx)
-{
-    (void)argv;
-    (void)ctx;
-    if (argc != 1) {
-        return 2;
-    }
-    return fprintf(lua_cli_call_output(call), "internal_free=%zu psram_free=%zu bytes\n",
-                   heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-                   heap_caps_get_free_size(MALLOC_CAP_SPIRAM)) < 0;
-}
-
-static esp_err_t install_cli(claw_lua_runtime_handle_t runtime, void *ctx)
-{
-    (void)ctx;
-    static const lua_cli_command_t commands[] = {
-        {.name = "version", .description = "Firmware version", .usage = "version", .execute = cli_version},
-        {.name = "memory", .description = "Free internal and PSRAM memory", .usage = "memory", .execute = cli_memory},
-    };
-    const lua_cli_config_t config = {.max_commands = APP_CLI_MAX_COMMANDS, .max_output_bytes = APP_CLI_OUTPUT_BYTES};
-    lua_cli_handle_t module;
-    esp_err_t err = lua_module_cli_register(runtime, &config, &module);
-    for (size_t i = 0; err == ESP_OK && i < sizeof(commands) / sizeof(commands[0]); ++i) {
-        err = lua_cli_register_command(module, &commands[i]);
-    }
-    return err;
-}
-
-static const claw_lua_module_desc_t s_cli_desc = {.id = "cli", .install = install_cli};
-#endif
-
 #if CONFIG_APP_LUA_MODULE_MCP
 static esp_err_t install_mcp(claw_lua_runtime_handle_t runtime, void *ctx)
 {
@@ -462,9 +412,6 @@ static esp_err_t add_modules(claw_lua_module_registry_handle_t registry, const a
         const claw_lua_module_desc_t *desc;
         void *ctx;
     } bound[] = {
-#if CONFIG_APP_LUA_MODULE_CLI
-        {&s_cli_desc, NULL},
-#endif
 #if CONFIG_APP_MCP_SERVER
         {&lua_module_mcp_server_desc, config->mcp_server},
 #endif

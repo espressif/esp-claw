@@ -93,6 +93,8 @@ typedef struct {
     const char *data_root;                  /*!< Writable DATA filesystem root path (required) */
     const char *temp_root;                  /*!< Optional writable root for os.tmpname files; NULL disables it */
     const char *results_dir;                /*!< Writable subdirectory under data_root for result files (required) */
+    const char *command_module;             /*!< Optional Lua module whose execute(command) returning stdout, stderr and
+                                                 status backs os.execute and io.popen; NULL disables both */
     claw_hw_registry_handle_t hw_registry;  /*!< Optional borrowed hardware registry handle */
     claw_lua_job_event_cb_t on_job_event;   /*!< Optional callback invoked on job status transitions */
     void *user_ctx;                         /*!< User context passed to on_job_event */

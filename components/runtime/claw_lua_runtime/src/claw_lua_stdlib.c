@@ -26,6 +26,15 @@
 #define STDLIB_DEBUG_INFO_ALL "Slnrtu"
 #define STDLIB_C_LOCALE "C"
 #define STDLIB_TMPNAME_TEMPLATE "lua_XXXXXX"
+#define STDLIB_COMMAND_FUNCTION "execute"
+
+// Upvalues shared by os.execute and io.popen.
+enum {
+    STDLIB_UPVALUE_ORIGINAL = 1,
+    STDLIB_UPVALUE_REQUIRE,
+    STDLIB_UPVALUE_OUTPUT,
+    STDLIB_UPVALUE_ERROR,
+};
 
 // Calls the original function in upvalue 1 with the current arguments.
 static int stdlib_delegate(lua_State *L)
@@ -216,15 +225,146 @@ static int stdlib_os_clock(lua_State *L)
 }
 #endif
 
-// No command processor: like system() reporting none, and like a command system() could not start.
+// Calls require(module).execute(command) with (require, module, command) and checks its results.
+static int stdlib_command_call(lua_State *L)
+{
+    const char *module = lua_tostring(L, 2);
+    lua_pushvalue(L, 1);
+    lua_pushvalue(L, 2);
+    lua_call(L, 1, 1);
+    lua_getfield(L, -1, STDLIB_COMMAND_FUNCTION);
+    lua_pushvalue(L, 3);
+    lua_call(L, 1, 3);
+    if (lua_type(L, -3) != LUA_TSTRING || lua_type(L, -2) != LUA_TSTRING || !lua_isinteger(L, -1)) {
+        return luaL_error(L, "%s." STDLIB_COMMAND_FUNCTION " must return stdout, stderr and an integer status", module);
+    }
+    return 3;
+}
+
+// Pushes stdlib_command_call and its 3 arguments; `command` is an absolute index.
+static void stdlib_command_push(lua_State *L, const char *module, int command)
+{
+    lua_pushcfunction(L, stdlib_command_call);
+    lua_pushvalue(L, lua_upvalueindex(STDLIB_UPVALUE_REQUIRE));
+    lua_pushstring(L, module);
+    lua_pushvalue(L, command);
+}
+
+// Child output goes straight to the job's own streams, as with an inherited descriptor.
+static void stdlib_command_write(lua_State *L, int upvalue, int text)
+{
+    FILE *file = lua_touserdata(L, lua_upvalueindex(upvalue));
+    size_t length = 0;
+    const char *data = lua_tolstring(L, text, &length);
+    fwrite(data, 1, length, file);
+    fflush(file);
+}
+
+// os.execute's (true|fail, "exit", status); the status is already an exit code, not a wait status.
+static int stdlib_exit_result(lua_State *L, lua_Integer status)
+{
+    if (status == 0) {
+        lua_pushboolean(L, 1);
+    } else {
+        luaL_pushfail(L);
+    }
+    lua_pushliteral(L, "exit");
+    lua_pushinteger(L, status);
+    return 3;
+}
+
+// Without a command module this matches system() reporting no processor and a command that cannot start.
 static int stdlib_os_execute(lua_State *L)
 {
+    const char *module = claw_lua_runtime_command_module(L);
     if (!luaL_optstring(L, 1, NULL)) {
-        lua_pushboolean(L, 0);
+        lua_pushboolean(L, module != NULL);
         return 1;
     }
-    errno = ENOSYS;
-    return luaL_execresult(L, -1);
+    if (!module) {
+        errno = ENOSYS;
+        return luaL_execresult(L, -1);
+    }
+    lua_settop(L, 1);
+    stdlib_command_push(L, module, 1);
+    lua_call(L, 3, 3);
+    stdlib_command_write(L, STDLIB_UPVALUE_OUTPUT, -3);
+    stdlib_command_write(L, STDLIB_UPVALUE_ERROR, -2);
+    return stdlib_exit_result(L, lua_tointeger(L, -1));
+}
+
+// liolib treats the userdata as a luaL_Stream, so the stream must stay the first member.
+typedef struct {
+    luaL_Stream stream;
+    const char *data;
+    size_t length;
+    size_t offset;
+    lua_Integer status;
+} stdlib_pipe_t;
+
+static ssize_t stdlib_pipe_read(void *cookie, char *buffer, size_t size)
+{
+    stdlib_pipe_t *pipe = cookie;
+    size_t count = pipe->length - pipe->offset;
+    count = count < size ? count : size;
+    memcpy(buffer, pipe->data + pipe->offset, count);
+    pipe->offset += count;
+    return (ssize_t)count;
+}
+
+static int stdlib_pipe_close(lua_State *L)
+{
+    stdlib_pipe_t *pipe = luaL_checkudata(L, 1, LUA_FILEHANDLE);
+    claw_lua_vm_file_untrack(L, pipe->stream.f);
+    fclose(pipe->stream.f);
+    pipe->stream.f = NULL;
+    claw_lua_runtime_file_release(claw_lua_runtime_from_state(L));
+    return stdlib_exit_result(L, pipe->status);
+}
+
+// The command runs to completion first; the returned file reads its captured stdout.
+static int stdlib_io_popen(lua_State *L)
+{
+    const char *module = claw_lua_runtime_command_module(L);
+    if (!module) {
+        return stdlib_delegate(L);
+    }
+    const char *command = luaL_checkstring(L, 1);
+    const char *mode = luaL_optstring(L, 2, "r");
+    luaL_argcheck(L, (mode[0] == 'r' || mode[0] == 'w') && !mode[1], 2, "invalid mode");
+    if (mode[0] != 'r') {
+        return stdlib_fail(L, ENOTSUP, command);
+    }
+    lua_settop(L, 1);
+    // Closed until the stream exists, so a raised error leaves nothing for the finalizer to release.
+    stdlib_pipe_t *pipe = lua_newuserdatauv(L, sizeof(*pipe), 1);
+    memset(pipe, 0, sizeof(*pipe));
+    luaL_setmetatable(L, LUA_FILEHANDLE);
+    // Everything that can raise before the protected call happens before the slot is taken.
+    stdlib_command_push(L, module, 1);
+    if (!stdlib_file_reserve(L)) {
+        return stdlib_fail(L, EMFILE, command);
+    }
+    claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    if (lua_pcall(L, 3, 3, 0) != LUA_OK) {
+        claw_lua_runtime_file_release(runtime);
+        return lua_error(L);
+    }
+    stdlib_command_write(L, STDLIB_UPVALUE_ERROR, -2);
+    pipe->data = lua_tolstring(L, -3, &pipe->length);
+    pipe->status = lua_tointeger(L, -1);
+    lua_pushvalue(L, -3);
+    lua_setiuservalue(L, 2, 1);
+    pipe->stream.f = fopencookie(pipe, "r", (cookie_io_functions_t) {.read = stdlib_pipe_read});
+    if (!pipe->stream.f) {
+        int error = errno;
+        claw_lua_runtime_file_release(runtime);
+        return stdlib_fail(L, error, command);
+    }
+    pipe->stream.closef = stdlib_pipe_close;
+    claw_lua_vm_file_track(L, pipe->stream.f);
+    lua_settop(L, 2);
+    return 1;
 }
 
 // Only the C locale is available; changing the process-wide locale would affect every task.
@@ -444,6 +584,17 @@ static void stdlib_set(lua_State *L, const char *name, lua_CFunction function)
     lua_setfield(L, -2, name);
 }
 
+// Like stdlib_wrap, adding the original require and the job's output and error streams as upvalues.
+static void stdlib_wrap_command(lua_State *L, const char *name, lua_CFunction function, FILE *output, FILE *error)
+{
+    lua_getfield(L, -1, name);
+    lua_getglobal(L, "require");
+    lua_pushlightuserdata(L, output);
+    lua_pushlightuserdata(L, error);
+    lua_pushcclosure(L, function, STDLIB_UPVALUE_ERROR);
+    lua_setfield(L, -2, name);
+}
+
 static void stdlib_stream(lua_State *L, const char *name, FILE *file)
 {
     lua_getfield(L, -1, name);
@@ -495,6 +646,7 @@ void claw_lua_stdlib_open(lua_State *L, FILE *input, FILE *output, FILE *error)
     stdlib_wrap(L, "input", stdlib_io_input);
     stdlib_wrap(L, "output", stdlib_io_output);
     stdlib_set(L, "tmpfile", stdlib_io_tmpfile);
+    stdlib_wrap_command(L, "popen", stdlib_io_popen, output, error);
     // The default input/output registry entries reference these same handles.
     stdlib_stream(L, "stdin", input);
     stdlib_stream(L, "stdout", output);
@@ -513,7 +665,7 @@ void claw_lua_stdlib_open(lua_State *L, FILE *input, FILE *output, FILE *error)
 #ifdef STDLIB_TASK_CPU_TIME
     stdlib_set(L, "clock", stdlib_os_clock);
 #endif
-    stdlib_set(L, "execute", stdlib_os_execute);
+    stdlib_wrap_command(L, "execute", stdlib_os_execute, output, error);
     stdlib_set(L, "exit", stdlib_os_exit);
     lua_pop(L, 1);
 

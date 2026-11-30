@@ -86,10 +86,6 @@ dependencies:
     path: ../../../components/lua_modules/lua_module_mcp
   lua_module_mcp_server:
     path: ../../../components/lua_modules/lua_module_mcp_server
-  lua_module_cli:
-    rules:
-    - if: $CONFIG{APP_LUA_MODULE_CLI} == True
-    path: ../../../components/lua_modules/lua_module_cli
   lua_driver_adc:
     rules:
     - if: $CONFIG{APP_LUA_DRIVER_ADC} == True

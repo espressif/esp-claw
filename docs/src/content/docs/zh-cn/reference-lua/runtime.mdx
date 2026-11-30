@@ -96,6 +96,12 @@ return require("agent_test").run {
 }
 ```
 
+`require("sh")` 提供一个精简的 POSIX shell 子集，用于查看设备和处理文件：文件命令 `ls`、`cat`、`head`、`tail`、`wc`、`mkdir`、`rm`、`cp`、`mv`、`touch`、`cd`、`df`，文本命令 `echo`、`grep`、`find`、`sort`、`uniq`、`cut`、`sed -n`、`hexdump`，控制命令 `true`、`false`、`sleep`、`test`/`[`，系统命令 `date`、`uptime`、`free`、`tasks`（FreeRTOS 任务的 CPU 占比、核心与剩余栈），以及启用 `net` 模块后的 `ping`、`dns`、`ifinfo`。命令行支持 `|`、`;`、`&&`、`||`，以及 `>`、`>>`、`<`、`2>`、`2>&1` 重定向和 `/dev/null`；不支持变量、`&` 和命令替换，只支持文档列出的选项。`sh.run(command)` 合并 stdout 与 stderr，退出码为 0 时返回文本，否则返回 `nil, err`；`sh.execute(command)` 返回 `stdout, stderr, status`。相对路径以 DATA 根目录为基准，输出超过上限时截断并给出提示。`sh.edit(path, old, new)` 按唯一匹配替换文件文本。所有文件访问遵循路径策略。
+
+```lua
+return require("sh").run("find . -name '*.log' | head -n 5")
+```
+
 `runtime.diagnostics({job_id?,since_seq?,max_bytes?})` 返回任务与日志快照，默认查询当前任务；继承 `lua_jobs` 的归属、游标和大小限制。执行错误包含有界调用堆栈；LVGL 回调错误和已接入的原生操作诊断写入所属 job 日志。它不捕获全局 ESP 日志。任务快照还包含入口路径和关联标识。
 
 `runtime.capabilities()` 返回模块发现结果与资源查询支持状态；模块就绪状态明确为 `unknown`，需通过模块自身 API 确认。`runtime.resources(resource?)` 返回已登记资源的共享/独占策略、占用者、用户数与可申请状态；`display.status()` 和 `lvgl.status()` 补充显示占用 job。资源占用不代表电气或硬件就绪，也不授予其他任务的访问权。 `limits` 表提供实际任务数／并发数、脚本／参数／VM／结果／日志预算、默认超时和嵌套限制。

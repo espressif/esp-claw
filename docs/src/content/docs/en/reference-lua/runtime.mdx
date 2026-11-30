@@ -96,6 +96,12 @@ return require("agent_test").run {
 }
 ```
 
+`require("sh")` provides a small POSIX shell subset for inspecting the device and handling files: file commands `ls`, `cat`, `head`, `tail`, `wc`, `mkdir`, `rm`, `cp`, `mv`, `touch`, `cd` and `df`; text commands `echo`, `grep`, `find`, `sort`, `uniq`, `cut`, `sed -n` and `hexdump`; control commands `true`, `false`, `sleep` and `test`/`[`; system commands `date`, `uptime`, `free` and `tasks` (FreeRTOS task CPU share, core and free stack); and, with the `net` module enabled, `ping`, `dns` and `ifinfo`. Command lines support `|`, `;`, `&&` and `||`, plus `>`, `>>`, `<`, `2>` and `2>&1` redirection and `/dev/null`; variables, `&` and command substitution are not supported, and only the documented options are accepted. `sh.run(command)` merges stdout and stderr and returns the text when the exit status is 0, otherwise `nil, err`; `sh.execute(command)` returns `stdout, stderr, status`. Relative paths start at the DATA root, and output over the limit is truncated with a note. `sh.edit(path, old, new)` replaces a unique text match in a file. All file access follows the path policy.
+
+```lua
+return require("sh").run("find . -name '*.log' | head -n 5")
+```
+
 `runtime.diagnostics({job_id?,since_seq?,max_bytes?})` returns job and log snapshots, defaulting to the current job, with the same ownership, cursor and size rules as `lua_jobs`. Execution errors include bounded tracebacks; LVGL callback failures and integrated native-operation diagnostics are written to the owning job log. This does not capture global ESP logs. Job snapshots also contain the entry path and correlation identifiers.
 
 `runtime.capabilities()` returns module discovery and resource-query support; module readiness is explicitly `unknown` until checked through the module's own API. `runtime.resources(resource?)` returns registered resource policies, owners, user counts and claim availability; `display.status()` and `lvgl.status()` add the display owner job. Occupancy does not establish electrical/hardware readiness or grant access to other jobs. Its `limits` table reports actual job/concurrency, script/argument/VM/result/log budgets, the default timeout and nesting limit.

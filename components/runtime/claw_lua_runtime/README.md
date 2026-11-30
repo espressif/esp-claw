@@ -79,9 +79,18 @@ command or changes process state:
   like POSIX Lua; without `temp_root` it raises its standard error. Edge Agent
   uses the RAM filesystem on PSRAM boards, so these files vanish on reboot and
   cannot be renamed into DATA. `io.tmpfile` fails with `EACCES` because the C library
-  places temporary files outside the policy. `os.execute` reports no command
-  processor, `io.popen` is not supported and `os.setlocale` only accepts the C
+  places temporary files outside the policy. `os.setlocale` only accepts the C
   locale.
+- `command_module` names the Lua module that acts as the command processor;
+  Edge Agent sets `"sh"`. `os.execute(command)` calls its
+  `execute(command) -> stdout, stderr, status`, writes both texts to the job's
+  `io.stdout` and `io.stderr`, and returns `true|nil, "exit", status`.
+  `io.popen(command)` runs the command to completion and returns a read-only
+  file over its stdout that holds an open-file slot; `close` returns the exit
+  status, and mode `"w"` fails with `ENOTSUP`. `sh` captures at most 64 KiB of
+  stdout; cut output adds a note on stderr and makes the status 1. Without `command_module`,
+  `os.execute()` returns `false`, a command fails with `ENOSYS` and `io.popen`
+  raises its standard "not supported" error.
 - `debug` contains `traceback` and `getinfo` without option `f`, so a script
   can find its path with `debug.getinfo(1, "S").source`. Function references,
   hooks, locals, upvalues and the registry are withheld because they could

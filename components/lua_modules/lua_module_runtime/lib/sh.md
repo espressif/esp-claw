@@ -1,0 +1,63 @@
+# sh
+
+`require("sh")` runs a small POSIX shell subset and returns its text output. It is pure Lua over
+`io`, `os` and `storage`; `sleep`, system and network commands also need `time`, `system` and `net`.
+For structured data call native APIs such as `storage.listdir`, `system.tasks` and `net.ping`.
+
+```lua
+return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relative to the DATA root
+```
+
+## API
+
+- `run(command, options?)` merges stderr into stdout and returns the text when the exit status is
+  0, otherwise `nil, {code = "command_failed", message, status, output}`; return both and report
+  `message` instead of retrying variations. Options: `cwd`, the
+  absolute starting directory (default: the DATA root), and `max_bytes`, the output limit 1–65536
+  (default 8192).
+- `execute(command, options?)` returns `stdout, stderr, status` like a POSIX shell; `max_bytes`
+  defaults to 65536, and cut stdout turns status 0 into 1. `os.execute` and `io.popen` use it.
+- `<name>(arg, ...)`, for example `sh.grep("-n", "TODO", path)`, runs one command with literal
+  string arguments, without quoting or globbing, and returns like `run`.
+- `edit(path, old, new, options?)` replaces the exact text `old` in a file of at most 256 KiB and
+  returns `{replacements, bytes}`. It fails when `old` is missing, or occurs more than once unless
+  `options.all` is true.
+
+## Command line
+
+- Single quotes, double quotes (with `\"` and `\\` escapes) and backslashes quote text. Unquoted
+  `*` and `?` in the last path component expand to sorted entries; unmatched globs stay literal.
+- `|` pipes output (at most 256 KiB between commands); `;`, newlines, `&&` and `||` chain commands
+  by exit status. `<`, `>`, `>>`, `2>`, `2>>`, `2>&1` and `>&2` apply left to right before the
+  command runs; `/dev/null` discards. `#` starts a comment.
+- `&`, here-documents, unquoted `$`, backticks and parentheses are rejected; quote patterns such as
+  `'end$'`. `cd` changes the directory for later commands of the same call.
+- Exit status: 0 success, 1 failure (`grep` without a match too), 2 syntax error, 127 unknown command.
+- Output over `max_bytes` is dropped while commands run to completion; an
+  `[output truncated ...]` note follows.
+- `COMMAND --help` prints usage; `help` lists commands. Unsupported options fail.
+
+## Commands
+
+- Files: `pwd`, `cd`, `ls [-alh]`, `cat [-n]`, `head [-n N | -N] [-c BYTES]`,
+  `tail [-n N | -n +K | -N]`, `wc [-lwc]`, `mkdir [-p]`, `rm [-rf]`, `touch`,
+  `cp SOURCE... DEST` (files only), `mv SOURCE... DEST` (keeps an existing destination), `df [-h]`.
+- Text: `echo [-n]`, `grep [-ivnclFr] [-m N] [-e PATTERN | PATTERN]`, `sort [-rnu] [-k N[,M]] [-t SEP]`,
+  `find [PATH...] [-name GLOB] [-iname GLOB] [-type f|d] [-maxdepth N]`, `uniq [-cd]`,
+  `cut -f LIST [-d SEP] | -c LIST`, `sed -n 'Np' | 'A,Bp' | 'A,$p'`, `hexdump [-C] [-n LEN]`.
+- Control: `true`, `false`, `sleep SECONDS`, `test`/`[ ]` with `-e -f -d -s -n -z`, `=`, `!=`, `!`.
+- System: `date [+FORMAT]` (`os.date` format plus `%s`), `uptime`, `free [-h]`,
+  `tasks [-s cpu|stack|name|prio] [-n N] [-i MS]`.
+- Network: `ping [-c COUNT] [-i SECONDS] [-W SECONDS] [-s SIZE] HOST`, `dns NAME...`, `ifinfo [KEY]`.
+
+Text commands take files, or read the pipeline input when given none or `-`. `grep` uses Lua
+patterns (`%d`, `%s`, `.-`, `^`, `$`); `-F` matches literal text, `-r` searches directories.
+`find` and `grep -r` print absolute paths, descend at most 16 levels and fail beyond 4096 entries.
+`sort -k N` keys on fields N to the end of the line. `tasks` shows pinned core, minimum free stack
+and, with run time statistics, CPU share over `-i MS` (default 500). `ping` allows count 1–20.
+
+## Limits
+
+File access follows the runtime path policy. Commands share the job's memory budget, deadline and
+cancellation. `sleep`, `ping` (about a second per request) and DNS lookups block the job while they
+wait, so give `lua_exec` a matching timeout.

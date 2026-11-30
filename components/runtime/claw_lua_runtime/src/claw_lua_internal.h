@@ -99,6 +99,8 @@ bool claw_lua_runtime_cleanup_modules(claw_lua_runtime_handle_t handle, lua_Stat
 bool claw_lua_runtime_path_allowed(claw_lua_runtime_handle_t handle, const char *path);
 // Writable directory for os.tmpname files, or NULL when the runtime has none.
 const char *claw_lua_runtime_temp_root(lua_State *L);
+// Lua module backing os.execute and io.popen, or NULL when commands are disabled.
+const char *claw_lua_runtime_command_module(lua_State *L);
 esp_err_t claw_lua_runtime_execute_child(const claw_lua_vm_call_t *parent,
                                          const claw_lua_request_t *request, char **out_json);
 

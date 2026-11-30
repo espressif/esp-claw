@@ -197,6 +197,12 @@ const char *claw_lua_runtime_temp_root(lua_State *L)
     return SIM_TEMP_ROOT;
 }
 
+const char *claw_lua_runtime_command_module(lua_State *L)
+{
+    (void)L;
+    return NULL;
+}
+
 void claw_lua_buffer_release(claw_lua_buffer_handle_t handle)
 {
     if (handle && handle->data) {

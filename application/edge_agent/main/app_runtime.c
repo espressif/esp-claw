@@ -45,6 +45,7 @@
 #define APP_STARTUP_EVENT_TYPE     "startup"
 #define APP_STARTUP_EVENT_KEY      "boot_completed"
 #define APP_STARTUP_EVENT_PAYLOAD  "{\"phase\":\"boot_completed\"}"
+#define APP_LUA_COMMAND_MODULE     "sh"       // lua_module_runtime's shell, backing os.execute and io.popen
 
 static const char *TAG = "app_runtime";
 
@@ -187,6 +188,7 @@ static esp_err_t create_lua_runtime(app_runtime_handle_t rt)
     config.data_root = claw_paths_get(CLAW_PATH_DATA);
     config.temp_root = claw_paths_get(CLAW_PATH_TEMP);
     config.results_dir = rt->paths.lua_results_dir;
+    config.command_module = APP_LUA_COMMAND_MODULE;
     config.hw_registry = rt->hardware;
     config.on_job_event = lua_job_event;
     ESP_RETURN_ON_ERROR(claw_lua_runtime_create(&config, &rt->lua), TAG, "Create Lua runtime");

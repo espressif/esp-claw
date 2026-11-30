@@ -42,7 +42,7 @@ struct LuaTool {
 impl LuaTool {
     fn new(kind: Kind, host: LuaHost) -> Self {
         let (name, description, properties, required) = match kind {
-            Kind::Exec => ("lua_exec", "Execute Lua code or a file and await its return value. Use require('runtime').modules() to discover modules and docs. Logs are separate; large results return a file reference.", json!({
+            Kind::Exec => ("lua_exec", "Execute Lua code or a file and await its return value. For shell-style inspection and file chores, return require('sh').run('ls -l logs | tail -n 5'). Use require('runtime').modules() to discover modules and docs, including sh's commands. Logs are separate; large results return a file reference.", json!({
                 "code":{"type":"string","description":"Lua source; supply exactly one of code or path (max 64 KiB)."},
                 "path":{"type":"string","description":"Absolute DATA or SYSTEM Lua file; at most 255 UTF-8 bytes."},
                 "args":{"description":"JSON input available as args; at most 64 KiB."},

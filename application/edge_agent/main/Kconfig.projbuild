@@ -44,13 +44,6 @@ menu "App Config"
             help
                 Run the persistent native scheduler independently of Lua module visibility.
 
-        config APP_LUA_MODULE_CLI
-            bool "Enable bounded Lua CLI module"
-            default y
-            help
-                Expose host-registered commands through bounded per-call output streams.
-                This is independent of the UART/USB interactive console.
-
         config APP_LUA_MODULE_MCP
             bool "Enable MCP Lua client module"
             default y

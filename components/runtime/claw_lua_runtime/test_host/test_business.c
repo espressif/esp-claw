@@ -206,7 +206,8 @@ int main(int argc, char **argv)
     assert(claw_hw_registry_claim(hardware, &claim, &claim_id) == ESP_OK);
     claw_lua_runtime_config_t config = {.max_jobs = 8, .max_concurrent = 4, .max_script_bytes = 65536, .max_args_bytes = 65536, .max_vm_bytes = 512 * 1024,
                                         .max_result_bytes = 32768, .max_inline_result_bytes = 1024, .log_bytes = 256, .result_storage_bytes = 32768, .result_ttl_seconds = 600,
-                                        .default_timeout_ms = 5000, .max_nested_depth = 4, .task_stack_bytes = 16384, .system_root = system, .data_root = data, .results_dir = results
+                                        .default_timeout_ms = 5000, .max_nested_depth = 4, .task_stack_bytes = 16384, .system_root = system, .data_root = data, .results_dir = results,
+                                        .command_module = "sh"
                                        };
     config.hw_registry = hardware;
     claw_service_ref_handle_t time_sync;

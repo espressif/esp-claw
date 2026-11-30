@@ -34,6 +34,14 @@ assertions and explicit module doubles. Submit tests with a finite `timeout_ms`.
 `require("arg_schema")` parses and validates script arguments; read
 [arg_schema](lib/arg_schema.md).
 
+## Shell commands
+
+`require("sh")` runs a small POSIX shell subset with commands such as `ls`, `grep`,
+`find`, `tail`, `tasks` and `ping`, pipes, `;`, `&&`, `||` and file redirection.
+`run(command)` returns the text output, and `execute(command)` returns stdout, stderr
+and the exit status. It also provides exact-text file edits with `edit(path, old, new)`.
+Read [sh](lib/sh.md) for the supported commands, options and limits.
+
 ## Diagnostics
 
 `runtime.diagnostics({job_id?,since_seq?,max_bytes?})` returns `{job,logs}` for the
