@@ -47,6 +47,16 @@ assert(storage.mkdir(dir))
 local input = storage.join_path(dir, "input.PNG")
 local output = storage.join_path(dir, "output.pNg")
 
+local function read_file(path)
+    local file <close> = assert(io.open(path, "rb"))
+    return file:read("a")
+end
+
+local function write_file(path, bytes)
+    local file <close> = assert(io.open(path, "wb"))
+    assert(file:write(bytes) and file:close())
+end
+
 local function expect_error(message, fn, ...)
     local ok, err = pcall(fn, ...)
     assert(not ok and tostring(err):find(message, 1, true), tostring(err))
@@ -60,7 +70,7 @@ local function check_frame(frame, width, height, expected)
 end
 
 local function check_png(bytes, width, height, expected)
-    assert(storage.write_file(input, bytes))
+    write_file(input, bytes)
     local frame <close> = image.load_file(input)
     check_frame(frame, width, height, expected)
 end
@@ -82,15 +92,15 @@ local ok, err = pcall(function()
     local resized <close> = image.resize(frame, {width = 2, height = 2})
     assert(resized:info().pixel_format == "RGBP" and resized:info().bytes == 8)
     image.save_file(output, frame)
-    local encoded = storage.read_file(output)
+    local encoded = read_file(output)
     assert(encoded:sub(1, 8) == hex "89504e470d0a1a0a")
     local decoded <close> = image.load_file(output)
     check_frame(decoded, 4, 4, expected)
 
     local bgr <close> = image.convert(decoded, image.BGR888)
     expect_error("already exists", image.save_file, output, bgr)
-    assert(storage.read_file(output) == encoded)
-    assert(storage.remove(output))
+    assert(read_file(output) == encoded)
+    assert(os.remove(output))
     image.save_file(output, bgr)
     local bgr_decoded <close> = image.load_file(output)
     check_frame(bgr_decoded, 4, 4, expected)
@@ -104,7 +114,7 @@ local ok, err = pcall(function()
 
     local corrupt_crc = interlaced:sub(1, -2) .. string.char(interlaced:byte(-1) ~ 1)
     for _, invalid in ipairs({"invalid PNG", interlaced:sub(1, -8), corrupt_crc, oversized_axis, oversized_pixels}) do
-        assert(storage.write_file(input, invalid))
+        write_file(input, invalid)
         expect_error("PNG decode failed", image.load_file, input)
     end
 end)

@@ -19,7 +19,8 @@ MAIN = '''local storage, runtime = require("storage"), require("runtime")
 local display, delay = require("display"), require("delay")
 local helper = require("helper")
 local root = assert(runtime.context().script_path:match("^(.*)/scripts/[^/]+$"))
-local payload = storage.read_file(storage.join_path(root, "assets/payload.bin"))
+local payload
+do local file <close> = assert(io.open(storage.join_path(root, "assets/payload.bin"), "rb")); payload = file:read("a") end
 assert(#payload == 32768 and payload:byte(1) == 0 and payload:byte(256) == 255)
 local bytes = #payload
 payload = nil; collectgarbage("collect")

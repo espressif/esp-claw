@@ -14,7 +14,7 @@
   Discovery is bounded to 256 entries and 8 directory levels; it does not execute
   the modules. A listing is a current filesystem view, not a dependency snapshot.
 
-Read the returned documentation paths with `storage.read_file`. Libraries can
+Read the returned documentation paths with `io.open`. Libraries can
 change between discovery and loading. Module loading still applies the runtime's
 script size and VM allocation limits. This module does not disclose credentials.
 
@@ -49,7 +49,7 @@ result delivery failures. LVGL callback failures are recorded in the UI job log
 with their traceback; callbacks continue to use the owning UI job.
 
 Integrated native diagnostics currently cover HTTP request begin/completion,
-storage read/write completion, screenshots and synthetic LVGL events/callbacks.
+screenshots and synthetic LVGL events/callbacks.
 They omit request URLs, headers, bodies and file contents. This is not a global
 ESP log capture. Native modules can opt in through `claw_lua_runtime_log` and use
 `claw_lua_runtime_pcall` for protected callback tracebacks.

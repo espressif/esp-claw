@@ -36,12 +36,13 @@ First call `lua_exec`:
 {"code":"return require('runtime').modules()"}
 ```
 
-The result lists available modules and documentation paths. Read documentation as needed with `storage.read_file`; built-in module docs also belong to the `builtin_lua_modules` skill. Use another `lua_exec` call to write a script:
+The result lists available modules and documentation paths. Read documentation as needed with `io.open`; built-in module docs also belong to the `builtin_lua_modules` skill. Use another `lua_exec` call to write a script:
 
 ```lua
 local storage = require("storage")
 local path = storage.join_path(storage.get_root_dir(), "scripts/hello.lua")
-assert(storage.write_file(path, "return {message='hello'}"))
+local file <close> = assert(io.open(path, "wb"))
+assert(file:write("return {message='hello'}") and file:close())
 return path
 ```
 

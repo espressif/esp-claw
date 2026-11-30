@@ -25,6 +25,16 @@ local function mkdir(path)
     end
 end
 
+local function read_file(path)
+    local file <close> = assert(io.open(path, "rb"))
+    return file:read("a")
+end
+
+local function write_file(path, data)
+    local file <close> = assert(io.open(path, "wb"))
+    assert(file:write(data) and file:close())
+end
+
 local function remove_tree(path)
     if not storage.exists(path) then return end
     local ok, err = storage.remove_tree(path)
@@ -68,7 +78,7 @@ local function fetch(path, target, limit)
     if timing then timing.http_us = timing.http_us + ((clock() - started) & 0x7fffffff) end
     response = checked(response, err)
     if response.status ~= 200 then
-        if target and storage.exists(target) then storage.remove(target) end
+        if target then os.remove(target) end
         error("Download failed: " .. path .. " (HTTP " .. response.status .. ")")
     end
     cancelled()
@@ -94,9 +104,10 @@ local function refresh()
         end
     end
     assert(#list > 0, "No App packages in catalog")
-    storage.write_file(cache .. "/catalog.tmp", json.encode(list))
-    if storage.exists(cache .. "/catalog.json") then storage.remove(cache .. "/catalog.json") end
-    storage.rename(cache .. "/catalog.tmp", cache .. "/catalog.json")
+    write_file(cache .. "/catalog.tmp", json.encode(list))
+    -- FAT rename does not replace an existing destination.
+    os.remove(cache .. "/catalog.json")
+    assert(os.rename(cache .. "/catalog.tmp", cache .. "/catalog.json"))
     -- Icons are optional; a missing image must not hide the catalog.
     for i, item in ipairs(list) do
         cancelled()
@@ -135,14 +146,14 @@ local function install()
         mkdir(assert(file:match("^(.+)/[^/]+$")))
         fetch("/raw/apps/" .. a.id .. "/" .. encode(path), file)
     end
-    local manifest = json.decode(storage.read_file(stage .. "/launcher.json"))
+    local manifest = json.decode(read_file(stage .. "/launcher.json"))
     assert(manifest.schema_version == 1 and manifest.id == a.id and valid_path(manifest.entry) and manifest.entry:match("%.lua$") and seen[manifest.entry], "invalid launcher")
     assert(manifest.icon == nil or (valid_path(manifest.icon) and seen[manifest.icon]), "invalid launcher icon")
     cancelled()
     progress(tr("Publishing app", "正在发布应用"), 100)
     local revision = checked(app.staged_revision())
-    storage.write_file(intent .. ".tmp", json.encode({id=a.id, revision=revision}))
-    storage.rename(intent .. ".tmp", intent)
+    write_file(intent .. ".tmp", json.encode({id=a.id, revision=revision}))
+    assert(os.rename(intent .. ".tmp", intent))
     cancelled()
     local started = clock and clock()
     local revision, err = app.install_staged(a.id)
@@ -185,7 +196,7 @@ if not ok then
     if a.action == "install" then
         local cleaned, err = pcall(remove_tree, stage)
         if not cleaned then print("[AppStore] cleanup: " .. tostring(err)) end
-        if result == "Cancelled" and storage.exists(intent) then storage.remove(intent) end
+        if result == "Cancelled" then os.remove(intent) end
     end
     return nil, {code = result == "Cancelled" and "cancelled" or "store_failed", message = result, timing = timing}
 end

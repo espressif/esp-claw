@@ -91,9 +91,14 @@ end
 
 local function remove_if_exists(path)
     if storage.exists(path) then
-        local ok, err = pcall(storage.remove, path)
-        assert_true(ok, "storage.remove failed: " .. tostring(err))
+        local ok, err = os.remove(path)
+        assert_true(ok, "os.remove failed: " .. tostring(err))
     end
+end
+
+local function write_file(path, bytes)
+    local file <close> = assert(io.open(path, "wb"))
+    assert(file:write(bytes) and file:close())
 end
 
 local function assert_frame_info(info, format, min_bytes)
@@ -109,8 +114,8 @@ remove_if_exists(COPY_PATH)
 remove_if_exists(BAD_PATH)
 
 local jpeg_bytes = base64_decode(JPEG_BASE64)
-storage.write_file(INPUT_PATH, jpeg_bytes)
-storage.write_file(BAD_PATH, "not an image")
+write_file(INPUT_PATH, jpeg_bytes)
+write_file(BAD_PATH, "not an image")
 
 local run_ok, run_err = xpcall(function()
     do

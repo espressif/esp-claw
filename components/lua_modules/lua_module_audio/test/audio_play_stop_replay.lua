@@ -31,9 +31,11 @@ end
 
 local output, player
 local ok, err = pcall(function()
-    assert(storage.write_file(path, header .. pcm_second))
-    for _ = 2, duration_seconds do
-        assert(storage.write_file(path, pcm_second, "append"))
+    do
+        local file <close> = assert(io.open(path, "wb"))
+        assert(file:write(header))
+        for _ = 1, duration_seconds do assert(file:write(pcm_second)) end
+        assert(file:close())
     end
     output = assert(audio.open_output({ volume = 15 }))
     player = assert(audio.player({ output = output }))
@@ -56,8 +58,8 @@ end)
 if not ok then
     if player then pcall(player.close, player) end
     if output then pcall(output.close, output) end
-    pcall(storage.remove, path)
+    os.remove(path)
     error(err)
 end
-assert(storage.remove(path))
+assert(os.remove(path))
 print("PASS: PCM WAV stops early and replays on the same player")

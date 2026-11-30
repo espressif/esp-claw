@@ -26,7 +26,8 @@ assert(info == nil and type(err.message) == "string" and err.code == "ENOENT")
 for i = 1, 12 do
     local dir = root .. "/dir" .. i
     assert(storage.mkdir(dir))
-    assert(storage.write_file(dir .. "/data", "payload"))
+    local file <close> = assert(io.open(dir .. "/data", "wb"))
+    assert(file:write("payload") and file:close())
 end
 assert(storage.remove_tree(root))
 assert(not storage.exists(root))

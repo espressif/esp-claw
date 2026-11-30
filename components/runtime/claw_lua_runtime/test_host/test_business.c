@@ -227,7 +227,7 @@ int main(int argc, char **argv)
             FILE *in = fopen(argv[3], "rb"),*out = fopen(installer, "wb"); assert(in && out);
             int byte; while ((byte = fgetc(in)) != EOF) fputc(byte, out); fclose(in); fclose(out); free(installer);
             json = run(runtime, "args={action='fetch_metadata',kind='app',id='fixture'}; return (require('installer'))", NULL, CLAW_LUA_JOB_DONE); assert(strstr(json, "launcher.json")); free(json);
-            json = run(runtime, "args={action='install',kind='app',id='fixture',files={'launcher.json','scripts/main.lua','icon.bin'}}; local r=require('installer'); assert(r.publication_required); local s=require('storage'); assert(s.read_file(s.get_root_dir()..'/apps/fixture/scripts/main.lua')=='return true'); return r", NULL, CLAW_LUA_JOB_DONE); free(json);
+            json = run(runtime, "args={action='install',kind='app',id='fixture',files={'launcher.json','scripts/main.lua','icon.bin'}}; local r=require('installer'); assert(r.publication_required); local s=require('storage'); local f <close> = assert(io.open(s.get_root_dir()..'/apps/fixture/scripts/main.lua')); assert(f:read('a')=='return true'); return r", NULL, CLAW_LUA_JOB_DONE); free(json);
             unsigned calls_before = host_http_calls();
             json = run(runtime, "args={action='install',kind='app',id='fixture',files={'launcher.json','../bad'}}; return (require('installer'))", NULL, CLAW_LUA_JOB_FAILED); free(json); assert(host_http_calls() == calls_before);
             json = run(runtime, "return require('web_search').search({query='LONGQUERY'..string.rep('x',1000)})", NULL, CLAW_LUA_JOB_DONE); free(json);
@@ -239,7 +239,7 @@ int main(int argc, char **argv)
                                     "local s=require('storage'); local p=s.join_path(s.get_root_dir(),'slow.bin');"
                                     "local r,e=require('http').request{url='https://allowed.test/slow-file',output_path=p,"
                                     " timeout_ms=160000,io_timeout_ms=20000}; assert(r,e and e.message);"
-                                    "assert(r.bytes==13 and s.read_file(p)==string.rep('x',13)); return true",
+                                    "local f <close> = assert(io.open(p,'rb')); assert(r.bytes==13 and f:read('a')==string.rep('x',13)); return true",
                                     NULL, 180000, CLAW_LUA_JOB_DONE);
             free(json);
             for (unsigned attempt = 0; attempt < 20; ++attempt) {
@@ -249,10 +249,10 @@ int main(int argc, char **argv)
             json = run(runtime, "return string.rep('r',8000)", NULL, CLAW_LUA_JOB_DONE);
             cJSON *snapshot = cJSON_Parse(json); assert(snapshot); const cJSON *ref = cJSON_GetObjectItem(snapshot, "result_ref");
             const char *result_path = cJSON_GetStringValue(cJSON_GetObjectItem(ref, "path")); assert(result_path);
-            char *code; assert(asprintf(&code, "local s=require('storage'); local p=[=[%s]=]; assert(#s.read_file(p)==8002); assert(not pcall(s.write_file,p,'x')); return true", result_path) > 0);
+            char *code; assert(asprintf(&code, "local p=[=[%s]=]; local f <close> = assert(io.open(p)); assert(#f:read('a')==8002); assert(not io.open(p,'w')); return true", result_path) > 0);
             char *answer = run(runtime, code, NULL, CLAW_LUA_JOB_DONE); free(answer); free(code);
             context.session_id = 2;
-            assert(asprintf(&code, "return require('storage').read_file([=[%s]=])", result_path) > 0);
+            assert(asprintf(&code, "return assert(io.open([=[%s]=])):read('a')", result_path) > 0);
             answer = run(runtime, code, NULL, CLAW_LUA_JOB_FAILED); free(answer); free(code); context.session_id = UINT64_MAX;
             cJSON_Delete(snapshot); free(json);
         }

@@ -83,8 +83,9 @@ ENDFONT
 ]]
 
 if action == "prepare" then
-  storage.write_file(bdf_path, bdf)
-  if storage.exists(dfn_path) then storage.remove(dfn_path) end
+  local file <close> = assert(io.open(bdf_path, "wb"))
+  assert(file:write(bdf) and file:close())
+  os.remove(dfn_path)
   print("display BDF fixture prepared: " .. bdf_path)
   return
 end

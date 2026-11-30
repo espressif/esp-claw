@@ -69,7 +69,7 @@ local response, err = require("http").request({
 })
 if not response then return nil, err end
 if response.status ~= 200 or response.bytes == 0 then
-  storage.remove(response.output_path)
+  os.remove(response.output_path)
   return nil, {code = "unexpected_response",
                message = ("Expected a nonempty full response, got HTTP %d (%d bytes)")
                  :format(response.status, response.bytes)}

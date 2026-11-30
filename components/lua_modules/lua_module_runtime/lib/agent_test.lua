@@ -1,6 +1,5 @@
 -- Deterministic tests with explicit module doubles; never load firmware modules in the subject.
 local runtime = require("runtime")
-local storage = require("storage")
 local json = require("json")
 local M = {}
 local MAX_CASES, MAX_DEPTH, MAX_SOURCE = 64, 32, 65536
@@ -54,7 +53,11 @@ function M.run(options)
     assert(type(options) == "table", "test options required")
     local checked, err = runtime.check({code = options.code, path = options.path})
     if not checked then return nil, err end
-    local source = options.code or storage.read_file(options.path, {max_bytes = MAX_SOURCE})
+    local source = options.code
+    if not source then
+        local file <close> = assert(io.open(options.path, "rb"))
+        source = file:read(MAX_SOURCE) or ""
+    end
     assert(type(options.cases) == "table" and #options.cases > 0 and #options.cases <= MAX_CASES, "supply 1..64 cases")
     local count = 0
     for index, case in pairs(options.cases) do

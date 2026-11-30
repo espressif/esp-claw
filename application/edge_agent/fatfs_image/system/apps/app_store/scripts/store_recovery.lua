@@ -10,14 +10,17 @@ end
 local function reconcile(job_id)
     local path = cache .. "/commit-" .. job_id .. ".json"
     if not storage.exists(path) then return false end
-    local ok, intent = pcall(function() return json.decode(storage.read_file(path)) end)
+    local ok, intent = pcall(function()
+        local file <close> = assert(io.open(path, "rb"))
+        return json.decode(file:read("a"))
+    end)
     if not ok or type(intent) ~= "table" or type(intent.id) ~= "string" or type(intent.revision) ~= "string" then
         return false
     end
     local revision, err = app.revision(intent.id)
     if not revision and (not err or err.code ~= "not_found") then return false end
     local committed = revision == intent.revision
-    if committed or finished(job_id) then storage.remove(path) end
+    if committed or finished(job_id) then os.remove(path) end
     return committed
 end
 
@@ -35,7 +38,7 @@ local function reopen()
         local id = entry.name:match("^commit%-(%x+)%.json$")
         local temp = entry.name:match("^commit%-(%x+)%.json%.tmp$")
         if id and #id == 16 and reconcile(id) then committed = true end
-        if temp and #temp == 16 and finished(temp) then storage.remove(storage.join_path(cache, entry.name)) end
+        if temp and #temp == 16 and finished(temp) then os.remove(storage.join_path(cache, entry.name)) end
     end
     return committed
 end

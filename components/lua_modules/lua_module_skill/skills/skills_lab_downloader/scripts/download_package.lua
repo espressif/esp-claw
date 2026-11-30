@@ -89,7 +89,7 @@ end
 local function download_and_save(url, path)
     local response = call_http(url, path)
     if response.status ~= 200 then
-        pcall(storage.remove, path)
+        os.remove(path)
         error(string.format("failed to download %s (HTTP %d)", url, response.status))
     end
 end

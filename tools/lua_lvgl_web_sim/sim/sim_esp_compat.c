@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/statvfs.h>
 
 #include <emscripten.h>
 #include <lua.h>
@@ -134,6 +135,22 @@ esp_err_t claw_paths_join(claw_path_root_t root, const char *subpath, char *out,
         written = snprintf(out, out_size, "%s/%s", root_path, subpath);
     }
     return written > 0 && (size_t)written < out_size ? ESP_OK : ESP_ERR_INVALID_SIZE;
+}
+
+esp_err_t claw_paths_get_space(claw_path_root_t root, uint64_t *total_bytes, uint64_t *free_bytes)
+{
+    const char *root_path = claw_paths_get(root);
+    struct statvfs info;
+
+    if (!root_path || !total_bytes || !free_bytes) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (statvfs(root_path, &info) != 0) {
+        return ESP_FAIL;
+    }
+    *total_bytes = (uint64_t)info.f_blocks * info.f_frsize;
+    *free_bytes = (uint64_t)info.f_bavail * info.f_frsize;
+    return ESP_OK;
 }
 
 esp_err_t display_arbiter_acquire(display_arbiter_owner_t owner)

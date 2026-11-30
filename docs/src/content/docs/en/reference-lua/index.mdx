@@ -15,7 +15,7 @@ Router scripts, Apps, the console, and model tools share the native Lua runtime.
 return require("runtime").modules()
 ```
 
-This discovery call returns the modules actually registered on the device and available documentation paths. Read only the documentation needed for the current task with bounded `storage.read_file` calls. Bundled documentation can include compiled modules that are disabled in configuration.
+This discovery call returns the modules actually registered on the device and available documentation paths. Read only the documentation needed for the current task with `io.open`. Bundled documentation can include compiled modules that are disabled in configuration.
 
 ## API reference
 

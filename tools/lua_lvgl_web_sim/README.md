@@ -17,7 +17,7 @@ Apps or resolution discards pending refreshes. Browser audio does not provide
 
 Scripts see the firmware language environment: Lua `5.5.1` with 32-bit integers
 and floats, the firmware standard library from `claw_lua_runtime`, and its JSON
-module. Chunks load as text with `@path` names, and `package.path` holds only
+and `storage` modules. Chunks load as text with `@path` names, and `package.path` holds only
 the entry script's directory.
 
 File access follows the firmware path policy: `/system` is read-only;
@@ -28,8 +28,7 @@ job budget of PSRAM boards, and allocations beyond it fail with
 as an error.
 
 Cooperative IPC workers run in the run's single Lua state, so they share its
-budget and `os.exit` in a worker ends the whole run. The `storage` module mock
-does not apply the path policy.
+budget and `os.exit` in a worker ends the whole run.
 
 ## Hardware mocks
 

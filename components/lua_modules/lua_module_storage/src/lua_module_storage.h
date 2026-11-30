@@ -19,8 +19,8 @@ extern "C" {
 /**
  * @brief Lua C module loader for the `storage` module
  *
- *        Pushes the module table exposing filesystem, text editing, free-space, and NVS app
- *        setting helpers scoped to the runtime's path policy.
+ *        Pushes the module table exposing directory, metadata and free-space helpers that the
+ *        standard io/os libraries lack, scoped to the runtime's path policy.
  *
  * @param[in,out] L  Lua state
  *

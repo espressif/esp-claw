@@ -8,7 +8,7 @@
 # HTTP Request
 
 Use `lua_exec` with `require("http")`. Discover module documentation with
-`require("runtime").modules()` and read its `documentation` path through `storage.read_file`.
+`require("runtime").modules()` and read its `documentation` path with `io.open`.
 
 Use a unique `output_path` under `storage.get_root_dir()` for large or binary
 downloads. Create any parent directory with `storage.mkdir`. Use `storage`

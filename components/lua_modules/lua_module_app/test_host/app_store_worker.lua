@@ -16,10 +16,6 @@ local storage = {
     exists = function(path) return files[path] ~= nil end,
     mkdir = function(path) files[path] = true end,
     get_free_space = function() return {free=1048576} end,
-    read_file = function(path) return assert(files[path]) end,
-    write_file = function(path,value) files[path] = value end,
-    rename = function(a,b) files[b], files[a] = assert(files[a]), nil end,
-    remove = function(path) files[path] = nil end,
     remove_tree = function(path)
         for key in pairs(files) do
             if key == path or key:sub(1,#path+1) == path .. "/" then files[key] = nil end
@@ -37,6 +33,27 @@ local storage = {
         return entries
     end,
 }
+-- The scripts reach file contents only through io.open, os.remove and os.rename.
+io.open = function(path, mode)
+    if mode ~= "wb" and files[path] == nil then return nil, path .. ": No such file or directory", 2 end
+    local chunks = {}
+    local file = {
+        read = function() return files[path] end,
+        write = function(self, ...) for _, chunk in ipairs({...}) do chunks[#chunks+1] = chunk end; return self end,
+        close = function() if mode == "wb" then files[path] = table.concat(chunks) end; return true end,
+    }
+    return setmetatable(file, {__close = file.close})
+end
+os.remove = function(path)
+    if files[path] == nil then return nil, path .. ": No such file or directory", 2 end
+    files[path] = nil
+    return true
+end
+os.rename = function(a, b)
+    if files[a] == nil or files[b] ~= nil then return nil, a .. ": rename failed", 17 end
+    files[b], files[a] = files[a], nil
+    return true
+end
 local thread = {ipc = {
     cancel_requested = function() return cancelled end,
     report_progress = function(value) messages[#messages+1] = value; return true end,

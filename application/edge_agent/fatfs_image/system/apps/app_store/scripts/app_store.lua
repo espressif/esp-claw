@@ -5,7 +5,8 @@ local recovery = require("store_recovery")
 local scripts = assert(require("runtime").context().script_path:match("^(.*)/[^/]+$"))
 local root = storage.get_root_dir()
 local cache = storage.join_path(root, "cache", "app_store")
-local settings_key = "app_store"
+local app_data = storage.join_path(root, "app_data")
+local settings_path = storage.join_path(app_data, "app_store.json")
 local launch = args or {}
 local default_server = (launch.server or "https://skills-lab.esp-claw.com"):gsub("/+$", "")
 -- A shape in args overrides the board outline and draws a preview mask, for testing on other panels.
@@ -65,7 +66,10 @@ local function t(key)
 end
 
 local function read(path)
-    local ok, value = pcall(function() return json.decode(storage.read_file(path)) end)
+    local ok, value = pcall(function()
+        local file <close> = assert(io.open(path, "rb"))
+        return json.decode(file:read("a"))
+    end)
     return ok and type(value) == "table" and value or nil
 end
 
@@ -76,21 +80,15 @@ local function normalize_server(value)
 end
 
 local function load_settings()
-    local ok, raw = pcall(storage.get_app_setting, settings_key, "{}")
-    local value = {}
-    if ok then
-        local decoded, stored = pcall(json.decode, raw)
-        if decoded and type(stored) == "table" then value = stored end
-    else
-        print("[AppStore] load settings: " .. tostring(raw))
-    end
+    local value = read(settings_path) or {}
     language = value.language == "zh" and "zh" or "en"
     server = normalize_server(value.server) or default_server
     server_draft, notice = server, t("preparing")
 end
 
 local function save_settings()
-    storage.set_app_setting(settings_key, json.encode({ language = language, server = server }))
+    local file <close> = assert(io.open(settings_path, "wb"))
+    assert(file:write(json.encode({ language = language, server = server })) and file:close())
 end
 
 local function worker_active()
@@ -643,7 +641,7 @@ local function run()
     lvgl.init()
     owned = true
     load_settings()
-    for _, path in ipairs({ root .. "/cache", cache }) do if not storage.exists(path) then storage.mkdir(path) end end
+    for _, path in ipairs({ root .. "/cache", cache, app_data }) do if not storage.exists(path) then storage.mkdir(path) end end
     screen = lvgl.create_screen()
     width, height = screen:get_size()
     assert(width >= 125 and height >= 240, "App Store needs a 125x240 or larger display")

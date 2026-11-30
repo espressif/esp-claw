@@ -74,6 +74,7 @@ set(ESP_CLAW_SIM_SOURCES
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src/claw_lua_value.c
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src/claw_lua_stdlib.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_snapshot.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_storage/src/lua_module_storage.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src/lua_lvgl_diagnostics.c
     sim/lua_display_sim.c
     sim/lua_audio_sim.c
@@ -132,6 +133,7 @@ target_include_directories(${target_name} PRIVATE
     ${ESP_CLAW_ROOT}/components/foundation/claw_hw_registry/include
     ${lvgl_SOURCE_DIR}
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_storage/src
 )
 # Firmware Lua numbers: int32 integers and float32 floats.
 target_compile_definitions(${target_name} PRIVATE LUA_32BITS=1 CONFIG_ESP_PAINTER_BASIC_FONT_24=1)

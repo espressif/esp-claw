@@ -77,9 +77,6 @@ command or changes process state:
   hooks, locals, upvalues and the registry are withheld because they could
   bypass the stop hook and module isolation.
 
-`io` writes do not take part in `storage` locking or `edit_file` recovery; use
-`storage` for files other modules edit concurrently.
-
 Cancellation raises `execution cancelled` from the instruction hook; blocking
 module calls such as `delay` raise `stop requested`. A failed or timed-out job
 logs its name and the first line of its error as a console warning.

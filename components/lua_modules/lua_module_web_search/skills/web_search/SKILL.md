@@ -8,7 +8,7 @@
 # Web Search
 
 Use `lua_exec` with `require("web_search")`. Discover module documentation with
-`require("runtime").modules()` and read its `documentation` path through `storage.read_file`.
+`require("runtime").modules()` and read its `documentation` path with `io.open`.
 
 Call `search({query="..."})`; return the result array or propagate `nil, error`.
 Use focused queries when freshness matters and cite returned URLs in the answer.

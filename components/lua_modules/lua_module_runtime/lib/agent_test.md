@@ -1,7 +1,7 @@
 # agent_test
 
 `require("agent_test")` runs 1–64 Lua cases with explicit module doubles.
-It requires registered `json` and `storage` modules. Use
+It requires a registered `json` module. Use
 `runtime.check({code=...})` or `runtime.check({path=...})` first for compilation
 without execution. A successful syntax check does not test hardware or dependencies.
 

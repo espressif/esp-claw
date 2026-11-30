@@ -36,12 +36,13 @@ Agent 通过固定的 Lua 工具运行代码，再用 `require("模块名")` 调
 {"code":"return require('runtime').modules()"}
 ```
 
-返回值包含实际可用模块与文档路径。用 `storage.read_file` 按需读取文档；内置模块文档同时归入 `builtin_lua_modules` skill。使用另一次 `lua_exec` 写入脚本：
+返回值包含实际可用模块与文档路径。用 `io.open` 按需读取文档；内置模块文档同时归入 `builtin_lua_modules` skill。使用另一次 `lua_exec` 写入脚本：
 
 ```lua
 local storage = require("storage")
 local path = storage.join_path(storage.get_root_dir(), "scripts/hello.lua")
-assert(storage.write_file(path, "return {message='hello'}"))
+local file <close> = assert(io.open(path, "wb"))
+assert(file:write("return {message='hello'}") and file:close())
 return path
 ```
 
