@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod trace;
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 

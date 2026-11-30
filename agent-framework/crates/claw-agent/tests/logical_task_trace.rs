@@ -2,17 +2,14 @@
 
 mod support;
 
-use std::sync::{Arc, Mutex, MutexGuard};
-
 use claw_agent::{AgentPersistenceConfig, AgentSystem, Message};
 use claw_interface::{
     BlockingHttpAdapter, DiskFs, ImmediateTimer, SharedScriptHttp, StdThread, TokioExecutor,
 };
-use claw_log::{FlatTreeSubscriber, TraceSink};
 use futures_lite::future::block_on;
 use tempdir::TempDir;
-use tracing::Level;
 
+use support::trace::{install_recording_subscriber, line_type, token};
 use support::{
     assistant_text, drain_until_turn_ended, install_script, llm_config, serialize_script, Sse,
 };
@@ -20,29 +17,9 @@ use support::{
 type TraceAgentSystem =
     AgentSystem<DiskFs, Sse<BlockingHttpAdapter<SharedScriptHttp>>, ImmediateTimer>;
 
-#[derive(Clone, Default)]
-struct RecordingSink(Arc<Mutex<Vec<String>>>);
-
-impl RecordingSink {
-    fn lines(&self) -> Vec<String> {
-        lock(&self.0).clone()
-    }
-}
-
-impl TraceSink for RecordingSink {
-    fn write_line(&self, _level: Level, _tag: &str, line: &str) {
-        lock(&self.0).push(line.to_string());
-    }
-}
-
 #[test]
 fn async_runtime_roots_use_logical_task_lanes_with_full_context() {
-    let sink = RecordingSink::default();
-    let subscriber = FlatTreeSubscriber::with_sink(sink.clone())
-        .with_allowed_target_prefix("claw")
-        .with_context_group_keys("run", ["system", "session", "turn", "agent", "iteration"]);
-    tracing::subscriber::set_global_default(subscriber)
-        .expect("this single-test binary installs tracing exactly once");
+    let sink = install_recording_subscriber();
 
     let _script = serialize_script();
     let root = TempDir::new("logical-task-trace").unwrap();
@@ -162,17 +139,6 @@ fn async_runtime_roots_use_logical_task_lanes_with_full_context() {
     assert!(!agent.contains("trace.task="), "{agent}");
 }
 
-fn token<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-    line.split(' ').find_map(|raw| {
-        let token = raw.trim_matches(|ch| ch == '<' || ch == '>');
-        token.strip_prefix(key)?.strip_prefix('=')
-    })
-}
-
-fn line_type(line: &str) -> Option<&str> {
-    line.split(' ').nth(2)
-}
-
 fn build_trace_system(root: &str, bodies: Vec<String>) -> TraceAgentSystem {
     install_script(bodies);
     let system = TraceAgentSystem::new::<StdThread, TokioExecutor>(
@@ -188,10 +154,4 @@ fn build_trace_system(root: &str, bodies: Vec<String>) -> TraceAgentSystem {
         .link_api(llm_config(), claw_agent::ApiPurpose::RootAgent, true)
         .unwrap();
     system
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }

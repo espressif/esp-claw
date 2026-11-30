@@ -2,13 +2,13 @@
 
 mod support;
 
-use std::sync::{Arc, Mutex, MutexGuard};
-
 use claw_agent::Message;
-use claw_log::{FlatTreeSubscriber, TraceSink};
 use futures_lite::future::block_on;
-use tracing::Level;
 
+use support::trace::{
+    assert_has_exit, assert_parent_named, find_child, find_child_with_field, find_enter_with_field,
+    install_recording_subscriber, span_id, token,
+};
 use support::{
     assistant_text, build_mem_system, drain_until_turn_ended, mem_root, serialize_script,
 };
@@ -16,29 +16,9 @@ use support::{
 const USER_PAYLOAD_SECRET: &str = "user-payload-must-not-appear-in-trace-7f91";
 const MODEL_PAYLOAD_SECRET: &str = "model-payload-must-not-appear-in-trace-8a42";
 
-#[derive(Clone, Default)]
-struct RecordingSink(Arc<Mutex<Vec<String>>>);
-
-impl RecordingSink {
-    fn lines(&self) -> Vec<String> {
-        lock(&self.0).clone()
-    }
-}
-
-impl TraceSink for RecordingSink {
-    fn write_line(&self, _level: Level, _tag: &str, line: &str) {
-        lock(&self.0).push(line.to_string());
-    }
-}
-
 #[test]
 fn iteration_preparation_traces_auxiliary_llm_work_without_payloads() {
-    let sink = RecordingSink::default();
-    let subscriber = FlatTreeSubscriber::with_sink(sink.clone())
-        .with_allowed_target_prefix("claw")
-        .with_context_group_keys("run", ["system", "session", "turn", "agent", "iteration"]);
-    tracing::subscriber::set_global_default(subscriber)
-        .expect("this single-test binary installs tracing exactly once");
+    let sink = install_recording_subscriber();
 
     let _script = serialize_script();
     let root = mem_root("runtime-trace");
@@ -156,101 +136,4 @@ fn assert_attempt_child(lines: &[String], chat: &str) {
         "api.attempt must record its attempt budget: {attempt}"
     );
     assert_has_exit(lines, attempt);
-}
-
-fn assert_parent_named<'a>(lines: &'a [String], child: &str, expected: &str) -> &'a str {
-    let parent_id = token(child, "parent")
-        .filter(|parent| *parent != "none")
-        .unwrap_or_else(|| panic!("span has no structural parent: {child}"));
-    let parent = find_enter_by_id(lines, parent_id);
-    assert_eq!(
-        token(parent, "span-name"),
-        Some(expected),
-        "unexpected parent for {child}"
-    );
-    parent
-}
-
-fn find_enter_with_field<'a>(lines: &'a [String], name: &str, field: &str, value: &str) -> &'a str {
-    lines
-        .iter()
-        .find(|line| {
-            line_type(line) == Some("enter")
-                && token(line, "span-name") == Some(name)
-                && token(line, field) == Some(value)
-        })
-        .map(String::as_str)
-        .unwrap_or_else(|| panic!("missing {name} span with {field}={value}: {lines:#?}"))
-}
-
-fn find_child<'a>(lines: &'a [String], parent_id: &str, name: &str) -> &'a str {
-    lines
-        .iter()
-        .find(|line| {
-            line_type(line) == Some("enter")
-                && token(line, "parent") == Some(parent_id)
-                && token(line, "span-name") == Some(name)
-        })
-        .map(String::as_str)
-        .unwrap_or_else(|| panic!("missing {name} child of span {parent_id}: {lines:#?}"))
-}
-
-fn find_child_with_field<'a>(
-    lines: &'a [String],
-    parent_id: &str,
-    name: &str,
-    field: &str,
-    value: &str,
-) -> &'a str {
-    lines
-        .iter()
-        .find(|line| {
-            line_type(line) == Some("enter")
-                && token(line, "parent") == Some(parent_id)
-                && token(line, "span-name") == Some(name)
-                && token(line, field) == Some(value)
-        })
-        .map(String::as_str)
-        .unwrap_or_else(|| {
-            panic!("missing {name} child of span {parent_id} with {field}={value}: {lines:#?}")
-        })
-}
-
-fn find_enter_by_id<'a>(lines: &'a [String], id: &str) -> &'a str {
-    lines
-        .iter()
-        .find(|line| line_type(line) == Some("enter") && token(line, "span") == Some(id))
-        .map(String::as_str)
-        .unwrap_or_else(|| panic!("missing enter record for span {id}: {lines:#?}"))
-}
-
-fn assert_has_exit(lines: &[String], enter: &str) {
-    let id = span_id(enter);
-    assert!(
-        lines
-            .iter()
-            .any(|line| line_type(line) == Some("exit") && token(line, "span") == Some(id)),
-        "missing exit record for span {id}: {enter}"
-    );
-}
-
-fn span_id(line: &str) -> &str {
-    token(line, "span").unwrap_or_else(|| panic!("line has no span id: {line}"))
-}
-
-fn token<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-    line.split(' ').find_map(|raw| {
-        let token = raw.trim_matches(|ch| ch == '<' || ch == '>');
-        token.strip_prefix(key)?.strip_prefix('=')
-    })
-}
-
-fn line_type(line: &str) -> Option<&str> {
-    line.split(' ').nth(2)
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }

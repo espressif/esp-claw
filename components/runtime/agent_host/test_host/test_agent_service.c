@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "agent_ffi_double.h"
 #include "app_bridges.h"
 #include "agent_host_mailbox.h"
 #include "agent_host_console.h"
@@ -35,323 +36,13 @@ void wifi_manager_get_status(wifi_manager_status_t *status)
     }
 }
 
-typedef struct queued_t {
-    claw_agent_event_t event;
-    struct queued_t *next;
-} queued_t;
-typedef struct {
-    uint32_t id;
-    bool live, open;
-    queued_t *head, *tail;
-} mock_session_t;
-static mock_session_t sessions[64];
-static pthread_mutex_t mock_lock = PTHREAD_MUTEX_INITIALIZER;
-static uint32_t next_id = UINT32_MAX - 100;
-static atomic_uint submits, interrupts, responses, frees, allocated, serial, interrupt_order, submit_order;
-static atomic_bool fail_submit, hold_close, hold_submit, submit_held;
-static atomic_uint receive_failure_id;
-static atomic_uint terminal_failure_id;
-static atomic_bool hold_input, input_cancelled;
 static atomic_uint input_done;
 static esp_err_t input_result;
-static uint64_t input_token;
 static void input_complete(esp_err_t result, void *ctx)
 {
     (void)ctx;
     input_result = result;
     atomic_fetch_add(&input_done, 1);
-}
-
-esp_err_t claw_agent_session_input_begin(uint32_t id, uint32_t request, const char *text, uint64_t *out)
-{
-    assert(id && text);
-    (void)request;
-    if (atomic_load(&fail_submit)) {
-        return ESP_FAIL;
-    }
-    *out = ++input_token;
-    atomic_store(&input_cancelled, false);
-    return ESP_OK;
-}
-
-esp_err_t claw_agent_session_input_poll(uint64_t operation, esp_err_t *out)
-{
-    assert(operation == input_token);
-    if (atomic_load(&hold_input)) {
-        return ESP_ERR_NOT_FINISHED;
-    }
-    *out = atomic_load(&input_cancelled) ? ESP_ERR_INVALID_STATE : ESP_OK;
-    return ESP_OK;
-}
-
-esp_err_t claw_agent_session_input_cancel(uint64_t operation)
-{
-    assert(operation == input_token);
-    atomic_store(&input_cancelled, true);
-    return ESP_OK;
-}
-
-static mock_session_t *find(uint32_t id)
-{
-    for (size_t i = 0; i < 64; ++i) {
-        if (sessions[i].id == id) {
-            return &sessions[i];
-        }
-    }
-    return NULL;
-}
-
-static char *copy(const char *s)
-{
-    atomic_fetch_add(&allocated, 1);
-    return strdup(s);
-}
-
-static void enqueue(mock_session_t *s, const claw_agent_event_t *event)
-{
-    assert(s && s->open);
-    queued_t *item = calloc(1, sizeof(*item));
-    assert(item);
-    item->event = *event;
-    switch (event->kind) {
-    case CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA:
-    case CLAW_AGENT_EVENT_KIND_REASONING_DELTA:
-        item->event.data.text_delta.text = copy(event->data.text_delta.text);
-        break;
-    case CLAW_AGENT_EVENT_KIND_ERROR:
-        item->event.data.error.message = copy(event->data.error.message);
-        break;
-    case CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED:
-        item->event.data.input_requested.reason = copy("need access");
-        item->event.data.input_requested.tool_call.id = copy("call-1");
-        item->event.data.input_requested.tool_call.name = copy("lua_exec");
-        item->event.data.input_requested.tool_call.arguments_json = copy("{}");
-        break;
-    default:
-        break;
-    }
-    if (s->tail) {
-        s->tail->next = item;
-    } else {
-        s->head = item;
-    }
-    s->tail = item;
-}
-
-static void emit(uint32_t id, claw_agent_event_kind_t kind, uint32_t value, const char *text)
-{
-    claw_agent_event_t event = {.kind = kind};
-    switch (kind) {
-    case CLAW_AGENT_EVENT_KIND_TURN_STARTED:
-        event.data.turn_started.turn_id = value;
-        break;
-    case CLAW_AGENT_EVENT_KIND_TURN_ENDED:
-        event.data.turn_ended.turn_id = value;
-        break;
-    case CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED:
-        event.data.input_requested.request_id = value;
-        break;
-    case CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA:
-    case CLAW_AGENT_EVENT_KIND_REASONING_DELTA:
-        event.data.text_delta.text = (char *)text;
-        break;
-    case CLAW_AGENT_EVENT_KIND_ERROR:
-        event.data.error.message = (char *)text;
-        break;
-    default:
-        break;
-    }
-    pthread_mutex_lock(&mock_lock);
-    enqueue(find(id), &event);
-    pthread_mutex_unlock(&mock_lock);
-}
-
-esp_err_t claw_agent_session_create(claw_agent_session_persistence_t persistence, uint32_t *out)
-{
-    if (persistence > CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    pthread_mutex_lock(&mock_lock);
-    for (size_t i = 0; i < 64; ++i) {
-        if (!sessions[i].id) {
-            sessions[i].id = ++next_id;
-            sessions[i].live = true;
-            *out = sessions[i].id;
-            pthread_mutex_unlock(&mock_lock);
-            return ESP_OK;
-        }
-    }
-    pthread_mutex_unlock(&mock_lock);
-    return ESP_ERR_NO_MEM;
-}
-
-esp_err_t claw_agent_session_open(uint32_t id)
-{
-    pthread_mutex_lock(&mock_lock);
-    mock_session_t *s = find(id);
-    esp_err_t err = !s || !s->live ? ESP_ERR_NOT_FOUND : s->open ? ESP_ERR_INVALID_STATE : ESP_OK;
-    if (err == ESP_OK) {
-        s->open = true;
-    }
-    pthread_mutex_unlock(&mock_lock);
-    return err;
-}
-
-esp_err_t claw_agent_session_list(uint32_t *ids, size_t capacity, size_t *count)
-{
-    pthread_mutex_lock(&mock_lock);
-    *count = 0;
-    for (size_t i = 0; i < 64; ++i) {
-        if (sessions[i].live) {
-            if (*count < capacity) {
-                ids[*count] = sessions[i].id;
-            }
-            ++*count;
-        }
-    }
-    pthread_mutex_unlock(&mock_lock);
-    return *count > capacity ? ESP_ERR_INVALID_SIZE : ESP_OK;
-}
-
-esp_err_t claw_agent_session_submit(uint32_t id, const char *text)
-{
-    assert(text);
-    if (atomic_load(&hold_submit)) {
-        atomic_store(&submit_held, true);
-        while (atomic_load(&hold_submit)) {
-            usleep(1000);
-        }
-    }
-    pthread_mutex_lock(&mock_lock);
-    mock_session_t *s = find(id);
-    assert(s && s->open);
-    pthread_mutex_unlock(&mock_lock);
-    atomic_fetch_add(&submits, 1);
-    atomic_store(&submit_order, atomic_fetch_add(&serial, 1) + 1);
-    return atomic_load(&fail_submit) ? ESP_FAIL : ESP_OK;
-}
-
-esp_err_t claw_agent_session_interrupt(uint32_t id)
-{
-    assert(id);
-    atomic_fetch_add(&interrupts, 1);
-    atomic_store(&interrupt_order, atomic_fetch_add(&serial, 1) + 1);
-    return ESP_OK;
-}
-
-esp_err_t claw_agent_session_cancel(uint32_t id)
-{
-    assert(id);
-    return ESP_OK;
-}
-
-esp_err_t claw_agent_session_respond(uint32_t id, uint32_t request, const char *text)
-{
-    assert(id && request && text);
-    atomic_fetch_add(&responses, 1);
-    return ESP_OK;
-}
-
-esp_err_t claw_agent_session_close(uint32_t id)
-{
-    pthread_mutex_lock(&mock_lock);
-    mock_session_t *s = find(id);
-    if (!s || !s->open) {
-        pthread_mutex_unlock(&mock_lock);
-        return ESP_ERR_NOT_FOUND;
-    }
-    if (!atomic_load(&hold_close)) {
-        claw_agent_event_t event = {.kind = CLAW_AGENT_EVENT_KIND_CLOSED};
-        enqueue(s, &event);
-    }
-    pthread_mutex_unlock(&mock_lock);
-    return ESP_OK;
-}
-
-esp_err_t claw_agent_session_delete(uint32_t id)
-{
-    pthread_mutex_lock(&mock_lock);
-    mock_session_t *s = find(id);
-    if (!s || !s->live) {
-        pthread_mutex_unlock(&mock_lock);
-        return ESP_ERR_NOT_FOUND;
-    }
-    s->live = false;
-    if (s->open) {
-        claw_agent_event_t event = {.kind = CLAW_AGENT_EVENT_KIND_CLOSED};
-        enqueue(s, &event);
-    }
-    pthread_mutex_unlock(&mock_lock);
-    return ESP_OK;
-}
-
-esp_err_t claw_agent_session_receive(uint32_t id, claw_agent_event_t *out, uint32_t timeout_ms)
-{
-    assert(timeout_ms == 0);
-    unsigned expected = id;
-    if (atomic_compare_exchange_strong(&terminal_failure_id, &expected, 0)) {
-        pthread_mutex_lock(&mock_lock);
-        find(id)->open = false;
-        pthread_mutex_unlock(&mock_lock);
-        return ESP_ERR_NOT_FOUND;
-    }
-    expected = id;
-    if (atomic_compare_exchange_strong(&receive_failure_id, &expected, 0)) {
-        return ESP_ERR_NO_MEM;
-    }
-    pthread_mutex_lock(&mock_lock);
-    mock_session_t *s = find(id);
-    if (!s || !s->open) {
-        pthread_mutex_unlock(&mock_lock);
-        return ESP_ERR_NOT_FOUND;
-    }
-    if (!s->head) {
-        pthread_mutex_unlock(&mock_lock);
-        return ESP_ERR_TIMEOUT;
-    }
-    queued_t *item = s->head;
-    *out = item->event;
-    s->head = item->next;
-    if (!s->head) {
-        s->tail = NULL;
-    }
-    free(item);
-    if (out->kind == CLAW_AGENT_EVENT_KIND_CLOSED) {
-        s->open = false;
-    }
-    pthread_mutex_unlock(&mock_lock);
-    return ESP_OK;
-}
-
-static void release(char *p)
-{
-    if (p) {
-        atomic_fetch_add(&frees, 1);
-        free(p);
-    }
-}
-
-void claw_agent_event_free(claw_agent_event_t *e)
-{
-    switch (e->kind) {
-    case CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA:
-    case CLAW_AGENT_EVENT_KIND_REASONING_DELTA:
-        release(e->data.text_delta.text);
-        break;
-    case CLAW_AGENT_EVENT_KIND_ERROR:
-        release(e->data.error.message);
-        break;
-    case CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED:
-        release(e->data.input_requested.reason);
-        release(e->data.input_requested.tool_call.id);
-        release(e->data.input_requested.tool_call.name);
-        release(e->data.input_requested.tool_call.arguments_json);
-        break;
-    default:
-        break;
-    }
-    memset(e, 0, sizeof(*e));
-    e->kind = CLAW_AGENT_EVENT_KIND_CLOSED;
 }
 
 static const claw_execution_context_t host = {.source = CLAW_EXECUTION_CONSOLE, .principal = "test"};
@@ -467,11 +158,11 @@ static uint32_t new_session(const claw_execution_context_t *ctx)
 
 static void complete(uint32_t id, uint32_t turn, const char *text)
 {
-    emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, turn, NULL);
-    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, text);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, turn, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, text);
     atomic_store(&reject_outputs, 2);
-    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
-    emit(id, CLAW_AGENT_EVENT_KIND_TURN_ENDED, turn, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_TURN_ENDED, turn, NULL);
 }
 
 static char *run(claw_lua_runtime_handle_t runtime, const char *code, const claw_execution_context_t *ctx,
@@ -924,7 +615,7 @@ static void test_async_admission(void)
     const agent_host_input_control_t pending_control = {.complete = input_complete};
     assert(agent_host_session_input_async(h, &ctx, id, 0, "also cannot overtake", &pending_control) ==
            ESP_ERR_NOT_FINISHED);
-    emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
     usleep(20000);
     assert(!atomic_load(&input_done));
     agent_host_reply_route_t *route = calloc(1, sizeof(*route));
@@ -998,7 +689,7 @@ static esp_err_t reentry_event(const agent_host_event_t *event, void *ctx)
         if (probe->delete_after_submit) {
             assert(agent_host_session_delete(probe->h, &host, probe->id) == ESP_OK);
         } else {
-            emit(probe->id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 2, NULL);
+            mock_emit(probe->id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 2, NULL);
         }
         atomic_fetch_add(&probe->submitted, 1);
     } else {
@@ -1021,7 +712,7 @@ static void test_reentrant_admission(bool deleting)
     assert(agent_host_session_open(probe.h, &host, probe.id) == ESP_OK);
     atomic_store(&hold_input, true);
     assert(agent_host_session_submit(probe.h, &host, probe.id, "first") == ESP_OK);
-    emit(probe.id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
+    mock_emit(probe.id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
     wait_counter(&probe.submitted, 1);
     wait_counter(&probe.checked, 1);
     usleep(20000);
@@ -1124,15 +815,15 @@ static void test_activity_snapshot(void)
     assert(agent_host_session_open(handle, &host, second) == ESP_OK);
     assert(wait_activity(handle, 0, 0, AGENT_HOST_TURN_NONE).completion_seq == 0);
 
-    emit(first, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
-    emit(first, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "intermediate");
-    emit(first, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
+    mock_emit(first, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
+    mock_emit(first, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "intermediate");
+    mock_emit(first, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
     wait_counter(&output_count, 1);
     assert(wait_activity(handle, 1, 0, AGENT_HOST_TURN_NONE).completion_seq == 0);
-    emit(first, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 9, NULL);
+    mock_emit(first, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 9, NULL);
     wait_activity(handle, 1, 1, AGENT_HOST_TURN_NONE);
-    emit(second, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
-    emit(second, CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, 1, NULL);
+    mock_emit(second, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
+    mock_emit(second, CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, 1, NULL);
     wait_activity(handle, 2, 1, AGENT_HOST_TURN_NONE);
     esp_err_t err = ESP_ERR_INVALID_STATE;
     for (unsigned i = 0; i < 100 && err == ESP_ERR_INVALID_STATE; ++i) {
@@ -1143,14 +834,14 @@ static void test_activity_snapshot(void)
     }
     assert(err == ESP_OK);
     wait_activity(handle, 2, 0, AGENT_HOST_TURN_NONE);
-    emit(first, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 1, NULL);
+    mock_emit(first, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 1, NULL);
     assert(wait_activity(handle, 1, 0, AGENT_HOST_TURN_NONE).completion_seq == 0);
-    emit(second, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 1, NULL);
+    mock_emit(second, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 1, NULL);
     agent_host_activity_t completed = wait_activity(handle, 0, 0, AGENT_HOST_TURN_SUCCEEDED);
     assert(completed.completion_seq == 1 && completed.completed_at_us > 0);
 
-    emit(first, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 2, NULL);
-    emit(first, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 2, NULL);
+    mock_emit(first, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 2, NULL);
+    mock_emit(first, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 2, NULL);
     assert(wait_activity(handle, 0, 0, AGENT_HOST_TURN_NONE).completion_seq == 1);
 
     const struct {
@@ -1163,23 +854,23 @@ static void test_activity_snapshot(void)
     };
     for (unsigned i = 0; i < sizeof(endings) / sizeof(endings[0]); ++i) {
         uint32_t turn = 3 + i;
-        emit(first, CLAW_AGENT_EVENT_KIND_TURN_STARTED, turn, NULL);
-        emit(first, CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, 1, NULL);
-        emit(first, endings[i].event, 0, "model failed");
-        emit(first, CLAW_AGENT_EVENT_KIND_TURN_ENDED, turn, NULL);
+        mock_emit(first, CLAW_AGENT_EVENT_KIND_TURN_STARTED, turn, NULL);
+        mock_emit(first, CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, 1, NULL);
+        mock_emit(first, endings[i].event, 0, "model failed");
+        mock_emit(first, CLAW_AGENT_EVENT_KIND_TURN_ENDED, turn, NULL);
         agent_host_activity_t outcome = wait_activity(handle, 0, 0, endings[i].result);
         assert(outcome.completion_seq == 2 + i && outcome.completed_at_us >= completed.completed_at_us);
     }
 
-    emit(second, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 2, NULL);
-    emit(second, CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, 1, NULL);
+    mock_emit(second, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 2, NULL);
+    mock_emit(second, CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, 1, NULL);
     wait_activity(handle, 1, 0, AGENT_HOST_TURN_NONE);
     atomic_store(&hold_close, true);
     assert(agent_host_session_close(handle, &host, second) == ESP_OK);
     atomic_store(&hold_close, false);
     // Shutdown can emit TURN_ENDED without a separate CANCELLED event.
-    emit(second, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 2, NULL);
-    emit(second, CLAW_AGENT_EVENT_KIND_CLOSED, 0, NULL);
+    mock_emit(second, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 2, NULL);
+    mock_emit(second, CLAW_AGENT_EVENT_KIND_CLOSED, 0, NULL);
     assert(wait_activity(handle, 0, 0, AGENT_HOST_TURN_CANCELLED).completion_seq == 5);
     assert(agent_host_stop(handle, 3000) == ESP_OK);
     assert(agent_host_delete(handle) == ESP_OK);
@@ -1245,12 +936,12 @@ int main(int argc, char **argv)
     assert(atomic_load(&submits) == count);
     assert(resolve_route(service, id, 1, resolved_route, &resolved[0]) == ESP_OK);
     assert(!atomic_load(&resolved[0].count));
-    emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
-    emit(id, CLAW_AGENT_EVENT_KIND_REASONING_DELTA, 0, "private");
-    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "he");
-    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "llo");
-    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
-    emit(id, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 1, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 1, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_REASONING_DELTA, 0, "private");
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "he");
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "llo");
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 1, NULL);
     wait_counter(&outputs, 1);
     assert(!strcmp(output_texts[0], "hello") && !strcmp(output_routes[0], "A"));
     wait_counter(&resolved[0].count, 1);
@@ -1264,21 +955,19 @@ int main(int argc, char **argv)
         .kind = CLAW_AGENT_EVENT_KIND_TURN_STARTED,
         .data.turn_started = {.turn_id = 3, .origin = CLAW_AGENT_TURN_ORIGIN_TOOL_CALL, .source_turn_id = 1}
     };
-    pthread_mutex_lock(&mock_lock);
-    enqueue(find(id), &background);
-    pthread_mutex_unlock(&mock_lock);
-    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "background");
-    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
-    emit(id, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 3, NULL);
+    mock_enqueue(id, &background);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "background");
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 3, NULL);
     wait_counter(&outputs, 3);
     assert(!strcmp(output_routes[2], "A"));
     assert(resolve_route(service, id, 1, resolved_route, &resolved[1]) == ESP_OK);
     wait_counter(&resolved[1].count, 1);
     assert(resolved[1].route.request_id == 101 && !strcmp(resolved[1].route.correlation_id, "A"));
     assert(agent_host_session_submit(service, &a, id, "permission") == ESP_OK);
-    emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 4, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 4, NULL);
     atomic_store(&callback_blocked, true);
-    emit(id, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 42, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 42, NULL);
     for (unsigned i = 0; i < 3000 && !atomic_load(&callback_entered); ++i) {
         usleep(1000);
     }
@@ -1294,14 +983,14 @@ int main(int argc, char **argv)
     }
     assert(err == ESP_OK && atomic_load(&responses) == 1 && atomic_load(&responded) == 1);
     assert(agent_host_session_respond(service, &host, id, 42, "stale") == ESP_ERR_INVALID_STATE);
-    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "01234567890123456");
-    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "01234567890123456");
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
     wait_counter(&errors, 1);
     assert(atomic_load(&outputs) == 3);
-    emit(id, CLAW_AGENT_EVENT_KIND_ERROR, 0, "failure");
-    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "hidden");
-    emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
-    emit(id, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 4, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_ERROR, 0, "failure");
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "hidden");
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_END, 0, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 4, NULL);
     wait_counter(&errors, 2);
     uint32_t child = new_session(&model);
     claw_execution_context_t other = model;
@@ -1392,9 +1081,7 @@ int main(int argc, char **argv)
     uint32_t failed = new_session(&host);
     atomic_store(&receive_failure_id, failed);
     wait_counter(&closes, 3);
-    pthread_mutex_lock(&mock_lock);
-    assert(!find(failed)->open);
-    pthread_mutex_unlock(&mock_lock);
+    assert(!mock_session_is_open(failed));
     assert(agent_host_session_open(service, &host, failed) == ESP_OK);
     assert(agent_host_session_close(service, &host, failed) == ESP_OK);
     wait_counter(&closes, 4);
@@ -1409,23 +1096,14 @@ int main(int argc, char **argv)
     assert(resolved[2].result == ESP_ERR_NOT_FOUND);
     assert(agent_host_delete(service) == ESP_ERR_INVALID_STATE);
     assert(agent_host_session_submit(service, &model, child, "stopped") == ESP_ERR_INVALID_STATE);
-    pthread_mutex_lock(&mock_lock);
-    for (size_t i = 0; i < 64; ++i) {
-        if (sessions[i].open && sessions[i].id != external) {
-            claw_agent_event_t closed = {.kind = CLAW_AGENT_EVENT_KIND_CLOSED};
-            enqueue(&sessions[i], &closed);
-        }
-    }
-    pthread_mutex_unlock(&mock_lock);
+    mock_close_all_except(external);
     // Pinned OUTPUT_END retries reach the sink again but never the observers.
     assert(atomic_load(&observed_ends) == atomic_load(&outputs));
     assert(agent_host_remove_observer(service, count_ends, NULL) == ESP_OK);
     assert(agent_host_stop(service, 3000) == ESP_OK);
     assert(agent_host_delete(service) == ESP_OK);
     service = NULL;
-    pthread_mutex_lock(&mock_lock);
-    assert(find(external)->open);
-    pthread_mutex_unlock(&mock_lock);
+    assert(mock_session_is_open(external));
     atomic_store(&hold_close, false);
     assert(claw_agent_session_close(external) == ESP_OK);
     claw_agent_event_t closed;
@@ -1447,13 +1125,13 @@ int main(int argc, char **argv)
     complete(id, 7, "hello");
     wait_counter(&bridge_outputs, 1);
     assert(agent_host_session_submit(service, &a, id, "approval") == ESP_OK);
-    emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 8, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 8, NULL);
     atomic_store(&fail_publish, true);
-    emit(id, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 9, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 9, NULL);
     wait_counter(&bridge_cleared, 1);
     assert(!atomic_load(&im_pending));
     atomic_store(&fail_publish, false);
-    emit(id, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 10, NULL);
+    mock_emit(id, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 10, NULL);
     wait_counter(&bridge_requests, 2);
     assert(atomic_load(&im_pending));
     err = ESP_ERR_INVALID_STATE;
@@ -1498,8 +1176,8 @@ int main(int argc, char **argv)
     free(console_route);
     assert(atomic_load(&bridge_outputs) == 1); // CLI output never sent through IM/router.
     assert(agent_host_session_submit(service, &console, cli_id, "approve") == ESP_OK);
-    emit(cli_id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 43, NULL);
-    emit(cli_id, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 123, NULL);
+    mock_emit(cli_id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 43, NULL);
+    mock_emit(cli_id, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 123, NULL);
     assert(agent_host_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK && copied.turn_id == 43);
     agent_host_mailbox_event_free(&copied);
     assert(agent_host_mailbox_receive(mailbox, cli_id, 3000, &copied) == ESP_OK && copied.request_id == 123 &&
@@ -1517,7 +1195,7 @@ int main(int argc, char **argv)
     assert(agent_host_mailbox_wait_closed(mailbox, cli_id, 10) == ESP_ERR_TIMEOUT &&
            agent_host_mailbox_owns(mailbox, cli_id));
     atomic_store(&hold_close, false);
-    emit(cli_id, CLAW_AGENT_EVENT_KIND_CLOSED, 0, NULL);
+    mock_emit(cli_id, CLAW_AGENT_EVENT_KIND_CLOSED, 0, NULL);
     assert(agent_host_mailbox_wait_closed(mailbox, cli_id, 3000) == ESP_OK);
     assert(agent_host_session_delete(service, &console, cli_id) == ESP_OK);
     agent_host_mailbox_forget(mailbox, cli_id);

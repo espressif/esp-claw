@@ -2,39 +2,16 @@
 
 mod support;
 
-use std::sync::{Arc, Mutex, MutexGuard};
-
 use claw_agent::Message;
-use claw_log::{FlatTreeSubscriber, TraceSink};
 use futures_lite::future::block_on;
 use serde_json::json;
-use tracing::Level;
 
+use support::trace::{install_recording_subscriber, line_type, token};
 use support::{build_mem_system, drain_until_turn_ended, mem_root, serialize_script};
-
-#[derive(Clone, Default)]
-struct RecordingSink(Arc<Mutex<Vec<String>>>);
-
-impl RecordingSink {
-    fn lines(&self) -> Vec<String> {
-        lock(&self.0).clone()
-    }
-}
-
-impl TraceSink for RecordingSink {
-    fn write_line(&self, _level: Level, _tag: &str, line: &str) {
-        lock(&self.0).push(line.to_string());
-    }
-}
 
 #[test]
 fn provider_usage_traces_cache_hit_rate_as_a_numeric_counter_sample() {
-    let sink = RecordingSink::default();
-    let subscriber = FlatTreeSubscriber::with_sink(sink.clone())
-        .with_allowed_target_prefix("claw")
-        .with_context_group_keys("run", ["system", "session", "turn", "agent", "iteration"]);
-    tracing::subscriber::set_global_default(subscriber)
-        .expect("this single-test binary installs tracing exactly once");
+    let sink = install_recording_subscriber();
 
     let _script = serialize_script();
     let response = json!({
@@ -76,23 +53,4 @@ fn provider_usage_traces_cache_hit_rate_as_a_numeric_counter_sample() {
             && token(line, "span-name") == Some("iteration_loop")
             && line_type(line) == Some("enter")
     }));
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-fn line_type(line: &str) -> Option<&str> {
-    line.split_whitespace()
-        .skip_while(|part| *part != "TRACE")
-        .nth(2)
-}
-
-fn token<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-    line.split_whitespace().find_map(|part| {
-        let part = part.trim_matches(['<', '>']);
-        part.strip_prefix(key)?.strip_prefix('=')
-    })
 }

@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory(prefix='claw-agent-service-') as directory:
     sources += [RUNTIME / ('src/' + name + '.c') for name in
         ('claw_lua_value', 'claw_lua_vm', 'claw_lua_runtime', 'claw_lua_result', 'claw_lua_buffer', 'claw_lua_ipc')]
     sources += [REPO / 'components/foundation/claw_utils/src/claw_service_ref.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', CJSON / 'cJSON.c',
-        REPO / 'components/runtime/agent_host/src/agent_host.c', REPO / 'components/runtime/agent_host/test_host/test_agent_service.c',
+        REPO / 'components/runtime/agent_host/src/agent_host.c', HERE / 'test_agent_service.c', HERE / 'agent_ffi_double.c',
         REPO / 'components/lua_modules/lua_module_agent/src/lua_module_agent.c',
         REPO / 'application/edge_agent/main/app_bridges.c',
         REPO / 'components/runtime/agent_host/src/agent_host_router_event.c',
