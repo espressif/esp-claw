@@ -1,6 +1,6 @@
 ---
 title: 系统与时间
-description: 设备、内存、任务、网络信息查询与重启；单调时间、休眠、周期定时与原生时间同步。
+description: 设备、内存、任务信息查询与重启；单调时间、休眠、周期定时与原生时间同步。
 ---
 
 import LinkToSource from '@/components/LinkToSource.astro';
@@ -20,7 +20,7 @@ return info
 
 `system.info()` 返回 `chip`（型号、版本、核数、特性、MAC、Flash 大小）、`firmware`（ESP-Claw 版本、Git 版本、IDF 版本、应用名与应用版本）、`reset_reason` 和开机秒数 `uptime_s`。所有计数和字节数都是整数，超出 Lua 整数范围时以浮点数返回；运行错误返回 `nil, {code, message}`，固件不支持的函数不存在，调用前可用 `if system.cpu then` 判断。
 
-`system.memory()` 返回 `internal`、`psram`、`dma` 内存池的总量、剩余、历史最低剩余和最大连续块，不存在的池（如无 PSRAM 的板子）被省略。`system.tasks()` 返回任务名、状态、优先级和剩余栈字节。`system.cpu({window_ms})` 在采样窗口内阻塞，返回平均负载、每核负载和带 `cpu_percent` 的任务列表，仅在启用 FreeRTOS 运行时统计时存在。`system.netifs()` 列出所有网络接口及其 IPv4/IPv6 地址，`system.wifi()` 返回 STA 连接状态。
+`system.memory()` 返回 `internal`、`psram`、`dma` 内存池的总量、剩余、历史最低剩余和最大连续块，不存在的池（如无 PSRAM 的板子）被省略。`system.tasks()` 返回任务名、状态、优先级和剩余栈字节。`system.cpu({window_ms})` 在采样窗口内阻塞，返回平均负载、每核负载和带 `cpu_percent` 的任务列表，仅在启用 FreeRTOS 运行时统计时存在。网络接口与 Wi-Fi 连接状态由 `net.ifinfo()` 与 `net.wifi()` 提供。
 
 `system.restart({delay_ms, reason})` 预约重启，`delay_ms` 为 0–86400000 毫秒，默认 500 毫秒；`system.cancel_restart()` 在关机开始前取消，但 `storage.format_data()` 预约的重启不可取消。待执行的重启属于应用而不是调用的 job，同一时刻只有一个，重复预约返回 `busy`。到期后应用先按序停止各服务再重启。两个函数仅在应用提供重启支持时存在。
 

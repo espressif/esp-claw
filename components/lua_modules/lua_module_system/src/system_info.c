@@ -61,11 +61,7 @@ static const struct {
 };
 
 #define SYSTEM_ARRAY_LEN(array) (sizeof(array) / sizeof((array)[0]))
-
-void system_format_mac(const uint8_t mac[6], char text[SYSTEM_MAC_TEXT_LEN])
-{
-    snprintf(text, SYSTEM_MAC_TEXT_LEN, "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-}
+#define SYSTEM_MAC_TEXT_LEN 18
 
 static void system_push_chip(lua_State *L)
 {
@@ -87,7 +83,7 @@ static void system_push_chip(lua_State *L)
     uint8_t mac[6] = {0};
     if (esp_efuse_mac_get_default(mac) == ESP_OK) {
         char text[SYSTEM_MAC_TEXT_LEN];
-        system_format_mac(mac, text);
+        snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
         system_set_text(L, "mac", text);
     }
     uint32_t flash_size = 0;

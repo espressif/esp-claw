@@ -112,6 +112,9 @@
 #if CONFIG_APP_LUA_MODULE_MQTT
 #include "lua_module_mqtt.h"
 #endif
+#if CONFIG_APP_LUA_MODULE_NET
+#include "lua_module_net.h"
+#endif
 #if CONFIG_APP_LUA_MODULE_IMAGE
 #include "lua_image.h"
 #endif
@@ -244,6 +247,9 @@ static const claw_lua_module_desc_t *const s_modules[] = {
 #endif
 #if CONFIG_APP_LUA_MODULE_MQTT
     &lua_module_mqtt_desc,
+#endif
+#if CONFIG_APP_LUA_MODULE_NET
+    &lua_module_net_desc,
 #endif
 #if CONFIG_APP_LUA_MODULE_IMAGE
     &lua_module_image_desc,

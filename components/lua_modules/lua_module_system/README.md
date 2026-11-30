@@ -1,6 +1,6 @@
 # Lua System
 
-Device identity, memory, task, network and restart information through `local system = require("system")`. Time, sleeps and the wall clock live in the `time` module.
+Device identity, memory, task and restart information through `local system = require("system")`. Time, sleeps and the wall clock live in the `time` module; network interfaces and Wi-Fi state live in the `net` module.
 
 ## Conventions
 
@@ -30,14 +30,6 @@ Device identity, memory, task, network and restart information through `local sy
 ### `system.cpu(options?)`
 - Samples CPU load over `{window_ms = n}` (1..60000, default 500) and returns `{window_ms, usage_percent, cores, tasks}`. `cores` holds the busy percentage of each core; `tasks` is the `system.tasks()` array where each entry also has `cpu_percent`, its share of one core during the window. The call blocks for the window; it returns `cancelled` when the job stops.
 - Present only when FreeRTOS run time statistics are enabled.
-
-## Network
-
-### `system.netifs()`
-- Returns an array of network interfaces: `{key, desc, up, mac?, ipv4?, ipv6?}`. `key` is the ESP-NETIF key such as `"WIFI_STA_DEF"`, `"WIFI_AP_DEF"` or `"ETH_DEF"`; `ipv4` is `{address, netmask, gateway}` when an address is assigned; `ipv6` lists addresses when IPv6 is enabled.
-
-### `system.wifi()`
-- Returns the Wi-Fi station link: `{connected}`, plus `ssid`, `bssid`, `rssi`, `channel` and `auth_mode` while connected.
 
 ## Restart
 

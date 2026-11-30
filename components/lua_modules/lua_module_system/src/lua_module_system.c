@@ -75,7 +75,6 @@ int luaopen_system(lua_State *L)
     lua_newtable(L);
     system_add_info(L);
     system_add_tasks(L);
-    system_add_net(L);
     system_add_power(L);
     return 1;
 }

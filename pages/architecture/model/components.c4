@@ -181,7 +181,7 @@ model {
       system = lua_module 'lua_module_system' {
         metadata { source 'components/lua_modules/lua_module_system/' }
         api = lua_api 'system API' {
-          description '芯片、固件、内存、任务、CPU 与网络只读查询；重启经 claw_restart 句柄'
+          description '芯片、固件、内存、任务与 CPU 只读查询；重启经 claw_restart 句柄'
           metadata { source 'components/lua_modules/lua_module_system/src/' }
         }
       }
@@ -195,6 +195,10 @@ model {
           description '可选 SNTP 服务；service 对象按设置启停，多服务器、断网重试与周期校时，提供状态查询；同步成功通过应用回调校准调度时钟'
           metadata { source 'components/lua_modules/lua_module_time/src/service/claw_time_sync.c; components/lua_modules/lua_module_time/src/service/claw_time_sync_service.c' }
         }
+      }
+      net = lua_module 'lua_module_net' {
+        description '网络接口与 Wi-Fi 连接状态查询，DNS 解析与 ICMP ping 诊断；接口在 TCP/IP 任务内拷贝'
+        metadata { source 'components/lua_modules/lua_module_net/' }
       }
       mcp = lua_module 'lua_module_mcp' {
         description 'MCP 客户端 Lua API、HTTP/SSE 传输与服务发现'

@@ -277,9 +277,7 @@ int main(int argc, char **argv)
                        "assert(info.reset_reason=='software');"
                        "local m=s.memory(); assert(m.internal.free==7000000 and m.internal.total==8000000 and m.internal.largest_block==5000000 and m.psram and m.default==nil);"
                        "local tasks=s.tasks(); assert(#tasks==2 and tasks[1].name=='IDLE0' and tasks[2].state=='running' and tasks[1].stack_free_bytes>0);"
-                       "assert(s.cpu==nil and s.snapshot==nil and s.millis==nil and s.clock==nil);"
-                       "local n=s.netifs(); assert(#n==1 and n[1].key=='WIFI_STA_DEF' and n[1].up and n[1].ipv4.address=='127.0.0.1' and n[1].mac=='02:02:02:02:02:02');"
-                       "local w=s.wifi(); assert(w.connected and w.ssid=='host wifi' and w.rssi==-30 and w.auth_mode=='wpa2_psk');"
+                       "assert(s.cpu==nil and s.snapshot==nil and s.millis==nil and s.clock==nil and s.netifs==nil and s.wifi==nil);"
                        "require('json').encode(info); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
             json = run(runtime, "assert(require('system').restart()); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
             assert(restart_state.pending && restart_state.delay_ms == 500 && !strcmp(restart_state.reason, "lua"));

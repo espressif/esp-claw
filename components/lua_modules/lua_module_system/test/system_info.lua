@@ -26,15 +26,4 @@ if system.cpu then
     print_kv("cpu_percent", string.format("%.1f", cpu.usage_percent))
 end
 
-for _, netif in ipairs(system.netifs()) do
-    print_kv(netif.key, netif.ipv4 and netif.ipv4.address or "no address")
-end
-
-local wifi = system.wifi()
-if wifi.connected then
-    print_kv("wifi", string.format("%s rssi=%d", wifi.ssid, wifi.rssi))
-else
-    print("[system_demo] wifi: not connected")
-end
-
 print("[system_demo] done")

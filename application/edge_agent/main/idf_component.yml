@@ -212,6 +212,10 @@ dependencies:
     rules:
     - if: $CONFIG{APP_LUA_MODULE_SCI} == True
     path: ../../../components/lua_modules/lua_module_sci
+  lua_module_net:
+    rules:
+    - if: $CONFIG{APP_LUA_MODULE_NET} == True
+    path: ../../../components/lua_modules/lua_module_net
   lua_module_storage:
     rules:
     - if: $CONFIG{APP_LUA_MODULE_STORAGE} == True
