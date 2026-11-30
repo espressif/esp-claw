@@ -7,6 +7,7 @@
 #pragma once
 #include <stdatomic.h>
 #include <stdio.h>
+#include <string.h>
 #include "claw_lua_module.h"
 #include "claw_lua_ipc.h"
 #include "claw_lua_value.h"
@@ -61,6 +62,30 @@ const claw_lua_vm_call_t *claw_lua_vm_call(lua_State *L);
 int claw_lua_vm_exit(lua_State *L, int status);
 // Opens the standard libraries with the job's standard streams; the caller keeps owning the streams.
 void claw_lua_stdlib_open(lua_State *L, FILE *input, FILE *output, FILE *error);
+// Lexical half of the runtime path policy: an absolute canonical name, since FAT ignores case and
+// trailing dots/spaces and has no links. Root membership is checked separately.
+static inline bool claw_lua_path_canonical(const char *path)
+{
+    if (!path || path[0] != '/' || strstr(path, "..") || strchr(path, '\\') || strstr(path, "//") ||
+            strstr(path, "/./") || strchr(path, '~')) {
+        return false;
+    }
+    size_t length = strlen(path);
+    if (length > 1 && (path[length - 1] == '/' || (path[length - 1] == '.' && path[length - 2] == '/'))) {
+        return false;
+    }
+    for (const char *part = path + 1; *part;) {
+        size_t bytes = strcspn(part, "/");
+        if (!bytes || part[bytes - 1] == '.' || part[bytes - 1] == ' ') {
+            return false;
+        }
+        part += bytes;
+        if (*part) {
+            ++part;
+        }
+    }
+    return true;
+}
 // Runtime-wide slots for files opened through Lua io.
 bool claw_lua_runtime_file_reserve(claw_lua_runtime_handle_t handle);
 void claw_lua_runtime_file_release(claw_lua_runtime_handle_t handle);

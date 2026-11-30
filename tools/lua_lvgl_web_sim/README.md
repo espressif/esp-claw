@@ -13,6 +13,24 @@ Runtime state is cleaned up when a script returns, fails, or stops. Switching
 Apps or resolution discards pending refreshes. Browser audio does not provide
 `audio.open_output()`; Apps with optional sound can run silently.
 
+## Lua environment
+
+Scripts see the firmware language environment: Lua `5.5.1` with 32-bit integers
+and floats, the firmware standard library from `claw_lua_runtime`, and its JSON
+module. Chunks load as text with `@path` names, and `package.path` holds only
+the entry script's directory.
+
+File access follows the firmware path policy: `/system` is read-only;
+`/storage`, `/apps`, `/app`, `/uploads`, `/tmp` and `/ramfs` are writable;
+other paths are denied. A run's Lua heap and native buffers share the 4 MiB
+job budget of PSRAM boards, and allocations beyond it fail with
+`not enough memory`. `os.exit` ends the run, and a non-zero status is reported
+as an error.
+
+Cooperative IPC workers run in the run's single Lua state, so they share its
+budget and `os.exit` in a worker ends the whole run. The `storage` module mock
+does not apply the path policy.
+
 ## Hardware mocks
 
 These APIs return simulated data and do not access physical devices:
@@ -50,9 +68,10 @@ are unavailable. Remote streams retain the local proxy at port 8092; use the run
 The cooperative Lua scheduler models job inboxes, progress, terminal watches,
 soft cancellation, byte rings and LVGL readiness. Run
 `lua tools/lua_lvgl_web_sim/tests/ipc_contract.lua` from the repository root
-with Lua 5.4. Mount the same test as `/ipc_contract.lua` to exercise the
+with Lua 5.4 or later. Upload the same test as a script to exercise the
 compiled browser runtime. Use device benchmarks for allocation counts and latency.
 
+Upload `tests/environment_contract.lua` and check `ENVIRONMENT_CONTRACT_OK`.
 Upload `tests/display_contract.lua` and check `DISPLAY_CONTRACT_OK`.
 Duplicate screen-open errors are expected. Upload `tests/display_font_contract.lua`
 and check `DISPLAY_FONT_CONTRACT_OK`; truncated-font errors are expected.
@@ -61,7 +80,7 @@ Run `pnpm test` in `pages/simulator` for bootstrap and audio lifecycle checks.
 Third-party dependencies are fetched into the CMake build directory:
 
 - LVGL `v9.5.0`
-- Lua `5.4.8`
+- Lua `5.5.1`
 
 ## Build
 

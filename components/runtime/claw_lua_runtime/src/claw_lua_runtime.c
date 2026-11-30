@@ -142,25 +142,8 @@ static bool runtime_under_casefold(const char *root, const char *path)
 bool claw_lua_runtime_path_access(lua_State *L, const char *path, bool write, bool recursive)
 {
     claw_lua_runtime_handle_t handle = claw_lua_runtime_from_state(L);
-    if (!claw_lua_runtime_path_allowed(handle, path) || strstr(path, "//") || strstr(path, "/./") || strchr(path, '~')) {
+    if (!claw_lua_runtime_path_allowed(handle, path) || !claw_lua_path_canonical(path)) {
         return false;
-    }
-    size_t length = strlen(path);
-    if (length > 1 && path[length - 1] == '/') {
-        return false;
-    }
-    if (length > 1 && path[length - 1] == '.' && path[length - 2] == '/') {
-        return false;
-    }
-    // FAT ignores case and trailing dots/spaces; only canonical names are admitted.
-    for (const char *part = path + 1; *part;) {
-        size_t bytes = strcspn(part, "/");
-        if (!bytes || part[bytes - 1] == '.' || part[bytes - 1] == ' ') {
-            return false;
-        }
-        part += bytes; if (*part) {
-            ++part;
-        }
     }
     if (write && !runtime_under(handle->config.data_root, path)) {
         return false;

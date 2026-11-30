@@ -954,12 +954,6 @@ esp_err_t claw_lua_runtime_register_cleanup(claw_lua_runtime_handle_t runtime, v
     return ESP_OK;
 }
 
-bool claw_lua_runtime_stop_requested(lua_State *L)
-{
-    (void)L;
-    return EM_ASM_INT({ return Module.__stopRequested ? 1 : 0; }) != 0;
-}
-
 // Browser LVGL has one active display on the Asyncify thread.
 struct claw_lua_ipc_t { unsigned signals; };
 static struct claw_lua_ipc_t sim_ui_endpoint;
@@ -983,7 +977,6 @@ const char *claw_lua_runtime_job_id(lua_State *L)
     return "sim0001";
 }
 
-claw_lua_runtime_handle_t claw_lua_runtime_from_state(lua_State *L) { (void)L; return NULL; }
 bool display_service_session_is_active(display_service_session_handle_t session) { return display_service_session_is_valid(session); }
 
 esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t runtime, const char *id_or_name,

@@ -3,22 +3,197 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-// Single-session browser compatibility. Firmware uses the real runtime budget/authority.
-#include "claw_lua_module.h"
+// Single-session browser compatibility; budgets and path policy follow the firmware defaults.
+#include "sim_development.h"
+#include "claw_lua_internal.h"
 #include "lauxlib.h"
+#include <emscripten.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#define SIM_BUFFER_MAX (4 * 1024 * 1024)
+// CONFIG_CLAW_LUA_MAX_VM_BYTES default on PSRAM boards.
+#define SIM_MAX_VM_BYTES (4 * 1024 * 1024)
+#define SIM_EXIT_MESSAGE "os.exit"
+#define SIM_NULL_DEVICE "/dev/null"
+
+static const char *const s_system_roots[] = {"/system"};
+static const char *const s_data_roots[] = {"/storage", "/apps", "/app", "/uploads", "/tmp", "/ramfs"};
+
+// One simulated job: its allocation budget, io file slots and os.exit state.
+struct claw_lua_runtime_t {
+    size_t used;
+    size_t limit;
+    size_t open_files;
+    FILE *files[CLAW_LUA_MAX_OPEN_FILES];
+    FILE *input;
+    bool exiting;
+    int exit_status;
+};
+
 struct claw_lua_buffer_t {
+    claw_lua_runtime_handle_t runtime;
     void *data;
     size_t capacity;
 };
+
+static void *sim_budget_resize(claw_lua_runtime_handle_t runtime, void *pointer, size_t old_size, size_t size)
+{
+    if (!size) {
+        free(pointer);
+        runtime->used -= old_size;
+        return NULL;
+    }
+    if (size > old_size && size - old_size > runtime->limit - runtime->used) {
+        return NULL;
+    }
+    void *next = realloc(pointer, size);
+    if (next) {
+        runtime->used = runtime->used - old_size + size;
+    }
+    return next;
+}
+
+static void *sim_lua_alloc(void *ud, void *pointer, size_t old_size, size_t size)
+{
+    return sim_budget_resize(ud, pointer, pointer ? old_size : 0, size);
+}
+
+claw_lua_runtime_handle_t claw_lua_runtime_from_state(lua_State *L)
+{
+    void *ud = NULL;
+    return lua_getallocf(L, &ud) == sim_lua_alloc ? ud : NULL;
+}
+
+lua_State *sim_runtime_open(void)
+{
+    claw_lua_runtime_handle_t runtime = calloc(1, sizeof(*runtime));
+    if (!runtime) {
+        return NULL;
+    }
+    runtime->limit = SIM_MAX_VM_BYTES;
+    // The job's standard input is always at end of file.
+    runtime->input = fopen(SIM_NULL_DEVICE, "r");
+    lua_State *L = runtime->input ? lua_newstate(sim_lua_alloc, runtime, luaL_makeseed(NULL)) : NULL;
+    if (!L) {
+        if (runtime->input) {
+            fclose(runtime->input);
+        }
+        free(runtime);
+        return NULL;
+    }
+    claw_lua_stdlib_open(L, runtime->input, stdout, stderr);
+    return L;
+}
+
+bool sim_runtime_close(lua_State *L, int *status)
+{
+    claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    lua_close(L);
+    bool exited = runtime->exiting;
+    *status = runtime->exit_status;
+    for (size_t i = 0; i < CLAW_LUA_MAX_OPEN_FILES; ++i) {
+        if (runtime->files[i]) {
+            fclose(runtime->files[i]);
+            runtime->files[i] = NULL;
+        }
+    }
+    fclose(runtime->input);
+    free(runtime);
+    return exited;
+}
+
+bool sim_runtime_exited(lua_State *L, int *status)
+{
+    claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    *status = runtime->exit_status;
+    return runtime->exiting;
+}
+
+void sim_runtime_check_exit(lua_State *L)
+{
+    if (claw_lua_runtime_from_state(L)->exiting) {
+        luaL_error(L, SIM_EXIT_MESSAGE);
+    }
+}
+
+int claw_lua_vm_exit(lua_State *L, int status)
+{
+    claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    if (!runtime->exiting) {
+        runtime->exiting = true;
+        runtime->exit_status = status;
+    }
+    return luaL_error(L, SIM_EXIT_MESSAGE);
+}
+
+bool claw_lua_runtime_stop_requested(lua_State *L)
+{
+    claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    return (runtime && runtime->exiting) || EM_ASM_INT({ return Module.__stopRequested ? 1 : 0; }) != 0;
+}
+
+bool claw_lua_runtime_file_reserve(claw_lua_runtime_handle_t handle)
+{
+    if (handle->open_files >= CLAW_LUA_MAX_OPEN_FILES) {
+        return false;
+    }
+    ++handle->open_files;
+    return true;
+}
+
+void claw_lua_runtime_file_release(claw_lua_runtime_handle_t handle)
+{
+    --handle->open_files;
+}
+
+void claw_lua_vm_file_track(lua_State *L, FILE *file)
+{
+    claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    for (size_t i = 0; i < CLAW_LUA_MAX_OPEN_FILES; ++i) {
+        if (!runtime->files[i]) {
+            runtime->files[i] = file;
+            return;
+        }
+    }
+}
+
+void claw_lua_vm_file_untrack(lua_State *L, FILE *file)
+{
+    claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    for (size_t i = 0; i < CLAW_LUA_MAX_OPEN_FILES; ++i) {
+        if (runtime->files[i] == file) {
+            runtime->files[i] = NULL;
+            return;
+        }
+    }
+}
+
+static bool sim_under(const char *const *roots, size_t count, const char *path)
+{
+    for (size_t i = 0; i < count; ++i) {
+        size_t length = strlen(roots[i]);
+        if (!strncmp(roots[i], path, length) && (path[length] == '/' || path[length] == '\0')) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool claw_lua_runtime_path_access(lua_State *L, const char *path, bool write, bool recursive)
+{
+    (void)L; (void)recursive;
+    if (!claw_lua_path_canonical(path)) {
+        return false;
+    }
+    bool data = sim_under(s_data_roots, sizeof(s_data_roots) / sizeof(s_data_roots[0]), path);
+    return data || (!write && sim_under(s_system_roots, sizeof(s_system_roots) / sizeof(s_system_roots[0]), path));
+}
+
 void claw_lua_buffer_release(claw_lua_buffer_handle_t handle)
 {
-    if (handle) {
-        free(handle->data);
+    if (handle && handle->data) {
+        sim_budget_resize(handle->runtime, handle->data, handle->capacity, 0);
         handle->data = NULL;
         handle->capacity = 0;
     }
@@ -37,19 +212,20 @@ claw_lua_buffer_handle_t claw_lua_buffer_new(lua_State *L)
     }
     claw_lua_buffer_handle_t handle = lua_newuserdata(L, sizeof(*handle));
     memset(handle, 0, sizeof(*handle)); lua_pushvalue(L, -2); lua_setmetatable(L, -2); lua_remove(L, -2);
+    handle->runtime = claw_lua_runtime_from_state(L);
     return handle;
 }
 
 esp_err_t claw_lua_buffer_resize(claw_lua_buffer_handle_t handle, size_t bytes)
 {
-    if (!handle || bytes > SIM_BUFFER_MAX) {
-        return ESP_ERR_NO_MEM;
+    if (!handle || !handle->runtime) {
+        return ESP_ERR_INVALID_ARG;
     }
     if (!bytes) {
         claw_lua_buffer_release(handle);
         return ESP_OK;
     }
-    void *data = realloc(handle->data, bytes);
+    void *data = sim_budget_resize(handle->runtime, handle->data, handle->capacity, bytes);
     if (!data) {
         return ESP_ERR_NO_MEM;
     }
@@ -69,12 +245,6 @@ size_t claw_lua_buffer_capacity(claw_lua_buffer_handle_t handle)
 bool claw_lua_runtime_job_access(lua_State *L, const char *job_id)
 {
     return job_id && !strcmp(job_id, claw_lua_runtime_job_id(L));
-}
-
-bool claw_lua_runtime_path_access(lua_State *L, const char *path, bool write, bool recursive)
-{
-    (void)L; (void)write; (void)recursive;
-    return path && path[0] == '/' && !strstr(path, "..") && !strchr(path, '\\');
 }
 
 int claw_lua_module_error(lua_State *L, const char *code, const char *message)

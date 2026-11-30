@@ -1,6 +1,6 @@
 -- Run from the repository root with Lua 5.4 or later.
 local browser = package.loaded.thread and package.loaded.thread.ipc
-local self = browser and "/ipc_contract.lua" or "tools/lua_lvgl_web_sim/tests/ipc_contract.lua"
+local self = browser and "/uploads/scripts/ipc_contract.lua" or "tools/lua_lvgl_web_sim/tests/ipc_contract.lua"
 if args and args.child then
     local ipc=require("thread").ipc
     for i=1,10 do assert(ipc.report_progress(i)) end

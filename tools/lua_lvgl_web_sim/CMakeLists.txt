@@ -25,7 +25,8 @@ endif()
 
 FetchContent_Declare(
     lua
-    URL https://www.lua.org/ftp/lua-5.4.8.tar.gz
+    URL https://www.lua.org/ftp/lua-5.5.1.tar.gz
+    URL_HASH SHA256=1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce
     ${ESP_CLAW_SIM_FETCH_TIMESTAMP_ARGS}
 )
 FetchContent_MakeAvailable(lua)
@@ -71,6 +72,7 @@ set(ESP_CLAW_SIM_SOURCES
     sim/sim_development.c
     ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_png.c
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src/claw_lua_value.c
+    ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src/claw_lua_stdlib.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_snapshot.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src/lua_lvgl_diagnostics.c
     sim/lua_display_sim.c
@@ -125,12 +127,14 @@ target_include_directories(${target_name} PRIVATE
     ${ESP_CLAW_ROOT}/components/media/esp_painter/include
     ${PROJECT_SOURCE_DIR}/sim/compat
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/include
+    ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src
     ${ESP_CLAW_ROOT}/components/foundation/claw_utils/include
     ${ESP_CLAW_ROOT}/components/foundation/claw_hw_registry/include
     ${lvgl_SOURCE_DIR}
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src
 )
-target_compile_definitions(${target_name} PRIVATE LUA_USE_C89 CONFIG_ESP_PAINTER_BASIC_FONT_24=1)
+# Firmware Lua numbers: int32 integers and float32 floats.
+target_compile_definitions(${target_name} PRIVATE LUA_32BITS=1 CONFIG_ESP_PAINTER_BASIC_FONT_24=1)
 target_compile_options(${target_name} PRIVATE -O3)
 target_link_libraries(${target_name}
     lvgl
