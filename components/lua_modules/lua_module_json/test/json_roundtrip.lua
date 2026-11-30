@@ -10,6 +10,10 @@ assert(json.encode(json.object({})) == "{}")
 assert(json.decode(json.encode(value)).id == "9007199254740993")
 assert(json.decode("16777217") == 16777217) -- Must use lua_Integer even with 32-bit Lua.
 assert(json.decode("2147483647") == 2147483647)
+assert(json.decode("9007199254740993") == "9007199254740993")
+assert(json.decode("-18446744073709551615") == "-18446744073709551615")
+local stamp = math.maxinteger >= 1794477196000 and 1794477196000 or "1794477196000"
+assert(json.decode('{"lastModified":1794477196000}').lastModified == stamp)
 assert(json.decode("false") == false)
 assert(json.decode("null") == json.null)
 assert(json.decode('"\\\\u0000"') == "\\u0000")
@@ -22,7 +26,6 @@ end
 assert(json.decode('"a\\u0000b"') == "a\0b")
 rejects(json.decode, '{"a":1,"a":2}')
 rejects(json.decode, '{"a":1} garbage')
-rejects(json.decode, "9007199254740993")
 rejects(json.decode, string.rep("[", 1000) .. "0" .. string.rep("]", 1000))
 rejects(json.decode, '"\255"')
 rejects(json.encode, "\255")

@@ -541,19 +541,19 @@ static void value_parse_number(value_parser_t *parser)
     if (errno == ERANGE || !end || *end || !isfinite(number)) {
         luaL_error(L, "json.decode: number out of range");
     }
-    lua_pop(L, 1);
     if (trunc(number) == number) {
-        if (fabs(number) > VALUE_MAX_SAFE_INTEGER) {
-            luaL_error(L, "json.decode: unsafe integer; use a string");
-        }
-        if (number >= (double)LUA_MININTEGER && number <= (double)LUA_MAXINTEGER) {
+        bool safe = fabs(number) <= VALUE_MAX_SAFE_INTEGER;
+        if (safe && number >= (double)LUA_MININTEGER && number <= (double)LUA_MAXINTEGER) {
+            lua_pop(L, 1);
             lua_pushinteger(L, (lua_Integer)number);
             return;
         }
-        if ((double)(lua_Number)number != number) {
-            luaL_error(L, "json.decode: integer exceeds Lua precision; use a string");
+        if (!safe || (double)(lua_Number)number != number) {
+            // Keep the literal text: no Lua number holds this integer exactly.
+            return;
         }
     }
+    lua_pop(L, 1);
     lua_Number value = (lua_Number)number;
     if (!isfinite(value) || (number != 0 && value == 0)) {
         luaL_error(L, "json.decode: number exceeds Lua range");

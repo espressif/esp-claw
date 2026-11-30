@@ -33,7 +33,7 @@ Tables with consecutive positive integer keys starting at `1` encode as arrays. 
 
 `json.null` represents JSON null without deleting a table field or creating an array hole. Both `nil` and `json.null` encode as null. Text must be UTF-8; embedded NUL is escaped on encoding and restored on decoding, including object keys. Use files for binary data.
 
-Integer IDs outside the safe JSON integer range must be strings. Decoding uses Lua integers when possible, including on firmware built with 32-bit Lua. An integer that cannot be represented exactly is rejected. Fractional numbers follow the configured Lua floating-point precision. Non-finite numbers are rejected. Encoding and decoding have a 256 KiB budget and a nesting limit of 64.
+Integer IDs outside the safe JSON integer range must be strings. Decoding uses Lua integers when possible, including on firmware built with 32-bit Lua. An integer that no Lua number can hold exactly, such as a millisecond timestamp on 32-bit Lua or any integer beyond the safe JSON range, decodes as a string with its original digits. Fractional numbers follow the configured Lua floating-point precision. Non-finite numbers are rejected. Encoding and decoding have a 256 KiB budget and a nesting limit of 64.
 
 Unsupported Lua values, unsupported table keys, values nested too deeply, and allocation failures raise a Lua error.
 
@@ -46,7 +46,7 @@ Mappings:
 - JSON object -> Lua table
 - JSON array -> 1-based Lua array table
 - JSON string -> Lua string
-- JSON number -> Lua number
+- JSON number -> Lua number, or the original digits as a string for an integer that Lua cannot represent exactly
 - JSON boolean -> Lua boolean
 - JSON `null` -> `json.null`
 
