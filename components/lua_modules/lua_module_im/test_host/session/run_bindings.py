@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory(prefix='claw-im-bindings-') as directory:
                 REPO / 'agent-framework/crates/claw-cabi/include']
     command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-g', '-Wall', '-Wextra', '-Werror',
                '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-include',
-               str(REPO / 'components/runtime/agent_host/test_host/host_compat.h')]
+               str(REPO / 'components/runtime/claw_lua_runtime/test_host/host_compat.h')]
     command += ['-I' + str(p) for p in includes] + list(map(str, sources))
     subprocess.run(command + ['-pthread', '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True, timeout=30)

@@ -42,4 +42,3 @@ int httpd_ws_get_fd_info(httpd_handle_t server, int fd);
 esp_err_t httpd_ws_send_frame_async(httpd_handle_t server, int fd, httpd_ws_frame_t *frame);
 void http_server_webim_ws_fd_remove(int fd);
 void httpd_sess_trigger_close(httpd_handle_t server, int fd);
-size_t strlcpy(char *dst, const char *src, size_t size);

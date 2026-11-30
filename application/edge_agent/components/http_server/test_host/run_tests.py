@@ -22,7 +22,8 @@ with tempfile.TemporaryDirectory(prefix='http-json-') as directory:
     sources = [HERE / 'test_json.c', HERE.parent / 'http_server_json.c',
                ROOT / 'components/foundation/claw_utils/src/claw_json.c', CJSON / 'cJSON.c']
     command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-g', '-Wall', '-Wextra', '-Werror',
-               '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
+               '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
+               '-include', str(ROOT / 'components/runtime/claw_lua_runtime/test_host/host_compat.h')]
     binary = build / 'test'
     subprocess.run(command + ['-I' + str(p) for p in includes] + list(map(str, sources)) + ['-lm', '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

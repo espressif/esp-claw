@@ -37,16 +37,6 @@ void xSemaphoreGive(SemaphoreHandle_t lock)
     *lock = true;
 }
 
-size_t strlcpy(char *out, const char *text, size_t size)
-{
-    size_t n = strlen(text);
-    if (size) {
-        size_t copy = n < size - 1 ? n : size - 1;
-        memcpy(out, text, copy);
-        out[copy] = 0;
-    } return n;
-}
-
 int64_t esp_timer_get_time(void)
 {
     return 100000;

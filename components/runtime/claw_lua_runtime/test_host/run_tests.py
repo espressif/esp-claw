@@ -98,7 +98,7 @@ def main():
                             thread / 'src/thread_ipc.c', thread / 'src/thread_benchmark.c']
         binary = Path(directory) / 'runtime'
         cmd = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-g', '-Wall', '-Wextra', '-Werror',
-               '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-DLUA_32BITS=1',
+               '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-DLUA_32BITS=1', '-include', str(HERE / 'host_compat.h'),
                '-I' + str(REPO / 'components/runtime/claw_lua_runtime/test_host/include'), '-I' + str(LUA), '-I' + str(cjson),
                '-I' + str(REPO / 'components/runtime/claw_lua_runtime/include'), '-I' + str(thread / 'src'),
                '-I' + str(REPO / 'components/foundation/claw_utils/include'),

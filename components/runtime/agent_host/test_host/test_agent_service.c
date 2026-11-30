@@ -27,17 +27,6 @@ const char *claw_paths_get(claw_path_root_t root)
     return roots[root];
 }
 
-size_t strlcpy(char *dst, const char *src, size_t size)
-{
-    size_t n = strlen(src);
-    if (size) {
-        size_t copy = n < size ? n : size - 1;
-        memcpy(dst, src, copy);
-        dst[copy] = 0;
-    }
-    return n;
-}
-
 typedef struct queued_t {
     claw_agent_event_t event;
     struct queued_t *next;

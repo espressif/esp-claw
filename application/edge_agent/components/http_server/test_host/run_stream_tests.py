@@ -35,6 +35,7 @@ esp_err_t esp_timer_delete(esp_timer_handle_t);
     binary = directory / 'test_webim_stream'
     subprocess.run([os.environ.get('CC', 'cc'), '-std=gnu11', '-g', '-Wall', '-Wextra', '-Werror',
                     '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
+                    '-include', str(REPO / 'components/runtime/claw_lua_runtime/test_host/host_compat.h'),
                     *['-I' + str(path) for path in includes], str(HERE / 'test_webim_stream.c'),
                     str(CJSON / 'cJSON.c'), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)

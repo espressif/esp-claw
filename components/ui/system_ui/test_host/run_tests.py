@@ -32,9 +32,6 @@ def main():
         '#pragma once\n#include <stddef.h>\n#define MALLOC_CAP_SPIRAM 1\n#define MALLOC_CAP_8BIT 2\n'
         'void *heap_caps_malloc(size_t bytes, unsigned caps);\n'
     )
-    (BUILD / 'host_compat.h').write_text(
-        '#pragma once\n#include <stddef.h>\nsize_t strlcpy(char *dst, const char *src, size_t size);\n'
-    )
     subprocess.run([
         'cmake', '-S', LVGL, '-B', BUILD / 'lvgl', '-G', 'Ninja',
         f'-DLV_BUILD_CONF_PATH={config}', '-DCONFIG_LV_BUILD_DEMOS=OFF',
@@ -54,7 +51,7 @@ def main():
     binary = BUILD / 'test_home'
     subprocess.run([
         os.environ.get('CC', 'cc'), '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-g',
-        '-no-pie', *SANITIZERS, f'-DLV_CONF_PATH="{config}"', '-include', BUILD / 'host_compat.h',
+        '-no-pie', *SANITIZERS, f'-DLV_CONF_PATH="{config}"', '-include', REPO / 'components/runtime/claw_lua_runtime/test_host/host_compat.h',
         *['-I' + str(path) for path in includes], *sources, BUILD / 'lvgl/lib/liblvgl.a',
         '-lm', '-o', binary,
     ], check=True)

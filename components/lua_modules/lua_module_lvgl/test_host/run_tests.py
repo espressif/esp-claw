@@ -75,6 +75,7 @@ def main():
     includes += [REPO / 'components/lua_modules/lua_module_display/src']
     binary = BUILD / 'ui-tests'
     command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-DLUA_32BITS=1', f'-DLV_CONF_PATH="{config}"',
+               '-include', RUNTIME / 'test_host/host_compat.h',
                '-g', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
     command += ['-I' + str(path) for path in includes]
     run(command + sources + [BUILD / 'lvgl/lib/liblvgl.a', '-pthread', '-lm', '-ldl', '-o', binary])

@@ -59,7 +59,8 @@ with tempfile.TemporaryDirectory(prefix='claw-mcp-') as directory:
     binary = tmp / 'test_mcp'
     command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-DLUA_32BITS=1',
         '-g', '-Wall', '-Wextra', '-Wno-unused-parameter', '-fsanitize=address,undefined',
-        '-fno-omit-frame-pointer', '-include', str(HERE / 'include/host_sdk.h')]
+        '-fno-omit-frame-pointer', '-include', str(HERE / 'include/host_sdk.h'),
+        '-include', str(RUNTIME / 'test_host/host_compat.h')]
     if SERVER:
         command += ['-DHOST_REAL_MDNS=1', '-Wl,--wrap=rename']
         import shutil

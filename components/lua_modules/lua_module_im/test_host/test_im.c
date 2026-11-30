@@ -23,16 +23,6 @@ const char *claw_paths_get(claw_path_root_t root)
     return roots[root];
 }
 
-size_t strlcpy(char *dst, const char *src, size_t size)
-{
-    size_t n = strlen(src), copy = n < size ? n : size - 1;
-    if (size) {
-        memcpy(dst, src, copy);
-        dst[copy] = 0;
-    }
-    return n;
-}
-
 static void *blob;
 static size_t blob_size;
 esp_err_t nvs_open(const char *name, int mode, nvs_handle_t *out)

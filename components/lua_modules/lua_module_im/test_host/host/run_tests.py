@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix='claw-im-host-') as directory:
                REPO / 'components/foundation/claw_utils/src/claw_json.c']
     sources += [IM / name for name in ('telegram_settings.c', 'qq_settings.c', 'feishu_settings.c', 'wechat_settings.c')]
     command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-g', '-Wall', '-Wextra', '-Werror',
-               '-Wno-unused-parameter', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections', '-include', str(REPO / 'components/runtime/agent_host/test_host/host_compat.h'),
+               '-Wno-unused-parameter', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections', '-include', str(REPO / 'components/runtime/claw_lua_runtime/test_host/host_compat.h'),
                '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
     binary = temp / 'test'
     subprocess.run(command + ['-I' + str(p) for p in includes] + list(map(str, sources)) + ['-o', str(binary)], check=True)

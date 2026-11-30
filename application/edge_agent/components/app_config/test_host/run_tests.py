@@ -32,6 +32,7 @@ with tempfile.TemporaryDirectory(prefix='claw-settings-') as directory:
         sources.append(source)
     binary = build / 'test_settings'
     command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-g', '-Wall', '-Wextra', '-Werror',
-               '-Wno-unused-parameter', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
+               '-Wno-unused-parameter', '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
+               '-include', str(RUNTIME / 'host_compat.h')]
     subprocess.run(command + ['-I' + str(p) for p in includes] + list(map(str, sources)) + ['-pthread', '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True, timeout=30)

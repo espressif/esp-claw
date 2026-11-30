@@ -48,17 +48,6 @@ const char *esp_err_to_name(esp_err_t err)
     return "ESP_ERR_NO_MEM";
 }
 
-size_t strlcpy(char *dst, const char *src, size_t size)
-{
-    size_t length = strlen(src);
-    if (size) {
-        size_t copy = length < size ? length : size - 1;
-        memcpy(dst, src, copy);
-        dst[copy] = '\0';
-    }
-    return length;
-}
-
 void display_service_set_default_screen_locked(lv_obj_t *screen)
 {
     (void)screen;

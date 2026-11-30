@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory(prefix='claw-agent-service-') as directory:
         REPO / 'components/foundation/claw_utils/include', REPO / 'components/foundation/claw_hw_registry/include']
     binary = Path(directory) / 'test_agent_service'
     command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-DLUA_32BITS=1',
-        '-include', str(REPO / 'components/runtime/agent_host/test_host/host_compat.h'), '-g', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
+        '-include', str(REPO / 'components/runtime/claw_lua_runtime/test_host/host_compat.h'), '-g', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined', '-fno-omit-frame-pointer']
     command += ['-I' + str(p) for p in includes] + list(map(str, sources))
     subprocess.run(command + ['-lm', '-ldl', '-pthread', '-o', str(binary)], check=True)
     subprocess.run([str(binary), directory], check=True)
