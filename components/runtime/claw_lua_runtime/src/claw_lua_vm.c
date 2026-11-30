@@ -10,14 +10,27 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "esp_log.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "lauxlib.h"
 #include "lualib.h"
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 
 #define LUA_VM_HOOK_INTERVAL 100
 #define LUA_VM_ERROR_BYTES 2048
 #define LUA_VM_ERROR_MESSAGE_BYTES 512
 #define LUA_VM_LOG_OPERATION_BYTES 64
+#define LUA_VM_WARN_PREFIX "Lua warning: "
+#ifdef CONFIG_CLAW_LUA_CONSOLE_OUTPUT
+#define LUA_VM_CONSOLE_OUTPUT 1
+#else
+#define LUA_VM_CONSOLE_OUTPUT 0
+#endif
+
+static const char *TAG = "lua";
 
 struct claw_lua_budget_t {
     atomic_size_t used;
@@ -32,6 +45,8 @@ typedef struct {
     claw_lua_vm_outcome_t outcome;
     char owner[32];
     bool cleaning;
+    bool warn_off;
+    bool warn_continued;
 } claw_lua_vm_t;
 
 // TLS holds a borrowed VM frame, restored after a synchronous nested execution.
@@ -260,23 +275,82 @@ static void vm_hook(lua_State *L, lua_Debug *ar)
     }
 }
 
+static const char *vm_console_label(const claw_lua_vm_call_t *call)
+{
+    return call->request->name ? call->request->name : call->request->path ? call->request->path : call->job_id;
+}
+
 static int vm_print(lua_State *L)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
-    if (!call->log) {
-        return 0;
-    }
     int count = lua_gettop(L);
+    // One write per line keeps concurrent jobs from interleaving on the console.
+    luaL_Buffer line;
+    luaL_buffinit(L, &line);
     for (int i = 1; i <= count; ++i) {
-        size_t length;
-        const char *text = luaL_tolstring(L, i, &length);
         if (i > 1) {
-            call->log(call->log_ctx, "\t", 1);
+            luaL_addchar(&line, '\t');
         }
-        call->log(call->log_ctx, text, length);
-        lua_pop(L, 1);
+        luaL_tolstring(L, i, NULL);
+        luaL_addvalue(&line);
     }
-    call->log(call->log_ctx, "\n", 1);
+    luaL_addchar(&line, '\n');
+    luaL_pushresult(&line);
+    size_t length;
+    const char *text = lua_tolstring(L, -1, &length);
+    if (call->log) {
+        call->log(call->log_ctx, text, length);
+    }
+    if (LUA_VM_CONSOLE_OUTPUT) {
+        fwrite(text, 1, length, stdout);
+        fflush(stdout);
+    }
+    return 0;
+}
+
+static void vm_warn_write(claw_lua_vm_t *vm, const char *text)
+{
+    size_t length = strlen(text);
+    if (vm->call.log) {
+        vm->call.log(vm->call.log_ctx, text, length);
+    }
+    if (LUA_VM_CONSOLE_OUTPUT) {
+        fwrite(text, 1, length, stderr);
+    }
+}
+
+// Mirrors the lauxlib warning state machine (on by default in Lua 5.5, "@on"/"@off" controls).
+static void vm_warn(void *ud, const char *message, int tocont)
+{
+    claw_lua_vm_t *vm = ud;
+    if (!vm->warn_continued) {
+        if (!tocont && message[0] == '@') {
+            if (!strcmp(message + 1, "off")) {
+                vm->warn_off = true;
+            } else if (!strcmp(message + 1, "on")) {
+                vm->warn_off = false;
+            }
+            return;
+        }
+        if (vm->warn_off) {
+            return;
+        }
+        vm_warn_write(vm, LUA_VM_WARN_PREFIX);
+    }
+    vm_warn_write(vm, message);
+    vm->warn_continued = tocont;
+    if (!tocont) {
+        vm_warn_write(vm, "\n");
+        if (LUA_VM_CONSOLE_OUTPUT) {
+            fflush(stderr);
+        }
+    }
+}
+
+static int vm_panic(lua_State *L)
+{
+    const char *message = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : "error object is not a string";
+    ESP_LOGE(TAG, "PANIC: unprotected error in call to Lua API (%s)", message);
     return 0;
 }
 
@@ -300,9 +374,14 @@ static int vm_debug_traceback(lua_State *L)
 
 static int vm_traceback(lua_State *L)
 {
+    // Same fallback as the standalone interpreter's message handler.
     const char *message = lua_tostring(L, 1);
     if (!message) {
-        message = "non-string Lua error";
+        if (luaL_callmeta(L, 1, "__tostring") && lua_type(L, -1) == LUA_TSTRING) {
+            message = lua_tostring(L, -1);
+        } else {
+            message = lua_pushfstring(L, "(error object is a %s value)", luaL_typename(L, 1));
+        }
     }
     // A long application error must not displace the actual call chain.
     luaL_traceback(L, L, NULL, 1);
@@ -350,7 +429,13 @@ int claw_lua_runtime_pcall(lua_State *L, int nargs, int nresults)
 void claw_lua_runtime_log(lua_State *L, const char *operation, const char *message)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
-    if (!call || !call->log || !operation || !message) {
+    if (!call || !operation || !message) {
+        return;
+    }
+    // Native diagnostics are per call and can be frequent, so they stay below the default console level.
+    ESP_LOGD(TAG, "[%s] [native] %.*s: %.*s", vm_console_label(call), (int)strnlen(operation, LUA_VM_LOG_OPERATION_BYTES), operation,
+             (int)strnlen(message, LUA_VM_ERROR_BYTES), message);
+    if (!call->log) {
         return;
     }
     call->log(call->log_ctx, "[native] ", 9);
@@ -522,13 +607,15 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
         free(vm->source); free(vm);
         return CLAW_LUA_VM_SCRIPT_ERROR;
     }
-    lua_State *L = lua_newstate(vm_alloc, call->budget, 0);
+    lua_State *L = lua_newstate(vm_alloc, call->budget, esp_random());
     if (!L) {
         *error = strdup("VM allocation budget exceeded");
         free(vm->source); free(vm);
         return CLAW_LUA_VM_SCRIPT_ERROR;
     }
     *(claw_lua_vm_t **)lua_getextraspace(L) = vm;
+    lua_atpanic(L, vm_panic);
+    lua_setwarnf(L, vm_warn, vm);
     void *previous = pthread_getspecific(s_vm_key);
     if (pthread_setspecific(s_vm_key, vm)) {
         lua_close(L); free(vm->source); free(vm);

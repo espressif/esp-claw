@@ -295,6 +295,39 @@ int main(int argc, char **argv)
     assert(strstr(binary_tail, "\"log_encoding\":\"base64\""));
     free(binary_tail);
 
+    // Lua 5.5 warnings are on by default, honor @off/@on, and surface finalizer errors.
+    claw_lua_request_t warn_log = {.code = "warn('a','b'); warn('@off'); warn('hidden'); warn('@on'); "
+                                           "setmetatable({}, {__gc=function() error('gc boom') end}); collectgarbage(); return true"};
+    claw_lua_job_id_t warn_id;
+    assert(claw_lua_runtime_submit(runtime, &warn_log, &context, warn_id) == ESP_OK);
+    json = wait_job(runtime, warn_id, &context, CLAW_LUA_JOB_DONE); free(json);
+    char *warn_tail = NULL;
+    assert(claw_lua_runtime_tail(runtime, warn_id, &context, 0, 256, &warn_tail) == ESP_OK);
+    assert(strstr(warn_tail, "Lua warning: ab\\u000a") && !strstr(warn_tail, "hidden"));
+    assert(strstr(warn_tail, "Lua warning: error in __gc (") && strstr(warn_tail, "gc boom)\\u000a"));
+    free(warn_tail);
+
+    json = run(runtime, &context, "error(setmetatable({}, {__tostring=function() return 'custom failure' end}))", CLAW_LUA_JOB_FAILED);
+    assert(strstr(json, "custom failure")); free(json);
+    json = run(runtime, &context, "error({})", CLAW_LUA_JOB_FAILED);
+    assert(strstr(json, "(error object is a table value)")); free(json);
+
+    // A write that straddles the ring end keeps exactly the newest log_bytes bytes.
+    claw_lua_request_t wrap_log = {.code = "print(string.rep('a',200)); print(string.rep('b',100)); return true"};
+    claw_lua_job_id_t wrap_id;
+    assert(claw_lua_runtime_submit(runtime, &wrap_log, &context, wrap_id) == ESP_OK);
+    json = wait_job(runtime, wrap_id, &context, CLAW_LUA_JOB_DONE); free(json);
+    char *wrap_tail = NULL;
+    char wrap_expected[300] = "\"log\":\"";
+    size_t wrap_used = strlen(wrap_expected);
+    memset(wrap_expected + wrap_used, 'a', 154); wrap_used += 154;
+    memcpy(wrap_expected + wrap_used, "\\u000a", 6); wrap_used += 6;
+    memset(wrap_expected + wrap_used, 'b', 100); wrap_used += 100;
+    memcpy(wrap_expected + wrap_used, "\\u000a\"", 8);
+    assert(claw_lua_runtime_tail(runtime, wrap_id, &context, 0, 256, &wrap_tail) == ESP_OK);
+    assert(strstr(wrap_tail, wrap_expected) && strstr(wrap_tail, "\"log_truncated\":true"));
+    free(wrap_tail);
+
     claw_lua_request_t request = {.code = "print(string.rep('log',2000)); return string.rep('x',9000)"};
     claw_lua_job_id_t large_id;
     assert(claw_lua_runtime_submit(runtime, &request, &context, large_id) == ESP_OK);

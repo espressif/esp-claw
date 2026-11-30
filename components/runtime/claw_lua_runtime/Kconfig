@@ -52,3 +52,13 @@ menu "Lua runtime budgets"
         range 8192 65536
         default 16384
 endmenu
+
+menu "Lua runtime output"
+    config CLAW_LUA_CONSOLE_OUTPUT
+        bool "Write Lua print and warn output to the console"
+        default y
+        help
+            Like standard Lua, print writes to stdout and warn writes to stderr.
+            Disable this to keep script output only in the per-job log ring,
+            for example when chatty background Apps would occupy the UART.
+endmenu

@@ -205,7 +205,7 @@ static void runtime_job_free(lua_job_t *job)
     free(job);
 }
 
-// Script output only reaches the job log, so report failures on the console with the first error line.
+// The error is not script output, so report failures on the console with its first line.
 static void runtime_log_failure(const lua_job_t *job, claw_lua_job_status_t status)
 {
     if (status != CLAW_LUA_JOB_FAILED && status != CLAW_LUA_JOB_TIMEOUT) {
@@ -317,18 +317,25 @@ static void runtime_log(void *ctx, const char *text, size_t length)
 {
     lua_job_t *job = ctx;
     claw_lua_runtime_handle_t handle = job->runtime;
-    pthread_mutex_lock(&handle->mutex);
     size_t capacity = handle->config.log_bytes;
-    for (size_t i = 0; i < length; ++i) {
-        size_t index = (job->log_start + job->log_length) % capacity;
-        job->log[index] = text[i];
-        if (job->log_length < capacity) {
-            ++job->log_length;
-        } else {
-            job->log_start = (job->log_start + 1) % capacity;
-        }
-    }
+    pthread_mutex_lock(&handle->mutex);
     job->log_sequence += length;
+    // Only the newest capacity bytes can survive in the ring.
+    if (length > capacity) {
+        text += length - capacity;
+        length = capacity;
+    }
+    size_t end = (job->log_start + job->log_length) % capacity;
+    size_t first = capacity - end < length ? capacity - end : length;
+    memcpy(job->log + end, text, first);
+    memcpy(job->log, text + first, length - first);
+    size_t total = job->log_length + length;
+    if (total > capacity) {
+        job->log_start = (job->log_start + total - capacity) % capacity;
+        job->log_length = capacity;
+    } else {
+        job->log_length = total;
+    }
     pthread_mutex_unlock(&handle->mutex);
 }
 

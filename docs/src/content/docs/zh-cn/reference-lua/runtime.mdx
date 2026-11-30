@@ -63,6 +63,8 @@ return {input=args, session=context.session_id, agent=context.agent_id}
 
 脚本用 `return` 返回结构化数据，`print` 写入独立日志。`return false` 是有效结果；`return nil, err` 是失败。结果包含 `status`，以及 `value`、`result_ref` 或 `error` 等字段。
 
+输出行为与标准 Lua 5.5 一致：`print` 原样写到 `stdout`；`warn` 默认开启，支持 `@on`/`@off`，警告（包括 `__gc` 中的错误）以 `Lua warning: ...` 写到 `stderr`。两者都会直接出现在设备串口日志中，同时保留在 job 日志里。Kconfig 选项 `CONFIG_CLAW_LUA_CONSOLE_OUTPUT`（默认开启）可关闭串口这一份输出。
+
 模型工具可把内联结果上限设为 1–16384 字节，仍受宿主上限约束。超过内联上限的完整有效结果保存到受拥有者隔离、配额和过期时间约束的文件，并返回引用；不会默默截断成看似成功的字符串。日志可通过 `lua_jobs` 的 `tail` 读取，`since_seq` 使用十进制字符串，`max_bytes` 为 1–16384。
 
 <Aside type="note">

@@ -51,8 +51,22 @@ withheld because they could bypass the stop hook and module isolation.
 
 Cancellation raises `execution cancelled` from the instruction hook; blocking
 module calls such as `delay` raise `stop requested`. A failed or timed-out job
-logs its name and the first line of its error as a console warning; `print`
-output stays in the job log ring.
+logs its name and the first line of its error as a console warning.
+
+Script output follows standard Lua 5.5 and is also kept in the job log ring:
+
+- `print` writes each line unchanged to `stdout`.
+- `warn` is on by default and honors `@on`/`@off`. Warnings, including errors
+  raised by `__gc` finalizers, go to `stderr` as `Lua warning: ...`.
+- A non-string error object is reported through its `__tostring` metamethod, or
+  as `(error object is a <type> value)`.
+- An unprotected error logs `PANIC: unprotected error in call to Lua API (...)`
+  before the VM aborts.
+
+`CONFIG_CLAW_LUA_CONSOLE_OUTPUT` (default on) controls the `stdout`/`stderr`
+copies; the job log is always written. Native `[native]` diagnostics are mirrored
+to the console at Debug level under tag `lua`. Each VM uses a hardware-random
+string hash seed.
 
 ## Results and logs
 

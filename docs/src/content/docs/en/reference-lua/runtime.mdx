@@ -63,6 +63,8 @@ return {input=args, session=context.session_id, agent=context.agent_id}
 
 Use `return` for structured results and `print` for separate logs. `return false` is a valid result; `return nil, err` is a failure. Results include `status` and fields such as `value`, `result_ref`, or `error`.
 
+Output follows standard Lua 5.5: `print` writes unchanged to `stdout`; `warn` is on by default, honors `@on`/`@off`, and writes warnings, including errors in `__gc`, to `stderr` as `Lua warning: ...`. Both appear directly in the device serial log and are also kept in the job log. The Kconfig option `CONFIG_CLAW_LUA_CONSOLE_OUTPUT` (on by default) disables the serial copy.
+
 The model tool accepts an inline result limit of 1–16384 bytes, subject to the host limit. Larger valid results are saved completely in files governed by ownership, quotas, and expiry, with a reference returned to the caller. They are never silently truncated into apparent success. Read logs with `lua_jobs` action `tail`; `since_seq` is a decimal string and `max_bytes` accepts 1–16384.
 
 <Aside type="note">
