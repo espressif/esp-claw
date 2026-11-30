@@ -34,6 +34,7 @@ with tempfile.TemporaryDirectory(prefix='claw-agent-service-') as directory:
         REPO / 'application/edge_agent/main',
         REPO / 'components/foundation/settings/include',
         REPO / 'components/network/mcp_mdns/include',
+        REPO / 'components/network/wifi_manager/include',
         REPO / 'components/foundation/claw_utils/include', REPO / 'components/foundation/claw_hw_registry/include']
     binary = Path(directory) / 'test_agent_service'
     command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-DLUA_32BITS=1',

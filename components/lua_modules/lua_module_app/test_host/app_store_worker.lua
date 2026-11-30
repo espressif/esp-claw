@@ -59,7 +59,9 @@ local app = {
         return actual
     end,
 }
+local requests = 0
 local http = {request = function(req)
+    requests = requests + 1
     if phase=="http_error" then return {status=503} end
     if not req.output_path then
         return {status=200,body=json.encode({kind="app",name="demo",files={"launcher.json","main.lua"}})}
@@ -91,8 +93,10 @@ local result=assert(run("normal"))
 assert(result.revision==actual and #messages>=3 and not files[stage] and files[marker])
 assert(result.timing.http_us==300 and result.timing.commit_us==100)
 assert(recovery.reopen() and not files[marker])
+requests=0
 local _,err=run("http_error")
-assert(err.code=="store_failed" and err.message:find("503",1,true) and not actual)
+-- A failed request is reported, never retried.
+assert(err.code=="store_failed" and err.message:find("503",1,true) and not actual and requests==1)
 _,err=run("cancel_download")
 assert(err.code=="cancelled" and not files[stage] and not files[marker] and not actual)
 

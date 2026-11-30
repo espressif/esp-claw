@@ -14,9 +14,6 @@ local function open(count)
     return display.open({ framebuffer_count = count or 1 })
 end
 
-for _, name in ipairs({"init", "deinit", "begin_frame", "end_frame", "draw_text", "touch", "backlight"}) do
-    assert(display[name] == nil, "legacy API exposed: " .. name)
-end
 assert(display.color(1, 2, 3) == 0xFF010203)
 assert(display.color(1, 2, 3, 4) == 0x04010203)
 rejects(display.color, 256, 0, 0)

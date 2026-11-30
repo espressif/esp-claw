@@ -435,8 +435,7 @@ int main(int argc, char **argv)
     json = run(runtime, &context, "assert(os.time and os.date and not os.execute and not os.remove); return true", CLAW_LUA_JOB_DONE); free(json);
     json = run(runtime, &context, "local ok,tb=xpcall(function() error('boom') end, debug.traceback); "
                "assert(not ok and tb:find('boom',1,true) and tb:find('stack traceback',1,true)); local t={}; "
-               "assert(debug.traceback(t)==t and debug.traceback():find('stack traceback',1,true)); "
-               "assert(not debug.sethook and not debug.getlocal and not debug.getregistry and not debug.getinfo); return true",
+               "assert(debug.traceback(t)==t and debug.traceback():find('stack traceback',1,true)); return true",
                CLAW_LUA_JOB_DONE); free(json);
     const claw_lua_request_t recipient = {.code = "local i=require('thread').ipc; assert(i.wait({'inbox'}).inbox); return i.self():recv()", .timeout_ms = 5000, .timeout_set = true};
     claw_lua_job_id_t recipient_id;

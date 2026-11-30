@@ -20,11 +20,19 @@
 #include "claw_lua_value.h"
 #include "claw_paths.h"
 #include "claw_im_session.h"
+#include "wifi_manager.h"
 
 static const char *roots[CLAW_PATH_ROOT_MAX];
 const char *claw_paths_get(claw_path_root_t root)
 {
     return roots[root];
+}
+
+void wifi_manager_get_status(wifi_manager_status_t *status)
+{
+    if (status) {
+        *status = (wifi_manager_status_t) {0};
+    }
 }
 
 typedef struct queued_t {

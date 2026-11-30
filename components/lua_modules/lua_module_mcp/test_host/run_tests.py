@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory(prefix='claw-mcp-') as directory:
     sources += [HERE / 'host_mcp_network.c', REPO / 'components/network/mcp_protocol/src/mcp_protocol.c', REPO / 'components/foundation/claw_utils/src/claw_json.c']
     if SERVER:
         includes.insert(0, REPO / 'components/lua_modules/lua_module_mcp_server/test_host/native/include')
-        includes += [REPO / 'components/lua_modules/lua_module_mcp_server/src', REPO / 'components/lua_modules/lua_module_mcp_server/src']
+        includes += [REPO / 'components/lua_modules/lua_module_mcp_server/src']
         sources += sorted((REPO / 'components/lua_modules/lua_module_mcp_server/src').glob('*.c')) + sorted((REPO / 'components/lua_modules/lua_module_mcp_server/test_host/native').glob('*.c'))
         sources += [REPO / 'components/network/mcp_mdns/src/mcp_mdns.c']
         includes += [REPO / 'components/runtime/app_registry/include', REPO / 'components/lua_modules/lua_module_app/src']
