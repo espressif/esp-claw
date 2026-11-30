@@ -21,6 +21,7 @@ extern "C" {
 typedef enum {
     CLAW_PATH_DATA = 0, /*!< Writable data root (e.g. FATFS or SD card mount point) */
     CLAW_PATH_SYSTEM,   /*!< Read-only system root (typically `/system`) */
+    CLAW_PATH_TEMP,     /*!< Optional writable RAM-backed root for temporary files, cleared on reboot */
     CLAW_PATH_ROOT_MAX, /*!< Number of logical roots; sentinel value */
 } claw_path_root_t;
 

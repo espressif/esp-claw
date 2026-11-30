@@ -4,10 +4,11 @@ Read this before adding files to the firmware images, choosing a runtime path, o
 
 ## Runtime Roots
 
-The firmware uses two logical filesystem roots, configured at boot through `claw_paths`:
+The firmware configures these logical filesystem roots at boot through `claw_paths`:
 
 - `CLAW_PATH_SYSTEM` is mounted at `/system`. It is read-only and contains firmware-baked skills, App packages, built-in Lua modules, Lua docs/tests, board image overlays, and `.recovery` seed files.
 - `CLAW_PATH_DATA` is the writable storage root. It is `/fatfs` when flash storage is used, or the board-manager SD card mount point when an SD card is available.
+- `CLAW_PATH_TEMP` is the small RAM filesystem at `/ramfs`, set only on PSRAM boards, cleared on reboot and writable from Lua. Scripts get names there from `os.tmpname`; persistent data and write-then-rename replacements belong in DATA.
 - Never hard-code `/fatfs` for writable paths in reusable code or docs. Use `claw_paths_join(CLAW_PATH_DATA, ...)` in C and `storage.get_root_dir()` plus `storage.join_path(...)` in Lua.
 
 ## What Lives Where

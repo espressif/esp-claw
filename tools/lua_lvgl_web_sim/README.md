@@ -22,7 +22,8 @@ the entry script's directory.
 
 File access follows the firmware path policy: `/system` is read-only;
 `/storage`, `/apps`, `/app`, `/uploads`, `/tmp` and `/ramfs` are writable;
-other paths are denied. A run's Lua heap and native buffers share the 4 MiB
+other paths are denied. `os.tmpname` creates its files under `/ramfs`, as on
+the device. A run's Lua heap and native buffers share the 4 MiB
 job budget of PSRAM boards, and allocations beyond it fail with
 `not enough memory`. `os.exit` ends the run, and a non-zero status is reported
 as an error.

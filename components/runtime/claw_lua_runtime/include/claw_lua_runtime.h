@@ -91,6 +91,7 @@ typedef struct {
     uint32_t task_stack_bytes;              /*!< Worker task stack size in bytes (minimum 8192) */
     const char *system_root;                /*!< Read-only SYSTEM filesystem root path (required) */
     const char *data_root;                  /*!< Writable DATA filesystem root path (required) */
+    const char *temp_root;                  /*!< Optional writable root for os.tmpname files; NULL disables it */
     const char *results_dir;                /*!< Writable subdirectory under data_root for result files (required) */
     claw_hw_registry_handle_t hw_registry;  /*!< Optional borrowed hardware registry handle */
     claw_lua_job_event_cb_t on_job_event;   /*!< Optional callback invoked on job status transitions */

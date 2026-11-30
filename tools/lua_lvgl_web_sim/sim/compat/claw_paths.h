@@ -13,6 +13,7 @@
 typedef enum {
     CLAW_PATH_DATA = 0,
     CLAW_PATH_SYSTEM,
+    CLAW_PATH_TEMP,
     CLAW_PATH_ROOT_MAX,
 } claw_path_root_t;
 

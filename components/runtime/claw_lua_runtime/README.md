@@ -46,10 +46,10 @@ string, math and utf8 libraries. Functions keep their standard signatures and
 results; the runtime only intervenes where a function names a file, starts a
 command or changes process state:
 
-- Files are reached by absolute path under the runtime path policy: SYSTEM and
-  DATA are readable, only DATA is writable, and result files stay private to
-  their session. The policy checks path text, which relies on the FAT volumes
-  having no links. A denied `io.open`, `os.remove` or `os.rename` returns
+- Files are reached by absolute path under the runtime path policy: SYSTEM,
+  DATA and the optional `temp_root` are readable, only DATA and `temp_root` are
+  writable, and result files stay private to their session. The policy checks
+  path text, which relies on these volumes having no links. A denied `io.open`, `os.remove` or `os.rename` returns
   `nil, message, errno` with `EACCES`; `io.lines`, `io.input` and `io.output`
   raise their standard "cannot open file" error.
 - `CONFIG_CLAW_LUA_MAX_OPEN_FILES` limits the files all jobs hold open through
@@ -69,9 +69,19 @@ command or changes process state:
   started by `thread.run`: success (`true`, `0` or no code) returns a `null`
   result, any other status fails it with `script exited with status N`. Like
   cancellation, `pcall` only postpones it.
-- `io.tmpfile` fails with `EACCES` because the C library places temporary
-  files outside DATA. `os.execute` reports no command processor, `io.popen` is
-  not supported and `os.setlocale` only accepts the C locale.
+- `os.clock` is the processor time of the job's task, so waits in `delay`,
+  I/O or IPC do not count; use `system.millis` for elapsed time. Child VMs
+  run by `thread.run` execute in the job's task and share its clock, while
+  jobs from `thread.start` have their own. This needs FreeRTOS run-time
+  statistics with a 64-bit esp_timer counter, as Edge Agent configures;
+  other builds keep the C library `clock`.
+- `os.tmpname` creates an empty file under `temp_root` and returns its name,
+  like POSIX Lua; without `temp_root` it raises its standard error. Edge Agent
+  uses the RAM filesystem on PSRAM boards, so these files vanish on reboot and
+  cannot be renamed into DATA. `io.tmpfile` fails with `EACCES` because the C library
+  places temporary files outside the policy. `os.execute` reports no command
+  processor, `io.popen` is not supported and `os.setlocale` only accepts the C
+  locale.
 - `debug` contains `traceback` and `getinfo` without option `f`, so a script
   can find its path with `debug.getinfo(1, "S").source`. Function references,
   hooks, locals, upvalues and the registry are withheld because they could

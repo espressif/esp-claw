@@ -278,9 +278,10 @@ int main(int argc, char **argv)
 {
     assert(argc == 2);
     setvbuf(stdout, NULL, _IONBF, 0);
-    char *data = NULL, *system = NULL, *results = NULL;
+    char *data = NULL, *system = NULL, *results = NULL, *temp = NULL;
     assert(asprintf(&data, "%s/data", argv[1]) > 0);
     assert(asprintf(&system, "%s/system", argv[1]) > 0);
+    assert(asprintf(&temp, "%s/temp", argv[1]) > 0);
     assert(asprintf(&results, "%s/data/runtime/results", argv[1]) > 0);
     s_mount_root = data;
     claw_lua_runtime_config_t config = {
@@ -289,7 +290,7 @@ int main(int argc, char **argv)
         .max_result_bytes = 32768, .max_inline_result_bytes = 8192,
         .log_bytes = 256, .result_storage_bytes = 32768,
         .result_ttl_seconds = 600, .default_timeout_ms = 1000, .max_nested_depth = 4,
-        .task_stack_bytes = 16384, .system_root = system, .data_root = data, .results_dir = results,
+        .task_stack_bytes = 16384, .system_root = system, .data_root = data, .temp_root = temp, .results_dir = results,
     };
     claw_lua_runtime_handle_t runtime;
     assert(claw_lua_runtime_create(&config, &runtime) == ESP_OK);
@@ -582,7 +583,7 @@ int main(int argc, char **argv)
     assert(strstr(json, "module cleanup failed")); free(json);
     assert(claw_lua_runtime_stop(runtime, 1000) == ESP_OK);
     assert(claw_lua_runtime_delete(runtime) == ESP_OK);
-    free(data); free(system); free(results);
+    free(data); free(system); free(results); free(temp);
     puts("Lua runtime lifecycle, isolation, nested execution and result contracts passed");
     return 0;
 }

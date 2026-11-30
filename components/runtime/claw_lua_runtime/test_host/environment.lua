@@ -38,6 +38,9 @@ assert(io.read() == nil and io.read('a') == '' and not io.stdout:close())
 assert(os.rename(path, dir .. 'moved.txt') and os.remove(dir .. 'moved.txt'))
 assert(not os.remove(args.outside) and not os.rename(dir .. 'mod.lua', args.outside))
 assert(os.execute() == false and select('#', os.execute('true')) == 3 and not pcall(io.popen, 'true') and not io.tmpfile())
+local temp = os.tmpname()
+assert(temp:sub(1, #args.root + 6) == args.root .. '/temp/' and assert(io.open(temp)):read('a') == '')
+assert(assert(io.open(temp, 'w')):write('t'):close() and os.remove(temp))
 assert(os.setlocale() == 'C' and os.setlocale('') == 'C' and not os.setlocale('fr_FR') and not pcall(os.setlocale, 'C', 'bad'))
 
 -- Forgotten handles are collected when the open-file slots run out; held handles report EMFILE.

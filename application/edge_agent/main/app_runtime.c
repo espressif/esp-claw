@@ -184,6 +184,7 @@ static esp_err_t create_lua_runtime(app_runtime_handle_t rt)
     claw_lua_runtime_config_t config = CLAW_LUA_RUNTIME_DEFAULT_CONFIG();
     config.system_root = claw_paths_get(CLAW_PATH_SYSTEM);
     config.data_root = claw_paths_get(CLAW_PATH_DATA);
+    config.temp_root = claw_paths_get(CLAW_PATH_TEMP);
     config.results_dir = rt->paths.lua_results_dir;
     config.hw_registry = rt->hardware;
     config.on_job_event = lua_job_event;

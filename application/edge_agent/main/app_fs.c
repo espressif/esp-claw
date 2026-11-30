@@ -320,6 +320,15 @@ const char *app_fs_system_base_path(void)
     return s_system_base_path;
 }
 
+const char *app_fs_ramfs_base_path(void)
+{
+#ifdef CONFIG_SPIRAM
+    return s_ramfs_base_path;
+#else
+    return NULL;
+#endif
+}
+
 esp_err_t app_fs_get_storage_space(void *ctx,
                                    uint64_t *total_bytes,
                                    uint64_t *free_bytes)

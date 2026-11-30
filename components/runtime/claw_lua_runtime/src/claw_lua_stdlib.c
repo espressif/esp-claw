@@ -9,13 +9,23 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "lauxlib.h"
 #include "lualib.h"
+#include "sdkconfig.h"
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS && CONFIG_FREERTOS_RUN_TIME_COUNTER_TYPE_U64 && \
+    CONFIG_FREERTOS_RUN_TIME_STATS_USING_ESP_TIMER
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#define STDLIB_TASK_CPU_TIME 1
+#define STDLIB_US_PER_SECOND 1000000.0
+#endif
 
 #define STDLIB_MAX_FILE_BUFFER 4096
 #define STDLIB_BINARY_DENIED "binary chunks are not supported"
 #define STDLIB_DEBUG_INFO_ALL "Slnrtu"
 #define STDLIB_C_LOCALE "C"
+#define STDLIB_TMPNAME_TEMPLATE "lua_XXXXXX"
 
 // Calls the original function in upvalue 1 with the current arguments.
 static int stdlib_delegate(lua_State *L)
@@ -177,6 +187,34 @@ static int stdlib_os_rename(lua_State *L)
     }
     return stdlib_delegate(L);
 }
+
+// Like POSIX Lua: mkstemp creates the file so the name stays unique, here under the runtime's temp root.
+static int stdlib_os_tmpname(lua_State *L)
+{
+    const char *root = claw_lua_runtime_temp_root(L);
+    char path[CLAW_LUA_JOB_PATH_SIZE];
+    int written = root ? snprintf(path, sizeof(path), "%s/" STDLIB_TMPNAME_TEMPLATE, root) : -1;
+    int fd = written > 0 && (size_t)written < sizeof(path) ? mkstemp(path) : -1;
+    if (fd == -1) {
+        return luaL_error(L, "unable to generate a unique filename");
+    }
+    close(fd);
+    lua_pushstring(L, path);
+    return 1;
+}
+
+#ifdef STDLIB_TASK_CPU_TIME
+// Processor time of the program: the run-time counter of the task running the VM, in esp_timer microseconds.
+static int stdlib_os_clock(lua_State *L)
+{
+    TaskStatus_t status;
+    // The counter only advances when the task is switched out, so close the running slice first.
+    taskYIELD();
+    vTaskGetInfo(NULL, &status, pdFALSE, eRunning);
+    lua_pushnumber(L, (lua_Number)((double)status.ulRunTimeCounter / STDLIB_US_PER_SECOND));
+    return 1;
+}
+#endif
 
 // No command processor: like system() reporting none, and like a command system() could not start.
 static int stdlib_os_execute(lua_State *L)
@@ -471,6 +509,10 @@ void claw_lua_stdlib_open(lua_State *L, FILE *input, FILE *output, FILE *error)
     stdlib_wrap(L, "remove", stdlib_os_remove);
     stdlib_wrap(L, "rename", stdlib_os_rename);
     stdlib_wrap(L, "setlocale", stdlib_os_setlocale);
+    stdlib_set(L, "tmpname", stdlib_os_tmpname);
+#ifdef STDLIB_TASK_CPU_TIME
+    stdlib_set(L, "clock", stdlib_os_clock);
+#endif
     stdlib_set(L, "execute", stdlib_os_execute);
     stdlib_set(L, "exit", stdlib_os_exit);
     lua_pop(L, 1);

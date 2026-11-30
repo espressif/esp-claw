@@ -34,6 +34,16 @@ const char *app_fs_storage_base_path(void);
  */
 const char *app_fs_system_base_path(void);
 
+/**
+ * @brief  Base path of the RAM-backed filesystem for temporary files.
+ *
+ *         Its contents are lost on reboot. Mounted only on PSRAM boards; valid
+ *         only after app_fs_init() has run.
+ *
+ * @return Mount-point string owned by this module, or NULL without PSRAM.
+ */
+const char *app_fs_ramfs_base_path(void);
+
 /** Query total and free bytes for the active writable filesystem. */
 esp_err_t app_fs_get_storage_space(void *ctx,
                                    uint64_t *total_bytes,

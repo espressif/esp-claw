@@ -114,7 +114,7 @@ static int info_cpu(lua_State *L)
     UBaseType_t count = uxTaskGetNumberOfTasks(), capacity = count + SYSTEM_TASK_SNAPSHOT_RESERVE;
     luaL_argcheck(L, capacity > count && capacity <= SYSTEM_TASK_SNAPSHOT_MAX, 1, "task snapshot exceeds budget");
     TaskStatus_t *tasks = lua_newuserdatauv(L, (size_t)capacity * sizeof(*tasks), 0);
-    uint32_t total = 0; count = uxTaskGetSystemState(tasks, capacity, &total); uint64_t idle = 0;
+    configRUN_TIME_COUNTER_TYPE total = 0; count = uxTaskGetSystemState(tasks, capacity, &total); uint64_t idle = 0;
     for (UBaseType_t i = 0; i < count; ++i) {
         if (!strncmp(tasks[i].pcTaskName, "IDLE", 4)) {
             idle += tasks[i].ulRunTimeCounter;

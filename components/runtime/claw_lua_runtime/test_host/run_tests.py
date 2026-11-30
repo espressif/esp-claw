@@ -113,6 +113,7 @@ def main():
             shutil.copy(image / 'test_host/frame_transfer.lua', Path(directory) / 'data/thread_test')
             shutil.copy(image / 'test_host/frame_transform.lua', Path(directory) / 'data/thread_test')
             (Path(directory) / 'data/environment').mkdir()
+            (Path(directory) / 'temp').mkdir()
             shutil.copy(HERE / 'environment.lua', Path(directory) / 'data/environment/main.lua')
             subprocess.run([str(binary), directory], check=True)
         if suite == 'runtime':

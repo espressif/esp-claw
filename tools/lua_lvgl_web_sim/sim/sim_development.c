@@ -16,9 +16,10 @@
 #define SIM_MAX_VM_BYTES (4 * 1024 * 1024)
 #define SIM_EXIT_MESSAGE "os.exit"
 #define SIM_NULL_DEVICE "/dev/null"
+#define SIM_TEMP_ROOT "/ramfs"
 
 static const char *const s_system_roots[] = {"/system"};
-static const char *const s_data_roots[] = {"/storage", "/apps", "/app", "/uploads", "/tmp", "/ramfs"};
+static const char *const s_data_roots[] = {"/storage", "/apps", "/app", "/uploads", "/tmp", SIM_TEMP_ROOT};
 
 // One simulated job: its allocation budget, io file slots and os.exit state.
 struct claw_lua_runtime_t {
@@ -188,6 +189,12 @@ bool claw_lua_runtime_path_access(lua_State *L, const char *path, bool write, bo
     }
     bool data = sim_under(s_data_roots, sizeof(s_data_roots) / sizeof(s_data_roots[0]), path);
     return data || (!write && sim_under(s_system_roots, sizeof(s_system_roots) / sizeof(s_system_roots[0]), path));
+}
+
+const char *claw_lua_runtime_temp_root(lua_State *L)
+{
+    (void)L;
+    return SIM_TEMP_ROOT;
 }
 
 void claw_lua_buffer_release(claw_lua_buffer_handle_t handle)

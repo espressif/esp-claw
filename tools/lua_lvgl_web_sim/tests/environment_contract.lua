@@ -10,6 +10,8 @@ assert(debug.getinfo(1, 'S').source:match('^@/uploads/scripts/') and #package.se
 assert(not io.open('/sim/ipc.lua') and not io.open('/system/contract.txt', 'w'))
 local file = assert(io.open('/storage/contract.txt', 'w'))
 assert(file:write('ok') and file:close() and os.remove('/storage/contract.txt'))
+local temp = os.tmpname()
+assert(temp:find('^/ramfs/') and os.remove(temp))
 local storage = require('storage')
 assert(storage.get_root_dir() == '/storage' and not pcall(storage.listdir, '/sim'))
 
