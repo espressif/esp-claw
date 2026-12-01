@@ -11,7 +11,7 @@ import shutil
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TextIO
+from typing import Callable, TextIO
 
 
 class LuaSyncError(RuntimeError):
@@ -121,14 +121,17 @@ class FileSyncPlan:
         self.manifest_path = manifest_path
         self._copy_map: dict[str, Path] = {}
         self._source_map: dict[str, str] = {}
+        self._transforms: dict[str, Callable[[str], str]] = {}
 
-    def add(self, output_name: str, source_path: Path, owner: str) -> None:
+    def add(self, output_name: str, source_path: Path, owner: str, transform: Callable[[str], str] | None = None) -> None:
         previous_source = self._source_map.get(output_name)
         if previous_source:
             fail(f"Duplicate synced file '{output_name}' between {previous_source} and {owner} ({source_path})")
 
         self._copy_map[output_name] = source_path.resolve()
         self._source_map[output_name] = owner
+        if transform:
+            self._transforms[output_name] = transform
 
     def apply(self, prune_output: bool = False) -> None:
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -146,7 +149,16 @@ class FileSyncPlan:
         for filename, source_path in self._copy_map.items():
             target_path = self.output_dir / filename
             target_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source_path, target_path)
+            transform = self._transforms.get(filename)
+            if transform:
+                try:
+                    text = transform(source_path.read_text(encoding='utf-8'))
+                except ValueError as exc:
+                    fail(f'Cannot transform {source_path}: {exc}')
+                target_path.write_text(text, encoding='utf-8')
+                shutil.copystat(source_path, target_path)
+            else:
+                shutil.copy2(source_path, target_path)
 
         write_synced_files_manifest(self.manifest_path, list(self._copy_map.keys()))
 

@@ -150,6 +150,7 @@ Rules:
 - `lib/` and `test/` sync preserve each file's relative path inside that category.
 - `fs_image/` sync skips hidden entries. A path provided by two components, or one that collides with an application or board SYSTEM file, fails the build.
 - Every synced `lib/*.lua` file must have a same-name markdown doc at `lib/*.md`.
+- Synced `lib/*.lua` files lose indentation, comments and repeated blanks; line numbers stay intact, so keep comments in the source and put usage in the `.md` doc.
 - Root-level `.lua` files are not managed sync outputs.
 
 The exact output roots are application-specific.

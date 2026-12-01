@@ -39,6 +39,7 @@ function(lua_module_builder_configure_builtin_lua_sync)
         DEPENDS
                 "${tools_dir}/sync_lua_module_resources.py"
                 "${tools_dir}/lua_sync_common.py"
+                "${tools_dir}/lua_compact.py"
                 "${CMAKE_BINARY_DIR}/project_description.json"
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
         VERBATIM

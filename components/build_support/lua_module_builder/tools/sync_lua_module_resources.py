@@ -9,6 +9,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from lua_compact import compact_lua
 from lua_sync_common import ComponentSource, FileSyncPlan, LuaSyncConsole, LuaSyncError
 from lua_sync_common import collect_build_component_sources, load_synced_files_manifest
 
@@ -27,7 +28,8 @@ SYSTEM_IMAGE_DIR_NAME = 'fs_image'
 def add_lib_script(plan: FileSyncPlan, category_dir: Path, script_path: Path, owner: str) -> None:
     relative_path = script_path.relative_to(category_dir)
     output_name = str(Path('lib') / relative_path)
-    plan.add(output_name, script_path, owner)
+    # Libraries are read through require() and documented by their .md files, so only line numbers must survive.
+    plan.add(output_name, script_path, owner, compact_lua)
 
     doc_path = script_path.with_suffix('.md')
     if not doc_path.is_file():
