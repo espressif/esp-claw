@@ -44,8 +44,6 @@ extern "C" {
 #define SYSTEM_UI_JOBS_MAX_ITEMS 8
 #define SYSTEM_UI_EVENT_QUEUE_LEN 12
 
-typedef system_ui_launcher_item_t system_ui_launcher_selection_t;
-
 #ifndef SYSTEM_UI_THEME_PIXEL_MONO_INVERTED
 #define SYSTEM_UI_THEME_PIXEL_MONO_INVERTED 0
 #endif
@@ -151,10 +149,17 @@ typedef struct {
 } system_ui_network_snapshot_t;
 
 typedef struct {
+    char id[SYSTEM_UI_LAUNCHER_ID_LEN];
+    char title[SYSTEM_UI_LAUNCHER_TITLE_LEN];
+    char action[SYSTEM_UI_PATH_MAX];
+    char args_json[SYSTEM_UI_LAUNCHER_ARGS_LEN];
+} system_ui_launcher_request_t;
+
+/* Kept small: work events are built on caller stacks, including the system event task. */
+typedef struct {
     system_ui_work_event_type_t type;
     uint32_t generation;
     union {
-        system_ui_launcher_selection_t launcher_selection;
         struct {
             bool stop_all;
             char job_id[SYSTEM_UI_TASK_ID_LEN];
@@ -165,10 +170,6 @@ typedef struct {
         } jobs_action;
         system_ui_network_snapshot_t network_status;
     };
-    char launcher_id[SYSTEM_UI_LAUNCHER_ID_LEN];
-    char launcher_title[SYSTEM_UI_LAUNCHER_TITLE_LEN];
-    char launcher_action[SYSTEM_UI_PATH_MAX];
-    char launcher_args_json[SYSTEM_UI_LAUNCHER_ARGS_LEN];
 } system_ui_work_event_t;
 
 typedef struct {
@@ -223,6 +224,9 @@ typedef struct {
     system_ui_jobs_row_t jobs_rows[SYSTEM_UI_JOBS_MAX_ITEMS];
     system_ui_launcher_select_cb_t launcher_select_cb;
     void *launcher_select_user_ctx;
+    /* Latest launcher tap, guarded by callback_mutex; a newer tap replaces an unhandled one. */
+    system_ui_launcher_request_t launcher_request;
+    bool launcher_request_pending;
     system_ui_launcher_layout_t launcher_layout;
     system_ui_launcher_app_t *launcher_apps;
     lv_image_dsc_t launcher_default_icon_dsc;

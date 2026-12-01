@@ -447,14 +447,21 @@ static void system_ui_launcher_app_event_cb(lv_event_t *event)
         return;
     }
 
+    if (system_ui_callback_lock() != ESP_OK) {
+        return;
+    }
+    system_ui_launcher_request_t *request = &s_ui.launcher_request;
+    strlcpy(request->id, app->id, sizeof(request->id));
+    strlcpy(request->title, app->title, sizeof(request->title));
+    strlcpy(request->action, app->action, sizeof(request->action));
+    strlcpy(request->args_json, app->args_json, sizeof(request->args_json));
+    s_ui.launcher_request_pending = true;
+    system_ui_callback_unlock();
+
     system_ui_work_event_t work_event = {
         .type = SYSTEM_UI_WORK_EVENT_LAUNCHER_SELECT,
         .generation = s_ui.generation,
     };
-    strlcpy(work_event.launcher_id, app->id, sizeof(work_event.launcher_id));
-    strlcpy(work_event.launcher_title, app->title, sizeof(work_event.launcher_title));
-    strlcpy(work_event.launcher_action, app->action, sizeof(work_event.launcher_action));
-    strlcpy(work_event.launcher_args_json, app->args_json, sizeof(work_event.launcher_args_json));
     (void)system_ui_post_work_event(&work_event, 0);
 }
 

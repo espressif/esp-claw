@@ -128,6 +128,34 @@ static void system_ui_handle_network_status_event(const system_ui_work_event_t *
     system_ui_unlock();
 }
 
+static void system_ui_handle_launcher_select_event(uint32_t generation)
+{
+    system_ui_launcher_select_cb_t cb = NULL;
+    void *user_ctx = NULL;
+    system_ui_launcher_request_t request;
+
+    if (generation != s_ui.generation || system_ui_callback_lock() != ESP_OK) {
+        return;
+    }
+    if (s_ui.launcher_request_pending) {
+        cb = s_ui.launcher_select_cb;
+        user_ctx = s_ui.launcher_select_user_ctx;
+        request = s_ui.launcher_request;
+        s_ui.launcher_request_pending = false;
+    }
+    system_ui_callback_unlock();
+
+    if (cb != NULL) {
+        const system_ui_launcher_item_t item = {
+            .id = request.id,
+            .title = request.title,
+            .action = request.action,
+            .args_json = request.args_json[0] ? request.args_json : NULL,
+        };
+        cb(&item, user_ctx);
+    }
+}
+
 static void system_ui_event_task(void *arg)
 {
     (void)arg;
@@ -147,23 +175,9 @@ static void system_ui_event_task(void *arg)
                 system_ui_unlock();
             }
             break;
-        case SYSTEM_UI_WORK_EVENT_LAUNCHER_SELECT: {
-            system_ui_launcher_select_cb_t cb = NULL;
-            void *user_ctx = NULL;
-            if (event.generation == s_ui.generation && system_ui_callback_lock() == ESP_OK) {
-                cb = s_ui.launcher_select_cb;
-                user_ctx = s_ui.launcher_select_user_ctx;
-                system_ui_callback_unlock();
-            }
-            if (cb != NULL) {
-                event.launcher_selection.id = event.launcher_id;
-                event.launcher_selection.title = event.launcher_title;
-                event.launcher_selection.action = event.launcher_action;
-                event.launcher_selection.args_json = event.launcher_args_json[0] ? event.launcher_args_json : NULL;
-                cb(&event.launcher_selection, user_ctx);
-            }
+        case SYSTEM_UI_WORK_EVENT_LAUNCHER_SELECT:
+            system_ui_handle_launcher_select_event(event.generation);
             break;
-        }
         case SYSTEM_UI_WORK_EVENT_JOBS_REFRESH:
             system_ui_handle_jobs_refresh_event(event.generation);
             break;
@@ -349,6 +363,7 @@ static void system_ui_clear_callbacks_locked(void)
     s_ui.jobs_stop_all_user_ctx = NULL;
     s_ui.launcher_select_cb = NULL;
     s_ui.launcher_select_user_ctx = NULL;
+    s_ui.launcher_request_pending = false;
     system_ui_callback_unlock();
 }
 
