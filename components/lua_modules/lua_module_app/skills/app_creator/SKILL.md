@@ -1,60 +1,30 @@
 ---
 {
   "name": "app_creator",
-  "description": "Create, update, publish, or remove an on-device launcher App when the user explicitly requests a launcher-visible Lua application; not for Skills or generic Lua scripts."
+  "description": "Create, update, or remove a launcher App (a Lua program started from the device UI); not for Skills. For create or update, activate it together with lua_package_authoring and builtin_lua_modules."
 }
 ---
 
 # App Creator
 
-Use this skill only when the user explicitly requests creation, update, or removal of a launcher-visible runtime App. Apps are independent packages consumed by the System UI Launcher; they are not Skills. Use `skill_creator` when the requested behavior should be invoked conversationally by the model instead of launched from the UI.
-
-This workflow manages runtime Apps under the writable DATA root. It does not edit firmware-baked SYSTEM Apps or create native modules.
-
-## Resolve The Runtime Apps Root
-
-Before reading or writing a runtime App, run:
-
-```json
-{"path":"{CUR_SKILL_DIR}/scripts/resolve_apps_root.lua","args":{}}
-```
-
-Treat the returned absolute path as `<APPS_ROOT>`. Do not assume `/fatfs`; DATA may be mounted on an SD card. If the path cannot be resolved, report the error and stop.
-
-## App Contract
-
-Before creating or updating an App, read `{CUR_SKILL_DIR}/references/app-package-spec.md` and follow the complete package contract. Do not load the reference for removal-only requests.
-
-Store each runtime App under `<APPS_ROOT>/<app_id>/`. Do not overwrite an existing App unless the user explicitly requested an update to that id.
-
-Minimal manifest:
-
-```json
-{
-  "schema_version": 1,
-  "id": "example_app",
-  "display_name": "Example App",
-  "entry": "scripts/main.lua",
-  "visible": true
-}
-```
+Runtime Apps live in `<APPS_ROOT>/<app_id>/`; SYSTEM Apps are read-only. Use `skill_creator` when the model, not the UI, should invoke the behavior.
 
 ## Create Or Update
 
-1. Resolve `<APPS_ROOT>` and inspect the exact target package before changing it.
-2. Read the package spec, then activate `lua_package_authoring` and follow its App-script rules.
-3. Write scripts and existing accessible assets first, then write `launcher.json` last. Do not fabricate binary JPEG data through a text file tool; omit the icon when no valid asset is available.
-4. Read the completed text files back and verify the manifest types, id, relative paths, entry existence, Lua imports, and packaged asset references.
-5. Use `lua_exec` to publish the final id:
+1. In one batch, get `<APPS_ROOT>` with `lua_exec` `{"path":"{CUR_SKILL_DIR}/scripts/resolve_apps_root.lua","args":{}}` (stop on error) and activate any companion skill not yet loaded.
+2. If `<APPS_ROOT>/<app_id>/` exists and the user did not ask to update that id, ask whether to update it or use another id; write nothing until answered.
+3. Write the scripts first and `launcher.json` last:
 
-```lua
-return require("app").publish("example_app")
-```
+   ```json
+   {"schema_version": 1, "id": "app_id", "display_name": "Name", "entry": "scripts/main.lua"}
+   ```
 
-6. Treat the tool result as authoritative. Report publication errors directly and do not claim success when publication fails.
+   `id` matches the directory and uses 1–63 of `A-Z a-z 0-9 _ -`; `display_name` fits 39 UTF-8 bytes; paths are package-relative. For `icon`, `args`, `order`, `visible`, `run_mode` or `commands`, read `{CUR_SKILL_DIR}/references/app-package-spec.md`. Never fabricate JPEG data; omit `icon` instead.
+4. Run `require("runtime").check({path=...})` on every written script. If `launcher.json` sets `icon`, confirm the file exists with exact case; publication silently drops a missing icon.
+5. Publish with `return require("app").publish("app_id")` and report its result as is. It validates the manifest, so do not re-check it by hand.
 
-The Launcher starts the App entry asynchronously with manifest `args`, a stable job name derived from the App id, and exclusive display ownership. Do not run a long-lived UI App merely to validate its package.
+Do not start a UI App just to test it.
 
 ## Remove
 
-Remove an App only when the user explicitly requests deletion of that exact runtime App. Inspect the target first, then call `require("app").remove(id)` with its string id. If the tool reports `readonly_app`, explain that firmware-baked SYSTEM Apps cannot be removed at runtime.
+Only on an explicit request for that exact id: `return require("app").remove("app_id")`. `readonly_app` means a SYSTEM App.

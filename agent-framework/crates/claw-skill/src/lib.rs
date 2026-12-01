@@ -2,7 +2,7 @@
 //!
 //! [`FsSkillRegistry`] scans priority-ordered roots such as DATA then SYSTEM.
 //! [`SkillSet`] is the per-agent projection that renders the catalog and
-//! activates one `SKILL.md` document on demand. Activating a skill returns an
+//! activates one or more `SKILL.md` documents on demand. Activation returns an
 //! owned [`SkillDocument`]; it does not create persistent loaded-skill state.
 
 mod package;

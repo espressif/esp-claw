@@ -126,19 +126,19 @@ impl ClawHttp for SkillToolHttp {
                         call(
                             "call_activate_alpha",
                             "skill_activate",
-                            json!({ "skill_id": "alpha" }),
+                            json!({ "skill_ids": ["alpha", "beta", "alpha"] }),
                         ),
                         call(
                             "call_activate_missing",
                             "skill_activate",
-                            json!({ "skill_id": "ghost" }),
+                            json!({ "skill_ids": ["ghost"] }),
                         ),
                         call("call_reload", "skill_reload", json!({})),
                         call("call_list_after_reload", "skill_list", json!({})),
                         call(
                             "call_activate_gamma",
                             "skill_activate",
-                            json!({ "skill_id": "gamma" }),
+                            json!({ "skill_ids": ["gamma", "ghost"] }),
                         ),
                     ]),
                     1 => {
@@ -303,10 +303,16 @@ fn assert_request_history(fixture: &Fixture) {
     let alpha = tool_content(&tool_messages, "call_activate_alpha", &fixture.case);
     assert_fragments(
         alpha,
-        "Alpha data body|/skill-data/alpha|<skill_content name=\"alpha\">",
+        "Alpha data body|/skill-data/alpha|<skill_content name=\"alpha\">|<skill_content name=\"beta\">|Beta system body",
         &fixture.case,
     );
     assert_absent_fragments(alpha, "Alpha system body should not appear", &fixture.case);
+    assert_eq!(
+        alpha.matches("<skill_content name=\"alpha\">").count(),
+        1,
+        "case {}: duplicate ids must render once",
+        fixture.case
+    );
 
     let missing = tool_content(&tool_messages, "call_activate_missing", &fixture.case);
     assert_fragments(missing, &fixture.tool_error_fragments, &fixture.case);
@@ -323,6 +329,7 @@ fn assert_request_history(fixture: &Fixture) {
 
     let gamma = tool_content(&tool_messages, "call_activate_gamma", &fixture.case);
     assert_fragments(gamma, &fixture.tool_ok_fragments, &fixture.case);
+    assert_fragments(gamma, &fixture.tool_error_fragments, &fixture.case);
 }
 
 fn tool_messages_by_id(body: &str) -> BTreeMap<String, Value> {

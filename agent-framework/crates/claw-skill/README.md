@@ -38,7 +38,7 @@ runtime derives package ownership from its explicitly configured writable root. 
 | `SkillRegistry` | Shared discovery, document loading and package publication/removal. |
 | `CatalogSnapshot` | Immutable versioned catalog with `Arc<[Skill]>`. Internal registry scans swap in a new snapshot. |
 | `Skill` | One catalog row: id/name/description/author/metadata/document file. |
-| `SkillSet` | Per-agent cache and tool surface: `catalog_context()`, `list_skill()`, `activate_skill()`, `reload()`. |
+| `SkillSet` | Per-agent cache and tool surface: `catalog_context()`, `list_skill()`, `activate_skill()`, `activate_skills()`, `reload()`. |
 | `SkillDocument` | Owned activated document snapshot. |
 
 ## Usage
@@ -89,6 +89,11 @@ body as:
 ...
 </skill_content>
 ```
+
+`activate_skills()` renders several documents in request order, skipping
+duplicate ids, within one shared `MAX_SKILL_BYTES` budget. It returns the
+rendered documents together with each failed id and its error, so one missing
+skill does not discard the others.
 
 ## Notes
 

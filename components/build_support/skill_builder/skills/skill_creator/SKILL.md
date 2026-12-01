@@ -1,79 +1,32 @@
 ---
 {
   "name": "skill_creator",
-  "description": "Create, update, or remove an on-device runtime Skill when the user explicitly asks to manage a Skill; not for generic feature requests, Apps, or native firmware services."
+  "description": "Create, update, or remove an on-device runtime Skill when the user explicitly asks to manage a Skill; not for generic feature requests, Apps, or firmware changes."
 }
 ---
 
 # Skill Creator
 
-Use this skill only when the user explicitly asks to create, update, or remove an on-device runtime Skill.
-
-Do not activate it for a generic request such as "add a feature" or "support X". First use an existing domain Skill when one covers the request. Use `app_creator` for launcher-visible Apps. If the request needs a new native service, driver, Kconfig option, firmware component, or build-time SYSTEM Skill, explain that firmware development is required and use `plan_mode` when available.
-
-This workflow manages runtime Skills under the writable DATA root. It does not edit firmware source files or create native services.
-
-## Resolve The Runtime Skills Root
-
-Before reading or writing a runtime Skill, run:
-
-```json
-{"path":"{CUR_SKILL_DIR}/scripts/resolve_skills_root.lua","args":{}}
-```
-
-Treat the returned absolute path as `<SKILLS_ROOT>`. Do not assume `/fatfs`; DATA may be mounted on an SD card. If the path cannot be resolved, report the error and stop.
-
-## Choose The Skill Shape
-
-- Use an instruction-only Skill when existing Lua APIs already provide the required operations.
-- Add references when substantial guidance is needed only for part of the workflow.
-- Add one or more Lua scripts when reusable or deterministic logic is needed and the required Lua modules already exist.
-- Do not claim that a Skill or Lua script adds firmware support that is not already compiled into the device.
-
-For Lua-backed Skills, also activate `lua_package_authoring` and follow its Skill-script rules. Keep this skill responsible for the package layout and final publication.
-
-## Skill Contract
-
-Before creating or updating a Skill, read `{CUR_SKILL_DIR}/references/skill-package-spec.md` and follow the complete package contract. Do not load the reference for removal-only requests.
-
-Store each runtime Skill under `<SKILLS_ROOT>/<skill_id>/`. Do not create or overwrite a Skill whose id already exists unless the user explicitly requested that exact update.
-
-Minimal document:
-
-```md
----
-{
-  "name": "skill_id",
-  "description": "Describe the user request this Skill handles."
-}
----
-```
-
-After the frontmatter, add exactly one H1 title and only the instructions needed to perform the documented workflow.
+Prefer an existing Skill that already covers the request, and use `app_creator` for launcher Apps. When the request needs firmware work, such as a native service, driver, Kconfig option, or SYSTEM Skill, say so and use `plan_mode`.
 
 ## Create Or Update
 
-1. Resolve `<SKILLS_ROOT>` and inspect the target Skill before changing it.
-2. Read the package spec and confirm that the requested behavior can be implemented with currently available Lua modules.
-3. Design the smallest complete set of files. Do not add placeholder references, scripts, or assets.
-4. For a new Skill, write supporting files first and `SKILL.md` last. For an update, inspect the existing payload, preserve unrelated content, write changed supporting files first, and update `SKILL.md` last.
-5. Read back the changed text files and check paths, frontmatter JSON, Skill id, Lua imports, and documented script arguments.
-6. Use `lua_exec` to publish the final id:
+1. In one batch, get `<SKILLS_ROOT>` with `lua_exec` `{"path":"{CUR_SKILL_DIR}/scripts/resolve_skills_root.lua","args":{}}` (stop on error) and read `{CUR_SKILL_DIR}/references/skill-package-spec.md`. For Lua scripts, also activate `lua_package_authoring` and `builtin_lua_modules`.
+2. If `<SKILLS_ROOT>/<skill_id>/` exists and the user did not ask to update that id, ask before writing anything. When updating, keep unrelated content.
+3. Use the smallest shape that works: instructions only, adding references or scripts only when needed, and no placeholders.
+4. Write supporting files first and `SKILL.md` last:
 
-```lua
-return require("skill").publish("skill_id")
-```
+   ```md
+   ---
+   {"name": "skill_id", "description": "The user request this Skill handles."}
+   ---
 
-7. Treat the tool result as authoritative. Report publication errors directly and do not claim success when publication fails.
+   # Title
+   ```
 
-Publishing refreshes the runtime registry; it does not build firmware or add missing modules.
+5. Check the frontmatter JSON, id, paths, and documented script arguments, and run `require("runtime").check({path=...})` on each script.
+6. Publish with `return require("skill").publish("skill_id")` and report its result as is.
 
 ## Remove
 
-Remove a Skill only when the user explicitly requests deletion of that exact runtime Skill. Inspect the target first, then call:
-
-```lua
-return require("skill").remove("skill_id")
-```
-
-Use `lua_exec`. If the tool reports `readonly_skill`, explain that firmware-baked SYSTEM Skills cannot be removed at runtime.
+Only on an explicit request for that exact id: `return require("skill").remove("skill_id")`. `readonly_skill` means a SYSTEM Skill.

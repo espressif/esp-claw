@@ -72,7 +72,28 @@ def collect_lua_module_skill_entries(sources: list[ComponentSource]) -> list[dic
 def render_table_cell(values: list[str]) -> str:
     if not values:
         return '-'
-    return '<br>'.join(f'`{value}`' for value in values)
+    return ', '.join(f'`{value}`' for value in values)
+
+
+def module_name(source_name: str) -> str:
+    return source_name.removeprefix('lua_module_').removeprefix('lua_driver_')
+
+
+def render_read_example(entries: list[dict]) -> list[str]:
+    # Reference only files synced for this build; optional modules may be absent.
+    example = next((entry for entry in entries if entry['tests']), entries[0])
+    name = module_name(str(example['source_name']))
+    lines = ['```lua',
+             f'local want, out = {{["{name}"] = true}}, {{}}',
+             'local function read(p) local f = assert(io.open(p, "rb")); local s = f:read("a"); f:close(); return s end',
+             'for _, m in ipairs(require("runtime").modules()) do',
+             '    if want[m.name] then out[m.name] = m.documentation and read(m.documentation) or "no documentation" end',
+             'end']
+    if example['tests']:
+        test = example['tests'][0]
+        lines.append(f'out["test/{test}"] = read("{{CUR_SKILL_DIR}}/scripts/builtin/test/{test}")')
+    lines.extend(['return out', '```'])
+    return lines
 
 
 def render_generated_skill(entries: list[dict]) -> str:
@@ -81,16 +102,17 @@ def render_generated_skill(entries: list[dict]) -> str:
         lines.extend(['No compiled lua_module/lua_driver component currently provides markdown docs or test scripts.', ''])
         return '\n'.join(lines)
 
-    lines.extend(['Use `lua_exec` with `return require("runtime").modules()` to discover currently loaded native modules and Lua libraries.',
-                  'The table below indexes compiled documentation; a disabled native module may still have documentation.',
-                  'To read documentation for a module, call `require("storage").read_file("{CUR_SKILL_DIR}/scripts/docs/<Doc file path>")`.',
-                  'To read a module test script, call `require("storage").read_file("{CUR_SKILL_DIR}/scripts/builtin/test/<Test script path>")`.',
-                  'Read relevant files in a bounded batch through `lua_exec`; return the contents as values, not print logs.'])
-    lines.extend(['Do not fabricate functions that are not documented.', ''])
-    lines.extend(['| Module | Doc file path | Test script path |', '| --- | --- | --- |'])
-    for entry in entries:
-        # Keep this generated skill as a compact index. The full docs and test scripts are synced into FATFS directories.
-        lines.append(f'| `{entry["source_name"]}` | {render_table_cell(entry["docs"])} | {render_table_cell(entry["tests"])} |')
+    lines.extend(['Use only documented functions. `require("runtime").modules()` lists the available modules, each with `name` '
+                  'and an absolute `documentation` path when bundled; a module absent from it is unavailable. Read every '
+                  'needed doc and test in one `lua_exec` and return the text:',
+                  ''])
+    lines.extend(render_read_example(entries))
+    tested = [entry for entry in entries if entry['tests']]
+    if tested:
+        lines.extend(['', 'Example tests, under `{CUR_SKILL_DIR}/scripts/builtin/test/`:', '',
+                      '| Module | Tests |', '| --- | --- |'])
+        lines.extend(f'| `{module_name(str(entry["source_name"]))}` | {render_table_cell(entry["tests"])} |'
+                     for entry in tested)
     lines.append('')
 
     return '\n'.join(lines)
@@ -144,7 +166,7 @@ def write_reference_index(skill_output_dir: Path, sources: list[ComponentSource]
     quickstart_output = destination.with_name('app_quickstart.json')
     quickstart_output.unlink(missing_ok=True)
     for source in sources:
-        module = source.name.removeprefix('lua_module_').removeprefix('lua_driver_')
+        module = module_name(source.name)
         files = [('doc', module, source.root / 'README.md',
                   f'skills/{GENERATED_SKILL_ID}/scripts/docs/{source.name}.md')]
         if source.name == 'lua_module_app':

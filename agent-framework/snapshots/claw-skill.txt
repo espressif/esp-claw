@@ -77,6 +77,7 @@ pub fn claw_skill::SkillId::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::f
 pub struct claw_skill::SkillSet
 impl claw_skill::SkillSet
 pub fn claw_skill::SkillSet::activate_skill(&mut self, &claw_skill::SkillId) -> core::result::Result<claw_skill::SkillDocument, claw_skill::SkillError>
+pub fn claw_skill::SkillSet::activate_skills(&mut self, &[claw_skill::SkillId]) -> (claw_skill::SkillDocument, alloc::vec::Vec<(claw_skill::SkillId, claw_skill::SkillError)>)
 pub fn claw_skill::SkillSet::catalog_context(&mut self) -> &str
 pub fn claw_skill::SkillSet::empty() -> Self
 pub fn claw_skill::SkillSet::list_skill(&mut self) -> core::result::Result<&str, claw_skill::SkillError>

@@ -6,6 +6,8 @@ use std::sync::Arc;
 use super::registry::{CatalogSnapshot, EmptySkillRegistry, SkillRegistry, SkillRegistryVersion};
 use super::skill::{SkillDocument, SkillError, SkillId};
 
+const DOCUMENT_SEPARATOR: &str = "\n\n";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CatalogBufferKind {
     Empty,
@@ -70,6 +72,36 @@ impl SkillSet {
         self.registry
             .load_document_into(id, &mut self.document_buffer)?;
         Ok(SkillDocument::new(self.document_buffer.clone()))
+    }
+
+    /// Read and render several activated skill documents into one result.
+    ///
+    /// Documents follow request order, skip duplicate ids, and share one
+    /// [`MAX_SKILL_BYTES`](crate::MAX_SKILL_BYTES) budget. Each failed skill is
+    /// returned with its error without discarding the documents already rendered.
+    pub fn activate_skills(
+        &mut self,
+        ids: &[SkillId],
+    ) -> (SkillDocument, Vec<(SkillId, SkillError)>) {
+        self.document_buffer.clear();
+        let mut failures = Vec::new();
+        for (index, id) in ids.iter().enumerate() {
+            if ids[..index].contains(id) {
+                continue;
+            }
+            let start = self.document_buffer.len();
+            if start > 0 {
+                self.document_buffer.push_str(DOCUMENT_SEPARATOR);
+            }
+            if let Err(error) = self
+                .registry
+                .load_document_into(id, &mut self.document_buffer)
+            {
+                self.document_buffer.truncate(start);
+                failures.push((id.clone(), error));
+            }
+        }
+        (SkillDocument::new(self.document_buffer.clone()), failures)
     }
 
     fn catalog_cache_is_fresh(&self, snapshot: &CatalogSnapshot, kind: CatalogBufferKind) -> bool {
