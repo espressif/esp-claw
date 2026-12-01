@@ -7,6 +7,7 @@ idf_component_register(
         "src/claw_lifecycle.c"
         "src/claw_paths.c"
         "src/claw_png.c"
+        "src/claw_restart.c"
         "src/claw_task.c"
         "src/claw_service_ref.c"
         "src/claw_version.c"
