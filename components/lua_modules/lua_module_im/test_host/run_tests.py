@@ -14,6 +14,7 @@ MANAGED = REPO / 'application/edge_agent/managed_components'
 LUA = MANAGED / 'espressif__lua/lua'
 CJSON = MANAGED / 'espressif__cjson/cJSON'
 with tempfile.TemporaryDirectory(prefix='claw-lua-im-') as directory:
+    (Path(directory) / 'sdkconfig.h').write_text('')
     sources = sorted(p for p in LUA.glob('*.c') if p.name not in {'lua.c', 'luac.c', 'onelua.c'})
     sources += [RUNTIME / ('src/' + name + '.c') for name in
                 ('claw_lua_value', 'claw_lua_vm', 'claw_lua_stdlib', 'claw_lua_runtime', 'claw_lua_result', 'claw_lua_buffer', 'claw_lua_ipc')]
@@ -26,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix='claw-lua-im-') as directory:
                 REPO / 'components/lua_modules/lua_module_im/src', REPO / 'components/lua_modules/lua_module_im/src',
                 REPO / 'components/runtime/agent_host/include',
                 REPO / 'components/foundation/claw_utils/include',
-                REPO / 'agent-framework/crates/claw-cabi/include', REPO / 'components/foundation/claw_hw_registry/include']
+                REPO / 'agent-framework/crates/claw-cabi/include', REPO / 'components/foundation/claw_hw_registry/include', Path(directory)]
     binary = Path(directory) / 'test_im'
     command = [os.environ.get('CC', 'cc'), '-std=gnu11', '-D_GNU_SOURCE', '-DLUA_32BITS=1',
                '-include', str(REPO / 'components/runtime/claw_lua_runtime/test_host/host_compat.h'), '-g', '-Wall', '-Wextra',

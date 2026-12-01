@@ -15,7 +15,8 @@ CJSON = REPO / 'application/edge_agent/managed_components/espressif__cjson/cJSON
 MODULE = REPO / 'components/lua_modules/lua_module_scheduler'
 with tempfile.TemporaryDirectory(prefix='claw-scheduler-') as temporary:
     binary = Path(temporary) / 'scheduler-tests'
-    includes = [REPO/'components/foundation/settings/include', REPO / 'components/lua_modules/lua_module_scheduler/test_host/native/include', REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/lua_modules/lua_module_scheduler/src', REPO / 'components/lua_modules/lua_module_scheduler/src', REPO / 'components/runtime/claw_lua_runtime/include', LUA, CJSON,
+    (Path(temporary) / 'sdkconfig.h').write_text('')
+    includes = [Path(temporary), REPO/'components/foundation/settings/include', REPO / 'components/lua_modules/lua_module_scheduler/test_host/native/include', REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/lua_modules/lua_module_scheduler/src', REPO / 'components/lua_modules/lua_module_scheduler/src', REPO / 'components/runtime/claw_lua_runtime/include', LUA, CJSON,
                 MODULE/'src',
                 REPO / 'components/foundation/claw_utils/include', REPO/'components/foundation/claw_hw_registry/include']
     sources = sorted(p for p in LUA.glob('*.c') if p.name not in {'lua.c','luac.c','onelua.c'})
