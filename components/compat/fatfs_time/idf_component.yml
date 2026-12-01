@@ -1,0 +1,2 @@
+## Temporary override of ESP-IDF FATFS get_fattime(); remove once ESP-IDF timestamps FAT files without newlib TZ/ENV locks.
+dependencies: {}

@@ -6,91 +6,190 @@
 #include "claw_utils_file.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "esp_log.h"
 
+#define CLAW_UTILS_FILE_MODE 0644
+
 static const char *TAG = "claw_utils_file";
+static const char s_temp_suffix[] = ".tmp";
+static const char s_backup_suffix[] = ".bak";
+
+static char *sibling_path(const char *path, const char *suffix, size_t suffix_size)
+{
+    size_t path_len = strlen(path);
+    if (path_len > SIZE_MAX - suffix_size) {
+        return NULL;
+    }
+    char *sibling = malloc(path_len + suffix_size);
+    if (sibling) {
+        memcpy(sibling, path, path_len);
+        memcpy(sibling + path_len, suffix, suffix_size);
+    }
+    return sibling;
+}
+
+static int remove_if_exists(const char *path)
+{
+    return (remove(path) == 0 || errno == ENOENT) ? 0 : -1;
+}
 
 static void cleanup_temp_file(const char *path)
 {
-    if (remove(path) != 0 && errno != ENOENT) {
+    if (remove_if_exists(path) != 0) {
         ESP_LOGW(TAG, "Failed to remove temp file %s errno=%d", path, errno);
     }
 }
 
+static esp_err_t restore_backup(const char *path, const char *backup_path)
+{
+    struct stat st;
+
+    if (stat(path, &st) == 0) {
+        /* The live file was committed; a leftover backup is stale. */
+        if (remove_if_exists(backup_path) != 0) {
+            ESP_LOGW(TAG, "Failed to remove stale backup %s errno=%d", backup_path, errno);
+        }
+        return ESP_OK;
+    }
+    if (errno != ENOENT) {
+        ESP_LOGE(TAG, "Failed to stat %s errno=%d", path, errno);
+        return ESP_FAIL;
+    }
+    if (rename(backup_path, path) != 0 && errno != ENOENT) {
+        ESP_LOGE(TAG, "Failed to restore backup %s errno=%d", backup_path, errno);
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+static int write_all(int fd, const uint8_t *data, size_t size)
+{
+    while (size > 0) {
+        ssize_t written = write(fd, data, size);
+        if (written < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return -1;
+        }
+        if (written == 0) {
+            errno = EIO;
+            return -1;
+        }
+        data += written;
+        size -= (size_t)written;
+    }
+    return 0;
+}
+
+/*
+ * Uses POSIX descriptors instead of stdio: newlib's fclose() holds the global stdio lock across
+ * the VFS close, which ESP-IDF shares with the env lock that FATFS timestamping may need.
+ */
+static esp_err_t write_temp_file(const char *temp_path, const void *data, size_t size)
+{
+    int fd = open(temp_path, O_WRONLY | O_CREAT | O_TRUNC, CLAW_UTILS_FILE_MODE);
+    if (fd < 0) {
+        ESP_LOGE(TAG, "Failed to open temp file %s errno=%d", temp_path, errno);
+        return ESP_FAIL;
+    }
+
+    esp_err_t err = ESP_FAIL;
+    if (write_all(fd, data, size) != 0) {
+        ESP_LOGE(TAG, "Failed to write temp file %s errno=%d", temp_path, errno);
+    } else if (fsync(fd) != 0) {
+        ESP_LOGE(TAG, "Failed to sync temp file %s errno=%d", temp_path, errno);
+    } else {
+        err = ESP_OK;
+    }
+    if (close(fd) != 0) {
+        ESP_LOGE(TAG, "Failed to close temp file %s errno=%d", temp_path, errno);
+        err = ESP_FAIL;
+    }
+    return err;
+}
+
+/*
+ * FATFS rename() fails with EEXIST instead of replacing the destination. Move the old file
+ * aside first so a reset between the two renames can be recovered by restore_backup().
+ */
+static esp_err_t commit_temp_file(const char *temp_path, const char *path, const char *backup_path)
+{
+    if (rename(temp_path, path) == 0) {
+        return ESP_OK;
+    }
+    if (errno != EEXIST && errno != ENOTEMPTY) {
+        ESP_LOGE(TAG, "Failed to replace %s errno=%d", path, errno);
+        return ESP_FAIL;
+    }
+    if (remove_if_exists(backup_path) != 0 || rename(path, backup_path) != 0) {
+        ESP_LOGE(TAG, "Failed to back up %s errno=%d", path, errno);
+        return ESP_FAIL;
+    }
+    if (rename(temp_path, path) != 0) {
+        ESP_LOGE(TAG, "Failed to replace %s errno=%d", path, errno);
+        if (rename(backup_path, path) != 0) {
+            ESP_LOGE(TAG, "Failed to roll back %s errno=%d", path, errno);
+        }
+        return ESP_FAIL;
+    }
+    /* Best effort: a stale backup is removed by the next restore_backup(). */
+    if (remove_if_exists(backup_path) != 0) {
+        ESP_LOGW(TAG, "Failed to remove backup %s errno=%d", backup_path, errno);
+    }
+    return ESP_OK;
+}
+
+esp_err_t claw_utils_file_restore_backup(const char *path)
+{
+    if (!path || !path[0]) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    char *backup_path = sibling_path(path, s_backup_suffix, sizeof(s_backup_suffix));
+    if (!backup_path) {
+        return ESP_ERR_NO_MEM;
+    }
+    esp_err_t err = restore_backup(path, backup_path);
+    free(backup_path);
+    return err;
+}
+
 esp_err_t claw_utils_file_write_atomic(const char *path, const void *data, size_t size)
 {
-    static const char temp_suffix[] = ".tmp";
-    FILE *file = NULL;
-    char *temp_path = NULL;
-    size_t path_len;
-    esp_err_t err = ESP_FAIL;
-
     if (!path || !path[0] || (!data && size > 0)) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    path_len = strlen(path);
-    if (path_len > SIZE_MAX - sizeof(temp_suffix)) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-    temp_path = malloc(path_len + sizeof(temp_suffix));
-    if (!temp_path) {
-        return ESP_ERR_NO_MEM;
-    }
-    memcpy(temp_path, path, path_len);
-    memcpy(temp_path + path_len, temp_suffix, sizeof(temp_suffix));
-
-    file = fopen(temp_path, "wb");
-    if (!file) {
-        ESP_LOGE(TAG, "Failed to open temp file %s errno=%d", temp_path, errno);
+    esp_err_t err = ESP_ERR_NO_MEM;
+    char *temp_path = sibling_path(path, s_temp_suffix, sizeof(s_temp_suffix));
+    char *backup_path = sibling_path(path, s_backup_suffix, sizeof(s_backup_suffix));
+    if (!temp_path || !backup_path) {
         goto done;
     }
 
-    if (size > 0 && fwrite(data, 1, size, file) != size) {
-        ESP_LOGE(TAG, "Failed to write temp file %s errno=%d", temp_path, errno);
-        goto close_file;
+    /* Never discard the only intact copy left behind by an interrupted replace. */
+    err = restore_backup(path, backup_path);
+    if (err != ESP_OK) {
+        goto done;
     }
-    if (fflush(file) != 0 || fsync(fileno(file)) != 0) {
-        ESP_LOGE(TAG, "Failed to sync temp file %s errno=%d", temp_path, errno);
-        goto close_file;
+    err = write_temp_file(temp_path, data, size);
+    if (err == ESP_OK) {
+        err = commit_temp_file(temp_path, path, backup_path);
     }
-    if (fclose(file) != 0) {
-        file = NULL;
-        ESP_LOGE(TAG, "Failed to close temp file %s errno=%d", temp_path, errno);
-        goto cleanup;
+    if (err != ESP_OK) {
+        cleanup_temp_file(temp_path);
     }
-    file = NULL;
 
-    /* Prefer atomic replacement; some FAT backends require removing the target first. */
-    if (rename(temp_path, path) != 0) {
-        int rename_errno = errno;
-        if (rename_errno == EEXIST || rename_errno == ENOTEMPTY) {
-            if ((remove(path) == 0 || errno == ENOENT) && rename(temp_path, path) == 0) {
-                err = ESP_OK;
-                goto done;
-            }
-            rename_errno = errno;
-        }
-        ESP_LOGE(TAG, "Failed to replace %s errno=%d", path, rename_errno);
-        goto cleanup;
-    }
-    err = ESP_OK;
-    goto done;
-
-close_file:
-    if (fclose(file) != 0) {
-        ESP_LOGE(TAG, "Failed to close temp file %s errno=%d", temp_path, errno);
-    }
-    file = NULL;
-cleanup:
-    cleanup_temp_file(temp_path);
 done:
+    free(backup_path);
     free(temp_path);
     return err;
 }

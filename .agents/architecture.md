@@ -58,7 +58,7 @@ Service assembly, lifecycle order, module registration and cross-domain bridges 
 | `media/` | `audio_hub`, `audio_playback`, `display_service`, `esp_painter` | Audio and display resources and rendering |
 | `ui/` | `system_ui`, `claw_console` | Launcher, screens, device interaction and the REPL engine |
 | `build_support/` | `skill_builder`, `lua_module_builder` | Build-time resource generation, synchronization and packaging |
-| `compat/` | `esp_video` | Temporary external dependency overrides |
+| `compat/` | `esp_video`, `fatfs_time` | Temporary external dependency overrides |
 
 ## Component Settings
 

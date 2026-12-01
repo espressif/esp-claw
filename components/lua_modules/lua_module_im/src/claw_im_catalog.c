@@ -95,6 +95,12 @@ esp_err_t claw_im_catalog_create(const claw_im_catalog_config_t *config, claw_im
         free(handle);
         return ESP_ERR_NO_MEM;
     }
+    err = claw_utils_file_restore_backup(handle->path);
+    if (err != ESP_OK) {
+        vSemaphoreDelete(handle->lock);
+        free(handle);
+        return err;
+    }
     FILE *file = fopen(handle->path, "rb");
     if (!file) {
         if (errno != ENOENT) {

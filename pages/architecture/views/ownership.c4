@@ -64,6 +64,7 @@ views {
     include build_support.skill_builder with { title 'skill_builder'; description 'Skill 收集与 SYSTEM 同步'; technology ''; navigateTo build_system }
     include build_support.lua_module_builder with { title 'lua_module_builder'; description 'Lua 库、资源与文档生成'; technology ''; navigateTo build_system }
     include compat.esp_video with { title 'esp_video'; description '外部依赖临时覆盖'; technology '' }
+    include compat.fatfs_time with { title 'fatfs_time'; description 'FATFS 时间戳覆盖'; technology '' }
     exclude * -> *
     exclude esp
     style * { size small; shape rectangle }

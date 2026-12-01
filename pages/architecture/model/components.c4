@@ -252,5 +252,9 @@ model {
       description '临时覆盖外部 esp_video，清单委托 tda-2030/claw_video'
       metadata { source 'components/compat/esp_video/idf_component.yml' }
     }
+    fatfs_time = component 'fatfs_time' {
+      description '链接期替换 FATFS get_fattime，避免在卷锁内获取 newlib TZ/ENV 锁'
+      metadata { source 'components/compat/fatfs_time/' }
+    }
   }
 }

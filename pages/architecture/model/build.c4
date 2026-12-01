@@ -72,6 +72,7 @@ model {
   }
 
   compat.esp_video -[builds]-> build.idf '依赖清单覆盖；委托 claw_video'
+  compat.fatfs_time -[builds]-> build.idf '链接期 --wrap=get_fattime'
   build.idf -[builds]-> build.firmware '编译与链接'
   build.idf -[builds]-> build_support.skill_builder '运行 Skill 同步目标'
   build.idf -[builds]-> build_support.lua_module_builder '运行 Lua 资源生成目标'

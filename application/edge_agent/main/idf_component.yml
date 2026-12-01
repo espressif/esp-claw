@@ -56,6 +56,8 @@ dependencies:
     path: ../../../components/compat/esp_video
     matches:
     - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True
+  fatfs_time:
+    path: ../../../components/compat/fatfs_time
   lua_module_runtime:
     path: ../../../components/lua_modules/lua_module_runtime
   lua_module_http:
