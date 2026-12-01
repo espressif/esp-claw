@@ -153,8 +153,8 @@ static uint32_t thread_sync_opt_uint(lua_State *L,
     }
 
     if (value < (lua_Integer)min_value || value > (lua_Integer)max_value) {
-        luaL_error(L, "thread.sync: option '%s' must be %u..%u",
-                   field, (unsigned)min_value, (unsigned)max_value);
+        luaL_error(L, "thread.sync: option '%s' must be %d..%d",
+                   field, (int)min_value, (int)max_value);
     }
     return (uint32_t)value;
 }

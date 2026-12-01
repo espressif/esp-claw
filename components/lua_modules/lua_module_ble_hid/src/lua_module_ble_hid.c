@@ -1184,7 +1184,7 @@ static int lua_ble_hid_text(lua_State *L)
         uint8_t modifier = 0;
         uint8_t key = 0;
         if (!ascii_lookup(text[i], &modifier, &key)) {
-            return luaL_error(L, "unsupported text character at byte %u", (unsigned int)i + 1);
+            return luaL_error(L, "unsupported text character at byte %I", (lua_Integer)(i + 1));
         }
     }
     for (size_t i = 0; i < len; i++) {
