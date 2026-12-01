@@ -1,7 +1,7 @@
 # Build output
 build/
-build-*/
-build_*/
+application/**/build-*/
+application/**/build_*/
 tmp/
 releases/
 
@@ -12,6 +12,8 @@ sdkconfig.priv
 sdkconfig.bmgr_board.old
 dependencies.lock
 managed_components/
+# Local firmware version fallback for sources without Git tags
+/application/*/version.txt
 
 # IDE / Editor
 .vscode/

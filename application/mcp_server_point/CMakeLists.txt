@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.16)
 include("${CMAKE_SOURCE_DIR}/tools/cmake/flash_partition_defaults.cmake")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+include("${CMAKE_SOURCE_DIR}/../../tools/cmake/firmware_version.cmake")
 project(mcp_server_point)
 
 set(MCP_POINT_SYSTEM_DIR "${CMAKE_BINARY_DIR}/system_fs_image")

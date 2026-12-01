@@ -8,9 +8,7 @@
 #include "app_ui.h"
 #include "claw_hw_board.h"
 #include "claw_restart.h"
-#include "claw_version.h"
 #include "claw_paths.h"
-#include "edge_agent_version.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -303,9 +301,6 @@ void app_main(void)
     esp_log_level_set("http_reuse", ESP_LOG_WARN);
 
     ESP_LOGI(TAG, "Starting app");
-    ESP_LOGI(TAG, "ESP-Claw version: %s", claw_get_version());
-    ESP_LOGI(TAG, "ESP-Claw git version: %s", claw_get_git_version());
-    ESP_LOGI(TAG, "Edge Agent version: %s", edge_agent_get_version());
     if (init_nvs() != ESP_OK) {
         return;
     }

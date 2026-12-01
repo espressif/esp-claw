@@ -14,16 +14,6 @@ time_t time(time_t *out)
     return now;
 }
 
-const char *claw_get_version(void)
-{
-    return "host version";
-}
-
-const char *claw_get_git_version(void)
-{
-    return "host revision";
-}
-
 bool claw_time_sync_is_valid(void)
 {
     return true;

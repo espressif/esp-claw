@@ -18,7 +18,7 @@ function(mosaico_add_bundle target output)
             --partition-table "${CMAKE_BINARY_DIR}/partition_table/partition-table.bin"
             --application "${CMAKE_BINARY_DIR}/${PROJECT_NAME}.bin"
             --data "system=${CMAKE_BINARY_DIR}/system.bin" ${ARGN}
-            --stage-dir "${CMAKE_BINARY_DIR}/${target}" --release "${PROJECT_VERSION}"
+            --stage-dir "${CMAKE_BINARY_DIR}/${target}" --release "${PROJECT_VER}"
         COMMAND "${MOSAICO_IRIS_PYTHON}" "${MOSAICO_UTILS_ROOT}/ESP-Iris/components/esp_iris/tools/esp_iris.py"
             bundle build "${CMAKE_BINARY_DIR}/${target}/manifest.json"
             --component-root "${CMAKE_BINARY_DIR}/${target}" --output "${CMAKE_BINARY_DIR}/${output}"

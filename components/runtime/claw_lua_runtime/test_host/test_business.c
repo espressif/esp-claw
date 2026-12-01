@@ -273,7 +273,7 @@ int main(int argc, char **argv)
             assert(claw_service_ref_set(time_sync, &time_sync_service) == ESP_OK);
             json = run(runtime, "local s=require('system'); local info=s.info(); assert(math.type(info.uptime_s)=='integer' and info.uptime_s>=31*24*3600);"
                        "local chip=info.chip; assert(chip.model=='host' and chip.cores==2 and chip.mac=='02:00:00:00:00:01' and chip.flash_size==16777216 and chip.features[1]=='wifi' and chip.features[2]=='ble');"
-                       "local f=info.firmware; assert(f.version=='host version' and f.git=='host revision' and f.app_name=='host_app' and f.idf);"
+                       "local f=info.firmware; assert(f.version=='host' and f.app_name=='host_app' and f.idf);"
                        "assert(info.reset_reason=='software');"
                        "local m=s.memory(); assert(m.internal.free==7000000 and m.internal.total==8000000 and m.internal.largest_block==5000000 and m.psram and m.default==nil);"
                        "local tasks=s.tasks(); assert(#tasks==2 and tasks[1].name=='IDLE0' and tasks[2].state=='running' and tasks[1].stack_free_bytes>0);"

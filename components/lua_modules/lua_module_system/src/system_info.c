@@ -6,7 +6,6 @@
 #include "system_internal.h"
 #include <stdio.h>
 #include "claw_lua_value.h"
-#include "claw_version.h"
 #include "esp_app_desc.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
@@ -95,12 +94,10 @@ static void system_push_chip(lua_State *L)
 static void system_push_firmware(lua_State *L)
 {
     const esp_app_desc_t *app = esp_app_get_description();
-    lua_createtable(L, 0, 5);
-    system_set_text(L, "version", claw_get_version());
-    system_set_text(L, "git", claw_get_git_version());
+    lua_createtable(L, 0, 3);
+    system_set_text(L, "version", app->version);
     system_set_text(L, "idf", esp_get_idf_version());
     system_set_text(L, "app_name", app->project_name);
-    system_set_text(L, "app_version", app->version);
 }
 
 static const char *system_reset_reason_name(void)

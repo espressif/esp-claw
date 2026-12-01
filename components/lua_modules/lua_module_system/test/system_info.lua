@@ -9,7 +9,7 @@ print("[system_demo] start")
 local info = system.info()
 local chip = info.chip
 print_kv("chip", string.format("%s rev %d, %d cores, %s", chip.model, chip.revision, chip.cores, table.concat(chip.features, ",")))
-print_kv("firmware", string.format("%s (%s), IDF %s", info.firmware.version, info.firmware.git, info.firmware.idf))
+print_kv("firmware", string.format("%s %s, IDF %s", info.firmware.app_name, info.firmware.version, info.firmware.idf))
 print_kv("reset_reason", info.reset_reason)
 print_kv("uptime_s", info.uptime_s)
 

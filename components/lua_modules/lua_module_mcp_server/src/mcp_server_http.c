@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -107,7 +108,7 @@ static cJSON *initialize_result(const mcp_session_t *session, bool development)
     cJSON *info = result ? cJSON_AddObjectToObject(result, "serverInfo") : NULL;
     cJSON *capabilities = result ? cJSON_AddObjectToObject(result, "capabilities") : NULL;
     bool ok = info && capabilities && cJSON_AddStringToObject(result, "protocolVersion", session->protocol) &&
-              cJSON_AddStringToObject(info, "name", "esp-claw") && cJSON_AddStringToObject(info, "version", "1.0.0") &&
+              cJSON_AddStringToObject(info, "name", "esp-claw") && cJSON_AddStringToObject(info, "version", esp_app_get_description()->version) &&
               cJSON_AddObjectToObject(capabilities, "tools");
     if (development) {
         ok = ok && cJSON_AddObjectToObject(capabilities, "resources");

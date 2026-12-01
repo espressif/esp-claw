@@ -15,6 +15,21 @@ idf.py flash monitor
 - Component test apps live under `components/lua_modules/*/test_apps/`.
 - Lua module tests live under `components/lua_modules/<module>/test/` with descriptive names such as `json_roundtrip.lua`.
 
+## Firmware Version
+
+Every application has one version, ESP-IDF's `PROJECT_VER` in `esp_app_desc_t.version`, set by [`tools/cmake/firmware_version.cmake`](../tools/cmake/firmware_version.cmake) before `project()`. Code reads it with `esp_app_get_description()->version`; do not add version macros or hard-code version strings.
+
+| Priority | Source | Result |
+| --- | --- | --- |
+| 1 | `-DPROJECT_VER=X.Y.Z` | Used as given |
+| 2 | `git describe --tags --match "v[0-9]*" --dirty --abbrev=8` | Leading `v` stripped, e.g. `0.2.0-3-g1a2b3c4d-dirty` |
+| 3 | First line of the app's `version.txt` (not committed) | CMake warning |
+| 4 | None of the above | `0.0.0-unknown` with a CMake warning |
+
+- The result must match `X.Y.Z` with an optional `-` or `+` suffix and fit in 31 characters, otherwise CMake fails.
+- Release tags are `vX.Y.Z` on the release commit. Tag the first commit of the next cycle `vX.Y.Z-dev` so development builds (`X.Y.Z-dev-N-g<hash>`) sort after the last release; a `-` suffix marks a prerelease.
+- The version is fixed at configuration; CMake re-runs when HEAD moves, but adding a tag to the current commit needs `idf.py reconfigure`.
+
 ## Rust Agent Framework
 
 Run `agent-framework/check.sh` and `agent-framework/harness.sh`; refresh public API snapshots with `agent-framework/update-public-api-snapshots.sh` when a public API changes.

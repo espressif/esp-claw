@@ -18,7 +18,7 @@ return info
 
 ## system
 
-`system.info()` returns `chip` (model, revision, core count, features, MAC and flash size), `firmware` (ESP-Claw version, Git version, IDF version, app name and app version), `reset_reason` and the uptime in seconds as `uptime_s`. All counters and byte counts are integers, returned as floats beyond the Lua integer range; operational failures return `nil, {code, message}`, and functions the firmware cannot support are absent, so check with `if system.cpu then` before calling.
+`system.info()` returns `chip` (model, revision, core count, features, MAC and flash size), `firmware` (firmware `version`, IDF version `idf` and app name `app_name`; the firmware version derives from the nearest `vX.Y.Z` Git tag), `reset_reason` and the uptime in seconds as `uptime_s`. All counters and byte counts are integers, returned as floats beyond the Lua integer range; operational failures return `nil, {code, message}`, and functions the firmware cannot support are absent, so check with `if system.cpu then` before calling.
 
 `system.memory()` returns the total, free, lowest-ever free and largest free block of the `internal`, `psram` and `dma` pools; pools that are not present (such as PSRAM on boards without it) are omitted. `system.tasks()` returns task names, states, priorities and free stack bytes. `system.cpu({window_ms})` blocks for the sampling window and returns the average load, the per-core load and the task list with `cpu_percent`; it exists only when FreeRTOS run time statistics are enabled. Network interfaces and the Wi-Fi link state are provided by `net.ifinfo()` and `net.wifi()`.
 

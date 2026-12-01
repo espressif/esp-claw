@@ -6,6 +6,8 @@
     - build
   image: espressif/idf:v6.1.1
   variables:
+    # Full history keeps the nearest v<X.Y.Z> tag reachable for the firmware version.
+    GIT_DEPTH: 0
     # Enable ccache for all build jobs. See configure_ci_environment.sh for more ccache related settings.
     IDF_CCACHE_ENABLE: "1"
     BATCH_BUILD: "1"

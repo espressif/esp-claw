@@ -59,6 +59,10 @@ import LinkToSource from '@/components/LinkToSource.astro';
    cd esp-claw/application/edge_agent
    ```
 
+   <Aside type="note" title="Firmware version">
+      The firmware version comes from the nearest `vX.Y.Z` Git tag, such as `0.2.0` or `0.2.0-3-g1a2b3c4d-dirty`, and appears as `App version` in the boot log and as `system.info().firmware.version`. Source archives without Git history or tags warn and use the first line of `application/<app>/version.txt`, or `0.0.0-unknown` when neither exists; `idf.py -DPROJECT_VER=X.Y.Z build` sets it explicitly. The version is fixed at CMake configuration, so run `idf.py reconfigure` after adding a tag without switching commits.
+   </Aside>
+
 3. **Select a development board**
 
    ```bash

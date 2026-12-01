@@ -14,7 +14,7 @@ Device identity, memory, task and restart information through `local system = re
 ### `system.info()`
 - Returns `{chip, firmware, reset_reason, uptime_s}`:
   - `chip`: `{model, revision, cores, features, mac?, flash_size?}`; `features` lists `"wifi"`, `"bt"`, `"ble"`, `"ieee802154"`, `"embedded_flash"` and `"embedded_psram"` when present, `mac` is the base MAC address and `flash_size` is in bytes
-  - `firmware`: `{version, git, idf, app_name, app_version}`
+  - `firmware`: `{version, idf, app_name}`; `version` is the image version derived from the nearest `vX.Y.Z` Git tag, such as `0.2.0` or `0.2.0-3-g1a2b3c4d-dirty`
   - `reset_reason`: why the chip last reset: `"power_on"`, `"external"`, `"software"`, `"panic"`, `"interrupt_watchdog"`, `"task_watchdog"`, `"watchdog"`, `"deep_sleep"`, `"brownout"`, `"sdio"`, `"usb"`, `"jtag"`, `"efuse"`, `"power_glitch"`, `"cpu_lockup"` or `"unknown"`
   - `uptime_s`: seconds since boot
 

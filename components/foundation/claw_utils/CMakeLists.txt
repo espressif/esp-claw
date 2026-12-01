@@ -10,7 +10,6 @@ idf_component_register(
         "src/claw_restart.c"
         "src/claw_task.c"
         "src/claw_service_ref.c"
-        "src/claw_version.c"
         "src/claw_utils_file.c"
         "src/claw_utils_string.c"
         "src/claw_utils_time.c"

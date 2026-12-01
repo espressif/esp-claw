@@ -32,7 +32,7 @@ ESP-Claw is an ESP-IDF firmware project for running an AI agent framework on Esp
 
 | Task | Guide |
 | --- | --- |
-| Building, flashing, or running any test | [build-and-test.md](.agents/build-and-test.md) |
+| Building, flashing, versioning or tagging releases, or running any test | [build-and-test.md](.agents/build-and-test.md) |
 | Changing services, ownership, module boundaries, event flow, or settings | [architecture.md](.agents/architecture.md) |
 | Adding image files, choosing runtime paths, or referencing files from skills, Apps or Lua | [filesystem.md](.agents/filesystem.md) |
 | Writing C | [c.md](.agents/coding_styles/c.md) |

@@ -59,6 +59,10 @@ import LinkToSource from '@/components/LinkToSource.astro';
    cd esp-claw/application/edge_agent
    ```
 
+   <Aside type="note" title="固件版本">
+      固件版本取自最近的 `vX.Y.Z` Git 标签，例如 `0.2.0` 或 `0.2.0-3-g1a2b3c4d-dirty`，启动日志的 `App version` 和 `system.info().firmware.version` 会显示该值。没有 Git 历史或标签的源码包会告警并改用 `application/<应用>/version.txt` 的第一行，二者都没有时使用 `0.0.0-unknown`；也可以用 `idf.py -DPROJECT_VER=X.Y.Z build` 指定。版本在 CMake 配置时确定，只新增标签而未切换提交时需执行 `idf.py reconfigure`。
+   </Aside>
+
 3. **选择开发板**
 
    ```bash
