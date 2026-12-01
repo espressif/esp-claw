@@ -24,6 +24,11 @@ static esp_err_t runtime_handler(httpd_req_t *req)
 {
     const httpd_uri_t *route = req->user_ctx;
     if (!http_server_runtime_acquire()) {
+        if (route->is_websocket) {
+            // The connection is already upgraded and the frame is unread; an HTTP reply would corrupt the stream.
+            (void)httpd_sess_trigger_close(req->handle, httpd_req_to_sockfd(req));
+            return ESP_FAIL;
+        }
         esp_err_t err = httpd_resp_set_status(req, "503 Service Unavailable");
         return err == ESP_OK ? httpd_resp_sendstr(req, "Application runtime unavailable") : err;
     }
