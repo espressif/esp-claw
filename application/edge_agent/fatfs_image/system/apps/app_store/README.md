@@ -1,6 +1,6 @@
 # App Store
 
-使用 Lua LVGL 在设备上浏览、安装和卸载 Apps。需要触摸屏、网络、可写 DATA 分区，以及 `lvgl`、`image`、`thread`、`storage`、`json`、`capability`、`delay` 模块。当前网页模拟器不支持后台网络安装，因此不提供在线试玩。
+使用 Lua LVGL 在设备上浏览、安装和卸载 Apps。需要触摸屏、网络、可写 DATA 分区，以及 `lvgl`、`image`、`thread`、`storage`、`json`、`capability`、`time` 模块。当前网页模拟器不支持后台网络安装，因此不提供在线试玩。
 
 默认连接 `https://skills-lab.esp-claw.com`。本地调试时可在 `launcher.json` 的 `args` 中设置 `{"server":"http://<电脑IP>:5173"}`。设备的 HTTP allowlist 必须允许该服务器；设备无法使用电脑的 `localhost` 地址。
 

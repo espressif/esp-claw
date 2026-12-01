@@ -1,4 +1,4 @@
-local delay = require("delay")
+local time = require("time")
 local display = require("display")
 local screen, screen_info
 
@@ -71,7 +71,7 @@ local run_ok, run_err = xpcall(function()
     })
 
     screen:present()
-    delay.delay_ms(1400)
+    time.sleep_ms(1400)
 
     screen:begin()
     screen:fill_rect(18, height - 34, width - 36, 20, rgb(0, 0, 0, 180))
@@ -80,7 +80,7 @@ local run_ok, run_err = xpcall(function()
         font_size = 16,
     })
     screen:present()
-    delay.delay_ms(800)
+    time.sleep_ms(800)
 end, tostring)
 
 cleanup()

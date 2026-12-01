@@ -5,8 +5,7 @@ local function center_text(x, y, w, h, text, options)
     local tw, th = screen:measure_text(text, options)
     screen:text(x + math.max(0, (w - tw) // 2), y + math.max(0, (h - th) // 2), text, options)
 end
-local dly = require("delay")
-local sys = require("system")
+local time = require("time")
 
 local button_ok, button = pcall(require, "button")
 
@@ -220,7 +219,7 @@ local function init_input()
     return true
 end
 
-math.randomseed(math.floor(sys.millis()) & 0x7fffffff)
+math.randomseed(math.floor(time.millis()) & 0x7fffffff)
 
 local function rnd(lo, hi)
     return math.random(lo, hi)
@@ -627,11 +626,11 @@ print(string.format(
     W, H, table.concat(input_sources, "+"), str_arg("preset", "classic"), COLOR_NAME, SCALE, RUN_MS
 ))
 
-local t0, last = sys.millis(), sys.millis()
+local t0, last = time.millis(), time.millis()
 local ok2, err2 = xpcall(function()
     while true do
-        if RUN_MS > 0 and (sys.millis() - t0) >= RUN_MS then break end
-        local now = sys.millis()
+        if RUN_MS > 0 and (time.millis() - t0) >= RUN_MS then break end
+        local now = time.millis()
         local dt = now - last
         if dt < 0 then dt = 0 end
         last = now
@@ -640,8 +639,8 @@ local ok2, err2 = xpcall(function()
         if input() == "restart" then reset() end
         step(df)
         render()
-        local sl = FRAME_MS - (sys.millis() - now)
-        if sl > 0 then dly.delay_ms(sl) end
+        local sl = FRAME_MS - (time.millis() - now)
+        if sl > 0 then time.sleep_ms(sl) end
     end
 end, tostring)
 

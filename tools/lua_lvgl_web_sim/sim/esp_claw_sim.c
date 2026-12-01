@@ -284,7 +284,7 @@ static int luaopen_board_manager(lua_State *L)
 
 int luaopen_audio(lua_State *L);
 
-static int lua_delay_ms(lua_State *L)
+static int lua_time_sleep_ms(lua_State *L)
 {
     int ms = (int)luaL_checkinteger(L, 1);
     int elapsed = 0;
@@ -305,14 +305,6 @@ static int lua_delay_ms(lua_State *L)
     }
     sim_esp_compat_pump_once();
     return 0;
-}
-
-static int luaopen_delay(lua_State *L)
-{
-    lua_newtable(L);
-    lua_pushcfunction(L, lua_delay_ms);
-    lua_setfield(L, -2, "delay_ms");
-    return 1;
 }
 
 static int lua_touch_poll(lua_State *L)
@@ -353,44 +345,54 @@ static int luaopen_touch(lua_State *L)
     return 1;
 }
 
-static int lua_system_millis(lua_State *L)
+static int lua_time_millis(lua_State *L)
 {
     lua_pushinteger(L, (lua_Integer)emscripten_get_now());
     return 1;
 }
 
-static int lua_system_time(lua_State *L)
+static int lua_time_elapsed_ms(lua_State *L)
 {
-    time_t now = time(NULL);
-    if (now == (time_t)-1) return luaL_error(L, "system time unavailable");
-    lua_pushinteger(L, (lua_Integer)now);
+    lua_Unsigned start = (lua_Unsigned)luaL_checkinteger(L, 1);
+    lua_pushinteger(L, (lua_Integer)((lua_Unsigned)(lua_Integer)emscripten_get_now() - start));
     return 1;
 }
 
-static int lua_system_date(lua_State *L)
+static int lua_time_clock(lua_State *L)
 {
-    const char *fmt = luaL_optstring(L, 1, "%c");
-    char out[128];
-    time_t now = time(NULL);
-    struct tm *tm_now = localtime(&now);
-    if (!tm_now || strftime(out, sizeof(out), fmt, tm_now) == 0) {
-        lua_pushstring(L, "");
-    } else {
-        lua_pushstring(L, out);
-    }
+    lua_createtable(L, 0, 1);
+    lua_pushboolean(L, time(NULL) != (time_t)-1);
+    lua_setfield(L, -2, "valid");
+    return 1;
+}
+
+static int luaopen_time(lua_State *L)
+{
+    static const luaL_Reg funcs[] = {
+        {"millis", lua_time_millis},
+        {"elapsed_ms", lua_time_elapsed_ms},
+        {"sleep_ms", lua_time_sleep_ms},
+        {"clock", lua_time_clock},
+        {NULL, NULL},
+    };
+    lua_newtable(L);
+    luaL_setfuncs(L, funcs, 0);
+    return 1;
+}
+
+static int lua_system_info(lua_State *L)
+{
+    lua_createtable(L, 0, 1);
+    lua_pushinteger(L, (lua_Integer)(emscripten_get_now() / 1000));
+    lua_setfield(L, -2, "uptime_s");
     return 1;
 }
 
 static int luaopen_system(lua_State *L)
 {
-    static const luaL_Reg funcs[] = {
-        {"millis", lua_system_millis},
-        {"time", lua_system_time},
-        {"date", lua_system_date},
-        {NULL, NULL},
-    };
     lua_newtable(L);
-    luaL_setfuncs(L, funcs, 0);
+    lua_pushcfunction(L, lua_system_info);
+    lua_setfield(L, -2, "info");
     return 1;
 }
 
@@ -1268,7 +1270,7 @@ static void sim_register_modules(lua_State *L)
     lua_pop(L, 1);
     luaL_requiref(L, "board_manager", luaopen_board_manager, 1);
     lua_pop(L, 1);
-    luaL_requiref(L, "delay", luaopen_delay, 1);
+    luaL_requiref(L, "time", luaopen_time, 1);
     lua_pop(L, 1);
     luaL_requiref(L, "arg_schema", luaopen_arg_schema, 1);
     lua_pop(L, 1);

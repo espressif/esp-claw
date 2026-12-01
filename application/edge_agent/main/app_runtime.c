@@ -82,6 +82,7 @@ struct app_runtime_t {
     claw_lifecycle_handle_t lifecycle;
     app_config_handle_t settings;
     claw_hw_registry_handle_t hardware;
+    claw_restart_handle_t restart;
     atomic_bool started;
     bool agent_initialized, audio_owned, apps_initialized;
     app_storage_paths_t paths;
@@ -225,10 +226,10 @@ static esp_err_t create_services(app_runtime_handle_t rt, const app_startup_sett
     ESP_RETURN_ON_ERROR(claw_scheduler_service_create(&scheduler, &rt->core.scheduler), TAG, "Create scheduler");
 #endif
 #if CONFIG_APP_TIME_SYNC
-    const claw_time_sync_config_t time_sync = {.network_ready = app_bridges_network_ready,
-                                               .on_sync_success = app_bridges_time_synced,
-                                               .on_sync_success_ctx = &rt->core
-                                              };
+    claw_time_sync_config_t time_sync = CLAW_TIME_SYNC_DEFAULT_CONFIG();
+    time_sync.network_ready = app_bridges_network_ready;
+    time_sync.on_sync_success = app_bridges_time_synced;
+    time_sync.on_sync_success_ctx = &rt->core;
     ESP_RETURN_ON_ERROR(claw_time_sync_service_create(&time_sync, &rt->time_sync), TAG, "Create time sync service");
 #endif
     (void)settings;
@@ -279,6 +280,7 @@ static esp_err_t install_lua_modules(app_runtime_handle_t rt, const app_startup_
     const app_lua_modules_config_t config = {
         .runtime = rt->lua,
         .apps = rt->apps,
+        .restart = rt->restart,
         .agent = rt->core.agent,
         .router = rt->core.router,
         .im = rt->core.im,
@@ -588,6 +590,7 @@ esp_err_t app_runtime_create(const app_runtime_config_t *config, app_runtime_han
     ESP_RETURN_ON_FALSE(rt, ESP_ERR_NO_MEM, TAG, "no memory for runtime");
     rt->settings = config->settings;
     rt->hardware = config->hardware;
+    rt->restart = config->restart;
     esp_err_t err = claw_lifecycle_create(&(claw_lifecycle_config_t) {
         .drain = drain, .ctx = rt
     }, &rt->lifecycle);

@@ -16,7 +16,7 @@ from client import DeviceMCP
 REPO = Path(__file__).resolve().parents[2]
 ICON = REPO / 'application/edge_agent/fatfs_image/system/apps/dino/assets/icon.jpg'
 MAIN = '''local storage, runtime = require("storage"), require("runtime")
-local display, delay = require("display"), require("delay")
+local display, time = require("display"), require("time")
 local helper = require("helper")
 local root = assert(runtime.context().script_path:match("^(.*)/scripts/[^/]+$"))
 local payload
@@ -37,7 +37,7 @@ end
 print("MCP_APP_READY", helper.version, bytes)
 if args.fail then error("MCP_APP_EXPECTED_FAILURE") end
 if args.finite then return {version=helper.version,bytes=bytes,source=runtime.context().source} end
-while true do delay.delay_ms(20) end
+while true do time.sleep_ms(20) end
 '''
 
 

@@ -1,5 +1,5 @@
 local camera = require("camera")
-local delay = require("delay")
+local time = require("time")
 local display = require("display")
 local screen, screen_info
 local espdet = require("espdet")
@@ -113,7 +113,7 @@ local run_ok, run_err = xpcall(function()
     local stream = camera.info()
     local deadline_s = os.time() + run_seconds
     local frames = 0
-    local ticker = delay.periodic(frame_period_ms)
+    local ticker = time.periodic(frame_period_ms)
     print(string.format("%s start stream=%dx%d format=%s", TAG, stream.width, stream.height, tostring(stream.pixel_format)))
 
     while os.time() < deadline_s do

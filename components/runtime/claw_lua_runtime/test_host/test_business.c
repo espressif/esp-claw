@@ -20,6 +20,7 @@
 #include "lua_module_storage.h"
 #include "lua_module_runtime.h"
 #include "lua_module_system.h"
+#include "lua_module_time.h"
 #include "esp_system.h"
 #include "lua_module_llm_inspect.h"
 #include "esp_http_client.h"
@@ -37,9 +38,55 @@ esp_err_t claw_paths_get_space(claw_path_root_t root, uint64_t *total, uint64_t 
     return ESP_OK;
 }
 
+// Link-time stand-in for claw_restart; its real worker is covered by the claw_utils host tests.
+static struct {
+    bool pending;
+    bool pinned; // Committed restarts cannot be cancelled
+    uint32_t delay_ms;
+    char reason[32];
+} restart_state;
+#define HOST_RESTART ((claw_restart_handle_t)&restart_state)
 static unsigned format_requests;
 static esp_err_t format_result = ESP_OK;
-static esp_err_t request_storage_format(void *ctx)
+
+esp_err_t claw_restart_request(claw_restart_handle_t handle, uint32_t delay_ms, const char *reason)
+{
+    assert(handle == HOST_RESTART);
+    if (restart_state.pending) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    restart_state.pending = true;
+    restart_state.pinned = false;
+    restart_state.delay_ms = delay_ms;
+    snprintf(restart_state.reason, sizeof(restart_state.reason), "%s", reason);
+    return ESP_OK;
+}
+
+esp_err_t claw_restart_request_committed(claw_restart_handle_t handle, uint32_t delay_ms, const char *reason,
+                                         claw_restart_commit_fn_t commit, void *ctx)
+{
+    esp_err_t err = claw_restart_request(handle, delay_ms, reason);
+    if (err == ESP_OK) {
+        err = commit(ctx);
+        restart_state.pending = restart_state.pinned = err == ESP_OK;
+    }
+    return err;
+}
+
+esp_err_t claw_restart_cancel(claw_restart_handle_t handle)
+{
+    assert(handle == HOST_RESTART);
+    if (!restart_state.pending) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    if (restart_state.pinned) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    restart_state.pending = false;
+    return ESP_OK;
+}
+
+static esp_err_t commit_storage_format(void *ctx)
 {
     assert(ctx == &format_requests);
     format_requests += format_result == ESP_OK;
@@ -162,13 +209,20 @@ int main(int argc, char **argv)
                                         .default_timeout_ms = 5000, .max_nested_depth = 4, .task_stack_bytes = 16384, .system_root = system, .data_root = data, .results_dir = results
                                        };
     config.hw_registry = hardware;
+    claw_service_ref_handle_t time_sync;
+    static int time_sync_service;
+    assert(claw_service_ref_create(&time_sync) == ESP_OK && claw_service_ref_set(time_sync, &time_sync_service) == ESP_OK);
     const char *providers[] = {"brave", "tavily", "bocha"};
     for (unsigned provider = 0; provider < 3; ++provider) {
         claw_lua_runtime_handle_t runtime; assert(claw_lua_runtime_create(&config, &runtime) == ESP_OK);
         assert(claw_lua_runtime_register_module(runtime, "json", claw_lua_json_open, NULL, NULL) == ESP_OK);
-        const lua_module_system_config_t system_config = {.request_storage_format = request_storage_format, .storage_format_ctx = &format_requests};
-        assert(lua_module_system_register_with_config(runtime, &system_config) == ESP_OK);
-        assert(lua_module_runtime_register(runtime) == ESP_OK); assert(lua_module_storage_register(runtime) == ESP_OK);
+        const lua_module_system_config_t system_config = {.restart = HOST_RESTART};
+        assert(lua_module_system_register(runtime, &system_config) == ESP_OK);
+        const lua_module_time_config_t time_config = {.time_sync = time_sync};
+        assert(lua_module_time_register(runtime, &time_config) == ESP_OK);
+        const lua_module_storage_config_t storage_config = {.restart = HOST_RESTART, .commit_format = commit_storage_format, .format_ctx = &format_requests};
+        assert(lua_module_runtime_register(runtime) == ESP_OK);
+        assert(lua_module_storage_register(runtime, &storage_config) == ESP_OK);
         lua_http_module_handle_t http_module;
         assert(lua_module_http_register(runtime, "allowed.test,other.test,skills-lab.esp-claw.com", &http_module) == ESP_OK);
         lua_module_web_search_config_t search = {.provider = providers[provider], .api_key = "test-key"};
@@ -207,21 +261,45 @@ int main(int argc, char **argv)
             json = run(runtime, "assert(require('runtime').context().script_path == nil); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
             extern void host_advance_time(int64_t);
             host_advance_time(31LL * 24 * 60 * 60 * 1000000);
-            json = run(runtime, "local s=require('system'); assert(s.time()==1794538123 and s.info().time==1794538123); assert(type(s.millis())=='string'); local info=s.info({sections={'version','memory','ip','cpu'}}); assert(info.version and info.memory.internal_free==7000000 and info.ip.connected and info.chip==nil); local task=s.heap.get_task_watermarks(); assert(#task>0); require('json').encode(task); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
-            json = run(runtime, "return require('system').sync_time()", NULL, CLAW_LUA_JOB_FAILED); assert(strstr(json, "unavailable")); free(json);
-            json = run(runtime, "return require('system').restart(500)", NULL, CLAW_LUA_JOB_DONE); free(json); assert(host_system_pending_restarts() == 1);
-            json = run(runtime, "return require('system').restart(500)", NULL, CLAW_LUA_JOB_FAILED); assert(strstr(json, "busy")); free(json);
-            host_system_fire_timers(); assert(host_system_restart_count() == 1);
-            json = run(runtime, "local r=require('system').format_storage(); assert(r.status=='accepted' and r.delay_ms==500); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
-            assert(format_requests == 1 && host_system_pending_restarts() == 1);
-            json = run(runtime, "return require('system').format_storage()", NULL, CLAW_LUA_JOB_FAILED); assert(strstr(json, "busy")); free(json);
-            assert(format_requests == 1);
-            host_system_fire_timers(); assert(host_system_restart_count() == 2);
-            format_result = ESP_FAIL;
-            json = run(runtime, "return require('system').format_storage()", NULL, CLAW_LUA_JOB_FAILED); assert(strstr(json, "format_failed")); free(json);
-            assert(format_requests == 1 && host_system_pending_restarts() == 0); format_result = ESP_OK;
-            json = run(runtime, "return require('system').restart(99)", NULL, CLAW_LUA_JOB_FAILED); free(json);
-            json = run(runtime, "return require('system').restart(60000)", NULL, CLAW_LUA_JOB_DONE); free(json);
+            // Readings stay integers past the 32-bit millisecond range; elapsed time is wrap-safe.
+            json = run(runtime, "local t=require('time'); assert(math.type(t.millis())=='integer'); local t0=t.millis(); local e=t.elapsed_ms(t0); assert(e>=0 and e<1000);"
+                       "t.sleep_ms(1); t.sleep_ms(-5); t.sleep_us(10); assert(not pcall(t.sleep_us,1000001)); assert(not pcall(t.sleep_ms,1.5));"
+                       "local p=t.periodic(5); assert(p:wait()==true); p:reset(); assert(not pcall(t.periodic,0));"
+                       "local c=t.clock(); assert(c.valid and c.time==nil and c.sync.state=='idle');"
+                       "assert(t.sync()); assert(t.sync({wait_ms=1000})); assert(not pcall(t.sync,{wait_ms=-1}));"
+                       "c=t.clock(); assert(c.sync.attempts==2 and c.sync.last_sync==os.time()); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
+            assert(claw_service_ref_set(time_sync, NULL) == ESP_OK);
+            json = run(runtime, "local t=require('time'); local r,e=t.sync(); assert(r==nil and e.code=='disabled'); assert(t.clock().sync.state=='disabled'); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
+            assert(claw_service_ref_set(time_sync, &time_sync_service) == ESP_OK);
+            json = run(runtime, "local s=require('system'); local info=s.info(); assert(math.type(info.uptime_s)=='integer' and info.uptime_s>=31*24*3600);"
+                       "local chip=info.chip; assert(chip.model=='host' and chip.cores==2 and chip.mac=='02:00:00:00:00:01' and chip.flash_size==16777216 and chip.features[1]=='wifi' and chip.features[2]=='ble');"
+                       "local f=info.firmware; assert(f.version=='host version' and f.git=='host revision' and f.app_name=='host_app' and f.idf);"
+                       "assert(info.reset_reason=='software');"
+                       "local m=s.memory(); assert(m.internal.free==7000000 and m.internal.total==8000000 and m.internal.largest_block==5000000 and m.psram and m.default==nil);"
+                       "local tasks=s.tasks(); assert(#tasks==2 and tasks[1].name=='IDLE0' and tasks[2].state=='running' and tasks[1].stack_free_bytes>0);"
+                       "assert(s.cpu==nil and s.snapshot==nil and s.millis==nil and s.clock==nil);"
+                       "local n=s.netifs(); assert(#n==1 and n[1].key=='WIFI_STA_DEF' and n[1].up and n[1].ipv4.address=='127.0.0.1' and n[1].mac=='02:02:02:02:02:02');"
+                       "local w=s.wifi(); assert(w.connected and w.ssid=='host wifi' and w.rssi==-30 and w.auth_mode=='wpa2_psk');"
+                       "require('json').encode(info); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
+            json = run(runtime, "assert(require('system').restart()); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
+            assert(restart_state.pending && restart_state.delay_ms == 500 && !strcmp(restart_state.reason, "lua"));
+            json = run(runtime, "local s=require('system'); local r,e=s.restart({delay_ms=10}); assert(r==nil and e.code=='busy');"
+                       "assert(s.cancel_restart()); r,e=s.cancel_restart(); assert(r==nil and e.code=='not_pending');"
+                       "assert(s.restart({delay_ms=0,reason='update'})); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
+            assert(restart_state.pending && restart_state.delay_ms == 0 && !strcmp(restart_state.reason, "update"));
+            json = run(runtime, "local r,e=require('storage').format_data(); assert(r==nil and e.code=='busy'); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
+            assert(format_requests == 0);
+            restart_state.pending = false;
+            json = run(runtime, "assert(require('storage').format_data()); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
+            assert(format_requests == 1 && restart_state.pending && restart_state.pinned && restart_state.delay_ms == 500);
+            json = run(runtime, "local r,e=require('system').cancel_restart(); assert(r==nil and e.code=='busy'); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
+            assert(restart_state.pending);
+            restart_state.pending = restart_state.pinned = false; format_result = ESP_FAIL;
+            json = run(runtime, "local r,e=require('storage').format_data(); assert(r==nil and e.code=='format_failed'); return true", NULL, CLAW_LUA_JOB_DONE); free(json);
+            assert(format_requests == 1 && !restart_state.pending); format_result = ESP_OK;
+            json = run(runtime, "return require('system').restart({delay_ms=-1})", NULL, CLAW_LUA_JOB_FAILED); free(json);
+            json = run(runtime, "return require('system').restart({reason=''})", NULL, CLAW_LUA_JOB_FAILED); free(json);
+            assert(!restart_state.pending);
             inspection_tests(runtime, inspect, &inspect_config);
             char *installer; assert(asprintf(&installer, "%s/installer.lua", data) > 0);
             FILE *in = fopen(argv[3], "rb"),*out = fopen(installer, "wb"); assert(in && out);
@@ -265,9 +343,9 @@ int main(int argc, char **argv)
         json = run(runtime, "return require('web_search').search({query='test'})", NULL, CLAW_LUA_JOB_DONE); free(json);
         assert(!host_http_active());
         assert(claw_lua_runtime_stop(runtime, 5000) == ESP_OK); assert(claw_lua_runtime_delete(runtime) == ESP_OK);
-        assert(host_system_pending_restarts() == 0);
         printf("business module tests passed: %s\n", providers[provider]);
     }
+    assert(claw_service_ref_delete(time_sync) == ESP_OK);
     assert(claw_hw_registry_release(hardware, claim_id) == ESP_OK);
     assert(claw_hw_registry_unregister(hardware, keys, 2) == ESP_OK);
     assert(claw_hw_registry_delete(hardware) == ESP_OK);

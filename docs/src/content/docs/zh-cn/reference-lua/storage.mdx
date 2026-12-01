@@ -24,4 +24,6 @@ return file:read(4096)
 
 `storage` 只提供标准库没有的能力：`exists`、`stat`、`mkdir`、`listdir`、递归删除 `remove_tree` 和剩余空间 `get_free_space`；具体签名与返回约定以打包 README 为准。`mkdir` 和 `listdir` 在失败时抛出 Lua 错误，`stat` 和 `remove_tree` 返回错误详情。
 
+应用支持格式化时提供 `storage.format_data()`：**清空全部 DATA 文件，NVS 中的 Wi-Fi、LLM、IM 凭据等配置保留**。它预约 500 毫秒后不可取消的重启，并写入一次性格式化标记；下次启动时，在任何服务打开文件前格式化当前 DATA（SD 卡或 Flash `storage` 分区），再恢复 `/system/.recovery` 中的默认文件。已有待处理重启时返回 `busy` 且不记录请求；标记写入失败返回 `format_failed` 并取消重启。调用前必须获得用户明确确认。
+
 Runtime 路径校验将访问限制在配置的根目录。结果文件只读并属于发起会话，递归修改不能删除或移动结果存储。普通 DATA 文件仍是应用共享存储。多文件流程不是事务；发布失败前可能已经成功写入文件。FAT 上的 `os.rename` 不会覆盖已存在的目标，替换文件时先写临时文件，删除旧文件后再重命名。

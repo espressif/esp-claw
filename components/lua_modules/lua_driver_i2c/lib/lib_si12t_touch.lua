@@ -6,7 +6,7 @@
 -- builtin `i2c` module so a single .lua file can be reused on any board.
 
 local i2c = require("i2c")
-local delay = require("delay")
+local time = require("time")
 
 local M = {}
 
@@ -131,13 +131,13 @@ local function chip_init(dev, threshold, channel_mask)
     })
 
     dev:write_byte(CTRL_RESET, REG_CTRL)
-    delay.delay_ms(SRST_DELAY_MS)
+    time.sleep_ms(SRST_DELAY_MS)
 
     dev:write_byte(CTRL_RUN, REG_CTRL)
-    delay.delay_ms(10)
+    time.sleep_ms(10)
 
     dev:write_byte(CFIG_DEFAULT, REG_CFIG)
-    delay.delay_ms(5)
+    time.sleep_ms(5)
 
     -- SEN nibble is replicated, OR'd with 0x11 per the BSP reference.
     local thr = threshold & 0x07
@@ -146,7 +146,7 @@ local function chip_init(dev, threshold, channel_mask)
         sen_byte, sen_byte, sen_byte, sen_byte, sen_byte, sen_byte,
     })
 
-    delay.delay_ms(200)
+    time.sleep_ms(200)
 
     -- Probe the OUTPUT registers so a missing chip surfaces here, not on the
     -- first user read.

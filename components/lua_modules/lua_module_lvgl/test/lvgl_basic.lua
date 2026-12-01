@@ -1,4 +1,4 @@
-local delay = require("delay")
+local time = require("time")
 local lvgl = require("lvgl")
 
 lvgl.init({
@@ -96,7 +96,7 @@ local ok, err = pcall(function()
     checkbox:set_text("slider " .. value)
 
     scr:load()
-    delay.delay_ms(5000)
+    time.sleep_ms(5000)
 end)
 
 lvgl.deinit()

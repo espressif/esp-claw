@@ -31,6 +31,9 @@ apply. Syntax success does not prove module availability or hardware behavior.
 schema?,modules?})`. Read [agent_test](lib/agent_test.md) for input schemas,
 assertions and explicit module doubles. Submit tests with a finite `timeout_ms`.
 
+`require("arg_schema")` parses and validates script arguments; read
+[arg_schema](lib/arg_schema.md).
+
 ## Diagnostics
 
 `runtime.diagnostics({job_id?,since_seq?,max_bytes?})` returns `{job,logs}` for the

@@ -1,7 +1,7 @@
 -- IMU demo: open board device, print accel/gyro/temperature samples.
 -- Optional args: device, samples, interval_ms.
 local imu = require("imu")
-local delay = require("delay")
+local time = require("time")
 
 local a = type(args) == "table" and args or {}
 local function int_arg(k, default)
@@ -43,7 +43,7 @@ local function run()
             temp,
             sample.status
         ))
-        delay.delay_ms(INTERVAL_MS)
+        time.sleep_ms(INTERVAL_MS)
     end
 end
 

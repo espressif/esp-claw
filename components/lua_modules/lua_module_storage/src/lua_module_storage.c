@@ -20,6 +20,9 @@
 #include "claw_lua_value.h"
 #include <inttypes.h>
 
+#define STORAGE_MODULE_NAME "storage"
+#define STORAGE_FORMAT_RESTART_DELAY_MS 500
+
 /* The writable data root is owned by claw_paths; resolve it on each call so the
  * module always sees the current mount point (flash partition or SD card). */
 static const char *lua_module_storage_base_path(void)
@@ -440,6 +443,25 @@ static int lua_module_storage_get_free_space(lua_State *L)
     return 1;
 }
 
+static int lua_module_storage_format_data(lua_State *L)
+{
+    const lua_module_storage_config_t *config = claw_lua_module_context(L, STORAGE_MODULE_NAME);
+    if (claw_lua_runtime_stop_requested(L)) {
+        return claw_lua_module_error(L, "cancelled", "format request cancelled");
+    }
+    // The format is persisted only together with a restart that cannot be cancelled, so it never outlives the request.
+    esp_err_t err = claw_restart_request_committed(config->restart, STORAGE_FORMAT_RESTART_DELAY_MS, "format DATA storage",
+                                                   config->commit_format, config->format_ctx);
+    if (err == ESP_ERR_INVALID_STATE) {
+        return claw_lua_module_error(L, "busy", "a restart is already pending");
+    }
+    if (err != ESP_OK) {
+        return claw_lua_module_error(L, "format_failed", esp_err_to_name(err));
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 int luaopen_storage(lua_State *L)
 {
     static const luaL_Reg functions[] = {
@@ -454,12 +476,36 @@ int luaopen_storage(lua_State *L)
         {NULL, NULL},
     };
     luaL_newlib(L, functions);
+    const lua_module_storage_config_t *config = claw_lua_module_context(L, STORAGE_MODULE_NAME);
+    if (config && config->restart && config->commit_format) {
+        lua_pushcfunction(L, lua_module_storage_format_data);
+        lua_setfield(L, -2, "format_data");
+    }
     return 1;
 }
 
-esp_err_t lua_module_storage_register(claw_lua_runtime_handle_t runtime)
+esp_err_t lua_module_storage_register(claw_lua_runtime_handle_t runtime, const lua_module_storage_config_t *config)
 {
-    return claw_lua_runtime_register_module(runtime, "storage", luaopen_storage, NULL, NULL);
+    lua_module_storage_config_t *context = NULL;
+    if (config) {
+        context = malloc(sizeof(*context));
+        if (!context) {
+            return ESP_ERR_NO_MEM;
+        }
+        *context = *config;
+    }
+    esp_err_t err = claw_lua_runtime_register_module(runtime, STORAGE_MODULE_NAME, luaopen_storage, context, free);
+    if (err != ESP_OK) {
+        free(context);
+    }
+    return err;
 }
 
-CLAW_LUA_MODULE_DEFINE(lua_module_storage_desc, "storage", lua_module_storage_register);
+static esp_err_t lua_module_storage_install(claw_lua_runtime_handle_t runtime, void *ctx)
+{
+    return lua_module_storage_register(runtime, ctx);
+}
+
+const claw_lua_module_desc_t lua_module_storage_desc = {
+    .id = STORAGE_MODULE_NAME, .install = lua_module_storage_install,
+};

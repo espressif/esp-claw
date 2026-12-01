@@ -5,7 +5,7 @@ local function center_text(x, y, w, h, text, options)
     local tw, th = screen:measure_text(text, options)
     screen:text(x + math.max(0, (w - tw) // 2), y + math.max(0, (h - th) // 2), text, options)
 end
-local delay = require("delay")
+local time = require("time")
 
 local function rgb(r, g, b)
     return display.color(r, g, b)
@@ -24,7 +24,7 @@ end
 
 local function wait_frame(ms)
     screen:present()
-    delay.delay_ms(ms)
+    time.sleep_ms(ms)
 end
 
 local ok, err = pcall(display.open)

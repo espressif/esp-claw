@@ -7,7 +7,7 @@ model {
       description '源码职责域；分组本身不是运行实例'
       metadata { source 'components/foundation/' }
       claw_utils = component 'claw_utils' {
-        description '路径、事件、JSON、执行上下文和流式 PNG 编码等基础工具'
+        description '路径、事件、JSON、执行上下文、生命周期、重启调度和流式 PNG 编码等基础工具'
         metadata { source 'components/foundation/claw_utils/' }
       }
       settings = component 'settings' {
@@ -181,11 +181,19 @@ model {
       system = lua_module 'lua_module_system' {
         metadata { source 'components/lua_modules/lua_module_system/' }
         api = lua_api 'system API' {
-          metadata { source 'components/lua_modules/lua_module_system/src/lua_module_system.c' }
+          description '芯片、固件、内存、任务、CPU 与网络只读查询；重启经 claw_restart 句柄'
+          metadata { source 'components/lua_modules/lua_module_system/src/' }
+        }
+      }
+      time = lua_module 'lua_module_time' {
+        metadata { source 'components/lua_modules/lua_module_time/' }
+        api = lua_api 'time API' {
+          description '单调时间、休眠、周期定时与墙钟状态；同步请求经借用的 time_sync 引用'
+          metadata { source 'components/lua_modules/lua_module_time/src/lua/' }
         }
         time_sync = native_service 'Time sync' {
-          description '可选 SNTP 服务；service 对象按设置启停，同步成功通过应用回调校准调度时钟'
-          metadata { source 'components/lua_modules/lua_module_system/src/claw_time_sync.c; components/lua_modules/lua_module_system/src/claw_time_sync_service.c' }
+          description '可选 SNTP 服务；service 对象按设置启停，多服务器、断网重试与周期校时，提供状态查询；同步成功通过应用回调校准调度时钟'
+          metadata { source 'components/lua_modules/lua_module_time/src/service/claw_time_sync.c; components/lua_modules/lua_module_time/src/service/claw_time_sync_service.c' }
         }
       }
       mcp = lua_module 'lua_module_mcp' {

@@ -3,8 +3,7 @@
 local mcpwm = require("mcpwm")
 local pcnt = require("pcnt")
 local gpio = require("gpio")
-local delay = require("delay")
-local system = require("system")
+local time = require("time")
 
 local a = type(args) == "table" and args or {}
 local output = assert(a.output_gpio, "args.output_gpio is required")
@@ -15,20 +14,20 @@ local FREQUENCY_HZ = 1000
 local counter, pwm
 
 local function assert_level(expected)
-    delay.delay_ms(10)
+    time.sleep_ms(10)
     assert(gpio.get_level(input) == expected, "unexpected physical output level")
     counter:clear()
-    delay.delay_ms(SAMPLE_MS)
+    time.sleep_ms(SAMPLE_MS)
     assert(counter:get_count() == 0, "unexpected pulses while output should be constant")
     print(string.format("[mcpwm_loopback] level=%d, no pulses", expected))
 end
 
 local function assert_frequency(expected)
     counter:clear()
-    local start_ms = system.millis()
-    delay.delay_ms(SAMPLE_MS)
+    local start_ms = time.millis()
+    time.sleep_ms(SAMPLE_MS)
     local count = counter:get_count()
-    local elapsed_ms = system.millis() - start_ms
+    local elapsed_ms = time.millis() - start_ms
     local measured = count * 1000 / elapsed_ms
     print(string.format("[mcpwm_loopback] expected=%dHz measured=%.1fHz count=%d elapsed=%dms", expected, measured, count, elapsed_ms))
     assert(math.abs(measured - expected) <= expected * 0.15,

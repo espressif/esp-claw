@@ -7,7 +7,7 @@ idf_component_register(
     REQUIRES
         settings
         wifi_manager
-        lua_module_system
+        lua_module_time
     PRIV_REQUIRES
         agent_host
         lua_module_im

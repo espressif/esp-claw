@@ -46,8 +46,10 @@
 #include "lua_module_event_publisher.h"
 #endif
 #if CONFIG_APP_LUA_MODULE_SYSTEM
-#include "app_fs.h"
 #include "lua_module_system.h"
+#endif
+#if CONFIG_APP_LUA_MODULE_TIME
+#include "lua_module_time.h"
 #endif
 
 #if CONFIG_APP_LUA_DRIVER_ADC
@@ -95,9 +97,6 @@
 #if CONFIG_APP_LUA_MODULE_CAMERA && defined(CONFIG_ESP_BOARD_DEV_CAMERA_SUPPORT)
 #include "lua_module_camera.h"
 #endif
-#if CONFIG_APP_LUA_MODULE_DELAY
-#include "lua_module_delay.h"
-#endif
 #if CONFIG_APP_LUA_MODULE_DISPLAY
 #include "lua_module_display.h"
 #endif
@@ -141,6 +140,7 @@
 #include "lua_module_sci.h"
 #endif
 #if CONFIG_APP_LUA_MODULE_STORAGE
+#include "app_fs.h"
 #include "lua_module_storage.h"
 #endif
 #if CONFIG_APP_LUA_MODULE_VISION && defined(CONFIG_ESP_BOARD_DEV_CAMERA_SUPPORT)
@@ -176,6 +176,12 @@ typedef struct {
     struct app_lua_modules_t *modules;
 #if CONFIG_APP_LUA_MODULE_SYSTEM
     lua_module_system_config_t system;
+#endif
+#if CONFIG_APP_LUA_MODULE_TIME
+    lua_module_time_config_t time;
+#endif
+#if CONFIG_APP_LUA_MODULE_STORAGE
+    lua_module_storage_config_t storage;
 #endif
 } install_ctx_t;
 
@@ -224,9 +230,6 @@ static const claw_lua_module_desc_t *const s_modules[] = {
 #if CONFIG_APP_LUA_MODULE_CAMERA && defined(CONFIG_ESP_BOARD_DEV_CAMERA_SUPPORT)
     &lua_module_camera_desc,
 #endif
-#if CONFIG_APP_LUA_MODULE_DELAY
-    &lua_module_delay_desc,
-#endif
 #if CONFIG_APP_LUA_MODULE_DISPLAY
     &lua_module_display_desc,
 #endif
@@ -271,9 +274,6 @@ static const claw_lua_module_desc_t *const s_modules[] = {
 #endif
 #if CONFIG_APP_LUA_MODULE_SCI
     &lua_module_sci_desc,
-#endif
-#if CONFIG_APP_LUA_MODULE_STORAGE
-    &lua_module_storage_desc,
 #endif
 #if CONFIG_APP_LUA_MODULE_VISION && defined(CONFIG_ESP_BOARD_DEV_CAMERA_SUPPORT)
     &lua_module_vision_desc,
@@ -485,6 +485,12 @@ static esp_err_t add_modules(claw_lua_module_registry_handle_t registry, const a
 #if CONFIG_APP_LUA_MODULE_SYSTEM
         {&lua_module_system_desc, &install->system},
 #endif
+#if CONFIG_APP_LUA_MODULE_TIME
+        {&lua_module_time_desc, &install->time},
+#endif
+#if CONFIG_APP_LUA_MODULE_STORAGE
+        {&lua_module_storage_desc, &install->storage},
+#endif
     };
     (void)install;
     for (size_t i = 0; i < sizeof(bound) / sizeof(bound[0]); ++i) {
@@ -505,8 +511,18 @@ esp_err_t app_lua_modules_install(const app_lua_modules_config_t *config, app_lu
         .modules = modules,
 #if CONFIG_APP_LUA_MODULE_SYSTEM
         .system = {
+            .restart = config->restart,
+        },
+#endif
+#if CONFIG_APP_LUA_MODULE_TIME
+        .time = {
             .time_sync = config->time_sync,
-            .request_storage_format = app_fs_request_storage_format,
+        },
+#endif
+#if CONFIG_APP_LUA_MODULE_STORAGE
+        .storage = {
+            .restart = config->restart,
+            .commit_format = app_fs_request_storage_format,
         },
 #endif
     };

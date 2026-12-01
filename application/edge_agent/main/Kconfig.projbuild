@@ -249,9 +249,11 @@ menu "Lua Modules"
         default y if ESP_BOARD_DEV_CAMERA_SUPPORT
         default n
 
-    config APP_LUA_MODULE_DELAY
-        bool "Enable delay Lua module"
+    config APP_LUA_MODULE_TIME
+        bool "Enable time Lua module"
         default y
+        help
+            Monotonic time, sleeps, periodic timers, and the wall-clock and synchronization state.
 
     config APP_LUA_MODULE_DISPLAY
         bool "Enable display Lua module"

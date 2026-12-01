@@ -12,6 +12,7 @@
 #include "claw_app_service.h"
 #include "claw_hw_registry.h"
 #include "claw_lua_runtime.h"
+#include "claw_restart.h"
 #include "http_server.h"
 
 #ifdef __cplusplus
@@ -23,6 +24,7 @@ typedef struct app_runtime_t *app_runtime_handle_t;
 typedef struct {
     app_config_handle_t settings;       // Borrowed; outlives the runtime
     claw_hw_registry_handle_t hardware; // Borrowed; outlives the runtime
+    claw_restart_handle_t restart;      // Borrowed; outlives the runtime
 } app_runtime_config_t;
 
 /**

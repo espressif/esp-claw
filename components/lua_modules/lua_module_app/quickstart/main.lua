@@ -2,7 +2,7 @@ local display = require("display")
 local image = require("image")
 local storage = require("storage")
 local runtime = require("runtime")
-local delay = require("delay")
+local time = require("time")
 
 local package_dir = assert(runtime.context().script_path:match("^(.*)/scripts/main%.lua$"))
 local screen <close> = display.open()
@@ -20,4 +20,4 @@ if args.capture_path then
     print("PHOTO_APP_CAPTURE", capture.path)
 end
 print("PHOTO_APP_READY", info.width, info.height)
-while true do delay.delay_ms(100) end
+while true do time.sleep_ms(100) end

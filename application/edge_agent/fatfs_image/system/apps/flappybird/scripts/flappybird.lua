@@ -5,7 +5,7 @@ local function center_text(x, y, w, h, text, options)
     local tw, th = screen:measure_text(text, options)
     screen:text(x + math.max(0, (w - tw) // 2), y + math.max(0, (h - th) // 2), text, options)
 end
-local delay = require("delay")
+local time = require("time")
 local audio_ok, audio = pcall(require, "audio")
 
 local button_ok, button = pcall(require, "button")
@@ -728,7 +728,7 @@ local run_ok, run_err = xpcall(function()
         update_particles()
         render()
         frame_count = frame_count + 1
-        delay.delay_ms(FRAME_MS)
+        time.sleep_ms(FRAME_MS)
     end
 end, tostring)
 

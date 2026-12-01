@@ -1,6 +1,6 @@
 local camera = require("camera")
 local color_detect = require("color_detect")
-local delay = require("delay")
+local time = require("time")
 local display = require("display")
 local screen, screen_info
 
@@ -172,7 +172,7 @@ local run_ok, run_err = xpcall(function()
     local deadline_s = start_s + RUN_SECONDS
     local frames = 0
     local detected_frames = 0
-    local ticker = delay.periodic(FRAME_PERIOD_MS)
+    local ticker = time.periodic(FRAME_PERIOD_MS)
 
     print(string.format("%s start %ds stream=%dx%d format=%s", TAG, RUN_SECONDS, stream.width, stream.height, tostring(stream.pixel_format)))
 

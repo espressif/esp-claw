@@ -17,6 +17,7 @@
 #include "claw_lua_module.h"
 #include "claw_lua_ipc.h"
 #include "claw_paths.h"
+#include "claw_restart.h"
 #include "display_arbiter.h"
 #include "display_service.h"
 #include "esp_err.h"
@@ -963,6 +964,20 @@ esp_err_t claw_lua_runtime_register_module(claw_lua_runtime_handle_t runtime, co
 {
     (void)runtime; (void)name; (void)openf; (void)ctx; (void)delete_ctx;
     return ESP_OK;
+}
+
+// The simulator never binds a restart scheduler, so storage.format_data() is not exposed.
+esp_err_t claw_restart_request_committed(claw_restart_handle_t handle, uint32_t delay_ms, const char *reason,
+                                         claw_restart_commit_fn_t commit, void *ctx)
+{
+    (void)handle; (void)delay_ms; (void)reason; (void)commit; (void)ctx;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+void *claw_lua_module_context(lua_State *L, const char *name)
+{
+    (void)L; (void)name;
+    return NULL;
 }
 
 esp_err_t claw_lua_runtime_register_cleanup(claw_lua_runtime_handle_t runtime, void (*cleanup)(lua_State *L))

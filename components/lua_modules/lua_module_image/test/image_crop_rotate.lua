@@ -14,7 +14,7 @@
 
 local camera = require("camera")
 local image = require("image")
-local system = require("system")
+local time = require("time")
 
 local TAG = "[image_crop_rotate]"
 local BASE_W, BASE_H = 40, 30
@@ -60,9 +60,9 @@ local function check(frame, want, w, h, fourcc, label)
 end
 
 local function timed(fn, ...)
-    local t0 = system.millis()
+    local t0 = time.millis()
     local result = fn(...)
-    return result, system.millis() - t0
+    return result, time.millis() - t0
 end
 
 local devices = camera.list_devices()

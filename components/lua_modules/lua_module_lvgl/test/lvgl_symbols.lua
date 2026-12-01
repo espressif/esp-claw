@@ -1,4 +1,4 @@
-local delay = require("delay")
+local time = require("time")
 local lvgl = require("lvgl")
 
 local ICON_SIZE = 20
@@ -50,7 +50,7 @@ local ok, err = pcall(function()
     end
 
     scr:load()
-    delay.delay_ms(SHOW_MS)
+    time.sleep_ms(SHOW_MS)
 end)
 
 lvgl.deinit()

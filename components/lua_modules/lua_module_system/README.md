@@ -1,120 +1,66 @@
 # Lua System
 
-This module describes how to correctly use system when writing Lua scripts.
+Device identity, memory, task, network and restart information through `local system = require("system")`. Time, sleeps and the wall clock live in the `time` module.
 
-## How to call
-- Import it with `local system = require("system")`
-- This module does not require manual initialization after `require`
+## Conventions
 
-## API
+- Counters and sizes are integers; a value beyond the Lua integer range is returned as a float instead of wrapping.
+- A function the firmware cannot support is absent rather than failing; check `if system.cpu then` before calling optional functions.
+- Operational failures return `nil, {code, message}`. Invalid arguments raise Lua errors.
+- Optional fields are omitted when the value is unavailable.
 
-### `system.time()`
-- Inputs: none
-- Output: `integer | string`
-- Returns the current Unix timestamp in seconds
-- Integers outside the firmware's Lua integer range are returned as decimal strings, without floating-point rounding
-- Raises an error only if the platform time call fails
+## Device
 
-### `system.date(format)`
-- Inputs:
-  - `format`: optional `string`, defaults to `"%Y-%m-%d %H:%M:%S"`
-- Output: `string`
-- Returns the formatted local time string using `strftime`-style placeholders
-- Raises an error if the format is too long or produces an empty string
+### `system.info()`
+- Returns `{chip, firmware, reset_reason, uptime_s}`:
+  - `chip`: `{model, revision, cores, features, mac?, flash_size?}`; `features` lists `"wifi"`, `"bt"`, `"ble"`, `"ieee802154"`, `"embedded_flash"` and `"embedded_psram"` when present, `mac` is the base MAC address and `flash_size` is in bytes
+  - `firmware`: `{version, git, idf, app_name, app_version}`
+  - `reset_reason`: why the chip last reset: `"power_on"`, `"external"`, `"software"`, `"panic"`, `"interrupt_watchdog"`, `"task_watchdog"`, `"watchdog"`, `"deep_sleep"`, `"brownout"`, `"sdio"`, `"usb"`, `"jtag"`, `"efuse"`, `"power_glitch"`, `"cpu_lockup"` or `"unknown"`
+  - `uptime_s`: seconds since boot
 
-### `system.millis()`
-- Inputs: none
-- Output: `integer | string`
-- Returns the device uptime in milliseconds
-- On 32-bit Lua, returns a decimal string after the integer range is exceeded
+## Memory and Tasks
 
-### `system.uptime()`
-- Inputs: none
-- Output: `integer | string`
-- Returns the device uptime in seconds
+### `system.memory()`
+- Returns a table keyed by pool name: `internal`, `psram` and `dma`, each `{total, free, min_free, largest_block}` in bytes; `min_free` is the lowest free size since boot. Pools that are not present, such as PSRAM on boards without it, are omitted.
 
-### `system.ip()`
-- Inputs: none
-- Output: `string | nil`
-- Returns the current Wi-Fi STA IPv4 address
-- Returns `nil` when the device is not connected or no IP address is assigned
+### `system.tasks()`
+- Returns an array of `{name, state, priority, base_priority, stack_free_bytes, core?}`. `stack_free_bytes` is the stack high-water mark; `core` is present for pinned tasks.
+- Present only when the FreeRTOS trace facility is enabled.
 
-### `system.info(options?)`
-- Inputs: optional `{sections = {"chip", "version", "memory", "wifi", "ip", "cpu", "uptime"}}`
-- Output: `table`
-- Without options, includes all sections and the compatibility fields below. With `sections`, returns only the selected sections and `time_valid`.
-- Sections `chip`, `version`, `memory`, `wifi`, `ip`, and `cpu` contain structured tables; `uptime` produces `uptime_ms`. CPU statistics report `supported = false` when FreeRTOS statistics are disabled. Unassigned IP fields are `json.null`.
-- All unsigned counters and timestamps use integers, or decimal strings when outside the Lua integer range.
-- Returns a table with these possible fields:
-  - `uptime_s`: `integer`, uptime in seconds
-  - `time`: `integer | string`, current Unix timestamp in seconds
-  - `date`: `string`, formatted local time as `%Y-%m-%d %H:%M:%S`
-  - `sram_free`: `integer`, free internal SRAM bytes
-  - `sram_total`: `integer`, total internal SRAM bytes
-  - `sram_largest`: `integer`, largest free internal SRAM block in bytes
-  - `psram_free`: `integer`, free PSRAM bytes, present only when PSRAM exists
-  - `psram_total`: `integer`, total PSRAM bytes, present only when PSRAM exists
-  - `wifi_rssi`: `integer`, connected AP RSSI, present only when Wi-Fi STA is connected
-  - `wifi_ssid`: `string`, connected AP SSID, present only when available
+### `system.cpu(options?)`
+- Samples CPU load over `{window_ms = n}` (1..60000, default 500) and returns `{window_ms, usage_percent, cores, tasks}`. `cores` holds the busy percentage of each core; `tasks` is the `system.tasks()` array where each entry also has `cpu_percent`, its share of one core during the window. The call blocks for the window; it returns `cancelled` when the job stops.
+- Present only when FreeRTOS run time statistics are enabled.
 
-### `system.restart(delay_ms?)`
-- Requests a device restart after 100–60000 ms; defaults to 500 ms
-- Returns `{status = "accepted", delay_ms = ...}`, or `nil, {code, message}`; a pending restart returns `busy`
-- The native timer belongs to the module instance and survives the calling job. Destroying the runtime cancels a pending restart. Acceptance does not mean the device has already restarted.
+## Network
 
-### `system.format_storage()`
-- **Formats only DATA storage; settings in NVS (Wi-Fi, LLM, IM credentials) are kept.**
-- Erases every DATA file; get explicit user confirmation first.
-- Records a one-shot format request, then restarts after 500 ms through the same timer as `system.restart()`
-- On the next boot, the active DATA storage (SD card or flash `storage` partition) is formatted before any service opens it, then the defaults in `/system/.recovery` are restored.
-- Returns `{status = "accepted", delay_ms = 500}`, or `nil, {code, message}`: `unavailable` when the application did not wire formatting, `busy` while a restart is pending (no request is recorded), `format_failed` when the request could not be stored
+### `system.netifs()`
+- Returns an array of network interfaces: `{key, desc, up, mac?, ipv4?, ipv6?}`. `key` is the ESP-NETIF key such as `"WIFI_STA_DEF"`, `"WIFI_AP_DEF"` or `"ETH_DEF"`; `ipv4` is `{address, netmask, gateway}` when an address is assigned; `ipv6` lists addresses when IPv6 is enabled.
 
-### `system.sync_time()`
-- Returns `{status = "accepted"}`, or `nil, {code, message}` if the native time service is unavailable
-- Requests asynchronous SNTP synchronization. Requests coalesce; network readiness, retries, and shutdown are managed by the native service, independently of the Lua job or module enablement.
-- `system.info().time_valid` reports clock validity; acceptance does not promise synchronization has completed
+### `system.wifi()`
+- Returns the Wi-Fi station link: `{connected}`, plus `ssid`, `bssid`, `rssi`, `channel` and `auth_mode` while connected.
 
-### `system.heap`
-- Type: `table`
-- Provides heap and task stack introspection helpers
-- `system.heap.caps`: heap capability flags such as `DEFAULT`, `INTERNAL`, `SPIRAM`, `DMA`, `BIT8`, `BIT32`, `EXEC`, `IRAM_8BIT`, `RTCRAM`, and `RETENTION` when available
-- `system.heap.get_info(caps)`: returns heap statistics for the selected capability flags
-- `system.heap.get_task_watermarks()`: returns stack high-water marks for tasks
-- `system.heap.get_current_task()`: returns stack high-water mark information for the current task
+## Restart
 
-`system.heap.get_info(caps)` returns a table with these fields:
-- `caps`: `integer`, capability flags used for the query
-- `total_size`: `integer`, total heap size for the capability flags
-- `free_size`: `integer`, free bytes
-- `allocated_size`: `integer`, allocated bytes
-- `minimum_free_size`: `integer`, minimum free bytes observed
-- `largest_free_block`: `integer`, largest free block in bytes
-- `allocated_blocks`: `integer`, allocated block count
-- `free_blocks`: `integer`, free block count
-- `total_blocks`: `integer`, total block count
+### `system.restart(options?)`
+- Present only when the application provides restart support.
+- `{delay_ms = n, reason = "..."}`: `delay_ms` 0..86400000 (default 500), `reason` 1..31 bytes (default `"lua"`) recorded in the device log.
+- Returns `true` once scheduled. The pending restart belongs to the application and survives the calling job. Before restarting, the application stops its services in order.
+- Errors: `busy` while another restart is pending or running, `cancelled` when the job is stopping, `restart_failed`.
 
-`system.heap.get_task_watermarks()` returns an array of task tables with `name`, `task_number`, `state`, `current_priority`, `base_priority`, `stack_high_water_mark_words`, and `stack_high_water_mark_bytes`.
-
-`system.heap.get_current_task()` returns `name`, `stack_high_water_mark_words`, and `stack_high_water_mark_bytes` for the current task.
+### `system.cancel_restart()`
+- Cancels the pending restart and returns `true`. Errors: `not_pending`, `busy` once shutdown has started or when the pending restart applies `storage.format_data()`, `cancel_failed`.
 
 ## Example
+
 ```lua
 local system = require("system")
 
-print(system.time())
-print(system.date("%Y-%m-%d %H:%M:%S"))
-print(system.millis())
-print(system.uptime())
-print(system.ip())
-
 local info = system.info()
-print(info.sram_free)
+print(info.chip.model, info.firmware.version, info.uptime_s)
+print("internal free", system.memory().internal.free)
 
-local heap_info = system.heap.get_info(system.heap.caps.DEFAULT)
-print(heap_info.free_size, heap_info.largest_free_block)
-
-local task = system.heap.get_current_task()
-print(task.name, task.stack_high_water_mark_bytes)
+if system.cpu then
+    local cpu = assert(system.cpu({ window_ms = 200 }))
+    print("cpu", cpu.usage_percent)
+end
 ```
-
-The host time-sync switch can change at runtime. A stable service reference prevents requests from borrowing a deleted instance; `sync_time` returns `unavailable` while disabled. Host timezone updates also refresh scheduler calculations.

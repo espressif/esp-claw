@@ -1,5 +1,5 @@
 local display = require("display")
-local delay = require("delay")
+local time = require("time")
 local function fails(fn)
     assert(not pcall(fn), "expected display error")
 end
@@ -26,12 +26,12 @@ for count = 1, 2 do
     assert(w > 0 and h > 0)
     screen:text(40, 40, "TEST", {font_size = 24})
     assert(screen:present())
-    delay.delay_ms(30)
+    time.sleep_ms(30)
     -- Partial updates must retain both the source stride and previous pixels.
     screen:begin()
     screen:fill_rect(60, 10, 3, 5, "#ffffff")
     assert(screen:present())
-    delay.delay_ms(30)
+    time.sleep_ms(30)
     screen:begin()
     assert(not screen:present())
     fails(function() screen:image(0, 0, {}) end)

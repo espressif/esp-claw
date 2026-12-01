@@ -34,8 +34,12 @@ model {
         metadata { source 'application/edge_agent/main/app_runtime.c; components/foundation/claw_utils/src/claw_lifecycle.c' }
       }
       lua_modules = adapter 'app_lua_modules' {
-        description '用 claw_lua_module_registry 添加无状态与服务型 Lua 模块，注入服务引用并安装'
+        description '用 claw_lua_module_registry 添加无状态与服务型 Lua 模块，注入服务引用、claw_restart 句柄与格式化提交函数并安装'
         metadata { source 'application/edge_agent/main/app_lua_modules.c' }
+      }
+      restart = adapter 'claw_restart' {
+        description 'main 持有的唯一重启调度对象：一个待执行重启，延时可取消；到期后 prepare 按序停止 app_runtime 再 esp_restart。格式化在调度锁内提交一次性标记，对应重启不可取消'
+        metadata { source 'components/foundation/claw_utils/src/claw_restart.c; application/edge_agent/main/main.c' }
       }
       agent_bridge = adapter 'Agent event bridge' {
         description 'agent_host 的接纳 sink：把 Agent 事件转换为 claw_event_t 与 payload JSON 并发布 Router；登记 IM 待审批请求，发布失败回滚。'
@@ -135,7 +139,7 @@ model {
   esp.lua_modules.im.host -[manages]-> esp.lua_modules.im.catalog '创建会话目录对象'
   esp.main.lifecycle -[manages]-> esp.lua_modules.router.service '创建协调与结果线程；停止时排空动作、回调和规则事务'
   esp.main.lifecycle -[manages]-> esp.lua_modules.scheduler.service '创建 service；apply_settings 启停；stop 排空借用'
-  esp.main.lifecycle -[manages]-> esp.lua_modules.system.time_sync '创建 service；apply_settings 启停；stop 排空借用'
+  esp.main.lifecycle -[manages]-> esp.lua_modules.time.time_sync '创建 service；apply_settings 启停；stop 排空借用'
   esp.main.lifecycle -[manages]-> esp.lua_modules.mcp_server.service '创建 service；apply_settings 延迟装配并启停 HTTP/MCP 服务'
   esp.main.lua_modules -[registers]-> esp.lua_modules '注册编译可用的模块；注入借用句柄'
   esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.agent 'require("agent")'
@@ -145,6 +149,7 @@ model {
   esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.router.api 'require("router")'
   esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.scheduler.api 'require("scheduler")'
   esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.system.api 'require("system")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.time.api 'require("time")'
   esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.mcp 'require("mcp")'
   esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.mcp_server.api 'require("mcp_server")'
   esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.io '按需加载 I/O 模块'
@@ -174,7 +179,11 @@ model {
   esp.lua_modules.scheduler.api -[calls]-> esp.lua_modules.scheduler.service '调度定义与状态'
   esp.http -[calls]-> esp.lua_modules.router.service '自动化页：读取规则；按 revision 整表 CAS 替换'
   esp.http -[calls]-> esp.lua_modules.scheduler.service '自动化页：借用 service ref 列表、增删改、启停与立即触发'
-  esp.lua_modules.system.api -[calls]-> esp.lua_modules.system.time_sync '时间同步 API'
+  esp.lua_modules.time.api -[calls]-> esp.lua_modules.time.time_sync '同步请求与状态'
+  esp.lua_modules.system.api -[calls]-> esp.main.restart 'system.restart / cancel_restart'
+  esp.lua_modules.io -[calls]-> esp.main.restart 'storage.format_data 预约重启'
+  esp.http -[calls]-> esp.main.restart '设置页重启'
+  esp.main.restart -[calls]-> esp.main.lifecycle '重启前 app_runtime_stop'
   esp.lua_modules.mcp_server.api -[calls]-> esp.lua_modules.mcp_server.service '导出与服务状态'
   esp.lua_modules.mcp_server.service -[calls]-> esp.runtime.claw_lua_runtime '异步 job、日志、取消与只读语法/显示预检'
   esp.lua_modules.mcp -[calls]-> esp.network.mcp_protocol '复用 MCP 协议'
@@ -207,7 +216,7 @@ model {
   esp.main.automation_bridge -[calls]-> esp.lua_modules.im.catalog 'Agent out_message：同步保存 processed / failed 并通知'
   esp.lua_modules.scheduler.service -[event_flow]-> esp.main.automation_bridge 'publish_event 回调'
   esp.main.automation_bridge -[event_flow]-> esp.lua_modules.router.service '发布调度事件'
-  esp.lua_modules.system.time_sync -[event_flow]-> esp.main.automation_bridge 'on_sync_success 回调'
+  esp.lua_modules.time.time_sync -[event_flow]-> esp.main.automation_bridge 'on_sync_success 回调'
   esp.main.automation_bridge -[calls]-> esp.lua_modules.scheduler.service '校准时钟；接收可信调度事件终态'
   esp.runtime.agent_host -[event_flow]-> esp.http 'observer：非阻塞复制临时 Agent 事件，溢出通知重同步'
   esp.http -[calls]-> esp.lua_modules.im.catalog '目录、会话提交及历史 API'

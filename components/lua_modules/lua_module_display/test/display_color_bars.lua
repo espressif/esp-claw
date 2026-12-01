@@ -1,5 +1,5 @@
 -- Uses the default screen format; raw blit declares its source pixel format.
-local delay = require("delay")
+local time = require("time")
 local display = require("display")
 local screen, screen_info
 
@@ -151,7 +151,7 @@ local run_ok, run_err = xpcall(function()
 
     screen:present()
 
-    delay.delay_ms(3000)
+    time.sleep_ms(3000)
 
     screen:begin({ clear = "#000000" })
     center_text(0, 0, width, height,

@@ -3,7 +3,7 @@
 -- ──────────────────────────────────────────────────────────────
 
 -- 1. Requires
-local delay = require("delay")
+local time = require("time")
 local led_strip = require("led_strip")
 
 -- 2. Constants
@@ -58,18 +58,18 @@ local function run()
   for _ = 1, FLASH_REPEAT_COUNT do
     fill_all_rgb(FULL_BRIGHTNESS, FULL_BRIGHTNESS, FULL_BRIGHTNESS)
     strip:refresh()
-    delay.delay_ms(FLASH_MS)
+    time.sleep_ms(FLASH_MS)
 
     strip:clear()
     strip:refresh()
-    delay.delay_ms(FLASH_MS)
+    time.sleep_ms(FLASH_MS)
   end
 
   print("[basic_led_strip] rainbow animation")
   for offset = 0, RAINBOW_CYCLE_DEGREES, RAINBOW_STEP_DEGREES do
     draw_rainbow(offset)
     strip:refresh()
-    delay.delay_ms(RAINBOW_STEP_MS)
+    time.sleep_ms(RAINBOW_STEP_MS)
   end
 
   fill_all_rgb(LED_OFF, LED_OFF, LED_OFF)

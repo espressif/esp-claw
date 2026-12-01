@@ -8,7 +8,7 @@ What this script exercises:
   - unavailable demo names are rejected
 ]]
 
-local delay = require("delay")
+local time = require("time")
 local lvgl = require("lvgl")
 
 local function contains(list, value)
@@ -64,7 +64,7 @@ local ok, err = pcall(function()
 
     assert(lvgl.demo(demos[1]) == true, "lvgl.demo should return true")
     print("ran lvgl demo:", demos[1])
-    delay.delay_ms(3000)
+    time.sleep_ms(3000)
 end)
 
 lvgl.deinit()

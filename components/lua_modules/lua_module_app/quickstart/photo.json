@@ -2,7 +2,7 @@
   "version": 1,
   "title": "Display a local JPEG on ESP-Claw",
   "app_id": "photo_viewer",
-  "required_modules": ["display", "image", "delay", "runtime", "storage"],
+  "required_modules": ["display", "image", "time", "runtime", "storage"],
   "preflight": [
     {"tool": "lua.modules", "arguments": {}},
     {"tool": "lua.probe", "arguments": {"topic": "display"}, "expect": "state=available"}

@@ -32,13 +32,13 @@ This module describes how to open a UART port and read/write bytes or text lines
 ## Example: AT-command style request/response
 ```lua
 local uart = require("uart")
-local delay = require("delay")
+local time = require("time")
 
 local u = uart.new(1, 17, 18, 115200)
 u:flush_input()
 u:write("AT\r\n")
 
-delay.delay_ms(50)
+time.sleep_ms(50)
 local reply = u:read_line(128, 500)   -- up to 500 ms for the response
 print("reply:", reply)
 
@@ -48,7 +48,7 @@ u:close()
 ## Example: binary polling loop
 ```lua
 local uart = require("uart")
-local delay = require("delay")
+local time = require("time")
 
 local u = uart.new(1, 17, 18, 9600)
 for _ = 1, 10 do
@@ -56,7 +56,7 @@ for _ = 1, 10 do
         local chunk = u:read(64)      -- non-blocking
         -- process `chunk` (string; may be 1..64 bytes)
     end
-    delay.delay_ms(20)
+    time.sleep_ms(20)
 end
 u:close()
 ```

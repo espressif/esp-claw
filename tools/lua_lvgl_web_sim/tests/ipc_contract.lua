@@ -18,7 +18,7 @@ if not browser then
     thread={_clock_ms=function() return now end,_lvgl_ready=function() return true end,
         start=function() return "legacy" end,get=function() return nil end}
     package.loaded.thread=thread
-    package.loaded.delay={delay_ms=function(ms) now=now+ms end}
+    package.loaded.time={sleep_ms=function(ms) now=now+ms end}
     dofile("tools/lua_lvgl_web_sim/sim_assets/ipc.lua")
     assert(thread.start("old_job")== "legacy")
 end

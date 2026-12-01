@@ -1,6 +1,6 @@
 -- Run as an asynchronous display job; no network or image files are required.
 local lvgl = require("lvgl")
-local delay = require("delay")
+local time = require("time")
 
 local function rejects(fn)
     local ok = pcall(fn)
@@ -33,7 +33,7 @@ local ok, err = xpcall(function()
     picture:set_pivot(16, 16)
     picture:set_rotation(-450)
     screen:load()
-    delay.delay_ms(40)
+    time.sleep_ms(40)
 
     rejects(function() picture:set_raw_rgb565(33, 33, "short") end)
     rejects(function() picture:set_raw_rgb565(0, 33, "") end)
@@ -59,11 +59,11 @@ local ok, err = xpcall(function()
     -- Replace formats and sizes repeatedly while the renderer consumes the source.
     for i = 1, 12 do
         assert(picture:set_raw_rgb565(33, 33, string.rep(string.char(7, 224), 33 * 33), { swapped = true }))
-        delay.delay_ms(20)
+        time.sleep_ms(20)
         assert(picture:set_raw_argb8888(31, 31, string.rep(string.char(255, 0, 0, 160), 31 * 31)))
         picture:set_rotation(i * 300)
         line:set_points({{x=0,y=i}, {x=60,y=60-i}})
-        delay.delay_ms(20)
+        time.sleep_ms(20)
     end
     parent:delete()
     rejects(function() parent:move_foreground() end)

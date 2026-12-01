@@ -1,5 +1,5 @@
 local fuel_gauge = require("lib_fuel_gauge")
-local delay = require("delay")
+local time = require("time")
 local i2c = require("i2c")
 
 local a = type(args) == "table" and args or {}
@@ -75,7 +75,7 @@ local function run()
             sample.voltage_mv,
             current_str
         ))
-        delay.delay_ms(INTERVAL_MS)
+        time.sleep_ms(INTERVAL_MS)
     end
 end
 

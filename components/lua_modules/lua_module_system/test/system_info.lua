@@ -6,34 +6,35 @@ end
 
 print("[system_demo] start")
 
-print_kv("time", system.time())
-print_kv("date", system.date("%Y-%m-%d %H:%M:%S"))
-print_kv("millis", system.millis())
-print_kv("uptime", system.uptime())
-
-local ip = system.ip()
-if ip then
-    print_kv("ip", ip)
-else
-    print("[system_demo] ip: nil (Wi-Fi not connected or DHCP not ready)")
-end
-
 local info = system.info()
-print_kv("sram_free", info.sram_free)
-print_kv("sram_total", info.sram_total)
-print_kv("sram_largest", info.sram_largest)
+local chip = info.chip
+print_kv("chip", string.format("%s rev %d, %d cores, %s", chip.model, chip.revision, chip.cores, table.concat(chip.features, ",")))
+print_kv("firmware", string.format("%s (%s), IDF %s", info.firmware.version, info.firmware.git, info.firmware.idf))
+print_kv("reset_reason", info.reset_reason)
+print_kv("uptime_s", info.uptime_s)
 
-if info.psram_total ~= nil then
-    print_kv("psram_free", info.psram_free)
-    print_kv("psram_total", info.psram_total)
+for name, pool in pairs(system.memory()) do
+    print_kv(name, string.format("free=%d total=%d min_free=%d largest=%d", pool.free, pool.total, pool.min_free, pool.largest_block))
 end
 
-if info.wifi_ssid ~= nil then
-    print_kv("wifi_ssid", info.wifi_ssid)
+if system.tasks then
+    print_kv("tasks", #system.tasks())
 end
 
-if info.wifi_rssi ~= nil then
-    print_kv("wifi_rssi", info.wifi_rssi)
+if system.cpu then
+    local cpu = assert(system.cpu({ window_ms = 200 }))
+    print_kv("cpu_percent", string.format("%.1f", cpu.usage_percent))
+end
+
+for _, netif in ipairs(system.netifs()) do
+    print_kv(netif.key, netif.ipv4 and netif.ipv4.address or "no address")
+end
+
+local wifi = system.wifi()
+if wifi.connected then
+    print_kv("wifi", string.format("%s rssi=%d", wifi.ssid, wifi.rssi))
+else
+    print("[system_demo] wifi: not connected")
 end
 
 print("[system_demo] done")

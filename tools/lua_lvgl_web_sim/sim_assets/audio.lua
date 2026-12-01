@@ -38,7 +38,7 @@ local function create(opts, sample)
             local ok, message = call("play", {id, path})
             if not ok or not options or not options.wait then return ok, message end
             local status
-            repeat require("delay").delay_ms(10); status = assert(self:poll()) until not status.running
+            repeat require("time").sleep_ms(10); status = assert(self:poll()) until not status.running
             if status.state == "error" then return nil, status.error end
             return true
         end

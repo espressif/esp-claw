@@ -1,6 +1,6 @@
 local load = loadfile
 debug, io = nil, nil
-package.path = repo_root .. '/components/lua_modules/lua_module_system/lib/?.lua;' .. package.path
+package.path = repo_root .. '/components/lua_modules/lua_module_runtime/lib/?.lua;' .. package.path
 local effects, stored, rules = {}, {}, {}
 local fail_schedule = false
 package.preload.scheduler = function() return {add=function(item)

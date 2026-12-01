@@ -490,7 +490,7 @@ static esp_err_t init_lua_runtime(void)
     }
     err = lua_module_audio_register(s_runtime);
     if (err == ESP_OK) {
-        err = lua_module_storage_register(s_runtime);
+        err = lua_module_storage_register(s_runtime, NULL);
     }
     if (err == ESP_OK) {
         err = claw_lua_runtime_register_module(s_runtime, "audio_test", luaopen_audio_test, NULL, NULL);

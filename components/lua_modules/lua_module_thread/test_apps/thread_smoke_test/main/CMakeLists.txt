@@ -20,7 +20,7 @@ idf_component_register(
         esp_driver_gptimer
         esp_timer
         fatfs
-        lua_module_delay
+        lua_module_time
         lua_module_thread
         unity
         wear_levelling

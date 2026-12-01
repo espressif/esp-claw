@@ -170,7 +170,7 @@ static int probe_open(lua_State *L)
     return 1;
 }
 
-static int host_delay(lua_State *L)
+static int host_sleep(lua_State *L)
 {
     lua_Integer ms = luaL_checkinteger(L, 1);
     while (ms > 0 && !claw_lua_runtime_stop_requested(L)) {
@@ -180,9 +180,9 @@ static int host_delay(lua_State *L)
     return 0;
 }
 
-static int host_delay_open(lua_State *L)
+static int host_time_open(lua_State *L)
 {
-    lua_newtable(L); lua_pushcfunction(L, host_delay); lua_setfield(L, -2, "delay_ms");
+    lua_newtable(L); lua_pushcfunction(L, host_sleep); lua_setfield(L, -2, "sleep_ms");
     return 1;
 }
 
@@ -299,7 +299,7 @@ int main(int argc, char **argv)
     assert(claw_lua_runtime_register_module(runtime, "image", luaopen_image, NULL, NULL) == ESP_OK);
     assert(claw_lua_runtime_register_module(runtime, "frame_probe", host_open_frame_probe, NULL, NULL) == ESP_OK);
     assert(lua_module_thread_register(runtime) == ESP_OK);
-    assert(claw_lua_runtime_register_module(runtime, "delay", host_delay_open, NULL, NULL) == ESP_OK);
+    assert(claw_lua_runtime_register_module(runtime, "time", host_time_open, NULL, NULL) == ESP_OK);
     assert(claw_lua_runtime_register_cleanup(runtime, probe_cleanup) == ESP_OK);
     assert(claw_lua_runtime_start(runtime) == ESP_OK);
     assert(claw_lua_runtime_register_module(runtime, "late", probe_open, NULL, NULL) == ESP_ERR_INVALID_STATE);
@@ -342,7 +342,8 @@ int main(int argc, char **argv)
 
     // Lua 5.5 warnings are on by default, honor @off/@on, and surface finalizer errors.
     claw_lua_request_t warn_log = {.code = "warn('a','b'); warn('@off'); warn('hidden'); warn('@on'); "
-                                           "setmetatable({}, {__gc=function() error('gc boom') end}); collectgarbage(); return true"};
+                                           "setmetatable({}, {__gc=function() error('gc boom') end}); collectgarbage(); return true"
+                                  };
     claw_lua_job_id_t warn_id;
     assert(claw_lua_runtime_submit(runtime, &warn_log, &context, warn_id) == ESP_OK);
     json = wait_job(runtime, warn_id, &context, CLAW_LUA_JOB_DONE); free(json);

@@ -1,5 +1,5 @@
 local uart = require("uart")
-local delay = require("delay")
+local time = require("time")
 
 local PORT = 1
 local TX_GPIO = 14
@@ -44,7 +44,7 @@ local function main()
     end
     print("[basic_uart] sent request: " .. request:gsub("[\r\n]+", "\\r\\n"))
 
-    delay.delay_ms(50)
+    time.sleep_ms(50)
 
     local ok_line, reply = pcall(u.read_line, u, 128, 500)
     if not ok_line then
@@ -89,7 +89,7 @@ local function main()
             end
         end
 
-        delay.delay_ms(20)
+        time.sleep_ms(20)
     end
 
     close_uart(u)

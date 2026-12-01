@@ -1,5 +1,5 @@
 local display = require("display")
-local delay = require("delay")
+local time = require("time")
 local options = type(args) == "table" and args or {}
 
 if options.exit_without_close then
@@ -18,7 +18,7 @@ else
     do
         local screen <close> = display.open()
         print("[display_busy_contract] holding screen")
-        delay.delay_ms(hold_ms)
+        time.sleep_ms(hold_ms)
     end
     print("[display_busy_contract] PASS released")
 end

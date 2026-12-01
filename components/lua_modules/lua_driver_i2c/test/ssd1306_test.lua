@@ -1,5 +1,5 @@
 local i2c = require("i2c")
-local delay = require("delay")
+local time = require("time")
 
 local I2C_PORT = 0
 local SDA_GPIO = 14
@@ -103,16 +103,16 @@ local ok, err = pcall(function()
     display:clear(false)
     display:show()
     print("[ssd1306_demo] clear black")
-    delay.delay_ms(700)
+    time.sleep_ms(700)
 
     display:clear(true)
     display:show()
     print("[ssd1306_demo] full white")
-    delay.delay_ms(700)
+    time.sleep_ms(700)
 
     display:invert(true)
     print("[ssd1306_demo] invert on")
-    delay.delay_ms(500)
+    time.sleep_ms(500)
     display:invert(false)
     print("[ssd1306_demo] invert off")
 
@@ -120,14 +120,14 @@ local ok, err = pcall(function()
     draw_border(display)
     display:show()
     print("[ssd1306_demo] border")
-    delay.delay_ms(900)
+    time.sleep_ms(900)
 
     display:clear(false)
     draw_checker(display, 16, 8, 96, 32, 4)
     draw_border(display)
     display:show()
     print("[ssd1306_demo] checkerboard")
-    delay.delay_ms(1000)
+    time.sleep_ms(1000)
 
     display:clear(false)
     draw_border(display)
@@ -136,7 +136,7 @@ local ok, err = pcall(function()
     display:draw_text(10, 42, "I2C TEST", true)
     display:show()
     print("[ssd1306_demo] text frame")
-    delay.delay_ms(3000)
+    time.sleep_ms(3000)
 
     print("[ssd1306_demo] done")
 end)

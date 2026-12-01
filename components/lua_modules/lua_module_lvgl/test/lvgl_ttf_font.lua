@@ -1,4 +1,4 @@
-local delay = require("delay")
+local time = require("time")
 local lvgl = require("lvgl")
 local storage = require("storage")
 
@@ -84,7 +84,7 @@ local ok, err = pcall(function()
     hint:set_size(width - 24, 32)
 
     scr:load()
-    delay.delay_ms(8000)
+    time.sleep_ms(8000)
 end)
 
 lvgl.deinit()

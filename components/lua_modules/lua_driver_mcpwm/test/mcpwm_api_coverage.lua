@@ -1,6 +1,6 @@
 -- API checks only; select safe, unconnected args.gpio_a/gpio_b pins.
 local mcpwm = require("mcpwm")
-local delay = require("delay")
+local time = require("time")
 
 local a = type(args) == "table" and args or {}
 local GPIO_A = type(a.gpio_a) == "number" and math.floor(a.gpio_a)
@@ -146,7 +146,7 @@ local ok, err = xpcall(function()
     pwm:start()
     pwm:start()
     print("[mcpwm_api] start idempotent OK")
-    delay.delay_ms(HOLD_MS)
+    time.sleep_ms(HOLD_MS)
 
     pwm:set_duty(0)
     pwm:set_duty(100)
@@ -185,7 +185,7 @@ local ok, err = xpcall(function()
     pwm:set_enabled(true)
     pwm:set_enabled(true)
     print("[mcpwm_api] set_enabled true/false idempotent OK")
-    delay.delay_ms(HOLD_MS)
+    time.sleep_ms(HOLD_MS)
 
     pwm:stop()
     pwm:stop()

@@ -1,5 +1,5 @@
 local adc = require("adc")
-local delay = require("delay")
+local time = require("time")
 
 local ADC_GPIO
 local ch
@@ -49,7 +49,7 @@ for i = 1, SAMPLE_COUNT do
     ))
 
     if i < SAMPLE_COUNT then
-        delay.delay_ms(SAMPLE_INTERVAL_MS)
+        time.sleep_ms(SAMPLE_INTERVAL_MS)
     end
 end
 

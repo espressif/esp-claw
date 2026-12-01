@@ -1,6 +1,6 @@
 -- Optical loopback on one board. Synthetic waveforms by default; real protocol frames only with args.protocols = true.
 local ir = require("ir")
-local delay = require("delay")
+local time = require("time")
 local options = type(args) == "table" and args or {}
 local dev
 
@@ -63,7 +63,7 @@ local function run_protocols()
         assert(decoded, id .. ": " .. tostring(reason))
         for key, value in pairs(values) do assert(decoded[key] == value, id .. ": " .. key) end
         print("[ir_loopback] decoded " .. id)
-        delay.delay_ms(100)
+        time.sleep_ms(100)
     end
 end
 
@@ -80,7 +80,7 @@ local function run()
     local first_tx = ir.frame({carrier_hz = 38000, pulses_us = first_pulses})
     -- Warm up the powered receiver and lazy TX channel before measuring.
     assert(dev:send(first_tx))
-    delay.delay_ms(100)
+    time.sleep_ms(100)
     local first_rx = exchange(first_tx, "first")
     check_waveform(first_rx, first_pulses, "first")
     local saved = first_rx:to_table()

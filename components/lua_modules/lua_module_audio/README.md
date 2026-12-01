@@ -187,7 +187,7 @@ Stops and closes the player.
 Place a 16 kHz PCM file at `apps/my_game/assets/click.pcm` under the writable storage root:
 
 ```lua
-local audio, storage, delay = require("audio"), require("storage"), require("delay")
+local audio, storage, time = require("audio"), require("storage"), require("time")
 local path = storage.join_path(storage.get_root_dir(), "apps/my_game/assets/click.pcm")
 local output = assert(audio.open_output())
 local player
@@ -197,7 +197,7 @@ local ok, err = pcall(function()
     assert(player:load(1, file:read("a")))
     assert(player:start())
     local voice = assert(player:trigger(1, 0.5, 0, 300))
-    delay.delay_ms(400)
+    time.sleep_ms(400)
 end)
 if player then player:close() end
 output:close()

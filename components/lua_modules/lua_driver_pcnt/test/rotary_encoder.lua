@@ -1,5 +1,5 @@
 local pcnt = require("pcnt")
-local delay = require("delay")
+local time = require("time")
 
 local gpio_a = 0
 local gpio_b = 2
@@ -31,7 +31,7 @@ encoder:start()
 
 for _ = 1, 30 do
     print(string.format("encoder count=%d", encoder:get_count()))
-    delay.delay_ms(1000)
+    time.sleep_ms(1000)
 end
 
 encoder:stop()

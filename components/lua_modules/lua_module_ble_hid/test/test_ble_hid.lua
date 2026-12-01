@@ -51,12 +51,12 @@ local MOUSE_MOVES = {
     { 0, -30 },
 }
 
-local delay_ok, delay = pcall(require, "delay")
+local time_ok, time = pcall(require, "time")
 local hid_module = nil
 
 local function sleep_ms(ms)
-    if delay_ok and delay and type(delay.delay_ms) == "function" then
-        delay.delay_ms(ms)
+    if time_ok and time and type(time.sleep_ms) == "function" then
+        time.sleep_ms(ms)
         return
     end
 

@@ -1,5 +1,6 @@
 local display = require("display")
 local system = require("system")
+local time = require("time")
 
 local options = type(args) == "table" and args or {}
 
@@ -24,14 +25,12 @@ local text_options = { color = "#f0f4f8", font_size = 16 }
 local full_present_options = { full = true }
 
 local function now_us()
-    return math.floor(system.millis() * 1000)
+    return math.floor(time.millis() * 1000)
 end
 
 local function heap_snapshot()
-    local caps = system.heap.caps
-    local internal = system.heap.get_info(caps.INTERNAL)
-    local psram = system.heap.get_info(caps.SPIRAM)
-    return { sram = internal.free_size, psram = psram.free_size }
+    local memory = system.memory()
+    return { sram = memory.internal.free, psram = memory.psram and memory.psram.free or 0 }
 end
 
 local function open_display(framebuffer_count)

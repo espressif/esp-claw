@@ -69,8 +69,8 @@ command or changes process state:
   started by `thread.run`: success (`true`, `0` or no code) returns a `null`
   result, any other status fails it with `script exited with status N`. Like
   cancellation, `pcall` only postpones it.
-- `os.clock` is the processor time of the job's task, so waits in `delay`,
-  I/O or IPC do not count; use `system.millis` for elapsed time. Child VMs
+- `os.clock` is the processor time of the job's task, so sleeps, I/O or IPC
+  waits do not count; use `time.millis` for elapsed time. Child VMs
   run by `thread.run` execute in the job's task and share its clock, while
   jobs from `thread.start` have their own. This needs FreeRTOS run-time
   statistics with a 64-bit esp_timer counter, as Edge Agent configures;
@@ -88,7 +88,7 @@ command or changes process state:
   bypass the stop hook and module isolation.
 
 Cancellation raises `execution cancelled` from the instruction hook; blocking
-module calls such as `delay` raise `stop requested`. A failed or timed-out job
+module calls such as `time.sleep_ms` raise `stop requested`. A failed or timed-out job
 logs its name and the first line of its error as a console warning.
 
 Script output follows standard Lua 5.5 and is also kept in the job log ring:

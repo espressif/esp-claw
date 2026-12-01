@@ -12,7 +12,7 @@ app:get("/state", function(req)
     return {
         json = {
             ok = true,
-            uptime = system.uptime(),
+            uptime_s = system.info().uptime_s,
             method = req.method,
             path = req.path,
             query = req.query,

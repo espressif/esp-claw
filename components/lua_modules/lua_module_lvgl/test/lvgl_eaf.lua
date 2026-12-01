@@ -1,4 +1,4 @@
-local delay = require("delay")
+local time = require("time")
 local lvgl = require("lvgl")
 local storage = require("storage")
 
@@ -68,9 +68,9 @@ local ok, err = pcall(function()
     check_eq(anim:get_frame_delay(), 50, "EAF frame delay")
 
     anim:pause()
-    delay.delay_ms(100)
+    time.sleep_ms(100)
     anim:resume()
-    delay.delay_ms(300)
+    time.sleep_ms(300)
     anim:restart()
 
     anim:set_loop_enabled(false)
@@ -83,7 +83,7 @@ local ok, err = pcall(function()
     anim:set_loop_count(-1)
 
     scr:load()
-    delay.delay_ms(test_args.duration_ms or 3000)
+    time.sleep_ms(test_args.duration_ms or 3000)
 end)
 
 lvgl.deinit()

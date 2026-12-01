@@ -30,7 +30,7 @@ Additional channels can be added before `start()` with `unit:add_channel(opts)`,
 ## Example
 ```lua
 local pcnt = require("pcnt")
-local delay = require("delay")
+local time = require("time")
 
 local unit = pcnt.new({
     edge_gpio = 4,
@@ -38,7 +38,7 @@ local unit = pcnt.new({
 })
 
 unit:start()
-delay.delay_ms(1000)
+time.sleep_ms(1000)
 print("count", unit:get_count())
 unit:clear()
 unit:stop()

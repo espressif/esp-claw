@@ -1,6 +1,6 @@
 -- GPIO demo: configure a pin, drive output levels, read them back, then disable it.
 local gpio = require("gpio")
-local delay = require("delay")
+local time = require("time")
 
 local a = type(args) == "table" and args or {}
 local TEST_GPIO = type(a.gpio) == "number" and math.floor(a.gpio) or 4
@@ -9,7 +9,7 @@ local INTERVAL_MS = type(a.interval_ms) == "number" and math.floor(a.interval_ms
 
 local function set_and_read(level)
     gpio.set_level(TEST_GPIO, level)
-    delay.delay_ms(INTERVAL_MS)
+    time.sleep_ms(INTERVAL_MS)
 
     local actual = gpio.get_level(TEST_GPIO)
     print(string.format(

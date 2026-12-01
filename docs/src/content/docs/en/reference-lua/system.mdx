@@ -1,20 +1,37 @@
 ---
 title: System and time
-description: Device information, restart, storage formatting, and native time synchronization.
+description: Device, memory, task and network information and restart; monotonic time, sleeps, periodic timers and native time synchronization.
 ---
 
 import LinkToSource from '@/components/LinkToSource.astro';
 
-Source: <LinkToSource relativePath="components/lua_modules/lua_module_system/README.md" />
+Source: <LinkToSource relativePath="components/lua_modules/lua_module_system/README.md" />, <LinkToSource relativePath="components/lua_modules/lua_module_time/README.md" />
 
 ```lua
-return require("system").info({sections={"chip", "memory", "wifi", "uptime"}})
+local system, time = require("system"), require("time")
+local start = time.millis()
+local info = system.info()
+info.memory = system.memory()
+info.elapsed_ms = time.elapsed_ms(start)
+return info
 ```
 
-`system.info()` returns structured sections and `time_valid`. `time/date/millis/uptime/ip` provide individual values; `system.heap` exposes heap statistics and task stack watermarks. Large counters and timestamps use decimal strings when outside the Lua integer range.
+## system
 
-`system.sync_time()` requests asynchronous SNTP synchronization. Acceptance does not mean the clock is valid yet. Native time synchronization has a separate host enable switch and lifecycle; enabling this Lua module does not start the service.
+`system.info()` returns `chip` (model, revision, core count, features, MAC and flash size), `firmware` (ESP-Claw version, Git version, IDF version, app name and app version), `reset_reason` and the uptime in seconds as `uptime_s`. All counters and byte counts are integers, returned as floats beyond the Lua integer range; operational failures return `nil, {code, message}`, and functions the firmware cannot support are absent, so check with `if system.cpu then` before calling.
 
-`system.restart(delay_ms)` requests a restart after 100–60000 ms, default 500 ms. The pending native timer survives VM exit; a second request returns `busy`. Destroying the runtime cancels a pending restart. Operational failures return `nil, {code, message}`.
+`system.memory()` returns the total, free, lowest-ever free and largest free block of the `internal`, `psram` and `dma` pools; pools that are not present (such as PSRAM on boards without it) are omitted. `system.tasks()` returns task names, states, priorities and free stack bytes. `system.cpu({window_ms})` blocks for the sampling window and returns the average load, the per-core load and the task list with `cpu_percent`; it exists only when FreeRTOS run time statistics are enabled. `system.netifs()` lists every network interface with its IPv4/IPv6 addresses, and `system.wifi()` returns the STA link state.
 
-`system.format_storage()` **formats only DATA storage; Wi-Fi, LLM, IM credentials and other settings in NVS are kept**. It records a one-shot format request and restarts after 500 ms. On the next boot, DATA (SD card or the flash `storage` partition) is formatted before any service opens it, then the defaults in `/system/.recovery` are restored. It returns `busy` while a restart is pending and `unavailable` when the application has not wired it. Always get explicit user confirmation before calling it.
+`system.restart({delay_ms, reason})` schedules a restart; `delay_ms` is 0–86400000 ms, default 500 ms. `system.cancel_restart()` cancels it before shutdown begins, except a restart scheduled by `storage.format_data()`. A pending restart belongs to the application, not the calling job; only one can be pending, and scheduling another returns `busy`. When it fires, the application stops its services in order and then restarts. Both functions exist only when the application provides restart support.
+
+Formatting DATA storage is provided by [`storage.format_data()`](@lang/reference-lua/storage).
+
+## time
+
+`time.millis()` returns a monotonic millisecond counter. Firmware Lua integers are 32-bit, so the counter turns negative after about 24.8 days and wraps after 49.7 days; measure intervals with `time.elapsed_ms(start)` or by subtracting two readings, never by comparing readings with `<`.
+
+`time.sleep_ms(ms)` sleeps and yields the task, and `time.sleep_us(us)` busy-waits up to 1 second for short hardware timing. `time.periodic(period_ms)` returns a waiter with a fixed period: `:wait()` returns `false` when a period was missed and `:reset()` restarts timing from now. When the job stops, sleeps end early and raise `stop requested`.
+
+Use the standard `os.time()` and `os.date()` for wall-clock time. `time.clock()` returns `valid` and `timezone`, plus a `sync` status when the firmware wires native time synchronization: `disabled`, `idle`, `waiting_network`, `syncing` or `retry_wait` (the last attempt failed and will be retried), with the attempt count, last success time and last error.
+
+`time.sync()` exists only when the firmware wires native time synchronization and requests asynchronous SNTP synchronization; with `{wait_ms}` it waits for the next attempt and reports its result, returning `sync_failed` or `timeout` on failure. The native service handles multiple servers, offline retries and a resync every 6 hours independently of Lua jobs, and has a separate host enable switch; enabling the Lua module does not start it.

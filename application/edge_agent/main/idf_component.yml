@@ -76,6 +76,8 @@ dependencies:
     path: ../../../components/lua_modules/lua_module_llm_inspect
   lua_module_system:
     path: ../../../components/lua_modules/lua_module_system
+  lua_module_time:
+    path: ../../../components/lua_modules/lua_module_time
   lua_module_scheduler:
     path: ../../../components/lua_modules/lua_module_scheduler
   lua_module_mcp:
@@ -146,10 +148,6 @@ dependencies:
     - if: $CONFIG{APP_LUA_MODULE_CAMERA} == True
     - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True
     path: ../../../components/lua_modules/lua_module_camera
-  lua_module_delay:
-    rules:
-    - if: $CONFIG{APP_LUA_MODULE_DELAY} == True
-    path: ../../../components/lua_modules/lua_module_delay
   lua_module_display:
     rules:
     - if: $CONFIG{APP_LUA_MODULE_DISPLAY} == True

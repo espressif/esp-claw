@@ -104,8 +104,13 @@ rejects(function()
     error("intentional scope failure")
 end)
 
+local function free_heap()
+    local memory = system.memory()
+    return memory.internal.free + (memory.psram and memory.psram.free or 0)
+end
+
 collectgarbage("collect")
-local before = system.heap.get_info(system.heap.caps.DEFAULT).free_size
+local before = free_heap()
 local cycles = math.tointeger(options.cycles or 100)
 assert(cycles and cycles > 0 and cycles <= 1000)
 for i = 1, cycles do
@@ -118,5 +123,5 @@ for i = 1, cycles do
     if i % 10 == 0 then collectgarbage("collect") end
 end
 collectgarbage("collect")
-local after = system.heap.get_info(system.heap.caps.DEFAULT).free_size
+local after = free_heap()
 print(string.format("[display_contract] PASS cycles=%d checks=%d heap_before=%d heap_after=%d delta=%d", cycles, checks, before, after, after-before))

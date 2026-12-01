@@ -1,5 +1,5 @@
 local audio = require("audio")
-local delay = require("delay")
+local time = require("time")
 
 local output = assert(audio.open_output({ volume = 100 }))
 
@@ -9,11 +9,11 @@ local ok, err = xpcall(function()
     output:set_volume(100)
     print("[audio_device_tone] current volume: " .. tostring(output:get_volume()))
     output:play_tone(523, 400)
-    delay.delay_ms(400)
+    time.sleep_ms(400)
     output:play_tone(659, 400)
-    delay.delay_ms(400)
+    time.sleep_ms(400)
     output:play_tone(784, 500)
-    delay.delay_ms(500)
+    time.sleep_ms(500)
 end, tostring)
 
 pcall(function() output:close() end)

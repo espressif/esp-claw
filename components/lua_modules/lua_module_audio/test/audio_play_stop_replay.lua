@@ -1,5 +1,5 @@
 local audio = require("audio")
-local delay = require("delay")
+local time = require("time")
 local runtime = require("runtime")
 local storage = require("storage")
 
@@ -24,7 +24,7 @@ local function wait_for_output(player, output)
             assert(state.music_info and state.music_info.sample_rate == sample_rate)
             return
         end
-        delay.delay_ms(20)
+        time.sleep_ms(20)
     end
     error("WAV playback did not reach the output")
 end

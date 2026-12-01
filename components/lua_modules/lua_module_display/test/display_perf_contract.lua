@@ -1,5 +1,5 @@
 local display = require("display")
-local system = require("system")
+local time = require("time")
 local options = type(args) == "table" and args or {}
 local frames = math.tointeger(options.frames or 120)
 assert(frames and frames > 0 and frames <= 500)
@@ -12,7 +12,7 @@ for pass = 1, 2 do
             framebuffer_bytes = screen:info().framebuffer_bytes
             screen:begin({ clear = 0xFF101820 })
             screen:present()
-            local start_ms = system.millis()
+            local start_ms = time.millis()
             present_us = 0
             for i = 1, frames do
                 screen:begin()
@@ -22,7 +22,7 @@ for pass = 1, 2 do
                 assert(stats.dirty_pixels == 4096)
                 present_us = present_us + stats.present_us
             end
-            elapsed_ms = system.millis() - start_ms
+            elapsed_ms = time.millis() - start_ms
         end
         print(string.format("[display_perf_contract] pass=%d buffers=%d frames=%d fb_bytes=%d total_ms=%d avg_present_us=%d",
             pass, count, frames, framebuffer_bytes, elapsed_ms, present_us // frames))

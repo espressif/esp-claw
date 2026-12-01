@@ -15,7 +15,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
-#include "lua_module_delay.h"
+#include "lua_module_time.h"
 #include "lua_module_thread.h"
 #include "thread_test_isr.h"
 #include "unity.h"
@@ -183,7 +183,7 @@ static esp_err_t init_lua_runtime(void)
     }
     err = lua_module_thread_register(s_runtime);
     if (err == ESP_OK) {
-        err = lua_module_delay_register(s_runtime);
+        err = lua_module_time_register(s_runtime, NULL);
     }
     return err == ESP_OK ? claw_lua_runtime_start(s_runtime) : err;
 }

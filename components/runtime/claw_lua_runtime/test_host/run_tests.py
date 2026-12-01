@@ -120,12 +120,16 @@ def main():
             return
         modules = REPO / 'components/lua_modules'
         business = [p for p in runtime_sources if p.name != 'test_runtime.c']
-        for name in ('http', 'web_search', 'storage', 'runtime', 'llm_inspect', 'system'):
+        for name in ('http', 'web_search', 'storage', 'runtime', 'llm_inspect'):
             component = modules / ('lua_module_' + name)
-            business += sorted(p for p in (component / 'src').glob('*.c') if p.name not in {'llm_inspect_media.c', 'claw_time_sync.c', 'claw_time_sync_service.c'})
+            business += sorted(p for p in (component / 'src').glob('*.c') if p.name != 'llm_inspect_media.c')
             cmd += ['-I' + str(component / 'src')]
+        business += sorted((modules / 'lua_module_system/src').glob('*.c'))
+        # The native time service is replaced by host_system.c; only the Lua binding is compiled.
+        time_module = modules / 'lua_module_time/src'
+        business += sorted((time_module / 'lua').glob('*.c'))
+        cmd += ['-I' + str(modules / 'lua_module_system/src'), '-I' + str(time_module / 'lua'), '-I' + str(time_module / 'service')]
         business += [REPO / 'components/foundation/claw_utils/src/claw_service_ref.c', REPO / 'components/foundation/claw_utils/src/claw_http_policy.c', REPO / 'components/runtime/claw_lua_runtime/test_host/test_business.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_http.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_inspect_media.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_system.c']
-        cmd += ['-I' + str(REPO / 'components/lua_modules/lua_module_system/src')]
         binary = Path(directory) / 'business-tests'
         subprocess.run(cmd + list(map(str, business)) + ['-lcrypto', '-lm', '-ldl', '-pthread', '-o', str(binary)], check=True)
         shutil.copytree(modules / 'lua_module_runtime/lib', Path(directory) / 'business', dirs_exist_ok=True)

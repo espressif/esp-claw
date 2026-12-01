@@ -25,12 +25,12 @@ The module exports `ATTEN_DB_0`, `ATTEN_DB_2_5`, `ATTEN_DB_6`, `ATTEN_DB_12`,
 ## Example: read a potentiometer
 ```lua
 local adc = require("adc")
-local delay = require("delay")
+local time = require("time")
 
 local ch <close> = adc.new(4, { atten = adc.ATTEN_DB_0 })
 for _ = 1, 5 do
     print(string.format("raw=%d", ch:read_raw()))
-    delay.delay_ms(200)
+    time.sleep_ms(200)
 end
 ```
 

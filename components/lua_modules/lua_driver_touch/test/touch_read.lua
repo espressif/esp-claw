@@ -1,6 +1,6 @@
 -- Touch demo: open explicit GPIO channels and print smooth values.
 local touch = require("touch")
-local delay = require("delay")
+local time = require("time")
 
 local a = type(args) == "table" and args or {}
 local GPIOS = type(a.gpios) == "table" and a.gpios or { 2, 3 }
@@ -29,7 +29,7 @@ local function run()
                 i, key.index, key.gpio, key.channel, key.smooth
             ))
         end
-        delay.delay_ms(INTERVAL_MS)
+        time.sleep_ms(INTERVAL_MS)
     end
 end
 

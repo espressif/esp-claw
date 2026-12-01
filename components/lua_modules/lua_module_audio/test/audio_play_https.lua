@@ -1,5 +1,5 @@
 local audio = require("audio")
-local delay = require("delay")
+local time = require("time")
 
 local uri = "https://lhttp.qingting.fm/live/20071/64k.mp3"
 local output = assert(audio.open_output({ volume = 70 }))
@@ -15,7 +15,7 @@ local ok, err = xpcall(function()
         local state = player:poll().state
         assert(state == "preparing" or state == "playing", "unexpected playback state: " .. state)
         played = played or state == "playing"
-        delay.delay_ms(poll_ms)
+        time.sleep_ms(poll_ms)
     end
     assert(played, "expected the HTTPS stream to start")
     assert(player:stop())

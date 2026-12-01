@@ -1,5 +1,5 @@
 local thread = require("thread")
-local delay = require("delay")
+local time = require("time")
 
 local sync = thread.sync
 local a = type(args) == "table" and args or {}
@@ -69,7 +69,7 @@ local function wait_job_done(name)
         if snapshot.status == "done" then
             return assert(thread.tail(name)).log
         end
-        delay.delay_ms(100)
+        time.sleep_ms(100)
         waited_ms = waited_ms + 100
     end
     error(name .. " did not finish")

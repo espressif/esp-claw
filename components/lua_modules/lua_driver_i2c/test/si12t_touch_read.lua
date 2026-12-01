@@ -1,5 +1,5 @@
 local si12t_touch = require("lib_si12t_touch")
-local delay = require("delay")
+local time = require("time")
 local i2c = require("i2c")
 
 local a = type(args) == "table" and args or {}
@@ -80,7 +80,7 @@ local function run()
     end
 
     for _ = 1, SAMPLE_COUNT do
-        delay.delay_ms(INTERVAL_MS)
+        time.sleep_ms(INTERVAL_MS)
         local mask = touch:read()
         if mask ~= last_mask then
             change_count = change_count + 1

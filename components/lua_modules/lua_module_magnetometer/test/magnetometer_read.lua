@@ -1,7 +1,7 @@
 -- Magnetometer demo: open board device and print magnetic field samples.
 -- Optional args: device, samples, interval_ms, calibrate.
 local magnetometer = require("magnetometer")
-local delay = require("delay")
+local time = require("time")
 
 local a = type(args) == "table" and args or {}
 local function int_arg(k, default)
@@ -40,7 +40,7 @@ local function run()
         sensor:calibration_reset()
         for _ = 1, calibration_samples do
             sensor:calibration_add_sample()
-            delay.delay_ms(INTERVAL_MS)
+            time.sleep_ms(INTERVAL_MS)
         end
         local cal = sensor:calibration_finish()
         print(string.format(
@@ -60,7 +60,7 @@ local function run()
             temp,
             sample.status
         ))
-        delay.delay_ms(INTERVAL_MS)
+        time.sleep_ms(INTERVAL_MS)
     end
 end
 

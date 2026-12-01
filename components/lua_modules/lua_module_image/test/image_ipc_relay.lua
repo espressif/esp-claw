@@ -2,7 +2,7 @@
 -- Two JPEG buffers circulate between two independent VMs. The optional test probe
 -- compares native addresses at each handoff without exposing addresses to Lua.
 local image, thread = require("image"), require("thread")
-local runtime, system = require("runtime"), require("system")
+local runtime, time = require("runtime"), require("time")
 local ipc, opts = thread.ipc, args or {}
 local ctx = runtime.context()
 local probe = opts.probe and require("frame_probe")
@@ -59,8 +59,8 @@ local peer = assert(thread.start(ctx.script_path, {role="echo", parent=ctx.job_i
     {inbox=inbox, watch=true, timeout_ms=0}))
 local tx = assert(ipc.open(peer.job_id))
 local offered_fps, batch_ms = 20, 100
-local started, returned = system.millis(), 0
-while system.millis() - started < seconds * 1000 do
+local started, returned = time.millis(), 0
+while time.millis() - started < seconds * 1000 do
     for slot = 1, 2 do
         assert(frames[slot]:send(tx))
         assert(not frames[slot]:info().valid)
@@ -78,10 +78,10 @@ while system.millis() - started < seconds * 1000 do
         if probe then assert(probe.identify(frames[slot]) == slot) end
     end
     returned = returned + 2
-    local remaining = started + (returned // 2) * batch_ms - system.millis()
+    local remaining = started + (returned // 2) * batch_ms - time.millis()
     if remaining > 0 then assert(not ipc.wait({"cancel"}, remaining).cancel, "cancelled") end
 end
-local elapsed = system.millis() - started
+local elapsed = time.millis() - started
 assert(ipc.request_cancel(peer.job_id))
 local peer_result = terminal(peer.watch)
 assert(peer_result.received == returned)

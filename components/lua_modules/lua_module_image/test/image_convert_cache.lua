@@ -15,7 +15,7 @@
 --]]
 
 local camera = require("camera")
-local delay = require("delay")
+local time = require("time")
 local display = require("display")
 local screen, screen_info
 
@@ -24,7 +24,6 @@ local function center_text(x, y, w, h, text, options)
     screen:text(x + math.max(0, (w - tw) // 2), y + math.max(0, (h - th) // 2), text, options)
 end
 local image = require("image")
-local system = require("system")
 
 local TAG = "[image_convert_cache]"
 local RUN_SECONDS = 20
@@ -61,9 +60,9 @@ end
 
 -- Returns elapsed milliseconds and the produced frame view.
 local function timed_convert(frame, fmt)
-    local t0 = system.millis()
+    local t0 = time.millis()
     local view = image.convert(frame, fmt)
-    local elapsed = system.millis() - t0
+    local elapsed = time.millis() - t0
     return elapsed, view
 end
 
@@ -142,8 +141,8 @@ local run_ok, run_err = xpcall(function()
     print(string.format("%s start %ds stream=%dx%d format=%s",
         TAG, RUN_SECONDS, stream.width, stream.height, tostring(stream.pixel_format)))
 
-    local start_ms = system.millis()
-    local deadline_ms = start_ms + RUN_SECONDS * 1000
+    local start_ms = time.millis()
+    local run_ms = RUN_SECONDS * 1000
     local frames = 0
     local rgb_speedup_sum = 0
     local rgb_speedup_count = 0
@@ -164,9 +163,8 @@ local run_ok, run_err = xpcall(function()
         last_error = nil,
     }
 
-    while system.millis() < deadline_ms do
-        local now_ms = system.millis()
-        stats.remaining_s = math.max(0, math.floor((deadline_ms - now_ms) / 1000))
+    while time.elapsed_ms(start_ms) < run_ms do
+        stats.remaining_s = math.max(0, (run_ms - time.elapsed_ms(start_ms)) // 1000)
 
         local frame <close> = camera.get_frame(CAPTURE_TIMEOUT_MS)
         assert_true(frame ~= nil, "camera.get_frame returned nil")
@@ -221,7 +219,7 @@ local run_ok, run_err = xpcall(function()
         end
 
         -- Render the preview using the cached (hit) RGB565 view.
-        local elapsed_s = math.max(1, (system.millis() - start_ms) // 1000)
+        local elapsed_s = math.max(1, time.elapsed_ms(start_ms) // 1000)
         stats.frame_index = frames
         stats.fps_est = frames / elapsed_s
         stats.last_rgb_miss = rgb_miss_ms
@@ -253,7 +251,7 @@ local run_ok, run_err = xpcall(function()
         end
 
         if FRAME_INTERVAL_MS > 0 then
-            delay.delay_ms(FRAME_INTERVAL_MS)
+            time.sleep_ms(FRAME_INTERVAL_MS)
         end
     end
 

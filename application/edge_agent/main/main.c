@@ -7,6 +7,7 @@
 #include "app_runtime.h"
 #include "app_ui.h"
 #include "claw_hw_board.h"
+#include "claw_restart.h"
 #include "claw_version.h"
 #include "claw_paths.h"
 #include "edge_agent_version.h"
@@ -31,6 +32,7 @@
 
 #define APP_ENABLE_MEM_LOG        (0)
 #define APP_STOP_TIMEOUT_MS       15000
+#define APP_HTTP_RESTART_DELAY_MS 500
 
 static const char *TAG = "app";
 
@@ -38,6 +40,7 @@ static claw_hw_registry_handle_t s_hw_registry;
 static wifi_settings_t *s_config;
 static app_config_handle_t s_settings;
 static app_runtime_handle_t s_runtime;
+static claw_restart_handle_t s_restart;
 
 static esp_err_t app_allocate_runtime_state(void)
 {
@@ -131,18 +134,17 @@ static esp_err_t main_get_wifi_status(http_server_wifi_status_t *status)
     return ESP_OK;
 }
 
-static void main_restart_task(void *arg)
+static esp_err_t main_prepare_restart(void *ctx)
 {
-    (void)arg;
-    vTaskDelay(pdMS_TO_TICKS(500));
-    esp_restart();
+    (void)ctx;
+    return s_runtime ? app_runtime_stop(s_runtime, APP_STOP_TIMEOUT_MS) : ESP_OK;
 }
 
+// The settings page restart replaces any restart scheduled later by a script.
 static esp_err_t main_restart_device(void)
 {
-    BaseType_t ok = xTaskCreate(main_restart_task, "http_restart", 2048, NULL, 5, NULL);
-    ESP_RETURN_ON_FALSE(ok == pdPASS, ESP_ERR_NO_MEM, TAG, "Failed to create restart task");
-    return ESP_OK;
+    esp_err_t err = claw_restart_replace(s_restart, APP_HTTP_RESTART_DELAY_MS, "settings page");
+    return err == ESP_ERR_INVALID_STATE ? ESP_OK : err; // A restart that cannot be replaced is already on its way
 }
 
 static esp_err_t init_nvs(void)
@@ -344,9 +346,13 @@ void app_main(void)
 
     ESP_ERROR_CHECK(wifi_manager_init());
 
+    ESP_ERROR_CHECK(claw_restart_create(&(claw_restart_config_t) {
+        .prepare = main_prepare_restart,
+    }, &s_restart));
     ESP_ERROR_CHECK(app_runtime_create(&(app_runtime_config_t) {
         .settings = s_settings,
         .hardware = s_hw_registry,
+        .restart = s_restart,
     }, &s_runtime));
     ESP_ERROR_CHECK(app_ui_start(s_runtime));
 

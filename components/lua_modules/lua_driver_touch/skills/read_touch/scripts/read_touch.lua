@@ -4,7 +4,7 @@
 
 -- 1. Requires
 local arg_schema = require("arg_schema")
-local delay = require("delay")
+local time = require("time")
 local touch = require("touch")
 
 -- 2. Constants
@@ -89,7 +89,7 @@ local function run()
     end
 
     if sample_index < ctx.samples and ctx.interval_ms > 0 then
-      delay.delay_ms(ctx.interval_ms)
+      time.sleep_ms(ctx.interval_ms)
     end
   end
 end

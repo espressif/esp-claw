@@ -8,7 +8,7 @@ set(EXTRA_COMPONENT_DIRS
     "../../../../foundation/claw_utils"
     "../../../../network/http_reuse"
     "../.."
-    "../../../lua_module_delay"
+    "../../../lua_module_time"
 )
 
 if(NOT DEFINED IDF_TARGET)

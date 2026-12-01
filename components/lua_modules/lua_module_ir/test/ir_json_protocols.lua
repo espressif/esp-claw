@@ -1,7 +1,7 @@
 -- Every air-conditioner protocol, builtin table or bundled JSON, honors its own capabilities; no hardware is accessed.
 local ir = require("ir")
 local ir_remote = require("ir_remote")
-local delay = require("delay")
+local time = require("time")
 
 -- Each codeset scans the bundle several times; yielding lets the idle task feed the watchdog.
 local YIELD_MS = 10
@@ -60,7 +60,7 @@ for _, info in ipairs(codesets) do
             assert(remote:state().power == false and #remote:press(key) > 0 and remote:state().power == true, info.id)
         end
     end
-    delay.delay_ms(YIELD_MS)
+    time.sleep_ms(YIELD_MS)
 end
 assert(irext == IREXT_COUNT)
 local brand_count = 0

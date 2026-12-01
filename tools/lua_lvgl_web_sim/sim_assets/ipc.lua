@@ -1,5 +1,5 @@
 -- The browser runs opted-in IPC workers cooperatively on its Asyncify thread.
-local thread, delay = require("thread"), require("delay")
+local thread, time = require("thread"), require("time")
 local clock, legacy_start, legacy_get = thread._clock_ms, thread.start, thread.get
 local ipc, jobs, next_id = {}, {}, 0
 local function failure(code) return nil, {code=code, message=code} end
@@ -96,7 +96,7 @@ function thread.start(path, args, opts)
     env._G = env
     env.require = function(name)
         if name == "runtime" then return {context=function() return {job_id=j.id,script_path=path} end} end
-        if name == "delay" then return {delay_ms=function(ms) ipc.wait({},ms) end} end
+        if name == "time" then return setmetatable({sleep_ms=function(ms) ipc.wait({},ms) end}, {__index=time}) end
         return require(name)
     end
     local child, err = loadfile(path,"t",env)
@@ -152,7 +152,7 @@ function ipc.wait(sources, timeout)
             end
         end
         if next(ready) or clock()>=until_ms then return ready end
-        if current==root then tick(); delay.delay_ms(1) else coroutine.yield() end
+        if current==root then tick(); time.sleep_ms(1) else coroutine.yield() end
     end
 end
 function ipc.buffer(size) assert(size>0); return {capacity=size,data=""} end

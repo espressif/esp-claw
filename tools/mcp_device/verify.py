@@ -75,14 +75,14 @@ def verify(url: str, report: Path, rounds: int):
         logs = client.call('lua.logs', dict(job_id=receipt['job_id']))
         check('UTF-8 logs and cursor', '你好 MCP' in logs['log'] and isinstance(logs['log_next_seq'], str))
         check('incremental log cursor', client.call('lua.logs', dict(job_id=receipt['job_id'], since_seq=logs['log_next_seq']))['log'] == '')
-        loop = script('loop.lua', "local d=require('delay'); while true do print('tick'); d.delay_ms(20) end")
+        loop = script('loop.lua', "local d=require('time'); while true do print('tick'); d.sleep_ms(20) end")
         jobs = [client.call('lua.start', dict(path=loop, timeout_ms=0))['job_id'] for _ in range(4)]
         time.sleep(.15)
         output['saturated'] = status()
         check('all worker slots occupied', all(client.call('lua.jobs', dict(job_id=j))['status'] == 'running' for j in jobs))
         check('worker overload is explicit', 'error' in client.call('lua.start', dict(path=loop), allow_error=True))
         check('module inspection while saturated', bool(client.call('lua.modules')['modules']))
-        check('documentation while saturated', bool(client.call('lua.reference', dict(module='delay'))['text']))
+        check('documentation while saturated', bool(client.call('lua.reference', dict(module='time'))['text']))
         check('cross-session log access denied', 'error' in stranger.call('lua.logs', dict(job_id=jobs[0]), allow_error=True))
         check('cross-session cancellation denied', 'error' in stranger.call('lua.cancel', dict(job_id=jobs[0]), allow_error=True))
         check('cross-session source execution denied', 'error' in stranger.call('lua.start', dict(path=path), allow_error=True))
@@ -122,7 +122,7 @@ def verify(url: str, report: Path, rounds: int):
         except ValueError:
             checks.append('typed argument validation')
         # Session deletion must cancel accepted work; a broken POST alone does not.
-        stray = stranger.upload('delete.lua', "local d=require('delay'); while true do d.delay_ms(20) end")
+        stray = stranger.upload('delete.lua', "local d=require('time'); while true do d.sleep_ms(20) end")
         stranger.call('lua.start', dict(path=stray['path'], timeout_ms=0))
         stranger.close()
         time.sleep(.15)

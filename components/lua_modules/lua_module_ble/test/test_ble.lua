@@ -5,13 +5,13 @@ local LOG_PREFIX = "[ble_test]"
 local ADV_NAME = "esp-claw"
 local ADV_HOLD_MS = 5000
 
-local delay_ok, delay = pcall(require, "delay")
+local time_ok, time = pcall(require, "time")
 local ble_module = nil
 local received_events = {}
 
 local function sleep_ms(ms)
-    if delay_ok and delay and type(delay.delay_ms) == "function" then
-        delay.delay_ms(ms)
+    if time_ok and time and type(time.sleep_ms) == "function" then
+        time.sleep_ms(ms)
         return
     end
 
@@ -22,7 +22,7 @@ local function sleep_ms(ms)
         return
     end
 
-    -- Last-resort fallback for very small Lua runtimes without delay or os.clock.
+    -- Last-resort fallback for very small Lua runtimes without time or os.clock.
     for _ = 1, ms * 1000 do
     end
 end

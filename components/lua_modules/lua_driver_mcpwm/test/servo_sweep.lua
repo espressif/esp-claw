@@ -1,5 +1,5 @@
 local mcpwm = require("mcpwm")
-local delay = require("delay")
+local time = require("time")
 
 local DEFAULT_GPIO = 14
 local DEFAULT_FREQUENCY_HZ = 50
@@ -73,7 +73,7 @@ local function move_range(from_angle, to_angle, step)
     for angle = from_angle, to_angle, step do
         pwm:set_duty(angle_to_duty_percent(angle))
         print("[servo] angle -> " .. tostring(angle))
-        delay.delay_ms(STEP_DELAY_MS)
+        time.sleep_ms(STEP_DELAY_MS)
     end
 end
 
@@ -100,19 +100,19 @@ local ok, err = xpcall(function()
 
     pwm:start()
     print("[servo] pwm started")
-    delay.delay_ms(EDGE_HOLD_MS)
+    time.sleep_ms(EDGE_HOLD_MS)
 
     if START_ANGLE <= END_ANGLE then
         move_range(START_ANGLE, END_ANGLE, STEP)
-        delay.delay_ms(EDGE_HOLD_MS)
+        time.sleep_ms(EDGE_HOLD_MS)
         move_range(END_ANGLE, START_ANGLE, -STEP)
     else
         move_range(START_ANGLE, END_ANGLE, -STEP)
-        delay.delay_ms(EDGE_HOLD_MS)
+        time.sleep_ms(EDGE_HOLD_MS)
         move_range(END_ANGLE, START_ANGLE, STEP)
     end
 
-    delay.delay_ms(EDGE_HOLD_MS)
+    time.sleep_ms(EDGE_HOLD_MS)
     print("[servo] done")
 end, tostring)
 

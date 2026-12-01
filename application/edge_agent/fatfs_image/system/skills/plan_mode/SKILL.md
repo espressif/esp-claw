@@ -27,7 +27,7 @@ Before writing the response, use `lua_exec` with `return require("runtime").modu
 
 If the request involves concrete onboard hardware, external hardware, occupied GPIOs, sensors, actuators, display, audio, camera, or power control, also activate and read `board_hardware_info` when it is present in the Skills List. If that skill is not present, explicitly state that the board hardware inventory is unknown.
 
-If the request depends on live network state, Wi-Fi state, system state, time sync, or storage state, use `require("system").info()` and `require("storage").get_free_space()` as needed through `lua_exec`.
+If the request depends on live network state, Wi-Fi state, system state, time sync, or storage state, use `require("system").snapshot()` and `require("storage").get_free_space()` as needed through `lua_exec`.
 
 ## Plan Mode Response Structure
 

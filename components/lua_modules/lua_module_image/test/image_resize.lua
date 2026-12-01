@@ -15,7 +15,7 @@
 --]]
 
 local camera = require("camera")
-local delay = require("delay")
+local time = require("time")
 local display = require("display")
 local screen, screen_info
 
@@ -24,7 +24,6 @@ local function center_text(x, y, w, h, text, options)
     screen:text(x + math.max(0, (w - tw) // 2), y + math.max(0, (h - th) // 2), text, options)
 end
 local image = require("image")
-local system = require("system")
 
 local TAG = "[image_resize]"
 local RUN_SECONDS = 20
@@ -100,35 +99,34 @@ local run_ok, run_err = xpcall(function()
     print(string.format("%s start %ds panels=%dx%d target=%dx%d",
         TAG, RUN_SECONDS, panel_w, panel_h, target_w, target_h))
 
-    local start_ms = system.millis()
-    local deadline_ms = start_ms + RUN_SECONDS * 1000
+    local start_ms = time.millis()
+    local run_ms = RUN_SECONDS * 1000
     local frames = 0
     local near_sum = 0
     local bilin_sum = 0
     local gray_sum = 0
     local release_checks = 0
 
-    while system.millis() < deadline_ms do
-        local now_ms = system.millis()
-        local remaining_s = math.max(0, math.floor((deadline_ms - now_ms) / 1000))
+    while time.elapsed_ms(start_ms) < run_ms do
+        local remaining_s = math.max(0, (run_ms - time.elapsed_ms(start_ms)) // 1000)
 
         local frame <close> = camera.get_frame(CAPTURE_TIMEOUT_MS)
         assert_true(frame ~= nil, "camera.get_frame returned nil")
 
-        local t0 = system.millis()
+        local t0 = time.millis()
         local near = image.resize(frame, { width = target_w, height = target_h, filter = "nearest" })
-        local t_near = system.millis() - t0
+        local t_near = time.millis() - t0
         assert_info(near, target_w, target_h, "RGBP", target_w * target_h * 2, "resize nearest")
 
-        t0 = system.millis()
+        t0 = time.millis()
         local bilin = image.resize(frame, { width = target_w, height = target_h, filter = "bilinear" })
-        local t_bilin = system.millis() - t0
+        local t_bilin = time.millis() - t0
         assert_info(bilin, target_w, target_h, "RGBP", target_w * target_h * 2, "resize bilinear")
 
-        t0 = system.millis()
+        t0 = time.millis()
         local gray = image.resize(frame, { width = GRAY_PROBE_W, height = GRAY_PROBE_H,
                                            format = image.GRAY8, filter = "bilinear" })
-        local t_gray = system.millis() - t0
+        local t_gray = time.millis() - t0
         assert_info(gray, GRAY_PROBE_W, GRAY_PROBE_H, "GREY", GRAY_PROBE_W * GRAY_PROBE_H, "resize gray")
 
         frames = frames + 1
@@ -184,7 +182,7 @@ local run_ok, run_err = xpcall(function()
         end
 
         if FRAME_INTERVAL_MS > 0 then
-            delay.delay_ms(FRAME_INTERVAL_MS)
+            time.sleep_ms(FRAME_INTERVAL_MS)
         end
     end
 

@@ -1,5 +1,5 @@
 local thread = require("thread")
-local delay = require("delay")
+local time = require("time")
 local sync = thread.sync
 
 local base = assert(args.base, "args.base is required")
@@ -59,7 +59,7 @@ local function wait_job(name, wanted, timeout_ms)
                 return snapshot
             end
         end
-        delay.delay_ms(100)
+        time.sleep_ms(100)
         waited = waited + 100
     end
     error("job did not reach expected state: " .. name)
@@ -70,7 +70,7 @@ local function start_ok(path, child_args, opts)
         local receipt, err = thread.start(path, child_args, opts)
         if receipt then return receipt end
         assert(opts and opts.replace and err.code == "busy", err.message)
-        delay.delay_ms(20)
+        time.sleep_ms(20)
     end
     error("replacement did not finish cleanup")
 end
@@ -234,7 +234,7 @@ function cases.job_named_replace()
         queue_name = p .. "_q",
         timeout_ms = 10000,
     }, { name = "thread_named_job", timeout_ms = 0, replace = true })
-    delay.delay_ms(100)
+    time.sleep_ms(100)
 
     local jobs = assert(thread.list())
     local found = false
@@ -250,7 +250,7 @@ function cases.job_named_replace()
         items = { "one", "two" },
         nested = { key = "value" },
     }, { name = "thread_named_job", timeout_ms = 3000, replace = true })
-    delay.delay_ms(200)
+    time.sleep_ms(200)
     assert(sync.queue_delete(p .. "_q"))
     print("job_named_replace ok")
 end
@@ -263,7 +263,7 @@ function cases.job_exclusive()
         queue_name = p .. "_q",
         timeout_ms = 10000,
     }, { name = "thread_exclusive_a", exclusive = "thread_test_group", timeout_ms = 0, replace = true })
-    delay.delay_ms(100)
+    time.sleep_ms(100)
 
     local ok, output = thread.start(paths.sync_echo, {
         text = "hello",
@@ -281,7 +281,7 @@ function cases.job_exclusive()
         items = { "one", "two" },
         nested = { key = "value" },
     }, { name = "thread_exclusive_b", exclusive = "thread_test_group", timeout_ms = 3000, replace = true })
-    delay.delay_ms(200)
+    time.sleep_ms(200)
     assert(sync.queue_delete(p .. "_q"))
     print("job_exclusive ok")
 end
@@ -361,7 +361,7 @@ function cases.stop_queue()
         queue_name = p .. "_q",
         timeout_ms = 5000,
     }, { name = "blocking_recv_job", timeout_ms = 0, replace = true })
-    delay.delay_ms(150)
+    time.sleep_ms(150)
     local ok, output = thread.stop("blocking_recv_job")
     assert(ok, output)
     wait_job("blocking_recv_job", {"stopped"})

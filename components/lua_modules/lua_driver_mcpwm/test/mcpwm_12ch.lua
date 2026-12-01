@@ -1,5 +1,5 @@
 local mcpwm = require("mcpwm")
-local delay = require("delay")
+local time = require("time")
 
 local DEFAULT_GPIOS = {4, 5, 6, 7, 15, 16, 17, 18, 8, 9, 10, 11}
 local DEFAULT_FREQUENCY_HZ = 1000
@@ -114,7 +114,7 @@ local ok, err = xpcall(function()
     end
 
     print(string.format("[mcpwm12] %d PWM outputs started", channel_count))
-    delay.delay_ms(hold_ms)
+    time.sleep_ms(hold_ms)
 
     for i, handle in ipairs(handles) do
         handle:set_duty(1, 50)
@@ -122,7 +122,7 @@ local ok, err = xpcall(function()
         print(string.format("[mcpwm12] handle=%d all channels set to 50%%", i))
     end
 
-    delay.delay_ms(hold_ms)
+    time.sleep_ms(hold_ms)
     print("[mcpwm12] done")
 end, tostring)
 

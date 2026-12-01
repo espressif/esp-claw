@@ -1,6 +1,6 @@
 -- Learn one protocol-independent IR frame and replay it.
 local ir = require("ir")
-local delay = require("delay")
+local time = require("time")
 
 local a = type(args) == "table" and args or {}
 local dev
@@ -26,7 +26,7 @@ local function run()
     end
 
     print(string.format("[ir] learned %d pulses", #frame))
-    delay.delay_ms(500)
+    time.sleep_ms(500)
     dev:send(frame)
 end
 

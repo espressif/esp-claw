@@ -10,6 +10,7 @@
 #include "claw_event_router.h"
 #include "claw_im_host.h"
 #include "claw_lua_runtime.h"
+#include "claw_restart.h"
 #include "claw_service_ref.h"
 #include "http_settings.h"
 #include "llm_settings.h"
@@ -27,6 +28,7 @@ typedef struct app_lua_modules_t *app_lua_modules_handle_t;
 typedef struct {
     claw_lua_runtime_handle_t runtime;
     claw_app_service_handle_t apps;
+    claw_restart_handle_t restart;
     agent_host_handle_t agent;
     claw_event_router_handle_t router;
     claw_im_host_handle_t im;

@@ -1,7 +1,7 @@
 -- Button event demo (polling). Optional args: pin, active_level, duration_ms, poll_ms (integers).
 -- Pattern: open hardware in run(), xpcall(run) + cleanup() + rethrow — copy this skeleton, not ad-hoc early returns.
 local btn   = require("button")
-local delay = require("delay")
+local time = require("time")
 
 local a = type(args) == "table" and args or {}
 local function int_arg(k, default)
@@ -74,7 +74,7 @@ local function run()
     local iters = math.max(1, math.floor(duration_ms / poll_ms))
     for _ = 1, iters do
         btn.dispatch()
-        delay.delay_ms(poll_ms)
+        time.sleep_ms(poll_ms)
     end
 end
 

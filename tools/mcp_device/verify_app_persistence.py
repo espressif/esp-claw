@@ -40,7 +40,7 @@ if args.hold then
   local screen <close> = require("display").open()
   screen:begin({clear="#123456"}); screen:present()
   print("PERSIST_READY")
-  while true do require("delay").delay_ms(20) end
+  while true do require("time").sleep_ms(20) end
 end
 return {value=helper.value,source=require("runtime").context().source}
 ''')
