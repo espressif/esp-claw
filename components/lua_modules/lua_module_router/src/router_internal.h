@@ -108,7 +108,7 @@ void router_plans_free(router_plan_t *plans);
 // allocate an exact-size string in owned; unsupported JSON paths use old renderer.
 esp_err_t router_scalar(router_rules_t *rules, const cJSON *node, const claw_event_t *event,
                         const char **value, char **owned);
-esp_err_t router_rules_load(claw_event_router_handle_t h, bool recover_missing);
+esp_err_t router_rules_load(claw_event_router_handle_t h, bool recover);
 
 // Strict objects reject duplicate/unknown fields, nested duplicate JSON keys,
 // nonfinite numbers and old capability control fields before any side effects.

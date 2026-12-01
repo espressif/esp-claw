@@ -103,7 +103,8 @@ through real completion. Same-key events, rules and actions remain ordered; call
 coordination sleeps until publication, completion, cancellation or the next action/event
 deadline. Cancellation retains an active job until its real completion.
 Save failure retains the previous definition; interrupted FAT replacement recovers
-its `.bak`. Corrupt rules fail explicitly and are never overwritten.
+its `.bak`. At startup, unusable DATA rules are moved to `<rules>.corrupt` and the
+SYSTEM recovery rules are loaded; `reload` rejects them and keeps the current rules.
 
 Event admission reserves count and bytes before copying. The default envelope
 budget is 256 KiB (maximum 16 MiB), including copying, queued and active events.
@@ -127,7 +128,7 @@ calling management task, not the event worker. Stop also drains admitted file
 transactions; timeout retains their owner until the real caller exits.
 
 Fresh SYSTEM recovery rules submit ordinary input without a preceding working
-notification. They use `im_send` and `agent_input`; existing DATA rules are
+notification. They use `im_send` and `agent_input`; valid DATA rules are
 never overwritten.
 
 Native emits and Lua relays share the eight-hop causal limit and original

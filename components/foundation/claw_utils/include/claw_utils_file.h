@@ -51,6 +51,36 @@ esp_err_t claw_utils_file_write_atomic(const char *path, const void *data, size_
  */
 esp_err_t claw_utils_file_restore_backup(const char *path);
 
+/**
+ * @brief Create every missing parent directory of a file path
+ *
+ *        Existing directories are accepted, including FATFS mount roots that reject mkdir with EINVAL.
+ *
+ * @param[in] path  Non-empty file path
+ *
+ * @return
+ *       - ESP_OK               All parent directories exist
+ *       - ESP_ERR_INVALID_ARG  path is NULL or empty
+ *       - ESP_ERR_NO_MEM       Out of memory copying the path
+ *       - ESP_FAIL             A parent cannot be created or is not a directory
+ */
+esp_err_t claw_utils_file_make_parent_dirs(const char *path);
+
+/**
+ * @brief Move an unusable file aside to `<path>.corrupt` so its owner can start empty
+ *
+ *        Replaces an older quarantined copy, so only the latest corrupt file is kept.
+ *
+ * @param[in] path  Non-empty file path
+ *
+ * @return
+ *       - ESP_OK               File moved aside
+ *       - ESP_ERR_INVALID_ARG  path is NULL or empty
+ *       - ESP_ERR_NO_MEM       Out of memory allocating the quarantine path
+ *       - ESP_FAIL             The old copy cannot be removed or the file cannot be renamed
+ */
+esp_err_t claw_utils_file_quarantine(const char *path);
+
 #ifdef __cplusplus
 }
 #endif

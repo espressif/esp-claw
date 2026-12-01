@@ -344,8 +344,11 @@ static esp_err_t start_agent(app_runtime_handle_t rt, const llm_settings_t *llm)
 static esp_err_t apply_startup_settings(app_runtime_handle_t rt, const app_startup_settings_t *settings)
 {
     if (rt->core.scheduler) {
-        ESP_RETURN_ON_ERROR(claw_scheduler_service_apply_settings(rt->core.scheduler, &settings->scheduler), TAG,
-                            "Configure scheduler");
+        // Schedules are optional; the service stays disabled and the rest of the runtime keeps running.
+        esp_err_t err = claw_scheduler_service_apply_settings(rt->core.scheduler, &settings->scheduler);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "Scheduler unavailable: %s", esp_err_to_name(err));
+        }
     }
     if (rt->time_sync) {
         ESP_RETURN_ON_ERROR(claw_time_sync_service_apply_settings(rt->time_sync, &settings->time_sync), TAG,

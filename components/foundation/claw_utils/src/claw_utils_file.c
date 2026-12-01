@@ -17,10 +17,12 @@
 #include "esp_log.h"
 
 #define CLAW_UTILS_FILE_MODE 0644
+#define CLAW_UTILS_DIR_MODE 0755
 
 static const char *TAG = "claw_utils_file";
 static const char s_temp_suffix[] = ".tmp";
 static const char s_backup_suffix[] = ".bak";
+static const char s_corrupt_suffix[] = ".corrupt";
 
 static char *sibling_path(const char *path, const char *suffix, size_t suffix_size)
 {
@@ -159,6 +161,58 @@ esp_err_t claw_utils_file_restore_backup(const char *path)
     }
     esp_err_t err = restore_backup(path, backup_path);
     free(backup_path);
+    return err;
+}
+
+esp_err_t claw_utils_file_make_parent_dirs(const char *path)
+{
+    if (!path || !path[0]) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    char *parent = strdup(path);
+    if (!parent) {
+        return ESP_ERR_NO_MEM;
+    }
+    esp_err_t err = ESP_OK;
+    struct stat st;
+    for (char *p = parent + 1; *p && err == ESP_OK; ++p) {
+        if (*p != '/') {
+            continue;
+        }
+        *p = '\0';
+        // FATFS mount roots reject mkdir with EINVAL, so only create components that are missing.
+        if (stat(parent, &st) != 0 &&
+                (errno != ENOENT || (mkdir(parent, CLAW_UTILS_DIR_MODE) != 0 && errno != EEXIST) || stat(parent, &st) != 0)) {
+            ESP_LOGE(TAG, "Failed to create directory %s errno=%d", parent, errno);
+            err = ESP_FAIL;
+        } else if (!S_ISDIR(st.st_mode)) {
+            ESP_LOGE(TAG, "%s is not a directory", parent);
+            err = ESP_FAIL;
+        }
+        *p = '/';
+    }
+    free(parent);
+    return err;
+}
+
+esp_err_t claw_utils_file_quarantine(const char *path)
+{
+    if (!path || !path[0]) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    char *corrupt_path = sibling_path(path, s_corrupt_suffix, sizeof(s_corrupt_suffix));
+    if (!corrupt_path) {
+        return ESP_ERR_NO_MEM;
+    }
+    // FATFS rename does not replace an existing destination.
+    esp_err_t err = ESP_OK;
+    if (remove_if_exists(corrupt_path) != 0 || rename(path, corrupt_path) != 0) {
+        ESP_LOGE(TAG, "Failed to move %s aside errno=%d", path, errno);
+        err = ESP_FAIL;
+    } else {
+        ESP_LOGE(TAG, "Unusable %s moved to %s", path, corrupt_path);
+    }
+    free(corrupt_path);
     return err;
 }
 

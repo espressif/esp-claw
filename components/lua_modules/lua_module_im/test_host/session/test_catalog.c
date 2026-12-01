@@ -104,6 +104,22 @@ static void restart(void)
     }, &catalog) == ESP_OK);
 }
 
+/* An unusable catalog is set aside unchanged and replaced by an empty one. */
+static void expect_quarantined(const char *json)
+{
+    char corrupt_path[sizeof(catalog_path) + sizeof(".corrupt")];
+    snprintf(corrupt_path, sizeof(corrupt_path), "%s.corrupt", catalog_path);
+    FILE *file = fopen(catalog_path, "wb"); assert(file); assert(fwrite(json, 1, strlen(json), file) == strlen(json)); fclose(file);
+    claw_im_catalog_handle_t handle = NULL;
+    assert(claw_im_catalog_create(&(claw_im_catalog_config_t) {
+        .path = catalog_path, .agent = (void*)1, .publish_input = publish_input
+    }, &handle) == ESP_OK);
+    assert(handle && cJSON_GetArraySize(handle->items) == 0 && handle->activity == 0);
+    assert(access(catalog_path, F_OK) != 0 && errno == ENOENT);
+    file = fopen(corrupt_path, "rb"); assert(file); assert(fseek(file, 0, SEEK_END) == 0 && ftell(file) == (long)strlen(json)); fclose(file);
+    assert(claw_im_catalog_delete(handle) == ESP_OK);
+}
+
 static void invalid_numbers(void)
 {
     const char *const cases[][2] = {{"1.5", "1"}, {"4294967296", "1"}, {"1e999", "1"},
@@ -112,15 +128,10 @@ static void invalid_numbers(void)
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
         char *json = NULL;
         assert(asprintf(&json, "[{\"session\":\"00000000000000000000000000000001\",\"session_id\":%s,\"activity_order\":%s}]", cases[i][0], cases[i][1]) > 0);
-        FILE *file = fopen(catalog_path, "wb"); assert(file); assert(fwrite(json, 1, strlen(json), file) == strlen(json)); fclose(file);
-        claw_im_catalog_handle_t handle = NULL;
-        assert(claw_im_catalog_create(&(claw_im_catalog_config_t) {
-            .path = catalog_path, .agent = (void*)1, .publish_input = publish_input
-        }, &handle) == ESP_ERR_INVALID_RESPONSE);
-        assert(!handle);
-        file = fopen(catalog_path, "rb"); assert(file); assert(fseek(file, 0, SEEK_END) == 0 && ftell(file) == (long)strlen(json)); fclose(file);
+        expect_quarantined(json);
         free(json);
     }
+    expect_quarantined("");
     FILE *file = fopen(catalog_path, "wb"); assert(file);
     fputs("[{\"session\":\"00000000000000000000000000000001\",\"session_id\":4294967295,\"activity_order\":9007199254740991}]", file); fclose(file);
     claw_im_catalog_handle_t handle = NULL;

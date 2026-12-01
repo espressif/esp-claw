@@ -5,13 +5,12 @@
  */
 #include "router_internal.h"
 #include "claw_json.h"
+#include "claw_utils_file.h"
 #include <errno.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
 
 static bool string_field(const cJSON *object, const char *key, size_t max, bool required)
 {
@@ -217,16 +216,6 @@ static void install_rules(claw_event_router_handle_t h, router_rules_t *next)
     router_rules_release(old);
 }
 
-static char *suffix(const char *path, const char *ending)
-{
-    size_t n = strlen(path) + strlen(ending) + 1;
-    char *copy = malloc(n);
-    if (copy) {
-        snprintf(copy, n, "%s%s", path, ending);
-    }
-    return copy;
-}
-
 static esp_err_t read_rules(claw_event_router_handle_t h, const char *path, cJSON **out)
 {
     *out = NULL;
@@ -269,95 +258,14 @@ done:
     return err;
 }
 
-// FAT may not support replace-by-rename. Preserve the committed file in .bak
-// until .new is installed. On failure/crash, never discard that backup.
 static esp_err_t write_rules(claw_event_router_handle_t h, const char *json)
 {
-    if (strlen(json) > h->config.max_document_bytes) {
+    size_t length = strlen(json);
+    if (length > h->config.max_document_bytes) {
         return ESP_ERR_INVALID_SIZE;
     }
-    char *temporary = suffix(h->rules_path, ".new"), *backup = suffix(h->rules_path, ".bak");
-    char *parent = strdup(h->rules_path);
-    esp_err_t err = ESP_ERR_NO_MEM;
-    FILE *file = NULL;
-    struct stat *info = calloc(1, sizeof(*info));
-    if (!temporary || !backup || !parent || !info) {
-        goto done;
-    }
-    err = ESP_FAIL;
-    for (char *p = parent + 1; *p; ++p) {
-        if (*p == '/') {
-            *p = 0;
-            // mkdir on a FATFS mount root returns EINVAL, not EEXIST.
-            if (stat(parent, info) &&
-                    (errno != ENOENT || (mkdir(parent, 0755) && errno != EEXIST) || stat(parent, info))) {
-                goto done;
-            }
-            if (!S_ISDIR(info->st_mode)) {
-                goto done;
-            }
-            *p = '/';
-        }
-    }
-    // Repair an interrupted replacement before beginning another transaction.
-    bool exists = stat(h->rules_path, info) == 0;
-    if (!exists && errno != ENOENT) {
-        goto done;
-    }
-    if (!exists && stat(backup, info) == 0) {
-        if (rename(backup, h->rules_path)) {
-            goto done;
-        }
-        exists = true;
-    } else if (!exists && errno != ENOENT) {
-        goto done;
-    }
-    if (exists && !S_ISREG(info->st_mode)) {
-        goto done;
-    }
-    file = fopen(temporary, "wb");
-    if (!file) {
-        goto done;
-    }
-    size_t length = strlen(json);
-    if (fwrite(json, 1, length, file) != length || fflush(file) || fsync(fileno(file))) {
-        goto done;
-    }
-    if (fclose(file)) {
-        file = NULL;
-        goto done;
-    }
-    file = NULL;
-    if (exists) {
-        if (unlink(backup) && errno != ENOENT) {
-            goto done;
-        }
-        if (rename(h->rules_path, backup)) {
-            goto done;
-        }
-    }
-    if (rename(temporary, h->rules_path)) {
-        if (exists) {
-            (void)rename(backup, h->rules_path);
-        }
-        goto done;
-    }
-    if (exists) {
-        (void)unlink(backup);
-    }
-    err = ESP_OK;
-done:
-    if (file) {
-        fclose(file);
-    }
-    if (err != ESP_OK && temporary) {
-        unlink(temporary);
-    }
-    free(temporary);
-    free(backup);
-    free(parent);
-    free(info);
-    return err;
+    esp_err_t err = claw_utils_file_make_parent_dirs(h->rules_path);
+    return err == ESP_OK ? claw_utils_file_write_atomic(h->rules_path, json, length) : err;
 }
 
 // On success this consumes root; on failure its caller still owns root.
@@ -420,7 +328,7 @@ static esp_err_t commit_rules(claw_event_router_handle_t h, cJSON *root, bool pe
     return ESP_OK;
 }
 
-esp_err_t router_rules_load(claw_event_router_handle_t h, bool recover_missing)
+esp_err_t router_rules_load(claw_event_router_handle_t h, bool recover)
 {
     xSemaphoreTake(h->edits, portMAX_DELAY);
     router_lock(h);
@@ -431,21 +339,20 @@ esp_err_t router_rules_load(claw_event_router_handle_t h, bool recover_missing)
         return ESP_ERR_INVALID_STATE;
     }
     cJSON *root = NULL;
-    esp_err_t err = read_rules(h, h->rules_path, &root);
-    if (err == ESP_ERR_NOT_FOUND) {
-        char *backup = suffix(h->rules_path, ".bak");
-        if (!backup) {
-            err = ESP_ERR_NO_MEM;
-        } else {
-            err = read_rules(h, backup, &root);
-            if (err == ESP_OK && rename(backup, h->rules_path)) {
-                err = ESP_FAIL;
-            }
-            free(backup);
+    // A crash between the two FAT renames leaves the previous committed rules in `.bak`.
+    esp_err_t err = claw_utils_file_restore_backup(h->rules_path);
+    if (err == ESP_OK) {
+        err = read_rules(h, h->rules_path, &root);
+    }
+    if (recover && h->recovery_path && (err == ESP_ERR_INVALID_ARG || err == ESP_ERR_INVALID_SIZE)) {
+        // Startup must not fail on unusable user rules; keep them aside and fall back to the defaults.
+        err = claw_utils_file_quarantine(h->rules_path);
+        if (err == ESP_OK) {
+            err = ESP_ERR_NOT_FOUND;
         }
     }
     bool persist = false;
-    if (err == ESP_ERR_NOT_FOUND && recover_missing && h->recovery_path) {
+    if (err == ESP_ERR_NOT_FOUND && recover && h->recovery_path) {
         err = read_rules(h, h->recovery_path, &root);
         persist = err == ESP_OK;
     }

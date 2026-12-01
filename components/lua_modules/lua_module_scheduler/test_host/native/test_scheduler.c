@@ -20,6 +20,7 @@
 
 extern atomic_bool host_nvs_fail_commit;
 void host_nvs_clear(void);
+void host_nvs_corrupt(void);
 static atomic_int_fast64_t now_ms = INT64_C(1794538123000);
 static atomic_uint publications;
 static atomic_bool block_publish, entered_publish;
@@ -100,9 +101,10 @@ int main(int argc, char **argv)
 {
     assert(argc == 2);
     mount_root = argv[1];
-    char *path = NULL,*system = NULL,*data = NULL,*results = NULL,*backup = NULL;
+    char *path = NULL,*system = NULL,*data = NULL,*results = NULL,*backup = NULL,*corrupt = NULL;
     assert(asprintf(&path, "%s/schedules.json", argv[1]) > 0);
     assert(asprintf(&backup, "%s.bak", path) > 0);
+    assert(asprintf(&corrupt, "%s.corrupt", path) > 0);
     assert(asprintf(&system, "%s/system", argv[1]) > 0);
     assert(asprintf(&data, "%s/data", argv[1]) > 0);
     assert(asprintf(&results, "%s/results", data) > 0);
@@ -259,8 +261,20 @@ int main(int argc, char **argv)
     assert(access(path, F_OK) == 0 && access(backup, F_OK) != 0);
     assert(claw_scheduler_get_snapshot(active_service, "recovered", &snapshot) == ESP_OK);
     assert(claw_scheduler_delete(active_service) == ESP_OK);
+    // Startup discards unreadable runtime state and sets unusable definitions aside.
+    claw_scheduler_entry_t probe = {0};
+    host_nvs_corrupt();
+    assert(claw_scheduler_load_state(path, &probe, 1) == ESP_ERR_INVALID_ARG);
+    assert(claw_scheduler_create(&config, &active_service) == ESP_OK);
+    assert(claw_scheduler_load_state(path, &probe, 1) == ESP_ERR_NOT_FOUND);
+    assert(claw_scheduler_get_snapshot(active_service, "recovered", &snapshot) == ESP_OK && snapshot.run_count == 0);
+    assert(claw_scheduler_delete(active_service) == ESP_OK);
+    put_file(path, "[broken");
+    assert(claw_scheduler_create(&config, &active_service) == ESP_OK);
+    assert(claw_scheduler_list_json(active_service, &json) == ESP_OK && !strcmp(json, "[]")); free(json);
+    assert(access(path, F_OK) != 0 && !unlink(corrupt));
+    assert(claw_scheduler_delete(active_service) == ESP_OK);
     host_nvs_clear();
-    assert(!unlink(path));
     config.await_completion = true;
     assert(claw_scheduler_create(&config, &active_service) == ESP_OK);
     assert(claw_scheduler_parse_item_json_string("{\"id\":\"receipt\",\"kind\":\"once\",\"start_at_ms\":\"1893456000001\"}", item) == ESP_OK);
@@ -287,7 +301,7 @@ int main(int argc, char **argv)
     assert(claw_scheduler_get_snapshot(active_service, "receipt", &snapshot) == ESP_OK);
     assert(snapshot.status == CLAW_SCHEDULER_STATUS_COMPLETED && snapshot.run_count == 1);
     assert(claw_scheduler_delete(active_service) == ESP_OK);
-    host_nvs_clear(); free(path); free(backup); free(system); free(data); free(results); free(item);
+    host_nvs_clear(); free(path); free(backup); free(corrupt); free(system); free(data); free(results); free(item);
     puts("Scheduler lifecycle, concurrency, precision, persistence and real Lua integration passed");
     return 0;
 }

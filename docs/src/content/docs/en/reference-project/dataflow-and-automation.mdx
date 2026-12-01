@@ -21,13 +21,13 @@ The native Agent service consumes Rust Session streams, preserves each accepted 
 
 Recovery rules consume `/session` commands, route ordinary messages to Agent, acknowledge attachments and send Agent outputs. No working notification precedes Agent input by default. No hidden C fallback follows unmatched rules; extend handling through rules and independent Lua scripts.
 
-Fresh recovery rules use native actions for Agent input and final output, creating no forwarding Lua jobs for ordinary text round trips. `/session` remains a Lua job. Existing DATA rules are never overwritten automatically.
+Fresh recovery rules use native actions for Agent input and final output, creating no forwarding Lua jobs for ordinary text round trips. `/session` remains a Lua job. Valid DATA rules are never overwritten automatically.
 
 Source: <LinkToSource relativePath="application/edge_agent/fatfs_image/system/.recovery/router_rules/router_rules.json" />
 
 ## Rule definitions
 
-DATA `router_rules/router_rules.json` contains an ordered array. SYSTEM `.recovery/router_rules/router_rules.json` seeds only a missing DATA file. Corrupt rules fail explicitly and retain their contents. In-flight events keep their snapshot; committed edits affect later events.
+DATA `router_rules/router_rules.json` contains an ordered array. SYSTEM `.recovery/router_rules/router_rules.json` seeds a missing DATA file. At startup, corrupt rules are moved to `router_rules.json.corrupt` and replaced by that seed; `reload` rejects them and keeps the current rules. In-flight events keep their snapshot; committed edits affect later events.
 
 ```json
 {

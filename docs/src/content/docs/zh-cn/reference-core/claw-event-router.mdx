@@ -29,7 +29,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 规则仍为 JSON 数组，支持 `agent_input`、`im_send`、`run_script`、`emit_event` 和 `drop`；没有隐式兜底或 capability registry。有依赖的业务逻辑仍放在 Lua 中，见[数据流与自动化](@lang/reference-project/dataflow-and-automation)。
 
-每个在途事件持有不可变规则快照。CRUD 串行编辑文件，写入并同步临时文件，在 FAT 替换期间保留备份，成功后才交换内存状态；失败保留旧定义。DATA 文件缺失时可恢复有效备份或 SYSTEM 种子；损坏的 DATA 绝不会被静默替换。 快照在开始执行时获取；`read_rules` 同时返回 JSON 和 revision，`replace_rules_json` 拒绝过期版本。revision 只属于当前实例，重启后须重读；旧快照计入容量，停止会等待已接纳的文件事务。
+每个在途事件持有不可变规则快照。CRUD 串行编辑文件，写入并同步临时文件，在 FAT 替换期间保留备份，成功后才交换内存状态；失败保留旧定义。DATA 文件缺失时可恢复有效备份或 SYSTEM 种子；启动时损坏的 DATA 会移到 `.corrupt` 并由 SYSTEM 种子替代，`reload` 则拒绝加载。快照在开始执行时获取；`read_rules` 同时返回 JSON 和 revision，`replace_rules_json` 拒绝过期版本。revision 只属于当前实例，重启后须重读；旧快照计入容量，停止会等待已接纳的文件事务。
 
 JSON 读取返回完整的自有分配，由 `free_buffer` 释放，替代旧固定大小输出缓冲区。超限明确失败，不静默截断。
 

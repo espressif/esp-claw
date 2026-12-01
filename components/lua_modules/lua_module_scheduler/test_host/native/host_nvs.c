@@ -80,6 +80,20 @@ esp_err_t nvs_set_blob(nvs_handle_t h, const char *key, const void *value, size_
     memcpy(copy, value, size); free(pending[h].data); pending[h].data = copy; pending[h].size = size; assert(strlen(key) < 16); strcpy(pending[h].key, key); unlock(); return ESP_OK;
 }
 
+esp_err_t nvs_erase_key(nvs_handle_t h, const char *key)
+{
+    lock(); assert(opened[h]); esp_err_t err = ESP_ERR_NVS_NOT_FOUND;
+    for (unsigned i = 0; i < SLOT_COUNT; ++i) {
+        if (stored[i].key[0] && !strcmp(stored[i].key, key)) {
+            free(stored[i].data);
+            memset(&stored[i], 0, sizeof(stored[i]));
+            err = ESP_OK;
+            break;
+        }
+    }
+    unlock(); return err;
+}
+
 esp_err_t nvs_commit(nvs_handle_t h)
 {
     lock(); assert(opened[h]); if (atomic_load(&host_nvs_fail_commit)) {
@@ -102,6 +116,16 @@ esp_err_t nvs_commit(nvs_handle_t h)
         }
     }
     assert(target < SLOT_COUNT); free(stored[target].data); stored[target] = pending[h]; memset(&pending[h], 0, sizeof(pending[h])); unlock(); return ESP_OK;
+}
+
+void host_nvs_corrupt(void)
+{
+    lock();
+    for (unsigned i = 0; i < SLOT_COUNT; ++i) {
+        if (stored[i].key[0]) {
+            memset(stored[i].data, 0xff, stored[i].size);
+        }
+    } unlock();
 }
 
 void host_nvs_clear(void)

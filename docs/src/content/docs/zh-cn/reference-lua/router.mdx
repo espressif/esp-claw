@@ -17,7 +17,7 @@ return require("router").list()
 
 默认限制：32 条规则、每条八个动作、16 个排队事件、128 KiB 规则文档、每个脚本 5 秒、每个事件 10 秒（包含排队）。脚本超时必须为正且最多 30 秒。队列或 worker 耗尽返回 busy，不会自动重放。
 
-事件元数据不能改变宿主身份、lane 或因果深度。原生 emit 与 Lua 转发共用八跳和原始期限。取消／过期的排队项独立回收，已接纳的外部操作等待真实完成。保存时校验并原子替换定义；损坏文件会保留并拒绝加载。结构与示例见[数据流与自动化](@lang/reference-project/dataflow-and-automation)。
+事件元数据不能改变宿主身份、lane 或因果深度。原生 emit 与 Lua 转发共用八跳和原始期限。取消／过期的排队项独立回收，已接纳的外部操作等待真实完成。保存时校验并原子替换定义；启动时损坏文件会移到 `.corrupt` 并加载恢复规则，`reload` 则拒绝加载并保留当前规则。结构与示例见[数据流与自动化](@lang/reference-project/dataflow-and-automation)。
 
 `snapshot()` 返回同一不可变版本的 `{rules, revision}`；`replace(rules, revision)` 仅在版本仍为当前值时提交，否则返回冲突。revision 是十进制字符串，重新连接或重启后须重读。`stats()` 返回排队／活动／已接纳事件、事件副本字节及保留快照数／字节；`last_result()` 包含实际执行版本。
 

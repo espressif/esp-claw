@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix='claw-router-') as directory:
     (Path(directory) / 'sdkconfig.h').write_text('')
     sources = sorted(p for p in LUA.glob('*.c') if p.name not in {'lua.c', 'luac.c', 'onelua.c'})
     sources += [RUNTIME / ('src/' + n + '.c') for n in ('claw_lua_value', 'claw_lua_vm', 'claw_lua_stdlib', 'claw_lua_runtime', 'claw_lua_result', 'claw_lua_buffer', 'claw_lua_ipc')]
-    sources += [UTILS / ('src/' + n + '.c') for n in ('claw_event', 'claw_event_json', 'claw_json', 'claw_utils_time')]
+    sources += [UTILS / ('src/' + n + '.c') for n in ('claw_event', 'claw_event_json', 'claw_json', 'claw_utils_file', 'claw_utils_time')]
     sources += list((REPO / 'components/lua_modules/lua_module_router/src').glob('*.c'))
     sources += [REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', CJSON / 'cJSON.c', REPO / 'components/lua_modules/lua_module_router/test_host/native/test_router.c']
     modules = [REPO / ('components/lua_modules/lua_module_' + n + '/src') for n in ('router', 'event_publisher')]

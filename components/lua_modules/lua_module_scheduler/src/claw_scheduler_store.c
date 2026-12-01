@@ -11,8 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <unistd.h>
+#include "claw_utils_file.h"
 #include "nvs.h"
 
 #define SCHEDULER_DOCUMENT_MAX_BYTES (256 * 1024)
@@ -282,16 +281,6 @@ esp_err_t claw_scheduler_entry_to_json(const claw_scheduler_entry_t *entry, bool
     return ESP_OK;
 }
 
-static char *scheduler_suffix(const char *path, const char *suffix)
-{
-    size_t length = strlen(path) + strlen(suffix) + 1;
-    char *result = malloc(length);
-    if (result) {
-        snprintf(result, length, "%s%s", path, suffix);
-    }
-    return result;
-}
-
 static esp_err_t scheduler_read_file(const char *path, char **out)
 {
     *out = NULL;
@@ -317,7 +306,11 @@ static esp_err_t scheduler_read_file(const char *path, char **out)
         err = ESP_ERR_NO_MEM;
         goto done;
     }
-    if (fread(text, 1, length, file) != (size_t)length || memchr(text, 0, length)) {
+    if (fread(text, 1, length, file) != (size_t)length) {
+        goto done;
+    }
+    if (memchr(text, 0, length)) {
+        err = ESP_ERR_INVALID_ARG;
         goto done;
     }
     *out = text;
@@ -336,18 +329,10 @@ esp_err_t claw_scheduler_load_items(const char *path, claw_scheduler_entry_t *en
     }
     *count = 0;
     char *text = NULL;
-    esp_err_t err = scheduler_read_file(path, &text);
-    if (err == ESP_ERR_NOT_FOUND) {
-        char *backup = scheduler_suffix(path, ".bak");
-        if (!backup) {
-            return ESP_ERR_NO_MEM;
-        }
-        err = scheduler_read_file(backup, &text);
-        // A crash between the two FAT renames leaves the previous committed definition here.
-        if (err == ESP_OK && rename(backup, path)) {
-            err = ESP_FAIL;
-        }
-        free(backup);
+    // A crash between the two FAT renames leaves the previous committed definition in `.bak`.
+    esp_err_t err = claw_utils_file_restore_backup(path);
+    if (err == ESP_OK) {
+        err = scheduler_read_file(path, &text);
     }
     if (err != ESP_OK) {
         free(text);
@@ -378,83 +363,6 @@ esp_err_t claw_scheduler_load_items(const char *path, claw_scheduler_entry_t *en
         entries[(*count)++].occupied = true;
     }
     cJSON_Delete(root);
-    return err;
-}
-
-static esp_err_t scheduler_write_file(const char *path, const char *text)
-{
-    if (strlen(text) > SCHEDULER_DOCUMENT_MAX_BYTES) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-    char *temporary = scheduler_suffix(path, ".new");
-    char *backup = scheduler_suffix(path, ".bak");
-    char *parent = strdup(path);
-    esp_err_t err = ESP_ERR_NO_MEM;
-    FILE *file = NULL;
-    struct stat info;
-    if (!temporary || !backup || !parent) {
-        goto done;
-    }
-    err = ESP_FAIL;
-    for (char *p = parent + 1; *p; ++p) {
-        if (*p == '/') {
-            *p = 0;
-            // Existing FATFS mount roots reject mkdir with EINVAL.
-            if (stat(parent, &info) &&
-                    (errno != ENOENT || (mkdir(parent, 0755) && errno != EEXIST) || stat(parent, &info))) {
-                goto done;
-            }
-            if (!S_ISDIR(info.st_mode)) {
-                goto done;
-            }
-            *p = '/';
-        }
-    }
-    file = fopen(temporary, "wb");
-    if (!file) {
-        goto done;
-    }
-    if (fwrite(text, 1, strlen(text), file) != strlen(text) || fflush(file) || fsync(fileno(file))) {
-        goto done;
-    }
-    if (fclose(file)) {
-        file = NULL;
-        goto done;
-    }
-    file = NULL;
-    bool exists = stat(path, &info) == 0;
-    if (!exists && errno != ENOENT) {
-        goto done;
-    }
-    if (exists && !S_ISREG(info.st_mode)) {
-        goto done;
-    }
-    if (exists) {
-        if (unlink(backup) && errno != ENOENT) {
-            goto done;
-        }
-        if (rename(path, backup)) {
-            goto done;
-        }
-    }
-    if (rename(temporary, path)) {
-        if (exists) {
-            (void)rename(backup, path);
-        }
-        goto done;
-    }
-    if (exists) {
-        (void)unlink(backup);
-    }
-    err = ESP_OK;
-done:
-    if (file) {
-        fclose(file);
-    }
-    if (err != ESP_OK && temporary) {
-        unlink(temporary);
-    }
-    free(temporary); free(backup); free(parent);
     return err;
 }
 
@@ -489,7 +397,11 @@ esp_err_t claw_scheduler_save_items(const char *path, const claw_scheduler_entry
     if (!text) {
         return ESP_ERR_NO_MEM;
     }
-    esp_err_t err = scheduler_write_file(path, text);
+    size_t length = strlen(text);
+    esp_err_t err = length > SCHEDULER_DOCUMENT_MAX_BYTES ? ESP_ERR_INVALID_SIZE : claw_utils_file_make_parent_dirs(path);
+    if (err == ESP_OK) {
+        err = claw_utils_file_write_atomic(path, text, length);
+    }
     free(text);
     return err;
 }
@@ -531,6 +443,23 @@ esp_err_t claw_scheduler_save_state(const char *schedules_path, const claw_sched
     }
     free(text);
     return err;
+}
+
+esp_err_t claw_scheduler_clear_state(const char *schedules_path)
+{
+    char key[SCHEDULER_NVS_KEY_LEN];
+    scheduler_state_key(schedules_path, key);
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open(SCHEDULER_NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nvs_erase_key(handle, key);
+    if (err == ESP_OK) {
+        err = nvs_commit(handle);
+    }
+    nvs_close(handle);
+    return err == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : err;
 }
 
 esp_err_t claw_scheduler_load_state(const char *schedules_path, claw_scheduler_entry_t *entries, size_t count)

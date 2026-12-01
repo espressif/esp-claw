@@ -21,13 +21,13 @@ import RouterRulesSchema from '@/assets/router_rules.schema.json?raw';
 
 恢复规则消费 `/session` 命令，将普通消息交给 Agent、确认附件并发送 Agent 输出。默认不在 Agent 输入前发送工作中提示。未匹配规则后不会运行隐藏 C 兜底；扩展处理使用规则和独立 Lua 脚本。
 
-新的恢复规则对 Agent 输入和最终输出使用原生动作，普通文本往返不创建转发 Lua job。`/session` 仍使用 Lua job；不会自动覆盖已有 DATA 规则。
+新的恢复规则对 Agent 输入和最终输出使用原生动作，普通文本往返不创建转发 Lua job。`/session` 仍使用 Lua job；不会自动覆盖有效的 DATA 规则。
 
 Source: <LinkToSource relativePath="application/edge_agent/fatfs_image/system/.recovery/router_rules/router_rules.json" />
 
 ## 规则定义
 
-DATA 的 `router_rules/router_rules.json` 是有序数组。SYSTEM 的 `.recovery/router_rules/router_rules.json` 仅为缺失 DATA 文件提供种子。损坏规则明确失败并保留内容；在途事件使用原快照，已提交编辑影响后续事件。
+DATA 的 `router_rules/router_rules.json` 是有序数组。SYSTEM 的 `.recovery/router_rules/router_rules.json` 为缺失的 DATA 文件提供种子。启动时损坏规则会移到 `router_rules.json.corrupt` 并由该种子替代，`reload` 则拒绝加载并保留当前规则；在途事件使用原快照，已提交编辑影响后续事件。
 
 ```json
 {

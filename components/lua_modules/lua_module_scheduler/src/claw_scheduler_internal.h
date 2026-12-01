@@ -58,6 +58,7 @@ esp_err_t claw_scheduler_load_state(const char *schedules_path,
 esp_err_t claw_scheduler_save_state(const char *schedules_path,
                                     const claw_scheduler_entry_t *entries,
                                     size_t entry_count);
+esp_err_t claw_scheduler_clear_state(const char *schedules_path);
 esp_err_t claw_scheduler_entry_to_json(const claw_scheduler_entry_t *entry,
                                        bool include_runtime,
                                        bool include_definition,

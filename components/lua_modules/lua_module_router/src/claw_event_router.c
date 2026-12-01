@@ -682,7 +682,7 @@ esp_err_t claw_event_router_stop(claw_event_router_handle_t h, uint32_t wait_ms)
     xSemaphoreGive(h->wake);
     router_unlock(h);
     // A caller-owned file transaction admitted before stop must finish; no
-    // task/VM holding edits may be destroyed while .new/.bak is in flight.
+    // task/VM holding edits may be destroyed while .tmp/.bak is in flight.
     int64_t remaining = deadline - esp_timer_get_time();
     TickType_t ticks = remaining > 0 ? pdMS_TO_TICKS((uint32_t)((remaining + 999) / 1000)) : 0;
     if (!xSemaphoreTake(h->edits, ticks)) {

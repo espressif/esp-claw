@@ -73,6 +73,68 @@ void claw_im_catalog_notify(claw_im_catalog_handle_t handle)
     }
 }
 
+/* Returns ESP_ERR_INVALID_RESPONSE or ESP_ERR_INVALID_SIZE only for unusable file content. */
+static esp_err_t load_items(claw_im_catalog_handle_t handle)
+{
+    FILE *file = fopen(handle->path, "rb");
+    if (!file) {
+        if (errno != ENOENT) {
+            return ESP_FAIL;
+        }
+        handle->items = cJSON_CreateArray();
+        return handle->items ? ESP_OK : ESP_ERR_NO_MEM;
+    }
+    esp_err_t err = fseek(file, 0, SEEK_END) == 0 ? ESP_OK : ESP_FAIL;
+    long size = ftell(file);
+    if (err == ESP_OK && (size < 0 || size > CATALOG_MAX_BYTES)) {
+        err = ESP_ERR_INVALID_SIZE;
+    }
+    char *text = err == ESP_OK ? calloc(1, (size_t)size + 1) : NULL;
+    if (err == ESP_OK && !text) {
+        err = ESP_ERR_NO_MEM;
+    }
+    if (err == ESP_OK && (fseek(file, 0, SEEK_SET) != 0 || fread(text, 1, size, file) != size)) {
+        err = ESP_FAIL;
+    }
+    if (err == ESP_OK && !memchr(text, 0, (size_t)size)) {
+        handle->items = cJSON_ParseWithLengthOpts(text, (size_t)size + 1, NULL, true);
+    }
+    free(text);
+    fclose(file);
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (!cJSON_IsArray(handle->items) || cJSON_GetArraySize(handle->items) > CATALOG_MAX_ITEMS) {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    cJSON *item;
+    cJSON_ArrayForEach(item, handle->items) {
+        double id = cJSON_GetNumberValue(cJSON_GetObjectItem(item, "session_id"));
+        double activity = cJSON_GetNumberValue(cJSON_GetObjectItem(item, "activity_order"));
+        if (strlen(str(item, "session")) != 32 || !isfinite(id) || id < 1 || id > UINT32_MAX || floor(id) != id ||
+                !isfinite(activity) || activity < 0 || activity > CATALOG_MAX_ACTIVITY_ORDER || floor(activity) != activity) {
+            return ESP_ERR_INVALID_RESPONSE;
+        }
+        if (activity > handle->activity) {
+            handle->activity = activity;
+        }
+    }
+    return ESP_OK;
+}
+
+/* The catalog is only an index; set an unusable file aside so the runtime still starts. */
+static esp_err_t quarantine_items(claw_im_catalog_handle_t handle)
+{
+    esp_err_t err = claw_utils_file_quarantine(handle->path);
+    if (err != ESP_OK) {
+        return err;
+    }
+    cJSON_Delete(handle->items);
+    handle->activity = 0;
+    handle->items = cJSON_CreateArray();
+    return handle->items ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
 esp_err_t claw_im_catalog_create(const claw_im_catalog_config_t *config, claw_im_catalog_handle_t *ret_handle)
 {
     if (!config || !config->agent || !config->path || !ret_handle) {
@@ -96,67 +158,22 @@ esp_err_t claw_im_catalog_create(const claw_im_catalog_config_t *config, claw_im
         return ESP_ERR_NO_MEM;
     }
     err = claw_utils_file_restore_backup(handle->path);
-    if (err != ESP_OK) {
-        vSemaphoreDelete(handle->lock);
-        free(handle);
-        return err;
+    if (err == ESP_OK) {
+        err = load_items(handle);
     }
-    FILE *file = fopen(handle->path, "rb");
-    if (!file) {
-        if (errno != ENOENT) {
-            err = ESP_FAIL;
-        } else {
-            handle->items = cJSON_CreateArray();
-        }
-    } else {
-        if (fseek(file, 0, SEEK_END) != 0) {
-            err = ESP_FAIL;
-        }
-        long size = ftell(file);
-        if (size < 0 || size > CATALOG_MAX_BYTES) {
-            err = ESP_ERR_INVALID_SIZE;
-        }
-        char *text = err == ESP_OK ? calloc(1, (size_t)size + 1) : NULL;
-        if (err == ESP_OK && !text) {
-            err = ESP_ERR_NO_MEM;
-        }
-        if (err == ESP_OK && (fseek(file, 0, SEEK_SET) != 0 || fread(text, 1, size, file) != size)) {
-            err = ESP_FAIL;
-        }
-        if (err == ESP_OK && !memchr(text, 0, (size_t)size)) {
-            handle->items = cJSON_ParseWithLengthOpts(text, (size_t)size + 1, NULL, true);
-        }
-        free(text);
-        fclose(file);
-    }
-    if (err == ESP_OK && (!cJSON_IsArray(handle->items) || cJSON_GetArraySize(handle->items) > CATALOG_MAX_ITEMS)) {
-        err = ESP_ERR_INVALID_RESPONSE;
-    }
-    cJSON *item;
-    cJSON_ArrayForEach(item, handle->items) {
-        double id = cJSON_GetNumberValue(cJSON_GetObjectItem(item, "session_id"));
-        double activity = cJSON_GetNumberValue(cJSON_GetObjectItem(item, "activity_order"));
-        if (strlen(str(item, "session")) != 32 || !isfinite(id) || id < 1 || id > UINT32_MAX || floor(id) != id ||
-                !isfinite(activity) || activity < 0 || activity > CATALOG_MAX_ACTIVITY_ORDER || floor(activity) != activity) {
-            err = ESP_ERR_INVALID_RESPONSE;
-            break;
-        }
-        if (activity > handle->activity) {
-            handle->activity = activity;
-        }
+    if (err == ESP_ERR_INVALID_RESPONSE || err == ESP_ERR_INVALID_SIZE) {
+        err = quarantine_items(handle);
     }
     if (err != ESP_OK) {
         cJSON_Delete(handle->items);
         handle->items = NULL;
         vSemaphoreDelete(handle->lock);
         free(handle);
+        return err;
     }
-    if (err == ESP_OK) {
-        *ret_handle = handle;
-    }
-    return err;
+    *ret_handle = handle;
+    return ESP_OK;
 }
-
 static cJSON *find_locked(claw_im_catalog_handle_t handle, const char *id, uint32_t session_id)
 {
     cJSON *item;

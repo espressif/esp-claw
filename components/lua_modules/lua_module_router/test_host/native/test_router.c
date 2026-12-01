@@ -101,6 +101,10 @@ int __wrap_rename(const char *from, const char *to)
         errno = EIO;
         return -1;
     }
+    if (access(to, F_OK) == 0) {
+        errno = EEXIST; // Match ESP-IDF FATFS, which never replaces an existing destination.
+        return -1;
+    }
     return __real_rename(from, to);
 }
 
@@ -941,7 +945,18 @@ int main(int argc, char **argv)
     options.script_timeout_ms = 1000;
     options.im_send = native_send;
     options.on_result = on_result;
+    // Unusable rules at startup are set aside and replaced by the recovery defaults.
+    char *router_dir, *corrupt, *loaded = NULL, quarantined[16] = {0};
+    assert(asprintf(&router_dir, "%s/router", data) > 0);
+    assert(asprintf(&corrupt, "%s.corrupt", rules) > 0);
+    assert(!mkdir(router_dir, 0755));
+    file(rules, "[broken");
     assert(claw_event_router_create(&options, &router) == ESP_OK);
+    assert(claw_event_router_list_rules_json(router, &loaded) == ESP_OK && !strcmp(loaded, "[]"));
+    FILE *f = fopen(corrupt, "rb");
+    assert(f && fread(quarantined, 1, sizeof(quarantined) - 1, f) == strlen("[broken") && !fclose(f));
+    assert(!strcmp(quarantined, "[broken"));
+    free(loaded); free(corrupt); free(router_dir);
     assert(lua_module_router_register(runtime, router) == ESP_OK);
     assert(lua_module_event_publisher_register(runtime, router) == ESP_OK);
     assert(claw_lua_runtime_register_module(runtime, "probe", probe_open, NULL, NULL) == ESP_OK);
@@ -1001,7 +1016,7 @@ int main(int argc, char **argv)
     pthread_mutex_unlock(&result_lock);
     char *before = NULL, *after = NULL;
     assert(claw_event_router_list_rules_json(router, &before) == ESP_OK);
-    atomic_store(&fail_rename, 2); // fail installing .new after committed file moved to .bak
+    atomic_store(&fail_rename, 3); // fail installing .tmp after committed file moved to .bak
     assert(claw_event_router_update_rule_json(router, old) != ESP_OK);
     assert(claw_event_router_reload(router) == ESP_OK);
     assert(claw_event_router_list_rules_json(router, &after) == ESP_OK);

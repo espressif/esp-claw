@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "claw_task.h"
+#include "claw_utils_file.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -99,7 +100,27 @@ static esp_err_t scheduler_save_definition(claw_scheduler_handle_t handle)
     return err;
 }
 
-static esp_err_t scheduler_load(claw_scheduler_handle_t handle)
+static bool scheduler_unusable(esp_err_t err)
+{
+    return err == ESP_ERR_INVALID_ARG || err == ESP_ERR_INVALID_SIZE;
+}
+
+static void scheduler_reset_runtime(claw_scheduler_entry_t *entries, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        claw_scheduler_entry_t *entry = &entries[i];
+        entry->status = entry->item.enabled ? CLAW_SCHEDULER_STATUS_SCHEDULED : CLAW_SCHEDULER_STATUS_DISABLED;
+        entry->next_fire_ms = -1;
+        entry->last_fire_ms = 0;
+        entry->last_success_ms = 0;
+        entry->run_count = 0;
+        entry->missed_count = 0;
+        entry->last_error_code = ESP_OK;
+    }
+}
+
+/* With recover set (startup), unusable files are set aside instead of failing the service. */
+static esp_err_t scheduler_load(claw_scheduler_handle_t handle, bool recover)
 {
     for (size_t i = 0; i < handle->capacity; ++i) {
         if ((handle->entries[i].publishing || handle->entries[i].pending_event_id[0])) {
@@ -112,17 +133,25 @@ static esp_err_t scheduler_load(claw_scheduler_handle_t handle)
     }
     size_t count = 0;
     esp_err_t err = claw_scheduler_load_items(handle->schedules_path, entries, handle->capacity, &count);
+    if (recover && scheduler_unusable(err)) {
+        memset(entries, 0, handle->capacity * sizeof(*entries));
+        count = 0;
+        err = claw_utils_file_quarantine(handle->schedules_path);
+    }
     if (err == ESP_ERR_NOT_FOUND) {
         err = ESP_OK;
     }
     if (err != ESP_OK) {
         goto done;
     }
-    for (size_t i = 0; i < count; ++i) {
-        entries[i].status = entries[i].item.enabled ? CLAW_SCHEDULER_STATUS_SCHEDULED : CLAW_SCHEDULER_STATUS_DISABLED;
-        entries[i].next_fire_ms = -1;
-    }
+    scheduler_reset_runtime(entries, count);
     err = claw_scheduler_load_state(handle->schedules_path, entries, handle->capacity);
+    if (recover && scheduler_unusable(err)) {
+        // Runtime state is a best-effort checkpoint; restart from the definitions alone.
+        ESP_LOGW(TAG, "Discarding unreadable runtime state: %s", esp_err_to_name(err));
+        scheduler_reset_runtime(entries, count);
+        err = claw_scheduler_clear_state(handle->schedules_path);
+    }
     if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) {
         goto done;
     }
@@ -375,7 +404,7 @@ esp_err_t claw_scheduler_create(const claw_scheduler_config_t *config, claw_sche
         err = ESP_ERR_NO_MEM;
         goto failed;
     }
-    err = scheduler_load(handle);
+    err = scheduler_load(handle, true);
     if (err != ESP_OK) {
         goto failed;
     }
@@ -454,7 +483,7 @@ esp_err_t claw_scheduler_reload(claw_scheduler_handle_t handle)
         return ESP_ERR_INVALID_ARG;
     }
     scheduler_lock(handle);
-    esp_err_t err = scheduler_load(handle);
+    esp_err_t err = scheduler_load(handle, false);
     scheduler_unlock(handle);
     return err;
 }

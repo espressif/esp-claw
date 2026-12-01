@@ -175,7 +175,7 @@ typedef void (*claw_event_router_result_cb_t)(const claw_event_t *event, const c
 typedef struct {
     claw_lua_runtime_handle_t runtime;            /*!< Borrowed Lua runtime; must outlive router and all its jobs */
     const char *rules_path;                       /*!< Required writable path to the rules JSON document */
-    const char *recovery_rules_path;              /*!< Optional read-only seed; used only when rules_path is missing */
+    const char *recovery_rules_path;              /*!< Optional read-only seed; used at create when rules_path is missing or unusable */
     size_t max_rules;                             /*!< Maximum number of rules (1..128) */
     size_t max_actions_per_rule;                  /*!< Maximum actions per rule (1..16) */
     size_t max_document_bytes;                    /*!< Maximum rules JSON document size (up to 256 KiB) */
@@ -213,8 +213,8 @@ typedef struct {
 /**
  * @brief Create an event router instance and load its initial rules snapshot
  *
- *        Unknown fields/actions fail explicitly; corrupt rules files are never replaced
- *        by recovery defaults.
+ *        An unusable rules file is moved to `<rules_path>.corrupt` and replaced by the recovery
+ *        rules, so a damaged file cannot block startup.
  *
  * @param[in]  config  Router configuration; paths are copied, runtime and callbacks are borrowed
  * @param[out] out     Created router handle, NULL on failure
