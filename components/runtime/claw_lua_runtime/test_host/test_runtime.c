@@ -270,7 +270,7 @@ static void test_script_environment(claw_lua_runtime_handle_t runtime, const cla
     free(leak);
     // print flushes pending io.write output first; stderr shares the job log.
     assert(claw_lua_runtime_tail(runtime, id, context, 0, 256, &tail) == ESP_OK);
-    assert(strstr(tail, "wp\\u000ae\\u000a"));
+    assert(strstr(tail, "wp\\ne\\n"));
     free(tail); free(dir); free(path); free(outside); free(args);
 }
 
@@ -349,8 +349,8 @@ int main(int argc, char **argv)
     json = wait_job(runtime, warn_id, &context, CLAW_LUA_JOB_DONE); free(json);
     char *warn_tail = NULL;
     assert(claw_lua_runtime_tail(runtime, warn_id, &context, 0, 256, &warn_tail) == ESP_OK);
-    assert(strstr(warn_tail, "Lua warning: ab\\u000a") && !strstr(warn_tail, "hidden"));
-    assert(strstr(warn_tail, "Lua warning: error in __gc (") && strstr(warn_tail, "gc boom)\\u000a"));
+    assert(strstr(warn_tail, "Lua warning: ab\\n") && !strstr(warn_tail, "hidden"));
+    assert(strstr(warn_tail, "Lua warning: error in __gc (") && strstr(warn_tail, "gc boom)\\n"));
     free(warn_tail);
 
     json = run(runtime, &context, "error(setmetatable({}, {__tostring=function() return 'custom failure' end}))", CLAW_LUA_JOB_FAILED);
@@ -367,9 +367,9 @@ int main(int argc, char **argv)
     char wrap_expected[300] = "\"log\":\"";
     size_t wrap_used = strlen(wrap_expected);
     memset(wrap_expected + wrap_used, 'a', 154); wrap_used += 154;
-    memcpy(wrap_expected + wrap_used, "\\u000a", 6); wrap_used += 6;
+    memcpy(wrap_expected + wrap_used, "\\n", 2); wrap_used += 2;
     memset(wrap_expected + wrap_used, 'b', 100); wrap_used += 100;
-    memcpy(wrap_expected + wrap_used, "\\u000a\"", 8);
+    memcpy(wrap_expected + wrap_used, "\\n\"", 4);
     assert(claw_lua_runtime_tail(runtime, wrap_id, &context, 0, 256, &wrap_tail) == ESP_OK);
     assert(strstr(wrap_tail, wrap_expected) && strstr(wrap_tail, "\"log_truncated\":true"));
     free(wrap_tail);

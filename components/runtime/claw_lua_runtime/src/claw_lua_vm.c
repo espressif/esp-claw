@@ -229,6 +229,16 @@ const char *claw_lua_runtime_script_path(lua_State *L)
     return call && call->request ? call->request->path : NULL;
 }
 
+size_t claw_lua_runtime_inline_result_limit(lua_State *L)
+{
+    const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
+    if (!call) {
+        return 0;
+    }
+    size_t request_limit = call->request ? call->request->max_inline_result_bytes : 0;
+    return request_limit ? request_limit : claw_lua_runtime_config(call->runtime)->max_inline_result_bytes;
+}
+
 uint32_t claw_lua_runtime_remaining_ms(lua_State *L, uint32_t operation_ms)
 {
     claw_lua_vm_t *vm = vm_from_state(L);

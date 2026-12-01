@@ -1,8 +1,8 @@
 -- Restricted shell-style commands over the standard io/os libraries and device modules.
 local M = {}
 
-local DEFAULT_MAX_BYTES = 8192
-local MAX_OUTPUT_BYTES = 65536
+-- Output keeps 1/N of the job's inline result limit as JSON escaping headroom, so it stays inline.
+local INLINE_HEADROOM_DIVISOR = 8
 local PIPE_MAX_BYTES = 262144
 local EDIT_MAX_BYTES = 262144
 local EDIT_NEW_SUFFIX = ".edit-new"
@@ -39,15 +39,21 @@ local Sink = {}
 Sink.__index = Sink
 
 function Sink:write(text)
+    self.total = self.total + #text
+    if self.truncated then
+        return
+    end
     local room = self.limit - self.size
     if #text > room then
-        if room > 0 then
-            self.parts[#self.parts + 1] = text:sub(1, room)
-        end
-        self.size, self.truncated = self.limit, true
         if self.strict then
             error(Full, 0)
         end
+        -- Cut on a UTF-8 character boundary; results must stay valid text.
+        while room > 0 and (text:byte(room + 1) & 0xC0) == 0x80 do
+            room = room - 1
+        end
+        self.parts[#self.parts + 1] = text:sub(1, room)
+        self.size, self.truncated = self.size + room, true
         return
     end
     self.parts[#self.parts + 1] = text
@@ -63,7 +69,7 @@ function Sink:text()
 end
 
 local function sink(limit, strict)
-    return setmetatable({parts = {}, size = 0, limit = limit, strict = strict}, Sink)
+    return setmetatable({parts = {}, size = 0, total = 0, limit = limit, strict = strict}, Sink)
 end
 
 -- Redirection target; a write error fails the command.
@@ -343,12 +349,28 @@ command("head", "head [-n N | -N] [-c BYTES] [FILE...]", function(ctx, args, inp
     end
 end)
 
-command("tail", "tail [-n N | -n +K | -N] [FILE...]: +K starts at line K", function(ctx, args, input, out)
-    local options, operands = parse("tail", count_shorthand(args), nil, "n")
+command("tail", "tail [-n N | -n +K | -N] [-c +K] [FILE...]: +K starts at line or byte K", function(ctx, args, input, out)
+    local options, operands = parse("tail", count_shorthand(args), nil, "nc")
+    local list = sources(ctx, "tail", operands, input)
+    if options.c then
+        local start = to_integer("tail", "-c", options.c:match("^%+(%d+)$") or fail("tail: -c takes +K, got '%s'", options.c), 1)
+        for index, source in ipairs(list) do
+            banner(out, list, index)
+            if source.text then
+                out:write(source.text:sub(start))
+            else
+                local file <close> = open_file("tail", source.path)
+                file:seek("set", start - 1)
+                for chunk in file:lines(CHUNK_BYTES) do
+                    out:write(chunk)
+                end
+            end
+        end
+        return
+    end
     local count = tostring(options.n or DEFAULT_LINES)
     local from = count:sub(1, 1) == "+" and to_integer("tail", "-n", count:sub(2), 1)
     local keep = not from and to_integer("tail", "-n", count)
-    local list = sources(ctx, "tail", operands, input)
     for index, source in ipairs(list) do
         banner(out, list, index)
         local ring, total = {}, 0
@@ -1318,9 +1340,15 @@ end
 
 -- Run the command list from build(). merged sends stderr into stdout as sh.run does; otherwise lost
 -- stdout makes a successful status 1, as the caller cannot tell the text is incomplete.
-local function shell(build, options, max_bytes, merged)
+local function output_limit()
+    local limit = assert(require("runtime").context()).max_inline_result_bytes
+    return limit - limit // INLINE_HEADROOM_DIVISOR
+end
+
+local function shell(build, options, merged)
+    local max_bytes = output_limit()
     local ctx = {stdout = sink(max_bytes)}
-    ctx.stderr = merged and ctx.stdout or sink(MAX_OUTPUT_BYTES)
+    ctx.stderr = merged and ctx.stdout or sink(max_bytes)
     local ok, status = pcall(function()
         local list = build()
         local base = new_context(options)
@@ -1336,12 +1364,13 @@ local function shell(build, options, max_bytes, merged)
     end
     local notes = ctx.stderr.parts
     if ctx.stdout.truncated then
-        notes[#notes + 1] = string.format("%s[output truncated at %d bytes; narrow it with head, tail, grep or sed -n, or raise max_bytes]\n",
-            merged and "\n" or "", max_bytes)
+        local kept = ctx.stdout.size
+        notes[#notes + 1] = string.format("%s[output truncated at %d of %d bytes; append '| tail -c +%d' to read the rest, "
+            .. "or narrow it with grep or sed -n]\n", merged and "\n" or "", kept, ctx.stdout.total, kept + 1)
         status = (merged or status ~= 0) and status or STATUS_FAILURE
     end
     if not merged and ctx.stderr.truncated then
-        notes[#notes + 1] = string.format("\n[stderr truncated at %d bytes]\n", MAX_OUTPUT_BYTES)
+        notes[#notes + 1] = string.format("\n[stderr truncated at %d bytes]\n", max_bytes)
     end
     return ctx, status
 end
@@ -1364,16 +1393,19 @@ local function protected(fn, ...)
     error(result, 0)
 end
 
-local function check_options(options, default_max_bytes)
+local RUN_OPTIONS = {cwd = true}
+local EDIT_OPTIONS = {cwd = true, all = true}
+
+local function check_options(options, allowed)
     if options ~= nil and type(options) ~= "table" then
         error("options must be a table", 3)
     end
-    options = options or {}
-    local max_bytes = options.max_bytes or default_max_bytes
-    if math.type(max_bytes) ~= "integer" or max_bytes < 1 or max_bytes > MAX_OUTPUT_BYTES then
-        error("max_bytes must be an integer in 1.." .. MAX_OUTPUT_BYTES, 3)
+    for key in pairs(options or {}) do
+        if not allowed[key] then
+            error("unknown option '" .. tostring(key) .. "'", 3)
+        end
     end
-    return options, max_bytes
+    return options or {}
 end
 
 local function check_command(command_line)
@@ -1387,16 +1419,12 @@ end
 
 function M.run(command_line, options)
     local build = check_command(command_line)
-    local max_bytes
-    options, max_bytes = check_options(options, DEFAULT_MAX_BYTES)
-    return result(shell(build, options, max_bytes, true))
+    return result(shell(build, check_options(options, RUN_OPTIONS), true))
 end
 
 function M.execute(command_line, options)
     local build = check_command(command_line)
-    local max_bytes
-    options, max_bytes = check_options(options, MAX_OUTPUT_BYTES)
-    local ctx, status = shell(build, options, max_bytes, false)
+    local ctx, status = shell(build, check_options(options, RUN_OPTIONS), false)
     return ctx.stdout:text(), ctx.stderr:text(), status
 end
 
@@ -1404,7 +1432,7 @@ function M.edit(path, old, new, options)
     if type(path) ~= "string" or type(old) ~= "string" or old == "" or type(new) ~= "string" then
         error("edit expects path, non-empty old text and new text strings", 2)
     end
-    options = check_options(options, DEFAULT_MAX_BYTES)
+    options = check_options(options, EDIT_OPTIONS)
     return protected(function()
         local ctx = new_context(options)
         local target = resolve(ctx, path)
@@ -1462,7 +1490,7 @@ return setmetatable(M, {__index = function(_, name)
                 end
             end
             local list = {{pipeline = {{argv = {name, table.unpack(args, 1, args.n)}}}}}
-            return result(shell(function() return list end, {}, DEFAULT_MAX_BYTES, true))
+            return result(shell(function() return list end, {}, true))
         end
     end
 end})

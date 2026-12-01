@@ -30,8 +30,10 @@ static int runtime_context(lua_State *L)
         return claw_lua_module_error(L, "invalid_state", "no execution context");
     }
     static const char *sources[] = {"model", "router", "console", "service", "mcp"};
-    lua_createtable(L, 0, 10);
+    lua_createtable(L, 0, 11);
     runtime_text(L, "source", sources[context->source]);
+    lua_pushinteger(L, (lua_Integer)claw_lua_runtime_inline_result_limit(L));
+    lua_setfield(L, -2, "max_inline_result_bytes");
     runtime_text(L, "script_path", claw_lua_runtime_script_path(L));
     runtime_text(L, "job_id", claw_lua_runtime_job_id(L));
     runtime_text(L, "principal", context->principal);

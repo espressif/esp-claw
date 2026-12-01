@@ -87,8 +87,8 @@ command or changes process state:
   `io.stdout` and `io.stderr`, and returns `true|nil, "exit", status`.
   `io.popen(command)` runs the command to completion and returns a read-only
   file over its stdout that holds an open-file slot; `close` returns the exit
-  status, and mode `"w"` fails with `ENOTSUP`. `sh` captures at most 64 KiB of
-  stdout; cut output adds a note on stderr and makes the status 1. Without `command_module`,
+  status, and mode `"w"` fails with `ENOTSUP`. `sh` captures stdout up to its output limit,
+  derived from the job's inline result limit; cut output adds a note on stderr and makes the status 1. Without `command_module`,
   `os.execute()` returns `false`, a command fails with `ENOSYS` and `io.popen`
   raises its standard "not supported" error.
 - `debug` contains `traceback` and `getinfo` without option `f`, so a script

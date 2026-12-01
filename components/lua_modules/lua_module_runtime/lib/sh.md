@@ -13,11 +13,10 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
 
 - `run(command, options?)` merges stderr into stdout and returns the text when the exit status is
   0, otherwise `nil, {code = "command_failed", message, status, output}`; return both and report
-  `message` instead of retrying variations. Options: `cwd`, the
-  absolute starting directory (default: the DATA root), and `max_bytes`, the output limit 1–65536
-  (default 8192).
-- `execute(command, options?)` returns `stdout, stderr, status` like a POSIX shell; `max_bytes`
-  defaults to 65536, and cut stdout turns status 0 into 1. `os.execute` and `io.popen` use it.
+  `message` instead of retrying variations. Option: `cwd`, the absolute starting directory
+  (default: the DATA root); other keys raise an error.
+- `execute(command, options?)` returns `stdout, stderr, status` like a POSIX shell; cut stdout turns
+  status 0 into 1. `os.execute` and `io.popen` use it.
 - `<name>(arg, ...)`, for example `sh.grep("-n", "TODO", path)`, runs one command with literal
   string arguments, without quoting or globbing, and returns like `run`.
 - `edit(path, old, new, options?)` replaces the exact text `old` in a file of at most 256 KiB and
@@ -34,14 +33,15 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
 - `&`, here-documents, unquoted `$`, backticks and parentheses are rejected; quote patterns such as
   `'end$'`. `cd` changes the directory for later commands of the same call.
 - Exit status: 0 success, 1 failure (`grep` without a match too), 2 syntax error, 127 unknown command.
-- Output over `max_bytes` is dropped while commands run to completion; an
-  `[output truncated ...]` note follows.
+- Output is kept to 7/8 of `runtime.context().max_inline_result_bytes`, leaving room for JSON
+  escaping. The rest is dropped while commands run to completion, followed by
+  `[output truncated at N of TOTAL bytes; append '| tail -c +N+1' to read the rest ...]`.
 - `COMMAND --help` prints usage; `help` lists commands. Unsupported options fail.
 
 ## Commands
 
 - Files: `pwd`, `cd`, `ls [-alh]`, `cat [-n]`, `head [-n N | -N] [-c BYTES]`,
-  `tail [-n N | -n +K | -N]`, `wc [-lwc]`, `mkdir [-p]`, `rm [-rf]`, `touch`,
+  `tail [-n N | -n +K | -N] [-c +K]`, `wc [-lwc]`, `mkdir [-p]`, `rm [-rf]`, `touch`,
   `cp SOURCE... DEST` (files only), `mv SOURCE... DEST` (keeps an existing destination), `df [-h]`.
 - Text: `echo [-n]`, `grep [-ivnclFr] [-m N] [-e PATTERN | PATTERN]`, `sort [-rnu] [-k N[,M]] [-t SEP]`,
   `find [PATH...] [-name GLOB] [-iname GLOB] [-type f|d] [-maxdepth N]`, `uniq [-cd]`,

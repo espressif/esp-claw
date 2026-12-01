@@ -148,12 +148,16 @@ static claw_lua_value_error_t value_write_string(value_writer_t *writer, const c
         if (i > start && value_emit(writer, s + start, i - start)) {
             return CLAW_LUA_VALUE_WRITE;
         }
-        char escaped[7];
-        size_t length;
-        if (c == '"' || c == '\\') {
-            escaped[0] = '\\'; escaped[1] = (char)c; length = 2;
-        } else {
-            snprintf(escaped, sizeof(escaped), "\\u%04x", c); length = 6;
+        char escaped[7] = {'\\'};
+        size_t length = 2;
+        switch (c) {
+        case '"': case '\\': escaped[1] = (char)c; break;
+        case '\n': escaped[1] = 'n'; break;
+        case '\r': escaped[1] = 'r'; break;
+        case '\t': escaped[1] = 't'; break;
+        case '\b': escaped[1] = 'b'; break;
+        case '\f': escaped[1] = 'f'; break;
+        default: snprintf(escaped, sizeof(escaped), "\\u%04x", c); length = 6; break;
         }
         if (value_emit(writer, escaped, length)) {
             return CLAW_LUA_VALUE_WRITE;

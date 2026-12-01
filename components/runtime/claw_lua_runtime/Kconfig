@@ -30,7 +30,11 @@ menu "Lua runtime budgets"
     config CLAW_LUA_INLINE_RESULT_BYTES
         int "Maximum inline result bytes (larger values become file references)"
         range 512 65536
+        default 65536 if SPIRAM
         default 16384
+        help
+            A larger result is written to a temporary file that the Agent must read back in
+            extra tool rounds. With PSRAM, the larger buffer fits a batch of module documents.
     config CLAW_LUA_LOG_BYTES
         int "Log ring bytes per job"
         range 512 65536

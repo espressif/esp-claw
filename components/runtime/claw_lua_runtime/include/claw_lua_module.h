@@ -145,6 +145,17 @@ const char *claw_lua_runtime_job_id(lua_State *L);
 const char *claw_lua_runtime_script_path(lua_State *L);
 
 /**
+ * @brief Get the inline result limit of a managed Lua state
+ *
+ *        Results whose JSON encoding exceeds this size are delivered as a result file reference.
+ *
+ * @param[in] L  Lua state of a managed VM
+ *
+ * @return Effective per-job inline result bytes, or 0 if L is not managed
+ */
+size_t claw_lua_runtime_inline_result_limit(lua_State *L);
+
+/**
  * @brief Clamp an operation timeout to the VM's remaining deadline
  *
  * @param[in] L             Lua state of a managed VM

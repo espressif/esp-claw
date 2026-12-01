@@ -7,7 +7,8 @@ syntax checks and resource ownership through four functions.
 
 - `runtime.context()` returns a fresh table with source, job_id, principal,
   session_id, agent_id, turn_id, request_id and any channel/chat_id/correlation_id/tool_call_id
-  supplied by the host. File jobs also include `script_path`, the absolute path
+  supplied by the host, and `max_inline_result_bytes`, the largest JSON-encoded result returned
+  inline before it becomes a result file reference. File jobs also include `script_path`, the absolute path
   of this VM's script; inline code omits it. Numeric identifiers are decimal strings. Changing this
   table does not change authority, resource limits or routing identity.
 - `runtime.modules()` returns an array of the registered native modules and Lua

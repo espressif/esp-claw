@@ -86,8 +86,19 @@ assert(output == nil and failure.message:find("2 times", 1, true) and run("ls") 
 assert(sh.run("date +%Y") == os.date("%Y") .. "\n" and sh.run("date +%%s") == "%s\n" and sh.run("uptime"):find("^up ") and run("df"):find("data"))
 assert(sh.run("ls --help"):find("^usage: ls") and sh.run("help"):find("grep"))
 assert(sh.run("free"):find("\ninternal +8000000 +1000000 +7000000 ") and sh.run("tasks -s name -n 1"):find("^NAME.-\nIDLE0 .- %- "))
-local truncated = sh.run("cat notes.txt missing || touch cut.txt", {cwd = root, max_bytes = 8})
-assert(truncated:find("^beta 2\nd") and truncated:find("output truncated", 1, true) and storage.exists(root .. "/cut.txt"))
+local inline = runtime.context().max_inline_result_bytes
+local limit = inline - inline // 8
+-- The cut falls inside a multi-byte character, which must stay whole on the continuation side.
+local big = string.rep("x", limit - 1) .. "错\n" .. string.rep("tail\n", 20)
+do
+    local file <close> = assert(io.open(root .. "/big.txt", "wb"))
+    assert(file:write(big))
+end
+local truncated = sh.run("cat big.txt missing || touch cut.txt", {cwd = root})
+local kept, start = truncated:match("output truncated at (%d+) of %d+ bytes; append '| tail %-c %+(%d+)'")
+assert(tonumber(kept) == limit - 1 and tonumber(start) == limit and truncated:sub(1, limit) == big:sub(1, limit - 1) .. "\n")
+assert(utf8.len(truncated) and storage.exists(root .. "/cut.txt") and run("cat big.txt | tail -c +" .. start) == big:sub(limit))
+assert(not pcall(sh.run, "true", {max_bytes = 1}) and not sh.run("tail -c 5 big.txt", {cwd = root}))
 for command, message in pairs({["ls missing"] = "missing", ["ls -Z"] = "unsupported option -Z", ["sleep 1 &"] = "unsupported operator",
         ["nope"] = "command not found", ["ping host"] = "'net' module", ["cat /etc/passwd"] = "passwd", ["cat 'x"] = "unterminated",
         ["cat $HOME"] = "unquoted '$'", ["grep -m 0 a notes.txt"] = "invalid value", ["mv notes.txt a/copy.txt"] = "exists", ["tasks -i 10"] = "run time statistics", ["cp notes.txt NOTES.TXT"] = "same file", ["ls /etc"] = "cannot access '/etc'",
@@ -104,8 +115,8 @@ assert(run("ls missing 2>&1 > out.txt; wc -c out.txt"):find("^ls: cannot access 
 assert(run("echo a \\\n b\n\n# comment\necho c 1> out.txt; cat out.txt") == "a b\nc\n")
 local stdout, stderr, status = sh.execute("echo hi; echo oops >&2; ls missing; grep zzz notes.txt", {cwd = root})
 assert(stdout == "hi\n" and stderr:find("^oops\nls: cannot access 'missing'") and status == 1)
-stdout, stderr, status = sh.execute("cat notes.txt", {cwd = root, max_bytes = 4})
-assert(stdout == "beta" and stderr:find("output truncated", 1, true) and status == 1)
+stdout, stderr, status = sh.execute("cat big.txt", {cwd = root})
+assert(#stdout == limit - 1 and stderr:find("output truncated", 1, true) and status == 1)
 assert(select(3, sh.execute("nope", {cwd = root})) == 127 and select(3, sh.execute("echo 'x", {cwd = root})) == 2)
 output, failure = sh.run("grep zzz notes.txt", {cwd = root})
 assert(output == nil and failure.status == 1 and failure.message == "exit status 1" and failure.output == "")
