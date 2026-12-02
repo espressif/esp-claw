@@ -17,7 +17,7 @@ Schedule fields:
 | `id` | 1–63 UTF-8 bytes, no NUL |
 | `start_at_ms`, `end_at_ms` | Unix epoch milliseconds; nonnegative integer or decimal string, maximum 253402300799999; zero means unspecified |
 | `interval_ms` | Positive interval for `interval` |
-| `cron_expr` | Five local-time fields, each `*`, `*/N`, or one integer; no lists/ranges; at most 63 bytes |
+| `cron_expr` | Vixie/cronie syntax in local time: five fields (minute hour day-of-month month day-of-week), each a comma list of `*`, a value, or `A-B`, optionally with `/STEP`; month and weekday accept case-insensitive three-letter names, day-of-week 0 and 7 are Sunday, and when both day fields are restricted either may match. `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`, and `@hourly` are accepted; `@reboot` is not. `add`/`update` reject expressions that can never fire, such as `0 0 30 2 *`. At most 63 bytes |
 | `max_runs` | Nonnegative integer; zero means no configured run limit |
 | `event_type`, `event_key` | Defaults `schedule` and the schedule id; at most 31 and 95 bytes |
 | `source_channel`, `chat_id` | Defaults `time` and empty; at most 15 and 95 bytes |

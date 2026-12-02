@@ -11,7 +11,7 @@ Use `require("scheduler")` inside a Lua tool. `list()` and `get(id)` return stru
 
 Read the scheduler module documentation from `runtime.modules()` for field limits and errors. Use stable unique ids. Inspect the existing state before changing it. Absolute millisecond timestamps must be decimal strings on this device, for example `start_at_ms = "1893456000000"`. Returned millisecond fields are strings too. Relative `interval_ms = 60000` is safe as a Lua integer.
 
-Supported kinds: `once` requires `start_at_ms`; `interval` requires positive `interval_ms`; `cron` requires five local-time fields. Cron fields support only `*`, `*/N`, or one integer. Absolute and cron rules wait for a valid clock; relative intervals can run before synchronization.
+Supported kinds: `once` requires `start_at_ms`; `interval` requires positive `interval_ms`; `cron` requires five local-time fields. Cron follows standard crontab syntax: lists, ranges, steps, and month/weekday names such as `0,30`, `*/15`, `9-17/2`, `jan,jul`, so weekdays at 08:30 are `30 8 * * mon-fri`; `@hourly`, `@daily`, `@weekly`, `@monthly`, and `@yearly` also work, `@reboot` does not. Absolute and cron rules wait for a valid clock; relative intervals can run before synchronization.
 
 ```lua
 local scheduler = require("scheduler")

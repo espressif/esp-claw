@@ -11,7 +11,6 @@
 #include "claw_hw_registry.h"
 #include "claw_im_session.h"
 #include "claw_lua_runtime.h"
-#include "claw_service_ref.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -23,8 +22,7 @@ typedef struct app_cli_t *app_cli_handle_t;
 typedef struct {
     claw_hw_registry_handle_t hardware;
     claw_lua_runtime_handle_t lua;
-    claw_service_ref_handle_t scheduler; // NULL hides the scheduler commands
-    claw_event_router_handle_t router;   // NULL hides the `auto` command
+    claw_event_router_handle_t router; // NULL hides the `auto` command
     claw_im_session_handle_t sessions;
 } app_cli_services_t;
 

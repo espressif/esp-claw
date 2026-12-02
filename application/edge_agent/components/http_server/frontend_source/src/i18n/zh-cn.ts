@@ -449,7 +449,7 @@ export const zhCn: Dict = {
   autoMaxRuns: '最大执行次数',
   autoMaxRunsHint: '0 表示不限次数。',
   autoCronExpr: 'Cron 表达式',
-  autoCronHint: '分 时 日 月 周；每段为 *、*/N 或数字。',
+  autoCronHint: '分 时 日 月 周；支持列表、范围、步长和英文缩写，如 30 8 * * mon-fri，或 @daily。',
   autoInterval: '间隔',
   autoIntervalUnit: '单位',
   autoFirstRun: '首次执行',

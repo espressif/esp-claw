@@ -30,8 +30,21 @@ const CRON_RANGES: readonly [number, number][] = [
   [0, 23],
   [1, 31],
   [1, 12],
-  [0, 6],
+  [0, 7],
 ];
+const CRON_FIELD_COUNT = 5;
+const CRON_EXPR_MAX_BYTES = 63;
+const CRON_FIELD_CHARS = /^[0-9A-Za-z*,/-]+$/;
+const DAYS_PER_WEEK = 7;
+const CRON_MACROS: Record<string, string> = {
+  '@yearly': '0 0 1 1 *',
+  '@annually': '0 0 1 1 *',
+  '@monthly': '0 0 1 * *',
+  '@weekly': '0 0 * * 0',
+  '@daily': '0 0 * * *',
+  '@midnight': '0 0 * * *',
+  '@hourly': '0 * * * *',
+};
 
 export type AutomationIssue =
   | 'autoIssueIdRequired'
@@ -103,23 +116,15 @@ export const intervalMs = (value: number, unit: IntervalUnit) =>
 
 /* ── Cron ───────────────────────────────────────────────────────────── */
 
-/** Mirrors the firmware subset: five fields, each `*`, `*\/N` or one integer. */
+const cronFields = (expr: string): string[] | null => {
+  const text = expr.trim();
+  const fields = (CRON_MACROS[text.toLowerCase()] ?? text).split(/[ \t]+/);
+  return fields.length === CRON_FIELD_COUNT && fields.every((field) => CRON_FIELD_CHARS.test(field)) ? fields : null;
+};
+
+/** Shape check only (five fields or a macro); the firmware validates the full Vixie/cronie syntax on save. */
 export function cronValid(expr: string): boolean {
-  if (byteLength(expr) > 63) return false;
-  const fields = expr.trim().split(/[ \t]+/);
-  if (fields.length !== 5) return false;
-  return fields.every((field, index) => {
-    const [min, max] = CRON_RANGES[index]!;
-    if (field === '*') return true;
-    const step = /^\*\/(\d+)$/.exec(field);
-    if (step) {
-      const n = Number(step[1]);
-      return n > 0 && n <= max - min + 1;
-    }
-    if (!/^\d+$/.test(field)) return false;
-    const n = Number(field);
-    return n >= min && n <= max;
-  });
+  return byteLength(expr) <= CRON_EXPR_MAX_BYTES && cronFields(expr) !== null;
 }
 
 export type CronDescription =
@@ -133,21 +138,27 @@ export type CronDescription =
   | { kind: 'custom' };
 
 export function describeCron(expr: string): CronDescription {
-  if (!cronValid(expr)) return { kind: 'custom' };
-  const [minute, hour, day, month, weekday] = expr.trim().split(/[ \t]+/) as [string, string, string, string, string];
-  const isInt = (field: string) => /^\d+$/.test(field);
-  const step = (field: string) => /^\*\/(\d+)$/.exec(field)?.[1];
+  const fields = cronValid(expr) ? cronFields(expr) : null;
+  if (!fields) return { kind: 'custom' };
+  const [minute, hour, day, month, weekday] = fields as [string, string, string, string, string];
+  const inRange = (value: number, index: number) => value >= CRON_RANGES[index]![0] && value <= CRON_RANGES[index]![1];
+  const isInt = (field: string, index: number) => /^\d+$/.test(field) && inRange(Number(field), index);
+  const step = (field: string, index: number) => {
+    const n = Number(/^\*\/(\d+)$/.exec(field)?.[1]);
+    const [min, max] = CRON_RANGES[index]!;
+    return n > 0 && n <= max - min + 1 ? n : 0;
+  };
   if (month !== '*') return { kind: 'custom' };
-  const time = isInt(minute) && isInt(hour) ? `${pad(Number(hour))}:${pad(Number(minute))}` : '';
+  const time = isInt(minute, 0) && isInt(hour, 1) ? `${pad(Number(hour))}:${pad(Number(minute))}` : '';
   if (day === '*' && weekday === '*') {
     if (minute === '*' && hour === '*') return { kind: 'every_minute' };
-    if (step(minute) && hour === '*') return { kind: 'every_n_minutes', n: Number(step(minute)) };
-    if (isInt(minute) && hour === '*') return { kind: 'hourly', minute: Number(minute) };
-    if (isInt(minute) && step(hour)) return { kind: 'every_n_hours', n: Number(step(hour)), minute: Number(minute) };
+    if (step(minute, 0) && hour === '*') return { kind: 'every_n_minutes', n: step(minute, 0) };
+    if (isInt(minute, 0) && hour === '*') return { kind: 'hourly', minute: Number(minute) };
+    if (isInt(minute, 0) && step(hour, 1)) return { kind: 'every_n_hours', n: step(hour, 1), minute: Number(minute) };
     if (time) return { kind: 'daily', time };
   }
-  if (time && day === '*' && isInt(weekday)) return { kind: 'weekly', weekday: Number(weekday), time };
-  if (time && isInt(day) && weekday === '*') return { kind: 'monthly', day: Number(day), time };
+  if (time && day === '*' && isInt(weekday, 4)) return { kind: 'weekly', weekday: Number(weekday) % DAYS_PER_WEEK, time };
+  if (time && isInt(day, 2) && weekday === '*') return { kind: 'monthly', day: Number(day), time };
   return { kind: 'custom' };
 }
 

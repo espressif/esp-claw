@@ -46,7 +46,7 @@ provides one.
     },
     "cron_expr": {
       "type": "string",
-      "description": "Required when kind is cron. Use a 5-field cron expression: minute hour mday month wday."
+      "description": "Required when kind is cron. Standard cron: minute hour mday month wday with lists, ranges, steps and names (e.g. 30 8 * * mon-fri), or @hourly/@daily/@weekly/@monthly/@yearly."
     },
     "interval_ms": {
       "type": "integer",

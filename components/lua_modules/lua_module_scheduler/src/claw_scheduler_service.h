@@ -17,7 +17,7 @@ extern "C" {
 /**
  * @brief Settings-driven scheduler service handle behind a stable borrowed reference
  *
- *        Lua and CLI borrowers acquire the scheduler through the service reference.
+ *        Lua and HTTP borrowers acquire the scheduler through the service reference.
  *        Lifecycle calls (apply_settings, stop, delete) must be serialized by the owner.
  */
 typedef struct claw_scheduler_service_t *claw_scheduler_service_handle_t;
@@ -38,7 +38,7 @@ typedef claw_scheduler_config_t claw_scheduler_service_config_t;
  * @return
  *       - ESP_OK                On success
  *       - ESP_ERR_INVALID_ARG   config, config->schedules_path, config->publish_event, or ret_handle is NULL
- *       - ESP_ERR_INVALID_SIZE  schedules_path or recovery_schedules_path exceeds internal path buffer
+ *       - ESP_ERR_INVALID_SIZE  schedules_path exceeds internal path buffer
  *       - ESP_ERR_NO_MEM        Out of memory
  */
 esp_err_t claw_scheduler_service_create(const claw_scheduler_service_config_t *config,

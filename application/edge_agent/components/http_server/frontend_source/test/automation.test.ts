@@ -24,13 +24,15 @@ const rule = (id: string, match: Rule['match'], fields: Partial<Rule> = {}): Rul
   ...fields,
 });
 
-test('cron validation mirrors the firmware subset', () => {
+test('cron validation checks shape and leaves syntax to the firmware', () => {
   assert.ok(cronValid('*/5 * * * *'));
-  assert.ok(cronValid('30 18 * * 1'));
+  assert.ok(cronValid('30 8 * * 1-5'));
+  assert.ok(cronValid('0,30 9-17/2 * jan,JUL mon-fri'));
+  assert.ok(cronValid(' @HOURLY '));
   assert.ok(!cronValid('0 9 * *'));
-  assert.ok(!cronValid('60 * * * *'));
-  assert.ok(!cronValid('0 9-17 * * *'));
-  assert.ok(!cronValid('*/0 * * * *'));
+  assert.ok(!cronValid('0 9 * * * *'));
+  assert.ok(!cronValid('@reboot'));
+  assert.ok(!cronValid('0 9 * * 1;reboot'));
 });
 
 test('common cron shapes get a readable description', () => {
@@ -41,6 +43,10 @@ test('common cron shapes get a readable description', () => {
   assert.deepEqual(describeCron('30 18 * * 5'), { kind: 'weekly', weekday: 5, time: '18:30' });
   assert.deepEqual(describeCron('0 9 1 * *'), { kind: 'monthly', day: 1, time: '09:00' });
   assert.deepEqual(describeCron('0 9 * 3 *'), { kind: 'custom' });
+  assert.deepEqual(describeCron('@daily'), { kind: 'daily', time: '00:00' });
+  assert.deepEqual(describeCron('0 9 * * 7'), { kind: 'weekly', weekday: 0, time: '09:00' });
+  assert.deepEqual(describeCron('60 9 * * *'), { kind: 'custom' });
+  assert.deepEqual(describeCron('*/0 * * * *'), { kind: 'custom' });
 });
 
 test('schedule linkage follows router order, matching and consume semantics', () => {

@@ -468,7 +468,7 @@ export const en = {
   autoMaxRuns: 'Max runs',
   autoMaxRunsHint: '0 means unlimited.',
   autoCronExpr: 'Cron expression',
-  autoCronHint: 'minute hour day month weekday; each field is *, */N or a number.',
+  autoCronHint: 'minute hour day month weekday; lists, ranges, steps and names work, e.g. 30 8 * * mon-fri, or @daily.',
   autoInterval: 'Interval',
   autoIntervalUnit: 'Unit',
   autoFirstRun: 'First run',

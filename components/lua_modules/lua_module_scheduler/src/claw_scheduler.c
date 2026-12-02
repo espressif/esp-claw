@@ -18,12 +18,12 @@
 #define SCHEDULER_MAX_TICK_MS 60000
 #define SCHEDULER_STOP_POLL_MS 10
 #define SCHEDULER_EVENT_PAYLOAD_BYTES (CLAW_SCHEDULER_PAYLOAD_LEN + 512)
+#define SCHEDULER_TASK_STACK_SIZE 6144
+#define SCHEDULER_TASK_PRIORITY 5
 
 struct claw_scheduler_t {
     claw_scheduler_config_t config;
     char schedules_path[CLAW_SCHEDULER_PATH_BUF_LEN];
-    char recovery_path[CLAW_SCHEDULER_PATH_BUF_LEN];
-    char state_path[CLAW_SCHEDULER_PATH_BUF_LEN];
     SemaphoreHandle_t mutex;
     SemaphoreHandle_t wake;
     claw_scheduler_entry_t *entries;
@@ -81,7 +81,7 @@ static esp_err_t scheduler_refresh(claw_scheduler_handle_t handle, claw_schedule
 
 static esp_err_t scheduler_save_state(claw_scheduler_handle_t handle)
 {
-    esp_err_t err = claw_scheduler_save_state(handle->state_path, handle->entries, handle->capacity);
+    esp_err_t err = claw_scheduler_save_state(handle->schedules_path, handle->entries, handle->capacity);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Runtime state persistence failed: %s", esp_err_to_name(err));
     }
@@ -106,19 +106,12 @@ static esp_err_t scheduler_load(claw_scheduler_handle_t handle)
             return ESP_ERR_INVALID_STATE;
         }
     }
-    claw_scheduler_item_t *items = calloc(handle->capacity, sizeof(*items));
     claw_scheduler_entry_t *entries = calloc(handle->capacity, sizeof(*entries));
-    if (!items || !entries) {
-        free(items);
-        free(entries);
+    if (!entries) {
         return ESP_ERR_NO_MEM;
     }
     size_t count = 0;
-    esp_err_t err = claw_scheduler_load_items(handle->schedules_path, items, handle->capacity, &count);
-    // Corrupt user data is never silently replaced with recovery defaults.
-    if (err == ESP_ERR_NOT_FOUND && handle->recovery_path[0]) {
-        err = claw_scheduler_load_items(handle->recovery_path, items, handle->capacity, &count);
-    }
+    esp_err_t err = claw_scheduler_load_items(handle->schedules_path, entries, handle->capacity, &count);
     if (err == ESP_ERR_NOT_FOUND) {
         err = ESP_OK;
     }
@@ -126,12 +119,10 @@ static esp_err_t scheduler_load(claw_scheduler_handle_t handle)
         goto done;
     }
     for (size_t i = 0; i < count; ++i) {
-        entries[i].occupied = true;
-        entries[i].item = items[i];
-        entries[i].status = items[i].enabled ? CLAW_SCHEDULER_STATUS_SCHEDULED : CLAW_SCHEDULER_STATUS_DISABLED;
+        entries[i].status = entries[i].item.enabled ? CLAW_SCHEDULER_STATUS_SCHEDULED : CLAW_SCHEDULER_STATUS_DISABLED;
         entries[i].next_fire_ms = -1;
     }
-    err = claw_scheduler_load_state(handle->state_path, entries, handle->capacity);
+    err = claw_scheduler_load_state(handle->schedules_path, entries, handle->capacity);
     if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) {
         goto done;
     }
@@ -154,7 +145,6 @@ static esp_err_t scheduler_load(claw_scheduler_handle_t handle)
     memcpy(handle->entries, entries, handle->capacity * sizeof(*entries));
     err = ESP_OK;
 done:
-    free(items);
     free(entries);
     return err;
 }
@@ -361,9 +351,8 @@ esp_err_t claw_scheduler_create(const claw_scheduler_config_t *config, claw_sche
 {
     if (!config || !out || !config->schedules_path || !config->schedules_path[0] ||
             strlen(config->schedules_path) >= CLAW_SCHEDULER_PATH_BUF_LEN ||
-            (config->recovery_schedules_path && strlen(config->recovery_schedules_path) >= CLAW_SCHEDULER_PATH_BUF_LEN) ||
             !config->max_items || config->max_items > CLAW_SCHEDULER_MAX_ITEMS || !config->tick_ms ||
-            config->tick_ms > SCHEDULER_MAX_TICK_MS || !config->task_stack_size || !config->publish_event) {
+            config->tick_ms > SCHEDULER_MAX_TICK_MS || !config->publish_event) {
         return ESP_ERR_INVALID_ARG;
     }
     *out = NULL;
@@ -374,17 +363,10 @@ esp_err_t claw_scheduler_create(const claw_scheduler_config_t *config, claw_sche
     handle->config = *config;
     handle->capacity = config->max_items;
     strlcpy(handle->schedules_path, config->schedules_path, sizeof(handle->schedules_path));
-    if (config->recovery_schedules_path) {
-        strlcpy(handle->recovery_path, config->recovery_schedules_path, sizeof(handle->recovery_path));
-    }
     handle->config.schedules_path = handle->schedules_path;
-    handle->config.recovery_schedules_path = handle->recovery_path;
     atomic_init(&handle->running, false);
     atomic_init(&handle->stopping, false);
-    esp_err_t err = claw_scheduler_build_state_path(handle->schedules_path, handle->state_path, sizeof(handle->state_path));
-    if (err != ESP_OK) {
-        goto failed;
-    }
+    esp_err_t err;
     handle->mutex = xSemaphoreCreateMutex();
     handle->wake = xSemaphoreCreateCounting(1, 0);
     handle->entries = calloc(handle->capacity, sizeof(*handle->entries));
@@ -422,8 +404,9 @@ esp_err_t claw_scheduler_start(claw_scheduler_handle_t handle)
     }
     atomic_store(&handle->stopping, false);
     atomic_store(&handle->running, true);
-    const claw_task_config_t task = {.name = "claw_scheduler", .stack_size = handle->config.task_stack_size,
-                                     .priority = handle->config.task_priority, .core_id = handle->config.task_core, .stack_policy = CLAW_TASK_STACK_PREFER_PSRAM
+    const claw_task_config_t task = {.name = "claw_scheduler", .stack_size = SCHEDULER_TASK_STACK_SIZE,
+                                     .priority = SCHEDULER_TASK_PRIORITY, .core_id = tskNO_AFFINITY,
+                                     .stack_policy = CLAW_TASK_STACK_PREFER_PSRAM
                                     };
     if (claw_task_create(&task, scheduler_worker, handle, NULL) != pdPASS) {
         atomic_store(&handle->running, false);
@@ -481,18 +464,17 @@ static esp_err_t scheduler_put(claw_scheduler_handle_t handle, const claw_schedu
     if (!handle || !item) {
         return ESP_ERR_INVALID_ARG;
     }
+    // Defaults copy from caller strings, so reject unterminated fields first.
+    if (!claw_scheduler_item_terminated(item)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
     claw_scheduler_item_t *normalized = malloc(sizeof(*normalized));
     if (!normalized) {
         return ESP_ERR_NO_MEM;
     }
     *normalized = *item;
-#define CHECK_TERMINATED(field) if (!memchr(item->field, 0, sizeof(item->field))) { free(normalized); return ESP_ERR_INVALID_SIZE; }
-    CHECK_TERMINATED(id); CHECK_TERMINATED(event_type); CHECK_TERMINATED(event_key); CHECK_TERMINATED(source_channel);
-    CHECK_TERMINATED(chat_id); CHECK_TERMINATED(content_type); CHECK_TERMINATED(session_policy); CHECK_TERMINATED(text);
-    CHECK_TERMINATED(payload_json); CHECK_TERMINATED(cron_expr);
-#undef CHECK_TERMINATED
     claw_scheduler_apply_defaults(normalized);
-    esp_err_t err = claw_scheduler_validate_item(normalized);
+    esp_err_t err = claw_scheduler_validate_new_item(normalized);
     if (err != ESP_OK) {
         free(normalized);
         return err;
@@ -628,31 +610,6 @@ esp_err_t claw_scheduler_get_snapshot(claw_scheduler_handle_t handle, const char
     return entry ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
-esp_err_t claw_scheduler_list(claw_scheduler_handle_t handle, claw_scheduler_snapshot_t *items, size_t capacity, size_t *count)
-{
-    if (!handle || !count || (!items && capacity)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    scheduler_lock(handle);
-    *count = 0;
-    for (size_t i = 0; i < handle->capacity; ++i) {
-        if (handle->entries[i].occupied) {
-            ++*count;
-        }
-    }
-    esp_err_t err = *count > capacity ? ESP_ERR_INVALID_SIZE : ESP_OK;
-    if (err == ESP_OK) {
-        size_t index = 0;
-        for (size_t i = 0; i < handle->capacity; ++i) {
-            if (handle->entries[i].occupied) {
-                scheduler_snapshot(&handle->entries[i], &items[index++]);
-            }
-        }
-    }
-    scheduler_unlock(handle);
-    return err;
-}
-
 static esp_err_t scheduler_json(claw_scheduler_handle_t handle, const char *id, char **out)
 {
     if (!handle || !out) {
@@ -667,14 +624,14 @@ static esp_err_t scheduler_json(claw_scheduler_handle_t handle, const char *id, 
     scheduler_lock(handle);
     if (id) {
         claw_scheduler_entry_t *entry = scheduler_find(handle, id);
-        err = entry ? claw_scheduler_entry_to_json(entry, true, &root) : ESP_ERR_NOT_FOUND;
+        err = entry ? claw_scheduler_entry_to_json(entry, true, true, &root) : ESP_ERR_NOT_FOUND;
     } else {
         for (size_t i = 0; i < handle->capacity && err == ESP_OK; ++i) {
             if (!handle->entries[i].occupied) {
                 continue;
             }
             cJSON *object = NULL;
-            err = claw_scheduler_entry_to_json(&handle->entries[i], true, &object);
+            err = claw_scheduler_entry_to_json(&handle->entries[i], true, true, &object);
             if (err == ESP_OK && !cJSON_AddItemToArray(root, object)) {
                 cJSON_Delete(object);
                 err = ESP_ERR_NO_MEM;
@@ -699,7 +656,7 @@ esp_err_t claw_scheduler_list_json(claw_scheduler_handle_t h, char **out)
 
 esp_err_t claw_scheduler_get_state_json(claw_scheduler_handle_t h, const char *id, char **out)
 {
-    return scheduler_json(h, id, out);
+    return id ? scheduler_json(h, id, out) : ESP_ERR_INVALID_ARG;
 }
 
 esp_err_t claw_scheduler_handle_time_sync(claw_scheduler_handle_t handle)

@@ -62,7 +62,6 @@ typedef struct {
     char router_rules_path[APP_FILE_PATH_LEN];
     char router_recovery_path[APP_FILE_PATH_LEN];
     char scheduler_path[APP_FILE_PATH_LEN];
-    char scheduler_recovery_path[APP_FILE_PATH_LEN];
 } app_storage_paths_t;
 
 // Read once during startup; each component owns its live copy afterwards.
@@ -124,7 +123,6 @@ static esp_err_t build_storage_paths(app_storage_paths_t *paths)
         APP_PATH(CLAW_PATH_DATA, "router_rules/router_rules.json", router_rules_path),
         APP_PATH(CLAW_PATH_SYSTEM, ".recovery/router_rules/router_rules.json", router_recovery_path),
         APP_PATH(CLAW_PATH_DATA, "scheduler/schedules.json", scheduler_path),
-        APP_PATH(CLAW_PATH_SYSTEM, ".recovery/scheduler/schedules.json", scheduler_recovery_path),
     };
     for (size_t i = 0; i < sizeof(layout) / sizeof(layout[0]); i++) {
         ESP_RETURN_ON_ERROR(claw_paths_join(layout[i].root, layout[i].subpath, (char *)paths + layout[i].offset,
@@ -220,7 +218,6 @@ static esp_err_t create_services(app_runtime_handle_t rt, const app_startup_sett
 #if CONFIG_APP_SCHEDULER
     claw_scheduler_service_config_t scheduler = CLAW_SCHEDULER_DEFAULT_CONFIG();
     scheduler.schedules_path = rt->paths.scheduler_path;
-    scheduler.recovery_schedules_path = rt->paths.scheduler_recovery_path;
     scheduler.publish_event = app_bridges_publish_schedule;
     scheduler.publish_ctx = &rt->core;
     scheduler.persist_after_fire = true;
@@ -402,9 +399,8 @@ static esp_err_t start_inner(app_runtime_handle_t rt, const app_startup_settings
         const app_cli_services_t cli = {
             .hardware = rt->hardware,
             .lua = rt->lua,
-            .scheduler = rt->core.scheduler ? claw_scheduler_service_get_ref(rt->core.scheduler) : NULL,
-                                 .router = rt->core.router,
-                                 .sessions = claw_im_host_get_session(rt->core.im),
+            .router = rt->core.router,
+            .sessions = claw_im_host_get_session(rt->core.im),
         };
         ESP_RETURN_ON_ERROR(app_cli_start(rt->cli, &cli), TAG, "Start CLI");
     }

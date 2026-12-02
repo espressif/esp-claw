@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 #include "claw_scheduler_internal.h"
 #include "lua_module_scheduler.h"
@@ -113,6 +114,29 @@ int main(int argc, char **argv)
     assert(claw_scheduler_parse_item_json_string("{\"id\":\"fast\",\"kind\":\"interval\",\"interval_ms\":1,\"start_at_ms\":\"1\"}", item) == ESP_OK);
     int64_t next = 0;
     assert(claw_scheduler_compute_next_fire(item, INT64_C(1794538123000), 0, &next) == ESP_OK && next == INT64_C(1794538123001));
+    assert(!setenv("TZ", "UTC0", 1)); tzset();
+    const struct {
+        const char *expr;
+        int64_t next_ms;
+    } cron_cases[] = { // Anchor: Saturday 2026-12-05 12:00 UTC.
+        {"30 8 * * 1-5", INT64_C(1796632200000)},        // Monday 08:30
+        {"0,30 9-17/4 * * *", INT64_C(1796475600000)},   // Same day 13:00
+        {"5-59/20 * * * *", INT64_C(1796472300000)},     // Same day 12:05
+        {"0 0 * * 7", INT64_C(1796515200000)},           // Sunday alias
+        {"0 0 1,15 * 5", INT64_C(1796947200000)},        // Friday 12-11 matches before the 15th
+        {"0 0 1,15 * *", INT64_C(1797292800000)},        // 15th when weekday is unrestricted
+        {"0 9 * jan,JUL Mon-Fri", INT64_C(1798794000000)}, // Friday 2027-01-01 09:00
+        {"0 0 30 2 mon", INT64_C(1801440000000)},        // Feb 30 is unreachable, but February Mondays match
+        {"@daily", INT64_C(1796515200000)},
+        {" @HOURLY ", INT64_C(1796475600000)},
+        {"0 0 29 2 *", INT64_C(1835395200000)},          // Next leap day is more than a year away
+    };
+    for (size_t i = 0; i < sizeof(cron_cases) / sizeof(cron_cases[0]); ++i) {
+        char json[128];
+        snprintf(json, sizeof(json), "{\"id\":\"cron\",\"kind\":\"cron\",\"cron_expr\":\"%s\"}", cron_cases[i].expr);
+        assert(claw_scheduler_parse_item_json_string(json, item) == ESP_OK);
+        assert(claw_scheduler_compute_next_fire(item, INT64_C(1796472000000), 0, &next) == ESP_OK && next == cron_cases[i].next_ms);
+    }
     const char *bad[] = {
         "{\"id\":\"bad\",\"id\":\"duplicate\",\"kind\":\"interval\",\"interval_ms\":1}",
         "{\"id\":\"bad\\u0000hidden\",\"kind\":\"interval\",\"interval_ms\":1}",
@@ -121,6 +145,15 @@ int main(int argc, char **argv)
         "{\"id\":\"bad\",\"kind\":\"interval\",\"interval_ms\":1.2}",
         "{\"id\":\"bad\",\"kind\":\"cron\",\"cron_expr\":\"*/1x * * * *\"}",
         "{\"id\":\"bad\",\"kind\":\"cron\",\"cron_expr\":\"999999999999999999999 * * * *\"}",
+        "{\"id\":\"bad\",\"kind\":\"cron\",\"cron_expr\":\"5-1 * * * *\"}",
+        "{\"id\":\"bad\",\"kind\":\"cron\",\"cron_expr\":\"1-2-3 * * * *\"}",
+        "{\"id\":\"bad\",\"kind\":\"cron\",\"cron_expr\":\"1,,2 * * * *\"}",
+        "{\"id\":\"bad\",\"kind\":\"cron\",\"cron_expr\":\"*/0 * * * *\"}",
+        "{\"id\":\"bad\",\"kind\":\"cron\",\"cron_expr\":\"0 0 * * 8\"}",
+        "{\"id\":\"bad\",\"kind\":\"cron\",\"cron_expr\":\"0 0 * * monday\"}",
+        "{\"id\":\"bad\",\"kind\":\"cron\",\"cron_expr\":\"0 0 * * mon-sun\"}",
+        "{\"id\":\"bad\",\"kind\":\"cron\",\"cron_expr\":\"@reboot\"}",
+        "{\"id\":\"bad\",\"kind\":\"cron\",\"cron_expr\":\"@daily *\"}",
         "{\"id\":\"bad\",\"kind\":\"interval\",\"interval_ms\":1,\"payload_json\":\"{bad}\"}",
         "{\"id\":\"bad\",\"kind\":\"once\",\"start_at_ms\":\"9223372036854775807\"}",
         "{\"id\":\"bad\",\"kind\":\"once\",\"start_at_ms\":100,\"end_at_ms\":10}"
@@ -128,6 +161,10 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
         assert(claw_scheduler_parse_item_json_string(bad[i], item) != ESP_OK);
     }
+    // Unreachable dates are rejected on add, but definitions saved by older firmware still load.
+    assert(claw_scheduler_parse_item_json_string("{\"id\":\"never\",\"kind\":\"cron\",\"cron_expr\":\"0 0 31 4,6,9,11 *\"}", item) == ESP_OK);
+    assert(claw_scheduler_compute_next_fire(item, INT64_C(1796472000000), 0, &next) == ESP_FAIL);
+    assert(claw_scheduler_add(active_service, item) == ESP_ERR_INVALID_ARG);
     assert(claw_scheduler_parse_item_json_string("{\"id\":\"once\",\"kind\":\"once\",\"start_at_ms\":\"1794538133000\"}", item) == ESP_OK);
     assert(claw_scheduler_add(active_service, item) == ESP_OK);
     assert(claw_scheduler_get_snapshot(active_service, "once", &snapshot) == ESP_OK && snapshot.next_fire_ms == -1);

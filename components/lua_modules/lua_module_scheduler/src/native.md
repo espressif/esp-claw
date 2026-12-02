@@ -6,7 +6,7 @@ All entry operations are synchronized. Event publication runs outside the state 
 
 The scheduler emits owned-for-the-call event data and does not know about Lua VMs, Agents or IM backends. A successful publication records acceptance only. The application notifies `handle_time_sync` after a valid clock is established or corrected. Restart skips past ticks and retains pause/error states; failed publication is not automatically retried. Runtime state checkpoints are best effort after a committed definition or accepted event.
 
-Definitions use bounded JSON files with a synchronized temporary file and recoverable `.bak` rename sequence. Runtime snapshots use the `scheduler` NVS namespace. Invalid definitions are reported without replacing them with recovery defaults. Recovery is only used when the primary file is absent. Parser nesting and token counts are bounded before cJSON allocation. Persistent millisecond fields use decimal strings; both exact JSON integers and strings are accepted when reading definitions.
+Definitions use bounded JSON files with a synchronized temporary file and recoverable `.bak` rename sequence. Runtime snapshots use the `scheduler` NVS namespace. Invalid definitions are reported and never silently replaced. Parser nesting and token counts are bounded before cJSON allocation. Persistent millisecond fields use decimal strings; both exact JSON integers and strings are accepted when reading definitions.
 
 Lua API and limits: [scheduler module](../README.md).
 

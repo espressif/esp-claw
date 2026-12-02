@@ -17,6 +17,8 @@
 
 #define SCHEDULER_DOCUMENT_MAX_BYTES (256 * 1024)
 #define SCHEDULER_NVS_NAMESPACE "scheduler"
+#define SCHEDULER_NVS_KEY_LEN 16
+#define SCHEDULER_STATE_SUFFIX ".state"
 #define SCHEDULER_MAX_TIME_MS INT64_C(253402300799999)
 #define SCHEDULER_JSON_MAX_DEPTH 16
 #define SCHEDULER_JSON_MAX_TOKENS 8192
@@ -241,7 +243,8 @@ static bool scheduler_add_int64(cJSON *object, const char *name, int64_t value)
     return cJSON_AddStringToObject(object, name, text) != NULL;
 }
 
-esp_err_t claw_scheduler_entry_to_json(const claw_scheduler_entry_t *entry, bool include_item, cJSON **out)
+esp_err_t claw_scheduler_entry_to_json(const claw_scheduler_entry_t *entry, bool include_runtime, bool include_definition,
+                                       cJSON **out)
 {
     if (!entry || !out || entry->status > CLAW_SCHEDULER_STATUS_DISABLED || entry->item.kind > CLAW_SCHEDULER_ITEM_CRON) {
         return ESP_ERR_INVALID_ARG;
@@ -253,14 +256,16 @@ esp_err_t claw_scheduler_entry_to_json(const claw_scheduler_entry_t *entry, bool
     }
 #define ADD(expr) do { if (!(expr)) { cJSON_Delete(root); return ESP_ERR_NO_MEM; } } while (0)
     ADD(cJSON_AddStringToObject(root, "id", entry->item.id));
-    ADD(cJSON_AddStringToObject(root, "status", scheduler_statuses[entry->status]));
-    ADD(scheduler_add_int64(root, "next_fire_ms", entry->next_fire_ms));
-    ADD(scheduler_add_int64(root, "last_fire_ms", entry->last_fire_ms));
-    ADD(scheduler_add_int64(root, "last_success_ms", entry->last_success_ms));
-    ADD(cJSON_AddNumberToObject(root, "run_count", entry->run_count));
-    ADD(cJSON_AddNumberToObject(root, "missed_count", entry->missed_count));
-    ADD(cJSON_AddNumberToObject(root, "last_error_code", entry->last_error_code));
-    if (include_item) {
+    if (include_runtime) {
+        ADD(cJSON_AddStringToObject(root, "status", scheduler_statuses[entry->status]));
+        ADD(scheduler_add_int64(root, "next_fire_ms", entry->next_fire_ms));
+        ADD(scheduler_add_int64(root, "last_fire_ms", entry->last_fire_ms));
+        ADD(scheduler_add_int64(root, "last_success_ms", entry->last_success_ms));
+        ADD(cJSON_AddNumberToObject(root, "run_count", entry->run_count));
+        ADD(cJSON_AddNumberToObject(root, "missed_count", entry->missed_count));
+        ADD(cJSON_AddNumberToObject(root, "last_error_code", entry->last_error_code));
+    }
+    if (include_definition) {
         ADD(cJSON_AddBoolToObject(root, "enabled", entry->item.enabled));
         ADD(cJSON_AddStringToObject(root, "kind", scheduler_kinds[entry->item.kind]));
         ADD(scheduler_add_int64(root, "start_at_ms", entry->item.start_at_ms));
@@ -275,20 +280,6 @@ esp_err_t claw_scheduler_entry_to_json(const claw_scheduler_entry_t *entry, bool
 #undef ADD
     *out = root;
     return ESP_OK;
-}
-
-esp_err_t claw_scheduler_build_aux_path(const char *path, const char *suffix, char *out, size_t size)
-{
-    if (!path || !suffix || !out || !size) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    int length = snprintf(out, size, "%s%s", path, suffix);
-    return length >= 0 && (size_t)length < size ? ESP_OK : ESP_ERR_INVALID_SIZE;
-}
-
-esp_err_t claw_scheduler_build_state_path(const char *path, char *out, size_t size)
-{
-    return claw_scheduler_build_aux_path(path, CLAW_SCHEDULER_STATE_KEY_SUFFIX, out, size);
 }
 
 static char *scheduler_suffix(const char *path, const char *suffix)
@@ -338,9 +329,9 @@ done:
     return err;
 }
 
-esp_err_t claw_scheduler_load_items(const char *path, claw_scheduler_item_t *items, size_t capacity, size_t *count)
+esp_err_t claw_scheduler_load_items(const char *path, claw_scheduler_entry_t *entries, size_t capacity, size_t *count)
 {
-    if (!path || !items || !count || capacity > CLAW_SCHEDULER_MAX_ITEMS) {
+    if (!path || !entries || !count || capacity > CLAW_SCHEDULER_MAX_ITEMS) {
         return ESP_ERR_INVALID_ARG;
     }
     *count = 0;
@@ -374,20 +365,17 @@ esp_err_t claw_scheduler_load_items(const char *path, claw_scheduler_item_t *ite
             err = ESP_ERR_INVALID_SIZE;
             break;
         }
-        err = scheduler_parse_item(node, &items[*count]);
-        if (err != ESP_OK) {
-            break;
-        }
-        for (size_t i = 0; i < *count; ++i) {
-            if (!strcmp(items[i].id, items[*count].id)) {
+        claw_scheduler_item_t *item = &entries[*count].item;
+        err = scheduler_parse_item(node, item);
+        for (size_t i = 0; err == ESP_OK && i < *count; ++i) {
+            if (!strcmp(entries[i].item.id, item->id)) {
                 err = ESP_ERR_INVALID_ARG;
-                break;
             }
         }
         if (err != ESP_OK) {
             break;
         }
-        ++*count;
+        entries[(*count)++].occupied = true;
     }
     cJSON_Delete(root);
     return err;
@@ -479,15 +467,9 @@ static cJSON *scheduler_entries_json(const claw_scheduler_entry_t *entries, size
     for (size_t i = 0; i < count; ++i) {
         if (entries[i].occupied) {
             cJSON *object = NULL;
-            if (claw_scheduler_entry_to_json(&entries[i], definitions, &object) != ESP_OK) {
+            if (claw_scheduler_entry_to_json(&entries[i], !definitions, definitions, &object) != ESP_OK) {
                 cJSON_Delete(root);
                 return NULL;
-            }
-            if (definitions) {
-                static const char *const runtime[] = {"status", "next_fire_ms", "last_fire_ms", "last_success_ms", "run_count", "missed_count", "last_error_code"};
-                for (size_t j = 0; j < sizeof(runtime) / sizeof(runtime[0]); ++j) {
-                    cJSON_DeleteItemFromObject(object, runtime[j]);
-                }
             }
             if (!cJSON_AddItemToArray(root, object)) {
                 cJSON_Delete(object);
@@ -512,17 +494,23 @@ esp_err_t claw_scheduler_save_items(const char *path, const claw_scheduler_entry
     return err;
 }
 
-static void scheduler_state_key(const char *path, char key[16])
+static uint64_t scheduler_fnv1a(uint64_t hash, const char *text)
 {
-    uint64_t hash = UINT64_C(1469598103934665603);
-    for (const unsigned char *p = (const unsigned char *)path; *p; ++p) {
+    for (const unsigned char *p = (const unsigned char *)text; *p; ++p) {
         hash ^= *p;
         hash *= UINT64_C(1099511628211);
     }
-    snprintf(key, 16, "cs%013" PRIx64, hash & UINT64_C(0x1ffffffffffff));
+    return hash;
 }
 
-esp_err_t claw_scheduler_save_state(const char *path, const claw_scheduler_entry_t *entries, size_t count)
+/* FNV-1a of the definitions path followed by the state suffix; keeps keys written by earlier firmware. */
+static void scheduler_state_key(const char *schedules_path, char key[SCHEDULER_NVS_KEY_LEN])
+{
+    uint64_t hash = scheduler_fnv1a(scheduler_fnv1a(UINT64_C(1469598103934665603), schedules_path), SCHEDULER_STATE_SUFFIX);
+    snprintf(key, SCHEDULER_NVS_KEY_LEN, "cs%013" PRIx64, hash & UINT64_C(0x1ffffffffffff));
+}
+
+esp_err_t claw_scheduler_save_state(const char *schedules_path, const claw_scheduler_entry_t *entries, size_t count)
 {
     cJSON *root = scheduler_entries_json(entries, count, false);
     char *text = root ? cJSON_PrintUnformatted(root) : NULL;
@@ -530,7 +518,8 @@ esp_err_t claw_scheduler_save_state(const char *path, const claw_scheduler_entry
     if (!text) {
         return ESP_ERR_NO_MEM;
     }
-    char key[16]; scheduler_state_key(path, key);
+    char key[SCHEDULER_NVS_KEY_LEN];
+    scheduler_state_key(schedules_path, key);
     nvs_handle_t handle;
     esp_err_t err = nvs_open(SCHEDULER_NVS_NAMESPACE, NVS_READWRITE, &handle);
     if (err == ESP_OK) {
@@ -544,9 +533,10 @@ esp_err_t claw_scheduler_save_state(const char *path, const claw_scheduler_entry
     return err;
 }
 
-esp_err_t claw_scheduler_load_state(const char *path, claw_scheduler_entry_t *entries, size_t count)
+esp_err_t claw_scheduler_load_state(const char *schedules_path, claw_scheduler_entry_t *entries, size_t count)
 {
-    char key[16]; scheduler_state_key(path, key);
+    char key[SCHEDULER_NVS_KEY_LEN];
+    scheduler_state_key(schedules_path, key);
     nvs_handle_t handle;
     esp_err_t err = nvs_open(SCHEDULER_NVS_NAMESPACE, NVS_READONLY, &handle);
     if (err != ESP_OK) {

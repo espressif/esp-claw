@@ -45,18 +45,6 @@ local function validate_task_id(task_id)
     end
 end
 
-local function validate_cron_expr(expr)
-    local count = 0
-
-    for _ in string.gmatch(expr, "%S+") do
-        count = count + 1
-    end
-
-    if count ~= 5 then
-        error("args.cron_expr must be a 5-field cron expression")
-    end
-end
-
 local function validate_script_path(path)
     if string.sub(path, 1, 1) ~= "/" then
         error("args.script_path must be an absolute path")
@@ -100,7 +88,6 @@ local function build_schedule(task_id, kind, mode, text)
 
     if kind == "cron" then
         schedule.cron_expr = require_string("cron_expr")
-        validate_cron_expr(schedule.cron_expr)
     elseif kind == "interval" then
         if ctx.interval_ms <= 0 then
             error("args.interval_ms must be greater than 0 when kind is interval")

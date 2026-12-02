@@ -22,7 +22,6 @@ struct claw_scheduler_service_t {
     claw_scheduler_handle_t scheduler;
     claw_scheduler_config_t config;
     char schedules_path[CLAW_SCHEDULER_PATH_BUF_LEN];
-    char recovery_path[CLAW_SCHEDULER_PATH_BUF_LEN];
 };
 
 static uint32_t remaining_ms(int64_t start_us, uint32_t timeout_ms)
@@ -41,11 +40,8 @@ esp_err_t claw_scheduler_service_create(const claw_scheduler_service_config_t *c
     ESP_RETURN_ON_FALSE(handle, ESP_ERR_NO_MEM, TAG, "no memory for scheduler service");
     handle->config = *config;
     handle->config.schedules_path = handle->schedules_path;
-    handle->config.recovery_schedules_path = config->recovery_schedules_path ? handle->recovery_path : NULL;
     esp_err_t err = ESP_ERR_INVALID_SIZE;
-    if (strlcpy(handle->schedules_path, config->schedules_path, CLAW_SCHEDULER_PATH_BUF_LEN) < CLAW_SCHEDULER_PATH_BUF_LEN &&
-            (!config->recovery_schedules_path ||
-             strlcpy(handle->recovery_path, config->recovery_schedules_path, CLAW_SCHEDULER_PATH_BUF_LEN) < CLAW_SCHEDULER_PATH_BUF_LEN)) {
+    if (strlcpy(handle->schedules_path, config->schedules_path, CLAW_SCHEDULER_PATH_BUF_LEN) < CLAW_SCHEDULER_PATH_BUF_LEN) {
         err = claw_service_ref_create(&handle->ref);
     }
     if (err != ESP_OK) {

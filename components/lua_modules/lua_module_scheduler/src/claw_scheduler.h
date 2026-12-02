@@ -12,7 +12,6 @@
 
 #include "claw_event.h"
 #include "esp_err.h"
-#include "freertos/FreeRTOS.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -74,7 +73,7 @@ extern "C" {
 typedef enum {
     CLAW_SCHEDULER_ITEM_ONCE = 0,     /*!< Fire once at start_at_ms */
     CLAW_SCHEDULER_ITEM_INTERVAL = 1, /*!< Fire repeatedly every interval_ms */
-    CLAW_SCHEDULER_ITEM_CRON = 2,     /*!< Fire on wall-clock times matching 5-field cron_expr */
+    CLAW_SCHEDULER_ITEM_CRON = 2,     /*!< Fire on wall-clock times matching cron_expr */
 } claw_scheduler_item_kind_t;
 
 /**
@@ -99,7 +98,7 @@ typedef struct {
     int64_t start_at_ms;                                    /*!< Optional start epoch in ms (required > 0 for ONCE) */
     int64_t end_at_ms;                                      /*!< Optional end epoch in ms; 0 means no end limit */
     int64_t interval_ms;                                    /*!< Repeat period in ms (required > 0 for INTERVAL) */
-    char cron_expr[CLAW_SCHEDULER_EXPR_LEN];                /*!< 5-field cron expression (required for CRON) */
+    char cron_expr[CLAW_SCHEDULER_EXPR_LEN];                /*!< Vixie/cronie cron expression (required for CRON) */
     char event_type[CLAW_SCHEDULER_EVENT_TYPE_LEN];         /*!< Emitted event type (defaults to `"schedule"`) */
     char event_key[CLAW_SCHEDULER_EVENT_KEY_LEN];           /*!< Emitted event key stored in message_id (defaults to id) */
     char source_channel[CLAW_SCHEDULER_CHANNEL_LEN];        /*!< Source channel name (defaults to `"time"`) */
@@ -142,12 +141,8 @@ typedef esp_err_t (*claw_scheduler_publish_fn)(const claw_event_t *event, void *
  */
 typedef struct {
     const char *schedules_path;              /*!< Required writable path for schedule definitions JSON */
-    const char *recovery_schedules_path;     /*!< Optional read-only seed loaded only when schedules_path is missing */
     uint32_t tick_ms;                        /*!< Worker poll interval and miss tolerance in ms (1..60000) */
     uint32_t max_items;                      /*!< Maximum schedule entries (1..CLAW_SCHEDULER_MAX_ITEMS) */
-    uint32_t task_stack_size;                /*!< Worker task stack size in bytes (must be > 0) */
-    UBaseType_t task_priority;               /*!< Worker task FreeRTOS priority */
-    BaseType_t task_core;                    /*!< Worker task CPU core affinity (or tskNO_AFFINITY) */
     claw_scheduler_publish_fn publish_event; /*!< Required event publication callback */
     void *publish_ctx;                       /*!< Borrowed context passed to publish_event; must outlive scheduler */
     bool persist_after_fire;                 /*!< True to checkpoint runtime state to NVS after firings/completions */
@@ -155,14 +150,11 @@ typedef struct {
 } claw_scheduler_config_t;
 
 /**
- * @brief Recommended task and capacity defaults for claw_scheduler_config_t
+ * @brief Recommended tick and capacity defaults for claw_scheduler_config_t
  *
  *        Paths, publish callback, and completion policy must still be set explicitly.
  */
-#define CLAW_SCHEDULER_DEFAULT_CONFIG()                                                                                \
-    {                                                                                                                  \
-        .tick_ms = 1000, .max_items = 32, .task_stack_size = 6144, .task_priority = 5, .task_core = tskNO_AFFINITY,    \
-    }
+#define CLAW_SCHEDULER_DEFAULT_CONFIG() {.tick_ms = 1000, .max_items = 32}
 
 /**
  * @brief Persistent time-based event scheduler handle
@@ -179,8 +171,6 @@ typedef struct claw_scheduler_t *claw_scheduler_handle_t;
 
 /**
  * @brief Create a scheduler instance and load persisted definitions and runtime state
- *
- *        Corrupt user definitions are never silently replaced with recovery defaults.
  *
  * @param[in]  config  Scheduler configuration; paths are copied, callbacks and publish_ctx are borrowed
  * @param[out] out     Created scheduler handle, NULL on failure
@@ -410,24 +400,6 @@ esp_err_t claw_scheduler_trigger_now(claw_scheduler_handle_t handle, const char 
 esp_err_t claw_scheduler_get_snapshot(claw_scheduler_handle_t handle, const char *id, claw_scheduler_snapshot_t *out);
 
 /**
- * @brief Copy snapshots for all active schedule items into a caller-supplied array
- *
- *        When capacity is smaller than the active count, *count is still set to the required
- *        number of entries and ESP_ERR_INVALID_SIZE is returned without writing items.
- *
- * @param[in]  handle    Scheduler handle
- * @param[out] items     Destination snapshot array; may be NULL only when capacity is 0
- * @param[in]  capacity  Number of entries available in items
- * @param[out] count     Total number of occupied schedule entries
- *
- * @return
- *       - ESP_OK                All snapshots written
- *       - ESP_ERR_INVALID_ARG   handle or count is NULL, or items is NULL with non-zero capacity
- *       - ESP_ERR_INVALID_SIZE  capacity is less than *count
- */
-esp_err_t claw_scheduler_list(claw_scheduler_handle_t handle, claw_scheduler_snapshot_t *items, size_t capacity, size_t *count);
-
-/**
  * @brief Serialize all schedule items and their runtime state as a JSON array
  *
  *        Caller owns *out_json and must release it with free().
@@ -448,12 +420,12 @@ esp_err_t claw_scheduler_list_json(claw_scheduler_handle_t handle, char **out_js
  *        Caller owns *out_json and must release it with free().
  *
  * @param[in]  handle    Scheduler handle
- * @param[in]  id        Schedule ID; NULL serializes all items as a JSON array
+ * @param[in]  id        Schedule ID
  * @param[out] out_json  Allocated JSON string, NULL on failure
  *
  * @return
  *       - ESP_OK               On success
- *       - ESP_ERR_INVALID_ARG  handle or out_json is NULL
+ *       - ESP_ERR_INVALID_ARG  handle, id, or out_json is NULL
  *       - ESP_ERR_NOT_FOUND    No schedule matches id
  *       - ESP_ERR_NO_MEM       Out of memory
  */

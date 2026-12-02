@@ -12,11 +12,6 @@
 #include "claw_hw_registry_console.h"
 #include "claw_lua_console.h"
 #include "esp_check.h"
-#include "sdkconfig.h"
-#if CONFIG_APP_SCHEDULER
-#include "claw_scheduler_console.h"
-#endif
-
 static const char *TAG = "app_cli";
 
 struct app_cli_t {
@@ -40,11 +35,6 @@ static esp_err_t register_commands(void *ctx)
     ESP_RETURN_ON_ERROR(agent_host_console_register_commands(cli->agent), TAG, "Register Agent commands");
     ESP_RETURN_ON_ERROR(claw_hw_registry_console_register(cli->services.hardware), TAG, "Register hwmap");
     ESP_RETURN_ON_ERROR(claw_lua_console_register(cli->services.lua), TAG, "Register Lua console");
-#if CONFIG_APP_SCHEDULER
-    if (cli->services.scheduler) {
-        ESP_RETURN_ON_ERROR(claw_scheduler_console_register(cli->services.scheduler), TAG, "Register scheduler");
-    }
-#endif
     if (cli->services.router) {
         cli->router = (claw_event_router_console_config_t) {
             .router = cli->services.router, .emit_message = emit_im_message, .emit_message_ctx = cli
