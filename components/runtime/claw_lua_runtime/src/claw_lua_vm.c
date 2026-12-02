@@ -473,6 +473,9 @@ static int vm_traceback(lua_State *L)
     if (!message) {
         if (luaL_callmeta(L, 1, "__tostring") && lua_type(L, -1) == LUA_TSTRING) {
             message = lua_tostring(L, -1);
+        } else if (lua_type(L, 1) == LUA_TTABLE && lua_getfield(L, 1, "message") == LUA_TSTRING) {
+            // Module calls fail with nil, {code, message}, which assert() raises as the error object.
+            message = lua_getfield(L, 1, "code") == LUA_TSTRING ? lua_pushfstring(L, "%s: %s", lua_tostring(L, -1), lua_tostring(L, -2)) : lua_tostring(L, -2);
         } else {
             message = lua_pushfstring(L, "(error object is a %s value)", luaL_typename(L, 1));
         }

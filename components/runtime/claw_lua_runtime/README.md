@@ -64,7 +64,9 @@ command or changes process state:
   standard `package.path` searcher; `package.path` starts with the entry
   script's directory, then registered package directories, each as
   `dir/?.lua;dir/?/init.lua`. Dynamic libraries are unavailable, so
-  `package.searchers` holds the preload and Lua searchers only.
+  `package.searchers` holds the preload and Lua searchers only. Modules are
+  not globals: reading an unset global that names a registered or loaded
+  module raises a hint to `require` it; other unset globals read as `nil`.
 - `os.exit([code])` ends the running script, either the job or a child VM
   started by `thread.run`: success (`true`, `0` or no code) returns a `null`
   result, any other status fails it with `script exited with status N`. Like
@@ -105,8 +107,9 @@ Script output follows standard Lua 5.5 and is also kept in the job log ring:
 - `print` writes each line unchanged to `stdout`.
 - `warn` is on by default and honors `@on`/`@off`. Warnings, including errors
   raised by `__gc` finalizers, go to `stderr` as `Lua warning: ...`.
-- A non-string error object is reported through its `__tostring` metamethod, or
-  as `(error object is a <type> value)`.
+- A non-string error object is reported through its `__tostring` metamethod, as
+  `code: message` for a `{code, message}` table such as `assert(module_call())`
+  raises, or as `(error object is a <type> value)`.
 - An unprotected error logs `PANIC: unprotected error in call to Lua API (...)`
   before the VM aborts.
 

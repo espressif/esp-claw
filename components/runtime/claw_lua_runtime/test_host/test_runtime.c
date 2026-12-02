@@ -357,6 +357,14 @@ int main(int argc, char **argv)
     assert(strstr(json, "custom failure")); free(json);
     json = run(runtime, &context, "error({})", CLAW_LUA_JOB_FAILED);
     assert(strstr(json, "(error object is a table value)")); free(json);
+    json = run(runtime, &context, "assert(nil, {code='busy', message='all slots in use'})", CLAW_LUA_JOB_FAILED);
+    assert(strstr(json, "busy: all slots in use")); free(json);
+    json = run(runtime, &context, "error({message='no code'})", CLAW_LUA_JOB_FAILED);
+    assert(strstr(json, "\"message\":\"no code\\n")); free(json);
+    json = run(runtime, &context, "return json.null", CLAW_LUA_JOB_FAILED);
+    assert(strstr(json, "global 'json' is nil; modules are not globals, load it with local json = require('json')")); free(json);
+    json = run(runtime, &context, "cache = cache or {hit=true}; return undefined_name == nil and cache.hit", CLAW_LUA_JOB_DONE);
+    assert(strstr(json, "\"value\":true")); free(json);
 
     // A write that straddles the ring end keeps exactly the newest log_bytes bytes.
     claw_lua_request_t wrap_log = {.code = "print(string.rep('a',200)); print(string.rep('b',100)); return true"};

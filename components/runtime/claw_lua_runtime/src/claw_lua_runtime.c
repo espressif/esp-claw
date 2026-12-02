@@ -1154,6 +1154,19 @@ static void runtime_add_package_templates(luaL_Buffer *path, const char *directo
     }
 }
 
+static int runtime_global_index(lua_State *L)
+{
+    // Modules are never globals; turn a bare module name into a hint instead of a nil index error.
+    const char *name = lua_tostring(L, 2);
+    for (int i = 1; name && i <= 2; ++i) {
+        if (lua_getfield(L, lua_upvalueindex(i), name) != LUA_TNIL) {
+            return luaL_error(L, "global '%s' is nil; modules are not globals, load it with local %s = require('%s')", name, name, name);
+        }
+        lua_pop(L, 1);
+    }
+    return 0;
+}
+
 void claw_lua_runtime_load_modules(claw_lua_runtime_handle_t handle, lua_State *L)
 {
     lua_getglobal(L, "package");
@@ -1161,7 +1174,13 @@ void claw_lua_runtime_load_modules(claw_lua_runtime_handle_t handle, lua_State *
     for (lua_module_entry_t *entry = handle->modules; entry; entry = entry->next) {
         lua_pushcfunction(L, entry->open); lua_setfield(L, -2, entry->name);
     }
-    lua_pop(L, 1);
+    lua_pushglobaltable(L);
+    lua_createtable(L, 0, 1);
+    lua_pushvalue(L, -3);
+    lua_getfield(L, -5, "loaded");
+    lua_pushcclosure(L, runtime_global_index, 2); lua_setfield(L, -2, "__index");
+    lua_setmetatable(L, -2);
+    lua_pop(L, 2);
     // Standard package.path: the entry script's directory, then host-registered library directories.
     luaL_Buffer path;
     luaL_buffinit(L, &path);
