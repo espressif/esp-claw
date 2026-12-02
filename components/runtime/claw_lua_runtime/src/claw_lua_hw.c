@@ -6,8 +6,6 @@
 #include "claw_lua_hw.h"
 #include "claw_lua_internal.h"
 #include <stdlib.h>
-
-#include <pthread.h>
 #include "lauxlib.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -56,7 +54,7 @@ esp_err_t claw_lua_hw_claim_gpio(lua_State *L, claw_lua_hw_lease_t *lease, const
 
 /* Serialize timer-backed SDK objects with their ESP_TIMER_TASK callbacks. */
 struct claw_lua_hw_dispatch_t {
-    pthread_mutex_t lock;
+    SemaphoreHandle_t lock;
     esp_timer_handle_t timer;
     StaticSemaphore_t done_buffer;
     SemaphoreHandle_t done;
@@ -79,7 +77,8 @@ esp_err_t claw_lua_hw_dispatch_create(claw_lua_hw_dispatch_handle_t *out)
     if (!handle) {
         return ESP_ERR_NO_MEM;
     }
-    if (pthread_mutex_init(&handle->lock, NULL)) {
+    handle->lock = xSemaphoreCreateMutex();
+    if (!handle->lock) {
         free(handle);
         return ESP_ERR_NO_MEM;
     }
@@ -91,7 +90,7 @@ esp_err_t claw_lua_hw_dispatch_create(claw_lua_hw_dispatch_handle_t *out)
     esp_err_t err = esp_timer_create(&config, &handle->timer);
     if (err != ESP_OK) {
         vSemaphoreDelete(handle->done);
-        pthread_mutex_destroy(&handle->lock);
+        vSemaphoreDelete(handle->lock);
         free(handle);
         return err;
     }
@@ -107,7 +106,7 @@ void claw_lua_hw_dispatch_delete(claw_lua_hw_dispatch_handle_t handle)
     // Runtime deletion is allowed only after every VM and cleanup has exited.
     esp_timer_delete(handle->timer);
     vSemaphoreDelete(handle->done);
-    pthread_mutex_destroy(&handle->lock);
+    vSemaphoreDelete(handle->lock);
     free(handle);
 }
 
@@ -117,7 +116,7 @@ esp_err_t claw_lua_hw_timer_call(esp_err_t (*operation)(void *), void *arg)
     if (!operation || !handle) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (pthread_mutex_lock(&handle->lock)) {
+    if (xSemaphoreTake(handle->lock, portMAX_DELAY) != pdTRUE) {
         return ESP_ERR_INVALID_STATE;
     }
     handle->operation = operation;
@@ -128,6 +127,6 @@ esp_err_t claw_lua_hw_timer_call(esp_err_t (*operation)(void *), void *arg)
         err = handle->result;
     }
     handle->arg = NULL;
-    pthread_mutex_unlock(&handle->lock);
+    xSemaphoreGive(handle->lock);
     return err;
 }

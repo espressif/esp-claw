@@ -7,7 +7,6 @@
 #include "claw_lua_result.h"
 #include <dirent.h>
 #include <errno.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +15,8 @@
 #include "cJSON.h"
 #include "esp_random.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 #define RESULT_NAME_PREFIX "lua-"
 #define RESULT_NAME_BYTES 32
@@ -31,7 +32,7 @@ typedef struct result_file_t {
 } result_file_t;
 
 struct claw_lua_result_store_t {
-    pthread_mutex_t mutex;
+    SemaphoreHandle_t mutex;
     char *directory;
     size_t max_result;
     size_t quota;
@@ -177,7 +178,8 @@ esp_err_t claw_lua_result_store_create(const claw_lua_runtime_config_t *config, 
     store->max_result = config->max_result_bytes;
     store->quota = config->result_storage_bytes;
     store->ttl_seconds = config->result_ttl_seconds;
-    if (!store->directory || pthread_mutex_init(&store->mutex, NULL)) {
+    store->mutex = store->directory ? xSemaphoreCreateMutex() : NULL;
+    if (!store->mutex) {
         free(store->directory); free(store); return ESP_ERR_NO_MEM;
     }
     esp_err_t err = result_prepare_directory(store->directory);
@@ -201,7 +203,7 @@ void claw_lua_result_store_delete(claw_lua_result_store_handle_t store)
         result_file_free(file);
         file = next;
     }
-    pthread_mutex_destroy(&store->mutex);
+    vSemaphoreDelete(store->mutex);
     free(store->directory);
     free(store);
 }
@@ -232,14 +234,14 @@ esp_err_t claw_lua_result_sink_create(claw_lua_result_store_handle_t store, size
 static bool result_reserve(claw_lua_result_sink_handle_t sink, size_t bytes)
 {
     claw_lua_result_store_handle_t store = sink->store;
-    pthread_mutex_lock(&store->mutex);
+    xSemaphoreTake(store->mutex, portMAX_DELAY);
     result_prune_locked(store);
     bool fits = bytes <= store->quota - store->used;
     if (fits) {
         store->used += bytes;
         sink->record->bytes += bytes;
     }
-    pthread_mutex_unlock(&store->mutex);
+    xSemaphoreGive(store->mutex);
     return fits;
 }
 
@@ -358,13 +360,13 @@ esp_err_t claw_lua_result_finish(claw_lua_result_sink_handle_t sink, char **valu
     if (!*reference_json) {
         return ESP_ERR_NO_MEM;
     }
-    pthread_mutex_lock(&sink->store->mutex);
+    xSemaphoreTake(sink->store->mutex, portMAX_DELAY);
     sink->record->published = true;
     sink->record->expires_us = esp_timer_get_time() + (int64_t)sink->store->ttl_seconds * 1000000;
     sink->record->next = sink->store->files;
     sink->store->files = sink->record;
     sink->record = NULL;
-    pthread_mutex_unlock(&sink->store->mutex);
+    xSemaphoreGive(sink->store->mutex);
     sink->transferred = true;
     return ESP_OK;
 }
@@ -381,9 +383,9 @@ void claw_lua_result_sink_delete(claw_lua_result_sink_handle_t sink)
         if (sink->record->path && sink->owns_file) {
             unlink(sink->record->path);
         }
-        pthread_mutex_lock(&sink->store->mutex);
+        xSemaphoreTake(sink->store->mutex, portMAX_DELAY);
         sink->store->used -= sink->record->bytes;
-        pthread_mutex_unlock(&sink->store->mutex);
+        xSemaphoreGive(sink->store->mutex);
         result_file_free(sink->record);
     }
     free(sink->buffer);
@@ -394,7 +396,7 @@ bool claw_lua_result_path_owned(claw_lua_result_store_handle_t store, const char
                                 const claw_execution_context_t *owner)
 {
     bool found = false;
-    pthread_mutex_lock(&store->mutex);
+    xSemaphoreTake(store->mutex, portMAX_DELAY);
     result_prune_locked(store);
     for (result_file_t *file = store->files; file; file = file->next) {
         if (strcmp(file->path, path)) {
@@ -404,6 +406,6 @@ bool claw_lua_result_path_owned(claw_lua_result_store_handle_t store, const char
                 (owner->session_id == file->session_id && !strcmp(owner->principal, file->principal));
         break;
     }
-    pthread_mutex_unlock(&store->mutex);
+    xSemaphoreGive(store->mutex);
     return found;
 }

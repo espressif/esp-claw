@@ -6,7 +6,6 @@
 // The endpoint outlives a closed job while a driver, observer or sender retains it.
 #include "claw_lua_internal.h"
 #include <limits.h>
-#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include "esp_timer.h"
@@ -21,7 +20,7 @@ typedef struct {
 
 struct claw_lua_ipc_t {
     atomic_uint refs, signals;
-    pthread_mutex_t lock;
+    SemaphoreHandle_t lock;
     SemaphoreHandle_t wake;
     claw_lua_budget_handle_t budget;
     claw_lua_ipc_handle_t observer;
@@ -56,7 +55,8 @@ esp_err_t claw_lua_ipc_create(claw_lua_budget_handle_t budget, const claw_lua_ip
     if (!e) {
         return ESP_ERR_NO_MEM;
     }
-    if (pthread_mutex_init(&e->lock, NULL)) {
+    e->lock = xSemaphoreCreateMutex();
+    if (!e->lock) {
         free(e);
         return ESP_ERR_NO_MEM;
     }
@@ -131,7 +131,7 @@ void claw_lua_ipc_release(claw_lua_ipc_handle_t e)
     if (e->wake) {
         vSemaphoreDelete(e->wake);
     }
-    pthread_mutex_destroy(&e->lock);
+    vSemaphoreDelete(e->lock);
     free(e);
 }
 
@@ -174,26 +174,26 @@ void claw_lua_ipc_finish(claw_lua_ipc_handle_t e)
     if (!e) {
         return;
     }
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     e->closed = true;
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     clear_slots(e);
     claw_lua_ipc_signal(e, 0);
 }
 
 void claw_lua_ipc_publish_terminal(claw_lua_ipc_handle_t e)
 {
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     e->terminal = true;
     claw_lua_ipc_signal(e->observer, 0);
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
 }
 
 bool claw_lua_ipc_is_closed(claw_lua_ipc_handle_t e)
 {
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     bool closed = e->closed;
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     return closed;
 }
 
@@ -202,10 +202,10 @@ void claw_lua_ipc_unwatch(claw_lua_ipc_handle_t e)
     if (!e) {
         return;
     }
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     claw_lua_ipc_handle_t observer = e->observer;
     e->observer = NULL;
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     claw_lua_ipc_release(observer);
 }
 
@@ -214,9 +214,9 @@ bool claw_lua_ipc_pinned(claw_lua_ipc_handle_t e)
     if (!e) {
         return false;
     }
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     bool pinned = e->observer != NULL;
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     return pinned;
 }
 
@@ -230,7 +230,7 @@ static esp_err_t push(claw_lua_ipc_handle_t e, const void *data, size_t length, 
     if (!e) {
         return ESP_ERR_NOT_SUPPORTED;
     }
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     esp_err_t err = ESP_OK;
     if (e->closed) {
         err = ESP_ERR_INVALID_STATE;
@@ -253,7 +253,7 @@ static esp_err_t push(claw_lua_ipc_handle_t e, const void *data, size_t length, 
         }
         claw_lua_ipc_signal(e, 0);
     }
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     return err;
 }
 
@@ -291,7 +291,7 @@ static esp_err_t pop(claw_lua_ipc_handle_t e, const void *type, claw_ipc_lease_t
     if (!e || !e->depth) {
         return ESP_ERR_NOT_SUPPORTED;
     }
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     esp_err_t err = ESP_OK;
     if (e->closed) {
         err = ESP_ERR_INVALID_STATE;
@@ -317,7 +317,7 @@ static esp_err_t pop(claw_lua_ipc_handle_t e, const void *type, claw_ipc_lease_t
             e->count--;
         }
     }
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     return err;
 }
 
@@ -351,7 +351,7 @@ unsigned claw_lua_ipc_ready(claw_lua_ipc_handle_t e, unsigned mask)
         return 0;
     }
     unsigned ready = atomic_fetch_and(&e->signals, ~(mask & ~CLAW_IPC_LVGL)) & mask;
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     if (!e->closed && e->count) {
         ready |= CLAW_IPC_INBOX;
     }
@@ -361,7 +361,7 @@ unsigned claw_lua_ipc_ready(claw_lua_ipc_handle_t e, unsigned mask)
     if (e->soft_cancel) {
         ready |= CLAW_IPC_CANCEL;
     }
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     return ready & mask;
 }
 
@@ -395,12 +395,12 @@ esp_err_t claw_lua_ipc_request_cancel(claw_lua_ipc_handle_t e)
     if (!e) {
         return ESP_ERR_INVALID_ARG;
     }
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     bool closed = e->closed;
     if (!closed) {
         e->soft_cancel = true;
     }
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     if (!closed) {
         claw_lua_ipc_signal(e, 0);
     }
@@ -414,13 +414,13 @@ bool claw_lua_ipc_cancel_requested(claw_lua_ipc_handle_t e)
 
 void claw_lua_ipc_stats(claw_lua_ipc_handle_t e, claw_lua_ipc_stats_t *out)
 {
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     *out = (claw_lua_ipc_stats_t) {
         .queued = e->closed ? 0 : e->count, .peak_queued = e->peak_count,
         .backing_allocations = e->backing_allocations,
         .stream_available = e->closed ? 0 : e->available, .stream_capacity = e->stream_bytes, .dropped_bytes = e->dropped
     };
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
 }
 
 esp_err_t claw_lua_ipc_stream_claim(claw_lua_ipc_handle_t e)
@@ -428,12 +428,12 @@ esp_err_t claw_lua_ipc_stream_claim(claw_lua_ipc_handle_t e)
     if (!e || !e->stream_bytes) {
         return ESP_ERR_NOT_SUPPORTED;
     }
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     esp_err_t err = e->closed ? ESP_ERR_INVALID_STATE : e->writer ? CLAW_LUA_ERR_BUSY : ESP_OK;
     if (err == ESP_OK) {
         e->writer = true;
     }
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     return err;
 }
 
@@ -442,9 +442,9 @@ void claw_lua_ipc_stream_detach(claw_lua_ipc_handle_t e)
     if (!e) {
         return;
     }
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     e->writer = false;
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
 }
 
 esp_err_t claw_lua_ipc_stream_write(claw_lua_ipc_handle_t e, const void *data, size_t bytes, size_t *written)
@@ -452,7 +452,7 @@ esp_err_t claw_lua_ipc_stream_write(claw_lua_ipc_handle_t e, const void *data, s
     if (!e || !data || !written) {
         return ESP_ERR_INVALID_ARG;
     }
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     esp_err_t err = e->closed || !e->writer ? ESP_ERR_INVALID_STATE : ESP_OK;
     if (err == ESP_OK) {
         size_t n = e->stream_bytes - e->available;
@@ -473,7 +473,7 @@ esp_err_t claw_lua_ipc_stream_write(claw_lua_ipc_handle_t e, const void *data, s
             claw_lua_ipc_signal(e, 0);
         }
     }
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     return err;
 }
 
@@ -482,7 +482,7 @@ esp_err_t claw_lua_ipc_stream_read(claw_lua_ipc_handle_t e, void *buffer, size_t
     if (!e || !buffer || !length || !e->stream_bytes) {
         return ESP_ERR_INVALID_ARG;
     }
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     esp_err_t err = e->closed ? ESP_ERR_INVALID_STATE : ESP_OK;
     if (err == ESP_OK) {
         size_t n = e->available < capacity ? e->available : capacity;
@@ -496,7 +496,7 @@ esp_err_t claw_lua_ipc_stream_read(claw_lua_ipc_handle_t e, void *buffer, size_t
         e->read_at = (e->read_at + n) % e->stream_bytes;
         *length = n;
     }
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     return err;
 }
 
@@ -508,9 +508,9 @@ esp_err_t claw_lua_ipc_progress(claw_lua_ipc_handle_t e, const char *json, size_
     if (len > CLAW_IPC_PROGRESS_BYTES) {
         return ESP_ERR_INVALID_SIZE;
     }
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     if (e->closed) {
-        pthread_mutex_unlock(&e->lock);
+        xSemaphoreGive(e->lock);
         return ESP_ERR_INVALID_STATE;
     }
     if (!e->progress) {
@@ -526,23 +526,23 @@ esp_err_t claw_lua_ipc_progress(claw_lua_ipc_handle_t e, const char *json, size_
         e->sequence++;
         claw_lua_ipc_signal(e->observer, 0);
     }
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     return err;
 }
 
 bool claw_lua_ipc_observed(claw_lua_ipc_handle_t e, uint64_t sequence, bool *terminal)
 {
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     *terminal = e->terminal;
     bool changed = sequence != e->sequence;
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     return changed;
 }
 
 esp_err_t claw_lua_ipc_read_progress(claw_lua_ipc_handle_t e, uint64_t *sequence, char **json)
 {
     *json = NULL;
-    pthread_mutex_lock(&e->lock);
+    xSemaphoreTake(e->lock, portMAX_DELAY);
     esp_err_t err = ESP_ERR_NOT_FINISHED;
     if (e->progress) {
         *json = strdup(e->progress);
@@ -551,7 +551,7 @@ esp_err_t claw_lua_ipc_read_progress(claw_lua_ipc_handle_t e, uint64_t *sequence
             *sequence = e->sequence;
         }
     }
-    pthread_mutex_unlock(&e->lock);
+    xSemaphoreGive(e->lock);
     return err;
 }
 
