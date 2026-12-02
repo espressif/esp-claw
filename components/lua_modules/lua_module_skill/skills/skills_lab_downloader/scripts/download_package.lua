@@ -35,19 +35,6 @@ local function fetch_text(url)
     return response.status, response.body
 end
 
-local function ensure_dir(path)
-    if storage.exists(path) then
-        return
-    end
-
-    local current = storage.get_root_dir()
-    assert(path:sub(1, #current + 1) == current .. "/", "package path must be under DATA")
-    for part in path:sub(#current + 2):gmatch("[^/]+") do
-        current = storage.join_path(current, part)
-        if not storage.exists(current) then storage.mkdir(current) end
-    end
-end
-
 local function validate_files(files, manifest)
     if type(files) ~= "table" or #files == 0 then
         error("args.files must be a non-empty array")
@@ -119,7 +106,7 @@ local function run()
     local directory = storage.join_path(storage.get_root_dir(), package.directory, a.id)
     for _, path in ipairs(a.files) do
         local target = storage.join_path(directory, path)
-        ensure_dir(target:match("^(.+)/[^/]+$"))
+        storage.mkdir(target:match("^(.+)/[^/]+$"))
         download_and_save(base_url .. "/" .. encode_path(path), target)
     end
     -- The agent publishes only after every file has been downloaded.

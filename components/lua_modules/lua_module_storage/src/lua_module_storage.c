@@ -224,14 +224,49 @@ static int lua_module_storage_stat(lua_State *L)
     return 1;
 }
 
+static int storage_mkdir_error(lua_State *L, const char *path, int error)
+{
+    return luaL_error(L, "storage.mkdir failed for %s: %s", path, strerror(error));
+}
+
+/* Behaves like `mkdir -p`; every created ancestor must also pass the write policy. */
 static int lua_module_storage_mkdir(lua_State *L)
 {
-    const char *path = storage_path(L, 1, true, false);
+    const char *target = storage_path(L, 1, true, false);
+    const size_t length = strlen(target);
+    char *path = lua_newuserdatauv(L, length + 1, 0);
+    memcpy(path, target, length + 1);
 
-    if (mkdir(path, 0755) != 0 && errno != EEXIST) {
-        return luaL_error(L, "mkdir failed for %s", path);
+    // Trim trailing components until mkdir reaches an existing ancestor.
+    while (mkdir(path, 0755) != 0) {
+        const int error = errno;
+        if (error == EEXIST) {
+            break;
+        }
+        char *slash = strrchr(path, '/');
+        if (error != ENOENT || !slash || slash == path) {
+            return storage_mkdir_error(L, path, error);
+        }
+        *slash = '\0';
     }
-
+    // FATFS reports ENOENT rather than ENOTDIR below a file, so check the existing level explicitly.
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        return storage_mkdir_error(L, path, errno);
+    }
+    if (!S_ISDIR(st.st_mode)) {
+        return storage_mkdir_error(L, path, ENOTDIR);
+    }
+    // Restore the trimmed separators one level at a time, creating each directory.
+    for (size_t end = strlen(path); end < length; end = strlen(path)) {
+        path[end] = '/';
+        if (!claw_lua_runtime_path_access(L, path, true, false)) {
+            return storage_mkdir_error(L, path, EACCES);
+        }
+        if (mkdir(path, 0755) != 0 && errno != EEXIST) {
+            return storage_mkdir_error(L, path, errno);
+        }
+    }
     lua_pushboolean(L, 1);
     return 1;
 }

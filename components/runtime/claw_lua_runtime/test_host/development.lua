@@ -66,9 +66,15 @@ local function run(command)
 end
 assert(sh.run("mkdir -p sh_test/a/b") == "")
 assert(run("pwd") == root .. "\n")
+assert(storage.mkdir(root .. "/deep/x/y") and storage.mkdir(root .. "/deep/x/y") and storage.stat(root .. "/deep/x/y").type == "dir")
+assert(not sh.run("mkdir none/child", {cwd = root}) and run("mkdir -p none/child") == "" and run("rm -r deep none") == "")
 do
     local file <close> = assert(io.open(root .. "/notes.txt", "wb"))
     assert(file:write("beta 2\nalpha 10\nbeta 2\ngamma 1\n"))
+end
+for _, path in ipairs({root .. "/notes.txt", root .. "/notes.txt/child"}) do
+    local ok, err = pcall(storage.mkdir, path)
+    assert(not ok and err:find("Not a directory", 1, true), path)
 end
 assert(run("cat -n notes.txt | head -n 1") == "     1\tbeta 2\n")
 assert(run("sort -n -k 2 notes.txt | head -1") == "gamma 1\n")

@@ -2,7 +2,8 @@
 
 `require("sh")` runs a small POSIX shell subset and returns its text output. It is pure Lua over
 `io`, `os` and `storage`; `sleep`, system and network commands also need `time`, `system` and `net`.
-For structured data call native APIs such as `storage.listdir`, `system.tasks` and `net.ping`.
+Prefer it for ad-hoc file operations such as `mkdir -p`, `ls`, `cp` and `rm -r`. For structured
+data call native APIs such as `storage.listdir`, `system.tasks` and `net.ping`.
 
 ```lua
 return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relative to the DATA root

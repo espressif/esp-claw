@@ -423,23 +423,16 @@ command("mkdir", "mkdir [-p] DIR...: -p creates parents", function(ctx, args)
             if not options.p or entry.type ~= "dir" then
                 fail("mkdir: cannot create '%s': File exists", operand)
             end
-        elseif not options.p then
-            mkdir(ctx, path)
         else
-            -- Create downward from the nearest visible ancestor; roots above DATA are not visible.
-            local missing = {}
-            while not entry and path ~= "/" do
-                missing[#missing + 1] = path
-                path = path:match("^(.*)/[^/]*$")
-                path = path == "" and "/" or path
-                entry = ctx.storage.stat(path)
+            if not options.p then
+                -- storage.mkdir creates parents; plain mkdir keeps the POSIX missing-parent error.
+                local parent = path:match("^(.*)/[^/]*$")
+                parent = ctx.storage.stat(parent == "" and "/" or parent)
+                if not parent or parent.type ~= "dir" then
+                    fail("mkdir: cannot create '%s': No such file or directory", operand)
+                end
             end
-            if not entry or entry.type ~= "dir" then
-                fail("mkdir: cannot create '%s': no parent directory", operand)
-            end
-            for i = #missing, 1, -1 do
-                mkdir(ctx, missing[i])
-            end
+            mkdir(ctx, path)
         end
     end
 end)

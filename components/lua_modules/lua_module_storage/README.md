@@ -12,7 +12,7 @@ Read, write, remove and rename files with the standard `io.open`, `os.remove` an
 | `join_path(...)` | Join path strings, ignoring empty components and duplicate separators between components. Does not resolve `..` or create directories. |
 | `exists(path)` | Return whether the path exists. |
 | `stat(path)` | Return `{ type, size, mtime, mode }`, or `nil, detail` on failure. |
-| `mkdir(path)` | Create a directory; return `true` on success or when it already exists. |
+| `mkdir(path)` | Create a directory and any missing parents, like `mkdir -p`; return `true` on success or when it already exists as a directory. |
 | `listdir(path)` | Return entries with `name`, `type`, and, when available, `size`, `mtime`, and `mode`. |
 | `remove_tree(path)` | Recursively delete a DATA child path; return `true` if deleted or already missing, or `nil, detail` on failure. |
 | `get_free_space()` | Return `{ total, free, used }` in bytes for DATA storage. |
@@ -41,7 +41,7 @@ assert(storage.remove_tree(dir))
 ## Limits and errors
 
 - Paths must be canonical absolute paths inside SYSTEM or DATA. FAT short-name aliases (`~`), trailing dots/spaces and ambiguous separators are rejected; only DATA is writable. Runtime-owned result files are read-only and visible only to their owner. This policy does not isolate DATA files between Apps.
-- `mkdir()` and `listdir()` raise Lua errors on failure. `listdir()` rejects directories over 1024 visible entries instead of truncating.
+- `mkdir()` and `listdir()` raise Lua errors on failure; the `mkdir()` message names the failing level and its `strerror` text, and an existing non-directory fails with `Not a directory`. `listdir()` rejects directories over 1024 visible entries instead of truncating.
 - `remove_tree()` accepts only absolute descendants of DATA. The DATA root itself, `.`/`..`, repeated separators, and trailing separators are rejected. Paths must be shorter than 1024 bytes; directory depth is limited to 16 levels, including the target directory. Deletion may be partial on failure; do not modify the target tree concurrently.
 - `detail` returned by `stat()` and `remove_tree()` contains `code`, `errno`, `operation`, `path`, and `message`. Invalid arguments raise Lua errors instead.
 - Byte counts that exceed Lua's integer range are decimal strings to avoid precision loss.
