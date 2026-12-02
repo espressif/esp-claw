@@ -14,7 +14,7 @@ IDF = Path(os.environ['IDF_PATH'])
 CRYPTO = IDF / 'components/mbedtls/mbedtls/tf-psa-crypto'
 with tempfile.TemporaryDirectory(prefix='claw-wechat-download-') as directory:
     sources = [REPO / 'components/lua_modules/lua_module_im/test_host/platform/test_wechat_download.c', REPO / 'components/lua_modules/lua_module_im/test_host/platform/host_wechat_crypto.c', REPO / 'components/lua_modules/lua_module_im/src/wechat_cipher.c', REPO / 'components/lua_modules/lua_module_im/src/wechat_http.c', REPO / 'components/lua_modules/lua_module_im/src/wechat_download.c', REPO / 'components/lua_modules/lua_module_im/src/claw_im_attachment.c', CJSON / 'cJSON.c',
-               REPO / 'components/foundation/claw_utils/src/claw_http_policy.c',
+               REPO / 'components/foundation/claw_utils/src/claw_http_policy.c', REPO / 'components/foundation/claw_utils/src/claw_utils_file.c',
                REPO / 'components/lua_modules/lua_module_im/src/claw_im_gateway.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c',
                CRYPTO / 'utilities/base64.c', CRYPTO / 'utilities/constant_time.c']
     includes = [REPO / 'components/lua_modules/lua_module_im/src', REPO / 'components/lua_modules/lua_module_im/test_host/platform/include', REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/lua_modules/lua_module_im/src',

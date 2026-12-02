@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory(prefix='claw-wechat-backend-') as directory:
                *[REPO / 'components/lua_modules/lua_module_im/src' / name for name in ('claw_im_wechat.c', 'wechat_chats.c', 'wechat_message.c', 'wechat_inbound.c', 'claw_im_attachment.c', 'wechat_download.c')],
                REPO / 'components/foundation/claw_utils/src/claw_utils_time.c',
                REPO / 'components/foundation/claw_utils/src/claw_json.c', REPO / 'components/foundation/claw_utils/src/claw_utils_string.c', CJSON / 'cJSON.c',
-               REPO / 'components/foundation/claw_utils/src/claw_http_policy.c',
+               REPO / 'components/foundation/claw_utils/src/claw_http_policy.c', REPO / 'components/foundation/claw_utils/src/claw_utils_file.c',
                REPO / 'components/lua_modules/lua_module_im/src/claw_im_gateway.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c',
                CRYPTO / 'utilities/base64.c', CRYPTO / 'utilities/constant_time.c']
     includes = [REPO / 'components/lua_modules/lua_module_im/src', REPO / 'components/lua_modules/lua_module_im/test_host/platform/include', REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/lua_modules/lua_module_im/src',

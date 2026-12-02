@@ -91,7 +91,7 @@ def main():
         runtime_sources = [p for p in sources if p.name != 'test_value.c']
         runtime_sources += [cjson / 'cJSON.c', COMPONENT / 'src/claw_lua_ipc.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_vm.c', COMPONENT / 'src/claw_lua_stdlib.c',
                             COMPONENT / 'src/claw_lua_development.c', REPO / 'components/foundation/claw_hw_registry/src/claw_hw_registry.c',
-                            REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_runtime.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_result.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_buffer.c',
+                            REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_runtime.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_result.c', REPO / 'components/foundation/claw_utils/src/claw_utils_file.c', REPO / 'components/runtime/claw_lua_runtime/src/claw_lua_buffer.c',
                             REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', REPO / 'components/runtime/claw_lua_runtime/test_host/test_runtime.c',
                             thread / 'src/lua_module_thread.c', thread / 'src/thread_job.c', thread / 'src/thread_sync.c',
                             thread / 'src/thread_ipc.c', thread / 'src/thread_benchmark.c']

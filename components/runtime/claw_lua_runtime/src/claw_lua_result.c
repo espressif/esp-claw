@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "claw_utils_file.h"
 #include "cJSON.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -254,7 +255,7 @@ static bool result_spill(claw_lua_result_sink_handle_t sink)
     if (!sink->record->path) {
         return false;
     }
-    sink->file = fopen(sink->record->path, "wx");
+    sink->file = claw_utils_file_create_exclusive(sink->record->path);
     if (!sink->file) {
         return false;
     }

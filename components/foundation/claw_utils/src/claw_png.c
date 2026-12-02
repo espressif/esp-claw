@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "claw_png.h"
+#include "claw_utils_file.h"
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -98,7 +99,7 @@ esp_err_t claw_png_write(const claw_png_config_t *config, size_t *bytes)
     if (config->cancelled && config->cancelled(config->ctx)) {
         return ESP_ERR_NOT_FINISHED;
     }
-    FILE *file = fopen(config->path, "wx");
+    FILE *file = claw_utils_file_create_exclusive(config->path);
     if (!file) {
         return errno == EEXIST ? ESP_ERR_INVALID_STATE : ESP_FAIL;
     }

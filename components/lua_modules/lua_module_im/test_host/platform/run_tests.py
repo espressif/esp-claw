@@ -14,7 +14,7 @@ CJSON = REPO / 'application/edge_agent/managed_components/espressif__cjson/cJSON
 with tempfile.TemporaryDirectory(prefix='claw-im-attachments-') as directory:
     binary = Path(directory) / 'attachments'
     sources = [REPO / 'components/lua_modules/lua_module_im/test_host/platform/test_attachments.c', REPO / 'components/lua_modules/lua_module_im/src/claw_im_attachment.c', CJSON / 'cJSON.c',
-               REPO / 'components/lua_modules/lua_module_im/src/claw_im_gateway.c', REPO / 'components/foundation/claw_utils/src/claw_http_policy.c',
+               REPO / 'components/lua_modules/lua_module_im/src/claw_im_gateway.c', REPO / 'components/foundation/claw_utils/src/claw_http_policy.c', REPO / 'components/foundation/claw_utils/src/claw_utils_file.c',
                REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c']
     includes = [REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/lua_modules/lua_module_im/src', REPO / 'components/lua_modules/lua_module_im/src',
                 REPO / 'components/foundation/claw_utils/include', CJSON]

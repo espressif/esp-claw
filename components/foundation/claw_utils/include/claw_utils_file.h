@@ -7,6 +7,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdio.h>
 
 #include "esp_err.h"
 
@@ -80,6 +81,18 @@ esp_err_t claw_utils_file_make_parent_dirs(const char *path);
  *       - ESP_FAIL             The old copy cannot be removed or the file cannot be renamed
  */
 esp_err_t claw_utils_file_quarantine(const char *path);
+
+/**
+ * @brief Create a new file for writing, failing if it already exists
+ *
+ *        Portable replacement for fopen(path, "wx"): picolibc ignores the `x` mode flag and
+ *        would silently truncate an existing file.
+ *
+ * @param[in] path  Non-empty file path
+ *
+ * @return Stream open for writing, or NULL with errno set (EEXIST when path already exists)
+ */
+FILE *claw_utils_file_create_exclusive(const char *path);
 
 #ifdef __cplusplus
 }

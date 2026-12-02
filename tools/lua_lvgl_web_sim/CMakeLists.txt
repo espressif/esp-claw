@@ -71,6 +71,7 @@ set(ESP_CLAW_SIM_SOURCES
     sim/sim_esp_compat.c
     sim/sim_development.c
     ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_png.c
+    ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_utils_file.c
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src/claw_lua_value.c
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src/claw_lua_stdlib.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_snapshot.c
