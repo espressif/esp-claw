@@ -11,17 +11,12 @@
 
 #include "esp_event.h"
 #include "esp_log.h"
-#include "esp_mac.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "esp_attr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "sdkconfig.h"
-
-#ifdef CONFIG_IDF_TARGET_ESP32P4
-#include "esp_hosted_misc.h"
-#endif
 
 static const char *TAG = "wifi_manager";
 
@@ -159,17 +154,11 @@ static void compose_ap_ssid(void)
         return;
     }
     uint8_t mac[6] = {0};
-#ifdef CONFIG_IDF_TARGET_ESP32P4
-    size_t mac_len = esp_hosted_iface_mac_addr_len_get(ESP_MAC_WIFI_SOFTAP);
-    esp_err_t ret = esp_hosted_iface_mac_addr_get(mac, mac_len, ESP_MAC_WIFI_SOFTAP);
+    // esp_wifi_get_mac maps to the basic GetMACAddress RPC on hosted targets, which every co-processor firmware answers.
+    esp_err_t ret = esp_wifi_get_mac(WIFI_IF_AP, mac);
     if (ret != ESP_OK) {
         ESP_LOGE(TAG, "Failed to get AP MAC address: %s", esp_err_to_name(ret));
     }
-#else
-    if (esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP) != ESP_OK) {
-        esp_read_mac(mac, ESP_MAC_WIFI_STA);
-    }
-#endif
     snprintf(s_ap_ssid, sizeof(s_ap_ssid), "%s-%02X%02X%02X",
              wifi_manager_ap_ssid_prefix(), mac[3], mac[4], mac[5]);
     ESP_LOGI(TAG, "Provisioning AP SSID: %s", s_ap_ssid);
