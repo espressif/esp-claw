@@ -1,0 +1,5 @@
+dependencies:
+  claw_lua_runtime:
+    path: ../../..
+  lua_module_thread:
+    path: ../../../../../lua_modules/lua_module_thread

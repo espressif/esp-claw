@@ -12,8 +12,32 @@ idf.py build
 idf.py flash monitor
 ```
 
-- Component test apps live under `components/lua_modules/*/test_apps/`.
+- Component test apps live under `components/**/test_apps/`.
 - Lua module tests live under `components/lua_modules/<module>/test/` with descriptive names such as `json_roundtrip.lua`.
+
+## Shared Component Test Apps
+
+A component has one Unity test app, `test_apps/<name>_test/`, that builds unchanged for the linux target (real FreeRTOS POSIX port, NVS, esp_timer, ASan/UBSan on repository code) and for chips (real FATFS, timing and memory). Use one build directory per target:
+
+```bash
+. $IDF_PATH/export.sh
+python3 tools/test_app/run_linux_tests.py              # build and run every shared test app on linux
+python3 tools/test_app/run_linux_tests.py <app_dir>    # one app
+cd <app_dir> && idf.py -B build_esp32s3 -DIDF_TARGET=esp32s3 build
+pytest pytest_<name>.py::test_<name> --embedded-services esp,idf --target esp32s3 --port <port> --build-dir build_esp32s3
+pytest pytest_<name>.py::test_<name>_linux --embedded-services idf --target linux --build-dir build_linux
+```
+
+- pytest needs `pytest-embedded-idf` and `pytest-embedded-serial-esp`. `run_linux_tests.py` needs neither, runs all cases in one process and also reports LeakSanitizer leaks.
+- The app includes `tools/test_app/claw_test_app.cmake` before `project.cmake`, calls `claw_test_app_finalize()` after `project()`, registers `main` with `WHOLE_ARCHIVE`, and depends on the component under test through `path:` entries in `main/idf_component.yml`.
+- `claw_test_runner` provides `app_main()` and empties `claw_test_runner_root()` before every case: the FAT `storage` partition from `tools/test_app/partitions.csv` on chips, `${TMPDIR:-/tmp}/claw_test_<project>` on linux. IDF VFS does not intercept stdio on linux, so FATFS semantics are only exercised on chips.
+- Cases must not depend on each other: reset probes and recreate fixtures at the start of each case, or define `claw_test_case_setup()`/`claw_test_case_teardown()` for per-case hooks; the runner owns Unity `setUp()`/`tearDown()`. Use `TEST_ASSERT` only in the test task; callbacks running in other tasks use `assert()`.
+- Target-only sources, dependencies and defaults go behind `IDF_TARGET` in CMake or in `sdkconfig.defaults.<target>`.
+- Every component in the app must declare its local dependencies in its own `idf_component.yml`.
+- Code under test blocks only through FreeRTOS primitives; host `pthread` mutexes or condition variables deadlock the FreeRTOS linux port.
+- The FreeRTOS linux port cannot pause a switched-out task thread, so busy equal-priority tasks briefly run in parallel and race unprotected kernel state. `claw_test_runner` pins linux test processes to one host CPU; a long-running service task under test also needs a priority other than the Lua job priority. Upstream: [esp-idf#19548](https://github.com/espressif/esp-idf/issues/19548).
+- Replace SDK calls and inject faults with `-Wl,--wrap=<symbol>` in the app's `main/CMakeLists.txt`.
+- Chip defaults in `tools/test_app/sdkconfig.defaults.esp32s3` match the product boards: octal PSRAM with XIP, so Lua workers may run on PSRAM stacks while flash is written.
 
 ## Firmware Version
 

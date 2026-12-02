@@ -71,7 +71,7 @@ During the next ten-minute UI workload, with microphone capture still active, th
 
 The microphone job continued through the UI failure. It read all 90,000 blocks of 640 bytes in 30 minutes, totaling 57,600,000 bytes with zero dropped. Pausing the reader for two seconds then produced 58,240 dropped bytes. The job took 1,801,943 ms including that pause and device close.
 
-On the same board, a 20 Hz GPTimer generated 100 alarms. The callback confirmed interrupt context on every alarm and called `claw_lua_ipc_signal_from_isr`. A Lua job blocked in `ipc.wait({"driver"})` received all 100 wakeups. The [timer test](test_apps/thread_smoke_test/main/thread_test_isr.c) uses the same code on the physical Mosaico and in the S3 smoke app.
+On the same board, a 20 Hz GPTimer generated 100 alarms. The callback confirmed interrupt context on every alarm and called `claw_lua_ipc_signal_from_isr`. A Lua job blocked in `ipc.wait({"driver"})` received all 100 wakeups.
 
 The App command test filled an eight-slot inbox and observed `full` on the next send. A queued command was `pending` while its target was alive and became `not_delivered` when the instance stopped. A command consumed before the replacement instance exited without replying became `unknown`. Sends to a stopped App, unauthorized rule and source, duplicate starts, and foreign-session replacement each returned the documented outcome. Both the background App and its child were denied access to the display and LVGL.
 

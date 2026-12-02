@@ -1,11 +1,7 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.22)
 
 set(COMPONENTS main)
-set(EXTRA_COMPONENT_DIRS "../.." "../../../../foundation/claw_utils")
-
-if(NOT DEFINED IDF_TARGET)
-    set(IDF_TARGET "esp32s3" CACHE STRING "ESP-IDF target")
-endif()
-
+include("${CMAKE_CURRENT_LIST_DIR}/../../../../../tools/test_app/claw_test_app.cmake")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(app_runtime_test)
+claw_test_app_finalize()

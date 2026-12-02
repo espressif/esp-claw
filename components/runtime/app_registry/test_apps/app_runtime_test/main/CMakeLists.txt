@@ -1,12 +1,9 @@
 idf_component_register(
     SRCS
         "test_app_main.c"
-    INCLUDE_DIRS
-        "."
     PRIV_REQUIRES
         app_registry
-        fatfs
+        claw_test_runner
         unity
-        wear_levelling
     WHOLE_ARCHIVE
 )

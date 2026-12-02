@@ -1,0 +1,5 @@
+dependencies:
+  lua_module_thread:
+    path: ../../..
+  lua_module_time:
+    path: ../../../../lua_module_time
