@@ -79,12 +79,15 @@ static void system_push_chip(lua_State *L)
         }
     }
     lua_setfield(L, -2, "features");
+#if !CONFIG_IDF_TARGET_LINUX
+    // Linux has no eFuse MAC; the field stays absent, as after a failed read.
     uint8_t mac[6] = {0};
     if (esp_efuse_mac_get_default(mac) == ESP_OK) {
         char text[SYSTEM_MAC_TEXT_LEN];
         snprintf(text, sizeof(text), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
         system_set_text(L, "mac", text);
     }
+#endif
     uint32_t flash_size = 0;
     if (esp_flash_get_size(NULL, &flash_size) == ESP_OK) {
         system_set_count(L, "flash_size", flash_size);

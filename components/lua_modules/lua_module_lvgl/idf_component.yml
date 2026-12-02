@@ -1,6 +1,14 @@
 dependencies:
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime
   claw_utils:
     path: ../../foundation/claw_utils
   display_service:
     path: ../../media/display_service
-  espressif/esp_lv_eaf_player: ^0.3
+  lua_module_image:
+    path: ../lua_module_image
+  espressif/esp_lv_eaf_player:
+    version: ^0.3
+    # The player needs esp_mm; linux test apps provide a headless stand-in.
+    rules:
+      - if: "target != linux"

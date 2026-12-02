@@ -123,8 +123,6 @@ draining and subscription changes remain restricted to the owning UI VM. Errors
 return `nil,{code,message}`; malformed arguments can raise. Do not replay an
 event automatically after an uncertain result. See `test/lvgl_feedback.lua`.
 
-Host verification: `python3 components/lua_modules/lua_module_lvgl/test_host/run_tests.py`.
-
 ## Touch Input
 
 The board's LCD touch device is connected automatically. After `lvgl.init(...)`, widgets receive touch events without registering an input handle.

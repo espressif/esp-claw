@@ -20,8 +20,6 @@
 #include "esp_check.h"
 #include "esp_err.h"
 #include "esp_heap_caps.h"
-#include "esp_lcd_panel_io.h"
-#include "esp_lcd_panel_ops.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -219,8 +217,6 @@ typedef struct {
     display_service_session_handle_t display_session;
     lv_display_t *display;
     lv_obj_t *root_screen;
-    esp_lcd_panel_handle_t panel;
-    esp_lcd_panel_io_handle_t io;
     int width;
     int height;
     uint32_t generation;

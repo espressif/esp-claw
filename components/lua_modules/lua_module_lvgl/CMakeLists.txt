@@ -26,7 +26,7 @@ idf_component_register(
         claw_utils
         lua_module_image
         display_service
-        esp_lcd
+        esp_lv_eaf_player
         esp_timer
         lvgl
 )

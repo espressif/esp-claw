@@ -1,5 +1,6 @@
+-- Pass this script's path as args.script; receivers are started from the same file.
 local thread, image, probe = require("thread"), require("image"), require("frame_probe")
-local ipc, script = thread.ipc, thread.benchmark.context()
+local ipc, script = thread.ipc, args and args.script
 if args and args.receiver then
     assert(ipc.report_progress("ready"))
     assert(ipc.wait({"cancel"}).cancel)

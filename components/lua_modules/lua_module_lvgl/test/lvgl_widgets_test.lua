@@ -276,8 +276,10 @@ local ok, err = pcall(function()
     })
 
     scr:load()
-    print("P2 full test UI is interactive for 60 seconds")
-    for _ = 1, 120 do
+    -- Automated runs pass hold_rounds=0 to skip the interactive hold.
+    local hold_rounds = type(args) == "table" and args.hold_rounds or 120
+    print("P2 full test UI is interactive for " .. hold_rounds // 2 .. " seconds")
+    for _ = 1, hold_rounds do
         lvgl.process_events(500)
     end
 end)

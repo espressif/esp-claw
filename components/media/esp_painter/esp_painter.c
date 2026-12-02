@@ -9,11 +9,11 @@
 #include <inttypes.h>
 #include "esp_log.h"
 #include "esp_painter.h"
-#include "esp_cache.h"
 #include "esp_heap_caps.h"
 #undef CONFIG_SOC_PPA_SUPPORTED
 #define CONFIG_SOC_PPA_SUPPORTED 0
 #if CONFIG_SOC_PPA_SUPPORTED
+#include "esp_cache.h"
 #include "esp_private/esp_cache_private.h"
 #include "driver/ppa.h"
 #endif
@@ -317,11 +317,13 @@ static esp_err_t esp_painter_draw_char(esp_painter_handle_t handle, uint8_t *buf
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (c < 32 || c > 127) {
+    // char signedness differs between targets; compare the byte value.
+    unsigned char code = (unsigned char)c;
+    if (code < 32 || code > 127) {
         return ESP_ERR_INVALID_ARG;
     }
 
-    uint32_t char_offset = (c - 32) * font->height * ((font->width + 7) / 8);
+    uint32_t char_offset = (code - 32) * font->height * ((font->width + 7) / 8);
     const uint8_t *char_bitmap = font->bitmap + char_offset;
     ESP_LOGD(TAG, "Drawing char '%c' at (%d,%d)", c, x, y);
 

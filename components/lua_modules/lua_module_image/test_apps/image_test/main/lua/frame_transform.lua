@@ -1,4 +1,4 @@
--- Host check of the CPU crop/rotate path against a Lua reference. The host has no PPA.
+-- Checks crop/rotate against a Lua reference.
 local image, probe = require("image"), require("frame_probe")
 
 local W, H = 7, 5
@@ -89,9 +89,15 @@ for _, case in ipairs({{"GREY", 1}, {"RGBP", 2}}) do
     expect_error("must be RGB565 or GRAY8", image.crop, source, {width = 1, height = 1, format = image.JPEG})
     expect_error("must be RGB565 or GRAY8", image.rotate, source, 90, {format = image.YUYV})
     expect_error("invalid format constant", image.rotate, source, 90, {format = 99})
-    -- The host build stubs format conversion, which exercises the conversion failure path.
-    local other = bpp == 1 and image.RGB565 or image.GRAY8
-    expect_error("source conversion failed", image.rotate, source, 90, {format = other})
+    -- Another output format converts the source before rotating it.
+    local other, other_fourcc, other_bpp = image.GRAY8, "GREY", 1
+    if bpp == 1 then
+        other, other_fourcc, other_bpp = image.RGB565, "RGBP", 2
+    end
+    local converted <close> = image.rotate(source, 90, {format = other})
+    local info = converted:info()
+    assert(info.width == H and info.height == W and info.pixel_format == other_fourcc and info.bytes == W * H * other_bpp,
+        fourcc .. " rotate as " .. other_fourcc)
     assert(source:data() == data, fourcc .. ": source changed")
 end
 

@@ -37,6 +37,8 @@ pytest pytest_<name>.py::test_<name>_linux --embedded-services idf --target linu
 - Code under test blocks only through FreeRTOS primitives; host `pthread` mutexes or condition variables deadlock the FreeRTOS linux port.
 - The FreeRTOS linux port cannot pause a switched-out task thread, so busy equal-priority tasks briefly run in parallel and race unprotected kernel state. `claw_test_runner` pins linux test processes to one host CPU; a long-running service task under test also needs a priority other than the Lua job priority. Upstream: [esp-idf#19548](https://github.com/espressif/esp-idf/issues/19548).
 - Replace SDK calls and inject faults with `-Wl,--wrap=<symbol>` in the app's `main/CMakeLists.txt`.
+- SDKs without a linux build get a minimal stand-in under `tools/test_app/linux_components/`, and the depending component skips the managed package with `rules: - if: "target != linux"`. Cases that need the real SDK run on chips only.
+- On linux, `display_service` builds its headless implementation from `headless/`, shared with the LVGL web simulator through `display_service_port.h`. `lvgl_test` and `display_test` therefore run on linux only; chip coverage needs a board with a panel.
 - Chip defaults in `tools/test_app/sdkconfig.defaults.esp32s3` match the product boards: octal PSRAM with XIP, so Lua workers may run on PSRAM stacks while flash is written.
 
 ## Firmware Version

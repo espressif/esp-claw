@@ -70,6 +70,8 @@ set(ESP_CLAW_SIM_SOURCES
     sim/esp_claw_sim.c
     sim/sim_esp_compat.c
     sim/sim_development.c
+    ${ESP_CLAW_ROOT}/components/media/display_service/headless/display_service_headless.c
+    ${ESP_CLAW_ROOT}/tools/test_app/linux_components/esp_lv_eaf_player/lv_eaf_headless.c
     ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_png.c
     ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_utils_file.c
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src/claw_lua_value.c
@@ -128,6 +130,9 @@ target_include_directories(${target_name} PRIVATE
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src
     ${ESP_CLAW_ROOT}/components/media/esp_painter/include
     ${PROJECT_SOURCE_DIR}/sim/compat
+    ${ESP_CLAW_ROOT}/components/media/display_service/include
+    ${ESP_CLAW_ROOT}/components/media/display_service/headless
+    ${ESP_CLAW_ROOT}/tools/test_app/linux_components/esp_lv_eaf_player/include
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/include
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src
     ${ESP_CLAW_ROOT}/components/foundation/claw_utils/include
@@ -136,8 +141,8 @@ target_include_directories(${target_name} PRIVATE
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_storage/src
 )
-# Firmware Lua numbers: int32 integers and float32 floats.
-target_compile_definitions(${target_name} PRIVATE LUA_32BITS=1 CONFIG_ESP_PAINTER_BASIC_FONT_24=1)
+# Firmware Lua numbers: int32 integers and float32 floats. ESP-IDF defines _GNU_SOURCE globally; musl needs it for fopencookie().
+target_compile_definitions(${target_name} PRIVATE LUA_32BITS=1 CONFIG_ESP_PAINTER_BASIC_FONT_24=1 _GNU_SOURCE)
 target_compile_options(${target_name} PRIVATE -O3)
 target_link_libraries(${target_name}
     lvgl
