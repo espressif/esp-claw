@@ -63,8 +63,6 @@ with tempfile.TemporaryDirectory(prefix='claw-mcp-') as directory:
         '-include', str(RUNTIME / 'test_host/host_compat.h')]
     if SERVER:
         command += ['-DHOST_REAL_MDNS=1', '-Wl,--wrap=rename']
-        import shutil
-        shutil.copytree(REPO / 'components/lua_modules/lua_module_app/test_apps/ipc', tmp / 'ipc-apps')
     sources = list(dict.fromkeys(sources))
     command += ['-I' + str(p) for p in includes] + list(map(str, sources))
     subprocess.run(command + ['-lm', '-ldl', '-pthread', '-o', str(binary)], check=True)

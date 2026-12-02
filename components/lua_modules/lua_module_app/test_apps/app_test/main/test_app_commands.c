@@ -1,0 +1,229 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "claw_app_service.h"
+#include "claw_lua_value.h"
+#include "claw_paths.h"
+#include "claw_test_runner.h"
+#include "lua_module_app.h"
+#include "lua_module_runtime.h"
+#include "lua_module_thread.h"
+#include "unity.h"
+
+#define APP_TEST_PATH_BYTES      256
+#define APP_TEST_DIR_MODE        0700
+#define APP_TEST_JOB_TIMEOUT_MS  5000
+#define APP_TEST_STOP_TIMEOUT_MS 5000
+#define APP_TEST_UI_APP          "ipc_ui_test"
+#define APP_TEST_PEER_APP        "ipc_peer_test"
+#define APP_TEST_RULE            "ipc_test"
+
+// Symbols come from target_add_binary_data() in main/CMakeLists.txt.
+#define APP_TEST_EMBEDDED(symbol) extern const uint8_t _binary_##symbol##_start[], _binary_##symbol##_end[];
+APP_TEST_EMBEDDED(ipc_foreground_launcher_json)
+APP_TEST_EMBEDDED(ipc_foreground_main_lua)
+APP_TEST_EMBEDDED(ipc_foreground_progress_lua)
+APP_TEST_EMBEDDED(ipc_background_launcher_json)
+APP_TEST_EMBEDDED(ipc_background_main_lua)
+
+typedef struct {
+    const char *path;
+    const uint8_t *start;
+    const uint8_t *end;
+} app_test_file_t;
+
+#define APP_TEST_FILE(path, symbol) {path, _binary_##symbol##_start, _binary_##symbol##_end}
+static const app_test_file_t s_files[] = {
+    APP_TEST_FILE("foreground/launcher.json", ipc_foreground_launcher_json),
+    APP_TEST_FILE("foreground/main.lua", ipc_foreground_main_lua),
+    APP_TEST_FILE("foreground/progress.lua", ipc_foreground_progress_lua),
+    APP_TEST_FILE("background/launcher.json", ipc_background_launcher_json),
+    APP_TEST_FILE("background/main.lua", ipc_background_main_lua),
+};
+
+typedef struct {
+    claw_lua_runtime_handle_t runtime;
+    claw_app_service_handle_t apps;
+    bool registry_ready;
+    char apps_root[APP_TEST_PATH_BYTES];
+    char results_dir[APP_TEST_PATH_BYTES];
+} app_test_fixture_t;
+
+static const claw_execution_context_t s_launch = {.source = CLAW_EXECUTION_SERVICE, .principal = "test-launcher"};
+static const claw_execution_context_t s_native = {.source = CLAW_EXECUTION_ROUTER, .principal = "ipc-test-native"};
+static app_test_fixture_t s_fixture;
+
+static void join_path(char *out, const char *root, const char *name)
+{
+    TEST_ASSERT(snprintf(out, APP_TEST_PATH_BYTES, "%s/%s", root, name) < APP_TEST_PATH_BYTES);
+}
+
+static void make_dir(const char *root, const char *name)
+{
+    char path[APP_TEST_PATH_BYTES];
+    join_path(path, root, name);
+    TEST_ASSERT_EQUAL(0, mkdir(path, APP_TEST_DIR_MODE));
+}
+
+static void write_file(const char *root, const app_test_file_t *file)
+{
+    char path[APP_TEST_PATH_BYTES];
+    join_path(path, root, file->path);
+    FILE *out = fopen(path, "wb");
+    TEST_ASSERT_NOT_NULL_MESSAGE(out, path);
+    size_t size = (size_t)(file->end - file->start);
+    size_t written = fwrite(file->start, 1, size, out);
+    TEST_ASSERT_EQUAL(0, fclose(out));
+    TEST_ASSERT_EQUAL(size, written);
+}
+
+static void install_fixture(const char *dir, const char *app_id)
+{
+    char stage[APP_TEST_PATH_BYTES];
+    join_path(stage, claw_test_runner_root(), dir);
+    app_registry_install_result_t result;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_install(s_fixture.apps, &(app_registry_install_config_t) {
+        .app_id = app_id, .source_directory = stage
+    }, &result));
+}
+
+void claw_test_case_setup(void)
+{
+    const char *root = claw_test_runner_root();
+    memset(&s_fixture, 0, sizeof(s_fixture));
+    join_path(s_fixture.apps_root, root, "apps");
+    join_path(s_fixture.results_dir, root, "results");
+    make_dir(root, "apps");
+    make_dir(root, "foreground");
+    make_dir(root, "background");
+    for (size_t i = 0; i < sizeof(s_files) / sizeof(s_files[0]); ++i) {
+        write_file(root, &s_files[i]);
+    }
+    TEST_ASSERT_EQUAL(ESP_OK, claw_paths_set(CLAW_PATH_DATA, root));
+    const claw_lua_runtime_config_t config = {
+        .max_jobs = 16, .max_concurrent = 4, .max_script_bytes = 65536, .max_args_bytes = 65536, .max_vm_bytes = 512 * 1024,
+        .max_result_bytes = 65536, .max_inline_result_bytes = 4096, .log_bytes = 256, .result_storage_bytes = 131072,
+        .result_ttl_seconds = 600, .default_timeout_ms = APP_TEST_JOB_TIMEOUT_MS, .max_nested_depth = 4,
+        .task_stack_bytes = 16384, .system_root = "/system", .data_root = root, .results_dir = s_fixture.results_dir,
+    };
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_create(&config, &s_fixture.runtime));
+    TEST_ASSERT_EQUAL(ESP_OK, app_registry_init());
+    s_fixture.registry_ready = true;
+    TEST_ASSERT_EQUAL(ESP_OK, app_registry_add_directory(s_fixture.apps_root));
+    TEST_ASSERT_EQUAL(ESP_OK, app_registry_reload());
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_create(&(claw_app_service_config_t) {
+        .runtime = s_fixture.runtime
+    }, &s_fixture.apps));
+    TEST_ASSERT_EQUAL(ESP_OK, lua_module_runtime_register(s_fixture.runtime));
+    TEST_ASSERT_EQUAL(ESP_OK, lua_module_thread_register(s_fixture.runtime));
+    TEST_ASSERT_EQUAL(ESP_OK, lua_module_app_register(s_fixture.runtime, s_fixture.apps));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_register_module(s_fixture.runtime, "json", claw_lua_json_open, NULL, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_start(s_fixture.runtime));
+    install_fixture("foreground", APP_TEST_UI_APP);
+    install_fixture("background", APP_TEST_PEER_APP);
+}
+
+void claw_test_case_teardown(void)
+{
+    // Run every step even after a failure: the App registry is process wide and must not leak into the next case.
+    app_test_fixture_t fixture = s_fixture;
+    memset(&s_fixture, 0, sizeof(s_fixture));
+    esp_err_t err = ESP_OK;
+    if (fixture.runtime) {
+        claw_lua_runtime_stop(fixture.runtime, APP_TEST_STOP_TIMEOUT_MS);
+        err = claw_lua_runtime_delete(fixture.runtime);
+    }
+    if (fixture.apps) {
+        esp_err_t deleted = claw_app_service_delete(fixture.apps);
+        err = err == ESP_OK ? deleted : err;
+    }
+    if (fixture.registry_ready) {
+        app_registry_deinit();
+    }
+    TEST_ASSERT_EQUAL(ESP_OK, err);
+}
+
+static void assert_job_status(const char *id, claw_lua_job_status_t expected)
+{
+    claw_lua_job_snapshot_t result = {0};
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, id, &s_launch, APP_TEST_JOB_TIMEOUT_MS, &result));
+    bool matched = result.status == expected;
+    if (!matched) {
+        printf("App job %s: %s\n", id, result.json ? result.json : "");
+    }
+    claw_lua_runtime_snapshot_free(&result);
+    TEST_ASSERT_TRUE(matched);
+}
+
+static void assert_result(const claw_app_command_source_t *source, const char *command, const char *fragment)
+{
+    char *value = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_command_result(s_fixture.apps, source, command, &value));
+    bool found = strstr(value, fragment) != NULL;
+    TEST_ASSERT_TRUE_MESSAGE(found, value);
+    free(value);
+}
+
+TEST_CASE("app commands follow manifest allowlists and reply to the sender", "[app][ipc]")
+{
+    claw_app_command_source_t source = {.host = &s_native, .rule = "wrong"};
+    claw_lua_job_id_t ui, peer;
+    claw_app_command_id_t command;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, NULL, false, &s_launch, ui));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_ALLOWED, claw_app_service_send_command(s_fixture.apps, &source, APP_TEST_UI_APP, "ping",
+                                                                         "{}", command));
+    source.rule = APP_TEST_RULE;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_send_command(s_fixture.apps, &source, APP_TEST_UI_APP, "ping",
+                                                            "{\"origin\":\"router\"}", command));
+    // The background peer sends its own ping App-to-App and waits for the reply.
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_PEER_APP, NULL, false, &s_launch, peer));
+    assert_job_status(ui, CLAW_LUA_JOB_DONE);
+    assert_job_status(peer, CLAW_LUA_JOB_DONE);
+    char *value = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_command_result(s_fixture.apps, &source, command, &value));
+    bool replied = strstr(value, "\"replied\"") && strstr(value, "\"router\"");
+    TEST_ASSERT_TRUE_MESSAGE(replied, value);
+    free(value);
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_app_service_send_command(s_fixture.apps, &source, APP_TEST_UI_APP, "ping",
+                                                                       "{}", NULL));
+}
+
+TEST_CASE("app commands are bounded per instance and settle when it ends", "[app][ipc]")
+{
+    const claw_app_command_source_t source = {.host = &s_native, .rule = APP_TEST_RULE};
+    const claw_execution_context_t other = {.source = CLAW_EXECUTION_MCP, .principal = "other-mcp", .session_id = 41};
+    claw_lua_job_id_t ui, second;
+    claw_app_command_id_t command;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, "{\"hold\":true}", false, &s_launch,
+                                                     ui));
+    TEST_ASSERT_EQUAL(CLAW_LUA_ERR_BUSY, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, NULL, false, &s_launch,
+                                                                second));
+    TEST_ASSERT_EQUAL(CLAW_LUA_ERR_BUSY, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, NULL, true, &other, second));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_send_command(s_fixture.apps, &source, APP_TEST_UI_APP, "ping", "{}", command));
+    for (unsigned n = 1; n < CLAW_IPC_DEFAULT_DEPTH; ++n) {
+        TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_send_command(s_fixture.apps, &source, APP_TEST_UI_APP, "ping", "{}", NULL));
+    }
+    TEST_ASSERT_EQUAL(CLAW_LUA_ERR_BUSY, claw_app_service_send_command(s_fixture.apps, &source, APP_TEST_UI_APP, "ping", "{}",
+                                                                       NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_fixture.runtime, ui, &s_launch));
+    assert_job_status(ui, CLAW_LUA_JOB_STOPPED);
+
+    // Commands queued for an ended instance are not delivered to its replacement.
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, "{\"consume_without_reply\":true}", true,
+                                                     &s_launch, ui));
+    assert_result(&source, command, "not_delivered");
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_send_command(s_fixture.apps, &source, APP_TEST_UI_APP, "ping", "{}", command));
+    assert_job_status(ui, CLAW_LUA_JOB_DONE);
+    // A command consumed without a reply settles as unknown once its receiver ends.
+    assert_result(&source, command, "unknown");
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_remove(s_fixture.apps, APP_TEST_UI_APP, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_remove(s_fixture.apps, APP_TEST_PEER_APP, NULL));
+}
