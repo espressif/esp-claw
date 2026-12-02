@@ -166,11 +166,21 @@ static void fixture_cleanup(lua_State *L)
     lua_lvgl_unlock();
 }
 
+static int fixture_logs(lua_State *L)
+{
+    char *logs = NULL;
+    esp_err_t err = claw_lua_runtime_tail(claw_lua_runtime_from_state(L), luaL_checkstring(L, 1), claw_lua_runtime_context(L), 0, 4096, &logs);
+    assert(err == ESP_OK);
+    lua_pushstring(L, logs);
+    claw_lua_runtime_buffer_free(logs);
+    return 1;
+}
+
 static int fixture_open(lua_State *L)
 {
     static const luaL_Reg functions[] = {{"create", fixture_create}, {"ready", fixture_ready}, {"done", fixture_done},
         {"mark", fixture_mark}, {"finish", fixture_finish}, {"delay", fixture_delay}, {"delete", fixture_delete},
-        {"diagnostics", claw_lua_runtime_diagnostics}, {NULL, NULL}
+        {"logs", fixture_logs}, {NULL, NULL}
     };
     luaL_newlib(L, functions); lua_pushstring(L, s_data); lua_setfield(L, -2, "data_root"); return 1;
 }

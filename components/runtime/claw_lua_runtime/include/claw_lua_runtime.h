@@ -333,7 +333,7 @@ esp_err_t claw_lua_runtime_cancel_all(claw_lua_runtime_handle_t handle, const ch
  * @brief Built-in read-only inspection queries for claw_lua_runtime_inspect()
  */
 typedef enum {
-    CLAW_LUA_INSPECT_MODULES, /*!< Query available modules, resource query support, and runtime limits */
+    CLAW_LUA_INSPECT_MODULES, /*!< Query available modules and runtime limits */
     CLAW_LUA_INSPECT_CHECK,   /*!< Syntax-check inline code or a script path without executing it */
     CLAW_LUA_INSPECT_DISPLAY, /*!< Probe display module availability and state */
 } claw_lua_inspect_t;

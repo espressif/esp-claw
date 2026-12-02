@@ -11,6 +11,4 @@ local report = assert(require("agent_test").run {
 assert(report.passed == 2 and report.failed == 0)
 local resources, detail = runtime.resources()
 assert(resources or detail.code == "not_supported")
-local diagnostics = assert(runtime.diagnostics())
-assert(diagnostics.job.job_id == runtime.context().job_id)
-return {tests=report,capabilities=runtime.capabilities(),resources=resources}
+return {tests=report,modules=runtime.modules(),resources=resources}

@@ -313,17 +313,6 @@ int claw_lua_runtime_push_modules(lua_State *L);
 int claw_lua_runtime_check(lua_State *L);
 
 /**
- * @brief Lua C API for fetching job status and tailed logs within the caller's session
- *
- *        Errors use the standard `(nil, detail)` return convention.
- *
- * @param[in] L  Lua state with optional options table (`job_id`, `max_bytes`, `since_seq`)
- *
- * @return 1 with `{job, logs}` table on success, or 2 with `(nil, error_table)` on failure
- */
-int claw_lua_runtime_diagnostics(lua_State *L);
-
-/**
  * @brief Lua C API for querying registered hardware resources and ownership
  *
  *        Errors use the standard `(nil, detail)` return convention.
@@ -333,15 +322,6 @@ int claw_lua_runtime_diagnostics(lua_State *L);
  * @return 1 with resource array on success, or 2 with `(nil, error_table)` on failure
  */
 int claw_lua_runtime_resources(lua_State *L);
-
-/**
- * @brief Lua C API for reporting available modules, resource query support, and runtime limits
- *
- * @param[in] L  Lua state of a managed VM
- *
- * @return Number of values pushed onto the Lua stack (always 1)
- */
-int claw_lua_runtime_capabilities(lua_State *L);
 
 /**
  * @brief Check whether a Lua VM's execution context may view a job

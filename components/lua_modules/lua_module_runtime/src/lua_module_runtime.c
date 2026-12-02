@@ -50,8 +50,7 @@ static int runtime_open(lua_State *L)
 {
     static const luaL_Reg functions[] = {
         {"context", runtime_context}, {"modules", claw_lua_runtime_push_modules},
-        {"check", claw_lua_runtime_check}, {"diagnostics", claw_lua_runtime_diagnostics},
-        {"resources", claw_lua_runtime_resources}, {"capabilities", claw_lua_runtime_capabilities},
+        {"check", claw_lua_runtime_check}, {"resources", claw_lua_runtime_resources},
         {NULL, NULL}
     };
     luaL_newlib(L, functions);

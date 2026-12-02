@@ -188,7 +188,8 @@ static void development_tests(claw_lua_runtime_handle_t runtime, const char *fir
     cJSON *root = response_json(call(first, "device.describe", "{}"), 200);
     assert(cJSON_GetObjectItem(snapshot(root), "guide")); cJSON_Delete(root);
     root = response_json(call(first, "lua.modules", "{}"), 200);
-    assert(cJSON_IsArray(cJSON_GetObjectItem(snapshot(root), "modules"))); cJSON_Delete(root);
+    assert(cJSON_IsArray(cJSON_GetObjectItem(snapshot(root), "modules")));
+    assert(cJSON_GetNumberValue(cJSON_GetObjectItem(cJSON_GetObjectItem(snapshot(root), "limits"), "max_concurrent")) > 0); cJSON_Delete(root);
     char *path = upload_script(first, "worker.lua", "print('BEGIN'); while true do end");
     char *other = upload_script(first, "worker.lua", "return {ok=true}");
     assert(strcmp(path, other)); free(other);

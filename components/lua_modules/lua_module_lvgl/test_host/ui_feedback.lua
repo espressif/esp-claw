@@ -19,7 +19,7 @@ assert(clicked, "owner callback did not update the label")
 assert(ui.test_event({target=target,event="released"}).synthetic)
 local callback_logged = false
 for _ = 1, 1000 do
-    local logs = assert(fixture.diagnostics({job_id=ui.status().owner_job_id})).logs.log
+    local logs = fixture.logs(ui.status().owner_job_id)
     if logs:find("lvgl.callback",1,true) and logs:find("stack traceback:",1,true) then callback_logged = true; break end
     fixture.delay()
 end

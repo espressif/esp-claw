@@ -15,23 +15,13 @@
 
 #define DEVELOPMENT_RESOURCE_MAX 256
 #define DEVELOPMENT_INSPECTION_TIMEOUT_US (1000LL * 1000)
-#define DEVELOPMENT_LOG_MAX 16384
+#define DEVELOPMENT_MODULES_CODE_BYTES 768
 #define DEVELOPMENT_FILE_MT "claw.development.file"
-#define DEVELOPMENT_SNAPSHOT_MT "claw.development.snapshot"
 
 static void development_field(lua_State *L, int table, const char *name)
 {
     lua_pushstring(L, name);
     lua_rawget(L, table);
-}
-
-static size_t development_size(lua_State *L, int table, const char *name, size_t fallback, size_t maximum)
-{
-    development_field(L, table, name);
-    lua_Integer value = lua_isnil(L, -1) ? (lua_Integer)fallback : luaL_checkinteger(L, -1);
-    luaL_argcheck(L, value > 0 && (uint64_t)value <= maximum, table, "size outside supported range");
-    lua_pop(L, 1);
-    return (size_t)value;
 }
 
 static int development_close(lua_State *L)
@@ -137,81 +127,6 @@ bool claw_lua_runtime_job_access(lua_State *L, const char *job_id)
     return err == ESP_OK;
 }
 
-static int development_snapshot_free(lua_State *L)
-{
-    claw_lua_runtime_snapshot_free(lua_touserdata(L, 1));
-    return 0;
-}
-
-int claw_lua_runtime_diagnostics(lua_State *L)
-{
-    lua_settop(L, 1);
-    if (lua_isnoneornil(L, 1)) {
-        lua_newtable(L);
-        lua_replace(L, 1);
-    }
-    luaL_checktype(L, 1, LUA_TTABLE);
-    development_field(L, 1, "job_id");
-    const char *id = lua_isnil(L, -1) ? claw_lua_runtime_job_id(L) : luaL_checkstring(L, -1);
-    size_t maximum = development_size(L, 1, "max_bytes", 4096, DEVELOPMENT_LOG_MAX);
-    development_field(L, 1, "since_seq");
-    uint64_t since = 0;
-    if (!lua_isnil(L, -1)) {
-        size_t length;
-        luaL_checktype(L, -1, LUA_TSTRING);
-        const char *text = luaL_checklstring(L, -1, &length);
-        luaL_argcheck(L, length > 0 && length <= 20, 1, "since_seq must be a decimal string");
-        for (size_t i = 0; i < length; ++i) {
-            unsigned digit = (unsigned)(text[i] - '0');
-            luaL_argcheck(L, digit < 10 && since <= (UINT64_MAX - digit) / 10, 1, "invalid since_seq");
-            since = since * 10 + digit;
-        }
-    }
-    claw_lua_job_snapshot_t *snapshot = lua_newuserdata(L, sizeof(*snapshot));
-    memset(snapshot, 0, sizeof(*snapshot));
-    if (luaL_newmetatable(L, DEVELOPMENT_SNAPSHOT_MT)) {
-        lua_pushcfunction(L, development_snapshot_free); lua_setfield(L, -2, "__gc");
-    }
-    lua_setmetatable(L, -2);
-    esp_err_t err = claw_lua_runtime_get(claw_lua_runtime_from_state(L), id, claw_lua_runtime_context(L), snapshot);
-    if (err != ESP_OK) {
-        return claw_lua_module_error(L, "not_found", "job is unavailable in this session");
-    }
-    // Native buffers guard the copied JSON even if decoding raises or runs out of memory.
-    claw_lua_buffer_handle_t copy = claw_lua_buffer_new(L);
-    err = claw_lua_buffer_resize(copy, snapshot->length + 1);
-    if (err == ESP_OK) {
-        memcpy(claw_lua_buffer_data(copy), snapshot->json, snapshot->length + 1);
-    }
-    claw_lua_runtime_snapshot_free(snapshot);
-    if (err != ESP_OK) {
-        return claw_lua_module_error(L, "no_memory", "diagnostic allocation budget exceeded");
-    }
-    lua_createtable(L, 0, 2);
-    int result = lua_gettop(L);
-    claw_lua_json_decode(L, claw_lua_buffer_data(copy), strlen(claw_lua_buffer_data(copy)));
-    lua_setfield(L, result, "job");
-    char *logs = NULL;
-    err = claw_lua_runtime_tail(claw_lua_runtime_from_state(L), id, claw_lua_runtime_context(L), since, maximum, &logs);
-    if (err != ESP_OK) {
-        return claw_lua_module_error(L, "not_found", "job logs are no longer available");
-    }
-    size_t bytes = strlen(logs) + 1;
-    err = claw_lua_buffer_resize(copy, bytes);
-    if (err == ESP_OK) {
-        memcpy(claw_lua_buffer_data(copy), logs, bytes);
-    }
-    claw_lua_runtime_buffer_free(logs);
-    if (err != ESP_OK) {
-        return claw_lua_module_error(L, "no_memory", "diagnostic allocation budget exceeded");
-    }
-    claw_lua_json_decode(L, claw_lua_buffer_data(copy), bytes - 1);
-    lua_setfield(L, result, "logs");
-    claw_lua_buffer_release(copy);
-    lua_pushvalue(L, result);
-    return 1;
-}
-
 int claw_lua_runtime_resources(lua_State *L)
 {
     const claw_lua_runtime_config_t *config = claw_lua_runtime_config(claw_lua_runtime_from_state(L));
@@ -258,48 +173,31 @@ int claw_lua_runtime_resources(lua_State *L)
     return 1;
 }
 
-static void development_limit(lua_State *L, const char *name, uint64_t value)
+/* Limits are host configuration, so the fixed query embeds them instead of exposing a Lua API. */
+static bool development_modules_code(const claw_lua_runtime_config_t *config, char *code, size_t size)
 {
-    if (value <= (uint64_t)LUA_MAXINTEGER) {
-        lua_pushinteger(L, (lua_Integer)value);
-    } else {
-        char decimal[24];
-        snprintf(decimal, sizeof(decimal), "%" PRIu64, value);
-        lua_pushstring(L, decimal);
+    const struct {
+        const char *name;
+        uint64_t value;
+    } limits[] = {
+        {"max_jobs", config->max_jobs}, {"max_concurrent", config->max_concurrent},
+        {"max_script_bytes", config->max_script_bytes}, {"max_args_bytes", config->max_args_bytes},
+        {"max_vm_bytes", config->max_vm_bytes}, {"max_result_bytes", config->max_result_bytes},
+        {"max_inline_result_bytes", config->max_inline_result_bytes}, {"log_bytes", config->log_bytes},
+        {"default_timeout_ms", config->default_timeout_ms}, {"max_nested_depth", config->max_nested_depth},
+    };
+    size_t used = 0;
+    int written = snprintf(code, size, "return {modules=require('runtime').modules(),limits={");
+    for (size_t i = 0; written >= 0 && (used += (size_t)written) < size && i < sizeof(limits) / sizeof(limits[0]); ++i) {
+        // Values beyond the Lua integer range stay exact as decimal strings.
+        const char *quote = limits[i].value > (uint64_t)LUA_MAXINTEGER ? "\"" : "";
+        written = snprintf(code + used, size - used, "%s=%s%" PRIu64 "%s,", limits[i].name, quote, limits[i].value, quote);
     }
-    lua_setfield(L, -2, name);
-}
-
-int claw_lua_runtime_capabilities(lua_State *L)
-{
-    lua_createtable(L, 0, 2);
-    int result = lua_gettop(L);
-    claw_lua_runtime_push_modules(L);
-    for (lua_Integer i = 1; i <= (lua_Integer)lua_rawlen(L, -1); ++i) {
-        lua_rawgeti(L, -1, i);
-        lua_pushliteral(L, "unknown"); lua_setfield(L, -2, "readiness");
-        lua_pushliteral(L, "Discovery does not initialize a module or probe hardware; query its API for readiness.");
-        lua_setfield(L, -2, "reason");
-        lua_pop(L, 1);
+    if (written < 0 || used >= size) {
+        return false;
     }
-    lua_setfield(L, result, "modules");
-    lua_pushboolean(L, claw_lua_runtime_config(claw_lua_runtime_from_state(L))->hw_registry != NULL);
-    lua_setfield(L, result, "resource_query_supported");
-    const claw_lua_runtime_config_t *config = claw_lua_runtime_config(claw_lua_runtime_from_state(L));
-    lua_createtable(L, 0, 10);
-    development_limit(L, "max_jobs", config->max_jobs);
-    development_limit(L, "max_concurrent", config->max_concurrent);
-    development_limit(L, "max_script_bytes", config->max_script_bytes);
-    development_limit(L, "max_args_bytes", config->max_args_bytes);
-    development_limit(L, "max_vm_bytes", config->max_vm_bytes);
-    development_limit(L, "max_result_bytes", config->max_result_bytes);
-    development_limit(L, "max_inline_result_bytes", config->max_inline_result_bytes);
-    development_limit(L, "log_bytes", config->log_bytes);
-    development_limit(L, "default_timeout_ms", config->default_timeout_ms);
-    development_limit(L, "max_nested_depth", config->max_nested_depth);
-    lua_setfield(L, result, "limits");
-    lua_pushvalue(L, result);
-    return 1;
+    written = snprintf(code + used, size - used, "}}");
+    return written >= 0 && used + (size_t)written < size;
 }
 
 // Fixed host queries share the production VM, discovery, path checks and budgets.
@@ -325,8 +223,13 @@ esp_err_t claw_lua_runtime_inspect(claw_lua_runtime_handle_t handle, claw_lua_in
     call->budget = claw_lua_budget_create(config->max_vm_bytes);
     call->cancel = claw_lua_cancel_create(NULL);
     const char *code = "return require('runtime').check(args)";
+    char *modules_code = NULL;
+    esp_err_t err = ESP_OK;
     if (query == CLAW_LUA_INSPECT_MODULES) {
-        code = "return require('runtime').capabilities()";
+        modules_code = malloc(DEVELOPMENT_MODULES_CODE_BYTES);
+        err = !modules_code ? ESP_ERR_NO_MEM
+              : development_modules_code(config, modules_code, DEVELOPMENT_MODULES_CODE_BYTES) ? ESP_OK : ESP_ERR_INVALID_SIZE;
+        code = modules_code;
     }
     if (query == CLAW_LUA_INSPECT_DISPLAY) {
         code = "if not package.preload.display then return {state='module_unavailable'} end "
@@ -336,8 +239,10 @@ esp_err_t claw_lua_runtime_inspect(claw_lua_runtime_handle_t handle, claw_lua_in
         .code = code,
         .args_json = args_json ? args_json : "{}",
     };
-    esp_err_t err = call->budget && call->cancel
-                    ? claw_lua_runtime_execute_child(call, &request, out_json) : ESP_ERR_NO_MEM;
+    if (err == ESP_OK) {
+        err = call->budget && call->cancel ? claw_lua_runtime_execute_child(call, &request, out_json) : ESP_ERR_NO_MEM;
+    }
+    free(modules_code);
     claw_lua_cancel_release(call->cancel);
     claw_lua_budget_release(call->budget);
     free(call);

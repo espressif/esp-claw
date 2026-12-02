@@ -52,7 +52,7 @@ App scheduler. Installed packages persist independently of the MCP session.
 | Tool | Behavior |
 | --- | --- |
 | `device.describe` | Development guide, roots, Lua/firmware versions and transport/file limits. |
-| `lua.modules` | Actual Runtime limits, module/library discovery and documentation paths; readiness remains unknown until the module's own APIs establish it. |
+| `lua.modules` | Actual Runtime limits plus `runtime.modules()` entries with documentation paths; a listed module is not proven ready until its own APIs establish it. |
 | `lua.reference` | Read firmware-matched docs or examples. `kind="sections"` with `module` lists section IDs; pass `section` to read one section. `kind="index"` lists references and `kind="example"` reads an indexed example `path`. |
 | `lua.probe` | `{topic="display"}` reports shared display readiness and exclusive use without opening the screen. |
 | `lua.upload` | Stage `{name,content,offset?,final?}` in the session's DATA workspace. Offsets and the 8192-byte chunk bound count UTF-8 bytes. Final defaults to true. Start at offset zero; append only at `next_offset`. |

@@ -15,7 +15,7 @@ typedef struct {
 } tool_definition_t;
 static const tool_definition_t definitions[] = {
     {"device.describe", "Read this first: Lua workflow, device paths and transport limits.", "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}", true},
-    {"lua.modules", "Discover actually registered modules and their documentation. Presence does not prove hardware readiness.", "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}", true},
+    {"lua.modules", "List runtime limits and the registered modules with their documentation paths. Presence does not prove hardware readiness.", "{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}", true},
     {
         "lua.reference", "Read firmware API docs or examples. Use kind=sections and module to discover section ids, then read a doc with section. Follow next_offset while has_more. kind=index lists references.",
         "{\"type\":\"object\",\"properties\":{\"module\":{\"type\":\"string\",\"maxLength\":63},\"kind\":{\"type\":\"string\",\"enum\":[\"doc\",\"example\",\"index\",\"sections\"]},\"path\":{\"type\":\"string\",\"maxLength\":255},\"section\":{\"type\":\"string\",\"maxLength\":95},\"offset\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":1048576},\"max_bytes\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":8192}},\"additionalProperties\":false}", true

@@ -23,7 +23,7 @@ GENERATED_SKILL_ID = 'builtin_lua_modules'
 GENERATED_SKILL_FILE = 'SKILL.md'
 GENERATED_SKILL_META = {
     'name': 'builtin_lua_modules',
-    'description': 'Built-in Lua module documentation.',
+    'description': 'Activate before writing Lua that requires a module: lists available modules and how to read their docs and example tests.',
 }
 
 
@@ -83,17 +83,12 @@ def render_read_example(entries: list[dict]) -> list[str]:
     # Reference only files synced for this build; optional modules may be absent.
     example = next((entry for entry in entries if entry['tests']), entries[0])
     name = module_name(str(example['source_name']))
-    lines = ['```lua',
-             f'local want, out = {{["{name}"] = true}}, {{}}',
-             'local function read(p) local f = assert(io.open(p, "rb")); local s = f:read("a"); f:close(); return s end',
-             'for _, m in ipairs(require("runtime").modules()) do',
-             '    if want[m.name] then out[m.name] = m.documentation and read(m.documentation) or "no documentation" end',
-             'end']
-    if example['tests']:
-        test = example['tests'][0]
-        lines.append(f'out["test/{test}"] = read("{{CUR_SKILL_DIR}}/scripts/builtin/test/{test}")')
-    lines.extend(['return out', '```'])
-    return lines
+    test = f' {{CUR_SKILL_DIR}}/scripts/builtin/test/{example["tests"][0]}' if example['tests'] else ''
+    return ['```lua',
+            'for _, m in ipairs(require("runtime").modules()) do',
+            f'    if m.name == "{name}" then return require("sh").run("cat " .. m.documentation .. "{test}") end',
+            'end',
+            '```']
 
 
 def render_generated_skill(entries: list[dict]) -> str:
@@ -102,11 +97,13 @@ def render_generated_skill(entries: list[dict]) -> str:
         lines.extend(['No compiled lua_module/lua_driver component currently provides markdown docs or test scripts.', ''])
         return '\n'.join(lines)
 
-    lines.extend(['Use only documented functions. `require("runtime").modules()` lists the available modules, each with `name` '
-                  'and an absolute `documentation` path when bundled; a module absent from it is unavailable. Read every '
-                  'needed doc and test in one `lua_exec` and return the text:',
+    lines.extend(['Use only documented functions. Find a module in `require("runtime").modules()` and read its '
+                  '`documentation` file with `require("sh").run("cat " .. path)`; a module absent from that list is '
+                  'unavailable. Read a doc and an example test in one `lua_exec`:',
                   ''])
     lines.extend(render_read_example(entries))
+    lines.extend(['', 'Load each module with `local name = require("name")`; modules are not globals. Edit existing files with '
+                  '`require("sh").edit(path, old, new)`, which matches exact text, unlike `string.gsub` patterns.'])
     tested = [entry for entry in entries if entry['tests']]
     if tested:
         lines.extend(['', 'Example tests, under `{CUR_SKILL_DIR}/scripts/builtin/test/`:', '',

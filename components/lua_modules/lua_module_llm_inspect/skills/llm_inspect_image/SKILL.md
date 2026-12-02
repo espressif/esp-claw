@@ -15,4 +15,5 @@ return require("llm_inspect").inspect_image({path="<absolute image path>", promp
 ```
 
 Do not pass remote URLs or invent paths. Keep the prompt focused and report uncertainty
-when the image is unclear. Use `runtime.modules()` to locate the module's documentation.
+when the image is unclear. For more options, read the `llm_inspect` documentation as
+`builtin_lua_modules` shows.

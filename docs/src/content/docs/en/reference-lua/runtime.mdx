@@ -36,7 +36,13 @@ First call `lua_exec`:
 {"code":"return require('runtime').modules()"}
 ```
 
-The result lists available modules and documentation paths. Read documentation as needed with `io.open`; built-in module docs also belong to the `builtin_lua_modules` skill. Use another `lua_exec` call to write a script:
+Each entry has `name` and `kind`, plus `path` for Lua libraries and `documentation`, the path of its doc file, when bundled. Read a module's doc with `sh`:
+
+```json
+{"code":"for _, m in ipairs(require('runtime').modules()) do if m.name == 'storage' then return require('sh').run('cat ' .. m.documentation) end end"}
+```
+
+Use another `lua_exec` call to write a script:
 
 ```lua
 local storage = require("storage")
@@ -102,9 +108,9 @@ return require("agent_test").run {
 return require("sh").run("find . -name '*.log' | head -n 5")
 ```
 
-`runtime.diagnostics({job_id?,since_seq?,max_bytes?})` returns job and log snapshots, defaulting to the current job, with the same ownership, cursor and size rules as `lua_jobs`. Execution errors include bounded tracebacks; LVGL callback failures and integrated native-operation diagnostics are written to the owning job log. This does not capture global ESP logs. Job snapshots also contain the entry path and correlation identifiers.
+Read job results and logs with `lua_jobs`. Execution errors include bounded tracebacks; LVGL callback failures and integrated native-operation diagnostics are written to the owning job log. This does not capture global ESP logs. Job snapshots also contain the entry path and correlation identifiers.
 
-`runtime.capabilities()` returns module discovery and resource-query support; module readiness is explicitly `unknown` until checked through the module's own API. `runtime.resources(resource?)` returns registered resource policies, owners, user counts and claim availability; `display.status()` and `lvgl.status()` add the display owner job. Occupancy does not establish electrical/hardware readiness or grant access to other jobs. Its `limits` table reports actual job/concurrency, script/argument/VM/result/log budgets, the default timeout and nesting limit.
+The `runtime` module provides four functions: `context`, `modules`, `check` and `resources`. `runtime.resources(resource?)` returns registered resource policies, owners, user counts and claim availability; `display.status()` and `lvgl.status()` add the display owner job. Occupancy does not establish electrical/hardware readiness or grant access to other jobs. Module discovery does not probe hardware; confirm readiness through the module's own API.
 
 LVGL `inspect` reads widget trees, label text, bounds and state; `screenshot` creates a PNG of the active application scene; `test_event` injects an explicitly synthetic widget event. Queries and captures require existing management authority over the UI job; Lua callbacks still execute on its owning job. Immediate drawing uses `screen:screenshot(path)` on the owning job after `present()`. Captures do not include physical-panel readback or system overlay layers.
 

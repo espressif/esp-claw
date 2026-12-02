@@ -15,7 +15,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 return require("runtime").modules()
 ```
 
-发现调用返回设备实际注册的模块和可用文档路径。使用 `io.open` 按当前任务读取所需文档。打包文档可能包含已编译但被配置禁用的模块。
+发现调用返回设备实际注册的模块和可用文档路径。用 `require("sh").run("cat " .. path)` 按当前任务读取所需文档。打包文档可能包含已编译但被配置禁用的模块。
 
 ## API 参考
 

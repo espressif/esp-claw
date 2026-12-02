@@ -33,9 +33,8 @@ assert(test.validate({n = 2}, {n = {type = "number", integer = true}}).valid)
 valid, err = test.validate({}, {n = {required = true}})
 assert(valid == nil and err.code == "invalid_args")
 
-local capability = runtime.capabilities()
-assert(#capability.modules > 0)
-assert(capability.modules[1].readiness == "unknown")
+local modules = runtime.modules()
+assert(#modules > 0 and modules[1].name and modules[1].kind)
 local resources, detail = runtime.resources()
 assert(resources or detail.code == "not_supported")
 if resources then
@@ -48,13 +47,6 @@ if resources then
     assert(unknown == nil and unknown_error.code == "not_found")
 end
 
-print("diagnostic-marker")
-local diagnostic = runtime.diagnostics({max_bytes = 256})
-assert(diagnostic.job.job_id == runtime.context().job_id)
-assert(diagnostic.logs.log:find("diagnostic-marker", 1, true))
-local missing, missing_error = runtime.diagnostics({job_id = "0000000000000000"})
-assert(missing == nil and missing_error.code == "not_found")
-assert(not pcall(runtime.diagnostics, {since_seq = "18446744073709551616"}))
 assert(not pcall(test.run, {code="return true",cases={unexpected={expected=true}}}))
 
 local sh = require("sh")

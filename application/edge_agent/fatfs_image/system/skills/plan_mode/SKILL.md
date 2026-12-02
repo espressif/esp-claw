@@ -23,7 +23,7 @@ Use Plan Mode in these cases:
 
 ## Inspect Available Modules
 
-Before writing the response, use `lua_exec` with `return require("runtime").modules()` and read the relevant module documentation. A module being listed does not prove that its hardware or external service is ready.
+Before writing the response, check which modules exist and read each relevant module's documentation as `builtin_lua_modules` shows. A module being listed does not prove that its hardware or external service is ready.
 
 If the request involves concrete onboard hardware, external hardware, occupied GPIOs, sensors, actuators, display, audio, camera, or power control, also activate and read `board_hardware_info` when it is present in the Skills List. If that skill is not present, explicitly state that the board hardware inventory is unknown.
 
