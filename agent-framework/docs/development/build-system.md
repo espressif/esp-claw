@@ -49,7 +49,9 @@ lto = false
 
 HTTP poll shim 通过 `--wrap=select` 将 Rust HTTP `perform` 调用内的 socket
 等待限制为 10 ms，令协作调度器能处理取消和会话历史读取；请求总期限仍由 Rust
-driver 管理。作用域按任务隔离，其他客户端保留正常 `select` 行为。集成静态库时
+driver 管理。作用域按任务隔离，其他客户端保留正常 `select` 行为。同一作用域内，
+shim 通过 `esp_log_set_vprintf` 只丢弃 errno 为 EAGAIN 的轮询超时和写入日志；
+真实 socket 错误使用同样的格式但 errno 不同，照常输出。不修改任何 tag 的日志级别。集成静态库时
 须同时链接该 shim 和 wrapper 选项，两个设备测试应用使用相同配置。
 
 ## Prebuilt 路径

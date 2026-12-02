@@ -235,7 +235,6 @@ mod espidf_driver {
     const ERRNO_NONE: c_int = 0;
     const ERRNO_EAGAIN: c_int = 11;
     const ERRNO_EINPROGRESS: c_int = 119;
-    const ESP_LOG_ERROR: c_int = 1;
 
     /// Give FreeRTOS's idle and system tasks a real scheduling window after a
     /// native async step reports that it would block.
@@ -245,7 +244,6 @@ mod espidf_driver {
     const REQUEST_LIMIT: usize = 2;
     static ACTIVE_REQUESTS: AtomicUsize = AtomicUsize::new(0);
     static NEXT_CLIENT_ID: AtomicUsize = AtomicUsize::new(1);
-    static HTTP_POLL_LOGS_FILTERED: AtomicBool = AtomicBool::new(false);
 
     // --- esp_http_client FFI ------------------------------------------------
     #[repr(C)]
@@ -359,20 +357,6 @@ mod espidf_driver {
         fn esp_http_client_cleanup(client: *mut c_void) -> c_int;
         fn esp_crt_bundle_attach(conf: *mut c_void) -> c_int;
         fn esp_err_to_name(err: c_int) -> *const c_char;
-        fn esp_log_level_set(tag: *const c_char, level: c_int);
-    }
-
-    fn filter_expected_poll_timeout_logs() {
-        if HTTP_POLL_LOGS_FILTERED.swap(true, Ordering::AcqRel) {
-            return;
-        }
-        unsafe {
-            // Async `perform` intentionally converts these native timeout
-            // paths to EAGAIN/Pending. ESP-IDF logs every such poll at
-            // WARN; suppress only those two tags while retaining real errors.
-            esp_log_level_set(c"HTTP_CLIENT".as_ptr(), ESP_LOG_ERROR);
-            esp_log_level_set(c"transport_base".as_ptr(), ESP_LOG_ERROR);
-        }
     }
 
     struct RequestCtx {
@@ -606,7 +590,6 @@ mod espidf_driver {
         /// Initialize a reusable async-mode keep-alive client. Per-request
         /// options are applied later by [`EspClient::prepare_request`].
         fn new(initial_url: &str) -> Result<EspClient, HttpError> {
-            filter_expected_poll_timeout_logs();
             // `url` is parsed/copied by `esp_http_client_init`; it only needs to
             // stay alive until that call returns.
             let url = CString::new(initial_url).map_err(|_| HttpError::InvalidUrl)?;

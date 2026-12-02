@@ -17,12 +17,41 @@ TEST = r'''
 #include <time.h>
 #include <unistd.h>
 #include "esp_http_client.h"
+#include "esp_log.h"
+
+#define POLL_TIMEOUT_LOG "W (%lu) %s: Poll timeout or error, errno=%s\n"
+#define TLS_WRITE_LOG "E (%lu) %s: esp_tls_conn_write error, errno=%s\n"
 
 esp_err_t claw_rs_http_perform_step(esp_http_client_handle_t client);
 static int sockets[2];
 static int nested;
+static int logs;
 static int last_errno;
 static int last_ready;
+static vprintf_like_t log_hook;
+static int printed;
+
+static int record_vprintf(const char *format, va_list args)
+{
+    (void)format;
+    (void)args;
+    return ++printed;
+}
+
+vprintf_like_t esp_log_set_vprintf(vprintf_like_t func)
+{
+    log_hook = func;
+    return record_vprintf;
+}
+
+static int emit(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    int result = log_hook(format, args);
+    va_end(args);
+    return result;
+}
 
 static void *ordinary_poll(void *unused)
 {
@@ -40,6 +69,19 @@ static void *ordinary_poll(void *unused)
 
 esp_err_t esp_http_client_perform(esp_http_client_handle_t client)
 {
+    if (client == &logs) {
+        /* Expected async-step noise is dropped; real failures still print. */
+        errno = EAGAIN;
+        assert(emit(POLL_TIMEOUT_LOG, 1UL, "transport_base", "x") == 0);
+        assert(emit("W (%lu) %s: Connection timed out before data was ready!\n", 1UL, "HTTP_CLIENT") == 0);
+        assert(emit(TLS_WRITE_LOG, 1UL, "transport_base", "x") == 0);
+        assert(emit("W (%lu) %s: Close connection due to FIN received\n", 1UL, "HTTP_CLIENT") > 0);
+        errno = ECONNRESET;
+        assert(emit(TLS_WRITE_LOG, 1UL, "transport_base", "x") > 0);
+        errno = EBADF;
+        assert(emit(POLL_TIMEOUT_LOG, 1UL, "transport_base", "x") > 0);
+        return 0;
+    }
     if (client == &nested) {
         assert(claw_rs_http_perform_step(NULL) == 0);
         pthread_t other;
@@ -77,6 +119,11 @@ int main(void)
     assert(claw_rs_http_perform_step(NULL) == -1);
     assert(last_errno == EBADF); /* Real socket failures remain failures. */
     close(sockets[1]);
+
+    assert(claw_rs_http_perform_step(&logs) == 0);
+    assert(printed == 3);
+    errno = EAGAIN;
+    assert(emit(POLL_TIMEOUT_LOG, 1UL, "transport_base", "x") > 0); /* Other callers keep their logs. */
     puts("Rust HTTP poll shim: PASS");
     return 0;
 }
@@ -88,6 +135,11 @@ with tempfile.TemporaryDirectory(prefix='claw-http-poll-') as directory:
         'typedef int esp_err_t;\n'
         'typedef void *esp_http_client_handle_t;\n'
         'esp_err_t esp_http_client_perform(esp_http_client_handle_t);\n'
+    )
+    (root / 'esp_log.h').write_text(
+        '#include <stdarg.h>\n'
+        'typedef int (*vprintf_like_t)(const char *, va_list);\n'
+        'vprintf_like_t esp_log_set_vprintf(vprintf_like_t func);\n'
     )
     (root / 'test.c').write_text(TEST)
     binary = root / 'test'

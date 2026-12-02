@@ -3,15 +3,52 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
 #include <sys/select.h>
 #include "esp_http_client.h"
+#include "esp_log.h"
 
 #define CLAW_HTTP_POLL_US 10000
 
 /* Borrowed synchronous call scope; other tasks and HTTP clients keep their
  * normal select semantics. The Rust driver owns the overall request deadline. */
 static _Thread_local bool s_http_poll_scope;
+static atomic_bool s_log_filter_installed;
+static vprintf_like_t s_next_vprintf;
+
+/* ESP-IDF log formats that async perform turns into EAGAIN/Pending: every
+ * 10 ms poll timeout, and a non-blocking TLS write that hit a full send buffer.
+ * The same formats also report real socket errors, which keep a non-EAGAIN errno. */
+static const char *const s_expected_logs[] = {
+    "Poll timeout or error",
+    "Connection timed out before data was ready",
+    "esp_tls_conn_write error",
+};
+
+static bool http_poll_log_expected(const char *format)
+{
+    if (errno != EAGAIN) {
+        return false;
+    }
+    for (size_t i = 0; i < sizeof(s_expected_logs) / sizeof(s_expected_logs[0]); i++) {
+        if (strstr(format, s_expected_logs[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static int http_poll_vprintf(const char *format, va_list args)
+{
+    if (s_http_poll_scope && format && http_poll_log_expected(format)) {
+        return 0;
+    }
+    vprintf_like_t next = s_next_vprintf;
+    return next ? next(format, args) : vprintf(format, args);
+}
 
 int __real_select(int nfds, fd_set *readfds, fd_set *writefds,
                   fd_set *exceptfds, struct timeval *timeout);
@@ -58,6 +95,9 @@ int __wrap_select(int nfds, fd_set *readfds, fd_set *writefds,
 
 esp_err_t claw_rs_http_perform_step(esp_http_client_handle_t client)
 {
+    if (!atomic_exchange(&s_log_filter_installed, true)) {
+        s_next_vprintf = esp_log_set_vprintf(http_poll_vprintf);
+    }
     bool previous_scope = s_http_poll_scope;
     s_http_poll_scope = true;
     esp_err_t result = esp_http_client_perform(client);
