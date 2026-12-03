@@ -17,6 +17,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "claw_test_runner.h"
+#include "lua_module_runtime.h"
 #include "lua_module_time.h"
 #include "lua_module_thread.h"
 #include "sdkconfig.h"
@@ -44,10 +45,6 @@ static const claw_execution_context_t s_context = {.source = CLAW_EXECUTION_SERV
 
 extern const uint8_t lua_blocking_recv_lua_start[] asm("_binary_blocking_recv_lua_start");
 extern const uint8_t lua_blocking_recv_lua_end[] asm("_binary_blocking_recv_lua_end");
-extern const uint8_t lua_child_a_lua_start[] asm("_binary_child_a_lua_start");
-extern const uint8_t lua_child_a_lua_end[] asm("_binary_child_a_lua_end");
-extern const uint8_t lua_child_b_lua_start[] asm("_binary_child_b_lua_start");
-extern const uint8_t lua_child_b_lua_end[] asm("_binary_child_b_lua_end");
 extern const uint8_t lua_consumer_lua_start[] asm("_binary_consumer_lua_start");
 extern const uint8_t lua_consumer_lua_end[] asm("_binary_consumer_lua_end");
 extern const uint8_t lua_echo_child_lua_start[] asm("_binary_echo_child_lua_start");
@@ -66,6 +63,12 @@ extern const uint8_t lua_benchmark_lua_start[] asm("_binary_thread_ipc_benchmark
 extern const uint8_t lua_benchmark_lua_end[] asm("_binary_thread_ipc_benchmark_lua_end");
 extern const uint8_t lua_cancel_latency_lua_start[] asm("_binary_thread_ipc_cancel_latency_lua_start");
 extern const uint8_t lua_cancel_latency_lua_end[] asm("_binary_thread_ipc_cancel_latency_lua_end");
+extern const uint8_t lua_parent_example_lua_start[] asm("_binary_thread_parent_lua_start");
+extern const uint8_t lua_parent_example_lua_end[] asm("_binary_thread_parent_lua_end");
+extern const uint8_t lua_child_a_example_lua_start[] asm("_binary_thread_child_a_lua_start");
+extern const uint8_t lua_child_a_example_lua_end[] asm("_binary_thread_child_a_lua_end");
+extern const uint8_t lua_child_b_example_lua_start[] asm("_binary_thread_child_b_lua_start");
+extern const uint8_t lua_child_b_example_lua_end[] asm("_binary_thread_child_b_lua_end");
 
 typedef struct {
     const char *name;
@@ -75,8 +78,6 @@ typedef struct {
 
 static const test_lua_asset_t s_lua_assets[] = {
     { "blocking_recv.lua", lua_blocking_recv_lua_start, lua_blocking_recv_lua_end },
-    { "child_a.lua", lua_child_a_lua_start, lua_child_a_lua_end },
-    { "child_b.lua", lua_child_b_lua_start, lua_child_b_lua_end },
     { "consumer.lua", lua_consumer_lua_start, lua_consumer_lua_end },
     { "echo_child.lua", lua_echo_child_lua_start, lua_echo_child_lua_end },
     { "harness.lua", lua_harness_lua_start, lua_harness_lua_end },
@@ -86,6 +87,9 @@ static const test_lua_asset_t s_lua_assets[] = {
     { "sync_echo.lua", lua_sync_echo_lua_start, lua_sync_echo_lua_end },
     { "thread_ipc_benchmark.lua", lua_benchmark_lua_start, lua_benchmark_lua_end },
     { "thread_ipc_cancel_latency.lua", lua_cancel_latency_lua_start, lua_cancel_latency_lua_end },
+    { "thread_parent.lua", lua_parent_example_lua_start, lua_parent_example_lua_end },
+    { "thread_child_a.lua", lua_child_a_example_lua_start, lua_child_a_example_lua_end },
+    { "thread_child_b.lua", lua_child_b_example_lua_start, lua_child_b_example_lua_end },
 };
 
 static esp_err_t ensure_dir(const char *path)
@@ -180,23 +184,22 @@ static esp_err_t init_lua_runtime(void)
         err = lua_module_time_register(s_runtime, NULL);
     }
     if (err == ESP_OK) {
+        err = lua_module_runtime_register(s_runtime);
+    }
+    if (err == ESP_OK) {
         err = claw_lua_runtime_register_module(s_runtime, "json", claw_lua_json_open, NULL, NULL);
     }
     return err == ESP_OK ? claw_lua_runtime_start(s_runtime) : err;
 }
 
-static void run_lua_case(const char *case_name, uint32_t timeout_ms, const char *expected)
+static void run_lua_file(const char *path, const char *args_json, uint32_t timeout_ms, const char *expected)
 {
-    char *args_json = NULL;
-    TEST_ASSERT_TRUE(asprintf(&args_json, "{\"case\":\"%s\",\"base\":\"%s\"}", case_name, s_thread_dir) > 0);
-    claw_lua_request_t request = {.path = s_harness_path, .args_json = args_json, .timeout_ms = timeout_ms, .timeout_set = true};
+    claw_lua_request_t request = {.path = path, .args_json = args_json, .timeout_ms = timeout_ms, .timeout_set = true};
     claw_lua_job_id_t id;
-    esp_err_t err = claw_lua_runtime_submit(s_runtime, &request, &s_context, id);
-    free(args_json);
-    TEST_ASSERT_EQUAL(ESP_OK, err);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_runtime, &request, &s_context, id));
     claw_lua_job_snapshot_t snapshot;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, id, &s_context, timeout_ms + 1000, &snapshot));
-    printf("Lua case '%s': %s\n", case_name, snapshot.json);
+    printf("Lua job '%s': %s\n", path, snapshot.json);
     claw_lua_job_status_t status = snapshot.status;
     claw_lua_runtime_snapshot_free(&snapshot);
     TEST_ASSERT_EQUAL(CLAW_LUA_JOB_DONE, status);
@@ -206,6 +209,14 @@ static void run_lua_case(const char *case_name, uint32_t timeout_ms, const char 
     printf("%s\n", tail);
     claw_lua_runtime_buffer_free(tail);
     TEST_ASSERT_TRUE(matched);
+}
+
+static void run_lua_case(const char *case_name, uint32_t timeout_ms, const char *expected)
+{
+    char *args_json = NULL;
+    TEST_ASSERT_TRUE(asprintf(&args_json, "{\"case\":\"%s\",\"base\":\"%s\"}", case_name, s_thread_dir) > 0);
+    run_lua_file(s_harness_path, args_json, timeout_ms, expected);
+    free(args_json);
 }
 
 static void set_path(char *out, const char *leaf)
@@ -260,9 +271,11 @@ TEST_CASE("thread functional: run passes args and captures output", "[thread][fu
     run_lua_case("run_args", 5000, "run_args ok");
 }
 
-TEST_CASE("thread flow: parent creates children and completes queue sem lock handoff", "[thread][flow]")
+TEST_CASE("thread_parent example hands off through queue, semaphore and lock", "[thread][example]")
 {
-    run_lua_case("full_flow", 10000, "full_flow ok");
+    char path[TEST_PATH_BYTES];
+    TEST_ASSERT(snprintf(path, sizeof(path), "%s/thread_parent.lua", s_thread_dir) < (int)sizeof(path));
+    run_lua_file(path, NULL, 10000, "thread_parent ok");
 }
 
 TEST_CASE("thread job: start list get and named replace", "[thread][job]")

@@ -17,9 +17,11 @@
 #endif
 
 CLAW_TEST_LUA_EMBEDDED(system_contract_lua);
+CLAW_TEST_LUA_EMBEDDED(system_info_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("system_contract.lua", system_contract_lua),
+    CLAW_TEST_LUA_SCRIPT("system_info.lua", system_info_lua),
 };
 
 static claw_restart_handle_t s_restart;
@@ -59,6 +61,11 @@ void claw_test_case_teardown(void)
 TEST_CASE("system reports chip, firmware, memory pools and task statistics", "[system]")
 {
     claw_test_lua_expect_file("system_contract.lua", NULL, CLAW_LUA_JOB_DONE, SYSTEM_STATS_FRAGMENT);
+}
+
+TEST_CASE("system_info example returns a health summary", "[system][example]")
+{
+    claw_test_lua_expect_file("system_info.lua", NULL, CLAW_LUA_JOB_DONE, "\"memory\":");
 }
 
 TEST_CASE("system schedules, rejects a second and cancels a restart", "[system]")

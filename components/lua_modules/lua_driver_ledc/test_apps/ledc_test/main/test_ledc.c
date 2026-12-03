@@ -25,9 +25,11 @@
 #define LEDC_ARGS_BYTES        128
 
 CLAW_TEST_LUA_EMBEDDED(ledc_resources_lua);
+CLAW_TEST_LUA_EMBEDDED(ledc_fade_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("ledc_resources.lua", ledc_resources_lua),
+    CLAW_TEST_LUA_SCRIPT("ledc_fade.lua", ledc_fade_lua),
 };
 
 // One timer and two channels, so sharing and exhaustion are both reachable.
@@ -83,4 +85,15 @@ TEST_CASE("ledc handles share timers and use only registered resources", "[ledc]
     TEST_ASSERT(snprintf(args, sizeof(args), "{\"pin_a\":%d,\"pin_b\":%d,\"unregistered_pin\":%d,\"hz\":%d,\"latch_ms\":%d}", LEDC_TEST_PIN_A,
                          LEDC_TEST_PIN_B, LEDC_UNREGISTERED_PIN, LEDC_TEST_HZ, LEDC_LATCH_MS) < (int)sizeof(args));
     claw_test_lua_expect_file("ledc_resources.lua", args, CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("ledc_fade example drives PWM and releases the channel", "[ledc][example]")
+{
+    claw_test_probe_start(LEDC_TEST_PIN_A);
+    char args[LEDC_ARGS_BYTES];
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"gpio\":%d,\"frequency_hz\":%d,\"cycles\":1,\"steps\":5,\"step_ms\":20}", LEDC_TEST_PIN_A,
+                         LEDC_TEST_HZ) < (int)sizeof(args));
+    claw_test_lua_expect_file("ledc_fade.lua", args, CLAW_LUA_JOB_DONE, "\"cycles\":1");
+    TEST_ASSERT_GREATER_THAN(0, claw_test_probe_count());
+    TEST_ASSERT_EQUAL_MESSAGE(0, claw_test_probe_measure_hz(LEDC_WINDOW_MS), "the example must stop the output");
 }

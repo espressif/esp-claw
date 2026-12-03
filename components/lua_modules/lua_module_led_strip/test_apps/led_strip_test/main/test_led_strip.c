@@ -9,6 +9,7 @@
 #include "claw_test_probe.h"
 #include "claw_test_runner.h"
 #include "lua_module_led_strip.h"
+#include "lua_module_time.h"
 #include "unity.h"
 
 // Free on ESP32-S3 DevKitC; the probe samples the data pin through the GPIO matrix, so no strip is needed.
@@ -20,9 +21,11 @@
 #define LED_STRIP_ARGS_BYTES       96
 
 CLAW_TEST_LUA_EMBEDDED(led_strip_frames_lua);
+CLAW_TEST_LUA_EMBEDDED(led_strip_rainbow_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("led_strip_frames.lua", led_strip_frames_lua),
+    CLAW_TEST_LUA_SCRIPT("led_strip_rainbow.lua", led_strip_rainbow_lua),
 };
 
 static const claw_hw_resource_config_t s_resources[] = {{.resource = "gpio:4"}};
@@ -30,7 +33,8 @@ static const claw_hw_resource_config_t s_resources[] = {{.resource = "gpio:4"}};
 static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
 {
     (void)ctx;
-    return lua_module_led_strip_register(runtime);
+    esp_err_t err = lua_module_led_strip_register(runtime);
+    return err == ESP_OK ? lua_module_time_register(runtime, NULL) : err;
 }
 
 void claw_test_case_setup(void)
@@ -61,4 +65,13 @@ TEST_CASE("led_strip sends one pulse per bit for every frame", "[led_strip]")
     claw_test_lua_expect_file("led_strip_frames.lua", args, CLAW_LUA_JOB_DONE, NULL);
     // WS2812 encodes every bit, zero or one, as a single high pulse.
     TEST_ASSERT_EQUAL(LED_STRIP_FRAMES * LED_STRIP_TEST_LEDS * LED_STRIP_BITS_PER_LED, claw_test_probe_count() - 2 * overhead);
+}
+
+TEST_CASE("led_strip_rainbow example animates a strip", "[led_strip][example]")
+{
+    claw_test_probe_start(LED_STRIP_TEST_PIN);
+    char args[LED_STRIP_ARGS_BYTES];
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"gpio\":%d,\"led_count\":%d}", LED_STRIP_TEST_PIN, LED_STRIP_TEST_LEDS) < (int)sizeof(args));
+    claw_test_lua_expect_file("led_strip_rainbow.lua", args, CLAW_LUA_JOB_DONE, NULL);
+    TEST_ASSERT_GREATER_THAN(0, claw_test_probe_count());
 }

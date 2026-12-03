@@ -65,12 +65,16 @@ Rules:
 
 `examples/` is optional. It stores model-readable reference scripts that show an Agent how to use the module: recommended call sequences, argument handling and cleanup.
 
+Add an example when the README snippets cannot show the intended use on their own: multi-step workflows, resource lifecycles, hardware setup, or error handling across calls. Do not add one that only repeats a README snippet.
+
 Rules:
 
-- An example is reading material first; it must stay runnable as a `lua_exec` job on supported hardware.
+- Examples must run as `lua_exec` jobs on supported hardware.
 - Take board-specific values such as pins, ports and addresses from `args`, with safe defaults stated in the header comment.
 - Hardware examples must include cleanup logic and release opened resources.
-- A script that exists only to validate the module belongs in its test app, not here. A board-specific measurement or bring-up script may stay here when the module has no test app, as may a loopback that needs a jumper; its header comment states the board or wiring and purpose.
+- Report failure instead of printing and returning normally: raise with `error()` or `assert()`, or return `nil, err` where the README asks to pass structured errors back.
+- When the module's test app can provide what an example needs, the test app embeds and runs it.
+- Scripts that only validate the module belong in its test app. Board bring-up, measurement and jumper loopback scripts may stay here; their header comment states the board or wiring.
 
 ## test_apps Directory
 
@@ -79,8 +83,8 @@ Rules:
 Rules:
 
 - Lua scripts used only by tests live inside the test app, for example `test_apps/xx_test/main/lua/`, and are embedded with `EMBED_TXTFILES`; they are never synced into the firmware.
-- Run Lua cases through `claw_test_lua`, which stages the embedded scripts and owns a per-case runtime. Shipped Lua such as `lib/` files or skill scripts may be embedded from the module directory so the test exercises the released code.
-- Prefer assertions inside the script over printed output, so the test app can judge the result.
+- Run Lua cases through `claw_test_lua`. Embed shipped Lua (`lib/`, `examples/`, skill scripts) from the module directory instead of copying it.
+- Assert inside the script instead of printing results.
 
 ## lib Directory
 

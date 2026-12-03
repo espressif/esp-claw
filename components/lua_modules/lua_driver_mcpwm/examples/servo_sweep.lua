@@ -1,3 +1,5 @@
+-- Sweep a hobby servo between two angles and back with MCPWM, then release the output.
+-- args: gpio (default 14), frequency_hz, min_pulse_us, max_pulse_us, start_angle, end_angle, step, step_delay_ms, edge_hold_ms.
 local mcpwm = require("mcpwm")
 local time = require("time")
 

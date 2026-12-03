@@ -29,8 +29,7 @@ end
 
 local ok, err = pcall(display.open)
 if not ok then
-    print("[display_demo] ERROR: init failed: " .. tostring(err))
-    return
+    error("display.open failed: " .. tostring(err))
 end
 screen = err
 screen_info = screen:info()
@@ -48,9 +47,8 @@ local width = screen_info.width
 local height = screen_info.height
 
 if width <= 0 or height <= 0 then
-    print("[display_demo] ERROR: invalid display size after init")
     cleanup()
-    return
+    error("invalid display size after init")
 end
 
 print(string.format("[display_demo] screen ready: %dx%d", width, height))

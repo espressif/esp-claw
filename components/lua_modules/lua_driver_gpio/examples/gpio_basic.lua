@@ -18,6 +18,7 @@ local function set_and_read(level)
         level,
         actual
     ))
+    return actual
 end
 
 print(string.format("[gpio_demo] using gpio=%d", TEST_GPIO))
@@ -30,10 +31,11 @@ for _ = 1, BLINK_COUNT do
     set_and_read(0)
 end
 
+-- Output-only pins do not read back reliably; input_output keeps the input path enabled.
 gpio.set_direction(TEST_GPIO, "input_output")
 print(string.format("[gpio_demo] gpio=%d direction=input_output", TEST_GPIO))
-set_and_read(1)
-set_and_read(0)
+assert(set_and_read(1) == 1, "input_output pin must read back high")
+assert(set_and_read(0) == 0, "input_output pin must read back low")
 
 gpio.set_direction(TEST_GPIO, "input")
 print(string.format(

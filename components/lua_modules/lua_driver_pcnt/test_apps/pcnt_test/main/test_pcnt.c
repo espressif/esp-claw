@@ -25,9 +25,11 @@
 #define PCNT_ARGS_BYTES        160
 
 CLAW_TEST_LUA_EMBEDDED(pcnt_counts_lua);
+CLAW_TEST_LUA_EMBEDDED(pcnt_count_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("pcnt_counts.lua", pcnt_counts_lua),
+    CLAW_TEST_LUA_SCRIPT("pcnt_count.lua", pcnt_count_lua),
 };
 
 static const claw_hw_resource_config_t s_resources[] = {{.resource = "gpio:4"}};
@@ -91,4 +93,17 @@ TEST_CASE("pcnt counts a PWM source with the configured edge actions", "[pcnt]")
     TEST_ASSERT(snprintf(args, sizeof(args), "{\"pin\":%d,\"unregistered_pin\":%d,\"hz\":%d,\"window_ms\":%d,\"tolerance_percent\":%d,\"glitch_ns\":%d}",
                          PCNT_TEST_PIN, PCNT_UNREGISTERED_PIN, PCNT_SOURCE_HZ, PCNT_WINDOW_MS, PCNT_TOLERANCE_PERCENT, PCNT_GLITCH_NS) < (int)sizeof(args));
     claw_test_lua_expect_file("pcnt_counts.lua", args, CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("pcnt_count example measures the PWM source frequency", "[pcnt][example]")
+{
+    source_start(PCNT_TEST_PIN);
+    char path[PCNT_ARGS_BYTES * 2], args[PCNT_ARGS_BYTES * 3];
+    claw_test_lua_path("pcnt_count.lua", path, sizeof(path));
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"path\":\"%s\",\"edge_gpio\":%d,\"window_ms\":%d,\"hz\":%d,\"tolerance_percent\":%d}", path,
+                         PCNT_TEST_PIN, PCNT_WINDOW_MS, PCNT_SOURCE_HZ, PCNT_TOLERANCE_PERCENT) < (int)sizeof(args));
+    // Run the example unchanged and check the frequency it reports.
+    claw_test_lua_expect_code("local r = dofile(args.path)\n"
+                              "assert(math.abs(r.hz - args.hz) <= args.hz * args.tolerance_percent // 100, 'measured ' .. r.hz .. ' Hz')\n"
+                              "return true", args, CLAW_LUA_JOB_DONE, NULL);
 }

@@ -15,6 +15,8 @@
 #include "lua_module_http.h"
 #include "lua_module_http_server.h"
 #include "lua_module_json.h"
+#include "lua_module_storage.h"
+#include "lua_module_system.h"
 #include "lua_module_time.h"
 #include "unity.h"
 
@@ -31,13 +33,18 @@
 #define HTTP_PATH_BYTES      256
 #define HTTP_ARGS_BYTES      320
 #define HTTP_DIR_MODE        0775
+#define HTTP_PANEL_APP       "panel"
 
 CLAW_TEST_LUA_EMBEDDED(http_app_lua);
 CLAW_TEST_LUA_EMBEDDED(http_client_lua);
+CLAW_TEST_LUA_EMBEDDED(http_server_panel_lua);
+CLAW_TEST_LUA_EMBEDDED(http_json_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("http_app.lua", http_app_lua),
     CLAW_TEST_LUA_SCRIPT("http_client.lua", http_client_lua),
+    CLAW_TEST_LUA_SCRIPT("http_server_panel.lua", http_server_panel_lua),
+    CLAW_TEST_LUA_SCRIPT("http_json.lua", http_json_lua),
 };
 
 // Owned by the Unity task: started in setup, stopped in teardown.
@@ -53,6 +60,12 @@ static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
     }
     if (err == ESP_OK) {
         err = lua_module_json_register(runtime);
+    }
+    if (err == ESP_OK) {
+        err = lua_module_storage_register(runtime, NULL);
+    }
+    if (err == ESP_OK) {
+        err = lua_module_system_register(runtime, NULL);
     }
     return err == ESP_OK ? lua_module_time_register(runtime, NULL) : err;
 }
@@ -123,4 +136,34 @@ TEST_CASE("http client talks to a Lua http_server app over loopback", "[http]")
     const claw_lua_request_t server_request = {.path = path, .args_json = args};
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(claw_test_lua_runtime(), &server_request, claw_test_lua_context(), server_job));
     claw_test_lua_expect_file("http_client.lua", args, CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("http_json example calls the http_server_panel example over loopback", "[http][example]")
+{
+    char dir[HTTP_PATH_BYTES], path[HTTP_PATH_BYTES], args[HTTP_ARGS_BYTES];
+    write_page(dir, sizeof(dir));
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"web_root\":\"%s\"}", dir) < (int)sizeof(args));
+    claw_test_lua_path("http_server_panel.lua", path, sizeof(path));
+    const claw_lua_request_t server_request = {.path = path, .args_json = args};
+    claw_lua_job_id_t server_job;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(claw_test_lua_runtime(), &server_request, claw_test_lua_context(), server_job));
+
+    char api[HTTP_PATH_BYTES];
+    TEST_ASSERT(snprintf(api, sizeof(api), "http://" HTTP_TEST_HOST ":%d/api/lua/" HTTP_PANEL_APP, HTTP_TEST_PORT) < (int)sizeof(api));
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"url\":\"%s/state\",\"polls\":%d,\"poll_ms\":%d}", api, HTTP_POLLS, HTTP_POLL_MS) < (int)sizeof(args));
+    // The server job registers its routes asynchronously.
+    claw_test_lua_expect_code("local http, time = require('http'), require('time')\n"
+                              "for _ = 1, args.polls do\n"
+                              "    local res = http.request({url = args.url})\n"
+                              "    if res and res.status == 200 then return true end\n"
+                              "    time.sleep_ms(args.poll_ms)\n"
+                              "end\n"
+                              "error('panel never became ready')", args, CLAW_LUA_JOB_DONE, NULL);
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"url\":\"%s/state?room=lab\"}", api) < (int)sizeof(args));
+    claw_test_lua_expect_file("http_json.lua", args, CLAW_LUA_JOB_DONE, "\"room\":\"lab\"");
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"url\":\"%s/echo\",\"method\":\"POST\",\"body\":{\"x\":1}}", api) < (int)sizeof(args));
+    claw_test_lua_expect_file("http_json.lua", args, CLAW_LUA_JOB_DONE, "application/json");
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"url\":\"%s/missing\"}", api) < (int)sizeof(args));
+    // A returned nil, err fails the job and keeps err as its structured error.
+    claw_test_lua_expect_file("http_json.lua", args, CLAW_LUA_JOB_FAILED, "\"code\":\"http_status\"");
 }

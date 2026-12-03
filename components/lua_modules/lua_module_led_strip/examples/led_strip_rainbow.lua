@@ -1,5 +1,6 @@
 -- ──────────────────────────────────────────────────────────────
 -- Flash an LED strip, then play a rainbow sweep for a short demo.
+-- args: gpio (strip data pin, default 38), led_count (default 16).
 -- ──────────────────────────────────────────────────────────────
 
 -- 1. Requires
@@ -8,7 +9,7 @@ local led_strip = require("led_strip")
 
 -- 2. Constants
 local DEFAULT_IO = 38
-local LED_COUNT = 16
+local DEFAULT_LED_COUNT = 16
 local FLASH_MS = 150
 local RAINBOW_STEP_MS = 40
 local FLASH_REPEAT_COUNT = 3
@@ -21,6 +22,9 @@ local FULL_BRIGHTNESS = 255
 local LED_OFF = 0
 
 -- 3. Module-local state
+local a = type(args) == "table" and args or {}
+local LED_IO = type(a.gpio) == "number" and math.floor(a.gpio) or DEFAULT_IO
+local LED_COUNT = type(a.led_count) == "number" and math.floor(a.led_count) or DEFAULT_LED_COUNT
 local strip = nil
 
 -- 4. Cleanup
@@ -48,8 +52,8 @@ end
 
 -- 5. Run
 local function run()
-  print("[basic_led_strip] init io=" .. tostring(DEFAULT_IO) .. " leds=" .. tostring(LED_COUNT))
-  strip = led_strip.new(DEFAULT_IO, LED_COUNT)
+  print("[basic_led_strip] init io=" .. tostring(LED_IO) .. " leds=" .. tostring(LED_COUNT))
+  strip = led_strip.new(LED_IO, LED_COUNT)
 
   strip:clear()
   strip:refresh()

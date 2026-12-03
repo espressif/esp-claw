@@ -26,8 +26,7 @@ end
 
 local ok, err = pcall(display.open)
 if not ok then
-    print(TAG .. " SKIP: display.open failed: " .. tostring(err))
-    return
+    error("display.open failed: " .. tostring(err))
 end
 screen = err
 screen_info = screen:info()

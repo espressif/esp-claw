@@ -34,9 +34,11 @@
 #define TOUCH_TEST_ARGS_BYTES        320
 
 CLAW_TEST_LUA_EMBEDDED(touch_cases_lua);
+CLAW_TEST_LUA_EMBEDDED(touch_read_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("touch_cases.lua", touch_cases_lua),
+    CLAW_TEST_LUA_SCRIPT("touch_read.lua", touch_read_lua),
 };
 
 static const claw_hw_resource_config_t s_resources[] = {
@@ -139,4 +141,12 @@ TEST_CASE("touch reports a press and release on one key only", "[touch]")
 TEST_CASE("touch keeps its pins and the controller busy until closed", "[touch]")
 {
     expect_case("busy");
+}
+
+TEST_CASE("touch_read example samples two keys", "[touch][example]")
+{
+    char args[TOUCH_TEST_ARGS_BYTES];
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"gpios\":[%d,%d],\"samples\":2,\"interval_ms\":%d}", TOUCH_TEST_GPIO_A,
+                         TOUCH_TEST_GPIO_B, TOUCH_TEST_POLL_MS) < (int)sizeof(args));
+    claw_test_lua_expect_file("touch_read.lua", args, CLAW_LUA_JOB_DONE, NULL);
 }

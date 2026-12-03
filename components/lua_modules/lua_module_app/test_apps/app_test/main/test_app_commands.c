@@ -25,6 +25,8 @@
 #define APP_TEST_UI_APP          "ipc_ui_test"
 #define APP_TEST_PEER_APP        "ipc_peer_test"
 #define APP_TEST_RULE            "ipc_test"
+#define APP_TEST_EXAMPLE_APP     "hello_app"
+#define APP_TEST_EXAMPLE_FILE    "app_project_example.lua"
 
 // Symbols come from target_add_binary_data() in main/CMakeLists.txt.
 #define APP_TEST_EMBEDDED(symbol) extern const uint8_t _binary_##symbol##_start[], _binary_##symbol##_end[];
@@ -33,6 +35,7 @@ APP_TEST_EMBEDDED(ipc_foreground_main_lua)
 APP_TEST_EMBEDDED(ipc_foreground_progress_lua)
 APP_TEST_EMBEDDED(ipc_background_launcher_json)
 APP_TEST_EMBEDDED(ipc_background_main_lua)
+APP_TEST_EMBEDDED(app_project_example_lua)
 
 typedef struct {
     const char *path;
@@ -47,6 +50,7 @@ static const app_test_file_t s_files[] = {
     APP_TEST_FILE("foreground/progress.lua", ipc_foreground_progress_lua),
     APP_TEST_FILE("background/launcher.json", ipc_background_launcher_json),
     APP_TEST_FILE("background/main.lua", ipc_background_main_lua),
+    APP_TEST_FILE(APP_TEST_EXAMPLE_FILE, app_project_example_lua),
 };
 
 typedef struct {
@@ -226,4 +230,28 @@ TEST_CASE("app commands are bounded per instance and settle when it ends", "[app
     assert_result(&source, command, "unknown");
     TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_remove(s_fixture.apps, APP_TEST_UI_APP, NULL));
     TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_remove(s_fixture.apps, APP_TEST_PEER_APP, NULL));
+}
+
+TEST_CASE("app_project_example template publishes as a valid package", "[app][example]")
+{
+    char app_dir[APP_TEST_PATH_BYTES], example[APP_TEST_PATH_BYTES], args[2 * APP_TEST_PATH_BYTES];
+    make_dir(s_fixture.apps_root, APP_TEST_EXAMPLE_APP);
+    join_path(app_dir, s_fixture.apps_root, APP_TEST_EXAMPLE_APP);
+    make_dir(app_dir, "scripts");
+    join_path(example, claw_test_runner_root(), APP_TEST_EXAMPLE_FILE);
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"example\":\"%s\",\"apps\":\"%s\"}", example, s_fixture.apps_root) < (int)sizeof(args));
+    const claw_lua_request_t request = {
+        .code = "local package = dofile(args.example)\n"
+        "assert(package.app_id == '" APP_TEST_EXAMPLE_APP "')\n"
+        "for name, content in pairs(package.files) do\n"
+        "    local file <close> = assert(io.open(args.apps .. '/' .. package.app_id .. '/' .. name, 'wb'))\n"
+        "    assert(file:write(content))\n"
+        "end\n"
+        "return assert(require('app').publish(package.app_id))",
+        .args_json = args,
+    };
+    claw_lua_job_id_t id;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_fixture.runtime, &request, &s_launch, id));
+    assert_job_status(id, CLAW_LUA_JOB_DONE);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_remove(s_fixture.apps, APP_TEST_EXAMPLE_APP, NULL));
 }

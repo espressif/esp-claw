@@ -1,12 +1,15 @@
+-- Start two child jobs that hand a message along queue -> semaphore -> lock and report back.
+-- The children default to thread_child_a.lua and thread_child_b.lua next to this script.
 local thread = require("thread")
 local time = require("time")
+local runtime = require("runtime")
 
 local sync = thread.sync
 local a = type(args) == "table" and args or {}
 
-local default_test_dir = type(a.test_dir) == "string" and a.test_dir or "/system/skills/builtin_lua_modules/scripts/builtin/examples"
-local child_a_path = a.child_a_path or default_test_dir .. "/thread_child_a.lua"
-local child_b_path = a.child_b_path or default_test_dir .. "/thread_child_b.lua"
+local script_dir = assert(runtime.context().script_path, "run as a file job"):match("^(.*)/[^/]+$")
+local child_a_path = a.child_a_path or script_dir .. "/thread_child_a.lua"
+local child_b_path = a.child_b_path or script_dir .. "/thread_child_b.lua"
 
 local queue_to_a = "thread_test_to_a"
 local queue_to_b = "thread_test_to_b"

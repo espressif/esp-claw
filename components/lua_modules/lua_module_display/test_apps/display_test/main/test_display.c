@@ -14,6 +14,7 @@
 #include "lua_image.h"
 #include "lua_module_display.h"
 #include "lua_module_json.h"
+#include "lua_module_runtime.h"
 #include "lua_module_storage.h"
 #include "lua_module_system.h"
 #include "lua_module_time.h"
@@ -38,6 +39,11 @@ CLAW_TEST_LUA_EMBEDDED(display_bdf_font_contract_lua);
 CLAW_TEST_LUA_EMBEDDED(display_image_contract_lua);
 CLAW_TEST_LUA_EMBEDDED(display_perf_contract_lua);
 CLAW_TEST_LUA_EMBEDDED(bdf_to_dfn_lua);
+CLAW_TEST_LUA_EMBEDDED(display_capture_lua);
+CLAW_TEST_LUA_EMBEDDED(display_color_bars_lua);
+CLAW_TEST_LUA_EMBEDDED(display_pixels_demo_lua);
+CLAW_TEST_LUA_EMBEDDED(display_shapes_lua);
+CLAW_TEST_LUA_EMBEDDED(display_text_style_demo_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("display_contract.lua", display_contract_lua),
@@ -46,6 +52,11 @@ static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("display_image_contract.lua", display_image_contract_lua),
     CLAW_TEST_LUA_SCRIPT("display_perf_contract.lua", display_perf_contract_lua),
     CLAW_TEST_LUA_SCRIPT("bdf_to_dfn.lua", bdf_to_dfn_lua),
+    CLAW_TEST_LUA_SCRIPT("display_capture.lua", display_capture_lua),
+    CLAW_TEST_LUA_SCRIPT("display_color_bars.lua", display_color_bars_lua),
+    CLAW_TEST_LUA_SCRIPT("display_pixels_demo.lua", display_pixels_demo_lua),
+    CLAW_TEST_LUA_SCRIPT("display_shapes.lua", display_shapes_lua),
+    CLAW_TEST_LUA_SCRIPT("display_text_style_demo.lua", display_text_style_demo_lua),
 };
 
 static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
@@ -57,6 +68,9 @@ static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
     }
     if (err == ESP_OK) {
         err = lua_module_json_register(runtime);
+    }
+    if (err == ESP_OK) {
+        err = lua_module_runtime_register(runtime);
     }
     if (err == ESP_OK) {
         err = lua_module_storage_register(runtime, NULL);
@@ -196,4 +210,13 @@ TEST_CASE("display BDF fonts convert to DFN and render with native metrics", "[d
     claw_test_lua_expect_file("bdf_to_dfn.lua", "{\"input\":\"display_font_contract.bdf\",\"output\":\"display_font_contract.dfn\"}",
                               CLAW_LUA_JOB_DONE, NULL);
     claw_test_lua_expect_file("display_bdf_font_contract.lua", "{\"action\":\"verify\"}", CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("display examples draw on the headless screen", "[display][example]")
+{
+    static const char *const demos[] = {"display_color_bars.lua", "display_pixels_demo.lua", "display_shapes.lua", "display_text_style_demo.lua"};
+    for (size_t i = 0; i < sizeof(demos) / sizeof(demos[0]); i++) {
+        claw_test_lua_expect_file(demos[i], NULL, CLAW_LUA_JOB_DONE, NULL);
+    }
+    claw_test_lua_expect_file("display_capture.lua", NULL, CLAW_LUA_JOB_DONE, ".png");
 }

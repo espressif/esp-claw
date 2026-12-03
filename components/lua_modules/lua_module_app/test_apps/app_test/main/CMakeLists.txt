@@ -12,3 +12,5 @@ foreach(file foreground/launcher.json foreground/main.lua foreground/progress.lu
     configure_file("${ipc_dir}/${file}" "${CMAKE_CURRENT_BINARY_DIR}/ipc_fixtures/${symbol}" COPYONLY)
     target_add_binary_data(${COMPONENT_TARGET} "${CMAKE_CURRENT_BINARY_DIR}/ipc_fixtures/${symbol}" BINARY RENAME_TO ${symbol})
 endforeach()
+# The package template in examples/ must stay publishable.
+target_add_binary_data(${COMPONENT_TARGET} "${COMPONENT_DIR}/../../../examples/app_project_example.lua" BINARY)

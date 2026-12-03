@@ -33,9 +33,11 @@ typedef struct {
 } publisher_fixture_t;
 
 CLAW_TEST_LUA_EMBEDDED(event_envelope_rejects_lua);
+CLAW_TEST_LUA_EMBEDDED(llm_analyze_trigger_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("event_envelope_rejects.lua", event_envelope_rejects_lua),
+    CLAW_TEST_LUA_SCRIPT("llm_analyze_trigger.lua", llm_analyze_trigger_lua),
 };
 
 static publisher_fixture_t s_fixture;
@@ -130,4 +132,14 @@ TEST_CASE("event_publisher rejects malformed envelopes before admission", "[even
     claw_test_lua_expect_file("event_envelope_rejects.lua", NULL, CLAW_LUA_JOB_DONE, NULL);
     wait_idle(1);
     TEST_ASSERT_EQUAL_STRING("explicit-id", s_fixture.last.event_id);
+}
+
+TEST_CASE("llm_analyze_trigger example publishes a trigger for a chat", "[event_publisher][example]")
+{
+    claw_test_lua_expect_file("llm_analyze_trigger.lua", "{\"channel\":\"web\",\"chat_id\":\"chat-1\"}", CLAW_LUA_JOB_DONE, "accepted");
+    wait_idle(1);
+    TEST_ASSERT_EQUAL_STRING("trigger", s_fixture.last.event_type);
+    TEST_ASSERT_EQUAL_STRING("web", s_fixture.last.source_channel);
+    TEST_ASSERT_EQUAL_STRING("chat-1", s_fixture.last.chat_id);
+    claw_test_lua_expect_file("llm_analyze_trigger.lua", NULL, CLAW_LUA_JOB_FAILED, "missing args.channel");
 }

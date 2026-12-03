@@ -22,11 +22,13 @@
 #define GPIO_ARGS_BYTES    96
 
 CLAW_TEST_LUA_EMBEDDED(gpio_readback_lua);
+CLAW_TEST_LUA_EMBEDDED(gpio_basic_lua);
 CLAW_TEST_LUA_EMBEDDED(gpio_contender_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("gpio_readback.lua", gpio_readback_lua),
     CLAW_TEST_LUA_SCRIPT("gpio_contender.lua", gpio_contender_lua),
+    CLAW_TEST_LUA_SCRIPT("gpio_basic.lua", gpio_basic_lua),
 };
 
 static const claw_hw_resource_config_t s_resources[] = {{.resource = GPIO_TEST_PIN_KEY}};
@@ -83,4 +85,11 @@ TEST_CASE("gpio pins stay owned by a job until it exits", "[gpio]")
                               "gpio.set_direction(args.pin, 'input')\n"
                               "gpio.close(args.pin)\n"
                               "return true", args, CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("gpio_basic example drives and reads back a pin", "[gpio][example]")
+{
+    char args[GPIO_ARGS_BYTES];
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"gpio\":%d,\"count\":1,\"interval_ms\":10}", GPIO_TEST_PIN) < (int)sizeof(args));
+    claw_test_lua_expect_file("gpio_basic.lua", args, CLAW_LUA_JOB_DONE, NULL);
 }

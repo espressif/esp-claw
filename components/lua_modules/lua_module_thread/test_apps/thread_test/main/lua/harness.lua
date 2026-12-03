@@ -5,8 +5,6 @@ local sync = thread.sync
 local base = assert(args.base, "args.base is required")
 local paths = {
     blocking_recv = base .. "/blocking_recv.lua",
-    child_a = base .. "/child_a.lua",
-    child_b = base .. "/child_b.lua",
     consumer = base .. "/consumer.lua",
     echo_child = base .. "/echo_child.lua",
     lock_holder = base .. "/lock_holder.lua",
@@ -123,7 +121,7 @@ end
 
 function cases.cleanup_all()
     for _, prefix in ipairs({
-        "full", "named", "exclusive", "queue", "sem", "lock", "stopq", "stoplock",
+        "named", "exclusive", "queue", "sem", "lock", "stopq", "stoplock",
         "syncerr", "conc"
     }) do
         cleanup(prefix)
@@ -189,41 +187,6 @@ function cases.run_args()
     assert(value, err and err.message)
     assert(value.count == 7 and value.text == "hello")
     print("run_args ok")
-end
-
-function cases.full_flow()
-    local p = "full"
-    cleanup(p)
-    assert(sync.queue_create(p .. "_to_a", { depth = 4, item_size = 512 }))
-    assert(sync.queue_create(p .. "_to_b", { depth = 4, item_size = 512 }))
-    assert(sync.queue_create(p .. "_to_parent", { depth = 4, item_size = 512 }))
-    assert(sync.sem_create(p .. "_sem", { max = 1, initial = 0 }))
-    assert(sync.lock_create(p .. "_lock"))
-
-    start_ok(paths.child_a, {
-        queue_to_a = p .. "_to_a",
-        queue_to_b = p .. "_to_b",
-        sem_name = p .. "_sem",
-        lock_name = p .. "_lock",
-    }, { name = "thread_child_a", timeout_ms = 5000, replace = true })
-
-    start_ok(paths.child_b, {
-        queue_to_b = p .. "_to_b",
-        queue_to_parent = p .. "_to_parent",
-        sem_name = p .. "_sem",
-        lock_name = p .. "_lock",
-    }, { name = "thread_child_b", timeout_ms = 5000, replace = true })
-
-    assert(sync.queue_send(p .. "_to_a", "parent\0child_a\0ping", 3000))
-    local ack = assert(sync.queue_recv(p .. "_to_parent", 3000))
-    assert(ack == "child_b\0parent\0ack")
-
-    assert(sync.queue_delete(p .. "_to_a"))
-    assert(sync.queue_delete(p .. "_to_b"))
-    assert(sync.queue_delete(p .. "_to_parent"))
-    assert(sync.sem_delete(p .. "_sem"))
-    assert(sync.lock_delete(p .. "_lock"))
-    print("full_flow ok")
 end
 
 function cases.job_named_replace()

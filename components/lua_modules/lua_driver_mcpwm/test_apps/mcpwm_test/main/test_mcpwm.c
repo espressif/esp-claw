@@ -23,9 +23,11 @@
 #define MCPWM_ARGS_BYTES          96
 
 CLAW_TEST_LUA_EMBEDDED(mcpwm_api_coverage_lua);
+CLAW_TEST_LUA_EMBEDDED(servo_sweep_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("mcpwm_api_coverage.lua", mcpwm_api_coverage_lua),
+    CLAW_TEST_LUA_SCRIPT("servo_sweep.lua", servo_sweep_lua),
 };
 
 static const claw_hw_resource_config_t s_resources[] = {{.resource = "gpio:4"}, {.resource = "gpio:5"}};
@@ -77,4 +79,15 @@ TEST_CASE("mcpwm output frequency matches a PCNT probe", "[mcpwm]")
 
     claw_test_lua_wait(job, CLAW_LUA_JOB_DONE, NULL);
     TEST_ASSERT_EQUAL_MESSAGE(0, claw_test_probe_measure_hz(MCPWM_WINDOW_MS), "close must stop the output");
+}
+
+TEST_CASE("servo_sweep example drives a servo signal and releases it", "[mcpwm][example]")
+{
+    claw_test_probe_start(MCPWM_TEST_PIN_A);
+    char args[MCPWM_ARGS_BYTES];
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"gpio\":%d,\"step\":45,\"step_delay_ms\":20,\"edge_hold_ms\":20}", MCPWM_TEST_PIN_A) <
+                (int)sizeof(args));
+    claw_test_lua_expect_file("servo_sweep.lua", args, CLAW_LUA_JOB_DONE, NULL);
+    TEST_ASSERT_GREATER_THAN(0, claw_test_probe_count());
+    TEST_ASSERT_EQUAL_MESSAGE(0, claw_test_probe_measure_hz(MCPWM_WINDOW_MS), "the example must stop the output");
 }

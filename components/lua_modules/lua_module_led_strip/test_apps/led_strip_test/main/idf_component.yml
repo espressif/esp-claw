@@ -1,3 +1,5 @@
 dependencies:
   lua_module_led_strip:
     path: ../../..
+  lua_module_time:
+    path: ../../../../lua_module_time
