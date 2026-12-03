@@ -25,7 +25,3 @@ The application Web UI callback only queues a catalog notification; its context
 is owned by the HTTP service. Web session input uses the existing native catalog
 and Agent interfaces. The old unused local ingress formatter and direct-send
 wrappers are removed rather than retained as a second dispatch path.
-
-`python3 components/lua_modules/lua_module_im/test_host/local/run_tests.py` exercises
-real Gateway/local objects, concurrent callbacks, stop/retry, callback replacement,
-and instance isolation under ASan/UBSan.

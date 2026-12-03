@@ -1,0 +1,223 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+// IM, router and App doubles drive the production application bridge with synthetic agent_host events.
+#include <assert.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "app_bridges.h"
+#include "claw_im_session.h"
+#include "wifi_manager.h"
+
+#define TEST_SESSION_ID 7
+
+void wifi_manager_get_status(wifi_manager_status_t *status)
+{
+    if (status) {
+        *status = (wifi_manager_status_t) {
+            0
+        };
+    }
+}
+
+int64_t esp_timer_get_time(void)
+{
+    return 1;
+}
+
+esp_err_t agent_host_session_input_async(agent_host_handle_t h, const claw_execution_context_t *ctx, uint32_t id,
+                                         uint32_t request, const char *text, const agent_host_input_control_t *control)
+{
+    (void)h;
+    (void)ctx;
+    (void)id;
+    (void)request;
+    (void)text;
+    (void)control;
+    assert(false);
+    return ESP_FAIL;
+}
+
+// The production application bridge must maintain IM pending state before publication.
+static atomic_uint bridge_outputs, bridge_requests, bridge_cleared;
+static atomic_bool im_pending, fail_publish;
+static atomic_uint delivery_updates;
+static app_bridges_t test_bridges;
+esp_err_t claw_app_service_send_command(claw_app_service_handle_t handle, const claw_app_command_source_t *source,
+                                        const char *app_id, const char *command, const char *payload,
+                                        claw_app_command_id_t receipt)
+{
+    assert(handle == (claw_app_service_handle_t)&test_bridges);
+    assert(source->host->source == CLAW_EXECUTION_ROUTER && !source->instance);
+    assert(!strcmp(source->rule, "agent-to-ui") && !strcmp(app_id, "panel"));
+    assert(!strcmp(command, "show") && !strcmp(payload, "{}"));
+    strcpy(receipt, "1234567890abcdef");
+    return ESP_OK;
+}
+
+static void check_app_command_bridge(void)
+{
+    const claw_execution_context_t host = {.source = CLAW_EXECUTION_ROUTER};
+    app_bridges_t bridges = {.apps = (claw_app_service_handle_t) &test_bridges};
+    claw_router_command_id_t receipt;
+    assert(app_bridges_app_command(&bridges, &host, "agent-to-ui", "panel", "show", "{}", receipt) == ESP_OK);
+    assert(!strcmp(receipt, "1234567890abcdef"));
+}
+
+esp_err_t claw_im_host_record_delivery(claw_im_host_handle_t h, uint32_t session_id, uint32_t request_id, bool processed)
+{
+    (void)h;
+    (void)request_id;
+    assert(session_id == TEST_SESSION_ID && processed);
+    atomic_fetch_add(&delivery_updates, 1);
+    return ESP_OK;
+}
+
+esp_err_t claw_scheduler_service_complete_event(claw_scheduler_service_handle_t h, const char *id, esp_err_t result)
+{
+    (void)h;
+    (void)id;
+    (void)result;
+    assert(false);
+    return ESP_FAIL;
+}
+
+esp_err_t claw_scheduler_service_handle_time_sync(claw_scheduler_service_handle_t h)
+{
+    (void)h;
+    assert(false);
+    return ESP_FAIL;
+}
+
+claw_im_gateway_handle_t claw_im_host_get_gateway(claw_im_host_handle_t h)
+{
+    (void)h;
+    return NULL;
+}
+
+esp_err_t claw_im_gateway_try_send_message_async(claw_im_gateway_handle_t h, const claw_im_gateway_message_t *message,
+                                                 claw_im_gateway_send_complete_fn complete, void *ctx)
+{
+    (void)h;
+    (void)message;
+    (void)complete;
+    (void)ctx;
+    assert(false);
+    return ESP_FAIL;
+}
+
+static void check_result_authority(void)
+{
+    claw_event_t *e = calloc(1, sizeof(*e));
+    claw_event_router_result_t *r = calloc(1, sizeof(*r));
+    assert(e && r);
+    strcpy(e->source, "agent"); strcpy(e->event_type, "out_message"); e->session_id = TEST_SESSION_ID;
+    r->action_count = 1; r->route = CLAW_EVENT_ROUTER_PROCESSED;
+    claw_execution_context_t ctx = {.source = CLAW_EXECUTION_MODEL, .principal = APP_ROUTER_AGENT_PRINCIPAL, .session_id = TEST_SESSION_ID};
+    app_bridges_on_result(e, r, &ctx, &test_bridges);
+    assert(!atomic_load(&delivery_updates));
+    ctx.source = CLAW_EXECUTION_ROUTER;
+    ctx.session_id = TEST_SESSION_ID + 1;
+    app_bridges_on_result(e, r, &ctx, &test_bridges);
+    ctx.session_id = TEST_SESSION_ID; ctx.event_hops = 1;
+    app_bridges_on_result(e, r, &ctx, &test_bridges);
+    ctx.event_hops = 0; ctx.principal = "native-event-ingress";
+    app_bridges_on_result(e, r, &ctx, &test_bridges);
+    assert(!atomic_load(&delivery_updates));
+    ctx.principal = APP_ROUTER_AGENT_PRINCIPAL;
+    app_bridges_on_result(e, r, &ctx, &test_bridges);
+    assert(atomic_load(&delivery_updates) == 1);
+    free(e); free(r);
+}
+
+claw_im_session_handle_t claw_im_host_get_session(claw_im_host_handle_t h)
+{
+    (void)h;
+    return (void *)1;
+}
+
+void claw_im_catalog_notify(claw_im_catalog_handle_t h)
+{
+    (void)h;
+}
+
+esp_err_t claw_im_session_note_input_request(claw_im_session_handle_t h, const char *channel, const char *chat,
+                                             uint32_t id, uint32_t request)
+{
+    assert(h);
+    assert(!strcmp(channel, "web") && !strcmp(chat, "chat-A") && id && request);
+    atomic_store(&im_pending, true);
+    return ESP_OK;
+}
+
+esp_err_t claw_im_session_clear_input_request(claw_im_session_handle_t h, uint32_t id, uint32_t request)
+{
+    assert(h);
+    assert(id && request);
+    atomic_store(&im_pending, false);
+    atomic_fetch_add(&bridge_cleared, 1);
+    return ESP_OK;
+}
+
+esp_err_t claw_event_router_publish_native(claw_event_router_handle_t h, const claw_event_t *e, const char *principal)
+{
+    (void)h;
+    assert(principal && !strcmp(principal, APP_ROUTER_AGENT_PRINCIPAL));
+    assert(!strcmp(e->source, "agent"));
+    assert(e->session_id);
+    assert(e->payload_json);
+    if (!strcmp(e->content_type, "input_request")) {
+        assert(atomic_load(&im_pending));
+        assert(strstr(e->text, "lua_exec"));
+        atomic_fetch_add(&bridge_requests, 1);
+        return atomic_load(&fail_publish) ? ESP_FAIL : ESP_OK;
+    }
+    if (!strcmp(e->content_type, "text")) {
+        assert(!strcmp(e->text, "hello"));
+        atomic_fetch_add(&bridge_outputs, 1);
+    }
+    return ESP_OK;
+}
+
+static esp_err_t publish(claw_agent_event_t *raw, const char *text)
+{
+    static const agent_host_reply_route_t route = {.channel = "web", .chat_id = "chat-A", .correlation_id = "A", .request_id = 101};
+    const agent_host_event_t view = {
+        .kind = AGENT_HOST_STREAM, .session_id = TEST_SESSION_ID, .turn_id = 1, .event = raw, .route = &route, .text = text
+    };
+    return app_bridges_agent_event(&view, &test_bridges);
+}
+
+// Output reaches the router; a failed input request publication leaves no IM request pending.
+static void check_agent_events(void)
+{
+    claw_agent_event_t delta = {.kind = CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, .data.text_delta.text = "he"};
+    assert(publish(&delta, NULL) == ESP_OK && !atomic_load(&bridge_outputs));
+    claw_agent_event_t end = {.kind = CLAW_AGENT_EVENT_KIND_OUTPUT_END};
+    assert(publish(&end, "hello") == ESP_OK && atomic_load(&bridge_outputs) == 1);
+    claw_agent_event_t request = {.kind = CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED};
+    request.data.input_requested = (claw_agent_input_requested_event_t) {
+        .request_id = 9, .kind = CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL, .reason = "need access",
+        .tool_call = {.id = "call-1", .name = "lua_exec", .arguments_json = "{}"}
+    };
+    atomic_store(&fail_publish, true);
+    assert(publish(&request, NULL) == ESP_FAIL);
+    assert(atomic_load(&bridge_requests) == 1 && atomic_load(&bridge_cleared) == 1 && !atomic_load(&im_pending));
+    atomic_store(&fail_publish, false);
+    request.data.input_requested.request_id = 10;
+    assert(publish(&request, NULL) == ESP_OK);
+    assert(atomic_load(&bridge_requests) == 2 && atomic_load(&bridge_cleared) == 1 && atomic_load(&im_pending));
+}
+
+int main(void)
+{
+    check_app_command_bridge();
+    check_result_authority();
+    check_agent_events();
+    puts("PASS: production app bridge");
+    return 0;
+}

@@ -46,11 +46,6 @@ first and claims CLI-created Sessions through a private mailbox; register its
 commands from the `claw_console` registration hook. Delete it after the console
 engine and before this service.
 
-`test_host/run_tests.py` runs production service, Lua runtime/bindings and application
-bridge with a Rust ABI double and IM/router doubles under ASan/UBSan. It verifies
-FIFO routing, rejected submissions, no stream takeover, aggregation, callback
-reentry, pending-response races, scoped access, integer precision and shutdown.
-
 Native asynchronous input uses `agent_host_session_input_async`. One acceptance
 receipt per Session is polled by the existing stream worker. It reserves the
 reply route before calling Rust, then waits for acceptance before reading that

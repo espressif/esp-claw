@@ -75,10 +75,6 @@ retries a failed card as another message. Upload, media message and optional
 caption can partially succeed remotely; an error must not trigger blind replay.
 Feishu has no separate capability group or model tool.
 
-Host validation: `python3 components/lua_modules/lua_module_im/test_host/run_tests.py`
-uses real Lua, Gateway and IM-binding implementations with NVS/Agent/network
-doubles. No device credentials or real messages are used.
-
 The native Gateway also provides `claw_im_gateway_send_message_async`: it copies
 text/options, queues the request and completes exactly once after the backend
 returns. The bounded internal worker pool starts lazily; the Router needs no Lua job or

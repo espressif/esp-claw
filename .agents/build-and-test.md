@@ -39,7 +39,8 @@ pytest pytest_<name>.py::test_<name>_linux --embedded-services idf --target linu
 - Replace SDK calls and inject faults with `-Wl,--wrap=<symbol>` in the app's `main/CMakeLists.txt`.
 - SDKs without a linux build get a minimal stand-in under `tools/test_app/linux_components/`, and the depending component skips the managed package with `rules: - if: "target != linux"`. Cases that need the real SDK run on chips only.
 - On linux, `display_service` builds its headless implementation from `headless/`, shared with the LVGL web simulator through `display_service_port.h`. `lvgl_test` and `display_test` therefore run on linux only; chip coverage needs a board with a panel.
-- Chip defaults in `tools/test_app/sdkconfig.defaults.esp32s3` match the product boards: octal PSRAM with XIP, so Lua workers may run on PSRAM stacks while flash is written.
+- Chip defaults in `tools/test_app/sdkconfig.defaults.esp32s3` match the product boards: Newlib for the agent-framework archive, and octal PSRAM with XIP, so Lua workers may run on PSRAM stacks while flash is written.
+- Components that call `claw_agent.h` are tested against `tools/test_app/components/claw_agent_double`, a scripted Session backend that replaces the API through `-Wl,--wrap` on every target. On linux `agent-framework` exports only the header: Rust std threads and locks cannot run under the FreeRTOS linux port.
 
 ## Firmware Version
 
@@ -60,11 +61,12 @@ Every application has one version, ESP-IDF's `PROJECT_VER` in `esp_app_desc_t.ve
 
 Run `agent-framework/check.sh` and `agent-framework/harness.sh`; refresh public API snapshots with `agent-framework/update-public-api-snapshots.sh` when a public API changes.
 
-## Component Configuration
+## Application Host Tests
 
 ```bash
 python3 application/edge_agent/components/app_config/test_host/run_tests.py
 python3 application/edge_agent/components/http_server/test_host/run_tests.py
+python3 application/edge_agent/main/test_host/run_tests.py
 ```
 
 ## Embedded Settings UI
