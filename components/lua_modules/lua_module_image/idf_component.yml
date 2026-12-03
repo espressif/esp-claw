@@ -3,7 +3,7 @@ dependencies:
     path: ../../runtime/claw_lua_runtime
   espressif/esp_new_jpeg:
     version: ^1.0.0
-    # The library ships chip archives only; linux test apps provide a failing stand-in.
+    # The library ships chip archives only; linux builds use linux/ instead.
     rules:
       - if: "target != linux"
   espressif/libpng:

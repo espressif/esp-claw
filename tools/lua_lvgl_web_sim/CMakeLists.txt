@@ -71,7 +71,7 @@ set(ESP_CLAW_SIM_SOURCES
     sim/sim_esp_compat.c
     sim/sim_development.c
     ${ESP_CLAW_ROOT}/components/media/display_service/headless/display_service_headless.c
-    ${ESP_CLAW_ROOT}/tools/test_app/linux_components/esp_lv_eaf_player/lv_eaf_headless.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/headless/lv_eaf_headless.c
     ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_png.c
     ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_utils_file.c
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src/claw_lua_value.c
@@ -132,7 +132,7 @@ target_include_directories(${target_name} PRIVATE
     ${PROJECT_SOURCE_DIR}/sim/compat
     ${ESP_CLAW_ROOT}/components/media/display_service/include
     ${ESP_CLAW_ROOT}/components/media/display_service/headless
-    ${ESP_CLAW_ROOT}/tools/test_app/linux_components/esp_lv_eaf_player/include
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/headless
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/include
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src
     ${ESP_CLAW_ROOT}/components/foundation/claw_utils/include

@@ -1,5 +1,5 @@
 # Rust std threads and locks cannot run under the FreeRTOS linux port, so linux builds export only the C ABI.
-# Test apps link tools/test_app/components/claw_agent_double instead of the runtime.
+# Test apps link test_support/claw_agent_double instead of the runtime.
 if(IDF_TARGET STREQUAL "linux")
     idf_component_register(INCLUDE_DIRS "crates/claw-cabi/include")
     return()

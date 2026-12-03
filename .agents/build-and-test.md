@@ -17,7 +17,7 @@ idf.py flash monitor
 
 ## Shared Component Test Apps
 
-A component has one Unity test app, `test_apps/<name>_test/`, that builds unchanged for the linux target (real FreeRTOS POSIX port, NVS, esp_timer, ASan/UBSan on repository code) and for chips (real FATFS, timing and memory). Use one build directory per target:
+A component has one Unity test app, `test_apps/<name>_test/`, that builds unchanged for the linux target (ASan/UBSan on repository code, LeakSanitizer for the process) and for chips. Use one build directory per target:
 
 ```bash
 . $IDF_PATH/export.sh
@@ -28,23 +28,21 @@ pytest pytest_<name>.py::test_<name> --embedded-services esp,idf --target esp32s
 pytest pytest_<name>.py::test_<name>_linux --embedded-services idf --target linux --build-dir build_linux
 ```
 
-- pytest needs `pytest-embedded-idf` and `pytest-embedded-serial-esp`. `run_linux_tests.py` needs neither, runs all cases in one process and also reports LeakSanitizer leaks.
-- The app includes `tools/test_app/claw_test_app.cmake` before `project.cmake`, calls `claw_test_app_finalize()` after `project()`, registers `main` with `WHOLE_ARCHIVE`, and depends on the component under test through `path:` entries in `main/idf_component.yml`.
-- `claw_test_runner` provides `app_main()` and empties `claw_test_runner_root()` before every case: the FAT `storage` partition from `tools/test_app/partitions.csv` on chips, `${TMPDIR:-/tmp}/claw_<project>` on linux (keep it under the 32-byte `claw_paths` root limit). IDF VFS does not intercept stdio on linux, so FATFS semantics are only exercised on chips.
-- Lua module apps build their fixture with `tools/test_app/components/claw_test_lua`: it stages embedded scripts, points the runtime roots and `CLAW_PATH_DATA`/`CLAW_PATH_SYSTEM` at the runner root, and asserts job status and result fragments.
-- Drivers only claim resources registered in the fixture's hardware registry: list them in `claw_test_lua_config_t.hw_resources`, using `CLAW_HW_SHARED` when one GPIO serves both TX and RX. `claw_test_lua_submit_code()` starts a job without waiting, for cases that contend with a running holder.
-- Driver apps loop signals back on one GPIO through the GPIO matrix, so no jumper is needed: output peripherals (LEDC, RMT TX, MCPWM) only drive the pin and `tools/test_app/components/claw_test_probe` counts its edges with PCNT, or a C-side LEDC source feeds input peripherals. Scripts that need a jumper or a specific board belong in the module's `examples/`.
-- Apps whose pytest lists only a chip target are skipped by `run_linux_tests.py`; this covers hardware drivers and the socket-based HTTP/MQTT modules, whose IDF `tcp_transport` overflows `fd_set` on linux. Incremental builds of apps that pull `esp_board_manager` need `ESP_BMGR_ASSIST_PREFLIGHT=0`.
-- Cases must not depend on each other: reset probes and recreate fixtures at the start of each case, or define `claw_test_case_setup()`/`claw_test_case_teardown()` for per-case hooks; the runner owns Unity `setUp()`/`tearDown()`. Use `TEST_ASSERT` only in the test task; callbacks running in other tasks use `assert()`. Once a case has failed, every Unity assertion aborts, teardown included: release everything first and assert the collected errors last, which is why `claw_test_lua_end()` returns its error.
-- Target-only sources, dependencies and defaults go behind `IDF_TARGET` in CMake or in `sdkconfig.defaults.<target>`.
-- Every component in the app must declare its local dependencies in its own `idf_component.yml`.
-- Code under test blocks only through FreeRTOS primitives; host `pthread` mutexes or condition variables deadlock the FreeRTOS linux port.
-- The FreeRTOS linux port cannot pause a switched-out task thread, so busy equal-priority tasks briefly run in parallel and race unprotected kernel state. `claw_test_runner` pins linux test processes to one host CPU; a long-running service task under test also needs a priority other than the Lua job priority. Upstream: [esp-idf#19548](https://github.com/espressif/esp-idf/issues/19548).
-- Replace SDK calls and inject faults with `-Wl,--wrap=<symbol>` in the app's `main/CMakeLists.txt`. Modules that reach board devices through `esp_board_manager` wrap `esp_board_manager_get_device_handle()` and return mock devices, as `audio_test` does for the codecs.
-- SDKs without a linux build get a minimal stand-in under `tools/test_app/linux_components/`, and the depending component skips the managed package with `rules: - if: "target != linux"`. Cases that need the real SDK run on chips only.
-- On linux, `display_service` builds its headless implementation from `headless/`, shared with the LVGL web simulator through `display_service_port.h`. `lvgl_test` and `display_test` therefore run on linux only; chip coverage needs a board with a panel.
-- Chip defaults in `tools/test_app/sdkconfig.defaults.esp32s3` match the product boards: Newlib for the agent-framework archive, and octal PSRAM with XIP, so Lua workers may run on PSRAM stacks while flash is written.
-- Components that call `claw_agent.h` are tested against `tools/test_app/components/claw_agent_double`, a scripted Session backend that replaces the API through `-Wl,--wrap` on every target. On linux `agent-framework` exports only the header: Rust std threads and locks cannot run under the FreeRTOS linux port.
+- pytest needs `pytest-embedded-idf` and `pytest-embedded-serial-esp`; `run_linux_tests.py` needs neither and skips apps whose pytest lists only chip targets.
+- The app includes `tools/test_app/claw_test_app.cmake` before `project.cmake`, calls `claw_test_app_finalize()` after `project()`, registers `main` with `WHOLE_ARCHIVE`, and depends on the component under test through `path:` entries in `main/idf_component.yml`. Every component in the app declares its own local dependencies.
+- `claw_test_runner` provides `app_main()` and empties `claw_test_runner_root()` before every case: the FAT `storage` partition on chips, `${TMPDIR:-/tmp}/claw_<project>` on linux (within the 32-byte `claw_paths` root limit). FATFS semantics are only exercised on chips.
+- Lua module apps use `tools/test_app/components/claw_test_lua`: it stages embedded scripts, points `CLAW_PATH_DATA`/`CLAW_PATH_SYSTEM` at the runner root and asserts job results. Drivers claim only resources listed in `claw_test_lua_config_t.hw_resources`; use `CLAW_HW_SHARED` when one case drives and samples the same GPIO.
+- Driver apps loop signals back on one GPIO through the GPIO matrix: the script that drives an output peripheral samples the same pin with the Lua `pcnt` or RMT RX driver. Scripts that need a jumper or a specific board belong in the module's `examples/`.
+- Cases are independent: recreate fixtures in each case or in `claw_test_case_setup()`/`claw_test_case_teardown()`; the runner owns Unity `setUp()`/`tearDown()`. Use `TEST_ASSERT` only in the test task and `assert()` in other tasks. After a failure every Unity assertion aborts, so release resources before asserting collected errors.
+- Put target-only sources, dependencies and defaults behind `IDF_TARGET` in CMake or in `sdkconfig.defaults.<target>`. Chip defaults in `tools/test_app/sdkconfig.defaults.esp32s3` match the product boards (Newlib, octal PSRAM with XIP).
+- Replace SDK calls and inject faults with `-Wl,--wrap=<symbol>` in `main/CMakeLists.txt`; board devices are mocked by wrapping `esp_board_manager_get_device_handle()`, as in `audio_test`.
+- A component whose SDK has no linux build skips it with `rules: - if: "target != linux"` and compiles its own stand-in, such as `lua_module_image/linux/` and `lua_module_lvgl/headless/`. `tools/test_app/linux_components/` only fills IDF components the linux target lacks.
+- Components that call `claw_agent.h` use `agent-framework/test_support/claw_agent_double` as a `path:` dependency; on linux `agent-framework` exports only the header.
+- linux target constraints:
+  - Code under test blocks only through FreeRTOS primitives; host `pthread` locks and Rust std threads deadlock the FreeRTOS linux port.
+  - Busy equal-priority tasks can briefly run in parallel ([esp-idf#19548](https://github.com/espressif/esp-idf/issues/19548)). `claw_test_runner` pins the process to one CPU; long-running service tasks under test need a priority other than the Lua job priority.
+  - IDF `tcp_transport` overflows `fd_set`, so HTTP and MQTT apps run on chips only. `lvgl_test` and `display_test` run on linux only, as chip coverage needs a board with a panel.
+- Incremental builds of apps that pull `esp_board_manager` need `ESP_BMGR_ASSIST_PREFLIGHT=0`.
 
 ## Firmware Version
 

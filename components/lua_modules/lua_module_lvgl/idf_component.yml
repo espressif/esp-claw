@@ -9,6 +9,6 @@ dependencies:
     path: ../lua_module_image
   espressif/esp_lv_eaf_player:
     version: ^0.3
-    # The player needs esp_mm; linux test apps provide a headless stand-in.
+    # The player needs esp_mm; linux builds use headless/ instead.
     rules:
       - if: "target != linux"
