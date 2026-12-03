@@ -12,7 +12,7 @@
 typedef struct claw_im_wechat_cipher_t *claw_im_wechat_cipher_handle_t;
 typedef esp_err_t (*claw_im_wechat_cipher_write_fn)(const unsigned char *bytes, size_t length, void *ctx);
 typedef struct {
-    const unsigned char *key; // Exactly 16 bytes, copied into the native AES context.
+    const unsigned char *key; // Exactly 16 bytes, imported as a volatile PSA AES key.
     bool encrypt;
     size_t max_plaintext_bytes;               // 0 defaults to 16 MiB. Ciphertext may include one extra padding block.
     const claw_im_gateway_control_t *control; // Borrowed through delete.

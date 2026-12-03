@@ -4,13 +4,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "wechat_cipher.h"
-#include "aes/esp_aes.h"
 #include "mbedtls/base64.h"
+#include "psa/crypto.h"
 #include <stdlib.h>
 #include <string.h>
 #define CIPHER_WRITE_BYTES 1024
+#define CIPHER_ALGORITHM   PSA_ALG_ECB_NO_PADDING
 struct claw_im_wechat_cipher_t {
-    esp_aes_context aes;
+    psa_key_id_t key;
+    psa_cipher_operation_t operation;
     bool encrypt, has_pending, finished;
     esp_err_t error;
     const claw_im_gateway_control_t *control;
@@ -73,7 +75,9 @@ static esp_err_t block(claw_im_wechat_cipher_handle_t h)
     if (check(h) != ESP_OK) {
         return h->error;
     }
-    if (esp_aes_crypt_ecb(&h->aes, h->encrypt ? ESP_AES_ENCRYPT : ESP_AES_DECRYPT, h->block, h->transformed)) {
+    size_t produced = 0;
+    if (psa_cipher_update(&h->operation, h->block, sizeof(h->block), h->transformed, sizeof(h->transformed), &produced) != PSA_SUCCESS
+            || produced != sizeof(h->transformed)) {
         return h->error = ESP_FAIL;
     }
     h->used = 0;
@@ -86,6 +90,27 @@ static esp_err_t block(claw_im_wechat_cipher_handle_t h)
     memcpy(h->pending, h->transformed, sizeof(h->pending));
     h->has_pending = true;
     return ESP_OK;
+}
+
+// One volatile key per object; the ECB operation streams whole blocks until delete.
+static psa_status_t setup(claw_im_wechat_cipher_handle_t h, const unsigned char *key)
+{
+    psa_status_t status = psa_crypto_init();
+    if (status != PSA_SUCCESS) {
+        return status;
+    }
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_usage_flags(&attributes, h->encrypt ? PSA_KEY_USAGE_ENCRYPT : PSA_KEY_USAGE_DECRYPT);
+    psa_set_key_algorithm(&attributes, CIPHER_ALGORITHM);
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_AES);
+    psa_set_key_bits(&attributes, PSA_BYTES_TO_BITS(CLAW_IM_WECHAT_AES_BYTES));
+    status = psa_import_key(&attributes, key, CLAW_IM_WECHAT_AES_BYTES, &h->key);
+    psa_reset_key_attributes(&attributes);
+    if (status != PSA_SUCCESS) {
+        return status;
+    }
+    return h->encrypt ? psa_cipher_encrypt_setup(&h->operation, h->key, CIPHER_ALGORITHM)
+           : psa_cipher_decrypt_setup(&h->operation, h->key, CIPHER_ALGORITHM);
 }
 
 esp_err_t claw_im_wechat_cipher_create(const claw_im_wechat_cipher_config_t *c, claw_im_wechat_cipher_handle_t *out)
@@ -106,9 +131,10 @@ esp_err_t claw_im_wechat_cipher_create(const claw_im_wechat_cipher_config_t *c, 
     h->write = c->write;
     h->write_ctx = c->write_ctx;
     h->limit = c->max_plaintext_bytes ? c->max_plaintext_bytes : CLAW_IM_WECHAT_CRYPTO_MAX_BYTES;
-    esp_aes_init(&h->aes);
+    h->key = PSA_KEY_ID_NULL;
+    h->operation = psa_cipher_operation_init();
     esp_err_t err = check(h);
-    if (err == ESP_OK && esp_aes_setkey(&h->aes, c->key, 128)) {
+    if (err == ESP_OK && setup(h, c->key) != PSA_SUCCESS) {
         err = ESP_FAIL;
     }
     if (err != ESP_OK) {
@@ -199,7 +225,8 @@ esp_err_t claw_im_wechat_cipher_finish(claw_im_wechat_cipher_handle_t h)
 esp_err_t claw_im_wechat_cipher_delete(claw_im_wechat_cipher_handle_t h)
 {
     if (h) {
-        esp_aes_free(&h->aes);
+        psa_cipher_abort(&h->operation);
+        psa_destroy_key(h->key);
         wipe(h, sizeof(*h));
         free(h);
     }
