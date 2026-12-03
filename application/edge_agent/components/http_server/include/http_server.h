@@ -15,16 +15,20 @@
 extern "C" {
 #endif
 
+#define HTTP_SERVER_WIFI_IP_SIZE   16 /*!< IPv4 address string buffer size, including the NUL terminator */
+#define HTTP_SERVER_WIFI_SSID_SIZE 33 /*!< SSID buffer size, including the NUL terminator */
+#define HTTP_SERVER_WIFI_MODE_SIZE 16 /*!< Wi-Fi mode label buffer size, including the NUL terminator */
+
 /**
  * @brief Wi-Fi connection and SoftAP status snapshot
  */
 typedef struct {
-    bool wifi_connected;   /*!< True when STA interface is connected */
-    const char *ip;        /*!< Borrowed STA IP address string, or NULL */
-    bool ap_active;        /*!< True when SoftAP interface is active */
-    const char *ap_ssid;   /*!< Borrowed SoftAP SSID string, or NULL */
-    const char *ap_ip;     /*!< Borrowed SoftAP IP address string, or NULL */
-    const char *wifi_mode; /*!< Borrowed Wi-Fi mode label, or NULL */
+    bool wifi_connected;                         /*!< True when STA interface is connected */
+    char ip[HTTP_SERVER_WIFI_IP_SIZE];           /*!< STA IP address, or empty */
+    bool ap_active;                              /*!< True when SoftAP interface is active */
+    char ap_ssid[HTTP_SERVER_WIFI_SSID_SIZE];    /*!< SoftAP SSID, or empty */
+    char ap_ip[HTTP_SERVER_WIFI_IP_SIZE];        /*!< SoftAP IP address, or empty */
+    char wifi_mode[HTTP_SERVER_WIFI_MODE_SIZE];  /*!< Wi-Fi mode label, or empty */
 } http_server_wifi_status_t;
 
 /**

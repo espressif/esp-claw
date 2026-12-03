@@ -12,6 +12,7 @@
 #include "claw_im_host.h"
 #include "claw_scheduler_service.h"
 #include "claw_app_service.h"
+#include "wifi_manager.h"
 
 #define APP_ROUTER_AGENT_PRINCIPAL     "native-agent-egress"
 #define APP_ROUTER_SCHEDULER_PRINCIPAL "native-scheduler"
@@ -23,6 +24,7 @@ typedef struct {
     claw_im_host_handle_t im;
     claw_scheduler_service_handle_t scheduler;
     claw_app_service_handle_t apps;
+    wifi_manager_handle_t wifi;
 } app_bridges_t;
 
 // agent_host sink: records IM approval prompts, then publishes to the router. OUTPUT_END returns

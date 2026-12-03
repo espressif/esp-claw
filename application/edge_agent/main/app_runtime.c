@@ -227,6 +227,7 @@ static esp_err_t create_services(app_runtime_handle_t rt, const app_startup_sett
 #if CONFIG_APP_TIME_SYNC
     claw_time_sync_config_t time_sync = CLAW_TIME_SYNC_DEFAULT_CONFIG();
     time_sync.network_ready = app_bridges_network_ready;
+    time_sync.network_ready_ctx = &rt->core;
     time_sync.on_sync_success = app_bridges_time_synced;
     time_sync.on_sync_success_ctx = &rt->core;
     ESP_RETURN_ON_ERROR(claw_time_sync_service_create(&time_sync, &rt->time_sync), TAG, "Create time sync service");
@@ -271,6 +272,7 @@ static esp_err_t create_router_and_im(app_runtime_handle_t rt)
     im.catalog_path = rt->paths.im_catalog_path;
     im.attachment_root = rt->paths.im_attachment_root;
     im.gateway.network_ready = app_bridges_network_ready;
+    im.gateway.network_ready_ctx = &rt->core;
     return claw_im_host_create(&im, &rt->core.im);
 }
 
@@ -585,13 +587,14 @@ static esp_err_t bind_settings(app_config_handle_t settings, app_runtime_handle_
 
 esp_err_t app_runtime_create(const app_runtime_config_t *config, app_runtime_handle_t *ret_handle)
 {
-    ESP_RETURN_ON_FALSE(config && config->settings && config->hardware && ret_handle, ESP_ERR_INVALID_ARG, TAG,
-                        "invalid runtime config");
+    ESP_RETURN_ON_FALSE(config && config->settings && config->hardware && config->wifi && ret_handle,
+                        ESP_ERR_INVALID_ARG, TAG, "invalid runtime config");
     app_runtime_handle_t rt = calloc(1, sizeof(*rt));
     ESP_RETURN_ON_FALSE(rt, ESP_ERR_NO_MEM, TAG, "no memory for runtime");
     rt->settings = config->settings;
     rt->hardware = config->hardware;
     rt->restart = config->restart;
+    rt->core.wifi = config->wifi;
     esp_err_t err = claw_lifecycle_create(&(claw_lifecycle_config_t) {
         .drain = drain, .ctx = rt
     }, &rt->lifecycle);

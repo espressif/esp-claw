@@ -66,7 +66,7 @@ curl 'http://esp-claw.local/api/config/operations?operation_id=12'
 
 ## Wi-Fi CLI
 
-`wifi --set --ssid <ssid> --password <password>` 通过同一处理器异步保存并应用，输出操作 ID；加 `--apply` 等待结果。单独 `wifi --apply` 重新应用已保存的配置。
+`wifi --set --ssid <ssid> --password <password>` 通过同一处理器异步保存并应用，输出操作 ID；加 `--apply` 等待结果。
 `wifi --status` 查看运行与保存状态，`wifi --scan` 扫描 AP。Web 与 CLI 修改共用串行化和组件修订号。
 
 ## 资源与诊断

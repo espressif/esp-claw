@@ -173,8 +173,7 @@ void app_bridges_time_synced(bool had_valid_time, void *ctx)
 
 bool app_bridges_network_ready(void *ctx)
 {
-    (void)ctx;
-    wifi_manager_status_t status = {0};
-    wifi_manager_get_status(&status);
-    return status.sta_connected;
+    app_bridges_t *bridges = ctx;
+    wifi_manager_status_t status;
+    return wifi_manager_get_status(bridges->wifi, &status) == ESP_OK && status.sta_connected;
 }

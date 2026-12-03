@@ -30,9 +30,9 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 4. **初始化 Wi‑Fi、System UI 和 HTTP 服务**
 
-    调用 `wifi_manager_init`。初始化失败时，`ESP_ERROR_CHECK` 会终止本次启动。
-    调用 `app_runtime_create` 创建运行时对象。若启用 `CONFIG_APP_SYSTEM_UI_ENABLE`，随后调用 `app_ui_start` 启动 System UI。
-    调用 `http_server_init` 并注册 Wi‑Fi 状态回调。回调将 STA 连接状态和当前 SoftAP 的 SSID 传递给 System UI。
+    调用 `wifi_manager_create` 创建 Wi‑Fi 管理器，并把 Wi‑Fi 设置的实时应用绑定到它。创建失败时，`ESP_ERROR_CHECK` 会终止本次启动。
+    调用 `app_runtime_create` 创建运行时对象，运行时借用 Wi‑Fi 管理器判断网络是否就绪。若启用 `CONFIG_APP_SYSTEM_UI_ENABLE`，随后调用 `app_ui_start` 启动 System UI。
+    调用 `http_server_init` 并注册 Wi‑Fi 事件监听。监听将 STA 连接状态和当前 SoftAP 的 SSID 传递给 System UI。
 
 5. **启动 Wi‑Fi 和设置门户**
 

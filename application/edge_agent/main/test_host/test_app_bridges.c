@@ -15,13 +15,13 @@
 
 #define TEST_SESSION_ID 7
 
-void wifi_manager_get_status(wifi_manager_status_t *status)
+esp_err_t wifi_manager_get_status(wifi_manager_handle_t handle, wifi_manager_status_t *status)
 {
-    if (status) {
-        *status = (wifi_manager_status_t) {
-            0
-        };
-    }
+    (void)handle;
+    *status = (wifi_manager_status_t) {
+        0
+    };
+    return ESP_OK;
 }
 
 int64_t esp_timer_get_time(void)
