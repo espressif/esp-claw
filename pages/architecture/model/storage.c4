@@ -26,7 +26,7 @@ model {
           metadata { source 'components/lua_modules/lua_module_ir/fs_image/; application/edge_agent/boards/' }
         }
         recovery = directory '.recovery/' {
-          description '规则恢复种子：Router 缺失时恢复并写入 DATA；Scheduler 缺失时只加载到内存。已有文件不静默覆盖。'
+          description '恢复种子：启动时补齐 DATA 缺失的默认 Agent 档案和规则；Router 缺失时恢复并写入 DATA；Scheduler 缺失时只加载到内存。已有文件不静默覆盖。'
           metadata { source 'application/edge_agent/fatfs_image/system/.recovery/' }
         }
       }
@@ -104,6 +104,7 @@ model {
   esp.foundation.settings -[writes]-> esp.storage.nvs.configuration '独立 NVS 句柄；按组件读写完整记录'
   esp.lua_modules.im.gateway -[writes]-> esp.storage.data.inbox '平台后端保存入站附件'
   esp.http -[writes]-> esp.storage.data.inbox '保存 Web IM 上传'
+  esp.http -[writes]-> esp.storage.data.agent '设置页读写档案文件、只读展示长期记忆日志'
   esp.runtime.claw_lua_runtime -[reads]-> esp.storage.system.scripts '加载只读内置库与路由脚本'
   esp.runtime.claw_lua_runtime -[reads]-> esp.storage.data.scripts '执行用户脚本'
   esp.lua_modules.mcp_server.service -[reads]-> esp.storage.system.skills '读取固件匹配的 API 章节索引与 App 模板'

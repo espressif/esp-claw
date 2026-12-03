@@ -15,6 +15,6 @@ Rust 记忆和上下文组件为每次模型请求组装持久信息。会话记
 | `soul.md` | 助手语气与行为指导 |
 | `identity.md` | 助手身份与角色 |
 
-长期记录使用 Rust 记忆日志。原生 Agent/会话数据位于配置的 DATA 路径，独立于 Lua VM。关闭持久会话或结束 Lua 任务不会删除对话记录。
+档案位于 DATA 的 `agent/profile/`，每轮对话重新读取，单个文件不超过 8192 字节；缺失时由 SYSTEM 的 `.recovery/agent/profile/` 补齐默认内容。长期记录使用 Rust 记忆日志：全局记录在 `agent/long_term/g/memory_records.jsonl`，各类 Agent 的记录在 `agent/long_term/a/<kind>/memory_records.jsonl`；运行中直接修改日志不会生效。原生 Agent/会话数据位于配置的 DATA 路径，独立于 Lua VM。关闭持久会话或结束 Lua 任务不会删除对话记录。
 
 备份完整 DATA 与 NVS。参见[记忆归属](@lang/reference-core/claw-memory)。

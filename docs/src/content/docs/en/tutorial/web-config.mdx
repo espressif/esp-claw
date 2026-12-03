@@ -171,8 +171,8 @@ ESP-Claw can connect to Bocha, Brave, or Tavily search APIs to retrieve online r
 
 The Memory Management page is for viewing long-term memory and managing “Soul”, “Identity”, and “User Info” in the memory system.
 
-- **Long-term Memory** is a human-readable file generated from structured memory. Editing this file does not directly modify structured memory, so it is read-only for inspection.
-- **Soul**, **Identity**, and **User Info** are editable files used to store personalized information for the device and user.
+- **Long-term Memory** lists the facts the Agent currently keeps, grouped as global and per Agent kind. It is read-only; the Agent's memory tools add, update, and remove facts.
+- **Soul**, **Identity**, and **User Info** are profile files the Agent reads on every turn, so a save takes effect from the next turn. Each file is limited to 8192 bytes.
 
 Use the shared “Save changes” or “Discard” actions at the bottom after editing. You can keep typing during a save; newer text remains marked as unsaved. Refreshing a modified file requires confirmation.
 

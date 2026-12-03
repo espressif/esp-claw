@@ -27,6 +27,14 @@ const pageTitles = {
   schedules: 'Scheduled Tasks',
   rules: 'Event Rules',
 };
+// Global long-term journal with an update, a tombstone and a torn trailing line.
+const MEMORY_JOURNAL = [
+  '{"t":"put","id":"g-0","content":"Prefers tea","tags":["preference"],"keywords":[],"source":"manual","seq":0}',
+  '{"t":"put","id":"g-1","content":"Lives in Shanghai","tags":[],"keywords":[],"source":"extracted","seq":1}',
+  '{"t":"put","id":"g-0","content":"Prefers green tea","tags":["preference"],"keywords":[],"source":"manual","seq":0}',
+  '{"t":"del","id":"g-1"}',
+  '{"t":"put","id":"g-2","content":"tor',
+].join('\n');
 
 async function until(check, label) {
   for (let i = 0; i < 150; ++i) {
@@ -195,16 +203,20 @@ async function setup(width, page = 'basic') {
       }
       return respond({ ...values, _meta: metadata() });
     }
+    // Per-kind memory stores are created lazily, so a fresh device has no such directory.
+    if (path === '/api/files' && url.searchParams.get('path') === '/agent/long_term/a')
+      return respond('Directory not found', 404);
     if (path === '/api/files')
       return respond({
         path: url.searchParams.get('path'),
-        entries: [{ name: 'user.md', path: '/memory/user.md', is_dir: false, size: 10 }],
+        entries: [{ name: 'user.md', path: '/agent/profile/user.md', is_dir: false, size: 10 }],
         next_offset: null,
       });
     if (path === '/api/files/upload') {
       if (holdWrite) await holdWrite;
       return respond({ ok: true });
     }
+    if (path === '/files/agent/long_term/g/memory_records.jsonl') return respond(MEMORY_JOURNAL);
     if (path.startsWith('/files/')) return respond('Original memory text');
     if (path === '/api/wechat/login/status') return respond({ active: false, completed: false });
     if (path === '/api/webim/sessions')
@@ -492,6 +504,34 @@ test('Saving memory keeps edits made during the request unsaved', async () => {
     assert.deepEqual(app.errors, []);
   } finally {
     release?.();
+    await app.close();
+  }
+});
+
+test('Memory page replays the long-term journal and rejects oversized profiles', async () => {
+  const app = await setup(390, 'memory');
+  try {
+    const longTerm = () => app.w.document.querySelector('textarea[aria-label="Long-term Memory"]');
+    await until(() => longTerm(), 'long-term memory rendered');
+    assert.equal(longTerm().value, '# Global\n- Prefers green tea [preference]');
+    assert.ok(longTerm().readOnly);
+
+    const input = app.w.document.querySelector('textarea[aria-label="User Info"]');
+    input.value = 'x'.repeat(8193);
+    input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    const save = () =>
+      [...app.w.document.querySelectorAll('.app-footer button')].find(
+        (button) => button.textContent === 'Save changes',
+      );
+    await until(() => save(), 'memory save actions');
+    save().click();
+    await until(
+      () => app.w.document.body.textContent.includes('8192-byte limit'),
+      'oversized profile rejected',
+    );
+    assert.ok(!app.requests.some((request) => request.path === '/api/files/upload'));
+    assert.deepEqual(app.errors, []);
+  } finally {
     await app.close();
   }
 });
