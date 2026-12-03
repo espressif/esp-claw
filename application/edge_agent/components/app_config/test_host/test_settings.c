@@ -183,6 +183,11 @@ int main(void)
     fail_apply = true;
     root = run_patch(handle, "{\"time_timezone\":\"UTC1\"}", false);
     assert(!strcmp(actual_timezone, "UTC0") && number(status(root, "time"), "revision") == 1);
+    // The rolled-back operation reports the original apply error.
+    bool done = false; esp_err_t result = ESP_OK;
+    uint32_t failed = (uint32_t)cJSON_GetObjectItem(root, "operation_id")->valuedouble;
+    assert(app_config_operation_result(handle, failed, &done, &result) == ESP_OK && done && result == ESP_FAIL);
+    assert(app_config_operation_result(handle, failed + 1, &done, &result) == ESP_ERR_NOT_FOUND);
     cJSON_Delete(root);
     host_nvs_fail_commit();
     root = run_patch(handle, "{\"time_timezone\":\"UTC2\"}", false); cJSON_Delete(root);
@@ -203,7 +208,9 @@ int main(void)
     }
     assert(app_config_get_json(handle, "wifi", NULL, &root) == ESP_OK); cJSON_Delete(root);
     reject(handle, "{\"time_timezone\":\"UTC6\"}", ESP_ERR_INVALID_STATE);
+    assert(app_config_operation_result(handle, operation, &done, &result) == ESP_OK && !done && result == ESP_OK);
     atomic_store(&hold_apply, false); root = wait_result(handle, operation); cJSON_Delete(root);
+    assert(app_config_operation_result(handle, operation, &done, &result) == ESP_OK && done && result == ESP_OK);
     for (unsigned i = 0; i < 20; ++i) {
         char patch_text[96]; snprintf(patch_text, sizeof(patch_text), "{\"time_timezone\":\"UTC%u\"}", i);
         root = run_patch(handle, patch_text, true); cJSON_Delete(root);

@@ -432,9 +432,11 @@ static esp_err_t apply_station(wifi_manager_handle_t handle, const wifi_settings
     return err == ESP_ERR_WIFI_CONN ? ESP_OK : err;
 }
 
-static esp_err_t test_failure(uint16_t reason)
+esp_err_t wifi_manager_reason_to_error(uint16_t reason)
 {
     switch (reason) {
+    case 0:
+        return ESP_OK;
     case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
     case WIFI_REASON_802_1X_AUTH_FAILED:
     case WIFI_REASON_AUTH_FAIL:
@@ -446,8 +448,31 @@ static esp_err_t test_failure(uint16_t reason)
     case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD:
         return ESP_ERR_WIFI_SSID;
     default:
-        return ESP_ERR_TIMEOUT;
+        return ESP_FAIL;
     }
+}
+
+const char *wifi_manager_auth_mode_name(wifi_auth_mode_t mode)
+{
+    switch (mode) {
+    case WIFI_AUTH_OPEN:            return "open";
+    case WIFI_AUTH_WEP:             return "wep";
+    case WIFI_AUTH_WPA_PSK:         return "wpa_psk";
+    case WIFI_AUTH_WPA2_PSK:        return "wpa2_psk";
+    case WIFI_AUTH_WPA_WPA2_PSK:    return "wpa_wpa2_psk";
+    case WIFI_AUTH_WPA2_ENTERPRISE: return "wpa2_enterprise";
+    case WIFI_AUTH_WPA3_PSK:        return "wpa3_psk";
+    case WIFI_AUTH_WPA2_WPA3_PSK:   return "wpa2_wpa3_psk";
+    case WIFI_AUTH_WAPI_PSK:        return "wapi_psk";
+    default:                        return "unknown";
+    }
+}
+
+// Without a classified reason the station simply did not get an address within the test window.
+static esp_err_t test_failure(uint16_t reason)
+{
+    esp_err_t err = wifi_manager_reason_to_error(reason);
+    return err == ESP_ERR_WIFI_PASSWORD || err == ESP_ERR_WIFI_SSID ? err : ESP_ERR_TIMEOUT;
 }
 
 // Requires op_lock. Switches to new station credentials and waits for an address within the test window.

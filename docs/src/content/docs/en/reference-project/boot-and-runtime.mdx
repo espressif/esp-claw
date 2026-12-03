@@ -31,7 +31,7 @@ This walkthrough uses sample app `application/edge_agent`, covering entry <LinkT
 4. **Initialize Wi‑Fi, System UI, and the HTTP service**
 
     Create the Wi‑Fi manager with `wifi_manager_create` and bind live Wi‑Fi settings to it. If creation fails, `ESP_ERROR_CHECK` aborts startup.
-    Create the runtime with `app_runtime_create`; it borrows the Wi‑Fi manager to tell whether the network is ready. Then call `app_ui_start` to start System UI when `CONFIG_APP_SYSTEM_UI_ENABLE` is enabled.
+    Create the runtime with `app_runtime_create`; it borrows the Wi‑Fi manager to tell whether the network is ready, to serve the `wifi` Lua module and to publish `wifi` router events. Then call `app_ui_start` to start System UI when `CONFIG_APP_SYSTEM_UI_ENABLE` is enabled.
     Call `http_server_init` and register the Wi‑Fi event listener. The listener passes the STA connection status and current SoftAP SSID to System UI.
 
 5. **Start Wi‑Fi and the settings portal**

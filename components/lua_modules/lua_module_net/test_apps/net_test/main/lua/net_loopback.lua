@@ -21,5 +21,4 @@ for i, reply in ipairs(result.replies) do
 end
 
 assert(type(net.ifinfo()) == "table")
-assert(net.wifi().connected == false, "no station link without Wi-Fi")
 return true

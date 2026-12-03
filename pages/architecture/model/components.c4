@@ -197,8 +197,12 @@ model {
         }
       }
       net = lua_module 'lua_module_net' {
-        description '网络接口与 Wi-Fi 连接状态查询，DNS 解析与 ICMP ping 诊断；接口在 TCP/IP 任务内拷贝'
+        description '网络接口查询，DNS 解析与 ICMP ping 诊断；接口在 TCP/IP 任务内拷贝'
         metadata { source 'components/lua_modules/lua_module_net/' }
+      }
+      wifi = lua_module 'lua_module_wifi' {
+        description 'Wi-Fi 状态、扫描与持久化切换；借用 wifi_manager，切换经应用注入的设置连接器提交并在失败时回滚'
+        metadata { source 'components/lua_modules/lua_module_wifi/' }
       }
       mcp = lua_module 'lua_module_mcp' {
         description 'MCP 客户端 Lua API、HTTP/SSE 传输与服务发现'

@@ -110,6 +110,10 @@
 #if CONFIG_APP_LUA_MODULE_NET
 #include "lua_module_net.h"
 #endif
+#if CONFIG_APP_LUA_MODULE_WIFI
+#include "cJSON.h"
+#include "lua_module_wifi.h"
+#endif
 #if CONFIG_APP_LUA_MODULE_IMAGE
 #include "lua_image.h"
 #endif
@@ -178,6 +182,9 @@ typedef struct {
 #endif
 #if CONFIG_APP_LUA_MODULE_STORAGE
     lua_module_storage_config_t storage;
+#endif
+#if CONFIG_APP_LUA_MODULE_WIFI
+    lua_module_wifi_config_t wifi;
 #endif
 } install_ctx_t;
 
@@ -379,6 +386,32 @@ static esp_err_t install_llm_inspect(claw_lua_runtime_handle_t runtime, void *ct
 static const claw_lua_module_desc_t s_llm_inspect_desc = {.id = "llm_inspect", .install = install_llm_inspect};
 #endif
 
+#if CONFIG_APP_LUA_MODULE_WIFI
+#define APP_WIFI_SSID_FIELD     "wifi_ssid"
+#define APP_WIFI_PASSWORD_FIELD "wifi_password"
+
+// wifi.connect() persists through the settings coordinator, which rolls back a failed switch.
+static esp_err_t wifi_submit(void *ctx, const char *ssid, const char *password, uint32_t *operation)
+{
+    cJSON *patch = cJSON_CreateObject();
+    if (!patch || !cJSON_AddStringToObject(patch, APP_WIFI_SSID_FIELD, ssid) ||
+            !cJSON_AddStringToObject(patch, APP_WIFI_PASSWORD_FIELD, password)) {
+        cJSON_Delete(patch);
+        return ESP_ERR_NO_MEM;
+    }
+    esp_err_t err = app_config_submit(ctx, patch, operation, NULL);
+    if (err != ESP_OK) {
+        cJSON_Delete(patch);
+    }
+    return err;
+}
+
+static esp_err_t wifi_poll(void *ctx, uint32_t operation, bool *done, esp_err_t *result)
+{
+    return app_config_operation_result(ctx, operation, done, result);
+}
+#endif
+
 static esp_err_t add_package_paths(claw_lua_runtime_handle_t runtime)
 {
     static const char *const builtin[] = {"scripts/builtin", "scripts/builtin/lib"};
@@ -444,6 +477,9 @@ static esp_err_t add_modules(claw_lua_module_registry_handle_t registry, const a
 #if CONFIG_APP_LUA_MODULE_STORAGE
         {&lua_module_storage_desc, &install->storage},
 #endif
+#if CONFIG_APP_LUA_MODULE_WIFI
+        {&lua_module_wifi_desc, &install->wifi},
+#endif
     };
     (void)install;
     for (size_t i = 0; i < sizeof(bound) / sizeof(bound[0]); ++i) {
@@ -476,6 +512,12 @@ esp_err_t app_lua_modules_install(const app_lua_modules_config_t *config, app_lu
         .storage = {
             .restart = config->restart,
             .commit_format = app_fs_request_storage_format,
+        },
+#endif
+#if CONFIG_APP_LUA_MODULE_WIFI
+        .wifi = {
+            .wifi = config->wifi,
+            .connector = {.submit = wifi_submit, .poll = wifi_poll, .ctx = config->settings},
         },
 #endif
     };

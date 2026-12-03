@@ -6,7 +6,6 @@ idf_component_register(
     REQUIRES
         claw_lua_runtime
         esp_netif
-        esp_wifi
         freertos
         lwip
 )

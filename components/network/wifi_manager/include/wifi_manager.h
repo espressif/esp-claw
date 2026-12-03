@@ -278,6 +278,28 @@ esp_netif_t *wifi_manager_get_ap_netif(wifi_manager_handle_t handle);
 esp_err_t wifi_manager_scan_aps(wifi_manager_handle_t handle, wifi_manager_scan_record_t *records,
                                 uint16_t max_records, uint16_t *out_count);
 
+/**
+ * @brief Classify a station disconnect reason the way wifi_manager_apply_settings() reports failures
+ *
+ * @param[in] reason  wifi_err_reason_t value, such as wifi_manager_status_t::last_disconnect_reason
+ *
+ * @return
+ *       - ESP_OK                 reason is 0
+ *       - ESP_ERR_WIFI_PASSWORD  Authentication or handshake failure, or no AP with a compatible security mode
+ *       - ESP_ERR_WIFI_SSID      No AP with the SSID was found
+ *       - ESP_FAIL               Any other reason
+ */
+esp_err_t wifi_manager_reason_to_error(uint16_t reason);
+
+/**
+ * @brief Get the lowercase name of an authentication mode, such as "wpa2_psk"
+ *
+ * @param[in] mode  Authentication mode
+ *
+ * @return Static name, "unknown" for modes without a name
+ */
+const char *wifi_manager_auth_mode_name(wifi_auth_mode_t mode);
+
 #ifdef __cplusplus
 }
 #endif

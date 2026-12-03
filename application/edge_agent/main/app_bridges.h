@@ -16,6 +16,10 @@
 
 #define APP_ROUTER_AGENT_PRINCIPAL     "native-agent-egress"
 #define APP_ROUTER_SCHEDULER_PRINCIPAL "native-scheduler"
+#define APP_WIFI_EVENT_SOURCE          "wifi"
+#define APP_WIFI_EVENT_KEY             "sta"
+#define APP_WIFI_EVENT_CONNECTED       "connected"
+#define APP_WIFI_EVENT_DISCONNECTED    "disconnected"
 
 // Borrowed handles, passed as ctx to every callback below. Unset services stay NULL.
 typedef struct {
@@ -47,3 +51,5 @@ esp_err_t app_bridges_publish_schedule(const claw_event_t *event, void *ctx);
 void app_bridges_time_synced(bool had_valid_time, void *ctx);
 // Adapts the wifi_manager STA connection state to the network_ready callbacks of IM and time sync.
 bool app_bridges_network_ready(void *ctx);
+// wifi_manager listener: publishes station link changes as source "wifi" router events.
+void app_bridges_wifi_event(const wifi_manager_event_t *event, void *ctx);

@@ -1,5 +1,8 @@
 ## IDF Component Manager Manifest File
 dependencies:
+  settings:
+    path: ../../foundation/settings
+    require: public
   espressif/esp_wifi_remote:
     version: ">=0.10,<2.0"
     rules:

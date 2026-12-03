@@ -84,7 +84,7 @@ struct app_runtime_t {
     claw_hw_registry_handle_t hardware;
     claw_restart_handle_t restart;
     atomic_bool started;
-    bool agent_initialized, audio_owned, apps_initialized;
+    bool agent_initialized, audio_owned, apps_initialized, wifi_events;
     app_storage_paths_t paths;
     app_bridges_t core; // Callback context of the Agent, router, IM and scheduler bridges
     claw_lua_runtime_handle_t lua;
@@ -280,6 +280,8 @@ static esp_err_t install_lua_modules(app_runtime_handle_t rt, const app_startup_
 {
     const app_lua_modules_config_t config = {
         .runtime = rt->lua,
+        .settings = rt->settings,
+        .wifi = rt->core.wifi,
         .apps = rt->apps,
         .restart = rt->restart,
         .agent = rt->core.agent,
@@ -398,6 +400,15 @@ static esp_err_t start_inner(app_runtime_handle_t rt, const app_startup_settings
     ESP_RETURN_ON_ERROR(start_agent(rt, &settings->llm), TAG, "Start AgentSystem");
     if (rt->core.router) {
         ESP_RETURN_ON_ERROR(claw_event_router_start(rt->core.router), TAG, "Start event router");
+        ESP_RETURN_ON_ERROR(wifi_manager_add_listener(rt->core.wifi, app_bridges_wifi_event, &rt->core), TAG,
+                            "Publish Wi-Fi events");
+        rt->wifi_events = true;
+        // The station usually joins before the router starts.
+        wifi_manager_status_t wifi_status;
+        const wifi_manager_event_t joined = {.id = WIFI_MANAGER_EVENT_STA_CONNECTED};
+        if (wifi_manager_get_status(rt->core.wifi, &wifi_status) == ESP_OK && wifi_status.sta_connected) {
+            app_bridges_wifi_event(&joined, &rt->core);
+        }
     }
     ESP_RETURN_ON_ERROR(apply_startup_settings(rt, settings), TAG, "Configure services");
     if (rt->cli) {
@@ -451,6 +462,11 @@ static esp_err_t drain(void *ctx, int64_t deadline)
     }
     if (rt->mcp) {
         ESP_RETURN_ON_ERROR(claw_mcp_service_stop(rt->mcp, REMAINING()), TAG, "Drain MCP requests");
+    }
+    if (rt->wifi_events) {
+        ESP_RETURN_ON_ERROR(wifi_manager_remove_listener(rt->core.wifi, app_bridges_wifi_event, &rt->core), TAG,
+                            "Stop Wi-Fi events");
+        rt->wifi_events = false;
     }
     if (rt->core.router) {
         ESP_RETURN_ON_ERROR(claw_event_router_stop(rt->core.router, REMAINING()), TAG, "Drain router");

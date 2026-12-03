@@ -47,22 +47,6 @@ static struct {
     struct arg_end *end;
 } wifi_args;
 
-static const char *wifi_auth_mode_to_string(wifi_auth_mode_t authmode)
-{
-    switch (authmode) {
-    case WIFI_AUTH_OPEN:            return "open";
-    case WIFI_AUTH_WEP:             return "wep";
-    case WIFI_AUTH_WPA_PSK:         return "wpa_psk";
-    case WIFI_AUTH_WPA2_PSK:        return "wpa2_psk";
-    case WIFI_AUTH_WPA_WPA2_PSK:    return "wpa_wpa2_psk";
-    case WIFI_AUTH_WPA2_ENTERPRISE: return "wpa2_enterprise";
-    case WIFI_AUTH_WPA3_PSK:        return "wpa3_psk";
-    case WIFI_AUTH_WPA2_WPA3_PSK:   return "wpa2_wpa3_psk";
-    case WIFI_AUTH_WAPI_PSK:        return "wapi_psk";
-    default:                        return "unknown";
-    }
-}
-
 /* Returns 1 so callers can propagate it as an error exit code. */
 static int log_error(const char *command, esp_err_t err, const char *message)
 {
@@ -151,7 +135,7 @@ static int cmd_wifi_scan(void)
                  i,
                  records[i].rssi,
                  records[i].primary,
-                 wifi_auth_mode_to_string(records[i].authmode),
+                 wifi_manager_auth_mode_name(records[i].authmode),
                  records[i].ssid[0] ? records[i].ssid : "-");
     }
     free(records);

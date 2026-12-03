@@ -1,6 +1,7 @@
--- Diagnose connectivity step by step: Wi-Fi link, interface addresses, gateway, DNS and a target host.
+-- Diagnose IP connectivity step by step: interface addresses, gateway, DNS and a target host.
 -- args: host (default "example.com"), count (pings per target, default 3).
 -- Each step records its own outcome, so an early failure does not hide the later ones.
+-- For the Wi-Fi link itself, see wifi.status().
 local net = require("net")
 
 local a = type(args) == "table" and args or {}
@@ -15,7 +16,7 @@ local function ping_summary(target)
     return {ok = result.received > 0, address = result.address, loss_percent = result.loss_percent, avg_ms = result.avg_ms}
 end
 
-local report = {wifi = net.wifi(), interfaces = {}}
+local report = {interfaces = {}}
 for _, info in ipairs(net.ifinfo()) do
     report.interfaces[#report.interfaces + 1] = {key = info.key, up = info.up, ip = info.ip, gateway = info.gateway}
     if info.default and info.gateway then

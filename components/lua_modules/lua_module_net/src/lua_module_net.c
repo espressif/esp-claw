@@ -13,7 +13,6 @@
 
 #include "claw_lua_value.h"
 #include "esp_netif.h"
-#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lauxlib.h"
@@ -495,65 +494,12 @@ static int lua_module_net_ifinfo(lua_State *L)
     return 1;
 }
 
-static const char *net_auth_name(wifi_auth_mode_t mode)
-{
-    switch (mode) {
-    case WIFI_AUTH_OPEN:
-        return "open";
-    case WIFI_AUTH_WEP:
-        return "wep";
-    case WIFI_AUTH_WPA_PSK:
-        return "wpa_psk";
-    case WIFI_AUTH_WPA2_PSK:
-        return "wpa2_psk";
-    case WIFI_AUTH_WPA_WPA2_PSK:
-        return "wpa_wpa2_psk";
-    case WIFI_AUTH_WPA2_ENTERPRISE:
-        return "wpa2_enterprise";
-    case WIFI_AUTH_WPA3_PSK:
-        return "wpa3_psk";
-    case WIFI_AUTH_WPA2_WPA3_PSK:
-        return "wpa2_wpa3_psk";
-    case WIFI_AUTH_WAPI_PSK:
-        return "wapi_psk";
-    default:
-        return "unknown";
-    }
-}
-
-static int lua_module_net_wifi(lua_State *L)
-{
-    wifi_ap_record_t *ap = lua_newuserdatauv(L, sizeof(*ap), 0);
-    memset(ap, 0, sizeof(*ap));
-    bool connected = esp_wifi_sta_get_ap_info(ap) == ESP_OK;
-    lua_createtable(L, 0, 6);
-    lua_pushboolean(L, connected);
-    lua_setfield(L, -2, "connected");
-    if (connected) {
-        char bssid[NET_MAC_TEXT_SIZE];
-        net_format_mac(ap->bssid, bssid);
-        lua_pushlstring(L, (const char *)ap->ssid, strnlen((const char *)ap->ssid, sizeof(ap->ssid)));
-        lua_setfield(L, -2, "ssid");
-        lua_pushstring(L, bssid);
-        lua_setfield(L, -2, "bssid");
-        lua_pushinteger(L, ap->rssi);
-        lua_setfield(L, -2, "rssi");
-        lua_pushinteger(L, ap->primary);
-        lua_setfield(L, -2, "channel");
-        lua_pushstring(L, net_auth_name(ap->authmode));
-        lua_setfield(L, -2, "auth_mode");
-    }
-    lua_remove(L, -2);
-    return 1;
-}
-
 int luaopen_net(lua_State *L)
 {
     static const luaL_Reg funcs[] = {
         {"resolve", lua_module_net_resolve},
         {"ping", lua_module_net_ping},
         {"ifinfo", lua_module_net_ifinfo},
-        {"wifi", lua_module_net_wifi},
         {NULL, NULL},
     };
     luaL_newlib(L, funcs);

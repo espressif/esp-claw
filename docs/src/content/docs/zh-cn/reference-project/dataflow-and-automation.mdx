@@ -80,6 +80,8 @@ Agent 桥为已完成工具调用发布 `agent_stage`，为生命周期／usage 
 
 `require("scheduler")` 管理原生计划，触发发布 `source="scheduler"` 事件。触发回执表示入队；固件保持 `running`，直到 Router 动作完成后才更新次数、成功时间或错误。`agent_input` 完成仅表示 actor 接纳；`im_send` 完成表示后端返回。重启后的不确定运行记为错误，不自动重放。
 
+Wi-Fi 站点连上网络时发布 `source="wifi", event_type="connected"`，载荷为 `{ssid, ip}`；连接断开时发布一次 `event_type="disconnected"`，载荷为 `{reason}`，重连尝试不重复发布。两者的 `event_key` 都是 `sta`。
+
 ## Console 与 schema
 
 现有 `auto_reload`、`auto_rules`、`auto_rule`、`auto_last`、`auto_add_rule`、`auto_update_rule`、`auto_delete_rule`、`auto_emit_message`、`auto_emit_trigger` 命令改为调用原生对象。消息注入先解析 IM session，规则 JSON 读取不再被 4 KiB 输出缓冲区截断。

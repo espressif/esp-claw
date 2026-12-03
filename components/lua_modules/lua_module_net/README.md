@@ -1,6 +1,6 @@
 # Lua Net
 
-Network state and diagnostics through `local net = require("net")`, built on ESP-IDF `esp_netif`, `esp_wifi`, lwIP DNS and `esp_ping`.
+IP-level network diagnostics through `local net = require("net")`. Use `wifi` for link status, scans and network switching.
 
 ## API
 
@@ -9,7 +9,6 @@ Network state and diagnostics through `local net = require("net")`, built on ESP
 | `resolve(host)` | Resolve a host name or address literal; return an array of up to 8 address strings, or `nil, {code = "resolve_failed", message}`. |
 | `ping(host, options?)` | Send ICMP echo requests and return the session summary below, or `nil, {code, message}` when resolution or session setup fails. |
 | `ifinfo()` | Return an array with one table per network interface. |
-| `wifi()` | Return the Wi-Fi station link: `{connected}`, plus `ssid`, `bssid`, `rssi`, `channel` and `auth_mode` while connected. |
 
 `ping` options, all integers:
 

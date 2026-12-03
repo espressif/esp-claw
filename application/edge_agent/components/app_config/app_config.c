@@ -596,6 +596,21 @@ esp_err_t app_config_operation_json(app_config_handle_t handle, uint32_t operati
     return ESP_OK;
 }
 
+esp_err_t app_config_operation_result(app_config_handle_t handle, uint32_t operation, bool *done, esp_err_t *result)
+{
+    if (!handle || !operation || !done || !result) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    lock(handle);
+    esp_err_t err = operation == handle->operation ? ESP_OK : ESP_ERR_NOT_FOUND;
+    if (err == ESP_OK) {
+        *done = !handle->busy;
+        *result = handle->operation_error;
+    }
+    unlock(handle);
+    return err;
+}
+
 esp_err_t app_config_create(const app_config_options_t *options, app_config_handle_t *out)
 {
     if (!options || !out || app_config_provider_count > CONFIG_PROVIDER_LIMIT) {
