@@ -24,6 +24,8 @@ COLOR_YELLOW = '\033[33m'
 COLOR_CYAN = '\033[36m'
 COLOR_RESET = '\033[0m'
 
+LUA_MODULE_COMPONENT_PREFIXES = ('lua_module_', 'lua_driver_')
+
 
 @dataclass(frozen=True)
 class ComponentSource:
@@ -78,14 +80,13 @@ def load_build_component_info(build_dir: Path) -> dict[str, dict]:
     return component_info
 
 
-def collect_build_component_sources(build_dir: Path, name_prefix: str | tuple[str, ...] | None = None) -> list[ComponentSource]:
+def collect_lua_module_sources(build_dir: Path) -> list[ComponentSource]:
     component_info = load_build_component_info(build_dir)
     sources: list[ComponentSource] = []
 
     for component_name, info in component_info.items():
-        if not isinstance(component_name, str):
-            continue
-        if name_prefix and not component_name.startswith(name_prefix):
+        # lib/ and examples/ are common directory names in IDF and registry packages; only Lua modules own them here.
+        if not isinstance(component_name, str) or not component_name.startswith(LUA_MODULE_COMPONENT_PREFIXES):
             continue
         if not isinstance(info, dict):
             fail(f"Component info for '{component_name}' must be a JSON object.")
@@ -144,6 +145,11 @@ class FileSyncPlan:
                 stale_path = self.output_dir / old_file
                 if stale_path.exists():
                     stale_path.unlink()
+        if prune_output:
+            # Children sort after their parents, so reverse order empties leaves first.
+            for directory in sorted((path for path in self.output_dir.rglob('*') if path.is_dir()), reverse=True):
+                if not any(directory.iterdir()):
+                    directory.rmdir()
 
         # Copy the current managed files and keep stale outputs out of the FATFS image.
         for filename, source_path in self._copy_map.items():

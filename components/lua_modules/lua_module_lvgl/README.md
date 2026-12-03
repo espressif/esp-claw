@@ -121,7 +121,7 @@ from other sessions are refused; trusted service/router/console callers retain
 their existing authority. Diagnostics do not transfer display ownership. Event
 draining and subscription changes remain restricted to the owning UI VM. Errors
 return `nil,{code,message}`; malformed arguments can raise. Do not replay an
-event automatically after an uncertain result. See `test/lvgl_feedback.lua`.
+event automatically after an uncertain result. See `examples/lvgl_feedback.lua`.
 
 ## Touch Input
 

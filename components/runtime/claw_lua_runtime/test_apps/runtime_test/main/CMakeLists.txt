@@ -9,7 +9,7 @@ endif()
 
 idf_component_register(
     SRCS ${srcs}
-    EMBED_TXTFILES "lua/environment.lua" "../../../../../lua_modules/lua_module_json/test/json_roundtrip.lua"
+    EMBED_TXTFILES "lua/environment.lua"
     PRIV_REQUIRES claw_lua_runtime claw_test_runner claw_utils console espressif__cjson espressif__lua esp_timer lua_module_thread unity
     WHOLE_ARCHIVE
 )

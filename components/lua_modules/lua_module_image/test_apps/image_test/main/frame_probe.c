@@ -11,6 +11,8 @@
 #include "lua_image.h"
 #include "lauxlib.h"
 
+#define FRAME_PATTERN_MAX_SIDE 640
+
 static const uint8_t pixels[] = {17, 23};
 static atomic_uint returns, bad_returns;
 static _Atomic(const uint8_t *) remembered[2];
@@ -95,7 +97,7 @@ static int frame_pattern(lua_State *L)
     lua_Integer width = luaL_checkinteger(L, 1), height = luaL_checkinteger(L, 2);
     const char *fourcc = luaL_optstring(L, 3, "GREY");
     size_t bpp = strcmp(fourcc, "RGBP") == 0 ? 2 : 1;
-    luaL_argcheck(L, width > 0 && width <= 256 && height > 0 && height <= 256, 1, "expected 1..256 pixels");
+    luaL_argcheck(L, width > 0 && width <= FRAME_PATTERN_MAX_SIDE && height > 0 && height <= FRAME_PATTERN_MAX_SIDE, 1, "expected 1..640 pixels");
     size_t bytes = (size_t)width * (size_t)height * bpp;
     uint8_t *data = malloc(bytes);
     if (data == NULL) {

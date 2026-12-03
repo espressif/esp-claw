@@ -1,0 +1,5 @@
+dependencies:
+  lua_module_json:
+    path: ../../../../lua_module_json
+  lua_module_runtime:
+    path: ../../..

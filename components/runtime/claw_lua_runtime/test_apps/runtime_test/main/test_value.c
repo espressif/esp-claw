@@ -23,9 +23,6 @@
 #define FAULT_BUDGETS        160
 #define UTF8_ESCAPE_BYTES    6
 
-extern const char json_roundtrip_lua_start[] asm("_binary_json_roundtrip_lua_start");
-extern const char json_roundtrip_lua_end[] asm("_binary_json_roundtrip_lua_end");
-
 typedef struct {
     size_t remaining;
     bool enabled;
@@ -84,21 +81,6 @@ TEST_CASE("value pushes uint64 losslessly and refuses failed writers", "[value]"
     lua_close(L);
 }
 
-TEST_CASE("value passes the json module round-trip contract script", "[value]")
-{
-    lua_State *L = new_json_state();
-    size_t length = (size_t)(json_roundtrip_lua_end - json_roundtrip_lua_start);
-    if (length && !json_roundtrip_lua_start[length - 1]) {
-        --length;
-    }
-    int status = luaL_loadbuffer(L, json_roundtrip_lua_start, length, "@json_roundtrip.lua");
-    if (status == LUA_OK) {
-        status = lua_pcall(L, 0, 0, 0);
-    }
-    TEST_ASSERT_EQUAL_MESSAGE(LUA_OK, status, lua_tostring(L, -1));
-    lua_close(L);
-}
-
 static uint32_t next_random(uint32_t *state)
 {
     // xorshift32: a fixed seed keeps every run on the same generated corpus.
@@ -112,7 +94,7 @@ static uint32_t next_random(uint32_t *state)
 
 static cJSON *random_value(uint32_t *rng, int depth)
 {
-    // NUL is omitted because cJSON strings are C strings; json_roundtrip.lua covers it.
+    // NUL is omitted because cJSON strings are C strings; lua_module_json's json_test covers it.
     static const char *const glyphs[] = {"a", "b", "c", "\xe6\x90\x9c", "\xe7\xb4\xa2", "\xf0\x9f\x98\x80", "\\", "\"", "\n"};
     uint32_t choice = next_random(rng) % (depth >= ORACLE_SCALAR_DEPTH ? 4 : 6);
     if (choice == 0) {

@@ -34,7 +34,7 @@ function(lua_module_builder_configure_builtin_lua_sync)
                 ${common_script_args}
                 --builtin-output-dir "${arg_BUILTIN_OUTPUT_DIR}"
                 --libs-manifest-path "${CMAKE_BINARY_DIR}/lua_module_builder_builtin_lua_libs_manifest.json"
-                --tests-manifest-path "${CMAKE_BINARY_DIR}/lua_module_builder_builtin_lua_tests_manifest.json"
+                --examples-manifest-path "${CMAKE_BINARY_DIR}/lua_module_builder_builtin_lua_examples_manifest.json"
                 ${system_image_args}
         DEPENDS
                 "${tools_dir}/sync_lua_module_resources.py"
@@ -71,7 +71,7 @@ function(lua_module_builder_configure_builtin_lua_sync)
         VERBATIM
     )
 
-    # Docs and tests now live inside the builtin_lua_modules skill source dir,
+    # Docs and examples now live inside the builtin_lua_modules skill source dir,
     # so they must be written before skill_builder packs the skill via the
     # generate target.
     add_dependencies(lua_module_builder_generate_builtin_lua_modules_skill

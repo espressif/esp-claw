@@ -403,9 +403,9 @@ device:close()
 assert(ok, err)
 ```
 
-## Tests
+## Examples
 
-The scripts in `test/` are bundled with the `builtin_lua_modules` skill. `ir_codec.lua`, `ir_json_protocols.lua`, `ir_protocol_register.lua`, and `ir_remote_lib.lua` need no hardware. The following need a board with IR TX and RX; they default to the ESP32-S3-BOX-3 pins, which `args` can override:
+The scripts in `examples/` are bundled with the `builtin_lua_modules` skill. They need a board with IR TX and RX; they default to the ESP32-S3-BOX-3 pins, which `args` can override:
 
 - `ir_device_smoke.lua`: device API contract.
 - `ir_learn_replay.lua`: learns a key from a remote within 5 s and replays it.

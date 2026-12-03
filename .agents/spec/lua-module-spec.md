@@ -24,8 +24,10 @@ lua_module_xx/
 │       ├── SKILL.md
 │       └── scripts/
 │           └── foo.lua
-├── test/                 # optional
+├── examples/             # optional
 │   └── xxx.lua
+├── test_apps/            # optional
+│   └── xx_test/
 ├── lib/                  # optional
 │   ├── lib_xx.md
 │   └── lib_xx.lua
@@ -59,15 +61,26 @@ Rules:
 - Keep examples short and directly runnable when possible.
 - For hardware modules, include close/deinit requirements and safe GPIO guidance.
 
-## test Directory
+## examples Directory
 
-`test/` is optional. It stores model-readable reference scripts for tests, demos, and implementation patterns.
+`examples/` is optional. It stores model-readable reference scripts that show an Agent how to use the module: recommended call sequences, argument handling and cleanup.
 
 Rules:
 
-- Test scripts may be used for module validation, hardware validation, demos, and examples.
-- Test scripts should be self-contained when practical.
-- Hardware scripts must include cleanup logic and release opened resources.
+- An example is reading material first; it must stay runnable as a `lua_exec` job on supported hardware.
+- Take board-specific values such as pins, ports and addresses from `args`, with safe defaults stated in the header comment.
+- Hardware examples must include cleanup logic and release opened resources.
+- A script that exists only to validate the module belongs in its test app, not here. A board-specific measurement or bring-up script may stay here when the module has no test app, as may a loopback that needs a jumper; its header comment states the board or wiring and purpose.
+
+## test_apps Directory
+
+`test_apps/` is optional. Each subdirectory is a Unity test app on the shared test app layer described in [build-and-test.md](../build-and-test.md).
+
+Rules:
+
+- Lua scripts used only by tests live inside the test app, for example `test_apps/xx_test/main/lua/`, and are embedded with `EMBED_TXTFILES`; they are never synced into the firmware.
+- Run Lua cases through `claw_test_lua`, which stages the embedded scripts and owns a per-case runtime. Shipped Lua such as `lib/` files or skill scripts may be embedded from the module directory so the test exercises the released code.
+- Prefer assertions inside the script over printed output, so the test app can judge the result.
 
 ## lib Directory
 
@@ -86,7 +99,7 @@ Rules:
 
 - The tree is overlaid onto the root of the read-only SYSTEM image (`/system`). Put files under a module-owned subdirectory, e.g. `fs_image/ir/protocols.jsonl` -> `/system/ir/protocols.jsonl`. The image uses 4 KB clusters, so bundle many small records into one file.
 - Code locates the files with `claw_paths_join(CLAW_PATH_SYSTEM, ...)`. User-writable counterparts live under the same relative path in DATA (`claw_paths_join(CLAW_PATH_DATA, ...)`), and the module decides precedence.
-- Do not put Lua scripts, docs, or skills here; use `lib/`, `test/`, `README.md`, and `skills/`.
+- Do not put Lua scripts, docs, or skills here; use `lib/`, `examples/`, `README.md`, and `skills/`.
 
 ## src Directory
 
@@ -139,7 +152,7 @@ The build system may collect managed Lua module resources into the application f
 Expected output mapping:
 
 - `README.md` -> `<component_name>.md` in the Lua module documentation output directory.
-- `test/foo.lua` -> `test/foo.lua` in the builtin Lua output directory.
+- `examples/foo.lua` -> `scripts/builtin/examples/foo.lua` in the generated `builtin_lua_modules` skill.
 - `lib/foo.lua` -> `lib/foo.lua` in the builtin Lua output directory.
 - `lib/foo.md` -> `lib/foo.md` in the builtin Lua output directory.
 - `fs_image/foo/bar` -> `foo/bar` in the SYSTEM image staging root, when the application passes `SYSTEM_OUTPUT_DIR` to `lua_module_builder_configure_builtin_lua_sync()`.
@@ -147,7 +160,7 @@ Expected output mapping:
 Rules:
 
 - `README.md` sync applies to components named `lua_module_*` or `lua_driver_*`.
-- `lib/` and `test/` sync preserve each file's relative path inside that category.
+- `lib/` and `examples/` sync preserve each file's relative path inside that category.
 - `fs_image/` sync skips hidden entries. A path provided by two components, or one that collides with an application or board SYSTEM file, fails the build.
 - Every synced `lib/*.lua` file must have a same-name markdown doc at `lib/*.md`.
 - Synced `lib/*.lua` files lose indentation, comments and repeated blanks; line numbers stay intact, so keep comments in the source and put usage in the `.md` doc.

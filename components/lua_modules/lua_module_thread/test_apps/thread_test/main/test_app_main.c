@@ -32,6 +32,7 @@
 // Two payload sizes times four transports.
 #define TEST_BENCHMARK_ROWS       8
 #define TEST_BENCHMARK_TIMEOUT_MS 120000
+#define TEST_CANCEL_SAMPLES       20
 
 static const char *TAG = "thread_test_app";
 static claw_lua_runtime_handle_t s_runtime;
@@ -63,6 +64,8 @@ extern const uint8_t lua_sync_echo_lua_start[] asm("_binary_sync_echo_lua_start"
 extern const uint8_t lua_sync_echo_lua_end[] asm("_binary_sync_echo_lua_end");
 extern const uint8_t lua_benchmark_lua_start[] asm("_binary_thread_ipc_benchmark_lua_start");
 extern const uint8_t lua_benchmark_lua_end[] asm("_binary_thread_ipc_benchmark_lua_end");
+extern const uint8_t lua_cancel_latency_lua_start[] asm("_binary_thread_ipc_cancel_latency_lua_start");
+extern const uint8_t lua_cancel_latency_lua_end[] asm("_binary_thread_ipc_cancel_latency_lua_end");
 
 typedef struct {
     const char *name;
@@ -82,6 +85,7 @@ static const test_lua_asset_t s_lua_assets[] = {
     { "producer.lua", lua_producer_lua_start, lua_producer_lua_end },
     { "sync_echo.lua", lua_sync_echo_lua_start, lua_sync_echo_lua_end },
     { "thread_ipc_benchmark.lua", lua_benchmark_lua_start, lua_benchmark_lua_end },
+    { "thread_ipc_cancel_latency.lua", lua_cancel_latency_lua_start, lua_cancel_latency_lua_end },
 };
 
 static esp_err_t ensure_dir(const char *path)
@@ -316,11 +320,13 @@ TEST_CASE("thread concurrency: multiple producers consumers", "[thread][concurre
     run_lua_case("concurrency", 15000, "concurrency ok");
 }
 
-TEST_CASE("thread benchmark: IPC round trips keep one message queued", "[thread][benchmark]")
+// Runs a benchmark script, prints its report and returns the parsed job snapshot JSON.
+static cJSON *run_benchmark(const char *name, int count)
 {
     char path[TEST_PATH_BYTES], args[TEST_PATH_BYTES];
-    set_path(path, "thread_test/thread_ipc_benchmark.lua");
-    TEST_ASSERT(snprintf(args, sizeof(args), "{\"count\":%d}", TEST_BENCHMARK_ROUNDS) < (int)sizeof(args));
+    TEST_ASSERT(snprintf(args, sizeof(args), "thread_test/%s", name) < (int)sizeof(args));
+    set_path(path, args);
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"count\":%d}", count) < (int)sizeof(args));
     const claw_lua_request_t request = {
         .path = path, .args_json = args, .timeout_ms = TEST_BENCHMARK_TIMEOUT_MS, .timeout_set = true
     };
@@ -328,12 +334,21 @@ TEST_CASE("thread benchmark: IPC round trips keep one message queued", "[thread]
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_runtime, &request, &s_context, id));
     claw_lua_job_snapshot_t snapshot;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, id, &s_context, TEST_BENCHMARK_TIMEOUT_MS + 1000, &snapshot));
-    printf("IPC benchmark: %s\n", snapshot.json);
+    printf("%s: %s\n", name, snapshot.json);
     cJSON *report = cJSON_Parse(snapshot.json);
     claw_lua_job_status_t status = snapshot.status;
     claw_lua_runtime_snapshot_free(&snapshot);
-    TEST_ASSERT_EQUAL(CLAW_LUA_JOB_DONE, status);
+    if (status != CLAW_LUA_JOB_DONE) {
+        cJSON_Delete(report);
+        TEST_FAIL_MESSAGE("benchmark job failed");
+    }
     TEST_ASSERT_NOT_NULL(report);
+    return report;
+}
+
+TEST_CASE("thread benchmark: IPC round trips keep one message queued", "[thread][benchmark]")
+{
+    cJSON *report = run_benchmark("thread_ipc_benchmark.lua", TEST_BENCHMARK_ROUNDS);
     const cJSON *rows = cJSON_GetObjectItem(report, "value");
     TEST_ASSERT_EQUAL(TEST_BENCHMARK_ROWS, cJSON_GetArraySize(rows));
     const cJSON *row = NULL;
@@ -347,5 +362,14 @@ TEST_CASE("thread benchmark: IPC round trips keep one message queued", "[thread]
             TEST_ASSERT_EQUAL(0, cJSON_GetNumberValue(cJSON_GetObjectItem(row, "backing_allocations")));
         }
     }
+    cJSON_Delete(report);
+}
+
+TEST_CASE("thread benchmark: cancel requests wake a blocked child", "[thread][benchmark]")
+{
+    cJSON *report = run_benchmark("thread_ipc_cancel_latency.lua", TEST_CANCEL_SAMPLES);
+    const cJSON *value = cJSON_GetObjectItem(report, "value");
+    TEST_ASSERT_EQUAL(TEST_CANCEL_SAMPLES, cJSON_GetNumberValue(cJSON_GetObjectItem(value, "samples")));
+    TEST_ASSERT_TRUE(cJSON_IsNumber(cJSON_GetObjectItem(value, "p99_us")));
     cJSON_Delete(report);
 }

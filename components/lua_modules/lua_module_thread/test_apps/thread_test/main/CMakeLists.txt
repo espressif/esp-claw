@@ -19,7 +19,8 @@ idf_component_register(
         "lua/lock_waiter.lua"
         "lua/producer.lua"
         "lua/sync_echo.lua"
-        "../../../test/thread_ipc_benchmark.lua"
+        "lua/thread_ipc_benchmark.lua"
+        "lua/thread_ipc_cancel_latency.lua"
     PRIV_REQUIRES ${priv_requires}
     WHOLE_ARCHIVE
 )

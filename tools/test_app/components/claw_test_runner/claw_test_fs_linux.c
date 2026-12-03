@@ -15,6 +15,8 @@
 #define CLAW_TEST_FS_DEFAULT_TMP "/tmp"
 #define CLAW_TEST_FS_DIR_MODE    0755
 #define CLAW_TEST_FS_ELF_SUFFIX  ".elf"
+// claw_paths stores roots in 32-byte slots, so "/tmp/" + prefix + project must stay below that.
+#define CLAW_TEST_FS_ROOT_PREFIX "claw_"
 
 // FreeRTOS linux port hands task stacks to pthreads; ASan's own signal stack teardown misreports them.
 const char *__asan_default_options(void)
@@ -37,7 +39,7 @@ esp_err_t claw_test_fs_mount(const char **root)
     if (name_len > suffix_len && !strcmp(name + name_len - suffix_len, CLAW_TEST_FS_ELF_SUFFIX)) {
         name_len -= suffix_len;
     }
-    int written = snprintf(s_root, sizeof(s_root), "%s/claw_test_%.*s", tmp && tmp[0] ? tmp : CLAW_TEST_FS_DEFAULT_TMP,
+    int written = snprintf(s_root, sizeof(s_root), "%s/" CLAW_TEST_FS_ROOT_PREFIX "%.*s", tmp && tmp[0] ? tmp : CLAW_TEST_FS_DEFAULT_TMP,
                            (int)name_len, name);
     if (written < 0 || (size_t)written >= sizeof(s_root)) {
         return ESP_ERR_INVALID_SIZE;

@@ -1,2 +1,6 @@
+## IDF Component Manager Manifest File
 dependencies:
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime
+    require: public
   espressif/mqtt: "^1.1.0"

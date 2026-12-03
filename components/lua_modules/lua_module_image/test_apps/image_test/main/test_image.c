@@ -3,141 +3,118 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-#include <errno.h>
 #include <stdio.h>
-#include <string.h>
-#include <sys/stat.h>
 
-#include "claw_lua_runtime.h"
+#include "claw_test_lua.h"
 #include "claw_test_runner.h"
 #include "frame_probe.h"
 #include "lua_image.h"
+#include "lua_module_runtime.h"
+#include "lua_module_storage.h"
 #include "lua_module_thread.h"
+#include "lua_module_time.h"
 #include "sdkconfig.h"
 #include "unity.h"
 
-#define IMAGE_PATH_BYTES      256
-#define IMAGE_ARGS_BYTES      (IMAGE_PATH_BYTES + 32)
-#define IMAGE_DIR_MODE        0775
-#define IMAGE_JOB_TIMEOUT_MS  10000
-#define IMAGE_WAIT_SLACK_MS   1000
-#define IMAGE_STOP_TIMEOUT_MS 3000
+#define IMAGE_PATH_BYTES     256
+#define IMAGE_ARGS_BYTES     (2 * IMAGE_PATH_BYTES)
+#define IMAGE_RELAY_JPEG     "relay_640x480.jpg"
+#define IMAGE_RELAY_SECONDS  2
 #if CONFIG_IDF_TARGET_LINUX
 #define IMAGE_JPEG_ARGS "{\"codec\":false}"
 #else
 #define IMAGE_JPEG_ARGS "{\"codec\":true}"
 #endif
 
-typedef struct {
-    const char *name;
-    const char *start;
-    const char *end;
-} image_script_t;
+CLAW_TEST_LUA_EMBEDDED(frame_transfer_lua);
+CLAW_TEST_LUA_EMBEDDED(frame_transform_lua);
+CLAW_TEST_LUA_EMBEDDED(jpeg_codec_lua);
+CLAW_TEST_LUA_EMBEDDED(image_png_roundtrip_lua);
+CLAW_TEST_LUA_EMBEDDED(image_file_convert_lua);
+CLAW_TEST_LUA_EMBEDDED(image_ipc_relay_lua);
 
-extern const char frame_transfer_start[] asm("_binary_frame_transfer_lua_start");
-extern const char frame_transfer_end[] asm("_binary_frame_transfer_lua_end");
-extern const char frame_transform_start[] asm("_binary_frame_transform_lua_start");
-extern const char frame_transform_end[] asm("_binary_frame_transform_lua_end");
-extern const char jpeg_codec_start[] asm("_binary_jpeg_codec_lua_start");
-extern const char jpeg_codec_end[] asm("_binary_jpeg_codec_lua_end");
-
-static const image_script_t s_scripts[] = {
-    {"frame_transfer.lua", frame_transfer_start, frame_transfer_end},
-    {"frame_transform.lua", frame_transform_start, frame_transform_end},
-    {"jpeg_codec.lua", jpeg_codec_start, jpeg_codec_end},
+static const claw_test_lua_script_t s_scripts[] = {
+    CLAW_TEST_LUA_SCRIPT("frame_transfer.lua", frame_transfer_lua),
+    CLAW_TEST_LUA_SCRIPT("frame_transform.lua", frame_transform_lua),
+    CLAW_TEST_LUA_SCRIPT("jpeg_codec.lua", jpeg_codec_lua),
+    CLAW_TEST_LUA_SCRIPT("image_png_roundtrip.lua", image_png_roundtrip_lua),
+    CLAW_TEST_LUA_SCRIPT("image_file_convert.lua", image_file_convert_lua),
+    CLAW_TEST_LUA_SCRIPT("image_ipc_relay.lua", image_ipc_relay_lua),
 };
 
-static const claw_execution_context_t s_context = {.source = CLAW_EXECUTION_SERVICE, .principal = "test"};
-static claw_lua_runtime_handle_t s_runtime;
-static char s_dir[IMAGE_PATH_BYTES];
-static char s_results[IMAGE_PATH_BYTES];
-
-static void script_path(char *out, const char *name)
+static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
 {
-    TEST_ASSERT(snprintf(out, IMAGE_PATH_BYTES, "%s/%s", s_dir, name) < IMAGE_PATH_BYTES);
-}
-
-static void stage_script(const image_script_t *script)
-{
-    char path[IMAGE_PATH_BYTES];
-    script_path(path, script->name);
-    // EMBED_TXTFILES appends a NUL that must not reach the Lua loader.
-    size_t length = (size_t)(script->end - script->start);
-    length -= length && !script->start[length - 1];
-    FILE *file = fopen(path, "wb");
-    TEST_ASSERT_NOT_NULL(file);
-    size_t written = fwrite(script->start, 1, length, file);
-    TEST_ASSERT_EQUAL(0, fclose(file));
-    TEST_ASSERT_EQUAL(length, written);
+    (void)ctx;
+    esp_err_t err = lua_module_image_register(runtime);
+    if (err == ESP_OK) {
+        err = claw_lua_runtime_register_module(runtime, "frame_probe", frame_probe_open, NULL, NULL);
+    }
+    if (err == ESP_OK) {
+        err = lua_module_thread_register(runtime);
+    }
+    if (err == ESP_OK) {
+        err = lua_module_runtime_register(runtime);
+    }
+    if (err == ESP_OK) {
+        err = lua_module_storage_register(runtime, NULL);
+    }
+    return err == ESP_OK ? lua_module_time_register(runtime, NULL) : err;
 }
 
 void claw_test_case_setup(void)
 {
-    const char *root = claw_test_runner_root();
-    TEST_ASSERT(snprintf(s_dir, sizeof(s_dir), "%s/image_test", root) < (int)sizeof(s_dir));
-    TEST_ASSERT(snprintf(s_results, sizeof(s_results), "%s/lua_results", root) < (int)sizeof(s_results));
-    TEST_ASSERT(mkdir(s_dir, IMAGE_DIR_MODE) == 0 || errno == EEXIST);
-    for (size_t i = 0; i < sizeof(s_scripts) / sizeof(s_scripts[0]); ++i) {
-        stage_script(&s_scripts[i]);
-    }
-    const claw_lua_runtime_config_t config = {
-        .max_jobs = 8, .max_concurrent = 4, .max_script_bytes = 65536, .max_args_bytes = 4096,
-        .max_vm_bytes = 512 * 1024, .max_result_bytes = 65536, .max_inline_result_bytes = 4096,
-        .log_bytes = 4096, .result_storage_bytes = 65536, .result_ttl_seconds = 60,
-        .default_timeout_ms = IMAGE_JOB_TIMEOUT_MS, .max_nested_depth = 4, .task_stack_bytes = 16384,
-        .system_root = "/system", .data_root = root, .results_dir = s_results,
+    const claw_test_lua_config_t config = {
+        .scripts = s_scripts, .script_count = sizeof(s_scripts) / sizeof(s_scripts[0]), .install = install,
     };
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_create(&config, &s_runtime));
-    TEST_ASSERT_EQUAL(ESP_OK, lua_module_image_register(s_runtime));
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_register_module(s_runtime, "frame_probe", frame_probe_open, NULL, NULL));
-    TEST_ASSERT_EQUAL(ESP_OK, lua_module_thread_register(s_runtime));
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_start(s_runtime));
+    claw_test_lua_begin(&config);
 }
 
 void claw_test_case_teardown(void)
 {
-    // Clear the handle first so a failing delete cannot leak into the next case.
-    claw_lua_runtime_handle_t runtime = s_runtime;
-    s_runtime = NULL;
-    if (runtime) {
-        claw_lua_runtime_stop(runtime, IMAGE_STOP_TIMEOUT_MS);
-        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_delete(runtime));
-    }
-}
-
-static void run_script(const char *name, const char *args_json)
-{
-    char path[IMAGE_PATH_BYTES];
-    script_path(path, name);
-    const claw_lua_request_t request = {
-        .path = path, .args_json = args_json, .timeout_ms = IMAGE_JOB_TIMEOUT_MS, .timeout_set = true
-    };
-    claw_lua_job_id_t id;
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_runtime, &request, &s_context, id));
-    claw_lua_job_snapshot_t snapshot;
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, id, &s_context, IMAGE_JOB_TIMEOUT_MS + IMAGE_WAIT_SLACK_MS, &snapshot));
-    claw_lua_job_status_t status = snapshot.status;
-    if (status != CLAW_LUA_JOB_DONE) {
-        printf("%s: %s\n", name, snapshot.json);
-    }
-    claw_lua_runtime_snapshot_free(&snapshot);
-    TEST_ASSERT_EQUAL(CLAW_LUA_JOB_DONE, status);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_test_lua_end());
 }
 
 TEST_CASE("image frames move between jobs without copying their storage", "[image]")
 {
     char path[IMAGE_PATH_BYTES], args[IMAGE_ARGS_BYTES];
-    script_path(path, "frame_transfer.lua");
+    claw_test_lua_path("frame_transfer.lua", path, sizeof(path));
     TEST_ASSERT(snprintf(args, sizeof(args), "{\"script\":\"%s\"}", path) < (int)sizeof(args));
-    run_script("frame_transfer.lua", args);
+    claw_test_lua_expect_file("frame_transfer.lua", args, CLAW_LUA_JOB_DONE, NULL);
 }
 
 TEST_CASE("image crop and rotate match a reference and convert on request", "[image]")
 {
-    run_script("frame_transform.lua", NULL);
+    claw_test_lua_expect_file("frame_transform.lua", NULL, CLAW_LUA_JOB_DONE, NULL);
 }
 
 TEST_CASE("image JPEG round-trips with the codec and fails cleanly without it", "[image][jpeg]")
 {
-    run_script("jpeg_codec.lua", IMAGE_JPEG_ARGS);
+    claw_test_lua_expect_file("jpeg_codec.lua", IMAGE_JPEG_ARGS, CLAW_LUA_JOB_DONE, NULL);
 }
+
+TEST_CASE("image PNG files decode every color type and re-encode losslessly", "[image][png]")
+{
+    claw_test_lua_expect_file("image_png_roundtrip.lua", NULL, CLAW_LUA_JOB_DONE, NULL);
+}
+
+#if !CONFIG_IDF_TARGET_LINUX
+TEST_CASE("image JPEG files convert, resize and save through DATA paths", "[image][jpeg]")
+{
+    claw_test_lua_expect_file("image_file_convert.lua", NULL, CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("image JPEG frames relay between two VMs without copies", "[image][jpeg]")
+{
+    char path[IMAGE_PATH_BYTES], args[IMAGE_ARGS_BYTES];
+    claw_test_lua_path(IMAGE_RELAY_JPEG, path, sizeof(path));
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"jpeg\":\"%s\"}", path) < (int)sizeof(args));
+    claw_test_lua_expect_code("local image, probe = require('image'), require('frame_probe')\n"
+                              "local source <close> = probe.pattern(640, 480, 'RGBP')\n"
+                              "local jpeg <close> = image.convert(source, image.JPEG)\n"
+                              "image.save_file(args.jpeg, jpeg)\n"
+                              "return true", args, CLAW_LUA_JOB_DONE, NULL);
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"jpeg\":\"%s\",\"seconds\":%d,\"probe\":true}", path, IMAGE_RELAY_SECONDS) <
+                (int)sizeof(args));
+    claw_test_lua_expect_file("image_ipc_relay.lua", args, CLAW_LUA_JOB_DONE, "\"address_checks\":");
+}
+#endif

@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from lua_sync_common import ComponentSource, FileSyncPlan, LuaSyncConsole, LuaSyncError, fail
-from lua_sync_common import collect_build_component_sources
+from lua_sync_common import collect_lua_module_sources
 
 
 console = LuaSyncConsole()
@@ -71,7 +71,7 @@ def main() -> int:
     output_dir = DOCS_DEST_DIR.resolve()
     manifest_path = Path(args.manifest_path).resolve()
 
-    sources = collect_build_component_sources(build_dir, name_prefix=('lua_module_', 'lua_driver_'))
+    sources = collect_lua_module_sources(build_dir)
     plan = collect_lua_module_docs(sources, output_dir, manifest_path)
     plan.apply(prune_output=True)
     console.success(f'CLAW lua docs sync updated {plan.count} markdown files into {output_dir}')
