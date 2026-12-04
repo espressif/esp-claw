@@ -179,10 +179,11 @@ menu "Lua Modules"
 
     config APP_LUA_DRIVER_TOUCH
         bool "Enable touch Lua driver"
-        default y if SOC_TOUCH_SENSOR_SUPPORTED
+        default y if SOC_TOUCH_SENSOR_SUPPORTED && !IDF_TARGET_ESP32
         default n
         help
-            Defaults to n on chips without touch sensor hardware support.
+            Defaults to n on chips without touch sensor hardware support and on ESP32, whose touch sensor
+            espressif/touch_button_sensor does not support.
 
     config APP_LUA_DRIVER_UART
         bool "Enable UART Lua driver"
