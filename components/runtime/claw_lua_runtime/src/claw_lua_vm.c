@@ -391,12 +391,16 @@ static void vm_close_streams(claw_lua_vm_t *vm)
     }
 }
 
+static const cookie_io_functions_t s_vm_stdin_io = {.read = vm_stdin_read};
+static const cookie_io_functions_t s_vm_stdout_io = {.write = vm_stdout_write};
+static const cookie_io_functions_t s_vm_stderr_io = {.write = vm_stderr_write};
+
 // Like C stdio: stdout is line buffered, stderr unbuffered.
 static bool vm_open_streams(claw_lua_vm_t *vm)
 {
-    vm->input = fopencookie(vm, "r", (cookie_io_functions_t) {.read = vm_stdin_read});
-    vm->output = fopencookie(vm, "w", (cookie_io_functions_t) {.write = vm_stdout_write});
-    vm->error = fopencookie(vm, "w", (cookie_io_functions_t) {.write = vm_stderr_write});
+    vm->input = fopencookie(vm, "r", s_vm_stdin_io);
+    vm->output = fopencookie(vm, "w", s_vm_stdout_io);
+    vm->error = fopencookie(vm, "w", s_vm_stderr_io);
     if (vm->input && vm->output && vm->error && !setvbuf(vm->input, NULL, _IONBF, 0) &&
             !setvbuf(vm->output, vm->output_buffer, _IOLBF, sizeof(vm->output_buffer)) && !setvbuf(vm->error, NULL, _IONBF, 0)) {
         return true;
