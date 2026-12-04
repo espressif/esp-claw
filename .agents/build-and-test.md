@@ -63,13 +63,15 @@ Every application has one version, ESP-IDF's `PROJECT_VER` in `esp_app_desc_t.ve
 
 Run `agent-framework/check.sh` and `agent-framework/harness.sh`; refresh public API snapshots with `agent-framework/update-public-api-snapshots.sh` when a public API changes.
 
-## Application Host Tests
+## Host Tests
 
 ```bash
 python3 application/edge_agent/components/app_config/test_host/run_tests.py
 python3 application/edge_agent/components/http_server/test_host/run_tests.py
 python3 application/edge_agent/main/test_host/run_tests.py
 ```
+
+Host-only suites live in the `test_host/` directory of their component: `claw_lua_runtime`, `claw_console`, `system_ui`, `lua_module_mcp`, `lua_module_mcp_server/test_host/native` and the IM platform protocols in `lua_module_im/test_host/platform`.
 
 ## Embedded Settings UI
 

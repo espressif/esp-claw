@@ -8,10 +8,6 @@ The target root waits for `"inbox"`, takes `app.receive_command()` and processes
 
 `app.list()` returns registry entries. The App Store downloads under the current job's DATA staging directory, obtains `app.staged_revision()` and commits through `app.install_staged(id)`. `app.revision(id)` returns the published package revision used during recovery.
 
-In benchmark builds the App Store worker includes cumulative `timing.http_us`
-and `timing.commit_us` in its terminal result. They measure the HTTP calls and
-the native installation transaction separately from waking a blocked IPC job.
-
 `require("app").publish(id)` validates a complete existing DATA App package and
 refreshes its native registry. `require("app").remove(id)` removes a runtime package and
 refreshes the registry. Firmware-baked SYSTEM packages cannot be removed.
@@ -19,15 +15,13 @@ refreshes the registry. Firmware-baked SYSTEM packages cannot be removed.
 Both functions accept an id matching `[A-Za-z0-9_-]`, 1..63 bytes, and return
 `{app_id=id}` or `nil, {code,message}`. Invalid arguments raise Lua errors.
 File operations belong to `storage`; publishing does not create a manifest or download files.
-Registry and storage locks are owned by the native registry, never by a Lua VM.
 Calls block until the registry operation finishes; a busy registry can return a timeout.
 Deletion may be partial if storage fails; do not automatically retry an entire script.
 
 ```lua
 return require("app").publish("example_app")
 ```
-App publication does not launch the App. Launcher and MCP start Apps through the
-shared native App service, which submits ordinary Lua Runtime jobs.
+App publication does not launch the App.
 
 ## MCP App development
 

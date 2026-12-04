@@ -11,3 +11,20 @@ Concurrent callers may send and publish ingress. One outbound send per channel i
 To stop a backend, call `drain_platform`: it disables new calls and waits for existing leases, then stop the provider's own tasks and unregister. A timeout retains the live backend and can be retried. Terminal gateway `stop` disables all admission and drains all channels. Delete requires a stopped gateway, all backends unregistered, and host callers quiesced. Self-draining from a callback is rejected, including through nested calls to another gateway.
 
 Text/caption/payload limits are 64 KiB; chat/message/sender IDs 95 bytes; paths 255 bytes. Limits reject the whole input, never truncate it. Unsupported image/file operations return `ESP_ERR_NOT_SUPPORTED`; backend failures are preserved. A successful send means the backend accepted the operation, not that a remote user read it. Each synchronous request may borrow a control context. Admission checks cancellation/deadline before invoking the provider; providers use `check_control` and `remaining_ms` at transport boundaries. The deadline uses monotonic microseconds, and controls must not escape into background tasks. Transport limits and in-flight cancellation support are additional constraints documented by each provider.
+
+## Asynchronous sends
+
+The Gateway also provides `claw_im_gateway_send_message_async`: it copies
+text/options, queues the request and completes exactly once after the backend
+returns. The worker pool (default four, capped by platform capacity) starts lazily
+and skips occupied platforms while preserving platform FIFO order, so one slow
+backend does not occupy the other workers and the Router needs no Lua job or
+forwarding worker. The default quota is 16 outstanding sends / 256 KiB, shared
+with synchronous text/media APIs. Queue and active SDK calls retain backend leases
+and quota through completion. Rejection transfers no callback ownership. Stop
+cancels queued work and waits for a real SDK return; timeout never frees its owner.
+The synchronous Lua API remains synchronous and does not enter this queue.
+
+Native coordinators may use `claw_im_gateway_try_send_message_async`; a busy
+platform returns `ESP_ERR_NOT_FINISHED` without accepting a request or callback.
+This lets Router park unaccepted work and keep other targets progressing.

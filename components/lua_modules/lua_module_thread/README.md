@@ -33,10 +33,6 @@ end
 
 Progress sequences and dropped-byte counters use Lua integers. Counts above the build's maximum Lua integer are returned as exact decimal strings.
 
-Test builds with `CONFIG_CLAW_THREAD_IPC_BENCHMARK=y` can run the same-board round-trip and cancellation scripts from the bundled module tests. Each transport runs 10,000 round trips for 32 and 512 bytes. The backing allocation count covers the two endpoints or named queues during the measured loop. The Lua VM and RTOS have independent allocation costs.
-
-The first Mosaico run records cold startup, steady latency, throughput and heap snapshots. [Device measurements](IPC_BENCHMARKS.md)
-
 ## API
 
 ### `thread`
@@ -52,7 +48,7 @@ All job operations return `nil, {code, message}` when rejected. Jobs and named s
 
 Paths are absolute and under the configured SYSTEM/DATA roots. `args` is a table encoded as a JSON object and becomes the child's global `args`. `opts.timeout_ms` defaults to the runtime deadline; explicit `0` adds no deadline, but cannot extend the parent's deadline. Async options also accept `name`, `exclusive`, and `replace`. Replacement cancels the conflicting job and returns `busy` until cleanup finishes; retry submission only after checking the old job.
 
-Children share the parent's Lua allocation budget. Parent cancellation propagates to descendants; cancelling one child leaves its parent and siblings running. Synchronous children do not acquire another worker slot. Asynchronous submissions return `busy` when ordinary worker capacity is full. Runtime limits are configured under **Lua runtime budgets** in Kconfig.
+Children share the parent's Lua allocation budget. Parent cancellation propagates to descendants; cancelling one child leaves its parent and siblings running. Synchronous children do not acquire another worker slot. Asynchronous submissions return `busy` when ordinary worker capacity is full.
 
 ### `thread.sync`
 

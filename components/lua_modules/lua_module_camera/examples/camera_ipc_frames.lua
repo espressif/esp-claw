@@ -1,4 +1,5 @@
--- XIAO ESP32S3 Sense, CONFIG_CLAW_THREAD_IPC_BENCHMARK=y, timeout_ms=0.
+-- XIAO ESP32S3 Sense, CONFIG_CLAW_THREAD_IPC_BENCHMARK=y, two camera buffers, timeout_ms=0.
+-- Times 640x480 JPEG capture natively, then across Lua jobs: fps, peak borrowed buffers, returned frames.
 local thread, camera, image = require("thread"), require("camera"), require("image")
 local ipc, bench = thread.ipc, assert(thread.benchmark)
 local script = bench.context()

@@ -52,7 +52,3 @@ pagination or remote file/object references for larger results.
 Supported negotiated protocol versions: `2025-03-26`, `2025-06-18`,
 `2025-11-25`. The client accepts JSON responses and streamed SSE responses to
 POST requests. It does not maintain a separate GET subscription stream.
-
-Host verification: `python3 components/lua_modules/lua_module_mcp/test_host/run_tests.py`.
-The test compiles the actual pinned MCP SDK and production Lua/runtime sources
-with ASan/UBSan; only HTTP, mDNS and ESP platform services are doubles.

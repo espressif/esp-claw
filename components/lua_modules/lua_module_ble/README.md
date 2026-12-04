@@ -209,7 +209,7 @@ ble.smp_config({
 `write_authenticated` also require a MITM-capable SMP config. Encrypted-only
 permissions work with the default Just Works policy.
 
-Bond persistence requires `CONFIG_BT_NIMBLE_NVS_PERSIST=y`. If
+Bonds survive a reboot only when the firmware persists them. If
 `require_bond_persist = true` and persistence is disabled, `ble.init()` returns
 `nil, "ble_smp_nvs_persist_disabled"`.
 

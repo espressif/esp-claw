@@ -89,8 +89,8 @@ positions in that inspection result.
 
 `lvgl.screenshot(path, {max_bytes=4194304}?)` renders the active application
 screen and saves a lossless PNG. It captures the application's LVGL scene,
-not physical scanout or system overlay layers. It requires `LV_USE_SNAPSHOT`
-(enabled in application defaults). A disabled renderer returns `not_supported`.
+not physical scanout or system overlay layers. Firmware without snapshot support
+returns `not_supported`.
 The `.png` path must be writable DATA and must not exist. Success returns
 `{path,mime_type="image/png",width,height,bytes,captured_at_us}`; the timestamp is
 a decimal string of monotonic device microseconds. The PNG can be passed to

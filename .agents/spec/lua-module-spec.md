@@ -43,7 +43,7 @@ Do not add new top-level source directories without updating this spec and the b
 
 ## README.md Rules
 
-`README.md` is the required module document. It is synced into the firmware as agent-facing operating instructions, so it must stay accurate for users and AI to develop with. Module discovery, not bundled documentation, is authoritative for availability.
+`README.md` is the required module document and its only readers are LLMs: it is synced into the firmware for the on-device Agent and served to MCP clients through `lua.reference` and `app.reference`. It is the module's Lua API reference. Module discovery, not bundled documentation, is authoritative for availability.
 
 It must describe:
 
@@ -51,15 +51,16 @@ It must describe:
 - Which Lua APIs or reusable Lua libraries it provides.
 - How to call those APIs.
 - Arguments, return values, error behavior, cancellation, and cleanup requirements.
-- Hardware resource ownership, native resource limits, blocking behavior, and concurrency limits when relevant.
+- Hardware resource ownership, resource limits, blocking behavior, and concurrency limits when relevant.
 
 Rules:
 
 - Document only APIs and libraries that actually exist.
 - Do not describe planned or unimplemented functions.
-- Do not describe unnecessary internal implementation details.
 - Keep examples short and directly runnable when possible.
 - For hardware modules, include close/deinit requirements and safe GPIO guidance.
+- Describe what a caller observes, not how the firmware is built. Kconfig options, native C APIs, task and memory placement, source-tree layout, licenses, test or verification commands, benchmark procedures and results, and change history do not belong here. Put native services and build configuration in `src/native.md`, option details in the Kconfig help, and measurements in a separate document next to the README.
+- When a capability depends on the firmware build, say that it may be absent and how the call reports it, without naming the option.
 
 ## examples Directory
 
@@ -115,6 +116,7 @@ Rules:
 - C-backed modules export one `claw_lua_module_desc_t` from their header. Stateless modules use `CLAW_LUA_MODULE_DEFINE`; modules needing a service handle document the context the application must pass when adding the descriptor.
 - C code must avoid dangling pointers and must clearly define resource ownership.
 - Critical error paths should have concise log entries.
+- Developer documentation for native services, their C API and build configuration lives in `src/native.md` (or `src/native_<part>.md` for several services). It is not synced into the firmware.
 
 ## CMakeLists.txt Rules
 

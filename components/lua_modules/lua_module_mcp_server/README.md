@@ -1,34 +1,14 @@
 # MCP App and Lua development server
 
-The application owns this native C Streamable HTTP server and borrows the existing
-Lua Runtime. It does not create another scheduler, tool worker, or Lua callback
-registry. The endpoint is the host-configured `/mcp` (default port 18791).
+The device serves Streamable HTTP MCP at `/mcp` (default port 18791).
 
 ## Development mode
 
-Build with `CONFIG_APP_MCP_SERVER=y` and explicitly opt in with
-`CONFIG_APP_MCP_DEVELOPMENT=y`. The host starts the listener after Lua Runtime
-initialization when the `mcp_server_enabled` service setting is true. The runtime
-service switch can stop/resume the listener without a reboot. Development mode
-is off by default; it retains the existing **unauthenticated trusted-LAN policy**.
-It is not an OAuth endpoint and must not be exposed as a public development service.
-Browser Origin headers are rejected.
-
-`CONFIG_APP_MCP_STACK_PSRAM` places the 12 KiB HTTP task stack in PSRAM;
-it defaults on when PSRAM, external task stacks and Flash auto-suspend are enabled.
-Flash auto-suspend is required because this task uploads files and creates query
-VMs that may access Flash. Other configurations retain the internal stack.
-PSRAM stack allocation failure fails listener startup without an internal fallback.
-FreeRTOS task control blocks, synchronization and some network control state
-still consume internal RAM. The host's native config selects the stack policy
-with `http_stack_in_psram`; it must ensure the same platform prerequisites.
-
-Mosaico additionally allocates mDNS protocol state and scratch buffers dynamically
-in PSRAM for the responder lifetime, with its singleton root in external BSS.
-Task control blocks and synchronization are allocated dynamically in internal RAM.
-Stopping this listener releases the shared mDNS responder; a later discovery
-query restarts it under the discovery object's mutex. This removes MCP/mDNS
-internal static storage without eliminating their active internal heap usage.
+Development tools are present only when the firmware includes them, and the
+listener runs while the `mcp_server_enabled` service setting is true; changing
+the setting stops or resumes it without a reboot. Development mode is an
+**unauthenticated trusted-LAN endpoint**. It is not an OAuth endpoint and must
+not be exposed as a public development service. Browser Origin headers are rejected.
 
 Connect a Streamable HTTP MCP client to `http://DEVICE_IP:18791/mcp`. The supported
 protocol versions are `2025-03-26`, `2025-06-18`, and `2025-11-25`. Initialize once,
@@ -46,8 +26,7 @@ JPEG upload requirements and device preflight. For other Apps, use `app.referenc
 `app.begin/upload/files/validate/install/start/status/logs/stop/remove/discard`
 workflow. `app.list` inspects installed packages and their revisions. The App
 module README defines file budgets, update preconditions, lifetime and recovery.
-App startup is shared with Launcher; development tools do not create a separate
-App scheduler. Installed packages persist independently of the MCP session.
+Installed packages persist independently of the MCP session.
 
 | Tool | Behavior |
 | --- | --- |
@@ -68,17 +47,16 @@ App scheduler. Installed packages persist independently of the MCP session.
 Index pages hold up to 16 entries. Content/result pages default to 8192 bytes and
 return `next_offset` and `has_more`; follow that cursor on a UTF-8 boundary. A
 range too small to contain the next character fails explicitly. References include
-source byte lengths and SHA-256 hashes. The same build-generated catalogue feeds
-both external clients and the device's builtin module documentation; it can include
-docs for a disabled module, so Runtime discovery remains authoritative.
+source byte lengths and SHA-256 hashes. The catalogue can include docs for a
+disabled module, so Runtime discovery remains authoritative.
 
 Resources expose `espclaw://lua/guide` and `espclaw://app/{quickstart,spec,guide,example}`
 when App development is available. Read `espclaw://lua/docs/{module}` for a
 document up to 32 KiB, `/sections` for its JSON section list or `/sections/{section}`
 for a specific section. The matching tools retain 8 KiB content pagination;
-section offsets are relative to the section start. Introspection and compilation use a fixed, read-only managed VM
-on the HTTP task with a one-second deadline and the normal Lua allocation budget;
-they do not consume worker slots or retained job history.
+section offsets are relative to the section start. Introspection and compilation
+have a one-second deadline and the normal Lua allocation budget; they do not
+consume worker slots or retained job history.
 
 ## File and task ownership
 
@@ -105,7 +83,7 @@ automatically; if a submission reply is lost, inspect jobs before submitting aga
 
 ## Explicit script exports
 
-`require("mcp_server")` still exports existing Lua files. Registrations survive the
+`require("mcp_server")` exports existing Lua files. Registrations survive the
 registering VM and are restored by a startup workflow after reboot:
 
 ```lua
@@ -127,22 +105,8 @@ The script receives global `args` and returns ordinary Lua values. Script export
 wait at most 20 ms, then return a Runtime snapshot; nonterminal status is acceptance,
 not completion. Development clients inspect it with `lua.jobs`; deployments without
 development tools can explicitly export their own scoped `thread.get/tail/stop`
-reader scripts. This replaces the old blocking-until-complete call behavior.
+reader scripts.
 
 `start()` and `stop()` return status objects. An MCP job cannot stop its own server.
 Disabled services return `nil,{code="unavailable",message}`. Invalid Lua types
-raise errors; other failures return `nil,{code,message}`. The host owns lifecycle,
-HTTP ports and discovery identity; bindings borrow a stable service reference.
-
-## Verification
-
-```sh
-python3 components/lua_modules/lua_module_mcp_server/test_host/native/run_tests.py
-python3 components/build_support/lua_module_builder/test_host/test_reference_index.py
-python3 tools/mcp_device/verify.py http://DEVICE_IP --report /tmp/mcp-verification.json
-```
-
-The host suite uses production Lua Runtime, native HTTP/protocol code and ASan/UBSan
-with only HTTP sockets, mDNS and ESP services doubled. The device suite performs
-real uploads, syntax checks, saturated-worker queries, logs, cancellation, timeout,
-traceback and paginated Unicode-result checks, and confirms an unchanged Boot ID.
+raise errors; other failures return `nil,{code,message}`.
