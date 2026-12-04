@@ -12,7 +12,7 @@ import re
 import sys
 from pathlib import Path
 
-from lua_sync_common import ComponentSource, LuaSyncConsole, LuaSyncError, collect_build_component_sources
+from lua_sync_common import ComponentSource, LuaSyncConsole, LuaSyncError, collect_lua_module_sources
 
 
 console = LuaSyncConsole()
@@ -23,7 +23,7 @@ GENERATED_SKILL_ID = 'builtin_lua_modules'
 GENERATED_SKILL_FILE = 'SKILL.md'
 GENERATED_SKILL_META = {
     'name': 'builtin_lua_modules',
-    'description': 'Activate before writing Lua that requires a module: lists available modules and how to read their docs and example tests.',
+    'description': 'Activate before writing Lua that requires a module: lists available modules and how to read their docs and examples.',
 }
 
 
@@ -33,18 +33,22 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def collect_lua_module_test_script_entries(sources: list[ComponentSource]) -> list[dict]:
+EXAMPLES_DIR_NAME = 'examples'
+EXAMPLES_SKILL_PATH = f'scripts/builtin/{EXAMPLES_DIR_NAME}'
+
+
+def collect_lua_module_example_entries(sources: list[ComponentSource]) -> list[dict]:
     entries: list[dict] = []
 
     for source in sources:
-        test_dir = source.root / 'test'
-        if not test_dir.is_dir():
+        examples_dir = source.root / EXAMPLES_DIR_NAME
+        if not examples_dir.is_dir():
             continue
 
-        for script_path in sorted(test_dir.rglob('*.lua')):
+        for script_path in sorted(examples_dir.rglob('*.lua')):
             if not script_path.is_file():
                 continue
-            relative_path = script_path.relative_to(test_dir)
+            relative_path = script_path.relative_to(examples_dir)
             entries.append({'source_name': source.name, 'script_path': script_path.resolve(), 'file': str(relative_path)})
 
     entries.sort(key=lambda entry: (str(entry['source_name']), str(entry['file'])))
@@ -56,15 +60,15 @@ def collect_lua_module_skill_entries(sources: list[ComponentSource]) -> list[dic
 
     for doc_entry in collect_lua_module_doc_entries(sources):
         source_name = str(doc_entry['source_name'])
-        entry = entries_by_source.setdefault(source_name, {'source_name': source_name, 'docs': [], 'doc_paths': [], 'tests': [], 'test_paths': []})
+        entry = entries_by_source.setdefault(source_name, {'source_name': source_name, 'docs': [], 'doc_paths': [], 'examples': [], 'example_paths': []})
         entry['docs'].append(str(doc_entry['file']))
         entry['doc_paths'].append(Path(doc_entry['doc_path']))
 
-    for test_entry in collect_lua_module_test_script_entries(sources):
-        source_name = str(test_entry['source_name'])
-        entry = entries_by_source.setdefault(source_name, {'source_name': source_name, 'docs': [], 'doc_paths': [], 'tests': [], 'test_paths': []})
-        entry['tests'].append(str(test_entry['file']))
-        entry['test_paths'].append(Path(test_entry['script_path']))
+    for example_entry in collect_lua_module_example_entries(sources):
+        source_name = str(example_entry['source_name'])
+        entry = entries_by_source.setdefault(source_name, {'source_name': source_name, 'docs': [], 'doc_paths': [], 'examples': [], 'example_paths': []})
+        entry['examples'].append(str(example_entry['file']))
+        entry['example_paths'].append(Path(example_entry['script_path']))
 
     return sorted(entries_by_source.values(), key=lambda entry: str(entry['source_name']))
 
@@ -81,12 +85,12 @@ def module_name(source_name: str) -> str:
 
 def render_read_example(entries: list[dict]) -> list[str]:
     # Reference only files synced for this build; optional modules may be absent.
-    example = next((entry for entry in entries if entry['tests']), entries[0])
+    example = next((entry for entry in entries if entry['examples']), entries[0])
     name = module_name(str(example['source_name']))
-    test = f' {{CUR_SKILL_DIR}}/scripts/builtin/test/{example["tests"][0]}' if example['tests'] else ''
+    script = f' {{CUR_SKILL_DIR}}/{EXAMPLES_SKILL_PATH}/{example["examples"][0]}' if example['examples'] else ''
     return ['```lua',
             'for _, m in ipairs(require("runtime").modules()) do',
-            f'    if m.name == "{name}" then return require("sh").run("cat " .. m.documentation .. "{test}") end',
+            f'    if m.name == "{name}" then return require("sh").run("cat " .. m.documentation .. "{script}") end',
             'end',
             '```']
 
@@ -94,22 +98,22 @@ def render_read_example(entries: list[dict]) -> list[str]:
 def render_generated_skill(entries: list[dict]) -> str:
     lines = ['---', json.dumps(GENERATED_SKILL_META, indent=2), '---', '', '# Builtin Lua Modules', '']
     if not entries:
-        lines.extend(['No compiled lua_module/lua_driver component currently provides markdown docs or test scripts.', ''])
+        lines.extend(['No compiled lua_module/lua_driver component currently provides markdown docs or examples.', ''])
         return '\n'.join(lines)
 
     lines.extend(['Use only documented functions. Find a module in `require("runtime").modules()` and read its '
                   '`documentation` file with `require("sh").run("cat " .. path)`; a module absent from that list is '
-                  'unavailable. Read a doc and an example test in one `lua_exec`:',
+                  'unavailable. Read a doc and an example in one `lua_exec`:',
                   ''])
     lines.extend(render_read_example(entries))
     lines.extend(['', 'Load each module with `local name = require("name")`; modules are not globals. Edit existing files with '
                   '`require("sh").edit(path, old, new)`, which matches exact text, unlike `string.gsub` patterns.'])
-    tested = [entry for entry in entries if entry['tests']]
-    if tested:
-        lines.extend(['', 'Example tests, under `{CUR_SKILL_DIR}/scripts/builtin/test/`:', '',
-                      '| Module | Tests |', '| --- | --- |'])
-        lines.extend(f'| `{module_name(str(entry["source_name"]))}` | {render_table_cell(entry["tests"])} |'
-                     for entry in tested)
+    with_examples = [entry for entry in entries if entry['examples']]
+    if with_examples:
+        lines.extend(['', f'Examples, under `{{CUR_SKILL_DIR}}/{EXAMPLES_SKILL_PATH}/`:', '',
+                      '| Module | Examples |', '| --- | --- |'])
+        lines.extend(f'| `{module_name(str(entry["source_name"]))}` | {render_table_cell(entry["examples"])} |'
+                     for entry in with_examples)
     lines.append('')
 
     return '\n'.join(lines)
@@ -180,9 +184,9 @@ def write_reference_index(skill_output_dir: Path, sources: list[ComponentSource]
                     raise LuaSyncError('App quickstart exceeds the 8192-byte reference budget')
                 files.append(('quickstart', module, quickstart_output,
                               f'skills/{GENERATED_SKILL_ID}/scripts/app_quickstart.json'))
-        for path in sorted((source.root / 'test').rglob('*.lua')):
+        for path in sorted((source.root / EXAMPLES_DIR_NAME).rglob('*.lua')):
             files.append(('example', module, path,
-                          f'skills/{GENERATED_SKILL_ID}/scripts/builtin/test/{path.relative_to(source.root / "test")}'))
+                          f'skills/{GENERATED_SKILL_ID}/{EXAMPLES_SKILL_PATH}/{path.relative_to(source.root / EXAMPLES_DIR_NAME)}'))
         for path in sorted((source.root / 'lib').rglob('*.md')):
             relative = path.relative_to(source.root / 'lib')
             files.append(('doc', str(relative.with_suffix('')).replace('/', '.'), path,
@@ -214,7 +218,7 @@ def main() -> int:
     build_dir = Path(args.build_dir).resolve()
     skill_output_dir = Path(__file__).resolve().parents[1] / 'skills'
 
-    sources = collect_build_component_sources(build_dir, name_prefix=('lua_module_', 'lua_driver_'))
+    sources = collect_lua_module_sources(build_dir)
     entries = collect_lua_module_skill_entries(sources)
     write_generated_skill(skill_output_dir, entries)
     write_reference_index(skill_output_dir, sources)

@@ -1,6 +1,6 @@
 # Lua IR
 
-The `ir` module sends and receives infrared remote-control signals through the RMT peripheral, and converts between protocol fields (a NEC address and command, an air-conditioner state, ...) and raw IR waveforms. The firmware registers it when `CONFIG_APP_LUA_MODULE_IR` is enabled.
+The `ir` module sends and receives infrared remote-control signals through the RMT peripheral, and converts between protocol fields (a NEC address and command, an air-conditioner state, ...) and raw IR waveforms.
 
 ```lua
 local ir = require("ir")
@@ -254,8 +254,6 @@ Top-level keys; any other key is rejected:
 - A check is `{"op": "sum" | "xor" | "copy", "target": unit, "units": [...]}`, or uses `"first"` and `"count"` instead of `units`. `sum` adds the source units and `bias`, `xor` XORs them, and both write the result, truncated to one unit, to `target`. `copy` copies the source units to `target`, `target + 1`, and so on. Units are bytes, or nibbles when `nibble` is `true` (unit `2k` is the high nibble of byte `k`); `byte_target` keeps the target in bytes. `invert` inverts the written value.
 - Every array of a message (`steps`, `symbols`, `widths`, `fields`, `segments`, `raw`, `checks`, `units`) and `messages` itself hold at most 255 items; longer arrays raise `too large`.
 
-[`protocols/`](protocols/) in the component source records where the builtin air-conditioner tables come from and how the IRext codesets are generated; it is not part of the firmware image.
-
 ## Frames
 
 ### `ir.frame(config)`
@@ -299,7 +297,7 @@ At least one of `tx_gpio` and `rx_gpio` is required:
 | `signal_range_min_ns` | 1250 | Receive default: shorter pulses are filtered as glitches |
 | `signal_range_max_ns` | 60,000,000 | Receive default: a space this long ends the frame |
 
-- `carrier_hz`, the resolutions, and `rx_max_symbols` default to the Kconfig values below.
+- The `carrier_hz`, resolution and `rx_max_symbols` defaults above are the stock firmware values; a firmware build may change them.
 - Unknown keys raise `ir.device: unknown field`. TX, RX, and ctrl must be different GPIOs that support their direction, otherwise `ir.device: invalid configuration` is raised.
 - The GPIOs are claimed when the device is created. A GPIO already claimed by another device or driver raises `ir.device: resource claim failed`.
 - `signal_range_max_ns × rx_resolution_hz` must fit in the RMT idle counter (32767 ticks on chips such as the ESP32-S3); the default 60 ms at 500 kHz fits and covers the 40 ms gaps of long air-conditioner frames. The hardware glitch filter also caps `signal_range_min_ns` at a few microseconds. Values beyond these limits fail when receiving starts.
@@ -368,16 +366,6 @@ assert(ok, err)
 - Set `ctrl_gpio` and `ctrl_active_level` only when the board has an enable line for its IR circuit, using the board schematic.
 - Use free GPIOs suitable for the connected hardware. Avoid strapping pins, flash and PSRAM pins, USB pins, and the console UART pins.
 
-## Kconfig
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `CONFIG_APP_LUA_MODULE_IR` | `n` | Build and register the module |
-| `CONFIG_LUA_MODULE_IR_DEFAULT_CARRIER_HZ` | 38000 (30000–56000) | Default `carrier_hz` |
-| `CONFIG_LUA_MODULE_IR_DEFAULT_TX_RESOLUTION_HZ` | 1000000 | Default `tx_resolution_hz` |
-| `CONFIG_LUA_MODULE_IR_DEFAULT_RX_RESOLUTION_HZ` | 500000 | Default `rx_resolution_hz` |
-| `CONFIG_LUA_MODULE_IR_RX_MAX_SYMBOLS` | 512 (32–2048) | Default `rx_max_symbols`; raise it to capture long frames in one shot |
-
 ## Example
 
 Send an air-conditioner state, then learn a key from a TV remote, try to decode it as NEC, and replay it:
@@ -403,14 +391,10 @@ device:close()
 assert(ok, err)
 ```
 
-## Tests
+## Examples
 
-The scripts in `test/` are bundled with the `builtin_lua_modules` skill. `ir_codec.lua`, `ir_json_protocols.lua`, `ir_protocol_register.lua`, and `ir_remote_lib.lua` need no hardware. The following need a board with IR TX and RX; they default to the ESP32-S3-BOX-3 pins, which `args` can override:
+The scripts in `examples/` are bundled with the `builtin_lua_modules` skill. They need a board with IR TX and RX; they default to the ESP32-S3-BOX-3 pins, which `args` can override:
 
 - `ir_device_smoke.lua`: device API contract.
 - `ir_learn_replay.lua`: learns a key from a remote within 5 s and replays it.
 - `ir_loopback.lua`: TX→RX loopback on one board. With `args.protocols = true` it encodes, sends, receives, and decodes every builtin protocol, which emits real remote codes.
-
-## Licenses
-
-The license of the IRext codesets is in [`protocols/LICENSE.IRext`](protocols/LICENSE.IRext) in the component source.

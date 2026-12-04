@@ -1,0 +1,222 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#include <stdio.h>
+
+#include "claw_test_lua.h"
+#include "claw_test_runner.h"
+#include "display_core.h"
+#include "display_service.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "lua_image.h"
+#include "lua_module_display.h"
+#include "lua_module_json.h"
+#include "lua_module_runtime.h"
+#include "lua_module_storage.h"
+#include "lua_module_system.h"
+#include "lua_module_time.h"
+#include "unity.h"
+
+#define DISPLAY_PATH_BYTES   256
+#define DISPLAY_ARGS_BYTES   (2 * DISPLAY_PATH_BYTES)
+#define DISPLAY_OPEN_POLLS   10000
+#define DISPLAY_CAPTURE_SIZE 2
+#define DISPLAY_RGB565_BITS  16
+#define DISPLAY_RGB888_BITS  24
+#define DISPLAY_IMAGE_FILE   "display_image.png"
+// 8x8 RGB gradient PNG, small enough to pass through job args.
+#define DISPLAY_IMAGE_PNG_HEX                                                                                          \
+    "89504e470d0a1a0a0000000d49484452000000080000000808020000004b6d29dc0000006c4944415478da15cd41150051084251a3188528" \
+    "467951884214a2cc1f975c0ece0c3b68b881c143860e33cb2e5a6e61f192a5fb40ac903881b088a81e1c7be8b883c3478ede837fe0555ff8" \
+    "9f21d0f76ecc1a99f31fdbc4d40fc20685cb5f7648681e942d2ad77fc225a5e503c67b5801573936f20000000049454e44ae426082"
+
+CLAW_TEST_LUA_EMBEDDED(display_contract_lua);
+CLAW_TEST_LUA_EMBEDDED(display_busy_contract_lua);
+CLAW_TEST_LUA_EMBEDDED(display_bdf_font_contract_lua);
+CLAW_TEST_LUA_EMBEDDED(display_image_contract_lua);
+CLAW_TEST_LUA_EMBEDDED(display_perf_contract_lua);
+CLAW_TEST_LUA_EMBEDDED(bdf_to_dfn_lua);
+CLAW_TEST_LUA_EMBEDDED(display_capture_lua);
+CLAW_TEST_LUA_EMBEDDED(display_color_bars_lua);
+CLAW_TEST_LUA_EMBEDDED(display_pixels_demo_lua);
+CLAW_TEST_LUA_EMBEDDED(display_shapes_lua);
+CLAW_TEST_LUA_EMBEDDED(display_text_style_demo_lua);
+
+static const claw_test_lua_script_t s_scripts[] = {
+    CLAW_TEST_LUA_SCRIPT("display_contract.lua", display_contract_lua),
+    CLAW_TEST_LUA_SCRIPT("display_busy_contract.lua", display_busy_contract_lua),
+    CLAW_TEST_LUA_SCRIPT("display_bdf_font_contract.lua", display_bdf_font_contract_lua),
+    CLAW_TEST_LUA_SCRIPT("display_image_contract.lua", display_image_contract_lua),
+    CLAW_TEST_LUA_SCRIPT("display_perf_contract.lua", display_perf_contract_lua),
+    CLAW_TEST_LUA_SCRIPT("bdf_to_dfn.lua", bdf_to_dfn_lua),
+    CLAW_TEST_LUA_SCRIPT("display_capture.lua", display_capture_lua),
+    CLAW_TEST_LUA_SCRIPT("display_color_bars.lua", display_color_bars_lua),
+    CLAW_TEST_LUA_SCRIPT("display_pixels_demo.lua", display_pixels_demo_lua),
+    CLAW_TEST_LUA_SCRIPT("display_shapes.lua", display_shapes_lua),
+    CLAW_TEST_LUA_SCRIPT("display_text_style_demo.lua", display_text_style_demo_lua),
+};
+
+static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
+{
+    (void)ctx;
+    esp_err_t err = lua_module_display_register(runtime);
+    if (err == ESP_OK) {
+        err = lua_module_image_register(runtime);
+    }
+    if (err == ESP_OK) {
+        err = lua_module_json_register(runtime);
+    }
+    if (err == ESP_OK) {
+        err = lua_module_runtime_register(runtime);
+    }
+    if (err == ESP_OK) {
+        err = lua_module_storage_register(runtime, NULL);
+    }
+    if (err == ESP_OK) {
+        err = lua_module_system_register(runtime, NULL);
+    }
+    return err == ESP_OK ? lua_module_time_register(runtime, NULL) : err;
+}
+
+void claw_test_case_setup(void)
+{
+    const claw_test_lua_config_t config = {
+        .scripts = s_scripts, .script_count = sizeof(s_scripts) / sizeof(s_scripts[0]), .install = install,
+    };
+    claw_test_lua_begin(&config);
+}
+
+void claw_test_case_teardown(void)
+{
+    TEST_ASSERT_EQUAL(ESP_OK, claw_test_lua_end());
+}
+
+static void submit(const char *name, const char *args_json, claw_lua_job_id_t id)
+{
+    char path[DISPLAY_PATH_BYTES];
+    claw_test_lua_path(name, path, sizeof(path));
+    const claw_lua_request_t request = {.path = path, .args_json = args_json};
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(claw_test_lua_runtime(), &request, claw_test_lua_context(), id));
+}
+
+static display_service_session_handle_t open_raw_session(void)
+{
+    display_service_session_handle_t session = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_open(&(display_service_session_config_t) {
+        .owner_name = "display_test", .mode = DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW,
+    }, &session));
+    return session;
+}
+
+TEST_CASE("display capture: presented frames become snapshots in either pixel format", "[display]")
+{
+    for (int format = DISPLAY_PIXEL_FORMAT_RGB565; format <= DISPLAY_PIXEL_FORMAT_RGB888; ++format) {
+        for (uint8_t buffers = 1; buffers <= 2; ++buffers) {
+            const display_config_t config = {
+                .session = open_raw_session(),
+                .info = {
+                    .width = DISPLAY_CAPTURE_SIZE, .height = DISPLAY_CAPTURE_SIZE,
+                    .bits_per_pixel = format == DISPLAY_PIXEL_FORMAT_RGB565 ? DISPLAY_RGB565_BITS : DISPLAY_RGB888_BITS
+                },
+                .pixel_format = format, .framebuffer_count = buffers,
+            };
+            display_handle_t screen;
+            TEST_ASSERT_EQUAL(ESP_OK, display_create(&config, &screen));
+            const uint8_t *pixels;
+            TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, display_snapshot(screen, &pixels));
+            TEST_ASSERT_EQUAL(ESP_OK, display_begin(screen, true, (display_color_t) {
+                .r = 255, .a = 255
+            }));
+            TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, display_snapshot(screen, &pixels));
+            bool updated = false;
+            TEST_ASSERT_EQUAL(ESP_OK, display_present(screen, false, &updated));
+            TEST_ASSERT_TRUE(updated);
+            TEST_ASSERT_EQUAL(ESP_OK, display_snapshot(screen, &pixels));
+            if (format == DISPLAY_PIXEL_FORMAT_RGB565) {
+                TEST_ASSERT_EQUAL_HEX8_ARRAY(((const uint8_t[]) {
+                    0x00, 0xf8
+                }), pixels, 2);
+            } else {
+                TEST_ASSERT_EQUAL_HEX8_ARRAY(((const uint8_t[]) {
+                    0x00, 0x00, 0xff
+                }), pixels, 3);
+            }
+            TEST_ASSERT_EQUAL(ESP_OK, display_begin(screen, true, (display_color_t) {
+                .g = 255, .a = 255
+            }));
+            TEST_ASSERT_EQUAL(ESP_OK, display_present(screen, false, &updated));
+            TEST_ASSERT_TRUE(updated);
+            TEST_ASSERT_EQUAL(ESP_OK, display_snapshot(screen, &pixels));
+            if (format == DISPLAY_PIXEL_FORMAT_RGB565) {
+                TEST_ASSERT_EQUAL_HEX8_ARRAY(((const uint8_t[]) {
+                    0xe0, 0x07
+                }), pixels, 2);
+            } else {
+                TEST_ASSERT_EQUAL_HEX8_ARRAY(((const uint8_t[]) {
+                    0x00, 0xff, 0x00
+                }), pixels, 3);
+            }
+            TEST_ASSERT_EQUAL(ESP_OK, display_delete(screen));
+            TEST_ASSERT_FALSE(display_service_has_exclusive_session());
+        }
+    }
+}
+
+TEST_CASE("display contract: drawing, dirty tracking and repeated open/close", "[display]")
+{
+    claw_test_lua_expect_file("display_contract.lua", "{\"cycles\":20}", CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("display busy: one job owns the screen until it exits", "[display]")
+{
+    claw_lua_job_id_t holder;
+    submit("display_busy_contract.lua", "{\"hold_ms\":1000}", holder);
+    for (unsigned i = 0; i < DISPLAY_OPEN_POLLS && !display_service_has_exclusive_session(); ++i) {
+        vTaskDelay(1);
+    }
+    TEST_ASSERT_TRUE(display_service_has_exclusive_session());
+    claw_test_lua_expect_file("display_busy_contract.lua", "{\"expect_busy\":true}", CLAW_LUA_JOB_DONE, NULL);
+    claw_test_lua_wait(holder, CLAW_LUA_JOB_DONE, NULL);
+    // A job that fails while holding the screen must release it on exit.
+    claw_test_lua_expect_file("display_busy_contract.lua", "{\"exit_without_close\":true,\"raise_error\":true}", CLAW_LUA_JOB_FAILED, NULL);
+    TEST_ASSERT_FALSE(display_service_has_exclusive_session());
+}
+
+TEST_CASE("display perf: repeated presents report steady dirty regions", "[display]")
+{
+    claw_test_lua_expect_file("display_perf_contract.lua", "{\"frames\":10}", CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("display image: every fit mode draws, invalid input leaves the frame clean", "[display]")
+{
+    char path[DISPLAY_PATH_BYTES], args[DISPLAY_ARGS_BYTES];
+    claw_test_lua_path(DISPLAY_IMAGE_FILE, path, sizeof(path));
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"path\":\"%s\",\"hex\":\"%s\"}", path, DISPLAY_IMAGE_PNG_HEX) <
+                (int)sizeof(args));
+    claw_test_lua_expect_code("local bytes = args.hex:gsub('%x%x', function(b) return string.char(tonumber(b, 16)) end)\n"
+                              "local file <close> = assert(io.open(args.path, 'wb'))\n"
+                              "assert(file:write(bytes) and file:close())\n"
+                              "return true", args, CLAW_LUA_JOB_DONE, NULL);
+    TEST_ASSERT(snprintf(args, sizeof(args), "{\"image_path\":\"%s\"}", path) < (int)sizeof(args));
+    claw_test_lua_expect_file("display_image_contract.lua", args, CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("display BDF fonts convert to DFN and render with native metrics", "[display]")
+{
+    claw_test_lua_expect_file("display_bdf_font_contract.lua", "{\"action\":\"prepare\"}", CLAW_LUA_JOB_DONE, NULL);
+    claw_test_lua_expect_file("bdf_to_dfn.lua", "{\"input\":\"display_font_contract.bdf\",\"output\":\"display_font_contract.dfn\"}",
+                              CLAW_LUA_JOB_DONE, NULL);
+    claw_test_lua_expect_file("display_bdf_font_contract.lua", "{\"action\":\"verify\"}", CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("display examples draw on the headless screen", "[display][example]")
+{
+    static const char *const demos[] = {"display_color_bars.lua", "display_pixels_demo.lua", "display_shapes.lua", "display_text_style_demo.lua"};
+    for (size_t i = 0; i < sizeof(demos) / sizeof(demos[0]); i++) {
+        claw_test_lua_expect_file(demos[i], NULL, CLAW_LUA_JOB_DONE, NULL);
+    }
+    claw_test_lua_expect_file("display_capture.lua", NULL, CLAW_LUA_JOB_DONE, ".png");
+}

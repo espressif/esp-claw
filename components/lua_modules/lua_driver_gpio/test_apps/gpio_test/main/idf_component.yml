@@ -1,0 +1,7 @@
+dependencies:
+  lua_driver_gpio:
+    path: ../../..
+  lua_module_runtime:
+    path: ../../../../lua_module_runtime
+  lua_module_time:
+    path: ../../../../lua_module_time

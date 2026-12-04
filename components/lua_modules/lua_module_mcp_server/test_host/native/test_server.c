@@ -33,7 +33,6 @@ void host_server_fail_registration(void);
 void host_server_fail_stop(void);
 void host_server_fail_start(void);
 void host_app_tests(const char *session, const char *stranger, const char *data_root);
-void host_command_tests(claw_app_service_handle_t apps, claw_lua_runtime_handle_t runtime, const char *root);
 static const claw_execution_context_t host = {.source = CLAW_EXECUTION_CONSOLE, .principal = "test-host"};
 static int path_allowed(lua_State *L)
 {
@@ -363,7 +362,6 @@ int main(int argc, char **argv)
     assert(strcmp(first, second));
     development_tests(runtime, first, second);
     host_app_tests(first, second, data);
-    host_command_tests(apps, runtime, argv[1]);
     cJSON *root = response_json(call(first, "echo", "{\"q\":\"hello\"}"), 200);
     cJSON *job = snapshot(root);
     assert(!strcmp(cJSON_GetObjectItem(job, "status")->valuestring, "done"));

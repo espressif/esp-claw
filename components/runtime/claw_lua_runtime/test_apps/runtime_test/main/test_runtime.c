@@ -1,0 +1,698 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#include <assert.h>
+#include <errno.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include "cJSON.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "claw_lua_ipc.h"
+#include "claw_lua_module.h"
+#include "claw_lua_value.h"
+#include "claw_task.h"
+#include "claw_test_runner.h"
+#include "lauxlib.h"
+#include "lua_module_thread.h"
+#include "unity.h"
+
+#define RUNTIME_WAIT_POLLS       5000
+#define RUNTIME_POLL_TICKS       1
+#define RUNTIME_BLOCK_MS         100
+// The test task polls and cancels above the Lua job workers (priority 5), as a real controller would.
+#define RUNTIME_CONTROL_PRIORITY 6
+#define RUNTIME_STOP_TIMEOUT_MS  1000
+#define RUNTIME_DIR_MODE         0700
+#define RUNTIME_RESULT_TTL_S     600
+#define RUNTIME_LOG_BYTES        256
+#define RUNTIME_ROUTER_JOBS      4
+// The environment script performs dozens of file operations, which take seconds on flash-backed FATFS.
+#define RUNTIME_FILE_JOB_TIMEOUT_MS 20000
+
+extern const char environment_lua_start[] asm("_binary_environment_lua_start");
+extern const char environment_lua_end[] asm("_binary_environment_lua_end");
+
+typedef struct {
+    char *root, *data, *system, *temp, *results;
+    claw_lua_runtime_config_t config;
+    claw_lua_runtime_handle_t runtime;
+} runtime_fixture_t;
+
+static runtime_fixture_t s_fx;
+static UBaseType_t s_saved_priority;
+static atomic_uint s_effects;
+static atomic_uint s_cleanup_count;
+static atomic_bool s_fail_next_task;
+static atomic_int_fast64_t s_time_offset_us;
+static const char *s_mount_root;
+
+static const claw_execution_context_t s_context = {
+    .source = CLAW_EXECUTION_MODEL, .principal = "test", .session_id = 1, .agent_id = 42
+};
+static const claw_execution_context_t s_other = {
+    .source = CLAW_EXECUTION_MODEL, .principal = "test", .session_id = 2, .agent_id = 42
+};
+static const claw_execution_context_t s_router = {.source = CLAW_EXECUTION_ROUTER, .principal = "router"};
+
+int __real_mkdir(const char *path, mode_t mode);
+int __wrap_mkdir(const char *path, mode_t mode)
+{
+    // ESP-IDF FATFS rejects mkdir on a mounted root with EINVAL; DATA plays that role here.
+    if (s_mount_root && !strcmp(path, s_mount_root)) {
+        errno = EINVAL;
+        return -1;
+    }
+    return __real_mkdir(path, mode);
+}
+
+int64_t __real_esp_timer_get_time(void);
+int64_t __wrap_esp_timer_get_time(void)
+{
+    return __real_esp_timer_get_time() + atomic_load(&s_time_offset_us);
+}
+
+BaseType_t __real_claw_task_create(const claw_task_config_t *config, TaskFunction_t fn, void *arg, TaskHandle_t *out);
+BaseType_t __wrap_claw_task_create(const claw_task_config_t *config, TaskFunction_t fn, void *arg, TaskHandle_t *out)
+{
+    if (atomic_exchange(&s_fail_next_task, false)) {
+        return errCOULD_NOT_ALLOCATE_REQUIRED_MEMORY;
+    }
+    return __real_claw_task_create(config, fn, arg, out);
+}
+
+static int probe_effect(lua_State *L)
+{
+    (void)L;
+    atomic_fetch_add(&s_effects, 1);
+    return 0;
+}
+
+static int probe_child(lua_State *L)
+{
+    claw_lua_request_t request = {.code = luaL_checkstring(L, 1)};
+    char *json = NULL;
+    esp_err_t err = claw_lua_runtime_run_child(L, &request, &json);
+    if (err != ESP_OK) {
+        return luaL_error(L, "child rejected: %d", err);
+    }
+    claw_lua_json_push_owned(L, json);
+    return 1;
+}
+
+static int probe_start(lua_State *L)
+{
+    claw_lua_request_t request = {
+        .code = luaL_checkstring(L, 1), .name = luaL_optstring(L, 2, NULL), .timeout_ms = 0, .timeout_set = true
+    };
+    claw_lua_job_id_t id;
+    esp_err_t err = claw_lua_runtime_start_child(L, &request, id);
+    if (err != ESP_OK) {
+        return luaL_error(L, "start rejected: %d", err);
+    }
+    lua_pushstring(L, id);
+    return 1;
+}
+
+static int probe_cancel(lua_State *L)
+{
+    esp_err_t err = claw_lua_runtime_cancel(claw_lua_runtime_from_state(L), luaL_checkstring(L, 1), claw_lua_runtime_context(L));
+    if (err != ESP_OK) {
+        return luaL_error(L, "cancel rejected: %d", err);
+    }
+    return 0;
+}
+
+static int probe_block(lua_State *L)
+{
+    (void)L;
+    vTaskDelay(pdMS_TO_TICKS(RUNTIME_BLOCK_MS));
+    return 0;
+}
+
+static int probe_open(lua_State *L)
+{
+    static const luaL_Reg functions[] = {
+        {"effect", probe_effect}, {"child", probe_child}, {"start", probe_start}, {"cancel", probe_cancel},
+        {"block", probe_block}, {NULL, NULL},
+    };
+    luaL_newlib(L, functions);
+    return 1;
+}
+
+static int sleep_ms(lua_State *L)
+{
+    lua_Integer ms = luaL_checkinteger(L, 1);
+    while (ms > 0 && !claw_lua_runtime_stop_requested(L)) {
+        vTaskDelay(RUNTIME_POLL_TICKS);
+        --ms;
+    }
+    return 0;
+}
+
+static int time_open(lua_State *L)
+{
+    lua_newtable(L);
+    lua_pushcfunction(L, sleep_ms);
+    lua_setfield(L, -2, "sleep_ms");
+    return 1;
+}
+
+static void probe_cleanup(lua_State *L)
+{
+    assert(claw_lua_runtime_context(L));
+    assert(claw_lua_current_owner_tag());
+    atomic_fetch_add(&s_cleanup_count, 1);
+}
+
+static void probe_failed_cleanup(lua_State *L)
+{
+    luaL_error(L, "cleanup refused");
+}
+
+static void make_dir(const char *path)
+{
+    TEST_ASSERT_TRUE_MESSAGE(!mkdir(path, RUNTIME_DIR_MODE) || errno == EEXIST, path);
+}
+
+static void write_file(const char *path, const char *text, size_t length)
+{
+    FILE *file = fopen(path, "wb");
+    TEST_ASSERT_NOT_NULL_MESSAGE(file, path);
+    TEST_ASSERT_EQUAL(length, fwrite(text, 1, length, file));
+    TEST_ASSERT_EQUAL(0, fclose(file));
+}
+
+static void fixture_close(void)
+{
+    // Reset the shared probes first: a failing delete below must not leak into the next case.
+    claw_lua_runtime_handle_t runtime = s_fx.runtime;
+    if (s_fx.root) {
+        vTaskPrioritySet(NULL, s_saved_priority);
+    }
+    s_mount_root = NULL;
+    free(s_fx.data);
+    free(s_fx.system);
+    free(s_fx.temp);
+    free(s_fx.results);
+    memset(&s_fx, 0, sizeof(s_fx));
+    if (runtime) {
+        claw_lua_runtime_stop(runtime, RUNTIME_STOP_TIMEOUT_MS);
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_delete(runtime));
+    }
+}
+
+void claw_test_case_teardown(void)
+{
+    fixture_close();
+    atomic_store(&s_time_offset_us, 0);
+    atomic_store(&s_fail_next_task, false);
+}
+
+// Creates the runtime with its modules registered; the cleanup hook and start are left to the case.
+static void fixture_create(void)
+{
+    s_fx.root = (char *)claw_test_runner_root();
+    s_saved_priority = uxTaskPriorityGet(NULL);
+    vTaskPrioritySet(NULL, RUNTIME_CONTROL_PRIORITY);
+    TEST_ASSERT(asprintf(&s_fx.data, "%s/data", s_fx.root) > 0);
+    TEST_ASSERT(asprintf(&s_fx.system, "%s/system", s_fx.root) > 0);
+    TEST_ASSERT(asprintf(&s_fx.temp, "%s/temp", s_fx.root) > 0);
+    TEST_ASSERT(asprintf(&s_fx.results, "%s/runtime/results", s_fx.data) > 0);
+    make_dir(s_fx.data);
+    make_dir(s_fx.system);
+    make_dir(s_fx.temp);
+    s_mount_root = s_fx.data;
+    s_fx.config = (claw_lua_runtime_config_t) {
+        .max_jobs = 8, .max_concurrent = 4, .max_script_bytes = 65536, .max_args_bytes = 65536, .max_vm_bytes = 512 * 1024,
+        .max_result_bytes = 32768, .max_inline_result_bytes = 8192, .log_bytes = RUNTIME_LOG_BYTES,
+        .result_storage_bytes = 32768, .result_ttl_seconds = RUNTIME_RESULT_TTL_S, .default_timeout_ms = 1000,
+        .max_nested_depth = 4, .task_stack_bytes = 16384, .system_root = s_fx.system, .data_root = s_fx.data,
+        .temp_root = s_fx.temp, .results_dir = s_fx.results,
+    };
+    atomic_store(&s_effects, 0);
+    atomic_store(&s_cleanup_count, 0);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_create(&s_fx.config, &s_fx.runtime));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_register_module(s_fx.runtime, "json", claw_lua_json_open, NULL, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_register_module(s_fx.runtime, "probe", probe_open, NULL, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, lua_module_thread_register(s_fx.runtime));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_register_module(s_fx.runtime, "time", time_open, NULL, NULL));
+}
+
+static claw_lua_runtime_handle_t fixture_start(void)
+{
+    fixture_create();
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_register_cleanup(s_fx.runtime, probe_cleanup));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_start(s_fx.runtime));
+    return s_fx.runtime;
+}
+
+static char *wait_job(claw_lua_runtime_handle_t runtime, const char *id, const claw_execution_context_t *context,
+                      claw_lua_job_status_t expected)
+{
+    for (unsigned i = 0; i < RUNTIME_WAIT_POLLS; ++i) {
+        claw_lua_job_snapshot_t snapshot;
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_get(runtime, id, context, &snapshot));
+        if (claw_lua_job_status_terminal(snapshot.status)) {
+            TEST_ASSERT_EQUAL_MESSAGE(expected, snapshot.status, snapshot.json);
+            return snapshot.json;
+        }
+        claw_lua_runtime_snapshot_free(&snapshot);
+        vTaskDelay(RUNTIME_POLL_TICKS);
+    }
+    TEST_FAIL_MESSAGE("job did not complete");
+    return NULL;
+}
+
+static esp_err_t submit_when_free(claw_lua_runtime_handle_t runtime, const claw_lua_request_t *request,
+                                  const claw_execution_context_t *context, claw_lua_job_id_t id)
+{
+    // A terminal snapshot is published before the finished worker returns its slot, so admission may briefly stay busy.
+    esp_err_t err = CLAW_LUA_ERR_BUSY;
+    for (unsigned i = 0; err == CLAW_LUA_ERR_BUSY && i < RUNTIME_WAIT_POLLS; ++i) {
+        err = claw_lua_runtime_submit(runtime, request, context, id);
+        if (err == CLAW_LUA_ERR_BUSY) {
+            vTaskDelay(RUNTIME_POLL_TICKS);
+        }
+    }
+    return err;
+}
+
+static char *submit_wait(claw_lua_runtime_handle_t runtime, const claw_lua_request_t *request,
+                         const claw_execution_context_t *context, claw_lua_job_status_t expected)
+{
+    claw_lua_job_id_t id;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, request, context, id));
+    return wait_job(runtime, id, context, expected);
+}
+
+static char *run(claw_lua_runtime_handle_t runtime, const claw_execution_context_t *context, const char *code,
+                 claw_lua_job_status_t expected)
+{
+    claw_lua_job_id_t id;
+    char *owned = strdup(code);
+    TEST_ASSERT_NOT_NULL(owned);
+    claw_lua_request_t request = {.code = owned};
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, context, id));
+    memset(owned, 'x', strlen(owned)); // Submit must own its copy.
+    free(owned);
+    return wait_job(runtime, id, context, expected);
+}
+
+static void run_expect(claw_lua_runtime_handle_t runtime, const claw_execution_context_t *context, const char *code,
+                       claw_lua_job_status_t expected, const char *needle)
+{
+    char *json = run(runtime, context, code, expected);
+    if (needle) {
+        TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json, needle), json);
+    }
+    free(json);
+}
+
+static char *tail(claw_lua_runtime_handle_t runtime, const char *id, uint64_t since, size_t bytes)
+{
+    char *text = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_tail(runtime, id, &s_context, since, bytes, &text));
+    return text;
+}
+
+typedef struct {
+    claw_lua_runtime_handle_t runtime;
+    atomic_uint count;
+    claw_lua_job_status_t expected;
+    char *json;
+} completion_probe_t;
+
+// Runs in the job worker, so it uses assert() rather than Unity assertions.
+static void completed(const char *id, claw_lua_job_status_t status, void *ctx)
+{
+    completion_probe_t *probe = ctx;
+    assert(status == probe->expected);
+    assert(atomic_load(&s_cleanup_count) > 0); // VM cleanup precedes completion.
+    claw_lua_job_snapshot_t snapshot;
+    assert(claw_lua_runtime_get(probe->runtime, id, &s_context, &snapshot) == ESP_OK);
+    assert(snapshot.status == status);
+    probe->json = snapshot.json; // Snapshot has its own native allocation.
+    claw_lua_job_id_t replacement_id;
+    const claw_lua_request_t replacement = {.code = "return true", .exclusive = "completion-probe", .replace = true};
+    // The completed record stays active/pinned during callbacks; replacement must not reopen it.
+    assert(claw_lua_runtime_submit(probe->runtime, &replacement, &s_context, replacement_id) == CLAW_LUA_ERR_BUSY);
+    assert(claw_lua_runtime_get(probe->runtime, id, &s_context, &snapshot) == ESP_OK);
+    assert(snapshot.status == status);
+    claw_lua_runtime_snapshot_free(&snapshot);
+    atomic_fetch_add(&probe->count, 1);
+}
+
+TEST_CASE("runtime completion callbacks observe pinned terminal records", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, claw_lua_runtime_register_module(runtime, "late", probe_open, NULL, NULL));
+    static completion_probe_t probe;
+    memset(&probe, 0, sizeof(probe));
+    probe.runtime = runtime;
+    static const struct {
+        const char *code;
+        claw_lua_job_status_t status;
+    } cases[] = {
+        {"return false", CLAW_LUA_JOB_DONE}, {"error('failed')", CLAW_LUA_JOB_FAILED},
+        {"while true do end", CLAW_LUA_JOB_TIMEOUT}, {"while true do end", CLAW_LUA_JOB_STOPPED},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        probe.expected = cases[i].status;
+        claw_lua_request_t request = {.code = cases[i].code, .timeout_set = true, .timeout_ms = 30, .on_complete = completed,
+                                      .completion_ctx = &probe, .exclusive = "completion-probe"
+                                     };
+        claw_lua_job_id_t id;
+        esp_err_t submitted = CLAW_LUA_ERR_BUSY;
+        for (unsigned n = 0; n < RUNTIME_WAIT_POLLS && submitted == CLAW_LUA_ERR_BUSY; ++n) {
+            submitted = claw_lua_runtime_submit(runtime, &request, &s_context, id);
+            if (submitted == CLAW_LUA_ERR_BUSY) {
+                vTaskDelay(RUNTIME_POLL_TICKS);
+            }
+        }
+        TEST_ASSERT_EQUAL(ESP_OK, submitted);
+        if (cases[i].status == CLAW_LUA_JOB_STOPPED) {
+            TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, id, &s_context));
+        }
+        for (unsigned n = 0; n < RUNTIME_WAIT_POLLS && atomic_load(&probe.count) <= i; n++) {
+            vTaskDelay(RUNTIME_POLL_TICKS);
+        }
+        TEST_ASSERT_EQUAL(i + 1, atomic_load(&probe.count));
+        TEST_ASSERT_TRUE(probe.json && strstr(probe.json, id));
+        free(probe.json);
+        probe.json = NULL;
+    }
+    claw_lua_request_t rejected = {.code = "return true", .path = "/system/a.lua", .on_complete = completed, .completion_ctx = &probe};
+    claw_lua_job_id_t id;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, claw_lua_runtime_submit(runtime, &rejected, &s_context, id));
+    rejected.path = NULL;
+    atomic_store(&s_fail_next_task, true);
+    TEST_ASSERT_EQUAL(ESP_ERR_NO_MEM, claw_lua_runtime_submit(runtime, &rejected, &s_context, id));
+    TEST_ASSERT_EQUAL(4, atomic_load(&probe.count));
+}
+
+TEST_CASE("runtime maps return values, errors, children and exits to job results", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    run_expect(runtime, &s_context, "local t=require('thread'); assert(not pcall(t.start,'/system/a.lua',{}, {name=12}));"
+               "assert(not pcall(t.start,'/system/a.lua',{}, {name='a\\0b'})); return true", CLAW_LUA_JOB_DONE, NULL);
+    char *json = run(runtime, &s_context, "return {value=16777217, text='a\\0b', empty=require('json').array({})}", CLAW_LUA_JOB_DONE);
+    TEST_ASSERT_TRUE(strstr(json, "\"value\":16777217") && strstr(json, "a\\u0000b") && strstr(json, "\"empty\":[]"));
+    free(json);
+    json = run(runtime, &s_context, "return nil, {code='offline',message='search unavailable'}", CLAW_LUA_JOB_FAILED);
+    cJSON *business = cJSON_Parse(json);
+    TEST_ASSERT_NOT_NULL(business);
+    TEST_ASSERT_EQUAL_STRING("offline", cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetObjectItem(business, "error"), "code")));
+    cJSON_Delete(business);
+    free(json);
+    run_expect(runtime, &s_context, "return false", CLAW_LUA_JOB_DONE, "\"value\":false");
+    run_expect(runtime, &s_context, "return nil, 'offline'", CLAW_LUA_JOB_FAILED, "module_error");
+    run_expect(runtime, &s_context, "return nil, {unexpected=true}", CLAW_LUA_JOB_FAILED, "invalid_return");
+    run_expect(runtime, &s_context, "return 1,2,3", CLAW_LUA_JOB_FAILED, "invalid_return");
+    run_expect(runtime, &s_context, "error('script failure')", CLAW_LUA_JOB_FAILED, NULL);
+    run_expect(runtime, &s_context, "error(setmetatable({}, {__tostring=function() return 'custom failure' end}))",
+               CLAW_LUA_JOB_FAILED, "custom failure");
+    run_expect(runtime, &s_context, "error({})", CLAW_LUA_JOB_FAILED, "(error object is a table value)");
+    run_expect(runtime, &s_context, "assert(nil, {code='busy', message='all slots in use'})", CLAW_LUA_JOB_FAILED,
+               "busy: all slots in use");
+    run_expect(runtime, &s_context, "error({message='no code'})", CLAW_LUA_JOB_FAILED, "\"message\":\"no code\\n");
+    run_expect(runtime, &s_context, "return json.null", CLAW_LUA_JOB_FAILED,
+               "global 'json' is nil; modules are not globals, load it with local json = require('json')");
+    run_expect(runtime, &s_context, "cache = cache or {hit=true}; return undefined_name == nil and cache.hit", CLAW_LUA_JOB_DONE,
+               "\"value\":true");
+    run_expect(runtime, &s_context, "return require('probe').child(\"return string.rep('x',9000)\").value:len()",
+               CLAW_LUA_JOB_DONE, "\"value\":9000");
+    run_expect(runtime, &s_context, "return require('probe').child([[return require('probe').child('return true').value]]).value",
+               CLAW_LUA_JOB_DONE, "\"value\":true");
+    // os.exit ends the job; pcall and coroutines only postpone it.
+    run_expect(runtime, &s_context, "pcall(os.exit, true); while true do end", CLAW_LUA_JOB_DONE, "\"value\":null");
+    run_expect(runtime, &s_context, "coroutine.resume(coroutine.create(os.exit), 3); while true do end", CLAW_LUA_JOB_FAILED,
+               "exited with status 3");
+    run_expect(runtime, &s_context, "os.exit(false)", CLAW_LUA_JOB_FAILED, "exited with status 1");
+    run_expect(runtime, &s_context, "x = setmetatable({}, {__gc = function() os.exit(7) end}); return true", CLAW_LUA_JOB_FAILED,
+               "exited with status 7");
+    // A synchronous child is its own script: its exit status reaches the parent as the child's result.
+    run_expect(runtime, &s_context, "local p=require('probe'); local ok=p.child('os.exit(true)'); local bad=p.child('os.exit(5)'); "
+               "assert(ok.ok and not bad.ok and bad.error.message=='script exited with status 5'); return 'parent alive'",
+               CLAW_LUA_JOB_DONE, "parent alive");
+    run_expect(runtime, &s_context, "local ok,tb=xpcall(function() error('boom') end, debug.traceback); "
+               "assert(not ok and tb:find('boom',1,true) and tb:find('stack traceback',1,true)); local t={}; "
+               "assert(debug.traceback(t)==t and debug.traceback():find('stack traceback',1,true)); return true",
+               CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("runtime job logs keep binary output, warnings and the newest bytes", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    claw_lua_job_id_t id;
+    const claw_lua_request_t binary_log = {.code = "print('a\\0b'); print('\\255'); return true"};
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &binary_log, &s_context, id));
+    free(wait_job(runtime, id, &s_context, CLAW_LUA_JOB_DONE));
+    char *text = tail(runtime, id, 0, 4);
+    TEST_ASSERT_TRUE(strstr(text, "a\\u0000b") && strstr(text, "\"log_encoding\":\"utf-8\""));
+    free(text);
+    text = tail(runtime, id, 4, 4);
+    TEST_ASSERT_NOT_NULL(strstr(text, "\"log_encoding\":\"base64\""));
+    free(text);
+
+    // Lua 5.5 warnings are on by default, honor @off/@on, and surface finalizer errors.
+    const claw_lua_request_t warn_log = {
+        .code = "warn('a','b'); warn('@off'); warn('hidden'); warn('@on'); "
+        "setmetatable({}, {__gc=function() error('gc boom') end}); collectgarbage(); return true"
+    };
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &warn_log, &s_context, id));
+    free(wait_job(runtime, id, &s_context, CLAW_LUA_JOB_DONE));
+    text = tail(runtime, id, 0, RUNTIME_LOG_BYTES);
+    TEST_ASSERT_TRUE(strstr(text, "Lua warning: ab\\n") && !strstr(text, "hidden"));
+    TEST_ASSERT_TRUE(strstr(text, "Lua warning: error in __gc (") && strstr(text, "gc boom)\\n"));
+    free(text);
+
+    // A write that straddles the ring end keeps exactly the newest log_bytes bytes.
+    const claw_lua_request_t wrap_log = {.code = "print(string.rep('a',200)); print(string.rep('b',100)); return true"};
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &wrap_log, &s_context, id));
+    free(wait_job(runtime, id, &s_context, CLAW_LUA_JOB_DONE));
+    char expected[300] = "\"log\":\"";
+    size_t used = strlen(expected);
+    memset(expected + used, 'a', 154);
+    used += 154;
+    memcpy(expected + used, "\\n", 2);
+    used += 2;
+    memset(expected + used, 'b', 100);
+    used += 100;
+    memcpy(expected + used, "\\n\"", 4);
+    text = tail(runtime, id, 0, RUNTIME_LOG_BYTES);
+    TEST_ASSERT_TRUE(strstr(text, expected) && strstr(text, "\"log_truncated\":true"));
+    free(text);
+}
+
+TEST_CASE("runtime large results outlive job eviction, stay scoped and expire", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    claw_lua_job_id_t id;
+    const claw_lua_request_t request = {.code = "print(string.rep('log',2000)); return string.rep('x',9000)"};
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_context, id));
+    char *json = wait_job(runtime, id, &s_context, CLAW_LUA_JOB_DONE);
+    cJSON *root = cJSON_Parse(json);
+    TEST_ASSERT_TRUE(root && cJSON_IsTrue(cJSON_GetObjectItem(root, "log_truncated")));
+    const cJSON *reference = cJSON_GetObjectItem(root, "result_ref");
+    TEST_ASSERT_NOT_NULL(reference);
+    char *result_path = strdup(cJSON_GetStringValue(cJSON_GetObjectItem(reference, "path")));
+    TEST_ASSERT_NOT_NULL(result_path);
+    cJSON_Delete(root);
+    free(json);
+    FILE *file = fopen(result_path, "rb");
+    TEST_ASSERT_TRUE(file && !fseek(file, 0, SEEK_END) && ftell(file) == 9002);
+    fclose(file);
+    char *text = tail(runtime, id, 0, 64);
+    TEST_ASSERT_NOT_NULL(strstr(text, "\"log_truncated\":true"));
+    free(text);
+    claw_lua_job_snapshot_t snapshot;
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_lua_runtime_get(runtime, id, &s_other, &snapshot));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_lua_runtime_cancel(runtime, id, &s_other));
+
+    for (unsigned i = 0; i < 12; ++i) {
+        run_expect(runtime, &s_context, "return true", CLAW_LUA_JOB_DONE, NULL);
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(0, access(result_path, R_OK), "job eviction must not delete the result");
+    run_expect(runtime, &s_context, "require('probe').effect(); return string.rep('y',30000)", CLAW_LUA_JOB_FAILED,
+               "result_delivery_failed");
+    TEST_ASSERT_EQUAL(1, atomic_load(&s_effects));
+    atomic_fetch_add(&s_time_offset_us, (int64_t)(RUNTIME_RESULT_TTL_S + 1) * 1000000);
+    run_expect(runtime, &s_context, "return string.rep('y',30000)", CLAW_LUA_JOB_DONE, NULL);
+    TEST_ASSERT_NOT_EQUAL(0, access(result_path, F_OK));
+    free(result_path);
+}
+
+TEST_CASE("runtime reserves a router slot and bounds concurrent jobs", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    claw_lua_job_id_t ids[RUNTIME_ROUTER_JOBS], extra, rejected_id, alive_id;
+    // Sleeping holders keep their slots without starving same-priority workers on SMP targets.
+    const claw_lua_request_t request = {.code = "while true do require('probe').block() end", .timeout_ms = 10000, .timeout_set = true};
+    const claw_lua_request_t alive = {.code = "return 'control alive'"};
+    // A router job uses its reserved slot, then borrows ordinary capacity.
+    // Mixed traffic must still stay within max_concurrent + one reserved slot.
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_context, extra));
+    for (unsigned i = 0; i < RUNTIME_ROUTER_JOBS; ++i) {
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_router, ids[i]));
+    }
+    TEST_ASSERT_EQUAL(CLAW_LUA_ERR_BUSY, claw_lua_runtime_submit(runtime, &request, &s_router, rejected_id));
+    TEST_ASSERT_EQUAL(CLAW_LUA_ERR_BUSY, claw_lua_runtime_submit(runtime, &request, &s_context, rejected_id));
+    for (unsigned i = 0; i < RUNTIME_ROUTER_JOBS; ++i) {
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, ids[i], &s_router));
+    }
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, extra, &s_context));
+    for (unsigned i = 0; i < RUNTIME_ROUTER_JOBS; ++i) {
+        free(wait_job(runtime, ids[i], &s_router, CLAW_LUA_JOB_STOPPED));
+    }
+    free(wait_job(runtime, extra, &s_context, CLAW_LUA_JOB_STOPPED));
+    for (unsigned i = 0; i < RUNTIME_ROUTER_JOBS; ++i) {
+        TEST_ASSERT_EQUAL(ESP_OK, submit_when_free(runtime, &request, &s_context, ids[i]));
+    }
+    TEST_ASSERT_NOT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_context, extra));
+    TEST_ASSERT_EQUAL(ESP_OK, submit_when_free(runtime, &alive, &s_router, alive_id));
+    free(wait_job(runtime, alive_id, &s_router, CLAW_LUA_JOB_DONE));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, claw_lua_runtime_delete(runtime));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel_all(runtime, NULL, &s_context));
+    for (unsigned i = 0; i < RUNTIME_ROUTER_JOBS; ++i) {
+        free(wait_job(runtime, ids[i], &s_context, CLAW_LUA_JOB_STOPPED));
+    }
+}
+
+TEST_CASE("runtime enforces timeouts, cancellation and descendant budgets", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    claw_lua_job_id_t id;
+    claw_lua_request_t request = {.code = "require('probe').block(); return 1", .timeout_ms = 10, .timeout_set = true};
+    free(submit_wait(runtime, &request, &s_context, CLAW_LUA_JOB_TIMEOUT));
+    request = (claw_lua_request_t) {
+        .code = "while true do end", .timeout_ms = 0, .timeout_set = true
+    };
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_context, id));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, id, &s_context));
+    free(wait_job(runtime, id, &s_context, CLAW_LUA_JOB_STOPPED));
+    run_expect(runtime, &s_context, "return string.rep('z',2000000)", CLAW_LUA_JOB_FAILED, NULL);
+    // Detached descendants inherit deadline and allocation budget even after the parent exits.
+    request = (claw_lua_request_t) {
+        .code = "return require('probe').start('while true do end','deadline-child')", .timeout_set = true, .timeout_ms = 30
+    };
+    free(submit_wait(runtime, &request, &s_context, CLAW_LUA_JOB_DONE));
+    free(wait_job(runtime, "deadline-child", &s_context, CLAW_LUA_JOB_TIMEOUT));
+    request = (claw_lua_request_t) {
+        .code = "require('probe').start('while true do end','cancel-child'); while true do end", .timeout_set = true, .timeout_ms = 0
+    };
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_context, id));
+    claw_lua_job_snapshot_t snapshot;
+    for (unsigned i = 0; i < RUNTIME_WAIT_POLLS; ++i) {
+        if (claw_lua_runtime_get(runtime, "cancel-child", &s_context, &snapshot) == ESP_OK) {
+            claw_lua_runtime_snapshot_free(&snapshot);
+            break;
+        }
+        vTaskDelay(RUNTIME_POLL_TICKS);
+    }
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, id, &s_context));
+    free(wait_job(runtime, id, &s_context, CLAW_LUA_JOB_STOPPED));
+    free(wait_job(runtime, "cancel-child", &s_context, CLAW_LUA_JOB_STOPPED));
+    run_expect(runtime, &s_context, "local p=require('probe'); local id=p.start('while true do end'); p.cancel(id); p.block(); "
+               "return 'parent alive'", CLAW_LUA_JOB_DONE, "parent alive");
+    run_expect(runtime, &s_context, "local keep=string.rep('x',350000); require('probe').start([[return string.rep('y',350000)]],"
+               "'budget-child'); require('probe').block(); return #keep", CLAW_LUA_JOB_DONE, NULL);
+    char *json = wait_job(runtime, "budget-child", &s_context, CLAW_LUA_JOB_FAILED);
+    TEST_ASSERT_NOT_NULL(strstr(json, "memory"));
+    free(json);
+}
+
+TEST_CASE("runtime file jobs see the reviewed standard library surface", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    static const char *const files[][2] = {
+        {"mod.lua", "return (... or 0) + 1"}, {"env.lua", "return value"}, {"bin.lua", "\x1bLua"},
+        {"helper.lua", "return 'helper'"}, {"pkg/init.lua", "return 'init'"},
+    };
+    char *dir = NULL, *path = NULL, *outside = NULL, *args = NULL;
+    TEST_ASSERT(asprintf(&dir, "%s/environment", s_fx.data) > 0);
+    make_dir(dir);
+    TEST_ASSERT(asprintf(&path, "%s/pkg", dir) > 0);
+    make_dir(path);
+    free(path);
+    for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); ++i) {
+        TEST_ASSERT(asprintf(&path, "%s/%s", dir, files[i][0]) > 0);
+        write_file(path, files[i][1], strlen(files[i][1]));
+        free(path);
+    }
+    TEST_ASSERT(asprintf(&outside, "%s/outside.lua", s_fx.root) > 0);
+    write_file(outside, "return 1", strlen("return 1"));
+    TEST_ASSERT(asprintf(&path, "%s/main.lua", dir) > 0);
+    size_t length = (size_t)(environment_lua_end - environment_lua_start);
+    write_file(path, environment_lua_start, length && !environment_lua_start[length - 1] ? length - 1 : length);
+    TEST_ASSERT(asprintf(&args, "{\"outside\":\"%s\",\"system\":\"%s\",\"root\":\"%s\"}", outside, s_fx.system, s_fx.root) > 0);
+    claw_lua_job_id_t id;
+    const claw_lua_request_t request = {
+        .path = path, .args_json = args, .timeout_ms = RUNTIME_FILE_JOB_TIMEOUT_MS, .timeout_set = true
+    };
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_context, id));
+    free(wait_job(runtime, id, &s_context, CLAW_LUA_JOB_DONE));
+    // A script replacing the file finalizer must not keep runtime slots after its job ends.
+    char *leak = NULL;
+    TEST_ASSERT(asprintf(&leak, "local mt=getmetatable(io.stdout); mt.__gc=function() end; mt.__close=mt.__gc; "
+                         "for _=1,4 do assert(io.open('%s/mod.lua')) end; return true", dir) > 0);
+    run_expect(runtime, &s_context, leak, CLAW_LUA_JOB_DONE, NULL);
+    run_expect(runtime, &s_context, leak, CLAW_LUA_JOB_DONE, NULL);
+    free(leak);
+    // print flushes pending io.write output first; stderr shares the job log.
+    char *text = tail(runtime, id, 0, RUNTIME_LOG_BYTES);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(text, "wp\\ne\\n"), text);
+    free(text);
+    free(dir);
+    free(path);
+    free(outside);
+    free(args);
+}
+
+TEST_CASE("runtime IPC endpoints and sync objects are scoped to their owner", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    const claw_lua_request_t recipient = {
+        .code = "local i=require('thread').ipc; assert(i.wait({'inbox'}).inbox); return i.self():recv()",
+        .timeout_ms = 5000, .timeout_set = true
+    };
+    const claw_lua_ipc_config_t ipc = {.depth = 1, .item_bytes = 8};
+    claw_lua_job_id_t recipient_id;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_ipc_submit(runtime, &recipient, &s_context, &ipc, recipient_id, NULL));
+    char *sender = NULL;
+    TEST_ASSERT(asprintf(&sender, "local tx,e=require('thread').ipc.open('%s'); assert(not tx and e.code=='not_found'); return true",
+                         recipient_id) > 0);
+    run_expect(runtime, &s_other, sender, CLAW_LUA_JOB_DONE, NULL);
+    claw_execution_context_t foreign = s_context;
+    foreign.principal = "different principal";
+    run_expect(runtime, &foreign, sender, CLAW_LUA_JOB_DONE, NULL);
+    free(sender);
+    TEST_ASSERT(asprintf(&sender, "return assert(require('thread').ipc.open('%s')):send('done')", recipient_id) > 0);
+    run_expect(runtime, &s_context, sender, CLAW_LUA_JOB_DONE, NULL);
+    free(sender);
+    free(wait_job(runtime, recipient_id, &s_context, CLAW_LUA_JOB_DONE));
+    run_expect(runtime, &s_context, "assert(require('thread').sync.queue_create('private')); return true", CLAW_LUA_JOB_DONE, NULL);
+    run_expect(runtime, &s_other, "local q=require('thread').sync; local v,e=q.queue_recv('private',0); "
+               "assert(v==nil and e=='not_found'); assert(q.queue_create('private')); return true", CLAW_LUA_JOB_DONE, NULL);
+    // A lock held by a finished coroutine is released when its job exits.
+    run_expect(runtime, &s_context, "local s=require('thread').sync; assert(s.lock_create('exit-lock')); "
+               "assert(coroutine.resume(coroutine.create(function() assert(s.lock('exit-lock',0)) end))); return true",
+               CLAW_LUA_JOB_DONE, NULL);
+    run_expect(runtime, &s_context, "local s=require('thread').sync; assert(s.lock('exit-lock',100)); assert(s.unlock('exit-lock'));"
+               "assert(s.lock_delete('exit-lock')); return true", CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("runtime reports a failing module cleanup as a job failure", "[runtime]")
+{
+    fixture_create();
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_register_cleanup(s_fx.runtime, probe_failed_cleanup));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_start(s_fx.runtime));
+    run_expect(s_fx.runtime, &s_context, "return true", CLAW_LUA_JOB_FAILED, "module cleanup failed");
+}

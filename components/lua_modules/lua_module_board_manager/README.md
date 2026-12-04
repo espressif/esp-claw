@@ -10,7 +10,7 @@
 
 All functions take no arguments. `get_board_info()` and `get_camera_paths()` return `nil, err` when the requested information is unavailable. Missing board metadata fields are returned as empty strings.
 
-`get_display_shape()` always succeeds. Boards declare the shape with `CONFIG_LUA_MODULE_BOARD_MANAGER_DISPLAY_SHAPE_*` and `CONFIG_LUA_MODULE_BOARD_MANAGER_DISPLAY_CORNER_RADIUS` in `sdkconfig.defaults.board`; boards that do not set it report `rect`. For layout math such as visible spans and safe areas, use the `display_shape` library documented in `lib/display_shape.md`.
+`get_display_shape()` always succeeds. Boards that declare no shape report `rect`. For layout math such as visible spans and safe areas, use the `display_shape` library documented in `lib/display_shape.md`.
 
 `get_camera_paths()` queries the board camera only. The camera must already be initialized by the firmware; this call does not initialize it. Unsupported or uninitialized cameras return `nil, err`. Use `camera.list_devices()` to discover available capture devices, including external cameras.
 

@@ -136,8 +136,6 @@ static void lua_lvgl_release_runtime_locked(void)
     heap_caps_free(s_lvgl.draw_buf);
     s_lvgl.draw_buf = NULL;
     s_lvgl.draw_buf_size = 0;
-    s_lvgl.panel = NULL;
-    s_lvgl.io = NULL;
     s_lvgl.width = 0;
     s_lvgl.height = 0;
     s_lvgl.display = NULL;

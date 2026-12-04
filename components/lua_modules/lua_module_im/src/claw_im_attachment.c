@@ -16,6 +16,7 @@
 #include "cJSON.h"
 #include "claw_http_policy.h"
 #include "claw_paths.h"
+#include "claw_utils_file.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_random.h"
@@ -257,7 +258,7 @@ static esp_err_t begin(transfer_t *t, const char *path, const claw_im_gateway_co
         if (written < 0 || (size_t)written >= sizeof(t->temporary)) {
             return ESP_ERR_INVALID_SIZE;
         }
-        t->file = fopen(t->temporary, "wx");
+        t->file = claw_utils_file_create_exclusive(t->temporary);
         if (t->file) {
             t->owns_temporary = true;
             return ESP_OK;

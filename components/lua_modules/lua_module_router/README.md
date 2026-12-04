@@ -65,17 +65,14 @@ Actions execute in order: `run_script` accepts `{path,args?,timeout_ms?}`;
 `emit_event` accepts the envelope documented by `event_publisher`; `drop` has no
 input and ends processing. An action error stops the event unless `fail_open=true`.
 Native `im_send` accepts `{message,channel?,chat_id?,message_id?,event_type?,link_url?,link_label?}`.
-The application supplies its nonblocking adapter; omitted destinations use the
-trusted host route, and restricted callers cannot override that route. Completion
-means the platform backend returned, not remote delivery. The application also injects
-`agent_input` with `{text,session_id?,request_id?}`; without that adapter the action
-returns not-supported. Numeric IDs accept positive numbers or decimal strings.
-These fixed native actions use the same ordered rule and failure semantics as
-scripts. Existing Lua scripts remain supported.
-If a native adapter returns `ESP_ERR_NOT_FINISHED` before accepting work, the
-router retries that action every 10 ms within its original action/event deadline.
-Earlier actions are not replayed; cancellation and other routing keys continue
-to progress. Accepted actions retain exactly one completion callback.
+Omitted destinations use the trusted host route, and restricted callers cannot
+override that route. Completion means the platform backend returned, not remote
+delivery. Native `agent_input` accepts `{text,session_id?,request_id?}` and returns
+not-supported when the firmware provides no Agent target. Numeric IDs accept
+positive numbers or decimal strings. These native actions use the same ordered rule
+and failure semantics as scripts. While a platform is busy, the router retries the
+action every 10 ms within its action/event deadline; earlier actions are not
+replayed, and cancellation and other routing keys continue to progress.
 `consume_on_match` ends processing after that rule. Defaults: 32 rules, eight
 actions/rule, 128 KiB document, 16 queued events, 5 s/script and 10 s/event,
 including queue time. Script timeout is positive and at most 30 s. Queue full and

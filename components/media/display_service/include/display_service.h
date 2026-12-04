@@ -128,6 +128,16 @@ typedef struct {
 #define DISPLAY_SERVICE_OWNER_NAME_LEN 32
 
 /**
+ * @brief Maximum number of touch points reported in a snapshot
+ */
+#ifdef CONFIG_ESP_LCD_TOUCH_MAX_POINTS
+#define DISPLAY_SERVICE_TOUCH_MAX_POINTS CONFIG_ESP_LCD_TOUCH_MAX_POINTS
+#else
+/* Headless builds have no esp_lcd_touch driver and report a single pointer. */
+#define DISPLAY_SERVICE_TOUCH_MAX_POINTS 1
+#endif
+
+/**
  * @brief Single touch contact point
  */
 typedef struct {
@@ -141,7 +151,7 @@ typedef struct {
  */
 typedef struct {
     uint8_t count;                                                   /*!< Number of valid entries in points */
-    display_service_touch_point_t points[CONFIG_ESP_LCD_TOUCH_MAX_POINTS]; /*!< Active touch points */
+    display_service_touch_point_t points[DISPLAY_SERVICE_TOUCH_MAX_POINTS]; /*!< Active touch points */
 } display_service_touch_snapshot_t;
 
 /**

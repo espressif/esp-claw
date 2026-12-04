@@ -13,7 +13,7 @@ CJSON = REPO / 'application/edge_agent/managed_components/espressif__cjson/cJSON
 with tempfile.TemporaryDirectory(prefix='claw-feishu-backend-') as directory:
     sources = [REPO / 'components/lua_modules/lua_module_im/test_host/platform/test_feishu_backend.c', *[REPO / 'components/lua_modules/lua_module_im/src' / name for name in ('claw_im_attachment.c', 'im_http.c', 'feishu_api.c', 'feishu_media.c', 'claw_im_feishu.c', 'feishu_frame.c', 'feishu_ws.c', 'feishu_inbound.c', 'feishu_post.c')],
                REPO / 'components/lua_modules/lua_module_im/src/claw_im_gateway.c', REPO / 'components/foundation/claw_utils/src/claw_json.c',
-               REPO / 'components/foundation/claw_utils/src/claw_http_policy.c', REPO / 'components/foundation/claw_utils/src/claw_utils_time.c', REPO / 'components/foundation/claw_utils/src/claw_utils_string.c',
+               REPO / 'components/foundation/claw_utils/src/claw_http_policy.c', REPO / 'components/foundation/claw_utils/src/claw_utils_file.c', REPO / 'components/foundation/claw_utils/src/claw_utils_time.c', REPO / 'components/foundation/claw_utils/src/claw_utils_string.c',
                REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', CJSON / 'cJSON.c']
     includes = [REPO / 'components/lua_modules/lua_module_im/src', REPO / 'components/lua_modules/lua_module_im/test_host/platform/include', REPO / 'components/runtime/claw_lua_runtime/test_host/include', REPO / 'components/lua_modules/lua_module_im/src', REPO / 'components/lua_modules/lua_module_im/src',
                 REPO / 'components/foundation/claw_utils/include', CJSON]

@@ -89,8 +89,8 @@ positions in that inspection result.
 
 `lvgl.screenshot(path, {max_bytes=4194304}?)` renders the active application
 screen and saves a lossless PNG. It captures the application's LVGL scene,
-not physical scanout or system overlay layers. It requires `LV_USE_SNAPSHOT`
-(enabled in application defaults). A disabled renderer returns `not_supported`.
+not physical scanout or system overlay layers. Firmware without snapshot support
+returns `not_supported`.
 The `.png` path must be writable DATA and must not exist. Success returns
 `{path,mime_type="image/png",width,height,bytes,captured_at_us}`; the timestamp is
 a decimal string of monotonic device microseconds. The PNG can be passed to
@@ -121,9 +121,7 @@ from other sessions are refused; trusted service/router/console callers retain
 their existing authority. Diagnostics do not transfer display ownership. Event
 draining and subscription changes remain restricted to the owning UI VM. Errors
 return `nil,{code,message}`; malformed arguments can raise. Do not replay an
-event automatically after an uncertain result. See `test/lvgl_feedback.lua`.
-
-Host verification: `python3 components/lua_modules/lua_module_lvgl/test_host/run_tests.py`.
+event automatically after an uncertain result. See `examples/lvgl_feedback.lua`.
 
 ## Touch Input
 

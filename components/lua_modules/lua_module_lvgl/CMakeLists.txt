@@ -1,5 +1,17 @@
+if(IDF_TARGET STREQUAL "linux")
+    # espressif/esp_lv_eaf_player needs esp_mm; the headless player shared with the web simulator keeps settings only.
+    set(platform_srcs "headless/lv_eaf_headless.c")
+    set(platform_include_dirs "headless")
+    set(eaf_requires "")
+else()
+    set(platform_srcs "")
+    set(platform_include_dirs "")
+    set(eaf_requires esp_lv_eaf_player)
+endif()
+
 idf_component_register(
     SRCS
+        ${platform_srcs}
         "src/lua_module_lvgl.c"
         "src/lua_lvgl_core_widgets.c"
         "src/lua_lvgl_image.c"
@@ -21,12 +33,14 @@ idf_component_register(
         "src/lua_lvgl_value.c"
     INCLUDE_DIRS
         "src"
+    PRIV_INCLUDE_DIRS
+        ${platform_include_dirs}
     REQUIRES
         claw_lua_runtime
         claw_utils
         lua_module_image
         display_service
-        esp_lcd
+        ${eaf_requires}
         esp_timer
         lvgl
 )

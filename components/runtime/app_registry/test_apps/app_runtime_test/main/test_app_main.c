@@ -10,19 +10,16 @@
 #include <sys/stat.h>
 
 #include "app_registry.h"
+#include "claw_test_runner.h"
 #include "esp_log.h"
-#include "esp_vfs_fat.h"
 #include "unity.h"
-#include "wear_levelling.h"
 
-#define TEST_BASE_PATH "/testfs"
-#define TEST_PARTITION_LABEL "storage"
-#define TEST_RUNTIME_ROOT TEST_BASE_PATH "/apps"
-#define TEST_SYSTEM_ROOT TEST_BASE_PATH "/system_apps"
+#define TEST_PATH_BYTES 256
 
 static const char *TAG = "app_runtime_test";
-static wl_handle_t s_wl_handle = WL_INVALID_HANDLE;
 static size_t s_change_count;
+static char s_runtime_root[TEST_PATH_BYTES];
+static char s_system_root[TEST_PATH_BYTES];
 
 static void make_dir(const char *path)
 {
@@ -48,7 +45,7 @@ static bool path_exists(const char *path)
 
 static void create_app(const char *root, const char *dir_id, const char *manifest_id, const char *display_name, bool with_icon)
 {
-    char path[128];
+    char path[TEST_PATH_BYTES];
     char *manifest = calloc(1, 384);
 
     TEST_ASSERT_NOT_NULL(manifest);
@@ -112,8 +109,26 @@ static void registry_changed(void *user_ctx)
     s_change_count++;
 }
 
+static void init_test_runtime(void)
+{
+    const char *root = claw_test_runner_root();
+    TEST_ASSERT(snprintf(s_runtime_root, sizeof(s_runtime_root), "%s/apps", root) < (int)sizeof(s_runtime_root));
+    TEST_ASSERT(snprintf(s_system_root, sizeof(s_system_root), "%s/system_apps", root) < (int)sizeof(s_system_root));
+    make_dir(s_runtime_root);
+    make_dir(s_system_root);
+    create_app(s_system_root, "demo", "demo", "System Demo", false);
+    create_app(s_system_root, "readonly", "readonly", "Read Only", true);
+    create_app(s_system_root, "invalid", "wrong_id", "Invalid", true);
+    TEST_ASSERT_EQUAL(ESP_OK, app_registry_init());
+    TEST_ASSERT_EQUAL(ESP_OK, app_registry_add_directory(s_runtime_root));
+    TEST_ASSERT_EQUAL(ESP_OK, app_registry_add_directory(s_system_root));
+    TEST_ASSERT_EQUAL(ESP_OK, app_registry_register_changed_cb(registry_changed, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, app_registry_reload());
+}
+
 TEST_CASE("App registry keeps runtime and system packages independent", "[app][registry]")
 {
+    init_test_runtime();
     catalog_result_t result = read_catalog();
     TEST_ASSERT_EQUAL(2, result.count);
     TEST_ASSERT_TRUE(result.found);
@@ -121,7 +136,7 @@ TEST_CASE("App registry keeps runtime and system packages independent", "[app][r
     TEST_ASSERT_TRUE(result.default_icon);
     TEST_ASSERT_EQUAL(APP_REGISTRY_MANAGE_MODE_READONLY, result.mode);
 
-    create_app(TEST_RUNTIME_ROOT, "demo", "demo", "Runtime Demo", true);
+    create_app(s_runtime_root, "demo", "demo", "Runtime Demo", true);
     size_t before_publish = s_change_count;
     TEST_ASSERT_EQUAL(ESP_OK, app_registry_publish("demo"));
     TEST_ASSERT_EQUAL(before_publish + 1, s_change_count);
@@ -132,41 +147,14 @@ TEST_CASE("App registry keeps runtime and system packages independent", "[app][r
     TEST_ASSERT_EQUAL(APP_REGISTRY_MANAGE_MODE_RUNTIME, result.mode);
 
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, app_registry_remove("readonly"));
-    TEST_ASSERT_TRUE(path_exists(TEST_SYSTEM_ROOT "/readonly"));
+    char path[TEST_PATH_BYTES];
+    TEST_ASSERT(snprintf(path, sizeof(path), "%s/readonly", s_system_root) < (int)sizeof(path));
+    TEST_ASSERT_TRUE(path_exists(path));
     TEST_ASSERT_EQUAL(ESP_OK, app_registry_remove("demo"));
-    TEST_ASSERT_FALSE(path_exists(TEST_RUNTIME_ROOT "/demo"));
+    TEST_ASSERT(snprintf(path, sizeof(path), "%s/demo", s_runtime_root) < (int)sizeof(path));
+    TEST_ASSERT_FALSE(path_exists(path));
     result = read_catalog();
     TEST_ASSERT_EQUAL(2, result.count);
     TEST_ASSERT_EQUAL(APP_REGISTRY_MANAGE_MODE_READONLY, result.mode);
-}
-
-static void init_test_runtime(void)
-{
-    esp_vfs_fat_mount_config_t mount_config = {
-        .format_if_mount_failed = true,
-        .max_files = 16,
-        .allocation_unit_size = 4096,
-        .disk_status_check_enable = false,
-        .use_one_fat = false,
-    };
-
-    ESP_ERROR_CHECK(esp_vfs_fat_spiflash_mount_rw_wl(TEST_BASE_PATH, TEST_PARTITION_LABEL, &mount_config, &s_wl_handle));
-    ESP_ERROR_CHECK(esp_vfs_fat_spiflash_format_cfg_rw_wl(TEST_BASE_PATH, TEST_PARTITION_LABEL, &mount_config));
-    make_dir(TEST_RUNTIME_ROOT);
-    make_dir(TEST_SYSTEM_ROOT);
-    create_app(TEST_SYSTEM_ROOT, "demo", "demo", "System Demo", false);
-    create_app(TEST_SYSTEM_ROOT, "readonly", "readonly", "Read Only", true);
-    create_app(TEST_SYSTEM_ROOT, "invalid", "wrong_id", "Invalid", true);
-    ESP_ERROR_CHECK(app_registry_init());
-    ESP_ERROR_CHECK(app_registry_add_directory(TEST_RUNTIME_ROOT));
-    ESP_ERROR_CHECK(app_registry_add_directory(TEST_SYSTEM_ROOT));
-    ESP_ERROR_CHECK(app_registry_register_changed_cb(registry_changed, NULL));
-    ESP_ERROR_CHECK(app_registry_reload());
-}
-
-void app_main(void)
-{
-    init_test_runtime();
-    ESP_LOGI(TAG, "Starting App runtime tests");
-    unity_run_menu();
+    app_registry_deinit();
 }

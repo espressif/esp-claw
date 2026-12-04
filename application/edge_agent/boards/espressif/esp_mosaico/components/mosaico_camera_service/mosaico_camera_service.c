@@ -84,7 +84,7 @@ static void module_event(const mosaico_module_mgr_event_t *event, void *user_dat
 
     xSemaphoreTake(handle->lock, portMAX_DELAY);
     if ((event->changes & MOSAICO_MODULE_CHANGE_PRESENCE) && event->info.presence == MOSAICO_MODULE_PRESENCE_ABSENT &&
-        handle->camera != NULL) {
+            handle->camera != NULL) {
         ESP_LOGW(TAG, "Camera removed; restart is required before another camera can be activated");
     }
     update_slot_locked(handle, &event->info);

@@ -8,6 +8,7 @@
 #include "claw_lua_value.h"
 #include "lua_http_client.h"
 #include "claw_http_policy.h"
+#include "claw_utils_file.h"
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -313,7 +314,7 @@ int lua_http_request_with_policy(lua_State *L, int options, const char *allowlis
     request->headers = claw_lua_buffer_new(L); lua_setiuservalue(L, guard, 2);
     if (output) {
         snprintf(request->temporary, sizeof(request->temporary), "%s.lua-%08lx.part", output, (unsigned long)esp_random());
-        request->file = fopen(request->temporary, "wx");
+        request->file = claw_utils_file_create_exclusive(request->temporary);
         if (!request->file) {
             http_error(request, "file_open_failed", "cannot create HTTP temporary output file");
         } else {

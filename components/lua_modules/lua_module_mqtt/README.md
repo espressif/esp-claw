@@ -205,17 +205,17 @@ client:run()
 client:close()
 ```
 
-## Included test scripts
+## Examples
 
-- `test/mqtt_basic.lua` runs a publish and subscribe loop against a configured
+- `examples/mqtt_basic.lua` runs a publish and subscribe loop against a configured
   broker.
-- `test/mqtt_server.lua` runs a TLS, QoS 1, binary payload, and unsubscribe
-  test against a real broker.
-- `test/onenet_demo.lua` connects to a OneNET custom/passthrough product. Its
+- `examples/mqtt_server.lua` exercises TLS, QoS 1, binary payloads, and
+  unsubscribe against a real broker.
+- `examples/onenet_demo.lua` connects to a OneNET custom/passthrough product. Its
   OneNET CA certificate is embedded in the script.
 
 Run the OneNET demo with:
 
 ```text
-lua --run --path /system/skills/builtin_lua_modules/scripts/builtin/test/onenet_demo.lua --args-json "{\"product_id\":\"<product-id>\",\"device_name\":\"<device-name>\",\"token\":\"<access-token>\"}" --timeout-ms 30000
+lua --run --path /system/skills/builtin_lua_modules/scripts/builtin/examples/onenet_demo.lua --args-json "{\"product_id\":\"<product-id>\",\"device_name\":\"<device-name>\",\"token\":\"<access-token>\"}" --timeout-ms 30000
 ```

@@ -23,9 +23,10 @@ freeing its user context.
 
 The application Web UI callback only queues a catalog notification; its context
 is owned by the HTTP service. Web session input uses the existing native catalog
-and Agent interfaces. The old unused local ingress formatter and direct-send
-wrappers are removed rather than retained as a second dispatch path.
+and Agent interfaces.
 
-`python3 components/lua_modules/lua_module_im/test_host/local/run_tests.py` exercises
-real Gateway/local objects, concurrent callbacks, stop/retry, callback replacement,
-and instance isolation under ASan/UBSan.
+Web IM Catalog submissions publish typed `message` events through the same
+Router ingress as platform IM; there is no direct Agent submission fallback.
+Rules, admission errors and interrupt/input-request semantics therefore apply
+to both paths. Catalog input records describe submission attempts; HTTP
+acceptance still means queued, not completed routing.

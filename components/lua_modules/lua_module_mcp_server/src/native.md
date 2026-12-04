@@ -20,9 +20,10 @@ Runtime's production VM and allocation/deadline handling; the host must quiesce
 inspection before stopping/deleting Runtime. They never execute provided user code.
 
 The host may select `http_stack_in_psram` for the 12 KiB HTTP stack, provided the
-platform supports external task stacks and cache-safe Flash writes. App Claw
-gates this policy on PSRAM, external task creation and Flash auto-suspend. There
-is no internal fallback on PSRAM exhaustion. Task control blocks and synchronization
+platform supports external task stacks and cache-safe Flash writes: the task
+uploads files and creates query VMs that may access Flash. Edge Agent sets it from
+`CONFIG_APP_MCP_STACK_PSRAM`, which defaults on when PSRAM, external task creation
+and Flash auto-suspend are enabled. There is no internal fallback on PSRAM exhaustion. Task control blocks and synchronization
 remain internal; ordinary heap placement follows the board's allocator policy.
 
 On listener stop, removing the mDNS advertisement also frees the owned SDK
@@ -31,8 +32,10 @@ restart it. Mosaico's board-only SDK patch owns protocol state within the
 responder allocation, allocates task control dynamically with FreeRTOS WithCaps,
 and keeps its root in external BSS; it adds no internal static storage.
 
-Development tools require an explicit host opt-in. They preserve the trusted-LAN
-policy; no OAuth, public-network authentication or 2026 protocol profile is claimed.
+Edge Agent builds the server with `CONFIG_APP_MCP_SERVER` and development tools
+with `CONFIG_APP_MCP_DEVELOPMENT`; the host starts the listener after Lua Runtime
+initialization. Development tools preserve the trusted-LAN policy; no OAuth,
+public-network authentication or 2026 protocol profile is claimed.
 See the component README for wire behavior, ownership and resource bounds.
 
 App development borrows the application's `claw_app_service` alongside Runtime.
@@ -42,3 +45,14 @@ to modify active packages. App registry owns manifest validation and locked
 rename-based commits; MCP owns bounded session staging and transport encoding.
 MCP job contexts stay scoped to their session, while Launcher retains its own
 host identity. There is no separate App worker or transport-owned App registry.
+
+## Verification
+
+```sh
+python3 components/lua_modules/lua_module_mcp_server/test_host/native/run_tests.py
+python3 tools/mcp_device/verify.py http://DEVICE_IP --report /tmp/mcp-verification.json
+```
+
+The device script performs real uploads, syntax checks, saturated-worker queries,
+logs, cancellation, timeout, traceback and paginated Unicode-result checks, and
+confirms an unchanged Boot ID.

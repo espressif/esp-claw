@@ -2,6 +2,7 @@
 build/
 application/**/build-*/
 application/**/build_*/
+components/**/test_apps/*/build_*/
 tmp/
 releases/
 

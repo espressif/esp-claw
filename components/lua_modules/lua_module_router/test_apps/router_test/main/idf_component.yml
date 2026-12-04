@@ -1,0 +1,5 @@
+dependencies:
+  lua_module_router:
+    path: ../../..
+  lua_module_event_publisher:
+    path: ../../../../lua_module_event_publisher

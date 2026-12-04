@@ -100,12 +100,6 @@ Returns:
 }
 ```
 
-The XIAO ESP32S3 Sense fixture `test/camera_ipc_frames.lua` runs two timed
-640×480 JPEG captures. Enable `CONFIG_CLAW_THREAD_IPC_BENCHMARK` and use two
-driver buffers. The first capture measures the native capture/release loop.
-The second transfers descriptors between Lua jobs and reports actual fps,
-peak borrowed buffers and returned frames.
-
 ### `camera.is_open()`
 
 Returns whether a camera stream is open.

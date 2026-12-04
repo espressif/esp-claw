@@ -56,9 +56,6 @@ static int search_run(lua_State *L)
     xSemaphoreTake(module->mutex, portMAX_DELAY);
     *config = module->current;
     xSemaphoreGive(module->mutex);
-    if (!config || !config->key[0]) {
-        return claw_lua_module_error(L, "not_configured", "selected search provider has no API key");
-    }
     luaL_checktype(L, 1, LUA_TTABLE);
     lua_pushliteral(L, "query"); lua_rawget(L, 1);
     size_t query_length;
@@ -69,6 +66,10 @@ static int search_run(lua_State *L)
     lua_Integer maximum = lua_isnil(L, -1) ? WEB_SEARCH_DEFAULT_RESPONSE_BYTES : luaL_checkinteger(L, -1);
     luaL_argcheck(L, maximum > 0 && maximum <= WEB_SEARCH_MAX_RESPONSE_BYTES, 1, "max_response_bytes must be 1..262144");
     lua_pop(L, 1);
+    // Invalid arguments raise before configuration is considered.
+    if (!config->key[0]) {
+        return claw_lua_module_error(L, "not_configured", "selected search provider has no API key");
+    }
     lua_createtable(L, 0, 5);
     int request = lua_gettop(L);
     lua_pushinteger(L, maximum); lua_setfield(L, request, "max_bytes");

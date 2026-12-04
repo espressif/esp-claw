@@ -1,0 +1,5 @@
+dependencies:
+  agent_host:
+    path: ../../..
+  claw_agent_double:
+    path: ../../../../../../agent-framework/test_support/claw_agent_double

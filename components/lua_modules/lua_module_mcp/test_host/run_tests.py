@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix='claw-mcp-') as directory:
     sources += [RUNTIME / ('src/' + name + '.c') for name in
         ('claw_lua_value', 'claw_lua_development', 'claw_lua_vm', 'claw_lua_stdlib', 'claw_lua_runtime', 'claw_lua_result', 'claw_lua_buffer', 'claw_lua_ipc')]
     sources += [REPO / 'components/runtime/claw_lua_runtime/test_host/host_platform.c', REPO / 'components/runtime/claw_lua_runtime/test_host/host_sync.c', CJSON / 'cJSON.c',
-        REPO / 'components/foundation/claw_hw_registry/src/claw_hw_registry.c', REPO / 'components/foundation/claw_utils/src/claw_service_ref.c', REPO / 'components/foundation/claw_utils/src/claw_http_policy.c']
+        REPO / 'components/foundation/claw_hw_registry/src/claw_hw_registry.c', REPO / 'components/foundation/claw_utils/src/claw_service_ref.c', REPO / 'components/foundation/claw_utils/src/claw_utils_file.c', REPO / 'components/foundation/claw_utils/src/claw_http_policy.c']
     sources += sorted((sdk / 'src').glob('*.c')) + sorted((HERE.parent / 'src').glob('*.c'))
     sources += [HERE / 'host_mcp_network.c', REPO / 'components/network/mcp_protocol/src/mcp_protocol.c', REPO / 'components/foundation/claw_utils/src/claw_json.c']
     if SERVER:
@@ -63,8 +63,6 @@ with tempfile.TemporaryDirectory(prefix='claw-mcp-') as directory:
         '-include', str(RUNTIME / 'test_host/host_compat.h')]
     if SERVER:
         command += ['-DHOST_REAL_MDNS=1', '-Wl,--wrap=rename']
-        import shutil
-        shutil.copytree(REPO / 'components/lua_modules/lua_module_app/test_apps/ipc', tmp / 'ipc-apps')
     sources = list(dict.fromkeys(sources))
     command += ['-I' + str(p) for p in includes] + list(map(str, sources))
     subprocess.run(command + ['-lm', '-ldl', '-pthread', '-o', str(binary)], check=True)

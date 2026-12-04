@@ -9,3 +9,9 @@ from pytest_embedded_idf.utils import idf_parametrize
 @idf_parametrize('target', ['esp32s3'], indirect=['target'])
 def test_app_runtime(dut: Dut) -> None:
     dut.run_all_single_board_cases()
+
+
+@pytest.mark.host_test
+@idf_parametrize('target', ['linux'], indirect=['target'])
+def test_app_runtime_linux(dut: Dut) -> None:
+    dut.run_all_single_board_cases()

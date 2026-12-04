@@ -1,5 +1,8 @@
 ## IDF Component Manager Manifest File
 dependencies:
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime
+    require: public
   espressif/esp-dsp: "*"
   espressif/esp_audio_codec: "*"
   espressif/esp_asrc: ^1.0.0

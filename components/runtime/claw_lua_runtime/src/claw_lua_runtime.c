@@ -11,7 +11,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <inttypes.h>
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +20,8 @@
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "lauxlib.h"
 
 #define LUA_RUNTIME_POLL_MS 10
@@ -79,7 +80,7 @@ typedef struct {
 
 struct claw_lua_runtime_t {
     claw_lua_runtime_config_t config;
-    pthread_mutex_t mutex;
+    SemaphoreHandle_t mutex;
     bool started;
     bool frozen;
     size_t running;
@@ -334,7 +335,7 @@ static void runtime_log(void *ctx, const char *text, size_t length)
     lua_job_t *job = ctx;
     claw_lua_runtime_handle_t handle = job->runtime;
     size_t capacity = handle->config.log_bytes;
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     job->log_sequence += length;
     // Only the newest capacity bytes can survive in the ring.
     if (length > capacity) {
@@ -352,15 +353,15 @@ static void runtime_log(void *ctx, const char *text, size_t length)
     } else {
         job->log_length = total;
     }
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
 }
 
 static void runtime_event(lua_job_t *job)
 {
     claw_lua_runtime_handle_t handle = job->runtime;
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     claw_lua_job_status_t status = job->status;
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     if (handle->config.on_job_event) {
         handle->config.on_job_event(job->id, status, handle->config.user_ctx);
     }
@@ -370,9 +371,9 @@ static void runtime_job_task(void *arg)
 {
     lua_job_t *job = arg;
     claw_lua_runtime_handle_t handle = job->runtime;
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     job->status = claw_lua_cancel_requested(job->cancel) ? CLAW_LUA_JOB_STOPPING : CLAW_LUA_JOB_RUNNING;
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     runtime_event(job);
     claw_lua_result_sink_handle_t sink = NULL;
     size_t inline_limit = job->request.max_inline_result_bytes ?
@@ -404,7 +405,7 @@ static void runtime_job_task(void *arg)
     free(call);
     claw_lua_result_sink_delete(sink);
     claw_lua_ipc_finish(job->ipc);
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     job->finished_us = esp_timer_get_time();
     switch (job->outcome) {
     case CLAW_LUA_VM_OK: job->status = CLAW_LUA_JOB_DONE; break;
@@ -413,7 +414,7 @@ static void runtime_job_task(void *arg)
     default: job->status = CLAW_LUA_JOB_FAILED; break;
     }
     claw_lua_job_status_t status = job->status;
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     runtime_log_failure(job, status);
     // The record remains pinned until callbacks complete, including reentrant get.
     if (job->request.on_complete) {
@@ -422,7 +423,7 @@ static void runtime_job_task(void *arg)
         job->request.completion_ctx = NULL;
     }
     runtime_event(job);
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     if (job->router_lane) {
         --handle->router_running;
     } else {
@@ -434,7 +435,7 @@ static void runtime_job_task(void *arg)
     job->active = false;
     // A woken parent can submit its next child with the released slot.
     claw_lua_ipc_publish_terminal(job->ipc);
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     claw_task_delete(NULL);
 }
 
@@ -450,9 +451,9 @@ static void wake_cancelled_locked(claw_lua_runtime_handle_t handle)
 
 void claw_lua_runtime_wake_cancelled(claw_lua_runtime_handle_t handle)
 {
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     wake_cancelled_locked(handle);
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
 }
 
 static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua_request_t *request,
@@ -486,7 +487,7 @@ static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua
         runtime_job_free(job);
         return err;
     }
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     if (!handle->started) {
         err = ESP_ERR_INVALID_STATE;
         goto rejected;
@@ -566,10 +567,10 @@ static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua
         claw_lua_ipc_retain(job->ipc);
         *endpoint = job->ipc;
     }
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     return ESP_OK;
 rejected:
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     runtime_job_free(job);
     return err;
 }
@@ -616,7 +617,7 @@ esp_err_t claw_lua_ipc_open(lua_State *L, const char *id, claw_lua_ipc_handle_t 
     }
     *out = NULL;
     claw_lua_runtime_handle_t h = call->runtime;
-    pthread_mutex_lock(&h->mutex);
+    xSemaphoreTake(h->mutex, portMAX_DELAY);
     for (size_t i = 0; i < h->config.max_jobs; i++) {
         lua_job_t *job = h->jobs[i];
         if (job && !strcmp(id, job->id) && job->context.source == call->context->source &&
@@ -628,7 +629,7 @@ esp_err_t claw_lua_ipc_open(lua_State *L, const char *id, claw_lua_ipc_handle_t 
             break;
         }
     }
-    pthread_mutex_unlock(&h->mutex);
+    xSemaphoreGive(h->mutex);
     return *out ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
@@ -707,7 +708,7 @@ esp_err_t claw_lua_runtime_get(claw_lua_runtime_handle_t handle, const char *sel
         return ESP_ERR_INVALID_ARG;
     }
     memset(out, 0, sizeof(*out));
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     lua_job_t *job = runtime_find_locked(handle, selector, context);
     cJSON *root = job ? runtime_job_json(job, true) : NULL;
     if (root) {
@@ -716,7 +717,7 @@ esp_err_t claw_lua_runtime_get(claw_lua_runtime_handle_t handle, const char *sel
         out->json = cJSON_PrintUnformatted(root);
         cJSON_Delete(root);
     }
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     if (!job) {
         return ESP_ERR_NOT_FOUND;
     }
@@ -755,7 +756,7 @@ esp_err_t claw_lua_runtime_list(claw_lua_runtime_handle_t handle, const claw_exe
         return ESP_ERR_NO_MEM;
     }
     bool ok = true;
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     for (size_t i = 0; i < handle->config.max_jobs && ok; ++i) {
         lua_job_t *job = handle->jobs[i];
         if (!job || !runtime_owned(job, context)) {
@@ -767,7 +768,7 @@ esp_err_t claw_lua_runtime_list(claw_lua_runtime_handle_t handle, const claw_exe
             cJSON_Delete(item);
         }
     }
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     if (ok) {
         *out_json = cJSON_PrintUnformatted(array);
     }
@@ -815,10 +816,10 @@ esp_err_t claw_lua_runtime_tail(claw_lua_runtime_handle_t handle, const char *se
     if (!text) {
         return ESP_ERR_NO_MEM;
     }
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     lua_job_t *job = runtime_find_locked(handle, selector, context);
     if (!job) {
-        pthread_mutex_unlock(&handle->mutex);
+        xSemaphoreGive(handle->mutex);
         free(text);
         return ESP_ERR_NOT_FOUND;
     }
@@ -850,7 +851,7 @@ esp_err_t claw_lua_runtime_tail(claw_lua_runtime_handle_t handle, const char *se
               cJSON_AddStringToObject(root, "log_encoding", base64 ? "base64" : "utf-8") &&
               cJSON_AddStringToObject(root, "log_next_seq", sequence) &&
               cJSON_AddBoolToObject(root, "log_truncated", truncated);
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     if (ok) {
         *out_json = cJSON_PrintUnformatted(root);
     }
@@ -866,14 +867,14 @@ esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t handle, const char *
     if (!handle || !selector || !runtime_context_valid(context)) {
         return ESP_ERR_INVALID_ARG;
     }
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     lua_job_t *job = runtime_find_locked(handle, selector, context);
     if (job && job->active && !claw_lua_job_status_terminal(job->status)) {
         claw_lua_cancel_request(job->cancel);
         job->status = CLAW_LUA_JOB_STOPPING;
         wake_cancelled_locked(handle);
     }
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     return job ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
@@ -882,7 +883,7 @@ esp_err_t claw_lua_runtime_cancel_all(claw_lua_runtime_handle_t handle, const ch
     if (!handle || !runtime_context_valid(context)) {
         return ESP_ERR_INVALID_ARG;
     }
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     for (size_t i = 0; i < handle->config.max_jobs; ++i) {
         lua_job_t *job = handle->jobs[i];
         if (!job || !job->active || claw_lua_job_status_terminal(job->status) || !runtime_owned(job, context)) {
@@ -895,7 +896,7 @@ esp_err_t claw_lua_runtime_cancel_all(claw_lua_runtime_handle_t handle, const ch
         job->status = CLAW_LUA_JOB_STOPPING;
     }
     wake_cancelled_locked(handle);
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     return ESP_OK;
 }
 
@@ -918,10 +919,10 @@ esp_err_t claw_lua_runtime_start(claw_lua_runtime_handle_t handle)
     if (!handle) {
         return ESP_ERR_INVALID_ARG;
     }
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     handle->frozen = true;
     handle->started = true;
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     return ESP_OK;
 }
 
@@ -930,7 +931,7 @@ esp_err_t claw_lua_runtime_stop(claw_lua_runtime_handle_t handle, uint32_t wait_
     if (!handle) {
         return ESP_ERR_INVALID_ARG;
     }
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     handle->started = false;
     for (size_t i = 0; i < handle->config.max_jobs; ++i) {
         lua_job_t *job = handle->jobs[i];
@@ -940,12 +941,12 @@ esp_err_t claw_lua_runtime_stop(claw_lua_runtime_handle_t handle, uint32_t wait_
         }
     }
     wake_cancelled_locked(handle);
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     int64_t deadline = esp_timer_get_time() + (int64_t)wait_ms * 1000;
     for (;;) {
-        pthread_mutex_lock(&handle->mutex);
+        xSemaphoreTake(handle->mutex, portMAX_DELAY);
         bool active = handle->running || handle->router_running;
-        pthread_mutex_unlock(&handle->mutex);
+        xSemaphoreGive(handle->mutex);
         if (!active) {
             return ESP_OK;
         }
@@ -985,12 +986,13 @@ esp_err_t claw_lua_runtime_create(const claw_lua_runtime_config_t *config, claw_
     handle->config.temp_root = config->temp_root ? strdup(config->temp_root) : NULL;
     handle->config.command_module = config->command_module ? strdup(config->command_module) : NULL;
     handle->jobs = calloc(config->max_jobs, sizeof(*handle->jobs));
-    bool mutex_ready = pthread_mutex_init(&handle->mutex, NULL) == 0;
+    handle->mutex = xSemaphoreCreateMutex();
+    bool mutex_ready = handle->mutex != NULL;
     if (!mutex_ready || !handle->config.system_root || !handle->config.data_root || !handle->config.results_dir ||
             (config->temp_root && !handle->config.temp_root) || (config->command_module && !handle->config.command_module) ||
             !handle->jobs) {
         if (mutex_ready) {
-            pthread_mutex_destroy(&handle->mutex);
+            vSemaphoreDelete(handle->mutex);
         }
         free((void *)handle->config.system_root); free((void *)handle->config.data_root); free((void *)handle->config.results_dir);
         free((void *)handle->config.temp_root); free((void *)handle->config.command_module);
@@ -1020,11 +1022,11 @@ esp_err_t claw_lua_runtime_delete(claw_lua_runtime_handle_t handle)
     if (!handle) {
         return ESP_ERR_INVALID_ARG;
     }
-    pthread_mutex_lock(&handle->mutex);
+    xSemaphoreTake(handle->mutex, portMAX_DELAY);
     if (handle->started || handle->running || handle->router_running) {
-        pthread_mutex_unlock(&handle->mutex); return ESP_ERR_INVALID_STATE;
+        xSemaphoreGive(handle->mutex); return ESP_ERR_INVALID_STATE;
     }
-    pthread_mutex_unlock(&handle->mutex);
+    xSemaphoreGive(handle->mutex);
     for (size_t i = 0; i < handle->config.max_jobs; ++i) {
         runtime_job_free(handle->jobs[i]);
     }
@@ -1045,7 +1047,7 @@ esp_err_t claw_lua_runtime_delete(claw_lua_runtime_handle_t handle)
     }
     claw_lua_hw_dispatch_delete(handle->hw_dispatch);
     claw_lua_result_store_delete(handle->results);
-    pthread_mutex_destroy(&handle->mutex);
+    vSemaphoreDelete(handle->mutex);
     free((void *)handle->config.system_root); free((void *)handle->config.data_root); free((void *)handle->config.results_dir);
     free((void *)handle->config.temp_root); free((void *)handle->config.command_module);
     free(handle->jobs); free(handle);

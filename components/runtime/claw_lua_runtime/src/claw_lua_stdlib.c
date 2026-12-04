@@ -322,6 +322,8 @@ static int stdlib_pipe_close(lua_State *L)
     return stdlib_exit_result(L, pipe->status);
 }
 
+static const cookie_io_functions_t s_stdlib_pipe_io = {.read = stdlib_pipe_read};
+
 // The command runs to completion first; the returned file reads its captured stdout.
 static int stdlib_io_popen(lua_State *L)
 {
@@ -355,7 +357,7 @@ static int stdlib_io_popen(lua_State *L)
     pipe->status = lua_tointeger(L, -1);
     lua_pushvalue(L, -3);
     lua_setiuservalue(L, 2, 1);
-    pipe->stream.f = fopencookie(pipe, "r", (cookie_io_functions_t) {.read = stdlib_pipe_read});
+    pipe->stream.f = fopencookie(pipe, "r", s_stdlib_pipe_io);
     if (!pipe->stream.f) {
         int error = errno;
         claw_lua_runtime_file_release(runtime);

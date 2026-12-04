@@ -4,8 +4,6 @@
 
 A sole live view may call `frame:send(sender)` with a sender from `thread.ipc.open(job_id)`. Queue admission transfers the native descriptor and invalidates the sending view. On failure the sender retains the frame and can release or retry it. The receiving job waits for `"inbox"`, then uses `local frame <close> = assert(image.receive_frame())`. The payload stays in its original storage. Closing the endpoint releases undispatched frames. Release converted or shared views before moving a frame.
 
-The [device relay test](test/image_ipc_relay.lua) loads a 640 × 480 JPEG twice and circulates the two frames between independent jobs. Start the test with an unlimited root timeout and pass the image path as `args.jpeg`. The default run offers 20 round trips per second for ten minutes. The result includes completed round trips, elapsed time and queue high-water marks. Validation firmware can register the [test frame probe](test_host/frame_probe.c) as `frame_probe` and set `args.probe=true` to check the original address and length after every transfer.
-
 Shared image type and conversion helpers for Lua. Frames produced by `camera` or `image.load_file()` are `image.frame` objects that can be passed to `display` and `vision`.
 
 ## How to call

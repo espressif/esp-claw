@@ -154,16 +154,9 @@ shortening the log at a C string terminator.
 
 ## Validation
 
-Run python3 test_host/run_tests.py from this component directory after resolving
-the edge_agent managed dependencies. It compiles the actual Lua sources, codec,
-VM, job and result-store implementations with ASan/UBSan. Only ESP task/time
-glue is replaced by host pthreads and a monotonic clock. Codec tests cover both
-32-bit firmware and 64-bit desktop Lua and compare generated cases against
-Python's independent JSON parser.
-
-Firmware validation still requires board-manager generation and idf.py build.
-The component tests do not substitute for exercising hardware cleanup and
-network cancellation on a device.
+`test_apps/runtime_test` covers the runtime on linux and on chips. The business
+script suite runs on the host with `python3 test_host/run_tests.py` from this
+component directory, after resolving the edge_agent managed dependencies.
 
 Module registrations belong to the runtime and may carry a private context and destructor. The application binds hardware ownership through the runtime config. Timer-backed button/knob operations share a dispatcher owned by that runtime. Cleanup cannot acquire new hardware claims. Asynchronous children inherit the parent's Lua allocation budget, deadline, and one-way cancellation; their records may outlive the parent VM. Synchronous children stay on the parent's task.
 
@@ -171,6 +164,5 @@ The application uses this runtime for every registered Lua module and the four
 Rust firmware tools. Router scripts and console jobs submit directly through its
 native API. `thread` uses structured results and scoped synchronization objects;
 synchronous children stay on the parent task and asynchronous children share the
-parent allocation budget and cancellation ancestry. Host tests execute the
-production thread bindings with real host threads and a POSIX queue adapter.
+parent allocation budget and cancellation ancestry.
 The thread ESP-IDF test App compiles independently of business services.

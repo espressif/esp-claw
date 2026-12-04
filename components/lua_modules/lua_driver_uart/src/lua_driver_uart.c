@@ -180,7 +180,8 @@ static int lua_driver_uart_new(lua_State *L)
         claw_hw_key_gpio(tx_key, sizeof(tx_key), (int)tx),
         claw_hw_key_gpio(rx_key, sizeof(rx_key), (int)rx),
     };
-    esp_err_t err = claw_lua_hw_claim(L, &ud->lease, "lua/uart", keys, 3);
+    // Single-wire mode shares one GPIO for TX and RX; the registry rejects duplicate keys.
+    esp_err_t err = claw_lua_hw_claim(L, &ud->lease, "lua/uart", keys, tx == rx ? 2 : 3);
     if (err == ESP_OK) {
         err = uart_driver_install(ud->port, LUA_DRIVER_UART_RX_BUF_SIZE, LUA_DRIVER_UART_TX_BUF_SIZE, 0, NULL, 0);
         ud->installed = err == ESP_OK;

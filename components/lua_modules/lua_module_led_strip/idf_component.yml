@@ -1,3 +1,6 @@
 ## IDF Component Manager Manifest File
 dependencies:
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime
+    require: public
   espressif/led_strip: ^3.0.3

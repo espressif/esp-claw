@@ -68,34 +68,6 @@ NVS failure retains dirty binding state and returns an error; subsequent calls
 retry persistence. The caller must not blindly retry side effects after an error,
 deadline or lost response.
 
-
-The native Feishu backend also uses this module through the Gateway. It selects
-cards or text before sending, stops at the first failed request, and never
+A Feishu send chooses a card or text, stops at the first failed request and never
 retries a failed card as another message. Upload, media message and optional
 caption can partially succeed remotely; an error must not trigger blind replay.
-Feishu has no separate capability group or model tool.
-
-Host validation: `python3 components/lua_modules/lua_module_im/test_host/run_tests.py`
-uses real Lua, Gateway and IM-binding implementations with NVS/Agent/network
-doubles. No device credentials or real messages are used.
-
-The native Gateway also provides `claw_im_gateway_send_message_async`: it copies
-text/options, queues the request and completes exactly once after the backend
-returns. The bounded internal worker pool starts lazily; the Router needs no Lua job or
-forwarding worker. A bounded Gateway worker pool (default four, capped by
-platform capacity) skips occupied platforms while preserving platform FIFO
-order. One slow backend does not occupy the other workers. The default quota is 16 outstanding sends / 256 KiB, shared
-with synchronous text/media APIs. Queue and active SDK calls retain backend leases
-and quota through completion. Rejection transfers no callback ownership. Stop
-cancels queued work and waits for a real SDK return; timeout never frees its owner.
-The synchronous Lua API remains synchronous and does not enter this queue.
-
-Web IM Catalog submissions publish typed `message` events through the same
-Router ingress as platform IM; there is no direct Agent submission fallback.
-Rules, admission errors and interrupt/input-request semantics therefore apply
-to both paths. Catalog input records describe submission attempts; HTTP
-acceptance still means queued, not completed routing.
-
-Native coordinators may use `claw_im_gateway_try_send_message_async`; a busy
-platform returns `ESP_ERR_NOT_FINISHED` without accepting a request or callback.
-This lets Router park unaccepted work and keep other targets progressing.

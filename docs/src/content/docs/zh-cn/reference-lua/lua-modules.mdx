@@ -62,7 +62,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 ## 加载与文档
 
-通过 `require("name")` 加载模块。原生注册优先于文件系统库。内置库位于 SYSTEM `scripts/builtin/lib`，生成的 README、库文档和测试文档属于 `builtin_lua_modules` Skill。发现不会执行库。用 `require("sh").run("cat " .. path)` 读取返回的 `documentation` 路径。
+通过 `require("name")` 加载模块。原生注册优先于文件系统库。内置库位于 SYSTEM `scripts/builtin/lib`，生成的 README、库文档和示例属于 `builtin_lua_modules` Skill。发现不会执行库。用 `require("sh").run("cat " .. path)` 读取返回的 `documentation` 路径。
 
 Runtime 提供标准 Lua 5.5 的 `io`、`os`、`package` 等库，函数签名与返回值保持标准；按文件名访问时遵循运行时路径策略（SYSTEM、DATA 与内存临时目录可读，只有 DATA 与临时目录可写），越权时按各函数的标准方式失败：`io.open`、`os.remove`、`os.rename` 返回 `nil, message, errno`，`io.lines`、`io.input`、`io.output`、`dofile` 抛出错误，`loadfile` 返回 `nil, message`。`os.tmpname` 在临时目录中创建空文件并返回其名字，该目录重启即清空，其中文件无法重命名到 DATA，用完需 `os.remove`。不支持动态库、字节码与 `io.tmpfile`。`os.execute(cmd)` 与只读的 `io.popen(cmd)` 交给 [`sh`](../runtime/) 执行命令：`os.execute` 把输出写入任务日志并返回 `true|nil, "exit", status`，`io.popen` 返回可读取命令 stdout 的文件，`close` 返回退出码，stdout 最多保留 64 KiB，超出部分截断且退出码变为 1；`debug` 只提供 `traceback` 和不含 `f` 选项的 `getinfo`。目录、元数据、递归删除与剩余空间使用 `storage`，文件任务通过 `runtime.context().script_path` 定位自身，子任务使用文档中的 `thread` API。不要仅凭打包 README 推断模块可用。
 

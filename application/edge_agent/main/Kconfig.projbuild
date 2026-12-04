@@ -143,19 +143,6 @@ menu "Default Wi-Fi Settings"
 
 endmenu
 
-menu "Default Search Settings"
-
-    config APP_SEARCH_HTTP_ALLOWLIST
-        string "Default HTTP Request allowlist"
-        default "*"
-        help
-            Default value used to populate app setting `search_http_allowlist`.
-            Use `*` to allow all hosts, or a comma-separated list of domains/IPs.
-
-            e.g. "api.example.com,*.example.org,203.0.113.10"
-
-endmenu
-
 menu "Lua Modules"
 
     comment "--- Hardware peripheral drivers (lua_driver) ---"
@@ -192,10 +179,11 @@ menu "Lua Modules"
 
     config APP_LUA_DRIVER_TOUCH
         bool "Enable touch Lua driver"
-        default y if SOC_TOUCH_SENSOR_SUPPORTED
+        default y if SOC_TOUCH_SENSOR_SUPPORTED && !IDF_TARGET_ESP32
         default n
         help
-            Defaults to n on chips without touch sensor hardware support.
+            Defaults to n on chips without touch sensor hardware support and on ESP32, whose touch sensor
+            espressif/touch_button_sensor does not support.
 
     config APP_LUA_DRIVER_UART
         bool "Enable UART Lua driver"

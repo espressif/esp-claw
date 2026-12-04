@@ -247,3 +247,23 @@ done:
     free(temp_path);
     return err;
 }
+
+FILE *claw_utils_file_create_exclusive(const char *path)
+{
+    if (!path || !path[0]) {
+        errno = EINVAL;
+        return NULL;
+    }
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL, CLAW_UTILS_FILE_MODE);
+    if (fd < 0) {
+        return NULL;
+    }
+    FILE *file = fdopen(fd, "w");
+    if (!file) {
+        int saved = errno;
+        close(fd);
+        unlink(path);
+        errno = saved;
+    }
+    return file;
+}

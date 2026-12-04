@@ -7,5 +7,3 @@ Each start synchronizes once the network is ready, even when the clock is alread
 `stop(wait_ms)` wakes the worker and waits for its exit signal. A timeout leaves the instance alive; wait again before deletion. SNTP waits check shutdown every 100 ms. Callbacks must return promptly. Only SDK clients successfully initialized by this service are deinitialized by it.
 
 `claw_time_sync_service` wraps the core with the settings switch and the borrowed `claw_service_ref` used by Lua.
-
-Host lifecycle and synchronization tests: `python3 components/lua_modules/lua_module_time/test_host/run_tests.py`. These use an SDK test double and do not verify actual network synchronization.

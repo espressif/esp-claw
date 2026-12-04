@@ -1,0 +1,8 @@
+# Match the product boards: Lua VM budgets assume PSRAM. Boards without it still boot.
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y
+# Lua workers may run on PSRAM stacks; flash writes must keep PSRAM reachable.
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+# The prebuilt agent-framework archive uses the Newlib ABI.
+CONFIG_LIBC_NEWLIB=y

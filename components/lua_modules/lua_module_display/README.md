@@ -71,7 +71,7 @@ PNG rows stream through a job-budgeted buffer; no extra full frame is allocated.
 Dimensions are at most 4096 each and output is bounded to `max_bytes` (1–4 MiB).
 Encoding checks cancellation each row. Failures return `nil,{code,message}`;
 codes include `path_denied`, `already_exists`, `too_large`, `no_memory`,
-`cancelled` and `capture_failed`. See `test/display_capture.lua` for a finite test.
+`cancelled` and `capture_failed`. See `examples/display_capture.lua` for a finite example.
 
 `screen:stats()` returns the latest frame statistics:
 

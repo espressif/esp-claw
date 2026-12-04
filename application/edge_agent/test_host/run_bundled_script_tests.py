@@ -16,3 +16,6 @@ with tempfile.TemporaryDirectory(prefix='claw-bundled-') as temporary:
     command=[os.environ.get('CC','cc'),'-std=gnu11','-DLUA_32BITS=1','-g','-fsanitize=address,undefined','-fno-omit-frame-pointer']
     subprocess.run(command+['-I'+str(LUA),'-I'+str(ROOT / 'components/runtime/claw_lua_runtime/include')]+list(map(str,sources))+['-lm','-ldl','-o',str(binary)],check=True)
     subprocess.run([str(binary),str(HERE/'lua/bundled_scripts.lua'),str(ROOT)],check=True)
+    # Contract scripts resolve the shipped sources relative to the repository root.
+    for contract in (HERE/'lua/app_store_worker.lua', ROOT/'tools/lua_lvgl_web_sim/tests/ipc_contract.lua'):
+        subprocess.run([str(binary),str(contract),str(ROOT)],cwd=ROOT,check=True)

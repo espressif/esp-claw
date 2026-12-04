@@ -35,7 +35,7 @@ class ReferenceIndexTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / 'module'
-            for name, text in [('README.md', '# 模块'), ('test/read.lua', 'return 1'), ('lib/sub/helper.md', '# Helper')]:
+            for name, text in [('README.md', '# 模块'), ('examples/read.lua', 'return 1'), ('lib/sub/helper.md', '# Helper')]:
                 path = source / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text)
@@ -45,7 +45,7 @@ class ReferenceIndexTest(unittest.TestCase):
             self.assertEqual([(e['module'], e['kind']) for e in entries], [('gpio', 'doc'), ('gpio', 'example'), ('sub.helper', 'doc')])
             self.assertEqual(entries[0]['sha256'], hashlib.sha256('# 模块'.encode()).hexdigest())
             self.assertEqual(entries[0]['bytes'], len('# 模块'.encode()))
-            self.assertEqual(entries[1]['path'], 'skills/builtin_lua_modules/scripts/builtin/test/read.lua')
+            self.assertEqual(entries[1]['path'], 'skills/builtin_lua_modules/scripts/builtin/examples/read.lua')
             self.assertEqual(entries[2]['path'], 'scripts/builtin/lib/sub/helper.md')
             write_reference_index(root / 'out', [])
             self.assertEqual(json.loads(index.read_text())['references'], [])
