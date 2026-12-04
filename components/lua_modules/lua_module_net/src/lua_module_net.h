@@ -19,7 +19,7 @@ extern "C" {
 /**
  * @brief Lua C module loader for the `net` module
  *
- *        Pushes the module table exposing `resolve`, `ping`, `ifinfo`, and `wifi`.
+ *        Pushes the module table exposing `resolve`, `ping`, `tcp_probe`, and `ifinfo`.
  *
  * @param[in,out] L  Lua state
  *

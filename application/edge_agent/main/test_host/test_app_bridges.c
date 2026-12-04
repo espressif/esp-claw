@@ -15,13 +15,48 @@
 
 #define TEST_SESSION_ID 7
 
-void wifi_manager_get_status(wifi_manager_status_t *status)
+#define TEST_WIFI_SSID "Home \"5G\""
+#define TEST_WIFI_IP   "192.168.1.23"
+#define TEST_WIFI_REASON 201 // WIFI_REASON_NO_AP_FOUND; the host esp_wifi stub has no reason codes
+
+esp_err_t wifi_manager_get_status(wifi_manager_handle_t handle, wifi_manager_status_t *status)
 {
-    if (status) {
-        *status = (wifi_manager_status_t) {
-            0
-        };
-    }
+    (void)handle;
+    *status = (wifi_manager_status_t) {
+        .sta_connected = true, .sta_ssid = TEST_WIFI_SSID, .sta_ip = TEST_WIFI_IP
+    };
+    return ESP_OK;
+}
+
+static char wifi_event_type[16], wifi_event_payload[96];
+esp_err_t claw_event_router_publish_trigger(claw_event_router_handle_t h, const char *source, const char *type,
+                                            const char *key, const char *payload_json)
+{
+    (void)h;
+    assert(!strcmp(source, APP_WIFI_EVENT_SOURCE) && !strcmp(key, APP_WIFI_EVENT_KEY));
+    snprintf(wifi_event_type, sizeof(wifi_event_type), "%s", type);
+    snprintf(wifi_event_payload, sizeof(wifi_event_payload), "%s", payload_json);
+    return ESP_OK;
+}
+
+static void send_wifi_event(wifi_manager_event_id_t id, uint16_t reason)
+{
+    app_bridges_t bridges = {0};
+    const wifi_manager_event_t event = {.id = id, .reason = reason};
+    wifi_event_type[0] = '\0';
+    app_bridges_wifi_event(&event, &bridges);
+}
+
+// Only station link changes reach the router; the payload escapes the SSID.
+static void check_wifi_events(void)
+{
+    send_wifi_event(WIFI_MANAGER_EVENT_STA_CONNECTED, 0);
+    assert(!strcmp(wifi_event_type, APP_WIFI_EVENT_CONNECTED));
+    assert(!strcmp(wifi_event_payload, "{\"ssid\":\"Home \\\"5G\\\"\",\"ip\":\"" TEST_WIFI_IP "\"}"));
+    send_wifi_event(WIFI_MANAGER_EVENT_STA_DISCONNECTED, TEST_WIFI_REASON);
+    assert(!strcmp(wifi_event_type, APP_WIFI_EVENT_DISCONNECTED) && !strcmp(wifi_event_payload, "{\"reason\":201}"));
+    send_wifi_event(WIFI_MANAGER_EVENT_CONFIG_APPLIED, 0);
+    assert(!wifi_event_type[0]);
 }
 
 int64_t esp_timer_get_time(void)
@@ -218,6 +253,7 @@ int main(void)
     check_app_command_bridge();
     check_result_authority();
     check_agent_events();
+    check_wifi_events();
     puts("PASS: production app bridge");
     return 0;
 }

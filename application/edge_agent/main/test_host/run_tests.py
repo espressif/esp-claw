@@ -30,4 +30,4 @@ with tempfile.TemporaryDirectory(prefix='claw-app-bridges-') as directory:
     command += ['-I' + str(p) for p in includes] + list(map(str, sources))
     subprocess.run(command + ['-lm', '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
-    print('PASS: app bridge routing, delivery authority and IM pending state')
+    print('PASS: app bridge routing, delivery authority, IM pending state and Wi-Fi events')

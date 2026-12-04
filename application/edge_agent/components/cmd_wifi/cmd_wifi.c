@@ -20,6 +20,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 static app_config_handle_t s_settings;
+static wifi_manager_handle_t s_wifi;
 
 #define WIFI_SCAN_LIMIT 20
 #define TAG             "CMD_WIFI"
@@ -45,22 +46,6 @@ static struct {
     struct arg_str *password;
     struct arg_end *end;
 } wifi_args;
-
-static const char *wifi_auth_mode_to_string(wifi_auth_mode_t authmode)
-{
-    switch (authmode) {
-    case WIFI_AUTH_OPEN:            return "open";
-    case WIFI_AUTH_WEP:             return "wep";
-    case WIFI_AUTH_WPA_PSK:         return "wpa_psk";
-    case WIFI_AUTH_WPA2_PSK:        return "wpa2_psk";
-    case WIFI_AUTH_WPA_WPA2_PSK:    return "wpa_wpa2_psk";
-    case WIFI_AUTH_WPA2_ENTERPRISE: return "wpa2_enterprise";
-    case WIFI_AUTH_WPA3_PSK:        return "wpa3_psk";
-    case WIFI_AUTH_WPA2_WPA3_PSK:   return "wpa2_wpa3_psk";
-    case WIFI_AUTH_WAPI_PSK:        return "wapi_psk";
-    default:                        return "unknown";
-    }
-}
 
 /* Returns 1 so callers can propagate it as an error exit code. */
 static int log_error(const char *command, esp_err_t err, const char *message)
@@ -118,7 +103,11 @@ static int cmd_wifi_status(void)
         return log_error("status", err, "failed_to_load_saved_config");
     }
 
-    wifi_manager_get_status(&status);
+    err = wifi_manager_get_status(s_wifi, &status);
+    if (err != ESP_OK) {
+        free(config);
+        return log_error("status", err, "failed_to_read_status");
+    }
     log_status_line("status", &status, config, NULL);
     free(config);
     return 0;
@@ -131,7 +120,7 @@ static int cmd_wifi_scan(void)
         return log_error("scan", ESP_ERR_NO_MEM, "scan_allocation_failed");
     }
     uint16_t count = 0;
-    esp_err_t err = wifi_manager_scan_aps(records, WIFI_SCAN_LIMIT, &count);
+    esp_err_t err = wifi_manager_scan_aps(s_wifi, records, WIFI_SCAN_LIMIT, &count);
 
     if (err != ESP_OK) {
         free(records);
@@ -146,7 +135,7 @@ static int cmd_wifi_scan(void)
                  i,
                  records[i].rssi,
                  records[i].primary,
-                 wifi_auth_mode_to_string(records[i].authmode),
+                 wifi_manager_auth_mode_name(records[i].authmode),
                  records[i].ssid[0] ? records[i].ssid : "-");
     }
     free(records);
@@ -177,9 +166,6 @@ static int wait_operation(uint32_t operation)
 
 static int submit_wifi(cJSON *patch, bool wait)
 {
-    if (!patch) {
-        return log_error("set", ESP_ERR_NO_MEM, "failed_to_allocate_patch");
-    }
     uint32_t operation;
     const char *message = NULL;
     esp_err_t err = app_config_submit(s_settings, patch, &operation, &message);
@@ -192,26 +178,13 @@ static int submit_wifi(cJSON *patch, bool wait)
     return wait ? wait_operation(operation) : 0;
 }
 
-static int cmd_wifi_apply(void)
-{
-    cJSON *patch = cJSON_CreateObject();
-    if (patch && !cJSON_AddStringToObject(patch, "_apply", "wifi")) {
-        cJSON_Delete(patch);
-        patch = NULL;
-    }
-    return submit_wifi(patch, true);
-}
-
 static int cmd_wifi_set(bool wait)
 {
     if (!wifi_args.ssid->count) {
         return log_error("set", ESP_ERR_INVALID_ARG, "missing_ssid");
     }
     cJSON *patch = cJSON_CreateObject();
-    if (!patch) {
-        return log_error("set", ESP_ERR_NO_MEM, "failed_to_allocate_patch");
-    }
-    if (!cJSON_AddStringToObject(patch, "wifi_ssid", wifi_args.ssid->sval[0]) ||
+    if (!patch || !cJSON_AddStringToObject(patch, "wifi_ssid", wifi_args.ssid->sval[0]) ||
             (wifi_args.password->count && !cJSON_AddStringToObject(patch, "wifi_password", wifi_args.password->sval[0]))) {
         cJSON_Delete(patch);
         return log_error("set", ESP_ERR_NO_MEM, "failed_to_allocate_patch");
@@ -227,14 +200,8 @@ static int wifi_func(int argc, char **argv)
     if (nerrors != 0) {
         return log_error("parse", ESP_ERR_INVALID_ARG, "invalid_arguments");
     }
-
-    if (wifi_args.apply->count && !wifi_args.set->count) {
-        op_count += wifi_args.apply->count;
-    }
-
-    if (op_count != 1) {
-        return log_error("parse", ESP_ERR_INVALID_ARG,
-                         "exactly_one_of_status_scan_set_apply_required");
+    if (op_count != 1 || (wifi_args.apply->count && !wifi_args.set->count)) {
+        return log_error("parse", ESP_ERR_INVALID_ARG, "exactly_one_of_status_scan_set_required");
     }
 
     if (wifi_args.status->count) {
@@ -243,19 +210,17 @@ static int wifi_func(int argc, char **argv)
     if (wifi_args.scan->count) {
         return cmd_wifi_scan();
     }
-    if (wifi_args.set->count) {
-        return cmd_wifi_set(wifi_args.apply->count > 0);
-    }
-    return cmd_wifi_apply();
+    return cmd_wifi_set(wifi_args.apply->count > 0);
 }
 
-void register_wifi_command(app_config_handle_t settings)
+void register_wifi_command(app_config_handle_t settings, wifi_manager_handle_t wifi)
 {
     s_settings = settings;
+    s_wifi = wifi;
     wifi_args.status   = arg_lit0(NULL, "status",   "Print Wi-Fi runtime and saved config status");
     wifi_args.scan     = arg_lit0(NULL, "scan",     "Scan nearby Wi-Fi APs");
     wifi_args.set      = arg_lit0(NULL, "set",      "Save and apply Wi-Fi credentials asynchronously");
-    wifi_args.apply    = arg_lit0(NULL, "apply",    "Apply saved Wi-Fi config, or combine with --set");
+    wifi_args.apply    = arg_lit0(NULL, "apply",    "With --set, wait until the credentials are applied");
     wifi_args.ssid     = arg_str0(NULL, "ssid",     "<ssid>",     "Wi-Fi SSID used by --set");
     wifi_args.password = arg_str0(NULL, "password", "<password>", "Wi-Fi password used by --set");
     wifi_args.end = arg_end(8);
@@ -267,8 +232,7 @@ void register_wifi_command(app_config_handle_t settings)
         " wifi --status\n"
         " wifi --scan\n"
         " wifi --set --ssid MyWiFi --password secret\n"
-        " wifi --set --ssid MyWiFi --password secret --apply\n"
-        " wifi --apply\n",
+        " wifi --set --ssid MyWiFi --password secret --apply\n",
         .func = wifi_func,
         .argtable = &wifi_args,
     };

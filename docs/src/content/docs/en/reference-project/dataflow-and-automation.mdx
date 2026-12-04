@@ -80,6 +80,8 @@ The Agent bridge emits `agent_stage` for completed tool calls and `agent_event` 
 
 `require("scheduler")` manages native schedules publishing `source="scheduler"` events. Trigger receipts mean admission; firmware state stays `running` until Router actions finish, then updates counts, success time or error. `agent_input` completion means actor acceptance; `im_send` completion means backend return. An uncertain in-flight operation becomes an error after restart without automatic replay.
 
+The Wi-Fi station publishes `source="wifi", event_type="connected"` with payload `{ssid, ip}` when it joins a network, and `event_type="disconnected"` with payload `{reason}` once per lost connection; reconnect attempts publish nothing. Both use `event_key` `sta`.
+
 ## Console and schema
 
 Existing `auto_reload`, `auto_rules`, `auto_rule`, `auto_last`, `auto_add_rule`, `auto_update_rule`, `auto_delete_rule`, `auto_emit_message` and `auto_emit_trigger` commands now use the native owner. Message injection resolves the IM session first. Rule JSON reads have no 4 KiB output truncation.

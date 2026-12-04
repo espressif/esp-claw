@@ -196,7 +196,7 @@ esp_err_t app_ui_start(app_runtime_handle_t runtime)
     return system_ui_set_callbacks(&callbacks, runtime);
 }
 
-esp_err_t app_ui_set_network_status(const wifi_manager_status_t *status)
+esp_err_t app_ui_set_network_status(wifi_manager_handle_t wifi, const wifi_manager_status_t *status)
 {
     system_ui_network_state_t state = {
         .sta_connected = status->sta_connected,
@@ -207,7 +207,7 @@ esp_err_t app_ui_set_network_status(const wifi_manager_status_t *status)
     };
 #if CONFIG_SYSTEM_UI_HOME_LOBSTER
     wifi_manager_ap_credentials_t credentials;
-    if (status->ap_active && !status->sta_connected && wifi_manager_get_ap_credentials(&credentials) == ESP_OK) {
+    if (status->ap_active && !status->sta_connected && wifi_manager_get_ap_credentials(wifi, &credentials) == ESP_OK) {
         state.ap_ssid = credentials.ssid;
         state.ap_password = credentials.password;
     }
@@ -239,8 +239,9 @@ esp_err_t app_ui_start(app_runtime_handle_t runtime)
     return ESP_OK;
 }
 
-esp_err_t app_ui_set_network_status(const wifi_manager_status_t *status)
+esp_err_t app_ui_set_network_status(wifi_manager_handle_t wifi, const wifi_manager_status_t *status)
 {
+    (void)wifi;
     (void)status;
     return ESP_OK;
 }

@@ -84,7 +84,7 @@ esp_err_t http_server_captive_404_handler(httpd_req_t *req, httpd_err_code_t err
         return httpd_resp_send_err(req, error, NULL);
     }
 
-    const char *ap_ip = (status.ap_ip && status.ap_ip[0]) ? status.ap_ip : "192.168.4.1";
+    const char *ap_ip = status.ap_ip[0] ? status.ap_ip : "192.168.4.1";
     char location[40];
     snprintf(location, sizeof(location), "http://%s/", ap_ip);
 

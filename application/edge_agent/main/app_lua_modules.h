@@ -6,6 +6,7 @@
 #pragma once
 
 #include "agent_host.h"
+#include "app_config.h"
 #include "claw_app_service.h"
 #include "claw_event_router.h"
 #include "claw_im_host.h"
@@ -16,6 +17,7 @@
 #include "llm_settings.h"
 #include "mcp_mdns.h"
 #include "web_search_settings.h"
+#include "wifi_manager.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,6 +29,8 @@ typedef struct app_lua_modules_t *app_lua_modules_handle_t;
 // Services and startup settings are borrowed; services must outlive the Lua runtime.
 typedef struct {
     claw_lua_runtime_handle_t runtime;
+    app_config_handle_t settings;
+    wifi_manager_handle_t wifi;
     claw_app_service_handle_t apps;
     claw_restart_handle_t restart;
     agent_host_handle_t agent;

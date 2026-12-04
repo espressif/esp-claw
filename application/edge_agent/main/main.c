@@ -39,6 +39,7 @@ static wifi_settings_t *s_config;
 static app_config_handle_t s_settings;
 static app_runtime_handle_t s_runtime;
 static claw_restart_handle_t s_restart;
+static wifi_manager_handle_t s_wifi;
 
 static esp_err_t app_allocate_runtime_state(void)
 {
@@ -69,21 +70,21 @@ static void log_wifi_startup_config(const wifi_settings_t *config)
              config->ap_behavior[0] ? config->ap_behavior : "keep");
 }
 
-static void on_wifi_state_changed(bool connected, void *user_ctx)
+static void on_wifi_event(const wifi_manager_event_t *event, void *user_ctx)
 {
-    (void)user_ctx;
-
-    wifi_manager_status_t status = {0};
-    wifi_manager_get_status(&status);
-    const char *ap_ssid = status.ap_active ? status.ap_ssid : NULL;
-
+    (void)event;
+    wifi_manager_handle_t wifi = user_ctx;
+    wifi_manager_status_t status;
+    if (wifi_manager_get_status(wifi, &status) != ESP_OK) {
+        return;
+    }
     ESP_LOGI(TAG, "Wi-Fi state: sta_connected=%d ap_active=%d mode=%s ap_ssid=%s",
-             connected,
+             status.sta_connected,
              status.ap_active,
-             status.mode ? status.mode : "off",
-             ap_ssid ? ap_ssid : "(none)");
+             status.mode,
+             status.ap_active ? status.ap_ssid : "(none)");
 
-    esp_err_t err = app_ui_set_network_status(&status);
+    esp_err_t err = app_ui_set_network_status(wifi, &status);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Failed to update network UI: %s", esp_err_to_name(err));
     }
@@ -102,8 +103,8 @@ static void main_config_inconsistent(const char *component, void *ctx)
 
 static esp_err_t main_apply_wifi(const void *next, const void *previous, void *ctx)
 {
-    (void)previous; (void)ctx;
-    return wifi_manager_apply_settings(next);
+    (void)previous;
+    return wifi_manager_apply_settings(ctx, next);
 }
 
 static esp_err_t main_apply_time(const void *next, const void *previous, void *ctx)
@@ -121,14 +122,14 @@ static esp_err_t main_get_wifi_status(http_server_wifi_status_t *status)
 {
     ESP_RETURN_ON_FALSE(status, ESP_ERR_INVALID_ARG, TAG, "status is NULL");
 
-    wifi_manager_status_t wifi_status = {0};
-    wifi_manager_get_status(&wifi_status);
+    wifi_manager_status_t wifi_status;
+    ESP_RETURN_ON_ERROR(wifi_manager_get_status(s_wifi, &wifi_status), TAG, "Read Wi-Fi status");
     status->wifi_connected = wifi_status.sta_connected;
-    status->ip = wifi_status.sta_ip;
     status->ap_active = wifi_status.ap_active;
-    status->ap_ssid = wifi_status.ap_ssid;
-    status->ap_ip = wifi_status.ap_ip;
-    status->wifi_mode = wifi_status.mode;
+    strlcpy(status->ip, wifi_status.sta_ip, sizeof(status->ip));
+    strlcpy(status->ap_ssid, wifi_status.ap_ssid, sizeof(status->ap_ssid));
+    strlcpy(status->ap_ip, wifi_status.ap_ip, sizeof(status->ap_ip));
+    strlcpy(status->wifi_mode, wifi_status.mode, sizeof(status->wifi_mode));
     return ESP_OK;
 }
 
@@ -308,7 +309,6 @@ void app_main(void)
     ESP_ERROR_CHECK(app_config_create(&(app_config_options_t) {
         .on_inconsistent = main_config_inconsistent
     }, &s_settings));
-    ESP_ERROR_CHECK(app_config_bind(s_settings, "wifi", main_apply_wifi, NULL));
     ESP_ERROR_CHECK(app_config_bind(s_settings, "time", main_apply_time, NULL));
     esp_err_t config_err = app_config_read(s_settings, "wifi", s_config, sizeof(*s_config));
     if (config_err == ESP_OK) {
@@ -339,7 +339,12 @@ void app_main(void)
                                                   app_fs_get_storage_space,
                                                   NULL));
 
-    ESP_ERROR_CHECK(wifi_manager_init());
+    wifi_manager_config_t wifi_config = WIFI_MANAGER_DEFAULT_CONFIG();
+    wifi_config.ap_ssid_prefix = CONFIG_APP_WIFI_AP_SSID_PREFIX;
+    wifi_config.ap_channel = CONFIG_APP_WIFI_AP_CHANNEL;
+    wifi_config.ap_max_conn = CONFIG_APP_WIFI_AP_MAX_CONN;
+    ESP_ERROR_CHECK(wifi_manager_create(&wifi_config, &s_wifi));
+    ESP_ERROR_CHECK(app_config_bind(s_settings, "wifi", main_apply_wifi, s_wifi));
 
     ESP_ERROR_CHECK(claw_restart_create(&(claw_restart_config_t) {
         .prepare = main_prepare_restart,
@@ -348,6 +353,7 @@ void app_main(void)
         .settings = s_settings,
         .hardware = s_hw_registry,
         .restart = s_restart,
+        .wifi = s_wifi,
     }, &s_runtime));
     ESP_ERROR_CHECK(app_ui_start(s_runtime));
 
@@ -360,30 +366,24 @@ void app_main(void)
         },
         .runtime = app_runtime_http_lease(s_runtime),
     }));
-    ESP_ERROR_CHECK(wifi_manager_register_state_callback(on_wifi_state_changed, NULL));
+    ESP_ERROR_CHECK(wifi_manager_add_listener(s_wifi, on_wifi_event, s_wifi));
 
     log_wifi_startup_config(s_config);
 
-    esp_err_t wifi_err = wifi_manager_start(&(wifi_manager_config_t) {
-        .sta_ssid = s_config->wifi_ssid,
-        .sta_password = s_config->wifi_password,
-        .ap_ssid = s_config->ap_ssid[0] ? s_config->ap_ssid : NULL,
-        .ap_password = s_config->ap_password[0] ? s_config->ap_password : NULL,
-        .ap_behavior = s_config->ap_behavior,
-    });
+    esp_err_t wifi_err = wifi_manager_start(s_wifi, s_config);
     if (wifi_err != ESP_OK) {
         ESP_LOGE(TAG, "Wi-Fi start failed: %s", esp_err_to_name(wifi_err));
     } else {
         ESP_ERROR_CHECK(http_server_start());
         if (captive_dns_start(&(captive_dns_config_t) {
-        .ap_netif = wifi_manager_get_ap_netif(),
+        .ap_netif = wifi_manager_get_ap_netif(s_wifi),
             .configure_dhcp_dns = true,
         }) != ESP_OK) {
             ESP_LOGW(TAG, "Captive DNS could not start, portal pop-up disabled");
         }
 
-        wifi_manager_status_t status = {0};
-        wifi_manager_get_status(&status);
+        wifi_manager_status_t status;
+        ESP_ERROR_CHECK(wifi_manager_get_status(s_wifi, &status));
         if (status.sta_configured && !status.sta_connected) {
             ESP_LOGI(TAG, "Wi-Fi STA connection continuing in background");
         }
@@ -414,7 +414,7 @@ void app_main(void)
 
 #if CONFIG_APP_ENABLE_CLI
     if (runtime_err == ESP_OK) {
-        register_wifi_command(s_settings);
+        register_wifi_command(s_settings, s_wifi);
     }
 #endif
 

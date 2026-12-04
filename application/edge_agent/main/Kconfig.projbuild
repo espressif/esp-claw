@@ -265,6 +265,12 @@ menu "Lua Modules"
         help
             Network diagnostics: DNS resolution, ICMP ping and interface information.
 
+    config APP_LUA_MODULE_WIFI
+        bool "Enable Wi-Fi Lua module"
+        default y
+        help
+            Wi-Fi station and SoftAP status, network scans and persistent station switching with rollback.
+
     config APP_LUA_MODULE_THREAD
         bool "Enable Thread Lua module"
         default y

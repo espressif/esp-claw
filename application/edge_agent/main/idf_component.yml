@@ -214,6 +214,10 @@ dependencies:
     rules:
     - if: $CONFIG{APP_LUA_MODULE_NET} == True
     path: ../../../components/lua_modules/lua_module_net
+  lua_module_wifi:
+    rules:
+    - if: $CONFIG{APP_LUA_MODULE_WIFI} == True
+    path: ../../../components/lua_modules/lua_module_wifi
   lua_module_storage:
     rules:
     - if: $CONFIG{APP_LUA_MODULE_STORAGE} == True

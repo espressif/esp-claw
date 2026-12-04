@@ -290,10 +290,6 @@ static cJSON *component_patch(const settings_schema_t *schema, const cJSON *patc
 
 static bool touches(const settings_schema_t *schema, const cJSON *patch)
 {
-    const char *force = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(patch, "_apply"));
-    if (force && !strcmp(force, schema->id)) {
-        return true;
-    }
     for (size_t i = 0; i < schema->field_count; ++i) {
         if (cJSON_HasObjectItem(patch, schema->fields[i].name)) {
             return true;
@@ -326,7 +322,7 @@ static esp_err_t validate_patch(app_config_handle_t handle, cJSON *patch, const 
     esp_err_t err = ESP_OK;
     const cJSON *item;
     cJSON_ArrayForEach(item, patch) {
-        bool known = !strcmp(item->string, "_revisions") || !strcmp(item->string, "_apply");
+        bool known = !strcmp(item->string, "_revisions");
         for (size_t i = 0; !known && i < app_config_provider_count; ++i) {
             known = settings_schema_find(app_config_providers[i].schema, item->string) != NULL;
         }
@@ -340,10 +336,6 @@ static esp_err_t validate_patch(app_config_handle_t handle, cJSON *patch, const 
                 return ESP_ERR_INVALID_ARG;
             }
         }
-    }
-    const cJSON *force = cJSON_GetObjectItemCaseSensitive(patch, "_apply");
-    if (force && (!cJSON_IsString(force) || provider_index(force->valuestring) < 0)) {
-        return ESP_ERR_INVALID_ARG;
     }
     const cJSON *revisions = cJSON_GetObjectItemCaseSensitive(patch, "_revisions");
     if (revisions && !cJSON_IsObject(revisions)) {
@@ -438,7 +430,7 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
         goto cleanup;
     }
     bool changed = repairing || memcmp(previous, next, schema->size) != 0;
-    if (!changed && !cJSON_HasObjectItem(job->patch, "_apply") && !had_error) {
+    if (!changed && !had_error) {
         goto cleanup;
     }
     lock(handle);
@@ -602,6 +594,21 @@ esp_err_t app_config_operation_json(app_config_handle_t handle, uint32_t operati
     }
     *out = root;
     return ESP_OK;
+}
+
+esp_err_t app_config_operation_result(app_config_handle_t handle, uint32_t operation, bool *done, esp_err_t *result)
+{
+    if (!handle || !operation || !done || !result) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    lock(handle);
+    esp_err_t err = operation == handle->operation ? ESP_OK : ESP_ERR_NOT_FOUND;
+    if (err == ESP_OK) {
+        *done = !handle->busy;
+        *result = handle->operation_error;
+    }
+    unlock(handle);
+    return err;
 }
 
 esp_err_t app_config_create(const app_config_options_t *options, app_config_handle_t *out)

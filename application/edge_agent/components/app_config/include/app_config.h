@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <stdbool.h>
+
 #include "wifi_settings.h"
 #include "time_settings.h"
 #include "settings_schema.h"
@@ -183,6 +185,21 @@ esp_err_t app_config_submit(app_config_handle_t handle, cJSON *patch, uint32_t *
  *       - ESP_ERR_NO_MEM       Out of memory
  */
 esp_err_t app_config_operation_json(app_config_handle_t handle, uint32_t operation, cJSON **out);
+
+/**
+ * @brief Query the result of a submitted configuration operation
+ *
+ * @param[in]  handle     Configuration handle
+ * @param[in]  operation  Non-zero operation ID returned by app_config_submit()
+ * @param[out] done       True once the operation finished
+ * @param[out] result     ESP_OK while pending or on success, otherwise the apply error of the failing component
+ *
+ * @return
+ *       - ESP_OK               On success
+ *       - ESP_ERR_INVALID_ARG  handle, done or result is NULL, or operation is 0
+ *       - ESP_ERR_NOT_FOUND    operation does not match the latest operation
+ */
+esp_err_t app_config_operation_result(app_config_handle_t handle, uint32_t operation, bool *done, esp_err_t *result);
 
 #ifdef __cplusplus
 }

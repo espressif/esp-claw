@@ -35,6 +35,7 @@
 #define APP_SYSTEM_PARTITION_LABEL "system"
 #define APP_ENABLE_MEM_LOG        (0)
 #define APP_PATH_LEN              64
+#define APP_WIFI_CONNECT_WAIT_MS  30000
 
 static const char *TAG = "app";
 
@@ -58,20 +59,53 @@ static void app_free_runtime_state(void)
     s_config = NULL;
 }
 
-static void on_wifi_state_changed(bool connected, void *user_ctx)
+static void on_wifi_event(const wifi_manager_event_t *event, void *user_ctx)
 {
-    (void)user_ctx;
-
-    wifi_manager_status_t status = {0};
-    wifi_manager_get_status(&status);
-    const char *ap_ssid = status.ap_active ? status.ap_ssid : NULL;
-
+    (void)event;
+    wifi_manager_status_t status;
+    if (wifi_manager_get_status(user_ctx, &status) != ESP_OK) {
+        return;
+    }
     ESP_LOGI(TAG, "Wi-Fi state: sta_connected=%d ap_active=%d mode=%s ap_ssid=%s",
-             connected,
+             status.sta_connected,
              status.ap_active,
-             status.mode ? status.mode : "off",
-             ap_ssid ? ap_ssid : "(none)");
+             status.mode,
+             status.ap_active ? status.ap_ssid : "(none)");
+}
 
+static esp_err_t start_wifi(const app_config_t *config, wifi_manager_handle_t *out)
+{
+    wifi_settings_t *settings = calloc(1, sizeof(*settings));
+    ESP_RETURN_ON_FALSE(settings, ESP_ERR_NO_MEM, TAG, "No memory for Wi-Fi settings");
+    esp_err_t err = ESP_OK;
+    if (strlcpy(settings->wifi_ssid, config->wifi_ssid, sizeof(settings->wifi_ssid)) >= sizeof(settings->wifi_ssid) ||
+            strlcpy(settings->wifi_password, config->wifi_password, sizeof(settings->wifi_password)) >=
+            sizeof(settings->wifi_password)) {
+        err = ESP_ERR_INVALID_SIZE;
+        ESP_LOGE(TAG, "Stored Wi-Fi credentials are too long");
+    }
+    strlcpy(settings->ap_behavior, "keep", sizeof(settings->ap_behavior));
+    wifi_manager_config_t wifi_config = WIFI_MANAGER_DEFAULT_CONFIG();
+    wifi_config.ap_ssid_prefix = CONFIG_APP_WIFI_AP_SSID_PREFIX;
+    wifi_config.ap_channel = CONFIG_APP_WIFI_AP_CHANNEL;
+    wifi_config.ap_max_conn = CONFIG_APP_WIFI_AP_MAX_CONN;
+    wifi_manager_handle_t wifi = NULL;
+    if (err == ESP_OK) {
+        err = wifi_manager_create(&wifi_config, &wifi);
+    }
+    if (err == ESP_OK) {
+        err = wifi_manager_add_listener(wifi, on_wifi_event, wifi);
+    }
+    if (err == ESP_OK) {
+        err = wifi_manager_start(wifi, settings);
+    }
+    free(settings);
+    if (err != ESP_OK && wifi) {
+        wifi_manager_delete(wifi);
+        wifi = NULL;
+    }
+    *out = wifi;
+    return err;
 }
 
 static esp_err_t init_nvs(void)
@@ -243,28 +277,22 @@ void app_main(void)
     ESP_ERROR_CHECK(app_allocate_runtime_state());
     ESP_ERROR_CHECK(app_config_load(s_config));
     ESP_ERROR_CHECK(init_fatfs());
-    ESP_ERROR_CHECK(wifi_manager_init());
-    ESP_ERROR_CHECK(wifi_manager_register_state_callback(on_wifi_state_changed, NULL));
-
-    esp_err_t wifi_err = wifi_manager_start(&(wifi_manager_config_t) {
-        .sta_ssid = s_config->wifi_ssid,
-        .sta_password = s_config->wifi_password,
-    });
+    static wifi_manager_handle_t s_wifi;
+    esp_err_t wifi_err = start_wifi(s_config, &s_wifi);
     if (wifi_err != ESP_OK) {
         ESP_LOGE(TAG, "Wi-Fi start failed: %s", esp_err_to_name(wifi_err));
     } else {
+        wifi_manager_status_t status;
         if (s_config->wifi_ssid[0] != '\0') {
-            if (wifi_manager_wait_connected(30000) == ESP_OK) {
-                wifi_manager_status_t status = {0};
-                wifi_manager_get_status(&status);
+            if (wifi_manager_wait_connected(s_wifi, APP_WIFI_CONNECT_WAIT_MS) == ESP_OK) {
+                ESP_ERROR_CHECK(wifi_manager_get_status(s_wifi, &status));
                 ESP_LOGI(TAG, "Wi-Fi STA ready: %s", status.sta_ip);
             } else {
                 ESP_LOGW(TAG, "STA could not connect, dropped to AP fallback");
             }
         }
 
-        wifi_manager_status_t status = {0};
-        wifi_manager_get_status(&status);
+        ESP_ERROR_CHECK(wifi_manager_get_status(s_wifi, &status));
         ESP_LOGI(TAG, "Wi-Fi status: sta_connected=%d sta_ip=%s ap_active=%d ap_ssid=%s ap_ip=%s",
                  status.sta_connected,
                  status.sta_ip,

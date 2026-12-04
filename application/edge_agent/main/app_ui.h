@@ -15,7 +15,8 @@ extern "C" {
 
 // The launcher and task list borrow runtime until reboot.
 esp_err_t app_ui_start(app_runtime_handle_t runtime);
-esp_err_t app_ui_set_network_status(const wifi_manager_status_t *status);
+// wifi supplies the SoftAP credentials shown while only the SoftAP is reachable.
+esp_err_t app_ui_set_network_status(wifi_manager_handle_t wifi, const wifi_manager_status_t *status);
 void app_ui_refresh_tasks(void);
 void app_ui_reload_home(void);
 

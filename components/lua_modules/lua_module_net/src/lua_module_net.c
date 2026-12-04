@@ -5,6 +5,8 @@
  */
 #include "lua_module_net.h"
 
+#include <errno.h>
+#include <fcntl.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -13,7 +15,7 @@
 
 #include "claw_lua_value.h"
 #include "esp_netif.h"
-#include "esp_wifi.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lauxlib.h"
@@ -21,6 +23,7 @@
 #include "lwip/ip_addr.h"
 #include "lwip/netdb.h"
 #include "lwip/opt.h"
+#include "lwip/sockets.h"
 #include "ping/ping_sock.h"
 
 #define NET_HOST_MAX_LEN           253
@@ -42,6 +45,21 @@
 #define NET_PING_SIZE_MAX          1400
 #define NET_PING_POLL_MS           20
 #define NET_PING_END_GRACE_MS      1000
+#define NET_TCP_PORT_MAX           65535
+#define NET_TCP_PORT_TEXT_SIZE     6
+#define NET_TCP_TIMEOUT_DEFAULT    3000
+#define NET_TCP_TIMEOUT_MIN        100
+#define NET_TCP_TIMEOUT_MAX        30000
+#define NET_TCP_POLL_US            (100 * 1000)
+#define NET_US_PER_S               1000000
+#define NET_US_PER_MS              1000
+
+#if LWIP_IPV6
+#define NET_FAMILY_IPV6 AF_INET6
+#else
+// lwIP aliases AF_INET6 to AF_UNSPEC without IPv6; an invalid family makes lookups fail instead.
+#define NET_FAMILY_IPV6 (-1)
+#endif
 
 typedef struct {
     uint32_t time_ms;
@@ -137,11 +155,36 @@ static bool net_sockaddr_to_ip(const struct sockaddr *address, ip_addr_t *out)
     return false;
 }
 
-// Blocks in lwIP DNS for at most its configured retry window; it cannot be cancelled.
-static int net_lookup(const char *host, struct addrinfo **result)
+static void net_check_options(lua_State *L, int options)
 {
-    const struct addrinfo hints = {.ai_family = AF_UNSPEC};
-    return getaddrinfo(host, NULL, &hints, result);
+    if (!lua_isnoneornil(L, options)) {
+        luaL_checktype(L, options, LUA_TTABLE);
+    }
+}
+
+static int net_opt_family(lua_State *L, int options)
+{
+    static const char *const names[] = {"any", "ipv4", "ipv6"};
+    static const int families[] = {AF_UNSPEC, AF_INET, NET_FAMILY_IPV6};
+    if (lua_isnoneornil(L, options)) {
+        return AF_UNSPEC;
+    }
+    lua_getfield(L, options, "family");
+    const char *name = lua_isnil(L, -1) ? names[0] : lua_tostring(L, -1);
+    for (size_t i = 0; name && i < sizeof(names) / sizeof(names[0]); ++i) {
+        if (!strcmp(name, names[i])) {
+            lua_pop(L, 1);
+            return families[i];
+        }
+    }
+    return luaL_argerror(L, options, "family must be \"any\", \"ipv4\" or \"ipv6\"");
+}
+
+// Blocks in lwIP DNS for at most its configured retry window; it cannot be cancelled.
+static int net_lookup(const char *host, const char *service, int family, struct addrinfo **result)
+{
+    const struct addrinfo hints = {.ai_family = family, .ai_socktype = service ? SOCK_STREAM : 0};
+    return getaddrinfo(host, service, &hints, result);
 }
 
 static int net_lookup_error(lua_State *L, const char *host, int code)
@@ -151,14 +194,34 @@ static int net_lookup_error(lua_State *L, const char *host, int code)
     return claw_lua_module_error(L, "resolve_failed", message);
 }
 
+// Resolves the first address of host into *out and its text; returns 0, or the error values pushed.
+static int net_resolve_first(lua_State *L, const char *host, const char *service, int family, struct addrinfo **out,
+                             char text[IPADDR_STRLEN_MAX])
+{
+    *out = NULL;
+    int code = net_lookup(host, service, family, out);
+    if (code != 0 || !*out) {
+        return net_lookup_error(L, host, code);
+    }
+    ip_addr_t address;
+    if (!net_sockaddr_to_ip((*out)->ai_addr, &address) || !ipaddr_ntoa_r(&address, text, IPADDR_STRLEN_MAX)) {
+        freeaddrinfo(*out);
+        *out = NULL;
+        return claw_lua_module_error(L, "resolve_failed", "unsupported address family");
+    }
+    return 0;
+}
+
 static int lua_module_net_resolve(lua_State *L)
 {
     const char *host = net_check_host(L, 1);
+    net_check_options(L, 2);
+    int family = net_opt_family(L, 2);
     if (claw_lua_runtime_stop_requested(L)) {
         return luaL_error(L, "stop requested");
     }
     struct addrinfo *result = NULL;
-    int code = net_lookup(host, &result);
+    int code = net_lookup(host, NULL, family, &result);
     if (code != 0 || !result) {
         return net_lookup_error(L, host, code);
     }
@@ -278,29 +341,26 @@ static void net_ping_push_result(lua_State *L, const char *host, const char *add
 static int lua_module_net_ping(lua_State *L)
 {
     const char *host = net_check_host(L, 1);
-    if (!lua_isnoneornil(L, 2)) {
-        luaL_checktype(L, 2, LUA_TTABLE);
-    }
+    net_check_options(L, 2);
     esp_ping_config_t config = ESP_PING_DEFAULT_CONFIG();
     config.count = net_opt_uint(L, 2, "count", NET_PING_COUNT_DEFAULT, 1, NET_PING_COUNT_MAX);
     config.interval_ms = net_opt_uint(L, 2, "interval_ms", NET_PING_INTERVAL_DEFAULT, NET_PING_INTERVAL_MIN, NET_PING_INTERVAL_MAX);
     config.timeout_ms = net_opt_uint(L, 2, "timeout_ms", NET_PING_TIMEOUT_DEFAULT, NET_PING_TIMEOUT_MIN, NET_PING_TIMEOUT_MAX);
     config.data_size = net_opt_uint(L, 2, "size", NET_PING_SIZE_DEFAULT, 0, NET_PING_SIZE_MAX);
+    int family = net_opt_family(L, 2);
     if (claw_lua_runtime_stop_requested(L)) {
         return luaL_error(L, "stop requested");
     }
 
     struct addrinfo *result = NULL;
-    int code = net_lookup(host, &result);
-    if (code != 0 || !result) {
-        return net_lookup_error(L, host, code);
-    }
-    bool converted = net_sockaddr_to_ip(result->ai_addr, &config.target_addr);
-    freeaddrinfo(result);
     char address[IPADDR_STRLEN_MAX];
-    if (!converted || !ipaddr_ntoa_r(&config.target_addr, address, sizeof(address))) {
-        return claw_lua_module_error(L, "resolve_failed", "unsupported address family");
+    int pushed = net_resolve_first(L, host, NULL, family, &result, address);
+    if (pushed) {
+        return pushed;
     }
+    net_sockaddr_to_ip(result->ai_addr, &config.target_addr);
+    freeaddrinfo(result);
+    result = NULL;
 
     net_ping_ctx_t *ctx = calloc(1, sizeof(*ctx));
     if (!ctx) {
@@ -329,18 +389,18 @@ static int lua_module_net_ping(lua_State *L)
     // Wait for on_ping_end: the session task owns ctx until then, also after a stop request.
     uint64_t budget_ms = (uint64_t)config.count * (config.interval_ms + config.timeout_ms) + NET_PING_END_GRACE_MS;
     uint64_t waited_ms = 0;
-    bool interrupted = false;
+    const char *interrupted = NULL;
     while (atomic_load(&ctx->state) != NET_PING_DONE) {
         if (!interrupted && (claw_lua_runtime_remaining_ms(L, 1) == 0 || waited_ms > budget_ms)) {
             esp_ping_stop(session);
-            interrupted = true;
+            interrupted = claw_lua_runtime_stop_requested(L) ? "cancelled" : "timeout";
             budget_ms = waited_ms + config.interval_ms + config.timeout_ms + NET_PING_END_GRACE_MS;
         } else if (interrupted && waited_ms > budget_ms) {
             int expected = NET_PING_RUNNING;
             if (atomic_compare_exchange_strong(&ctx->state, &expected, NET_PING_ABANDONED)) {
                 // on_ping_end of the still-running session frees ctx.
                 esp_ping_delete_session(session);
-                return luaL_error(L, "ping session did not stop");
+                return claw_lua_module_error(L, "ping_failed", "ping session did not stop");
             }
         }
         vTaskDelay(pdMS_TO_TICKS(NET_PING_POLL_MS));
@@ -349,12 +409,127 @@ static int lua_module_net_ping(lua_State *L)
     esp_ping_delete_session(session);
     if (interrupted) {
         free(ctx);
-        return luaL_error(L, "ping interrupted: job stopped or deadline reached");
+        return claw_lua_module_error(L, interrupted, "ping did not finish");
     }
     // Copy so a Lua memory error while building the result cannot leak ctx.
     net_ping_ctx_t copy = *ctx;
     free(ctx);
     net_ping_push_result(L, host, address, &copy, config.count);
+    return 1;
+}
+
+// Waits for a non-blocking connect; returns 0, the socket error, ETIMEDOUT at the deadline or ECANCELED on a stop.
+static int net_tcp_wait_connect(lua_State *L, int fd, int64_t deadline_us)
+{
+    while (!claw_lua_runtime_stop_requested(L)) {
+        int64_t remaining_us = deadline_us - esp_timer_get_time();
+        if (remaining_us <= 0) {
+            return ETIMEDOUT;
+        }
+        int64_t slice_us = remaining_us < NET_TCP_POLL_US ? remaining_us : NET_TCP_POLL_US;
+        struct timeval tv = {.tv_sec = slice_us / NET_US_PER_S, .tv_usec = slice_us % NET_US_PER_S};
+        fd_set writable, failed;
+        FD_ZERO(&writable);
+        FD_SET(fd, &writable);
+        failed = writable;
+        int ready = select(fd + 1, NULL, &writable, &failed, &tv);
+        if (ready < 0) {
+            return errno;
+        }
+        if (ready > 0) {
+            int error = 0;
+            socklen_t length = sizeof(error);
+            return getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) == 0 ? error : errno;
+        }
+    }
+    return ECANCELED;
+}
+
+static int net_tcp_connect(lua_State *L, const struct addrinfo *target, int64_t deadline_us)
+{
+    // DNS may have blocked past a stop; a fast connect result must not hide it.
+    if (claw_lua_runtime_stop_requested(L)) {
+        return ECANCELED;
+    }
+    int fd = socket(target->ai_family, SOCK_STREAM, IPPROTO_TCP);
+    if (fd < 0) {
+        return errno;
+    }
+    int error = 0;
+    int flags = fcntl(fd, F_GETFL, 0);
+    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
+        error = errno;
+    } else if (connect(fd, target->ai_addr, target->ai_addrlen) != 0) {
+        error = errno == EINPROGRESS ? net_tcp_wait_connect(L, fd, deadline_us) : errno;
+    }
+    close(fd);
+    return error;
+}
+
+static int net_tcp_error(lua_State *L, int error, const char *address, lua_Integer port)
+{
+    const char *code = "failed";
+    switch (error) {
+    // lwIP reports a reset answer to SYN as ECONNRESET.
+    case ECONNREFUSED:
+    case ECONNRESET:
+        code = "refused";
+        break;
+    case EHOSTUNREACH:
+    case ENETUNREACH:
+        code = "unreachable";
+        break;
+    case ETIMEDOUT:
+        code = "timeout";
+        break;
+    case ECANCELED:
+        code = "cancelled";
+        break;
+    default:
+        break;
+    }
+    char message[IPADDR_STRLEN_MAX + 64];
+    snprintf(message, sizeof(message), "connect to %s port %d: %s", address, (int)port, strerror(error));
+    return claw_lua_module_error(L, code, message);
+}
+
+static int lua_module_net_tcp_probe(lua_State *L)
+{
+    const char *host = net_check_host(L, 1);
+    lua_Integer port = luaL_checkinteger(L, 2);
+    luaL_argcheck(L, port >= 1 && port <= NET_TCP_PORT_MAX, 2, "port must be an integer in 1..65535");
+    net_check_options(L, 3);
+    uint32_t timeout_ms = net_opt_uint(L, 3, "timeout_ms", NET_TCP_TIMEOUT_DEFAULT, NET_TCP_TIMEOUT_MIN, NET_TCP_TIMEOUT_MAX);
+    int family = net_opt_family(L, 3);
+    if (claw_lua_runtime_stop_requested(L)) {
+        return luaL_error(L, "stop requested");
+    }
+
+    char service[NET_TCP_PORT_TEXT_SIZE];
+    snprintf(service, sizeof(service), "%d", (int)port);
+    struct addrinfo *result = NULL;
+    char address[IPADDR_STRLEN_MAX];
+    int pushed = net_resolve_first(L, host, service, family, &result, address);
+    if (pushed) {
+        return pushed;
+    }
+    int64_t start_us = esp_timer_get_time();
+    int error = net_tcp_connect(L, result, start_us + (int64_t)claw_lua_runtime_remaining_ms(L, timeout_ms) * NET_US_PER_MS);
+    int64_t elapsed_us = esp_timer_get_time() - start_us;
+    freeaddrinfo(result);
+    result = NULL;
+    if (error) {
+        return net_tcp_error(L, error, address, port);
+    }
+    lua_createtable(L, 0, 4);
+    lua_pushstring(L, host);
+    lua_setfield(L, -2, "host");
+    lua_pushstring(L, address);
+    lua_setfield(L, -2, "address");
+    lua_pushinteger(L, port);
+    lua_setfield(L, -2, "port");
+    lua_pushinteger(L, (lua_Integer)(elapsed_us / NET_US_PER_MS));
+    lua_setfield(L, -2, "time_ms");
     return 1;
 }
 
@@ -495,65 +670,13 @@ static int lua_module_net_ifinfo(lua_State *L)
     return 1;
 }
 
-static const char *net_auth_name(wifi_auth_mode_t mode)
-{
-    switch (mode) {
-    case WIFI_AUTH_OPEN:
-        return "open";
-    case WIFI_AUTH_WEP:
-        return "wep";
-    case WIFI_AUTH_WPA_PSK:
-        return "wpa_psk";
-    case WIFI_AUTH_WPA2_PSK:
-        return "wpa2_psk";
-    case WIFI_AUTH_WPA_WPA2_PSK:
-        return "wpa_wpa2_psk";
-    case WIFI_AUTH_WPA2_ENTERPRISE:
-        return "wpa2_enterprise";
-    case WIFI_AUTH_WPA3_PSK:
-        return "wpa3_psk";
-    case WIFI_AUTH_WPA2_WPA3_PSK:
-        return "wpa2_wpa3_psk";
-    case WIFI_AUTH_WAPI_PSK:
-        return "wapi_psk";
-    default:
-        return "unknown";
-    }
-}
-
-static int lua_module_net_wifi(lua_State *L)
-{
-    wifi_ap_record_t *ap = lua_newuserdatauv(L, sizeof(*ap), 0);
-    memset(ap, 0, sizeof(*ap));
-    bool connected = esp_wifi_sta_get_ap_info(ap) == ESP_OK;
-    lua_createtable(L, 0, 6);
-    lua_pushboolean(L, connected);
-    lua_setfield(L, -2, "connected");
-    if (connected) {
-        char bssid[NET_MAC_TEXT_SIZE];
-        net_format_mac(ap->bssid, bssid);
-        lua_pushlstring(L, (const char *)ap->ssid, strnlen((const char *)ap->ssid, sizeof(ap->ssid)));
-        lua_setfield(L, -2, "ssid");
-        lua_pushstring(L, bssid);
-        lua_setfield(L, -2, "bssid");
-        lua_pushinteger(L, ap->rssi);
-        lua_setfield(L, -2, "rssi");
-        lua_pushinteger(L, ap->primary);
-        lua_setfield(L, -2, "channel");
-        lua_pushstring(L, net_auth_name(ap->authmode));
-        lua_setfield(L, -2, "auth_mode");
-    }
-    lua_remove(L, -2);
-    return 1;
-}
-
 int luaopen_net(lua_State *L)
 {
     static const luaL_Reg funcs[] = {
         {"resolve", lua_module_net_resolve},
         {"ping", lua_module_net_ping},
+        {"tcp_probe", lua_module_net_tcp_probe},
         {"ifinfo", lua_module_net_ifinfo},
-        {"wifi", lua_module_net_wifi},
         {NULL, NULL},
     };
     luaL_newlib(L, funcs);

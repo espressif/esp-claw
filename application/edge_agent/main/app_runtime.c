@@ -84,7 +84,7 @@ struct app_runtime_t {
     claw_hw_registry_handle_t hardware;
     claw_restart_handle_t restart;
     atomic_bool started;
-    bool agent_initialized, audio_owned, apps_initialized;
+    bool agent_initialized, audio_owned, apps_initialized, wifi_events;
     app_storage_paths_t paths;
     app_bridges_t core; // Callback context of the Agent, router, IM and scheduler bridges
     claw_lua_runtime_handle_t lua;
@@ -227,6 +227,7 @@ static esp_err_t create_services(app_runtime_handle_t rt, const app_startup_sett
 #if CONFIG_APP_TIME_SYNC
     claw_time_sync_config_t time_sync = CLAW_TIME_SYNC_DEFAULT_CONFIG();
     time_sync.network_ready = app_bridges_network_ready;
+    time_sync.network_ready_ctx = &rt->core;
     time_sync.on_sync_success = app_bridges_time_synced;
     time_sync.on_sync_success_ctx = &rt->core;
     ESP_RETURN_ON_ERROR(claw_time_sync_service_create(&time_sync, &rt->time_sync), TAG, "Create time sync service");
@@ -271,6 +272,7 @@ static esp_err_t create_router_and_im(app_runtime_handle_t rt)
     im.catalog_path = rt->paths.im_catalog_path;
     im.attachment_root = rt->paths.im_attachment_root;
     im.gateway.network_ready = app_bridges_network_ready;
+    im.gateway.network_ready_ctx = &rt->core;
     return claw_im_host_create(&im, &rt->core.im);
 }
 
@@ -278,6 +280,8 @@ static esp_err_t install_lua_modules(app_runtime_handle_t rt, const app_startup_
 {
     const app_lua_modules_config_t config = {
         .runtime = rt->lua,
+        .settings = rt->settings,
+        .wifi = rt->core.wifi,
         .apps = rt->apps,
         .restart = rt->restart,
         .agent = rt->core.agent,
@@ -396,6 +400,15 @@ static esp_err_t start_inner(app_runtime_handle_t rt, const app_startup_settings
     ESP_RETURN_ON_ERROR(start_agent(rt, &settings->llm), TAG, "Start AgentSystem");
     if (rt->core.router) {
         ESP_RETURN_ON_ERROR(claw_event_router_start(rt->core.router), TAG, "Start event router");
+        ESP_RETURN_ON_ERROR(wifi_manager_add_listener(rt->core.wifi, app_bridges_wifi_event, &rt->core), TAG,
+                            "Publish Wi-Fi events");
+        rt->wifi_events = true;
+        // The station usually joins before the router starts.
+        wifi_manager_status_t wifi_status;
+        const wifi_manager_event_t joined = {.id = WIFI_MANAGER_EVENT_STA_CONNECTED};
+        if (wifi_manager_get_status(rt->core.wifi, &wifi_status) == ESP_OK && wifi_status.sta_connected) {
+            app_bridges_wifi_event(&joined, &rt->core);
+        }
     }
     ESP_RETURN_ON_ERROR(apply_startup_settings(rt, settings), TAG, "Configure services");
     if (rt->cli) {
@@ -449,6 +462,11 @@ static esp_err_t drain(void *ctx, int64_t deadline)
     }
     if (rt->mcp) {
         ESP_RETURN_ON_ERROR(claw_mcp_service_stop(rt->mcp, REMAINING()), TAG, "Drain MCP requests");
+    }
+    if (rt->wifi_events) {
+        ESP_RETURN_ON_ERROR(wifi_manager_remove_listener(rt->core.wifi, app_bridges_wifi_event, &rt->core), TAG,
+                            "Stop Wi-Fi events");
+        rt->wifi_events = false;
     }
     if (rt->core.router) {
         ESP_RETURN_ON_ERROR(claw_event_router_stop(rt->core.router, REMAINING()), TAG, "Drain router");
@@ -585,13 +603,14 @@ static esp_err_t bind_settings(app_config_handle_t settings, app_runtime_handle_
 
 esp_err_t app_runtime_create(const app_runtime_config_t *config, app_runtime_handle_t *ret_handle)
 {
-    ESP_RETURN_ON_FALSE(config && config->settings && config->hardware && ret_handle, ESP_ERR_INVALID_ARG, TAG,
-                        "invalid runtime config");
+    ESP_RETURN_ON_FALSE(config && config->settings && config->hardware && config->wifi && ret_handle,
+                        ESP_ERR_INVALID_ARG, TAG, "invalid runtime config");
     app_runtime_handle_t rt = calloc(1, sizeof(*rt));
     ESP_RETURN_ON_FALSE(rt, ESP_ERR_NO_MEM, TAG, "no memory for runtime");
     rt->settings = config->settings;
     rt->hardware = config->hardware;
     rt->restart = config->restart;
+    rt->core.wifi = config->wifi;
     esp_err_t err = claw_lifecycle_create(&(claw_lifecycle_config_t) {
         .drain = drain, .ctx = rt
     }, &rt->lifecycle);

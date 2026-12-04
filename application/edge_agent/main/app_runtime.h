@@ -14,6 +14,7 @@
 #include "claw_lua_runtime.h"
 #include "claw_restart.h"
 #include "http_server.h"
+#include "wifi_manager.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -25,6 +26,7 @@ typedef struct {
     app_config_handle_t settings;       // Borrowed; outlives the runtime
     claw_hw_registry_handle_t hardware; // Borrowed; outlives the runtime
     claw_restart_handle_t restart;      // Borrowed; outlives the runtime
+    wifi_manager_handle_t wifi;         // Borrowed; outlives the runtime
 } app_runtime_config_t;
 
 /**

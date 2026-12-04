@@ -7,6 +7,7 @@
 #include <inttypes.h>
 #include <string.h>
 #include "agent_host_router_event.h"
+#include "cJSON.h"
 #include "claw_im_session.h"
 #include "claw_im_gateway.h"
 #include "esp_log.h"
@@ -173,8 +174,47 @@ void app_bridges_time_synced(bool had_valid_time, void *ctx)
 
 bool app_bridges_network_ready(void *ctx)
 {
-    (void)ctx;
-    wifi_manager_status_t status = {0};
-    wifi_manager_get_status(&status);
-    return status.sta_connected;
+    app_bridges_t *bridges = ctx;
+    wifi_manager_status_t status;
+    return wifi_manager_get_status(bridges->wifi, &status) == ESP_OK && status.sta_connected;
+}
+
+static cJSON *wifi_event_payload(app_bridges_t *bridges, const wifi_manager_event_t *event)
+{
+    cJSON *payload = cJSON_CreateObject();
+    if (!payload) {
+        return NULL;
+    }
+    bool ok;
+    if (event->id == WIFI_MANAGER_EVENT_STA_CONNECTED) {
+        wifi_manager_status_t status;
+        ok = wifi_manager_get_status(bridges->wifi, &status) == ESP_OK &&
+             cJSON_AddStringToObject(payload, "ssid", status.sta_ssid) && cJSON_AddStringToObject(payload, "ip", status.sta_ip);
+    } else {
+        ok = cJSON_AddNumberToObject(payload, "reason", event->reason) != NULL;
+    }
+    if (!ok) {
+        cJSON_Delete(payload);
+        payload = NULL;
+    }
+    return payload;
+}
+
+void app_bridges_wifi_event(const wifi_manager_event_t *event, void *ctx)
+{
+    app_bridges_t *bridges = ctx;
+    const char *type = event->id == WIFI_MANAGER_EVENT_STA_CONNECTED ? APP_WIFI_EVENT_CONNECTED :
+                       event->id == WIFI_MANAGER_EVENT_STA_DISCONNECTED ? APP_WIFI_EVENT_DISCONNECTED : NULL;
+    if (!type) {
+        return;
+    }
+    cJSON *payload = wifi_event_payload(bridges, event);
+    char *text = payload ? cJSON_PrintUnformatted(payload) : NULL;
+    cJSON_Delete(payload);
+    esp_err_t err = text ? claw_event_router_publish_trigger(bridges->router, APP_WIFI_EVENT_SOURCE, type,
+                                                             APP_WIFI_EVENT_KEY, text) : ESP_ERR_NO_MEM;
+    cJSON_free(text);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Wi-Fi %s event dropped: %s", type, esp_err_to_name(err));
+    }
 }

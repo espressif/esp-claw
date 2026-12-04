@@ -3,8 +3,9 @@ idf_component_register(
         "cmd_wifi.c"
     INCLUDE_DIRS
         "."
-    PRIV_REQUIRES
-        console
+    REQUIRES
         app_config
         wifi_manager
+    PRIV_REQUIRES
+        console
 )
