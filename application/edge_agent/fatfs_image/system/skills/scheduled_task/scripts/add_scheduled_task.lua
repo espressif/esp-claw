@@ -2,10 +2,14 @@ local arg_schema = require("arg_schema")
 local scheduler = require("scheduler")
 local router = require("router")
 
+-- Router run_script limit; 0 keeps the router default.
+local SCRIPT_TIMEOUT_MAX_MS = 30000
+
 local ARG_SCHEMA = {
     enabled = arg_schema.bool({ default = true }),
     interval_ms = arg_schema.int({ default = 0, min = 0 }),
     trigger_count = arg_schema.int({ default = 0, min = 0 }),
+    script_timeout_ms = arg_schema.int({ default = 0, min = 0, max = SCRIPT_TIMEOUT_MAX_MS }),
 }
 
 local raw_args = type(args) == "table" and args or {}
@@ -133,6 +137,7 @@ local function build_router_rule(task_id, mode, text)
             input = {
                 path = script_path,
                 args = ctx.script_args,
+                timeout_ms = ctx.script_timeout_ms > 0 and ctx.script_timeout_ms or nil,
             },
         }
     else

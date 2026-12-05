@@ -68,6 +68,11 @@ provides one.
       "type": "object",
       "default": {}
     },
+    "script_timeout_ms": {
+      "type": "integer",
+      "default": 0,
+      "description": "Optional for run_script. Each run is stopped and fails after this many milliseconds, 1..30000; 0 keeps the router default of 5000."
+    },
     "chat_channel": {
       "type": "string",
       "description": "Required for wake_agent and send_message, for example feishu, wechat, qq, or telegram."
@@ -121,6 +126,7 @@ Run a Lua script every 120 seconds:
 - `wake_agent` sets scheduler `event_type: "message"`, `event_key: "text"`, `source_channel` from `chat_channel`, `chat_id` from `chat_id`, `content_type: "text"`, and `session_policy: "chat"`.
 - `send_message` and `run_script` use `session_policy: "trigger"` in the scheduler entry.
 - `trigger_count` maps to scheduler `max_runs`; `0` means unlimited.
+- A `run_script` run must finish within `script_timeout_ms` (default 5000 ms, at most 30000 ms), otherwise it is stopped and the schedule enters the error state. Set it above the script's own run time, for example the display duration of an on-screen reminder plus 2000 ms, and keep scheduled scripts under 30 s.
 
 ## User Reporting
 
@@ -129,7 +135,7 @@ Before running the script, tell the user the chosen execution strategy in concis
 - schedule kind and timing, such as the cron expression or interval in milliseconds
 - mode: wake agent, send fixed IM message, or run Lua script. Provide more understandable and detailed explanation for the user, such as "the agent will be woken up to do something" instead of "wake agent".
 - target IM channel/chat when applicable
-- script path when running a Lua script
+- script path and `script_timeout_ms` when running a Lua script
 - trigger count, where `0` means unlimited
 - whether a router rule will be created, or whether `wake_agent` will reuse `im_any_message_agent`
 

@@ -72,7 +72,7 @@ return receipt -- {status="accepted", event_id=...}
 
 事件字段不会授予执行权限。Lua 发布保留宿主身份、回复目标和期限。已接受的发布在调用者正常结束后继续存在，也不会因调用者取消而自动撤回。可用 `router.cancel(id)` 或 `router.purge(type?, source?)`；模型／MCP 只能取消自己作用域内的事件。取消不能撤销此前 IM 发送或已接受的 Agent 输入。
 
-默认值：16 个排队事件，每脚本 5 秒，每事件含排队 10 秒，渲染后输入 64 KiB。取消／过期队列项独立回收。原生 emit 与 Lua 转发共用八跳及原始期限。`router.result(receipt.event_id)` 查询有界终态回执；未结束返回 `pending`，未知、越权或淘汰返回 `not_found`。[Event Router](@lang/reference-core/claw-event-router)列出完整限额。
+默认值：16 个排队事件，每脚本 5 秒（`timeout_ms` 至多 30 秒），每事件含排队 35 秒，渲染后输入 64 KiB。取消／过期队列项独立回收。原生 emit 与 Lua 转发共用八跳及原始期限。`router.result(receipt.event_id)` 查询有界终态回执；未结束返回 `pending`，未知、越权或淘汰返回 `not_found`。[Event Router](@lang/reference-core/claw-event-router)列出完整限额。
 
 ## Agent 阶段与定时调度
 
