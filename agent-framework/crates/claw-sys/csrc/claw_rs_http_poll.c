@@ -12,6 +12,10 @@
 #include "esp_log.h"
 
 #define CLAW_HTTP_POLL_US 10000
+/* IDF's header writer closes the connection when a write poll times out, and with Wi-Fi power save
+ * the send buffer can stay full for a few listen intervals; bound it so cancellation stays prompt. */
+#define CLAW_HTTP_WRITE_POLL_US 1000000
+#define CLAW_US_PER_S 1000000
 
 /* Borrowed synchronous call scope; other tasks and HTTP clients keep their
  * normal select semantics. The Rust driver owns the overall request deadline. */
@@ -70,8 +74,10 @@ int __wrap_select(int nfds, fd_set *readfds, fd_set *writefds,
     if (exceptfds) {
         saved_except = *exceptfds;
     }
-    struct timeval poll_timeout = {.tv_usec = CLAW_HTTP_POLL_US};
-    if (timeout && timeout->tv_sec == 0 && timeout->tv_usec < CLAW_HTTP_POLL_US) {
+    /* esp_transport_poll_write passes only write and error sets; async connect also passes a read set. */
+    long poll_us = writefds && !readfds ? CLAW_HTTP_WRITE_POLL_US : CLAW_HTTP_POLL_US;
+    struct timeval poll_timeout = {.tv_sec = poll_us / CLAW_US_PER_S, .tv_usec = poll_us % CLAW_US_PER_S};
+    if (timeout && (long long)timeout->tv_sec * CLAW_US_PER_S + timeout->tv_usec < poll_us) {
         poll_timeout = *timeout;
     }
     int result = __real_select(nfds, readfds, writefds, exceptfds, &poll_timeout);
