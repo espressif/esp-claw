@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "http_server_priv.h"
+#include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "freertos/task.h"
 
@@ -23,6 +24,8 @@ static esp_err_t status_handler(httpd_req_t *req)
     }
 
     http_server_json_add_string(root, "boot_id", ctx->boot_id);
+    http_server_json_add_string(root, "firmware_version", esp_app_get_description()->version);
+    http_server_json_add_string(root, "board", ctx->board_name ? ctx->board_name : "");
     const http_server_runtime_t *runtime = http_server_runtime_acquire();
     cJSON_AddBoolToObject(root, "runtime_ready", runtime != NULL);
     cJSON *automation = cJSON_AddObjectToObject(root, "automation");

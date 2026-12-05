@@ -31,6 +31,7 @@ set(http_server_requires
     agent_host
     lua_module_im
     esp_http_server
+    esp_app_format
     heap
 )
 

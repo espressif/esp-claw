@@ -105,6 +105,7 @@ esp_err_t http_server_init(const http_server_config_t *config)
 
     memset(&s_ctx, 0, sizeof(s_ctx));
     strlcpy(s_ctx.storage_base_path, config->storage_base_path, sizeof(s_ctx.storage_base_path));
+    s_ctx.board_name = config->board_name;
     s_ctx.services = config->services;
     s_ctx.settings = config->settings;
     s_ctx.runtime = config->runtime;

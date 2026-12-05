@@ -50,6 +50,7 @@ typedef struct {
     app_config_handle_t settings;
     char boot_id[17];
     char storage_base_path[HTTP_SERVER_PATH_MAX];
+    const char *board_name;
     http_server_services_t services;
     http_server_runtime_lease_t runtime;
     const http_server_runtime_t *_Atomic services_view;
