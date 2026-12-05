@@ -21,10 +21,7 @@ from sync_lua_module_docs import collect_lua_module_doc_entries
 
 GENERATED_SKILL_ID = 'builtin_lua_modules'
 GENERATED_SKILL_FILE = 'SKILL.md'
-GENERATED_SKILL_META = {
-    'name': 'builtin_lua_modules',
-    'description': 'Activate before writing Lua that requires a module: lists available modules and how to read their docs and examples.',
-}
+GENERATED_SKILL_DESCRIPTION = 'Activate before writing Lua that requires a module: explains how to read module docs and examples.'
 
 
 def parse_args() -> argparse.Namespace:
@@ -95,8 +92,17 @@ def render_read_example(entries: list[dict]) -> list[str]:
             '```']
 
 
+def render_skill_meta(entries: list[dict]) -> dict:
+    # The catalog description is the only per-turn hint of which capabilities this firmware has.
+    names = list(dict.fromkeys(module_name(str(entry['source_name'])) for entry in entries))
+    description = GENERATED_SKILL_DESCRIPTION
+    if names:
+        description = f'Lua modules in this firmware: {", ".join(names)}. {description}'
+    return {'name': GENERATED_SKILL_ID, 'description': description}
+
+
 def render_generated_skill(entries: list[dict]) -> str:
-    lines = ['---', json.dumps(GENERATED_SKILL_META, indent=2), '---', '', '# Builtin Lua Modules', '']
+    lines = ['---', json.dumps(render_skill_meta(entries), indent=2), '---', '', '# Builtin Lua Modules', '']
     if not entries:
         lines.extend(['No compiled lua_module/lua_driver component currently provides markdown docs or examples.', ''])
         return '\n'.join(lines)
