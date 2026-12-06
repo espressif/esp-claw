@@ -130,6 +130,8 @@ pub struct ClawApiConfig {
     pub max_tokens_field: Option<String>,
     pub reasoning_effort: Option<String>,
     pub image_remote_url_only: bool,
+    /// Send each request's [`ChatTrace`] as the [`TRACE_HEADER`] header.
+    pub trace_header: bool,
 }
 
 impl ClawApiConfig {
@@ -153,6 +155,7 @@ impl ClawApiConfig {
             max_tokens_field: None,
             reasoning_effort: None,
             image_remote_url_only: false,
+            trace_header: false,
         }
     }
 
@@ -415,6 +418,51 @@ pub struct ChatJsonResponse<T> {
     pub raw_message_json: Option<String>,
 }
 
+/// HTTP header carrying a request's [`ChatTrace`] when
+/// [`ClawApiConfig::trace_header`] is set.
+pub const TRACE_HEADER: &str = "x-claw-trace";
+
+/// What issued one chat request, so an LLM gateway can attribute its traffic.
+///
+/// Rendered as `purpose=<purpose>[;session=..;agent=..;turn=..;iteration=..]`.
+/// Retries of the request carry the same value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, strum::IntoStaticStr)]
+#[strum(serialize_all = "snake_case")]
+pub enum ChatTrace {
+    /// One Agent iteration inside a session turn; ids match the session events.
+    Iteration {
+        session: u32,
+        agent: u32,
+        turn: u32,
+        iteration: u32,
+    },
+    /// Long-term memory extraction.
+    MemoryExtraction,
+    /// Conversation history compaction.
+    Compaction,
+    /// Interpreting a user's reply to a permission request.
+    Approval,
+}
+
+impl ChatTrace {
+    /// The [`TRACE_HEADER`] value.
+    #[must_use]
+    pub fn header_value(&self) -> String {
+        let purpose: &'static str = self.into();
+        match self {
+            Self::Iteration {
+                session,
+                agent,
+                turn,
+                iteration,
+            } => format!(
+                "purpose={purpose};session={session};agent={agent};turn={turn};iteration={iteration}"
+            ),
+            _ => format!("purpose={purpose}"),
+        }
+    }
+}
+
 /// A request for [`crate::ClawApi::chat`].
 ///
 /// `messages` is a JSON array of chat messages (e.g.
@@ -445,6 +493,8 @@ pub struct ChatRequest<'a> {
     /// Per-call retry policy. Defaults to [`RetryPolicy::default`]; use
     /// [`RetryPolicy::none`] to disable retry.
     pub retry: RetryPolicy,
+    /// Who issued the request; sent only when the config enables tracing.
+    pub trace: Option<ChatTrace>,
 }
 
 impl<'a> ChatRequest<'a> {
@@ -457,7 +507,15 @@ impl<'a> ChatRequest<'a> {
             reminders: &[],
             tools_json: None,
             retry: RetryPolicy::default(),
+            trace: None,
         }
+    }
+
+    /// Attach the request's trace identity.
+    #[must_use]
+    pub fn with_trace(mut self, trace: ChatTrace) -> Self {
+        self.trace = Some(trace);
+        self
     }
 
     /// Attach an OpenAI-style tools JSON array.

@@ -130,9 +130,8 @@ impl OpenAiCompatible {
 
     fn prepare_chat(&self, request: &ChatRequest<'_>) -> Result<PreparedRequest, ChatError> {
         let body = self.build_chat_body(request)?;
-        Ok(self
-            .context
-            .prepare(CHAT_PATH, body, self.auth(), Vec::new()))
+        let headers = self.context.trace_headers(request.trace);
+        Ok(self.context.prepare(CHAT_PATH, body, self.auth(), headers))
     }
 
     fn prepare_chat_json(
@@ -149,9 +148,8 @@ impl OpenAiCompatible {
 
     fn prepare_stream(&self, request: &ChatRequest<'_>) -> Result<PreparedRequest, ChatError> {
         let body = self.build_stream_body(request)?;
-        Ok(self
-            .context
-            .prepare(CHAT_PATH, body, self.auth(), Vec::new()))
+        let headers = self.context.trace_headers(request.trace);
+        Ok(self.context.prepare(CHAT_PATH, body, self.auth(), headers))
     }
 
     /// Serialize the media inference request body (no transport).

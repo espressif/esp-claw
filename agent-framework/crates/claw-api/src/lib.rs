@@ -118,6 +118,7 @@ pub use errors::{ChatError, ChatJsonError, ClawApiError, InferMediaError, InitEr
 #[cfg(feature = "cache_profile")]
 pub use types::ProviderUsage;
 pub use types::{
-    ApiAuth, ChatJsonRequest, ChatJsonResponse, ChatRequest, ChatStreamEvent, ClawApiConfig,
-    LlmResponse, MediaAsset, MediaRequest, RetryPolicy, StaticOutputSchema, ToolCall,
+    ApiAuth, ChatJsonRequest, ChatJsonResponse, ChatRequest, ChatStreamEvent, ChatTrace,
+    ClawApiConfig, LlmResponse, MediaAsset, MediaRequest, RetryPolicy, StaticOutputSchema,
+    ToolCall, TRACE_HEADER,
 };

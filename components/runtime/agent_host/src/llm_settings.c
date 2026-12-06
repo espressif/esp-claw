@@ -54,5 +54,6 @@ void llm_settings_to_api_config(const llm_settings_t *settings, claw_agent_api_c
         .max_tokens = strtoul(settings->llm_max_tokens, NULL, 10),
         .image_max_bytes = strtoul(settings->llm_default_image_max_bytes, NULL, 10),
         .image_remote_url_only = strcmp(settings->llm_image_remote_url_only, "true") == 0,
+        .trace_header = strcmp(settings->llm_trace_header, "true") == 0,
     };
 }

@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use claw_api::{ChatRequest, ClawApiAsync, RetryPolicy, ToolCall};
+use claw_api::{ChatRequest, ChatTrace, ClawApiAsync, RetryPolicy, ToolCall};
 use claw_interface::http::StreamingHttp;
 use claw_interface::{Cancel, ClawHttp, ClawTimer};
 use claw_permission::{Action, RiskClass};
@@ -213,6 +213,7 @@ where
         reminders: &[],
         tools_json: Some(tools.static_schemas()),
         retry: RetryPolicy::none(),
+        trace: Some(ChatTrace::Approval),
     };
     let response = llm.chat(&request, Cancel::new(cancelled)).await?;
     let [tool_call] = response.tool_calls.as_slice() else {

@@ -12,7 +12,9 @@ use super::super::chat_stream::{drain_body, ProviderStream};
 use super::super::errors::{ChatError, ClawApiError, InferMediaError};
 #[cfg(feature = "cache_profile")]
 use super::super::types::ProviderUsage;
-use super::super::types::{ApiAuth, ClawApiConfig, LlmResponse, MediaAsset, ToolCall};
+use super::super::types::{
+    ApiAuth, ChatTrace, ClawApiConfig, LlmResponse, MediaAsset, ToolCall, TRACE_HEADER,
+};
 use super::sse::ProviderSse;
 
 /// HTTP statuses that indicate a transient, retryable server condition.
@@ -33,6 +35,7 @@ pub(super) struct BackendContext {
     max_tokens_field: Option<String>,
     reasoning_effort: Option<String>,
     image_remote_url_only: bool,
+    trace_header: bool,
 }
 
 impl BackendContext {
@@ -48,6 +51,15 @@ impl BackendContext {
             max_tokens_field: config.max_tokens_field.clone(),
             reasoning_effort: config.reasoning_effort.clone(),
             image_remote_url_only: config.image_remote_url_only,
+            trace_header: config.trace_header,
+        }
+    }
+
+    /// The [`TRACE_HEADER`] for `trace`, when this endpoint enables tracing.
+    pub(super) fn trace_headers(&self, trace: Option<ChatTrace>) -> Vec<(&'static str, String)> {
+        match trace {
+            Some(trace) if self.trace_header => vec![(TRACE_HEADER, trace.header_value())],
+            _ => Vec::new(),
         }
     }
 

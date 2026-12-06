@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use claw_api::{ChatRequest, ClawApiAsync};
+use claw_api::{ChatRequest, ChatTrace, ClawApiAsync};
 use claw_interface::{Cancel, ClawHttp, ClawTimer};
 use claw_memory::MemoryId;
 use tracing::Instrument as _;
@@ -75,7 +75,8 @@ impl<H: ClawHttp, Timer: ClawTimer> Extractor for LlmExtractor<H, Timer> {
             // Extraction is not tied to the active iteration's interrupt flag,
             // so it uses its own (never-set) abort flag.
             let abort = AtomicBool::new(false);
-            let request = ChatRequest::new(EXTRACT_SYSTEM_PROMPT, &messages);
+            let request = ChatRequest::new(EXTRACT_SYSTEM_PROMPT, &messages)
+                .with_trace(ChatTrace::MemoryExtraction);
             let max_attempts = u64::from(request.retry.max_retries).saturating_add(1);
             let chat_span =
                 tracing::info_span!("api.chat", purpose = "memory_extraction", max_attempts,);

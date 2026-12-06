@@ -420,6 +420,7 @@ fn link_api(
         api.image_max_bytes = config.image_max_bytes;
     }
     api.image_remote_url_only = config.image_remote_url_only;
+    api.trace_header = config.trace_header;
     api.validate().map_err(|_| CabiError::InvalidArgument)?;
     let purpose = parse_api_purpose(purpose)?;
 

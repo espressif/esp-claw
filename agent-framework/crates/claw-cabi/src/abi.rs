@@ -40,6 +40,7 @@ pub struct ClawAgentApiConfig {
     pub max_tokens: u32,
     pub image_max_bytes: usize,
     pub image_remote_url_only: bool,
+    pub trace_header: bool,
 }
 
 pub const CLAW_AGENT_API_PURPOSE_ROOT_AGENT: c_int = 0;
