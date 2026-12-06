@@ -29,6 +29,7 @@ pub fn claw_memory::long_term_memory::LongTermMemory<F>::last_persist_error(&sel
 pub fn claw_memory::long_term_memory::LongTermMemory<F>::list(&self) -> alloc::vec::Vec<claw_memory::long_term_memory::MemoryItem>
 pub fn claw_memory::long_term_memory::LongTermMemory<F>::new(alloc::rcs::arc::Arc<F>, &str, &str) -> core::result::Result<Self, claw_memory::long_term_memory::LongTermInitError>
 pub fn claw_memory::long_term_memory::LongTermMemory<F>::recall(&self, &[alloc::string::String], core::option::Option<&str>, usize) -> alloc::vec::Vec<claw_memory::long_term_memory::MemoryItem>
+pub fn claw_memory::long_term_memory::LongTermMemory<F>::recall_across(&[&Self], &[alloc::string::String], core::option::Option<&str>, usize) -> alloc::vec::Vec<claw_memory::long_term_memory::MemoryItem>
 pub fn claw_memory::long_term_memory::LongTermMemory<F>::store(&self, claw_memory::long_term_memory::MemoryDraft) -> claw_memory::long_term_memory::StoreOutcome
 pub fn claw_memory::long_term_memory::LongTermMemory<F>::update(&self, &claw_memory::long_term_memory::MemoryId, claw_memory::long_term_memory::MemoryPatch) -> core::result::Result<claw_memory::long_term_memory::MemoryItem, claw_memory::long_term_memory::LongTermError>
 pub fn claw_memory::long_term_memory::LongTermMemory<F>::version(&self) -> u64
@@ -261,6 +262,7 @@ pub fn claw_memory::long_term_memory::LongTermMemory<F>::last_persist_error(&sel
 pub fn claw_memory::long_term_memory::LongTermMemory<F>::list(&self) -> alloc::vec::Vec<claw_memory::long_term_memory::MemoryItem>
 pub fn claw_memory::long_term_memory::LongTermMemory<F>::new(alloc::rcs::arc::Arc<F>, &str, &str) -> core::result::Result<Self, claw_memory::long_term_memory::LongTermInitError>
 pub fn claw_memory::long_term_memory::LongTermMemory<F>::recall(&self, &[alloc::string::String], core::option::Option<&str>, usize) -> alloc::vec::Vec<claw_memory::long_term_memory::MemoryItem>
+pub fn claw_memory::long_term_memory::LongTermMemory<F>::recall_across(&[&Self], &[alloc::string::String], core::option::Option<&str>, usize) -> alloc::vec::Vec<claw_memory::long_term_memory::MemoryItem>
 pub fn claw_memory::long_term_memory::LongTermMemory<F>::store(&self, claw_memory::long_term_memory::MemoryDraft) -> claw_memory::long_term_memory::StoreOutcome
 pub fn claw_memory::long_term_memory::LongTermMemory<F>::update(&self, &claw_memory::long_term_memory::MemoryId, claw_memory::long_term_memory::MemoryPatch) -> core::result::Result<claw_memory::long_term_memory::MemoryItem, claw_memory::long_term_memory::LongTermError>
 pub fn claw_memory::long_term_memory::LongTermMemory<F>::version(&self) -> u64

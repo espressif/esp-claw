@@ -31,21 +31,50 @@ fn store_dedups_by_normalized_content() {
 }
 
 #[test]
-fn recall_filters_by_label_and_query_newest_first() {
+fn recall_filters_by_label_and_ranks_by_query_newest_first() {
     let memory = memory();
     memory.store(draft("Likes tea", &["preference"]));
     memory.store(draft("Likes coffee too", &["preference"]));
     memory.store(draft("Has a dog", &["fact"]));
+    let preference = ["preference".to_string()];
+    let contents = |hits: Vec<claw_memory::MemoryItem>| {
+        hits.into_iter()
+            .map(|item| item.content)
+            .collect::<Vec<_>>()
+    };
 
-    let prefs = memory.recall(&["preference".to_string()], None, 10);
-    assert_eq!(prefs.len(), 2);
-    assert_eq!(prefs[0].content, "Likes coffee too");
-
-    let tea = memory.recall(&["preference".to_string()], Some("tea"), 10);
-    assert_eq!(tea.len(), 1);
-    assert_eq!(tea[0].content, "Likes tea");
-
+    assert_eq!(
+        contents(memory.recall(&preference, None, 10)),
+        ["Likes coffee too", "Likes tea"]
+    );
+    assert_eq!(
+        contents(memory.recall(&preference, Some("tea"), 10)),
+        ["Likes tea", "Likes coffee too"]
+    );
+    assert_eq!(
+        contents(memory.recall(&preference, Some("user name"), 10)),
+        ["Likes coffee too", "Likes tea"],
+        "an unmatched query keeps the label hits"
+    );
+    assert_eq!(
+        contents(memory.recall(&[], Some("dog TEA cat"), 10)),
+        ["Has a dog", "Likes tea"]
+    );
+    assert!(memory.recall(&[], Some("cat"), 10).is_empty());
     assert_eq!(memory.recall(&[], None, 2).len(), 2);
+
+    let other = LongTermMemory::new(Arc::new(MemFs::new()), "/o", "a-").expect("load empty store");
+    other.store(draft("Likes green tea", &["preference"]));
+    assert_eq!(
+        contents(LongTermMemory::recall_across(
+            &[&memory, &other],
+            &preference,
+            Some("green tea"),
+            2
+        )),
+        ["Likes green tea", "Likes tea"],
+        "a better match in a later store outranks earlier stores"
+    );
 }
 
 #[test]

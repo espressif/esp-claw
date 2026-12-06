@@ -352,28 +352,54 @@ impl<F: ClawFs + 'static> LongTermMemory<F> {
         StoreOutcome::Created(item)
     }
 
-    /// Recall live facts filed under any of `labels`, optionally narrowed to those
-    /// whose content or keywords contain `query` (case-insensitive), newest first,
-    /// capped at `limit`.
+    /// Recall live facts filed under any of `labels`, capped at `limit`.
     ///
-    /// Empty `labels` matches every live item (query/limit still apply).
+    /// `query` is split on whitespace and matched case-insensitively against
+    /// content and keywords. Within `labels` it only ranks items (more matched
+    /// words first), so a differently worded query never hides a label hit.
+    /// With empty `labels` it selects items matching at least one word. Ties
+    /// are newest first.
     pub fn recall(&self, labels: &[String], query: Option<&str>, limit: usize) -> Vec<MemoryItem> {
-        let state = self.lock();
-        let query = query.map(str::to_lowercase);
-        let mut hits: Vec<MemoryItem> = state
-            .items
-            .iter()
-            .filter(|item| labels.is_empty() || item.tags.iter().any(|tag| labels.contains(tag)))
-            .filter(|item| {
-                query
-                    .as_deref()
-                    .is_none_or(|needle| matches_query(item, needle))
-            })
-            .cloned()
+        Self::recall_across(&[self], labels, query, limit)
+    }
+
+    /// [`Self::recall`] over several stores ranked as one; ties keep the
+    /// order of `stores`, then newest first.
+    pub fn recall_across(
+        stores: &[&Self],
+        labels: &[String],
+        query: Option<&str>,
+        limit: usize,
+    ) -> Vec<MemoryItem> {
+        let words: Vec<String> = query
+            .unwrap_or_default()
+            .split_whitespace()
+            .map(str::to_lowercase)
             .collect();
-        hits.sort_by_key(|item| std::cmp::Reverse(item.seq));
+        let mut hits: Vec<(usize, usize, MemoryItem)> = Vec::new();
+        for (store_index, store) in stores.iter().enumerate() {
+            let state = store.lock();
+            hits.extend(
+                state
+                    .items
+                    .iter()
+                    .filter(|item| {
+                        labels.is_empty() || item.tags.iter().any(|tag| labels.contains(tag))
+                    })
+                    .map(|item| (matched_words(item, &words), item))
+                    .filter(|(matched, _)| !labels.is_empty() || words.is_empty() || *matched > 0)
+                    .map(|(matched, item)| (matched, store_index, item.clone())),
+            );
+        }
+        hits.sort_by_key(|(matched, store_index, item)| {
+            (
+                std::cmp::Reverse(*matched),
+                *store_index,
+                std::cmp::Reverse(item.seq),
+            )
+        });
         hits.truncate(limit);
-        hits
+        hits.into_iter().map(|(_, _, item)| item).collect()
     }
 
     /// All live facts, newest first.
@@ -579,10 +605,17 @@ fn normalize(content: &str) -> String {
 }
 
 /// Whether an item's content or keywords contain `needle` (already lowercased).
-fn matches_query(item: &MemoryItem, needle: &str) -> bool {
-    item.content.to_lowercase().contains(needle)
-        || item
-            .keywords
-            .iter()
-            .any(|keyword| keyword.to_lowercase().contains(needle))
+/// How many of the lowercase `words` occur in the item's content or keywords.
+fn matched_words(item: &MemoryItem, words: &[String]) -> usize {
+    if words.is_empty() {
+        return 0;
+    }
+    let content = item.content.to_lowercase();
+    let keywords: Vec<String> = item.keywords.iter().map(|k| k.to_lowercase()).collect();
+    words
+        .iter()
+        .filter(|word| {
+            content.contains(word.as_str()) || keywords.iter().any(|k| k.contains(word.as_str()))
+        })
+        .count()
 }
