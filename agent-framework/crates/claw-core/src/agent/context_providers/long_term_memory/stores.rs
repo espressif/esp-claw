@@ -63,17 +63,14 @@ impl<F: ClawFs + 'static> MemoryStores<F> {
         }
     }
 
-    /// Recall across both stores (global first), capped at `limit` total.
+    /// Recall across both stores ranked as one (global first on ties), capped at `limit` total.
     pub(crate) fn recall(
         &self,
         labels: &[String],
         query: Option<&str>,
         limit: usize,
     ) -> Vec<MemoryItem> {
-        let mut hits = self.global.recall(labels, query, limit);
-        hits.extend(self.agent.recall(labels, query, limit));
-        hits.truncate(limit);
-        hits
+        LongTermMemory::recall_across(&[&self.global, &self.agent], labels, query, limit)
     }
 
     /// All facts across both stores (global first).

@@ -34,6 +34,17 @@ pub enum claw_api::ChatStreamEvent
 pub claw_api::ChatStreamEvent::Output(claw_utils::stream::StreamPart<alloc::string::String>)
 pub claw_api::ChatStreamEvent::Reasoning(claw_utils::stream::StreamPart<alloc::string::String>)
 pub claw_api::ChatStreamEvent::ToolCalls(claw_utils::stream::StreamPart<claw_api::ToolCall>)
+pub enum claw_api::ChatTrace
+pub claw_api::ChatTrace::Approval
+pub claw_api::ChatTrace::Compaction
+pub claw_api::ChatTrace::Iteration
+pub claw_api::ChatTrace::Iteration::agent: u32
+pub claw_api::ChatTrace::Iteration::iteration: u32
+pub claw_api::ChatTrace::Iteration::session: u32
+pub claw_api::ChatTrace::Iteration::turn: u32
+pub claw_api::ChatTrace::MemoryExtraction
+impl claw_api::ChatTrace
+pub fn claw_api::ChatTrace::header_value(&self) -> alloc::string::String
 pub enum claw_api::ClawApiError
 pub claw_api::ClawApiError::ApiError(&'static str)
 pub claw_api::ClawApiError::EmptyResponse
@@ -105,11 +116,13 @@ pub claw_api::ChatRequest::reminders: &'a [serde_json::value::Value]
 pub claw_api::ChatRequest::retry: claw_api::RetryPolicy
 pub claw_api::ChatRequest::system_prompt: &'a str
 pub claw_api::ChatRequest::tools_json: core::option::Option<&'a str>
+pub claw_api::ChatRequest::trace: core::option::Option<claw_api::ChatTrace>
 impl<'a> claw_api::ChatRequest<'a>
 pub fn claw_api::ChatRequest<'a>::new(&'a str, &'a serde_json::value::Value) -> Self
 pub fn claw_api::ChatRequest<'a>::with_reminders(self, &'a [serde_json::value::Value]) -> Self
 pub fn claw_api::ChatRequest<'a>::with_retry(self, claw_api::RetryPolicy) -> Self
 pub fn claw_api::ChatRequest<'a>::with_tools(self, &'a str) -> Self
+pub fn claw_api::ChatRequest<'a>::with_trace(self, claw_api::ChatTrace) -> Self
 pub struct claw_api::ChatStream<'a>
 impl futures_core::stream::Stream for claw_api::ChatStream<'_>
 pub type claw_api::ChatStream<'_>::Item = core::result::Result<claw_api::ChatStreamEvent, claw_api::ChatError>
@@ -141,6 +154,7 @@ pub claw_api::ClawApiConfig::max_tokens_field: core::option::Option<alloc::strin
 pub claw_api::ClawApiConfig::model: alloc::string::String
 pub claw_api::ClawApiConfig::reasoning_effort: core::option::Option<alloc::string::String>
 pub claw_api::ClawApiConfig::timeout_ms: u32
+pub claw_api::ClawApiConfig::trace_header: bool
 impl claw_api::ClawApiConfig
 pub fn claw_api::ClawApiConfig::new(claw_api::BackendKind, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>, impl core::convert::Into<alloc::string::String>) -> Self
 pub fn claw_api::ClawApiConfig::validate(&self) -> core::result::Result<(), claw_api::InitError>
@@ -187,3 +201,4 @@ pub claw_api::ToolCall::id: alloc::string::String
 pub claw_api::ToolCall::name: alloc::string::String
 impl claw_api::ToolCall
 pub fn claw_api::ToolCall::display_name(&self) -> &str
+pub const claw_api::TRACE_HEADER: &str

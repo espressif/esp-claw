@@ -235,6 +235,7 @@ static void flush(void *arg)
                       cJSON_AddStringToObject(json, "session", session);
             if (!gap) {
                 ok = ok && cJSON_AddStringToObject(json, "kind", kind_name(packet->kind)) &&
+                     cJSON_AddNumberToObject(json, "session_id", packet->session_id) &&
                      cJSON_AddNumberToObject(json, "turn_id", packet->turn_id) &&
                      cJSON_AddNumberToObject(json, "timestamp_ms", (double)packet->timestamp_ms) &&
                      cJSON_AddNumberToObject(json, "iteration_id", packet->iteration_id);

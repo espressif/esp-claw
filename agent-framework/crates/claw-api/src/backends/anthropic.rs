@@ -408,11 +408,20 @@ impl Anthropic {
         ]
     }
 
+    fn traced_headers(&self, request: &ChatRequest<'_>) -> Vec<(&'static str, String)> {
+        let mut headers = self.headers();
+        headers.extend(self.context.trace_headers(request.trace));
+        headers
+    }
+
     fn prepare_chat(&self, request: &ChatRequest<'_>) -> Result<PreparedRequest, ChatError> {
         let body = self.build_chat_body(request)?;
-        Ok(self
-            .context
-            .prepare(CHAT_PATH, body, PreparedAuth::None, self.headers()))
+        Ok(self.context.prepare(
+            CHAT_PATH,
+            body,
+            PreparedAuth::None,
+            self.traced_headers(request),
+        ))
     }
 
     fn prepare_chat_json(
@@ -428,9 +437,12 @@ impl Anthropic {
 
     fn prepare_stream(&self, request: &ChatRequest<'_>) -> Result<PreparedRequest, ChatError> {
         let body = self.build_stream_body(request)?;
-        Ok(self
-            .context
-            .prepare(CHAT_PATH, body, PreparedAuth::None, self.headers()))
+        Ok(self.context.prepare(
+            CHAT_PATH,
+            body,
+            PreparedAuth::None,
+            self.traced_headers(request),
+        ))
     }
 
     /// Serialize the media inference request body (no transport).

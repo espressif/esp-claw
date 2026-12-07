@@ -46,6 +46,8 @@
 #define APP_STARTUP_EVENT_KEY      "boot_completed"
 #define APP_STARTUP_EVENT_PAYLOAD  "{\"phase\":\"boot_completed\"}"
 #define APP_LUA_COMMAND_MODULE     "sh"       // lua_module_runtime's shell, backing os.execute and io.popen
+// The event deadline also bounds run_script actions, so it must cover the 30 s script limit plus queueing.
+#define APP_ROUTER_EVENT_TIMEOUT_MS 35000
 
 static const char *TAG = "app_runtime";
 
@@ -254,6 +256,7 @@ static esp_err_t create_router_and_im(app_runtime_handle_t rt)
 #if CONFIG_APP_EVENT_ROUTER
     claw_event_router_config_t router = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
     router.runtime = rt->lua;
+    router.event_timeout_ms = APP_ROUTER_EVENT_TIMEOUT_MS;
     router.rules_path = rt->paths.router_rules_path;
     router.recovery_rules_path = rt->paths.router_recovery_path;
     router.im_send = app_bridges_send_message;

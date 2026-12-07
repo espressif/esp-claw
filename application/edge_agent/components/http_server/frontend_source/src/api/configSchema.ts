@@ -18,6 +18,7 @@ export type AppConfig = {
   llm_reasoning_effort: string;
   llm_supports_vision: string;
   llm_timeout_ms: string;
+  llm_trace_header: string;
   mcp_server_enabled: string;
   qq_app_id: string;
   qq_app_secret: string;
@@ -104,7 +105,8 @@ export const COMPONENT_FIELDS = {
     "llm_max_tokens_field",
     "llm_reasoning_effort",
     "llm_supports_vision",
-    "llm_image_remote_url_only"
+    "llm_image_remote_url_only",
+    "llm_trace_header"
   ]
 } as const;
 export type ConfigComponent = keyof typeof COMPONENT_FIELDS;
@@ -159,7 +161,8 @@ export const GROUP_FIELDS = {
     "llm_max_tokens_field",
     "llm_reasoning_effort",
     "llm_supports_vision",
-    "llm_image_remote_url_only"
+    "llm_image_remote_url_only",
+    "llm_trace_header"
   ]
 } as const;
 export type ConfigGroup = keyof typeof GROUP_FIELDS;

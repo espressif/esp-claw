@@ -50,12 +50,31 @@ export function blankConfig(): Partial<AppConfig> {
   return {};
 }
 
+/** Cumulative run time counters reported by the device, all in one unit. */
+export type CpuCounters = { total: number; idle: number[] };
+
 export type StatusInfo = {
-  memory?: { internal_free: number; internal_min_free: number; internal_largest_block: number; psram_free: number; http_stack_free: number };
+  memory?: {
+    internal_total?: number;
+    internal_free: number;
+    internal_min_free: number;
+    internal_largest_block: number;
+    psram_total?: number;
+    psram_free: number;
+    http_stack_free: number;
+  };
+  /** Cumulative run time counters; absent when the firmware lacks FreeRTOS run time stats. */
+  cpu?: CpuCounters;
+  uptime_s?: number;
+  reset_reason?: string;
+  tasks?: number;
   runtime_ready: boolean;
   boot_id: string;
   wifi_connected: boolean;
   ip: string;
+  sta_ssid?: string;
+  /** dBm, 0 while disconnected. */
+  sta_rssi?: number;
   ap_active: boolean;
   ap_ssid: string;
   ap_ip: string;

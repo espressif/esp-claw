@@ -72,7 +72,7 @@ return receipt -- {status="accepted", event_id=...}
 
 Event fields do not grant execution authority. Lua publishers keep their host identity, reply target and deadline. Accepted publication survives normal caller completion and is not retracted automatically by caller cancellation. Use `router.cancel(id)` or `router.purge(type?, source?)`; model/MCP callers can cancel only their scoped events. Cancellation cannot undo earlier IM sends or accepted Agent inputs.
 
-Defaults: 16 queued events, 5 s per script, 10 s per event including queueing, 64 KiB rendered input. Cancelled/expired queue entries retire independently. Native emits and Lua relays share eight hops and the original deadline. `router.result(receipt.event_id)` queries bounded terminal receipts; unfinished returns `pending`, unknown/foreign/evicted returns `not_found`. [Event Router](@lang/reference-core/claw-event-router) lists all bounds.
+Defaults: 16 queued events, 5 s per script (`timeout_ms` up to 30 s), 35 s per event including queueing, 64 KiB rendered input. Cancelled/expired queue entries retire independently. Native emits and Lua relays share eight hops and the original deadline. `router.result(receipt.event_id)` queries bounded terminal receipts; unfinished returns `pending`, unknown/foreign/evicted returns `not_found`. [Event Router](@lang/reference-core/claw-event-router) lists all bounds.
 
 ## Agent stages and schedules
 

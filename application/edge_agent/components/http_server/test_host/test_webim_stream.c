@@ -194,6 +194,7 @@ int main(void)
     cJSON_ArrayForEach(item, sent) {
         assert(cJSON_GetNumberValue(cJSON_GetObjectItem(item, "fd")) == 1);
         assert(strcmp(field(item, "session"), "a") == 0);
+        assert(cJSON_GetNumberValue(cJSON_GetObjectItem(item, "session_id")) == 7);
         const char *kind = field(item, "kind");
         if (strcmp(kind, "output.delta") == 0) {
             assert(strlen(field(item, "text")) % 3 == 0);

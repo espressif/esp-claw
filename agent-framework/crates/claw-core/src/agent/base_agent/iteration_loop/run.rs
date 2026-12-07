@@ -2,7 +2,7 @@ use std::collections::{HashSet, VecDeque};
 
 #[cfg(feature = "cache_profile")]
 use claw_api::ProviderUsage;
-use claw_api::{ChatRequest, ChatStreamEvent, ToolCall};
+use claw_api::{ChatRequest, ChatStreamEvent, ChatTrace, ToolCall};
 use claw_interface::http::StreamingHttp;
 use claw_interface::{Cancel, ClawHttp, ClawTimer};
 use claw_tool::{
@@ -114,6 +114,12 @@ where
                 reminders: step.reminders,
                 tools_json: Some(step.tools.static_schemas()),
                 retry: loop_.retry,
+                trace: loop_.tool_context.map(|context| ChatTrace::Iteration {
+                    session: context.session_id,
+                    agent: context.agent_id,
+                    turn: context.turn_id,
+                    iteration: step.iteration_id.0,
+                }),
             };
             let cancel = Cancel::new(loop_.control.cancel_flag());
             let max_attempts = 1_u64;

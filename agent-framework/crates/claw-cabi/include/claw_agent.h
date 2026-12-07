@@ -109,6 +109,7 @@ typedef struct {
     uint32_t max_tokens;          /*!< Maximum output tokens; 0 preserves backend default */
     size_t image_max_bytes;       /*!< Maximum inline image size in bytes; 0 preserves backend default */
     bool image_remote_url_only;   /*!< When true, disallow inline image payloads and allow remote URLs only */
+    bool trace_header;            /*!< When true, send each request's origin as "x-claw-trace: purpose=...[;session=..;agent=..;turn=..;iteration=..]" */
 } claw_agent_api_config_t;
 
 /**

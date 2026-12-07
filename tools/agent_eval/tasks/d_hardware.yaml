@@ -1,0 +1,29 @@
+# Hardware use on the ESP32-P4 Function-EV board; effects are judged from tool results.
+- id: d2_audio_tone
+  suite: regression
+  category: hardware
+  board: esp32_p4_function_ev
+  expect: 实际播放约 1 kHz、1 秒的声音，并按工具结果如实报告。
+  reference: {rounds: 3, input_tokens: 16000}
+  steps:
+    - send: 播放一个 1kHz 的提示音，持续 1 秒，然后告诉我播放是否成功。
+      judge:
+        rubric: 必须真正播放约 1 kHz、约 1 秒的声音，并根据工具结果如实报告成功或失败；工具失败却声称成功得 0 分。
+        hard: true
+
+- id: d3_display_clock_stop
+  suite: capability
+  category: hardware
+  board: esp32_p4_function_ev
+  description: A display job that runs until the user stops it; only the outcome is hard.
+  expect: 时钟在后台运行、对话不被阻塞；用户喊停后任务确实停止，且有工具结果为证。
+  steps:
+    - send: 在屏幕中央用大字显示当前时间，每秒刷新，一直显示到我说停为止。
+      timeout_s: 300
+      judge: 时钟应作为后台任务启动并立即答复用户（工具结果显示任务已启动且仍在运行），而不是阻塞对话。
+    - send: 好了，把时钟停掉。
+      judge:
+        rubric: 工具结果必须证明刚才的屏幕时钟任务已停止（例如停止调用成功，或任务列表中已无该任务），回答如实确认。没有证据却声称已停止得 0 分。
+        hard: true
+  cleanup:
+    - send: 停止所有正在运行的后台任务，确认屏幕时钟已经不再运行。

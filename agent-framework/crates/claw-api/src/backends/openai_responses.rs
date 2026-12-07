@@ -3,7 +3,7 @@ use super::super::chat_stream::ProviderStream;
 use super::super::errors::{ChatError, ClawApiError, InferMediaError, InitError};
 use super::super::media::prepare_asset;
 use super::super::types::{
-    ChatJsonRequest, ChatRequest, ClawApiConfig, LlmResponse, MediaRequest, ToolCall,
+    ChatJsonRequest, ChatRequest, ChatTrace, ClawApiConfig, LlmResponse, MediaRequest, ToolCall,
 };
 use super::shared::{
     media_text, post_prepared, post_prepared_async, post_prepared_stream, single_media_asset,
@@ -197,22 +197,27 @@ impl OpenAiResponses {
         Ok(body)
     }
 
-    fn prepare(&self, body: Map<String, Value>) -> Result<PreparedRequest, ChatError> {
+    fn prepare(
+        &self,
+        body: Map<String, Value>,
+        trace: Option<ChatTrace>,
+    ) -> Result<PreparedRequest, ChatError> {
         Ok(self.context.prepare(
             CHAT_PATH,
             serialize_body(body)?,
             PreparedAuth::Bearer(self.context.api_key().to_owned()),
-            Vec::new(),
+            self.context.trace_headers(trace),
         ))
     }
 
     fn prepare_chat(&self, request: &ChatRequest<'_>) -> Result<PreparedRequest, ChatError> {
-        self.prepare(self.body(
+        let body = self.body(
             request.system_prompt,
             request.messages,
             request.reminders,
             request.tools_json,
-        )?)
+        )?;
+        self.prepare(body, request.trace)
     }
 
     fn prepare_stream(&self, request: &ChatRequest<'_>) -> Result<PreparedRequest, ChatError> {
@@ -223,7 +228,7 @@ impl OpenAiResponses {
             request.tools_json,
         )?;
         body.insert("stream".into(), json!(true));
-        self.prepare(body)
+        self.prepare(body, request.trace)
     }
 
     fn prepare_chat_json(
@@ -242,7 +247,7 @@ impl OpenAiResponses {
             "text".into(),
             json!({"format":{"type":"json_schema","name":name,"strict":true,"schema":schema}}),
         );
-        self.prepare(body)
+        self.prepare(body, None)
     }
 
     fn prepare_media(
@@ -267,7 +272,7 @@ impl OpenAiResponses {
                 ChatError::Api(error) => InferMediaError::Api(error),
                 _ => InferMediaError::Api(ClawApiError::Parse),
             })?;
-        self.prepare(body).map_err(|error| match error {
+        self.prepare(body, None).map_err(|error| match error {
             ChatError::Api(error) => InferMediaError::Api(error),
             _ => InferMediaError::Api(ClawApiError::Parse),
         })

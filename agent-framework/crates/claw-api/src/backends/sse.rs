@@ -333,9 +333,26 @@ impl OpenAiSse {
     }
 
     fn merge_tool_call(&mut self, call: &Value) -> Result<(), ChatError> {
-        let raw_index = call.get("index").and_then(Value::as_u64).unwrap_or(0);
-        let index = usize::try_from(u32::try_from(raw_index).map_err(|_| ClawApiError::Parse)?)
-            .map_err(|_| ClawApiError::Parse)?;
+        let id = call
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        let index = match call.get("index").and_then(Value::as_u64) {
+            Some(raw_index) => {
+                usize::try_from(u32::try_from(raw_index).map_err(|_| ClawApiError::Parse)?)
+                    .map_err(|_| ClawApiError::Parse)?
+            }
+            // Some gateways omit `index` for parallel calls: a new id opens a
+            // new call, and an id-less fragment continues the latest one.
+            None => match id {
+                Some(id) => self
+                    .tool_calls
+                    .iter()
+                    .position(|slot| slot.id == id)
+                    .unwrap_or(self.tool_calls.len()),
+                None => self.tool_calls.len().saturating_sub(1),
+            },
+        };
         if index > self.tool_calls.len() {
             return Err(ClawApiError::Parse.into());
         }
@@ -343,11 +360,7 @@ impl OpenAiSse {
             self.tool_calls.push(OpenAiToolCall::default());
         }
         let slot = self.tool_calls.get_mut(index).ok_or(ClawApiError::Parse)?;
-        if let Some(id) = call
-            .get("id")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
+        if let Some(id) = id {
             slot.id = id.to_string();
         }
         if let Some(function) = call.get("function") {
@@ -658,6 +671,37 @@ mod tests {
             ]
         );
         assert!(parser.is_done());
+    }
+
+    #[test]
+    fn openai_keeps_parallel_tool_calls_without_index_apart() {
+        let mut parser = OpenAiSse::new();
+        let body = concat!(
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[",
+            "{\"id\":\"call_a\",\"function\":{\"name\":\"recall\",\"arguments\":\"{\\\"l\\\":\"}},",
+            "{\"id\":\"call_b\",\"function\":{\"name\":\"recall\",\"arguments\":\"{\\\"l\\\":2}\"}}]}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"call_a\",\"function\":{\"arguments\":\"1}\"}}]}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"call_c\",\"function\":{\"name\":\"recall\",\"arguments\":\"{\"}}]}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"function\":{\"arguments\":\"}\"}}]}}]}\n\n",
+            "data: [DONE]\n\n",
+        );
+        let calls: Vec<(String, String)> = drive(&mut parser, body)
+            .into_iter()
+            .filter_map(|event| match event {
+                ChatStreamEvent::ToolCalls(StreamPart::Delta(call)) => {
+                    Some((call.id, call.arguments_json))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            calls,
+            vec![
+                ("call_a".to_string(), "{\"l\":1}".to_string()),
+                ("call_b".to_string(), "{\"l\":2}".to_string()),
+                ("call_c".to_string(), "{}".to_string()),
+            ]
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use std::sync::atomic::AtomicBool;
 
-use claw_api::{ChatRequest, ClawApiAsync};
+use claw_api::{ChatRequest, ChatTrace, ClawApiAsync};
 use claw_interface::{Cancel, ClawHttp, ClawTimer};
 use claw_memory::{CompactError, CompactFuture, Compactor};
 use serde_json::{json, Value};
@@ -39,7 +39,8 @@ impl<H: ClawHttp, Timer: ClawTimer> Compactor for LlmCompactor<H, Timer> {
 
             // todo: thread a real abort flag once `Compactor` carries one.
             let abort = AtomicBool::new(false);
-            let request = ChatRequest::new(SUMMARY_SYSTEM_PROMPT, &messages);
+            let request = ChatRequest::new(SUMMARY_SYSTEM_PROMPT, &messages)
+                .with_trace(ChatTrace::Compaction);
             let max_attempts = u64::from(request.retry.max_retries).saturating_add(1);
             let chat_span = tracing::info_span!(
                 "api.chat",

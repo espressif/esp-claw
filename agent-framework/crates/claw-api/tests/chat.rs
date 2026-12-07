@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use claw_api::{
-    BackendKind, ChatError, ChatJsonError, ChatJsonRequest, ChatRequest, ClawApi, ClawApiAsync,
-    ClawApiConfig, ClawApiError, InitError, RetryPolicy,
+    BackendKind, ChatError, ChatJsonError, ChatJsonRequest, ChatRequest, ChatTrace, ClawApi,
+    ClawApiAsync, ClawApiConfig, ClawApiError, InitError, RetryPolicy, TRACE_HEADER,
 };
 use claw_interface::http::blocking::ClawHttp as BlockingClawHttp;
 use claw_interface::{
@@ -102,6 +102,7 @@ struct MockHttp {
     reply: String,
     last_body: Mutex<Option<String>>,
     last_url: Mutex<Option<String>>,
+    last_headers: Mutex<Vec<(String, String)>>,
 }
 
 impl MockHttp {
@@ -110,6 +111,7 @@ impl MockHttp {
             reply: reply.to_string(),
             last_body: Mutex::new(None),
             last_url: Mutex::new(None),
+            last_headers: Mutex::new(Vec::new()),
         })
     }
 }
@@ -145,6 +147,11 @@ impl BlockingClawHttp for Owned<MockHttp> {
     ) -> Result<HttpResponse, HttpError> {
         *lock(&self.0.last_body) = Some(request.body.to_string());
         *lock(&self.0.last_url) = Some(request.url.to_string());
+        *lock(&self.0.last_headers) = request
+            .headers
+            .iter()
+            .map(|header| (header.name.to_string(), header.value.to_string()))
+            .collect();
         Ok(HttpResponse {
             status_code: HttpStatusCode::OK,
             body: self.0.reply.clone(),
@@ -307,6 +314,39 @@ fn openai_chat_text() -> TestResult {
     assert_eq!(field(array_item(msgs, 0)?, "content")?, "sys");
     assert_eq!(field(array_item(msgs, 1)?, "role")?, "user");
     assert_eq!(field(&body, "model")?, "model-x");
+    Ok(())
+}
+
+#[test]
+fn trace_header_is_sent_only_when_enabled() -> TestResult {
+    let messages = json!([{"role": "user", "content": "hello"}]);
+    let trace = ChatTrace::Iteration {
+        session: 3,
+        agent: 1,
+        turn: 2,
+        iteration: 4,
+    };
+    let request = ChatRequest::new("sys", &messages).with_trace(trace);
+    let abort = AtomicBool::new(false);
+    for enabled in [false, true] {
+        let http =
+            MockHttp::new(r#"{"choices":[{"message":{"role":"assistant","content":"hi"}}]}"#);
+        let mut config = cfg(BackendKind::OpenAiCompatible, "https://api.example.com/v1");
+        config.trace_header = enabled;
+        configured_api(config, Owned(http.clone()))?.chat(&request, &abort)?;
+        let sent: Vec<String> = lock(&http.last_headers)
+            .iter()
+            .filter(|(name, _)| name == TRACE_HEADER)
+            .map(|(_, value)| value.clone())
+            .collect();
+        let expected: &[&str] = if enabled {
+            &["purpose=iteration;session=3;agent=1;turn=2;iteration=4"]
+        } else {
+            &[]
+        };
+        assert_eq!(sent, expected);
+    }
+    assert_eq!(ChatTrace::Compaction.header_value(), "purpose=compaction");
     Ok(())
 }
 

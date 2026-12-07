@@ -11,3 +11,4 @@ SETTINGS_FIELD(llm_max_tokens_field, 32, "", SETTINGS_TEXT, 0, NULL, 0, UINT32_M
 SETTINGS_FIELD(llm_reasoning_effort, 16, "medium", SETTINGS_TEXT, 0, "none|low|medium|high|xhigh|max", 0, UINT32_MAX)
 SETTINGS_FIELD(llm_supports_vision, 8, "false", SETTINGS_BOOL, 0, NULL, 0, UINT32_MAX)
 SETTINGS_FIELD(llm_image_remote_url_only, 8, "false", SETTINGS_BOOL, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(llm_trace_header, 8, "false", SETTINGS_BOOL, 0, NULL, 0, UINT32_MAX)

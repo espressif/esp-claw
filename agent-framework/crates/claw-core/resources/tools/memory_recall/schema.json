@@ -13,7 +13,7 @@
         },
         "query": {
           "type": "string",
-          "description": "Optional free-text filter; only memories whose content or keywords contain it are returned."
+          "description": "Optional space-separated words matched against content and keywords. With labels it only ranks the labeled memories; without labels it returns memories matching any word."
         },
         "limit": {
           "type": "integer",

@@ -72,7 +72,7 @@ curl 'http://esp-claw.local/api/config/operations?operation_id=12'
 ## 资源与诊断
 
 修改按组件分配临时值，空闲时没有常驻配置管理任务；应用不保留全部组件配置的镜像。HTTP JSON 使用固定 512 B 缓冲分块发送，目录每页默认 32 项、最多 64 项，浏览器自动读取后续页。
-系统状态提供内部 RAM 可用量、最低可用量、最大连续空闲块、PSRAM 可用量和 HTTP 栈余量，便于在目标板测量。
+系统状态提供内部 RAM 与 PSRAM 的总量和可用量、内部 RAM 最低可用量、最大连续空闲块、HTTP 栈余量，以及累计 CPU 运行时间计数器（总计数和各核空闲计数，由客户端按两次读取的差值计算占用），便于在目标板测量。
 `APP_HTTP_TASK_STACK` 默认 12288 B，`APP_HTTP_MAX_CLIENTS` 默认 6，`APP_HTTP_WS_CLIENTS` 默认 2；通过 menuconfig 调整并保留实测所需的栈余量。
 
 ## 编译期 Kconfig 选项
