@@ -7,7 +7,7 @@
 
 # Skill Creator
 
-Prefer an existing Skill that already covers the request, and use `app_creator` for launcher Apps. When the request needs firmware work, such as a native service, driver, Kconfig option, or SYSTEM Skill, say so and use `plan_mode`.
+Prefer an existing Skill that already covers the request, and use `app_creator` for launcher Apps. When the request needs firmware work, such as a native service, driver, Kconfig option, or SYSTEM Skill, say so and use `plan_enter` to plan it with the user.
 
 ## Create Or Update
 
