@@ -63,6 +63,14 @@ Every application has one version, ESP-IDF's `PROJECT_VER` in `esp_app_desc_t.ve
 
 Run `agent-framework/check.sh` and `agent-framework/harness.sh`; refresh public API snapshots with `agent-framework/update-public-api-snapshots.sh` when a public API changes.
 
+## Agent Evaluation
+
+Score Agent behavior on a running `edge_agent` device with rule-based tasks in `tools/agent_eval/tasks/`; see [tools/agent_eval/README.md](../tools/agent_eval/README.md):
+
+```bash
+python3 tools/agent_eval/run.py --device http://<device-ip> [--only <id|category>] [--repeat 3]
+```
+
 ## Host Tests
 
 ```bash
