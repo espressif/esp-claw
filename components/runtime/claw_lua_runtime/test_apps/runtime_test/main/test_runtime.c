@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "cJSON.h"
+#include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "claw_lua_ipc.h"
@@ -36,6 +37,12 @@
 #define RUNTIME_ROUTER_JOBS      4
 // The environment script performs dozens of file operations, which take seconds on flash-backed FATFS.
 #define RUNTIME_FILE_JOB_TIMEOUT_MS 20000
+#define RUNTIME_NATIVE_BYTES        (256 * 1024)
+#define RUNTIME_NATIVE_ALIGNMENT    64
+#define RUNTIME_NATIVE_BLOCKS       64
+// Without collector pacing, the tiny userdata would keep every block alive until the job ends.
+#define RUNTIME_NATIVE_PEAK_MAX     8
+#define RUNTIME_NATIVE_MT           "probe.native"
 
 extern const char environment_lua_start[] asm("_binary_environment_lua_start");
 extern const char environment_lua_end[] asm("_binary_environment_lua_end");
@@ -52,6 +59,8 @@ static atomic_uint s_effects;
 static atomic_uint s_cleanup_count;
 static atomic_bool s_fail_next_task;
 static atomic_int_fast64_t s_time_offset_us;
+static atomic_uint s_native_live;
+static atomic_uint s_native_peak;
 static const char *s_mount_root;
 
 static const claw_execution_context_t s_context = {
@@ -137,11 +146,44 @@ static int probe_block(lua_State *L)
     return 0;
 }
 
+static int native_gc(lua_State *L)
+{
+    void **block = lua_touserdata(L, 1);
+    if (*block) {
+        heap_caps_free(*block);
+        *block = NULL;
+        atomic_fetch_sub(&s_native_live, 1);
+    }
+    return 0;
+}
+
+// Returns a userdata owning a native block, and whether the block honors the requested alignment.
+static int probe_native(lua_State *L)
+{
+    void **block = lua_newuserdatauv(L, sizeof(*block), 0);
+    *block = NULL;
+    if (luaL_newmetatable(L, RUNTIME_NATIVE_MT)) {
+        lua_pushcfunction(L, native_gc);
+        lua_setfield(L, -2, "__gc");
+    }
+    lua_setmetatable(L, -2);
+    *block = claw_lua_alloc_native(L, RUNTIME_NATIVE_BYTES, RUNTIME_NATIVE_ALIGNMENT, MALLOC_CAP_8BIT);
+    if (!*block) {
+        return luaL_error(L, "native allocation failed");
+    }
+    unsigned live = atomic_fetch_add(&s_native_live, 1) + 1;
+    if (live > atomic_load(&s_native_peak)) {
+        atomic_store(&s_native_peak, live);
+    }
+    lua_pushboolean(L, (uintptr_t)*block % RUNTIME_NATIVE_ALIGNMENT == 0);
+    return 2;
+}
+
 static int probe_open(lua_State *L)
 {
     static const luaL_Reg functions[] = {
         {"effect", probe_effect}, {"child", probe_child}, {"start", probe_start}, {"cancel", probe_cancel},
-        {"block", probe_block}, {NULL, NULL},
+        {"block", probe_block}, {"native", probe_native}, {NULL, NULL},
     };
     luaL_newlib(L, functions);
     return 1;
@@ -607,6 +649,20 @@ TEST_CASE("runtime enforces timeouts, cancellation and descendant budgets", "[ru
     char *json = wait_job(runtime, "budget-child", &s_context, CLAW_LUA_JOB_FAILED);
     TEST_ASSERT_NOT_NULL(strstr(json, "memory"));
     free(json);
+}
+
+TEST_CASE("runtime native allocations pace the collector", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    atomic_store(&s_native_live, 0);
+    atomic_store(&s_native_peak, 0);
+    char *code = NULL;
+    TEST_ASSERT(asprintf(&code, "local p=require('probe'); for _=1,%d do local _, aligned=p.native(); assert(aligned) end; "
+                         "return true", RUNTIME_NATIVE_BLOCKS) > 0);
+    run_expect(runtime, &s_context, code, CLAW_LUA_JOB_DONE, NULL);
+    free(code);
+    TEST_ASSERT_LESS_THAN(RUNTIME_NATIVE_PEAK_MAX, atomic_load(&s_native_peak));
+    TEST_ASSERT_EQUAL(0, atomic_load(&s_native_live));
 }
 
 TEST_CASE("runtime file jobs see the reviewed standard library surface", "[runtime]")

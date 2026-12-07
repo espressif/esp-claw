@@ -42,6 +42,7 @@ return claw_lua_runtime_register_module(runtime, "example",
 - 返回结构化值。原生运行错误使用 `nil, {code, message}`；Lua 参数错误可以抛出。接受操作后发生失败不意味着可以重试。
 - 从 `claw_lua_runtime_context(L)` 读取身份，不能使用调用参数。通过 `claw_lua_runtime_remaining_ms` 传播截止时间，在原生 I/O 边界检查取消。
 - 使用保持可达的 userdata guard 和 `claw_lua_buffer_*` 管理计入任务预算的响应分配。Lua 分配错误可能 longjmp，因此仅在 push 后写 C 清理代码不够。
+- 由 userdata 持有的大块原生缓冲区（如图像帧）使用 `claw_lua_alloc_native` 分配：分配后须保留 `CONFIG_CLAW_LUA_NATIVE_RESERVE_BYTES` 空闲内存，不足时先回收调用方 VM 的垃圾再重试，并按分配量推进 GC。分配被拒绝时报告 `no_memory`。
 - 为独立原生分配设置明确大小和并发上限。单独计算 TLS、codec、图像编码、队列和序列化的峰值。
 - 文件访问前调用 `claw_lua_runtime_path_access`，保护结果文件归属和只读 SYSTEM 路径。
 - 使用 opaque C handle、短锁和明确的 create/start/stop/delete 归属。停止超时必须保留 worker 仍在使用的资源。

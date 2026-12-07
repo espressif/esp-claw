@@ -42,6 +42,7 @@ The application depends on services and modules; each module depends on its serv
 - Return structured values. Native operational errors use `nil, {code, message}`; invalid Lua arguments may raise. A failure after acceptance is not permission to retry.
 - Read identity from `claw_lua_runtime_context(L)`, never from caller arguments. Propagate deadlines with `claw_lua_runtime_remaining_ms` and poll cancellation at native I/O boundaries.
 - Use rooted userdata guards and `claw_lua_buffer_*` for response allocations that share the job budget. Lua allocation errors can longjmp, so plain C cleanup after a push is insufficient.
+- Allocate large native buffers owned by userdata, such as image frames, with `claw_lua_alloc_native`: it keeps `CONFIG_CLAW_LUA_NATIVE_RESERVE_BYTES` free, collects the calling VM's garbage once before refusing, and advances the collector by each allocation. Report a refusal as `no_memory`.
 - Give independent native allocations explicit limits and concurrency bounds. Account for TLS, codecs, image encoding, queues, and serialization peaks separately.
 - Apply `claw_lua_runtime_path_access` before file access; protect result-file ownership and read-only SYSTEM paths.
 - Use opaque C handles, short locks, and explicit create/start/stop/delete ownership. A stop timeout must retain resources still used by workers.

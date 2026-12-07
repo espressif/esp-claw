@@ -4,7 +4,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "claw_lua_internal.h"
+#include "esp_heap_caps.h"
 #include "lauxlib.h"
+#include "sdkconfig.h"
 #define LUA_BUFFER_MT "claw.native_buffer"
 
 struct claw_lua_buffer_t {
@@ -78,6 +80,33 @@ claw_lua_buffer_handle_t claw_lua_buffer_check(lua_State *L, int index)
 size_t claw_lua_buffer_capacity(claw_lua_buffer_handle_t handle)
 {
     return handle->capacity;
+}
+
+static void *native_alloc_reserved(size_t bytes, size_t alignment, uint32_t caps)
+{
+    size_t free_bytes = heap_caps_get_free_size(caps);
+    if (free_bytes < bytes || free_bytes - bytes < CONFIG_CLAW_LUA_NATIVE_RESERVE_BYTES) {
+        return NULL;
+    }
+    return heap_caps_aligned_alloc(alignment, bytes, caps);
+}
+
+void *claw_lua_alloc_native(lua_State *L, size_t bytes, size_t alignment, uint32_t caps)
+{
+    if (!L || !bytes) {
+        return NULL;
+    }
+    void *data = native_alloc_reserved(bytes, alignment, caps);
+    if (!data) {
+        // Unreachable userdata of this VM keep their native buffers until finalized.
+        lua_gc(L, LUA_GCCOLLECT);
+        data = native_alloc_reserved(bytes, alignment, caps);
+    }
+    if (data) {
+        // The collector only sees the small userdata, so charge it for the native bytes too.
+        lua_gc(L, LUA_GCSTEP, bytes);
+    }
+    return data;
 }
 
 int claw_lua_module_error(lua_State *L, const char *code, const char *message)

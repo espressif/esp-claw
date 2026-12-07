@@ -160,6 +160,12 @@ component directory, after resolving the edge_agent managed dependencies.
 
 Module registrations belong to the runtime and may carry a private context and destructor. The application binds hardware ownership through the runtime config. Timer-backed button/knob operations share a dispatcher owned by that runtime. Cleanup cannot acquire new hardware claims. Asynchronous children inherit the parent's Lua allocation budget, deadline, and one-way cancellation; their records may outlive the parent VM. Synchronous children stay on the parent's task.
 
+Native modules size scratch memory with `claw_lua_buffer`, which counts against the job's Lua
+allocation budget. Large buffers that need heap capabilities or alignment, such as image frames,
+come from `claw_lua_alloc_native` outside that budget: it keeps `CONFIG_CLAW_LUA_NATIVE_RESERVE_BYTES`
+free in the requested heap (512 KiB on PSRAM boards), collects the calling VM's garbage once before
+refusing, and advances the collector by each allocation so unreachable buffers are freed promptly.
+
 The application uses this runtime for every registered Lua module and the four
 Rust firmware tools. Router scripts and console jobs submit directly through its
 native API. `thread` uses structured results and scoped synchronization objects;
