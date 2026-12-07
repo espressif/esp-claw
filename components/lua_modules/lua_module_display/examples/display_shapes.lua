@@ -1,129 +1,139 @@
 local display = require("display")
-local screen, screen_info
-
-local function center_text(x, y, w, h, text, options)
-    local tw, th = screen:measure_text(text, options)
-    screen:text(x + math.max(0, (w - tw) // 2), y + math.max(0, (h - th) // 2), text, options)
-end
 local time = require("time")
 
-local function rgb(r, g, b)
-    return display.color(r, g, b)
-end
+local screen <close> = assert(display.open())
+local ctx = screen:getContext("2d")
+local width, height = screen.width, screen.height
+print(string.format("[display_demo] screen ready: %dx%d", width, height))
 
-local function centered_text(y, text, color, font_size)
-    local w = screen_info.width
-    local tw, th = screen:measure_text(text, { font_size = font_size })
-    local x = math.floor((w - tw) / 2)
-    screen:text(x, y, text, {
-        color = color,
-        font_size = font_size,
-    })
-    return th
-end
-
-local function wait_frame(ms)
-    screen:present()
+local function show(ms)
+    screen:endFrame()
     time.sleep_ms(ms)
 end
 
-local ok, err = pcall(display.open)
-if not ok then
-    error("display.open failed: " .. tostring(err))
-end
-screen = err
-screen_info = screen:info()
-
-local screen_created = true
-
-local function cleanup()
-    if screen_created then
-        pcall(screen.close, screen)
-        screen_created = false
-    end
+local function rad(degrees)
+    return degrees * math.pi / 180
 end
 
-local width = screen_info.width
-local height = screen_info.height
+local fg, accent, cyan, green = "#f5f4ee", "#ffa03c", "#48d0eb", "#58d27c"
 
-if width <= 0 or height <= 0 then
-    cleanup()
-    error("invalid display size after init")
+screen:beginFrame({ clear = "#0c121c" })
+ctx.textAlign = "center"
+ctx.textBaseline = "top"
+ctx.font = "24px sans-serif"
+ctx.fillStyle = fg
+local title_h = select(2, ctx:measureTextBox("Lua Display Demo"))
+ctx:fillText("Lua Display Demo", width / 2, 16)
+ctx.font = "16px sans-serif"
+ctx.fillStyle = accent
+ctx:fillText("primitives + frame API", width / 2, 22 + title_h)
+-- Pixel centers sit at .5: a 1 px stroke on y = 72.5 covers exactly row 72.
+ctx.strokeStyle = "#5078a0"
+ctx:strokeRect(12.5, 12.5, width - 25, height - 25)
+ctx.strokeStyle = "#28465f"
+ctx:line(20, 72.5, width - 20, 72.5)
+ctx.fillStyle = cyan
+ctx:fillRect(20, 92, 56, 36)
+ctx.strokeStyle = fg
+ctx:strokeRect(20.5, 92.5, 55, 35)
+ctx.fillStyle = accent
+ctx:fillCircle(110, 110, 18)
+ctx.lineWidth = 2
+ctx:strokeCircle(110, 110, 23)
+ctx.strokeStyle = "#eb5a5a"
+ctx.lineWidth = 3
+ctx.lineCap = "round"
+ctx:line(142, 92, 196, 128)
+ctx.strokeStyle = green
+ctx.lineWidth = 2
+ctx.lineJoin = "round"
+ctx:beginPath()
+ctx:moveTo(212, 90)
+ctx:lineTo(252, 126)
+ctx:lineTo(220, 136)
+ctx:closePath()
+ctx:stroke()
+ctx.fillStyle = "#6e82fa"
+ctx:fillTriangle(262, 92, 298, 126, 278, 138)
+ctx.strokeStyle = "#ffcd5a"
+ctx:strokeRoundRect(19, 149, 90, 48, 9)
+ctx.fillStyle = "#4068ff"
+ctx:fillRoundRect(122, 148, 92, 50, 12)
+ctx.strokeStyle = "#fa788c"
+ctx.lineWidth = 1
+ctx:strokeCircle(244, 172, 17.5)
+ctx.fillStyle = "#50c896"
+ctx:fillCircle(292, 172, 12)
+ctx.strokeStyle = "#ffb446"
+ctx.lineWidth = 5
+ctx:strokeArc(56, 218, 18, rad(-90), rad(210))
+ctx.lineCap = "butt"
+ctx.lineJoin = "miter"
+ctx.lineWidth = 1
+ctx:save()
+ctx:translate(100, 200)
+ctx:beginPath()
+ctx:rect(0, 0, 44, 36)
+ctx:clip()
+ctx.fillStyle = "rgba(88, 210, 124, 0.5)"
+ctx:fillRect(-10, -10, 64, 56)
+ctx:restore()
+ctx.fillStyle = "#d2dce4"
+ctx.textBaseline = "middle"
+ctx:fillText(string.format("%dx%d", width, height), width / 2, height - 32)
+show(1200)
+
+local w, h = width, height
+screen:beginFrame()
+local sky = ctx:createLinearGradient(0, 0, 0, h)
+sky:addColorStop(0, "#1c2448")
+sky:addColorStop(1, "#461a52")
+ctx.fillStyle = sky
+ctx:fillRect(0, 0, w, h)
+local glow = ctx:createRadialGradient(w * 0.3, h * 0.35, 0, w * 0.3, h * 0.35, h * 0.22)
+glow:addColorStop(0, "#ffe08c")
+glow:addColorStop(0.6, "#ff6e46")
+glow:addColorStop(1, "rgba(120, 32, 80, 0)")
+ctx.fillStyle = glow
+ctx:fillCircle(w * 0.3, h * 0.35, h * 0.22)
+ctx.lineWidth = 8
+ctx.lineCap = "round"
+ctx.strokeStyle = cyan
+ctx:strokeArc(w * 0.72, h * 0.35, h * 0.18, rad(-90), rad(160))
+ctx.lineCap = "butt"
+ctx.strokeStyle = "rgba(255, 255, 255, 0.25)"
+ctx:strokeArc(w * 0.72, h * 0.35, h * 0.18, rad(160), rad(270))
+local star = {}
+for i = 0, 9 do
+    local a, r = -math.pi / 2 + i * math.pi / 5, i % 2 == 0 and h * 0.16 or h * 0.07
+    star[i * 2 + 1], star[i * 2 + 2] = w * 0.3 + r * math.cos(a), h * 0.75 + r * math.sin(a)
 end
+local star_fill = ctx:createLinearGradient(w * 0.2, h * 0.6, w * 0.4, h * 0.9)
+star_fill:addColorStop(0, "#ffc800")
+star_fill:addColorStop(1, "#ff3ca0")
+ctx.fillStyle = star_fill
+ctx:fillPolygon(star)
+ctx.strokeStyle = green
+ctx.lineWidth = 4
+ctx.lineCap = "round"
+ctx:beginPath()
+ctx:moveTo(w * 0.55, h * 0.9)
+ctx:bezierCurveTo(w * 0.65, h * 0.5, w * 0.8, h, w * 0.95, h * 0.6)
+ctx:stroke()
+ctx.lineWidth = 1
+ctx.lineCap = "butt"
+show(1500)
 
-print(string.format("[display_demo] screen ready: %dx%d", width, height))
-print("[display_demo] opened built-in display service")
-
-local bg = rgb(12, 18, 28)
-local fg = rgb(245, 244, 238)
-local accent = rgb(255, 160, 60)
-local cyan = rgb(72, 208, 235)
-local green = rgb(88, 210, 124)
-local red = rgb(235, 90, 90)
-
-local run_ok, run_err = xpcall(function()
-    screen:begin({ clear = bg })
-
-    local title_h = centered_text(16, "Lua Display Demo", fg, 24)
-    centered_text(16 + title_h + 6, "basic primitives + frame API", accent, 16)
-
-    screen:stroke_rect(12, 12, width - 24, height - 24, rgb(80, 120, 160))
-    screen:line(20, 72, width - 20, 72, rgb(40, 70, 95))
-
-    screen:fill_rect(20, 92, 56, 36, cyan)
-    screen:stroke_rect(20, 92, 56, 36, fg)
-    screen:fill_circle(110, 110, 18, accent)
-    screen:stroke_circle(110, 110, 24, fg)
-    screen:line(142, 92, 196, 128, red)
-    screen:line(212, 90, 252, 126, green)
-    screen:line(252, 126, 220, 136, green)
-    screen:line(220, 136, 212, 90, green)
-    screen:fill_triangle(262, 92, 298, 126, 278, 138, rgb(110, 130, 250))
-
-    screen:stroke_round_rect(18, 148, 92, 50, 10, rgb(255, 205, 90))
-    screen:fill_round_rect(122, 148, 92, 50, 12, rgb(64, 104, 255))
-    screen:stroke_circle(244, 172, 18, rgb(250, 120, 140))
-    screen:fill_circle(292, 172, 12, rgb(80, 200, 150))
-
-    screen:arc(56, 218, 18, -90, 210, rgb(255, 180, 70))
-    screen:save()
-    screen:translate(100, 200)
-    screen:clip(0, 0, 44, 36)
-    screen:fill_rect(-10, -10, 64, 56, 0x8058D27C)
-    screen:restore()
-
-    center_text(18, height - 42, width - 36, 20,
-        string.format("%dx%d  frame_active=%s", width, height, tostring(true)),
-        {
-            color = rgb(210, 220, 228),
-            font_size = 16,
-        })
-    wait_frame(1200)
-
-    screen:begin({ clear = rgb(8, 10, 14) })
-    for i = 0, 5 do
-        local y = 20 + i * 34
-        local rr = 40 + i * 30
-        local gg = 120 + i * 18
-        local bb = 220 - i * 22
-        screen:fill_rect(18, y, width - 36, 22, rgb(rr, gg, bb))
-        center_text(24, y, width - 48, 22,
-            string.format("row %d  rgb(%d,%d,%d)", i + 1, rr, gg, bb),
-            {
-                color = "#ffffff",
-                font_size = 16,
-            })
-    end
-    wait_frame(1200)
-
-    screen:begin({ clear = "#000000" })
-    centered_text(math.floor(height / 2) - 10, "display_demo done", fg, 20)
-    screen:present()
-end, tostring)
-
-cleanup()
-if not run_ok then
-    error(run_err)
+screen:beginFrame({ clear = "#080a0e" })
+ctx.textAlign = "center"
+ctx.textBaseline = "middle"
+for i = 0, 5 do
+    local y, r, g, b = 20 + i * 34, 40 + i * 30, 120 + i * 18, 220 - i * 22
+    local color = string.format("rgb(%d, %d, %d)", r, g, b)
+    ctx.fillStyle = color
+    ctx:fillRect(18, y, width - 36, 22)
+    ctx.fillStyle = "#ffffff"
+    ctx:fillText(color, width / 2, y + 11)
 end
-
+show(1200)
 print("[display_demo] done")

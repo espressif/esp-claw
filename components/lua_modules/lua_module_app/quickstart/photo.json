@@ -9,7 +9,7 @@
   ],
   "references": [
     {"module": "image", "kind": "doc", "section": "image-load-file"},
-    {"module": "display", "kind": "doc", "section": "images-and-raw-pixels"},
+    {"module": "display", "kind": "doc", "section": "images-sprites-and-raw-pixels"},
     {"module": "display", "kind": "doc", "section": "screenshot-feedback"}
   ],
   "files": [
@@ -24,7 +24,7 @@
     "Call app.begin. For each file, pass its path, encoding and content to app.upload. For the local image, Base64-encode each chunk separately. Start at offset zero, continue at next_offset, and set final=true on the last chunk only.",
     "Call app.validate and pass its revision to app.install. Updates also require the installed expected_revision from app.list.",
     "Call app.start, retain its job_id, check app.status and poll app.logs for the ready_log. The App stays on screen until it is stopped.",
-    "For an optional PNG of the presented frame, pass args.capture_path to app.start. Use a new path under the device.describe data_root. app.logs emits the capture_log and path after saving.",
+    "For an optional screenshot of the presented frame, pass args.capture_path to app.start: a path under the device.describe data_root ending in .jpg (compact) or .png (lossless); an existing file is replaced. app.logs emits the capture_log and path after saving.",
     "Use app.stop and wait for terminal status. Use app.remove with the installed revision for a disposable test App. Clean up any optional capture through device file management."
   ],
   "ready_log": "PHOTO_APP_READY",

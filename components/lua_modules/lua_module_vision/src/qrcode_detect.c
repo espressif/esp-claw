@@ -164,7 +164,7 @@ static int lua_qrcode_detect(lua_State *L)
         scratch->codes[i].payload_size = sizeof(scratch->payloads[i]);
     }
 
-    esp_err_t err = lua_image_require_format(L, 1, LUA_IMAGE_FORMAT_GRAY8, &view);
+    esp_err_t err = lua_image_get_view(L, 1, LUA_IMAGE_FORMAT_GRAY8, &view);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "frame conversion failed: %s", esp_err_to_name(err));
         return luaL_error(L, "qrcode_detect unsupported frame: %s", esp_err_to_name(err));

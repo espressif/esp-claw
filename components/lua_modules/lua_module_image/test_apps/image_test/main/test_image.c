@@ -32,6 +32,7 @@ CLAW_TEST_LUA_EMBEDDED(jpeg_codec_lua);
 CLAW_TEST_LUA_EMBEDDED(image_png_roundtrip_lua);
 CLAW_TEST_LUA_EMBEDDED(image_file_convert_lua);
 CLAW_TEST_LUA_EMBEDDED(image_ipc_relay_lua);
+CLAW_TEST_LUA_EMBEDDED(frame_finalizer_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("frame_transfer.lua", frame_transfer_lua),
@@ -40,6 +41,7 @@ static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("image_png_roundtrip.lua", image_png_roundtrip_lua),
     CLAW_TEST_LUA_SCRIPT("image_file_convert.lua", image_file_convert_lua),
     CLAW_TEST_LUA_SCRIPT("image_ipc_relay.lua", image_ipc_relay_lua),
+    CLAW_TEST_LUA_SCRIPT("frame_finalizer.lua", frame_finalizer_lua),
 };
 
 static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
@@ -92,6 +94,11 @@ TEST_CASE("image JPEG round-trips with the codec and fails cleanly without it", 
     claw_test_lua_expect_file("jpeg_codec.lua", IMAGE_JPEG_ARGS, CLAW_LUA_JOB_DONE, NULL);
 }
 
+TEST_CASE("image calls keep source pixels alive when finalizers release the frame", "[image]")
+{
+    claw_test_lua_expect_file("frame_finalizer.lua", NULL, CLAW_LUA_JOB_DONE, "\"hits\":");
+}
+
 TEST_CASE("image PNG files decode every color type and re-encode losslessly", "[image][png]")
 {
     claw_test_lua_expect_file("image_png_roundtrip.lua", NULL, CLAW_LUA_JOB_DONE, NULL);
@@ -111,7 +118,7 @@ TEST_CASE("image JPEG frames relay between two VMs without copies", "[image][jpe
     claw_test_lua_expect_code("local image, probe = require('image'), require('frame_probe')\n"
                               "local source <close> = probe.pattern(640, 480, 'RGBP')\n"
                               "local jpeg <close> = image.convert(source, image.JPEG)\n"
-                              "image.save_file(args.jpeg, jpeg)\n"
+                              "assert(image.save_file(args.jpeg, jpeg))\n"
                               "return true", args, CLAW_LUA_JOB_DONE, NULL);
     TEST_ASSERT(snprintf(args, sizeof(args), "{\"jpeg\":\"%s\",\"seconds\":%d,\"probe\":true}", path, IMAGE_RELAY_SECONDS) <
                 (int)sizeof(args));

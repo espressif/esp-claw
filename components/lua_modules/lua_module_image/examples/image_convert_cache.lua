@@ -17,18 +17,14 @@
 local camera = require("camera")
 local time = require("time")
 local display = require("display")
-local screen, screen_info
-
-local function center_text(x, y, w, h, text, options)
-    local tw, th = screen:measure_text(text, options)
-    screen:text(x + math.max(0, (w - tw) // 2), y + math.max(0, (h - th) // 2), text, options)
-end
 local image = require("image")
+local screen, screen_info, ctx
 
 local TAG = "[image_convert_cache]"
 local RUN_SECONDS = 20
 local CAPTURE_TIMEOUT_MS = 3000
 local FRAME_INTERVAL_MS = 30
+local FRAME_OPTS = { clear = 0xFF000000 }
 -- JPEG encode is heavy; only run it every N frames so the preview keeps moving.
 local JPEG_EVERY_N_FRAMES = 10
 -- Verify "source release does not invalidate cached view" every N frames.
@@ -40,6 +36,16 @@ local CACHE_HIT_MAX_RATIO = 0.5
 
 local display_started = false
 local camera_started = false
+
+local function contain(src_w, src_h, w, h)
+    local dw, dh = w, h
+    if w * src_h <= h * src_w then
+        dh = math.max(1, w * src_h // src_w)
+    else
+        dw = math.max(1, h * src_w // src_h)
+    end
+    return (w - dw) // 2, (h - dh) // 2, dw, dh
+end
 
 local function cleanup()
     if display_started then
@@ -91,24 +97,28 @@ local function assert_cache_hit(miss_ms, hit_ms, label)
 end
 
 local function draw_status_overlay(stats)
-    local bg = stats.last_error and { r = 160, g = 24, b = 24 } or { r = 24, g = 24, b = 24 }
-    screen:fill_rect(0, 0, screen_info.width, 60, bg)
+    ctx.fillStyle = stats.last_error and 0xFFA01818 or 0xFF181818
+    ctx:fillRect(0, 0, screen_info.width, 60)
 
+    ctx.fillStyle = 0xFFFFFFFF
+    ctx.font = "14px sans-serif"
     local line1 = string.format("frame=%d  left=%ds  fps~%.1f",
         stats.frame_index, stats.remaining_s, stats.fps_est)
-    screen:text(6, 4, line1, { color = "#ffffff", font_size = 14 })
+    ctx:fillText(line1, 6, 4)
 
+    ctx.font = "12px sans-serif"
     local line2 = string.format("RGB565 miss=%dms hit=%dms",
         stats.last_rgb_miss, stats.last_rgb_hit)
-    screen:text(6, 22, line2, { color = "#ffffff", font_size = 12 })
+    ctx:fillText(line2, 6, 22)
 
     local line3 = string.format("GRAY8  miss=%dms hit=%dms  JPEG=%s",
         stats.last_gray_miss, stats.last_gray_hit,
         stats.last_jpeg_ms >= 0 and (stats.last_jpeg_ms .. "ms") or "-")
-    screen:text(6, 38, line3, { color = "#ffffff", font_size = 12 })
+    ctx:fillText(line3, 6, 38)
 
     if stats.last_error then
-        screen:text(6, 52, "FAIL: " .. stats.last_error, { color = "#ffff00", font_size = 12 })
+        ctx.fillStyle = 0xFFFFFF00
+        ctx:fillText("FAIL: " .. stats.last_error, 6, 52)
     end
 end
 
@@ -119,12 +129,12 @@ if #camera_devices == 0 then
 end
 local camera_path = camera_devices[1].path
 
-local ok, err = pcall(display.open)
-if not ok then
-    print(TAG .. " SKIP: display.open failed: " .. tostring(err))
+local ok, err
+screen, err = display.open()
+if not screen then
+    print(TAG .. " SKIP: display.open failed: " .. err.message)
     return
 end
-screen = err
 screen_info = screen:info()
 display_started = true
 
@@ -137,6 +147,12 @@ end
 camera_started = true
 
 local run_ok, run_err = xpcall(function()
+    ctx = screen:getContext("2d")
+    ctx.textAlign = "left"
+    ctx.textBaseline = "top"
+    -- Per-frame previews take the fast nearest-pixel scaling path.
+    ctx.imageSmoothingEnabled = false
+
     local stream = camera.info()
     print(string.format("%s start %ds stream=%dx%d format=%s",
         TAG, RUN_SECONDS, stream.width, stream.height, tostring(stream.pixel_format)))
@@ -175,7 +191,7 @@ local run_ok, run_err = xpcall(function()
         local rgb_miss_ms, rgb_miss_view = timed_convert(frame, image.RGB565)
         assert_format(rgb_miss_view, "RGBP", pixel_count * 2, "RGB565 miss")
         local rgb_hit_ms, rgb_hit_view = timed_convert(frame, image.RGB565)
-        assert_format(rgb_hit_view, "RGBP", pixel_count * 2, "RGB565 hit")
+        local rgb_info = assert_format(rgb_hit_view, "RGBP", pixel_count * 2, "RGB565 hit")
         assert_cache_hit(rgb_miss_ms, rgb_hit_ms, "RGB565")
 
         -- Conversion + cache: GRAY8
@@ -228,14 +244,10 @@ local run_ok, run_err = xpcall(function()
         stats.last_gray_hit = gray_hit_ms
         stats.last_jpeg_ms = jpeg_ms
 
-        screen:begin({ clear = "#000000" })
-        screen:image(0, 0, rgb_hit_view, {
-            mode = "contain",
-            width = screen_info.width,
-            height = screen_info.height,
-        })
+        screen:beginFrame(FRAME_OPTS)
+        ctx:drawImage(rgb_hit_view, contain(rgb_info.width, rgb_info.height, screen_info.width, screen_info.height))
         draw_status_overlay(stats)
-        screen:present()
+        screen:endFrame()
 
         -- Release per-frame views so the camera buffer can be returned.
         rgb_miss_view:release()
@@ -260,12 +272,15 @@ local run_ok, run_err = xpcall(function()
     local rgb_speedup_avg = rgb_speedup_count > 0 and (rgb_speedup_sum / rgb_speedup_count) or 0
     local gray_speedup_avg = gray_speedup_count > 0 and (gray_speedup_sum / gray_speedup_count) or 0
 
-    screen:begin({ clear = "#000000" })
-    center_text(0, 0, screen_info.width, screen_info.height,
-        string.format("Convert+cache PASS\nframes=%d\nRGB565 x%.1f  GRAY8 x%.1f\njpeg=%d release=%d",
-            frames, rgb_speedup_avg, gray_speedup_avg, jpeg_runs, release_checks),
-        { color = "#ffffff", font_size = 18 })
-    screen:present()
+    screen:beginFrame(FRAME_OPTS)
+    ctx.font = "18px sans-serif"
+    ctx.fillStyle = 0xFFFFFFFF
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    ctx:fillTextBox(string.format("Convert+cache PASS\nframes=%d\nRGB565 x%.1f  GRAY8 x%.1f\njpeg=%d release=%d",
+        frames, rgb_speedup_avg, gray_speedup_avg, jpeg_runs, release_checks),
+        screen_info.width / 2, screen_info.height / 2)
+    screen:endFrame()
 
     print(string.format(
         "%s PASS frames=%d rgb_speedup_avg=%.2f gray_speedup_avg=%.2f jpeg_runs=%d release_checks=%d",

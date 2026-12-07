@@ -3,6 +3,7 @@ idf_component_register(
         "src/claw_event.c"
         "src/claw_event_json.c"
         "src/claw_http_policy.c"
+        "src/claw_jpeg.c"
         "src/claw_json.c"
         "src/claw_lifecycle.c"
         "src/claw_paths.c"

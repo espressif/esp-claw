@@ -1,14 +1,15 @@
 local camera = require("camera")
 local time = require("time")
 local display = require("display")
-local screen, screen_info
 local image = require("image")
 local qrcode = require("qrcode_detect")
+local screen, screen_info, ctx
 
 local TAG = "[camera_qrcode]"
 local RUN_SECONDS = 30
 local FRAME_PERIOD_MS = 100
 local CAPTURE_TIMEOUT_MS = 3000
+local FRAME_OPTS = { clear = 0xFF000000 }
 local CAMERA_OPEN_OPTS = { format = { "JPEG", "RGBP", "YUYV", "UYVY", "YU12" }, width = 320, height = 240, nearest = true, }
 
 local display_started = false
@@ -18,13 +19,28 @@ local function clamp(value, min_value, max_value)
     return math.max(min_value, math.min(value, max_value))
 end
 
-local function draw_codes(result, image_w, image_h)
-    local scale = math.min(screen_info.width / image_w, screen_info.height / image_h)
-    local draw_w = math.floor(image_w * scale)
-    local draw_h = math.floor(image_h * scale)
-    local ox, oy = (screen_info.width - draw_w) // 2, (screen_info.height - draw_h) // 2
+local function contain(src_w, src_h, w, h)
+    local dw, dh = w, h
+    if w * src_h <= h * src_w then
+        dh = math.max(1, w * src_h // src_w)
+    else
+        dw = math.max(1, h * src_w // src_h)
+    end
+    return (w - dw) // 2, (h - dh) // 2, dw, dh
+end
 
-    -- Match screen:image(..., mode = "contain").
+local function stroke_box(x, y, w, h, color)
+    if w == 1 or h == 1 then
+        ctx.fillStyle = color
+        ctx:fillRect(x, y, w, h)
+    else
+        ctx.strokeStyle = color
+        ctx:strokeRect(x + 0.5, y + 0.5, w - 1, h - 1)
+    end
+end
+
+local function draw_codes(result, image_w, image_h, ox, oy, draw_w, draw_h)
+    -- Use the preview rectangle so the overlay boxes follow the preview pixels.
     for i = 1, result.count do
         local code = result[i]
         local x1 = clamp(ox + math.floor(code.left * draw_w / image_w), 0, screen_info.width - 1)
@@ -34,9 +50,9 @@ local function draw_codes(result, image_w, image_h)
         local width = x2 - x1 + 1
         local height = y2 - y1 + 1
         if width > 0 and height > 0 then
-            screen:stroke_rect(x1, y1, width, height, { r = 80, g = 255, b = 80 })
+            stroke_box(x1, y1, width, height, 0xFF50FF50)
             if width > 4 and height > 4 then
-                screen:stroke_rect(x1 + 1, y1 + 1, width - 2, height - 2, { r = 255, g = 255, b = 64 })
+                stroke_box(x1 + 1, y1 + 1, width - 2, height - 2, 0xFFFFFF40)
             end
         end
     end
@@ -44,9 +60,13 @@ end
 
 local function draw_status(frames, decoded, count)
     local found = count > 0
-    screen:fill_rect(0, 0, screen_info.width, 48, found and { r = 24, g = 112, b = 48 } or { r = 24, g = 24, b = 24 })
-    screen:text(8, 6, found and "QR: FOUND" or "QR: SEARCH", { color = "#ffffff", font_size = 16 })
-    screen:text(8, 28, string.format("found=%d decoded=%d frame=%d", count, decoded, frames), { color = "#ffffff", font_size = 12 })
+    ctx.fillStyle = found and 0xFF187030 or 0xFF181818
+    ctx:fillRect(0, 0, screen_info.width, 48)
+    ctx.fillStyle = 0xFFFFFFFF
+    ctx.font = "16px sans-serif"
+    ctx:fillText(found and "QR: FOUND" or "QR: SEARCH", 8, 6)
+    ctx.font = "12px sans-serif"
+    ctx:fillText(string.format("found=%d decoded=%d frame=%d", count, decoded, frames), 8, 28)
 end
 
 local function cleanup()
@@ -66,12 +86,12 @@ if #devices == 0 then
     return
 end
 
-local ok, err = pcall(display.open)
-if not ok then
-    print(TAG .. " SKIP: display.open failed: " .. tostring(err))
+local ok, err
+screen, err = display.open()
+if not screen then
+    print(TAG .. " SKIP: display.open failed: " .. err.message)
     return
 end
-screen = err
 screen_info = screen:info()
 display_started = true
 
@@ -84,6 +104,12 @@ end
 camera_started = true
 
 local run_ok, run_err = xpcall(function()
+    ctx = screen:getContext("2d")
+    ctx.textAlign = "left"
+    ctx.textBaseline = "top"
+    -- Per-frame previews take the fast nearest-pixel scaling path.
+    ctx.imageSmoothingEnabled = false
+
     local stream = camera.info()
     local deadline_s = os.time() + RUN_SECONDS
     local frames = 0
@@ -99,11 +125,12 @@ local run_ok, run_err = xpcall(function()
         frames = frames + 1
         decoded = decoded + result.count
 
-        screen:begin({ clear = "#000000" })
-        screen:image(0, 0, rgb565, { mode = "contain", width = screen_info.width, height = screen_info.height })
-        draw_codes(result, frame_info.width, frame_info.height)
+        local dx, dy, dw, dh = contain(frame_info.width, frame_info.height, screen_info.width, screen_info.height)
+        screen:beginFrame(FRAME_OPTS)
+        ctx:drawImage(rgb565, dx, dy, dw, dh)
+        draw_codes(result, frame_info.width, frame_info.height, dx, dy, dw, dh)
         draw_status(frames, decoded, result.count)
-        screen:present()
+        screen:endFrame()
 
         for i = 1, result.count do
             local code = result[i]

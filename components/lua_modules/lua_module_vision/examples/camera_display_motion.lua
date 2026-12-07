@@ -1,19 +1,15 @@
 local camera = require("camera")
 local time = require("time")
 local display = require("display")
-local screen, screen_info
-
-local function center_text(x, y, w, h, text, options)
-    local tw, th = screen:measure_text(text, options)
-    screen:text(x + math.max(0, (w - tw) // 2), y + math.max(0, (h - th) // 2), text, options)
-end
 local image = require("image")
 local motion = require("motion_detect")
+local screen, screen_info, ctx
 
 local TAG = "[camera_display_motion]"
 local RUN_SECONDS = 30
 local CAPTURE_TIMEOUT_MS = 3000
 local FRAME_PERIOD_MS = 30
+local FRAME_OPTS = { clear = 0xFF000000 }
 -- Whatever the sensor exposes; image.convert covers any of these on output.
 local CAMERA_OPEN_OPTS = { format = { "JPEG", "RGBP", "YUYV", "UYVY", "YU12" }, width = 320, height = 240, nearest = true, }
 local MOTION_OPTS = {
@@ -27,9 +23,24 @@ local display_started = false
 local camera_started = false
 local detector = motion.new(MOTION_OPTS)
 
-local function fit_size(src_w, src_h, max_w, max_h)
-    local ratio = math.min(max_w / src_w, max_h / src_h)
-    return math.max(1, math.floor(src_w * ratio)), math.max(1, math.floor(src_h * ratio))
+local function contain(src_w, src_h, w, h)
+    local dw, dh = w, h
+    if w * src_h <= h * src_w then
+        dh = math.max(1, w * src_h // src_w)
+    else
+        dw = math.max(1, h * src_w // src_h)
+    end
+    return (w - dw) // 2, (h - dh) // 2, dw, dh
+end
+
+local function stroke_box(x, y, w, h, color)
+    if w == 1 or h == 1 then
+        ctx.fillStyle = color
+        ctx:fillRect(x, y, w, h)
+    else
+        ctx.strokeStyle = color
+        ctx:strokeRect(x + 0.5, y + 0.5, w - 1, h - 1)
+    end
 end
 
 local function clamp(value, min_value, max_value)
@@ -42,15 +53,13 @@ local function clamp(value, min_value, max_value)
     return value
 end
 
-local function draw_motion_box(detect_result, image_w, image_h)
+local function draw_motion_box(detect_result, image_w, image_h, ox, oy, draw_w, draw_h)
     local box = detect_result.box
     if not box or image_w <= 0 or image_h <= 0 then
         return
     end
 
-    -- Match screen:image(..., mode = "contain") so the overlay box follows the preview pixels.
-    local draw_w, draw_h = fit_size(image_w, image_h, screen_info.width, screen_info.height)
-    local ox, oy = (screen_info.width - draw_w) // 2, (screen_info.height - draw_h) // 2
+    -- Use the preview rectangle so the overlay box follows the preview pixels.
     local x1 = clamp(ox + math.floor((box.left or box.x or 0) * draw_w / image_w), 0, screen_info.width - 1)
     local y1 = clamp(oy + math.floor((box.top or box.y or 0) * draw_h / image_h), 0, screen_info.height - 1)
     local x2 = clamp(ox + math.floor(((box.right or ((box.x or 0) + (box.width or 1) - 1)) + 1) * draw_w / image_w) - 1, 0, screen_info.width - 1)
@@ -61,9 +70,9 @@ local function draw_motion_box(detect_result, image_w, image_h)
     if w <= 0 or h <= 0 then
         return
     end
-    screen:stroke_rect(x1, y1, w, h, { r = 255, g = 220, b = 40 })
+    stroke_box(x1, y1, w, h, 0xFFFFDC28)
     if w > 4 and h > 4 then
-        screen:stroke_rect(x1 + 1, y1 + 1, w - 2, h - 2, { r = 255, g = 48, b = 48 })
+        stroke_box(x1 + 1, y1 + 1, w - 2, h - 2, 0xFFFF3030)
     end
 end
 
@@ -83,24 +92,22 @@ local function draw_result_overlay(frame_index, remaining_s, detect_result)
     local score = detect_result.score or 0
     local moved = detect_result.motion == true
     local status = moved and "MOTION" or (ready and "STILL" or "WARMUP")
-    local bg = { r = 24, g = 24, b = 24 }
+    local bg = 0xFF181818
 
     if moved then
-        bg = { r = 160, g = 24, b = 24 }
+        bg = 0xFFA01818
     elseif ready then
-        bg = { r = 24, g = 96, b = 48 }
+        bg = 0xFF186030
     end
 
     -- Draw an ASCII status bar after the camera preview so detection result is visible on screen.
-    screen:fill_rect(0, 0, screen_info.width, 48, bg)
-    screen:text(8, 6, string.format("motion: %s", status), {
-        color = "#ffffff",
-        font_size = 16,
-    })
-    screen:text(8, 28, string.format("score=%.3f frame=%d left=%ds", score, frame_index, remaining_s), {
-        color = "#ffffff",
-        font_size = 12,
-    })
+    ctx.fillStyle = bg
+    ctx:fillRect(0, 0, screen_info.width, 48)
+    ctx.fillStyle = 0xFFFFFFFF
+    ctx.font = "16px sans-serif"
+    ctx:fillText(string.format("motion: %s", status), 8, 6)
+    ctx.font = "12px sans-serif"
+    ctx:fillText(string.format("score=%.3f frame=%d left=%ds", score, frame_index, remaining_s), 8, 28)
 end
 
 local camera_devices = camera.list_devices()
@@ -110,12 +117,12 @@ if #camera_devices == 0 then
 end
 local camera_path = camera_devices[1].path
 
-local ok, err = pcall(display.open)
-if not ok then
-    print(TAG .. " SKIP: display.open failed: " .. tostring(err))
+local ok, err
+screen, err = display.open()
+if not screen then
+    print(TAG .. " SKIP: display.open failed: " .. err.message)
     return
 end
-screen = err
 screen_info = screen:info()
 display_started = true
 
@@ -129,6 +136,12 @@ camera_started = true
 print(string.format("%s using format=%s", TAG, camera.info().pixel_format))
 
 local run_ok, run_err = xpcall(function()
+    ctx = screen:getContext("2d")
+    ctx.textAlign = "left"
+    ctx.textBaseline = "top"
+    -- Per-frame previews take the fast nearest-pixel scaling path.
+    ctx.imageSmoothingEnabled = false
+
     local stream = camera.info()
     local start_s = os.time()
     local deadline_s = start_s + RUN_SECONDS
@@ -152,15 +165,12 @@ local run_ok, run_err = xpcall(function()
             moved_frames = moved_frames + 1
         end
 
-        screen:begin({ clear = "#000000" })
-        screen:image(0, 0, rgb565, {
-            mode = "contain",
-            width = screen_info.width,
-            height = screen_info.height,
-        })
-        draw_motion_box(detect_result, rgb_info.width, rgb_info.height)
+        local dx, dy, dw, dh = contain(rgb_info.width, rgb_info.height, screen_info.width, screen_info.height)
+        screen:beginFrame(FRAME_OPTS)
+        ctx:drawImage(rgb565, dx, dy, dw, dh)
+        draw_motion_box(detect_result, rgb_info.width, rgb_info.height, dx, dy, dw, dh)
         draw_result_overlay(frames, remaining_s, detect_result)
-        screen:present()
+        screen:endFrame()
 
         if frames == 1 or frames % 15 == 0 then
             print(string.format("%s frame=%d ready=%s motion=%s score=%.3f event=%s moved_frames=%d",
@@ -171,12 +181,14 @@ local run_ok, run_err = xpcall(function()
         ticker:wait()
     end
 
-    screen:begin({ clear = "#000000" })
-    center_text(0, 0, screen_info.width, screen_info.height, string.format("Motion test done\nframes=%d moved=%d", frames, moved_frames), {
-        color = "#ffffff",
-        font_size = 20,
-    })
-    screen:present()
+    screen:beginFrame(FRAME_OPTS)
+    ctx.font = "20px sans-serif"
+    ctx.fillStyle = 0xFFFFFFFF
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    ctx:fillTextBox(string.format("Motion test done\nframes=%d moved=%d", frames, moved_frames),
+        screen_info.width / 2, screen_info.height / 2)
+    screen:endFrame()
 
     print(string.format("%s PASS frames=%d moved_frames=%d", TAG, frames, moved_frames))
 end, tostring)

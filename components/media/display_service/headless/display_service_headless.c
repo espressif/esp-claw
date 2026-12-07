@@ -272,8 +272,9 @@ esp_err_t display_service_open(const display_service_session_config_t *config, d
     struct display_service_session_t *session = NULL;
     esp_err_t err;
 
-    if (!config || !ret_session || (config->mode != DISPLAY_SERVICE_MODE_SHARED_LVGL && config->mode != DISPLAY_SERVICE_MODE_EXCLUSIVE_LVGL &&
-                                    config->mode != DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW)) {
+    if (!config || !ret_session || !config->owner_name || !config->owner_name[0] ||
+            (config->mode != DISPLAY_SERVICE_MODE_SHARED_LVGL && config->mode != DISPLAY_SERVICE_MODE_EXCLUSIVE_LVGL &&
+             config->mode != DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW)) {
         return ESP_ERR_INVALID_ARG;
     }
     *ret_session = NULL;
@@ -310,7 +311,7 @@ esp_err_t display_service_open(const display_service_session_config_t *config, d
     *session = (struct display_service_session_t) {
         .active = true, .mode = config->mode, .flags = config->flags, .cleanup_cb = config->cleanup_cb, .user_ctx = config->user_ctx,
     };
-    strlcpy(session->owner_name, config->owner_name && config->owner_name[0] ? config->owner_name : "session", sizeof(session->owner_name));
+    strlcpy(session->owner_name, config->owner_name, sizeof(session->owner_name));
     if (exclusive) {
         s_display.exclusive = session;
     }
@@ -374,21 +375,6 @@ esp_err_t display_service_close(display_service_session_handle_t session)
 bool display_service_session_is_valid(display_service_session_handle_t session)
 {
     return display_service_session_valid_unlocked(session);
-}
-
-bool display_service_session_is_active(display_service_session_handle_t session)
-{
-    return display_service_session_valid_unlocked(session);
-}
-
-display_service_mode_t display_service_session_mode(display_service_session_handle_t session)
-{
-    return display_service_session_valid_unlocked(session) ? session->mode : DISPLAY_SERVICE_MODE_SHARED_LVGL;
-}
-
-const char *display_service_session_owner_name(display_service_session_handle_t session)
-{
-    return display_service_session_valid_unlocked(session) ? session->owner_name : NULL;
 }
 
 esp_err_t display_service_session_load_screen_locked(display_service_session_handle_t session, lv_obj_t *screen)
@@ -470,6 +456,29 @@ esp_err_t display_service_session_raw_blit(display_service_session_handle_t sess
     return err;
 }
 
+/* The headless port presents copies, so it never lends switchable framebuffers (raw_frame_count stays 0). */
+static esp_err_t display_service_raw_frame_check(display_service_session_handle_t session, const void *frame_buffer)
+{
+    if (!display_service_session_valid_unlocked(session) || !frame_buffer) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return session->mode == DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW ? ESP_ERR_NOT_SUPPORTED : ESP_ERR_INVALID_STATE;
+}
+
+esp_err_t display_service_session_raw_frame_acquire(display_service_session_handle_t session,
+                                                    display_service_raw_frame_t *frame)
+{
+    if (frame) {
+        memset(frame, 0, sizeof(*frame));
+    }
+    return display_service_raw_frame_check(session, frame);
+}
+
+esp_err_t display_service_session_raw_frame_submit(display_service_session_handle_t session, void *frame_buffer)
+{
+    return display_service_raw_frame_check(session, frame_buffer);
+}
+
 esp_err_t display_service_session_get_touch_snapshot(display_service_session_handle_t session, display_service_touch_snapshot_t *snapshot)
 {
     if (!snapshot) {
@@ -493,6 +502,17 @@ esp_err_t display_service_session_get_touch_snapshot(display_service_session_han
 bool display_service_has_exclusive_session(void)
 {
     return s_display.exclusive != NULL;
+}
+
+bool display_service_session_raw_ready(display_service_session_handle_t session)
+{
+    if (display_service_lock() != ESP_OK) {
+        return false;
+    }
+    bool ready = display_service_session_valid_unlocked(session) && session->mode == DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW &&
+                 s_display.exclusive == session && !s_display.raw_suspended;
+    display_service_unlock();
+    return ready;
 }
 
 bool display_service_exclusive_allows_system_overlay(void)

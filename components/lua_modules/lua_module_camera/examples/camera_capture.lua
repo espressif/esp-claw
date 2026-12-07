@@ -55,7 +55,7 @@ local run_ok, run_err = xpcall(function()
     local frame_info = frame:info()
     local jpeg_frame <close> = image.convert(frame, image.JPEG)
     local jpeg_info = jpeg_frame:info()
-    image.save_file(SAVE_PATH, jpeg_frame)
+    assert(image.save_file(SAVE_PATH, jpeg_frame))
 
     print(string.format(
         "%s saved: path=%s bytes=%d source=%dx%d source_format=%s timestamp_us=%d",

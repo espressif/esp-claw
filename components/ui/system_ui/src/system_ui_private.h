@@ -6,6 +6,7 @@
 #pragma once
 #include <stdatomic.h>
 
+#include "sdkconfig.h"
 #include "system_ui.h"
 #include "app_registry.h"
 

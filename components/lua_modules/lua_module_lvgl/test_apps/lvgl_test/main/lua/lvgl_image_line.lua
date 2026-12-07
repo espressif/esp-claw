@@ -1,10 +1,19 @@
 -- Run as an asynchronous display job; no network or image files are required.
 local lvgl = require("lvgl")
+local display = require("display")
 local time = require("time")
 
 local function rejects(fn)
     local ok = pcall(fn)
     assert(not ok, "expected an argument or stale-handle error")
+end
+
+local function solid(width, height, format, color)
+    local surface = display.OffscreenCanvas(width, height, { format = format })
+    local ctx = surface:getContext("2d")
+    ctx.fillStyle = color
+    ctx:fillRect(0, 0, width, height)
+    return surface
 end
 
 lvgl.init()
@@ -24,10 +33,9 @@ local ok, err = xpcall(function()
     rejects(function() screen:move_foreground() end)
     assert(parent:move_foreground())
     picture = lvgl.image(parent, { x = 30, y = 30, w = 33, h = 33 })
-    -- Odd width covers stride padding; dropping the string exercises buffer ownership.
+    -- Odd width covers stride padding; dropping the canvas exercises buffer ownership.
     do
-        local pixels = string.rep(string.char(0, 248), 33 * 33)
-        assert(picture:set_raw_rgb565(33, 33, pixels))
+        assert(picture:set_pixels(solid(33, 33, "rgb565", "#f80000")))
     end
     collectgarbage("collect")
     picture:set_pivot(16, 16)
@@ -35,10 +43,8 @@ local ok, err = xpcall(function()
     screen:load()
     time.sleep_ms(40)
 
-    rejects(function() picture:set_raw_rgb565(33, 33, "short") end)
-    rejects(function() picture:set_raw_rgb565(0, 33, "") end)
-    rejects(function() picture:set_raw_argb8888(16384, 1, "") end)
-    rejects(function() picture:set_raw_rgb565(1 << 40, 1, "") end)
+    rejects(function() picture:set_pixels("short") end)
+    rejects(function() picture:set_pixels() end)
     rejects(function() picture:set_pivot(32768, 0) end)
     picture:set_rotation(450)
 
@@ -57,10 +63,12 @@ local ok, err = xpcall(function()
     collectgarbage("collect")
 
     -- Replace formats and sizes repeatedly while the renderer consumes the source.
+    local opaque = solid(33, 33, "rgb888", "#07e000")
+    local translucent = solid(31, 31, "argb8888", 0xA00000FF)
     for i = 1, 12 do
-        assert(picture:set_raw_rgb565(33, 33, string.rep(string.char(7, 224), 33 * 33), { swapped = true }))
+        assert(picture:set_pixels(opaque))
         time.sleep_ms(20)
-        assert(picture:set_raw_argb8888(31, 31, string.rep(string.char(255, 0, 0, 160), 31 * 31)))
+        assert(picture:set_pixels(translucent))
         picture:set_rotation(i * 300)
         line:set_points({{x=0,y=i}, {x=60,y=60-i}})
         time.sleep_ms(20)
@@ -72,7 +80,7 @@ local ok, err = xpcall(function()
     rejects(function() line:set_points({{x=0,y=0}, {x=10,y=10}}) end)
 
     picture = lvgl.image(screen, { w = 8, h = 8 })
-    picture:set_raw_rgb565(8, 8, string.rep("\0", 8 * 8 * 2))
+    picture:set_pixels(solid(8, 8, "rgb565", "#000000"))
 end, tostring)
 lvgl.deinit()
 assert(ok, err)

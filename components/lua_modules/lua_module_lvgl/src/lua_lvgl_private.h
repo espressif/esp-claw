@@ -118,15 +118,15 @@ typedef enum {
     LUA_LVGL_OBJ_EAF,
 } lua_lvgl_obj_type_t;
 
-/* Forward declaration so lua_lvgl_event_sub_t can hold a back-pointer to
- * its owning record. */
+/* Forward declarations so subscriptions and records can point back to their owners. */
 struct lua_lvgl_obj_record;
+typedef struct lua_lvgl_state lua_lvgl_state_t;
 
 /* A single LVGL event subscription created by `obj:on(event_name, cb)`.
  *
  * Lifecycle and ownership are documented in RFC §4.2; the short version is:
  *   - linked into record->events while logically registered
- *   - linked into s_lvgl.event_queue while waiting for dispatch
+ *   - linked into the state's event queue while waiting for dispatch
  *   - `queued` coalesces repeated fires while still pending
  *   - `dead` is set when off() / record release happens while the sub is
  *     queued, so process_events frees the sub on dequeue rather than racing
@@ -136,7 +136,7 @@ typedef struct lua_lvgl_event_sub {
     lv_event_code_t code;
     struct lua_lvgl_obj_record *record;
     struct lua_lvgl_event_sub *next;       /* in record->events */
-    struct lua_lvgl_event_sub *queue_next; /* in s_lvgl.event_queue */
+    struct lua_lvgl_event_sub *queue_next; /* in the state's event queue */
     bool queued;
     bool dead;
     bool synthetic;
@@ -154,6 +154,7 @@ typedef struct lua_lvgl_pending_unref {
 
 typedef struct lua_lvgl_obj_record {
     atomic_uint refs; /* One list reference plus one per Lua userdata. */
+    lua_lvgl_state_t *state;
     lv_obj_t *obj;
     lv_obj_t *aux_obj;
     lv_point_precise_t *line_points;
@@ -205,30 +206,18 @@ struct lua_lvgl_font_ud {
     lua_lvgl_font_record_t *record;
 };
 
-typedef struct {
+struct lua_lvgl_state {
     SemaphoreHandle_t mutex;
-    bool lvgl_initialized;
     bool runtime_initialized;
-    volatile bool task_stop;
-    TaskHandle_t task_handle;
-    TaskHandle_t task_waiter;
-    esp_timer_handle_t tick_timer;
-    SemaphoreHandle_t flush_done;
     display_service_session_handle_t display_session;
     lv_display_t *display;
     lv_obj_t *root_screen;
     int width;
     int height;
     uint32_t generation;
-    uint32_t tick_ms;
-    uint32_t task_period_ms;
-    void *draw_buf;
-    size_t draw_buf_size;
-    bool flush_callbacks_registered;
-    volatile bool flush_pending;
     lua_State *runtime_owner;
     claw_lua_ipc_handle_t ipc_owner;
-    claw_lua_runtime_handle_t runtime;
+    claw_lua_runtime_handle_t runtime; /* The runtime this state is registered with. */
     char job_id[CLAW_LUA_JOB_ID_SIZE];
     uint32_t next_diagnostic_id;
     bool synthetic_dispatch; // Accessed only under the UI locks; nested events inherit it.
@@ -238,10 +227,8 @@ typedef struct {
     lua_lvgl_pending_unref_t *pending_unrefs;
     lua_lvgl_font_record_t *fonts;
     lua_lvgl_font_record_t *default_font;
-    lv_fs_drv_t fs_drv;
     char data_root[LUA_MODULE_LVGL_PATH_MAX];
-    bool fs_registered;
-} lua_lvgl_state_t;
+};
 
 typedef struct {
     bool has_opts;
@@ -250,17 +237,24 @@ typedef struct {
     const char *align_value;
     int x;
     int y;
-    int w;
-    int h;
+    int w; /* 0 when not given */
+    int h; /* 0 when not given */
     int min_value;
     int max_value;
     int value;
 } lua_lvgl_opts_t;
 
-extern lua_lvgl_state_t s_lvgl;
-
-esp_err_t lua_lvgl_lock(void);
-void lua_lvgl_unlock(void);
+/* Allocates the state owned by one lvgl registration; data_root must be non-empty. */
+esp_err_t lua_lvgl_state_create(claw_lua_runtime_handle_t runtime, const char *data_root, lua_lvgl_state_t **out_state);
+/* Module context destructor; runs after every VM of the runtime has closed. */
+void lua_lvgl_state_destroy(void *state);
+/* Returns the state registered with L's runtime; raises when lvgl is not registered. */
+lua_lvgl_state_t *lua_lvgl_state(lua_State *L);
+esp_err_t lua_lvgl_state_lock(lua_lvgl_state_t *lv);
+void lua_lvgl_state_unlock(lua_lvgl_state_t *lv);
+/* Lock and unlock the state of L's runtime; for Lua C functions. */
+esp_err_t lua_lvgl_lock(lua_State *L);
+void lua_lvgl_unlock(lua_State *L);
 int lua_lvgl_error_esp(lua_State *L, const char *what, esp_err_t err);
 
 lua_lvgl_obj_ud_t *lua_lvgl_check_ud(lua_State *L, int index);
@@ -271,8 +265,8 @@ lua_lvgl_obj_ud_t *lua_lvgl_push_obj_ex(lua_State *L, lv_obj_t *obj, lua_lvgl_ob
 lv_obj_t *lua_lvgl_validate_ud_locked(const lua_lvgl_obj_ud_t *ud,
                                       lua_lvgl_obj_type_t *out_type,
                                       const char **out_error);
-void lua_lvgl_invalidate_records_locked(void);
-void lua_lvgl_sweep_records_locked(void);
+void lua_lvgl_invalidate_records_locked(lua_lvgl_state_t *lv);
+void lua_lvgl_sweep_records_locked(lua_lvgl_state_t *lv);
 int lua_lvgl_obj_gc(lua_State *L);
 
 /* Method-style API support: build all per-type metatables under
@@ -302,17 +296,19 @@ int lua_lvgl_align(lua_State *L);
 int lua_lvgl_set_style(lua_State *L);
 
 /* lua_lvgl_font.c */
-esp_err_t lua_lvgl_set_data_root(const char *data_root);
-esp_err_t lua_lvgl_register_fs_locked(void);
+esp_err_t lua_lvgl_set_data_root(lua_lvgl_state_t *lv, const char *data_root);
+/* Points the shared "A:" fs driver at lv, registering it on first use. */
+esp_err_t lua_lvgl_register_fs_locked(lua_lvgl_state_t *lv);
+void lua_lvgl_release_fs_locked(lua_lvgl_state_t *lv);
 void lua_lvgl_register_font_metatable(lua_State *L);
-void lua_lvgl_release_fonts_locked(void);
+void lua_lvgl_release_fonts_locked(lua_lvgl_state_t *lv);
 lua_lvgl_font_ud_t *lua_lvgl_check_font(lua_State *L, int index);
-lv_font_t *lua_lvgl_validate_font_locked(const lua_lvgl_font_ud_t *ud, const char **out_error);
+lv_font_t *lua_lvgl_validate_font_locked(lua_lvgl_state_t *lv, const lua_lvgl_font_ud_t *ud, const char **out_error);
 void lua_lvgl_apply_font_style_field(lua_State *L, int index, lv_obj_t *obj);
-void lua_lvgl_apply_default_font_locked(lv_obj_t *obj);
+void lua_lvgl_apply_default_font_locked(lua_lvgl_state_t *lv, lv_obj_t *obj);
 extern const luaL_Reg lua_lvgl_font_module_funcs[];
 extern const luaL_Reg lua_lvgl_diagnostic_funcs[];
-bool lua_lvgl_event_is_synthetic(lv_event_t *event);
+bool lua_lvgl_event_is_synthetic(lua_lvgl_state_t *lv, lv_event_t *event);
 
 /* lua_lvgl_symbols.c */
 void lua_lvgl_push_symbol_table(lua_State *L);
@@ -334,8 +330,7 @@ int lua_lvgl_move_foreground(lua_State *L);
 int lua_lvgl_screen_load(lua_State *L);
 
 /* lua_lvgl_image.c */
-int lua_lvgl_image_set_raw_rgb565(lua_State *L);
-int lua_lvgl_image_set_raw_argb8888(lua_State *L);
+int lua_lvgl_image_set_pixels(lua_State *L);
 int lua_lvgl_image_set_rotation(lua_State *L);
 int lua_lvgl_image_set_pivot(lua_State *L);
 
@@ -443,20 +438,24 @@ int lua_lvgl_obj_on(lua_State *L);
 int lua_lvgl_obj_off(lua_State *L);
 /* Free a sub linked into record->events: detach from LVGL, defer unref of
  * its callback ref via pending_unrefs (or mark dead if currently queued).
- * Caller must hold lua_lvgl_lock(). */
+ * Caller must hold the state lock. */
 void lua_lvgl_record_release_events_locked(lua_lvgl_obj_record_t *record);
-/* Append a registry ref to s_lvgl.pending_unrefs; ref must come from
- * luaL_ref(). Safe to call from LVGL task. Caller must hold lua_lvgl_lock(). */
-void lua_lvgl_queue_pending_unref_locked(int ref);
+/* Append a registry ref to lv->pending_unrefs; ref must come from
+ * luaL_ref(). Safe to call from LVGL task. Caller must hold the state lock. */
+void lua_lvgl_queue_pending_unref_locked(lua_lvgl_state_t *lv, int ref);
 /* Drain pending_unrefs by luaL_unref'ing each on L. Caller must hold
- * lua_lvgl_lock() and must be running on the script task. */
-void lua_lvgl_drain_pending_unrefs_locked(lua_State *L);
+ * the state lock and must be running on the script task. */
+void lua_lvgl_drain_pending_unrefs_locked(lua_lvgl_state_t *lv, lua_State *L);
 
 int lua_lvgl_get_opt_int_field(lua_State *L, int index, const char *field, int default_value);
 const char *lua_lvgl_get_opt_string_field(lua_State *L, int index, const char *field);
 bool lua_lvgl_get_opt_bool_field(lua_State *L, int index, const char *field, bool default_value);
 bool lua_lvgl_has_field(lua_State *L, int index, const char *field);
 bool lua_lvgl_opt_table(lua_State *L, int index);
+/* NULL-terminated array of NULL-terminated option name lists, for lua_lvgl_check_opt_fields(). */
+#define LUA_LVGL_OPT_FIELDS(...) ((const char *const *const[]) {__VA_ARGS__, NULL})
+/* Raises a Lua error naming `what` when the option table at index has a key that no list in `lists` names. */
+void lua_lvgl_check_opt_fields(lua_State *L, int index, const char *what, const char *const *const *lists);
 esp_err_t lua_lvgl_parse_color(lua_State *L, int index, lv_color_t *out_color);
 esp_err_t lua_lvgl_parse_align(lua_State *L, const char *value, lv_align_t *out_align);
 esp_err_t lua_lvgl_parse_flex_flow(const char *value, lv_flex_flow_t *out_flow);
@@ -469,14 +468,16 @@ esp_err_t lua_lvgl_parse_arc_mode(const char *value, lv_arc_mode_t *out_mode);
 esp_err_t lua_lvgl_parse_scale_mode(const char *value, lv_scale_mode_t *out_mode);
 esp_err_t lua_lvgl_parse_keyboard_mode(const char *value, lv_keyboard_mode_t *out_mode);
 esp_err_t lua_lvgl_parse_roller_mode(const char *value, lv_roller_mode_t *out_mode);
-void lua_lvgl_parse_opts(lua_State *L, int index, lua_lvgl_opts_t *opts);
+/* Parses widget creation options; the table may hold position, style and the widget's own `fields`, nothing else. */
+void lua_lvgl_parse_opts(lua_State *L, int index, const char *widget, const char *const *fields, lua_lvgl_opts_t *opts);
 void lua_lvgl_apply_common_opts_locked(lv_obj_t *obj, const lua_lvgl_opts_t *opts);
 char *lua_lvgl_build_options_string(lua_State *L, int index, const char *field);
 int32_t *lua_lvgl_build_grid_tracks(lua_State *L, int opts_index, const char *field);
 
+extern const char *const lua_lvgl_style_fields[];
 void lua_lvgl_apply_style_opts_locked(lua_State *L, int index, lv_obj_t *obj);
 
-esp_err_t lua_lvgl_deinit_runtime(void);
+esp_err_t lua_lvgl_deinit_runtime(lua_lvgl_state_t *lv);
 void lua_lvgl_exit_cleanup(lua_State *L);
 int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type);
 

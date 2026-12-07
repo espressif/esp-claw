@@ -142,7 +142,10 @@ local function run()
 
   local frame <close> = camera.get_frame(ctx.timeout_ms)
   local frame_info = frame:info()
-  image.save_file(save_path, frame)
+  local saved, save_err = image.save_file(save_path, frame)
+  if not saved then
+    error("image.save_file failed: " .. tostring(save_err and save_err.message))
+  end
 
   local saved_info, stat_err = storage.stat(save_path)
   if not saved_info then

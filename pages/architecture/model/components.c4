@@ -93,6 +93,10 @@ model {
         description '像素绘制、图像与字体能力'
         metadata { source 'components/media/esp_painter/' }
       }
+      canvas2d = component 'canvas2d' {
+        description '抗锯齿 2D 矢量渲染：形状、渐变、路径、文字与图像'
+        metadata { source 'components/media/canvas2d/' }
+      }
     }
 
     ui = group 'ui/' {

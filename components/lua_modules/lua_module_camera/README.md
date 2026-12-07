@@ -185,7 +185,7 @@ assert(camera.open(devices[1].path, {
 
 do
     local frame <close> = camera.get_frame(3000)
-    image.save_file(storage.join_path(storage.get_root_dir(), "capture.jpg"), frame)
+    assert(image.save_file(storage.join_path(storage.get_root_dir(), "capture.jpg"), frame))
 end
 
 assert(camera.close())

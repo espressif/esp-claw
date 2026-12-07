@@ -272,6 +272,28 @@ size_t claw_lua_buffer_capacity(claw_lua_buffer_handle_t handle);
 void claw_lua_buffer_release(claw_lua_buffer_handle_t handle);
 
 /**
+ * @brief Allocate a native buffer outside the VM budget while keeping a system memory reserve
+ *
+ *        For large buffers that need heap capabilities or alignment, or that outlive the call,
+ *        such as image frames. Refuses an allocation that would leave less than
+ *        CONFIG_CLAW_LUA_NATIVE_RESERVE_BYTES free in memory matching caps. The check reads the free size
+ *        before allocating, so the reserve is best effort: concurrent allocations and heap overhead may
+ *        dip into it. Before refusing, L
+ *        collects garbage once so unreachable userdata release their buffers. Each allocation
+ *        advances L's collector by its size. Collection may run finalizers, so call it from a Lua C
+ *        function that keeps every value it uses rooted and holds no lock a finalizer may take.
+ *        Free the buffer with heap_caps_free().
+ *
+ * @param[in] L          Lua state of the calling VM
+ * @param[in] bytes      Buffer size in bytes
+ * @param[in] alignment  Power-of-two alignment in bytes
+ * @param[in] caps       Heap capabilities the memory must have
+ *
+ * @return Buffer pointer, or NULL when bytes is 0 or the memory is unavailable
+ */
+void *claw_lua_alloc_native(lua_State *L, size_t bytes, size_t alignment, uint32_t caps);
+
+/**
  * @brief Push the standard `(nil, {code = ..., message = ...})` Lua module error pair
  *
  * @param[in] L        Lua state

@@ -199,7 +199,7 @@ static int lua_motion_detector_detect(lua_State *L)
         return luaL_error(L, "motion_detect detector:detect(frame) does not accept per-call options");
     }
 
-    esp_err_t err = lua_image_require_format(L, 2, LUA_IMAGE_FORMAT_RGB565LE, &view);
+    esp_err_t err = lua_image_get_view(L, 2, LUA_IMAGE_FORMAT_RGB565LE, &view);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "motion frame require failed: %s", esp_err_to_name(err));
         return luaL_error(L, "motion_detect expects an RGB565-capable image.frame: %s", esp_err_to_name(err));

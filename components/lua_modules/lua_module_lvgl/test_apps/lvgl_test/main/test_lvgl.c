@@ -15,6 +15,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lauxlib.h"
+#include "lua_image.h"
+#include "lua_module_display.h"
 #include "lua_module_lvgl.h"
 #include "lua_module_runtime.h"
 #include "lua_module_storage.h"
@@ -56,6 +58,8 @@ extern const char lvgl_widgets_start[] asm("_binary_lvgl_widgets_test_lua_start"
 extern const char lvgl_widgets_end[] asm("_binary_lvgl_widgets_test_lua_end");
 extern const char lvgl_image_line_start[] asm("_binary_lvgl_image_line_lua_start");
 extern const char lvgl_image_line_end[] asm("_binary_lvgl_image_line_lua_end");
+extern const char lvgl_pixels_start[] asm("_binary_lvgl_pixels_lua_start");
+extern const char lvgl_pixels_end[] asm("_binary_lvgl_pixels_lua_end");
 extern const char lvgl_basic_start[] asm("_binary_lvgl_basic_lua_start");
 extern const char lvgl_basic_end[] asm("_binary_lvgl_basic_lua_end");
 extern const char lvgl_demos_start[] asm("_binary_lvgl_demos_lua_start");
@@ -64,6 +68,8 @@ extern const char lvgl_feedback_start[] asm("_binary_lvgl_feedback_lua_start");
 extern const char lvgl_feedback_end[] asm("_binary_lvgl_feedback_lua_end");
 extern const char lvgl_touch_start[] asm("_binary_lvgl_touch_lua_start");
 extern const char lvgl_touch_end[] asm("_binary_lvgl_touch_lua_end");
+extern const char lvgl_canvas_chart_start[] asm("_binary_lvgl_canvas_chart_lua_start");
+extern const char lvgl_canvas_chart_end[] asm("_binary_lvgl_canvas_chart_lua_end");
 
 static const lvgl_script_t s_scripts[] = {
     {"ui_owner.lua", ui_owner_start, ui_owner_end},
@@ -71,10 +77,12 @@ static const lvgl_script_t s_scripts[] = {
     {"lvgl_events.lua", lvgl_events_start, lvgl_events_end},
     {"lvgl_widgets_test.lua", lvgl_widgets_start, lvgl_widgets_end},
     {"lvgl_image_line.lua", lvgl_image_line_start, lvgl_image_line_end},
+    {"lvgl_pixels.lua", lvgl_pixels_start, lvgl_pixels_end},
     {"lvgl_basic.lua", lvgl_basic_start, lvgl_basic_end},
     {"lvgl_demos.lua", lvgl_demos_start, lvgl_demos_end},
     {"lvgl_feedback.lua", lvgl_feedback_start, lvgl_feedback_end},
     {"lvgl_touch.lua", lvgl_touch_start, lvgl_touch_end},
+    {"lvgl_canvas_chart.lua", lvgl_canvas_chart_start, lvgl_canvas_chart_end},
 };
 
 static const claw_execution_context_t s_context = {.source = CLAW_EXECUTION_MODEL, .principal = "ui-test", .session_id = LVGL_OWNER_SESSION};
@@ -174,7 +182,9 @@ void claw_test_case_setup(void)
         .system_root = "/system", .data_root = root, .results_dir = s_results,
     };
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_create(&config, &s_runtime));
-    TEST_ASSERT_EQUAL(ESP_OK, lua_module_lvgl_register_with_data_root(s_runtime, root));
+    TEST_ASSERT_EQUAL(ESP_OK, lua_module_lvgl_register(s_runtime, root));
+    TEST_ASSERT_EQUAL(ESP_OK, lua_module_image_register(s_runtime));
+    TEST_ASSERT_EQUAL(ESP_OK, lua_module_display_register(s_runtime));
     TEST_ASSERT_EQUAL(ESP_OK, lua_module_time_register(s_runtime, NULL));
     TEST_ASSERT_EQUAL(ESP_OK, lua_module_runtime_register(s_runtime));
     TEST_ASSERT_EQUAL(ESP_OK, lua_module_storage_register(s_runtime, NULL));
@@ -268,9 +278,16 @@ TEST_CASE("lvgl image and line: sources survive replacement while rendering", "[
     TEST_ASSERT_EQUAL(CLAW_LUA_JOB_DONE, run_script("lvgl_image_line.lua", NULL));
 }
 
+TEST_CASE("lvgl set_pixels: offscreen canvases and frames update an image in place", "[lvgl]")
+{
+    TEST_ASSERT_EQUAL(CLAW_LUA_JOB_DONE, run_script("lvgl_pixels.lua", NULL));
+}
+
 TEST_CASE("lvgl examples build, drive and capture a UI", "[lvgl][example]")
 {
-    static const char *const examples[] = {"lvgl_basic.lua", "lvgl_demos.lua", "lvgl_feedback.lua", "lvgl_touch.lua"};
+    static const char *const examples[] = {"lvgl_basic.lua", "lvgl_demos.lua", "lvgl_feedback.lua", "lvgl_touch.lua",
+                                           "lvgl_canvas_chart.lua"
+                                          };
     for (size_t i = 0; i < sizeof(examples) / sizeof(examples[0]); i++) {
         TEST_ASSERT_EQUAL_MESSAGE(CLAW_LUA_JOB_DONE, run_script(examples[i], NULL), examples[i]);
     }

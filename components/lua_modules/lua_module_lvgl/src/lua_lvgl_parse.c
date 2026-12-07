@@ -64,6 +64,33 @@ bool lua_lvgl_opt_table(lua_State *L, int index)
     return true;
 }
 
+static bool field_listed(const char *key, const char *const *const *lists)
+{
+    for (; *lists; lists++) {
+        for (const char *const *field = *lists; *field; field++) {
+            if (strcmp(key, *field) == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void lua_lvgl_check_opt_fields(lua_State *L, int index, const char *what, const char *const *const *lists)
+{
+    if (!lua_lvgl_opt_table(L, index)) {
+        return;
+    }
+    index = lua_absindex(L, index);
+    lua_pushnil(L);
+    while (lua_next(L, index)) {
+        lua_pop(L, 1);
+        if (lua_type(L, -1) != LUA_TSTRING || !field_listed(lua_tostring(L, -1), lists)) {
+            luaL_error(L, "lvgl %s has unknown option '%s'", what, luaL_tolstring(L, -1, NULL));
+        }
+    }
+}
+
 esp_err_t lua_lvgl_parse_color(lua_State *L, int index, lv_color_t *out_color)
 {
     uint32_t value;
@@ -319,23 +346,34 @@ esp_err_t lua_lvgl_parse_roller_mode(const char *value, lv_roller_mode_t *out_mo
     return ESP_OK;
 }
 
-void lua_lvgl_parse_opts(lua_State *L, int index, lua_lvgl_opts_t *opts)
+static const char *const s_position_fields[] = {"x", "y", "w", "h", "align", NULL};
+
+static int size_field(lua_State *L, int index, const char *field)
+{
+    int value = lua_lvgl_get_opt_int_field(L, index, field, 0);
+
+    if (lua_lvgl_has_field(L, index, field) && value <= 0) {
+        luaL_error(L, "lvgl option '%s' must be positive", field);
+    }
+    return value;
+}
+
+void lua_lvgl_parse_opts(lua_State *L, int index, const char *widget, const char *const *fields, lua_lvgl_opts_t *opts)
 {
     memset(opts, 0, sizeof(*opts));
-    opts->w = -1;
-    opts->h = -1;
     opts->max_value = 100;
 
     if (!lua_lvgl_opt_table(L, index)) {
         return;
     }
+    lua_lvgl_check_opt_fields(L, index, widget, LUA_LVGL_OPT_FIELDS(s_position_fields, lua_lvgl_style_fields, fields));
 
     opts->has_opts = true;
     opts->has_pos = lua_lvgl_has_field(L, index, "x") || lua_lvgl_has_field(L, index, "y");
     opts->x = lua_lvgl_get_opt_int_field(L, index, "x", 0);
     opts->y = lua_lvgl_get_opt_int_field(L, index, "y", 0);
-    opts->w = lua_lvgl_get_opt_int_field(L, index, "w", -1);
-    opts->h = lua_lvgl_get_opt_int_field(L, index, "h", -1);
+    opts->w = size_field(L, index, "w");
+    opts->h = size_field(L, index, "h");
     opts->align_value = lua_lvgl_get_opt_string_field(L, index, "align");
     opts->text = lua_lvgl_get_opt_string_field(L, index, "text");
     opts->min_value = lua_lvgl_get_opt_int_field(L, index, "min", 0);
@@ -351,8 +389,11 @@ void lua_lvgl_apply_common_opts_locked(lv_obj_t *obj, const lua_lvgl_opts_t *opt
         return;
     }
 
-    if (opts->w > 0 && opts->h > 0) {
-        lv_obj_set_size(obj, opts->w, opts->h);
+    if (opts->w > 0) {
+        lv_obj_set_width(obj, opts->w);
+    }
+    if (opts->h > 0) {
+        lv_obj_set_height(obj, opts->h);
     }
     if (opts->align_value && lua_lvgl_parse_align(NULL, opts->align_value, &align) == ESP_OK) {
         lv_obj_align(obj, align, opts->x, opts->y);

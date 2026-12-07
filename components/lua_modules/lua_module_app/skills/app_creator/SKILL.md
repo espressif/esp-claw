@@ -23,6 +23,8 @@ Runtime Apps live in `<APPS_ROOT>/<app_id>/`; SYSTEM Apps are read-only. Use `sk
 4. Run `require("runtime").check({path=...})` on every written script. If `launcher.json` sets `icon`, confirm the file exists with exact case; publication silently drops a missing icon.
 5. Publish with `return require("app").publish("app_id")` and report its result as is. It validates the manifest, so do not re-check it by hand.
 
+For a UI, use `lvgl` for widgets, forms, settings, lists and scrolling, and `display` for games, animations, gauges, visualizations and camera overlays; a job owns the screen through one of them. For a widget UI with a custom-drawn area, let `lvgl` own the screen and show a `display.OffscreenCanvas` with `picture:set_pixels(canvas)`.
+
 Do not start a UI App just to test it.
 
 ## Remove

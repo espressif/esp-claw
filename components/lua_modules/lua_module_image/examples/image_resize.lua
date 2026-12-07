@@ -17,18 +17,14 @@
 local camera = require("camera")
 local time = require("time")
 local display = require("display")
-local screen, screen_info
-
-local function center_text(x, y, w, h, text, options)
-    local tw, th = screen:measure_text(text, options)
-    screen:text(x + math.max(0, (w - tw) // 2), y + math.max(0, (h - th) // 2), text, options)
-end
 local image = require("image")
+local screen, screen_info, ctx
 
 local TAG = "[image_resize]"
 local RUN_SECONDS = 20
 local CAPTURE_TIMEOUT_MS = 3000
 local FRAME_INTERVAL_MS = 40
+local FRAME_OPTS = { clear = 0xFF000000 }
 local CAMERA_OPEN_OPTS = { format = { "JPEG", "RGBP", "YUYV", "UYVY", "YU12" } }
 local GRAY_PROBE_W = 64
 local GRAY_PROBE_H = 64
@@ -72,12 +68,12 @@ if #camera_devices == 0 then
 end
 local camera_path = camera_devices[1].path
 
-local ok, err = pcall(display.open)
-if not ok then
-    print(TAG .. " SKIP: display.open failed: " .. tostring(err))
+local ok, err
+screen, err = display.open()
+if not screen then
+    print(TAG .. " SKIP: display.open failed: " .. err.message)
     return
 end
-screen = err
 screen_info = screen:info()
 display_started = true
 
@@ -90,11 +86,17 @@ end
 camera_started = true
 
 local run_ok, run_err = xpcall(function()
+    ctx = screen:getContext("2d")
+    ctx.textAlign = "left"
+    ctx.textBaseline = "top"
+
     local overlay_h = 60
     local panel_w = screen_info.width // 2
     local panel_h = math.max(32, screen_info.height - overlay_h - 16)
     local target_w = math.max(32, panel_w - 4)
     local target_h = math.max(32, panel_h - 4)
+    local preview_y = overlay_h + 2
+    local label_y = preview_y + target_h + 2
 
     print(string.format("%s start %ds panels=%dx%d target=%dx%d",
         TAG, RUN_SECONDS, panel_w, panel_h, target_w, target_h))
@@ -144,33 +146,32 @@ local run_ok, run_err = xpcall(function()
             release_checks = release_checks + 1
         end
 
-        screen:begin({ clear = "#000000" })
+        screen:beginFrame(FRAME_OPTS)
 
-        screen:image(2, overlay_h + 2, near, {
-            mode = "contain", width = target_w, height = target_h,
-        })
-        screen:image(panel_w + 2, overlay_h + 2, bilin, {
-            mode = "contain", width = target_w, height = target_h,
-        })
+        ctx:drawImage(near, 2, preview_y, target_w, target_h)
+        ctx:drawImage(bilin, panel_w + 2, preview_y, target_w, target_h)
 
-        screen:fill_rect(0, 0, screen_info.width, overlay_h, { r = 24, g = 24, b = 24 })
-        screen:text(6, 4, string.format("image.resize  frame=%d  left=%ds", frames, remaining_s),
-            { color = "#ffffff", font_size = 14 })
-        screen:text(6, 22, string.format("nearest=%dms  bilinear=%dms", t_near, t_bilin),
-            { color = "#ffffff", font_size = 12 })
-        screen:text(6, 38, string.format("gray%dx%d=%dms  release_checks=%d",
-            GRAY_PROBE_W, GRAY_PROBE_H, t_gray, release_checks),
-            { color = "#ffffff", font_size = 12 })
+        ctx.fillStyle = 0xFF181818
+        ctx:fillRect(0, 0, screen_info.width, overlay_h)
+        ctx.fillStyle = 0xFFFFFFFF
+        ctx.font = "14px sans-serif"
+        ctx:fillText(string.format("image.resize  frame=%d  left=%ds", frames, remaining_s), 6, 4)
+        ctx.font = "12px sans-serif"
+        ctx:fillText(string.format("nearest=%dms  bilinear=%dms", t_near, t_bilin), 6, 22)
+        ctx:fillText(string.format("gray%dx%d=%dms  release_checks=%d",
+            GRAY_PROBE_W, GRAY_PROBE_H, t_gray, release_checks), 6, 38)
 
-        local label_y = overlay_h + 2 + target_h + 2
         if label_y + 14 <= screen_info.height then
-            center_text(0, label_y, panel_w, 14, "nearest",
-                { color = "#ffff00", font_size = 12 })
-            center_text(panel_w, label_y, panel_w, 14, "bilinear",
-                { color = "#ffff00", font_size = 12 })
+            ctx.fillStyle = 0xFFFFFF00
+            ctx.textAlign = "center"
+            ctx.textBaseline = "middle"
+            ctx:fillText("nearest", panel_w / 2, label_y + 7)
+            ctx:fillText("bilinear", panel_w + panel_w / 2, label_y + 7)
+            ctx.textAlign = "left"
+            ctx.textBaseline = "top"
         end
 
-        screen:present()
+        screen:endFrame()
 
         near:release()
         bilin:release()
@@ -192,12 +193,14 @@ local run_ok, run_err = xpcall(function()
     local bilin_avg = bilin_sum / frames
     local gray_avg = gray_sum / frames
 
-    screen:begin({ clear = "#000000" })
-    center_text(0, 0, screen_info.width, screen_info.height,
-        string.format("Resize PASS\nframes=%d\nnear=%.1fms\nbilin=%.1fms\ngray=%.1fms",
-            frames, near_avg, bilin_avg, gray_avg),
-        { color = "#ffffff", font_size = 18 })
-    screen:present()
+    screen:beginFrame(FRAME_OPTS)
+    ctx.font = "18px sans-serif"
+    ctx.fillStyle = 0xFFFFFFFF
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    ctx:fillTextBox(string.format("Resize PASS\nframes=%d\nnear=%.1fms\nbilin=%.1fms\ngray=%.1fms",
+        frames, near_avg, bilin_avg, gray_avg), screen_info.width / 2, screen_info.height / 2)
+    screen:endFrame()
 
     print(string.format("%s PASS frames=%d near_avg=%.1fms bilin_avg=%.1fms gray_avg=%.1fms release_checks=%d",
         TAG, frames, near_avg, bilin_avg, gray_avg, release_checks))

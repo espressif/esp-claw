@@ -72,21 +72,39 @@ set(ESP_CLAW_SIM_SOURCES
     sim/sim_development.c
     ${ESP_CLAW_ROOT}/components/media/display_service/headless/display_service_headless.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/headless/lv_eaf_headless.c
-    ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_png.c
-    ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_utils_file.c
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src/claw_lua_value.c
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src/claw_lua_stdlib.c
-    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_snapshot.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_storage/src/lua_module_storage.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src/lua_lvgl_diagnostics.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_format.c
     sim/lua_display_sim.c
     sim/lua_audio_sim.c
-    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/display_color.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/display_accel.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/display_dirty.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/display_diff.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/display_core.c
-    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/display_raster.c
-    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/display_text.c
-    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/display_bitmap.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/lua_display_context.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/lua_display_image.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/lua_display_input.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/lua_display_mesh.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/lua_display_paint.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/lua_display_path.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/lua_display_profile.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/lua_display_screen.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/lua_display_surface.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/lua_display_text.c
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/src/canvas2d.c
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/src/canvas2d_blend.c
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/src/canvas2d_gradient.c
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/src/canvas2d_image.c
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/src/canvas2d_mesh.c
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/src/canvas2d_outline.c
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/src/canvas2d_path.c
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/src/canvas2d_raster.c
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/src/canvas2d_shadow.c
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/src/canvas2d_shapes.c
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/src/canvas2d_text.c
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/src/canvas2d_ttf.c
     ${ESP_CLAW_ROOT}/components/media/esp_painter/font/basic_font_24.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src/lua_module_lvgl.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src/lua_lvgl_core_widgets.c
@@ -126,8 +144,12 @@ set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURC
 set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/esp_claw_shell.html" "${PROJECT_SOURCE_DIR}/sim_assets/audio.lua")
 target_include_directories(${target_name} PRIVATE
     ${LUA_SRC_DIR}
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/include
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src
-    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/include
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/src
+    ${ESP_CLAW_ROOT}/components/media/canvas2d/third_party/stb
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/include
     ${ESP_CLAW_ROOT}/components/media/esp_painter/include
     ${PROJECT_SOURCE_DIR}/sim/compat
     ${ESP_CLAW_ROOT}/components/media/display_service/include
@@ -138,6 +160,7 @@ target_include_directories(${target_name} PRIVATE
     ${ESP_CLAW_ROOT}/components/foundation/claw_utils/include
     ${ESP_CLAW_ROOT}/components/foundation/claw_hw_registry/include
     ${lvgl_SOURCE_DIR}
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/include
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_storage/src
 )

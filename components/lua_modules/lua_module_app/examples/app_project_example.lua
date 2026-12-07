@@ -4,14 +4,18 @@ return {
     files = {
         ["launcher.json"] = [[{"schema_version":1,"id":"hello_app","display_name":"Hello App","entry":"scripts/main.lua","args":{"message":"Hello ESP-Claw"},"visible":true}]],
         ["scripts/main.lua"] = [=[
-local display, time = require("display"), require("time")
+local display = require("display")
 local helper = require("helper")
-local screen <close> = display.open()
-screen:begin({clear="#102030"})
-screen:text(24, 40, helper.message(args), {font_size=24, color=0xFFFFFFFF})
-screen:present()
+local screen <close> = assert(display.open())
+local ctx = screen:getContext("2d")
+screen:beginFrame({clear="#102030"})
+ctx.font = "24px sans-serif"
+ctx.fillStyle = "#ffffff"
+ctx.textBaseline = "top"
+ctx:fillText(helper.message(args), 24, 40)
+screen:endFrame()
 print("hello_app ready")
-while true do time.sleep_ms(100) end
+while true do screen:poll(1000) end
 ]=],
         ["scripts/helper.lua"] = [[return {message=function(args) return args.message or "Hello" end}]],
     },

@@ -20,6 +20,7 @@
 #include "esp_lv_adapter.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "sdkconfig.h"
 
 static const char *TAG = "display_service";
 
@@ -136,6 +137,7 @@ typedef struct {
     bool adapter_started;
     bool dummy_draw_enabled;
     bool dummy_draw_suspended;
+    uint32_t raw_frame_generation; /* Bumped on each RAW suspend: others may draw into lent panel buffers */
 } display_service_state_t;
 
 EXT_RAM_BSS_ATTR static display_service_state_t s_display;
@@ -340,16 +342,13 @@ static esp_err_t display_service_add_client_locked(const display_service_client_
     int index = display_service_find_client_locked(config->owner_ctx);
 
     if (index >= 0) {
-        strlcpy(s_display.clients[index].owner_name,
-                (config->owner_name && config->owner_name[0]) ? config->owner_name : "client",
-                sizeof(s_display.clients[index].owner_name));
+        strlcpy(s_display.clients[index].owner_name, config->owner_name, sizeof(s_display.clients[index].owner_name));
         return ESP_OK;
     }
     ESP_RETURN_ON_FALSE(s_display.client_count < DISPLAY_SERVICE_MAX_CLIENTS,
                         ESP_ERR_NO_MEM, TAG, "display client slots exhausted");
     s_display.clients[s_display.client_count].owner_ctx = config->owner_ctx;
-    strlcpy(s_display.clients[s_display.client_count].owner_name,
-            (config->owner_name && config->owner_name[0]) ? config->owner_name : "client",
+    strlcpy(s_display.clients[s_display.client_count].owner_name, config->owner_name,
             sizeof(s_display.clients[s_display.client_count].owner_name));
     s_display.client_count++;
     return ESP_OK;
@@ -533,6 +532,14 @@ static lv_display_t *display_service_register_adapter_display(const dev_display_
     if (buffer_lines > 0 && buffer_lines <= lcd_cfg->lcd_height) {
         disp_cfg.profile.buffer_height = (uint16_t)buffer_lines;
     }
+    /* Serial and parallel IO panels keep the default tear mode and never switch framebuffers. */
+    bool raw_frames = rotation == ESP_LV_ADAPTER_ROTATE_0 && !s_display.raw_rgb565_swap &&
+                      (disp_cfg.tear_avoid_mode == ESP_LV_ADAPTER_TEAR_AVOID_MODE_DOUBLE_PARTIAL ||
+                       disp_cfg.tear_avoid_mode == ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_PARTIAL) &&
+                      (strcmp(lcd_cfg->sub_type, ESP_BOARD_DEVICE_LCD_SUB_TYPE_DSI) == 0 ||
+                       strcmp(lcd_cfg->sub_type, ESP_BOARD_DEVICE_LCD_SUB_TYPE_RGB) == 0 ||
+                       strcmp(lcd_cfg->sub_type, ESP_BOARD_DEVICE_LCD_SUB_TYPE_RGB_3WIRE_SPI) == 0);
+    s_display.info.raw_frame_count = raw_frames ? esp_lv_adapter_get_required_frame_buffer_count(disp_cfg.tear_avoid_mode, rotation) : 0;
     ESP_LOGI(TAG, "register LVGL adapter display: sub_type=%s size=%ux%u rotation=%d tear=%d",
              lcd_cfg->sub_type, lcd_cfg->lcd_width, lcd_cfg->lcd_height,
              (int)rotation, (int)disp_cfg.tear_avoid_mode);
@@ -542,10 +549,10 @@ static lv_display_t *display_service_register_adapter_display(const dev_display_
 static bool display_service_publish_touch_snapshot(const esp_lcd_touch_point_data_t *points, uint8_t count)
 {
     display_service_touch_snapshot_t snapshot = {
-        .count = count,
+        .count = count < DISPLAY_SERVICE_TOUCH_MAX_POINTS ? count : DISPLAY_SERVICE_TOUCH_MAX_POINTS,
     };
 
-    for (uint8_t i = 0; i < count; i++) {
+    for (uint8_t i = 0; i < snapshot.count; i++) {
         snapshot.points[i].id = points[i].track_id;
         snapshot.points[i].x = points[i].x;
         snapshot.points[i].y = points[i].y;
@@ -646,12 +653,11 @@ static esp_err_t display_service_load_board_display(dev_display_lcd_config_t **o
     } else {
         s_display.info.panel_interface = DISPLAY_SERVICE_PANEL_INTERFACE_SPI;
     }
-    /* RAW RGB565 pixels are little-endian; only big-endian panel IO needs a byte swap. */
+    /* RAW RGB565 pixels are little-endian; serial and parallel panel IO sends the high byte first, as the LVGL flush does. */
     s_display.raw_rgb565_swap = lcd_cfg->bits_per_pixel == 16 &&
                                 (s_display.info.panel_interface == DISPLAY_SERVICE_PANEL_INTERFACE_SPI ||
                                  s_display.info.panel_interface == DISPLAY_SERVICE_PANEL_INTERFACE_I80 ||
-                                 s_display.info.panel_interface == DISPLAY_SERVICE_PANEL_INTERFACE_PARLIO) &&
-                                lcd_cfg->data_endian == LCD_RGB_DATA_ENDIAN_BIG;
+                                 s_display.info.panel_interface == DISPLAY_SERVICE_PANEL_INTERFACE_PARLIO);
     (void)esp_lcd_panel_disp_on_off(s_display.panel, true);
     return ESP_OK;
 #endif
@@ -748,6 +754,8 @@ fail:
 
 void display_service_stop(void)
 {
+    /* RAW transfers run without the LVGL lock; wait for one in flight before tearing the display down. */
+    bool raw_locked = s_display.dummy_mutex != NULL && display_service_dummy_lock() == ESP_OK;
     if (s_display.adapter_initialized && display_service_lock() == ESP_OK) {
         s_display.started = false;
         display_service_delete_dummy_input_blocker_locked();
@@ -780,6 +788,9 @@ void display_service_stop(void)
     s_display.raw_staging = NULL;
     s_display.raw_staging_bytes = 0;
     s_display.raw_rgb565_swap = false;
+    if (raw_locked) {
+        display_service_dummy_unlock();
+    }
     if (s_display.dummy_mutex) {
         vSemaphoreDelete(s_display.dummy_mutex);
         s_display.dummy_mutex = NULL;
@@ -814,16 +825,16 @@ esp_err_t display_service_open(const display_service_session_config_t *config,
 {
     esp_err_t err;
     struct display_service_session_t *session = NULL;
-    const char *owner_name;
 
     ESP_RETURN_ON_FALSE(config != NULL && ret_session != NULL,
                         ESP_ERR_INVALID_ARG, TAG, "session config/output missing");
+    ESP_RETURN_ON_FALSE(config->owner_name != NULL && config->owner_name[0] != '\0',
+                        ESP_ERR_INVALID_ARG, TAG, "session owner name missing");
     ESP_RETURN_ON_FALSE(config->mode == DISPLAY_SERVICE_MODE_SHARED_LVGL ||
                         config->mode == DISPLAY_SERVICE_MODE_EXCLUSIVE_LVGL ||
                         config->mode == DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW,
                         ESP_ERR_INVALID_ARG, TAG, "invalid session mode");
     *ret_session = NULL;
-    owner_name = (config->owner_name && config->owner_name[0]) ? config->owner_name : "session";
 
     err = display_service_start(&config->display_config);
     if (err != ESP_OK) {
@@ -846,7 +857,7 @@ esp_err_t display_service_open(const display_service_session_config_t *config,
     session->cleanup_cb = config->cleanup_cb;
     session->exit_request_cb = config->exit_request_cb;
     session->cleanup_user_ctx = config->user_ctx;
-    strlcpy(session->owner_name, owner_name, sizeof(session->owner_name));
+    strlcpy(session->owner_name, config->owner_name, sizeof(session->owner_name));
     err = display_service_add_client_locked(&(display_service_client_config_t) {
         .owner_name = session->owner_name,
         .owner_ctx = session,
@@ -934,21 +945,6 @@ bool display_service_session_is_valid(display_service_session_handle_t session)
     return display_service_session_valid_unlocked(session);
 }
 
-bool display_service_session_is_active(display_service_session_handle_t session)
-{
-    return display_service_session_is_valid(session);
-}
-
-display_service_mode_t display_service_session_mode(display_service_session_handle_t session)
-{
-    return display_service_session_is_valid(session) ? session->mode : DISPLAY_SERVICE_MODE_SHARED_LVGL;
-}
-
-const char *display_service_session_owner_name(display_service_session_handle_t session)
-{
-    return display_service_session_is_valid(session) ? session->owner_name : NULL;
-}
-
 esp_err_t display_service_session_load_screen_locked(display_service_session_handle_t session, lv_obj_t *screen)
 {
     ESP_RETURN_ON_FALSE(display_service_session_valid_unlocked(session),
@@ -1003,6 +999,60 @@ esp_err_t display_service_session_raw_blit(display_service_session_handle_t sess
                                            blit->wait);
 }
 
+/* Takes both RAW locks and checks that the session still owns an active, frame-capable RAW mode. */
+static esp_err_t display_service_raw_frame_lock(display_service_session_handle_t session)
+{
+    ESP_RETURN_ON_FALSE(display_service_session_valid_unlocked(session), ESP_ERR_INVALID_ARG, TAG, "invalid display session");
+    ESP_RETURN_ON_FALSE(session->mode == DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW, ESP_ERR_INVALID_STATE, TAG,
+                        "session is not exclusive raw");
+    ESP_RETURN_ON_ERROR(display_service_dummy_lock(), TAG, "dummy lock failed");
+    esp_err_t ret = display_service_lock();
+    if (ret != ESP_OK) {
+        display_service_dummy_unlock();
+        return ret;
+    }
+    if (!s_display.dummy_draw_enabled || !display_service_dummy_owner_matches(session->owner_name) ||
+            s_display.display == NULL || s_display.dummy_draw_suspended) {
+        ret = ESP_ERR_INVALID_STATE;
+    } else if (s_display.info.raw_frame_count == 0) {
+        ret = ESP_ERR_NOT_SUPPORTED;
+    }
+    if (ret != ESP_OK) {
+        display_service_unlock();
+        display_service_dummy_unlock();
+    }
+    return ret;
+}
+
+esp_err_t display_service_session_raw_frame_acquire(display_service_session_handle_t session,
+                                                    display_service_raw_frame_t *frame)
+{
+    ESP_RETURN_ON_FALSE(frame != NULL, ESP_ERR_INVALID_ARG, TAG, "frame output missing");
+    memset(frame, 0, sizeof(*frame));
+    esp_err_t ret = display_service_raw_frame_lock(session);
+    if (ret != ESP_OK) {
+        return ret;
+    }
+    frame->pixels = esp_lv_adapter_dummy_draw_get_free_buf(s_display.display);
+    frame->generation = s_display.raw_frame_generation;
+    display_service_unlock();
+    display_service_dummy_unlock();
+    return frame->pixels != NULL ? ESP_OK : ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t display_service_session_raw_frame_submit(display_service_session_handle_t session, void *frame_buffer)
+{
+    ESP_RETURN_ON_FALSE(frame_buffer != NULL, ESP_ERR_INVALID_ARG, TAG, "frame buffer missing");
+    esp_err_t ret = display_service_raw_frame_lock(session);
+    if (ret != ESP_OK) {
+        return ret;
+    }
+    ret = esp_lv_adapter_dummy_draw_flush_buf(s_display.display, frame_buffer);
+    display_service_unlock();
+    display_service_dummy_unlock();
+    return ret;
+}
+
 esp_err_t display_service_session_get_touch_snapshot(display_service_session_handle_t session,
                                                      display_service_touch_snapshot_t *snapshot)
 {
@@ -1024,6 +1074,18 @@ esp_err_t display_service_session_get_touch_snapshot(display_service_session_han
 bool display_service_has_exclusive_session(void)
 {
     return s_display.scene_owner != NULL || s_display.dummy_draw_enabled;
+}
+
+bool display_service_session_raw_ready(display_service_session_handle_t session)
+{
+    if (display_service_lock() != ESP_OK) {
+        return false;
+    }
+    bool ready = display_service_session_valid_unlocked(session) && session->mode == DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW &&
+                 s_display.dummy_draw_enabled && display_service_dummy_owner_matches(session->owner_name) &&
+                 s_display.display != NULL && !s_display.dummy_draw_suspended;
+    display_service_unlock();
+    return ready;
 }
 
 bool display_service_exclusive_allows_system_overlay(void)
@@ -1470,7 +1532,11 @@ static esp_err_t display_service_dummy_draw_blit(const char *owner,
                x_end > s_display.info.width || y_end > s_display.info.height ||
                (s_display.info.bits_per_pixel != 16 && s_display.info.bits_per_pixel != 24)) {
         ret = ESP_ERR_INVALID_ARG;
-    } else {
+    }
+    /* Transfer under the RAW lock only: holding the LVGL lock for a whole frame would stall touch input and
+     * the UI task. Stopping takes the RAW lock first; a suspend in between makes the adapter refuse the rest. */
+    display_service_unlock();
+    if (ret == ESP_OK) {
         const size_t row_bytes = (size_t)(x_end - x_start) * (s_display.info.bits_per_pixel / 8);
         if (stride_bytes == 0) {
             stride_bytes = row_bytes;
@@ -1479,7 +1545,6 @@ static esp_err_t display_service_dummy_draw_blit(const char *owner,
               display_service_dummy_draw_blit_staged_locked(x_start, y_start, x_end, y_end, frame_buffer, stride_bytes, wait) :
               esp_lv_adapter_dummy_draw_blit(s_display.display, x_start, y_start, x_end, y_end, frame_buffer, wait);
     }
-    display_service_unlock();
     display_service_dummy_unlock();
     return ret;
 }
@@ -1496,6 +1561,7 @@ static void display_service_dummy_draw_suspend_locked(void)
         return;
     }
     s_display.dummy_draw_suspended = true;
+    s_display.raw_frame_generation++;
     lv_obj_invalidate(lv_layer_top());
     ESP_LOGI(TAG, "dummy draw suspended");
 }

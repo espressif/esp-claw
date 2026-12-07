@@ -19,8 +19,10 @@ int lua_lvgl_set_flex(lua_State *L)
     esp_err_t err;
     lv_obj_t *obj;
     const char *obj_error = NULL;
+    static const char *const flex_fields[] = {"flow", "main", "cross", "track", NULL};
 
     luaL_checktype(L, 2, LUA_TTABLE);
+    lua_lvgl_check_opt_fields(L, 2, "flex", LUA_LVGL_OPT_FIELDS(flex_fields));
     flow_text = lua_lvgl_get_opt_string_field(L, 2, "flow");
     main_text = lua_lvgl_get_opt_string_field(L, 2, "main");
     cross_text = lua_lvgl_get_opt_string_field(L, 2, "cross");
@@ -32,18 +34,18 @@ int lua_lvgl_set_flex(lua_State *L)
         return luaL_error(L, "lvgl flex option is invalid");
     }
 
-    err = lua_lvgl_lock();
+    err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
     }
     obj = lua_lvgl_validate_ud_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lv_obj_set_flex_flow(obj, flow);
     lv_obj_set_flex_align(obj, main_align, cross_align, track_align);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -60,8 +62,10 @@ int lua_lvgl_set_grid(lua_State *L)
     esp_err_t err;
     lv_obj_t *obj;
     const char *obj_error = NULL;
+    static const char *const grid_fields[] = {"cols", "rows", "col_align", "row_align", NULL};
 
     luaL_checktype(L, 2, LUA_TTABLE);
+    lua_lvgl_check_opt_fields(L, 2, "grid", LUA_LVGL_OPT_FIELDS(grid_fields));
     cols = lua_lvgl_build_grid_tracks(L, 2, "cols");
     rows = lua_lvgl_build_grid_tracks(L, 2, "rows");
     col_align_text = lua_lvgl_get_opt_string_field(L, 2, "col_align");
@@ -73,7 +77,7 @@ int lua_lvgl_set_grid(lua_State *L)
         return luaL_error(L, "lvgl grid align option is invalid");
     }
 
-    err = lua_lvgl_lock();
+    err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         free(cols);
         free(rows);
@@ -81,7 +85,7 @@ int lua_lvgl_set_grid(lua_State *L)
     }
     obj = lua_lvgl_validate_ud_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         free(cols);
         free(rows);
         return luaL_error(L, "%s", obj_error);
@@ -92,7 +96,7 @@ int lua_lvgl_set_grid(lua_State *L)
     ud->record->grid_rows = rows;
     lv_obj_set_grid_dsc_array(obj, cols, rows);
     lv_obj_set_grid_align(obj, col_align, row_align);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -109,8 +113,10 @@ int lua_lvgl_set_grid_cell(lua_State *L)
     esp_err_t err;
     lv_obj_t *obj;
     const char *obj_error = NULL;
+    static const char *const cell_fields[] = {"col", "row", "col_span", "row_span", "col_align", "row_align", NULL};
 
     luaL_checktype(L, 2, LUA_TTABLE);
+    lua_lvgl_check_opt_fields(L, 2, "grid cell", LUA_LVGL_OPT_FIELDS(cell_fields));
     col = lua_lvgl_get_opt_int_field(L, 2, "col", 1);
     row = lua_lvgl_get_opt_int_field(L, 2, "row", 1);
     col_span = lua_lvgl_get_opt_int_field(L, 2, "col_span", 1);
@@ -121,17 +127,17 @@ int lua_lvgl_set_grid_cell(lua_State *L)
         return luaL_error(L, "lvgl grid cell option is invalid");
     }
 
-    err = lua_lvgl_lock();
+    err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
     }
     obj = lua_lvgl_validate_ud_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lv_obj_set_grid_cell(obj, col_align, col - 1, col_span, row_align, row - 1, row_span);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -146,8 +152,10 @@ int lua_lvgl_set_scroll(lua_State *L)
     esp_err_t err;
     lv_obj_t *obj;
     const char *obj_error = NULL;
+    static const char *const scroll_fields[] = {"dir", "scrollbar", "snap_x", "snap_y", NULL};
 
     luaL_checktype(L, 2, LUA_TTABLE);
+    lua_lvgl_check_opt_fields(L, 2, "scroll", LUA_LVGL_OPT_FIELDS(scroll_fields));
     if (lua_lvgl_parse_dir(lua_lvgl_get_opt_string_field(L, 2, "dir"), &dir) != ESP_OK ||
             lua_lvgl_parse_scrollbar(lua_lvgl_get_opt_string_field(L, 2, "scrollbar"), &scrollbar) != ESP_OK ||
             lua_lvgl_parse_scroll_snap(lua_lvgl_get_opt_string_field(L, 2, "snap_x"), &snap_x) != ESP_OK ||
@@ -155,20 +163,20 @@ int lua_lvgl_set_scroll(lua_State *L)
         return luaL_error(L, "lvgl scroll option is invalid");
     }
 
-    err = lua_lvgl_lock();
+    err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
     }
     obj = lua_lvgl_validate_ud_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lv_obj_set_scroll_dir(obj, dir);
     lv_obj_set_scrollbar_mode(obj, scrollbar);
     lv_obj_set_scroll_snap_x(obj, snap_x);
     lv_obj_set_scroll_snap_y(obj, snap_y);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }

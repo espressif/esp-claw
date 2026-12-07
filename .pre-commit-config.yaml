@@ -76,4 +76,5 @@ repos:
       exclude: |
         (?x)^(
           .*.patch|
+          components/media/canvas2d/third_party/.*|
         )$

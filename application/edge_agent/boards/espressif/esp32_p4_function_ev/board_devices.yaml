@@ -99,7 +99,7 @@ devices:
         pixel_format: LCD_COLOR_PIXEL_FORMAT_RGB565
         in_color_format: LCD_COLOR_FMT_RGB565
         out_color_format: 0
-        num_fbs: 1
+        num_fbs: 3
         flags:
           use_dma2d: false
           disable_lp: false

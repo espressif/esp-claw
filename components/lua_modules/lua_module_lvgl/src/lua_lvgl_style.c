@@ -93,6 +93,11 @@ static void lua_lvgl_apply_text_align_field(lua_State *L, int index, lv_obj_t *o
     luaL_error(L, "lvgl style 'text_align' must be auto, left, center, or right");
 }
 
+const char *const lua_lvgl_style_fields[] = {
+    "bg_color", "text_color", "border_color", "line_color", "bg_opa", "opa", "radius", "border_width", "pad",
+    "pad_row", "pad_column", "line_width", "arc_width", "text_align", "font", NULL,
+};
+
 void lua_lvgl_apply_style_opts_locked(lua_State *L, int index, lv_obj_t *obj)
 {
     if (!lua_lvgl_opt_table(L, index)) {
@@ -119,21 +124,22 @@ void lua_lvgl_apply_style_opts_locked(lua_State *L, int index, lv_obj_t *obj)
 int lua_lvgl_set_style(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
-    esp_err_t err = lua_lvgl_lock();
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
     luaL_checktype(L, 2, LUA_TTABLE);
+    lua_lvgl_check_opt_fields(L, 2, "style", LUA_LVGL_OPT_FIELDS(lua_lvgl_style_fields));
+    esp_err_t err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
     }
     obj = lua_lvgl_validate_ud_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lua_lvgl_apply_style_opts_locked(L, 2, obj);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }

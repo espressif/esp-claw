@@ -9,8 +9,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "display_color.h"
-#include "display_raster.h"
+#include "canvas2d.h"
 #include "display_service.h"
 #include "esp_err.h"
 
@@ -41,7 +40,9 @@ typedef struct {
     display_service_session_handle_t session; /*!< Valid exclusive raw display service session; closed on delete */
     display_service_info_t info;              /*!< Panel dimensions and bits-per-pixel matching pixel_format */
     display_pixel_format_t pixel_format;      /*!< Framebuffer pixel format */
-    uint8_t framebuffer_count;                /*!< Number of framebuffers to allocate (1 or 2) */
+    uint8_t framebuffer_count;                /*!< Most framebuffers to allocate (1 or 2); with 2, a second that does not fit
+                                                   falls back to one. Panels that lend their own switchable framebuffers
+                                                   are drawn into directly. display_get_config() reports the count used */
 } display_config_t;
 
 /**
@@ -49,12 +50,14 @@ typedef struct {
  */
 typedef struct {
     uint32_t draw_us;         /*!< Elapsed time from display_begin() to display_present(), in microseconds */
-    uint32_t present_us;      /*!< Panel submission time during display_present(), in microseconds */
+    uint32_t present_us;      /*!< Time spent in display_present(), including diff_us, in microseconds */
     uint32_t sync_us;         /*!< Back-buffer dirty synchronization time in display_begin(), in microseconds */
-    size_t dirty_pixels;      /*!< Pixels submitted in the last display_present() */
-    size_t dirty_rects;       /*!< Dirty rectangles submitted in the last display_present() */
-    size_t submitted_bytes;   /*!< Bytes submitted in the last display_present() */
-    size_t framebuffer_bytes; /*!< Total allocated framebuffer memory in bytes */
+    uint32_t diff_us;         /*!< Portion of present_us spent finding the changed pixels; 0 when not compared */
+    size_t dirty_pixels;      /*!< Pixels of the area the last frame updated: its dirty area, or the whole screen */
+    size_t dirty_rects;       /*!< Rectangles of that area */
+    size_t submitted_bytes;   /*!< Bytes copied to the panel in the last display_present(); unchanged pixels are
+                                   skipped when the frame was compared; 0 for a framebuffer switch */
+    size_t framebuffer_bytes; /*!< Framebuffer memory allocated by the display, in bytes */
 } display_stats_t;
 
 /**
@@ -103,15 +106,17 @@ esp_err_t display_detach_for_cleanup(display_handle_t handle);
  * @brief Begin a new frame for drawing
  *
  * @param[in] handle  Display handle
- * @param[in] clear   If true, fill the framebuffer with color before drawing
- * @param[in] color   Clear color used when clear is true
+ * @param[in] clear    If true, fill the framebuffer with color before drawing
+ * @param[in] color    Clear color used when clear is true
+ * @param[in] discard  If true, the frame starts from undefined pixels instead of the previous image; the caller
+ *                     repaints everything it shows, which skips the back-buffer synchronization
  *
  * @return
  *       - ESP_OK                 On success
  *       - ESP_ERR_INVALID_ARG    handle is NULL
  *       - ESP_ERR_INVALID_STATE  Not called from the owning task, or a frame is already active
  */
-esp_err_t display_begin(display_handle_t handle, bool clear, display_color_t color);
+esp_err_t display_begin(display_handle_t handle, bool clear, canvas2d_color_t color, bool discard);
 
 /**
  * @brief Present the active frame to the display panel
@@ -129,60 +134,6 @@ esp_err_t display_begin(display_handle_t handle, bool clear, display_color_t col
 esp_err_t display_present(display_handle_t handle, bool full, bool *updated);
 
 /**
- * @brief Push the current translation and clip rectangle onto the state stack
- *
- * @param[in] handle  Display handle
- *
- * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    handle is NULL
- *       - ESP_ERR_INVALID_STATE  Not called from the owning task, no frame is active, or state stack is full
- */
-esp_err_t display_save(display_handle_t handle);
-
-/**
- * @brief Pop the most recently saved translation and clip rectangle
- *
- * @param[in] handle  Display handle
- *
- * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    handle is NULL
- *       - ESP_ERR_INVALID_STATE  Not called from the owning task, no frame is active, or state stack is empty
- */
-esp_err_t display_restore(display_handle_t handle);
-
-/**
- * @brief Offset the active drawing origin by (dx, dy)
- *
- * @param[in] handle  Display handle
- * @param[in] dx      Horizontal translation delta in pixels
- * @param[in] dy      Vertical translation delta in pixels
- *
- * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    handle is NULL
- *       - ESP_ERR_INVALID_STATE  Not called from the owning task, no frame is active, or translation overflows int
- */
-esp_err_t display_translate(display_handle_t handle, int dx, int dy);
-
-/**
- * @brief Intersect the active clip rectangle with the specified rectangle
- *
- * @param[in] handle  Display handle
- * @param[in] x       Rectangle X coordinate in logical pixels
- * @param[in] y       Rectangle Y coordinate in logical pixels
- * @param[in] w       Rectangle width in pixels (must be >= 0)
- * @param[in] h       Rectangle height in pixels (must be >= 0)
- *
- * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    handle is NULL, or w or h is negative
- *       - ESP_ERR_INVALID_STATE  Not called from the owning task, or no frame is active
- */
-esp_err_t display_clip(display_handle_t handle, int x, int y, int w, int h);
-
-/**
  * @brief Check whether a frame is currently active on the owning task
  *
  * @param[in] handle  Display handle
@@ -194,13 +145,30 @@ esp_err_t display_clip(display_handle_t handle, int x, int y, int w, int h);
 bool display_frame_active(display_handle_t handle);
 
 /**
- * @brief Get the raster view for the active frame
+ * @brief Check whether the active frame started from black instead of the last presented image
+ *
+ *        True for the first frame and after lent panel framebuffers were taken over while RAW mode was suspended;
+ *        a frame begun with clear or discard never restores the previous image and reports false.
  *
  * @param[in] handle  Display handle
  *
- * @return Pointer to the active draw raster, or NULL if no frame is active on the owning task
+ * @return
+ *       - true   Called from the owning task, a frame is active and it does not hold the previous image
+ *       - false  Otherwise
  */
-display_raster_t *display_draw_view(display_handle_t handle);
+bool display_frame_lost(display_handle_t handle);
+
+/**
+ * @brief Get the drawing canvas of the active frame
+ *
+ *        The canvas targets the draw framebuffer and reports every write to the frame's dirty region; its
+ *        translation, clip and state stack reset at each display_begin().
+ *
+ * @param[in] handle  Display handle
+ *
+ * @return Canvas handle, or NULL if no frame is active on the owning task
+ */
+canvas2d_handle_t display_canvas(display_handle_t handle);
 
 /**
  * @brief Get the immutable display configuration

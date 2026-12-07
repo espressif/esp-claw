@@ -19,6 +19,7 @@
 #include "claw_paths.h"
 #include "claw_restart.h"
 #include "display_arbiter.h"
+#include "display_presenter.h"
 #include "display_service.h"
 #include "display_service_port.h"
 #include "esp_err.h"
@@ -534,31 +535,12 @@ static void sim_present_rgba(int x_start, int y_start, int width, int height, do
     }, x_start, y_start, width, height, s_canvas_rgba, convert_ms);
 }
 
-esp_err_t claw_lua_runtime_register_module(claw_lua_runtime_handle_t runtime, const char *name,
-                                          lua_CFunction openf, void *ctx, void (*delete_ctx)(void *))
-{
-    (void)runtime; (void)name; (void)openf; (void)ctx; (void)delete_ctx;
-    return ESP_OK;
-}
-
 // The simulator never binds a restart scheduler, so storage.format_data() is not exposed.
 esp_err_t claw_restart_request_committed(claw_restart_handle_t handle, uint32_t delay_ms, const char *reason,
                                          claw_restart_commit_fn_t commit, void *ctx)
 {
     (void)handle; (void)delay_ms; (void)reason; (void)commit; (void)ctx;
     return ESP_ERR_NOT_SUPPORTED;
-}
-
-void *claw_lua_module_context(lua_State *L, const char *name)
-{
-    (void)L; (void)name;
-    return NULL;
-}
-
-esp_err_t claw_lua_runtime_register_cleanup(claw_lua_runtime_handle_t runtime, void (*cleanup)(lua_State *L))
-{
-    (void)runtime; (void)cleanup;
-    return ESP_OK;
 }
 
 // Browser LVGL has one active display on the Asyncify thread.
@@ -647,6 +629,27 @@ esp_err_t display_service_port_present(const display_service_raw_blit_t *frame, 
     }
     sim_present_rgba(frame->x_start, frame->y_start, width, height, emscripten_get_now() - start);
     return ESP_OK;
+}
+
+/* The browser build is single-threaded, so displays always present inline. */
+esp_err_t display_presenter_create(display_service_session_handle_t session, display_presenter_handle_t *ret_presenter)
+{
+    (void)session;
+    if (ret_presenter) *ret_presenter = NULL;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+void display_presenter_delete(display_presenter_handle_t presenter)
+{
+    (void)presenter;
+}
+
+esp_err_t display_presenter_submit(display_presenter_handle_t presenter, const display_service_raw_blit_t *blits, size_t count)
+{
+    (void)presenter;
+    (void)blits;
+    (void)count;
+    return ESP_ERR_NOT_SUPPORTED;
 }
 
 uint8_t display_service_port_read_touch(display_service_touch_point_t *points, uint8_t max_points)

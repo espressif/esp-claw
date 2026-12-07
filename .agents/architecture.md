@@ -55,7 +55,7 @@ Service assembly, lifecycle order, module registration and cross-domain bridges 
 | `foundation/` | `claw_utils`, `settings`, `claw_hw_registry`, `claw_hw_board` | Shared utilities, admission lifecycle, NVS storage, hardware resource ownership and board-manager bridge |
 | `runtime/` | `claw_lua_runtime`, `agent_host`, `app_registry` | Lua execution, device Sessions and Lua App packages |
 | `network/` | `wifi_manager`, `captive_dns`, `http_reuse`, `mcp_protocol`, `mcp_mdns` | Connectivity, transport, shared protocols and discovery |
-| `media/` | `audio_hub`, `audio_playback`, `display_service`, `esp_painter` | Audio and display resources and rendering |
+| `media/` | `audio_hub`, `audio_playback`, `display_service`, `esp_painter`, `canvas2d` | Audio and display resources and rendering |
 | `ui/` | `system_ui`, `claw_console` | Launcher, screens, device interaction and the REPL engine |
 | `build_support/` | `skill_builder`, `lua_module_builder` | Build-time resource generation, synchronization and packaging |
 | `compat/` | `esp_video`, `fatfs_time` | Temporary external dependency overrides |

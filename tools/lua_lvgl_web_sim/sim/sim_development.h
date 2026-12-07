@@ -9,8 +9,9 @@
 
 // Opens a budgeted VM with the firmware standard libraries; NULL when allocation fails.
 lua_State *sim_runtime_open(void);
-// Closes the VM, then files the script left open, then the job state. Returns whether os.exit ran,
-// including from finalizers during close; `status` receives its exit status.
+// Runs registered module cleanups, closes the VM, then files the script left open, then the module
+// contexts and job state. Returns whether os.exit ran, including from cleanups and finalizers during
+// close; `status` receives its exit status.
 bool sim_runtime_close(lua_State *L, int *status);
 // True once os.exit ran; `status` receives its exit status.
 bool sim_runtime_exited(lua_State *L, int *status);

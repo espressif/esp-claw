@@ -10,7 +10,7 @@ int lua_lvgl_set_text(lua_State *L)
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     const char *text = luaL_checkstring(L, 2);
     lua_lvgl_obj_type_t type;
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -19,7 +19,7 @@ int lua_lvgl_set_text(lua_State *L)
     }
     obj = lua_lvgl_validate_ud_locked(ud, &type, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     switch (type) {
@@ -45,10 +45,10 @@ int lua_lvgl_set_text(lua_State *L)
         lv_textarea_set_text(obj, text);
         break;
     default:
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl set_text does not support this object type");
     }
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -57,7 +57,7 @@ int lua_lvgl_get_text(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     lua_lvgl_obj_type_t type;
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -66,22 +66,22 @@ int lua_lvgl_get_text(lua_State *L)
     }
     obj = lua_lvgl_validate_ud_locked(ud, &type, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     if (type != LUA_LVGL_OBJ_TEXTAREA) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl get_text does not support this object type");
     }
     lua_pushstring(L, lv_textarea_get_text(obj));
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     return 1;
 }
 
 int lua_lvgl_get_pos(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -90,19 +90,19 @@ int lua_lvgl_get_pos(lua_State *L)
     }
     obj = lua_lvgl_validate_ud_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lua_pushinteger(L, lv_obj_get_x(obj));
     lua_pushinteger(L, lv_obj_get_y(obj));
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     return 2;
 }
 
 int lua_lvgl_get_size(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -111,12 +111,12 @@ int lua_lvgl_get_size(lua_State *L)
     }
     obj = lua_lvgl_validate_ud_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lua_pushinteger(L, lv_obj_get_width(obj));
     lua_pushinteger(L, lv_obj_get_height(obj));
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     return 2;
 }
 
@@ -126,9 +126,9 @@ int lua_lvgl_is_valid(lua_State *L)
     bool valid = false;
     const char *error = NULL;
 
-    if (lua_lvgl_lock() == ESP_OK) {
+    if (lua_lvgl_lock(L) == ESP_OK) {
         valid = lua_lvgl_validate_ud_locked(ud, NULL, &error) != NULL;
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
     }
     lua_pushboolean(L, valid);
     return 1;
@@ -138,7 +138,7 @@ int lua_lvgl_get_value(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     lua_lvgl_obj_type_t type;
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -147,7 +147,7 @@ int lua_lvgl_get_value(lua_State *L)
     }
     obj = lua_lvgl_validate_ud_locked(ud, &type, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
 
@@ -178,10 +178,10 @@ int lua_lvgl_get_value(lua_State *L)
         lua_pushinteger(L, lv_spinbox_get_value(obj));
         break;
     default:
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl get_value does not support this object type");
     }
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     return 1;
 }
 
@@ -190,7 +190,7 @@ int lua_lvgl_set_value(lua_State *L)
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     lua_lvgl_obj_type_t type;
     bool anim = lua_toboolean(L, 3);
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -199,7 +199,7 @@ int lua_lvgl_set_value(lua_State *L)
     }
     obj = lua_lvgl_validate_ud_locked(ud, &type, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
 
@@ -238,10 +238,10 @@ int lua_lvgl_set_value(lua_State *L)
         lv_spinbox_set_value(obj, (int32_t)luaL_checkinteger(L, 2));
         break;
     default:
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl set_value does not support this object type");
     }
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -252,7 +252,7 @@ int lua_lvgl_set_range(lua_State *L)
     int min_value = (int)luaL_checkinteger(L, 2);
     int max_value = (int)luaL_checkinteger(L, 3);
     lua_lvgl_obj_type_t type;
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -262,7 +262,7 @@ int lua_lvgl_set_range(lua_State *L)
     }
     obj = lua_lvgl_validate_ud_locked(ud, &type, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
 
@@ -283,10 +283,10 @@ int lua_lvgl_set_range(lua_State *L)
         lv_spinbox_set_range(obj, min_value, max_value);
         break;
     default:
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl set_range does not support this object type");
     }
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -296,7 +296,7 @@ int lua_lvgl_set_pos(lua_State *L)
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     int x = (int)luaL_checkinteger(L, 2);
     int y = (int)luaL_checkinteger(L, 3);
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -305,11 +305,11 @@ int lua_lvgl_set_pos(lua_State *L)
     }
     obj = lua_lvgl_validate_ud_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lv_obj_set_pos(obj, x, y);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -319,7 +319,7 @@ int lua_lvgl_set_size(lua_State *L)
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     int w = (int)luaL_checkinteger(L, 2);
     int h = (int)luaL_checkinteger(L, 3);
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -329,11 +329,11 @@ int lua_lvgl_set_size(lua_State *L)
     }
     obj = lua_lvgl_validate_ud_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lv_obj_set_size(obj, w, h);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -353,17 +353,17 @@ int lua_lvgl_align(lua_State *L)
         return luaL_error(L, "lvgl align must be top_left, top_mid, top_right, bottom_left, bottom_mid, bottom_right, left_mid, right_mid, or center");
     }
 
-    err = lua_lvgl_lock();
+    err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
     }
     obj = lua_lvgl_validate_ud_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lv_obj_align(obj, align, x, y);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }

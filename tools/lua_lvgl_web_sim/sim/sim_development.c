@@ -6,6 +6,8 @@
 // Single-session browser compatibility; budgets and path policy follow the firmware defaults.
 #include "sim_development.h"
 #include "claw_lua_internal.h"
+#include "claw_lua_module.h"
+#include "esp_heap_caps.h"
 #include "lauxlib.h"
 #include <emscripten.h>
 #include <stdio.h>
@@ -21,8 +23,22 @@
 static const char *const s_system_roots[] = {"/system"};
 static const char *const s_data_roots[] = {"/storage", "/apps", "/app", "/uploads", "/tmp", SIM_TEMP_ROOT};
 
-// One simulated job: its allocation budget, io file slots and os.exit state.
+typedef struct sim_module_t {
+    char *name;
+    void *ctx;
+    void (*delete_ctx)(void *);
+    struct sim_module_t *next;
+} sim_module_t;
+
+typedef struct sim_cleanup_t {
+    claw_lua_exit_cleanup_fn_t function;
+    struct sim_cleanup_t *next;
+} sim_cleanup_t;
+
+// One simulated job: its allocation budget, io file slots, os.exit state and registered modules.
 struct claw_lua_runtime_t {
+    sim_module_t *modules;
+    sim_cleanup_t *cleanups;
     size_t used;
     size_t limit;
     size_t open_files;
@@ -87,9 +103,24 @@ lua_State *sim_runtime_open(void)
     return L;
 }
 
+static int sim_cleanup_call(lua_State *L)
+{
+    const sim_cleanup_t *entry = lua_touserdata(L, 1);
+    entry->function(L);
+    return 0;
+}
+
 bool sim_runtime_close(lua_State *L, int *status)
 {
     claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    for (const sim_cleanup_t *entry = runtime->cleanups; entry; entry = entry->next) {
+        lua_pushcfunction(L, sim_cleanup_call);
+        lua_pushlightuserdata(L, (void *)entry);
+        if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+            printf("Lua module cleanup failed: %s\n", lua_tostring(L, -1));
+            lua_pop(L, 1);
+        }
+    }
     lua_close(L);
     bool exited = runtime->exiting;
     *status = runtime->exit_status;
@@ -100,8 +131,84 @@ bool sim_runtime_close(lua_State *L, int *status)
         }
     }
     fclose(runtime->input);
+    while (runtime->modules) {
+        sim_module_t *next = runtime->modules->next;
+        if (runtime->modules->delete_ctx) {
+            runtime->modules->delete_ctx(runtime->modules->ctx);
+        }
+        free(runtime->modules->name);
+        free(runtime->modules);
+        runtime->modules = next;
+    }
+    while (runtime->cleanups) {
+        sim_cleanup_t *next = runtime->cleanups->next;
+        free(runtime->cleanups);
+        runtime->cleanups = next;
+    }
     free(runtime);
     return exited;
+}
+
+// The simulator opens modules itself; registration only keeps contexts and cleanups.
+esp_err_t claw_lua_runtime_register_module(claw_lua_runtime_handle_t runtime, const char *name,
+                                           lua_CFunction open, void *module_ctx, void (*delete_ctx)(void *))
+{
+    if (!runtime || !name || !name[0] || !open) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (const sim_module_t *entry = runtime->modules; entry; entry = entry->next) {
+        if (!strcmp(entry->name, name)) {
+            return ESP_ERR_INVALID_STATE;
+        }
+    }
+    sim_module_t *entry = calloc(1, sizeof(*entry));
+    if (!entry) {
+        return ESP_ERR_NO_MEM;
+    }
+    entry->name = strdup(name);
+    if (!entry->name) {
+        free(entry);
+        return ESP_ERR_NO_MEM;
+    }
+    entry->ctx = module_ctx;
+    entry->delete_ctx = delete_ctx;
+    entry->next = runtime->modules;
+    runtime->modules = entry;
+    return ESP_OK;
+}
+
+void *claw_lua_module_context(lua_State *L, const char *name)
+{
+    claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    if (!runtime || !name) {
+        return NULL;
+    }
+    for (const sim_module_t *entry = runtime->modules; entry; entry = entry->next) {
+        if (!strcmp(entry->name, name)) {
+            return entry->ctx;
+        }
+    }
+    return NULL;
+}
+
+esp_err_t claw_lua_runtime_register_cleanup(claw_lua_runtime_handle_t runtime, claw_lua_exit_cleanup_fn_t cleanup)
+{
+    if (!runtime || !cleanup) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (const sim_cleanup_t *entry = runtime->cleanups; entry; entry = entry->next) {
+        if (entry->function == cleanup) {
+            return ESP_OK;
+        }
+    }
+    sim_cleanup_t *entry = calloc(1, sizeof(*entry));
+    if (!entry) {
+        return ESP_ERR_NO_MEM;
+    }
+    entry->function = cleanup;
+    entry->next = runtime->cleanups;
+    runtime->cleanups = entry;
+    return ESP_OK;
 }
 
 bool sim_runtime_exited(lua_State *L, int *status)
@@ -253,6 +360,23 @@ void *claw_lua_buffer_data(claw_lua_buffer_handle_t handle)
 size_t claw_lua_buffer_capacity(claw_lua_buffer_handle_t handle)
 {
     return handle->capacity;
+}
+
+// The browser heap has no system reserve to protect; only the collector pacing applies.
+void *claw_lua_alloc_native(lua_State *L, size_t bytes, size_t alignment, uint32_t caps)
+{
+    if (!L || !bytes) {
+        return NULL;
+    }
+    void *data = heap_caps_aligned_alloc(alignment, bytes, (int)caps);
+    if (!data) {
+        lua_gc(L, LUA_GCCOLLECT);
+        data = heap_caps_aligned_alloc(alignment, bytes, (int)caps);
+    }
+    if (data) {
+        lua_gc(L, LUA_GCSTEP, bytes);
+    }
+    return data;
 }
 
 bool claw_lua_runtime_job_access(lua_State *L, const char *job_id)

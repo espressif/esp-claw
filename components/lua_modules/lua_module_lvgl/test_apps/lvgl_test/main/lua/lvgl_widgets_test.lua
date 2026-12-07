@@ -270,12 +270,36 @@ local ok, err = pcall(function()
     async_msg:close_async()
     msg:close()
 
+    -- Options outside a call's documented set are errors; w and h apply on their own.
+    local function rejects(fn, needle)
+        local call_ok, message = pcall(fn)
+        check(not call_ok and tostring(message):find(needle, 1, true),
+            "expected error containing " .. needle .. ", got " .. tostring(message))
+    end
+    rejects(function() lvgl.label(root, { txt = "typo" }) end, "label has unknown option 'txt'")
+    rejects(function() lvgl.slider(root, { text = "no" }) end, "slider has unknown option 'text'")
+    rejects(function() lvgl.label(root, { [1] = "positional" }) end, "unknown option '1'")
+    rejects(function() lvgl.object(root, { w = 0 }) end, "'w' must be positive")
+    rejects(function() lvgl.canvas(root, { w = 8 }) end, "both w and h")
+    rejects(function() root:set_style({ colour = "#ffffff" }) end, "style has unknown option 'colour'")
+    rejects(function() root:set_flex({ flow = "row", gap = 2 }) end, "flex has unknown option 'gap'")
+    local narrow = lvgl.object(root, { w = 211 })
+    local short = lvgl.object(root, { h = 187 })
+
     lvgl.label(root, {
         text = "P2 full test passed",
         text_color = "#22c55e",
     })
 
     scr:load()
+    local found_w, found_h = false, false
+    for _, node in ipairs(lvgl.inspect({ max_nodes = 256 }).nodes) do
+        found_w = found_w or node.width == 211
+        found_h = found_h or node.height == 187
+    end
+    check(found_w and found_h, "w or h alone was ignored")
+    narrow:delete()
+    short:delete()
     -- Automated runs pass hold_rounds=0 to skip the interactive hold.
     local hold_rounds = type(args) == "table" and args.hold_rounds or 120
     print("P2 full test UI is interactive for " .. hold_rounds // 2 .. " seconds")

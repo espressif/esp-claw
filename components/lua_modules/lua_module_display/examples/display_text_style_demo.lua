@@ -1,91 +1,62 @@
 local time = require("time")
 local display = require("display")
-local screen, screen_info
-
-local function center_text(x, y, w, h, text, options)
-    local tw, th = screen:measure_text(text, options)
-    screen:text(x + math.max(0, (w - tw) // 2), y + math.max(0, (h - th) // 2), text, options)
-end
 
 local TAG = "[display_text_style_demo]"
+local screen <close> = assert(display.open())
+local ctx = screen:getContext("2d")
+local info = screen:info()
+local width, height = info.width, info.height
 
-local function rgb(r, g, b, a)
-    return { r = r, g = g, b = b, a = a or 255 }
-end
-
-local function draw_metric_row(y, label, value, color)
-    screen:text(18, y, label, {
-        color = rgb(180, 190, 205),
-        font_size = 16,
-    })
-    center_text(120, y - 1, screen_info.width - 138, 20, value, {
-        color = color,
-        font_size = 16,
-    })
-end
-
-local ok, err = pcall(display.open)
-if not ok then
-    error("display.open failed: " .. tostring(err))
-end
-screen = err
-screen_info = screen:info()
-
-local display_started = true
-
-local function cleanup()
-    if display_started then
-        pcall(screen.close, screen)
-        display_started = false
+local function text(value, x, y, style)
+    ctx.font = (style.size or 16) .. "px sans-serif"
+    ctx.fillStyle = style.color
+    ctx.textAlign = style.align or "left"
+    ctx.textBaseline = style.baseline or "top"
+    if style.box then
+        ctx:fillTextBox(value, x, y, style.box)
+    else
+        ctx:fillText(value, x, y)
     end
 end
 
-local width = screen_info.width
-local height = screen_info.height
-
-local run_ok, run_err = xpcall(function()
-    local title = "Display text style demo"
-    local title_w, title_h = screen:measure_text(title, { font_size = 24 })
-    local subtitle = string.format("measure_text: %dx%d", title_w, title_h)
-
-    screen:begin({ clear = rgb(8, 12, 18) })
-
-    screen:fill_rect(0, 0, width, 48, rgb(28, 44, 64))
-    center_text(0, 8, width, 28, title, {
-        color = "#ffffff",
-        font_size = 24,
-    })
-
-    screen:fill_rect(14, 66, width - 28, 104, rgb(22, 28, 36))
-    screen:stroke_rect(14, 66, width - 28, 104, rgb(80, 110, 150))
-    draw_metric_row(82, "screen", string.format("%dx%d", width, height), rgb(96, 210, 255))
-    draw_metric_row(110, "title", subtitle, rgb(255, 196, 96))
-    draw_metric_row(138, "frame", "active=" .. tostring(true), rgb(120, 230, 150))
-
-    local box_y = math.min(height - 58, 188)
-    screen:fill_rect(18, box_y, width - 36, 36, rgb(255, 255, 255, 36))
-    center_text(18, box_y, width - 36, 36, "transparent fill + centered text", {
-        color = rgb(255, 255, 255, 230),
-        font_size = 16,
-    })
-
-    screen:present()
-    time.sleep_ms(1400)
-
-    screen:begin()
-    screen:fill_rect(18, height - 34, width - 36, 20, rgb(0, 0, 0, 180))
-    center_text(18, height - 34, width - 36, 20, "dirty present: footer only", {
-        color = "#ffffff",
-        font_size = 16,
-    })
-    screen:present()
-    time.sleep_ms(800)
-end, tostring)
-
-cleanup()
-
-if not run_ok then
-    error(run_err)
+local function metric(y, name, value, color)
+    text(name, 18, y, { color = "#b4becd" })
+    text(value, width - 18, y, { color = color, align = "right", box = { maxWidth = width - 150, ellipsis = true } })
 end
+
+local title_text = "Display text style demo"
+ctx.font = "24px sans-serif"
+local title_w, title_h = ctx:measureTextBox(title_text)
+
+screen:beginFrame({ clear = "#080c12" })
+ctx.fillStyle = "#1c2c40"
+ctx:fillRect(0, 0, width, 48)
+text(title_text, width / 2, 24, { size = 24, color = "#ffffff", align = "center", baseline = "middle" })
+
+ctx.fillStyle = "#161c24"
+ctx:fillRect(14, 66, width - 28, 104)
+ctx.strokeStyle = "#506e96"
+ctx:strokeRect(14.5, 66.5, width - 29, 103)
+metric(82, "screen", string.format("%dx%d %s", width, height, info.format), "#60d2ff")
+metric(110, "title", string.format("measureTextBox: %dx%d", title_w, title_h), "#ffc460")
+metric(138, "value", "a long value is cut with an ellipsis at maxWidth", "#78e696")
+
+local box_y = math.min(height - 106, 188)
+ctx.fillStyle = "rgba(255, 255, 255, 0.14)"
+ctx:fillRect(18, box_y, width - 36, 68)
+text("Wrapped text breaks at spaces within maxWidth and stops after maxLines, "
+    .. "ending the last visible line with an ellipsis when the paragraph does not fit.", 26, box_y + 4, {
+        color = "#e6ebf0",
+        box = { maxWidth = width - 52, wrap = true, maxLines = 3, ellipsis = true, lineHeight = 20 },
+    })
+screen:endFrame()
+time.sleep_ms(1400)
+
+screen:beginFrame()
+ctx.fillStyle = "rgba(0, 0, 0, 0.7)"
+ctx:fillRect(18, height - 34, width - 36, 20)
+text("dirty present: footer only", width / 2, height - 24, { color = "#ffffff", align = "center", baseline = "middle" })
+screen:endFrame()
+time.sleep_ms(800)
 
 print(TAG .. " PASS")

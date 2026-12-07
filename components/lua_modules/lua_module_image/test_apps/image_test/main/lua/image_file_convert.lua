@@ -144,7 +144,7 @@ local run_ok, run_err = xpcall(function()
         assert_frame_info(gray_frame:info(), "GREY", gray_info.width * gray_info.height)
         assert_frame_info(bgr_frame:info(), "BGR3", bgr_info.width * bgr_info.height * 3)
 
-        image.save_file(COPY_PATH, jpeg_frame)
+        assert(image.save_file(COPY_PATH, jpeg_frame))
         local saved = storage.stat(COPY_PATH)
         assert_true(saved ~= nil and saved.size > 0, "saved JPEG should exist and be non-empty")
     end
@@ -193,11 +193,11 @@ local run_ok, run_err = xpcall(function()
     local bad_load_ok = pcall(image.load_file, BAD_PATH)
     assert_true(bad_load_ok == false, "image.load_file should reject unsupported suffix")
 
-    local bad_save_ok = pcall(function()
+    do
         local frame <close> = image.load_file(INPUT_PATH)
-        image.save_file(BAD_PATH, frame)
-    end)
-    assert_true(bad_save_ok == false, "image.save_file should reject unsupported suffix")
+        local saved, err = image.save_file(BAD_PATH, frame)
+        assert_true(saved == nil and err.code == "invalid_args", "image.save_file should reject unsupported suffix")
+    end
 end, tostring)
 
 remove_if_exists(INPUT_PATH)
