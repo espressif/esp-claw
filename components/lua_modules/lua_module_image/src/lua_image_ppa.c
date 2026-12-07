@@ -14,6 +14,7 @@
 #include "soc/soc_caps.h"
 
 #if SOC_PPA_SUPPORTED
+#include "claw_lua_module.h"
 #include "driver/ppa.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -46,61 +47,50 @@ static esp_err_t lua_image_ppa_init_locked(void)
     return err;
 }
 
-static bool lua_image_ppa_input_config(lua_image_format_t format, ppa_srm_color_mode_t *color_mode, bool *rgb_swap, bool *byte_swap,
-                                       size_t *bytes_per_pixel)
+static bool lua_image_ppa_input_config(lua_image_format_t format, ppa_srm_color_mode_t *color_mode, bool *rgb_swap, bool *byte_swap)
 {
     *rgb_swap = false;
     *byte_swap = false;
     switch (format) {
     case LUA_IMAGE_FORMAT_RGB565LE:
         *color_mode = PPA_SRM_COLOR_MODE_RGB565;
-        *bytes_per_pixel = 2;
         return true;
     case LUA_IMAGE_FORMAT_RGB565BE:
         *color_mode = PPA_SRM_COLOR_MODE_RGB565;
         *byte_swap = true;
-        *bytes_per_pixel = 2;
         return true;
     case LUA_IMAGE_FORMAT_RGB888:
         *color_mode = PPA_SRM_COLOR_MODE_RGB888;
         *rgb_swap = true;
-        *bytes_per_pixel = 3;
         return true;
     case LUA_IMAGE_FORMAT_BGR888:
         *color_mode = PPA_SRM_COLOR_MODE_RGB888;
-        *bytes_per_pixel = 3;
         return true;
     case LUA_IMAGE_FORMAT_GRAY8:
         *color_mode = PPA_SRM_COLOR_MODE_GRAY8;
-        *bytes_per_pixel = 1;
         return true;
     case LUA_IMAGE_FORMAT_YUYV:
         *color_mode = PPA_SRM_COLOR_MODE_YUV422_YUYV;
-        *bytes_per_pixel = 2;
         return true;
     case LUA_IMAGE_FORMAT_UYVY:
         *color_mode = PPA_SRM_COLOR_MODE_YUV422_UYVY;
-        *bytes_per_pixel = 2;
         return true;
     default:
         return false;
     }
 }
 
-static bool lua_image_ppa_output_config(lua_image_format_t format, ppa_srm_color_mode_t *color_mode, size_t *bytes_per_pixel)
+static bool lua_image_ppa_output_config(lua_image_format_t format, ppa_srm_color_mode_t *color_mode)
 {
     switch (format) {
     case LUA_IMAGE_FORMAT_RGB565LE:
         *color_mode = PPA_SRM_COLOR_MODE_RGB565;
-        *bytes_per_pixel = 2;
         return true;
     case LUA_IMAGE_FORMAT_BGR888:
         *color_mode = PPA_SRM_COLOR_MODE_RGB888;
-        *bytes_per_pixel = 3;
         return true;
     case LUA_IMAGE_FORMAT_GRAY8:
         *color_mode = PPA_SRM_COLOR_MODE_GRAY8;
-        *bytes_per_pixel = 1;
         return true;
     default:
         return false;
@@ -119,13 +109,11 @@ static bool lua_image_ppa_scale(int source, int target, uint16_t *scale_q4)
 }
 
 /* Convert, crop to block, scale and rotate (PPA counter-clockwise) into a dst_width x dst_height output. */
-static esp_err_t lua_image_ppa_run(const lua_image_source_t *src, const lua_image_rect_t *block, ppa_srm_rotation_angle_t rotation,
+static esp_err_t lua_image_ppa_run(lua_State *L, const lua_image_source_t *src, const lua_image_rect_t *block, ppa_srm_rotation_angle_t rotation,
                                    lua_image_format_t dst_format, int dst_width, int dst_height, lua_image_view_t *out)
 {
     ppa_srm_color_mode_t in_mode;
     ppa_srm_color_mode_t out_mode;
-    size_t in_bpp;
-    size_t out_bpp;
     bool rgb_swap;
     bool byte_swap;
     uint16_t scale_x;
@@ -139,10 +127,12 @@ static esp_err_t lua_image_ppa_run(const lua_image_source_t *src, const lua_imag
     }
     memset(out, 0, sizeof(*out));
     if (src == NULL || src->data == NULL || src->width <= 0 || src->height <= 0 || dst_width <= 0 || dst_height <= 0 ||
-            !lua_image_ppa_input_config(src->format, &in_mode, &rgb_swap, &byte_swap, &in_bpp) ||
-            !lua_image_ppa_output_config(dst_format, &out_mode, &out_bpp)) {
+            !lua_image_ppa_input_config(src->format, &in_mode, &rgb_swap, &byte_swap) ||
+            !lua_image_ppa_output_config(dst_format, &out_mode)) {
         return ESP_ERR_NOT_SUPPORTED;
     }
+    size_t in_bpp = lua_image_format_bytes_per_pixel(src->format);
+    size_t out_bpp = lua_image_format_bytes_per_pixel(dst_format);
     /* RGB-to-gray coefficients are global PPA state, so only gray pass-through is safe here. */
     if (dst_format == LUA_IMAGE_FORMAT_GRAY8 && src->format != LUA_IMAGE_FORMAT_GRAY8) {
         return ESP_ERR_NOT_SUPPORTED;
@@ -167,14 +157,13 @@ static esp_err_t lua_image_ppa_run(const lua_image_source_t *src, const lua_imag
         return ESP_ERR_INVALID_SIZE;
     }
     allocated_bytes = (output_bytes + LUA_IMAGE_PPA_ALIGNMENT - 1) & ~(LUA_IMAGE_PPA_ALIGNMENT - 1);
-    output = NULL;
+    // Allocate before taking the PPA lock: collecting garbage may run a finalizer that uses the PPA.
+    output = claw_lua_alloc_native(L, allocated_bytes, LUA_IMAGE_PPA_ALIGNMENT, LUA_IMAGE_FRAME_CAPS | MALLOC_CAP_DMA);
+    if (output == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
     _lock_acquire(&s_ppa_lock);
     esp_err_t err = lua_image_ppa_init_locked();
-    if (err == ESP_OK) {
-        output = (uint8_t *)heap_caps_aligned_alloc(LUA_IMAGE_PPA_ALIGNMENT, allocated_bytes,
-                                                    MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
-        err = output != NULL ? ESP_OK : ESP_ERR_NO_MEM;
-    }
     if (err == ESP_OK) {
         const ppa_srm_oper_config_t config = {
             .in = {
@@ -221,7 +210,7 @@ static esp_err_t lua_image_ppa_run(const lua_image_source_t *src, const lua_imag
     return err;
 }
 
-esp_err_t lua_image_ppa_transform(const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
+esp_err_t lua_image_ppa_transform(lua_State *L, const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
                                   lua_image_view_t *out)
 {
     if (out == NULL) {
@@ -232,10 +221,10 @@ esp_err_t lua_image_ppa_transform(const lua_image_source_t *src, lua_image_forma
         return ESP_ERR_NOT_SUPPORTED;
     }
     const lua_image_rect_t block = {.width = src->width, .height = src->height};
-    return lua_image_ppa_run(src, &block, PPA_SRM_ROTATION_ANGLE_0, dst_format, dst_width, dst_height, out);
+    return lua_image_ppa_run(L, src, &block, PPA_SRM_ROTATION_ANGLE_0, dst_format, dst_width, dst_height, out);
 }
 
-esp_err_t lua_image_ppa_crop_rotate(const lua_image_source_t *src, const lua_image_rect_t *rect, int angle, lua_image_format_t dst_format,
+esp_err_t lua_image_ppa_crop_rotate(lua_State *L, const lua_image_source_t *src, const lua_image_rect_t *rect, int angle, lua_image_format_t dst_format,
                                     lua_image_view_t *out)
 {
     if (out == NULL) {
@@ -249,12 +238,13 @@ esp_err_t lua_image_ppa_crop_rotate(const lua_image_source_t *src, const lua_ima
     ppa_srm_rotation_angle_t rotation = angle == 90 ? PPA_SRM_ROTATION_ANGLE_270 : angle == 180 ? PPA_SRM_ROTATION_ANGLE_180 :
                                         angle == 270 ? PPA_SRM_ROTATION_ANGLE_90 : PPA_SRM_ROTATION_ANGLE_0;
     bool swap = angle == 90 || angle == 270;
-    return lua_image_ppa_run(src, rect, rotation, dst_format, swap ? rect->height : rect->width, swap ? rect->width : rect->height, out);
+    return lua_image_ppa_run(L, src, rect, rotation, dst_format, swap ? rect->height : rect->width, swap ? rect->width : rect->height, out);
 }
 #else
-esp_err_t lua_image_ppa_transform(const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
+esp_err_t lua_image_ppa_transform(lua_State *L, const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
                                   lua_image_view_t *out)
 {
+    (void)L;
     (void)src;
     (void)dst_format;
     (void)dst_width;
@@ -265,9 +255,10 @@ esp_err_t lua_image_ppa_transform(const lua_image_source_t *src, lua_image_forma
     return ESP_ERR_NOT_SUPPORTED;
 }
 
-esp_err_t lua_image_ppa_crop_rotate(const lua_image_source_t *src, const lua_image_rect_t *rect, int angle, lua_image_format_t dst_format,
+esp_err_t lua_image_ppa_crop_rotate(lua_State *L, const lua_image_source_t *src, const lua_image_rect_t *rect, int angle, lua_image_format_t dst_format,
                                     lua_image_view_t *out)
 {
+    (void)L;
     (void)src;
     (void)rect;
     (void)angle;

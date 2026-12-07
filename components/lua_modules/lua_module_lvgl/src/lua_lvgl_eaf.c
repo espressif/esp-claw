@@ -59,7 +59,7 @@ static void *lua_lvgl_eaf_copy_src_data(lua_State *L, int index, size_t *out_len
 
 #define LUA_LVGL_EAF_METHOD_BEGIN() \
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1); \
-    esp_err_t err = lua_lvgl_lock(); \
+    esp_err_t err = lua_lvgl_lock(L); \
     lv_obj_t *obj; \
     const char *obj_error = NULL; \
     if (err != ESP_OK) { \
@@ -67,7 +67,7 @@ static void *lua_lvgl_eaf_copy_src_data(lua_State *L, int index, size_t *out_len
     } \
     obj = lua_lvgl_eaf_validate_locked(ud, NULL, &obj_error); \
     if (!obj) { \
-        lua_lvgl_unlock(); \
+        lua_lvgl_unlock(L); \
         return luaL_error(L, "%s", obj_error); \
     }
 
@@ -84,7 +84,9 @@ static int lua_lvgl_eaf(lua_State *L)
     void *src_data_copy = NULL;
     size_t src_data_size = 0;
 
-    lua_lvgl_parse_opts(L, 2, &opts);
+    static const char *const eaf_fields[] = {"src", "src_data", "loop_count", "loop_enabled", "frame_delay", NULL};
+
+    lua_lvgl_parse_opts(L, 2, "eaf", eaf_fields, &opts);
     if (opts.align_value && lua_lvgl_parse_align(L, opts.align_value, &align) != ESP_OK) {
         return luaL_error(L, "lvgl align must be top_left, top_mid, top_right, bottom_left, bottom_mid, bottom_right, left_mid, right_mid, or center");
     }
@@ -96,14 +98,14 @@ static int lua_lvgl_eaf(lua_State *L)
         lua_pop(L, 1);
     }
 
-    err = lua_lvgl_lock();
+    err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         free(src_data_copy);
         return lua_lvgl_error_esp(L, "lock", err);
     }
     parent = lua_lvgl_validate_ud_locked(parent_ud, NULL, &obj_error);
     if (!parent) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         free(src_data_copy);
         return luaL_error(L, "%s", obj_error);
     }
@@ -111,7 +113,7 @@ static int lua_lvgl_eaf(lua_State *L)
     obj = lv_eaf_create(parent);
     if (!obj) {
         ESP_LOGE(TAG, "eaf object create failed");
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         free(src_data_copy);
         return luaL_error(L, "lvgl eaf create failed");
     }
@@ -124,7 +126,7 @@ static int lua_lvgl_eaf(lua_State *L)
     if (!created_ud) {
         ESP_LOGE(TAG, "eaf object record allocation failed");
         lv_obj_delete(obj);
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         free(src_data_copy);
         return luaL_error(L, "lvgl object record allocation failed");
     }
@@ -156,7 +158,7 @@ static int lua_lvgl_eaf(lua_State *L)
         }
     }
 
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     return 1;
 }
 
@@ -164,7 +166,7 @@ int lua_lvgl_eaf_set_src(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     const char *src = luaL_checkstring(L, 2);
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -173,12 +175,12 @@ int lua_lvgl_eaf_set_src(lua_State *L)
     }
     obj = lua_lvgl_eaf_validate_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lua_lvgl_eaf_release_data(ud->record);
     lv_eaf_set_src(obj, src);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -192,14 +194,14 @@ int lua_lvgl_eaf_set_src_data(lua_State *L)
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
-    err = lua_lvgl_lock();
+    err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         free(copy);
         return lua_lvgl_error_esp(L, "lock", err);
     }
     obj = lua_lvgl_eaf_validate_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         free(copy);
         return luaL_error(L, "%s", obj_error);
     }
@@ -207,7 +209,7 @@ int lua_lvgl_eaf_set_src_data(lua_State *L)
     ud->record->data = copy;
     ud->record->data_size = len;
     lv_eaf_set_src_data(obj, ud->record->data, ud->record->data_size);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -216,7 +218,7 @@ int lua_lvgl_eaf_restart(lua_State *L)
 {
     LUA_LVGL_EAF_METHOD_BEGIN();
     lv_eaf_restart(obj);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -225,7 +227,7 @@ int lua_lvgl_eaf_pause(lua_State *L)
 {
     LUA_LVGL_EAF_METHOD_BEGIN();
     lv_eaf_pause(obj);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -234,7 +236,7 @@ int lua_lvgl_eaf_resume(lua_State *L)
 {
     LUA_LVGL_EAF_METHOD_BEGIN();
     lv_eaf_resume(obj);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -245,7 +247,7 @@ int lua_lvgl_eaf_is_loaded(lua_State *L)
 
     LUA_LVGL_EAF_METHOD_BEGIN();
     loaded = lv_eaf_is_loaded(obj);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, loaded);
     return 1;
 }
@@ -256,7 +258,7 @@ int lua_lvgl_eaf_get_loop_count(lua_State *L)
 
     LUA_LVGL_EAF_METHOD_BEGIN();
     value = lv_eaf_get_loop_count(obj);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushinteger(L, value);
     return 1;
 }
@@ -265,7 +267,7 @@ int lua_lvgl_eaf_set_loop_count(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     int32_t count = (int32_t)luaL_checkinteger(L, 2);
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -274,11 +276,11 @@ int lua_lvgl_eaf_set_loop_count(lua_State *L)
     }
     obj = lua_lvgl_eaf_validate_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lv_eaf_set_loop_count(obj, count);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -289,7 +291,7 @@ int lua_lvgl_eaf_get_total_frames(lua_State *L)
 
     LUA_LVGL_EAF_METHOD_BEGIN();
     value = lv_eaf_get_total_frames(obj);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushinteger(L, value);
     return 1;
 }
@@ -300,7 +302,7 @@ int lua_lvgl_eaf_get_current_frame(lua_State *L)
 
     LUA_LVGL_EAF_METHOD_BEGIN();
     value = lv_eaf_get_current_frame(obj);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushinteger(L, value);
     return 1;
 }
@@ -309,7 +311,7 @@ int lua_lvgl_eaf_set_frame_delay(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     uint32_t delay = (uint32_t)luaL_checkinteger(L, 2);
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -319,11 +321,11 @@ int lua_lvgl_eaf_set_frame_delay(lua_State *L)
     }
     obj = lua_lvgl_eaf_validate_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lv_eaf_set_frame_delay(obj, delay);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -334,7 +336,7 @@ int lua_lvgl_eaf_get_frame_delay(lua_State *L)
 
     LUA_LVGL_EAF_METHOD_BEGIN();
     value = lv_eaf_get_frame_delay(obj);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushinteger(L, value);
     return 1;
 }
@@ -343,7 +345,7 @@ int lua_lvgl_eaf_set_loop_enabled(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     bool enabled = lua_toboolean(L, 2);
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -353,11 +355,11 @@ int lua_lvgl_eaf_set_loop_enabled(lua_State *L)
     }
     obj = lua_lvgl_eaf_validate_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lv_eaf_set_loop_enabled(obj, enabled);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -368,7 +370,7 @@ int lua_lvgl_eaf_get_loop_enabled(lua_State *L)
 
     LUA_LVGL_EAF_METHOD_BEGIN();
     enabled = lv_eaf_get_loop_enabled(obj);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, enabled);
     return 1;
 }

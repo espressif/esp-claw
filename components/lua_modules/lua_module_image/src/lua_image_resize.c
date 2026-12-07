@@ -9,7 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "lua_image_ppa.h"
 
@@ -19,7 +18,8 @@ static const char *TAG = "image_resize";
 
 static size_t lua_image_resize_bpp(lua_image_format_t format)
 {
-    return format == LUA_IMAGE_FORMAT_GRAY8 ? 1 : format == LUA_IMAGE_FORMAT_RGB565LE ? 2 : 0;
+    bool supported = format == LUA_IMAGE_FORMAT_GRAY8 || format == LUA_IMAGE_FORMAT_RGB565LE;
+    return supported ? lua_image_format_bytes_per_pixel(format) : 0;
 }
 
 static inline int clamp_int(int v, int lo, int hi)
@@ -33,17 +33,18 @@ static inline int clamp_int(int v, int lo, int hi)
     return v;
 }
 
-static esp_err_t lua_image_resize_alloc(size_t bytes, uint8_t **out)
+static esp_err_t lua_image_resize_alloc(lua_State *L, size_t bytes, uint8_t **out)
 {
-    *out = (uint8_t *)heap_caps_aligned_calloc(16, 1, bytes, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    *out = lua_image_alloc_pixels(L, bytes);
     if (*out == NULL) {
         ESP_LOGE(TAG, "resize output alloc failed: %u bytes", (unsigned)bytes);
         return ESP_ERR_NO_MEM;
     }
+    memset(*out, 0, bytes);
     return ESP_OK;
 }
 
-esp_err_t lua_image_resize_ppa(const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
+esp_err_t lua_image_resize_ppa(lua_State *L, const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
                                lua_image_resize_filter_t filter, lua_image_view_t *out)
 {
     size_t bpp = lua_image_resize_bpp(dst_format);
@@ -56,7 +57,7 @@ esp_err_t lua_image_resize_ppa(const lua_image_source_t *src, lua_image_format_t
             (size_t)dst_width > LUA_IMAGE_RESIZE_MAX_PIXELS / (size_t)dst_height) {
         return ESP_ERR_NOT_SUPPORTED;
     }
-    return lua_image_ppa_transform(src, dst_format, dst_width, dst_height, out);
+    return lua_image_ppa_transform(L, src, dst_format, dst_width, dst_height, out);
 }
 
 static void resize_gray8_nearest(const uint8_t *src, int sw, int sh,
@@ -200,7 +201,7 @@ static void resize_rgb565_bilinear(const uint8_t *src, int sw, int sh,
     }
 }
 
-esp_err_t lua_image_resize_view(const lua_image_view_t *src,
+esp_err_t lua_image_resize_view(lua_State *L, const lua_image_view_t *src,
                                 int dst_width,
                                 int dst_height,
                                 lua_image_resize_filter_t filter,
@@ -239,7 +240,7 @@ esp_err_t lua_image_resize_view(const lua_image_view_t *src,
     }
 
     output_bytes = (size_t)dst_width * (size_t)dst_height * bpp;
-    err = lua_image_resize_alloc(output_bytes, &buffer);
+    err = lua_image_resize_alloc(L, output_bytes, &buffer);
     if (err != ESP_OK) {
         return err;
     }

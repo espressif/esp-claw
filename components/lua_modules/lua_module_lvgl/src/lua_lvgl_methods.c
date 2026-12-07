@@ -285,8 +285,7 @@ static const luaL_Reg lua_lvgl_eaf_methods[] = {
 };
 
 static const luaL_Reg lua_lvgl_image_methods[] = {
-    {"set_raw_rgb565", lua_lvgl_image_set_raw_rgb565},
-    {"set_raw_argb8888", lua_lvgl_image_set_raw_argb8888},
+    {"set_pixels", lua_lvgl_image_set_pixels},
     {"set_rotation", lua_lvgl_image_set_rotation},
     {"set_pivot", lua_lvgl_image_set_pivot},
     {NULL, NULL},

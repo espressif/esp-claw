@@ -1,4 +1,6 @@
 dependencies:
+  lua_module_display:
+    path: ../../../../lua_module_display
   lua_module_lvgl:
     path: ../../..
   lua_module_time:

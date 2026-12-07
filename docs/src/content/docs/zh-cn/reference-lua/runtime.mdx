@@ -75,7 +75,7 @@ return {input=args, session=context.session_id, agent=context.agent_id}
 模型工具可把内联结果上限设为 1–16384 字节，仍受宿主上限约束。超过内联上限的完整有效结果保存到受拥有者隔离、配额和过期时间约束的文件，并返回引用；不会默默截断成看似成功的字符串。日志可通过 `lua_jobs` 的 `tail` 读取，`since_seq` 使用十进制字符串，`max_bytes` 为 1–16384。
 
 <Aside type="note">
-  Lua VM 内存、模块的网络响应/文件大小、结果大小、内联大小和日志大小是独立限额。把结果写入文件不会取消上游限制。大文件应使用下载、分块读取或流式 API；超限会明确失败。
+  Lua VM 内存、模块的网络响应/文件大小、结果大小、内联大小和日志大小是独立限额。把结果写入文件不会取消上游限制。大文件应使用下载、分块读取或流式 API；超限会明确失败。图像帧等大块原生缓冲区不计入 VM 内存，但分配后须保留系统内存余量（PSRAM 板默认 512 KiB），不足时先回收一次垃圾再失败。
 </Aside>
 
 Lua 的数值配置不保证所有大整数都能精确表示。ID 使用十进制字符串；二进制数据使用文件或明确的编码。JSON 编解码拒绝重复键、混合/稀疏 table、循环引用及无法安全表达的数字。
@@ -112,9 +112,9 @@ return require("sh").run("find . -name '*.log' | head -n 5")
 
 `runtime` 模块提供 `context`、`modules`、`check`、`resources` 四个函数。`runtime.resources(resource?)` 返回已登记资源的共享/独占策略、占用者、用户数与可申请状态；`display.status()` 和 `lvgl.status()` 补充显示占用 job。资源占用不代表电气或硬件就绪，也不授予其他任务的访问权。模块发现不探测硬件，就绪状态需通过模块自身 API 确认。
 
-LVGL 的 `inspect` 可读取控件树、标签文本、边界和状态，`screenshot` 生成活动应用画面的 PNG，`test_event` 注入显式合成的控件事件。查询和截图受 UI job 的既有管理权限约束；Lua 回调仍由 UI 所属 job 执行。即时绘制接口使用 `screen:screenshot(path)`，必须在所属任务完成 `present()` 后调用。截图不包含物理面板读回或系统覆盖层。
+LVGL 的 `inspect` 可读取控件树、标签文本、边界和状态，`screenshot` 把活动应用画面返回为 `image.frame`，`dispatch_event` 注入显式合成的控件事件。查询和截图受 UI job 的既有管理权限约束；Lua 回调仍由 UI 所属 job 执行。即时绘制接口使用 `screen:screenshot()`，必须在所属任务完成 `endFrame()` 后调用。两者得到的帧都用 `image.save_file(path, frame)` 保存：路径后缀 `.jpg`/`.jpeg` 生成体积小的 JPEG，`.png` 生成无损但未压缩的 PNG。截图不包含物理面板读回或系统覆盖层。
 
-PNG 使用 DATA 下尚不存在的 `.png` 路径，返回路径、类型、尺寸、字节数和单调时间戳；可传给可用的 `llm_inspect.inspect_image`。截图受 VM 内存、最大 4 MiB 输出及渲染后端限制，失败会明确返回原因。控件事件测试不等于触摸命中或完整输入设备仿真。
+PNG 使用 DATA 下尚不存在的 `.png` 路径，返回路径、类型、尺寸、字节数和单调时间戳；可传给可用的 `llm_inspect.inspect_image`。截图受系统内存余量、最大 4 MiB 输出及渲染后端限制，失败会明确返回原因。控件事件测试不等于触摸命中或完整输入设备仿真。
 
 完整参数、返回值和示例见 <LinkToSource relativePath="components/lua_modules/lua_module_runtime/README.md" />、<LinkToSource relativePath="components/lua_modules/lua_module_lvgl/README.md" /> 和 <LinkToSource relativePath="components/lua_modules/lua_module_display/README.md" />。
 

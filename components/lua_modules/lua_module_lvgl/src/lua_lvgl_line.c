@@ -66,7 +66,7 @@ int lua_lvgl_line_set_points(lua_State *L)
         points = malloc(size);
     }
     if (!points) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         ESP_LOGE("lua_lvgl", "Line allocation failed (%zu bytes)", size);
         return luaL_error(L, "lvgl line points allocation failed");
     }
@@ -79,7 +79,7 @@ int lua_lvgl_line_set_points(lua_State *L)
     }
     record->line_points = points;
     record->line_point_count = count;
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }

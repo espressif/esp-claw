@@ -225,7 +225,7 @@ local function app_icon(parent, item, x, y, size)
         frames[1] = image.load_file(path)
         frames[2] = image.resize(frames[1], { width = size, height = size })
         local view = lvgl.image(holder, { x = 0, y = 0 })
-        view:set_raw_rgb565(size, size, frames[2]:data())
+        view:set_pixels(frames[2])
     end)
     for _, frame in ipairs(frames) do frame:release() end
     if not ok then print("[AppStore] image: " .. tostring(err)); app_placeholder(holder) end

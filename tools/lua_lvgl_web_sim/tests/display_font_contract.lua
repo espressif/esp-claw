@@ -12,25 +12,31 @@ local function rejected(fn)
 end
 
 write(header .. record .. bitmap)
-local screen <close> = display.open()
-local font <close> = display.load_font(path)
-local w, h = screen:measure_text("A", { font = font })
+local screen <close> = assert(display.open())
+local ctx = screen:getContext("2d")
+local font <close> = assert(display.loadFont("contract", path))
+ctx.font = "7px contract"
+local w, h = ctx:measureTextBox("A")
 assert(w == 6 and h == 7)
-local fw, fh = screen:measure_text("?", { font = font })
+local fw, fh = ctx:measureTextBox("?")
 assert(fw == w and fh == h)
-rejected(function() screen:measure_text("A", { font = {} }) end)
-screen:begin({ clear = "#101D22" })
-screen:text(10, 10, "A?", { font = font, color = "#7CE6AC" })
-screen:present()
+rejected(function() display.loadFont("bad,family", path) end)
+screen:beginFrame({ clear = "#101D22" })
+ctx.fillStyle = "#7CE6AC"
+ctx.textBaseline = "top"
+ctx:fillText("A?", 10, 10)
+screen:endFrame()
 font:close()
 font:close()
-rejected(function() screen:measure_text("A", { font = font }) end)
+rejected(function() ctx:measureText("A") end)
 for _ = 1, 16 do
-    local temporary <close> = display.load_font(path)
-    assert(screen:measure_text("A", { font = temporary }) == 6)
+    local temporary <close> = assert(display.loadFont("temporary", path))
+    ctx.font = "7px temporary"
+    assert(ctx:measureText("A").width == 6)
 end
--- Truncation must fail without leaving a live font handle.
+-- Truncation must be reported without leaving a live font handle.
 write(header .. record)
-rejected(function() display.load_font(path) end)
+local truncated, err = display.loadFont("truncated", path)
+assert(truncated == nil and err.code == "invalid_font")
 os.remove(path)
 print("DISPLAY_FONT_CONTRACT_OK")

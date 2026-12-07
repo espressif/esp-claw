@@ -7,16 +7,18 @@
 #include "lua_lvgl_private.h"
 #include <inttypes.h>
 #include "claw_lua_value.h"
+#include "esp_heap_caps.h"
 #include "lua_image.h"
 
+#define SCREENSHOT_BGR888_BYTES 3       /* LVGL RGB888 stores blue, green, red */
 #define UI_NODE_MAX 256
 #define UI_DEPTH_MAX 16
 #define UI_TEXT_MAX 160
 
-bool lua_lvgl_event_is_synthetic(lv_event_t *event)
+bool lua_lvgl_event_is_synthetic(lua_lvgl_state_t *lv, lv_event_t *event)
 {
     (void)event;
-    return s_lvgl.synthetic_dispatch;
+    return lv->synthetic_dispatch;
 }
 
 typedef struct {
@@ -46,23 +48,24 @@ static int diagnostic_error(lua_State *L, esp_err_t err)
 // Caller unlocks only on success. No Lua allocation while locks are held.
 static esp_err_t diagnostic_lock(lua_State *L)
 {
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
     if (claw_lua_ipc_background(L)) {
         return ESP_ERR_NOT_ALLOWED;
     }
     if (claw_lua_runtime_stop_requested(L)) {
         return ESP_ERR_NOT_FINISHED;
     }
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_state_lock(lv);
     if (err != ESP_OK) {
         return err;
     }
-    if (!s_lvgl.runtime_initialized || !s_lvgl.display || !display_service_session_is_valid(s_lvgl.display_session)) {
+    if (!lv->runtime_initialized || !lv->display || !display_service_session_is_valid(lv->display_session)) {
         err = ESP_ERR_INVALID_STATE;
-    } else if (s_lvgl.runtime != claw_lua_runtime_from_state(L) || !claw_lua_runtime_job_access(L, s_lvgl.job_id)) {
+    } else if (!claw_lua_runtime_job_access(L, lv->job_id)) {
         err = ESP_ERR_NOT_ALLOWED;
     }
     if (err != ESP_OK) {
-        lua_lvgl_unlock();
+        lua_lvgl_state_unlock(lv);
     }
     return err;
 }
@@ -85,7 +88,7 @@ static void diagnostic_target(char *buffer, size_t size, const lua_lvgl_obj_reco
     snprintf(buffer, size, "%08" PRIx32 "-%08" PRIx32, record->generation, record->diagnostic_id);
 }
 
-static void diagnostic_visit(ui_tree_t *tree, lv_obj_t *obj, uint32_t parent, unsigned depth)
+static void diagnostic_visit(const lua_lvgl_state_t *lv, ui_tree_t *tree, lv_obj_t *obj, uint32_t parent, unsigned depth)
 {
     if (tree->count >= tree->capacity || depth > UI_DEPTH_MAX) {
         tree->truncated = true;
@@ -102,8 +105,8 @@ static void diagnostic_visit(ui_tree_t *tree, lv_obj_t *obj, uint32_t parent, un
     node->disabled = lv_obj_has_state(obj, LV_STATE_DISABLED);
     node->checked = lv_obj_has_state(obj, LV_STATE_CHECKED);
     strlcpy(node->type, "native", sizeof(node->type));
-    for (lua_lvgl_obj_record_t *record = s_lvgl.records; record; record = record->next) {
-        if (record->valid && record->obj == obj && record->generation == s_lvgl.generation) {
+    for (lua_lvgl_obj_record_t *record = lv->records; record; record = record->next) {
+        if (record->valid && record->obj == obj && record->generation == lv->generation) {
             diagnostic_target(node->target, sizeof(node->target), record);
             const char *type = lua_lvgl_metatable_for_type(record->type);
             strlcpy(node->type, type + strlen("lvgl.obj."), sizeof(node->type));
@@ -129,12 +132,16 @@ static void diagnostic_visit(ui_tree_t *tree, lv_obj_t *obj, uint32_t parent, un
             tree->truncated = true;
             break;
         }
-        diagnostic_visit(tree, lv_obj_get_child(obj, (int32_t)i), index + 1, depth + 1);
+        diagnostic_visit(lv, tree, lv_obj_get_child(obj, (int32_t)i), index + 1, depth + 1);
     }
 }
 
 static int diagnostic_inspect(lua_State *L)
 {
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    static const char *const inspect_fields[] = {"max_nodes", NULL};
+
+    lua_lvgl_check_opt_fields(L, 1, "inspect", LUA_LVGL_OPT_FIELDS(inspect_fields));
     size_t maximum = diagnostic_option(L, 1, "max_nodes", 64, UI_NODE_MAX);
     claw_lua_buffer_handle_t buffer = claw_lua_buffer_new(L);
     if (claw_lua_buffer_resize(buffer, maximum * sizeof(ui_node_t)) != ESP_OK) {
@@ -146,10 +153,10 @@ static int diagnostic_inspect(lua_State *L)
     if (err != ESP_OK) {
         return diagnostic_error(L, err);
     }
-    lv_obj_t *screen = lv_display_get_screen_active(s_lvgl.display);
+    lv_obj_t *screen = lv_display_get_screen_active(lv->display);
     lv_obj_update_layout(screen);
-    diagnostic_visit(&tree, screen, 0, 0);
-    lua_lvgl_unlock();
+    diagnostic_visit(lv, &tree, screen, 0, 0);
+    lua_lvgl_unlock(L);
     lua_createtable(L, 0, 2);
     int result = lua_gettop(L);
     lua_pushboolean(L, tree.truncated); lua_setfield(L, result, "truncated");
@@ -181,17 +188,18 @@ static int diagnostic_inspect(lua_State *L)
 
 static int diagnostic_status(lua_State *L)
 {
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
     char job_id[CLAW_LUA_JOB_ID_SIZE] = {0};
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         return diagnostic_error(L, err);
     }
-    bool initialized = s_lvgl.runtime_initialized;
-    int width = s_lvgl.width, height = s_lvgl.height;
+    bool initialized = lv->runtime_initialized;
+    int width = lv->width, height = lv->height;
     if (initialized) {
-        memcpy(job_id, s_lvgl.job_id, sizeof(job_id));
+        memcpy(job_id, lv->job_id, sizeof(job_id));
     }
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_createtable(L, 0, 5);
     lua_pushboolean(L, initialized); lua_setfield(L, -2, "initialized");
     lua_pushstring(L, job_id); lua_setfield(L, -2, "owner_job_id");
@@ -201,66 +209,84 @@ static int diagnostic_status(lua_State *L)
     return 1;
 }
 
+#if LV_USE_SNAPSHOT
+static void diagnostic_free_screenshot(void *ctx, const uint8_t *data)
+{
+    (void)ctx;
+    heap_caps_free((void *)data);
+}
+
+// Renders the active screen into a buffer that the returned image.frame then owns.
 static int diagnostic_screenshot(lua_State *L)
 {
-    size_t path_length;
-    const char *path = luaL_checklstring(L, 1, &path_length);
-    luaL_argcheck(L, strlen(path) == path_length, 1, "path contains NUL");
-    size_t maximum = diagnostic_option(L, 2, "max_bytes", LUA_IMAGE_SNAPSHOT_MAX_BYTES, LUA_IMAGE_SNAPSHOT_MAX_BYTES);
-#if LV_USE_SNAPSHOT
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
     esp_err_t err = diagnostic_lock(L);
     if (err != ESP_OK) {
         return diagnostic_error(L, err);
     }
-    int width = s_lvgl.width, height = s_lvgl.height;
-    uint32_t generation = s_lvgl.generation;
-    lua_lvgl_unlock();
-    if (width <= 0 || height <= 0 || width > LUA_IMAGE_SNAPSHOT_MAX_DIMENSION || height > LUA_IMAGE_SNAPSHOT_MAX_DIMENSION) {
-        return claw_lua_module_error(L, "too_large", "screen dimensions exceed capture limits");
+    int width = lv->width, height = lv->height;
+    uint32_t generation = lv->generation;
+    lua_lvgl_unlock(L);
+    if (width <= 0 || height <= 0 || (size_t)width * (size_t)height > LUA_IMAGE_MAX_PIXELS) {
+        return claw_lua_module_error(L, "too_large", "screen dimensions exceed image limits");
     }
     uint32_t stride = lv_draw_buf_width_to_stride((uint32_t)width, LV_COLOR_FORMAT_RGB888);
-    uint64_t bytes = (uint64_t)stride * (uint32_t)height + LV_DRAW_BUF_ALIGN;
-    if (bytes > maximum) {
-        return claw_lua_module_error(L, "too_large", "snapshot buffer exceeds max_bytes");
+    size_t row_bytes = (size_t)width * SCREENSHOT_BGR888_BYTES, bytes = (size_t)stride * (size_t)height;
+    // Reserve the userdata first so no Lua allocation can fail while the native buffer is unowned.
+    lua_image_frame_handle_t frame = lua_image_prepare_frame(L);
+    uint8_t *pixels = claw_lua_alloc_native(L, bytes, LV_DRAW_BUF_ALIGN, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (pixels == NULL) {
+        return claw_lua_module_error(L, "no_memory", "screenshot buffer allocation failed");
     }
-    // Root both allocations before acquiring the locks; OOM cannot strand the UI lock.
-    lv_draw_buf_t *draw = lua_newuserdata(L, sizeof(*draw));
-    claw_lua_buffer_handle_t pixels = claw_lua_buffer_new(L);
-    if (claw_lua_buffer_resize(pixels, (size_t)bytes) != ESP_OK) {
-        return claw_lua_module_error(L, "no_memory", "snapshot allocation budget exceeded");
-    }
-    if (lv_draw_buf_init(draw, width, height, LV_COLOR_FORMAT_RGB888, stride, claw_lua_buffer_data(pixels), (uint32_t)bytes) != LV_RESULT_OK) {
+    lv_draw_buf_t draw;
+    if (lv_draw_buf_init(&draw, width, height, LV_COLOR_FORMAT_RGB888, stride, pixels, (uint32_t)bytes) != LV_RESULT_OK) {
+        heap_caps_free(pixels);
         return claw_lua_module_error(L, "capture_failed", "cannot initialize snapshot buffer");
     }
     err = diagnostic_lock(L);
     if (err != ESP_OK) {
+        heap_caps_free(pixels);
         return diagnostic_error(L, err);
     }
     lv_result_t captured = LV_RESULT_INVALID;
-    if (s_lvgl.generation == generation) {
-        captured = lv_snapshot_take_to_draw_buf(lv_display_get_screen_active(s_lvgl.display), LV_COLOR_FORMAT_RGB888, draw);
+    if (lv->generation == generation) {
+        captured = lv_snapshot_take_to_draw_buf(lv_display_get_screen_active(lv->display), LV_COLOR_FORMAT_RGB888, &draw);
     }
     int64_t captured_us = esp_timer_get_time();
-    lua_lvgl_unlock();
-    if (claw_lua_runtime_stop_requested(L)) {
-        return diagnostic_error(L, ESP_ERR_NOT_FINISHED);
+    lua_lvgl_unlock(L);
+    if (claw_lua_runtime_stop_requested(L) || captured != LV_RESULT_OK) {
+        heap_caps_free(pixels);
+        return captured == LV_RESULT_OK ? diagnostic_error(L, ESP_ERR_NOT_FINISHED) :
+               claw_lua_module_error(L, "capture_failed", "screen changed or snapshot renderer failed");
     }
-    if (captured != LV_RESULT_OK) {
-        return claw_lua_module_error(L, "capture_failed", "screen changed or snapshot renderer failed");
+    // image.frame rows are packed; the renderer may pad each row to its stride.
+    for (int row = 1; stride != row_bytes && row < height; ++row) {
+        memmove(pixels + (size_t)row * row_bytes, pixels + (size_t)row * stride, row_bytes);
     }
-    int count = lua_image_write_snapshot(L, path, draw->data, draw->header.w, draw->header.h, draw->header.stride,
-                                         LUA_IMAGE_FORMAT_BGR888, maximum, captured_us);
-    claw_lua_buffer_release(pixels);
-    return count;
-#else
-    (void)path; (void)maximum;
-    return claw_lua_module_error(L, "not_supported", "LVGL snapshot support is disabled in this firmware");
-#endif
+    const lua_image_frame_info_t info = {
+        .width = width, .height = height, .timestamp_us = captured_us, .pixel_format = LUA_IMAGE_FOURCC_BGR888,
+    };
+    err = lua_image_adopt_frame(frame, pixels, row_bytes * (size_t)height, &info, diagnostic_free_screenshot, NULL);
+    if (err != ESP_OK) {
+        heap_caps_free(pixels);
+        return claw_lua_module_error(L, err == ESP_ERR_NO_MEM ? "no_memory" : "capture_failed", esp_err_to_name(err));
+    }
+    return 1;
 }
-
-static int diagnostic_test_event(lua_State *L)
+#else
+static int diagnostic_screenshot(lua_State *L)
 {
+    return claw_lua_module_error(L, "not_supported", "LVGL snapshot support is disabled in this firmware");
+}
+#endif
+
+static int diagnostic_dispatch_event(lua_State *L)
+{
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    static const char *const dispatch_event_fields[] = {"target", "event", NULL};
+
     luaL_checktype(L, 1, LUA_TTABLE);
+    lua_lvgl_check_opt_fields(L, 1, "dispatch_event", LUA_LVGL_OPT_FIELDS(dispatch_event_fields));
     lua_getfield(L, 1, "target");
     size_t length;
     const char *target = luaL_checklstring(L, -1, &length);
@@ -287,33 +313,33 @@ static int diagnostic_test_event(lua_State *L)
         return diagnostic_error(L, err);
     }
     lv_obj_t *obj = NULL;
-    for (lua_lvgl_obj_record_t *record = s_lvgl.records; record; record = record->next) {
+    for (lua_lvgl_obj_record_t *record = lv->records; record; record = record->next) {
         char candidate[18]; diagnostic_target(candidate, sizeof(candidate), record);
-        if (record->valid && record->generation == s_lvgl.generation && !strcmp(candidate, target)) {
+        if (record->valid && record->generation == lv->generation && !strcmp(candidate, target)) {
             obj = record->obj;
             break;
         }
     }
-    bool enabled = obj && lv_obj_is_valid(obj) && lv_obj_get_screen(obj) == lv_display_get_screen_active(s_lvgl.display) &&
+    bool enabled = obj && lv_obj_is_valid(obj) && lv_obj_get_screen(obj) == lv_display_get_screen_active(lv->display) &&
                    !lv_obj_has_state(obj, LV_STATE_DISABLED) && lv_obj_is_visible(obj);
     // LVGL pressed/released parameters are input-device pointers, never a marker.
-    bool previous_synthetic = s_lvgl.synthetic_dispatch;
-    s_lvgl.synthetic_dispatch = true;
+    bool previous_synthetic = lv->synthetic_dispatch;
+    lv->synthetic_dispatch = true;
     lv_result_t sent = enabled ? lv_obj_send_event(obj, code, NULL) : LV_RESULT_INVALID;
-    s_lvgl.synthetic_dispatch = previous_synthetic;
-    lua_lvgl_unlock();
+    lv->synthetic_dispatch = previous_synthetic;
+    lua_lvgl_unlock(L);
     if (!enabled) {
         return claw_lua_module_error(L, "not_found", "target is stale, hidden, disabled or deleted");
     }
     if (sent != LV_RESULT_OK) {
         return claw_lua_module_error(L, "event_failed", "event dispatch ended without confirmation; do not replay automatically");
     }
-    claw_lua_runtime_log(L, "lvgl.test_event", "synthetic event accepted; callback runs on UI job");
+    claw_lua_runtime_log(L, "lvgl.dispatch_event", "synthetic event accepted; callback runs on UI job");
     lua_pushvalue(L, result);
     return 1;
 }
 
 const luaL_Reg lua_lvgl_diagnostic_funcs[] = {
     {"status", diagnostic_status}, {"inspect", diagnostic_inspect}, {"screenshot", diagnostic_screenshot},
-    {"test_event", diagnostic_test_event}, {NULL, NULL},
+    {"dispatch_event", diagnostic_dispatch_event}, {NULL, NULL},
 };

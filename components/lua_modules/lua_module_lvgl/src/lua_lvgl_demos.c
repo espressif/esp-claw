@@ -72,18 +72,18 @@ static int lua_lvgl_demo(lua_State *L)
         return luaL_error(L, "lvgl demo unavailable: %s", name);
     }
 
-    err = lua_lvgl_lock();
+    err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
     }
-    if (!s_lvgl.runtime_initialized) {
-        lua_lvgl_unlock();
+    if (!lua_lvgl_state(L)->runtime_initialized) {
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl runtime is not initialized");
     }
 
     entry->entry();
 
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }

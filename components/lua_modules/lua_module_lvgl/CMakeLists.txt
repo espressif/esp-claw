@@ -32,13 +32,16 @@ idf_component_register(
         "src/lua_lvgl_symbols.c"
         "src/lua_lvgl_value.c"
     INCLUDE_DIRS
-        "src"
+        "include"
     PRIV_INCLUDE_DIRS
+        "src"
         ${platform_include_dirs}
     REQUIRES
         claw_lua_runtime
+    PRIV_REQUIRES
         claw_utils
         lua_module_image
+        lua_module_display
         display_service
         ${eaf_requires}
         esp_timer

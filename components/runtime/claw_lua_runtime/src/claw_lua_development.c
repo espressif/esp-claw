@@ -233,7 +233,7 @@ esp_err_t claw_lua_runtime_inspect(claw_lua_runtime_handle_t handle, claw_lua_in
     }
     if (query == CLAW_LUA_INSPECT_DISPLAY) {
         code = "if not package.preload.display then return {state='module_unavailable'} end "
-               "return require('display').probe()";
+               "return require('display').status()";
     }
     claw_lua_request_t request = {
         .code = code,

@@ -12,22 +12,12 @@
 #include <stdint.h>
 
 #include "esp_err.h"
-#include "lua_image_convert.h"
+#include "lua_image_types.h"
 #include "lua.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-/**
- * @brief Maximum allowed PNG snapshot file size in bytes
- */
-#define LUA_IMAGE_SNAPSHOT_MAX_BYTES (4 * 1024 * 1024)
-
-/**
- * @brief Maximum allowed PNG snapshot width or height in pixels
- */
-#define LUA_IMAGE_SNAPSHOT_MAX_DIMENSION 4096
 
 /**
  * @brief Public metadata carried by an image.frame userdata
@@ -49,6 +39,7 @@ typedef struct {
 typedef struct {
     const uint8_t *data;         /*!< Borrowed pixel or encoded byte buffer */
     size_t bytes;                /*!< Buffer length in bytes */
+    lua_image_format_t format;   /*!< Format of data, matching info.pixel_format */
     lua_image_frame_info_t info; /*!< Frame metadata snapshot */
 } lua_image_frame_borrow_t;
 
@@ -73,6 +64,9 @@ typedef struct lua_image_frame_t *lua_image_frame_handle_t;
 
 /**
  * @brief Allocate and push an empty image.frame userdata onto the Lua stack
+ *
+ *        Raises a Lua error when Lua memory is exhausted, so call it before acquiring any buffer
+ *        that would otherwise leak.
  *
  * @param[in] L  Lua state
  *
@@ -103,34 +97,6 @@ esp_err_t lua_image_adopt_frame(lua_image_frame_handle_t frame, const uint8_t *d
                                 const lua_image_frame_info_t *info, lua_image_frame_release_fn_t release_cb, void *release_ctx);
 
 /**
- * @brief Push a new image.frame userdata onto the Lua stack
- *
- *        On success one userdata is left on top of the stack and ownership of data transfers
- *        to the shared image store (release_cb is invoked once when the last frame view is
- *        released). On failure nothing is pushed, release_cb is not invoked, and the caller
- *        retains ownership of data.
- *
- * @param[in] L            Lua state
- * @param[in] data         Producer pixel or encoded buffer
- * @param[in] bytes        Buffer size in bytes
- * @param[in] info         Frame metadata with a supported FOURCC pixel_format
- * @param[in] release_cb   Release hook invoked when the store is released
- * @param[in] release_ctx  Opaque context passed to release_cb
- *
- * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    L, data, info, or release_cb is NULL
- *       - ESP_ERR_NOT_SUPPORTED  info->pixel_format is not a supported FOURCC
- *       - ESP_ERR_NO_MEM         Out of memory
- */
-esp_err_t lua_image_push_frame(lua_State *L,
-                               const uint8_t *data,
-                               size_t bytes,
-                               const lua_image_frame_info_t *info,
-                               lua_image_frame_release_fn_t release_cb,
-                               void *release_ctx);
-
-/**
  * @brief Borrow data and metadata from an image.frame at a Lua stack index
  *
  * @param[in]  L      Lua state
@@ -145,10 +111,13 @@ esp_err_t lua_image_push_frame(lua_State *L,
 esp_err_t lua_image_borrow_frame(lua_State *L, int index, lua_image_frame_borrow_t *out);
 
 /**
- * @brief Read a Lua image.frame and return a view in the requested output format
+ * @brief Get a view of an image.frame in the requested format
  *
- * @note Always call lua_image_release_view() when ESP_OK is returned. Borrowed views are
- *       valid only during the current C call and must not be retained.
+ *        The first request for a format converts the frame and caches the result in the frame's
+ *        shared store, where later views of any frame sharing that store reuse it.
+ *
+ * @note Always call lua_image_release_view() when ESP_OK is returned. Views are valid only
+ *       during the current C call and must not be retained.
  *
  * @param[in]  L            Lua state
  * @param[in]  frame_index  Lua stack index of the image.frame userdata
@@ -157,36 +126,11 @@ esp_err_t lua_image_borrow_frame(lua_State *L, int index, lua_image_frame_borrow
  *
  * @return
  *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    out is NULL, or stack value is not an image.frame userdata
+ *       - ESP_ERR_INVALID_ARG    L or out is NULL, or stack value is not an image.frame userdata
  *       - ESP_ERR_INVALID_STATE  Frame or store is released, or no source buffer is available
  *       - Others                 Error from format conversion
  */
-esp_err_t lua_image_require_format(lua_State *L, int frame_index, lua_image_format_t format, lua_image_view_t *out);
-
-/**
- * @brief Write a borrowed pixel buffer to an exclusive PNG file and push a Lua metadata result
- *
- *        Uses a job-budgeted row buffer and checks Lua runtime path access and cancellation.
- *        Pixels remain borrowed for the duration of the call.
- *
- * @note Never invoke while holding a display lock.
- *
- * @param[in] L            Lua state
- * @param[in] path         Destination file path ending in ".png"
- * @param[in] pixels       Borrowed source pixel buffer
- * @param[in] width        Image width in pixels
- * @param[in] height       Image height in pixels
- * @param[in] stride       Source row stride in bytes
- * @param[in] format       Source pixel format (RGB565LE, RGB888, or BGR888)
- * @param[in] max_bytes    Maximum output file size in bytes
- * @param[in] captured_us  Capture timestamp in microseconds
- *
- * @return Number of Lua return values pushed onto the stack (1 metadata table on success,
- *         or error tuple from claw_lua_module_error())
- */
-int lua_image_write_snapshot(lua_State *L, const char *path, const uint8_t *pixels, uint32_t width,
-                             uint32_t height, size_t stride, lua_image_format_t format,
-                             size_t max_bytes, int64_t captured_us);
+esp_err_t lua_image_get_view(lua_State *L, int frame_index, lua_image_format_t format, lua_image_view_t *out);
 
 /**
  * @brief Open the image Lua module

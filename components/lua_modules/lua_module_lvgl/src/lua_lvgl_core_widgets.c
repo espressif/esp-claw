@@ -7,45 +7,46 @@
 
 static int lua_lvgl_screen(lua_State *L)
 {
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *screen;
 
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
     }
-    if (!s_lvgl.runtime_initialized) {
-        lua_lvgl_unlock();
+    if (!lua_lvgl_state(L)->runtime_initialized) {
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl runtime is not initialized");
     }
     screen = lv_screen_active();
     if (!lua_lvgl_push_obj_ex(L, screen, LUA_LVGL_OBJ_SCREEN, false)) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl object record allocation failed");
     }
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     return 1;
 }
 
 static int lua_lvgl_create_screen(lua_State *L)
 {
-    esp_err_t err = lua_lvgl_lock();
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    esp_err_t err = lua_lvgl_state_lock(lv);
     lv_obj_t *screen;
 
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
     }
-    if (!s_lvgl.runtime_initialized) {
-        lua_lvgl_unlock();
+    if (!lv->runtime_initialized) {
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl runtime is not initialized");
     }
     screen = lv_obj_create(NULL);
-    lua_lvgl_apply_default_font_locked(screen);
+    lua_lvgl_apply_default_font_locked(lv, screen);
     if (!lua_lvgl_push_obj(L, screen, LUA_LVGL_OBJ_SCREEN)) {
         lv_obj_delete(screen);
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl object record allocation failed");
     }
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     return 1;
 }
 
@@ -53,7 +54,7 @@ int lua_lvgl_screen_load(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     lua_lvgl_obj_type_t type;
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *screen;
     const char *obj_error = NULL;
 
@@ -62,22 +63,93 @@ int lua_lvgl_screen_load(lua_State *L)
     }
     screen = lua_lvgl_validate_ud_locked(ud, &type, &obj_error);
     if (!screen) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     if (type != LUA_LVGL_OBJ_SCREEN) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl load requires a screen object");
     }
-    err = display_service_session_load_screen_locked(s_lvgl.display_session, screen);
+    err = display_service_session_load_screen_locked(lua_lvgl_state(L)->display_session, screen);
     if (err != ESP_OK) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return lua_lvgl_error_esp(L, "load screen", err);
     }
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
+
+typedef struct {
+    const char *name;
+    const char *const *fields; /* options besides position and style */
+} widget_options_t;
+
+static const char *const s_no_fields[] = {NULL};
+static const char *const s_text_fields[] = {"text", NULL};
+static const char *const s_range_fields[] = {"min", "max", "value", NULL};
+static const char *const s_src_fields[] = {"src", NULL};
+static const char *const s_line_fields[] = {"points", "y_invert", NULL};
+static const char *const s_arc_fields[] = {
+    "min", "max", "value", "start_angle", "end_angle", "bg_start_angle", "bg_end_angle", "rotation", "mode", NULL,
+};
+static const char *const s_spinner_fields[] = {"anim_ms", "arc_sweep", NULL};
+static const char *const s_scale_fields[] = {
+    "min", "max", "mode", "total_ticks", "major_tick_every", "label_show", "angle_range", "rotation", NULL,
+};
+static const char *const s_checkbox_fields[] = {"text", "checked", NULL};
+static const char *const s_switch_fields[] = {"checked", NULL};
+static const char *const s_dropdown_fields[] = {"text", "options", "selected", "dir", "symbol", NULL};
+static const char *const s_roller_fields[] = {"options", "mode", "selected", "visible_rows", NULL};
+static const char *const s_keyboard_fields[] = {"mode", "popovers", "textarea", NULL};
+static const char *const s_textarea_fields[] = {
+    "text", "placeholder", "one_line", "password", "max_length", "accepted_chars", NULL,
+};
+static const char *const s_table_fields[] = {"rows", "cols", "cells", "column_widths", NULL};
+static const char *const s_buttonmatrix_fields[] = {"map", "one_checked", NULL};
+static const char *const s_calendar_fields[] = {"today", "shown", "highlighted", "day_names", NULL};
+static const char *const s_canvas_fields[] = {"color_format", NULL};
+static const char *const s_chart_fields[] = {"type", "update_mode", "point_count", "min", "max", NULL};
+static const char *const s_led_fields[] = {"color", "brightness", "on", NULL};
+static const char *const s_spangroup_fields[] = {"mode", "overflow", "indent", "max_lines", "spans", NULL};
+static const char *const s_spinbox_fields[] = {
+    "min", "max", "value", "step", "digit_count", "dec_point_pos", "rollover", NULL,
+};
+static const char *const s_tabview_fields[] = {"tab_bar_position", "tab_bar_size", NULL};
+
+static const widget_options_t s_widget_options[] = {
+    [LUA_LVGL_OBJ_GENERIC] = {"object", s_no_fields},
+    [LUA_LVGL_OBJ_CONTAINER] = {"container", s_no_fields},
+    [LUA_LVGL_OBJ_LABEL] = {"label", s_text_fields},
+    [LUA_LVGL_OBJ_BUTTON] = {"button", s_text_fields},
+    [LUA_LVGL_OBJ_BAR] = {"bar", s_range_fields},
+    [LUA_LVGL_OBJ_SLIDER] = {"slider", s_range_fields},
+    [LUA_LVGL_OBJ_IMAGE] = {"image", s_src_fields},
+    [LUA_LVGL_OBJ_LINE] = {"line", s_line_fields},
+    [LUA_LVGL_OBJ_ARC] = {"arc", s_arc_fields},
+    [LUA_LVGL_OBJ_SPINNER] = {"spinner", s_spinner_fields},
+    [LUA_LVGL_OBJ_SCALE] = {"scale", s_scale_fields},
+    [LUA_LVGL_OBJ_CHECKBOX] = {"checkbox", s_checkbox_fields},
+    [LUA_LVGL_OBJ_SWITCH] = {"switch", s_switch_fields},
+    [LUA_LVGL_OBJ_DROPDOWN] = {"dropdown", s_dropdown_fields},
+    [LUA_LVGL_OBJ_ROLLER] = {"roller", s_roller_fields},
+    [LUA_LVGL_OBJ_KEYBOARD] = {"keyboard", s_keyboard_fields},
+    [LUA_LVGL_OBJ_LIST] = {"list", s_no_fields},
+    [LUA_LVGL_OBJ_TEXTAREA] = {"textarea", s_textarea_fields},
+    [LUA_LVGL_OBJ_TABLE] = {"table", s_table_fields},
+    [LUA_LVGL_OBJ_BUTTONMATRIX] = {"buttonmatrix", s_buttonmatrix_fields},
+    [LUA_LVGL_OBJ_CALENDAR] = {"calendar", s_calendar_fields},
+    [LUA_LVGL_OBJ_CANVAS] = {"canvas", s_canvas_fields},
+    [LUA_LVGL_OBJ_CHART] = {"chart", s_chart_fields},
+    [LUA_LVGL_OBJ_IMAGEBUTTON] = {"imagebutton", s_src_fields},
+    [LUA_LVGL_OBJ_LED] = {"led", s_led_fields},
+    [LUA_LVGL_OBJ_MENU] = {"menu", s_no_fields},
+    [LUA_LVGL_OBJ_SPANGROUP] = {"spangroup", s_spangroup_fields},
+    [LUA_LVGL_OBJ_SPINBOX] = {"spinbox", s_spinbox_fields},
+    [LUA_LVGL_OBJ_TABVIEW] = {"tabview", s_tabview_fields},
+    [LUA_LVGL_OBJ_TILEVIEW] = {"tileview", s_no_fields},
+    [LUA_LVGL_OBJ_WINDOW] = {"window", s_no_fields},
+};
 
 int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type)
 {
@@ -93,7 +165,13 @@ int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type)
     uint32_t line_point_count = 0;
     const char *obj_error = NULL;
 
-    lua_lvgl_parse_opts(L, 2, &opts);
+    if ((size_t)type >= sizeof(s_widget_options) / sizeof(s_widget_options[0]) || !s_widget_options[type].name) {
+        return luaL_error(L, "lvgl widget type %d cannot be created here", (int)type);
+    }
+    lua_lvgl_parse_opts(L, 2, s_widget_options[type].name, s_widget_options[type].fields, &opts);
+    if (type == LUA_LVGL_OBJ_CANVAS && (opts.w > 0) != (opts.h > 0)) {
+        return luaL_error(L, "lvgl canvas needs both w and h to allocate a buffer");
+    }
     if (opts.align_value && lua_lvgl_parse_align(L, opts.align_value, &align) != ESP_OK) {
         return luaL_error(L, "lvgl align must be top_left, top_mid, top_right, bottom_left, bottom_mid, bottom_right, left_mid, right_mid, or center");
     }
@@ -113,7 +191,7 @@ int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type)
         options = lua_lvgl_build_options_string(L, 2, "options");
     }
 
-    err = lua_lvgl_lock();
+    err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         free(options);
         free(line_points);
@@ -121,7 +199,7 @@ int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type)
     }
     parent = lua_lvgl_validate_ud_locked(parent_ud, NULL, &obj_error);
     if (!parent) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         free(options);
         free(line_points);
         return luaL_error(L, "%s", obj_error);
@@ -253,7 +331,7 @@ int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type)
         break;
     }
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         free(options);
         free(line_points);
         return luaL_error(L, "lvgl object create failed");
@@ -313,7 +391,7 @@ int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type)
             if (lua_lvgl_has_field(L, 2, "mode")) {
                 if (lua_lvgl_parse_arc_mode(lua_lvgl_get_opt_string_field(L, 2, "mode"), &mode) != ESP_OK) {
                     lv_obj_delete(obj);
-                    lua_lvgl_unlock();
+                    lua_lvgl_unlock(L);
                     free(options);
                     free(line_points);
                     return luaL_error(L, "lvgl arc mode must be normal, symmetrical, or reverse");
@@ -336,7 +414,7 @@ int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type)
             if (lua_lvgl_has_field(L, 2, "mode")) {
                 if (lua_lvgl_parse_scale_mode(lua_lvgl_get_opt_string_field(L, 2, "mode"), &mode) != ESP_OK) {
                     lv_obj_delete(obj);
-                    lua_lvgl_unlock();
+                    lua_lvgl_unlock(L);
                     free(options);
                     free(line_points);
                     return luaL_error(L, "lvgl scale mode is invalid");
@@ -377,7 +455,7 @@ int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type)
             if (lua_lvgl_has_field(L, 2, "dir")) {
                 if (lua_lvgl_parse_dir(lua_lvgl_get_opt_string_field(L, 2, "dir"), &dir) != ESP_OK) {
                     lv_obj_delete(obj);
-                    lua_lvgl_unlock();
+                    lua_lvgl_unlock(L);
                     free(options);
                     free(line_points);
                     return luaL_error(L, "lvgl dropdown dir is invalid");
@@ -394,7 +472,7 @@ int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type)
             if (lua_lvgl_has_field(L, 2, "mode") &&
                     lua_lvgl_parse_roller_mode(lua_lvgl_get_opt_string_field(L, 2, "mode"), &mode) != ESP_OK) {
                 lv_obj_delete(obj);
-                lua_lvgl_unlock();
+                lua_lvgl_unlock(L);
                 free(options);
                 free(line_points);
                 return luaL_error(L, "lvgl roller mode must be normal or infinite");
@@ -416,7 +494,7 @@ int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type)
             if (lua_lvgl_has_field(L, 2, "mode")) {
                 if (lua_lvgl_parse_keyboard_mode(lua_lvgl_get_opt_string_field(L, 2, "mode"), &mode) != ESP_OK) {
                     lv_obj_delete(obj);
-                    lua_lvgl_unlock();
+                    lua_lvgl_unlock(L);
                     free(options);
                     free(line_points);
                     return luaL_error(L, "lvgl keyboard mode is invalid");
@@ -435,7 +513,7 @@ int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type)
                 if (!textarea || textarea_type != LUA_LVGL_OBJ_TEXTAREA) {
                     lua_pop(L, 1);
                     lv_obj_delete(obj);
-                    lua_lvgl_unlock();
+                    lua_lvgl_unlock(L);
                     free(options);
                     free(line_points);
                     return luaL_error(L, "lvgl keyboard textarea must be a textarea object");
@@ -505,7 +583,7 @@ int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type)
     created_ud = lua_lvgl_push_obj(L, obj, type);
     if (!created_ud) {
         lv_obj_delete(obj);
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         free(options);
         free(line_points);
         return luaL_error(L, "lvgl object record allocation failed");
@@ -522,7 +600,7 @@ int lua_lvgl_create_widget(lua_State *L, lua_lvgl_obj_type_t type)
         lua_lvgl_apply_complex_widget_opts(L, created_ud, type);
     }
     free(options);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     return 1;
 }
 

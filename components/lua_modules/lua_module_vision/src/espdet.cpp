@@ -393,7 +393,7 @@ static int lua_espdet_detect(lua_State *L)
     lua_espdet_parse_options(L, 2, &opts);
 
     lua_image_view_t view = {};
-    esp_err_t err = lua_image_require_format(L, 1, LUA_IMAGE_FORMAT_RGB565LE, &view);
+    esp_err_t err = lua_image_get_view(L, 1, LUA_IMAGE_FORMAT_RGB565LE, &view);
     if (err != ESP_OK) {
         return lua_espdet_error(L, "espdet input frame conversion failed", err);
     }

@@ -4,10 +4,12 @@ This directory contains the Emscripten build for the ESP-Claw Lua LVGL
 simulator. It intentionally keeps only simulator-specific source files in the
 repository.
 
-The simulator supports Lua LVGL and the basic `require("display")` screen APIs.
-Display supports RGB565, single/double buffering, primitives, basic and DFN1
-fonts, clipping, translation, and single-touch input. Image loading is not
-supported. RAW display and LVGL use exclusive screen sessions.
+The simulator supports Lua LVGL and the `require("display")` screen APIs.
+Display shares its Canvas-style drawing bindings and the `canvas2d` renderer
+with the firmware: RGB565, single/double buffering, anti-aliased shapes,
+gradients, polygons and paths, basic and DFN1 fonts, clipping, transforms,
+and touch events. `drawImage` draws OffscreenCanvas sources; image frames are
+not supported. RAW display and LVGL use exclusive screen sessions.
 
 Runtime state is cleaned up when a script returns, fails, or stops. Switching
 Apps or resolution discards pending refreshes. Browser audio does not provide
@@ -61,7 +63,7 @@ The browser compressor approximates limiting; hardware underrun and timing count
 are unavailable. Remote streams retain the local proxy at port 8092; use the runtime's
 `?stream=direct` option to bypass it.
 
-`display:blit` supports RGB565, RGB888 and BGR888. `image` remains unsupported.
+`screen:blit` supports RGB565, RGB888 and BGR888.
 
 ## Validation
 
@@ -73,8 +75,7 @@ compiled browser runtime. Use device benchmarks for allocation counts and latenc
 
 Upload `tests/environment_contract.lua` and check `ENVIRONMENT_CONTRACT_OK`.
 Upload `tests/display_contract.lua` and check `DISPLAY_CONTRACT_OK`.
-Duplicate screen-open errors are expected. Upload `tests/display_font_contract.lua`
-and check `DISPLAY_FONT_CONTRACT_OK`; truncated-font errors are expected.
+Upload `tests/display_font_contract.lua` and check `DISPLAY_FONT_CONTRACT_OK`.
 Run `pnpm test` in `pages/simulator` for bootstrap and audio lifecycle checks.
 
 Third-party dependencies are fetched into the CMake build directory:

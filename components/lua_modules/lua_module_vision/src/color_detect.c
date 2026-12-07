@@ -570,7 +570,7 @@ static int lua_color_detect_detect(lua_State *L)
     int detect_width = 0;
     int detect_height = 0;
 
-    esp_err_t err = lua_image_require_format(L, 1, LUA_IMAGE_FORMAT_RGB565LE, &view);
+    esp_err_t err = lua_image_get_view(L, 1, LUA_IMAGE_FORMAT_RGB565LE, &view);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "frame conversion failed: %s", esp_err_to_name(err));
         return luaL_error(L, "color_detect unsupported frame: %s", esp_err_to_name(err));

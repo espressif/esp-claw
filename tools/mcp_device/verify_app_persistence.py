@@ -37,8 +37,8 @@ def verify(url, wrapper, device_id, output):
         upload('scripts/helper.lua','return {value=17}')
         upload('scripts/main.lua', '''local helper=require("helper")
 if args.hold then
-  local screen <close> = require("display").open()
-  screen:begin({clear="#123456"}); screen:present()
+  local screen <close> = assert(require("display").open())
+  screen:beginFrame({clear="#123456"}); screen:endFrame()
   print("PERSIST_READY")
   while true do require("time").sleep_ms(20) end
 end
@@ -60,7 +60,7 @@ return {value=helper.value,source=require("runtime").context().source}
         for _ in range(50):
             receipt = client.call('lua.start',dict(path=query,timeout_ms=2000))
             result = client.wait(receipt['job_id'])
-            if result['status']=='done' and not result['value']['opened']: break
+            if result['status']=='done' and result['value']['state']!='busy': break
             time.sleep(.05)
         else: raise TimeoutError('Session DELETE did not release the display')
         check('session DELETE cancels debug App and releases display',True)

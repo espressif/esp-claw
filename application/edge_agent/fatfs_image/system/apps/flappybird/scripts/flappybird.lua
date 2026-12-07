@@ -1,10 +1,4 @@
 local display = require("display")
-local screen, screen_info
-
-local function center_text(x, y, w, h, text, options)
-    local tw, th = screen:measure_text(text, options)
-    screen:text(x + math.max(0, (w - tw) // 2), y + math.max(0, (h - th) // 2), text, options)
-end
 local time = require("time")
 local audio_ok, audio = pcall(require, "audio")
 
@@ -62,21 +56,44 @@ if OUTPUT_SAMPLE_RATE <= 8000 then
     SFX_SCORE_HZ = 880
 end
 
-local SKY_R, SKY_G, SKY_B = 102, 205, 237
-local SKY_LOW_R, SKY_LOW_G, SKY_LOW_B = 147, 224, 223
-local SUN_R, SUN_G, SUN_B = 255, 215, 115
-local CLOUD_R, CLOUD_G, CLOUD_B = 247, 252, 249
-local PIPE_R, PIPE_G, PIPE_B = 42, 181, 104
-local PIPE_SHADE_R, PIPE_SHADE_G, PIPE_SHADE_B = 23, 123, 78
-local PIPE_CAP_R, PIPE_CAP_G, PIPE_CAP_B = 65, 211, 126
-local PIPE_OUTLINE_R, PIPE_OUTLINE_G, PIPE_OUTLINE_B = 14, 91, 68
-local GROUND_R, GROUND_G, GROUND_B = 95, 188, 103
-local DIRT_R, DIRT_G, DIRT_B = 221, 170, 83
-local ACCENT_R, ACCENT_G, ACCENT_B = 255, 111, 66
-local TEXT_R, TEXT_G, TEXT_B = 17, 45, 67
-local PANEL_R, PANEL_G, PANEL_B = 251, 252, 244
-local PANEL_BORDER_R, PANEL_BORDER_G, PANEL_BORDER_B = 50, 119, 139
-local DANGER_R, DANGER_G, DANGER_B = 221, 70, 69
+local function rgb(r, g, b)
+    return 0xFF000000 | (r << 16) | (g << 8) | b
+end
+
+local COLORS = {
+    sky = rgb(102, 205, 237),
+    sky_low = rgb(147, 224, 223),
+    sun = rgb(255, 215, 115),
+    sun_glow = rgb(255, 231, 155),
+    cloud = rgb(247, 252, 249),
+    hill_light = rgb(100, 191, 170),
+    hill_dark = rgb(82, 178, 160),
+    shrub = rgb(79, 163, 121),
+    pipe = rgb(42, 181, 104),
+    pipe_shade = rgb(23, 123, 78),
+    pipe_cap = rgb(65, 211, 126),
+    pipe_outline = rgb(14, 91, 68),
+    pipe_highlight = rgb(122, 231, 158),
+    ground = rgb(95, 188, 103),
+    dirt = rgb(221, 170, 83),
+    dirt_edge = rgb(238, 195, 108),
+    dirt_stripe = rgb(239, 193, 99),
+    accent = rgb(255, 111, 66),
+    text = rgb(17, 45, 67),
+    panel = rgb(251, 252, 244),
+    panel_border = rgb(50, 119, 139),
+    panel_shadow = rgb(40, 116, 137),
+    panel_detail = rgb(76, 111, 124),
+    danger = rgb(221, 70, 69),
+    best_label = rgb(74, 116, 130),
+    best_shadow = rgb(38, 116, 138),
+    score_shadow = rgb(35, 110, 132),
+    white = rgb(255, 255, 255),
+}
+local FRAME_OPTIONS = { clear = COLORS.sky }
+local STROKE_WIDTH = 1
+local STROKE_INSET = STROKE_WIDTH / 2
+
 local input_mode = "none"
 local button_handle = nil
 local button_active_level = BUTTON_ACTIVE_LEVEL
@@ -148,18 +165,6 @@ local function drain_sfx()
     end
 end
 
-local color_cache = {}
-
-local function rgb(r, g, b)
-    local key = (r << 16) | (g << 8) | b
-    local color = color_cache[key]
-    if color == nil then
-        color = display.color(r, g, b)
-        color_cache[key] = color
-    end
-    return color
-end
-
 local BIRD_COLORS = {
     beak = rgb(244, 82, 45),
     beak_light = rgb(255, 119, 65),
@@ -188,13 +193,13 @@ local BIRD_SHAPES = {
     beak_bottom = { 31, 7, 22, 2, 34, 2, 38, 7, 32, 11, 22, 9 },
 }
 
-local display_ok, display_info = pcall(display.open)
-if not display_ok then
-    print("[flappybird] ERROR: display init failed: " .. tostring(display_info))
+local screen, open_err = display.open()
+if not screen then
+    print("[flappybird] ERROR: display init failed: " .. open_err.message)
     return
 end
-screen = display_info
-screen_info = screen:info()
+local screen_info = screen:info()
+local ctx
 
 local screen_created = true
 
@@ -239,7 +244,6 @@ local spawn_timer_ms = 0
 local pipes = {}
 local cloud_offsets = {}
 local particles = {}
-local touch_down = false
 local last_gap_top = nil
 
 math.randomseed(os.time() + width * 13 + height * 17)
@@ -339,19 +343,24 @@ local function update_particles()
 end
 
 local function draw_cloud(x, y, size)
-    local cloud_color = rgb(CLOUD_R, CLOUD_G, CLOUD_B)
-    screen:fill_circle(x, y, size, cloud_color)
-    screen:fill_circle(x + size, y - 3, math.floor(size * 0.82), cloud_color)
-    screen:fill_circle(x + size * 2 - 3, y + 1, math.floor(size * 0.66), cloud_color)
-    screen:fill_round_rect(x, y - math.floor(size * 0.45), size * 2, size, math.floor(size * 0.45), cloud_color)
+    ctx:fillCircle(x, y, size)
+    ctx:fillCircle(x + size, y - 3, math.floor(size * 0.82))
+    ctx:fillCircle(x + size * 2 - 3, y + 1, math.floor(size * 0.66))
+    ctx:fillRoundRect(x, y - math.floor(size * 0.45), size * 2, size, math.floor(size * 0.45))
 end
 
 local function draw_background()
     local low_sky_y = math.floor(play_bottom * 0.56)
-    screen:fill_rect(0, low_sky_y, width, play_bottom - low_sky_y, rgb(SKY_LOW_R, SKY_LOW_G, SKY_LOW_B))
-    screen:fill_circle(width - 46, 48, 25, rgb(255, 231, 155))
-    screen:fill_circle(width - 46, 48, 17, rgb(SUN_R, SUN_G, SUN_B))
+    if play_bottom > low_sky_y then
+        ctx.fillStyle = COLORS.sky_low
+        ctx:fillRect(0, low_sky_y, width, play_bottom - low_sky_y)
+    end
+    ctx.fillStyle = COLORS.sun_glow
+    ctx:fillCircle(width - 46, 48, 25)
+    ctx.fillStyle = COLORS.sun
+    ctx:fillCircle(width - 46, 48, 17)
 
+    ctx.fillStyle = COLORS.cloud
     for i = 1, CLOUD_COUNT do
         local cloud = cloud_offsets[i]
         local drift = math.floor((frame_count * cloud.speed + cloud.x) % (width + 64)) - 32
@@ -359,21 +368,29 @@ local function draw_background()
     end
 
     local horizon = play_bottom - 58
-    screen:fill_triangle(0, play_bottom, math.floor(width * 0.18), horizon + 8, math.floor(width * 0.42), play_bottom, rgb(100, 191, 170))
-    screen:fill_triangle(math.floor(width * 0.24), play_bottom, math.floor(width * 0.52), horizon - 10, math.floor(width * 0.82), play_bottom, rgb(82, 178, 160))
-    screen:fill_triangle(math.floor(width * 0.64), play_bottom, math.floor(width * 0.86), horizon + 12, width, play_bottom, rgb(100, 191, 170))
-    screen:fill_circle(32, play_bottom - 17, 25, rgb(79, 163, 121))
-    screen:fill_circle(78, play_bottom - 12, 22, rgb(79, 163, 121))
-    screen:fill_circle(width - 54, play_bottom - 15, 28, rgb(79, 163, 121))
+    ctx.fillStyle = COLORS.hill_light
+    ctx:fillTriangle(0, play_bottom, math.floor(width * 0.18), horizon + 8, math.floor(width * 0.42), play_bottom)
+    ctx.fillStyle = COLORS.hill_dark
+    ctx:fillTriangle(math.floor(width * 0.24), play_bottom, math.floor(width * 0.52), horizon - 10, math.floor(width * 0.82), play_bottom)
+    ctx.fillStyle = COLORS.hill_light
+    ctx:fillTriangle(math.floor(width * 0.64), play_bottom, math.floor(width * 0.86), horizon + 12, width, play_bottom)
+    ctx.fillStyle = COLORS.shrub
+    ctx:fillCircle(32, play_bottom - 17, 25)
+    ctx:fillCircle(78, play_bottom - 12, 22)
+    ctx:fillCircle(width - 54, play_bottom - 15, 28)
 
-    screen:fill_rect(0, play_bottom, width, GROUND_HEIGHT, rgb(GROUND_R, GROUND_G, GROUND_B))
-    screen:fill_rect(0, play_bottom + 10, width, GROUND_HEIGHT - 10, rgb(DIRT_R, DIRT_G, DIRT_B))
-    screen:fill_rect(0, play_bottom + 10, width, 4, rgb(238, 195, 108))
+    ctx.fillStyle = COLORS.ground
+    ctx:fillRect(0, play_bottom, width, GROUND_HEIGHT)
+    ctx.fillStyle = COLORS.dirt
+    ctx:fillRect(0, play_bottom + 10, width, GROUND_HEIGHT - 10)
+    ctx.fillStyle = COLORS.dirt_edge
+    ctx:fillRect(0, play_bottom + 10, width, 4)
 
     local stripe_w = 18
+    local offset = (frame_count * 2) % (stripe_w * 2)
+    ctx.fillStyle = COLORS.dirt_stripe
     for x = 0, width + stripe_w, stripe_w * 2 do
-        local offset = (frame_count * 2) % (stripe_w * 2)
-        screen:fill_round_rect(x - offset, play_bottom + 21, stripe_w, 5, 2, rgb(239, 193, 99))
+        ctx:fillRoundRect(x - offset, play_bottom + 21, stripe_w, 5, 2)
     end
 end
 
@@ -382,27 +399,34 @@ local function draw_pipe(pipe)
     local top_h = pipe.gap_top
     local bottom_y = pipe.gap_bottom
     local bottom_h = play_bottom - bottom_y
-    local outline = rgb(PIPE_OUTLINE_R, PIPE_OUTLINE_G, PIPE_OUTLINE_B)
-    local pipe_color = rgb(PIPE_R, PIPE_G, PIPE_B)
-    local cap_color = rgb(PIPE_CAP_R, PIPE_CAP_G, PIPE_CAP_B)
-    local shade = rgb(PIPE_SHADE_R, PIPE_SHADE_G, PIPE_SHADE_B)
-    local highlight = rgb(122, 231, 158)
     local cap_x = x - PIPE_CAP_OVERHANG
     local cap_w = PIPE_WIDTH + PIPE_CAP_OVERHANG * 2
 
-    screen:fill_round_rect(x, -8, PIPE_WIDTH, top_h + 8, 8, outline)
-    screen:fill_round_rect(x + 2, -8, PIPE_WIDTH - 4, top_h + 6, 6, pipe_color)
-    screen:fill_rect(x + PIPE_WIDTH - 9, 0, 7, math.max(0, top_h - 10), shade)
-    screen:fill_round_rect(x + 6, 0, 5, math.max(0, top_h - 18), 2, highlight)
-    screen:fill_round_rect(cap_x, top_h - 16, cap_w, 16, 6, outline)
-    screen:fill_round_rect(cap_x + 2, top_h - 14, cap_w - 4, 12, 4, cap_color)
+    ctx.fillStyle = COLORS.pipe_outline
+    if top_h + 8 > 0 then ctx:fillRoundRect(x, -8, PIPE_WIDTH, top_h + 8, 8) end
+    ctx.fillStyle = COLORS.pipe
+    if top_h + 6 > 0 then ctx:fillRoundRect(x + 2, -8, PIPE_WIDTH - 4, top_h + 6, 6) end
+    ctx.fillStyle = COLORS.pipe_shade
+    ctx:fillRect(x + PIPE_WIDTH - 9, 0, 7, math.max(0, top_h - 10))
+    ctx.fillStyle = COLORS.pipe_highlight
+    ctx:fillRoundRect(x + 6, 0, 5, math.max(0, top_h - 18), 2)
+    ctx.fillStyle = COLORS.pipe_outline
+    ctx:fillRoundRect(cap_x, top_h - 16, cap_w, 16, 6)
+    ctx.fillStyle = COLORS.pipe_cap
+    ctx:fillRoundRect(cap_x + 2, top_h - 14, cap_w - 4, 12, 4)
 
-    screen:fill_round_rect(x, bottom_y, PIPE_WIDTH, bottom_h + 8, 8, outline)
-    screen:fill_round_rect(x + 2, bottom_y + 2, PIPE_WIDTH - 4, bottom_h + 6, 6, pipe_color)
-    screen:fill_rect(x + PIPE_WIDTH - 9, bottom_y + 10, 7, math.max(0, bottom_h - 10), shade)
-    screen:fill_round_rect(x + 6, bottom_y + 18, 5, math.max(0, bottom_h - 18), 2, highlight)
-    screen:fill_round_rect(cap_x, bottom_y, cap_w, 16, 6, outline)
-    screen:fill_round_rect(cap_x + 2, bottom_y + 2, cap_w - 4, 12, 4, cap_color)
+    ctx.fillStyle = COLORS.pipe_outline
+    if bottom_h + 8 > 0 then ctx:fillRoundRect(x, bottom_y, PIPE_WIDTH, bottom_h + 8, 8) end
+    ctx.fillStyle = COLORS.pipe
+    if bottom_h + 6 > 0 then ctx:fillRoundRect(x + 2, bottom_y + 2, PIPE_WIDTH - 4, bottom_h + 6, 6) end
+    ctx.fillStyle = COLORS.pipe_shade
+    ctx:fillRect(x + PIPE_WIDTH - 9, bottom_y + 10, 7, math.max(0, bottom_h - 10))
+    ctx.fillStyle = COLORS.pipe_highlight
+    ctx:fillRoundRect(x + 6, bottom_y + 18, 5, math.max(0, bottom_h - 18), 2)
+    ctx.fillStyle = COLORS.pipe_outline
+    ctx:fillRoundRect(cap_x, bottom_y, cap_w, 16, 6)
+    ctx.fillStyle = COLORS.pipe_cap
+    ctx:fillRoundRect(cap_x + 2, bottom_y + 2, cap_w - 4, 12, 4)
 end
 
 local function bird_scale(value)
@@ -412,108 +436,174 @@ local function bird_scale(value)
     return math.ceil(value * BIRD_DRAW_SCALE - 0.5)
 end
 
-local function draw_bird_fan(shape, color, y_shift)
-    local shift = y_shift or 0
-    local cx = bird_scale(shape[1])
-    local cy = bird_scale(shape[2] + shift)
+-- Each shape is a fan center followed by its outline; one polygon fill avoids seams between fan triangles.
+local function bird_polygon(shape, shift)
+    local points = {}
     for i = 3, #shape, 2 do
-        local next_i = i + 2
-        if next_i > #shape then
-            next_i = 3
-        end
-        screen:fill_triangle(cx, cy, bird_scale(shape[i]), bird_scale(shape[i + 1] + shift), bird_scale(shape[next_i]), bird_scale(shape[next_i + 1] + shift), color)
+        points[#points + 1] = shape[i] * BIRD_DRAW_SCALE
+        points[#points + 1] = (shape[i + 1] + shift) * BIRD_DRAW_SCALE
+    end
+    return points
+end
+
+local WING_UP_SHIFT, WING_DOWN_SHIFT = -3, 3
+local bird_polygons = {}
+for name, shape in pairs(BIRD_SHAPES) do
+    if name == "wing_outer" or name == "wing_inner" then
+        bird_polygons[name] = {
+            [WING_UP_SHIFT] = bird_polygon(shape, WING_UP_SHIFT),
+            [WING_DOWN_SHIFT] = bird_polygon(shape, WING_DOWN_SHIFT),
+        }
+    else
+        bird_polygons[name] = bird_polygon(shape, 0)
     end
 end
 
 local function draw_bird()
-    local c = BIRD_COLORS
+    local c, p = BIRD_COLORS, bird_polygons
     local wing_up = ((frame_count // 3) % 4) < 2
-    local wing_shift = wing_up and -3 or 3
+    local wing_shift = wing_up and WING_UP_SHIFT or WING_DOWN_SHIFT
     local bob = state == "title" and math.floor(math.sin(frame_count * 0.14) * 4) or 0
 
-    screen:save()
-    screen:translate(bird_x, math.floor(bird_y) + bob)
+    ctx:save()
+    ctx:translate(bird_x, math.floor(bird_y) + bob)
 
-    draw_bird_fan(BIRD_SHAPES.tail_top_outer, c.gold)
-    screen:fill_circle(bird_scale(-31), bird_scale(-15), bird_scale(8), c.gold)
-    draw_bird_fan(BIRD_SHAPES.tail_top_inner, c.light)
-    screen:fill_circle(bird_scale(-30), bird_scale(-15), bird_scale(6), c.light)
-    draw_bird_fan(BIRD_SHAPES.tail_bottom_outer, c.gold)
-    screen:fill_circle(bird_scale(-31), bird_scale(14), bird_scale(6), c.gold)
-    draw_bird_fan(BIRD_SHAPES.tail_bottom_inner, c.yellow)
-    screen:fill_circle(bird_scale(-30), bird_scale(14), bird_scale(4), c.yellow)
+    ctx.fillStyle = c.gold
+    ctx:fillPolygon(p.tail_top_outer)
+    ctx:fillCircle(bird_scale(-31), bird_scale(-15), bird_scale(8))
+    ctx.fillStyle = c.light
+    ctx:fillPolygon(p.tail_top_inner)
+    ctx:fillCircle(bird_scale(-30), bird_scale(-15), bird_scale(6))
+    ctx.fillStyle = c.gold
+    ctx:fillPolygon(p.tail_bottom_outer)
+    ctx:fillCircle(bird_scale(-31), bird_scale(14), bird_scale(6))
+    ctx.fillStyle = c.yellow
+    ctx:fillPolygon(p.tail_bottom_inner)
+    ctx:fillCircle(bird_scale(-30), bird_scale(14), bird_scale(4))
 
-    draw_bird_fan(BIRD_SHAPES.crest, c.gold)
-    screen:fill_circle(bird_scale(0), bird_scale(-32), bird_scale(3), c.gold)
-    screen:fill_triangle(bird_scale(-2), bird_scale(-29), bird_scale(1), bird_scale(-33), bird_scale(11), bird_scale(-23), c.light)
+    ctx.fillStyle = c.gold
+    ctx:fillPolygon(p.crest)
+    ctx:fillCircle(bird_scale(0), bird_scale(-32), bird_scale(3))
+    ctx.fillStyle = c.light
+    ctx:fillTriangle(bird_scale(-2), bird_scale(-29), bird_scale(1), bird_scale(-33), bird_scale(11), bird_scale(-23))
 
-    draw_bird_fan(BIRD_SHAPES.body_outer, c.gold)
-    draw_bird_fan(BIRD_SHAPES.body_inner, c.yellow)
-    screen:fill_circle(bird_scale(12), bird_scale(-8), bird_scale(16), c.gold)
-    screen:fill_circle(bird_scale(12), bird_scale(-9), bird_scale(14), c.yellow)
-    draw_bird_fan(BIRD_SHAPES.breast, c.belly)
+    ctx.fillStyle = c.gold
+    ctx:fillPolygon(p.body_outer)
+    ctx.fillStyle = c.yellow
+    ctx:fillPolygon(p.body_inner)
+    ctx.fillStyle = c.gold
+    ctx:fillCircle(bird_scale(12), bird_scale(-8), bird_scale(16))
+    ctx.fillStyle = c.yellow
+    ctx:fillCircle(bird_scale(12), bird_scale(-9), bird_scale(14))
+    ctx.fillStyle = c.belly
+    ctx:fillPolygon(p.breast)
 
-    draw_bird_fan(BIRD_SHAPES.wing_outer, c.gold, wing_shift)
-    screen:fill_circle(bird_scale(-20), bird_scale(-1 + wing_shift), bird_scale(8), c.gold)
-    draw_bird_fan(BIRD_SHAPES.wing_inner, c.light, wing_shift)
-    screen:fill_circle(bird_scale(-19), bird_scale(-2 + wing_shift), bird_scale(5), c.light)
-    screen:line(bird_scale(-22), bird_scale(4 + wing_shift), bird_scale(-12), bird_scale(8 + wing_shift), c.gold)
-    screen:line(bird_scale(-20), bird_scale(8 + wing_shift), bird_scale(-13), bird_scale(10 + wing_shift), c.gold)
+    ctx.fillStyle = c.gold
+    ctx:fillPolygon(p.wing_outer[wing_shift])
+    ctx:fillCircle(bird_scale(-20), bird_scale(-1 + wing_shift), bird_scale(8))
+    ctx.fillStyle = c.light
+    ctx:fillPolygon(p.wing_inner[wing_shift])
+    ctx:fillCircle(bird_scale(-19), bird_scale(-2 + wing_shift), bird_scale(5))
+    ctx.strokeStyle = c.gold
+    ctx:line(bird_scale(-22) + 0.5, bird_scale(4 + wing_shift) + 0.5, bird_scale(-12) + 0.5, bird_scale(8 + wing_shift) + 0.5)
+    ctx:line(bird_scale(-20) + 0.5, bird_scale(8 + wing_shift) + 0.5, bird_scale(-13) + 0.5, bird_scale(10 + wing_shift) + 0.5)
 
-    draw_bird_fan(BIRD_SHAPES.beak_top, c.beak_light)
-    draw_bird_fan(BIRD_SHAPES.beak_bottom, c.beak)
-    screen:fill_triangle(bird_scale(22), bird_scale(1), bird_scale(35), bird_scale(2), bird_scale(22), bird_scale(5), c.mouth)
+    ctx.fillStyle = c.beak_light
+    ctx:fillPolygon(p.beak_top)
+    ctx.fillStyle = c.beak
+    ctx:fillPolygon(p.beak_bottom)
+    ctx.fillStyle = c.mouth
+    ctx:fillTriangle(bird_scale(22), bird_scale(1), bird_scale(35), bird_scale(2), bird_scale(22), bird_scale(5))
 
-    screen:fill_round_rect(bird_scale(10), bird_scale(-18), bird_scale(14), bird_scale(20), bird_scale(7), c.white)
-    screen:fill_round_rect(bird_scale(18), bird_scale(-14), bird_scale(6), bird_scale(14), bird_scale(3), c.iris)
-    screen:fill_round_rect(bird_scale(21), bird_scale(-10), bird_scale(5), bird_scale(9), bird_scale(2), c.pupil)
-    screen:fill_rect(bird_scale(21), bird_scale(-11), bird_scale(3), bird_scale(3), c.white)
+    ctx.fillStyle = c.white
+    ctx:fillRoundRect(bird_scale(10), bird_scale(-18), bird_scale(14), bird_scale(20), bird_scale(7))
+    ctx.fillStyle = c.iris
+    ctx:fillRoundRect(bird_scale(18), bird_scale(-14), bird_scale(6), bird_scale(14), bird_scale(3))
+    ctx.fillStyle = c.pupil
+    ctx:fillRoundRect(bird_scale(21), bird_scale(-10), bird_scale(5), bird_scale(9), bird_scale(2))
+    ctx.fillStyle = c.white
+    ctx:fillRect(bird_scale(21), bird_scale(-11), bird_scale(3), bird_scale(3))
 
-    screen:restore()
+    ctx:restore()
 end
 
 local function draw_particles()
+    local color
     for i = 1, #particles do
         local particle = particles[i]
-        screen:fill_circle(math.floor(particle.x), math.floor(particle.y), particle.radius, particle.color)
+        if particle.color ~= color then
+            color = particle.color
+            ctx.fillStyle = color
+        end
+        ctx:fillCircle(math.floor(particle.x), math.floor(particle.y), particle.radius)
     end
 end
 
 local function draw_scoreboard()
     local pill_w = 70
     local pill_x = width - pill_w - 10
-    screen:fill_round_rect(pill_x + 2, 12, pill_w, 30, 10, rgb(38, 116, 138))
-    screen:fill_round_rect(pill_x, 10, pill_w, 30, 10, rgb(PANEL_R, PANEL_G, PANEL_B))
-    screen:text(pill_x + 8, 14, "BEST", { color = rgb(74, 116, 130), font_size = 9 })
-    screen:text(pill_x + 43, 13, tostring(best_score), { color = rgb(TEXT_R, TEXT_G, TEXT_B), font_size = 15 })
+    ctx.fillStyle = COLORS.best_shadow
+    ctx:fillRoundRect(pill_x + 2, 12, pill_w, 30, 10)
+    ctx.fillStyle = COLORS.panel
+    ctx:fillRoundRect(pill_x, 10, pill_w, 30, 10)
+    ctx.textAlign = "left"
+    ctx.textBaseline = "top"
+    ctx.font = "9px sans-serif"
+    ctx.fillStyle = COLORS.best_label
+    ctx:fillText("BEST", pill_x + 8, 14)
+    ctx.font = "15px sans-serif"
+    ctx.fillStyle = COLORS.text
+    ctx:fillText(tostring(best_score), pill_x + 43, 13)
 
     if state == "playing" then
         local score_text = tostring(score)
-        local options = { color = rgb(255, 255, 255), font_size = 34 }
-        local score_w = screen:measure_text(score_text, options)
-        local score_x = (width - score_w) // 2
-        screen:text(score_x + 2, 10, score_text, { color = rgb(35, 110, 132), font_size = 34 })
-        screen:text(score_x, 8, score_text, options)
+        ctx.textAlign = "center"
+        ctx.font = "34px sans-serif"
+        ctx.fillStyle = COLORS.score_shadow
+        ctx:fillText(score_text, width / 2 + 2, 10)
+        ctx.fillStyle = COLORS.white
+        ctx:fillText(score_text, width / 2, 8)
     end
 end
 
+local PANEL_WIDTH = math.min(width - 32, 276)
+local TITLE_BOX = { maxWidth = PANEL_WIDTH - 28 }
+local DETAIL_BOX = { maxWidth = PANEL_WIDTH - 32, ellipsis = true }
+
 local function draw_center_panel(title, detail, action, accent_color)
-    local panel_w = math.min(width - 32, 276)
+    local panel_w = PANEL_WIDTH
     local panel_h = 116
     local panel_x = (width - panel_w) // 2
     local panel_y = state == "title" and 52 or 70
 
-    screen:fill_round_rect(panel_x + 5, panel_y + 6, panel_w, panel_h, 16, rgb(40, 116, 137))
-    screen:fill_round_rect(panel_x, panel_y, panel_w, panel_h, 16, rgb(PANEL_R, PANEL_G, PANEL_B))
-    screen:stroke_round_rect(panel_x, panel_y, panel_w, panel_h, 16, rgb(PANEL_BORDER_R, PANEL_BORDER_G, PANEL_BORDER_B))
-    screen:fill_round_rect(panel_x + 16, panel_y + 13, 46, 6, 3, accent_color)
-    center_text(panel_x + 14, panel_y + 22, panel_w - 28, 30, title, { color = rgb(TEXT_R, TEXT_G, TEXT_B), font_size = 24 })
-    center_text(panel_x + 16, panel_y + 52, panel_w - 32, 18, detail, { color = rgb(76, 111, 124), font_size = 12 })
+    ctx.fillStyle = COLORS.panel_shadow
+    if panel_w > 0 then ctx:fillRoundRect(panel_x + 5, panel_y + 6, panel_w, panel_h, 16) end
+    ctx.fillStyle = COLORS.panel
+    if panel_w > 0 then
+        ctx:fillRoundRect(panel_x, panel_y, panel_w, panel_h, 16)
+        ctx.strokeStyle = COLORS.panel_border
+        ctx:strokeRoundRect(panel_x + STROKE_INSET, panel_y + STROKE_INSET,
+            panel_w - STROKE_WIDTH, panel_h - STROKE_WIDTH, 16 - STROKE_INSET)
+    end
+    ctx.fillStyle = accent_color
+    ctx:fillRoundRect(panel_x + 16, panel_y + 13, 46, 6, 3)
+    local center_x = panel_x + panel_w / 2
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    ctx.font = "24px sans-serif"
+    ctx.fillStyle = COLORS.text
+    ctx:fillTextBox(title, center_x, panel_y + 37, TITLE_BOX)
+    ctx.font = "12px sans-serif"
+    ctx.fillStyle = COLORS.panel_detail
+    ctx:fillTextBox(detail, center_x, panel_y + 61, DETAIL_BOX)
 
     local button_w = math.min(170, panel_w - 48)
     local button_x = panel_x + (panel_w - button_w) // 2
-    screen:fill_round_rect(button_x, panel_y + 79, button_w, 27, 10, accent_color)
-    center_text(button_x, panel_y + 79, button_w, 27, action, { color = rgb(255, 255, 255), font_size = 13 })
+    ctx.fillStyle = accent_color
+    if button_w > 0 then ctx:fillRoundRect(button_x, panel_y + 79, button_w, 27, 10) end
+    ctx.font = "13px sans-serif"
+    ctx.fillStyle = COLORS.white
+    ctx:fillText(action, center_x, panel_y + 92)
 end
 
 local function action_label(verb)
@@ -527,7 +617,7 @@ local function action_label(verb)
 end
 
 local function render()
-    screen:begin({ clear = rgb(SKY_R, SKY_G, SKY_B) })
+    screen:beginFrame(FRAME_OPTIONS)
     draw_background()
 
     for i = 1, #pipes do
@@ -539,12 +629,12 @@ local function render()
     draw_scoreboard()
 
     if state == "title" then
-        draw_center_panel("FLAPPY FLIGHT", "THREAD THE GATES", action_label("fly"), rgb(ACCENT_R, ACCENT_G, ACCENT_B))
+        draw_center_panel("FLAPPY FLIGHT", "THREAD THE GATES", action_label("fly"), COLORS.accent)
     elseif state == "crashed" then
-        draw_center_panel("ROUND OVER", "SCORE " .. tostring(score) .. "  /  BEST " .. tostring(best_score), action_label("retry"), rgb(DANGER_R, DANGER_G, DANGER_B))
+        draw_center_panel("ROUND OVER", "SCORE " .. tostring(score) .. "  /  BEST " .. tostring(best_score), action_label("retry"), COLORS.danger)
     end
 
-    screen:present()
+    screen:endFrame()
 end
 
 local function circle_rect_hit(cx, cy, radius, rx, ry, rw, rh)
@@ -604,7 +694,7 @@ local function update_playing()
 end
 
 local function init_input()
-    if INPUT_MODE ~= "button" and screen_info.touch_available then
+    if INPUT_MODE ~= "button" and screen_info.touch then
         input_mode = "display_touch"
         return true
     end
@@ -634,11 +724,12 @@ local function init_input()
 end
 
 local function consume_input_tap()
+    local touched = false
+    for event in screen:events() do
+        touched = touched or event.type == "down"
+    end
     if input_mode == "display_touch" then
-        local down = #screen:touch().points > 0
-        local tapped = down and not touch_down
-        touch_down = down
-        return tapped
+        return touched
     end
 
     if input_mode == "button" then
@@ -691,6 +782,8 @@ local run_ok, run_err = xpcall(function()
         return
     end
 
+    ctx = screen:getContext("2d")
+    ctx.lineWidth = STROKE_WIDTH
     init_audio()
     reset_round("title")
 
@@ -701,7 +794,9 @@ local run_ok, run_err = xpcall(function()
         print(string.format("[flappybird] button gpio=%d active_level=%d", BUTTON_PIN, button_active_level))
     end
 
+    -- The simulation advances one fixed step per frame, so each frame is paced to FRAME_MS.
     for _ = 1, RUN_TIME_MS // FRAME_MS do
+        local frame_started = time.millis()
         drain_sfx()
 
         local tapped = consume_input_tap()
@@ -728,7 +823,8 @@ local run_ok, run_err = xpcall(function()
         update_particles()
         render()
         frame_count = frame_count + 1
-        time.sleep_ms(FRAME_MS)
+        local rest = FRAME_MS - (time.millis() - frame_started)
+        if rest > 0 then time.sleep_ms(rest) end
     end
 end, tostring)
 

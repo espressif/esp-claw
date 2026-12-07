@@ -4,12 +4,24 @@ An interactive Job can wait for LVGL together with IPC sources using `thread.ipc
 
 This document is an API guide for building LVGL UIs from Lua with the `lvgl` module.
 
+## LVGL or display
+
+`lvgl` and `display` complement each other; a job uses one of them to own the screen.
+
+| Building | Use |
+| --- | --- |
+| Widgets, forms, settings, lists, scrolling, keyboards | `lvgl` |
+| Games, animations, gauges, charts, data visualization, camera overlays | `display` |
+| A widget interface with a custom-drawn area | `lvgl` owns the screen; draw the area into a `display.OffscreenCanvas` and show it with `picture:set_pixels(canvas)` |
+
+The `display` README shows a complete example of a slider driving a gauge drawn on an OffscreenCanvas.
+
 ## Core Rules
 
 - Import the module with `local lvgl = require("lvgl")`.
 - Call `lvgl.init([opts])` before creating screens or widgets.
 - All widget operations are userdata methods. Use `btn:set_text("OK")`, not `lvgl.set_text(btn, "OK")`.
-- Only one Lua script can own the LVGL runtime at a time. Do not use `display.open(...)` and `lvgl.init(...)` together.
+- Only one Lua script can own the LVGL runtime at a time. Do not use `display.open(...)` and `lvgl.init(...)` together; `display.OffscreenCanvas` objects work alongside LVGL.
 - Call `lvgl.deinit()` before the script exits. The module also cleans up automatically if the owner script exits unexpectedly.
 - Object handles become invalid after `obj:delete()`, after a parent object is deleted, or after `lvgl.deinit()`.
 - After registering events, call `lvgl.run()` or repeatedly call `lvgl.process_events(...)`; otherwise Lua callbacks will not run.
@@ -87,30 +99,25 @@ token; internal native children may have no token. Tokens become invalid when
 the object is deleted or the UI runtime is replaced; node indices are only
 positions in that inspection result.
 
-`lvgl.screenshot(path, {max_bytes=4194304}?)` renders the active application
-screen and saves a lossless PNG. It captures the application's LVGL scene,
-not physical scanout or system overlay layers. Firmware without snapshot support
-returns `not_supported`.
-The `.png` path must be writable DATA and must not exist. Success returns
-`{path,mime_type="image/png",width,height,bytes,captured_at_us}`; the timestamp is
-a decimal string of monotonic device microseconds. The PNG can be passed to
+`lvgl.screenshot()` renders the active application screen into a `BGR3`
+`image.frame` and returns it, or `nil,detail`. It captures the application's
+LVGL scene, not physical scanout or system overlay layers. Firmware without
+snapshot support returns `not_supported`; screens above
+`LUA_IMAGE_MAX_PIXELS` return `too_large`. The frame (`width * height * 3`
+bytes) lives in PSRAM outside the job memory budget; release it with `<close>`.
+Save it with `image.save_file(path, frame)`, where `.jpg` gives a compact JPEG
+and `.png` a lossless PNG; either file can be passed to
 `llm_inspect.inspect_image` when that module is available.
 
-Snapshots use the calling job's allocation budget, with dimensions up to 4096
-and a `max_bytes` bound of 1–4 MiB for both the native snapshot buffer and the PNG
-output. UI lock acquisition has a timeout; rendering checks cancellation before
-and after the native renderer, which cannot be preempted mid-call. PNG encoding
-runs after unlocking and checks cancellation each row. Existing files are never overwritten;
-partial new output is removed on failure. Small memory budgets may reject capture
-even when the display itself is running. Inspection never allocates Lua tables
-while holding UI locks.
+UI lock acquisition has a timeout; rendering checks cancellation before and
+after the native renderer, which cannot be preempted mid-call. Inspection never
+allocates Lua tables while holding UI locks.
 
-`lvgl.test_event({target=...,event="clicked"|"pressed"|"released"})` dispatches
+`lvgl.dispatch_event({target=...,event="clicked"|"pressed"|"released"})` dispatches
 an explicitly synthetic widget event. It returns `{status="accepted",synthetic=true}`;
 the owning UI job executes queued Lua callbacks when it calls `process_events`
-or `run`. Callbacks now receive `{synthetic=boolean}`; existing no-argument
-callbacks remain compatible. Coalesced events report synthetic=true if any
-coalesced event was synthetic. Hidden, disabled, deleted or inactive-screen
+or `run`. Callbacks receive `{synthetic=boolean}` and may ignore it. Coalesced
+events report synthetic=true if any coalesced event was synthetic. Hidden, disabled, deleted or inactive-screen
 targets fail. This tests event handling, not touch hit-testing or pointer physics,
 and it does not simulate all widget state changes normally driven by an input
 device. Observe the resulting tree/screenshot rather than assuming completion.
@@ -184,7 +191,7 @@ Basic widgets:
 - `lvgl.bar(parent, { min = 0, max = 100, value = 50 })`
 - `lvgl.slider(parent, { min = 0, max = 100, value = 50 })`
 - `lvgl.arc(parent, { min = 0, max = 100, value = 50 })`
-- `lvgl.scale(parent, { min = 0, max = 100, value = 50 })`
+- `lvgl.scale(parent, { min = 0, max = 100 })`
 - `lvgl.checkbox(parent, { text = "Enable", checked = true })`
 - `lvgl.switch(parent, { checked = true })`
 - `lvgl.dropdown(parent, { options = {"A", "B"}, selected = 1 })`
@@ -218,22 +225,25 @@ Lua index convention:
 - tabview active indexes are 1-based
 - tileview `col` and `row` are 1-based
 
-Widget-specific `opts`:
+Widget-specific `opts`, accepted in addition to the common options below:
 
+- `label`, `button`: `text`
+- `bar`, `slider`: `min`, `max`, `value`
 - `image`: `src`
 - `line`: `points`, `y_invert`
-- `arc`: `start_angle`, `end_angle`, `bg_start_angle`, `bg_end_angle`, `rotation`, `mode`
+- `arc`: `min`, `max`, `value`, `start_angle`, `end_angle`, `bg_start_angle`, `bg_end_angle`, `rotation`, `mode`
 - `spinner`: `anim_ms`, `arc_sweep`
-- `scale`: `mode`, `total_ticks`, `major_tick_every`, `label_show`, `angle_range`, `rotation`
-- `checkbox`, `switch`: `checked`
-- `dropdown`: `options`, `selected`, `dir`, `symbol`
+- `scale`: `min`, `max`, `mode`, `total_ticks`, `major_tick_every`, `label_show`, `angle_range`, `rotation`
+- `checkbox`: `text`, `checked`
+- `switch`: `checked`
+- `dropdown`: `text`, `options`, `selected`, `dir`, `symbol`
 - `roller`: `options`, `selected`, `mode`, `visible_rows`
 - `keyboard`: `mode`, `popovers`, `textarea`
-- `textarea`: `placeholder`, `one_line`, `password`, `max_length`, `accepted_chars`
+- `textarea`: `text`, `placeholder`, `one_line`, `password`, `max_length`, `accepted_chars`
 - `table`: `rows`, `cols`, `cells`, `column_widths`
 - `buttonmatrix`: `map`, `one_checked`
 - `calendar`: `today`, `shown`, `highlighted`, `day_names`
-- `canvas`: `w`, `h`, `color_format`
+- `canvas`: `color_format`; give both `w` and `h` to allocate its pixel buffer
 - `chart`: `type`, `point_count`, `min`, `max`, `update_mode`
 - `imagebutton`: `src`
 - `led`: `color`, `brightness`, `on`
@@ -245,15 +255,15 @@ Widget-specific `opts`:
 
 ## Common Options
 
-Most widgets support:
+Every widget constructor accepts:
 
-- Position and size: `x`, `y`, `w`, `h`, `align`. Without `align`, `x`/`y` are measured from the parent's top-left; with `align`, they are offsets from that anchor. `obj:set_pos(x, y)` keeps the current anchor.
-- Text: `text`
-- Numeric values: `min`, `max`, `value`
+- Position and size: `x`, `y`, `w`, `h`, `align`. Without `align`, `x`/`y` are measured from the parent's top-left; with `align`, they are offsets from that anchor. `obj:set_pos(x, y)` keeps the current anchor. `w` and `h` apply independently and must be positive.
 - Style: `bg_color`, `text_color`, `border_color`, `bg_opa`, `opa`,
   `radius`, `border_width`, `pad`, `pad_row`, `pad_column`,
   `line_color`, `line_width`, `arc_width`, `font`
-- Text alignment inside the widget: `text_align = "auto" | "left" | "center" | "right"`. It only shows on widgets wider than their text, e.g. labels created with both `w` and `h`; `align` moves the whole widget instead.
+- Text alignment inside the widget: `text_align = "auto" | "left" | "center" | "right"`. It only shows on widgets wider than their text, e.g. labels created with a `w`; `align` moves the whole widget instead.
+
+Every options table, including those of `lvgl.init`, `lvgl.run`, `lvgl.font_load`, `lvgl.inspect`, `lvgl.dispatch_event`, `set_style`, `set_flex`, `set_grid`, `set_grid_cell`, `set_scroll`, and `span:set_style`, accepts only its documented keys; any other key raises an error naming it.
 
 Colors can be strings or numbers:
 
@@ -434,8 +444,7 @@ Basic methods:
 - `bar/slider/arc/scale/dropdown/roller/checkbox/switch/spinbox:get_value()`
 - `bar/slider/arc/scale/spinbox:set_range(min, max)`
 - `screen:load()`
-- `image:set_raw_rgb565(width, height, data[, opts])` -> true
-- `image:set_raw_argb8888(width, height, data)` -> true
+- `image:set_pixels(source[, { x, y, w, h }])` -> true
 - `image:set_pivot(x, y)` -> true
 - `image:set_rotation(angle)` -> true
 - `line:set_points({{x=0,y=0}, {x=20,y=20}, ...})` -> true
@@ -531,11 +540,15 @@ Basic methods:
 
 `lvgl.demo(name)` requires an initialized LVGL runtime. Available demo names depend on firmware LVGL demo build flags.
 
-## Raw Images And Dynamic Lines
+## Pixel Images And Dynamic Lines
 
-Raw image setters accept tightly packed pixel strings. RGB565 uses little-endian bytes by default; `{swapped=true}` accepts big-endian RGB565. ARGB8888 uses B, G, R, A byte order. The string length must equal `width * height * bytes_per_pixel`. Dimensions must be positive integers; height is limited to 65535 pixels, and maximum width depends on pixel format and firmware. Oversized images raise an error.
+`image:set_pixels(source[, rect])` copies a `display.OffscreenCanvas` or an `image.frame` into the image; the source may be closed or redrawn right after the call. `rgb565` canvases and `RGBP` frames are stored as LVGL RGB565, `rgb888` canvases and `BGR3` frames as RGB888, and `argb8888` canvases as premultiplied ARGB8888, so their transparency composites over the widgets below. Frames in any other format raise an error; convert them first with `image.convert(frame, image.RGB565)`.
 
-Uploads replace the previous source. Argument, allocation, or unsupported-format errors leave the previous image intact. Lua strings and image frames may be released immediately after upload.
+Without `rect`, the whole image is replaced. The buffer is reused when the size and format match the current image and allocated otherwise. With `rect` (`{ x, y, w, h }` in source pixels; omitted fields extend to the source's edge), only that area is copied into the current image and only that part of the widget is redrawn. This never allocates and raises an error unless the current image came from `set_pixels` with the same size and format. To animate a custom area inside an LVGL interface, upload the canvas once, then redraw it each frame and call `set_pixels(canvas, changed_rect)`.
+
+To show pixels generated as a Lua string, draw them into a canvas with `canvas:getContext("2d"):blit(0, 0, bytes, { width = w, height = h, format = "rgb565" })` and upload the canvas.
+
+Errors leave the current image intact.
 
 `set_rotation(angle)` accepts an integer in tenths of a degree, clockwise, normalized modulo 3600. `set_pivot(x, y)` uses pixel coordinates. Pivot and line coordinates must be integers in `[-32768, 32767]`. Image rotation requires firmware draw support for its color format.
 
@@ -546,7 +559,7 @@ local image = require("image")
 local source <close> = image.load_file(path)
 local cover <close> = image.resize(source, { width = 148, height = 148, format = image.RGB565 })
 local picture = lvgl.image(scr, { w = 148, h = 148 })
-picture:set_raw_rgb565(148, 148, cover:data())
+picture:set_pixels(cover)
 picture:set_pivot(74, 74)
 picture:set_rotation(450)
 ```
@@ -559,7 +572,7 @@ Line construction and `set_points()` accept 2–1024 point tables; omitted coord
 - Some widgets and demos depend on LVGL `LV_USE_*` build flags; disabled entries raise a Lua error such as `not enabled in firmware`.
 - `lvgl.font_load(...)` requires LVGL `tiny_ttf` support.
 - Image decoders and general filesystem setup are not wrapped.
-- Constructor `src` and `imagebutton:set_src(...)` pass string sources to LVGL; loading them depends on firmware FS/decoder setup. `image` raw setters bypass file decoding.
+- Constructor `src` and `imagebutton:set_src(...)` pass string sources to LVGL; loading them depends on firmware FS/decoder setup. `image:set_pixels` bypasses file decoding.
 - Canvas supports background fill, pixel read/write, and RGB565 pixel uploads. Advanced drawing layers are not available.
 - Chart cursors and other advanced chart APIs are not wrapped.
 - Span and chart series handles support only their documented methods, not general widget methods such as `set_pos`.

@@ -8,16 +8,15 @@
 #include <setjmp.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "claw_lua_module.h"
 #include "claw_png.h"
-#include "esp_heap_caps.h"
 #include "png.h"
 
 #define PNG_MAX_FILE_BYTES (8U * 1024U * 1024U)
 #define PNG_MAX_DIMENSION 4096U
 #define PNG_RGB_CHANNELS 3U
-#define PNG_FRAME_ALIGNMENT 16U
 
 typedef struct {
     lua_State *L;
@@ -117,10 +116,11 @@ static esp_err_t png_decode(png_reader_t *reader, lua_image_view_t *out)
         return ESP_ERR_INVALID_RESPONSE;
     }
     size_t bytes = stride * height;
-    reader->pixels = heap_caps_aligned_calloc(PNG_FRAME_ALIGNMENT, 1, bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    reader->pixels = lua_image_alloc_pixels(reader->L, bytes);
     if (reader->pixels == NULL) {
         return ESP_ERR_NO_MEM;
     }
+    memset(reader->pixels, 0, bytes);
     for (int pass = 0; pass < passes; ++pass) {
         for (png_uint_32 row = 0; row < height; ++row) {
             png_reader_check_stop(reader);
@@ -194,7 +194,8 @@ static bool png_write_cancelled(void *ctx)
     return claw_lua_runtime_stop_requested(ctx);
 }
 
-static esp_err_t png_encode(const char *path, const lua_image_view_t *view, claw_lua_buffer_handle_t row, lua_State *L)
+static esp_err_t png_encode(const char *path, const lua_image_view_t *view, claw_lua_buffer_handle_t row, lua_State *L,
+                            size_t *bytes)
 {
     claw_png_format_t format;
     size_t pixel_bytes = PNG_RGB_CHANNELS;
@@ -238,12 +239,12 @@ static esp_err_t png_encode(const char *path, const lua_image_view_t *view, claw
         .cancelled = png_write_cancelled,
         .ctx = L,
     };
-    size_t bytes;
-    return claw_png_write(&config, &bytes);
+    return claw_png_write(&config, bytes);
 }
 
-esp_err_t lua_image_png_write(lua_State *L, const char *path, const lua_image_source_t *source)
+esp_err_t lua_image_png_write(lua_State *L, const char *path, const lua_image_source_t *source, size_t *bytes)
 {
+    *bytes = 0;
     if (!png_dimensions_valid(source->width, source->height)) {
         return ESP_ERR_INVALID_SIZE;
     }
@@ -263,9 +264,9 @@ esp_err_t lua_image_png_write(lua_State *L, const char *path, const lua_image_so
         }
 
         lua_image_view_t view = {0};
-        err = lua_image_convert_view(source, format, &view);
+        err = lua_image_convert_view(L, source, format, &view);
         if (err == ESP_OK) {
-            err = png_encode(path, &view, row, L);
+            err = png_encode(path, &view, row, L, bytes);
         }
         lua_image_release_view(&view);
     }

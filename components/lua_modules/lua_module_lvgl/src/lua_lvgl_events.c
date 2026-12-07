@@ -9,11 +9,11 @@
  *     into the Lua state directly: the script lives on a separate Lua runtime
  *     job task, and the Lua VM is single-threaded per state. Instead the
  *     trampoline only enqueues the matching `lua_lvgl_event_sub_t *` onto
- *     `s_lvgl.event_queue_head/tail`.
+ *     the state's `event_queue_head/tail`.
  *
  *   - The script periodically calls `lvgl.process_events([timeout_ms])` or
  *     `lvgl.run([opts])`. Both run on the script task. They pop subs off
- *     the queue (under lua_lvgl_lock()), then drop the lock and invoke
+ *     the queue (under lua_lvgl_lock(L)), then drop the lock and invoke
  *     `lua_pcall` so callbacks may freely call `lvgl.*` (which itself
  *     re-acquires the lock).
  *
@@ -21,7 +21,7 @@
  *     would unref but we might be on the LVGL task (for example inside
  *     `LV_EVENT_DELETE` triggered by `lv_obj_delete()` chained from a
  *     callback handler), the registry ref is appended to
- *     `s_lvgl.pending_unrefs` instead. The script task drains that list
+ *     the state's `pending_unrefs` instead. The script task drains that list
  *     during process_events / run / deinit.
  *
  *   - `obj:off()` runs on the script task, so it can free non-queued subs
@@ -38,12 +38,13 @@ static const char *TAG = "lua_lvgl_evt";
 
 static void lua_lvgl_require_event_owner(lua_State *L)
 {
-    esp_err_t err = lua_lvgl_lock();
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    esp_err_t err = lua_lvgl_state_lock(lv);
     if (err != ESP_OK) {
         lua_lvgl_error_esp(L, "lock", err);
     }
-    bool owner = s_lvgl.runtime_initialized && s_lvgl.runtime_owner == L;
-    lua_lvgl_unlock();
+    bool owner = lv->runtime_initialized && lv->runtime_owner == L;
+    lua_lvgl_state_unlock(lv);
     if (!owner) {
         luaL_error(L, "LVGL event callbacks must run on the owning UI job");
     }
@@ -83,7 +84,7 @@ static bool lua_lvgl_event_code_for_name(const char *name, lv_event_code_t *out)
     return false;
 }
 
-void lua_lvgl_queue_pending_unref_locked(int ref)
+void lua_lvgl_queue_pending_unref_locked(lua_lvgl_state_t *lv, int ref)
 {
     lua_lvgl_pending_unref_t *node;
 
@@ -97,15 +98,15 @@ void lua_lvgl_queue_pending_unref_locked(int ref)
         return;
     }
     node->ref = ref;
-    node->next = s_lvgl.pending_unrefs;
-    s_lvgl.pending_unrefs = node;
+    node->next = lv->pending_unrefs;
+    lv->pending_unrefs = node;
 }
 
-void lua_lvgl_drain_pending_unrefs_locked(lua_State *L)
+void lua_lvgl_drain_pending_unrefs_locked(lua_lvgl_state_t *lv, lua_State *L)
 {
-    lua_lvgl_pending_unref_t *node = s_lvgl.pending_unrefs;
+    lua_lvgl_pending_unref_t *node = lv->pending_unrefs;
 
-    s_lvgl.pending_unrefs = NULL;
+    lv->pending_unrefs = NULL;
     while (node) {
         lua_lvgl_pending_unref_t *next = node->next;
 
@@ -117,32 +118,32 @@ void lua_lvgl_drain_pending_unrefs_locked(lua_State *L)
     }
 }
 
-static void lua_lvgl_enqueue_sub_locked(lua_lvgl_event_sub_t *sub)
+static void lua_lvgl_enqueue_sub_locked(lua_lvgl_state_t *lv, lua_lvgl_event_sub_t *sub)
 {
     sub->queued = true;
     sub->queued_us = esp_timer_get_time();
     sub->queue_next = NULL;
-    if (s_lvgl.event_queue_tail) {
-        s_lvgl.event_queue_tail->queue_next = sub;
+    if (lv->event_queue_tail) {
+        lv->event_queue_tail->queue_next = sub;
     } else {
-        s_lvgl.event_queue_head = sub;
+        lv->event_queue_head = sub;
     }
-    s_lvgl.event_queue_tail = sub;
-    claw_lua_ipc_signal(s_lvgl.ipc_owner, CLAW_IPC_LVGL);
+    lv->event_queue_tail = sub;
+    claw_lua_ipc_signal(lv->ipc_owner, CLAW_IPC_LVGL);
 }
 
-static lua_lvgl_event_sub_t *lua_lvgl_dequeue_sub_locked(void)
+static lua_lvgl_event_sub_t *lua_lvgl_dequeue_sub_locked(lua_lvgl_state_t *lv)
 {
-    lua_lvgl_event_sub_t *head = s_lvgl.event_queue_head;
+    lua_lvgl_event_sub_t *head = lv->event_queue_head;
 
     if (!head) {
         return NULL;
     }
-    s_lvgl.event_queue_head = head->queue_next;
+    lv->event_queue_head = head->queue_next;
     head->dispatched_queued_us = head->queued_us;
-    if (!s_lvgl.event_queue_head) {
-        s_lvgl.event_queue_tail = NULL;
-        claw_lua_ipc_clear_signal(s_lvgl.ipc_owner, CLAW_IPC_LVGL);
+    if (!lv->event_queue_head) {
+        lv->event_queue_tail = NULL;
+        claw_lua_ipc_clear_signal(lv->ipc_owner, CLAW_IPC_LVGL);
     }
     head->queue_next = NULL;
     head->queued = false;
@@ -151,7 +152,7 @@ static lua_lvgl_event_sub_t *lua_lvgl_dequeue_sub_locked(void)
     return head;
 }
 
-/* Note: We hold lua_lvgl_lock() because lv_timer_handler is invoked under
+/* Note: We hold lua_lvgl_lock(L) because lv_timer_handler is invoked under
  * that lock by lua_lvgl_task. Coalesce repeated fires while a sub is still
  * pending so the script never gets a queue blowup; for typical UI events
  * (click/value_changed/focus) this matches user expectations of "act on
@@ -160,24 +161,25 @@ static void lua_lvgl_event_trampoline(lv_event_t *e)
 {
     lua_lvgl_event_sub_t *sub = (lua_lvgl_event_sub_t *)lv_event_get_user_data(e);
 
-    if (!sub || sub->dead || sub->callback_ref == LUA_NOREF) {
+    if (!sub || sub->dead || !sub->record || sub->callback_ref == LUA_NOREF) {
         return;
     }
-    sub->synthetic |= lua_lvgl_event_is_synthetic(e);
+    lua_lvgl_state_t *lv = sub->record->state;
+    sub->synthetic |= lua_lvgl_event_is_synthetic(lv, e);
     if (sub->queued) {
         return;
     }
-    lua_lvgl_enqueue_sub_locked(sub);
+    lua_lvgl_enqueue_sub_locked(lv, sub);
 }
 
 /* Free a sub that is NOT in the dispatch queue. Caller holds the lock and
  * is responsible for having already removed it from record->events. */
-static void lua_lvgl_destroy_unqueued_sub_locked(lua_lvgl_event_sub_t *sub)
+static void lua_lvgl_destroy_unqueued_sub_locked(lua_lvgl_state_t *lv, lua_lvgl_event_sub_t *sub)
 {
     if (!sub) {
         return;
     }
-    lua_lvgl_queue_pending_unref_locked(sub->callback_ref);
+    lua_lvgl_queue_pending_unref_locked(lv, sub->callback_ref);
     sub->callback_ref = LUA_NOREF;
     free(sub);
 }
@@ -206,7 +208,7 @@ static void lua_lvgl_detach_sub_locked(lua_lvgl_obj_record_t *record,
     if (sub->queued) {
         sub->dead = true;
     } else {
-        lua_lvgl_destroy_unqueued_sub_locked(sub);
+        lua_lvgl_destroy_unqueued_sub_locked(record->state, sub);
     }
 }
 
@@ -231,7 +233,7 @@ void lua_lvgl_record_release_events_locked(lua_lvgl_obj_record_t *record)
         if (sub->queued) {
             sub->dead = true;
         } else {
-            lua_lvgl_destroy_unqueued_sub_locked(sub);
+            lua_lvgl_destroy_unqueued_sub_locked(record->state, sub);
         }
         sub = next;
     }
@@ -271,7 +273,7 @@ int lua_lvgl_obj_on(lua_State *L)
     sub->callback_ref = callback_ref;
     sub->code = code;
 
-    err = lua_lvgl_lock();
+    err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         luaL_unref(L, LUA_REGISTRYINDEX, callback_ref);
         free(sub);
@@ -279,7 +281,7 @@ int lua_lvgl_obj_on(lua_State *L)
     }
     obj = lua_lvgl_validate_ud_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         luaL_unref(L, LUA_REGISTRYINDEX, callback_ref);
         free(sub);
         return luaL_error(L, "%s", obj_error);
@@ -290,7 +292,7 @@ int lua_lvgl_obj_on(lua_State *L)
     ud->record->events = sub;
     lv_obj_add_event_cb(obj, lua_lvgl_event_trampoline, code, sub);
 
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
 
     /* Return the sub as a light userdata handle. Lua keeps a stable
      * pointer; subsequent obj:off(handle) validates it by walking
@@ -355,7 +357,7 @@ int lua_lvgl_obj_off(lua_State *L)
     const char *obj_error = NULL;
     int removed = 0;
 
-    err = lua_lvgl_lock();
+    err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
     }
@@ -379,18 +381,18 @@ int lua_lvgl_obj_off(lua_State *L)
         lv_event_code_t code = LV_EVENT_ALL;
 
         if (!lua_lvgl_event_code_for_name(name, &code)) {
-            lua_lvgl_unlock();
+            lua_lvgl_unlock(L);
             return luaL_error(L, "lvgl unknown event name: %s", name);
         }
         removed = lua_lvgl_off_matching_locked(ud->record, obj, lua_lvgl_match_code, &code);
     } else {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_argerror(L, 2, "expected handle (light userdata), event name (string), or nothing");
     }
 
     /* obj:off runs on the script task, so we can drain immediately. */
-    lua_lvgl_drain_pending_unrefs_locked(L);
-    lua_lvgl_unlock();
+    lua_lvgl_drain_pending_unrefs_locked(lua_lvgl_state(L), L);
+    lua_lvgl_unlock(L);
 
     lua_pushinteger(L, removed);
     return 1;
@@ -401,25 +403,27 @@ int lua_lvgl_obj_off(lua_State *L)
 static lua_lvgl_event_sub_t *lua_lvgl_pop_event_with_drain(lua_State *L)
 {
     lua_lvgl_event_sub_t *sub;
-    esp_err_t err = lua_lvgl_lock();
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    esp_err_t err = lua_lvgl_state_lock(lv);
 
     if (err != ESP_OK) {
         return NULL;
     }
-    sub = lua_lvgl_dequeue_sub_locked();
-    lua_lvgl_drain_pending_unrefs_locked(L);
-    lua_lvgl_unlock();
+    sub = lua_lvgl_dequeue_sub_locked(lv);
+    lua_lvgl_drain_pending_unrefs_locked(lv, L);
+    lua_lvgl_state_unlock(lv);
     return sub;
 }
 
 static void lua_lvgl_destroy_dead_sub(lua_State *L, lua_lvgl_event_sub_t *sub)
 {
-    esp_err_t err = lua_lvgl_lock();
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    esp_err_t err = lua_lvgl_state_lock(lv);
 
     if (err == ESP_OK) {
-        lua_lvgl_destroy_unqueued_sub_locked(sub);
-        lua_lvgl_drain_pending_unrefs_locked(L);
-        lua_lvgl_unlock();
+        lua_lvgl_destroy_unqueued_sub_locked(lv, sub);
+        lua_lvgl_drain_pending_unrefs_locked(lv, L);
+        lua_lvgl_state_unlock(lv);
     } else {
         /* Lock failed (very unlikely). Best-effort direct unref; we are on
          * the script task so it is safe even without our mutex. */
@@ -443,11 +447,12 @@ static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms, lua_Integer l
         int callback_ref;
 
 #ifdef __EMSCRIPTEN__
-        if (lua_lvgl_lock() == ESP_OK) {
-            if (s_lvgl.runtime_initialized) {
+        lua_lvgl_state_t *lv = lua_lvgl_state(L);
+        if (lua_lvgl_state_lock(lv) == ESP_OK) {
+            if (lv->runtime_initialized) {
                 (void)lv_timer_handler();
             }
-            lua_lvgl_unlock();
+            lua_lvgl_state_unlock(lv);
         }
 #endif
 
@@ -506,9 +511,10 @@ static int lua_lvgl_process_events(lua_State *L)
 {
     lua_lvgl_require_event_owner(L);
     int timeout_ms = lua_isnoneornil(L, 1) ? 0 : (int)luaL_checkinteger(L, 1);
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
     int count;
 
-    if (!s_lvgl.runtime_initialized) {
+    if (!lv->runtime_initialized) {
         return luaL_error(L, "lvgl runtime is not initialized");
     }
     if (timeout_ms < 0) {
@@ -526,10 +532,14 @@ static int lua_lvgl_run(lua_State *L)
     lua_lvgl_require_event_owner(L);
     int period_ms = 200;
     int total = 0;
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
 
-    if (!s_lvgl.runtime_initialized) {
+    if (!lv->runtime_initialized) {
         return luaL_error(L, "lvgl runtime is not initialized");
     }
+    static const char *const run_fields[] = {"period_ms", NULL};
+
+    lua_lvgl_check_opt_fields(L, 1, "run", LUA_LVGL_OPT_FIELDS(run_fields));
     if (lua_lvgl_opt_table(L, 1)) {
         period_ms = lua_lvgl_get_opt_int_field(L, 1, "period_ms", period_ms);
         if (period_ms <= 0) {

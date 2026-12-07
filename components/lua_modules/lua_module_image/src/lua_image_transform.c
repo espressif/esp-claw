@@ -10,14 +10,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "esp_heap_caps.h"
 #include "esp_log.h"
 
 static const char *TAG = "image_transform";
 
 static size_t lua_image_transform_bpp(lua_image_format_t format)
 {
-    return format == LUA_IMAGE_FORMAT_GRAY8 ? 1 : format == LUA_IMAGE_FORMAT_RGB565LE ? 2 : 0;
+    bool supported = format == LUA_IMAGE_FORMAT_GRAY8 || format == LUA_IMAGE_FORMAT_RGB565LE;
+    return supported ? lua_image_format_bytes_per_pixel(format) : 0;
 }
 
 /* Source pixel index of the first pixel in output row oy, and the index step along that row. */
@@ -43,7 +43,7 @@ static void lua_image_transform_row(const lua_image_rect_t *rect, int stride, in
     }
 }
 
-esp_err_t lua_image_transform_view(const lua_image_view_t *src, const lua_image_rect_t *rect, int angle, lua_image_view_t *out)
+esp_err_t lua_image_transform_view(lua_State *L, const lua_image_view_t *src, const lua_image_rect_t *rect, int angle, lua_image_view_t *out)
 {
     if (src == NULL || rect == NULL || out == NULL || src->data == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -72,7 +72,7 @@ esp_err_t lua_image_transform_view(const lua_image_view_t *src, const lua_image_
     int out_height = swap ? rect->width : rect->height;
     size_t row_bytes = (size_t)out_width * bpp;
     size_t output_bytes = row_bytes * (size_t)out_height;
-    uint8_t *buffer = (uint8_t *)heap_caps_aligned_alloc(16, output_bytes, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
+    uint8_t *buffer = lua_image_alloc_pixels(L, output_bytes);
     if (buffer == NULL) {
         ESP_LOGE(TAG, "transform output alloc failed: %u bytes", (unsigned)output_bytes);
         return ESP_ERR_NO_MEM;

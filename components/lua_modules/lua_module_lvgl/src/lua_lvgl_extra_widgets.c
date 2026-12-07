@@ -75,7 +75,7 @@ int lua_lvgl_list_add_text(lua_State *L)
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     const char *text = luaL_checkstring(L, 2);
     lua_lvgl_obj_type_t type;
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *list;
     lv_obj_t *obj;
     const char *obj_error = NULL;
@@ -85,19 +85,19 @@ int lua_lvgl_list_add_text(lua_State *L)
     }
     list = lua_lvgl_validate_ud_locked(ud, &type, &obj_error);
     if (!list) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     if (type != LUA_LVGL_OBJ_LIST) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl list:add_text requires a list object");
     }
     obj = lv_list_add_text(list, text);
     if (!lua_lvgl_push_obj(L, obj, LUA_LVGL_OBJ_LIST_TEXT)) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl object record allocation failed");
     }
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     return 1;
 }
 
@@ -107,7 +107,7 @@ int lua_lvgl_list_add_button(lua_State *L)
     const char *text = luaL_checkstring(L, 2);
     const char *symbol = lua_isnoneornil(L, 3) ? NULL : luaL_checkstring(L, 3);
     lua_lvgl_obj_type_t type;
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *list;
     lv_obj_t *obj;
     const char *obj_error = NULL;
@@ -117,19 +117,19 @@ int lua_lvgl_list_add_button(lua_State *L)
     }
     list = lua_lvgl_validate_ud_locked(ud, &type, &obj_error);
     if (!list) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     if (type != LUA_LVGL_OBJ_LIST) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl list:add_button requires a list object");
     }
     obj = lv_list_add_button(list, symbol, text);
     if (!lua_lvgl_push_obj(L, obj, LUA_LVGL_OBJ_LIST_BUTTON)) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl object record allocation failed");
     }
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     return 1;
 }
 
@@ -140,7 +140,7 @@ int lua_lvgl_table_set_cell(lua_State *L)
     int col = (int)luaL_checkinteger(L, 3);
     const char *text = luaL_checkstring(L, 4);
     lua_lvgl_obj_type_t type;
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *table;
     const char *obj_error = NULL;
 
@@ -150,15 +150,15 @@ int lua_lvgl_table_set_cell(lua_State *L)
     }
     table = lua_lvgl_validate_ud_locked(ud, &type, &obj_error);
     if (!table) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     if (type != LUA_LVGL_OBJ_TABLE) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl table:set_cell requires a table object");
     }
     lv_table_set_cell_value(table, (uint32_t)(row - 1), (uint32_t)(col - 1), text);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -169,7 +169,7 @@ int lua_lvgl_table_get_cell(lua_State *L)
     int row = (int)luaL_checkinteger(L, 2);
     int col = (int)luaL_checkinteger(L, 3);
     lua_lvgl_obj_type_t type;
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *table;
     const char *value;
     const char *obj_error = NULL;
@@ -180,16 +180,16 @@ int lua_lvgl_table_get_cell(lua_State *L)
     }
     table = lua_lvgl_validate_ud_locked(ud, &type, &obj_error);
     if (!table) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     if (type != LUA_LVGL_OBJ_TABLE) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl table:get_cell requires a table object");
     }
     value = lv_table_get_cell_value(table, (uint32_t)(row - 1), (uint32_t)(col - 1));
     lua_pushstring(L, value ? value : "");
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     return 1;
 }
 

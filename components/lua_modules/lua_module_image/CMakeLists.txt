@@ -12,14 +12,15 @@ idf_component_register(
         "src"
         ${platform_dirs}
     INCLUDE_DIRS
-        "src"
+        "include"
     PRIV_INCLUDE_DIRS
+        "src"
         ${platform_dirs}
     REQUIRES
         claw_lua_runtime
+    PRIV_REQUIRES
         claw_utils
         ${jpeg_requires}
         heap
-    PRIV_REQUIRES
         esp_driver_ppa
 )

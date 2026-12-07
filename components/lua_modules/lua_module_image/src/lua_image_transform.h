@@ -20,7 +20,7 @@ extern "C" {
  *
  * On ESP_OK, @p out owns its buffer and must be released with lua_image_release_view().
  */
-esp_err_t lua_image_transform_view(const lua_image_view_t *src, const lua_image_rect_t *rect, int angle, lua_image_view_t *out);
+esp_err_t lua_image_transform_view(lua_State *L, const lua_image_view_t *src, const lua_image_rect_t *rect, int angle, lua_image_view_t *out);
 
 #ifdef __cplusplus
 }

@@ -28,7 +28,8 @@ static void return_frame(void *ctx, const uint8_t *data)
 static int frame_new(lua_State *L)
 {
     const lua_image_frame_info_t info = {.width = 2, .height = 1, .bytes = sizeof(pixels), .pixel_format = "GREY"};
-    if (lua_image_push_frame(L, pixels, sizeof(pixels), &info, return_frame, &returns) != ESP_OK) {
+    lua_image_frame_handle_t frame = lua_image_prepare_frame(L);
+    if (lua_image_adopt_frame(frame, pixels, sizeof(pixels), &info, return_frame, &returns) != ESP_OK) {
         return luaL_error(L, "cannot create test frame");
     }
     return 1;
@@ -99,6 +100,7 @@ static int frame_pattern(lua_State *L)
     size_t bpp = strcmp(fourcc, "RGBP") == 0 ? 2 : 1;
     luaL_argcheck(L, width > 0 && width <= FRAME_PATTERN_MAX_SIDE && height > 0 && height <= FRAME_PATTERN_MAX_SIDE, 1, "expected 1..640 pixels");
     size_t bytes = (size_t)width * (size_t)height * bpp;
+    lua_image_frame_handle_t frame = lua_image_prepare_frame(L);
     uint8_t *data = malloc(bytes);
     if (data == NULL) {
         return luaL_error(L, "cannot allocate pattern");
@@ -108,7 +110,7 @@ static int frame_pattern(lua_State *L)
     }
     lua_image_frame_info_t info = {.width = (int)width, .height = (int)height, .bytes = bytes};
     strlcpy(info.pixel_format, fourcc, sizeof(info.pixel_format));
-    if (lua_image_push_frame(L, data, bytes, &info, free_pattern, NULL) != ESP_OK) {
+    if (lua_image_adopt_frame(frame, data, bytes, &info, free_pattern, NULL) != ESP_OK) {
         free(data);
         return luaL_error(L, "cannot create pattern frame");
     }

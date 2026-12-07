@@ -24,19 +24,19 @@ typedef enum {
  *
  * Only RGB565LE and GRAY8 source formats are supported, and the output format
  * matches the source format. Callers that hold a JPEG / YUYV / RGB888 frame
- * must first lift it to RGB565LE or GRAY8 via lua_image_require_format() /
+ * must first lift it to RGB565LE or GRAY8 via lua_image_get_view() /
  * lua_image_convert_view() and then pass the resulting view here.
  *
  * On ESP_OK, @p out owns its own buffer (out->owned == true) and must be
  * released with lua_image_release_view().
  */
-esp_err_t lua_image_resize_view(const lua_image_view_t *src,
+esp_err_t lua_image_resize_view(lua_State *L, const lua_image_view_t *src,
                                 int dst_width,
                                 int dst_height,
                                 lua_image_resize_filter_t filter,
                                 lua_image_view_t *out);
 
-esp_err_t lua_image_resize_ppa(const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
+esp_err_t lua_image_resize_ppa(lua_State *L, const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
                                lua_image_resize_filter_t filter, lua_image_view_t *out);
 
 #ifdef __cplusplus

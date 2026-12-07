@@ -24,13 +24,16 @@ do local file <close> = assert(io.open(storage.join_path(root, "assets/payload.b
 assert(#payload == 32768 and payload:byte(1) == 0 and payload:byte(256) == 255)
 local bytes = #payload
 payload = nil; collectgarbage("collect")
-local screen <close> = display.open()
-screen:begin({clear=args.color or "#16375A"})
-screen:text(24, 48, args.label or "MCP App E2E", {font_size=24, color=0xFFFFFFFF})
-screen:present()
+local screen <close> = assert(display.open())
+local ctx = screen:getContext("2d")
+screen:beginFrame({clear=args.color or "#16375A"})
+ctx.font, ctx.fillStyle, ctx.textBaseline = "24px sans-serif", "#ffffff", "top"
+ctx:fillText(args.label or "MCP App E2E", 24, 48)
+screen:endFrame()
 if args.capture then
     local path = storage.join_path(storage.get_root_dir(), "mcp-capture-"..runtime.context().job_id..".png")
-    local capture, err = screen:screenshot(path)
+    local frame <close> = assert(screen:screenshot())
+    local capture, err = require("image").save_file(path, frame)
     assert(capture, err and err.message)
     print("MCP_APP_CAPTURE", capture.path)
 end
@@ -154,7 +157,7 @@ def verify(url: str, report: Path, wrapper: Path | None, device_id: str | None):
         logs = client.call('app.logs', dict(job_id=first))
         check('package-local import and binary asset', 'v1' in logs['log'] and '32768' in logs['log'])
         check('incremental App logs', client.call('app.logs', dict(job_id=first,since_seq=logs['log_next_seq']))['log'] == '')
-        check('raw display is owned by App job', display_status()['owner_job_id'] == first)
+        check('raw display is owned by App job', display_status().get('job_id') == first)
         screenshot('app-running',first)
         for tool in ['app.status','app.logs','app.stop']:
             check('cross-session '+tool+' denied', 'error' in stranger.call(tool, dict(job_id=first), allow_error=True))
@@ -164,7 +167,7 @@ def verify(url: str, report: Path, wrapper: Path | None, device_id: str | None):
         check('removal of running App rejected', 'error' in client.call('app.remove', dict(
             app_id=app_id,expected_revision=revision), allow_error=True))
         stop(first)
-        check('display released after stop', not display_status()['opened'])
+        check('display released after stop', display_status()['state'] != 'busy')
         screenshot('launcher-restored')
         check('stale installed revision rejected', 'error' in client.call('app.install', dict(
             app_id=app_id,revision=updated,expected_revision='00000000'), allow_error=True))
@@ -177,7 +180,7 @@ def verify(url: str, report: Path, wrapper: Path | None, device_id: str | None):
         failed = launch(args=dict(fail=True))
         result = wait(failed)
         check('App failure contains traceback', result['status'] == 'failed' and 'MCP_APP_EXPECTED_FAILURE' in json.dumps(result) and 'stack traceback' in json.dumps(result))
-        check('display released on failure', not display_status()['opened'])
+        check('display released on failure', display_status()['state'] != 'busy')
         old = launch(); wait(old, terminal=False)
         new = launch(replace=True); wait(new, terminal=False)
         check('replace waits for previous cleanup', wait(old)['status'] == 'stopped')

@@ -4,7 +4,7 @@
 
 A sole live view may call `frame:send(sender)` with a sender from `thread.ipc.open(job_id)`. Queue admission transfers the native descriptor and invalidates the sending view. On failure the sender retains the frame and can release or retry it. The receiving job waits for `"inbox"`, then uses `local frame <close> = assert(image.receive_frame())`. The payload stays in its original storage. Closing the endpoint releases undispatched frames. Release converted or shared views before moving a frame.
 
-Shared image type and conversion helpers for Lua. Frames produced by `camera` or `image.load_file()` are `image.frame` objects that can be passed to `display` and `vision`.
+Shared image type and conversion helpers for Lua. Frames produced by `camera` or `image.load_file()` are `image.frame` objects that can be passed to `ctx:drawImage()` on a `display` 2D context, or to `lvgl` and `vision` APIs.
 
 ## How to call
 - `local image = require("image")`
@@ -16,8 +16,12 @@ Shared image type and conversion helpers for Lua. Frames produced by `camera` or
   independent `image.frame`. See "Example: crop and rotate" below.
 - `image.load_file(path)` reads an image file and returns an `image.frame`.
 - `image.save_file(path, frame)` saves a frame using the format implied by the
-  file suffix. It returns no values on success.
-- Invalid arguments and image I/O failures raise Lua errors.
+  file suffix, replacing any existing file. It returns
+  `{path,mime_type,width,height,bytes}` on success and `nil,{code,message}` on
+  failure; codes are `invalid_args` (unsupported suffix), `path_denied`,
+  `invalid_state` (released frame), `no_memory`, `too_large`, `cancelled`,
+  `not_supported` and `write_failed`.
+- Other invalid arguments and image read failures raise Lua errors.
 
 ## Format constants
 
@@ -114,7 +118,7 @@ do
 
     local thumb <close> = image.resize(frame, { width = 160, height = 120 })
     local jpeg  <close> = image.convert(thumb, image.JPEG)
-    image.save_file(storage.join_path(storage.get_root_dir(), "thumb.jpg"), jpeg)
+    assert(image.save_file(storage.join_path(storage.get_root_dir(), "thumb.jpg"), jpeg))
 end
 ```
 
@@ -161,20 +165,28 @@ end
 local display = require("display")
 local image   = require("image")
 local storage = require("storage")
-local screen <close> = display.open()
-local info = screen:info()
+local screen <close> = assert(display.open())
+local ctx = screen:getContext("2d")
+
+local function contain(src_w, src_h, w, h)
+    local dw, dh = w, h
+    if w * src_h <= h * src_w then
+        dh = math.max(1, w * src_h // src_w)
+    else
+        dw = math.max(1, h * src_w // src_h)
+    end
+    return (w - dw) // 2, (h - dh) // 2, dw, dh
+end
 
 do
     local frame <close> = image.load_file(storage.join_path(storage.get_root_dir(), "picture.jpg"))
     local rgb565 <close> = image.convert(frame, image.RGB565)
-    screen:begin()
-    screen:image(0, 0, rgb565, {
-        mode = "contain",
-        width = info.width,
-        height = info.height,
-    })
-    screen:present()
-    image.save_file(storage.join_path(storage.get_root_dir(), "copy.jpg"), frame)
+    local info = rgb565:info()
+    local dx, dy, dw, dh = contain(info.width, info.height, screen.width, screen.height)
+    screen:beginFrame()
+    ctx:drawImage(rgb565, dx, dy, dw, dh)
+    screen:endFrame()
+    assert(image.save_file(storage.join_path(storage.get_root_dir(), "copy.jpg"), frame))
 end
 ```
 
@@ -184,10 +196,12 @@ report `pixel_format = "RGB3"` (RGB888), including for grayscale, palette, and
 interlaced images. PNG decoding discards alpha, preserves RGB values, and scales
 16-bit samples to 8 bits.
 
-PNG reads use the runtime's SYSTEM and DATA path permissions. PNG saves create
-a new file in writable DATA and raise an error if the path already exists.
-The RGB PNG uses lossless DEFLATE storage blocks. YUV and JPEG/MJPEG frames are
-converted to RGB before writing.
+Reads use the runtime's SYSTEM and DATA path permissions; saves need a writable
+DATA path. A failed save removes its partial output, so an overwritten file is
+lost. The RGB PNG uses lossless DEFLATE storage blocks; YUV and JPEG/MJPEG
+frames are converted to RGB before writing. JPEG saves store JPEG/MJPEG frames
+as is and stream other frames through a baseline encoder at quality 80 without
+a full-frame copy for RGB565/RGB888/BGR888 sources. Output is limited to 8 MiB.
 
 ```lua
 local image = require("image")
@@ -195,7 +209,7 @@ local storage = require("storage")
 
 local root = storage.get_root_dir()
 local frame <close> = image.load_file(storage.join_path(root, "picture.png"))
-image.save_file(storage.join_path(root, "copy.png"), frame)
+assert(image.save_file(storage.join_path(root, "copy.png"), frame))
 ```
 
 ## Resource limits
@@ -209,6 +223,13 @@ before conversion:
   decoding allocates three bytes per output pixel in PSRAM.
 - Conversions and JPEG encoding may allocate additional buffers. PNG saves stream
   one output row at a time.
+- Frame and conversion buffers live outside the job's Lua allocation budget. Each
+  allocation must leave `CONFIG_CLAW_LUA_NATIVE_RESERVE_BYTES` free (512 KiB of
+  PSRAM by default); otherwise the job collects its garbage once to free
+  unreachable frames, then the operation fails with `ESP_ERR_NO_MEM`
+  (`no_memory` from `image.save_file`). Allocations also advance the garbage
+  collector, so frames dropped in a loop are reclaimed without waiting for the
+  Lua heap to grow.
 
 Use camera resolutions and file sizes that fit the available memory budget, and release all `image.frame` views promptly.
 
@@ -221,6 +242,6 @@ local storage        = require("storage")
 
 do
     local frame <close> = camera.get_frame(3000)
-    image.save_file(storage.join_path(storage.get_root_dir(), "snapshot.jpg"), frame)
+    assert(image.save_file(storage.join_path(storage.get_root_dir(), "snapshot.jpg"), frame))
 end
 ```

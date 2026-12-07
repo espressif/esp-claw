@@ -75,7 +75,7 @@ Output follows standard Lua 5.5: `print` writes unchanged to `stdout`; `warn` is
 The model tool accepts an inline result limit of 1–16384 bytes, subject to the host limit. Larger valid results are saved completely in files governed by ownership, quotas, and expiry, with a reference returned to the caller. They are never silently truncated into apparent success. Read logs with `lua_jobs` action `tail`; `since_seq` is a decimal string and `max_bytes` accepts 1–16384.
 
 <Aside type="note">
-  VM memory, module response/file size, result size, inline size, and log size are separate limits. Saving a result to a file does not bypass upstream limits. Use download, chunked reads, or streaming APIs for large files; exceeding a limit fails explicitly.
+  VM memory, module response/file size, result size, inline size, and log size are separate limits. Saving a result to a file does not bypass upstream limits. Use download, chunked reads, or streaming APIs for large files; exceeding a limit fails explicitly. Large native buffers such as image frames are outside VM memory, but each must leave a system memory reserve (512 KiB by default on PSRAM boards); the job collects garbage once before failing.
 </Aside>
 
 The Lua numeric configuration cannot represent every large integer exactly. Use decimal strings for IDs and files or explicit encoding for binary data. JSON conversion rejects duplicate keys, mixed/sparse tables, cycles, and numbers that cannot be represented safely.
@@ -112,9 +112,9 @@ Read job results and logs with `lua_jobs`. Execution errors include bounded trac
 
 The `runtime` module provides four functions: `context`, `modules`, `check` and `resources`. `runtime.resources(resource?)` returns registered resource policies, owners, user counts and claim availability; `display.status()` and `lvgl.status()` add the display owner job. Occupancy does not establish electrical/hardware readiness or grant access to other jobs. Module discovery does not probe hardware; confirm readiness through the module's own API.
 
-LVGL `inspect` reads widget trees, label text, bounds and state; `screenshot` creates a PNG of the active application scene; `test_event` injects an explicitly synthetic widget event. Queries and captures require existing management authority over the UI job; Lua callbacks still execute on its owning job. Immediate drawing uses `screen:screenshot(path)` on the owning job after `present()`. Captures do not include physical-panel readback or system overlay layers.
+LVGL `inspect` reads widget trees, label text, bounds and state; `screenshot` returns the active application scene as an `image.frame`; `dispatch_event` injects an explicitly synthetic widget event. Queries and captures require existing management authority over the UI job; Lua callbacks still execute on its owning job. Immediate drawing uses `screen:screenshot()` on the owning job after `endFrame()`. Save either frame with `image.save_file(path, frame)`: a `.jpg`/`.jpeg` path writes a compact JPEG, `.png` a lossless but uncompressed PNG. Captures do not include physical-panel readback or system overlay layers.
 
-PNGs use a new `.png` path under DATA and return its path, MIME type, dimensions, byte count and monotonic timestamp; pass the path to `llm_inspect.inspect_image` when available. VM memory, a maximum 4 MiB output budget and renderer support apply, with explicit failures. Widget-event tests do not emulate touch hit-testing or a complete input device.
+PNGs use a new `.png` path under DATA and return its path, MIME type, dimensions, byte count and monotonic timestamp; pass the path to `llm_inspect.inspect_image` when available. The system memory reserve, a maximum 4 MiB output budget and renderer support apply, with explicit failures. Widget-event tests do not emulate touch hit-testing or a complete input device.
 
 Full arguments, return values and examples are in <LinkToSource relativePath="components/lua_modules/lua_module_runtime/README.md" />, <LinkToSource relativePath="components/lua_modules/lua_module_lvgl/README.md" /> and <LinkToSource relativePath="components/lua_modules/lua_module_display/README.md" />.
 

@@ -26,10 +26,13 @@
 #include "display_service.h"
 #include "claw_lua_module.h"
 #include "claw_lua_value.h"
+#include "lua_image.h"
 #include "lua_module_storage.h"
 #include "sim_development.h"
 
-extern esp_err_t lua_lvgl_deinit_runtime(void);
+// LVGL file paths resolve against the browser filesystem root.
+#define SIM_LVGL_DATA_ROOT "/"
+
 extern void sim_esp_compat_pump_once(void);
 extern int sim_ipc_lvgl_ready(lua_State *L);
 
@@ -729,7 +732,7 @@ static int lua_camera_info(lua_State *L)
     lua_setfield(L, -2, "width");
     lua_pushinteger(L, height > 0 ? height : 240);
     lua_setfield(L, -2, "height");
-    lua_pushstring(L, "RGBP");
+    lua_pushstring(L, LUA_IMAGE_FOURCC_RGB565LE);
     lua_setfield(L, -2, "pixel_format");
     return 1;
 }
@@ -761,7 +764,7 @@ static int lua_camera_get_frame(lua_State *L)
     lua_setfield(L, -2, "width");
     lua_pushinteger(L, h);
     lua_setfield(L, -2, "height");
-    lua_pushstring(L, "RGBP");
+    lua_pushstring(L, LUA_IMAGE_FOURCC_RGB565LE);
     lua_setfield(L, -2, "pixel_format");
     lua_pushinteger(L, len);
     lua_setfield(L, -2, "bytes");
@@ -863,15 +866,120 @@ static int lua_image_convert(lua_State *L)
     return 1;
 }
 
-static int lua_image_save_file(lua_State *L)
+#define SIM_IMAGE_FRAME_METATABLE "image.frame"
+struct lua_image_frame_t {
+    const uint8_t *data;
+    size_t bytes;
+    lua_image_format_t format;
+    lua_image_frame_info_t info;
+    lua_image_frame_release_fn_t release_cb;
+    void *release_ctx;
+};
+
+static int sim_image_frame_release(lua_State *L)
 {
-    (void)luaL_checkany(L, 1);
-    (void)luaL_checkstring(L, 2);
-    lua_pushboolean(L, 1);
+    struct lua_image_frame_t *frame = luaL_checkudata(L, 1, SIM_IMAGE_FRAME_METATABLE);
+    if (frame->data != NULL && frame->release_cb != NULL) {
+        frame->release_cb(frame->release_ctx, frame->data);
+    }
+    frame->data = NULL;
+    return 0;
+}
+
+static int sim_image_frame_info(lua_State *L)
+{
+    struct lua_image_frame_t *frame = luaL_checkudata(L, 1, SIM_IMAGE_FRAME_METATABLE);
+    lua_newtable(L);
+    lua_pushinteger(L, (lua_Integer)(frame->data != NULL ? frame->bytes : 0));
+    lua_setfield(L, -2, "bytes");
+    lua_pushinteger(L, frame->info.width);
+    lua_setfield(L, -2, "width");
+    lua_pushinteger(L, frame->info.height);
+    lua_setfield(L, -2, "height");
+    lua_pushstring(L, frame->info.pixel_format);
+    lua_setfield(L, -2, "pixel_format");
+    lua_pushinteger(L, (lua_Integer)frame->info.timestamp_us);
+    lua_setfield(L, -2, "timestamp_us");
+    lua_pushboolean(L, frame->data != NULL);
+    lua_setfield(L, -2, "valid");
     return 1;
 }
 
-static int luaopen_image(lua_State *L)
+lua_image_frame_handle_t lua_image_prepare_frame(lua_State *L)
+{
+    struct lua_image_frame_t *frame = lua_newuserdatauv(L, sizeof(*frame), 0);
+    memset(frame, 0, sizeof(*frame));
+    if (luaL_newmetatable(L, SIM_IMAGE_FRAME_METATABLE)) {
+        const luaL_Reg methods[] = {
+            {"info", sim_image_frame_info},
+            {"release", sim_image_frame_release},
+            {NULL, NULL},
+        };
+        luaL_newlib(L, methods);
+        lua_setfield(L, -2, "__index");
+        lua_pushcfunction(L, sim_image_frame_release);
+        lua_setfield(L, -2, "__gc");
+        lua_pushcfunction(L, sim_image_frame_release);
+        lua_setfield(L, -2, "__close");
+    }
+    lua_setmetatable(L, -2);
+    return frame;
+}
+
+esp_err_t lua_image_adopt_frame(lua_image_frame_handle_t frame, const uint8_t *data, size_t bytes,
+                                const lua_image_frame_info_t *info, lua_image_frame_release_fn_t release_cb, void *release_ctx)
+{
+    if (frame == NULL || data == NULL || info == NULL || frame->data != NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!lua_image_format_from_fourcc(info->pixel_format, &frame->format)) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    frame->data = data;
+    frame->bytes = bytes;
+    frame->info = *info;
+    frame->release_cb = release_cb;
+    frame->release_ctx = release_ctx;
+    return ESP_OK;
+}
+
+esp_err_t lua_image_borrow_frame(lua_State *L, int index, lua_image_frame_borrow_t *out)
+{
+    if (L == NULL || out == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    memset(out, 0, sizeof(*out));
+    struct lua_image_frame_t *frame = luaL_testudata(L, index, SIM_IMAGE_FRAME_METATABLE);
+    if (frame != NULL) {
+        if (frame->data == NULL) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        out->data = frame->data;
+        out->bytes = frame->bytes;
+        out->format = frame->format;
+        out->info = frame->info;
+        return ESP_OK;
+    }
+    return ESP_ERR_INVALID_ARG;
+}
+
+static int lua_image_save_file(lua_State *L)
+{
+    const char *path = luaL_checkstring(L, 1);
+    struct lua_image_frame_t *frame = luaL_checkudata(L, 2, SIM_IMAGE_FRAME_METATABLE);
+    lua_newtable(L);
+    lua_pushstring(L, path);
+    lua_setfield(L, -2, "path");
+    lua_pushinteger(L, frame->info.width);
+    lua_setfield(L, -2, "width");
+    lua_pushinteger(L, frame->info.height);
+    lua_setfield(L, -2, "height");
+    lua_pushinteger(L, 0);
+    lua_setfield(L, -2, "bytes");
+    return 1;
+}
+
+int luaopen_image(lua_State *L)
 {
     lua_newtable(L);
     lua_pushcfunction(L, lua_image_convert);
@@ -1355,12 +1463,20 @@ int esp_claw_sim_run_file(const char *path)
         int ignored;
         lua_sethook(s_lua, NULL, 0, 0);
         sim_display_cleanup(s_lua);
-        (void)lua_lvgl_deinit_runtime();
         (void)sim_runtime_close(s_lua, &ignored);
         s_lua = NULL;
     }
     s_lua = sim_runtime_open();
     if (!s_lua) { free(script); printf("Lua allocation failed\n"); return 1; }
+    esp_err_t err = lua_module_lvgl_register(claw_lua_runtime_from_state(s_lua), SIM_LVGL_DATA_ROOT);
+    if (err != ESP_OK) {
+        int ignored;
+        (void)sim_runtime_close(s_lua, &ignored);
+        s_lua = NULL;
+        free(script);
+        printf("lvgl registration failed: %s\n", esp_err_to_name(err));
+        return 1;
+    }
     lua_sethook(s_lua, sim_lua_stop_hook, LUA_MASKCOUNT, 1000);
     sim_register_modules(s_lua);
     sim_set_package_path(s_lua, path);
@@ -1384,8 +1500,7 @@ int esp_claw_sim_run_file(const char *path)
     }
     lua_sethook(s_lua, NULL, 0, 0);
     sim_display_cleanup(s_lua);
-    (void)lua_lvgl_deinit_runtime();
-    // Finalizers run during close may still call os.exit.
+    // Module cleanups and finalizers run during close may still call os.exit.
     exited = sim_runtime_close(s_lua, &exit_status) || exited;
     s_lua = NULL;
     display_service_stop();

@@ -91,18 +91,36 @@ if action == "prepare" then
 end
 
 if action ~= "verify" then error("action must be prepare or verify") end
-local font <close> = display.load_font(dfn_path)
-local screen <close> = display.open()
-local width, height = screen:measure_text("Wi", { font = font })
+local font <close> = assert(display.loadFont("Contract", dfn_path))
+local screen <close> = assert(display.open())
+local ctx = screen:getContext("2d")
+ctx.font = "9px contract"
+assert(ctx.font == "9px Contract", "font reads back with the registered family: " .. ctx.font)
+local metrics = ctx:measureText("Wi")
+assert(metrics.fontBoundingBoxAscent == 7 and metrics.fontBoundingBoxDescent == 2,
+  string.format("ascent/descent mismatch: %d/%d", metrics.fontBoundingBoxAscent, metrics.fontBoundingBoxDescent))
+local function size(text)
+  local width, height = ctx:measureTextBox(text)
+  assert(ctx:measureText(text).width == width)
+  return width, height
+end
+local width, height = size("Wi")
 assert(width == 11 and height == 9, string.format("Wi metrics mismatch: %dx%d", width, height))
-width, height = screen:measure_text("g?", { font = font })
+width, height = size("g?")
 assert(width == 12 and height == 9, string.format("g? metrics mismatch: %dx%d", width, height))
-width, height = screen:measure_text("\t", { font = font })
+width, height = size("\t")
 assert(width == 16 and height == 9, string.format("tab metrics mismatch: %dx%d", width, height))
-width, height = screen:measure_text("Ω", { font = font })
+width, height = size("Ω")
 assert(width == 6 and height == 9, string.format("fallback metrics mismatch: %dx%d", width, height))
 
-screen:begin({ clear = "#102030" })
-screen:text(16, 16, "Wi g? Ω", { font = font, color = "#ffffff" })
-screen:present()
+screen:beginFrame({ clear = "#102030" })
+ctx.fillStyle = "#ffffff"
+ctx.textBaseline = "top"
+ctx:fillText("Wi g? Ω", 16, 16)
+screen:endFrame()
+font:close()
+screen:beginFrame()
+local ok, err = pcall(ctx.fillText, ctx, "W", 0, 0)
+assert(not ok and tostring(err):find("closed", 1, true), "the context must not draw with a closed font")
+screen:endFrame()
 print("display DFN contract passed: proportional=11x9 descender=12x9 tab=16x9 fallback=6x9")

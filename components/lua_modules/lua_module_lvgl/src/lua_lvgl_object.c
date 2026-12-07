@@ -32,7 +32,7 @@ lua_lvgl_obj_ud_t *lua_lvgl_check_ud(lua_State *L, int index)
 /* Returns a live object with the LVGL lock held; the caller must unlock. */
 lv_obj_t *lua_lvgl_lock_widget(lua_State *L, lua_lvgl_obj_ud_t *ud, lua_lvgl_obj_type_t expected)
 {
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         lua_lvgl_error_esp(L, "lock", err);
     }
@@ -40,7 +40,7 @@ lv_obj_t *lua_lvgl_lock_widget(lua_State *L, lua_lvgl_obj_ud_t *ud, lua_lvgl_obj
     lua_lvgl_obj_type_t type;
     lv_obj_t *obj = lua_lvgl_validate_ud_locked(ud, &type, &error);
     if (!obj || type != expected) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         luaL_error(L, "%s", obj ? "lvgl widget type mismatch" : error);
     }
     return obj;
@@ -53,7 +53,7 @@ void lua_lvgl_record_release_resources(lua_lvgl_obj_record_t *record)
     }
     /* Event subs may be queued for dispatch on the script task, so we must
      * not luaL_unref here directly (callers include LVGL task paths). The
-     * helper below pushes refs to s_lvgl.pending_unrefs which is drained
+     * helper below pushes refs to the state's pending_unrefs, which is drained
      * from script-task code paths (process_events / run / deinit). */
     lua_lvgl_record_release_events_locked(record);
     free(record->line_points);
@@ -102,12 +102,13 @@ lv_obj_t *lua_lvgl_validate_ud_locked(const lua_lvgl_obj_ud_t *ud,
                                       const char **out_error)
 {
     lua_lvgl_obj_record_t *record = ud ? ud->record : NULL;
+    lua_lvgl_state_t *lv = record ? record->state : NULL;
 
-    if (!s_lvgl.runtime_initialized) {
+    if (!lv || !lv->runtime_initialized) {
         *out_error = "lvgl runtime is not initialized";
         return NULL;
     }
-    if (!record || record->generation != s_lvgl.generation) {
+    if (record->generation != lv->generation) {
         *out_error = "lvgl object belongs to an old runtime";
         return NULL;
     }
@@ -135,9 +136,9 @@ static void lua_lvgl_record_unref(lua_lvgl_obj_record_t *record)
     }
 }
 
-void lua_lvgl_sweep_records_locked(void)
+void lua_lvgl_sweep_records_locked(lua_lvgl_state_t *lv)
 {
-    lua_lvgl_obj_record_t **link = &s_lvgl.records;
+    lua_lvgl_obj_record_t **link = &lv->records;
 
     while (*link) {
         lua_lvgl_obj_record_t *record = *link;
@@ -174,9 +175,10 @@ lua_lvgl_obj_ud_t *lua_lvgl_push_obj_ex(lua_State *L, lv_obj_t *obj, lua_lvgl_ob
         return NULL;
     }
     lua_lvgl_obj_ud_t *ud = lua_touserdata(L, -1);
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
 
-    for (lua_lvgl_obj_record_t *record = s_lvgl.records; record; record = record->next) {
-        if (record->valid && record->obj == obj && record->generation == s_lvgl.generation) {
+    for (lua_lvgl_obj_record_t *record = lv->records; record; record = record->next) {
+        if (record->valid && record->obj == obj && record->generation == lv->generation) {
             atomic_fetch_add(&record->refs, 1);
             record->owned |= owned;
             ud->record = record;
@@ -192,14 +194,15 @@ lua_lvgl_obj_ud_t *lua_lvgl_push_obj_ex(lua_State *L, lv_obj_t *obj, lua_lvgl_ob
         return NULL;
     }
     atomic_init(&record->refs, 2);
+    record->state = lv;
     record->obj = obj;
-    record->generation = s_lvgl.generation;
-    record->diagnostic_id = ++s_lvgl.next_diagnostic_id;
+    record->generation = lv->generation;
+    record->diagnostic_id = ++lv->next_diagnostic_id;
     record->type = type;
     record->valid = true;
     record->owned = owned;
-    record->next = s_lvgl.records;
-    s_lvgl.records = record;
+    record->next = lv->records;
+    lv->records = record;
     ud->record = record;
     return ud;
 }
@@ -209,12 +212,12 @@ lua_lvgl_obj_ud_t *lua_lvgl_push_obj(lua_State *L, lv_obj_t *obj, lua_lvgl_obj_t
     return lua_lvgl_push_obj_ex(L, obj, type, true);
 }
 
-void lua_lvgl_invalidate_records_locked(void)
+void lua_lvgl_invalidate_records_locked(lua_lvgl_state_t *lv)
 {
     lua_lvgl_obj_record_t *record;
 
-    for (record = s_lvgl.records; record != NULL; record = record->next) {
-        if (record->generation == s_lvgl.generation) {
+    for (record = lv->records; record != NULL; record = record->next) {
+        if (record->generation == lv->generation) {
             if (record->valid && record->obj && lv_obj_is_valid(record->obj)) {
                 lv_obj_remove_event_cb_with_user_data(record->obj, lua_lvgl_obj_delete_event_cb, record);
             }
@@ -229,14 +232,15 @@ int lua_lvgl_delete(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     lua_lvgl_obj_record_t *record = ud->record;
-    esp_err_t err = lua_lvgl_lock();
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    esp_err_t err = lua_lvgl_state_lock(lv);
 
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
     }
-    if (s_lvgl.runtime_initialized &&
+    if (lv->runtime_initialized &&
             record &&
-            record->generation == s_lvgl.generation &&
+            record->generation == lv->generation &&
             record->valid &&
             record->obj &&
             lv_obj_is_valid(record->obj)) {
@@ -247,7 +251,7 @@ int lua_lvgl_delete(lua_State *L)
         record->obj = NULL;
         record->valid = false;
     }
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -255,7 +259,7 @@ int lua_lvgl_delete(lua_State *L)
 int lua_lvgl_clean(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     lv_obj_t *obj;
     const char *obj_error = NULL;
 
@@ -264,11 +268,11 @@ int lua_lvgl_clean(lua_State *L)
     }
     obj = lua_lvgl_validate_ud_locked(ud, NULL, &obj_error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", obj_error);
     }
     lv_obj_clean(obj);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -276,14 +280,14 @@ int lua_lvgl_clean(lua_State *L)
 static lv_obj_t *lock_object(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
-    esp_err_t err = lua_lvgl_lock();
+    esp_err_t err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         lua_lvgl_error_esp(L, "lock", err);
     }
     const char *error = NULL;
     lv_obj_t *obj = lua_lvgl_validate_ud_locked(ud, NULL, &error);
     if (!obj) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         luaL_error(L, "%s", error);
     }
     return obj;
@@ -301,7 +305,7 @@ static int set_object_flag(lua_State *L, bool enabled)
     } else {
         lv_obj_remove_flag(obj, flags[index]);
     }
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -320,11 +324,11 @@ int lua_lvgl_move_foreground(lua_State *L)
 {
     lv_obj_t *obj = lock_object(L);
     if (!lv_obj_get_parent(obj)) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl move_foreground requires a child object");
     }
     lv_obj_move_foreground(obj);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
