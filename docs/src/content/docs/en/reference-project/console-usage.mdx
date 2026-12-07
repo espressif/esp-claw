@@ -59,6 +59,37 @@ lua stop <id> 1000
 
 Use `require("storage")` for files and consult its module documentation for APIs. Stop requests cancellation and waits for the supplied duration without forcibly deleting a task.
 
+## Write text files over serial
+
+After `file write`, paste Lua or other text, then press Ctrl-D to save or Ctrl-C to cancel. Input is not echoed or executed and needs no quote escaping. Paths may be relative to the DATA root; missing parent directories are created automatically.
+
+```sh
+file write debug/demo.lua
+```
+
+Wait for the receive prompt, paste the code, then send Ctrl-D (byte `0x04`):
+
+```lua
+local time = require("time")
+print("hello")
+time.sleep_ms(100)
+return {ok = true}
+```
+
+The save message shows the absolute path and byte count; use that path with `lua run`. This command only saves text: it neither checks Lua syntax nor runs it automatically. Stop tasks using a file before replacing it.
+
+Text streams to disk through a fixed 256-byte receive buffer, independent of the CLI's 512-byte command limit; CR and CRLF normalize to LF. Disable local echo and bracketed-paste wrapping, and enable a character-level paste delay (start with 1 ms per byte); unthrottled pastes can overflow the underlying serial queue and lose bytes, and a line-only delay does not protect long lines. Ctrl-C/Ctrl-D must reach the device instead of being intercepted by the terminal.
+
+Cancellation or receive failure does not replace the original file. After a write failure, input is discarded until Ctrl-D/Ctrl-C so remaining text cannot execute as commands. Disconnecting serial does not cancel reception; reconnect and press Ctrl-C to exit. A device reset may leave `.cli-tmp` or `.cli-bak` files; subsequent writes refuse to overwrite them, so inspect and recover or remove them first. Replacement uses two renames and is not atomic across power loss.
+
+读取已保存的文本：
+
+```sh
+file read debug/demo.lua
+```
+
+读取使用固定 256 字节缓冲，直接输出内容，不添加行号或末尾换行；文件没有末尾换行时，提示符会紧跟内容。路径规则与写入相同，文件不存在或读取失败会报错。
+
 ## skill
 
 `skill` lists the current Skill catalog. Add `--reload` to rescan the directories first.

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "claw_console.h"
+#include "claw_console_internal.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdatomic.h>
@@ -19,17 +20,28 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "linenoise/linenoise.h"
+#if CONFIG_ESP_CONSOLE_UART
+#include "driver/uart_vfs.h"
+#elif CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#include "driver/usb_serial_jtag_vfs.h"
+#elif CONFIG_ESP_CONSOLE_USB_CDC
+#include "esp_vfs_cdcacm.h"
+#endif
 #define CONSOLE_STACK_BYTES 10240
 #define CONSOLE_COMMAND_BYTES 512
 #define CONSOLE_POLL_MS 20
 #define CONSOLE_START_MS 5000
 #define CONSOLE_HISTORY_ITEMS 32
+#define CONSOLE_TEXT_BUFFER_BYTES 256
+#define CONSOLE_TEXT_CANCEL 3
+#define CONSOLE_TEXT_SAVE 4
 struct claw_console_t {
     const char *prompt, *banner;
     SemaphoreHandle_t ready;
     atomic_bool stopping, running;
     bool initialized, io_installed, help_registered, started, stdin_changed;
     int stdin_flags;
+    unsigned char last_input;
     esp_err_t start_error;
 };
 static _Atomic(claw_console_handle_t) s_console;
@@ -39,9 +51,8 @@ static void pause_read(void)
     vTaskDelay(ticks ? ticks : 1);
 }
 
-static ssize_t read_stoppable(int fd, void *buffer, size_t size)
+static ssize_t read_input(claw_console_handle_t h, int fd, void *buffer, size_t size)
 {
-    claw_console_handle_t h = atomic_load(&s_console);
     if (!h) {
         errno = ECANCELED;
         return -1;
@@ -49,6 +60,7 @@ static ssize_t read_stoppable(int fd, void *buffer, size_t size)
     while (!atomic_load(&h->stopping)) {
         ssize_t count = read(fd, buffer, size);
         if (count > 0) {
+            h->last_input = ((const unsigned char *)buffer)[count - 1];
             return count;
         }
         if (count < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
@@ -58,6 +70,82 @@ static ssize_t read_stoppable(int fd, void *buffer, size_t size)
     }
     errno = ECANCELED;
     return -1;
+}
+
+static ssize_t read_stoppable(int fd, void *buffer, size_t size)
+{
+    ssize_t count = read_input(atomic_load(&s_console), fd, buffer, size);
+    // Linenoise expects LF; retain raw CR for the text receiver's CRLF handling.
+    for (ssize_t i = 0; i < count; ++i) {
+        if (((char *)buffer)[i] == '\r') {
+            ((char *)buffer)[i] = '\n';
+        }
+    }
+    return count;
+}
+
+static esp_err_t preserve_input_endings(void)
+{
+    // esp_stdio defaults to CR-to-LF conversion, which loses CRLF information.
+#if CONFIG_ESP_CONSOLE_UART
+    if (uart_vfs_dev_port_set_rx_line_endings(CONFIG_ESP_CONSOLE_UART_NUM, ESP_LINE_ENDINGS_LF) != 0) {
+        return ESP_FAIL;
+    }
+#elif CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    usb_serial_jtag_vfs_set_rx_line_endings(ESP_LINE_ENDINGS_LF);
+#elif CONFIG_ESP_CONSOLE_USB_CDC
+    esp_vfs_dev_cdcacm_set_rx_line_endings(ESP_LINE_ENDINGS_LF);
+#endif
+    return ESP_OK;
+}
+
+esp_err_t claw_console_receive_text(claw_console_handle_t h, int fd, size_t *bytes)
+{
+    unsigned char buffer[CONSOLE_TEXT_BUFFER_BYTES];
+    size_t used = 0;
+    bool skip_lf = h->last_input == '\r';
+    esp_err_t result = ESP_OK;
+    *bytes = 0;
+    while (!atomic_load(&h->stopping)) {
+        unsigned char ch;
+        if (read_input(h, STDIN_FILENO, &ch, 1) != 1) {
+            return ESP_FAIL;
+        }
+        if (ch == CONSOLE_TEXT_CANCEL) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        bool done = ch == CONSOLE_TEXT_SAVE;
+        if (!done && result == ESP_OK) {
+            if (ch == '\n' && skip_lf) {
+                skip_lf = false;
+                continue;
+            }
+            skip_lf = ch == '\r';
+            buffer[used++] = skip_lf ? '\n' : ch;
+        }
+        if (result == ESP_OK && (done || used == sizeof(buffer))) {
+            size_t offset = 0;
+            while (offset < used) {
+                ssize_t written = write(fd, buffer + offset, used - offset);
+                if (written < 0 && errno == EINTR) {
+                    continue;
+                }
+                if (written <= 0) {
+                    result = ESP_FAIL;
+                    // Drain the paste so its tail cannot execute as console commands.
+                    puts("Write failed; discard input until Ctrl-D or Ctrl-C.");
+                    break;
+                }
+                offset += (size_t)written;
+            }
+            *bytes += offset;
+            used = 0;
+        }
+        if (done) {
+            return result;
+        }
+    }
+    return ESP_ERR_INVALID_STATE;
 }
 
 // Public weak customization point in IDF linenoise. Keep reads cancellable in
@@ -148,11 +236,17 @@ esp_err_t claw_console_create(const claw_console_config_t *config, claw_console_
     }
     if (err == ESP_OK) {
         h->io_installed = true;
+        err = preserve_input_endings();
+    }
+    if (err == ESP_OK) {
         err = esp_console_register_help_command();
     }
     if (err == ESP_OK) {
         h->help_registered = true;
         err = config->register_commands(config->ctx);
+    }
+    if (err == ESP_OK) {
+        err = claw_console_file_register(h);
     }
     if (err == ESP_OK) {
         linenoiseSetMultiLine(1);

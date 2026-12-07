@@ -107,7 +107,7 @@ model {
         metadata { source 'components/ui/system_ui/' }
       }
       claw_console = component 'claw_console' {
-        description '单实例 REPL 引擎：启动、停止与命令注册钩子；不拥有任何业务命令'
+        description '单实例 REPL 引擎：启动、停止与命令注册钩子；内置流式文本文件读写，业务命令由组件注册'
         metadata { source 'components/ui/claw_console/' }
       }
     }

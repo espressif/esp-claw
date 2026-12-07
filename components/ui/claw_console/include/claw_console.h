@@ -16,8 +16,8 @@ extern "C" {
 /**
  * @brief Interactive console engine handle
  *
- *        Owns the SDK console, stdio IO driver, and cooperative REPL worker. Because SDK
- *        console/linenoise and default stdio are process-wide, only one instance may exist at a
+ *        Owns the SDK console, stdio IO driver, cooperative REPL worker and streaming `file read`/`file write` utilities.
+ *        Because SDK console/linenoise and default stdio are process-wide, only one instance may exist at a
  *        time. Serialize lifecycle calls; claw_console_request_stop() may also be called while
  *        the worker executes a command.
  */
