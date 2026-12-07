@@ -62,3 +62,4 @@ ignore:  # You can also select ignoring files here
     - 'docs/**/*'
     - 'components/lua_modules/lua_module_magnetometer/src/bmm350/**/*'
     - 'components/lua_modules/lua_module_magnetometer/src/bmm150/**/*'
+    - 'components/media/canvas2d/third_party/**/*'

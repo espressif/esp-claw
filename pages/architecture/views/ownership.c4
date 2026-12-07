@@ -34,6 +34,7 @@ views {
     include esp.media.audio_playback with { title '音频播放'; description 'audio_playback'; technology '' }
     include esp.media.display_service with { title '显示服务'; description 'display_service'; technology '' }
     include esp.media.esp_painter with { title '图形绘制'; description 'esp_painter'; technology '' }
+    include esp.media.canvas2d with { title '2D 矢量渲染'; description 'canvas2d'; technology '' }
     include esp.ui.claw_console with { title 'REPL 引擎'; description 'claw_console'; technology ''; navigateTo lua_execution }
     include esp.ui.system_ui with { title 'System UI'; description 'system_ui'; technology ''; navigateTo app_packages }
     include esp.main.lifecycle with { title '生命周期'; description 'app_runtime'; technology ''; navigateTo lifecycle }
