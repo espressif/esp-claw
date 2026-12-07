@@ -68,6 +68,8 @@ extern const char lvgl_feedback_start[] asm("_binary_lvgl_feedback_lua_start");
 extern const char lvgl_feedback_end[] asm("_binary_lvgl_feedback_lua_end");
 extern const char lvgl_touch_start[] asm("_binary_lvgl_touch_lua_start");
 extern const char lvgl_touch_end[] asm("_binary_lvgl_touch_lua_end");
+extern const char lvgl_canvas_chart_start[] asm("_binary_lvgl_canvas_chart_lua_start");
+extern const char lvgl_canvas_chart_end[] asm("_binary_lvgl_canvas_chart_lua_end");
 
 static const lvgl_script_t s_scripts[] = {
     {"ui_owner.lua", ui_owner_start, ui_owner_end},
@@ -80,6 +82,7 @@ static const lvgl_script_t s_scripts[] = {
     {"lvgl_demos.lua", lvgl_demos_start, lvgl_demos_end},
     {"lvgl_feedback.lua", lvgl_feedback_start, lvgl_feedback_end},
     {"lvgl_touch.lua", lvgl_touch_start, lvgl_touch_end},
+    {"lvgl_canvas_chart.lua", lvgl_canvas_chart_start, lvgl_canvas_chart_end},
 };
 
 static const claw_execution_context_t s_context = {.source = CLAW_EXECUTION_MODEL, .principal = "ui-test", .session_id = LVGL_OWNER_SESSION};
@@ -282,7 +285,9 @@ TEST_CASE("lvgl set_pixels: offscreen canvases and frames update an image in pla
 
 TEST_CASE("lvgl examples build, drive and capture a UI", "[lvgl][example]")
 {
-    static const char *const examples[] = {"lvgl_basic.lua", "lvgl_demos.lua", "lvgl_feedback.lua", "lvgl_touch.lua"};
+    static const char *const examples[] = {"lvgl_basic.lua", "lvgl_demos.lua", "lvgl_feedback.lua", "lvgl_touch.lua",
+                                           "lvgl_canvas_chart.lua"
+                                          };
     for (size_t i = 0; i < sizeof(examples) / sizeof(examples[0]); i++) {
         TEST_ASSERT_EQUAL_MESSAGE(CLAW_LUA_JOB_DONE, run_script(examples[i], NULL), examples[i]);
     }
