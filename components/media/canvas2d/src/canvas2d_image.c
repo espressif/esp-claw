@@ -186,83 +186,32 @@ static esp_err_t source_region(const canvas2d_image_t *image, int x, int y, int 
     return region[2] > image->width - x || region[3] > image->height - y ? ESP_ERR_INVALID_SIZE : ESP_OK;
 }
 
-esp_err_t canvas2d_draw_image(canvas2d_handle_t handle, float x, float y, const canvas2d_image_t *image,
-                              const canvas2d_image_options_t *options)
-{
+/* Device-space placement of a source region snapped to whole pixels. */
+typedef struct {
+    const canvas2d_image_t *image;
     int bpp;
     size_t stride;
-    if (!handle || !isfinite(x) || !isfinite(y)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    esp_err_t err = c2d_image_layout(image, &bpp, &stride);
-    if (err != ESP_OK) {
-        return err;
-    }
-    const canvas2d_image_options_t defaults = {.opacity = 255};
-    const canvas2d_image_options_t *o = options ? options : &defaults;
-    if (o->mode < CANVAS2D_IMAGE_RAW || o->mode > CANVAS2D_IMAGE_CROP || o->width < 0 || o->height < 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    int region[4];
-    err = source_region(image, o->source_x, o->source_y, o->source_width, o->source_height, region);
-    if (err != ESP_OK) {
-        return err;
-    }
-    int sx = region[0], sy = region[1], sw = region[2], sh = region[3];
-    int dw = o->width ? o->width : sw, dh = o->height ? o->height : sh, ox = 0, oy = 0;
-    if (o->mode == CANVAS2D_IMAGE_RAW) {
-        dw = sw;
-        dh = sh;
-    } else if (o->mode == CANVAS2D_IMAGE_CROP) {
-        dw = sw = (int)min64(dw, sw);
-        dh = sh = (int)min64(dh, sh);
-    } else if (o->mode == CANVAS2D_IMAGE_CONTAIN) {
-        int w = dw, h = dh;
-        if ((int64_t)dw * sh <= (int64_t)dh * sw) {
-            dh = (int)max64(1, (int64_t)dw * sh / sw);
-        } else {
-            dw = (int)max64(1, (int64_t)dh * sw / sh);
-        }
-        ox = (w - dw) / 2;
-        oy = (h - dh) / 2;
-    } else if (o->mode == CANVAS2D_IMAGE_COVER) {
-        if ((int64_t)dw * sh > (int64_t)dh * sw) {
-            int h = (int)max64(1, (int64_t)sw * dh / dw);
-            sy += (sh - h) / 2;
-            sh = h;
-        } else {
-            int w = (int)max64(1, (int64_t)sh * dw / dh);
-            sx += (sw - w) / 2;
-            sw = w;
-        }
-    }
+    int sx, sy, sw, sh;       /* source region */
+    int64_t dx, dy;           /* device top-left corner */
+    int dw, dh;               /* device size, positive */
+    uint8_t opacity;
+} snapped_draw_t;
+
+/* Copy or nearest-scale a source region into a pixel-aligned device box, clipped. */
+static void draw_snapped(canvas2d_handle_t handle, const snapped_draw_t *d)
+{
     const c2d_state_t *s = &handle->state;
-    if (!c2d_axis_aligned(s) || !(s->m.a > 0) || !(s->m.d > 0)) {
-        /* Rotated or mirrored boxes cannot snap to whole pixels; filter them through the transformed path. */
-        const canvas2d_transform_options_t transformed = {
-            .transform = {
-                .a = (float)dw / (float)sw, .d = (float)dh / (float)sh, .e = x + (float)ox, .f = y + (float)oy,
-            },
-            .source_x = sx, .source_y = sy, .source_width = sw, .source_height = sh,
-            .opacity = o->opacity, .smooth = true,
-        };
-        return canvas2d_draw_image_transformed(handle, image, &transformed);
-    }
-    float fx0 = c2d_map_x(s, x, y) + (float)ox * s->m.a, fy0 = c2d_map_y(s, x, y) + (float)oy * s->m.d;
-    float fx1 = fx0 + (float)dw * s->m.a, fy1 = fy0 + (float)dh * s->m.d;
-    if (!c2d_in_range(fx0) || !c2d_in_range(fy0) || !c2d_in_range(fx1) || !c2d_in_range(fy1)) {
-        return ESP_OK;
-    }
-    int64_t dx = c2d_floor(fx0 + 0.5f), dy = c2d_floor(fy0 + 0.5f);
-    dw = (int)(c2d_floor(fx1 + 0.5f) - dx);
-    dh = (int)(c2d_floor(fy1 + 0.5f) - dy);
+    const canvas2d_image_t *image = d->image;
+    const int bpp = d->bpp, sx = d->sx, sy = d->sy, sw = d->sw, sh = d->sh, dw = d->dw, dh = d->dh;
+    const int64_t dx = d->dx, dy = d->dy;
+    const size_t stride = d->stride;
     int64_t left = max64(dx, s->clip_x0), top = max64(dy, s->clip_y0);
     int64_t right = min64(dx + dw, s->clip_x1), bottom = min64(dy + dh, s->clip_y1);
-    if (left >= right || top >= bottom || o->opacity == 0) {
-        return ESP_OK;
+    if (left >= right || top >= bottom || d->opacity == 0) {
+        return;
     }
     bool unscaled = sw == dw && sh == dh;
-    bool opaque_copy = o->opacity == 255 &&
+    bool opaque_copy = d->opacity == 255 &&
                        ((handle->format == CANVAS2D_FORMAT_RGB565 && image->format == CANVAS2D_IMAGE_RGB565) ||
                         (handle->format == CANVAS2D_FORMAT_BGR888 && image->format == CANVAS2D_IMAGE_BGR888));
     int width = (int)(right - left);
@@ -274,7 +223,7 @@ esp_err_t canvas2d_draw_image(canvas2d_handle_t handle, float x, float y, const 
         for (int row = 0; row < bottom - top; row++) {
             memcpy(dst + (size_t)row * handle->stride, src + (size_t)row * stride, bytes);
         }
-    } else if (unscaled && o->opacity == 255 && image->format == CANVAS2D_IMAGE_ARGB8888) {
+    } else if (unscaled && d->opacity == 255 && image->format == CANVAS2D_IMAGE_ARGB8888) {
         const uint8_t *src = image->pixels + (size_t)(sy + top - dy) * stride + (size_t)(sx + left - dx) * bpp;
         for (int64_t yy = top; yy < bottom; yy++, src += stride) {
             composite_argb_row(handle, handle->pixels + (size_t)yy * handle->stride + (size_t)left * handle->bpp, src, width);
@@ -294,11 +243,65 @@ esp_err_t canvas2d_draw_image(canvas2d_handle_t handle, float x, float y, const 
                 continue;
             }
             previous_y = source_y;
-            scaled_row(handle, dst, image->pixels + (size_t)source_y * stride, image->format, bpp, first, width, o->opacity);
+            scaled_row(handle, dst, image->pixels + (size_t)source_y * stride, image->format, bpp, first, width, d->opacity);
         }
     }
     c2d_mark(handle, (float)left, (float)top, (float)right, (float)bottom);
-    return ESP_OK;
+}
+
+esp_err_t canvas2d_draw_image(canvas2d_handle_t handle, float x, float y, const canvas2d_image_t *image,
+                              const canvas2d_image_options_t *options)
+{
+    int bpp;
+    size_t stride;
+    if (!handle || !isfinite(x) || !isfinite(y)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t err = c2d_image_layout(image, &bpp, &stride);
+    if (err != ESP_OK) {
+        return err;
+    }
+    const canvas2d_image_options_t defaults = {.opacity = 255};
+    const canvas2d_image_options_t *o = options ? options : &defaults;
+    if (!(o->width >= 0 && o->width <= C2D_COORD_MAX) || !(o->height >= 0 && o->height <= C2D_COORD_MAX)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    int region[4];
+    err = source_region(image, o->source_x, o->source_y, o->source_width, o->source_height, region);
+    if (err != ESP_OK) {
+        return err;
+    }
+    float dw = o->width ? o->width : (float)region[2], dh = o->height ? o->height : (float)region[3];
+    const c2d_state_t *s = &handle->state;
+    if (c2d_axis_aligned(s) && s->m.a > 0 && s->m.d > 0) {
+        /* Snap the edges in device space so fractional sizes survive scaling. */
+        float fx0 = c2d_map_x(s, x, y), fy0 = c2d_map_y(s, x, y);
+        float fx1 = fx0 + dw * s->m.a, fy1 = fy0 + dh * s->m.d;
+        if (!c2d_in_range(fx0) || !c2d_in_range(fy0) || !c2d_in_range(fx1) || !c2d_in_range(fy1)) {
+            return ESP_OK;
+        }
+        snapped_draw_t snapped = {
+            .image = image, .bpp = bpp, .stride = stride,
+            .sx = region[0], .sy = region[1], .sw = region[2], .sh = region[3],
+            .dx = c2d_floor(fx0 + 0.5f), .dy = c2d_floor(fy0 + 0.5f), .opacity = o->opacity,
+        };
+        snapped.dw = (int)(c2d_floor(fx1 + 0.5f) - snapped.dx);
+        snapped.dh = (int)(c2d_floor(fy1 + 0.5f) - snapped.dy);
+        if (snapped.dw <= 0 || snapped.dh <= 0) {
+            return ESP_OK;
+        }
+        /* Unscaled copies look the same either way; only resized images are smoothed. */
+        if (!o->smooth || (snapped.dw == region[2] && snapped.dh == region[3])) {
+            draw_snapped(handle, &snapped);
+            return ESP_OK;
+        }
+    }
+    const canvas2d_transform_options_t transformed = {
+        .transform = {.a = dw / (float)region[2], .d = dh / (float)region[3], .e = x, .f = y},
+        .source_x = region[0], .source_y = region[1], .source_width = region[2], .source_height = region[3],
+        .opacity = o->opacity, .smooth = o->smooth,
+    };
+    return canvas2d_draw_image_transformed(handle, image, &transformed);
 }
 
 /* Narrow [*k0, *k1) to the steps k where lo < u0 + du * k < hi, padded by one step for rounding. */

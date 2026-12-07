@@ -465,12 +465,13 @@ static esp_err_t display_service_raw_frame_check(display_service_session_handle_
     return session->mode == DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW ? ESP_ERR_NOT_SUPPORTED : ESP_ERR_INVALID_STATE;
 }
 
-esp_err_t display_service_session_raw_frame_acquire(display_service_session_handle_t session, void **frame_buffer)
+esp_err_t display_service_session_raw_frame_acquire(display_service_session_handle_t session,
+                                                    display_service_raw_frame_t *frame)
 {
-    if (frame_buffer) {
-        *frame_buffer = NULL;
+    if (frame) {
+        memset(frame, 0, sizeof(*frame));
     }
-    return display_service_raw_frame_check(session, frame_buffer);
+    return display_service_raw_frame_check(session, frame);
 }
 
 esp_err_t display_service_session_raw_frame_submit(display_service_session_handle_t session, void *frame_buffer)

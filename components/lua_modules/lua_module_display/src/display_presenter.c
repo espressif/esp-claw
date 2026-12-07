@@ -85,7 +85,8 @@ esp_err_t display_presenter_create(display_service_session_handle_t session, dis
     return ESP_OK;
 }
 
-esp_err_t display_presenter_wait(display_presenter_handle_t presenter)
+/* Wait until queued blits are sent; returns the result of the last transfer. */
+static esp_err_t display_presenter_wait(display_presenter_handle_t presenter)
 {
     if (presenter == NULL) {
         return ESP_ERR_INVALID_ARG;

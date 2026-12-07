@@ -84,6 +84,7 @@ assert(screen:endFrame(), "scaled image frame drew nothing")
 screen:beginFrame()
 ctx.globalAlpha = 0
 ctx:drawImage(frame, 0, 0)
+ctx:blit(0, 0, "\0\248", { width = 1, height = 1, format = "rgb565" })
 ctx.globalAlpha = 1
 ctx:drawImage(layer, 0, 0, 0, 4)
 ctx:drawImage(layer, 0, 0, 0, 8, 0, 0, 8, 8)

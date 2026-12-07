@@ -276,7 +276,9 @@ void claw_lua_buffer_release(claw_lua_buffer_handle_t handle);
  *
  *        For large buffers that need heap capabilities or alignment, or that outlive the call,
  *        such as image frames. Refuses an allocation that would leave less than
- *        CONFIG_CLAW_LUA_NATIVE_RESERVE_BYTES free in memory matching caps; before refusing, L
+ *        CONFIG_CLAW_LUA_NATIVE_RESERVE_BYTES free in memory matching caps. The check reads the free size
+ *        before allocating, so the reserve is best effort: concurrent allocations and heap overhead may
+ *        dip into it. Before refusing, L
  *        collects garbage once so unreachable userdata release their buffers. Each allocation
  *        advances L's collector by its size. Collection may run finalizers, so call it from a Lua C
  *        function that keeps every value it uses rooted and holds no lock a finalizer may take.

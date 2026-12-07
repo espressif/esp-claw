@@ -23,50 +23,12 @@
 esp_err_t lua_display_draw_image(canvas2d_handle_t canvas, const lua_display_image_draw_t *draw,
                                  const canvas2d_image_t *image)
 {
-    canvas2d_affine_t m;
-    esp_err_t err = canvas2d_get_transform(canvas, &m);
-    if (err != ESP_OK) {
-        return err;
-    }
-    int sw = draw->sw ? draw->sw : image->width - draw->sx, sh = draw->sh ? draw->sh : image->height - draw->sy;
-    if (sw <= 0 || sh <= 0) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-    float dw = draw->natural ? (float)sw : draw->dw, dh = draw->natural ? (float)sh : draw->dh;
-    if (m.b == 0 && m.c == 0 && m.a > 0 && m.d > 0) {
-        /* Snap the edges in device space, then draw untransformed, so fractional sizes survive scaling. */
-        float x0 = m.a * draw->dx + m.e, y0 = m.d * draw->dy + m.f;
-        float width = floorf(m.a * (draw->dx + dw) + m.e + 0.5f) - floorf(x0 + 0.5f);
-        float height = floorf(m.d * (draw->dy + dh) + m.f + 0.5f) - floorf(y0 + 0.5f);
-        if (!(width < (float)INT_MAX && height < (float)INT_MAX)) {
-            return ESP_ERR_INVALID_SIZE;
-        }
-        if (width <= 0 || height <= 0) {
-            return ESP_OK;
-        }
-        /* Unscaled copies look the same either way; only resized images are smoothed. */
-        if (!draw->smooth || (width == (float)sw && height == (float)sh)) {
-            const canvas2d_image_options_t options = {
-                .mode = CANVAS2D_IMAGE_STRETCH, .width = (int)width, .height = (int)height,
-                .source_x = draw->sx, .source_y = draw->sy, .source_width = draw->sw, .source_height = draw->sh,
-                .opacity = draw->opacity,
-            };
-            const canvas2d_affine_t identity = {.a = 1.0f, .d = 1.0f};
-            err = canvas2d_set_transform(canvas, &identity);
-            if (err == ESP_OK) {
-                err = canvas2d_draw_image(canvas, x0, y0, image, &options);
-                esp_err_t restore = canvas2d_set_transform(canvas, &m);
-                err = err == ESP_OK ? restore : err;
-            }
-            return err;
-        }
-    }
-    const canvas2d_transform_options_t options = {
-        .transform = {.a = dw / (float)sw, .d = dh / (float)sh, .e = draw->dx, .f = draw->dy},
+    const canvas2d_image_options_t options = {
+        .width = draw->natural ? 0 : draw->dw, .height = draw->natural ? 0 : draw->dh,
         .source_x = draw->sx, .source_y = draw->sy, .source_width = draw->sw, .source_height = draw->sh,
         .opacity = draw->opacity, .smooth = draw->smooth,
     };
-    return canvas2d_draw_image_transformed(canvas, image, &options);
+    return canvas2d_draw_image(canvas, draw->dx, draw->dy, image, &options);
 }
 
 static int check_source_int(lua_State *L, int index, const char *name)
@@ -154,6 +116,7 @@ static int blit(lua_State *L)
 {
     static const char *const formats[] = {"rgb565", "bgr888", "rgb888", NULL};
     static const char *const fields[] = {"width", "height", "format", NULL};
+    const lua_display_context_t *ctx = lua_display_check_context(L, 1);
     float x = lua_display_check_float(L, 2, "x"), y = lua_display_check_float(L, 3, "y");
     size_t bytes;
     luaL_checktype(L, 4, LUA_TSTRING);
@@ -171,7 +134,8 @@ static int blit(lua_State *L)
         return luaL_error(L, "display blit byte length does not match dimensions");
     }
     canvas2d_image_t image = {.pixels = pixels, .length = bytes, .width = width, .height = height, .format = format};
-    esp_err_t err = canvas2d_draw_image(lua_display_check_canvas(L), x, y, &image, NULL);
+    const canvas2d_image_options_t options = {.opacity = ctx->state.alpha8, .smooth = ctx->state.smoothing};
+    esp_err_t err = canvas2d_draw_image(lua_display_check_canvas(L), x, y, &image, &options);
     return err == ESP_OK ? 0 : lua_display_error(L, "blit", err);
 }
 

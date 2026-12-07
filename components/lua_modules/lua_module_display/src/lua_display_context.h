@@ -140,20 +140,6 @@ canvas2d_format_t lua_display_target_format(lua_State *L);
 bool lua_display_context_owns(lua_State *L, int index);
 
 /**
- * @brief Resolve fillStyle or strokeStyle, lineWidth, lineCap, lineJoin and globalAlpha into a paint
- *
- *        A gradient in the result points into the context or a gradient it keeps alive; use the paint only
- *        within the current call.
- *
- * @param[in,out] ctx     Context
- * @param[in]     stroke  Use strokeStyle instead of fillStyle
- * @param[out]    paint   Resolved paint
- *
- * @return false when the paint draws nothing
- */
-bool lua_display_context_paint(lua_display_context_t *ctx, bool stroke, canvas2d_paint_t *paint);
-
-/**
  * @brief Get the current path of the context at a stack index
  *
  * @param[in] L      Lua state

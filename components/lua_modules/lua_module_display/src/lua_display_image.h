@@ -26,7 +26,7 @@ typedef struct {
     bool natural;       /*!< Draw the source rectangle at its natural size */
     int sx, sy, sw, sh; /*!< Source rectangle; sw and sh 0 extend to the image edge */
     uint8_t opacity;    /*!< globalAlpha scaled to [1, 255] */
-    bool smooth;        /*!< imageSmoothingEnabled for draws through a rotating or mirroring transform */
+    bool smooth;        /*!< imageSmoothingEnabled */
 } lua_display_image_draw_t;
 
 /**
@@ -49,10 +49,7 @@ typedef esp_err_t (*lua_display_draw_source_fn_t)(lua_State *L, int index, canva
                                                   const lua_display_image_draw_t *draw);
 
 /**
- * @brief Draw an image with parsed placement; never raises a Lua error
- *
- *        Axis-aligned draws with positive scale keep the pixel-snapped nearest-neighbor path, including
- *        unscaled copies; other transforms filter as imageSmoothingEnabled selects.
+ * @brief Draw an image with parsed placement through canvas2d_draw_image(); never raises a Lua error
  *
  * @param[in] canvas  Target canvas
  * @param[in] draw    Parsed placement

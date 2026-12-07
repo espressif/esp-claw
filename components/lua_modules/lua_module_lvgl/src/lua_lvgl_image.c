@@ -209,13 +209,23 @@ static void image_check_rect_keys(lua_State *L, int index)
     }
 }
 
+/* Raw read: metamethods must not run while the source pixels are borrowed. */
 static int image_check_rect(lua_State *L, int index, const char *field, int fallback, int min, int max)
 {
-    int value = lua_lvgl_get_opt_int_field(L, index, field, fallback);
+    lua_pushstring(L, field);
+    lua_rawget(L, index);
+    lua_Integer value = fallback;
+    if (!lua_isnil(L, -1)) {
+        if (!lua_isinteger(L, -1)) {
+            return luaL_error(L, "set_pixels rect.%s must be an integer", field);
+        }
+        value = lua_tointeger(L, -1);
+    }
+    lua_pop(L, 1);
     if (value < min || value > max) {
         return luaL_error(L, "set_pixels rect.%s must be in [%d, %d]", field, min, max);
     }
-    return value;
+    return (int)value;
 }
 
 int lua_lvgl_image_set_pixels(lua_State *L)

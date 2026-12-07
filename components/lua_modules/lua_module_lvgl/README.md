@@ -103,7 +103,7 @@ positions in that inspection result.
 `image.frame` and returns it, or `nil,detail`. It captures the application's
 LVGL scene, not physical scanout or system overlay layers. Firmware without
 snapshot support returns `not_supported`; screens above
-`LUA_IMAGE_MAX_PIXELS` return `too_large`. The frame (`width * height * 3`
+1920 × 1080 total pixels return `too_large`. The frame (`width * height * 3`
 bytes) lives in PSRAM outside the job memory budget; release it with `<close>`.
 Save it with `image.save_file(path, frame)`, where `.jpg` gives a compact JPEG
 and `.png` a lossless PNG; either file can be passed to

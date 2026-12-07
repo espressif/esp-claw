@@ -53,16 +53,6 @@ void display_presenter_delete(display_presenter_handle_t presenter);
  *       - Others               The previous transfer failed; nothing was queued
  */
 esp_err_t display_presenter_submit(display_presenter_handle_t presenter, const display_service_raw_blit_t *blits, size_t count);
-
-/**
- * @brief Wait until queued blits are sent
- *
- * @return
- *       - ESP_OK  Nothing in flight, or the last transfer succeeded
- *       - Others  Error from display_service_session_raw_blit() for the last transfer
- */
-esp_err_t display_presenter_wait(display_presenter_handle_t presenter);
-
 #ifdef __cplusplus
 }
 #endif

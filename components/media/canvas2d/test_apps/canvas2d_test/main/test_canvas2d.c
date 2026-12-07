@@ -439,7 +439,7 @@ static void test_text_and_image(target_t *t)
 
     const uint8_t rgb[] = {255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255};
     canvas2d_image_t image = {.pixels = rgb, .length = sizeof(rgb), .width = 2, .height = 2, .format = CANVAS2D_IMAGE_RGB888};
-    canvas2d_image_options_t io = {.mode = CANVAS2D_IMAGE_STRETCH, .width = 4, .height = 4, .opacity = 255};
+    canvas2d_image_options_t io = {.width = 4, .height = 4, .opacity = 255};
     target_clear(t);
     TEST_ASSERT(canvas2d_draw_image(t->canvas, 10, 10, &image, &io) == ESP_OK);
     const uint8_t *p = &t->pixels[(11 * W + 11) * 3], *q = &t->pixels[(13 * W + 13) * 3];
@@ -543,7 +543,7 @@ static void test_scaled_rgb565(void)
     for (int n = 0; n < 2; ++n) {
         for (int opacity = OPACITY; opacity <= 255; opacity += 255 - OPACITY) {
             memcpy(out, base, sizeof(out));
-            canvas2d_image_options_t io = {.mode = CANVAS2D_IMAGE_STRETCH, .width = DW, .height = DH, .opacity = (uint8_t)opacity};
+            canvas2d_image_options_t io = {.width = DW, .height = DH, .opacity = (uint8_t)opacity};
             TEST_ASSERT(canvas2d_draw_image(canvas, DX, DY, &images[n], &io) == ESP_OK);
             for (int y = 0; y < H; ++y) {
                 for (int x = 0; x < W; ++x) {
@@ -1047,8 +1047,8 @@ static void draw_scale_scene(canvas2d_handle_t c, canvas2d_path_handle_t path, f
 
     const uint8_t rgb[] = {255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255};
     canvas2d_image_t image = {.pixels = rgb, .length = sizeof(rgb), .width = 2, .height = 2, .format = CANVAS2D_IMAGE_RGB888};
-    canvas2d_image_options_t place = {.mode = CANVAS2D_IMAGE_CONTAIN, .width = (int)(5 * k), .height = (int)(3 * k), .opacity = 255};
-    TEST_ASSERT(canvas2d_draw_image(c, 22 * k, 8 * k, &image, &place) == ESP_OK);
+    canvas2d_image_options_t place = {.width = 3 * k, .height = 3 * k, .opacity = 255};
+    TEST_ASSERT(canvas2d_draw_image(c, 23 * k, 8 * k, &image, &place) == ESP_OK);
     canvas2d_transform_options_t sprite = {
         .transform = {.a = 1.5f * k, .b = 0.5f * k, .c = -0.5f * k, .d = 1.5f * k, .e = 25 * k, .f = 13 * k},
         .opacity = 255, .smooth = true,

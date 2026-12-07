@@ -87,16 +87,6 @@ esp_err_t lua_display_screen_start(lua_display_screen_t *screen, display_service
 esp_err_t lua_display_screen_stop(lua_display_screen_t *screen);
 
 /**
- * @brief Sleep in short slices that stay responsive to cancellation, deadlines and os.exit
- *
- * @param[in] L   Lua state of a managed VM
- * @param[in] ms  Sleep duration in milliseconds; 0 only checks for cancellation
- *
- * @note Raises a Lua error once the job is asked to stop.
- */
-void lua_display_sleep(lua_State *L, uint32_t ms);
-
-/**
  * @brief Build the display module table on top of the stack
  *
  * @param[in] L         Lua state

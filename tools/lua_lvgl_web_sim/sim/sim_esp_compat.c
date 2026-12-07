@@ -652,12 +652,6 @@ esp_err_t display_presenter_submit(display_presenter_handle_t presenter, const d
     return ESP_ERR_NOT_SUPPORTED;
 }
 
-esp_err_t display_presenter_wait(display_presenter_handle_t presenter)
-{
-    (void)presenter;
-    return ESP_ERR_NOT_SUPPORTED;
-}
-
 uint8_t display_service_port_read_touch(display_service_touch_point_t *points, uint8_t max_points)
 {
     EM_ASM({

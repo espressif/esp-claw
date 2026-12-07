@@ -22,4 +22,7 @@ int display_test_raw_last_blit_width(void);
 /** Lend frames in rotation through raw_frame_acquire(); count 0 forwards to the headless service. */
 void display_test_raw_lend_frames(uint8_t *const frames[], unsigned count);
 
+/** Act as a RAW suspend: lent frames keep their buffers but move to a new generation. */
+void display_test_raw_suspend(void);
+
 void display_test_raw_reset(void);

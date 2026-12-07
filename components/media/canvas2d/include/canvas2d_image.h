@@ -27,17 +27,6 @@ typedef enum {
 } canvas2d_image_format_t;
 
 /**
- * @brief Placement of the source region in the destination box
- */
-typedef enum {
-    CANVAS2D_IMAGE_RAW = 0, /*!< Natural size; the destination size is ignored */
-    CANVAS2D_IMAGE_CONTAIN, /*!< Uniformly scaled to fit inside the box, centered */
-    CANVAS2D_IMAGE_COVER,   /*!< Uniformly scaled to cover the box, center-cropped */
-    CANVAS2D_IMAGE_STRETCH, /*!< Scaled independently to fill the box */
-    CANVAS2D_IMAGE_CROP,    /*!< Natural size, limited to the box from the top left */
-} canvas2d_image_mode_t;
-
-/**
  * @brief Borrowed read-only source image
  */
 typedef struct {
@@ -53,28 +42,32 @@ typedef struct {
  * @brief Image placement, cropping and blending options
  */
 typedef struct {
-    canvas2d_image_mode_t mode; /*!< Placement mode */
-    int width;                  /*!< Destination box width in user units; 0 selects the source region width */
-    int height;                 /*!< Destination box height in user units; 0 selects the source region height */
-    int source_x;               /*!< Source region left edge */
-    int source_y;               /*!< Source region top edge */
-    int source_width;           /*!< Source region width; 0 extends to the image edge */
-    int source_height;          /*!< Source region height; 0 extends to the image edge */
-    uint8_t opacity;            /*!< Global opacity; 0 draws nothing */
+    float width;       /*!< Destination width in user units; 0 selects the source region width */
+    float height;      /*!< Destination height in user units; 0 selects the source region height */
+    int source_x;      /*!< Source region left edge */
+    int source_y;      /*!< Source region top edge */
+    int source_width;  /*!< Source region width; 0 extends to the image edge */
+    int source_height; /*!< Source region height; 0 extends to the image edge */
+    uint8_t opacity;   /*!< Global opacity; 0 draws nothing */
+    bool smooth;       /*!< true filters resized or rotated draws bilinearly, false samples the nearest pixel */
 } canvas2d_image_options_t;
 
 /**
- * @brief Draw an image with its destination box at (x, y), its device edges rounded to whole pixels
+ * @brief Draw a source region of an image into the destination box at (x, y)
+ *
+ *        Under a positive axis-aligned transform the box edges are rounded to whole device pixels, and unscaled
+ *        or non-smooth draws copy or sample the nearest pixel. Other draws go through
+ *        canvas2d_draw_image_transformed().
  *
  * @param[in] handle   Canvas handle
  * @param[in] x        Destination left edge
  * @param[in] y        Destination top edge
  * @param[in] image    Source image
- * @param[in] options  Options, or NULL for opaque CANVAS2D_IMAGE_RAW
+ * @param[in] options  Options, or NULL for an opaque draw at natural size
  *
  * @return
  *       - ESP_OK                On success
- *       - ESP_ERR_INVALID_ARG   NULL handle or image, invalid format or mode, non-finite position, or invalid options
+ *       - ESP_ERR_INVALID_ARG   NULL handle or image, invalid format, non-finite position, or invalid options
  *       - ESP_ERR_INVALID_SIZE  Stride or buffer length too small, size overflow, or source region out of bounds
  */
 esp_err_t canvas2d_draw_image(canvas2d_handle_t handle, float x, float y, const canvas2d_image_t *image,
@@ -96,7 +89,8 @@ typedef struct {
 /**
  * @brief Draw a source region of an image through an affine transform
  *
- *        Pixel centers are mapped back into the source region; a singular transform draws nothing.
+ *        Pixel centers are mapped back into the source region; a singular transform draws nothing. Use it for
+ *        sprites placed by their own matrix; canvas2d_draw_image() covers rectangle-to-rectangle draws.
  *
  * @param[in] handle   Canvas handle
  * @param[in] image    Source image

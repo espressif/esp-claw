@@ -44,7 +44,8 @@ static esp_err_t jpeg_store(const char *path, const lua_image_source_t *source, 
     return ESP_OK;
 }
 
-static esp_err_t jpeg_encode(lua_State *L, const char *path, const lua_image_view_t *view, size_t *bytes)
+static esp_err_t jpeg_encode(lua_State *L, claw_lua_buffer_handle_t work, const char *path, const lua_image_view_t *view,
+                             size_t *bytes)
 {
     claw_jpeg_format_t format;
     size_t pixel_bytes = 3;
@@ -59,20 +60,16 @@ static esp_err_t jpeg_encode(lua_State *L, const char *path, const lua_image_vie
     if (view->width <= 0 || view->height <= 0 || (size_t)view->width * view->height * pixel_bytes > view->bytes) {
         return ESP_ERR_INVALID_SIZE;
     }
-    claw_lua_buffer_handle_t work = claw_lua_buffer_new(L);
-    esp_err_t err = claw_lua_buffer_resize(work, claw_jpeg_work_bytes((uint32_t)view->width)) == ESP_OK ? ESP_OK : ESP_ERR_NO_MEM;
-    if (err == ESP_OK) {
-        const claw_jpeg_config_t config = {
-            .path = path, .pixels = view->data, .width = (uint32_t)view->width, .height = (uint32_t)view->height,
-            .stride = (size_t)view->width * pixel_bytes, .format = format, .quality = LUA_IMAGE_JPEG_QUALITY,
-            .work_buffer = claw_lua_buffer_data(work), .work_capacity = claw_lua_buffer_capacity(work),
-            .max_bytes = JPEG_MAX_FILE_BYTES, .cancelled = jpeg_write_cancelled, .ctx = L,
-        };
-        err = claw_jpeg_write(&config, bytes);
+    if (claw_lua_buffer_resize(work, claw_jpeg_work_bytes((uint32_t)view->width)) != ESP_OK) {
+        return ESP_ERR_NO_MEM;
     }
-    claw_lua_buffer_release(work);
-    lua_pop(L, 1);
-    return err;
+    const claw_jpeg_config_t config = {
+        .path = path, .pixels = view->data, .width = (uint32_t)view->width, .height = (uint32_t)view->height,
+        .stride = (size_t)view->width * pixel_bytes, .format = format, .quality = LUA_IMAGE_JPEG_QUALITY,
+        .work_buffer = claw_lua_buffer_data(work), .work_capacity = claw_lua_buffer_capacity(work),
+        .max_bytes = JPEG_MAX_FILE_BYTES, .cancelled = jpeg_write_cancelled, .ctx = L,
+    };
+    return claw_jpeg_write(&config, bytes);
 }
 
 esp_err_t lua_image_jpeg_write(lua_State *L, const char *path, const lua_image_source_t *source, size_t *bytes)
@@ -88,15 +85,18 @@ esp_err_t lua_image_jpeg_write(lua_State *L, const char *path, const lua_image_s
         .data = source->data, .bytes = source->bytes, .width = source->width, .height = source->height,
         .format = source->format,
     };
+    /* Create the Lua work buffer first: no Lua allocation may raise while an owned conversion is held. */
+    claw_lua_buffer_handle_t work = claw_lua_buffer_new(L);
     esp_err_t err = ESP_OK;
     if (source->format != LUA_IMAGE_FORMAT_RGB565LE && source->format != LUA_IMAGE_FORMAT_RGB888 &&
             source->format != LUA_IMAGE_FORMAT_BGR888) {
         err = lua_image_convert_view(L, source, LUA_IMAGE_FORMAT_BGR888, &view);
     }
-    if (err != ESP_OK) {
-        return err;
+    if (err == ESP_OK) {
+        err = jpeg_encode(L, work, path, &view, bytes);
     }
-    err = jpeg_encode(L, path, &view, bytes);
     lua_image_release_view(&view);
+    claw_lua_buffer_release(work);
+    lua_pop(L, 1);
     return err;
 }

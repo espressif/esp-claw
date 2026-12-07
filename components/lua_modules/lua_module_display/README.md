@@ -204,7 +204,7 @@ ctx:clearRect(x, y, w, h)
 
 `fillRect` fills with `fillStyle`; `strokeRect` strokes with `strokeStyle`, `lineWidth`, and `lineJoin`, centered on the rectangle's edges. Negative widths and heights extend left or up. `clearRect` replaces the pixels with transparent black without blending: transparent on an ARGB OffscreenCanvas, black on the screen. It needs a transform that keeps the rectangle axis-aligned: scales, flips, and quarter turns.
 
-The context also has shortcut methods that draw common shapes directly. They are 1.5 to 2 times faster than building the same shape as a path, so use them for shapes drawn every frame:
+The context also has shortcut methods that draw common shapes directly. They are faster than building the same shape as a path, so use them for shapes drawn every frame:
 
 ```lua
 ctx:fillCircle(x, y, radius)
@@ -346,7 +346,7 @@ local w, h = info.width * s, info.height * s
 ctx:drawImage(frame, box_x + (box_w - w) / 2, box_y + (box_h - h) / 2, w, h)
 ```
 
-`ctx:blit(x, y, bytes, options)` draws a Lua string of raw pixels. `options` must specify positive integer `width` and `height`, plus `format`: `"rgb565"` (little-endian pixels), `"rgb888"` (RGB byte order), or `"bgr888"` (BGR byte order). The string length must equal `width * height * bytes_per_pixel` exactly. `blit()` does not scale or apply `globalAlpha`; draw through an OffscreenCanvas for those.
+`ctx:blit(x, y, bytes, options)` draws a Lua string of raw pixels. `options` must specify positive integer `width` and `height`, plus `format`: `"rgb565"` (little-endian pixels), `"rgb888"` (RGB byte order), or `"bgr888"` (BGR byte order). The string length must equal `width * height * bytes_per_pixel` exactly. `blit()` draws at natural size and otherwise follows the same state as `drawImage(image, x, y)`: transform, clip, `globalAlpha` and `imageSmoothingEnabled`. To scale or crop the pixels, draw them into an OffscreenCanvas first.
 
 Images and raw pixels obey the current transform and clip.
 

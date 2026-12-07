@@ -9,7 +9,8 @@
 
 esp_err_t __real_display_service_session_raw_blit(display_service_session_handle_t session,
                                                   const display_service_raw_blit_t *blit);
-esp_err_t __real_display_service_session_raw_frame_acquire(display_service_session_handle_t session, void **frame_buffer);
+esp_err_t __real_display_service_session_raw_frame_acquire(display_service_session_handle_t session,
+                                                           display_service_raw_frame_t *frame);
 esp_err_t __real_display_service_session_raw_frame_submit(display_service_session_handle_t session, void *frame_buffer);
 
 static esp_err_t s_raw_result = ESP_OK;
@@ -17,6 +18,7 @@ static int s_last_blit_width;
 static uint8_t *s_panel_frames[DISPLAY_TEST_PANEL_MAX_FRAMES];
 static unsigned s_panel_count;
 static unsigned s_panel_next;
+static uint32_t s_panel_generation;
 
 void display_test_raw_fail_with(esp_err_t result)
 {
@@ -37,12 +39,18 @@ void display_test_raw_lend_frames(uint8_t *const frames[], unsigned count)
     }
 }
 
+void display_test_raw_suspend(void)
+{
+    s_panel_generation++;
+}
+
 void display_test_raw_reset(void)
 {
     s_raw_result = ESP_OK;
     s_last_blit_width = 0;
     s_panel_count = 0;
     s_panel_next = 0;
+    s_panel_generation = 0;
 }
 
 esp_err_t __wrap_display_service_session_raw_blit(display_service_session_handle_t session,
@@ -58,12 +66,15 @@ esp_err_t __wrap_display_service_session_raw_blit(display_service_session_handle
     return err;
 }
 
-esp_err_t __wrap_display_service_session_raw_frame_acquire(display_service_session_handle_t session, void **frame_buffer)
+esp_err_t __wrap_display_service_session_raw_frame_acquire(display_service_session_handle_t session,
+                                                           display_service_raw_frame_t *frame)
 {
     if (s_panel_count == 0) {
-        return __real_display_service_session_raw_frame_acquire(session, frame_buffer);
+        return __real_display_service_session_raw_frame_acquire(session, frame);
     }
-    *frame_buffer = s_raw_result == ESP_OK ? s_panel_frames[s_panel_next] : NULL;
+    *frame = (display_service_raw_frame_t) {
+        .pixels = s_raw_result == ESP_OK ? s_panel_frames[s_panel_next] : NULL, .generation = s_panel_generation
+    };
     return s_raw_result;
 }
 

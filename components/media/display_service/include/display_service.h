@@ -338,25 +338,35 @@ esp_err_t display_service_session_raw_blit(display_service_session_handle_t sess
                                            const display_service_raw_blit_t *blit);
 
 /**
+ * @brief Panel framebuffer lent to an exclusive RAW session
+ */
+typedef struct {
+    void *pixels;        /*!< Writable panel-sized framebuffer, tightly packed in the RAW pixel layout */
+    uint32_t generation; /*!< Changes whenever RAW mode is suspended */
+} display_service_raw_frame_t;
+
+/**
  * @brief Borrow the panel's writable framebuffer for an exclusive RAW session
  *
  * Offered when display_service_info_t::raw_frame_count is nonzero: unrotated panels that scan out of several
- * switchable framebuffers in the RAW pixel layout. The buffer is panel-sized, tightly packed and owned by the
- * display service. It holds one of the earlier frames, stays valid until the next
- * display_service_session_raw_frame_submit() or until the session closes, and may change while RAW mode is
- * suspended, so acquire it again before each frame.
+ * switchable framebuffers in the RAW pixel layout. The buffer is owned by the display service and holds one of
+ * the earlier frames, unless the generation differs from the previous acquire: then RAW mode was suspended,
+ * others drew into the panel buffers and their content is unknown. The borrow ends at the next submit or when
+ * the session closes. A suspend does not wait for it, so a frame drawn across a suspend may mix with the
+ * overlay; submitting it after the resume is allowed, and the changed generation tells the caller to redraw.
  *
- * @param[in]  session       Exclusive RAW session handle
- * @param[out] frame_buffer  Writable framebuffer, or NULL on failure
+ * @param[in]  session  Exclusive RAW session handle
+ * @param[out] frame    Lent framebuffer and generation; pixels is NULL on failure
  *
  * @return
  *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    Invalid session or frame_buffer is NULL
+ *       - ESP_ERR_INVALID_ARG    Invalid session or frame is NULL
  *       - ESP_ERR_INVALID_STATE  Session is not exclusive RAW, owner mismatch, or RAW mode suspended
  *       - ESP_ERR_NOT_SUPPORTED  The panel has no switchable framebuffers or needs pixel conversion
  *       - ESP_ERR_TIMEOUT        Timed out waiting for RAW lock
  */
-esp_err_t display_service_session_raw_frame_acquire(display_service_session_handle_t session, void **frame_buffer);
+esp_err_t display_service_session_raw_frame_acquire(display_service_session_handle_t session,
+                                                    display_service_raw_frame_t *frame);
 
 /**
  * @brief Show a framebuffer obtained from display_service_session_raw_frame_acquire()
@@ -365,7 +375,7 @@ esp_err_t display_service_session_raw_frame_acquire(display_service_session_hand
  * with three framebuffers that is normally immediate.
  *
  * @param[in] session       Exclusive RAW session handle
- * @param[in] frame_buffer  Buffer returned by the latest acquire
+ * @param[in] frame_buffer  Pixels of the latest acquired frame
  *
  * @return
  *       - ESP_OK                 On success

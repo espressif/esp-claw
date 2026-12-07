@@ -40,6 +40,7 @@ struct display_t {
     uint8_t *framebuffers[DISPLAY_OWNED_FRAMES]; /* owned buffers; unused when drawing into the panel's own */
     uint8_t *draw, *visible;  /* buffer being drawn and the last presented one, NULL before the first present */
     bool panel_frames;        /* draw and visible are borrowed panel framebuffers switched on present */
+    uint32_t panel_generation; /* RAW generation draw was lent in; a change means others drew into the panel */
     bool frame_active, panel_initialized;
     bool frame_lost; /* The active frame started from black instead of the presented image */
     int64_t frame_started_us, yielded_us;
@@ -83,13 +84,14 @@ static void display_free(display_handle_t handle)
 /* Prefer drawing straight into the panel's switchable framebuffers; otherwise allocate our own. */
 static esp_err_t display_alloc_framebuffers(display_handle_t handle)
 {
-    void *panel = NULL;
+    display_service_raw_frame_t panel;
     uint8_t panel_count = handle->config.info.raw_frame_count;
     if (panel_count >= 2 && panel_count <= DISPLAY_FRAME_SLOTS &&
             display_service_session_raw_frame_acquire(handle->config.session, &panel) == ESP_OK) {
         handle->panel_frames = true;
         handle->config.framebuffer_count = panel_count;
-        handle->draw = panel;
+        handle->draw = panel.pixels;
+        handle->panel_generation = panel.generation;
         return ESP_OK;
     }
     for (uint8_t i = 0; i < handle->config.framebuffer_count; ++i) {
@@ -301,17 +303,18 @@ esp_err_t display_begin(display_handle_t handle, bool clear, canvas2d_color_t co
     handle->stats.sync_us = 0;
     handle->frame_lost = false;
     if (handle->panel_frames) {
-        void *panel = NULL;
+        display_service_raw_frame_t panel;
         esp_err_t err = display_service_session_raw_frame_acquire(handle->config.session, &panel);
         if (err != ESP_OK) {
             display_invalidate_output(handle);
             return err;
         }
-        if (panel != handle->draw) {
-            /* A different buffer from the one handed out after present means RAW mode was suspended and others drew. */
+        if (panel.pixels != handle->draw || panel.generation != handle->panel_generation) {
+            /* RAW mode was suspended since the buffer was handed out after present, and others drew. */
             display_invalidate_output(handle);
         }
-        handle->draw = panel;
+        handle->draw = panel.pixels;
+        handle->panel_generation = panel.generation;
     }
     if (!discard && (!clear || color.a != 255)) {
         display_sync_draw(handle);
@@ -453,8 +456,17 @@ esp_err_t display_present(display_handle_t handle, bool full, bool *updated)
     handle->visible = handle->draw;
     if (handle->panel_frames) {
         /* A failed lookup leaves draw NULL, so the next begin treats its buffer as unknown. */
-        void *next = NULL;
-        handle->draw = display_service_session_raw_frame_acquire(handle->config.session, &next) == ESP_OK ? next : NULL;
+        display_service_raw_frame_t next;
+        if (display_service_session_raw_frame_acquire(handle->config.session, &next) == ESP_OK) {
+            if (next.generation != handle->panel_generation) {
+                /* The frame was drawn across a suspend: it and the other buffers may hold overlay pixels. */
+                display_invalidate_output(handle);
+            }
+            handle->draw = next.pixels;
+            handle->panel_generation = next.generation;
+        } else {
+            handle->draw = NULL;
+        }
     } else if (handle->config.framebuffer_count == 2) {
         handle->draw = handle->draw == handle->framebuffers[0] ? handle->framebuffers[1] : handle->framebuffers[0];
     }

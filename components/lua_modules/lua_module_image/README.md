@@ -224,8 +224,8 @@ before conversion:
 - Conversions and JPEG encoding may allocate additional buffers. PNG saves stream
   one output row at a time.
 - Frame and conversion buffers live outside the job's Lua allocation budget. Each
-  allocation must leave `CONFIG_CLAW_LUA_NATIVE_RESERVE_BYTES` free (512 KiB of
-  PSRAM by default); otherwise the job collects its garbage once to free
+  allocation must leave a firmware-configured reserve free for the system
+  (512 KiB on boards with PSRAM by default); otherwise the job collects its garbage once to free
   unreachable frames, then the operation fails with `ESP_ERR_NO_MEM`
   (`no_memory` from `image.save_file`). Allocations also advance the garbage
   collector, so frames dropped in a loop are reclaimed without waiting for the

@@ -130,7 +130,8 @@ lua_display_path_t *lua_display_context_path(lua_State *L, int index)
     return &lua_display_check_context(L, index)->path;
 }
 
-bool lua_display_context_paint(lua_display_context_t *ctx, bool stroke, canvas2d_paint_t *paint)
+/* Resolve the fill or stroke style and line state into a paint valid for the current call; false draws nothing. */
+static bool lua_display_context_paint(lua_display_context_t *ctx, bool stroke, canvas2d_paint_t *paint)
 {
     const lua_display_context_state_t *s = &ctx->state;
     const lua_display_style_t *style = stroke ? &s->stroke : &s->fill;

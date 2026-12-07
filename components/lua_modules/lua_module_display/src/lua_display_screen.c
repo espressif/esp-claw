@@ -99,7 +99,8 @@ esp_err_t lua_display_screen_stop(lua_display_screen_t *screen)
     return ESP_OK;
 }
 
-void lua_display_sleep(lua_State *L, uint32_t ms)
+/* Sleep in slices that stay responsive to cancellation; raises once the job is asked to stop. */
+static void lua_display_sleep(lua_State *L, uint32_t ms)
 {
     while (true) {
         if (claw_lua_runtime_stop_requested(L)) {

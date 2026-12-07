@@ -137,6 +137,7 @@ typedef struct {
     bool adapter_started;
     bool dummy_draw_enabled;
     bool dummy_draw_suspended;
+    uint32_t raw_frame_generation; /* Bumped on each RAW suspend: others may draw into lent panel buffers */
 } display_service_state_t;
 
 EXT_RAM_BSS_ATTR static display_service_state_t s_display;
@@ -1023,18 +1024,20 @@ static esp_err_t display_service_raw_frame_lock(display_service_session_handle_t
     return ret;
 }
 
-esp_err_t display_service_session_raw_frame_acquire(display_service_session_handle_t session, void **frame_buffer)
+esp_err_t display_service_session_raw_frame_acquire(display_service_session_handle_t session,
+                                                    display_service_raw_frame_t *frame)
 {
-    ESP_RETURN_ON_FALSE(frame_buffer != NULL, ESP_ERR_INVALID_ARG, TAG, "frame buffer output missing");
-    *frame_buffer = NULL;
+    ESP_RETURN_ON_FALSE(frame != NULL, ESP_ERR_INVALID_ARG, TAG, "frame output missing");
+    memset(frame, 0, sizeof(*frame));
     esp_err_t ret = display_service_raw_frame_lock(session);
     if (ret != ESP_OK) {
         return ret;
     }
-    *frame_buffer = esp_lv_adapter_dummy_draw_get_free_buf(s_display.display);
+    frame->pixels = esp_lv_adapter_dummy_draw_get_free_buf(s_display.display);
+    frame->generation = s_display.raw_frame_generation;
     display_service_unlock();
     display_service_dummy_unlock();
-    return *frame_buffer != NULL ? ESP_OK : ESP_ERR_NOT_SUPPORTED;
+    return frame->pixels != NULL ? ESP_OK : ESP_ERR_NOT_SUPPORTED;
 }
 
 esp_err_t display_service_session_raw_frame_submit(display_service_session_handle_t session, void *frame_buffer)
@@ -1558,6 +1561,7 @@ static void display_service_dummy_draw_suspend_locked(void)
         return;
     }
     s_display.dummy_draw_suspended = true;
+    s_display.raw_frame_generation++;
     lv_obj_invalidate(lv_layer_top());
     ESP_LOGI(TAG, "dummy draw suspended");
 }
