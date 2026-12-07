@@ -127,6 +127,8 @@ static esp_err_t main_get_wifi_status(http_server_wifi_status_t *status)
     status->wifi_connected = wifi_status.sta_connected;
     status->ap_active = wifi_status.ap_active;
     strlcpy(status->ip, wifi_status.sta_ip, sizeof(status->ip));
+    strlcpy(status->sta_ssid, wifi_status.sta_ssid, sizeof(status->sta_ssid));
+    status->sta_rssi = wifi_status.sta_rssi;
     strlcpy(status->ap_ssid, wifi_status.ap_ssid, sizeof(status->ap_ssid));
     strlcpy(status->ap_ip, wifi_status.ap_ip, sizeof(status->ap_ip));
     strlcpy(status->wifi_mode, wifi_status.mode, sizeof(status->wifi_mode));

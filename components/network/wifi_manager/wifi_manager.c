@@ -769,6 +769,10 @@ esp_err_t wifi_manager_get_status(wifi_manager_handle_t handle, wifi_manager_sta
     strlcpy(status->ap_ip, handle->ap_ip, sizeof(status->ap_ip));
     strlcpy(status->ap_ssid, handle->ap_ssid, sizeof(status->ap_ssid));
     state_unlock(handle);
+    wifi_ap_record_t ap = {0};
+    if (status->sta_connected && esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+        status->sta_rssi = ap.rssi;
+    }
     return ESP_OK;
 }
 

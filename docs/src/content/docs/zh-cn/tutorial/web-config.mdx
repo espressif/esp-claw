@@ -50,7 +50,7 @@ Web 控制台的实现位于 <LinkToSource relativePath="application/edge_agent/
 
 ## 系统状态
 
-系统状态页面显示网络信息、IP 地址、Wi-Fi 模式和 SoftAP 状态，还提供内部 RAM、PSRAM、最大连续空闲块与 HTTP 栈余量。
+系统状态页面显示 CPU 总占用与各核占用、运行时长、上次复位原因和任务数；网络信息包括 Wi-Fi 名称、信号强度、IP 地址、Wi-Fi 模式和 SoftAP 状态；内存部分显示内部 RAM 与 PSRAM 的已用量和总量（无 PSRAM 时不显示）、最大连续空闲块与 HTTP 栈余量。停留在该页面时每 2 秒自动刷新，离开后停止。CPU 占用需要固件启用 FreeRTOS 运行时统计。
 
 ## 在线聊天
 

@@ -7,6 +7,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "app_config.h"
 #include "esp_err.h"
@@ -25,6 +26,8 @@ extern "C" {
 typedef struct {
     bool wifi_connected;                         /*!< True when STA interface is connected */
     char ip[HTTP_SERVER_WIFI_IP_SIZE];           /*!< STA IP address, or empty */
+    char sta_ssid[HTTP_SERVER_WIFI_SSID_SIZE];   /*!< Connected or configured STA SSID, or empty */
+    int8_t sta_rssi;                             /*!< STA signal strength in dBm, 0 while disconnected */
     bool ap_active;                              /*!< True when SoftAP interface is active */
     char ap_ssid[HTTP_SERVER_WIFI_SSID_SIZE];    /*!< SoftAP SSID, or empty */
     char ap_ip[HTTP_SERVER_WIFI_IP_SIZE];        /*!< SoftAP IP address, or empty */

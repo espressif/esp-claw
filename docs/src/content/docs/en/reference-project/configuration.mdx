@@ -72,7 +72,7 @@ A corrupt component record keeps other settings visible; repair requires full re
 ## Resources and diagnostics
 
 Edits allocate temporary values per component, with no resident management task when idle or application-wide configuration mirror. HTTP JSON streams through a fixed 512 B buffer; directory pages default to 32 entries and allow up to 64, with the browser fetching later pages.
-System status reports free and minimum free internal RAM, its largest free block, free PSRAM, and HTTP stack headroom for board measurements.
+System status reports total and free internal RAM and PSRAM, minimum free internal RAM, its largest free block, HTTP stack headroom, and cumulative CPU run time counters (a total counter and per-core idle counters; clients derive usage from the difference between two reads) for board measurements.
 `APP_HTTP_TASK_STACK` defaults to 12288 B, `APP_HTTP_MAX_CLIENTS` to 6, and `APP_HTTP_WS_CLIENTS` to 2; adjust through menuconfig and retain measured stack headroom.
 
 ## Compile-time Kconfig options

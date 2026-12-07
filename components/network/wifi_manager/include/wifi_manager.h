@@ -84,6 +84,7 @@ typedef struct {
     bool ap_active;                        /*!< True when the SoftAP is started */
     char sta_ip[WIFI_MANAGER_IP_STR_SIZE]; /*!< Station IPv4 address, "0.0.0.0" when disconnected */
     char sta_ssid[WIFI_MANAGER_SSID_SIZE]; /*!< Connected station SSID, or the configured one while disconnected */
+    int8_t sta_rssi;                       /*!< Station signal strength in dBm, 0 while disconnected */
     char ap_ip[WIFI_MANAGER_IP_STR_SIZE];  /*!< SoftAP IPv4 address */
     char ap_ssid[WIFI_MANAGER_SSID_SIZE];  /*!< Active or composed SoftAP SSID */
     const char *mode;                      /*!< Static mode name: "off", "provision", "apsta" or "sta_only" */

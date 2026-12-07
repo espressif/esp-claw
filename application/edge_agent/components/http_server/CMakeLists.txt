@@ -32,6 +32,7 @@ set(http_server_requires
     lua_module_im
     esp_http_server
     esp_app_format
+    esp_timer
     heap
 )
 
