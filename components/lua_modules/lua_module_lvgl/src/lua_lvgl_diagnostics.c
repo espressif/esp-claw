@@ -56,7 +56,7 @@ static esp_err_t diagnostic_lock(lua_State *L)
     if (err != ESP_OK) {
         return err;
     }
-    if (!s_lvgl.runtime_initialized || !s_lvgl.display || !display_service_session_is_active(s_lvgl.display_session)) {
+    if (!s_lvgl.runtime_initialized || !s_lvgl.display || !display_service_session_is_valid(s_lvgl.display_session)) {
         err = ESP_ERR_INVALID_STATE;
     } else if (s_lvgl.runtime != claw_lua_runtime_from_state(L) || !claw_lua_runtime_job_access(L, s_lvgl.job_id)) {
         err = ESP_ERR_NOT_ALLOWED;

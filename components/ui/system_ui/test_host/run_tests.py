@@ -25,7 +25,7 @@ def main():
         '#define LV_FONT_MONTSERRAT_24 1\n#define LV_FONT_DEFAULT &lv_font_montserrat_24\n'
     )
     (BUILD / 'sdkconfig.h').write_text(
-        '#pragma once\n#define CONFIG_SYSTEM_UI_HOME_LOBSTER 1\n#define CONFIG_ESP_LCD_TOUCH_MAX_POINTS 1\n'
+        '#pragma once\n#define CONFIG_SYSTEM_UI_HOME_LOBSTER 1\n'
     )
     (BUILD / 'esp_random.h').write_text('#pragma once\n#include <stdint.h>\nuint32_t esp_random(void);\n')
     (BUILD / 'esp_heap_caps.h').write_text(
