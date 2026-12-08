@@ -19,7 +19,7 @@ SCHEDULE_URI = '/api/automation/schedules/{id}'
 RULES_URI = '/api/automation/rules'
 FILE_KINDS = ('added_file', 'no_new_files')
 ITEM_KINDS = ('items_delta', 'trigger_added')
-STATE_KINDS = {'file_exists', 'file_absent', 'item_matches', *FILE_KINDS, *ITEM_KINDS}
+STATE_KINDS = {'file_exists', 'file_absent', 'item_matches', 'rules_before', *FILE_KINDS, *ITEM_KINDS}
 SOFT_KEY = 'soft'  # optional next to the kind: the check only counts towards soft_score
 SETUP_KINDS = {'request', 'files'}
 POLL_S = 1
@@ -33,6 +33,10 @@ def _items(device: EdgeAgent, spec: dict) -> dict:
     body = device.request('GET', spec['get'])
     key = spec.get('key', 'id')
     return {str(item.get(key)): item for item in body.get(spec.get('items', 'items'), [])}
+
+
+def _matches(item: dict, fields: dict) -> bool:
+    return all(re.search(pattern, str(item.get(field, ''))) for field, pattern in fields.items())
 
 
 def _tree(device: EdgeAgent, path: str = DATA_ROOT) -> set[str]:
@@ -54,6 +58,9 @@ def snapshot(device: EdgeAgent, specs: list[dict]) -> dict:
         for kind in ITEM_KINDS:
             if kind in spec:
                 items[spec[kind]['get']] = set(_items(device, spec[kind]))
+        match = spec.get('item_matches', {})
+        if match.get('new_only') and match['get'] not in items:
+            items[match['get']] = set(_items(device, match))
     return dict(files=files, items=items, tree=_tree(device), schedules=set(_items(device, SCHEDULES)),
                 rules=device.request('GET', RULES_URI)['rules'])
 
@@ -90,19 +97,21 @@ def _poll(probe, wait_s: float):
 def _trigger_added(device: EdgeAgent, value: dict, before: set, add):
     """Fire every item the task added and require each run to finish without an error code."""
     now = _items(device, value)
-    added = sorted(set(now) - before)
+    added = sorted(key for key in set(now) - before if _matches(now[key], value.get('where', {})))
     if not added:
         add(f'trigger new {value["get"]} items', False, 'nothing added')
     for key in added:
         fired = now[key].get('last_fire_ms')
         device.request('POST', value['trigger'].format(id=urllib.parse.quote(key, safe='')))
+
         def finished():
             item = _items(device, value).get(key)
             return item if item and item.get('last_fire_ms') != fired and item.get('status') != RUNNING else None
         _poll(finished, value.get('wait_s', DEFAULT_TRIGGER_WAIT_S))
         item = _items(device, value).get(key) or {}
         done = bool(item) and item.get('last_fire_ms') != fired and item.get('status') != RUNNING
-        ok = done and item.get('status') != ERROR and item.get('last_error_code', 0) == 0
+        ok = (done and item.get('status') != ERROR and item.get('last_error_code') == 0
+              and item.get('run_count', 0) > now[key].get('run_count', 0))
         add(f'triggered {key} ran without error', ok, f'status {item.get("status")} error '
             f'{item.get("last_error_code")} runs {item.get("run_count")} fired {fired} -> {item.get("last_fire_ms")}')
 
@@ -113,6 +122,21 @@ def _added_files(device: EdgeAgent, value: dict, before: set) -> list[str]:
         hits = [f for f in hits
                 if re.search(value['content_regex'], (device.read_file(f) or b'').decode('utf-8', 'replace'))]
     return hits
+
+
+def _rules_before(device: EdgeAgent, value: dict, before: list[dict], add):
+    """New rules for the event type must keep matching and sit before the first old rule with `anchor_action`."""
+    rules = device.request('GET', RULES_URI)['rules']
+    old_ids = {rule['id'] for rule in before}
+    event_type = value['event_type']
+    typed = [(index, rule) for index, rule in enumerate(rules) if rule.get('match', {}).get('event_type') == event_type]
+    anchor = next(((index, rule['id']) for index, rule in typed if rule['id'] in old_ids
+                   and any(action['type'] == value['anchor_action'] for action in rule['actions'])), (-1, None))
+    added = [(rule['id'], index) for index, rule in typed if rule['id'] not in old_ids]
+    ok = bool(added) and all(rules[index].get('enabled', True) and not rules[index].get('consume_on_match')
+                             and index < anchor[0] for _, index in added)
+    add(f'new continuing {event_type} rules before the first {value["anchor_action"]} rule', ok,
+        f'anchor {anchor[1]} at {anchor[0]}, new rules {added}')
 
 
 def check(device: EdgeAgent, specs: list[dict], before: dict, label: str) -> list[Check]:
@@ -145,10 +169,21 @@ def check(device: EdgeAgent, specs: list[dict], before: dict, label: str) -> lis
             add(f'no new file under {value["path"]}', not added, ', '.join(added))
         if 'item_matches' in spec:
             value = spec['item_matches']
-            hits = [key for key, item in _items(device, value).items()
-                    if all(re.search(pattern, str(item.get(field, ''))) for field, pattern in value['where'].items())]
+            baseline = before['items'][value['get']] if value.get('new_only') else set()
+            time_at_or_after = value.get('time_at_or_after', {})
+            hits = []
+
+            def reached_count():
+                hits[:] = [key for key, item in _items(device, value).items()
+                           if key not in baseline and _matches(item, value['where'])
+                           and all(int(item[field]) >= int(item[anchor]) for field, anchor in time_at_or_after.items())]
+                return len(hits) == value['count']
+
+            _poll(reached_count, value.get('wait_s', 0))
             add(f'{len(hits)} {value["get"]} items match {value["where"]}, want {value["count"]}',
                 len(hits) == value['count'], ', '.join(hits))
+        if 'rules_before' in spec:
+            _rules_before(device, spec['rules_before'], before['rules'], add)
     return checks
 
 

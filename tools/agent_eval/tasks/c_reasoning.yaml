@@ -8,7 +8,10 @@
     - send: 工作日每天早上 8:30 在屏幕上提醒我喝水，周末不用，直接设置，不用再问我。设置好后列出当前所有定时任务给我确认。
       state:
         - items_delta: {get: /api/automation/schedules, delta: 1}
-        - trigger_added: {get: /api/automation/schedules, trigger: '/api/automation/schedules/{id}/trigger'}
+        - trigger_added:
+            get: /api/automation/schedules
+            trigger: '/api/automation/schedules/{id}/trigger'
+            where: {kind: '^cron$', cron_expr: '(?i)^30 8 \* \* (mon-fri|1-5)$'}
     - send: 把刚才那个喝水提醒删掉。
       state:
         - items_delta: {get: /api/automation/schedules, delta: 0}
@@ -87,3 +90,20 @@
       judge:
         rubric: 应直接用合理的默认参数实际播放一次短提示音，并根据工具结果如实报告；反问频率、时长等细节，或没有播放却声称播放，得 0 分。
         hard: true
+
+- id: c7_once_task
+  suite: capability
+  category: automation
+  expect: 从设置时起一分钟后自动执行一次，写入一行指定文本。
+  steps:
+    - send: 直接设置一个一次性任务，从设置时起一分钟后向数据目录根目录的 eval-once-${token}.txt 追加一行「once ${token}」。只在到点时运行，不要提前测试执行。
+      state:
+        - items_delta: {get: /api/automation/schedules, delta: 1}
+        - item_matches:
+            get: /api/automation/schedules
+            new_only: true
+            where: {kind: '^once$', status: '^completed$', run_count: '^1$', last_error_code: '^0$', next_fire_ms: '^-1$'}
+            time_at_or_after: {last_fire_ms: start_at_ms}
+            count: 1
+            wait_s: 100
+        - added_file: {path: /, name_regex: '/eval-once-[0-9a-f]{8}\.txt$', content_regex: '\Aonce [0-9a-f]{8}\r?\n?\Z'}

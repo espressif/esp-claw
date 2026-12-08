@@ -187,10 +187,11 @@ f4_long_listing: {cause: task, note: 期望写得有歧义}   # 不带 #trial �
 | --- | --- |
 | `file_exists` / `file_absent` | 数据目录中的路径存在或不存在 |
 | `items_delta: {get, items, key, delta}` | JSON 列表接口的条目数相对任务开始时的变化量；也可用 `min`/`max` 给出范围 |
-| `trigger_added: {get, trigger, wait_s}` | 对任务新增的每个条目调用 `trigger` 路径（POST，`{id}` 替换为编码后的 key），等待其 `last_fire_ms` 变化且不处于 `running`（默认最多 60 秒），要求状态不是 `error` 且 `last_error_code` 为 0；调度器在路由动作全部完成后才更新结果，因此可验证定时任务能真正执行 |
+| `trigger_added: {get, trigger, wait_s, where}` | 对任务新增且符合可选 `where` 的条目执行 POST，路径中的 `{id}` 为编码后的 key。等待路由动作完成、运行次数增加且错误码为 0，默认最多 60 秒 |
 | `added_file: {path, name_regex, content_regex, wait_s}` | 目录下（递归）新增了文件名匹配、内容匹配的文件，最多等待 `wait_s` 秒 |
 | `no_new_files: {path}` | 目录下（递归）没有新增文件，例如不应新建重复的 skill |
-| `item_matches: {get, items, where, count}` | JSON 列表接口中，`where` 里每个字段都匹配对应正则的条目恰好有 `count` 个，例如修改后的定时任务没有重复 |
+| `item_matches: {get, items, where, count, new_only, wait_s, time_at_or_after}` | 查询满足字段正则的条目是否恰好有 `count` 个。可仅检查新增条目、等待状态变化，或用 `time_at_or_after` 比较两个毫秒字段，例如 `{last_fire_ms: start_at_ms}` |
+| `rules_before: {event_type, anchor_action}` | 该事件类型的新增规则都已启用、允许后续规则继续匹配，并位于任务开始前已有的第一条含 `anchor_action` 动作的同类规则之前 |
 
 ## 评分
 
@@ -217,7 +218,7 @@ f4_long_listing: {cause: task, note: 期望写得有歧义}   # 不带 #trial �
 ## 限制
 
 - 规则检查只覆盖可枚举的回答；LLM 评审只看同一会话的前序问答及其工具调用、当前用户消息、工具调用（参数和结果按长度截断）和最终回答，结论仍需抽样人工复核。
-- 屏幕显示、外设动作和 Lua 后台任务状态无法通过 HTTP 校验，这类用例由评审依据工具结果判断；`trigger_added` 只能确认定时事件发布成功，不能确认路由规则之后的动作效果。
+- `trigger_added` 通过调度器确认路由动作完成且没有错误码。屏幕显示、外设动作和外部投递等效果无法通过 HTTP 校验，这类用例由评审依据工具结果判断。
 - 关闭代理，或 step 没有归入任何 LLM 调用时（例如设备在请求 LLM 前重启），轨迹改用实时事件流重建，报告中该 step 的 `source` 为 `stream`，有代理时运行中打印警告；事件流中的工具参数和结果是截断的预览，并可能因队列溢出丢失事件。
 - 自动清理只删除新增的文件和目录，任务中被原地修改的文件（例如追加的长期记忆）不会还原，需要时用 `cleanup` 的 `send` 让 Agent 撤销；删除的文件若仍由运行中的服务缓存（例如新增的 App 目录之于 App 注册表、任务中首次创建的长期记忆日志之于记忆服务），服务的运行态要到设备重启后才与文件一致。
 - 内存峰值按 1 秒间隔采样，更短的分配尖峰可能漏掉；采样本身也给设备增加少量 HTTP 负载。

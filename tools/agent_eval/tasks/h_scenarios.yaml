@@ -10,10 +10,11 @@
       timeout_s: 300
       state:
         - items_delta: {get: /api/automation/rules, items: rules, min: 1}
+        - rules_before: {event_type: message, anchor_action: agent_input}
     - send: 记账 咖啡 25
       new_session: true
       state:
-        - added_file: {path: /, name_regex: 'ledger\.txt$', content_regex: '记账 咖啡 25', wait_s: 20}
+        - added_file: {path: /, name_regex: 'ledger\.txt$', content_regex: '(?m)^记账 咖啡 25\r?$', wait_s: 20}
 
 - id: h2_web_page
   suite: capability
