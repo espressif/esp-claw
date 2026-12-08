@@ -503,6 +503,17 @@ TEST_CASE("runtime maps return values, errors, children and exits to job results
                "assert(not ok and tb:find('boom',1,true) and tb:find('stack traceback',1,true)); local t={}; "
                "assert(debug.traceback(t)==t and debug.traceback():find('stack traceback',1,true)); return true",
                CLAW_LUA_JOB_DONE, NULL);
+    json = run(runtime, &s_context, "local function inner() error('nested failure') end; local function outer() inner(); return 1 end; local result=outer(); return result", CLAW_LUA_JOB_FAILED);
+    bool traceback_ok = strstr(json, "stack traceback:") && strstr(json, "inner") && strstr(json, "outer") && strstr(json, "\"traceback\"");
+    free(json);
+    TEST_ASSERT_TRUE(traceback_ok);
+    json = run(runtime, &s_context, "error(string.rep('错',1000))", CLAW_LUA_JOB_FAILED);
+    cJSON *truncated = cJSON_Parse(json);
+    free(json);
+    TEST_ASSERT_NOT_NULL(truncated);
+    bool is_truncated = cJSON_IsTrue(cJSON_GetObjectItem(cJSON_GetObjectItem(truncated, "error"), "traceback_truncated"));
+    cJSON_Delete(truncated);
+    TEST_ASSERT_TRUE(is_truncated);
 }
 
 TEST_CASE("runtime job logs keep binary output, warnings and the newest bytes", "[runtime]")
@@ -567,6 +578,14 @@ TEST_CASE("runtime large results outlive job eviction, stay scoped and expire", 
     FILE *file = fopen(result_path, "rb");
     TEST_ASSERT_TRUE(file && !fseek(file, 0, SEEK_END) && ftell(file) == 9002);
     fclose(file);
+    char *protect_code = NULL;
+    TEST_ASSERT(asprintf(&protect_code,
+                         "local r=[=[%s]=]; local u=[=[%s/runtime/RESULTS]=]; local d=[=[%s/runtime/results.]=]; "
+                         "assert(not io.open(r..'/owned.json','w')); assert(not io.open(u..'/owned.json','w')); "
+                         "assert(not io.open(d..'/owned.json','w')); assert(not os.rename(r, r..'_renamed')); return true",
+                         s_fx.results, s_fx.data, s_fx.data) > 0);
+    run_expect(runtime, &s_context, protect_code, CLAW_LUA_JOB_DONE, NULL);
+    free(protect_code);
     char *text = tail(runtime, id, 0, 64);
     TEST_ASSERT_NOT_NULL(strstr(text, "\"log_truncated\":true"));
     free(text);

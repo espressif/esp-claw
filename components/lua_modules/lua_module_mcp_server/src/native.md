@@ -49,7 +49,7 @@ host identity. There is no separate App worker or transport-owned App registry.
 ## Verification
 
 ```sh
-python3 components/lua_modules/lua_module_mcp_server/test_host/native/run_tests.py
+python3 tools/test_app/run_linux_tests.py components/lua_modules/lua_module_mcp_server/test_apps/mcp_server_linux_test
 python3 tools/mcp_device/verify.py http://DEVICE_IP --report /tmp/mcp-verification.json
 ```
 

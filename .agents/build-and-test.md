@@ -12,7 +12,7 @@ idf.py build
 idf.py flash monitor
 ```
 
-- Component test apps live under `components/**/test_apps/`.
+- Component and application test apps live under `components/**/test_apps/` and `application/**/test_apps/`.
 - Lua scripts used only by tests live in the test app's `main/lua/`; Agent reference scripts live in `components/lua_modules/<module>/examples/` (see [lua-module-spec.md](spec/lua-module-spec.md)).
 
 ## Shared Component Test Apps
@@ -36,12 +36,12 @@ pytest pytest_<name>.py::test_<name>_linux --embedded-services idf --target linu
 - Cases are independent: recreate fixtures in each case or in `claw_test_case_setup()`/`claw_test_case_teardown()`; the runner owns Unity `setUp()`/`tearDown()`. Use `TEST_ASSERT` only in the test task and `assert()` in other tasks. After a failure every Unity assertion aborts, so release resources before asserting collected errors.
 - Put target-only sources, dependencies and defaults behind `IDF_TARGET` in CMake or in `sdkconfig.defaults.<target>`. Chip defaults in `tools/test_app/sdkconfig.defaults.esp32s3` match the product boards (Newlib, octal PSRAM with XIP).
 - Replace SDK calls and inject faults with `-Wl,--wrap=<symbol>` in `main/CMakeLists.txt`; board devices are mocked by wrapping `esp_board_manager_get_device_handle()`, as in `audio_test`.
-- A component whose SDK has no linux build skips it with `rules: - if: "target != linux"` and compiles its own stand-in, such as `lua_module_image/linux/` and `lua_module_lvgl/headless/`. `tools/test_app/linux_components/` only fills IDF components the linux target lacks.
+- A component whose SDK has no linux build skips it with `rules: - if: "target != linux"` and compiles its own stand-in, such as `lua_module_image/linux/` and `lua_module_lvgl/headless/`. `tools/test_app/linux_components/` only fills IDF components the linux target lacks (`esp_psram` for `espressif/lua`, `app_update` for `espressif/mcp-c-sdk`).
 - Components that call `claw_agent.h` use `agent-framework/test_support/claw_agent_double` as a `path:` dependency; on linux `agent-framework` exports only the header.
 - linux target constraints:
   - Code under test blocks only through FreeRTOS primitives; host `pthread` locks and Rust std threads deadlock the FreeRTOS linux port.
   - Busy equal-priority tasks can briefly run in parallel ([esp-idf#19548](https://github.com/espressif/esp-idf/issues/19548)). `claw_test_runner` pins the process to one CPU; long-running service tasks under test need a priority other than the Lua job priority.
-  - IDF `tcp_transport` overflows `fd_set`, so HTTP and MQTT apps run on chips only. `lvgl_test` and `display_test` run on linux only, as chip coverage needs a board with a panel.
+  - IDF `tcp_transport` overflows `fd_set`, so HTTP and MQTT apps run on chips only. `lvgl_test`, `display_test`, `im_platform_test`, `mcp_linux_test`, and `mcp_server_linux_test` run on linux only (chips either need external panels or use separate chip integration apps `mcp_test`/`mcp_server_test`).
 - Incremental builds of apps that pull `esp_board_manager` need `ESP_BMGR_ASSIST_PREFLIGHT=0`.
 
 ## Firmware Version
@@ -73,13 +73,14 @@ python3 tools/agent_eval/run.py --device http://<device-ip> [--only <id|category
 
 ## Host Tests
 
-```bash
-python3 application/edge_agent/components/app_config/test_host/run_tests.py
-python3 application/edge_agent/components/http_server/test_host/run_tests.py
-python3 application/edge_agent/main/test_host/run_tests.py
-```
+Host-only checks live in `agent-framework/crates/claw-cabi/test_host`. The protocol suites for `lua_module_im`, `lua_module_mcp`, and `lua_module_mcp_server` run under `tools/test_app/run_linux_tests.py` (`im_platform_test`, `mcp_linux_test`, `mcp_server_linux_test`).
 
-Host-only suites live in the `test_host/` directory of their component: `claw_lua_runtime`, `claw_console`, `system_ui`, `lua_module_mcp`, `lua_module_mcp_server/test_host/native` and the IM platform protocols in `lua_module_im/test_host/platform`.
+```bash
+python3 agent-framework/crates/claw-cabi/test_host/check_lua_abi.py
+python3 tools/test_app/run_linux_tests.py components/lua_modules/lua_module_im/test_apps/im_platform_test
+python3 tools/test_app/run_linux_tests.py components/lua_modules/lua_module_mcp/test_apps/mcp_linux_test
+python3 tools/test_app/run_linux_tests.py components/lua_modules/lua_module_mcp_server/test_apps/mcp_server_linux_test
+```
 
 ## Embedded Settings UI
 

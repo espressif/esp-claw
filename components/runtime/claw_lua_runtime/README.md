@@ -161,9 +161,10 @@ shortening the log at a C string terminator.
 
 ## Validation
 
-`test_apps/runtime_test` covers the runtime on linux and on chips. The business
-script suite runs on the host with `python3 test_host/run_tests.py` from this
-component directory, after resolving the edge_agent managed dependencies.
+`test_apps/runtime_test` covers the runtime on linux and on chips, while
+module-specific `test_apps` (`http_test`, `web_search_test`, `llm_inspect_test`,
+`runtime_module_test`, `storage_test`, `time_test`) exercise business module
+integrations under `tools/test_app/run_linux_tests.py`.
 
 Module registrations belong to the runtime and may carry a private context and destructor. The application binds hardware ownership through the runtime config. Timer-backed button/knob operations share a dispatcher owned by that runtime. Cleanup cannot acquire new hardware claims. Asynchronous children inherit the parent's Lua allocation budget, deadline, and one-way cancellation; their records may outlive the parent VM. Synchronous children stay on the parent's task.
 

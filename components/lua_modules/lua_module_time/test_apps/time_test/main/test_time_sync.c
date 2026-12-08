@@ -3,7 +3,10 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "claw_service_ref.h"
+#include "claw_test_lua.h"
 #include "claw_time_sync.h"
+#include "lua_module_time.h"
 #include "esp_netif_sntp.h"
 #include "unity.h"
 #include <assert.h>
@@ -183,4 +186,60 @@ TEST_CASE("time sync resynchronizes a valid clock periodically", "[time]")
     wait_at_least(&initializes, before + 2);
     TEST_ASSERT(claw_time_sync_stop(service, 2000) == ESP_OK);
     TEST_ASSERT(claw_time_sync_delete(service) == ESP_OK);
+}
+
+static claw_service_ref_handle_t s_lua_time_sync;
+static claw_time_sync_handle_t s_lua_service;
+
+static esp_err_t install_time_with_sync(claw_lua_runtime_handle_t runtime, void *ctx)
+{
+    const lua_module_time_config_t config = {.time_sync = ctx};
+    return lua_module_time_register(runtime, &config);
+}
+
+TEST_CASE("time.sync reflects enabled and disabled time sync service refs", "[time]")
+{
+    reset_probes();
+    TEST_ASSERT_EQUAL(ESP_OK, claw_service_ref_create(&s_lua_time_sync));
+
+    claw_time_sync_config_t sync_config = test_config();
+    TEST_ASSERT_EQUAL(ESP_OK, claw_time_sync_create(&sync_config, &s_lua_service));
+    atomic_store(&online, true);
+    atomic_store(&succeed, true);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_time_sync_start(s_lua_service));
+    wait_at_least(&notifications, 1);
+
+    TEST_ASSERT_EQUAL(ESP_OK, claw_service_ref_set(s_lua_time_sync, s_lua_service));
+    const claw_test_lua_config_t lua_config = {
+        .install = install_time_with_sync,
+        .install_ctx = s_lua_time_sync,
+    };
+    claw_test_lua_begin(&lua_config);
+
+    claw_test_lua_expect_code(
+        "local t=require('time')\n"
+        "local c=t.clock(); assert(c.valid and c.time==nil and c.sync.state=='idle')\n"
+        "local before=c.sync.attempts\n"
+        "assert(t.sync({wait_ms=1000}))\n"
+        "assert(t.sync())\n"
+        "assert(t.sync({wait_ms=1000}))\n"
+        "assert(not pcall(t.sync, {wait_ms=-1}))\n"
+        "c=t.clock(); assert(c.sync.attempts>=before+2 and c.sync.last_sync==os.time())\n"
+        "return true",
+        NULL, CLAW_LUA_JOB_DONE, NULL);
+
+    TEST_ASSERT_EQUAL(ESP_OK, claw_service_ref_set(s_lua_time_sync, NULL));
+    claw_test_lua_expect_code(
+        "local t=require('time')\n"
+        "local r,e=t.sync(); assert(r==nil and e.code=='disabled')\n"
+        "assert(t.clock().sync.state=='disabled')\n"
+        "return true",
+        NULL, CLAW_LUA_JOB_DONE, NULL);
+
+    TEST_ASSERT_EQUAL(ESP_OK, claw_test_lua_end());
+    TEST_ASSERT_EQUAL(ESP_OK, claw_time_sync_stop(s_lua_service, 2000));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_time_sync_delete(s_lua_service));
+    s_lua_service = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_service_ref_delete(s_lua_time_sync));
+    s_lua_time_sync = NULL;
 }

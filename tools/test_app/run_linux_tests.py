@@ -24,8 +24,11 @@ def supports_linux(app):
 
 
 def discover():
-    return sorted(cmake.parent for cmake in REPO.glob('components/**/test_apps/*/CMakeLists.txt')
-                  if MARKER in cmake.read_text() and 'managed_components' not in cmake.parts and supports_linux(cmake.parent))
+    apps = []
+    for root_dir in ('components', 'application'):
+        apps.extend(cmake.parent for cmake in REPO.glob(f'{root_dir}/**/test_apps/*/CMakeLists.txt')
+                    if MARKER in cmake.read_text() and 'managed_components' not in cmake.parts and supports_linux(cmake.parent))
+    return sorted(apps)
 
 
 def project_name(app):

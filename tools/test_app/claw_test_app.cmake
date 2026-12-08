@@ -52,4 +52,18 @@ function(claw_test_app_finalize)
         idf_component_get_property(websocket_lib espressif__esp_websocket_client COMPONENT_LIB)
         target_compile_options(${websocket_lib} PRIVATE -Wno-error=overflow)
     endif()
+    # espressif/mcp-c-sdk stores heap pointers inside uint32_t handles; widen them to uintptr_t on 64-bit linux.
+    if(TARGET idf::espressif__mcp-c-sdk)
+        idf_component_get_property(mcp_sdk_dir espressif__mcp-c-sdk COMPONENT_DIR)
+        idf_component_get_property(mcp_sdk_lib espressif__mcp-c-sdk COMPONENT_LIB)
+        file(READ "${mcp_sdk_dir}/include/esp_mcp_mgr.h" _mcp_mgr_h)
+        string(REPLACE "typedef uint32_t esp_mcp_mgr_handle_t;"
+               "typedef uintptr_t esp_mcp_mgr_handle_t;" _mcp_mgr_h "${_mcp_mgr_h}")
+        string(REPLACE "typedef uint32_t esp_mcp_transport_handle_t;"
+               "typedef uintptr_t esp_mcp_transport_handle_t;" _mcp_mgr_h "${_mcp_mgr_h}")
+        set(_mcp_patch_dir "${CMAKE_BINARY_DIR}/mcp_sdk_patch")
+        file(MAKE_DIRECTORY "${_mcp_patch_dir}")
+        file(WRITE "${_mcp_patch_dir}/esp_mcp_mgr.h" "#include <stdint.h>\n${_mcp_mgr_h}")
+        target_include_directories(${mcp_sdk_lib} BEFORE PUBLIC "${_mcp_patch_dir}")
+    endif()
 endfunction()
