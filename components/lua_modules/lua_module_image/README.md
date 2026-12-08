@@ -19,8 +19,8 @@ Shared image type and conversion helpers for Lua. Frames produced by `camera` or
   file suffix, replacing any existing file. It returns
   `{path,mime_type,width,height,bytes}` on success and `nil,{code,message}` on
   failure; codes are `invalid_args` (unsupported suffix), `path_denied`,
-  `invalid_state` (released frame), `no_memory`, `too_large`, `cancelled`,
-  `not_supported` and `write_failed`.
+  `invalid_state` (released frame), `no_memory`, `too_large`,
+  `not_supported` and `write_failed`. Job cancellation or deadline expiry during file encoding raises the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination).
 - Other invalid arguments and image read failures raise Lua errors.
 
 ## Format constants

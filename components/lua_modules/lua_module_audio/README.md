@@ -106,6 +106,8 @@ Closes the output device.
 
 The input snapshot includes `dropped_bytes`, the cumulative loss for this subscriber. For continuous PCM, allocate a reusable buffer with `require("thread").ipc.buffer(bytes)` and call `input:read_into(buffer[,bytes[,timeout_ms]])`. The return value is the number of bytes delivered. A short read is valid. Zero timeout probes the subscriber immediately. The capture task wakes the waiting job when data is ready. Close the input to detach the subscriber.
 
+Input reads raise the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination) when the job is cancelled or its deadline passes; IPC cancellation still lets `read_into()` return 0 bytes.
+
 Returns the same fields as `output:info()`, with `role = "input"`.
 
 ### `input:set_volume(percent)` / `input:get_volume()`

@@ -98,7 +98,8 @@ static int scheduler_change(lua_State *L, scheduler_op_t op)
     lua_pushstring(L, op == OP_TRIGGER ? "accepted" : op == OP_REMOVE ? "removed" : "saved");
     lua_setfield(L, -2, "status");
     if (claw_lua_runtime_stop_requested(L)) {
-        return claw_lua_module_error(L, "cancelled", "Job was stopped before scheduler operation");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     claw_scheduler_handle_t service = scheduler_handle(L);
     if (!service) {

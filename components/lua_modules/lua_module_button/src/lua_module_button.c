@@ -479,7 +479,7 @@ static int lua_btn_dispatch(lua_State *L)
     }
 
     btn_event_item_t item;
-    while (xQueueReceive(ctx->queue, &item, 0) == pdTRUE) {
+    while (!claw_lua_runtime_stop_requested(L) && xQueueReceive(ctx->queue, &item, 0) == pdTRUE) {
         btn_lua_reg_t *reg = btn_find_reg(L, item.handle);
         if (!reg || reg->generation != item.generation) {
             continue;
@@ -507,12 +507,17 @@ static int lua_btn_dispatch(lua_State *L)
         lua_setfield(L, -2, "pressed_time_ms");
 
         if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+            if (claw_lua_runtime_stop_requested(L)) {
+                lua_pop(L, 1);
+                break;
+            }
             ESP_LOGW(TAG, "button callback error: %s", lua_tostring(L, -1));
             lua_pop(L, 1);
         }
         count++;
     }
 
+    claw_lua_runtime_check_interrupt(L);
     lua_pushinteger(L, count);
     return 1;
 }

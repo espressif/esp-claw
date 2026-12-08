@@ -26,9 +26,9 @@ end
 
 - A sender opens a specific job ID within the same trusted source, principal, session and App instance. `send:send(bytes)` and `send:send(buffer, length)` try one FIFO enqueue. Rejection returns `nil, {code,message}` with codes including `full`, `too_large` and `closed`. A restarted job gets a fresh endpoint.
 - The receiving VM uses `ipc.self():recv()` for a binary string or `recv_into(ipc.buffer(capacity))` for a byte count. An undersized destination leaves the message queued. `ipc.bytes(buffer,n)` explicitly copies bytes into a Lua string.
-- `ipc.wait(sources[, timeout_ms])` returns all ready sources in a table. Strings include `inbox`, `lvgl`, `stream`, `driver` and `cancel`. A watch is a key whose value is `progress`, `terminal` or `closed`. An empty table indicates the deadline. Zero probes immediately. An `ipc.deadline(ms)` can be reused across waits. Omitting the timeout waits for a source or the job deadline.
+- `ipc.wait(sources[, timeout_ms])` returns all ready sources in a table. Strings include `inbox`, `lvgl`, `stream`, `driver` and `cancel`. A watch is a key whose value is `progress`, `terminal` or `closed`. An empty table indicates the per-call timeout or `ipc.deadline` expiry. Zero probes immediately. An `ipc.deadline(ms)` can be reused across waits. Omitting the timeout waits for a source or the job deadline.
 - `ipc.report_progress(value)` replaces the latest JSON value (up to 1024 encoded bytes). `watch:progress()` returns that value and its sequence. `watch:result()` consumes the pinned terminal snapshot. `watch:close()` or VM cleanup releases the pin. Terminal readiness takes precedence over unread progress.
-- `ipc.request_cancel(job_id)` wakes the recipient even with a full inbox. The recipient checks `ready.cancel` or `ipc.cancel_requested()` at a business-safe point. `thread.stop` requests runtime cancellation.
+- `ipc.request_cancel(job_id)` wakes the recipient even with a full inbox. The recipient checks `ready.cancel` or `ipc.cancel_requested()` at a business-safe point. `thread.stop` requests runtime cancellation, which makes `ipc.wait()` raise the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination), as does the job deadline.
 - `stream_bytes=N` provisions a single-writer byte ring up to 64 KiB. Acquire `ipc.stream_writer(job_id)`, call `writer:write(bytes)` and use the returned accepted byte count. The receiver drains with `rx:read_into(buffer[,n])`. Overflow discards incoming bytes and increments `rx:stats().dropped_bytes`. Close the writer before attaching another. Stats also expose available bytes, capacity, queued messages, peak depth and successful endpoint backing allocations.
 
 Progress sequences and dropped-byte counters use Lua integers. Counts above the build's maximum Lua integer are returned as exact decimal strings.
@@ -52,6 +52,8 @@ Children share the parent's Lua allocation budget. Parent cancellation propagate
 
 ### `thread.sync`
 
+Queue, semaphore and lock waits raise the same job termination error on job cancellation or deadline expiry. Per-call timeouts keep the results below.
+
 - `thread.sync.queue_create(name, opts)` creates a queue. `opts.depth` defaults
   to `8` and is limited to `1..32`; `opts.item_size` defaults to `256` and is
   limited to `1..4096`.
@@ -59,21 +61,18 @@ Children share the parent's Lua allocation budget. Parent cancellation propagate
   bytes. The string may contain `\0` bytes and must be no larger than the
   queue's `item_size`.
 - `thread.sync.queue_recv(name, timeout_ms)` returns the received raw byte
-  string. It returns `nil, "timeout"` on timeout and `nil, "stopped"` when the
-  Lua job is stopped.
+  string, or `nil, "timeout"` on a per-call timeout.
 - `thread.sync.queue_delete(name)` deletes an idle empty queue. Queues with
   waiters or pending messages return `nil, "busy"`.
 - `thread.sync.sem_create(name, opts)` creates a counting semaphore.
   `opts.max` is `1..255` and `opts.initial` is `0..max`.
 - `thread.sync.sem_give(name)` gives a semaphore.
 - `thread.sync.sem_take(name, timeout_ms)` returns `true` on success,
-  `false, "timeout"` on timeout, and `false, "stopped"` when the Lua job is
-  stopped.
+  or `false, "timeout"` on a per-call timeout.
 - `thread.sync.sem_delete(name)` deletes an idle semaphore.
 - `thread.sync.lock_create(name)` creates a mutex lock.
 - `thread.sync.lock(name, timeout_ms)` returns `true` on success,
-  `false, "timeout"` on timeout, and `false, "stopped"` when the Lua job is
-  stopped.
+  or `false, "timeout"` on a per-call timeout.
 - `thread.sync.unlock(name)` unlocks a mutex. Only the Lua job that
   acquired it can unlock it.
 - `thread.sync.lock_delete(name)` deletes an idle unlocked mutex.

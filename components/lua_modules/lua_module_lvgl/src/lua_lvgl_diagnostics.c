@@ -39,7 +39,8 @@ typedef struct {
 static int diagnostic_error(lua_State *L, esp_err_t err)
 {
     if (err == ESP_ERR_NOT_FINISHED) {
-        return claw_lua_module_error(L, "cancelled", "UI diagnostic deadline or cancellation requested");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     return claw_lua_module_error(L, err == ESP_ERR_NOT_ALLOWED ? "forbidden" : err == ESP_ERR_TIMEOUT ? "busy" : "not_available",
                                  err == ESP_ERR_NOT_ALLOWED ? "UI job belongs to another session or runtime" : "no accessible active Lua LVGL session");
@@ -256,6 +257,8 @@ static int diagnostic_screenshot(lua_State *L)
     lua_lvgl_unlock(L);
     if (claw_lua_runtime_stop_requested(L) || captured != LV_RESULT_OK) {
         heap_caps_free(pixels);
+        pixels = NULL;
+        claw_lua_runtime_check_interrupt(L);
         return captured == LV_RESULT_OK ? diagnostic_error(L, ESP_ERR_NOT_FINISHED) :
                claw_lua_module_error(L, "capture_failed", "screen changed or snapshot renderer failed");
     }

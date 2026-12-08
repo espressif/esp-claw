@@ -350,7 +350,8 @@ static int ipc_wait(lua_State *L)
     int ready = lua_gettop(L);
     do {
         if (claw_lua_runtime_stop_requested(L)) {
-            return claw_lua_module_error(L, "stopped", "job stopped");
+            claw_lua_runtime_check_interrupt(L);
+            return 0;
         }
         unsigned bits = claw_lua_ipc_ready(e, mask);
         for (unsigned i = 0; signals[i]; i++) {
@@ -379,6 +380,7 @@ static int ipc_wait(lua_State *L)
             return 1;
         }
     } while (ms != 0 && claw_lua_ipc_sleep(e, deadline));
+    claw_lua_runtime_check_interrupt(L);
     return 1; // Empty readiness set at the caller's deadline.
 }
 

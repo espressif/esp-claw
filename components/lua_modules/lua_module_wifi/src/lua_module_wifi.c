@@ -175,12 +175,14 @@ static int wifi_scan(lua_State *L)
     const lua_module_wifi_config_t *context = wifi_context(L);
     uint32_t limit = wifi_opt_uint(L, 1, "limit", WIFI_SCAN_LIMIT_DEFAULT, 1, WIFI_SCAN_RECORDS_MAX);
     if (claw_lua_runtime_stop_requested(L)) {
-        return luaL_error(L, "stop requested");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     // Userdata keeps the records owned by the Lua GC if building the result raises.
     wifi_manager_scan_record_t *records = lua_newuserdatauv(L, WIFI_SCAN_RECORDS_MAX * sizeof(*records), 0);
     uint16_t count = 0;
     esp_err_t err = wifi_manager_scan_aps(context->wifi, records, WIFI_SCAN_RECORDS_MAX, &count);
+    claw_lua_runtime_check_interrupt(L);
     if (err == ESP_ERR_INVALID_STATE) {
         return claw_lua_module_error(L, "busy", "Wi-Fi is starting, scanning or switching networks; retry later");
     }
@@ -216,11 +218,9 @@ static wifi_wait_t wifi_wait_step(lua_State *L, int64_t deadline_us)
     return WIFI_WAIT_CONTINUE;
 }
 
-static int wifi_wait_error(lua_State *L, wifi_wait_t wait)
+static int wifi_wait_error(lua_State *L)
 {
-    if (wait == WIFI_WAIT_CANCELLED) {
-        return claw_lua_module_error(L, "cancelled", "connect cancelled; the switch continues, check wifi.status()");
-    }
+    claw_lua_runtime_check_interrupt(L);
     return claw_lua_module_error(L, "timeout", "the switch has not finished; check wifi.status() later");
 }
 
@@ -255,7 +255,8 @@ static int wifi_connect(lua_State *L)
                                         WIFI_CONNECT_TIMEOUT_MIN_MS, WIFI_CONNECT_TIMEOUT_MAX_MS);
     uint32_t budget_ms = claw_lua_runtime_remaining_ms(L, timeout_ms);
     if (budget_ms == 0) {
-        return luaL_error(L, "stop requested");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     int64_t deadline_us = esp_timer_get_time() + (int64_t)budget_ms * 1000;
 
@@ -270,6 +271,7 @@ static int wifi_connect(lua_State *L)
     bool done = false;
     esp_err_t result = ESP_OK;
     while (true) {
+        claw_lua_runtime_check_interrupt(L);
         if (connector->poll(connector->ctx, operation, &done, &result) != ESP_OK) {
             return claw_lua_module_error(L, "busy", "a later settings change replaced this switch");
         }
@@ -278,7 +280,7 @@ static int wifi_connect(lua_State *L)
         }
         wifi_wait_t wait = wifi_wait_step(L, deadline_us);
         if (wait != WIFI_WAIT_CONTINUE) {
-            return wifi_wait_error(L, wait);
+            return wifi_wait_error(L);
         }
     }
     if (result != ESP_OK) {
@@ -286,6 +288,7 @@ static int wifi_connect(lua_State *L)
     }
     // Unchanged settings are not applied again, so wait for the requested network itself.
     while (true) {
+        claw_lua_runtime_check_interrupt(L);
         wifi_manager_status_t status;
         err = wifi_manager_get_status(context->wifi, &status);
         if (err != ESP_OK) {
@@ -299,7 +302,7 @@ static int wifi_connect(lua_State *L)
         }
         wifi_wait_t wait = wifi_wait_step(L, deadline_us);
         if (wait != WIFI_WAIT_CONTINUE) {
-            return wifi_wait_error(L, wait);
+            return wifi_wait_error(L);
         }
     }
 }

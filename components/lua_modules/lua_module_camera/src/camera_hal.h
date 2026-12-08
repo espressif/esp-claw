@@ -16,6 +16,10 @@ extern "C" {
 #endif
 
 #define CAMERA_FORMAT_DESCRIPTION_MAX 32
+#define CAMERA_DEFAULT_TIMEOUT_MS 5000
+
+/** @brief Non-raising stop predicate, called with the HAL lock held. */
+typedef bool (*camera_stop_fn_t)(void *ctx);
 
 typedef struct {
     uint32_t width;
@@ -92,8 +96,22 @@ typedef struct {
 
 esp_err_t camera_open(const char *dev_path, const camera_open_opts_t *opts);
 esp_err_t camera_get_stream_info(camera_stream_info_t *out_info);
-esp_err_t camera_capture_frame(int timeout_ms, uint8_t **frame_data, size_t *frame_bytes,
-                               camera_frame_info_t *out_info);
+/**
+ * @brief Borrow a frame, polling stop between bounded driver waits
+ * @param[in] timeout_ms  Total wait in milliseconds; zero uses the default
+ * @param[in] stop  Optional non-raising stop predicate
+ * @param[in] stop_ctx  Borrowed predicate context, may be NULL
+ * @param[out] frame_data  Borrowed capture buffer, released with camera_release_frame
+ * @param[out] frame_bytes  Capture size
+ * @param[out] out_info  Optional frame metadata
+ * @return
+ *       - ESP_OK  Frame obtained; no stop check follows successful capture
+ *       - ESP_ERR_NOT_FINISHED  Stop requested, no buffer borrowed
+ *       - ESP_ERR_TIMEOUT  Total capture wait elapsed
+ *       - Others  Capture or argument error
+ */
+esp_err_t camera_capture_frame(int timeout_ms, camera_stop_fn_t stop, void *stop_ctx, uint8_t **frame_data,
+                               size_t *frame_bytes, camera_frame_info_t *out_info);
 esp_err_t camera_release_frame(void *frame_data);
 esp_err_t camera_close(void);
 esp_err_t camera_set_vflip(bool enable);

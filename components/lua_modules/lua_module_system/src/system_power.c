@@ -28,7 +28,8 @@ static int system_restart(lua_State *L)
         }
     }
     if (claw_lua_runtime_stop_requested(L)) {
-        return claw_lua_module_error(L, "cancelled", "restart request cancelled");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     esp_err_t err = claw_restart_request(context->config.restart, delay_ms, reason);
     if (err == ESP_ERR_INVALID_STATE) {

@@ -644,6 +644,11 @@ static int lua_module_camera_info(lua_State *L)
     return 1;
 }
 
+static bool camera_capture_stopped(void *ctx)
+{
+    return claw_lua_runtime_stop_requested(ctx);
+}
+
 static int lua_module_camera_get_frame(lua_State *L)
 {
     lua_camera_require(L);
@@ -660,7 +665,12 @@ static int lua_module_camera_get_frame(lua_State *L)
 
     camera_session_t *session = *camera_session_slot(L, false);
     lua_image_frame_handle_t frame = lua_image_prepare_frame(L);
-    err = camera_capture_frame(timeout_ms, &frame_data, &frame_bytes, &frame_info);
+    claw_lua_runtime_check_interrupt(L);
+    timeout_ms = (int)claw_lua_runtime_remaining_ms(L, timeout_ms ? (uint32_t)timeout_ms : CAMERA_DEFAULT_TIMEOUT_MS);
+    err = camera_capture_frame(timeout_ms, camera_capture_stopped, L, &frame_data, &frame_bytes, &frame_info);
+    if (err != ESP_OK) {
+        claw_lua_runtime_check_interrupt(L);
+    }
     if (err == ESP_ERR_INVALID_STATE) {
         return luaL_error(L, "camera get_frame failed: camera not opened or no capture buffer is available");
     }
@@ -695,16 +705,18 @@ static int camera_benchmark_capture(lua_State *L)
     unsigned frames = 0;
     while (esp_timer_get_time() < end) {
         if (claw_lua_runtime_stop_requested(L)) {
-            return luaL_error(L, "benchmark stopped");
+            claw_lua_runtime_check_interrupt(L);
+            return 0;
         }
         uint8_t *data;
         size_t bytes;
         camera_frame_info_t info;
-        esp_err_t err = camera_capture_frame(1000, &data, &bytes, &info);
+        esp_err_t err = camera_capture_frame((int)claw_lua_runtime_remaining_ms(L, 1000), camera_capture_stopped, L, &data, &bytes, &info);
         if (err == ESP_OK) {
             err = camera_release_frame(data);
         }
         if (err != ESP_OK) {
+            claw_lua_runtime_check_interrupt(L);
             return luaL_error(L, "capture/return failed: %s", esp_err_to_name(err));
         }
         frames++;

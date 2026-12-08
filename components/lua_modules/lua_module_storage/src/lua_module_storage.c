@@ -482,7 +482,8 @@ static int lua_module_storage_format_data(lua_State *L)
 {
     const lua_module_storage_config_t *config = claw_lua_module_context(L, STORAGE_MODULE_NAME);
     if (claw_lua_runtime_stop_requested(L)) {
-        return claw_lua_module_error(L, "cancelled", "format request cancelled");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     // The format is persisted only together with a restart that cannot be cancelled, so it never outlives the request.
     esp_err_t err = claw_restart_request_committed(config->restart, STORAGE_FORMAT_RESTART_DELAY_MS, "format DATA storage",

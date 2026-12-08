@@ -54,7 +54,8 @@ static int inspect_image(lua_State *L)
     const char *prompt = lua_tolstring(L, -1, &prompt_size);
     luaL_argcheck(L, prompt_size && prompt_size <= INSPECT_MAX_PROMPT_BYTES && strlen(prompt) == prompt_size, 1, "prompt must be 1..16384 bytes without NUL");
     if (!inspect_remaining(L, INSPECT_MAX_TIMEOUT_MS)) {
-        return claw_lua_module_error(L, "cancelled", "image execution deadline reached");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     if (luaL_newmetatable(L, INSPECT_GUARD_MT)) {
         lua_pushcfunction(L, inspect_result_close); lua_setfield(L, -2, "__gc");
@@ -89,6 +90,11 @@ static int inspect_image(lua_State *L)
     xSemaphoreGive(module->mutex);
     if (obsolete) {
         llm_inspect_runtime_delete(runtime);
+    }
+    if (claw_lua_runtime_stop_requested(L)) {
+        free(result->text); free(result->error);
+        result->text = result->error = NULL;
+        claw_lua_runtime_check_interrupt(L);
     }
     if (err != ESP_OK) {
         return claw_lua_module_error(L, "inference_failed", result->error ? result->error : esp_err_to_name(err));

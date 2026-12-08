@@ -29,6 +29,7 @@
  *     queued, off() marks it `dead` and lets process_events do the free.
  */
 
+#include "claw_lua_module.h"
 #include "lua_lvgl_private.h"
 
 #include "freertos/FreeRTOS.h"
@@ -496,6 +497,10 @@ static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms, lua_Integer l
         lua_pushnumber(L, (lua_Number)(esp_timer_get_time() - sub->dispatched_queued_us));
         lua_setfield(L, -2, "queue_latency_us");
         if (claw_lua_runtime_pcall(L, 1, 0) != LUA_OK) {
+            if (claw_lua_runtime_stop_requested(L)) {
+                lua_pop(L, 1);
+                break;
+            }
             const char *msg = lua_tostring(L, -1);
 
             claw_lua_runtime_log(L, "lvgl.callback", msg ? msg : "callback failed");
@@ -504,6 +509,7 @@ static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms, lua_Integer l
         }
         processed++;
     }
+    claw_lua_runtime_check_interrupt(L);
     return processed;
 }
 
@@ -549,6 +555,7 @@ static int lua_lvgl_run(lua_State *L)
     while (!claw_lua_runtime_stop_requested(L)) {
         total += lua_lvgl_drain_events_for(L, period_ms, LUA_MAXINTEGER);
     }
+    claw_lua_runtime_check_interrupt(L);
     lua_pushinteger(L, total);
     return 1;
 }

@@ -17,6 +17,7 @@
 // CONFIG_CLAW_LUA_MAX_VM_BYTES default on PSRAM boards.
 #define SIM_MAX_VM_BYTES (4 * 1024 * 1024)
 #define SIM_EXIT_MESSAGE "os.exit"
+#define SIM_CANCEL_MESSAGE "execution cancelled"
 #define SIM_NULL_DEVICE "/dev/null"
 #define SIM_TEMP_ROOT "/ramfs"
 
@@ -45,6 +46,7 @@ struct claw_lua_runtime_t {
     FILE *files[CLAW_LUA_MAX_OPEN_FILES];
     FILE *input;
     bool exiting;
+    bool cleaning;
     int exit_status;
 };
 
@@ -113,6 +115,7 @@ static int sim_cleanup_call(lua_State *L)
 bool sim_runtime_close(lua_State *L, int *status)
 {
     claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    runtime->cleaning = true;
     for (const sim_cleanup_t *entry = runtime->cleanups; entry; entry = entry->next) {
         lua_pushcfunction(L, sim_cleanup_call);
         lua_pushlightuserdata(L, (void *)entry);
@@ -218,13 +221,6 @@ bool sim_runtime_exited(lua_State *L, int *status)
     return runtime->exiting;
 }
 
-void sim_runtime_check_exit(lua_State *L)
-{
-    if (claw_lua_runtime_from_state(L)->exiting) {
-        luaL_error(L, SIM_EXIT_MESSAGE);
-    }
-}
-
 int claw_lua_vm_exit(lua_State *L, int status)
 {
     claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
@@ -239,6 +235,20 @@ bool claw_lua_runtime_stop_requested(lua_State *L)
 {
     claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
     return (runtime && runtime->exiting) || EM_ASM_INT({ return Module.__stopRequested ? 1 : 0; }) != 0;
+}
+
+void claw_lua_runtime_check_interrupt(lua_State *L)
+{
+    claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    if (!runtime || runtime->cleaning) {
+        return;
+    }
+    if (EM_ASM_INT({ return Module.__stopRequested ? 1 : 0; }) != 0) {
+        luaL_error(L, SIM_CANCEL_MESSAGE);
+    }
+    if (runtime->exiting) {
+        luaL_error(L, SIM_EXIT_MESSAGE);
+    }
 }
 
 bool claw_lua_runtime_file_reserve(claw_lua_runtime_handle_t handle)

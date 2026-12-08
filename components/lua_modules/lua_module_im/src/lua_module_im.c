@@ -29,6 +29,7 @@ typedef struct {
 
 static int im_error(lua_State *L, esp_err_t err)
 {
+    claw_lua_runtime_check_interrupt(L);
     const char *code = err == ESP_ERR_NOT_ALLOWED     ? "forbidden"
                        : err == ESP_ERR_NOT_FOUND     ? "not_found"
                        : err == ESP_ERR_INVALID_STATE ? "invalid_state"
@@ -178,6 +179,7 @@ static int send(lua_State *L, send_kind_t kind)
         err = kind == IM_IMAGE ? claw_im_gateway_send_image(module->gateway, &media)
               : claw_im_gateway_send_file(module->gateway, &media);
     }
+    claw_lua_runtime_check_interrupt(L);
     return err == ESP_OK ? 1 : im_error(L, err);
 }
 
@@ -261,15 +263,18 @@ static int session(lua_State *L, session_kind_t kind)
         command_ctx.channel = to.channel;
         command_ctx.chat_id = to.chat_id;
         if (claw_lua_runtime_stop_requested(L)) {
+            claw_lua_buffer_release(buffer);
             return im_error(L, CLAW_IM_ERR_CANCELLED);
         }
         err = claw_im_session_command(module->sessions, &command_ctx, message, claw_lua_buffer_data(buffer),
                                       claw_lua_buffer_capacity(buffer));
         if (err != ESP_OK) {
+            claw_lua_buffer_release(buffer);
             return im_error(L, err);
         }
         lua_pushstring(L, claw_lua_buffer_data(buffer));
         claw_lua_buffer_release(buffer);
+        claw_lua_runtime_check_interrupt(L);
         return 1;
     }
     uint32_t id = 0;
@@ -290,6 +295,7 @@ static int session(lua_State *L, session_kind_t kind)
             lua_setfield(L, -2, "session_id");
         }
     }
+    claw_lua_runtime_check_interrupt(L);
     return err == ESP_OK ? 1 : im_error(L, err);
 }
 

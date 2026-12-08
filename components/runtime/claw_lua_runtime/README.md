@@ -98,9 +98,11 @@ command or changes process state:
   hooks, locals, upvalues and the registry are withheld because they could
   bypass the stop hook and module isolation.
 
-Cancellation raises `execution cancelled` from the instruction hook; blocking
-module calls such as `time.sleep_ms` raise `stop requested`. A failed or timed-out job
-logs its name and the first line of its error as a console warning.
+### Job termination
+
+Cancellation raises `execution cancelled`; a job deadline raises `execution deadline exceeded`. Instruction hooks, module waits and callback dispatch use the same errors, with priority cancel > deadline > `os.exit`. Script `pcall` cannot turn termination into success.
+
+Modules release locks and temporary resources before raising. Per-operation timeouts, service shutdown and IPC cancellation keep their own results. Termination checks do not raise during cleanup. Failed or timed-out jobs log their name and the first error line as a console warning.
 
 Script output follows standard Lua 5.5 and is also kept in the job log ring:
 

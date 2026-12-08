@@ -138,6 +138,8 @@ range rather than discrete sizes, `sizes` is an empty array for that format.
 Captures and returns an `image.frame`. `timeout_ms` must be a non-negative
 integer; zero or omission uses a 5000 ms timeout.
 
+Capture waits raise the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination) when the job is cancelled or its deadline passes. A frame already acquired is returned normally and released explicitly, by garbage collection, or by job cleanup. Arbitrary driver calls may not be interruptible.
+
 The returned object follows the `image.frame` API:
 
 - `frame:info()` returns `{ width, height, bytes, pixel_format, timestamp_us, valid }`.

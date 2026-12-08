@@ -22,7 +22,7 @@ The `display` README shows a complete example of a slider driving a gauge drawn 
 - Call `lvgl.init([opts])` before creating screens or widgets.
 - All widget operations are userdata methods. Use `btn:set_text("OK")`, not `lvgl.set_text(btn, "OK")`.
 - Only one Lua script can own the LVGL runtime at a time. Do not use `display.open(...)` and `lvgl.init(...)` together; `display.OffscreenCanvas` objects work alongside LVGL.
-- Call `lvgl.deinit()` before the script exits. The module also cleans up automatically if the owner script exits unexpectedly.
+- Call `lvgl.deinit()` when finished using the UI. Job termination triggers automatic module cleanup; do not rely on code after `lvgl.run()` or `pcall` for required cleanup.
 - Object handles become invalid after `obj:delete()`, after a parent object is deleted, or after `lvgl.deinit()`.
 - After registering events, call `lvgl.run()` or repeatedly call `lvgl.process_events(...)`; otherwise Lua callbacks will not run.
 
@@ -62,7 +62,7 @@ end)
 
 scr:load()
 lvgl.run()
-lvgl.deinit()
+-- Job termination releases LVGL through native module cleanup.
 ```
 
 ## Init And Deinit
@@ -160,7 +160,7 @@ Supported event names:
 Drive the event loop:
 
 ```text
-lvgl.run([{ period_ms = 200 }]) -> processed_count
+lvgl.run([{ period_ms = 200 }])
 ```
 
 Or:
@@ -172,7 +172,7 @@ while true do
 end
 ```
 
-`lvgl.process_events([timeout_ms = 0])` treats negative timeouts as `0`. Event callbacks receive no arguments; callback errors are logged and event dispatch continues.
+`lvgl.process_events([timeout_ms = 0])` treats negative timeouts as `0`. Event callbacks receive no arguments; ordinary callback errors are logged and event dispatch continues. Both `lvgl.run()` and `lvgl.process_events()` raise the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination) when the job is cancelled or its deadline passes, including during callbacks.
 
 ## Widget Constructors
 

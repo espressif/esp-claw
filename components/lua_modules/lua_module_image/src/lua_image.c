@@ -1008,6 +1008,7 @@ static int lua_image_load_png(lua_State *L, const char *path, size_t path_length
     lua_image_view_t view = {0};
     esp_err_t err = lua_image_png_read(L, path, &view);
     if (err != ESP_OK) {
+        claw_lua_runtime_check_interrupt(L);
         return luaL_error(L, "image.load_file PNG decode failed for %s: %s", path, esp_err_to_name(err));
     }
 
@@ -1159,6 +1160,7 @@ static int lua_module_image_save_file(lua_State *L)
     esp_err_t err = format == LUA_IMAGE_FILE_FORMAT_PNG ? lua_image_png_write(L, path, &source, &bytes) :
                     lua_image_jpeg_write(L, path, &source, &bytes);
     if (err != ESP_OK) {
+        claw_lua_runtime_check_interrupt(L);
         return claw_lua_module_error(L, lua_image_save_error_code(err), esp_err_to_name(err));
     }
     lua_createtable(L, 0, 5);

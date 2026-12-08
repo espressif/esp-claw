@@ -73,7 +73,7 @@ end
 slider:on("value_changed", function() draw(slider:get_value()) end)
 draw(0)
 lvgl.run()
-lvgl.deinit()
+-- Job termination releases LVGL through native module cleanup.
 ```
 
 ## Open and screen information

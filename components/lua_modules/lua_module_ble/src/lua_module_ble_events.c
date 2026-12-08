@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include "claw_lua_module.h"
 #include "esp_heap_caps.h"
 #include <inttypes.h>
 
@@ -397,6 +398,10 @@ void lua_ble_events_drain(lua_State *L)
         lua_ble_event_push_lua(L, event);
         lua_ble_event_free(event);
         if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+            if (claw_lua_runtime_stop_requested(L)) {
+                lua_pop(L, 1);
+                break;
+            }
             const char *msg = lua_tostring(L, -1);
             ESP_LOGE(TAG, "BLE deinit event callback error: %s", msg ? msg : "(nil)");
             lua_pop(L, 1);
@@ -419,9 +424,9 @@ int lua_ble_process_events(lua_State *L)
         return 1;
     }
 
-    first_wait = (timeout_ms > 0) ? pdMS_TO_TICKS(timeout_ms) : 0;
+    first_wait = (timeout_ms > 0) ? pdMS_TO_TICKS(claw_lua_runtime_remaining_ms(L, (uint32_t)timeout_ms)) : 0;
 
-    while (processed < LUA_BLE_PROCESS_EVENTS_MAX) {
+    while (!claw_lua_runtime_stop_requested(L) && processed < LUA_BLE_PROCESS_EVENTS_MAX) {
         TickType_t wait = (processed == 0) ? first_wait : 0;
 
         if (!lua_ble_event_receive(&event, wait)) {
@@ -434,6 +439,10 @@ int lua_ble_process_events(lua_State *L)
         lua_ble_event_push_lua(L, event);
         lua_ble_event_free(event);
         if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+            if (claw_lua_runtime_stop_requested(L)) {
+                lua_pop(L, 1);
+                break;
+            }
             const char *msg = lua_tostring(L, -1);
             ESP_LOGE(TAG, "BLE event callback error: %s", msg ? msg : "(nil)");
             lua_pop(L, 1);
@@ -441,6 +450,7 @@ int lua_ble_process_events(lua_State *L)
         processed++;
     }
 
+    claw_lua_runtime_check_interrupt(L);
     lua_pushinteger(L, processed);
     return 1;
 }

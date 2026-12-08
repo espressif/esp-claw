@@ -294,7 +294,8 @@ int lua_http_request_with_policy(lua_State *L, int options, const char *allowlis
     int64_t now = esp_timer_get_time();
     timeout = claw_lua_runtime_remaining_ms(L, timeout);
     if (!timeout) {
-        return claw_lua_module_error(L, "cancelled", "HTTP execution deadline already reached");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     // Close-only on purpose: emergency collections skip finalizers, so a __gc guard would pin
     // its multi-KiB request state once the shared budget is exhausted. lua_toclose always disposes it.
@@ -409,6 +410,7 @@ int lua_http_request_with_policy(lua_State *L, int options, const char *allowlis
     http_dispose(request);
     if (request->error_code) {
         claw_lua_buffer_release(request->body); claw_lua_buffer_release(request->headers);
+        claw_lua_runtime_check_interrupt(L);
         return claw_lua_module_error(L, request->error_code, request->error_message);
     }
     lua_createtable(L, 0, 4);

@@ -45,7 +45,8 @@ static int publish(lua_State *L)
     luaL_argcheck(L, id_bytes > 0 && id_bytes < sizeof(id) && id_bytes == strlen(explicit_id), 1, "invalid event_id");
     lua_setfield(L, -2, "event_id");
     if (claw_lua_runtime_stop_requested(L)) {
-        return claw_lua_module_error(L, "cancelled", "Job stopped before event publication");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     cJSON *root = claw_json_parse_bounded(json, bytes, 64 * 1024);
     esp_err_t err = claw_event_from_json(root, event);

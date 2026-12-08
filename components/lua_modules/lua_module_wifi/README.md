@@ -33,9 +33,9 @@ Returns `{mode, sta, ap}` without blocking:
   - `not_found`: no network with this SSID is in range.
   - `timeout`: no IP address in time, or the wait ended while the switch was still running.
   - `busy`: another settings change is running.
-  - `cancelled`: the job was stopped; the switch keeps running in the background.
   - `failed`: any other error, named in `message`.
-- After `timeout` or `cancelled` call `wifi.status()` to see the outcome. Switching may briefly interrupt the current network and any connection over it, including the one that requested the switch.
+- The connection wait raises the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination) when the job is cancelled or its deadline passes; the network switch may continue in the background.
+- After a per-call `timeout`, call `wifi.status()` to see the outcome; after job termination, query it from a new job. Switching may briefly interrupt the current network and any connection over it, including the one that requested the switch.
 
 ## Router events
 

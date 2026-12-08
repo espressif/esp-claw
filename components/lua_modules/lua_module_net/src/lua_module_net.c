@@ -189,6 +189,7 @@ static int net_lookup(const char *host, const char *service, int family, struct 
 
 static int net_lookup_error(lua_State *L, const char *host, int code)
 {
+    claw_lua_runtime_check_interrupt(L);
     char message[NET_HOST_MAX_LEN + 48];
     snprintf(message, sizeof(message), "cannot resolve %s (error %d)", host, code);
     return claw_lua_module_error(L, "resolve_failed", message);
@@ -207,6 +208,7 @@ static int net_resolve_first(lua_State *L, const char *host, const char *service
     if (!net_sockaddr_to_ip((*out)->ai_addr, &address) || !ipaddr_ntoa_r(&address, text, IPADDR_STRLEN_MAX)) {
         freeaddrinfo(*out);
         *out = NULL;
+        claw_lua_runtime_check_interrupt(L);
         return claw_lua_module_error(L, "resolve_failed", "unsupported address family");
     }
     return 0;
@@ -218,7 +220,8 @@ static int lua_module_net_resolve(lua_State *L)
     net_check_options(L, 2);
     int family = net_opt_family(L, 2);
     if (claw_lua_runtime_stop_requested(L)) {
-        return luaL_error(L, "stop requested");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     struct addrinfo *result = NULL;
     int code = net_lookup(host, NULL, family, &result);
@@ -235,6 +238,8 @@ static int lua_module_net_resolve(lua_State *L)
         }
     }
     freeaddrinfo(result);
+    result = NULL;
+    claw_lua_runtime_check_interrupt(L);
     claw_lua_json_new_array(L);
     for (size_t i = 0; i < count; ++i) {
         lua_pushstring(L, addresses[i]);
@@ -349,7 +354,8 @@ static int lua_module_net_ping(lua_State *L)
     config.data_size = net_opt_uint(L, 2, "size", NET_PING_SIZE_DEFAULT, 0, NET_PING_SIZE_MAX);
     int family = net_opt_family(L, 2);
     if (claw_lua_runtime_stop_requested(L)) {
-        return luaL_error(L, "stop requested");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
 
     struct addrinfo *result = NULL;
@@ -361,6 +367,7 @@ static int lua_module_net_ping(lua_State *L)
     net_sockaddr_to_ip(result->ai_addr, &config.target_addr);
     freeaddrinfo(result);
     result = NULL;
+    claw_lua_runtime_check_interrupt(L);
 
     net_ping_ctx_t *ctx = calloc(1, sizeof(*ctx));
     if (!ctx) {
@@ -400,6 +407,7 @@ static int lua_module_net_ping(lua_State *L)
             if (atomic_compare_exchange_strong(&ctx->state, &expected, NET_PING_ABANDONED)) {
                 // on_ping_end of the still-running session frees ctx.
                 esp_ping_delete_session(session);
+                claw_lua_runtime_check_interrupt(L);
                 return claw_lua_module_error(L, "ping_failed", "ping session did not stop");
             }
         }
@@ -409,11 +417,15 @@ static int lua_module_net_ping(lua_State *L)
     esp_ping_delete_session(session);
     if (interrupted) {
         free(ctx);
+        ctx = NULL;
+        claw_lua_runtime_check_interrupt(L);
         return claw_lua_module_error(L, interrupted, "ping did not finish");
     }
     // Copy so a Lua memory error while building the result cannot leak ctx.
     net_ping_ctx_t copy = *ctx;
     free(ctx);
+    ctx = NULL;
+    claw_lua_runtime_check_interrupt(L);
     net_ping_push_result(L, host, address, &copy, config.count);
     return 1;
 }
@@ -502,7 +514,8 @@ static int lua_module_net_tcp_probe(lua_State *L)
     uint32_t timeout_ms = net_opt_uint(L, 3, "timeout_ms", NET_TCP_TIMEOUT_DEFAULT, NET_TCP_TIMEOUT_MIN, NET_TCP_TIMEOUT_MAX);
     int family = net_opt_family(L, 3);
     if (claw_lua_runtime_stop_requested(L)) {
-        return luaL_error(L, "stop requested");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
 
     char service[NET_TCP_PORT_TEXT_SIZE];
@@ -518,6 +531,7 @@ static int lua_module_net_tcp_probe(lua_State *L)
     int64_t elapsed_us = esp_timer_get_time() - start_us;
     freeaddrinfo(result);
     result = NULL;
+    claw_lua_runtime_check_interrupt(L);
     if (error) {
         return net_tcp_error(L, error, address, port);
     }

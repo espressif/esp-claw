@@ -9,7 +9,7 @@ This module lets a long-running Lua script publish static DATA files and HTTP ca
 - `app:get(path, callback)` registers a GET route and returns the app object.
 - `app:post(path, callback)` registers a POST route and returns the app object.
 - `app:url()` returns the static URL prefix, such as `/lua/panel/`.
-- `app:serve_forever()` dispatches callback requests until the Lua job is stopped.
+- `app:serve_forever()` dispatches requests until the job is cancelled or its deadline passes, then unregisters the app and raises the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination). Do not place required cleanup after this call.
 
 Callback `req` fields:
 - `method`: `"GET"` or `"POST"`

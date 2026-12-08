@@ -94,7 +94,8 @@ static int server_register_script(lua_State *L)
     lua_pushliteral(L, "registered");
     lua_setfield(L, -2, "status");
     if (claw_lua_runtime_stop_requested(L)) {
-        return claw_lua_module_error(L, "cancelled", "Job stopped before registration");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     claw_service_ref_handle_t reference = claw_lua_module_context(L, "mcp_server");
     claw_mcp_server_handle_t service = claw_service_ref_acquire(reference);
@@ -116,7 +117,8 @@ static int server_control(lua_State *L, bool start)
     lua_pushstring(L, start ? "started" : "stopped");
     lua_setfield(L, -2, "status");
     if (claw_lua_runtime_stop_requested(L)) {
-        return claw_lua_module_error(L, "cancelled", "Job stopped before server operation");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     claw_service_ref_handle_t reference = claw_lua_module_context(L, "mcp_server");
     claw_mcp_server_handle_t service = claw_service_ref_acquire(reference);

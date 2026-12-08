@@ -392,8 +392,10 @@ static int thread_sync_queue_send(lua_State *L)
         uint32_t step_ms = 0;
         if (claw_lua_runtime_stop_requested(L)) {
             free(item);
+            item = NULL;
             thread_sync_release(L, obj);
-            return thread_sync_push_false_error(L, "stopped");
+            claw_lua_runtime_check_interrupt(L);
+            return thread_sync_push_false_error(L, "timeout");
         }
         if (timeout_ms > waited_ms) {
             uint32_t remaining = timeout_ms - waited_ms;
@@ -402,6 +404,7 @@ static int thread_sync_queue_send(lua_State *L)
         ok = xQueueSend(obj->handle.queue, item, thread_sync_ms_to_ticks(step_ms));
         if (ok == pdTRUE) {
             free(item);
+            item = NULL;
             thread_sync_release(L, obj);
             lua_pushboolean(L, true);
             return 1;
@@ -411,6 +414,7 @@ static int thread_sync_queue_send(lua_State *L)
 
     free(item);
     thread_sync_release(L, obj);
+    claw_lua_runtime_check_interrupt(L);
     return thread_sync_push_false_error(L, "timeout");
 }
 
@@ -442,7 +446,8 @@ static int thread_sync_queue_recv(lua_State *L)
         bool empty = !uxQueueMessagesWaiting(probe->handle.queue);
         thread_sync_release(L, probe);
         if (empty) {
-            return thread_sync_push_nil_error(L, claw_lua_runtime_stop_requested(L) ? "stopped" : "timeout");
+            claw_lua_runtime_check_interrupt(L);
+            return thread_sync_push_nil_error(L, "timeout");
         }
     }
     // Allocate before pinning the native queue so Lua OOM cannot strand a waiter.
@@ -465,7 +470,8 @@ static int thread_sync_queue_recv(lua_State *L)
         uint32_t step_ms = 0;
         if (claw_lua_runtime_stop_requested(L)) {
             thread_sync_release(L, obj);
-            return thread_sync_push_nil_error(L, "stopped");
+            claw_lua_runtime_check_interrupt(L);
+            return thread_sync_push_nil_error(L, "timeout");
         }
         if (timeout_ms > waited_ms) {
             uint32_t remaining = timeout_ms - waited_ms;
@@ -481,6 +487,7 @@ static int thread_sync_queue_recv(lua_State *L)
     } while (timeout_ms > waited_ms);
 
     thread_sync_release(L, obj);
+    claw_lua_runtime_check_interrupt(L);
     return thread_sync_push_nil_error(L, "timeout");
 }
 
@@ -582,7 +589,8 @@ static int thread_sync_take_common(lua_State *L, thread_sync_type_t type)
         uint32_t step_ms = 0;
         if (claw_lua_runtime_stop_requested(L)) {
             thread_sync_release(L, obj);
-            return thread_sync_push_false_error(L, "stopped");
+            claw_lua_runtime_check_interrupt(L);
+            return thread_sync_push_false_error(L, "timeout");
         }
         if (timeout_ms > waited_ms) {
             uint32_t remaining = timeout_ms - waited_ms;
@@ -603,6 +611,7 @@ static int thread_sync_take_common(lua_State *L, thread_sync_type_t type)
     } while (timeout_ms > waited_ms);
 
     thread_sync_release(L, obj);
+    claw_lua_runtime_check_interrupt(L);
     return thread_sync_push_false_error(L, "timeout");
 }
 

@@ -44,6 +44,7 @@ return {connect_ms = service.time_ms, loss = ping and ping.loss_percent}
 - Name resolution blocks the calling job inside lwIP DNS for at most its configured retry window and cannot be cancelled while waiting.
 - `.local` names resolve over mDNS when the device runs it; this may be absent.
 - `ping` and `tcp_probe` use only the first resolved address. IPv6 zone suffixes such as `%sta` are not kept, so link-local targets are not bound to an interface.
-- `ping` codes: `resolve_failed`, `no_memory`, `ping_failed`, `cancelled` (job stopped) and `timeout` (session overran its time budget). An interrupted session ends after the current request; no partial summary is returned.
-- `tcp_probe` codes: `resolve_failed`, `refused` (port closed), `unreachable` (no route), `timeout` (no answer before `timeout_ms` or the job deadline), `cancelled` (job stopped) and `failed`.
+- `ping` codes: `resolve_failed`, `no_memory`, `ping_failed` and `timeout` (session overran its time budget). An interrupted session ends after the current request; no partial summary is returned.
+- `tcp_probe` codes: `resolve_failed`, `refused` (port closed), `unreachable` (no route), `timeout` (no answer before the per-call `timeout_ms`) and `failed`.
+- `ping` and `tcp_probe` raise the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination) when the job is cancelled or its deadline passes.
 - Many networks drop ICMP, so a failed `ping` alone does not prove a host is down; `tcp_probe` to a known service port is the stronger reachability check.

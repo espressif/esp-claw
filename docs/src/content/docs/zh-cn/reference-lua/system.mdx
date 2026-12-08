@@ -30,7 +30,7 @@ return info
 
 `time.millis()` 返回单调毫秒计数。固件的 Lua 整数为 32 位，计数约 24.8 天后变为负数、49.7 天回绕；测量间隔请使用 `time.elapsed_ms(start)` 或两次读数相减，不要用 `<` 比较两次读数。
 
-`time.sleep_ms(ms)` 让出任务休眠，`time.sleep_us(us)` 忙等最多 1 秒，用于短硬件时序；`time.periodic(period_ms)` 返回按固定周期等待的对象，`:wait()` 在错过周期时返回 `false`，`:reset()` 从当前时刻重新计时。job 停止时休眠提前结束并抛出 `stop requested`。
+`time.sleep_ms(ms)` 让出任务休眠，`time.sleep_us(us)` 忙等最多 1 秒，用于短硬件时序；`time.periodic(period_ms)` 返回按固定周期等待的对象，`:wait()` 在错过周期时返回 `false`，`:reset()` 从当前时刻重新计时。任务取消时等待提前结束并抛出 `execution cancelled`，任务截止时间到达时抛出 `execution deadline exceeded`。
 
 墙钟时间使用标准库 `os.time()` 与 `os.date()`。`time.clock()` 返回 `valid` 和 `timezone`，固件接入原生时间同步时还返回 `sync` 状态：`disabled`、`idle`、`waiting_network`、`syncing` 或 `retry_wait`（上次失败，等待重试），以及尝试次数、上次成功时间和上次错误。
 

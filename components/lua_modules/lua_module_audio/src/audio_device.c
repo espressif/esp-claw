@@ -456,6 +456,7 @@ int lua_audio_input_read_into(lua_State *L)
         capture_ready(dev->wake);
     }
     audio_device_release(dev);
+    claw_lua_runtime_check_interrupt(L);
     lua_pushinteger(L, (lua_Integer)got);
     return 1;
 }

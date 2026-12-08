@@ -28,7 +28,7 @@ Device identity, memory, task and restart information through `local system = re
 - Present only when the FreeRTOS trace facility is enabled.
 
 ### `system.cpu(options?)`
-- Samples CPU load over `{window_ms = n}` (1..60000, default 500) and returns `{window_ms, usage_percent, cores, tasks}`. `cores` holds the busy percentage of each core; `tasks` is the `system.tasks()` array where each entry also has `cpu_percent`, its share of one core during the window. The call blocks for the window; it returns `cancelled` when the job stops.
+- Samples CPU load over `{window_ms = n}` (1..60000, default 500) and returns `{window_ms, usage_percent, cores, tasks}`. `cores` holds the busy percentage of each core; `tasks` is the `system.tasks()` array where each entry also has `cpu_percent`, its share of one core during the window. The call blocks for the window; it raises the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination) when the job is cancelled or its deadline passes.
 - Present only when FreeRTOS run time statistics are enabled.
 
 ## Restart
@@ -37,7 +37,7 @@ Device identity, memory, task and restart information through `local system = re
 - Present only when the application provides restart support.
 - `{delay_ms = n, reason = "..."}`: `delay_ms` 0..86400000 (default 500), `reason` 1..31 bytes (default `"lua"`) recorded in the device log.
 - Returns `true` once scheduled. The pending restart belongs to the application and survives the calling job. Before restarting, the application stops its services in order.
-- Errors: `busy` while another restart is pending or running, `cancelled` when the job is stopping, `restart_failed`.
+- Errors: `busy` while another restart is pending or running, `restart_failed`. Raises the job termination error if the job is cancelled or its deadline passes before the restart is scheduled.
 
 ### `system.cancel_restart()`
 - Cancels the pending restart and returns `true`. Errors: `not_pending`, `busy` once shutdown has started or when the pending restart applies `storage.format_data()`, `cancel_failed`.

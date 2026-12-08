@@ -104,7 +104,7 @@ static void lua_display_sleep(lua_State *L, uint32_t ms)
 {
     while (true) {
         if (claw_lua_runtime_stop_requested(L)) {
-            luaL_error(L, "stop requested");
+            claw_lua_runtime_check_interrupt(L);
         }
         if (ms == 0) {
             return;

@@ -25,6 +25,8 @@
 #define LUA_VM_LOG_OPERATION_BYTES 64
 #define LUA_VM_WARN_PREFIX "Lua warning: "
 #define LUA_VM_EXIT_MESSAGE "os.exit"
+#define LUA_VM_CANCEL_MESSAGE "execution cancelled"
+#define LUA_VM_DEADLINE_MESSAGE "execution deadline exceeded"
 #define LUA_VM_OUTPUT_BUFFER_BYTES 512
 #ifdef CONFIG_CLAW_LUA_CONSOLE_OUTPUT
 #define LUA_VM_CONSOLE_OUTPUT 1
@@ -199,11 +201,54 @@ const claw_execution_context_t *claw_lua_runtime_context(lua_State *L)
     return call ? call->context : NULL;
 }
 
+typedef enum {
+    VM_INTERRUPT_NONE,
+    VM_INTERRUPT_CANCEL,
+    VM_INTERRUPT_DEADLINE,
+    VM_INTERRUPT_EXIT,
+} vm_interrupt_t;
+
+// Host termination takes precedence over a script exit.
+static vm_interrupt_t vm_interrupt_reason(const claw_lua_vm_t *vm)
+{
+    if (!vm) {
+        return VM_INTERRUPT_NONE;
+    }
+    if (claw_lua_cancel_requested(vm->call.cancel)) {
+        return VM_INTERRUPT_CANCEL;
+    }
+    if (vm->call.deadline_us && esp_timer_get_time() >= vm->call.deadline_us) {
+        return VM_INTERRUPT_DEADLINE;
+    }
+    return vm->exiting ? VM_INTERRUPT_EXIT : VM_INTERRUPT_NONE;
+}
+
 bool claw_lua_runtime_stop_requested(lua_State *L)
 {
+    return vm_interrupt_reason(vm_from_state(L)) != VM_INTERRUPT_NONE;
+}
+
+void claw_lua_runtime_check_interrupt(lua_State *L)
+{
     claw_lua_vm_t *vm = vm_from_state(L);
-    return vm && (vm->exiting || claw_lua_cancel_requested(vm->call.cancel) ||
-                  (vm->call.deadline_us && esp_timer_get_time() >= vm->call.deadline_us));
+    if (!vm || vm->cleaning) {
+        return;
+    }
+    switch (vm_interrupt_reason(vm)) {
+    case VM_INTERRUPT_CANCEL:
+        vm->outcome = CLAW_LUA_VM_STOPPED;
+        luaL_error(L, LUA_VM_CANCEL_MESSAGE);
+        break;
+    case VM_INTERRUPT_DEADLINE:
+        vm->outcome = CLAW_LUA_VM_TIMEOUT;
+        luaL_error(L, LUA_VM_DEADLINE_MESSAGE);
+        break;
+    case VM_INTERRUPT_EXIT:
+        luaL_error(L, LUA_VM_EXIT_MESSAGE);
+        break;
+    case VM_INTERRUPT_NONE:
+        break;
+    }
 }
 
 bool claw_lua_runtime_request_stop(lua_State *L)
@@ -287,19 +332,7 @@ bool claw_lua_vm_cleaning(lua_State *L)
 static void vm_hook(lua_State *L, lua_Debug *ar)
 {
     (void)ar;
-    claw_lua_vm_t *vm = vm_from_state(L);
-    if (claw_lua_cancel_requested(vm->call.cancel)) {
-        vm->outcome = CLAW_LUA_VM_STOPPED;
-        luaL_error(L, "execution cancelled");
-    }
-    if (vm->call.deadline_us && esp_timer_get_time() >= vm->call.deadline_us) {
-        vm->outcome = CLAW_LUA_VM_TIMEOUT;
-        luaL_error(L, "execution deadline exceeded");
-    }
-    // Like cancellation, pcall in the script only postpones a requested exit.
-    if (vm->exiting) {
-        luaL_error(L, LUA_VM_EXIT_MESSAGE);
-    }
+    claw_lua_runtime_check_interrupt(L);
 }
 
 int claw_lua_vm_exit(lua_State *L, int status)
@@ -700,8 +733,9 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
     }
     // vm_main checks for an exit before writing a result, so an exit here never follows a delivered result.
     bool exit_settled = vm->exiting;
-    if (exit_settled) {
-        free(*error);
+    char *exit_error = NULL;
+    if (vm_interrupt_reason(vm) == VM_INTERRUPT_EXIT) {
+        exit_error = *error;
         *error = NULL;
         if (vm->exit_status == EXIT_SUCCESS) {
             lua_settop(L, 0);
@@ -717,13 +751,28 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
             }
         }
     }
-    // Native waits may return cancellation through their own error convention.
-    // The host cancellation/deadline is authoritative even if Lua raises first.
-    if (claw_lua_cancel_requested(call->cancel)) {
+    // Host termination is authoritative even if Lua raised a business error first.
+    vm_interrupt_t reason = vm_interrupt_reason(vm);
+    if (reason == VM_INTERRUPT_CANCEL) {
         vm->outcome = CLAW_LUA_VM_STOPPED;
-    } else if (call->deadline_us && esp_timer_get_time() >= call->deadline_us) {
+    } else if (reason == VM_INTERRUPT_DEADLINE) {
         vm->outcome = CLAW_LUA_VM_TIMEOUT;
     }
+    if (vm->outcome == CLAW_LUA_VM_STOPPED || vm->outcome == CLAW_LUA_VM_TIMEOUT) {
+        const char *message = vm->outcome == CLAW_LUA_VM_STOPPED ? LUA_VM_CANCEL_MESSAGE : LUA_VM_DEADLINE_MESSAGE;
+        const char *traceback = *error ? strstr(*error, "stack traceback:") : NULL;
+        if (!traceback && exit_error) {
+            traceback = strstr(exit_error, "stack traceback:");
+        }
+        char *normalized = NULL;
+        if (asprintf(&normalized, "%s%s%s", message, traceback ? "\n" : "", traceback ? traceback : "") < 0) {
+            normalized = strdup(message);
+        }
+        free(*error);
+        *error = normalized;
+    }
+    free(exit_error);
+    exit_error = NULL;
     lua_sethook(L, NULL, 0, 0);
     vm->cleaning = true;
     if (!claw_lua_runtime_cleanup_modules(call->runtime, L)) {

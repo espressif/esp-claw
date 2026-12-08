@@ -6,6 +6,7 @@
 #include "lua_display_profile.h"
 
 #include <stdbool.h>
+#include "claw_lua_module.h"
 #include "esp_timer.h"
 #include "lauxlib.h"
 #include "lua_display_context.h"
@@ -83,6 +84,7 @@ static int profiled_call(lua_State *L)
     lua_insert(L, 1);
     int64_t started = esp_timer_get_time();
     if (lua_pcall(L, args, LUA_MULTRET, 0) != LUA_OK) {
+        claw_lua_runtime_check_interrupt(L);
         /* The wrapped method located its error at this C wrapper; locate it at the script instead. */
         if (lua_type(L, -1) == LUA_TSTRING) {
             luaL_where(L, 1);

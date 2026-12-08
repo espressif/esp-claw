@@ -10,6 +10,7 @@
 
 #include "cJSON.h"
 #include "claw_paths.h"
+#include "claw_lua_module.h"
 #include "esp_log.h"
 #include "ir_builtin.h"
 #include "ir_protocol_json.h"
@@ -268,6 +269,8 @@ static int lua_ir_protocol_list(lua_State *L)
     protocol_sources_t *sources = ctx.failed ? NULL : sources_create();
     esp_err_t err = sources ? ir_protocol_list(sources->sources, sources->count, list_json, &ctx) : ESP_ERR_NO_MEM;
     free(sources);
+    sources = NULL;
+    claw_lua_runtime_check_interrupt(L);
     if (ctx.failed || err != ESP_OK) {
         return luaL_error(L, "ir.protocol.list: %s", lua_ir_error_text(ctx.failed ? ESP_ERR_NO_MEM : err));
     }

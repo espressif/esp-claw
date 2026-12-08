@@ -531,10 +531,9 @@ static void lua_http_dispatch_request(lua_http_app_t *app, lua_http_request_t *r
     status = lua_pcall(L, 1, 1, 0);
     if (status != LUA_OK) {
         const char *message = lua_tostring(L, -1);
-        ESP_LOGW(TAG, "callback failed app=%s path=%s: %s",
-                 app->app_id,
-                 req->path,
-                 message ? message : "unknown");
+        if (!claw_lua_runtime_stop_requested(L)) {
+            ESP_LOGW(TAG, "callback failed app=%s path=%s: %s", app->app_id, req->path, message ? message : "unknown");
+        }
         lua_http_complete_request(req,
                                   ESP_FAIL,
                                   500,
@@ -648,6 +647,7 @@ static int lua_http_app_serve_forever(lua_State *L)
     }
     app->serving = false;
     lua_http_unregister_app(app);
+    claw_lua_runtime_check_interrupt(L);
     return 0;
 }
 

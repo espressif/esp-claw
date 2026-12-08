@@ -168,7 +168,8 @@ static int call(lua_State *L, operation_t op)
                    : "saved");
     lua_setfield(L, -2, "status");
     if (claw_lua_runtime_stop_requested(L)) {
-        return claw_lua_module_error(L, "cancelled", "Job stopped before router operation");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     const claw_execution_context_t *ctx = claw_lua_runtime_context(L);
     size_t cancelled = 0;

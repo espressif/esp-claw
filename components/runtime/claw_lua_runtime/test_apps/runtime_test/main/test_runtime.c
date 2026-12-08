@@ -56,6 +56,7 @@ typedef struct {
 static runtime_fixture_t s_fx;
 static UBaseType_t s_saved_priority;
 static atomic_uint s_effects;
+static atomic_bool s_waiting;
 static atomic_uint s_cleanup_count;
 static atomic_bool s_fail_next_task;
 static atomic_int_fast64_t s_time_offset_us;
@@ -139,6 +140,18 @@ static int probe_cancel(lua_State *L)
     return 0;
 }
 
+// Requests host cancellation after a protected callback, including a pending os.exit.
+static int probe_stop_after(lua_State *L)
+{
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    lua_settop(L, 1);
+    if (lua_pcall(L, 0, 0, 0) != LUA_OK) {
+        lua_pop(L, 1);
+    }
+    assert(claw_lua_runtime_request_stop(L));
+    return 0;
+}
+
 static int probe_block(lua_State *L)
 {
     (void)L;
@@ -183,7 +196,7 @@ static int probe_open(lua_State *L)
 {
     static const luaL_Reg functions[] = {
         {"effect", probe_effect}, {"child", probe_child}, {"start", probe_start}, {"cancel", probe_cancel},
-        {"block", probe_block}, {"native", probe_native}, {NULL, NULL},
+        {"stop_after", probe_stop_after}, {"block", probe_block}, {"native", probe_native}, {NULL, NULL},
     };
     luaL_newlib(L, functions);
     return 1;
@@ -192,10 +205,12 @@ static int probe_open(lua_State *L)
 static int sleep_ms(lua_State *L)
 {
     lua_Integer ms = luaL_checkinteger(L, 1);
+    atomic_store(&s_waiting, true);
     while (ms > 0 && !claw_lua_runtime_stop_requested(L)) {
         vTaskDelay(RUNTIME_POLL_TICKS);
         --ms;
     }
+    claw_lua_runtime_check_interrupt(L);
     return 0;
 }
 
@@ -620,6 +635,37 @@ TEST_CASE("runtime enforces timeouts, cancellation and descendant budgets", "[ru
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_context, id));
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, id, &s_context));
     free(wait_job(runtime, id, &s_context, CLAW_LUA_JOB_STOPPED));
+    // A module boundary raises the same reason as the hook, even inside script pcall.
+    request = (claw_lua_request_t) {
+        .code = "require('time').sleep_ms(5000)", .timeout_ms = 20, .timeout_set = true
+    };
+    char *interrupted = submit_wait(runtime, &request, &s_context, CLAW_LUA_JOB_TIMEOUT);
+    TEST_ASSERT_NOT_NULL(strstr(interrupted, "execution deadline exceeded"));
+    TEST_ASSERT_NOT_NULL(strstr(interrupted, "stack traceback:"));
+    free(interrupted);
+    for (unsigned protected = 0; protected < 2; ++protected) {
+        atomic_store(&s_waiting, false);
+        unsigned cleaned = atomic_load(&s_cleanup_count);
+        request = (claw_lua_request_t) {
+            .code = protected ? "pcall(require('time').sleep_ms,5000); return true" : "require('time').sleep_ms(5000)",
+            .timeout_ms = 0, .timeout_set = true
+        };
+        TEST_ASSERT_EQUAL(ESP_OK, submit_when_free(runtime, &request, &s_context, id));
+        for (unsigned i = 0; i < RUNTIME_WAIT_POLLS && !atomic_load(&s_waiting); ++i) {
+            vTaskDelay(RUNTIME_POLL_TICKS);
+        }
+        TEST_ASSERT_TRUE(atomic_load(&s_waiting));
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, id, &s_context));
+        interrupted = wait_job(runtime, id, &s_context, CLAW_LUA_JOB_STOPPED);
+        TEST_ASSERT_NOT_NULL(strstr(interrupted, "execution cancelled"));
+        TEST_ASSERT_NULL(strstr(interrupted, "module cleanup failed"));
+        TEST_ASSERT_GREATER_THAN(cleaned, atomic_load(&s_cleanup_count));
+        free(interrupted);
+    }
+    run_expect(runtime, &s_context, "require('probe').stop_after(function() os.exit(0) end)", CLAW_LUA_JOB_STOPPED, "execution cancelled");
+    run_expect(runtime, &s_context, "require('probe').stop_after(function() os.exit(1) end)", CLAW_LUA_JOB_STOPPED, "execution cancelled");
+    run_expect(runtime, &s_context, "return require('probe').child([[require('probe').stop_after(function() os.exit(0) end)]])",
+               CLAW_LUA_JOB_STOPPED, "execution cancelled");
     run_expect(runtime, &s_context, "return string.rep('z',2000000)", CLAW_LUA_JOB_FAILED, NULL);
     // Detached descendants inherit deadline and allocation budget even after the parent exits.
     request = (claw_lua_request_t) {

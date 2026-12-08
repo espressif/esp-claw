@@ -177,7 +177,8 @@ static int mcp_operation(lua_State *L, bool call)
     request->result = claw_lua_buffer_new(L);
     timeout = claw_lua_runtime_remaining_ms(L, timeout);
     if (!timeout || claw_lua_runtime_stop_requested(L)) {
-        return claw_lua_module_error(L, "cancelled", "MCP request was stopped before dispatch");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     request->transport.deadline_us = esp_timer_get_time() + (int64_t)timeout * 1000;
     if (atomic_exchange(&module->busy, true)) {
@@ -216,6 +217,13 @@ static int mcp_operation(lua_State *L, bool call)
         }
     }
     mcp_request_dispose(request);
+    if (claw_lua_runtime_stop_requested(L)) {
+        claw_lua_buffer_release(request->transport.body);
+        claw_lua_buffer_release(request->transport.frame);
+        claw_lua_buffer_release(request->result);
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
+    }
     if (request->transport.error_code) {
         return claw_lua_module_error(L, request->transport.error_code, request->transport.error_message);
     }
@@ -266,7 +274,8 @@ static int mcp_discover(lua_State *L)
     mcp_module_t *module = claw_lua_module_context(L, "mcp");
     timeout = claw_lua_runtime_remaining_ms(L, timeout);
     if (!timeout || claw_lua_runtime_stop_requested(L)) {
-        return claw_lua_module_error(L, "cancelled", "MCP discovery stopped");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     if (atomic_exchange(&module->busy, true)) {
         return claw_lua_module_error(L, "busy", "Another MCP operation is in progress");
@@ -278,7 +287,9 @@ static int mcp_discover(lua_State *L)
     atomic_store(&module->busy, false);
     if (claw_lua_runtime_stop_requested(L)) {
         free(json);
-        return claw_lua_module_error(L, "cancelled", "MCP discovery stopped");
+        json = NULL;
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     if (!json) {
         return claw_lua_module_error(L, "discovery_failed", esp_err_to_name(err != ESP_OK ? err : ESP_ERR_NO_MEM));

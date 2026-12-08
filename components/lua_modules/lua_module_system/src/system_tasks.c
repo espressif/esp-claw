@@ -135,7 +135,8 @@ static int system_cpu(lua_State *L)
     UBaseType_t before_count = 0, after_count = 0;
     TaskStatus_t *before = system_task_sample(L, &before_count, &total_before);
     if (!system_sleep(L, window_ms)) {
-        return claw_lua_module_error(L, "cancelled", "CPU sampling cancelled");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     TaskStatus_t *after = system_task_sample(L, &after_count, &total_after);
     configRUN_TIME_COUNTER_TYPE elapsed = total_after - total_before;

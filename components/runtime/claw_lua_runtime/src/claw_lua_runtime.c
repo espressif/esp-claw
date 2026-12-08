@@ -1266,6 +1266,10 @@ esp_err_t claw_lua_runtime_execute_child(const claw_lua_vm_call_t *parent, const
                                                      outcome == CLAW_LUA_VM_RESULT_ERROR ? "result_delivery_failed" :
                                                      outcome == CLAW_LUA_VM_TIMEOUT ? "timeout" : outcome == CLAW_LUA_VM_STOPPED ? "cancelled" : "execution_failed") &&
              cJSON_AddStringToObject(detail, "message", error ? error : "child result delivery failed");
+        if (error && strstr(error, "stack traceback:")) {
+            ok = ok && cJSON_AddStringToObject(detail, "traceback", error) &&
+                 cJSON_AddBoolToObject(detail, "traceback_truncated", strstr(error, "[traceback truncated]") != NULL);
+        }
     }
     if (ok) {
         *out_json = cJSON_PrintUnformatted(root);

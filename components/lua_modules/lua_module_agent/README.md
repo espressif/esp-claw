@@ -34,8 +34,8 @@ explicitly selects a new turn; a missing request ID inherits the host context.
 `respond` always requires a positive request ID.
 
 Operational failures return `nil, {code, message}`. Codes include `forbidden`,
-`invalid_state`, `not_found`, `too_large`, `no_memory`, `cancelled`, and
-`agent_failed`. Invalid Lua argument types raise an argument error. A failed call
+`invalid_state`, `not_found`, `too_large`, `no_memory`, and
+`agent_failed`. Session operations raise the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination) if the job is cancelled or its deadline passes before the operation is submitted. Invalid Lua argument types raise an argument error. A failed call
 must not be retried automatically: an interrupt or accepted operation can precede
 a later allocation, transport, or delivery failure.
 

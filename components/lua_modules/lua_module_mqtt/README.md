@@ -132,12 +132,12 @@ callback to remove it.
 
 Dispatches pending events and returns the number processed. `timeout_ms`
 defaults to 0 and must not be negative. `max_events` defaults to 8 and must be
-from 1 to 64.
+from 1 to 64. Raises the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination) when the job is cancelled or its deadline passes, including during callbacks.
 
 ### `client:run([options])`
 
-Dispatches events until the Lua job receives a stop request, then returns
-`true`. `options.poll_ms` defaults to 200 and must be from 10 to 10000 ms.
+Dispatches events until the job is cancelled or its deadline passes, then raises the same termination error as `process_events()`. Module cleanup closes the client; do not rely on calling `close()` after `run()`.
+`options.poll_ms` defaults to 200 and must be from 10 to 10000 ms.
 
 ### `client:state()`
 
@@ -202,7 +202,7 @@ end)
 
 assert(client:start())
 client:run()
-client:close()
+-- Job termination closes the client through native module cleanup.
 ```
 
 ## Examples

@@ -296,11 +296,11 @@ static int lua_knob_dispatch(lua_State *L)
         lua_pushvalue(L, -1);
         lua_rawseti(L, snapshot, ++size);
     }
-    for (int i = 1; i <= size; ++i) {
+    for (int i = 1; i <= size && !claw_lua_runtime_stop_requested(L); ++i) {
         lua_rawgeti(L, snapshot, i);
         knob_lua_handle_t *ud = lua_touserdata(L, -1);
         knob_event_item_t event;
-        while (ud->queue && xQueueReceive(ud->queue, &event, 0) == pdTRUE) {
+        while (!claw_lua_runtime_stop_requested(L) && ud->queue && xQueueReceive(ud->queue, &event, 0) == pdTRUE) {
             if ((unsigned)event.event >= KNOB_EVENT_MAX || ud->refs[event.event] == LUA_NOREF) {
                 continue;
             }
@@ -311,6 +311,10 @@ static int lua_knob_dispatch(lua_State *L)
             lua_pushinteger(L, event.count);
             lua_setfield(L, -2, "count");
             if (lua_pcall(L, 1, 0, 0) != LUA_OK) {
+                if (claw_lua_runtime_stop_requested(L)) {
+                    lua_pop(L, 1);
+                    break;
+                }
                 ESP_LOGW(TAG, "Knob callback failed: %s", lua_tostring(L, -1));
                 lua_pop(L, 1);
             }
@@ -318,6 +322,7 @@ static int lua_knob_dispatch(lua_State *L)
         }
         lua_pop(L, 1);
     }
+    claw_lua_runtime_check_interrupt(L);
     lua_pushinteger(L, count);
     return 1;
 }

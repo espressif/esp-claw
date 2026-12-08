@@ -15,5 +15,3 @@ lua_State *sim_runtime_open(void);
 bool sim_runtime_close(lua_State *L, int *status);
 // True once os.exit ran; `status` receives its exit status.
 bool sim_runtime_exited(lua_State *L, int *status);
-// Re-raises a pending os.exit so pcall can only postpone it.
-void sim_runtime_check_exit(lua_State *L);

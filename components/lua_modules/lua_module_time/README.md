@@ -5,7 +5,7 @@ Monotonic time, sleeps, periodic timers and the wall-clock state through `local 
 ## Conventions
 
 - Arguments in milliseconds or microseconds must be integers; invalid arguments raise Lua errors.
-- Sleeps end early when the job is stopping and then raise `stop requested`.
+- Sleeps, periodic waits and time synchronization waits raise the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination) when the job is cancelled or its deadline passes.
 - `time.sync` is present only when the firmware wires the native time synchronization service; its failures return `nil, {code, message}`.
 
 ## Monotonic Time
@@ -42,7 +42,7 @@ Monotonic time, sleeps, periodic timers and the wall-clock state through `local 
 - Requests SNTP synchronization. Requests coalesce; network readiness, retries and periodic resynchronization are handled by the native service, independently of the Lua job.
 - Without `wait_ms` returns `true` once the request is queued.
 - With `{wait_ms = n}` (0..600000) waits, cancellably and within the job deadline, for the first attempt started after the request to finish and returns `true` on success.
-- Errors: `disabled` (switched off in settings), `unavailable`, `sync_failed`, `timeout`, `cancelled`.
+- Errors: `disabled` (switched off in settings), `unavailable`, `sync_failed`, `timeout` (the per-call wait expired).
 
 ## Example
 

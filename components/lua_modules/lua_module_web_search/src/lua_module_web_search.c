@@ -125,6 +125,7 @@ static int search_run(lua_State *L)
     }
     lua_pushcfunction(L, search_decode); lua_getfield(L, response, "body");
     if (lua_pcall(L, 1, 1, 0) != LUA_OK) {
+        claw_lua_runtime_check_interrupt(L);
         return claw_lua_module_error(L, "invalid_response", lua_tostring(L, -1));
     }
     if (!lua_istable(L, -1)) {

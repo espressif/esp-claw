@@ -773,9 +773,9 @@ static int lua_mqtt_dispatch(lua_State *L, lua_mqtt_client_t *client, int timeou
 {
     int processed = 0;
     *closed = false;
-    while (processed < max_events && client->queue) {
+    while (!claw_lua_runtime_stop_requested(L) && processed < max_events && client->queue) {
         lua_mqtt_event_t *event = NULL;
-        TickType_t wait = processed == 0 && timeout_ms > 0 ? pdMS_TO_TICKS(timeout_ms) : 0;
+        TickType_t wait = processed == 0 && timeout_ms > 0 ? pdMS_TO_TICKS(claw_lua_runtime_remaining_ms(L, (uint32_t)timeout_ms)) : 0;
         if (xQueueReceive(client->queue, &event, wait) != pdTRUE) {
             break;
         }
@@ -787,9 +787,11 @@ static int lua_mqtt_dispatch(lua_State *L, lua_mqtt_client_t *client, int timeou
             int status = lua_pcall(L, 1, 0, 0);
             client->dispatch_depth--;
             if (status != LUA_OK) {
-                const char *message = lua_tostring(L, -1);
-                ESP_LOGE(TAG, "event callback failed type=%s: %s", s_event_names[event->type], message ? message : "unknown");
-                atomic_fetch_add(&client->callback_errors, 1);
+                if (!claw_lua_runtime_stop_requested(L)) {
+                    const char *message = lua_tostring(L, -1);
+                    ESP_LOGE(TAG, "event callback failed type=%s: %s", s_event_names[event->type], message ? message : "unknown");
+                    atomic_fetch_add(&client->callback_errors, 1);
+                }
                 lua_pop(L, 1);
             }
         }
@@ -800,7 +802,11 @@ static int lua_mqtt_dispatch(lua_State *L, lua_mqtt_client_t *client, int timeou
             *closed = true;
             break;
         }
+        if (claw_lua_runtime_stop_requested(L)) {
+            break;
+        }
     }
+    claw_lua_runtime_check_interrupt(L);
     return processed;
 }
 
@@ -839,6 +845,7 @@ static int lua_mqtt_client_run(lua_State *L)
             break;
         }
     }
+    claw_lua_runtime_check_interrupt(L);
     lua_pushboolean(L, 1);
     return 1;
 }

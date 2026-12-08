@@ -168,7 +168,8 @@ static int agent_change(lua_State *L, operation_t op)
     lua_pushstring(L, op == OP_CREATE ? "created" : op == OP_OPEN ? "opened" : "accepted");
     lua_setfield(L, -2, "status");
     if (claw_lua_runtime_stop_requested(L)) {
-        return claw_lua_module_error(L, "cancelled", "Job stopped before session operation");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     esp_err_t err;
     switch (op) {

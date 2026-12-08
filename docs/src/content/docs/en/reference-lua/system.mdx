@@ -30,7 +30,7 @@ Formatting DATA storage is provided by [`storage.format_data()`](@lang/reference
 
 `time.millis()` returns a monotonic millisecond counter. Firmware Lua integers are 32-bit, so the counter turns negative after about 24.8 days and wraps after 49.7 days; measure intervals with `time.elapsed_ms(start)` or by subtracting two readings, never by comparing readings with `<`.
 
-`time.sleep_ms(ms)` sleeps and yields the task, and `time.sleep_us(us)` busy-waits up to 1 second for short hardware timing. `time.periodic(period_ms)` returns a waiter with a fixed period: `:wait()` returns `false` when a period was missed and `:reset()` restarts timing from now. When the job stops, sleeps end early and raise `stop requested`.
+`time.sleep_ms(ms)` sleeps and yields the task, and `time.sleep_us(us)` busy-waits up to 1 second for short hardware timing. `time.periodic(period_ms)` returns a waiter with a fixed period: `:wait()` returns `false` when a period was missed and `:reset()` restarts timing from now. Waits end early and raise `execution cancelled` when the job is cancelled, or `execution deadline exceeded` when its deadline passes.
 
 Use the standard `os.time()` and `os.date()` for wall-clock time. `time.clock()` returns `valid` and `timezone`, plus a `sync` status when the firmware wires native time synchronization: `disabled`, `idle`, `waiting_network`, `syncing` or `retry_wait` (the last attempt failed and will be retried), with the attempt count, last success time and last error.
 

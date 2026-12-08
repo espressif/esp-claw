@@ -76,7 +76,8 @@ static int time_sleep_ms(lua_State *L)
     lua_Integer ms = luaL_checkinteger(L, 1);
     uint32_t wait_ms = ms <= 0 ? 0 : (uint64_t)ms > UINT32_MAX ? UINT32_MAX : (uint32_t)ms;
     if (!time_sleep(L, wait_ms)) {
-        return luaL_error(L, "stop requested");
+        claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
     return 0;
 }
@@ -93,14 +94,31 @@ static int time_sleep_us(lua_State *L)
 static int time_periodic_wait(lua_State *L)
 {
     time_periodic_t *periodic = luaL_checkudata(L, 1, TIME_PERIODIC_MT);
-    if (claw_lua_runtime_stop_requested(L)) {
-        return luaL_error(L, "stop requested");
+    claw_lua_runtime_check_interrupt(L);
+    TickType_t target = periodic->last_wake_time + periodic->period_ticks;
+    TickType_t now = xTaskGetTickCount();
+    // Match delay-until wraparound semantics and retain the original period base.
+    bool delayed = now < periodic->last_wake_time ? target < periodic->last_wake_time && target > now :
+                   target < periodic->last_wake_time || target > now;
+    if (delayed) {
+        TickType_t remaining = target - now;
+        TickType_t slice = pdMS_TO_TICKS(TIME_SLEEP_SLICE_MS);
+        if (!slice) {
+            slice = 1;
+        }
+        while (remaining) {
+            vTaskDelay(remaining < slice ? remaining : slice);
+            claw_lua_runtime_check_interrupt(L);
+            TickType_t elapsed = xTaskGetTickCount() - now;
+            if (elapsed >= remaining) {
+                break;
+            }
+            remaining -= elapsed;
+            now += elapsed;
+        }
     }
-    BaseType_t delayed = xTaskDelayUntil(&periodic->last_wake_time, periodic->period_ticks);
-    if (claw_lua_runtime_stop_requested(L)) {
-        return luaL_error(L, "stop requested");
-    }
-    lua_pushboolean(L, delayed == pdTRUE);
+    periodic->last_wake_time = target;
+    lua_pushboolean(L, delayed);
     return 1;
 }
 
@@ -238,6 +256,7 @@ static int time_sync(lua_State *L)
     // Leases are taken per poll so a settings change can drain borrowers while this job waits.
     int64_t deadline = esp_timer_get_time() + (int64_t)claw_lua_runtime_remaining_ms(L, wait_ms) * 1000;
     while (true) {
+        claw_lua_runtime_check_interrupt(L);
         claw_time_sync_status_t status = {0};
         if (!time_sync_status(context, &status)) {
             return claw_lua_module_error(L, "disabled", "time synchronization was disabled");
@@ -255,7 +274,8 @@ static int time_sync(lua_State *L)
             return claw_lua_module_error(L, "timeout", "time synchronization did not finish in time");
         }
         if (!time_sleep(L, remaining_ms < TIME_SLEEP_SLICE_MS ? (uint32_t)remaining_ms : TIME_SLEEP_SLICE_MS)) {
-            return claw_lua_module_error(L, "cancelled", "time synchronization wait cancelled");
+            claw_lua_runtime_check_interrupt(L);
+            return 0;
         }
     }
 }

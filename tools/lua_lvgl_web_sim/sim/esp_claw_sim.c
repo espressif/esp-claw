@@ -142,10 +142,7 @@ static void sim_set_package_path(lua_State *L, const char *script_path)
 static void sim_lua_stop_hook(lua_State *L, lua_Debug *ar)
 {
     (void)ar;
-    sim_runtime_check_exit(L);
-    if (sim_stop_requested()) {
-        luaL_error(L, "stop requested");
-    }
+    claw_lua_runtime_check_interrupt(L);
 }
 
 static bool sim_take_touch_event(void)
@@ -296,16 +293,12 @@ static int lua_time_sleep_ms(lua_State *L)
         if (step > 20) {
             step = 20;
         }
-        if (claw_lua_runtime_stop_requested(L)) {
-            return luaL_error(L, "stop requested");
-        }
+        claw_lua_runtime_check_interrupt(L);
         sim_esp_compat_pump_once();
         emscripten_sleep((unsigned int)step);
         elapsed += step;
     }
-    if (claw_lua_runtime_stop_requested(L)) {
-        return luaL_error(L, "stop requested");
-    }
+    claw_lua_runtime_check_interrupt(L);
     sim_esp_compat_pump_once();
     return 0;
 }
@@ -1180,9 +1173,8 @@ static int lua_thread_queue_recv(lua_State *L)
             return 1;
         }
         if (claw_lua_runtime_stop_requested(L)) {
-            lua_pushnil(L);
-            lua_pushstring(L, "stopped");
-            return 2;
+            claw_lua_runtime_check_interrupt(L);
+            return 0;
         }
         if (timeout_ms <= 0 || emscripten_get_now() >= deadline) {
             lua_pushnil(L);
@@ -1492,8 +1484,9 @@ int esp_claw_sim_run_file(const char *path)
     }
     int exit_status = EXIT_SUCCESS;
     bool exited = sim_runtime_exited(s_lua, &exit_status);
-    const char *error = rc != LUA_OK ? lua_tostring(s_lua, -1) : NULL;
-    if (exited || (error && sim_stop_requested() && strstr(error, "stop requested"))) rc = LUA_OK;
+    if (exited || sim_stop_requested()) {
+        rc = LUA_OK;
+    }
     if (rc != LUA_OK) {
         printf("Lua error: %s\n", lua_tostring(s_lua, -1));
         lua_pop(s_lua, 1);
@@ -1504,7 +1497,7 @@ int esp_claw_sim_run_file(const char *path)
     exited = sim_runtime_close(s_lua, &exit_status) || exited;
     s_lua = NULL;
     display_service_stop();
-    if (exited && exit_status != EXIT_SUCCESS) {
+    if (!sim_stop_requested() && exited && exit_status != EXIT_SUCCESS) {
         printf("Lua error: script exited with status %d\n", exit_status);
         rc = LUA_ERRRUN;
     }

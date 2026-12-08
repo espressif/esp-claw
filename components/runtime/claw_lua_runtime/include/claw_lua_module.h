@@ -116,6 +116,16 @@ void *claw_lua_module_context(lua_State *L, const char *name);
 bool claw_lua_runtime_stop_requested(lua_State *L);
 
 /**
+ * @brief Raise the pending job termination error, or return if execution may continue
+ *        Cancellation takes priority over the job deadline, then os.exit.
+ *        Returns without raising for unmanaged states and during module cleanup.
+ * @note Call only after releasing native locks, leases and temporary resources;
+ *       never call from driver callbacks, close/finalizer or module cleanup paths.
+ * @param[in] L  Valid Lua state
+ */
+void claw_lua_runtime_check_interrupt(lua_State *L);
+
+/**
  * @brief Request cooperative cancellation of the executing VM and wake cancelled jobs
  *
  * @param[in] L  Lua state of a managed VM

@@ -30,6 +30,8 @@ job budget of PSRAM boards, and allocations beyond it fail with
 `not enough memory`. `os.exit` ends the run, and a non-zero status is reported
 as an error.
 
+Stopping a run raises `execution cancelled` from module waits and Lua instruction checks. The page uses the stop state to report a normal user stop.
+
 Cooperative IPC workers run in the run's single Lua state, so they share its
 budget and `os.exit` in a worker ends the whole run.
 
