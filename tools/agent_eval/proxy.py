@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 import hashlib
 import http.client
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import socket
@@ -17,7 +18,7 @@ import urllib.parse
 from arguments import argument_error, tool_parameters
 from device import DeviceError, EdgeAgent
 
-UPSTREAM_TIMEOUT_S = 300
+SOCKET_TIMEOUT_S = 300
 CONFIG_APPLY_TIMEOUT_S = 30
 READ_CHUNK = 4096
 HOP_HEADERS = {'host', 'connection', 'content-length', 'transfer-encoding', 'accept-encoding', 'keep-alive'}
@@ -35,6 +36,13 @@ INPUT_PARTS = ('system', 'tool_schemas', 'tool_results', 'conversation')
 DESIGN_ID_CHARS = 12
 # Task web pages the device can fetch from the host; never forwarded or recorded as LLM calls.
 PAGE_PREFIX = '/agent_eval/pages/'
+
+
+class _RequestError(Exception):
+    def __init__(self, status: HTTPStatus, code: str, message: str):
+        super().__init__(message)
+        self.status = status
+        self.code = code
 
 
 def validate_faults(faults: list[dict]):
@@ -85,7 +93,7 @@ def _usage(body: bytes) -> dict:
 @dataclass
 class LlmCall:
     """One HTTP request from the device to its LLM, as the proxy saw it."""
-    started: float  # time.time() when the request arrived
+    started: float  # Host time after parsing the request headers, before reading the body.
     trace: dict = field(default_factory=dict)  # parsed TRACE_HEADER: purpose, session, agent, turn, iteration
     tool_results: dict[str, str] = field(default_factory=dict)  # tool results the request carries, by call id
     user_texts: list[str] = field(default_factory=list)  # user messages the request carries
@@ -97,6 +105,11 @@ class LlmCall:
     error: str = ''  # transport error towards the device or the upstream
     first_chunk_ms: float | None = None
     duration_ms: float | None = None
+    content_length: int | None = None
+    received_body_bytes: int = 0
+    body_read_ms: int | None = None
+    request_error: str = ''  # Rejected locally before forwarding.
+    request_error_status: int | None = None
     text: str = ''
     tool_calls: list[dict] = field(default_factory=list)  # {id, name, arguments, arg_error} requested by the model
     usage: dict = field(default_factory=lambda: dict.fromkeys(USAGE_KEYS, 0))
@@ -117,6 +130,9 @@ class LlmCall:
     def summary(self) -> dict:
         return dict(purpose=self.trace.get('purpose', ''), started=self.started, status=self.status, fault=self.fault,
                     error=self.error, first_chunk_ms=self.first_chunk_ms, duration_ms=self.duration_ms,
+                    content_length=self.content_length, received_body_bytes=self.received_body_bytes,
+                    body_read_ms=self.body_read_ms, request_error=self.request_error,
+                    request_error_status=self.request_error_status,
                     tool_calls=[c['id'] for c in self.tool_calls], input_chars=self.input_chars,
                     prompt_id=self.prompt_id, tools_id=self.tools_id, **self.usage)
 
@@ -163,10 +179,12 @@ def _parse_request(call: LlmCall, body: bytes, design: DesignStore):
     try:
         request = json.loads(body)
     except (json.JSONDecodeError, UnicodeDecodeError):
-        return
+        raise _RequestError(HTTPStatus.BAD_REQUEST, 'invalid_request_json',
+                            'Invalid Chat Completions request JSON') from None
     messages = request.get('messages') if isinstance(request, dict) else None
     if not isinstance(messages, list):
-        return
+        raise _RequestError(HTTPStatus.BAD_REQUEST, 'invalid_chat_messages',
+                            'Chat Completions requires a messages array')
     tools = request.get('tools') or []
     parts = dict.fromkeys(INPUT_PARTS, 0)
     parts['tool_schemas'] = len(json.dumps(tools, ensure_ascii=False))
@@ -177,7 +195,9 @@ def _parse_request(call: LlmCall, body: bytes, design: DesignStore):
             system.append(content)
             parts['system'] += len(content)
         elif role == 'tool':
-            call.tool_results[message.get('tool_call_id', '')] = content
+            call_id = message.get('tool_call_id', '')
+            if isinstance(call_id, str):
+                call.tool_results[call_id] = content
             parts['tool_results'] += len(content)
         else:
             if role == 'user':
@@ -241,6 +261,7 @@ class LlmProxy:
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = 'HTTP/1.1'
+            timeout = SOCKET_TIMEOUT_S
 
             def do_POST(self):
                 proxy.handle(self)
@@ -265,6 +286,7 @@ class LlmProxy:
         with self.lock:
             self.faults = [dict(f, remaining=f.get('count', 1)) for f in faults]
             self.calls = []
+            self.accepted_requests = 0
             self.pages = {name: text.encode() for name, text in (pages or {}).items()}
 
     def page_url(self, name: str) -> str:
@@ -282,7 +304,8 @@ class LlmProxy:
         """Usage counters and the task's calls, after waiting up to settle_s for calls still running."""
         calls = self.settled_calls(time.time(), settle_s)
         totals = dict(llm_requests=len(calls), faults_injected=sum(bool(c.fault) for c in calls),
-                      upstream_errors=sum(bool(c.error) for c in calls))
+                      upstream_errors=sum(bool(c.error) for c in calls),
+                      request_errors=sum(bool(c.request_error) for c in calls))
         for key in USAGE_KEYS:
             totals[key] = sum(c.usage[key] for c in calls)
         return totals, calls
@@ -310,15 +333,21 @@ class LlmProxy:
         if request.command == 'GET' and path.startswith(PAGE_PREFIX):
             self._serve_page(request, urllib.parse.unquote(path[len(PAGE_PREFIX):]))
             return
-        body = request.rfile.read(int(request.headers.get('Content-Length') or 0))
-        call = LlmCall(started=time.time(), trace=_parse_trace(request.headers.get(TRACE_HEADER, '')))
-        if path.endswith(CHAT_COMPLETIONS_PATH):
-            _parse_request(call, body, self.design)
-        with self.lock:
-            self.calls.append(call)
-            fault = self._take_fault(len(self.calls))
         begin, captured = time.monotonic(), bytearray()
+        call = LlmCall(started=time.time(), trace=_parse_trace(request.headers.get(TRACE_HEADER, '')))
+        with self.lock:
+            task_calls = self.calls
+            task_calls.append(call)
         try:
+            chat_request = request.command == 'POST' and path.endswith(CHAT_COMPLETIONS_PATH)
+            body = self._read_body(request, call, length_required=chat_request)
+            if chat_request:
+                _parse_request(call, body, self.design)
+            with self.lock:
+                fault = {}
+                if task_calls is self.calls:
+                    self.accepted_requests += 1
+                    fault = self._take_fault(self.accepted_requests)
             if 'status' in fault:
                 call.status, call.fault = fault['status'], 'status'
                 payload = json.dumps(dict(error=dict(message='agent_eval injected fault', type='injected'))).encode()
@@ -332,6 +361,8 @@ class LlmProxy:
                 call.fault = 'delay_ms'
                 time.sleep(fault['delay_ms'] / 1000)
             self._forward(request, body, call, fault, begin, captured)
+        except _RequestError as err:
+            self._reject_request(request, call, err)
         except (OSError, http.client.HTTPException) as err:
             call.error = type(err).__name__
             request.close_connection = True
@@ -347,10 +378,56 @@ class LlmProxy:
                 call.done = True
                 self.lock.notify_all()
 
+    @staticmethod
+    def _read_body(request: BaseHTTPRequestHandler, call: LlmCall, *, length_required: bool) -> bytes:
+        length = request.headers.get('Content-Length')
+        if length is None:
+            if length_required:
+                raise _RequestError(HTTPStatus.LENGTH_REQUIRED, 'missing_content_length',
+                                    'Content-Length is required for Chat Completions')
+            return b''
+        if not length.strip().isdecimal():
+            raise _RequestError(HTTPStatus.BAD_REQUEST, 'invalid_content_length', 'Expected a nonnegative Content-Length')
+        call.content_length = int(length)
+
+        body = bytearray()
+        started = time.monotonic()
+        try:
+            while len(body) < call.content_length:
+                chunk = request.rfile.read1(min(READ_CHUNK, call.content_length - len(body)))
+                if not chunk:
+                    raise _RequestError(HTTPStatus.REQUEST_TIMEOUT, 'incomplete_request_body',
+                                        'Connection ended before Content-Length bytes arrived')
+                body.extend(chunk)
+        except OSError as err:
+            code = 'request_body_timeout' if isinstance(err, TimeoutError) else 'request_body_read_failed'
+            raise _RequestError(HTTPStatus.REQUEST_TIMEOUT, code, 'Failed to read the request body') from None
+        finally:
+            call.received_body_bytes = len(body)
+            call.body_read_ms = round((time.monotonic() - started) * 1000)
+        return bytes(body)
+
+    @staticmethod
+    def _reject_request(request: BaseHTTPRequestHandler, call: LlmCall, err: _RequestError):
+        call.request_error = err.code
+        call.request_error_status = int(err.status)
+        request.close_connection = True
+        payload = json.dumps({'error': {'type': 'proxy_request', 'code': err.code, 'message': str(err)}}).encode()
+        try:
+            request.send_response(err.status)
+            request.send_header('Content-Type', 'application/json')
+            request.send_header('Content-Length', str(len(payload)))
+            request.send_header('Connection', 'close')
+            request.end_headers()
+            request.wfile.write(payload)
+        except OSError:
+            # The peer may have already closed. Keep the original ingress error.
+            pass
+
     def _forward(self, request: BaseHTTPRequestHandler, body: bytes, call: LlmCall, fault: dict, begin: float,
                  captured: bytearray):
         connection_type = http.client.HTTPSConnection if self.upstream.scheme == 'https' else http.client.HTTPConnection
-        upstream = connection_type(self.upstream.netloc, timeout=UPSTREAM_TIMEOUT_S)
+        upstream = connection_type(self.upstream.netloc, timeout=SOCKET_TIMEOUT_S)
         try:
             headers = {k: v for k, v in request.headers.items() if k.lower() not in HOP_HEADERS}
             upstream.request(request.command, request.path, body=body or None, headers=headers)

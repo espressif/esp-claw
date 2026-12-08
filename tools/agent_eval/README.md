@@ -46,9 +46,10 @@ agent_eval tools/agent_eval/render.py reports/<本次目录>/report.json --triag
 
 ### LLM 代理
 
-默认在 Host 的 8787 端口启动反向代理（`--llm-proxy <端口>` 修改端口，`--no-llm-proxy` 关闭），运行期间把设备的 `llm_base_url` 指向它并打开设置 `llm_trace_header`，结束后（包括异常退出）恢复两者的原值；开始时会打印原地址，进程被强制杀死时需在设备设置页手动改回。固件没有 `llm_trace_header` 设置时拒绝使用代理。代理把请求原样转发给原上游，并：
+默认在 Host 的 8787 端口启动反向代理（`--llm-proxy <端口>` 修改端口，`--no-llm-proxy` 关闭），运行期间把设备的 `llm_base_url` 指向它并打开设置 `llm_trace_header`，结束后（包括异常退出）恢复两者的原值；开始时会打印原地址，进程被强制杀死时需在设备设置页手动改回。固件没有 `llm_trace_header` 设置时拒绝使用代理。代理转发完整请求，并执行以下操作。
 
 - 记录每次 LLM 调用：状态码、注入的故障、首块到达时间、总耗时、token，以及模型请求的工具调用和设备送回的工具结果；
+- 在代理端拒绝缺少 `Content-Length`、请求体不足或无法解析的 Chat Completions 请求。报告用 `request_error` 和 `request_error_status` 区分这类失败，记录 `content_length`、`received_body_bytes`、`body_read_ms`，上游状态码保留为空。代理拒绝的请求不会消耗故障注入次数；
 - 从响应的 `usage` 中统计每个任务的 `llm_requests`、`input_tokens`、`output_tokens`、`cache_read_tokens`，兼容 OpenAI Chat Completions、OpenAI Responses 和 Anthropic 格式；
 - 按任务的 `faults` 注入故障；
 - 在 `/agent_eval/pages/<名称>` 提供任务 `pages` 中的网页，供设备抓取，这些请求不转发、不计入 LLM 调用。
@@ -62,6 +63,8 @@ agent_eval tools/agent_eval/render.py reports/<本次目录>/report.json --triag
 归入的调用构成该 step 的轨迹，每个 `(session, agent, turn, iteration)` 算一轮：工具调用的完整参数取自 LLM 响应，完整结果取自之后请求中的工具消息，成功与否和设备上的执行耗时（`device_ms`）取自设备的工具事件。模型请求了但设备没有上报的工具调用标记 `on_device: false`，数量记在 `metrics.tools_not_on_device`。报告中每个 step 的 `llm_calls` 按时间列出这些调用（`round`、`purpose`、`status`、`fault`、`error`、`first_chunk_ms`、`duration_ms`、请求的 `tool_calls` 和 token）；任务内没有归入任何 step 的调用（记忆提取、上下文压缩、审批判断等）列在结果的 `background_llm_calls` 中并带有 `purpose`，数量记在 `metrics.background_llm_calls`。解析工具调用和结果只支持 Chat Completions 格式。
 
 Host 必须与设备在同一网络且端口可被设备访问。代理不记录请求头和密钥。设备到代理是明文 HTTP，省去了设备侧的 TLS 握手（mbedTLS 分配在 PSRAM），并且局域网往返时间比公网短：首字延迟和 PSRAM 用量的绝对值会偏小，但基线和对比都用代理时不影响比较。
+
+代理的 `started` 对应请求头解析结束。 `duration_ms` 和 `first_chunk_ms` 从这一时刻计时，包含读取请求体的时间。本机可用 `python3 -m unittest discover -s tools/agent_eval -p test_proxy.py` 验证代理的请求转发逻辑。
 
 ### 基线对比
 

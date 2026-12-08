@@ -120,7 +120,8 @@ def chart_timeline(result: dict) -> str:
         failed = not attempt_succeeded(attempt)
         start, width = attempt['started'] - origin, (attempt.get('duration_ms') or 0) / MS_PER_S
         ax.barh(label, width, left=start, color=ROUND_COLORS['failed' if failed else row['type']])
-        ax.text(start + width, label, ' ' + (attempt.get('fault') or ', '.join(row['tools'])), va='center', fontsize=7)
+        reason = attempt.get('request_error') or attempt.get('fault') or ', '.join(row['tools'])
+        ax.text(start + width, label, ' ' + reason, va='center', fontsize=7)
     ax.invert_yaxis()
     ax.set_xlabel('seconds since the first LLM request (bars: LLM requests, gaps: tools and device)')
     return _png(fig)
@@ -216,7 +217,7 @@ def _trial(result: dict) -> str:
     rows = []
     for step in result['steps']:
         for row in step_rounds(step):
-            attempts = ', '.join(_e(a.get('fault') or a.get('status')) for a in row['attempts'])
+            attempts = ', '.join(_e(a.get('request_error') or a.get('fault') or a.get('status')) for a in row['attempts'])
             duration = sum(a.get('duration_ms') or 0 for a in row['attempts'])
             rows.append([step['step'], row['round'], _e(row['type']), _e(', '.join(row['tools'])), attempts,
                          row['input_tokens'], round(duration)])

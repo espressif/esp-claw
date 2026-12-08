@@ -70,7 +70,12 @@ def render_result(result: dict, triaged: dict | None) -> list[str]:
 def _llm_call(call: dict) -> str:
     step_round = call.get('round', call.get('iteration'))  # older reports name it iteration
     where = f'round {step_round}: ' if step_round is not None else f'{call.get("purpose") or "untraced"}: '
-    outcome = ' '.join(filter(None, [str(call['status']), call['fault'] and f'fault {call["fault"]}', call['error']]))
+    if request_error := call.get('request_error'):
+        outcome = f'proxy rejected {request_error} (HTTP {call["request_error_status"]})'
+        if call.get('content_length') is not None:
+            outcome += f', received {call["received_body_bytes"]}/{call["content_length"]} bytes'
+    else:
+        outcome = ' '.join(filter(None, [str(call['status']), call['fault'] and f'fault {call["fault"]}', call['error']]))
     return (f'{where}{outcome}, {call["duration_ms"]} ms, {call["input_tokens"]}/{call["output_tokens"]} tokens, '
             f'{len(call["tool_calls"])} tool calls')
 
