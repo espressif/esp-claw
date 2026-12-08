@@ -26,7 +26,7 @@ function(mosaico_add_bundle target output)
         BYPRODUCTS "${CMAKE_BINARY_DIR}/${output}" VERBATIM)
 endfunction()
 
-# Routine update keeps user DATA; the install bundle also writes the DATA seed.
+# The routine bundle preserves DATA on the same layout. The install bundle writes the DATA seed.
 mosaico_add_bundle(system-update-bundle "${PROJECT_NAME}-system-update.irisfw")
 mosaico_add_bundle(mosaico-install-bundle "${PROJECT_NAME}-install.irisfw"
     --data "storage=${CMAKE_BINARY_DIR}/storage.bin")
