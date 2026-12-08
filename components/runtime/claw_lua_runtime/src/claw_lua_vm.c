@@ -60,6 +60,8 @@ typedef struct {
     char output_buffer[LUA_VM_OUTPUT_BUFFER_BYTES];
     // Files opened through Lua io; each holds one runtime slot. The global cap bounds a single VM.
     FILE *files[CLAW_LUA_MAX_OPEN_FILES];
+    // Circular sentinel head for intrusive exit-cleanup guards (LIFO order).
+    claw_lua_guard_t guards_head;
 } claw_lua_vm_t;
 
 // TLS holds a borrowed VM frame, restored after a synchronous nested execution.
@@ -95,50 +97,6 @@ void claw_lua_budget_release(claw_lua_budget_handle_t budget)
     if (budget && atomic_fetch_sub(&budget->references, 1) == 1) {
         free(budget);
     }
-}
-
-struct claw_lua_cancel_t {
-    atomic_bool requested;
-    atomic_uint references;
-    claw_lua_cancel_handle_t parent;
-};
-
-claw_lua_cancel_handle_t claw_lua_cancel_create(claw_lua_cancel_handle_t parent)
-{
-    claw_lua_cancel_handle_t cancel = calloc(1, sizeof(*cancel));
-    if (!cancel) {
-        return NULL;
-    }
-    atomic_init(&cancel->requested, false);
-    atomic_init(&cancel->references, 1);
-    cancel->parent = parent;
-    if (parent) {
-        atomic_fetch_add(&parent->references, 1);
-    }
-    return cancel;
-}
-
-void claw_lua_cancel_release(claw_lua_cancel_handle_t cancel)
-{
-    if (cancel && atomic_fetch_sub(&cancel->references, 1) == 1) {
-        claw_lua_cancel_release(cancel->parent);
-        free(cancel);
-    }
-}
-
-void claw_lua_cancel_request(claw_lua_cancel_handle_t cancel)
-{
-    atomic_store(&cancel->requested, true);
-}
-
-bool claw_lua_cancel_requested(claw_lua_cancel_handle_t cancel)
-{
-    for (; cancel; cancel = cancel->parent) {
-        if (atomic_load(&cancel->requested)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 void *claw_lua_budget_resize(claw_lua_budget_handle_t budget, void *pointer, size_t old_size, size_t size)
@@ -214,7 +172,7 @@ static vm_interrupt_t vm_interrupt_reason(const claw_lua_vm_t *vm)
     if (!vm) {
         return VM_INTERRUPT_NONE;
     }
-    if (claw_lua_cancel_requested(vm->call.cancel)) {
+    if (claw_lua_scope_cancelled(vm->call.scope)) {
         return VM_INTERRUPT_CANCEL;
     }
     if (vm->call.deadline_us && esp_timer_get_time() >= vm->call.deadline_us) {
@@ -257,8 +215,7 @@ bool claw_lua_runtime_request_stop(lua_State *L)
     if (!call) {
         return false;
     }
-    claw_lua_cancel_request(call->cancel);
-    claw_lua_runtime_wake_cancelled(call->runtime);
+    claw_lua_scope_cancel(call->scope);
     return true;
 }
 
@@ -291,7 +248,7 @@ uint32_t claw_lua_runtime_remaining_ms(lua_State *L, uint32_t operation_ms)
         return operation_ms;
     }
     const claw_lua_vm_call_t *call = &vm->call;
-    if (vm->exiting || claw_lua_cancel_requested(call->cancel)) {
+    if (vm->exiting || claw_lua_scope_cancelled(call->scope)) {
         return 0;
     }
     if (!call->deadline_us) {
@@ -327,6 +284,24 @@ bool claw_lua_vm_cleaning(lua_State *L)
 {
     claw_lua_vm_t *vm = vm_from_state(L);
     return !vm || vm->cleaning;
+}
+
+claw_lua_guard_t *claw_lua_vm_guard_head(lua_State *L)
+{
+    claw_lua_vm_t *vm = vm_from_state(L);
+    return vm ? &vm->guards_head : NULL;
+}
+
+static void vm_release_guards(claw_lua_vm_t *vm)
+{
+    while (vm->guards_head.next != &vm->guards_head) {
+        claw_lua_guard_t *guard = vm->guards_head.next;
+        void (*release)(claw_lua_guard_t *) = guard->release;
+        claw_lua_guard_detach(guard);
+        if (release) {
+            release(guard);
+        }
+    }
 }
 
 static void vm_hook(lua_State *L, lua_Debug *ar)
@@ -696,6 +671,8 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
         return CLAW_LUA_VM_SCRIPT_ERROR;
     }
     vm->call = *call;
+    vm->guards_head.prev = &vm->guards_head;
+    vm->guards_head.next = &vm->guards_head;
     snprintf(vm->owner, sizeof(vm->owner), "lua/job/%s", call->job_id);
     if (!vm_read_source(vm)) {
         *error = strdup("cannot read script within configured path/size budget");
@@ -775,6 +752,7 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
     exit_error = NULL;
     lua_sethook(L, NULL, 0, 0);
     vm->cleaning = true;
+    vm_release_guards(vm);
     if (!claw_lua_runtime_cleanup_modules(call->runtime, L)) {
         vm->outcome = CLAW_LUA_VM_SCRIPT_ERROR;
         free(*error);

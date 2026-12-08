@@ -7,6 +7,7 @@
 #include "lua_module_thread.h"
 #include "claw_lua_ipc.h"
 #include "claw_lua_value.h"
+#include "claw_lua_wait.h"
 #include "esp_timer.h"
 #include "lauxlib.h"
 #include <stdlib.h>
@@ -322,66 +323,130 @@ static int watch_result(lua_State *L)
 
 static const char *const signals[] = {"inbox", "lvgl", "cancel", "driver", "stream", NULL};
 
+static bool ipc_watch_ready(void *ctx)
+{
+    ipc_watch_t *w = ctx;
+    if (!w->endpoint) {
+        return true;
+    }
+    bool terminal = false;
+    bool changed = claw_lua_ipc_observed(w->endpoint, w->sequence, &terminal);
+    return terminal || changed;
+}
+
+static bool ipc_receiver_ready(void *ctx)
+{
+    claw_lua_ipc_handle_t *e = ctx;
+    if (!*e) {
+        return true;
+    }
+    return claw_lua_ipc_peek_ready(*e, CLAW_IPC_INBOX | CLAW_IPC_STREAM | CLAW_IPC_CANCEL) != 0;
+}
+
+static const claw_lua_wait_ops_t s_ipc_watch_wait_ops = {.ready = ipc_watch_ready};
+static const claw_lua_wait_ops_t s_ipc_receiver_wait_ops = {.ready = ipc_receiver_ready};
+
+static bool ipc_watch_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    ipc_watch_t *w = luaL_testudata(L, index, IPC_WATCH_MT);
+    if (!w) {
+        return false;
+    }
+    out->ops = &s_ipc_watch_wait_ops;
+    out->ctx = w;
+    return true;
+}
+
+static bool ipc_receiver_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    claw_lua_ipc_handle_t *e = luaL_testudata(L, index, IPC_RECEIVER_MT);
+    if (!e || !*e || *e != claw_lua_ipc_self(L)) {
+        return false;
+    }
+    out->ops = &s_ipc_receiver_wait_ops;
+    out->ctx = e;
+    return true;
+}
+
+static const claw_lua_wait_adapter_t s_ipc_watch_adapter = {.get_source = ipc_watch_get_source};
+static const claw_lua_wait_adapter_t s_ipc_receiver_adapter = {.get_source = ipc_receiver_get_source};
+
+typedef struct {
+    claw_lua_ipc_handle_t endpoint;
+    unsigned mask;
+    ipc_watch_t *watches[IPC_MAX_SOURCES];
+    size_t watch_count;
+} ipc_wait_ctx_t;
+
+static bool ipc_wait_ready(void *ctx)
+{
+    ipc_wait_ctx_t *w = ctx;
+    if (claw_lua_ipc_peek_ready(w->endpoint, w->mask)) {
+        return true;
+    }
+    for (size_t i = 0; i < w->watch_count; i++) {
+        if (ipc_watch_ready(w->watches[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static const claw_lua_wait_ops_t s_ipc_wait_ops = {.ready = ipc_wait_ready};
+
 static int ipc_wait(lua_State *L)
 {
     luaL_checktype(L, 1, LUA_TTABLE);
     size_t count = lua_rawlen(L, 1);
     luaL_argcheck(L, count <= IPC_MAX_SOURCES, 1, "too many sources");
-    unsigned mask = CLAW_IPC_CANCEL;
+    ipc_wait_ctx_t wait_ctx = {.endpoint = claw_lua_ipc_self(L), .mask = CLAW_IPC_CANCEL};
     for (size_t i = 1; i <= count; i++) {
         lua_rawgeti(L, 1, i);
         if (lua_type(L, -1) == LUA_TSTRING) {
-            mask |= 1u << luaL_checkoption(L, -1, NULL, signals);
+            wait_ctx.mask |= 1u << luaL_checkoption(L, -1, NULL, signals);
         } else {
-            luaL_checkudata(L, -1, IPC_WATCH_MT);
+            wait_ctx.watches[wait_ctx.watch_count++] = luaL_checkudata(L, -1, IPC_WATCH_MT);
         }
         lua_pop(L, 1);
     }
     int64_t *at = luaL_testudata(L, 2, IPC_DEADLINE_MT);
     lua_Integer ms = at ? -1 : luaL_optinteger(L, 2, -1);
     luaL_argcheck(L, ms >= -1 && ms <= INT32_MAX, 2, "invalid timeout");
-    uint32_t remaining = claw_lua_runtime_remaining_ms(L, ms < 0 ? UINT32_MAX : (uint32_t)ms);
-    int64_t deadline = remaining == UINT32_MAX ? 0 : esp_timer_get_time() + (int64_t)remaining * 1000;
-    if (at && (!deadline || *at < deadline)) {
-        deadline = *at;
+    const claw_lua_wait_source_t source = {.ops = &s_ipc_wait_ops, .ctx = &wait_ctx};
+    claw_lua_wait_result_t res;
+    if (at) {
+        res = claw_lua_wait_any_until(L, &source, 1, *at <= 0 ? 1 : *at, NULL);
+    } else {
+        uint32_t timeout_ms = ms < 0 ? CLAW_LUA_WAIT_INFINITE : (uint32_t)ms;
+        res = claw_lua_wait_one(L, &source, timeout_ms);
     }
-    claw_lua_ipc_handle_t e = claw_lua_ipc_self(L);
     lua_newtable(L);
     int ready = lua_gettop(L);
-    do {
-        if (claw_lua_runtime_stop_requested(L)) {
-            claw_lua_runtime_check_interrupt(L);
-            return 0;
+    if (res != CLAW_LUA_WAIT_READY) {
+        return 1;
+    }
+    unsigned bits = claw_lua_ipc_ready(wait_ctx.endpoint, wait_ctx.mask);
+    for (unsigned i = 0; signals[i]; i++) {
+        if (bits & (1u << i)) {
+            lua_pushboolean(L, true);
+            lua_setfield(L, ready, signals[i]);
         }
-        unsigned bits = claw_lua_ipc_ready(e, mask);
-        for (unsigned i = 0; signals[i]; i++) {
-            if (bits & (1u << i)) {
-                lua_pushboolean(L, true);
-                lua_setfield(L, ready, signals[i]);
+    }
+    for (size_t i = 1; i <= count; i++) {
+        lua_rawgeti(L, 1, i);
+        ipc_watch_t *w = luaL_testudata(L, -1, IPC_WATCH_MT);
+        if (w) {
+            bool terminal = false;
+            bool changed = w->endpoint && claw_lua_ipc_observed(w->endpoint, w->sequence, &terminal);
+            if (!w->endpoint || terminal || changed) {
+                lua_pushstring(L, !w->endpoint ? "closed" : terminal ? "terminal" : "progress");
+                lua_rawset(L, ready);
+                continue;
             }
         }
-        bool found = bits != 0;
-        for (size_t i = 1; i <= count; i++) {
-            lua_rawgeti(L, 1, i);
-            ipc_watch_t *w = luaL_testudata(L, -1, IPC_WATCH_MT);
-            if (w) {
-                bool terminal = false;
-                bool changed = w->endpoint && claw_lua_ipc_observed(w->endpoint, w->sequence, &terminal);
-                if (!w->endpoint || terminal || changed) {
-                    lua_pushstring(L, !w->endpoint ? "closed" : terminal ? "terminal" : "progress");
-                    lua_rawset(L, ready);
-                    found = true;
-                    continue;
-                }
-            }
-            lua_pop(L, 1);
-        }
-        if (found) {
-            return 1;
-        }
-    } while (ms != 0 && claw_lua_ipc_sleep(e, deadline));
-    claw_lua_runtime_check_interrupt(L);
-    return 1; // Empty readiness set at the caller's deadline.
+        lua_pop(L, 1);
+    }
+    return 1;
 }
 
 static void methods(lua_State *L, const char *mt, const luaL_Reg *funcs, lua_CFunction close)
@@ -409,7 +474,13 @@ void lua_module_thread_push_ipc(lua_State *L)
     };
     methods(L, CLAW_IPC_SENDER_MT, tx, close_endpoint);
     methods(L, IPC_RECEIVER_MT, rx, close_endpoint);
+    luaL_getmetatable(L, IPC_RECEIVER_MT);
+    claw_lua_wait_register_metatable(L, -1, &s_ipc_receiver_adapter);
+    lua_pop(L, 1);
     methods(L, IPC_WATCH_MT, watch, watch_close);
+    luaL_getmetatable(L, IPC_WATCH_MT);
+    claw_lua_wait_register_metatable(L, -1, &s_ipc_watch_adapter);
+    lua_pop(L, 1);
     methods(L, IPC_WRITER_MT, writer, writer_close);
     luaL_newmetatable(L, IPC_DEADLINE_MT);
     lua_pushboolean(L, false); lua_setfield(L, -2, "__metatable"); lua_pop(L, 1);

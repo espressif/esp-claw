@@ -221,7 +221,7 @@ esp_err_t claw_lua_runtime_inspect(claw_lua_runtime_handle_t handle, claw_lua_in
     call->job_id = "inspection";
     call->deadline_us = esp_timer_get_time() + DEVELOPMENT_INSPECTION_TIMEOUT_US;
     call->budget = claw_lua_budget_create(config->max_vm_bytes);
-    call->cancel = claw_lua_cancel_create(NULL);
+    call->scope = claw_lua_scope_create(claw_lua_runtime_scope_lock(handle), NULL);
     const char *code = "return require('runtime').check(args)";
     char *modules_code = NULL;
     esp_err_t err = ESP_OK;
@@ -240,10 +240,10 @@ esp_err_t claw_lua_runtime_inspect(claw_lua_runtime_handle_t handle, claw_lua_in
         .args_json = args_json ? args_json : "{}",
     };
     if (err == ESP_OK) {
-        err = call->budget && call->cancel ? claw_lua_runtime_execute_child(call, &request, out_json) : ESP_ERR_NO_MEM;
+        err = call->budget && call->scope ? claw_lua_runtime_execute_child(call, &request, out_json) : ESP_ERR_NO_MEM;
     }
     free(modules_code);
-    claw_lua_cancel_release(call->cancel);
+    claw_lua_scope_release(call->scope);
     claw_lua_budget_release(call->budget);
     free(call);
     return err;

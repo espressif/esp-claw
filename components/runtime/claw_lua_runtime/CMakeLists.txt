@@ -6,6 +6,8 @@ idf_component_register(
         "src/claw_lua_vm.c"
         "src/claw_lua_stdlib.c"
         "src/claw_lua_ipc.c"
+        "src/claw_lua_wait.c"
+        "src/claw_lua_event_queue.c"
         "src/claw_lua_hw.c"
         "src/claw_lua_runtime.c"
         "src/claw_lua_result.c"

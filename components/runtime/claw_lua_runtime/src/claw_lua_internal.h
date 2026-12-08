@@ -11,6 +11,9 @@
 #include "claw_lua_module.h"
 #include "claw_lua_ipc.h"
 #include "claw_lua_value.h"
+#include "claw_lua_wait.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #ifdef ESP_PLATFORM
 #include "sdkconfig.h"
 #endif
@@ -22,7 +25,7 @@
 #endif
 
 typedef struct claw_lua_budget_t *claw_lua_budget_handle_t;
-typedef struct claw_lua_cancel_t *claw_lua_cancel_handle_t;
+typedef struct claw_lua_scope_t *claw_lua_scope_handle_t;
 typedef struct claw_lua_hw_dispatch_t *claw_lua_hw_dispatch_handle_t;
 typedef void (*claw_lua_log_fn)(void *ctx, const char *text, size_t length);
 typedef enum {
@@ -39,7 +42,7 @@ typedef struct {
     const claw_lua_request_t *request;
     const claw_execution_context_t *context;
     const char *job_id;
-    claw_lua_cancel_handle_t cancel;
+    claw_lua_scope_handle_t scope;
     int64_t deadline_us;
     claw_lua_budget_handle_t budget;
     claw_lua_ipc_handle_t ipc;
@@ -104,12 +107,18 @@ const char *claw_lua_runtime_command_module(lua_State *L);
 esp_err_t claw_lua_runtime_execute_child(const claw_lua_vm_call_t *parent,
                                          const claw_lua_request_t *request, char **out_json);
 
-claw_lua_cancel_handle_t claw_lua_cancel_create(claw_lua_cancel_handle_t parent);
-void claw_lua_cancel_release(claw_lua_cancel_handle_t cancel);
-void claw_lua_cancel_request(claw_lua_cancel_handle_t cancel);
-bool claw_lua_cancel_requested(claw_lua_cancel_handle_t cancel);
-void claw_lua_runtime_wake_cancelled(claw_lua_runtime_handle_t runtime);
-esp_err_t claw_lua_ipc_create(claw_lua_budget_handle_t budget, const claw_lua_ipc_config_t *config,
+SemaphoreHandle_t claw_lua_runtime_scope_lock(claw_lua_runtime_handle_t handle);
+claw_lua_waker_handle_t claw_lua_waker_create(void);
+bool claw_lua_waker_sleep_until(claw_lua_waker_handle_t waker, int64_t deadline_us);
+claw_lua_scope_handle_t claw_lua_scope_create(SemaphoreHandle_t tree_lock, claw_lua_scope_handle_t parent);
+void claw_lua_scope_release(claw_lua_scope_handle_t scope);
+void claw_lua_scope_cancel(claw_lua_scope_handle_t scope);
+bool claw_lua_scope_cancelled(claw_lua_scope_handle_t scope);
+claw_lua_waker_handle_t claw_lua_scope_waker(claw_lua_scope_handle_t scope);
+claw_lua_guard_t *claw_lua_vm_guard_head(lua_State *L);
+int claw_lua_wait_open(lua_State *L);
+esp_err_t claw_lua_ipc_create(claw_lua_budget_handle_t budget, claw_lua_waker_handle_t waker,
+                              const claw_lua_ipc_config_t *config,
                               claw_lua_ipc_handle_t observer, claw_lua_ipc_handle_t *out);
 void claw_lua_ipc_finish(claw_lua_ipc_handle_t endpoint);
 void claw_lua_ipc_publish_terminal(claw_lua_ipc_handle_t endpoint);

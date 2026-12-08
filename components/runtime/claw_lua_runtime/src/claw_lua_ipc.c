@@ -21,7 +21,7 @@ typedef struct {
 struct claw_lua_ipc_t {
     atomic_uint refs, signals;
     SemaphoreHandle_t lock;
-    SemaphoreHandle_t wake;
+    claw_lua_waker_handle_t waker;
     claw_lua_budget_handle_t budget;
     claw_lua_ipc_handle_t observer;
     unsigned depth, item_bytes, count, head;
@@ -42,12 +42,13 @@ static ipc_slot_t *slot_at(claw_lua_ipc_handle_t e, unsigned index)
     return (ipc_slot_t *)(e->slots + e->stride * index);
 }
 
-esp_err_t claw_lua_ipc_create(claw_lua_budget_handle_t budget, const claw_lua_ipc_config_t *cfg,
+esp_err_t claw_lua_ipc_create(claw_lua_budget_handle_t budget, claw_lua_waker_handle_t waker,
+                              const claw_lua_ipc_config_t *cfg,
                               claw_lua_ipc_handle_t observer, claw_lua_ipc_handle_t *out)
 {
     *out = NULL;
     unsigned depth = cfg ? cfg->depth : 0, bytes = cfg ? cfg->item_bytes : 0;
-    if (!!depth != !!bytes || depth > CLAW_IPC_MAX_DEPTH || bytes > CLAW_IPC_MAX_BYTES ||
+    if (!waker || !!depth != !!bytes || depth > CLAW_IPC_MAX_DEPTH || bytes > CLAW_IPC_MAX_BYTES ||
             (cfg && cfg->stream_bytes > CLAW_IPC_MAX_STREAM_BYTES)) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -64,7 +65,8 @@ esp_err_t claw_lua_ipc_create(claw_lua_budget_handle_t budget, const claw_lua_ip
     atomic_init(&e->signals, 0);
     e->budget = budget;
     claw_lua_budget_retain(budget);
-    e->wake = xSemaphoreCreateCounting(1, 0);
+    e->waker = waker;
+    claw_lua_waker_retain(waker);
     e->depth = depth;
     e->item_bytes = bytes;
     const size_t align = _Alignof(ipc_slot_t);
@@ -76,7 +78,7 @@ esp_err_t claw_lua_ipc_create(claw_lua_budget_handle_t budget, const claw_lua_ip
     if (e->stream_bytes) {
         e->stream = claw_lua_budget_resize(budget, NULL, 0, e->stream_bytes);
     }
-    if (!e->wake || (depth && !e->slots) || (e->stream_bytes && !e->stream)) {
+    if ((depth && !e->slots) || (e->stream_bytes && !e->stream)) {
         claw_lua_ipc_release(e);
         return ESP_ERR_NO_MEM;
     }
@@ -128,9 +130,7 @@ void claw_lua_ipc_release(claw_lua_ipc_handle_t e)
     }
     claw_lua_budget_release(e->budget);
     claw_lua_ipc_release(e->observer);
-    if (e->wake) {
-        vSemaphoreDelete(e->wake);
-    }
+    claw_lua_waker_release(e->waker);
     vSemaphoreDelete(e->lock);
     free(e);
 }
@@ -143,7 +143,7 @@ void claw_lua_ipc_signal(claw_lua_ipc_handle_t e, unsigned bits)
     if (bits) {
         atomic_fetch_or(&e->signals, bits);
     }
-    xSemaphoreGive(e->wake);
+    claw_lua_waker_wake(e->waker);
 }
 
 bool claw_lua_ipc_signal_from_isr(claw_lua_ipc_handle_t e)
@@ -152,14 +152,7 @@ bool claw_lua_ipc_signal_from_isr(claw_lua_ipc_handle_t e)
         return false;
     }
     atomic_fetch_or(&e->signals, CLAW_IPC_DRIVER);
-#ifdef ESP_PLATFORM
-    BaseType_t woken = pdFALSE;
-    xSemaphoreGiveFromISR(e->wake, &woken);
-    return woken == pdTRUE;
-#else
-    xSemaphoreGive(e->wake);
-    return false;
-#endif
+    return claw_lua_waker_wake_from_isr(e->waker);
 }
 
 void claw_lua_ipc_clear_signal(claw_lua_ipc_handle_t e, unsigned bits)
@@ -345,12 +338,13 @@ esp_err_t claw_lua_ipc_recv_typed(claw_lua_ipc_handle_t e, const void *type, voi
     return pop(e, type, NULL, buffer, capacity, length);
 }
 
-unsigned claw_lua_ipc_ready(claw_lua_ipc_handle_t e, unsigned mask)
+static unsigned ipc_query_ready(claw_lua_ipc_handle_t e, unsigned mask, bool consume)
 {
     if (!e) {
         return 0;
     }
-    unsigned ready = atomic_fetch_and(&e->signals, ~(mask & ~CLAW_IPC_LVGL)) & mask;
+    unsigned ready = consume ? (atomic_fetch_and(&e->signals, ~(mask & ~CLAW_IPC_LVGL)) & mask)
+                     : (atomic_load(&e->signals) & mask);
     xSemaphoreTake(e->lock, portMAX_DELAY);
     if (!e->closed && e->count) {
         ready |= CLAW_IPC_INBOX;
@@ -365,29 +359,22 @@ unsigned claw_lua_ipc_ready(claw_lua_ipc_handle_t e, unsigned mask)
     return ready & mask;
 }
 
+unsigned claw_lua_ipc_ready(claw_lua_ipc_handle_t e, unsigned mask)
+{
+    return ipc_query_ready(e, mask, true);
+}
+
+unsigned claw_lua_ipc_peek_ready(claw_lua_ipc_handle_t e, unsigned mask)
+{
+    return ipc_query_ready(e, mask, false);
+}
+
 bool claw_lua_ipc_sleep(claw_lua_ipc_handle_t e, int64_t deadline)
 {
     if (!e) {
         return false;
     }
-    TickType_t wait = portMAX_DELAY;
-    if (deadline) {
-        int64_t left = deadline - esp_timer_get_time();
-        if (left <= 0) {
-            return false;
-        }
-        uint64_t ms = ((uint64_t)left + 999) / 1000;
-#ifdef ESP_PLATFORM
-        uint64_t ticks = (ms * configTICK_RATE_HZ + 999) / 1000;
-#else
-        uint64_t ticks = pdMS_TO_TICKS(ms);
-#endif
-        wait = ticks >= portMAX_DELAY ? portMAX_DELAY - 1 : (TickType_t)ticks;
-        if (!wait) {
-            wait = 1;
-        }
-    }
-    return xSemaphoreTake(e->wake, wait) == pdTRUE || (deadline && esp_timer_get_time() < deadline);
+    return claw_lua_waker_sleep_until(e->waker, deadline);
 }
 
 esp_err_t claw_lua_ipc_request_cancel(claw_lua_ipc_handle_t e)

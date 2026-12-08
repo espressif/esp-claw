@@ -57,7 +57,7 @@ typedef struct {
     claw_execution_context_t context;
     claw_lua_job_status_t status;
     claw_lua_vm_outcome_t outcome;
-    claw_lua_cancel_handle_t cancel;
+    claw_lua_scope_handle_t scope;
     unsigned depth;
     int64_t finished_us;
     bool active;
@@ -81,6 +81,7 @@ typedef struct {
 struct claw_lua_runtime_t {
     claw_lua_runtime_config_t config;
     SemaphoreHandle_t mutex;
+    SemaphoreHandle_t scope_lock;
     bool started;
     bool frozen;
     size_t running;
@@ -218,7 +219,7 @@ static void runtime_job_free(lua_job_t *job)
     claw_lua_ipc_release(job->ipc);
     free(job->app_id);
     claw_lua_budget_release(job->budget);
-    claw_lua_cancel_release(job->cancel);
+    claw_lua_scope_release(job->scope);
     free(job);
 }
 
@@ -286,10 +287,10 @@ static lua_job_t *runtime_job_create(claw_lua_runtime_handle_t handle, const cla
         } else {
             job->budget = claw_lua_budget_create(handle->config.max_vm_bytes);
         }
-        job->cancel = claw_lua_cancel_create(parent ? parent->cancel : NULL);
+        job->scope = claw_lua_scope_create(handle->scope_lock, parent ? parent->scope : NULL);
         job->depth = parent ? parent->depth + 1 : 0;
     }
-    if (!ok || !job->log || !job->budget || !job->cancel) {
+    if (!ok || !job->log || !job->budget || !job->scope) {
         runtime_job_free(job);
         return NULL;
     }
@@ -372,7 +373,7 @@ static void runtime_job_task(void *arg)
     lua_job_t *job = arg;
     claw_lua_runtime_handle_t handle = job->runtime;
     xSemaphoreTake(handle->mutex, portMAX_DELAY);
-    job->status = claw_lua_cancel_requested(job->cancel) ? CLAW_LUA_JOB_STOPPING : CLAW_LUA_JOB_RUNNING;
+    job->status = claw_lua_scope_cancelled(job->scope) ? CLAW_LUA_JOB_STOPPING : CLAW_LUA_JOB_RUNNING;
     xSemaphoreGive(handle->mutex);
     runtime_event(job);
     claw_lua_result_sink_handle_t sink = NULL;
@@ -382,7 +383,7 @@ static void runtime_job_task(void *arg)
     claw_lua_vm_call_t *call = calloc(1, sizeof(*call));
     if (err == ESP_OK && call) {
         call->runtime = handle; call->request = &job->request; call->context = &job->context;
-        call->job_id = job->id; call->cancel = job->cancel; call->depth = job->depth; call->deadline_us = job->deadline_us;
+        call->job_id = job->id; call->scope = job->scope; call->depth = job->depth; call->deadline_us = job->deadline_us;
         call->ipc = job->ipc;
         call->app_id = job->app_id;
         call->app_instance = job->app_instance;
@@ -439,23 +440,6 @@ static void runtime_job_task(void *arg)
     claw_task_delete(NULL);
 }
 
-static void wake_cancelled_locked(claw_lua_runtime_handle_t handle)
-{
-    for (size_t i = 0; i < handle->config.max_jobs; i++) {
-        lua_job_t *job = handle->jobs[i];
-        if (job && job->active && claw_lua_cancel_requested(job->cancel)) {
-            claw_lua_ipc_signal(job->ipc, 0);
-        }
-    }
-}
-
-void claw_lua_runtime_wake_cancelled(claw_lua_runtime_handle_t handle)
-{
-    xSemaphoreTake(handle->mutex, portMAX_DELAY);
-    wake_cancelled_locked(handle);
-    xSemaphoreGive(handle->mutex);
-}
-
 static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua_request_t *request,
                                 const claw_execution_context_t *context, claw_lua_job_id_t out_id,
                                 const claw_lua_vm_call_t *parent, const claw_lua_ipc_config_t *ipc,
@@ -482,7 +466,8 @@ static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua
         memcpy(job->app_instance, parent ? parent->app_instance : job->id, sizeof(job->app_instance));
     }
     bool watch = parent && ipc && ipc->watch && endpoint;
-    esp_err_t err = claw_lua_ipc_create(job->budget, ipc, watch ? parent->ipc : NULL, &job->ipc);
+    esp_err_t err = claw_lua_ipc_create(job->budget, claw_lua_scope_waker(job->scope), ipc,
+                                        watch ? parent->ipc : NULL, &job->ipc);
     if (err != ESP_OK) {
         runtime_job_free(job);
         return err;
@@ -517,8 +502,8 @@ static esp_err_t runtime_submit(claw_lua_runtime_handle_t handle, const claw_lua
             // Replacement cannot overlap hardware ownership: cancel the old job
             // and return busy until its cleanup has actually finished.
             if (request->replace && !claw_lua_job_status_terminal(other->status)) {
-                claw_lua_cancel_request(other->cancel); other->status = CLAW_LUA_JOB_STOPPING;
-                wake_cancelled_locked(handle);
+                claw_lua_scope_cancel(other->scope);
+                other->status = CLAW_LUA_JOB_STOPPING;
             }
             err = CLAW_LUA_ERR_BUSY;
             goto rejected;
@@ -870,9 +855,8 @@ esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t handle, const char *
     xSemaphoreTake(handle->mutex, portMAX_DELAY);
     lua_job_t *job = runtime_find_locked(handle, selector, context);
     if (job && job->active && !claw_lua_job_status_terminal(job->status)) {
-        claw_lua_cancel_request(job->cancel);
+        claw_lua_scope_cancel(job->scope);
         job->status = CLAW_LUA_JOB_STOPPING;
-        wake_cancelled_locked(handle);
     }
     xSemaphoreGive(handle->mutex);
     return job ? ESP_OK : ESP_ERR_NOT_FOUND;
@@ -892,10 +876,9 @@ esp_err_t claw_lua_runtime_cancel_all(claw_lua_runtime_handle_t handle, const ch
         if (exclusive && (!job->request.exclusive || strcmp(exclusive, job->request.exclusive))) {
             continue;
         }
-        claw_lua_cancel_request(job->cancel);
+        claw_lua_scope_cancel(job->scope);
         job->status = CLAW_LUA_JOB_STOPPING;
     }
-    wake_cancelled_locked(handle);
     xSemaphoreGive(handle->mutex);
     return ESP_OK;
 }
@@ -936,11 +919,10 @@ esp_err_t claw_lua_runtime_stop(claw_lua_runtime_handle_t handle, uint32_t wait_
     for (size_t i = 0; i < handle->config.max_jobs; ++i) {
         lua_job_t *job = handle->jobs[i];
         if (job && job->active && !claw_lua_job_status_terminal(job->status)) {
-            claw_lua_cancel_request(job->cancel);
+            claw_lua_scope_cancel(job->scope);
             job->status = CLAW_LUA_JOB_STOPPING;
         }
     }
-    wake_cancelled_locked(handle);
     xSemaphoreGive(handle->mutex);
     int64_t deadline = esp_timer_get_time() + (int64_t)wait_ms * 1000;
     for (;;) {
@@ -987,11 +969,14 @@ esp_err_t claw_lua_runtime_create(const claw_lua_runtime_config_t *config, claw_
     handle->config.command_module = config->command_module ? strdup(config->command_module) : NULL;
     handle->jobs = calloc(config->max_jobs, sizeof(*handle->jobs));
     handle->mutex = xSemaphoreCreateMutex();
-    bool mutex_ready = handle->mutex != NULL;
-    if (!mutex_ready || !handle->config.system_root || !handle->config.data_root || !handle->config.results_dir ||
-            (config->temp_root && !handle->config.temp_root) || (config->command_module && !handle->config.command_module) ||
-            !handle->jobs) {
-        if (mutex_ready) {
+    handle->scope_lock = xSemaphoreCreateMutex();
+    if (!handle->mutex || !handle->scope_lock || !handle->config.system_root || !handle->config.data_root ||
+            !handle->config.results_dir || (config->temp_root && !handle->config.temp_root) ||
+            (config->command_module && !handle->config.command_module) || !handle->jobs) {
+        if (handle->scope_lock) {
+            vSemaphoreDelete(handle->scope_lock);
+        }
+        if (handle->mutex) {
             vSemaphoreDelete(handle->mutex);
         }
         free((void *)handle->config.system_root); free((void *)handle->config.data_root); free((void *)handle->config.results_dir);
@@ -1008,8 +993,18 @@ esp_err_t claw_lua_runtime_create(const claw_lua_runtime_config_t *config, claw_
         claw_lua_runtime_delete(handle);
         return err;
     }
+    err = claw_lua_runtime_register_module(handle, "wait", claw_lua_wait_open, NULL, NULL);
+    if (err != ESP_OK) {
+        claw_lua_runtime_delete(handle);
+        return err;
+    }
     *out = handle;
     return ESP_OK;
+}
+
+SemaphoreHandle_t claw_lua_runtime_scope_lock(claw_lua_runtime_handle_t handle)
+{
+    return handle ? handle->scope_lock : NULL;
 }
 
 claw_lua_hw_dispatch_handle_t claw_lua_runtime_hw_dispatch(claw_lua_runtime_handle_t handle)
@@ -1047,6 +1042,7 @@ esp_err_t claw_lua_runtime_delete(claw_lua_runtime_handle_t handle)
     }
     claw_lua_hw_dispatch_delete(handle->hw_dispatch);
     claw_lua_result_store_delete(handle->results);
+    vSemaphoreDelete(handle->scope_lock);
     vSemaphoreDelete(handle->mutex);
     free((void *)handle->config.system_root); free((void *)handle->config.data_root); free((void *)handle->config.results_dir);
     free((void *)handle->config.temp_root); free((void *)handle->config.command_module);

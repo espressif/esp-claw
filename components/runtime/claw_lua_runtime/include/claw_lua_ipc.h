@@ -380,6 +380,18 @@ bool claw_lua_ipc_signal_from_isr(claw_lua_ipc_handle_t endpoint);
 unsigned claw_lua_ipc_ready(claw_lua_ipc_handle_t endpoint, unsigned mask);
 
 /**
+ * @brief Non-consuming readiness probe for signals on an endpoint
+ *
+ *        Unlike claw_lua_ipc_ready(), this does not clear edge-triggered signal bits.
+ *
+ * @param[in] endpoint  IPC endpoint handle, NULL returns 0
+ * @param[in] mask      Bitmask of claw_ipc_signal_t flags to query
+ *
+ * @return Bitmask of currently ready signals within mask
+ */
+unsigned claw_lua_ipc_peek_ready(claw_lua_ipc_handle_t endpoint, unsigned mask);
+
+/**
  * @brief Sleep until the endpoint is woken or an absolute deadline passes
  *
  * @param[in] endpoint     IPC endpoint handle, NULL returns false
