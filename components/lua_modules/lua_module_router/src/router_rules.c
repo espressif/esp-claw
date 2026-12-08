@@ -12,16 +12,63 @@
 #include <stdlib.h>
 #include <string.h>
 
-static bool string_field(const cJSON *object, const char *key, size_t max, bool required)
+static bool invalid_rule(router_rule_error_t *detail, const char *scope, const char *field,
+                         const char *message)
 {
-    const cJSON *v = cJSON_GetObjectItemCaseSensitive(object, key);
-    return v ? cJSON_IsString(v) && strlen(v->valuestring) <= max && (!required || v->valuestring[0]) : !required;
+    if (detail) {
+        if (strlen(scope) + strlen(field) + 1 >= sizeof(detail->field)) {
+            field = "";
+        }
+        if (scope[0] && field[0]) {
+            snprintf(detail->field, sizeof(detail->field), "%s.%s", scope, field);
+        } else {
+            strlcpy(detail->field, scope[0] ? scope : field, sizeof(detail->field));
+        }
+        detail->message = message;
+    }
+    return false;
 }
 
-static bool bool_field(const cJSON *object, const char *key)
+static bool object_fields(const cJSON *object, const char *const *allowed, const char *scope,
+                          router_rule_error_t *detail)
+{
+    if (!cJSON_IsObject(object)) {
+        return invalid_rule(detail, scope, "", "Expected an object");
+    }
+    // The JSON tree has already been checked for duplicate keys.
+    const cJSON *item;
+    cJSON_ArrayForEach(item, object) {
+        size_t i = 0;
+        while (allowed[i] && strcmp(item->string, allowed[i])) {
+            ++i;
+        }
+        if (!allowed[i]) {
+            const char *message = !scope[0] && !strcmp(item->string, "fail_open")
+                                  ? "Set fail_open on an action in actions[]" : "Unknown field";
+            return invalid_rule(detail, scope, item->string, message);
+        }
+    }
+    return true;
+}
+
+static bool string_field(const cJSON *object, const char *key, size_t max, bool required, const char *scope,
+                         router_rule_error_t *detail)
 {
     const cJSON *v = cJSON_GetObjectItemCaseSensitive(object, key);
-    return !v || cJSON_IsBool(v);
+    if (!v && !required) {
+        return true;
+    }
+    if (!cJSON_IsString(v) || (required && !v->valuestring[0])) {
+        return invalid_rule(detail, scope, key, required ? "Expected a non-empty string" : "Expected a string");
+    }
+    return strlen(v->valuestring) <= max ||
+           invalid_rule(detail, scope, key, "String exceeds the field length limit");
+}
+
+static bool bool_field(const cJSON *object, const char *key, const char *scope, router_rule_error_t *detail)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(object, key);
+    return !v || cJSON_IsBool(v) || invalid_rule(detail, scope, key, "Expected a boolean");
 }
 
 static bool no_legacy_reference(const cJSON *value)
@@ -30,130 +77,139 @@ static bool no_legacy_reference(const cJSON *value)
         return false;
     }
     const cJSON *item;
-    cJSON_ArrayForEach(item, value) if (!no_legacy_reference(item)) {
-        return false;
+    cJSON_ArrayForEach(item, value) {
+        if (!no_legacy_reference(item)) {
+            return false;
+        }
     }
     return true;
 }
 
-static bool id_field(const cJSON *input, const char *key)
+static bool id_field(const cJSON *input, const char *key, const char *scope, router_rule_error_t *detail)
 {
     const cJSON *value = cJSON_GetObjectItemCaseSensitive(input, key);
     return !value || (cJSON_IsString(value) && value->valuestring[0] && strlen(value->valuestring) <= ROUTER_MAX_ARGS_BYTES) ||
            (cJSON_IsNumber(value) && value->valuedouble >= 1 && value->valuedouble <= UINT32_MAX &&
-            floor(value->valuedouble) == value->valuedouble);
+            floor(value->valuedouble) == value->valuedouble) ||
+           invalid_rule(detail, scope, key, "Expected an ID string or a positive 32-bit unsigned integer");
 }
 
-static bool valid_action(const cJSON *a)
+static bool valid_action(const cJSON *a, unsigned index, router_rule_error_t *detail)
 {
     static const char *const fields[] = {"type", "input", "fail_open", NULL};
     static const char *const script[] = {"path", "args", "timeout_ms", NULL};
-    static const char *const message[] = {"channel", "chat_id", "message", "message_id", "event_type",
-                                          "link_url", "link_label", NULL
-                                         };
+    static const char *const message[] = {
+        "channel", "chat_id", "message", "message_id", "event_type", "link_url", "link_label", NULL,
+    };
     static const char *const agent[] = {"session_id", "request_id", "text", NULL};
     static const char *const command[] = {"app_id", "command", "payload", "reply", NULL};
-    static const char *const emit[] = {"event_id",
-                                       "source",
-                                       "event_type",
-                                       "source_channel",
-                                       "target_channel",
-                                       "source_endpoint",
-                                       "target_endpoint",
-                                       "chat_id",
-                                       "sender_id",
-                                       "message_id",
-                                       "correlation_id",
-                                       "content_type",
-                                       "timestamp_ms",
-                                       "session_id",
-                                       "request_id",
-                                       "session_policy",
-                                       "text",
-                                       "payload",
-                                       NULL
-                                      };
-    if (!router_object_fields(a, fields) || !bool_field(a, "fail_open")) {
+    static const char *const emit[] = {
+        "event_id", "source", "event_type", "source_channel", "target_channel", "source_endpoint", "target_endpoint",
+        "chat_id", "sender_id", "message_id", "correlation_id", "content_type", "timestamp_ms", "session_id",
+        "request_id", "session_policy", "text", "payload", NULL,
+    };
+    char action_scope[24];
+    char input_scope[32];
+    snprintf(action_scope, sizeof(action_scope), "actions[%u]", index);
+    snprintf(input_scope, sizeof(input_scope), "actions[%u].input", index);
+    if (!object_fields(a, fields, action_scope, detail) || !bool_field(a, "fail_open", action_scope, detail)) {
         return false;
     }
     const char *type = router_string(a, "type");
     const cJSON *input = cJSON_GetObjectItemCaseSensitive(a, "input");
     if (!strcmp(type, "drop")) {
-        return input == NULL;
+        return !input || invalid_rule(detail, input_scope, "", "The drop action takes no input");
     }
     if (!strcmp(type, "emit_event")) {
-        return router_object_fields(input, emit) && string_field(input, "source", 31, true) &&
-               string_field(input, "event_type", 31, true);
+        return object_fields(input, emit, input_scope, detail) &&
+               string_field(input, "source", 31, true, input_scope, detail) &&
+               string_field(input, "event_type", 31, true, input_scope, detail);
     }
     if (!strcmp(type, "im_send")) {
-        if (!router_object_fields(input, message) || !string_field(input, "message", ROUTER_MAX_ARGS_BYTES, true)) {
+        if (!object_fields(input, message, input_scope, detail)) {
             return false;
         }
         for (size_t i = 0; message[i]; i++) {
-            if (!string_field(input, message[i], ROUTER_MAX_ARGS_BYTES, false)) {
+            bool required = !strcmp(message[i], "message");
+            if (!string_field(input, message[i], ROUTER_MAX_ARGS_BYTES, required, input_scope, detail)) {
                 return false;
             }
         }
         return true;
     }
     if (!strcmp(type, "app_command")) {
-        const cJSON *reply = cJSON_GetObjectItemCaseSensitive(input, "reply");
-        return router_object_fields(input, command) && string_field(input, "app_id", ROUTER_MAX_ARGS_BYTES, true) &&
-               string_field(input, "command", ROUTER_MAX_ARGS_BYTES, true) && (!reply || cJSON_IsBool(reply));
+        return object_fields(input, command, input_scope, detail) &&
+               string_field(input, "app_id", ROUTER_MAX_ARGS_BYTES, true, input_scope, detail) &&
+               string_field(input, "command", ROUTER_MAX_ARGS_BYTES, true, input_scope, detail) &&
+               bool_field(input, "reply", input_scope, detail);
     }
     if (!strcmp(type, "agent_input")) {
-        return router_object_fields(input, agent) && string_field(input, "text", ROUTER_MAX_ARGS_BYTES, true) &&
-               id_field(input, "session_id") && id_field(input, "request_id");
+        return object_fields(input, agent, input_scope, detail) &&
+               string_field(input, "text", ROUTER_MAX_ARGS_BYTES, true, input_scope, detail) &&
+               id_field(input, "session_id", input_scope, detail) && id_field(input, "request_id", input_scope, detail);
     }
-    if (strcmp(type, "run_script") || !router_object_fields(input, script) ||
-            !string_field(input, "path", ROUTER_PATH_BYTES - 1, true)) {
+    if (strcmp(type, "run_script")) {
+        return invalid_rule(detail, action_scope, "type",
+                            "Expected run_script, emit_event, im_send, agent_input, app_command, or drop");
+    }
+    if (!object_fields(input, script, input_scope, detail) ||
+            !string_field(input, "path", ROUTER_PATH_BYTES - 1, true, input_scope, detail)) {
         return false;
     }
     const cJSON *timeout = cJSON_GetObjectItemCaseSensitive(input, "timeout_ms");
     return !timeout || (cJSON_IsNumber(timeout) && timeout->valuedouble >= 1 && timeout->valuedouble <= 30000 &&
-                        floor(timeout->valuedouble) == timeout->valuedouble);
+                        floor(timeout->valuedouble) == timeout->valuedouble) ||
+           invalid_rule(detail, input_scope, "timeout_ms", "Expected an integer from 1 to 30000 milliseconds");
 }
 
-static bool valid_rule(claw_event_router_handle_t h, const cJSON *r)
+static bool valid_rule(claw_event_router_handle_t h, const cJSON *r, router_rule_error_t *detail)
 {
-    static const char *const fields[] = {"id",    "description", "enabled", "consume_on_match", "ack", "vars",
-                                         "match", "actions",     NULL
-                                        };
-    static const char *const match_fields[] = {"event_type",   "event_key", "source",          "channel", "chat_id",
-                                               "content_type", "text",      "text_match_rule", NULL
-                                              };
-    if (!router_object_fields(r, fields) || !string_field(r, "id", ROUTER_ID_BYTES - 1, true) ||
-            !string_field(r, "description", 159, false) || !string_field(r, "ack", 255, false) ||
-            !bool_field(r, "enabled") || !bool_field(r, "consume_on_match") || !no_legacy_reference(r)) {
+    static const char *const fields[] = {
+        "id", "description", "enabled", "consume_on_match", "ack", "vars", "match", "actions", NULL,
+    };
+    static const char *const match_fields[] = {
+        "event_type", "event_key", "source", "channel", "chat_id", "content_type", "text", "text_match_rule", NULL,
+    };
+    if (!object_fields(r, fields, "", detail) || !string_field(r, "id", ROUTER_ID_BYTES - 1, true, "", detail) ||
+            !string_field(r, "description", 159, false, "", detail) || !string_field(r, "ack", 255, false, "", detail) ||
+            !bool_field(r, "enabled", "", detail) || !bool_field(r, "consume_on_match", "", detail)) {
         return false;
+    }
+    if (!no_legacy_reference(r)) {
+        return invalid_rule(detail, "", "", "The last.* template is unavailable");
     }
     const cJSON *vars = cJSON_GetObjectItemCaseSensitive(r, "vars");
     if (vars && !cJSON_IsObject(vars)) {
-        return false;
+        return invalid_rule(detail, "", "vars", "Expected an object");
     }
     const cJSON *match = cJSON_GetObjectItemCaseSensitive(r, "match");
     if (match) {
-        if (!router_object_fields(match, match_fields)) {
+        if (!object_fields(match, match_fields, "match", detail)) {
             return false;
         }
         for (size_t i = 0; match_fields[i]; ++i) {
-            if (!string_field(match, match_fields[i], ROUTER_FIELD_BYTES - 1, false)) {
+            if (!string_field(match, match_fields[i], ROUTER_FIELD_BYTES - 1, false, "match", detail)) {
                 return false;
             }
         }
         const char *mode = router_string(match, "text_match_rule");
         if (mode[0] && strcmp(mode, "prefix") && strcmp(mode, "exact")) {
-            return false;
+            return invalid_rule(detail, "match", "text_match_rule", "Expected exact or prefix");
         }
     }
     const cJSON *actions = cJSON_GetObjectItemCaseSensitive(r, "actions");
-    if (!cJSON_IsArray(actions) || !cJSON_GetArraySize(actions) ||
-            (size_t)cJSON_GetArraySize(actions) > h->config.max_actions_per_rule) {
-        return false;
+    if (!cJSON_IsArray(actions) || !actions->child) {
+        return invalid_rule(detail, "", "actions", "Expected a non-empty array of actions");
     }
+    if ((size_t)cJSON_GetArraySize(actions) > h->config.max_actions_per_rule) {
+        return invalid_rule(detail, "", "actions", "Too many actions in the rule");
+    }
+    unsigned index = 1;
     const cJSON *a;
-    cJSON_ArrayForEach(a, actions) if (!valid_action(a)) {
-        return false;
+    cJSON_ArrayForEach(a, actions) {
+        if (!valid_action(a, index++, detail)) {
+            return false;
+        }
     }
     return true;
 }
@@ -165,7 +221,7 @@ static bool valid_rules(claw_event_router_handle_t h, const cJSON *root)
     }
     const cJSON *r;
     cJSON_ArrayForEach(r, root) {
-        if (!valid_rule(h, r)) {
+        if (!valid_rule(h, r, NULL)) {
             return false;
         }
         for (const cJSON *p = root->child; p != r; p = p->next) {
@@ -452,9 +508,12 @@ esp_err_t claw_event_router_get_rule_json(claw_event_router_handle_t h, const ch
     return id && id[0] ? read_json(h, id, out) : ESP_ERR_INVALID_ARG;
 }
 
-typedef enum { EDIT_ADD, EDIT_UPDATE, EDIT_REMOVE } edit_t;
-static esp_err_t edit_rules(claw_event_router_handle_t h, edit_t mode, const char *input)
+esp_err_t router_edit_rule_json(claw_event_router_handle_t h, router_rule_edit_t edit, const char *input,
+                               const char *before_rule_id, router_rule_error_t *detail)
 {
+    if (detail) {
+        *detail = (router_rule_error_t){0};
+    }
     if (!h || !input || !input[0]) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -466,31 +525,55 @@ static esp_err_t edit_rules(claw_event_router_handle_t h, edit_t mode, const cha
         xSemaphoreGive(h->edits);
         return ESP_ERR_INVALID_STATE;
     }
-    cJSON *item = mode == EDIT_REMOVE ? NULL
+    cJSON *item = edit == ROUTER_RULE_REMOVE ? NULL
                   : claw_json_parse_bounded(input, strnlen(input, h->config.max_document_bytes + 1),
                                             h->config.max_document_bytes);
-    if (mode != EDIT_REMOVE && (!router_json_valid(item) || !valid_rule(h, item))) {
-        cJSON_Delete(item);
-        xSemaphoreGive(h->edits);
-        return ESP_ERR_INVALID_ARG;
+    cJSON *root = NULL;
+    esp_err_t err = ESP_ERR_INVALID_ARG;
+    if (edit != ROUTER_RULE_REMOVE) {
+        if (!router_json_valid(item)) {
+            invalid_rule(detail, "", "", "Expected valid JSON with unique keys within the document limits");
+            goto done;
+        }
+        if (!valid_rule(h, item, detail)) {
+            goto done;
+        }
     }
-    const char *id = mode == EDIT_REMOVE ? input : router_string(item, "id");
+    const char *id = edit == ROUTER_RULE_REMOVE ? input : router_string(item, "id");
     router_rules_t *r = router_rules_acquire(h);
-    cJSON *root = r ? cJSON_Duplicate(r->root, true) : NULL;
+    root = r ? cJSON_Duplicate(r->root, true) : NULL;
     router_rules_release(r);
-    esp_err_t err = root ? ESP_OK : ESP_ERR_NO_MEM;
     if (!root) {
+        err = ESP_ERR_NO_MEM;
         goto done;
     }
     cJSON *old = find_rule(root, id);
-    if ((old && mode == EDIT_ADD) || (!old && mode != EDIT_ADD)) {
+    if ((old && edit == ROUTER_RULE_ADD) || (!old && edit != ROUTER_RULE_ADD)) {
+        invalid_rule(detail, "", "id", old ? "Rule ID already exists" : "Rule ID does not exist");
         err = old ? ESP_ERR_INVALID_STATE : ESP_ERR_NOT_FOUND;
         goto done;
     }
-    if (mode == EDIT_REMOVE) {
+    if (edit == ROUTER_RULE_REMOVE) {
         cJSON_Delete(cJSON_DetachItemViaPointer(root, old));
     } else {
-        if (!(old ? cJSON_ReplaceItemViaPointer(root, old, item) : cJSON_AddItemToArray(root, item))) {
+        bool added;
+        if (before_rule_id) {
+            int position = 0;
+            const cJSON *anchor = root->child;
+            while (anchor && strcmp(router_string(anchor, "id"), before_rule_id)) {
+                ++position;
+                anchor = anchor->next;
+            }
+            if (!anchor) {
+                invalid_rule(detail, "", "before_rule_id", "Anchor rule does not exist");
+                err = ESP_ERR_NOT_FOUND;
+                goto done;
+            }
+            added = cJSON_InsertItemInArray(root, position, item);
+        } else {
+            added = old ? cJSON_ReplaceItemViaPointer(root, old, item) : cJSON_AddItemToArray(root, item);
+        }
+        if (!added) {
             err = ESP_ERR_NO_MEM;
             goto done;
         }
@@ -513,17 +596,17 @@ done:
 
 esp_err_t claw_event_router_add_rule_json(claw_event_router_handle_t h, const char *json)
 {
-    return edit_rules(h, EDIT_ADD, json);
+    return router_edit_rule_json(h, ROUTER_RULE_ADD, json, NULL, NULL);
 }
 
 esp_err_t claw_event_router_update_rule_json(claw_event_router_handle_t h, const char *json)
 {
-    return edit_rules(h, EDIT_UPDATE, json);
+    return router_edit_rule_json(h, ROUTER_RULE_UPDATE, json, NULL, NULL);
 }
 
 esp_err_t claw_event_router_delete_rule(claw_event_router_handle_t h, const char *id)
 {
-    return edit_rules(h, EDIT_REMOVE, id);
+    return router_edit_rule_json(h, ROUTER_RULE_REMOVE, id, NULL, NULL);
 }
 
 void claw_event_router_free_buffer(void *buffer)

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "lua_module_router.h"
+#include "router_internal.h"
 #include "claw_lua_value.h"
 #include "lauxlib.h"
 #include <inttypes.h>
@@ -14,6 +15,7 @@ typedef enum {
     RULE_LIST,
     RULE_GET,
     RULE_ADD,
+    RULE_INSERT_BEFORE,
     RULE_UPDATE,
     RULE_REMOVE,
     RULE_RELOAD,
@@ -25,17 +27,28 @@ typedef enum {
     ROUTER_LAST,
     EVENT_RESULT
 } operation_t;
+
+static int push_error(lua_State *L, esp_err_t err, const router_rule_error_t *detail)
+{
+    const char *code = err == ESP_ERR_NOT_FINISHED    ? "pending"
+                       : err == ESP_ERR_NOT_FOUND       ? "not_found"
+                       : err == ESP_ERR_INVALID_ARG     ? "invalid_rule"
+                       : err == ESP_ERR_INVALID_SIZE    ? "too_large"
+                       : err == ESP_ERR_INVALID_STATE   ? "conflict"
+                       : err == ESP_ERR_NO_MEM          ? "no_memory"
+                       : "router_failed";
+    const char *message = detail && detail->message ? detail->message : esp_err_to_name(err);
+    int count = claw_lua_module_error(L, code, message);
+    if (detail && detail->field[0]) {
+        lua_pushstring(L, detail->field);
+        lua_setfield(L, -2, "field");
+    }
+    return count;
+}
+
 static int error(lua_State *L, esp_err_t err)
 {
-    return claw_lua_module_error(L,
-                                 err == ESP_ERR_NOT_FINISHED    ? "pending"
-                                 : err == ESP_ERR_NOT_FOUND       ? "not_found"
-                                 : err == ESP_ERR_INVALID_ARG   ? "invalid_rule"
-                                 : err == ESP_ERR_INVALID_SIZE  ? "too_large"
-                                 : err == ESP_ERR_INVALID_STATE ? "conflict"
-                                 : err == ESP_ERR_NO_MEM        ? "no_memory"
-                                 : "router_failed",
-                                 esp_err_to_name(err));
+    return push_error(L, err, NULL);
 }
 
 static const char *string(lua_State *L, int index, size_t max, bool optional)
@@ -53,6 +66,7 @@ static const char *string(lua_State *L, int index, size_t max, bool optional)
 static int call(lua_State *L, operation_t op)
 {
     const char *value = NULL, *source = NULL;
+    const char *before_rule_id = NULL;
     uint64_t revision = 0;
     if (op == RULE_REPLACE) {
         const char *text = string(L, 2, 20, false);
@@ -63,7 +77,10 @@ static int call(lua_State *L, operation_t op)
         }
         luaL_argcheck(L, revision != 0, 2, "revision is required");
     }
-    if (op == RULE_ADD || op == RULE_UPDATE || op == RULE_REPLACE) {
+    if (op == RULE_INSERT_BEFORE) {
+        before_rule_id = string(L, 2, ROUTER_ID_BYTES - 1, false);
+    }
+    if (op == RULE_ADD || op == RULE_INSERT_BEFORE || op == RULE_UPDATE || op == RULE_REPLACE) {
         luaL_checktype(L, 1, LUA_TTABLE);
         lua_pushcfunction(L, claw_lua_json_encode);
         lua_pushvalue(L, 1);
@@ -174,15 +191,19 @@ static int call(lua_State *L, operation_t op)
     const claw_execution_context_t *ctx = claw_lua_runtime_context(L);
     size_t cancelled = 0;
     esp_err_t err;
+    router_rule_error_t detail = {0};
     switch (op) {
     case RULE_REPLACE:
         err = claw_event_router_replace_rules_json(h, value, revision, &revision);
         break;
     case RULE_ADD:
-        err = claw_event_router_add_rule_json(h, value);
+        err = router_edit_rule_json(h, ROUTER_RULE_ADD, value, NULL, &detail);
+        break;
+    case RULE_INSERT_BEFORE:
+        err = router_edit_rule_json(h, ROUTER_RULE_ADD, value, before_rule_id, &detail);
         break;
     case RULE_UPDATE:
-        err = claw_event_router_update_rule_json(h, value);
+        err = router_edit_rule_json(h, ROUTER_RULE_UPDATE, value, NULL, &detail);
         break;
     case RULE_REMOVE:
         err = claw_event_router_delete_rule(h, value);
@@ -201,7 +222,7 @@ static int call(lua_State *L, operation_t op)
         break;
     }
     if (err != ESP_OK) {
-        return error(L, err);
+        return push_error(L, err, &detail);
     }
     if (op == RULE_REPLACE) {
         char text[24];
@@ -224,6 +245,7 @@ WRAP(event_result, EVENT_RESULT)
 WRAP(list, RULE_LIST)
 WRAP(snapshot, RULE_SNAPSHOT) WRAP(replace, RULE_REPLACE) WRAP(stats, ROUTER_STATS)
 WRAP(get, RULE_GET) WRAP(add, RULE_ADD) WRAP(update, RULE_UPDATE) WRAP(remove_rule, RULE_REMOVE)
+WRAP(insert_before, RULE_INSERT_BEFORE)
 WRAP(reload, RULE_RELOAD) WRAP(cancel_event, EVENT_CANCEL) WRAP(purge_queue, EVENT_PURGE)
 WRAP(last_result, ROUTER_LAST)
 #undef WRAP
@@ -233,6 +255,7 @@ static int open_router(lua_State *L)
         {"snapshot", snapshot}, {"replace", replace}, {"stats", stats},
         {"get", get},
         {"add", add},
+        {"insert_before", insert_before},
         {"update", update},
         {"remove", remove_rule},
         {"reload", reload},

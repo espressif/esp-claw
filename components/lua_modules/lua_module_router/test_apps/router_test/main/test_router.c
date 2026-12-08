@@ -1018,6 +1018,48 @@ TEST_CASE("router renders templates and matches text rules", "[router]")
     templates();
 }
 
+TEST_CASE("router inserts before an anchor and reports rule validation errors", "[router][lua]")
+{
+    fixture_open();
+    claw_event_router_config_t options = CLAW_EVENT_ROUTER_DEFAULT_CONFIG();
+    options.runtime = s_fx.runtime;
+    options.rules_path = s_fx.rules;
+    options.recovery_rules_path = s_fx.recovery;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_event_router_create(&options, &router));
+    TEST_ASSERT_EQUAL(ESP_OK, lua_module_router_register(s_fx.runtime, router));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_start(s_fx.runtime));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_event_router_start(router));
+    const claw_execution_context_t model = {.source = CLAW_EXECUTION_MODEL, .principal = "agent:9", .session_id = 12};
+    free(run(s_fx.runtime, &model,
+             "local r = require('router'); local function rule(id) return {id=id,actions={{type='drop'}}} end; "
+             "assert(r.add(rule('first')).status == 'saved'); assert(r.add(rule('anchor')).status == 'saved'); "
+             "local before = r.snapshot().revision; "
+             "local invalid = rule('shortcut'); invalid.fail_open = true; "
+             "local saved, err = r.add(invalid); assert(not saved and err.code == 'invalid_rule' and err.field == 'fail_open'); "
+             "invalid.fail_open = nil; invalid.actions[1] = {type='run_script',input={path='/demo.lua',timeout_ms=30001}}; "
+             "saved, err = r.insert_before(invalid, 'anchor'); "
+             "assert(not saved and err.code == 'invalid_rule' and err.field == 'actions[1].input.timeout_ms'); "
+             "saved, err = r.insert_before(rule('shortcut'), 'missing'); "
+             "assert(not saved and err.code == 'not_found' and err.field == 'before_rule_id'); "
+             "assert(r.snapshot().revision == before and #r.list() == 2); "
+             "saved = assert(r.insert_before(rule('shortcut'), 'anchor')); "
+             "assert(saved.status == 'saved' and r.snapshot().revision ~= before); "
+             "saved, err = r.insert_before(rule('shortcut'), 'anchor'); "
+             "assert(not saved and err.code == 'conflict'); "
+             "assert(r.reload().status == 'saved'); local rules = r.list(); "
+             "assert(#rules == 3 and rules[1].id == 'first' and rules[2].id == 'shortcut' and rules[3].id == 'anchor'); "
+             "return true"));
+
+    atomic_store(&fail_rename, 2);
+    free(run(s_fx.runtime, &model,
+             "local r = require('router'); local before = r.snapshot(); "
+             "local saved, err = r.insert_before({id='failed',actions={{type='drop'}}}, 'anchor'); "
+             "assert(not saved and err.code == 'router_failed'); "
+             "assert(r.snapshot().revision == before.revision and #r.list() == #before.rules); return true"));
+    atomic_store(&fail_rename, 0);
+    fixture_close();
+}
+
 TEST_CASE("router lifecycle with live Lua scripts, recovery and console", "[router]")
 {
     fixture_open();

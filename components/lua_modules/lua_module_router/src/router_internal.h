@@ -17,6 +17,7 @@
 #define ROUTER_MAX_HOPS 8
 #define ROUTER_POLL_MS 10
 #define ROUTER_MAX_ARGS_BYTES (64 * 1024)
+#define ROUTER_ERROR_FIELD_BYTES 128
 
 typedef enum { ROUTER_RESOURCE_NONE, ROUTER_RESOURCE_AGENT, ROUTER_RESOURCE_IM } router_resource_kind_t;
 
@@ -110,9 +111,15 @@ esp_err_t router_scalar(router_rules_t *rules, const cJSON *node, const claw_eve
                         const char **value, char **owned);
 esp_err_t router_rules_load(claw_event_router_handle_t h, bool recover);
 
-// Strict objects reject duplicate/unknown fields, nested duplicate JSON keys,
-// nonfinite numbers and old capability control fields before any side effects.
-bool router_object_fields(const cJSON *object, const char *const *allowed);
+typedef enum { ROUTER_RULE_ADD, ROUTER_RULE_UPDATE, ROUTER_RULE_REMOVE } router_rule_edit_t;
+// Optional diagnostic for a rejected rule edit.
+typedef struct {
+    char field[ROUTER_ERROR_FIELD_BYTES]; // Field path, empty when unavailable
+    const char *message;                  // Static text, or NULL when unavailable
+} router_rule_error_t;
+// A non-NULL before_rule_id inserts a new rule at that rule's position instead of appending it.
+esp_err_t router_edit_rule_json(claw_event_router_handle_t h, router_rule_edit_t edit, const char *input,
+                               const char *before_rule_id, router_rule_error_t *detail);
 bool router_json_valid(const cJSON *value);
 const char *router_string(const cJSON *object, const char *key);
 bool router_bool(const cJSON *object, const char *key, bool fallback);

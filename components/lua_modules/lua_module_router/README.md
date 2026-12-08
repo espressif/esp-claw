@@ -1,11 +1,11 @@
 # router — event rules
 
-## Delivering an App command
-
-A native device event can match an action such as `{"type":"app_command","input":{"app_id":"player","command":"pause","payload":{},"reply":true}}`. The target manifest must authorize both the rule ID and the native ingress principal. The action completes on queue admission. `router.result(event_id)` includes the requested `command_ids` and the first `command_id`. Use `app.command_result(command_id)` with the originating authority to obtain a business reply. Rules can collect up to four such IDs per event. An offline App is never started by this action.
-
 `require("router")` manages persistent event rules and queued events. The host
 owns the router and its worker; Lua cannot stop or destroy the service.
+
+The `message_rules` Skill describes how to add a message shortcut that keeps normal Agent replies.
+
+## Rules and receipts
 
 ```lua
 local router = require("router")
@@ -19,7 +19,8 @@ return router.list()
   are instance-scoped decimal strings; reread after reconnect/reboot.
 - `stats()` returns queued/active/admitted counts, admitted envelope bytes,
   retained snapshot counts/bytes and the current revision.
-- `add(rule)` and `update(rule)` persist an entire definition; IDs are unique.
+- `add(rule)` appends a rule. `update(rule)` replaces its definition in place. IDs are unique.
+- `insert_before(rule, before_rule_id)` inserts at the current position of that rule. A missing anchor returns `not_found`. A duplicate ID returns `conflict`.
 - `remove(id)` deletes a definition. `reload()` loads DATA rules and never repairs
   malformed rules from recovery defaults.
 - `cancel(event_id)` requests cancellation of queued or active work.
@@ -32,8 +33,8 @@ return router.list()
 - `last_result()` returns the latest processed event's route, counters, error,
   first rule ID, acknowledgement, executed `revision` and decimal `handled_at_ms`.
 
-Mutations return `{status="saved"|"removed"|"cancel_requested"}`. Operational
-errors return `nil, {code, message}`; argument type errors raise. Queued cancellation and expiry release their envelope independently of active
+Mutations return `{status="saved"|"removed"|"cancel_requested"}`. A saved definition has been persisted and installed, and the action runs when a matching event arrives. After a result delivery error, look up the rule by ID before retrying.
+Operational errors return `nil, {code, message}`; `add`, `insert_before`, and `update` also report `field` when the error applies to a specific field. Return both values from `lua_exec` to propagate a business error. Argument type errors raise. Queued cancellation and expiry release their envelope independently of active
 keys and slots; even a stuck same-key action cannot prevent queue cleanup. Cancellation is
 cooperative and does not undo accepted external operations. Model/MCP jobs can
 cancel only events with the same source, principal and parent-session context.
@@ -63,7 +64,7 @@ is `text` for message events, otherwise `message_id` or `event_id`.
 
 Actions execute in order: `run_script` accepts `{path,args?,timeout_ms?}`;
 `emit_event` accepts the envelope documented by `event_publisher`; `drop` has no
-input and ends processing. An action error stops the event unless `fail_open=true`.
+input and ends processing. An action error stops the event unless that action has `fail_open=true`.
 Native `im_send` accepts `{message,channel?,chat_id?,message_id?,event_type?,link_url?,link_label?}`.
 Omitted destinations use the trusted host route, and restricted callers cannot
 override that route. Completion means the platform backend returned, not remote
@@ -75,7 +76,7 @@ action every 10 ms within its action/event deadline; earlier actions are not
 replayed, and cancellation and other routing keys continue to progress.
 `consume_on_match` ends processing after that rule. Defaults: 32 rules, eight
 actions/rule, 128 KiB document, 16 queued events, 5 s/script and 10 s/event,
-including queue time. Script timeout is positive and at most 30 s. Queue full and
+including queue time; the host may configure the event deadline. Script timeout is positive and at most 30 s. Queue full and
 Lua worker exhaustion return busy; there is no automatic replay.
 
 `{{event.field}}`, `{{vars.field}}`, `{{rule.id}}` and `{{match.remainder}}` render
@@ -140,3 +141,7 @@ yields its execution slot. `stats().parked` counts these admitted executions
 separately from queued and active slots; their state remains charged to the
 envelope budget. Earlier actions are not replayed. Router IM actions use the
 Gateway try-admission API so a busy platform does not fill Router active slots.
+
+## Delivering an App command
+
+A native device event can match an action such as `{"type":"app_command","input":{"app_id":"player","command":"pause","payload":{},"reply":true}}`. The target manifest must authorize both the rule ID and the native ingress principal. The action completes on queue admission. `router.result(event_id)` includes the requested `command_ids` and the first `command_id`. Use `app.command_result(command_id)` with the originating authority to obtain a business reply. Rules can collect up to four such IDs per event. An offline App is never started by this action.

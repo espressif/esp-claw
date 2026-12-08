@@ -24,31 +24,6 @@ bool router_bool(const cJSON *object, const char *key, bool fallback)
     return v ? cJSON_IsTrue(v) : fallback;
 }
 
-bool router_object_fields(const cJSON *object, const char *const *allowed)
-{
-    if (!cJSON_IsObject(object)) {
-        return false;
-    }
-    const cJSON *item;
-    cJSON_ArrayForEach(item, object) {
-        bool found = false;
-        for (size_t i = 0; allowed[i]; ++i) {
-            if (!strcmp(item->string, allowed[i])) {
-                found = true;
-            }
-        }
-        if (!found) {
-            return false;
-        }
-        for (const cJSON *other = object->child; other != item; other = other->next) {
-            if (!strcmp(item->string, other->string)) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
 bool router_json_valid(const cJSON *value)
 {
     return claw_json_tree_valid(value);

@@ -22,6 +22,8 @@ from sync_lua_module_docs import collect_lua_module_doc_entries
 GENERATED_SKILL_ID = 'builtin_lua_modules'
 GENERATED_SKILL_FILE = 'SKILL.md'
 GENERATED_SKILL_DESCRIPTION = 'Activate before writing Lua that requires a module: explains how to read module docs and examples.'
+# Lines shown by the generated read example; agents read later parts as further bounded excerpts.
+DOC_EXCERPT_LINES = 75
 
 
 def parse_args() -> argparse.Namespace:
@@ -81,13 +83,12 @@ def module_name(source_name: str) -> str:
 
 
 def render_read_example(entries: list[dict]) -> list[str]:
-    # Reference only files synced for this build; optional modules may be absent.
-    example = next((entry for entry in entries if entry['examples']), entries[0])
-    name = module_name(str(example['source_name']))
-    script = f' {{CUR_SKILL_DIR}}/{EXAMPLES_SKILL_PATH}/{example["examples"][0]}' if example['examples'] else ''
+    name = module_name(str(entries[0]['source_name']))
     return ['```lua',
             'for _, m in ipairs(require("runtime").modules()) do',
-            f'    if m.name == "{name}" then return require("sh").run("cat " .. m.documentation .. "{script}") end',
+            f'    if m.name == "{name}" and m.documentation then',
+            f'        return require("sh").sed("-n", "1,{DOC_EXCERPT_LINES}p", m.documentation)',
+            '    end',
             'end',
             '```']
 
@@ -107,9 +108,9 @@ def render_generated_skill(entries: list[dict]) -> str:
         lines.extend(['No compiled lua_module/lua_driver component currently provides markdown docs or examples.', ''])
         return '\n'.join(lines)
 
-    lines.extend(['Use only documented functions. Find a module in `require("runtime").modules()` and read its '
-                  '`documentation` file with `require("sh").run("cat " .. path)`; a module absent from that list is '
-                  'unavailable. Read a doc and an example in one `lua_exec`:',
+    lines.extend(['Use only documented functions. Find the needed module in `require("runtime").modules()`. '
+                  'Read the relevant lines of its `documentation` in `lua_exec`. Use separate bounded excerpts '
+                  'for longer references so the result fits in the tool response:',
                   ''])
     lines.extend(render_read_example(entries))
     lines.extend(['', 'Load each module with `local name = require("name")`; modules are not globals. Edit existing files with '
