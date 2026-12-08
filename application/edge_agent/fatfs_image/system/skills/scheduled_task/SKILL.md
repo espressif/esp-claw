@@ -1,34 +1,53 @@
 ---
 {
   "name": "scheduled_task",
-  "description": "Add, list, pause or remove timer-based scheduled tasks: periodic reminders, scheduled agent wake-ups, fixed IM messages, or scheduled Lua script runs. Prefer to use this skill rather than calling scheduler.add and router.add directly."
+  "description": "Create, list, pause or remove scheduled reminders (once or recurring), including on-screen reminders, fixed IM messages, agent wake-ups and timed Lua scripts."
 }
 ---
 
 # Scheduled Task
 
-## Add
+## Create
 
-Before changing anything, tell the user in plain words the timing, what will happen (for example "the agent will be woken up to check the weather"), the target chat or script with its `script_timeout_ms`, and the trigger count. Then run once with `lua_exec`; report an error directly and do not retry with changed arguments unless the user asks.
+Use `lua_exec` with `{CUR_SKILL_DIR}/scripts/add_scheduled_task.lua`. Explain the timing and target to the user, then use the requested settings. When the user requests direct setup, proceed once the required inputs are known.
+
+### On-screen reminder every weekday
+
+The bundled screen action uses LVGL and the system font. `display_ms` is 1–20000 (default 3000).
 
 ```json
-{"path":"{CUR_SKILL_DIR}/scripts/add_scheduled_task.lua","args":{"task_id":"drink_water_reminder","kind":"cron","cron_expr":"6 17 * * *","mode":"send_message","text":"该喝水了","chat_channel":"feishu","chat_id":"ou_xxx"},"timeout_ms":60000}
+{"path":"{CUR_SKILL_DIR}/scripts/add_scheduled_task.lua","args":{"task_id":"weekday_water","kind":"cron","cron_expr":"30 8 * * mon-fri","mode":"run_script","script_path":"{CUR_SKILL_DIR}/scripts/screen_reminder.lua","script_args":{"text":"该喝水了","display_ms":3000},"script_timeout_ms":12000},"timeout_ms":60000}
 ```
 
-Args:
+### One-time IM reminder
 
-- `task_id` (required): new stable id, at most 56 of `a-z 0-9 _ -`. An existing id is an error; nothing is updated.
-- `kind` (required): `cron` with `cron_expr` (five local-time fields such as `30 8 * * mon-fri`, or `@hourly`/`@daily`/`@weekly`/`@monthly`/`@yearly`), or `interval` with `interval_ms` > 0.
-- `mode` (required):
-  - `wake_agent`: at each tick `text` arrives as a user message in the chat, handled by the existing `im_any_message_agent` rule. Needs `text`, `chat_channel`, `chat_id`.
-  - `send_message`: sends the fixed `text` to the chat. Needs `text`, `chat_channel`, `chat_id`; adds router rule `<task_id>_notify`.
-  - `run_script`: runs the absolute `.lua` `script_path` with object `script_args`. Adds router rule `<task_id>_run`. Each run must finish within `script_timeout_ms` (1–30000, default 0 keeps the 5000 ms router limit) or the schedule enters the error state; set it above the script's own run time, such as an on-screen reminder's display time plus 2000 ms.
-- `trigger_count`: maximum runs, 0 (default) for unlimited. `enabled`: default true.
+Resolve the requested local date/time on the device. For example, to obtain tomorrow at 10:00, run this as `lua_exec.code` and use the returned decimal string for `args.start_at_ms`:
 
-For the current chat, copy `channel` and `chat_id` from the user message envelope `<message channel="qq" chat_id="c2c:123456">`; use another target only when the user gives one.
+```lua
+local clock = require("time").clock()
+if not clock.valid then return nil, {code = "clock_unavailable", message = "Device wall clock is not set"} end
+local at = os.date("*t")
+at.day, at.hour, at.min, at.sec, at.isdst = at.day + 1, 10, 0, 0, nil
+return tostring(assert(os.time(at))) .. "000"
+```
 
-After success, report `task_id`, mode, timing, trigger count, and the router rule id from the result.
+Call `add_scheduled_task.lua` with `task_id`, `kind="once"`, the resolved `start_at_ms`, `mode="send_message"`, `text`, `chat_channel`, and `chat_id`. It fires once automatically.
+For a relative one-time reminder such as in one minute, use `tostring(os.time() + 60) .. "000"` after checking the clock.
 
-## List Or Change
+### Schedule a custom Lua script
 
-Use `require("scheduler")` in `lua_exec`: `list()`, `get(id)`, `pause(id)`, `resume(id)`, `remove(id)`. When removing a `send_message` or `run_script` task, also call `require("router").remove(rule_id)` for its `<task_id>_notify` or `<task_id>_run` rule. For other fields, read the `scheduler` documentation as `builtin_lua_modules` shows.
+Build an absolute DATA path with `storage.join_path(storage.get_root_dir(), ...)`. Use `io.open(path, "wb")`, check `file:write(source)` and `file:close()`, then check syntax with `return require("runtime").check({path=path})`. Pass the verified path to the creation script with `mode="run_script"`. To read or write files in the action, use standard Lua `io.open` and return `nil, {code=..., message=...}` on operational failure.
+
+### Input and result
+
+- `task_id`: stable new ID, 1–56 lowercase letters, digits, underscores, or hyphens.
+- `kind`: `once` with `start_at_ms`, `cron` with a five-field local `cron_expr` such as `30 8 * * mon-fri`, or `interval` with positive `interval_ms`. Prefer decimal strings for large millisecond values.
+- `wake_agent` and `send_message` require `text`, `chat_channel`, and `chat_id`. For the current chat, use the incoming message envelope or the host fields returned by `require("runtime").context()`. `wake_agent` uses the enabled `im_any_message_agent` rule.
+- `run_script` requires `script_path` and accepts an object `script_args`. `script_timeout_ms` is 1–30000, or 0/omitted for the 5000 ms action default. Set it above the script's own run time, such as the screen reminder's `display_ms` plus 2000 ms; otherwise each run fails with a timeout. The action also shares the Router event deadline including queue time. `lua_exec.timeout_ms` applies only to registering the task.
+- `enabled` defaults to true. For recurring tasks, `trigger_count=0` (default) means unlimited. A `once` schedule has one automatic run.
+
+Report creation only when the script returns `status="saved"`. Use the returned `task_id`, timing, `trigger_count`, and `router_rule_id`. To verify the action when requested, trigger the saved task and wait for its runtime status and action result. If the result was not delivered, use `scheduler.get(task_id)` and `router.get(router_rule_id)` before retrying. Report other errors with the returned field and message.
+
+## List or change
+
+Use `require("scheduler")` in `lua_exec`: `list()`, `get(id)`, `pause(id)`, `resume(id)`, `remove(id)`. When removing a `send_message` or `run_script` task, also call `require("router").remove(rule_id)` for its `<task_id>_notify` or `<task_id>_run` rule. Keep the shared `im_any_message_agent` rule.

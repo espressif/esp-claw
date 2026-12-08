@@ -4,6 +4,7 @@
 
 - `list()` returns an array of entries and runtime state; `get(id)` returns one entry.
 - `add(item)` / `update(item)` accept a complete table, with required `id` and `kind` (`once`, `interval`, or `cron`). Updates replace the definition. `enabled` defaults to true.
+- Use the `scheduled_task` skill to create a reminder, wake the agent, or run a script on a schedule. This module saves schedule definitions and publishes their events. The Router must have a matching action for a schedule to do useful work.
 - `remove(id)`, `enable(id, boolean)`, `pause(id)`, `resume(id)`, and `reload()` persist changes. They return `{id?, status = "saved" | "removed"}`.
 - `trigger(id)` returns `{id, status = "accepted"}` when the event publisher accepts the event. It does not wait for a routed script or Agent response. In the firmware, state remains `running` until Router actions finish; inspect
   `get(id)` for their result. A manually triggered paused schedule stays paused.
@@ -15,7 +16,7 @@ Schedule fields:
 | Field | Contract |
 | --- | --- |
 | `id` | 1–63 UTF-8 bytes, no NUL |
-| `start_at_ms`, `end_at_ms` | Unix epoch milliseconds; nonnegative integer or decimal string, maximum 253402300799999; zero means unspecified |
+| `start_at_ms`, `end_at_ms` | Unix epoch milliseconds; nonnegative integer or decimal string, maximum 253402300799999; zero means unspecified. A `once` schedule requires a positive `start_at_ms` and fires automatically once at that time. |
 | `interval_ms` | Positive interval for `interval` |
 | `cron_expr` | Vixie/cronie syntax in local time: five fields (minute hour day-of-month month day-of-week), each a comma list of `*`, a value, or `A-B`, optionally with `/STEP`; month and weekday accept case-insensitive three-letter names, day-of-week 0 and 7 are Sunday, and when both day fields are restricted either may match. `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`, and `@hourly` are accepted; `@reboot` is not. `add`/`update` reject expressions that can never fire, such as `0 0 30 2 *`. At most 63 bytes |
 | `max_runs` | Nonnegative integer; zero means no configured run limit |

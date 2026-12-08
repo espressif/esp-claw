@@ -113,11 +113,13 @@ ESP-Claw supports recurring and one-shot task scheduling.
 
 - Send me a message every five minutes
 - Summarize today's sensor information and send it to me every day at 8am
+- Show a water reminder at 8:30 every weekday on a device with a supported display
 
 ### One-shot Triggers
 
 - Remind me about the meeting tomorrow at 10am
-- Automatically start XXX after boot
+
+Use the task ID from the chat reply to look up the saved schedule. To verify the action, ask the Agent to trigger the saved task and check its run result.
 
 ## Automation Rules and Shortcuts
 
@@ -128,6 +130,8 @@ When a shortcut matches, ESP-Claw can execute it without waking the large model,
 For example:
 
 - Add an automation rule: next time I say "movie mode", immediately set the light to blue
+
+To keep normal replies, place the shortcut before the default message rule and let the Router continue matching subsequent rules.
 
 These rules are useful for:
 
