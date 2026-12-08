@@ -224,6 +224,7 @@ struct lua_lvgl_state {
     lua_lvgl_obj_record_t *records;
     lua_lvgl_event_sub_t *event_queue_head;
     lua_lvgl_event_sub_t *event_queue_tail;
+    atomic_bool has_events;
     lua_lvgl_pending_unref_t *pending_unrefs;
     lua_lvgl_font_record_t *fonts;
     lua_lvgl_font_record_t *default_font;
@@ -446,6 +447,7 @@ void lua_lvgl_queue_pending_unref_locked(lua_lvgl_state_t *lv, int ref);
 /* Drain pending_unrefs by luaL_unref'ing each on L. Caller must hold
  * the state lock and must be running on the script task. */
 void lua_lvgl_drain_pending_unrefs_locked(lua_lvgl_state_t *lv, lua_State *L);
+void lua_lvgl_events_register_metatable(lua_State *L);
 
 int lua_lvgl_get_opt_int_field(lua_State *L, int index, const char *field, int default_value);
 const char *lua_lvgl_get_opt_string_field(lua_State *L, int index, const char *field);

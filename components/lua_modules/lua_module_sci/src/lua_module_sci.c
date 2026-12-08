@@ -14,12 +14,11 @@
 
 #include "claw_lua_module.h"
 #include "claw_lua_hw.h"
+#include "claw_lua_wait.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
 #include "esp_err.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "lua_driver_i2c.h"
 #include "lauxlib.h"
 
@@ -204,14 +203,15 @@ static esp_err_t lua_module_sci_read_exact(lua_module_sci_ud_t *ud, uint8_t *buf
     return ESP_OK;
 }
 
-static esp_err_t lua_module_sci_reset_cmd(lua_module_sci_ud_t *ud, uint8_t cmd)
+static esp_err_t lua_module_sci_reset_cmd(lua_State *L, lua_module_sci_ud_t *ud, uint8_t cmd)
 {
     esp_err_t err = lua_module_sci_write(ud, SCI_CMD_RESET, &cmd, 1);
-    vTaskDelay(pdMS_TO_TICKS(1000));
+    claw_lua_sleep_ms(L, 1000);
     return err;
 }
 
-static esp_err_t lua_module_sci_read_response(lua_module_sci_ud_t *ud,
+static esp_err_t lua_module_sci_read_response(lua_State *L,
+                                              lua_module_sci_ud_t *ud,
                                               uint8_t expected_cmd,
                                               sci_response_t *resp,
                                               uint8_t *error_code)
@@ -227,11 +227,11 @@ static esp_err_t lua_module_sci_read_response(lua_module_sci_ud_t *ud,
         uint8_t status = 0;
         esp_err_t err = lua_module_sci_read_exact(ud, &status, 1);
         if (err != ESP_OK) {
-            vTaskDelay(pdMS_TO_TICKS(50));
+            claw_lua_sleep_ms(L, 50);
             continue;
         }
         if (status != SCI_STATUS_SUCCESS && status != SCI_STATUS_FAILED) {
-            vTaskDelay(pdMS_TO_TICKS(50));
+            claw_lua_sleep_ms(L, 50);
             continue;
         }
 
@@ -241,7 +241,7 @@ static esp_err_t lua_module_sci_read_response(lua_module_sci_ud_t *ud,
             return err;
         }
         if (hdr[0] != expected_cmd) {
-            lua_module_sci_reset_cmd(ud, expected_cmd);
+            lua_module_sci_reset_cmd(L, ud, expected_cmd);
             if (error_code) {
                 *error_code = SCI_ERR_RES_PKT;
             }
@@ -252,7 +252,7 @@ static esp_err_t lua_module_sci_read_response(lua_module_sci_ud_t *ud,
         resp->cmd = hdr[0];
         resp->len = (uint16_t)hdr[1] | ((uint16_t)hdr[2] << 8);
         if (resp->len > LUA_MODULE_SCI_MAX_PAYLOAD) {
-            lua_module_sci_reset_cmd(ud, expected_cmd);
+            lua_module_sci_reset_cmd(L, ud, expected_cmd);
             if (error_code) {
                 *error_code = SCI_ERR_RES_PKT;
             }
@@ -272,14 +272,15 @@ static esp_err_t lua_module_sci_read_response(lua_module_sci_ud_t *ud,
         return ESP_OK;
     }
 
-    lua_module_sci_reset_cmd(ud, expected_cmd);
+    lua_module_sci_reset_cmd(L, ud, expected_cmd);
     if (error_code) {
         *error_code = SCI_ERR_RES_TIMEOUT;
     }
     return ESP_ERR_TIMEOUT;
 }
 
-static uint8_t lua_module_sci_command_error(lua_module_sci_ud_t *ud,
+static uint8_t lua_module_sci_command_error(lua_State *L,
+                                            lua_module_sci_ud_t *ud,
                                             uint8_t cmd,
                                             const uint8_t *args,
                                             uint16_t arg_len)
@@ -290,7 +291,7 @@ static uint8_t lua_module_sci_command_error(lua_module_sci_ud_t *ud,
     if (err != ESP_OK) {
         return SCI_ERR_RES_PKT;
     }
-    err = lua_module_sci_read_response(ud, cmd, &resp, &code);
+    err = lua_module_sci_read_response(L, ud, cmd, &resp, &code);
 
     return err == ESP_OK || code != SCI_ERR_NONE ? code : SCI_ERR_RES_PKT;
 }
@@ -307,7 +308,7 @@ static int lua_module_sci_push_string_command(lua_State *L,
     if (err != ESP_OK) {
         return luaL_error(L, "sci write failed: %s", esp_err_to_name(err));
     }
-    err = lua_module_sci_read_response(ud, cmd, &resp, &code);
+    err = lua_module_sci_read_response(L, ud, cmd, &resp, &code);
     if (err != ESP_OK) {
         return luaL_error(L, "sci response failed for command %d: err=%s code=%d",
                           cmd, esp_err_to_name(err), code);
@@ -457,7 +458,7 @@ static int lua_module_sci_get_version(lua_State *L)
     if (err != ESP_OK) {
         return luaL_error(L, "sci write failed: %s", esp_err_to_name(err));
     }
-    err = lua_module_sci_read_response(ud, SCI_CMD_GET_VERSION, &resp, &code);
+    err = lua_module_sci_read_response(L, ud, SCI_CMD_GET_VERSION, &resp, &code);
     if (err != ESP_OK) {
         return luaL_error(L, "sci get_version failed: err=%s code=%d",
                           esp_err_to_name(err), code);
@@ -489,7 +490,7 @@ static int lua_module_sci_get_address(lua_State *L)
     if (err != ESP_OK) {
         return luaL_error(L, "sci write failed: %s", esp_err_to_name(err));
     }
-    err = lua_module_sci_read_response(ud, SCI_CMD_SET_ADDR, &resp, &code);
+    err = lua_module_sci_read_response(L, ud, SCI_CMD_SET_ADDR, &resp, &code);
     if (err != ESP_OK) {
         return luaL_error(L, "sci get_address failed: err=%s code=%d",
                           esp_err_to_name(err), code);
@@ -518,7 +519,7 @@ static int lua_module_sci_set_address(lua_State *L)
         }
         return luaL_error(L, "sci address reservation failed: %s", esp_err_to_name(err));
     }
-    uint8_t code = lua_module_sci_command_error(ud, SCI_CMD_SET_ADDR, &addr, 1);
+    uint8_t code = lua_module_sci_command_error(L, ud, SCI_CMD_SET_ADDR, &addr, 1);
     /* A lost response leaves the hardware address uncertain; close releases both reservations. */
     ud->open = false;
     if (code != SCI_ERR_NONE) {
@@ -556,7 +557,7 @@ static int lua_module_sci_set_port(lua_State *L)
         lua_pushinteger(L, SCI_ERR_ARGS);
         return 1;
     }
-    lua_pushinteger(L, lua_module_sci_command_error(ud,
+    lua_pushinteger(L, lua_module_sci_command_error(L, ud,
                                                     lua_module_sci_port_to_cmd(L, port),
                                                     (const uint8_t *)sku,
                                                     (uint16_t)len));
@@ -577,7 +578,7 @@ static int lua_module_sci_get_port(lua_State *L)
     if (err != ESP_OK) {
         return luaL_error(L, "sci write failed: %s", esp_err_to_name(err));
     }
-    err = lua_module_sci_read_response(ud, cmd, &resp, &code);
+    err = lua_module_sci_read_response(L, ud, cmd, &resp, &code);
     if (err != ESP_OK) {
         return luaL_error(L, "sci get_port failed: err=%s code=%d",
                           esp_err_to_name(err), code);
@@ -605,7 +606,7 @@ static int lua_module_sci_set_refresh_rate(lua_State *L)
         return luaL_error(L, "sci refresh rate must be 0-8");
     }
     uint8_t arg = (uint8_t)rate;
-    lua_pushinteger(L, lua_module_sci_command_error(ud, SCI_CMD_REFRESH_TIME, &arg, 1));
+    lua_pushinteger(L, lua_module_sci_command_error(L, ud, SCI_CMD_REFRESH_TIME, &arg, 1));
     return 1;
 }
 
@@ -618,7 +619,7 @@ static int lua_module_sci_get_refresh_rate(lua_State *L)
     if (err != ESP_OK) {
         return luaL_error(L, "sci write failed: %s", esp_err_to_name(err));
     }
-    err = lua_module_sci_read_response(ud, SCI_CMD_REFRESH_TIME, &resp, &code);
+    err = lua_module_sci_read_response(L, ud, SCI_CMD_REFRESH_TIME, &resp, &code);
     if (err != ESP_OK) {
         return luaL_error(L, "sci get_refresh_rate failed: err=%s code=%d",
                           esp_err_to_name(err), code);
@@ -639,7 +640,7 @@ static int lua_module_sci_get_refresh_rate(lua_State *L)
 static int lua_module_sci_simple_error_cmd(lua_State *L, uint8_t cmd)
 {
     lua_module_sci_ud_t *ud = lua_module_sci_get_ud(L, 1);
-    lua_pushinteger(L, lua_module_sci_command_error(ud, cmd, NULL, 0));
+    lua_pushinteger(L, lua_module_sci_command_error(L, ud, cmd, NULL, 0));
     return 1;
 }
 
@@ -794,7 +795,7 @@ static int lua_module_sci_get_rtc(lua_State *L)
     if (err != ESP_OK) {
         return luaL_error(L, "sci write failed: %s", esp_err_to_name(err));
     }
-    err = lua_module_sci_read_response(ud, SCI_CMD_SET_TIME, &resp, &code);
+    err = lua_module_sci_read_response(L, ud, SCI_CMD_SET_TIME, &resp, &code);
     if (err != ESP_OK) {
         return luaL_error(L, "sci get_rtc failed: err=%s code=%d",
                           esp_err_to_name(err), code);
@@ -842,7 +843,7 @@ static int lua_module_sci_set_rtc(lua_State *L)
         (uint8_t)(values[6] & 0xFF),
         (uint8_t)(values[6] >> 8),
     };
-    lua_pushinteger(L, lua_module_sci_command_error(ud, SCI_CMD_SET_TIME, args, sizeof(args)));
+    lua_pushinteger(L, lua_module_sci_command_error(L, ud, SCI_CMD_SET_TIME, args, sizeof(args)));
     return 1;
 }
 
@@ -853,7 +854,7 @@ static int lua_module_sci_reset(lua_State *L)
     if (cmd < 0 || cmd > SCI_CMD_RESET) {
         return luaL_error(L, "sci reset command must be 0-0x14");
     }
-    esp_err_t err = lua_module_sci_reset_cmd(ud, (uint8_t)cmd);
+    esp_err_t err = lua_module_sci_reset_cmd(L, ud, (uint8_t)cmd);
     if (err != ESP_OK) {
         return luaL_error(L, "sci reset failed: %s", esp_err_to_name(err));
     }

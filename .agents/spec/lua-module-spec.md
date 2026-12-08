@@ -114,6 +114,7 @@ Rules:
 
 - C bindings must register only the Lua APIs documented in `README.md`.
 - C-backed modules export one `claw_lua_module_desc_t` from their header. Stateless modules use `CLAW_LUA_MODULE_DEFINE`; modules needing a service handle document the context the application must pass when adding the descriptor.
+- Blocking waits and sleeps on the Lua job task must use `claw_lua_wait.h` (`claw_lua_sleep_ms`/`claw_lua_sleep_until`, `claw_lua_wait_one`/`claw_lua_wait_any`, `claw_lua_event_queue`) instead of raw `vTaskDelay`/`xQueueReceive`/`xSemaphoreTake` polling loops. Modules that feed an event queue from hardware ISRs or background tasks must quiesce the producer before deleting the queue (for example by attaching a LIFO `claw_lua_guard_t` after queue creation).
 - C code must avoid dangling pointers and must clearly define resource ownership.
 - Critical error paths should have concise log entries.
 - Developer documentation for native services, their C API and build configuration lives in `src/native.md` (or `src/native_<part>.md` for several services). It is not synced into the firmware.

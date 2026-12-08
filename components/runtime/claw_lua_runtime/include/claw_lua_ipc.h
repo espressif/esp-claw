@@ -392,18 +392,6 @@ unsigned claw_lua_ipc_ready(claw_lua_ipc_handle_t endpoint, unsigned mask);
 unsigned claw_lua_ipc_peek_ready(claw_lua_ipc_handle_t endpoint, unsigned mask);
 
 /**
- * @brief Sleep until the endpoint is woken or an absolute deadline passes
- *
- * @param[in] endpoint     IPC endpoint handle, NULL returns false
- * @param[in] deadline_us  Absolute deadline in esp_timer_get_time() microseconds; 0 waits indefinitely
- *
- * @return
- *       - true   Woken or time remains before deadline_us
- *       - false  endpoint is NULL or deadline_us expired
- */
-bool claw_lua_ipc_sleep(claw_lua_ipc_handle_t endpoint, int64_t deadline_us);
-
-/**
  * @brief Request cooperative soft cancellation of the job owning an endpoint
  *
  * @param[in] endpoint  IPC endpoint handle

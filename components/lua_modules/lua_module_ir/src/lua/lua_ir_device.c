@@ -6,12 +6,14 @@
 
 #include "lua_ir_device.h"
 
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "claw_lua_module.h"
 #include "claw_lua_hw.h"
+#include "claw_lua_wait.h"
 #include "esp_log.h"
 #include "ir_device.h"
 #include "lauxlib.h"
@@ -31,6 +33,7 @@ static const char *TAG = "lua_ir_device";
 typedef struct {
     ir_device_handle_t device;
     claw_lua_hw_lease_t lease;
+    claw_lua_guard_t guard;
     bool lease_claimed;
     char name[LUA_IR_MAX_NAME_LEN];
 } lua_ir_device_ud_t;
@@ -249,10 +252,11 @@ static int lua_ir_device_receive(lua_State *L)
         return luaL_error(L, "ir: RX start failed: %s", esp_err_to_name(err));
     }
     ir_device_receive_result_t result = {};
-    err = ir_device_read(ud->device, timeout_ms, true, &result);
+    err = ir_device_read(L, ud->device, timeout_ms, true, &result);
     if (err != ESP_OK) {
         return luaL_error(L, "ir: RX cancel failed: %s", esp_err_to_name(err));
     }
+    claw_lua_runtime_check_interrupt(L);
     return lua_ir_push_receive_result(L, &result, guard);
 }
 
@@ -281,10 +285,11 @@ static int lua_ir_device_read(lua_State *L)
     }
     lua_ir_rx_guard_t *guard = lua_ir_push_rx_guard(L);
     ir_device_receive_result_t result = {};
-    esp_err_t err = ir_device_read(ud->device, lua_ir_read_options(L, 2), false, &result);
+    esp_err_t err = ir_device_read(L, ud->device, lua_ir_read_options(L, 2), false, &result);
     if (err != ESP_OK) {
         return luaL_error(L, "ir: RX read failed: %s", esp_err_to_name(err));
     }
+    claw_lua_runtime_check_interrupt(L);
     return lua_ir_push_receive_result(L, &result, guard);
 }
 
@@ -324,6 +329,7 @@ static esp_err_t lua_ir_close_device(lua_ir_device_ud_t *ud)
     if (!ud) {
         return ESP_OK;
     }
+    claw_lua_guard_detach(&ud->guard);
     if (ud->device) {
         esp_err_t err = ir_device_delete(ud->device);
         if (err != ESP_OK) {
@@ -341,6 +347,29 @@ static esp_err_t lua_ir_close_device(lua_ir_device_ud_t *ud)
     ud->name[0] = '\0';
     return ESP_OK;
 }
+
+static void lua_ir_device_guard_release(claw_lua_guard_t *guard)
+{
+    lua_ir_device_ud_t *ud = (lua_ir_device_ud_t *)((char *)guard - offsetof(lua_ir_device_ud_t, guard));
+    esp_err_t err = lua_ir_close_device(ud);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "IR device guard cleanup failed: %s", esp_err_to_name(err));
+    }
+}
+
+static bool lua_ir_device_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    lua_ir_device_ud_t *ud = luaL_testudata(L, index, LUA_IR_DEVICE_METATABLE);
+    if (!ud || !ud->device) {
+        return false;
+    }
+    *out = ir_device_rx_wait_source(ud->device);
+    return out->ops != NULL;
+}
+
+static const claw_lua_wait_adapter_t s_ir_device_wait_adapter = {
+    .get_source = lua_ir_device_get_source,
+};
 
 static int lua_ir_device_close(lua_State *L)
 {
@@ -428,6 +457,7 @@ static int lua_ir_device_new(lua_State *L)
         return luaL_error(L, "ir.device: resource claim failed: %s", esp_err_to_name(err));
     }
     ud->lease_claimed = true;
+    claw_lua_guard_attach(L, &ud->guard, "ir.device", lua_ir_device_guard_release);
     ESP_LOGI(TAG, "IR device created: tx=%d rx=%d ctrl=%d", config.tx_gpio, config.rx_gpio, config.ctrl_gpio);
     return 1;
 }
@@ -448,6 +478,7 @@ void lua_ir_device_register(lua_State *L)
         lua_pushcfunction(L, lua_ir_device_start_receive); lua_setfield(L, -2, "start_receive");
         lua_pushcfunction(L, lua_ir_device_read); lua_setfield(L, -2, "read");
         lua_pushcfunction(L, lua_ir_device_stop_receive); lua_setfield(L, -2, "stop_receive");
+        claw_lua_wait_register_metatable(L, -1, &s_ir_device_wait_adapter);
         lua_pushcfunction(L, lua_ir_device_info); lua_setfield(L, -2, "info");
         lua_pushcfunction(L, lua_ir_device_close); lua_setfield(L, -2, "close");
     }

@@ -83,6 +83,10 @@ int luaopen_audio(lua_State *L)
 
     lua_audio_create_meta(L, AUDIO_DEVICE_OUTPUT_META, output_methods, lua_audio_device_gc);
     lua_audio_create_meta(L, AUDIO_DEVICE_INPUT_META, input_methods, lua_audio_device_gc);
+    if (luaL_getmetatable(L, AUDIO_DEVICE_INPUT_META) == LUA_TTABLE) {
+        lua_audio_input_register_wait_adapter(L, -1);
+    }
+    lua_pop(L, 1);
     lua_audio_create_meta(L, AUDIO_PLAYER_META, player_methods, lua_audio_player_gc);
     lua_audio_create_meta(L, AUDIO_RECORDER_META, recorder_methods, lua_audio_recorder_gc);
     lua_audio_create_meta(L, AUDIO_ANALYZER_META, analyzer_methods, lua_audio_analyzer_gc);

@@ -11,15 +11,15 @@
 #include <time.h>
 
 #include "claw_lua_module.h"
+#include "claw_lua_wait.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "lauxlib.h"
 
 #define TIME_MODULE_NAME "time"
 #define TIME_PERIODIC_MT "time.periodic"
-#define TIME_SLEEP_SLICE_MS 100
+#define TIME_TIMER_MT "time.timer"
+#define TIME_SYNC_POLL_MS 100
 #define TIME_SLEEP_US_MAX 1000000
 #define TIME_SYNC_WAIT_MAX_MS 600000
 
@@ -29,9 +29,14 @@ typedef struct {
 } time_context_t;
 
 typedef struct {
-    TickType_t last_wake_time;
-    TickType_t period_ticks;
+    int64_t next_deadline_us;
+    int64_t period_us;
 } time_periodic_t;
+
+typedef struct {
+    int64_t deadline_us;
+    int64_t duration_us;
+} time_timer_t;
 
 static time_context_t *time_context(lua_State *L)
 {
@@ -41,20 +46,6 @@ static time_context_t *time_context(lua_State *L)
 static uint64_t time_now_ms(void)
 {
     return (uint64_t)(esp_timer_get_time() / 1000);
-}
-
-// Sleep in short slices; returns false when the job is stopping.
-static bool time_sleep(lua_State *L, uint32_t wait_ms)
-{
-    while (wait_ms > 0) {
-        if (claw_lua_runtime_stop_requested(L)) {
-            return false;
-        }
-        uint32_t step = wait_ms > TIME_SLEEP_SLICE_MS ? TIME_SLEEP_SLICE_MS : wait_ms;
-        vTaskDelay(pdMS_TO_TICKS(step));
-        wait_ms -= step;
-    }
-    return !claw_lua_runtime_stop_requested(L);
 }
 
 static int time_millis(lua_State *L)
@@ -75,10 +66,7 @@ static int time_sleep_ms(lua_State *L)
 {
     lua_Integer ms = luaL_checkinteger(L, 1);
     uint32_t wait_ms = ms <= 0 ? 0 : (uint64_t)ms > UINT32_MAX ? UINT32_MAX : (uint32_t)ms;
-    if (!time_sleep(L, wait_ms)) {
-        claw_lua_runtime_check_interrupt(L);
-        return 0;
-    }
+    claw_lua_sleep_ms(L, wait_ms);
     return 0;
 }
 
@@ -91,33 +79,44 @@ static int time_sleep_us(lua_State *L)
     return 0;
 }
 
+static bool time_periodic_ready(void *ctx)
+{
+    const time_periodic_t *periodic = ctx;
+    return esp_timer_get_time() >= periodic->next_deadline_us;
+}
+
+static int64_t time_periodic_deadline(void *ctx)
+{
+    const time_periodic_t *periodic = ctx;
+    return periodic->next_deadline_us;
+}
+
+static const claw_lua_wait_ops_t s_periodic_wait_ops = {
+    .ready = time_periodic_ready,
+    .next_deadline_us = time_periodic_deadline,
+};
+
+static bool time_periodic_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    time_periodic_t *periodic = luaL_testudata(L, index, TIME_PERIODIC_MT);
+    if (!periodic) {
+        return false;
+    }
+    out->ops = &s_periodic_wait_ops;
+    out->ctx = periodic;
+    return true;
+}
+
+static const claw_lua_wait_adapter_t s_periodic_wait_adapter = {
+    .get_source = time_periodic_get_source,
+};
+
 static int time_periodic_wait(lua_State *L)
 {
     time_periodic_t *periodic = luaL_checkudata(L, 1, TIME_PERIODIC_MT);
-    claw_lua_runtime_check_interrupt(L);
-    TickType_t target = periodic->last_wake_time + periodic->period_ticks;
-    TickType_t now = xTaskGetTickCount();
-    // Match delay-until wraparound semantics and retain the original period base.
-    bool delayed = now < periodic->last_wake_time ? target < periodic->last_wake_time && target > now :
-                   target < periodic->last_wake_time || target > now;
-    if (delayed) {
-        TickType_t remaining = target - now;
-        TickType_t slice = pdMS_TO_TICKS(TIME_SLEEP_SLICE_MS);
-        if (!slice) {
-            slice = 1;
-        }
-        while (remaining) {
-            vTaskDelay(remaining < slice ? remaining : slice);
-            claw_lua_runtime_check_interrupt(L);
-            TickType_t elapsed = xTaskGetTickCount() - now;
-            if (elapsed >= remaining) {
-                break;
-            }
-            remaining -= elapsed;
-            now += elapsed;
-        }
-    }
-    periodic->last_wake_time = target;
+    bool delayed = esp_timer_get_time() < periodic->next_deadline_us;
+    claw_lua_sleep_until(L, periodic->next_deadline_us);
+    periodic->next_deadline_us += periodic->period_us;
     lua_pushboolean(L, delayed);
     return 1;
 }
@@ -125,7 +124,7 @@ static int time_periodic_wait(lua_State *L)
 static int time_periodic_reset(lua_State *L)
 {
     time_periodic_t *periodic = luaL_checkudata(L, 1, TIME_PERIODIC_MT);
-    periodic->last_wake_time = xTaskGetTickCount();
+    periodic->next_deadline_us = esp_timer_get_time() + periodic->period_us;
     return 0;
 }
 
@@ -133,12 +132,74 @@ static int time_periodic(lua_State *L)
 {
     lua_Integer period_ms = luaL_checkinteger(L, 1);
     luaL_argcheck(L, period_ms > 0 && (uint64_t)period_ms <= UINT32_MAX, 1, "period_ms must be positive");
-    TickType_t period_ticks = pdMS_TO_TICKS((uint32_t)period_ms);
-    luaL_argcheck(L, period_ticks > 0, 1, "period_ms is shorter than one FreeRTOS tick");
     time_periodic_t *periodic = lua_newuserdatauv(L, sizeof(*periodic), 0);
-    periodic->last_wake_time = xTaskGetTickCount();
-    periodic->period_ticks = period_ticks;
+    periodic->period_us = (int64_t)period_ms * 1000;
+    periodic->next_deadline_us = esp_timer_get_time() + periodic->period_us;
     luaL_setmetatable(L, TIME_PERIODIC_MT);
+    return 1;
+}
+
+static bool time_timer_ready(void *ctx)
+{
+    const time_timer_t *timer = ctx;
+    return esp_timer_get_time() >= timer->deadline_us;
+}
+
+static int64_t time_timer_deadline(void *ctx)
+{
+    const time_timer_t *timer = ctx;
+    return timer->deadline_us;
+}
+
+static const claw_lua_wait_ops_t s_timer_wait_ops = {
+    .ready = time_timer_ready,
+    .next_deadline_us = time_timer_deadline,
+};
+
+static bool time_timer_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    time_timer_t *timer = luaL_testudata(L, index, TIME_TIMER_MT);
+    if (!timer) {
+        return false;
+    }
+    out->ops = &s_timer_wait_ops;
+    out->ctx = timer;
+    return true;
+}
+
+static const claw_lua_wait_adapter_t s_timer_wait_adapter = {
+    .get_source = time_timer_get_source,
+};
+
+static int time_timer_wait(lua_State *L)
+{
+    time_timer_t *timer = luaL_checkudata(L, 1, TIME_TIMER_MT);
+    bool delayed = esp_timer_get_time() < timer->deadline_us;
+    claw_lua_sleep_until(L, timer->deadline_us);
+    lua_pushboolean(L, delayed);
+    return 1;
+}
+
+static int time_timer_reset(lua_State *L)
+{
+    time_timer_t *timer = luaL_checkudata(L, 1, TIME_TIMER_MT);
+    if (!lua_isnoneornil(L, 2)) {
+        lua_Integer ms = luaL_checkinteger(L, 2);
+        luaL_argcheck(L, ms >= 0 && (uint64_t)ms <= UINT32_MAX, 2, "delay_ms must be nonnegative");
+        timer->duration_us = (int64_t)ms * 1000;
+    }
+    timer->deadline_us = esp_timer_get_time() + timer->duration_us;
+    return 0;
+}
+
+static int time_timer(lua_State *L)
+{
+    lua_Integer delay_ms = luaL_checkinteger(L, 1);
+    luaL_argcheck(L, delay_ms >= 0 && (uint64_t)delay_ms <= UINT32_MAX, 1, "delay_ms must be nonnegative");
+    time_timer_t *timer = lua_newuserdatauv(L, sizeof(*timer), 0);
+    timer->duration_us = (int64_t)delay_ms * 1000;
+    timer->deadline_us = esp_timer_get_time() + timer->duration_us;
+    luaL_setmetatable(L, TIME_TIMER_MT);
     return 1;
 }
 
@@ -273,10 +334,7 @@ static int time_sync(lua_State *L)
         if (remaining_ms <= 0) {
             return claw_lua_module_error(L, "timeout", "time synchronization did not finish in time");
         }
-        if (!time_sleep(L, remaining_ms < TIME_SLEEP_SLICE_MS ? (uint32_t)remaining_ms : TIME_SLEEP_SLICE_MS)) {
-            claw_lua_runtime_check_interrupt(L);
-            return 0;
-        }
+        claw_lua_sleep_ms(L, remaining_ms < TIME_SYNC_POLL_MS ? (uint32_t)remaining_ms : TIME_SYNC_POLL_MS);
     }
 }
 
@@ -287,18 +345,35 @@ int luaopen_time(lua_State *L)
         {"reset", time_periodic_reset},
         {NULL, NULL},
     };
+    static const luaL_Reg timer_methods[] = {
+        {"wait", time_timer_wait},
+        {"reset", time_timer_reset},
+        {NULL, NULL},
+    };
     static const luaL_Reg funcs[] = {
         {"millis", time_millis},
         {"elapsed_ms", time_elapsed_ms},
         {"sleep_ms", time_sleep_ms},
         {"sleep_us", time_sleep_us},
         {"periodic", time_periodic},
+        {"timer", time_timer},
         {"clock", time_clock},
         {NULL, NULL},
     };
     if (luaL_newmetatable(L, TIME_PERIODIC_MT)) {
+        lua_pushboolean(L, false);
+        lua_setfield(L, -2, "__metatable");
         luaL_newlib(L, periodic_methods);
         lua_setfield(L, -2, "__index");
+        claw_lua_wait_register_metatable(L, -1, &s_periodic_wait_adapter);
+    }
+    lua_pop(L, 1);
+    if (luaL_newmetatable(L, TIME_TIMER_MT)) {
+        lua_pushboolean(L, false);
+        lua_setfield(L, -2, "__metatable");
+        luaL_newlib(L, timer_methods);
+        lua_setfield(L, -2, "__index");
+        claw_lua_wait_register_metatable(L, -1, &s_timer_wait_adapter);
     }
     lua_pop(L, 1);
     luaL_newlib(L, funcs);

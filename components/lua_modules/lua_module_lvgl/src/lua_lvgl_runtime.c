@@ -148,6 +148,7 @@ static void lua_lvgl_drain_event_queue_locked(lua_lvgl_state_t *lv)
         free(sub);
     }
     lv->event_queue_tail = NULL;
+    atomic_store(&lv->has_events, false);
 }
 
 static void lua_lvgl_delete_owned_objects_locked(lua_lvgl_state_t *lv)

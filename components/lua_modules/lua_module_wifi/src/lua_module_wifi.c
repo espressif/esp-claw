@@ -10,11 +10,10 @@
 #include <string.h>
 
 #include "claw_lua_value.h"
+#include "claw_lua_wait.h"
 #include "esp_mac.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "lauxlib.h"
 
 #define WIFI_MODULE_NAME                "wifi"
@@ -214,7 +213,10 @@ static wifi_wait_t wifi_wait_step(lua_State *L, int64_t deadline_us)
     if (remaining_ms <= 0) {
         return WIFI_WAIT_EXPIRED;
     }
-    vTaskDelay(pdMS_TO_TICKS(remaining_ms < WIFI_POLL_MS ? (uint32_t)remaining_ms : WIFI_POLL_MS));
+    uint32_t step = remaining_ms < WIFI_POLL_MS ? (uint32_t)remaining_ms : WIFI_POLL_MS;
+    if (claw_lua_wait_any_try(L, NULL, 0, step, NULL) == CLAW_LUA_WAIT_STOPPED) {
+        return WIFI_WAIT_CANCELLED;
+    }
     return WIFI_WAIT_CONTINUE;
 }
 

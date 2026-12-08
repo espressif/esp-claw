@@ -178,6 +178,7 @@ int lua_audio_input_get_volume(lua_State *L);
 int lua_audio_output_write(lua_State *L);
 int lua_audio_input_read(lua_State *L);
 int lua_audio_input_read_into(lua_State *L);
+void lua_audio_input_register_wait_adapter(lua_State *L, int mt_index);
 int lua_audio_output_play_tone(lua_State *L);
 
 int lua_audio_player_new(lua_State *L);

@@ -11,6 +11,7 @@
 const char *TAG = "lua_ble";
 
 lua_ble_runtime_t s_ble_rt = {
+    .host_sync_lock = portMUX_INITIALIZER_UNLOCKED,
     .event_callback_ref = LUA_NOREF,
     .preferred_mtu = LUA_BLE_DEFAULT_MTU,
     .adv_name = LUA_BLE_DEFAULT_NAME,
@@ -131,6 +132,7 @@ int luaopen_ble(lua_State *L)
     if (lua_ble_runtime_ensure() != ESP_OK) {
         return luaL_error(L, "ble runtime init failed");
     }
+    lua_ble_events_register_metatable(L);
     lua_newtable(L);
     lua_pushcfunction(L, lua_ble_init);
     lua_setfield(L, -2, "init");
@@ -150,6 +152,8 @@ int luaopen_ble(lua_State *L)
     lua_setfield(L, -2, "on_event");
     lua_pushcfunction(L, lua_ble_process_events);
     lua_setfield(L, -2, "process_events");
+    lua_pushcfunction(L, lua_ble_events_source);
+    lua_setfield(L, -2, "events");
     lua_pushcfunction(L, lua_ble_stats);
     lua_setfield(L, -2, "stats");
     lua_pushcfunction(L, lua_ble_gatts_define);

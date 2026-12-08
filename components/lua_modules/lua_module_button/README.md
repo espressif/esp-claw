@@ -8,7 +8,7 @@ This module describes how to correctly use button when writing Lua scripts.
 - Call `button.on(handle, event, callback)` to subscribe to a button event
 - Supported event names include `press_down`, `press_up`, `press_repeat`, `press_repeat_done`, `single_click`, `double_click`, `multiple_click`, `long_press_start`, `long_press_hold`, `long_press_up`, and `press_end`
 - Call `button.off(handle [, event])` to remove a subscription or clear callbacks
-- Call `button.dispatch()` to poll and dispatch pending button events
+- Call `button.dispatch([timeout_ms])` to poll or wait up to `timeout_ms` (default `0`) and dispatch pending button events; handles are also usable as wait sources in `require("wait").any(...)`
 - Call `button.get_key_level(handle)` to read the current key level
 - Call `button.close(handle)` when the handle is no longer needed
 

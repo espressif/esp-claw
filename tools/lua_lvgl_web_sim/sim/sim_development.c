@@ -7,12 +7,16 @@
 #include "sim_development.h"
 #include "claw_lua_internal.h"
 #include "claw_lua_module.h"
+#include "claw_lua_wait.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "lauxlib.h"
 #include <emscripten.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+extern void sim_esp_compat_pump_once(void);
 
 // CONFIG_CLAW_LUA_MAX_VM_BYTES default on PSRAM boards.
 #define SIM_MAX_VM_BYTES (4 * 1024 * 1024)
@@ -418,4 +422,32 @@ void claw_lua_runtime_log(lua_State *L, const char *operation, const char *messa
 {
     (void)L;
     fprintf(stderr, "[native] %.64s: %.2048s\n", operation, message);
+}
+
+void claw_lua_sleep_ms(lua_State *L, uint32_t ms)
+{
+    uint32_t elapsed = 0;
+    while (elapsed < ms) {
+        uint32_t step = ms - elapsed;
+        if (step > 20) {
+            step = 20;
+        }
+        claw_lua_runtime_check_interrupt(L);
+        sim_esp_compat_pump_once();
+        emscripten_sleep(step);
+        elapsed += step;
+    }
+    claw_lua_runtime_check_interrupt(L);
+    sim_esp_compat_pump_once();
+}
+
+void claw_lua_sleep_until(lua_State *L, int64_t deadline_us)
+{
+    int64_t now = esp_timer_get_time();
+    if (deadline_us <= now) {
+        claw_lua_runtime_check_interrupt(L);
+        return;
+    }
+    int64_t remaining_ms = (deadline_us - now + 999) / 1000;
+    claw_lua_sleep_ms(L, remaining_ms > UINT32_MAX ? UINT32_MAX : (uint32_t)remaining_ms);
 }

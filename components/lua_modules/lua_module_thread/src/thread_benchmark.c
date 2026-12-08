@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "claw_lua_ipc.h"
+#include "claw_lua_wait.h"
 #include "claw_task.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
@@ -138,6 +139,15 @@ static int pure_c(lua_State *L)
     return 1;
 }
 
+static bool bench_ipc_ready(void *ctx)
+{
+    return claw_lua_ipc_peek_ready(ctx, CLAW_IPC_INBOX) != 0;
+}
+
+static const claw_lua_wait_ops_t s_bench_ipc_ops = {
+    .ready = bench_ipc_ready,
+};
+
 static int native_to_lua(lua_State *L)
 {
     lua_Integer n = luaL_checkinteger(L, 1);
@@ -146,6 +156,7 @@ static int native_to_lua(lua_State *L)
     claw_lua_ipc_handle_t tx = claw_lua_ipc_check_sender(L, 3), rx = claw_lua_ipc_self(L);
     samples_t *s = new_samples(L, n);
     char *output = lua_newuserdatauv(L, size, 0);
+    const claw_lua_wait_source_t src = {.ops = &s_bench_ipc_ops, .ctx = rx};
     for (unsigned i = 0; i < (unsigned)n; i++) {
         size_t got = 0;
         start_sample(s);
@@ -153,10 +164,11 @@ static int native_to_lua(lua_State *L)
             return luaL_error(L, "send failed");
         }
         esp_err_t err;
-        do {
-            err = claw_lua_ipc_recv(rx, output, size, &got);
-        } while (err == ESP_ERR_NOT_FINISHED && !claw_lua_runtime_stop_requested(L) &&
-                 claw_lua_ipc_sleep(rx, s->sample + BENCH_WAIT_US));
+        while ((err = claw_lua_ipc_recv(rx, output, size, &got)) == ESP_ERR_NOT_FINISHED) {
+            if (claw_lua_wait_any_until_try(L, &src, 1, s->sample + BENCH_WAIT_US, NULL) != CLAW_LUA_WAIT_READY) {
+                break;
+            }
+        }
         if (err != ESP_OK || got != size || memcmp(output, data, size)) {
             return luaL_error(L, "invalid echo");
         }

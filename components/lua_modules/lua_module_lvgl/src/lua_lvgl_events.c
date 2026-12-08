@@ -30,10 +30,17 @@
  */
 
 #include "claw_lua_module.h"
+#ifndef __EMSCRIPTEN__
+#include "claw_lua_wait.h"
+#endif
 #include "lua_lvgl_private.h"
 
+#ifdef __EMSCRIPTEN__
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#endif
+
+#define LUA_LVGL_EVENTS_MT "lvgl.events"
 
 static const char *TAG = "lua_lvgl_evt";
 
@@ -130,6 +137,7 @@ static void lua_lvgl_enqueue_sub_locked(lua_lvgl_state_t *lv, lua_lvgl_event_sub
         lv->event_queue_head = sub;
     }
     lv->event_queue_tail = sub;
+    atomic_store(&lv->has_events, true);
     claw_lua_ipc_signal(lv->ipc_owner, CLAW_IPC_LVGL);
 }
 
@@ -144,6 +152,7 @@ static lua_lvgl_event_sub_t *lua_lvgl_dequeue_sub_locked(lua_lvgl_state_t *lv)
     head->dispatched_queued_us = head->queued_us;
     if (!lv->event_queue_head) {
         lv->event_queue_tail = NULL;
+        atomic_store(&lv->has_events, false);
         claw_lua_ipc_clear_signal(lv->ipc_owner, CLAW_IPC_LVGL);
     }
     head->queue_next = NULL;
@@ -435,13 +444,60 @@ static void lua_lvgl_destroy_dead_sub(lua_State *L, lua_lvgl_event_sub_t *sub)
     }
 }
 
+#ifndef __EMSCRIPTEN__
+static bool lua_lvgl_wait_ready(void *ctx)
+{
+    const lua_lvgl_state_t *lv = ctx;
+    return lv && atomic_load(&lv->has_events);
+}
+
+static const claw_lua_wait_ops_t s_lvgl_wait_ops = {
+    .ready = lua_lvgl_wait_ready,
+};
+
+static bool lua_lvgl_events_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    lua_lvgl_state_t **ud = luaL_testudata(L, index, LUA_LVGL_EVENTS_MT);
+    if (!ud || !*ud || !(*ud)->runtime_initialized || (*ud)->runtime_owner != L) {
+        return false;
+    }
+    out->ops = &s_lvgl_wait_ops;
+    out->ctx = *ud;
+    return true;
+}
+
+static const claw_lua_wait_adapter_t s_lvgl_wait_adapter = {
+    .get_source = lua_lvgl_events_get_source,
+};
+#endif
+
+void lua_lvgl_events_register_metatable(lua_State *L)
+{
+    if (luaL_newmetatable(L, LUA_LVGL_EVENTS_MT)) {
+        lua_pushboolean(L, false);
+        lua_setfield(L, -2, "__metatable");
+#ifndef __EMSCRIPTEN__
+        claw_lua_wait_register_metatable(L, -1, &s_lvgl_wait_adapter);
+#endif
+    }
+    lua_pop(L, 1);
+}
+
+static int lua_lvgl_events_source(lua_State *L)
+{
+    lua_lvgl_require_event_owner(L);
+    lua_lvgl_state_t **ud = lua_newuserdatauv(L, sizeof(*ud), 0);
+    *ud = lua_lvgl_state(L);
+    luaL_setmetatable(L, LUA_LVGL_EVENTS_MT);
+    return 1;
+}
+
 /* Drain events for up to timeout_ms (0 = single non-blocking pass) or until
  * Lua runtime signals stop. Returns the number of callbacks invoked. */
 static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms, lua_Integer limit)
 {
     int processed = 0;
-    int64_t deadline_us = timeout_ms > 0 ? esp_timer_get_time() +
-                          (int64_t)claw_lua_runtime_remaining_ms(L, (uint32_t)timeout_ms) * 1000 : 0;
+    int64_t deadline_us = timeout_ms > 0 ? esp_timer_get_time() + (int64_t)timeout_ms * 1000 : 0;
 
     while (processed < limit) {
         lua_lvgl_event_sub_t *sub;
@@ -476,7 +532,11 @@ static int lua_lvgl_drain_events_for(lua_State *L, int timeout_ms, lua_Integer l
              * otherwise any render work drops the simulator below 50 fps. */
             vTaskDelay(pdMS_TO_TICKS(10));
 #else
-            claw_lua_ipc_sleep(claw_lua_ipc_self(L), deadline_us);
+            const claw_lua_wait_source_t src = {
+                .ops = &s_lvgl_wait_ops,
+                .ctx = lua_lvgl_state(L),
+            };
+            (void)claw_lua_wait_any_until_try(L, &src, 1, deadline_us, NULL);
 #endif
             continue;
         }
@@ -563,5 +623,6 @@ static int lua_lvgl_run(lua_State *L)
 const luaL_Reg lua_lvgl_event_module_funcs[] = {
     {"process_events", lua_lvgl_process_events},
     {"run", lua_lvgl_run},
+    {"events", lua_lvgl_events_source},
     {NULL, NULL},
 };

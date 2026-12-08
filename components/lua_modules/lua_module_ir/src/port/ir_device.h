@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "claw_lua_wait.h"
 #include "esp_err.h"
 #include "ir_frame.h"
 
@@ -55,8 +56,9 @@ esp_err_t ir_device_create(const ir_device_config_t *config, ir_device_handle_t 
 esp_err_t ir_device_delete(ir_device_handle_t handle);
 esp_err_t ir_device_send(ir_device_handle_t handle, const ir_frame_t *frame, int timeout_ms);
 esp_err_t ir_device_start_receive(ir_device_handle_t handle, const ir_device_receive_config_t *config);
-esp_err_t ir_device_read(ir_device_handle_t handle, int timeout_ms, bool cancel_on_timeout, ir_device_receive_result_t *result);
+esp_err_t ir_device_read(lua_State *L, ir_device_handle_t handle, int timeout_ms, bool cancel_on_timeout, ir_device_receive_result_t *result);
 esp_err_t ir_device_stop_receive(ir_device_handle_t handle);
+claw_lua_wait_source_t ir_device_rx_wait_source(ir_device_handle_t handle);
 bool ir_device_is_receiving(ir_device_handle_t handle);
 const ir_device_config_t *ir_device_get_config(ir_device_handle_t handle);
 void ir_device_receive_result_clear(ir_device_receive_result_t *result);

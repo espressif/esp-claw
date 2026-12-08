@@ -6,9 +6,9 @@
 #include "lua_module_button.h"
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <string.h>
-#include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "lauxlib.h"
@@ -16,6 +16,7 @@
 #include "button_gpio.h"
 #include "claw_lua_module.h"
 #include "claw_lua_hw.h"
+#include "claw_lua_wait.h"
 
 static const char *TAG = "lua_button";
 
@@ -41,13 +42,14 @@ typedef struct {
 typedef struct {
     btn_lua_reg_t regs[BTN_MAX_HANDLES];
     int count;
-    QueueHandle_t queue;
+    claw_lua_event_queue_handle_t queue;
     uint64_t generation;
 } btn_context_t;
 
 typedef struct {
     button_handle_t handle;
     claw_lua_hw_lease_t lease;
+    claw_lua_guard_t guard;
     uint64_t generation;
     lua_State *state;
     btn_context_t *context;
@@ -55,11 +57,28 @@ typedef struct {
 
 static const char s_context_key;
 
+static esp_err_t btn_ensure_queue(btn_context_t *ctx)
+{
+    if (!ctx) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (ctx->queue) {
+        return ESP_OK;
+    }
+    const claw_lua_event_queue_config_t qcfg = {
+        .capacity = BTN_EVENT_QUEUE_SIZE,
+        .item_size = sizeof(btn_event_item_t),
+        .overflow = CLAW_LUA_EVENT_QUEUE_DROP_NEWEST,
+        .kind = "button.events",
+    };
+    return claw_lua_event_queue_create(NULL, &qcfg, &ctx->queue);
+}
+
 static int btn_context_gc(lua_State *L)
 {
     btn_context_t *ctx = lua_touserdata(L, 1);
     if (ctx && ctx->queue) {
-        vQueueDelete(ctx->queue);
+        claw_lua_event_queue_delete(ctx->queue);
         ctx->queue = NULL;
     }
     return 0;
@@ -194,6 +213,7 @@ static esp_err_t btn_delete_driver(void *arg)
 
 static esp_err_t btn_close(btn_lua_handle_ud_t *ud)
 {
+    claw_lua_guard_detach(&ud->guard);
     if (ud->handle) {
         btn_lua_reg_t *reg = btn_find_reg(ud->state, ud->handle);
         esp_err_t err = claw_lua_hw_timer_call(btn_delete_driver, ud);
@@ -206,6 +226,12 @@ static esp_err_t btn_close(btn_lua_handle_ud_t *ud)
         }
     }
     return claw_lua_hw_release(&ud->lease);
+}
+
+static void btn_guard_release(claw_lua_guard_t *guard)
+{
+    btn_lua_handle_ud_t *ud = (btn_lua_handle_ud_t *)((char *)guard - offsetof(btn_lua_handle_ud_t, guard));
+    (void)btn_close(ud);
 }
 
 static int lua_btn_handle_gc(lua_State *L)
@@ -235,7 +261,7 @@ static void btn_c_event_cb(void *btn_handle, void *user_data)
         .pressed_time_ms = iot_button_get_pressed_time(handle),
     };
 
-    if (xQueueSend(ctx->queue, &item, 0) != pdTRUE) {
+    if (!claw_lua_event_queue_push(ctx->queue, &item)) {
         ESP_LOGW(TAG, "event queue full, dropped button event");
     }
 }
@@ -304,7 +330,10 @@ static int lua_btn_new(lua_State *L)
     }
     ud->generation = ++ud->context->generation;
     luaL_setmetatable(L, BTN_HANDLE_METATABLE);
-    esp_err_t err = claw_lua_hw_claim_gpio(L, &ud->lease, "lua/button", gpio_num);
+    esp_err_t err = btn_ensure_queue(ud->context);
+    if (err == ESP_OK) {
+        err = claw_lua_hw_claim_gpio(L, &ud->lease, "lua/button", gpio_num);
+    }
     if (err == ESP_OK) {
         btn_create_args_t create_args = { .object = ud, .config = &btn_cfg, .gpio = &gpio_cfg };
         err = claw_lua_hw_timer_call(btn_create_driver, &create_args);
@@ -323,6 +352,7 @@ static int lua_btn_new(lua_State *L)
         lua_pushfstring(L, "button.new failed for gpio %d: %s", gpio_num, esp_err_to_name(err));
         return 2;
     }
+    claw_lua_guard_attach(L, &ud->guard, "button", btn_guard_release);
     return 1;
 }
 
@@ -381,13 +411,10 @@ static int lua_btn_on(lua_State *L)
         return 2;
     }
 
-    if (!ctx->queue) {
-        ctx->queue = xQueueCreate(BTN_EVENT_QUEUE_SIZE, sizeof(btn_event_item_t));
-        if (!ctx->queue) {
-            lua_pushnil(L);
-            lua_pushstring(L, "failed to create event queue");
-            return 2;
-        }
+    if (btn_ensure_queue(ctx) != ESP_OK) {
+        lua_pushnil(L);
+        lua_pushstring(L, "failed to create event queue");
+        return 2;
     }
 
     if (reg->lua_refs[ev] != LUA_NOREF) {
@@ -472,14 +499,21 @@ static int lua_btn_off(lua_State *L)
 static int lua_btn_dispatch(lua_State *L)
 {
     btn_context_t *ctx = btn_context(L);
+    lua_Integer timeout_ms = luaL_optinteger(L, 1, 0);
+    luaL_argcheck(L, timeout_ms >= 0 && timeout_ms <= INT32_MAX, 1, "timeout_ms must be >= 0");
     int count = 0;
     if (!ctx->queue) {
         lua_pushinteger(L, 0);
         return 1;
     }
 
+    if (timeout_ms > 0) {
+        claw_lua_wait_source_t src = claw_lua_event_queue_source(ctx->queue);
+        (void)claw_lua_wait_one_try(L, &src, (uint32_t)timeout_ms);
+    }
+
     btn_event_item_t item;
-    while (!claw_lua_runtime_stop_requested(L) && xQueueReceive(ctx->queue, &item, 0) == pdTRUE) {
+    while (!claw_lua_runtime_stop_requested(L) && claw_lua_event_queue_pop(ctx->queue, &item)) {
         btn_lua_reg_t *reg = btn_find_reg(L, item.handle);
         if (!reg || reg->generation != item.generation) {
             continue;
@@ -522,6 +556,20 @@ static int lua_btn_dispatch(lua_State *L)
     return 1;
 }
 
+static bool btn_wait_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    btn_lua_handle_ud_t *ud = luaL_testudata(L, index, BTN_HANDLE_METATABLE);
+    if (!ud || !ud->handle || !ud->context || !ud->context->queue) {
+        return false;
+    }
+    *out = claw_lua_event_queue_source(ud->context->queue);
+    return out->ops != NULL;
+}
+
+static const claw_lua_wait_adapter_t s_btn_wait_adapter = {
+    .get_source = btn_wait_get_source,
+};
+
 int luaopen_button(lua_State *L)
 {
     if (!btn_context(L)) {
@@ -546,6 +594,7 @@ int luaopen_button(lua_State *L)
     if (luaL_newmetatable(L, BTN_HANDLE_METATABLE)) {
         lua_pushcfunction(L, lua_btn_handle_gc);
         lua_setfield(L, -2, "__gc");
+        claw_lua_wait_register_metatable(L, -1, &s_btn_wait_adapter);
     }
     lua_pop(L, 1);
     lua_newtable(L);

@@ -369,14 +369,6 @@ unsigned claw_lua_ipc_peek_ready(claw_lua_ipc_handle_t e, unsigned mask)
     return ipc_query_ready(e, mask, false);
 }
 
-bool claw_lua_ipc_sleep(claw_lua_ipc_handle_t e, int64_t deadline)
-{
-    if (!e) {
-        return false;
-    }
-    return claw_lua_waker_sleep_until(e->waker, deadline);
-}
-
 esp_err_t claw_lua_ipc_request_cancel(claw_lua_ipc_handle_t e)
 {
     if (!e) {

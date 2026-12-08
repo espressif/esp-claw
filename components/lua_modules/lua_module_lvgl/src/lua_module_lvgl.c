@@ -24,6 +24,7 @@ int luaopen_lvgl(lua_State *L)
      */
     lua_lvgl_register_metatables(L);
     lua_lvgl_register_font_metatable(L);
+    lua_lvgl_events_register_metatable(L);
 
     /* The `lvgl` module table hosts only runtime + factory entries.
      * All object operations (set_xxx / get_xxx / delete / clean / load /

@@ -54,6 +54,7 @@ typedef struct {
     bool (*ready)(void *ctx);                              /*!< Non-blocking, non-consuming readiness probe */
     void (*bind)(void *ctx, claw_lua_wait_node_t *node);   /*!< Register waiter under source lock */
     void (*unbind)(void *ctx, claw_lua_wait_node_t *node); /*!< Unregister waiter under same lock; must not block */
+    int64_t (*next_deadline_us)(void *ctx);                /*!< Optional next esp_timer_get_time() wakeup, or 0 */
 } claw_lua_wait_ops_t;
 
 /**

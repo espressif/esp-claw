@@ -1340,7 +1340,7 @@ static int lua_ble_gatts_send_payload(lua_State *L, bool indicate, uint8_t conn_
         last_rc = rc;
         os_mbuf_free_chain(om);
         if (attempt < LUA_BLE_NOTIFY_SEND_RETRY_MAX) {
-            vTaskDelay(pdMS_TO_TICKS(10));
+            claw_lua_sleep_ms(L, 10);
         }
     }
     lua_pop(L, 1);

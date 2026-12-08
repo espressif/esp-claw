@@ -47,6 +47,7 @@ BLE Peripheral advertising and GATT Server tasks.
 - `ble.adv_stop()`: stop advertising and disable automatic re-advertising.
 - `ble.on_event(fn_or_nil)`: register or clear the single BLE event callback.
 - `ble.process_events(timeout_ms)`: dispatch up to 8 queued events.
+- `ble.events()`: return a wait source usable with `require("wait").any(...)` while BLE is initialized.
 - `ble.stats([opts])`: inspect module state, connections, or cached characteristic
   values.
 - `ble.disconnect([opts])`: disconnect a peer by `conn_index`; the index may be

@@ -6,8 +6,7 @@
 #include "system_internal.h"
 #include <stdlib.h>
 #include "claw_lua_module.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
+#include "claw_lua_wait.h"
 #include "lauxlib.h"
 
 system_context_t *system_context(lua_State *L)
@@ -35,19 +34,6 @@ void system_set_bool(lua_State *L, const char *field, bool value)
 {
     lua_pushboolean(L, value);
     lua_setfield(L, -2, field);
-}
-
-bool system_sleep(lua_State *L, uint32_t wait_ms)
-{
-    while (wait_ms > 0) {
-        if (claw_lua_runtime_stop_requested(L)) {
-            return false;
-        }
-        uint32_t step = wait_ms > SYSTEM_WAIT_SLICE_MS ? SYSTEM_WAIT_SLICE_MS : wait_ms;
-        vTaskDelay(pdMS_TO_TICKS(step));
-        wait_ms -= step;
-    }
-    return !claw_lua_runtime_stop_requested(L);
 }
 
 uint32_t system_opt_field(lua_State *L, int index, const char *field, uint32_t fallback, uint32_t max_value)

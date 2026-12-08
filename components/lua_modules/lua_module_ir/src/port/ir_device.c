@@ -8,12 +8,11 @@
 
 #include <stdlib.h>
 
-#include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
 #include "driver/gpio.h"
 #include "driver/rmt_encoder.h"
 #include "driver/rmt_rx.h"
 #include "driver/rmt_tx.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 
 #define IR_DEVICE_TX_MEM_BLOCK       64
@@ -28,7 +27,7 @@ struct ir_device_t {
     rmt_channel_handle_t rx_channel;
     rmt_encoder_handle_t tx_encoder;
     rmt_symbol_word_t *tx_buffer;
-    QueueHandle_t rx_queue;
+    claw_lua_event_queue_handle_t rx_queue;
     rmt_symbol_word_t *rx_buffer;
     ir_device_config_t config;
     uint32_t applied_carrier_hz;
@@ -40,9 +39,17 @@ struct ir_device_t {
 
 static bool IRAM_ATTR ir_device_rx_done_cb(rmt_channel_handle_t channel, const rmt_rx_done_event_data_t *event, void *user_ctx)
 {
-    BaseType_t high_task_wakeup = pdFALSE;
-    xQueueSendFromISR((QueueHandle_t)user_ctx, event, &high_task_wakeup);
-    return high_task_wakeup == pdTRUE;
+    (void)channel;
+    bool yield = false;
+    (void)claw_lua_event_queue_push_from_isr((claw_lua_event_queue_handle_t)user_ctx, event, &yield);
+    return yield;
+}
+
+static void ir_device_rx_drain(ir_device_handle_t handle)
+{
+    rmt_rx_done_event_data_t stale;
+    while (handle->rx_queue && claw_lua_event_queue_pop(handle->rx_queue, &stale)) {
+    }
 }
 
 static esp_err_t ir_device_set_ctrl(ir_device_handle_t handle, bool active)
@@ -129,7 +136,7 @@ static esp_err_t ir_device_release_rx(ir_device_handle_t handle)
     }
     if (!handle->rx_channel) {
         if (handle->rx_queue) {
-            vQueueDelete(handle->rx_queue);
+            claw_lua_event_queue_delete(handle->rx_queue);
             handle->rx_queue = NULL;
         }
         free(handle->rx_buffer);
@@ -221,9 +228,14 @@ static esp_err_t ir_device_ensure_rx(ir_device_handle_t handle)
     if (err != ESP_OK) {
         goto fail;
     }
-    handle->rx_queue = xQueueCreate(1, sizeof(rmt_rx_done_event_data_t));
-    if (!handle->rx_queue) {
-        err = ESP_ERR_NO_MEM;
+    const claw_lua_event_queue_config_t qcfg = {
+        .capacity = 1,
+        .item_size = sizeof(rmt_rx_done_event_data_t),
+        .overflow = CLAW_LUA_EVENT_QUEUE_DROP_OLDEST,
+        .kind = "ir.rx",
+    };
+    err = claw_lua_event_queue_create(NULL, &qcfg, &handle->rx_queue);
+    if (err != ESP_OK) {
         goto fail;
     }
     rmt_rx_event_callbacks_t callbacks = { .on_recv_done = ir_device_rx_done_cb };
@@ -497,7 +509,7 @@ esp_err_t ir_device_start_receive(ir_device_handle_t handle, const ir_device_rec
     if (err != ESP_OK) {
         return err;
     }
-    (void)xQueueReset(handle->rx_queue);
+    ir_device_rx_drain(handle);
     rmt_receive_config_t receive_config = {
         .signal_range_min_ns = config->signal_range_min_ns,
         .signal_range_max_ns = config->signal_range_max_ns,
@@ -509,7 +521,7 @@ esp_err_t ir_device_start_receive(ir_device_handle_t handle, const ir_device_rec
     return err;
 }
 
-esp_err_t ir_device_read(ir_device_handle_t handle, int timeout_ms, bool cancel_on_timeout, ir_device_receive_result_t *result)
+esp_err_t ir_device_read(lua_State *L, ir_device_handle_t handle, int timeout_ms, bool cancel_on_timeout, ir_device_receive_result_t *result)
 {
     if (!handle || !result || timeout_ms < 0) {
         return ESP_ERR_INVALID_ARG;
@@ -520,8 +532,21 @@ esp_err_t ir_device_read(ir_device_handle_t handle, int timeout_ms, bool cancel_
     result->status = IR_DEVICE_RECEIVE_TIMEOUT;
     result->frame = NULL;
     rmt_rx_done_event_data_t event;
-    TickType_t wait = timeout_ms == 0 ? 0 : pdMS_TO_TICKS((TickType_t)timeout_ms);
-    if (xQueueReceive(handle->rx_queue, &event, wait) != pdPASS) {
+    bool got_event = claw_lua_event_queue_pop(handle->rx_queue, &event);
+    if (!got_event && timeout_ms > 0) {
+        claw_lua_wait_source_t src = claw_lua_event_queue_source(handle->rx_queue);
+        claw_lua_wait_result_t wres = claw_lua_wait_one_try(L, &src, (uint32_t)timeout_ms);
+        if (wres == CLAW_LUA_WAIT_STOPPED) {
+            if (cancel_on_timeout) {
+                (void)ir_device_stop_receive(handle);
+            }
+            return ESP_OK;
+        }
+        if (wres == CLAW_LUA_WAIT_READY) {
+            got_event = claw_lua_event_queue_pop(handle->rx_queue, &event);
+        }
+    }
+    if (!got_event) {
         if (cancel_on_timeout) {
             return ir_device_stop_receive(handle);
         }
@@ -550,8 +575,18 @@ esp_err_t ir_device_stop_receive(ir_device_handle_t handle)
         return err;
     }
     handle->rx_enabled = true;
-    (void)xQueueReset(handle->rx_queue);
+    ir_device_rx_drain(handle);
     return ESP_OK;
+}
+
+claw_lua_wait_source_t ir_device_rx_wait_source(ir_device_handle_t handle)
+{
+    if (!handle || !handle->rx_queue) {
+        return (claw_lua_wait_source_t) {
+            0
+        };
+    }
+    return claw_lua_event_queue_source(handle->rx_queue);
 }
 
 bool ir_device_is_receiving(ir_device_handle_t handle)

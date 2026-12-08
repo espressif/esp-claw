@@ -9,10 +9,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "claw_lua_module.h"
+#include "claw_lua_wait.h"
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "lua_display_context.h"
 #include "lua_display_mesh.h"
 #include "lua_display_paint.h"
@@ -22,7 +21,7 @@
 #include "lua_display_text.h"
 #include "lua_image.h"
 
-#define SCREEN_WAIT_SLICE_MS 10
+#define SCREEN_POLL_STEP_MS 10
 #define SCREEN_RESUME_POLL_MS 20
 #define SCREEN_FRAMEBUFFERS 2 /* display_create() falls back to one when the second does not fit */
 #define US_PER_MS 1000
@@ -99,21 +98,10 @@ esp_err_t lua_display_screen_stop(lua_display_screen_t *screen)
     return ESP_OK;
 }
 
-/* Sleep in slices that stay responsive to cancellation; raises once the job is asked to stop. */
+/* Sleep through the unified wait core so cancellation wakes immediately and raises. */
 static void lua_display_sleep(lua_State *L, uint32_t ms)
 {
-    while (true) {
-        if (claw_lua_runtime_stop_requested(L)) {
-            claw_lua_runtime_check_interrupt(L);
-        }
-        if (ms == 0) {
-            return;
-        }
-        uint32_t step = ms < SCREEN_WAIT_SLICE_MS ? ms : SCREEN_WAIT_SLICE_MS;
-        TickType_t ticks = pdMS_TO_TICKS(step);
-        vTaskDelay(ticks > 0 ? ticks : 1);
-        ms -= step;
-    }
+    claw_lua_sleep_ms(L, ms);
 }
 
 /* While a system overlay suspends RAW drawing, wait for it to close instead of failing the frame. */
@@ -286,7 +274,7 @@ static int lua_display_poll(lua_State *L)
             return 1;
         }
         uint32_t left_ms = (uint32_t)((left_us + US_PER_MS - 1) / US_PER_MS);
-        lua_display_sleep(L, left_ms < SCREEN_WAIT_SLICE_MS ? left_ms : SCREEN_WAIT_SLICE_MS);
+        lua_display_sleep(L, left_ms < SCREEN_POLL_STEP_MS ? left_ms : SCREEN_POLL_STEP_MS);
     }
     push_event(L, &event);
     return 1;

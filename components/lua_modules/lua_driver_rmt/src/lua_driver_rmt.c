@@ -6,18 +6,19 @@
 #include "lua_driver_rmt.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 
+#include "claw_lua_hw.h"
 #include "claw_lua_module.h"
+#include "claw_lua_wait.h"
 #include "driver/rmt_encoder.h"
 #include "driver/rmt_rx.h"
 #include "driver/rmt_tx.h"
+#include "esp_attr.h"
 #include "esp_err.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
 #include "lauxlib.h"
-#include "claw_lua_hw.h"
 
 #define LUA_DRIVER_RMT_TX_METATABLE "rmt.tx"
 #define LUA_DRIVER_RMT_RX_METATABLE "rmt.rx"
@@ -49,8 +50,9 @@ typedef struct {
 
 typedef struct {
     claw_lua_hw_lease_t lease;
+    claw_lua_guard_t guard;
     rmt_channel_handle_t channel;
-    QueueHandle_t queue;
+    claw_lua_event_queue_handle_t queue;
     rmt_symbol_word_t *buffer;
     int gpio_num;
     uint32_t resolution_hz;
@@ -67,10 +69,9 @@ static bool IRAM_ATTR lua_driver_rmt_rx_done_cb(rmt_channel_handle_t channel,
                                                 void *user_ctx)
 {
     (void)channel;
-    BaseType_t high_task_wakeup = pdFALSE;
-    QueueHandle_t queue = (QueueHandle_t)user_ctx;
-    xQueueSendFromISR(queue, edata, &high_task_wakeup);
-    return high_task_wakeup == pdTRUE;
+    bool yield = false;
+    (void)claw_lua_event_queue_push_from_isr((claw_lua_event_queue_handle_t)user_ctx, edata, &yield);
+    return yield;
 }
 
 static lua_driver_rmt_tx_ud_t *lua_driver_rmt_tx_get_ud(lua_State *L, int idx)
@@ -138,12 +139,6 @@ static int lua_driver_rmt_timeout_ms(lua_State *L, int idx, int default_ms)
         luaL_error(L, "rmt timeout is too large");
     }
     return (int)ms;
-}
-
-static TickType_t lua_driver_rmt_timeout_ticks(lua_State *L, int idx, int default_ms)
-{
-    int ms = lua_driver_rmt_timeout_ms(L, idx, default_ms);
-    return ms == 0 ? 0 : pdMS_TO_TICKS((TickType_t)ms);
 }
 
 static rmt_symbol_word_t lua_driver_rmt_read_symbol(lua_State *L, int idx, lua_Integer symbol_idx)
@@ -241,6 +236,7 @@ static esp_err_t lua_driver_rmt_rx_release(lua_driver_rmt_rx_ud_t *ud)
         return ESP_OK;
     }
     ud->closing = true;
+    claw_lua_guard_detach(&ud->guard);
     esp_err_t err;
     if (ud->enabled && ud->channel) {
         err = rmt_disable(ud->channel);
@@ -257,12 +253,26 @@ static esp_err_t lua_driver_rmt_rx_release(lua_driver_rmt_rx_ud_t *ud)
         ud->channel = NULL;
     }
     if (ud->queue) {
-        vQueueDelete(ud->queue);
+        claw_lua_event_queue_delete(ud->queue);
         ud->queue = NULL;
     }
     free(ud->buffer);
     ud->buffer = NULL;
     return claw_lua_hw_release(&ud->lease);
+}
+
+static void lua_driver_rmt_rx_guard_release(claw_lua_guard_t *guard)
+{
+    lua_driver_rmt_rx_ud_t *ud =
+        (lua_driver_rmt_rx_ud_t *)((char *)guard - offsetof(lua_driver_rmt_rx_ud_t, guard));
+    (void)lua_driver_rmt_rx_release(ud);
+}
+
+static void lua_driver_rmt_rx_drain(lua_driver_rmt_rx_ud_t *ud)
+{
+    rmt_rx_done_event_data_t stale;
+    while (ud->queue && claw_lua_event_queue_pop(ud->queue, &stale)) {
+    }
 }
 
 static int lua_driver_rmt_tx_new(lua_State *L)
@@ -397,11 +407,19 @@ static int lua_driver_rmt_rx_new(lua_State *L)
         return luaL_error(L, "rmt rx: rmt_new_rx_channel failed: %s", esp_err_to_name(err));
     }
 
-    ud->queue = xQueueCreate(1, sizeof(rmt_rx_done_event_data_t));
-    if (ud->queue == NULL) {
+    const claw_lua_event_queue_config_t qcfg = {
+        .capacity = 1,
+        .item_size = sizeof(rmt_rx_done_event_data_t),
+        .overflow = CLAW_LUA_EVENT_QUEUE_DROP_OLDEST,
+        .kind = "rmt.rx.queue",
+    };
+    err = claw_lua_event_queue_create(L, &qcfg, &ud->queue);
+    if (err != ESP_OK) {
         (void)lua_driver_rmt_rx_release(ud);
         return luaL_error(L, "rmt rx: out of memory");
     }
+    // Attach hardware guard after queue creation so LIFO cleanup stops the ISR before deleting the queue.
+    claw_lua_guard_attach(L, &ud->guard, "rmt.rx", lua_driver_rmt_rx_guard_release);
 
     rmt_rx_event_callbacks_t cbs = {
         .on_recv_done = lua_driver_rmt_rx_done_cb,
@@ -424,7 +442,7 @@ static int lua_driver_rmt_rx_new(lua_State *L)
         return luaL_error(L, "rmt rx: rmt_enable failed: %s", esp_err_to_name(err));
     }
     ud->enabled = true;
-    (void)xQueueReset(ud->queue);
+    lua_driver_rmt_rx_drain(ud);
 
     luaL_getmetatable(L, LUA_DRIVER_RMT_RX_METATABLE);
     lua_setmetatable(L, -2);
@@ -474,6 +492,22 @@ static int lua_driver_rmt_tx_send(lua_State *L)
     return 1;
 }
 
+static bool lua_driver_rmt_rx_wait(lua_State *L, lua_driver_rmt_rx_ud_t *ud,
+                                   uint32_t timeout_ms, rmt_rx_done_event_data_t *evt)
+{
+    if (claw_lua_event_queue_pop(ud->queue, evt)) {
+        return true;
+    }
+    if (timeout_ms == 0) {
+        return false;
+    }
+    claw_lua_wait_source_t src = claw_lua_event_queue_source(ud->queue);
+    if (claw_lua_wait_one(L, &src, timeout_ms) != CLAW_LUA_WAIT_READY) {
+        return false;
+    }
+    return claw_lua_event_queue_pop(ud->queue, evt);
+}
+
 static int lua_driver_rmt_rx_receive(lua_State *L)
 {
     lua_driver_rmt_rx_ud_t *ud = lua_driver_rmt_rx_get_ud(L, 1);
@@ -482,7 +516,7 @@ static int lua_driver_rmt_rx_receive(lua_State *L)
         .signal_range_min_ns = ud->signal_range_min_ns,
         .signal_range_max_ns = ud->signal_range_max_ns,
     };
-    (void)xQueueReset(ud->queue);
+    lua_driver_rmt_rx_drain(ud);
     esp_err_t err = rmt_receive(ud->channel, ud->buffer,
                                 (size_t)ud->max_symbols * sizeof(rmt_symbol_word_t),
                                 &rcv_cfg);
@@ -490,9 +524,9 @@ static int lua_driver_rmt_rx_receive(lua_State *L)
         return luaL_error(L, "rmt rx: rmt_receive failed: %s", esp_err_to_name(err));
     }
 
-    TickType_t timeout_ticks = lua_driver_rmt_timeout_ticks(L, 2, 1000);
+    uint32_t timeout_ms = (uint32_t)lua_driver_rmt_timeout_ms(L, 2, 1000);
     rmt_rx_done_event_data_t evt;
-    if (xQueueReceive(ud->queue, &evt, timeout_ticks) != pdPASS) {
+    if (!lua_driver_rmt_rx_wait(L, ud, timeout_ms, &evt)) {
         lua_pushnil(L);
         lua_pushstring(L, "timeout");
         return 2;
@@ -509,7 +543,7 @@ static int lua_driver_rmt_rx_start(lua_State *L)
         .signal_range_min_ns = ud->signal_range_min_ns,
         .signal_range_max_ns = ud->signal_range_max_ns,
     };
-    (void)xQueueReset(ud->queue);
+    lua_driver_rmt_rx_drain(ud);
     esp_err_t err = rmt_receive(ud->channel, ud->buffer,
                                 (size_t)ud->max_symbols * sizeof(rmt_symbol_word_t),
                                 &rcv_cfg);
@@ -524,10 +558,10 @@ static int lua_driver_rmt_rx_start(lua_State *L)
 static int lua_driver_rmt_rx_read(lua_State *L)
 {
     lua_driver_rmt_rx_ud_t *ud = lua_driver_rmt_rx_get_ud(L, 1);
-    TickType_t timeout_ticks = lua_driver_rmt_timeout_ticks(L, 2, 1000);
+    uint32_t timeout_ms = (uint32_t)lua_driver_rmt_timeout_ms(L, 2, 1000);
 
     rmt_rx_done_event_data_t evt;
-    if (xQueueReceive(ud->queue, &evt, timeout_ticks) != pdPASS) {
+    if (!lua_driver_rmt_rx_wait(L, ud, timeout_ms, &evt)) {
         lua_pushnil(L);
         lua_pushstring(L, "timeout");
         return 2;
@@ -616,6 +650,21 @@ static int lua_driver_rmt_rx_gc(lua_State *L)
     return 0;
 }
 
+static bool lua_driver_rmt_rx_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    lua_driver_rmt_rx_ud_t *ud =
+        (lua_driver_rmt_rx_ud_t *)luaL_testudata(L, index, LUA_DRIVER_RMT_RX_METATABLE);
+    if (!ud || !ud->channel || ud->closing || !ud->queue) {
+        return false;
+    }
+    *out = claw_lua_event_queue_source(ud->queue);
+    return out->ops != NULL;
+}
+
+static const claw_lua_wait_adapter_t s_rmt_rx_wait_adapter = {
+    .get_source = lua_driver_rmt_rx_get_source,
+};
+
 int luaopen_rmt(lua_State *L)
 {
     if (luaL_newmetatable(L, LUA_DRIVER_RMT_TX_METATABLE)) {
@@ -647,6 +696,7 @@ int luaopen_rmt(lua_State *L)
         lua_setfield(L, -2, "info");
         lua_pushcfunction(L, lua_driver_rmt_rx_close);
         lua_setfield(L, -2, "close");
+        claw_lua_wait_register_metatable(L, -1, &s_rmt_rx_wait_adapter);
     }
     lua_pop(L, 1);
 

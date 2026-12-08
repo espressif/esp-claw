@@ -10,7 +10,7 @@ This module describes how to use a rotary encoder (knob) from Lua.
 - Call `knob.on(handle, event, callback)` to subscribe to a knob event
 - Supported event names: `"left"`, `"right"`, `"h_lim"`, `"l_lim"`, `"zero"`
 - Call `knob.off(handle [, event])` to remove a subscription or clear all callbacks
-- Call `knob.dispatch()` to poll and dispatch pending knob events
+- Call `knob.dispatch([timeout_ms])` to poll or wait up to `timeout_ms` (default `0`) and dispatch pending knob events; handles are also usable as wait sources in `require("wait").any(...)`
 - Call `knob.get_count(handle)` to read the current count value
 - Call `knob.clear_count(handle)` to reset count to zero
 - Call `knob.close(handle)` when the handle is no longer needed

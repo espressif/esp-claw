@@ -1,6 +1,6 @@
 # Lua LVGL Usage Guide
 
-An interactive Job can wait for LVGL together with IPC sources using `thread.ipc.wait({"lvgl", watch})`. On `ready.lvgl`, call `lvgl.process_events(0, 8)` to dispatch up to eight queued callbacks on the owning VM. A queued event keeps the LVGL source ready until drained. The callback event field `queue_latency_us` measures the interval from enqueue to dispatch. Background Apps and their workers cannot acquire a display.
+An interactive Job can wait for LVGL together with other event sources using `require("wait").any({lvgl.events(), ...})` or `thread.ipc.wait({"lvgl", watch})`. On readiness, call `lvgl.process_events(0, 8)` to dispatch up to eight queued callbacks on the owning VM. A queued event keeps the LVGL source ready until drained. The callback event field `queue_latency_us` measures the interval from enqueue to dispatch. Background Apps and their workers cannot acquire a display.
 
 This document is an API guide for building LVGL UIs from Lua with the `lvgl` module.
 

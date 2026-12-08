@@ -246,6 +246,14 @@ static claw_lua_wait_result_t wait_core(lua_State *L, const claw_lua_wait_source
         if (call->deadline_us > 0 && (!sleep_deadline || call->deadline_us < sleep_deadline)) {
             sleep_deadline = call->deadline_us;
         }
+        for (size_t i = 0; i < count; ++i) {
+            if (sources[i].ops && sources[i].ops->next_deadline_us) {
+                int64_t d = sources[i].ops->next_deadline_us(sources[i].ctx);
+                if (d > 0 && (!sleep_deadline || d < sleep_deadline)) {
+                    sleep_deadline = d;
+                }
+            }
+        }
         (void)claw_lua_waker_sleep_until(waker, sleep_deadline);
     }
     for (size_t i = 0; i < count; ++i) {

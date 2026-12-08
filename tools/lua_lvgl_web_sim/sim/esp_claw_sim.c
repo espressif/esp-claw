@@ -25,6 +25,7 @@
 #include "lua_display_sim.h"
 #include "display_service.h"
 #include "claw_lua_module.h"
+#include "claw_lua_wait.h"
 #include "claw_lua_value.h"
 #include "lua_image.h"
 #include "lua_module_storage.h"
@@ -286,20 +287,9 @@ int luaopen_audio(lua_State *L);
 
 static int lua_time_sleep_ms(lua_State *L)
 {
-    int ms = (int)luaL_checkinteger(L, 1);
-    int elapsed = 0;
-    while (elapsed < ms) {
-        int step = ms - elapsed;
-        if (step > 20) {
-            step = 20;
-        }
-        claw_lua_runtime_check_interrupt(L);
-        sim_esp_compat_pump_once();
-        emscripten_sleep((unsigned int)step);
-        elapsed += step;
-    }
-    claw_lua_runtime_check_interrupt(L);
-    sim_esp_compat_pump_once();
+    lua_Integer ms = luaL_checkinteger(L, 1);
+    uint32_t wait_ms = ms <= 0 ? 0 : (uint64_t)ms > UINT32_MAX ? UINT32_MAX : (uint32_t)ms;
+    claw_lua_sleep_ms(L, wait_ms);
     return 0;
 }
 

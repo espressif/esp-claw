@@ -60,10 +60,7 @@ void lua_ble_on_sync(void)
         memset(s_own_addr, 0, sizeof(s_own_addr));
     }
 
-    s_host_synced = true;
-    if (s_host_sync_sem) {
-        (void)xSemaphoreGive(s_host_sync_sem);
-    }
+    lua_ble_host_sync_signal();
 }
 
 static bool lua_ble_get_bool_field(lua_State *L, int table_index, const char *field, bool default_value)

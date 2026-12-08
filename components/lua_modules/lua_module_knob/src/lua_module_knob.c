@@ -5,15 +5,16 @@
  */
 #include "lua_module_knob.h"
 
+#include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 #include "driver/gpio.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
 #include "esp_log.h"
 #include "lauxlib.h"
 #include "iot_knob.h"
 #include "claw_lua_module.h"
 #include "claw_lua_hw.h"
+#include "claw_lua_wait.h"
 
 #define KNOB_MAX_HANDLES 4
 #define KNOB_EVENT_QUEUE_SIZE 32
@@ -30,8 +31,9 @@ typedef struct {
 
 typedef struct {
     knob_handle_t handle;
-    QueueHandle_t queue;
+    claw_lua_event_queue_handle_t queue;
     claw_lua_hw_lease_t lease;
+    claw_lua_guard_t guard;
     lua_State *state;
     int refs[KNOB_EVENT_MAX];
     knob_config_t config;
@@ -76,7 +78,7 @@ static void knob_event_cb(void *handle, void *arg)
 {
     knob_lua_handle_t *ud = arg;
     const knob_event_item_t event = {.event = iot_knob_get_event(handle), .count = iot_knob_get_count_value(handle)};
-    if (xQueueSend(ud->queue, &event, 0) != pdTRUE) {
+    if (!claw_lua_event_queue_push(ud->queue, &event)) {
         ESP_LOGW(TAG, "Event queue full");
     }
 }
@@ -110,6 +112,7 @@ static esp_err_t delete_knob(void *arg)
 
 static esp_err_t close_knob(knob_lua_handle_t *ud)
 {
+    claw_lua_guard_detach(&ud->guard);
     if (ud->handle) {
         esp_err_t err = claw_lua_hw_timer_call(delete_knob, ud);
         if (err != ESP_OK) {
@@ -118,7 +121,7 @@ static esp_err_t close_knob(knob_lua_handle_t *ud)
         }
     }
     if (ud->queue) {
-        vQueueDelete(ud->queue);
+        claw_lua_event_queue_delete(ud->queue);
         ud->queue = NULL;
     }
     for (int i = 0; i < KNOB_EVENT_MAX; ++i) {
@@ -128,6 +131,12 @@ static esp_err_t close_knob(knob_lua_handle_t *ud)
         }
     }
     return claw_lua_hw_release(&ud->lease);
+}
+
+static void knob_guard_release(claw_lua_guard_t *guard)
+{
+    knob_lua_handle_t *ud = (knob_lua_handle_t *)((char *)guard - offsetof(knob_lua_handle_t, guard));
+    (void)close_knob(ud);
 }
 
 static int lua_knob_gc(lua_State *L)
@@ -175,8 +184,16 @@ static int lua_knob_new(lua_State *L)
     const char *owner = claw_lua_current_owner_tag();
     esp_err_t err = claw_lua_hw_claim(L, &ud->lease, owner ? owner : "lua/knob", keys, 2);
     if (err == ESP_OK) {
-        ud->queue = xQueueCreate(KNOB_EVENT_QUEUE_SIZE, sizeof(knob_event_item_t));
-        err = ud->queue ? claw_lua_hw_timer_call(create_knob, ud) : ESP_ERR_NO_MEM;
+        const claw_lua_event_queue_config_t qcfg = {
+            .capacity = KNOB_EVENT_QUEUE_SIZE,
+            .item_size = sizeof(knob_event_item_t),
+            .overflow = CLAW_LUA_EVENT_QUEUE_DROP_NEWEST,
+            .kind = "knob.events",
+        };
+        err = claw_lua_event_queue_create(NULL, &qcfg, &ud->queue);
+        if (err == ESP_OK) {
+            err = claw_lua_hw_timer_call(create_knob, ud);
+        }
     }
     if (err != ESP_OK) {
         (void)close_knob(ud);
@@ -184,6 +201,7 @@ static int lua_knob_new(lua_State *L)
         lua_pushfstring(L, "knob.new failed: %s", esp_err_to_name(err));
         return 2;
     }
+    claw_lua_guard_attach(L, &ud->guard, "knob", knob_guard_release);
     lua_pushvalue(L, -1);
     lua_pushboolean(L, 1);
     lua_rawset(L, table);
@@ -284,23 +302,34 @@ static int lua_knob_off(lua_State *L)
 
 static int lua_knob_dispatch(lua_State *L)
 {
+    lua_Integer timeout_ms = luaL_optinteger(L, 1, 0);
+    luaL_argcheck(L, timeout_ms >= 0 && timeout_ms <= INT32_MAX, 1, "timeout_ms must be >= 0");
     int count = 0;
     int knobs = push_knobs(L);
     /* Callbacks may close or create knobs; iterate a stable Lua-owned snapshot. */
     lua_newtable(L);
     int snapshot = lua_gettop(L);
     int size = 0;
+    claw_lua_wait_source_t sources[KNOB_MAX_HANDLES];
+    size_t source_count = 0;
     lua_pushnil(L);
     while (lua_next(L, knobs)) {
         lua_pop(L, 1);
         lua_pushvalue(L, -1);
+        knob_lua_handle_t *ud = lua_touserdata(L, -1);
+        if (ud && ud->queue && source_count < KNOB_MAX_HANDLES) {
+            sources[source_count++] = claw_lua_event_queue_source(ud->queue);
+        }
         lua_rawseti(L, snapshot, ++size);
+    }
+    if (timeout_ms > 0 && source_count > 0) {
+        (void)claw_lua_wait_any_try(L, sources, source_count, (uint32_t)timeout_ms, NULL);
     }
     for (int i = 1; i <= size && !claw_lua_runtime_stop_requested(L); ++i) {
         lua_rawgeti(L, snapshot, i);
         knob_lua_handle_t *ud = lua_touserdata(L, -1);
         knob_event_item_t event;
-        while (!claw_lua_runtime_stop_requested(L) && ud->queue && xQueueReceive(ud->queue, &event, 0) == pdTRUE) {
+        while (!claw_lua_runtime_stop_requested(L) && ud->queue && claw_lua_event_queue_pop(ud->queue, &event)) {
             if ((unsigned)event.event >= KNOB_EVENT_MAX || ud->refs[event.event] == LUA_NOREF) {
                 continue;
             }
@@ -327,6 +356,20 @@ static int lua_knob_dispatch(lua_State *L)
     return 1;
 }
 
+static bool knob_wait_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    knob_lua_handle_t *ud = luaL_testudata(L, index, KNOB_HANDLE_METATABLE);
+    if (!ud || !ud->handle || !ud->queue) {
+        return false;
+    }
+    *out = claw_lua_event_queue_source(ud->queue);
+    return out->ops != NULL;
+}
+
+static const claw_lua_wait_adapter_t s_knob_wait_adapter = {
+    .get_source = knob_wait_get_source,
+};
+
 int luaopen_knob(lua_State *L)
 {
     static const luaL_Reg functions[] = {
@@ -337,6 +380,7 @@ int luaopen_knob(lua_State *L)
     if (luaL_newmetatable(L, KNOB_HANDLE_METATABLE)) {
         lua_pushcfunction(L, lua_knob_gc);
         lua_setfield(L, -2, "__gc");
+        claw_lua_wait_register_metatable(L, -1, &s_knob_wait_adapter);
     }
     lua_pop(L, 1);
     luaL_newlib(L, functions);

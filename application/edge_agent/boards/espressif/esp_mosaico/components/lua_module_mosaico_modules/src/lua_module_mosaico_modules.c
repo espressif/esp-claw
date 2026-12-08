@@ -5,21 +5,21 @@
 
 #include "lua_module_mosaico_modules.h"
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "claw_lua_module.h"
+#include "claw_lua_wait.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "freertos/task.h"
 #include "lauxlib.h"
 #include "mosaico_module_mgr.h"
 
 #define WATCHER_METATABLE "mosaico_modules.watcher"
-#define WATCH_WAIT_SLICE_MS 50U
 #define WATCH_TIMEOUT_MAX_MS 60000U
 #define SLOT_MASK(slot) (1U << (unsigned)(slot))
 #define INITIAL_CHANGES (MOSAICO_MODULE_CHANGE_PRESENCE | MOSAICO_MODULE_CHANGE_DESCRIPTOR | \
@@ -36,9 +36,10 @@ typedef struct {
 
 typedef struct {
     SemaphoreHandle_t lock;
-    SemaphoreHandle_t signal;
     StaticSemaphore_t lock_storage;
-    StaticSemaphore_t signal_storage;
+    portMUX_TYPE wake_lock;
+    claw_lua_waker_handle_t waker;
+    atomic_bool has_pending;
     mosaico_module_subscription_t subscription;
     watcher_pending_event_t pending[MOSAICO_MODULE_MGR_SLOT_COUNT];
     mosaico_module_mgr_eeprom_v1_t last_valid[MOSAICO_MODULE_MGR_SLOT_COUNT];
@@ -307,6 +308,61 @@ static void watcher_store_locked(watcher_context_t *watcher, const mosaico_modul
     pending->initial = initial || watcher->initial_pending[slot];
     watcher->seen_generation[slot] = info->generation;
     watcher->pending_mask |= mask;
+    atomic_store(&watcher->has_pending, true);
+}
+
+static bool watcher_wait_ready(void *ctx)
+{
+    const watcher_context_t *watcher = ctx;
+    return watcher && atomic_load(&watcher->has_pending);
+}
+
+static void watcher_wait_bind(void *ctx, claw_lua_wait_node_t *node)
+{
+    watcher_context_t *watcher = ctx;
+    claw_lua_waker_handle_t incoming = node ? node->waker : NULL;
+    if (incoming) {
+        claw_lua_waker_retain(incoming);
+    }
+    portENTER_CRITICAL(&watcher->wake_lock);
+    claw_lua_waker_handle_t old = watcher->waker;
+    watcher->waker = incoming;
+    portEXIT_CRITICAL(&watcher->wake_lock);
+    claw_lua_waker_release(old);
+}
+
+static void watcher_wait_unbind(void *ctx, claw_lua_wait_node_t *node)
+{
+    watcher_context_t *watcher = ctx;
+    claw_lua_waker_handle_t expected = node ? node->waker : NULL;
+    claw_lua_waker_handle_t old = NULL;
+    portENTER_CRITICAL(&watcher->wake_lock);
+    if (!expected || watcher->waker == expected) {
+        old = watcher->waker;
+        watcher->waker = NULL;
+    }
+    portEXIT_CRITICAL(&watcher->wake_lock);
+    claw_lua_waker_release(old);
+}
+
+static const claw_lua_wait_ops_t s_watcher_wait_ops = {
+    .ready = watcher_wait_ready,
+    .bind = watcher_wait_bind,
+    .unbind = watcher_wait_unbind,
+};
+
+static void watcher_wake(watcher_context_t *watcher)
+{
+    portENTER_CRITICAL(&watcher->wake_lock);
+    claw_lua_waker_handle_t waker = watcher->waker;
+    if (waker) {
+        claw_lua_waker_retain(waker);
+    }
+    portEXIT_CRITICAL(&watcher->wake_lock);
+    if (waker) {
+        claw_lua_waker_wake(waker);
+        claw_lua_waker_release(waker);
+    }
 }
 
 static void watcher_event_callback(const mosaico_module_mgr_event_t *event, void *user_data)
@@ -318,7 +374,7 @@ static void watcher_event_callback(const mosaico_module_mgr_event_t *event, void
     xSemaphoreTake(watcher->lock, portMAX_DELAY);
     watcher_store_locked(watcher, &event->info, event->changes, false);
     xSemaphoreGive(watcher->lock);
-    xSemaphoreGive(watcher->signal);
+    watcher_wake(watcher);
 }
 
 static void watcher_destroy(watcher_context_t *watcher)
@@ -326,7 +382,11 @@ static void watcher_destroy(watcher_context_t *watcher)
     if (!watcher) {
         return;
     }
-    vSemaphoreDelete(watcher->signal);
+    portENTER_CRITICAL(&watcher->wake_lock);
+    claw_lua_waker_handle_t old = watcher->waker;
+    watcher->waker = NULL;
+    portEXIT_CRITICAL(&watcher->wake_lock);
+    claw_lua_waker_release(old);
     vSemaphoreDelete(watcher->lock);
     free(watcher);
 }
@@ -396,11 +456,8 @@ static bool watcher_pop(watcher_context_t *watcher, watcher_pending_event_t *out
             break;
         }
     }
-    const bool more_pending = watcher->pending_mask != 0;
+    atomic_store(&watcher->has_pending, watcher->pending_mask != 0);
     xSemaphoreGive(watcher->lock);
-    if (more_pending) {
-        xSemaphoreGive(watcher->signal);
-    }
     return found;
 }
 
@@ -453,32 +510,27 @@ static int lua_watcher_next(lua_State *L)
     }
     lua_Integer requested = luaL_optinteger(L, 2, 0);
     luaL_argcheck(L, requested >= 0 && requested <= WATCH_TIMEOUT_MAX_MS, 2, "timeout_ms must be 0..60000");
-    uint32_t timeout_ms = claw_lua_runtime_remaining_ms(L, (uint32_t)requested);
-    if (requested > 0 && timeout_ms == 0) {
-        return claw_lua_module_error(L, "cancelled", "Lua job deadline reached");
-    }
 
     watcher_pending_event_t *event = lua_newuserdatauv(L, sizeof(*event), 0);
-    const TickType_t start = xTaskGetTickCount();
-    TickType_t budget = pdMS_TO_TICKS(timeout_ms);
-    if (timeout_ms > 0 && budget == 0) {
-        budget = 1;
-    }
+    const claw_lua_wait_source_t src = {
+        .ops = &s_watcher_wait_ops,
+        .ctx = *slot,
+    };
 
     while (!watcher_pop(*slot, event)) {
         if (claw_lua_runtime_stop_requested(L)) {
             return claw_lua_module_error(L, "cancelled", "Lua job was stopped");
         }
-        if (budget == 0) {
+        if (requested == 0) {
             return claw_lua_module_error(L, "timeout", "no module change is pending");
         }
-        const TickType_t elapsed = xTaskGetTickCount() - start;
-        if (elapsed >= budget) {
+        claw_lua_wait_result_t res = claw_lua_wait_one_try(L, &src, (uint32_t)requested);
+        if (res == CLAW_LUA_WAIT_STOPPED) {
+            return claw_lua_module_error(L, "cancelled", "Lua job was stopped");
+        }
+        if (res == CLAW_LUA_WAIT_TIMEOUT) {
             return claw_lua_module_error(L, "timeout", "module change wait timed out");
         }
-        const TickType_t slice = pdMS_TO_TICKS(WATCH_WAIT_SLICE_MS);
-        const TickType_t remaining = budget - elapsed;
-        xSemaphoreTake((*slot)->signal, remaining < slice ? remaining : slice);
     }
 
     push_watcher_event(L, event);
@@ -568,15 +620,10 @@ static watcher_context_t *watcher_create(void)
     if (!watcher) {
         return NULL;
     }
+    watcher->wake_lock = (portMUX_TYPE)portMUX_INITIALIZER_UNLOCKED;
+    atomic_init(&watcher->has_pending, false);
     watcher->lock = xSemaphoreCreateMutexStatic(&watcher->lock_storage);
-    watcher->signal = xSemaphoreCreateBinaryStatic(&watcher->signal_storage);
-    if (!watcher->lock || !watcher->signal) {
-        if (watcher->signal) {
-            vSemaphoreDelete(watcher->signal);
-        }
-        if (watcher->lock) {
-            vSemaphoreDelete(watcher->lock);
-        }
+    if (!watcher->lock) {
         free(watcher);
         return NULL;
     }
@@ -650,10 +697,25 @@ static int lua_modules_watch(lua_State *L)
         return push_module_error(L, err);
     }
     if (initial) {
-        xSemaphoreGive(watcher->signal);
+        watcher_wake(watcher);
     }
     return 1;
 }
+
+static bool watcher_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    watcher_context_t **slot = luaL_testudata(L, index, WATCHER_METATABLE);
+    if (!slot || !*slot) {
+        return false;
+    }
+    out->ops = &s_watcher_wait_ops;
+    out->ctx = *slot;
+    return true;
+}
+
+static const claw_lua_wait_adapter_t s_watcher_wait_adapter = {
+    .get_source = watcher_get_source,
+};
 
 static void register_watcher_metatable(lua_State *L)
 {
@@ -670,6 +732,7 @@ static void register_watcher_metatable(lua_State *L)
         lua_pushcfunction(L, lua_watcher_close);
         lua_setfield(L, -2, "close");
         lua_setfield(L, -2, "__index");
+        claw_lua_wait_register_metatable(L, -1, &s_watcher_wait_adapter);
     }
     lua_pop(L, 1);
 }

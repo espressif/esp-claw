@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "claw_lua_value.h"
+#include "claw_lua_wait.h"
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -411,7 +412,11 @@ static int lua_module_net_ping(lua_State *L)
                 return claw_lua_module_error(L, "ping_failed", "ping session did not stop");
             }
         }
-        vTaskDelay(pdMS_TO_TICKS(NET_PING_POLL_MS));
+        if (!interrupted) {
+            (void)claw_lua_wait_any_try(L, NULL, 0, NET_PING_POLL_MS, NULL);
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(NET_PING_POLL_MS));
+        }
         waited_ms += NET_PING_POLL_MS;
     }
     esp_ping_delete_session(session);

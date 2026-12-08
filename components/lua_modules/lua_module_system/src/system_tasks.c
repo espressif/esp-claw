@@ -7,6 +7,7 @@
 #include <string.h>
 #include "claw_lua_module.h"
 #include "claw_lua_value.h"
+#include "claw_lua_wait.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lauxlib.h"
@@ -134,10 +135,7 @@ static int system_cpu(lua_State *L)
     configRUN_TIME_COUNTER_TYPE total_before = 0, total_after = 0;
     UBaseType_t before_count = 0, after_count = 0;
     TaskStatus_t *before = system_task_sample(L, &before_count, &total_before);
-    if (!system_sleep(L, window_ms)) {
-        claw_lua_runtime_check_interrupt(L);
-        return 0;
-    }
+    claw_lua_sleep_ms(L, window_ms);
     TaskStatus_t *after = system_task_sample(L, &after_count, &total_after);
     configRUN_TIME_COUNTER_TYPE elapsed = total_after - total_before;
     if (elapsed == 0) {

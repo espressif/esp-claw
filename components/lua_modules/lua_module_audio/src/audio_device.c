@@ -7,11 +7,46 @@
 #include "audio_private.h"
 #include "claw_lua_module.h"
 #include "claw_lua_value.h"
+#include "claw_lua_wait.h"
 #include "esp_timer.h"
 
 static void capture_ready(void *ctx)
 {
     claw_lua_ipc_signal(ctx, CLAW_IPC_STREAM);
+}
+
+static bool audio_input_wait_ready(void *ctx)
+{
+    const audio_device_t *dev = ctx;
+    if (!dev || dev->closed || !dev->sink_handle) {
+        return true;
+    }
+    return audio_capture_sub_available(dev->sink_handle) > 0 ||
+           claw_lua_ipc_cancel_requested(dev->wake);
+}
+
+static const claw_lua_wait_ops_t s_audio_input_wait_ops = {
+    .ready = audio_input_wait_ready,
+};
+
+static bool audio_input_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    audio_device_t *dev = luaL_testudata(L, index, AUDIO_DEVICE_INPUT_META);
+    if (!dev || dev->closed || !dev->sink_handle) {
+        return false;
+    }
+    out->ops = &s_audio_input_wait_ops;
+    out->ctx = dev;
+    return true;
+}
+
+static const claw_lua_wait_adapter_t s_audio_input_wait_adapter = {
+    .get_source = audio_input_get_source,
+};
+
+void lua_audio_input_register_wait_adapter(lua_State *L, int mt_index)
+{
+    claw_lua_wait_register_metatable(L, mt_index, &s_audio_input_wait_adapter);
 }
 
 bool audio_device_acquire(audio_device_t *dev)
@@ -446,12 +481,21 @@ int lua_audio_input_read_into(lua_State *L)
     if (!audio_device_acquire(dev)) {
         return lua_audio_push_error(L, "audio input: busy");
     }
-    int64_t deadline = esp_timer_get_time() + (int64_t)claw_lua_runtime_remaining_ms(L, (uint32_t)timeout) * 1000;
-    size_t got;
-    do {
+    int64_t deadline = timeout > 0 ? esp_timer_get_time() + (int64_t)timeout * 1000 : 0;
+    const claw_lua_wait_source_t src = {
+        .ops = &s_audio_input_wait_ops,
+        .ctx = dev,
+    };
+    size_t got = 0;
+    while (true) {
         got = audio_capture_sub_read(dev->sink_handle, claw_lua_buffer_data(buffer), (size_t)bytes, 0);
-    } while (!got && timeout && !claw_lua_runtime_stop_requested(L) &&
-             !claw_lua_ipc_cancel_requested(dev->wake) && claw_lua_ipc_sleep(dev->wake, deadline));
+        if (got > 0 || timeout == 0 || claw_lua_ipc_cancel_requested(dev->wake)) {
+            break;
+        }
+        if (claw_lua_wait_any_until_try(L, &src, 1, deadline, NULL) != CLAW_LUA_WAIT_READY) {
+            break;
+        }
+    }
     if (audio_capture_sub_available(dev->sink_handle)) {
         capture_ready(dev->wake);
     }

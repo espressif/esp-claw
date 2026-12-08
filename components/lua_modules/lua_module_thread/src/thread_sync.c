@@ -13,7 +13,9 @@
 #include <string.h>
 
 #include "claw_lua_module.h"
+#include "claw_lua_wait.h"
 #include "esp_err.h"
+#include "esp_timer.h"
 #include "sdkconfig.h"
 #if CONFIG_CLAW_THREAD_IPC_BENCHMARK
 #include <stdatomic.h>
@@ -22,7 +24,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
-#include "freertos/task.h"
 
 #define THREAD_SYNC_MAX_OBJECTS 32
 #define THREAD_SYNC_NAME_MAX 32
@@ -31,7 +32,7 @@
 #define THREAD_SYNC_QUEUE_ITEM_SIZE_DEFAULT 256
 #define THREAD_SYNC_QUEUE_ITEM_SIZE_MAX 4096
 #define THREAD_SYNC_SEM_MAX_COUNT 255
-#define THREAD_SYNC_WAIT_STEP_MS 50
+#define THREAD_SYNC_WAKE_BATCH 16
 
 typedef enum {
     THREAD_SYNC_TYPE_QUEUE = 0,
@@ -51,6 +52,13 @@ typedef struct thread_sync_object {
 #if CONFIG_CLAW_THREAD_IPC_BENCHMARK
     atomic_uint send_allocations;
 #endif
+#ifdef ESP_PLATFORM
+    portMUX_TYPE wait_lock;
+#else
+    SemaphoreHandle_t wait_lock;
+#endif
+    claw_lua_wait_node_t *recv_waiters;
+    claw_lua_wait_node_t *send_waiters;
     uint32_t waiter_count;
     lua_State *lock_owner;
     char *principal;
@@ -208,10 +216,149 @@ static size_t thread_sync_queue_storage_size(size_t item_size)
     return sizeof(thread_sync_queue_item_t) + item_size;
 }
 
-static TickType_t thread_sync_ms_to_ticks(uint32_t ms)
+static bool thread_sync_wait_lock_init(thread_sync_object_t *obj)
 {
-    return ms == 0 ? 0 : pdMS_TO_TICKS(ms);
+#ifdef ESP_PLATFORM
+    obj->wait_lock = (portMUX_TYPE)portMUX_INITIALIZER_UNLOCKED;
+    return true;
+#else
+    obj->wait_lock = xSemaphoreCreateMutex();
+    return obj->wait_lock != NULL;
+#endif
 }
+
+static void thread_sync_wait_lock_destroy(thread_sync_object_t *obj)
+{
+#ifndef ESP_PLATFORM
+    if (obj->wait_lock) {
+        vSemaphoreDelete(obj->wait_lock);
+        obj->wait_lock = NULL;
+    }
+#else
+    (void)obj;
+#endif
+}
+
+static inline void thread_sync_wait_lock(thread_sync_object_t *obj)
+{
+#ifdef ESP_PLATFORM
+    portENTER_CRITICAL(&obj->wait_lock);
+#else
+    xSemaphoreTake(obj->wait_lock, portMAX_DELAY);
+#endif
+}
+
+static inline void thread_sync_wait_unlock(thread_sync_object_t *obj)
+{
+#ifdef ESP_PLATFORM
+    portEXIT_CRITICAL(&obj->wait_lock);
+#else
+    xSemaphoreGive(obj->wait_lock);
+#endif
+}
+
+// Multi-waiter intrusive list protected by each object's lock; nodes live on waiter stacks.
+static void thread_sync_waiters_bind(thread_sync_object_t *obj, claw_lua_wait_node_t **head, claw_lua_wait_node_t *node)
+{
+    thread_sync_wait_lock(obj);
+    node->next = *head;
+    *head = node;
+    thread_sync_wait_unlock(obj);
+}
+
+static void thread_sync_waiters_unbind(thread_sync_object_t *obj, claw_lua_wait_node_t **head, claw_lua_wait_node_t *node)
+{
+    thread_sync_wait_lock(obj);
+    claw_lua_wait_node_t **cur = head;
+    while (*cur) {
+        if (*cur == node) {
+            *cur = node->next;
+            node->next = NULL;
+            break;
+        }
+        cur = &(*cur)->next;
+    }
+    thread_sync_wait_unlock(obj);
+}
+
+static void thread_sync_wake_all(thread_sync_object_t *obj, claw_lua_wait_node_t *const *head)
+{
+    claw_lua_waker_handle_t batch[THREAD_SYNC_WAKE_BATCH];
+    size_t count = 0;
+    thread_sync_wait_lock(obj);
+    for (claw_lua_wait_node_t *n = *head; n && count < THREAD_SYNC_WAKE_BATCH; n = n->next) {
+        if (n->waker) {
+            claw_lua_waker_retain(n->waker);
+            batch[count++] = n->waker;
+        }
+    }
+    thread_sync_wait_unlock(obj);
+    for (size_t i = 0; i < count; ++i) {
+        claw_lua_waker_wake(batch[i]);
+        claw_lua_waker_release(batch[i]);
+    }
+}
+
+static bool thread_sync_queue_send_ready(void *ctx)
+{
+    thread_sync_object_t *obj = ctx;
+    return uxQueueSpacesAvailable(obj->handle.queue) > 0;
+}
+
+static void thread_sync_queue_send_bind(void *ctx, claw_lua_wait_node_t *node)
+{
+    thread_sync_object_t *obj = ctx;
+    thread_sync_waiters_bind(obj, &obj->send_waiters, node);
+}
+
+static void thread_sync_queue_send_unbind(void *ctx, claw_lua_wait_node_t *node)
+{
+    thread_sync_object_t *obj = ctx;
+    thread_sync_waiters_unbind(obj, &obj->send_waiters, node);
+}
+
+static const claw_lua_wait_ops_t s_queue_send_ops = {
+    .ready = thread_sync_queue_send_ready,
+    .bind = thread_sync_queue_send_bind,
+    .unbind = thread_sync_queue_send_unbind,
+};
+
+static bool thread_sync_queue_recv_ready(void *ctx)
+{
+    thread_sync_object_t *obj = ctx;
+    return uxQueueMessagesWaiting(obj->handle.queue) > 0;
+}
+
+static void thread_sync_recv_bind(void *ctx, claw_lua_wait_node_t *node)
+{
+    thread_sync_object_t *obj = ctx;
+    thread_sync_waiters_bind(obj, &obj->recv_waiters, node);
+}
+
+static void thread_sync_recv_unbind(void *ctx, claw_lua_wait_node_t *node)
+{
+    thread_sync_object_t *obj = ctx;
+    thread_sync_waiters_unbind(obj, &obj->recv_waiters, node);
+}
+
+static const claw_lua_wait_ops_t s_queue_recv_ops = {
+    .ready = thread_sync_queue_recv_ready,
+    .bind = thread_sync_recv_bind,
+    .unbind = thread_sync_recv_unbind,
+};
+
+static bool thread_sync_sem_take_ready(void *ctx)
+{
+    thread_sync_object_t *obj = ctx;
+    SemaphoreHandle_t handle = obj->type == THREAD_SYNC_TYPE_SEM ? obj->handle.sem : obj->handle.mutex;
+    return uxSemaphoreGetCount(handle) > 0;
+}
+
+static const claw_lua_wait_ops_t s_sem_take_ops = {
+    .ready = thread_sync_sem_take_ready,
+    .bind = thread_sync_recv_bind,
+    .unbind = thread_sync_recv_unbind,
+};
 
 static uint32_t thread_sync_timeout_arg(lua_State *L, int index)
 {
@@ -256,11 +403,13 @@ static int thread_sync_queue_create(lua_State *L)
 #if CONFIG_CLAW_THREAD_IPC_BENCHMARK
     atomic_init(&obj->send_allocations, 0);
 #endif
+    bool lock_ok = thread_sync_wait_lock_init(obj);
     obj->handle.queue = xQueueCreate(depth, storage_size);
-    if (!owner_ok || !obj->handle.queue) {
+    if (!owner_ok || !lock_ok || !obj->handle.queue) {
         if (obj->handle.queue) {
             vQueueDelete(obj->handle.queue);
         }
+        thread_sync_wait_lock_destroy(obj);
         free(obj->principal);
         free(obj->name);
         free(obj);
@@ -271,6 +420,7 @@ static int thread_sync_queue_create(lua_State *L)
     if (thread_sync_find_locked(L, name)) {
         thread_sync_unlock_registry(L);
         vQueueDelete(obj->handle.queue);
+        thread_sync_wait_lock_destroy(obj);
         free(obj->principal);
         free(obj->name);
         free(obj);
@@ -279,6 +429,7 @@ static int thread_sync_queue_create(lua_State *L)
     if (thread_sync_registry(L)->object_count >= THREAD_SYNC_MAX_OBJECTS) {
         thread_sync_unlock_registry(L);
         vQueueDelete(obj->handle.queue);
+        thread_sync_wait_lock_destroy(obj);
         free(obj->principal);
         free(obj->name);
         free(obj);
@@ -337,6 +488,7 @@ static int thread_sync_delete(lua_State *L, thread_sync_type_t type)
     } else {
         vSemaphoreDelete(obj->handle.mutex);
     }
+    thread_sync_wait_lock_destroy(obj);
     free(obj->principal);
     free(obj->name);
     free(obj);
@@ -359,8 +511,6 @@ static int thread_sync_queue_send(lua_State *L)
     thread_sync_object_t *obj = NULL;
     thread_sync_queue_item_t *item = NULL;
     size_t storage_size = 0;
-    BaseType_t ok = pdFALSE;
-    uint32_t waited_ms = 0;
 
     if (lua_type(L, 2) != LUA_TSTRING) {
         return luaL_error(L, "thread.sync.queue_send: value must be a string");
@@ -388,31 +538,31 @@ static int thread_sync_queue_send(lua_State *L)
 #endif
     memcpy(item->data, data, len);
 
-    do {
-        uint32_t step_ms = 0;
+    int64_t deadline_us = timeout_ms > 0 ? esp_timer_get_time() + (int64_t)timeout_ms * 1000 : 0;
+    const claw_lua_wait_source_t src = {.ops = &s_queue_send_ops, .ctx = obj};
+    while (true) {
         if (claw_lua_runtime_stop_requested(L)) {
-            free(item);
-            item = NULL;
-            thread_sync_release(L, obj);
-            claw_lua_runtime_check_interrupt(L);
-            return thread_sync_push_false_error(L, "timeout");
+            break;
         }
-        if (timeout_ms > waited_ms) {
-            uint32_t remaining = timeout_ms - waited_ms;
-            step_ms = remaining > THREAD_SYNC_WAIT_STEP_MS ? THREAD_SYNC_WAIT_STEP_MS : remaining;
-        }
-        ok = xQueueSend(obj->handle.queue, item, thread_sync_ms_to_ticks(step_ms));
-        if (ok == pdTRUE) {
+        if (xQueueSend(obj->handle.queue, item, 0) == pdTRUE) {
+            thread_sync_wake_all(obj, &obj->recv_waiters);
             free(item);
             item = NULL;
             thread_sync_release(L, obj);
             lua_pushboolean(L, true);
             return 1;
         }
-        waited_ms += step_ms;
-    } while (timeout_ms > waited_ms);
+        if (timeout_ms == 0) {
+            break;
+        }
+        claw_lua_wait_result_t res = claw_lua_wait_any_until_try(L, &src, 1, deadline_us, NULL);
+        if (res != CLAW_LUA_WAIT_READY) {
+            break;
+        }
+    }
 
     free(item);
+    item = NULL;
     thread_sync_release(L, obj);
     claw_lua_runtime_check_interrupt(L);
     return thread_sync_push_false_error(L, "timeout");
@@ -459,32 +609,31 @@ static int thread_sync_queue_recv(lua_State *L)
         lua_rawsetp(L, LUA_REGISTRYINDEX, &scratch_key);
     }
     thread_sync_object_t *obj = thread_sync_acquire(L, name, THREAD_SYNC_TYPE_QUEUE);
-    BaseType_t ok = pdFALSE;
-    uint32_t waited_ms = 0;
 
     if (!obj) {
         return thread_sync_push_nil_error(L, "not_found");
     }
 
-    do {
-        uint32_t step_ms = 0;
+    int64_t deadline_us = timeout_ms > 0 ? esp_timer_get_time() + (int64_t)timeout_ms * 1000 : 0;
+    const claw_lua_wait_source_t src = {.ops = &s_queue_recv_ops, .ctx = obj};
+    while (true) {
         if (claw_lua_runtime_stop_requested(L)) {
-            thread_sync_release(L, obj);
-            claw_lua_runtime_check_interrupt(L);
-            return thread_sync_push_nil_error(L, "timeout");
+            break;
         }
-        if (timeout_ms > waited_ms) {
-            uint32_t remaining = timeout_ms - waited_ms;
-            step_ms = remaining > THREAD_SYNC_WAIT_STEP_MS ? THREAD_SYNC_WAIT_STEP_MS : remaining;
-        }
-        ok = xQueueReceive(obj->handle.queue, item, thread_sync_ms_to_ticks(step_ms));
-        if (ok == pdTRUE) {
+        if (xQueueReceive(obj->handle.queue, item, 0) == pdTRUE) {
+            thread_sync_wake_all(obj, &obj->send_waiters);
             thread_sync_release(L, obj);
             lua_pushlstring(L, (const char *)item->data, item->len);
             return 1;
         }
-        waited_ms += step_ms;
-    } while (timeout_ms > waited_ms);
+        if (timeout_ms == 0) {
+            break;
+        }
+        claw_lua_wait_result_t res = claw_lua_wait_any_until_try(L, &src, 1, deadline_us, NULL);
+        if (res != CLAW_LUA_WAIT_READY) {
+            break;
+        }
+    }
 
     thread_sync_release(L, obj);
     claw_lua_runtime_check_interrupt(L);
@@ -511,11 +660,13 @@ static int thread_sync_sem_create(lua_State *L)
     }
     bool owner_ok = thread_sync_set_owner(L, obj, name);
     obj->type = THREAD_SYNC_TYPE_SEM;
+    bool lock_ok = thread_sync_wait_lock_init(obj);
     obj->handle.sem = xSemaphoreCreateCounting(max, initial);
-    if (!owner_ok || !obj->handle.sem) {
+    if (!owner_ok || !lock_ok || !obj->handle.sem) {
         if (obj->handle.sem) {
             vSemaphoreDelete(obj->handle.sem);
         }
+        thread_sync_wait_lock_destroy(obj);
         free(obj->principal);
         free(obj->name);
         free(obj);
@@ -526,6 +677,7 @@ static int thread_sync_sem_create(lua_State *L)
     if (thread_sync_find_locked(L, name)) {
         thread_sync_unlock_registry(L);
         vSemaphoreDelete(obj->handle.sem);
+        thread_sync_wait_lock_destroy(obj);
         free(obj->principal);
         free(obj->name);
         free(obj);
@@ -534,6 +686,7 @@ static int thread_sync_sem_create(lua_State *L)
     if (thread_sync_registry(L)->object_count >= THREAD_SYNC_MAX_OBJECTS) {
         thread_sync_unlock_registry(L);
         vSemaphoreDelete(obj->handle.sem);
+        thread_sync_wait_lock_destroy(obj);
         free(obj->principal);
         free(obj->name);
         free(obj);
@@ -563,6 +716,9 @@ static int thread_sync_sem_give(lua_State *L)
         return thread_sync_push_false_error(L, "not_found");
     }
     ok = xSemaphoreGive(obj->handle.sem);
+    if (ok == pdTRUE) {
+        thread_sync_wake_all(obj, &obj->recv_waiters);
+    }
     thread_sync_release(L, obj);
     if (ok != pdTRUE) {
         return thread_sync_push_false_error(L, "full");
@@ -577,27 +733,19 @@ static int thread_sync_take_common(lua_State *L, thread_sync_type_t type)
     uint32_t timeout_ms = thread_sync_timeout_arg(L, 2);
     thread_sync_object_t *obj = thread_sync_acquire(L, name, type);
     SemaphoreHandle_t handle = NULL;
-    BaseType_t ok = pdFALSE;
-    uint32_t waited_ms = 0;
 
     if (!obj) {
         return thread_sync_push_false_error(L, "not_found");
     }
     handle = type == THREAD_SYNC_TYPE_SEM ? obj->handle.sem : obj->handle.mutex;
 
-    do {
-        uint32_t step_ms = 0;
+    int64_t deadline_us = timeout_ms > 0 ? esp_timer_get_time() + (int64_t)timeout_ms * 1000 : 0;
+    const claw_lua_wait_source_t src = {.ops = &s_sem_take_ops, .ctx = obj};
+    while (true) {
         if (claw_lua_runtime_stop_requested(L)) {
-            thread_sync_release(L, obj);
-            claw_lua_runtime_check_interrupt(L);
-            return thread_sync_push_false_error(L, "timeout");
+            break;
         }
-        if (timeout_ms > waited_ms) {
-            uint32_t remaining = timeout_ms - waited_ms;
-            step_ms = remaining > THREAD_SYNC_WAIT_STEP_MS ? THREAD_SYNC_WAIT_STEP_MS : remaining;
-        }
-        ok = xSemaphoreTake(handle, thread_sync_ms_to_ticks(step_ms));
-        if (ok == pdTRUE) {
+        if (xSemaphoreTake(handle, 0) == pdTRUE) {
             if (type == THREAD_SYNC_TYPE_LOCK) {
                 thread_sync_lock_registry(L);
                 obj->lock_owner = thread_sync_owner(L);
@@ -607,8 +755,14 @@ static int thread_sync_take_common(lua_State *L, thread_sync_type_t type)
             lua_pushboolean(L, true);
             return 1;
         }
-        waited_ms += step_ms;
-    } while (timeout_ms > waited_ms);
+        if (timeout_ms == 0) {
+            break;
+        }
+        claw_lua_wait_result_t res = claw_lua_wait_any_until_try(L, &src, 1, deadline_us, NULL);
+        if (res != CLAW_LUA_WAIT_READY) {
+            break;
+        }
+    }
 
     thread_sync_release(L, obj);
     claw_lua_runtime_check_interrupt(L);
@@ -630,11 +784,13 @@ static int thread_sync_lock_create(lua_State *L)
     }
     bool owner_ok = thread_sync_set_owner(L, obj, name);
     obj->type = THREAD_SYNC_TYPE_LOCK;
+    bool lock_ok = thread_sync_wait_lock_init(obj);
     obj->handle.mutex = xSemaphoreCreateMutex();
-    if (!owner_ok || !obj->handle.mutex) {
+    if (!owner_ok || !lock_ok || !obj->handle.mutex) {
         if (obj->handle.mutex) {
             vSemaphoreDelete(obj->handle.mutex);
         }
+        thread_sync_wait_lock_destroy(obj);
         free(obj->principal);
         free(obj->name);
         free(obj);
@@ -645,6 +801,7 @@ static int thread_sync_lock_create(lua_State *L)
     if (thread_sync_find_locked(L, name)) {
         thread_sync_unlock_registry(L);
         vSemaphoreDelete(obj->handle.mutex);
+        thread_sync_wait_lock_destroy(obj);
         free(obj->principal);
         free(obj->name);
         free(obj);
@@ -653,6 +810,7 @@ static int thread_sync_lock_create(lua_State *L)
     if (thread_sync_registry(L)->object_count >= THREAD_SYNC_MAX_OBJECTS) {
         thread_sync_unlock_registry(L);
         vSemaphoreDelete(obj->handle.mutex);
+        thread_sync_wait_lock_destroy(obj);
         free(obj->principal);
         free(obj->name);
         free(obj);
@@ -698,6 +856,9 @@ static int thread_sync_unlock(lua_State *L)
     thread_sync_unlock_registry(L);
 
     ok = xSemaphoreGive(obj->handle.mutex);
+    if (ok == pdTRUE) {
+        thread_sync_wake_all(obj, &obj->recv_waiters);
+    }
     thread_sync_release(L, obj);
     if (ok != pdTRUE) {
         return thread_sync_push_false_error(L, "unlock_failed");
@@ -740,6 +901,7 @@ void thread_sync_cleanup(lua_State *L)
         if (obj->type == THREAD_SYNC_TYPE_LOCK && obj->lock_owner == L) {
             obj->lock_owner = NULL;
             xSemaphoreGive(obj->handle.mutex);
+            thread_sync_wake_all(obj, &obj->recv_waiters);
         }
     }
     thread_sync_unlock_registry(L);
@@ -761,6 +923,7 @@ void thread_sync_destroy(void *ctx)
         } else {
             vSemaphoreDelete(obj->handle.mutex);
         }
+        thread_sync_wait_lock_destroy(obj);
         free(obj->principal); free(obj->name); free(obj);
     }
     vSemaphoreDelete(registry->lock);

@@ -26,9 +26,16 @@ Monotonic time, sleeps, periodic timers and the wall-clock state through `local 
 - Busy-waits `us` microseconds (at most 1000000) for short hardware timing; negative values are clamped to `0`. Use `time.sleep_ms()` for longer waits.
 
 ### `time.periodic(period_ms)`
-- Returns a waiter that follows a fixed interval; `period_ms` must be a positive integer of at least one scheduler tick.
+- Returns a waiter that follows a fixed interval; `period_ms` must be a positive integer.
 - `periodic:wait()` returns `true` when the call waited, or `false` when the deadline was already missed.
-- `periodic:reset()` starts the schedule again from the current tick.
+- `periodic:reset()` starts the schedule again from the current time.
+- Usable as a wait source in `require("wait").any(...)`.
+
+### `time.timer(delay_ms)`
+- Returns a one-shot timer scheduled `delay_ms` milliseconds from creation (`delay_ms >= 0`).
+- `timer:wait()` waits until the deadline and returns `true` if it waited or `false` if already expired.
+- `timer:reset([delay_ms])` reschedules the timer from now, optionally updating its duration.
+- Usable as a wait source in `require("wait").any(...)`.
 
 ## Wall Clock
 

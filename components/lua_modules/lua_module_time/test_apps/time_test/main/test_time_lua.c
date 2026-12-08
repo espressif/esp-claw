@@ -5,6 +5,9 @@
  */
 #include "claw_test_lua.h"
 #include "claw_test_runner.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "lua_module_time.h"
 #include "unity.h"
 
@@ -33,4 +36,22 @@ TEST_CASE("time Lua module sleeps, ticks periodically and validates arguments", 
     };
     claw_test_lua_begin(&config);
     claw_test_lua_expect_file("time_basic.lua", NULL, CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("time.sleep_ms cancels promptly on job cancel", "[time]")
+{
+    const claw_test_lua_config_t config = {
+        .install = install,
+    };
+    claw_test_lua_begin(&config);
+
+    claw_lua_job_id_t job_id = {0};
+    claw_test_lua_submit_code("local time = require('time'); time.sleep_ms(5000)", NULL, job_id);
+    vTaskDelay(pdMS_TO_TICKS(30));
+
+    int64_t t0 = esp_timer_get_time();
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(claw_test_lua_runtime(), job_id, claw_test_lua_context()));
+    claw_test_lua_wait(job_id, CLAW_LUA_JOB_STOPPED, NULL);
+    int64_t elapsed_ms = (esp_timer_get_time() - t0) / 1000;
+    TEST_ASSERT_LESS_THAN_INT(200, (int)elapsed_ms);
 }

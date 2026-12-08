@@ -13,10 +13,9 @@
 #include <string.h>
 
 #include "claw_lua_module.h"
+#include "claw_lua_wait.h"
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
 #include "lauxlib.h"
 #include "mqtt_client.h"
 
@@ -94,7 +93,7 @@ typedef struct {
 struct lua_mqtt_client {
     esp_mqtt_client_handle_t native;
     lua_State *L;
-    QueueHandle_t queue;
+    claw_lua_event_queue_handle_t queue;
     lua_mqtt_event_t *incoming;
     lua_mqtt_owned_config_t owned;
     lua_mqtt_client_ud_t *owner_ud;
@@ -129,6 +128,13 @@ static void lua_mqtt_event_free(lua_mqtt_event_t *event)
     free(event->topic);
     free(event->payload);
     free(event);
+}
+
+static void lua_mqtt_event_drop_cb(void *item, void *user_ctx)
+{
+    (void)user_ctx;
+    lua_mqtt_event_t *event = *(lua_mqtt_event_t **)item;
+    lua_mqtt_event_free(event);
 }
 
 static void lua_mqtt_owned_config_free(lua_mqtt_owned_config_t *owned)
@@ -315,7 +321,7 @@ static void lua_mqtt_enqueue(lua_mqtt_client_t *client, lua_mqtt_event_t *event,
         lua_mqtt_event_free(event);
         return;
     }
-    if (xQueueSend(client->queue, &event, 0) == pdTRUE) {
+    if (claw_lua_event_queue_push(client->queue, &event)) {
         return;
     }
     atomic_fetch_add(&client->events_dropped, 1);
@@ -324,13 +330,13 @@ static void lua_mqtt_enqueue(lua_mqtt_client_t *client, lua_mqtt_event_t *event,
     }
     if (critical) {
         lua_mqtt_event_t *dropped = NULL;
-        if (xQueueReceive(client->queue, &dropped, 0) == pdTRUE) {
+        if (claw_lua_event_queue_pop(client->queue, &dropped)) {
             if (dropped->type == LUA_MQTT_EVENT_MESSAGE) {
                 atomic_fetch_add(&client->messages_dropped, 1);
             }
             lua_mqtt_event_free(dropped);
         }
-        if (xQueueSend(client->queue, &event, 0) == pdTRUE) {
+        if (claw_lua_event_queue_push(client->queue, &event)) {
             return;
         }
     }
@@ -514,11 +520,7 @@ static void lua_mqtt_close_now(lua_State *L, lua_mqtt_client_t *client)
     }
     lua_mqtt_incoming_reset(client);
     if (client->queue) {
-        lua_mqtt_event_t *event = NULL;
-        while (xQueueReceive(client->queue, &event, 0) == pdTRUE) {
-            lua_mqtt_event_free(event);
-        }
-        vQueueDelete(client->queue);
+        claw_lua_event_queue_delete(client->queue);
         client->queue = NULL;
     }
     for (int i = 0; i < LUA_MQTT_EVENT_MAX; i++) {
@@ -769,14 +771,33 @@ static void lua_mqtt_push_event(lua_State *L, const lua_mqtt_event_t *event)
     }
 }
 
+// Wait on the unified event queue so cancellation and job deadlines wake immediately.
+static bool lua_mqtt_receive(lua_State *L, lua_mqtt_client_t *client, lua_mqtt_event_t **event, uint32_t timeout_ms)
+{
+    if (!client->queue) {
+        return false;
+    }
+    if (claw_lua_event_queue_pop(client->queue, event)) {
+        return true;
+    }
+    if (timeout_ms == 0) {
+        return false;
+    }
+    claw_lua_wait_source_t src = claw_lua_event_queue_source(client->queue);
+    if (claw_lua_wait_one_try(L, &src, timeout_ms) != CLAW_LUA_WAIT_READY) {
+        return false;
+    }
+    return client->queue && claw_lua_event_queue_pop(client->queue, event);
+}
+
 static int lua_mqtt_dispatch(lua_State *L, lua_mqtt_client_t *client, int timeout_ms, int max_events, bool *closed)
 {
     int processed = 0;
     *closed = false;
     while (!claw_lua_runtime_stop_requested(L) && processed < max_events && client->queue) {
         lua_mqtt_event_t *event = NULL;
-        TickType_t wait = processed == 0 && timeout_ms > 0 ? pdMS_TO_TICKS(claw_lua_runtime_remaining_ms(L, (uint32_t)timeout_ms)) : 0;
-        if (xQueueReceive(client->queue, &event, wait) != pdTRUE) {
+        uint32_t wait_ms = (processed == 0 && timeout_ms > 0) ? (uint32_t)timeout_ms : 0;
+        if (!lua_mqtt_receive(L, client, &event, wait_ms)) {
             break;
         }
         int callback_ref = client->callback_refs[event->type];
@@ -879,7 +900,9 @@ static int lua_mqtt_client_stats(lua_State *L)
     lua_mqtt_set_integer(L, "messages_received", atomic_load(&client->messages_received));
     lua_mqtt_set_integer(L, "outbox_bytes", esp_mqtt_client_get_outbox_size(client->native));
     if (client->queue) {
-        lua_mqtt_set_integer(L, "queued_events", uxQueueMessagesWaiting(client->queue));
+        claw_lua_event_queue_stats_t qstats = {0};
+        claw_lua_event_queue_stats(client->queue, &qstats);
+        lua_mqtt_set_integer(L, "queued_events", (lua_Integer)qstats.count);
     }
     lua_pushstring(L, lua_mqtt_state_name(esp_mqtt_client_get_state(client->native)));
     lua_setfield(L, -2, "state");
@@ -1058,8 +1081,14 @@ static int lua_mqtt_client_new(lua_State *L)
     lua_pop(L, 1);
     lua_mqtt_parse_tls(L, 1, client, &config);
 
-    client->queue = xQueueCreate((UBaseType_t)queue_len, sizeof(lua_mqtt_event_t *));
-    if (!client->queue) {
+    const claw_lua_event_queue_config_t qcfg = {
+        .capacity = (size_t)queue_len,
+        .item_size = sizeof(lua_mqtt_event_t *),
+        .overflow = CLAW_LUA_EVENT_QUEUE_DROP_NEWEST,
+        .on_drop = lua_mqtt_event_drop_cb,
+        .kind = "mqtt.client",
+    };
+    if (claw_lua_event_queue_create(NULL, &qcfg, &client->queue) != ESP_OK) {
         goto fail;
     }
     client->native = esp_mqtt_client_init(&config);
@@ -1091,6 +1120,20 @@ static void lua_mqtt_exit_cleanup(lua_State *L)
     }
 }
 
+static bool lua_mqtt_wait_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    lua_mqtt_client_ud_t *ud = luaL_testudata(L, index, LUA_MQTT_CLIENT_MT);
+    if (!ud || !ud->client || ud->client->closed || !ud->client->queue) {
+        return false;
+    }
+    *out = claw_lua_event_queue_source(ud->client->queue);
+    return out->ops != NULL;
+}
+
+static const claw_lua_wait_adapter_t s_mqtt_wait_adapter = {
+    .get_source = lua_mqtt_wait_get_source,
+};
+
 int luaopen_mqtt(lua_State *L)
 {
     static const luaL_Reg methods[] = {
@@ -1108,6 +1151,7 @@ int luaopen_mqtt(lua_State *L)
         lua_newtable(L);
         luaL_setfuncs(L, methods, 0);
         lua_setfield(L, -2, "__index");
+        claw_lua_wait_register_metatable(L, -1, &s_mqtt_wait_adapter);
     }
     lua_pop(L, 1);
 

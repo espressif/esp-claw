@@ -97,10 +97,15 @@ command or changes process state:
   can find its path with `debug.getinfo(1, "S").source`. Function references,
   hooks, locals, upvalues and the registry are withheld because they could
   bypass the stop hook and module isolation.
+- `wait` is preloaded in every VM (`local wait = require("wait")`).
+  `wait.any(sources, [timeout_ms])` blocks until at least one wait-source
+  userdata in `sources` is ready, `timeout_ms` elapses (`nil` or `-1` waits
+  within the job deadline; `0` polls once), or the job terminates; it returns
+  a ready-set table `{[source] = true}` (empty on timeout).
 
 ### Job termination
 
-Cancellation raises `execution cancelled`; a job deadline raises `execution deadline exceeded`. Instruction hooks, module waits and callback dispatch use the same errors, with priority cancel > deadline > `os.exit`. Script `pcall` cannot turn termination into success.
+Cancellation raises `execution cancelled`; a job deadline raises `execution deadline exceeded`. Instruction hooks, unified waits (`claw_lua_wait.h`), and callback dispatch use the same errors, with priority cancel > deadline > `os.exit`. Cancelling a parent job cascades immediately to descendant scopes. Native objects with hardware or producer teardown may attach a LIFO `claw_lua_guard_t` that runs before `lua_close()`. Script `pcall` cannot turn termination into success.
 
 Modules release locks and temporary resources before raising. Per-operation timeouts, service shutdown and IPC cancellation keep their own results. Termination checks do not raise during cleanup. Failed or timed-out jobs log their name and the first error line as a console warning.
 
