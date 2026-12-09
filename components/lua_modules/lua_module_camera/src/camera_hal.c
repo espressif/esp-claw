@@ -22,6 +22,7 @@
 #include "esp_video_ioctl.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "linux/v4l2-controls.h"
 #include "linux/videodev2.h"
 
@@ -29,6 +30,9 @@
 #define CAMERA_SETTLE_TIMEOUT_MS   30000  /* settle at open time, allow slow SPI sensors */
 #define CAMERA_BUFFER_COUNT            CONFIG_LUA_MODULE_CAMERA_BUFFER_COUNT
 #define CAMERA_STREAM_SETTLE_FRAMES    3  /* reduced: 3 frames enough for AE/AWB stabilize */
+#if CONFIG_IDF_TARGET_ESP32P4 && !CONFIG_FREERTOS_UNICORE
+#define CAMERA_STREAMON_TASK_STACK_SIZE 4096
+#endif
 
 static const char *TAG = "camera_service";
 
@@ -66,6 +70,60 @@ static StaticSemaphore_t s_camera_lock_buf;
 static camera_state_t s_camera = {
     .fd = -1,
 };
+
+#if CONFIG_IDF_TARGET_ESP32P4 && !CONFIG_FREERTOS_UNICORE
+typedef struct {
+    int fd;
+    int ret;
+    int saved_errno;
+    SemaphoreHandle_t done;
+} camera_streamon_ctx_t;
+
+static void camera_streamon_cpu0_task(void *arg)
+{
+    camera_streamon_ctx_t *ctx = (camera_streamon_ctx_t *)arg;
+    int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+
+    ctx->ret = ioctl(ctx->fd, VIDIOC_STREAMON, &type);
+    ctx->saved_errno = errno;
+    xSemaphoreGive(ctx->done);
+    vTaskDelete(NULL);
+}
+#endif
+
+static int camera_streamon_locked(void)
+{
+    int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+
+#if CONFIG_IDF_TARGET_ESP32P4 && !CONFIG_FREERTOS_UNICORE
+    /* ESP32-P4 dw_gdma0 shared-private interrupt group is bound to the core that first claims a channel (e.g. DPI LCD on CPU0). */
+    if (xTaskGetCoreID(NULL) != 0) {
+        StaticSemaphore_t sem_buf;
+        camera_streamon_ctx_t ctx = {
+            .fd = s_camera.fd,
+            .ret = -1,
+            .saved_errno = ENOMEM,
+            .done = xSemaphoreCreateBinaryStatic(&sem_buf),
+        };
+        if (ctx.done == NULL) {
+            errno = ENOMEM;
+            return -1;
+        }
+        if (xTaskCreatePinnedToCore(camera_streamon_cpu0_task, "cam_streamon", CAMERA_STREAMON_TASK_STACK_SIZE,
+                                    &ctx, uxTaskPriorityGet(NULL), NULL, 0) == pdPASS) {
+            xSemaphoreTake(ctx.done, portMAX_DELAY);
+            vSemaphoreDelete(ctx.done);
+            errno = ctx.saved_errno;
+            return ctx.ret;
+        }
+        vSemaphoreDelete(ctx.done);
+        errno = ENOMEM;
+        return -1;
+    }
+#endif
+
+    return ioctl(s_camera.fd, VIDIOC_STREAMON, &type);
+}
 
 static esp_err_t camera_take_lock(TickType_t wait)
 {
@@ -511,8 +569,7 @@ static esp_err_t camera_open_locked(const char *dev_path, const camera_open_opts
         }
     }
 
-    int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-    if (ioctl(s_camera.fd, VIDIOC_STREAMON, &type) != 0) {
+    if (camera_streamon_locked() != 0) {
         ESP_LOGE(TAG, "VIDIOC_STREAMON failed (errno=%d)", errno);
         camera_close_locked();
         return ESP_FAIL;
