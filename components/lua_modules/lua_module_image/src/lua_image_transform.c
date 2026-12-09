@@ -20,30 +20,38 @@ static size_t lua_image_transform_bpp(lua_image_format_t format)
     return supported ? lua_image_format_bytes_per_pixel(format) : 0;
 }
 
-/* Source pixel index of the first pixel in output row oy, and the index step along that row. */
-static void lua_image_transform_row(const lua_image_rect_t *rect, int stride, int angle, int oy, ptrdiff_t *start, ptrdiff_t *step)
+/* Map output pixel (ox, oy) backward through output flips and clockwise rotation into src linear index. */
+static ptrdiff_t lua_image_transform_index(const lua_image_rect_t *rect, int stride, int angle,
+                                           bool flip_x, bool flip_y, int out_w, int out_h, int ox, int oy)
 {
+    int rx = flip_x ? (out_w - 1 - ox) : ox;
+    int ry = flip_y ? (out_h - 1 - oy) : oy;
+    int sx;
+    int sy;
+
     switch (angle) {
     case 90:
-        *start = (ptrdiff_t)(rect->y + rect->height - 1) * stride + rect->x + oy;
-        *step = -(ptrdiff_t)stride;
+        sx = ry;
+        sy = rect->height - 1 - rx;
         break;
     case 180:
-        *start = (ptrdiff_t)(rect->y + rect->height - 1 - oy) * stride + rect->x + rect->width - 1;
-        *step = -1;
+        sx = rect->width - 1 - rx;
+        sy = rect->height - 1 - ry;
         break;
     case 270:
-        *start = (ptrdiff_t)rect->y * stride + rect->x + rect->width - 1 - oy;
-        *step = stride;
+        sx = rect->width - 1 - ry;
+        sy = rx;
         break;
     default:
-        *start = (ptrdiff_t)(rect->y + oy) * stride + rect->x;
-        *step = 1;
+        sx = rx;
+        sy = ry;
         break;
     }
+    return (ptrdiff_t)(rect->y + sy) * stride + rect->x + sx;
 }
 
-esp_err_t lua_image_transform_view(lua_State *L, const lua_image_view_t *src, const lua_image_rect_t *rect, int angle, lua_image_view_t *out)
+esp_err_t lua_image_transform_view(lua_State *L, const lua_image_view_t *src, const lua_image_rect_t *rect,
+                                   int angle, bool flip_x, bool flip_y, lua_image_view_t *out)
 {
     if (src == NULL || rect == NULL || out == NULL || src->data == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -79,11 +87,11 @@ esp_err_t lua_image_transform_view(lua_State *L, const lua_image_view_t *src, co
     }
 
     for (int oy = 0; oy < out_height; oy++) {
-        ptrdiff_t index;
-        ptrdiff_t step;
+        ptrdiff_t index = lua_image_transform_index(rect, src->width, angle, flip_x, flip_y, out_width, out_height, 0, oy);
+        ptrdiff_t step = out_width > 1 ?
+                         lua_image_transform_index(rect, src->width, angle, flip_x, flip_y, out_width, out_height, 1, oy) - index : 1;
         uint8_t *row = buffer + (size_t)oy * row_bytes;
 
-        lua_image_transform_row(rect, src->width, angle, oy, &index, &step);
         if (step == 1) {
             memcpy(row, src->data + (size_t)index * bpp, row_bytes);
         } else if (bpp == 1) {

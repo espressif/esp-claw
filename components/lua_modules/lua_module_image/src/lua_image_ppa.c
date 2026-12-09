@@ -108,9 +108,9 @@ static bool lua_image_ppa_scale(int source, int target, uint16_t *scale_q4)
     return true;
 }
 
-/* Convert, crop to block, scale and rotate (PPA counter-clockwise) into a dst_width x dst_height output. */
+/* Convert, crop to block, scale, rotate (PPA counter-clockwise) and mirror into a dst_width x dst_height output. */
 static esp_err_t lua_image_ppa_run(lua_State *L, const lua_image_source_t *src, const lua_image_rect_t *block, ppa_srm_rotation_angle_t rotation,
-                                   lua_image_format_t dst_format, int dst_width, int dst_height, lua_image_view_t *out)
+                                   bool mirror_x, bool mirror_y, lua_image_format_t dst_format, int dst_width, int dst_height, lua_image_view_t *out)
 {
     ppa_srm_color_mode_t in_mode;
     ppa_srm_color_mode_t out_mode;
@@ -148,7 +148,8 @@ static esp_err_t lua_image_ppa_run(lua_State *L, const lua_image_source_t *src, 
             !lua_image_ppa_scale(block->height, swap ? dst_width : dst_height, &scale_y)) {
         return ESP_ERR_NOT_SUPPORTED;
     }
-    if ((size_t)src->width > SIZE_MAX / (size_t)src->height / in_bpp || (size_t)dst_width > SIZE_MAX / (size_t)dst_height / out_bpp) {
+    if ((size_t)src->width > SIZE_MAX / (size_t)src->height / in_bpp || (size_t)dst_width > SIZE_MAX / (size_t)dst_height / out_bpp ||
+            (size_t)dst_width > LUA_IMAGE_MAX_PIXELS / (size_t)dst_height) {
         return ESP_ERR_INVALID_SIZE;
     }
     size_t input_bytes = (size_t)src->width * (size_t)src->height * in_bpp;
@@ -188,6 +189,8 @@ static esp_err_t lua_image_ppa_run(lua_State *L, const lua_image_source_t *src, 
             .rotation_angle = rotation,
             .scale_x = (float)scale_x / 16.0f,
             .scale_y = (float)scale_y / 16.0f,
+            .mirror_x = mirror_x,
+            .mirror_y = mirror_y,
             .rgb_swap = rgb_swap,
             .byte_swap = byte_swap,
             .mode = PPA_TRANS_MODE_BLOCKING,
@@ -221,24 +224,28 @@ esp_err_t lua_image_ppa_transform(lua_State *L, const lua_image_source_t *src, l
         return ESP_ERR_NOT_SUPPORTED;
     }
     const lua_image_rect_t block = {.width = src->width, .height = src->height};
-    return lua_image_ppa_run(L, src, &block, PPA_SRM_ROTATION_ANGLE_0, dst_format, dst_width, dst_height, out);
+    return lua_image_ppa_run(L, src, &block, PPA_SRM_ROTATION_ANGLE_0, false, false, dst_format, dst_width, dst_height, out);
 }
 
-esp_err_t lua_image_ppa_crop_rotate(lua_State *L, const lua_image_source_t *src, const lua_image_rect_t *rect, int angle, lua_image_format_t dst_format,
-                                    lua_image_view_t *out)
+esp_err_t lua_image_ppa_srm(lua_State *L, const lua_image_source_t *src, const lua_image_ppa_srm_t *params, lua_image_view_t *out)
 {
     if (out == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (src == NULL || rect == NULL) {
+    if (src == NULL || params == NULL) {
         memset(out, 0, sizeof(*out));
         return ESP_ERR_NOT_SUPPORTED;
     }
+    if (params->angle != 0 && params->angle != 90 && params->angle != 180 && params->angle != 270) {
+        memset(out, 0, sizeof(*out));
+        return ESP_ERR_INVALID_ARG;
+    }
     /* Callers rotate clockwise; PPA angles are counter-clockwise. */
-    ppa_srm_rotation_angle_t rotation = angle == 90 ? PPA_SRM_ROTATION_ANGLE_270 : angle == 180 ? PPA_SRM_ROTATION_ANGLE_180 :
-                                        angle == 270 ? PPA_SRM_ROTATION_ANGLE_90 : PPA_SRM_ROTATION_ANGLE_0;
-    bool swap = angle == 90 || angle == 270;
-    return lua_image_ppa_run(L, src, rect, rotation, dst_format, swap ? rect->height : rect->width, swap ? rect->width : rect->height, out);
+    ppa_srm_rotation_angle_t rotation = params->angle == 90 ? PPA_SRM_ROTATION_ANGLE_270 :
+                                        params->angle == 180 ? PPA_SRM_ROTATION_ANGLE_180 :
+                                        params->angle == 270 ? PPA_SRM_ROTATION_ANGLE_90 : PPA_SRM_ROTATION_ANGLE_0;
+    return lua_image_ppa_run(L, src, &params->crop, rotation, params->flip_x, params->flip_y, params->dst_format,
+                             params->dst_width, params->dst_height, out);
 }
 #else
 esp_err_t lua_image_ppa_transform(lua_State *L, const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
@@ -255,14 +262,11 @@ esp_err_t lua_image_ppa_transform(lua_State *L, const lua_image_source_t *src, l
     return ESP_ERR_NOT_SUPPORTED;
 }
 
-esp_err_t lua_image_ppa_crop_rotate(lua_State *L, const lua_image_source_t *src, const lua_image_rect_t *rect, int angle, lua_image_format_t dst_format,
-                                    lua_image_view_t *out)
+esp_err_t lua_image_ppa_srm(lua_State *L, const lua_image_source_t *src, const lua_image_ppa_srm_t *params, lua_image_view_t *out)
 {
     (void)L;
     (void)src;
-    (void)rect;
-    (void)angle;
-    (void)dst_format;
+    (void)params;
     if (out != NULL) {
         memset(out, 0, sizeof(*out));
     }

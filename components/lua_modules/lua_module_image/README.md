@@ -11,9 +11,14 @@ Shared image type and conversion helpers for Lua. Frames produced by `camera` or
 - `image.convert(frame, format)` returns an `image.frame` in the requested
   `image.*` format.
 - `image.resize(frame, opts)` returns a new, independent `image.frame` scaled
-  to `opts.width` x `opts.height`. See "Example: resize" below.
-- `image.crop(frame, opts)` and `image.rotate(frame, angle[, opts])` return a new,
-  independent `image.frame`. See "Example: crop and rotate" below.
+  to `opts.width` x `opts.height` (with optional `opts.crop` to crop and scale
+  in one pass without allocating an intermediate cropped frame). See
+  "Example: resize" below.
+- `image.crop(frame, opts)`, `image.rotate(frame, angle[, opts])`, and
+  `image.flip(frame, mode[, opts])` return a new, independent `image.frame`.
+  `image.transform(frame, opts)` combines crop, scale, rotation, mirror, and
+  format conversion in one pass. See "Example: crop, rotate, flip and
+  transform" below.
 - `image.load_file(path)` reads an image file and returns an `image.frame`.
 - `image.save_file(path, frame)` saves a frame using the format implied by the
   file suffix, replacing any existing file. It returns
@@ -96,9 +101,11 @@ The converted result is a new `image.frame` view. Release views with `<close>`, 
 ## Example: resize
 
 `image.resize(frame, opts)` returns a new, independent `image.frame` at
-`opts.width` x `opts.height`. Optional `opts.format` selects the output
-(`image.RGB565` or `image.GRAY8` only; defaults to RGB565, or GRAY8 when the
-source is already gray). Optional `opts.filter` is `"nearest"` (default) or
+`opts.width` x `opts.height`. Optional `opts.crop = { x?, y?, width, height }`
+(`x` and `y` default to 0) scales only that rectangle in one pass without
+allocating an intermediate cropped frame. Optional `opts.format` selects the
+output (`image.RGB565` or `image.GRAY8` only; defaults to RGB565, or GRAY8 when
+the source is already gray). Optional `opts.filter` is `"nearest"` (default) or
 `"bilinear"`. Output dimensions follow the same 1920 x 1080 pixel cap as
 conversion.
 
@@ -110,6 +117,7 @@ do
     local small <close> = image.resize(frame, { width = 96, height = 96 })
 
     local probe <close> = image.resize(frame, {
+        crop   = { x = 80, y = 0, width = 480, height = 480 },
         width  = 64,
         height = 64,
         format = image.GRAY8,
@@ -122,11 +130,9 @@ do
 end
 ```
 
-On chips with a PPA (ESP32-P4, ESP32-S31), `filter = "bilinear"` runs on the PPA when both scale ratios are
-exact multiples of 1/16 (for example 640 × 480 to 320 × 240). Other ratios, the
-default `"nearest"` filter and RGB-to-gray output use the CPU.
+On chips with a PPA (ESP32-P4, ESP32-S31), `filter = "bilinear"` uses hardware acceleration when the alignment, format, and 1/16 scale rules below hold; otherwise the CPU path runs without an intermediate cropped frame.
 
-## Example: crop and rotate
+## Example: crop, rotate, flip and transform
 
 `image.crop(frame, opts)` copies the `opts.width` × `opts.height` rectangle
 whose top-left corner is `opts.x`, `opts.y` (both default to 0). The rectangle
@@ -136,13 +142,21 @@ must lie inside the frame.
 multiple of 90 and may be negative, so `-90` turns the image counter-clockwise.
 Width and height swap for 90 and 270 degrees.
 
-Both accept `opts.format` with the same rules as `image.resize`. On chips with
-a PPA the original buffer is converted, cropped and rotated in one pass. JPEG
-sources, RGB-to-gray output and YUV 4:2:2 crops with an odd `x` or `width` are
-first converted as a whole frame to the output format; that conversion is cached
-on the source frame until it is released, and the PPA (or the CPU without one)
-then crops and rotates it. On a 16 MB PSRAM board, release full-frame results
-promptly when working at 1280 × 720.
+`image.flip(frame, mode[, opts])` mirrors an image where `mode` is
+`"horizontal"`, `"vertical"`, or `"both"`.
+
+`image.transform(frame, opts)` combines crop, scale, rotation, mirror, and format
+conversion in one pass without creating intermediate cropped or rotated frames.
+Optional fields in `opts`:
+
+- `crop`: `{ x?, y?, width, height }` rectangle inside the source frame (defaults to the full frame).
+- `rotate`: clockwise angle in multiples of 90 degrees (defaults to `0`).
+- `width`, `height`: final output dimensions after rotation (must be provided together; defaults to the cropped size with `width`/`height` swapped for 90/270 degrees).
+- `flip_x`, `flip_y`: booleans mirroring horizontally / vertically in the final post-rotation output coordinate space (both default to `false`).
+- `filter`: `"nearest"` (default) or `"bilinear"`.
+- `format`: `image.RGB565` or `image.GRAY8`.
+
+The effective transform order is `crop -> scale -> rotate -> flip_x / flip_y`.
 
 ```lua
 local camera = require("camera")
@@ -152,12 +166,31 @@ do
     local frame <close> = camera.get_frame(1000)
     local square <close> = image.crop(frame, { x = 80, y = 0, width = 480, height = 480 })
     local upright <close> = image.rotate(square, 90)
+    local mirrored <close> = image.flip(upright, "horizontal")
 
-    -- 2x digital zoom: crop the centre, then scale it back up.
-    local centre <close> = image.crop(frame, { x = 160, y = 120, width = 320, height = 240 })
-    local zoom <close> = image.resize(centre, { width = 640, height = 480, filter = "bilinear" })
+    -- Single-pass 2x digital zoom + 90-degree rotation + horizontal mirror:
+    local view <close> = image.transform(frame, {
+        crop   = { x = 160, y = 120, width = 320, height = 240 },
+        rotate = 90,
+        width  = 480,
+        height = 640,
+        flip_x = true,
+        filter = "bilinear",
+    })
 end
 ```
+
+## PPA alignment and CPU fallback
+
+On chips with a Pixel-Processing Accelerator (ESP32-P4, ESP32-S31), `convert()`, `resize()`, `crop()`, `rotate()`, `flip()`, and `transform()` automatically use hardware SRM acceleration when all of the following hold, and fall back seamlessly to the CPU otherwise:
+
+- **Direct input formats**: `RGB565`, `RGB565_BE`, `RGB888`, `BGR888`, `GRAY8`, `YUYV`, and `UYVY`. `JPEG`/`MJPEG` sources are decoded once to a cached `RGB565` (or `GRAY8`) frame first, after which crop/scale/rotate/flip can run on the PPA.
+- **Output formats**: `RGB565`, `BGR888` (via `convert()`), and `GRAY8` (`GRAY8` source only; `RGB -> GRAY8` color matrix runs on CPU so global PPA coefficients stay untouched).
+- **Filter**: scaled operations use PPA only with `filter = "bilinear"`; unscaled `crop`/`rotate`/`flip` and `filter = "nearest"` always use `"nearest"` CPU semantics.
+- **Scale ratio**: both input-to-output scale ratios (before 90/270 axis swap) must be exact multiples of `1/16` in the range `[1/16, 256)`. Non-`1/16` ratios (such as `32x16` to `10x10`) fall back to the CPU.
+- **YUV 4:2:2 even geometry**: for `YUYV` and `UYVY` inputs, `source.width`, `crop.x`, and `crop.width` must all be even.
+- **Memory alignment**: PPA output buffers are allocated 64-byte DMA/cache-line aligned in internal or PSRAM memory; when a board enables flash encryption / strict MSPI DMA2D external-RAM alignment (which rejects PPA SRM on PSRAM buffers), the driver rejects the PPA transaction and falls back to the CPU.
+- **Caching vs. single-pass allocation**: unaligned `JPEG` decoding or non-direct `RGB -> GRAY8` conversion caches one canonical full-frame buffer on the source store until all views of that source are released; fused `crop + scale + rotate + flip` itself never allocates an intermediate cropped or rotated frame on either PPA or CPU. On a 16 MB PSRAM board, release full-frame results promptly when working at 1280 × 720.
 
 ## `image.load_file`
 

@@ -48,6 +48,8 @@ Pass exactly one configuration table. Board mode accepts only `device`; it canno
 - `sensor:name()` returns the board device name or, for an external sensor, the chip name.
 - `sensor:close()` releases the Lua handle and destroys external sensor instances. Repeated successful closes are harmless.
 
-Values are raw chip-specific readings, not normalized physical units. BMI270 `sens_time` is the sensor counter; ICM42670 and MPU6050 use system microseconds. Board sensor ranges follow board configuration; external sensor ranges depend on the selected chip.
+Values are raw chip-specific readings in the sensor's native axes, not normalized physical units or display-aligned axes. On calibrated boards, `board_manager.get_orientation().imu` provides the mapping from raw sensor axes to the upright display right-handed frame (`display_rhs`: `+X` right, `+Y` up, `+Z` out of screen toward the viewer). Uncalibrated boards return `nil, err` from `board_manager.get_orientation()`.
+
+BMI270 `sens_time` is the sensor counter; ICM42670 and MPU6050 use system microseconds. Board sensor ranges follow board configuration; external sensor ranges depend on the selected chip.
 
 Read methods raise errors after closing or when hardware access fails. Use `pcall` to handle errors. Lua garbage collection also finalizes handles, but explicit close is recommended. Retry a failed close before dropping the handle.

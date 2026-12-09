@@ -84,7 +84,15 @@ size_t claw_lua_buffer_capacity(claw_lua_buffer_handle_t handle)
 
 static void *native_alloc_reserved(size_t bytes, size_t alignment, uint32_t caps)
 {
-    size_t free_bytes = heap_caps_get_free_size(caps);
+    /* Match IDF's esp_heap_adjust_alignment_to_hw(): PSRAM regions do not carry DMA/cache-align cap bits. */
+    uint32_t query_caps = caps;
+#ifdef MALLOC_CAP_CACHE_ALIGNED
+    query_caps &= ~MALLOC_CAP_CACHE_ALIGNED;
+#endif
+    if (query_caps & MALLOC_CAP_SPIRAM) {
+        query_caps &= ~MALLOC_CAP_DMA;
+    }
+    size_t free_bytes = heap_caps_get_free_size(query_caps);
     if (free_bytes < bytes || free_bytes - bytes < CONFIG_CLAW_LUA_NATIVE_RESERVE_BYTES) {
         return NULL;
     }

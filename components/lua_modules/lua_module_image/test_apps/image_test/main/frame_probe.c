@@ -92,12 +92,17 @@ static void free_pattern(void *ctx, const uint8_t *data)
     free((void *)data);
 }
 
-// pattern(width, height, fourcc) creates an owned GREY or RGBP frame whose byte i is (i * 7 + 3) % 256.
+// pattern(width, height, fourcc) creates an owned GREY, RGBP, or YUYV frame whose byte i is (i * 7 + 3) % 256.
 static int frame_pattern(lua_State *L)
 {
     lua_Integer width = luaL_checkinteger(L, 1), height = luaL_checkinteger(L, 2);
     const char *fourcc = luaL_optstring(L, 3, "GREY");
-    size_t bpp = strcmp(fourcc, "RGBP") == 0 ? 2 : 1;
+    bool is_yuyv = strcmp(fourcc, "YUYV") == 0;
+    bool is_rgbp = strcmp(fourcc, "RGBP") == 0;
+    bool is_grey = strcmp(fourcc, "GREY") == 0;
+    luaL_argcheck(L, is_grey || is_rgbp || is_yuyv, 3, "expected GREY, RGBP, or YUYV");
+    luaL_argcheck(L, !is_yuyv || (width % 2) == 0, 1, "YUYV pattern requires even width");
+    size_t bpp = (is_rgbp || is_yuyv) ? 2 : 1;
     luaL_argcheck(L, width > 0 && width <= FRAME_PATTERN_MAX_SIDE && height > 0 && height <= FRAME_PATTERN_MAX_SIDE, 1, "expected 1..640 pixels");
     size_t bytes = (size_t)width * (size_t)height * bpp;
     lua_image_frame_handle_t frame = lua_image_prepare_frame(L);
