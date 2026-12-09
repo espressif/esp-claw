@@ -8,7 +8,6 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "display_service.h"
@@ -18,20 +17,8 @@
 EXT_RAM_BSS_ATTR system_ui_state_t s_ui;
 
 static const char *SYSTEM_UI_DISPLAY_OWNER_NAME = "system_ui";
-static int32_t s_touch_start_x;
-static int32_t s_touch_start_y;
-static display_service_touch_observer_handle_t s_touch_observer_handle;
-
-#define SYSTEM_UI_JOBS_SWIPE_EDGE_PX 32
-#define SYSTEM_UI_JOBS_SWIPE_TRIGGER_PX 54
-#define SYSTEM_UI_JOBS_SWIPE_HORIZONTAL_TOL_PX 48
 #define SYSTEM_UI_EVENT_TASK_STACK 6144
 #define SYSTEM_UI_EVENT_TASK_PRIO 4
-
-static int32_t system_ui_abs_i32(int32_t value)
-{
-    return value < 0 ? -value : value;
-}
 
 esp_err_t system_ui_callback_lock(void)
 {
@@ -58,59 +45,6 @@ esp_err_t system_ui_post_work_event(const system_ui_work_event_t *event, TickTyp
     ESP_RETURN_ON_FALSE(xQueueSend(s_ui.event_queue, event, wait_ticks) == pdTRUE, ESP_ERR_TIMEOUT, SYSTEM_UI_TAG,
                         "event queue full");
     return ESP_OK;
-}
-
-static void system_ui_handle_jobs_refresh_event(uint32_t generation)
-{
-    system_ui_task_item_t items[SYSTEM_UI_JOBS_MAX_ITEMS] = {0};
-    size_t count = 0;
-    system_ui_tasks_provider_cb_t provider_cb = NULL;
-    void *provider_user_ctx = NULL;
-
-    if (system_ui_callback_lock() == ESP_OK) {
-        provider_cb = s_ui.jobs_provider_cb;
-        provider_user_ctx = s_ui.jobs_provider_user_ctx;
-        system_ui_callback_unlock();
-    }
-
-    if (provider_cb != NULL) {
-        count = provider_cb(items, SYSTEM_UI_JOBS_MAX_ITEMS, provider_user_ctx);
-        if (count > SYSTEM_UI_JOBS_MAX_ITEMS) {
-            count = SYSTEM_UI_JOBS_MAX_ITEMS;
-        }
-    }
-
-    if (system_ui_lock() == ESP_OK) {
-        if (s_ui.started && generation == s_ui.generation) {
-            s_ui.jobs_refresh_running = false;
-            system_ui_jobs_refresh_snapshot_locked(items, count);
-            if (s_ui.jobs_refresh_pending) {
-                system_ui_jobs_request_refresh_locked();
-            }
-        }
-        system_ui_unlock();
-    }
-}
-
-static void system_ui_handle_jobs_action_event(const system_ui_work_event_t *event)
-{
-    if (event->generation != s_ui.generation) {
-        return;
-    }
-    if (event->jobs_action.stop_all) {
-        if (event->jobs_action.stop_all_cb != NULL) {
-            (void)event->jobs_action.stop_all_cb(event->jobs_action.stop_all_user_ctx);
-        }
-    } else if (event->jobs_action.action_cb != NULL && event->jobs_action.job_id[0]) {
-        (void)event->jobs_action.action_cb(event->jobs_action.job_id, event->jobs_action.action_user_ctx);
-    }
-    system_ui_handle_jobs_refresh_event(event->generation);
-    if (system_ui_lock() == ESP_OK) {
-        if (s_ui.started && event->generation == s_ui.generation) {
-            s_ui.jobs_stop_task_running = false;
-        }
-        system_ui_unlock();
-    }
 }
 
 static void system_ui_handle_network_status_event(const system_ui_work_event_t *event)
@@ -167,22 +101,8 @@ static void system_ui_event_task(void *arg)
         }
 
         switch (event.type) {
-        case SYSTEM_UI_WORK_EVENT_SHOW_JOBS:
-            if (system_ui_lock() == ESP_OK) {
-                if (s_ui.started && event.generation == s_ui.generation) {
-                    system_ui_jobs_set_visible_locked(true);
-                }
-                system_ui_unlock();
-            }
-            break;
         case SYSTEM_UI_WORK_EVENT_LAUNCHER_SELECT:
             system_ui_handle_launcher_select_event(event.generation);
-            break;
-        case SYSTEM_UI_WORK_EVENT_JOBS_REFRESH:
-            system_ui_handle_jobs_refresh_event(event.generation);
-            break;
-        case SYSTEM_UI_WORK_EVENT_JOBS_ACTION:
-            system_ui_handle_jobs_action_event(&event);
             break;
         case SYSTEM_UI_WORK_EVENT_NETWORK_STATUS:
             system_ui_handle_network_status_event(&event);
@@ -246,42 +166,6 @@ static void system_ui_stop_event_task(void)
     s_ui.event_task_stop = false;
 }
 
-static void system_ui_touch_observer_cb(const display_service_touch_snapshot_t *snapshot, void *user_ctx)
-{
-    (void)user_ctx;
-
-    if (snapshot == NULL || !s_ui.started) {
-        return;
-    }
-    if (snapshot->count > 0) {
-        const display_service_touch_point_t *point = &snapshot->points[0];
-        if (s_ui.touch_gesture == SYSTEM_UI_TOUCH_GESTURE_NONE) {
-            s_touch_start_x = point->x;
-            s_touch_start_y = point->y;
-            if (!display_service_has_exclusive_session() && system_ui_system_overlay_allowed() &&
-                    s_touch_start_y <= SYSTEM_UI_JOBS_SWIPE_EDGE_PX) {
-                s_ui.touch_gesture = SYSTEM_UI_TOUCH_GESTURE_SHOW_JOBS;
-            }
-        } else if (s_ui.touch_gesture == SYSTEM_UI_TOUCH_GESTURE_SHOW_JOBS && !s_ui.jobs_visible &&
-                   point->y - s_touch_start_y >= SYSTEM_UI_JOBS_SWIPE_TRIGGER_PX &&
-                   system_ui_abs_i32(point->x - s_touch_start_x) <= SYSTEM_UI_JOBS_SWIPE_HORIZONTAL_TOL_PX) {
-            system_ui_work_event_t event = {
-                .type = SYSTEM_UI_WORK_EVENT_SHOW_JOBS,
-                .generation = s_ui.generation,
-            };
-            (void)system_ui_post_work_event(&event, 0);
-            s_ui.touch_gesture = SYSTEM_UI_TOUCH_GESTURE_NONE;
-        }
-    } else {
-        s_ui.touch_gesture = SYSTEM_UI_TOUCH_GESTURE_NONE;
-    }
-}
-
-bool system_ui_system_overlay_allowed(void)
-{
-    return display_service_exclusive_allows_system_overlay();
-}
-
 static void system_ui_state_observer_cb(display_service_state_event_t event, void *user_ctx)
 {
     bool reload_home = false;
@@ -304,12 +188,6 @@ static void system_ui_state_observer_cb(display_service_state_event_t event, voi
 #endif
     switch (event) {
     case DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_LVGL_ENTERED:
-        if (!display_service_exclusive_allows_system_overlay()) {
-            if (s_ui.jobs_visible) {
-                system_ui_jobs_set_visible_locked(false);
-            }
-        }
-        break;
     case DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_RAW_ENTERED:
         break;
     case DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_LVGL_EXITED:
@@ -332,35 +210,12 @@ static void system_ui_state_observer_cb(display_service_state_event_t event, voi
     }
 }
 
-static bool system_ui_system_overlay_visible_locked(void)
-{
-    return s_ui.jobs_visible;
-}
-
-void system_ui_dummy_draw_suspend_for_overlay_locked(void)
-{
-    display_service_exclusive_raw_suspend_locked();
-}
-
-void system_ui_dummy_draw_resume_if_no_overlay_locked(void)
-{
-    if (!system_ui_system_overlay_visible_locked()) {
-        display_service_exclusive_raw_resume_locked();
-    }
-}
-
 static void system_ui_clear_callbacks_locked(void)
 {
     if (system_ui_callback_lock() != ESP_OK) {
         ESP_LOGW(SYSTEM_UI_TAG, "clear callbacks skipped: callback lock failed");
         return;
     }
-    s_ui.jobs_provider_cb = NULL;
-    s_ui.jobs_provider_user_ctx = NULL;
-    s_ui.jobs_action_cb = NULL;
-    s_ui.jobs_action_user_ctx = NULL;
-    s_ui.jobs_stop_all_cb = NULL;
-    s_ui.jobs_stop_all_user_ctx = NULL;
     s_ui.launcher_select_cb = NULL;
     s_ui.launcher_select_user_ctx = NULL;
     s_ui.launcher_request_pending = false;
@@ -372,8 +227,6 @@ static void system_ui_delete_ui_locked(void)
     s_ui.started = false;
     s_ui.home_reload_pending = false;
     display_service_set_default_screen_locked(NULL);
-    system_ui_delete_jobs_locked();
-    system_ui_delete_overlay_locked();
     system_ui_delete_home_locked();
 #if CONFIG_SYSTEM_UI_HOME_LOBSTER
     s_ui.get_agent_activity = NULL;
@@ -414,9 +267,6 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
     ESP_GOTO_ON_FALSE(s_ui.width > 0 && s_ui.height > 0, ESP_ERR_INVALID_STATE, fail, SYSTEM_UI_TAG,
                       "display resolution is invalid");
     ESP_GOTO_ON_ERROR(system_ui_start_event_task(), fail, SYSTEM_UI_TAG, "start event task failed");
-    s_touch_observer_handle = DISPLAY_SERVICE_TOUCH_OBSERVER_INVALID;
-    ESP_GOTO_ON_ERROR(display_service_add_touch_observer(system_ui_touch_observer_cb, NULL, &s_touch_observer_handle),
-                      fail, SYSTEM_UI_TAG, "add touch observer failed");
     ESP_GOTO_ON_ERROR(display_service_set_state_observer(system_ui_state_observer_cb, NULL), fail, SYSTEM_UI_TAG,
                       "set state observer failed");
     ESP_GOTO_ON_ERROR(system_ui_vibration_init(), fail, SYSTEM_UI_TAG, "init vibration failed");
@@ -431,12 +281,6 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
     ret = system_ui_create_home_locked();
     if (ret == ESP_OK) {
         display_service_set_default_screen_locked(s_ui.home_screen);
-    }
-    if (ret == ESP_OK) {
-        ret = system_ui_create_overlay_locked();
-    }
-    if (ret == ESP_OK) {
-        ret = system_ui_create_jobs_locked();
     }
     s_ui.started = ret == ESP_OK;
     system_ui_unlock();
@@ -462,18 +306,8 @@ static esp_err_t system_ui_teardown(void)
     } else {
         s_ui.started = false;
     }
-    if (s_touch_observer_handle != DISPLAY_SERVICE_TOUCH_OBSERVER_INVALID) {
-        if (display_service_is_started()) {
-            esp_err_t err = display_service_remove_touch_observer(s_touch_observer_handle);
-            if (err != ESP_OK) {
-                ESP_LOGW(SYSTEM_UI_TAG, "remove touch observer failed: %s", esp_err_to_name(err));
-            }
-        }
-        s_touch_observer_handle = DISPLAY_SERVICE_TOUCH_OBSERVER_INVALID;
-    }
     (void)display_service_set_state_observer(NULL, NULL);
     system_ui_vibration_deinit();
-    s_ui.touch_gesture = SYSTEM_UI_TOUCH_GESTURE_NONE;
     if (s_ui.display_session != NULL) {
         (void)display_service_close(s_ui.display_session);
         s_ui.display_session = NULL;
@@ -522,12 +356,6 @@ esp_err_t system_ui_set_callbacks(const system_ui_callbacks_t *callbacks, void *
     ESP_RETURN_ON_FALSE(callbacks != NULL, ESP_ERR_INVALID_ARG, SYSTEM_UI_TAG, "system UI callbacks missing");
     ESP_RETURN_ON_ERROR(system_ui_launcher_set_select_callback(callbacks->on_launcher_select, user_ctx), SYSTEM_UI_TAG,
                         "set launcher callback failed");
-    ESP_RETURN_ON_ERROR(system_ui_jobs_set_provider(callbacks->get_tasks, user_ctx), SYSTEM_UI_TAG,
-                        "set task provider failed");
-    ESP_RETURN_ON_ERROR(system_ui_jobs_set_action_callback(callbacks->on_stop_task, user_ctx), SYSTEM_UI_TAG,
-                        "set task action callback failed");
-    ESP_RETURN_ON_ERROR(system_ui_jobs_set_stop_all_callback(callbacks->on_stop_all_tasks, user_ctx), SYSTEM_UI_TAG,
-                        "set stop-all task callback failed");
     return ESP_OK;
 }
 
@@ -550,21 +378,6 @@ esp_err_t system_ui_update_network(const system_ui_network_state_t *state)
     strlcpy(network->ap_ip, state->ap_ip ? state->ap_ip : "", sizeof(network->ap_ip));
     strlcpy(network->ap_password, state->ap_password ? state->ap_password : "", sizeof(network->ap_password));
     return system_ui_post_work_event(&event, pdMS_TO_TICKS(100));
-}
-
-esp_err_t system_ui_set_activity(bool active)
-{
-    return system_ui_overlay_set_visible(active);
-}
-
-esp_err_t system_ui_show_task_panel(bool visible)
-{
-    return system_ui_jobs_set_visible(visible);
-}
-
-esp_err_t system_ui_refresh_tasks(void)
-{
-    return system_ui_jobs_request_refresh();
 }
 
 esp_err_t system_ui_lock(void)

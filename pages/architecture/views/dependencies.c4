@@ -25,7 +25,7 @@ views {
     include esp.rust with { title 'agent-framework'; description 'C ABI / Agent / Tools / Skills / Memory'; technology 'Rust'; navigateTo runtime }
 
     include esp.ui with { title '设备 UI · ui/'; description ''; technology '' }
-    include esp.ui.system_ui with { title 'system_ui'; description '可选 Launcher 与任务面板'; technology ''; navigateTo app_packages }
+    include esp.ui.system_ui with { title 'system_ui'; description '可选 Launcher 与主屏'; technology ''; navigateTo app_packages }
     include esp.media with { title '媒体 · media/'; description ''; technology '' }
     include esp.media.display_service with { title 'display_service'; description '显示与触摸资源'; technology '' }
     include esp.foundation with { title '基础能力 · foundation/'; description ''; technology '' }

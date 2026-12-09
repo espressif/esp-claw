@@ -46,7 +46,6 @@ typedef struct {
 
 typedef struct {
     bool started;
-    bool raw_suspended;
     SemaphoreHandle_t lock;
     display_service_info_t info;
     lv_display_t *display;
@@ -73,7 +72,7 @@ static bool display_service_session_valid_unlocked(display_service_session_handl
 
 static bool display_service_raw_active(void)
 {
-    return s_display.exclusive && s_display.exclusive->mode == DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW && !s_display.raw_suspended;
+    return s_display.exclusive && s_display.exclusive->mode == DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW;
 }
 
 static bool display_service_has_sessions_locked(void)
@@ -306,7 +305,6 @@ esp_err_t display_service_open(const display_service_session_config_t *config, d
             display_service_unlock();
             return err;
         }
-        s_display.raw_suspended = false;
     }
     *session = (struct display_service_session_t) {
         .active = true, .mode = config->mode, .flags = config->flags, .cleanup_cb = config->cleanup_cb, .user_ctx = config->user_ctx,
@@ -345,7 +343,6 @@ esp_err_t display_service_close(display_service_session_handle_t session)
         }
     } else if (mode == DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW) {
         display_service_delete_raw_input_blocker_locked();
-        s_display.raw_suspended = false;
     }
     if (was_exclusive) {
         s_display.exclusive = NULL;
@@ -439,7 +436,7 @@ esp_err_t display_service_session_raw_blit(display_service_session_handle_t sess
     if (err != ESP_OK) {
         return err;
     }
-    if (s_display.exclusive != session || s_display.raw_suspended) {
+    if (s_display.exclusive != session) {
         err = ESP_ERR_INVALID_STATE;
     } else if (blit->x_start < 0 || blit->y_start < 0 || blit->x_end <= blit->x_start || blit->y_end <= blit->y_start ||
                blit->x_end > s_display.info.width || blit->y_end > s_display.info.height) {
@@ -502,24 +499,6 @@ esp_err_t display_service_session_get_touch_snapshot(display_service_session_han
 bool display_service_has_exclusive_session(void)
 {
     return s_display.exclusive != NULL;
-}
-
-bool display_service_session_raw_ready(display_service_session_handle_t session)
-{
-    if (display_service_lock() != ESP_OK) {
-        return false;
-    }
-    bool ready = display_service_session_valid_unlocked(session) && session->mode == DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW &&
-                 s_display.exclusive == session && !s_display.raw_suspended;
-    display_service_unlock();
-    return ready;
-}
-
-bool display_service_exclusive_allows_system_overlay(void)
-{
-    const struct display_service_session_t *session = s_display.exclusive;
-
-    return !session || session->mode != DISPLAY_SERVICE_MODE_EXCLUSIVE_LVGL || (session->flags & DISPLAY_SERVICE_SESSION_FLAG_ALLOW_SYSTEM_OVERLAY);
 }
 
 esp_err_t display_service_lock(void)
@@ -626,25 +605,4 @@ void display_service_set_default_screen_locked(lv_obj_t *screen)
 lv_obj_t *display_service_default_screen(void)
 {
     return s_display.default_screen;
-}
-
-void display_service_exclusive_raw_suspend_locked(void)
-{
-    if (!display_service_raw_active()) {
-        return;
-    }
-    display_service_delete_raw_input_blocker_locked();
-    s_display.raw_suspended = true;
-    lv_obj_invalidate(lv_layer_top());
-}
-
-void display_service_exclusive_raw_resume_locked(void)
-{
-    if (!s_display.exclusive || s_display.exclusive->mode != DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW || !s_display.raw_suspended) {
-        return;
-    }
-    if (display_service_create_raw_input_blocker_locked() != ESP_OK) {
-        ESP_LOGE(TAG, "restore RAW input blocker failed");
-    }
-    s_display.raw_suspended = false;
 }

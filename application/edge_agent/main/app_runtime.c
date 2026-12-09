@@ -173,14 +173,6 @@ static esp_err_t read_startup_settings(app_config_handle_t settings, app_startup
     return ESP_OK;
 }
 
-static void lua_job_event(const char *job_id, claw_lua_job_status_t status, void *ctx)
-{
-    (void)job_id;
-    (void)status;
-    (void)ctx;
-    app_ui_refresh_tasks();
-}
-
 static esp_err_t create_lua_runtime(app_runtime_handle_t rt)
 {
     claw_lua_runtime_config_t config = CLAW_LUA_RUNTIME_DEFAULT_CONFIG();
@@ -190,7 +182,6 @@ static esp_err_t create_lua_runtime(app_runtime_handle_t rt)
     config.results_dir = rt->paths.lua_results_dir;
     config.command_module = APP_LUA_COMMAND_MODULE;
     config.hw_registry = rt->hardware;
-    config.on_job_event = lua_job_event;
     ESP_RETURN_ON_ERROR(claw_lua_runtime_create(&config, &rt->lua), TAG, "Create Lua runtime");
     const claw_app_service_config_t apps = {.runtime = rt->lua};
     return claw_app_service_create(&apps, &rt->apps);

@@ -7,109 +7,13 @@
 #include "sdkconfig.h"
 
 #if CONFIG_APP_SYSTEM_UI_ENABLE
-#include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include "cJSON.h"
 #include "esp_check.h"
 #include "esp_log.h"
 #include "system_ui.h"
 
 static const char *TAG = "app_ui";
 static const claw_execution_context_t s_launcher_context = {.source = CLAW_EXECUTION_SERVICE, .principal = "launcher"};
-
-static bool job_value_is_empty(const char *value)
-{
-    return !value || !value[0] || !strcmp(value, "(unnamed)") || !strcmp(value, "none");
-}
-
-static void set_job_title(system_ui_task_item_t *item, const char *path, const char *name, const char *job_id)
-{
-    const char *title = NULL;
-    if (!job_value_is_empty(path)) {
-        const char *slash = strrchr(path, '/');
-        title = slash ? slash + 1 : path;
-    }
-    if (job_value_is_empty(title) && !job_value_is_empty(name)) {
-        title = name;
-    }
-    if (job_value_is_empty(title)) {
-        title = job_id ? job_id : "";
-    }
-    size_t len = strlen(title);
-    if (len > 4 && !strcmp(title + len - 4, ".lua")) {
-        len -= 4;
-    }
-    snprintf(item->title, sizeof(item->title), "%.*s", (int)len, title);
-}
-
-static const char *job_string(const cJSON *item, const char *name)
-{
-    const char *text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, name));
-    return text ? text : "";
-}
-
-static size_t jobs_provider(system_ui_task_item_t *out, size_t max, void *ctx)
-{
-    claw_lua_runtime_handle_t lua = out && max ? app_runtime_acquire_lua(ctx) : NULL;
-    if (!lua) {
-        return 0;
-    }
-    char *json = NULL;
-    esp_err_t err = claw_lua_runtime_list(lua, &s_launcher_context, &json);
-    app_runtime_release(ctx);
-    if (err != ESP_OK) {
-        return 0;
-    }
-    cJSON *jobs = cJSON_Parse(json);
-    free(json);
-    size_t count = 0;
-    const cJSON *job;
-    cJSON_ArrayForEach(job, jobs) {
-        const char *status = job_string(job, "status");
-        if (strcmp(status, "queued") && strcmp(status, "running") && strcmp(status, "stopping")) {
-            continue;
-        }
-        if (count == max) {
-            break;
-        }
-        const char *id = job_string(job, "job_id");
-        strlcpy(out[count].id, id, sizeof(out[count].id));
-        set_job_title(&out[count], job_string(job, "path"), job_string(job, "name"), id);
-        strlcpy(out[count].status, status, sizeof(out[count].status));
-        const cJSON *elapsed = cJSON_GetObjectItemCaseSensitive(job, "elapsed_ms");
-        snprintf(out[count].detail, sizeof(out[count].detail), "%.1fs %s", cJSON_GetNumberValue(elapsed) / 1000.0,
-                 job_string(job, "exclusive"));
-        ++count;
-    }
-    cJSON_Delete(jobs);
-    return count;
-}
-
-static esp_err_t cancel_jobs(app_runtime_handle_t runtime, const char *job_id)
-{
-    claw_lua_runtime_handle_t lua = app_runtime_acquire_lua(runtime);
-    if (!lua) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    esp_err_t err = job_id ? claw_lua_runtime_cancel(lua, job_id, &s_launcher_context)
-                    : claw_lua_runtime_cancel_all(lua, NULL, &s_launcher_context);
-    app_runtime_release(runtime);
-    if (err == ESP_OK) {
-        (void)system_ui_refresh_tasks();
-    }
-    return err;
-}
-
-static esp_err_t stop_job(const char *job_id, void *ctx)
-{
-    return job_id ? cancel_jobs(ctx, job_id) : ESP_ERR_INVALID_ARG;
-}
-
-static esp_err_t stop_all_jobs(void *ctx)
-{
-    return cancel_jobs(ctx, NULL);
-}
 
 static bool action_is_lua_script(const char *action)
 {
@@ -189,9 +93,6 @@ esp_err_t app_ui_start(app_runtime_handle_t runtime)
 #endif
     const system_ui_callbacks_t callbacks = {
         .on_launcher_select = launcher_select,
-        .get_tasks = jobs_provider,
-        .on_stop_task = stop_job,
-        .on_stop_all_tasks = stop_all_jobs,
     };
     return system_ui_set_callbacks(&callbacks, runtime);
 }
@@ -213,11 +114,6 @@ esp_err_t app_ui_set_network_status(wifi_manager_handle_t wifi, const wifi_manag
     }
 #endif
     return system_ui_update_network(&state);
-}
-
-void app_ui_refresh_tasks(void)
-{
-    (void)system_ui_refresh_tasks();
 }
 
 void app_ui_reload_home(void)
@@ -244,10 +140,6 @@ esp_err_t app_ui_set_network_status(wifi_manager_handle_t wifi, const wifi_manag
     (void)wifi;
     (void)status;
     return ESP_OK;
-}
-
-void app_ui_refresh_tasks(void)
-{
 }
 
 void app_ui_reload_home(void)

@@ -281,11 +281,10 @@ static int lua_lvgl_init(lua_State *L)
     err = display_service_open(&(display_service_session_config_t) {
         .owner_name = "lua_lvgl",
         .mode = DISPLAY_SERVICE_MODE_EXCLUSIVE_LVGL,
-        .flags = DISPLAY_SERVICE_SESSION_FLAG_RESTORE_DEFAULT_ON_RELEASE |
-                 DISPLAY_SERVICE_SESSION_FLAG_ALLOW_SYSTEM_OVERLAY,
-                 .cleanup_cb = lua_lvgl_session_cleanup_cb,
-                 .exit_request_cb = lua_lvgl_exit_request_cb,
-                 .user_ctx = lv,
+        .flags = DISPLAY_SERVICE_SESSION_FLAG_RESTORE_DEFAULT_ON_RELEASE,
+        .cleanup_cb = lua_lvgl_session_cleanup_cb,
+        .exit_request_cb = lua_lvgl_exit_request_cb,
+        .user_ctx = lv,
         .display_config = {
             .buffer_lines = (uint32_t)buffer_lines,
             .tick_ms = (uint32_t)tick_ms,

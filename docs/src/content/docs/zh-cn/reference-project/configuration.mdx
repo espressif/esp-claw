@@ -79,7 +79,7 @@ curl 'http://esp-claw.local/api/config/operations?operation_id=12'
 
 除上述运行时可改的 NVS 配置外，部分行为由编译期 **Kconfig**（`menuconfig`）控制，未提供运行时修改方法，修改后需重新编译固件：
 
-- **`APP_SYSTEM_UI_ENABLE`**：启用 LVGL System UI（Launcher、状态与任务面板）。仅带 LCD 的板型可用，且默认开启。
+- **`APP_SYSTEM_UI_ENABLE`**：启用 LVGL System UI（Launcher 与状态）。仅带 LCD 的板型可用，且默认开启。
 - **`APP_ENABLE_CLI`**、**`APP_EVENT_ROUTER`**、**`APP_SCHEDULER`**、**`APP_TIME_SYNC`**、**`APP_MCP_SERVER`**：决定是否将控制台、事件路由、调度器、时间同步和 MCP 服务编入固件。
 - **`APP_LUA_MODULE_*`**／**`APP_LUA_DRIVER_*`**：选择编入固件的 Lua 模块与驱动。
 - **`CLAW_IM_*`**：选择 IM 后端（QQ、飞书、Telegram、微信、本地/Web IM）。

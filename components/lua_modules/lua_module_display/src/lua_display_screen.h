@@ -31,7 +31,6 @@ typedef struct {
     display_service_session_handle_t pending_session; /*!< Session whose close failed during open rollback */
     lua_display_input_handle_t input;                 /*!< Input queue, or NULL once closed */
     int64_t last_begin_us;                            /*!< Time the previous frame began; 0 before the first */
-    bool suspended;                                   /*!< A RAW call found drawing suspended by a system overlay */
 } lua_display_screen_t;
 
 /**

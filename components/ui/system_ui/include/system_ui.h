@@ -18,7 +18,7 @@ extern "C" {
 #endif
 
 /**
- * @brief Start the system UI, display session, event task and overlays
+ * @brief Start the system UI, display session and event task
  *
  *        Idempotent when already started. Rolls back partial initialization on error.
  *
@@ -83,7 +83,7 @@ esp_err_t system_ui_show_home(void);
 esp_err_t system_ui_reload_home(void);
 
 /**
- * @brief Register launcher and task-panel integration callbacks
+ * @brief Register launcher integration callbacks
  *
  * @param[in] callbacks  Callback table
  * @param[in] user_ctx   Opaque context passed to all callbacks
@@ -111,40 +111,6 @@ esp_err_t system_ui_set_callbacks(const system_ui_callbacks_t *callbacks, void *
  *       - ESP_ERR_TIMEOUT        Event queue remained full past the internal wait limit
  */
 esp_err_t system_ui_update_network(const system_ui_network_state_t *state);
-
-/**
- * @brief Show or hide the system activity overlay
- *
- * @param[in] active  True to show and animate the overlay, false to hide and pause it
- *
- * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_STATE  System UI or overlay is not ready
- *       - Others                 Error from display_service_lock()
- */
-esp_err_t system_ui_set_activity(bool active);
-
-/**
- * @brief Show or hide the running-tasks overlay panel
- *
- * @param[in] visible  True to show the task panel, false to hide it
- *
- * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_STATE  System UI or task panel is not ready
- *       - Others                 Error from display_service_lock()
- */
-esp_err_t system_ui_show_task_panel(bool visible);
-
-/**
- * @brief Request an asynchronous refresh of the task panel contents
- *
- * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_STATE  System UI or task panel is not ready
- *       - Others                 Error from display_service_lock()
- */
-esp_err_t system_ui_refresh_tasks(void);
 
 /**
  * @brief Trigger a short haptic click feedback pulse if supported by the board

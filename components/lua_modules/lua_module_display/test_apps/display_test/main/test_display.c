@@ -301,29 +301,6 @@ TEST_CASE("display RAW failure: owned buffers resend the screen, lent buffers ar
     TEST_ASSERT_EQUAL(ESP_OK, display_snapshot(screen, &pixels));
     TEST_ASSERT_EACH_EQUAL_HEX8(0, pixels, DISPLAY_ROW_BYTES);
 
-    // A frame drawn across a suspend is still shown, but neither it nor a buffer handed back after one is trusted,
-    // even when it is the same buffer.
-    for (int across = 1; across >= 0; --across) {
-        TEST_ASSERT_EQUAL(ESP_OK, display_begin(screen, false, (canvas2d_color_t) {
-            0
-        }, false));
-        TEST_ASSERT_EQUAL(ESP_OK, canvas2d_fill_rect(display_canvas(screen), 0, 0, DISPLAY_ROW_WIDTH, 1, &paint));
-        if (across) {
-            display_test_raw_suspend();
-        }
-        TEST_ASSERT_EQUAL(ESP_OK, display_present(screen, false, &updated));
-        if (!across) {
-            display_test_raw_suspend();
-        }
-        memset(frames, 0xAA, sizeof(frames));
-        TEST_ASSERT_EQUAL(ESP_OK, display_begin(screen, false, (canvas2d_color_t) {
-            0
-        }, false));
-        TEST_ASSERT_TRUE(display_frame_lost(screen));
-        TEST_ASSERT_EQUAL(ESP_OK, display_present(screen, true, &updated));
-        TEST_ASSERT_EQUAL(ESP_OK, display_snapshot(screen, &pixels));
-        TEST_ASSERT_EACH_EQUAL_HEX8(0, pixels, DISPLAY_ROW_BYTES);
-    }
     TEST_ASSERT_EQUAL(ESP_OK, display_delete(screen));
     display_test_raw_reset();
 }

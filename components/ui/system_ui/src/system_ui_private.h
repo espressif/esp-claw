@@ -30,8 +30,6 @@ extern "C" {
 #define SYSTEM_UI_DEFAULT_BUFFER_LINES 40
 #define SYSTEM_UI_DEFAULT_TICK_MS 5
 #define SYSTEM_UI_DEFAULT_TASK_PERIOD_MS 10
-#define SYSTEM_UI_TASK_STACK 8192
-#define SYSTEM_UI_TASK_PRIO 5
 #define SYSTEM_UI_STOP_TIMEOUT_MS 5000
 #define SYSTEM_UI_DEFAULT_FONT_PATH "fonts/NotoSansSC-Regular-sub.ttf"
 #define SYSTEM_UI_DEFAULT_FONT_SIZE 24
@@ -42,7 +40,6 @@ extern "C" {
 #define SYSTEM_UI_LAUNCHER_TITLE_LEN APP_REGISTRY_LAUNCHER_TITLE_BYTES
 #define SYSTEM_UI_LAUNCHER_ARGS_LEN APP_REGISTRY_LAUNCHER_ARGS_BYTES
 #define SYSTEM_UI_LAUNCHER_MAX_TILES 16
-#define SYSTEM_UI_JOBS_MAX_ITEMS 8
 #define SYSTEM_UI_EVENT_QUEUE_LEN 12
 
 #ifndef SYSTEM_UI_THEME_PIXEL_MONO_INVERTED
@@ -123,17 +120,9 @@ typedef struct {
 
 typedef enum {
     SYSTEM_UI_WORK_EVENT_STOP = 0,
-    SYSTEM_UI_WORK_EVENT_SHOW_JOBS,
     SYSTEM_UI_WORK_EVENT_LAUNCHER_SELECT,
-    SYSTEM_UI_WORK_EVENT_JOBS_REFRESH,
-    SYSTEM_UI_WORK_EVENT_JOBS_ACTION,
     SYSTEM_UI_WORK_EVENT_NETWORK_STATUS,
 } system_ui_work_event_type_t;
-
-typedef enum {
-    SYSTEM_UI_TOUCH_GESTURE_NONE = 0,
-    SYSTEM_UI_TOUCH_GESTURE_SHOW_JOBS,
-} system_ui_touch_gesture_t;
 
 #define SYSTEM_UI_WIFI_SSID_CAPACITY 33
 #define SYSTEM_UI_WIFI_PASSWORD_CAPACITY 64
@@ -161,27 +150,9 @@ typedef struct {
     system_ui_work_event_type_t type;
     uint32_t generation;
     union {
-        struct {
-            bool stop_all;
-            char job_id[SYSTEM_UI_TASK_ID_LEN];
-            system_ui_task_action_cb_t action_cb;
-            void *action_user_ctx;
-            system_ui_tasks_stop_all_cb_t stop_all_cb;
-            void *stop_all_user_ctx;
-        } jobs_action;
         system_ui_network_snapshot_t network_status;
     };
 } system_ui_work_event_t;
-
-typedef struct {
-    lv_obj_t *row;
-    lv_obj_t *title;
-    lv_obj_t *status;
-    lv_obj_t *detail;
-    lv_obj_t *stop_button;
-    lv_obj_t *stop_label;
-    char job_id[SYSTEM_UI_TASK_ID_LEN];
-} system_ui_jobs_row_t;
 
 #if CONFIG_SYSTEM_UI_HOME_LOBSTER
 typedef struct system_ui_home_lobster_t *system_ui_home_lobster_handle_t;
@@ -201,28 +172,6 @@ typedef struct {
     system_ui_agent_activity_cb_t get_agent_activity;
     void *agent_activity_ctx;
 #endif
-    lv_obj_t *overlay_root;
-    lv_obj_t *overlay_dot;
-    lv_timer_t *overlay_timer;
-    lv_obj_t *jobs_root;
-    lv_obj_t *jobs_panel;
-    lv_obj_t *jobs_list;
-    lv_obj_t *jobs_empty_label;
-    lv_obj_t *jobs_stop_all_button;
-    lv_obj_t *jobs_stop_all_label;
-    system_ui_tasks_provider_cb_t jobs_provider_cb;
-    void *jobs_provider_user_ctx;
-    system_ui_task_action_cb_t jobs_action_cb;
-    void *jobs_action_user_ctx;
-    system_ui_tasks_stop_all_cb_t jobs_stop_all_cb;
-    void *jobs_stop_all_user_ctx;
-    bool jobs_stop_task_running;
-    bool jobs_refresh_running;
-    bool jobs_refresh_pending;
-    bool jobs_snapshot_valid;
-    size_t jobs_item_count;
-    system_ui_task_item_t jobs_items[SYSTEM_UI_JOBS_MAX_ITEMS];
-    system_ui_jobs_row_t jobs_rows[SYSTEM_UI_JOBS_MAX_ITEMS];
     system_ui_launcher_select_cb_t launcher_select_cb;
     void *launcher_select_user_ctx;
     /* Latest launcher tap, guarded by callback_mutex; a newer tap replaces an unhandled one. */
@@ -249,8 +198,6 @@ typedef struct {
     bool started;
     atomic_bool event_task_stop;
     bool home_reload_pending;
-    system_ui_touch_gesture_t touch_gesture;
-    bool jobs_visible;
     system_ui_network_snapshot_t network;
     char font_path[SYSTEM_UI_PATH_MAX];
 } system_ui_state_t;
@@ -288,41 +235,20 @@ esp_err_t system_ui_launcher_load_locked(void);
 esp_err_t system_ui_launcher_create_pages_locked(void);
 void system_ui_launcher_delete_locked(void);
 
-esp_err_t system_ui_create_overlay_locked(void);
-void system_ui_delete_overlay_locked(void);
-
 esp_err_t system_ui_vibration_init(void);
 void system_ui_vibration_deinit(void);
 void system_ui_add_click_feedback(lv_obj_t *obj);
-
-esp_err_t system_ui_create_jobs_locked(void);
-void system_ui_delete_jobs_locked(void);
-void system_ui_jobs_set_visible_locked(bool visible);
-void system_ui_jobs_request_refresh_locked(void);
-
-void system_ui_dummy_draw_suspend_for_overlay_locked(void);
-void system_ui_dummy_draw_resume_if_no_overlay_locked(void);
-bool system_ui_system_overlay_allowed(void);
 
 void system_ui_create_font_locked(const char *font_path, uint32_t font_size);
 void system_ui_destroy_font_locked(void);
 
 esp_err_t system_ui_post_work_event(const system_ui_work_event_t *event, TickType_t wait_ticks);
-void system_ui_jobs_refresh_snapshot_locked(const system_ui_task_item_t *items, size_t count);
 esp_err_t system_ui_lock(void);
 void system_ui_unlock(void);
 esp_err_t system_ui_callback_lock(void);
 void system_ui_callback_unlock(void);
 
-esp_err_t system_ui_overlay_set_visible(bool visible);
 esp_err_t system_ui_launcher_set_select_callback(system_ui_launcher_select_cb_t cb, void *user_ctx);
-esp_err_t system_ui_jobs_set_provider(system_ui_tasks_provider_cb_t cb, void *user_ctx);
-esp_err_t system_ui_jobs_set_action_callback(system_ui_task_action_cb_t cb, void *user_ctx);
-esp_err_t system_ui_jobs_set_stop_all_callback(system_ui_tasks_stop_all_cb_t cb, void *user_ctx);
-esp_err_t system_ui_jobs_request_refresh(void);
-esp_err_t system_ui_jobs_set_visible(bool visible);
-bool system_ui_jobs_is_visible(void);
-
 #ifdef __cplusplus
 }
 #endif

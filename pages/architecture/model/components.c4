@@ -103,7 +103,7 @@ model {
       description '源码职责域；分组本身不是运行实例'
       metadata { source 'components/ui/' }
       system_ui = component 'system_ui' {
-        description 'Launcher、主屏与任务面板；Mosaico 首页根据 Session 活动快照播放龙虾动画'
+        description 'Launcher 与主屏；Mosaico 首页根据 Session 活动快照播放龙虾动画'
         metadata { source 'components/ui/system_ui/' }
       }
       claw_console = component 'claw_console' {

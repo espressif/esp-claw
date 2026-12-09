@@ -61,7 +61,6 @@ typedef void (*display_service_scene_cleanup_cb_t)(void *owner_ctx, void *user_c
 
 typedef enum {
     DISPLAY_SERVICE_SCENE_FLAG_RESTORE_DEFAULT_ON_RELEASE = 1 << 0,
-    DISPLAY_SERVICE_SCENE_FLAG_ALLOW_SYSTEM_OVERLAY       = 1 << 1,
 } display_service_scene_flags_t;
 
 typedef struct {
@@ -136,8 +135,6 @@ typedef struct {
     bool adapter_initialized;
     bool adapter_started;
     bool dummy_draw_enabled;
-    bool dummy_draw_suspended;
-    uint32_t raw_frame_generation; /* Bumped on each RAW suspend: others may draw into lent panel buffers */
 } display_service_state_t;
 
 EXT_RAM_BSS_ATTR static display_service_state_t s_display;
@@ -149,7 +146,6 @@ static esp_err_t display_service_scene_release(void *owner_ctx);
 static esp_err_t display_service_scene_release_with_cleanup(void *owner_ctx,
                                                             display_service_scene_cleanup_cb_t cleanup_cb,
                                                             void *cleanup_user_ctx);
-static bool display_service_scene_allows_system_overlay(void);
 static esp_err_t display_service_enter_dummy_draw(const char *owner);
 static esp_err_t display_service_exit_dummy_draw(const char *owner);
 static esp_err_t display_service_dummy_draw_blit(const char *owner,
@@ -160,8 +156,6 @@ static esp_err_t display_service_dummy_draw_blit(const char *owner,
                                                  const void *frame_buffer,
                                                  size_t stride_bytes,
                                                  bool wait);
-static void display_service_dummy_draw_suspend_locked(void);
-static void display_service_dummy_draw_resume_locked(void);
 static bool display_service_dummy_owner_matches(const char *owner);
 static bool display_service_session_valid_unlocked(display_service_session_handle_t session);
 
@@ -302,9 +296,6 @@ static uint32_t display_service_session_flags_to_scene_flags(uint32_t flags)
 
     if (flags & DISPLAY_SERVICE_SESSION_FLAG_RESTORE_DEFAULT_ON_RELEASE) {
         scene_flags |= DISPLAY_SERVICE_SCENE_FLAG_RESTORE_DEFAULT_ON_RELEASE;
-    }
-    if (flags & DISPLAY_SERVICE_SESSION_FLAG_ALLOW_SYSTEM_OVERLAY) {
-        scene_flags |= DISPLAY_SERVICE_SCENE_FLAG_ALLOW_SYSTEM_OVERLAY;
     }
     return scene_flags;
 }
@@ -812,7 +803,6 @@ void display_service_stop(void)
     s_display.scene_owner_name[0] = '\0';
     s_display.scene_flags = 0;
     s_display.dummy_draw_enabled = false;
-    s_display.dummy_draw_suspended = false;
 }
 
 bool display_service_is_started(void)
@@ -1012,7 +1002,7 @@ static esp_err_t display_service_raw_frame_lock(display_service_session_handle_t
         return ret;
     }
     if (!s_display.dummy_draw_enabled || !display_service_dummy_owner_matches(session->owner_name) ||
-            s_display.display == NULL || s_display.dummy_draw_suspended) {
+            s_display.display == NULL) {
         ret = ESP_ERR_INVALID_STATE;
     } else if (s_display.info.raw_frame_count == 0) {
         ret = ESP_ERR_NOT_SUPPORTED;
@@ -1034,7 +1024,6 @@ esp_err_t display_service_session_raw_frame_acquire(display_service_session_hand
         return ret;
     }
     frame->pixels = esp_lv_adapter_dummy_draw_get_free_buf(s_display.display);
-    frame->generation = s_display.raw_frame_generation;
     display_service_unlock();
     display_service_dummy_unlock();
     return frame->pixels != NULL ? ESP_OK : ESP_ERR_NOT_SUPPORTED;
@@ -1074,23 +1063,6 @@ esp_err_t display_service_session_get_touch_snapshot(display_service_session_han
 bool display_service_has_exclusive_session(void)
 {
     return s_display.scene_owner != NULL || s_display.dummy_draw_enabled;
-}
-
-bool display_service_session_raw_ready(display_service_session_handle_t session)
-{
-    if (display_service_lock() != ESP_OK) {
-        return false;
-    }
-    bool ready = display_service_session_valid_unlocked(session) && session->mode == DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW &&
-                 s_display.dummy_draw_enabled && display_service_dummy_owner_matches(session->owner_name) &&
-                 s_display.display != NULL && !s_display.dummy_draw_suspended;
-    display_service_unlock();
-    return ready;
-}
-
-bool display_service_exclusive_allows_system_overlay(void)
-{
-    return s_display.scene_owner == NULL || display_service_scene_allows_system_overlay();
 }
 
 esp_err_t display_service_lock(void)
@@ -1285,11 +1257,6 @@ static esp_err_t display_service_scene_release_with_cleanup(void *owner_ctx,
     return display_service_scene_release_internal(owner_ctx, cleanup_cb, cleanup_user_ctx);
 }
 
-static bool display_service_scene_allows_system_overlay(void)
-{
-    return (s_display.scene_flags & DISPLAY_SERVICE_SCENE_FLAG_ALLOW_SYSTEM_OVERLAY) != 0;
-}
-
 static esp_err_t display_service_enter_dummy_draw(const char *owner)
 {
     esp_err_t ret;
@@ -1332,7 +1299,6 @@ static esp_err_t display_service_enter_dummy_draw(const char *owner)
     if (ret == ESP_OK) {
         s_display.dummy_owner = owner;
         s_display.dummy_draw_enabled = true;
-        s_display.dummy_draw_suspended = false;
         entered = true;
         ESP_LOGI(TAG, "dummy draw entered: owner=%s", owner);
     } else {
@@ -1368,14 +1334,14 @@ static esp_err_t display_service_exit_dummy_draw(const char *owner)
         display_service_dummy_unlock();
         return ret;
     }
-    /* Restore visibility before releasing RAW ownership, including overlay suspension. */
+    /* Restore visibility before releasing RAW ownership. */
     ret = s_display.panel ? esp_lcd_panel_disp_on_off(s_display.panel, true) : ESP_ERR_INVALID_STATE;
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "restore panel visibility failed: %s", esp_err_to_name(ret));
         ret = ESP_OK; /* Best effort: RAW ownership must still be released */
     }
     display_service_delete_dummy_input_blocker_locked();
-    if (s_display.display != NULL && !s_display.dummy_draw_suspended) {
+    if (s_display.display != NULL) {
         ret = esp_lv_adapter_set_dummy_draw(s_display.display, false);
     }
     if (ret == ESP_OK) {
@@ -1385,7 +1351,6 @@ static esp_err_t display_service_exit_dummy_draw(const char *owner)
         s_display.raw_staging_bytes = 0;
         s_display.dummy_owner = NULL;
         s_display.dummy_draw_enabled = false;
-        s_display.dummy_draw_suspended = false;
         should_stop = display_service_should_auto_stop_locked();
         exited = true;
     }
@@ -1526,7 +1491,7 @@ static esp_err_t display_service_dummy_draw_blit(const char *owner,
         return ret;
     }
     if (!s_display.dummy_draw_enabled || !display_service_dummy_owner_matches(owner) ||
-            s_display.display == NULL || s_display.dummy_draw_suspended) {
+            s_display.display == NULL) {
         ret = ESP_ERR_INVALID_STATE;
     } else if (x_start < 0 || y_start < 0 || x_end <= x_start || y_end <= y_start ||
                x_end > s_display.info.width || y_end > s_display.info.height ||
@@ -1534,7 +1499,7 @@ static esp_err_t display_service_dummy_draw_blit(const char *owner,
         ret = ESP_ERR_INVALID_ARG;
     }
     /* Transfer under the RAW lock only: holding the LVGL lock for a whole frame would stall touch input and
-     * the UI task. Stopping takes the RAW lock first; a suspend in between makes the adapter refuse the rest. */
+     * the UI task. Stopping takes the RAW lock first. */
     display_service_unlock();
     if (ret == ESP_OK) {
         const size_t row_bytes = (size_t)(x_end - x_start) * (s_display.info.bits_per_pixel / 8);
@@ -1547,49 +1512,4 @@ static esp_err_t display_service_dummy_draw_blit(const char *owner,
     }
     display_service_dummy_unlock();
     return ret;
-}
-
-static void display_service_dummy_draw_suspend_locked(void)
-{
-    if (!s_display.dummy_draw_enabled || s_display.dummy_draw_suspended || s_display.display == NULL) {
-        return;
-    }
-    display_service_delete_dummy_input_blocker_locked();
-    esp_err_t err = esp_lv_adapter_set_dummy_draw(s_display.display, false);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "suspend dummy draw failed: %s", esp_err_to_name(err));
-        return;
-    }
-    s_display.dummy_draw_suspended = true;
-    s_display.raw_frame_generation++;
-    lv_obj_invalidate(lv_layer_top());
-    ESP_LOGI(TAG, "dummy draw suspended");
-}
-
-static void display_service_dummy_draw_resume_locked(void)
-{
-    if (!s_display.dummy_draw_enabled || !s_display.dummy_draw_suspended || s_display.display == NULL) {
-        return;
-    }
-    esp_err_t err = esp_lv_adapter_set_dummy_draw(s_display.display, true);
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "resume dummy draw failed: %s", esp_err_to_name(err));
-        return;
-    }
-    err = display_service_create_dummy_input_blocker_locked();
-    if (err != ESP_OK) {
-        ESP_LOGW(TAG, "restore dummy input blocker failed: %s", esp_err_to_name(err));
-    }
-    s_display.dummy_draw_suspended = false;
-    ESP_LOGI(TAG, "dummy draw resumed");
-}
-
-void display_service_exclusive_raw_suspend_locked(void)
-{
-    display_service_dummy_draw_suspend_locked();
-}
-
-void display_service_exclusive_raw_resume_locked(void)
-{
-    display_service_dummy_draw_resume_locked();
 }

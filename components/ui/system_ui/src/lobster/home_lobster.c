@@ -142,7 +142,7 @@ static lv_obj_t *create_network_label(lv_obj_t *parent, lv_color_t color)
 static void toggle_home_content(lv_event_t *event)
 {
     system_ui_home_lobster_handle_t view = lv_event_get_user_data(event);
-    if (s_ui.jobs_visible || display_service_has_exclusive_session() ||
+    if (display_service_has_exclusive_session() ||
             lv_tileview_get_tile_active(s_ui.tileview) != s_ui.home_tile) {
         return;
     }
@@ -234,7 +234,7 @@ static void render_frame(lv_timer_t *timer)
 {
     system_ui_home_lobster_handle_t view = lv_timer_get_user_data(timer);
     if (!s_ui.started || lv_obj_get_screen(view->image) != lv_screen_active() ||
-            lv_tileview_get_tile_active(s_ui.tileview) != s_ui.home_tile || s_ui.jobs_visible ||
+            lv_tileview_get_tile_active(s_ui.tileview) != s_ui.home_tile ||
             display_service_has_exclusive_session()) {
         system_ui_home_lobster_hide_locked();
         return;
