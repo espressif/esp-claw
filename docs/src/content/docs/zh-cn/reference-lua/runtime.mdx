@@ -102,7 +102,7 @@ return require("agent_test").run {
 }
 ```
 
-`require("sh")` 提供一个精简的 POSIX shell 子集，用于查看设备和处理文件：文件命令 `ls`、`cat`、`head`、`tail`、`wc`、`mkdir`、`rm`、`cp`、`mv`、`touch`、`cd`、`df`，文本命令 `echo`、`grep`、`find`、`sort`、`uniq`、`cut`、`sed -n`、`hexdump`，控制命令 `true`、`false`、`sleep`、`test`/`[`，系统命令 `date`、`uptime`、`free`、`tasks`（FreeRTOS 任务的 CPU 占比、核心与剩余栈），以及启用 `net` 模块后的 `ping`、`dns`、`ifinfo`。命令行支持 `|`、`;`、`&&`、`||`，以及 `>`、`>>`、`<`、`2>`、`2>&1` 重定向和 `/dev/null`；不支持变量、`&` 和命令替换，只支持文档列出的选项。`sh.run(command)` 合并 stdout 与 stderr，退出码为 0 时返回文本，否则返回 `nil, err`；`sh.execute(command)` 返回 `stdout, stderr, status`。相对路径以 DATA 根目录为基准。输出上限为当前任务内联结果上限的 7/8；超出部分截断，并在提示中给出读取剩余内容的 `| tail -c +N` 命令。`sh.edit(path, old, new)` 按唯一匹配替换文件文本。所有文件访问遵循路径策略。
+`require("sh")` 提供一个精简的 POSIX shell 子集，用于查看设备和处理文件：文件命令 `ls`、`cat`、`head`、`tail`、`wc`、`mkdir`、`rm`、`cp`、`mv`、`touch`、`cd`、`df`，文本命令 `echo`、`grep`、`sed`、`find`、`sort`、`uniq`、`cut`、`hexdump`，控制命令 `true`、`false`、`sleep`、`test`/`[`，系统命令 `date`、`uptime`、`free`、`tasks`/`ps`/`top`（FreeRTOS 任务的 CPU 占比、核心与剩余栈）、`uname`、`reboot`，启用 `net` 模块后的 `ping`、`dns`、`ifinfo`、`nc -z`，以及启用 `http` 模块后的 `curl`、`wget`（遵循 HTTP 主机白名单）。`grep` 与 `sed` 使用 Lua 模式而非正则表达式，遇到 `\d`、`[[:space:]]` 等正则写法会报错并提示对应写法；`grep` 支持 `-E` 的 `A|B` 多选、`-w`、`-o`、`-q` 与 `-A`/`-B`/`-C` 上下文，`sed` 支持 `s///`、`p`、`d`、`q`、行号或模式地址以及 `-i` 原地修改。命令行支持 `|`、`;`、`&&`、`||`，以及 `>`、`>>`、`<`、`2>`、`2>&1` 重定向和 `/dev/null`；不支持变量、`&` 和命令替换，只支持文档列出的选项。`sh.run(command)` 合并 stdout 与 stderr，退出码为 0 时返回文本，否则返回 `nil, err`；`sh.execute(command)` 返回 `stdout, stderr, status`。相对路径以 DATA 根目录为基准。输出上限为当前任务内联结果上限的 7/8；超出部分截断，并在提示中给出读取剩余内容的 `| tail -c +N` 命令。`sh.edit(path, old, new)` 按唯一匹配替换文件文本。所有文件访问遵循路径策略。
 
 ```lua
 return require("sh").run("find . -name '*.log' | head -n 5")
