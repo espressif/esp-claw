@@ -16,7 +16,7 @@ extern "C" {
 /**
  * @brief Interactive console engine handle
  *
- *        Owns the SDK console, stdio IO driver, cooperative REPL worker and streaming `file read`/`file write` utilities.
+ *        Owns the SDK console, stdio IO driver, cooperative REPL worker and cancellable stdin input.
  *        Because SDK console/linenoise and default stdio are process-wide, only one instance may exist at a
  *        time. Serialize lifecycle calls; claw_console_request_stop() may also be called while
  *        the worker executes a command.
@@ -37,8 +37,9 @@ typedef struct {
  * @brief Create and initialize the process-wide console engine
  *
  *        Initializes esp_console, installs the stdio IO driver, registers the built-in `help`
- *        command, invokes config->register_commands(), and configures linenoise. If teardown
- *        after a partial initialization failure also fails, *out retains the handle and the
+ *        command, invokes config->register_commands(), and configures non-blocking stdin and linenoise
+ *        (including terminal probing). Does not implicitly register optional commands such as `file`. If
+ *        teardown after a partial initialization failure also fails, *out retains the handle and the
  *        cleanup error is returned.
  *
  * @param[in]  config  Console configuration
@@ -57,16 +58,12 @@ esp_err_t claw_console_create(const claw_console_config_t *config, claw_console_
 /**
  * @brief Start the cooperative console REPL worker task
  *
- *        Waits up to 5000 ms for the worker to configure non-blocking stdin and probe linenoise.
- *
  * @param[in] handle  Console handle
  *
  * @return
  *       - ESP_OK                 On success
  *       - ESP_ERR_INVALID_STATE  handle is NULL, not initialized, already started, or stopping
  *       - ESP_ERR_NO_MEM         Failed to create the worker task
- *       - ESP_ERR_TIMEOUT        Worker did not signal readiness within 5000 ms (stop requested)
- *       - ESP_FAIL               Worker failed to switch stdin to non-blocking mode
  */
 esp_err_t claw_console_start(claw_console_handle_t handle);
 
@@ -109,6 +106,18 @@ esp_err_t claw_console_join(claw_console_handle_t handle, uint32_t timeout_ms);
  *       - Others                 Error from esp_console_deregister_help_command() or esp_console_deinit()
  */
 esp_err_t claw_console_delete(claw_console_handle_t handle);
+
+/**
+ * @brief Register streaming `file read` and `file write` console commands
+ *
+ * @param[in] handle  Created console handle
+ *
+ * @return
+ *       - ESP_OK               On success
+ *       - ESP_ERR_INVALID_ARG  handle is NULL
+ *       - Others               Error from esp_console_cmd_register()
+ */
+esp_err_t claw_console_file_register(claw_console_handle_t handle);
 
 #ifdef __cplusplus
 }

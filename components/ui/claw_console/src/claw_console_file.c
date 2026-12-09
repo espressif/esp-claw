@@ -17,6 +17,9 @@
 
 #define FILE_PATH_BYTES 512
 #define FILE_READ_BUFFER_BYTES 256
+#define FILE_TEXT_BUFFER_BYTES 256
+#define FILE_TEXT_CANCEL 3
+#define FILE_TEXT_SAVE 4
 #define FILE_CREATE_MODE 0600
 #define FILE_TEMP_SUFFIX ".cli-tmp"
 #define FILE_BACKUP_SUFFIX ".cli-bak"
@@ -58,6 +61,55 @@ static bool path_missing(const char *path)
 {
     struct stat st;
     return stat(path, &st) != 0 && errno == ENOENT;
+}
+
+static esp_err_t receive_text(claw_console_handle_t h, int fd, size_t *bytes)
+{
+    unsigned char buffer[FILE_TEXT_BUFFER_BYTES];
+    size_t used = 0;
+    bool skip_lf = claw_console_last_input(h) == '\r';
+    esp_err_t result = ESP_OK;
+    *bytes = 0;
+    while (!claw_console_is_stopping(h)) {
+        unsigned char ch;
+        if (claw_console_read_raw(h, &ch, 1) != 1) {
+            return claw_console_is_stopping(h) ? ESP_ERR_INVALID_STATE : ESP_FAIL;
+        }
+        if (ch == FILE_TEXT_CANCEL) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        bool done = ch == FILE_TEXT_SAVE;
+        if (!done && result == ESP_OK) {
+            if (ch == '\n' && skip_lf) {
+                skip_lf = false;
+                continue;
+            }
+            skip_lf = ch == '\r';
+            buffer[used++] = skip_lf ? '\n' : ch;
+        }
+        if (result == ESP_OK && (done || used == sizeof(buffer))) {
+            size_t offset = 0;
+            while (offset < used) {
+                ssize_t written = write(fd, buffer + offset, used - offset);
+                if (written < 0 && errno == EINTR) {
+                    continue;
+                }
+                if (written <= 0) {
+                    result = ESP_FAIL;
+                    // Drain the paste so its tail cannot execute as console commands.
+                    puts("Write failed; discard input until Ctrl-D or Ctrl-C.");
+                    break;
+                }
+                offset += (size_t)written;
+            }
+            *bytes += offset;
+            used = 0;
+        }
+        if (done) {
+            return result;
+        }
+    }
+    return ESP_ERR_INVALID_STATE;
 }
 
 static int file_read(const char *path)
@@ -126,7 +178,7 @@ static int file_command(void *ctx, int argc, char **argv)
     puts("Paste text (no echo). Ctrl-D saves; Ctrl-C cancels. CR/CRLF become LF.");
     fflush(stdout);
     size_t bytes = 0;
-    esp_err_t result = claw_console_receive_text(ctx, fd, &bytes);
+    esp_err_t result = receive_text(ctx, fd, &bytes);
     if (result == ESP_OK && fsync(fd) != 0) {
         result = ESP_FAIL;
     }
@@ -165,6 +217,9 @@ static int file_command(void *ctx, int argc, char **argv)
 
 esp_err_t claw_console_file_register(claw_console_handle_t handle)
 {
+    if (!handle) {
+        return ESP_ERR_INVALID_ARG;
+    }
     const esp_console_cmd_t cmd = {
         .command = "file",
         .help = "file read <path>: print DATA text. file write <path>: paste text; Ctrl-D saves, Ctrl-C cancels. Stop readers before replacing.",

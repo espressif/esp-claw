@@ -11,11 +11,13 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/select.h>
 #include <unistd.h>
-#include "esp_console.h"
 #include "claw_task.h"
+#include "esp_console.h"
+#include "esp_log.h"
 #include "esp_stdio.h"
-#include "esp_timer.h"
+#include "esp_vfs_eventfd.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -23,33 +25,37 @@
 #if CONFIG_ESP_CONSOLE_UART
 #include "driver/uart_vfs.h"
 #elif CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
+#include "hal/usb_serial_jtag_ll.h"
 #elif CONFIG_ESP_CONSOLE_USB_CDC
 #include "esp_vfs_cdcacm.h"
 #endif
+
 #define CONSOLE_STACK_BYTES 10240
 #define CONSOLE_COMMAND_BYTES 512
-#define CONSOLE_POLL_MS 20
-#define CONSOLE_START_MS 5000
 #define CONSOLE_HISTORY_ITEMS 32
-#define CONSOLE_TEXT_BUFFER_BYTES 256
-#define CONSOLE_TEXT_CANCEL 3
-#define CONSOLE_TEXT_SAVE 4
+#define CONSOLE_TASK_PRIORITY 5
+#define CONSOLE_EOF_DELAY_MS 10
+
 struct claw_console_t {
-    const char *prompt, *banner;
-    SemaphoreHandle_t ready;
-    atomic_bool stopping, running;
-    bool initialized, io_installed, help_registered, started, stdin_changed;
+    const char *prompt;
+    const char *banner;
+    StaticSemaphore_t exited_buf;
+    SemaphoreHandle_t exited;
+    atomic_bool stopping;
+    atomic_bool running;
+    bool initialized;
+    bool io_installed;
+    bool help_registered;
+    bool started;
+    bool stdin_changed;
     int stdin_flags;
+    int stop_fd;
     unsigned char last_input;
-    esp_err_t start_error;
 };
+
 static _Atomic(claw_console_handle_t) s_console;
-static void pause_read(void)
-{
-    TickType_t ticks = pdMS_TO_TICKS(CONSOLE_POLL_MS);
-    vTaskDelay(ticks ? ticks : 1);
-}
 
 static ssize_t read_input(claw_console_handle_t h, int fd, void *buffer, size_t size)
 {
@@ -58,24 +64,74 @@ static ssize_t read_input(claw_console_handle_t h, int fd, void *buffer, size_t 
         return -1;
     }
     while (!atomic_load(&h->stopping)) {
-        ssize_t count = read(fd, buffer, size);
-        if (count > 0) {
-            h->last_input = ((const unsigned char *)buffer)[count - 1];
-            return count;
+        fd_set rfds;
+        FD_ZERO(&rfds);
+        FD_SET(fd, &rfds);
+        int max_fd = fd;
+        if (h->stop_fd >= 0) {
+            FD_SET(h->stop_fd, &rfds);
+            if (h->stop_fd > max_fd) {
+                max_fd = h->stop_fd;
+            }
         }
-        if (count < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
-            return count;
+#if CONFIG_IDF_TARGET_LINUX
+        /* FreeRTOS linux port cannot block in host syscalls without starving lower-priority tasks. */
+        struct timeval tv = {0, 0};
+        int ready = select(max_fd + 1, &rfds, NULL, NULL, &tv);
+        if (ready == 0) {
+            vTaskDelay(1);
+            continue;
         }
-        pause_read();
+#else
+        int ready = select(max_fd + 1, &rfds, NULL, NULL, NULL);
+#endif
+        if (ready < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return -1;
+        }
+        if (atomic_load(&h->stopping) || (h->stop_fd >= 0 && FD_ISSET(h->stop_fd, &rfds))) {
+            break;
+        }
+        if (FD_ISSET(fd, &rfds)) {
+            ssize_t count = read(fd, buffer, size);
+            if (count > 0) {
+                h->last_input = ((const unsigned char *)buffer)[count - 1];
+                return count;
+            }
+            if (count == 0) {
+                return 0;
+            }
+            if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
+                continue;
+            }
+            return -1;
+        }
     }
     errno = ECANCELED;
     return -1;
 }
 
+ssize_t claw_console_read_raw(claw_console_handle_t handle, void *buffer, size_t size)
+{
+    return read_input(handle, STDIN_FILENO, buffer, size);
+}
+
+unsigned char claw_console_last_input(claw_console_handle_t handle)
+{
+    return handle ? handle->last_input : 0;
+}
+
+bool claw_console_is_stopping(claw_console_handle_t handle)
+{
+    return !handle || atomic_load(&handle->stopping);
+}
+
 static ssize_t read_stoppable(int fd, void *buffer, size_t size)
 {
     ssize_t count = read_input(atomic_load(&s_console), fd, buffer, size);
-    // Linenoise expects LF; retain raw CR for the text receiver's CRLF handling.
+    // Linenoise expects LF; retain raw CR in last_input for the file receiver's CRLF handling.
     for (ssize_t i = 0; i < count; ++i) {
         if (((char *)buffer)[i] == '\r') {
             ((char *)buffer)[i] = '\n';
@@ -84,11 +140,30 @@ static ssize_t read_stoppable(int fd, void *buffer, size_t size)
     return count;
 }
 
-static esp_err_t preserve_input_endings(void)
+// Public weak customization point in IDF linenoise. Keep reads cancellable across line editing and probes.
+void linenoiseSetReadCharacteristics(void)
 {
-    // esp_stdio defaults to CR-to-LF conversion, which loses CRLF information.
+    linenoiseSetReadFunction(read_stoppable);
+}
+
+static esp_err_t console_io_install(void)
+{
+    fflush(stdout);
+    (void)fsync(fileno(stdout));
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+    if (!usb_serial_jtag_is_driver_installed()) {
+        /* Clear stale USB-Serial/JTAG interrupt enables (e.g. SOF left enabled across resets) before installing the driver ISR. */
+        usb_serial_jtag_ll_disable_intr_mask(USB_SERIAL_JTAG_LL_INTR_MASK);
+    }
+#endif
+    esp_err_t err = esp_stdio_install_io_driver();
+    if (err != ESP_OK) {
+        return err;
+    }
+    // esp_stdio defaults to CR-to-LF conversion, which loses CRLF boundaries.
 #if CONFIG_ESP_CONSOLE_UART
     if (uart_vfs_dev_port_set_rx_line_endings(CONFIG_ESP_CONSOLE_UART_NUM, ESP_LINE_ENDINGS_LF) != 0) {
+        esp_stdio_uninstall_io_driver();
         return ESP_FAIL;
     }
 #elif CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
@@ -99,81 +174,16 @@ static esp_err_t preserve_input_endings(void)
     return ESP_OK;
 }
 
-esp_err_t claw_console_receive_text(claw_console_handle_t h, int fd, size_t *bytes)
+static void console_io_uninstall(void)
 {
-    unsigned char buffer[CONSOLE_TEXT_BUFFER_BYTES];
-    size_t used = 0;
-    bool skip_lf = h->last_input == '\r';
-    esp_err_t result = ESP_OK;
-    *bytes = 0;
-    while (!atomic_load(&h->stopping)) {
-        unsigned char ch;
-        if (read_input(h, STDIN_FILENO, &ch, 1) != 1) {
-            return ESP_FAIL;
-        }
-        if (ch == CONSOLE_TEXT_CANCEL) {
-            return ESP_ERR_INVALID_STATE;
-        }
-        bool done = ch == CONSOLE_TEXT_SAVE;
-        if (!done && result == ESP_OK) {
-            if (ch == '\n' && skip_lf) {
-                skip_lf = false;
-                continue;
-            }
-            skip_lf = ch == '\r';
-            buffer[used++] = skip_lf ? '\n' : ch;
-        }
-        if (result == ESP_OK && (done || used == sizeof(buffer))) {
-            size_t offset = 0;
-            while (offset < used) {
-                ssize_t written = write(fd, buffer + offset, used - offset);
-                if (written < 0 && errno == EINTR) {
-                    continue;
-                }
-                if (written <= 0) {
-                    result = ESP_FAIL;
-                    // Drain the paste so its tail cannot execute as console commands.
-                    puts("Write failed; discard input until Ctrl-D or Ctrl-C.");
-                    break;
-                }
-                offset += (size_t)written;
-            }
-            *bytes += offset;
-            used = 0;
-        }
-        if (done) {
-            return result;
-        }
-    }
-    return ESP_ERR_INVALID_STATE;
-}
-
-// Public weak customization point in IDF linenoise. Keep reads cancellable in
-// line editing, cursor probes and history navigation, without SDK task deletion.
-void linenoiseSetReadCharacteristics(void)
-{
-    linenoiseSetReadFunction(read_stoppable);
+    fflush(stdout);
+    (void)fsync(fileno(stdout));
+    esp_stdio_uninstall_io_driver();
 }
 
 static void worker(void *ctx)
 {
     claw_console_handle_t h = ctx;
-    h->stdin_flags = fcntl(fileno(stdin), F_GETFL);
-    if (h->stdin_flags < 0 || fcntl(fileno(stdin), F_SETFL, h->stdin_flags | O_NONBLOCK) < 0) {
-        h->start_error = ESP_FAIL;
-        xSemaphoreGive(h->ready);
-        atomic_store(&h->running, false);
-        claw_task_delete(NULL);
-        return;
-    }
-    h->stdin_changed = true;
-    setvbuf(stdin, NULL, _IONBF, 0);
-    linenoiseSetReadCharacteristics();
-    // The SDK probe reads the nonblocking fd directly with a finite deadline.
-    linenoiseSetDumbMode(linenoiseProbe() != 0);
-    linenoiseSetReadCharacteristics();
-    h->start_error = ESP_OK;
-    xSemaphoreGive(h->ready);
     if (h->banner) {
         printf("%s\n", h->banner);
     }
@@ -182,7 +192,8 @@ static void worker(void *ctx)
         char *line = linenoise(h->prompt);
         if (!line) {
             if (!atomic_load(&h->stopping)) {
-                pause_read();
+                TickType_t ticks = pdMS_TO_TICKS(CONSOLE_EOF_DELAY_MS);
+                vTaskDelay(ticks ? ticks : 1);
             }
             continue;
         }
@@ -190,15 +201,20 @@ static void worker(void *ctx)
             linenoiseHistoryAdd(line);
             int command_result = 0;
             esp_err_t err = esp_console_run(line, &command_result);
-            if (err != ESP_OK) {
+            if (err == ESP_ERR_NOT_FOUND) {
+                puts("Unrecognized command");
+            } else if (err == ESP_ERR_INVALID_ARG) {
+                // Ignore whitespace-only lines.
+            } else if (err != ESP_OK) {
                 printf("Command failed: %s\n", esp_err_to_name(err));
-            } else if (command_result) {
+            } else if (command_result != 0) {
                 printf("Command returned %d\n", command_result);
             }
         }
         linenoiseFree(line);
     }
     atomic_store(&h->running, false);
+    xSemaphoreGive(h->exited);
     claw_task_delete(NULL);
 }
 
@@ -214,31 +230,48 @@ esp_err_t claw_console_create(const claw_console_config_t *config, claw_console_
     }
     h->prompt = config->prompt;
     h->banner = config->banner;
+    h->stop_fd = -1;
+    h->exited = xSemaphoreCreateBinaryStatic(&h->exited_buf);
     atomic_init(&h->stopping, false);
     atomic_init(&h->running, false);
-    h->ready = xSemaphoreCreateCounting(1, 0);
-    if (!h->ready) {
+    if (!h->exited) {
         free(h);
         return ESP_ERR_NO_MEM;
     }
     claw_console_handle_t expected = NULL;
     if (!atomic_compare_exchange_strong(&s_console, &expected, h)) {
-        vSemaphoreDelete(h->ready);
+        vSemaphoreDelete(h->exited);
         free(h);
         return ESP_ERR_INVALID_STATE;
     }
-    esp_console_config_t native = ESP_CONSOLE_CONFIG_DEFAULT();
-    native.max_cmdline_length = CONSOLE_COMMAND_BYTES;
-    esp_err_t err = esp_console_init(&native);
+
+    esp_vfs_eventfd_config_t eventfd_cfg = ESP_VFS_EVENTD_CONFIG_DEFAULT();
+    esp_err_t err = esp_vfs_eventfd_register(&eventfd_cfg);
+    if (err == ESP_ERR_INVALID_STATE) {
+        err = ESP_OK;
+    }
+    if (err == ESP_OK) {
+        h->stop_fd = eventfd(0, 0);
+        if (h->stop_fd < 0) {
+            err = ESP_FAIL;
+        }
+    }
+    if (err == ESP_OK) {
+        esp_console_config_t native = ESP_CONSOLE_CONFIG_DEFAULT();
+        native.max_cmdline_length = CONSOLE_COMMAND_BYTES;
+#if CONFIG_LOG_COLORS
+        native.hint_color = atoi(LOG_COLOR_CYAN);
+#else
+        native.hint_color = -1;
+#endif
+        err = esp_console_init(&native);
+    }
     if (err == ESP_OK) {
         h->initialized = true;
-        err = esp_stdio_install_io_driver();
+        err = console_io_install();
     }
     if (err == ESP_OK) {
         h->io_installed = true;
-        err = preserve_input_endings();
-    }
-    if (err == ESP_OK) {
         err = esp_console_register_help_command();
     }
     if (err == ESP_OK) {
@@ -246,14 +279,24 @@ esp_err_t claw_console_create(const claw_console_config_t *config, claw_console_
         err = config->register_commands(config->ctx);
     }
     if (err == ESP_OK) {
-        err = claw_console_file_register(h);
+        h->stdin_flags = fcntl(STDIN_FILENO, F_GETFL);
+        if (h->stdin_flags < 0 || fcntl(STDIN_FILENO, F_SETFL, h->stdin_flags | O_NONBLOCK) < 0) {
+            err = ESP_FAIL;
+        } else {
+            h->stdin_changed = true;
+            setvbuf(stdin, NULL, _IONBF, 0);
+        }
     }
     if (err == ESP_OK) {
         linenoiseSetMultiLine(1);
         linenoiseSetCompletionCallback(esp_console_get_completion);
         linenoiseSetHintsCallback((linenoiseHintsCallback *)esp_console_get_hint);
+        linenoiseAllowEmpty(false);
         if (linenoiseSetMaxLineLen(CONSOLE_COMMAND_BYTES) != 0 || !linenoiseHistorySetMaxLen(CONSOLE_HISTORY_ITEMS)) {
             err = ESP_ERR_NO_MEM;
+        } else {
+            linenoiseSetDumbMode(linenoiseProbe() != 0);
+            linenoiseSetReadFunction(read_stoppable);
         }
     }
     if (err != ESP_OK) {
@@ -274,22 +317,19 @@ esp_err_t claw_console_start(claw_console_handle_t h)
         return ESP_ERR_INVALID_STATE;
     }
     atomic_store(&h->running, true);
-    static const claw_task_config_t task = {.name = "claw_console",
-                                            .stack_size = CONSOLE_STACK_BYTES,
-                                            .priority = 5,
-                                            .core_id = tskNO_AFFINITY,
-                                            .stack_policy = CLAW_TASK_STACK_INTERNAL_ONLY
-                                           };
+    static const claw_task_config_t task = {
+        .name = "claw_console",
+        .stack_size = CONSOLE_STACK_BYTES,
+        .priority = CONSOLE_TASK_PRIORITY,
+        .core_id = tskNO_AFFINITY,
+        .stack_policy = CLAW_TASK_STACK_INTERNAL_ONLY,
+    };
     if (claw_task_create(&task, worker, h, NULL) != pdPASS) {
         atomic_store(&h->running, false);
         return ESP_ERR_NO_MEM;
     }
     h->started = true;
-    if (xSemaphoreTake(h->ready, pdMS_TO_TICKS(CONSOLE_START_MS)) != pdTRUE) {
-        atomic_store(&h->stopping, true);
-        return ESP_ERR_TIMEOUT;
-    }
-    return h->start_error;
+    return ESP_OK;
 }
 
 esp_err_t claw_console_request_stop(claw_console_handle_t h)
@@ -297,7 +337,13 @@ esp_err_t claw_console_request_stop(claw_console_handle_t h)
     if (!h) {
         return ESP_ERR_INVALID_ARG;
     }
-    atomic_store(&h->stopping, true);
+    if (!atomic_exchange(&h->stopping, true) && h->stop_fd >= 0) {
+        uint64_t signal = 1;
+        ssize_t written = write(h->stop_fd, &signal, sizeof(signal));
+        if (written != (ssize_t)sizeof(signal) && errno != EAGAIN && errno != EWOULDBLOCK) {
+            return ESP_FAIL;
+        }
+    }
     return ESP_OK;
 }
 
@@ -306,20 +352,21 @@ esp_err_t claw_console_join(claw_console_handle_t h, uint32_t timeout_ms)
     if (!h) {
         return ESP_ERR_INVALID_ARG;
     }
-    int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
-    while (atomic_load(&h->running)) {
-        int64_t remaining = deadline - esp_timer_get_time();
-        if (remaining <= 0) {
-            return ESP_ERR_TIMEOUT;
-        }
-        uint32_t wait = (remaining + 999) / 1000;
-        if (wait > CONSOLE_POLL_MS) {
-            wait = CONSOLE_POLL_MS;
-        }
-        TickType_t ticks = pdMS_TO_TICKS(wait);
-        vTaskDelay(ticks ? ticks : 1);
+    if (!atomic_load(&h->running)) {
+        return ESP_OK;
     }
-    return ESP_OK;
+    TickType_t ticks = 0;
+    if (timeout_ms > 0) {
+        ticks = pdMS_TO_TICKS(timeout_ms);
+        if (ticks == 0) {
+            ticks = 1;
+        }
+    }
+    if (xSemaphoreTake(h->exited, ticks) == pdTRUE) {
+        xSemaphoreGive(h->exited);
+        return ESP_OK;
+    }
+    return atomic_load(&h->running) ? ESP_ERR_TIMEOUT : ESP_OK;
 }
 
 esp_err_t claw_console_delete(claw_console_handle_t h)
@@ -329,9 +376,6 @@ esp_err_t claw_console_delete(claw_console_handle_t h)
     }
     if (atomic_load(&h->running)) {
         return ESP_ERR_INVALID_STATE;
-    }
-    if (h->stdin_changed) {
-        (void)fcntl(fileno(stdin), F_SETFL, h->stdin_flags);
     }
     // Quiescent callbacks/commands no longer retain application service handles.
     if (h->initialized) {
@@ -349,11 +393,20 @@ esp_err_t claw_console_delete(claw_console_handle_t h)
         h->initialized = false;
         linenoiseHistoryFree();
     }
+    if (h->stdin_changed) {
+        (void)fcntl(STDIN_FILENO, F_SETFL, h->stdin_flags);
+        h->stdin_changed = false;
+    }
     if (h->io_installed) {
-        esp_stdio_uninstall_io_driver();
+        console_io_uninstall();
+        h->io_installed = false;
+    }
+    if (h->stop_fd >= 0) {
+        close(h->stop_fd);
+        h->stop_fd = -1;
     }
     atomic_store(&s_console, NULL);
-    vSemaphoreDelete(h->ready);
+    vSemaphoreDelete(h->exited);
     free(h);
     return ESP_OK;
 }

@@ -63,7 +63,6 @@ const char *__real_claw_paths_get(claw_path_root_t root);
 esp_err_t __real_claw_paths_join(claw_path_root_t root, const char *subpath, char *out, size_t size);
 BaseType_t __real_claw_task_create(const claw_task_config_t *cfg, TaskFunction_t fn, void *arg, TaskHandle_t *out);
 void __real_claw_task_delete(TaskHandle_t task);
-int64_t __real_esp_timer_get_time(void);
 const char *__real_esp_err_to_name(esp_err_t err);
 
 const char *__wrap_claw_paths_get(claw_path_root_t root)
@@ -139,16 +138,6 @@ void __wrap_claw_task_delete(TaskHandle_t task)
         xSemaphoreGive(s_worker_done);
     }
     __real_claw_task_delete(task);
-}
-
-int64_t __wrap_esp_timer_get_time(void)
-{
-    if (!s_console_active) {
-        return __real_esp_timer_get_time();
-    }
-    struct timespec t;
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return (int64_t)t.tv_sec * 1000000 + t.tv_nsec / 1000;
 }
 
 const char *__wrap_esp_err_to_name(esp_err_t e)
@@ -297,6 +286,11 @@ int __wrap_linenoiseHistorySetMaxLen(int n)
 {
     assert(n == 32);
     return 1;
+}
+
+void __wrap_linenoiseAllowEmpty(bool x)
+{
+    (void)x;
 }
 
 int __wrap_linenoiseHistoryAdd(const char *line)
@@ -489,6 +483,7 @@ TEST_CASE("console partial-start rollback, retained cleanup failure, idle cancel
     int flags = fcntl(STDIN_FILENO, F_GETFL);
 
     TEST_ASSERT_EQUAL(ESP_OK, claw_console_create(&config, &h));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_console_file_register(h));
     TEST_ASSERT_EQUAL(ESP_OK, claw_console_start(h));
     atomic_store(&s_hold_command, true);
     TEST_ASSERT_EQUAL(1, write(pipes[1], "a", 1));
@@ -511,6 +506,7 @@ TEST_CASE("console partial-start rollback, retained cleanup failure, idle cancel
 
     // An idle read is also cancelled without deleting the task from outside.
     TEST_ASSERT_EQUAL(ESP_OK, claw_console_create(&config, &h));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_console_file_register(h));
     TEST_ASSERT_EQUAL(ESP_OK, claw_console_start(h));
     TEST_ASSERT_EQUAL(ESP_OK, claw_console_request_stop(h));
     TEST_ASSERT_EQUAL(ESP_OK, claw_console_join(h, 1000));
@@ -537,6 +533,7 @@ TEST_CASE("console file streaming, long lines, newline normalization, cancellati
     close(pipes[0]);
 
     TEST_ASSERT_EQUAL(ESP_OK, claw_console_create(&config, &h));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_console_file_register(h));
     TEST_ASSERT_EQUAL(ESP_OK, claw_console_start(h));
 
     const char mixed[] = "\r\nfirst\r\nsecond\rthird\n\004";

@@ -4,9 +4,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #pragma once
+
+#include <stdbool.h>
 #include <stddef.h>
+#include <sys/types.h>
 #include "claw_console.h"
 
-// Only the console worker may receive text; shutdown interrupts the receive loop.
-esp_err_t claw_console_receive_text(claw_console_handle_t handle, int fd, size_t *bytes);
-esp_err_t claw_console_file_register(claw_console_handle_t handle);
+/* Read raw bytes from stdin while remaining cancellable by console shutdown. */
+ssize_t claw_console_read_raw(claw_console_handle_t handle, void *buffer, size_t size);
+unsigned char claw_console_last_input(claw_console_handle_t handle);
+bool claw_console_is_stopping(claw_console_handle_t handle);

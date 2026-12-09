@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS "test_console_owner.c"
-    PRIV_REQUIRES claw_console claw_test_runner claw_utils console esp_stdio esp_timer unity
+    PRIV_REQUIRES claw_console claw_test_runner claw_utils console esp_stdio unity
     WHOLE_ARCHIVE
 )
 
@@ -11,7 +11,6 @@ set(wrapped_symbols
     claw_paths_join
     claw_task_create
     claw_task_delete
-    esp_timer_get_time
     esp_err_to_name
     esp_console_cmd_register
     esp_console_init
@@ -31,6 +30,7 @@ set(wrapped_symbols
     linenoiseSetCompletionCallback
     linenoiseSetHintsCallback
     linenoiseSetMaxLineLen
+    linenoiseAllowEmpty
     linenoiseHistorySetMaxLen
     linenoiseHistoryAdd
     linenoiseHistoryFree
