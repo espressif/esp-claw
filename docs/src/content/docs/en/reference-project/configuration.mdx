@@ -79,7 +79,7 @@ System status reports total and free internal RAM and PSRAM, minimum free intern
 
 In addition to the runtime-editable NVS settings above, some behaviors are controlled by compile-time **Kconfig** (`menuconfig`) options. They are not editable at runtime and require rebuilding firmware after changes:
 
-- **`APP_SYSTEM_UI_ENABLE`**: enables the LVGL System UI (Launcher, status and task panel). Only available on boards with an LCD and enabled by default there.
+- **`APP_SYSTEM_UI_ENABLE`**: enables the LVGL System UI (Launcher and status). Only available on boards with an LCD and enabled by default there.
 - **`APP_ENABLE_CLI`**, **`APP_EVENT_ROUTER`**, **`APP_SCHEDULER`**, **`APP_TIME_SYNC`**, **`APP_MCP_SERVER`**: build the console, event router, scheduler, time synchronization and MCP server into the firmware.
 - **`APP_LUA_MODULE_*`** / **`APP_LUA_DRIVER_*`**: select the Lua modules and drivers compiled into the firmware.
 - **`CLAW_IM_*`**: select the IM backends (QQ, Feishu, Telegram, WeChat, local/Web IM).

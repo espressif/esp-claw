@@ -49,8 +49,8 @@ model {
         description '连接调度发布、时间同步及可信结果回调；独立结果线程保存 Agent Catalog 并回填 Scheduler 动作结果，不阻塞协调循环。'
         metadata { source 'application/edge_agent/main/app_bridges.c' }
       }
-      ui_bridge = adapter 'Launcher / tasks bridge' {
-        description 'Launcher 选择经 App 生命周期启动；任务面板和首页的 Agent 活动查询通过应用回调连接；首页按网络状态显示后台访问码或热点入网码'
+      ui_bridge = adapter 'Launcher bridge' {
+        description 'Launcher 选择经 App 生命周期启动；首页的 Agent 活动查询通过应用回调连接；首页按网络状态显示后台访问码或热点入网码'
         metadata { source 'application/edge_agent/main/app_ui.c; application/edge_agent/main/main.c' }
       }
       cli = adapter 'CLI' {
@@ -238,14 +238,13 @@ model {
   esp.rust.core -[calls]-> esp.rust.skills '同一注册表的目录摘要与文档激活'
   esp.rust.core -[calls]-> esp.rust.memory '上下文读取、历史与状态持久化'
   esp.ui.system_ui -[calls]-> esp.runtime.app_registry 'Launcher 枚举 App 包'
-  esp.ui.system_ui -[calls]-> esp.media.display_service '打开显示会话并观察触摸'
-  esp.ui.system_ui -[event_flow]-> esp.main.ui_bridge 'Launcher 选择与任务操作回调'
+  esp.ui.system_ui -[calls]-> esp.media.display_service '打开显示会话并观察独占状态切换'
+  esp.ui.system_ui -[event_flow]-> esp.main.ui_bridge 'Launcher 选择回调'
   esp.network.wifi_manager -[event_flow]-> esp.main.ui_bridge '更新 STA 地址及 AP 状态'
   esp.network.wifi_manager -[event_flow]-> esp.main.automation_bridge 'STA 连接变化监听'
   esp.main.automation_bridge -[event_flow]-> esp.lua_modules.router.service '发布 source=wifi 的 connected / disconnected 事件'
-  esp.main.ui_bridge -[calls]-> esp.runtime.claw_lua_runtime '提交、查询或停止 Lua jobs'
-  esp.runtime.claw_lua_runtime -[event_flow]-> esp.main.ui_bridge 'job 状态回调'
-  esp.main.ui_bridge -[calls]-> esp.ui.system_ui '刷新任务面板和首页连接信息'
+  esp.main.ui_bridge -[calls]-> esp.lua_modules.app.service '启动 Launcher 选中的 App'
+  esp.main.ui_bridge -[calls]-> esp.ui.system_ui '刷新首页连接信息'
   esp.lua_modules.router.service -[calls]-> esp.runtime.claw_lua_runtime 'run_script 提交 Job；必要时协作取消'
   esp.runtime.claw_lua_runtime -[event_flow]-> esp.lua_modules.router.service 'Job 完成：回填活动槽并唤醒协调线程'
   esp.triggers.startup -[event_flow]-> esp.lua_modules.router.service '发布 startup'

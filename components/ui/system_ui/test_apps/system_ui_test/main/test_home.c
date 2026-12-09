@@ -466,14 +466,12 @@ TEST_CASE("home layouts, composed poses, QR toggle, launcher swipe, display owne
     advance(50);
     TEST_ASSERT_EQUAL_STRING("Agent idle", lv_label_get_text(caption));
     s_display_exclusive = true;
-    s_ui.jobs_visible = true;
     reads = s_activity_reads;
     advance(50);
     TEST_ASSERT_EQUAL_UINT(reads, s_activity_reads);
     s_display_exclusive = false;
     advance(50);
-    TEST_ASSERT_EQUAL_UINT(reads, s_activity_reads);
-    s_ui.jobs_visible = false;
+    TEST_ASSERT_GREATER_THAN(reads, s_activity_reads);
 
     s_framebuffer_oom = true;
     TEST_ASSERT_EQUAL(ESP_OK, system_ui_reload_home());

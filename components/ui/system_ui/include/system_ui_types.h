@@ -17,26 +17,6 @@ extern "C" {
 #endif
 
 /**
- * @brief Maximum task title length in bytes, including NUL terminator
- */
-#define SYSTEM_UI_TASK_TITLE_LEN 48
-
-/**
- * @brief Maximum task status string length in bytes, including NUL terminator
- */
-#define SYSTEM_UI_TASK_STATUS_LEN 20
-
-/**
- * @brief Maximum task detail string length in bytes, including NUL terminator
- */
-#define SYSTEM_UI_TASK_DETAIL_LEN 192
-
-/**
- * @brief Maximum task identifier length in bytes, including NUL terminator
- */
-#define SYSTEM_UI_TASK_ID_LEN 32
-
-/**
  * @brief Current runtime phase of the agent displayed by the home UI
  */
 typedef enum {
@@ -116,16 +96,6 @@ typedef struct {
 } system_ui_launcher_item_t;
 
 /**
- * @brief Running-task entry shown in the task panel
- */
-typedef struct {
-    char id[SYSTEM_UI_TASK_ID_LEN];         /*!< NUL-terminated task identifier */
-    char title[SYSTEM_UI_TASK_TITLE_LEN];   /*!< NUL-terminated task title */
-    char status[SYSTEM_UI_TASK_STATUS_LEN]; /*!< NUL-terminated task status label */
-    char detail[SYSTEM_UI_TASK_DETAIL_LEN]; /*!< NUL-terminated task detail text */
-} system_ui_task_item_t;
-
-/**
  * @brief Callback invoked on the UI event task when a launcher item is selected
  *
  * @param[in] item      Selected launcher item descriptor (borrowed for the callback duration)
@@ -134,43 +104,10 @@ typedef struct {
 typedef void (*system_ui_launcher_select_cb_t)(const system_ui_launcher_item_t *item, void *user_ctx);
 
 /**
- * @brief Callback invoked on the UI event task to populate active task entries
- *
- * @param[out] out       Caller-provided array to fill with task items
- * @param[in]  max       Maximum number of items that fit in out
- * @param[in]  user_ctx  Opaque context registered with system_ui_set_callbacks()
- *
- * @return Number of task items written into out (clamped to max)
- */
-typedef size_t (*system_ui_tasks_provider_cb_t)(system_ui_task_item_t *out, size_t max, void *user_ctx);
-
-/**
- * @brief Callback invoked on the UI event task to stop a single task
- *
- * @param[in] task_id   NUL-terminated identifier of the task to stop
- * @param[in] user_ctx  Opaque context registered with system_ui_set_callbacks()
- *
- * @return ESP_OK on success, or an error code
- */
-typedef esp_err_t (*system_ui_task_action_cb_t)(const char *task_id, void *user_ctx);
-
-/**
- * @brief Callback invoked on the UI event task to stop all active tasks
- *
- * @param[in] user_ctx  Opaque context registered with system_ui_set_callbacks()
- *
- * @return ESP_OK on success, or an error code
- */
-typedef esp_err_t (*system_ui_tasks_stop_all_cb_t)(void *user_ctx);
-
-/**
  * @brief Integration callbacks registered via system_ui_set_callbacks()
  */
 typedef struct {
     system_ui_launcher_select_cb_t on_launcher_select; /*!< Invoked when a launcher item is tapped */
-    system_ui_tasks_provider_cb_t get_tasks;           /*!< Supplies current tasks for the task panel */
-    system_ui_task_action_cb_t on_stop_task;           /*!< Invoked to stop an individual task */
-    system_ui_tasks_stop_all_cb_t on_stop_all_tasks;   /*!< Invoked to stop all tasks */
 } system_ui_callbacks_t;
 
 #ifdef __cplusplus
