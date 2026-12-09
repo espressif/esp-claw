@@ -701,7 +701,7 @@ esp_err_t display_service_start(const display_service_config_t *config)
     esp_lv_adapter_config_t adapter_config = ESP_LV_ADAPTER_DEFAULT_CONFIG();
     adapter_config.task_priority = DISPLAY_SERVICE_TASK_PRIO;
     adapter_config.task_stack_size = DISPLAY_SERVICE_TASK_STACK;
-#if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
+#if CONFIG_FREERTOS_NUMBER_OF_CORES > 1 && !CONFIG_DISPLAY_SERVICE_PIN_TASKS_TO_CPU0
     adapter_config.task_core_id = 1;
 #else
     adapter_config.task_core_id = 0;

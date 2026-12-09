@@ -19,6 +19,11 @@ EXT_RAM_BSS_ATTR system_ui_state_t s_ui;
 static const char *SYSTEM_UI_DISPLAY_OWNER_NAME = "system_ui";
 #define SYSTEM_UI_EVENT_TASK_STACK 6144
 #define SYSTEM_UI_EVENT_TASK_PRIO 4
+#if CONFIG_DISPLAY_SERVICE_PIN_TASKS_TO_CPU0
+#define SYSTEM_UI_EVENT_TASK_CORE 0
+#else
+#define SYSTEM_UI_EVENT_TASK_CORE tskNO_AFFINITY
+#endif
 
 esp_err_t system_ui_callback_lock(void)
 {
@@ -129,8 +134,8 @@ static esp_err_t system_ui_start_event_task(void)
 
     s_ui.event_task_stop = false;
     TaskHandle_t task = NULL;
-    BaseType_t ok = xTaskCreate(system_ui_event_task, "ui_event", SYSTEM_UI_EVENT_TASK_STACK, NULL,
-                                SYSTEM_UI_EVENT_TASK_PRIO, &task);
+    BaseType_t ok = xTaskCreatePinnedToCore(system_ui_event_task, "ui_event", SYSTEM_UI_EVENT_TASK_STACK, NULL,
+                                            SYSTEM_UI_EVENT_TASK_PRIO, &task, SYSTEM_UI_EVENT_TASK_CORE);
     ESP_RETURN_ON_FALSE(ok == pdPASS, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create event task failed");
     s_ui.event_task = task;
     return ESP_OK;

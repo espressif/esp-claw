@@ -1,0 +1,10 @@
+menu "Display service"
+
+    config DISPLAY_SERVICE_PIN_TASKS_TO_CPU0
+        bool "Pin LVGL and the system UI event task to CPU0"
+        help
+            Run the LVGL refresh task and the system UI event task on CPU0.
+            Boards using this option should also route the panel transfer
+            completion interrupt to CPU0 in their peripheral configuration.
+
+endmenu
