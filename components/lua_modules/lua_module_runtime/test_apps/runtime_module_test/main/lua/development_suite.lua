@@ -134,7 +134,10 @@ assert(free_out:find("total +used +free +min_free +largest"))
 if require("system").memory().internal then
 assert(free_out:find("\ninternal +%S+ +%S+ +%S+ "))
 end
-assert(sh.run("tasks -s name -n 1"):find("^NAME.-\n%S+ "))
+assert(sh.run("tasks -s name -n 1"):find("^NAME.-\n%S+ ") and sh.run("ps -s name -n 1"):find("^NAME") and sh.run("top --help"):find("^usage: top"))
+local firmware = require("system").info().firmware
+assert(sh.run("uname") == firmware.app_name .. "\n" and sh.run("uname -a"):find(firmware.version, 1, true))
+assert(sh.run("reboot -d 86400") == "restart scheduled in 86400000 ms\n" and require("system").cancel_restart())
 
 local inline = runtime.context().max_inline_result_bytes
 local limit = inline - inline // 8
@@ -160,7 +163,9 @@ for command, message in pairs({
     ["grep '\\d' notes.txt"] = "regex syntax", ["grep '[[:digit:]]' notes.txt"] = "POSIX classes",
     ["grep -E '(a|b)' notes.txt"] = "alternation inside", ["grep 'a{2}' notes.txt"] = "{n,m}",
     ["sed 'y/a/b/' notes.txt"] = "unsupported command", ["sed 's/\\(a\\)/b/' notes.txt"] = "regex syntax",
-    ["sed -i 's/a/b/'"] = "-i needs a file", ["sed 's/a/b' notes.txt"] = "unterminated",
+    ["sed -i 's/a/b/'"] = "-i needs a file", ["sed 's/a/b' notes.txt"] = "unterminated", ["reboot -d x"] = "invalid delay",
+    ["nc -z host 80"] = "'net' module", ["nc host 80"] = "only port probes", ["curl http://host/"] = "'http' module",
+    ["curl --silent"] = "expected one URL", ["curl --bogus x"] = "unsupported option --bogus", ["wget http://host/"] = "'http' module",
 }) do
     output, failure = sh.run(command, { cwd = root })
     assert(output == nil and failure.code == "command_failed" and failure.message:find(message, 1, true), command)

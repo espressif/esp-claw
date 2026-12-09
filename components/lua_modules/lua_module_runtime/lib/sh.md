@@ -1,7 +1,8 @@
 # sh
 
 `require("sh")` runs a small POSIX shell subset and returns its text output. It is pure Lua over
-`io`, `os` and `storage`; `sleep`, system and network commands also need `time`, `system` and `net`.
+`io`, `os` and `storage`; `sleep`, system and network commands also need `time`, `system`, `net`
+and, for `curl` and `wget`, `http`.
 Prefer it for ad-hoc file operations such as `mkdir -p`, `ls`, `cp` and `rm -r`. For structured
 data call native APIs such as `storage.listdir`, `system.tasks` and `net.ping`.
 
@@ -49,13 +50,16 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
   `cut -f LIST [-d SEP] | -c LIST`, `hexdump [-C] [-n LEN]`.
 - Control: `true`, `false`, `sleep SECONDS`, `test`/`[ ]` with `-e -f -d -s -n -z`, `=`, `!=`, `!`.
 - System: `date [+FORMAT]` (`os.date` format plus `%s`), `uptime`, `free [-h]`,
-  `tasks [-s cpu|stack|name|prio] [-n N] [-i MS]`.
-- Network: `ping [-c COUNT] [-i SECONDS] [-W SECONDS] [-s SIZE] HOST`, `dns NAME...`, `ifinfo [KEY]`.
+  `tasks [-s cpu|stack|name|prio] [-n N] [-i MS]` (also `ps` and `top`), `uname [-asrvm]`,
+  `reboot [-d SECONDS]`.
+- Network: `ping [-c COUNT] [-i SECONDS] [-W SECONDS] [-s SIZE] HOST`, `dns NAME...`, `ifinfo [KEY]`,
+  `nc -z [-v] [-w SECONDS] HOST PORT...`,
+  `curl [-sSfLiIO] [-o FILE] [-X METHOD] [-H 'NAME: VALUE']... [-d DATA|@FILE] [-m SECONDS] URL`,
+  `wget [-q] [-O FILE] [-T SECONDS] URL`.
 
 Text commands take files, or read the pipeline input when given none or `-`. `find` and `grep -r`
 print absolute paths, descend at most 16 levels and fail beyond 4096 entries. `sort -k N` keys on
-fields N to the end of the line. `tasks` shows pinned core, minimum free stack and, with run time
-statistics, CPU share over `-i MS` (default 500). `ping` allows count 1–20.
+fields N to the end of the line.
 
 ### Patterns
 
@@ -73,8 +77,21 @@ of them; `-E` also splits a pattern at top-level `|` into alternatives.
   Any character can delimit `s`. In the replacement `&` is the match and `\1`-`\9` the captures.
   `-n` prints only what `p` prints; `-i` rewrites each file (at most 256 KiB) in place.
 
+### System and network
+
+`tasks` shows pinned core, minimum free stack and, with run time statistics, CPU share over `-i MS`
+(default 500). `uname -a` prints the application name, firmware version, ESP-IDF version and chip.
+`reboot` schedules a restart, which fails when the firmware does not support restarts.
+
+`ping` allows count 1–20. `nc -z` opens and closes one TCP connection per port, prints each result
+and fails if any port is closed. `curl` and `wget` go through the `http` module, so its host
+allowlist and limits apply; redirects are always followed. `curl` prints the body (at most 256 KiB,
+text only) unless `-o FILE` or `-O` saves it; `-d` sends a POST body, `-f` fails on HTTP 400 and
+above, `-i`/`-I` print headers. `wget` saves to the URL's file name unless `-O FILE` (or `-O -` to
+print) and fails on non-2xx responses. Long forms such as `--silent`, `--output` and `--header` work.
+
 ## Limits
 
 File access follows the runtime path policy. Commands share the job's memory budget, deadline and
-cancellation. `sleep`, `ping` (about a second per request) and DNS lookups block the job while they
-wait, so give `lua_exec` a matching timeout.
+cancellation. `sleep`, `ping` (about a second per request), `nc`, `curl`, `wget` and DNS lookups
+block the job while they wait, so give `lua_exec` a matching timeout.

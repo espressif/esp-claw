@@ -6,6 +6,36 @@ local PING_MAX_COUNT = 20
 local PING_MAX_SIZE = 1400
 local PING_DEFAULT_SIZE = 56
 local PING_MAX_SECONDS = 10
+local PROBE_MAX_SECONDS = 30
+local PORT_MAX = 65535
+local REQUEST_BODY_MAX_BYTES = 262144
+local BUFFERED_MAX_SECONDS = 120
+local DOWNLOAD_MAX_SECONDS = 2147483
+local FORM_CONTENT_TYPE = "application/x-www-form-urlencoded"
+local DEFAULT_FILENAME = "index.html"
+local HTTP_OK_MIN, HTTP_OK_MAX, HTTP_ERROR_MIN = 200, 299, 400
+
+local CURL_LONG = {
+    silent = "s", ["show-error"] = "S", fail = "f", location = "L", include = "i", head = "I", ["remote-name"] = "O",
+    output = "o", request = "X", header = "H", data = "d", ["data-raw"] = "d", ["max-time"] = "m",
+}
+local WGET_LONG = {quiet = "q", ["output-document"] = "O", timeout = "T"}
+
+-- Rewrite long options to their short forms; `--name=value` becomes the option and its value.
+local function short_options(args, map)
+    local result = {}
+    for _, arg in ipairs(args) do
+        local name, value = arg:match("^%-%-([%w-]+)=(.*)$")
+        local short = map[name or arg:match("^%-%-([%w-]+)$")]
+        if short then
+            result[#result + 1] = "-" .. short
+            result[#result + 1] = value
+        else
+            result[#result + 1] = arg
+        end
+    end
+    return result
+end
 
 local function milliseconds(command_name, option, value, min_seconds, max_seconds)
     local seconds = tonumber(value)
@@ -76,5 +106,136 @@ command("ifinfo", "ifinfo [KEY]", function(_, args, _, out)
                 out:line("  dns " .. table.concat(item.dns, " "))
             end
         end
+    end
+end)
+
+command("nc", "nc -z [-v] [-w SECONDS] HOST PORT...: TCP connect probe; prints each result, "
+    .. "fails if any port is closed", function(_, args, _, out)
+    local options, operands = parse("nc", args, "zv", "w")
+    if not options.z then
+        fail("nc: only port probes with -z are supported")
+    elseif #operands < 2 then
+        fail("nc: expected HOST PORT...")
+    end
+    local net = need("net", "nc")
+    local host, timeout_ms = operands[1], options.w and milliseconds("nc", "-w", options.w, 0.1, PROBE_MAX_SECONDS)
+    local status = 0
+    for i = 2, #operands do
+        local port = core.to_integer("nc", "port", operands[i], 1, PORT_MAX)
+        local result, err = net.tcp_probe(host, port, {timeout_ms = timeout_ms})
+        if result then
+            out:line(string.format("Connection to %s (%s) %d port [tcp] succeeded in %d ms", host, result.address, port, result.time_ms))
+        else
+            status = core.STATUS_FAILURE
+            out:line(string.format("nc: connect to %s port %d (tcp) failed: %s", host, port, err and err.message or "failed"))
+        end
+    end
+    return status
+end)
+
+local function url_filename(url)
+    local path = (url:gsub("[?#].*$", "")):match("^%a[%w+.-]*://[^/]*(/.*)$") or ""
+    return path:match("([^/]+)$") or DEFAULT_FILENAME
+end
+
+-- Argument errors raise inside http.request; report them as command failures.
+local function fetch(command_name, request)
+    local ok, response, err = pcall(need("http", command_name).request, request)
+    if not ok then
+        fail("%s: %s", command_name, tostring(response))
+    end
+    return response or fail("%s: %s", command_name, err and err.message or "request failed")
+end
+
+local function write_body(command_name, out, body)
+    if not utf8.len(body) then
+        fail("%s: the response is binary (%d bytes); save it to a file instead", command_name, #body)
+    end
+    out:write(body)
+end
+
+local function set_output(ctx, request, path)
+    if path and path ~= "-" then
+        request.output_path = core.resolve(ctx, path)
+    else
+        request.max_bytes = core.PIPE_MAX_BYTES
+    end
+end
+
+local function timeout(command_name, option, value, request)
+    return value and milliseconds(command_name, option, value, 0.001, request.output_path and DOWNLOAD_MAX_SECONDS or BUFFERED_MAX_SECONDS)
+end
+
+local function curl_headers(list, has_body)
+    local headers, typed = {}, false
+    for _, header in ipairs(list or {}) do
+        local name, value = header:match("^%s*([^:%s]+)%s*:%s*(.-)%s*$")
+        if not name then
+            fail("curl: invalid header '%s'; use 'Name: value'", header)
+        end
+        headers[name], typed = value, typed or name:lower() == "content-type"
+    end
+    if has_body and not typed then
+        headers["Content-Type"] = FORM_CONTENT_TYPE
+    end
+    return next(headers) and headers or nil
+end
+
+command("curl", "curl [-sSfLiIO] [-o FILE] [-X METHOD] [-H 'NAME: VALUE']... [-d DATA|@FILE] [-m SECONDS] URL: "
+    .. "redirects are always followed, -f fails on HTTP errors", function(ctx, args, _, out)
+    local options, operands = parse("curl", short_options(args, CURL_LONG), "sSfLiIO", "oXHdm", "H")
+    if #operands ~= 1 then
+        fail("curl: expected one URL")
+    end
+    local url, body = operands[1], options.d
+    if body and body:sub(1, 1) == "@" then
+        body = core.read_file("curl", core.resolve(ctx, body:sub(2)), REQUEST_BODY_MAX_BYTES) or
+            fail("curl: %s exceeds %d bytes", body:sub(2), REQUEST_BODY_MAX_BYTES)
+    end
+    local request = {
+        url = url, body = body, headers = curl_headers(options.H, body ~= nil),
+        method = options.X and options.X:upper() or options.I and "HEAD" or body and "POST" or "GET",
+    }
+    set_output(ctx, request, options.o or options.O and url_filename(url))
+    request.timeout_ms = timeout("curl", "-m", options.m, request)
+    local response = fetch("curl", request)
+    if options.f and response.status >= HTTP_ERROR_MIN then
+        if response.output_path then
+            os.remove(response.output_path)
+        end
+        fail("curl: (22) The requested URL returned error: %d", response.status)
+    end
+    if options.i or options.I then
+        out:line("HTTP " .. response.status)
+        for _, header in ipairs(response.headers) do
+            out:line(header.name .. ": " .. header.value)
+        end
+        out:line("")
+    end
+    if response.body then
+        write_body("curl", out, response.body)
+    end
+end)
+
+command("wget", "wget [-q] [-O FILE] [-T SECONDS] URL: saves to the URL's file name unless -O; "
+    .. "-O - prints the body", function(ctx, args, _, out)
+    local options, operands = parse("wget", short_options(args, WGET_LONG), "q", "OT")
+    if #operands ~= 1 then
+        fail("wget: expected one URL")
+    end
+    local request = {url = operands[1]}
+    set_output(ctx, request, options.O or url_filename(operands[1]))
+    request.timeout_ms = timeout("wget", "-T", options.T, request)
+    local response = fetch("wget", request)
+    if response.status < HTTP_OK_MIN or response.status > HTTP_OK_MAX then
+        if response.output_path then
+            os.remove(response.output_path)
+        end
+        fail("wget: server returned HTTP %d", response.status)
+    end
+    if response.body then
+        write_body("wget", out, response.body)
+    elseif not options.q then
+        out:line(string.format("saved '%s' [%d bytes]", options.O or url_filename(operands[1]), response.bytes))
     end
 end)

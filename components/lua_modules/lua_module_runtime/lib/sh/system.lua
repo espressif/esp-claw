@@ -4,6 +4,9 @@ local command, fail, need, parse = core.command, core.fail, core.need, core.pars
 
 local SLEEP_MAX_SECONDS = 86400
 local TASKS_WINDOW_MAX_MS = 60000
+local REBOOT_DEFAULT_SECONDS = 0.5
+local REBOOT_MAX_SECONDS = 86400
+local REBOOT_REASON = "sh reboot"
 
 command("date", "date [+FORMAT]: os.date format plus %s", function(_, args, _, out)
     local _, operands = parse("date", args)
@@ -82,6 +85,43 @@ local function tasks(name)
 end
 
 command("tasks", "tasks [-s cpu|stack|name|prio] [-n N] [-i MS]: CPU % of one core over MS (default 500)", tasks("tasks"))
+command("ps", "ps [-s cpu|stack|name|prio] [-n N] [-i MS]: same as tasks", tasks("ps"))
+command("top", "top [-s cpu|stack|name|prio] [-n N] [-i MS]: same as tasks, one snapshot", tasks("top"))
+
+command("uname", "uname [-asrvm]: -s application, -r firmware version, -v ESP-IDF version, "
+    .. "-m chip and revision", function(_, args, _, out)
+    local options = parse("uname", args, "asrvm")
+    local info = need("system", "uname").info()
+    local fields = {
+        {"s", info.firmware.app_name}, {"r", info.firmware.version}, {"v", info.firmware.idf},
+        {"m", info.chip.model .. " rev " .. tostring(info.chip.revision)},
+    }
+    local picked = {}
+    for _, field in ipairs(fields) do
+        if options.a or options[field[1]] then
+            picked[#picked + 1] = field[2]
+        end
+    end
+    out:line(#picked > 0 and table.concat(picked, " ") or info.firmware.app_name)
+end)
+
+command("reboot", "reboot [-d SECONDS]: restart the device after SECONDS (default 0.5)", function(_, args, _, out)
+    local options = parse("reboot", args, nil, "d")
+    local seconds = tonumber(options.d or REBOOT_DEFAULT_SECONDS)
+    if not seconds or seconds < 0 or seconds > REBOOT_MAX_SECONDS then
+        fail("reboot: invalid delay '%s'", tostring(options.d))
+    end
+    local system = need("system", "reboot")
+    if not system.restart then
+        fail("reboot: this firmware does not support restarts")
+    end
+    local delay_ms = math.floor(seconds * 1000 + 0.5)
+    local ok, err = system.restart({delay_ms = delay_ms, reason = REBOOT_REASON})
+    if not ok then
+        fail("reboot: %s", err and err.message or "failed")
+    end
+    out:line(string.format("restart scheduled in %d ms", delay_ms))
+end)
 
 command("sleep", "sleep SECONDS: fractions allowed", function(_, args)
     local _, operands = parse("sleep", args)
