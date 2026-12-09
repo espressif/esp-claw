@@ -30,6 +30,8 @@ peripherals:
     config:
       spi_bus_config:
         spi_port: SPI2_HOST
+        # Complete panel transfers on the same core as the LVGL task waiting for them.
+        isr_cpu_id: ESP_INTR_CPU_AFFINITY_0
         sclk_io_num: 42
         data0_io_num: 36
         data1_io_num: 51

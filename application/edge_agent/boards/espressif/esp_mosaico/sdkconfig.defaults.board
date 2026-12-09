@@ -10,6 +10,11 @@ CONFIG_SPIRAM_SPEED_250M=y
 CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 CONFIG_SPIRAM_MEMTEST=y
 
+# CPU0 PSRAM reads can time out while LVGL polls disp->flushing on CPU1.
+# Keep startup, UI events and LVGL refresh on CPU0 with the SPI2 completion interrupt.
+CONFIG_ESP_MAIN_TASK_AFFINITY_CPU0=y
+CONFIG_DISPLAY_SERVICE_PIN_TASKS_TO_CPU0=y
+
 # Requires the SDK fix for XIP PSRAM / external BSS placement (c566ace1f66).
 # Keep task/ISR control objects internal; relocate supported network/application BSS.
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
