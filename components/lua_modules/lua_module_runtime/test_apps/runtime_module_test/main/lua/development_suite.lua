@@ -108,6 +108,17 @@ assert(run("grep -n -i ALPHA notes.txt") == "2:alpha 10\n" and run("grep -c beta
 assert(run("grep '%d%d' notes.txt") == "alpha 10\n" and run("grep -v -F 'a 1' notes.txt | wc -l") == "      2\n")
 assert(run("cut -d ' ' -f 2 notes.txt | sort -n | tail -n 1") == "10\n" and run("wc -l notes.txt") == "      4 notes.txt\n")
 assert(run("sed -n 2,3p notes.txt") == "alpha 10\nbeta 2\n" and run("tail -n +4 notes.txt") == "gamma 1\n")
+assert(run("grep -E 'alpha|gamma' notes.txt") == "alpha 10\ngamma 1\n" and run("grep -c -e alpha -e gamma notes.txt") == "2\n")
+assert(run("grep -o '%d+' notes.txt | sort -n | tail -n 1") == "10\n" and run("grep -w -c beta notes.txt") == "2\n")
+assert(not sh.run("grep -w bet notes.txt", { cwd = root }) and run("grep -q beta notes.txt && grep -H -c beta notes.txt") == "notes.txt:2\n")
+assert(run("grep -n -A 1 alpha notes.txt") == "2:alpha 10\n3-beta 2\n" and run("grep -C 1 gamma notes.txt") == "beta 2\ngamma 1\n")
+assert(run("echo 'a\nx\nx\nx\na' > context.txt && grep -A 1 a context.txt && rm context.txt") == "a\nx\n--\na\n")
+assert(run("sed 's/beta/B/' notes.txt | head -n 1") == "B 2\n" and run("sed -n '/alpha/p;$p' notes.txt") == "alpha 10\ngamma 1\n")
+assert(run("sed '2d;$d' notes.txt") == "beta 2\nbeta 2\n" and run("sed 2q notes.txt") == "beta 2\nalpha 10\n")
+assert(run("sed -n -e 1p -e '4p' notes.txt") == "beta 2\ngamma 1\n")
+assert(run("sed 's/(%a+) (%d+)/\\2=\\1/g' notes.txt | head -n 2") == "2=beta\n10=alpha\n" and run("sed -n 3,1p notes.txt") == "beta 2\n")
+assert(run("sed -n '/alpha/,/gamma/p' notes.txt") == "alpha 10\nbeta 2\ngamma 1\n" and run("sed -e 's|a|[&]|' notes.txt | head -1") == "bet[a] 2\n")
+assert(run("cp notes.txt sed.txt && sed -i 's/gamma/omega/' sed.txt && tail -n 1 sed.txt && rm sed.txt") == "omega 1\n")
 assert(run("hexdump -C -n 4 notes.txt"):find("^00000000  62 65 74 61 .*|beta|\n00000004\n$"))
 assert(run("cp notes.txt a/b") == "" and run("ls a/b") == "notes.txt\n" and run("ls *.txt") == "notes.txt\n")
 assert(run("mv a/b/notes.txt a/copy.txt") == "" and run("ls a") == "b/\ncopy.txt\n")
@@ -146,6 +157,10 @@ for command, message in pairs({
     ["echo a |"] = "missing command after '|'", ["true && ; echo"] = "missing command", ["cat a"] = "Is a directory",
     ["cat < missing"] = "missing", ["ls 2>&10"] = "unsupported operator", ["ls 2>&1x"] = "unsupported operator",
     ["ls 10> x"] = "unsupported operator", ["cd a b"] = "too many",
+    ["grep '\\d' notes.txt"] = "regex syntax", ["grep '[[:digit:]]' notes.txt"] = "POSIX classes",
+    ["grep -E '(a|b)' notes.txt"] = "alternation inside", ["grep 'a{2}' notes.txt"] = "{n,m}",
+    ["sed 'y/a/b/' notes.txt"] = "unsupported command", ["sed 's/\\(a\\)/b/' notes.txt"] = "regex syntax",
+    ["sed -i 's/a/b/'"] = "-i needs a file", ["sed 's/a/b' notes.txt"] = "unterminated",
 }) do
     output, failure = sh.run(command, { cwd = root })
     assert(output == nil and failure.code == "command_failed" and failure.message:find(message, 1, true), command)

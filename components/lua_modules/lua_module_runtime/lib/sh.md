@@ -43,19 +43,35 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
 - Files: `pwd`, `cd`, `ls [-alh]`, `cat [-n]`, `head [-n N | -N] [-c BYTES]`,
   `tail [-n N | -n +K | -N] [-c +K]`, `wc [-lwc]`, `mkdir [-p]`, `rm [-rf]`, `touch`,
   `cp SOURCE... DEST` (files only), `mv SOURCE... DEST` (keeps an existing destination), `df [-h]`.
-- Text: `echo [-n]`, `grep [-ivnclFr] [-m N] [-e PATTERN | PATTERN]`, `sort [-rnu] [-k N[,M]] [-t SEP]`,
+- Text: `echo [-n]`, `grep [-ivnclqowhHFEr] [-m N] [-A N] [-B N] [-C N] [-e PATTERN]... [PATTERN]`,
+  `sed [-n] [-i] [-E] [-e SCRIPT]... [SCRIPT]`, `sort [-rnu] [-k N[,M]] [-t SEP]`,
   `find [PATH...] [-name GLOB] [-iname GLOB] [-type f|d] [-maxdepth N]`, `uniq [-cd]`,
-  `cut -f LIST [-d SEP] | -c LIST`, `sed -n 'Np' | 'A,Bp' | 'A,$p'`, `hexdump [-C] [-n LEN]`.
+  `cut -f LIST [-d SEP] | -c LIST`, `hexdump [-C] [-n LEN]`.
 - Control: `true`, `false`, `sleep SECONDS`, `test`/`[ ]` with `-e -f -d -s -n -z`, `=`, `!=`, `!`.
 - System: `date [+FORMAT]` (`os.date` format plus `%s`), `uptime`, `free [-h]`,
   `tasks [-s cpu|stack|name|prio] [-n N] [-i MS]`.
 - Network: `ping [-c COUNT] [-i SECONDS] [-W SECONDS] [-s SIZE] HOST`, `dns NAME...`, `ifinfo [KEY]`.
 
-Text commands take files, or read the pipeline input when given none or `-`. `grep` uses Lua
-patterns (`%d`, `%s`, `.-`, `^`, `$`); `-F` matches literal text, `-r` searches directories.
-`find` and `grep -r` print absolute paths, descend at most 16 levels and fail beyond 4096 entries.
-`sort -k N` keys on fields N to the end of the line. `tasks` shows pinned core, minimum free stack
-and, with run time statistics, CPU share over `-i MS` (default 500). `ping` allows count 1–20.
+Text commands take files, or read the pipeline input when given none or `-`. `find` and `grep -r`
+print absolute paths, descend at most 16 levels and fail beyond 4096 entries. `sort -k N` keys on
+fields N to the end of the line. `tasks` shows pinned core, minimum free stack and, with run time
+statistics, CPU share over `-i MS` (default 500). `ping` allows count 1–20.
+
+### Patterns
+
+`grep` and `sed` use Lua patterns: `%d`, `%a`, `%w`, `%s` classes, `%.` for a literal dot, `.-`
+for a lazy match, `( )` captures, `^` and `$` anchors. Backslash escapes, `[[:alpha:]]` classes,
+`{n,m}` repetition and quantifiers after `( )` are regex syntax and fail with a hint instead of
+silently matching something else. `grep -F` matches literal text. Several `-e` patterns match any
+of them; `-E` also splits a pattern at top-level `|` into alternatives.
+
+- `grep`: `-w` matches whole words, `-o` prints each matched part, `-q` only sets the status,
+  `-A`/`-B`/`-C N` print context lines (`-` after the line number, `--` between groups),
+  `-h`/`-H` drop or force the file name prefix.
+- `sed` scripts hold commands separated by `;` or newlines: `s/PATTERN/REPLACEMENT/[gp]`, `p`,
+  `d` and `q`, each with an optional address `N`, `$` or `/PATTERN/`, or a range `A,B`.
+  Any character can delimit `s`. In the replacement `&` is the match and `\1`-`\9` the captures.
+  `-n` prints only what `p` prints; `-i` rewrites each file (at most 256 KiB) in place.
 
 ## Limits
 

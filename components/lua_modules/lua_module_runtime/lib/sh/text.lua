@@ -3,6 +3,8 @@ local core = require("sh.core")
 local command, fail, parse = core.command, core.fail, core.parse
 
 local HEX_ROW_BYTES = 16
+local CONTEXT_MAX_LINES = 1000
+local WORD_CHAR = "[%w_]"
 
 command("echo", "echo [-n] [TEXT...]: -n omits the newline", function(_, args, _, out)
     local newline = args[1] ~= "-n"
@@ -47,23 +49,59 @@ command("wc", "wc [-lwc] [FILE...]", function(ctx, args, input, out)
     end
 end)
 
-command("grep", "grep [-ivnclFr] [-m N] [-e PATTERN | PATTERN] [FILE...]: Lua patterns, -F literal, -r directories", function(ctx, args, input, out)
-    local options, operands = parse("grep", args, "ivnclFr", "me")
-    local pattern = options.e or table.remove(operands, 1) or fail("grep: missing pattern")
+-- Leftmost, then longest, match of any alternative at or after init. `^` anchors at init in Lua, so an
+-- anchored alternative only matches at the line start.
+local function find_any(text, grep, init)
+    local best_first, best_last
+    for _, pattern in ipairs(grep.patterns) do
+        if init == 1 or grep.plain or pattern:sub(1, 1) ~= "^" then
+            local first, last = text:find(pattern, init, grep.plain)
+            if first and (not best_first or first < best_first or (first == best_first and last > best_last)) then
+                best_first, best_last = first, last
+            end
+        end
+    end
+    return best_first, best_last
+end
+
+local function find_match(text, grep, init)
+    while init <= #text + 1 do
+        local first, last = find_any(text, grep, init)
+        if not first or not grep.options.w or
+                not (text:sub(first - 1, first - 1):find(WORD_CHAR) or text:sub(last + 1, last + 1):find(WORD_CHAR)) then
+            return first, last
+        end
+        init = first + 1
+    end
+end
+
+local function compile_grep(options, operands)
     local plain = options.F == true
-    if options.i then
-        pattern = plain and pattern:lower() or core.lower_pattern(pattern)
+    local grep = {options = options, plain = plain, patterns = {}}
+    for _, pattern in ipairs(options.e or {table.remove(operands, 1) or fail("grep: missing pattern")}) do
+        for _, item in ipairs(options.E and not plain and core.alternatives("grep", pattern) or {pattern}) do
+            if not plain then
+                core.check_pattern("grep", item)
+            end
+            grep.patterns[#grep.patterns + 1] = options.i and (plain and item:lower() or core.lower_pattern(item)) or item
+        end
     end
-    local ok, err = pcall(string.find, "", pattern, 1, plain)
-    if not ok then
-        fail("grep: invalid pattern: %s", tostring(err))
+    local function context(option)
+        return options[option] and core.to_integer("grep", "-" .. option, options[option], 0, CONTEXT_MAX_LINES)
     end
-    local max_count = options.m and core.to_integer("grep", "-m", options.m, 1)
-    local list = {}
+    local summary = options.c or options.l or options.q or options.o
+    grep.before = not summary and (context("B") or context("C")) or 0
+    grep.after = not summary and (context("A") or context("C")) or 0
+    grep.max_count = options.m and core.to_integer("grep", "-m", options.m, 1)
+    return grep
+end
+
+local function grep_sources(ctx, options, operands, input)
     if not options.r then
-        list = core.sources(ctx, "grep", operands, input)
+        return core.sources(ctx, "grep", operands, input)
     end
-    for _, operand in ipairs(options.r and (#operands > 0 and operands or {ctx.cwd}) or {}) do
+    local list = {}
+    for _, operand in ipairs(#operands > 0 and operands or {ctx.cwd}) do
         local path = core.resolve(ctx, operand)
         local entry = ctx.storage.stat(path) or fail("grep: %s: No such file or directory", operand)
         if entry.type ~= "dir" then
@@ -76,32 +114,83 @@ command("grep", "grep [-ivnclFr] [-m N] [-e PATTERN | PATTERN] [FILE...]: Lua pa
             end)
         end
     end
-    local prefix, selected = #list > 1 or options.r, false
-    for _, source in ipairs(list) do
-        local matches, number = 0, 0
-        for line in core.lines("grep", source) do
-            number = number + 1
-            if ((options.i and line:lower() or line):find(pattern, 1, plain) ~= nil) ~= (options.v == true) then
-                matches = matches + 1
-                if options.l then
-                    break
-                elseif line:find("\0", 1, true) and not options.c then
-                    out:line("Binary file " .. source.label .. " matches")
-                    break
-                elseif not options.c then
-                    out:line((prefix and source.label .. ":" or "") .. (options.n and number .. ":" or "") .. line)
+    return list
+end
+
+-- Search one source; return its count of selected lines. Selected lines use ':' and context lines '-'
+-- after the label and line number; '--' separates groups that are not adjacent.
+local function grep_source(source, grep, state, out)
+    local o, matches, number, last_printed, after_left, held, stopped = grep.options, 0, 0, -1, 0, {}, false
+    local function emit(n, text, separator)
+        if (grep.before > 0 or grep.after > 0) and state.printed and n ~= last_printed + 1 then
+            out:line("--")
+        end
+        state.printed, last_printed = true, n
+        out:line((state.prefix and source.label .. separator or "") .. (o.n and n .. separator or "") .. text)
+    end
+    for line in core.lines("grep", source) do
+        number = number + 1
+        local subject = o.i and line:lower() or line
+        local first, last = nil, nil
+        if not stopped then
+            first, last = find_match(subject, grep, 1)
+        end
+        if not stopped and (first ~= nil) ~= (o.v == true) then
+            matches = matches + 1
+            if o.q or o.l then
+                break
+            elseif not o.c and line:find("\0", 1, true) then
+                out:line("Binary file " .. source.label .. " matches")
+                break
+            elseif o.o then
+                while first do
+                    if last >= first then
+                        emit(number, line:sub(first, last), ":")
+                    end
+                    first, last = find_match(subject, grep, math.max(last + 1, first + 1))
                 end
-                if max_count and matches >= max_count then
-                    break
+            elseif not o.c then
+                for _, item in ipairs(held) do
+                    emit(item.number, item.text, "-")
                 end
+                held, after_left = {}, grep.after
+                emit(number, line, ":")
+            end
+            stopped = grep.max_count ~= nil and matches >= grep.max_count
+        elseif after_left > 0 then
+            emit(number, line, "-")
+            after_left = after_left - 1
+        elseif stopped then
+            break
+        elseif grep.before > 0 then
+            held[#held + 1] = {number = number, text = line}
+            if #held > grep.before then
+                table.remove(held, 1)
             end
         end
-        if options.l and matches > 0 then
-            out:line(source.label)
-        elseif options.c then
-            out:line((prefix and source.label .. ":" or "") .. matches)
+    end
+    if o.q then
+        return matches
+    elseif o.l and matches > 0 then
+        out:line(source.label)
+    elseif o.c then
+        out:line((state.prefix and source.label .. ":" or "") .. matches)
+    end
+    return matches
+end
+
+command("grep", "grep [-ivnclqowhHFEr] [-m N] [-A N] [-B N] [-C N] [-e PATTERN]... [PATTERN] [FILE...]: Lua patterns; "
+    .. "-E adds A|B alternation, -w whole words, -o matched parts, -q status only, -r directories", function(ctx, args, input, out)
+    local options, operands = parse("grep", args, "ivnclqowhHFEr", "mABCe", "e")
+    local grep = compile_grep(options, operands)
+    local list = grep_sources(ctx, options, operands, input)
+    local state = {prefix = not options.h and (options.H or #list > 1 or options.r)}
+    local selected = false
+    for _, source in ipairs(list) do
+        selected = grep_source(source, grep, state, out) > 0 or selected
+        if selected and options.q then
+            break
         end
-        selected = selected or matches > 0
     end
     return selected and 0 or 1
 end)
@@ -231,25 +320,248 @@ command("cut", "cut -f LIST [-d SEP] | -c LIST [FILE...]: LIST like 1,3-5", func
     end
 end)
 
-command("sed", "sed -n 'Np' | 'A,Bp' | 'A,$p' [FILE...]", function(ctx, args, input, out)
-    local options, operands = parse("sed", args, "n")
-    local script = table.remove(operands, 1) or ""
-    local first, comma, last = script:match("^(%d+)(,?)(%$?%d*)p$")
-    first = first and tonumber(first)
-    last = first and (last == "$" and math.huge or tonumber(last) or (comma == "" and first))
-    if not options.n or not first or not last or last < first then
-        fail("sed: only -n 'Np', 'A,Bp' and 'A,$p' are supported")
+-- Read text up to an unescaped delimiter; `\DELIM` becomes DELIM and other escapes stay for the caller.
+local function delimited(script, i, delimiter)
+    local parts = {}
+    while true do
+        local c = script:sub(i, i)
+        if c == "" or c == "\n" then
+            fail("sed: unterminated '%s' expression", delimiter)
+        elseif c == delimiter then
+            return table.concat(parts), i + 1
+        elseif c == "\\" and script:sub(i + 1, i + 1) ~= "" then
+            local escaped = script:sub(i + 1, i + 1)
+            parts[#parts + 1] = escaped == delimiter and escaped or c .. escaped
+            i = i + 2
+        else
+            parts[#parts + 1] = c
+            i = i + 1
+        end
     end
-    local number = 0
-    for _, source in ipairs(core.sources(ctx, "sed", operands, input)) do
-        for line in core.lines("sed", source) do
-            number = number + 1
-            if number > last then
-                return
-            elseif number >= first then
-                out:line(line)
+end
+
+local function sed_pattern(pattern, extended)
+    if extended and #core.alternatives("sed", pattern) > 1 then
+        fail("sed: alternation is not supported; run one command per alternative")
+    end
+    core.check_pattern("sed", pattern)
+    return pattern
+end
+
+-- Convert a sed replacement to a string.gsub one: & is the match, \1-\9 captures, \n and \t control characters.
+local function sed_replacement(text)
+    local parts, i = {}, 1
+    while i <= #text do
+        local c = text:sub(i, i)
+        if c == "\\" and i < #text then
+            local escaped = text:sub(i + 1, i + 1)
+            parts[#parts + 1] = escaped:match("%d") and "%" .. escaped or escaped == "n" and "\n" or escaped == "t" and "\t" or
+                escaped == "%" and "%%" or escaped
+            i = i + 2
+        else
+            parts[#parts + 1] = c == "&" and "%0" or c == "%" and "%%" or c
+            i = i + 1
+        end
+    end
+    return table.concat(parts)
+end
+
+local function sed_address(script, i, extended)
+    local digits = script:match("^%d+", i)
+    if digits then
+        return {line = tonumber(digits)}, i + #digits
+    elseif script:sub(i, i) == "$" then
+        return {final = true}, i + 1
+    elseif script:sub(i, i) == "/" then
+        local pattern, next_index = delimited(script, i + 1, "/")
+        return {pattern = sed_pattern(pattern, extended)}, next_index
+    end
+    return nil, i
+end
+
+local function sed_substitute(script, i, item, extended)
+    local delimiter = script:sub(i, i)
+    if delimiter == "" or delimiter:match("[%s\\]") then
+        fail("sed: 's' needs a delimiter such as /")
+    end
+    local pattern, replacement
+    pattern, i = delimited(script, i + 1, delimiter)
+    replacement, i = delimited(script, i, delimiter)
+    item.pattern, item.replacement = sed_pattern(pattern, extended), sed_replacement(replacement)
+    local flags = script:match("^[gp]*", i)
+    item.global, item.print = flags:find("g", 1, true) ~= nil, flags:find("p", 1, true) ~= nil
+    return i + #flags
+end
+
+-- Parse a script into commands {first?, last?, kind, ...}; addresses are line numbers, `$` or /pattern/.
+local function parse_sed(script, extended)
+    local list, i = {}, 1
+    while true do
+        i = script:find("[^%s;]", i)
+        if not i then
+            return list
+        end
+        local item = {}
+        item.first, i = sed_address(script, i, extended)
+        if item.first and script:sub(i, i) == "," then
+            item.last, i = sed_address(script, i + 1, extended)
+            if not item.last then
+                fail("sed: missing address after ','")
             end
         end
+        i = script:find("%S", i) or #script + 1
+        item.kind = script:sub(i, i)
+        if item.kind == "s" then
+            i = sed_substitute(script, i + 1, item, extended)
+        elseif item.kind == "p" or item.kind == "d" or item.kind == "q" then
+            i = i + 1
+        elseif item.kind == "" then
+            fail("sed: missing command")
+        else
+            fail("sed: unsupported command '%s'; only s, p, d and q are supported", item.kind)
+        end
+        local rest = script:match("^[ \t]*(.?)", i)
+        if rest ~= "" and rest ~= ";" and rest ~= "\n" then
+            fail("sed: unexpected '%s' after '%s' command", rest, item.kind)
+        end
+        list[#list + 1] = item
+    end
+end
+
+local function address_matches(address, number, text, final)
+    if address.line then
+        return number == address.line
+    elseif address.final then
+        return final
+    end
+    return text:find(address.pattern) ~= nil
+end
+
+-- A range starts on its first address and ends on its last; a line-number end at or before the start
+-- line selects just that line.
+local function selects(item, number, text, final)
+    if not item.first then
+        return true
+    elseif not item.last then
+        return address_matches(item.first, number, text, final)
+    elseif item.active then
+        local last = item.last
+        item.active = not (last.line and number >= last.line or not last.line and address_matches(last, number, text, final))
+        return true
+    elseif address_matches(item.first, number, text, final) then
+        item.active = not (item.last.line and item.last.line <= number or item.last.final and final)
+        return true
+    end
+    return false
+end
+
+-- Without autoprint, line-number addresses bound the lines that can print, so reading can stop early.
+local function last_needed_line(list, autoprint)
+    local limit = 0
+    for _, item in ipairs(list) do
+        local address = item.last or item.first
+        if autoprint or not address or not address.line or not item.first.line then
+            return math.huge
+        end
+        limit = math.max(limit, address.line, item.first.line)
+    end
+    return limit
+end
+
+-- Run the script over the lines of list, writing to out. Lines are processed one behind the input so
+-- `$` knows the final line.
+local function run_sed(list, script, autoprint, out)
+    for _, item in ipairs(script) do
+        item.active = false
+    end
+    local limit, number, pending = last_needed_line(script, autoprint), 0, nil
+    local function process(text, final)
+        number = number + 1
+        for _, item in ipairs(script) do
+            if selects(item, number, text, final) then
+                if item.kind == "d" then
+                    return number >= limit
+                elseif item.kind == "q" then
+                    if autoprint then
+                        out:line(text)
+                    end
+                    return true
+                elseif item.kind == "p" then
+                    out:line(text)
+                else
+                    local ok, result, count = pcall(string.gsub, text, item.pattern, item.replacement, not item.global and 1 or nil)
+                    text = ok and result or fail("sed: %s", tostring(result))
+                    if count > 0 and item.print then
+                        out:line(text)
+                    end
+                end
+            end
+        end
+        if autoprint then
+            out:line(text)
+        end
+        return number >= limit
+    end
+    for _, source in ipairs(list) do
+        for line in core.lines("sed", source) do
+            if pending ~= nil and process(pending, false) then
+                return
+            end
+            pending = line
+        end
+    end
+    if pending ~= nil then
+        process(pending, true)
+    end
+end
+
+-- Collects in-place output within the edit limit.
+local function edit_buffer(label)
+    local buffer = {parts = {}, size = 0}
+    function buffer:write(text)
+        self.size = self.size + #text
+        if self.size > core.EDIT_MAX_BYTES then
+            fail("sed: %s would exceed %d bytes", label, core.EDIT_MAX_BYTES)
+        end
+        self.parts[#self.parts + 1] = text
+    end
+    function buffer:line(text)
+        self:write(text .. "\n")
+    end
+    return buffer
+end
+
+local function sed_in_place(ctx, operands, script, autoprint)
+    if #operands == 0 then
+        fail("sed: -i needs a file")
+    end
+    for _, operand in ipairs(operands) do
+        local path = operand ~= "-" and core.resolve(ctx, operand) or fail("sed: -i needs a file, not '-'")
+        local data = core.read_file("sed", path, core.EDIT_MAX_BYTES) or fail("sed: %s exceeds %d bytes", operand, core.EDIT_MAX_BYTES)
+        local buffer = edit_buffer(operand)
+        run_sed({{label = operand, text = data}}, script, autoprint, buffer)
+        local result = table.concat(buffer.parts)
+        if data ~= "" and data:sub(-1) ~= "\n" and result:sub(-1) == "\n" then
+            result = result:sub(1, -2)
+        end
+        if result ~= data then
+            core.replace_file(ctx, "sed", path, result)
+        end
+    end
+end
+
+command("sed", "sed [-n] [-i] [-E] [-e SCRIPT]... [SCRIPT] [FILE...]: commands [ADDR[,ADDR]]s/PATTERN/REPLACEMENT/[gp], "
+    .. "p, d, q; ADDR is N, $ or /PATTERN/; Lua patterns, -i edits files in place", function(ctx, args, input, out)
+    local options, operands = parse("sed", args, "niEr", "e", "e")
+    local text = options.e and table.concat(options.e, "\n") or table.remove(operands, 1) or fail("sed: missing script")
+    local script = parse_sed(text, options.E or options.r)
+    if #script == 0 then
+        fail("sed: empty script")
+    end
+    if options.i then
+        sed_in_place(ctx, operands, script, not options.n)
+    else
+        run_sed(core.sources(ctx, "sed", operands, input), script, not options.n, out)
     end
 end)
 

@@ -82,8 +82,9 @@ function M.to_integer(command, option, value, min, max)
     return number
 end
 
--- Parse grouped short options anywhere before `--`; `values` lists options that take an argument.
-function M.parse(command, args, flags, values)
+-- Parse grouped short options anywhere before `--`; `values` lists options that take an argument and
+-- `lists` those among them that may repeat, collected into arrays.
+function M.parse(command, args, flags, values, lists)
     local options, operands, i = {}, {}, 1
     while i <= #args do
         local arg = args[i]
@@ -100,7 +101,12 @@ function M.parse(command, args, flags, values)
                         i = i + 1
                         value = args[i] or fail("%s: option -%s requires a value", command, c)
                     end
-                    options[c] = value
+                    if lists and lists:find(c, 1, true) then
+                        options[c] = options[c] or {}
+                        table.insert(options[c], value)
+                    else
+                        options[c] = value
+                    end
                     break
                 elseif c ~= "-" and flags and flags:find(c, 1, true) then
                     options[c], k = true, k + 1
@@ -225,6 +231,74 @@ function M.walk(ctx, command, root, max_depth, visit)
         end
     end
     descend(root, 0)
+end
+
+-- Index just past the end of the set that opens at index i, following Lua's rules: `^` may follow `[`,
+-- the first member may be `]`, and `%` escapes the next character.
+local function set_end(pattern, i)
+    local k = i + 1
+    if pattern:sub(k, k) == "^" then
+        k = k + 1
+    end
+    repeat
+        if pattern:sub(k, k) == "" then
+            return #pattern + 1
+        end
+        k = k + (pattern:sub(k, k) == "%" and 2 or 1)
+    until pattern:sub(k, k) == "]"
+    return k + 1
+end
+
+-- Split a pattern at its top-level `|`, giving each extended-syntax alternative as a Lua pattern.
+function M.alternatives(command, pattern)
+    local list, start, i, depth = {}, 1, 1, 0
+    while i <= #pattern do
+        local c = pattern:sub(i, i)
+        if c == "[" then
+            i = set_end(pattern, i) - 1
+        elseif c == "%" then
+            i = i + 1
+        elseif c == "(" or c == ")" then
+            depth = depth + (c == "(" and 1 or -1)
+        elseif c == "|" then
+            if depth > 0 then
+                fail("%s: alternation inside ( ) is not supported; give each alternative separately with -e", command)
+            end
+            list[#list + 1], start = pattern:sub(start, i - 1), i + 1
+        end
+        i = i + 1
+    end
+    list[#list + 1] = pattern:sub(start)
+    return list
+end
+
+local PATTERN_HINT = "patterns are Lua patterns: %d %a %w %s classes, %. for a literal dot, ( ) captures; -F matches literal text"
+
+-- Reject regex syntax that Lua patterns would silently read as something else, then check validity.
+function M.check_pattern(command, pattern)
+    local i = 1
+    while i <= #pattern do
+        local c = pattern:sub(i, i)
+        if c == "\\" then
+            fail("%s: '%s' is regex syntax; %s", command, pattern:sub(i, i + 1), PATTERN_HINT)
+        elseif c == "%" then
+            i = i + 1
+        elseif c == "[" then
+            if pattern:sub(i, i + 1) == "[[" and pattern:sub(i + 2, i + 2) == ":" then
+                fail("%s: POSIX classes such as [[:space:]] are regex syntax; %s", command, PATTERN_HINT)
+            end
+            i = set_end(pattern, i) - 1
+        elseif c == "{" and pattern:find("^%d", i + 1) then
+            fail("%s: {n,m} repetition is regex syntax; repeat the item or use + and *", command)
+        elseif c == ")" and pattern:find("^[*+?]", i + 1) then
+            fail("%s: quantifiers after ( ) are regex syntax; Lua applies them to single items only", command)
+        end
+        i = i + 1
+    end
+    local ok, err = pcall(string.find, "", pattern)
+    if not ok then
+        fail("%s: invalid pattern: %s", command, tostring(err))
+    end
 end
 
 -- Lower-case a Lua pattern except class letters after `%`, matching against lower-cased lines.
