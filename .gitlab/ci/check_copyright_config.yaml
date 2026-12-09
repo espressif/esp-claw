@@ -45,6 +45,14 @@ agent_framework_tests:
   - CC0-1.0
   license_for_new_files: Apache-2.0
 
+application_test_apps:
+  include:
+    - 'application/**/test_apps/**/*'
+  allowed_licenses:
+  - Apache-2.0
+  - CC0-1.0
+  license_for_new_files: Apache-2.0
+
 edge_agent_boards:
   include:
     - 'application/edge_agent/boards/espressif/**/*'
