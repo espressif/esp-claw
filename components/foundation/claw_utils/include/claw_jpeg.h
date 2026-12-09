@@ -22,6 +22,10 @@ typedef enum {
     CLAW_JPEG_RGB565LE, /*!< 16-bit RGB565, little-endian */
     CLAW_JPEG_RGB888,   /*!< 24-bit RGB888 */
     CLAW_JPEG_BGR888,   /*!< 24-bit BGR888 */
+    CLAW_JPEG_RGB565BE, /*!< 16-bit RGB565, big-endian */
+    CLAW_JPEG_GRAY8,    /*!< 8-bit grayscale */
+    CLAW_JPEG_YUYV,     /*!< 16-bit YUYV 4:2:2 (requires even width) */
+    CLAW_JPEG_UYVY,     /*!< 16-bit UYVY 4:2:2 (requires even width) */
 } claw_jpeg_format_t;
 
 /**

@@ -218,6 +218,14 @@ static esp_err_t png_encode(const char *path, const lua_image_view_t *view, claw
         format = CLAW_PNG_GRAY8;
         pixel_bytes = 1;
         break;
+    case LUA_IMAGE_FORMAT_YUYV:
+        format = CLAW_PNG_YUYV;
+        pixel_bytes = 2;
+        break;
+    case LUA_IMAGE_FORMAT_UYVY:
+        format = CLAW_PNG_UYVY;
+        pixel_bytes = 2;
+        break;
     default:
         return ESP_ERR_NOT_SUPPORTED;
     }
@@ -259,7 +267,7 @@ esp_err_t lua_image_png_write(lua_State *L, const char *path, const lua_image_so
         lua_image_format_t format = source->format;
         if (format == LUA_IMAGE_FORMAT_JPEG || format == LUA_IMAGE_FORMAT_MJPEG) {
             format = LUA_IMAGE_FORMAT_RGB565LE;
-        } else if (format == LUA_IMAGE_FORMAT_YUYV || format == LUA_IMAGE_FORMAT_UYVY) {
+        } else if ((format == LUA_IMAGE_FORMAT_YUYV || format == LUA_IMAGE_FORMAT_UYVY) && (source->width & 1) != 0) {
             format = LUA_IMAGE_FORMAT_BGR888;
         }
 

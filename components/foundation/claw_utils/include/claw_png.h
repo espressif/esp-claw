@@ -24,6 +24,8 @@ typedef enum {
     CLAW_PNG_BGR888,   /*!< 24-bit BGR888 */
     CLAW_PNG_RGB565BE, /*!< 16-bit RGB565, big-endian */
     CLAW_PNG_GRAY8,    /*!< 8-bit grayscale */
+    CLAW_PNG_YUYV,     /*!< 16-bit YUYV 4:2:2 (requires even width) */
+    CLAW_PNG_UYVY,     /*!< 16-bit UYVY 4:2:2 (requires even width) */
 } claw_png_format_t;
 
 /**

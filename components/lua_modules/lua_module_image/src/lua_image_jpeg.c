@@ -44,18 +44,60 @@ static esp_err_t jpeg_store(const char *path, const lua_image_source_t *source, 
     return ESP_OK;
 }
 
+static bool jpeg_format_info(lua_image_format_t format, int width, claw_jpeg_format_t *out_format, size_t *out_bpp)
+{
+    claw_jpeg_format_t mapped;
+    size_t bpp = 2;
+    switch (format) {
+    case LUA_IMAGE_FORMAT_RGB565LE:
+        mapped = CLAW_JPEG_RGB565LE;
+        break;
+    case LUA_IMAGE_FORMAT_RGB565BE:
+        mapped = CLAW_JPEG_RGB565BE;
+        break;
+    case LUA_IMAGE_FORMAT_RGB888:
+        mapped = CLAW_JPEG_RGB888;
+        bpp = 3;
+        break;
+    case LUA_IMAGE_FORMAT_BGR888:
+        mapped = CLAW_JPEG_BGR888;
+        bpp = 3;
+        break;
+    case LUA_IMAGE_FORMAT_GRAY8:
+        mapped = CLAW_JPEG_GRAY8;
+        bpp = 1;
+        break;
+    case LUA_IMAGE_FORMAT_YUYV:
+        if ((width & 1) != 0) {
+            return false;
+        }
+        mapped = CLAW_JPEG_YUYV;
+        break;
+    case LUA_IMAGE_FORMAT_UYVY:
+        if ((width & 1) != 0) {
+            return false;
+        }
+        mapped = CLAW_JPEG_UYVY;
+        break;
+    default:
+        return false;
+    }
+    if (out_format != NULL) {
+        *out_format = mapped;
+    }
+    if (out_bpp != NULL) {
+        *out_bpp = bpp;
+    }
+    return true;
+}
+
 static esp_err_t jpeg_encode(lua_State *L, claw_lua_buffer_handle_t work, const char *path, const lua_image_view_t *view,
                              size_t *bytes)
 {
-    claw_jpeg_format_t format;
-    size_t pixel_bytes = 3;
-    if (view->format == LUA_IMAGE_FORMAT_RGB565LE) {
-        format = CLAW_JPEG_RGB565LE;
-        pixel_bytes = 2;
-    } else if (view->format == LUA_IMAGE_FORMAT_RGB888) {
-        format = CLAW_JPEG_RGB888;
-    } else {
-        format = CLAW_JPEG_BGR888;
+    claw_jpeg_format_t format = CLAW_JPEG_RGB565LE;
+    size_t pixel_bytes = 0;
+    if (!jpeg_format_info(view->format, view->width, &format, &pixel_bytes)) {
+        return ESP_ERR_NOT_SUPPORTED;
     }
     if (view->width <= 0 || view->height <= 0 || (size_t)view->width * view->height * pixel_bytes > view->bytes) {
         return ESP_ERR_INVALID_SIZE;
@@ -88,8 +130,7 @@ esp_err_t lua_image_jpeg_write(lua_State *L, const char *path, const lua_image_s
     /* Create the Lua work buffer first: no Lua allocation may raise while an owned conversion is held. */
     claw_lua_buffer_handle_t work = claw_lua_buffer_new(L);
     esp_err_t err = ESP_OK;
-    if (source->format != LUA_IMAGE_FORMAT_RGB565LE && source->format != LUA_IMAGE_FORMAT_RGB888 &&
-            source->format != LUA_IMAGE_FORMAT_BGR888) {
+    if (!jpeg_format_info(source->format, source->width, NULL, NULL)) {
         err = lua_image_convert_view(L, source, LUA_IMAGE_FORMAT_BGR888, &view);
     }
     if (err == ESP_OK) {

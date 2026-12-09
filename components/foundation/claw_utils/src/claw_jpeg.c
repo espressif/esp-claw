@@ -351,14 +351,41 @@ static void encode_block(jpeg_encoder_t *enc, float block[JPEG_BLOCK_PIXELS], in
     }
 }
 
+static int clip_u8(int value)
+{
+    return value < 0 ? 0 : value > 255 ? 255 : value;
+}
+
+static void yuv_to_rgb(int y, int u, int v, int *r, int *g, int *b)
+{
+    /* Match BT.601 studio-swing YUV -> RGB used in image conversion. */
+    int c = y > 16 ? y - 16 : 0;
+    int d = u - 128;
+    int e = v - 128;
+    *r = clip_u8((298 * c + 409 * e + 128) >> 8);
+    *g = clip_u8((298 * c - 100 * d - 208 * e + 128) >> 8);
+    *b = clip_u8((298 * c + 516 * d + 128) >> 8);
+}
+
 static void pixel_rgb(const claw_jpeg_config_t *config, const uint8_t *row, uint32_t x, int *r, int *g, int *b)
 {
-    if (config->format == CLAW_JPEG_RGB565LE) {
-        unsigned color = row[x * 2] | ((unsigned)row[x * 2 + 1] << 8);
+    if (config->format == CLAW_JPEG_RGB565LE || config->format == CLAW_JPEG_RGB565BE) {
+        unsigned color = config->format == CLAW_JPEG_RGB565LE ?
+                         (row[x * 2] | ((unsigned)row[x * 2 + 1] << 8)) :
+                         (((unsigned)row[x * 2] << 8) | row[x * 2 + 1]);
         unsigned r5 = color >> 11, g6 = (color >> 5) & 63, b5 = color & 31;
         *r = (int)((r5 << 3) | (r5 >> 2));
         *g = (int)((g6 << 2) | (g6 >> 4));
         *b = (int)((b5 << 3) | (b5 >> 2));
+    } else if (config->format == CLAW_JPEG_YUYV || config->format == CLAW_JPEG_UYVY) {
+        const uint8_t *pair = row + (size_t)(x & ~1U) * 2;
+        bool yuyv = config->format == CLAW_JPEG_YUYV;
+        int y = yuyv ? pair[(x & 1U) ? 2 : 0] : pair[(x & 1U) ? 3 : 1];
+        int u = yuyv ? pair[1] : pair[0];
+        int v = yuyv ? pair[3] : pair[2];
+        yuv_to_rgb(y, u, v, r, g, b);
+    } else if (config->format == CLAW_JPEG_GRAY8) {
+        *r = *g = *b = row[x];
     } else {
         const uint8_t *pixel = row + (size_t)x * 3;
         bool bgr = config->format == CLAW_JPEG_BGR888;
@@ -379,6 +406,15 @@ static void load_strip(const jpeg_encoder_t *enc, uint32_t y0, uint8_t *luma, ui
         uint32_t sy = y0 + r < config->height ? y0 + r : config->height - 1;
         const uint8_t *row = config->pixels + config->stride * sy;
         uint16_t *cb_row = cb + (size_t)(r / 2) * half, *cr_row = cr + (size_t)(r / 2) * half;
+        if (config->format == CLAW_JPEG_GRAY8) {
+            for (uint32_t x = 0; x < width; ++x) {
+                uint32_t sx = x < config->width ? x : config->width - 1;
+                luma[(size_t)r * width + x] = row[sx];
+                cb_row[x / 2] += 128;
+                cr_row[x / 2] += 128;
+            }
+            continue;
+        }
         for (uint32_t x = 0; x < width; ++x) {
             int red, green, blue;
             pixel_rgb(config, row, x < config->width ? x : config->width - 1, &red, &green, &blue);
@@ -444,11 +480,20 @@ esp_err_t claw_jpeg_write(const claw_jpeg_config_t *config, size_t *bytes)
     }
     if (!config || !bytes || !config->path || !config->pixels || !config->work_buffer || !config->width ||
             !config->height || config->width > JPEG_MAX_DIMENSION || config->height > JPEG_MAX_DIMENSION ||
-            config->format > CLAW_JPEG_BGR888 || !config->quality || config->quality > 100 ||
-            config->work_capacity < claw_jpeg_work_bytes(config->width)) {
+            config->format < CLAW_JPEG_RGB565LE || config->format > CLAW_JPEG_UYVY || !config->quality ||
+            config->quality > 100 || config->work_capacity < claw_jpeg_work_bytes(config->width)) {
         return ESP_ERR_INVALID_ARG;
     }
-    size_t pixel_bytes = config->format == CLAW_JPEG_RGB565LE ? 2 : 3;
+    if ((config->format == CLAW_JPEG_YUYV || config->format == CLAW_JPEG_UYVY) && (config->width & 1U) != 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    size_t pixel_bytes = 3;
+    if (config->format == CLAW_JPEG_GRAY8) {
+        pixel_bytes = 1;
+    } else if (config->format == CLAW_JPEG_RGB565LE || config->format == CLAW_JPEG_RGB565BE ||
+               config->format == CLAW_JPEG_YUYV || config->format == CLAW_JPEG_UYVY) {
+        pixel_bytes = 2;
+    }
     if (config->stride < (size_t)config->width * pixel_bytes || config->height > SIZE_MAX / config->stride) {
         return ESP_ERR_INVALID_ARG;
     }

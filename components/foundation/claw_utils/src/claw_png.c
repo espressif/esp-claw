@@ -42,6 +42,22 @@ static bool png_chunk(FILE *file, const char *type, const uint8_t *data, size_t 
     return fwrite(word, 1, 4, file) == 4;
 }
 
+static uint8_t clip_u8(int value)
+{
+    return (uint8_t)(value < 0 ? 0 : value > 255 ? 255 : value);
+}
+
+static void yuv_to_rgb888(int y, int u, int v, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    /* Match BT.601 studio-swing YUV -> RGB used in image conversion. */
+    int c = y > 16 ? y - 16 : 0;
+    int d = u - 128;
+    int e = v - 128;
+    *r = clip_u8((298 * c + 409 * e + 128) >> 8);
+    *g = clip_u8((298 * c - 100 * d - 208 * e + 128) >> 8);
+    *b = clip_u8((298 * c + 516 * d + 128) >> 8);
+}
+
 static void png_row(const claw_png_config_t *config, uint32_t y)
 {
     uint8_t *row = config->row_buffer;
@@ -64,6 +80,13 @@ static void png_row(const claw_png_config_t *config, uint32_t y)
             pixel[0] = source[x];
             pixel[1] = source[x];
             pixel[2] = source[x];
+        } else if (config->format == CLAW_PNG_YUYV || config->format == CLAW_PNG_UYVY) {
+            const uint8_t *pair = source + (size_t)(x & ~1U) * 2;
+            bool yuyv = config->format == CLAW_PNG_YUYV;
+            int y_val = yuyv ? pair[(x & 1U) ? 2 : 0] : pair[(x & 1U) ? 3 : 1];
+            int u_val = yuyv ? pair[1] : pair[0];
+            int v_val = yuyv ? pair[3] : pair[2];
+            yuv_to_rgb888(y_val, u_val, v_val, &pixel[0], &pixel[1], &pixel[2]);
         } else {
             const uint8_t *input = source + (size_t)x * 3;
             pixel[0] = input[config->format == CLAW_PNG_BGR888 ? 2 : 0];
@@ -78,12 +101,16 @@ esp_err_t claw_png_write(const claw_png_config_t *config, size_t *bytes)
         *bytes = 0;
     }
     if (!config || !bytes || !config->path || !config->pixels || !config->row_buffer || !config->width || !config->height ||
-            config->format < CLAW_PNG_RGB565LE || config->format > CLAW_PNG_GRAY8 || config->width > (PNG_DEFLATE_MAX - 1) / 3 ||
+            config->format < CLAW_PNG_RGB565LE || config->format > CLAW_PNG_UYVY || config->width > (PNG_DEFLATE_MAX - 1) / 3 ||
             config->row_capacity < (size_t)config->width * 3 + 6) {
         return ESP_ERR_INVALID_ARG;
     }
+    if ((config->format == CLAW_PNG_YUYV || config->format == CLAW_PNG_UYVY) && (config->width & 1U) != 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
     size_t pixel_bytes = 3;
-    if (config->format == CLAW_PNG_RGB565LE || config->format == CLAW_PNG_RGB565BE) {
+    if (config->format == CLAW_PNG_RGB565LE || config->format == CLAW_PNG_RGB565BE ||
+            config->format == CLAW_PNG_YUYV || config->format == CLAW_PNG_UYVY) {
         pixel_bytes = 2;
     } else if (config->format == CLAW_PNG_GRAY8) {
         pixel_bytes = 1;

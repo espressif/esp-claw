@@ -110,6 +110,66 @@ TEST_CASE("jpeg writes a baseline stream, enforces byte bounds and cancellation"
     }
     TEST_ASSERT(sizes[0] == sizes[1] && !memcmp(first, second, sizes[0]));
 
+    // Check streaming GRAY8, RGB565BE vs RGB565LE parity, and YUYV vs UYVY parity plus odd-width rejection.
+    static uint8_t rgb565le[JPEG_TEST_HEIGHT][JPEG_TEST_WIDTH * 2], rgb565be[JPEG_TEST_HEIGHT][JPEG_TEST_WIDTH * 2];
+    static uint8_t yuyv[JPEG_TEST_HEIGHT][JPEG_TEST_WIDTH * 2], uyvy[JPEG_TEST_HEIGHT][JPEG_TEST_WIDTH * 2];
+    static uint8_t gray[JPEG_TEST_HEIGHT][JPEG_TEST_WIDTH];
+    for (int y = 0; y < JPEG_TEST_HEIGHT; ++y) {
+        for (int x = 0; x < JPEG_TEST_WIDTH; ++x) {
+            uint16_t c = (uint16_t)(((rgb[y][x][0] & 0xF8) << 8) | ((rgb[y][x][1] & 0xFC) << 3) | (rgb[y][x][2] >> 3));
+            rgb565le[y][x * 2] = (uint8_t)c;
+            rgb565le[y][x * 2 + 1] = (uint8_t)(c >> 8);
+            rgb565be[y][x * 2] = (uint8_t)(c >> 8);
+            rgb565be[y][x * 2 + 1] = (uint8_t)c;
+            gray[y][x] = (uint8_t)((x * 11 + y * 13) & 0xFF);
+        }
+        for (int x = 0; x < JPEG_TEST_WIDTH; x += 2) {
+            uint8_t y0 = (uint8_t)(16 + ((x * 7 + y * 9) % 210)), y1 = (uint8_t)(16 + ((x * 5 + y * 11) % 210));
+            uint8_t u = (uint8_t)(64 + ((x * 3 + y * 7) % 128)), v = (uint8_t)(64 + ((x * 9 + y * 5) % 128));
+            yuyv[y][x * 2] = y0; yuyv[y][x * 2 + 1] = u; yuyv[y][x * 2 + 2] = y1; yuyv[y][x * 2 + 3] = v;
+            uyvy[y][x * 2] = u; uyvy[y][x * 2 + 1] = y0; uyvy[y][x * 2 + 2] = v; uyvy[y][x * 2 + 3] = y1;
+        }
+    }
+    config.stride = JPEG_TEST_WIDTH * 2;
+    for (int i = 0; i < 2; ++i) {
+        TEST_ASSERT(snprintf(path, sizeof(path), "%s/565_%d.jpg", root, i) < (int)sizeof(path));
+        config.path = path;
+        config.format = i ? CLAW_JPEG_RGB565BE : CLAW_JPEG_RGB565LE;
+        config.pixels = i ? &rgb565be[0][0] : &rgb565le[0][0];
+        TEST_ASSERT_EQUAL(ESP_OK, claw_jpeg_write(&config, &bytes));
+        sizes[i] = read_file(path, i ? second : first, JPEG_MAX_FILE_BYTES);
+        TEST_ASSERT_EQUAL(bytes, sizes[i]);
+        check_jpeg(i ? second : first, sizes[i]);
+    }
+    TEST_ASSERT(sizes[0] == sizes[1] && !memcmp(first, second, sizes[0]));
+    for (int i = 0; i < 2; ++i) {
+        TEST_ASSERT(snprintf(path, sizeof(path), "%s/yuv_%d.jpg", root, i) < (int)sizeof(path));
+        config.path = path;
+        config.format = i ? CLAW_JPEG_UYVY : CLAW_JPEG_YUYV;
+        config.pixels = i ? &uyvy[0][0] : &yuyv[0][0];
+        TEST_ASSERT_EQUAL(ESP_OK, claw_jpeg_write(&config, &bytes));
+        sizes[i] = read_file(path, i ? second : first, JPEG_MAX_FILE_BYTES);
+        TEST_ASSERT_EQUAL(bytes, sizes[i]);
+        check_jpeg(i ? second : first, sizes[i]);
+    }
+    TEST_ASSERT(sizes[0] == sizes[1] && !memcmp(first, second, sizes[0]));
+    config.width = JPEG_TEST_WIDTH - 1;
+    TEST_ASSERT(claw_jpeg_write(&config, &bytes) == ESP_ERR_INVALID_ARG);
+    config.width = JPEG_TEST_WIDTH;
+
+    TEST_ASSERT(snprintf(path, sizeof(path), "%s/gray.jpg", root) < (int)sizeof(path));
+    config.path = path;
+    config.format = CLAW_JPEG_GRAY8;
+    config.pixels = &gray[0][0];
+    config.stride = JPEG_TEST_WIDTH;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_jpeg_write(&config, &bytes));
+    size_t gray_bytes = read_file(path, first, JPEG_MAX_FILE_BYTES);
+    TEST_ASSERT_EQUAL(bytes, gray_bytes);
+    check_jpeg(first, gray_bytes);
+
+    config.format = CLAW_JPEG_RGB888;
+    config.pixels = &rgb[0][0][0];
+    config.stride = JPEG_TEST_WIDTH * 3;
     TEST_ASSERT(snprintf(path, sizeof(path), "%s/cancelled.jpg", root) < (int)sizeof(path));
     config.path = path;
     unsigned calls = 2;

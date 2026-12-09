@@ -24,6 +24,7 @@ static const uint8_t png_signature[] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '
 // Filter byte 0 per row, then RGB pixels: red, green / blue, white.
 static const uint8_t rgb_scanlines[PNG_SCANLINE_BYTES] = {0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 255, 255, 255, 255};
 static const uint8_t gray_scanlines[PNG_SCANLINE_BYTES] = {0, 0, 0, 0, 37, 37, 37, 0, 129, 129, 129, 255, 255, 255};
+static const uint8_t yuv_scanlines[PNG_SCANLINE_BYTES] = {0, 255, 0, 0, 255, 74, 74, 0, 0, 0, 0, 255, 255, 255};
 
 static bool cancel(void *ctx)
 {
@@ -98,6 +99,8 @@ TEST_CASE("png writes exact pixels, enforces byte bounds and cancellation", "[pn
     static const uint8_t rgb565[] = {0, 248, 224, 7, 31, 0, 255, 255};
     static const uint8_t rgb565be[] = {248, 0, 7, 224, 0, 31, 255, 255};
     static const uint8_t gray[] = {0, 37, 129, 255};
+    static const uint8_t yuyv[] = {81, 90, 145, 240, 16, 128, 235, 128};
+    static const uint8_t uyvy[] = {90, 81, 240, 145, 128, 16, 128, 235};
     const char *root = claw_test_runner_root();
     uint8_t row[12];
     char path[PNG_PATH_BYTES];
@@ -112,8 +115,10 @@ TEST_CASE("png writes exact pixels, enforces byte bounds and cancellation", "[pn
         [CLAW_PNG_BGR888] = {bgr, 6},
         [CLAW_PNG_RGB565BE] = {rgb565be, 4},
         [CLAW_PNG_GRAY8] = {gray, 2},
+        [CLAW_PNG_YUYV] = {yuyv, 4},
+        [CLAW_PNG_UYVY] = {uyvy, 4},
     };
-    for (int format = CLAW_PNG_RGB565LE; format <= CLAW_PNG_GRAY8; ++format) {
+    for (int format = CLAW_PNG_RGB565LE; format <= CLAW_PNG_UYVY; ++format) {
         TEST_ASSERT(snprintf(path, sizeof(path), "%s/%d.png", root, format) < (int)sizeof(path));
         config.path = path;
         config.format = format;
@@ -122,8 +127,19 @@ TEST_CASE("png writes exact pixels, enforces byte bounds and cancellation", "[pn
         TEST_ASSERT_EQUAL(ESP_OK, claw_png_write(&config, &bytes));
         TEST_ASSERT_EQUAL(PNG_FILE_BYTES, bytes);
         TEST_ASSERT(claw_png_write(&config, &bytes) == ESP_ERR_INVALID_STATE);
-        check_png(path, format == CLAW_PNG_GRAY8 ? gray_scanlines : rgb_scanlines);
+        const uint8_t *expected = format == CLAW_PNG_GRAY8 ? gray_scanlines :
+                                  (format == CLAW_PNG_YUYV || format == CLAW_PNG_UYVY) ? yuv_scanlines : rgb_scanlines;
+        check_png(path, expected);
     }
+    config.width = 1;
+    config.format = CLAW_PNG_YUYV;
+    config.pixels = yuyv;
+    config.stride = 4;
+    TEST_ASSERT(claw_png_write(&config, &bytes) == ESP_ERR_INVALID_ARG);
+    config.width = 2;
+    config.format = CLAW_PNG_GRAY8;
+    config.pixels = gray;
+    config.stride = 2;
     TEST_ASSERT(snprintf(path, sizeof(path), "%s/cancelled.png", root) < (int)sizeof(path));
     config.path = path;
     unsigned calls = 3;

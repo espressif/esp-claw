@@ -21,9 +21,13 @@
 #define IMAGE_RELAY_JPEG     "relay_640x480.jpg"
 #define IMAGE_RELAY_SECONDS  2
 #if CONFIG_IDF_TARGET_LINUX
-#define IMAGE_JPEG_ARGS "{\"codec\":false}"
+#define IMAGE_JPEG_ARGS          "{\"codec\":false}"
+#define IMAGE_MEM_EXPORT_ARGS    "{\"codec\":false,\"phase\":\"export\"}"
+#define IMAGE_MEM_TRANSFORM_ARGS "{\"codec\":false,\"phase\":\"transform\"}"
 #else
-#define IMAGE_JPEG_ARGS "{\"codec\":true}"
+#define IMAGE_JPEG_ARGS          "{\"codec\":true}"
+#define IMAGE_MEM_EXPORT_ARGS    "{\"codec\":true,\"phase\":\"export\"}"
+#define IMAGE_MEM_TRANSFORM_ARGS "{\"codec\":true,\"phase\":\"transform\"}"
 #endif
 
 CLAW_TEST_LUA_EMBEDDED(frame_transfer_lua);
@@ -33,6 +37,7 @@ CLAW_TEST_LUA_EMBEDDED(image_png_roundtrip_lua);
 CLAW_TEST_LUA_EMBEDDED(image_file_convert_lua);
 CLAW_TEST_LUA_EMBEDDED(image_ipc_relay_lua);
 CLAW_TEST_LUA_EMBEDDED(frame_finalizer_lua);
+CLAW_TEST_LUA_EMBEDDED(image_memory_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("frame_transfer.lua", frame_transfer_lua),
@@ -42,6 +47,7 @@ static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("image_file_convert.lua", image_file_convert_lua),
     CLAW_TEST_LUA_SCRIPT("image_ipc_relay.lua", image_ipc_relay_lua),
     CLAW_TEST_LUA_SCRIPT("frame_finalizer.lua", frame_finalizer_lua),
+    CLAW_TEST_LUA_SCRIPT("image_memory.lua", image_memory_lua),
 };
 
 static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
@@ -102,6 +108,12 @@ TEST_CASE("image calls keep source pixels alive when finalizers release the fram
 TEST_CASE("image PNG files decode every color type and re-encode losslessly", "[image][png]")
 {
     claw_test_lua_expect_file("image_png_roundtrip.lua", NULL, CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("image pipelines bound peak memory, recover after release and handle OOM cleanly", "[image][memory]")
+{
+    claw_test_lua_expect_file("image_memory.lua", IMAGE_MEM_EXPORT_ARGS, CLAW_LUA_JOB_DONE, "\"base_free\":");
+    claw_test_lua_expect_file("image_memory.lua", IMAGE_MEM_TRANSFORM_ARGS, CLAW_LUA_JOB_DONE, "\"base_free\":");
 }
 
 #if !CONFIG_IDF_TARGET_LINUX

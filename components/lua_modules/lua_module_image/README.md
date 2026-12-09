@@ -184,13 +184,13 @@ end
 
 On chips with a Pixel-Processing Accelerator (ESP32-P4, ESP32-S31), `convert()`, `resize()`, `crop()`, `rotate()`, `flip()`, and `transform()` automatically use hardware SRM acceleration when all of the following hold, and fall back seamlessly to the CPU otherwise:
 
-- **Direct input formats**: `RGB565`, `RGB565_BE`, `RGB888`, `BGR888`, `GRAY8`, `YUYV`, and `UYVY`. `JPEG`/`MJPEG` sources are decoded once to a cached `RGB565` (or `GRAY8`) frame first, after which crop/scale/rotate/flip can run on the PPA.
+- **Direct input formats**: `RGB565`, `RGB565_BE`, `RGB888`, `BGR888`, `GRAY8`, `YUYV`, and `UYVY`. `JPEG`/`MJPEG` sources are decoded transiently on CPU fallback (without caching an extra `RGB565` full frame on the source); use `image.convert()` first when reusing a decoded `RGB565` buffer on the PPA.
 - **Output formats**: `RGB565`, `BGR888` (via `convert()`), and `GRAY8` (`GRAY8` source only; `RGB -> GRAY8` color matrix runs on CPU so global PPA coefficients stay untouched).
 - **Filter**: scaled operations use PPA only with `filter = "bilinear"`; unscaled `crop`/`rotate`/`flip` and `filter = "nearest"` always use `"nearest"` CPU semantics.
 - **Scale ratio**: both input-to-output scale ratios (before 90/270 axis swap) must be exact multiples of `1/16` in the range `[1/16, 256)`. Non-`1/16` ratios (such as `32x16` to `10x10`) fall back to the CPU.
 - **YUV 4:2:2 even geometry**: for `YUYV` and `UYVY` inputs, `source.width`, `crop.x`, and `crop.width` must all be even.
 - **Memory alignment**: PPA output buffers are allocated 64-byte DMA/cache-line aligned in internal or PSRAM memory; when a board enables flash encryption / strict MSPI DMA2D external-RAM alignment (which rejects PPA SRM on PSRAM buffers), the driver rejects the PPA transaction and falls back to the CPU.
-- **Caching vs. single-pass allocation**: unaligned `JPEG` decoding or non-direct `RGB -> GRAY8` conversion caches one canonical full-frame buffer on the source store until all views of that source are released; fused `crop + scale + rotate + flip` itself never allocates an intermediate cropped or rotated frame on either PPA or CPU. On a 16 MB PSRAM board, release full-frame results promptly when working at 1280 × 720.
+- **Caching vs. single-pass allocation**: `image.resize()`, `image.crop()`, `image.rotate()`, `image.flip()`, and `image.transform()` perform fused `crop + scale + rotate + flip` without allocating an intermediate cropped or rotated frame, and release any transient CPU source conversion right after producing the output instead of pinning it on the source frame. On a 16 MB PSRAM board, release full-frame results promptly when working at 1280 × 720.
 
 ## `image.load_file`
 
@@ -231,10 +231,12 @@ interlaced images. PNG decoding discards alpha, preserves RGB values, and scales
 
 Reads use the runtime's SYSTEM and DATA path permissions; saves need a writable
 DATA path. A failed save removes its partial output, so an overwritten file is
-lost. The RGB PNG uses lossless DEFLATE storage blocks; YUV and JPEG/MJPEG
-frames are converted to RGB before writing. JPEG saves store JPEG/MJPEG frames
-as is and stream other frames through a baseline encoder at quality 80 without
-a full-frame copy for RGB565/RGB888/BGR888 sources. Output is limited to 8 MiB.
+lost. The RGB PNG uses lossless DEFLATE storage blocks and streams one row at a
+time (including even-width `YUYV` / `UYVY` sources); JPEG/MJPEG sources are
+decoded before PNG writing. JPEG saves store JPEG/MJPEG frames as is and stream
+other frames (`RGB565`, `RGB565_BE`, `RGB888`, `BGR888`, `GRAY8`, and even-width
+`YUYV` / `UYVY`) through a baseline encoder at quality 80 without a full-frame
+copy. Output is limited to 8 MiB.
 
 ```lua
 local image = require("image")

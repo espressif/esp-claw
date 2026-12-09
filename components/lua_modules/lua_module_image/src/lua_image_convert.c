@@ -502,21 +502,41 @@ static esp_err_t lua_image_require_gray8(lua_State *L, const lua_image_source_t 
     }
     if (src->format == LUA_IMAGE_FORMAT_JPEG || src->format == LUA_IMAGE_FORMAT_MJPEG) {
         lua_image_view_t rgb = {0};
-        lua_image_source_t rgb_src = {0};
         err = lua_image_require_rgb565le(L, src, &rgb);
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "JPEG gray decode through RGB565 failed: %s", esp_err_to_name(err));
             return err;
         }
-        rgb_src.data = rgb.data;
-        rgb_src.bytes = rgb.bytes;
-        rgb_src.width = rgb.width;
-        rgb_src.height = rgb.height;
-        rgb_src.format = LUA_IMAGE_FORMAT_RGB565LE;
-        strlcpy(rgb_src.source_format, src->source_format, sizeof(rgb_src.source_format));
-        err = lua_image_require_gray8(L, &rgb_src, out);
-        lua_image_release_view(&rgb);
-        return err;
+        size_t rgb_pixels = 0;
+        size_t rgb_bytes = 0;
+        err = lua_image_checked_pixel_count(rgb.width, rgb.height, &rgb_pixels);
+        if (err == ESP_OK) {
+            err = lua_image_checked_data_bytes(rgb_pixels, 2, &rgb_bytes);
+        }
+        if (err != ESP_OK || rgb.bytes < rgb_bytes) {
+            lua_image_release_view(&rgb);
+            return err != ESP_OK ? err : ESP_ERR_INVALID_SIZE;
+        }
+        uint8_t *buf = (uint8_t *)rgb.data;
+        for (size_t i = 0; i < rgb_pixels; i++) {
+            uint16_t pixel = (uint16_t)buf[i * 2] | ((uint16_t)buf[i * 2 + 1] << 8);
+            buf[i] = lua_image_rgb565_to_gray(pixel);
+        }
+        /* Shrink from 2 B/px to 1 B/px when headroom permits; keep the decoded block if tight. */
+        uint8_t *compact = lua_image_alloc_pixels(L, rgb_pixels);
+        if (compact != NULL) {
+            memcpy(compact, buf, rgb_pixels);
+            free(buf);
+            buf = compact;
+        }
+        out->data = buf;
+        out->bytes = rgb_pixels;
+        out->width = rgb.width;
+        out->height = rgb.height;
+        out->format = LUA_IMAGE_FORMAT_GRAY8;
+        out->owned = true;
+        strlcpy(out->source_format, src->source_format, sizeof(out->source_format));
+        return ESP_OK;
     }
 
     gray = lua_image_alloc_pixels(L, pixel_count);
@@ -674,10 +694,22 @@ static esp_err_t lua_image_encode_to_jpeg(lua_State *L, const lua_image_view_t *
     jpeg_err = jpeg_enc_process(encoder, (uint8_t *)input, (int)input_size, jpeg, (int)out_capacity, &out_len);
     jpeg_enc_close(encoder);
     free(aligned_input);
+    aligned_input = NULL;
     if (jpeg_err != JPEG_ERR_OK || out_len <= 0) {
         ESP_LOGE(TAG, "jpeg_enc_process failed: err=%d out_len=%d", jpeg_err, out_len);
         free(jpeg);
+        jpeg = NULL;
         return ESP_FAIL;
+    }
+
+    if ((size_t)out_len < out_capacity / 2) {
+        /* Shrink oversized input_size/2 buffer so cached JPEG frames do not waste PSRAM. */
+        uint8_t *compact = lua_image_alloc_pixels(L, (size_t)out_len);
+        if (compact != NULL) {
+            memcpy(compact, jpeg, (size_t)out_len);
+            free(jpeg);
+            jpeg = compact;
+        }
     }
 
     out->data = jpeg;

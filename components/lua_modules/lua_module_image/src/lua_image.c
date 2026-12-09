@@ -622,15 +622,6 @@ static esp_err_t lua_image_store_require_format(lua_State *L, lua_image_store_t 
         source_format = LUA_IMAGE_FORMAT_RGB565LE;
         goto convert;
     }
-    if ((format == LUA_IMAGE_FORMAT_GRAY8 || format == LUA_IMAGE_FORMAT_JPEG) &&
-            lua_image_store_get_buffer(store, LUA_IMAGE_FORMAT_JPEG)->valid) {
-        err = lua_image_store_require_format(L, store, LUA_IMAGE_FORMAT_RGB565LE);
-        if (err != ESP_OK) {
-            return err;
-        }
-        source_format = LUA_IMAGE_FORMAT_RGB565LE;
-        goto convert;
-    }
     if (format == LUA_IMAGE_FORMAT_MJPEG && lua_image_store_get_buffer(store, LUA_IMAGE_FORMAT_JPEG)->valid) {
         source_format = LUA_IMAGE_FORMAT_JPEG;
         goto convert;
@@ -902,37 +893,71 @@ static int lua_image_push_srm(lua_State *L, lua_image_store_t *store, lua_image_
         }
     }
     if (err != ESP_OK) {
-        err = lua_image_store_require_format(L, store, params->output_format);
-        if (err != ESP_OK) {
-            return luaL_error(L, "%s source conversion failed: %s", name, esp_err_to_name(err));
+        lua_image_view_t transient = {0};
+        const lua_image_buffer_t *cached = lua_image_store_get_buffer(store, params->output_format);
+        lua_image_view_t canonical_view = {0};
+
+        if (cached != NULL && cached->valid && cached->data != NULL) {
+            canonical_view.data = cached->data;
+            canonical_view.bytes = cached->bytes;
+            canonical_view.width = cached->info.width;
+            canonical_view.height = cached->info.height;
+            canonical_view.format = params->output_format;
+            strlcpy(canonical_view.source_format, cached->info.pixel_format, sizeof(canonical_view.source_format));
+            timestamp_us = cached->info.timestamp_us;
+        } else {
+            lua_image_format_t conv_src_format = source_format;
+            const lua_image_buffer_t *conv_src = direct;
+            /* Reuse an already cached RGB565LE buffer when deriving GRAY8 transiently. */
+            if (params->output_format == LUA_IMAGE_FORMAT_GRAY8) {
+                const lua_image_buffer_t *rgb565 = lua_image_store_get_buffer(store, LUA_IMAGE_FORMAT_RGB565LE);
+                if (rgb565 != NULL && rgb565->valid && rgb565->data != NULL) {
+                    conv_src = rgb565;
+                    conv_src_format = LUA_IMAGE_FORMAT_RGB565LE;
+                }
+            }
+            if (conv_src == NULL || !conv_src->valid || conv_src->data == NULL) {
+                conv_src = lua_image_store_find_source(store, source_format, &conv_src_format);
+            }
+            if (conv_src == NULL) {
+                return luaL_error(L, "%s converted buffer missing", name);
+            }
+            timestamp_us = conv_src->info.timestamp_us;
+            err = lua_image_store_convert_from(L, store, conv_src_format, params->output_format, &transient);
+            if (err != ESP_OK) {
+                lua_image_release_view(&transient);
+                return luaL_error(L, "%s source conversion failed: %s", name, esp_err_to_name(err));
+            }
+            canonical_view = transient;
         }
-        const lua_image_buffer_t *canonical = lua_image_store_get_buffer(store, params->output_format);
-        if (lua_image_source_from_buffer(canonical, params->output_format, &src) != ESP_OK) {
-            return luaL_error(L, "%s converted buffer missing", name);
-        }
-        timestamp_us = canonical->info.timestamp_us;
+
+        src.data = canonical_view.data;
+        src.bytes = canonical_view.bytes;
+        src.width = canonical_view.width;
+        src.height = canonical_view.height;
+        src.format = params->output_format;
+        strlcpy(src.source_format, canonical_view.source_format, sizeof(src.source_format));
+
         err = ESP_ERR_NOT_SUPPORTED;
         if (allow_ppa && source_format != params->output_format) {
             err = lua_image_ppa_srm(L, &src, &ppa_params, &output);
             if (err == ESP_ERR_NO_MEM) {
+                lua_image_release_view(&transient);
                 return luaL_error(L, "%s failed: %s", name, esp_err_to_name(err));
             }
         }
         if (err != ESP_OK) {
-            const lua_image_view_t view = {
-                .data = canonical->data,
-                .bytes = canonical->bytes,
-                .width = canonical->info.width,
-                .height = canonical->info.height,
-                .format = params->output_format,
-            };
+            canonical_view.owned = false;
             if (!scaled) {
-                err = lua_image_transform_view(L, &view, &params->crop, params->angle, params->flip_x, params->flip_y, &output);
+                err = lua_image_transform_view(L, &canonical_view, &params->crop, params->angle, params->flip_x,
+                                               params->flip_y, &output);
             } else {
-                err = lua_image_resize_rect_view(L, &view, &params->crop, params->dst_width, params->dst_height, params->angle,
-                                                 params->flip_x, params->flip_y, params->filter, &output);
+                err = lua_image_resize_rect_view(L, &canonical_view, &params->crop, params->dst_width,
+                                                 params->dst_height, params->angle, params->flip_x, params->flip_y,
+                                                 params->filter, &output);
             }
         }
+        lua_image_release_view(&transient);
         if (err != ESP_OK) {
             return luaL_error(L, "%s failed: %s", name, esp_err_to_name(err));
         }
