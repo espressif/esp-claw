@@ -22,7 +22,6 @@
 #include "lua_image.h"
 
 #define SCREEN_POLL_STEP_MS 10
-#define SCREEN_RESUME_POLL_MS 20
 #define SCREEN_FRAMEBUFFERS 2 /* display_create() falls back to one when the second does not fit */
 #define US_PER_MS 1000
 #define SCREEN_NAME_LIST_MAX 32
@@ -104,35 +103,6 @@ static void lua_display_sleep(lua_State *L, uint32_t ms)
     claw_lua_sleep_ms(L, ms);
 }
 
-/* While a system overlay suspends RAW drawing, wait for it to close instead of failing the frame. */
-static void screen_wait_resume(lua_State *L, lua_display_screen_t *screen)
-{
-    display_service_session_handle_t session = display_get_config(screen->handle)->session;
-    while (!display_service_session_raw_ready(session)) {
-        if (!display_service_session_is_valid(session)) {
-            luaL_error(L, "display session was closed by the display service");
-        }
-        lua_display_sleep(L, SCREEN_RESUME_POLL_MS);
-    }
-    screen->suspended = false;
-}
-
-/*
- * Decide whether a RAW call that failed with ESP_ERR_INVALID_STATE should wait and retry. A suspension that
- * ended right after the failure gets one immediate retry; a repeated failure while drawing is allowed is real.
- */
-static bool screen_should_retry(lua_display_screen_t *screen, esp_err_t err, int *ready_failures)
-{
-    if (err != ESP_ERR_INVALID_STATE) {
-        return false;
-    }
-    if (display_service_session_raw_ready(display_get_config(screen->handle)->session)) {
-        return ++*ready_failures <= 1;
-    }
-    screen->suspended = true;
-    return true;
-}
-
 static void table_integer(lua_State *L, const char *field, lua_Integer value)
 {
     lua_pushinteger(L, value);
@@ -191,14 +161,7 @@ static int lua_display_begin_frame(lua_State *L)
     if (display_frame_active(screen->handle)) {
         return luaL_error(L, "display frame is already active");
     }
-    esp_err_t err;
-    int ready_failures = 0;
-    do {
-        if (screen->suspended) {
-            screen_wait_resume(L, screen);
-        }
-        err = display_begin(screen->handle, clear, color, discard);
-    } while (screen_should_retry(screen, err, &ready_failures));
+    esp_err_t err = display_begin(screen->handle, clear, color, discard);
     if (err != ESP_OK) {
         return lua_display_error(L, "beginFrame", err);
     }
@@ -225,13 +188,7 @@ static int lua_display_end_frame(lua_State *L)
     if (!display_frame_active(screen->handle)) {
         return luaL_error(L, "display frame is not active");
     }
-    esp_err_t err;
-    int ready_failures = 0;
-    while (screen_should_retry(screen, err = display_present(screen->handle, full, &updated), &ready_failures)) {
-        if (screen->suspended) {
-            screen_wait_resume(L, screen);
-        }
-    }
+    esp_err_t err = display_present(screen->handle, full, &updated);
     if (err != ESP_OK) {
         return lua_display_error(L, "endFrame", err);
     }

@@ -101,7 +101,7 @@ positions in that inspection result.
 
 `lvgl.screenshot()` renders the active application screen into a `BGR3`
 `image.frame` and returns it, or `nil,detail`. It captures the application's
-LVGL scene, not physical scanout or system overlay layers. Firmware without
+LVGL scene, not physical scanout. Firmware without
 snapshot support returns `not_supported`; screens above
 1920 × 1080 total pixels return `too_large`. The frame (`width * height * 3`
 bytes) lives in PSRAM outside the job memory budget; release it with `<close>`.

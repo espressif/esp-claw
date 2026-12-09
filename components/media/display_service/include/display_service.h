@@ -74,7 +74,6 @@ typedef enum {
  */
 typedef enum {
     DISPLAY_SERVICE_SESSION_FLAG_RESTORE_DEFAULT_ON_RELEASE = 1 << 0, /*!< Reload default screen when an exclusive LVGL session closes */
-    DISPLAY_SERVICE_SESSION_FLAG_ALLOW_SYSTEM_OVERLAY       = 1 << 1, /*!< Allow system overlays while this exclusive session is active */
 } display_service_session_flags_t;
 
 /**
@@ -328,7 +327,7 @@ esp_err_t display_service_session_get_info(display_service_session_handle_t sess
  * @return
  *       - ESP_OK                 On success
  *       - ESP_ERR_INVALID_ARG    Invalid session, blit, frame_buffer, bounds, stride, or bpp
- *       - ESP_ERR_INVALID_STATE  Session is not exclusive RAW, owner mismatch, or RAW mode suspended
+ *       - ESP_ERR_INVALID_STATE  Session is not exclusive RAW or owner mismatch
  *       - ESP_ERR_NOT_SUPPORTED  Staged blit requested with wait=false, or unsupported pixel depth
  *       - ESP_ERR_NO_MEM         Failed to allocate RAW staging buffer
  *       - ESP_ERR_TIMEOUT        Timed out waiting for RAW lock
@@ -342,7 +341,6 @@ esp_err_t display_service_session_raw_blit(display_service_session_handle_t sess
  */
 typedef struct {
     void *pixels;        /*!< Writable panel-sized framebuffer, tightly packed in the RAW pixel layout */
-    uint32_t generation; /*!< Changes whenever RAW mode is suspended */
 } display_service_raw_frame_t;
 
 /**
@@ -350,18 +348,15 @@ typedef struct {
  *
  * Offered when display_service_info_t::raw_frame_count is nonzero: unrotated panels that scan out of several
  * switchable framebuffers in the RAW pixel layout. The buffer is owned by the display service and holds one of
- * the earlier frames, unless the generation differs from the previous acquire: then RAW mode was suspended,
- * others drew into the panel buffers and their content is unknown. The borrow ends at the next submit or when
- * the session closes. A suspend does not wait for it, so a frame drawn across a suspend may mix with the
- * overlay; submitting it after the resume is allowed, and the changed generation tells the caller to redraw.
+ * the earlier frames. The borrow ends at the next submit or when the session closes.
  *
  * @param[in]  session  Exclusive RAW session handle
- * @param[out] frame    Lent framebuffer and generation; pixels is NULL on failure
+ * @param[out] frame    Lent framebuffer; pixels is NULL on failure
  *
  * @return
  *       - ESP_OK                 On success
  *       - ESP_ERR_INVALID_ARG    Invalid session or frame is NULL
- *       - ESP_ERR_INVALID_STATE  Session is not exclusive RAW, owner mismatch, or RAW mode suspended
+ *       - ESP_ERR_INVALID_STATE  Session is not exclusive RAW or owner mismatch
  *       - ESP_ERR_NOT_SUPPORTED  The panel has no switchable framebuffers or needs pixel conversion
  *       - ESP_ERR_TIMEOUT        Timed out waiting for RAW lock
  */
@@ -380,25 +375,11 @@ esp_err_t display_service_session_raw_frame_acquire(display_service_session_hand
  * @return
  *       - ESP_OK                 On success
  *       - ESP_ERR_INVALID_ARG    Invalid session or buffer
- *       - ESP_ERR_INVALID_STATE  Session is not exclusive RAW, owner mismatch, or RAW mode suspended
+ *       - ESP_ERR_INVALID_STATE  Session is not exclusive RAW or owner mismatch
  *       - ESP_ERR_NOT_SUPPORTED  The panel has no switchable framebuffers or needs pixel conversion
  *       - Others                 Error from esp_lv_adapter_dummy_draw_flush_buf()
  */
 esp_err_t display_service_session_raw_frame_submit(display_service_session_handle_t session, void *frame_buffer);
-
-/**
- * @brief Check whether an exclusive RAW session can draw right now
- *
- * RAW drawing is refused while a system overlay suspends it; poll this after a RAW call fails with
- * ESP_ERR_INVALID_STATE to learn when drawing resumes.
- *
- * @param[in] session  Exclusive RAW session handle
- *
- * @return
- *       - true   The session owns RAW mode and it is not suspended
- *       - false  Invalid or non-RAW session, suspended RAW mode, or the display lock is unavailable
- */
-bool display_service_session_raw_ready(display_service_session_handle_t session);
 
 /**
  * @brief Copy the latest touch point snapshot for a valid session
@@ -423,15 +404,6 @@ esp_err_t display_service_session_get_touch_snapshot(display_service_session_han
  *       - false  No exclusive session is active
  */
 bool display_service_has_exclusive_session(void);
-
-/**
- * @brief Check whether system overlays are permitted over the current exclusive session
- *
- * @return
- *       - true   No exclusive LVGL session is active, or it set DISPLAY_SERVICE_SESSION_FLAG_ALLOW_SYSTEM_OVERLAY
- *       - false  An exclusive LVGL session disallows system overlays
- */
-bool display_service_exclusive_allows_system_overlay(void);
 
 /**
  * @brief Acquire the LVGL display service lock (1000 ms timeout)
@@ -523,20 +495,6 @@ void display_service_set_default_screen_locked(lv_obj_t *screen);
  * @return Default LVGL screen pointer, or NULL if none is set
  */
 lv_obj_t *display_service_default_screen(void);
-
-/**
- * @brief Temporarily suspend exclusive RAW mode so LVGL overlays can render
- *
- * @note Caller must hold display_service_lock().
- */
-void display_service_exclusive_raw_suspend_locked(void);
-
-/**
- * @brief Resume a previously suspended exclusive RAW session
- *
- * @note Caller must hold display_service_lock().
- */
-void display_service_exclusive_raw_resume_locked(void);
 
 #ifdef __cplusplus
 }
