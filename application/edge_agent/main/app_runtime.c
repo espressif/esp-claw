@@ -246,7 +246,7 @@ static esp_err_t create_agent_host(app_runtime_handle_t rt)
     config.emit_output_deltas = true;
     ESP_RETURN_ON_ERROR(agent_host_create(&config, &rt->core.agent), TAG, "Create Agent session service");
 #if CONFIG_APP_ENABLE_CLI
-    ESP_RETURN_ON_ERROR(app_cli_create(rt->core.agent, &rt->cli), TAG, "Create CLI Agent console");
+    ESP_RETURN_ON_ERROR(app_cli_create(&rt->cli), TAG, "Create CLI");
 #endif
     return ESP_OK;
 }
@@ -418,8 +418,6 @@ static esp_err_t start_inner(app_runtime_handle_t rt, const app_startup_settings
         const app_cli_services_t cli = {
             .hardware = rt->hardware,
             .lua = rt->lua,
-            .router = rt->core.router,
-            .sessions = claw_im_host_get_session(rt->core.im),
         };
         ESP_RETURN_ON_ERROR(app_cli_start(rt->cli, &cli), TAG, "Start CLI");
     }

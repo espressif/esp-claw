@@ -54,6 +54,15 @@ esp_err_t agent_host_console_create(agent_host_handle_t agent, agent_host_consol
 esp_err_t agent_host_console_register_commands(agent_host_console_handle_t handle);
 
 /**
+ * @brief Register only the standalone `skill` CLI command with esp_console
+ *
+ * @return
+ *       - ESP_OK  On success
+ *       - Others  Error from esp_console_cmd_register()
+ */
+esp_err_t agent_host_console_register_skill_command(void);
+
+/**
  * @brief Unregister the claiming observer and delete the console controller
  *
  * @note Call after the console engine is deleted and before agent_host_delete().

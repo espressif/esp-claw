@@ -448,6 +448,17 @@ esp_err_t agent_host_console_create(agent_host_handle_t agent, agent_host_consol
     return ESP_OK;
 }
 
+esp_err_t agent_host_console_register_skill_command(void)
+{
+    const esp_console_cmd_t cmd = {
+        .command = "skill",
+        .help = "Skill operations: skill <list|catalog|load|reload> [skill_id]",
+        .func_w_context = cmd_skill,
+        .context = NULL,
+    };
+    return esp_console_cmd_register(&cmd);
+}
+
 esp_err_t agent_host_console_register_commands(agent_host_console_handle_t c)
 {
     ESP_RETURN_ON_FALSE(c, ESP_ERR_INVALID_ARG, TAG, "invalid handle");
@@ -459,7 +470,6 @@ esp_err_t agent_host_console_register_commands(agent_host_console_handle_t c)
         {"ask_once", "Submit a single-turn prompt without session history: ask_once <prompt>", cmd_ask_once},
         {"session", "Show, create, or switch numeric sessions: session [new|id]", cmd_session},
         {"respond", "Respond to the current agent input request: respond <answer>", cmd_respond},
-        {"skill", "Skill operations: skill <list|catalog|load|reload> [skill_id]", cmd_skill},
     };
     for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); ++i) {
         const esp_console_cmd_t cmd = {
@@ -467,7 +477,7 @@ esp_err_t agent_host_console_register_commands(agent_host_console_handle_t c)
         };
         ESP_RETURN_ON_ERROR(esp_console_cmd_register(&cmd), TAG, "Register %s", cmd.command);
     }
-    return ESP_OK;
+    return agent_host_console_register_skill_command();
 }
 
 esp_err_t agent_host_console_delete(agent_host_console_handle_t c)
