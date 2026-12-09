@@ -48,7 +48,7 @@ menu "App Config"
             bool "Enable MCP Lua client module"
             default y
             help
-                Expose bounded MCP discovery and client calls through the mcp Lua module.
+                Expose bounded MCP discovery and client calls through the mcp_client Lua module.
 
         config APP_MCP_SERVER
             bool "Enable native MCP script server"

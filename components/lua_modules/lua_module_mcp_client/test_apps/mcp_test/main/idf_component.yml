@@ -1,3 +1,3 @@
 dependencies:
-  lua_module_mcp:
+  lua_module_mcp_client:
     path: ../../..

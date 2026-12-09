@@ -12,7 +12,7 @@
 #include "claw_test_runner.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "lua_module_mcp.h"
+#include "lua_module_mcp_client.h"
 #include "mcp_http_fake.h"
 #include "unity.h"
 
@@ -47,8 +47,8 @@ void claw_test_case_setup(void)
     };
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_create(&config, &s_runtime));
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_register_module(s_runtime, "json", claw_lua_json_open, NULL, NULL));
-    lua_mcp_module_handle_t module = NULL;
-    TEST_ASSERT_EQUAL(ESP_OK, lua_module_mcp_register(s_runtime, MCP_ALLOWLIST, (mcp_mdns_handle_t)&s_discovery_token, &module));
+    lua_mcp_client_module_handle_t module = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, lua_module_mcp_client_register(s_runtime, MCP_ALLOWLIST, (mcp_mdns_handle_t)&s_discovery_token, &module));
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_start(s_runtime));
 }
 
@@ -96,12 +96,12 @@ static void check(const char *code, claw_lua_job_status_t status, const char *fr
 
 TEST_CASE("mcp lists and calls tools over JSON and SSE", "[mcp]")
 {
-    check("return require('mcp').list_tools({server_url='" MCP_SERVER "'})", CLAW_LUA_JOB_DONE, "nextCursor");
+    check("return require('mcp_client').list_tools({server_url='" MCP_SERVER "'})", CLAW_LUA_JOB_DONE, "nextCursor");
     TEST_ASSERT_EQUAL(MCP_SESSION_REQUESTS, mcp_http_fake_calls());
-    check("return require('mcp').call_tool({server_url='" MCP_SERVER "',tool_name='echo',arguments={q='hi'}})", CLAW_LUA_JOB_DONE, "structuredContent");
-    check("return require('mcp').list_tools({server_url='" MCP_SERVER "/sse',cursor='next'})", CLAW_LUA_JOB_DONE, "nextCursor");
-    check("return require('mcp').discover()", CLAW_LUA_JOB_DONE, "devices");
-    check("local r=require('mcp').list_tools({server_url='" MCP_SERVER "/large',max_response_bytes=65535}); return #r.big", CLAW_LUA_JOB_DONE, "40000");
+    check("return require('mcp_client').call_tool({server_url='" MCP_SERVER "',tool_name='echo',arguments={q='hi'}})", CLAW_LUA_JOB_DONE, "structuredContent");
+    check("return require('mcp_client').list_tools({server_url='" MCP_SERVER "/sse',cursor='next'})", CLAW_LUA_JOB_DONE, "nextCursor");
+    check("return require('mcp_client').discover()", CLAW_LUA_JOB_DONE, "devices");
+    check("local r=require('mcp_client').list_tools({server_url='" MCP_SERVER "/large',max_response_bytes=65535}); return #r.big", CLAW_LUA_JOB_DONE, "40000");
 }
 
 TEST_CASE("mcp maps transport and protocol failures to stable errors", "[mcp]")
@@ -116,16 +116,16 @@ TEST_CASE("mcp maps transport and protocol failures to stable errors", "[mcp]")
     };
     for (size_t i = 0; i < sizeof(faults) / sizeof(faults[0]); ++i) {
         char code[MCP_CODE_BYTES];
-        TEST_ASSERT(snprintf(code, sizeof(code), "return require('mcp').call_tool({server_url='" MCP_SERVER "/%s',tool_name='echo',max_response_bytes=1024})",
+        TEST_ASSERT(snprintf(code, sizeof(code), "return require('mcp_client').call_tool({server_url='" MCP_SERVER "/%s',tool_name='echo',max_response_bytes=1024})",
                              faults[i].path) < (int)sizeof(code));
         check(code, CLAW_LUA_JOB_FAILED, faults[i].error);
     }
-    check("local r,e=require('mcp').call_tool({server_url='" MCP_SERVER "/remote',tool_name='x'}); assert(not r and e.result.isError); return e.result.content[1].text",
+    check("local r,e=require('mcp_client').call_tool({server_url='" MCP_SERVER "/remote',tool_name='x'}); assert(not r and e.result.isError); return e.result.content[1].text",
           CLAW_LUA_JOB_DONE, "failed");
     // Rejected before any network request.
     unsigned calls = mcp_http_fake_calls();
-    check("return require('mcp').list_tools({server_url='https://denied.test'})", CLAW_LUA_JOB_FAILED, "host_denied");
-    check("return require('mcp').call_tool({server_url='" MCP_SERVER "',tool_name='echo',arguments={nul='a\\0b'}})", CLAW_LUA_JOB_FAILED, "NUL");
+    check("return require('mcp_client').list_tools({server_url='https://denied.test'})", CLAW_LUA_JOB_FAILED, "host_denied");
+    check("return require('mcp_client').call_tool({server_url='" MCP_SERVER "',tool_name='echo',arguments={nul='a\\0b'}})", CLAW_LUA_JOB_FAILED, "NUL");
     TEST_ASSERT_EQUAL(calls, mcp_http_fake_calls());
 }
 
@@ -138,25 +138,25 @@ static void start_held_request(const char *code, claw_lua_job_id_t id)
     }
     TEST_ASSERT_TRUE(mcp_http_fake_started());
     // The module allows one request at a time.
-    run_job("return require('mcp').list_tools({server_url='" MCP_SERVER "'})", CLAW_LUA_JOB_FAILED, "busy");
+    run_job("return require('mcp_client').list_tools({server_url='" MCP_SERVER "'})", CLAW_LUA_JOB_FAILED, "busy");
 }
 
 TEST_CASE("mcp bounds in-flight requests by timeout and cancellation", "[mcp]")
 {
     claw_lua_job_id_t id;
     char code[MCP_CODE_BYTES];
-    TEST_ASSERT(snprintf(code, sizeof(code), "return require('mcp').list_tools({server_url='" MCP_SERVER "',timeout_ms=%d})", MCP_REQUEST_TIMEOUT_MS) < (int)sizeof(code));
+    TEST_ASSERT(snprintf(code, sizeof(code), "return require('mcp_client').list_tools({server_url='" MCP_SERVER "',timeout_ms=%d})", MCP_REQUEST_TIMEOUT_MS) < (int)sizeof(code));
     start_held_request(code, id);
     vTaskDelay(pdMS_TO_TICKS(MCP_TIMEOUT_HOLD_MS));
     mcp_http_fake_pause(false);
     wait_job(id, CLAW_LUA_JOB_FAILED, "timeout");
     TEST_ASSERT_EQUAL(0, mcp_http_fake_active());
 
-    start_held_request("return require('mcp').list_tools({server_url='" MCP_SERVER "'})", id);
+    start_held_request("return require('mcp_client').list_tools({server_url='" MCP_SERVER "'})", id);
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_runtime, id, &s_context));
     mcp_http_fake_pause(false);
     wait_job(id, CLAW_LUA_JOB_STOPPED, "");
     TEST_ASSERT_EQUAL(0, mcp_http_fake_active());
 
-    check("return require('mcp').list_tools({server_url='" MCP_SERVER "'})", CLAW_LUA_JOB_DONE, "tools");
+    check("return require('mcp_client').list_tools({server_url='" MCP_SERVER "'})", CLAW_LUA_JOB_DONE, "tools");
 }

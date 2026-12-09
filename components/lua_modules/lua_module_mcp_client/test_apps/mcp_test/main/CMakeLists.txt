@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "mcp_http_fake.c" "test_mcp.c"
     INCLUDE_DIRS "."
-    PRIV_REQUIRES claw_lua_runtime claw_test_runner cjson esp_http_client lua_module_mcp mcp_mdns unity
+    PRIV_REQUIRES claw_lua_runtime claw_test_runner cjson esp_http_client lua_module_mcp_client mcp_mdns unity
     WHOLE_ARCHIVE
 )
 

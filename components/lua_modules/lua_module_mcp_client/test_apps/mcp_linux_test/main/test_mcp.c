@@ -10,7 +10,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "host_mcp_network.h"
-#include "lua_module_mcp.h"
+#include "lua_module_mcp_client.h"
 #include "unity.h"
 
 #include <stdio.h>
@@ -94,19 +94,19 @@ TEST_CASE("mcp SDK initialize, list/call, SSE, errors, limits, cancellation and 
     claw_lua_runtime_handle_t runtime = NULL;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_create(&config, &runtime));
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_register_module(runtime, "json", claw_lua_json_open, NULL, NULL));
-    lua_mcp_module_handle_t module = NULL;
-    TEST_ASSERT_EQUAL(ESP_OK, lua_module_mcp_register(runtime, "allowed.test", (mcp_mdns_handle_t)1, &module));
+    lua_mcp_client_module_handle_t module = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, lua_module_mcp_client_register(runtime, "allowed.test", (mcp_mdns_handle_t)1, &module));
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_start(runtime));
 
-    check_job(runtime, "return require('mcp').list_tools({server_url='https://allowed.test'})",
+    check_job(runtime, "return require('mcp_client').list_tools({server_url='https://allowed.test'})",
               CLAW_LUA_JOB_DONE, "nextCursor");
     TEST_ASSERT_EQUAL_UINT(4, host_http_calls());
     check_job(runtime,
-              "return require('mcp').call_tool({server_url='https://allowed.test',tool_name='echo',arguments={q='hi'}})",
+              "return require('mcp_client').call_tool({server_url='https://allowed.test',tool_name='echo',arguments={q='hi'}})",
               CLAW_LUA_JOB_DONE, "structuredContent");
-    check_job(runtime, "return require('mcp').list_tools({server_url='https://allowed.test/sse',cursor='next'})",
+    check_job(runtime, "return require('mcp_client').list_tools({server_url='https://allowed.test/sse',cursor='next'})",
               CLAW_LUA_JOB_DONE, "nextCursor");
-    check_job(runtime, "return require('mcp').discover()", CLAW_LUA_JOB_DONE, "devices");
+    check_job(runtime, "return require('mcp_client').discover()", CLAW_LUA_JOB_DONE, "devices");
 
     const char *paths[] = {
         "large", "badid", "badproto", "redirect", "nul", "headers", "sessionchange", "rpc", "remote"
@@ -118,27 +118,27 @@ TEST_CASE("mcp SDK initialize, list/call, SSE, errors, limits, cancellation and 
     for (unsigned i = 0; i < sizeof(paths) / sizeof(*paths); ++i) {
         char *code = NULL;
         TEST_ASSERT_TRUE(asprintf(&code,
-                                  "return require('mcp').call_tool({server_url='https://allowed.test/%s',"
+                                  "return require('mcp_client').call_tool({server_url='https://allowed.test/%s',"
                                   "tool_name='echo',max_response_bytes=1024})", paths[i]) > 0);
         check_job(runtime, code, CLAW_LUA_JOB_FAILED, errors[i]);
         free(code);
     }
 
     check_job(runtime,
-              "local r,e=require('mcp').call_tool({server_url='https://allowed.test/remote',tool_name='x'}); "
+              "local r,e=require('mcp_client').call_tool({server_url='https://allowed.test/remote',tool_name='x'}); "
               "assert(not r and e.result.isError); return e.result.content[1].text",
               CLAW_LUA_JOB_DONE, "failed");
 
     unsigned calls = host_http_calls();
-    check_job(runtime, "return require('mcp').list_tools({server_url='https://denied.test'})",
+    check_job(runtime, "return require('mcp_client').list_tools({server_url='https://denied.test'})",
               CLAW_LUA_JOB_FAILED, "host_denied");
     check_job(runtime,
-              "return require('mcp').call_tool({server_url='https://allowed.test',tool_name='echo',"
+              "return require('mcp_client').call_tool({server_url='https://allowed.test',tool_name='echo',"
               "arguments={nul='a\\0b'}})",
               CLAW_LUA_JOB_FAILED, "NUL");
     TEST_ASSERT_EQUAL_UINT(calls, host_http_calls());
     check_job(runtime,
-              "local r=require('mcp').list_tools({server_url='https://allowed.test/large',max_response_bytes=65535}); "
+              "local r=require('mcp_client').list_tools({server_url='https://allowed.test/large',max_response_bytes=65535}); "
               "return #r.big",
               CLAW_LUA_JOB_DONE, "40000");
 
@@ -146,8 +146,8 @@ TEST_CASE("mcp SDK initialize, list/call, SSE, errors, limits, cancellation and 
         host_http_pause(true);
         claw_lua_request_t request = {
             .code = cancel ?
-            "return require('mcp').list_tools({server_url='https://allowed.test'})" :
-            "return require('mcp').list_tools({server_url='https://allowed.test',timeout_ms=10})",
+            "return require('mcp_client').list_tools({server_url='https://allowed.test'})" :
+            "return require('mcp_client').list_tools({server_url='https://allowed.test',timeout_ms=10})",
         };
         claw_lua_job_id_t id;
         TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_context, id));
@@ -155,7 +155,7 @@ TEST_CASE("mcp SDK initialize, list/call, SSE, errors, limits, cancellation and 
             MCP_TEST_DELAY_MS(1);
         }
         TEST_ASSERT_TRUE(host_http_started());
-        char *json = run_job(runtime, "return require('mcp').list_tools({server_url='https://allowed.test'})",
+        char *json = run_job(runtime, "return require('mcp_client').list_tools({server_url='https://allowed.test'})",
                              CLAW_LUA_JOB_FAILED);
         TEST_ASSERT_NOT_NULL(strstr(json, "busy"));
         free(json);
@@ -175,7 +175,7 @@ TEST_CASE("mcp SDK initialize, list/call, SSE, errors, limits, cancellation and 
         TEST_ASSERT_EQUAL_UINT(0, host_http_active());
     }
 
-    check_job(runtime, "return require('mcp').list_tools({server_url='https://allowed.test'})",
+    check_job(runtime, "return require('mcp_client').list_tools({server_url='https://allowed.test'})",
               CLAW_LUA_JOB_DONE, "tools");
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_stop(runtime, 5000));
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_delete(runtime));

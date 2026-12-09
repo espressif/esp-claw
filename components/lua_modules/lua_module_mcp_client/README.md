@@ -1,10 +1,10 @@
 # MCP client
 
-`require("mcp")` discovers LAN MCP services and calls Streamable HTTP servers.
+`require("mcp_client")` discovers LAN MCP services and calls Streamable HTTP servers.
 It does not register remote tools in the model's tool list.
 
 ```lua
-local mcp = require("mcp")
+local mcp = require("mcp_client")
 local tools, err = mcp.list_tools({server_url="http://esp-claw.local:18791"})
 if not tools then return nil, err end
 return tools

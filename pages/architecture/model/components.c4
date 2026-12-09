@@ -208,9 +208,9 @@ model {
         description 'Wi-Fi 状态、扫描与持久化切换；借用 wifi_manager，切换经应用注入的设置连接器提交并在失败时回滚'
         metadata { source 'components/lua_modules/lua_module_wifi/' }
       }
-      mcp = lua_module 'lua_module_mcp' {
+      mcp = lua_module 'lua_module_mcp_client' {
         description 'MCP 客户端 Lua API、HTTP/SSE 传输与服务发现'
-        metadata { source 'components/lua_modules/lua_module_mcp/' }
+        metadata { source 'components/lua_modules/lua_module_mcp_client/' }
       }
       mcp_server = lua_module 'lua_module_mcp_server' {
         metadata { source 'components/lua_modules/lua_module_mcp_server/' }

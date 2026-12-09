@@ -5,15 +5,15 @@ description: 调用远程工具，在设备上开发 Lua 脚本和完整 App。
 
 import LinkToSource from '@/components/LinkToSource.astro';
 
-源码：<LinkToSource relativePath="components/lua_modules/lua_module_mcp/README.md" /> · <LinkToSource relativePath="components/lua_modules/lua_module_mcp_server/README.md" />
+源码：<LinkToSource relativePath="components/lua_modules/lua_module_mcp_client/README.md" /> · <LinkToSource relativePath="components/lua_modules/lua_module_mcp_server/README.md" />
 
 ## 客户端
 
 ```lua
-return require("mcp").list_tools({server_url="http://esp-claw.local:18791"})
+return require("mcp_client").list_tools({server_url="http://esp-claw.local:18791"})
 ```
 
-`mcp.discover`、`list_tools` 和 `call_tool` 返回结构化远程结果。远程工具不会插入 Agent 工具列表。通过 `nextCursor` 显式分页。每次操作创建并释放自己的 HTTP 会话，每个模块实例同时只运行一次调用。
+`mcp_client.discover`、`list_tools` 和 `call_tool` 返回结构化远程结果。远程工具不会插入 Agent 工具列表。通过 `nextCursor` 显式分页。每次操作创建并释放自己的 HTTP 会话，每个模块实例同时只运行一次调用。
 
 当前 SDK 将响应限制为 65,535 字节（包含 SSE 帧），默认请求上限 32 KiB。参数上限 16 KiB、响应头 8 KiB、JSON 深度 16、结构 token 数 4096。更大数据应使用远程分页或引用，不提供透明的流式写文件回退。
 

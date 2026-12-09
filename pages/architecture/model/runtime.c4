@@ -150,7 +150,7 @@ model {
   esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.scheduler.api 'require("scheduler")'
   esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.system.api 'require("system")'
   esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.time.api 'require("time")'
-  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.mcp 'require("mcp")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.mcp 'require("mcp_client")'
   esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.mcp_server.api 'require("mcp_server")'
   esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.io '按需加载 I/O 模块'
   esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.development 'require("runtime") / agent_test'

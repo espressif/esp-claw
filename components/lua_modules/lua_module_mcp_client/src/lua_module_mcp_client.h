@@ -20,24 +20,24 @@ extern "C" {
  *        Holds the host-configured HTTP host allowlist (copied and not exposed to Lua) and
  *        borrowed mDNS discovery handle. Owned by the Lua runtime once registered.
  */
-typedef struct lua_mcp_module_t *lua_mcp_module_handle_t;
+typedef struct lua_mcp_client_module_t *lua_mcp_client_module_handle_t;
 
 /**
  * @brief Update the HTTP host allowlist enforced for outbound MCP requests
  *
  *        The allowlist CSV string is copied under the module mutex and is not exposed to Lua.
  *
- * @param[in] module     MCP module handle returned by lua_module_mcp_register()
+ * @param[in] module     MCP module handle returned by lua_module_mcp_client_register()
  * @param[in] allowlist  Comma-separated host allowlist string fitting in the HTTP settings buffer
  *
  * @return
  *       - ESP_OK               On success
  *       - ESP_ERR_INVALID_ARG  module or allowlist is NULL, or allowlist exceeds buffer capacity
  */
-esp_err_t lua_module_mcp_configure(lua_mcp_module_handle_t module, const char *allowlist);
+esp_err_t lua_module_mcp_client_configure(lua_mcp_client_module_handle_t module, const char *allowlist);
 
 /**
- * @brief Register the "mcp" Lua module on a Lua runtime
+ * @brief Register the "mcp_client" Lua module on a Lua runtime
  *
  *        The runtime owns the created module and frees it on shutdown; discovery is borrowed until
  *        all VMs are closed.
@@ -53,7 +53,7 @@ esp_err_t lua_module_mcp_configure(lua_mcp_module_handle_t module, const char *a
  *       - ESP_ERR_NO_MEM       Out of memory, mutex creation failed, or initial allowlist exceeded buffer capacity
  *       - Others               Error from claw_lua_runtime_register_module()
  */
-esp_err_t lua_module_mcp_register(claw_lua_runtime_handle_t runtime, const char *allowlist_csv, mcp_mdns_handle_t discovery, lua_mcp_module_handle_t *out);
+esp_err_t lua_module_mcp_client_register(claw_lua_runtime_handle_t runtime, const char *allowlist_csv, mcp_mdns_handle_t discovery, lua_mcp_client_module_handle_t *out);
 
 #ifdef __cplusplus
 }

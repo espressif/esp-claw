@@ -82,10 +82,10 @@ dependencies:
     path: ../../../components/lua_modules/lua_module_time
   lua_module_scheduler:
     path: ../../../components/lua_modules/lua_module_scheduler
-  lua_module_mcp:
+  lua_module_mcp_client:
     rules:
     - if: $CONFIG{APP_LUA_MODULE_MCP} == True
-    path: ../../../components/lua_modules/lua_module_mcp
+    path: ../../../components/lua_modules/lua_module_mcp_client
   lua_module_mcp_server:
     path: ../../../components/lua_modules/lua_module_mcp_server
   lua_driver_adc:

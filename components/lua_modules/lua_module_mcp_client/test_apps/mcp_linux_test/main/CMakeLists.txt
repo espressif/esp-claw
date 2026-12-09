@@ -2,7 +2,7 @@ idf_component_register(
     SRCS "host_mcp_network.c"
          "test_mcp.c"
          "../../../../../network/mcp_protocol/src/mcp_protocol.c"
-         "../../../src/lua_module_mcp.c"
+         "../../../src/lua_module_mcp_client.c"
          "../../../src/mcp_transport.c"
     PRIV_INCLUDE_DIRS "."
                       "../../../src"

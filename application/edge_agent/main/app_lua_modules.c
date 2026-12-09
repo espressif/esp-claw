@@ -26,7 +26,7 @@
 #include "lua_module_mcp_server.h"
 #endif
 #if CONFIG_APP_LUA_MODULE_MCP
-#include "lua_module_mcp.h"
+#include "lua_module_mcp_client.h"
 #endif
 #if CONFIG_APP_LUA_MODULE_HTTP
 #include "lua_module_http.h"
@@ -162,7 +162,7 @@ struct app_lua_modules_t {
     lua_search_module_handle_t search;
 #endif
 #if CONFIG_APP_LUA_MODULE_MCP
-    lua_mcp_module_handle_t mcp;
+    lua_mcp_client_module_handle_t mcp;
 #endif
 #if CONFIG_APP_LUA_MODULE_LLM_INSPECT
     lua_llm_inspect_handle_t inspect;
@@ -292,11 +292,11 @@ static const claw_lua_module_desc_t *const s_modules[] = {
 static esp_err_t install_mcp(claw_lua_runtime_handle_t runtime, void *ctx)
 {
     install_ctx_t *install = ctx;
-    return lua_module_mcp_register(runtime, install->config->http->search_http_allowlist,
-                                   install->config->mcp_discovery, &install->modules->mcp);
+    return lua_module_mcp_client_register(runtime, install->config->http->search_http_allowlist,
+                                          install->config->mcp_discovery, &install->modules->mcp);
 }
 
-static const claw_lua_module_desc_t s_mcp_desc = {.id = "mcp", .install = install_mcp};
+static const claw_lua_module_desc_t s_mcp_desc = {.id = "mcp_client", .install = install_mcp};
 #endif
 
 #if CONFIG_APP_LUA_MODULE_HTTP
@@ -578,7 +578,7 @@ esp_err_t app_lua_modules_configure_http(app_lua_modules_handle_t handle, const 
 #endif
 #if CONFIG_APP_LUA_MODULE_MCP
     if (handle->mcp && (err == ESP_OK || err == ESP_ERR_NOT_SUPPORTED)) {
-        err = lua_module_mcp_configure(handle->mcp, settings->search_http_allowlist);
+        err = lua_module_mcp_client_configure(handle->mcp, settings->search_http_allowlist);
     }
 #endif
     return err;

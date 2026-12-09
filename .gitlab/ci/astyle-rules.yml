@@ -23,7 +23,6 @@ not_formatted_permanent:
   # A rule without 'include' matches every file, so always list paths here.
   check: false
   include:
-    - "/components/third_party/"
     - "/components/media/canvas2d/third_party/"
     - "/application/edge_agent/boards/"
     # EM_JS/EM_ASM bodies are JavaScript, which astyle breaks (e.g. "===" becomes "== =")

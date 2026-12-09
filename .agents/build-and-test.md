@@ -73,12 +73,12 @@ python3 tools/agent_eval/run.py --device http://<device-ip> [--only <id|category
 
 ## Host Tests
 
-Host-only checks live in `agent-framework/crates/claw-cabi/test_host`. The protocol suites for `lua_module_im`, `lua_module_mcp`, and `lua_module_mcp_server` run under `tools/test_app/run_linux_tests.py` (`im_platform_test`, `mcp_linux_test`, `mcp_server_linux_test`).
+Host-only checks live in `agent-framework/crates/claw-cabi/test_host`. The protocol suites for `lua_module_im`, `lua_module_mcp_client`, and `lua_module_mcp_server` run under `tools/test_app/run_linux_tests.py` (`im_platform_test`, `mcp_linux_test`, `mcp_server_linux_test`).
 
 ```bash
 python3 agent-framework/crates/claw-cabi/test_host/check_lua_abi.py
 python3 tools/test_app/run_linux_tests.py components/lua_modules/lua_module_im/test_apps/im_platform_test
-python3 tools/test_app/run_linux_tests.py components/lua_modules/lua_module_mcp/test_apps/mcp_linux_test
+python3 tools/test_app/run_linux_tests.py components/lua_modules/lua_module_mcp_client/test_apps/mcp_linux_test
 python3 tools/test_app/run_linux_tests.py components/lua_modules/lua_module_mcp_server/test_apps/mcp_server_linux_test
 ```
 
