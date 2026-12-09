@@ -12,6 +12,7 @@
 
 #include <emscripten.h>
 #include <lua.h>
+#include <lauxlib.h>
 #include "lvgl.h"
 
 #include "claw_lua_module.h"
@@ -64,6 +65,9 @@ const char *esp_err_to_name(esp_err_t err)
     case ESP_ERR_TIMEOUT: return "ESP_ERR_TIMEOUT";
     case ESP_ERR_NOT_FOUND: return "ESP_ERR_NOT_FOUND";
     case ESP_ERR_NOT_SUPPORTED: return "ESP_ERR_NOT_SUPPORTED";
+    case ESP_ERR_INVALID_RESPONSE: return "ESP_ERR_INVALID_RESPONSE";
+    case ESP_ERR_NOT_FINISHED: return "ESP_ERR_NOT_FINISHED";
+    case ESP_ERR_NOT_ALLOWED: return "ESP_ERR_NOT_ALLOWED";
     default: return "ESP_ERR_UNKNOWN";
     }
 }
@@ -553,6 +557,10 @@ void claw_lua_ipc_signal(claw_lua_ipc_handle_t e, unsigned bits) { if (e) e->sig
 void claw_lua_ipc_clear_signal(claw_lua_ipc_handle_t e, unsigned bits) { if (e) e->signals &= ~bits; }
 bool claw_lua_ipc_background(lua_State *L) { (void)L; return false; }
 uint32_t claw_lua_runtime_remaining_ms(lua_State *L, uint32_t ms) { (void)L; return ms; }
+unsigned claw_lua_ipc_ready(claw_lua_ipc_handle_t e, unsigned mask) { return e ? (e->signals & mask) : 0; }
+esp_err_t claw_lua_ipc_send_lease(claw_lua_ipc_handle_t e, claw_ipc_lease_t lease) { (void)e; (void)lease; return ESP_ERR_NOT_SUPPORTED; }
+esp_err_t claw_lua_ipc_recv_lease(claw_lua_ipc_handle_t e, const void *type, claw_ipc_lease_t *lease) { (void)e; (void)type; if (lease) memset(lease, 0, sizeof(*lease)); return ESP_ERR_NOT_SUPPORTED; }
+claw_lua_ipc_handle_t claw_lua_ipc_check_sender(lua_State *L, int index) { (void)index; luaL_error(L, "image IPC transfer is not supported in Web simulator"); return NULL; }
 int sim_ipc_lvgl_ready(lua_State *L)
 {
     sim_esp_compat_pump_once();
@@ -598,6 +606,12 @@ esp_err_t display_service_port_start(uint32_t task_period_ms)
 
 void display_service_port_stop(void)
 {
+    free(s_canvas_rgba);
+    s_canvas_rgba = NULL;
+    s_canvas_width = 0;
+    s_canvas_height = 0;
+    s_canvas_rgba_size = 0;
+    sim_ui_endpoint.signals = 0;
 }
 
 esp_err_t display_service_port_present(const display_service_raw_blit_t *frame, lv_color_format_t format)

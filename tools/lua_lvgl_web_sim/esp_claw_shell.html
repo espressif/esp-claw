@@ -134,6 +134,7 @@
         <button id="runButton" disabled>Run</button>
         <button id="stopButton" disabled>Stop</button>
       </div>
+      <button id="screenshotButton">Screenshot</button>
       <textarea id="log" readonly></textarea>
     </aside>
     <script>
@@ -984,6 +985,38 @@
             }
             await runPath(path, true);
           };
+          const flushPendingFrame = () => {
+            const target = Module.__lvglCanvas;
+            if (!target || !target.dirty) {
+              return;
+            }
+            const d = target.dirty;
+            target.dirty = null;
+            target.pending = false;
+            const dx = Math.max(0, d.x1 | 0);
+            const dy = Math.max(0, d.y1 | 0);
+            const dw = Math.min(target.w, d.x2 | 0) - dx;
+            const dh = Math.min(target.h, d.y2 | 0) - dy;
+            if (dw > 0 && dh > 0) {
+              canvas.getContext("2d").putImageData(target.image, 0, 0, dx, dy, dw, dh);
+            }
+          };
+          const captureCanvasPng = () => {
+            flushPendingFrame();
+            return {
+              dataUrl: canvas.toDataURL("image/png"),
+              width: canvas.width | 0,
+              height: canvas.height | 0,
+            };
+          };
+          const triggerDownload = (dataUrl, filename) => {
+            const link = document.createElement("a");
+            link.href = dataUrl;
+            link.download = filename;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+          };
           window.espClawSim = {
             mountBytes(path, bytes) {
               return writeBytes(path, bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
@@ -1016,6 +1049,10 @@
               } catch (err) {
                 return false;
               }
+            },
+            screenshot: captureCanvasPng,
+            heapUsed() {
+              return Module.ccall("esp_claw_sim_heap_used", "number", [], []);
             }
           };
           window.addEventListener("message", async (event) => {
@@ -1079,9 +1116,26 @@
                 }
                 Module.__lvglCanvas = null;
                 setCanvasResolution(width, height, false);
+              } else if (data.type === "esp-claw-sim:screenshot") {
+                const shot = captureCanvasPng();
+                event.source && event.source.postMessage({
+                  type: "esp-claw-sim:screenshotResult",
+                  requestId: data.requestId || "",
+                  dataUrl: shot.dataUrl,
+                  width: shot.width,
+                  height: shot.height,
+                }, event.origin || "*");
               }
             } catch (err) {
               Module.printErr(err && err.stack ? err.stack : String(err));
+              if (data.type === "esp-claw-sim:screenshot" && event.source) {
+                event.source.postMessage({
+                  type: "esp-claw-sim:screenshotResult",
+                  requestId: data.requestId || "",
+                  error: err && err.message ? err.message : String(err),
+                }, event.origin || "*");
+                return;
+              }
               event.source && event.source.postMessage({
                 type: "esp-claw-sim:error",
                 error: err && err.message ? err.message : String(err),
@@ -1090,6 +1144,11 @@
           });
           document.getElementById("runButton").addEventListener("click", run);
           document.getElementById("stopButton").addEventListener("click", () => window.espClawSim.stop());
+          document.getElementById("screenshotButton").addEventListener("click", () => {
+            const shot = captureCanvasPng();
+            triggerDownload(shot.dataUrl, `esp-claw-sim-${shot.width}x${shot.height}.png`);
+            appendLog(`[sim] screenshot: ${shot.width}x${shot.height}`);
+          });
           document.getElementById("luaUploadButton").addEventListener("click", () => {
             document.getElementById("luaUpload").click();
           });

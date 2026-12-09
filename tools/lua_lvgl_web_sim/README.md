@@ -4,12 +4,17 @@ This directory contains the Emscripten build for the ESP-Claw Lua LVGL
 simulator. It intentionally keeps only simulator-specific source files in the
 repository.
 
-The simulator supports Lua LVGL and the `require("display")` screen APIs.
+The simulator supports Lua LVGL, the `require("display")` screen APIs, and
+firmware `require("image")` (`image.crop`, `image.rotate`, `image.flip`,
+`image.resize`, `image.transform`, `image.convert`, `image.save_file` for PNG and
+JPEG, `image.load_file` for PNG, `frame:info()`, `frame:data()`, `frame:release()`).
 Display shares its Canvas-style drawing bindings and the `canvas2d` renderer
 with the firmware: RGB565, single/double buffering, anti-aliased shapes,
 gradients, polygons and paths, basic and DFN1 fonts, clipping, transforms,
-and touch events. `drawImage` draws OffscreenCanvas sources; image frames are
-not supported. RAW display and LVGL use exclusive screen sessions.
+`ctx:drawImage()` (for both `OffscreenCanvas` and `image.frame`), `screen:screenshot()`,
+and touch events. RAW display and LVGL use exclusive screen sessions. Both standalone
+and embedded browser pages provide a **Screenshot** button (and `window.espClawSim.screenshot()`)
+to export the rendered canvas as a PNG image.
 
 Runtime state is cleaned up when a script returns, fails, or stops. Switching
 Apps or resolution discards pending refreshes. Browser audio does not provide
@@ -30,7 +35,9 @@ job budget of PSRAM boards, and allocations beyond it fail with
 `not enough memory`. `os.exit` ends the run, and a non-zero status is reported
 as an error.
 
-Stopping a run raises `execution cancelled` from module waits and Lua instruction checks. The page uses the stop state to report a normal user stop.
+Stopping a run raises `execution cancelled` from module waits and Lua instruction checks. Script runtime errors include stack tracebacks matching firmware. The page uses the stop state to report a normal user stop.
+
+`system.memory()` reports the VM's 4 MiB memory budget pool (`internal.total`, `free`, `min_free`, `largest_block`), and `board_manager.get_display_shape()` / `board_manager.get_orientation()` align with the simulator's `display_rhs` motion joystick axes.
 
 Cooperative IPC workers run in the run's single Lua state, so they share its
 budget and `os.exit` in a worker ends the whole run.
@@ -51,6 +58,16 @@ These APIs return simulated data and do not access physical devices:
 - `button.on(handle, event, callback)` accepts a subscription, but no physical
   button events are generated. `button.dispatch()` returns zero, and
   `button.get_key_level(handle)` returns the inactive level.
+- `camera.open()` / `camera.get_frame()` capture frames from browser `getUserMedia()`
+  as real `RGBP` `image.frame` objects.
+- `i2c.new()` / `i2c.borrow()` return placeholder bus handles solely for
+  `imu.new({ chip = ..., bus = bus })`; calling `bus:device()` fails cleanly.
+- `mcpwm`, `led_strip`, `environmental_sensor`, `motion_detect`, `event_publisher`,
+  and `http_server` fail explicitly with `... is not supported in Web simulator`
+  instead of returning fake success.
+- JPEG encode/decode via `esp_new_jpeg` (`image.convert(..., image.JPEG)`,
+  `image.load_file("*.jpg")`) is unavailable in WASM (`image.save_file("*.jpg", frame)`
+  works via pure-C `claw_jpeg`).
 
 Hardware mocks do not validate board wiring, detect resource conflicts, or
 model sensor-specific ranges and timing. Validate hardware behavior on a board.
@@ -78,7 +95,8 @@ compiled browser runtime. Use device benchmarks for allocation counts and latenc
 Upload `tests/environment_contract.lua` and check `ENVIRONMENT_CONTRACT_OK`.
 Upload `tests/display_contract.lua` and check `DISPLAY_CONTRACT_OK`.
 Upload `tests/display_font_contract.lua` and check `DISPLAY_FONT_CONTRACT_OK`.
-Run `pnpm test` in `pages/simulator` for bootstrap and audio lifecycle checks.
+Upload `tests/image_and_mocks_contract.lua` and check `IMAGE_AND_MOCKS_CONTRACT_OK`.
+Run `pnpm test` and `pnpm build` in `pages/simulator` for bootstrap, audio, and runtime-host screenshot checks.
 
 Third-party dependencies are fetched into the CMake build directory:
 

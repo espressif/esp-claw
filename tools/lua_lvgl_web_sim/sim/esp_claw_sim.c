@@ -27,7 +27,9 @@
 #include "claw_lua_module.h"
 #include "claw_lua_wait.h"
 #include "claw_lua_value.h"
+#include "esp_timer.h"
 #include "lua_image.h"
+#include "lua_image_format.h"
 #include "lua_module_storage.h"
 #include "sim_development.h"
 
@@ -272,11 +274,39 @@ static int lua_board_get_camera_paths(lua_State *L)
     return 1;
 }
 
+static int lua_board_get_display_shape(lua_State *L)
+{
+    lua_createtable(L, 0, 2);
+    lua_pushstring(L, "rect");
+    lua_setfield(L, -2, "shape");
+    lua_pushinteger(L, 0);
+    lua_setfield(L, -2, "corner_radius");
+    return 1;
+}
+
+static int lua_board_get_orientation(lua_State *L)
+{
+    lua_createtable(L, 0, 1);
+    lua_createtable(L, 0, 4);
+    lua_pushstring(L, "display_rhs");
+    lua_setfield(L, -2, "frame");
+    lua_pushstring(L, "+x");
+    lua_setfield(L, -2, "axis_x");
+    lua_pushstring(L, "+y");
+    lua_setfield(L, -2, "axis_y");
+    lua_pushstring(L, "+z");
+    lua_setfield(L, -2, "axis_z");
+    lua_setfield(L, -2, "imu");
+    return 1;
+}
+
 static int luaopen_board_manager(lua_State *L)
 {
     static const luaL_Reg funcs[] = {
         {"get_board_info", lua_board_get_board_info},
         {"get_camera_paths", lua_board_get_camera_paths},
+        {"get_display_shape", lua_board_get_display_shape},
+        {"get_orientation", lua_board_get_orientation},
         {NULL, NULL},
     };
     luaL_newlib(L, funcs);
@@ -374,11 +404,36 @@ static int lua_system_info(lua_State *L)
     return 1;
 }
 
+static int lua_system_memory(lua_State *L)
+{
+    size_t total = 0;
+    size_t used = 0;
+    size_t peak = 0;
+    sim_runtime_budget_stats(L, &total, &used, &peak);
+    size_t free_bytes = used <= total ? total - used : 0;
+    size_t min_free = peak <= total ? total - peak : 0;
+
+    lua_createtable(L, 0, 1);
+    lua_createtable(L, 0, 4);
+    lua_pushinteger(L, (lua_Integer)total);
+    lua_setfield(L, -2, "total");
+    lua_pushinteger(L, (lua_Integer)free_bytes);
+    lua_setfield(L, -2, "free");
+    lua_pushinteger(L, (lua_Integer)min_free);
+    lua_setfield(L, -2, "min_free");
+    lua_pushinteger(L, (lua_Integer)free_bytes);
+    lua_setfield(L, -2, "largest_block");
+    lua_setfield(L, -2, "internal");
+    return 1;
+}
+
 static int luaopen_system(lua_State *L)
 {
     lua_newtable(L);
     lua_pushcfunction(L, lua_system_info);
     lua_setfield(L, -2, "info");
+    lua_pushcfunction(L, lua_system_memory);
+    lua_setfield(L, -2, "memory");
     return 1;
 }
 
@@ -556,59 +611,23 @@ static int luaopen_imu(lua_State *L)
     return 1;
 }
 
-static int lua_i2c_dev_write(lua_State *L)
+static int lua_sim_unsupported(lua_State *L)
 {
-    luaL_checktype(L, 1, LUA_TTABLE);
-    lua_pushboolean(L, 1);
-    return 1;
+    const char *feature = lua_tostring(L, lua_upvalueindex(1));
+    return luaL_error(L, "%s is not supported in Web simulator", feature ? feature : "feature");
 }
 
-static int lua_i2c_dev_read(lua_State *L)
+static void lua_push_unsupported(lua_State *L, const char *feature)
 {
-    int len;
-    char *buf;
-    luaL_checktype(L, 1, LUA_TTABLE);
-    len = (int)luaL_checkinteger(L, 2);
-    if (len < 0) {
-        len = 0;
-    }
-    buf = (char *)calloc((size_t)len, 1);
-    if (!buf && len > 0) {
-        return luaL_error(L, "out of memory");
-    }
-    lua_pushlstring(L, buf ? buf : "", (size_t)len);
-    free(buf);
-    return 1;
-}
-
-static int lua_i2c_dev_read_byte(lua_State *L)
-{
-    luaL_checktype(L, 1, LUA_TTABLE);
-    lua_pushinteger(L, 0);
-    return 1;
-}
-
-static int lua_i2c_bus_device(lua_State *L)
-{
-    luaL_checktype(L, 1, LUA_TTABLE);
-    (void)luaL_checkinteger(L, 2);
-    lua_newtable(L);
-    lua_pushcfunction(L, lua_i2c_dev_write);
-    lua_setfield(L, -2, "write");
-    lua_pushcfunction(L, lua_i2c_dev_read);
-    lua_setfield(L, -2, "read");
-    lua_pushcfunction(L, lua_i2c_dev_read_byte);
-    lua_setfield(L, -2, "read_byte");
-    lua_pushcfunction(L, lua_true_noop);
-    lua_setfield(L, -2, "close");
-    return 1;
+    lua_pushstring(L, feature);
+    lua_pushcclosure(L, lua_sim_unsupported, 1);
 }
 
 static int lua_i2c_new(lua_State *L)
 {
     (void)L;
     lua_newtable(L);
-    lua_pushcfunction(L, lua_i2c_bus_device);
+    lua_push_unsupported(L, "i2c.device");
     lua_setfield(L, -2, "device");
     lua_pushcfunction(L, lua_true_noop);
     lua_setfield(L, -2, "close");
@@ -720,16 +739,17 @@ static int lua_camera_info(lua_State *L)
     return 1;
 }
 
-static int lua_camera_frame_release(lua_State *L)
+static void sim_camera_free_frame(void *ctx, const uint8_t *data)
 {
-    luaL_checktype(L, 1, LUA_TTABLE);
-    lua_pushboolean(L, 1);
-    return 1;
+    (void)ctx;
+    free((void *)data);
 }
 
 static int lua_camera_get_frame(lua_State *L)
 {
     (void)luaL_optinteger(L, 1, 1000);
+    /* Reserve the image.frame userdata before allocating the frame bytes in JS/WASM heap. */
+    lua_image_frame_handle_t frame = lua_image_prepare_frame(L);
     int ptr = sim_camera_capture_frame_js();
     if (!ptr) {
         return sim_lua_error_last_string(L, "camera.get_frame failed");
@@ -742,20 +762,18 @@ static int lua_camera_get_frame(lua_State *L)
         return luaL_error(L, "camera.get_frame returned invalid frame");
     }
 
-    lua_newtable(L);
-    lua_pushinteger(L, w);
-    lua_setfield(L, -2, "width");
-    lua_pushinteger(L, h);
-    lua_setfield(L, -2, "height");
-    lua_pushstring(L, LUA_IMAGE_FOURCC_RGB565LE);
-    lua_setfield(L, -2, "pixel_format");
-    lua_pushinteger(L, len);
-    lua_setfield(L, -2, "bytes");
-    lua_pushlstring(L, (const char *)ptr, (size_t)len);
-    lua_setfield(L, -2, "data");
-    lua_pushcfunction(L, lua_camera_frame_release);
-    lua_setfield(L, -2, "release");
-    free((void *)ptr);
+    lua_image_frame_info_t info = {
+        .width = w,
+        .height = h,
+        .bytes = (size_t)len,
+        .timestamp_us = esp_timer_get_time(),
+        .pixel_format = LUA_IMAGE_FOURCC_RGB565LE,
+    };
+    esp_err_t err = lua_image_adopt_frame(frame, (const uint8_t *)ptr, (size_t)len, &info, sim_camera_free_frame, NULL);
+    if (err != ESP_OK) {
+        free((void *)ptr);
+        return luaL_error(L, "camera.get_frame frame creation failed: %s", esp_err_to_name(err));
+    }
     return 1;
 }
 
@@ -828,197 +846,30 @@ static int luaopen_capability(lua_State *L)
     return 1;
 }
 
-static int lua_event_publish_trigger(lua_State *L)
-{
-    (void)L;
-    lua_pushboolean(L, 1);
-    return 1;
-}
-
 static int luaopen_event_publisher(lua_State *L)
 {
     lua_newtable(L);
-    lua_pushcfunction(L, lua_event_publish_trigger);
+    lua_push_unsupported(L, "event_publisher");
     lua_setfield(L, -2, "publish_trigger");
     return 1;
 }
 
-static int lua_image_convert(lua_State *L)
-{
-    lua_settop(L, 1);
-    return 1;
-}
-
-#define SIM_IMAGE_FRAME_METATABLE "image.frame"
-struct lua_image_frame_t {
-    const uint8_t *data;
-    size_t bytes;
-    lua_image_format_t format;
-    lua_image_frame_info_t info;
-    lua_image_frame_release_fn_t release_cb;
-    void *release_ctx;
-};
-
-static int sim_image_frame_release(lua_State *L)
-{
-    struct lua_image_frame_t *frame = luaL_checkudata(L, 1, SIM_IMAGE_FRAME_METATABLE);
-    if (frame->data != NULL && frame->release_cb != NULL) {
-        frame->release_cb(frame->release_ctx, frame->data);
-    }
-    frame->data = NULL;
-    return 0;
-}
-
-static int sim_image_frame_info(lua_State *L)
-{
-    struct lua_image_frame_t *frame = luaL_checkudata(L, 1, SIM_IMAGE_FRAME_METATABLE);
-    lua_newtable(L);
-    lua_pushinteger(L, (lua_Integer)(frame->data != NULL ? frame->bytes : 0));
-    lua_setfield(L, -2, "bytes");
-    lua_pushinteger(L, frame->info.width);
-    lua_setfield(L, -2, "width");
-    lua_pushinteger(L, frame->info.height);
-    lua_setfield(L, -2, "height");
-    lua_pushstring(L, frame->info.pixel_format);
-    lua_setfield(L, -2, "pixel_format");
-    lua_pushinteger(L, (lua_Integer)frame->info.timestamp_us);
-    lua_setfield(L, -2, "timestamp_us");
-    lua_pushboolean(L, frame->data != NULL);
-    lua_setfield(L, -2, "valid");
-    return 1;
-}
-
-lua_image_frame_handle_t lua_image_prepare_frame(lua_State *L)
-{
-    struct lua_image_frame_t *frame = lua_newuserdatauv(L, sizeof(*frame), 0);
-    memset(frame, 0, sizeof(*frame));
-    if (luaL_newmetatable(L, SIM_IMAGE_FRAME_METATABLE)) {
-        const luaL_Reg methods[] = {
-            {"info", sim_image_frame_info},
-            {"release", sim_image_frame_release},
-            {NULL, NULL},
-        };
-        luaL_newlib(L, methods);
-        lua_setfield(L, -2, "__index");
-        lua_pushcfunction(L, sim_image_frame_release);
-        lua_setfield(L, -2, "__gc");
-        lua_pushcfunction(L, sim_image_frame_release);
-        lua_setfield(L, -2, "__close");
-    }
-    lua_setmetatable(L, -2);
-    return frame;
-}
-
-esp_err_t lua_image_adopt_frame(lua_image_frame_handle_t frame, const uint8_t *data, size_t bytes,
-                                const lua_image_frame_info_t *info, lua_image_frame_release_fn_t release_cb, void *release_ctx)
-{
-    if (frame == NULL || data == NULL || info == NULL || frame->data != NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (!lua_image_format_from_fourcc(info->pixel_format, &frame->format)) {
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-    frame->data = data;
-    frame->bytes = bytes;
-    frame->info = *info;
-    frame->release_cb = release_cb;
-    frame->release_ctx = release_ctx;
-    return ESP_OK;
-}
-
-esp_err_t lua_image_borrow_frame(lua_State *L, int index, lua_image_frame_borrow_t *out)
-{
-    if (L == NULL || out == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    memset(out, 0, sizeof(*out));
-    struct lua_image_frame_t *frame = luaL_testudata(L, index, SIM_IMAGE_FRAME_METATABLE);
-    if (frame != NULL) {
-        if (frame->data == NULL) {
-            return ESP_ERR_INVALID_STATE;
-        }
-        out->data = frame->data;
-        out->bytes = frame->bytes;
-        out->format = frame->format;
-        out->info = frame->info;
-        return ESP_OK;
-    }
-    return ESP_ERR_INVALID_ARG;
-}
-
-static int lua_image_save_file(lua_State *L)
-{
-    const char *path = luaL_checkstring(L, 1);
-    struct lua_image_frame_t *frame = luaL_checkudata(L, 2, SIM_IMAGE_FRAME_METATABLE);
-    lua_newtable(L);
-    lua_pushstring(L, path);
-    lua_setfield(L, -2, "path");
-    lua_pushinteger(L, frame->info.width);
-    lua_setfield(L, -2, "width");
-    lua_pushinteger(L, frame->info.height);
-    lua_setfield(L, -2, "height");
-    lua_pushinteger(L, 0);
-    lua_setfield(L, -2, "bytes");
-    return 1;
-}
-
-int luaopen_image(lua_State *L)
-{
-    lua_newtable(L);
-    lua_pushcfunction(L, lua_image_convert);
-    lua_setfield(L, -2, "convert");
-    lua_pushcfunction(L, lua_image_save_file);
-    lua_setfield(L, -2, "save_file");
-    return 1;
-}
-
-static int lua_motion_detect_detect(lua_State *L)
-{
-    (void)L;
-    lua_newtable(L);
-    lua_pushboolean(L, 0);
-    lua_setfield(L, -2, "changed");
-    lua_pushnumber(L, 0.0);
-    lua_setfield(L, -2, "score");
-    return 1;
-}
+extern int luaopen_image(lua_State *L);
 
 static int luaopen_motion_detect(lua_State *L)
 {
     lua_newtable(L);
-    lua_pushcfunction(L, lua_motion_detect_detect);
+    lua_push_unsupported(L, "motion_detect");
     lua_setfield(L, -2, "detect");
-    lua_pushcfunction(L, lua_true_noop);
+    lua_push_unsupported(L, "motion_detect");
     lua_setfield(L, -2, "reset");
-    return 1;
-}
-
-static int lua_handle_write(lua_State *L)
-{
-    luaL_checktype(L, 1, LUA_TTABLE);
-    lua_pushboolean(L, 1);
-    return 1;
-}
-
-static int lua_generic_new_handle(lua_State *L)
-{
-    (void)L;
-    lua_newtable(L);
-    lua_pushcfunction(L, lua_handle_write);
-    lua_setfield(L, -2, "write");
-    lua_pushcfunction(L, lua_true_noop);
-    lua_setfield(L, -2, "close");
-    lua_pushcfunction(L, lua_true_noop);
-    lua_setfield(L, -2, "set_pixel");
-    lua_pushcfunction(L, lua_true_noop);
-    lua_setfield(L, -2, "refresh");
     return 1;
 }
 
 static int luaopen_mcpwm(lua_State *L)
 {
     lua_newtable(L);
-    lua_pushcfunction(L, lua_generic_new_handle);
+    lua_push_unsupported(L, "mcpwm");
     lua_setfield(L, -2, "new");
     return 1;
 }
@@ -1026,26 +877,15 @@ static int luaopen_mcpwm(lua_State *L)
 static int luaopen_led_strip(lua_State *L)
 {
     lua_newtable(L);
-    lua_pushcfunction(L, lua_generic_new_handle);
+    lua_push_unsupported(L, "led_strip");
     lua_setfield(L, -2, "new");
-    return 1;
-}
-
-static int lua_env_read(lua_State *L)
-{
-    (void)L;
-    lua_newtable(L);
-    lua_pushnumber(L, 25.0);
-    lua_setfield(L, -2, "temperature");
-    lua_pushnumber(L, 50.0);
-    lua_setfield(L, -2, "humidity");
     return 1;
 }
 
 static int luaopen_environmental_sensor(lua_State *L)
 {
     lua_newtable(L);
-    lua_pushcfunction(L, lua_env_read);
+    lua_push_unsupported(L, "environmental_sensor");
     lua_setfield(L, -2, "read");
     return 1;
 }
@@ -1322,34 +1162,10 @@ static int luaopen_arg_schema(lua_State *L)
     return 1;
 }
 
-static int lua_http_app_method(lua_State *L)
-{
-    luaL_checktype(L, 1, LUA_TTABLE);
-    lua_pushvalue(L, 1);
-    return 1;
-}
-
-static int lua_http_app(lua_State *L)
-{
-    (void)luaL_optstring(L, 1, "sim_app");
-    lua_newtable(L);
-    lua_pushcfunction(L, lua_http_app_method);
-    lua_setfield(L, -2, "mount_static");
-    lua_pushcfunction(L, lua_http_app_method);
-    lua_setfield(L, -2, "get");
-    lua_pushcfunction(L, lua_http_app_method);
-    lua_setfield(L, -2, "post");
-    lua_pushcfunction(L, lua_http_app_method);
-    lua_setfield(L, -2, "listen");
-    lua_pushcfunction(L, lua_http_app_method);
-    lua_setfield(L, -2, "close");
-    return 1;
-}
-
 static int luaopen_http_server(lua_State *L)
 {
     lua_newtable(L);
-    lua_pushcfunction(L, lua_http_app);
+    lua_push_unsupported(L, "http_server");
     lua_setfield(L, -2, "app");
     return 1;
 }
@@ -1470,7 +1286,7 @@ int esp_claw_sim_run_file(const char *path)
     }
     free(script);
     if (rc == LUA_OK) {
-        rc = lua_pcall(s_lua, 0, 0, 0);
+        rc = claw_lua_runtime_pcall(s_lua, 0, 0);
     }
     int exit_status = EXIT_SUCCESS;
     bool exited = sim_runtime_exited(s_lua, &exit_status);

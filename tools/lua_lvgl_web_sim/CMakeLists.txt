@@ -76,7 +76,17 @@ set(ESP_CLAW_SIM_SOURCES
     ${ESP_CLAW_ROOT}/components/runtime/claw_lua_runtime/src/claw_lua_stdlib.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_storage/src/lua_module_storage.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src/lua_lvgl_diagnostics.c
+    ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_utils_file.c
+    ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_png.c
+    ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_jpeg.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_convert.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_format.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_jpeg.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_resize.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_transform.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/linux/esp_new_jpeg_linux.c
+    sim/lua_image_sim_compat.c
     sim/lua_display_sim.c
     sim/lua_audio_sim.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_display/src/display_accel.c
@@ -150,6 +160,8 @@ target_include_directories(${target_name} PRIVATE
     ${ESP_CLAW_ROOT}/components/media/canvas2d/src
     ${ESP_CLAW_ROOT}/components/media/canvas2d/third_party/stb
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/include
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/linux
     ${ESP_CLAW_ROOT}/components/media/esp_painter/include
     ${PROJECT_SOURCE_DIR}/sim/compat
     ${ESP_CLAW_ROOT}/components/media/display_service/include

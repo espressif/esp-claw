@@ -39,3 +39,15 @@ static inline void *heap_caps_aligned_alloc(size_t alignment, size_t size, int c
     }
     return aligned_alloc(alignment, (size + alignment - 1) & ~(alignment - 1));
 }
+
+static inline size_t heap_caps_get_free_size(int caps)
+{
+    (void)caps;
+    return 0;
+}
+
+static inline size_t heap_caps_get_largest_free_block(int caps)
+{
+    (void)caps;
+    return 0;
+}

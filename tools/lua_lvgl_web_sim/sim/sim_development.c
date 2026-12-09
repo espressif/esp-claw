@@ -45,6 +45,7 @@ struct claw_lua_runtime_t {
     sim_module_t *modules;
     sim_cleanup_t *cleanups;
     size_t used;
+    size_t peak;
     size_t limit;
     size_t open_files;
     FILE *files[CLAW_LUA_MAX_OPEN_FILES];
@@ -73,8 +74,25 @@ static void *sim_budget_resize(claw_lua_runtime_handle_t runtime, void *pointer,
     void *next = realloc(pointer, size);
     if (next) {
         runtime->used = runtime->used - old_size + size;
+        if (runtime->used > runtime->peak) {
+            runtime->peak = runtime->used;
+        }
     }
     return next;
+}
+
+void sim_runtime_budget_stats(lua_State *L, size_t *total, size_t *used, size_t *peak)
+{
+    claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    if (total) {
+        *total = runtime ? runtime->limit : 0;
+    }
+    if (used) {
+        *used = runtime ? runtime->used : 0;
+    }
+    if (peak) {
+        *peak = runtime ? runtime->peak : 0;
+    }
 }
 
 static void *sim_lua_alloc(void *ud, void *pointer, size_t old_size, size_t size)
