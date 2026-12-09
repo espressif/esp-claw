@@ -22,6 +22,11 @@
 CLAW_TEST_LUA_EMBEDDED(agent_test_lua);
 CLAW_TEST_LUA_EMBEDDED(arg_schema_lua);
 CLAW_TEST_LUA_EMBEDDED(sh_lua);
+CLAW_TEST_LUA_EMBEDDED(core_lua);
+CLAW_TEST_LUA_EMBEDDED(files_lua);
+CLAW_TEST_LUA_EMBEDDED(text_lua);
+CLAW_TEST_LUA_EMBEDDED(system_lua);
+CLAW_TEST_LUA_EMBEDDED(net_lua);
 CLAW_TEST_LUA_EMBEDDED(runtime_preflight_lua);
 CLAW_TEST_LUA_EMBEDDED(development_suite_lua);
 
@@ -98,14 +103,22 @@ TEST_CASE("runtime command_module sh, hardware resources, module discovery and o
 {
     const char *root = claw_test_runner_root();
     char lua_dir[256];
+    char sh_dir[256];
     char results_dir[256];
     TEST_ASSERT(snprintf(lua_dir, sizeof(lua_dir), "%s/lua", root) < (int)sizeof(lua_dir));
+    TEST_ASSERT(snprintf(sh_dir, sizeof(sh_dir), "%s/sh", lua_dir) < (int)sizeof(sh_dir));
     TEST_ASSERT(snprintf(results_dir, sizeof(results_dir), "%s/results", root) < (int)sizeof(results_dir));
     TEST_ASSERT(mkdir(lua_dir, 0775) == 0 || errno == EEXIST);
+    TEST_ASSERT(mkdir(sh_dir, 0775) == 0 || errno == EEXIST);
 
     write_script(lua_dir, "agent_test.lua", agent_test_lua_start, agent_test_lua_end);
     write_script(lua_dir, "arg_schema.lua", arg_schema_lua_start, arg_schema_lua_end);
     write_script(lua_dir, "sh.lua", sh_lua_start, sh_lua_end);
+    write_script(sh_dir, "core.lua", core_lua_start, core_lua_end);
+    write_script(sh_dir, "files.lua", files_lua_start, files_lua_end);
+    write_script(sh_dir, "text.lua", text_lua_start, text_lua_end);
+    write_script(sh_dir, "system.lua", system_lua_start, system_lua_end);
+    write_script(sh_dir, "net.lua", net_lua_start, net_lua_end);
     write_script(lua_dir, "development_suite.lua", development_suite_lua_start, development_suite_lua_end);
 
     TEST_ASSERT_EQUAL(ESP_OK, claw_paths_set(CLAW_PATH_DATA, root));
