@@ -206,8 +206,13 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
     steps = task['steps']
     state_specs = [*task.get('state', []), *(s for step in steps for s in step.get('state', []))]
     status_before = device.wait_ready(READY_TIMEOUT_S)
-    before = state.snapshot(device, state_specs)
     results, calls, step_reports, rounds, seconds = [], [], [], 0, 0.0
+    try:
+        before = state.snapshot(device, state_specs)
+    except DEVICE_ERRORS as err:
+        # A stalled snapshot is not an agent failure and must not stop the device while it is still up.
+        before = None
+        results.append(checks.Check('run', 'snapshot', None, True, f'{type(err).__name__}: {err}'))
     conversation = Conversation()
     boot_id = status_before['boot_id']
     token = secrets.token_hex(TOKEN_BYTES)
@@ -216,14 +221,17 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
         pages = {name: checks.render(text, context) for name, text in task.get('pages', {}).items()}
         proxy.begin_task(task.get('faults', []), pages)
         context['page'] = {name: proxy.page_url(name) for name in pages}
-    try:
-        state.setup(device, task.get('setup', []))
-    except DEVICE_ERRORS as err:
-        # Broken preparation says nothing about the agent, so the trial stays unscored.
-        results.append(checks.Check('run', 'setup', None, True, f'{type(err).__name__}: {err}'))
+    if before is None:
         steps, end_state, prepared = [], [], False
     else:
-        end_state, prepared = task.get('state', []), True
+        try:
+            state.setup(device, task.get('setup', []))
+        except DEVICE_ERRORS as err:
+            # Broken preparation says nothing about the agent, so the trial stays unscored.
+            results.append(checks.Check('run', 'setup', None, True, f'{type(err).__name__}: {err}'))
+            steps, end_state, prepared = [], [], False
+        else:
+            end_state, prepared = task.get('state', []), True
     crashed = False
     with MemorySampler(device, trial_metrics.PEAK_KEYS, MEMORY_SAMPLE_S) as sampler:
         try:
@@ -236,7 +244,6 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
                 results += step_results
                 step_reports.append(step_report)
                 expect_reboot = bool(step.get('expect_reboot'))
-                crashed |= step_report['metrics'].get('ended') == 'disconnected' and not expect_reboot
                 boot_now = boot_after_step(device, boot_id, expect_reboot)
                 label = 'device rebooted as asked' if expect_reboot else 'device did not reboot'
                 results.append(checks.Check('run', f'step {number}: {label}', (boot_now != boot_id) == expect_reboot,
@@ -245,8 +252,7 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
                 boot_id = boot_now
             results += state.check(device, end_state, before, 'task')
         except DEVICE_ERRORS as err:
-            # Anything but an HTTP error answer means the connection to the device broke.
-            crashed |= not isinstance(err, DeviceError)
+            # A transport failure alone does not prove that the device rebooted.
             results.append(checks.Check('run', 'device interaction', False, True, f'{type(err).__name__}: {err}'))
     usage, llm_calls = proxy.end_task(CALL_SETTLE_S) if proxy else ({}, [])
     # Calls no step claimed: memory extraction, compaction, approval, or turns the step streams never showed.
@@ -256,21 +262,23 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
     except DEVICE_ERRORS as err:
         status_after, offline = None, f'{type(err).__name__}: {err}'
     online = status_after is not None
-    crashed |= not online or status_after['boot_id'] != boot_id
+    crashed |= online and status_after['boot_id'] != boot_id
     if not online:
         results.append(checks.Check('run', 'device back online', False, True, offline))
         cleanup_errors = ['device offline; cleanup skipped']
     else:
         results.append(checks.Check('run', 'device did not reboot after the steps', status_after['boot_id'] == boot_id,
                                     True))
-        cleanup_errors = cleanup(device, conversation, task.get('cleanup', []), before)
+        # Without a snapshot there is no baseline to restore, and cleanup would delete the wrong files.
+        cleanup_errors = ['snapshot failed; cleanup skipped'] if before is None else cleanup(
+            device, conversation, task.get('cleanup', []), before)
         try:
             rebooted = device.wait_ready(READY_TIMEOUT_S)['boot_id'] != status_after['boot_id']
             crashed |= rebooted
             results.append(checks.Check('run', 'device stable through cleanup', not rebooted, True,
                                         'rebooted' if rebooted else ''))
         except DEVICE_ERRORS as err:
-            online, crashed = False, True
+            online = False
             results.append(checks.Check('run', 'device stable through cleanup', False, True,
                                         f'offline: {type(err).__name__}: {err}'))
     first_ttft = step_reports[0]['metrics'].get('ttft_ms') if step_reports else None
@@ -285,7 +293,7 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
                              cpu_percent=cpu_percent(status_before, status_after),
                              rssi_dbm=min(rssi, default=None),
                              **trial_metrics.peak_used(status_before['memory'], sampler.lowest,
-                                                       status_after['memory'] if not crashed else None),
+                                                       status_after['memory'] if status_after and not crashed else None),
                              **trial_metrics.tool_contract(calls),
                              context_growth=trial_metrics.context_growth(step_reports),
                              crashed=crashed, looped=trial_metrics.looped(calls),
@@ -295,7 +303,8 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
                              memory_after={k: status_after['memory'].get(k) for k in MEMORY_KEYS}
                              if status_after else None),
                   steps=step_reports, background_llm_calls=background,
-                  cleanup_errors=cleanup_errors, device_online=online)
+                  cleanup_errors=cleanup_errors, device_online=online,
+                  environment_clean=online and (before is None or not cleanup_errors))
     if not prepared:
         # Nothing ran, so zero costs would only drag the medians down.
         result['metrics'].update(dict.fromkeys(RUN_COSTS, None))
@@ -426,6 +435,10 @@ def run_trials(workers: list[Worker], judge: Judge | None, tasks: list[dict], re
             if not job[0]['device_online']:
                 # Cleanup was skipped, so later tasks would start from a dirty state.
                 stop(worker, f'{tag(worker)}{task["id"]}: device offline after the task')
+                break
+            if not job[0]['environment_clean']:
+                # Do not adopt leftover task state as the next trial's baseline.
+                stop(worker, f'{tag(worker)}{task["id"]}: cleanup failed: ' + '; '.join(job[0]['cleanup_errors']))
                 break
         drain(True)
 

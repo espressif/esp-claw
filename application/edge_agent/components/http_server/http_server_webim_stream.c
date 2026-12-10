@@ -14,6 +14,8 @@
 #define STREAM_QUEUE_ITEMS 16
 #define STREAM_TEXT_BYTES 768
 #define STREAM_FLUSH_US 50000
+#define STREAM_BATCH_ITEMS 4
+#define STREAM_BATCH_BUDGET_US 50000
 
 typedef struct {
     uint32_t session_id, turn_id, iteration_id, source_turn_id;
@@ -196,8 +198,9 @@ static void flush(void *arg)
         stream->head = stream->count = 0;
     }
     // Bound each HTTP work item so ordinary requests still get a turn.
-    size_t remaining = stream->count;
+    size_t remaining = stream->count < STREAM_BATCH_ITEMS ? stream->count : STREAM_BATCH_ITEMS;
     xSemaphoreGive(ctx->webim_lock);
+    int64_t started = esp_timer_get_time();
     while (gap || remaining > 0) {
         if (!gap) {
             remaining--;
@@ -269,6 +272,10 @@ static void flush(void *arg)
             free(text);
         }
         gap = false;
+        // Finish delivery to this event's subscribers, then yield to HTTP requests.
+        if (esp_timer_get_time() - started >= STREAM_BATCH_BUDGET_US) {
+            break;
+        }
     }
     xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);
     stream->work_pending = false;

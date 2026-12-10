@@ -7,6 +7,9 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 #include "claw_im_local.h"
 #include "claw_im_catalog.h"
 #include "claw_im_session.h"
@@ -17,6 +20,7 @@
 
 #define WEBIM_WS_CLIENTS CONFIG_APP_HTTP_WS_CLIENTS
 #define WEBIM_WS_WORK_MAX CONFIG_APP_HTTP_WS_CLIENTS
+#define WEBIM_WS_IO_TIMEOUT_S 1
 
 typedef struct {
     httpd_handle_t server;
@@ -44,6 +48,7 @@ static void notify_client(void *arg)
         httpd_ws_frame_t packet = {.type = HTTPD_WS_TYPE_TEXT, .payload = (uint8_t *)json, .len = strlen(json)};
         if (httpd_ws_send_frame_async(job->server, job->fd, &packet) != ESP_OK) {
             http_server_webim_ws_fd_remove(job->fd);
+            (void)httpd_sess_trigger_close(job->server, job->fd);
         }
     }
     free(job);
@@ -147,10 +152,31 @@ static esp_err_t status_handler(httpd_req_t *req)
     return http_server_send_json_response(req, root);
 }
 
+static int ws_send(httpd_handle_t server, int fd, const char *data, size_t length, int flags)
+{
+    (void)server;
+    int sent = send(fd, data, length, flags);
+    if (sent < 0 || (size_t)sent != length) {
+        // The SDK treats short writes as success; a partial frame cannot be reused.
+        ESP_LOGW("http_webim", "WS send failed: fd=%d sent=%d errno=%d", fd, sent, sent < 0 ? errno : 0);
+        (void)shutdown(fd, SHUT_RDWR);
+        return HTTPD_SOCK_ERR_FAIL;
+    }
+    return sent;
+}
+
 static esp_err_t ws_handler(httpd_req_t *req)
 {
     if (req->method == HTTP_GET) {
-        return ESP_OK;
+        // Only WebSocket sockets use the short timeout; file transfers keep their defaults.
+        int fd = httpd_req_to_sockfd(req);
+        const struct timeval timeout = {.tv_sec = WEBIM_WS_IO_TIMEOUT_S};
+        if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0 ||
+                setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0) {
+            ESP_LOGW("http_webim", "WS timeout setup failed: errno=%d", errno);
+            return ESP_FAIL;
+        }
+        return httpd_sess_set_send_override(req->handle, fd, ws_send);
     }
     httpd_ws_frame_t packet = {0};
     esp_err_t err = httpd_ws_recv_frame(req, &packet, 0);

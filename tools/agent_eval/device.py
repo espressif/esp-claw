@@ -15,6 +15,8 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 HTTP_TIMEOUT_S = 10
+GET_TIMEOUT_ATTEMPTS = 2  # retry transient timeouts only for idempotent reads
+GET_RETRY_DELAY_S = 0.5
 HISTORY_PAGE = 50  # largest page the history API serves
 WS_POLL_S = 2
 BURST_QUIET_S = 6
@@ -23,6 +25,12 @@ TERMINAL_KINDS = {'turn.ended', 'turn.cancelled', 'turn.interrupted'}
 
 class DeviceError(RuntimeError):
     pass
+
+
+def _timed_out(err: BaseException) -> bool:
+    """True when urllib gave up on HTTP_TIMEOUT_S. Other URLErrors are not retried."""
+    reason = getattr(err, 'reason', None)
+    return isinstance(err, TimeoutError) or isinstance(reason, TimeoutError)
 
 
 @dataclass
@@ -112,18 +120,30 @@ class EdgeAgent:
         self.ws_url = f'{"wss" if address.scheme == "https" else "ws"}://{address.netloc}/ws/webim'
 
     def request(self, method: str, path: str, body=None, *, raw: bool = False, allow_missing: bool = False):
-        """JSON request; a bytes body is sent as is."""
+        """JSON request; a bytes body is sent as is. Timed-out GETs are retried once; they are idempotent."""
         binary = isinstance(body, bytes)
         data = body if binary or body is None else json.dumps(body, ensure_ascii=False).encode()
-        request = urllib.request.Request(self.base + path, data=data, method=method, headers={
-            'Content-Type': 'application/octet-stream' if binary else 'application/json'})
-        try:
-            with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as response:
-                payload = response.read()
-        except urllib.error.HTTPError as err:
-            if allow_missing and err.code == 404:
-                return None
-            raise DeviceError(f'{method} {path}: HTTP {err.code} {err.read()[:200]!r}') from err
+        attempts = GET_TIMEOUT_ATTEMPTS if method == 'GET' else 1
+        started = time.monotonic()
+        for attempt in range(attempts):
+            request = urllib.request.Request(self.base + path, data=data, method=method, headers={
+                'Content-Type': 'application/octet-stream' if binary else 'application/json'})
+            phase = 'request/response headers'
+            try:
+                with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as response:
+                    phase = 'response body'
+                    payload = response.read()
+                break
+            except urllib.error.HTTPError as err:
+                if allow_missing and err.code == 404:
+                    return None
+                raise DeviceError(f'{method} {path}: HTTP {err.code} {err.read()[:200]!r}') from err
+            except OSError as err:
+                if attempt + 1 == attempts or not _timed_out(err):
+                    elapsed = time.monotonic() - started
+                    raise OSError(f'{method} {path}: {phase}, attempt {attempt + 1}/{attempts}, '
+                                  f'{elapsed:.1f}s: {type(err).__name__}: {err}') from err
+                time.sleep(GET_RETRY_DELAY_S)
         if raw:
             return payload
         try:

@@ -17,6 +17,10 @@ static size_t s_queued_count;
 static agent_host_observer_cb_t s_callback;
 static void *s_callback_ctx;
 static cJSON *s_sent;
+static int64_t s_now_us;
+static int64_t s_send_delay_us;
+static int s_failed_fd;
+static int s_closed_fd;
 
 struct host_timer_t {
     esp_timer_create_args_t config;
@@ -45,7 +49,7 @@ static void xSemaphoreGive(SemaphoreHandle_t lock)
 
 static int64_t esp_timer_get_time(void)
 {
-    return 100000;
+    return s_now_us;
 }
 
 static esp_err_t esp_timer_create(const esp_timer_create_args_t *config, esp_timer_handle_t *out)
@@ -111,6 +115,10 @@ static int httpd_ws_get_fd_info(httpd_handle_t server, int fd)
 static esp_err_t httpd_ws_send_frame_async(httpd_handle_t server, int fd, httpd_ws_frame_t *frame)
 {
     assert(server && frame->type == HTTPD_WS_TYPE_TEXT);
+    s_now_us += s_send_delay_us;
+    if (fd == s_failed_fd) {
+        return ESP_FAIL;
+    }
     cJSON *json = cJSON_ParseWithLength((char *)frame->payload, frame->len);
     assert(json);
     cJSON_AddNumberToObject(json, "fd", fd);
@@ -120,15 +128,17 @@ static esp_err_t httpd_ws_send_frame_async(httpd_handle_t server, int fd, httpd_
 
 static void http_server_webim_ws_fd_remove(int fd)
 {
-    (void)fd;
-    assert(false);
+    for (size_t index = 0; index < HTTP_WEBIM_WS_CLIENTS; index++) {
+        if (s_context.webim_clients[index].fd == fd) {
+            s_context.webim_clients[index].fd = -1;
+        }
+    }
 }
 
 static void httpd_sess_trigger_close(httpd_handle_t server, int fd)
 {
-    (void)server;
-    (void)fd;
-    assert(false);
+    assert(server);
+    s_closed_fd = fd;
 }
 
 static void drain_work(void)
@@ -183,6 +193,10 @@ TEST_CASE("http_server webim stream enforces UTF-8 batching, order, isolation, o
     s_callback = NULL;
     s_callback_ctx = NULL;
     s_sent = NULL;
+    s_now_us = 100000;
+    s_send_delay_us = 0;
+    s_failed_fd = -1;
+    s_closed_fd = -1;
 
     s_context.webim_lock = &s_mutex;
     s_context.webim_server = (void *)1;
@@ -219,6 +233,12 @@ TEST_CASE("http_server webim stream enforces UTF-8 batching, order, isolation, o
     tick(&s_context);
     TEST_ASSERT_EQUAL_UINT(1U, (unsigned)s_queued_count);
     drain_work();
+    TEST_ASSERT_EQUAL(STREAM_BATCH_ITEMS, cJSON_GetArraySize(s_sent));
+    TEST_ASSERT_GREATER_THAN(0, s_context.webim_stream->count);
+    while (s_context.webim_stream->count) {
+        tick(&s_context);
+        drain_work();
+    }
 
     cJSON *item = NULL;
     int stage = 0;
@@ -277,6 +297,33 @@ TEST_CASE("http_server webim stream enforces UTF-8 batching, order, isolation, o
     tick(&s_context);
     drain_work();
     TEST_ASSERT_EQUAL(2, cJSON_GetArraySize(s_sent));
+
+    // Slow sends yield between events without losing the remaining queue.
+    clear_sent();
+    s_send_delay_us = STREAM_BATCH_BUDGET_US;
+    emit_event(CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, NULL);
+    emit_event(CLAW_AGENT_EVENT_KIND_TURN_ENDED, NULL);
+    tick(&s_context);
+    drain_work();
+    TEST_ASSERT_EQUAL(1, cJSON_GetArraySize(s_sent));
+    TEST_ASSERT_EQUAL_UINT(1, s_context.webim_stream->count);
+    TEST_ASSERT_FALSE(s_context.webim_stream->work_pending);
+    s_send_delay_us = 0;
+    tick(&s_context);
+    drain_work();
+    TEST_ASSERT_EQUAL(2, cJSON_GetArraySize(s_sent));
+
+    // A failed subscriber is closed while healthy subscribers still receive the event.
+    clear_sent();
+    s_context.webim_clients[1].session_id = 7;
+    s_failed_fd = 1;
+    emit_event(CLAW_AGENT_EVENT_KIND_TURN_ENDED, NULL);
+    tick(&s_context);
+    drain_work();
+    TEST_ASSERT_EQUAL(1, s_closed_fd);
+    TEST_ASSERT_EQUAL(-1, s_context.webim_clients[0].fd);
+    TEST_ASSERT_EQUAL(1, cJSON_GetArraySize(s_sent));
+    TEST_ASSERT_EQUAL_DOUBLE(2, cJSON_GetNumberValue(cJSON_GetObjectItem(cJSON_GetArrayItem(s_sent, 0), "fd")));
 
     // Work that drains after stop observes the context, never a freed queue.
     emit_event(CLAW_AGENT_EVENT_KIND_TURN_ENDED, NULL);
