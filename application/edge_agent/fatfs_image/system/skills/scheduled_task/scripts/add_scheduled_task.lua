@@ -4,6 +4,7 @@ local router = require("router")
 local WAKE_RULE_ID = "im_any_message_agent"
 local TASK_ID_MAX_BYTES = 56
 local SCRIPT_TIMEOUT_MAX_MS = 30000
+local DELAY_S_MAX = 366 * 24 * 60 * 60
 local EPOCH_MAX_MS = "253402300799999"
 local RUN_COUNT_MAX = 2147483647
 local SCHEDULE_TEXT_MAX_BYTES = 255
@@ -127,15 +128,35 @@ local function build_definitions()
     }
     if kind == "once" then
         if count > 1 then invalid("trigger_count", "A once schedule can run only once") end
-        schedule.start_at_ms = milliseconds("start_at_ms")
+        if args.start_at_ms ~= nil and args.delay_s ~= nil then
+            invalid("delay_s", "Expected either start_at_ms or delay_s")
+        end
+        if args.start_at_ms == nil and args.delay_s == nil then
+            invalid("start_at_ms", "Expected start_at_ms or delay_s")
+        end
+        if args.delay_s ~= nil then
+            local delay_s = args.delay_s
+            if type(delay_s) ~= "number" or delay_s < 1 or delay_s > DELAY_S_MAX or delay_s % 1 ~= 0 then
+                invalid("delay_s", "Expected an integer from 1 to " .. DELAY_S_MAX)
+            end
+            if not require("time").clock().valid then
+                error({ code = "clock_unavailable", field = "delay_s", message = "Device wall clock is not set" }, 0)
+            end
+            -- JSON numbers may decode as floats; keep milliseconds as text on 32-bit Lua.
+            schedule.start_at_ms = tostring(os.time() + math.tointeger(delay_s)) .. "000"
+        else
+            schedule.start_at_ms = milliseconds("start_at_ms")
+        end
         schedule.max_runs = 1
-        if require("time").clock().valid and
+        if args.start_at_ms ~= nil and require("time").clock().valid and
             not decimal_less(tostring(os.time()) .. "000", schedule.start_at_ms) then
             invalid("start_at_ms", "The start time must be in the future")
         end
     elseif kind == "cron" then
+        if args.delay_s ~= nil then invalid("delay_s", "Only once schedules accept delay_s") end
         schedule.cron_expr = string_arg("cron_expr", CRON_MAX_BYTES, true)
     else
+        if args.delay_s ~= nil then invalid("delay_s", "Only once schedules accept delay_s") end
         schedule.interval_ms = milliseconds("interval_ms")
     end
 

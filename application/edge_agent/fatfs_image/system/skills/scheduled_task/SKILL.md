@@ -31,8 +31,7 @@ at.day, at.hour, at.min, at.sec, at.isdst = at.day + 1, 10, 0, 0, nil
 return tostring(assert(os.time(at))) .. "000"
 ```
 
-Call `add_scheduled_task.lua` with `task_id`, `kind="once"`, the resolved `start_at_ms`, `mode="send_message"`, `text`, `chat_channel`, and `chat_id`. It fires once automatically.
-For a relative one-time reminder such as in one minute, use `tostring(os.time() + 60) .. "000"` after checking the clock.
+Call `add_scheduled_task.lua` with `task_id`, `kind="once"`, the resolved `start_at_ms`, `mode="send_message"`, `text`, `chat_channel`, and `chat_id`. It fires once automatically. For relative reminders such as "in 10 minutes," pass `delay_s` instead (for example, `"delay_s": 600`).
 
 ### Schedule a custom Lua script
 
@@ -41,7 +40,7 @@ Build an absolute DATA path with `storage.join_path(storage.get_root_dir(), ...)
 ### Input and result
 
 - `task_id`: stable new ID, 1–56 lowercase letters, digits, underscores, or hyphens.
-- `kind`: `once` with `start_at_ms`, `cron` with a five-field local `cron_expr` such as `30 8 * * mon-fri`, or `interval` with positive `interval_ms`. Prefer decimal strings for large millisecond values.
+- `kind`: `once` with exactly one of `start_at_ms` or `delay_s` (1–31622400 seconds), `cron` with a five-field local `cron_expr` such as `30 8 * * mon-fri`, or `interval` with positive `interval_ms`. Prefer decimal strings for large millisecond values.
 - `wake_agent` and `send_message` require `text`, `chat_channel`, and `chat_id`. For the current chat, use the incoming message envelope or the host fields returned by `require("runtime").context()`. `wake_agent` uses the enabled `im_any_message_agent` rule.
 - `run_script` requires `script_path` and accepts an object `script_args`. `script_timeout_ms` is 1–30000, or 0/omitted for the 5000 ms action default. Set it above the script's own run time, such as the screen reminder's `display_ms` plus 2000 ms; otherwise each run fails with a timeout. The action also shares the Router event deadline including queue time. `lua_exec.timeout_ms` applies only to registering the task.
 - `enabled` defaults to true. For recurring tasks, `trigger_count=0` (default) means unlimited. A `once` schedule has one automatic run.
@@ -50,4 +49,4 @@ Report creation only when the script returns `status="saved"`. Use the returned 
 
 ## List or change
 
-Use `require("scheduler")` in `lua_exec`: `list()`, `get(id)`, `pause(id)`, `resume(id)`, `remove(id)`. When removing a `send_message` or `run_script` task, also call `require("router").remove(rule_id)` for its `<task_id>_notify` or `<task_id>_run` rule. Keep the shared `im_any_message_agent` rule.
+Use `require("scheduler")` in `lua_exec` for `list()`, `get(id)`, `pause(id)`, and `resume(id)`. To remove a task, use `lua_exec` with `{CUR_SKILL_DIR}/scripts/remove_scheduled_task.lua` and `{"task_id": "..."}`. It removes the task's dedicated `<task_id>_notify` or `<task_id>_run` rule and keeps shared rules. Report success only when `status="removed"`; if an error has `schedule_removed=true`, report the `failed_rule_ids` that remain.
