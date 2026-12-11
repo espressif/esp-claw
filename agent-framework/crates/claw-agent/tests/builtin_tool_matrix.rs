@@ -128,79 +128,94 @@ fn tool_calls_for_sequence(sequence: &str) -> Vec<ToolCallSpec> {
     match sequence {
         "profile_replace_read" => vec![
             call(
-                "profile_replace",
+                "profile",
                 json!({
+                    "action": "replace",
                     "document": "user_profile",
                     "content": "Uses terse responses",
                 }),
             ),
-            call("profile_read", json!({ "document": "user_profile" })),
+            call(
+                "profile",
+                json!({ "action": "read", "document": "user_profile" }),
+            ),
         ],
         "profile_clear_read" => vec![
             call(
-                "profile_replace",
-                json!({ "document": "soul", "content": "temporary soul" }),
+                "profile",
+                json!({ "action": "replace", "document": "soul", "content": "temporary soul" }),
             ),
-            call("profile_clear", json!({ "document": "soul" })),
-            call("profile_read", json!({ "document": "soul" })),
+            call("profile", json!({ "action": "clear", "document": "soul" })),
+            call("profile", json!({ "action": "read", "document": "soul" })),
         ],
         "profile_invalid_document" => {
-            vec![call("profile_read", json!({ "document": "unknown_doc" }))]
+            vec![call(
+                "profile",
+                json!({ "action": "read", "document": "unknown_doc" }),
+            )]
         }
         "memory_agent_store_recall" => vec![
             call(
-                "memory_store",
+                "memory",
                 json!({
+                    "action": "store",
                     "content": "Task note survives recall",
                     "tags": ["task"],
                     "keywords": ["survives"],
                 }),
             ),
             call(
-                "memory_recall",
-                json!({ "labels": ["task"], "query": "survives", "limit": 5 }),
+                "memory",
+                json!({ "action": "recall", "tags": ["task"], "query": "survives", "limit": 5 }),
             ),
         ],
         "memory_duplicate_store" => vec![
             call(
-                "memory_store",
-                json!({ "content": "Duplicate durable note", "tags": ["task"] }),
+                "memory",
+                json!({ "action": "store", "content": "Duplicate durable note", "tags": ["task"] }),
             ),
             call(
-                "memory_store",
-                json!({ "content": " duplicate   durable NOTE ", "tags": ["task"] }),
+                "memory",
+                json!({ "action": "store", "content": " duplicate   durable NOTE ", "tags": ["task"] }),
             ),
         ],
         "memory_global_update_list_forget" => vec![
             call(
-                "memory_store",
+                "memory",
                 json!({
+                    "action": "store",
                     "content": "Initial global fact",
                     "tags": ["fact"],
                     "keywords": ["global"],
                 }),
             ),
             call(
-                "memory_update",
+                "memory",
                 json!({
+                    "action": "update",
                     "id": "g-0",
                     "content": "Updated global fact",
                     "tags": ["fact"],
                     "keywords": ["global", "updated"],
                 }),
             ),
-            call("memory_list", json!({ "limit": 5 })),
-            call("memory_forget", json!({ "id": "g-0" })),
-            call("memory_list", json!({ "limit": 5 })),
+            call("memory", json!({ "action": "list", "limit": 5 })),
+            call("memory", json!({ "action": "forget", "id": "g-0" })),
+            call("memory", json!({ "action": "list", "limit": 5 })),
         ],
         "builtin_subagent_validation" => vec![
-            call("subagent_list_spawnable", json!({})),
-            call("subagent_list", json!({})),
-            call("subagent_watch", json!({ "agent": "agent-999" })),
-            call("subagent_delete", json!({ "agent": "agent-999" })),
+            call("subagent", json!({ "action": "list" })),
             call(
-                "subagent_interrupt",
-                json!({ "agent": "agent-999", "message": "retask" }),
+                "subagent",
+                json!({ "action": "watch", "agent": "agent-999" }),
+            ),
+            call(
+                "subagent",
+                json!({ "action": "delete", "agent": "agent-999" }),
+            ),
+            call(
+                "subagent",
+                json!({ "action": "interrupt", "agent": "agent-999", "message": "retask" }),
             ),
             call(
                 "subagent_spawn",

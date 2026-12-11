@@ -17,43 +17,12 @@ pub(super) fn skill_tools(skills: Arc<Mutex<SkillSet>>) -> ToolGroup {
         "skill",
         true,
         [
-            Tool::from_sync(ListSkillTool {
-                skills: Arc::clone(&skills),
-            }),
             Tool::from_sync(ActivateSkillTool {
                 skills: Arc::clone(&skills),
             }),
             Tool::from_sync(ReloadSkillsTool { skills }),
         ],
     )
-}
-
-/// Serves the available-skills JSON catalog resolved from the agent's SkillSet.
-struct ListSkillTool {
-    skills: Arc<Mutex<SkillSet>>,
-}
-
-impl ToolSpec for ListSkillTool {
-    tool_metadata!("skill_list");
-}
-
-impl SyncToolHandler for ListSkillTool {
-    fn invoke(&self, _call: &ToolInvocation) -> Result<ToolOutput, ToolInvokeError> {
-        let mut skills = lock_skill_set(&self.skills);
-        let output = match skills.list_skill() {
-            Ok(output) => output.to_owned(),
-            Err(error) => {
-                return Ok(ToolOutput {
-                    content: format!("Could not list skills: {error}"),
-                    ok: false,
-                });
-            }
-        };
-        Ok(ToolOutput {
-            content: output,
-            ok: true,
-        })
-    }
 }
 
 const SKILL_IDS_REQUIRED: &str =
@@ -141,7 +110,7 @@ fn failure_report(failures: &[(SkillId, SkillError)]) -> String {
             SkillError::NotFound(_) => {
                 let _ = write!(
                     report,
-                    "unknown skill \"{id}\"; call skill_list to see what is available."
+                    "unknown skill \"{id}\"; use an id from the skill catalog, or call skill_reload if it was just installed."
                 );
             }
             SkillError::TooLarge => {
@@ -178,7 +147,9 @@ impl SyncToolHandler for ReloadSkillsTool {
             });
         }
         Ok(ToolOutput {
-            content: "Skills refreshed. Use skill_list to inspect the catalog.".to_string(),
+            content:
+                "Skills refreshed; the skill catalog in context shows them from your next step."
+                    .to_string(),
             ok: true,
         })
     }

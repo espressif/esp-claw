@@ -1,11 +1,7 @@
-mod delete;
-mod followup;
 mod helper;
-mod list;
-mod list_spawnable;
+mod manage;
 mod run;
 mod spawn;
-mod watch;
 
 use std::sync::Arc;
 
@@ -26,16 +22,12 @@ pub(crate) fn tool_group(
     let policy = SpawnPolicy::for_agent(kind)?;
     let control = Arc::new(SubagentControl::new(caller, bridge));
     Some(ToolGroup::new(
-        "subagent",
+        "subagents",
         true,
         [
-            list_spawnable::tool(policy.clone()),
             run::tool(Arc::clone(&control), policy.clone()),
-            spawn::tool(Arc::clone(&control), policy),
-            list::tool(Arc::clone(&control)),
-            watch::tool(Arc::clone(&control)),
-            delete::tool(Arc::clone(&control)),
-            followup::tool(control),
+            spawn::tool(Arc::clone(&control), policy.clone()),
+            manage::tool(control, policy),
         ],
     ))
 }

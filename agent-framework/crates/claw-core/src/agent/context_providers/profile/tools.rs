@@ -1,4 +1,4 @@
-//! Model-callable tools for editable profile documents.
+//! The model-callable `profile` tool for editable profile documents.
 
 use core::str::FromStr;
 
@@ -11,142 +11,126 @@ use claw_tool::{
 };
 use serde_json::Value;
 
-/// Build the profile tools. Agent manifests may blacklist individual mutation
-/// tools while retaining `profile_read`.
+use crate::agent::tools::helper::action_argument;
+
+/// Build the profile tool. The documents are always in context, so agent
+/// manifests that must not edit them blacklist the whole tool.
 pub(crate) fn profile_tools<F: ClawFs + 'static>(store: ProfileStore<F>) -> ToolGroup {
     ToolGroup::new(
-        "profile",
+        "profile_documents",
         true,
-        [
-            Tool::from_sync(ProfileReadTool {
-                store: store.clone(),
-            }),
-            Tool::from_sync(ProfileReplaceTool {
-                store: store.clone(),
-            }),
-            Tool::from_sync(ProfileClearTool { store }),
-        ],
+        [Tool::from_sync(ProfileTool { store })],
     )
 }
 
-struct ProfileReadTool<F: ClawFs + 'static> {
-    store: ProfileStore<F>,
+#[derive(Clone, Copy)]
+enum ProfileAction {
+    Replace,
+    Clear,
+    Read,
 }
 
-impl<F: ClawFs + 'static> ToolSpec for ProfileReadTool<F> {
-    tool_metadata!("profile_read");
+impl ProfileAction {
+    const NAMES: [(&'static str, Self); 3] = [
+        ("replace", Self::Replace),
+        ("clear", Self::Clear),
+        ("read", Self::Read),
+    ];
 
-    fn concurrent(&self) -> bool {
-        true
-    }
-
-    fn classify(&self, call: &ToolInvocation) -> Action {
-        profile_action(call, "profile_read", RiskClass::Safe, &self.store)
-    }
-}
-
-impl<F: ClawFs + 'static> SyncToolHandler for ProfileReadTool<F> {
-    fn invoke(&self, call: &ToolInvocation) -> Result<ToolOutput, ToolInvokeError> {
-        let args = call.arguments_value()?;
-        let document = document_from_args(&args)?;
-        match self.store.read(document) {
-            Ok(Some(content)) => Ok(ToolOutput {
-                content: if content.trim().is_empty() {
-                    format!("Profile document {document} is empty.")
-                } else {
-                    format!("Profile document {document}:\n{content}")
-                },
-                ok: true,
-            }),
-            Ok(None) => Ok(ToolOutput {
-                content: format!("Profile document {document} does not exist."),
-                ok: true,
-            }),
-            Err(error) => Ok(ToolOutput {
-                content: format!("Could not read profile document {document}: {error}."),
-                ok: false,
-            }),
+    /// Permission verb, matching the names the per-command tools used.
+    fn verb(self) -> &'static str {
+        match self {
+            Self::Replace => "profile_replace",
+            Self::Clear => "profile_clear",
+            Self::Read => "profile_read",
         }
     }
 }
 
-struct ProfileReplaceTool<F: ClawFs + 'static> {
+struct ProfileTool<F: ClawFs + 'static> {
     store: ProfileStore<F>,
 }
 
-impl<F: ClawFs + 'static> ToolSpec for ProfileReplaceTool<F> {
-    tool_metadata!("profile_replace");
+impl<F: ClawFs + 'static> ToolSpec for ProfileTool<F> {
+    tool_metadata!("profile");
 
     fn classify(&self, call: &ToolInvocation) -> Action {
-        profile_action(call, "profile_replace", RiskClass::High, &self.store)
+        let Ok(args) = call.arguments_value() else {
+            return Action::new(self.name(), RiskClass::High);
+        };
+        let action = match action_argument(&args, &ProfileAction::NAMES) {
+            Ok(ProfileAction::Read) => Action::new(ProfileAction::Read.verb(), RiskClass::Safe),
+            Ok(action) => Action::new(action.verb(), RiskClass::High),
+            Err(_) => Action::new(self.name(), RiskClass::High),
+        };
+        match document_from_args(&args) {
+            Ok(document) => action.with_resource(Resource::Path(self.store.path(document))),
+            Err(_) => action,
+        }
     }
 }
 
-impl<F: ClawFs + 'static> SyncToolHandler for ProfileReplaceTool<F> {
+impl<F: ClawFs + 'static> SyncToolHandler for ProfileTool<F> {
     fn invoke(&self, call: &ToolInvocation) -> Result<ToolOutput, ToolInvokeError> {
         let args = call.arguments_value()?;
+        let action = action_argument(&args, &ProfileAction::NAMES)?;
         let document = document_from_args(&args)?;
+        match action {
+            ProfileAction::Replace => self.replace(document, &args),
+            ProfileAction::Clear => Ok(self.clear(document)),
+            ProfileAction::Read => Ok(self.read(document)),
+        }
+    }
+}
+
+impl<F: ClawFs + 'static> ProfileTool<F> {
+    fn replace(
+        &self,
+        document: ProfileDocument,
+        args: &Value,
+    ) -> Result<ToolOutput, ToolInvokeError> {
         let content = args.get("content").and_then(Value::as_str).ok_or_else(|| {
             ToolInvokeError::new(ToolError::InvokeRejected(
                 "missing required string field 'content'".into(),
             ))
         })?;
-        match self.store.replace(document, content) {
-            Ok(()) => Ok(ToolOutput {
-                content: format!("Replaced profile document {document}."),
-                ok: true,
-            }),
-            Err(error) => Ok(ToolOutput {
-                content: format!("Could not replace profile document {document}: {error}."),
-                ok: false,
-            }),
-        }
+        Ok(match self.store.replace(document, content) {
+            Ok(()) => ok(format!("Replaced profile document {document}.")),
+            Err(error) => failed(format!(
+                "Could not replace profile document {document}: {error}."
+            )),
+        })
     }
-}
 
-struct ProfileClearTool<F: ClawFs + 'static> {
-    store: ProfileStore<F>,
-}
-
-impl<F: ClawFs + 'static> ToolSpec for ProfileClearTool<F> {
-    tool_metadata!("profile_clear");
-
-    fn classify(&self, call: &ToolInvocation) -> Action {
-        profile_action(call, "profile_clear", RiskClass::High, &self.store)
-    }
-}
-
-impl<F: ClawFs + 'static> SyncToolHandler for ProfileClearTool<F> {
-    fn invoke(&self, call: &ToolInvocation) -> Result<ToolOutput, ToolInvokeError> {
-        let args = call.arguments_value()?;
-        let document = document_from_args(&args)?;
+    fn clear(&self, document: ProfileDocument) -> ToolOutput {
         match self.store.clear(document) {
-            Ok(()) => Ok(ToolOutput {
-                content: format!("Cleared profile document {document}."),
-                ok: true,
-            }),
-            Err(error) => Ok(ToolOutput {
-                content: format!("Could not clear profile document {document}: {error}."),
-                ok: false,
-            }),
+            Ok(()) => ok(format!("Cleared profile document {document}.")),
+            Err(error) => failed(format!(
+                "Could not clear profile document {document}: {error}."
+            )),
+        }
+    }
+
+    fn read(&self, document: ProfileDocument) -> ToolOutput {
+        match self.store.read(document) {
+            Ok(Some(content)) if content.trim().is_empty() => {
+                ok(format!("Profile document {document} is empty."))
+            }
+            Ok(Some(content)) => ok(format!("Profile document {document}:\n{content}")),
+            Ok(None) => ok(format!("Profile document {document} does not exist.")),
+            Err(error) => failed(format!(
+                "Could not read profile document {document}: {error}."
+            )),
         }
     }
 }
 
-fn profile_action<F: ClawFs + 'static>(
-    call: &ToolInvocation,
-    verb: &str,
-    risk: RiskClass,
-    store: &ProfileStore<F>,
-) -> Action {
-    let action = Action::new(verb, risk);
-    let Ok(args) = call.arguments_value() else {
-        return action;
-    };
-    let Ok(document) = document_from_args(&args) else {
-        return action;
-    };
-    action.with_resource(Resource::Path(store.path(document)))
+fn ok(content: String) -> ToolOutput {
+    ToolOutput { content, ok: true }
+}
+
+fn failed(content: String) -> ToolOutput {
+    ToolOutput { content, ok: false }
 }
 
 fn document_from_args(args: &Value) -> Result<ProfileDocument, ToolInvokeError> {

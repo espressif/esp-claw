@@ -158,8 +158,8 @@ fn assert_tool_error(root: &str, fixture: &Fixture) {
     install_replies(vec![
         assistant_tool_calls(vec![call(
             "call_profile_read",
-            "profile_read",
-            json!({ "document": "user_profile" }),
+            "profile",
+            json!({ "action": "read", "document": "user_profile" }),
         )]),
         assistant_text(&fixture.final_output),
     ]);

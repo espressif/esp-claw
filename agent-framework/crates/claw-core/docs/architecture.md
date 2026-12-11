@@ -217,7 +217,8 @@ across Sessions; a future directory cache must remain a rebuildable read model.
   tool groups with no provider domain owner live under `agent/tools`, one group
   per file.
 - `ResumeContextProvider` owns the optional, one-shot resume reminder and
-  its `context_providers/resume/tools.rs` discovery group. `tool_load` records
+  its `context_providers/resume/tools.rs` discovery group, which ToolSet offers
+  only while it holds hidden tools. `tool_load` records
   accepted groups into the provider-owned `ResumedState` while the existing
   `ToolDiscoveryHandle` asks ToolSet to update its runtime visibility. After a
   restart, recorded groups are rendered into the one-shot reminder; they are

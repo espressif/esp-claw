@@ -42,16 +42,18 @@ fn builtin_profile_and_memory_csv_matrix_survives_disk_rebuild() {
             vec![
                 call(
                     "call_profile_replace",
-                    "profile_replace",
+                    "profile",
                     json!({
+                        "action": "replace",
                         "document": "user_profile",
                         "content": "Persistent user profile",
                     }),
                 ),
                 call(
                     "call_memory_global_store",
-                    "memory_store",
+                    "memory",
                     json!({
+                        "action": "store",
                         "content": "Persistent global fact",
                         "tags": ["fact"],
                         "keywords": ["persistent", "global"],
@@ -59,8 +61,9 @@ fn builtin_profile_and_memory_csv_matrix_survives_disk_rebuild() {
                 ),
                 call(
                     "call_memory_agent_store",
-                    "memory_store",
+                    "memory",
                     json!({
+                        "action": "store",
                         "content": "Persistent task note",
                         "tags": ["task"],
                         "keywords": ["persistent", "task"],
@@ -90,20 +93,24 @@ fn builtin_profile_and_memory_csv_matrix_survives_disk_rebuild() {
             vec![
                 call(
                     "call_profile_read",
-                    "profile_read",
-                    json!({ "document": "user_profile" }),
+                    "profile",
+                    json!({ "action": "read", "document": "user_profile" }),
                 ),
                 call(
                     "call_memory_global_recall",
-                    "memory_recall",
-                    json!({ "labels": ["fact"], "query": "global", "limit": 5 }),
+                    "memory",
+                    json!({ "action": "recall", "tags": ["fact"], "query": "global", "limit": 5 }),
                 ),
                 call(
                     "call_memory_agent_recall",
-                    "memory_recall",
-                    json!({ "labels": ["task"], "query": "task", "limit": 5 }),
+                    "memory",
+                    json!({ "action": "recall", "tags": ["task"], "query": "task", "limit": 5 }),
                 ),
-                call("call_memory_list", "memory_list", json!({ "limit": 5 })),
+                call(
+                    "call_memory_list",
+                    "memory",
+                    json!({ "action": "list", "limit": 5 }),
+                ),
             ],
             &fixture.verify_final,
         );
@@ -131,8 +138,9 @@ fn builtin_memory_journal_torn_tail_keeps_committed_records_after_rebuild() {
         "setup memory before torn tail".to_string(),
         vec![call(
             "call_memory_store",
-            "memory_store",
+            "memory",
             json!({
+                "action": "store",
                 "content": "Torn-tail durable fact",
                 "tags": ["fact"],
                 "keywords": ["torn", "durable"],
@@ -160,8 +168,8 @@ fn builtin_memory_journal_torn_tail_keeps_committed_records_after_rebuild() {
         "verify memory after torn tail".to_string(),
         vec![call(
             "call_memory_recall",
-            "memory_recall",
-            json!({ "labels": ["fact"], "query": "durable", "limit": 5 }),
+            "memory",
+            json!({ "action": "recall", "tags": ["fact"], "query": "durable", "limit": 5 }),
         )],
         "verify torn-tail",
     );
@@ -193,16 +201,18 @@ fn builtin_profile_clear_and_memory_update_forget_survive_disk_rebuilds() {
         vec![
             call(
                 "call_profile_replace",
-                "profile_replace",
+                "profile",
                 json!({
+                    "action": "replace",
                     "document": "user_profile",
                     "content": "Mutable profile content",
                 }),
             ),
             call(
                 "call_memory_store",
-                "memory_store",
+                "memory",
                 json!({
+                    "action": "store",
                     "content": "Mutable global fact",
                     "tags": ["fact"],
                     "keywords": ["mutable"],
@@ -230,18 +240,19 @@ fn builtin_profile_clear_and_memory_update_forget_survive_disk_rebuilds() {
         vec![
             call(
                 "call_profile_clear",
-                "profile_clear",
-                json!({ "document": "user_profile" }),
+                "profile",
+                json!({ "action": "clear", "document": "user_profile" }),
             ),
             call(
                 "call_profile_read",
-                "profile_read",
-                json!({ "document": "user_profile" }),
+                "profile",
+                json!({ "action": "read", "document": "user_profile" }),
             ),
             call(
                 "call_memory_update",
-                "memory_update",
+                "memory",
                 json!({
+                    "action": "update",
                     "id": "g-0",
                     "content": "Updated durable global fact",
                     "tags": ["fact"],
@@ -250,8 +261,8 @@ fn builtin_profile_clear_and_memory_update_forget_survive_disk_rebuilds() {
             ),
             call(
                 "call_memory_recall_updated",
-                "memory_recall",
-                json!({ "labels": ["fact"], "query": "updated", "limit": 5 }),
+                "memory",
+                json!({ "action": "recall", "tags": ["fact"], "query": "updated", "limit": 5 }),
             ),
         ],
         "mutated rebuilt state",
@@ -275,28 +286,28 @@ fn builtin_profile_clear_and_memory_update_forget_survive_disk_rebuilds() {
         vec![
             call(
                 "call_profile_read_after_rebuild",
-                "profile_read",
-                json!({ "document": "user_profile" }),
+                "profile",
+                json!({ "action": "read", "document": "user_profile" }),
             ),
             call(
                 "call_memory_recall_old",
-                "memory_recall",
-                json!({ "labels": ["fact"], "query": "mutable", "limit": 5 }),
+                "memory",
+                json!({ "action": "recall", "tags": ["fact"], "query": "mutable", "limit": 5 }),
             ),
             call(
                 "call_memory_list_updated",
-                "memory_list",
-                json!({ "limit": 5 }),
+                "memory",
+                json!({ "action": "list", "limit": 5 }),
             ),
             call(
                 "call_memory_forget",
-                "memory_forget",
-                json!({ "id": "g-0" }),
+                "memory",
+                json!({ "action": "forget", "id": "g-0" }),
             ),
             call(
                 "call_memory_list_after_forget",
-                "memory_list",
-                json!({ "limit": 5 }),
+                "memory",
+                json!({ "action": "list", "limit": 5 }),
             ),
         ],
         "forgot rebuilt memory",
@@ -314,13 +325,13 @@ fn builtin_profile_clear_and_memory_update_forget_survive_disk_rebuilds() {
         vec![
             call(
                 "call_profile_read_empty",
-                "profile_read",
-                json!({ "document": "user_profile" }),
+                "profile",
+                json!({ "action": "read", "document": "user_profile" }),
             ),
             call(
                 "call_memory_list_empty",
-                "memory_list",
-                json!({ "limit": 5 }),
+                "memory",
+                json!({ "action": "list", "limit": 5 }),
             ),
         ],
         "verified empty mutation state",

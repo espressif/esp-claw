@@ -100,7 +100,7 @@ ESP-Claw 产品固件通常不直接在业务代码中重复这套 loop，而由
 
 ## Tool 与 Skill
 
-Tool group 可以注册但不默认出现在模型 context 中。模型先通过 `tool_search` 获取 group 摘要，再通过 `tool_load` 临时载入 schema。隐藏 schema 只节省 context，不提供安全隔离。
+Tool group 可以注册但不默认出现在模型 context 中。模型先通过 `tool_search` 获取 group 摘要，再通过 `tool_load` 临时载入 schema。只有存在隐藏 group 时，ToolSet 才提供这两个工具。隐藏 schema 只节省 context，不提供安全隔离。
 
 Skill 是带 frontmatter 的 `SKILL.md`。Runtime 扫描多个 root，前面的 root 优先；Skill activation 把文档内容作为一次性 context，而不是把任意脚本自动执行。
 

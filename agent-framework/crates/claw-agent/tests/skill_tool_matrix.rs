@@ -74,11 +74,9 @@ fn skill_tools_csv_matrix_scans_roots_reloads_and_activates_documents() {
         assert_eq!(
             tools_events(&events),
             vec![
-                "skill_list".to_string(),
                 "skill_activate".to_string(),
                 "skill_activate".to_string(),
                 "skill_reload".to_string(),
-                "skill_list".to_string(),
                 "skill_activate".to_string(),
             ],
             "case {}",
@@ -122,7 +120,6 @@ impl ClawHttp for SkillToolHttp {
                 };
                 match index {
                     0 => assistant_tool_calls(vec![
-                        call("call_list_before_reload", "skill_list", json!({})),
                         call(
                             "call_activate_alpha",
                             "skill_activate",
@@ -134,7 +131,6 @@ impl ClawHttp for SkillToolHttp {
                             json!({ "skill_ids": ["ghost"] }),
                         ),
                         call("call_reload", "skill_reload", json!({})),
-                        call("call_list_after_reload", "skill_list", json!({})),
                         call(
                             "call_activate_gamma",
                             "skill_activate",
@@ -280,6 +276,9 @@ fn call(id: &str, name: &str, args: Value) -> Value {
     })
 }
 
+/// Catalog line the skill context renders once the reload sees the runtime skill.
+const GAMMA_CATALOG_LINE: &str = "- gamma: gamma runtime skill";
+
 fn assert_request_history(fixture: &Fixture) {
     let bodies = recorded_request_bodies();
     assert_eq!(
@@ -291,14 +290,11 @@ fn assert_request_history(fixture: &Fixture) {
     assert_fragments(&bodies[0], &fixture.initial_context_has, &fixture.case);
     assert_absent_fragments(&bodies[0], &fixture.initial_context_lacks, &fixture.case);
 
+    assert_fragments(&bodies[0], "- alpha: |- beta: ", &fixture.case);
+    assert_absent_fragments(&bodies[0], GAMMA_CATALOG_LINE, &fixture.case);
+    assert_fragments(&bodies[1], GAMMA_CATALOG_LINE, &fixture.case);
+
     let tool_messages = tool_messages_by_id(&bodies[1]);
-    let list_before = tool_content(&tool_messages, "call_list_before_reload", &fixture.case);
-    assert_fragments(
-        list_before,
-        "\"id\":\"alpha\"|\"id\":\"beta\"",
-        &fixture.case,
-    );
-    assert_absent_fragments(list_before, "\"id\":\"gamma\"", &fixture.case);
 
     let alpha = tool_content(&tool_messages, "call_activate_alpha", &fixture.case);
     assert_fragments(
@@ -319,13 +315,6 @@ fn assert_request_history(fixture: &Fixture) {
 
     let reload = tool_content(&tool_messages, "call_reload", &fixture.case);
     assert_fragments(reload, "Skills refreshed", &fixture.case);
-
-    let list_after = tool_content(&tool_messages, "call_list_after_reload", &fixture.case);
-    assert_fragments(
-        list_after,
-        "\"id\":\"gamma\"|gamma runtime skill",
-        &fixture.case,
-    );
 
     let gamma = tool_content(&tool_messages, "call_activate_gamma", &fixture.case);
     assert_fragments(gamma, &fixture.tool_ok_fragments, &fixture.case);

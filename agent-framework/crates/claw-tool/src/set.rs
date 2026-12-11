@@ -77,9 +77,22 @@ struct ToolSetEntryState {
     state: ToolState,
     group_id: Option<String>,
     default_visibility: bool,
+    /// Part of a [`ToolGroup::discovery`] group.
+    discovery: bool,
 }
 
 impl ToolSetEntryState {
+    /// Whether the entry belongs in the static (always offered) surface. The
+    /// discovery tools only appear while some tool is hidden behind them.
+    fn is_static(&self, has_hidden_tools: bool) -> bool {
+        self.default_visibility
+            && (!self.discovery || has_hidden_tools)
+            && matches!(
+                self.state,
+                ToolState::Enabled | ToolState::TemporarilyDisabled
+            )
+    }
+
     /// A registered-but-hidden tool the model can reveal with `tool_load`:
     /// outside the default surface and currently disabled.
     fn is_loadable(&self) -> bool {
@@ -187,7 +200,12 @@ impl ToolSet {
     }
 
     pub fn add_group(&mut self, group: ToolGroup) -> Result<(), ToolSetError> {
-        let (group_id, default_visibility, tools) = group.into_parts();
+        let ToolGroup {
+            id: group_id,
+            default_visibility,
+            discovery,
+            tools,
+        } = group;
         if group_id.is_empty() || tools.is_empty() {
             return Err(ToolSetError::InvalidGroup(group_id));
         }
@@ -238,6 +256,7 @@ impl ToolSet {
                     },
                     group_id: Some(group_id.clone()),
                     default_visibility,
+                    discovery,
                 },
             );
             changed = true;
@@ -495,6 +514,7 @@ impl ToolSet {
                     state,
                     group_id: Some(entry.group_id),
                     default_visibility: entry.default_visibility,
+                    discovery: false,
                 },
             );
         }
@@ -590,29 +610,29 @@ impl ToolSet {
     }
 
     fn render_static_tools(&mut self) {
+        // Loaded hidden tools still count, so loading a group never changes the static surface.
+        let has_hidden_tools = self
+            .state
+            .tools
+            .values()
+            .any(|entry| !entry.default_visibility);
         let schemas = self.cache.static_schemas.get_or_insert_with(String::new);
         render_schemas(
             schemas,
-            self.state.tools.iter().filter(|(_, entry)| {
-                entry.default_visibility
-                    && matches!(
-                        entry.state,
-                        ToolState::Enabled | ToolState::TemporarilyDisabled
-                    )
-            }),
+            self.state
+                .tools
+                .iter()
+                .filter(|(_, entry)| entry.is_static(has_hidden_tools)),
             &self.tools,
         );
 
         let context = self.cache.static_context.get_or_insert_with(String::new);
         render_context(
             context,
-            self.state.tools.iter().filter(|(_, entry)| {
-                entry.default_visibility
-                    && matches!(
-                        entry.state,
-                        ToolState::Enabled | ToolState::TemporarilyDisabled
-                    )
-            }),
+            self.state
+                .tools
+                .iter()
+                .filter(|(_, entry)| entry.is_static(has_hidden_tools)),
             &self.tools,
         );
     }
@@ -836,6 +856,10 @@ fn render_context<'a>(
         if !output.is_empty() {
             output.push_str("\n\n");
         }
+        // Usage text is free-form; name the tool so its advice is not applied to a neighbor.
+        output.push_str("Tool `");
+        output.push_str(name);
+        output.push_str("`:\n");
         output.push_str(usage);
     }
 }

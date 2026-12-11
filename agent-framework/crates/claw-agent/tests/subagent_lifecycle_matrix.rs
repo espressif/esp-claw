@@ -133,10 +133,10 @@ fn subagent_lifecycle_csv_matrix_drives_background_results_and_graph_updates() {
         assert_eq!(
             tools_events(&supervision_turn),
             vec![
-                "subagent_list".to_string(),
-                "subagent_watch".to_string(),
-                "subagent_delete".to_string(),
-                "subagent_list".to_string(),
+                "subagent".to_string(),
+                "subagent".to_string(),
+                "subagent".to_string(),
+                "subagent".to_string(),
             ],
             "case {}",
             fixture.case
@@ -392,7 +392,7 @@ fn completed_background_child_is_removed_before_its_detached_result_enters_conte
     assert_turn(&turn, TurnId(1), TurnOrigin::User, "pending delivery");
     assert_eq!(
         tools_events(&turn),
-        vec!["subagent_spawn".to_owned(), "subagent_watch".to_owned()]
+        vec!["subagent_spawn".to_owned(), "subagent".to_owned()]
     );
     assert_eq!(output_fragments(&turn), vec!["detached result observed"]);
 }
@@ -1006,23 +1006,27 @@ fn root_response(state: &mut SubagentCaseState, body: &str) -> String {
         3 => {
             let child_id = state.child_id.as_deref().expect("spawn response recorded");
             assistant_tool_calls(vec![
-                tool_call("call_list_before_delete", "subagent_list", json!({})),
+                tool_call(
+                    "call_list_before_delete",
+                    "subagent",
+                    json!({ "action": "list" }),
+                ),
                 tool_call(
                     "call_watch_before_delete",
-                    "subagent_watch",
-                    json!({ "agent": child_id }),
+                    "subagent",
+                    json!({ "action": "watch", "agent": child_id }),
                 ),
                 tool_call(
                     "call_subagent_delete",
-                    "subagent_delete",
-                    json!({ "agent": child_id }),
+                    "subagent",
+                    json!({ "action": "delete", "agent": child_id }),
                 ),
             ])
         }
         4 => assistant_tool_calls(vec![tool_call(
             "call_list_after_delete",
-            "subagent_list",
-            json!({}),
+            "subagent",
+            json!({ "action": "list" }),
         )]),
         5 => assistant_text(&state.fixture.supervision_output),
         other => panic!(
@@ -1036,8 +1040,8 @@ fn timeout_root_response(body: &str, request_index: usize, spawn_mode: SpawnMode
     let list_call = || {
         assistant_tool_calls(vec![tool_call(
             "call_list_after_timeout",
-            "subagent_list",
-            json!({}),
+            "subagent",
+            json!({ "action": "list" }),
         )])
     };
     match (spawn_mode, request_index) {
@@ -1114,8 +1118,8 @@ fn pending_delivery_inspection_root_response(
             let child = state.child_id.as_deref().expect("spawn returned child id");
             assistant_tool_calls(vec![tool_call(
                 "call_watch_pending",
-                "subagent_watch",
-                json!({ "agent": child }),
+                "subagent",
+                json!({ "action": "watch", "agent": child }),
             )])
         }
         2 => {
@@ -1170,8 +1174,8 @@ fn control_root_response(
         )]),
         1 => assistant_tool_calls(vec![tool_call(
             "call_list_after_control",
-            "subagent_list",
-            json!({}),
+            "subagent",
+            json!({ "action": "list" }),
         )]),
         2 => assistant_text(&format!("{control} graph inspected")),
         other => panic!("unexpected control root request index {other} for {control}"),

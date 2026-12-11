@@ -8,7 +8,7 @@
       "properties": {
         "kind": {
           "type": "string",
-          "description": "Agent kind from subagent_list_spawnable."
+          "description": "Agent kind, such as \"worker\"; subagent list shows every kind you may spawn."
         },
         "name": {
           "type": "string",
