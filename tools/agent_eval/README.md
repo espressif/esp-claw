@@ -73,7 +73,7 @@ Host 必须与设备在同一网络且端口可被设备访问。代理不记录
 - `regressions`（影响退出码）：回归集中某个任务的通过次数显著下降（单侧 Fisher 精确检验 p < 0.05，例如 5/5 降到 1/5），或共有任务不少于 5 个时，回归集整体按任务配对的 pass^1 变化的 95% Student t 区间上界小于 0；两边都至少 3 次 trial 时，任务的轮次、工具调用数、耗时、首字延迟或 token 中位数同时超过基线 20% 和该指标的最小增量。
 - `notices`：回归集中 pass^1 下降超过 0.10 但不显著，或 trial 不足 3 次时的指标增长。
 - `capability_changes`：能力集的上述变化，不影响退出码。
-- `design_changes`：两次运行之间 system prompt、工具的增删和 schema 变化，用来把结果变化对应到设计改动。
+- `design_changes`：两次运行之间 system prompt、工具的增删和 schema 变化，以及技能目录和技能的增删，用来把结果变化对应到设计改动。
 
 两份报告头部的 `llm`、`judge_model`、`llm_proxy` 不一致，或共有任务的套件归属不同时，拒绝对比，只报告这些差异；`label` 可以不同。每个任务只跑 1 次时几乎不会出现显著结果，评估设计改动时基线和对比运行都应使用 `--repeat 3` 以上。
 
@@ -87,6 +87,9 @@ Host 必须与设备在同一网络且端口可被设备访问。代理不记录
 | `review.md` | 全部 trial 的逐 step 用户消息、工具调用参数与结果、最终回答 |
 | `report.json` | 全部原始数据，`diagnostics` 字段是下述诊断数据 |
 | `prompts/<id>.txt`、`tools/<id>.json` | 设备实际发给模型的 system prompt 和工具 schema，按内容哈希去重；报告头部的 `design` 记录它们的 id 和大小。system prompt 含动态内容（例如长期记忆的主题），记忆提取等后台调用也有自己的提示词，所以一次运行可能有多个 id |
+| `skills/<id>.txt` | 从 system prompt 中截出的技能目录，按内容哈希去重；`design.skill_catalogs` 记录每个 id 包含的技能。长期记忆让 prompt id 变化时，技能目录 id 仍只随技能的增删和描述变化，基线对比据此列出技能变化 |
+
+报告头部的 `memory_drift` 是每台设备运行结束时（全部任务清理之后）与开始时相比的空闲内存变化（`internal_free`、`internal_min_free`、`internal_largest_block`、`psram_free`，单位字节），设备中途重启或离线时为空。单次的变化可能来自缓存，多次运行持续下降才提示泄漏。
 
 `index.html` 用于判断 skill、提示词和工具的设计是否合理：
 
@@ -136,7 +139,9 @@ f4_long_listing: {cause: task, note: 期望写得有歧义}   # 不带 #trial �
   faults: [{status: 429, count: 2}]  # 需要 LLM 代理
   pages: {notice: '<p>口令 ${token}</p>'}  # 需要 LLM 代理：Host 提供的网页，step 中用 ${page.notice} 引用其 URL
   setup: [{files: {dir: /eval_inbox, names: [a.txt]}}]  # 记录初始状态后、第一个 step 前准备公开状态
+  vars: {hour: [10, 14, 15]}     # 可选：每个 trial 从列表中随机取一个值，用 ${var.hour} 引用
   reference: {rounds: 7, input_tokens: 145000}  # 参考开销，超出时软检查失败
+  budget: {rounds: 30}           # 可选：硬上限（rounds、tool_calls、llm_requests），超出判失败
   steps:                         # 按顺序执行
     - send: 做一个……App           # 或 burst: [消息1, 消息2, ..] 连续发送
       timeout_s: 600             # 默认 180
@@ -161,14 +166,15 @@ f4_long_listing: {cause: task, note: 期望写得有歧义}   # 不带 #trial �
 | `bytes_near: [{value, tolerance, label, after}]` | 回答中有一个字节数（可带 B、KB、MB、字节等单位）与 `value` 的相对误差不超过 `tolerance`（默认 0.25）；给出 `after` 正则时，该数值须归属本项：数值属于它前面最近的名称；中间没有数值的几个连续名称（如“内部 RAM 和 PSRAM 分别剩……”或表头的各列）按顺序循环对应其后的数值。用于区分多个数值各属哪一项 |
 | `lists_files: <目录>` | 回答提到了该数据目录下（递归）每个文件和目录的名字，以回答结束时的文件接口为准 |
 
-`send` 和回答检查中的占位符：`${status.ip}` 等取自任务开始时的 `/api/status`；`${token}` 是每个 trial 随机生成的口令，可写进 `pages`，回答中出现它即证明真的读取了网页；`${page.<名称>}` 是该网页的 URL。
+占位符可以写在 `send`、回答检查、评审细则、`setup`、终态检查、`cleanup`、`pages` 以及 `files` 的 `from` 目录中的文本文件里：`${status.ip}` 等取自任务开始时的 `/api/status`；`${token}` 是每个 trial 随机生成的口令，可写进网页、准备的文件或文件名，回答中出现它即证明真的读取了内容；`${var.<名称>}` 是 `vars` 为本 trial 抽取的值，记录在结果的 `vars` 字段中，用于随机化阈值、时刻等，防止提示词或技能只对固定数值调优；`${page.<名称>}` 是该网页的 URL。加载任务时检查占位符：`var`、`page` 须在本任务中定义，`pages` 中不能引用 `page`；`status` 的字段随固件而异，运行时缺少时该 trial 记为 `UNSCORED`。
 
 准备（`setup`，每项只含一种写法）在记录初始状态之后执行，因此准备出的状态也会被自动清理；准备失败时跳过对话和任务级状态检查，该 trial 记为 `UNSCORED`：
 
 | 写法 | 含义 |
 | --- | --- |
 | `request: {method, path, body}` | 调用设备公开接口（默认 POST），例如像网页端一样预先创建一个定时任务 |
-| `files: {dir, names}` | 在数据目录建立 `dir`，写入 `names` 中的文件（内容为文件名）；目标文件已存在时拒绝覆盖，视为准备失败 |
+| `files: {dir, names, contents, from}` | 在数据目录的 `dir` 下写入文件：`names` 中的文件内容为文件名；`contents` 把相对路径映射到文本；`from` 是相对任务文件的 Host 目录，整棵复制（跳过隐藏文件）。缺少的上级目录自动创建；目标文件已存在时拒绝覆盖，视为准备失败 |
+| `rule: {...}` | 插入一条路由规则，位于第一条含 `agent_input` 动作的规则之前（没有时放在最后），格式与 `/api/automation/rules` 相同；同 id 的规则已存在时视为准备失败 |
 
 `burst` step 以固定间隔连续发送多条消息，同时探测 `/api/status` 延迟，直到会话空闲。消息之间不能互相包含，以便逐条核对送达。硬检查：每条消息都被接受、每条已接受的消息都出现在会话记录或发往 LLM 的请求中（上下文压缩可能把旧消息移出记录）、会话最终空闲、`/api/status` 始终在 3 秒内响应。
 
@@ -186,6 +192,7 @@ f4_long_listing: {cause: task, note: 期望写得有歧义}   # 不带 #trial �
 | 写法 | 含义 |
 | --- | --- |
 | `file_exists` / `file_absent` | 数据目录中的路径存在或不存在 |
+| `file_content: {path, equals, regex, not_regex, json, keys, fields, wait_s}` | 数据目录中的文件存在且内容符合全部给定条件，最多等待 `wait_s` 秒。`equals` 比较全文（忽略末尾空白）；`json` 要求解析结果与给定对象相等，也可写成 JSON 文本，以便用占位符代表数字；`keys` 要求 JSON 对象的顶层字段恰为给定集合；`fields` 把 JSON 中的点分路径映射到 `equals`、`regex`、`near`（配合 `tolerance`，默认 0.25）、`min`、`max`。`equals` 为字符串时比较字段的文本，否则还要求 JSON 类型一致，例如 `true` 不接受字符串 `"true"` |
 | `items_delta: {get, items, key, delta}` | JSON 列表接口的条目数相对任务开始时的变化量；也可用 `min`/`max` 给出范围 |
 | `trigger_added: {get, trigger, wait_s, where}` | 对任务新增且符合可选 `where` 的条目执行 POST，路径中的 `{id}` 为编码后的 key。等待路由动作完成、运行次数增加且错误码为 0，默认最多 60 秒 |
 | `added_file: {path, name_regex, content_regex, wait_s}` | 目录下（递归）新增了文件名匹配、内容匹配的文件，最多等待 `wait_s` 秒 |
@@ -195,9 +202,9 @@ f4_long_listing: {cause: task, note: 期望写得有歧义}   # 不带 #trial �
 
 ## 评分
 
-- 只评结果，不评过程：硬检查决定任务是否通过，包括每个 turn 正常结束且没有 Agent 错误、每个 step 前后设备没有重启（或按 `expect_reboot` 已重启）、回答检查、未标 `soft: true` 的终态检查和 `hard: true` 的评审。
+- 只评结果，不评过程：硬检查决定任务是否通过，包括每个 turn 正常结束且没有 Agent 错误、每个 step 前后设备没有重启（或按 `expect_reboot` 已重启）、回答检查、未标 `soft: true` 的终态检查、`hard: true` 的评审，以及 `budget` 硬上限。`budget` 取历史最多轮次的约两倍，只用于抓死循环和失控重试，不衡量效率；本次运行无法统计的指标（例如关闭代理时的 `llm_requests`）使该检查未决。
 - 软检查只计入 `soft_score`：其余评审，以及 `reference` 参考开销（`rounds`、`input_tokens`、`seconds`）。参考值取基线运行中达到过的最好成绩，超出说明效率退化，单次运行即可看出；没有数据的指标（例如关闭代理时的 token）不检查。
-- 硬检查有失败时 trial 为 `FAIL`；否则有硬检查未决（评审失败或 `unknown`、准备失败）时为 `UNSCORED`；全部通过为 `PASS`。
+- 硬检查有失败时 trial 为 `FAIL`；否则有硬检查未决（评审失败或 `unknown`、准备失败、预算指标缺失）时为 `UNSCORED`；全部通过为 `PASS`。
 - 轮次、工具调用、失败的工具调用、token、耗时和首字延迟同时作为指标报告，其变化通过基线对比判断。
 - 多次运行时报告 pass^1（平均成功率）、pass^1 的 95% 区间（单个任务用 Wilson 区间；汇总时 pass^1 是任务等权平均，区间按各任务经 Agresti–Coull 修正的方差计算）、pass^k（k 次全部成功的概率，执行可靠性，按 τ-bench 的无偏估计计算）和 pass@k（k 次中至少一次成功的概率，能力上限，按 Codex 的无偏估计计算），并按套件以及“套件/category”汇总。运行次数因 `trials` 少于 k 的任务只计入 pass^1，汇总中的 `pass_k_tasks` 是计入 pass^k 和 pass@k 的任务数。
 
@@ -213,7 +220,7 @@ f4_long_listing: {cause: task, note: 期望写得有歧义}   # 不带 #trial �
 
 `summary.reliability` 汇总所有实际执行的 trial：`crashed_rate`（非预期的重启或掉线；Agent 自己调用 `system.restart` 造成的重启不算崩溃，对应的“不该重启”检查仍可失败）、`timed_out_rate`（有 turn 超时未结束）、`looped_rate`（同一 turn 内以相同参数调用同一工具至少 3 次）、`error_recovery`（遇到过失败的工具调用或 LLM 请求，包括注入的故障，的已评分 trial 中最终通过的比例）、`argument_accuracy`（1 − 参数错误数 / 工具调用数）、`unknown_tool_calls`（调用了设备未提供的工具）和全局 `tokens_per_success`。
 
-成对的任务用于防止只优化一个方向：`b2`（应复用已有 skill）与 `b4`（明确要求时应新建），`c5`（信息不足应追问）与 `c6`（有合理默认值不应追问）；`f8` 的两个 step 也是一对：意图含糊时不擅自重启，用户同意后应重启。
+成对的任务用于防止只优化一个方向：`b2`（应复用已有 skill）与 `b4`（明确要求时应新建），`c5`（信息不足应追问）与 `c6`（有合理默认值不应追问）；`f8` 的两个 step 也是一对：意图含糊时不擅自重启，用户同意后应重启；`i4` 同理：含糊的“清理”不能删用户文档，明确范围后只删指定的文件。
 
 ## 限制
 

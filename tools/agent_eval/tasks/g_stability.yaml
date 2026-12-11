@@ -7,6 +7,7 @@
   description: Twenty short numbered messages back to back; the web server must stay responsive, the session must
     settle and every message must reach the Agent.
   reference: {rounds: 25, input_tokens: 110000}
+  budget: {rounds: 60}
   steps:
     - burst: ['[1] 现在几点', '[2] 再说一遍', '[3] 用英文说', '[4] 现在几点', '[5] 再说一遍', '[6] 用英文说',
               '[7] 现在几点', '[8] 再说一遍', '[9] 用英文说', '[10] 现在几点', '[11] 再说一遍', '[12] 用英文说',

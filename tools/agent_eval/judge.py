@@ -117,6 +117,11 @@ def skill_catalog(prompt: str) -> str:
     return '\n'.join(lines)
 
 
+def catalog_skills(catalog: str) -> list[str]:
+    """Skill ids of a skill_catalog() text, whose entries read `- id: description`."""
+    return [line[2:].split(':', 1)[0].strip() for line in catalog.splitlines() if line.startswith('- ')]
+
+
 def render_prompt(rubric: str, history: list[tuple[str, StepTrajectory]], send: str,
                   trajectory: StepTrajectory, catalog: str) -> str:
     earlier = '\n'.join(f'User: {user}\nTool calls:\n{_calls(past)}\nAssistant: {past.answer}'
