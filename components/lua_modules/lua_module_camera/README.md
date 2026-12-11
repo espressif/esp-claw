@@ -1,7 +1,29 @@
 # Lua Camera
 
-The `camera` module discovers capture devices, opens one capture stream, and
-returns captured frames as `image.frame` objects.
+Use `local camera = require("camera")` to discover capture devices, open one stream, and receive `image.frame` objects.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `camera.list_devices()` | Return available capture devices with paths and capabilities. |
+| `camera.open(dev_path, opts?)` | Open a capture stream; return `true` or raise an error. |
+| `camera.info()` | Return the active stream's dimensions, pixel format, and held frame count. |
+| `camera.list_formats()` | Return the active camera's supported formats and sizes. |
+| `camera.get_frame(timeout_ms?)` | Capture an `image.frame`; release it when finished. |
+| `frame:info()` | Return frame dimensions, byte count, pixel format, timestamp, and validity. |
+| `frame:data()` | Return a copy of the frame bytes. |
+| `frame:release()` | Release the frame buffer. |
+| `frame:send(sender)` | Transfer the frame's sole view to a receiver. |
+| `camera.flush()` | Discard queued frames; return `true`. |
+| `camera.set_vflip(enabled)` | Enable or disable vertical flip; return `true`. |
+| `camera.set_hmirror(enabled)` | Enable or disable horizontal mirror; return `true`. |
+| `camera.is_open()` | Return whether a stream is open. |
+| `camera.is_streaming()` | Return whether the stream is capturing. |
+| `camera.close()` | Detach the caller from the stream; return `true`. |
+| `camera.benchmark_capture(seconds)` | When available, capture for a duration and return frames per second. |
+
+## Import
 
 ```lua
 local camera = require("camera")

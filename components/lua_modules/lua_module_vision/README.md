@@ -1,6 +1,22 @@
 # lua_module_vision
 
-Detect motion, colors, QR codes, and objects in `image.frame` images.
+Detect motion, colors, QR codes, and objects in `image.frame` images through `require("motion_detect")`, `require("color_detect")`, `require("qrcode_detect")`, or `require("espdet")`.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `motion.new(opts?)` | Create an independent motion detector. |
+| `detector:detect(frame)` | Compare a frame with the previous one and return motion state. |
+| `detector:reset()` | Clear previous-frame and alert state. |
+| `detector:close()` | Release the detector. |
+| `color_detect.detect(frame, opts?)` | Return the largest matching color blob. |
+| `color_detect.release()` | Release color detector resources early. |
+| `qrcode_detect.detect(frame, opts?)` | Return decoded QR codes and truncation status. |
+| `espdet.load(path, opts?)` | Load an object detection model. |
+| `espdet.detect(frame, opts?)` | Detect objects in an image frame. |
+| `espdet.detect(rgb565_bytes, width, height, opts?)` | Detect objects in raw RGB565LE bytes. |
+| `espdet.unload()` | Release the loaded model. |
 
 ## Modules
 

@@ -56,7 +56,19 @@ assert(unknown == nil and unknown_error.code == "not_found")
 assert(not pcall(test.run, { code = "return true", cases = { unexpected = { expected = true } } }))
 
 -- Custom Lua modules and .md documentation sidecars under package.path must be discovered, while dotted names are ignored.
+-- Built-in library docs live in the builtin_lua_modules skill instead of beside the library.
 local mod_root = storage.join_path(storage.get_root_dir(), "lua")
+local builtin_root = storage.join_path(storage.get_root_dir(), "scripts/builtin/lib/pkg")
+local builtin_doc_root = storage.join_path(storage.get_root_dir(), "skills/builtin_lua_modules/scripts/builtin/lib/pkg")
+assert(storage.mkdir(builtin_root) and storage.mkdir(builtin_doc_root))
+do
+    local f <close> = assert(io.open(storage.join_path(builtin_root, "helper.lua"), "wb"))
+    assert(f:write("return true"))
+end
+do
+    local f <close> = assert(io.open(storage.join_path(builtin_doc_root, "helper.md"), "wb"))
+    assert(f:write("Built-in library documentation"))
+end
 do
     local f <close> = assert(io.open(storage.join_path(mod_root, "discoverable.lua"), "wb"))
     assert(f:write("return {value=42}"))
@@ -76,13 +88,17 @@ for _, module in ipairs(runtime.modules()) do
     assert(module.name ~= "not.importable")
     if module.name == "discoverable" then
         assert(module.documentation == storage.join_path(mod_root, "discoverable.md"))
+    elseif module.name == "pkg.helper" then
+        assert(module.documentation == storage.join_path(builtin_doc_root, "helper.md"))
     end
 end
-assert(found.runtime and found.storage and found.discoverable)
+assert(found.runtime and found.storage and found.discoverable and found["pkg.helper"])
 assert(require("discoverable").value == 42)
 os.remove(storage.join_path(mod_root, "discoverable.lua"))
 os.remove(storage.join_path(mod_root, "discoverable.md"))
 os.remove(storage.join_path(mod_root, "not.importable.lua"))
+assert(sh.run("rm -r " .. storage.join_path(storage.get_root_dir(), "scripts") .. " " ..
+              storage.join_path(storage.get_root_dir(), "skills")) == "")
 
 local root = storage.join_path(storage.get_root_dir(), "sh_test")
 local function run(command)

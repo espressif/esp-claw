@@ -105,7 +105,9 @@ TEST_CASE("runtime command_module sh, hardware resources, module discovery and o
     char lua_dir[256];
     char sh_dir[256];
     char results_dir[256];
+    char builtin_lib_dir[256];
     TEST_ASSERT(snprintf(lua_dir, sizeof(lua_dir), "%s/lua", root) < (int)sizeof(lua_dir));
+    TEST_ASSERT(snprintf(builtin_lib_dir, sizeof(builtin_lib_dir), "%s/scripts/builtin/lib", root) < (int)sizeof(builtin_lib_dir));
     TEST_ASSERT(snprintf(sh_dir, sizeof(sh_dir), "%s/sh", lua_dir) < (int)sizeof(sh_dir));
     TEST_ASSERT(snprintf(results_dir, sizeof(results_dir), "%s/results", root) < (int)sizeof(results_dir));
     TEST_ASSERT(mkdir(lua_dir, 0775) == 0 || errno == EEXIST);
@@ -170,6 +172,7 @@ TEST_CASE("runtime command_module sh, hardware resources, module discovery and o
     TEST_ASSERT_EQUAL(ESP_OK, lua_module_system_register(runtime, &system_config));
     TEST_ASSERT_EQUAL(ESP_OK, lua_module_time_register(runtime, NULL));
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_add_package_path(runtime, lua_dir));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_add_package_path(runtime, builtin_lib_dir));
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_start(runtime));
 
     char script_path[256];

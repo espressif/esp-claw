@@ -2,7 +2,23 @@
 
 `environmental_sensor` reads BME690 temperature, humidity, pressure and gas
 resistance, or DHT-family temperature and humidity. Enable the required backend
-in the firmware configuration.
+in the firmware configuration; load it with `local environmental_sensor = require("environmental_sensor")`.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `environmental_sensor.new(opts)` | Open a BME690 or DHT sensor and return a handle. |
+| `sensor:read()` | Return a combined temperature and humidity sample, plus BME690 fields when available. |
+| `sensor:read_temperature()` | Return temperature in Celsius. |
+| `sensor:read_humidity()` | Return relative humidity in %RH. |
+| `sensor:read_pressure()` | Return BME690 pressure in Pa. |
+| `sensor:read_gas()` | Return BME690 gas resistance in ohms. |
+| `sensor:chip_id()` | Return the BME690 chip ID. |
+| `sensor:variant_id()` | Return the BME690 variant ID. |
+| `sensor:read_raw()` | Return DHT temperature and humidity in tenths of their units. |
+| `sensor:name()` | Return the sensor type name. |
+| `sensor:close()` | Release sensor resources. |
 
 ## Create a sensor
 

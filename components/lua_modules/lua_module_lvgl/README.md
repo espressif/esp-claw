@@ -1,8 +1,55 @@
 # Lua LVGL Usage Guide
 
-An interactive Job can wait for LVGL together with other event sources using `require("wait").any({lvgl.events(), ...})` or `thread.ipc.wait({"lvgl", watch})`. On readiness, call `lvgl.process_events(0, 8)` to dispatch up to eight queued callbacks on the owning VM. A queued event keeps the LVGL source ready until drained. The callback event field `queue_latency_us` measures the interval from enqueue to dispatch. Background Apps and their workers cannot acquire a display.
+Build LVGL widget interfaces through `local lvgl = require("lvgl")`.
 
-This document is an API guide for building LVGL UIs from Lua with the `lvgl` module.
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `lvgl.init(opts?)`, `lvgl.deinit()` | Acquire and release the display runtime. |
+| `lvgl.status()`, `lvgl.inspect(opts?)`, `lvgl.screenshot()` | Query runtime status, inspect the active screen, or capture its image. |
+| `lvgl.dispatch_event(opts)` | Dispatch a synthetic event to a tracked widget. |
+| `lvgl.events()`, `lvgl.process_events(timeout_ms?, max_events?)`, `lvgl.run(opts?)` | Wait for and dispatch queued widget callbacks. |
+| `lvgl.screen()`, `lvgl.create_screen()`, `screen:load()` | Get, create, or display a screen. |
+| `lvgl.object(parent, opts?)`, `lvgl.container(parent, opts?)`, `lvgl.label(parent, opts?)`, `lvgl.button(parent, opts?)` | Create basic widgets. |
+| `lvgl.bar(parent, opts?)`, `lvgl.slider(parent, opts?)`, `lvgl.arc(parent, opts?)`, `lvgl.scale(parent, opts?)` | Create value and scale widgets. |
+| `lvgl.checkbox(parent, opts?)`, `lvgl.switch(parent, opts?)`, `lvgl.dropdown(parent, opts?)`, `lvgl.roller(parent, opts?)` | Create selection widgets. |
+| `lvgl.keyboard(parent, opts?)`, `lvgl.textarea(parent, opts?)`, `lvgl.list(parent, opts?)`, `lvgl.table(parent, opts?)` | Create text and list widgets. |
+| `lvgl.image(parent, opts?)`, `lvgl.line(parent, opts?)`, `lvgl.spinner(parent, opts?)`, `lvgl.eaf(parent, opts?)` | Create image, line, spinner, or animation widgets. |
+| `lvgl.buttonmatrix(parent, opts?)`, `lvgl.calendar(parent, opts?)`, `lvgl.canvas(parent, opts?)`, `lvgl.chart(parent, opts?)` | Create matrix, calendar, canvas, or chart widgets. |
+| `lvgl.imagebutton(parent, opts?)`, `lvgl.led(parent, opts?)`, `lvgl.menu(parent, opts?)`, `lvgl.msgbox(parent_or_nil, opts?)` | Create interactive or grouped widgets. |
+| `lvgl.spangroup(parent, opts?)`, `lvgl.spinbox(parent, opts?)`, `lvgl.tabview(parent, opts?)`, `lvgl.tileview(parent, opts?)`, `lvgl.window(parent, opts?)` | Create advanced layout and input widgets. |
+| `obj:set_pos(x, y)`, `obj:get_pos()`, `obj:set_size(w, h)`, `obj:get_size()`, `obj:align(name, x?, y?)` | Position and size any widget. |
+| `obj:set_style(opts)`, `obj:set_flex(opts)`, `obj:set_grid(opts)`, `obj:set_grid_cell(opts)`, `obj:set_scroll(opts)` | Style, lay out, and scroll a widget. |
+| `obj:add_flag(name)`, `obj:clear_flag(name)`, `obj:move_foreground()` | Change widget flags or stacking order. |
+| `obj:on(event, callback)`, `obj:off(handle_or_event?)` | Register or remove callbacks; return a handle or removed count. |
+| `obj:is_valid()`, `obj:delete()`, `obj:clean()` | Check a handle or remove a widget and its children. |
+| `label:set_text(text)`, `button:set_text(text)`, `checkbox:set_text(text)`, `dropdown:set_text(text)`, `textarea:set_text(text)`, `list_text:set_text(text)`, `list_button:set_text(text)`, `textarea:get_text()` | Set or read widget text. |
+| `bar:set_value(v, anim?)`, `slider:set_value(v, anim?)`, `roller:set_value(v, anim?)`, `arc:set_value(v)`, `scale:set_value(v)`, `dropdown:set_value(v)`, `checkbox:set_value(v)`, `switch:set_value(v)`, `spinbox:set_value(v)` | Set a control value. |
+| `bar:get_value()`, `slider:get_value()`, `arc:get_value()`, `scale:get_value()`, `dropdown:get_value()`, `roller:get_value()`, `checkbox:get_value()`, `switch:get_value()`, `spinbox:get_value()` | Read a control value. |
+| `bar:set_range(min, max)`, `slider:set_range(min, max)`, `arc:set_range(min, max)`, `scale:set_range(min, max)`, `spinbox:set_range(min, max)` | Set a numeric range. |
+| `image:set_pixels(source, rect?)`, `image:set_pivot(x, y)`, `image:set_rotation(angle)`, `line:set_points(points)` | Update displayed pixels, image transform, or line points. |
+| `list:add_text(text)`, `list:add_button(text, symbol?)`, `table:set_cell(row, col, text)`, `table:get_cell(row, col)` | Add list entries or change table cells. |
+| `buttonmatrix:set_map(map)`, `buttonmatrix:set_selected(index)`, `buttonmatrix:get_selected()`, `buttonmatrix:get_button_text(index)`, `buttonmatrix:set_one_checked(bool)` | Configure and inspect matrix buttons. |
+| `calendar:set_today(y, m, d)`, `calendar:set_shown(y, m)`, `calendar:set_highlighted(dates)`, `calendar:get_pressed_date()` | Set calendar dates or read the selected date. |
+| `canvas:fill_bg(color, opa?)`, `canvas:set_px(x, y, color, opa?)`, `canvas:set_rgb565_data(data, byte_order?)`, `canvas:get_px(x, y)` | Write or read canvas pixels. |
+| `chart:add_series(color, axis?)`, `chart:set_type(type)`, `chart:set_point_count(n)`, `chart:set_range(min, max, axis?)` | Configure a chart and its series. |
+| `chart:set_next_value(series, value)`, `chart:set_series_values(series, values)`, `chart:refresh()` | Update and redraw chart data. |
+| `imagebutton:set_src(state, mid, left?, right?)`, `imagebutton:set_state(state)` | Set image button artwork and state. |
+| `led:set_color(color)`, `led:set_brightness(v)`, `led:get_brightness()`, `led:on()`, `led:off()`, `led:toggle()` | Control LED color, brightness, and state. |
+| `menu:page(title?)`, `menu:cont(parent)`, `menu:section(page)`, `menu:separator(page)` | Create menu pages and child elements. |
+| `menu:set_page(page?)`, `menu:set_sidebar_page(page?)`, `menu:set_mode_header(mode)`, `menu:set_root_back_button(bool)`, `menu:clear_history()` | Navigate and configure the menu. |
+| `msgbox:add_title(text)`, `msgbox:add_text(text)`, `msgbox:add_footer_button(text)`, `msgbox:add_close_button()`, `msgbox:close()`, `msgbox:close_async()` | Populate or close a message box. |
+| `spangroup:add_span(text, style?)`, `spangroup:get_span_count()`, `spangroup:refresh()`, `span:set_text(text)`, `span:get_text()`, `span:set_style(opts)`, `span:delete()` | Manage styled text spans. |
+| `spinbox:set_step(v)`, `spinbox:get_step()`, `spinbox:increment()`, `spinbox:decrement()`, `spinbox:step_next()`, `spinbox:step_prev()` | Change spinbox value or step. |
+| `tabview:add_tab(name)`, `tabview:set_active(index, anim?)`, `tabview:get_active()`, `tabview:get_tab_count()`, `tabview:set_tab_text(index, text)` | Create and select tabs. |
+| `tileview:add_tile(col, row, dir?)`, `tileview:set_tile(tile, anim?)`, `tileview:set_tile_by_index(col, row, anim?)`, `tileview:get_active_tile()` | Create, select, or inspect tiles. |
+| `window:add_title(text)`, `window:add_button(icon?, width?)`, `window:get_header()`, `window:get_content()` | Add window controls or access its regions. |
+| `anim:set_src(path)`, `anim:set_src_data(binary_string)`, `anim:restart()`, `anim:pause()`, `anim:resume()`, `anim:is_loaded()` | Load and control an EAF animation. |
+| `anim:get_total_frames()`, `anim:get_current_frame()`, `anim:set_loop_count(n)`, `anim:get_loop_count()`, `anim:set_loop_enabled(boolean)`, `anim:get_loop_enabled()`, `anim:set_frame_delay(ms)`, `anim:get_frame_delay()` | Inspect or configure animation timing and looping. |
+| `lvgl.font_load(path?, opts?)`, `lvgl.set_default_font(font_or_nil)`, `font:set_size(px)`, `font:is_valid()`, `font:delete()` | Load, apply, resize, or release a font. |
+| `lvgl.demos()`, `lvgl.demo(name)` | List or run available demos. |
+| `lvgl.SYMBOL` | Map icon names to text symbols. |
 
 ## LVGL or display
 
@@ -135,6 +182,8 @@ event automatically after an uncertain result. See `examples/lvgl_feedback.lua`.
 The board's LCD touch device is connected automatically. After `lvgl.init(...)`, widgets receive touch events without registering an input handle.
 
 ## Event Loop
+
+An interactive Job can wait for LVGL together with other event sources using `require("wait").any({lvgl.events(), ...})` or `thread.ipc.wait({"lvgl", watch})`. On readiness, call `lvgl.process_events(0, 8)` to dispatch up to eight queued callbacks on the owning VM. A queued event keeps the LVGL source ready until drained. The callback event field `queue_latency_us` measures the interval from enqueue to dispatch. Background Apps and their workers cannot acquire a display.
 
 Register callbacks with `obj:on(event, callback)`:
 

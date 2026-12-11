@@ -1,5 +1,22 @@
 # App packages
 
+`local app = require("app")` manages installed App packages and exchanges commands with running Apps.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `app.publish(id)` | Publish an existing package; return `{app_id=id}` or `nil, err`. |
+| `app.remove(id)` | Remove a runtime package; Agent calls require `"approve":["app.remove"]`. |
+| `app.install_staged(id)` | Install the current job's staged package and return its revision. |
+| `app.staged_revision()` | Return the current job's staged package revision. |
+| `app.list()` | Return installed App registry entries. |
+| `app.revision(id)` | Return a package's published revision. |
+| `app.send_command(target_id, command, payload?, opts?)` | Send a command and return an admission receipt. |
+| `app.receive_command()` | Take the next command from the running App's inbox. |
+| `app.reply(command_id, value?)` | Return a requested command reply. |
+| `app.command_result(id)` | Return a command's status and optional reply value. |
+
 ## Commands to a running App
 
 A foreground or background App can call `app.send_command(target_id, command, payload, {reply=true})`. Its manifest identity is inherited by its workers. The target's manifest authorizes each command. Success returns an admission receipt. Asking for a reply adds a `command_id`.

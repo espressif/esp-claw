@@ -1,7 +1,16 @@
 # Runtime Lua module
 
-`local runtime = require("runtime")` exposes execution identity, module discovery,
-syntax checks and resource ownership through four functions.
+`local runtime = require("runtime")` exposes execution identity, module discovery, syntax checks and resource ownership.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `runtime.context()` | Return the current job identity and result size limit. |
+| `runtime.modules()` | List available native modules and Lua libraries with documentation paths. |
+| `runtime.check(options)` | Compile code or a file without running it; return validity or `nil, detail`. |
+| `runtime.resources(resource?)` | List resource ownership, or query one resource; return `nil, err` on failure. |
+| `require("sh")`, `require("agent_test")`, `require("arg_schema")` | Reusable Lua libraries; see [sh](lib/sh.md), [agent_test](lib/agent_test.md) and [arg_schema](lib/arg_schema.md). |
 
 ## Identity and discovery
 

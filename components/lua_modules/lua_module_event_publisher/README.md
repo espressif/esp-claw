@@ -1,5 +1,15 @@
 # event_publisher — publish typed events
 
+Publish typed events through `local event_publisher = require("event_publisher")`.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `event_publisher.publish(envelope)` | Queue an event and return `{status="accepted", event_id=...}`, or `nil, {code, message}`. |
+
+## Event envelope
+
 ```lua
 return require("event_publisher").publish {
   source = "sensor", event_type = "sample", message_id = "temperature",

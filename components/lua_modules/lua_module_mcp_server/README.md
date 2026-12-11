@@ -1,6 +1,14 @@
 # MCP App and Lua development server
 
-The device serves Streamable HTTP MCP at `/mcp` (default port 18791).
+The device serves Streamable HTTP MCP at `/mcp` (default port 18791); `local server = require("mcp_server")` controls script exports and service availability.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `server.register_script(opts)` | Export an existing Lua script as a named MCP tool. |
+| `server.start()` | Start the service and return its status. |
+| `server.stop()` | Stop the service and return its status. |
 
 ## Development mode
 

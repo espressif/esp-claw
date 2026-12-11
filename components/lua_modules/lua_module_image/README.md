@@ -1,5 +1,26 @@
 # Lua Image
 
+The `image` module provides shared frames and image conversion helpers through `local image = require("image")`.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `image.convert(frame, format)` | Return a new frame in the requested pixel format. |
+| `image.resize(frame, opts)` | Return an independently scaled frame, optionally cropped. |
+| `image.crop(frame, opts)` | Return a frame containing the selected rectangle. |
+| `image.rotate(frame, angle, opts?)` | Return a frame rotated clockwise by a multiple of 90 degrees. |
+| `image.flip(frame, mode, opts?)` | Return a frame mirrored horizontally, vertically, or both. |
+| `image.transform(frame, opts)` | Combine cropping, scaling, rotation, mirroring, and format conversion. |
+| `image.load_file(path)` | Load a JPEG or PNG file as a frame. |
+| `image.save_file(path, frame)` | Save a frame; return file metadata or `nil, {code, message}`. |
+| `image.receive_frame()` | Receive a transferred frame from the current job's inbox. |
+| `frame:info()` | Return dimensions, byte count, pixel format, timestamp, and validity. |
+| `frame:data()` | Copy frame bytes into a Lua string. |
+| `frame:release()` | Release this frame view. |
+| `frame:send(sender)` | Transfer the frame to another job through an IPC sender. |
+| `image.RGB565`, `image.RGB565_BE`, `image.RGB888`, `image.BGR888`, `image.GRAY8`, `image.YUYV`, `image.UYVY`, `image.JPEG`, `image.MJPEG` | Pixel format constants for conversion. |
+
 ## Move a frame between jobs
 
 A sole live view may call `frame:send(sender)` with a sender from `thread.ipc.open(job_id)`. Queue admission transfers the native descriptor and invalidates the sending view. On failure the sender retains the frame and can release or retry it. The receiving job waits for `"inbox"`, then uses `local frame <close> = assert(image.receive_frame())`. The payload stays in its original storage. Closing the endpoint releases undispatched frames. Release converted or shared views before moving a frame.

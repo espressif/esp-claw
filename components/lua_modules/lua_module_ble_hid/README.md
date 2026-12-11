@@ -1,8 +1,30 @@
 # Lua BLE HID
 
-This module describes how to correctly use BLE HID when writing Lua scripts.
-It exposes the device as a composite BLE HID peripheral with media control,
-keyboard, and mouse input reports.
+`local ble_hid = require("ble_hid")` exposes the device as a composite BLE HID peripheral with media, keyboard, and mouse input reports; `local actions = require("ble_hid_actions")` provides reusable action helpers.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `ble_hid.init(opts?)` | Initialize BLE HID with an optional advertised name. |
+| `ble_hid.start(opts?)` | Start HID advertising. |
+| `ble_hid.status()` | Return connection, advertising, bonding, and readiness state. |
+| `ble_hid.describe()` | Return report IDs and text input limits. |
+| `ble_hid.media(key, gesture?)` | Send a media control report. |
+| `ble_hid.key(key)` | Press and release one keyboard key. |
+| `ble_hid.combo(key_or_modifier, ...)` | Press a keyboard shortcut. |
+| `ble_hid.text(text)` | Type printable ASCII on a US keyboard layout. |
+| `ble_hid.mouse_move(dx, dy, wheel?, pan?)` | Move the pointer and optionally scroll. |
+| `ble_hid.mouse_scroll(wheel, pan?)` | Scroll vertically or horizontally. |
+| `ble_hid.mouse_button(button, gesture?)` | Click, press, or release a mouse button. |
+| `ble_hid.release_all()` | Release held keys and buttons. |
+| `ble_hid.stop()` | Stop advertising. |
+| `ble_hid.deinit()` | Shut down BLE HID. |
+| `actions.normalize_action(action)` | Return a normalized action copy or `nil, err`. |
+| `actions.validate_action(action)` | Validate and normalize an action or return `nil, err`. |
+| `actions.is_implemented(action_type)` | Report whether an action type can run. |
+| `actions.action_types()` | Return sorted known action type names. |
+| `actions.run(action)` | Validate and send an action or return `nil, err`. |
 
 ## How to call
 - Import it with `local ble_hid = require("ble_hid")`

@@ -1382,6 +1382,8 @@ esp_err_t claw_lua_runtime_execute_child(const claw_lua_vm_call_t *parent, const
 #define LUA_MODULE_INDEX_MAX 256
 #define LUA_MODULE_INDEX_DEPTH 8
 #define LUA_MODULE_INDEX_DIR_MT "claw.module_index_dir"
+#define LUA_BUILTIN_LIB_DIR "scripts/builtin/lib/"
+#define LUA_BUILTIN_SKILL_DIR "skills/builtin_lua_modules/"
 
 static int runtime_index_close(lua_State *L)
 {
@@ -1413,9 +1415,19 @@ static void runtime_index_add(lua_State *L, int index, int seen, const char *nam
         lua_setfield(L, -2, "path");
     }
     int item = lua_gettop(L);
+    const char *root = claw_lua_runtime_config(claw_lua_runtime_from_state(L))->system_root;
     if (path) {
-        lua_pushlstring(L, path, strlen(path) - 4);
-        lua_pushfstring(L, "%s.md", lua_tostring(L, -1));
+        size_t root_length = strlen(root), lib_length = strlen(LUA_BUILTIN_LIB_DIR);
+        bool builtin = !strncmp(path, root, root_length) && path[root_length] == '/' &&
+                       !strncmp(path + root_length + 1, LUA_BUILTIN_LIB_DIR, lib_length);
+        // Built-in library docs ship in the builtin_lua_modules skill; other libraries keep theirs beside the source.
+        const char *stem = builtin ? path + root_length + 1 + lib_length : path;
+        lua_pushlstring(L, stem, strlen(stem) - 4);
+        if (builtin) {
+            lua_pushfstring(L, "%s/" LUA_BUILTIN_SKILL_DIR LUA_BUILTIN_LIB_DIR "%s.md", root, lua_tostring(L, -1));
+        } else {
+            lua_pushfstring(L, "%s.md", lua_tostring(L, -1));
+        }
         lua_remove(L, -2);
         if (!access(lua_tostring(L, -1), R_OK)) {
             lua_setfield(L, item, "documentation");
@@ -1425,10 +1437,9 @@ static void runtime_index_add(lua_State *L, int index, int seen, const char *nam
         lua_rawseti(L, index, count + 1);
         return;
     }
-    const char *root = claw_lua_runtime_config(claw_lua_runtime_from_state(L))->system_root;
     const char *prefixes[] = {"lua_module_", "lua_driver_"};
     for (size_t i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); ++i) {
-        lua_pushfstring(L, "%s/skills/builtin_lua_modules/scripts/docs/%s%s.md", root, prefixes[i], name);
+        lua_pushfstring(L, "%s/" LUA_BUILTIN_SKILL_DIR "scripts/docs/%s%s.md", root, prefixes[i], name);
         if (!access(lua_tostring(L, -1), R_OK)) {
             lua_setfield(L, item, "documentation");
             break;

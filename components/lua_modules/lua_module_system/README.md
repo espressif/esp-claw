@@ -1,8 +1,21 @@
 # Lua System
 
-Device identity, memory, task and restart information through `local system = require("system")`. Time, sleeps and the wall clock live in the `time` module; network interfaces and Wi-Fi state live in the `net` module.
+Device identity, memory, task and restart information through `local system = require("system")`. Time and network information live in their respective modules.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `system.info()` | Return chip, firmware, reset reason and uptime. |
+| `system.memory()` | Return available memory pool statistics. |
+| `system.tasks()` | Return task statistics when available. |
+| `system.cpu(options?)` | Sample CPU usage over a time window when available. |
+| `system.restart(options?)` | Schedule a restart; Agent calls require `"approve":["system.restart"]`. |
+| `system.cancel_restart()` | Cancel a pending restart. |
 
 ## Conventions
+
+Time, sleeps and the wall clock live in the `time` module; network interfaces and Wi-Fi state live in the `net` module.
 
 - Counters and sizes are integers; a value beyond the Lua integer range is returned as a float instead of wrapping.
 - A function the firmware cannot support is absent rather than failing; check `if system.cpu then` before calling optional functions.

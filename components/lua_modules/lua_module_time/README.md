@@ -1,6 +1,23 @@
 # Lua Time
 
-Monotonic time, sleeps, periodic timers and the wall-clock state through `local time = require("time")`. Read and format the wall clock with the standard `os.time()` and `os.date()`.
+Monotonic time, sleeps, periodic timers and wall-clock state through `local time = require("time")`. Read and format the wall clock with standard `os.time()` and `os.date()`.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `time.millis()` | Return monotonic uptime in milliseconds. |
+| `time.elapsed_ms(start)` | Return elapsed milliseconds since a monotonic reading, including wraparound. |
+| `time.sleep_ms(ms)` | Sleep the current job for milliseconds. |
+| `time.sleep_us(us)` | Busy-wait for a short interval in microseconds. |
+| `time.periodic(period_ms)` | Create a fixed-interval waiter. |
+| `periodic:wait()` | Wait for the next interval; return whether it waited. |
+| `periodic:reset()` | Restart the interval schedule from now. |
+| `time.timer(delay_ms)` | Create a one-shot timer. |
+| `timer:wait()` | Wait until the deadline; return whether it waited. |
+| `timer:reset(delay_ms?)` | Reschedule from now, optionally changing the delay. |
+| `time.clock()` | Return wall-clock validity, timezone and optional sync state. |
+| `time.sync(options?)` | Request time synchronization, optionally waiting for an attempt; may be absent. |
 
 ## Conventions
 

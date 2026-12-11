@@ -1,6 +1,17 @@
 # Lua Button
 
-This module describes how to correctly use button when writing Lua scripts.
+Read GPIO buttons and subscribe to their events through `local button = require("button")`.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `button.new(gpio_num, active_level?, long_press_ms?, short_press_ms?)` | Create a button handle, or return `nil, err`. |
+| `button.on(handle, event, callback)` | Subscribe to a button event; return `true` or `nil, err`. |
+| `button.off(handle, event?)` | Remove one or all event subscriptions; return `true` or `nil, err`. |
+| `button.dispatch(timeout_ms?)` | Dispatch pending callbacks and return their count. |
+| `button.get_key_level(handle)` | Return the current key level. |
+| `button.close(handle)` | Close the handle; return `true` or `nil, err`. |
 
 ## How to call
 - Import it with `local button = require("button")`

@@ -1,6 +1,18 @@
 # Lua Knob
 
-This module describes how to use a rotary encoder (knob) from Lua.
+Use `local knob = require("knob")` to read a rotary encoder and handle its events.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `knob.new(gpio_a, gpio_b, default_direction?)` | Create a knob handle, or return `nil, err`. |
+| `knob.on(handle, event, callback)` | Subscribe to an event; return `true` or `nil, err`. |
+| `knob.off(handle, event?)` | Remove one or all callbacks; return `true` or `nil, err`. |
+| `knob.dispatch(timeout_ms?)` | Dispatch pending events; return the number dispatched. |
+| `knob.get_count(handle)` | Return the current count as an integer. |
+| `knob.clear_count(handle)` | Reset the count to zero; return `true` or `nil, err`. |
+| `knob.close(handle)` | Release the knob handle; return `true` or `nil, err`. |
 
 ## How to call
 - Import it with `local knob = require("knob")`
