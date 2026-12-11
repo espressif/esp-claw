@@ -64,7 +64,7 @@ agent_eval tools/agent_eval/render.py reports/<本次目录>/report.json --triag
 
 Host 必须与设备在同一网络且端口可被设备访问。代理不记录请求头和密钥。设备到代理是明文 HTTP，省去了设备侧的 TLS 握手（mbedTLS 分配在 PSRAM），并且局域网往返时间比公网短：首字延迟和 PSRAM 用量的绝对值会偏小，但基线和对比都用代理时不影响比较。
 
-代理的 `started` 对应请求头解析结束。 `duration_ms` 和 `first_chunk_ms` 从这一时刻计时，包含读取请求体的时间。本机可用 `python3 -m unittest discover -s tools/agent_eval -p test_proxy.py` 验证代理的请求转发逻辑。
+代理的 `started` 对应请求头解析结束。 `duration_ms` 和 `first_chunk_ms` 从这一时刻计时，包含读取请求体的时间。
 
 ### 基线对比
 
