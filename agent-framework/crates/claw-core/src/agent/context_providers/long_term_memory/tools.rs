@@ -112,7 +112,16 @@ impl<F: ClawFs + 'static> MemoryTool<F> {
         let query = optional_string(args, "query")?;
         let limit = optional_limit(args)?;
         let items = self.stores.recall(&tags, query.as_deref(), limit);
-        Ok(ok(render_items("Recalled memories", &items)))
+        if !items.is_empty() {
+            return Ok(ok(render_items("Recalled memories", &items)));
+        }
+        // Word matching misses paraphrases and other languages, so offer the newest facts instead of nothing.
+        let mut newest = self.stores.list();
+        newest.truncate(limit);
+        Ok(ok(render_items(
+            "Nothing matched; newest memories",
+            &newest,
+        )))
     }
 
     fn list(&self, args: &Value) -> Result<ToolOutput, ToolInvokeError> {

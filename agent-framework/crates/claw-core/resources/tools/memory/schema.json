@@ -30,7 +30,7 @@
         },
         "query": {
           "type": "string",
-          "description": "recall: space-separated words matched against content and keywords. With tags it only ranks the tagged memories; without tags it returns memories matching any word."
+          "description": "recall: optional space-separated words matched literally against content and keywords, so use the language the facts were stored in. With tags it only ranks the tagged memories; without tags it returns memories matching any word. When nothing matches, the newest memories are returned instead."
         },
         "limit": {
           "type": "integer",

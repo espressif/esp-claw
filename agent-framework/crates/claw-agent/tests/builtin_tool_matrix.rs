@@ -168,6 +168,10 @@ fn tool_calls_for_sequence(sequence: &str) -> Vec<ToolCallSpec> {
                 "memory",
                 json!({ "action": "recall", "tags": ["task"], "query": "survives", "limit": 5 }),
             ),
+            call(
+                "memory",
+                json!({ "action": "recall", "query": "任务 笔记", "limit": 5 }),
+            ),
         ],
         "memory_duplicate_store" => vec![
             call(
