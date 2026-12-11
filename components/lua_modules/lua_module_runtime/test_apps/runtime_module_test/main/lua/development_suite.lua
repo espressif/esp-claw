@@ -186,8 +186,6 @@ for command, message in pairs({
     ["grep 'zz[a' notes.txt"] = "no closing ']'", ["grep 'zz%' notes.txt"] = "ends with '%'", ["grep 'zz%f' notes.txt"] = "%f needs a set",
     ["sed 's/zz(/b/' notes.txt"] = "'(' has no matching ')'",
 }) do
-    -- luaL_Buffer growth fails without an emergency GC, and this suite runs near max_vm_bytes.
-    collectgarbage()
     output, failure = sh.run(command, { cwd = root })
     assert(output == nil and failure.code == "command_failed" and failure.message:find(message, 1, true), command)
 end

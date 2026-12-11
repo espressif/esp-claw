@@ -28,6 +28,8 @@
 #define LUA_VM_CANCEL_MESSAGE "execution cancelled"
 #define LUA_VM_DEADLINE_MESSAGE "execution deadline exceeded"
 #define LUA_VM_OUTPUT_BUFFER_BYTES 512
+// Start the next collection cycle as soon as one ends.
+#define LUA_VM_GC_PAUSE 100
 #ifdef CONFIG_CLAW_LUA_CONSOLE_OUTPUT
 #define LUA_VM_CONSOLE_OUTPUT 1
 #else
@@ -717,6 +719,8 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
         return CLAW_LUA_VM_SCRIPT_ERROR;
     }
     *(claw_lua_vm_t **)lua_getextraspace(L) = vm;
+    // luaL_Buffer growth fails without Lua's emergency collection, so garbage must not pile up under the budget.
+    lua_gc(L, LUA_GCPARAM, LUA_GCPPAUSE, LUA_VM_GC_PAUSE);
     lua_atpanic(L, vm_panic);
     lua_setwarnf(L, vm_warn, vm);
     void *previous = pthread_getspecific(s_vm_key);

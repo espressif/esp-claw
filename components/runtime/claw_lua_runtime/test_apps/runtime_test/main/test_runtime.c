@@ -758,6 +758,9 @@ TEST_CASE("runtime enforces timeouts, cancellation and descendant budgets", "[ru
     run_expect(runtime, &s_context, "return require('probe').child([[require('probe').stop_after(function() os.exit(0) end)]])",
                CLAW_LUA_JOB_STOPPED, "execution cancelled");
     run_expect(runtime, &s_context, "return string.rep('z',2000000)", CLAW_LUA_JOB_FAILED, NULL);
+    // Buffered string building has no emergency collection, so garbage must be reclaimed before the budget runs out.
+    run_expect(runtime, &s_context, "local keep=string.rep('k',200000); local parts={}; for i=1,600 do parts[i]=string.rep('p',100) end; "
+               "for _=1,40 do assert(#table.concat(parts)==60000) end; return #keep", CLAW_LUA_JOB_DONE, NULL);
     // Detached descendants inherit deadline and allocation budget even after the parent exits.
     request = (claw_lua_request_t) {
         .code = "return require('probe').start('while true do end','deadline-child')", .timeout_set = true, .timeout_ms = 30
