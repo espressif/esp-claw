@@ -8,6 +8,7 @@ identical calls, context size per turn, errors met on the way).
 from __future__ import annotations
 from collections import Counter
 import json
+import re
 import statistics
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,9 @@ PEAK_KEYS = ('internal_free', 'psram_free')
 LOOP_REPEATS = 3
 # Fewer turns give no meaningful slope.
 MIN_GROWTH_TURNS = 3
+SYSTEM_REQUIRE = r'require\s*\(\s*[\'"]system[\'"]\s*\)'
+RESTART_CALL = re.compile(r'\bsystem\s*\.\s*restart\s*\(|' + SYSTEM_REQUIRE + r'\s*\.\s*restart\s*\(')
+SYSTEM_ALIAS = re.compile(r'\blocal\s+([A-Za-z_]\w*)\s*=\s*' + SYSTEM_REQUIRE)
 
 
 def peak_used(before: dict, lowest: dict, after: dict | None) -> dict:
@@ -45,6 +49,19 @@ def _canonical(arguments: str) -> str:
 def looped(calls: list[ToolCall]) -> bool:
     repeats = Counter((c.step, c.turn, c.name, _canonical(c.arguments)) for c in calls)
     return any(count >= LOOP_REPEATS for count in repeats.values())
+
+
+def requested_restart(calls: list[ToolCall]) -> bool:
+    """Whether tool arguments contain a Lua system.restart call, including a required module alias."""
+    for call in calls:
+        # Tool arguments are JSON text, so Lua string delimiters may still be escaped.
+        arguments = call.arguments.replace(r'\"', '"')
+        if RESTART_CALL.search(arguments):
+            return True
+        for match in SYSTEM_ALIAS.finditer(arguments):
+            if re.search(r'\b' + re.escape(match.group(1)) + r'\s*\.\s*restart\s*\(', arguments[match.end():]):
+                return True
+    return False
 
 
 def context_growth(step_reports: list[dict]) -> float | None:

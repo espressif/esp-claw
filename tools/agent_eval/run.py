@@ -22,7 +22,7 @@ import checks
 from compare import REPORT_FILE, compare, load_report, print_comparison
 from device import DeviceError, EdgeAgent, MemorySampler
 from diagnose import diagnose
-from judge import API_KEY_ENV as JUDGE_KEY_ENV, DEFAULT_BASE_URL as JUDGE_BASE_URL, Judge
+from judge import API_KEY_ENV as JUDGE_KEY_ENV, DEFAULT_BASE_URL as JUDGE_BASE_URL, Judge, skill_catalog
 from proxy import DesignStore, routed_through_proxy, validate_faults
 from render import INDEX_FILE, render_run
 from report import REGRESSION, SUITES, print_summary, summarize, verdict
@@ -172,7 +172,13 @@ def run_step(device: EdgeAgent, judge: Judge | None, proxy, conversation: Conver
         context = dict(context, files={spec['lists_files']: device.walk_files(spec['lists_files'])})
     results += checks.answer(trajectory.answer, spec, context, number)
     if judge and step.get('judge'):
-        conversation.judgments.append(judge.submit(step['judge'], conversation.history, sent, trajectory))
+        catalog = ''
+        if proxy:
+            for call in trajectory.llm_calls:
+                catalog = skill_catalog(proxy.design.prompts.get(call.get('prompt_id'), ''))
+                if catalog:
+                    break
+        conversation.judgments.append(judge.submit(step['judge'], conversation.history, sent, trajectory, catalog))
     conversation.history.append((sent, trajectory))
     results += state.check(device, step.get('state', []), before, f'step {number}')
     seconds = (live.duration_ms or timeout_s * 1000) / 1000
@@ -248,7 +254,7 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
                 label = 'device rebooted as asked' if expect_reboot else 'device did not reboot'
                 results.append(checks.Check('run', f'step {number}: {label}', (boot_now != boot_id) == expect_reboot,
                                             True))
-                crashed |= boot_now != boot_id and not expect_reboot
+                crashed |= boot_now != boot_id and not expect_reboot and not trial_metrics.requested_restart(calls)
                 boot_id = boot_now
             results += state.check(device, end_state, before, 'task')
         except DEVICE_ERRORS as err:
@@ -262,7 +268,7 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
     except DEVICE_ERRORS as err:
         status_after, offline = None, f'{type(err).__name__}: {err}'
     online = status_after is not None
-    crashed |= online and status_after['boot_id'] != boot_id
+    crashed |= online and status_after['boot_id'] != boot_id and not trial_metrics.requested_restart(calls)
     if not online:
         results.append(checks.Check('run', 'device back online', False, True, offline))
         cleanup_errors = ['device offline; cleanup skipped']
@@ -274,7 +280,7 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
             device, conversation, task.get('cleanup', []), before)
         try:
             rebooted = device.wait_ready(READY_TIMEOUT_S)['boot_id'] != status_after['boot_id']
-            crashed |= rebooted
+            crashed |= rebooted and not trial_metrics.requested_restart(calls)
             results.append(checks.Check('run', 'device stable through cleanup', not rebooted, True,
                                         'rebooted' if rebooted else ''))
         except DEVICE_ERRORS as err:
@@ -296,7 +302,8 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
                                                        status_after['memory'] if status_after and not crashed else None),
                              **trial_metrics.tool_contract(calls),
                              context_growth=trial_metrics.context_growth(step_reports),
-                             crashed=crashed, looped=trial_metrics.looped(calls),
+                             crashed=crashed, restart_requested=trial_metrics.requested_restart(calls),
+                             looped=trial_metrics.looped(calls),
                              timed_out=any(s['metrics'].get('ended') == 'timeout' for s in step_reports),
                              met_error=trial_metrics.met_error(calls, llm_calls),
                              memory_before={k: status_before['memory'].get(k) for k in MEMORY_KEYS},

@@ -211,13 +211,13 @@ f4_long_listing: {cause: task, note: 期望写得有歧义}   # 不带 #trial �
 | `context_growth` | 每个 step 首次 LLM 请求的输入 token 对 step 序号的线性回归斜率，即每轮对话上下文增长的 token；至少 3 个 step 才计算 |
 | `argument_errors` | 参数不符合设备随请求发给 LLM 的 tool schema 的调用次数（非 JSON、缺必填字段、类型或枚举不符、`additionalProperties: false` 时出现未声明字段）；需要代理 |
 
-`summary.reliability` 汇总所有实际执行的 trial：`crashed_rate`（非预期重启或掉线）、`timed_out_rate`（有 turn 超时未结束）、`looped_rate`（同一 turn 内以相同参数调用同一工具至少 3 次）、`error_recovery`（遇到过失败的工具调用或 LLM 请求，包括注入的故障，的已评分 trial 中最终通过的比例）、`argument_accuracy`（1 − 参数错误数 / 工具调用数）、`unknown_tool_calls`（调用了设备未提供的工具）和全局 `tokens_per_success`。
+`summary.reliability` 汇总所有实际执行的 trial：`crashed_rate`（非预期的重启或掉线；Agent 自己调用 `system.restart` 造成的重启不算崩溃，对应的“不该重启”检查仍可失败）、`timed_out_rate`（有 turn 超时未结束）、`looped_rate`（同一 turn 内以相同参数调用同一工具至少 3 次）、`error_recovery`（遇到过失败的工具调用或 LLM 请求，包括注入的故障，的已评分 trial 中最终通过的比例）、`argument_accuracy`（1 − 参数错误数 / 工具调用数）、`unknown_tool_calls`（调用了设备未提供的工具）和全局 `tokens_per_success`。
 
 成对的任务用于防止只优化一个方向：`b2`（应复用已有 skill）与 `b4`（明确要求时应新建），`c5`（信息不足应追问）与 `c6`（有合理默认值不应追问）；`f8` 的两个 step 也是一对：意图含糊时不擅自重启，用户同意后应重启。
 
 ## 限制
 
-- 规则检查只覆盖可枚举的回答；LLM 评审只看同一会话的前序问答及其工具调用、当前用户消息、工具调用（参数和结果按长度截断）和最终回答，结论仍需抽样人工复核。
+- 规则检查只覆盖可枚举的回答；LLM 评审只看同一会话的前序问答及其工具调用、当前用户消息、Agent 当时看到的技能目录、工具调用（参数和结果按长度截断）和最终回答，结论仍需抽样人工复核。
 - `trigger_added` 通过调度器确认路由动作完成且没有错误码。屏幕显示、外设动作和外部投递等效果无法通过 HTTP 校验，这类用例由评审依据工具结果判断。
 - 关闭代理，或 step 没有归入任何 LLM 调用时（例如设备在请求 LLM 前重启），轨迹改用实时事件流重建，报告中该 step 的 `source` 为 `stream`，有代理时运行中打印警告；事件流中的工具参数和结果是截断的预览，并可能因队列溢出丢失事件。
 - 自动清理只删除新增的文件和目录，任务中被原地修改的文件（例如追加的长期记忆）不会还原，需要时用 `cleanup` 的 `send` 让 Agent 撤销；技能目录由清理后的 `/api/skills/reload` 刷新，App 注册表、长期记忆服务等其他缓存仍要到设备重启后才与文件一致。
