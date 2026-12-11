@@ -33,6 +33,23 @@ fn permission_levels_control_side_effects_without_blocking_safe_actions() {
 }
 
 #[test]
+fn critical_actions_always_need_a_human() {
+    let critical = Action::new("restart", RiskClass::Critical);
+    let request = PermissionRequest::new(&critical);
+
+    assert!(matches!(
+        PermissionLevel::Deny.evaluate(&request),
+        PermissionDecision::Deny { .. }
+    ));
+    for level in [PermissionLevel::Ask, PermissionLevel::AllowAll] {
+        assert!(matches!(
+            level.evaluate(&request),
+            PermissionDecision::Ask { .. }
+        ));
+    }
+}
+
+#[test]
 fn allow_all_is_the_compatibility_default() {
     assert_eq!(PermissionLevel::default(), PermissionLevel::AllowAll);
 }

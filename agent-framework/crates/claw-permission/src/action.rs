@@ -29,6 +29,9 @@ pub enum RiskClass {
     Moderate,
     /// Irreversible or wide-blast-radius — deletes, overwrites, destructive ops.
     High,
+    /// Device-wide and irreversible — restart, erase, uninstall. A human decides
+    /// every call, even in a session that allows all other actions.
+    Critical,
 }
 
 /// The target an [`Action`] touches, when there is a meaningful one. Used both

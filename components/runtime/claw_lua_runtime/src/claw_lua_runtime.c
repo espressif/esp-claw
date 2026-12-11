@@ -16,6 +16,7 @@
 #include <string.h>
 #include <strings.h>
 #include "cJSON.h"
+#include "claw_json.h"
 #include "claw_task.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -26,6 +27,7 @@
 
 #define LUA_RUNTIME_POLL_MS 10
 #define LUA_RUNTIME_FAILURE_LOG_BYTES 256
+#define LUA_RUNTIME_CAPTURE_MARKER_BYTES 48
 #define LUA_RUNTIME_TASK_PRIORITY 5
 #define LUA_RUNTIME_MAX_SLOTS 64
 #define LUA_RUNTIME_TASK_STACK_MIN 8192
@@ -68,6 +70,11 @@ typedef struct {
     size_t log_length;
     size_t log_start;
     uint64_t log_sequence;
+    char *capture;  // First half keeps the output head, second half is a ring with its tail
+    size_t capture_head_length;
+    size_t capture_tail_start;
+    size_t capture_tail_length;
+    uint64_t capture_total;
     char *value_json;
     char *reference_json;
     char *error;
@@ -210,12 +217,12 @@ static void runtime_job_free(lua_job_t *job)
     }
     free((void *)job->request.code); free((void *)job->request.path);
     free((void *)job->request.args_json); free((void *)job->request.name);
-    free((void *)job->request.exclusive);
+    free((void *)job->request.exclusive); free((void *)job->request.approved_apis);
     free((void *)job->context.principal); free((void *)job->context.tool_call_id);
     free((void *)job->context.channel); free((void *)job->context.chat_id);
     free((void *)job->context.correlation_id);
     free((void *)job->context.event_lane);
-    free(job->log); free(job->value_json); free(job->reference_json); free(job->error);
+    free(job->log); free(job->capture); free(job->value_json); free(job->reference_json); free(job->error);
     claw_lua_ipc_release(job->ipc);
     free(job->app_id);
     claw_lua_budget_release(job->budget);
@@ -258,6 +265,7 @@ static lua_job_t *runtime_job_create(claw_lua_runtime_handle_t handle, const cla
     job->request.replace = request->replace;
     job->request.on_complete = request->on_complete;
     job->request.completion_ctx = request->completion_ctx;
+    job->request.capture_output = request->capture_output;
     job->context.source = context->source;
     job->context.session_id = context->session_id;
     job->context.agent_id = context->agent_id;
@@ -271,6 +279,7 @@ static lua_job_t *runtime_job_create(claw_lua_runtime_handle_t handle, const cla
         runtime_copy_string(request->args_json, &job->request.args_json) &&
         runtime_copy_string(request->name, &job->request.name) &&
         runtime_copy_string(request->exclusive, &job->request.exclusive) &&
+        runtime_copy_string(request->approved_apis, &job->request.approved_apis) &&
         runtime_copy_string(context->principal, &job->context.principal) &&
         runtime_copy_string(context->tool_call_id, &job->context.tool_call_id) &&
         runtime_copy_string(context->channel, &job->context.channel) &&
@@ -279,6 +288,10 @@ static lua_job_t *runtime_job_create(claw_lua_runtime_handle_t handle, const cla
         runtime_copy_string(context->event_lane, &job->context.event_lane);
     if (ok) {
         job->log = malloc(handle->config.log_bytes);
+        if (job->request.capture_output) {
+            job->capture = malloc(handle->config.log_bytes);
+            ok = job->capture != NULL;
+        }
     }
     if (ok) {
         if (parent) {
@@ -331,12 +344,96 @@ static bool runtime_request_valid(claw_lua_runtime_handle_t handle, const claw_l
     return request->max_inline_result_bytes <= handle->config.max_inline_result_bytes;
 }
 
-static void runtime_log(void *ctx, const char *text, size_t length)
+// Caller holds the runtime mutex.
+static void runtime_capture(lua_job_t *job, const char *text, size_t length)
+{
+    size_t capacity = job->runtime->config.log_bytes;
+    size_t head_capacity = capacity / 2;
+    size_t tail_capacity = capacity - head_capacity;
+    job->capture_total += length;
+    size_t head = head_capacity - job->capture_head_length;
+    if (head > length) {
+        head = length;
+    }
+    memcpy(job->capture + job->capture_head_length, text, head);
+    job->capture_head_length += head;
+    text += head;
+    length -= head;
+    if (length > tail_capacity) {
+        text += length - tail_capacity;
+        length = tail_capacity;
+    }
+    char *tail = job->capture + head_capacity;
+    size_t end = (job->capture_tail_start + job->capture_tail_length) % tail_capacity;
+    size_t first = tail_capacity - end < length ? tail_capacity - end : length;
+    memcpy(tail + end, text, first);
+    memcpy(tail, text + first, length - first);
+    size_t total = job->capture_tail_length + length;
+    if (total > tail_capacity) {
+        job->capture_tail_start = (job->capture_tail_start + total - tail_capacity) % tail_capacity;
+        job->capture_tail_length = tail_capacity;
+    } else {
+        job->capture_tail_length = total;
+    }
+}
+
+static size_t runtime_utf8_sequence(const char *text, size_t length)
+{
+    unsigned char lead = (unsigned char)text[0];
+    size_t size = lead < 0x80 ? 1 : (lead & 0xe0) == 0xc0 ? 2 : (lead & 0xf0) == 0xe0 ? 3 : (lead & 0xf8) == 0xf0 ? 4 : 0;
+    return size && size <= length && claw_json_utf8_valid(text, size) ? size : 0;
+}
+
+// Returns the captured output as a JSON string literal; a cut between head and tail is marked and
+// bytes that are not UTF-8 (binary output or a sequence split by the cut) become '?'.
+static char *runtime_capture_json(const lua_job_t *job)
+{
+    size_t head_capacity = job->runtime->config.log_bytes / 2;
+    size_t tail_capacity = job->runtime->config.log_bytes - head_capacity;
+    uint64_t omitted = job->capture_total - job->capture_head_length - job->capture_tail_length;
+    char marker[LUA_RUNTIME_CAPTURE_MARKER_BYTES] = "";
+    if (omitted) {
+        snprintf(marker, sizeof(marker), "\n[... %" PRIu64 " bytes omitted ...]\n", omitted);
+    }
+    size_t marker_length = strlen(marker);
+    size_t length = job->capture_head_length + marker_length + job->capture_tail_length;
+    char *text = malloc(length + 1);
+    if (!text) {
+        return NULL;
+    }
+    memcpy(text, job->capture, job->capture_head_length);
+    memcpy(text + job->capture_head_length, marker, marker_length);
+    char *tail = text + job->capture_head_length + marker_length;
+    for (size_t i = 0; i < job->capture_tail_length; ++i) {
+        tail[i] = job->capture[head_capacity + (job->capture_tail_start + i) % tail_capacity];
+    }
+    size_t out = 0;
+    for (size_t in = 0; in < length;) {
+        size_t size = runtime_utf8_sequence(text + in, length - in);
+        if (!size) {
+            text[out++] = '?';
+            ++in;
+            continue;
+        }
+        memmove(text + out, text + in, size);
+        out += size;
+        in += size;
+    }
+    char *quoted = NULL;
+    claw_lua_value_error_t err = claw_lua_json_quote(text, out, &quoted);
+    free(text);
+    return err == CLAW_LUA_VALUE_OK ? quoted : NULL;
+}
+
+static void runtime_log(void *ctx, const char *text, size_t length, bool script_output)
 {
     lua_job_t *job = ctx;
     claw_lua_runtime_handle_t handle = job->runtime;
     size_t capacity = handle->config.log_bytes;
     xSemaphoreTake(handle->mutex, portMAX_DELAY);
+    if (job->capture && script_output) {
+        runtime_capture(job, text, length);
+    }
     job->log_sequence += length;
     // Only the newest capacity bytes can survive in the ring.
     if (length > capacity) {
@@ -388,6 +485,7 @@ static void runtime_job_task(void *arg)
         call->app_id = job->app_id;
         call->app_instance = job->app_instance;
         call->background = job->background;
+        call->approved_apis = job->request.approved_apis;
         call->budget = job->budget; call->log = runtime_log; call->log_ctx = job;
         call->write = claw_lua_result_write; call->write_ctx = sink;
         job->outcome = claw_lua_vm_execute(call, &job->error);
@@ -657,6 +755,11 @@ static cJSON *runtime_job_json(const lua_job_t *job, bool result)
               cJSON_AddStringToObject(root, "log_next_seq", sequence) &&
               cJSON_AddBoolToObject(root, "log_truncated", job->log_sequence > job->log_length);
     if (result && claw_lua_job_status_terminal(job->status)) {
+        if (job->capture && job->capture_total) {
+            char *output = runtime_capture_json(job);
+            ok = ok && output && cJSON_AddRawToObject(root, "output", output);
+            free(output);
+        }
         if (job->value_json) {
             ok = ok && cJSON_AddRawToObject(root, job->outcome == CLAW_LUA_VM_BUSINESS_ERROR ? "error" : "value", job->value_json);
         }

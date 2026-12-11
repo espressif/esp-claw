@@ -22,7 +22,7 @@ return info
 
 `system.memory()` 返回 `internal`、`psram`、`dma` 内存池的总量、剩余、历史最低剩余和最大连续块，不存在的池（如无 PSRAM 的板子）被省略。`system.tasks()` 返回任务名、状态、优先级和剩余栈字节。`system.cpu({window_ms})` 在采样窗口内阻塞，返回平均负载、每核负载和带 `cpu_percent` 的任务列表，仅在启用 FreeRTOS 运行时统计时存在。网络接口由 `net.ifinfo()` 提供，Wi-Fi 连接状态由 `wifi.status()` 提供。
 
-`system.restart({delay_ms, reason})` 预约重启，`delay_ms` 为 0–86400000 毫秒，默认 500 毫秒；`system.cancel_restart()` 在关机开始前取消，但 `storage.format_data()` 预约的重启不可取消。待执行的重启属于应用而不是调用的 job，同一时刻只有一个，重复预约返回 `busy`。到期后应用先按序停止各服务再重启。两个函数仅在应用提供重启支持时存在。
+`system.restart({delay_ms, reason})` 预约重启，`delay_ms` 为 0–86400000 毫秒，默认 500 毫秒；`system.cancel_restart()` 在关机开始前取消，但 `storage.format_data()` 预约的重启不可取消。待执行的重启属于应用而不是调用的 job，同一时刻只有一个，重复预约返回 `busy`。到期后应用先按序停止各服务再重启。两个函数仅在应用提供重启支持时存在。Agent 调用 `system.restart` 需要用户审批，见 [Lua 运行时](@lang/reference-lua/runtime)。
 
 格式化 DATA 存储由 [`storage.format_data()`](@lang/reference-lua/storage) 提供。
 

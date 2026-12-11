@@ -73,7 +73,7 @@ ESP_ERROR_CHECK(claw_agent_start());
 
 路由 resolver 接收宿主分配的 session/turn，不能从模型参数推导身份。接入必须非阻塞，锁忙返回 `ESP_ERR_NOT_FINISHED` 让 Rust 异步重试，整个解析共享 2 秒期限。返回 `ESP_OK` 时接管 callback 的一次调用义务，允许同步调用；其他返回值不能调用 callback。route 只在 callback 期间借用，Rust 会复制。原生 Agent service 最多保留 128 条近期路由、32 个待解析请求，等待新 turn 的最长窗口为 2 秒；未知、关闭或已淘汰的路由失败，不能套用最近一次 chat。
 
-固件业务工具只有常驻的 `lua_exec`、`lua_run`、`lua_jobs`、`lua_stop`。前台执行和后台完成均通过 Lua job 完成通知驱动 future；不使用通用 C capability 分发或固定大小输出拷贝。Rust 内部的 skill、subagent、conversation 工具继续由框架负责。
+固件业务工具只有常驻的 `lua_exec`、`lua_run`、`lua_jobs`。前台执行和后台完成均通过 Lua job 完成通知驱动 future；不使用通用 C capability 分发或固定大小输出拷贝。Rust 内部的 skill、subagent、conversation 工具继续由框架负责。
 
 ## Session API
 

@@ -39,6 +39,9 @@ menu "Lua runtime budgets"
         int "Log ring bytes per job"
         range 512 65536
         default 4096
+        help
+            Also bounds the output kept for jobs submitted with capture_output, such as Agent
+            tool calls: half for the first bytes and half for the newest.
     config CLAW_LUA_RESULT_STORAGE_BYTES
         int "Temporary result file quota"
         range 4096 16777216

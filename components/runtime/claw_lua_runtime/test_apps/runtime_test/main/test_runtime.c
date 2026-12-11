@@ -192,11 +192,28 @@ static int probe_native(lua_State *L)
     return 2;
 }
 
+static int probe_diagnostic(lua_State *L)
+{
+    claw_lua_runtime_log(L, "probe.diagnostic", luaL_checkstring(L, 1));
+    return 0;
+}
+
+static int probe_risky(lua_State *L)
+{
+    int denied = claw_lua_runtime_require_approval(L, "probe.risky");
+    if (denied) {
+        return denied;
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 static int probe_open(lua_State *L)
 {
     static const luaL_Reg functions[] = {
         {"effect", probe_effect}, {"child", probe_child}, {"start", probe_start}, {"cancel", probe_cancel},
-        {"stop_after", probe_stop_after}, {"block", probe_block}, {"native", probe_native}, {NULL, NULL},
+        {"stop_after", probe_stop_after}, {"block", probe_block}, {"native", probe_native},
+        {"diagnostic", probe_diagnostic}, {"risky", probe_risky}, {NULL, NULL},
     };
     luaL_newlib(L, functions);
     return 1;
@@ -373,6 +390,15 @@ static void run_expect(claw_lua_runtime_handle_t runtime, const claw_execution_c
     free(json);
 }
 
+static void run_captured(claw_lua_runtime_handle_t runtime, const claw_lua_request_t *request, claw_lua_job_status_t expected,
+                         const char *needle)
+{
+    char *json = submit_wait(runtime, request, &s_context, expected);
+    bool found = strstr(json, needle) != NULL;
+    TEST_ASSERT_TRUE_MESSAGE(found, json);
+    free(json);
+}
+
 static char *tail(claw_lua_runtime_handle_t runtime, const char *id, uint64_t since, size_t bytes)
 {
     char *text = NULL;
@@ -516,6 +542,29 @@ TEST_CASE("runtime maps return values, errors, children and exits to job results
     TEST_ASSERT_TRUE(is_truncated);
 }
 
+static void run_approved(claw_lua_runtime_handle_t runtime, const char *code, const char *approved,
+                         claw_lua_job_status_t expected, const char *needle)
+{
+    const claw_lua_request_t request = {.code = code, .approved_apis = approved};
+    char *json = submit_wait(runtime, &request, &s_context, expected);
+    bool found = strstr(json, needle) != NULL;
+    TEST_ASSERT_TRUE_MESSAGE(found, json);
+    free(json);
+}
+
+TEST_CASE("runtime gates high-risk APIs of model jobs on their approved list", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    const char *risky = "return require('probe').risky()";
+    run_approved(runtime, risky, NULL, CLAW_LUA_JOB_FAILED, "\"code\":\"approval_required\"");
+    run_approved(runtime, risky, "probe.risk,probe.risky2", CLAW_LUA_JOB_FAILED, "\"approve\\\":[\\\"probe.risky\\\"]");
+    run_approved(runtime, risky, "other.api,probe.risky", CLAW_LUA_JOB_DONE, "\"value\":true");
+    // A nested synchronous run belongs to the approved job.
+    run_approved(runtime, "return require('probe').child([[return require('probe').risky()]]).value", "probe.risky",
+                 CLAW_LUA_JOB_DONE, "\"value\":true");
+    run_expect(runtime, &s_router, risky, CLAW_LUA_JOB_DONE, "\"value\":true");
+}
+
 TEST_CASE("runtime job logs keep binary output, warnings and the newest bytes", "[runtime]")
 {
     claw_lua_runtime_handle_t runtime = fixture_start();
@@ -558,6 +607,29 @@ TEST_CASE("runtime job logs keep binary output, warnings and the newest bytes", 
     text = tail(runtime, id, 0, RUNTIME_LOG_BYTES);
     TEST_ASSERT_TRUE(strstr(text, expected) && strstr(text, "\"log_truncated\":true"));
     free(text);
+
+    // Only requests with capture_output report output; it keeps head and tail and marks the cut.
+    text = run(runtime, &s_context, "print('hello'); return true", CLAW_LUA_JOB_DONE);
+    TEST_ASSERT_NULL_MESSAGE(strstr(text, "\"output\""), text);
+    free(text);
+    // Native diagnostics stay in the job log only.
+    claw_lua_request_t captured = {.code = "require('probe').diagnostic('noise'); print('hello'); return true", .capture_output = true};
+    run_captured(runtime, &captured, CLAW_LUA_JOB_DONE, "\"output\":\"hello\\n\"");
+    captured.code = "print('before'); error('failed after output')";
+    run_captured(runtime, &captured, CLAW_LUA_JOB_FAILED, "\"output\":\"before\\n\"");
+    captured.code = "print('\\255'); return true";
+    run_captured(runtime, &captured, CLAW_LUA_JOB_DONE, "\"output\":\"?\\n\"");
+    captured.code = "print(string.rep('a',200)); print(string.rep('b',200)); return true";
+    const int printed = 2 * (200 + 1);
+    char cut[RUNTIME_LOG_BYTES + 64] = "\"output\":\"";
+    used = strlen(cut);
+    memset(cut + used, 'a', RUNTIME_LOG_BYTES / 2);
+    used += RUNTIME_LOG_BYTES / 2;
+    used += sprintf(cut + used, "\\n[... %d bytes omitted ...]\\n", printed - RUNTIME_LOG_BYTES);
+    memset(cut + used, 'b', RUNTIME_LOG_BYTES / 2 - 1);
+    used += RUNTIME_LOG_BYTES / 2 - 1;
+    memcpy(cut + used, "\\n\"", 4);
+    run_captured(runtime, &captured, CLAW_LUA_JOB_DONE, cut);
 }
 
 TEST_CASE("runtime large results outlive job eviction, stay scoped and expire", "[runtime]")

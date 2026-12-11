@@ -166,7 +166,12 @@ for command, message in pairs({
     ["sed -i 's/a/b/'"] = "-i needs a file", ["sed 's/a/b' notes.txt"] = "unterminated", ["reboot -d x"] = "invalid delay",
     ["nc -z host 80"] = "'net' module", ["nc host 80"] = "only port probes", ["curl http://host/"] = "'http' module",
     ["curl --silent"] = "expected one URL", ["curl --bogus x"] = "unsupported option --bogus", ["wget http://host/"] = "'http' module",
+    ["grep 'zz(' notes.txt"] = "'(' has no matching ')'", ["grep 'zz)' notes.txt"] = "')' has no matching '('",
+    ["grep 'zz[a' notes.txt"] = "no closing ']'", ["grep 'zz%' notes.txt"] = "ends with '%'", ["grep 'zz%f' notes.txt"] = "%f needs a set",
+    ["sed 's/zz(/b/' notes.txt"] = "'(' has no matching ')'",
 }) do
+    -- luaL_Buffer growth fails without an emergency GC, and this suite runs near max_vm_bytes.
+    collectgarbage()
     output, failure = sh.run(command, { cwd = root })
     assert(output == nil and failure.code == "command_failed" and failure.message:find(message, 1, true), command)
 end
@@ -182,6 +187,8 @@ assert(stdout == "hi\n" and stderr:find("^oops\nls: cannot access 'missing'") an
 stdout, stderr, status = sh.execute("cat big.txt", { cwd = root })
 assert(#stdout == limit - 1 and stderr:find("output truncated", 1, true) and status == 1)
 assert(select(3, sh.execute("nope", { cwd = root })) == 127 and select(3, sh.execute("echo 'x", { cwd = root })) == 2)
+assert(select(2, pcall(function() return sh.exists(root) end)):find("sh has no command or function 'exists'", 1, true))
+assert(run("grep -c '%b()' notes.txt || true") == "0\n" and run("grep -c '[%]]' notes.txt || true") == "0\n")
 output, failure = sh.run("grep zzz notes.txt", { cwd = root })
 assert(output == nil and failure.status == 1 and failure.message == "exit status 1" and failure.output == "")
 local ok, kind, code = os.execute("cd sh_test && echo hi > exec.txt")

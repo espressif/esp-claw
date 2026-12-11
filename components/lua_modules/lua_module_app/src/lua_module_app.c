@@ -9,6 +9,8 @@
 #include "lauxlib.h"
 #include <string.h>
 
+#define APP_REMOVE_API "app.remove"
+
 static int package_change(lua_State *L, bool remove)
 {
     luaL_checktype(L, 1, LUA_TSTRING);
@@ -16,6 +18,10 @@ static int package_change(lua_State *L, bool remove)
     const char *id = luaL_checklstring(L, 1, &length);
     luaL_argcheck(L, length == strlen(id) && app_registry_id_is_valid(id), 1,
                   "id must match [A-Za-z0-9_-] and contain 1..63 bytes");
+    int denied = remove ? claw_lua_runtime_require_approval(L, APP_REMOVE_API) : 0;
+    if (denied) {
+        return denied;
+    }
     // Allocate the success receipt before changing storage. Never replay on delivery failure.
     lua_createtable(L, 0, 1);
     lua_pushvalue(L, 1); lua_setfield(L, -2, "app_id");

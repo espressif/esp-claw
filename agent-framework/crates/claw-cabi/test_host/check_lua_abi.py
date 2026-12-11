@@ -18,7 +18,7 @@ LAYOUTS = [
      'source session_id agent_id turn_id request_id principal tool_call_id channel chat_id correlation_id '
      'event_lane deadline_us event_hops'),
     ('lua_abi::LuaRequest', 'claw_lua_request_t',
-     'code path args_json name exclusive timeout_ms timeout_set max_inline_result_bytes replace on_complete completion_ctx'),
+     'code path args_json name exclusive timeout_ms timeout_set max_inline_result_bytes replace on_complete completion_ctx approved_apis capture_output'),
     ('lua_abi::JobSnapshot', 'claw_lua_job_snapshot_t', 'job_id status json length'),
     ('lua_abi::ToolRoute', 'claw_agent_tool_route_t', 'channel chat_id correlation_id request_id'),
     ('abi::ClawAgentConfig', 'claw_agent_config_t',

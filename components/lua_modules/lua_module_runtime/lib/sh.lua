@@ -487,4 +487,7 @@ return setmetatable(M, {__index = function(_, name)
             return result(shell(function() return list end, {}, true))
         end
     end
+    -- Fail at the lookup: calling the nil it would return only reports "attempt to call a nil value".
+    error(string.format("sh has no command or function '%s'; sh.run('help') lists commands, and file APIs such as "
+        .. "exists and stat are in the storage module", tostring(name)), 2)
 end})

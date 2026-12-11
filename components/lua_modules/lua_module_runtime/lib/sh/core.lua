@@ -234,7 +234,8 @@ function M.walk(ctx, command, root, max_depth, visit)
 end
 
 -- Index just past the end of the set that opens at index i, following Lua's rules: `^` may follow `[`,
--- the first member may be `]`, and `%` escapes the next character.
+-- the first member may be `]`, and `%` escapes the next character. The second result is false when
+-- the set has no closing `]`.
 local function set_end(pattern, i)
     local k = i + 1
     if pattern:sub(k, k) == "^" then
@@ -242,11 +243,11 @@ local function set_end(pattern, i)
     end
     repeat
         if pattern:sub(k, k) == "" then
-            return #pattern + 1
+            return #pattern + 1, false
         end
         k = k + (pattern:sub(k, k) == "%" and 2 or 1)
     until pattern:sub(k, k) == "]"
-    return k + 1
+    return k + 1, true
 end
 
 -- Split a pattern at its top-level `|`, giving each extended-syntax alternative as a Lua pattern.
@@ -275,29 +276,56 @@ end
 local PATTERN_HINT = "patterns are Lua patterns: %d %a %w %s classes, %. for a literal dot, ( ) captures; -F matches literal text"
 
 -- Reject regex syntax that Lua patterns would silently read as something else, then check validity.
+-- Lua parses a pattern lazily while matching, so structural errors are found here rather than on the
+-- first line that reaches them.
 function M.check_pattern(command, pattern)
-    local i = 1
+    local i, depth = 1, 0
     while i <= #pattern do
         local c = pattern:sub(i, i)
         if c == "\\" then
             fail("%s: '%s' is regex syntax; %s", command, pattern:sub(i, i + 1), PATTERN_HINT)
         elseif c == "%" then
+            local class = pattern:sub(i + 1, i + 1)
+            if class == "" then
+                fail("%s: pattern ends with '%%'; write %%%% for a literal percent sign", command)
+            elseif class == "b" then
+                if #pattern < i + 3 then
+                    fail("%s: %%b needs two characters, as in %%b()", command)
+                end
+                i = i + 2
+            elseif class == "f" and pattern:sub(i + 2, i + 2) ~= "[" then
+                fail("%s: %%f needs a set, as in %%f[%%w]", command)
+            end
             i = i + 1
         elseif c == "[" then
             if pattern:sub(i, i + 1) == "[[" and pattern:sub(i + 2, i + 2) == ":" then
                 fail("%s: POSIX classes such as [[:space:]] are regex syntax; %s", command, PATTERN_HINT)
             end
-            i = set_end(pattern, i) - 1
+            local stop, closed = set_end(pattern, i)
+            if not closed then
+                fail("%s: '[' has no closing ']'; write %%[ for a literal bracket or use -F", command)
+            end
+            i = stop - 1
         elseif c == "{" and pattern:find("^%d", i + 1) then
             fail("%s: {n,m} repetition is regex syntax; repeat the item or use + and *", command)
-        elseif c == ")" and pattern:find("^[*+?]", i + 1) then
-            fail("%s: quantifiers after ( ) are regex syntax; Lua applies them to single items only", command)
+        elseif c == "(" then
+            depth = depth + 1
+        elseif c == ")" then
+            if depth == 0 then
+                fail("%s: ')' has no matching '('; write %%) for a literal parenthesis or use -F", command)
+            elseif pattern:find("^[*+?]", i + 1) then
+                fail("%s: quantifiers after ( ) are regex syntax; Lua applies them to single items only", command)
+            end
+            depth = depth - 1
         end
         i = i + 1
     end
+    if depth > 0 then
+        fail("%s: '(' has no matching ')'; write %%( for a literal parenthesis or use -F", command)
+    end
     local ok, err = pcall(string.find, "", pattern)
     if not ok then
-        fail("%s: invalid pattern: %s", command, tostring(err))
+        fail("%s: invalid pattern: %s; %s", command, tostring(err), PATTERN_HINT)
     end
 end
 

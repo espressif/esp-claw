@@ -21,6 +21,7 @@ pub claw_permission::Resource::Path(alloc::string::String)
 impl core::fmt::Display for claw_permission::Resource
 pub fn claw_permission::Resource::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub enum claw_permission::RiskClass
+pub claw_permission::RiskClass::Critical
 pub claw_permission::RiskClass::High
 pub claw_permission::RiskClass::Low
 pub claw_permission::RiskClass::Moderate

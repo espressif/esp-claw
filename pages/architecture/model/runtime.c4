@@ -248,7 +248,7 @@ model {
   esp.rust.core -[event_flow]-> esp.rust.cabi 'Session 输出与生命周期事件'
   esp.rust.core -[calls]-> llm '调用配置的模型 API'
   esp.rust.core -[calls]-> esp.rust.tools '执行工具并继续迭代'
-  esp.rust.tools -[calls]-> esp.runtime.claw_lua_runtime 'lua_exec / lua_run / lua_jobs / lua_stop'
+  esp.rust.tools -[calls]-> esp.runtime.claw_lua_runtime 'lua_exec / lua_run / lua_jobs'
   esp.runtime.agent_host_console -[calls]-> esp.rust.cabi 'Skill reload/list/catalog/document'
   esp.rust.cabi -[calls]-> esp.rust.skills '共享注册表 API'
   esp.rust.core -[calls]-> esp.rust.skills '同一注册表的目录摘要与文档激活'

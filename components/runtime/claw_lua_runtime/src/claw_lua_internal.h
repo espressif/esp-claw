@@ -27,7 +27,8 @@
 typedef struct claw_lua_budget_t *claw_lua_budget_handle_t;
 typedef struct claw_lua_scope_t *claw_lua_scope_handle_t;
 typedef struct claw_lua_hw_dispatch_t *claw_lua_hw_dispatch_handle_t;
-typedef void (*claw_lua_log_fn)(void *ctx, const char *text, size_t length);
+// script_output is true for the script's stdout/stderr and false for native diagnostics.
+typedef void (*claw_lua_log_fn)(void *ctx, const char *text, size_t length, bool script_output);
 typedef enum {
     CLAW_LUA_VM_OK,
     CLAW_LUA_VM_SCRIPT_ERROR,
@@ -49,6 +50,7 @@ typedef struct {
     const char *app_id;
     const char *app_instance;
     bool background;
+    const char *approved_apis;  // Comma-separated APIs approved for this job; nested synchronous runs inherit it
     unsigned depth;
     claw_lua_log_fn log;
     void *log_ctx;

@@ -11,6 +11,7 @@
 #define SYSTEM_RESTART_MAX_DELAY_MS (24 * 60 * 60 * 1000)
 #define SYSTEM_RESTART_DEFAULT_REASON "lua"
 #define SYSTEM_RESTART_REASON_MAX 31
+#define SYSTEM_RESTART_API "system.restart"
 
 static int system_restart(lua_State *L)
 {
@@ -26,6 +27,10 @@ static int system_restart(lua_State *L)
                 return luaL_error(L, "reason must be 1..%d bytes", SYSTEM_RESTART_REASON_MAX);
             }
         }
+    }
+    int denied = claw_lua_runtime_require_approval(L, SYSTEM_RESTART_API);
+    if (denied) {
+        return denied;
     }
     if (claw_lua_runtime_stop_requested(L)) {
         claw_lua_runtime_check_interrupt(L);

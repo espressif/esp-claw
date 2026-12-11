@@ -10,7 +10,9 @@ The target root waits for `"inbox"`, takes `app.receive_command()` and processes
 
 `require("app").publish(id)` validates a complete existing DATA App package and
 refreshes its native registry. `require("app").remove(id)` removes a runtime package and
-refreshes the registry. Firmware-baked SYSTEM packages cannot be removed.
+refreshes the registry. Firmware-baked SYSTEM packages cannot be removed. Agent calls to
+`remove` need `"approve":["app.remove"]` on the `lua_exec` or `lua_run` call, which the user
+confirms before the script runs; otherwise it returns `nil, {code = "approval_required"}`.
 
 Both functions accept an id matching `[A-Za-z0-9_-]`, 1..63 bytes, and return
 `{app_id=id}` or `nil, {code,message}`. Invalid arguments raise Lua errors.

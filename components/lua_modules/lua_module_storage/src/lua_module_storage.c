@@ -22,6 +22,7 @@
 
 #define STORAGE_MODULE_NAME "storage"
 #define STORAGE_FORMAT_RESTART_DELAY_MS 500
+#define STORAGE_FORMAT_DATA_API "storage.format_data"
 
 /* The writable data root is owned by claw_paths; resolve it on each call so the
  * module always sees the current mount point (flash partition or SD card). */
@@ -481,6 +482,10 @@ static int lua_module_storage_get_free_space(lua_State *L)
 static int lua_module_storage_format_data(lua_State *L)
 {
     const lua_module_storage_config_t *config = claw_lua_module_context(L, STORAGE_MODULE_NAME);
+    int denied = claw_lua_runtime_require_approval(L, STORAGE_FORMAT_DATA_API);
+    if (denied) {
+        return denied;
+    }
     if (claw_lua_runtime_stop_requested(L)) {
         claw_lua_runtime_check_interrupt(L);
         return 0;

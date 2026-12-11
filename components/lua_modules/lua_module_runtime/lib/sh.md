@@ -19,7 +19,8 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
 - `execute(command, options?)` returns `stdout, stderr, status` like a POSIX shell; cut stdout turns
   status 0 into 1. `os.execute` and `io.popen` use it.
 - `<name>(arg, ...)`, for example `sh.grep("-n", "TODO", path)`, runs one command with literal
-  string arguments, without quoting or globbing, and returns like `run`.
+  string arguments, without quoting or globbing, and returns like `run`. Any other name, such as
+  `sh.exists`, raises an error: `sh` holds commands only, and file APIs live in `storage`.
 - `edit(path, old, new, options?)` replaces the exact text `old` in a file of at most 256 KiB and
   returns `{replacements, bytes}`. It fails when `old` is missing, or occurs more than once unless
   `options.all` is true.
@@ -66,7 +67,8 @@ fields N to the end of the line.
 `grep` and `sed` use Lua patterns: `%d`, `%a`, `%w`, `%s` classes, `%.` for a literal dot, `.-`
 for a lazy match, `( )` captures, `^` and `$` anchors. Backslash escapes, `[[:alpha:]]` classes,
 `{n,m}` repetition and quantifiers after `( )` are regex syntax and fail with a hint instead of
-silently matching something else. `grep -F` matches literal text. Several `-e` patterns match any
+silently matching something else. An unbalanced `(` or `)`, an unclosed `[` or a trailing `%`
+fails before any line is read; write `%(`, `%)`, `%[` or `%%` for the literal character. `grep -F` matches literal text. Several `-e` patterns match any
 of them; `-E` also splits a pattern at top-level `|` into alternatives.
 
 - `grep`: `-w` matches whole words, `-o` prints each matched part, `-q` only sets the status,
@@ -81,7 +83,8 @@ of them; `-E` also splits a pattern at top-level `|` into alternatives.
 
 `tasks` shows pinned core, minimum free stack and, with run time statistics, CPU share over `-i MS`
 (default 500). `uname -a` prints the application name, firmware version, ESP-IDF version and chip.
-`reboot` schedules a restart, which fails when the firmware does not support restarts.
+`reboot` schedules a restart through `system.restart`, which fails when the firmware does not support restarts
+and, for Agent calls, needs `"approve":["system.restart"]` on the `lua_exec` call.
 
 `ping` allows count 1–20. `nc -z` opens and closes one TCP connection per port, prints each result
 and fails if any port is closed. `curl` and `wget` go through the `http` module, so its host

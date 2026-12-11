@@ -39,6 +39,8 @@ pub(crate) struct LuaRequest {
     pub replace: bool,
     pub on_complete: Option<CompletionCallback>,
     pub completion_ctx: *mut c_void,
+    pub approved_apis: *const c_char,
+    pub capture_output: bool,
 }
 
 #[repr(C)]

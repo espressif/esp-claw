@@ -95,6 +95,20 @@ claw_lua_runtime_handle_t claw_lua_runtime_from_state(lua_State *L);
 const claw_execution_context_t *claw_lua_runtime_context(lua_State *L);
 
 /**
+ * @brief Gate a high-risk native API on user approval
+ *
+ *        A job started by a model tool call may use the API only when its request lists the API in
+ *        approved_apis; jobs from other sources are trusted. Asynchronous child jobs do not inherit
+ *        approvals. Call after validating arguments and before any side effect.
+ *
+ * @param[in] L    Lua state of a managed VM
+ * @param[in] api  Qualified API name, such as "system.restart"
+ *
+ * @return 0 when the call may proceed; otherwise 2 after pushing nil and an approval_required error table
+ */
+int claw_lua_runtime_require_approval(lua_State *L, const char *api);
+
+/**
  * @brief Look up the module context registered for a native module
  *
  * @param[in] L     Lua state of a managed VM

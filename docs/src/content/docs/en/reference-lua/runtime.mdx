@@ -1,6 +1,6 @@
 ---
 title: Lua runtime and tools
-description: Call modules through four Lua tools, manage jobs, and handle complete results and execution identity.
+description: Call modules through three Lua tools, manage jobs, and handle complete results and execution identity.
 ---
 
 import LinkToSource from '@/components/LinkToSource.astro';
@@ -15,18 +15,19 @@ The Agent runs code through a fixed set of Lua tools, then uses `require("module
 
 Each job has its own VM. The application creates the runtime, registers modules and injects service handles, then starts it; module registration is frozen after startup.
 
-## Four model tools
+## Three model tools
 
 | Tool | Input | Behavior |
 | --- | --- | --- |
-| `lua_exec` | Exactly one of `code` or `path`; optional `args`, `timeout_ms`, `max_inline_result_bytes` | Await the script result asynchronously, keeping the executor available to other sessions |
-| `lua_run` | `path`; optional `args`, `timeout_ms`, `name`, `exclusive`, `replace` | Return accepted and a job ID; deliver completion to the originating Agent later |
-| `lua_jobs` | `action=list/get/tail` | List owned jobs, fetch a result, or read logs; get/tail require exactly one of `job_id` or `name` |
-| `lua_stop` | Exactly one of `job_id`, `name`, or `all=true` | Request cancellation; `exclusive` filters `all`, and `wait_ms` accepts 0–10000 milliseconds |
+| `lua_exec` | Exactly one of `code` or `path`; optional `args`, `timeout_ms`, `approve` | Await the return value and printed output asynchronously, keeping the executor available to other sessions |
+| `lua_run` | `path`; optional `args`, `timeout_ms`, `name`, `exclusive`, `replace`, `approve` | Return accepted and a job ID; deliver the result and printed output to the originating Agent later |
+| `lua_jobs` | `action=list/get/tail/stop` | List owned jobs, fetch a status or result, read logs, or request cancellation; get/tail/stop take exactly one of `job_id` or `name`, and stop may use `all=true` instead, filtered by `exclusive`, with `wait_ms` of 0–10000 milliseconds. Fields another action uses are ignored |
 
 Background job `name` and `exclusive` values accept up to 31 UTF-8 bytes. If a matching job is active, `replace=true` requests cancellation and returns busy. Submit again after the old job releases its resources; exclusive ownership never overlaps.
 
 Omitting `timeout_ms` uses the host default; explicit `0` runs until cancelled, subject to any inherited host deadline. Ending a normal turn does not cancel background work; hard cancellation or closure of its session cancels the work it owns.
+
+`system.restart` (including the `sh` `reboot` command), `storage.format_data` and `app.remove` affect the whole device and cannot be undone. A job started by the Agent may call them only when its `lua_exec` or `lua_run` call lists them in `approve`, for example `"approve":["system.restart"]`; otherwise they return `nil, {code = "approval_required"}` and do nothing. A call with `approve` goes to the user through the session's approval flow before the script runs, even when the session permission is `allow_all`; if the user declines, the tool result is the reason. Scripts run by router rules, schedules, Apps and the console are not gated.
 
 ### Discover modules and write scripts
 
@@ -68,11 +69,11 @@ return {input=args, session=context.session_id, agent=context.agent_id}
 
 ## Results, logs, and large data
 
-Use `return` for structured results and `print` for separate logs. `return false` is a valid result; `return nil, err` is a failure. Results include `status` and fields such as `value`, `result_ref`, or `error`.
+Use `return` for structured results and `print` only for progress or diagnostics. `return false` is a valid result; `return nil, err` is a failure. A `lua_exec` result is `ok` plus `value`, `result_ref`, or `error`, and `output` with the printed text; `lua_run` completions and `lua_jobs` `get` also carry `job_id`, `status`, and the job's `name` and `path`. A runtime error keeps its error line in `message` and the stack in `traceback`. Long output keeps its head and tail around an omission marker; the total kept matches the job log size, `CONFIG_CLAW_LUA_LOG_BYTES`.
 
 Output follows standard Lua 5.5: `print` writes unchanged to `stdout`; `warn` is on by default, honors `@on`/`@off`, and writes warnings, including errors in `__gc`, to `stderr` as `Lua warning: ...`. Both appear directly in the device serial log and are also kept in the job log. The Kconfig option `CONFIG_CLAW_LUA_CONSOLE_OUTPUT` (on by default) disables the serial copy.
 
-The model tool accepts an inline result limit of 1–16384 bytes, subject to the host limit. Larger valid results are saved completely in files governed by ownership, quotas, and expiry, with a reference returned to the caller. They are never silently truncated into apparent success. Read logs with `lua_jobs` action `tail`; `since_seq` is a decimal string and `max_bytes` accepts 1–16384.
+Results above the host inline limit are saved completely in files governed by ownership, quotas, and expiry, with a reference returned to the caller. They are never silently truncated into apparent success. Read logs with `lua_jobs` action `tail`; `since_seq` is a decimal string and `max_bytes` accepts 1–16384.
 
 <Aside type="note">
   VM memory, module response/file size, result size, inline size, and log size are separate limits. Saving a result to a file does not bypass upstream limits. Use download, chunked reads, or streaming APIs for large files; exceeding a limit fails explicitly. Large native buffers such as image frames are outside VM memory, but each must leave a system memory reserve (512 KiB by default on PSRAM boards); the job collects garbage once before failing.
@@ -84,7 +85,7 @@ The Lua numeric configuration cannot represent every large integer exactly. Use 
 
 Job states are `queued`, `running`, `stopping`, `done`, `failed`, `timeout`, and `stopped`. Accepting cancellation does not mean native network, file, or hardware cleanup has finished; a terminal state means the script and VM resources have been cleaned up.
 
-`lua_stop` returns current job snapshots and `complete`. Reaching `wait_ms` can return a normal receipt with unfinished jobs; query them later with `lua_jobs`. Cancellation targets the jobs selected at invocation time and does not sweep in newly created jobs.
+`lua_jobs` `stop` returns current job snapshots and `complete`. Reaching `wait_ms` can return a normal receipt with unfinished jobs; query them later with `lua_jobs`. Cancellation targets the jobs selected at invocation time and does not sweep in newly created jobs.
 
 Cancelling the foreground tool future requests cancellation of its Lua job. Completion is delivered once. When old background work finishes during another conversation turn, its origin is retained for later handling instead of inserting the result into the new input's context.
 

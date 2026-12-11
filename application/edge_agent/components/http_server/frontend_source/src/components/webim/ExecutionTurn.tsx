@@ -8,9 +8,8 @@ const seconds = (ms: number) => `${(Math.max(0, ms) / 1000).toFixed(1)}s`;
 const toolLabel = (name: string) => {
   switch (name) {
     case 'lua_exec': return t('chatToolExec');
-    case 'lua_call': return t('chatToolCall');
+    case 'lua_run': return t('chatToolRun');
     case 'lua_jobs': return t('chatToolJobs');
-    case 'lua_read': return t('chatToolRead');
     default: return name;
   }
 };

@@ -159,6 +159,22 @@ truncation, and log_encoding. UTF-8 text retains embedded NUL; arbitrary bytes
 or a read boundary splitting a UTF-8 code point use base64. This avoids silently
 shortening the log at a C string terminator.
 
+A request with capture_output also keeps the script's stdout and stderr for its
+caller; native diagnostics stay in the log only. It keeps up to
+log_bytes (CONFIG_CLAW_LUA_LOG_BYTES), half for the
+first bytes and half for the newest. Terminal snapshots report it as `output`,
+a UTF-8 string with an omission marker at the cut and `?` for bytes that are not
+UTF-8. The Agent tools set it so print output arrives with the result.
+
+A native function with device-wide, irreversible effects, such as `system.restart`,
+calls `claw_lua_runtime_require_approval(L, "system.restart")` after validating its
+arguments. In a model job that does not list the API in its request's
+approved_apis, the call returns `nil, {code = "approval_required"}` with nothing
+done; jobs from other sources pass. Synchronous nested runs share the job's
+approvals, asynchronous child jobs start without them. The Agent tools fill
+approved_apis from the `approve` argument, which makes the tool call one that the
+user confirms before the job starts.
+
 ## Validation
 
 `test_apps/runtime_test` covers the runtime on linux and on chips, while

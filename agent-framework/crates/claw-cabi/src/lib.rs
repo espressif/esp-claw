@@ -12,6 +12,8 @@ mod lua_args;
 #[cfg(any(target_os = "espidf", test))]
 mod lua_host;
 #[cfg(any(target_os = "espidf", test))]
+mod lua_result;
+#[cfg(any(target_os = "espidf", test))]
 mod lua_tools;
 #[cfg(target_os = "espidf")]
 mod runtime;

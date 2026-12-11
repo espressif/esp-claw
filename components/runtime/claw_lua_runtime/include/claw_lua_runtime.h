@@ -137,6 +137,10 @@ typedef struct {
                                                 pinned so reentrant get is safe; rejected submissions never call it.
                                                 Keep bounded and never stop or delete the runtime from this callback */
     void *completion_ctx;                  /*!< Context passed to on_complete */
+    const char *approved_apis;             /*!< Optional comma-separated high-risk APIs the user approved for this job, such
+                                                as "system.restart"; see claw_lua_runtime_require_approval() */
+    bool capture_output;                   /*!< True to keep up to log_bytes of the job's stdout/stderr, half head and
+                                                half tail, and report it as `output` in the terminal snapshot */
 } claw_lua_request_t;
 
 /**

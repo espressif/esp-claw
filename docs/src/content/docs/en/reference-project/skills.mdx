@@ -18,7 +18,7 @@ skills/example_skill/
 
 Describe when to activate the Skill, the exact module APIs, argument limits, cleanup, and what to do after partial failure. Use `{CUR_SKILL_DIR}/scripts/workflow.lua` in instructions. Build user paths from DATA; never store generated output in the Skill’s read-only directory.
 
-Use `lua_exec` for a short script or synchronous file job, `lua_run` for a background file job, `lua_jobs` to inspect results/logs, and `lua_stop` to request cancellation. Use return values for data and print only for diagnostics. Background acceptance does not mean the workflow completed.
+Use `lua_exec` for a short script or synchronous file job, `lua_run` for a background file job, and `lua_jobs` to inspect results/logs or request cancellation. Use return values for data and print only for diagnostics; printed text comes back with the result. Background acceptance does not mean the workflow completed.
 
 Activation supplies instructions without granting permissions or registering modules. Keep Apps and Skills independent of each other’s package files. Check all referenced files and syntax, then call `skill.publish(id)`. Successful publication refreshes the shared catalog. If you edit files directly without publishing, rescan with `skill_reload` or the console command `skill --reload`.
 

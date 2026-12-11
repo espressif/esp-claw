@@ -159,6 +159,32 @@ const claw_execution_context_t *claw_lua_runtime_context(lua_State *L)
     return call ? call->context : NULL;
 }
 
+static bool vm_api_approved(const char *list, const char *api)
+{
+    size_t length = strlen(api);
+    while (list && *list) {
+        size_t item = strcspn(list, ",");
+        if (item == length && !strncmp(list, api, length)) {
+            return true;
+        }
+        list += item;
+        list += *list == ',';
+    }
+    return false;
+}
+
+int claw_lua_runtime_require_approval(lua_State *L, const char *api)
+{
+    const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
+    if (!call || !call->context || call->context->source != CLAW_EXECUTION_MODEL ||
+            vm_api_approved(call->approved_apis, api)) {
+        return 0;
+    }
+    const char *message = lua_pushfstring(L, "%s needs the user's approval. Retry the same call with \"approve\":[\"%s\"]; "
+                                          "the user confirms it before the script runs.", api, api);
+    return claw_lua_module_error(L, "approval_required", message);
+}
+
 typedef enum {
     VM_INTERRUPT_NONE,
     VM_INTERRUPT_CANCEL,
@@ -328,7 +354,7 @@ static const char *vm_console_label(const claw_lua_vm_call_t *call)
 static void vm_emit(claw_lua_vm_t *vm, FILE *console, const char *text, size_t length)
 {
     if (vm->call.log) {
-        vm->call.log(vm->call.log_ctx, text, length);
+        vm->call.log(vm->call.log_ctx, text, length, true);
     }
     if (LUA_VM_CONSOLE_OUTPUT) {
         fwrite(text, 1, length, console);
@@ -547,11 +573,11 @@ void claw_lua_runtime_log(lua_State *L, const char *operation, const char *messa
     if (!call->log) {
         return;
     }
-    call->log(call->log_ctx, "[native] ", 9);
-    call->log(call->log_ctx, operation, strnlen(operation, LUA_VM_LOG_OPERATION_BYTES));
-    call->log(call->log_ctx, ": ", 2);
-    call->log(call->log_ctx, message, strnlen(message, LUA_VM_ERROR_BYTES));
-    call->log(call->log_ctx, "\n", 1);
+    call->log(call->log_ctx, "[native] ", 9, false);
+    call->log(call->log_ctx, operation, strnlen(operation, LUA_VM_LOG_OPERATION_BYTES), false);
+    call->log(call->log_ctx, ": ", 2, false);
+    call->log(call->log_ctx, message, strnlen(message, LUA_VM_ERROR_BYTES), false);
+    call->log(call->log_ctx, "\n", 1, false);
 }
 
 static int vm_main(lua_State *L)
