@@ -11,6 +11,29 @@
 
 #define APP_REMOVE_API "app.remove"
 
+typedef struct {
+    const char *id;
+    bool readonly;
+} readonly_query_t;
+
+static esp_err_t readonly_visit(const app_registry_entry_t *entry, void *user_ctx)
+{
+    readonly_query_t *query = user_ctx;
+    if (!strcmp(entry->app_id, query->id)) {
+        query->readonly = entry->manage_mode == APP_REGISTRY_MANAGE_MODE_READONLY;
+    }
+    return ESP_OK;
+}
+
+static int package_error(lua_State *L, esp_err_t err, bool remove)
+{
+    return claw_lua_module_error(L,
+                                 err == ESP_ERR_NOT_FOUND ? "app_not_found" : err == ESP_ERR_TIMEOUT || err == CLAW_LUA_ERR_BUSY ? "busy" :
+                                 err == ESP_ERR_INVALID_STATE && remove ? "readonly_app" :
+                                 err == ESP_ERR_INVALID_ARG ? "invalid_app" : remove ? "remove_failed" : "publish_failed",
+                                 esp_err_to_name(err));
+}
+
 static int package_change(lua_State *L, bool remove)
 {
     luaL_checktype(L, 1, LUA_TSTRING);
@@ -18,9 +41,18 @@ static int package_change(lua_State *L, bool remove)
     const char *id = luaL_checklstring(L, 1, &length);
     luaL_argcheck(L, length == strlen(id) && app_registry_id_is_valid(id), 1,
                   "id must match [A-Za-z0-9_-] and contain 1..63 bytes");
-    int denied = remove ? claw_lua_runtime_require_approval(L, APP_REMOVE_API) : 0;
-    if (denied) {
-        return denied;
+    if (remove) {
+        // Reject SYSTEM Apps first so the user is never asked to approve a removal that cannot happen.
+        // Unregistered ids still go through removal, which also deletes broken DATA packages.
+        readonly_query_t query = {.id = id};
+        esp_err_t err = app_registry_foreach(readonly_visit, &query);
+        if (err != ESP_OK || query.readonly) {
+            return package_error(L, err != ESP_OK ? err : ESP_ERR_INVALID_STATE, remove);
+        }
+        int denied = claw_lua_runtime_require_approval(L, APP_REMOVE_API);
+        if (denied) {
+            return denied;
+        }
     }
     // Allocate the success receipt before changing storage. Never replay on delivery failure.
     lua_createtable(L, 0, 1);
@@ -28,11 +60,7 @@ static int package_change(lua_State *L, bool remove)
     claw_app_service_handle_t service = claw_lua_module_context(L, "app");
     esp_err_t err = remove ? claw_app_service_remove(service, id, NULL) : claw_app_service_publish(service, id);
     if (err != ESP_OK) {
-        return claw_lua_module_error(L,
-                                     err == ESP_ERR_NOT_FOUND ? "app_not_found" : err == ESP_ERR_TIMEOUT || err == CLAW_LUA_ERR_BUSY ? "busy" :
-                                     err == ESP_ERR_INVALID_STATE && remove ? "readonly_app" :
-                                     err == ESP_ERR_INVALID_ARG ? "invalid_app" : remove ? "remove_failed" : "publish_failed",
-                                     esp_err_to_name(err));
+        return package_error(L, err, remove);
     }
     return 1;
 }

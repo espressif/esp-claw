@@ -99,7 +99,7 @@ const claw_execution_context_t *claw_lua_runtime_context(lua_State *L);
  *
  *        A job started by a model tool call may use the API only when its request lists the API in
  *        approved_apis; jobs from other sources are trusted. Asynchronous child jobs do not inherit
- *        approvals. Call after validating arguments and before any side effect.
+ *        approvals. Call after every check that would reject the call anyway and before any side effect.
  *
  * @param[in] L    Lua state of a managed VM
  * @param[in] api  Qualified API name, such as "system.restart"
