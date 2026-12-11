@@ -42,7 +42,8 @@ export const WebImPage: Component = () => {
     inputEl: HTMLTextAreaElement | undefined,
     fileEl: HTMLInputElement | undefined;
   let renderedSession = '',
-    renderedCount = 0;
+    renderedCount = 0,
+    renderedRevision = 0;
   const label = sessionLabel;
   const repliesToSource = () =>
     !!chat.session()?.reply_channel && chat.session()!.reply_channel !== 'web';
@@ -166,7 +167,8 @@ export const WebImPage: Component = () => {
   });
   createEffect(() => {
     const id = chat.active(),
-      count = chat.thread().messages.length + (chat.pendingMessage() ? 1 : 0),
+      revision = chat.noticeRevision(),
+      count = chat.thread().messages.length + chat.thread().notices.length + (chat.pendingMessage() ? 1 : 0),
       savedScroll = chat.thread().scroll;
     const switched = renderedSession !== id;
     const liveSize = chat
@@ -177,9 +179,10 @@ export const WebImPage: Component = () => {
           turn.items.reduce((n, item) => n + (item.type === 'text' ? item.text.length : 1), 0),
         0,
       );
-    const added = count > renderedCount || liveSize > renderedLiveSize;
+    const added = count > renderedCount || liveSize > renderedLiveSize || revision !== renderedRevision;
     renderedSession = id;
     renderedCount = count;
+    renderedRevision = revision;
     renderedLiveSize = liveSize;
     requestAnimationFrame(() => {
       if (!messagesEl || chat.active() !== id || (compact() && sessions.open())) return;
@@ -280,7 +283,7 @@ export const WebImPage: Component = () => {
                 {t('chatLoading')}
               </div>
             </Show>
-            <Show when={!chat.thread().loading && !chat.thread().messages.length && !pending()}>
+            <Show when={chat.noticeRevision() >= 0 && !chat.thread().loading && !chat.thread().messages.length && !chat.thread().notices.length && !pending()}>
               <div class="my-auto flex flex-col items-center gap-3 py-16 text-center">
                 <MessageSquare size={28} class="text-[var(--color-text-muted)]" />
                 <h3 class="m-0 text-xl font-medium">{t('chatWelcome')}</h3>
@@ -297,6 +300,13 @@ export const WebImPage: Component = () => {
                         data-role={message().role}
                       >
                         <MarkdownMessage preview={markdown()} text={message().text} />
+                      </article>
+                    )}
+                  </Show>
+                  <Show when={row().notice}>
+                    {(notice) => (
+                      <article class="chat-message chat-message-assistant" data-role="notice">
+                        <MarkdownMessage preview={markdown()} text={notice().text} />
                       </article>
                     )}
                   </Show>

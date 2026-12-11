@@ -38,6 +38,7 @@ typedef struct {
     atomic_int skill_result;         /*!< Result returned by publish and remove; ESP_OK after reset */
     atomic_uint history_reads;       /*!< claw_agent_session_read_history() calls */
     atomic_size_t history_min_bytes; /*!< Buffers below this size get ESP_ERR_INVALID_SIZE */
+    const char *history_json;        /*!< Borrowed history document; NULL returns an empty idle history */
 } claw_agent_double_state_t;
 
 extern claw_agent_double_state_t claw_agent_double;

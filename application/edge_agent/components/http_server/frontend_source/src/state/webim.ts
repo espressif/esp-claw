@@ -1,16 +1,26 @@
 import { batch, createMemo, createSignal, onCleanup } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
-import { cancelWebimTurn, createWebimSession, deleteWebimSession, fetchWebimHistory, fetchWebimSession, fetchWebimSessions, renameWebimSession, sendWebimMessage, webimWebSocketUrl, type WebImMessage, type WebImSession } from '../api/client';
+import { cancelWebimTurn, createWebimSession, deleteWebimSession, fetchWebimHistory, fetchWebimSession, fetchWebimSessions, renameWebimSession, sendWebimMessage, webimWebSocketUrl, type WebImMessage, type WebImNotice, type WebImSession } from '../api/client';
 import { t } from '../i18n';
 import { interruptLive, liveLayout, MAX_LIVE_TURNS, newLiveTurn, reduceLive, type AgentEvent, type LiveTurn } from './webimLive';
 
 type PendingMessage = { id: string; text: string; files: string[]; afterSeq: number; state: 'sending' | 'accepted' | 'failed' };
-type ChatRow = { key: string; message?: WebImMessage; pending?: PendingMessage; turn?: LiveTurn };
-type Thread = { total: number; turns: LiveTurn[]; awaitingBase?: number; streamGap: boolean; messages: WebImMessage[]; draft: string; files: string[]; before: number; more: boolean; loading: boolean; scroll: number; loaded: boolean; error: string; pending?: PendingMessage; run: WebImSession['run_state']; stopping: boolean; delivery: string };
-const emptyThread = (): Thread => ({ total: 0, turns: [], streamGap: false, messages: [], draft: '', files: [], before: 0, more: false, loading: false, scroll: -1, loaded: false, error: '', run: 'idle', stopping: false, delivery: '' });
+type ChatRow = { key: string; message?: WebImMessage; notice?: WebImNotice; pending?: PendingMessage; turn?: LiveTurn };
+type Thread = { total: number; turns: LiveTurn[]; awaitingBase?: number; streamGap: boolean; messages: WebImMessage[]; notices: WebImNotice[]; draft: string; files: string[]; before: number; more: boolean; loading: boolean; scroll: number; loaded: boolean; error: string; pending?: PendingMessage; run: WebImSession['run_state']; stopping: boolean; delivery: string };
+const emptyThread = (): Thread => ({ total: 0, turns: [], streamGap: false, messages: [], notices: [], draft: '', files: [], before: 0, more: false, loading: false, scroll: -1, loaded: false, error: '', run: 'idle', stopping: false, delivery: '' });
 const pendingText = (pending: PendingMessage) => pending.text + pending.files.map(file => `\n/files${file}`).join('');
 const pendingSaved = (messages: WebImMessage[], pending: PendingMessage) => messages.some(message => message.role === 'user' && message.seq > pending.afterSeq && message.text === pendingText(pending));
 const STORAGE_KEY = 'esp-claw-active-session';
+const noticeMax = (items: WebImNotice[]) => items.reduce((max, item) => Math.max(max, item.id), 0);
+const mergeNotices = (base: WebImNotice[], extra: WebImNotice[]) => {
+  const seen = new Set(base.map(item => item.id));
+  return [...base, ...extra.filter(item => !seen.has(item.id))].sort((a, b) => a.id - b.id);
+};
+const sameNotices = (left: WebImNotice[], right: WebImNotice[]) =>
+  left.length === right.length && left.every((item, index) => {
+    const other = right[index];
+    return !!other && item.id === other.id && item.text === other.text && item.after === other.after;
+  });
 
 export function createWebChat() {
   const [catalog, setCatalog] = createStore<{ sessions: WebImSession[] }>({ sessions: [] });
@@ -23,7 +33,9 @@ export function createWebChat() {
   const [online, setOnline] = createSignal(true);
   const [error, setError] = createSignal('');
   const [threads, setThreads] = createStore<Record<string, Thread>>({ '': emptyThread() });
+  const [noticeRevision, setNoticeRevision] = createSignal(0);
   let cursor = 0, boot = '', disposed = false, refreshing = false, refreshAgain = false, creating = false;
+  const pendingLoad = new Set<string>();
   let listGeneration = 0;
   let socket: WebSocket | undefined;
   let desiredSession = '';
@@ -43,12 +55,34 @@ export function createWebChat() {
   // One keyed timeline keeps a turn's DOM when history moves it from a live
   // trailing preview to its saved user message. Polling never remounts rows.
   const rows = createMemo(() => {
+    noticeRevision();
     const result: ChatRow[] = [];
-    const id = active(), current = layout();
+    const id = active(), current = layout(), view = thread();
     const appendTurn = (turn: LiveTurn) => result.push({ key: `${id}:turn:${turn.id}`, turn });
-    for (const message of thread().messages) {
+    const placed = new Set<number>();
+    const place = (after: number) => {
+      for (const notice of view.notices) {
+        if (notice.after === after && !placed.has(notice.id)) {
+          placed.add(notice.id);
+          result.push({ key: `${id}:notice:${notice.id}`, notice });
+        }
+      }
+    };
+    // after 0 belongs before the first transcript message, which is absent until that page is loaded.
+    if (!view.more) place(0);
+    for (const message of view.messages) {
       if (!current.hidden.has(message.seq)) result.push({ key: `${id}:message:${message.seq}`, message });
       current.anchors.get(message.seq)?.forEach(appendTurn);
+      place(message.seq);
+    }
+    const last = view.messages.at(-1)?.seq ?? 0;
+    if (!view.messages.length ? !view.more : last === view.total) {
+      for (const notice of view.notices) {
+        if (!placed.has(notice.id) && notice.after >= last) {
+          placed.add(notice.id);
+          result.push({ key: `${id}:notice:${notice.id}`, notice });
+        }
+      }
     }
     const pending = pendingMessage();
     if (pending) result.push({ key: `${id}:pending:${pending.id}`, pending });
@@ -57,12 +91,26 @@ export function createWebChat() {
   });
   const session = () => sessions().find(s => s.session === active());
   const ensure = (id: string) => { if (!threads[id]) setThreads(id, emptyThread()); };
+  const publishNotices = (id: string, notices: WebImNotice[]) => {
+    const current = threads[id]!.notices;
+    if (sameNotices(current, notices)) return;
+    batch(() => {
+      setThreads(id, 'notices', notices);
+      if (id === active()) setNoticeRevision(value => value + 1);
+    });
+  };
+  const applyNotice = (id: string, notice: WebImNotice) => {
+    if (!id || disposed || !notice.text) return;
+    ensure(id);
+    if (threads[id]!.notices.some(item => item.id === notice.id)) return;
+    publishNotices(id, mergeNotices(threads[id]!.notices, [notice]));
+  };
   const remember = (id: string) => { try { localStorage.setItem(STORAGE_KEY, id); } catch { /* Storage can be disabled. */ } };
   const checkBoot = (next: string) => {
     if (boot && boot !== next) {
       for (const id of Object.keys(threads)) {
         const pending = threads[id]!.pending;
-        setThreads(id, { messages: [], total: 0, turns: [], streamGap: false, awaitingBase: undefined, loaded: false, loading: false, run: 'idle', stopping: false, more: false, pending: pending ? { ...pending, afterSeq: 0, state: 'failed' } : undefined });
+        setThreads(id, { messages: [], notices: [], total: 0, turns: [], streamGap: false, awaitingBase: undefined, loaded: false, loading: false, run: 'idle', stopping: false, more: false, pending: pending ? { ...pending, afterSeq: 0, state: 'failed' } : undefined });
         generations.set(id, (generations.get(id) ?? 0) + 1);
       }
       setError(t('chatRestarted') as string);
@@ -85,7 +133,11 @@ export function createWebChat() {
   const load = async (id: string, older = false) => {
     if (!id || disposed) return;
     ensure(id);
-    if (threads[id]!.loading) return;
+    if (threads[id]!.loading) {
+      if (!older) pendingLoad.add(id);
+      return;
+    }
+    pendingLoad.delete(id);
     const generation = (generations.get(id) ?? 0) + 1;
     generations.set(id, generation);
     setThreads(id, { loading: true });
@@ -95,6 +147,10 @@ export function createWebChat() {
       checkBoot(page.boot_id);
       const messages = new Map(threads[id]!.messages.map(m => [m.seq, m]));
       page.messages.forEach(m => messages.set(m.seq, m));
+      const incoming = page.notices ?? [];
+      const local = threads[id]!.notices;
+      // A history response started before the push must not hide that delivery.
+      const notices = older || noticeMax(incoming) < noticeMax(local) ? mergeNotices(local, incoming) : incoming;
       const pending = threads[id]!.pending;
       const turns = threads[id]!.turns.map(turn => page.run_state === 'idle' && Date.now() - turn.lastEventAt > 5000 ? interruptLive(turn) : turn);
       const run = turns.some(turn => turn.state === 'running') ? 'running' : page.run_state;
@@ -105,18 +161,25 @@ export function createWebChat() {
         ...(older || !threads[id]!.loaded ? { before: page.next_before, more: page.has_more } : {}),
         pending: pending && pending.state !== 'sending' && pendingSaved(page.messages, pending) ? undefined : pending,
       });
+      publishNotices(id, notices);
       setOnline(true);
     } catch (e) {
       if (!disposed && generations.get(id) === generation) {
         const message = (e as Error).message;
         setThreads(id, { loading: false, error: message });
         if (message.includes('session_not_found')) {
+          pendingLoad.delete(id);
           setSessions(prev => prev.filter(s => s.session !== id));
           if (active() === id) {
             const next = sessions()[0]?.session ?? '';
             ensure(next); setActive(next); remember(next); void load(next);
           }
         }
+      }
+    } finally {
+      if (!disposed && pendingLoad.has(id) && threads[id] && !threads[id]!.loading) {
+        pendingLoad.delete(id);
+        void load(id);
       }
     }
   };
@@ -233,6 +296,14 @@ export function createWebChat() {
         const id = event.session;
         if (threads[id]) setThreads(id, { turns: threads[id]!.turns.map(interruptLive), streamGap: true });
         void refresh();
+      } else if (event.type === 'webim.notice') {
+        const id = typeof event.session === 'string' ? event.session : '';
+        const noticeId = Number(event.id);
+        const after = Number(event.after);
+        const text = typeof event.text === 'string' ? event.text : '';
+        if (id && text && Number.isInteger(noticeId) && noticeId > 0 && Number.isFinite(after) && after >= 0) {
+          applyNotice(id, { id: noticeId, text, after });
+        }
       } else if (event.type === 'sessions.changed') void refresh();
     };
     socket.onclose = () => {
@@ -283,7 +354,7 @@ export function createWebChat() {
         await load(id);
       } catch (e) { if (!disposed) setThreads(id, { stopping: false, error: (e as Error).message }); }
     },
-    sessions, active, source, more, online, error, thread, session, threads, start, select, fresh, send, rename, remove, load, refresh,
+    sessions, active, source, more, online, error, thread, session, threads, noticeRevision, start, select, fresh, send, rename, remove, load, refresh,
     loadMore: () => list(true),
     filter: async (value: string) => { setSource(value); await list(); },
     draft: (value: string) => setThreads(active(), 'draft', value),

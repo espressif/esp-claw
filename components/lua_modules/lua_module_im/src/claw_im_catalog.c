@@ -21,6 +21,10 @@
 // JSON numbers must remain exact before conversion to native integers.
 #define CATALOG_MAX_ACTIVITY_ORDER UINT64_C(9007199254740991)
 #define HISTORY_MAX_BYTES (1024 * 1024)
+#define NOTICE_MAX_ITEMS 32
+#define NOTICE_TEXT_MAX 8192
+#define NOTICE_FILE_MAX_BYTES (512 * 1024)
+#define NOTICE_DIR "webim_notices"
 
 static const claw_execution_context_t s_agent_context = {.source = CLAW_EXECUTION_SERVICE, .principal = "im-catalog"};
 
@@ -35,6 +39,8 @@ struct claw_im_catalog_t {
     char path[256];
     void (*changed)(void *);
     void *changed_ctx;
+    void (*notice)(const claw_im_catalog_notice_t *, void *);
+    void *notice_ctx;
 };
 
 static const char *str(const cJSON *item, const char *key)
@@ -70,6 +76,17 @@ void claw_im_catalog_notify(claw_im_catalog_handle_t handle)
     xSemaphoreGive(handle->lock);
     if (callback) {
         callback(ctx);
+    }
+}
+
+static void notify_notice(claw_im_catalog_handle_t handle, const claw_im_catalog_notice_t *notice)
+{
+    xSemaphoreTake(handle->lock, portMAX_DELAY);
+    void (*callback)(const claw_im_catalog_notice_t *, void *) = handle->notice;
+    void *ctx = handle->notice_ctx;
+    xSemaphoreGive(handle->lock);
+    if (callback) {
+        callback(notice, ctx);
     }
 }
 
@@ -410,6 +427,8 @@ esp_err_t claw_im_catalog_rename(claw_im_catalog_handle_t handle, const char *id
     return err;
 }
 
+static esp_err_t notice_path(const claw_im_catalog_handle_t handle, const char *public_id, char **out);
+
 esp_err_t claw_im_catalog_delete_session(claw_im_catalog_handle_t handle, const char *id)
 {
     claw_im_session_info_t *info = calloc(1, sizeof(*info));
@@ -417,11 +436,16 @@ esp_err_t claw_im_catalog_delete_session(claw_im_catalog_handle_t handle, const 
         return ESP_ERR_NO_MEM;
     }
     esp_err_t err = claw_im_catalog_get(handle, id, info);
+    char *notice = NULL;
+    if (err == ESP_OK) {
+        err = notice_path(handle, info->id, &notice);
+    }
     if (err == ESP_OK) {
         err = agent_host_session_delete(handle->agent, &s_agent_context, info->session_id);
     }
     free(info);
     if (err != ESP_OK) {
+        free(notice);
         return err;
     }
     xSemaphoreTake(handle->lock, portMAX_DELAY);
@@ -430,10 +454,14 @@ esp_err_t claw_im_catalog_delete_session(claw_im_catalog_handle_t handle, const 
         cJSON_Delete(cJSON_DetachItemViaPointer(handle->items, item));
     }
     err = save_locked(handle);
+    if (err == ESP_OK) {
+        remove(notice);
+    }
     xSemaphoreGive(handle->lock);
     if (err == ESP_OK) {
         claw_im_catalog_notify(handle);
     }
+    free(notice);
     return err;
 }
 
@@ -443,7 +471,20 @@ void claw_im_catalog_set_change_callback(claw_im_catalog_handle_t handle, void (
         return;
     }
     xSemaphoreTake(handle->lock, portMAX_DELAY);
-    handle->changed = callback; handle->changed_ctx = ctx;
+    handle->changed = callback;
+    handle->changed_ctx = ctx;
+    xSemaphoreGive(handle->lock);
+}
+
+void claw_im_catalog_set_notice_callback(claw_im_catalog_handle_t handle,
+                                         void (*callback)(const claw_im_catalog_notice_t *, void *), void *ctx)
+{
+    if (!handle || !handle->lock) {
+        return;
+    }
+    xSemaphoreTake(handle->lock, portMAX_DELAY);
+    handle->notice = callback;
+    handle->notice_ctx = ctx;
     xSemaphoreGive(handle->lock);
 }
 
@@ -470,11 +511,145 @@ esp_err_t claw_im_catalog_set_delivery(claw_im_catalog_handle_t handle, uint32_t
     return err;
 }
 
-esp_err_t claw_im_catalog_read_history(claw_im_catalog_handle_t handle, uint32_t id, size_t before, size_t limit, cJSON **out)
+static bool whole_number(double value, double maximum)
 {
-    if (!out) {
+    return isfinite(value) && value >= 0 && value <= maximum && floor(value) == value;
+}
+
+static esp_err_t notice_path(const claw_im_catalog_handle_t handle, const char *public_id, char **out)
+{
+    *out = NULL;
+    if (!public_id || strlen(public_id) != CLAW_SESSION_PUBLIC_ID_SIZE - 1) {
         return ESP_ERR_INVALID_ARG;
     }
+    const char *slash = strrchr(handle->path, '/');
+    size_t dir_len = slash ? (size_t)(slash - handle->path) : 0;
+    int length = snprintf(NULL, 0, "%.*s%s%s/%s.json", (int)dir_len, slash ? handle->path : "", slash ? "/" : "",
+                          NOTICE_DIR, public_id);
+    if (length < 0) {
+        return ESP_FAIL;
+    }
+    char *path = malloc((size_t)length + 1);
+    if (!path) {
+        return ESP_ERR_NO_MEM;
+    }
+    snprintf(path, (size_t)length + 1, "%.*s%s%s/%s.json", (int)dir_len, slash ? handle->path : "", slash ? "/" : "",
+             NOTICE_DIR, public_id);
+    *out = path;
+    return ESP_OK;
+}
+
+static cJSON *notice_document(void)
+{
+    cJSON *root = cJSON_CreateObject();
+    if (!root || !cJSON_AddNumberToObject(root, "next_id", 1) || !cJSON_AddArrayToObject(root, "items")) {
+        cJSON_Delete(root);
+        return NULL;
+    }
+    return root;
+}
+
+static bool notice_document_ok(const cJSON *root)
+{
+    double next = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(root, "next_id"));
+    const cJSON *items = cJSON_GetObjectItemCaseSensitive(root, "items");
+    if (!cJSON_IsObject(root) || !whole_number(next, CATALOG_MAX_ACTIVITY_ORDER) || next < 1 || !cJSON_IsArray(items) ||
+            cJSON_GetArraySize(items) > NOTICE_MAX_ITEMS) {
+        return false;
+    }
+    const cJSON *item;
+    cJSON_ArrayForEach(item, items) {
+        double id = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(item, "id"));
+        const cJSON *text = cJSON_GetObjectItemCaseSensitive(item, "text");
+        double after = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(item, "after"));
+        if (!cJSON_IsObject(item) || !whole_number(id, CATALOG_MAX_ACTIVITY_ORDER) || id < 1 || !cJSON_IsString(text) ||
+                !text->valuestring || strlen(text->valuestring) > NOTICE_TEXT_MAX ||
+                !whole_number(after, CATALOG_MAX_ACTIVITY_ORDER)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static esp_err_t load_notices(const char *path, cJSON **out)
+{
+    *out = NULL;
+    esp_err_t err = claw_utils_file_restore_backup(path);
+    if (err != ESP_OK) {
+        return err;
+    }
+    FILE *file = fopen(path, "rb");
+    if (!file) {
+        if (errno != ENOENT) {
+            return ESP_FAIL;
+        }
+        *out = notice_document();
+        return *out ? ESP_OK : ESP_ERR_NO_MEM;
+    }
+    err = fseek(file, 0, SEEK_END) == 0 ? ESP_OK : ESP_FAIL;
+    long size = ftell(file);
+    if (err == ESP_OK && (size < 0 || size > NOTICE_FILE_MAX_BYTES)) {
+        err = ESP_ERR_INVALID_SIZE;
+    }
+    char *text = err == ESP_OK ? calloc(1, (size_t)size + 1) : NULL;
+    if (err == ESP_OK && !text) {
+        err = ESP_ERR_NO_MEM;
+    }
+    if (err == ESP_OK && (fseek(file, 0, SEEK_SET) != 0 || (size > 0 && fread(text, 1, (size_t)size, file) != (size_t)size))) {
+        err = ESP_FAIL;
+    }
+    fclose(file);
+    if (err == ESP_OK) {
+        *out = cJSON_ParseWithLengthOpts(text, (size_t)size + 1, NULL, true);
+        if (!*out || !notice_document_ok(*out)) {
+            cJSON_Delete(*out);
+            *out = NULL;
+            err = ESP_ERR_INVALID_RESPONSE;
+        }
+    }
+    free(text);
+    return err;
+}
+
+static esp_err_t save_notices(const char *path, const cJSON *doc)
+{
+    esp_err_t err = claw_utils_file_make_parent_dirs(path);
+    char *text = err == ESP_OK ? cJSON_PrintUnformatted(doc) : NULL;
+    if (err == ESP_OK && !text) {
+        err = ESP_ERR_NO_MEM;
+    }
+    if (err == ESP_OK) {
+        err = claw_utils_file_write_atomic(path, text, strlen(text));
+    }
+    free(text);
+    return err;
+}
+
+static esp_err_t append_notice(cJSON *doc, const char *text, double after, double *id)
+{
+    cJSON *items = cJSON_GetObjectItemCaseSensitive(doc, "items");
+    double next = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(doc, "next_id"));
+    if (!items || !whole_number(next, CATALOG_MAX_ACTIVITY_ORDER - 1) || next < 1) {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    while (cJSON_GetArraySize(items) >= NOTICE_MAX_ITEMS) {
+        cJSON_DeleteItemFromArray(items, 0);
+    }
+    cJSON *item = cJSON_CreateObject();
+    if (!item || !cJSON_AddNumberToObject(item, "id", next) || !cJSON_AddStringToObject(item, "text", text) ||
+            !cJSON_AddNumberToObject(item, "after", after) || !cJSON_AddItemToArray(items, item)) {
+        cJSON_Delete(item);
+        return ESP_ERR_NO_MEM;
+    }
+    cJSON_SetNumberValue(cJSON_GetObjectItemCaseSensitive(doc, "next_id"), next + 1);
+    if (id) {
+        *id = next;
+    }
+    return ESP_OK;
+}
+
+static esp_err_t read_agent_history(uint32_t id, size_t before, size_t limit, cJSON **out)
+{
     *out = NULL;
     size_t size = 8192;
     esp_err_t err;
@@ -497,6 +672,174 @@ esp_err_t claw_im_catalog_read_history(claw_im_catalog_handle_t handle, uint32_t
         size *= 2;
     } while (size <= HISTORY_MAX_BYTES);
     return ESP_ERR_INVALID_SIZE;
+}
+
+static bool same_assistant(const cJSON *history, const char *text)
+{
+    const cJSON *messages = cJSON_GetObjectItemCaseSensitive(history, "messages");
+    if (!cJSON_IsArray(messages) || cJSON_GetArraySize(messages) == 0) {
+        return false;
+    }
+    const cJSON *last = cJSON_GetArrayItem(messages, cJSON_GetArraySize(messages) - 1);
+    const char *role = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(last, "role"));
+    const char *body = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(last, "text"));
+    return role && body && strcmp(role, "assistant") == 0 && strcmp(body, text) == 0;
+}
+
+static esp_err_t attach_notices(claw_im_catalog_handle_t handle, uint32_t session_id, cJSON *history)
+{
+    cJSON_DeleteItemFromObject(history, "notices");
+    cJSON *notices = cJSON_AddArrayToObject(history, "notices");
+    if (!notices) {
+        return ESP_ERR_NO_MEM;
+    }
+    if (!handle || !handle->items || !handle->lock) {
+        return ESP_OK;
+    }
+    char *path = NULL;
+    cJSON *doc = NULL;
+    // Loading may restore a backup, so it must not interleave with a delivery replacing the file.
+    xSemaphoreTake(handle->lock, portMAX_DELAY);
+    cJSON *item = find_locked(handle, NULL, session_id);
+    esp_err_t err = item ? notice_path(handle, str(item, "session"), &path) : ESP_OK;
+    if (err == ESP_OK && path) {
+        err = load_notices(path, &doc);
+    }
+    xSemaphoreGive(handle->lock);
+    if (!path) {
+        return err;
+    }
+    free(path);
+    if (err == ESP_ERR_INVALID_RESPONSE || err == ESP_ERR_INVALID_SIZE || err == ESP_FAIL) {
+        cJSON_Delete(doc);
+        return ESP_OK;
+    }
+    if (err != ESP_OK) {
+        cJSON_Delete(doc);
+        return err;
+    }
+    const cJSON *stored;
+    cJSON_ArrayForEach(stored, cJSON_GetObjectItemCaseSensitive(doc, "items")) {
+        cJSON *copy = cJSON_CreateObject();
+        if (!copy || !cJSON_AddNumberToObject(copy, "id", cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(stored, "id"))) ||
+                !cJSON_AddStringToObject(copy, "text", str(stored, "text")) ||
+                !cJSON_AddNumberToObject(copy, "after", cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(stored, "after"))) ||
+                !cJSON_AddItemToArray(notices, copy)) {
+            cJSON_Delete(copy);
+            cJSON_Delete(doc);
+            return ESP_ERR_NO_MEM;
+        }
+    }
+    cJSON_Delete(doc);
+    return ESP_OK;
+}
+
+static esp_err_t select_web_session(claw_im_catalog_handle_t handle, const char *channel, const char *chat_id,
+                                    char *public_id, uint32_t *session_id)
+{
+    xSemaphoreTake(handle->lock, portMAX_DELAY);
+    cJSON *best = NULL;
+    double best_activity = -1;
+    cJSON *item;
+    cJSON_ArrayForEach(item, handle->items) {
+        if (strcmp(str(item, "source"), channel) != 0 || strcmp(str(item, "chat_id"), chat_id) != 0) {
+            continue;
+        }
+        double activity = cJSON_GetNumberValue(cJSON_GetObjectItem(item, "activity_order"));
+        if (!best || activity > best_activity) {
+            best = item;
+            best_activity = activity;
+        }
+    }
+    if (best) {
+        strlcpy(public_id, str(best, "session"), CLAW_SESSION_PUBLIC_ID_SIZE);
+        *session_id = cJSON_GetNumberValue(cJSON_GetObjectItem(best, "session_id"));
+    }
+    xSemaphoreGive(handle->lock);
+    return best ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
+esp_err_t claw_im_catalog_read_history(claw_im_catalog_handle_t handle, uint32_t id, size_t before, size_t limit, cJSON **out)
+{
+    if (!out) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out = NULL;
+    cJSON *history = NULL;
+    esp_err_t err = read_agent_history(id, before, limit, &history);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = attach_notices(handle, id, history);
+    if (err != ESP_OK) {
+        cJSON_Delete(history);
+        return err;
+    }
+    *out = history;
+    return ESP_OK;
+}
+
+esp_err_t claw_im_catalog_deliver(claw_im_catalog_handle_t handle, const char *channel, const char *chat_id, const char *text)
+{
+    if (!handle || !channel || !chat_id || !chat_id[0] || !text || !text[0] || strcmp(channel, "web") != 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!handle->items || !handle->lock) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    char public_id[CLAW_SESSION_PUBLIC_ID_SIZE];
+    uint32_t session_id = 0;
+    esp_err_t err = select_web_session(handle, channel, chat_id, public_id, &session_id);
+    if (err != ESP_OK) {
+        return err;
+    }
+    cJSON *history = NULL;
+    err = read_agent_history(session_id, 0, 1, &history);
+    if (err != ESP_OK) {
+        return err;
+    }
+    bool echo = same_assistant(history, text);
+    double after = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(history, "total"));
+    cJSON_Delete(history);
+    if (!whole_number(after, CATALOG_MAX_ACTIVITY_ORDER)) {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    if (echo) {
+        claw_im_catalog_notify(handle);
+        return ESP_OK;
+    }
+    if (strlen(text) > NOTICE_TEXT_MAX) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    char *path = NULL;
+    err = notice_path(handle, public_id, &path);
+    if (err != ESP_OK) {
+        return err;
+    }
+    double notice_id = 0;
+    xSemaphoreTake(handle->lock, portMAX_DELAY);
+    cJSON *doc = NULL;
+    err = load_notices(path, &doc);
+    if (err == ESP_ERR_INVALID_RESPONSE || err == ESP_ERR_INVALID_SIZE) {
+        cJSON_Delete(doc);
+        doc = notice_document();
+        err = doc ? ESP_OK : ESP_ERR_NO_MEM;
+    }
+    if (err == ESP_OK) {
+        err = append_notice(doc, text, after, &notice_id);
+    }
+    if (err == ESP_OK) {
+        err = save_notices(path, doc);
+    }
+    cJSON_Delete(doc);
+    xSemaphoreGive(handle->lock);
+    free(path);
+    if (err == ESP_OK) {
+        claw_im_catalog_notice_t notice = {.id = notice_id, .after = after, .text = text};
+        strlcpy(notice.session, public_id, sizeof(notice.session));
+        notify_notice(handle, &notice);
+    }
+    return err;
 }
 
 esp_err_t claw_im_catalog_submit(claw_im_catalog_handle_t handle, const claw_im_session_info_t *info, const char *text, const char *message_id)

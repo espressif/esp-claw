@@ -140,7 +140,8 @@ static esp_err_t sessions_handler(httpd_req_t *req)
             if (!info->title[0]) {
                 cJSON *history = NULL;
                 esp_err_t read_err = claw_im_catalog_read_history(http_server_runtime()->catalog, info->session_id, 0, 30, &history);
-                if (read_err == ESP_OK && cJSON_GetNumberValue(cJSON_GetObjectItem(history, "total")) == 0) {
+                if (read_err == ESP_OK && cJSON_GetNumberValue(cJSON_GetObjectItem(history, "total")) == 0 &&
+                        cJSON_GetArraySize(cJSON_GetObjectItem(history, "notices")) == 0) {
                     cJSON_Delete(history);
                     cJSON_Delete(cJSON_DetachItemViaPointer(items, item));
                     item = next;

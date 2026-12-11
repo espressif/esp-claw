@@ -243,7 +243,7 @@ model {
   esp.lua_modules.im.catalog -[calls]-> esp.rust.cabi '读取 Session 历史'
   esp.lua_modules.im.catalog -[event_flow]-> esp.http '注册的 change callback'
   esp.lua_modules.im.gateway -[calls]-> esp.lua_modules.im.local 'web / local：调用私有后端'
-  esp.lua_modules.im.local -[event_flow]-> esp.http 'web 出站：outbound 回调向 HTTP 任务排队通知'
+  esp.lua_modules.im.local -[event_flow]-> esp.http 'web 出站：outbound 回调经 Catalog 投递后向 HTTP 任务排队通知'
   esp.rust.cabi -[calls]-> esp.rust.core '装配并驱动 AgentSystem'
   esp.rust.core -[event_flow]-> esp.rust.cabi 'Session 输出与生命周期事件'
   esp.rust.core -[calls]-> llm '调用配置的模型 API'

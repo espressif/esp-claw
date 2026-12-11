@@ -31,6 +31,21 @@ typedef struct {
 } catalog_fixture_t;
 
 static catalog_fixture_t s_catalog;
+static int s_notice_count;
+static double s_notice_id;
+static double s_notice_after;
+static char s_notice_text[16];
+static char s_notice_session[CLAW_SESSION_PUBLIC_ID_SIZE];
+
+static void on_notice(const claw_im_catalog_notice_t *notice, void *ctx)
+{
+    (void)ctx;
+    s_notice_count++;
+    s_notice_id = notice->id;
+    s_notice_after = notice->after;
+    snprintf(s_notice_text, sizeof(s_notice_text), "%s", notice->text);
+    snprintf(s_notice_session, sizeof(s_notice_session), "%s", notice->session);
+}
 
 static esp_err_t agent_create(agent_host_handle_t host, claw_agent_session_persistence_t persistence, uint32_t *out)
 {
@@ -195,4 +210,75 @@ TEST_CASE("catalog quarantines invalid numbers and empty files", "[im][catalog]"
     claw_im_catalog_handle_t catalog = open_catalog();
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, claw_im_catalog_note(catalog, UINT32_MAX, "web", "chat", "new"));
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_delete(catalog));
+}
+
+TEST_CASE("catalog stores web deliveries beside the transcript", "[im][catalog]")
+{
+    begin();
+    claw_im_catalog_handle_t catalog = open_catalog();
+    claw_im_session_info_t *first = calloc(1, sizeof(*first)), *second = calloc(1, sizeof(*second));
+    TEST_ASSERT_NOT_NULL(first);
+    TEST_ASSERT_NOT_NULL(second);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_create_session(catalog, first));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_create_session(catalog, second));
+    s_notice_count = 0;
+    claw_im_catalog_set_notice_callback(catalog, on_notice, NULL);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, claw_im_catalog_deliver(catalog, "local", "web-ui", "ping"));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_im_catalog_deliver(catalog, "web", "other-chat", "ping"));
+    TEST_ASSERT_EQUAL(0, s_notice_count);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, "web", "web-ui", "ping"));
+    TEST_ASSERT_EQUAL(1, s_notice_count);
+    TEST_ASSERT_EQUAL(1, s_notice_id);
+    TEST_ASSERT_EQUAL(0, s_notice_after);
+    TEST_ASSERT_EQUAL_STRING("ping", s_notice_text);
+    TEST_ASSERT_EQUAL_STRING(second->id, s_notice_session);
+
+    cJSON *page = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_read_history(catalog, first->session_id, 0, CATALOG_PAGE_LIMIT, &page));
+    TEST_ASSERT_EQUAL(0, cJSON_GetArraySize(cJSON_GetObjectItem(page, "notices")));
+    cJSON_Delete(page);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_read_history(catalog, second->session_id, 0, CATALOG_PAGE_LIMIT, &page));
+    cJSON *notices = cJSON_GetObjectItem(page, "notices");
+    TEST_ASSERT_EQUAL(1, cJSON_GetArraySize(notices));
+    TEST_ASSERT_EQUAL_STRING("ping", cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(notices, 0), "text")));
+    TEST_ASSERT_EQUAL(0, cJSON_GetNumberValue(cJSON_GetObjectItem(cJSON_GetArrayItem(notices, 0), "after")));
+    cJSON_Delete(page);
+
+    claw_agent_double.history_json = "{\"messages\":[{\"seq\":1,\"role\":\"assistant\",\"text\":\"ping\"}],\"total\":1,\"run_state\":\"idle\"}";
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, "web", "web-ui", "ping"));
+    TEST_ASSERT_EQUAL(1, s_notice_count);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, "web", "web-ui", "again"));
+    TEST_ASSERT_EQUAL(2, s_notice_count);
+    TEST_ASSERT_EQUAL_STRING("again", s_notice_text);
+    TEST_ASSERT_EQUAL(1, s_notice_after);
+    char extra[16];
+    for (int i = 0; i < 31; i++) {
+        snprintf(extra, sizeof(extra), "m%d", i);
+        TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, "web", "web-ui", extra));
+    }
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_read_history(catalog, second->session_id, 0, CATALOG_PAGE_LIMIT, &page));
+    notices = cJSON_GetObjectItem(page, "notices");
+    TEST_ASSERT_EQUAL(32, cJSON_GetArraySize(notices));
+    TEST_ASSERT_EQUAL_STRING("again", cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(notices, 0), "text")));
+    TEST_ASSERT_EQUAL(1, cJSON_GetNumberValue(cJSON_GetObjectItem(cJSON_GetArrayItem(notices, 0), "after")));
+    cJSON_Delete(page);
+
+    char *oversized = malloc(8194);
+    TEST_ASSERT_NOT_NULL(oversized);
+    memset(oversized, 'x', 8193);
+    oversized[8193] = 0;
+    int stored = s_notice_count;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, claw_im_catalog_deliver(catalog, "web", "web-ui", oversized));
+    TEST_ASSERT_EQUAL(stored, s_notice_count);
+    free(oversized);
+    claw_im_catalog_set_notice_callback(catalog, NULL, NULL);
+
+    char notice_file[IM_TEST_PATH_BYTES];
+    TEST_ASSERT(snprintf(notice_file, sizeof(notice_file), "%s/webim_notices/%s.json", s_catalog.dir, second->id) < (int)sizeof(notice_file));
+    TEST_ASSERT_EQUAL(0, access(notice_file, F_OK));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_delete_session(catalog, second->id));
+    TEST_ASSERT_NOT_EQUAL(0, access(notice_file, F_OK));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_delete(catalog));
+    free(first);
+    free(second);
 }

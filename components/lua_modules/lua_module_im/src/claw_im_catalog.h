@@ -242,6 +242,32 @@ void claw_im_catalog_notify(claw_im_catalog_handle_t handle);
 void claw_im_catalog_set_change_callback(claw_im_catalog_handle_t handle, void (*callback)(void *), void *ctx);
 
 /**
+ * @brief One Web delivery just stored beside a session transcript
+ *
+ *        session and text are borrowed and valid only for the duration of the notice callback.
+ */
+typedef struct {
+    char session[CLAW_SESSION_PUBLIC_ID_SIZE]; /*!< Public session id that received the delivery */
+    double id;                                 /*!< Id assigned in that session's delivery file */
+    double after;                              /*!< Transcript length when the delivery was stored */
+    const char *text;                          /*!< Delivery text */
+} claw_im_catalog_notice_t;
+
+/**
+ * @brief Register or clear the callback invoked after a Web delivery is stored
+ *
+ *        Echoes of the newest assistant message do not invoke this callback.
+ *        The callback runs without the catalog lock and may enqueue HTTP work.
+ *
+ * @param[in] handle    Catalog handle, NULL is ignored
+ * @param[in] callback  Notice callback, or NULL to clear
+ * @param[in] ctx       Borrowed user context passed to callback
+ */
+void claw_im_catalog_set_notice_callback(claw_im_catalog_handle_t handle,
+                                         void (*callback)(const claw_im_catalog_notice_t *notice, void *ctx),
+                                         void *ctx);
+
+/**
  * @brief Open a session, record activity, and submit a Web message event
  *
  * @param[in] handle      Catalog handle
@@ -262,9 +288,13 @@ esp_err_t claw_im_catalog_submit(claw_im_catalog_handle_t handle, const claw_im_
 /**
  * @brief Read paginated session history from the Agent runtime as JSON
  *
+ *        Adds a `notices` array of Web deliveries stored beside the transcript.
+ *        Each item is `{id, text, after}`, where `after` is the transcript length
+ *        when that delivery was stored. The array is empty when the session has none.
+ *
  * @note The caller owns *out and must free it with cJSON_Delete().
  *
- * @param[in]  handle      Catalog handle (unused)
+ * @param[in]  handle      Catalog handle. NULL still returns transcript history with an empty `notices` array
  * @param[in]  session_id  Numeric Agent session ID
  * @param[in]  before      History cursor offset
  * @param[in]  limit       Maximum number of history entries to fetch
@@ -279,6 +309,37 @@ esp_err_t claw_im_catalog_submit(claw_im_catalog_handle_t handle, const claw_im_
  *       - Others                    Error from claw_agent_session_read_history()
  */
 esp_err_t claw_im_catalog_read_history(claw_im_catalog_handle_t handle, uint32_t session_id, size_t before, size_t limit, cJSON **out);
+
+/**
+ * @brief Store one Web-channel delivery beside the matching session transcript
+ *
+ *        Selects the catalog entry with source `web`, the same chat_id, and the
+ *        greatest activity order. When the newest transcript message is already
+ *        this assistant text, nothing is stored. Otherwise the text is appended
+ *        to that session's delivery file. `after` is the transcript length at
+ *        this call. A session keeps at most 32 deliveries and drops the oldest.
+ *        A stored delivery runs the notice callback. An echo of the newest
+ *        assistant message stores nothing and runs the catalog change callback.
+ *
+ * @param[in] handle   Catalog handle
+ * @param[in] channel  Destination channel. Only "web" is accepted
+ * @param[in] chat_id  Destination chat id. Required, non-empty
+ * @param[in] text     Delivery text. Required, non-empty, at most 8192 bytes unless it
+ *                     matches the newest assistant message
+ *
+ * @return
+ *       - ESP_OK                  Stored, or recognized as the newest assistant message
+ *       - ESP_ERR_INVALID_ARG     handle, channel, chat_id, or text is NULL, text or chat_id is empty,
+ *                                 or channel is not "web"
+ *       - ESP_ERR_INVALID_STATE   handle is uninitialized
+ *       - ESP_ERR_NOT_FOUND       No Web session has this chat_id
+ *       - ESP_ERR_INVALID_SIZE    text exceeds 8192 bytes
+ *       - ESP_ERR_INVALID_RESPONSE Transcript history is missing a numeric total
+ *       - ESP_ERR_NO_MEM          Out of memory
+ *       - Others                  Error from claw_agent_session_read_history() or the delivery file write
+ */
+esp_err_t claw_im_catalog_deliver(claw_im_catalog_handle_t handle, const char *channel, const char *chat_id,
+                                  const char *text);
 
 #ifdef __cplusplus
 }

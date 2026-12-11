@@ -52,7 +52,7 @@ corepack pnpm dev
 - `event_publisher.publish()` 与原生 `emit_event` 共用可信因果深度及原始期限；Router 创建的 Lua Job 继承下一跳，循环发布不能重置八跳限制。
 - Router 在 DATA 主文件和备份缺失时读取 SYSTEM 恢复种子并持久化；Scheduler 定义缺失时只把 SYSTEM 种子加载到内存，管理修改时才保存定义。运行检查点位于 NVS。
 - 默认结果回调在独立结果线程校验原生来源、Session、request 与根事件身份后更新 Catalog 或回填 Scheduler。写盘不阻塞协调线程；回调信封仍计入额度。持久会话入站的 Catalog `note` 仍在入口同步写盘。
-- Web IM 输入经 HTTP / Catalog 与平台 IM 共用应用 Router 入口，保留所选 Session 并关联待响应请求。Catalog change 和 Gateway 的 web 后端 outbound 都能触发 `sessions.changed`；通知后浏览器读取 Session 历史。`OUTPUT_END` 在应用事件桥中先发布 Router 事件，不直接通知 Catalog。
+- Web IM 输入经 HTTP / Catalog 与平台 IM 共用应用 Router 入口，保留所选 Session 并关联待响应请求。Catalog change 触发 `sessions.changed`，通知后浏览器读取 Session 历史；Gateway 的 web 后端 outbound 交给 Catalog 投递，不在历史中的正文（如定时任务推送）存在会话投递文件中，推送 `webim.notice` 并随历史的 `notices` 返回。`OUTPUT_END` 在应用事件桥中先发布 Router 事件，不直接通知 Catalog。
 - 局部 Router stop 可以在后端仍在执行时设置取消标志并等待真实完成。应用关停则先停止并排空 Gateway 入站、发送与回调，成功后才停止 Router；任何阶段超时都会保留对象及依赖。
 
 ## EventRouter 隔离与回执
