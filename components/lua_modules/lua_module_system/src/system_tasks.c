@@ -50,8 +50,8 @@ static TaskStatus_t *system_task_snapshot(lua_State *L, UBaseType_t *count, void
     TaskStatus_t *tasks = lua_newuserdatauv(L, status_size + (size_t)capacity * configMAX_TASK_NAME_LEN, 0);
     char (*names)[configMAX_TASK_NAME_LEN] = (void *)((uint8_t *)tasks + status_size);
 
-    // pcTaskName borrows the TCB, which is freed once an exited task is reaped; copy it at once with a bounded read.
-    vTaskSuspendAll();
+    // pcTaskName borrows the TCB, which another core may free at any time since scheduler suspension is per core;
+    // copy it at once with a bounded read.
     *count = uxTaskGetSystemState(tasks, capacity, total);
     for (UBaseType_t i = 0; i < *count; i++) {
         const char *name = tasks[i].pcTaskName ? tasks[i].pcTaskName : "";
@@ -60,7 +60,6 @@ static TaskStatus_t *system_task_snapshot(lua_State *L, UBaseType_t *count, void
         names[i][length] = '\0';
         tasks[i].pcTaskName = names[i];
     }
-    (void)xTaskResumeAll();
     return tasks;
 }
 
