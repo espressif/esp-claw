@@ -756,3 +756,13 @@ esp_err_t app_runtime_time_changed(app_runtime_handle_t rt)
     claw_lifecycle_release(rt->lifecycle);
     return err;
 }
+
+esp_err_t app_runtime_reload_skills(app_runtime_handle_t rt)
+{
+    if (!rt || !claw_lifecycle_acquire(rt->lifecycle)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = claw_agent_skills_reload();
+    claw_lifecycle_release(rt->lifecycle);
+    return err;
+}

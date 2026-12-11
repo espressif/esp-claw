@@ -217,4 +217,5 @@ def cleanup(device: EdgeAgent, before: dict) -> list[str]:
     # Remove only the outermost new path; removing a directory takes everything below it.
     for path in sorted(p for p in added if p.rsplit('/', 1)[0] not in added):
         attempt(path, device.remove, path)
+    attempt('/api/skills/reload', device.request, 'POST', '/api/skills/reload', {})
     return errors
