@@ -11,9 +11,9 @@ Read, write, remove and rename files with the standard `io.open`, `os.remove` an
 | `get_root_dir()` | Return the writable DATA root path. |
 | `join_path(...)` | Join path strings, ignoring empty components and duplicate separators between components. Does not resolve `..` or create directories. |
 | `exists(path)` | Return whether the path exists. |
-| `stat(path)` | Return `{ type, size, mtime, mode }`, or `nil, detail` on failure. |
+| `stat(path)` | Return `{ type, size, mtime, mode }`, or `nil, detail` on failure; `type` is `"file"`, `"dir"` or `"other"`. |
 | `mkdir(path)` | Create a directory and any missing parents, like `mkdir -p`; return `true` on success or when it already exists as a directory. |
-| `listdir(path)` | Return entries with `name`, `type`, and, when available, `size`, `mtime`, and `mode`. |
+| `listdir(path)` | Return entries with `name` and, when the entry can be stat'ed, the `stat` fields `type`, `size`, `mtime`, and `mode`. |
 | `remove_tree(path)` | Recursively delete a DATA child path; return `true` if deleted or already missing, or `nil, detail` on failure. |
 | `get_free_space()` | Return `{ total, free, used }` in bytes for DATA storage. |
 | `format_data()` | Schedule erasing all DATA storage and restart the device to apply it; return `true`, or `nil, {code, message}`. Present only when the application supports formatting. |
