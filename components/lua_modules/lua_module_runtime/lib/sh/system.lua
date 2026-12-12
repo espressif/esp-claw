@@ -109,7 +109,7 @@ command("reboot", "reboot [-d SECONDS]: restart the device after SECONDS (defaul
     local options = parse("reboot", args, nil, "d")
     local seconds = tonumber(options.d or REBOOT_DEFAULT_SECONDS)
     if not seconds or seconds < 0 or seconds > REBOOT_MAX_SECONDS then
-        fail("reboot: invalid delay '%s'", tostring(options.d))
+        core.usage("reboot: invalid delay '%s'", tostring(options.d))
     end
     local system = need("system", "reboot")
     if not system.restart then
@@ -157,7 +157,7 @@ local function test(ctx, args)
     elseif #args == 3 and (args[2] == "=" or args[2] == "!=") then
         result = (args[1] == args[3]) == (args[2] == "=")
     else
-        fail("test: unsupported expression '%s'", table.concat(args, " "))
+        core.usage("test: unsupported expression '%s'", table.concat(args, " "))
     end
     return result ~= negate and 0 or 1
 end

@@ -11,7 +11,7 @@ local fail, ShError, commands = core.fail, core.ShError, core.commands
 -- Output keeps 1/N of the job's inline result limit as JSON escaping headroom, so it stays inline.
 local INLINE_HEADROOM_DIVISOR = 8
 local STATUS_FAILURE = core.STATUS_FAILURE
-local STATUS_USAGE = 2
+local STATUS_USAGE = core.STATUS_USAGE
 local STATUS_NOT_FOUND = 127
 local DEV_NULL = "/dev/null"
 
@@ -294,7 +294,7 @@ local function run_stage(ctx, stage, input, out)
         input = redirect(ctx, stage.redirects or {}, streams, files) or input
         local entry = commands[name]
         if not entry then
-            return STATUS_NOT_FOUND, string.format("sh: %s: command not found (run 'help')", name)
+            core.abort(STATUS_NOT_FOUND, "sh: %s: command not found (run 'help')", name)
         end
         local args = table.move(argv, 2, #argv, 1, {})
         for _, arg in ipairs(args) do
@@ -309,9 +309,10 @@ local function run_stage(ctx, stage, input, out)
     if not ok then
         if status == Full then
             status, message = STATUS_FAILURE, string.format("sh: output of '%s' exceeds %d bytes; filter it earlier", name, core.PIPE_MAX_BYTES)
-        elseif getmetatable(status) == ShError then
+        elseif getmetatable(status) == ShError and not status.status then
             status, message = STATUS_FAILURE, status.message
         else
+            -- Job terminations, bugs and aborts end the whole command line.
             for _, file in ipairs(files) do
                 file:close()
             end
@@ -379,7 +380,7 @@ local function shell(build, options, merged)
             error(status, 0)
         end
         emit(ctx, ctx.stderr, status.message)
-        status = STATUS_USAGE
+        status = status.status or STATUS_USAGE
     end
     local notes = ctx.stderr.parts
     if ctx.stdout.truncated then

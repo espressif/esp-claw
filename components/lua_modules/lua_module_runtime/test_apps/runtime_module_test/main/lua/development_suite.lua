@@ -236,6 +236,27 @@ assert(stdout == "hi\n" and stderr:find("^oops\nls: cannot access 'missing'") an
 stdout, stderr, status = sh.execute("cat big.txt", { cwd = root })
 assert(#stdout == limit - 1 and stderr:find("output truncated", 1, true) and status == 1)
 assert(select(3, sh.execute("nope", { cwd = root })) == 127 and select(3, sh.execute("echo 'x", { cwd = root })) == 2)
+-- Unsupported features stop the whole line and survive 2>/dev/null, so hidden stderr never reads as empty output.
+output, failure = sh.run("echo before; find . -printf x 2>/dev/null; echo after", { cwd = root })
+assert(output == nil and failure.status == 2 and failure.message:find("find: unsupported '-printf'", 1, true))
+assert(failure.output:find("^before\n") and not failure.output:find("after", 1, true))
+stdout, stderr, status = sh.execute("ls -R 2>/dev/null | sort; nope 2>/dev/null || echo fallback", { cwd = root })
+assert(stdout == "" and stderr:find("ls: unsupported option -R", 1, true) and status == 2)
+stdout, stderr, status = sh.execute("nope 2>/dev/null || echo fallback", { cwd = root })
+assert(stdout == "" and stderr:find("nope: command not found", 1, true) and status == 127)
+local hidden = assert(io.popen("sort -h sh_test/notes.txt 2>/dev/null"))
+assert(hidden:read("a") == "" and select(3, hidden:close()) == 2)
+local listed = run("find . -type f | sort")
+assert(listed:find("notes.txt", 1, true) and run("find . -type f -print 2>/dev/null | sort") == listed)
+for command, message in pairs({
+    ["find . -type f -print0 2>/dev/null | sort"] = "find: unsupported '-print0'",
+    ["find . -maxdepth 2>/dev/null | sort"] = "find: missing argument to '-maxdepth'",
+    ["head -n x notes.txt 2>/dev/null | sort"] = "head: invalid value 'x' for -n",
+    ["grep -e 2>/dev/null | sort"] = "grep: option -e requires a value",
+}) do
+    stdout, stderr, status = sh.execute(command, { cwd = root })
+    assert(stdout == "" and stderr:find(message, 1, true) and status == 2, command)
+end
 assert(select(2, pcall(function() return sh.exists(root) end)):find("sh has no command or function 'exists'", 1, true))
 assert(run("grep -c '%b()' notes.txt || true") == "0\n" and run("grep -c '[%]]' notes.txt || true") == "0\n")
 output, failure = sh.run("grep zzz notes.txt", { cwd = root })

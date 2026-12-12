@@ -114,7 +114,7 @@ command("tail", "tail [-n N | -n +K | -N] [-c +K] [FILE...]: +K starts at line o
     local options, operands = parse("tail", count_shorthand(args), nil, "nc")
     local list = core.sources(ctx, "tail", operands, input)
     if options.c then
-        local start = core.to_integer("tail", "-c", options.c:match("^%+(%d+)$") or fail("tail: -c takes +K, got '%s'", options.c), 1)
+        local start = core.to_integer("tail", "-c", options.c:match("^%+(%d+)$") or core.usage("tail: -c takes +K, got '%s'", options.c), 1)
         for index, source in ipairs(list) do
             core.banner(out, list, index)
             if source.text then
@@ -291,23 +291,33 @@ command("df", "df [-h]: DATA storage", function(ctx, args, _, out)
         total > 0 and (tonumber(space.used) or 0) * 100 / total or 0, ctx.storage.get_root_dir()))
 end)
 
-command("find", "find [PATH...] [-name GLOB] [-iname GLOB] [-type f|d] [-maxdepth N]", function(ctx, args, _, out)
+-- Tests that take a value; -print, the default action, takes none.
+local FIND_TESTS = {["-name"] = true, ["-iname"] = true, ["-type"] = true, ["-maxdepth"] = true}
+local FIND_PRINT = "-print"
+
+command("find", "find [PATH...] [-name GLOB] [-iname GLOB] [-type f|d] [-maxdepth N] [-print]", function(ctx, args, _, out)
     local roots, tests, max_depth, i = {}, {}, core.WALK_MAX_DEPTH, 1
     while i <= #args and args[i]:sub(1, 1) ~= "-" do
         roots[#roots + 1], i = args[i], i + 1
     end
     while i <= #args do
-        local test, value = args[i], args[i + 1] or fail("find: missing argument to '%s'", args[i])
-        if test == "-name" or test == "-iname" then
+        local test, value, step = args[i], args[i + 1], 2
+        if test == FIND_PRINT then
+            step = 1
+        elseif not FIND_TESTS[test] then
+            core.usage("find: unsupported '%s' (see 'find --help')", test)
+        elseif not value then
+            core.usage("find: missing argument to '%s'", test)
+        elseif test == "-name" or test == "-iname" then
             tests[test] = core.glob_pattern(test == "-iname" and value:lower() or value)
         elseif test == "-type" and (value == "f" or value == "d") then
             tests.type = value == "f" and "file" or "dir"
         elseif test == "-maxdepth" then
             max_depth = core.to_integer("find", "-maxdepth", value, 0, core.WALK_MAX_DEPTH)
         else
-            fail("find: unsupported '%s %s' (see 'find --help')", test, value)
+            core.usage("find: unsupported '%s %s' (see 'find --help')", test, value)
         end
-        i = i + 2
+        i = i + step
     end
     local function visit(path, entry)
         local name = core.basename(path)

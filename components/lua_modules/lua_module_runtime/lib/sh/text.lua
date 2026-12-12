@@ -217,12 +217,12 @@ end
 command("sort", "sort [-rnu] [-k N[,M]] [-t SEP] [FILE...]", function(ctx, args, input, out)
     local options, operands = parse("sort", args, "rnu", "kt")
     if options.t and #options.t ~= 1 then
-        fail("sort: -t takes one character")
+        core.usage("sort: -t takes one character")
     end
     local first, last = (options.k or "1"):match("^(%d+),?(%d*)$")
     first, last = tonumber(first), tonumber(last)
     if not first or first < 1 then
-        fail("sort: invalid key '%s'", options.k)
+        core.usage("sort: invalid key '%s'", options.k)
     end
     local rows, bytes = {}, 0
     for _, source in ipairs(core.sources(ctx, "sort", operands, input)) do
@@ -283,7 +283,7 @@ local function parse_ranges(list)
         first = dash and (tonumber(first) or (dash == "-" and 1))
         last = first and (dash == "" and first or tonumber(last) or math.huge)
         if not first or first < 1 or last < first then
-            fail("cut: invalid range '%s'", item)
+            core.usage("cut: invalid range '%s'", item)
         end
         ranges[#ranges + 1] = {first, last}
     end
@@ -482,7 +482,7 @@ local function parse_sed(script, extended)
         elseif item.kind == "" then
             fail("sed: missing command")
         else
-            fail("sed: unsupported command '%s'; only s, p, d and q are supported", item.kind)
+            core.usage("sed: unsupported command '%s'; only s, p, d and q are supported", item.kind)
         end
         local rest = script:match("^[ \t]*(.?)", i)
         if rest ~= "" and rest ~= ";" and rest ~= "\n" then

@@ -34,11 +34,16 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
   command runs; `/dev/null` discards. `#` starts a comment.
 - `&`, here-documents, unquoted `$`, backticks and parentheses are rejected; quote patterns such as
   `'end$'`. `cd` changes the directory for later commands of the same call.
-- Exit status: 0 success, 1 failure (`grep` without a match too), 2 syntax error, 127 unknown command.
+- Exit status: 0 success, 1 failure (`grep` without a match too), 2 syntax error or unsupported
+  feature, 127 unknown command.
 - Output is kept to 7/8 of `runtime.context().max_inline_result_bytes`, leaving room for JSON
   escaping. The rest is dropped while commands run to completion, followed by
   `[output truncated at N of TOTAL bytes; append '| tail -c +N+1' to read the rest ...]`.
-- `COMMAND --help` prints usage; `help` lists commands. Unsupported options fail.
+- `COMMAND --help` prints usage; `help` lists commands. Like a syntax error, an unknown command, an
+  unsupported option, an option with a missing or invalid value, or an unsupported `find` test,
+  `sed` command or `test` expression stops the whole command line, pipes included, and its message
+  reaches the caller's stderr even through `2>` or `2>/dev/null`: `run` returns it as `message`,
+  and `io.popen` and `os.execute` write it to the job output.
 
 ## Commands
 
@@ -47,7 +52,7 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
   `cp SOURCE... DEST` (files only), `mv SOURCE... DEST` (keeps an existing destination), `df [-h]`.
 - Text: `echo [-n]`, `grep [-ivnclqowhHFEPr] [-m N] [-A N] [-B N] [-C N] [-e PATTERN]... [PATTERN]`,
   `sed [-n] [-i] [-E] [-e SCRIPT]... [SCRIPT]`, `sort [-rnu] [-k N[,M]] [-t SEP]`,
-  `find [PATH...] [-name GLOB] [-iname GLOB] [-type f|d] [-maxdepth N]`, `uniq [-cd]`,
+  `find [PATH...] [-name GLOB] [-iname GLOB] [-type f|d] [-maxdepth N] [-print]`, `uniq [-cd]`,
   `cut -f LIST [-d SEP] | -c LIST`, `hexdump [-C] [-n LEN]`.
 - Control: `true`, `false`, `sleep SECONDS`, `test`/`[ ]` with `-e -f -d -s -n -z`, `=`, `!=`, `!`.
 - System: `date [+FORMAT]` (`os.date` format plus `%s`), `uptime`, `free [-h]`,

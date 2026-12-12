@@ -6,6 +6,7 @@ M.EDIT_MAX_BYTES = 262144
 M.CHUNK_BYTES = 16384
 M.WALK_MAX_DEPTH = 16
 M.STATUS_FAILURE = 1
+M.STATUS_USAGE = 2
 local WALK_MAX_ENTRIES = 4096
 local EDIT_NEW_SUFFIX = ".edit-new"
 local EDIT_OLD_SUFFIX = ".edit-old"
@@ -17,6 +18,17 @@ function M.fail(format, ...)
     error(setmetatable({message = string.format(format, ...)}, M.ShError), 0)
 end
 local fail = M.fail
+
+-- A command written in a way this subset cannot run (an unsupported feature, or an option with a missing or
+-- invalid value) stops the whole command line like a syntax error, and the message ignores 2> redirections,
+-- so a script that hides stderr cannot mistake it for empty output.
+function M.abort(status, format, ...)
+    error(setmetatable({message = string.format(format, ...), status = status}, M.ShError), 0)
+end
+
+function M.usage(format, ...)
+    M.abort(M.STATUS_USAGE, format, ...)
+end
 
 function M.need(name, command)
     local ok, module = pcall(require, name)
@@ -77,7 +89,7 @@ end
 function M.to_integer(command, option, value, min, max)
     local number = math.tointeger(tonumber(value))
     if not number or number < (min or 0) or (max and number > max) then
-        fail("%s: invalid value '%s' for %s", command, tostring(value), option)
+        M.usage("%s: invalid value '%s' for %s", command, tostring(value), option)
     end
     return number
 end
@@ -99,7 +111,7 @@ function M.parse(command, args, flags, values, lists)
                     local value = arg:sub(k + 1)
                     if value == "" then
                         i = i + 1
-                        value = args[i] or fail("%s: option -%s requires a value", command, c)
+                        value = args[i] or M.usage("%s: option -%s requires a value", command, c)
                     end
                     if lists and lists:find(c, 1, true) then
                         options[c] = options[c] or {}
@@ -111,7 +123,7 @@ function M.parse(command, args, flags, values, lists)
                 elseif c ~= "-" and flags and flags:find(c, 1, true) then
                     options[c], k = true, k + 1
                 else
-                    fail("%s: unsupported option %s (see '%s --help')", command, c == "-" and arg or "-" .. c, command)
+                    M.usage("%s: unsupported option %s (see '%s --help')", command, c == "-" and arg or "-" .. c, command)
                 end
             end
         else
