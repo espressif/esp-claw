@@ -228,6 +228,7 @@ export const zhCn: Dict = {
   webreqBochaKey: 'Bocha API Key',
   sectionWebReqNetwork: '网络请求',
   webreqBraveKey: 'Brave Search API Key',
+  webreqDeepseekKey: 'DeepSeek API Key',
   webreqTavilyKey: 'Tavily API Key',
   webreqHttpAllowlist: 'HTTP 白名单（域名/IP，逗号分隔）',
   webreqHttpAllowlistPlaceholder: 'api.example.com,*.example.org,203.0.113.10',

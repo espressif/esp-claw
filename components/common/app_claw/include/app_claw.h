@@ -53,6 +53,7 @@ typedef struct {
     char search_bocha_key[APP_CLAW_STR_LEN];
     char search_brave_key[APP_CLAW_STR_LEN];
     char search_tavily_key[APP_CLAW_STR_LEN];
+    char search_deepseek_key[APP_CLAW_STR_LEN];
     char search_http_allowlist[APP_CLAW_STR_LEN];
     char asr_provider[APP_CLAW_SHORT_STR_LEN];
     char asr_endpoint_provider[APP_CLAW_SHORT_STR_LEN];

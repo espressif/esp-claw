@@ -1,7 +1,7 @@
 ---
 {
   "name": "cap_web_search",
-  "description": "Search the public web for current information through the selected Bocha, Tavily, or Brave provider.",
+  "description": "Search the public web for current information through the selected Bocha, Tavily, Brave, or DeepSeek provider.",
   "metadata": {
     "cap_groups": [
      "cap_web_search"
@@ -24,7 +24,7 @@ Use this skill when the user needs current public web information that should be
 - `web_search`: search the web with the configured provider and return concise formatted results.
 
 ## Provider behavior
-- The runtime uses the explicitly selected `Bocha`, `Tavily`, or `Brave` provider.
+- The runtime uses the explicitly selected `Bocha`, `Tavily`, `Brave`, or `DeepSeek` provider.
 - Configure the provider and its API key in the web settings, then save and restart.
 - Missing keys or failed requests return an error; the runtime does not switch providers.
 

@@ -72,6 +72,7 @@ static const config_field_def_t CONFIG_FIELDS[] = {
     CONFIG_FIELD("search",       search_provider),
     CONFIG_FIELD("search",       search_bocha_key),
     CONFIG_FIELD("search",       search_tavily_key),
+    CONFIG_FIELD("search",       search_deepseek_key),
     CONFIG_FIELD("search",       search_http_allowlist),
 
     CONFIG_FIELD("capabilities", enabled_cap_groups),
@@ -198,6 +199,7 @@ static bool is_sensitive_config_field(const char *name)
         "search_brave_key",
         "search_tavily_key",
         "search_bocha_key",
+        "search_deepseek_key",
         NULL,
     };
 
@@ -424,10 +426,11 @@ static esp_err_t config_post_handler(httpd_req_t *req)
         cJSON *item = cJSON_GetObjectItemCaseSensitive(root, field->name);
         if (item && strcmp(field->name, "search_provider") == 0 &&
                 (!cJSON_IsString(item) || (strcmp(item->valuestring, "bocha") != 0 &&
-                 strcmp(item->valuestring, "tavily") != 0 && strcmp(item->valuestring, "brave") != 0))) {
+                 strcmp(item->valuestring, "tavily") != 0 && strcmp(item->valuestring, "brave") != 0 &&
+                 strcmp(item->valuestring, "deepseek") != 0))) {
             cJSON_Delete(root);
             free(config);
-            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "search_provider must be bocha/tavily/brave");
+            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "search_provider must be bocha/tavily/brave/deepseek");
         }
         if (!cJSON_IsString(item)) {
             continue;

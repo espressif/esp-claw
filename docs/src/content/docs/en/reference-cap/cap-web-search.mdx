@@ -12,7 +12,7 @@ Skill: <LinkToSource relativePath="components/claw_capabilities/cap_web_search/s
 
 ## Overview
 
-`cap_web_search` exposes the `web_search` tool to the LLM, allowing the Agent to search through an explicitly selected provider. It supports **Bocha**, **Tavily**, and **Brave Search**.
+`cap_web_search` exposes the `web_search` tool to the LLM, allowing the Agent to search through an explicitly selected provider. It supports **Bocha**, **Tavily**, **Brave Search**, and **DeepSeek**.
 
 ## Tool description
 
@@ -37,8 +37,9 @@ Returns formatted search result text containing titles, summaries, and links. By
 | Bocha | `bocha_key` | Bocha web search with summaries |
 | Tavily | `tavily_key` | Default for new configurations |
 | Brave Search | `brave_key` | Brave web search |
+| DeepSeek | `deepseek_key` | DeepSeek Search API with summaries; billed per successful request |
 
-Select the search provider in web settings (`search_provider`: `bocha` / `tavily` / `brave`), enter its key, save, and restart. Legacy settings without a saved selection retain Tavily or Brave according to the previous rules; saving fixes the selection.
+Select the search provider in web settings (`search_provider`: `bocha` / `tavily` / `brave` / `deepseek`), enter its key, save, and restart. Legacy settings without a saved selection retain Tavily or Brave according to the previous rules; saving fixes the selection. DeepSeek uses `https://api.deepseek.com/v1/tools/search` with a DeepSeek platform API key.
 
 <Aside type="note">
   The selected provider must have an API key. Missing keys or failed requests return an error without switching to another provider.
