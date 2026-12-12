@@ -23,7 +23,8 @@ bool http_server_path_is_safe(const char *path)
     return path && path[0] == '/' && strstr(path, "..") == NULL;
 }
 
-void http_server_url_decode_inplace(char *value)
+// In a URL path '+' is a literal character; only query strings use it for a space.
+static void url_decode_inplace(char *value, bool plus_is_space)
 {
     if (!value) {
         return;
@@ -64,7 +65,7 @@ void http_server_url_decode_inplace(char *value)
             continue;
         }
 
-        if (*src == '+') {
+        if (plus_is_space && *src == '+') {
             *dst++ = ' ';
             src++;
             continue;
@@ -74,6 +75,23 @@ void http_server_url_decode_inplace(char *value)
     }
 
     *dst = '\0';
+}
+
+void http_server_url_decode_inplace(char *value)
+{
+    url_decode_inplace(value, true);
+}
+
+esp_err_t http_server_uri_path_copy(const char *uri, char *path, size_t path_size)
+{
+    size_t length = strcspn(uri, "?#");
+    if (length >= path_size) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    memcpy(path, uri, length);
+    path[length] = '\0';
+    url_decode_inplace(path, false);
+    return ESP_OK;
 }
 
 esp_err_t http_server_query_get(httpd_req_t *req, const char *key, char *value, size_t value_size)

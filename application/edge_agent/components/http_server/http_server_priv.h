@@ -76,6 +76,8 @@ http_server_ctx_t *http_server_ctx(void);
 char *http_server_alloc_scratch_buffer(void);
 bool http_server_path_is_safe(const char *path);
 void http_server_url_decode_inplace(char *value);
+/* Copy the path part of a request URI, without query or fragment, and percent-decode it */
+esp_err_t http_server_uri_path_copy(const char *uri, char *path, size_t path_size);
 esp_err_t http_server_query_get(httpd_req_t *req, const char *key, char *value, size_t value_size);
 esp_err_t http_server_send_embedded_file(httpd_req_t *req,
                                          const uint8_t *start,

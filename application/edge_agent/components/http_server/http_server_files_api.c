@@ -168,8 +168,10 @@ no_memory:
 
 static esp_err_t file_download_handler(httpd_req_t *req)
 {
-    const char *relative_path = req->uri + strlen("/files");
-    if (!http_server_path_is_safe(relative_path)) {
+    char relative_path[HTTP_SERVER_PATH_MAX];
+    // Browsers percent-encode non-ASCII names; check safety only after decoding.
+    if (http_server_uri_path_copy(req->uri + strlen("/files"), relative_path, sizeof(relative_path)) != ESP_OK ||
+            !http_server_path_is_safe(relative_path)) {
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid path");
     }
 
