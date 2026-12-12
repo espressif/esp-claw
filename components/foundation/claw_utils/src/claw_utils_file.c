@@ -14,10 +14,18 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <dirent.h>
+
 #include "esp_log.h"
 
 #define CLAW_UTILS_FILE_MODE 0644
 #define CLAW_UTILS_DIR_MODE 0755
+
+#ifdef ESP_PLATFORM
+#define file_stat stat // Firmware filesystems do not implement symbolic links.
+#else
+#define file_stat lstat
+#endif
 
 static const char *TAG = "claw_utils_file";
 static const char s_temp_suffix[] = ".tmp";
@@ -266,4 +274,49 @@ FILE *claw_utils_file_create_exclusive(const char *path)
         errno = saved;
     }
     return file;
+}
+
+static esp_err_t remove_tree(const char *path, unsigned depth, unsigned max_depth)
+{
+    struct stat st;
+    if (file_stat(path, &st)) {
+        return errno == ENOENT ? ESP_OK : ESP_FAIL;
+    }
+    if (!S_ISDIR(st.st_mode)) {
+        return unlink(path) ? ESP_FAIL : ESP_OK;
+    }
+    if (depth > max_depth) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    DIR *dir = opendir(path);
+    if (!dir) {
+        return ESP_FAIL;
+    }
+    esp_err_t err = ESP_OK;
+    struct dirent *item;
+    while (err == ESP_OK && (item = readdir(dir))) {
+        if (!strcmp(item->d_name, ".") || !strcmp(item->d_name, "..")) {
+            continue;
+        }
+        char *child = NULL;
+        if (asprintf(&child, "%s/%s", path, item->d_name) < 0) {
+            err = ESP_ERR_NO_MEM;
+        } else {
+            err = remove_tree(child, depth + 1, max_depth);
+            free(child);
+        }
+    }
+    closedir(dir);
+    if (err == ESP_OK && rmdir(path)) {
+        err = ESP_FAIL;
+    }
+    return err;
+}
+
+esp_err_t claw_utils_file_remove_tree(const char *path, unsigned max_depth)
+{
+    if (!path || !path[0]) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return remove_tree(path, 0, max_depth);
 }
