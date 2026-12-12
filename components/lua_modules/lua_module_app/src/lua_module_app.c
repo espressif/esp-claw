@@ -5,7 +5,6 @@
  */
 #include "lua_module_app.h"
 #include "app_registry.h"
-#include "claw_paths.h"
 #include "claw_lua_value.h"
 #include "lauxlib.h"
 #include <string.h>
@@ -42,51 +41,6 @@ static int package_remove(lua_State *L)
     return package_change(L, true);
 }
 
-static int package_revision(lua_State *L)
-{
-    const char *id = luaL_checkstring(L, 1);
-    char revision[APP_PACKAGE_REVISION_SIZE];
-    esp_err_t err = app_registry_revision(id, revision);
-    if (err != ESP_OK) {
-        return claw_lua_module_error(L, err == ESP_ERR_NOT_FOUND ? "not_found" : "revision_failed", esp_err_to_name(err));
-    }
-    lua_pushstring(L, revision);
-    return 1;
-}
-
-static const char *store_stage(lua_State *L)
-{
-    const char *root = claw_paths_get(CLAW_PATH_DATA);
-    const char *job = claw_lua_runtime_job_id(L);
-    if (!root || !job) {
-        return NULL;
-    }
-    const char *path = lua_pushfstring(L, "%s/cache/app_store/staging/%s", root, job);
-    return claw_lua_runtime_path_access(L, path, true, true) ? path : NULL;
-}
-
-static int staged_revision(lua_State *L)
-{
-    const char *stage = store_stage(L);
-    if (!stage) {
-        return claw_lua_module_error(L, "denied", "staging directory is inaccessible");
-    }
-    app_package_handle_t package = NULL;
-    char revision[APP_PACKAGE_REVISION_SIZE];
-    esp_err_t err = app_package_create(&(app_package_config_t) {
-        .directory = stage
-    }, &package);
-    if (err == ESP_OK) {
-        err = app_package_revision(package, revision);
-    }
-    app_package_delete(package);
-    if (err != ESP_OK) {
-        return claw_lua_module_error(L, "revision_failed", esp_err_to_name(err));
-    }
-    lua_pushstring(L, revision);
-    return 1;
-}
-
 static int list_apps(lua_State *L)
 {
     char *json = NULL;
@@ -95,25 +49,6 @@ static int list_apps(lua_State *L)
         return claw_lua_module_error(L, "list_failed", esp_err_to_name(err));
     }
     claw_lua_json_push_owned(L, json);
-    return 1;
-}
-
-static int install_staged(lua_State *L)
-{
-    const char *id = luaL_checkstring(L, 1);
-    const char *stage = store_stage(L);
-    if (!stage) {
-        return claw_lua_module_error(L, "denied", "staging directory is inaccessible");
-    }
-    app_registry_install_result_t result;
-    claw_app_service_handle_t service = claw_lua_module_context(L, "app");
-    esp_err_t err = claw_app_service_install(service, &(app_registry_install_config_t) {
-        .app_id = id, .source_directory = stage
-    }, &result);
-    if (err != ESP_OK) {
-        return claw_lua_module_error(L, "install_failed", esp_err_to_name(err));
-    }
-    lua_pushstring(L, result.revision);
     return 1;
 }
 
@@ -225,8 +160,7 @@ static int command_result(lua_State *L)
 static int package_open(lua_State *L)
 {
     static const luaL_Reg functions[] = {{"publish", package_publish}, {"remove", package_remove},
-        {"install_staged", install_staged}, {"staged_revision", staged_revision}, {"list", list_apps},
-        {"revision", package_revision}, {"send_command", send_command},
+        {"list", list_apps}, {"send_command", send_command},
         {"receive_command", receive_command}, {"reply", reply_command}, {"command_result", command_result}, {NULL, NULL}
     };
     luaL_newlib(L, functions);

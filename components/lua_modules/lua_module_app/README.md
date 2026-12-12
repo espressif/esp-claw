@@ -6,7 +6,7 @@ A foreground or background App can call `app.send_command(target_id, command, pa
 
 The target root waits for `"inbox"`, takes `app.receive_command()` and processes `command` and `payload`. Use `app.reply(message.command_id, value)` when a reply was requested. The sender queries `app.command_result(id)` for `status` and the optional reply `value`. Messages stay with the original target instance. An offline target returns `not_running`, a full inbox returns `full` and an unauthorized source returns `denied`. An accepted message may still end with `not_delivered` or `unknown` if the target exits. Check the application's actual state before repeating a command with side effects.
 
-`app.list()` returns registry entries. The App Store downloads under the current job's DATA staging directory, obtains `app.staged_revision()` and commits through `app.install_staged(id)`. `app.revision(id)` returns the published package revision used during recovery.
+`app.list()` returns registry entries. Store Apps are installed, updated and removed through the [`pkg` module](../lua_module_pkg/README.md).
 
 `require("app").publish(id)` validates a complete existing DATA App package and
 refreshes its native registry. `require("app").remove(id)` removes a runtime package and
