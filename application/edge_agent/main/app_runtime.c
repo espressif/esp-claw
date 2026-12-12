@@ -347,6 +347,7 @@ static esp_err_t start_agent(app_runtime_handle_t rt, const llm_settings_t *llm)
         .persistence_dir = rt->paths.agent_root_dir,
         .skills_root_dir = rt->paths.skills_root_dir,
         .system_skills_root_dir = rt->paths.system_skills_root_dir,
+        .data_root_dir = claw_paths_get(CLAW_PATH_DATA),
         .lua_runtime = rt->lua,
         .resolve_tool_route = resolve_tool_route,
         .tool_route_ctx = rt->core.agent,

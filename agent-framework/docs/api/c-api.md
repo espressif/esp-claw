@@ -44,6 +44,7 @@ claw_agent_config_t config = {
     .persistence_dir = "/data/agent",
     .skills_root_dir = "/data/skills",
     .system_skills_root_dir = "/system/skills",
+    .data_root_dir = "/data",
     .lua_runtime = lua_runtime,
     .resolve_tool_route = resolve_tool_route,
     .tool_route_ctx = agent_service,

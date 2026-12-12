@@ -22,7 +22,7 @@ LAYOUTS = [
     ('lua_abi::JobSnapshot', 'claw_lua_job_snapshot_t', 'job_id status json length'),
     ('lua_abi::ToolRoute', 'claw_agent_tool_route_t', 'channel chat_id correlation_id request_id'),
     ('abi::ClawAgentConfig', 'claw_agent_config_t',
-     'api_key backend_type model base_url persistence_dir skills_root_dir system_skills_root_dir lua_runtime resolve_tool_route tool_route_ctx'),
+     'api_key backend_type model base_url persistence_dir skills_root_dir system_skills_root_dir data_root_dir lua_runtime resolve_tool_route tool_route_ctx'),
     ('abi::ClawAgentTurnStartedEvent', 'claw_agent_turn_started_event_t', 'turn_id origin source_turn_id'),
 ]
 

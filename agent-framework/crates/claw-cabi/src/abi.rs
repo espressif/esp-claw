@@ -21,6 +21,7 @@ pub struct ClawAgentConfig {
     pub persistence_dir: *const c_char,
     pub skills_root_dir: *const c_char,
     pub system_skills_root_dir: *const c_char,
+    pub data_root_dir: *const c_char,
     pub lua_runtime: *mut c_void,
     pub resolve_tool_route: Option<crate::lua_abi::ResolveRoute>,
     pub tool_route_ctx: *mut c_void,

@@ -21,14 +21,16 @@ enum Kind {
     Jobs,
 }
 
-pub(crate) fn lua_tool_group(host: LuaHost) -> ToolGroup {
+/// `data_root` is the writable DATA root that users call the data directory; when known, the tool descriptions
+/// and path rejections name it so the model need not guess.
+pub(crate) fn lua_tool_group(host: LuaHost, data_root: Option<&str>) -> ToolGroup {
     ToolGroup::new(
         "lua",
         true,
         [
-            Tool::from_async(LuaTool::new(Kind::Exec, host)),
-            Tool::from_detached(LuaTool::new(Kind::Run, host)),
-            Tool::from_async(LuaTool::new(Kind::Jobs, host)),
+            Tool::from_async(LuaTool::new(Kind::Exec, host, data_root)),
+            Tool::from_detached(LuaTool::new(Kind::Run, host, data_root)),
+            Tool::from_async(LuaTool::new(Kind::Jobs, host, data_root)),
         ],
     )
 }
@@ -37,20 +39,30 @@ struct LuaTool {
     kind: Kind,
     host: LuaHost,
     schema: String,
+    path_rule: String,
 }
 
 impl LuaTool {
-    fn new(kind: Kind, host: LuaHost) -> Self {
+    fn new(kind: Kind, host: LuaHost, data_root: Option<&str>) -> Self {
+        let path_rule = match data_root {
+            Some(root) => {
+                format!("an absolute Lua file under the DATA root {root} or under SYSTEM")
+            }
+            None => "an absolute DATA or SYSTEM Lua file".to_owned(),
+        };
+        let path_description = format!("Must be {path_rule}; at most 255 UTF-8 bytes.");
+        let exec_description = format!("Run Lua code or a file and wait for it. Returns the script's return value and its printed output (print, io.write, warn; head and tail kept when long). Return data as the value; print only progress or diagnostics. Large values come back as a result_ref file. Use lua_run for loops, UIs or long work.{}",
+            data_root.map_or(String::new(), |root| format!(" User files, the data directory, live under {root}.")));
         let (name, description, properties, required) = match kind {
-            Kind::Exec => ("lua_exec", "Run Lua code or a file and wait for it. Returns the script's return value and its printed output (print, io.write, warn; head and tail kept when long). Return data as the value; print only progress or diagnostics. Large values come back as a result_ref file. Use lua_run for loops, UIs or long work.", json!({
+            Kind::Exec => ("lua_exec", exec_description.as_str(), json!({
                 "code":{"type":"string","description":"Lua source; supply exactly one of code or path (max 64 KiB)."},
-                "path":{"type":"string","description":"Absolute DATA or SYSTEM Lua file; at most 255 UTF-8 bytes."},
+                "path":{"type":"string","description":path_description},
                 "args":{"description":"JSON input available as args; at most 64 KiB."},
                 "timeout_ms":{"type":"integer","minimum":0,"maximum":u32::MAX,"description":"Omit for host default; 0 runs until cancelled."},
                 "approve":approve_schema()
             }), json!([])),
             Kind::Run => ("lua_run", "Start a Lua file in the background and return its job_id at once; the result, with printed output, arrives later as this call's completion. Replacing a running named/exclusive job requests cancellation and returns busy until cleanup finishes.", json!({
-                "path":{"type":"string","description":"Absolute DATA or SYSTEM Lua file; at most 255 UTF-8 bytes."},
+                "path":{"type":"string","description":path_description},
                 "args":{"description":"JSON input available as args; at most 64 KiB."},
                 "timeout_ms":{"type":"integer","minimum":0,"maximum":u32::MAX},
                 "name":{"type":"string","maxLength":31},
@@ -71,7 +83,12 @@ impl LuaTool {
         };
         let schema = json!({"type":"function","function":{"name":name,"description":description,
             "parameters":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}}).to_string();
-        Self { kind, host, schema }
+        Self {
+            kind,
+            host,
+            schema,
+            path_rule,
+        }
     }
 
     async fn exec(&self, call: &ToolInvocation) -> ToolResult<ToolOutput> {
@@ -103,7 +120,8 @@ impl LuaTool {
             capture_output: true,
             ..LuaRequest::default()
         };
-        let (_, completion) = self.host.submit(request, context)?;
+        let path_rule = path.is_some().then_some(self.path_rule.as_str());
+        let (_, completion) = self.host.submit(request, context, path_rule)?;
         compact_output(completion.await?, View::Exec)
     }
 
@@ -139,7 +157,7 @@ impl LuaTool {
             capture_output: true,
             ..LuaRequest::default()
         };
-        let (id, completion) = self.host.submit(request, context)?;
+        let (id, completion) = self.host.submit(request, context, Some(&self.path_rule))?;
         Ok(DetachedTool::new(
             output(json!({"accepted":true,"job_id":id}).to_string()),
             Box::pin(async move { compact_output(completion.await?, View::Job) }),

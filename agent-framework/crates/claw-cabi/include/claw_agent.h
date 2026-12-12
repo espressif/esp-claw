@@ -87,6 +87,8 @@ typedef struct {
                                                          scanned before system_skills_root_dir */
     const char *system_skills_root_dir;             /*!< Optional read-only firmware skills root, e.g. "/system/skills";
                                                          scanned after skills_root_dir */
+    const char *data_root_dir;                      /*!< Optional writable DATA root that users call the data
+                                                         directory; named in the Lua tool descriptions and path errors */
     struct claw_lua_runtime_t *lua_runtime;         /*!< Required borrowed Lua runtime; must outlive Agent deinit and
                                                          pending callbacks. Stop Agent before stopping Lua runtime */
     claw_agent_resolve_route_fn_t resolve_tool_route; /*!< Required host callback for asynchronous tool route resolution */

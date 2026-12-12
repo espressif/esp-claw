@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const ESP_OK: c_int = 0;
+const ESP_ERR_INVALID_ARG: c_int = 0x102;
 pub(crate) const ESP_ERR_NOT_FOUND: c_int = 0x105;
 const ESP_ERR_NOT_FINISHED: c_int = 0x10c;
 
@@ -193,10 +194,13 @@ impl LuaHost {
         Ok(receiver)
     }
 
+    /// `path_rule` describes the accepted script paths for a path request; the runtime rejects a path outside them
+    /// as an invalid argument, and the error then says what a valid path is.
     pub(crate) fn submit(
         self,
         mut request: LuaRequest,
         context: Arc<InvocationContext>,
+        path_rule: Option<&str>,
     ) -> ToolResult<(String, ToolCompletionFuture)> {
         let (sender, receiver) = oneshot::channel();
         let completion = Box::new(JobCompletion {
@@ -213,7 +217,13 @@ impl LuaHost {
         };
         if error != ESP_OK {
             drop(unsafe { Box::from_raw(raw) });
-            return Err(native_error("submit Lua job", error));
+            return Err(match path_rule {
+                Some(rule) if error == ESP_ERR_INVALID_ARG => ToolError::InvalidArguments(format!(
+                    "Lua job rejected (native error 0x{error:x}); path must be {rule}"
+                ))
+                .into(),
+                _ => native_error("submit Lua job", error),
+            });
         }
         // Success guarantees a bounded, terminated native-generated ID.
         let id = unsafe { CStr::from_ptr(id.as_ptr()) }.to_owned();

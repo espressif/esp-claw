@@ -361,6 +361,7 @@ fn init(config: *const ClawAgentConfig) -> Result<(), CabiError> {
             .filter(|s| !s.trim().is_empty()),
         skill_roots,
     };
+    let data_root = optional_string(config.data_root_dir)?.filter(|s| !s.trim().is_empty());
 
     let _guard = lock_runtime();
     if !RUNTIME.load(Ordering::Acquire).is_null() {
@@ -376,7 +377,7 @@ fn init(config: *const ClawAgentConfig) -> Result<(), CabiError> {
     // Agent construction registers the fixed Lua tool group and can
     // checkpoint deep serde/filesystem state. Keep it off ESP-IDF's small
     // caller task stack, but complete it as part of `init`, not `start`.
-    let agent = bootstrap_agent(api, persistence, lua_host)?;
+    let agent = bootstrap_agent(api, persistence, lua_host, data_root)?;
     let runtime = Box::new(RuntimeController {
         agent,
         started: false,
@@ -447,6 +448,7 @@ fn bootstrap_agent(
     api: Option<ClawApiConfig>,
     persistence: AgentPersistenceConfig,
     lua_host: LuaHost,
+    data_root: Option<String>,
 ) -> Result<DeviceAgent, CabiError> {
     let (result_tx, result_rx) = mpsc::sync_channel(1);
     let worker = EspIdfThread::spawn_worker(
@@ -455,7 +457,7 @@ fn bootstrap_agent(
         Priority::Normal,
         CoreAffinity::Any,
         move || {
-            let result = build_agent(api, persistence, lua_host);
+            let result = build_agent(api, persistence, lua_host, data_root.as_deref());
             let _ = result_tx.send(result);
         },
     )
@@ -470,8 +472,9 @@ fn build_agent(
     api: Option<ClawApiConfig>,
     persistence: AgentPersistenceConfig,
     lua_host: LuaHost,
+    data_root: Option<&str>,
 ) -> Result<DeviceAgent, CabiError> {
-    let tool_groups = [lua_tool_group(lua_host)];
+    let tool_groups = [lua_tool_group(lua_host, data_root)];
     let agent = DeviceAgent::with_tool_groups::<EspIdfThread, EspIdfExecutor>(
         EspIdfFs,
         persistence,
