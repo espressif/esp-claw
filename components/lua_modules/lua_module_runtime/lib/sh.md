@@ -1,8 +1,8 @@
 # sh
 
 `require("sh")` runs a small POSIX shell subset and returns its text output. It is pure Lua over
-`io`, `os` and `storage`; `sleep`, system and network commands also need `time`, `system`, `net`
-and, for `curl` and `wget`, `http`.
+`io`, `os`, `storage` and `runtime.regex`; `sleep`, system and network commands also need `time`,
+`system`, `net` and, for `curl` and `wget`, `http`.
 Prefer it for ad-hoc file operations such as `mkdir -p`, `ls`, `cp` and `rm -r`. For structured
 data call native APIs such as `storage.listdir`, `system.tasks` and `net.ping`.
 
@@ -45,7 +45,7 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
 - Files: `pwd`, `cd`, `ls [-alh]`, `cat [-n]`, `head [-n N | -N] [-c BYTES]`,
   `tail [-n N | -n +K | -N] [-c +K]`, `wc [-lwc]`, `mkdir [-p]`, `rm [-rf]`, `touch`,
   `cp SOURCE... DEST` (files only), `mv SOURCE... DEST` (keeps an existing destination), `df [-h]`.
-- Text: `echo [-n]`, `grep [-ivnclqowhHFEr] [-m N] [-A N] [-B N] [-C N] [-e PATTERN]... [PATTERN]`,
+- Text: `echo [-n]`, `grep [-ivnclqowhHFEPr] [-m N] [-A N] [-B N] [-C N] [-e PATTERN]... [PATTERN]`,
   `sed [-n] [-i] [-E] [-e SCRIPT]... [SCRIPT]`, `sort [-rnu] [-k N[,M]] [-t SEP]`,
   `find [PATH...] [-name GLOB] [-iname GLOB] [-type f|d] [-maxdepth N]`, `uniq [-cd]`,
   `cut -f LIST [-d SEP] | -c LIST`, `hexdump [-C] [-n LEN]`.
@@ -64,16 +64,15 @@ fields N to the end of the line.
 
 ### Patterns
 
-`grep` and `sed` use Lua patterns: `%d`, `%a`, `%w`, `%s` classes, `%.` for a literal dot, `.-`
-for a lazy match, `( )` captures, `^` and `$` anchors. Backslash escapes, `[[:alpha:]]` classes,
-`{n,m}` repetition and quantifiers after `( )` are regex syntax and fail with a hint instead of
-silently matching something else. An unbalanced `(` or `)`, an unclosed `[` or a trailing `%`
-fails before any line is read; write `%(`, `%)`, `%[` or `%%` for the literal character. `grep -F` matches literal text. Several `-e` patterns match any
-of them; `-E` also splits a pattern at top-level `|` into alternatives.
+`grep` and `sed` use POSIX regular expressions through `runtime.regex`: basic syntax by default and
+extended syntax with `-E` (`grep -P` and `sed -r` mean the same). Basic syntax also accepts the GNU
+`\|`, `\+` and `\?`. Both accept `\d`, `\w`, `\s` and their negations, `\b`, `\<` and `\>`;
+`\d`, `\w` and `\s` also work inside `[ ]`. Back-references, lookaround, `(?...)` groups and lazy quantifiers such as `.*?` fail
+with a hint before any line is read. `grep -F` matches literal text; several `-e` patterns match any of them.
 
 - `grep`: `-w` matches whole words, `-o` prints each matched part, `-q` only sets the status,
   `-A`/`-B`/`-C N` print context lines (`-` after the line number, `--` between groups),
-  `-h`/`-H` drop or force the file name prefix.
+  `-h`/`-H` drop or force the file name prefix, `-i` ignores case.
 - `sed` scripts hold commands separated by `;` or newlines: `s/PATTERN/REPLACEMENT/[gp]`, `p`,
   `d` and `q`, each with an optional address `N`, `$` or `/PATTERN/`, or a range `A,B`.
   Any character can delimit `s`. In the replacement `&` is the match and `\1`-`\9` the captures.
