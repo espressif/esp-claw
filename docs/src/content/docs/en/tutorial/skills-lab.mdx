@@ -10,15 +10,30 @@ import { LinkCard } from 'starlight-theme-nova/components'
 
 ESP-Claw Skills Lab is a community platform for sharing ESP-Claw Skills. You can find a variety of ESP-Claw Skills and Lua scripts there, and share your own Skills and Lua scripts with others.
 
-## Install a Skill or Lua Script from Skills Lab on Your Device
+## Install Apps and Skills on Your Device
 
-ESP-Claw includes a built-in Skill for installing Skills from Skills Lab. Follow the instructions on Skills Lab and send the prompt to ESP-Claw, then ESP-Claw can automatically install the Skill or Lua script from Skills Lab.
+There are two ways to install, and both show installs in progress:
+
+- **App Store**: open "App Store" in the device Launcher, browse the Apps and Skills tabs, and tap Install on a detail page. Downloads run in the background and continue after the store closes; the Installed tab lists packages installed from the store and checks for updates or uninstalls them.
+- **Ask ESP-Claw**: the built-in `skills_lab` Skill searches, installs, updates and uninstalls. Follow the instructions on Skills Lab and send the prompt to ESP-Claw, or simply say "install the weather clock from Skills Lab".
+
+A package has at most 64 files, each up to 512 KiB and 2 MiB in total. Close a running App before updating or uninstalling it. The store address is set by the Kconfig option `CONFIG_APP_PKG_SERVER_URL`.
 
 <Aside type="caution" title="Security Reminder">
 
 The Skills and Lua scripts on Skills Lab are provided by third parties. They may contain malicious code that could damage the device filesystem or leak sensitive credentials. We recommend carefully reviewing the contents of a Skill or Lua script before installing it.
 
 </Aside>
+
+## Publish Apps and Skills from Your Device
+
+Apps and Skills created on the device, for example by ESP-Claw, can be published to Skills Lab directly:
+
+1. Sign in: tap Sign in on the Me tab of the App Store, or ask ESP-Claw to sign in to Skills Lab. The device shows a short code and an address; open the address on a phone or computer, sign in and approve the code. The access token is kept in NVS as a secret setting.
+2. Publish: pick an App or Skill on the Me tab and tap Publish twice to confirm, or ask ESP-Claw to publish it. The device packs and uploads it and submits it for review; once approved it appears in the store.
+3. Versions: the first release is 1.0.0 and later ones bump the patch number; ESP-Claw can also set a version and release notes. While another version of the project is under review, the new one is saved as a draft that can be submitted on the Skills Lab website.
+
+Only the author of a store package can publish new versions of it. The Services page of the web configuration shows the signed-in account and signs out, which also revokes the device's access token.
 
 ## Contribute Skills or Lua Scripts to Skills Lab
 

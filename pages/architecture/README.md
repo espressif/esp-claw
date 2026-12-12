@@ -39,6 +39,7 @@ corepack pnpm dev
 | `web_im` / `web_im_details` / `web_im_output` | Web IM 提交、Catalog 通知和 web 后端通知 |
 | `automation_sources` | Scheduler、启动与显式事件发布 |
 | `storage` / `ownership` | 存储位置与源码职责 |
+| `packages` / `app_packages` / `skill_packages` / `store_packages` | App 与 Skill 注册表，以及 Skills Lab 商店的安装、登录与发布 |
 | `component_dependencies` | 主要组件的源码组合与选定直接构建依赖（CMake / 组件清单） |
 | `build_pipeline` | 固件、SYSTEM 与 DATA 初始镜像 |
 

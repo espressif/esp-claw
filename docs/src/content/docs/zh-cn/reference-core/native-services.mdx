@@ -18,8 +18,9 @@ import LinkToSource from '@/components/LinkToSource.astro';
 | Scheduler/time sync | 持久定义、tick、原生时钟同步 |
 | Lua runtime | VM、任务、取消、日志、带作用域的结果 |
 | MCP server | HTTP/mDNS 生命周期、脚本导出、客户端会话 |
+| 包管理器 | Skills Lab 目录缓存、后台下载安装、账号登录与发布 |
 
-每个可替换服务在其模块内有一个拥有者对象（`claw_im_host`、`claw_scheduler_service`、`claw_time_sync_service`、`claw_mcp_service`），负责应用组件设置并发布借用的 `claw_service_ref`；应用以显式路径和限额创建它们并注入回调。
+每个可替换服务在其模块内有一个拥有者对象（`claw_im_host`、`claw_scheduler_service`、`claw_time_sync_service`、`claw_mcp_service`、`claw_pkg`），负责应用组件设置并发布借用的 `claw_service_ref`；应用以显式路径和限额创建它们并注入回调。
 
 启动在接受工作前注册模块。关闭先停止接收新工作、停止生产者、请求取消、等待相关工作退出，再释放拥有者。超时会保留仍被使用的对象供后续清理，不强行删除仍访问共享状态的任务。
 

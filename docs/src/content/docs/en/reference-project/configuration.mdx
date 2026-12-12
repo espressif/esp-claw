@@ -42,6 +42,7 @@ Each component defines its fields, defaults, capacities, and validation; the app
 | `web_search`, `http_policy` | New settings on the next call; in-flight calls retain their snapshot |
 | `scheduler`, `time_sync`, `mcp_server` | Start or stop native services at runtime |
 | `time` | Update timezone and refresh schedule calculations |
+| `skills_lab` | Skills Lab sign-in written by sign-in and sign-out; the access token is a secret, and clearing it signs the device out at once |
 
 Wi-Fi changes may disconnect the page briefly. Station testing waits up to 20 seconds; failure restores the prior settings, and reconnecting may take additional time. Reconnect and inspect configuration if the result remains unconfirmed.
 When the corresponding search or HTTP Lua module is not compiled into the firmware, settings are saved as inactive; enable that module in Kconfig and rebuild to use them. Switches for components absent from the firmware are disabled.

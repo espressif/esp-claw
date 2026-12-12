@@ -13,6 +13,8 @@ return require("skill").publish("example_skill")
 
 Create a complete package in DATA `skills/<id>/` or `apps/<id>/` using storage operations. `skill.publish(id)` and `app.publish(id)` validate it and refresh the corresponding package registry. They return `{skill_id=id}` or `{app_id=id}`. Publishing neither downloads files nor launches an App.
 
+Installing and updating from Skills Lab, and publishing packages to the store, use the `pkg` module and the built-in `skills_lab` Skill; see [Skills Lab](@lang/tutorial/skills-lab).
+
 `skill.remove(id)` and `app.remove(id)` remove runtime packages. SYSTEM packages are read-only. IDs accept 1–63 characters from letters, digits, `_`, and `-`. Native failures return `nil, {code, message}`; storage failure can leave a partially removed package.
 
 Skill publication/removal immediately refreshes the shared Rust Agent catalog; `skill_reload` is only needed after external file changes. Skill activation loads instructions; it does not add model tools, enable modules, or grant permissions. System UI Launcher and MCP launch Apps through the shared native App service. Apps and Skills own separate files and must not depend on each other’s resources.
