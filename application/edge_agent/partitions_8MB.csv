@@ -2,6 +2,7 @@
 nvs,       data, nvs,     0xA000,   0x6000
 otadata,   data, ota,     0x10000,  0x2000
 phy_init,  data, phy,     0x12000,  0x1000
-ota_0,     app,  ota_0,         ,   4608K
+# The package manager outgrew 4608K. 128K is taken from storage.
+ota_0,     app,  ota_0,         ,   4736K
 system,    data, fat,           ,   2752K
-storage,   data, fat,           ,   704K
+storage,   data, fat,           ,   576K
