@@ -509,10 +509,12 @@ esp_err_t claw_event_router_get_rule_json(claw_event_router_handle_t h, const ch
 }
 
 esp_err_t router_edit_rule_json(claw_event_router_handle_t h, router_rule_edit_t edit, const char *input,
-                               const char *before_rule_id, router_rule_error_t *detail)
+                                const char *before_rule_id, router_rule_error_t *detail)
 {
     if (detail) {
-        *detail = (router_rule_error_t){0};
+        *detail = (router_rule_error_t) {
+            0
+        };
     }
     if (!h || !input || !input[0]) {
         return ESP_ERR_INVALID_ARG;
