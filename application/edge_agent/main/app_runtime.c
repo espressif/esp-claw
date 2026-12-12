@@ -13,6 +13,7 @@
 #include "app_bridges.h"
 #include "app_cli.h"
 #include "app_lua_modules.h"
+#include "app_pkg.h"
 #include "app_registry.h"
 #include "app_ui.h"
 #include "audio_hub.h"
@@ -31,6 +32,7 @@
 #include "qq_settings.h"
 #include "scheduler_settings.h"
 #include "sdkconfig.h"
+#include "skills_lab_settings.h"
 #include "telegram_settings.h"
 #include "time_sync_settings.h"
 #include "wechat_settings.h"
@@ -60,6 +62,8 @@ typedef struct {
     char system_apps_root_dir[APP_PATH_LEN];
     char im_attachment_root[APP_PATH_LEN];
     char lua_results_dir[APP_PATH_LEN];
+    char pkg_data_dir[APP_PATH_LEN];
+    char pkg_cache_dir[APP_PATH_LEN];
     char im_catalog_path[APP_FILE_PATH_LEN];
     char router_rules_path[APP_FILE_PATH_LEN];
     char router_recovery_path[APP_FILE_PATH_LEN];
@@ -78,6 +82,7 @@ typedef struct {
     scheduler_settings_t scheduler;
     time_sync_settings_t time_sync;
     mcp_server_settings_t mcp_server;
+    skills_lab_settings_t skills_lab;
 } app_startup_settings_t;
 
 struct app_runtime_t {
@@ -94,6 +99,7 @@ struct app_runtime_t {
     claw_time_sync_service_handle_t time_sync;
     claw_mcp_service_handle_t mcp;
     mcp_mdns_handle_t mcp_discovery;
+    app_pkg_handle_t pkg;
     app_lua_modules_handle_t modules;
     app_cli_handle_t cli;
     http_server_runtime_t http; // Filled before admission opens
@@ -121,6 +127,8 @@ static esp_err_t build_storage_paths(app_storage_paths_t *paths)
         APP_PATH(CLAW_PATH_SYSTEM, "apps", system_apps_root_dir),
         APP_PATH(CLAW_PATH_DATA, "inbox", im_attachment_root),
         APP_PATH(CLAW_PATH_DATA, "lua_results", lua_results_dir),
+        APP_PATH(CLAW_PATH_DATA, "pkg", pkg_data_dir),
+        APP_PATH(CLAW_PATH_DATA, "cache/pkg", pkg_cache_dir),
         APP_PATH(CLAW_PATH_DATA, "agent/ui_sessions.json", im_catalog_path),
         APP_PATH(CLAW_PATH_DATA, "router_rules/router_rules.json", router_rules_path),
         APP_PATH(CLAW_PATH_SYSTEM, ".recovery/router_rules/router_rules.json", router_recovery_path),
@@ -161,6 +169,7 @@ static esp_err_t read_startup_settings(app_config_handle_t settings, app_startup
         APP_SETTING("scheduler", scheduler_settings_schema, scheduler),
         APP_SETTING("time_sync", time_sync_settings_schema, time_sync),
         APP_SETTING("mcp_server", mcp_server_settings_schema, mcp_server),
+        APP_SETTING("skills_lab", skills_lab_settings_schema, skills_lab),
     };
     for (size_t i = 0; i < sizeof(items) / sizeof(items[0]); ++i) {
         void *value = (char *)out + items[i].offset;
@@ -225,6 +234,21 @@ static esp_err_t create_services(app_runtime_handle_t rt, const app_startup_sett
     time_sync.on_sync_success_ctx = &rt->core;
     ESP_RETURN_ON_ERROR(claw_time_sync_service_create(&time_sync, &rt->time_sync), TAG, "Create time sync service");
 #endif
+#if CONFIG_APP_PKG
+    const app_pkg_config_t pkg = {
+        .server_url = CONFIG_APP_PKG_SERVER_URL,
+        .data_dir = rt->paths.pkg_data_dir,
+        .cache_dir = rt->paths.pkg_cache_dir,
+        .apps = rt->apps,
+        .apps_root = rt->paths.apps_root_dir,
+        .system_apps_root = rt->paths.system_apps_root_dir,
+        .skills_root = rt->paths.skills_root_dir,
+        .system_skills_root = rt->paths.system_skills_root_dir,
+        .settings = rt->settings,
+        .credential = &settings->skills_lab,
+    };
+    ESP_RETURN_ON_ERROR(app_pkg_create(&pkg, &rt->pkg), TAG, "Create package manager");
+#endif
     (void)settings;
     return ESP_OK;
 }
@@ -285,6 +309,9 @@ static esp_err_t install_lua_modules(app_runtime_handle_t rt, const app_startup_
                              .time_sync = rt->time_sync ? claw_time_sync_service_get_ref(rt->time_sync) : NULL,
                              .mcp_server = rt->mcp ? claw_mcp_service_get_ref(rt->mcp) : NULL,
                              .mcp_discovery = rt->mcp_discovery,
+#if CONFIG_APP_PKG
+                             .pkg = app_pkg_get_ref(rt->pkg),
+#endif
                              .llm = &settings->llm,
                              .search = &settings->search,
                              .http = &settings->http,
@@ -428,6 +455,9 @@ static esp_err_t start_inner(app_runtime_handle_t rt, const app_startup_settings
 #endif
         .router = rt->core.router,
         .scheduler = rt->core.scheduler ? claw_scheduler_service_get_ref(rt->core.scheduler) : NULL,
+#if CONFIG_APP_PKG
+        .pkg = rt->pkg ? app_pkg_get_ref(rt->pkg) : NULL,
+#endif
     };
     return ESP_OK;
 }
@@ -469,6 +499,12 @@ static esp_err_t drain(void *ctx, int64_t deadline)
     if (rt->lua) {
         ESP_RETURN_ON_ERROR(claw_lua_runtime_cancel_all(rt->lua, NULL, &shutdown), TAG, "Cancel Lua work");
     }
+#if CONFIG_APP_PKG
+    // Installs publish through the Agent and App service, so the worker stops before them.
+    if (rt->pkg) {
+        ESP_RETURN_ON_ERROR(app_pkg_stop(rt->pkg, REMAINING()), TAG, "Drain package jobs");
+    }
+#endif
     if (rt->core.agent) {
         ESP_RETURN_ON_ERROR(agent_host_stop(rt->core.agent, REMAINING()), TAG, "Drain Agent streams");
     }
@@ -492,6 +528,12 @@ static esp_err_t drain(void *ctx, int64_t deadline)
         app_lua_modules_delete(rt->modules);
         rt->modules = NULL;
     }
+#if CONFIG_APP_PKG
+    if (rt->pkg) {
+        ESP_RETURN_ON_ERROR(app_pkg_delete(rt->pkg), TAG, "Delete package manager");
+        rt->pkg = NULL;
+    }
+#endif
     if (rt->core.router) {
         ESP_RETURN_ON_ERROR(claw_event_router_delete(rt->core.router), TAG, "Delete router");
         rt->core.router = NULL;
@@ -546,6 +588,17 @@ static esp_err_t configure_llm(app_runtime_handle_t rt, const llm_settings_t *ll
     return claw_agent_link_api(&api, CLAW_AGENT_API_PURPOSE_ROOT_AGENT, true);
 }
 
+static esp_err_t configure_skills_lab(app_runtime_handle_t rt, const skills_lab_settings_t *settings)
+{
+#if CONFIG_APP_PKG
+    return rt->pkg ? app_pkg_apply_credential(rt->pkg, settings) : ESP_ERR_NOT_SUPPORTED;
+#else
+    (void)rt;
+    (void)settings;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
+}
+
 // Each binding applies only under a lease; without one the change is saved for the next boot.
 #define LIVE_APPLY(name, call)                                                                                         \
     static esp_err_t apply_##name(const void *next, const void *previous, void *ctx)                                   \
@@ -569,6 +622,7 @@ LIVE_APPLY(scheduler, rt->core.scheduler ? claw_scheduler_service_apply_settings
            : ESP_ERR_NOT_SUPPORTED)
 LIVE_APPLY(time_sync, rt->time_sync ? claw_time_sync_service_apply_settings(rt->time_sync, next) : ESP_ERR_NOT_SUPPORTED)
 LIVE_APPLY(mcp_server, rt->mcp ? claw_mcp_service_apply_settings(rt->mcp, next) : ESP_ERR_NOT_SUPPORTED)
+LIVE_APPLY(skills_lab, configure_skills_lab(rt, next))
 #undef LIVE_APPLY
 
 // Components that are not compiled in are reported unavailable by the catalogue.
@@ -579,7 +633,7 @@ static const struct {
     {"llm", apply_llm},          {"im.telegram", apply_telegram}, {"im.qq", apply_qq},
     {"im.feishu", apply_feishu}, {"im.wechat", apply_wechat},     {"web_search", apply_search},
     {"http_policy", apply_http}, {"scheduler", apply_scheduler},  {"time_sync", apply_time_sync},
-    {"mcp_server", apply_mcp_server},
+    {"mcp_server", apply_mcp_server}, {"skills_lab", apply_skills_lab},
 };
 
 static esp_err_t bind_settings(app_config_handle_t settings, app_runtime_handle_t rt)

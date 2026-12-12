@@ -90,6 +90,7 @@ typedef struct {
     claw_im_wechat_qr_handle_t wechat_qr; /*!< WeChat QR login handle; NULL when WeChat login is not compiled in */
     claw_event_router_handle_t router;   /*!< Event router handle; NULL when the event router is not compiled in */
     claw_service_ref_handle_t scheduler; /*!< Scheduler reference; NULL when not compiled in */
+    claw_service_ref_handle_t pkg;       /*!< Skills Lab package manager reference; NULL when not compiled in */
 } http_server_runtime_t;
 
 /**

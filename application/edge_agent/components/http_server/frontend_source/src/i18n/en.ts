@@ -303,6 +303,15 @@ export const en = {
   serviceTimeSync: 'Network time synchronization',
   serviceMcpServer: 'Allow the MCP script server',
   serviceMcpHint: 'A Lua script still configures exports and starts the listener.',
+  skillsLabAccount: 'Skills Lab account',
+  skillsLabSignedInAs: 'Signed in as @{account}; Apps and skills can be published from this device.',
+  skillsLabSignedOutHint: 'Not signed in. Sign in from the Me tab of the App Store on the device, or ask the Agent.',
+  skillsLabPending: 'A sign-in is waiting for approval on the device.',
+  skillsLabLogout: 'Sign out',
+  skillsLabSigningOut: 'Signing out…',
+  skillsLabLogoutConfirm: 'Sign this device out of Skills Lab and revoke its access token?',
+  skillsLabSignedOut: 'Signed out of Skills Lab.',
+  skillsLabLogoutFailed: 'Failed to sign out of Skills Lab. Try again later.',
 
   idCol: 'ID',
 

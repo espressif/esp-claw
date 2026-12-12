@@ -6,7 +6,7 @@
   "args": {},
   "icon": "assets/icon.jpg",
   "catalog": {
-    "description": "On-device app store: browse apps, view details, and install or uninstall in the background, with support for asset subdirectories.",
+    "description": "On-device store for Skills Lab: browse, install, update and remove Apps and skills with background downloads, and publish your own after signing in.",
     "author": "ESP-Claw contributor",
     "simulator": false,
     "category": ["utility", "network"],

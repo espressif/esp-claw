@@ -50,6 +50,11 @@ if(CONFIG_APP_SCHEDULER)
     list(APPEND http_server_requires lua_module_scheduler)
 endif()
 
+if(CONFIG_APP_PKG)
+    list(APPEND http_server_srcs "http_server_skills_lab_api.c")
+    list(APPEND http_server_requires lua_module_pkg)
+endif()
+
 idf_component_register(
     SRCS
         ${http_server_srcs}

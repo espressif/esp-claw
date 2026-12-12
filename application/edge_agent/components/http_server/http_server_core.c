@@ -159,6 +159,9 @@ esp_err_t http_server_start(void)
     ESP_RETURN_ON_ERROR(http_server_register_automation_routes(s_ctx.server), TAG,
                         "Failed to register automation routes");
 #endif
+#if CONFIG_APP_PKG
+    ESP_RETURN_ON_ERROR(http_server_register_skills_lab_routes(s_ctx.server), TAG, "Failed to register Skills Lab routes");
+#endif
     ESP_RETURN_ON_ERROR(http_server_register_wechat_routes(s_ctx.server), TAG, "Failed to register WeChat routes");
     ESP_RETURN_ON_ERROR(http_server_register_webim_routes(s_ctx.server), TAG, "Failed to register Web IM routes");
     ESP_RETURN_ON_ERROR(http_server_register_webim_session_routes(s_ctx.server), TAG,

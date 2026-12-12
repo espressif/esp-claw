@@ -17,6 +17,7 @@
 #include "scheduler_settings.h"
 #include "time_sync_settings.h"
 #include "mcp_server_settings.h"
+#include "skills_lab_settings.h"
 #include "time_settings.h"
 #if CONFIG_CLAW_IM_TG
 #define AVAILABLE_im_telegram true
@@ -63,6 +64,11 @@
 #else
 #define AVAILABLE_mcp_server false
 #endif
+#if CONFIG_APP_PKG
+#define AVAILABLE_skills_lab true
+#else
+#define AVAILABLE_skills_lab false
+#endif
 const app_config_provider_t app_config_providers[] = {
     {&wifi_settings_schema, "wifi", true, false, false},
     {&llm_settings_schema, "llm", true, true, false},
@@ -75,6 +81,7 @@ const app_config_provider_t app_config_providers[] = {
     {&scheduler_settings_schema, "services", AVAILABLE_scheduler, true, false},
     {&time_sync_settings_schema, "services", AVAILABLE_time_sync, true, false},
     {&mcp_server_settings_schema, "services", AVAILABLE_mcp_server, true, false},
+    {&skills_lab_settings_schema, "services", AVAILABLE_skills_lab, true, false},
     {&time_settings_schema, "time", true, false, false},
 };
 const size_t app_config_provider_count = sizeof(app_config_providers) / sizeof(app_config_providers[0]);

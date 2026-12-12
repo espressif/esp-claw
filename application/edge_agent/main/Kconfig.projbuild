@@ -77,6 +77,22 @@ menu "App Config"
                 syntax checking, asynchronous jobs, logs and cancellation. This uses
                 the existing unauthenticated LAN policy; enable only for development.
 
+        config APP_PKG
+            bool "Enable store package manager"
+            default y
+            help
+                Run the native package manager that downloads, installs, updates and
+                removes store Apps and skills, signs the device in to a Skills Lab
+                account and publishes local packages, and expose it as the pkg Lua
+                module.
+
+        config APP_PKG_SERVER_URL
+            string "Store server URL"
+            depends on APP_PKG
+            default "https://skills-lab-t3.esp-claw.com"
+            help
+                Base URL of the Skills Lab store, without a trailing slash.
+
     endmenu
 
     menu "Service-bound Lua Modules"

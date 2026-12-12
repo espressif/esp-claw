@@ -30,6 +30,8 @@ export type AppConfig = {
   search_http_allowlist: string;
   search_provider: string;
   search_tavily_key: string;
+  skills_lab_account: string;
+  skills_lab_token: string;
   telegram_enabled: string;
   tg_bot_token: string;
   time_sync_enabled: string;
@@ -70,6 +72,10 @@ export const COMPONENT_FIELDS = {
   ],
   "mcp_server": [
     "mcp_server_enabled"
+  ],
+  "skills_lab": [
+    "skills_lab_token",
+    "skills_lab_account"
   ],
   "scheduler": [
     "scheduler_enabled"
@@ -136,6 +142,8 @@ export const GROUP_FIELDS = {
   ],
   "services": [
     "mcp_server_enabled",
+    "skills_lab_token",
+    "skills_lab_account",
     "scheduler_enabled",
     "time_sync_enabled"
   ],
@@ -174,6 +182,7 @@ export const SECRET_CONFIG_FIELDS: readonly (keyof AppConfig)[] = [
   "search_bocha_key",
   "search_brave_key",
   "search_tavily_key",
+  "skills_lab_token",
   "tg_bot_token",
   "wechat_token",
   "wifi_password"

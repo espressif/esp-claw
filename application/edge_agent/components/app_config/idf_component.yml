@@ -18,3 +18,5 @@ dependencies:
     path: ../../../../components/lua_modules/lua_module_time
   lua_module_mcp_server:
     path: ../../../../components/lua_modules/lua_module_mcp_server
+  lua_module_pkg:
+    path: ../../../../components/lua_modules/lua_module_pkg

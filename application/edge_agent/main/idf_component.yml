@@ -82,6 +82,10 @@ dependencies:
     path: ../../../components/lua_modules/lua_module_time
   lua_module_scheduler:
     path: ../../../components/lua_modules/lua_module_scheduler
+  lua_module_pkg:
+    rules:
+    - if: $CONFIG{APP_PKG} == True
+    path: ../../../components/lua_modules/lua_module_pkg
   lua_module_mcp_client:
     rules:
     - if: $CONFIG{APP_LUA_MODULE_MCP} == True

@@ -10,6 +10,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { Switch } from '../components/ui/Switch';
 import { Banner } from '../components/ui/Banner';
 import { SavePanel } from '../components/ui/SavePanel';
+import { SkillsLabAccount } from '../components/system/SkillsLabAccount';
 
 type ServiceForm = Pick<
   AppConfig,
@@ -64,6 +65,7 @@ export const ServicesPage: Component<{ onRestartRequest: () => void }> = (props)
             />
           )}
         </For>
+        <SkillsLabAccount />
       </div>
       <SavePanel
         dirty={tab.dirty()}

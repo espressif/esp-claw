@@ -28,6 +28,9 @@
 #if CONFIG_APP_LUA_MODULE_MCP
 #include "lua_module_mcp_client.h"
 #endif
+#if CONFIG_APP_PKG
+#include "lua_module_pkg.h"
+#endif
 #if CONFIG_APP_LUA_MODULE_HTTP
 #include "lua_module_http.h"
 #endif
@@ -450,6 +453,9 @@ static esp_err_t add_modules(claw_lua_module_registry_handle_t registry, const a
 #endif
 #if CONFIG_APP_LUA_MODULE_MCP
         {&s_mcp_desc, install},
+#endif
+#if CONFIG_APP_PKG
+        {&lua_module_pkg_desc, config->pkg},
 #endif
 #if CONFIG_APP_LUA_MODULE_LLM_INSPECT
         {&s_llm_inspect_desc, install},
