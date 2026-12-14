@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include "camera_hal.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_video_ioctl.h"
@@ -31,6 +32,16 @@
 #define CAMERA_STREAM_SETTLE_FRAMES    3  /* reduced: 3 frames enough for AE/AWB stabilize */
 
 static const char *TAG = "camera_service";
+
+static void camera_log_heap_remaining(const char *what)
+{
+    ESP_LOGE(TAG, "%s: internal free=%u largest=%u psram free=%u largest=%u",
+             what,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+}
 
 static esp_err_t camera_settle_stream_locked(int64_t deadline_us);
 static void camera_fourcc_to_string(uint32_t pixel_format, char out[5]);
@@ -465,12 +476,16 @@ static esp_err_t camera_open_locked(const char *dev_path, const camera_open_opts
     request.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     request.memory = V4L2_MEMORY_MMAP;
     if (ioctl(s_camera.fd, VIDIOC_REQBUFS, &request) != 0) {
-        ESP_LOGE(TAG, "VIDIOC_REQBUFS failed (errno=%d)", errno);
+        int saved_errno = errno;
+        ESP_LOGE(TAG, "VIDIOC_REQBUFS failed (errno=%d)", saved_errno);
+        if (saved_errno == ENOMEM) {
+            camera_log_heap_remaining("VIDIOC_REQBUFS");
+        }
         camera_close_locked();
         return ESP_FAIL;
     }
     if (request.count == 0) {
-        ESP_LOGE(TAG, "Camera buffer request returned 0");
+        camera_log_heap_remaining("Camera buffer request returned 0");
         camera_close_locked();
         return ESP_ERR_NO_MEM;
     }
@@ -493,7 +508,11 @@ static esp_err_t camera_open_locked(const char *dev_path, const camera_open_opts
         s_camera.buffers[i] = mmap(NULL, buffer.length, PROT_READ | PROT_WRITE,
                                    MAP_SHARED, s_camera.fd, buffer.m.offset);
         if (s_camera.buffers[i] == MAP_FAILED) {
-            ESP_LOGE(TAG, "Failed to mmap camera buffer (errno=%d)", errno);
+            int saved_errno = errno;
+            ESP_LOGE(TAG, "Failed to mmap camera buffer (errno=%d)", saved_errno);
+            if (saved_errno == ENOMEM) {
+                camera_log_heap_remaining("mmap camera buffer");
+            }
             s_camera.buffers[i] = NULL;
             camera_close_locked();
             return ESP_ERR_NO_MEM;

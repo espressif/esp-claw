@@ -7,5 +7,6 @@ idf_component_register(
         cap_lua
         esp_timer
         freertos
+        heap
         lua_module_image
 )
