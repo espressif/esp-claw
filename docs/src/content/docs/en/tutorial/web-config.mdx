@@ -95,6 +95,9 @@ Basic settings include Wi-Fi and timezone settings.
 LLM settings configure provider, API key, model, and other LLM options.
 For easier onboarding, ESP-Claw includes presets for common LLM providers. For those providers, you only need API key and model name.
 
+In LLM settings or the setup wizard, enter an API key and click “Fetch models” to open the list in the same model field, or enter a model ID manually; typing filters the suggestions. Discovery uses the current form without saving; the device needs network access to the provider. Manual input remains available when discovery is unsupported or fails.
+A saved key can query its original endpoint; changing the Base URL, backend type or authentication type requires re-entering the key. The model list does not guarantee tool calling or vision support; configure advanced options for your model.
+
 ESP-Claw also supports custom LLM providers. Currently, ESP-Claw supports two backend types: OpenAI-compatible API and Anthropic-compatible API.
 You need to provide Base URL manually, and configure fields like Max Tokens field name if required by the provider.
 

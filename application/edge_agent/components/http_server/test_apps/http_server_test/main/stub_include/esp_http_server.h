@@ -32,3 +32,11 @@ esp_err_t httpd_resp_set_hdr(httpd_req_t *, const char *, const char *);
 esp_err_t httpd_resp_send_chunk(httpd_req_t *, const char *, size_t);
 esp_err_t httpd_resp_send_500(httpd_req_t *);
 int httpd_req_recv(httpd_req_t *, char *, size_t);
+
+#define HTTP_POST 1
+#define HTTPD_500_INTERNAL_SERVER_ERROR 500
+esp_err_t httpd_resp_set_status(httpd_req_t *, const char *);
+esp_err_t httpd_resp_send_err(httpd_req_t *, httpd_err_code_t, const char *);
+esp_err_t httpd_req_async_handler_begin(httpd_req_t *, httpd_req_t **);
+esp_err_t httpd_req_async_handler_complete(httpd_req_t *);
+esp_err_t httpd_register_uri_handler(httpd_handle_t, const httpd_uri_t *);

@@ -148,8 +148,10 @@ esp_err_t http_server_start(void)
     config.uri_match_fn = httpd_uri_match_wildcard;
 
     ESP_RETURN_ON_ERROR(httpd_start(&s_ctx.server, &config), TAG, "Failed to start HTTP server");
+    atomic_store(&s_ctx.llm_models_stopping, false);
     ESP_RETURN_ON_ERROR(http_server_register_assets_routes(s_ctx.server), TAG, "Failed to register assets routes");
     ESP_RETURN_ON_ERROR(http_server_register_config_routes(s_ctx.server), TAG, "Failed to register config routes");
+    ESP_RETURN_ON_ERROR(http_server_register_llm_routes(s_ctx.server), TAG, "Failed to register LLM routes");
     ESP_RETURN_ON_ERROR(http_server_register_status_routes(s_ctx.server), TAG, "Failed to register status routes");
     ESP_RETURN_ON_ERROR(http_server_register_files_routes(s_ctx.server), TAG, "Failed to register files routes");
 #if CONFIG_APP_LUA_MODULE_HTTP_SERVER
@@ -178,6 +180,7 @@ esp_err_t http_server_stop(void)
         return ESP_OK;
     }
 
+    http_server_llm_stop();
     http_server_webim_stop();
     esp_err_t err = httpd_stop(s_ctx.server);
     if (err == ESP_OK) {

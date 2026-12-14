@@ -67,8 +67,8 @@ model {
       }
     }
     http = component 'HTTP config / Web IM' {
-      description 'HTTP 会话 API 直达 IM Catalog；订阅当前会话的临时 Agent 事件，经 16 槽有界队列每 50 ms 合并推送，过程不写盘；保留 sessions.changed 与历史同步。自动化 API 借用 Router 句柄与 Scheduler service ref 编辑规则和定时任务。'
-      metadata { source 'application/edge_agent/components/http_server/http_server_webim_sessions.c; application/edge_agent/components/http_server/http_server_webim_api.c; application/edge_agent/components/http_server/http_server_webim_stream.c; application/edge_agent/components/http_server/http_server_automation_api.c' }
+      description '模型列表查询使用当前表单，通过单个临时任务请求供应商，停止 HTTP 前等待请求完成；已保存凭据仅用于原端点。HTTP 会话 API 直达 IM Catalog；订阅当前会话的临时 Agent 事件，经 16 槽有界队列每 50 ms 合并推送，过程不写盘；保留 sessions.changed 与历史同步。自动化 API 借用 Router 句柄与 Scheduler service ref 编辑规则和定时任务。'
+      metadata { source 'application/edge_agent/components/http_server/http_server_llm_api.c; application/edge_agent/components/http_server/http_server_webim_sessions.c; application/edge_agent/components/http_server/http_server_webim_api.c; application/edge_agent/components/http_server/http_server_webim_stream.c; application/edge_agent/components/http_server/http_server_automation_api.c' }
     }
     config = component 'app_config' {
       description '按组件修订号、按需管理任务、应用与回滚；组件拥有 schema'
@@ -246,6 +246,7 @@ model {
   esp.lua_modules.im.local -[event_flow]-> esp.http 'web 出站：outbound 回调经 Catalog 投递后向 HTTP 任务排队通知'
   esp.rust.cabi -[calls]-> esp.rust.core '装配并驱动 AgentSystem'
   esp.rust.core -[event_flow]-> esp.rust.cabi 'Session 输出与生命周期事件'
+  esp.http -[calls]-> llm '按表单端点与鉴权查询模型目录；有界异步请求'
   esp.rust.core -[calls]-> llm '调用配置的模型 API'
   esp.rust.core -[calls]-> esp.rust.tools '执行工具并继续迭代'
   esp.rust.tools -[calls]-> esp.runtime.claw_lua_runtime 'lua_exec / lua_run / lua_jobs'

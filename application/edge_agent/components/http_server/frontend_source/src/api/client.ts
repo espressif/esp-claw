@@ -475,3 +475,23 @@ export function sendWebimMessage(session: string, messageId: string, text: strin
 export function cancelWebimTurn(session: string) {
   return request<{ ok: boolean }>(`/api/webim/sessions/${encodeURIComponent(session)}/cancel`, { method: 'POST', signal: AbortSignal.timeout(10000) }, 'Could not stop generation');
 }
+
+export type LlmModelQuery = {
+  base_url: string;
+  backend_type: string;
+  auth_type: string;
+  api_key: string;
+};
+
+export function fetchLlmModels(query: LlmModelQuery, signal: AbortSignal) {
+  return request<{ models: string[]; truncated: boolean }>(
+    '/api/llm/models',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(query),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
+    },
+    'Could not fetch models',
+  );
+}

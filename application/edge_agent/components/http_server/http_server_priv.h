@@ -47,6 +47,9 @@ typedef struct {
     http_webim_receipt_t webim_receipts[HTTP_WEBIM_RECEIPTS];
     size_t webim_receipt_next;
     httpd_handle_t server;
+    // One discovery worker owns its async request; shutdown waits before stopping HTTPD.
+    atomic_bool llm_models_busy;
+    atomic_bool llm_models_stopping;
     app_config_handle_t settings;
     char boot_id[17];
     char storage_base_path[HTTP_SERVER_PATH_MAX];
@@ -97,6 +100,8 @@ bool http_server_build_child_relative_path(const char *base_path,
 
 esp_err_t http_server_register_assets_routes(httpd_handle_t server);
 esp_err_t http_server_register_config_routes(httpd_handle_t server);
+esp_err_t http_server_register_llm_routes(httpd_handle_t server);
+void http_server_llm_stop(void);
 esp_err_t http_server_register_status_routes(httpd_handle_t server);
 esp_err_t http_server_register_files_routes(httpd_handle_t server);
 #if CONFIG_APP_LUA_MODULE_HTTP_SERVER

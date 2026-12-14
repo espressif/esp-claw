@@ -16,6 +16,7 @@ set(http_server_srcs
     "http_server_core.c"
     "http_server_assets.c"
     "http_server_config_api.c"
+    "http_server_llm_api.c"
     "http_server_status_api.c"
     "http_server_files_api.c"
     "http_server_wechat_api.c"
@@ -31,6 +32,9 @@ set(http_server_requires
     agent_host
     lua_module_im
     esp_http_server
+    esp_http_client
+    mbedtls
+    claw_utils
     esp_app_format
     esp_timer
     heap

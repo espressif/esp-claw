@@ -112,6 +112,7 @@ async function setup(width, page = 'basic') {
   });
   const requests = [];
   let holdWrite;
+  let modelResponse = () => ({ models: ['model-b', 'model-a'], truncated: false });
   let operation = 0;
   const respond = (value, status = 200) =>
     new w.Response(typeof value === 'string' ? value : JSON.stringify(value), {
@@ -127,6 +128,10 @@ async function setup(width, page = 'basic') {
     );
     const path = url.pathname;
     requests.push({ path, method: options.method ?? 'GET', body: options.body });
+    if (path === '/api/llm/models') {
+      const result = await modelResponse(JSON.parse(options.body));
+      return respond(result.body ?? result, result.status ?? 200);
+    }
     if (path === '/api/status')
       return respond({
         runtime_ready: true,
@@ -155,7 +160,9 @@ async function setup(width, page = 'basic') {
             id: 'morning_notify',
             match: { event_type: 'schedule', event_key: 'morning' },
             consume_on_match: true,
-            actions: [{ type: 'im_send', input: { channel: 'web', chat_id: 'one', message: 'Hi' } }],
+            actions: [
+              { type: 'im_send', input: { channel: 'web', chat_id: 'one', message: 'Hi' } },
+            ],
           },
         ],
       });
@@ -280,6 +287,9 @@ async function setup(width, page = 'basic') {
     requests,
     values,
     viewport,
+    modelResponse(handler) {
+      modelResponse = handler;
+    },
     holdWrites(promise) {
       holdWrite = promise;
     },
@@ -319,8 +329,10 @@ for (const width of [360, 1440])
         await delay(60);
         assert.equal(app.w.document.querySelectorAll('.shell-header').length, 1, page);
         if (page === 'webim') assert.ok(app.w.document.querySelector('.chat-input'));
-        if (page === 'schedules') assert.match(app.w.document.body.textContent, /Handled by\s*morning_notify/);
-        if (page === 'rules') assert.match(app.w.document.body.textContent, /Triggered by\s*morning/);
+        if (page === 'schedules')
+          assert.match(app.w.document.body.textContent, /Handled by\s*morning_notify/);
+        if (page === 'rules')
+          assert.match(app.w.document.body.textContent, /Triggered by\s*morning/);
         assert.deepEqual(app.errors, [], page);
       }
       app.w.location.hash = 'start';
@@ -586,6 +598,137 @@ test('File editor preserves newer text and confirms before discarding it', async
     assert.deepEqual(app.errors, []);
   } finally {
     release?.();
+    await app.close();
+  }
+});
+
+for (const page of ['llm', 'start']) {
+  test(`Model discovery uses unsaved configuration and preserves manual input on ${page}`, async () => {
+    const app = await setup(390, page);
+    try {
+      const { w } = app;
+      await until(() => w.document.querySelector('.model-field input'), 'model field');
+      const input = w.document.querySelector('.model-field input');
+      const button = w.document.querySelector('.model-field .model-fetch-button');
+      const edit = (element, value) => {
+        element.value = value;
+        element.dispatchEvent(new w.Event('input', { bubbles: true }));
+      };
+      edit(input, 'manual-model');
+      const key = [...w.document.querySelectorAll('input')].find(
+        (element) => element.type === 'password',
+      );
+      assert.ok(key, 'API key field');
+      edit(key, 'unsaved-key');
+      const writesBefore = app.requests.filter(
+        (r) => r.path === '/api/config' && r.method === 'POST',
+      ).length;
+      button.click();
+      await until(() => w.document.querySelector('.model-field [role="status"]'), 'models fetched');
+      assert.equal(
+        w.document.querySelectorAll('.model-field input').length,
+        1,
+        'one editable field',
+      );
+      assert.equal(w.document.querySelector('.model-field select'), null);
+      input.focus();
+      if (page === 'llm') {
+        w.document.querySelector('.model-field button[aria-label="Choose a model"]').click();
+      } else {
+        input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+      }
+      await until(
+        () => w.document.querySelectorAll('.model-field [role="option"]').length === 2,
+        'model suggestions',
+      );
+      assert.equal(input.value, 'manual-model', 'fetching never overwrites the model');
+      assert.deepEqual(
+        [...w.document.querySelectorAll('.model-field [role="option"]')].map((o) =>
+          o.textContent.trim(),
+        ),
+        ['model-a', 'model-b'],
+      );
+      assert.equal(
+        JSON.parse(app.requests.find((r) => r.path === '/api/llm/models').body).api_key,
+        'unsaved-key',
+      );
+      assert.ok(
+        app.requests.filter((r) => r.path === '/api/config' && r.method === 'POST').length ===
+          writesBefore,
+        'query does not save',
+      );
+      w.document.querySelector('.model-field [role="option"]').click();
+      assert.equal(input.value, 'model-a', 'clicking a suggestion updates the same field');
+      edit(input, '-b');
+      await until(
+        () => w.document.querySelectorAll('.model-field [role="option"]').length === 1,
+        'filtered candidates',
+      );
+      input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      assert.equal(input.value, 'model-b', 'Enter selects the filtered candidate');
+      edit(input, 'model-a');
+      input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assert.equal(input.value, 'model-a', 'closing the list preserves manual input');
+      assert.equal(input.getAttribute('aria-expanded'), 'false');
+      app.modelResponse(() => ({ status: 502, body: { error: 'unsupported' } }));
+      button.click();
+      await until(
+        () => w.document.querySelector('.model-field [role="alert"]'),
+        'discovery failure',
+      );
+      assert.match(
+        w.document.querySelector('.model-field [role="alert"]').textContent,
+        /does not support/,
+      );
+      assert.equal(input.value, 'model-a');
+      edit(input, 'other-manual-model');
+      assert.equal(input.value, 'other-manual-model');
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+test('Changing discovery credentials clears candidates and ignores an older response', async () => {
+  const app = await setup(390, 'llm');
+  let release;
+  try {
+    const { w } = app;
+    const button = w.document.querySelector('.model-field .model-fetch-button');
+    const key = [...w.document.querySelectorAll('input')].find(
+      (element) => element.type === 'password',
+    );
+    button.click();
+    await until(() => w.document.querySelector('.model-field [role="status"]'), 'models fetched');
+    const input = w.document.querySelector('.model-field input');
+    input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    await until(
+      () => w.document.querySelector('.model-field [role="option"]'),
+      'initial suggestions',
+    );
+    app.modelResponse(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    button.click();
+    await until(() => release, 'pending discovery');
+    key.value = 'different-key';
+    key.dispatchEvent(new w.Event('input', { bubbles: true }));
+    assert.equal(w.document.querySelectorAll('.model-field [role="option"]').length, 0);
+    release({ models: ['stale-model'], truncated: false });
+    await delay(80);
+    assert.equal(w.document.querySelectorAll('.model-field [role="option"]').length, 0);
+    assert.equal(w.document.querySelector('.model-field [role="status"]'), null);
+    app.modelResponse(() => ({ models: [], truncated: false }));
+    button.click();
+    await until(() => w.document.querySelector('.model-field [role="status"]'), 'empty list');
+    assert.match(w.document.querySelector('.model-field [role="status"]').textContent, /No models/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    release?.({ models: [], truncated: false });
     await app.close();
   }
 });

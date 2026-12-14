@@ -219,6 +219,29 @@ export const en = {
   llmProviderConsole: 'Get API Key',
   llmApiKey: 'API Key',
   llmModel: 'Model',
+  llmModelsChoose: 'Choose a model',
+  llmModelsFetch: 'Fetch models',
+  llmModelsLoading: 'Fetching…',
+  llmModelsHint: 'Enter a model ID, or fetch models and open the list in the same field. Type to filter suggestions.',
+  llmModelsReady:
+    'Model list updated. Check that your model supports tool calling and other required features.',
+  llmModelsEmpty: 'No models returned. You can enter a model ID manually.',
+  llmModelsTruncated:
+    'Showing part of the model list. You can still enter another model ID manually.',
+  llmModelsCredentials:
+    'Re-enter the API key. A saved key cannot be used after changing the endpoint.',
+  llmModelsAuthFailed: 'Authentication failed. Check the API key and authentication type.',
+  llmModelsUnsupported:
+    'This service does not support this model list endpoint. Enter the model ID manually.',
+  llmModelsBusy: 'Model discovery is busy. Try again shortly.',
+  llmModelsTimeout: 'Model discovery timed out. Check the device network and try again.',
+  llmModelsRateLimited: 'The service rate limit was reached. Try again later.',
+  llmModelsTooLarge: 'The model list is too large. Enter the model ID manually.',
+  llmModelsInvalidResponse:
+    'The service returned an invalid model list. Enter the model ID manually.',
+  llmModelsInvalidRequest: 'Check the Base URL, backend type and authentication settings.',
+  llmModelsFailed:
+    'Could not fetch models. Check the device network and service URL, or enter a model ID manually.',
   llmTimeout: 'Timeout (ms)',
   llmTimeoutPlaceholder: '120000',
   llmMaxTokens: 'Max Tokens',

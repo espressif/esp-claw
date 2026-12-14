@@ -10,7 +10,7 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
 endif()
 
 idf_component_register(
-    SRCS "test_json.c"
+    SRCS "test_json.c" "test_llm.c"
          "test_webim_stream.c"
          "${HTTP_SERVER_DIR}/http_server_json.c"
     PRIV_INCLUDE_DIRS "stub_include"
@@ -29,8 +29,14 @@ idf_component_register(
                       "${REPO_ROOT}/components/lua_modules/lua_module_time/src/service"
                       "${REPO_ROOT}/components/lua_modules/lua_module_web_search/src"
                       "${REPO_ROOT}/components/network/wifi_manager/include"
-    PRIV_REQUIRES claw_lua_runtime claw_test_runner claw_utils cjson settings unity
+    PRIV_REQUIRES claw_lua_runtime claw_test_runner claw_utils cjson settings unity esp_http_client mbedtls esp_timer
     WHOLE_ARCHIVE
 )
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE CONFIG_APP_HTTP_WS_CLIENTS=2)
+
+foreach(symbol esp_http_client_init esp_http_client_set_header esp_http_client_set_timeout_ms
+               esp_http_client_open esp_http_client_fetch_headers esp_http_client_get_status_code
+               esp_http_client_read esp_http_client_is_complete_data_received esp_http_client_cleanup)
+    target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=${symbol}")
+endforeach()
