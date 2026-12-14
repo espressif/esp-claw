@@ -17,6 +17,10 @@ model {
     metadata { source 'agent-framework/crates/claw-api/' }
   }
   mcp_client = external 'MCP client' { description '访问设备 MCP 服务的外部客户端' }
+  skills_lab = external 'Skills Lab' {
+    description 'App 与 Skill 商店：目录、包下载、设备授权登录、上传与审核'
+    metadata { source 'components/lua_modules/lua_module_pkg/README.md' }
+  }
   hardware = external 'Hardware' {
     description '板级外设与本地交互'
     metadata { source 'application/edge_agent/boards/' }
@@ -52,6 +56,10 @@ model {
       ui_bridge = adapter 'Launcher bridge' {
         description 'Launcher 选择经 App 生命周期启动；首页的 Agent 活动查询通过应用回调连接；首页按网络状态显示后台访问码或热点入网码'
         metadata { source 'application/edge_agent/main/app_ui.c; application/edge_agent/main/main.c' }
+      }
+      pkg = adapter 'app_pkg' {
+        description '包管理器的应用适配：HTTP 传输、App / Skill 安装器回调，凭据经 app_config 写入 skills_lab 设置（令牌为 secret）'
+        metadata { source 'application/edge_agent/main/app_pkg.c' }
       }
       cli = adapter 'CLI' {
         description '创建 Agent console，启动 REPL 并装配各组件命令（Agent、hwmap、lua、sched、auto）'
@@ -179,6 +187,14 @@ model {
   esp.lua_modules.scheduler.api -[calls]-> esp.lua_modules.scheduler.service '调度定义与状态'
   esp.http -[calls]-> esp.lua_modules.router.service '自动化页：读取规则；按 revision 整表 CAS 替换'
   esp.http -[calls]-> esp.lua_modules.scheduler.service '自动化页：借用 service ref 列表、增删改、启停与立即触发'
+  esp.http -[calls]-> esp.lua_modules.pkg.service '服务页：借用 service ref 读取账号状态与退出登录'
+  esp.lua_modules.pkg.api -[calls]-> esp.lua_modules.pkg.service '提交任务；读取任务表、目录缓存与账号状态'
+  esp.lua_modules.pkg.service -[calls]-> skills_lab 'HTTPS：目录、断点续传下载、设备授权、上传与提交审核'
+  esp.lua_modules.pkg.service -[calls]-> esp.main.pkg '传输、安装器与凭据保存回调'
+  esp.main.pkg -[calls]-> esp.lua_modules.app.service 'App 包校验提交与删除；拒绝运行中的 App'
+  esp.main.pkg -[calls]-> esp.rust.skills '经 C ABI 发布与删除 Skill'
+  esp.main.pkg -[calls]-> esp.config '提交 skills_lab 凭据补丁；热应用回传包管理器'
+  user -[calls]-> skills_lab '在手机或电脑上批准设备登录短码'
   esp.lua_modules.time.api -[calls]-> esp.lua_modules.time.time_sync '同步请求与状态'
   esp.lua_modules.wifi -[calls]-> esp.network.wifi_manager '状态快照与扫描'
   esp.lua_modules.wifi -[calls]-> esp.config 'wifi.connect：提交 STA 凭据并查询应用结果'

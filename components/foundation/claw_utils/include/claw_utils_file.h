@@ -94,6 +94,24 @@ esp_err_t claw_utils_file_quarantine(const char *path);
  */
 FILE *claw_utils_file_create_exclusive(const char *path);
 
+/**
+ * @brief Recursively delete a file or directory tree
+ *
+ *        A missing path is success. Symbolic links are removed, never followed. Deletion stops at
+ *        the first failure, so a partial tree may remain.
+ *
+ * @param[in] path       Non-empty file or directory path
+ * @param[in] max_depth  Maximum directory nesting below path
+ *
+ * @return
+ *       - ESP_OK                On success, or path does not exist
+ *       - ESP_ERR_INVALID_ARG   path is NULL or empty
+ *       - ESP_ERR_INVALID_SIZE  The tree is nested deeper than max_depth
+ *       - ESP_ERR_NO_MEM        Out of memory building child paths
+ *       - ESP_FAIL              An entry cannot be inspected or removed
+ */
+esp_err_t claw_utils_file_remove_tree(const char *path, unsigned max_depth);
+
 #ifdef __cplusplus
 }
 #endif

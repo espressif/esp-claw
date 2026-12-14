@@ -24,7 +24,6 @@ struct esp_http_client {
 };
 
 static atomic_uint s_active;
-static atomic_uint s_calls;
 static atomic_int_fast64_t s_time_offset;
 
 int64_t __real_esp_timer_get_time(void);
@@ -36,7 +35,6 @@ int64_t __wrap_esp_timer_get_time(void)
 
 void mock_http_reset(void)
 {
-    atomic_store(&s_calls, 0);
     atomic_store(&s_time_offset, 0);
 }
 
@@ -48,11 +46,6 @@ void mock_http_advance_time(int64_t us)
 unsigned mock_http_active(void)
 {
     return atomic_load(&s_active);
-}
-
-unsigned mock_http_calls(void)
-{
-    return atomic_load(&s_calls);
 }
 
 esp_http_client_handle_t __wrap_esp_http_client_init(const esp_http_client_config_t *config)
@@ -154,7 +147,6 @@ static void emit_event(esp_http_client_handle_t client,
 esp_err_t __wrap_esp_http_client_perform(esp_http_client_handle_t client)
 {
     TEST_ASSERT_NOT_NULL(client);
-    atomic_fetch_add(&s_calls, 1);
     client->closed = false;
     client->status = 200;
 
@@ -207,20 +199,6 @@ esp_err_t __wrap_esp_http_client_perform(esp_http_client_handle_t client)
         mock_http_advance_time(200000);
     } else if (strstr(client->url, "/transport")) {
         return ESP_FAIL;
-    } else if (strstr(client->url, "skills-lab.esp-claw.com")) {
-        if (strstr(client->url, "_metadata.json")) {
-            body = "{\"files\":[\"launcher.json\",\"scripts/main.lua\",\"icon.bin\"]}";
-        } else if (strstr(client->url, "launcher.json")) {
-            body = "{\"schema_version\":1,\"id\":\"fixture\",\"entry\":\"scripts/main.lua\"}";
-        } else if (strstr(client->url, "scripts/main.lua")) {
-            body = "return true";
-        } else if (strstr(client->url, "icon.bin")) {
-            body = "image";
-        } else {
-            client->status = 404;
-            body = "missing";
-        }
-        length = strlen(body);
     }
 
     if (location) {

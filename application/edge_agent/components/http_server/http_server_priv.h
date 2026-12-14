@@ -103,6 +103,9 @@ esp_err_t http_server_register_lua_app_routes(httpd_handle_t server);
 #if CONFIG_APP_EVENT_ROUTER
 esp_err_t http_server_register_automation_routes(httpd_handle_t server);
 #endif
+#if CONFIG_APP_PKG
+esp_err_t http_server_register_skills_lab_routes(httpd_handle_t server);
+#endif
 esp_err_t http_server_register_wechat_routes(httpd_handle_t server);
 esp_err_t http_server_register_webim_routes(httpd_handle_t server);
 void http_server_webim_ws_fd_remove(int fd);

@@ -369,6 +369,29 @@ export async function cancelWechatLogin() {
   );
 }
 
+export type SkillsLabAccountInfo = {
+  available: boolean;
+  signed_in: boolean;
+  pending: boolean;
+  account: string;
+};
+
+export function fetchSkillsLabAccount() {
+  return request<SkillsLabAccountInfo>(
+    '/api/skills_lab/account',
+    undefined,
+    'Failed to read Skills Lab account',
+  );
+}
+
+export function logoutSkillsLab() {
+  return request<{ ok?: boolean; job?: number }>(
+    '/api/skills_lab/logout',
+    { method: 'POST' },
+    'Failed to sign out of Skills Lab',
+  );
+}
+
 export async function restartDevice() {
   return request<{ ok?: boolean; message?: string }>(
     '/api/restart',

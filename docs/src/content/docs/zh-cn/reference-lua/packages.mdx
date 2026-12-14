@@ -13,6 +13,8 @@ return require("skill").publish("example_skill")
 
 先使用存储操作在 DATA `skills/<id>/` 或 `apps/<id>/` 中创建完整包。`skill.publish(id)` 和 `app.publish(id)` 校验包并刷新对应包注册表，返回 `{skill_id=id}` 或 `{app_id=id}`。发布不会下载文件，也不会启动 App。
 
+从 Skills Lab 安装、更新，以及把包发布到商店，使用 `pkg` 模块和内置 `skills_lab` Skill，参见 [Skills Lab](@lang/tutorial/skills-lab)。
+
 `skill.remove(id)` 和 `app.remove(id)` 删除运行时包。SYSTEM 包只读。ID 为 1–63 个字母、数字、`_` 或 `-`。原生错误返回 `nil, {code, message}`，存储故障可能留下部分删除的包。
 
 Skill 发布或删除后立即刷新共享的 Rust Agent 目录；仅在外部修改文件后需要 `skill_reload`。Skill 激活加载说明，不增加模型工具、不启用模块、不授予权限。System UI Launcher 和 MCP 通过共享原生 App 服务启动应用。App 与 Skill 分别拥有文件，不能依赖彼此的资源。

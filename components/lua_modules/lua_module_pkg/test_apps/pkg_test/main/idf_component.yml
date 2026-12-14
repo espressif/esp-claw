@@ -1,0 +1,4 @@
+dependencies:
+  espressif/cjson: ^1.7.19
+  lua_module_pkg:
+    path: ../../..

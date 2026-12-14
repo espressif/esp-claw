@@ -17,3 +17,7 @@ dependencies:
     rules:
     - if: $CONFIG{APP_SCHEDULER} == True
     path: ../../../../components/lua_modules/lua_module_scheduler
+  lua_module_pkg:
+    rules:
+    - if: $CONFIG{APP_PKG} == True
+    path: ../../../../components/lua_modules/lua_module_pkg

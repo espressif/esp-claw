@@ -10,20 +10,17 @@
 #include "claw_test_lua.h"
 #include "claw_test_runner.h"
 #include "lua_module_http.h"
-#include "lua_module_json.h"
 #include "lua_module_runtime.h"
 #include "lua_module_storage.h"
 #include "mock_http_client.h"
 #include "unity.h"
 
-#define HTTP_TEST_ALLOWLIST "allowed.test,other.test,skills-lab.esp-claw.com"
+#define HTTP_TEST_ALLOWLIST "allowed.test,other.test"
 
 CLAW_TEST_LUA_EMBEDDED(http_contract_lua);
-CLAW_TEST_LUA_EMBEDDED(download_package_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("http_contract.lua", http_contract_lua),
-    CLAW_TEST_LUA_SCRIPT("installer.lua", download_package_lua),
 };
 
 static lua_http_module_handle_t s_http_module;
@@ -31,10 +28,7 @@ static lua_http_module_handle_t s_http_module;
 static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
 {
     (void)ctx;
-    esp_err_t err = lua_module_json_register(runtime);
-    if (err == ESP_OK) {
-        err = lua_module_runtime_register(runtime);
-    }
+    esp_err_t err = lua_module_runtime_register(runtime);
     if (err == ESP_OK) {
         err = lua_module_storage_register(runtime, NULL);
     }
@@ -140,22 +134,4 @@ TEST_CASE("http client handles payloads, headers, redirects, streaming, timeouts
                               NULL, CLAW_LUA_JOB_FAILED, "host_denied");
     TEST_ASSERT_EQUAL(ESP_OK, lua_module_http_configure(s_http_module, HTTP_TEST_ALLOWLIST));
     TEST_ASSERT_EQUAL_UINT(0, mock_http_active());
-}
-
-TEST_CASE("skills_lab_downloader fetches metadata, installs files and blocks traversal", "[http]")
-{
-    start_lua_fixture();
-    claw_test_lua_expect_code("args={action='fetch_metadata',kind='app',id='fixture'}; return (require('installer'))",
-                              NULL, CLAW_LUA_JOB_DONE, "launcher.json");
-    claw_test_lua_expect_code(
-        "args={action='install',kind='app',id='fixture',files={'launcher.json','scripts/main.lua','icon.bin'}};"
-        "local r=require('installer'); assert(r.publication_required);"
-        "local s=require('storage'); local f <close> = assert(io.open(s.get_root_dir()..'/apps/fixture/scripts/main.lua'));"
-        "assert(f:read('a')=='return true'); return r",
-        NULL, CLAW_LUA_JOB_DONE, NULL);
-    unsigned calls_before = mock_http_calls();
-    claw_test_lua_expect_code(
-        "args={action='install',kind='app',id='fixture',files={'launcher.json','../bad'}}; return (require('installer'))",
-        NULL, CLAW_LUA_JOB_FAILED, NULL);
-    TEST_ASSERT_EQUAL_UINT(calls_before, mock_http_calls());
 }

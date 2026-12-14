@@ -208,6 +208,17 @@ model {
         description 'Wi-Fi 状态、扫描与持久化切换；借用 wifi_manager，切换经应用注入的设置连接器提交并在失败时回滚'
         metadata { source 'components/lua_modules/lua_module_wifi/' }
       }
+      pkg = lua_module 'lua_module_pkg' {
+        description 'Skills Lab 商店客户端；pkg API、skills_lab Skill 与 skills_lab 设置 schema'
+        metadata { source 'components/lua_modules/lua_module_pkg/' }
+        api = lua_api 'pkg API' {
+          metadata { source 'components/lua_modules/lua_module_pkg/src/lua/lua_module_pkg.c' }
+        }
+        service = native_service 'Package manager' {
+          description '单个后台 worker 按队列执行目录刷新、校验安装、登录与发布；任务表和监听回调通知 UI，任务在调用方结束后继续'
+          metadata { source 'components/lua_modules/lua_module_pkg/src/service/claw_pkg.c; components/lua_modules/lua_module_pkg/src/service/pkg_auth.c; components/lua_modules/lua_module_pkg/src/service/pkg_publish.c' }
+        }
+      }
       mcp = lua_module 'lua_module_mcp_client' {
         description 'MCP 客户端 Lua API、HTTP/SSE 传输与服务发现'
         metadata { source 'components/lua_modules/lua_module_mcp_client/' }

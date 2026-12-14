@@ -16,7 +16,7 @@ Read this before changing service ownership, module boundaries, event flow, or s
 - **Event router** (`components/lua_modules/lua_module_router/`): declarative event routing and actions backed by router rules in DATA.
 - **Lua runtime** (`components/runtime/claw_lua_runtime/`): bounded jobs, trusted host context, cancellation, structured results and result files.
 - **Console** (`components/ui/claw_console/`): REPL engine and the built-in streaming `file read`/`file write` utilities. Each component owns its business commands (`agent_host_console`, `claw_lua_console`, `claw_hw_registry_console`, `claw_scheduler_console`, `claw_event_router_console`); `app_cli.c` composes them.
-- **Native services** (`components/lua_modules/*/src/`): IM, scheduler, router, time sync and MCP server implementations belong to their Lua module; see [Implementation Ownership](#implementation-ownership).
+- **Native services** (`components/lua_modules/*/src/`): IM, scheduler, router, time sync, MCP server and store package manager implementations belong to their Lua module; see [Implementation Ownership](#implementation-ownership).
 - **Memory** (`agent-framework/crates/claw-memory/`): append-only transcripts, profile documents, long-term facts, persistence, and context compaction seams.
 - **Skills** (`agent-framework/crates/claw-skill/`, component `skills/` directories): one Rust registry owns discovery, document activation and DATA package publication/removal. Agent, CLI and Lua share it through the C ABI; there is no C registry or persistent loaded-skill state.
 - **Apps** (`components/runtime/app_registry/`, SYSTEM/DATA `apps/` directories): standalone Lua App packages consumed by the System UI Launcher.

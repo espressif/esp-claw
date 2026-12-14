@@ -59,7 +59,7 @@ static esp_err_t apply(const void *next, const void *previous, void *ctx)
 
 static const char *const s_components[] = {
     "wifi", "llm", "im.telegram", "im.qq", "im.feishu", "im.wechat", "web_search",
-    "http_policy", "scheduler", "time_sync", "mcp_server", "time"
+    "http_policy", "scheduler", "time_sync", "mcp_server", "skills_lab", "time"
 };
 
 static void bind_all(app_config_handle_t handle, const char *skip)

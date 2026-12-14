@@ -15,7 +15,6 @@ extern "C" {
 void mock_http_reset(void);
 void mock_http_advance_time(int64_t us);
 unsigned mock_http_active(void);
-unsigned mock_http_calls(void);
 
 #ifdef __cplusplus
 }

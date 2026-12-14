@@ -290,6 +290,15 @@ export const zhCn: Dict = {
   serviceTimeSync: '网络时间同步',
   serviceMcpServer: '允许 MCP 脚本服务器',
   serviceMcpHint: '仍需 Lua 脚本配置导出工具并启动监听。',
+  skillsLabAccount: 'Skills Lab 账号',
+  skillsLabSignedInAs: '已登录 @{account}，可从本设备发布应用和技能。',
+  skillsLabSignedOutHint: '未登录。可在设备应用商店的“我的”页登录，或让 Agent 帮你登录。',
+  skillsLabPending: '设备上有一个登录正在等待批准。',
+  skillsLabLogout: '退出登录',
+  skillsLabSigningOut: '正在退出…',
+  skillsLabLogoutConfirm: '要让本设备退出 Skills Lab 并注销其访问令牌吗？',
+  skillsLabSignedOut: '已退出 Skills Lab。',
+  skillsLabLogoutFailed: '退出 Skills Lab 失败，请稍后重试。',
 
   idCol: 'ID',
 

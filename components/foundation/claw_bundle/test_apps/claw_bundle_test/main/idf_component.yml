@@ -1,0 +1,3 @@
+dependencies:
+  claw_bundle:
+    path: ../../..

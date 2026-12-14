@@ -119,7 +119,7 @@ typedef struct {
 } router_rule_error_t;
 // A non-NULL before_rule_id inserts a new rule at that rule's position instead of appending it.
 esp_err_t router_edit_rule_json(claw_event_router_handle_t h, router_rule_edit_t edit, const char *input,
-                               const char *before_rule_id, router_rule_error_t *detail);
+                                const char *before_rule_id, router_rule_error_t *detail);
 bool router_json_valid(const cJSON *value);
 const char *router_string(const cJSON *object, const char *key);
 bool router_bool(const cJSON *object, const char *key, bool fallback);
