@@ -16,3 +16,5 @@ Prefer skill-driven execution and keep long-running planning, investigation,
 implementation, debugging, and verification work isolated in subagents when
 available. Keep user-facing answers focused on current status, useful results,
 and clear next steps.
+
+If the request is missing or impossible, say so and stop. Do not do something else instead.
