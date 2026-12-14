@@ -303,7 +303,7 @@ esp_err_t app_claw_hw_driver_init(const char *name, bool device, esp_err_t (*ini
 {
     if (!s_bridge) return ESP_ERR_INVALID_STATE;
     const app_claw_hw_group_t *group = find_group(name, device);
-    if (!group) return init(config, size, handle); /* Custom devices remain outside the standard map. */
+    if (!group) return init(config, size, handle); /* Names absent from the generated map keep their own lifecycle. */
     esp_err_t err = claim_group(group);
     if (err != ESP_OK) return err;
     board_usage_t *usage = &s_bridge->usage[group->group];

@@ -362,9 +362,9 @@ def parse_board(board_dir):
                 parse_device(part, item, peripherals)
             else:
                 parse_peripheral(part, item)
+            # Custom devices without a known pin map still need a device:<name> entry.
+            # Lua claims that name; dropping the group makes the claim ESP_ERR_NOT_FOUND.
             board.ignored_custom.extend(part.ignored_custom)
-            if part.ignored_custom:
-                continue
             # Only the codec and I2S driver explicitly support these aliases.
             alias = None
             if item['type'] == 'i2s':
@@ -459,7 +459,7 @@ def main(argv=None):
         if args.manager_dir:
             adapt_manager(args.manager_dir, args.output.parent, board.deferred_peripherals)
         if board.ignored_custom:
-            print('Hardware resources: custom devices ignored: ' + ', '.join(board.ignored_custom), file=sys.stderr)
+            print('Hardware resources: custom devices registered without mapped pins: ' + ', '.join(board.ignored_custom), file=sys.stderr)
     except (BoardResourceError, OSError, yaml.YAMLError) as error:
         print(f'Hardware resource generation failed: {error}', file=sys.stderr)
         return 1
