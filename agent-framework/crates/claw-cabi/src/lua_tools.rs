@@ -59,7 +59,7 @@ impl LuaTool {
             |root| format!("the DATA root {root}"),
         );
         let shell_description = format!(
-            "Run a POSIX-like shell command line (pipes, &&, ||, redirections, globs) on the device and wait for its text output. Prefer shell for listing/searching files, reading logs, HTTP GET/POST via curl/wget, and system inspection instead of writing Lua scripts. Default cwd is {shell_root}. Built-in commands: ls (-alhR), cat, head, tail, wc, grep (-E/-i/-n/-r/-A/-B/-C), sed (-n/-i/-E), find, sort, uniq, cut, hexdump, mkdir, rm, touch, cp, mv, df, pwd, cd, date, uptime, free, tasks/ps/top, uname, reboot (pauses for user confirmation), ping, dns, ifinfo, nc, curl, wget, help; pass COMMAND --help for usage. For Lua scripting, sh.edit(path, old, new), or device hardware/service APIs, use lua_exec."
+            "Run a POSIX-like shell command line (pipes, &&, ||, redirections, globs) on the device and wait for its text output. Prefer shell for listing/searching files, reading logs, HTTP GET/POST via curl/wget, and system inspection instead of writing Lua scripts. Default cwd is {shell_root}. No shell loops (for/while/if) or $var expansion; pass globs directly to ls/head/cat/grep or use lua_exec for loops. Built-in commands: ls (-alhR), cat, head, tail, wc, grep (-E/-i/-n/-r/-A/-B/-C), sed (-n/-i/-E), find, sort, uniq, cut, hexdump, mkdir, rm, touch, cp, mv, df, pwd, cd, date, uptime, free, tasks/ps/top, uname, reboot (pauses for user confirmation), ping, dns, ifinfo, nc, curl, wget, help; pass COMMAND --help for usage. For Lua scripting, sh.edit(path, old, new), or device hardware/service APIs, use lua_exec."
         );
         let exec_description = format!("Run Lua code or a file and wait for it. Prefer shell for command-line file, text, curl or system inspection; use lua_exec for Lua logic, require(\"sh\").edit(path, old, new) targeted edits, and native device modules. Returns the script's return value and its printed output (print, io.write, warn; head and tail kept when long). Return data tables directly as the value; print only progress or diagnostics. For file I/O use io.open/os.remove/os.rename and require(\"storage\").listdir/mkdir/stat/remove_tree. Module calls report failures as nil, err rather than throwing: return fn(...) or capture local val, err = fn(...) instead of two-value pcall(fn), which drops err. Activate builtin_lua_modules or a matching skill before guessing unfamiliar module APIs. Large values come back as a result_ref file. Use lua_run for loops, UIs or long work. Only lua_exec (and shell reboot) can pause for user confirmation of a critical operation.{}",
             data_root.map_or(String::new(), |root| format!(" User files, the data directory, live under {root}.")));
@@ -76,12 +76,12 @@ impl LuaTool {
             Kind::Exec => ("lua_exec", exec_description.as_str(), json!({
                 "code":{"type":"string","description":"Lua source; supply exactly one of code or path (max 64 KiB)."},
                 "path":{"type":"string","description":path_description},
-                "args":{"type":"object","description":"JSON object passed as Lua global table args (pass an object, not a JSON string); at most 64 KiB."},
+                "args":{"type":"object","description":"JSON object passed as Lua global table args (script input only; pass code/path/timeout_ms at top level, not inside args, and pass an object rather than a JSON string); at most 64 KiB."},
                 "timeout_ms":{"type":"integer","minimum":0,"maximum":u32::MAX,"description":"Omit for host default; 0 runs until cancelled."}
             }), json!([])),
             Kind::Run => ("lua_run", "Start a Lua file in the background and return its job_id at once; the result, with printed output, arrives later as this call's completion. Replacing a running named/exclusive job requests cancellation and returns busy until cleanup finishes.", json!({
                 "path":{"type":"string","description":path_description},
-                "args":{"type":"object","description":"JSON object passed as Lua global table args (pass an object, not a JSON string); at most 64 KiB."},
+                "args":{"type":"object","description":"JSON object passed as Lua global table args (script input only; pass code/path/timeout_ms at top level, not inside args, and pass an object rather than a JSON string); at most 64 KiB."},
                 "timeout_ms":{"type":"integer","minimum":0,"maximum":u32::MAX},
                 "name":{"type":"string","maxLength":31},
                 "exclusive":{"type":"string","maxLength":31},
@@ -141,8 +141,20 @@ impl LuaTool {
     async fn exec(&self, call: &ToolInvocation) -> ToolResult<ToolOutput> {
         let context = InvocationContext::new(call)?;
         let args: ExecArgs = parse(call.arguments_json())?;
-        if args.code.is_some() == args.path.is_some() {
-            return invalid("supply exactly one of code or path");
+        match (args.code.as_ref(), args.path.as_ref()) {
+            (Some(_), Some(_)) => return invalid("supply either code or path, not both"),
+            (None, None) => {
+                // Surface the common mistake where code/path are nested inside args instead of top level.
+                if let Some(raw) = args.args.as_deref() {
+                    if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw.get()) {
+                        if map.contains_key("code") || map.contains_key("path") {
+                            return invalid("code/path must be top-level lua_exec parameters, not nested inside args");
+                        }
+                    }
+                }
+                return invalid("supply exactly one of code or path");
+            }
+            _ => {}
         }
         let code = args
             .code

@@ -467,6 +467,23 @@ fn rejects_identity_injection_ambiguous_selectors_and_invalid_limits_before_effe
         ToolInvocation::try_new(Some("untrusted"), "lua_exec", r#"{"code":"return true"}"#)
             .unwrap();
     assert!(block_on(AsyncToolHandler::invoke(&tool, &untrusted)).is_err());
+    let both_err = block_on(AsyncToolHandler::invoke(
+        &tool,
+        &call("lua_exec", r#"{"code":"a","path":"/system/a.lua"}"#),
+    ))
+    .unwrap_err();
+    assert!(both_err.to_string().contains("not both"));
+    let nested_err = block_on(AsyncToolHandler::invoke(
+        &tool,
+        &call("lua_exec", r#"{"args":{"path":"/system/a.lua","args":{"x":1}}}"#),
+    ))
+    .unwrap_err();
+    assert!(nested_err.to_string().contains("not nested inside args"));
+    let missing_err =
+        block_on(AsyncToolHandler::invoke(&tool, &call("lua_exec", r#"{}"#))).unwrap_err();
+    assert!(missing_err
+        .to_string()
+        .contains("supply exactly one of code or path"));
     let string_args_err = block_on(AsyncToolHandler::invoke(
         &tool,
         &call("lua_exec", r#"{"code":"return true","args":"{\"x\":1}"}"#),
@@ -500,6 +517,10 @@ fn shell_tool_wraps_command_and_cwd_safely_in_args_json() {
     let shell_tool = LuaTool::new(Kind::Shell, host(&native), Some("/sdcard"));
     let schema: Value = serde_json::from_str(shell_tool.schema()).unwrap();
     assert_eq!(schema["function"]["name"], "shell");
+    assert!(schema["function"]["description"]
+        .as_str()
+        .unwrap()
+        .contains("for/while/if"));
     assert_eq!(
         schema["function"]["parameters"]["required"],
         json!(["command"])
