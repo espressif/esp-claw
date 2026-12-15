@@ -5,6 +5,7 @@
  */
 #include "runtime_regex.h"
 #include <ctype.h>
+#include <sys/types.h> /* newlib <regex.h> uses off_t for regoff_t without defining it */
 #include <regex.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -118,11 +119,6 @@ static bool emit_literal(regex_translator_t *t, char c)
 {
     char text[2] = {'\\', c};
     return strchr(REGEX_ERE_SPECIAL, c) ? emit_bytes(t, text, 2) : emit_bytes(t, &c, 1);
-}
-
-static bool is_word(char c)
-{
-    return isalnum((unsigned char)c) || c == '_';
 }
 
 static char peek(const regex_translator_t *t, size_t offset)
