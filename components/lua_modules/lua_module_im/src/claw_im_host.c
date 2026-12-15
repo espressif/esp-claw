@@ -58,9 +58,64 @@ struct claw_im_host_t {
 #endif
 };
 
+static void hint_done(esp_err_t result, void *ctx)
+{
+    if (result != ESP_OK) {
+        ESP_LOGW(TAG, "Approval hint failed: %s", esp_err_to_name(result));
+    }
+}
+
+static bool native_buttons(const char *channel)
+{
+    return !strcmp(channel, "telegram") || !strcmp(channel, "feishu");
+}
+
+static esp_err_t handle_button(claw_im_host_handle_t h, const claw_im_gateway_inbound_event_t *in)
+{
+    // Only platform callbacks reach here. Validate both IDs against the live chat binding.
+    const char *data = in->text;
+    if (!native_buttons(in->channel) || !data || (strncmp(data, "claw:y:", 7) && strncmp(data, "claw:n:", 7)) ||
+            strlen(data + 7) != 16 || strspn(data + 7, "0123456789abcdef") != 16) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    uint64_t ids = strtoull(data + 7, NULL, 16);
+    uint32_t session = ids >> 32, request = (uint32_t)ids, current = 0;
+    agent_host_operation_t op;
+    if (!session || !request || claw_im_session_get_input_request(h->session, in->channel, in->chat_id, session, &current) != ESP_OK ||
+            current != request || !agent_host_session_operation(h->agent, session, &op) || op.request_id != request) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    char confirm[24];
+    snprintf(confirm, sizeof(confirm), "确认 %u", (unsigned)op.code);
+    return agent_host_session_respond_im(h->agent, in->channel, in->chat_id, in->sender_id, session, request,
+                                         data[5] == 'y' ? confirm : "取消");
+}
+
 static esp_err_t im_host_publish(const claw_event_t *event, void *ctx)
 {
     claw_im_host_handle_t handle = ctx;
+    if (event->request_id) {
+        agent_host_operation_t op;
+        bool operation = agent_host_session_operation(handle->agent, event->session_id, &op);
+        bool buttons = native_buttons(event->source_channel);
+        if (operation && !strcmp(event->source, "web") && strcmp(event->source_channel, "web")) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        esp_err_t err = operation && buttons ? ESP_ERR_INVALID_ARG :
+                        agent_host_session_respond_im(handle->agent, event->source_channel, event->chat_id, event->sender_id,
+                                                      event->session_id, event->request_id, event->text);
+        // Web IM shows the HTTP failure in the composer. Only push hints to external chats.
+        if (operation && strcmp(event->source, "web") && (err == ESP_ERR_INVALID_ARG || err == ESP_ERR_NOT_ALLOWED)) {
+            const claw_im_gateway_message_t hint = {
+                .channel = event->source_channel, .chat_id = event->chat_id, .message_id = event->message_id,
+                .message = buttons ? "操作仍在等待，请发起人使用原消息的按钮。" :
+                "操作仍在等待，请发起人回复「确认 四位码」或「取消」。其他消息未发送。"
+            };
+            (void)claw_im_gateway_try_send_message_async(handle->gateway, &hint, hint_done, NULL);
+            return ESP_OK;
+        }
+        return err;
+    }
     return handle->publish ? handle->publish(event, handle->publish_ctx) : ESP_ERR_NOT_SUPPORTED;
 }
 
@@ -68,6 +123,21 @@ static esp_err_t im_host_publish(const claw_event_t *event, void *ctx)
 static esp_err_t im_host_publish_web(const claw_event_t *event, void *ctx)
 {
     claw_im_host_handle_t handle = ctx;
+    // Never reinterpret a stale reply as a fresh user turn or a permission answer.
+    agent_host_operation_t op;
+    bool active = agent_host_session_operation(handle->agent, event->session_id, &op);
+    if (event->request_id || active) {
+        if (!active || event->request_id != op.request_id || strcmp(event->source_channel, "web")) {
+            return ESP_ERR_INVALID_STATE;
+        }
+        return im_host_publish(event, ctx);
+    }
+    static const char prefix[] = "确认 ";
+    const size_t prefix_len = sizeof(prefix) - 1;
+    if (!strncmp(event->text, prefix, prefix_len) && strlen(event->text + prefix_len) == 4 &&
+            strspn(event->text + prefix_len, "0123456789") == 4) {
+        return ESP_ERR_INVALID_STATE;
+    }
     claw_event_t *input = malloc(sizeof(*input));
     if (!input) {
         return ESP_ERR_NO_MEM;
@@ -90,6 +160,9 @@ static esp_err_t im_host_inbound(const claw_im_gateway_inbound_event_t *inbound,
         return ESP_ERR_INVALID_ARG;
     }
     const char *event_type = inbound->event_type && inbound->event_type[0] ? inbound->event_type : IM_HOST_MESSAGE_EVENT;
+    if (!strcmp(event_type, CLAW_IM_APPROVAL_EVENT)) {
+        return handle_button(handle, inbound);
+    }
     if (strcmp(event_type, IM_HOST_MESSAGE_EVENT) == 0 && inbound->text && inbound->text[0]) {
         return claw_im_session_publish_message(handle->session, inbound->source, inbound->channel, inbound->chat_id,
                                                CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT, inbound->text,

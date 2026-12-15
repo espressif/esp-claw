@@ -220,15 +220,18 @@ TEST_CASE("bindings isolate agents, select once under concurrency and keep pendi
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_session_get_selected(first, "web", "same-chat", &first_id));
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_session_get_selected(second, "web", "same-chat", &second_id));
     TEST_ASSERT_NOT_EQUAL(first_id, second_id);
-    TEST_ASSERT_EQUAL(ESP_OK, claw_im_session_note_input_request(first, "web", "same-chat", first_id, 55));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_session_note_input_request(first, "web", "same-chat", first_id, UINT32_MAX));
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_session_get_input_request(first, "web", "same-chat", first_id, &request));
-    TEST_ASSERT_EQUAL(55, request);
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, request);
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_session_get_input_request(first, "web", "same-chat", second_id, &request));
     TEST_ASSERT_EQUAL(0, request);
-    TEST_ASSERT_EQUAL(55, prepared_input(first, NULL));
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, prepared_input(first, NULL));
     TEST_ASSERT_EQUAL(0, prepared_input(second, NULL));
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_session_clear_input_request(first, first_id, 54));
-    TEST_ASSERT_EQUAL(55, prepared_input(first, NULL));
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, prepared_input(first, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, publish_text(first, "web", "same-chat", "确认 1234"));
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, a.request);
+    TEST_ASSERT_EQUAL_STRING("确认 1234", a.text);
     // Pending input is volatile; the binding itself survives a restart.
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_session_delete(first));
     first = make("binding_a", 1, &a);

@@ -1,12 +1,12 @@
 import { batch, createMemo, createSignal, onCleanup } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
-import { cancelWebimTurn, createWebimSession, deleteWebimSession, fetchWebimHistory, fetchWebimSession, fetchWebimSessions, renameWebimSession, sendWebimMessage, webimWebSocketUrl, type WebImMessage, type WebImNotice, type WebImSession } from '../api/client';
+import { ApiError, type WebImApproval, cancelWebimTurn, createWebimSession, deleteWebimSession, fetchWebimHistory, fetchWebimSession, fetchWebimSessions, renameWebimSession, sendWebimMessage, webimWebSocketUrl, type WebImMessage, type WebImNotice, type WebImSession } from '../api/client';
 import { t } from '../i18n';
 import { interruptLive, liveLayout, MAX_LIVE_TURNS, newLiveTurn, reduceLive, type AgentEvent, type LiveTurn } from './webimLive';
 
 type PendingMessage = { id: string; text: string; files: string[]; afterSeq: number; state: 'sending' | 'accepted' | 'failed' };
 type ChatRow = { key: string; message?: WebImMessage; notice?: WebImNotice; pending?: PendingMessage; turn?: LiveTurn };
-type Thread = { total: number; turns: LiveTurn[]; awaitingBase?: number; streamGap: boolean; messages: WebImMessage[]; notices: WebImNotice[]; draft: string; files: string[]; before: number; more: boolean; loading: boolean; scroll: number; loaded: boolean; error: string; pending?: PendingMessage; run: WebImSession['run_state']; stopping: boolean; delivery: string };
+type Thread = { approval?: WebImApproval; replying?: boolean; total: number; turns: LiveTurn[]; awaitingBase?: number; streamGap: boolean; messages: WebImMessage[]; notices: WebImNotice[]; draft: string; files: string[]; before: number; more: boolean; loading: boolean; scroll: number; loaded: boolean; error: string; pending?: PendingMessage; run: WebImSession['run_state']; stopping: boolean; delivery: string };
 const emptyThread = (): Thread => ({ total: 0, turns: [], streamGap: false, messages: [], notices: [], draft: '', files: [], before: 0, more: false, loading: false, scroll: -1, loaded: false, error: '', run: 'idle', stopping: false, delivery: '' });
 const pendingText = (pending: PendingMessage) => pending.text + pending.files.map(file => `\n/files${file}`).join('');
 const pendingSaved = (messages: WebImMessage[], pending: PendingMessage) => messages.some(message => message.role === 'user' && message.seq > pending.afterSeq && message.text === pendingText(pending));
@@ -110,7 +110,7 @@ export function createWebChat() {
     if (boot && boot !== next) {
       for (const id of Object.keys(threads)) {
         const pending = threads[id]!.pending;
-        setThreads(id, { messages: [], notices: [], total: 0, turns: [], streamGap: false, awaitingBase: undefined, loaded: false, loading: false, run: 'idle', stopping: false, more: false, pending: pending ? { ...pending, afterSeq: 0, state: 'failed' } : undefined });
+        setThreads(id, { approval: undefined, replying: false, messages: [], notices: [], total: 0, turns: [], streamGap: false, awaitingBase: undefined, loaded: false, loading: false, run: 'idle', stopping: false, more: false, pending: pending ? { ...pending, afterSeq: 0, state: 'failed' } : undefined });
         generations.set(id, (generations.get(id) ?? 0) + 1);
       }
       setError(t('chatRestarted') as string);
@@ -155,9 +155,9 @@ export function createWebChat() {
       const turns = threads[id]!.turns.map(turn => page.run_state === 'idle' && Date.now() - turn.lastEventAt > 5000 ? interruptLive(turn) : turn);
       const run = turns.some(turn => turn.state === 'running') ? 'running' : page.run_state;
       setThreads(id, {
-        total: page.total, turns,
+        total: page.total, turns, approval: page.approval,
         messages: [...messages.values()].filter(m => m.seq <= page.total).sort((a, b) => a.seq - b.seq),
-        loaded: true, loading: false, error: '', run, stopping: run === 'idle' ? false : threads[id]!.stopping, delivery: page.delivery_state ?? '',
+        loaded: true, loading: false, error: page.approval && page.approval.request_id === threads[id]!.approval?.request_id ? threads[id]!.error : '', run, stopping: run === 'idle' ? false : threads[id]!.stopping, delivery: page.delivery_state ?? '',
         ...(older || !threads[id]!.loaded ? { before: page.next_before, more: page.has_more } : {}),
         pending: pending && pending.state !== 'sending' && pendingSaved(page.messages, pending) ? undefined : pending,
       });
@@ -206,38 +206,60 @@ export function createWebChat() {
     const text = retry ? draft.pending?.text ?? '' : draft.draft.trim();
     const files = retry ? draft.pending?.files ?? [] : [...draft.files];
     if (!text && !files.length) return;
+    const reply = draft.approval && { boot_id: boot, request_id: draft.approval.request_id };
+    if (reply && retry) return;
     const messageId = retry ? draft.pending!.id : globalThis.crypto?.randomUUID?.() ?? `w-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     let pending: PendingMessage = { id: messageId, text, files, afterSeq: retry ? draft.pending!.afterSeq : draft.total, state: 'sending' };
     creating = true;
-    // Show the user's message before session creation, subscription or HTTP I/O.
-    setThreads(id, { pending, draft: '', files: [], error: '' });
+    if (reply) setThreads(id, { replying: true, error: '' });
+    else setThreads(id, { pending, draft: '', files: [], error: '' });
     try {
-      if (!id) {
-        const created = await createWebimSession();
+      // Replies resume an existing turn, so they have no optimistic history entry.
+      if (!reply) {
+        if (!id) {
+          const created = await createWebimSession();
+          if (disposed) return;
+          id = created.session;
+          batch(() => {
+            setThreads(id, { ...emptyThread(), ...threads[''], pending });
+            setThreads('', emptyThread());
+            setSessions(prev => [created, ...prev]);
+            if (active() === '') { setActive(id); remember(id); }
+          });
+        }
+        await watch(id);
+        await load(id);
         if (disposed) return;
-        id = created.session;
-        batch(() => {
-          setThreads(id, { ...emptyThread(), ...threads[''], pending });
-          setThreads('', emptyThread());
-          setSessions(prev => [created, ...prev]);
-          if (active() === '') { setActive(id); remember(id); }
-        });
+        if (!retry) pending = { ...pending, afterSeq: threads[id]!.total };
+        generations.set(id, (generations.get(id) ?? 0) + 1);
+        setThreads(id, { awaitingBase: pending.afterSeq, loading: false, error: '', pending });
       }
-      await watch(id);
-      await load(id);
-      if (disposed) return;
-      if (!retry) pending = { ...pending, afterSeq: threads[id]!.total };
-      generations.set(id, (generations.get(id) ?? 0) + 1);
-      setThreads(id, { awaitingBase: pending.afterSeq, loading: false, error: '', pending });
-      const receipt = await sendWebimMessage(id, messageId, text, files);
+      const receipt = await sendWebimMessage(id, messageId, text, files, reply);
       if (disposed) return;
       checkBoot(receipt.boot_id);
+      if (reply) {
+        if (threads[id]?.draft.trim() === text) setThreads(id, 'draft', '');
+        if (threads[id]?.approval?.request_id === reply.request_id) setThreads(id, 'approval', undefined);
+        return;
+      }
       const turn = threads[id]!.turns.findLast(turn => turn.afterSeq === pending.afterSeq);
       setThreads(id, { run: turn ? turn.state === 'running' ? 'running' : 'idle' : 'queued', pending: pendingSaved(threads[id]!.messages, pending) ? undefined : { ...pending, state: 'accepted' } });
       await load(id);
     } catch (e) {
-      if (!disposed) { ensure(id); setThreads(id, { error: (e as Error).message, pending: pendingSaved(threads[id]!.messages, pending) ? undefined : { ...pending, state: 'failed' } }); }
-    } finally { creating = false; }
+      if (reply) {
+        const op = threads[id]?.approval;
+        if (!disposed && op?.request_id === reply.request_id) {
+          const hint = e instanceof ApiError && e.status === 400 ? t('chatApprovalHint').replace('{code}', String(op.code)) : t('chatApprovalFailed');
+          setThreads(id, 'error', hint);
+        }
+      } else if (!disposed) { ensure(id); setThreads(id, { error: (e as Error).message, pending: pendingSaved(threads[id]!.messages, pending) ? undefined : { ...pending, state: 'failed' } }); }
+    } finally {
+      creating = false;
+      if (reply && !disposed && threads[id]) {
+        setThreads(id, 'replying', false);
+        await load(id);
+      }
+    }
   };
   const rename = async (id: string, title: string) => {
     const updated = await renameWebimSession(id, title);

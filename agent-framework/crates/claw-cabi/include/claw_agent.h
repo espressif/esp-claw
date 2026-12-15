@@ -153,6 +153,7 @@ typedef enum {
     CLAW_AGENT_EVENT_KIND_USAGE = 13,            /*!< Token usage counters in data.usage; emitted only when claw-cabi is built with cache_profile */
     CLAW_AGENT_EVENT_KIND_TOOL_STARTED = 14,     /*!< Authorized tool dispatch before polling the handler; payload in data.tool_call */
     CLAW_AGENT_EVENT_KIND_CANCELLED = 15,        /*!< Turn execution cancelled (TURN_ENDED follows); no payload */
+    CLAW_AGENT_EVENT_KIND_INPUT_WITHDRAWN = 17,  /*!< Pending operation expired, payload in data.withdrawn_request_id */
     CLAW_AGENT_EVENT_KIND_INTERRUPTED = 16,      /*!< Turn execution interrupted (TURN_ENDED follows); no payload */
 } claw_agent_event_kind_t;
 
@@ -168,6 +169,7 @@ typedef enum {
  * @brief Kind of interactive input requested by a turn
  */
 typedef enum {
+    CLAW_AGENT_INPUT_REQUEST_KIND_OPERATION_APPROVAL = 1, /*!< One operation inside a running tool */
     CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL = 0, /*!< Permission approval for a pending tool call */
 } claw_agent_input_request_kind_t;
 
@@ -262,6 +264,7 @@ typedef union {
     claw_agent_turn_ended_event_t turn_ended;           /*!< Active for TURN_ENDED */
     claw_agent_error_event_t error;                     /*!< Active for ERROR */
     claw_agent_usage_event_t usage;                     /*!< Active for USAGE */
+    uint32_t withdrawn_request_id;                      /*!< Active for INPUT_WITHDRAWN */
     uint32_t reserved;                                  /*!< Placeholder for events with no payload */
 } claw_agent_event_data_t;
 

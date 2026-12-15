@@ -18,7 +18,7 @@ static atomic_int s_heartbeat_count;
 static atomic_int s_ack_good;
 static atomic_int s_ack_bad;
 static atomic_int s_feed;
-static atomic_int s_text_events;
+static atomic_int s_text_events, s_button_events;
 static atomic_int s_media_events;
 static atomic_bool s_block_destroy;
 static atomic_bool s_destroy_entered;
@@ -253,6 +253,14 @@ static void ws_sdk_task(void *ctx)
             deliver_frame(c, &f, false);
             free(f.data);
         }
+        if (command == 6) {
+            const char *json = "{\"header\":{\"event_type\":\"card.action.trigger\",\"event_id\":\"card-1\"},"
+                               "\"event\":{\"operator\":{\"open_id\":\"ou_sender\"},\"context\":{\"open_chat_id\":\"oc_group\",\"open_message_id\":\"om_card\"},"
+                               "\"action\":{\"value\":{\"approval\":\"claw:n:00000001ffffffff\",\"direct\":false}}}}";
+            fixture_t f = make_frame("event", "card", 1, 0, json, strlen(json));
+            deliver_frame(c, &f, false);
+            free(f.data);
+        }
         if (command == 5) {
             for (int i = 0; i < 20; i++) {
                 char id[24];
@@ -369,6 +377,13 @@ static esp_err_t feishu_inbound(const claw_im_gateway_inbound_event_t *event, vo
 {
     (void)ctx;
     TEST_ASSERT_EQUAL_STRING("feishu", event->channel);
+    if (!strcmp(event->event_type, CLAW_IM_APPROVAL_EVENT)) {
+        TEST_ASSERT_EQUAL_STRING("oc_group", event->chat_id);
+        TEST_ASSERT_EQUAL_STRING("ou_sender", event->sender_id);
+        TEST_ASSERT_EQUAL_STRING("claw:n:00000001ffffffff", event->text);
+        atomic_fetch_add(&s_button_events, 1);
+        return ESP_OK;
+    }
     TEST_ASSERT_EQUAL_STRING("ou_sender", event->chat_id);
     /* Must not wait on this borrowed callback. */
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, claw_im_feishu_stop(s_current, 0));
@@ -552,6 +567,9 @@ TEST_CASE("feishu backend websocket framing, lifecycle, inbound queue and OOM", 
     FEISHU_DELAY_MS(50);
     TEST_ASSERT_EQUAL(1, atomic_load(&s_text_events));
 
+    atomic_store(&s_button_events, 0);
+    atomic_store(&s_feed, 6);
+    wait_count(&s_button_events, 1);
     atomic_store(&s_feed, 2);
     wait_count(&s_media_events, 2);
     TEST_ASSERT_TRUE(strcmp(s_media_paths[0], s_media_paths[1]) != 0);

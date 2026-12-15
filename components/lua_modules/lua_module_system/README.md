@@ -10,7 +10,7 @@ Device identity, memory, task and restart information through `local system = re
 | `system.memory()` | Return available memory pool statistics. |
 | `system.tasks()` | Return task statistics when available. |
 | `system.cpu(options?)` | Sample CPU usage over a time window when available. |
-| `system.restart(options?)` | Schedule a restart; Agent calls require `"approve":["system.restart"]`. |
+| `system.restart(options?)` | Schedule a restart. Each restart through `lua_exec` requires user confirmation. |
 | `system.cancel_restart()` | Cancel a pending restart. |
 
 ## Conventions
@@ -51,7 +51,7 @@ Time, sleeps and the wall clock live in the `time` module; network interfaces an
 - `{delay_ms = n, reason = "..."}`: `delay_ms` 0..86400000 (default 500), `reason` 1..31 bytes (default `"lua"`) recorded in the device log.
 - Returns `true` once scheduled. The pending restart belongs to the application and survives the calling job. Before restarting, the application stops its services in order.
 - Errors: `busy` while another restart is pending or running, `restart_failed`. Raises the job termination error if the job is cancelled or its deadline passes before the restart is scheduled.
-- Agent calls need the user's approval: unless the `lua_exec` or `lua_run` call lists `"approve":["system.restart"]`, it returns `nil, {code = "approval_required"}` without scheduling. The user confirms such a call before the script runs.
+- When the Agent requests a restart through `lua_exec`, the user confirms the delay and reason. Background Agent jobs cannot restart the device.
 
 ### `system.cancel_restart()`
 - Cancels the pending restart and returns `true`. Errors: `not_pending`, `busy` once shutdown has started or when the pending restart applies `storage.format_data()`, `cancel_failed`.

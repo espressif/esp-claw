@@ -38,6 +38,14 @@ typedef enum {
     CLAW_LUA_VM_TIMEOUT,
 } claw_lua_vm_outcome_t;
 
+// Owned by the root job task, borrowed only by its synchronous VM stack.
+typedef struct {
+    claw_lua_approval_cb_t poll;
+    void *ctx;
+    int64_t waited_us;
+    const char *failure;
+} claw_lua_approval_t;
+
 typedef struct {
     claw_lua_runtime_handle_t runtime;
     const claw_lua_request_t *request;
@@ -50,7 +58,7 @@ typedef struct {
     const char *app_id;
     const char *app_instance;
     bool background;
-    const char *approved_apis;  // Comma-separated APIs approved for this job; nested synchronous runs inherit it
+    claw_lua_approval_t *approval;
     unsigned depth;
     claw_lua_log_fn log;
     void *log_ctx;

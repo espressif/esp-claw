@@ -156,6 +156,7 @@ impl ChatDriver {
                 self.saw_output = false;
                 RenderOutcome::TurnStarted
             }
+            SessionEvent::Turn(TurnEvent::InputWithdrawn { .. }) => RenderOutcome::Continue,
             SessionEvent::Turn(TurnEvent::InputRequested { request, kind }) => {
                 self.content
                     .output(StreamPart::Delta(format_input_request(&kind)), editor)?;
@@ -823,6 +824,7 @@ fn format_event(label: &str, message: &str, event_style: EventStyle) -> String {
 
 fn format_input_request(kind: &InputRequestKind) -> String {
     match kind {
+        InputRequestKind::OperationApproval { tool_call } => format!("Confirm {} {} with allow <request id>", tool_call.name, tool_call.arguments_json),
         InputRequestKind::PermissionApproval { tool_call, reason } => format!(
             "Permission approval needed:\nTool call ID: {}\nTool: {}\nArguments: {}\nReason: {}\n\nReply with approval or rejection.",
             tool_call.id, tool_call.name, tool_call.arguments_json, reason

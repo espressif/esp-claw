@@ -6,6 +6,9 @@
 // Bounded session ownership, input-route FIFO and fair nonblocking stream polling.
 #include "agent_host.h"
 #include <stdatomic.h>
+#include <stdio.h>
+#include <inttypes.h>
+#include "esp_random.h"
 #include <stdlib.h>
 #include <string.h>
 #include "claw_task.h"
@@ -17,24 +20,29 @@
 #define STREAM_POLL_MS 10
 #define SERVICE_STACK_BYTES 8192
 #define PRINCIPAL_BYTES 96
+#define APPROVAL_CODE_MIN 1000
+#define APPROVAL_CODE_COUNT 9000
 #define ROUTE_HISTORY_ITEMS 128
 #define ROUTE_WAIT_ITEMS 32
 #define ROUTE_WAIT_MS 2000
 
 typedef struct pending_t {
     agent_host_reply_route_t route;
+    char sender[PRINCIPAL_BYTES];
     struct pending_t *next;
 } pending_t;
 typedef struct {
     uint32_t id, turn_id, request_id, last_turn_id;
     bool open, closing, deleted, publishing_request, receive_failed;
-    bool restricted, active_route_valid;
+    bool restricted, active_route_valid, operation_pending;
+    agent_host_operation_t *operation;
     bool turn_did_work;
     agent_host_turn_result_t turn_failure;
     claw_execution_source_t owner_source;
     uint64_t owner_session;
     char principal[PRINCIPAL_BYTES];
     agent_host_reply_route_t active;
+    char sender[PRINCIPAL_BYTES];
     pending_t *head, *tail;
     size_t pending_count;
     uint64_t input_operation;
@@ -302,6 +310,8 @@ static void remove_session(agent_host_handle_t h, session_t *s)
     }
     clear_pending(s);
     free(s->output);
+    free(s->operation);
+    s->operation = NULL;
     free(s);
 }
 
@@ -365,6 +375,51 @@ static void append_output(agent_host_handle_t h, session_t *s, const char *text)
     s->output_length += length;
 }
 
+static void clear_request(session_t *s)
+{
+    s->request_id = 0;
+    s->operation_pending = false;
+    free(s->operation);
+    s->operation = NULL;
+}
+
+static void begin_request(session_t *s, const claw_agent_input_requested_event_t *request)
+{
+    clear_request(s);
+    s->request_id = request->request_id;
+    s->operation_pending = request->kind == CLAW_AGENT_INPUT_REQUEST_KIND_OPERATION_APPROVAL;
+    if (!s->operation_pending) {
+        return;
+    }
+    // Keep the authority check even if no display snapshot can be allocated.
+    const char *name = request->tool_call.name, *args = request->tool_call.arguments_json;
+    if (!name || !args || strlen(name) >= sizeof(s->operation->api) || strlen(args) >= sizeof(s->operation->arguments)) {
+        return;
+    }
+    s->operation = calloc(1, sizeof(*s->operation));
+    if (s->operation) {
+        s->operation->request_id = s->request_id;
+        s->operation->code = APPROVAL_CODE_MIN + esp_random() % APPROVAL_CODE_COUNT;
+        strcpy(s->operation->api, name);
+        strcpy(s->operation->arguments, args);
+    }
+}
+
+bool agent_host_session_operation(agent_host_handle_t h, uint32_t id, agent_host_operation_t *out)
+{
+    if (!h || !id || !out) {
+        return false;
+    }
+    lock(h);
+    session_t *s = find(h, id);
+    bool found = !h->stopping && s && s->open && !s->closing && !s->deleted && !s->publishing_request && s->operation;
+    if (found) {
+        *out = *s->operation;
+    }
+    unlock(h);
+    return found;
+}
+
 // Called with the service lock held; releases it around the borrowed callback.
 static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_event_t *event)
 {
@@ -388,12 +443,14 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
         s->turn_id = event->data.turn_started.turn_id;
         s->last_turn_id = s->turn_id;
         view.turn_id = s->turn_id;
+        s->sender[0] = 0;
         if (event->data.turn_started.origin == CLAW_AGENT_TURN_ORIGIN_USER) {
             memset(&s->active, 0, sizeof(s->active));
             s->active_route_valid = false;
             if (s->head) {
                 pending_t *p = s->head;
                 s->active = p->route;
+                strcpy(s->sender, p->sender);
                 s->active_route_valid = true;
                 s->head = p->next;
                 if (!s->head) {
@@ -420,8 +477,18 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
         }
         remember_route(h, s);
         break;
+    case CLAW_AGENT_EVENT_KIND_INPUT_WITHDRAWN:
+        if (!s->operation_pending || s->request_id != event->data.withdrawn_request_id) {
+            return;
+        }
+        view.kind = AGENT_HOST_RESPONDED;
+        view.request_id = s->request_id;
+        view.event = NULL;
+        clear_request(s);
+        break;
     case CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED:
-        s->request_id = event->data.input_requested.request_id;
+        begin_request(s, &event->data.input_requested);
+        view.approval_code = s->operation ? s->operation->code : 0;
         s->publishing_request = true;
         view.request_id = s->request_id;
         break;
@@ -486,7 +553,8 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
     }
     if (event->kind == CLAW_AGENT_EVENT_KIND_TURN_ENDED || event->kind == CLAW_AGENT_EVENT_KIND_CLOSED) {
         reset_output(s);
-        s->request_id = s->turn_id = 0;
+        clear_request(s);
+        s->turn_id = 0;
         if (view.turn_id && (event->kind == CLAW_AGENT_EVENT_KIND_CLOSED ||
                              event->data.turn_ended.turn_id == view.turn_id)) {
             finish_activity_locked(h, s);
@@ -565,7 +633,7 @@ static bool poll_input(agent_host_handle_t h, session_t *s)
     s->input_operation = 0;
     s->input_route = NULL;
     if (result == ESP_OK && request) {
-        s->request_id = 0;
+        clear_request(s);
     }
     unlock(h);
     agent_host_handle_t previous = callback_service;
@@ -1025,6 +1093,10 @@ esp_err_t agent_host_session_input_async(agent_host_handle_t h, const claw_execu
     if (err == ESP_OK && request_id && (s->publishing_request || s->request_id != request_id)) {
         err = ESP_ERR_INVALID_STATE;
     }
+    // Editable router actions must never decide an operation approval.
+    if (err == ESP_OK && request_id && s->operation_pending) {
+        err = ESP_ERR_NOT_ALLOWED;
+    }
     if (err == ESP_OK && !request_id && s->pending_count >= h->config.max_pending_inputs) {
         err = ESP_ERR_NO_MEM;
     }
@@ -1035,6 +1107,9 @@ esp_err_t agent_host_session_input_async(agent_host_handle_t h, const claw_execu
     if (err == ESP_OK && !request_id) {
         p = calloc(1, sizeof(*p));
         err = p ? copy_route(ctx, &p->route) : ESP_ERR_NO_MEM;
+        if (err == ESP_OK && control->sender_id && strlcpy(p->sender, control->sender_id, sizeof(p->sender)) >= sizeof(p->sender)) {
+            err = ESP_ERR_INVALID_SIZE;
+        }
         if (err == ESP_OK) {
             if (s->tail) {
                 s->tail->next = p;
@@ -1052,6 +1127,7 @@ esp_err_t agent_host_session_input_async(agent_host_handle_t h, const claw_execu
         err = claw_agent_session_input_begin(id, request_id, text, &s->input_operation);
         if (err == ESP_OK) {
             s->input_control = *control;
+            s->input_control.sender_id = NULL;
             s->input_request = request_id;
             s->input_route = p;
         } else if (p) {
@@ -1065,8 +1141,8 @@ esp_err_t agent_host_session_input_async(agent_host_handle_t h, const claw_execu
     return err;
 }
 
-esp_err_t agent_host_session_respond(agent_host_handle_t h, const claw_execution_context_t *ctx,
-                                     uint32_t id, uint32_t request_id, const char *text)
+static esp_err_t respond(agent_host_handle_t h, const claw_execution_context_t *ctx,
+                         uint32_t id, uint32_t request_id, const char *text, const char *sender)
 {
     if (!h || !text || !request_id) {
         return ESP_ERR_INVALID_ARG;
@@ -1079,10 +1155,38 @@ esp_err_t agent_host_session_respond(agent_host_handle_t h, const claw_execution
         err = ESP_ERR_INVALID_STATE;
     }
     if (err == ESP_OK) {
-        err = claw_agent_session_respond(id, request_id, text);
+        if (sender && (!s->active_route_valid || strcmp(s->active.channel, ctx->channel) || strcmp(s->active.chat_id, ctx->chat_id))) {
+            err = ESP_ERR_NOT_ALLOWED;
+        } else if (s->operation_pending && sender) {
+            if (!s->operation || !s->sender[0] || strcmp(s->sender, sender)) {
+                err = ESP_ERR_NOT_ALLOWED;
+            } else {
+                char confirm[24], decision[32];
+                snprintf(confirm, sizeof(confirm), "确认 %u", (unsigned)s->operation->code);
+                // Group mentions may leave whitespace around a reply.
+                const char *space = " \t\r\n";
+                text += strspn(text, space);
+                size_t n = strlen(text);
+                while (n && strchr(space, text[n - 1])) {
+                    --n;
+                }
+                bool allow = n == strlen(confirm) && !memcmp(text, confirm, n);
+                if (!allow && (n != strlen("取消") || memcmp(text, "取消", n))) {
+                    // Unrelated text and stale codes must not consume the request.
+                    err = ESP_ERR_INVALID_ARG;
+                } else {
+                    snprintf(decision, sizeof(decision), "%s %" PRIu32, allow ? "allow" : "deny", request_id);
+                    err = claw_agent_session_respond(id, request_id, decision);
+                }
+            }
+        } else if (s->operation_pending && ctx->source != CLAW_EXECUTION_CONSOLE) {
+            err = ESP_ERR_NOT_ALLOWED;
+        } else {
+            err = claw_agent_session_respond(id, request_id, text);
+        }
     }
     if (err == ESP_OK) {
-        s->request_id = 0;
+        clear_request(s);
     }
     unlock(h);
     if (err == ESP_OK) {
@@ -1092,6 +1196,22 @@ esp_err_t agent_host_session_respond(agent_host_handle_t h, const claw_execution
         (void)notify(h, &event, true);
     }
     return err;
+}
+
+esp_err_t agent_host_session_respond(agent_host_handle_t h, const claw_execution_context_t *ctx,
+                                     uint32_t id, uint32_t request_id, const char *text)
+{
+    return respond(h, ctx, id, request_id, text, NULL);
+}
+
+esp_err_t agent_host_session_respond_im(agent_host_handle_t h, const char *channel, const char *chat_id, const char *sender_id,
+                                        uint32_t id, uint32_t request_id, const char *text)
+{
+    if (!channel || !channel[0] || !chat_id || !chat_id[0]) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_SERVICE, .principal = "im", .channel = channel, .chat_id = chat_id};
+    return respond(h, &ctx, id, request_id, text, sender_id ? sender_id : "");
 }
 
 typedef enum { CONTROL_INTERRUPT, CONTROL_CANCEL, CONTROL_CLOSE, CONTROL_DELETE } control_t;

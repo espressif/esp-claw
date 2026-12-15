@@ -42,6 +42,7 @@ typedef struct {
     agent_host_event_kind_t kind;          /*!< Host event discriminator */
     uint32_t session_id;                   /*!< Numeric session identifier */
     uint32_t turn_id;                      /*!< Active turn identifier, or 0 when outside a turn */
+    uint16_t approval_code;                /*!< Short code for this operation only */
     uint32_t request_id;                   /*!< Pending or answered input request id, or 0 */
     const claw_agent_event_t *event;       /*!< Borrowed underlying Rust event for AGENT_HOST_STREAM; NULL otherwise */
     const agent_host_reply_route_t *route; /*!< Borrowed reply route for the turn; NULL for non-stream notices */
@@ -341,6 +342,7 @@ esp_err_t agent_host_session_input(agent_host_handle_t handle, const claw_execut
  * @brief Control and completion callbacks for agent_host_session_input_async()
  */
 typedef struct {
+    const char *sender_id;                   /*!< Native IM sender, copied during admission */
     bool (*stop_requested)(void *ctx);       /*!< Optional cancellation predicate polled without service locks */
     void *stop_ctx;                          /*!< Context passed to stop_requested */
     int64_t deadline_us;                     /*!< Optional absolute deadline on esp_timer_get_time() clock; 0 for none */
@@ -401,6 +403,45 @@ esp_err_t agent_host_session_input_async(agent_host_handle_t handle, const claw_
  */
 esp_err_t agent_host_session_respond(agent_host_handle_t handle, const claw_execution_context_t *ctx,
                                      uint32_t id, uint32_t request_id, const char *text);
+
+/**
+ * @brief Snapshot of one live operation for an interactive client
+ */
+typedef struct {
+    uint32_t request_id; /*!< Single-use session request identifier */
+    uint16_t code;       /*!< Random confirmation code */
+    char api[64];        /*!< Fully qualified operation name */
+    char arguments[384]; /*!< Complete validated arguments, never truncated */
+} agent_host_operation_t;
+
+/**
+ * @brief Copy the session's currently actionable operation
+ * @param[in] handle  Agent host handle
+ * @param[in] id  Session identifier
+ * @param[out] out  Snapshot valid only on success
+ * @return True if an operation is waiting for input
+ */
+bool agent_host_session_operation(agent_host_handle_t handle, uint32_t id, agent_host_operation_t *out);
+
+/**
+ * @brief Respond directly from a trusted IM ingress before routing or text transformation
+ *
+ * @param[in] handle  Agent host handle
+ * @param[in] channel  Nonempty channel of the incoming reply
+ * @param[in] chat_id  Nonempty chat of the incoming reply
+ * @param[in] sender_id  Original IM identity or Web client identifier
+ * @param[in] id  Open session identifier
+ * @param[in] request_id  Active input request identifier
+ * @param[in] text  Original user reply
+ * @return
+ *       - ESP_OK  Response accepted
+ *       - ESP_ERR_INVALID_ARG  Invalid arguments
+ *       - ESP_ERR_NOT_ALLOWED  Reply route mismatch
+ *       - ESP_ERR_INVALID_STATE  Request is stale or not ready
+ *       - Others  Error from claw_agent_session_respond()
+ */
+esp_err_t agent_host_session_respond_im(agent_host_handle_t handle, const char *channel, const char *chat_id, const char *sender_id,
+                                        uint32_t id, uint32_t request_id, const char *text);
 
 /**
  * @brief Request graceful interruption of the active foreground turn in a session

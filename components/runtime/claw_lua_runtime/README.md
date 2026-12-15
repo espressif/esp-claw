@@ -166,14 +166,26 @@ first bytes and half for the newest. Terminal snapshots report it as `output`,
 a UTF-8 string with an omission marker at the cut and `?` for bytes that are not
 UTF-8. The Agent tools set it so print output arrives with the result.
 
-A native function with device-wide, irreversible effects, such as `system.restart`,
-calls `claw_lua_runtime_require_approval(L, "system.restart")` after validating its
-arguments. In a model job that does not list the API in its request's
-approved_apis, the call returns `nil, {code = "approval_required"}` with nothing
-done; jobs from other sources pass. Synchronous nested runs share the job's
-approvals, asynchronous child jobs start without them. The Agent tools fill
-approved_apis from the `approve` argument, which makes the tool call one that the
-user confirms before the job starts.
+## Critical operations
+
+For a critical operation, validate the arguments, push them onto the Lua stack
+as a table, then call `claw_lua_runtime_require_approval(L, "system.restart")`
+with the relevant API name. The runtime consumes the table. In `lua_exec` and
+its synchronous child calls, the VM pauses for up to 60 seconds per operation.
+The wait does not count against the script timeout. The host deadline and
+cancellation still apply. Approval lets the VM resume and perform that call once.
+
+The host sets `claw_execution_context_t.approval_policy` before submission.
+
+| Policy | Behavior |
+| --- | --- |
+| `CLAW_APPROVAL_DENY` (default) | Reject with `approval_denied` even when a callback is installed. Used for `lua_run`, router actions, launcher Apps and MCP. |
+| `CLAW_APPROVAL_ASK` | Poll `on_approval` for each operation. A missing callback returns `approval_unavailable`, a denial returns `approval_denied`, and a timeout returns `approval_timeout`. |
+| `CLAW_APPROVAL_ALLOW` | Proceed without a prompt. Reserved for the console and explicitly trusted native services. |
+
+Synchronous calls share the parent's policy and approval callback. Detached
+children inherit the policy except that `ASK` becomes `DENY`. A failed
+approval fails the job even if the script ignores the error.
 
 ## Validation
 

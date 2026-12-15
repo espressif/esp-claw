@@ -177,7 +177,7 @@ TEST_CASE("runtime command_module sh, hardware resources, module discovery and o
 
     char script_path[256];
     TEST_ASSERT(snprintf(script_path, sizeof(script_path), "%s/development_suite.lua", lua_dir) < (int)sizeof(script_path));
-    const claw_execution_context_t context = {.source = CLAW_EXECUTION_SERVICE, .principal = "test"};
+    const claw_execution_context_t context = {.source = CLAW_EXECUTION_SERVICE, .principal = "test", .approval_policy = CLAW_APPROVAL_ALLOW};
     const claw_lua_request_t request = {.path = script_path};
     claw_lua_job_id_t id;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &context, id));

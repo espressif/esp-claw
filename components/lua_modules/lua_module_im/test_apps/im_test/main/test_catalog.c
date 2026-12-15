@@ -84,6 +84,8 @@ static esp_err_t publish_input(const claw_event_t *event, void *ctx)
     assert(event->session_id && !strcmp(event->source, "web") && !strcmp(event->event_type, "message"));
     assert(!strcmp(event->source_channel, "web") && !strcmp(event->chat_id, "web-ui"));
     assert(!strcmp(event->correlation_id, "client-id") && !strcmp(event->text, "hello"));
+    assert(!strcmp(event->sender_id, "browser"));
+    assert(event->request_id == (s_catalog.submits == 2 ? UINT32_MAX : 0));
     s_catalog.submits++;
     return s_catalog.fail_submit ? ESP_FAIL : ESP_OK;
 }
@@ -168,11 +170,14 @@ TEST_CASE("catalog persists sessions, routes web input and holds failed writes u
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_set_delivery(catalog, first->session_id, "failed"));
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_get(catalog, first->id, first));
     TEST_ASSERT_EQUAL_STRING("failed", first->delivery_state);
-    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_submit(catalog, first, "hello", "client-id"));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_submit(catalog, first, "hello", "client-id", "browser", 0));
     TEST_ASSERT_EQUAL(1, s_catalog.submits);
     s_catalog.fail_submit = true;
-    TEST_ASSERT_EQUAL(ESP_FAIL, claw_im_catalog_submit(catalog, first, "hello", "client-id"));
+    TEST_ASSERT_EQUAL(ESP_FAIL, claw_im_catalog_submit(catalog, first, "hello", "client-id", "browser", 0));
     TEST_ASSERT_EQUAL(2, s_catalog.submits);
+    s_catalog.fail_submit = false;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_submit(catalog, first, "hello", "client-id", "browser", UINT32_MAX));
+    TEST_ASSERT_EQUAL(3, s_catalog.submits);
     // The first history buffer is below the double's minimum, so the catalog must grow it once.
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_read_history(catalog, first->session_id, 0, CATALOG_PAGE_LIMIT, &page));
     TEST_ASSERT_EQUAL(2, atomic_load(&claw_agent_double.history_reads));

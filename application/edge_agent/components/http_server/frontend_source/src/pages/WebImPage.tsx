@@ -10,7 +10,7 @@ import {
   PanelLeft,
   SquarePen,
 } from 'lucide-solid';
-import { createFolder, uploadFile, type WebImSession } from '../api/client';
+import { createFolder, uploadFile, type WebImApproval, type WebImSession } from '../api/client';
 import { createWebChat } from '../state/webim';
 import { t } from '../i18n';
 import { createCompactLayout, createMobilePanel } from '../state/responsive';
@@ -20,6 +20,20 @@ import { SessionList, sessionLabel, sourceLabel } from '../components/webim/Sess
 import { Button } from '../components/ui/Button';
 import { Modal } from '../components/ui/Modal';
 import { MarkdownMessage, loadMarkdownRuntime } from '../components/webim/MarkdownMessage';
+
+function operationDetails(op: WebImApproval): string {
+  try {
+    const args = JSON.parse(op.arguments);
+    if (op.api === 'app.remove' && typeof args.app_id === 'string') return args.app_id;
+    if (op.api === 'storage.format_data' && args.restart === true && typeof args.data_root === 'string') return args.data_root;
+    if (op.api === 'system.restart' && typeof args.delay_ms === 'number' && typeof args.reason === 'string') {
+      return [args.delay_ms + ' ms', args.reason].filter(Boolean).join(' · ');
+    }
+  } catch {
+    // Preserve the original arguments for unknown payloads.
+  }
+  return op.arguments;
+}
 
 export const WebImPage: Component = () => {
   const chat = createWebChat();
@@ -48,12 +62,12 @@ export const WebImPage: Component = () => {
   const repliesToSource = () =>
     !!chat.session()?.reply_channel && chat.session()!.reply_channel !== 'web';
   const pending = () => chat.thread().pending;
-  const running = () => chat.thread().run !== 'idle';
+  const running = () => !chat.thread().approval && chat.thread().run !== 'idle';
   const canSend = () =>
     chat.online() &&
     (!chat.active() || !!chat.session()?.can_send) &&
     !uploading() &&
-    !running() &&
+    !running() && !chat.thread().replying &&
     pending()?.state !== 'sending';
   const bottom = () => {
     setReadingProcess(false);
@@ -168,7 +182,7 @@ export const WebImPage: Component = () => {
   createEffect(() => {
     const id = chat.active(),
       revision = chat.noticeRevision(),
-      count = chat.thread().messages.length + chat.thread().notices.length + (chat.pendingMessage() ? 1 : 0),
+      count = chat.thread().messages.length + chat.thread().notices.length + (chat.pendingMessage() ? 1 : 0) + (chat.thread().approval ? 1 : 0),
       savedScroll = chat.thread().scroll;
     const switched = renderedSession !== id;
     const liveSize = chat
@@ -358,6 +372,15 @@ export const WebImPage: Component = () => {
                 </>
               )}
             </Key>
+            <Show when={chat.thread().approval}>
+              {(op) => (
+                <article class="chat-message chat-message-assistant whitespace-pre-wrap break-all" data-role="approval" role="status">
+                  <strong>{op().api === 'storage.format_data' ? t('chatFormatData') : op().api === 'system.restart' ? t('chatRestart') : op().api === 'app.remove' ? t('chatRemoveApp') : op().api}</strong>
+                  <div>{operationDetails(op())}</div>
+                  <div>{t('chatApprovalHint').replace('{code}', String(op().code))}</div>
+                </article>
+              )}
+            </Show>
             <Show when={repliesToSource() && chat.thread().delivery === 'failed'}>
               <p role="alert" class="text-xs text-amber-400">
                 {t('chatDeliveryFailed')}
@@ -410,6 +433,7 @@ export const WebImPage: Component = () => {
           canStop={chat.online()}
           onStop={() => void chat.stop()}
           uploading={uploading()}
+          awaitingApproval={!!chat.thread().approval}
           onDraft={chat.draft}
           onSend={() => {
             bottom();

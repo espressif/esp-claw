@@ -23,11 +23,19 @@ typedef enum {
     CLAW_EXECUTION_MCP,     /*!< Initiated by an MCP request */
 } claw_execution_source_t;
 
+/** @brief Host policy for critical operations. Zero-initialized contexts fail closed. */
+typedef enum {
+    CLAW_APPROVAL_DENY = 0, /*!< Reject even if a callback is installed */
+    CLAW_APPROVAL_ASK,      /*!< Require a one-shot decision from the host */
+    CLAW_APPROVAL_ALLOW,    /*!< Trusted execution without a prompt */
+} claw_approval_policy_t;
+
 /**
  * @brief Trusted host identity propagated across jobs and native module calls
  */
 typedef struct {
     claw_execution_source_t source; /*!< Execution origin */
+    claw_approval_policy_t approval_policy; /*!< Selected by the host, never by Lua */
     uint64_t session_id;            /*!< Numeric session ID, or 0 if not session-scoped */
     uint64_t agent_id;              /*!< Numeric agent ID, or 0 if not applicable */
     uint64_t turn_id;               /*!< Numeric turn ID, or 0 if not applicable */

@@ -842,7 +842,8 @@ esp_err_t claw_im_catalog_deliver(claw_im_catalog_handle_t handle, const char *c
     return err;
 }
 
-esp_err_t claw_im_catalog_submit(claw_im_catalog_handle_t handle, const claw_im_session_info_t *info, const char *text, const char *message_id)
+esp_err_t claw_im_catalog_submit(claw_im_catalog_handle_t handle, const claw_im_session_info_t *info, const char *text, const char *message_id,
+                                 const char *sender_id, uint32_t request_id)
 {
     if (!handle || !info || !text || !message_id || !info->session_id) {
         return ESP_ERR_INVALID_ARG;
@@ -860,15 +861,23 @@ esp_err_t claw_im_catalog_submit(claw_im_catalog_handle_t handle, const claw_im_
             strlen(text) > CLAW_EVENT_MAX_TEXT_BYTES) {
         goto done;
     }
-    const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_SERVICE, .principal = "im-catalog",
-                                          .channel = info->channel, .chat_id = info->chat_id, .correlation_id = message_id
-                                         };
-    err = agent_host_session_open(handle->agent, &ctx, info->session_id);
-    if (err != ESP_OK) {
-        goto done;
+    // A prompt reply must not open a new turn or update the conversation preview.
+    event->request_id = request_id;
+    if (!request_id) {
+        const claw_execution_context_t ctx = {.source = CLAW_EXECUTION_SERVICE, .principal = "im-catalog",
+                                              .channel = info->channel, .chat_id = info->chat_id, .correlation_id = message_id
+                                             };
+        err = agent_host_session_open(handle->agent, &ctx, info->session_id);
+        if (err != ESP_OK) {
+            goto done;
+        }
+        err = claw_im_catalog_note(handle, info->session_id, info->channel, info->chat_id, text);
+        if (err != ESP_OK) {
+            goto done;
+        }
     }
-    err = claw_im_catalog_note(handle, info->session_id, info->channel, info->chat_id, text);
-    if (err != ESP_OK) {
+    if (sender_id && strlcpy(event->sender_id, sender_id, sizeof(event->sender_id)) >= sizeof(event->sender_id)) {
+        err = ESP_ERR_INVALID_SIZE;
         goto done;
     }
     strcpy(event->source, "web");

@@ -217,7 +217,7 @@ static void runtime_job_free(lua_job_t *job)
     }
     free((void *)job->request.code); free((void *)job->request.path);
     free((void *)job->request.args_json); free((void *)job->request.name);
-    free((void *)job->request.exclusive); free((void *)job->request.approved_apis);
+    free((void *)job->request.exclusive);
     free((void *)job->context.principal); free((void *)job->context.tool_call_id);
     free((void *)job->context.channel); free((void *)job->context.chat_id);
     free((void *)job->context.correlation_id);
@@ -265,6 +265,10 @@ static lua_job_t *runtime_job_create(claw_lua_runtime_handle_t handle, const cla
     job->request.replace = request->replace;
     job->request.on_complete = request->on_complete;
     job->request.completion_ctx = request->completion_ctx;
+    // Detached children cannot borrow the parent's interactive session.
+    job->context.approval_policy = parent && context->approval_policy == CLAW_APPROVAL_ASK ?
+                                   CLAW_APPROVAL_DENY : context->approval_policy;
+    job->request.on_approval = job->context.approval_policy == CLAW_APPROVAL_ASK ? request->on_approval : NULL;
     job->request.capture_output = request->capture_output;
     job->context.source = context->source;
     job->context.session_id = context->session_id;
@@ -279,7 +283,6 @@ static lua_job_t *runtime_job_create(claw_lua_runtime_handle_t handle, const cla
         runtime_copy_string(request->args_json, &job->request.args_json) &&
         runtime_copy_string(request->name, &job->request.name) &&
         runtime_copy_string(request->exclusive, &job->request.exclusive) &&
-        runtime_copy_string(request->approved_apis, &job->request.approved_apis) &&
         runtime_copy_string(context->principal, &job->context.principal) &&
         runtime_copy_string(context->tool_call_id, &job->context.tool_call_id) &&
         runtime_copy_string(context->channel, &job->context.channel) &&
@@ -485,7 +488,8 @@ static void runtime_job_task(void *arg)
         call->app_id = job->app_id;
         call->app_instance = job->app_instance;
         call->background = job->background;
-        call->approved_apis = job->request.approved_apis;
+        claw_lua_approval_t approval = {.poll = job->request.on_approval, .ctx = job->request.completion_ctx};
+        call->approval = &approval;
         call->budget = job->budget; call->log = runtime_log; call->log_ctx = job;
         call->write = claw_lua_result_write; call->write_ctx = sink;
         job->outcome = claw_lua_vm_execute(call, &job->error);

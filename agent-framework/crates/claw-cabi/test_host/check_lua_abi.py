@@ -15,10 +15,10 @@ REPO = CRATE.parents[2]
 
 LAYOUTS = [
     ('lua_abi::ExecutionContext', 'claw_execution_context_t',
-     'source session_id agent_id turn_id request_id principal tool_call_id channel chat_id correlation_id '
+     'source approval_policy session_id agent_id turn_id request_id principal tool_call_id channel chat_id correlation_id '
      'event_lane deadline_us event_hops'),
     ('lua_abi::LuaRequest', 'claw_lua_request_t',
-     'code path args_json name exclusive timeout_ms timeout_set max_inline_result_bytes replace on_complete completion_ctx approved_apis capture_output'),
+     'code path args_json name exclusive timeout_ms timeout_set max_inline_result_bytes replace on_complete completion_ctx on_approval capture_output'),
     ('lua_abi::JobSnapshot', 'claw_lua_job_snapshot_t', 'job_id status json length'),
     ('lua_abi::ToolRoute', 'claw_agent_tool_route_t', 'channel chat_id correlation_id request_id'),
     ('abi::ClawAgentConfig', 'claw_agent_config_t',
@@ -32,6 +32,9 @@ def main():
     rust += ['fn main() {']
     c = ['#include <stdio.h>', '#include <stddef.h>', '#include "claw_agent.h"',
          '#include "claw_lua_runtime.h"', 'int main(void) {']
+    for name in ('CLAW_APPROVAL_DENY', 'CLAW_APPROVAL_ASK'):
+        rust += [f'println!("{name} {{}}", lua_abi::{name});']
+        c += [f'printf("{name} %d\\n", (int){name});']
     for rust_type, c_type, fields in LAYOUTS:
         rust += [f'println!("{c_type} {{}} {{}}", size_of::<{rust_type}>(), align_of::<{rust_type}>());']
         c += [f'printf("{c_type} %zu %zu\\n", sizeof({c_type}), _Alignof({c_type}));']

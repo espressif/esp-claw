@@ -19,15 +19,17 @@ Agent 通过固定的 Lua 工具运行代码，再用 `require("模块名")` 调
 
 | 工具 | 输入 | 行为 |
 | --- | --- | --- |
-| `lua_exec` | `code` 或 `path` 恰好一个；可选 `args`、`timeout_ms`、`approve` | 等待返回值和打印输出；异步等待不会占住其他 session 的执行器 |
-| `lua_run` | `path`；可选 `args`、`timeout_ms`、`name`、`exclusive`、`replace`、`approve` | 返回 accepted 与 job ID；结果和打印输出随后交给发起它的 Agent |
+| `lua_exec` | `code` 或 `path` 恰好一个；可选 `args`、`timeout_ms` | 等待返回值和打印输出；异步等待不会占住其他 session 的执行器 |
+| `lua_run` | `path`；可选 `args`、`timeout_ms`、`name`、`exclusive`、`replace` | 返回 accepted 与 job ID；结果和打印输出随后交给发起它的 Agent |
 | `lua_jobs` | `action=list/get/tail/stop` | 列出自己的任务、获取状态或结果、读取日志或请求取消；get/tail/stop 要求 `job_id` 或 `name` 恰好一个，stop 也可用 `all=true` 并按 `exclusive` 筛选，`wait_ms` 为 0–10000 毫秒。其他 action 使用的字段会被忽略 |
 
 后台任务的 `name` 和 `exclusive` 最多 31 个 UTF-8 字节。`replace=true` 遇到已有活动任务时会请求取消并返回 busy，等旧任务释放资源后才可再次提交，不允许两个任务重叠持有同一个独占资源。
 
 省略 `timeout_ms` 使用宿主默认值；显式 `0` 表示持续运行直到取消。普通 turn 结束不取消后台任务，session 的硬取消或关闭会取消其拥有的后台工作。
 
-`system.restart`（包括 `sh` 的 `reboot`）、`storage.format_data` 和 `app.remove` 会影响整台设备且不可撤销。Agent 发起的任务调用它们时，必须在 `lua_exec` 或 `lua_run` 中用 `approve` 列出，例如 `"approve":["system.restart"]`；未列出时返回 `nil, {code = "approval_required"}`，不执行任何操作。带 `approve` 的调用在脚本运行前通过会话的审批流程交给用户确认，即使会话权限为 `allow_all` 也是如此；用户拒绝时，工具结果为拒绝原因。路由规则、定时任务、App 和控制台运行的脚本不受此限制。
+在 `lua_exec` 或其同步子调用中，`system.restart`（包括 `sh reboot`）、`storage.format_data` 和 `app.remove` 会在实际执行前暂停。只有发起人可以在原聊天中确认或取消。Telegram 和飞书使用消息中的“允许一次”或“拒绝”按钮，飞书需配置 `card.action.trigger` 回调。Web IM、微信和 QQ 请核对操作和参数，按提示回复 `确认 4821`（替换为本次显示的四位码）或 `取消`。Web IM 需使用发起请求的浏览器标签页。其他文字或错误码不会结束审批，也不会发给模型。即使会话为 `allow_all`，每次操作也需单独确认。确认后脚本从原处继续，之前的操作不会重放或回滚。每次最多等待 60 秒，不计入脚本超时。拒绝和超时分别返回 `approval_denied` 和 `approval_timeout`。宿主要求确认但未提供审批回调时，返回 `approval_unavailable`。
+
+`lua_run`、`lua_exec` 的异步子任务、路由脚本、定时脚本、启动器加载的 App 和 MCP 请求执行上述操作时，返回 `approval_denied`。控制台脚本和宿主明确授权的可信内部服务可以直接执行。
 
 ### 发现模块与编写脚本
 

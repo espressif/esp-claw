@@ -478,7 +478,7 @@ esp_err_t claw_im_session_publish_message(claw_im_session_handle_t h, const char
     event->session_id = input.session_id;
     event->request_id = input.request_id;
     event->session_policy = CLAW_SESSION_POLICY_CHAT;
-    event->text = wrapped ? wrapped : (char *)text;
+    event->text = wrapped && !input.request_id ? wrapped : (char *)text;
     err = h->publish(event, h->publish_ctx);
 done:
     free(wrapped);

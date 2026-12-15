@@ -4,6 +4,11 @@ This component owns the native Telegram, QQ, Feishu and WeChat backends and comm
 handling for the network IM backends. It does not depend on Lua or the capability registry.
 Local/Web is a separate `claw_im_local` component so local UI does not pull in network protocols.
 
+Telegram inline keyboards and Feishu interactive cards return the session and request IDs
+through native button callbacks. Enable `card.action.trigger` for the Feishu app.
+The host verifies the original chat and sender before accepting the decision.
+WeChat and QQ use the four-digit confirmation code shown in the original chat.
+
 `claw_im_attachment_guess_extension` copies a dot plus at most seven alphanumeric
 characters into `CLAW_IM_ATTACHMENT_EXT_BYTES` bytes. Filename and URL queries or
 fragments never become part of a filesystem name. Unknown extensions fall back to

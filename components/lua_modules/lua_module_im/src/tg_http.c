@@ -62,6 +62,31 @@ esp_err_t tg_request(claw_im_tg_handle_t h, const char *method, const cJSON *bod
     return err;
 }
 
+static bool approval_keyboard(cJSON *body, const claw_im_gateway_message_t *message)
+{
+    cJSON *markup = cJSON_AddObjectToObject(body, "reply_markup");
+    cJSON *keys = markup ? cJSON_AddArrayToObject(markup, "inline_keyboard") : NULL;
+    cJSON *row = cJSON_CreateArray();
+    if (!keys || !row || !cJSON_AddItemToArray(keys, row)) {
+        cJSON_Delete(row);
+        return false;
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        char data[CLAW_IM_APPROVAL_BYTES];
+        claw_im_approval_button(message, i == 0, data);
+        cJSON *button = cJSON_CreateObject();
+        if (!button || !cJSON_AddItemToArray(row, button)) {
+            cJSON_Delete(button);
+            return false;
+        }
+        if (!cJSON_AddStringToObject(button, "text", i ? "拒绝" : "允许一次") ||
+                !cJSON_AddStringToObject(button, "callback_data", data)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 esp_err_t tg_send_message(const claw_im_gateway_message_t *message, void *ctx)
 {
     tg_control_t control;
@@ -82,7 +107,8 @@ esp_err_t tg_send_message(const claw_im_gateway_message_t *message, void *ctx)
         char *chunk = strndup(message->message + offset, size);
         cJSON *body = cJSON_CreateObject(), *result = NULL;
         if (!chunk || !body || !cJSON_AddStringToObject(body, "chat_id", message->chat_id) ||
-                !cJSON_AddStringToObject(body, "text", chunk)) {
+                !cJSON_AddStringToObject(body, "text", chunk) ||
+                (message->approval_request && !approval_keyboard(body, message))) {
             err = ESP_ERR_NO_MEM;
         } else {
             err = tg_request(ctx, "sendMessage", body, &control.control, &result);

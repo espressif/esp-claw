@@ -10,7 +10,7 @@
 | `agent.session.open(id)` | Open a session stream. |
 | `agent.session.list()` | List visible session IDs. |
 | `agent.session.submit(id, text)` | Queue a new session input. |
-| `agent.session.respond(id, request_id, text)` | Answer a pending permission request. |
+| `agent.session.respond(id, request_id, text)` | Respond to an ordinary permission request. Models and router rules cannot approve critical operations, even in sessions they create. |
 | `agent.session.input(options)` | Respond to a request or interrupt and submit new input. |
 | `agent.session.interrupt(id)` | Request graceful interruption. |
 | `agent.session.cancel(id)` | Cancel foreground and background work. |

@@ -7,7 +7,7 @@
 | Function | Purpose |
 | --- | --- |
 | `app.publish(id)` | Publish an existing package; return `{app_id=id}` or `nil, err`. |
-| `app.remove(id)` | Remove a runtime package; Agent calls require `"approve":["app.remove"]`. |
+| `app.remove(id)` | Remove a runtime package. Each removal through `lua_exec` requires user confirmation. |
 | `app.install_staged(id)` | Install the current job's staged package and return its revision. |
 | `app.staged_revision()` | Return the current job's staged package revision. |
 | `app.list()` | Return installed App registry entries. |
@@ -28,9 +28,7 @@ The target root waits for `"inbox"`, takes `app.receive_command()` and processes
 `require("app").publish(id)` validates a complete existing DATA App package and
 refreshes its native registry. `require("app").remove(id)` removes a runtime package and
 refreshes the registry. Firmware-baked SYSTEM packages cannot be removed and return
-`readonly_app` without asking for approval. Agent calls to
-`remove` need `"approve":["app.remove"]` on the `lua_exec` or `lua_run` call, which the user
-confirms before the script runs; otherwise it returns `nil, {code = "approval_required"}`.
+`readonly_app` without asking for approval. When the Agent calls `app.remove` through `lua_exec`, the user confirms the app ID for each removal. Background Agent jobs cannot remove apps.
 
 Both functions accept an id matching `[A-Za-z0-9_-]`, 1..63 bytes, and return
 `{app_id=id}` or `nil, {code,message}`. Invalid arguments raise Lua errors.

@@ -177,6 +177,17 @@ TEST_CASE("storage_save_file example creates and then replaces a file", "[storag
                               "return true", NULL, CLAW_LUA_JOB_DONE, NULL);
 }
 
+static esp_err_t approve_operation(const char *api, const char *args, void *ctx)
+{
+    if (api && args && !strcmp(api, "system.restart") && strstr(args, "delay_ms") && strstr(args, "reason")) {
+        return ESP_OK;
+    }
+    if (api && args && !strcmp(api, "storage.format_data") && strstr(args, claw_paths_get(CLAW_PATH_DATA))) {
+        return ESP_OK;
+    }
+    return ESP_FAIL;
+}
+
 TEST_CASE("storage format_data coordinates committed restart and failure rollback", "[storage]")
 {
     const claw_test_lua_config_t config = {
@@ -185,24 +196,24 @@ TEST_CASE("storage format_data coordinates committed restart and failure rollbac
     };
     claw_test_lua_begin(&config);
 
-    claw_test_lua_expect_code("assert(require('system').restart()); return true", NULL, CLAW_LUA_JOB_DONE, NULL);
+    claw_test_lua_expect_operation("assert(require('system').restart()); return true", approve_operation);
     TEST_ASSERT_TRUE(s_restart_state.pending && s_restart_state.delay_ms == 500 && strcmp(s_restart_state.reason, "lua") == 0);
 
-    claw_test_lua_expect_code("local r,e=require('storage').format_data(); assert(r==nil and e.code=='busy'); return true",
-                              NULL, CLAW_LUA_JOB_DONE, NULL);
+    claw_test_lua_expect_operation("local r,e=require('storage').format_data(); assert(r==nil and e.code=='busy'); return true",
+                                   approve_operation);
     TEST_ASSERT_EQUAL_UINT(0, s_format_requests);
 
     s_restart_state.pending = false;
-    claw_test_lua_expect_code("assert(require('storage').format_data()); return true", NULL, CLAW_LUA_JOB_DONE, NULL);
+    claw_test_lua_expect_operation("assert(require('storage').format_data()); return true", approve_operation);
     TEST_ASSERT_EQUAL_UINT(1, s_format_requests);
     TEST_ASSERT_TRUE(s_restart_state.pending && s_restart_state.pinned && s_restart_state.delay_ms == 500);
-    claw_test_lua_expect_code("local r,e=require('system').cancel_restart(); assert(r==nil and e.code=='busy'); return true",
-                              NULL, CLAW_LUA_JOB_DONE, NULL);
+    claw_test_lua_expect_operation("local r,e=require('system').cancel_restart(); assert(r==nil and e.code=='busy'); return true",
+                                   approve_operation);
 
     s_restart_state.pending = s_restart_state.pinned = false;
     s_format_result = ESP_FAIL;
-    claw_test_lua_expect_code("local r,e=require('storage').format_data(); assert(r==nil and e.code=='format_failed'); return true",
-                              NULL, CLAW_LUA_JOB_DONE, NULL);
+    claw_test_lua_expect_operation("local r,e=require('storage').format_data(); assert(r==nil and e.code=='format_failed'); return true",
+                                   approve_operation);
     TEST_ASSERT_EQUAL_UINT(1, s_format_requests);
     TEST_ASSERT_FALSE(s_restart_state.pending);
 }

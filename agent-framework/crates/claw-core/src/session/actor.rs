@@ -349,6 +349,36 @@ where
 
     fn handle_command(&mut self, command: SessionCommand) {
         match command {
+            SessionCommand::Operation {
+                lease,
+                agent,
+                turn,
+                call,
+                key,
+                decision,
+            } => {
+                if self.accepts(lease)
+                    && self
+                        .active_turn
+                        .as_ref()
+                        .is_some_and(|active| active.id == turn)
+                    && self.agents.get(&agent).is_some_and(AgentSlot::is_in_flight)
+                    && !decision.is_closed()
+                {
+                    if let Some(display) = self.approval.operation(
+                        agent,
+                        call,
+                        self.state.get().permission_level,
+                        key,
+                        decision,
+                    ) {
+                        self.emit_approval_display(display);
+                    }
+                }
+            }
+            SessionCommand::WithdrawOperation(key) => {
+                self.cancel_approvals(|_, current| current.is_some_and(|id| Arc::ptr_eq(id, &key)));
+            }
             SessionCommand::Append {
                 lease,
                 message,
@@ -438,7 +468,7 @@ where
         }
         let result = self
             .approval
-            .respond(request, message.message)
+            .respond(self.state.get().permission_level, request, message.message)
             .map_err(|error| match error {
                 ApprovalRespondError::NotWaiting | ApprovalRespondError::Resolving => {
                     SessionControlError::NotAwaitingInput(self.session)
@@ -452,6 +482,9 @@ where
                 }
             });
         let _ = ack.try_send(result);
+        if let Some(display) = self.approval.activate_next() {
+            self.emit_approval_display(display);
+        }
     }
 
     fn control(&mut self, lease: u64, op: ControlOp, ack: Sender<Result<(), SessionControlError>>) {
@@ -476,11 +509,7 @@ where
                 }
             }
         }
-        if let Some(root) = self.root_id() {
-            if let Some(display) = self.approval.cancel_agent(root) {
-                self.emit_approval_display(display);
-            }
-        }
+        self.cancel_turn_approvals();
     }
 
     fn close(&mut self, lease: u64, ack: Sender<Result<(), SessionControlError>>) {
@@ -508,7 +537,7 @@ where
 
     fn stop_current_run(&mut self, reaping: bool) {
         self.inbox.clear();
-        self.approval.cancel();
+        self.cancel_approvals(|_, _| true);
         if reaping {
             for agent in self.agents.values_mut() {
                 agent.begin_reaping();
@@ -938,11 +967,10 @@ where
                         },
                     );
                 }
-                if let Some(display) = self.approval.cancel_agent(agent) {
-                    self.emit_approval_display(display);
-                }
                 if is_root {
                     self.finish_turn();
+                } else {
+                    self.cancel_approvals(|owner, _| owner == agent);
                 }
             }
         }
@@ -1014,6 +1042,21 @@ where
         }
     }
 
+    fn cancel_approvals(&mut self, cancel: impl Fn(AgentId, Option<&Arc<()>>) -> bool) {
+        if let Some(request) = self.approval.cancel_matching(cancel) {
+            self.emit_turn(TurnEvent::InputWithdrawn { request });
+        }
+        if let Some(display) = self.approval.activate_next() {
+            self.emit_approval_display(display);
+        }
+    }
+
+    fn cancel_turn_approvals(&mut self) {
+        // Only the active turn can enqueue operations, including those of its workers.
+        let root = self.root_id();
+        self.cancel_approvals(|owner, operation| operation.is_some() || Some(owner) == root);
+    }
+
     fn emit_approval_display(&self, display: ApprovalDisplay) {
         self.emit_turn(TurnEvent::InputRequested {
             request: display.request,
@@ -1039,6 +1082,7 @@ where
         let Some(turn) = self.active_turn.take() else {
             return;
         };
+        self.cancel_turn_approvals();
         self.emit_turn(TurnEvent::Ended { turn: turn.id });
     }
 
@@ -1221,9 +1265,7 @@ where
 
     fn begin_remove_agents(&mut self, agents: Vec<AgentId>) -> Vec<RemovalOutcome> {
         let victims = agents.iter().copied().collect::<BTreeSet<_>>();
-        if let Some(display) = self.approval.cancel_agents(&victims) {
-            self.emit_approval_display(display);
-        }
+        self.cancel_approvals(|owner, _| victims.contains(&owner));
 
         agents
             .into_iter()

@@ -94,7 +94,7 @@ model {
         metadata { source 'agent-framework/crates/claw-agent/; agent-framework/crates/claw-core/; agent-framework/crates/claw-api/' }
       }
       tools = rust_component 'Tools' {
-        description '四个固件 Lua 工具，以及 Rust 内部工具；Lua 函数不逐个注册为模型工具'
+        description '三个固件 Lua 工具，以及 Rust 内部工具；Lua 函数不逐个注册为模型工具'
         metadata { source 'agent-framework/crates/claw-cabi/src/lua_tools.rs; agent-framework/crates/claw-tool/' }
       }
       skills = rust_component 'Shared Skill registry' {
@@ -228,7 +228,8 @@ model {
   esp.lua_modules.im.host -[calls]-> esp.lua_modules.im.sessions '清理待响应请求与会话状态'
   esp.lua_modules.im.host -[calls]-> esp.lua_modules.im.catalog '非 OUTPUT_END 事件：通知状态变化'
   esp.runtime.agent_host -[event_flow]-> esp.main.agent_bridge 'on_event sink：未认领事件；OUTPUT_END 聚合文本与原回复路由，可背压重试'
-  esp.main.agent_bridge -[calls]-> esp.lua_modules.im.sessions '登记待审批请求；发布失败回滚'
+  esp.main.agent_bridge -[calls]-> esp.lua_modules.im.sessions '登记外部 IM 待审批请求，提交失败回滚'
+  esp.main.agent_bridge -[calls]-> esp.lua_modules.im.gateway '直接发送操作确认提示或原生按钮'
   esp.main.agent_bridge -[event_flow]-> esp.lua_modules.router.service '转换输出段、工具阶段及生命周期事件；构造 payload JSON'
   esp.lua_modules.router.service -[calls]-> esp.main.automation_bridge '独立结果线程调用 on_result + 可信上下文'
   esp.main.automation_bridge -[calls]-> esp.lua_modules.im.catalog 'Agent out_message：同步保存 processed / failed 并通知'
@@ -237,7 +238,7 @@ model {
   esp.lua_modules.time.time_sync -[event_flow]-> esp.main.automation_bridge 'on_sync_success 回调'
   esp.main.automation_bridge -[calls]-> esp.lua_modules.scheduler.service '校准时钟；接收可信调度事件终态'
   esp.runtime.agent_host -[event_flow]-> esp.http 'observer：非阻塞复制临时 Agent 事件，溢出通知重同步'
-  esp.http -[calls]-> esp.lua_modules.im.catalog '目录、会话提交及历史 API'
+  esp.http -[calls]-> esp.lua_modules.im.catalog '目录、历史查询，统一提交聊天消息和审批回复'
   esp.lua_modules.im.catalog -[calls]-> esp.runtime.agent_host '打开所选 Session'
   esp.lua_modules.im.catalog -[event_flow]-> esp.lua_modules.im.host 'publish_input：与平台 IM 共用入口'
   esp.lua_modules.im.catalog -[calls]-> esp.rust.cabi '读取 Session 历史'
@@ -250,6 +251,9 @@ model {
   esp.rust.core -[calls]-> llm '调用配置的模型 API'
   esp.rust.core -[calls]-> esp.rust.tools '执行工具并继续迭代'
   esp.rust.tools -[calls]-> esp.runtime.claw_lua_runtime 'lua_exec / lua_run / lua_jobs'
+  esp.runtime.claw_lua_runtime.vm -[event_flow]-> esp.rust.cabi '同步操作审批回调，原 VM 等待一次决定或撤回'
+  esp.lua_modules.im.host -[calls]-> esp.runtime.agent_host '按原渠道、聊天和发起人提交按钮或文字审批'
+  esp.http -[calls]-> esp.runtime.agent_host '读取待审批操作用于会话展示'
   esp.runtime.agent_host_console -[calls]-> esp.rust.cabi 'Skill reload/list/catalog/document'
   esp.rust.cabi -[calls]-> esp.rust.skills '共享注册表 API'
   esp.rust.core -[calls]-> esp.rust.skills '同一注册表的目录摘要与文档激活'
@@ -273,7 +277,7 @@ model {
 
   // Summary paths fold the application callbacks shown in the detail views.
   // They describe logical data flow, not additional direct calls or queues.
-  esp.http -[logical_flow]-> esp.lua_modules.router.service 'Web IM 输入（经 Catalog 与应用回调）'
+  esp.http -[logical_flow]-> esp.lua_modules.router.service 'Web IM 普通消息（经 Catalog 与应用回调）'
   esp.lua_modules.im.gateway -[logical_flow]-> esp.lua_modules.router.service '收到消息（含会话准备与应用回调）'
   esp.lua_modules.scheduler.service -[logical_flow]-> esp.lua_modules.router.service '事件触发（经应用发布回调）'
   esp.runtime.agent_host -[logical_flow]-> esp.lua_modules.router.service 'Agent 结果（经应用事件桥）'

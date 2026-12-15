@@ -87,8 +87,7 @@ with a hint before any line is read. `grep -F` matches literal text; several `-e
 
 `tasks` shows pinned core, minimum free stack and, with run time statistics, CPU share over `-i MS`
 (default 500). `uname -a` prints the application name, firmware version, ESP-IDF version and chip.
-`reboot` schedules a restart through `system.restart`, which fails when the firmware does not support restarts
-and, for Agent calls, needs `"approve":["system.restart"]` on the `lua_exec` call.
+`reboot` schedules a restart through `system.restart`, which fails when the firmware does not support restarts. When the Agent runs this command through `lua_exec`, the user must confirm each restart.
 
 `ping` allows count 1–20. `nc -z` opens and closes one TCP connection per port, prints each result
 and fails if any port is closed. `curl` and `wget` go through the `http` module, so its host

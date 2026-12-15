@@ -274,6 +274,8 @@ void claw_im_catalog_set_notice_callback(claw_im_catalog_handle_t handle,
  * @param[in] info        Session metadata (must provide non-zero session_id, channel, and chat_id)
  * @param[in] text        Message text (up to CLAW_EVENT_MAX_TEXT_BYTES)
  * @param[in] message_id  Message and correlation identifier
+ * @param[in] request_id  Prompt being answered, zero for a new message
+ * @param[in] sender_id   Browser session identity, NULL for clients without approval support
  *
  * @return
  *       - ESP_OK                 On success
@@ -283,7 +285,8 @@ void claw_im_catalog_set_notice_callback(claw_im_catalog_handle_t handle,
  *       - ESP_ERR_INVALID_SIZE   channel, chat_id, message_id, or text is empty or exceeds event limits
  *       - Others                 Error from agent_host_session_open(), claw_im_catalog_note(), or publish_input
  */
-esp_err_t claw_im_catalog_submit(claw_im_catalog_handle_t handle, const claw_im_session_info_t *info, const char *text, const char *message_id);
+esp_err_t claw_im_catalog_submit(claw_im_catalog_handle_t handle, const claw_im_session_info_t *info, const char *text, const char *message_id,
+                                 const char *sender_id, uint32_t request_id);
 
 /**
  * @brief Read paginated session history from the Agent runtime as JSON

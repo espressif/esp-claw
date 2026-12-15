@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <inttypes.h>
 #include "claw_im_catalog.h"
 #include "claw_im_session.h"
 #include "claw_im_gateway.h"
@@ -23,6 +24,9 @@ esp_err_t http_server_webim_error(httpd_req_t *req, esp_err_t err)
     if (err == ESP_ERR_NOT_FOUND) {
         status = "404 Not Found";
         code = "session_not_found";
+    } else if (err == ESP_ERR_NOT_ALLOWED) {
+        status = "403 Forbidden";
+        code = "not_allowed";
     } else if (err == ESP_ERR_INVALID_ARG) {
         status = "400 Bad Request";
         code = "invalid_request";
@@ -53,6 +57,13 @@ esp_err_t http_server_webim_error(httpd_req_t *req, esp_err_t err)
 static const char *reply_channel(const claw_im_session_info_t *info)
 {
     return strcmp(info->channel, "local") == 0 ? "web" : info->channel;
+}
+
+// A browser session has no platform account. Keep its random sender key out of history.
+static const char *web_sender(const cJSON *body)
+{
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "client_id"));
+    return id && strlen(id) == 32 && strspn(id, "0123456789abcdef") == 32 ? id : NULL;
 }
 
 static bool can_send(const claw_im_session_info_t *info)
@@ -220,6 +231,14 @@ static esp_err_t session_handler(httpd_req_t *req)
             err = claw_im_catalog_read_history(http_server_runtime()->catalog, info->session_id, before, limit, &result);
         }
         if (err == ESP_OK) {
+            agent_host_operation_t op;
+            if (can_send(info) && !strcmp(info->channel, "web") && agent_host_session_operation(http_server_runtime()->agent, info->session_id, &op)) {
+                cJSON *item = cJSON_AddObjectToObject(result, "approval");
+                if (!item || !cJSON_AddNumberToObject(item, "request_id", op.request_id) ||
+                        !cJSON_AddNumberToObject(item, "code", op.code) || !cJSON_AddStringToObject(item, "api", op.api) || !cJSON_AddStringToObject(item, "arguments", op.arguments)) {
+                    err = ESP_ERR_NO_MEM;
+                }
+            }
             cJSON_AddStringToObject(result, "delivery_state", info->delivery_state);
             cJSON_AddStringToObject(result, "boot_id", http_server_ctx()->boot_id);
         }
@@ -314,7 +333,18 @@ esp_err_t http_server_webim_send_session(httpd_req_t *req)
         err = ESP_ERR_NOT_SUPPORTED;
     }
     http_server_ctx_t *ctx = http_server_ctx();
-    uint32_t session_id = 0;
+    uint32_t session_id = 0, request_id = 0;
+    const cJSON *reply = cJSON_GetObjectItemCaseSensitive(body, "request_id");
+    if (err == ESP_OK && reply) {
+        const char *boot = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(body, "boot_id"));
+        double value = cJSON_GetNumberValue(reply);
+        if (!boot || strcmp(boot, ctx->boot_id) || !(value >= 1 && value <= UINT32_MAX) ||
+                value != (uint32_t)value || cJSON_GetArraySize(files) || !web_sender(body)) {
+            err = ESP_ERR_INVALID_ARG;
+        } else {
+            request_id = (uint32_t)value;
+        }
+    }
     bool duplicate = false;
     if (err == ESP_OK) {
         for (size_t i = 0; i < HTTP_WEBIM_RECEIPTS; i++) {
@@ -323,7 +353,7 @@ esp_err_t http_server_webim_send_session(httpd_req_t *req)
                 continue;
             }
             duplicate = true;
-            if (strcmp(old->session, id) != 0 || !old->text || strcmp(old->text, combined) != 0) {
+            if (request_id || strcmp(old->session, id) != 0 || !old->text || strcmp(old->text, combined) != 0) {
                 err = ESP_ERR_INVALID_STATE;
             } else {
                 session_id = old->session_id;
@@ -332,7 +362,8 @@ esp_err_t http_server_webim_send_session(httpd_req_t *req)
         }
     }
     if (err == ESP_OK && !duplicate) {
-        err = claw_im_catalog_submit(http_server_runtime()->catalog, info, combined, message_id);
+        const char *sender = !strcmp(info->channel, "web") ? web_sender(body) : NULL;
+        err = claw_im_catalog_submit(http_server_runtime()->catalog, info, combined, message_id, sender, request_id);
         if (err == ESP_OK) {
             session_id = info->session_id;
             http_webim_receipt_t *slot = &ctx->webim_receipts[ctx->webim_receipt_next++ % HTTP_WEBIM_RECEIPTS];

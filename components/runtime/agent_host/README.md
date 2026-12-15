@@ -19,11 +19,17 @@ observers and the sink. Observers must stay bounded and must not call this
 service; removal waits for an in-flight call. A pinned `OUTPUT_END` retry reaches
 only the sink, so observers see each event once. The IM host observes Session
 response/end/close/deletion and Web IM observes transient previews; the
-application sink records pending IM approvals before publishing to the router.
+application sink sends operation prompts directly through the IM gateway.
+Web IM reads the live operation snapshot from session history.
 Publication errors are logged, not retried. The service itself retains
 no Lua closures, router handles or IM references. Reply lookup requires an exact
 active session and turn; it never guesses a target from another turn. Background
 turns inherit the last started turn's route, never a later queued input's route.
+
+An operation snapshot is available only while the request is pending. The native
+IM handler calls `agent_host_session_respond_im` to verify the session, channel,
+chat, initiating sender, and request ID. Web IM uses a random per-tab sender key. Editable router rules cannot approve critical operations.
+A response or withdrawal clears the snapshot and the pending IM request.
 
 Lifecycle calls must be serialized by the host. Quiesce ingress and Lua jobs,
 stop this service while Rust is still running, then delete the Lua runtime and

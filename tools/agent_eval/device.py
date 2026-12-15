@@ -118,6 +118,9 @@ class EdgeAgent:
             raise ValueError('Expected an HTTP(S) device URL')
         self.base = f'{address.scheme}://{address.netloc}'
         self.ws_url = f'{"wss" if address.scheme == "https" else "ws"}://{address.netloc}/ws/webim'
+        # Web IM attributes an operation approval to the sender of the turn that raised it.
+        self.client_id = uuid.uuid4().hex
+        self._answered_approvals: set[tuple[str, int]] = set()
 
     def request(self, method: str, path: str, body=None, *, raw: bool = False, allow_missing: bool = False):
         """JSON request; a bytes body is sent as is. Timed-out GETs are retried once; they are idempotent."""
@@ -231,14 +234,45 @@ class EdgeAgent:
                 return found
             before = page['next_before']
 
-    def post_message(self, session: str, text: str) -> dict:
-        return self.request('POST', '/api/webim/send', dict(session=session, client_message_id=uuid.uuid4().hex,
-                                                           text=text))
+    def post_message(self, session: str, text: str, *, boot_id=None, request_id=None) -> dict:
+        body = dict(session=session, client_message_id=uuid.uuid4().hex, client_id=self.client_id, text=text)
+        if request_id is not None:
+            body.update(boot_id=boot_id, request_id=request_id)
+        return self.request('POST', '/api/webim/send', body)
+
+    def answer_input(self, session: str, on_input: str):
+        """Answer one pending approval.
+
+        A critical operation is answered on the same Web IM send. The body carries the pending
+        request_id and the current boot_id, and the text must be exactly 「确认 <code>」 or 「取消」.
+        That reply does not start a new turn. 同意, 确认 and 允许 confirm it; any other on_input
+        cancels it. An ordinary permission request is still answered by sending on_input as the
+        next user message.
+        """
+        page, approval = {}, None
+        for attempt in range(3):
+            page = self.history(session)
+            candidate = page.get('approval') if isinstance(page, dict) else None
+            if isinstance(candidate, dict) and candidate.get('code') is not None and candidate.get('request_id') is not None:
+                approval = candidate
+                break
+            if attempt + 1 < 3:
+                time.sleep(0.2)
+        if approval is None:
+            self.post_message(session, on_input)
+            return
+        request_id = int(approval['request_id'])
+        if (session, request_id) in self._answered_approvals:
+            return
+        allow = on_input.strip() in {'同意', '确认', '允许'}
+        text = f'确认 {int(approval["code"])}' if allow else '取消'
+        self.post_message(session, text, boot_id=page.get('boot_id'), request_id=request_id)
+        self._answered_approvals.add((session, request_id))
 
     def send_turn(self, session: str, text: str, timeout_s: float, on_input: str) -> TurnEvents:
         """Send one user message and follow the live stream until its turn ends.
 
-        Permission approvals are answered with on_input, sent as the next user message.
+        Permission approvals and critical-operation confirmations are answered with on_input.
         """
         turn = TurnEvents()
         with connect(self.ws_url, open_timeout=HTTP_TIMEOUT_S, max_size=None) as ws:
@@ -289,7 +323,7 @@ class EdgeAgent:
                     turn.device_ttft_ms = message['timestamp_ms'] - device_start
             elif kind == 'input.requested':
                 turn.input_requests += 1
-                self.post_message(session, on_input)
+                self.answer_input(session, on_input)
             elif kind == 'error':
                 turn.errors.append(message.get('text', ''))
             elif kind in TERMINAL_KINDS:

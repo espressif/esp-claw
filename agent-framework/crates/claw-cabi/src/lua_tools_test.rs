@@ -41,7 +41,8 @@ struct Job {
     result: Value,
     extra: Value,
     capture: bool,
-    approved: String,
+    interactive: bool,
+    approval_policy: c_int,
     callback: Option<(CompletionCallback, usize)>,
 }
 
@@ -185,7 +186,8 @@ unsafe extern "C" fn claw_lua_runtime_submit(
         result: json!(false),
         extra: json!({}),
         capture: request.capture_output,
-        approved: unsafe { text(request.approved_apis) },
+        interactive: request.on_approval.is_some(),
+        approval_policy: context.approval_policy,
         callback: request
             .on_complete
             .map(|cb| (cb, request.completion_ctx as usize)),
@@ -409,22 +411,7 @@ fn rejects_identity_injection_ambiguous_selectors_and_invalid_limits_before_effe
         (
             Kind::Exec,
             "lua_exec",
-            r#"{"code":"a","approve":["restart"]}"#,
-        ),
-        (
-            Kind::Exec,
-            "lua_exec",
-            r#"{"code":"a","approve":["System.restart"]}"#,
-        ),
-        (
-            Kind::Exec,
-            "lua_exec",
-            r#"{"code":"a","approve":["a.b,c.d"]}"#,
-        ),
-        (
-            Kind::Exec,
-            "lua_exec",
-            r#"{"code":"a","approve":["a.a","a.b","a.c","a.d","a.e","a.f","a.g","a.h","a.i"]}"#,
+            r#"{"code":"a","approve":["system.restart"]}"#,
         ),
         (Kind::Jobs, "lua_jobs", r#"{"action":"get"}"#),
         (Kind::Jobs, "lua_jobs", r#"{"action":"list","unknown":1}"#),
@@ -466,47 +453,6 @@ fn rejects_identity_injection_ambiguous_selectors_and_invalid_limits_before_effe
             .unwrap();
     assert!(block_on(AsyncToolHandler::invoke(&tool, &untrusted)).is_err());
     assert!(native.state.lock().unwrap().jobs.is_empty());
-}
-
-#[test]
-fn approve_needs_a_human_and_reaches_only_the_approved_job() {
-    let native = native();
-    let exec = LuaTool::new(Kind::Exec, host(&native), None);
-    let jobs = LuaTool::new(Kind::Jobs, host(&native), None);
-    let approved = r#"{"code":"return 1","approve":["system.restart","app.remove"]}"#;
-    for (tool, args, risk) in [
-        (&exec, r#"{"code":"return 1"}"#, RiskClass::High),
-        (
-            &exec,
-            r#"{"code":"return 1","approve":[]}"#,
-            RiskClass::High,
-        ),
-        (&exec, approved, RiskClass::Critical),
-        (
-            &exec,
-            r#"{"code":"a","approve":["a.b"],"approve":[]}"#,
-            RiskClass::High,
-        ),
-        (
-            &jobs,
-            r#"{"action":"list","approve":["a.b"]}"#,
-            RiskClass::High,
-        ),
-    ] {
-        assert_eq!(
-            tool.classify(&call(tool.name(), args)).risk(),
-            risk,
-            "{args}"
-        );
-    }
-
-    native.state.lock().unwrap().inline_complete = true;
-    for args in [approved, r#"{"code":"return 1"}"#] {
-        block_on(AsyncToolHandler::invoke(&exec, &call("lua_exec", args))).unwrap();
-    }
-    let state = native.state.lock().unwrap();
-    assert_eq!(state.jobs[0].approved, "system.restart,app.remove");
-    assert_eq!(state.jobs[1].approved, "");
 }
 
 #[test]
@@ -596,6 +542,11 @@ fn results_keep_value_output_and_error_line_but_drop_host_bookkeeping() {
     .unwrap();
     assert_eq!(result.content, r#"{"ok":true,"value":false}"#);
     assert!(native.state.lock().unwrap().jobs[0].capture);
+    assert!(native.state.lock().unwrap().jobs[0].interactive);
+    assert_eq!(
+        native.state.lock().unwrap().jobs[0].approval_policy,
+        CLAW_APPROVAL_ASK
+    );
 
     native.state.lock().unwrap().inline_complete = false;
     let run = LuaTool::new(Kind::Run, host(&native), None);
@@ -609,6 +560,8 @@ fn results_keep_value_output_and_error_line_but_drop_host_bookkeeping() {
         let mut state = native.state.lock().unwrap();
         let job = &mut state.jobs[1];
         assert!(job.capture);
+        assert!(!job.interactive);
+        assert_eq!(job.approval_policy, CLAW_APPROVAL_DENY);
         job.result = Value::Null;
         job.extra = json!({"output":"step 1\n","error":{"code":"execution_failed","message":message,
             "traceback":message,"traceback_truncated":false,"path":"/system/job.lua"}});

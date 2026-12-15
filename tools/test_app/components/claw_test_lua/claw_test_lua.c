@@ -195,3 +195,12 @@ void claw_test_lua_expect_file(const char *name, const char *args_json, claw_lua
     const claw_lua_request_t request = {.path = path, .args_json = args_json};
     expect_request(&request, expected, fragment);
 }
+
+void claw_test_lua_expect_operation(const char *code, claw_lua_approval_cb_t approval)
+{
+    const claw_execution_context_t context = {.source = CLAW_EXECUTION_MODEL, .approval_policy = CLAW_APPROVAL_ASK, .principal = "test"};
+    const claw_lua_request_t request = {.code = code, .on_approval = approval};
+    claw_lua_job_id_t id;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_fixture.runtime, &request, &context, id));
+    claw_test_lua_wait(id, CLAW_LUA_JOB_DONE, NULL);
+}

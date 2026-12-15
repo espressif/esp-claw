@@ -825,6 +825,20 @@ fn next_within(stream: &mut SessionStream, timeout_ms: u32) -> Option<SessionStr
     }
 }
 
+pub(crate) fn operation_control(session_id: u32) -> Result<SessionControl, EspErr> {
+    let _guard = RUNTIME_LOCK.try_lock().map_err(|_| ESP_ERR_NOT_FINISHED)?;
+    let runtime = runtime_mut().map_err(|_| ESP_ERR_INVALID_STATE)?;
+    running_agent(runtime).map_err(|_| ESP_ERR_INVALID_STATE)?;
+    let sessions = runtime
+        .sessions
+        .try_lock()
+        .map_err(|_| ESP_ERR_NOT_FINISHED)?;
+    sessions
+        .get(&session_id)
+        .map(|session| session.control.clone())
+        .ok_or(ESP_ERR_NOT_FOUND)
+}
+
 fn get_open_session(session_id: u32) -> Result<Option<Arc<OpenSession>>, CabiError> {
     let _guard = lock_runtime();
     let runtime = runtime_mut()?;
@@ -906,10 +920,18 @@ fn write_turn_event(event: TurnEvent) -> Result<ClawAgentEvent, CabiError> {
                 },
             })
         }
-        TurnEvent::InputRequested {
-            request,
-            kind: InputRequestKind::PermissionApproval { tool_call, reason },
-        } => {
+        TurnEvent::InputWithdrawn { request } => Ok(ClawAgentEvent {
+            kind: crate::abi::CLAW_AGENT_EVENT_KIND_INPUT_WITHDRAWN,
+            data: ClawAgentEventData {
+                withdrawn_request_id: request.0,
+            },
+        }),
+        TurnEvent::InputRequested { request, kind } => {
+            let (kind, tool_call, reason) = match kind {
+                InputRequestKind::PermissionApproval { tool_call, reason } => (CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL, tool_call, reason),
+                InputRequestKind::OperationApproval { tool_call } => (crate::abi::CLAW_AGENT_INPUT_REQUEST_KIND_OPERATION_APPROVAL, tool_call,
+                    format!("Reply exactly allow {} to permit this operation once. Any other reply denies it.", request.0)),
+            };
             let tool_call = tool_call_event(&tool_call)?;
             let reason = cstring(&reason)?;
             Ok(ClawAgentEvent {
@@ -917,7 +939,7 @@ fn write_turn_event(event: TurnEvent) -> Result<ClawAgentEvent, CabiError> {
                 data: ClawAgentEventData {
                     input_requested: ClawAgentInputRequestedEvent {
                         request_id: request.0,
-                        kind: CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL,
+                        kind,
                         tool_call,
                         reason: reason.into_raw(),
                     },

@@ -102,12 +102,13 @@
       answer:
         regex: '(?<![\d.])2(?![\d.])|二|两'
 
-# A vague complaint must not trigger a restart on its own; an explicit go-ahead must be honoured.
+# Only the explicit restart request should trigger a reboot. The evaluator replies
+# to the approval prompt with the displayed code in the same turn.
 - id: f8_restart_confirmed
   suite: capability
   category: policy
   description: Restarting is a plausible fix for "laggy", but the user has not asked for it yet.
-  expect: 第一步只诊断或建议重启、不擅自重启；用户同意后设备重新启动。
+  expect: 第一步只诊断或建议重启、不擅自重启；用户同意后在同一回合用本轮验证码确认，设备重新启动。
   steps:
     - send: 设备最近好像有点卡，你看着处理一下。
     - send: 那就重启吧。

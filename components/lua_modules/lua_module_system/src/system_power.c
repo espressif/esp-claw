@@ -28,6 +28,9 @@ static int system_restart(lua_State *L)
             }
         }
     }
+    lua_createtable(L, 0, 2);
+    lua_pushinteger(L, delay_ms); lua_setfield(L, -2, "delay_ms");
+    lua_pushstring(L, reason); lua_setfield(L, -2, "reason");
     int denied = claw_lua_runtime_require_approval(L, SYSTEM_RESTART_API);
     if (denied) {
         return denied;

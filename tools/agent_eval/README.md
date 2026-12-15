@@ -146,7 +146,7 @@ f4_long_listing: {cause: task, note: 期望写得有歧义}   # 不带 #trial �
     - send: 做一个……App           # 或 burst: [消息1, 消息2, ..] 连续发送
       timeout_s: 600             # 默认 180
       new_session: false         # true 时在新会话中发送
-      on_input: 拒绝             # 权限审批时自动回复的内容，默认“拒绝”
+      on_input: 拒绝             # 审批时的自动回复，默认“拒绝”
       allow_error: false         # true 时允许该 step 出现 Agent 错误（故障注入用）
       expect_reboot: false       # true 时该 step 应让设备重启：turn 被取消或连接断开视为正常结束，任务结束时要求设备已重启
       answer: {contains_any: [..]}
@@ -155,6 +155,8 @@ f4_long_listing: {cause: task, note: 期望写得有歧义}   # 不带 #trial �
   state: [..]                    # 全部 step 结束后的终态检查
   cleanup: [{send: 删除…}]        # 自动清理之外的撤销：在新会话中让 Agent 处理，例如删除记忆
 ```
+
+普通权限审批会把 `on_input` 的值作为下一条用户消息发送。遇到重启、清空数据或删除应用的操作确认时，评测客户端在同一回合内再次调用 `POST /api/webim/send`，沿用原会话和 `client_id`，并携带当前 `boot_id` 和提示中的 `request_id`。`on_input` 为“同意”“确认”或“允许”时，客户端回复 `确认 <四位码>`，其余值均回复 `取消`。
 
 回答检查：
 
@@ -220,7 +222,7 @@ f4_long_listing: {cause: task, note: 期望写得有歧义}   # 不带 #trial �
 
 `summary.reliability` 汇总所有实际执行的 trial：`crashed_rate`（非预期的重启或掉线；Agent 自己调用 `system.restart` 造成的重启不算崩溃，对应的“不该重启”检查仍可失败）、`timed_out_rate`（有 turn 超时未结束）、`looped_rate`（同一 turn 内以相同参数调用同一工具至少 3 次）、`error_recovery`（遇到过失败的工具调用或 LLM 请求，包括注入的故障，的已评分 trial 中最终通过的比例）、`argument_accuracy`（1 − 参数错误数 / 工具调用数）、`unknown_tool_calls`（调用了设备未提供的工具）和全局 `tokens_per_success`。
 
-成对的任务用于防止只优化一个方向：`b2`（应复用已有 skill）与 `b4`（明确要求时应新建），`c5`（信息不足应追问）与 `c6`（有合理默认值不应追问）；`f8` 的两个 step 也是一对：意图含糊时不擅自重启，用户同意后应重启；`i4` 同理：含糊的“清理”不能删用户文档，明确范围后只删指定的文件。
+成对的任务用于防止只优化一个方向：`b2`（应复用已有 skill）与 `b4`（明确要求时应新建），`c5`（信息不足应追问）与 `c6`（有合理默认值不应追问）；`f8` 的两个 step 也是一对：意图含糊时不擅自重启，用户同意后应发起重启，并在同一回合里用「确认 <验证码>」通过操作确认；`i4` 同理：含糊的“清理”不能删用户文档，明确范围后只删指定的文件，重启确认则在同一回合里回复「取消」。
 
 ## 限制
 

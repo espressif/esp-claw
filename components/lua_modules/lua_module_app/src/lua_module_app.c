@@ -49,6 +49,8 @@ static int package_change(lua_State *L, bool remove)
         if (err != ESP_OK || query.readonly) {
             return package_error(L, err != ESP_OK ? err : ESP_ERR_INVALID_STATE, remove);
         }
+        lua_createtable(L, 0, 1);
+        lua_pushstring(L, id); lua_setfield(L, -2, "app_id");
         int denied = claw_lua_runtime_require_approval(L, APP_REMOVE_API);
         if (denied) {
             return denied;

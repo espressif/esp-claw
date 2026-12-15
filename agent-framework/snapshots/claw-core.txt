@@ -49,6 +49,8 @@ pub claw_core::BaseAgentError::MalformedAssistantMessage
 pub claw_core::BaseAgentError::StateInvariant
 pub claw_core::BaseAgentError::Transcript(claw_memory::transcript_store::TurnError)
 pub enum claw_core::InputRequestKind
+pub claw_core::InputRequestKind::OperationApproval
+pub claw_core::InputRequestKind::OperationApproval::tool_call: claw_api::types::ToolCall
 pub claw_core::InputRequestKind::PermissionApproval
 pub claw_core::InputRequestKind::PermissionApproval::reason: alloc::string::String
 pub claw_core::InputRequestKind::PermissionApproval::tool_call: claw_api::types::ToolCall
@@ -133,6 +135,8 @@ pub claw_core::TurnEvent::Error(claw_core::TurnEventError)
 pub claw_core::TurnEvent::InputRequested
 pub claw_core::TurnEvent::InputRequested::kind: claw_core::InputRequestKind
 pub claw_core::TurnEvent::InputRequested::request: claw_core::InputRequestId
+pub claw_core::TurnEvent::InputWithdrawn
+pub claw_core::TurnEvent::InputWithdrawn::request: claw_core::InputRequestId
 pub claw_core::TurnEvent::Interrupted
 pub claw_core::TurnEvent::Iteration(claw_core::IterationEvent)
 pub claw_core::TurnEvent::Started
@@ -218,6 +222,7 @@ pub async fn claw_core::SessionControl::append(&self, claw_core::Message) -> cor
 pub async fn claw_core::SessionControl::cancel(&self) -> core::result::Result<(), claw_core::SessionControlError>
 pub async fn claw_core::SessionControl::close(&self) -> core::result::Result<(), claw_core::SessionControlError>
 pub async fn claw_core::SessionControl::interrupt(&self) -> core::result::Result<(), claw_core::SessionControlError>
+pub fn claw_core::SessionControl::request_operation(&self, claw_core::AgentId, claw_core::TurnId, claw_api::types::ToolCall) -> core::result::Result<claw_core::SessionOperation, claw_core::SessionControlError>
 pub async fn claw_core::SessionControl::respond(&self, claw_core::InputRequestId, claw_core::Message) -> core::result::Result<(), claw_core::SessionControlError>
 pub async fn claw_core::SessionControl::set_permission_level(&self, claw_permission::level::PermissionLevel) -> core::result::Result<(), claw_core::SessionControlError>
 pub async fn claw_core::SessionControl::set_reasoning_effort(&self, claw_core::ReasoningEffort) -> core::result::Result<(), claw_core::SessionControlError>
@@ -245,6 +250,11 @@ pub struct claw_core::SessionInputReceipt
 impl claw_core::SessionInputReceipt
 pub fn claw_core::SessionInputReceipt::cancel(&self)
 pub fn claw_core::SessionInputReceipt::try_result(&self) -> core::option::Option<core::result::Result<(), claw_core::SessionControlError>>
+pub struct claw_core::SessionOperation
+impl claw_core::SessionOperation
+pub fn claw_core::SessionOperation::try_result(&self) -> core::option::Option<bool>
+impl core::ops::drop::Drop for claw_core::SessionOperation
+pub fn claw_core::SessionOperation::drop(&mut self)
 pub struct claw_core::SessionStream
 impl core::ops::drop::Drop for claw_core::SessionStream
 pub fn claw_core::SessionStream::drop(&mut self)

@@ -51,15 +51,14 @@ impl LuaTool {
             None => "an absolute DATA or SYSTEM Lua file".to_owned(),
         };
         let path_description = format!("Must be {path_rule}; at most 255 UTF-8 bytes.");
-        let exec_description = format!("Run Lua code or a file and wait for it. Returns the script's return value and its printed output (print, io.write, warn; head and tail kept when long). Return data as the value; print only progress or diagnostics. Large values come back as a result_ref file. Use lua_run for loops, UIs or long work.{}",
+        let exec_description = format!("Run Lua code or a file and wait for it. Returns the script's return value and its printed output (print, io.write, warn; head and tail kept when long). Return data as the value; print only progress or diagnostics. Large values come back as a result_ref file. Use lua_run for loops, UIs or long work. Only lua_exec can pause for user confirmation of a critical operation.{}",
             data_root.map_or(String::new(), |root| format!(" User files, the data directory, live under {root}.")));
         let (name, description, properties, required) = match kind {
             Kind::Exec => ("lua_exec", exec_description.as_str(), json!({
                 "code":{"type":"string","description":"Lua source; supply exactly one of code or path (max 64 KiB)."},
                 "path":{"type":"string","description":path_description},
                 "args":{"description":"JSON input available as args; at most 64 KiB."},
-                "timeout_ms":{"type":"integer","minimum":0,"maximum":u32::MAX,"description":"Omit for host default; 0 runs until cancelled."},
-                "approve":approve_schema()
+                "timeout_ms":{"type":"integer","minimum":0,"maximum":u32::MAX,"description":"Omit for host default; 0 runs until cancelled."}
             }), json!([])),
             Kind::Run => ("lua_run", "Start a Lua file in the background and return its job_id at once; the result, with printed output, arrives later as this call's completion. Replacing a running named/exclusive job requests cancellation and returns busy until cleanup finishes.", json!({
                 "path":{"type":"string","description":path_description},
@@ -67,8 +66,7 @@ impl LuaTool {
                 "timeout_ms":{"type":"integer","minimum":0,"maximum":u32::MAX},
                 "name":{"type":"string","maxLength":31},
                 "exclusive":{"type":"string","maxLength":31},
-                "replace":{"type":"boolean"},
-                "approve":approve_schema()
+                "replace":{"type":"boolean"}
             }), json!(["path"])),
             Kind::Jobs => ("lua_jobs", "Manage background Lua jobs. list: owned jobs. get: status, or result when finished. tail: newest log bytes; since_seq is a decimal string. stop: cancel, optionally waiting up to wait_ms for cleanup; a nonterminal status is a receipt, not completed cancellation. get/tail/stop take exactly one of job_id or name; stop may use all=true instead, optionally filtered by exclusive.", json!({
                 "action":{"type":"string","enum":["list","get","tail","stop"]},
@@ -108,15 +106,14 @@ impl LuaTool {
             .map(|s| cstring(s, 255, "path"))
             .transpose()?;
         let input = args_json(args.args)?;
-        let approved = approved_apis(args.approve)?;
         let context = self.host.resolve_context(context).await?;
         let request = LuaRequest {
+            on_approval: Some(crate::lua_host::approve_operation),
             code: pointer(&code),
             path: pointer(&path),
             args_json: pointer(&input),
             timeout_ms: args.timeout_ms.unwrap_or(0),
             timeout_set: args.timeout_ms.is_some(),
-            approved_apis: pointer(&approved),
             capture_output: true,
             ..LuaRequest::default()
         };
@@ -143,7 +140,6 @@ impl LuaTool {
         if args.replace && name.is_none() && exclusive.is_none() {
             return invalid("replace requires name or exclusive");
         }
-        let approved = approved_apis(args.approve)?;
         let context = self.host.resolve_context(context).await?;
         let request = LuaRequest {
             path: path.as_ptr(),
@@ -153,7 +149,6 @@ impl LuaTool {
             timeout_ms: args.timeout_ms.unwrap_or(0),
             timeout_set: args.timeout_ms.is_some(),
             replace: args.replace,
-            approved_apis: pointer(&approved),
             capture_output: true,
             ..LuaRequest::default()
         };
@@ -273,11 +268,6 @@ impl LuaTool {
     }
 }
 
-fn approve_schema() -> Value {
-    json!({"type":"array","items":{"type":"string","pattern":"^[a-z0-9_]+\\.[a-z0-9_]+$"},"maxItems":MAX_APPROVED_APIS,
-        "description":"High-risk APIs the script calls, such as system.restart, after a call returned approval_required. The user confirms the call before it runs."})
-}
-
 fn pointer(value: &Option<CString>) -> *const core::ffi::c_char {
     value
         .as_ref()
@@ -304,19 +294,8 @@ impl ToolSpec for LuaTool {
     fn retry_count(&self) -> RetryCount {
         RetryCount::none()
     }
-    fn classify(&self, call: &ToolInvocation) -> Action {
-        // Unparsable arguments are rejected when the call runs, so they never carry an approval.
-        let approves = !matches!(self.kind, Kind::Jobs)
-            && parse::<ApprovalArgs>(call.arguments_json())
-                .is_ok_and(|args| !args.approve.is_empty());
-        Action::new(
-            self.name(),
-            if approves {
-                RiskClass::Critical
-            } else {
-                RiskClass::High
-            },
-        )
+    fn classify(&self, _call: &ToolInvocation) -> Action {
+        Action::new(self.name(), RiskClass::High)
     }
 }
 impl AsyncToolHandler for LuaTool {

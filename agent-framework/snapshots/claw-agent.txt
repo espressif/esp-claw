@@ -30,6 +30,7 @@ pub use claw_agent::SessionHistoryError
 pub use claw_agent::SessionId
 pub use claw_agent::SessionInputError
 pub use claw_agent::SessionInputReceipt
+pub use claw_agent::SessionOperation
 pub use claw_agent::SessionPersistence
 pub use claw_agent::SessionStream
 pub use claw_agent::SessionTurnError

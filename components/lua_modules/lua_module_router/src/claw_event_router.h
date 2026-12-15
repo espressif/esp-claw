@@ -39,6 +39,7 @@ typedef struct claw_event_router_t *claw_event_router_handle_t;
  */
 typedef struct {
     const claw_execution_context_t *execution;   /*!< Borrowed trusted execution context for the event */
+    const char *sender_id; /*!< Original native sender, never rendered from rule input */
     bool (*stop_requested)(void *ctx);           /*!< Poll callback returning true when event/router is cancelling */
     void *stop_ctx;                              /*!< Context pointer passed to stop_requested */
     void (*complete)(esp_err_t result, void *ctx); /*!< One-shot completion callback for an accepted action */

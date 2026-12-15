@@ -64,6 +64,7 @@ impl InvocationContext {
     fn ffi(&self) -> ExecutionContext {
         ExecutionContext {
             source: MODEL_SOURCE,
+            approval_policy: CLAW_APPROVAL_DENY,
             session_id: u64::from(self.identity.session_id),
             agent_id: u64::from(self.identity.agent_id),
             turn_id: u64::from(self.identity.turn_id),
@@ -207,14 +208,19 @@ impl LuaHost {
             host: self,
             context: Arc::clone(&context),
             sender,
+            #[cfg(target_os = "espidf")]
+            operation: None,
         });
         let raw = Box::into_raw(completion);
         request.on_complete = Some(job_complete);
         request.completion_ctx = raw.cast();
         let mut id = [0; JOB_ID_BYTES];
-        let error = unsafe {
-            claw_lua_runtime_submit(self.runtime, &request, &context.ffi(), id.as_mut_ptr())
-        };
+        let mut execution = context.ffi();
+        if request.on_approval.is_some() {
+            execution.approval_policy = CLAW_APPROVAL_ASK;
+        }
+        let error =
+            unsafe { claw_lua_runtime_submit(self.runtime, &request, &execution, id.as_mut_ptr()) };
         if error != ESP_OK {
             drop(unsafe { Box::from_raw(raw) });
             return Err(match path_rule {
@@ -346,7 +352,74 @@ fn take_buffer(error: c_int, buffer: *mut c_char, operation: &str) -> ToolResult
     result
 }
 
+// Only the owning VM task polls this callback, before the terminal callback consumes the box.
+// A null API withdraws a pending request on timeout or cancellation.
+pub(crate) unsafe extern "C" fn approve_operation(
+    api: *const c_char,
+    args: *const c_char,
+    ctx: *mut c_void,
+) -> c_int {
+    #[cfg(not(target_os = "espidf"))]
+    {
+        let _ = (api, args, ctx);
+        ESP_ERR_INVALID_ARG
+    }
+    #[cfg(target_os = "espidf")]
+    {
+        use claw_agent::{AgentId, ToolCall, TurnId};
+        let Some(job) = (unsafe { ctx.cast::<JobCompletion>().as_mut() }) else {
+            return ESP_ERR_INVALID_ARG;
+        };
+        if api.is_null() || args.is_null() || job.sender.is_canceled() {
+            job.operation = None;
+            return ESP_ERR_INVALID_ARG;
+        }
+        if job.operation.is_none() {
+            let identity = job.context.identity;
+            let control = match crate::runtime::operation_control(identity.session_id) {
+                Ok(control) => control,
+                Err(error) => return error,
+            };
+            let (Ok(name), Ok(arguments), Ok(id)) = (
+                unsafe { CStr::from_ptr(api) }.to_str(),
+                unsafe { CStr::from_ptr(args) }.to_str(),
+                job.context.call_id.to_str(),
+            ) else {
+                return ESP_ERR_INVALID_ARG;
+            };
+            let call = ToolCall {
+                id: id.to_owned(),
+                name: name.to_owned(),
+                arguments_json: arguments.to_owned(),
+            };
+            let Ok(operation) = control.request_operation(
+                AgentId::new(identity.agent_id),
+                TurnId::new(identity.turn_id),
+                call,
+            ) else {
+                return crate::abi::ESP_ERR_INVALID_STATE;
+            };
+            job.operation = Some(operation);
+        }
+        let Some(allowed) = job
+            .operation
+            .as_ref()
+            .and_then(claw_agent::SessionOperation::try_result)
+        else {
+            return ESP_ERR_NOT_FINISHED;
+        };
+        job.operation = None;
+        if allowed {
+            ESP_OK
+        } else {
+            crate::abi::ESP_FAIL
+        }
+    }
+}
+
 struct JobCompletion {
+    #[cfg(target_os = "espidf")]
+    operation: Option<claw_agent::SessionOperation>,
     host: LuaHost,
     context: Arc<InvocationContext>,
     sender: oneshot::Sender<ToolResult<ToolOutput>>,

@@ -482,6 +482,9 @@ static int lua_module_storage_get_free_space(lua_State *L)
 static int lua_module_storage_format_data(lua_State *L)
 {
     const lua_module_storage_config_t *config = claw_lua_module_context(L, STORAGE_MODULE_NAME);
+    lua_createtable(L, 0, 2);
+    lua_pushstring(L, lua_module_storage_base_path()); lua_setfield(L, -2, "data_root");
+    lua_pushboolean(L, true); lua_setfield(L, -2, "restart");
     int denied = claw_lua_runtime_require_approval(L, STORAGE_FORMAT_DATA_API);
     if (denied) {
         return denied;

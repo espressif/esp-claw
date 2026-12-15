@@ -44,7 +44,7 @@ async function until(check, label) {
   assert.fail(`Timed out: ${label}`);
 }
 
-async function setup(width, page = 'basic') {
+async function setup(width, page = 'basic', approval) {
   const w = new Window({
     url: `http://device.test/?lang=en#${page}`,
     settings: { disableJavaScriptFileLoading: true, disableCSSFileLoading: true },
@@ -245,8 +245,15 @@ async function setup(width, page = 'basic') {
         next_cursor: 0,
         boot_id: 'ui-test',
       });
+    if (path === '/api/webim/send') {
+      const { text } = JSON.parse(options.body);
+      if (approval && !['确认 4821', '取消'].includes(text)) return respond({ error: 'invalid_request' }, 400);
+      approval = undefined;
+      return respond({ boot_id: 'ui-test', session_id: 1 }, 202);
+    }
     if (path === '/api/webim/sessions/one/messages')
       return respond({
+        approval,
         messages: [{ seq: 1, role: 'assistant', text: 'Hello' }],
         total: 1,
         revision: 1,
@@ -396,6 +403,46 @@ test('Mobile edits mount the save bar outside the page scroller', async () => {
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
+  }
+});
+
+test('Web IM keeps ordinary drafts and confirms the current operation by text only', async () => {
+  for (const text of ['确认 4821', '取消']) {
+    const app = await setup(390, 'webim', { request_id: 4294967295, code: 4821, api: 'app.remove', arguments: '{"app_id":"weather"}' });
+    try {
+      if (text === '取消') {
+        Object.defineProperty(app.w, 'sessionStorage', { get() { throw new Error('Storage disabled'); } });
+      }
+      const prompt = () => app.w.document.querySelector('[data-role="approval"]');
+      await until(() => prompt()?.textContent.includes('weather'), 'operation prompt');
+      assert.ok(prompt().textContent.includes('确认 4821'));
+      assert.equal(prompt().querySelector('button'), null);
+      const input = app.w.document.querySelector('.chat-input');
+      const send = value => {
+        input.value = value;
+        input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+        app.w.document.querySelector('.chat-send').click();
+      };
+      for (const value of ['why?', '确认 4820']) {
+        send(value);
+        await until(() => !app.w.document.querySelector('.chat-send').disabled, 'reply rejected');
+        assert.equal(input.value, value);
+        assert.ok(prompt());
+      }
+      send(text);
+      await until(() => !prompt(), 'decision accepted');
+      const posts = app.requests.filter(r => r.method === 'POST');
+      assert.equal(posts.length, 3);
+      assert.ok(posts.every(r => r.path === '/api/webim/send'));
+      const bodies = posts.map(r => JSON.parse(r.body));
+      assert.equal(new Set(bodies.map(b => b.client_message_id)).size, 3);
+      assert.equal(new Set(bodies.map(b => b.client_id)).size, 1);
+      assert.match(bodies[0].client_id, /^[0-9a-f]{32}$/);
+      assert.deepEqual(bodies.map(({ client_id, client_message_id, ...rest }) => rest),
+        ['why?', '确认 4820', text].map(text => ({ session: 'one', files: [], request_id: 4294967295, boot_id: 'ui-test', text })));
+    } finally {
+      await app.close();
+    }
   }
 });
 

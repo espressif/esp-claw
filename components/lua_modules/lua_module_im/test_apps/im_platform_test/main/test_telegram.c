@@ -62,7 +62,7 @@ static atomic_bool s_send_entered;
 static atomic_bool s_release_send;
 static atomic_bool s_feed;
 static atomic_bool s_fail_ingress;
-static atomic_int s_ingress_calls;
+static atomic_int s_ingress_calls, s_buttons, s_answers;
 static atomic_int s_attachments;
 static atomic_int s_get_files;
 static claw_im_tg_handle_t s_callback_owner;
@@ -256,9 +256,14 @@ static esp_err_t mock_http_perform(esp_http_client_handle_t handle)
         body = atomic_load(&s_feed) && n <= 12 ?
                "{\"ok\":true,\"result\":[{\"update_id\":10,\"message\":{\"chat\":{\"id\":1.25},\"message_id\":1,\"text\":\"bad\"}},"
                "{\"update_id\":11,\"message\":{\"chat\":{\"id\":-9007199254740991},\"message_id\":9007199254740990,\"text\":\"hello\"}},"
-               "{\"update_id\":12,\"message\":{\"chat\":{\"id\":1},\"message_id\":2,\"photo\":[{\"file_id\":\"image-id\"}]}}]}" :
+               "{\"update_id\":12,\"message\":{\"chat\":{\"id\":1},\"message_id\":2,\"photo\":[{\"file_id\":\"image-id\"}]}},"
+               "{\"update_id\":13,\"callback_query\":{\"id\":\"cb\",\"from\":{\"id\":42},\"message\":{\"chat\":{\"id\":-88}},\"data\":\"claw:y:00000001ffffffff\"}}]}" :
                "{\"ok\":true,\"result\":[]}";
         cJSON_Delete(request);
+    } else if (strstr(c->config.url, "/answerCallbackQuery")) {
+        TEST_ASSERT_NOT_NULL(strstr(c->post, "\"cb\""));
+        atomic_fetch_add(&s_answers, 1);
+        body = "{\"ok\":true,\"result\":true}";
     } else if (is_file_info(c)) {
         atomic_fetch_add(&s_get_files, 1);
         body = "{\"ok\":true,\"result\":{\"file_path\":\"photos/file_1.jpg\"}}";
@@ -271,6 +276,12 @@ static esp_err_t mock_http_perform(esp_http_client_handle_t handle)
         TEST_ASSERT_NOT_NULL(request);
         const char *text = cJSON_GetStringValue(cJSON_GetObjectItem(request, "text"));
         TEST_ASSERT_NOT_NULL(text);
+        if (!strcmp(text, "approval")) {
+            cJSON *keys = cJSON_GetObjectItem(cJSON_GetObjectItem(request, "reply_markup"), "inline_keyboard");
+            cJSON *row = cJSON_GetArrayItem(keys, 0);
+            TEST_ASSERT_EQUAL_STRING("claw:y:00000001ffffffff", cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(row, 0), "callback_data")));
+            TEST_ASSERT_EQUAL_STRING("claw:n:00000001ffffffff", cJSON_GetStringValue(cJSON_GetObjectItem(cJSON_GetArrayItem(row, 1), "callback_data")));
+        }
         if (s_expected_message) {
             TEST_ASSERT_EQUAL_MEMORY(s_expected_message + s_expected_offset, text, strlen(text));
             s_expected_offset += strlen(text);
@@ -411,7 +422,12 @@ static esp_err_t ingress_handler(const claw_im_gateway_inbound_event_t *event, v
 {
     (void)ctx;
     TEST_ASSERT_EQUAL_STRING("telegram", event->channel);
-    if (!strcmp(event->event_type, "message")) {
+    if (!strcmp(event->event_type, CLAW_IM_APPROVAL_EVENT)) {
+        TEST_ASSERT_EQUAL_STRING("-88", event->chat_id);
+        TEST_ASSERT_EQUAL_STRING("42", event->sender_id);
+        TEST_ASSERT_EQUAL_STRING("claw:y:00000001ffffffff", event->text);
+        atomic_fetch_add(&s_buttons, 1);
+    } else if (!strcmp(event->event_type, "message")) {
         TEST_ASSERT_EQUAL_STRING("-9007199254740991", event->chat_id);
         TEST_ASSERT_EQUAL_STRING("9007199254740990", event->message_id);
         TEST_ASSERT_EQUAL_STRING("hello", event->text);
@@ -541,6 +557,12 @@ TEST_CASE("telegram lifecycle, real worker shutdown, bounded JSON, controls and 
         .message = "hello",
         .control = &control,
     };
+    reset_mode(GOOD);
+    claw_im_gateway_message_t approval = message;
+    approval.message = "approval";
+    approval.approval_session = 1;
+    approval.approval_request = UINT32_MAX;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_gateway_send_message(g, &approval));
     const int failures[] = {
         BAD_OK, BAD_JSON, OVER_BODY, OVER_HEADER, INCOMPLETE, NUL_BODY, BAD_UTF8, BAD_STATUS, DEEP
     };
@@ -624,11 +646,15 @@ TEST_CASE("telegram lifecycle, real worker shutdown, bounded JSON, controls and 
     TEST_ASSERT_EQUAL(CLAW_IM_ERR_CANCELLED, claw_im_gateway_send_file(g, &media));
 
     reset_mode(GOOD);
-    atomic_store(&s_feed, true);
+    atomic_store(&s_buttons, 0);
+    atomic_store(&s_answers, 0);
     atomic_store(&s_fail_ingress, true);
-    for (int i = 0; i < 6000 && !atomic_load(&s_attachments); ++i) {
+    atomic_store(&s_feed, true);
+    for (int i = 0; i < 6000 && (!atomic_load(&s_attachments) || !atomic_load(&s_answers)); ++i) {
         TG_DELAY_MS(1);
     }
+    TEST_ASSERT_EQUAL(1, atomic_load(&s_buttons));
+    TEST_ASSERT_EQUAL(1, atomic_load(&s_answers));
     TEST_ASSERT_EQUAL(2, atomic_load(&s_ingress_calls));
     TEST_ASSERT_EQUAL(1, atomic_load(&s_attachments));
     TEST_ASSERT_EQUAL(1, atomic_load(&s_get_files));

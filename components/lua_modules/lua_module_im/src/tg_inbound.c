@@ -129,7 +129,7 @@ static esp_err_t handle_message(claw_im_tg_handle_t h, cJSON *message)
             const claw_im_gateway_inbound_event_t event = {.source = "tg_gateway",
                                                            .channel = "telegram",
                                                            .chat_id = job->chat,
-                                                           .sender_id = from ? job->sender : "",
+                                                           .sender_id = from && !cJSON_GetObjectItemCaseSensitive(message, "sender_chat") ? job->sender : "",
                                                            .message_id = job->message,
                                                            .event_type = "message",
                                                            .content_type = "text",
@@ -143,13 +143,48 @@ static esp_err_t handle_message(claw_im_tg_handle_t h, cJSON *message)
     return err;
 }
 
+static esp_err_t handle_callback(claw_im_tg_handle_t h, cJSON *query)
+{
+    cJSON *message = cJSON_GetObjectItemCaseSensitive(query, "message");
+    cJSON *from = cJSON_GetObjectItemCaseSensitive(query, "from");
+    const char *key = string(query, "id"), *data = string(query, "data");
+    int64_t chat, sender;
+    if (!key || !*key || !data || !id(cJSON_GetObjectItemCaseSensitive(from, "id"), &sender) ||
+            !id(cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(message, "chat"), "id"), &chat)) {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    char chat_id[32], sender_id[32];
+    snprintf(chat_id, sizeof(chat_id), "%" PRId64, chat);
+    snprintf(sender_id, sizeof(sender_id), "%" PRId64, sender);
+    const claw_im_gateway_inbound_event_t event = {
+        .source = "tg_gateway", .channel = "telegram", .chat_id = chat_id, .sender_id = sender_id,
+        .event_type = CLAW_IM_APPROVAL_EVENT, .message_id = key, .text = data
+    };
+    esp_err_t err = claw_im_gateway_publish_inbound(h->gateway, &event);
+    // A failed Telegram acknowledgement must never replay a decision.
+    cJSON *ack = cJSON_CreateObject(), *result = NULL;
+    if (!ack || !cJSON_AddStringToObject(ack, "callback_query_id", key) ||
+            !cJSON_AddStringToObject(ack, "text", err == ESP_OK ? "已提交" : "请求已失效或你不是发起人") ||
+            tg_request(h, "answerCallbackQuery", ack, NULL, &result) != ESP_OK) {
+        ESP_LOGW(TAG, "Cannot acknowledge callback");
+    }
+    cJSON_Delete(ack);
+    cJSON_Delete(result);
+    return ESP_OK;
+}
+
 static esp_err_t poll_once(claw_im_tg_handle_t h)
 {
     cJSON *body = cJSON_CreateObject(), *root = NULL;
     esp_err_t err = ESP_OK;
-    if (!body || !cJSON_AddNumberToObject(body, "timeout", TG_POLL_SECONDS) ||
-            !cJSON_AddNumberToObject(body, "limit", 16) ||
-            (h->next_update_id && !cJSON_AddNumberToObject(body, "offset", (double)h->next_update_id))) {
+    const char *types[] = {"message", "callback_query"};
+    cJSON *updates_filter = cJSON_CreateStringArray(types, 2);
+    if (!body || !updates_filter || !cJSON_AddItemToObject(body, "allowed_updates", updates_filter)) {
+        cJSON_Delete(updates_filter);
+        err = ESP_ERR_NO_MEM;
+    } else if (!cJSON_AddNumberToObject(body, "timeout", TG_POLL_SECONDS) ||
+               !cJSON_AddNumberToObject(body, "limit", 16) ||
+               (h->next_update_id && !cJSON_AddNumberToObject(body, "offset", (double)h->next_update_id))) {
         err = ESP_ERR_NO_MEM;
     }
     if (err == ESP_OK) {
@@ -177,7 +212,10 @@ static esp_err_t poll_once(claw_im_tg_handle_t h)
             continue;
         }
         cJSON *message = cJSON_GetObjectItemCaseSensitive(item, "message");
-        if (cJSON_IsObject(message)) {
+        cJSON *callback = cJSON_GetObjectItemCaseSensitive(item, "callback_query");
+        if (cJSON_IsObject(callback)) {
+            err = handle_callback(h, callback);
+        } else if (cJSON_IsObject(message)) {
             err = handle_message(h, message);
         }
         // Invalid/unsupported input is skipped; transient local admission failures retry this update.

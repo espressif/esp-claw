@@ -40,6 +40,13 @@ static void trace_agent_event(const agent_host_event_t *view)
 }
 #endif
 
+static void approval_delivered(esp_err_t result, void *ctx)
+{
+    if (result != ESP_OK) {
+        ESP_LOGW(TAG, "Approval delivery failed: %s", esp_err_to_name(result));
+    }
+}
+
 esp_err_t app_bridges_agent_event(const agent_host_event_t *view, void *ctx)
 {
     app_bridges_t *bridges = ctx;
@@ -48,6 +55,12 @@ esp_err_t app_bridges_agent_event(const agent_host_event_t *view, void *ctx)
         trace_agent_event(view);
     }
 #endif
+    bool operation = view->kind == AGENT_HOST_STREAM && view->event->kind == CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED &&
+                     view->event->data.input_requested.kind == CLAW_AGENT_INPUT_REQUEST_KIND_OPERATION_APPROVAL;
+    // Web IM renders the live request in its own thread, never as a second persistent notice.
+    if (operation && view->route && !strcmp(view->route->channel, "web")) {
+        return ESP_OK;
+    }
     agent_host_router_event_t *routed = NULL;
     esp_err_t err = agent_host_router_event_create(view, &routed);
     if (err == ESP_ERR_NOT_SUPPORTED) {
@@ -61,7 +74,15 @@ esp_err_t app_bridges_agent_event(const agent_host_event_t *view, void *ctx)
                                                  view->session_id, routed->event.request_id);
         tracked = err == ESP_OK;
     }
-    if (err == ESP_OK) {
+    if (err == ESP_OK && operation) {
+        // Send the exact trusted prompt to the original chat without editable rule transformations.
+        const claw_im_gateway_message_t message = {
+            .channel = routed->event.target_channel, .chat_id = routed->event.target_endpoint,
+            .message = routed->event.text, .message_id = routed->event.correlation_id,
+            .approval_session = view->session_id, .approval_request = routed->event.request_id
+        };
+        err = claw_im_gateway_try_send_message_async(claw_im_host_get_gateway(bridges->im), &message, approval_delivered, NULL);
+    } else if (err == ESP_OK) {
         err = claw_event_router_publish_native(bridges->router, &routed->event, APP_ROUTER_AGENT_PRINCIPAL);
     }
     if (err != ESP_OK && tracked) {
@@ -83,6 +104,7 @@ esp_err_t app_bridges_agent_input(void *ctx, const claw_event_router_input_t *in
         return ESP_ERR_INVALID_ARG;
     }
     const agent_host_input_control_t control = {
+        .sender_id = action->sender_id,
         .stop_requested = action->stop_requested, .stop_ctx = action->stop_ctx,
         .deadline_us = action->execution->deadline_us,
         .complete = action->complete, .complete_ctx = action->complete_ctx

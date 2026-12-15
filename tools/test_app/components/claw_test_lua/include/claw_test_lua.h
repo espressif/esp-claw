@@ -137,6 +137,13 @@ void claw_test_lua_expect_code(const char *code, const char *args_json, claw_lua
  */
 void claw_test_lua_expect_file(const char *name, const char *args_json, claw_lua_job_status_t expected, const char *fragment);
 
+/**
+ * @brief Run a model job with an approval handler and require successful completion
+ * @param[in] code  Lua source
+ * @param[in] approval  Approval handler for validated operations
+ */
+void claw_test_lua_expect_operation(const char *code, claw_lua_approval_cb_t approval);
+
 #ifdef __cplusplus
 }
 #endif

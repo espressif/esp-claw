@@ -163,15 +163,17 @@ TURN_ENDED
 
 ## Respond
 
-收到 `INPUT_REQUESTED` 时：
+普通工具审批收到 `INPUT_REQUESTED` 后，将用户原始答复交给会话。
 
 ```c
 uint32_t request_id = event.data.input_requested.request_id;
 ESP_ERROR_CHECK(claw_agent_session_respond(
     session_id,
     request_id,
-    "approve"));
+    user_reply));
 ```
+
+`CLAW_AGENT_INPUT_REQUEST_KIND_OPERATION_APPROVAL` 表示运行中的工具正在等待一次实际操作的授权。展示 `tool_call.name` 和 `arguments_json`，用户明确同意后提交 `allow <请求编号>`，其余答复视为拒绝。收到 `INPUT_WITHDRAWN` 时撤下 `withdrawn_request_id` 对应的提示。
 
 Request ID 只对当前等待点有效。重复、过期或属于其他 Session 的 ID 返回 invalid state。
 

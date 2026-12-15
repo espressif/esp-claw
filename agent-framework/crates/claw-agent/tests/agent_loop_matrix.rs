@@ -290,6 +290,76 @@ fn permission_level_changes_during_a_turn_before_the_next_action_authorization()
 }
 
 #[test]
+fn live_operations_queue_withdraw_and_require_exact_consent_without_llm() {
+    let _lock = AGENT_LOOP_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+    install_agent_replies(vec![assistant_text("done")]);
+    let hold = hold_agent_responses();
+    let system = build_matrix_system(&mem_root("live-operation-approval"));
+    let session = system
+        .new_session(claw_agent::SessionPersistence::Ephemeral)
+        .unwrap();
+    let (control, mut events) = system.open_session(session).unwrap();
+    block_on(control.append(Message::text("start"))).unwrap();
+    block_on(wait_for_iteration_started(&mut events));
+    let ask = |name: &str| {
+        control
+            .request_operation(
+                claw_agent::AgentId::new(1),
+                TurnId::new(1),
+                ToolCall {
+                    id: "call".into(),
+                    name: name.into(),
+                    arguments_json: "{}".into(),
+                },
+            )
+            .unwrap()
+    };
+    let first = ask("first");
+    let second = ask("second");
+    let (id, kind, _) = block_on(wait_for_input_request(&mut events));
+    assert!(
+        matches!(kind, InputRequestKind::OperationApproval { tool_call } if tool_call.name == "first")
+    );
+    assert!(id.0 > i32::MAX as u32);
+    drop(first);
+    let (next, _, preceding) = block_on(wait_for_input_request(&mut events));
+    assert!(preceding.iter().any(
+        |e| matches!(e, SessionEvent::Turn(TurnEvent::InputWithdrawn{request}) if *request == id)
+    ));
+    assert!(block_on(control.respond(id, Message::text("allow 1"))).is_err());
+    block_on(control.respond(next, Message::text("yes"))).unwrap();
+    assert_eq!(second.try_result(), Some(false));
+    let stale = ask("stale");
+    let (current, _, _) = block_on(wait_for_input_request(&mut events));
+    block_on(control.respond(current, Message::text(format!("allow {}", id.0)))).unwrap();
+    assert_eq!(stale.try_result(), Some(false));
+    let third = ask("third");
+    let (id, _, _) = block_on(wait_for_input_request(&mut events));
+    block_on(control.respond(id, Message::text(format!("allow {}", id.0)))).unwrap();
+    assert_eq!(third.try_result(), Some(true));
+    assert!(block_on(control.respond(id, Message::text("allow 3"))).is_err());
+    let fourth = ask("fourth");
+    let (id, _, _) = block_on(wait_for_input_request(&mut events));
+    block_on(control.set_permission_level(PermissionLevel::Deny)).unwrap();
+    block_on(control.respond(id, Message::text(format!("allow {}", id.0)))).unwrap();
+    assert_eq!(fourth.try_result(), Some(false));
+    block_on(control.set_permission_level(PermissionLevel::AllowAll)).unwrap();
+    let active = ask("active");
+    let queued = ask("queued");
+    let (id, _, _) = block_on(wait_for_input_request(&mut events));
+    drop(hold);
+    let tail = drain_until_turn_ended(&mut events);
+    assert!(tail.iter().any(|event| matches!(event,
+        SessionEvent::Turn(TurnEvent::InputWithdrawn { request }) if *request == id)));
+    assert!(!tail
+        .iter()
+        .any(|event| matches!(event, SessionEvent::Turn(TurnEvent::InputRequested { .. }))));
+    assert_eq!(active.try_result(), Some(false));
+    assert_eq!(queued.try_result(), Some(false));
+    assert_eq!(agent_request_bodies().len(), 1);
+}
+
+#[test]
 fn ask_permission_level_reaches_the_public_approval_flow() {
     let _lock = AGENT_LOOP_LOCK
         .lock()

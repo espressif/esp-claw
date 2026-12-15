@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <string.h>
 #include "claw_restart.h"
 #include "claw_test_lua.h"
 #include "claw_test_runner.h"
@@ -68,16 +69,24 @@ TEST_CASE("system_info example returns a health summary", "[system][example]")
     claw_test_lua_expect_file("system_info.lua", NULL, CLAW_LUA_JOB_DONE, "\"memory\":");
 }
 
+static esp_err_t approve_operation(const char *api, const char *args, void *ctx)
+{
+    if (api && args && !strcmp(api, "system.restart") && strstr(args, "delay_ms") && strstr(args, "reason")) {
+        return ESP_OK;
+    }
+    return ESP_FAIL;
+}
+
 TEST_CASE("system schedules, rejects a second and cancels a restart", "[system]")
 {
-    claw_test_lua_expect_code("local system = require('system')\n"
-                              "assert(not pcall(system.restart, {delay_ms = -1}))\n"
-                              "assert(not pcall(system.restart, {reason = string.rep('x', 32)}))\n"
-                              "assert(system.restart({delay_ms = 86400000, reason = 'test'}))\n"
-                              "local ok, err = system.restart({delay_ms = 86400000})\n"
-                              "assert(ok == nil and err.code == 'busy', err and err.code)\n"
-                              "assert(system.cancel_restart())\n"
-                              "ok, err = system.cancel_restart()\n"
-                              "assert(ok == nil and err.code == 'not_pending', err and err.code)\n"
-                              "return true", NULL, CLAW_LUA_JOB_DONE, NULL);
+    claw_test_lua_expect_operation("local system = require('system')\n"
+                                   "assert(not pcall(system.restart, {delay_ms = -1}))\n"
+                                   "assert(not pcall(system.restart, {reason = string.rep('x', 32)}))\n"
+                                   "assert(system.restart({delay_ms = 86400000, reason = 'test'}))\n"
+                                   "local ok, err = system.restart({delay_ms = 86400000})\n"
+                                   "assert(ok == nil and err.code == 'busy', err and err.code)\n"
+                                   "assert(system.cancel_restart())\n"
+                                   "ok, err = system.cancel_restart()\n"
+                                   "assert(ok == nil and err.code == 'not_pending', err and err.code)\n"
+                                   "return true", approve_operation);
 }
