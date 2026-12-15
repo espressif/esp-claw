@@ -8,6 +8,7 @@
 
 #include "agent_host.h"
 #include "claw_event.h"
+#include "claw_im_gateway.h"
 #include "cJSON.h"
 
 #ifdef __cplusplus
@@ -316,19 +317,12 @@ esp_err_t claw_im_catalog_read_history(claw_im_catalog_handle_t handle, uint32_t
 /**
  * @brief Store one Web-channel delivery beside the matching session transcript
  *
- *        Selects the catalog entry with source `web`, the same chat_id, and the
- *        greatest activity order. When the newest transcript message is already
- *        this assistant text, nothing is stored. Otherwise the text is appended
- *        to that session's delivery file. `after` is the transcript length at
- *        this call. A session keeps at most 32 deliveries and drops the oldest.
- *        A stored delivery runs the notice callback. An echo of the newest
- *        assistant message stores nothing and runs the catalog change callback.
+ *        A bound reply must match its original session. Only unbound notices
+ *        select the most recently active session for the chat. Native Agent
+ *        echoes already present in that transcript are not stored twice.
  *
  * @param[in] handle   Catalog handle
- * @param[in] channel  Destination channel. Only "web" is accepted
- * @param[in] chat_id  Destination chat id. Required, non-empty
- * @param[in] text     Delivery text. Required, non-empty, at most 8192 bytes unless it
- *                     matches the newest assistant message
+ * @param[in] message  Web delivery including its trusted session binding
  *
  * @return
  *       - ESP_OK                  Stored, or recognized as the newest assistant message
@@ -341,8 +335,7 @@ esp_err_t claw_im_catalog_read_history(claw_im_catalog_handle_t handle, uint32_t
  *       - ESP_ERR_NO_MEM          Out of memory
  *       - Others                  Error from claw_agent_session_read_history() or the delivery file write
  */
-esp_err_t claw_im_catalog_deliver(claw_im_catalog_handle_t handle, const char *channel, const char *chat_id,
-                                  const char *text);
+esp_err_t claw_im_catalog_deliver(claw_im_catalog_handle_t handle, const claw_im_gateway_message_t *message);
 
 #ifdef __cplusplus
 }

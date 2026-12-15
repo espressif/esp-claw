@@ -109,7 +109,9 @@ uint32_t claw_im_gateway_remaining_ms(const claw_im_gateway_control_t *control, 
 typedef struct {
     const char *channel;                      /*!< Target channel name (< CLAW_IM_CHANNEL_BYTES). Required */
     const char *chat_id;                      /*!< Target chat ID (< CLAW_IM_CHAT_BYTES). Required */
-    uint32_t approval_session, approval_request; /*!< Trusted native button binding, zero for ordinary messages */
+    uint32_t session_id;                    /*!< Originating session, zero for unbound deliveries */
+    uint32_t approval_request;              /*!< Trusted button binding, zero for ordinary messages */
+    bool agent_output;                      /*!< Native Agent reply that may already be in history */
     const char *message;                      /*!< Non-empty message text (<= CLAW_IM_TEXT_BYTES). Required */
     const char *message_id;                   /*!< Optional reply or correlation message ID (< CLAW_IM_CHAT_BYTES) */
     const char *event_type;                   /*!< Optional event type hint (< CLAW_IM_EVENT_BYTES) */

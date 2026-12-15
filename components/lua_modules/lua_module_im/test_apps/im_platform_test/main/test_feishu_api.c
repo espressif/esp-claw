@@ -458,7 +458,7 @@ TEST_CASE("feishu REST API tokens, bounded sends, uploads, downloads and OOM", "
     TEST_ASSERT_EQUAL(count + 1, atomic_load(&s_tokens));
 
     claw_im_gateway_message_t approval = message;
-    approval.approval_session = 1;
+    approval.session_id = 1;
     approval.approval_request = UINT32_MAX;
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_feishu_api_send_message(h, &approval));
 

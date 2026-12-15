@@ -150,7 +150,7 @@ static int send(lua_State *L, send_kind_t kind)
     }
     claw_im_gateway_control_t control = {.stop_requested = stopped, .ctx = L};
     if (kind == IM_MESSAGE) {
-        claw_im_gateway_message_t message = {.channel = to.channel, .chat_id = to.chat_id, .control = &control};
+        claw_im_gateway_message_t message = {.channel = to.channel, .chat_id = to.chat_id, .session_id = ctx->session_id, .control = &control};
         message.message = field(L, "message", CLAW_IM_TEXT_BYTES, true);
         message.message_id = field(L, "message_id", CLAW_IM_CHAT_BYTES - 1, false);
         message.event_type = field(L, "event_type", CLAW_IM_EVENT_BYTES - 1, false);

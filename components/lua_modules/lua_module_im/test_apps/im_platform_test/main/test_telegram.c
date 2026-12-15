@@ -560,7 +560,7 @@ TEST_CASE("telegram lifecycle, real worker shutdown, bounded JSON, controls and 
     reset_mode(GOOD);
     claw_im_gateway_message_t approval = message;
     approval.message = "approval";
-    approval.approval_session = 1;
+    approval.session_id = 1;
     approval.approval_request = UINT32_MAX;
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_gateway_send_message(g, &approval));
     const int failures[] = {

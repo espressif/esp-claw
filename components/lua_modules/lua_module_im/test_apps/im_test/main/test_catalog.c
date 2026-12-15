@@ -228,10 +228,18 @@ TEST_CASE("catalog stores web deliveries beside the transcript", "[im][catalog]"
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_create_session(catalog, second));
     s_notice_count = 0;
     claw_im_catalog_set_notice_callback(catalog, on_notice, NULL);
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, claw_im_catalog_deliver(catalog, "local", "web-ui", "ping"));
-    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_im_catalog_deliver(catalog, "web", "other-chat", "ping"));
+    claw_im_gateway_message_t msg = {.channel = "local", .chat_id = "web-ui", .message = "ping"};
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, claw_im_catalog_deliver(catalog, &msg));
+    msg.channel = "web";
+    msg.chat_id = "other-chat";
+    msg.session_id = first->session_id;
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_im_catalog_deliver(catalog, &msg));
+    msg.chat_id = "web-ui";
+    msg.session_id = UINT32_MAX;
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_im_catalog_deliver(catalog, &msg));
     TEST_ASSERT_EQUAL(0, s_notice_count);
-    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, "web", "web-ui", "ping"));
+    msg.session_id = 0;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, &msg));
     TEST_ASSERT_EQUAL(1, s_notice_count);
     TEST_ASSERT_EQUAL(1, s_notice_id);
     TEST_ASSERT_EQUAL(0, s_notice_after);
@@ -250,16 +258,29 @@ TEST_CASE("catalog stores web deliveries beside the transcript", "[im][catalog]"
     cJSON_Delete(page);
 
     claw_agent_double.history_json = "{\"messages\":[{\"seq\":1,\"role\":\"assistant\",\"text\":\"ping\"}],\"total\":1,\"run_state\":\"idle\"}";
-    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, "web", "web-ui", "ping"));
+    msg.session_id = first->session_id;
+    msg.agent_output = true;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, &msg));
     TEST_ASSERT_EQUAL(1, s_notice_count);
-    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, "web", "web-ui", "again"));
-    TEST_ASSERT_EQUAL(2, s_notice_count);
+    msg.message = "from first";
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, &msg));
+    TEST_ASSERT_EQUAL_STRING(first->id, s_notice_session);
+    // Unbound notifications are independent even when the last reply has the same text.
+    msg.session_id = 0;
+    msg.agent_output = false;
+    msg.message = "ping";
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, &msg));
+    TEST_ASSERT_EQUAL_STRING(second->id, s_notice_session);
+    msg.message = "again";
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, &msg));
+    TEST_ASSERT_EQUAL(4, s_notice_count);
     TEST_ASSERT_EQUAL_STRING("again", s_notice_text);
     TEST_ASSERT_EQUAL(1, s_notice_after);
     char extra[16];
     for (int i = 0; i < 31; i++) {
         snprintf(extra, sizeof(extra), "m%d", i);
-        TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, "web", "web-ui", extra));
+        msg.message = extra;
+        TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, &msg));
     }
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_read_history(catalog, second->session_id, 0, CATALOG_PAGE_LIMIT, &page));
     notices = cJSON_GetObjectItem(page, "notices");
@@ -273,7 +294,8 @@ TEST_CASE("catalog stores web deliveries beside the transcript", "[im][catalog]"
     memset(oversized, 'x', 8193);
     oversized[8193] = 0;
     int stored = s_notice_count;
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, claw_im_catalog_deliver(catalog, "web", "web-ui", oversized));
+    msg.message = oversized;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, claw_im_catalog_deliver(catalog, &msg));
     TEST_ASSERT_EQUAL(stored, s_notice_count);
     free(oversized);
     claw_im_catalog_set_notice_callback(catalog, NULL, NULL);

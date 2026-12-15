@@ -123,7 +123,7 @@ esp_err_t claw_im_gateway_try_send_message_async(claw_im_gateway_handle_t h, con
 {
     (void)h;
     TEST_ASSERT_EQUAL_STRING("chat-A", message->chat_id);
-    TEST_ASSERT_EQUAL_UINT(TEST_SESSION_ID, message->approval_session);
+    TEST_ASSERT_EQUAL_UINT(TEST_SESSION_ID, message->session_id);
     TEST_ASSERT_EQUAL_UINT(11, message->approval_request);
     TEST_ASSERT_NOT_NULL(strstr(message->message, "weather"));
     TEST_ASSERT_NULL(strstr(message->message, "allow "));

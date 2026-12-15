@@ -742,7 +742,8 @@ static esp_err_t select_web_session(claw_im_catalog_handle_t handle, const char 
     double best_activity = -1;
     cJSON *item;
     cJSON_ArrayForEach(item, handle->items) {
-        if (strcmp(str(item, "source"), channel) != 0 || strcmp(str(item, "chat_id"), chat_id) != 0) {
+        if ((*session_id && cJSON_GetNumberValue(cJSON_GetObjectItem(item, "session_id")) != *session_id) ||
+                strcmp(str(item, "source"), channel) != 0 || strcmp(str(item, "chat_id"), chat_id) != 0) {
             continue;
         }
         double activity = cJSON_GetNumberValue(cJSON_GetObjectItem(item, "activity_order"));
@@ -779,17 +780,19 @@ esp_err_t claw_im_catalog_read_history(claw_im_catalog_handle_t handle, uint32_t
     return ESP_OK;
 }
 
-esp_err_t claw_im_catalog_deliver(claw_im_catalog_handle_t handle, const char *channel, const char *chat_id, const char *text)
+esp_err_t claw_im_catalog_deliver(claw_im_catalog_handle_t handle, const claw_im_gateway_message_t *message)
 {
-    if (!handle || !channel || !chat_id || !chat_id[0] || !text || !text[0] || strcmp(channel, "web") != 0) {
+    if (!handle || !message || !message->channel || strcmp(message->channel, "web") || !message->chat_id ||
+            !message->chat_id[0] || !message->message || !message->message[0]) {
         return ESP_ERR_INVALID_ARG;
     }
     if (!handle->items || !handle->lock) {
         return ESP_ERR_INVALID_STATE;
     }
     char public_id[CLAW_SESSION_PUBLIC_ID_SIZE];
-    uint32_t session_id = 0;
-    esp_err_t err = select_web_session(handle, channel, chat_id, public_id, &session_id);
+    const char *text = message->message;
+    uint32_t session_id = message->session_id;
+    esp_err_t err = select_web_session(handle, message->channel, message->chat_id, public_id, &session_id);
     if (err != ESP_OK) {
         return err;
     }
@@ -798,7 +801,7 @@ esp_err_t claw_im_catalog_deliver(claw_im_catalog_handle_t handle, const char *c
     if (err != ESP_OK) {
         return err;
     }
-    bool echo = same_assistant(history, text);
+    bool echo = message->agent_output && same_assistant(history, text);
     double after = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(history, "total"));
     cJSON_Delete(history);
     if (!whole_number(after, CATALOG_MAX_ACTIVITY_ORDER)) {

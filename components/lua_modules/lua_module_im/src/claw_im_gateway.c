@@ -375,7 +375,7 @@ bool claw_im_gateway_wait_network(claw_im_gateway_handle_t h, const atomic_bool 
 void claw_im_approval_button(const claw_im_gateway_message_t *message, bool allow, char out[CLAW_IM_APPROVAL_BYTES])
 {
     snprintf(out, CLAW_IM_APPROVAL_BYTES, "claw:%c:%08" PRIx32 "%08" PRIx32, allow ? 'y' : 'n',
-             message->approval_session, message->approval_request);
+             message->session_id, message->approval_request);
 }
 
 static bool message_valid(const claw_im_gateway_message_t *message)
@@ -533,7 +533,8 @@ static esp_err_t send_async(claw_im_gateway_handle_t h,
         .ctx = request,
         .deadline_us = request->source_control.deadline_us
     };
-    request->message.approval_session = message->approval_session;
+    request->message.session_id = message->session_id;
+    request->message.agent_output = message->agent_output;
     request->message.approval_request = message->approval_request;
     request->message.control = &request->control;
     char *cursor = request->strings;

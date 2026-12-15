@@ -79,7 +79,7 @@ esp_err_t app_bridges_agent_event(const agent_host_event_t *view, void *ctx)
         const claw_im_gateway_message_t message = {
             .channel = routed->event.target_channel, .chat_id = routed->event.target_endpoint,
             .message = routed->event.text, .message_id = routed->event.correlation_id,
-            .approval_session = view->session_id, .approval_request = routed->event.request_id
+            .session_id = view->session_id, .approval_request = routed->event.request_id
         };
         err = claw_im_gateway_try_send_message_async(claw_im_host_get_gateway(bridges->im), &message, approval_delivered, NULL);
     } else if (err == ESP_OK) {
@@ -135,6 +135,9 @@ esp_err_t app_bridges_send_message(void *ctx, const claw_event_router_message_t 
     };
     const claw_im_gateway_message_t message = {
         .channel = channel, .chat_id = chat, .message = input->message, .message_id = input->message_id,
+        .session_id = execution->session_id,
+        .agent_output = execution->source == CLAW_EXECUTION_ROUTER && !execution->event_hops && execution->principal &&
+        !strcmp(execution->principal, APP_ROUTER_AGENT_PRINCIPAL),
         .event_type = input->event_type, .link_url = input->link_url, .link_label = input->link_label,
         .control = &control
     };

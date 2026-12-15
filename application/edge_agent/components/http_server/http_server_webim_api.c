@@ -65,7 +65,7 @@ static char *dup_text(const char *text)
     return copy;
 }
 
-static void queue_webim_json(const char *json)
+static void queue_webim_json(const char *json, const char *session)
 {
     http_server_ctx_t *ctx = http_server_ctx();
     if (!json || !ctx->webim_lock) {
@@ -73,7 +73,7 @@ static void queue_webim_json(const char *json)
     }
     xSemaphoreTake(ctx->webim_lock, portMAX_DELAY);
     for (size_t i = 0; ctx->webim_server && i < WEBIM_WS_CLIENTS && ctx->webim_work_count < WEBIM_WS_WORK_MAX; i++) {
-        if (ctx->webim_clients[i].fd < 0) {
+        if (ctx->webim_clients[i].fd < 0 || (session && strcmp(ctx->webim_clients[i].session, session))) {
             continue;
         }
         webim_notice_t *job = calloc(1, sizeof(*job));
@@ -103,7 +103,7 @@ static void queue_webim_json(const char *json)
 static void catalog_changed(void *arg)
 {
     (void)arg;
-    queue_webim_json("{\"type\":\"sessions.changed\"}");
+    queue_webim_json("{\"type\":\"sessions.changed\"}", NULL);
 }
 
 static void notice_arrived(const claw_im_catalog_notice_t *notice, void *arg)
@@ -123,7 +123,7 @@ static void notice_arrived(const claw_im_catalog_notice_t *notice, void *arg)
     }
     cJSON_Delete(root);
     if (json) {
-        queue_webim_json(json);
+        queue_webim_json(json, notice->session);
         free(json);
     }
 }
@@ -138,7 +138,7 @@ static esp_err_t outbound(const claw_im_gateway_message_t *message, void *arg)
     if (!runtime) {
         return ESP_ERR_INVALID_STATE;
     }
-    esp_err_t err = claw_im_catalog_deliver(runtime->catalog, message->channel, message->chat_id, message->message);
+    esp_err_t err = claw_im_catalog_deliver(runtime->catalog, message);
     http_server_runtime_release();
     return err;
 }
