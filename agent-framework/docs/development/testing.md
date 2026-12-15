@@ -46,11 +46,9 @@ cargo clippy -p claw-core --all-targets --all-features -- -D warnings
 执行：
 
 - `cargo fmt --all --check`
-- workspace Clippy `-D warnings`
-- 每个 feature-bearing crate 的 all-features Clippy/check/test
-- `claw-cabi` 的空、rich+cache、prod+cache 组合
-- `claw-log` 的每个 log/trace compile-time ceiling
-- workspace check/test
+- workspace Clippy `-D warnings`，以及每个 feature-bearing crate 的 all-features Clippy
+- workspace test，以及每个 feature-bearing crate 的 all-features test
+- `claw-cabi` 的空、rich+cache、prod+cache 组合的 Clippy 与 test
 
 `claw-cabi` 的 logging features 互斥，因此 harness 不对它盲目使用 `--all-features`。
 

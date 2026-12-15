@@ -188,7 +188,7 @@ agent-framework/
 ├── CMakeLists.txt          # ESP-IDF component 与 staticlib 链接
 ├── Cargo.toml              # Rust workspace 与 release profile
 ├── check.sh                # 基础检查 + public API 守护
-├── harness.sh              # fmt/clippy/check/test feature matrix
+├── harness.sh              # fmt/clippy/test feature matrix
 └── build-idf-staticlib.sh  # 构建或验证设备 archive
 ```
 
