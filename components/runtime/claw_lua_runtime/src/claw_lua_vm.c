@@ -13,6 +13,7 @@
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
+#include "esp_heap_caps.h"
 #include "lauxlib.h"
 #include "lualib.h"
 #ifdef ESP_PLATFORM
@@ -120,7 +121,12 @@ void *claw_lua_budget_resize(claw_lua_budget_handle_t budget, void *pointer, siz
             }
         } while (!atomic_compare_exchange_weak(&budget->used, &used, used + increase));
     }
+#if CONFIG_SPIRAM
+    // Keep small VM objects off internal RAM, matching the external-stack preference.
+    void *next = heap_caps_realloc_prefer(pointer, size, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_8BIT);
+#else
     void *next = realloc(pointer, size);
+#endif
     if (!next) {
         if (size > old_size) {
             atomic_fetch_sub(&budget->used, size - old_size);

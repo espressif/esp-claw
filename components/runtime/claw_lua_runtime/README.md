@@ -196,6 +196,8 @@ integrations under `tools/test_app/run_linux_tests.py`.
 
 Module registrations belong to the runtime and may carry a private context and destructor. The application binds hardware ownership through the runtime config. Timer-backed button/knob operations share a dispatcher owned by that runtime. Cleanup cannot acquire new hardware claims. Asynchronous children inherit the parent's Lua allocation budget, deadline, and one-way cancellation; their records may outlive the parent VM. Synchronous children stay on the parent's task.
 
+When PSRAM is enabled, the VM and shared-budget buffers allocate from PSRAM first and fall back to ordinary heap on failure; without PSRAM they use ordinary heap directly. Budget accounting, failure rollback, and release rules remain unchanged.
+
 Native modules size scratch memory with `claw_lua_buffer`, which counts against the job's Lua
 allocation budget. Large buffers that need heap capabilities or alignment, such as image frames,
 come from `claw_lua_alloc_native` outside that budget: it keeps `CONFIG_CLAW_LUA_NATIVE_RESERVE_BYTES`
