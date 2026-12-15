@@ -5,8 +5,8 @@ export type ExternalLinkPair = {
 
 const PROVIDER_LINKS: Record<string, ExternalLinkPair> = {
   atlascloud: {
-    docsUrl: 'https://www.atlascloud.ai/docs',
-    consoleUrl: 'https://www.atlascloud.ai/console/api-keys',
+    docsUrl: 'https://www.atlascloud.ai/docs?utm_source=github&utm_medium=link&utm_campaign=esp-claw',
+    consoleUrl: 'https://www.atlascloud.ai/console/api-keys?utm_source=github&utm_medium=link&utm_campaign=esp-claw',
   },
   openai: {
     docsUrl: 'https://developers.openai.com/api/docs',
