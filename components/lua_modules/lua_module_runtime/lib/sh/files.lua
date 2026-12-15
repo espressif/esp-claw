@@ -33,25 +33,57 @@ local function ls_line(entry, name, options)
     return string.format("%s %10s %s %s%s", kind, size, mtime, name, suffix)
 end
 
-command("ls", "ls [-alh] [PATH...]: -l long, -a dot files, -h human sizes", function(ctx, args, _, out)
-    local options, operands = parse("ls", args, "alh")
-    operands = #operands > 0 and operands or {ctx.cwd}
-    for index, operand in ipairs(operands) do
+local function ls_dir(ctx, path, label, options, out, state)
+    if state.need_gap then
+        out:write("\n")
+    end
+    state.need_gap = true
+    if state.show_header then
+        out:line(label .. ":")
+    end
+    local subdirs = {}
+    local base = label == "/" and "" or label:gsub("/+$", "")
+    for _, child in ipairs(core.listdir(ctx, "ls", path)) do
+        if options.a or child.name:sub(1, 1) ~= "." then
+            state.entries = state.entries + 1
+            if state.entries > core.WALK_MAX_ENTRIES then
+                fail("ls: more than %d entries under %s; narrow the path", core.WALK_MAX_ENTRIES, state.root_label)
+            end
+            out:line(ls_line(child, child.name, options))
+            if options.R and child.type == "dir" and state.depth < core.WALK_MAX_DEPTH then
+                subdirs[#subdirs + 1] = {path = core.join(path, child.name), label = base .. "/" .. child.name}
+            end
+        end
+    end
+    if options.R then
+        state.depth = state.depth + 1
+        for _, sub in ipairs(subdirs) do
+            ls_dir(ctx, sub.path, sub.label, options, out, state)
+        end
+        state.depth = state.depth - 1
+    end
+end
+
+command("ls", "ls [-alhR] [PATH...]: -l long, -a dot files, -h human sizes, -R recursive", function(ctx, args, _, out)
+    local options, operands = parse("ls", args, "alhR")
+    local default_root = #operands == 0
+    operands = default_root and {"."} or operands
+    local state = {show_header = #operands > 1 or options.R, need_gap = false, entries = 0, depth = 0}
+    for _, operand in ipairs(operands) do
+        local label = default_root and (options.R and "." or ctx.cwd) or operand
         local path = resolve(ctx, operand)
         local entry, detail = ctx.storage.stat(path)
         if not entry then
             fail("ls: cannot access '%s': %s", operand, detail and detail.message or "not found")
         elseif entry.type ~= "dir" then
+            if state.need_gap then
+                out:write("\n")
+            end
+            state.need_gap = true
             out:line(ls_line(entry, operand, options))
         else
-            if #operands > 1 then
-                out:write((index > 1 and "\n" or "") .. operand .. ":\n")
-            end
-            for _, child in ipairs(core.listdir(ctx, "ls", path)) do
-                if options.a or child.name:sub(1, 1) ~= "." then
-                    out:line(ls_line(child, child.name, options))
-                end
-            end
+            state.root_label = operand
+            ls_dir(ctx, path, label, options, out, state)
         end
     end
 end)

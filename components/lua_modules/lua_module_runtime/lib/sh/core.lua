@@ -7,7 +7,7 @@ M.CHUNK_BYTES = 16384
 M.WALK_MAX_DEPTH = 16
 M.STATUS_FAILURE = 1
 M.STATUS_USAGE = 2
-local WALK_MAX_ENTRIES = 4096
+M.WALK_MAX_ENTRIES = 4096
 local EDIT_NEW_SUFFIX = ".edit-new"
 local EDIT_OLD_SUFFIX = ".edit-old"
 
@@ -232,8 +232,8 @@ function M.walk(ctx, command, root, max_depth, visit)
     local function descend(path, depth)
         for _, entry in ipairs(M.listdir(ctx, command, path)) do
             visited = visited + 1
-            if visited > WALK_MAX_ENTRIES then
-                fail("%s: more than %d entries under %s; narrow the path", command, WALK_MAX_ENTRIES, root)
+            if visited > M.WALK_MAX_ENTRIES then
+                fail("%s: more than %d entries under %s; narrow the path", command, M.WALK_MAX_ENTRIES, root)
             end
             local child = M.join(path, entry.name)
             visit(child, entry)

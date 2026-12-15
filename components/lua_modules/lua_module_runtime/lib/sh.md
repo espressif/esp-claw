@@ -47,7 +47,7 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
 
 ## Commands
 
-- Files: `pwd`, `cd`, `ls [-alh]`, `cat [-n]`, `head [-n N | -N] [-c BYTES]`,
+- Files: `pwd`, `cd`, `ls [-alhR]`, `cat [-n]`, `head [-n N | -N] [-c BYTES]`,
   `tail [-n N | -n +K | -N] [-c +K]`, `wc [-lwc]`, `mkdir [-p]`, `rm [-rf]`, `touch`,
   `cp SOURCE... DEST` (files only), `mv SOURCE... DEST` (keeps an existing destination), `df [-h]`.
 - Text: `echo [-n]`, `grep [-ivnclqowhHFEPr] [-m N] [-A N] [-B N] [-C N] [-e PATTERN]... [PATTERN]`,
@@ -63,8 +63,8 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
   `curl [-sSfLiIO] [-o FILE] [-X METHOD] [-H 'NAME: VALUE']... [-d DATA|@FILE] [-m SECONDS] URL`,
   `wget [-q] [-O FILE] [-T SECONDS] URL`.
 
-Text commands take files, or read the pipeline input when given none or `-`. `find` and `grep -r`
-print absolute paths, descend at most 16 levels and fail beyond 4096 entries. `sort -k N` keys on
+Text commands take files, or read the pipeline input when given none or `-`. `find`, `ls -R` and `grep -r`
+print directories/paths, descend at most 16 levels and fail beyond 4096 entries. `sort -k N` keys on
 fields N to the end of the line.
 
 ### Patterns
