@@ -35,7 +35,7 @@ Call `add_scheduled_task.lua` with `task_id`, `kind="once"`, the resolved `start
 
 ### Schedule a custom Lua script
 
-Build an absolute DATA path with `storage.join_path(storage.get_root_dir(), ...)`. Use `io.open(path, "wb")`, check `file:write(source)` and `file:close()`, then check syntax with `return require("runtime").check({path=path})`. Pass the verified path to the creation script with `mode="run_script"`. To read or write files in the action, use standard Lua `io.open` and return `nil, {code=..., message=...}` on operational failure.
+Build an absolute DATA path with `storage.join_path(storage.get_root_dir(), ...)`. Use `io.open(path, "wb")`, check `file:write(source)` and `file:close()`, check syntax with `return require("runtime").check({path=path})`, and test-run it with `lua_exec` (`path`, not `runtime.run`) to confirm `ok=true` before registering. To read or write files in the action, use standard Lua `io.open`. Return a single value (e.g. `true` or one table `{...}`) on success—never multiple values—and `nil, {code=..., message=...}` on operational failure. Pass the verified path to the creation script with `mode="run_script"`.
 
 ### Input and result
 
