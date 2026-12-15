@@ -99,7 +99,7 @@ def _field_problems(name: str, value, matcher: dict) -> list[str]:
             return problems + [f'{name}={_scalar(value)} is not a number']
         if 'near' in matcher:
             target, tolerance = float(matcher['near']), matcher.get('tolerance', DEFAULT_TOLERANCE)
-            if abs(value - target) > tolerance * target:
+            if abs(value - target) > tolerance * abs(target):
                 problems.append(f'{name}={value} not within {tolerance:.0%} of {target:.0f}')
         if 'min' in matcher and value < float(matcher['min']):
             problems.append(f'{name}={value} below {matcher["min"]}')
