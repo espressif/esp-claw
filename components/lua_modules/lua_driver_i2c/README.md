@@ -4,7 +4,23 @@ This module describes how to use `i2c` from Lua for I2C buses and 7-bit
 addressed devices. It supports scanning a bus and talking to multiple devices
 on the same bus.
 
-## How to call
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `i2c.new(port, sda, scl, freq_hz?)` | Create and own an I2C bus handle (default `400000` Hz). |
+| `i2c.borrow(port)` | Borrow a board-initialized I2C bus without reconfiguring pins. |
+| `bus:scan()` | Return an array of 7-bit I2C addresses that ACKed. |
+| `bus:device(addr, clk_speed?)` | Attach a 7-bit addressed device handle (`0..127`). |
+| `bus:close()` | Close the bus handle (close all child devices first). |
+| `dev:read_byte(mem_addr?)` | Read one byte (`0..255`). |
+| `dev:read(len, mem_addr?)` | Read `len` bytes as a binary string. |
+| `dev:write_byte(value, mem_addr?)` | Write one byte. |
+| `dev:write(data, mem_addr?)` | Write a string or byte array table. |
+| `dev:address()` | Return the 7-bit I2C address. |
+| `dev:close()` | Release the device handle. |
+
+## Details
 - Import it with `local i2c = require("i2c")`
 - Create a bus with `local bus = i2c.new(port, sda, scl [, freq_hz])`
   - `port`: I2C port number, usually `0` or `1`

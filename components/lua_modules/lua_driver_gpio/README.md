@@ -2,7 +2,16 @@
 
 This module describes how to correctly use gpio when writing Lua scripts.
 
-## How to call
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `gpio.set_direction(pin, mode)` | Set pin direction (`"input"`, `"output"`, `"input_output"`, `"output_od"`, `"input_output_od"`, `"disable"`). |
+| `gpio.set_level(pin, level)` | Set output level (`0` or `1`). |
+| `gpio.get_level(pin)` | Return pin level (`0` or `1`). |
+| `gpio.close(pin)` | Reset and release the pin (idempotent). |
+
+## Details
 - Import it with `local gpio = require("gpio")`
 - Call `gpio.set_direction(pin, mode)` to set pin mode
 - Call `gpio.set_level(pin, level)` to set output level

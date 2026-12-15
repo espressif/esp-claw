@@ -10,7 +10,7 @@
 | `app.remove(id)` | Remove a runtime package. Each removal through `lua_exec` requires user confirmation. |
 | `app.install_staged(id)` | Install the current job's staged package and return its revision. |
 | `app.staged_revision()` | Return the current job's staged package revision. |
-| `app.list()` | Return installed App registry entries. |
+| `app.list()` | Return installed App registry entries (`app_id`, `display_name`, `manage_mode`, `directory`, `entry`, `run_mode`, `visible`). |
 | `app.revision(id)` | Return a package's published revision. |
 | `app.send_command(target_id, command, payload?, opts?)` | Send a command and return an admission receipt. |
 | `app.receive_command()` | Take the next command from the running App's inbox. |
@@ -23,7 +23,7 @@ A foreground or background App can call `app.send_command(target_id, command, pa
 
 The target root waits for `"inbox"`, takes `app.receive_command()` and processes `command` and `payload`. Use `app.reply(message.command_id, value)` when a reply was requested. The sender queries `app.command_result(id)` for `status` and the optional reply `value`. Messages stay with the original target instance. An offline target returns `not_running`, a full inbox returns `full` and an unauthorized source returns `denied`. An accepted message may still end with `not_delivered` or `unknown` if the target exits. Check the application's actual state before repeating a command with side effects.
 
-`app.list()` returns registry entries. Store Apps are installed, updated and removed through the [`pkg` module](../lua_module_pkg/README.md).
+`app.list()` returns an array of `{app_id, display_name, manage_mode, directory, entry, run_mode, visible}` where `manage_mode` is `"runtime"` or `"readonly"` and `run_mode` is `"foreground"` or `"background"`. Store Apps are installed, updated and removed through the [`pkg` module](../lua_module_pkg/README.md).
 
 `require("app").publish(id)` validates a complete existing DATA App package and
 refreshes its native registry. `require("app").remove(id)` removes a runtime package and

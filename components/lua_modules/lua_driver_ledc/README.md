@@ -2,7 +2,19 @@
 
 `ledc` provides PWM output from Lua for applications such as servo control.
 
-## How to call
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `ledc.new(config)` | Open a PWM handle (`gpio`, `frequency_hz`, `duty_percent?`, `duty_resolution_bits?`). |
+| `pwm:start()` | Start PWM output. |
+| `pwm:set_duty(percent)` | Update PWM duty cycle percentage. |
+| `pwm:set_frequency(hz)` | Update PWM frequency in Hz (fails if timer is shared). |
+| `pwm:get_info()` | Return `{ gpio, channel, timer, frequency, resolution, duty, timer_ref_count }`. |
+| `pwm:stop()` | Stop PWM output while retaining resources. |
+| `pwm:close()` | Release GPIO, channel, and timer resources. |
+
+## Details
 
 - Import it with `local ledc = require("ledc")`
 - Create a PWM handle with `local pwm = ledc.new({ gpio = 4, frequency_hz = 50, duty_percent = 7.5 })`

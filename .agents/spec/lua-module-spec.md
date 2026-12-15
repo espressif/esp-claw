@@ -56,7 +56,8 @@ It must describe:
 Layout: Agents read the first 60 lines to choose a function, then locate details with `grep -n`. So the
 title is followed by one sentence on what the module does and an `## API` section that lists every
 function with its signature and a one-line purpose. Details, examples and constraints follow in `##`
-sections named after the function or topic.
+sections named after the function or topic. Query functions should name their returned table fields
+and enum values in the top summary or immediately following notes so callers do not guess field names.
 
 Rules:
 

@@ -4,6 +4,28 @@ Browse the Skills Lab store, install, update or remove store Apps and skills, an
 
 The built-in `skills_lab` Skill gives the Agent the same operations, and the App Store App is the on-device UI.
 
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `pkg.refresh(query)` | Fetch one catalog page into local cache and return a job id. |
+| `pkg.check(kind)` | Check latest store versions of installed packages and return a job id. |
+| `pkg.install(kind, id, options?)` | Install or update a package and return a job id. |
+| `pkg.remove(kind, id)` | Uninstall a writable package and return a job id. |
+| `pkg.login()` | Start a store sign-in flow and return a job id. |
+| `pkg.logout()` | Clear local sign-in token and return a job id. |
+| `pkg.publish(kind, id, options?)` | Upload a writable package and return a job id. |
+| `pkg.cancel(job_id)` | Request cancellation of a job. |
+| `pkg.job(job_id)` | Return `{id, action, kind?, state, package?, version?, phase?, result?, done, total, error?}`. |
+| `pkg.jobs()` | Return an array of remembered job tables, oldest first. |
+| `pkg.wait(job_id, timeout_ms?)` | Wait until a job finishes and return its job table. |
+| `pkg.catalog(query)` | Return cached page `{page, page_size, total, has_more, items}` or `nil, {code = "not_cached"}`. |
+| `pkg.installed(kind)` | Return store-installed packages `{id, version, version_id, project_id, latest_version?, update}`. |
+| `pkg.packages(kind)` | Return writable packages `{id, source}` (`"store"` or `"local"`). |
+| `pkg.account()` | Return `{signed_in, account?, user_code?, verification_uri?}`. |
+| `pkg.icon(url)` | Return cached icon path, or `nil, {code = "pending"}` while downloading. |
+| `pkg.watch()` | Return a watcher (`take()`, `close()`) for `wait.any(...)`. |
+
 ## Conventions
 
 - `kind` is `"app"` or `"skill"`; package ids are 1..63 characters of `[A-Za-z0-9_-]`. Invalid arguments raise Lua errors.

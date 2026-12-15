@@ -2,7 +2,19 @@
 
 This module describes how to open a UART port and read/write bytes or text lines from Lua. Scripts call `read` / `read_line` with a timeout and get back whatever is available.
 
-## How to call
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `uart.new(port, tx, rx, baud, opts?)` | Open a UART port (`opts = {data_bits?, parity?, stop_bits?}`). |
+| `u:read(len, timeout_ms?)` | Read up to `len` bytes (non-blocking when `timeout_ms` is 0/omitted). |
+| `u:read_line(max_len?, timeout_ms?)` | Read a line ending with `\n` (trailing `\n` retained). |
+| `u:write(data)` | Send string or byte array and return bytes written. |
+| `u:available()` | Return buffered RX byte count. |
+| `u:flush_input()` | Discard all buffered RX bytes. |
+| `u:close()` | Close the UART port and release GPIOs. |
+
+## Details
 - Import it with `local uart = require("uart")`
 - Open a port with `local u = uart.new(port, tx, rx, baud [, opts])`
   - `port`: UART port number. **Start from `1`** by default. Avoid the port used by the
