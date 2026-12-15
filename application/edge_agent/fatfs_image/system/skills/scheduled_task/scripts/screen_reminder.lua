@@ -21,8 +21,14 @@ local function show()
     screen:set_style({ bg_color = "#101820" })
     local font = lvgl.font_load({ size = 24 })
     lvgl.label(screen, {
-        text = text, w = width - 24, align = "center", text_align = "center",
-        text_color = "#ffffff", font = font,
+        text = text,
+        w = width - 24,
+        align = "center",
+        style = {
+            text_align = "center",
+            text_color = "#ffffff",
+            font = font,
+        },
     })
     screen:load()
     time.sleep_ms(display_ms)

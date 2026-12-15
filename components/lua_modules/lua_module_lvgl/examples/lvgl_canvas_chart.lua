@@ -27,7 +27,7 @@ local ok, err = pcall(function()
     scr:set_style({ bg_color = BG })
     local width, height = scr:get_size()
 
-    local title = lvgl.label(scr, { text = "Signal", align = "top_left", x = MARGIN, y = MARGIN + 8, text_color = "#f5f7fa" })
+    local title = lvgl.label(scr, { text = "Signal", align = "top_left", x = MARGIN, y = MARGIN + 8, style = { text_color = "#f5f7fa" } })
     local pause = lvgl.button(scr, { text = "Pause", align = "top_right", x = -MARGIN, y = MARGIN, w = 96, h = 36 })
     local amplitude = lvgl.slider(scr, { align = "bottom_mid", y = -20, w = width - MARGIN * 4, h = 16, min = 10, max = 100, value = 70 })
 

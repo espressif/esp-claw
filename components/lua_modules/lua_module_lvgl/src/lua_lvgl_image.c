@@ -10,12 +10,38 @@
 
 typedef struct {
     const uint8_t *pixels;
-    size_t row_bytes; /* Distance between rows */
-    uint32_t width, height;
+    size_t row_bytes;
+    uint32_t width;
+    uint32_t height;
     lv_color_format_t format;
 } image_pixels_t;
 
-/* Allocate a descriptor and zeroed pixel buffer; LVGL borrows both until the record frees them. */
+typedef struct {
+    lv_image_dsc_t *dsc;
+} lua_lvgl_image_ext_t;
+
+static void image_free_dsc(lv_image_dsc_t *dsc)
+{
+    if (!dsc) {
+        return;
+    }
+    lv_image_cache_drop(dsc);
+    free((void *)dsc->data);
+    free(dsc);
+}
+
+static void image_ext_free(void *ext)
+{
+    lua_lvgl_image_ext_t *img_ext = (lua_lvgl_image_ext_t *)ext;
+
+    if (!img_ext) {
+        return;
+    }
+    image_free_dsc(img_ext->dsc);
+    img_ext->dsc = NULL;
+    free(img_ext);
+}
+
 static lv_image_dsc_t *image_alloc(lv_color_format_t format, uint32_t width, uint32_t height)
 {
     uint32_t stride = lv_draw_buf_width_to_stride(width, format);
@@ -24,7 +50,7 @@ static lv_image_dsc_t *image_alloc(lv_color_format_t format, uint32_t width, uin
     }
     size_t size = (size_t)stride * (size_t)height;
     lv_image_dsc_t *dsc = calloc(1, sizeof(*dsc));
-    uint8_t *data = calloc(1, size);
+    uint8_t *data = malloc(size);
     if (!dsc || !data) {
         free(dsc);
         free(data);
@@ -41,17 +67,16 @@ static lv_image_dsc_t *image_alloc(lv_color_format_t format, uint32_t width, uin
     return dsc;
 }
 
-static void image_free(lv_image_dsc_t *dsc)
-{
-    lv_image_cache_drop(dsc);
-    free((void *)dsc->data);
-    free(dsc);
-}
-
 static void image_copy(const lv_image_dsc_t *dsc, const image_pixels_t *src, const lv_area_t *area)
 {
     size_t pixel_size = lv_color_format_get_size(src->format);
     size_t bytes = (size_t)lv_area_get_width(area) * pixel_size;
+    if (area->x1 == 0 && (uint32_t)lv_area_get_width(area) == src->width && src->row_bytes == dsc->header.stride) {
+        size_t offset = (size_t)area->y1 * src->row_bytes;
+        memcpy((uint8_t *)dsc->data + offset, src->pixels + offset,
+               (size_t)lv_area_get_height(area) * src->row_bytes);
+        return;
+    }
     for (int32_t y = area->y1; y <= area->y2; y++) {
         const uint8_t *in = src->pixels + (size_t)y * src->row_bytes + (size_t)area->x1 * pixel_size;
         uint8_t *out = (uint8_t *)dsc->data + (size_t)y * dsc->header.stride + (size_t)area->x1 * pixel_size;
@@ -59,7 +84,6 @@ static void image_copy(const lv_image_dsc_t *dsc, const image_pixels_t *src, con
     }
 }
 
-/* Invalidate only the changed source area when the widget draws the image untransformed. */
 static void image_invalidate(lv_obj_t *obj, const lv_image_dsc_t *dsc, const lv_area_t *area)
 {
     lv_image_align_t align = lv_image_get_inner_align(obj);
@@ -82,11 +106,12 @@ static bool image_matches(lv_obj_t *obj, const lv_image_dsc_t *dsc, const image_
            dsc->header.h == src->height;
 }
 
-/* Replace the whole image, reusing the buffer when the size and format are unchanged. */
 static const char *image_replace(lv_obj_t *obj, lua_lvgl_obj_record_t *record, const image_pixels_t *src)
 {
     const lv_area_t full = {0, 0, (int32_t)src->width - 1, (int32_t)src->height - 1};
-    lv_image_dsc_t *dsc = record->data2;
+    lua_lvgl_image_ext_t *img_ext = (lua_lvgl_image_ext_t *)record->ext;
+    lv_image_dsc_t *dsc = img_ext ? img_ext->dsc : NULL;
+
     if (image_matches(obj, dsc, src)) {
         image_copy(dsc, src, &full);
         lv_image_cache_drop(dsc);
@@ -100,30 +125,30 @@ static const char *image_replace(lv_obj_t *obj, lua_lvgl_obj_record_t *record, c
     }
     lv_image_header_t header;
     if (lv_image_decoder_get_info(dsc, &header) != LV_RESULT_OK) {
-        image_free(dsc);
+        image_free_dsc(dsc);
         ESP_LOGE("lua_lvgl", "Raw image format rejected (%d)", (int)src->format);
         return "lvgl raw image format not supported";
     }
+    if (!img_ext) {
+        img_ext = calloc(1, sizeof(*img_ext));
+        if (!img_ext) {
+            image_free_dsc(dsc);
+            return "lvgl image allocation failed";
+        }
+        lua_lvgl_record_set_ext(record, img_ext, image_ext_free);
+    }
     image_copy(dsc, src, &full);
     lv_image_set_src(obj, dsc);
-    if (record->data2) {
-        lv_image_cache_drop(record->data2);
-    }
-    free(record->data);
-    free(record->data2);
-    record->data = (void *)dsc->data;
-    record->data2 = dsc;
-    record->data_size = dsc->data_size;
-    record->data2_size = sizeof(*dsc);
-    record->data_width = (int)src->width;
-    record->data_height = (int)src->height;
+    image_free_dsc(img_ext->dsc);
+    img_ext->dsc = dsc;
     return NULL;
 }
 
-/* Copy one area into the current image, which must have the source's size and format. */
 static const char *image_update(lv_obj_t *obj, lua_lvgl_obj_record_t *record, const image_pixels_t *src, const lv_area_t *area)
 {
-    lv_image_dsc_t *dsc = record->data2;
+    lua_lvgl_image_ext_t *img_ext = (lua_lvgl_image_ext_t *)record->ext;
+    lv_image_dsc_t *dsc = img_ext ? img_ext->dsc : NULL;
+
     if (!image_matches(obj, dsc, src)) {
         return "set_pixels rect needs a current image with the source's size and format; call set_pixels(source) first";
     }
@@ -133,7 +158,6 @@ static const char *image_update(lv_obj_t *obj, lua_lvgl_obj_record_t *record, co
     return NULL;
 }
 
-/* Map a borrowed surface onto the LVGL format holding the same bytes. */
 static bool image_surface_format(canvas2d_image_format_t format, lv_color_format_t *out)
 {
     switch (format) {
@@ -151,7 +175,6 @@ static bool image_surface_format(canvas2d_image_format_t format, lv_color_format
     }
 }
 
-/* Describe a display OffscreenCanvas, or an RGBP or BGR3 image.frame, as LVGL pixels. */
 static void image_check_source(lua_State *L, int index, image_pixels_t *out)
 {
     canvas2d_image_t surface;
@@ -209,7 +232,6 @@ static void image_check_rect_keys(lua_State *L, int index)
     }
 }
 
-/* Raw read: metamethods must not run while the source pixels are borrowed. */
 static int image_check_rect(lua_State *L, int index, const char *field, int fallback, int min, int max)
 {
     lua_pushstring(L, field);
@@ -245,7 +267,7 @@ int lua_lvgl_image_set_pixels(lua_State *L)
         area.y2 = area.y1 + image_check_rect(L, 3, "h", height - area.y1, 1, height - area.y1) - 1;
     }
 
-    lv_obj_t *obj = lua_lvgl_lock_widget(L, ud, LUA_LVGL_OBJ_IMAGE);
+    lv_obj_t *obj = lua_lvgl_lock_object(L, ud, LUA_LVGL_OBJ_IMAGE);
     const char *error = partial ? image_update(obj, ud->record, &src, &area) : image_replace(obj, ud->record, &src);
     lua_lvgl_unlock(L);
     if (error) {
@@ -259,7 +281,8 @@ int lua_lvgl_image_set_rotation(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
     lua_Integer angle = luaL_checkinteger(L, 2) % 3600;
-    lv_obj_t *obj = lua_lvgl_lock_widget(L, ud, LUA_LVGL_OBJ_IMAGE);
+    lv_obj_t *obj = lua_lvgl_lock_object(L, ud, LUA_LVGL_OBJ_IMAGE);
+
     lv_image_set_rotation(obj, (int32_t)(angle < 0 ? angle + 3600 : angle));
     lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
@@ -273,8 +296,78 @@ int lua_lvgl_image_set_pivot(lua_State *L)
     lua_Integer y = luaL_checkinteger(L, 3);
     luaL_argcheck(L, x >= INT16_MIN && x <= INT16_MAX, 2, "pivot x out of range");
     luaL_argcheck(L, y >= INT16_MIN && y <= INT16_MAX, 3, "pivot y out of range");
-    lv_obj_t *obj = lua_lvgl_lock_widget(L, ud, LUA_LVGL_OBJ_IMAGE);
+    lv_obj_t *obj = lua_lvgl_lock_object(L, ud, LUA_LVGL_OBJ_IMAGE);
+
     lv_image_set_pivot(obj, (int32_t)x, (int32_t)y);
+    lua_lvgl_unlock(L);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+int lua_lvgl_image_set_scale(lua_State *L)
+{
+    lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
+    lua_Integer scale = luaL_checkinteger(L, 2);
+    luaL_argcheck(L, scale > 0 && scale <= UINT16_MAX, 2, "scale must be in [1, 65535]");
+    lv_obj_t *obj = lua_lvgl_lock_object(L, ud, LUA_LVGL_OBJ_IMAGE);
+
+    lv_image_set_scale(obj, (uint32_t)scale);
+    lua_lvgl_unlock(L);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+int lua_lvgl_image_set_scale_x(lua_State *L)
+{
+    lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
+    lua_Integer scale = luaL_checkinteger(L, 2);
+    luaL_argcheck(L, scale > 0 && scale <= UINT16_MAX, 2, "scale_x must be in [1, 65535]");
+    lv_obj_t *obj = lua_lvgl_lock_object(L, ud, LUA_LVGL_OBJ_IMAGE);
+
+    lv_image_set_scale_x(obj, (uint32_t)scale);
+    lua_lvgl_unlock(L);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+int lua_lvgl_image_set_scale_y(lua_State *L)
+{
+    lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
+    lua_Integer scale = luaL_checkinteger(L, 2);
+    luaL_argcheck(L, scale > 0 && scale <= UINT16_MAX, 2, "scale_y must be in [1, 65535]");
+    lv_obj_t *obj = lua_lvgl_lock_object(L, ud, LUA_LVGL_OBJ_IMAGE);
+
+    lv_image_set_scale_y(obj, (uint32_t)scale);
+    lua_lvgl_unlock(L);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+int lua_lvgl_image_set_antialias(lua_State *L)
+{
+    lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
+    luaL_checktype(L, 2, LUA_TBOOLEAN);
+    bool enabled = lua_toboolean(L, 2) != 0;
+    lv_obj_t *obj = lua_lvgl_lock_object(L, ud, LUA_LVGL_OBJ_IMAGE);
+
+    lv_image_set_antialias(obj, enabled);
+    lua_lvgl_unlock(L);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+int lua_lvgl_image_set_inner_align(lua_State *L)
+{
+    lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
+    const char *mode = luaL_checkstring(L, 2);
+    lv_image_align_t align;
+    lv_obj_t *obj;
+
+    if (lua_lvgl_parse_image_align(mode, &align) != ESP_OK) {
+        return luaL_error(L, "lvgl image inner_align is invalid");
+    }
+    obj = lua_lvgl_lock_object(L, ud, LUA_LVGL_OBJ_IMAGE);
+    lv_image_set_inner_align(obj, align);
     lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;

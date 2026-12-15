@@ -76,7 +76,7 @@ function View.new(screen, frame, preview)
     self.title_font = lvgl.font_load({ size = self.width < 180 and 14 or compact_mode and 21 or 28, cache_size = 48 })
     lvgl.set_default_font(self.font)
     screen:set_style({ bg_color = C.bg, pad = 0 })
-    screen:clear_flag("SCROLLABLE")
+    screen:set_flag("scrollable", false)
     screen:load()
     return self
 end
@@ -92,18 +92,24 @@ end
 -- --- Primitives ---
 
 function View:label(parent, text, x, y, w, h, color, large)
-    return lvgl.label(parent, { text = text, x = x, y = y, w = w, h = h or self.M.text_h, text_color = color or C.text, font = large and self.title_font or self.font })
+    return lvgl.label(parent, {
+        text = text, x = x, y = y, w = w, h = h or self.M.text_h,
+        style = { text_color = color or C.text, font = large and self.title_font or self.font },
+    })
 end
 
 function View:center_label(parent, text, y, color, large)
-    return lvgl.label(parent, { text = text, align = "top_mid", y = y, text_color = color or C.text, font = large and self.title_font or self.font })
+    return lvgl.label(parent, {
+        text = text, align = "top_mid", y = y,
+        style = { text_color = color or C.text, font = large and self.title_font or self.font },
+    })
 end
 
 function View:box(parent, x, y, w, h, color, radius)
-    local obj = lvgl.object(parent, { x = x, y = y, w = math.max(1, w), h = math.max(1, h), pad = 0, radius = radius or 0, border_width = 0, bg_color = color or C.panel })
-    obj:clear_flag("SCROLLABLE")
-    obj:clear_flag("CLICKABLE")
-    return obj
+    return lvgl.container(parent, {
+        x = x, y = y, w = math.max(1, w), h = math.max(1, h),
+        style = { radius = radius or 0, bg_color = color or C.panel },
+    })
 end
 
 function View:line(parent, x, y, w)
@@ -115,9 +121,10 @@ function View:vline(parent, x, y, h)
 end
 
 function View:scroller(parent, x, y, w, h)
-    local obj = lvgl.object(parent, { x = x, y = y, w = math.max(1, w), h = math.max(1, h), pad = 0, border_width = 0, bg_opa = 0 })
-    obj:set_scroll({ dir = "ver", scrollbar = "auto" })
-    return obj
+    return lvgl.container(parent, {
+        x = x, y = y, w = math.max(1, w), h = math.max(1, h),
+        scroll = { dir = "ver", scrollbar = "auto" },
+    })
 end
 
 -- Intersects [x, x + w) with the part of the band [y, y + h) the panel can show.
@@ -130,7 +137,10 @@ end
 function View:button(parent, text, x, y, w, action, kind, h)
     local fill = kind == "accent" and C.accent or kind == "danger" and C.danger or C.surface
     local color = (kind == "accent" or kind == "danger") and C.bg or C.text
-    local b = lvgl.button(parent, { text = text, x = x, y = y, w = w, h = h or self.M.button_h, radius = self.M.radius, pad = 0, border_width = 0, bg_color = fill, text_color = color, font = self.font })
+    local b = lvgl.button(parent, {
+        text = text, x = x, y = y, w = w, h = h or self.M.button_h,
+        style = { radius = self.M.radius, pad = 0, border_width = 0, bg_color = fill, text_color = color, font = self.font },
+    })
     if action then b:on("clicked", action) end
     return b
 end
@@ -148,9 +158,10 @@ function View:shape_mask(parent)
     local r = f.radius
     if r <= 0 then return end
     local b = math.ceil(math.sqrt((f.ox + r) ^ 2 + (f.oy + r) ^ 2) - r) + 2
-    local mask = lvgl.object(parent, { x = f.ox - b, y = f.oy - b, w = f.rw + b * 2, h = f.rh + b * 2, pad = 0, radius = r + b, border_width = b, border_color = "#000000", bg_opa = 0 })
-    mask:clear_flag("CLICKABLE")
-    mask:clear_flag("SCROLLABLE")
+    lvgl.container(parent, {
+        x = f.ox - b, y = f.oy - b, w = f.rw + b * 2, h = f.rh + b * 2,
+        style = { radius = r + b, border_width = b, border_color = "#000000" },
+    })
 end
 
 function View:icon_frame(url, size)
@@ -178,7 +189,7 @@ function View:icon(parent, entry, x, y, size)
     if frame then
         lvgl.image(holder, { x = 0, y = 0 }):set_pixels(frame)
     else
-        lvgl.label(holder, { text = KIND_ICONS[entry.kind] or S.TH_LARGE, align = "center", text_color = C.muted, font = self.title_font })
+        lvgl.label(holder, { text = KIND_ICONS[entry.kind] or S.TH_LARGE, align = "center", style = { text_color = C.muted, font = self.title_font } })
     end
 end
 
@@ -231,7 +242,7 @@ function View:render_list(parent, x, y, w, h)
         local row_y = (index - 1) * M.row_h
         local selected = shown and shown.key == entry.key and not M.compact
         local row = self:box(list, 0, row_y, w - 2, M.row_h, selected and C.selected or C.panel)
-        row:add_flag("CLICKABLE")
+        row:set_flag("clickable", true)
         row:on("clicked", function() actions.select(entry) end)
         self:icon(row, entry, M.gap, math.floor((M.row_h - M.icon) / 2), M.icon)
         self:label(row, compact(entry.name, text_w, M.font_unit), text_x, M.row_title_y, text_w, M.text_h, C.text)
@@ -479,9 +490,9 @@ function View:update_detail()
     detail.status:set_style({ text_color = TONES[d.tone] })
     if d.progress then
         detail.fill:set_size(math.max(1, math.floor(detail.track_w * math.min(1, d.progress))), PROGRESS_H)
-        detail.track:clear_flag("HIDDEN")
+        detail.track:set_flag("hidden", false)
     else
-        detail.track:add_flag("HIDDEN")
+        detail.track:set_flag("hidden", true)
     end
 end
 
@@ -491,9 +502,9 @@ function View:update_status()
     local progress = self.model.progress
     if progress then
         self.progress:set_size(math.max(1, math.floor(self.progress_w * math.min(1, progress))), PROGRESS_H)
-        self.progress:clear_flag("HIDDEN")
+        self.progress:set_flag("hidden", false)
     else
-        self.progress:add_flag("HIDDEN")
+        self.progress:set_flag("hidden", true)
     end
 end
 

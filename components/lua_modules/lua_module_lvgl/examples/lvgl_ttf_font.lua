@@ -38,50 +38,51 @@ local ok, err = pcall(function()
         align = "top_mid",
         x = 0,
         y = 16,
-        text_color = "#f5f7fa",
+        w = width - 24,
+        h = 36,
+        style = { text_color = "#f5f7fa", font = font24 },
     })
-    title:set_style({ font = font24 })
 
     local small = lvgl.label(scr, {
         text = "18px  你好，ESP-Claw",
         align = "center",
         x = 0,
         y = -48,
-        text_color = "#c7d2fe",
+        w = width - 24,
+        h = 32,
+        style = { text_color = "#c7d2fe", font = font18 },
     })
-    small:set_style({ font = font18 })
 
     local medium = lvgl.label(scr, {
         text = "24px  你好，ESP-Claw",
         align = "center",
         x = 0,
         y = -8,
-        text_color = "#ffffff",
+        w = width - 24,
+        h = 40,
+        style = { text_color = "#ffffff", font = font24 },
     })
-    medium:set_style({ font = font24 })
 
     local large = lvgl.label(scr, {
         text = "36px  你好，ESP-Claw",
         align = "center",
         x = 0,
         y = 48,
-        text_color = "#fde68a",
+        w = width - 24,
+        h = 56,
+        style = { text_color = "#fde68a", font = font36 },
     })
-    large:set_style({ font = font36 })
 
     local hint = lvgl.label(scr, {
         text = "font: DATA/fonts/NotoSansSC-Regular.ttf",
         align = "bottom_mid",
         x = 0,
         y = -24,
-        text_color = "#9fb3c8",
+        w = width - 24,
+        h = 32,
+        style = { text_color = "#9fb3c8" },
     })
-
-    title:set_size(width - 24, 36)
-    small:set_size(width - 24, 32)
-    medium:set_size(width - 24, 40)
-    large:set_size(width - 24, 56)
-    hint:set_size(width - 24, 32)
+    assert(title and small and medium and large and hint)
 
     scr:load()
     time.sleep_ms(8000)

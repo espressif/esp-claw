@@ -40,8 +40,10 @@ void lua_lvgl_state_destroy(void *state)
         lv->runtime_owner = NULL;
         (void)lua_lvgl_deinit_runtime(lv);
     }
-    /* Userdata collected while the VMs closed leave their records listed until a sweep. */
     lua_lvgl_sweep_records_locked(lv);
+    lua_lvgl_record_index_clear_locked(lv);
+    lua_lvgl_release_styles_locked(lv);
+    lua_lvgl_release_fonts_locked(lv);
     vSemaphoreDelete(lv->mutex);
     free(lv);
 }
@@ -72,10 +74,10 @@ static void lua_lvgl_exit_request_cb(display_service_session_handle_t session, v
 
 esp_err_t lua_lvgl_state_lock(lua_lvgl_state_t *lv)
 {
+    bool took_display = display_service_has_exclusive_session();
     esp_err_t err;
 
-    /* A presenter can be active before Lua owns an LVGL session. */
-    if (display_service_has_exclusive_session()) {
+    if (took_display) {
         err = display_service_lock();
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "display service lock failed: %s", esp_err_to_name(err));
@@ -83,19 +85,25 @@ esp_err_t lua_lvgl_state_lock(lua_lvgl_state_t *lv)
         }
     }
     if (xSemaphoreTake(lv->mutex, pdMS_TO_TICKS(1000)) != pdTRUE) {
-        if (display_service_has_exclusive_session()) {
+        if (took_display) {
             display_service_unlock();
         }
         return ESP_ERR_TIMEOUT;
     }
+    lv->exclusive_locked = took_display;
     return ESP_OK;
 }
 
 void lua_lvgl_state_unlock(lua_lvgl_state_t *lv)
 {
-    lua_lvgl_sweep_records_locked(lv);
+    bool unlock_display = lv->exclusive_locked;
+
+    lv->exclusive_locked = false;
+    if (lv->records_dirty) {
+        lua_lvgl_sweep_records_locked(lv);
+    }
     xSemaphoreGive(lv->mutex);
-    if (display_service_has_exclusive_session()) {
+    if (unlock_display) {
         display_service_unlock();
     }
 }
@@ -124,7 +132,6 @@ static esp_err_t lua_lvgl_quiesce_runtime(lua_lvgl_state_t *lv)
     }
     if (lv->runtime_initialized) {
         lv->runtime_initialized = false;
-        /* The Lua LVGL session shares the global LVGL runtime with system UI. Do not call lv_anim_delete_all() here; object-bound animations are cleaned up when their objects are deleted. */
     }
     lua_lvgl_state_unlock(lv);
     return ESP_OK;
@@ -132,11 +139,6 @@ static esp_err_t lua_lvgl_quiesce_runtime(lua_lvgl_state_t *lv)
 
 static void lua_lvgl_drain_event_queue_locked(lua_lvgl_state_t *lv)
 {
-    /* After lv_display_delete + invalidate_records, every record's events
-     * list has already been emptied via record_release_resources. Anything
-     * still sitting in the event queue is a `dead` sub waiting for the
-     * script task to free it. We do that here, while still on the script
-     * task and still holding the lock. */
     while (lv->event_queue_head) {
         lua_lvgl_event_sub_t *sub = lv->event_queue_head;
 
@@ -162,8 +164,7 @@ static void lua_lvgl_delete_owned_objects_locked(lua_lvgl_state_t *lv)
         if (record->generation == lv->generation &&
                 record->owned &&
                 record->valid &&
-                record->obj != NULL &&
-                lv_obj_is_valid(record->obj)) {
+                record->obj != NULL) {
             lv_obj_delete(record->obj);
         }
     }
@@ -171,14 +172,14 @@ static void lua_lvgl_delete_owned_objects_locked(lua_lvgl_state_t *lv)
 
 static void lua_lvgl_release_runtime_locked(lua_lvgl_state_t *lv)
 {
-    /* Snapshot the owner before deleting LVGL objects: LV_EVENT_DELETE fills
-     * pending_unrefs, and those refs must be drained against the live Lua
-     * state while we are still on the script task. */
     lua_State *owner = lv->runtime_owner;
 
+    /* Delete widgets before releasing shared styles and fonts that they reference. */
     lua_lvgl_delete_owned_objects_locked(lv);
     lua_lvgl_invalidate_records_locked(lv);
     lua_lvgl_sweep_records_locked(lv);
+    lua_lvgl_record_index_clear_locked(lv);
+    lua_lvgl_release_styles_locked(lv);
     lua_lvgl_release_fonts_locked(lv);
     lua_lvgl_drain_event_queue_locked(lv);
     lua_lvgl_drain_pending_unrefs_locked(lv, owner);
@@ -361,10 +362,6 @@ static int lua_lvgl_deinit(lua_State *L)
 
 void lua_lvgl_exit_cleanup(lua_State *L)
 {
-    /* Single-script subsystem: only the runtime owner triggers a deinit on
-     * exit. Non-owner Lua states are expected to never create LVGL objects
-     * per the single-script rule (see RFC-single-script-ui.md), so no
-     * per-state object cleanup is performed here. */
     if (!L) {
         return;
     }

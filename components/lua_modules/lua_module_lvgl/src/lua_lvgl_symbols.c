@@ -7,7 +7,7 @@
 
 typedef struct {
     const char *name;
-    const char *utf8;
+    char utf8[4];
 } lua_lvgl_symbol_t;
 
 /* Glyphs render only with a font that contains them; the system font NotoSansSC-Regular-sub.ttf has all of them. */

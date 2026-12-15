@@ -46,7 +46,7 @@ local ok, err = pcall(function()
         text = "LVGL EAF playback",
         align = "top_mid",
         y = 16,
-        text_color = "#f5f7fa",
+        style = { text_color = "#f5f7fa" },
     })
 
     local side = math.floor(math.min(width, height) * 3 / 5)
