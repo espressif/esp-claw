@@ -28,12 +28,14 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
 ## Command line
 
 - Single quotes, double quotes (with `\"` and `\\` escapes) and backslashes quote text. Unquoted
-  `*` and `?` in the last path component expand to sorted entries; unmatched globs stay literal.
+  `*` and `?` in the last path component expand to sorted entries (trailing `/` matches directories
+  only); unmatched globs stay literal.
 - `|` pipes output (at most 256 KiB between commands); `;`, newlines, `&&` and `||` chain commands
   by exit status. `<`, `>`, `>>`, `2>`, `2>>`, `2>&1` and `>&2` apply left to right before the
   command runs; `/dev/null` discards. `#` starts a comment.
-- `&`, here-documents, unquoted `$`, backticks and parentheses are rejected; quote patterns such as
-  `'end$'`. `cd` changes the directory for later commands of the same call.
+- `&`, here-documents, shell loops/conditionals (`for`, `while`, `until`, `if`, `case`), unquoted
+  `$`, backticks and parentheses are rejected; quote patterns such as `'end$'`. `cd` changes the
+  directory for later commands of the same call.
 - Exit status: 0 success, 1 failure (`grep` without a match too), 2 syntax error or unsupported
   feature, 127 unknown command.
 - Output is kept to 7/8 of `runtime.context().max_inline_result_bytes`, leaving room for JSON

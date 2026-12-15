@@ -199,6 +199,7 @@ assert(run("cp notes.txt sed.txt && sed -i 's/gamma/omega/' sed.txt && tail -n 1
 assert(run("hexdump -C -n 4 notes.txt"):find("^00000000  62 65 74 61 .*|beta|\n00000004\n$"))
 assert(run("cp notes.txt a/b") == "" and run("ls a/b") == "notes.txt\n" and run("ls *.txt") == "notes.txt\n")
 assert(run("mv a/b/notes.txt a/copy.txt") == "" and run("ls a") == "b/\ncopy.txt\n")
+assert(run("echo */") == "a/\n" and run("echo a/*/") == "a/b/\n" and run("ls a/*/") == "")
 assert(run("find . -type f -name '*.txt'") == root .. "/a/copy.txt\n" .. root .. "/notes.txt\n")
 assert(run("grep -r -l gamma a") == root .. "/a/copy.txt\n" and run("cp notes.txt notes.txt.edit-new") == "")
 assert(sh.edit(root .. "/notes.txt", "alpha", "delta").replacements == 1 and sh.grep("-c", "delta", root .. "/notes.txt") == "1\n")
@@ -231,6 +232,8 @@ assert(utf8.len(truncated) and storage.exists(root .. "/cut.txt") and run("cat b
 assert(not pcall(sh.run, "true", { max_bytes = 1 }) and not sh.run("tail -c 5 big.txt", { cwd = root }))
 for command, message in pairs({
     ["ls missing"] = "missing", ["ls -Z"] = "unsupported option -Z", ["sleep 1 &"] = "unsupported operator",
+    ["for f in *; do echo x; done"] = "loops/conditionals are not supported",
+    ["if true; then echo x; fi"] = "loops/conditionals are not supported",
     ["nope"] = "command not found", ["ping host"] = "'net' module", ["cat /etc/passwd"] = "passwd", ["cat 'x"] = "unterminated",
     ["cat $HOME"] = "unquoted '$'", ["grep -m 0 a notes.txt"] = "invalid value", ["mv notes.txt a/copy.txt"] = "exists",
     ["tasks -i 10"] = "run time statistics", ["cp notes.txt NOTES.TXT"] = "same file", ["ls /etc"] = "cannot access '/etc'",
