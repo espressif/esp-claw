@@ -25,6 +25,7 @@ struct audio_decoder {
     audio_playback_state_t state;
     esp_err_t error;
     _Atomic bool closing;
+    _Atomic bool seeking;
     bool admitted;
     bool eof;
 };
@@ -43,7 +44,7 @@ static esp_err_t decoder_write(const void *pcm, size_t bytes, void *ctx)
     const uint8_t *data = pcm;
     size_t offset = 0;
     while (offset < bytes) {
-        if (d->closing) {
+        if (d->closing || d->seeking) {
             return ESP_ERR_INVALID_STATE;
         }
         xSemaphoreTake(d->lock, portMAX_DELAY);
@@ -72,7 +73,7 @@ static void decoder_event(const audio_playback_status_t *status, void *ctx)
 {
     audio_decoder_handle_t d = ctx;
     xSemaphoreTake(d->lock, portMAX_DELAY);
-    if (!d->closing) {
+    if (!d->closing && !d->seeking) {
         d->state = status->state;
         /* The single-stream renderer completes every synchronous write before FINISHED. */
         if (status->state == AUDIO_PLAYER_FINISHED) {
@@ -296,13 +297,47 @@ static int decoder_read_string(lua_State *L)
     return 2;
 }
 
+static int decoder_seek(lua_State *L)
+{
+    audio_decoder_handle_t d = check_decoder(L)->decoder;
+    lua_Integer position = luaL_checkinteger(L, 2);
+    luaL_argcheck(L, position >= 0, 2, "negative seek position");
+    d->seeking = true;
+    xSemaphoreGive(d->space);
+    audio_playback_delete(d->playback); d->playback = NULL;
+    xSemaphoreTake(d->lock, portMAX_DELAY);
+    d->head = 0; d->used = 0; d->eof = false; d->error = ESP_OK;
+    d->state = AUDIO_PLAYER_PREPARING;
+    d->seeking = false;
+    xSemaphoreGive(d->lock);
+    const audio_playback_config_t config = {
+        .output_format = {.sample_rate = d->format.sample_rate, .channels = d->format.channels, .bits = d->format.bits},
+        .write = decoder_write, .write_ctx = d, .event = decoder_event, .event_ctx = d,
+    };
+    esp_err_t err = audio_playback_create(&config, &d->playback);
+    if (err == ESP_OK) {
+        err = audio_playback_play_at(d->playback, d->uri, (int64_t)position, false);
+    }
+    if (err != ESP_OK) {
+        audio_playback_delete(d->playback); d->playback = NULL;
+        xSemaphoreTake(d->lock, portMAX_DELAY);
+        d->error = err;
+        d->state = AUDIO_PLAYER_ERROR;
+        xSemaphoreGive(d->lock);
+    }
+    audio_waiter_wake(&d->waiter);
+    return audio_ok(L, err, "decode_error");
+}
+
 static int decoder_status(lua_State *L)
 {
     audio_decoder_handle_t d = check_decoder(L)->decoder;
-    audio_playback_status_t status;
-    esp_err_t err = audio_playback_get_status(d->playback, &status);
-    if (err != ESP_OK) {
-        return audio_error(L, err, "decode_error");
+    audio_playback_status_t status = {0};
+    if (d->playback) {
+        esp_err_t err = audio_playback_get_status(d->playback, &status);
+        if (err != ESP_OK) {
+            return audio_error(L, err, "decode_error");
+        }
     }
     xSemaphoreTake(d->lock, portMAX_DELAY);
     audio_playback_state_t state = d->state;
@@ -341,7 +376,7 @@ static bool decoder_get_source(lua_State *L, int index, claw_lua_wait_source_t *
 
 void audio_register_decoder(lua_State *L)
 {
-    static const luaL_Reg methods[] = {{"read", decoder_read_string}, {"read_into", decoder_read_into}, {"status", decoder_status}, {"close", decoder_close}, {NULL, NULL}};
+    static const luaL_Reg methods[] = {{"read", decoder_read_string}, {"read_into", decoder_read_into}, {"seek", decoder_seek}, {"status", decoder_status}, {"close", decoder_close}, {NULL, NULL}};
     static const claw_lua_wait_adapter_t wait = {.get_source = decoder_get_source};
     audio_create_meta(L, AUDIO_DECODER_META, methods, decoder_close, &wait);
 }

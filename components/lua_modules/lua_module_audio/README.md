@@ -80,6 +80,7 @@ PCM 统一为有符号小端交错声道，支持 `16`/`32` bit、`1`/`2` 声道
 | `audio.decoder(path_or_uri[, opts])` | 独占一个媒体实例（不占音轨）；`buffer_bytes` 默认 8192，上限 64 KiB |
 | `decoder:read_into(buf[, bytes[, timeout_ms]])` | 读入 `ipc.buffer`，返回 `bytes, eof` |
 | `decoder:read(bytes[, timeout_ms])` | 返回 `pcm, eof`，单次请求上限 64 KiB |
+| `decoder:seek(position_ms)` | 跳转至指定毫秒位置（`>= 0`）并清空已缓冲 PCM |
 | `decoder:status()` | 返回 `{state, eof, available_bytes, position_ms, duration_ms?, format, last_error, music_info?}` |
 
 端点与媒体 `decoder` 的 `close()` 幂等并支持 `<close>`。输入错误前先读尽已有有效 PCM，错误不伪装为 EOF。`timeout_ms` 省略时阻塞等待进度或终态；`0` 为非阻塞；正数为总时间预算（超时可返回 0 或部分进度）。`input`、`output`、`decoder`、`player` 均可放入 `require("wait").any(...)`，关闭后处于终态就绪。UI 持续运行时，逐帧 PCM 供数应放到独立 worker 或改用原生 `player`/`sample_player`。

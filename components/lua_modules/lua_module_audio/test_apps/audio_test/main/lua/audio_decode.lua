@@ -34,6 +34,40 @@ assert(n == 0 and eof and decoder:status().eof)
 assert(decoder:close() and decoder:close())
 assert(wait.any({decoder}, 0)[decoder])
 assert(audio.info().decoders.free == initial.decoders.free)
+do
+    local seeker <close> = assert(audio.decoder(path, opts))
+    assert(wait.any({seeker}, 5000)[seeker])
+    local head_n = assert(seeker:read_into(buf, 638, 5000))
+    assert(head_n > 0)
+    assert(not pcall(function() seeker:seek(-1) end))
+    assert(seeker:seek(250))
+    local tail = {}
+    while true do
+        assert(wait.any({seeker}, 5000)[seeker], "seeker did not wake")
+        local sn, seof = seeker:read_into(buf, 638, 5000)
+        assert(sn, tostring(seof))
+        if sn > 0 then
+            tail[#tail + 1] = ipc.bytes(buf, sn)
+        end
+        if seof then break end
+    end
+    local joined = table.concat(tail)
+    assert(#joined > 0 and #joined < #pcm and joined == pcm:sub(#pcm - #joined + 1), "seeked PCM mismatch")
+    assert(seeker:seek(0))
+    local replay_total = 0
+    while true do
+        assert(wait.any({seeker}, 5000)[seeker])
+        local rn, reof = seeker:read_into(buf, 638, 5000)
+        assert(rn, tostring(reof))
+        if rn > 0 then
+            assert(ipc.bytes(buf, rn) == pcm:sub(replay_total + 1, replay_total + rn), "seek(0) PCM changed")
+            replay_total = replay_total + rn
+        end
+        if reof then break end
+    end
+    assert(replay_total == #pcm, "seek(0) lost final frames")
+end
+assert(audio.info().decoders.free == initial.decoders.free)
 -- Closing a full source must release the producer before freeing its buffer.
 for _ = 1, 3 do
     local full <close> = assert(audio.decoder("file://" .. path, opts))
