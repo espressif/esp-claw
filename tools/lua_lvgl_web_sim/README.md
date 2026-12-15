@@ -17,8 +17,7 @@ and embedded browser pages provide a **Screenshot** button (and `window.espClawS
 to export the rendered canvas as a PNG image.
 
 Runtime state is cleaned up when a script returns, fails, or stops. Switching
-Apps or resolution discards pending refreshes. Browser audio does not provide
-`audio.open_output()`; Apps with optional sound can run silently.
+Apps or resolution discards pending refreshes. The browser plays PCM, media files, and sample sound effects via Web Audio.
 
 ## Lua environment
 
@@ -74,13 +73,11 @@ model sensor-specific ranges and timing. Validate hardware behavior on a board.
 
 ## Audio and bitmap rendering
 
-`audio.open_output`, `audio.player` and `audio.sample_player` use browser audio.
-Click Run to unlock playback. File playback, PCM writes and a started sample player
-exclusively own the output; close players before closing their output.
-Sample playback supports voice handles, rate, delay, duration and envelopes.
-The browser compressor approximates limiting; hardware underrun and timing counters
-are unavailable. Remote streams retain the local proxy at port 8092; use the runtime's
-`?stream=direct` option to bypass it.
+`audio.open_output()`, `audio.sample_player()`, and `audio.utils.player()` each own an independent output, sharing a limit of up to three concurrent tracks and two media instances. Closing an object releases its resources; IPC buffers support `close()` and Lua `<close>`. Click **Run** to unlock browser audio playback.
+
+Output supports 16/32-bit mono/stereo complete PCM frames, short writes, and bounded queues; the sample player supports voice handles, playback rate, delay, duration, and envelopes. `audio.pcm` provides gain, mixing, and waveform generation, and `audio.utils.play_tone()` plays short tones synchronously. A browser DynamicsCompressor approximates peak limiting without modeling hardware underruns, task stacks, or timing stats.
+
+`audio.info().capabilities` reports the active simulator support: microphone capture, software codecs, and spectrum analysis are unavailable in the browser build and return `not_available`. Media playback uses browser-supported formats, and remote streams proxy through localhost port 8092 by default; append `?stream=direct` to fetch the source URL directly.
 
 `screen:blit` supports RGB565, RGB888 and BGR888.
 
@@ -91,6 +88,8 @@ soft cancellation, byte rings and LVGL readiness. Run
 `lua tools/lua_lvgl_web_sim/tests/ipc_contract.lua` from the repository root
 with Lua 5.4 or later. Upload the same test as a script to exercise the
 compiled browser runtime. Use device benchmarks for allocation counts and latency.
+
+Upload `tests/audio_contract.lua` and check `AUDIO_CONTRACT_OK`.
 
 Upload `tests/environment_contract.lua` and check `ENVIRONMENT_CONTRACT_OK`.
 Upload `tests/display_contract.lua` and check `DISPLAY_CONTRACT_OK`.

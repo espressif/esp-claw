@@ -423,6 +423,13 @@ int claw_lua_module_error(lua_State *L, const char *code, const char *message)
     lua_pushstring(L, message); lua_setfield(L, -2, "message"); return 2;
 }
 
+int claw_lua_runtime_require_approval(lua_State *L, const char *api)
+{
+    (void)api;
+    // Native approval-gated device operations are unavailable in this host.
+    return claw_lua_module_error(L, "not_supported", "native device approval is unavailable in the simulator");
+}
+
 static int sim_traceback(lua_State *L)
 {
     luaL_traceback(L, L, lua_tostring(L, 1), 1);
