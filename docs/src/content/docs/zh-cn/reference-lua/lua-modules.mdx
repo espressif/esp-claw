@@ -72,6 +72,8 @@ Runtime 提供标准 Lua 5.5 的 `io`、`os`、`package` 等库，函数签名�
 
 硬件句柄通过板级注册表申请共享或独占资源。按文档顺序关闭句柄及其关联 worker；支持时使用 `<close>`。VM 退出清理脚本拥有的资源，应用拥有的服务继续存在。接受停止请求后，必须等待原生协作清理完成才能复用资源。
 
-显示任务可通过 `lua_run` 使用独占名称。替换会取消现有拥有者，并在清理完成前返回 busy。即使已编译，`lcd.new`、`environmental_sensor.new`、`magnetometer.new` 和 `sci.new` 当前仍因资源归属集成未完成而报错。Camera、vision、audio 还要求相应板级支持。
+显示任务可通过 `lua_run` 使用独占名称。替换会取消现有拥有者，并在清理完成前返回 busy。即使已编译，`lcd.new`、`environmental_sensor.new`、`magnetometer.new` 和 `sci.new` 当前仍因资源归属集成未完成而报错。Camera、vision 还要求相应板级支持；audio 的软件能力可在无 codec 的构建中使用。
+
+`audio` 提供独立 input/output、数据驱动 analyzer、媒体 decoder/encoder、stream_decoder/stream_encoder 与原生 sample_player。`audio.utils.player()` 拥有自己的音轨并在 C 后台播放；`play_tone`、`measure`、`decode`、`record` 在调用 job 内同步组合原生对象，不创建额外 Lua VM。用 `audio.info().capabilities` 查询当前构建能力，硬件缺失时相关构造返回 not_available。
 
 注册、归属、错误和资源预算契约见[实现模块](./implement-module)。

@@ -1,0 +1,4 @@
+# Name, Type, SubType, Offset, Size, Flags
+nvs, data, nvs, 0x9000, 0x6000,
+factory, app, factory, 0x10000, 0x400000,
+storage, data, fat, 0x410000, 0x100000,

@@ -34,6 +34,7 @@ typedef struct {
     claw_app_service_handle_t apps;
     claw_restart_handle_t restart;
     agent_host_handle_t agent;
+    struct audio_service *audio; // Borrowed audio admission owner; NULL when not compiled
     claw_event_router_handle_t router;
     claw_im_host_handle_t im;
     claw_service_ref_handle_t scheduler;  // NULL when not compiled in

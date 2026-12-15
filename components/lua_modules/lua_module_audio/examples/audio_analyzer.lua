@@ -1,18 +1,18 @@
 local audio = require("audio")
+local ipc = require("thread").ipc
 
-local input = assert(audio.open_input({ volume = 70 }))
-local analyzer = assert(audio.analyzer({ input = input }))
-
-local ok, err = xpcall(function()
-    print("[audio_analyzer] input volume: " .. tostring(input:get_volume()))
-    local level = analyzer:read_level({ duration_ms = 200 })
-    print(string.format("[audio_analyzer] rms=%d peak=%d", level.rms, level.peak))
-    local spectrum = analyzer:read_spectrum({ fft_size = 512, bands = 16 })
-    print(string.format("[audio_analyzer] peak_freq=%.1fHz peak_db=%.1f bands=%d", spectrum.peak_freq_hz, spectrum.peak_db, spectrum.band_count))
-end, tostring)
-
-pcall(function() analyzer:close() end)
-pcall(function() input:close() end)
-if not ok then
-    error(err)
-end
+local format = {sample_rate = 16000, channels = 1, bits = 16}
+local input <close> = assert(audio.open_input(format))
+local analyzer <close> = assert(audio.analyzer(format))
+local pcm <close> = assert(ipc.buffer(1024))
+local result
+repeat
+    local bytes = assert(input:read_into(pcm))
+    local res, err = analyzer:push(pcm, bytes)
+    if res == nil then
+        error(err and err.message or tostring(err))
+    end
+    result = res
+until result
+print(string.format("[audio_analyzer] rms=%.3f peak=%.3f peak_freq=%.1fHz peak_db=%.1f bands=%d",
+    result.rms, result.peak, result.peak_freq_hz, result.peak_band_db, #result.bands))

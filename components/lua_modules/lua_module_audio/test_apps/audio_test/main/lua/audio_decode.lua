@@ -1,0 +1,56 @@
+-- Exercise media EOF, backpressure teardown and independent output ownership.
+local audio = require("audio")
+local utils = require("audio").utils
+local storage = require("storage")
+local ipc = require("thread").ipc
+local wait = require("wait")
+local time = require("time")
+local path = storage.join_path(storage.get_root_dir(), "decode.wav")
+local pcm = string.pack("<i2i2i2i2", 100, -200, 300, -400):rep(2363) .. "\1\0\2\0"
+local header = string.pack("<c4I4c4c4I4I2I2I4I4I2I2c4I4", "RIFF", 36 + #pcm, "WAVE", "fmt ", 16, 1, 1, 16000, 32000, 2, 16, "data", #pcm)
+do
+    local file <close> = assert(io.open(path, "wb"))
+    assert(file:write(header, pcm))
+end
+local initial = audio.info()
+local opts = {sample_rate = 16000, channels = 1, bits = 16, buffer_bytes = 64}
+local buf <close> = assert(ipc.buffer(638))
+local decoder <close> = assert(audio.decoder(path, opts))
+assert(audio.info().tracks.free == initial.tracks.free)
+assert(audio.info().decoders.free == initial.decoders.free - 1)
+local total = 0
+while true do
+    assert(wait.any({decoder}, 5000)[decoder], "decoder did not wake")
+    local n, eof = decoder:read_into(buf, 638, 5000)
+    assert(n, tostring(eof))
+    assert(n % 2 == 0)
+    assert(ipc.bytes(buf, n) == pcm:sub(total + 1, total + n), "decoded PCM changed")
+    total = total + n
+    if eof then break end
+end
+assert(total == #pcm, "EOF lost the final PCM frames")
+local n, eof = decoder:read_into(buf, 638, 0)
+assert(n == 0 and eof and decoder:status().eof)
+assert(decoder:close() and decoder:close())
+assert(wait.any({decoder}, 0)[decoder])
+assert(audio.info().decoders.free == initial.decoders.free)
+-- Closing a full source must release the producer before freeing its buffer.
+for _ = 1, 3 do
+    local full <close> = assert(audio.decoder("file://" .. path, opts))
+    assert(wait.any({full}, 5000)[full])
+    time.sleep_ms(50)
+    assert(full:close())
+    assert(audio.info().decoders.free == initial.decoders.free)
+end
+assert(not pcall(function() audio.decoder("file://host/elsewhere.wav", opts) end))
+assert(not pcall(function() audio.decoder(path .. "\0hidden", opts) end))
+assert(not pcall(function() audio.decoder("ftp://host/a.wav", opts) end))
+opts.max_bytes = #pcm
+local decoded <close>, bytes = utils.decode(path, opts)
+assert(decoded and bytes == #pcm and ipc.bytes(decoded, bytes) == pcm)
+opts.max_bytes = #pcm - 1
+local truncated, err = utils.decode(path, opts)
+assert(truncated == nil and err.code == "no_memory", "decode silently truncated the source")
+assert(audio.info().decoders.free == initial.decoders.free)
+assert(os.remove(path))
+return {decoder_complete = true}
