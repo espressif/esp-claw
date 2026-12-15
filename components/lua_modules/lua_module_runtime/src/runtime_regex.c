@@ -16,6 +16,8 @@
 
 #define REGEX_METATABLE "runtime.regex"
 #define REGEX_PATTERN_MAX 512
+#define REGEX_LIVE_MAX 16
+#define REGEX_COST_MAX 8192         /* translated bytes weighted by the largest nested repeat */
 #define REGEX_EXPANSION_MAX 9       /* output bytes per input byte; `\b` -> REGEX_WORD_BOUNDARY is the widest */
 #define REGEX_DEPTH_MAX 16
 #define REGEX_REPEAT_MAX 255
@@ -41,11 +43,17 @@
 #endif
 
 typedef struct {
+    size_t count;
+    size_t cost;
+} regex_usage_t;
+
+typedef struct {
     regex_t compiled;
+    regex_usage_t *usage;   /*!< Owned by the protected metatable for this VM */
+    size_t cost;
     size_t groups;                              /*!< Groups written in the pattern */
     uint8_t capture_slot[REGEX_CAPTURES_MAX];   /*!< regexec slot of each of the first captures */
     bool empty;     /*!< Empty pattern: matches the empty string at the start position without regexec */
-    bool live;      /*!< compiled holds memory to release with regfree */
 } regex_object_t;
 
 typedef enum {
@@ -531,6 +539,11 @@ static int regex_invalid(lua_State *L, const char *message)
     return claw_lua_module_error(L, "invalid_pattern", text);
 }
 
+static bool regex_fits(const regex_usage_t *usage, size_t cost)
+{
+    return usage->count < REGEX_LIVE_MAX && cost <= REGEX_COST_MAX - usage->cost;
+}
+
 int runtime_regex_new(lua_State *L)
 {
     size_t length = 0;
@@ -570,13 +583,31 @@ int runtime_regex_new(lua_State *L)
         lua_pop(L, 1);
         return 1;
     }
+    // libc allocates outside Lua's allocator. Reclaim unreachable expressions before rejecting a job.
+    luaL_getmetatable(L, REGEX_METATABLE);
+    lua_getfield(L, -1, "usage");
+    regex_usage_t *usage = lua_touserdata(L, -1);
+    lua_pop(L, 2);
+    size_t cost = t.used * t.inner[0];
+    if (!usage) {
+        return luaL_error(L, "regex is not initialized");
+    }
+    if (!regex_fits(usage, cost)) {
+        lua_gc(L, LUA_GCCOLLECT);
+        if (!regex_fits(usage, cost)) {
+            return claw_lua_module_error(L, "resource_limit", "too many or too complex live regular expressions");
+        }
+    }
     int rc = regcomp(&object->compiled, t.out, REG_EXTENDED | (icase ? REG_ICASE : 0));
     if (rc != 0) {
         char message[REGEX_ERROR_MAX];
         regerror(rc, &object->compiled, message, sizeof(message));
         return regex_invalid(L, message);
     }
-    object->live = true;
+    usage->count++;
+    usage->cost += cost;
+    object->usage = usage;
+    object->cost = cost;
     object->groups = t.groups;
     memcpy(object->capture_slot, t.capture_slot, sizeof(object->capture_slot));
     lua_pop(L, 1);
@@ -586,7 +617,7 @@ int runtime_regex_new(lua_State *L)
 static regex_object_t *check_open(lua_State *L)
 {
     regex_object_t *object = luaL_checkudata(L, 1, REGEX_METATABLE);
-    luaL_argcheck(L, object->live || object->empty, 1, "regex is closed");
+    luaL_argcheck(L, object->usage || object->empty, 1, "regex is closed");
     return object;
 }
 
@@ -644,10 +675,12 @@ static int regex_groups(lua_State *L)
 static int regex_close(lua_State *L)
 {
     regex_object_t *object = luaL_checkudata(L, 1, REGEX_METATABLE);
-    if (object->live) {
+    if (object->usage) {
         regfree(&object->compiled);
+        object->usage->count--;
+        object->usage->cost -= object->cost;
+        object->usage = NULL;
     }
-    object->live = false;
     object->empty = false;
     return 0;
 }
@@ -658,6 +691,13 @@ void runtime_regex_init(lua_State *L)
         {"find", regex_find}, {"groups", regex_groups}, {"close", regex_close}, {NULL, NULL}
     };
     if (luaL_newmetatable(L, REGEX_METATABLE)) {
+        lua_pushboolean(L, false);
+        lua_setfield(L, -2, "__metatable");
+        regex_usage_t *usage = lua_newuserdatauv(L, sizeof(*usage), 0);
+        *usage = (regex_usage_t) {
+            0
+        };
+        lua_setfield(L, -2, "usage");
         luaL_newlib(L, methods);
         lua_setfield(L, -2, "__index");
         lua_pushcfunction(L, regex_close);

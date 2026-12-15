@@ -75,6 +75,8 @@ inside `[ ]`, and basic syntax the GNU `\|`, `\+` and `\?`. Back-references, loo
 quantifiers return `nil, {code="invalid_pattern", message}`, as do patterns over 512 bytes and
 nested `{n,m}` counts that multiply past 256.
 
+Each VM can hold up to 16 compiled expressions with a combined cost of 8192. Each expression costs its translated byte length multiplied by its largest nested repeat product. If either limit is exceeded after garbage collection, compilation returns `nil, {code="resource_limit", message}`. Use `<close>` to release expressions promptly.
+
 ```lua
 local re <close> = assert(require("runtime").regex("([a-z]+)=(\\d+)"))
 local first, last, key, value = re:find("speed=42")  -- 1, 8, "speed", "42"

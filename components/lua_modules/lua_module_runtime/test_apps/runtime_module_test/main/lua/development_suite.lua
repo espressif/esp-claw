@@ -31,8 +31,30 @@ do
     local bad, regex_err = runtime.regex("a{300}")
     assert(bad == nil and regex_err.code == "invalid_pattern" and regex_err.message:find("interval", 1, true))
     assert(not pcall(runtime.regex, "a", { extended = true }))
+    assert(getmetatable(pair) == false)
+    pair:close()
     pair:close()
     assert(not pcall(pair.find, pair, "a=1"))
+end
+
+do
+    local held = {}
+    for i = 1, 16 do held[i] = assert(runtime.regex("a")) end
+    local extra, limit = runtime.regex("b")
+    assert(not extra and limit.code == "resource_limit")
+    held[1]:close()
+    held[1] = assert(runtime.regex("b"))
+    for i = 1, 64 do
+        held[1] = nil
+        held[1] = assert(runtime.regex("c"))
+    end
+    for _, re in ipairs(held) do re:close() end
+    local pattern = "(" .. string.rep("x", 12) .. "){255}"
+    local large = assert(runtime.regex(pattern))
+    local extra_large, err = runtime.regex(pattern)
+    assert(not extra_large and err.code == "resource_limit")
+    large:close()
+    assert(runtime.regex(pattern)):close()
 end
 
 local report = test.run {

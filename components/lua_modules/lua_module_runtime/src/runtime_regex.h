@@ -26,7 +26,7 @@ void runtime_regex_init(lua_State *L);
  *
  * @param[in] L  Lua state
  *
- * @return Number of Lua results: the compiled regex, or `nil, {code, message}` for an invalid pattern
+ * @return Number of Lua results: the compiled regex, or `nil, {code, message}` on invalid input or resource exhaustion
  */
 int runtime_regex_new(lua_State *L);
 
