@@ -24,6 +24,17 @@ extern "C" {
 typedef struct audio_playback_t *audio_playback_handle_t;
 
 /**
+ * @brief Initialize shared media adapters and codec registrations without opening hardware
+ *
+ * @note Thread-safe and idempotent; registered defaults remain valid for the process lifetime.
+ * @return
+ *       - ESP_OK On success
+ *       - ESP_ERR_NO_MEM Initialization lock allocation failed
+ *       - ESP_FAIL A shared media registration failed
+ */
+esp_err_t audio_playback_init(void);
+
+/**
  * @brief Audio playback lifecycle state
  */
 typedef enum {
@@ -136,6 +147,19 @@ void audio_playback_delete(audio_playback_handle_t player);
 esp_err_t audio_playback_play(audio_playback_handle_t player,
                               const char *uri, uint64_t total_bytes,
                               bool wait_until_finished);
+
+/**
+ * @brief Open a URI at a media position before starting its render pipeline
+ * @param[in] player Playback handle; must not be NULL
+ * @param[in] uri Source URI; must not be NULL or empty
+ * @param[in] position_ms Nonnegative start position in milliseconds
+ * @param[in] wait_until_finished Block until completion when true
+ * @return
+ *       - ESP_OK On success
+ *       - ESP_ERR_INVALID_ARG Invalid handle, URI or position
+ *       - Others Error propagated from source setup, seek or run
+ */
+esp_err_t audio_playback_play_at(audio_playback_handle_t player, const char *uri, int64_t position_ms, bool wait_until_finished);
 
 /**
  * @brief Stop active playback

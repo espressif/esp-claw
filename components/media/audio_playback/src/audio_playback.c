@@ -48,7 +48,7 @@ static SemaphoreHandle_t global_init_lock_get(void)
     return lock;
 }
 
-static esp_err_t ensure_global_media_defaults(void)
+esp_err_t audio_playback_init(void)
 {
     SemaphoreHandle_t lock = global_init_lock_get();
     if (!lock) {
@@ -125,8 +125,13 @@ static int render_writer(uint8_t *pcm, uint32_t bytes, void *ctx)
     if (!service || !pcm || !bytes) {
         return -1;
     }
-    return service->config.write(pcm, bytes, service->config.write_ctx) ==
-           ESP_OK ? 0 : -1;
+    esp_err_t err = service->config.write(pcm, bytes, service->config.write_ctx);
+    if (err != ESP_OK) {
+        xSemaphoreTake(service->lock, portMAX_DELAY);
+        service->status.last_error = err;
+        xSemaphoreGive(service->lock);
+    }
+    return err == ESP_OK ? 0 : -1;
 }
 
 static esp_err_t create_render_pool(esp_gmf_pool_handle_t *ret_pool)
@@ -227,7 +232,9 @@ static esp_player_err_t on_player_event(esp_player_event_msg_t *message,
         break;
     case ESP_PLAYER_EVENT_ERROR:
         service->status.state = AUDIO_PLAYER_ERROR;
-        service->status.last_error = ESP_FAIL;
+        if (service->status.last_error == ESP_OK) {
+            service->status.last_error = ESP_FAIL;
+        }
         break;
     default:
         changed = false;
@@ -249,15 +256,19 @@ static void destroy_service(audio_playback_handle_t service)
 {
     if (service->player) {
         esp_player_deinit(service->player);
+        service->player = NULL;
     }
     if (service->render) {
         esp_audio_render_destroy(service->render);
+        service->render = NULL;
     }
     if (service->render_pool) {
         esp_gmf_pool_deinit(service->render_pool);
+        service->render_pool = NULL;
     }
     if (service->lock) {
         vSemaphoreDelete(service->lock);
+        service->lock = NULL;
     }
     free(service);
 }
@@ -282,7 +293,7 @@ esp_err_t audio_playback_create(
         return ESP_ERR_NO_MEM;
     }
 
-    if (ensure_global_media_defaults() != ESP_OK) {
+    if (audio_playback_init() != ESP_OK) {
         destroy_service(service);
         return ESP_FAIL;
     }
@@ -341,7 +352,12 @@ esp_err_t audio_playback_play(audio_playback_handle_t service,
                               const char *uri, uint64_t total_bytes, bool wait_until_finished)
 {
     (void)total_bytes;
-    if (!service || !uri || !uri[0]) {
+    return audio_playback_play_at(service, uri, 0, wait_until_finished);
+}
+
+esp_err_t audio_playback_play_at(audio_playback_handle_t service, const char *uri, int64_t position_ms, bool wait_until_finished)
+{
+    if (!service || !uri || !uri[0] || position_ms < 0) {
         return ESP_ERR_INVALID_ARG;
     }
     esp_player_state_t state = ESP_PLAYER_STATE_IDLE;
@@ -365,6 +381,9 @@ esp_err_t audio_playback_play(audio_playback_handle_t service,
     esp_player_data_src_t source = ESP_PLAYER_DATA_SRC(
                                        uri, ESP_PLAYER_MASK_AUDIO);
     esp_player_err_t err = esp_player_set_data_src(service->player, &source);
+    if (err == ESP_PLAYER_ERR_OK && position_ms) {
+        err = esp_player_seek(service->player, (uint64_t)position_ms);
+    }
     if (err == ESP_PLAYER_ERR_OK) {
         err = wait_until_finished ? esp_player_run_to_end(service->player)
               : esp_player_run(service->player);
@@ -372,7 +391,9 @@ esp_err_t audio_playback_play(audio_playback_handle_t service,
     if (err != ESP_PLAYER_ERR_OK) {
         xSemaphoreTake(service->lock, portMAX_DELAY);
         service->status.state = AUDIO_PLAYER_ERROR;
-        service->status.last_error = player_err_to_esp(err);
+        if (service->status.last_error == ESP_OK) {
+            service->status.last_error = player_err_to_esp(err);
+        }
         xSemaphoreGive(service->lock);
     }
     return player_err_to_esp(err);
