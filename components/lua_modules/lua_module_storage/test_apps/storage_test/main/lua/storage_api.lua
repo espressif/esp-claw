@@ -19,10 +19,15 @@ do
     local r, err = storage.stat(storage.join_path(dir, "missing"))
     assert(r == nil and tostring(err):find("^ENOENT: storage%.stat failed"))
 end
-assert(not pcall(storage.mkdir, path), "mkdir must fail on an existing file")
+local mk, mk_err = storage.mkdir(path)
+assert(mk == nil and mk_err.code == "ENOTDIR", "mkdir must fail on an existing file")
 
-local entries = storage.listdir(dir)
+local entries = assert(storage.listdir(dir))
 assert(#entries == 1 and entries[1].name == "file.txt" and entries[1].type == "file")
+local miss, miss_err = storage.listdir(storage.join_path(dir, "missing"))
+assert(miss == nil and miss_err.code == "ENOENT")
+local notdir, notdir_err = storage.listdir(path)
+assert(notdir == nil and notdir_err.code == "ENOTDIR")
 
 -- The test app installs a fixed space provider; tostring() accepts both integer and decimal-string forms.
 local space = storage.get_free_space()

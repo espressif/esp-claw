@@ -153,8 +153,8 @@ do
     assert(file:write("beta 2\nalpha 10\nbeta 2\ngamma 1\n"))
 end
 for _, path in ipairs({ root .. "/notes.txt", root .. "/notes.txt/child" }) do
-    local ok, mk_err = pcall(storage.mkdir, path)
-    assert(not ok and mk_err:find("Not a directory", 1, true), path)
+    local mk, mk_err = storage.mkdir(path)
+    assert(not mk and tostring(mk_err):find("Not a directory", 1, true), path)
 end
 assert(run("cat -n notes.txt | head -n 1") == "     1\tbeta 2\n")
 assert(run("sort -n -k 2 notes.txt | head -1") == "gamma 1\n")

@@ -150,9 +150,9 @@ command("tail", "tail [-n N | -n +K | -N] [-c +K] [FILE...]: +K starts at line o
 end)
 
 local function mkdir(ctx, path)
-    local ok, err = pcall(ctx.storage.mkdir, path)
-    if not ok then
-        fail("mkdir: cannot create '%s': %s", path, tostring(err))
+    local ok, made, err = pcall(ctx.storage.mkdir, path)
+    if not ok or not made then
+        fail("mkdir: cannot create '%s': %s", path, tostring(not ok and made or err))
     end
 end
 

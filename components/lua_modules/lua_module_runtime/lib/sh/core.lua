@@ -70,9 +70,9 @@ function M.basename(path)
 end
 
 function M.listdir(ctx, command, path)
-    local ok, entries = pcall(ctx.storage.listdir, path)
-    if not ok then
-        fail("%s: %s: %s", command, path, tostring(entries))
+    local ok, entries, err = pcall(ctx.storage.listdir, path)
+    if not ok or not entries then
+        fail("%s: %s: %s", command, path, tostring(not ok and entries or err))
     end
     table.sort(entries, function(a, b) return a.name < b.name end)
     return entries

@@ -223,7 +223,7 @@ static int lua_module_storage_stat(lua_State *L)
 
 static int storage_mkdir_error(lua_State *L, const char *path, int error)
 {
-    return luaL_error(L, "storage.mkdir failed for %s: %s", path, strerror(error));
+    return storage_return_error(L, "mkdir", path, error);
 }
 
 /* Behaves like `mkdir -p`; every created ancestor must also pass the write policy. */
@@ -274,7 +274,7 @@ static int lua_module_storage_listdir(lua_State *L)
     DIR **directory = storage_dir_guard_new(L);
     *directory = opendir(path);
     if (!*directory) {
-        return luaL_error(L, "opendir failed: %s", path);
+        return storage_return_error(L, "listdir", path, errno);
     }
     claw_lua_json_new_array(L);
     int array = lua_gettop(L);
@@ -290,7 +290,8 @@ static int lua_module_storage_listdir(lua_State *L)
             continue;
         }
         if (++index > STORAGE_LIST_MAX_ENTRIES) {
-            return luaL_error(L, "directory exceeds entry budget");
+            closedir(*directory); *directory = NULL;
+            return claw_lua_module_error(L, "entry_limit", "directory exceeds entry budget");
         }
         struct stat info;
         if (!stat(full, &info)) {
