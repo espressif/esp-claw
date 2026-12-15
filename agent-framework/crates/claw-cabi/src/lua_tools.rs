@@ -51,7 +51,7 @@ impl LuaTool {
             None => "an absolute DATA or SYSTEM Lua file".to_owned(),
         };
         let path_description = format!("Must be {path_rule}; at most 255 UTF-8 bytes.");
-        let exec_description = format!("Run Lua code or a file and wait for it. Returns the script's return value and its printed output (print, io.write, warn; head and tail kept when long). Return data as the value; print only progress or diagnostics. Large values come back as a result_ref file. Use lua_run for loops, UIs or long work. Only lua_exec can pause for user confirmation of a critical operation.{}",
+        let exec_description = format!("Run Lua code or a file and wait for it. Returns the script's return value and its printed output (print, io.write, warn; head and tail kept when long). Return data tables directly as the value; print only progress or diagnostics. Module calls report failures as nil, err rather than throwing: return fn(...) or capture local val, err = fn(...) instead of two-value pcall(fn), which drops err. Activate builtin_lua_modules or a matching skill before guessing unfamiliar module APIs. Large values come back as a result_ref file. Use lua_run for loops, UIs or long work. Only lua_exec can pause for user confirmation of a critical operation.{}",
             data_root.map_or(String::new(), |root| format!(" User files, the data directory, live under {root}.")));
         let (name, description, properties, required) = match kind {
             Kind::Exec => ("lua_exec", exec_description.as_str(), json!({

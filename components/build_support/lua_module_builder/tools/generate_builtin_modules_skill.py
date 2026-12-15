@@ -146,6 +146,8 @@ def render_generated_skill(entries: list[dict], libraries: list[dict]) -> str:
                   'POSIX basic by default, extended with `-E`. `-F` matches literal text.', '',
                   'Load each module with `local name = require("name")`; modules are not globals. Edit existing files with '
                   '`require("sh").edit(path, old, new)`, which matches exact text, unlike `string.gsub` patterns.', '',
+                  'Module calls report failures as `nil, err`; return them directly or capture both values instead of '
+                  'two-value `pcall(fn)`, and return tables directly to inspect their fields.', '',
                   f'Paths are relative to `{{CUR_SKILL_DIR}}`; examples are under `{{CUR_SKILL_DIR}}/{EXAMPLES_SKILL_PATH}/`.', ''])
     lines.extend(render_module_rows(entries, libraries))
     lines.append('')
