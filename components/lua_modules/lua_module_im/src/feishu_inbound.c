@@ -146,6 +146,27 @@ static esp_err_t process(claw_im_feishu_handle_t h, cJSON *root)
     if (!event_type) {
         return ESP_ERR_INVALID_RESPONSE;
     }
+    if (!strcmp(event_type, "card.action.trigger")) {
+        cJSON *event = cJSON_GetObjectItemCaseSensitive(root, "event");
+        cJSON *value = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(event, "action"), "value");
+        cJSON *context = cJSON_GetObjectItemCaseSensitive(event, "context");
+        const char *operator_id = string(cJSON_GetObjectItemCaseSensitive(event, "operator"), "open_id");
+        const char *chat_id = string(context, "open_chat_id"), *id = string(context, "open_message_id");
+        const char *data = string(value, "approval");
+        if (!data) {
+            return ESP_OK;
+        }
+        if (!id_valid(operator_id) || !id_valid(chat_id) || !id_valid(id)) {
+            return ESP_ERR_INVALID_RESPONSE;
+        }
+        // Direct messages are keyed by open_id, group messages by open_chat_id.
+        const claw_im_gateway_inbound_event_t callback = {
+            .source = "feishu_gateway", .channel = "feishu", .event_type = CLAW_IM_APPROVAL_EVENT,
+            .chat_id = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(value, "direct")) ? operator_id : chat_id,
+            .sender_id = operator_id, .message_id = id, .text = data
+        };
+        return claw_im_gateway_publish_inbound(h->gateway, &callback);
+    }
     if (strcmp(event_type, "im.message.receive_v1")) {
         return ESP_OK;
     }

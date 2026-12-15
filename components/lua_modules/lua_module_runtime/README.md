@@ -1,7 +1,19 @@
 # Runtime Lua module
 
-`local runtime = require("runtime")` exposes execution identity, module discovery,
-syntax checks and resource ownership through four functions.
+`local runtime = require("runtime")` exposes execution identity, module discovery, syntax checks, resource ownership and POSIX regular expressions.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `runtime.context()` | Return the current job identity and result size limit. |
+| `runtime.modules()` | List available native modules and Lua libraries with documentation paths. |
+| `runtime.check(options)` | Compile code or a file without running it; return validity or `nil, detail`. |
+| `runtime.resources(resource?)` | List resource ownership, or query one resource; return `nil, err` on failure. |
+| `runtime.regex(pattern, options?)` | Compile a POSIX regular expression; return a regex object or `nil, err`. |
+| `regex:find(text, init?)` | Return `first, last, captures...` of the leftmost-longest match, or `nil`. |
+| `regex:groups()`, `regex:close()` | Count `( )` groups; free the compiled expression. |
+| `require("sh")`, `require("agent_test")`, `require("arg_schema")` | Reusable Lua libraries; see [sh](lib/sh.md), [agent_test](lib/agent_test.md) and [arg_schema](lib/arg_schema.md). |
 
 ## Identity and discovery
 
@@ -53,6 +65,31 @@ the query. Results remain subject to the calling job's allocation budget.
 For display conflicts, `display.status()` and `lvgl.status()` expose their
 current owner job without claiming the screen, including Lua presenters whose
 logical ownership is separate from the board driver's registry claims.
+
+## Regular expressions
+
+`runtime.regex(pattern, options?)` compiles POSIX extended syntax, or basic syntax with
+`{basic=true}`; `{icase=true}` ignores case, and other option keys raise an error. Both syntaxes
+also accept `\d`, `\w`, `\s` and their negations, `\b`, `\<` and `\>`, with `\d`, `\w` and `\s` also
+inside `[ ]`, and basic syntax the GNU `\|`, `\+` and `\?`. Back-references, lookaround, `(?...)` groups and lazy
+quantifiers return `nil, {code="invalid_pattern", message}`, as do patterns over 512 bytes and
+nested `{n,m}` counts that multiply past 256.
+
+Each VM can hold up to 16 compiled expressions with a combined cost of 8192. Each expression costs its translated byte length multiplied by its largest nested repeat product. If either limit is exceeded after garbage collection, compilation returns `nil, {code="resource_limit", message}`. Use `<close>` to release expressions promptly.
+
+```lua
+local re <close> = assert(require("runtime").regex("([a-z]+)=(\\d+)"))
+local first, last, key, value = re:find("speed=42")  -- 1, 8, "speed", "42"
+```
+
+- `regex:find(text, init?)` searches from byte `init` (default 1) and returns the 1-based match
+  bounds, then up to 9 captures; a group that did not take part is `false`. `^` matches only at the
+  start of `text`, never at `init > 1`. Text may contain NUL bytes.
+- `regex:groups()` returns the number of `( )` groups.
+- `regex:close()` frees the compiled expression; later calls raise an error. Garbage collection and
+  `<close>` also free it.
+
+Matching runs to completion without checking the job deadline; keep patterns simple on long text.
 
 ## Bundled Lua libraries
 

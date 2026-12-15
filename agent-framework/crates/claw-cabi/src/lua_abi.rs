@@ -5,10 +5,14 @@ pub(crate) const JOB_ID_BYTES: usize = 17;
 pub(crate) const JOB_DONE: c_int = 3;
 pub(crate) const MODEL_SOURCE: c_int = 0;
 
+pub(crate) const CLAW_APPROVAL_DENY: c_int = 0;
+pub(crate) const CLAW_APPROVAL_ASK: c_int = 1;
+
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct ExecutionContext {
     pub source: c_int,
+    pub approval_policy: c_int,
     pub session_id: u64,
     pub agent_id: u64,
     pub turn_id: u64,
@@ -39,6 +43,9 @@ pub(crate) struct LuaRequest {
     pub replace: bool,
     pub on_complete: Option<CompletionCallback>,
     pub completion_ctx: *mut c_void,
+    pub on_approval:
+        Option<unsafe extern "C" fn(*const c_char, *const c_char, *mut c_void) -> c_int>,
+    pub capture_output: bool,
 }
 
 #[repr(C)]

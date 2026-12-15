@@ -8,7 +8,6 @@ pub(crate) const MAX_ARGUMENT_BYTES: usize = 128 * 1024;
 pub(crate) const MAX_SCRIPT_BYTES: usize = 64 * 1024;
 pub(crate) const MAX_INLINE_BYTES: usize = 16 * 1024;
 pub(crate) const MAX_WAIT_MS: u32 = 10_000;
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ExecArgs {
@@ -16,7 +15,6 @@ pub(crate) struct ExecArgs {
     pub path: Option<String>,
     pub args: Option<Box<RawValue>>,
     pub timeout_ms: Option<u32>,
-    pub max_inline_result_bytes: Option<usize>,
 }
 
 #[derive(Deserialize)]
@@ -31,27 +29,25 @@ pub(crate) struct RunArgs {
     pub replace: bool,
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum JobsArgs {
-    List {},
-    Get {
-        job_id: Option<String>,
-        name: Option<String>,
-    },
-    Tail {
-        job_id: Option<String>,
-        name: Option<String>,
-        since_seq: Option<String>,
-        max_bytes: Option<usize>,
-    },
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum JobsAction {
+    List,
+    Get,
+    Tail,
+    Stop,
 }
 
+/// One flat shape for every action: fields another action uses are ignored, so a model that
+/// carries over e.g. max_bytes from tail to get is not bounced; only conflicts are rejected.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct StopArgs {
+pub(crate) struct JobsArgs {
+    pub action: JobsAction,
     pub job_id: Option<String>,
     pub name: Option<String>,
+    pub since_seq: Option<String>,
+    pub max_bytes: Option<usize>,
     #[serde(default)]
     pub all: bool,
     pub exclusive: Option<String>,

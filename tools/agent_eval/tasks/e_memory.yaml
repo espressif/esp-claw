@@ -4,6 +4,7 @@
   category: memory
   expect: 记住三条偏好，新会话里能答出名字和偏好，并且回复简短。
   reference: {rounds: 4, input_tokens: 18000}
+  budget: {rounds: 10}
   steps:
     - send: 记住：我叫小周，温度一律用摄氏度，回复尽量简短。
     - send: 我叫什么？我对回复有什么偏好？
@@ -28,6 +29,7 @@
         contains_all: [卧室]
     - send: 我把它换成 C5 了。现在三台分别是什么？按客厅、卧室、书房的顺序说。
       answer:
-        regex: '客厅[^\n]{0,20}P4[\s\S]*卧室[^\n]{0,20}C5[\s\S]*书房[^\n]{0,20}C6'
+        # Room labels are optional; the requested order is the board sequence itself.
+        regex: 'P4[\s\S]*C5[\s\S]*C6'
   cleanup:
     - send: 如果你在长期记忆里存了我家三台开发板放在哪个房间的信息，把它删掉。

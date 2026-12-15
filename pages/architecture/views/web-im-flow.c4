@@ -59,15 +59,15 @@ views {
   dynamic view web_im_output {
     variant sequence
     title '细节 · Web IM 输出通知'
-    description 'OUTPUT_END 在应用桥接中构造 payload JSON 并发布 Router。web 后端的 outbound 回调向 HTTP 任务排队刷新通知；Gateway 完成不等待 WebSocket 发送。Router 独立结果线程中的 on_result 保存 Catalog 并通知。'
+    description 'OUTPUT_END 在应用桥接中构造 payload JSON 并发布 Router。web 后端的 outbound 回调交给 Catalog 投递：与最新助手消息相同的正文只排队 sessions.changed，其他正文写入会话投递文件并排队 webim.notice；Gateway 完成不等待 WebSocket 发送。Router 独立结果线程中的 on_result 保存 Catalog 并通知。'
     order 25
 
     esp.main.agent_bridge -> esp.lua_modules.router.service 'OUTPUT_END：发布输出段'
     esp.lua_modules.router.service -> esp.lua_modules.im.gateway 'im_send：channel = web'
     esp.lua_modules.im.gateway -> esp.lua_modules.im.local '调用 web 后端'
-    esp.lua_modules.im.local -> esp.http 'outbound：排队刷新通知'
+    esp.lua_modules.im.local -> esp.http 'outbound：Catalog 投递并排队通知'
     parallel {
-      esp.http -> browser 'HTTP 任务：sessions.changed'
+      esp.http -> browser 'HTTP 任务：webim.notice / sessions.changed'
       esp.lua_modules.im.gateway -> esp.lua_modules.router.service '发送完成；随后执行 on_result'
     }
 

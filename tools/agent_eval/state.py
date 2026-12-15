@@ -5,12 +5,13 @@
 Cleanup needs no task-specific paths: it restores the DATA tree's file set, the schedules and the router rules.
 """
 from __future__ import annotations
+from pathlib import Path
 import posixpath
 import re
 import time
 import urllib.parse
 
-from checks import Check
+from checks import Check, content_problems, render
 from device import DeviceError, EdgeAgent
 
 DATA_ROOT = '/'
@@ -19,9 +20,12 @@ SCHEDULE_URI = '/api/automation/schedules/{id}'
 RULES_URI = '/api/automation/rules'
 FILE_KINDS = ('added_file', 'no_new_files')
 ITEM_KINDS = ('items_delta', 'trigger_added')
-STATE_KINDS = {'file_exists', 'file_absent', 'item_matches', 'rules_before', *FILE_KINDS, *ITEM_KINDS}
+STATE_KINDS = {'file_exists', 'file_absent', 'file_content', 'item_matches', 'rules_before', *FILE_KINDS, *ITEM_KINDS}
 SOFT_KEY = 'soft'  # optional next to the kind: the check only counts towards soft_score
-SETUP_KINDS = {'request', 'files'}
+SETUP_KINDS = {'request', 'files', 'rule'}
+FILES_KEYS = {'dir', 'names', 'contents', 'from'}
+# Setup rules go before the default route that hands messages to the agent, so they take effect.
+AGENT_ACTION = 'agent_input'
 POLL_S = 1
 DEFAULT_TRIGGER_WAIT_S = 60
 RUNNING = 'running'
@@ -65,7 +69,47 @@ def snapshot(device: EdgeAgent, specs: list[dict]) -> dict:
                 rules=device.request('GET', RULES_URI)['rules'])
 
 
-def setup(device: EdgeAgent, items: list[dict]):
+def _setup_files(value: dict, context: dict) -> dict[str, bytes]:
+    """Relative path -> bytes: names hold their own name, contents inline text, from a host directory tree.
+
+    Inline text is rendered with the task; fixture files are rendered here when they are UTF-8 text.
+    """
+    files = {name: name.rsplit('/', 1)[-1].encode() for name in value.get('names', [])}
+    files.update({name: text.encode() for name, text in value.get('contents', {}).items()})
+    if 'from' in value:
+        base = Path(value['from'])
+        for path in sorted(p for p in base.rglob('*') if p.is_file()):
+            relative = path.relative_to(base)
+            if any(part.startswith('.') for part in relative.parts):
+                continue
+            data = path.read_bytes()
+            try:
+                data = render(data.decode('utf-8'), context).encode()
+            except UnicodeDecodeError:
+                pass
+            files[relative.as_posix()] = data
+    return files
+
+
+def _make_dirs(device: EdgeAgent, path: str):
+    parent = posixpath.dirname(path)
+    if parent not in ('', DATA_ROOT):
+        _make_dirs(device, parent)
+    device.make_dir(path)
+
+
+def _insert_rule(device: EdgeAgent, rule: dict):
+    now = device.request('GET', RULES_URI)
+    rules = now['rules']
+    if any(existing['id'] == rule['id'] for existing in rules):
+        raise DeviceError(f'setup would replace existing rule {rule["id"]}')
+    index = next((i for i, existing in enumerate(rules)
+                  if any(action.get('type') == AGENT_ACTION for action in existing.get('actions', []))), len(rules))
+    rules.insert(index, rule)
+    device.request('PUT', f'{RULES_URI}?revision={urllib.parse.quote(str(now["revision"]))}', rules)
+
+
+def setup(device: EdgeAgent, items: list[dict], context: dict):
     """Prepare public state after the snapshot, so cleanup removes it again."""
     for item in items:
         if 'request' in item:
@@ -73,15 +117,22 @@ def setup(device: EdgeAgent, items: list[dict]):
             device.request(value.get('method', 'POST'), value['path'], value.get('body'))
         if 'files' in item:
             value = item['files']
-            paths = [posixpath.join(posixpath.normpath(value['dir']), name) for name in value['names']]
+            root = posixpath.normpath(value['dir'])
+            files = {posixpath.join(root, name): data for name, data in _setup_files(value, context).items()}
             # Cleanup only removes new paths, so an overwritten file could not be restored; FAT names ignore case.
-            existing = {e['path'].casefold() for e in device.list_entries(value['dir']) or []}
-            clash = [path for path in paths if path.casefold() in existing]
+            if len({path.casefold() for path in files}) != len(files):
+                raise DeviceError(f'setup lists paths that differ only in case: {sorted(files)}')
+            existing = {e['path'].casefold() for parent in {posixpath.dirname(p) for p in files}
+                        for e in device.list_entries(parent) or []}
+            clash = sorted(path for path in files if path.casefold() in existing)
             if clash:
                 raise DeviceError(f'setup would overwrite existing files {clash}')
-            device.make_dir(value['dir'])
-            for path in paths:
-                device.write_file(path, path.rsplit('/', 1)[-1].encode())
+            for parent in sorted({posixpath.dirname(p) for p in files}):
+                _make_dirs(device, parent)
+            for path, data in files.items():
+                device.write_file(path, data)
+        if 'rule' in item:
+            _insert_rule(device, item['rule'])
 
 
 def _poll(probe, wait_s: float):
@@ -149,6 +200,17 @@ def check(device: EdgeAgent, specs: list[dict], before: dict, label: str) -> lis
             add(f'{spec["file_exists"]} exists', device.read_file(spec['file_exists']) is not None)
         if 'file_absent' in spec:
             add(f'{spec["file_absent"]} absent', device.read_file(spec['file_absent']) is None)
+        if 'file_content' in spec:
+            value = spec['file_content']
+            found = []
+
+            def content_ok():
+                data = device.read_file(value['path'])
+                found[:] = ['missing'] if data is None else content_problems(data.decode('utf-8', 'replace'), value)
+                return not found
+
+            _poll(content_ok, value.get('wait_s', 0))
+            add(f'{value["path"]} content', not found, '; '.join(found))
         if 'items_delta' in spec:
             value = spec['items_delta']
             now = set(_items(device, value))
@@ -217,4 +279,5 @@ def cleanup(device: EdgeAgent, before: dict) -> list[str]:
     # Remove only the outermost new path; removing a directory takes everything below it.
     for path in sorted(p for p in added if p.rsplit('/', 1)[0] not in added):
         attempt(path, device.remove, path)
+    attempt('/api/skills/reload', device.request, 'POST', '/api/skills/reload', {})
     return errors

@@ -1,9 +1,21 @@
 # Lua LED Strip
 
-This module describes how to correctly use led_strip when writing Lua scripts.
-When a request mentions `ws2812`, use this `led_strip` module by default.
+Control WS2812 LED strips through `local led_strip = require("led_strip")`.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `led_strip.new(gpio, max_leds)` | Create a strip handle for the given GPIO and LED count. |
+| `strip:set_pixel(index, r, g, b)` | Set one pixel's RGB color. |
+| `strip:set_pixel_hsv(index, h, s, v)` | Set one pixel's HSV color. |
+| `strip:refresh()` | Apply pending pixel changes. |
+| `strip:clear()` | Clear the strip. |
+| `strip:close()` | Release the strip. |
 
 ## How to call
+When a request mentions `ws2812`, use this `led_strip` module by default.
+
 - Import it with `local led_strip = require("led_strip")`
 - Call `local strip = led_strip.new(gpio, max_leds)` to create a strip handle
 - Call `strip:set_pixel(index, r, g, b)` to set one pixel

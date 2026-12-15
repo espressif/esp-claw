@@ -4,12 +4,14 @@ This module lets a long-running Lua script publish static DATA files and HTTP ca
 
 ## API
 
-- `http.app(app_id)` creates an application object. `app_id` may contain only letters, digits, `_`, and `-`.
-- `app:mount_static(root_path)` publishes files from an absolute safe directory path and returns `true`.
-- `app:get(path, callback)` registers a GET route and returns the app object.
-- `app:post(path, callback)` registers a POST route and returns the app object.
-- `app:url()` returns the static URL prefix, such as `/lua/panel/`.
-- `app:serve_forever()` dispatches requests until the job is cancelled or its deadline passes, then unregisters the app and raises the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination). Do not place required cleanup after this call.
+| Function | Purpose |
+| --- | --- |
+| `http.app(app_id)` | Create an application object (`app_id`: letters, digits, `_`, `-`). |
+| `app:mount_static(root_path)` | Publish static files from a safe directory and return `true`. |
+| `app:get(path, callback)` | Register a GET route and return the app object. |
+| `app:post(path, callback)` | Register a POST route and return the app object. |
+| `app:url()` | Return the static URL prefix, such as `/lua/panel/`. |
+| `app:serve_forever()` | Serve requests until stopped or deadline expires (raises job termination error). |
 
 Callback `req` fields:
 - `method`: `"GET"` or `"POST"`

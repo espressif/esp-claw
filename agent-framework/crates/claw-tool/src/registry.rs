@@ -161,6 +161,7 @@ pub(super) struct ToolProjectionEntry {
 pub struct ToolGroup {
     pub(crate) id: ToolGroupId,
     pub(crate) default_visibility: bool,
+    pub(crate) discovery: bool,
     pub(crate) tools: Vec<Tool>,
 }
 
@@ -173,16 +174,23 @@ impl ToolGroup {
         Self {
             id: id.into(),
             default_visibility,
+            discovery: false,
             tools: tools.into_iter().collect(),
+        }
+    }
+
+    /// Build the group of tools that search and load hidden groups. A
+    /// [`ToolSet`](crate::ToolSet) offers it only while it holds hidden tools;
+    /// the [`ToolRegistry`] treats it as an ordinary visible group.
+    pub fn discovery(id: impl Into<ToolGroupId>, tools: impl IntoIterator<Item = Tool>) -> Self {
+        Self {
+            discovery: true,
+            ..Self::new(id, true, tools)
         }
     }
 
     pub fn id(&self) -> &str {
         &self.id
-    }
-
-    pub(crate) fn into_parts(self) -> (ToolGroupId, bool, Vec<Tool>) {
-        (self.id, self.default_visibility, self.tools)
     }
 }
 

@@ -13,7 +13,7 @@
 #define LUA_CONSOLE_WAIT_MS 10000
 #define LUA_CONSOLE_TAIL_BYTES 4096
 #define LUA_CONSOLE_TAIL_MAX_BYTES (16 * 1024)
-static const claw_execution_context_t console_context = {.source = CLAW_EXECUTION_CONSOLE, .principal = "console"};
+static const claw_execution_context_t console_context = {.source = CLAW_EXECUTION_CONSOLE, .approval_policy = CLAW_APPROVAL_ALLOW, .principal = "console"};
 
 static bool decimal(const char *text, uint64_t max, uint64_t *out)
 {

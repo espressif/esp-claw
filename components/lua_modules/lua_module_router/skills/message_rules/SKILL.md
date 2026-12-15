@@ -1,40 +1,40 @@
 ---
 {
   "name": "message_rules",
-  "description": "Create, list or remove persistent rules that act on incoming chat messages or other events without waiting for the agent, such as saving every message that starts with a keyword while normal replies continue. Not for timers.",
+  "description": "Create, list, change, disable or remove persistent rules that act on incoming chat messages or other events without waiting for the agent, such as saving every message that starts with a keyword while normal replies continue. Not for timers.",
   "metadata": {"manage_mode": "readonly"}
 }
 ---
 
 # Message rules
 
-A rule runs for every matching event, including messages in new sessions. Run each step with `lua_exec`.
+A message rule runs a Lua script for every matching text message, including messages in new sessions, and the agent still replies.
 
-1. Write the action script under `storage.get_root_dir()` with `io.open`, then check it with `require("runtime").check({path = path})`. The script receives the original message as `args.text`. On an operational failure it returns `nil, {code = ..., message = ...}`.
-2. Insert the rule before the first message rule with an `agent_input` action, and keep `consume_on_match = false` so the agent still replies:
+## Create
+
+Run `{CUR_SKILL_DIR}/scripts/add_message_rule.lua` with `lua_exec`. It writes the action script, checks its syntax and inserts the rule before the first rule that hands messages to the agent:
+
+```json
+{"path":"{CUR_SKILL_DIR}/scripts/add_message_rule.lua","args":{"rule_id":"ledger","keyword":"记账","script":"local storage = require(\"storage\")\nlocal file, err = io.open(storage.join_path(storage.get_root_dir(), \"ledger.txt\"), \"ab\")\nif not file then return nil, {code = \"io_error\", message = err} end\nlocal ok, write_err = file:write(args.text, \"\\n\")\nfile:close()\nif not ok then return nil, {code = \"io_error\", message = write_err} end\nreturn true"}}
+```
+
+- `rule_id`: new ID of 1–63 lowercase letters, digits, underscores or hyphens; it also names the script file.
+- `script`: Lua source of the action. It receives the message as `args.text`. On an operational failure it returns `nil, {code = ..., message = ...}`; a failing script does not block the agent reply.
+- `keyword`: optional; without it the rule runs for every text message. `text_match_rule` is `prefix` (default) or `exact`. `prefix` requires ASCII whitespace or the end of text after the keyword; to match a keyword directly followed by other characters, omit `keyword` and check the prefix inside the script.
+- `description` and `script_timeout_ms` (1–30000, default 5000) are optional.
+
+Report the rule as created only when the result has `status = "saved"`, using `rule_id` and `script_path`; otherwise report the returned `code`, `field` and `message`.
+
+## List, change, disable or remove
+
+List rules with `require("router").list()`; `router.get(id)` returns one. To change the trigger or pause a rule, edit the returned definition and save it with `router.update`, which keeps the rule's position:
 
 ```lua
 local router = require("router")
-local storage = require("storage")
-local path = storage.join_path(storage.get_root_dir(), "scripts/chat_shortcut.lua")
-local checked, check_err = require("runtime").check({path = path})
-if not checked then return nil, check_err end
-local agent_rule
-for _, rule in ipairs(router.list()) do
-    for _, action in ipairs(rule.actions) do
-        if not agent_rule and rule.match and rule.match.event_type == "message" and action.type == "agent_input" then
-            agent_rule = rule.id
-        end
-    end
-end
-if not agent_rule then return nil, {code = "not_found", message = "No message rule hands messages to the agent"} end
-return router.insert_before({
-    id = "chat_shortcut", consume_on_match = false,
-    match = {event_type = "message", content_type = "text", text = "记账", text_match_rule = "prefix"},
-    actions = {{type = "run_script", fail_open = true, input = {path = path, args = {text = "{{event.text}}"}}}},
-}, agent_rule)
+local rule, err = router.get("ledger")
+if not rule then return nil, err end
+rule.match.text = "TODO" -- new keyword; set rule.enabled = false to pause, true to resume
+return router.update(rule)
 ```
 
-The `prefix` matcher requires ASCII whitespace or the end of text after the keyword. To match a keyword directly followed by other characters, omit `text` and `text_match_rule` and check the prefix inside the script. `fail_open` on the action lets the agent rule still handle the message when the script fails.
-
-Report the rule as created only when `insert_before` returns `status = "saved"`; otherwise report the returned `code`, `field` and `message`. List rules with `router.list()`. To remove one, call `router.remove(id)` and delete its script.
+To change what the rule does, rewrite its script, the path in `actions[1].input.path`; the next matching message runs the new version. To remove a rule, call `router.remove(id)` and delete its script with `os.remove`.

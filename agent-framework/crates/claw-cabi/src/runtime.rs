@@ -361,6 +361,7 @@ fn init(config: *const ClawAgentConfig) -> Result<(), CabiError> {
             .filter(|s| !s.trim().is_empty()),
         skill_roots,
     };
+    let data_root = optional_string(config.data_root_dir)?.filter(|s| !s.trim().is_empty());
 
     let _guard = lock_runtime();
     if !RUNTIME.load(Ordering::Acquire).is_null() {
@@ -376,7 +377,7 @@ fn init(config: *const ClawAgentConfig) -> Result<(), CabiError> {
     // Agent construction registers the fixed Lua tool group and can
     // checkpoint deep serde/filesystem state. Keep it off ESP-IDF's small
     // caller task stack, but complete it as part of `init`, not `start`.
-    let agent = bootstrap_agent(api, persistence, lua_host)?;
+    let agent = bootstrap_agent(api, persistence, lua_host, data_root)?;
     let runtime = Box::new(RuntimeController {
         agent,
         started: false,
@@ -447,6 +448,7 @@ fn bootstrap_agent(
     api: Option<ClawApiConfig>,
     persistence: AgentPersistenceConfig,
     lua_host: LuaHost,
+    data_root: Option<String>,
 ) -> Result<DeviceAgent, CabiError> {
     let (result_tx, result_rx) = mpsc::sync_channel(1);
     let worker = EspIdfThread::spawn_worker(
@@ -455,7 +457,7 @@ fn bootstrap_agent(
         Priority::Normal,
         CoreAffinity::Any,
         move || {
-            let result = build_agent(api, persistence, lua_host);
+            let result = build_agent(api, persistence, lua_host, data_root.as_deref());
             let _ = result_tx.send(result);
         },
     )
@@ -470,8 +472,9 @@ fn build_agent(
     api: Option<ClawApiConfig>,
     persistence: AgentPersistenceConfig,
     lua_host: LuaHost,
+    data_root: Option<&str>,
 ) -> Result<DeviceAgent, CabiError> {
-    let tool_groups = [lua_tool_group(lua_host)];
+    let tool_groups = [lua_tool_group(lua_host, data_root)];
     let agent = DeviceAgent::with_tool_groups::<EspIdfThread, EspIdfExecutor>(
         EspIdfFs,
         persistence,
@@ -822,6 +825,20 @@ fn next_within(stream: &mut SessionStream, timeout_ms: u32) -> Option<SessionStr
     }
 }
 
+pub(crate) fn operation_control(session_id: u32) -> Result<SessionControl, EspErr> {
+    let _guard = RUNTIME_LOCK.try_lock().map_err(|_| ESP_ERR_NOT_FINISHED)?;
+    let runtime = runtime_mut().map_err(|_| ESP_ERR_INVALID_STATE)?;
+    running_agent(runtime).map_err(|_| ESP_ERR_INVALID_STATE)?;
+    let sessions = runtime
+        .sessions
+        .try_lock()
+        .map_err(|_| ESP_ERR_NOT_FINISHED)?;
+    sessions
+        .get(&session_id)
+        .map(|session| session.control.clone())
+        .ok_or(ESP_ERR_NOT_FOUND)
+}
+
 fn get_open_session(session_id: u32) -> Result<Option<Arc<OpenSession>>, CabiError> {
     let _guard = lock_runtime();
     let runtime = runtime_mut()?;
@@ -903,10 +920,18 @@ fn write_turn_event(event: TurnEvent) -> Result<ClawAgentEvent, CabiError> {
                 },
             })
         }
-        TurnEvent::InputRequested {
-            request,
-            kind: InputRequestKind::PermissionApproval { tool_call, reason },
-        } => {
+        TurnEvent::InputWithdrawn { request } => Ok(ClawAgentEvent {
+            kind: crate::abi::CLAW_AGENT_EVENT_KIND_INPUT_WITHDRAWN,
+            data: ClawAgentEventData {
+                withdrawn_request_id: request.0,
+            },
+        }),
+        TurnEvent::InputRequested { request, kind } => {
+            let (kind, tool_call, reason) = match kind {
+                InputRequestKind::PermissionApproval { tool_call, reason } => (CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL, tool_call, reason),
+                InputRequestKind::OperationApproval { tool_call } => (crate::abi::CLAW_AGENT_INPUT_REQUEST_KIND_OPERATION_APPROVAL, tool_call,
+                    format!("Reply exactly allow {} to permit this operation once. Any other reply denies it.", request.0)),
+            };
             let tool_call = tool_call_event(&tool_call)?;
             let reason = cstring(&reason)?;
             Ok(ClawAgentEvent {
@@ -914,7 +939,7 @@ fn write_turn_event(event: TurnEvent) -> Result<ClawAgentEvent, CabiError> {
                 data: ClawAgentEventData {
                     input_requested: ClawAgentInputRequestedEvent {
                         request_id: request.0,
-                        kind: CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL,
+                        kind,
                         tool_call,
                         reason: reason.into_raw(),
                     },

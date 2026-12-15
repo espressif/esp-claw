@@ -5,7 +5,7 @@ idf_component_register(
 )
 
 # claw_im_host composes these services and backends; each is replaced so the composition is observed in isolation.
-set(wrapped_symbols agent_host_add_observer agent_host_remove_observer
+set(wrapped_symbols agent_host_add_observer agent_host_remove_observer agent_host_session_operation agent_host_session_respond_im
     claw_im_session_create claw_im_session_delete claw_im_session_clear_input_request claw_im_session_clear_session_input
     claw_im_session_mark_closed claw_im_session_forget claw_im_session_publish_message claw_im_session_get_input_request
     claw_im_catalog_create claw_im_catalog_delete claw_im_catalog_notify

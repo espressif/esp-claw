@@ -109,6 +109,9 @@ uint32_t claw_im_gateway_remaining_ms(const claw_im_gateway_control_t *control, 
 typedef struct {
     const char *channel;                      /*!< Target channel name (< CLAW_IM_CHANNEL_BYTES). Required */
     const char *chat_id;                      /*!< Target chat ID (< CLAW_IM_CHAT_BYTES). Required */
+    uint32_t session_id;                    /*!< Originating session, zero for unbound deliveries */
+    uint32_t approval_request;              /*!< Trusted button binding, zero for ordinary messages */
+    bool agent_output;                      /*!< Native Agent reply that may already be in history */
     const char *message;                      /*!< Non-empty message text (<= CLAW_IM_TEXT_BYTES). Required */
     const char *message_id;                   /*!< Optional reply or correlation message ID (< CLAW_IM_CHAT_BYTES) */
     const char *event_type;                   /*!< Optional event type hint (< CLAW_IM_EVENT_BYTES) */
@@ -116,6 +119,13 @@ typedef struct {
     const char *link_label;                   /*!< Optional attached link label (< CLAW_IM_LINK_LABEL_BYTES) */
     const claw_im_gateway_control_t *control; /*!< Optional cancellation and deadline control */
 } claw_im_gateway_message_t;
+
+// Native callback data is never parsed from a user's chat message.
+#define CLAW_IM_APPROVAL_EVENT "approval_button"
+#define CLAW_IM_APPROVAL_BYTES 32
+
+/** @brief Encode one device-issued button binding for Telegram or Feishu. */
+void claw_im_approval_button(const claw_im_gateway_message_t *message, bool allow, char out[CLAW_IM_APPROVAL_BYTES]);
 
 /**
  * @brief Outbound image or file media request

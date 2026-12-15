@@ -6,6 +6,7 @@ M.EDIT_MAX_BYTES = 262144
 M.CHUNK_BYTES = 16384
 M.WALK_MAX_DEPTH = 16
 M.STATUS_FAILURE = 1
+M.STATUS_USAGE = 2
 local WALK_MAX_ENTRIES = 4096
 local EDIT_NEW_SUFFIX = ".edit-new"
 local EDIT_OLD_SUFFIX = ".edit-old"
@@ -17,6 +18,17 @@ function M.fail(format, ...)
     error(setmetatable({message = string.format(format, ...)}, M.ShError), 0)
 end
 local fail = M.fail
+
+-- A command written in a way this subset cannot run (an unsupported feature, or an option with a missing or
+-- invalid value) stops the whole command line like a syntax error, and the message ignores 2> redirections,
+-- so a script that hides stderr cannot mistake it for empty output.
+function M.abort(status, format, ...)
+    error(setmetatable({message = string.format(format, ...), status = status}, M.ShError), 0)
+end
+
+function M.usage(format, ...)
+    M.abort(M.STATUS_USAGE, format, ...)
+end
 
 function M.need(name, command)
     local ok, module = pcall(require, name)
@@ -77,7 +89,7 @@ end
 function M.to_integer(command, option, value, min, max)
     local number = math.tointeger(tonumber(value))
     if not number or number < (min or 0) or (max and number > max) then
-        fail("%s: invalid value '%s' for %s", command, tostring(value), option)
+        M.usage("%s: invalid value '%s' for %s", command, tostring(value), option)
     end
     return number
 end
@@ -99,7 +111,7 @@ function M.parse(command, args, flags, values, lists)
                     local value = arg:sub(k + 1)
                     if value == "" then
                         i = i + 1
-                        value = args[i] or fail("%s: option -%s requires a value", command, c)
+                        value = args[i] or M.usage("%s: option -%s requires a value", command, c)
                     end
                     if lists and lists:find(c, 1, true) then
                         options[c] = options[c] or {}
@@ -111,7 +123,7 @@ function M.parse(command, args, flags, values, lists)
                 elseif c ~= "-" and flags and flags:find(c, 1, true) then
                     options[c], k = true, k + 1
                 else
-                    fail("%s: unsupported option %s (see '%s --help')", command, c == "-" and arg or "-" .. c, command)
+                    M.usage("%s: unsupported option %s (see '%s --help')", command, c == "-" and arg or "-" .. c, command)
                 end
             end
         else
@@ -231,79 +243,6 @@ function M.walk(ctx, command, root, max_depth, visit)
         end
     end
     descend(root, 0)
-end
-
--- Index just past the end of the set that opens at index i, following Lua's rules: `^` may follow `[`,
--- the first member may be `]`, and `%` escapes the next character.
-local function set_end(pattern, i)
-    local k = i + 1
-    if pattern:sub(k, k) == "^" then
-        k = k + 1
-    end
-    repeat
-        if pattern:sub(k, k) == "" then
-            return #pattern + 1
-        end
-        k = k + (pattern:sub(k, k) == "%" and 2 or 1)
-    until pattern:sub(k, k) == "]"
-    return k + 1
-end
-
--- Split a pattern at its top-level `|`, giving each extended-syntax alternative as a Lua pattern.
-function M.alternatives(command, pattern)
-    local list, start, i, depth = {}, 1, 1, 0
-    while i <= #pattern do
-        local c = pattern:sub(i, i)
-        if c == "[" then
-            i = set_end(pattern, i) - 1
-        elseif c == "%" then
-            i = i + 1
-        elseif c == "(" or c == ")" then
-            depth = depth + (c == "(" and 1 or -1)
-        elseif c == "|" then
-            if depth > 0 then
-                fail("%s: alternation inside ( ) is not supported; give each alternative separately with -e", command)
-            end
-            list[#list + 1], start = pattern:sub(start, i - 1), i + 1
-        end
-        i = i + 1
-    end
-    list[#list + 1] = pattern:sub(start)
-    return list
-end
-
-local PATTERN_HINT = "patterns are Lua patterns: %d %a %w %s classes, %. for a literal dot, ( ) captures; -F matches literal text"
-
--- Reject regex syntax that Lua patterns would silently read as something else, then check validity.
-function M.check_pattern(command, pattern)
-    local i = 1
-    while i <= #pattern do
-        local c = pattern:sub(i, i)
-        if c == "\\" then
-            fail("%s: '%s' is regex syntax; %s", command, pattern:sub(i, i + 1), PATTERN_HINT)
-        elseif c == "%" then
-            i = i + 1
-        elseif c == "[" then
-            if pattern:sub(i, i + 1) == "[[" and pattern:sub(i + 2, i + 2) == ":" then
-                fail("%s: POSIX classes such as [[:space:]] are regex syntax; %s", command, PATTERN_HINT)
-            end
-            i = set_end(pattern, i) - 1
-        elseif c == "{" and pattern:find("^%d", i + 1) then
-            fail("%s: {n,m} repetition is regex syntax; repeat the item or use + and *", command)
-        elseif c == ")" and pattern:find("^[*+?]", i + 1) then
-            fail("%s: quantifiers after ( ) are regex syntax; Lua applies them to single items only", command)
-        end
-        i = i + 1
-    end
-    local ok, err = pcall(string.find, "", pattern)
-    if not ok then
-        fail("%s: invalid pattern: %s", command, tostring(err))
-    end
-end
-
--- Lower-case a Lua pattern except class letters after `%`, matching against lower-cased lines.
-function M.lower_pattern(pattern)
-    return (pattern:gsub("(%%?)(.)", function(escape, c) return escape .. (escape == "" and c:lower() or c) end))
 end
 
 return M

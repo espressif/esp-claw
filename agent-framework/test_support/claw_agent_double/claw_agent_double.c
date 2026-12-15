@@ -396,7 +396,8 @@ esp_err_t __wrap_claw_agent_session_read_history(uint32_t id, size_t before, siz
     if (size < atomic_load(&claw_agent_double.history_min_bytes)) {
         return ESP_ERR_INVALID_SIZE;
     }
-    return snprintf(buffer, size, "%s", DOUBLE_EMPTY_HISTORY) < (int)size ? ESP_OK : ESP_ERR_INVALID_SIZE;
+    const char *document = claw_agent_double.history_json ? claw_agent_double.history_json : DOUBLE_EMPTY_HISTORY;
+    return snprintf(buffer, size, "%s", document) < (int)size ? ESP_OK : ESP_ERR_INVALID_SIZE;
 }
 
 void __wrap_claw_agent_event_free(claw_agent_event_t *event)

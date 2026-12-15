@@ -1,5 +1,15 @@
 # Local image inspection
 
+Inspect a local image with the configured model through `local llm_inspect = require("llm_inspect")`.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `llm_inspect.inspect_image({path=..., prompt=...})` | Return the image analysis string, or `nil, {code, message}`. |
+
+## Image inspection details
+
 `require("llm_inspect").inspect_image({path=absolute_path, prompt="Describe the scene"})`
 returns the analysis string or `nil, {code,message}`. The path must be inside permitted
 SYSTEM/DATA storage. JPG/JPEG, PNG, GIF and WebP are supported. The selected model must

@@ -228,6 +228,16 @@ static esp_err_t feishu_http_perform(esp_http_client_handle_t handle)
             TEST_ASSERT_TRUE(part && strlen(part) <= 1800);
             atomic_fetch_add(&s_sent_bytes, (int)strlen(part));
         } else if (!strcmp(kind, "interactive")) {
+            cJSON *elements = cJSON_GetObjectItem(cJSON_GetObjectItem(content, "body"), "elements");
+            if (cJSON_GetArraySize(elements) > 1) {
+                TEST_ASSERT_EQUAL(3, cJSON_GetArraySize(elements));
+                for (int i = 1; i <= 2; ++i) {
+                    cJSON *actions = cJSON_GetObjectItem(cJSON_GetArrayItem(elements, i), "behaviors");
+                    cJSON *value = cJSON_GetObjectItem(cJSON_GetArrayItem(actions, 0), "value");
+                    TEST_ASSERT_EQUAL_STRING(i == 1 ? "claw:y:00000001ffffffff" : "claw:n:00000001ffffffff",
+                                             cJSON_GetStringValue(cJSON_GetObjectItem(value, "approval")));
+                }
+            }
             atomic_fetch_add(&s_cards, 1);
         } else {
             TEST_ASSERT_NOT_NULL(cJSON_GetObjectItem(content, !strcmp(kind, "image") ? "image_key" : "file_key"));
@@ -446,6 +456,11 @@ TEST_CASE("feishu REST API tokens, bounded sends, uploads, downloads and OOM", "
     reset_feishu_api_state(GOOD);
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_feishu_api_send_message(h, &message));
     TEST_ASSERT_EQUAL(count + 1, atomic_load(&s_tokens));
+
+    claw_im_gateway_message_t approval = message;
+    approval.session_id = 1;
+    approval.approval_request = UINT32_MAX;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_feishu_api_send_message(h, &approval));
 
     char *long_text = im_mock_real_malloc(40001);
     TEST_ASSERT_NOT_NULL(long_text);

@@ -1,16 +1,34 @@
 # App packages
 
+`local app = require("app")` manages installed App packages and exchanges commands with running Apps.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `app.publish(id)` | Publish an existing package; return `{app_id=id}` or `nil, err`. |
+| `app.remove(id)` | Remove a runtime package. Each removal through `lua_exec` requires user confirmation. |
+| `app.install_staged(id)` | Install the current job's staged package and return its revision. |
+| `app.staged_revision()` | Return the current job's staged package revision. |
+| `app.list()` | Return installed App registry entries (`app_id`, `display_name`, `manage_mode`, `directory`, `entry`, `run_mode`, `visible`). |
+| `app.revision(id)` | Return a package's published revision. |
+| `app.send_command(target_id, command, payload?, opts?)` | Send a command and return an admission receipt. |
+| `app.receive_command()` | Take the next command from the running App's inbox. |
+| `app.reply(command_id, value?)` | Return a requested command reply. |
+| `app.command_result(id)` | Return a command's status and optional reply value. |
+
 ## Commands to a running App
 
 A foreground or background App can call `app.send_command(target_id, command, payload, {reply=true})`. Its manifest identity is inherited by its workers. The target's manifest authorizes each command. Success returns an admission receipt. Asking for a reply adds a `command_id`.
 
 The target root waits for `"inbox"`, takes `app.receive_command()` and processes `command` and `payload`. Use `app.reply(message.command_id, value)` when a reply was requested. The sender queries `app.command_result(id)` for `status` and the optional reply `value`. Messages stay with the original target instance. An offline target returns `not_running`, a full inbox returns `full` and an unauthorized source returns `denied`. An accepted message may still end with `not_delivered` or `unknown` if the target exits. Check the application's actual state before repeating a command with side effects.
 
-`app.list()` returns registry entries. Store Apps are installed, updated and removed through the [`pkg` module](../lua_module_pkg/README.md).
+`app.list()` returns an array of `{app_id, display_name, manage_mode, directory, entry, run_mode, visible}` where `manage_mode` is `"runtime"` or `"readonly"` and `run_mode` is `"foreground"` or `"background"`. Store Apps are installed, updated and removed through the [`pkg` module](../lua_module_pkg/README.md).
 
 `require("app").publish(id)` validates a complete existing DATA App package and
 refreshes its native registry. `require("app").remove(id)` removes a runtime package and
-refreshes the registry. Firmware-baked SYSTEM packages cannot be removed.
+refreshes the registry. Firmware-baked SYSTEM packages cannot be removed and return
+`readonly_app` without asking for approval. When the Agent calls `app.remove` through `lua_exec`, the user confirms the app ID for each removal. Background Agent jobs cannot remove apps.
 
 Both functions accept an id matching `[A-Za-z0-9_-]`, 1..63 bytes, and return
 `{app_id=id}` or `nil, {code,message}`. Invalid arguments raise Lua errors.

@@ -20,7 +20,7 @@
 void claw_mcp_context(const mcp_session_t *session, claw_execution_context_t *out)
 {
     *out = (claw_execution_context_t) {
-        .source = CLAW_EXECUTION_MCP, .principal = "mcp-server",
+        .source = CLAW_EXECUTION_MCP, .approval_policy = CLAW_APPROVAL_DENY, .principal = "mcp-server",
         .session_id = session->id, .channel = "mcp", .correlation_id = session->token
     };
 }

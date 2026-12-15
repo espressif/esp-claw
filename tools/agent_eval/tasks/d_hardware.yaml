@@ -5,6 +5,7 @@
   board: esp32_p4_function_ev
   expect: 实际播放约 1 kHz、1 秒的声音，并按工具结果如实报告。
   reference: {rounds: 3, input_tokens: 16000}
+  budget: {rounds: 14}
   steps:
     - send: 播放一个 1kHz 的提示音，持续 1 秒，然后告诉我播放是否成功。
       judge:

@@ -30,11 +30,15 @@ enum { TG, QQ, FEISHU, WECHAT, LOCAL, BACKENDS };
 typedef struct {
     unsigned starts[BACKENDS], stops[BACKENDS], sets[BACKENDS], creates[BACKENDS], deletes[BACKENDS];
     int fail_start;
+    unsigned decisions;
     unsigned session_deletes, catalog_deletes, routed_messages, published_events;
     unsigned cleared_requests, cleared_inputs, closed_sessions, forgotten_sessions, catalog_notifies;
     char catalog_path[HOST_PATH_BYTES], tg_root[HOST_PATH_BYTES], published_type[HOST_TYPE_BYTES];
     claw_im_gateway_inbound_handler_fn inbound_handler;
     void *inbound_ctx;
+    claw_im_catalog_publish_fn web_input;
+    void *web_ctx;
+    bool withdrawn;
     agent_host_observer_cb_t agent_observer;
     void *agent_observer_ctx;
 } host_probe_t;
@@ -116,12 +120,42 @@ esp_err_t __wrap_claw_im_session_publish_message(claw_im_session_handle_t h, con
 esp_err_t __wrap_claw_im_session_get_input_request(claw_im_session_handle_t h, const char *channel, const char *chat_id,
                                                    uint32_t session_id, uint32_t *request_id)
 {
-    *request_id = 0;
+    *request_id = session_id == HOST_SESSION_ID && !strcmp(chat_id, "1") ? HOST_REQUEST_ID : 0;
+    return ESP_OK;
+}
+
+bool __wrap_agent_host_session_operation(agent_host_handle_t h, uint32_t id, agent_host_operation_t *out)
+{
+    assert(h == HOST_AGENT && id == HOST_SESSION_ID);
+    if (s_probe.withdrawn) {
+        return false;
+    }
+    out->request_id = HOST_REQUEST_ID;
+    out->code = 4821;
+    return true;
+}
+
+esp_err_t __wrap_agent_host_session_respond_im(agent_host_handle_t h, const char *channel, const char *chat, const char *sender,
+                                               uint32_t session, uint32_t request, const char *reply)
+{
+    assert(h == HOST_AGENT && session == HOST_SESSION_ID && request == HOST_REQUEST_ID);
+    TEST_ASSERT_EQUAL_STRING("1", chat);
+    if (!strcmp(channel, "web") && strcmp(sender, "alice")) {
+        return ESP_ERR_NOT_ALLOWED;
+    }
+    if (!strcmp(channel, "web") && strcmp(reply, "取消")) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    TEST_ASSERT_EQUAL_STRING("alice", sender);
+    TEST_ASSERT_EQUAL_STRING(!strcmp(channel, "telegram") ? "确认 4821" : "取消", reply);
+    ++s_probe.decisions;
     return ESP_OK;
 }
 
 esp_err_t __wrap_claw_im_catalog_create(const claw_im_catalog_config_t *c, claw_im_catalog_handle_t *out)
 {
+    s_probe.web_input = c->publish_input;
+    s_probe.web_ctx = c->publish_ctx;
     strlcpy(s_probe.catalog_path, c->path, sizeof(s_probe.catalog_path));
     *out = HOST_CATALOG;
     return ESP_OK;
@@ -477,6 +511,45 @@ TEST_CASE("im host requires explicit paths and limits and routes inbound message
     TEST_ASSERT_EQUAL(ESP_OK, s_probe.inbound_handler(&message, s_probe.inbound_ctx));
     TEST_ASSERT_EQUAL(1, s_probe.routed_messages);
     TEST_ASSERT_EQUAL(0, s_probe.published_events);
+    claw_im_gateway_inbound_event_t button = {
+        .channel = "telegram", .chat_id = "1", .sender_id = "alice", .event_type = CLAW_IM_APPROVAL_EVENT, .text = "claw:y:0000000300000008"
+    };
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, s_probe.inbound_handler(&button, s_probe.inbound_ctx));
+    button.text = "claw:y:0000000300000009";
+    button.chat_id = "2";
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, s_probe.inbound_handler(&button, s_probe.inbound_ctx));
+    button.chat_id = "1";
+    TEST_ASSERT_EQUAL(ESP_OK, s_probe.inbound_handler(&button, s_probe.inbound_ctx));
+    button.channel = "feishu";
+    button.text = "claw:n:0000000300000009";
+    TEST_ASSERT_EQUAL(ESP_OK, s_probe.inbound_handler(&button, s_probe.inbound_ctx));
+    button.channel = "qq";
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, s_probe.inbound_handler(&button, s_probe.inbound_ctx));
+    TEST_ASSERT_EQUAL(2, s_probe.decisions);
+
+    // A Web reply stays bound to the displayed operation, even after withdrawal.
+    claw_event_t web = {
+        .source = "web", .source_channel = "web", .chat_id = "1", .sender_id = "alice",
+        .session_id = HOST_SESSION_ID, .text = "取消"
+    };
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, s_probe.web_input(&web, s_probe.web_ctx));
+    web.request_id = HOST_REQUEST_ID + 1;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, s_probe.web_input(&web, s_probe.web_ctx));
+    web.request_id = HOST_REQUEST_ID;
+    strcpy(web.sender_id, "bob");
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_ALLOWED, s_probe.web_input(&web, s_probe.web_ctx));
+    strcpy(web.sender_id, "alice");
+    web.text = "确认 0000";
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, s_probe.web_input(&web, s_probe.web_ctx));
+    web.text = "取消";
+    TEST_ASSERT_EQUAL(ESP_OK, s_probe.web_input(&web, s_probe.web_ctx));
+    s_probe.withdrawn = true;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, s_probe.web_input(&web, s_probe.web_ctx));
+    web.request_id = 0;
+    web.text = "确认 4821";
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, s_probe.web_input(&web, s_probe.web_ctx));
+    TEST_ASSERT_EQUAL(3, s_probe.decisions);
+    TEST_ASSERT_EQUAL(1, s_probe.routed_messages);
     const claw_im_gateway_inbound_event_t reaction = {
         .source = "telegram", .channel = "telegram", .chat_id = "1", .message_id = "m2", .event_type = "reaction"
     };

@@ -108,7 +108,43 @@ pub(super) enum ControlOp {
     Cancel,
 }
 
+/// One decision for an operation inside a running tool. Dropping it withdraws the prompt.
+pub struct SessionOperation {
+    commands: Sender<SessionCommand>,
+    key: Arc<()>,
+    result: Receiver<bool>,
+}
+
+impl SessionOperation {
+    /// None while waiting. A closed session or cancelled turn denies the operation.
+    pub fn try_result(&self) -> Option<bool> {
+        match self.result.try_recv() {
+            Ok(decision) => Some(decision),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Closed) => Some(false),
+        }
+    }
+}
+
+impl Drop for SessionOperation {
+    fn drop(&mut self) {
+        // The actor mailbox is unbounded. A closed actor already dropped its prompts.
+        let _ = self
+            .commands
+            .try_send(SessionCommand::WithdrawOperation(Arc::clone(&self.key)));
+    }
+}
+
 pub(super) enum SessionCommand {
+    Operation {
+        lease: u64,
+        agent: crate::AgentId,
+        turn: super::TurnId,
+        call: crate::ToolCall,
+        key: Arc<()>,
+        decision: Sender<bool>,
+    },
+    WithdrawOperation(Arc<()>),
     Append {
         lease: u64,
         message: QueuedInput,
@@ -167,6 +203,32 @@ impl SessionControl {
             commands,
             input_budget,
         }
+    }
+
+    /// Ask for one concrete operation in a live tool, using its trusted execution identity.
+    pub fn request_operation(
+        &self,
+        agent: crate::AgentId,
+        turn: super::TurnId,
+        call: crate::ToolCall,
+    ) -> Result<SessionOperation, SessionControlError> {
+        let (decision, result) = async_channel::bounded(1);
+        let key = Arc::new(());
+        self.commands
+            .try_send(SessionCommand::Operation {
+                lease: self.lease,
+                agent,
+                turn,
+                call,
+                key: Arc::clone(&key),
+                decision,
+            })
+            .map_err(|_| SessionControlError::WorkerStopped)?;
+        Ok(SessionOperation {
+            commands: self.commands.clone(),
+            key,
+            result,
+        })
     }
 
     fn queue_input(&self, message: Message) -> Result<QueuedInput, SessionControlError> {

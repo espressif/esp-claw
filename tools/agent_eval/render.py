@@ -154,6 +154,11 @@ def _header(report: dict) -> str:
              '工具 schema：' + (', '.join(f'<a href="tools/{_e(i)}.json">{_e(i)}</a>（{len(t)} 个工具，'
                                         f'{sum(x["chars"] for x in t)} 字符）'
                                         for i, t in design.get('tool_sets', {}).items()) or '-'),
+             '技能目录：' + (', '.join(f'<a href="skills/{_e(i)}.txt">{_e(i)}</a>（{len(s)} 个技能）'
+                                   for i, s in design.get('skill_catalogs', {}).items()) or '-'),
+             *(f'内存漂移 {_e(name)}（运行结束减开始，KiB）：' + (', '.join(
+                 f'{_e(k)} {v / KIB:+.1f}' for k, v in drift.items()) if drift is not None else '设备重启或离线')
+               for name, drift in (report.get('memory_drift') or {}).items()),
              f'中止：{_e(report.get("aborted") or "无")}', f'逐条轨迹：<a href="{REVIEW_FILE}">{REVIEW_FILE}</a>']
     return '<ul>' + ''.join(f'<li>{item}</li>' for item in items) + '</ul>'
 

@@ -7,7 +7,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 源码：<LinkToSource relativePath="application/edge_agent/main/app_lua_modules.c" />
 
-固件向 Agent 暴露 `lua_exec`、`lua_run`、`lua_jobs` 和 `lua_stop`。脚本通过 `require("module")` 调用具体 API。Rust 框架保留自己的 Skill、对话和子 Agent 工具。
+固件向 Agent 暴露 `lua_exec`、`lua_run` 和 `lua_jobs`。脚本通过 `require("module")` 调用具体 API。Rust 框架保留自己的 Skill、对话和子 Agent 工具。
 
 路由脚本、App、控制台和模型工具共用原生 Lua runtime。持久会话、网络连接、调度和队列属于原生服务；Lua VM 借用其接口。
 

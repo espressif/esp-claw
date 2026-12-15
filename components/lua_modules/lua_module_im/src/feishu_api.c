@@ -286,6 +286,31 @@ esp_err_t claw_im_feishu_api_send_text(claw_im_feishu_api_handle_t h, const claw
     return ESP_OK;
 }
 
+static bool approval_button(cJSON *elements, const claw_im_gateway_message_t *m, bool allow)
+{
+    cJSON *button = cJSON_CreateObject();
+    if (!button || !cJSON_AddItemToArray(elements, button)) {
+        cJSON_Delete(button);
+        return false;
+    }
+    cJSON *text = cJSON_AddObjectToObject(button, "text");
+    cJSON *actions = cJSON_AddArrayToObject(button, "behaviors");
+    cJSON *callback = cJSON_CreateObject();
+    if (!actions || !callback || !cJSON_AddItemToArray(actions, callback)) {
+        cJSON_Delete(callback);
+        return false;
+    }
+    char data[CLAW_IM_APPROVAL_BYTES];
+    claw_im_approval_button(m, allow, data);
+    cJSON *value = cJSON_AddObjectToObject(callback, "value");
+    return text && value && cJSON_AddStringToObject(button, "tag", "button") &&
+           cJSON_AddStringToObject(button, "type", allow ? "primary" : "default") &&
+           cJSON_AddStringToObject(text, "tag", "plain_text") &&
+           cJSON_AddStringToObject(text, "content", allow ? "允许一次" : "拒绝") &&
+           cJSON_AddStringToObject(callback, "type", "callback") && cJSON_AddStringToObject(value, "approval", data) &&
+           cJSON_AddBoolToObject(value, "direct", !strncmp(m->chat_id, "ou_", 3));
+}
+
 esp_err_t claw_im_feishu_api_send_message(claw_im_feishu_api_handle_t h, const claw_im_gateway_message_t *m)
 {
     if (!h || !valid_message(m)) {
@@ -300,8 +325,15 @@ esp_err_t claw_im_feishu_api_send_message(claw_im_feishu_api_handle_t h, const c
             (elements = cJSON_AddArrayToObject(body, "elements"))) {
         element = cJSON_CreateObject();
         if (element && cJSON_AddItemToArray(elements, element)) {
-            if (cJSON_AddStringToObject(element, "tag", "markdown") &&
-                    cJSON_AddStringToObject(element, "content", m->message)) {
+            if (m->approval_request) {
+                cJSON *text = cJSON_AddObjectToObject(element, "text");
+                if (text && cJSON_AddStringToObject(element, "tag", "div") && cJSON_AddStringToObject(text, "tag", "plain_text") &&
+                        cJSON_AddStringToObject(text, "content", m->message) &&
+                        approval_button(elements, m, true) && approval_button(elements, m, false)) {
+                    err = ESP_OK;
+                }
+            } else if (cJSON_AddStringToObject(element, "tag", "markdown") &&
+                       cJSON_AddStringToObject(element, "content", m->message)) {
                 err = ESP_OK;
             }
         } else {

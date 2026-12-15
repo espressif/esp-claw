@@ -1,6 +1,27 @@
 # Scheduler
 
-`local scheduler = require("scheduler")` accesses the host's native scheduler. Schedules survive Lua jobs. The host enables the service separately from module visibility.
+`local scheduler = require("scheduler")` accesses persistent schedules through the host service.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `scheduler.list()` | Return schedules and runtime state. |
+| `scheduler.get(id)` | Return one schedule entry. |
+| `scheduler.add(item)` | Save a new complete schedule definition. |
+| `scheduler.update(item)` | Replace an existing schedule definition. |
+| `scheduler.remove(id)` | Remove a schedule. |
+| `scheduler.enable(id, enabled)` | Enable or disable a schedule. |
+| `scheduler.pause(id)` | Pause a schedule. |
+| `scheduler.resume(id)` | Resume a schedule. |
+| `scheduler.reload()` | Reload stored definitions. |
+| `scheduler.trigger(id)` | Publish a schedule event and return an accepted receipt. |
+
+## Schedule operations
+
+Schedules survive Lua jobs. The host enables the service separately from module visibility.
+
+## Details
 
 - `list()` returns an array of entries and runtime state; `get(id)` returns one entry.
 - `add(item)` / `update(item)` accept a complete table, with required `id` and `kind` (`once`, `interval`, or `cron`). Updates replace the definition. `enabled` defaults to true.

@@ -8,6 +8,7 @@ type ComposerProps = {
   files: string[];
   canSend: boolean;
   uploading: boolean;
+  awaitingApproval: boolean;
   running: boolean;
   stopping: boolean;
   canStop: boolean;
@@ -71,7 +72,7 @@ export const ChatComposer: Component<ComposerProps> = (props) => {
           type="button"
           class="shell-icon"
           aria-label={t('webimAttach')}
-          disabled={props.uploading || props.files.length >= 4}
+          disabled={props.awaitingApproval || props.uploading || props.files.length >= 4}
           onClick={props.onAttach}
         >
           <Show when={props.uploading} fallback={<ImagePlus size={21} />}>

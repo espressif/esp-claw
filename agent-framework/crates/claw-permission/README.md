@@ -36,7 +36,7 @@ Re-exported from the crate root:
 |------|------|
 | `Action` | What a call *does*: `verb` (stable action label), optional `resource`, and `risk`. `signature()` is the stable `verb[:resource]` key a grant is scoped to. |
 | `Resource` | The target an action touches (`Path` / `Host` / `Agent`), part of the grant signature so an approval is scoped to *that* resource. |
-| `RiskClass` | `Safe < Low < Moderate < High`, ordered so policies can threshold on it. |
+| `RiskClass` | `Safe < Low < Moderate < High < Critical`, ordered so policies can threshold on it. `PermissionLevel::AllowAll` still asks for `Critical` actions, such as a device restart, and `Deny` refuses them. |
 | `PermissionDecision` | The verdict: `Allow`, `Ask { reason }`, or `Deny { reason }`. |
 | `PermissionPolicy` | The policy trait — pure classification, no side effects. Object-safe, so a chain holds `Box<dyn PermissionPolicy>`. |
 | `PermissionRequest` | One action to evaluate. Agent identity is not carried (no built-in policy keys on it); add it back as borrowed primitives if a policy needs the acting principal, keeping this crate below `claw-core`. |

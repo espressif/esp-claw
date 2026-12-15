@@ -11,16 +11,15 @@ use serde_json::json;
 use crate::agent::tools::helper::optional_string_argument;
 use crate::agent::BaseAgentState;
 
-/// Build the always-visible discovery group over a [`ToolSet`](claw_tool::ToolSet)
-/// bridge. All other registered groups remain hidden until `tool_load` reveals
-/// one for the next turn.
+/// Build the discovery group over a [`ToolSet`](claw_tool::ToolSet) bridge.
+/// The set offers it only while hidden groups exist; each stays hidden until
+/// `tool_load` reveals it for the next turn.
 pub(super) fn discovery_tools(
     discovery: ToolDiscoveryHandle,
     state: DurableState<BaseAgentState>,
 ) -> ToolGroup {
-    ToolGroup::new(
+    ToolGroup::discovery(
         "tool_discovery",
-        true,
         [
             Tool::from_sync(ToolSearchTool {
                 discovery: discovery.clone(),

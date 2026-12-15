@@ -1,3 +1,4 @@
+import { ModelField } from '../components/system/ModelField';
 import {
   For,
   Show,
@@ -1067,7 +1068,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                         </For>
                       </div>
                     </div>
-                    <TextInput
+                    <ModelField
                       label={
                         <>
                           {t('llmModel')}
@@ -1081,7 +1082,11 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                         </>
                       }
                       value={llmForm.llm_model}
-                      onInput={(event) => setLlmForm('llm_model', event.currentTarget.value)}
+                      onChange={(value) => setLlmForm('llm_model', value)}
+                      baseUrl={llmForm.llm_base_url}
+                      backendType={llmForm.llm_backend_type}
+                      authType={llmForm.llm_auth_type}
+                      apiKey={llmForm.llm_api_key}
                     />
                     <TextInput
                       type="password"

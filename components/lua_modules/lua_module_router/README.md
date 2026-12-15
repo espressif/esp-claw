@@ -3,6 +3,25 @@
 `require("router")` manages persistent event rules and queued events. The host
 owns the router and its worker; Lua cannot stop or destroy the service.
 
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `router.list()` | Return all rule definitions. |
+| `router.get(id)` | Return one rule definition. |
+| `router.snapshot()` | Return `{rules, revision}` from one version. |
+| `router.replace(rules, revision)` | Replace rules if the revision is current. |
+| `router.stats()` | Return queue, execution, snapshot, and revision counts. |
+| `router.add(rule)` | Append a rule with a unique ID. |
+| `router.insert_before(rule, before_rule_id)` | Insert a rule before an existing rule. |
+| `router.update(rule)` | Replace an existing rule definition. |
+| `router.remove(id)` | Delete a rule definition. |
+| `router.reload()` | Reload saved rules. |
+| `router.cancel(event_id)` | Request cancellation of an event. |
+| `router.purge(event_type?, source?)` | Cancel matching queued or parked events; return a cancellation count. |
+| `router.result(event_id)` | Return an event's terminal receipt or pending status. |
+| `router.last_result()` | Return the latest processed event's result. |
+
 The `message_rules` Skill describes how to add a message shortcut that keeps normal Agent replies.
 
 ## Rules and receipts

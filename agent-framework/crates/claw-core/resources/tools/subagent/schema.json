@@ -1,0 +1,25 @@
+{
+  "type": "function",
+  "function": {
+    "name": "subagent",
+    "description": "Manage your subagents. list: the kinds you may spawn, plus your active subagents and finished background ones whose results you have not accepted yet, each with id, kind, depth, and status. watch: one subagent's current state. interrupt: stop a subagent's active task and send it message as a new task; an idle subagent gets it immediately. delete: stop and remove a subagent with its whole subtree. Only subagents in your own subtree can be targeted.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": ["list", "watch", "interrupt", "delete"]
+        },
+        "agent": {
+          "type": "string",
+          "description": "watch/interrupt/delete: the subagent id (e.g. \"agent-7\") returned by subagent_spawn or list."
+        },
+        "message": {
+          "type": "string",
+          "description": "interrupt: the new task input."
+        }
+      },
+      "required": ["action"]
+    }
+  }
+}

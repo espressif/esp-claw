@@ -2,7 +2,18 @@
 
 This module describes how to read raw samples and calibrated millivolts from an ADC-capable GPIO in Lua.
 
-## How to call
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `adc.new(gpio, config?)` | Open an ADC channel handle (`config = {atten?, bitwidth?}`). |
+| `ch:read_raw()` | Return current raw ADC sample as an integer. |
+| `ch:read_mv()` | Return calibrated voltage in millivolts (raises if unavailable). |
+| `ch:is_calibrated()` | Return whether calibrated millivolt reads are available. |
+| `ch:get_config()` | Return `{ gpio, atten, bitwidth }`. |
+| `ch:close()` | Release the channel handle (or use `<close>`). |
+
+## Details
 - Import it with `local adc = require("adc")`
 - Create a channel with `local ch = adc.new(gpio[, config])`
   - `gpio`: a GPIO number wired to an ADC-capable pad. ADC unit and

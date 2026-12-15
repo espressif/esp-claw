@@ -1,3 +1,4 @@
+import { ModelField } from '../components/system/ModelField';
 import { ConfigApplyStatus } from '../components/ui/ConfigApplyStatus';
 import { createEffect, createMemo, createSignal, Show, type Component } from 'solid-js';
 import { t } from '../i18n';
@@ -386,7 +387,7 @@ export const LlmPage: Component = () => {
                 value={tab.form.llm_api_key}
                 onInput={(event) => tab.setForm('llm_api_key', event.currentTarget.value)}
               />
-              <TextInput
+              <ModelField
                 label={
                   <>
                     {t('llmModel')}
@@ -400,7 +401,11 @@ export const LlmPage: Component = () => {
                   </>
                 }
                 value={tab.form.llm_model}
-                onInput={(event) => tab.setForm('llm_model', event.currentTarget.value)}
+                onChange={(value) => tab.setForm('llm_model', value)}
+                baseUrl={tab.form.llm_base_url}
+                backendType={tab.form.llm_backend_type}
+                authType={tab.form.llm_auth_type}
+                apiKey={tab.form.llm_api_key}
               />
               <TextInput
                 label={t('llmMaxTokens')}

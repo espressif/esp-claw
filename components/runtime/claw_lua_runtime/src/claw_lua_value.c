@@ -18,6 +18,7 @@
 #define VALUE_MAX_DEPTH 64
 #define VALUE_MAX_SAFE_INTEGER 9007199254740991.0
 #define VALUE_MAX_ENCODE_BYTES (256 * 1024)
+#define VALUE_TOSTRING_MAX 1024
 #define VALUE_ARRAY_MT "claw.json.array"
 #define VALUE_OBJECT_MT "claw.json.object"
 #define VALUE_GUARD_MT "claw.json.guard"
@@ -117,11 +118,15 @@ static bool value_has_tag(lua_State *L, int index, const char *name)
     return equal;
 }
 
+static int value_tostring(lua_State *L);
+
 static void value_set_tag(lua_State *L, const char *name)
 {
     if (luaL_newmetatable(L, name)) {
         lua_pushstring(L, name);
         lua_setfield(L, -2, "__metatable");
+        lua_pushcfunction(L, value_tostring);
+        lua_setfield(L, -2, "__tostring");
     }
     lua_setmetatable(L, -2);
 }
@@ -291,6 +296,66 @@ claw_lua_value_error_t claw_lua_json_write(lua_State *L, int index, claw_lua_val
     }
     value_writer_t writer = {.write = write, .ctx = ctx};
     return value_write(L, index, 0, &writer);
+}
+
+typedef struct {
+    char data[VALUE_TOSTRING_MAX];
+    size_t length;
+    bool truncated;
+} value_preview_t;
+
+static bool value_preview_write(void *ctx, const char *data, size_t length)
+{
+    value_preview_t *preview = ctx;
+    size_t remaining = VALUE_TOSTRING_MAX - preview->length;
+    if (length > remaining) {
+        if (remaining) {
+            memcpy(preview->data + preview->length, data, remaining);
+            preview->length += remaining;
+        }
+        preview->truncated = true;
+        return false;
+    }
+    memcpy(preview->data + preview->length, data, length);
+    preview->length += length;
+    return true;
+}
+
+static size_t value_utf8_prefix(const char *s, size_t limit)
+{
+    size_t i = 0;
+    while (i < limit) {
+        unsigned char c = (unsigned char)s[i];
+        size_t step = c < 0x80 ? 1 : (c & 0xe0) == 0xc0 ? 2 : (c & 0xf0) == 0xe0 ? 3 : 4;
+        if (i + step > limit) {
+            break;
+        }
+        i += step;
+    }
+    return i;
+}
+
+// Render JSON-tagged tables as bounded JSON when printed; fall back to pointer text if mutated with non-JSON values.
+static int value_tostring(lua_State *L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    value_preview_t *preview = lua_newuserdatauv(L, sizeof(*preview), 0);
+    preview->length = 0;
+    preview->truncated = false;
+    claw_lua_value_error_t err = claw_lua_json_write(L, 1, value_preview_write, preview);
+    if (err == CLAW_LUA_VALUE_OK) {
+        lua_pushlstring(L, preview->data, preview->length);
+        return 1;
+    }
+    if (preview->truncated) {
+        size_t kept = value_utf8_prefix(preview->data, preview->length);
+        lua_pushlstring(L, preview->data, kept);
+        lua_pushliteral(L, "...");
+        lua_concat(L, 2);
+        return 1;
+    }
+    lua_pushfstring(L, "%s: %p", value_has_tag(L, 1, VALUE_ARRAY_MT) ? VALUE_ARRAY_MT : VALUE_OBJECT_MT, lua_topointer(L, 1));
+    return 1;
 }
 
 const char *claw_lua_value_error_name(claw_lua_value_error_t error)

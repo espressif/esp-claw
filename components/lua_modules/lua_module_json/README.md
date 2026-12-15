@@ -2,6 +2,18 @@
 
 This module provides JSON encode and decode helpers for Lua scripts.
 
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `json.encode(value)` | Serialize a Lua value to a compact JSON string. |
+| `json.decode(text)` | Parse a JSON string into a Lua value (`json.null` for null). |
+| `json.array(table)` | Tag a table to encode as a JSON array (including `{}`). |
+| `json.object(table)` | Tag a table to encode as a JSON object. |
+| `json.null` | Sentinel representing JSON `null` inside Lua tables. |
+
+## Example
+
 ```lua
 local json = require("json")
 
@@ -15,7 +27,7 @@ local data = json.decode(text)
 print(data.ok, data.list[3])
 ```
 
-## API
+## Details
 
 ### `json.encode(value) -> string`
 

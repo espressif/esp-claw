@@ -27,6 +27,49 @@ static bool add_counter(cJSON *json, const char *key, uint64_t value)
     return add_string(json, key, text);
 }
 
+static char *operation_message(const agent_host_event_t *view, const claw_agent_tool_call_event_t *call)
+{
+    if (!view->approval_code || !view->route || !call->name || !call->arguments_json) {
+        return NULL;
+    }
+    cJSON *args = cJSON_Parse(call->arguments_json);
+    char *detail = NULL, *text = NULL;
+    const char *channel = view->route->channel;
+    bool buttons = !strcmp(channel, "telegram") || !strcmp(channel, "feishu");
+    const char *reason = cJSON_GetStringValue(cJSON_GetObjectItem(args, "reason"));
+    const char *app = cJSON_GetStringValue(cJSON_GetObjectItem(args, "app_id"));
+    const char *root = cJSON_GetStringValue(cJSON_GetObjectItem(args, "data_root"));
+    const cJSON *delay = cJSON_GetObjectItem(args, "delay_ms");
+    if (!strcmp(call->name, "system.restart") && cJSON_IsNumber(delay) && reason) {
+        if (asprintf(&detail, "设备将在 %d 毫秒后重启，连接会暂时中断。\n原因：%s", delay->valueint, reason) < 0) {
+            detail = NULL;
+        }
+    } else if (!strcmp(call->name, "app.remove") && app) {
+        if (asprintf(&detail, "删除应用「%s」？", app) < 0) {
+            detail = NULL;
+        }
+    } else if (!strcmp(call->name, "storage.format_data") && root) {
+        if (asprintf(&detail, "清空 DATA（%s）的全部文件并重启设备？此操作不可撤销。", root) < 0) {
+            detail = NULL;
+        }
+    }
+    cJSON_Delete(args);
+    if (detail) {
+        char reply[96];
+        if (buttons) {
+            strlcpy(reply, "请发起人点击下方按钮。", sizeof(reply));
+        } else {
+            snprintf(reply, sizeof(reply), "请发起人回复「确认 %u」或「取消」。", (unsigned)view->approval_code);
+        }
+        if (asprintf(&text, "操作确认（60 秒内有效）\n%s\n%s", detail, reply) < 0) {
+            text = NULL;
+        }
+        free(detail);
+        detail = NULL;
+    }
+    return text;
+}
+
 static char *permission_message(const claw_agent_input_requested_event_t *request)
 {
     const char *name = request->tool_call.name ? request->tool_call.name : "unknown";
@@ -36,8 +79,7 @@ static char *permission_message(const claw_agent_input_requested_event_t *reques
             strlen(reason) > PERMISSION_MESSAGE_MAX) {
         return NULL;
     }
-    const char *format =
-        "Permission approval needed:\nTool: %s\nArguments: %s\nReason: %s\n\nReply with approval or rejection.";
+    const char *format = "Permission approval needed:\nTool: %s\nArguments: %s\nReason: %s\n\nReply with approval or rejection.";
     int size = snprintf(NULL, 0, format, name, args, reason);
     if (size < 0 || size > PERMISSION_MESSAGE_MAX) {
         return NULL;
@@ -65,17 +107,18 @@ static esp_err_t translate(const agent_host_event_t *view, agent_host_router_eve
         break;
     case CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED: {
         const claw_agent_input_requested_event_t *r = &raw->data.input_requested;
-        if (!r->request_id || r->kind != CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL) {
+        bool operation = r->kind == CLAW_AGENT_INPUT_REQUEST_KIND_OPERATION_APPROVAL;
+        if (!r->request_id || (!operation && r->kind != CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL)) {
             return ESP_ERR_INVALID_ARG;
         }
         kind = "input_requested";
         type = "out_message";
         content = "input_request";
-        routed->text = permission_message(r);
+        routed->text = operation ? operation_message(view, &r->tool_call) : permission_message(r);
         event->text = routed->text;
         event->request_id = r->request_id;
         ok = routed->text && add_counter(payload, "request_id", r->request_id) &&
-             add_string(payload, "input_kind", "permission_approval") &&
+             add_string(payload, "input_kind", operation ? "operation_approval" : "permission_approval") &&
              add_string(payload, "tool_call_id", r->tool_call.id) && add_string(payload, "tool_name", r->tool_call.name) &&
              add_string(payload, "arguments_json", r->tool_call.arguments_json) && add_string(payload, "reason", r->reason);
         break;

@@ -63,6 +63,7 @@ pub claw_tool::ToolExecutionContext::session_id: u32
 pub claw_tool::ToolExecutionContext::turn_id: u32
 pub struct claw_tool::ToolGroup
 impl claw_tool::ToolGroup
+pub fn claw_tool::ToolGroup::discovery(impl core::convert::Into<alloc::string::String>, impl core::iter::traits::collect::IntoIterator<Item = claw_tool::Tool>) -> Self
 pub fn claw_tool::ToolGroup::id(&self) -> &str
 pub fn claw_tool::ToolGroup::new(impl core::convert::Into<alloc::string::String>, bool, impl core::iter::traits::collect::IntoIterator<Item = claw_tool::Tool>) -> Self
 pub struct claw_tool::ToolGroupCatalog

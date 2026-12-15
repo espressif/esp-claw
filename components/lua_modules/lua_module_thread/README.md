@@ -3,6 +3,25 @@
 `thread` starts and manages Lua jobs and provides named queues, semaphores,
 and locks shared between independent async jobs.
 
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `thread.run(path, args, opts)` | Run a child VM synchronously and return its value or `nil, {code, message}`. |
+| `thread.start(path, args, opts)` | Submit an async child job and return `{job_id, status="accepted", watch?}`. |
+| `thread.list(status?)` | List visible jobs, optionally filtered by status. |
+| `thread.get(job_id_or_name)` | Return job snapshot with `status` and terminal `value`, `error`, or `result_ref`. |
+| `thread.tail(job_id_or_name, since_seq, max_bytes)` | Return job log chunk with `log_encoding` and `log_truncated`. |
+| `thread.stop(job_id_or_name)` | Request cooperative cancellation and return a snapshot. |
+| `thread.ipc.open(job_id)`, `thread.ipc.self()` | Open a job mailbox sender or get the current VM endpoint (`send`, `recv`, `recv_into`). |
+| `thread.ipc.buffer(cap)`, `thread.ipc.bytes(buf, n)` | Allocate a transfer buffer or copy `n` bytes to a Lua string. |
+| `thread.ipc.wait(sources, timeout_ms?)`, `thread.ipc.deadline(ms)` | Wait for ready sources (`inbox`, `lvgl`, `stream`, `driver`, `cancel`, watches). |
+| `thread.ipc.report_progress(val)`, `thread.ipc.request_cancel(id)`, `thread.ipc.cancel_requested()` | Publish JSON progress or signal/poll cooperative cancellation. |
+| `thread.ipc.stream_writer(job_id)` | Acquire a single-writer byte stream (`write`, `close`, `stats`). |
+| `thread.sync.queue_create(name, opts)`, `queue_send`, `queue_recv`, `queue_delete` | Create, send to, receive from, or delete a named byte queue. |
+| `thread.sync.sem_create(name, opts)`, `sem_give`, `sem_take`, `sem_delete` | Create, give, take, or delete a named counting semaphore. |
+| `thread.sync.lock_create(name)`, `lock`, `unlock`, `lock_delete` | Create, acquire, release, or delete a named mutex lock. |
+
 ## Instance-bound IPC
 
 `thread.start(path, args, {inbox=true, watch=true})` provisions the mailbox and observer before returning its `{job_id,status,watch}` receipt. The default is eight 256-byte slots. Use `inbox={depth=4,item_size=512}` to change it. The maxima are 32 slots and 4096 bytes per slot. Admission charges the slots to the job family's shared allocation budget.
@@ -33,7 +52,7 @@ end
 
 Progress sequences and dropped-byte counters use Lua integers. Counts above the build's maximum Lua integer are returned as exact decimal strings.
 
-## API
+## Details
 
 ### `thread`
 

@@ -28,6 +28,8 @@
 #define LUA_VM_CANCEL_MESSAGE "execution cancelled"
 #define LUA_VM_DEADLINE_MESSAGE "execution deadline exceeded"
 #define LUA_VM_OUTPUT_BUFFER_BYTES 512
+// Start the next collection cycle as soon as one ends.
+#define LUA_VM_GC_PAUSE 100
 #ifdef CONFIG_CLAW_LUA_CONSOLE_OUTPUT
 #define LUA_VM_CONSOLE_OUTPUT 1
 #else
@@ -157,6 +159,78 @@ const claw_execution_context_t *claw_lua_runtime_context(lua_State *L)
 {
     const claw_lua_vm_call_t *call = claw_lua_vm_call(L);
     return call ? call->context : NULL;
+}
+
+#define LUA_APPROVAL_POLL_MS 50
+#define LUA_APPROVAL_TIMEOUT_US (INT64_C(60) * 1000000)
+
+static void resume_deadline(claw_lua_vm_t *vm, int64_t elapsed)
+{
+    if (vm->call.deadline_us) {
+        vm->call.deadline_us += elapsed;
+        int64_t limit = vm->call.context->deadline_us;
+        if (limit && vm->call.deadline_us > limit) {
+            vm->call.deadline_us = limit;
+        }
+    }
+}
+
+static const char *approval_wait(lua_State *L, claw_lua_vm_t *vm, const char *api, const char *args)
+{
+    claw_lua_approval_t *approval = vm->call.approval;
+    int64_t started = esp_timer_get_time();
+    int64_t deadline = vm->call.deadline_us;
+    // Suspend only the script budget. The outer host deadline and cancellation stay live.
+    vm->call.deadline_us = vm->call.context->deadline_us;
+    esp_err_t result = ESP_ERR_NOT_FINISHED;
+    while (!claw_lua_runtime_stop_requested(L) && esp_timer_get_time() - started < LUA_APPROVAL_TIMEOUT_US) {
+        result = approval->poll(api, args, approval->ctx);
+        if (result != ESP_ERR_NOT_FINISHED ||
+                claw_lua_wait_any_try(L, NULL, 0, LUA_APPROVAL_POLL_MS, NULL) == CLAW_LUA_WAIT_STOPPED) {
+            break;
+        }
+    }
+    if (result == ESP_ERR_NOT_FINISHED) {
+        (void)approval->poll(NULL, NULL, approval->ctx);
+    }
+    int64_t elapsed = esp_timer_get_time() - started;
+    approval->waited_us += elapsed;
+    vm->call.deadline_us = deadline;
+    resume_deadline(vm, elapsed);
+    claw_lua_runtime_check_interrupt(L);
+    if (elapsed >= LUA_APPROVAL_TIMEOUT_US) {
+        return "approval_timeout";
+    }
+    return result == ESP_OK ? NULL : "approval_denied";
+}
+
+int claw_lua_runtime_require_approval(lua_State *L, const char *api)
+{
+    claw_lua_vm_t *vm = vm_from_state(L);
+    luaL_checktype(L, -1, LUA_TTABLE);
+    claw_lua_runtime_check_interrupt(L);
+    const claw_execution_context_t *context = vm && !vm->cleaning ? vm->call.context : NULL;
+    claw_approval_policy_t policy = context ? context->approval_policy : CLAW_APPROVAL_DENY;
+    if (policy == CLAW_APPROVAL_ALLOW) {
+        lua_pop(L, 1);
+        return 0;
+    }
+    claw_lua_approval_t *approval = vm ? vm->call.approval : NULL;
+    const char *failure = policy == CLAW_APPROVAL_ASK ? "approval_unavailable" : "approval_denied";
+    if (policy == CLAW_APPROVAL_ASK && approval && approval->poll && !approval->failure) {
+        lua_pushcfunction(L, claw_lua_json_encode);
+        lua_insert(L, -2);
+        lua_call(L, 1, 1);
+        failure = approval_wait(L, vm, api, lua_tostring(L, -1));
+    }
+    lua_pop(L, 1);
+    if (!failure) {
+        return 0;
+    }
+    if (approval && !approval->failure) {
+        approval->failure = failure;
+    }
+    return claw_lua_module_error(L, failure, api);
 }
 
 typedef enum {
@@ -328,7 +402,7 @@ static const char *vm_console_label(const claw_lua_vm_call_t *call)
 static void vm_emit(claw_lua_vm_t *vm, FILE *console, const char *text, size_t length)
 {
     if (vm->call.log) {
-        vm->call.log(vm->call.log_ctx, text, length);
+        vm->call.log(vm->call.log_ctx, text, length, true);
     }
     if (LUA_VM_CONSOLE_OUTPUT) {
         fwrite(text, 1, length, console);
@@ -547,11 +621,11 @@ void claw_lua_runtime_log(lua_State *L, const char *operation, const char *messa
     if (!call->log) {
         return;
     }
-    call->log(call->log_ctx, "[native] ", 9);
-    call->log(call->log_ctx, operation, strnlen(operation, LUA_VM_LOG_OPERATION_BYTES));
-    call->log(call->log_ctx, ": ", 2);
-    call->log(call->log_ctx, message, strnlen(message, LUA_VM_ERROR_BYTES));
-    call->log(call->log_ctx, "\n", 1);
+    call->log(call->log_ctx, "[native] ", 9, false);
+    call->log(call->log_ctx, operation, strnlen(operation, LUA_VM_LOG_OPERATION_BYTES), false);
+    call->log(call->log_ctx, ": ", 2, false);
+    call->log(call->log_ctx, message, strnlen(message, LUA_VM_ERROR_BYTES), false);
+    call->log(call->log_ctx, "\n", 1, false);
 }
 
 static int vm_main(lua_State *L)
@@ -577,6 +651,11 @@ static int vm_main(lua_State *L)
     }
     lua_call(L, 0, LUA_MULTRET);
     vm_hook(L, NULL); // pcall inside a script cannot turn a requested stop into success.
+    if (vm->call.approval && vm->call.approval->failure) {
+        // An ignored denial must never look like a successful tool completion.
+        lua_settop(L, 0);
+        claw_lua_module_error(L, vm->call.approval->failure, "Operation not authorized. Do not retry automatically.");
+    }
     int count = lua_gettop(L);
     int result = 1;
     bool business_error = false;
@@ -691,6 +770,8 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
         return CLAW_LUA_VM_SCRIPT_ERROR;
     }
     *(claw_lua_vm_t **)lua_getextraspace(L) = vm;
+    // luaL_Buffer growth fails without Lua's emergency collection, so garbage must not pile up under the budget.
+    lua_gc(L, LUA_GCPARAM, LUA_GCPPAUSE, LUA_VM_GC_PAUSE);
     lua_atpanic(L, vm_panic);
     lua_setwarnf(L, vm_warn, vm);
     void *previous = pthread_getspecific(s_vm_key);
@@ -759,6 +840,13 @@ claw_lua_vm_outcome_t claw_lua_vm_execute(const claw_lua_vm_call_t *call, char *
         *error = strdup("module cleanup failed");
     }
     lua_close(L);
+    // Neither os.exit(0) nor a finalizer can hide a denied operation.
+    if (vm->outcome == CLAW_LUA_VM_OK && call->approval && call->approval->failure) {
+        vm->outcome = CLAW_LUA_VM_SCRIPT_ERROR;
+        free(*error);
+        *error = NULL;
+        *error = strdup(call->approval->failure);
+    }
     // A finalizer may still call os.exit; a failure status then overrides the delivered result.
     if (!exit_settled && vm->exiting && vm->exit_status != EXIT_SUCCESS &&
             (vm->outcome == CLAW_LUA_VM_OK || vm->outcome == CLAW_LUA_VM_BUSINESS_ERROR)) {
@@ -787,5 +875,10 @@ esp_err_t claw_lua_runtime_run_child(lua_State *parent, const claw_lua_request_t
     if (call->depth >= claw_lua_runtime_config(call->runtime)->max_nested_depth) {
         return ESP_ERR_INVALID_SIZE;
     }
-    return claw_lua_runtime_execute_child(call, request, out_json);
+    int64_t before = call->approval ? call->approval->waited_us : 0;
+    esp_err_t err = claw_lua_runtime_execute_child(call, request, out_json);
+    if (call->approval && call->approval->waited_us > before) {
+        resume_deadline(vm_from_state(parent), call->approval->waited_us - before);
+    }
+    return err;
 }

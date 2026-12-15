@@ -2,7 +2,20 @@
 
 This module exposes raw RMT symbol transmit and receive to Lua. Use it for protocol libraries that need precise pulses, such as IR, LED strips, pulse capture, or custom one-wire protocols.
 
-## How to call
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `rmt.tx(opts)` | Create an RMT transmit channel handle. |
+| `rmt.rx(opts)` | Create an RMT receive channel handle. |
+| `tx:send(symbols, timeout_ms?)` | Transmit raw RMT symbols. |
+| `rx:receive(timeout_ms?)` | Receive raw symbols, or `nil, err`. |
+| `rx:start()` | Arm RX capture before an external or loopback trigger. |
+| `rx:read(timeout_ms?)` | Fetch captured symbols after `rx:start()`, or `nil, err`. |
+| `handle:info()` | Return channel configuration (`mode`, `gpio`, `resolution_hz`, `mem_block_symbols`, ...). |
+| `handle:close()` | Release the RMT channel and GPIO resources. |
+
+## Details
 
 - Import it with `local rmt = require("rmt")`
 - Create a TX channel with `local tx = rmt.tx({ gpio = 4 })`

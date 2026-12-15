@@ -110,7 +110,7 @@ mod tests {
     };
 
     #[test]
-    fn resume_context_is_contributed_once_while_discovery_tools_remain_available() {
+    fn resume_context_is_contributed_once_and_discovery_waits_for_hidden_tools() {
         let mut tool_set = ToolSet::empty();
         let state = DurableState::new(BaseAgentState::new(&AgentKind::from_static("worker")));
         state.get_mut().record_inflight_toolcalls(vec![ToolCall {
@@ -124,8 +124,8 @@ mod tests {
             .expect("discovery group attaches");
         let tools = tool_set.begin().expect("tool set begins");
         let schemas = tools.static_schemas();
-        assert!(schemas.contains("tool_search"));
-        assert!(schemas.contains("tool_load"));
+        assert!(!schemas.contains("tool_search"));
+        assert!(!schemas.contains("tool_load"));
 
         let mut context = Context::new();
         let first = {
@@ -166,7 +166,10 @@ mod tests {
             .add_group(provider.tools().expect("discovery group exists"))
             .expect("discovery group attaches");
         let tools = tool_set.begin().expect("tool set begins");
-        assert!(!tools.static_schemas().contains("hidden_test"));
+        let schemas = tools.static_schemas();
+        assert!(!schemas.contains("hidden_test"));
+        assert!(schemas.contains("tool_search"));
+        assert!(schemas.contains("tool_load"));
 
         let mut context = Context::new();
         let history = {

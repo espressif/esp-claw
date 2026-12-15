@@ -1,7 +1,27 @@
 # Lua MQTT
 
-The `mqtt` module provides MQTT 3.1.1 clients for Lua. It accepts `mqtt://`,
-`mqtts://`, `ws://`, and `wss://` broker URIs.
+Use `local mqtt = require("mqtt")` to create MQTT 3.1.1 clients for `mqtt://`, `mqtts://`, `ws://`, or `wss://` brokers.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `mqtt.client(options)` | Create a client handle, or return `nil, error`. |
+| `client:start()` | Start the client; return `true` or `nil, error`. |
+| `client:stop()` | Stop the client; return `true` or `nil, error`. |
+| `client:disconnect()` | Disconnect from the broker; return `true` or `nil, error`. |
+| `client:reconnect()` | Request reconnection; return `true` or `nil, error`. |
+| `client:publish(topic, payload, options?)` | Publish a message; return its packet ID or `nil, error`. |
+| `client:subscribe(filter, options?)` | Subscribe to a topic filter; return its packet ID or `nil, error`. |
+| `client:unsubscribe(filter)` | Unsubscribe from a topic filter; return its packet ID or `nil, error`. |
+| `client:on(event_name, callback)` | Set or clear an event callback; return the client. |
+| `client:process_events(timeout_ms?, max_events?)` | Dispatch queued events; return the number processed. |
+| `client:run(options?)` | Dispatch events until the job ends. |
+| `client:state()` | Return the current connection state string. |
+| `client:stats()` | Return event, message, outbox, and state statistics. |
+| `client:close()` | Release the client; return `true`. |
+
+## Import
 
 ```lua
 local mqtt = require("mqtt")

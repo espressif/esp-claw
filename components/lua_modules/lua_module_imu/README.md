@@ -1,8 +1,21 @@
 # Lua IMU
 
-`imu` reads raw acceleration, angular velocity, temperature, and interrupt status from supported IMUs. Available chips are BMI270, ICM42670, and MPU6050, depending on the firmware configuration.
+`local imu = require("imu")` reads raw acceleration, angular velocity, temperature and interrupt status from supported sensors.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `imu.new(options)` | Open a board or external IMU sensor. |
+| `sensor:read()` | Return raw acceleration, angular velocity, sensor time and status. |
+| `sensor:read_temperature()` | Return the raw chip temperature value. |
+| `sensor:read_int_status()` | Return interrupt status bits. |
+| `sensor:name()` | Return the board device or external chip name. |
+| `sensor:close()` | Release the sensor handle. |
 
 ## Board sensor
+
+Available chips are BMI270, ICM42670 and MPU6050, depending on the firmware configuration.
 
 ```lua
 local imu = require("imu")

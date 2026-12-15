@@ -95,6 +95,9 @@ Agent 运行期间仍可切换会话；查看旧会话不会改变原 IM 当前�
 LLM 设置可以调整 LLM 的配置，包括供应商、API Key、模型等。
 为方便使用，ESP-Claw 内置了一些常用的 LLM 供应商配置，选择这些供应商仅需输入 API Key 和模型名称。
 
+在 LLM 设置或首次配置向导中，填写 API Key 后点击「获取模型」，可在同一模型输入框中展开列表选择，也可手动填写模型 ID；输入时会筛选候选。查询使用当前表单，无需先保存；设备需要能够访问供应商网络。供应商不支持查询或查询失败时仍可手动填写。
+已保存的 Key 可用于原端点查询；更改 Base URL、后端类型或鉴权方式后，需要重新填写 Key。模型列表不保证模型支持工具调用或视觉输入，请按模型能力配置高级选项。
+
 ESP-Claw 同样支持自定义 LLM 供应商。目前，ESP-Claw 支持 OpenAI 兼容 API 和 Anthropic 兼容 API 两种后端类型。
 你需要另行提供 Base URL，必要时按照 LLM 供应商的要求配置 Max Tokens 字段名称等。
 
@@ -147,7 +150,8 @@ https://novac2c.cdn.weixin.qq.com/c2c # WeChat CDN Base URL
 #### 飞书
 
 如需启用飞书，请在 [飞书开放平台-创建飞书智能体应用](https://open.feishu.cn/page/launcher?from=backend_oneclick) 创建飞书智能体应用，随后将 App ID 和 App Secret 填入对应字段。
-配置后，保存后对应渠道自动更新。
+保存后，设备自动更新飞书渠道。
+如需通过卡片按钮确认或拒绝操作，请在飞书应用中启用[卡片交互回调](https://open.feishu.cn/document/feishu-cards/configuring-card-interactions) `card.action.trigger`。
 
 注：暂不支持 Lark 飞书国际版。
 
@@ -184,7 +188,7 @@ ESP-Claw 可以接入 Bocha、Brave 或 Tavily 的搜索 API，并在运行中�
 
 服务页面分别控制调度器、时间同步和 MCP 服务端，保存后自动应用。渠道开关位于 IM 页面；Lua 模块由编译期 Kconfig 决定，网页端不提供开关。
 页面底部显示设备登录的 Skills Lab 账号，可退出登录并注销设备的访问令牌；登录在设备的应用商店或通过 ESP-Claw 完成，参见 [Skills Lab](@lang/tutorial/skills-lab)。
-固件业务入口固定为 `lua_exec`、`lua_run`、`lua_jobs` 和 `lua_stop`。技能提供说明与脚本，不再动态增减业务工具。
+固件业务入口固定为 `lua_exec`、`lua_run` 和 `lua_jobs`。技能提供说明与脚本，不再动态增减业务工具。
 
 <LinkCard href="@lang/reference-lua/lua-modules" title="Lua 模块参考文档" description="了解 Lua 模块的详细信息" />
 

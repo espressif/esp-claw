@@ -7,6 +7,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include "lauxlib.h"
+#include "runtime_regex.h"
 
 static void runtime_id(lua_State *L, const char *field, uint64_t value)
 {
@@ -53,8 +54,9 @@ static int runtime_open(lua_State *L)
     static const luaL_Reg functions[] = {
         {"context", runtime_context}, {"modules", claw_lua_runtime_push_modules},
         {"check", claw_lua_runtime_check}, {"resources", claw_lua_runtime_resources},
-        {NULL, NULL}
+        {"regex", runtime_regex_new}, {NULL, NULL}
     };
+    runtime_regex_init(L);
     luaL_newlib(L, functions);
     return 1;
 }

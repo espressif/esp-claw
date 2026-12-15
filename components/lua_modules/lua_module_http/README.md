@@ -1,6 +1,14 @@
 # HTTP client
 
-`local http = require("http")` provides `http.request(options)` for allowlisted HTTP(S) endpoints.
+`local http = require("http")` requests allowlisted HTTP(S) endpoints.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `http.request(options)` | Request an allowlisted HTTP(S) URL; return a response table or `nil, {code, message}`. |
+
+## Details
 
 ```lua
 local response, err = require("http").request({url="https://example.com/data", max_bytes=32768})

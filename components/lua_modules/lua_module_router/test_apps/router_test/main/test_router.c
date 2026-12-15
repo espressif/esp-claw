@@ -128,6 +128,7 @@ static int record(lua_State *L)
 {
     const claw_execution_context_t *context = claw_lua_runtime_context(L);
     xSemaphoreTake(result_lock, portMAX_DELAY);
+    assert(context->approval_policy == CLAW_APPROVAL_DENY);
     seen_source = context->source;
     seen_session = context->session_id;
     snprintf(seen_principal, sizeof(seen_principal), "%s", context->principal);
@@ -1092,7 +1093,7 @@ TEST_CASE("router lifecycle with live Lua scripts, recovery and console", "[rout
     TEST_ASSERT(claw_event_router_start(router) == ESP_OK);
     check_console();
     const claw_execution_context_t host = {.source = CLAW_EXECUTION_ROUTER, .principal = "ingress", .session_id = 42};
-    const claw_execution_context_t model = {.source = CLAW_EXECUTION_MODEL, .principal = "agent:9", .session_id = 12};
+    const claw_execution_context_t model = {.source = CLAW_EXECUTION_MODEL, .approval_policy = CLAW_APPROVAL_ASK, .principal = "agent:9", .session_id = 12};
     const claw_execution_context_t other = {
         .source = CLAW_EXECUTION_MODEL, .principal = "agent:other", .session_id = 12
     };

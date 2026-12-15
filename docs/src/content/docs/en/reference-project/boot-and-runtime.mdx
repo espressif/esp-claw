@@ -119,6 +119,8 @@ Implementation: <LinkToSource relativePath="components/foundation/claw_utils/src
     - ... firmware-bundled Skill packages
 </FileTree>
 
+The generic 16 MiB flash layout contains two 5184 KiB OTA application slots, 2856 KiB of read-only SYSTEM, and 2944 KiB of flash DATA. When the partition layout changes, export any flash DATA files you need to keep, flash the full installation image (including the partition table, application, SYSTEM, and DATA seed), then restore the files. Updating only the application image does not migrate the partition layout.
+
 Configuration changes run serially on an on-demand management task and touch only affected components. LLM, IM, search, HTTP policy, timezone, and native service switches apply at runtime; the Lua module set is fixed by build-time Kconfig. Failures restore prior records and runtime; failed restoration closes application admission while retaining diagnostics and cleanup owners.
 
 NVS initialization errors stop boot before configuration, Wi-Fi, or application services start. The firmware logs the error and preserves the entire partition; it never automatically erases NVS for a version mismatch or exhausted pages. Recovery requires a compatible backup or an explicit operator action. The settings HTTP service is unavailable in this early failure state.

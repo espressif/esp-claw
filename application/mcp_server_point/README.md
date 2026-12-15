@@ -23,7 +23,7 @@ Use `idf.py menuconfig` for Wi-Fi, MCP transport and Lua module options. The gen
 | `lua.stop_async_job` | `job_id` or `name`, `wait_ms` |
 | `lua.stop_all_async_jobs` | `exclusive`, `wait_ms` |
 
-All exported properties are strings. `args` contains JSON text. Relative script paths resolve under DATA `scripts/`; absolute paths must stay under SYSTEM/DATA. Provision user scripts in the DATA image or writable filesystem before calling them. These names are application-specific MCP exports, separate from the Agent's `lua_exec/lua_run/lua_jobs/lua_stop` tools.
+All exported properties are strings. `args` contains JSON text. Relative script paths resolve under DATA `scripts/`; absolute paths must stay under SYSTEM/DATA. Provision user scripts in the DATA image or writable filesystem before calling them. These names are application-specific MCP exports, separate from the Agent's `lua_exec/lua_run/lua_jobs` tools.
 
 MCP requests run under their native session identity. Jobs and descendants inherit the request deadline (these exports cap it at 120 seconds); `timeout_ms="0"` cannot extend the parent deadline. Async success means accepted, not completed. Stop requests are cooperative. Results are structured values or bounded result-file references, with logs separate. Do not retry an entire script after uncertain side effects or result delivery failure.
 

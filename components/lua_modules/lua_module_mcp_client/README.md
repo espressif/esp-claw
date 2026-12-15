@@ -1,7 +1,20 @@
 # MCP client
 
-`require("mcp_client")` discovers LAN MCP services and calls Streamable HTTP servers.
+`local mcp = require("mcp_client")` discovers LAN MCP services and calls Streamable HTTP servers.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `mcp.discover(options?)` | Discover LAN MCP services; return the discovery object or `nil, err`. |
+| `mcp.list_tools(options)` | List a server's tools, including its next page cursor. |
+| `mcp.call_tool(options)` | Call a remote tool; return its complete result or `nil, err`. |
+
+## Behavior
+
 It does not register remote tools in the model's tool list.
+
+## Details
 
 ```lua
 local mcp = require("mcp_client")

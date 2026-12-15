@@ -1,0 +1,25 @@
+{
+  "type": "function",
+  "function": {
+    "name": "profile",
+    "description": "Edit the global profile documents: the assistant soul, the assistant identity, and the user profile. Their current content is already in your context. replace: write the whole document for a durable persona, identity, or user-profile change, not an ordinary fact. clear: empty the document. read: return the stored document.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": ["replace", "clear", "read"]
+        },
+        "document": {
+          "type": "string",
+          "enum": ["soul", "assistant_identity", "user_profile"]
+        },
+        "content": {
+          "type": "string",
+          "description": "replace: the complete replacement Markdown content."
+        }
+      },
+      "required": ["action", "document"]
+    }
+  }
+}

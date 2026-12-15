@@ -1,8 +1,27 @@
 # Agent sessions
 
-`require("agent").session` controls the native Rust Agent through the host's
-session service. Sessions and inference outlive the calling Lua VM. Calls accept
-work; they do not wait for inference or return an assistant response.
+`local agent = require("agent")` manages native Agent sessions through the host session service.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `agent.session.create(options)` | Create a session and return its ID. |
+| `agent.session.open(id)` | Open a session stream. |
+| `agent.session.list()` | List visible session IDs. |
+| `agent.session.submit(id, text)` | Queue a new session input. |
+| `agent.session.respond(id, request_id, text)` | Respond to an ordinary permission request. Models and router rules cannot approve critical operations, even in sessions they create. |
+| `agent.session.input(options)` | Respond to a request or interrupt and submit new input. |
+| `agent.session.interrupt(id)` | Request graceful interruption. |
+| `agent.session.cancel(id)` | Cancel foreground and background work. |
+| `agent.session.close(id)` | Request stream closure. |
+| `agent.session.delete(id)` | Delete a session and request closure. |
+
+## Behavior
+
+Sessions and inference outlive the calling Lua VM. Calls accept work; they do not wait for inference or return an assistant response.
+
+## Details
 
 ```lua
 local session = require("agent").session

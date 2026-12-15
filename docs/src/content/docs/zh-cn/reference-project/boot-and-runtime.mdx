@@ -119,6 +119,8 @@ import LinkToSource from '@/components/LinkToSource.astro';
     - ... 固件内置 Skill 包
 </FileTree>
 
+通用 16 MiB Flash 布局包含两个各 5184 KiB 的 OTA 应用槽、2856 KiB 的只读 SYSTEM 和 2944 KiB 的 Flash DATA。分区布局变化时，先导出需要保留的 Flash DATA 文件，再烧录完整安装镜像（包含分区表、应用、SYSTEM 和 DATA 初始镜像），完成后恢复文件；仅更新应用镜像不会迁移分区布局。
+
 配置更新通过按需创建的管理任务串行执行，只更新相关组件。LLM、IM、搜索、HTTP 策略、时区和原生服务开关在运行中生效；Lua 模块集合由编译期 Kconfig 决定。失败恢复原记录和运行配置；恢复失败则关闭应用入口，保留诊断与资源清理。
 
 NVS 初始化错误会在配置、Wi-Fi 或应用服务启动前停止启动。固件记录错误并保留整个分区，不会因版本不匹配或页面耗尽自动擦除 NVS。恢复需要兼容备份或操作者的显式操作。在这一早期故障状态下，设置 HTTP 服务不可用。

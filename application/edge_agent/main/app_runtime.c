@@ -347,6 +347,7 @@ static esp_err_t start_agent(app_runtime_handle_t rt, const llm_settings_t *llm)
         .persistence_dir = rt->paths.agent_root_dir,
         .skills_root_dir = rt->paths.skills_root_dir,
         .system_skills_root_dir = rt->paths.system_skills_root_dir,
+        .data_root_dir = claw_paths_get(CLAW_PATH_DATA),
         .lua_runtime = rt->lua,
         .resolve_tool_route = resolve_tool_route,
         .tool_route_ctx = rt->core.agent,
@@ -753,6 +754,16 @@ esp_err_t app_runtime_time_changed(app_runtime_handle_t rt)
         return ESP_OK;
     }
     esp_err_t err = rt->core.scheduler ? claw_scheduler_service_handle_time_sync(rt->core.scheduler) : ESP_OK;
+    claw_lifecycle_release(rt->lifecycle);
+    return err;
+}
+
+esp_err_t app_runtime_reload_skills(app_runtime_handle_t rt)
+{
+    if (!rt || !claw_lifecycle_acquire(rt->lifecycle)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = claw_agent_skills_reload();
     claw_lifecycle_release(rt->lifecycle);
     return err;
 }

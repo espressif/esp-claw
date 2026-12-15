@@ -8,6 +8,7 @@
 #include "lauxlib.h"
 #include "sdkconfig.h"
 #define LUA_BUFFER_MT "claw.native_buffer"
+#define MODULE_ERROR_MT "claw.error"
 
 struct claw_lua_buffer_t {
     claw_lua_budget_handle_t budget;
@@ -117,10 +118,32 @@ void *claw_lua_alloc_native(lua_State *L, size_t bytes, size_t alignment, uint32
     return data;
 }
 
+static int module_error_tostring(lua_State *L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    bool has_code = lua_getfield(L, 1, "code") == LUA_TSTRING;
+    bool has_message = lua_getfield(L, 1, "message") == LUA_TSTRING;
+    if (has_code && has_message) {
+        lua_pushfstring(L, "%s: %s", lua_tostring(L, -2), lua_tostring(L, -1));
+    } else if (has_message) {
+        lua_pushvalue(L, -1);
+    } else if (has_code) {
+        lua_pushvalue(L, -2);
+    } else {
+        lua_pushliteral(L, "module_error");
+    }
+    return 1;
+}
+
 int claw_lua_module_error(lua_State *L, const char *code, const char *message)
 {
     lua_pushnil(L); lua_createtable(L, 0, 2);
     lua_pushstring(L, code); lua_setfield(L, -2, "code");
     lua_pushstring(L, message); lua_setfield(L, -2, "message");
+    if (luaL_newmetatable(L, MODULE_ERROR_MT)) {
+        lua_pushcfunction(L, module_error_tostring);
+        lua_setfield(L, -2, "__tostring");
+    }
+    lua_setmetatable(L, -2);
     return 2;
 }

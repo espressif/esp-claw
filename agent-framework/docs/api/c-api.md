@@ -44,6 +44,7 @@ claw_agent_config_t config = {
     .persistence_dir = "/data/agent",
     .skills_root_dir = "/data/skills",
     .system_skills_root_dir = "/system/skills",
+    .data_root_dir = "/data",
     .lua_runtime = lua_runtime,
     .resolve_tool_route = resolve_tool_route,
     .tool_route_ctx = agent_service,
@@ -73,7 +74,7 @@ ESP_ERROR_CHECK(claw_agent_start());
 
 路由 resolver 接收宿主分配的 session/turn，不能从模型参数推导身份。接入必须非阻塞，锁忙返回 `ESP_ERR_NOT_FINISHED` 让 Rust 异步重试，整个解析共享 2 秒期限。返回 `ESP_OK` 时接管 callback 的一次调用义务，允许同步调用；其他返回值不能调用 callback。route 只在 callback 期间借用，Rust 会复制。原生 Agent service 最多保留 128 条近期路由、32 个待解析请求，等待新 turn 的最长窗口为 2 秒；未知、关闭或已淘汰的路由失败，不能套用最近一次 chat。
 
-固件业务工具只有常驻的 `lua_exec`、`lua_run`、`lua_jobs`、`lua_stop`。前台执行和后台完成均通过 Lua job 完成通知驱动 future；不使用通用 C capability 分发或固定大小输出拷贝。Rust 内部的 skill、subagent、conversation 工具继续由框架负责。
+固件业务工具只有常驻的 `lua_exec`、`lua_run`、`lua_jobs`。前台执行和后台完成均通过 Lua job 完成通知驱动 future；不使用通用 C capability 分发或固定大小输出拷贝。Rust 内部的 skill、subagent、conversation 工具继续由框架负责。
 
 ## Session API
 
@@ -162,15 +163,17 @@ TURN_ENDED
 
 ## Respond
 
-收到 `INPUT_REQUESTED` 时：
+普通工具审批收到 `INPUT_REQUESTED` 后，将用户原始答复交给会话。
 
 ```c
 uint32_t request_id = event.data.input_requested.request_id;
 ESP_ERROR_CHECK(claw_agent_session_respond(
     session_id,
     request_id,
-    "approve"));
+    user_reply));
 ```
+
+`CLAW_AGENT_INPUT_REQUEST_KIND_OPERATION_APPROVAL` 表示运行中的工具正在等待一次实际操作的授权。展示 `tool_call.name` 和 `arguments_json`，用户明确同意后提交 `allow <请求编号>`，其余答复视为拒绝。收到 `INPUT_WITHDRAWN` 时撤下 `withdrawn_request_id` 对应的提示。
 
 Request ID 只对当前等待点有效。重复、过期或属于其他 Session 的 ID 返回 invalid state。
 

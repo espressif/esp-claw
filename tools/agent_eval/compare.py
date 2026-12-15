@@ -73,6 +73,15 @@ def design_changes(baseline: dict, current: dict) -> list[str]:
         changes += [f'tool removed: {name}' for name in sorted(set(old_tools) - set(new_tools))]
         changes += [f'tool schema changed: {name} ({old_tools[name]["chars"]} -> {new_tools[name]["chars"]} chars)'
                     for name in sorted(set(old_tools) & set(new_tools)) if old_tools[name]['id'] != new_tools[name]['id']]
+    # Captured prompts without a catalog mean no skills; a report from before catalogs existed lacks the field.
+    known = all(design.get('prompts') and 'skill_catalogs' in design for design in (old, new))
+    old_catalogs, new_catalogs = old.get('skill_catalogs', {}), new.get('skill_catalogs', {})
+    if known and set(old_catalogs) != set(new_catalogs):
+        old_skills = {s for skills in old_catalogs.values() for s in skills}
+        new_skills = {s for skills in new_catalogs.values() for s in skills}
+        changes.append(f'skill catalog: {sorted(old_catalogs)} -> {sorted(new_catalogs)} (ids, see skills/<id>.txt)')
+        changes += [f'skill added: {name}' for name in sorted(new_skills - old_skills)]
+        changes += [f'skill removed: {name}' for name in sorted(old_skills - new_skills)]
     return changes
 
 

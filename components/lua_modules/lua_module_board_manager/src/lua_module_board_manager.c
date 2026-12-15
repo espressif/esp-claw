@@ -17,7 +17,10 @@
 #endif
 #include "claw_lua_module.h"
 
+#if CONFIG_LUA_MODULE_BOARD_MANAGER_IMU_ORIENTATION_CONFIGURED || \
+    CONFIG_LUA_MODULE_BOARD_MANAGER_CAMERA_ORIENTATION_CONFIGURED
 static const char *TAG = "lua_board_mgr";
+#endif
 
 #if CONFIG_LUA_MODULE_BOARD_MANAGER_DISPLAY_SHAPE_CIRCLE
 #define BM_DISPLAY_SHAPE         "circle"

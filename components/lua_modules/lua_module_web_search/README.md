@@ -1,5 +1,15 @@
 # Web search
 
+Search the configured web provider through `local web_search = require("web_search")`.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `web_search.search({query=..., max_response_bytes?})` | Return up to five `{title, url, description}` results, or `nil, {code, message}`. |
+
+## Search details
+
 `require("web_search").search({query="ESP-IDF HTTP client", max_response_bytes=65536})`
 queries the configured Brave, Tavily or Bocha provider. The provider and key are selected at
 boot. Lua cannot read the key or switch to another provider. Requests do not follow redirects

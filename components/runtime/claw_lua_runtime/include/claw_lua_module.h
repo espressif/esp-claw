@@ -95,6 +95,20 @@ claw_lua_runtime_handle_t claw_lua_runtime_from_state(lua_State *L);
 const claw_execution_context_t *claw_lua_runtime_context(lua_State *L);
 
 /**
+ * @brief Gate a high-risk native API on user approval
+ *
+ *        Push a table of validated arguments before calling. The gate consumes the table,
+ *        waits without replaying Lua, and records denials even when the script ignores them.
+ *        Hold no locks or service leases and recheck mutable preconditions after the wait.
+ *
+ * @param[in] L    Lua state of a managed VM
+ * @param[in] api  Qualified API name, such as "system.restart"
+ *
+ * @return 0 when allowed, otherwise 2 after pushing nil and an error table
+ */
+int claw_lua_runtime_require_approval(lua_State *L, const char *api);
+
+/**
  * @brief Look up the module context registered for a native module
  *
  * @param[in] L     Lua state of a managed VM

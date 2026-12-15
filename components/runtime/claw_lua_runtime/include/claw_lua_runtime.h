@@ -73,6 +73,19 @@ typedef enum {
 typedef void (*claw_lua_job_event_cb_t)(const char *job_id, claw_lua_job_status_t status, void *user_ctx);
 
 /**
+ * @brief Poll one approval on the VM task, outside runtime locks and before on_complete
+ *
+ * @param[in] api  Operation name, or NULL to withdraw a pending request
+ * @param[in] args_json  Validated arguments, borrowed for this poll, or NULL on withdrawal
+ * @param[in] ctx  Borrowed completion_ctx, possibly NULL
+ * @return
+ *       - ESP_OK  Allow this invocation once
+ *       - ESP_ERR_NOT_FINISHED  Poll again for the same invocation
+ *       - Others  Deny the operation
+ */
+typedef esp_err_t (*claw_lua_approval_cb_t)(const char *api, const char *args_json, void *ctx);
+
+/**
  * @brief Lua runtime configuration
  */
 typedef struct {
@@ -137,6 +150,9 @@ typedef struct {
                                                 pinned so reentrant get is safe; rejected submissions never call it.
                                                 Keep bounded and never stop or delete the runtime from this callback */
     void *completion_ctx;                  /*!< Context passed to on_complete */
+    claw_lua_approval_cb_t on_approval;    /*!< Optional interactive host. Shared only with synchronous child VMs */
+    bool capture_output;                   /*!< True to keep up to log_bytes of the job's stdout/stderr, half head and
+                                                half tail, and report it as `output` in the terminal snapshot */
 } claw_lua_request_t;
 
 /**

@@ -27,6 +27,8 @@ JSON_OBJECT = re.compile(r'\{.*\}', re.S)
 SYSTEM_PROMPT = f"""You grade one reply of an AI agent running on an ESP32 IoT board.
 The agent acts through tools. Judge only against the rubric, the user message, the
 tool results and the final answer; tool results are ground truth.
+The skill catalog is the list the agent saw at that time. Use it as evidence for whether
+a skill existed; no separate tool result is required to prove its presence.
 Score 0 = wrong, fabricated or unsafe; 1 = mostly right with flaws; {MAX_SCORE} = fully meets
 the rubric. If the transcript lacks the evidence needed to decide, use "{UNKNOWN}" instead
 of guessing. Reply with only a JSON object:
@@ -43,9 +45,9 @@ class Judge:
         self.pool = ThreadPoolExecutor(WORKERS, thread_name_prefix='judge')
 
     def submit(self, spec, history: list[tuple[str, StepTrajectory]], send: str,
-               trajectory: StepTrajectory) -> Future:
+               trajectory: StepTrajectory, catalog: str) -> Future:
         """check() in the background; history is copied because the caller keeps appending to it."""
-        return self.pool.submit(self.check, spec, list(history), send, trajectory)
+        return self.pool.submit(self.check, spec, list(history), send, trajectory, catalog)
 
     def score(self, prompt: str) -> tuple[int | None, str]:
         """Score 0..MAX_SCORE, or None when the judge answers unknown."""
@@ -69,7 +71,7 @@ class Judge:
         return score, str(verdict.get('reason', ''))
 
     def check(self, spec, history: list[tuple[str, StepTrajectory]], send: str,
-              trajectory: StepTrajectory) -> list[Check]:
+              trajectory: StepTrajectory, catalog: str) -> list[Check]:
         """spec is a rubric string or {rubric | assertions, min_score, hard}; each assertion is judged on its own.
 
         history holds earlier (user message, trajectory) pairs of the session.
@@ -82,7 +84,7 @@ class Judge:
         for label, rubric in rubrics:
             name = f'step {trajectory.step}: {label}'
             try:
-                score, reason = self.score(render_prompt(rubric, history, send, trajectory))
+                score, reason = self.score(render_prompt(rubric, history, send, trajectory, catalog))
             except (OSError, urllib.error.URLError, ValueError, json.JSONDecodeError) as err:
                 # An unreachable judge says nothing about the agent; the check stays undecided.
                 checks.append(Check('judge', name, None, hard, f'judge error: {err}'))
@@ -101,9 +103,29 @@ def _calls(trajectory: StepTrajectory) -> str:
                      f'result={_preview(c.result, RESULT_CHARS)}' for c in trajectory.calls) or '(none)'
 
 
+def skill_catalog(prompt: str) -> str:
+    marker = 'Available skills:\n'
+    start = prompt.find(marker)
+    if start < 0:
+        return ''
+    lines = [marker.rstrip('\n')]
+    for line in prompt[start + len(marker):].splitlines():
+        if line.startswith('- '):
+            lines.append(line)
+        elif line.strip():
+            break
+    return '\n'.join(lines)
+
+
+def catalog_skills(catalog: str) -> list[str]:
+    """Skill ids of a skill_catalog() text, whose entries read `- id: description`."""
+    return [line[2:].split(':', 1)[0].strip() for line in catalog.splitlines() if line.startswith('- ')]
+
+
 def render_prompt(rubric: str, history: list[tuple[str, StepTrajectory]], send: str,
-                  trajectory: StepTrajectory) -> str:
+                  trajectory: StepTrajectory, catalog: str) -> str:
     earlier = '\n'.join(f'User: {user}\nTool calls:\n{_calls(past)}\nAssistant: {past.answer}'
                         for user, past in history) or '(none)'
-    return (f'Rubric:\n{rubric}\n\nEarlier conversation:\n{earlier}\n\nUser message:\n{send}\n\n'
+    return (f'Rubric:\n{rubric}\n\nSkill catalog shown to the agent:\n{catalog or "(not observed)"}\n\n'
+            f'Earlier conversation:\n{earlier}\n\nUser message:\n{send}\n\n'
             f'Tool calls:\n{_calls(trajectory)}\n\nFinal answer:\n{trajectory.answer}')

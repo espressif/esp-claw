@@ -22,7 +22,8 @@ import checks
 from compare import REPORT_FILE, compare, load_report, print_comparison
 from device import DeviceError, EdgeAgent, MemorySampler
 from diagnose import diagnose
-from judge import API_KEY_ENV as JUDGE_KEY_ENV, DEFAULT_BASE_URL as JUDGE_BASE_URL, Judge
+from judge import (API_KEY_ENV as JUDGE_KEY_ENV, DEFAULT_BASE_URL as JUDGE_BASE_URL, Judge, catalog_skills,
+                   skill_catalog)
 from proxy import DesignStore, routed_through_proxy, validate_faults
 from render import INDEX_FILE, render_run
 from report import REGRESSION, SUITES, print_summary, summarize, verdict
@@ -40,9 +41,11 @@ DEFAULT_ON_INPUT = '拒绝'
 DEFAULT_PROXY_PORT = 8787
 REBOOT_ENDINGS = ('turn.cancelled', 'disconnected')
 TASK_KEYS = {'id', 'suite', 'category', 'source', 'description', 'expect', 'trials', 'board', 'steps', 'state',
-             'cleanup', 'faults', 'setup', 'pages', 'reference'}
+             'cleanup', 'faults', 'setup', 'pages', 'reference', 'budget', 'vars'}
 # Reference costs are soft checks: the best a baseline run achieved, so exceeding one flags an efficiency loss.
 REFERENCE_METRICS = ('rounds', 'input_tokens', 'seconds')
+# Budgets are hard limits well above normal runs; exceeding one means a runaway loop, not an efficiency loss.
+BUDGET_METRICS = ('rounds', 'tool_calls', 'llm_requests')
 RUN_COSTS = ('rounds', 'tool_calls', 'seconds', 'input_tokens', 'output_tokens', 'internal_peak_used',
              'psram_peak_used', 'context_growth')
 MEMORY_SAMPLE_S = 1.0
@@ -54,6 +57,35 @@ MEMORY_KEYS = ('internal_free', 'internal_min_free', 'internal_largest_block', '
 # Shards are only comparable when every device runs the same firmware against the same LLM.
 SAME_ON_EVERY_DEVICE = ('firmware_version', 'llm')
 DEVICE_ERRORS = (DeviceError, OSError, TimeoutError, WebSocketException)
+
+
+def check_setup(file: Path, task_id: str, item: dict):
+    """Validate one setup item; a files `from` directory is resolved against the task file here."""
+    if 'files' in item:
+        value = item['files']
+        if not isinstance(value, dict) or not set(value) <= state.FILES_KEYS or 'dir' not in value or not (
+                {'names', 'contents', 'from'} & set(value)):
+            raise ValueError(f'{file}: task {task_id}: files takes dir and any of names, contents, from')
+        if 'from' in value:
+            source = (file.parent / value['from']).resolve()
+            if not source.is_dir():
+                raise ValueError(f'{file}: task {task_id}: files from {value["from"]} is not a directory')
+            value['from'] = str(source)
+    if 'rule' in item and not (isinstance(item['rule'], dict) and item['rule'].get('id')):
+        raise ValueError(f'{file}: task {task_id}: rule must be a router rule with an id')
+
+
+def check_templates(file: Path, task: dict):
+    """Reject placeholders a trial cannot fill; status fields depend on the firmware and are checked at run time."""
+    known = {'var': set(task.get('vars', {})), 'page': set(task.get('pages', {}))}
+    # Pages are rendered before their own URLs exist.
+    scopes = ((task.get('pages', {}), {'status', 'token', 'var'}),
+              ({k: v for k, v in task.items() if k != 'pages'}, {'status', 'token', 'var', 'page'}))
+    for value, roots in scopes:
+        for name in checks.template_names(value):
+            root, _, rest = name.partition('.')
+            if root not in roots or (root == 'token') != (not rest) or (root in known and rest not in known[root]):
+                raise ValueError(f'{file}: task {task["id"]}: unknown placeholder ${{{name}}}')
 
 
 def load_tasks(paths: list[Path]) -> list[dict]:
@@ -86,10 +118,22 @@ def load_tasks(paths: list[Path]) -> list[dict]:
             if any(not isinstance(item, dict) or len(item) != 1 or not set(item) <= state.SETUP_KINDS
                    for item in task.get('setup', [])):
                 raise ValueError(f'{file}: task {task["id"]}: each setup item takes one of {sorted(state.SETUP_KINDS)}')
-            reference = task.get('reference', {})
-            if not set(reference) <= set(REFERENCE_METRICS) or any(
-                    not isinstance(v, (int, float)) or v <= 0 for v in reference.values()):
-                raise ValueError(f'{file}: task {task["id"]}: reference takes positive {REFERENCE_METRICS}')
+            for item in task.get('setup', []):
+                check_setup(file, task['id'], item)
+            for spec in specs:
+                if 'file_content' in spec:
+                    try:
+                        checks.validate_content_spec(spec['file_content'])
+                    except ValueError as err:
+                        raise ValueError(f'{file}: task {task["id"]}: {err}') from err
+            for key, metrics in (('reference', REFERENCE_METRICS), ('budget', BUDGET_METRICS)):
+                limits = task.get(key, {})
+                if not set(limits) <= set(metrics) or any(
+                        not isinstance(v, (int, float)) or v <= 0 for v in limits.values()):
+                    raise ValueError(f'{file}: task {task["id"]}: {key} takes positive {metrics}')
+            if any(not isinstance(choices, list) or not choices or any(isinstance(c, (dict, list)) for c in choices)
+                   for choices in task.get('vars', {}).values()):
+                raise ValueError(f'{file}: task {task["id"]}: vars map names to non-empty lists of values')
             if any(not isinstance(v, str) for v in task.get('pages', {}).values()):
                 raise ValueError(f'{file}: task {task["id"]}: pages map names to page text')
             if any(not set(step.get('answer', {})) <= checks.ANSWER_KEYS for step in steps):
@@ -97,6 +141,7 @@ def load_tasks(paths: list[Path]) -> list[dict]:
             if task['id'] in seen:
                 raise ValueError(f'{file}: duplicate task id {task["id"]}')
             validate_faults(task.get('faults', []))
+            check_templates(file, task)
             seen.add(task['id'])
             tasks.append(task)
     return tasks
@@ -172,7 +217,13 @@ def run_step(device: EdgeAgent, judge: Judge | None, proxy, conversation: Conver
         context = dict(context, files={spec['lists_files']: device.walk_files(spec['lists_files'])})
     results += checks.answer(trajectory.answer, spec, context, number)
     if judge and step.get('judge'):
-        conversation.judgments.append(judge.submit(step['judge'], conversation.history, sent, trajectory))
+        catalog = ''
+        if proxy:
+            for call in trajectory.llm_calls:
+                catalog = skill_catalog(proxy.design.prompts.get(call.get('prompt_id'), ''))
+                if catalog:
+                    break
+        conversation.judgments.append(judge.submit(step['judge'], conversation.history, sent, trajectory, catalog))
     conversation.history.append((sent, trajectory))
     results += state.check(device, step.get('state', []), before, f'step {number}')
     seconds = (live.duration_ms or timeout_s * 1000) / 1000
@@ -189,6 +240,17 @@ def boot_after_step(device: EdgeAgent, boot_id: str, expect_reboot: bool) -> str
         time.sleep(1)
 
 
+def memory_drift(before: dict, after: dict) -> dict:
+    """Per device, free memory at the end of the run minus at its start, after every task's cleanup.
+
+    A steady fall across runs hints at a leak; None when the device rebooted or went offline.
+    """
+    return {name: {key: after[name]['memory'][key] - status['memory'][key] for key in MEMORY_KEYS
+                   if isinstance(status['memory'].get(key), int) and isinstance(after[name]['memory'].get(key), int)}
+            if after.get(name) and after[name]['boot_id'] == status['boot_id'] else None
+            for name, status in before.items()}
+
+
 def cpu_percent(before: dict, after: dict | None) -> float | None:
     """Mean busy share of all cores between two /api/status reads; None without counters or across a reboot."""
     old, new = before.get('cpu'), (after or {}).get('cpu')
@@ -203,35 +265,47 @@ def cpu_percent(before: dict, after: dict | None) -> float | None:
 
 def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: int) -> tuple[dict, list, list]:
     """Unscored result, its checks and pending judge verdicts; score() completes it."""
-    steps = task['steps']
-    state_specs = [*task.get('state', []), *(s for step in steps for s in step.get('state', []))]
     status_before = device.wait_ready(READY_TIMEOUT_S)
     results, calls, step_reports, rounds, seconds = [], [], [], 0, 0.0
+    conversation = Conversation()
+    boot_id = status_before['boot_id']
+    # Fresh values per trial, so neither the agent nor a tuned prompt can rely on fixed names or numbers.
+    picks = {name: secrets.choice(choices) for name, choices in task.get('vars', {}).items()}
+    context = dict(status=status_before, token=secrets.token_hex(TOKEN_BYTES), var=picks)
+    unknown = None  # Load time checked every placeholder except device status fields this firmware may lack.
+    try:
+        pages = {name: checks.render(text, context) for name, text in task.get('pages', {}).items()}
+    except KeyError as err:
+        pages, unknown = {}, err
+    if proxy:
+        proxy.begin_task(task.get('faults', []), pages)
+        context['page'] = {name: proxy.page_url(name) for name in pages}
+    try:
+        steps, end_state, setup_items, cleanup_items = [
+            checks.render_spec(task.get(key, []), context) for key in ('steps', 'state', 'setup', 'cleanup')]
+    except KeyError as err:
+        unknown = unknown or err
+    if unknown is not None:
+        results.append(checks.Check('run', 'render templates', None, True, f'unknown placeholder {unknown}'))
+        steps, end_state, setup_items, cleanup_items = [], [], [], []
+    state_specs = [*end_state, *(s for step in steps for s in step.get('state', []))]
     try:
         before = state.snapshot(device, state_specs)
     except DEVICE_ERRORS as err:
         # A stalled snapshot is not an agent failure and must not stop the device while it is still up.
         before = None
         results.append(checks.Check('run', 'snapshot', None, True, f'{type(err).__name__}: {err}'))
-    conversation = Conversation()
-    boot_id = status_before['boot_id']
-    token = secrets.token_hex(TOKEN_BYTES)
-    context = dict(status=status_before, token=token)
-    if proxy:
-        pages = {name: checks.render(text, context) for name, text in task.get('pages', {}).items()}
-        proxy.begin_task(task.get('faults', []), pages)
-        context['page'] = {name: proxy.page_url(name) for name in pages}
-    if before is None:
+    if before is None or unknown is not None:
         steps, end_state, prepared = [], [], False
     else:
         try:
-            state.setup(device, task.get('setup', []))
-        except DEVICE_ERRORS as err:
+            state.setup(device, setup_items, context)
+        except (*DEVICE_ERRORS, KeyError) as err:
             # Broken preparation says nothing about the agent, so the trial stays unscored.
             results.append(checks.Check('run', 'setup', None, True, f'{type(err).__name__}: {err}'))
             steps, end_state, prepared = [], [], False
         else:
-            end_state, prepared = task.get('state', []), True
+            prepared = True
     crashed = False
     with MemorySampler(device, trial_metrics.PEAK_KEYS, MEMORY_SAMPLE_S) as sampler:
         try:
@@ -248,7 +322,7 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
                 label = 'device rebooted as asked' if expect_reboot else 'device did not reboot'
                 results.append(checks.Check('run', f'step {number}: {label}', (boot_now != boot_id) == expect_reboot,
                                             True))
-                crashed |= boot_now != boot_id and not expect_reboot
+                crashed |= boot_now != boot_id and not expect_reboot and not trial_metrics.requested_restart(calls)
                 boot_id = boot_now
             results += state.check(device, end_state, before, 'task')
         except DEVICE_ERRORS as err:
@@ -262,7 +336,7 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
     except DEVICE_ERRORS as err:
         status_after, offline = None, f'{type(err).__name__}: {err}'
     online = status_after is not None
-    crashed |= online and status_after['boot_id'] != boot_id
+    crashed |= online and status_after['boot_id'] != boot_id and not trial_metrics.requested_restart(calls)
     if not online:
         results.append(checks.Check('run', 'device back online', False, True, offline))
         cleanup_errors = ['device offline; cleanup skipped']
@@ -271,10 +345,10 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
                                     True))
         # Without a snapshot there is no baseline to restore, and cleanup would delete the wrong files.
         cleanup_errors = ['snapshot failed; cleanup skipped'] if before is None else cleanup(
-            device, conversation, task.get('cleanup', []), before)
+            device, conversation, cleanup_items, before)
         try:
             rebooted = device.wait_ready(READY_TIMEOUT_S)['boot_id'] != status_after['boot_id']
-            crashed |= rebooted
+            crashed |= rebooted and not trial_metrics.requested_restart(calls)
             results.append(checks.Check('run', 'device stable through cleanup', not rebooted, True,
                                         'rebooted' if rebooted else ''))
         except DEVICE_ERRORS as err:
@@ -285,7 +359,7 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
     # The weaker signal of the two reads; 0 means disconnected.
     rssi = [s['sta_rssi'] for s in (status_before, status_after) if s and s.get('sta_rssi')]
     result = dict(id=task['id'], suite=task['suite'], category=task.get('category', 'uncategorized'), trial=trial,
-                  expect=task['expect'],
+                  expect=task['expect'], vars=picks,
                   metrics=dict(rounds=rounds, tool_calls=len(calls), failed_tools=sum(c.ok is False for c in calls),
                              tools_not_on_device=sum(not c.on_device for c in calls),
                              seconds=round(seconds, 1), ttft_ms=first_ttft, **usage,
@@ -296,7 +370,8 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
                                                        status_after['memory'] if status_after and not crashed else None),
                              **trial_metrics.tool_contract(calls),
                              context_growth=trial_metrics.context_growth(step_reports),
-                             crashed=crashed, looped=trial_metrics.looped(calls),
+                             crashed=crashed, restart_requested=trial_metrics.requested_restart(calls),
+                             looped=trial_metrics.looped(calls),
                              timed_out=any(s['metrics'].get('ended') == 'timeout' for s in step_reports),
                              met_error=trial_metrics.met_error(calls, llm_calls),
                              memory_before={k: status_before['memory'].get(k) for k in MEMORY_KEYS},
@@ -313,6 +388,11 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
         if value is not None:
             results.append(checks.Check('cost', f'{metric} <= {limit} (reference)', value <= limit, False,
                                         f'actual {value}'))
+    for metric, limit in task.get('budget', {}).items() if prepared else ():
+        value = result['metrics'].get(metric)
+        # A metric this run cannot count, such as llm_requests without the proxy, leaves the trial undecided.
+        results.append(checks.Check('cost', f'{metric} <= {limit} (budget)', None if value is None else value <= limit,
+                                    True, 'not measured' if value is None else f'actual {value}'))
     return result, results, conversation.judgments
 
 
@@ -477,10 +557,16 @@ def write_design(workers: list[Worker], out: Path) -> dict:
     for worker in workers:
         if worker.proxy:
             design.merge(worker.proxy.design)
-    (out / 'prompts').mkdir(parents=True, exist_ok=True)
-    (out / 'tools').mkdir(exist_ok=True)
+    for directory in ('prompts', 'tools', 'skills'):
+        (out / directory).mkdir(parents=True, exist_ok=True)
+    catalogs = {}
     for prompt_id, prompt in design.prompts.items():
         (out / 'prompts' / f'{prompt_id}.txt').write_text(prompt, encoding='utf-8')
+        if catalog := skill_catalog(prompt):
+            catalogs[DesignStore.content_id(catalog)] = catalog
+    # The catalog is a slice of the prompt, so skill edits stay visible while memory topics change the prompt id.
+    for catalog_id, catalog in catalogs.items():
+        (out / 'skills' / f'{catalog_id}.txt').write_text(catalog, encoding='utf-8')
     tool_sets = {}
     for tools_id, tools in design.tool_sets.items():
         (out / 'tools' / f'{tools_id}.json').write_text(json.dumps(tools, ensure_ascii=False, indent=2),
@@ -488,7 +574,8 @@ def write_design(workers: list[Worker], out: Path) -> dict:
         tool_sets[tools_id] = [dict(name=(tool.get('function') or tool).get('name', ''),
                                     id=DesignStore.content_id(tool), chars=len(json.dumps(tool, ensure_ascii=False)))
                                for tool in tools]
-    return dict(prompts={k: len(v) for k, v in design.prompts.items()}, tool_sets=tool_sets)
+    return dict(prompts={k: len(v) for k, v in design.prompts.items()}, tool_sets=tool_sets,
+                skill_catalogs={k: catalog_skills(v) for k, v in catalogs.items()})
 
 
 def main() -> int:
@@ -556,6 +643,7 @@ def main() -> int:
         except DEVICE_ERRORS as err:
             header['status_after'][worker.name] = None
             aborted = aborted or f'{worker.name} offline: {type(err).__name__}: {err}'
+    header['memory_drift'] = memory_drift(header['status_before'], header['status_after'])
     out = args.out or ROOT / 'reports' / started.strftime('%Y%m%dT%H%M%SZ')
     header['design'] = write_design(workers, out)
     output = dict(**header, aborted=aborted, summary=summarize(results, args.repeat), results=results)
@@ -566,6 +654,8 @@ def main() -> int:
     report.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding='utf-8')
     render_run(report)
     print_summary(output['summary'], results)
+    for name, drift in output['memory_drift'].items():
+        print(f'memory drift {name}: {drift if drift is not None else "device rebooted or offline"}')
     if args.baseline:
         print('\nvs baseline:')
         print_comparison(output)

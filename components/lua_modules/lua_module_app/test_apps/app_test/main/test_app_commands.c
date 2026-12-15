@@ -27,6 +27,8 @@
 #define APP_TEST_RULE            "ipc_test"
 #define APP_TEST_EXAMPLE_APP     "hello_app"
 #define APP_TEST_EXAMPLE_FILE    "app_project_example.lua"
+#define APP_TEST_SYSTEM_APP      "system_test"
+#define APP_TEST_REMOVE_SCRIPT(id) "local ok, err = require('app').remove('" id "'); return ok and 'removed' or err.code"
 
 // Symbols come from target_add_binary_data() in main/CMakeLists.txt.
 #define APP_TEST_EMBEDDED(symbol) extern const uint8_t _binary_##symbol##_start[], _binary_##symbol##_end[];
@@ -63,6 +65,7 @@ typedef struct {
 
 static const claw_execution_context_t s_launch = {.source = CLAW_EXECUTION_SERVICE, .principal = "test-launcher"};
 static const claw_execution_context_t s_native = {.source = CLAW_EXECUTION_ROUTER, .principal = "ipc-test-native"};
+static const claw_execution_context_t s_agent = {.source = CLAW_EXECUTION_MODEL, .approval_policy = CLAW_APPROVAL_ASK, .principal = "test-agent"};
 static app_test_fixture_t s_fixture;
 
 static void join_path(char *out, const char *root, const char *name)
@@ -167,6 +170,20 @@ static void assert_job_status(const char *id, claw_lua_job_status_t expected)
     TEST_ASSERT_TRUE(matched);
 }
 
+static void assert_job_value(const claw_lua_request_t *request, const claw_execution_context_t *context, const char *fragment)
+{
+    claw_lua_job_id_t id;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_fixture.runtime, request, context, id));
+    claw_lua_job_snapshot_t result = {0};
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, id, context, APP_TEST_JOB_TIMEOUT_MS, &result));
+    bool found = result.json && strstr(result.json, fragment);
+    if (!found) {
+        printf("App job %s: %s\n", id, result.json ? result.json : "");
+    }
+    claw_lua_runtime_snapshot_free(&result);
+    TEST_ASSERT_TRUE(found);
+}
+
 static void assert_result(const claw_app_command_source_t *source, const char *command, const char *fragment)
 {
     char *value = NULL;
@@ -230,6 +247,38 @@ TEST_CASE("app commands are bounded per instance and settle when it ends", "[app
     assert_result(&source, command, "unknown");
     TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_remove(s_fixture.apps, APP_TEST_UI_APP, NULL));
     TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_remove(s_fixture.apps, APP_TEST_PEER_APP, NULL));
+}
+
+static esp_err_t approve_remove(const char *api, const char *args, void *ctx)
+{
+    return api && !strcmp(api, "app.remove") && args && !strcmp(args, "{\"app_id\":\"" APP_TEST_PEER_APP "\"}") ? ESP_OK : ESP_FAIL;
+}
+
+TEST_CASE("agent removal asks for approval only when the App can be removed", "[app][approval]")
+{
+    char system_root[APP_TEST_PATH_BYTES], system_app[APP_TEST_PATH_BYTES];
+    make_dir(claw_test_runner_root(), "system_apps");
+    join_path(system_root, claw_test_runner_root(), "system_apps");
+    make_dir(system_root, APP_TEST_SYSTEM_APP);
+    join_path(system_app, system_root, APP_TEST_SYSTEM_APP);
+    static const char manifest[] = "{\"schema_version\":1,\"id\":\"" APP_TEST_SYSTEM_APP "\",\"display_name\":\"System Test\","
+                                   "\"run_mode\":\"background\",\"entry\":\"main.lua\"}";
+    static const char entry[] = "return true";
+    write_file(system_app, &(app_test_file_t) {
+        "launcher.json", (const uint8_t *)manifest, (const uint8_t *)manifest + strlen(manifest)
+    });
+    write_file(system_app, &(app_test_file_t) {
+        "main.lua", (const uint8_t *)entry, (const uint8_t *)entry + strlen(entry)
+    });
+    TEST_ASSERT_EQUAL(ESP_OK, app_registry_add_directory(system_root));
+    TEST_ASSERT_EQUAL(ESP_OK, app_registry_reload());
+
+    claw_lua_request_t request = {.code = APP_TEST_REMOVE_SCRIPT(APP_TEST_SYSTEM_APP)};
+    assert_job_value(&request, &s_agent, "readonly_app");
+    request.code = APP_TEST_REMOVE_SCRIPT(APP_TEST_PEER_APP);
+    assert_job_value(&request, &s_agent, "approval_unavailable");
+    request.on_approval = approve_remove;
+    assert_job_value(&request, &s_agent, "removed");
 }
 
 TEST_CASE("app_project_example template publishes as a valid package", "[app][example]")

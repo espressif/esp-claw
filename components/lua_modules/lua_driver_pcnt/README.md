@@ -2,7 +2,19 @@
 
 This module provides pulse counting from Lua.
 
-## How to call
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `pcnt.new(opts)` | Create a pulse counter unit handle. |
+| `unit:add_channel(opts)` | Add a channel before `start()`. |
+| `unit:start()` | Start counting pulses. |
+| `unit:get_count()` | Return the current pulse count as an integer. |
+| `unit:clear()` | Reset the counter to zero. |
+| `unit:stop()` | Stop counting pulses. |
+| `unit:close()` | Release the unit and GPIO resources. |
+
+## Details
 - Import it with `local pcnt = require("pcnt")`
 - Create a unit with `local unit = pcnt.new({ edge_gpio = 4 })`
 - Start counting with `unit:start()`

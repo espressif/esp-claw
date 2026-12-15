@@ -20,7 +20,7 @@ struct State {
     delayed_routes: Vec<(RouteCallback, usize)>,
     delay_route: bool,
     busy_route: bool,
-    reject_submit: bool,
+    reject_submit: Option<c_int>,
     inline_complete: bool,
     cancel_completes: bool,
     cancels: usize,
@@ -39,6 +39,10 @@ struct Job {
     chat: String,
     status: c_int,
     result: Value,
+    extra: Value,
+    capture: bool,
+    interactive: bool,
+    approval_policy: c_int,
     callback: Option<(CompletionCallback, usize)>,
 }
 
@@ -113,9 +117,14 @@ fn call(name: &str, args: &str) -> ToolInvocation {
         })
 }
 fn snapshot(job: &Job) -> Value {
-    json!({"job_id":job.id,"name":job.name,"exclusive":job.exclusive,"status":match job.status {
-        1=>"running",2=>"stopping",3=>"done",4=>"failed",5=>"timeout",_=>"stopped"
-    },"value":job.result})
+    let mut value = json!({"job_id":job.id,"name":job.name,"path":job.path,"exclusive":job.exclusive,
+        "correlation_id":"corr","tool_call_id":"call-1","elapsed_ms":3,"log_next_seq":"0","log_truncated":false,
+        "status":match job.status {1=>"running",2=>"stopping",3=>"done",4=>"failed",5=>"timeout",_=>"stopped"},
+        "value":job.result});
+    if let (Some(to), Some(extra)) = (value.as_object_mut(), job.extra.as_object()) {
+        to.extend(extra.clone());
+    }
+    value
 }
 fn find<'a>(state: &'a State, selector: &str, context: &ExecutionContext) -> Option<&'a Job> {
     state.jobs.iter().rev().find(|job| {
@@ -151,8 +160,8 @@ unsafe extern "C" fn claw_lua_runtime_submit(
 ) -> c_int {
     let native = unsafe { owner(ptr) };
     let mut state = native.state.lock().unwrap();
-    if state.reject_submit {
-        return 0x7e01;
+    if let Some(error) = state.reject_submit {
+        return error;
     }
     let request = unsafe { &*request };
     let context = unsafe { &*context };
@@ -175,6 +184,10 @@ unsafe extern "C" fn claw_lua_runtime_submit(
         chat: unsafe { text(context.chat_id) },
         status: 1,
         result: json!(false),
+        extra: json!({}),
+        capture: request.capture_output,
+        interactive: request.on_approval.is_some(),
+        approval_policy: context.approval_policy,
         callback: request
             .on_complete
             .map(|cb| (cb, request.completion_ctx as usize)),
@@ -282,7 +295,7 @@ unsafe extern "C" fn claw_lua_runtime_buffer_free(buffer: *mut c_void) {
 #[test]
 fn exec_keeps_host_identity_and_result_while_other_jobs_can_progress() {
     let native = native();
-    let tool = LuaTool::new(Kind::Exec, host(&native));
+    let tool = LuaTool::new(Kind::Exec, host(&native), None);
     let call = call("lua_exec", r#"{"code":"return false"}"#);
     let mut future = AsyncToolHandler::invoke(&tool, &call);
     assert!(block_on(poll_once(&mut future)).is_none());
@@ -302,7 +315,7 @@ fn exec_keeps_host_identity_and_result_while_other_jobs_can_progress() {
             )
         );
     }
-    let jobs = LuaTool::new(Kind::Jobs, host(&native));
+    let jobs = LuaTool::new(Kind::Jobs, host(&native), None);
     assert!(block_on(AsyncToolHandler::invoke(&jobs, &call_for_jobs()))
         .unwrap()
         .content
@@ -320,7 +333,7 @@ fn exec_keeps_host_identity_and_result_while_other_jobs_can_progress() {
         49_152
     );
     assert_eq!(native.state.lock().unwrap().cancels, 0);
-    let _group = lua_tool_group(host(&native));
+    let _group = lua_tool_group(host(&native), None);
 }
 fn call_for_jobs() -> ToolInvocation {
     call("lua_jobs", r#"{"action":"list"}"#)
@@ -329,7 +342,7 @@ fn call_for_jobs() -> ToolInvocation {
 #[test]
 fn cancellation_during_resolution_submits_nothing_and_running_drop_cancels() {
     let native = native();
-    let tool = LuaTool::new(Kind::Exec, host(&native));
+    let tool = LuaTool::new(Kind::Exec, host(&native), None);
     let call = call("lua_exec", r#"{"code":"return false"}"#);
     native.state.lock().unwrap().delay_route = true;
     let mut future = AsyncToolHandler::invoke(&tool, &call);
@@ -348,7 +361,7 @@ fn cancellation_during_resolution_submits_nothing_and_running_drop_cancels() {
 #[test]
 fn inline_completion_and_submit_rejection_have_single_owner() {
     let native = native();
-    let tool = LuaTool::new(Kind::Exec, host(&native));
+    let tool = LuaTool::new(Kind::Exec, host(&native), None);
     let call = call("lua_exec", r#"{"code":"return false"}"#);
     native.state.lock().unwrap().inline_complete = true;
     let result = block_on(AsyncToolHandler::invoke(&tool, &call)).unwrap();
@@ -356,9 +369,26 @@ fn inline_completion_and_submit_rejection_have_single_owner() {
         serde_json::from_str::<Value>(&result.content).unwrap()["value"],
         false
     );
-    native.state.lock().unwrap().reject_submit = true;
+    native.state.lock().unwrap().reject_submit = Some(0x7e01);
     assert!(block_on(AsyncToolHandler::invoke(&tool, &call)).is_err());
     assert_eq!(native.state.lock().unwrap().jobs.len(), 1);
+}
+
+#[test]
+fn data_root_is_described_and_named_when_a_path_is_rejected() {
+    const ROOT: &str = "/sdcard";
+    let native = native();
+    let exec = LuaTool::new(Kind::Exec, host(&native), Some(ROOT));
+    let run = LuaTool::new(Kind::Run, host(&native), Some(ROOT));
+    assert!(exec.schema().contains(&format!("live under {ROOT}")));
+    assert!(run.schema().contains(&format!("DATA root {ROOT}")));
+    native.state.lock().unwrap().reject_submit = Some(0x102);
+    let path = call("lua_exec", r#"{"path":"/data/x.lua"}"#);
+    let error = block_on(AsyncToolHandler::invoke(&exec, &path)).unwrap_err();
+    assert!(error.to_string().contains(&format!("DATA root {ROOT}")));
+    let code = call("lua_exec", r#"{"code":"return 1"}"#);
+    let error = block_on(AsyncToolHandler::invoke(&exec, &code)).unwrap_err();
+    assert!(!error.to_string().contains(ROOT));
 }
 
 #[test]
@@ -375,14 +405,16 @@ fn rejects_identity_injection_ambiguous_selectors_and_invalid_limits_before_effe
         (
             Kind::Exec,
             "lua_exec",
-            r#"{"code":"a","max_inline_result_bytes":16385}"#,
+            r#"{"code":"a","max_inline_result_bytes":1024}"#,
         ),
         (Kind::Exec, "lua_exec", r#"{"code":"a","timeout_ms":1.5}"#),
         (
-            Kind::Jobs,
-            "lua_jobs",
-            r#"{"action":"list","name":"unexpected"}"#,
+            Kind::Exec,
+            "lua_exec",
+            r#"{"code":"a","approve":["system.restart"]}"#,
         ),
+        (Kind::Jobs, "lua_jobs", r#"{"action":"get"}"#),
+        (Kind::Jobs, "lua_jobs", r#"{"action":"list","unknown":1}"#),
         (
             Kind::Jobs,
             "lua_jobs",
@@ -393,16 +425,29 @@ fn rejects_identity_injection_ambiguous_selectors_and_invalid_limits_before_effe
             "lua_jobs",
             r#"{"action":"tail","name":"a","since_seq":"18446744073709551616"}"#,
         ),
-        (Kind::Stop, "lua_stop", r#"{"all":true,"name":"a"}"#),
-        (Kind::Stop, "lua_stop", r#"{"all":true,"wait_ms":10001}"#),
+        (
+            Kind::Jobs,
+            "lua_jobs",
+            r#"{"action":"stop","all":true,"name":"a"}"#,
+        ),
+        (
+            Kind::Jobs,
+            "lua_jobs",
+            r#"{"action":"stop","all":true,"wait_ms":10001}"#,
+        ),
+        (
+            Kind::Jobs,
+            "lua_jobs",
+            r#"{"action":"stop","name":"a","exclusive":"b"}"#,
+        ),
     ] {
-        let tool = LuaTool::new(kind, host(&native));
+        let tool = LuaTool::new(kind, host(&native), None);
         assert!(
             block_on(AsyncToolHandler::invoke(&tool, &call(name, args))).is_err(),
             "accepted {args}"
         );
     }
-    let tool = LuaTool::new(Kind::Exec, host(&native));
+    let tool = LuaTool::new(Kind::Exec, host(&native), None);
     let untrusted =
         ToolInvocation::try_new(Some("untrusted"), "lua_exec", r#"{"code":"return true"}"#)
             .unwrap();
@@ -413,15 +458,16 @@ fn rejects_identity_injection_ambiguous_selectors_and_invalid_limits_before_effe
 #[test]
 fn detached_job_is_accepted_and_stop_uses_frozen_owned_ids() {
     let native = native();
-    let tool = LuaTool::new(Kind::Run, host(&native));
+    let tool = LuaTool::new(Kind::Run, host(&native), None);
     let call = call("lua_run", r#"{"path":"/system/task.lua","name":"task"}"#);
     let detached = block_on(DetachedToolHandler::invoke(&tool, &call)).unwrap();
     assert_eq!(
         native.state.lock().unwrap().jobs[0].path,
         "/system/task.lua"
     );
-    let stop = LuaTool::new(Kind::Stop, host(&native));
-    let stop_call = super::tests::call("lua_stop", r#"{"name":"task","wait_ms":0}"#);
+    let stop = LuaTool::new(Kind::Jobs, host(&native), None);
+    let stop_call =
+        super::tests::call("lua_jobs", r#"{"action":"stop","name":"task","wait_ms":0}"#);
     let result = block_on(AsyncToolHandler::invoke(&stop, &stop_call)).unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&result.content).unwrap()["complete"],
@@ -439,21 +485,23 @@ fn detached_job_is_accepted_and_stop_uses_frozen_owned_ids() {
 #[test]
 fn stop_wait_yields_and_does_not_access_another_agents_jobs() {
     let native = native();
-    let run = LuaTool::new(Kind::Run, host(&native));
+    let run = LuaTool::new(Kind::Run, host(&native), None);
     let invocation = call("lua_run", r#"{"path":"/system/job.lua","name":"owned"}"#);
     let detached = block_on(DetachedToolHandler::invoke(&run, &invocation)).unwrap();
-    let stop = LuaTool::new(Kind::Stop, host(&native));
-    let other = call("lua_stop", r#"{"name":"owned"}"#).with_host_context(ToolExecutionContext {
-        session_id: 5,
-        agent_id: 8,
-        turn_id: 9,
-    });
+    let stop = LuaTool::new(Kind::Jobs, host(&native), None);
+    let other = call("lua_jobs", r#"{"action":"stop","name":"owned"}"#).with_host_context(
+        ToolExecutionContext {
+            session_id: 5,
+            agent_id: 8,
+            turn_id: 9,
+        },
+    );
     assert!(block_on(AsyncToolHandler::invoke(&stop, &other)).is_err());
     assert_eq!(native.state.lock().unwrap().cancels, 0);
-    let invocation = call("lua_stop", r#"{"all":true,"wait_ms":30}"#);
+    let invocation = call("lua_jobs", r#"{"action":"stop","all":true,"wait_ms":30}"#);
     let mut waiting = AsyncToolHandler::invoke(&stop, &invocation);
     assert!(block_on(poll_once(&mut waiting)).is_none());
-    let jobs = LuaTool::new(Kind::Jobs, host(&native));
+    let jobs = LuaTool::new(Kind::Jobs, host(&native), None);
     assert!(block_on(AsyncToolHandler::invoke(&jobs, &call_for_jobs())).is_ok());
     let result = block_on(waiting).unwrap();
     assert_eq!(
@@ -468,7 +516,7 @@ fn stop_wait_yields_and_does_not_access_another_agents_jobs() {
 fn busy_route_admission_yields_then_retries_without_submitting_early() {
     let native = native();
     native.state.lock().unwrap().busy_route = true;
-    let tool = LuaTool::new(Kind::Exec, host(&native));
+    let tool = LuaTool::new(Kind::Exec, host(&native), None);
     let invocation = call("lua_exec", r#"{"code":"return false"}"#);
     let mut future = AsyncToolHandler::invoke(&tool, &invocation);
     assert!(block_on(poll_once(&mut future)).is_none());
@@ -480,4 +528,75 @@ fn busy_route_admission_yields_then_retries_without_submitting_early() {
     }
     assert!(block_on(future).unwrap().ok);
     assert_eq!(native.state.lock().unwrap().jobs.len(), 1);
+}
+
+#[test]
+fn results_keep_value_output_and_error_line_but_drop_host_bookkeeping() {
+    let native = native();
+    native.state.lock().unwrap().inline_complete = true;
+    let exec = LuaTool::new(Kind::Exec, host(&native), None);
+    let result = block_on(AsyncToolHandler::invoke(
+        &exec,
+        &call("lua_exec", r#"{"code":"return false"}"#),
+    ))
+    .unwrap();
+    assert_eq!(result.content, r#"{"ok":true,"value":false}"#);
+    assert!(native.state.lock().unwrap().jobs[0].capture);
+    assert!(native.state.lock().unwrap().jobs[0].interactive);
+    assert_eq!(
+        native.state.lock().unwrap().jobs[0].approval_policy,
+        CLAW_APPROVAL_ASK
+    );
+
+    native.state.lock().unwrap().inline_complete = false;
+    let run = LuaTool::new(Kind::Run, host(&native), None);
+    let detached = block_on(DetachedToolHandler::invoke(
+        &run,
+        &call("lua_run", r#"{"path":"/system/job.lua"}"#),
+    ))
+    .unwrap();
+    let message = "/system/job.lua:2: quoted stack traceback: here\nstack traceback:\n\t[C]: in ?";
+    {
+        let mut state = native.state.lock().unwrap();
+        let job = &mut state.jobs[1];
+        assert!(job.capture);
+        assert!(!job.interactive);
+        assert_eq!(job.approval_policy, CLAW_APPROVAL_DENY);
+        job.result = Value::Null;
+        job.extra = json!({"output":"step 1\n","error":{"code":"execution_failed","message":message,
+            "traceback":message,"traceback_truncated":false,"path":"/system/job.lua"}});
+    }
+    let jobs = LuaTool::new(Kind::Jobs, host(&native), None);
+    let get = call(
+        "lua_jobs",
+        r#"{"action":"get","job_id":"0000000000000002","max_bytes":100}"#,
+    );
+    let running = block_on(AsyncToolHandler::invoke(&jobs, &get)).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&running.content).unwrap()["status"],
+        "running"
+    );
+    finish(&native, "0000000000000002", 4);
+    let result = block_on(AsyncToolHandler::invoke(&jobs, &get)).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&result.content).unwrap(),
+        json!({"ok":false,"job_id":"0000000000000002","path":"/system/job.lua","status":"failed","elapsed_ms":3,
+            "error":{"code":"execution_failed","message":"/system/job.lua:2: quoted stack traceback: here",
+                "traceback":"stack traceback:\n\t[C]: in ?"},"output":"step 1\n"})
+    );
+    // Business errors pass through even when they reuse a runtime code or a traceback text.
+    for business in [
+        json!({"code":"offline","message":"search unavailable"}),
+        json!({"code":"timeout","message":"upstream slow","path":"/data/upstream.json"}),
+        json!({"code":"execution_failed","message":message,"traceback":"stack traceback:"}),
+        json!({"code":"execution_failed","message":message,"traceback":message,"path":null}),
+    ] {
+        native.state.lock().unwrap().jobs[1].extra = json!({"error":business});
+        let result = block_on(AsyncToolHandler::invoke(&jobs, &get)).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&result.content).unwrap()["error"],
+            business
+        );
+    }
+    drop(detached);
 }

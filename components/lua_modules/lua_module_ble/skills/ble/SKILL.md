@@ -19,7 +19,7 @@ Use this skill for ordinary BLE advertising and GATT Server tasks. Use `ble_hid`
 
 ## Stop
 
-Cancel the job with `lua_stop` `{"name":"ble","wait_ms":5000}`, then release the stack:
+Cancel the job with `lua_jobs` `{"action":"stop","name":"ble","wait_ms":5000}`, then release the stack:
 
 ```json
 {"path":"{CUR_SKILL_DIR}/scripts/stop_ble.lua","args":{},"timeout_ms":10000}

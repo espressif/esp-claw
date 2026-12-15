@@ -49,6 +49,8 @@ pub enum TurnOrigin {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum InputRequestKind {
+    /// One irreversible operation reached inside an already running tool.
+    OperationApproval { tool_call: ToolCall },
     /// A tool action is waiting for human permission.
     PermissionApproval {
         /// The complete model-requested call awaiting authorization.
@@ -86,6 +88,8 @@ pub enum TurnEvent {
         /// What input is required. Presentation remains caller-owned.
         kind: InputRequestKind,
     },
+    /// A tool stopped waiting for this operation before a decision was submitted.
+    InputWithdrawn { request: InputRequestId },
     /// An event scoped to the active root Agent iteration.
     Iteration(IterationEvent),
     /// Assistant-visible output supplied by an Agent effect after an iteration

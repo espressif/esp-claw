@@ -16,7 +16,7 @@ The firmware configures these logical filesystem roots at boot through `claw_pat
 - Firmware-baked skills live under `/system/skills/` and runtime-installed skills under the DATA root's `skills/`; the registry scans both, and DATA wins on id conflicts. Inside `SKILL.md`, reference bundled scripts as `{CUR_SKILL_DIR}/scripts/...`, never as fixed paths.
 - Firmware-baked Apps live under `/system/apps/` and runtime Apps under the DATA root's `apps/`; Apps and Skills must not own or reference each other's files.
 - Router rules, scheduler rules, memory, sessions, inbox, and user-generated files live under DATA. Recovery defaults are stored under `/system/.recovery` and copied into DATA only when missing.
-- Built-in Lua libraries are staged under `/system/scripts/builtin/lib`; generated Lua module docs/tests are bundled into the `builtin_lua_modules` skill and should be accessed via that skill's `{CUR_SKILL_DIR}` paths.
+- Built-in Lua libraries are staged under `/system/scripts/builtin/lib`; their docs, the generated Lua module docs and examples are bundled into the `builtin_lua_modules` skill and should be accessed via that skill's `{CUR_SKILL_DIR}` paths.
 
 ## Build-Time Images
 

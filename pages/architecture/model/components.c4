@@ -149,7 +149,7 @@ model {
           metadata { source 'components/lua_modules/lua_module_im/src/claw_im_gateway.c' }
         }
         local = native_service 'Local / Web backend' {
-          description 'Gateway 的 web / local 私有后端；web 出站调用 HTTP 注册的 outbound 回调，触发 sessions.changed，正文通过 Session 历史读取。'
+          description 'Gateway 的 web / local 私有后端；web 出站调用 HTTP 注册的 outbound 回调；不在 Session 历史中的正文由 Catalog 存为投递并推送 webim.notice，随历史的 notices 返回。'
           metadata { source 'components/lua_modules/lua_module_im/src/claw_im_local.c' }
         }
         sessions = native_service 'IM Session bindings' {

@@ -21,6 +21,12 @@
 #define FAR_TURN            10000
 #define MISSING_TURN        20000
 
+static void admitted(esp_err_t result, void *ctx)
+{
+    assert(result == ESP_OK);
+    atomic_store((atomic_bool *)ctx, true);
+}
+
 static const claw_execution_context_t *const host = &agent_host_test_console;
 static const claw_execution_context_t model = {.source = CLAW_EXECUTION_MODEL, .principal = "root", .session_id = 7};
 
@@ -248,7 +254,12 @@ TEST_CASE("streams keep chat routes, authorization and output budgets per Sessio
     TEST_ASSERT_EQUAL_STRING("A", resolved[1].route.correlation_id);
 
     // A response racing the INPUT_REQUESTED publication is refused until the sink returns.
-    TEST_ASSERT_EQUAL(ESP_OK, agent_host_session_submit(service, &a, id, "permission"));
+    atomic_bool accepted = false;
+    const agent_host_input_control_t control = {.sender_id = "alice", .complete = admitted, .complete_ctx = &accepted};
+    esp_err_t admission;
+    AGENT_HOST_TEST_POLL((admission = agent_host_session_input_async(service, &a, id, 0, "permission", &control)) != ESP_ERR_NOT_FINISHED);
+    TEST_ASSERT_EQUAL(ESP_OK, admission);
+    AGENT_HOST_TEST_POLL(atomic_load(&accepted));
     claw_agent_double_emit(id, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 4, NULL);
     atomic_store(&s_streams.callback_blocked, true);
     claw_agent_double_emit(id, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 42, NULL);
@@ -261,6 +272,41 @@ TEST_CASE("streams keep chat routes, authorization and output budgets per Sessio
     TEST_ASSERT_EQUAL(1, atomic_load(&claw_agent_double.responses));
     TEST_ASSERT_EQUAL(1, atomic_load(&s_streams.responded));
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, agent_host_session_respond(service, host, id, 42, "stale"));
+
+    claw_agent_event_t operation = {.kind = CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED,
+                                    .data.input_requested = {.request_id = 43, .kind = CLAW_AGENT_INPUT_REQUEST_KIND_OPERATION_APPROVAL}
+                                   };
+    claw_agent_double_enqueue(id, &operation);
+    agent_host_test_wait_counter(&s_streams.pending, 2);
+    agent_host_operation_t snapshot;
+    AGENT_HOST_TEST_POLL(agent_host_session_operation(service, id, &snapshot));
+    TEST_ASSERT_EQUAL(43, snapshot.request_id);
+    claw_execution_context_t router = a;
+    router.source = CLAW_EXECUTION_ROUTER;
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_ALLOWED, agent_host_session_respond(service, &router, id, 43, "allow 43"));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_ALLOWED, agent_host_session_respond_im(service, b.channel, b.chat_id, "alice", id, 43, "allow 43"));
+    char reply[32];
+    TEST_ASSERT_TRUE(snapshot.code >= 1000 && snapshot.code <= 9999);
+    snprintf(reply, sizeof(reply), "确认 %u", (unsigned)snapshot.code);
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_ALLOWED, agent_host_session_respond_im(service, a.channel, a.chat_id, "bob", id, 43, reply));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_ALLOWED, agent_host_session_respond_im(service, a.channel, a.chat_id, NULL, id, 43, "取消"));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, agent_host_session_respond_im(service, a.channel, a.chat_id, "alice", id, 43, "allow 43"));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, agent_host_session_respond_im(service, a.channel, a.chat_id, "alice", id, 43, "why?"));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, agent_host_session_respond_im(service, a.channel, a.chat_id, "alice", id, 43, "确认 0000"));
+    TEST_ASSERT_TRUE(agent_host_session_operation(service, id, &snapshot));
+    TEST_ASSERT_EQUAL(ESP_OK, agent_host_session_respond_im(service, a.channel, a.chat_id, "alice", id, 43, reply));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, agent_host_session_respond_im(service, a.channel, a.chat_id, "alice", id, 43, "allow 43"));
+
+    TEST_ASSERT_FALSE(agent_host_session_operation(service, id, &snapshot));
+    operation.data.input_requested.request_id = 44;
+    claw_agent_double_enqueue(id, &operation);
+    agent_host_test_wait_counter(&s_streams.pending, 3);
+    AGENT_HOST_TEST_POLL(agent_host_session_operation(service, id, &snapshot));
+    const claw_agent_event_t withdrawn = {.kind = CLAW_AGENT_EVENT_KIND_INPUT_WITHDRAWN, .data.withdrawn_request_id = 44};
+    claw_agent_double_enqueue(id, &withdrawn);
+    agent_host_test_wait_counter(&s_streams.responded, 3);
+    TEST_ASSERT_FALSE(agent_host_session_operation(service, id, &snapshot));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, agent_host_session_respond_im(service, a.channel, a.chat_id, "alice", id, 44, "allow 44"));
 
     // Output over the budget fails the turn; text after ERROR is never delivered.
     claw_agent_double_emit(id, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, 0, "01234567890123456");
@@ -300,6 +346,15 @@ TEST_CASE("streams keep chat routes, authorization and output budgets per Sessio
     TEST_ASSERT_EQUAL(ESP_OK, agent_host_session_create(service, &model, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL, &later));
     TEST_ASSERT_EQUAL(ESP_OK, agent_host_session_open(service, &model, later));
     TEST_ASSERT_EQUAL(ESP_OK, agent_host_session_submit(service, &model, later, "later"));
+    // Owning a child session does not grant the model approval rights.
+    claw_agent_double_emit(later, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 7, NULL);
+    claw_agent_double_enqueue(later, &operation);
+    agent_host_test_wait_counter(&s_streams.pending, 4);
+    AGENT_HOST_TEST_POLL(agent_host_session_operation(service, later, &snapshot));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_ALLOWED, agent_host_session_respond(service, &model, later, 44, "allow 44"));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_ALLOWED, agent_host_session_input(service, &model, later, 44, "allow 44"));
+    claw_agent_double_enqueue(later, &withdrawn);
+    claw_agent_double_emit(later, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 7, NULL);
     complete(child, 5, "alive");
     agent_host_test_wait_counter(&s_streams.outputs, 4);
 

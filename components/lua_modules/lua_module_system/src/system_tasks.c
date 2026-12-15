@@ -23,6 +23,10 @@
 #endif
 
 #if configUSE_TRACE_FACILITY == 1
+#if !CONFIG_FREERTOS_SMP && configNUM_CORES > 1
+#include "esp_private/freertos_idf_additions_priv.h"
+#endif
+
 static const char *system_task_state_name(eTaskState state)
 {
     switch (state) {
@@ -50,8 +54,13 @@ static TaskStatus_t *system_task_snapshot(lua_State *L, UBaseType_t *count, void
     TaskStatus_t *tasks = lua_newuserdatauv(L, status_size + (size_t)capacity * configMAX_TASK_NAME_LEN, 0);
     char (*names)[configMAX_TASK_NAME_LEN] = (void *)((uint8_t *)tasks + status_size);
 
-    // pcTaskName borrows the TCB, which is freed once an exited task is reaped; copy it at once with a bounded read.
+    // Keep the same protection as uxTaskGetSystemState until all borrowed TCB names are copied.
+    // Do not call Lua, heap, logging, or blocking APIs while the lock is held (may longjmp or deadlock).
+#if !CONFIG_FREERTOS_SMP && configNUM_CORES > 1
+    prvTakeKernelLock();
+#else
     vTaskSuspendAll();
+#endif
     *count = uxTaskGetSystemState(tasks, capacity, total);
     for (UBaseType_t i = 0; i < *count; i++) {
         const char *name = tasks[i].pcTaskName ? tasks[i].pcTaskName : "";
@@ -60,7 +69,11 @@ static TaskStatus_t *system_task_snapshot(lua_State *L, UBaseType_t *count, void
         names[i][length] = '\0';
         tasks[i].pcTaskName = names[i];
     }
+#if !CONFIG_FREERTOS_SMP && configNUM_CORES > 1
+    prvReleaseKernelLock();
+#else
     (void)xTaskResumeAll();
+#endif
     return tasks;
 }
 

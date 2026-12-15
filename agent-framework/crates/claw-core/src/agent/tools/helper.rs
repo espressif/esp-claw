@@ -28,3 +28,22 @@ pub(crate) fn non_blank_argument(args: &Value, key: &str) -> Result<String, Tool
     }
     Ok(trimmed.to_string())
 }
+
+/// Resolve the `action` field of a multi-action tool against its `(name, value)` table.
+pub(crate) fn action_argument<T: Copy>(
+    args: &Value,
+    actions: &[(&str, T)],
+) -> Result<T, ToolError> {
+    let name = non_blank_argument(args, "action")?;
+    if let Some((_, action)) = actions.iter().find(|(candidate, _)| *candidate == name) {
+        return Ok(*action);
+    }
+    let expected = actions
+        .iter()
+        .map(|(candidate, _)| *candidate)
+        .collect::<Vec<_>>()
+        .join(", ");
+    Err(ToolError::InvalidArguments(format!(
+        "unknown action '{name}'; expected one of: {expected}"
+    )))
+}

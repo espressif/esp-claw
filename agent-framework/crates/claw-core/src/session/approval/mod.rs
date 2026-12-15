@@ -1,16 +1,18 @@
-//! Session approval flow and its shared natural-language resolver boundary.
-//!
-//! This is deliberately not an agent tool. The channel user replies in free
-//! text, and the SessionActor runs one short LLM/tool round to classify that text
-//! into the internal [`ApprovalDecision`] it feeds back to the parked agent.
+//! One FIFO for pre-dispatch tool approvals and operations reached during a tool.
+//! Only ordinary tool approvals use the natural-language resolver.
 
 use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll};
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::VecDeque;
+use std::hash::{BuildHasher, RandomState};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use claw_api::{ChatError, InitError, ToolCall};
+use claw_permission::{
+    Action, PermissionDecision, PermissionLevel, PermissionPolicy, PermissionRequest, RiskClass,
+};
 use claw_tool::ToolSetError;
 use tracing::Instrument as _;
 
@@ -20,6 +22,14 @@ use super::{InputRequestId, InputRequestKind};
 use crate::Message;
 
 mod llm;
+
+fn can_request_operation(level: PermissionLevel, call: &ToolCall) -> bool {
+    let action = Action::new(&call.name, RiskClass::Critical);
+    matches!(
+        level.evaluate(&PermissionRequest::new(&action)),
+        PermissionDecision::Ask { .. }
+    )
+}
 
 pub(super) use llm::LlmApprovalResolver;
 
@@ -37,10 +47,18 @@ pub(super) trait ApprovalResolver {
 
 pub(super) type SharedApprovalResolver<Http, Timer> = Rc<LlmApprovalResolver<Http, Timer>>;
 
+enum ApprovalTarget {
+    Tool(ToolCallId),
+    Operation {
+        key: Arc<()>,
+        decision: async_channel::Sender<bool>,
+    },
+}
+
 struct ApprovalRequest {
     agent: AgentId,
     request: InputRequestId,
-    tool_call_id: ToolCallId,
+    target: ApprovalTarget,
     tool_call: ToolCall,
     reason: String,
 }
@@ -89,6 +107,7 @@ pub(super) enum ApprovalRespondError {
 pub(super) struct ApprovalFlow<Resolver> {
     resolver: Rc<Resolver>,
     next_request: u32,
+    next_operation: Option<u32>,
     state: Option<ApprovalState>,
     queued: VecDeque<ApprovalRequest>,
 }
@@ -101,6 +120,7 @@ where
         Self {
             resolver,
             next_request: 1,
+            next_operation: None,
             state: None,
             queued: VecDeque::new(),
         }
@@ -113,12 +133,82 @@ where
         tool_call: ToolCall,
         reason: String,
     ) -> Option<ApprovalDisplay> {
-        let request = InputRequestId(self.next_request);
-        self.next_request = self.next_request.saturating_add(1);
+        self.enqueue(agent, ApprovalTarget::Tool(tool_call_id), tool_call, reason)
+    }
+
+    pub(super) fn operation(
+        &mut self,
+        agent: AgentId,
+        call: ToolCall,
+        level: PermissionLevel,
+        key: Arc<()>,
+        decision: async_channel::Sender<bool>,
+    ) -> Option<ApprovalDisplay> {
+        if !can_request_operation(level, &call) {
+            return None;
+        }
+        self.enqueue(
+            agent,
+            ApprovalTarget::Operation { key, decision },
+            call,
+            String::new(),
+        )
+    }
+
+    // Return only the visible prompt. Queued requests and resolving tools have no UI to withdraw.
+    pub(super) fn cancel_matching(
+        &mut self,
+        cancel: impl Fn(AgentId, Option<&Arc<()>>) -> bool,
+    ) -> Option<InputRequestId> {
+        let matches = |pending: &ApprovalRequest| {
+            let key = match &pending.target {
+                ApprovalTarget::Tool(_) => None,
+                ApprovalTarget::Operation { key, .. } => Some(key),
+            };
+            cancel(pending.agent, key)
+        };
+        self.queued.retain(|pending| !matches(pending));
+        let withdrawn = match self.state.as_ref()? {
+            ApprovalState::Waiting(pending) if matches(pending) => Some(pending.request),
+            ApprovalState::Resolving { agent, .. } if cancel(*agent, None) => None,
+            _ => return None,
+        };
+        self.state = None;
+        withdrawn
+    }
+
+    fn enqueue(
+        &mut self,
+        agent: AgentId,
+        target: ApprovalTarget,
+        tool_call: ToolCall,
+        reason: String,
+    ) -> Option<ApprovalDisplay> {
+        // Delayed IM replies can outlive a session. Give operations a randomized
+        // starting point in the upper half of the ID space, then advance in order.
+        const OPERATION_BIT: u32 = 1 << 31;
+        let request = match target {
+            ApprovalTarget::Operation { .. } => {
+                let id = self.next_operation.unwrap_or_else(|| {
+                    RandomState::new().hash_one(&tool_call.id) as u32 | OPERATION_BIT
+                });
+                self.next_operation = Some(id.wrapping_add(1) | OPERATION_BIT);
+                InputRequestId(id)
+            }
+            ApprovalTarget::Tool(_) => {
+                let id = self.next_request;
+                self.next_request = if id == OPERATION_BIT - 1 {
+                    1
+                } else {
+                    id.wrapping_add(1)
+                };
+                InputRequestId(id)
+            }
+        };
         let pending = ApprovalRequest {
             agent,
             request,
-            tool_call_id,
+            target,
             tool_call,
             reason,
         };
@@ -134,6 +224,7 @@ where
 
     pub(super) fn respond(
         &mut self,
+        level: PermissionLevel,
         received: InputRequestId,
         message: Message,
     ) -> Result<(), ApprovalRespondError> {
@@ -156,10 +247,21 @@ where
         let ApprovalRequest {
             agent,
             request,
-            tool_call_id,
+            target,
             tool_call,
             reason,
         } = request;
+        let tool_call_id = match target {
+            ApprovalTarget::Tool(id) => id,
+            ApprovalTarget::Operation { decision, .. } => {
+                // Never infer consent for an irreversible operation from free text.
+                let allow = can_request_operation(level, &tool_call)
+                    && message.as_str().trim() == format!("allow {}", request.0);
+                return decision
+                    .try_send(allow)
+                    .map_err(|_| ApprovalRespondError::NotWaiting);
+            }
+        };
         let future: ApprovalFuture = Box::pin(
             Rc::clone(&self.resolver)
                 .resolve(tool_call, reason, message)
@@ -210,34 +312,17 @@ where
         Some(display)
     }
 
-    pub(super) fn cancel_agent(&mut self, agent: AgentId) -> Option<ApprovalDisplay> {
-        self.cancel_agents(&BTreeSet::from([agent]))
-    }
-
-    pub(super) fn cancel_agents(&mut self, agents: &BTreeSet<AgentId>) -> Option<ApprovalDisplay> {
-        self.queued
-            .retain(|pending| !agents.contains(&pending.agent));
-        let cancel_active = self.state.as_ref().is_some_and(|state| match state {
-            ApprovalState::Waiting(pending) => agents.contains(&pending.agent),
-            ApprovalState::Resolving { agent, .. } => agents.contains(agent),
-        });
-        if cancel_active {
-            self.state = None;
-        }
-        self.activate_next()
-    }
-
-    pub(super) fn cancel(&mut self) {
-        self.state = None;
-        self.queued.clear();
-    }
-
     fn display(pending: &ApprovalRequest) -> ApprovalDisplay {
         ApprovalDisplay {
             request: pending.request,
-            kind: InputRequestKind::PermissionApproval {
-                tool_call: pending.tool_call.clone(),
-                reason: pending.reason.clone(),
+            kind: match pending.target {
+                ApprovalTarget::Tool(_) => InputRequestKind::PermissionApproval {
+                    tool_call: pending.tool_call.clone(),
+                    reason: pending.reason.clone(),
+                },
+                ApprovalTarget::Operation { .. } => InputRequestKind::OperationApproval {
+                    tool_call: pending.tool_call.clone(),
+                },
             },
         }
     }
@@ -294,8 +379,12 @@ mod tests {
             )
             .is_none());
 
+        assert_eq!(
+            flow.cancel_matching(|a, _| a == AgentId(1)),
+            Some(first.request)
+        );
         let second = flow
-            .cancel_agent(AgentId(1))
+            .activate_next()
             .expect("cancelling the active approval displays the next one");
         assert_eq!(second.request, InputRequestId(2));
     }
@@ -322,9 +411,13 @@ mod tests {
             "survives".to_owned(),
         );
 
-        assert!(flow.cancel_agent(AgentId(2)).is_none());
+        assert!(flow.cancel_matching(|a, _| a == AgentId(2)).is_none());
+        assert_eq!(
+            flow.cancel_matching(|a, _| a == AgentId(1)),
+            Some(InputRequestId(1))
+        );
         let next = flow
-            .cancel_agent(AgentId(1))
+            .activate_next()
             .expect("the unrelated queued approval remains");
         assert_eq!(next.request, InputRequestId(3));
     }

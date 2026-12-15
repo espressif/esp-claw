@@ -7,7 +7,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 Source: <LinkToSource relativePath="application/edge_agent/main/app_lua_modules.c" />
 
-The firmware exposes `lua_exec`, `lua_run`, `lua_jobs`, and `lua_stop` to the Agent. Scripts call typed APIs with `require("module")`. The Rust framework retains its own Skill, conversation, and subagent tools.
+The firmware exposes `lua_exec`, `lua_run`, and `lua_jobs` to the Agent. Scripts call typed APIs with `require("module")`. The Rust framework retains its own Skill, conversation, and subagent tools.
 
 Router scripts, Apps, the console, and model tools share the native Lua runtime. Persistent sessions, network connections, schedules, and queues belong to native services; a Lua VM only borrows their interfaces.
 

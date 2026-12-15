@@ -1,11 +1,49 @@
 # Lua Audio
 
-The `audio` module provides Lua APIs for PCM input and output, media playback,
-recording, polyphonic sample playback, and basic audio analysis.
+The `audio` module provides PCM input and output, playback, recording, and analysis through `local audio = require("audio")`.
 
-```lua
-local audio = require("audio")
-```
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `audio.open_output(opts?)` | Open an output device; return `output` or `nil, error_message`. |
+| `output:info()` | Return the output PCM format and device state. |
+| `output:set_volume(percent)` | Set output volume from 0 to 100. |
+| `output:get_volume()` | Return the current output volume. |
+| `output:set_mute(mute)` | Return `true` without changing audible output. |
+| `output:write(pcm)` | Write frame-aligned PCM; return bytes written or `nil, error_message`. |
+| `output:play_tone(freq_hz, duration_ms)` | Play a sine tone. |
+| `output:status()` | Return buffering and playback statistics. |
+| `output:close()` | Close the output device. |
+| `audio.open_input(opts?)` | Open an input device; return `input` or `nil, error_message`. |
+| `input:info()` | Return the input PCM format, state, and dropped bytes. |
+| `input:set_volume(percent)` | Record the requested input volume without changing recording level. |
+| `input:get_volume()` | Return the requested input volume. |
+| `input:read(bytes)`, `input:read({ bytes = bytes })` | Read and return raw PCM, or `nil, error_message`. |
+| `input:read_into(buffer, bytes?, timeout_ms?)` | Read PCM into a reusable buffer; return the number of bytes read. |
+| `input:close()` | Close the input device. |
+| `audio.player({ output = output })` | Create a media player for an open output. |
+| `player:play(path_or_uri, opts?)` | Start file or HTTP playback, optionally waiting for completion. |
+| `player:stop()` | Stop playback. |
+| `player:pause()` | Pause playback. |
+| `player:resume()` | Resume playback. |
+| `player:poll()` | Return playback state, running flag, and available media information. |
+| `player:close()` | Stop and close the player. |
+| `audio.sample_player(opts)` | Create a polyphonic PCM sample player for an open output. |
+| `sample_player:load(id, pcm)` | Load a signed 16-bit mono PCM sample before starting. |
+| `sample_player:start()` | Start the sample player and reserve its output. |
+| `sample_player:trigger(id, gain?, delay_ms?, duration_ms?, rate?)` | Play a sample and return a voice handle. |
+| `sample_player:stop(voice)` | Cancel an active or delayed voice. |
+| `sample_player:clear()` | Cancel all voices while retaining loaded samples. |
+| `sample_player:status()` | Return voice counts, sample usage, render statistics, and error state. |
+| `sample_player:close()` | Release samples and output ownership. |
+| `audio.recorder({ input = input })` | Create a recorder for an open input. |
+| `recorder:record(path, opts)` | Record WAV or AAC and return file metadata. |
+| `recorder:close()` | Close the recorder. |
+| `audio.analyzer({ input = input })` | Create an analyzer for an open input. |
+| `analyzer:read_level(duration_ms?)`, `analyzer:read_level({ duration_ms = duration_ms })` | Return RMS, peak, and captured duration. |
+| `analyzer:read_spectrum(fft_size?, bands?)`, `analyzer:read_spectrum({ fft_size = fft_size, bands = bands })` | Return frequency bands, peak, and spectrum metadata. |
+| `analyzer:close()` | Close the analyzer. |
 
 ## Resource and error handling
 

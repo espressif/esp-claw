@@ -18,6 +18,45 @@ assert(valid == nil and err.code == "path_denied")
 assert(not pcall(runtime.check, { code = "return 1", path = "/system/x" }))
 assert(runtime.check({ path = runtime.context().script_path }).valid)
 
+do
+    local pair <close> = assert(runtime.regex("([a-z]+)=(\\d+)?"))
+    local first, last, key, value = pair:find("x key= y")
+    assert(first == 3 and last == 6 and key == "key" and value == false and pair:groups() == 2)
+    assert(select(4, pair:find("k=12", 1)) == "12" and pair:find("k=1", 4) == nil)
+    assert(runtime.regex("^b"):find("ab", 2) == nil and runtime.regex("b"):find("a\0b") == 3)
+    assert(runtime.regex("A", { icase = true }):find("xa") == 2 and runtime.regex("a+", { basic = true }):find("aa+") == 2)
+    local _, _, word, digit = runtime.regex("\\b(\\w+)\\b=\\b(\\d)"):find("x key=1")
+    assert(word == "key" and digit == "1" and runtime.regex("\\b(a)\\b"):groups() == 1)
+    assert(runtime.regex(""):find("abc", 2) == 2 and runtime.regex("[\\d.]+"):find("v1.2") == 2)
+    local bad, regex_err = runtime.regex("a{300}")
+    assert(bad == nil and regex_err.code == "invalid_pattern" and regex_err.message:find("interval", 1, true))
+    assert(not pcall(runtime.regex, "a", { extended = true }))
+    assert(getmetatable(pair) == false)
+    pair:close()
+    pair:close()
+    assert(not pcall(pair.find, pair, "a=1"))
+end
+
+do
+    local held = {}
+    for i = 1, 16 do held[i] = assert(runtime.regex("a")) end
+    local extra, limit = runtime.regex("b")
+    assert(not extra and limit.code == "resource_limit")
+    held[1]:close()
+    held[1] = assert(runtime.regex("b"))
+    for i = 1, 64 do
+        held[1] = nil
+        held[1] = assert(runtime.regex("c"))
+    end
+    for _, re in ipairs(held) do re:close() end
+    local pattern = "(" .. string.rep("x", 12) .. "){255}"
+    local large = assert(runtime.regex(pattern))
+    local extra_large, err = runtime.regex(pattern)
+    assert(not extra_large and err.code == "resource_limit")
+    large:close()
+    assert(runtime.regex(pattern)):close()
+end
+
 local report = test.run {
     code = "return args.a + require('sensor').read()",
     schema = { a = { type = "number", required = true, integer = true, min = 0 } },
@@ -56,7 +95,19 @@ assert(unknown == nil and unknown_error.code == "not_found")
 assert(not pcall(test.run, { code = "return true", cases = { unexpected = { expected = true } } }))
 
 -- Custom Lua modules and .md documentation sidecars under package.path must be discovered, while dotted names are ignored.
+-- Built-in library docs live in the builtin_lua_modules skill instead of beside the library.
 local mod_root = storage.join_path(storage.get_root_dir(), "lua")
+local builtin_root = storage.join_path(storage.get_root_dir(), "scripts/builtin/lib/pkg")
+local builtin_doc_root = storage.join_path(storage.get_root_dir(), "skills/builtin_lua_modules/scripts/builtin/lib/pkg")
+assert(storage.mkdir(builtin_root) and storage.mkdir(builtin_doc_root))
+do
+    local f <close> = assert(io.open(storage.join_path(builtin_root, "helper.lua"), "wb"))
+    assert(f:write("return true"))
+end
+do
+    local f <close> = assert(io.open(storage.join_path(builtin_doc_root, "helper.md"), "wb"))
+    assert(f:write("Built-in library documentation"))
+end
 do
     local f <close> = assert(io.open(storage.join_path(mod_root, "discoverable.lua"), "wb"))
     assert(f:write("return {value=42}"))
@@ -76,13 +127,17 @@ for _, module in ipairs(runtime.modules()) do
     assert(module.name ~= "not.importable")
     if module.name == "discoverable" then
         assert(module.documentation == storage.join_path(mod_root, "discoverable.md"))
+    elseif module.name == "pkg.helper" then
+        assert(module.documentation == storage.join_path(builtin_doc_root, "helper.md"))
     end
 end
-assert(found.runtime and found.storage and found.discoverable)
+assert(found.runtime and found.storage and found.discoverable and found["pkg.helper"])
 assert(require("discoverable").value == 42)
 os.remove(storage.join_path(mod_root, "discoverable.lua"))
 os.remove(storage.join_path(mod_root, "discoverable.md"))
 os.remove(storage.join_path(mod_root, "not.importable.lua"))
+assert(sh.run("rm -r " .. storage.join_path(storage.get_root_dir(), "scripts") .. " " ..
+              storage.join_path(storage.get_root_dir(), "skills")) == "")
 
 local root = storage.join_path(storage.get_root_dir(), "sh_test")
 local function run(command)
@@ -105,18 +160,38 @@ assert(run("cat -n notes.txt | head -n 1") == "     1\tbeta 2\n")
 assert(run("sort -n -k 2 notes.txt | head -1") == "gamma 1\n")
 assert(run("sort notes.txt | uniq -c | sort -rn | head -n 1") == "      2 beta 2\n")
 assert(run("grep -n -i ALPHA notes.txt") == "2:alpha 10\n" and run("grep -c beta notes.txt") == "2\n")
-assert(run("grep '%d%d' notes.txt") == "alpha 10\n" and run("grep -v -F 'a 1' notes.txt | wc -l") == "      2\n")
+assert(run("grep '[0-9][0-9]' notes.txt") == "alpha 10\n" and run("grep -v -F 'a 1' notes.txt | wc -l") == "      2\n")
 assert(run("cut -d ' ' -f 2 notes.txt | sort -n | tail -n 1") == "10\n" and run("wc -l notes.txt") == "      4 notes.txt\n")
 assert(run("sed -n 2,3p notes.txt") == "alpha 10\nbeta 2\n" and run("tail -n +4 notes.txt") == "gamma 1\n")
 assert(run("grep -E 'alpha|gamma' notes.txt") == "alpha 10\ngamma 1\n" and run("grep -c -e alpha -e gamma notes.txt") == "2\n")
-assert(run("grep -o '%d+' notes.txt | sort -n | tail -n 1") == "10\n" and run("grep -w -c beta notes.txt") == "2\n")
+assert(run("grep -o '[0-9]\\+' notes.txt | sort -n | tail -n 1") == "10\n" and run("grep -w -c beta notes.txt") == "2\n")
 assert(not sh.run("grep -w bet notes.txt", { cwd = root }) and run("grep -q beta notes.txt && grep -H -c beta notes.txt") == "notes.txt:2\n")
 assert(run("grep -n -A 1 alpha notes.txt") == "2:alpha 10\n3-beta 2\n" and run("grep -C 1 gamma notes.txt") == "beta 2\ngamma 1\n")
 assert(run("echo 'a\nx\nx\nx\na' > context.txt && grep -A 1 a context.txt && rm context.txt") == "a\nx\n--\na\n")
 assert(run("sed 's/beta/B/' notes.txt | head -n 1") == "B 2\n" and run("sed -n '/alpha/p;$p' notes.txt") == "alpha 10\ngamma 1\n")
 assert(run("sed '2d;$d' notes.txt") == "beta 2\nbeta 2\n" and run("sed 2q notes.txt") == "beta 2\nalpha 10\n")
 assert(run("sed -n -e 1p -e '4p' notes.txt") == "beta 2\ngamma 1\n")
-assert(run("sed 's/(%a+) (%d+)/\\2=\\1/g' notes.txt | head -n 2") == "2=beta\n10=alpha\n" and run("sed -n 3,1p notes.txt") == "beta 2\n")
+assert(run("sed -E 's/([a-z]+) ([0-9]+)/\\2=\\1/g' notes.txt | head -n 2") == "2=beta\n10=alpha\n" and run("sed -n 3,1p notes.txt") == "beta 2\n")
+assert(run("sed 's/\\([a-z]*\\) \\(.*\\)/\\2-\\1/' notes.txt | head -n 1") == "2-beta\n")
+assert(run("grep -E '^(alpha|gamma) [0-9]{1,2}$' notes.txt") == "alpha 10\ngamma 1\n" and run("grep -c 'alpha\\|gamma' notes.txt") == "2\n")
+assert(run("grep -c -E '\\bbeta\\b' notes.txt") == "2\n" and not sh.run("grep -E '\\bbet\\b' notes.txt", { cwd = root }))
+assert(run("grep -o -P '\\w+' notes.txt | head -n 2") == "beta\n2\n" and run("grep -i 'ALPHA [[:digit:]]' notes.txt") == "alpha 10\n")
+assert(not sh.run("grep 'a+' notes.txt", { cwd = root }) and run("grep -c -E 'a+' notes.txt") == "4\n")
+assert(run("echo 'abc def' | grep -o '\\<[a-z]'") == "a\nd\n" and run("echo 'a-b c' | grep -o -E '[\\w-]+'") == "a-b\nc\n")
+assert(run("echo a-b | sed -E 's/\\b-/X/'") == "aXb\n" and not sh.run("echo 'x -y' | grep -E '\\b-'", { cwd = root }))
+assert(run("echo abc | sed 's/b*/X/g'") == "XaXcX\n" and run("echo a.b.c | sed 's/\\./-/g'") == "a-b-c\n")
+assert(run("echo b | sed -E 's/(x)|(b)/[\\1\\2]/'") == "[b]\n" and run("echo ab | sed -E 's/a|b/<&>/g'") == "<a><b>\n")
+for command, message in pairs({
+    ["grep '\\(a\\)\\1' notes.txt"] = "back-references",
+    ["grep -E 'a*?' notes.txt"] = "lazy",
+    ["grep -E '(?:a)' notes.txt"] = "Perl syntax",
+    ["grep -E '(a{16}){17}' notes.txt"] = "too large",
+    ["grep -E '\\x41' notes.txt"] = "not supported",
+    ["sed 's/a/\\2/' notes.txt"] = "invalid reference",
+}) do
+    local output, failure = sh.run(command, { cwd = root })
+    assert(output == nil and failure.message:find(message, 1, true), command)
+end
 assert(run("sed -n '/alpha/,/gamma/p' notes.txt") == "alpha 10\nbeta 2\ngamma 1\n" and run("sed -e 's|a|[&]|' notes.txt | head -1") == "bet[a] 2\n")
 assert(run("cp notes.txt sed.txt && sed -i 's/gamma/omega/' sed.txt && tail -n 1 sed.txt && rm sed.txt") == "omega 1\n")
 assert(run("hexdump -C -n 4 notes.txt"):find("^00000000  62 65 74 61 .*|beta|\n00000004\n$"))
@@ -160,12 +235,13 @@ for command, message in pairs({
     ["echo a |"] = "missing command after '|'", ["true && ; echo"] = "missing command", ["cat a"] = "Is a directory",
     ["cat < missing"] = "missing", ["ls 2>&10"] = "unsupported operator", ["ls 2>&1x"] = "unsupported operator",
     ["ls 10> x"] = "unsupported operator", ["cd a b"] = "too many",
-    ["grep '\\d' notes.txt"] = "regex syntax", ["grep '[[:digit:]]' notes.txt"] = "POSIX classes",
-    ["grep -E '(a|b)' notes.txt"] = "alternation inside", ["grep 'a{2}' notes.txt"] = "{n,m}",
-    ["sed 'y/a/b/' notes.txt"] = "unsupported command", ["sed 's/\\(a\\)/b/' notes.txt"] = "regex syntax",
+    ["sed 'y/a/b/' notes.txt"] = "unsupported command", ["grep 'a\\{2' notes.txt"] = "no valid interval",
     ["sed -i 's/a/b/'"] = "-i needs a file", ["sed 's/a/b' notes.txt"] = "unterminated", ["reboot -d x"] = "invalid delay",
     ["nc -z host 80"] = "'net' module", ["nc host 80"] = "only port probes", ["curl http://host/"] = "'http' module",
     ["curl --silent"] = "expected one URL", ["curl --bogus x"] = "unsupported option --bogus", ["wget http://host/"] = "'http' module",
+    ["grep -E 'zz(' notes.txt"] = "'(' has no matching ')'", ["grep 'zz\\)' notes.txt"] = "')' has no matching '('",
+    ["grep 'zz[a' notes.txt"] = "no closing ']'", ["grep 'zz\\' notes.txt"] = "ends with a backslash",
+    ["sed -E 's/zz(/b/' notes.txt"] = "'(' has no matching ')'",
 }) do
     output, failure = sh.run(command, { cwd = root })
     assert(output == nil and failure.code == "command_failed" and failure.message:find(message, 1, true), command)
@@ -182,6 +258,29 @@ assert(stdout == "hi\n" and stderr:find("^oops\nls: cannot access 'missing'") an
 stdout, stderr, status = sh.execute("cat big.txt", { cwd = root })
 assert(#stdout == limit - 1 and stderr:find("output truncated", 1, true) and status == 1)
 assert(select(3, sh.execute("nope", { cwd = root })) == 127 and select(3, sh.execute("echo 'x", { cwd = root })) == 2)
+-- Unsupported features stop the whole line and survive 2>/dev/null, so hidden stderr never reads as empty output.
+output, failure = sh.run("echo before; find . -printf x 2>/dev/null; echo after", { cwd = root })
+assert(output == nil and failure.status == 2 and failure.message:find("find: unsupported '-printf'", 1, true))
+assert(failure.output:find("^before\n") and not failure.output:find("after", 1, true))
+stdout, stderr, status = sh.execute("ls -R 2>/dev/null | sort; nope 2>/dev/null || echo fallback", { cwd = root })
+assert(stdout == "" and stderr:find("ls: unsupported option -R", 1, true) and status == 2)
+stdout, stderr, status = sh.execute("nope 2>/dev/null || echo fallback", { cwd = root })
+assert(stdout == "" and stderr:find("nope: command not found", 1, true) and status == 127)
+local hidden = assert(io.popen("sort -h sh_test/notes.txt 2>/dev/null"))
+assert(hidden:read("a") == "" and select(3, hidden:close()) == 2)
+local listed = run("find . -type f | sort")
+assert(listed:find("notes.txt", 1, true) and run("find . -type f -print 2>/dev/null | sort") == listed)
+for command, message in pairs({
+    ["find . -type f -print0 2>/dev/null | sort"] = "find: unsupported '-print0'",
+    ["find . -maxdepth 2>/dev/null | sort"] = "find: missing argument to '-maxdepth'",
+    ["head -n x notes.txt 2>/dev/null | sort"] = "head: invalid value 'x' for -n",
+    ["grep -e 2>/dev/null | sort"] = "grep: option -e requires a value",
+}) do
+    stdout, stderr, status = sh.execute(command, { cwd = root })
+    assert(stdout == "" and stderr:find(message, 1, true) and status == 2, command)
+end
+assert(select(2, pcall(function() return sh.exists(root) end)):find("sh has no command or function 'exists'", 1, true))
+assert(run("grep -c '%b()' notes.txt || true") == "0\n" and run("grep -c '[%]]' notes.txt || true") == "0\n")
 output, failure = sh.run("grep zzz notes.txt", { cwd = root })
 assert(output == nil and failure.status == 1 and failure.message == "exit status 1" and failure.output == "")
 local ok, kind, code = os.execute("cd sh_test && echo hi > exec.txt")

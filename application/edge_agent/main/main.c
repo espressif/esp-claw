@@ -148,6 +148,11 @@ static esp_err_t main_restart_device(void)
     return err == ESP_ERR_INVALID_STATE ? ESP_OK : err; // A restart that cannot be replaced is already on its way
 }
 
+static esp_err_t main_reload_skills(void)
+{
+    return app_runtime_reload_skills(s_runtime);
+}
+
 static esp_err_t init_nvs(void)
 {
     esp_err_t err = nvs_flash_init();
@@ -366,6 +371,7 @@ void app_main(void)
         .services = {
             .get_wifi_status = main_get_wifi_status,
             .restart_device = main_restart_device,
+            .reload_skills = main_reload_skills,
         },
         .runtime = app_runtime_http_lease(s_runtime),
     }));

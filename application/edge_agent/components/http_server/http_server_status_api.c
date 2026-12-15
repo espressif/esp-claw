@@ -3,6 +3,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include <stdlib.h>
+
 #include "http_server_priv.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
@@ -13,6 +15,7 @@
 #define STATUS_US_PER_S 1000000
 #define STATUS_CPU_COUNTERS (CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS && !CONFIG_FREERTOS_SMP)
 #define STATUS_ARRAY_LEN(array) (sizeof(array) / sizeof((array)[0]))
+#define SKILLS_RELOAD_BODY_MAX_BYTES 8192
 
 #if STATUS_CPU_COUNTERS && portNUM_PROCESSORS > 1
 #include "esp_ipc.h"
@@ -154,11 +157,38 @@ static esp_err_t restart_handler(httpd_req_t *req)
     return http_server_send_json_response(req, root);
 }
 
+static esp_err_t reload_skills_handler(httpd_req_t *req)
+{
+    if (req->content_len > 0) {
+        char *body = NULL;
+        esp_err_t read_err = http_server_read_body(req, SKILLS_RELOAD_BODY_MAX_BYTES, &body);
+        free(body);
+        if (read_err != ESP_OK) {
+            return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, esp_err_to_name(read_err));
+        }
+    }
+
+    http_server_ctx_t *ctx = http_server_ctx();
+    esp_err_t err = ctx->services.reload_skills ? ctx->services.reload_skills() : ESP_ERR_NOT_SUPPORTED;
+    if (err != ESP_OK) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, esp_err_to_name(err));
+    }
+
+    cJSON *root = cJSON_CreateObject();
+    if (!root) {
+        httpd_resp_send_500(req);
+        return ESP_ERR_NO_MEM;
+    }
+    cJSON_AddBoolToObject(root, "ok", true);
+    return http_server_send_json_response(req, root);
+}
+
 esp_err_t http_server_register_status_routes(httpd_handle_t server)
 {
     const httpd_uri_t handlers[] = {
         { .uri = "/api/status", .method = HTTP_GET, .handler = status_handler },
         { .uri = "/api/restart", .method = HTTP_POST, .handler = restart_handler },
+        { .uri = "/api/skills/reload", .method = HTTP_POST, .handler = reload_skills_handler },
     };
 
     for (size_t i = 0; i < sizeof(handlers) / sizeof(handlers[0]); i++) {

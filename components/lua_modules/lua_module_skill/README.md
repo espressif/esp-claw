@@ -1,5 +1,16 @@
 # Skill packages
 
+Publish or remove DATA Skill packages through `local skill = require("skill")`.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `skill.publish(id)` | Validate and publish an existing package; return `{skill_id=id}` or `nil, {code,message}`. |
+| `skill.remove(id)` | Remove a runtime package; return `{skill_id=id}` or `nil, {code,message}`. |
+
+## Package operations
+
 `require("skill").publish(id)` validates a complete existing DATA Skill package and
 refreshes the Skill registry. `require("skill").remove(id)` removes a runtime package and
 refreshes the registry. Firmware-baked SYSTEM packages cannot be removed.

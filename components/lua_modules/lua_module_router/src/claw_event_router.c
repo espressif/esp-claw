@@ -150,6 +150,8 @@ esp_err_t router_publish(claw_event_router_handle_t h, const claw_event_t *event
         }
     }
     packet->context = *ctx;
+    // Editable rules retain the publisher identity, never its authority to approve operations.
+    packet->context.approval_policy = CLAW_APPROVAL_DENY;
     // Clear borrowed pointers before any allocation so every failure can use free_packet.
     packet->context.principal = packet->context.tool_call_id = packet->context.channel = NULL;
     packet->context.chat_id = packet->context.correlation_id = packet->context.event_lane = NULL;

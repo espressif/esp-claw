@@ -408,6 +408,7 @@ export type WebImMessage = {
   ts_ms?: number;
   links?: WebImLink[];
 };
+export type WebImNotice = { id: number; text: string; after: number };
 
 export type WebImStatusResponse = {
   ok?: boolean;
@@ -443,7 +444,23 @@ export type WebImSession = {
   run_state: 'idle' | 'queued' | 'running';
 };
 export type WebImSessionPage = { items: WebImSession[]; has_more: boolean; next_cursor: number; boot_id: string };
-export type WebImHistory = { delivery_state?: string; messages: WebImMessage[]; total: number; revision: number; has_more: boolean; next_before: number; run_state: WebImSession['run_state']; boot_id: string };
+// Keep the same sender for the page even when browser storage is blocked.
+let pageClientId = '';
+function webClientId(): string {
+  if (pageClientId) return pageClientId;
+  const key = 'webim.client';
+  try {
+    pageClientId = sessionStorage.getItem(key) || '';
+  } catch { /* Storage can be disabled. */ }
+  if (!pageClientId) {
+    pageClientId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+    try { sessionStorage.setItem(key, pageClientId); } catch { /* Page identity still works. */ }
+  }
+  return pageClientId;
+}
+
+export type WebImApproval = { code: number; request_id: number; api: string; arguments: string };
+export type WebImHistory = { approval?: WebImApproval; delivery_state?: string; messages: WebImMessage[]; notices?: WebImNotice[]; total: number; revision: number; has_more: boolean; next_before: number; run_state: WebImSession['run_state']; boot_id: string };
 
 export function fetchWebimSessions(source = 'all', cursor = 0) {
   return request<WebImSessionPage>(`/api/webim/sessions?source=${encodeURIComponent(source)}&cursor=${cursor}`, { signal: AbortSignal.timeout(10000) }, 'Could not load conversations');
@@ -463,14 +480,34 @@ export function renameWebimSession(id: string, title: string) {
 export function deleteWebimSession(id: string) {
   return request<{ ok: boolean }>(`/api/webim/sessions/${encodeURIComponent(id)}`, { method: 'DELETE' }, 'Could not delete conversation');
 }
-export function sendWebimMessage(session: string, messageId: string, text: string, files: string[] = []) {
+export function sendWebimMessage(session: string, messageId: string, text: string, files: string[] = [], reply?: { boot_id: string; request_id: number }) {
   return request<{ session_id: number; boot_id: string }>('/api/webim/send', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ session, client_message_id: messageId, text, files }),
+    body: JSON.stringify({ session, client_id: webClientId(), client_message_id: messageId, text, files, ...reply }),
     signal: AbortSignal.timeout(15000),
   }, 'Could not send message');
 }
 
 export function cancelWebimTurn(session: string) {
   return request<{ ok: boolean }>(`/api/webim/sessions/${encodeURIComponent(session)}/cancel`, { method: 'POST', signal: AbortSignal.timeout(10000) }, 'Could not stop generation');
+}
+
+export type LlmModelQuery = {
+  base_url: string;
+  backend_type: string;
+  auth_type: string;
+  api_key: string;
+};
+
+export function fetchLlmModels(query: LlmModelQuery, signal: AbortSignal) {
+  return request<{ models: string[]; truncated: boolean }>(
+    '/api/llm/models',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(query),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
+    },
+    'Could not fetch models',
+  );
 }

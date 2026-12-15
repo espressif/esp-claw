@@ -3,7 +3,17 @@
 This module describes how to read capacitive touch channel data from Lua.
 When a request mentions `touch`, `touch channels`, or `capacitive sensor`, use this module by default.
 
-## How to call
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `touch.new(name?, opts?)` | Open touch channels (`opts = {device?, gpios?, threshold_milli?}`). |
+| `keys:read()` | Return `{ count, any_pressed, pressed_count, keys }` (`index`, `channel`, `gpio`, `pressed`, `raw`, `delta`, `threshold`). |
+| `keys:is_pressed(index)` | Return debounced press state for 1-based channel `index`. |
+| `keys:name()` | Return the configured device name string. |
+| `keys:close()` | Release the touch channels and handle. |
+
+## Details
 - Import it with `local touch = require("touch")`
 - Open the device with one of:
   - `local keys = touch.new({ gpios = { 4, 5 } })` — provide GPIOs directly

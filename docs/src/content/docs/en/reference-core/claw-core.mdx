@@ -9,7 +9,7 @@ Source: <LinkToSource relativePath="agent-framework/crates/claw-cabi/include/cla
 
 Rust `AgentSystem` owns Session actors, context construction, LLM requests, the tool loop, subagent scheduling, and persistence. The C ABI connects it to ESP-IDF; `agent_host` owns polling of the Session event streams used by the application.
 
-Firmware tools are concrete Rust tools for `lua_exec/lua_run/lua_jobs/lua_stop`. They submit directly to the injected Lua runtime. The generic Rust Tool/ToolSet permission mechanisms and framework Skill/conversation/subagent tools remain intact. Business APIs are discovered and composed inside Lua.
+Firmware tools are concrete Rust tools for `lua_exec/lua_run/lua_jobs`. They submit directly to the injected Lua runtime. The generic Rust Tool/ToolSet permission mechanisms and framework Skill/conversation/subagent tools remain intact. Business APIs are discovered and composed inside Lua.
 
 Session submission returns acceptance. Stream events report output, pending input, errors, and closure separately. Host context associates accepted turns with their reply destination; Lua arguments cannot redirect a model job into another chat or grant ownership of the executing session.
 

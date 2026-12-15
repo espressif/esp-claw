@@ -1,6 +1,28 @@
 # Lua Magnetometer
 
-`magnetometer` reads magnetic field samples from BMM150, BMM350, and QMC6309 sensors. Each chip must be enabled in the firmware.
+`local magnetometer = require("magnetometer")` reads magnetic field samples from BMM150, BMM350 and QMC6309 sensors.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `magnetometer.new(options)` | Open a board or external magnetic sensor. |
+| `sensor:read()` | Return magnetic, raw magnetic, status and calibration state. |
+| `sensor:read_temperature()` | Return BMM350 temperature in degrees Celsius. |
+| `sensor:read_int_status()` | Return chip-specific interrupt status bits. |
+| `sensor:chip_id()` | Return the chip identification value. |
+| `sensor:name()` | Return the board device or external chip name. |
+| `sensor:close()` | Release the handle and any external sensor. |
+| `sensor:calibration_reset()` | Clear calibration and start sample collection. |
+| `sensor:calibration_add_sample(sample?)` | Collect a supplied or freshly read sample; return the count. |
+| `sensor:calibration_finish()` | Compute and return calibration coefficients. |
+| `sensor:calibration_get()` | Return coefficients and collection state. |
+| `sensor:calibration_set(coefficients)` | Apply coefficients and return calibration state. |
+| `sensor:calibration_clear()` | Clear calibration and collection state. |
+
+## Availability
+
+Each chip must be enabled in the firmware.
 
 ## Board sensor
 

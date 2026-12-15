@@ -1,5 +1,35 @@
 # Lua IR
 
+Send, receive, and decode infrared signals through `local ir = require("ir")`; build reusable remotes with `require("ir_remote")`.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `ir.device(config)` | Open an infrared transmitter or receiver. |
+| `device:send(frame, options?)` | Transmit a frame and return `true`. |
+| `device:receive(options?)` | Capture one frame; return `frame` or `nil, reason`. |
+| `device:start_receive(options?)`, `device:read(options?)`, `device:stop_receive()` | Arm, collect, or cancel a split capture. |
+| `device:info()`, `device:close()` | Return device settings or release its GPIOs. |
+| `ir.frame(config)` | Create an immutable waveform. |
+| `frame:info()`, `frame:to_table()` | Return waveform metadata or a serializable copy. |
+| `ir.protocol.list(filter?)` | List available protocols. |
+| `ir.protocol.get(id)` | Open an encoder and decoder for a protocol. |
+| `protocol:info()`, `protocol:capabilities(context?)` | Return protocol metadata or supported values. |
+| `protocol:check(values)` | Check whether values are within protocol limits. |
+| `protocol:encode(values, options?)` | Encode values as a frame. |
+| `protocol:decode(frame, options?)` | Decode a frame; return `values, info` or `nil, reason`. |
+| `ir.protocol.register(description)` | Register an encode-only protocol in this Lua state. |
+| `ir.protocol.none` | Represent JSON `null` in a protocol description. |
+| `ir_remote.new(config?)` | Create a remote with mapped, learned, or stateful keys. |
+| `remote:press(key, options?)`, `remote:set(changes)` | Return a frame for a key or updated AC state. |
+| `remote:state()`, `remote:capabilities(context?)`, `remote:keys()` | Inspect state, supported values, or available keys. |
+| `remote:learn(key, frame)`, `remote:forget(key)` | Store or remove a learned waveform. |
+| `remote:decode(frame)` | Match a key or state change; return an event or `nil, reason`. |
+| `remote:info()`, `remote:to_table()` | Return protocol details or a serializable snapshot. |
+
+## Overview
+
 The `ir` module sends and receives infrared remote-control signals through the RMT peripheral, and converts between protocol fields (a NEC address and command, an air-conditioner state, ...) and raw IR waveforms.
 
 ```lua
@@ -17,7 +47,7 @@ local ir = require("ir")
 
 Only `ir.device` owns hardware. Frames and protocol objects are plain data and need no cleanup.
 
-The component also provides the pure-Lua library `ir_remote`: a remote control with mapped keys, air-conditioner state, learned keys, and snapshots that can be saved as JSON. It is documented in [`lib/ir_remote.md`](lib/ir_remote.md), which the firmware ships as `/system/scripts/builtin/lib/ir_remote.md`.
+The component also provides the pure-Lua library `ir_remote`: a remote control with mapped keys, air-conditioner state, learned keys, and snapshots that can be saved as JSON. It is documented in [`lib/ir_remote.md`](lib/ir_remote.md), which the firmware ships as `scripts/builtin/lib/ir_remote.md` in the `builtin_lua_modules` skill.
 
 ```lua
 local ir_remote = require("ir_remote")

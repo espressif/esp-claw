@@ -21,9 +21,13 @@ from sync_lua_module_docs import collect_lua_module_doc_entries
 
 GENERATED_SKILL_ID = 'builtin_lua_modules'
 GENERATED_SKILL_FILE = 'SKILL.md'
-GENERATED_SKILL_DESCRIPTION = 'Activate before writing Lua that requires a module: explains how to read module docs and examples.'
-# Lines shown by the generated read example; agents read later parts as further bounded excerpts.
-DOC_EXCERPT_LINES = 75
+GENERATED_SKILL_DESCRIPTION = 'Activate before writing Lua that requires a module: lists each module doc and example and how to read them.'
+# Lines that hold a README's purpose and API summary, per the module README layout rule.
+DOC_SUMMARY_LINES = 60
+# Module used in the generated read examples when the firmware has it.
+EXAMPLE_MODULE = 'storage'
+DOCS_SKILL_PATH = 'scripts/docs'
+LIB_DOCS_SKILL_PATH = 'scripts/builtin/lib'
 
 
 def parse_args() -> argparse.Namespace:
@@ -82,15 +86,42 @@ def module_name(source_name: str) -> str:
     return source_name.removeprefix('lua_module_').removeprefix('lua_driver_')
 
 
-def render_read_example(entries: list[dict]) -> list[str]:
-    name = module_name(str(entries[0]['source_name']))
+def collect_lua_library_docs(sources: list[ComponentSource]) -> list[dict]:
+    """Docs of reusable Lua libraries such as `sh`, bundled into this skill."""
+    docs = []
+    for source in sources:
+        for path in sorted((source.root / 'lib').glob('*.md')):
+            docs.append({'name': path.stem, 'file': path.name})
+    return sorted(docs, key=lambda doc: doc['name'])
+
+
+def render_read_examples(entries: list[dict]) -> list[str]:
+    entry = next((item for item in entries if module_name(str(item['source_name'])) == EXAMPLE_MODULE and item['docs']),
+                 next((item for item in entries if item['docs']), None))
+    if entry is None:
+        return []
+    doc = f'{{CUR_SKILL_DIR}}/{DOCS_SKILL_PATH}/{entry["docs"][0]}'
     return ['```lua',
-            'for _, m in ipairs(require("runtime").modules()) do',
-            f'    if m.name == "{name}" and m.documentation then',
-            f'        return require("sh").sed("-n", "1,{DOC_EXCERPT_LINES}p", m.documentation)',
-            '    end',
-            'end',
+            'local sh = require("sh")',
+            'return {',
+            '    -- what the module does and its API summary',
+            f'    summary = sh.run("head -n {DOC_SUMMARY_LINES} {doc}"),',
+            '    -- line numbers of a function or topic; read that range next with sed -n \'120,170p\'',
+            f'    lines = sh.run("grep -n -F join_path {doc} || true"),',
+            '    -- which module docs mention a capability',
+            f'    modules = sh.run("grep -rl -F restart {{CUR_SKILL_DIR}}/{DOCS_SKILL_PATH} || true"),',
+            '}',
             '```']
+
+
+def render_module_rows(entries: list[dict], libraries: list[dict]) -> list[str]:
+    rows = ['| Module | Doc | Examples |', '| --- | --- | --- |']
+    for entry in entries:
+        docs = [f'{DOCS_SKILL_PATH}/{doc}' for doc in entry['docs']]
+        rows.append(f'| `{module_name(str(entry["source_name"]))}` | {render_table_cell(docs)} | {render_table_cell(entry["examples"])} |')
+    for library in libraries:
+        rows.append(f'| `{library["name"]}` (Lua library) | `{LIB_DOCS_SKILL_PATH}/{library["file"]}` | - |')
+    return rows
 
 
 def render_skill_meta(entries: list[dict]) -> dict:
@@ -102,32 +133,30 @@ def render_skill_meta(entries: list[dict]) -> dict:
     return {'name': GENERATED_SKILL_ID, 'description': description}
 
 
-def render_generated_skill(entries: list[dict]) -> str:
+def render_generated_skill(entries: list[dict], libraries: list[dict]) -> str:
     lines = ['---', json.dumps(render_skill_meta(entries), indent=2), '---', '', '# Builtin Lua Modules', '']
     if not entries:
         lines.extend(['No compiled lua_module/lua_driver component currently provides markdown docs or examples.', ''])
         return '\n'.join(lines)
 
-    lines.extend(['Use only documented functions. Find the needed module in `require("runtime").modules()`. '
-                  'Read the relevant lines of its `documentation` in `lua_exec`. Use separate bounded excerpts '
-                  'for longer references so the result fits in the tool response:',
-                  ''])
-    lines.extend(render_read_example(entries))
-    lines.extend(['', 'Load each module with `local name = require("name")`; modules are not globals. Edit existing files with '
-                  '`require("sh").edit(path, old, new)`, which matches exact text, unlike `string.gsub` patterns.'])
-    with_examples = [entry for entry in entries if entry['examples']]
-    if with_examples:
-        lines.extend(['', f'Examples, under `{{CUR_SKILL_DIR}}/{EXAMPLES_SKILL_PATH}/`:', '',
-                      '| Module | Examples |', '| --- | --- |'])
-        lines.extend(f'| `{module_name(str(entry["source_name"]))}` | {render_table_cell(entry["examples"])} |'
-                     for entry in with_examples)
+    lines.extend(['Use only documented functions. Each module doc opens with what the module does and an API summary; '
+                  'read that first, then only the lines you need. Do the reads in one `lua_exec`:', ''])
+    lines.extend(render_read_examples(entries))
+    lines.extend(['', '`grep` exits 1 when nothing matches, so add `|| true` to searches that may find nothing. Patterns are '
+                  'POSIX basic by default, extended with `-E`. `-F` matches literal text.', '',
+                  'Load each module with `local name = require("name")`; modules are not globals. Edit existing files with '
+                  '`require("sh").edit(path, old, new)`, which matches exact text, unlike `string.gsub` patterns.', '',
+                  'Module calls report failures as `nil, err`; return them directly or capture both values instead of '
+                  'two-value `pcall(fn)`, and return tables directly to inspect their fields.', '',
+                  f'Paths are relative to `{{CUR_SKILL_DIR}}`; examples are under `{{CUR_SKILL_DIR}}/{EXAMPLES_SKILL_PATH}/`.', ''])
+    lines.extend(render_module_rows(entries, libraries))
     lines.append('')
 
     return '\n'.join(lines)
 
 
-def write_generated_skill(skill_output_dir: Path, entries: list[dict]) -> None:
-    content = render_generated_skill(entries)
+def write_generated_skill(skill_output_dir: Path, entries: list[dict], libraries: list[dict]) -> None:
+    content = render_generated_skill(entries, libraries)
     generated_skill_dir = skill_output_dir / GENERATED_SKILL_ID
     generated_skill_dir.mkdir(parents=True, exist_ok=True)
     (generated_skill_dir / GENERATED_SKILL_FILE).write_text(content, encoding='utf-8')
@@ -197,7 +226,7 @@ def write_reference_index(skill_output_dir: Path, sources: list[ComponentSource]
         for path in sorted((source.root / 'lib').rglob('*.md')):
             relative = path.relative_to(source.root / 'lib')
             files.append(('doc', str(relative.with_suffix('')).replace('/', '.'), path,
-                          f'scripts/builtin/lib/{relative}'))
+                          f'skills/{GENERATED_SKILL_ID}/{LIB_DOCS_SKILL_PATH}/{relative}'))
         for kind, name, path, target in files:
             if not path.is_file():
                 continue
@@ -227,7 +256,7 @@ def main() -> int:
 
     sources = collect_lua_module_sources(build_dir)
     entries = collect_lua_module_skill_entries(sources)
-    write_generated_skill(skill_output_dir, entries)
+    write_generated_skill(skill_output_dir, entries, collect_lua_library_docs(sources))
     write_reference_index(skill_output_dir, sources)
     console.success(f'CLAW lua modules skill generation updated {len(entries)} module entries into {skill_output_dir}')
     return 0

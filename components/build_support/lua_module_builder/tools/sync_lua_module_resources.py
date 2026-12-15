@@ -17,39 +17,32 @@ from lua_sync_common import collect_lua_module_sources, load_synced_files_manife
 console = LuaSyncConsole()
 
 # Libraries stay on the shared lua scripts path so require() can find them at
-# runtime; examples are bundled into the generated builtin_lua_modules skill so
-# they can be reached via {CUR_SKILL_DIR}/scripts/builtin/examples/<name>.
+# runtime; examples and library docs are bundled into the generated builtin_lua_modules
+# skill so they can be reached via {CUR_SKILL_DIR}/scripts/builtin/{examples,lib}/<name>.
 GENERATED_SKILL_DIR = Path(__file__).resolve().parents[1] / 'skills' / 'builtin_lua_modules'
 # The examples plan owns this whole directory, so pruning also drops outputs of retired categories.
 EXAMPLES_ROOT_DIR = GENERATED_SKILL_DIR / 'scripts' / 'builtin'
 EXAMPLES_DIR_NAME = 'examples'
+LIB_DIR_NAME = 'lib'
 # Per-module directory overlaid onto the SYSTEM image staging root.
 SYSTEM_IMAGE_DIR_NAME = 'fs_image'
 
 
 def add_lib_script(plan: FileSyncPlan, category_dir: Path, script_path: Path, owner: str) -> None:
     relative_path = script_path.relative_to(category_dir)
-    output_name = str(Path('lib') / relative_path)
     # Libraries are read through require() and documented by their .md files, so only line numbers must survive.
-    plan.add(output_name, script_path, owner, compact_lua)
-
-    doc_path = script_path.with_suffix('.md')
-    if not doc_path.is_file():
-        raise LuaSyncError(f"Lua library '{script_path}' must have same-name markdown doc '{doc_path.name}'")
-    doc_output_name = str(Path('lib') / relative_path.with_suffix('.md'))
-    plan.add(doc_output_name, doc_path, owner)
+    plan.add(str(Path(LIB_DIR_NAME) / relative_path), script_path, owner, compact_lua)
 
 
-def add_example_script(plan: FileSyncPlan, category_dir: Path, script_path: Path, owner: str) -> None:
-    relative_path = script_path.relative_to(category_dir)
-    plan.add(str(Path(EXAMPLES_DIR_NAME) / relative_path), script_path, owner)
+def add_skill_file(plan: FileSyncPlan, category_dir: Path, path: Path, owner: str) -> None:
+    plan.add(str(Path(category_dir.name) / path.relative_to(category_dir)), path, owner)
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description='Sync builtin Lua module libraries and examples.')
     parser.add_argument('--build-dir', required=True)
     parser.add_argument('--builtin-output-dir', required=True,
-                        help='Output dir for libs (require() search path); examples are placed inside the builtin_lua_modules skill.')
+                        help='Output dir for libs (require() search path); examples and library docs are placed inside the builtin_lua_modules skill.')
     parser.add_argument('--libs-manifest-path', required=True)
     parser.add_argument('--examples-manifest-path', required=True)
     parser.add_argument('--system-output-dir',
@@ -73,17 +66,20 @@ def collect_builtin_lua_module_libs(sources: list[ComponentSource], output_dir: 
     return plan
 
 
-def collect_builtin_lua_module_examples(sources: list[ComponentSource], output_dir: Path, manifest_path: Path) -> FileSyncPlan:
+def collect_builtin_lua_module_skill_files(sources: list[ComponentSource], output_dir: Path, manifest_path: Path) -> FileSyncPlan:
     plan = FileSyncPlan(output_dir, manifest_path)
 
     for source in sources:
-        category_dir = source.root / EXAMPLES_DIR_NAME
-        if not category_dir.is_dir():
-            continue
-        for script_path in sorted(category_dir.rglob('*.lua')):
-            if not script_path.is_file():
-                continue
-            add_example_script(plan, category_dir, script_path, source.name)
+        examples_dir = source.root / EXAMPLES_DIR_NAME
+        for script_path in sorted(examples_dir.rglob('*.lua')) if examples_dir.is_dir() else []:
+            if script_path.is_file():
+                add_skill_file(plan, examples_dir, script_path, source.name)
+        lib_dir = source.root / LIB_DIR_NAME
+        for script_path in sorted(lib_dir.rglob('*.lua')) if lib_dir.is_dir() else []:
+            doc_path = script_path.with_suffix('.md')
+            if not doc_path.is_file():
+                raise LuaSyncError(f"Lua library '{script_path}' must have same-name markdown doc '{doc_path.name}'")
+            add_skill_file(plan, lib_dir, doc_path, source.name)
 
     return plan
 
@@ -121,7 +117,7 @@ def main() -> int:
 
     sources = collect_lua_module_sources(build_dir)
     libs_plan = collect_builtin_lua_module_libs(sources, libs_output_dir, libs_manifest)
-    examples_plan = collect_builtin_lua_module_examples(sources, examples_output_dir, examples_manifest)
+    examples_plan = collect_builtin_lua_module_skill_files(sources, examples_output_dir, examples_manifest)
     system_plan = None
     if args.system_output_dir:
         system_plan = collect_system_image_files(sources, Path(args.system_output_dir).resolve(), Path(args.system_manifest_path).resolve())
@@ -131,7 +127,7 @@ def main() -> int:
         system_plan.apply()
     console.success(
         f'CLAW lua module resource sync updated {libs_plan.count} libs into {libs_output_dir}, '
-        f'{examples_plan.count} examples into {examples_output_dir / EXAMPLES_DIR_NAME}'
+        f'{examples_plan.count} examples and library docs into {examples_output_dir}'
         + (f' and {system_plan.count} SYSTEM image files' if system_plan else '')
     )
     return 0

@@ -24,7 +24,10 @@ fn local_tool_runs_through_public_tool_surface() -> Result<()> {
         handle.static_schemas(),
         r#"[{"type":"function","function":{"name":"echo"}}]"#
     );
-    assert_eq!(handle.static_context(), "Echoes the normalized arguments.");
+    assert_eq!(
+        handle.static_context(),
+        "Tool `echo`:\nEchoes the normalized arguments."
+    );
     assert_eq!(handle.deferred_context(), "");
 
     let call = invocation("echo", r#" { "message": "hi" } "#)?;
@@ -368,7 +371,7 @@ fn hidden_group_is_searchable_then_loadable() -> Result<()> {
     assert_eq!(
         handle.deferred_context(),
         concat!(
-            "Echoes the normalized arguments.\n\n",
+            "Tool `echo`:\nEchoes the normalized arguments.\n\n",
             r#"[{"type":"function","function":{"name":"echo"}}]"#
         )
     );

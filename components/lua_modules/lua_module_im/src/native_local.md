@@ -25,8 +25,12 @@ The application Web UI callback only queues a catalog notification; its context
 is owned by the HTTP service. Web session input uses the existing native catalog
 and Agent interfaces.
 
-Web IM Catalog submissions publish typed `message` events through the same
-Router ingress as platform IM; there is no direct Agent submission fallback.
-Rules, admission errors and interrupt/input-request semantics therefore apply
-to both paths. Catalog input records describe submission attempts; HTTP
-acceptance still means queued, not completed routing.
+Web IM sends all messages through `POST /api/webim/send`. The catalog publishes
+a typed `message` event to the IM host. Ordinary messages enter the Router
+through the same ingress as platform IM. HTTP acceptance only confirms admission.
+
+For an operation prompt, the client includes the displayed `request_id` and
+`boot_id` with the original `client_id` and the user's text. The IM host checks
+the pending request and passes the reply to the Agent host for sender and code
+validation. Replies never enter the Router or start a new model turn. A rejected
+reply leaves the pending operation intact.

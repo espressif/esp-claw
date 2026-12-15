@@ -40,6 +40,7 @@ typedef struct {
 typedef struct {
     esp_err_t (*get_wifi_status)(http_server_wifi_status_t *status); /*!< Query current Wi-Fi status. Required */
     esp_err_t (*restart_device)(void);                               /*!< Trigger a device reboot. Optional */
+    esp_err_t (*reload_skills)(void);                                /*!< Reload the Agent skill registry. Optional */
 } http_server_services_t;
 
 /**

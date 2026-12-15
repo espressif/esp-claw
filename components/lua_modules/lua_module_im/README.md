@@ -1,8 +1,23 @@
 # im — messages and chat sessions
 
-`im` calls the host's IM Gateway and chat-binding service. Backend connections and
-Agent sessions remain alive after the calling Lua VM exits. The module owns no
-network connection and does not retain a Lua callback.
+`local im = require("im")` sends messages and manages chat sessions through the host service.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `im.send_message(options)` | Send text or an event message; return an accepted receipt or `nil, err`. |
+| `im.send_image(options)` | Send an image from a readable path; return an accepted receipt or `nil, err`. |
+| `im.send_file(options)` | Send a file from a readable path; return an accepted receipt or `nil, err`. |
+| `im.session.get(options?)` | Return the selected chat session receipt or `nil, err`. |
+| `im.session.select(options)` | Bind a chat to a session and return its receipt; trusted jobs only. |
+| `im.session.command(options)` | Execute a chat session command and return its response; trusted jobs only. |
+
+## Behavior
+
+`im` calls the host's IM Gateway and chat-binding service. Backend connections and Agent sessions remain alive after the calling Lua VM exits. The module owns no network connection and does not retain a Lua callback.
+
+## Details
 
 ```lua
 local im = require("im")

@@ -21,6 +21,7 @@ pub struct ClawAgentConfig {
     pub persistence_dir: *const c_char,
     pub skills_root_dir: *const c_char,
     pub system_skills_root_dir: *const c_char,
+    pub data_root_dir: *const c_char,
     pub lua_runtime: *mut c_void,
     pub resolve_tool_route: Option<crate::lua_abi::ResolveRoute>,
     pub tool_route_ctx: *mut c_void,
@@ -71,11 +72,13 @@ pub const CLAW_AGENT_EVENT_KIND_USAGE: c_int = 13;
 
 pub const CLAW_AGENT_EVENT_KIND_TOOL_STARTED: c_int = 14;
 pub const CLAW_AGENT_EVENT_KIND_CANCELLED: c_int = 15;
+pub const CLAW_AGENT_EVENT_KIND_INPUT_WITHDRAWN: c_int = 17;
 pub const CLAW_AGENT_EVENT_KIND_INTERRUPTED: c_int = 16;
 
 pub const CLAW_AGENT_TURN_ORIGIN_USER: c_int = 0;
 pub const CLAW_AGENT_TURN_ORIGIN_TOOL_CALL: c_int = 1;
 
+pub const CLAW_AGENT_INPUT_REQUEST_KIND_OPERATION_APPROVAL: c_int = 1;
 pub const CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL: c_int = 0;
 
 #[repr(C)]
@@ -156,6 +159,7 @@ pub union ClawAgentEventData {
     pub turn_ended: ClawAgentTurnEndedEvent,
     pub error: ClawAgentErrorEvent,
     pub usage: ClawAgentUsageEvent,
+    pub withdrawn_request_id: u32,
     pub reserved: u32,
 }
 

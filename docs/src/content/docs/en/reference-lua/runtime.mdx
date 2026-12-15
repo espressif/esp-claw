@@ -1,6 +1,6 @@
 ---
 title: Lua runtime and tools
-description: Call modules through four Lua tools, manage jobs, and handle complete results and execution identity.
+description: Call modules through three Lua tools, manage jobs, and handle complete results and execution identity.
 ---
 
 import LinkToSource from '@/components/LinkToSource.astro';
@@ -15,18 +15,21 @@ The Agent runs code through a fixed set of Lua tools, then uses `require("module
 
 Each job has its own VM. The application creates the runtime, registers modules and injects service handles, then starts it; module registration is frozen after startup.
 
-## Four model tools
+## Three model tools
 
 | Tool | Input | Behavior |
 | --- | --- | --- |
-| `lua_exec` | Exactly one of `code` or `path`; optional `args`, `timeout_ms`, `max_inline_result_bytes` | Await the script result asynchronously, keeping the executor available to other sessions |
-| `lua_run` | `path`; optional `args`, `timeout_ms`, `name`, `exclusive`, `replace` | Return accepted and a job ID; deliver completion to the originating Agent later |
-| `lua_jobs` | `action=list/get/tail` | List owned jobs, fetch a result, or read logs; get/tail require exactly one of `job_id` or `name` |
-| `lua_stop` | Exactly one of `job_id`, `name`, or `all=true` | Request cancellation; `exclusive` filters `all`, and `wait_ms` accepts 0–10000 milliseconds |
+| `lua_exec` | Exactly one of `code` or `path`; optional `args`, `timeout_ms` | Await the return value and printed output asynchronously, keeping the executor available to other sessions |
+| `lua_run` | `path`; optional `args`, `timeout_ms`, `name`, `exclusive`, `replace` | Return accepted and a job ID; deliver the result and printed output to the originating Agent later |
+| `lua_jobs` | `action=list/get/tail/stop` | List owned jobs, fetch a status or result, read logs, or request cancellation; get/tail/stop take exactly one of `job_id` or `name`, and stop may use `all=true` instead, filtered by `exclusive`, with `wait_ms` of 0–10000 milliseconds. Fields another action uses are ignored |
 
 Background job `name` and `exclusive` values accept up to 31 UTF-8 bytes. If a matching job is active, `replace=true` requests cancellation and returns busy. Submit again after the old job releases its resources; exclusive ownership never overlaps.
 
 Omitting `timeout_ms` uses the host default; explicit `0` runs until cancelled, subject to any inherited host deadline. Ending a normal turn does not cancel background work; hard cancellation or closure of its session cancels the work it owns.
+
+In `lua_exec` and synchronous child calls, `system.restart` (including `sh reboot`), `storage.format_data` and `app.remove` pause immediately before the operation. Review the operation and its arguments in the original chat. Only the requester can approve or deny it. In Telegram and Feishu, use the buttons on the prompt (Feishu requires the `card.action.trigger` callback). In Web IM, WeChat and QQ, reply with `确认 4821` using the displayed four-digit code, or `取消` to deny. Use the initiating browser tab in Web IM. Other text and incorrect codes leave the operation pending and are not forwarded to the model. Each operation requires a separate decision even under `allow_all`. The script resumes in place without replaying or rolling back earlier actions. Each prompt waits up to 60 seconds outside the script timeout. Denial and timeout return `approval_denied` and `approval_timeout` respectively. If the host requires confirmation but provides no approval callback, the operation returns `approval_unavailable`.
+
+Background `lua_run` jobs, asynchronous children of `lua_exec`, router and scheduled scripts, Apps started by the launcher, and MCP requests return `approval_denied`. Console scripts and explicitly trusted native services can proceed without a prompt.
 
 ### Discover modules and write scripts
 
@@ -68,11 +71,11 @@ return {input=args, session=context.session_id, agent=context.agent_id}
 
 ## Results, logs, and large data
 
-Use `return` for structured results and `print` for separate logs. `return false` is a valid result; `return nil, err` is a failure. Results include `status` and fields such as `value`, `result_ref`, or `error`.
+Use `return` for structured results and `print` only for progress or diagnostics. `return false` is a valid result; `return nil, err` is a failure. A `lua_exec` result is `ok` plus `value`, `result_ref`, or `error`, and `output` with the printed text; `lua_run` completions and `lua_jobs` `get` also carry `job_id`, `status`, and the job's `name` and `path`. A runtime error keeps its error line in `message` and the stack in `traceback`. Long output keeps its head and tail around an omission marker; the total kept matches the job log size, `CONFIG_CLAW_LUA_LOG_BYTES`.
 
 Output follows standard Lua 5.5: `print` writes unchanged to `stdout`; `warn` is on by default, honors `@on`/`@off`, and writes warnings, including errors in `__gc`, to `stderr` as `Lua warning: ...`. Both appear directly in the device serial log and are also kept in the job log. The Kconfig option `CONFIG_CLAW_LUA_CONSOLE_OUTPUT` (on by default) disables the serial copy.
 
-The model tool accepts an inline result limit of 1–16384 bytes, subject to the host limit. Larger valid results are saved completely in files governed by ownership, quotas, and expiry, with a reference returned to the caller. They are never silently truncated into apparent success. Read logs with `lua_jobs` action `tail`; `since_seq` is a decimal string and `max_bytes` accepts 1–16384.
+Results above the host inline limit are saved completely in files governed by ownership, quotas, and expiry, with a reference returned to the caller. They are never silently truncated into apparent success. Read logs with `lua_jobs` action `tail`; `since_seq` is a decimal string and `max_bytes` accepts 1–16384.
 
 <Aside type="note">
   VM memory, module response/file size, result size, inline size, and log size are separate limits. Saving a result to a file does not bypass upstream limits. Use download, chunked reads, or streaming APIs for large files; exceeding a limit fails explicitly. Large native buffers such as image frames are outside VM memory, but each must leave a system memory reserve (512 KiB by default on PSRAM boards); the job collects garbage once before failing.
@@ -84,7 +87,7 @@ The Lua numeric configuration cannot represent every large integer exactly. Use 
 
 Job states are `queued`, `running`, `stopping`, `done`, `failed`, `timeout`, and `stopped`. Accepting cancellation does not mean native network, file, or hardware cleanup has finished; a terminal state means the script and VM resources have been cleaned up.
 
-`lua_stop` returns current job snapshots and `complete`. Reaching `wait_ms` can return a normal receipt with unfinished jobs; query them later with `lua_jobs`. Cancellation targets the jobs selected at invocation time and does not sweep in newly created jobs.
+`lua_jobs` `stop` returns current job snapshots and `complete`. Reaching `wait_ms` can return a normal receipt with unfinished jobs; query them later with `lua_jobs`. Cancellation targets the jobs selected at invocation time and does not sweep in newly created jobs.
 
 Cancelling the foreground tool future requests cancellation of its Lua job. Completion is delivered once. When old background work finishes during another conversation turn, its origin is retained for later handling instead of inserting the result into the new input's context.
 
@@ -102,7 +105,7 @@ return require("agent_test").run {
 }
 ```
 
-`require("sh")` provides a small POSIX shell subset for inspecting the device and handling files: file commands `ls`, `cat`, `head`, `tail`, `wc`, `mkdir`, `rm`, `cp`, `mv`, `touch`, `cd` and `df`; text commands `echo`, `grep`, `sed`, `find`, `sort`, `uniq`, `cut` and `hexdump`; control commands `true`, `false`, `sleep` and `test`/`[`; system commands `date`, `uptime`, `free`, `tasks`/`ps`/`top` (FreeRTOS task CPU share, core and free stack), `uname` and `reboot`; with the `net` module enabled, `ping`, `dns`, `ifinfo` and `nc -z`; and, with the `http` module enabled, `curl` and `wget` (subject to the HTTP host allowlist). `grep` and `sed` use Lua patterns rather than regular expressions and reject regex syntax such as `\d` or `[[:space:]]` with a hint; `grep` supports `-E` alternation `A|B`, `-w`, `-o`, `-q` and `-A`/`-B`/`-C` context, and `sed` supports `s///`, `p`, `d`, `q`, line or pattern addresses and in-place `-i` edits. Command lines support `|`, `;`, `&&` and `||`, plus `>`, `>>`, `<`, `2>` and `2>&1` redirection and `/dev/null`; variables, `&` and command substitution are not supported, and only the documented options are accepted. `sh.run(command)` merges stdout and stderr and returns the text when the exit status is 0, otherwise `nil, err`; `sh.execute(command)` returns `stdout, stderr, status`. Relative paths start at the DATA root. Output is capped at 7/8 of the job's inline result limit; longer output is truncated with a note giving the `| tail -c +N` command that reads the rest. `sh.edit(path, old, new)` replaces a unique text match in a file. All file access follows the path policy.
+`require("sh")` provides a small POSIX shell subset for inspecting the device and handling files: file commands `ls`, `cat`, `head`, `tail`, `wc`, `mkdir`, `rm`, `cp`, `mv`, `touch`, `cd` and `df`; text commands `echo`, `grep`, `sed`, `find`, `sort`, `uniq`, `cut` and `hexdump`; control commands `true`, `false`, `sleep` and `test`/`[`; system commands `date`, `uptime`, `free`, `tasks`/`ps`/`top` (FreeRTOS task CPU share, core and free stack), `uname` and `reboot`; with the `net` module enabled, `ping`, `dns`, `ifinfo` and `nc -z`; and, with the `http` module enabled, `curl` and `wget` (subject to the HTTP host allowlist). `grep` and `sed` use POSIX regular expressions (basic syntax by default, extended with `-E`) plus common escapes such as `\d`, `\w`, `\s` and `\b`, and reject back-references and lazy quantifiers with a hint; `grep` supports `-E`/`-P`, `-F` literal matching, `-w`, `-o`, `-q` and `-A`/`-B`/`-C` context, and `sed` supports `s///`, `p`, `d`, `q`, line or pattern addresses and in-place `-i` edits. Command lines support `|`, `;`, `&&` and `||`, plus `>`, `>>`, `<`, `2>` and `2>&1` redirection and `/dev/null`; variables, `&` and command substitution are not supported, and only the documented options are accepted. Like a syntax error, an unknown command, an unsupported option or an option with a missing or invalid value stops the whole command line, pipes included, and is reported even through `2>/dev/null`. `sh.run(command)` merges stdout and stderr and returns the text when the exit status is 0, otherwise `nil, err`; `sh.execute(command)` returns `stdout, stderr, status`. Relative paths start at the DATA root. Output is capped at 7/8 of the job's inline result limit; longer output is truncated with a note giving the `| tail -c +N` command that reads the rest. `sh.edit(path, old, new)` replaces a unique text match in a file. All file access follows the path policy.
 
 ```lua
 return require("sh").run("find . -name '*.log' | head -n 5")
@@ -110,7 +113,9 @@ return require("sh").run("find . -name '*.log' | head -n 5")
 
 Read job results and logs with `lua_jobs`. Execution errors include bounded tracebacks; LVGL callback failures and integrated native-operation diagnostics are written to the owning job log. This does not capture global ESP logs. Job snapshots also contain the entry path and correlation identifiers.
 
-The `runtime` module provides four functions: `context`, `modules`, `check` and `resources`. `runtime.resources(resource?)` returns registered resource policies, owners, user counts and claim availability; `display.status()` and `lvgl.status()` add the display owner job. Occupancy does not establish electrical/hardware readiness or grant access to other jobs. Module discovery does not probe hardware; confirm readiness through the module's own API.
+The `runtime` module provides five functions: `context`, `modules`, `check`, `resources` and `regex`; `runtime.regex(pattern, options?)` compiles a POSIX regular expression into an object with `find`, `groups` and `close` methods. `runtime.resources(resource?)` returns registered resource policies, owners, user counts and claim availability; `display.status()` and `lvgl.status()` add the display owner job. Occupancy does not establish electrical/hardware readiness or grant access to other jobs. Module discovery does not probe hardware; confirm readiness through the module's own API.
+
+Each VM can hold up to 16 compiled expressions with a combined cost of 8192. Each expression costs its translated byte length multiplied by its largest nested repeat product. If either limit is exceeded after garbage collection, compilation returns `nil, {code="resource_limit", message}`. Use `<close>` to release expressions promptly.
 
 LVGL `inspect` reads widget trees, label text, bounds and state; `screenshot` returns the active application scene as an `image.frame`; `dispatch_event` injects an explicitly synthetic widget event. Queries and captures require existing management authority over the UI job; Lua callbacks still execute on its owning job. Immediate drawing uses `screen:screenshot()` on the owning job after `endFrame()`. Save either frame with `image.save_file(path, frame)`: a `.jpg`/`.jpeg` path writes a compact JPEG, `.png` a lossless but uncompressed PNG. Captures do not include physical-panel readback.
 

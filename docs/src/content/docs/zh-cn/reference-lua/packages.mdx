@@ -15,7 +15,7 @@ return require("skill").publish("example_skill")
 
 从 Skills Lab 安装、更新，以及把包发布到商店，使用 `pkg` 模块和内置 `skills_lab` Skill，参见 [Skills Lab](@lang/tutorial/skills-lab)。
 
-`skill.remove(id)` 和 `app.remove(id)` 删除运行时包。SYSTEM 包只读。ID 为 1–63 个字母、数字、`_` 或 `-`。原生错误返回 `nil, {code, message}`，存储故障可能留下部分删除的包。
+`skill.remove(id)` 和 `app.remove(id)` 删除运行时包。SYSTEM 包只读。ID 为 1–63 个字母、数字、`_` 或 `-`。原生错误返回 `nil, {code, message}`，存储故障可能留下部分删除的包。Agent 调用 `app.remove` 需要用户审批，见 [Lua 运行时](@lang/reference-lua/runtime)。删除 SYSTEM App 直接返回 `readonly_app`，不发起审批。
 
 Skill 发布或删除后立即刷新共享的 Rust Agent 目录；仅在外部修改文件后需要 `skill_reload`。Skill 激活加载说明，不增加模型工具、不启用模块、不授予权限。System UI Launcher 和 MCP 通过共享原生 App 服务启动应用。App 与 Skill 分别拥有文件，不能依赖彼此的资源。
 

@@ -1,5 +1,55 @@
 # `display` Lua API
 
+Draw on the built-in screen or an offscreen canvas through `local display = require("display")`.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `display.open()` | Open the screen for this job; return `screen` or `nil, err`. |
+| `display.status()` | Return the current screen ownership state and optional job ID. |
+| `screen:getContext("2d")`, `screen:info()` | Get the drawing context or screen details. |
+| `screen:beginFrame(options?)`, `screen:endFrame(options?)` | Start and present a frame; return timing and redraw status, then whether pixels were sent. |
+| `screen:poll(timeout_ms?)`, `screen:events()` | Wait for one touch event or iterate queued events. |
+| `screen:screenshot()` | Copy the last completed frame as an `image.frame`, or return `nil, err`. |
+| `screen:stats()`, `screen:profile(enabled)` | Read frame statistics or toggle draw timing. |
+| `screen:close()` | Release screen ownership. |
+| `display.OffscreenCanvas(width, height, options?)` | Create an offscreen canvas. |
+| `canvas:getContext("2d")`, `canvas:info()`, `canvas:close()` | Get its context or details, or release its pixels. |
+| `ctx:save()`, `ctx:restore()` | Push or restore drawing state. |
+| `ctx:translate(x, y)`, `ctx:scale(x, y?)`, `ctx:rotate(angle)` | Change the coordinate transform. |
+| `ctx:transform(a, b, c, d, e, f)`, `ctx:setTransform(a, b, c, d, e, f)`, `ctx:resetTransform()` | Multiply, replace, or reset the transform. |
+| `ctx:getTransform()`, `ctx:toUser(x, y)` | Read the transform or map a screen point to user coordinates. |
+| `ctx:fillRect(x, y, w, h)`, `ctx:strokeRect(x, y, w, h)`, `ctx:clearRect(x, y, w, h)` | Fill, outline, or clear a rectangle. |
+| `ctx:fillCircle(x, y, radius)`, `ctx:strokeCircle(x, y, radius)` | Fill or outline a circle. |
+| `ctx:fillRoundRect(x, y, w, h, radius)`, `ctx:strokeRoundRect(x, y, w, h, radius)` | Fill or outline a rounded rectangle. |
+| `ctx:strokeArc(x, y, radius, startAngle, endAngle, counterclockwise?)`, `ctx:line(x0, y0, x1, y1)` | Draw an arc or line. |
+| `ctx:fillTriangle(x1, y1, x2, y2, x3, y3)`, `ctx:fillPolygon(points)` | Fill a triangle or polygon. |
+| `ctx:fillShadow(x, y, w, h, radius, blur)` | Draw a blurred rounded shadow. |
+| `display.Path2D()` | Create a reusable path. |
+| `ctx:beginPath()`, `ctx:moveTo(x, y)`, `ctx:lineTo(x, y)` | Start or extend the current path. |
+| `ctx:quadraticCurveTo(cpx, cpy, x, y)`, `ctx:bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y)` | Add curves to the current path. |
+| `ctx:arc(x, y, radius, startAngle, endAngle, counterclockwise?)`, `ctx:rect(x, y, w, h)`, `ctx:roundRect(x, y, w, h, radius)`, `ctx:closePath()` | Add shapes or close the current path. |
+| `ctx:fill(path?)`, `ctx:stroke(path?)`, `ctx:clip(path?)` | Fill, outline, or clip with a path. |
+| `path:moveTo(x, y)`, `path:lineTo(x, y)`, `path:quadraticCurveTo(cpx, cpy, x, y)`, `path:bezierCurveTo(cp1x, cp1y, cp2x, cp2y, x, y)` | Add lines or curves to a reusable path. |
+| `path:arc(x, y, radius, startAngle, endAngle, counterclockwise?)`, `path:rect(x, y, w, h)`, `path:roundRect(x, y, w, h, radius)`, `path:closePath()` | Add shapes or close a reusable path. |
+| `ctx:createLinearGradient(x0, y0, x1, y1)`, `ctx:createRadialGradient(x0, y0, r0, x1, y1, r1)` | Create a color gradient. |
+| `gradient:addColorStop(offset, color)` | Add a stop to a gradient. |
+| `display.loadFont(family, path)` | Load a font face, or return `nil, err`. |
+| `face:close()` | Release a loaded font face. |
+| `ctx:fillText(text, x, y)`, `ctx:measureText(text)` | Draw a line of text or return its metrics. |
+| `ctx:fillTextBox(text, x, y, options?)`, `ctx:measureTextBox(text, options?)` | Draw or measure wrapped text. |
+| `ctx:drawImage(source, dx, dy)`, `ctx:drawImage(source, dx, dy, dw, dh)`, `ctx:drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh)` | Draw an image at natural size, scaled, or cropped. |
+| `ctx:blit(x, y, bytes, options)` | Draw raw pixels. |
+| `display.Mat4()` | Create an identity 4×4 matrix. |
+| `matrix:identity()`, `matrix:multiply(a, b)`, `matrix:translate(x, y, z)`, `matrix:rotate(angle, ax, ay, az)`, `matrix:scale(sx, sy, sz?)` | Build a 3D transform. |
+| `matrix:perspective(fovy, aspect, near, far)`, `matrix:lookAt(eyeX, eyeY, eyeZ, targetX, targetY, targetZ, upX, upY, upZ)`, `matrix:transform(x, y, z)` | Set a projection or view, or transform a point. |
+| `display.Mesh(spec)` | Create a reusable mesh from vertex data. |
+| `display.DepthBuffer(width, height)`, `depth:clear()` | Create or reset a depth buffer. |
+| `ctx:drawMesh(mesh, options)` | Draw a mesh and return the triangle count. |
+
+## Overview
+
 `display` is an immediate-mode drawing API for the device's built-in screen, modeled on the HTML Canvas 2D API. Use it to render games, dashboards, camera overlays, and custom interfaces, from anti-aliased 2D shapes, soft shadows and vector text to offscreen canvases and depth-tested 3D meshes. It does not provide widgets or an external-screen API. One Lua job owns the screen at a time, and the returned screen must only be used by the Lua job that opened it.
 
 Code written for HTML Canvas mostly carries over: draw through a context's properties and methods (`ctx.fillStyle = "#4080ff"`, `ctx:fillRect(...)`), with Lua's `:` method calls. The screen adds explicit frames, touch events, and fast shortcut methods; [Differences from HTML Canvas](#differences-from-html-canvas) lists what behaves differently.

@@ -47,6 +47,9 @@ typedef struct {
     http_webim_receipt_t webim_receipts[HTTP_WEBIM_RECEIPTS];
     size_t webim_receipt_next;
     httpd_handle_t server;
+    // One discovery worker owns its async request; shutdown waits before stopping HTTPD.
+    atomic_bool llm_models_busy;
+    atomic_bool llm_models_stopping;
     app_config_handle_t settings;
     char boot_id[17];
     char storage_base_path[HTTP_SERVER_PATH_MAX];
@@ -76,6 +79,8 @@ http_server_ctx_t *http_server_ctx(void);
 char *http_server_alloc_scratch_buffer(void);
 bool http_server_path_is_safe(const char *path);
 void http_server_url_decode_inplace(char *value);
+/* Copy the path part of a request URI, without query or fragment, and percent-decode it */
+esp_err_t http_server_uri_path_copy(const char *uri, char *path, size_t path_size);
 esp_err_t http_server_query_get(httpd_req_t *req, const char *key, char *value, size_t value_size);
 esp_err_t http_server_send_embedded_file(httpd_req_t *req,
                                          const uint8_t *start,
@@ -95,6 +100,8 @@ bool http_server_build_child_relative_path(const char *base_path,
 
 esp_err_t http_server_register_assets_routes(httpd_handle_t server);
 esp_err_t http_server_register_config_routes(httpd_handle_t server);
+esp_err_t http_server_register_llm_routes(httpd_handle_t server);
+void http_server_llm_stop(void);
 esp_err_t http_server_register_status_routes(httpd_handle_t server);
 esp_err_t http_server_register_files_routes(httpd_handle_t server);
 #if CONFIG_APP_LUA_MODULE_HTTP_SERVER

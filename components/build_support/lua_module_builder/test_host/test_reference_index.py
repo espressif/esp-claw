@@ -46,7 +46,7 @@ class ReferenceIndexTest(unittest.TestCase):
             self.assertEqual(entries[0]['sha256'], hashlib.sha256('# 模块'.encode()).hexdigest())
             self.assertEqual(entries[0]['bytes'], len('# 模块'.encode()))
             self.assertEqual(entries[1]['path'], 'skills/builtin_lua_modules/scripts/builtin/examples/read.lua')
-            self.assertEqual(entries[2]['path'], 'scripts/builtin/lib/sub/helper.md')
+            self.assertEqual(entries[2]['path'], 'skills/builtin_lua_modules/scripts/builtin/lib/sub/helper.md')
             write_reference_index(root / 'out', [])
             self.assertEqual(json.loads(index.read_text())['references'], [])
 

@@ -13,7 +13,7 @@
 #include "system_ui.h"
 
 static const char *TAG = "app_ui";
-static const claw_execution_context_t s_launcher_context = {.source = CLAW_EXECUTION_SERVICE, .principal = "launcher"};
+static const claw_execution_context_t s_launcher_context = {.source = CLAW_EXECUTION_SERVICE, .approval_policy = CLAW_APPROVAL_DENY, .principal = "launcher"};
 
 static bool action_is_lua_script(const char *action)
 {

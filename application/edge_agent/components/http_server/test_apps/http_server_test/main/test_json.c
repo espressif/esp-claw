@@ -161,3 +161,16 @@ TEST_CASE("http_server handles bounded streaming JSON, escaping, large strings, 
     free(text);
     text = NULL;
 }
+
+TEST_CASE("URI paths use decoded byte lengths and preserve literal plus signs", "[http_server]")
+{
+    char path[sizeof("/中文+?#")];
+    const char *uri = "/%E4%B8%AD%E6%96%87+%3F%23?download=1";
+    TEST_ASSERT_EQUAL(ESP_OK, http_server_uri_path_copy(uri, path, sizeof(path)));
+    TEST_ASSERT_EQUAL_STRING("/中文+?#", path);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, http_server_uri_path_copy(uri, path, sizeof(path) - 1));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, http_server_uri_path_copy("/x%00y", path, sizeof(path)));
+    char query[] = "a+b%2Bc";
+    http_server_url_decode_inplace(query);
+    TEST_ASSERT_EQUAL_STRING("a b+c", query);
+}

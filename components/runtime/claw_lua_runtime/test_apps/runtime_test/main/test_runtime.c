@@ -65,7 +65,7 @@ static atomic_uint s_native_peak;
 static const char *s_mount_root;
 
 static const claw_execution_context_t s_context = {
-    .source = CLAW_EXECUTION_MODEL, .principal = "test", .session_id = 1, .agent_id = 42
+    .source = CLAW_EXECUTION_MODEL, .approval_policy = CLAW_APPROVAL_ASK, .principal = "test", .session_id = 1, .agent_id = 42
 };
 static const claw_execution_context_t s_other = {
     .source = CLAW_EXECUTION_MODEL, .principal = "test", .session_id = 2, .agent_id = 42
@@ -192,11 +192,30 @@ static int probe_native(lua_State *L)
     return 2;
 }
 
+static int probe_diagnostic(lua_State *L)
+{
+    claw_lua_runtime_log(L, "probe.diagnostic", luaL_checkstring(L, 1));
+    return 0;
+}
+
+static int probe_risky(lua_State *L)
+{
+    lua_createtable(L, 0, 1);
+    lua_pushliteral(L, "device"); lua_setfield(L, -2, "target");
+    int denied = claw_lua_runtime_require_approval(L, "probe.risky");
+    if (denied) {
+        return denied;
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 static int probe_open(lua_State *L)
 {
     static const luaL_Reg functions[] = {
         {"effect", probe_effect}, {"child", probe_child}, {"start", probe_start}, {"cancel", probe_cancel},
-        {"stop_after", probe_stop_after}, {"block", probe_block}, {"native", probe_native}, {NULL, NULL},
+        {"stop_after", probe_stop_after}, {"block", probe_block}, {"native", probe_native},
+        {"diagnostic", probe_diagnostic}, {"risky", probe_risky}, {NULL, NULL},
     };
     luaL_newlib(L, functions);
     return 1;
@@ -373,6 +392,15 @@ static void run_expect(claw_lua_runtime_handle_t runtime, const claw_execution_c
     free(json);
 }
 
+static void run_captured(claw_lua_runtime_handle_t runtime, const claw_lua_request_t *request, claw_lua_job_status_t expected,
+                         const char *needle)
+{
+    char *json = submit_wait(runtime, request, &s_context, expected);
+    bool found = strstr(json, needle) != NULL;
+    TEST_ASSERT_TRUE_MESSAGE(found, json);
+    free(json);
+}
+
 static char *tail(claw_lua_runtime_handle_t runtime, const char *id, uint64_t since, size_t bytes)
 {
     char *text = NULL;
@@ -463,6 +491,18 @@ TEST_CASE("runtime maps return values, errors, children and exits to job results
     char *json = run(runtime, &s_context, "return {value=16777217, text='a\\0b', empty=require('json').array({})}", CLAW_LUA_JOB_DONE);
     TEST_ASSERT_TRUE(strstr(json, "\"value\":16777217") && strstr(json, "a\\u0000b") && strstr(json, "\"empty\":[]"));
     free(json);
+    run_expect(runtime, &s_context,
+               "local j = require('json'); "
+               "assert(tostring(j.decode('{\"a\":1}')) == '{\"a\":1}'); "
+               "assert(tostring(j.array({1,2})) == '[1,2]'); "
+               "local big = tostring(j.object({text = string.rep('中', 400)})); "
+               "assert(#big <= 1027 and big:sub(-3) == '...'); "
+               "local mutated = j.object({}); mutated.f = function() end; "
+               "assert(tostring(mutated):match('^claw%.json%.object: ')); return true",
+               CLAW_LUA_JOB_DONE, "\"value\":true");
+    run_expect(runtime, &s_router,
+               "local r, err = require('probe').risky(); assert(r == nil and tostring(err) == 'approval_denied: probe.risky'); error('checked:' .. tostring(err))",
+               CLAW_LUA_JOB_FAILED, "checked:approval_denied: probe.risky");
     json = run(runtime, &s_context, "return nil, {code='offline',message='search unavailable'}", CLAW_LUA_JOB_FAILED);
     cJSON *business = cJSON_Parse(json);
     TEST_ASSERT_NOT_NULL(business);
@@ -516,6 +556,97 @@ TEST_CASE("runtime maps return values, errors, children and exits to job results
     TEST_ASSERT_TRUE(is_truncated);
 }
 
+typedef struct {
+    atomic_uint polls;
+    atomic_bool withdrawn;
+    bool expire;
+    bool hold;
+} approval_probe_t;
+
+static esp_err_t approval_poll(const char *api, const char *args, void *ctx)
+{
+    approval_probe_t *probe = ctx;
+    if (!api) {
+        atomic_store(&probe->withdrawn, true);
+        return ESP_OK;
+    }
+    assert(!strcmp(api, "probe.risky") && !strcmp(args, "{\"target\":\"device\"}"));
+    unsigned poll = atomic_fetch_add(&probe->polls, 1);
+    if (probe->expire) {
+        atomic_fetch_add(&s_time_offset_us, INT64_C(61) * 1000000);
+    }
+    if (probe->hold || !poll) {
+        return ESP_ERR_NOT_FINISHED;
+    }
+    return poll == 1 ? ESP_OK : ESP_FAIL;
+}
+
+TEST_CASE("approval policy belongs to the host and cannot be elevated by a child or callback", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    approval_probe_t probe = {0};
+    claw_lua_request_t request = {.code = "return require('probe').risky()", .on_approval = approval_poll, .completion_ctx = &probe};
+    claw_execution_context_t service = {.source = CLAW_EXECUTION_SERVICE, .principal = "service"};
+    free(submit_wait(runtime, &request, &service, CLAW_LUA_JOB_FAILED));
+    service.approval_policy = CLAW_APPROVAL_ALLOW;
+    free(submit_wait(runtime, &request, &service, CLAW_LUA_JOB_DONE));
+    TEST_ASSERT_EQUAL(0, atomic_load(&probe.polls));
+
+    request.code = "return require('probe').start([[return require('probe').risky()]],'detached')";
+    free(submit_wait(runtime, &request, &s_context, CLAW_LUA_JOB_DONE));
+    char *json = wait_job(runtime, "detached", &s_context, CLAW_LUA_JOB_FAILED);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json, "approval_denied"), json);
+    free(json);
+    json = NULL;
+    TEST_ASSERT_EQUAL(0, atomic_load(&probe.polls));
+    request.code = "return require('probe').start([[return require('probe').risky()]],'trusted')";
+    free(submit_wait(runtime, &request, &service, CLAW_LUA_JOB_DONE));
+    free(wait_job(runtime, "trusted", &service, CLAW_LUA_JOB_DONE));
+}
+
+TEST_CASE("approval pauses the original VM, binds one operation and propagates nested denials", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    const char *risky = "return require('probe').risky()";
+    run_expect(runtime, &s_router, risky, CLAW_LUA_JOB_FAILED, "approval_denied");
+    run_expect(runtime, &s_context, risky, CLAW_LUA_JOB_FAILED, "approval_unavailable");
+    run_expect(runtime, &s_context, "require('probe').risky(); os.exit(0)", CLAW_LUA_JOB_FAILED, "approval_unavailable");
+    const claw_execution_context_t console = {.source = CLAW_EXECUTION_CONSOLE, .approval_policy = CLAW_APPROVAL_ALLOW, .principal = "console"};
+    run_expect(runtime, &console, risky, CLAW_LUA_JOB_DONE, "\"value\":true");
+    approval_probe_t probe = {0};
+    claw_lua_request_t request = {
+        .code = "local p=require('probe'); p.effect(); assert(p.child([[return require('probe').risky()]]).value); return true",
+        .on_approval = approval_poll, .completion_ctx = &probe, .timeout_set = true, .timeout_ms = 40,
+    };
+    run_captured(runtime, &request, CLAW_LUA_JOB_DONE, "\"value\":true");
+    TEST_ASSERT_EQUAL(1, atomic_load(&s_effects));
+    TEST_ASSERT_EQUAL(2, atomic_load(&probe.polls));
+    atomic_store(&probe.polls, 0);
+    request.code = "local p=require('probe'); assert(p.risky()); p.child([[require('probe').risky()]]); return true";
+    run_captured(runtime, &request, CLAW_LUA_JOB_FAILED, "approval_denied");
+    TEST_ASSERT_EQUAL(3, atomic_load(&probe.polls));
+}
+
+TEST_CASE("approval withdraws pending requests on cancellation and timeout", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    approval_probe_t probe = {.hold = true};
+    claw_lua_request_t request = {.code = "return require('probe').risky()", .on_approval = approval_poll, .completion_ctx = &probe};
+    claw_lua_job_id_t id;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_context, id));
+    for (unsigned i = 0; !atomic_load(&probe.polls) && i < RUNTIME_WAIT_POLLS; ++i) {
+        vTaskDelay(RUNTIME_POLL_TICKS);
+    }
+    TEST_ASSERT_TRUE(atomic_load(&probe.polls));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, id, &s_context));
+    free(wait_job(runtime, id, &s_context, CLAW_LUA_JOB_STOPPED));
+    TEST_ASSERT_TRUE(atomic_load(&probe.withdrawn));
+    atomic_store(&probe.withdrawn, false);
+    probe.expire = true;
+    run_captured(runtime, &request, CLAW_LUA_JOB_FAILED, "approval_timeout");
+    TEST_ASSERT_TRUE(atomic_load(&probe.withdrawn));
+}
+
 TEST_CASE("runtime job logs keep binary output, warnings and the newest bytes", "[runtime]")
 {
     claw_lua_runtime_handle_t runtime = fixture_start();
@@ -558,6 +689,29 @@ TEST_CASE("runtime job logs keep binary output, warnings and the newest bytes", 
     text = tail(runtime, id, 0, RUNTIME_LOG_BYTES);
     TEST_ASSERT_TRUE(strstr(text, expected) && strstr(text, "\"log_truncated\":true"));
     free(text);
+
+    // Only requests with capture_output report output; it keeps head and tail and marks the cut.
+    text = run(runtime, &s_context, "print('hello'); return true", CLAW_LUA_JOB_DONE);
+    TEST_ASSERT_NULL_MESSAGE(strstr(text, "\"output\""), text);
+    free(text);
+    // Native diagnostics stay in the job log only.
+    claw_lua_request_t captured = {.code = "require('probe').diagnostic('noise'); print('hello'); return true", .capture_output = true};
+    run_captured(runtime, &captured, CLAW_LUA_JOB_DONE, "\"output\":\"hello\\n\"");
+    captured.code = "print('before'); error('failed after output')";
+    run_captured(runtime, &captured, CLAW_LUA_JOB_FAILED, "\"output\":\"before\\n\"");
+    captured.code = "print('\\255'); return true";
+    run_captured(runtime, &captured, CLAW_LUA_JOB_DONE, "\"output\":\"?\\n\"");
+    captured.code = "print(string.rep('a',200)); print(string.rep('b',200)); return true";
+    const int printed = 2 * (200 + 1);
+    char cut[RUNTIME_LOG_BYTES + 64] = "\"output\":\"";
+    used = strlen(cut);
+    memset(cut + used, 'a', RUNTIME_LOG_BYTES / 2);
+    used += RUNTIME_LOG_BYTES / 2;
+    used += sprintf(cut + used, "\\n[... %d bytes omitted ...]\\n", printed - RUNTIME_LOG_BYTES);
+    memset(cut + used, 'b', RUNTIME_LOG_BYTES / 2 - 1);
+    used += RUNTIME_LOG_BYTES / 2 - 1;
+    memcpy(cut + used, "\\n\"", 4);
+    run_captured(runtime, &captured, CLAW_LUA_JOB_DONE, cut);
 }
 
 TEST_CASE("runtime large results outlive job eviction, stay scoped and expire", "[runtime]")
@@ -686,6 +840,9 @@ TEST_CASE("runtime enforces timeouts, cancellation and descendant budgets", "[ru
     run_expect(runtime, &s_context, "return require('probe').child([[require('probe').stop_after(function() os.exit(0) end)]])",
                CLAW_LUA_JOB_STOPPED, "execution cancelled");
     run_expect(runtime, &s_context, "return string.rep('z',2000000)", CLAW_LUA_JOB_FAILED, NULL);
+    // Buffered string building has no emergency collection, so garbage must be reclaimed before the budget runs out.
+    run_expect(runtime, &s_context, "local keep=string.rep('k',200000); local parts={}; for i=1,600 do parts[i]=string.rep('p',100) end; "
+               "for _=1,40 do assert(#table.concat(parts)==60000) end; return #keep", CLAW_LUA_JOB_DONE, NULL);
     // Detached descendants inherit deadline and allocation budget even after the parent exits.
     request = (claw_lua_request_t) {
         .code = "return require('probe').start('while true do end','deadline-child')", .timeout_set = true, .timeout_ms = 30

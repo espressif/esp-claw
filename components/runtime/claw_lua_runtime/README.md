@@ -159,6 +159,34 @@ truncation, and log_encoding. UTF-8 text retains embedded NUL; arbitrary bytes
 or a read boundary splitting a UTF-8 code point use base64. This avoids silently
 shortening the log at a C string terminator.
 
+A request with capture_output also keeps the script's stdout and stderr for its
+caller; native diagnostics stay in the log only. It keeps up to
+log_bytes (CONFIG_CLAW_LUA_LOG_BYTES), half for the
+first bytes and half for the newest. Terminal snapshots report it as `output`,
+a UTF-8 string with an omission marker at the cut and `?` for bytes that are not
+UTF-8. The Agent tools set it so print output arrives with the result.
+
+## Critical operations
+
+For a critical operation, validate the arguments, push them onto the Lua stack
+as a table, then call `claw_lua_runtime_require_approval(L, "system.restart")`
+with the relevant API name. The runtime consumes the table. In `lua_exec` and
+its synchronous child calls, the VM pauses for up to 60 seconds per operation.
+The wait does not count against the script timeout. The host deadline and
+cancellation still apply. Approval lets the VM resume and perform that call once.
+
+The host sets `claw_execution_context_t.approval_policy` before submission.
+
+| Policy | Behavior |
+| --- | --- |
+| `CLAW_APPROVAL_DENY` (default) | Reject with `approval_denied` even when a callback is installed. Used for `lua_run`, router actions, launcher Apps and MCP. |
+| `CLAW_APPROVAL_ASK` | Poll `on_approval` for each operation. A missing callback returns `approval_unavailable`, a denial returns `approval_denied`, and a timeout returns `approval_timeout`. |
+| `CLAW_APPROVAL_ALLOW` | Proceed without a prompt. Reserved for the console and explicitly trusted native services. |
+
+Synchronous calls share the parent's policy and approval callback. Detached
+children inherit the policy except that `ASK` becomes `DENY`. A failed
+approval fails the job even if the script ignores the error.
+
 ## Validation
 
 `test_apps/runtime_test` covers the runtime on linux and on chips, while
