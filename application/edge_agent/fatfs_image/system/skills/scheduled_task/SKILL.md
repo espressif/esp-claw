@@ -13,7 +13,7 @@ Use `lua_exec` with `{CUR_SKILL_DIR}/scripts/add_scheduled_task.lua`. Explain th
 
 ### On-screen reminder every weekday
 
-The bundled screen action uses LVGL and the system font. `display_ms` is 1–20000 (default 3000).
+The bundled screen action uses LVGL and the system font. `display_ms` is 1–20000 (default 3000). Pass the JSON below as the top-level `lua_exec` arguments object (`path`, `args`, and `timeout_ms` are top-level siblings — do not nest `path` inside `args` and do not pass `code`):
 
 ```json
 {"path":"{CUR_SKILL_DIR}/scripts/add_scheduled_task.lua","args":{"task_id":"weekday_water","kind":"cron","cron_expr":"30 8 * * mon-fri","mode":"run_script","script_path":"{CUR_SKILL_DIR}/scripts/screen_reminder.lua","script_args":{"text":"该喝水了","display_ms":3000},"script_timeout_ms":12000},"timeout_ms":60000}
