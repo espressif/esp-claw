@@ -143,7 +143,7 @@ def render_generated_skill(entries: list[dict], libraries: list[dict]) -> str:
                   'read that first, then only the lines you need. Do the reads in one `lua_exec`:', ''])
     lines.extend(render_read_examples(entries))
     lines.extend(['', '`grep` exits 1 when nothing matches, so add `|| true` to searches that may find nothing. Patterns are '
-                  'Lua patterns; `-F` matches literal text.', '',
+                  'POSIX basic by default, extended with `-E`. `-F` matches literal text.', '',
                   'Load each module with `local name = require("name")`; modules are not globals. Edit existing files with '
                   '`require("sh").edit(path, old, new)`, which matches exact text, unlike `string.gsub` patterns.', '',
                   f'Paths are relative to `{{CUR_SKILL_DIR}}`; examples are under `{{CUR_SKILL_DIR}}/{EXAMPLES_SKILL_PATH}/`.', ''])
