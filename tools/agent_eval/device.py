@@ -15,8 +15,8 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 
 HTTP_TIMEOUT_S = 10
-GET_TIMEOUT_ATTEMPTS = 2  # retry transient timeouts only for idempotent reads
-GET_RETRY_DELAY_S = 0.5
+TRANSIENT_TIMEOUT_ATTEMPTS = 2  # retry transient timeouts only on idempotent reads or opted-in handshakes
+TRANSIENT_RETRY_DELAY_S = 0.5
 HISTORY_PAGE = 50  # largest page the history API serves
 WS_POLL_S = 2
 BURST_QUIET_S = 6
@@ -122,11 +122,12 @@ class EdgeAgent:
         self.client_id = uuid.uuid4().hex
         self._answered_approvals: set[tuple[str, int]] = set()
 
-    def request(self, method: str, path: str, body=None, *, raw: bool = False, allow_missing: bool = False):
-        """JSON request; a bytes body is sent as is. Timed-out GETs are retried once; they are idempotent."""
+    def request(self, method: str, path: str, body=None, *, raw: bool = False, allow_missing: bool = False,
+                retry_header_timeout: bool = False):
+        """JSON request; a bytes body is sent as is. Timed-out GETs (and opted-in header timeouts) retry once."""
         binary = isinstance(body, bytes)
         data = body if binary or body is None else json.dumps(body, ensure_ascii=False).encode()
-        attempts = GET_TIMEOUT_ATTEMPTS if method == 'GET' else 1
+        attempts = TRANSIENT_TIMEOUT_ATTEMPTS if method == 'GET' or retry_header_timeout else 1
         started = time.monotonic()
         for attempt in range(attempts):
             request = urllib.request.Request(self.base + path, data=data, method=method, headers={
@@ -142,11 +143,12 @@ class EdgeAgent:
                     return None
                 raise DeviceError(f'{method} {path}: HTTP {err.code} {err.read()[:200]!r}') from err
             except OSError as err:
-                if attempt + 1 == attempts or not _timed_out(err):
+                can_retry = method == 'GET' or (retry_header_timeout and phase == 'request/response headers')
+                if attempt + 1 == attempts or not _timed_out(err) or not can_retry:
                     elapsed = time.monotonic() - started
                     raise OSError(f'{method} {path}: {phase}, attempt {attempt + 1}/{attempts}, '
                                   f'{elapsed:.1f}s: {type(err).__name__}: {err}') from err
-                time.sleep(GET_RETRY_DELAY_S)
+                time.sleep(TRANSIENT_RETRY_DELAY_S)
         if raw:
             return payload
         try:
@@ -213,7 +215,7 @@ class EdgeAgent:
         self.request('DELETE', '/api/files?' + query, allow_missing=True)
 
     def create_session(self) -> str:
-        return self.request('POST', '/api/webim/sessions', {})['session']
+        return self.request('POST', '/api/webim/sessions', {}, retry_header_timeout=True)['session']
 
     def delete_session(self, session: str):
         self.request('DELETE', f'/api/webim/sessions/{session}', allow_missing=True)
@@ -269,16 +271,42 @@ class EdgeAgent:
         self.post_message(session, text, boot_id=page.get('boot_id'), request_id=request_id)
         self._answered_approvals.add((session, request_id))
 
+    def _open_webim_ws(self, session: str):
+        """Open and subscribe a WebSocket for one session, retrying idempotent handshake timeouts."""
+        for attempt in range(TRANSIENT_TIMEOUT_ATTEMPTS):
+            phase, ws = 'ws connect', None
+            try:
+                ws = connect(self.ws_url, open_timeout=HTTP_TIMEOUT_S, max_size=None)
+                phase = 'ws subscribe'
+                ws.send(json.dumps(dict(type='subscribe', scope='webim', session=session)))
+                if json.loads(ws.recv(timeout=HTTP_TIMEOUT_S)).get('type') != 'subscribed':
+                    raise DeviceError('WebIM subscription rejected')
+                return ws
+            except (TimeoutError, WebSocketException, OSError) as err:
+                if ws is not None:
+                    try:
+                        ws.close()
+                    except OSError:
+                        pass
+                if attempt + 1 == TRANSIENT_TIMEOUT_ATTEMPTS:
+                    raise OSError(f'WS {self.ws_url}: {phase}, attempt {attempt + 1}/{TRANSIENT_TIMEOUT_ATTEMPTS}: '
+                                  f'{type(err).__name__}: {err}') from err
+                time.sleep(TRANSIENT_RETRY_DELAY_S)
+            except BaseException:
+                if ws is not None:
+                    try:
+                        ws.close()
+                    except OSError:
+                        pass
+                raise
+
     def send_turn(self, session: str, text: str, timeout_s: float, on_input: str) -> TurnEvents:
         """Send one user message and follow the live stream until its turn ends.
 
         Permission approvals and critical-operation confirmations are answered with on_input.
         """
         turn = TurnEvents()
-        with connect(self.ws_url, open_timeout=HTTP_TIMEOUT_S, max_size=None) as ws:
-            ws.send(json.dumps(dict(type='subscribe', scope='webim', session=session)))
-            if json.loads(ws.recv(timeout=HTTP_TIMEOUT_S)).get('type') != 'subscribed':
-                raise DeviceError('WebIM subscription rejected')
+        with self._open_webim_ws(session) as ws:
             before_total = self.history(session)['total']
             started = time.monotonic()
             turn.session_id = self.post_message(session, text).get('session_id')
