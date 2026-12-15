@@ -31,6 +31,9 @@ esp_err_t httpd_resp_set_type(httpd_req_t *, const char *);
 esp_err_t httpd_resp_set_hdr(httpd_req_t *, const char *, const char *);
 esp_err_t httpd_resp_send_chunk(httpd_req_t *, const char *, size_t);
 esp_err_t httpd_resp_send_500(httpd_req_t *);
+size_t httpd_req_get_url_query_len(httpd_req_t *);
+esp_err_t httpd_req_get_url_query_str(httpd_req_t *, char *, size_t);
+esp_err_t httpd_query_key_value(const char *, const char *, char *, size_t);
 int httpd_req_recv(httpd_req_t *, char *, size_t);
 
 #define HTTP_POST 1

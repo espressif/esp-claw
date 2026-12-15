@@ -13,6 +13,7 @@ idf_component_register(
     SRCS "test_json.c" "test_llm.c"
          "test_webim_stream.c"
          "${HTTP_SERVER_DIR}/http_server_json.c"
+         "${HTTP_SERVER_DIR}/http_server_utils.c"
     PRIV_INCLUDE_DIRS "stub_include"
                       "."
                       "${CMAKE_CURRENT_BINARY_DIR}"
