@@ -15,6 +15,10 @@ assert(storage.exists(path))
 local info = assert(storage.stat(path))
 assert(info.type == "file" and info.size == 5)
 assert(assert(storage.stat(dir)).type == "dir")
+do
+    local r, err = storage.stat(storage.join_path(dir, "missing"))
+    assert(r == nil and tostring(err):find("^ENOENT: storage%.stat failed"))
+end
 assert(not pcall(storage.mkdir, path), "mkdir must fail on an existing file")
 
 local entries = storage.listdir(dir)

@@ -183,19 +183,18 @@ static const char *storage_error_code(int error)
     }
 }
 
-static void storage_push_error(lua_State *L, const char *operation, const char *path, int error)
+static int storage_return_error(lua_State *L, const char *operation, const char *path, int error)
 {
-    lua_newtable(L);
-    lua_pushstring(L, storage_error_code(error));
-    lua_setfield(L, -2, "code");
+    lua_pushfstring(L, "storage.%s failed for %s: %s", operation, path, strerror(error));
+    claw_lua_module_error(L, storage_error_code(error), lua_tostring(L, -1));
+    lua_remove(L, -3);
     lua_pushinteger(L, error);
     lua_setfield(L, -2, "errno");
     lua_pushstring(L, path);
     lua_setfield(L, -2, "path");
     lua_pushstring(L, operation);
     lua_setfield(L, -2, "operation");
-    lua_pushfstring(L, "storage.%s failed for %s: %s", operation, path, strerror(error));
-    lua_setfield(L, -2, "message");
+    return 2;
 }
 
 static void storage_push_size(lua_State *L, uint64_t value)
@@ -215,10 +214,7 @@ static int lua_module_storage_stat(lua_State *L)
     struct stat st;
 
     if (stat(path, &st) != 0) {
-        const int error = errno;
-        lua_pushnil(L);
-        storage_push_error(L, "stat", path, error);
-        return 2;
+        return storage_return_error(L, "stat", path, errno);
     }
 
     lua_module_storage_push_stat_table(L, NULL, &st);
@@ -414,9 +410,7 @@ static int lua_module_storage_remove_tree(lua_State *L)
         error = EACCES;
     }
     if (error) {
-        lua_pushnil(L);
-        storage_push_error(L, "remove_tree", path, error);
-        return 2;
+        return storage_return_error(L, "remove_tree", path, error);
     }
     /* Lua owns the buffer even if allocating an error table raises an exception. */
     storage_tree_t *tree = lua_newuserdata(L, sizeof(*tree));
@@ -444,9 +438,7 @@ static int lua_module_storage_remove_tree(lua_State *L)
         error = storage_remove_tree(tree, 0);
     }
     if (error && !missing_parent) {
-        lua_pushnil(L);
-        storage_push_error(L, "remove_tree", tree->path, error);
-        return 2;
+        return storage_return_error(L, "remove_tree", tree->path, error);
     }
     lua_pushboolean(L, 1);
     return 1;

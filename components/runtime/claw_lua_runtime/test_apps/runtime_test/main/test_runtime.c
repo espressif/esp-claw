@@ -491,6 +491,18 @@ TEST_CASE("runtime maps return values, errors, children and exits to job results
     char *json = run(runtime, &s_context, "return {value=16777217, text='a\\0b', empty=require('json').array({})}", CLAW_LUA_JOB_DONE);
     TEST_ASSERT_TRUE(strstr(json, "\"value\":16777217") && strstr(json, "a\\u0000b") && strstr(json, "\"empty\":[]"));
     free(json);
+    run_expect(runtime, &s_context,
+               "local j = require('json'); "
+               "assert(tostring(j.decode('{\"a\":1}')) == '{\"a\":1}'); "
+               "assert(tostring(j.array({1,2})) == '[1,2]'); "
+               "local big = tostring(j.object({text = string.rep('中', 400)})); "
+               "assert(#big <= 1027 and big:sub(-3) == '...'); "
+               "local mutated = j.object({}); mutated.f = function() end; "
+               "assert(tostring(mutated):match('^claw%.json%.object: ')); return true",
+               CLAW_LUA_JOB_DONE, "\"value\":true");
+    run_expect(runtime, &s_router,
+               "local r, err = require('probe').risky(); assert(r == nil and tostring(err) == 'approval_denied: probe.risky'); error('checked:' .. tostring(err))",
+               CLAW_LUA_JOB_FAILED, "checked:approval_denied: probe.risky");
     json = run(runtime, &s_context, "return nil, {code='offline',message='search unavailable'}", CLAW_LUA_JOB_FAILED);
     cJSON *business = cJSON_Parse(json);
     TEST_ASSERT_NOT_NULL(business);
