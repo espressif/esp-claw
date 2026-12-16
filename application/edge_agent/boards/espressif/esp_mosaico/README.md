@@ -2,6 +2,23 @@
 
 ESP-Mosaico is an **ESP32-S31** development board. The hardware revision is stored in eFuse `USER_DATA` and must be detected before peripheral initialization.
 
+## Building
+
+Standard firmware build (no `.deps` setup or untrusted extension flags required):
+
+```bash
+. $IDF_PATH/export.sh
+cd application/edge_agent
+idf.py bmgr -c ./boards -b esp_mosaico
+idf.py build
+```
+
+Optional Iris recovery and `.irisfw` release bundles:
+
+```bash
+python3 boards/espressif/esp_mosaico/mosaico.py build --bundle update
+```
+
 ## Onboard Hardware
 
 | Function | Device / specification |

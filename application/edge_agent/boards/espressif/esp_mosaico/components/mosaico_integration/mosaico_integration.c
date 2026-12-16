@@ -9,7 +9,6 @@
 #include "esp_check.h"
 #include "esp_log.h"
 #include "gen_board_revisions.h"
-#include "iris_ota_support.h"
 #include "mosaico_camera_service.h"
 
 /* Board Manager peripheral that owns mainboard I2C0. */
@@ -19,12 +18,6 @@ static const char *TAG = "mosaico_integration";
 
 /* The Board Manager device handle points here so it stays non-NULL even when the service is unavailable. */
 static mosaico_camera_service_handle_t s_camera_service;
-
-/* Overrides the weak hook in main.c; Iris owns the application USB link. */
-void edge_agent_board_start(void)
-{
-    iris_ota_support_start();
-}
 
 /* The generated tables describe v1.1 / v1.2; v1.0 boards apply the v1_0 revision before any driver starts. */
 esp_err_t esp_board_runtime_pre_init(void)

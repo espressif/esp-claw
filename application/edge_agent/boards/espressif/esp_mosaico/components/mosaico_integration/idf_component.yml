@@ -1,0 +1,12 @@
+version: "0.1.0"
+description: ESP-Mosaico board startup and recovery integration
+license: Apache-2.0
+
+targets:
+  - esp32s31
+
+dependencies:
+  esp-mosaico-bsp:
+    git: https://github.com/esp-mosaico/esp-mosaico-bsp.git
+    version: "ee49819"
+    path: components/esp-mosaico-bsp
