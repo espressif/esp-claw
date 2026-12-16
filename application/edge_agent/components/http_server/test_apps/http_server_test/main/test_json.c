@@ -17,6 +17,7 @@ static size_t s_length;
 static size_t s_chunks;
 static bool s_completed;
 static bool s_fail_send;
+static int s_recv_timeouts;
 
 esp_err_t httpd_resp_set_type(httpd_req_t *req, const char *type)
 {
@@ -62,6 +63,10 @@ esp_err_t httpd_resp_send_chunk(httpd_req_t *req, const char *bytes, size_t size
 
 int httpd_req_recv(httpd_req_t *req, char *out, size_t size)
 {
+    if (s_recv_timeouts > 0) {
+        --s_recv_timeouts;
+        return HTTPD_SOCK_ERR_TIMEOUT;
+    }
     size_t remaining = (size_t)req->content_len - req->cursor;
     if (size > remaining) {
         size = remaining;
@@ -79,6 +84,7 @@ TEST_CASE("http_server handles bounded streaming JSON, escaping, large strings, 
     s_chunks = 0;
     s_completed = false;
     s_fail_send = false;
+    s_recv_timeouts = 0;
 
     char *text = malloc(32769);
     TEST_ASSERT_NOT_NULL(text);
@@ -158,6 +164,24 @@ TEST_CASE("http_server handles bounded streaming JSON, escaping, large strings, 
 
     free(body);
     body = NULL;
+
+    s_recv_timeouts = 1;
+    req = (httpd_req_t) {
+        .input = text, .content_len = 32768
+    };
+    TEST_ASSERT_EQUAL(ESP_OK, http_server_read_body(&req, 32768, &body));
+    TEST_ASSERT_EQUAL_STRING(text, body);
+    free(body);
+    body = NULL;
+
+    s_recv_timeouts = 2;
+    req = (httpd_req_t) {
+        .input = text, .content_len = 32768
+    };
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, http_server_read_body(&req, 32768, &body));
+    TEST_ASSERT_NULL(body);
+    s_recv_timeouts = 0;
+
     free(text);
     text = NULL;
 }

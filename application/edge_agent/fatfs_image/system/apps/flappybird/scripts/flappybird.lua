@@ -705,7 +705,7 @@ local function init_audio()
         return
     end
     local ok, err = pcall(function()
-        sfx_player = assert(audio.sample_player({source_rate = OUTPUT_SAMPLE_RATE, gain = SOUND_GAIN}))
+        sfx_player = assert(audio.sampler({sample_rate = OUTPUT_SAMPLE_RATE, gain = SOUND_GAIN}))
         load_sfx(sfx_player, "flap", SFX_FLAP_HZ, SFX_FLAP_MS)
         load_sfx(sfx_player, "score", SFX_SCORE_HZ, SFX_SCORE_MS)
         load_sfx(sfx_player, "crash", SFX_CRASH_HZ, SFX_CRASH_MS)

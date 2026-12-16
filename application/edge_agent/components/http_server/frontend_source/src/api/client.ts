@@ -54,6 +54,8 @@ export function blankConfig(): Partial<AppConfig> {
 export type CpuCounters = { total: number; idle: number[] };
 
 export type StatusInfo = {
+  board?: string;
+  firmware_version?: string;
   memory?: {
     internal_total?: number;
     internal_free: number;
@@ -108,6 +110,21 @@ export type WechatLoginStatus = {
   base_url?: string;
 };
 
+function parseErrorText(text: string, fallback: string): string {
+  if (text) {
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed === 'object' && typeof parsed.error === 'string') {
+        return parsed.error;
+      }
+    } catch {
+      /* not JSON, return plain text */
+    }
+    return text;
+  }
+  return fallback;
+}
+
 async function parseError(response: Response, fallback: string): Promise<Error> {
   let text = '';
   try {
@@ -115,18 +132,7 @@ async function parseError(response: Response, fallback: string): Promise<Error> 
   } catch {
     /* ignore */
   }
-  if (text) {
-    try {
-      const parsed = JSON.parse(text);
-      if (parsed && typeof parsed === 'object' && typeof parsed.error === 'string') {
-        return new Error(parsed.error);
-      }
-    } catch {
-      /* not JSON, return plain text */
-    }
-    return new Error(text);
-  }
-  return new Error(fallback);
+  return new Error(parseErrorText(text, fallback));
 }
 
 export class ApiError extends Error {
@@ -226,12 +232,45 @@ export async function saveFileContent(path: string, content: string | Blob) {
   );
 }
 
-export async function uploadFile(path: string, file: File) {
-  return request<unknown>(
-    '/api/files/upload?path=' + encodeURIComponent(path),
-    { method: 'POST', body: file },
-    'Failed to upload file',
-  );
+export type UploadProgressHandler = (loaded: number, total: number) => void;
+
+export async function uploadFile(path: string, file: File, onProgress?: UploadProgressHandler) {
+  const url = '/api/files/upload?path=' + encodeURIComponent(path);
+  if (!onProgress) {
+    return request<unknown>(url, { method: 'POST', body: file }, 'Failed to upload file');
+  }
+  return new Promise<unknown>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.upload.onprogress = (event) => {
+      const total = event.lengthComputable && event.total > 0 ? event.total : file.size;
+      onProgress(Math.min(event.loaded, total), total);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress(file.size, file.size);
+        const contentType = xhr.getResponseHeader('Content-Type') || '';
+        const text = xhr.responseText || '';
+        if (contentType.includes('application/json') && text) {
+          try {
+            resolve(JSON.parse(text));
+            return;
+          } catch {
+            /* fall through */
+          }
+        }
+        resolve(text);
+        return;
+      }
+      reject(
+        new ApiError(xhr.status, parseErrorText(xhr.responseText || '', 'Failed to upload file')),
+      );
+    };
+    xhr.onerror = () => reject(new Error('Failed to upload file'));
+    xhr.onabort = () => reject(new Error('Failed to upload file'));
+    onProgress(0, file.size);
+    xhr.send(file);
+  });
 }
 
 export async function createFolder(path: string, options: { recursive?: boolean } = {}) {

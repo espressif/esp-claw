@@ -1,8 +1,7 @@
 //! Process runtime ownership and configuration entry point.
 
 use std::io;
-use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 
 use async_channel::Sender;
 use claw_api::{ClawApiConfig, InitError};
@@ -27,6 +26,56 @@ use super::worker::{run_runtime_worker, RuntimeCommand};
 
 pub(super) const RUNTIME_TRACE_TASK: &str = "agent-runtime";
 const RUNTIME_WORKER_STACK_SIZE: usize = 64 * 1024;
+
+// Use Mutex+Condvar instead of std::sync::mpsc because std::sync::mpmc uses align(64) CachePadded,
+// triggering an LLVM Xtensa prologue stack-realignment bug on device.
+pub(super) struct InitResultSender<T> {
+    slot: Arc<(Mutex<Option<Option<T>>>, Condvar)>,
+    sent: bool,
+}
+
+pub(super) struct InitResultReceiver<T> {
+    slot: Arc<(Mutex<Option<Option<T>>>, Condvar)>,
+}
+
+fn init_result_channel<T>() -> (InitResultSender<T>, InitResultReceiver<T>) {
+    let slot = Arc::new((Mutex::new(None), Condvar::new()));
+    (
+        InitResultSender { slot: Arc::clone(&slot), sent: false },
+        InitResultReceiver { slot },
+    )
+}
+
+impl<T> InitResultSender<T> {
+    pub(super) fn send(mut self, value: T) {
+        let mut guard = self.slot.0.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = Some(Some(value));
+        self.sent = true;
+        self.slot.1.notify_one();
+    }
+}
+
+impl<T> Drop for InitResultSender<T> {
+    fn drop(&mut self) {
+        if !self.sent {
+            let mut guard = self.slot.0.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.is_none() {
+                *guard = Some(None);
+                self.slot.1.notify_one();
+            }
+        }
+    }
+}
+
+impl<T> InitResultReceiver<T> {
+    fn recv(self) -> Option<T> {
+        let mut guard = self.slot.0.lock().unwrap_or_else(|e| e.into_inner());
+        while guard.is_none() {
+            guard = self.slot.1.wait(guard).unwrap_or_else(|e| e.into_inner());
+        }
+        guard.take().flatten()
+    }
+}
 
 /// What can go wrong while building an [`AgentRuntime`].
 #[derive(Debug, thiserror::Error)]
@@ -105,7 +154,7 @@ impl AgentRuntime {
         Executor: ClawExecutor + 'static,
     {
         let (commands, command_rx) = async_channel::unbounded();
-        let (init_result_tx, ready_rx) = mpsc::channel();
+        let (init_result_tx, ready_rx) = init_result_channel();
 
         let api_manager = SharedApiManager::default();
         let worker_api_manager = Arc::clone(&api_manager);
@@ -131,17 +180,17 @@ impl AgentRuntime {
         )?;
 
         match ready_rx.recv() {
-            Ok(Ok(skill_registry)) => Ok(Self {
+            Some(Ok(skill_registry)) => Ok(Self {
                 skill_registry,
                 commands,
                 worker: Mutex::new(Some(worker)),
                 api_manager,
             }),
-            Ok(Err(error)) => {
+            Some(Err(error)) => {
                 worker.join();
                 Err(error)
             }
-            Err(_) => {
+            None => {
                 worker.join();
                 Err(AgentRuntimeBuildError::WorkerExitedBeforeReady)
             }

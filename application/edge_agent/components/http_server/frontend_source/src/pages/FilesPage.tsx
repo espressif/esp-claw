@@ -116,19 +116,33 @@ export const FilesPage: Component = () => {
   let fileInputRef: HTMLInputElement | undefined;
   const [chosenFile, setChosenFile] = createSignal<File | null>(null);
   let folderInputRef: HTMLInputElement | undefined;
+  const [fileUploading, setFileUploading] = createSignal(false);
+  const [fileUploadTarget, setFileUploadTarget] = createSignal('');
+  const [fileUploadLoaded, setFileUploadLoaded] = createSignal(0);
+  const [fileUploadTotal, setFileUploadTotal] = createSignal(0);
   const [folderUploadItems, setFolderUploadItems] = createSignal<FolderUploadItem[]>([]);
   const [folderUploading, setFolderUploading] = createSignal(false);
   const [folderUploadCompleted, setFolderUploadCompleted] = createSignal(0);
+  const [folderUploadLoaded, setFolderUploadLoaded] = createSignal(0);
   const [folderUploadCurrent, setFolderUploadCurrent] = createSignal('');
 
   const [editor, setEditor] = createSignal<EditorState>(initialEditor);
   const [folderDownload, setFolderDownload] = createSignal<FolderDownloadState | null>(null);
 
+  const uploadBusy = () => fileUploading() || folderUploading();
   const dirtyEditor = () => editor().open && editor().content !== editor().baseline;
+  const fileUploadProgress = () => {
+    const total = fileUploadTotal();
+    return total > 0 ? Math.min(100, Math.round((fileUploadLoaded() / total) * 100)) : 0;
+  };
   const folderUploadName = () => folderUploadItems()[0]?.relativePath.split('/')[0] ?? '';
   const folderUploadSize = () =>
     folderUploadItems().reduce((total, item) => total + item.file.size, 0);
   const folderUploadProgress = () => {
+    const totalBytes = folderUploadSize();
+    if (totalBytes > 0) {
+      return Math.min(100, Math.round((folderUploadLoaded() / totalBytes) * 100));
+    }
     const total = folderUploadItems().length;
     return total ? Math.round((folderUploadCompleted() / total) * 100) : 0;
   };
@@ -170,7 +184,7 @@ export const FilesPage: Component = () => {
   };
 
   const handleUpload = async () => {
-    if (folderUploading()) return;
+    if (uploadBusy()) return;
     if (!devMode()) {
       pushToast(t('fileDevModeRequired') as string, 'error');
       return;
@@ -181,8 +195,15 @@ export const FilesPage: Component = () => {
       pushToast(t('fileSelectAndPath') as string, 'error');
       return;
     }
+    setFileUploading(true);
+    setFileUploadTarget(target);
+    setFileUploadLoaded(0);
+    setFileUploadTotal(file.size);
     try {
-      await uploadFile(target, file);
+      await uploadFile(target, file, (loaded, total) => {
+        setFileUploadLoaded(loaded);
+        setFileUploadTotal(total);
+      });
       setUploadPath('');
       setChosenFile(null);
       setFileChosenName(null);
@@ -191,11 +212,16 @@ export const FilesPage: Component = () => {
       await loadList();
     } catch (err) {
       pushToast((err as Error).message, 'error');
+    } finally {
+      setFileUploading(false);
+      setFileUploadTarget('');
+      setFileUploadLoaded(0);
+      setFileUploadTotal(0);
     }
   };
 
   const handleCreateFolder = async () => {
-    if (folderUploading()) return;
+    if (uploadBusy()) return;
     if (!devMode()) {
       pushToast(t('fileDevModeRequired') as string, 'error');
       return;
@@ -216,7 +242,7 @@ export const FilesPage: Component = () => {
   };
 
   const handleDelete = async (entry: FileEntry) => {
-    if (folderUploading()) return;
+    if (uploadBusy()) return;
     if (!devMode()) {
       pushToast(t('fileDevModeRequired') as string, 'error');
       return;
@@ -279,7 +305,7 @@ export const FilesPage: Component = () => {
   };
 
   const handleFolderUpload = async () => {
-    if (folderUploading()) return;
+    if (uploadBusy()) return;
     if (!devMode()) {
       pushToast(t('fileDevModeRequired') as string, 'error');
       return;
@@ -305,9 +331,11 @@ export const FilesPage: Component = () => {
 
     let started = false;
     let succeeded = false;
+    let completedBytes = 0;
     let activePath = joinPath(basePath, first.relativePath);
     setFolderUploading(true);
     setFolderUploadCompleted(0);
+    setFolderUploadLoaded(0);
     setFolderUploadCurrent(first.relativePath);
     try {
       for (const path of folderUploadDirectories(items, basePath)) {
@@ -319,7 +347,11 @@ export const FilesPage: Component = () => {
         activePath = joinPath(basePath, item.relativePath);
         setFolderUploadCurrent(item.relativePath);
         started = true;
-        await uploadFile(activePath, item.file);
+        await uploadFile(activePath, item.file, (loaded) => {
+          setFolderUploadLoaded(completedBytes + loaded);
+        });
+        completedBytes += item.file.size;
+        setFolderUploadLoaded(completedBytes);
         setFolderUploadCompleted(index + 1);
       }
       succeeded = true;
@@ -337,6 +369,7 @@ export const FilesPage: Component = () => {
     } finally {
       if (started) await loadList();
       setFolderUploading(false);
+      setFolderUploadLoaded(0);
       if (succeeded) {
         setFolderUploadItems([]);
         setFolderUploadCurrent('');
@@ -449,7 +482,7 @@ export const FilesPage: Component = () => {
   };
 
   const saveEditor = async () => {
-    if (folderUploading()) return;
+    if (uploadBusy()) return;
     const state = editor();
     if (!state.path || state.saving || state.loading) return;
     if (state.readOnly) {
@@ -488,7 +521,7 @@ export const FilesPage: Component = () => {
               variant="secondary"
               active={devMode()}
               onClick={toggleDevMode}
-              disabled={folderUploading()}
+              disabled={uploadBusy()}
             >
               {devMode() ? t('fileDevModeOn') : t('fileDevMode')}
             </Button>
@@ -525,13 +558,13 @@ export const FilesPage: Component = () => {
             class="flex-1 min-w-[180px] max-w-sm text-[0.82rem] h-9"
             value={newFolderName()}
             onInput={(event) => setNewFolderName(event.currentTarget.value)}
-            disabled={folderUploading()}
+            disabled={uploadBusy()}
           />
           <Button
             size="sm"
             variant="secondary"
             onClick={handleCreateFolder}
-            disabled={folderUploading()}
+            disabled={uploadBusy()}
           >
             {t('fileCreateFolder')}
           </Button>
@@ -543,7 +576,7 @@ export const FilesPage: Component = () => {
             class="flex-1 min-w-[180px] max-w-sm text-[0.82rem] h-9"
             value={uploadPath()}
             onInput={(event) => setUploadPath(event.currentTarget.value)}
-            disabled={folderUploading()}
+            disabled={uploadBusy()}
           />
           <div class="file-upload-picker flex items-center gap-2 flex-1 min-w-[180px] h-9 px-2 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)]">
             <input
@@ -563,7 +596,7 @@ export const FilesPage: Component = () => {
               variant="ghost"
               size="xs"
               onClick={() => fileInputRef?.click()}
-              disabled={folderUploading()}
+              disabled={uploadBusy()}
             >
               {t('fileChoose')}
             </Button>
@@ -571,10 +604,21 @@ export const FilesPage: Component = () => {
               {fileChosenName() ?? t('fileNoFileSelected')}
             </span>
           </div>
-          <Button size="sm" variant="primary" onClick={handleUpload} disabled={folderUploading()}>
+          <Button size="sm" variant="primary" onClick={handleUpload} disabled={uploadBusy()}>
             {t('fileUpload')}
           </Button>
         </div>
+        <Show when={fileUploading()}>
+          <UploadProgressBar
+            label={tf('fileUploading', {
+              path: fileUploadTarget(),
+              loaded: humanSize(fileUploadLoaded()),
+              total: humanSize(fileUploadTotal()),
+            })}
+            title={fileUploadTarget()}
+            percent={fileUploadProgress()}
+          />
+        </Show>
         <div class="page-inset pt-3 flex flex-wrap gap-2 items-center">
           <div class="file-upload-picker flex items-center gap-2 flex-1 min-w-[280px] h-9 px-2 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)]">
             <input
@@ -591,7 +635,7 @@ export const FilesPage: Component = () => {
               variant="ghost"
               size="xs"
               onClick={() => folderInputRef?.click()}
-              disabled={folderUploading()}
+              disabled={uploadBusy()}
             >
               {t('fileChooseFolder')}
             </Button>
@@ -609,30 +653,21 @@ export const FilesPage: Component = () => {
             size="sm"
             variant="primary"
             onClick={handleFolderUpload}
-            disabled={folderUploading() || !folderUploadItems().length}
+            disabled={uploadBusy() || !folderUploadItems().length}
           >
             {t('fileUploadFolder')}
           </Button>
         </div>
         <Show when={folderUploading()}>
-          <div class="page-inset pt-2">
-            <div class="mb-1.5 flex items-center justify-between gap-3 text-[0.76rem] text-[var(--color-text-muted)]">
-              <span class="min-w-0 truncate" title={folderUploadCurrent()}>
-                {tf('fileFolderUploading', {
-                  completed: folderUploadCompleted(),
-                  total: folderUploadItems().length,
-                  path: folderUploadCurrent(),
-                })}
-              </span>
-              <span>{folderUploadProgress()}%</span>
-            </div>
-            <div class="h-2 overflow-hidden rounded-full bg-white/[0.08]">
-              <div
-                class="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-200"
-                style={{ width: `${folderUploadProgress()}%` }}
-              />
-            </div>
-          </div>
+          <UploadProgressBar
+            label={tf('fileFolderUploading', {
+              completed: folderUploadCompleted(),
+              total: folderUploadItems().length,
+              path: folderUploadCurrent(),
+            })}
+            title={folderUploadCurrent()}
+            percent={folderUploadProgress()}
+          />
         </Show>
       </Show>
 
@@ -724,7 +759,7 @@ export const FilesPage: Component = () => {
                           <button
                             type="button"
                             class="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-danger)] hover:bg-[rgba(248,113,113,0.08)] disabled:cursor-not-allowed disabled:opacity-50"
-                            disabled={!devMode() || folderUploading()}
+                            disabled={!devMode() || uploadBusy()}
                             onClick={() => void handleDelete(entry)}
                             title={t('fileDelete') as string}
                             aria-label={t('fileDelete') as string}
@@ -744,7 +779,7 @@ export const FilesPage: Component = () => {
 
       <FileEditorModal
         state={editor}
-        writeBusy={folderUploading()}
+        writeBusy={uploadBusy()}
         onClose={closeEditor}
         onContentChange={(value) => setEditor((prev) => ({ ...prev, content: value }))}
         onReload={reloadEditor}
@@ -752,6 +787,26 @@ export const FilesPage: Component = () => {
       />
       <FolderDownloadPopup state={folderDownload} onCancel={cancelFolderDownload} />
     </TabShell>
+  );
+};
+
+const UploadProgressBar: Component<{ label: string; title: string; percent: number }> = (props) => {
+  const width = () => `${Math.max(0, Math.min(100, props.percent))}%`;
+  return (
+    <div class="page-inset pt-2" role="status" aria-live="polite">
+      <div class="mb-1.5 flex items-center justify-between gap-3 text-[0.76rem] text-[var(--color-text-muted)]">
+        <span class="min-w-0 truncate" title={props.title}>
+          {props.label}
+        </span>
+        <span>{props.percent}%</span>
+      </div>
+      <div class="h-2 overflow-hidden rounded-full bg-white/[0.08]">
+        <div
+          class="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-200"
+          style={{ width: width() }}
+        />
+      </div>
+    </div>
   );
 };
 

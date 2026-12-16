@@ -12,6 +12,7 @@ members = [
 exclude = [
     "bench/llm-tape",
     "bench/tapes",
+    "patches/crossbeam-utils",
 ]
 default-members = [
     "crates/claw-agent",
@@ -37,3 +38,6 @@ lto = false
 inherits = "release"
 debug = 1
 strip = false
+
+[patch.crates-io]
+crossbeam-utils = { path = "patches/crossbeam-utils" }

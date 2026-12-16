@@ -3,7 +3,7 @@
 use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll};
-use std::sync::{mpsc, Arc};
+use std::sync::Arc;
 
 use async_channel::{Receiver, Sender};
 use claw_interface::http::StreamingHttp;
@@ -21,7 +21,7 @@ use crate::session::{
 };
 use crate::SYSTEM_TRACE_SCOPE;
 
-use super::agent_runtime::{AgentRuntimeBuildError, RUNTIME_TRACE_TASK};
+use super::agent_runtime::{AgentRuntimeBuildError, InitResultSender, RUNTIME_TRACE_TASK};
 
 pub(super) enum RuntimeCommand {
     CreateSession {
@@ -243,7 +243,7 @@ pub(super) fn run_runtime_worker<Filesystem, Http, Timer, Executor>(
     skill_roots: Vec<String>,
     writable_skill_root: Option<String>,
     commands: Receiver<RuntimeCommand>,
-    init_result: mpsc::Sender<Result<Arc<dyn claw_skill::SkillRegistry>, AgentRuntimeBuildError>>,
+    init_result: InitResultSender<Result<Arc<dyn claw_skill::SkillRegistry>, AgentRuntimeBuildError>>,
     api_manager: SharedApiManager,
 ) where
     Filesystem: ClawFs + 'static,
@@ -270,10 +270,10 @@ pub(super) fn run_runtime_worker<Filesystem, Http, Timer, Executor>(
     }) {
         Ok(worker) => worker,
         Err(error) => {
-            let _ = init_result.send(Err(error));
+            init_result.send(Err(error));
             return;
         }
     };
-    let _ = init_result.send(Ok(worker.session_manager.skill_registry()));
+    init_result.send(Ok(worker.session_manager.skill_registry()));
     Executor::block_on(worker.instrument(span));
 }

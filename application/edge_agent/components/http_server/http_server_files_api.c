@@ -12,7 +12,11 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "esp_heap_caps.h"
 #include "esp_log.h"
+
+#define HTTP_SERVER_UPLOAD_BUFFER_SIZE (16 * 1024)
+#define HTTP_SERVER_UPLOAD_RECV_RETRIES 2
 
 static const char *TAG = "http_server_files_api";
 
@@ -229,81 +233,138 @@ static esp_err_t file_download_handler(httpd_req_t *req)
     return httpd_resp_send_chunk(req, NULL, 0);
 }
 
+static esp_err_t upload_send_error(httpd_req_t *req,
+                                   httpd_err_code_t code,
+                                   const char *message,
+                                   size_t remaining)
+{
+    esp_err_t err = httpd_resp_send_err(req, code, message);
+    // Returning ESP_FAIL forces httpd to close the socket immediately instead of hanging in purge recv.
+    return remaining > 0 ? ESP_FAIL : err;
+}
+
 static esp_err_t files_upload_handler(httpd_req_t *req)
 {
     char relative_path[HTTP_SERVER_PATH_MAX] = {0};
     if (http_server_query_get(req, "path", relative_path, sizeof(relative_path)) != ESP_OK) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Missing path");
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Missing path", req->content_len);
     }
     if (req->content_len > HTTP_SERVER_UPLOAD_MAX_SIZE) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid upload size");
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid upload size", req->content_len);
     }
 
     char full_path[HTTP_SERVER_PATH_MAX];
     if (http_server_resolve_storage_path(relative_path, full_path, sizeof(full_path)) != ESP_OK) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid path");
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid path", req->content_len);
     }
 
     char parent_path[HTTP_SERVER_PATH_MAX];
     strlcpy(parent_path, full_path, sizeof(parent_path));
     char *slash = strrchr(parent_path, '/');
     if (!slash || slash == parent_path) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid path");
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid path", req->content_len);
     }
     *slash = '\0';
 
     struct stat st = {0};
     if (stat(parent_path, &st) != 0 || !S_ISDIR(st.st_mode)) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Parent directory not found");
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Parent directory not found", req->content_len);
     }
 
-    FILE *file = fopen(full_path, "wb");
-    if (!file) {
-        ESP_LOGE(TAG, "Failed to create %s: errno=%d", full_path, errno);
-        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to create file");
-    }
-
-    char *scratch = NULL;
-    if (req->content_len > 0) {
-        scratch = http_server_alloc_scratch_buffer();
-        if (!scratch) {
-            ESP_LOGE(TAG, "Failed to allocate upload buffer for %s", full_path);
-            fclose(file);
-            unlink(full_path);
-            httpd_resp_send_500(req);
-            return ESP_ERR_NO_MEM;
+    size_t remaining = req->content_len;
+    if (remaining == 0) {
+        FILE *empty_file = fopen(full_path, "wb");
+        if (!empty_file) {
+            ESP_LOGE(TAG, "Failed to create %s: errno=%d", full_path, errno);
+            return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to create file", 0);
         }
+        if (fclose(empty_file) != 0) {
+            ESP_LOGE(TAG, "Failed to close %s: errno=%d", full_path, errno);
+            unlink(full_path);
+            return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload failed", 0);
+        }
+        httpd_resp_set_type(req, "application/json");
+        httpd_resp_set_hdr(req, "Cache-Control", "no-store, max-age=0");
+        return httpd_resp_sendstr(req, "{\"ok\":true}");
+    }
+
+    size_t buf_size = remaining < HTTP_SERVER_UPLOAD_BUFFER_SIZE ? remaining : HTTP_SERVER_UPLOAD_BUFFER_SIZE;
+    char *scratch = heap_caps_malloc_prefer(buf_size,
+                                            2,
+                                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+                                            MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!scratch && buf_size > HTTP_SERVER_SCRATCH_SIZE) {
+        buf_size = HTTP_SERVER_SCRATCH_SIZE;
+        scratch = http_server_alloc_scratch_buffer();
+    }
+    if (!scratch) {
+        ESP_LOGE(TAG, "Failed to allocate upload buffer for %s", full_path);
+        return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory", remaining);
     }
 
     ESP_LOGI(TAG, "Uploading %zu bytes to %s", req->content_len, full_path);
-    size_t remaining = req->content_len;
+    FILE *file = NULL;
     while (remaining > 0) {
-        size_t chunk = remaining > HTTP_SERVER_SCRATCH_SIZE ? HTTP_SERVER_SCRATCH_SIZE : remaining;
-        int received = httpd_req_recv(req, scratch, chunk);
-        if (received <= 0) {
-            ESP_LOGE(TAG, "Receive failed for %s: error=%d", full_path, received);
-            free(scratch);
-            fclose(file);
-            unlink(full_path);
-            return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload failed");
+        size_t target = remaining > buf_size ? buf_size : remaining;
+        size_t filled = 0;
+        int timeouts = 0;
+        while (filled < target) {
+            int received = httpd_req_recv(req, scratch + filled, target - filled);
+            if (received == HTTPD_SOCK_ERR_TIMEOUT && timeouts < HTTP_SERVER_UPLOAD_RECV_RETRIES) {
+                ++timeouts;
+                continue;
+            }
+            if (received <= 0) {
+                ESP_LOGE(TAG, "Receive failed for %s: error=%d remaining=%u", full_path, received, (unsigned)remaining);
+                free(scratch);
+                scratch = NULL;
+                if (file) {
+                    fclose(file);
+                    file = NULL;
+                    unlink(full_path);
+                }
+                bool timed_out = (received == HTTPD_SOCK_ERR_TIMEOUT);
+                return upload_send_error(req,
+                                         timed_out ? HTTPD_408_REQ_TIMEOUT : HTTPD_500_INTERNAL_SERVER_ERROR,
+                                         timed_out ? "Upload timeout" : "Upload failed",
+                                         remaining);
+            }
+            timeouts = 0;
+            filled += (size_t)received;
+            remaining -= (size_t)received;
         }
-        size_t written = fwrite(scratch, 1, received, file);
-        if (written != (size_t)received) {
-            ESP_LOGE(TAG, "Write failed for %s: written=%u expected=%d errno=%d", full_path, (unsigned)written, received, errno);
-            free(scratch);
-            fclose(file);
-            unlink(full_path);
-            return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload failed");
+        if (!file) {
+            // Delay file open until the first buffer is received so <=16 KiB uploads avoid Flash-write contention during RX.
+            file = fopen(full_path, "wb");
+            if (!file) {
+                ESP_LOGE(TAG, "Failed to create %s: errno=%d", full_path, errno);
+                free(scratch);
+                scratch = NULL;
+                return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to create file", remaining);
+            }
         }
-        remaining -= (size_t)received;
+        size_t written = fwrite(scratch, 1, filled, file);
+        if (written != filled) {
+            ESP_LOGE(TAG, "Write failed for %s: written=%u expected=%u errno=%d",
+                     full_path, (unsigned)written, (unsigned)filled, errno);
+            free(scratch);
+            scratch = NULL;
+            fclose(file);
+            file = NULL;
+            unlink(full_path);
+            return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload failed", remaining);
+        }
     }
 
     free(scratch);
+    scratch = NULL;
     if (fclose(file) != 0) {
+        file = NULL;
         ESP_LOGE(TAG, "Failed to close %s: errno=%d", full_path, errno);
         unlink(full_path);
-        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload failed");
+        return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload failed", 0);
     }
+    file = NULL;
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store, max-age=0");
     return httpd_resp_sendstr(req, "{\"ok\":true}");
@@ -405,8 +466,12 @@ static esp_err_t files_delete_handler(httpd_req_t *req)
 static esp_err_t files_mkdir_handler(httpd_req_t *req)
 {
     cJSON *root = NULL;
-    if (http_server_parse_json_body(req, &root) != ESP_OK) {
-        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid JSON body");
+    esp_err_t parse_err = http_server_parse_json_body(req, &root);
+    if (parse_err != ESP_OK) {
+        httpd_err_code_t code = (parse_err == ESP_ERR_TIMEOUT) ? HTTPD_408_REQ_TIMEOUT : HTTPD_400_BAD_REQUEST;
+        esp_err_t resp_err = httpd_resp_send_err(req, code,
+                                                 parse_err == ESP_ERR_TIMEOUT ? "Request timeout" : "Invalid JSON body");
+        return (parse_err == ESP_ERR_TIMEOUT || parse_err == ESP_FAIL) ? ESP_FAIL : resp_err;
     }
 
     cJSON *path_item = cJSON_GetObjectItemCaseSensitive(root, "path");
