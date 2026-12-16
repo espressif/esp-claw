@@ -375,6 +375,7 @@ export const en = {
   fileChoose: 'Choose File',
   fileNoFileSelected: 'No file selected',
   fileUpload: 'Upload',
+  fileUploading: 'Uploading {path} ({loaded} / {total})',
   fileChooseFolder: 'Choose Folder',
   fileNoFolderSelected: 'No folder selected',
   fileUploadFolder: 'Upload Folder',

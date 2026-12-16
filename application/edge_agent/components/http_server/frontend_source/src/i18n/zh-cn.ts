@@ -356,6 +356,7 @@ export const zhCn: Dict = {
   fileChoose: '选择文件',
   fileNoFileSelected: '未选择文件',
   fileUpload: '上传',
+  fileUploading: '正在上传 {path}（{loaded} / {total}）',
   fileChooseFolder: '选择文件夹',
   fileNoFolderSelected: '未选择文件夹',
   fileUploadFolder: '上传文件夹',

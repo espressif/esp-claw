@@ -266,6 +266,32 @@ async function setup(width, page = 'basic', approval) {
       });
     throw new Error(`Missing fake response: ${path}`);
   };
+  w.XMLHttpRequest = class {
+    upload = {};
+    status = 0;
+    responseText = '';
+    open(method, url) {
+      this._method = method;
+      this._url = String(url);
+    }
+    getResponseHeader(name) {
+      return name.toLowerCase() === 'content-type' ? 'application/json' : null;
+    }
+    async send(body) {
+      const url = new URL(this._url, w.location.href);
+      requests.push({ path: url.pathname, method: this._method, body });
+      const size = body?.size ?? 0;
+      this.upload.onprogress?.({
+        loaded: Math.floor(size / 2),
+        total: size,
+        lengthComputable: size > 0,
+      });
+      if (holdWrite) await holdWrite;
+      this.status = 200;
+      this.responseText = JSON.stringify({ ok: true });
+      this.onload?.();
+    }
+  };
   w.document.head.innerHTML = `<style>${css}</style>`;
   w.document.body.innerHTML = '<div id="root"></div>';
   try {
@@ -648,6 +674,49 @@ test('File editor preserves newer text and confirms before discarding it', async
     app.w.confirm = () => true;
     app.w.document.querySelector('.file-editor-modal [aria-label="Close"]').click();
     await until(() => !app.w.document.querySelector('.file-editor-input'), 'editor closed');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    release?.();
+    await app.close();
+  }
+});
+
+test('Single file upload displays progress and blocks concurrent writes', async () => {
+  const app = await setup(1440, 'files');
+  let release;
+  try {
+    const { w } = app;
+    [...w.document.querySelectorAll('button')]
+      .find((button) => button.textContent === 'Dev Mode')
+      .click();
+    const fileInput = [...w.document.querySelectorAll('input[type="file"]')].find(
+      (input) => !input.webkitdirectory,
+    );
+    assert.ok(fileInput, 'single file input');
+    const file = new w.File(['0123456789'], 'demo.bin');
+    Object.defineProperty(fileInput, 'files', { value: [file], configurable: true });
+    fileInput.dispatchEvent(new w.Event('change', { bubbles: true }));
+    app.holdWrites(
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+    );
+    const uploadBtn = () =>
+      [...w.document.querySelectorAll('button')].find((button) => button.textContent === 'Upload');
+    uploadBtn().click();
+    await until(
+      () => w.document.body.textContent.includes('Uploading /demo.bin'),
+      'upload progress shown',
+    );
+    assert.match(w.document.body.textContent, /50%/);
+    assert.equal(uploadBtn().disabled, true);
+    release();
+    await until(
+      () => !w.document.body.textContent.includes('Uploading /demo.bin'),
+      'upload progress cleared',
+    );
+    assert.equal(uploadBtn().disabled, false);
+    assert.match(w.document.body.textContent, /Upload completed/);
     assert.deepEqual(app.errors, []);
   } finally {
     release?.();
