@@ -242,10 +242,13 @@ local function expand(ctx, words)
 end
 
 -- storage raises for paths outside the runtime policy; report those as command failures.
-local function checked(fn)
+local function checked(fn, root)
     return function(path, ...)
         local ok, result, detail = pcall(fn, path, ...)
         if not ok then
+            if path == "/" and root then
+                fail("cannot access '/': %s (use %s or /system instead)", tostring(result), root)
+            end
             fail("cannot access '%s': %s", tostring(path), tostring(result))
         end
         return result, detail
@@ -254,11 +257,12 @@ end
 
 local function new_context(options)
     local storage = core.need("storage", "sh")
-    local cwd = options.cwd or storage.get_root_dir()
+    local root = storage.get_root_dir()
+    local cwd = options.cwd or root
     if type(cwd) ~= "string" or cwd:sub(1, 1) ~= "/" then
         fail("sh: cwd must be an absolute path")
     end
-    local guarded = setmetatable({stat = checked(storage.stat), remove_tree = checked(storage.remove_tree)}, {__index = storage})
+    local guarded = setmetatable({stat = checked(storage.stat, root), remove_tree = checked(storage.remove_tree, root)}, {__index = storage})
     return {storage = guarded, cwd = core.normalize(cwd)}
 end
 

@@ -323,6 +323,51 @@ command("df", "df [-h]: DATA storage", function(ctx, args, _, out)
         total > 0 and (tonumber(space.used) or 0) * 100 / total or 0, ctx.storage.get_root_dir()))
 end)
 
+local function du_size(bytes, options)
+    return options.h and core.human(bytes) or tostring(bytes)
+end
+
+local function du_dir(ctx, path, label, options, out, state)
+    local total = 0
+    local base = label == "/" and "" or label:gsub("/+$", "")
+    for _, child in ipairs(core.listdir(ctx, "du", path)) do
+        state.entries = state.entries + 1
+        if state.entries > core.WALK_MAX_ENTRIES then
+            fail("du: more than %d entries under %s; narrow the path", core.WALK_MAX_ENTRIES, state.root_label)
+        end
+        if child.type == "dir" then
+            if state.depth < core.WALK_MAX_DEPTH then
+                state.depth = state.depth + 1
+                total = total + du_dir(ctx, core.join(path, child.name), base .. "/" .. child.name, options, out, state)
+                state.depth = state.depth - 1
+            end
+        else
+            total = total + (tonumber(child.size) or 0)
+        end
+    end
+    if not options.s or state.depth == 0 then
+        out:line(string.format("%s\t%s", du_size(total, options), label))
+    end
+    return total
+end
+
+command("du", "du [-sh] [PATH...]: -s summary only, -h human sizes", function(ctx, args, _, out)
+    local options, operands = parse("du", args, "sh")
+    operands = #operands > 0 and operands or {"."}
+    for _, operand in ipairs(operands) do
+        local path = resolve(ctx, operand)
+        local entry, detail = ctx.storage.stat(path)
+        if not entry then
+            fail("du: cannot access '%s': %s", operand, detail and detail.message or "not found")
+        elseif entry.type ~= "dir" then
+            out:line(string.format("%s\t%s", du_size(tonumber(entry.size) or 0, options), operand))
+        else
+            local state = {root_label = operand, entries = 0, depth = 0}
+            du_dir(ctx, path, operand, options, out, state)
+        end
+    end
+end)
+
 -- Tests that take a value; -print, the default action, takes none.
 local FIND_TESTS = {["-name"] = true, ["-iname"] = true, ["-type"] = true, ["-maxdepth"] = true}
 local FIND_PRINT = "-print"

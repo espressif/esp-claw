@@ -206,6 +206,7 @@ assert(sh.edit(root .. "/notes.txt", "alpha", "delta").replacements == 1 and sh.
 local output, failure = sh.edit(root .. "/notes.txt", "beta", "x")
 assert(output == nil and failure.message:find("2 times", 1, true) and run("ls") == "a/\nnotes.txt\n")
 assert(sh.run("date +%Y") == os.date("%Y") .. "\n" and sh.run("date +%%s") == "%s\n" and sh.run("uptime"):find("^up ") and run("df"):find("data"))
+assert(run("du a") == "0\ta/b\n31\ta\n" and run("du -s a") == "31\ta\n" and run("du -sh notes.txt") == "31B\tnotes.txt\n")
 assert(sh.run("ls --help"):find("^usage: ls") and sh.run("help"):find("grep"))
 local free_out = assert(sh.run("free"))
 assert(free_out:find("total +used +free +min_free +largest"))
@@ -231,7 +232,8 @@ assert(tonumber(kept) == limit - 1 and tonumber(start) == limit and truncated:su
 assert(utf8.len(truncated) and storage.exists(root .. "/cut.txt") and run("cat big.txt | tail -c +" .. start) == big:sub(limit))
 assert(not pcall(sh.run, "true", { max_bytes = 1 }) and not sh.run("tail -c 5 big.txt", { cwd = root }))
 for command, message in pairs({
-    ["ls missing"] = "missing", ["ls -Z"] = "unsupported option -Z", ["sleep 1 &"] = "unsupported operator",
+    ["ls missing"] = "missing", ["ls -Z"] = "unsupported option -Z", ["du -Z"] = "unsupported option -Z",
+    ["ls /"] = "or /system instead", ["sleep 1 &"] = "unsupported operator",
     ["for f in *; do echo x; done"] = "loops/conditionals are not supported",
     ["if true; then echo x; fi"] = "loops/conditionals are not supported",
     ["nope"] = "command not found", ["ping host"] = "'net' module", ["cat /etc/passwd"] = "passwd", ["cat 'x"] = "unterminated",
