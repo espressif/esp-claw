@@ -24,6 +24,7 @@ int luaopen_lvgl(lua_State *L)
      */
     lua_lvgl_register_metatables(L);
     lua_lvgl_register_font_metatable(L);
+    lua_lvgl_register_style_metatable(L);
     lua_lvgl_events_register_metatable(L);
 
     /* The `lvgl` module table hosts only runtime + factory entries.
@@ -33,8 +34,9 @@ int luaopen_lvgl(lua_State *L)
 
     lua_lvgl_register_funcs(L, lua_lvgl_runtime_funcs);
     lua_lvgl_register_funcs(L, lua_lvgl_core_widget_funcs);
-    lua_lvgl_register_funcs(L, lua_lvgl_extra_widget_funcs);
-    lua_lvgl_register_funcs(L, lua_lvgl_complex_widget_funcs);
+    lua_lvgl_register_funcs(L, lua_lvgl_data_widget_funcs);
+    lua_lvgl_register_funcs(L, lua_lvgl_nav_widget_funcs);
+    lua_lvgl_register_funcs(L, lua_lvgl_style_module_funcs);
     lua_lvgl_register_funcs(L, lua_lvgl_eaf_module_funcs);
     lua_lvgl_register_funcs(L, lua_lvgl_event_module_funcs);
     lua_lvgl_register_funcs(L, lua_lvgl_demo_module_funcs);

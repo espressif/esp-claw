@@ -1,22 +1,16 @@
 local audio = require("audio")
-local time = require("time")
+local ipc = require("thread").ipc
 
-local output = assert(audio.open_output({ volume = 100 }))
-
-local ok, err = xpcall(function()
-    local info = output:info()
-    print(string.format("[audio_device_tone] output=%dHz/%dch/%dbit", info.sample_rate, info.channels, info.bits))
-    output:set_volume(100)
-    print("[audio_device_tone] current volume: " .. tostring(output:get_volume()))
-    output:play_tone(523, 400)
-    time.sleep_ms(400)
-    output:play_tone(659, 400)
-    time.sleep_ms(400)
-    output:play_tone(784, 500)
-    time.sleep_ms(500)
-end, tostring)
-
-pcall(function() output:close() end)
-if not ok then
-    error(err)
+print("[audio_device_tone] hardware volume: " .. tostring(assert(audio.output_volume())))
+local format = {sample_rate = 16000, channels = 1, bits = 16}
+local output <close> = assert(audio.open_output(format))
+local block = (format.sample_rate // 50) * output:info().bytes_per_frame
+local buf <close> = assert(ipc.buffer(block))
+for _, note in ipairs({{523, 400}, {659, 400}, {784, 500}}) do
+    local phase = 0
+    for _ = 1, note[2] // 20 do
+        phase = audio.pcm.tone(buf, block, {sample_rate = format.sample_rate, freq_hz = note[1], gain = 0.2, phase = phase})
+        assert(output:write(buf, block) == block)
+    end
 end
+assert(output:drain())

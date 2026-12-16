@@ -6,6 +6,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 
 #include "claw_hw_registry.h"
 #include "claw_lua_runtime.h"
@@ -53,6 +54,8 @@ typedef struct {
     void *install_ctx;                     /*!< Borrowed context passed to install */
     const claw_hw_resource_config_t *hw_resources; /*!< Resources for a per-case registry, valid until end(); NULL for none */
     size_t hw_resource_count;                      /*!< Number of entries in hw_resources */
+    uint32_t job_timeout_ms;                       /*!< Job deadline and wait budget; 0 uses the fixture default */
+    uint32_t task_stack_bytes;                     /*!< Job stack size in bytes; 0 uses the fixture default */
 } claw_test_lua_config_t;
 
 /**
@@ -70,9 +73,12 @@ void claw_test_lua_begin(const claw_test_lua_config_t *config);
  * @brief Stop and delete the runtime started by claw_test_lua_begin()
  *
  * Call from claw_test_case_teardown(); does nothing when no runtime is running. It does not assert: once a case has
- * failed, every Unity assertion aborts, so callers finish their remaining cleanup and assert the result last.
+ * failed, every Unity assertion aborts. A stop/delete failure retains the runtime and registry;
+ * callers must retry successfully before releasing services borrowed by jobs.
  *
- * @return ESP_OK, or the error from deleting the runtime
+ * @return
+ *       - ESP_OK on success (or when no runtime was started)
+ *       - Others error from runtime stop/delete or hardware registry teardown
  */
 esp_err_t claw_test_lua_end(void);
 

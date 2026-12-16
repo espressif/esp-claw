@@ -1,35 +1,25 @@
 local audio = require("audio")
+local ipc = require("thread").ipc
 local storage = require("storage")
 
-local rec_path = storage.join_path(storage.get_root_dir(), "rec.aac")
-
-local input = assert(audio.open_input({ volume = 70 }))
-local recorder = assert(audio.recorder({ input = input }))
-local output = nil
-local player = nil
-
-local ok, err = xpcall(function()
-    local info = input:info()
-    print(string.format("[audio_record_play_aac] input=%dHz/%dch/%dbit", info.sample_rate, info.channels, info.bits))
-    local rec_info = recorder:record(rec_path, { duration_ms = 3000 })
-    print(string.format("[audio_record_play_aac] path=%s bytes=%d duration=%d ms", rec_info.path, rec_info.bytes, rec_info.duration_ms))
-
-    recorder:close()
-    input:close()
-
-    output = assert(audio.open_output({ volume = 80 }))
-    player = assert(audio.player({ output = output }))
-    local out_info = output:info()
-    print(string.format("[audio_record_play_aac] output=%dHz/%dch/%dbit", out_info.sample_rate, out_info.channels, out_info.bits))
-    player:play(rec_path, { wait = true })
-    local state = player:poll()
-    print("[audio_record_play_aac] state=" .. tostring(state.state))
-end, tostring)
-
-pcall(function() player:close() end)
-pcall(function() output:close() end)
-pcall(function() recorder:close() end)
-pcall(function() input:close() end)
-if not ok then
-    error(err)
+local path = storage.join_path(storage.get_root_dir(), "rec.aac")
+local format = {sample_rate = 16000, channels = 1, bits = 16}
+local input <close> = assert(audio.open_input(format))
+local writer <close> = assert(audio.writer(path, {input = input:info()}))
+local buf <close> = assert(ipc.buffer(640))
+assert(input:clear())
+local remaining = 16000 * 3 * 2
+while remaining > 0 do
+    local want = remaining < 640 and remaining or 640
+    local got = assert(input:read_into(buf, want))
+    if got > 0 then
+        assert(writer:write(buf, got) == got)
+        remaining = remaining - got
+    end
 end
+local info = assert(writer:finish())
+print(string.format("[audio_record_play_aac] path=%s bytes=%d duration=%.1fms padding=%d",
+    info.path, info.bytes, info.duration_ms, info.padding_frames))
+local player <close> = assert(audio.player({gain = 0.4}))
+assert(player:play(path, {wait = true}))
+assert(player:status().state == "finished")

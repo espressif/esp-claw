@@ -127,7 +127,6 @@ dependencies:
   lua_module_audio:
     rules:
     - if: $CONFIG{APP_LUA_MODULE_AUDIO} == True
-    - if: $CONFIG{ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT} == True
     path: ../../../components/lua_modules/lua_module_audio
   lua_module_board_manager:
     rules:

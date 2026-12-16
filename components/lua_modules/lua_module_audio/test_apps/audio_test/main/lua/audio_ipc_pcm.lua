@@ -15,10 +15,10 @@ for _ = 1, expected do
         filled, received = filled + n, received + n
     end
 end
-local dropped = input:info().dropped_bytes
+local dropped = input:status().dropped_bytes
 assert(dropped == 0, "PCM data lost under normal load")
 ipc.wait({}, 2000)
-local overrun = input:info().dropped_bytes
+local overrun = input:status().dropped_bytes
 assert(input:close())
 assert(overrun > dropped, "slow consumer did not report an overrun")
 return {received_bytes=received, blocks=expected, dropped_bytes=dropped, slow_consumer_dropped_bytes=overrun}

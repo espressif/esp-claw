@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -26,8 +27,7 @@ typedef enum {
 /**
  * @brief Audio capture hub handle
  *
- *        Reads PCM frames from the board ADC codec and fans them out to up to one subscriber
- *        per role, with optional per-subscriber format conversion.
+ *        Reads PCM frames from the board ADC codec and fans them out to a system subscriber and an application subscriber pool, with optional per-subscriber format conversion.
  */
 typedef struct audio_capture_t          *audio_capture_handle_t;
 
@@ -69,6 +69,7 @@ typedef struct {
     uint32_t sample_rate; /*!< Target sample rate in Hz, or 0 to inherit */
     uint8_t  channels;    /*!< Target channel count, or 0 to inherit */
     uint8_t  bits;        /*!< Target bits per sample, or 0 to inherit */
+    uint32_t ring_frames; /*!< Ring depth in processing blocks, or 0 to inherit */
 } audio_capture_sub_format_t;
 
 /**
@@ -129,9 +130,39 @@ esp_err_t audio_capture_set_input_gain(audio_capture_handle_t capture, float gai
 esp_err_t audio_capture_get_input_gain(audio_capture_handle_t capture, float *out_gain_db);
 
 /**
+ * @brief Set the codec ADC input mute state
+ *
+ * @param[in] capture  Capture hub handle
+ * @param[in] mute     true to mute, false to unmute
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    capture is NULL
+ *       - ESP_ERR_INVALID_STATE  Codec is not open
+ *       - ESP_ERR_NOT_SUPPORTED  Codec does not support input mute
+ *       - ESP_FAIL               Codec rejected the mute setting
+ */
+esp_err_t audio_capture_set_input_mute(audio_capture_handle_t capture, bool mute);
+
+/**
+ * @brief Get the current codec ADC input mute state
+ *
+ *        Falls back to the cached mute state if the codec does not support reading it back.
+ *
+ * @param[in]  capture    Capture hub handle
+ * @param[out] out_muted  Current mute state
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    capture or out_muted is NULL
+ *       - ESP_ERR_INVALID_STATE  Codec is not open
+ */
+esp_err_t audio_capture_get_input_mute(audio_capture_handle_t capture, bool *out_muted);
+
+/**
  * @brief Open a capture subscriber for a role
  *
- *        Only one subscriber may be open per role at a time.
+ *        One system subscriber and a configurable application subscriber pool are available.
  *
  * @param[in]  capture    Capture hub handle
  * @param[in]  role       Subscriber role
@@ -142,10 +173,22 @@ esp_err_t audio_capture_get_input_gain(audio_capture_handle_t capture, float *ou
  * @return
  *       - ESP_OK                 On success
  *       - ESP_ERR_INVALID_ARG    capture, out_sub, or owner_tag is NULL/empty, or invalid role
- *       - ESP_ERR_INVALID_STATE  Role is already open or audio format converter initialization failed
+ *       - ESP_ERR_INVALID_STATE  Pool is full or audio format converter initialization failed
  *       - ESP_ERR_NO_MEM         Out of memory
  */
 esp_err_t audio_capture_open_subscriber(audio_capture_handle_t capture, audio_capture_subscriber_role_t role, const audio_capture_sub_format_t *fmt, const char *owner_tag, audio_capture_sub_handle_t *out_sub);
+
+/**
+ * @brief Query application subscriber capacity and occupied slots
+ *
+ * @param[in] capture Capture instance
+ * @param[out] total Configured application capacity; must not be NULL
+ * @param[out] used Slots being opened, used or closed; must not be NULL
+ * @return
+ *       - ESP_OK On success
+ *       - ESP_ERR_INVALID_ARG Any argument is NULL
+ */
+esp_err_t audio_capture_get_app_sub_usage(audio_capture_handle_t capture, size_t *total, size_t *used);
 
 /**
  * @brief Close an open capture subscriber and release its ring buffer and converters
@@ -209,8 +252,9 @@ esp_err_t audio_capture_sub_info(audio_capture_sub_handle_t sub, uint32_t *sampl
  * @param[out] dropped_bytes  Cumulative dropped byte count
  *
  * @return
- *       - ESP_OK               On success
- *       - ESP_ERR_INVALID_ARG  sub or dropped_bytes is NULL
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    sub or dropped_bytes is NULL
+ *       - ESP_ERR_INVALID_STATE  Subscriber is closed
  */
 esp_err_t audio_capture_sub_get_dropped_bytes(audio_capture_sub_handle_t sub, uint64_t *dropped_bytes);
 
@@ -250,6 +294,29 @@ esp_err_t audio_capture_sub_register_ready_cb(audio_capture_sub_handle_t sub, au
  * @return Buffered byte count, or 0 if sub is NULL or closed
  */
 size_t audio_capture_sub_available(audio_capture_sub_handle_t sub);
+
+/**
+ * @brief Get the resolved instance configuration without opening a stream
+ *
+ * @param[in] instance Running instance; must not be NULL
+ * @param[out] config Snapshot destination; must not be NULL
+ * @return
+ *       - ESP_OK On success
+ *       - ESP_ERR_INVALID_ARG Either argument is NULL
+ */
+esp_err_t audio_capture_get_config(audio_capture_handle_t instance, audio_capture_config_t *config);
+
+/**
+ * @brief Get the sticky read or conversion error of the current subscription
+ * @note Queued PCM remains readable; close and reopen to clear a terminal error.
+ * @param[in] sub Open subscriber; must not be NULL
+ * @param[out] error First terminal error, or ESP_OK; must not be NULL
+ * @return
+ *       - ESP_OK On success
+ *       - ESP_ERR_INVALID_ARG Invalid subscriber or NULL output
+ *       - ESP_ERR_INVALID_STATE Subscriber is closed
+ */
+esp_err_t audio_capture_sub_get_error(audio_capture_sub_handle_t sub, esp_err_t *error);
 
 #ifdef __cplusplus
 }

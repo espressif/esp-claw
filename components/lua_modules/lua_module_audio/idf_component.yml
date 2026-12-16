@@ -5,7 +5,7 @@ dependencies:
     require: public
   espressif/esp-dsp: "*"
   espressif/esp_audio_codec: "*"
-  espressif/esp_asrc: ^1.0.0
+  espressif/esp_audio_effects: "<1.4.0"
   audio_playback:
     path: ../../media/audio_playback
   audio_hub:

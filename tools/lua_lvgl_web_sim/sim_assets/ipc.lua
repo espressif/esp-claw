@@ -55,7 +55,7 @@ end
 local function watch(j)
     local w = {job=j, sequence=0}
     j.watched = true
-    function w:close() j.watched, self.job = false, nil end
+    function w:close() j.watched, self.job = false, nil; return true end
     function w:progress()
         if not self.job then return failure("closed") end
         if j.sequence == 0 then return failure("empty") end
@@ -68,7 +68,7 @@ local function watch(j)
         self:close()
         return snapshot(j)
     end
-    return setmetatable(w, {__gc=w.close})
+    return setmetatable(w, {__close=w.close,__gc=w.close})
 end
 function thread.start(path, args, opts)
     opts = opts or {}
@@ -155,7 +155,12 @@ function ipc.wait(sources, timeout)
         if current==root then tick(); time.sleep_ms(1) else coroutine.yield() end
     end
 end
-function ipc.buffer(size) assert(size>0); return {capacity=size,data=""} end
+function ipc.buffer(size)
+    assert(math.type(size)=="integer" and size>0)
+    local buffer={capacity=size,data="",closed=false}
+    function buffer:close() self.capacity,self.data,self.closed=0,"",true; return true end
+    return setmetatable(buffer,{__close=buffer.close,__gc=buffer.close})
+end
 function ipc.bytes(buf,n) return buf.data:sub(1,n or #buf.data) end
 local function bytes(v,n) return type(v)=="string" and v or ipc.bytes(v,n) end
 function ipc.open(id)
@@ -172,8 +177,8 @@ function ipc.open(id)
         j.peak=math.max(j.peak,#j.queue)
         return true
     end
-    function handle:close() self.closed=true end
-    return handle
+    function handle:close() self.closed=true; return true end
+    return setmetatable(handle,{__close=handle.close,__gc=handle.close})
 end
 function ipc.self()
     local j,rx=current,{}
@@ -200,8 +205,8 @@ function ipc.self()
     function rx:stats()
         return {queued=#j.queue,peak_queued=j.peak,available=#j.ring,capacity=j.capacity,dropped_bytes=j.dropped}
     end
-    function rx:close() self.closed=true end
-    return rx
+    function rx:close() self.closed=true; return true end
+    return setmetatable(rx,{__close=rx.close,__gc=rx.close})
 end
 function ipc.stream_writer(id)
     local j=find(id)
@@ -220,7 +225,8 @@ function ipc.stream_writer(id)
     end
     function w:close()
         if not self.closed then j.writer=false; self.closed=true end
+        return true
     end
-    return setmetatable(w,{__gc=w.close})
+    return setmetatable(w,{__close=w.close,__gc=w.close})
 end
 thread.ipc=ipc

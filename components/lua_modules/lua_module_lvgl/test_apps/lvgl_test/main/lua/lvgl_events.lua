@@ -29,30 +29,34 @@ local ok, err = pcall(function()
         align = "top_mid",
         x = 0,
         y = 16,
-        text_color = "#f5f7fa",
+        style = { text_color = "#f5f7fa" },
     })
 
     local panel = lvgl.container(scr, {
         align = "center",
         w = width - 40,
         h = 200,
-        bg_color = "#182235",
-        bg_opa = 255,
-        border_color = "#334155",
-        border_width = 1,
-        radius = 6,
-        pad = 12,
-        pad_row = 12,
+        style = {
+            bg_color = "#182235",
+            bg_opa = 255,
+            border_color = "#334155",
+            border_width = 1,
+            radius = 6,
+            pad = 12,
+            pad_row = 12,
+        },
+        flex = { flow = "column", main = "center", cross = "center", track = "center" },
     })
-    panel:set_flex({ flow = "column", main = "center", cross = "center", track = "center" })
 
     local btn = lvgl.button(panel, {
         text = "Tap me",
         w = 160,
         h = 48,
-        radius = 6,
-        bg_color = "#2f80ed",
-        text_color = "#ffffff",
+        style = {
+            radius = 6,
+            bg_color = "#2f80ed",
+            text_color = "#ffffff",
+        },
     })
 
     local slider = lvgl.slider(panel, {
@@ -66,18 +70,33 @@ local ok, err = pcall(function()
     local clicks = 0
     local last_value = slider:get_value()
 
-    local btn_handle = btn:on("clicked", function()
+    local btn_handle = btn:on("clicked", function(ev)
+        assert(ev.event == "clicked" and ev.code == "clicked")
         clicks = clicks + 1
         title:set_text("clicks: " .. clicks)
         print("button clicked, count=", clicks)
     end)
     assert(type(btn_handle) == "userdata", "obj:on should return a handle")
 
-    slider:on("value_changed", function()
+    slider:on("value_changed", function(ev)
+        assert(ev.event == "value_changed")
         last_value = slider:get_value()
         title:set_text("slider " .. last_value)
         print("slider changed:", last_value)
     end)
+
+    -- Verify inline opts.on binding & new event names register cleanly.
+    local on_btn = lvgl.button(panel, {
+        text = "Inline",
+        unstyled = true,
+        on = {
+            short_clicked = function() end,
+            pressing = function() end,
+            press_lost = function() end,
+            long_pressed_repeat = function() end,
+        },
+    })
+    assert(on_btn:off() >= 4)
 
     scr:load()
 

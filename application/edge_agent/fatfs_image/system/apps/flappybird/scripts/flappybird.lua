@@ -1,6 +1,8 @@
 local display = require("display")
 local time = require("time")
 local audio_ok, audio = pcall(require, "audio")
+local ipc_ok, thread = pcall(require, "thread")
+local ipc = ipc_ok and thread.ipc or nil
 
 local button_ok, button = pcall(require, "button")
 
@@ -45,8 +47,7 @@ local CLOUD_COUNT = 3
 local PIPE_MARGIN = 58
 local PIPE_STEP = 8
 local MAX_PIPE_SHIFT = 32
-local SOUND_VOLUME = 90
-local UAC_FLUSH_PCM_BYTES = 4000 -- min PCM bytes for UAC host write
+local SOUND_GAIN = 0.9
 local SFX_FLAP_HZ, SFX_FLAP_MS = 920, 90
 local SFX_SCORE_HZ, SFX_SCORE_MS = 1320, 100
 local SFX_CRASH_HZ, SFX_CRASH_MS = 180, 350
@@ -98,70 +99,21 @@ local input_mode = "none"
 local button_handle = nil
 local button_active_level = BUTTON_ACTIVE_LEVEL
 local button_last_level = 1
-local audio_output = nil
-local sfx_cache = {}
-local sfx_pending = nil
+local sfx_player = nil
+local sfx_ids = {flap = 1, score = 2, crash = 3, ready = 4}
 
-local function build_tone_pcm(freq_hz, duration_ms)
-    local rate = OUTPUT_SAMPLE_RATE
-    local frames = math.floor(rate * duration_ms / 1000)
-    if frames <= 0 then
-        return string.rep("\0", UAC_FLUSH_PCM_BYTES)
-    end
-
-    local amp = 18000
-    local phase = 0
-    local step = 2 * math.pi * freq_hz / rate
-    local chunks = {}
-    for i = 1, frames do
-        local s = math.floor(math.sin(phase) * amp + 0.5)
-        phase = phase + step
-        if s > 32767 then
-            s = 32767
-        elseif s < -32768 then
-            s = -32768
-        end
-        local u = s < 0 and (s + 65536) or s
-        chunks[i] = string.char(u % 256, math.floor(u / 256) % 256)
-    end
-
-    local pcm = table.concat(chunks)
-    if #pcm < UAC_FLUSH_PCM_BYTES then
-        pcm = pcm .. string.rep("\0", UAC_FLUSH_PCM_BYTES - #pcm)
-    end
-    return pcm
-end
-
-local function init_sfx_cache()
-    sfx_cache.flap = build_tone_pcm(SFX_FLAP_HZ, SFX_FLAP_MS)
-    sfx_cache.score = build_tone_pcm(SFX_SCORE_HZ, SFX_SCORE_MS)
-    sfx_cache.crash = build_tone_pcm(SFX_CRASH_HZ, SFX_CRASH_MS)
-    sfx_cache.ready = build_tone_pcm(660, 120)
+local function load_sfx(player, kind, frequency, duration_ms)
+    local bytes = math.floor(OUTPUT_SAMPLE_RATE * duration_ms / 1000) * 2
+    local pcm <close> = assert(ipc.buffer(bytes))
+    audio.pcm.tone(pcm, bytes, {sample_rate = OUTPUT_SAMPLE_RATE, freq_hz = frequency, gain = 0.55})
+    assert(player:load(sfx_ids[kind], pcm, bytes))
 end
 
 local function request_sfx(kind)
-    local pcm = sfx_cache[kind]
-    if pcm then
-        sfx_pending = { pcm = pcm, tag = kind }
-    end
-end
-
-local function drain_sfx()
-    if not sfx_pending or not audio_output then
-        return
-    end
-
-    local pending = sfx_pending
-    local ok, err = audio_output:write(pending.pcm)
-    if ok then
-        sfx_pending = nil
-        return
-    end
-
-    if err and not tostring(err):find("busy", 1, true) then
-        print(string.format("[flappybird] WARN: %s write failed: %s",
-            pending.tag or "sfx", tostring(err)))
-        sfx_pending = nil
+    if not sfx_player then return end
+    local voice, err = sfx_player:trigger(sfx_ids[kind])
+    if not voice and err.code ~= "timeout" then
+        print("[flappybird] WARN: sound effect failed: " .. err.message)
     end
 end
 
@@ -210,9 +162,9 @@ local function cleanup()
         button_handle = nil
     end
 
-    if audio_output then
-        pcall(audio_output.close, audio_output)
-        audio_output = nil
+    if sfx_player then
+        pcall(sfx_player.close, sfx_player)
+        sfx_player = nil
     end
 
     if screen_created then
@@ -748,32 +700,23 @@ local function consume_input_tap()
 end
 
 local function init_audio()
-    if not audio_ok then
-        print("[flappybird] WARN: require(audio) failed")
+    if not audio_ok or not ipc then
+        print("[flappybird] WARN: audio modules unavailable")
         return
     end
-
-    local ok_out, output, output_err = pcall(function()
-        return audio.open_output({
-            sample_rate = OUTPUT_SAMPLE_RATE,
-            volume = SOUND_VOLUME,
-        })
+    local ok, err = pcall(function()
+        sfx_player = assert(audio.sample_player({source_rate = OUTPUT_SAMPLE_RATE, gain = SOUND_GAIN}))
+        load_sfx(sfx_player, "flap", SFX_FLAP_HZ, SFX_FLAP_MS)
+        load_sfx(sfx_player, "score", SFX_SCORE_HZ, SFX_SCORE_MS)
+        load_sfx(sfx_player, "crash", SFX_CRASH_HZ, SFX_CRASH_MS)
+        load_sfx(sfx_player, "ready", 660, 120)
+        assert(sfx_player:start())
     end)
-    if not ok_out then
-        print("[flappybird] WARN: audio init failed: " .. tostring(output))
+    if not ok then
+        if sfx_player then sfx_player:close(); sfx_player = nil end
+        print("[flappybird] WARN: audio init failed: " .. (type(err) == "table" and err.message or tostring(err)))
         return
     end
-    if not output then
-        print("[flappybird] WARN: audio init failed: " .. tostring(output_err))
-        return
-    end
-
-    local info = output:info()
-    print(string.format("[flappybird] audio %dHz/%dch/%dbit (requested %dHz)",
-        info.sample_rate, info.channels, info.bits, OUTPUT_SAMPLE_RATE))
-
-    audio_output = output
-    init_sfx_cache()
     request_sfx("ready")
 end
 
@@ -797,7 +740,6 @@ local run_ok, run_err = xpcall(function()
     -- The simulation advances one fixed step per frame, so each frame is paced to FRAME_MS.
     for _ = 1, RUN_TIME_MS // FRAME_MS do
         local frame_started = time.millis()
-        drain_sfx()
 
         local tapped = consume_input_tap()
         if tapped == nil then
@@ -824,7 +766,8 @@ local run_ok, run_err = xpcall(function()
         render()
         frame_count = frame_count + 1
         local rest = FRAME_MS - (time.millis() - frame_started)
-        if rest > 0 then time.sleep_ms(rest) end
+        -- Let idle and lower-priority work run even when rendering misses its frame budget.
+        time.sleep_ms(math.max(rest, 1))
     end
 end, tostring)
 

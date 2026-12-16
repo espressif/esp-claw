@@ -14,23 +14,26 @@ local ok, err = pcall(function()
         text = "Tap the button",
         align = "top_mid",
         y = 16,
-        text_color = "#f5f7fa",
+        style = { text_color = "#f5f7fa" },
     })
+    local taps = 0
     local btn = lvgl.button(scr, {
         text = "Tap me",
         align = "center",
         w = 200,
         h = 64,
-        bg_color = "#2f80ed",
-        text_color = "#ffffff",
+        style = {
+            bg_color = "#2f80ed",
+            text_color = "#ffffff",
+        },
+        on = {
+            clicked = function()
+                taps = taps + 1
+                title:set_text("taps: " .. taps)
+                print("button clicked, count=", taps)
+            end,
+        },
     })
-
-    local taps = 0
-    btn:on("clicked", function()
-        taps = taps + 1
-        title:set_text("taps: " .. taps)
-        print("button clicked, count=", taps)
-    end)
 
     scr:load()
     for _ = 1, 20 do

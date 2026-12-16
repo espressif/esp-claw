@@ -1,5 +1,6 @@
 # Build output
 build/
+/build_*/
 application/**/build-*/
 application/**/build_*/
 components/**/test_apps/*/build_*/

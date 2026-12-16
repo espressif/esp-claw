@@ -24,7 +24,8 @@ bool lua_lvgl_event_is_synthetic(lua_lvgl_state_t *lv, lv_event_t *event)
 typedef struct {
     uint32_t parent;
     int32_t x, y, width, height;
-    bool hidden, disabled, checked, text_truncated;
+    int32_t value;
+    bool hidden, disabled, checked, text_truncated, has_value;
     char target[18];
     char type[32];
     char text[UI_TEXT_MAX];
@@ -89,6 +90,24 @@ static void diagnostic_target(char *buffer, size_t size, const lua_lvgl_obj_reco
     snprintf(buffer, size, "%08" PRIx32 "-%08" PRIx32, record->generation, record->diagnostic_id);
 }
 
+static void copy_utf8_text(ui_node_t *node, const char *text)
+{
+    if (!text) {
+        return;
+    }
+    size_t length = strlen(text);
+    node->text_truncated = length >= sizeof(node->text);
+    // Keep the copied prefix valid UTF-8 when the byte budget cuts a character.
+    size_t copied = length < sizeof(node->text) ? length : sizeof(node->text) - 1;
+    if (copied < length) {
+        while (copied && (((unsigned char)text[copied] & 0xc0) == 0x80)) {
+            --copied;
+        }
+    }
+    memcpy(node->text, text, copied);
+    node->text[copied] = 0;
+}
+
 static void diagnostic_visit(const lua_lvgl_state_t *lv, ui_tree_t *tree, lv_obj_t *obj, uint32_t parent, unsigned depth)
 {
     if (tree->count >= tree->capacity || depth > UI_DEPTH_MAX) {
@@ -106,26 +125,61 @@ static void diagnostic_visit(const lua_lvgl_state_t *lv, ui_tree_t *tree, lv_obj
     node->disabled = lv_obj_has_state(obj, LV_STATE_DISABLED);
     node->checked = lv_obj_has_state(obj, LV_STATE_CHECKED);
     strlcpy(node->type, "native", sizeof(node->type));
-    for (lua_lvgl_obj_record_t *record = lv->records; record; record = record->next) {
-        if (record->valid && record->obj == obj && record->generation == lv->generation) {
-            diagnostic_target(node->target, sizeof(node->target), record);
-            const char *type = lua_lvgl_metatable_for_type(record->type);
-            strlcpy(node->type, type + strlen("lvgl.obj."), sizeof(node->type));
-            break;
-        }
+    lua_lvgl_obj_record_t *record = lua_lvgl_find_record_locked(lv, obj);
+    if (record) {
+        diagnostic_target(node->target, sizeof(node->target), record);
+        const char *type = lua_lvgl_metatable_for_type(record->type);
+        strlcpy(node->type, type + strlen("lvgl.obj."), sizeof(node->type));
     }
     if (lv_obj_check_type(obj, &lv_label_class)) {
-        const char *text = lv_label_get_text(obj);
-        size_t length = strlen(text);
-        node->text_truncated = length >= sizeof(node->text);
-        // Keep the copied prefix valid UTF-8 when the byte budget cuts a character.
-        size_t copied = length < sizeof(node->text) ? length : sizeof(node->text) - 1;
-        if (copied < length) {
-            while (copied && (((unsigned char)text[copied] & 0xc0) == 0x80)) {
-                --copied;
-            }
-        }
-        memcpy(node->text, text, copied); node->text[copied] = 0;
+        copy_utf8_text(node, lv_label_get_text(obj));
+#if LV_USE_TEXTAREA
+    } else if (lv_obj_check_type(obj, &lv_textarea_class)) {
+        copy_utf8_text(node, lv_textarea_get_text(obj));
+#endif
+#if LV_USE_CHECKBOX
+    } else if (lv_obj_check_type(obj, &lv_checkbox_class)) {
+        copy_utf8_text(node, lv_checkbox_get_text(obj));
+#endif
+    }
+#if LV_USE_SLIDER
+    if (lv_obj_check_type(obj, &lv_slider_class)) {
+        node->has_value = true;
+        node->value = lv_slider_get_value(obj);
+    } else
+#endif
+#if LV_USE_BAR
+    if (lv_obj_check_type(obj, &lv_bar_class)) {
+        node->has_value = true;
+        node->value = lv_bar_get_value(obj);
+    } else
+#endif
+#if LV_USE_ARC
+    if (lv_obj_check_type(obj, &lv_arc_class)) {
+        node->has_value = true;
+        node->value = lv_arc_get_value(obj);
+    } else
+#endif
+#if LV_USE_SPINBOX
+    if (lv_obj_check_type(obj, &lv_spinbox_class)) {
+        node->has_value = true;
+        node->value = lv_spinbox_get_value(obj);
+    } else
+#endif
+#if LV_USE_DROPDOWN
+    if (lv_obj_check_type(obj, &lv_dropdown_class)) {
+        node->has_value = true;
+        node->value = (int32_t)lv_dropdown_get_selected(obj) + 1;
+    } else
+#endif
+#if LV_USE_ROLLER
+    if (lv_obj_check_type(obj, &lv_roller_class)) {
+        node->has_value = true;
+        node->value = (int32_t)lv_roller_get_selected(obj) + 1;
+    } else
+#endif
+    {
+        (void)0;
     }
     uint32_t children = lv_obj_get_child_count(obj);
     for (uint32_t i = 0; i < children; ++i) {
@@ -164,7 +218,7 @@ static int diagnostic_inspect(lua_State *L)
     claw_lua_json_new_array(L);
     for (size_t i = 0; i < tree.count; ++i) {
         const ui_node_t *node = &tree.nodes[i];
-        lua_createtable(L, 0, 13);
+        lua_createtable(L, 0, 14);
 #define UI_INTEGER(name, value) do { lua_pushinteger(L, (value)); lua_setfield(L, -2, (name)); } while (0)
 #define UI_BOOLEAN(name, value) do { lua_pushboolean(L, (value)); lua_setfield(L, -2, (name)); } while (0)
 #define UI_STRING(name, value) do { lua_pushstring(L, (value)); lua_setfield(L, -2, (name)); } while (0)
@@ -173,6 +227,9 @@ static int diagnostic_inspect(lua_State *L)
         UI_BOOLEAN("hidden", node->hidden); UI_BOOLEAN("disabled", node->disabled); UI_BOOLEAN("checked", node->checked);
         UI_BOOLEAN("text_truncated", node->text_truncated);
         UI_STRING("type", node->type); UI_STRING("text", node->text);
+        if (node->has_value) {
+            UI_INTEGER("value", node->value);
+        }
         if (node->target[0]) {
             UI_STRING("target", node->target);
         }
@@ -323,7 +380,7 @@ static int diagnostic_dispatch_event(lua_State *L)
             break;
         }
     }
-    bool enabled = obj && lv_obj_is_valid(obj) && lv_obj_get_screen(obj) == lv_display_get_screen_active(lv->display) &&
+    bool enabled = obj && lv_obj_get_screen(obj) == lv_display_get_screen_active(lv->display) &&
                    !lv_obj_has_state(obj, LV_STATE_DISABLED) && lv_obj_is_visible(obj);
     // LVGL pressed/released parameters are input-device pointers, never a marker.
     bool previous_synthetic = lv->synthetic_dispatch;

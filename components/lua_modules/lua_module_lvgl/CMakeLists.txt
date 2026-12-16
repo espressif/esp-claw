@@ -13,15 +13,13 @@ idf_component_register(
     SRCS
         ${platform_srcs}
         "src/lua_module_lvgl.c"
-        "src/lua_lvgl_core_widgets.c"
+        "src/lua_lvgl_anim.c"
         "src/lua_lvgl_image.c"
         "src/lua_lvgl_line.c"
-        "src/lua_lvgl_complex_widgets.c"
         "src/lua_lvgl_demos.c"
         "src/lua_lvgl_events.c"
         "src/lua_lvgl_eaf.c"
         "src/lua_lvgl_font.c"
-        "src/lua_lvgl_extra_widgets.c"
         "src/lua_lvgl_layout.c"
         "src/lua_lvgl_methods.c"
         "src/lua_lvgl_object.c"
@@ -31,6 +29,9 @@ idf_component_register(
         "src/lua_lvgl_style.c"
         "src/lua_lvgl_symbols.c"
         "src/lua_lvgl_value.c"
+        "src/lua_lvgl_widgets_core.c"
+        "src/lua_lvgl_widgets_data.c"
+        "src/lua_lvgl_widgets_nav.c"
     INCLUDE_DIRS
         "include"
     PRIV_INCLUDE_DIRS

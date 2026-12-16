@@ -72,6 +72,8 @@ The runtime provides the standard Lua 5.5 `io`, `os`, `package` and other librar
 
 Hardware handles claim shared or exclusive resources through the board registry. Close handles and dependent workers in the documented order; use `<close>` where supported. VM exit cleanup releases script-owned resources, while application-owned services stay alive. An accepted stop waits for cooperative native cleanup before resources can be reused.
 
-Display jobs can use `lua_run` with an exclusive name. Replacement cancels the existing owner and returns busy until cleanup completes. `lcd.new`, `environmental_sensor.new`, `magnetometer.new`, and `sci.new` currently report unsupported ownership integration even when compiled. Camera/vision/audio also require corresponding board support.
+Display jobs can use `lua_run` with an exclusive name. Replacement cancels the existing owner and returns busy until cleanup completes. `lcd.new`, `environmental_sensor.new`, `magnetometer.new`, and `sci.new` currently report unsupported ownership integration even when compiled. Camera and vision require corresponding board support; software `audio` capabilities can be used in builds without a codec.
+
+`audio` provides global hardware controls, the asynchronous `player` and `sampler`, real-time `open_input`/`open_output` streams, media file `reader`/`writer`, and synchronous `decoder`/`encoder`, `converter`, `meter`/`spectrum`, and `pcm` DSP primitives. Query build capabilities with `audio.info().capabilities`; constructors requiring missing hardware return `not_available`.
 
 See [Implement a module](./implement-module) for registration, ownership, error, and resource-budget contracts.

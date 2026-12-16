@@ -20,14 +20,19 @@
 
 static const char *TAG = "audio_player_svc";
 
+#define AUDIO_PLAYBACK_SEEK_TIMEOUT_MS 5000
+
 struct audio_playback_t {
     esp_player_handle_t player;
     esp_audio_render_handle_t render;
     esp_audio_render_stream_handle_t render_stream;
     esp_gmf_pool_handle_t render_pool;
     SemaphoreHandle_t lock;
+    SemaphoreHandle_t seek_done;
     audio_playback_config_t config;
     audio_playback_status_t status;
+    esp_err_t seek_result;
+    bool seek_pending;
     bool deleting;
 };
 
@@ -48,7 +53,7 @@ static SemaphoreHandle_t global_init_lock_get(void)
     return lock;
 }
 
-static esp_err_t ensure_global_media_defaults(void)
+esp_err_t audio_playback_init(void)
 {
     SemaphoreHandle_t lock = global_init_lock_get();
     if (!lock) {
@@ -125,8 +130,13 @@ static int render_writer(uint8_t *pcm, uint32_t bytes, void *ctx)
     if (!service || !pcm || !bytes) {
         return -1;
     }
-    return service->config.write(pcm, bytes, service->config.write_ctx) ==
-           ESP_OK ? 0 : -1;
+    esp_err_t err = service->config.write(pcm, bytes, service->config.write_ctx);
+    if (err != ESP_OK) {
+        xSemaphoreTake(service->lock, portMAX_DELAY);
+        service->status.last_error = err;
+        xSemaphoreGive(service->lock);
+    }
+    return err == ESP_OK ? 0 : -1;
 }
 
 static esp_err_t create_render_pool(esp_gmf_pool_handle_t *ret_pool)
@@ -211,6 +221,7 @@ static esp_player_err_t on_player_event(esp_player_event_msg_t *message,
     }
 
     bool changed = true;
+    bool notify_seek = false;
     xSemaphoreTake(service->lock, portMAX_DELAY);
     switch (message->event_type) {
     case ESP_PLAYER_EVENT_PLAYED:
@@ -221,13 +232,42 @@ static esp_player_err_t on_player_event(esp_player_event_msg_t *message,
         break;
     case ESP_PLAYER_EVENT_STOPPED:
         service->status.state = AUDIO_PLAYER_STOPPED;
+        service->status.buffering = false;
+        if (service->seek_pending) {
+            service->seek_pending = false;
+            service->seek_result = service->status.last_error != ESP_OK ? service->status.last_error : ESP_FAIL;
+            notify_seek = true;
+        }
         break;
     case ESP_PLAYER_EVENT_FINISHED:
         service->status.state = AUDIO_PLAYER_FINISHED;
+        service->status.buffering = false;
         break;
     case ESP_PLAYER_EVENT_ERROR:
         service->status.state = AUDIO_PLAYER_ERROR;
-        service->status.last_error = ESP_FAIL;
+        service->status.buffering = false;
+        if (service->status.last_error == ESP_OK) {
+            service->status.last_error = ESP_FAIL;
+        }
+        if (service->seek_pending) {
+            service->seek_pending = false;
+            service->seek_result = service->status.last_error;
+            notify_seek = true;
+        }
+        break;
+    case ESP_PLAYER_EVENT_BUFFERING:
+        service->status.buffering = true;
+        break;
+    case ESP_PLAYER_EVENT_BUFFERED:
+        service->status.buffering = false;
+        break;
+    case ESP_PLAYER_EVENT_SEEK_DONE:
+        if (service->seek_pending) {
+            service->seek_pending = false;
+            service->seek_result = ESP_OK;
+            notify_seek = true;
+        }
+        changed = false;
         break;
     default:
         changed = false;
@@ -239,6 +279,9 @@ static esp_player_err_t on_player_event(esp_player_event_msg_t *message,
     void *event_ctx = service->config.event_ctx;
     xSemaphoreGive(service->lock);
 
+    if (notify_seek && service->seek_done) {
+        xSemaphoreGive(service->seek_done);
+    }
     if (event) {
         event(&status, event_ctx);
     }
@@ -249,15 +292,23 @@ static void destroy_service(audio_playback_handle_t service)
 {
     if (service->player) {
         esp_player_deinit(service->player);
+        service->player = NULL;
     }
     if (service->render) {
         esp_audio_render_destroy(service->render);
+        service->render = NULL;
     }
     if (service->render_pool) {
         esp_gmf_pool_deinit(service->render_pool);
+        service->render_pool = NULL;
+    }
+    if (service->seek_done) {
+        vSemaphoreDelete(service->seek_done);
+        service->seek_done = NULL;
     }
     if (service->lock) {
         vSemaphoreDelete(service->lock);
+        service->lock = NULL;
     }
     free(service);
 }
@@ -277,12 +328,13 @@ esp_err_t audio_playback_create(
     }
     service->config = *config;
     service->lock = xSemaphoreCreateMutex();
-    if (!service->lock) {
+    service->seek_done = xSemaphoreCreateBinary();
+    if (!service->lock || !service->seek_done) {
         destroy_service(service);
         return ESP_ERR_NO_MEM;
     }
 
-    if (ensure_global_media_defaults() != ESP_OK) {
+    if (audio_playback_init() != ESP_OK) {
         destroy_service(service);
         return ESP_FAIL;
     }
@@ -332,7 +384,12 @@ void audio_playback_delete(audio_playback_handle_t service)
     }
     xSemaphoreTake(service->lock, portMAX_DELAY);
     service->deleting = true;
+    service->seek_pending = false;
+    service->seek_result = ESP_ERR_INVALID_STATE;
     xSemaphoreGive(service->lock);
+    if (service->seek_done) {
+        xSemaphoreGive(service->seek_done);
+    }
     (void)esp_player_stop(service->player);
     destroy_service(service);
 }
@@ -341,7 +398,12 @@ esp_err_t audio_playback_play(audio_playback_handle_t service,
                               const char *uri, uint64_t total_bytes, bool wait_until_finished)
 {
     (void)total_bytes;
-    if (!service || !uri || !uri[0]) {
+    return audio_playback_play_at(service, uri, 0, wait_until_finished);
+}
+
+esp_err_t audio_playback_play_at(audio_playback_handle_t service, const char *uri, int64_t position_ms, bool wait_until_finished)
+{
+    if (!service || !uri || !uri[0] || position_ms < 0) {
         return ESP_ERR_INVALID_ARG;
     }
     esp_player_state_t state = ESP_PLAYER_STATE_IDLE;
@@ -365,6 +427,9 @@ esp_err_t audio_playback_play(audio_playback_handle_t service,
     esp_player_data_src_t source = ESP_PLAYER_DATA_SRC(
                                        uri, ESP_PLAYER_MASK_AUDIO);
     esp_player_err_t err = esp_player_set_data_src(service->player, &source);
+    if (err == ESP_PLAYER_ERR_OK && position_ms) {
+        err = esp_player_seek(service->player, (uint64_t)position_ms);
+    }
     if (err == ESP_PLAYER_ERR_OK) {
         err = wait_until_finished ? esp_player_run_to_end(service->player)
               : esp_player_run(service->player);
@@ -372,7 +437,9 @@ esp_err_t audio_playback_play(audio_playback_handle_t service,
     if (err != ESP_PLAYER_ERR_OK) {
         xSemaphoreTake(service->lock, portMAX_DELAY);
         service->status.state = AUDIO_PLAYER_ERROR;
-        service->status.last_error = player_err_to_esp(err);
+        if (service->status.last_error == ESP_OK) {
+            service->status.last_error = player_err_to_esp(err);
+        }
         xSemaphoreGive(service->lock);
     }
     return player_err_to_esp(err);
@@ -394,6 +461,50 @@ esp_err_t audio_playback_resume(audio_playback_handle_t service)
 {
     return service ? player_err_to_esp(esp_player_resume(service->player))
            : ESP_ERR_INVALID_ARG;
+}
+
+esp_err_t audio_playback_seek(audio_playback_handle_t service, int64_t position_ms)
+{
+    if (!service || position_ms < 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_player_state_t state = ESP_PLAYER_STATE_IDLE;
+    if (esp_player_get_state(service->player, &state) != ESP_PLAYER_ERR_OK ||
+            (state != ESP_PLAYER_STATE_PLAYING && state != ESP_PLAYER_STATE_PAUSED)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    xSemaphoreTake(service->lock, portMAX_DELAY);
+    if (service->deleting || service->seek_pending) {
+        xSemaphoreGive(service->lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    (void)xSemaphoreTake(service->seek_done, 0);
+    service->seek_pending = true;
+    service->seek_result = ESP_OK;
+    service->status.buffering = false;
+    xSemaphoreGive(service->lock);
+
+    esp_player_err_t perr = esp_player_seek(service->player, (uint64_t)position_ms);
+    if (perr != ESP_PLAYER_ERR_OK) {
+        xSemaphoreTake(service->lock, portMAX_DELAY);
+        service->seek_pending = false;
+        xSemaphoreGive(service->lock);
+        return player_err_to_esp(perr);
+    }
+    BaseType_t taken = xSemaphoreTake(service->seek_done, pdMS_TO_TICKS(AUDIO_PLAYBACK_SEEK_TIMEOUT_MS));
+    xSemaphoreTake(service->lock, portMAX_DELAY);
+    esp_err_t ret;
+    if (taken != pdTRUE) {
+        service->seek_pending = false;
+        ret = ESP_ERR_TIMEOUT;
+    } else {
+        ret = service->seek_result;
+        if (ret == ESP_OK) {
+            service->status.position_ms = position_ms;
+        }
+    }
+    xSemaphoreGive(service->lock);
+    return ret;
 }
 
 esp_err_t audio_playback_get_status(

@@ -24,6 +24,17 @@ extern "C" {
 typedef struct audio_playback_t *audio_playback_handle_t;
 
 /**
+ * @brief Initialize shared media adapters and codec registrations without opening hardware
+ *
+ * @note Thread-safe and idempotent; registered defaults remain valid for the process lifetime.
+ * @return
+ *       - ESP_OK On success
+ *       - ESP_ERR_NO_MEM Initialization lock allocation failed
+ *       - ESP_FAIL A shared media registration failed
+ */
+esp_err_t audio_playback_init(void);
+
+/**
  * @brief Audio playback lifecycle state
  */
 typedef enum {
@@ -55,6 +66,7 @@ typedef struct {
     int64_t position_ms;                   /*!< Current playback position in milliseconds */
     int64_t duration_ms;                   /*!< Total stream duration in milliseconds */
     esp_err_t last_error;                  /*!< Last playback error code */
+    bool buffering;                        /*!< True while waiting for network buffering */
 } audio_playback_status_t;
 
 /**
@@ -138,6 +150,19 @@ esp_err_t audio_playback_play(audio_playback_handle_t player,
                               bool wait_until_finished);
 
 /**
+ * @brief Open a URI at a media position before starting its render pipeline
+ * @param[in] player Playback handle; must not be NULL
+ * @param[in] uri Source URI; must not be NULL or empty
+ * @param[in] position_ms Nonnegative start position in milliseconds
+ * @param[in] wait_until_finished Block until completion when true
+ * @return
+ *       - ESP_OK On success
+ *       - ESP_ERR_INVALID_ARG Invalid handle, URI or position
+ *       - Others Error propagated from source setup, seek or run
+ */
+esp_err_t audio_playback_play_at(audio_playback_handle_t player, const char *uri, int64_t position_ms, bool wait_until_finished);
+
+/**
  * @brief Stop active playback
  *
  * @param[in] player  Playback handle
@@ -184,6 +209,21 @@ esp_err_t audio_playback_pause(audio_playback_handle_t player);
  *       - ESP_FAIL               Other player error
  */
 esp_err_t audio_playback_resume(audio_playback_handle_t player);
+
+/**
+ * @brief Seek an active or paused playback instance in place
+ *
+ * @param[in] player       Playback handle
+ * @param[in] position_ms  Nonnegative target position in milliseconds
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    Invalid handle or negative position
+ *       - ESP_ERR_INVALID_STATE  Player is not playing or paused, or is deleting/seeking
+ *       - ESP_ERR_TIMEOUT        Seek did not complete within the internal wait limit
+ *       - Others                 Error reported by the underlying player
+ */
+esp_err_t audio_playback_seek(audio_playback_handle_t player, int64_t position_ms);
 
 /**
  * @brief Refresh and retrieve the current playback status

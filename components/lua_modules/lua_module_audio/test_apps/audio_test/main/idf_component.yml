@@ -9,6 +9,8 @@ dependencies:
     path: ../../../../lua_module_thread
   lua_module_time:
     path: ../../../../lua_module_time
+  lua_module_display:
+    path: ../../../../lua_module_display
   # Pin the codec interface ABI that the mock codec implements.
   espressif/esp_codec_dev:
     version: "2.0.0-beta5"

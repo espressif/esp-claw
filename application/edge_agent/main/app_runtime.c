@@ -33,6 +33,9 @@
 #include "scheduler_settings.h"
 #include "sdkconfig.h"
 #include "skills_lab_settings.h"
+#if CONFIG_APP_LUA_MODULE_AUDIO
+#include "lua_module_audio.h"
+#endif
 #include "telegram_settings.h"
 #include "time_sync_settings.h"
 #include "wechat_settings.h"
@@ -92,6 +95,7 @@ struct app_runtime_t {
     claw_restart_handle_t restart;
     atomic_bool started;
     bool agent_initialized, audio_owned, apps_initialized, wifi_events;
+    struct audio_service *audio_service;
     app_storage_paths_t paths;
     app_bridges_t core; // Callback context of the Agent, router, IM and scheduler bridges
     claw_lua_runtime_handle_t lua;
@@ -185,6 +189,11 @@ static esp_err_t read_startup_settings(app_config_handle_t settings, app_startup
 static esp_err_t create_lua_runtime(app_runtime_handle_t rt)
 {
     claw_lua_runtime_config_t config = CLAW_LUA_RUNTIME_DEFAULT_CONFIG();
+#if CONFIG_APP_LUA_MODULE_AUDIO
+    if (config.task_stack_bytes < LUA_AUDIO_TASK_STACK_BYTES) {
+        config.task_stack_bytes = LUA_AUDIO_TASK_STACK_BYTES;
+    }
+#endif
     config.system_root = claw_paths_get(CLAW_PATH_SYSTEM);
     config.data_root = claw_paths_get(CLAW_PATH_DATA);
     config.temp_root = claw_paths_get(CLAW_PATH_TEMP);
@@ -198,6 +207,10 @@ static esp_err_t create_lua_runtime(app_runtime_handle_t rt)
 
 static esp_err_t create_services(app_runtime_handle_t rt, const app_startup_settings_t *settings)
 {
+#if CONFIG_APP_LUA_MODULE_AUDIO
+    const audio_service_config_t audio = AUDIO_SERVICE_DEFAULT_CONFIG();
+    ESP_RETURN_ON_ERROR(audio_service_create(&audio, &rt->audio_service), TAG, "Create audio admission owner");
+#endif
 #if CONFIG_APP_LUA_MODULE_MCP || CONFIG_APP_MCP_SERVER
     const mcp_mdns_config_t discovery = MCP_MDNS_DEFAULT_CONFIG();
     ESP_RETURN_ON_ERROR(mcp_mdns_create(&discovery, &rt->mcp_discovery), TAG, "Create MCP discovery");
@@ -298,6 +311,7 @@ static esp_err_t install_lua_modules(app_runtime_handle_t rt, const app_startup_
 {
     const app_lua_modules_config_t config = {
         .runtime = rt->lua,
+        .audio = rt->audio_service,
         .settings = rt->settings,
         .wifi = rt->core.wifi,
         .apps = rt->apps,
@@ -529,6 +543,12 @@ static esp_err_t drain(void *ctx, int64_t deadline)
         app_lua_modules_delete(rt->modules);
         rt->modules = NULL;
     }
+#if CONFIG_APP_LUA_MODULE_AUDIO
+    if (rt->audio_service) {
+        ESP_RETURN_ON_ERROR(audio_service_delete(rt->audio_service), TAG, "Delete audio admission owner");
+        rt->audio_service = NULL;
+    }
+#endif
 #if CONFIG_APP_PKG
     if (rt->pkg) {
         ESP_RETURN_ON_ERROR(app_pkg_delete(rt->pkg), TAG, "Delete package manager");

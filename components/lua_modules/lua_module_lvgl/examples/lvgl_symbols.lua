@@ -44,8 +44,10 @@ local ok, err = pcall(function()
             y = MARGIN + (index // columns) * CELL,
             w = CELL,
             h = CELL,
-            text_color = "#f5f7fa",
-            font = font,
+            style = {
+                text_color = "#f5f7fa",
+                font = font,
+            },
         })
     end
 

@@ -20,7 +20,11 @@ static int audio_call(lua_State *L)
         try {
             const data = $2 ? HEAPU8.slice($2, $2 + $3) : null;
             result = {value: Module.__simServices.audio.call(UTF8ToString($0), JSON.parse(UTF8ToString($1)), data)};
-        } catch (error) { result = {error: error.message || String(error)}; }
+        } catch (error) {
+            const detail = {code: error.code || 'io_error'};
+            detail.message = error.message || String(error);
+            result = {error: detail};
+        }
         const text = JSON.stringify(result);
         const ptr = _malloc(lengthBytesUTF8(text) + 1);
         if (ptr) stringToUTF8(text, ptr, lengthBytesUTF8(text) + 1);
@@ -29,6 +33,7 @@ static int audio_call(lua_State *L)
     if (!result) return luaL_error(L, "audio: out of memory");
     lua_pushstring(L, result);
     free(result);
+    result = NULL;
     return 1;
 }
 

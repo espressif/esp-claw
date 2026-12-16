@@ -77,7 +77,7 @@
 #if CONFIG_APP_LUA_DRIVER_LEDC
 #include "lua_driver_ledc.h"
 #endif
-#if CONFIG_APP_LUA_MODULE_AUDIO && defined(CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT)
+#if CONFIG_APP_LUA_MODULE_AUDIO
 #include "lua_module_audio.h"
 #endif
 #if CONFIG_APP_LUA_MODULE_BOARD_MANAGER
@@ -217,9 +217,6 @@ static const claw_lua_module_desc_t *const s_modules[] = {
 #endif
 #if CONFIG_APP_LUA_DRIVER_UART
     &lua_driver_uart_desc,
-#endif
-#if CONFIG_APP_LUA_MODULE_AUDIO && defined(CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT)
-    &lua_module_audio_desc,
 #endif
 #if CONFIG_APP_LUA_MODULE_BOARD_MANAGER
     &lua_module_board_manager_desc,
@@ -459,6 +456,9 @@ static esp_err_t add_modules(claw_lua_module_registry_handle_t registry, const a
 #endif
 #if CONFIG_APP_LUA_MODULE_LLM_INSPECT
         {&s_llm_inspect_desc, install},
+#endif
+#if CONFIG_APP_LUA_MODULE_AUDIO
+        {&lua_module_audio_desc, config->audio},
 #endif
         {&lua_module_app_desc, config->apps},
         {&lua_module_scheduler_desc, config->scheduler},

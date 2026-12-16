@@ -1,0 +1,17 @@
+menu "Audio hub"
+    config AUDIO_MIXER_APP_TRACK_NUM
+        int "Application playback tracks"
+        range 1 8
+        default 3
+        help
+            Maximum concurrent application output owners, excluding the system track.
+            Each track needs a PCM ring and a processing buffer.
+
+    config AUDIO_CAPTURE_APP_SUB_NUM
+        int "Application capture subscribers"
+        range 1 8
+        default 3
+        help
+            Maximum concurrent application input owners, excluding the system subscriber.
+            Rings and format converters are allocated only while subscribed.
+endmenu

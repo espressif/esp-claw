@@ -89,6 +89,10 @@ static int data_read(const audio_codec_data_if_t *h, uint8_t *buf, int size)
     if (!h || !buf || size < 0) {
         return ESP_CODEC_DEV_INVALID_ARG;
     }
+    esp_err_t error = audio_test_codec_filter_input();
+    if (error != ESP_OK) {
+        return error;
+    }
     audio_test_codec_t *mock = from_data(h);
     pace(mock, size);
     uint32_t offset = atomic_fetch_add(&mock->io_bytes, (uint32_t)size);
@@ -102,6 +106,10 @@ static int data_write(const audio_codec_data_if_t *h, uint8_t *buf, int size)
 {
     if (!h || !buf || size < 0) {
         return ESP_CODEC_DEV_INVALID_ARG;
+    }
+    esp_err_t err = audio_test_codec_filter_output(buf, (size_t)size);
+    if (err != ESP_OK) {
+        return err;
     }
     audio_test_codec_t *mock = from_data(h);
     pace(mock, size);

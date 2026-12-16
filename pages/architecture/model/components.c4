@@ -78,7 +78,7 @@ model {
       description '源码职责域；分组本身不是运行实例'
       metadata { source 'components/media/' }
       audio_hub = native_service 'audio_hub' {
-        description '共享音频采集与输出混音资源'
+        description '共享音频采集与输出混音资源；独立 SYSTEM 槽位与 APP 音轨/订阅者池，输出跟踪 codec 在途提交'
         metadata { source 'components/media/audio_hub/' }
       }
       audio_playback = component 'audio_playback' {
@@ -248,6 +248,25 @@ model {
       hardware = group 'Hardware / media Lua modules' {
         description '驱动和媒体绑定；显示截图与有界控件检查；合成事件由 UI 所属 job 处理'
         metadata { source 'components/lua_modules/lua_driver_gpio/; components/lua_modules/lua_module_audio/; components/lua_modules/lua_module_display/; components/lua_modules/lua_module_lvgl/; components/lua_modules/lua_module_image/' }
+        audio = group 'lua_module_audio/' {
+          description 'audio 与 utils 子表组合相同原生对象；对象状态和硬件槽位归所属实例'
+          api = lua_module 'audio' {
+            description 'PCM 端点、应用供数的编解码、媒体 I/O、数据分析和原生样本音效'
+            metadata { source 'components/lua_modules/lua_module_audio/src/lua_module_audio.c' }
+          }
+          utils = component 'audio.utils' {
+            description 'C 后台 player；调用 job 内有界执行 play_tone、measure、decode、record，不增加编排 Lua VM'
+            metadata { source 'components/lua_modules/lua_module_audio/src/audio_utils.c; components/lua_modules/lua_module_audio/src/audio_player.c' }
+          }
+          service = native_service 'audio_service' {
+            description '组合根拥有的媒体实例准入；借给 audio 与 utils 子表，Lua runtime 排空后销毁'
+            metadata { source 'components/lua_modules/lua_module_audio/src/audio_service.c' }
+          }
+          sink = component '原生 PCM 输出实现' {
+            description 'output、player、sample_player 共用实现，各实例独占音轨、转换器、软件增益与 drain 状态'
+            metadata { source 'components/lua_modules/lua_module_audio/src/audio_output.c; components/lua_modules/lua_module_audio/src/audio_converter.c' }
+          }
+        }
       }
     }
   }

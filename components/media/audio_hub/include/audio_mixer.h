@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -118,9 +119,39 @@ esp_err_t audio_mixer_set_output_volume(audio_mixer_handle_t mixer, int percent)
 esp_err_t audio_mixer_get_output_volume(audio_mixer_handle_t mixer, int *out_percent);
 
 /**
+ * @brief Set the codec DAC output mute state
+ *
+ * @param[in] mixer  Mixer handle
+ * @param[in] mute   true to mute, false to unmute
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    mixer is NULL
+ *       - ESP_ERR_INVALID_STATE  Codec device is not available
+ *       - ESP_ERR_NOT_SUPPORTED  Codec does not support output mute
+ *       - ESP_FAIL               Codec rejected the mute setting
+ */
+esp_err_t audio_mixer_set_output_mute(audio_mixer_handle_t mixer, bool mute);
+
+/**
+ * @brief Get the current codec DAC output mute state
+ *
+ *        Falls back to the cached mute state if the codec does not support reading it back.
+ *
+ * @param[in]  mixer      Mixer handle
+ * @param[out] out_muted  Current mute state
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    mixer or out_muted is NULL
+ *       - ESP_ERR_INVALID_STATE  Codec device is not available
+ */
+esp_err_t audio_mixer_get_output_mute(audio_mixer_handle_t mixer, bool *out_muted);
+
+/**
  * @brief Open a playback track for a role
  *
- *        Only one track may be open per role at a time.
+ *        One system track and a configurable application track pool are available.
  *
  * @param[in]  mixer      Mixer handle
  * @param[in]  role       Track role
@@ -130,7 +161,7 @@ esp_err_t audio_mixer_get_output_volume(audio_mixer_handle_t mixer, int *out_per
  * @return
  *       - ESP_OK                 On success
  *       - ESP_ERR_INVALID_ARG    mixer, out_track, or owner_tag is NULL/empty, or invalid role
- *       - ESP_ERR_INVALID_STATE  Track role is already open
+ *       - ESP_ERR_INVALID_STATE  Track pool is full
  *       - ESP_ERR_NO_MEM         Out of memory
  */
 esp_err_t audio_mixer_open_track(audio_mixer_handle_t mixer, audio_mixer_track_role_t role, const char *owner_tag, audio_mixer_track_handle_t *out_track);
@@ -168,6 +199,8 @@ typedef struct {
     size_t capacity_bytes;    /*!< Total ring buffer capacity in bytes */
     uint64_t consumed_frames; /*!< Frames consumed by the mixer since streaming began */
     uint64_t missing_frames;  /*!< Frames zero-filled due to underrun since streaming began */
+    size_t in_flight_bytes;   /*!< Track bytes removed from the ring but not yet submitted to the codec */
+    esp_err_t last_error;     /*!< Sticky codec/mixing error for this streaming generation */
 } audio_mixer_track_status_t;
 
 /**
@@ -187,15 +220,73 @@ typedef struct {
 esp_err_t audio_mixer_track_get_status(audio_mixer_track_handle_t track, audio_mixer_track_status_t *status);
 
 /**
- * @brief Wait until all queued PCM bytes on a track have been drained by the mixer
+ * @brief Space or submission state notification
+ *
+ * @note Runs under the track IO lock; must only signal a waiter and never call mixer APIs.
+ * @param[in] ctx Borrowed callback context, retained until unregister or track close returns
+ */
+typedef void (*audio_mixer_space_cb_t)(void *ctx);
+
+/**
+ * @brief Register a notification, or synchronously unregister an existing callback
+ *
+ * @param[in] track Open track
+ * @param[in] cb Notification callback, or NULL to unregister
+ * @param[in] ctx Borrowed context, ignored when cb is NULL
+ * @return
+ *       - ESP_OK On success
+ *       - ESP_ERR_INVALID_ARG Track is NULL or invalid
+ *       - ESP_ERR_INVALID_STATE Track is closed
+ */
+esp_err_t audio_mixer_track_register_space_cb(audio_mixer_track_handle_t track, audio_mixer_space_cb_t cb, void *ctx);
+
+/**
+ * @brief Accept as many complete PCM frames as immediately fit
+ *
+ * @param[in] track Open track
+ * @param[in] pcm PCM data; must not be NULL
+ * @param[in] bytes Frame-aligned byte count
+ * @return Bytes accepted, or 0 when full, closed, failed or invalid
+ */
+size_t audio_mixer_track_try_write(audio_mixer_track_handle_t track, const void *pcm, size_t bytes);
+
+/**
+ * @brief Set a track gain with a processing-block ramp
+ *
+ * @param[in] track Open track
+ * @param[in] gain Finite linear gain in [0, 2]
+ * @return
+ *       - ESP_OK On success
+ *       - ESP_ERR_INVALID_ARG Track or gain is invalid
+ *       - ESP_ERR_INVALID_STATE Track is closed
+ */
+esp_err_t audio_mixer_track_set_gain(audio_mixer_track_handle_t track, float gain);
+
+/**
+ * @brief Query application track capacity and occupied slots
+ *
+ * @param[in] mixer Mixer instance
+ * @param[out] total Configured capacity; must not be NULL
+ * @param[out] used Occupied or closing slots; must not be NULL
+ * @return
+ *       - ESP_OK On success
+ *       - ESP_ERR_INVALID_ARG Any argument is NULL
+ */
+esp_err_t audio_mixer_get_app_track_usage(audio_mixer_handle_t mixer, size_t *total, size_t *used);
+
+/**
+ * @brief Wait until queued and in-flight PCM has been successfully submitted to the codec
+ *
+ * @note The producer must be quiesced. This is not a DMA or acoustic completion barrier.
  *
  * @param[in] track  Track handle
  *
  * @return
- *       - ESP_OK                 Buffer drained or track closed
+ *       - ESP_OK                 Track PCM successfully submitted
  *       - ESP_ERR_INVALID_ARG    track is NULL or invalid
  *       - ESP_ERR_INVALID_STATE  Track is closed
- *       - ESP_ERR_TIMEOUT        Buffer did not drain within the internal wait limit
+ *       - ESP_ERR_TIMEOUT        Submission did not complete within the internal wait limit
+ *       - ESP_FAIL               Mixing or codec write failed
  */
 esp_err_t audio_mixer_track_flush(audio_mixer_track_handle_t track);
 
@@ -223,6 +314,17 @@ esp_err_t audio_mixer_track_stop(audio_mixer_track_handle_t track);
  *       - ESP_ERR_INVALID_ARG  track is NULL or invalid
  */
 esp_err_t audio_mixer_track_info(audio_mixer_track_handle_t track, uint32_t *sample_rate, uint8_t *channels, uint8_t *bits);
+
+/**
+ * @brief Get the resolved instance configuration without opening a stream
+ *
+ * @param[in] instance Running instance; must not be NULL
+ * @param[out] config Snapshot destination; must not be NULL
+ * @return
+ *       - ESP_OK On success
+ *       - ESP_ERR_INVALID_ARG Either argument is NULL
+ */
+esp_err_t audio_mixer_get_config(audio_mixer_handle_t instance, audio_mixer_config_t *config);
 
 #ifdef __cplusplus
 }

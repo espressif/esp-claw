@@ -29,6 +29,7 @@ typedef struct {
     claw_lua_runtime_handle_t runtime;
     claw_hw_registry_handle_t hw_registry;
     const claw_hw_resource_config_t *hw_resources; // Borrowed; the caller keeps it valid until end().
+    uint32_t job_timeout_ms;
     size_t hw_resource_count;                      // Resources registered so far, unregistered again in end().
     char dir[TEST_LUA_PATH_BYTES];
     char results[TEST_LUA_PATH_BYTES];
@@ -55,26 +56,24 @@ static void create_hw_registry(const claw_hw_resource_config_t *resources, size_
 
 static esp_err_t delete_hw_registry(void)
 {
-    claw_hw_registry_handle_t registry = s_fixture.hw_registry;
-    const claw_hw_resource_config_t *resources = s_fixture.hw_resources;
-    size_t count = s_fixture.hw_resource_count;
-    s_fixture.hw_registry = NULL;
-    s_fixture.hw_resources = NULL;
-    s_fixture.hw_resource_count = 0;
-    if (!registry) {
+    if (!s_fixture.hw_registry) {
         return ESP_OK;
     }
-    // Job exit releases every claim before the runtime is deleted, so only registrations remain.
-    esp_err_t first_err = ESP_OK;
-    for (size_t i = 0; i < count; ++i) {
-        esp_err_t err = claw_hw_registry_unregister(registry, &resources[i].resource, 1);
+    while (s_fixture.hw_resource_count) {
+        const claw_hw_resource_config_t *resource = &s_fixture.hw_resources[s_fixture.hw_resource_count - 1];
+        esp_err_t err = claw_hw_registry_unregister(s_fixture.hw_registry, &resource->resource, 1);
         if (err != ESP_OK) {
-            ESP_LOGE(TAG, "unregister %s failed: %s", resources[i].resource, esp_err_to_name(err));
-            first_err = first_err == ESP_OK ? err : first_err;
+            ESP_LOGE(TAG, "unregister %s failed: %s", resource->resource, esp_err_to_name(err));
+            return err;
         }
+        s_fixture.hw_resource_count--;
     }
-    esp_err_t err = claw_hw_registry_delete(registry);
-    return first_err == ESP_OK ? err : first_err;
+    esp_err_t err = claw_hw_registry_delete(s_fixture.hw_registry);
+    if (err == ESP_OK) {
+        s_fixture.hw_registry = NULL;
+        s_fixture.hw_resources = NULL;
+    }
+    return err;
 }
 
 static void stage_script(const claw_test_lua_script_t *script)
@@ -109,11 +108,12 @@ void claw_test_lua_begin(const claw_test_lua_config_t *config)
     if (config->hw_resource_count) {
         create_hw_registry(config->hw_resources, config->hw_resource_count);
     }
+    s_fixture.job_timeout_ms = config->job_timeout_ms ? config->job_timeout_ms : TEST_LUA_JOB_TIMEOUT_MS;
     const claw_lua_runtime_config_t runtime_config = {
         .max_jobs = 8, .max_concurrent = 4, .max_script_bytes = 65536, .max_args_bytes = 4096,
         .max_vm_bytes = 512 * 1024, .max_result_bytes = 65536, .max_inline_result_bytes = 4096,
         .log_bytes = 4096, .result_storage_bytes = 65536, .result_ttl_seconds = 60,
-        .default_timeout_ms = TEST_LUA_JOB_TIMEOUT_MS, .max_nested_depth = 4, .task_stack_bytes = 16384,
+        .default_timeout_ms = s_fixture.job_timeout_ms, .max_nested_depth = 4, .task_stack_bytes = config->task_stack_bytes ? config->task_stack_bytes : 16384,
         .system_root = root, .data_root = root, .results_dir = s_fixture.results, .hw_registry = s_fixture.hw_registry,
     };
     claw_lua_runtime_handle_t runtime = NULL;
@@ -128,17 +128,18 @@ void claw_test_lua_begin(const claw_test_lua_config_t *config)
 
 esp_err_t claw_test_lua_end(void)
 {
-    // Clear the handle first so a failing delete cannot leak into the next case.
-    claw_lua_runtime_handle_t runtime = s_fixture.runtime;
-    s_fixture.runtime = NULL;
-    esp_err_t err = ESP_OK;
-    if (runtime) {
-        claw_lua_runtime_stop(runtime, TEST_LUA_STOP_TIMEOUT_MS);
-        err = claw_lua_runtime_delete(runtime);
+    if (s_fixture.runtime) {
+        esp_err_t err = claw_lua_runtime_stop(s_fixture.runtime, TEST_LUA_STOP_TIMEOUT_MS);
+        if (err != ESP_OK) {
+            return err;
+        }
+        err = claw_lua_runtime_delete(s_fixture.runtime);
+        if (err != ESP_OK) {
+            return err;
+        }
+        s_fixture.runtime = NULL;
     }
-    // The runtime borrows the registry, so it goes last.
-    esp_err_t registry_err = delete_hw_registry();
-    return err == ESP_OK ? registry_err : err;
+    return delete_hw_registry();
 }
 
 claw_lua_runtime_handle_t claw_test_lua_runtime(void)
@@ -159,8 +160,10 @@ void claw_test_lua_path(const char *name, char *out, size_t size)
 void claw_test_lua_wait(const claw_lua_job_id_t id, claw_lua_job_status_t expected, const char *fragment)
 {
     claw_lua_job_snapshot_t snapshot = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, id, &s_context,
-                                                    TEST_LUA_JOB_TIMEOUT_MS + TEST_LUA_WAIT_SLACK_MS, &snapshot));
+    uint32_t wait_ms = s_fixture.job_timeout_ms > UINT32_MAX - TEST_LUA_WAIT_SLACK_MS
+                       ? UINT32_MAX
+                       : s_fixture.job_timeout_ms + TEST_LUA_WAIT_SLACK_MS;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, id, &s_context, wait_ms, &snapshot));
     bool matched = snapshot.status == expected && (!fragment || (snapshot.json && strstr(snapshot.json, fragment)));
     if (!matched) {
         printf("job %s: %s\n", id, snapshot.json ? snapshot.json : "(no result)");
