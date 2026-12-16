@@ -160,6 +160,13 @@ def parse_peripheral(out, item):
         out.add('dsi_bus', number(config.get('bus_id', 0), 'number', name))
     elif kind == 'ldo':
         out.add('ldo', number(config.get('chan_id', 3), 'number', name))
+    elif kind == 'adc':
+        unit = number(config.get('unit_id', 'ADC_UNIT_1'), 'adc', name)
+        channel = number(config.get('channel_id', -1), 'adc_channel', name)
+        if unit not in (0, 1) or channel < 0:
+            raise BoardResourceError(f'{name}: invalid ADC unit/channel')
+        out.add('adc_unit', unit)
+        out.add('adc_channel', unit, channel)
     else:
         raise BoardResourceError(f'{name}: unsupported standard peripheral type {kind!r}')
 
@@ -176,7 +183,8 @@ def i2c_addresses(out, item, peripherals):
     kind = item['type']
     for reference in peripheral_refs(item):
         reference = mapping(reference, item['name'])
-        name = reference.get('name')
+        name = reference.get('name') or next(
+            (v for k, v in reference.items() if k.endswith('_name')), None)
         if name not in peripherals:
             raise BoardResourceError(f"{item['name']}: unknown or skipped peripheral {name!r}")
         peripheral = peripherals[name]
@@ -414,12 +422,16 @@ def adapt_manager(source_dir, output_dir, deferred_peripherals=()):
             'handle->init((void *)cfg, cfg_size, &handle->device_handle)': f'app_claw_hw_driver_init(name, {device}, handle->init, (void *)cfg, cfg_size, &handle->device_handle)',
             'handle->deinit(list->periph_handle)': f'app_claw_hw_driver_deinit(name, {device}, handle->deinit, list->periph_handle)',
             'handle->deinit(handle->device_handle)': f'app_claw_hw_driver_deinit(name, {device}, handle->deinit, handle->device_handle)',
+            # esp_board_manager >= 0.7: ops resolved to init_fn/bound_deinit
+            'init_fn(cfg, (int)cfg_size, &handle->device_handle)': f'app_claw_hw_driver_init(name, {device}, (esp_err_t (*)(void *, int, void **))init_fn, cfg, (int)cfg_size, &handle->device_handle)',
+            'bound_deinit(list->periph_handle)': f'app_claw_hw_driver_deinit(name, {device}, (esp_err_t (*)(void *))bound_deinit, list->periph_handle)',
+            'bound_deinit(handle->device_handle)': f'app_claw_hw_driver_deinit(name, {device}, (esp_err_t (*)(void *))bound_deinit, handle->device_handle)',
         }
         count = 0
         for old, new in replacements.items():
             count += source.count(old)
             source = source.replace(old, new)
-        if count != (3 if kind == 'periph' else 2):
+        if count not in ((2, 3) if kind == 'periph' else (2,)): 
             raise BoardResourceError(f'{filename}: driver call sites changed; review hardware hooks')
         # Board Manager must retain its reference when peripheral close fails.
         if kind == 'periph':

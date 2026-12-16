@@ -123,6 +123,21 @@ menu "App Claw Config"
                 Enable the scheduler capability and keep app_claw's direct dependency
                 on cap_scheduler.
 
+        config APP_CLAW_CAP_BUTTON
+            bool "Enable button capability"
+            select APP_CLAW_CAP_EVENT_ROUTER
+            default y
+            help
+                Publish board button presses to the event router and
+                expose button_list to the agent.
+
+        config APP_CLAW_CAP_LED
+            bool "Enable LED capability"
+            default y
+            help
+                Bridge the board-manager led_strip device to the agent
+                and Lua as led_set_color.
+
         config APP_CLAW_CAP_LUA
             bool "Enable Lua capability"
             default y

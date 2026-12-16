@@ -1,0 +1,10 @@
+idf_component_register(
+    SRCS
+        "src/cap_button.c"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        claw_cap
+        claw_event_router
+        espressif__esp_board_manager
+)

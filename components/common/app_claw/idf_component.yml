@@ -70,6 +70,16 @@ dependencies:
       - if: $CONFIG{APP_CLAW_CAP_ROUTER_MGR} == True
     path: ../../claw_capabilities/cap_router_mgr
 
+  cap_button:
+    rules:
+      - if: $CONFIG{APP_CLAW_CAP_BUTTON} == True
+    path: ../../claw_capabilities/cap_button
+
+  cap_led:
+    rules:
+      - if: $CONFIG{APP_CLAW_CAP_LED} == True
+    path: ../../claw_capabilities/cap_led
+
   cap_scheduler:
     rules:
       - if: $CONFIG{APP_CLAW_CAP_SCHEDULER} == True

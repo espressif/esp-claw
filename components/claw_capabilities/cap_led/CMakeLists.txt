@@ -1,0 +1,10 @@
+idf_component_register(
+    SRCS
+        "src/cap_led.c"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        claw_cap
+        espressif__esp_board_manager
+        espressif__led_strip
+)
