@@ -156,6 +156,7 @@ esp_err_t http_server_send_json_response(httpd_req_t *req, cJSON *root)
 }
 
 #define HTTP_JSON_BODY_MAX_BYTES 8192
+#define HTTP_JSON_BODY_RECV_RETRIES 1
 
 esp_err_t http_server_read_body(httpd_req_t *req, size_t max_bytes, char **out_body)
 {
@@ -177,12 +178,19 @@ esp_err_t http_server_read_body(httpd_req_t *req, size_t max_bytes, char **out_b
     }
 
     size_t received = 0;
+    int timeouts = 0;
     while (received < length) {
         int ret = httpd_req_recv(req, body + received, length - received);
+        if (ret == HTTPD_SOCK_ERR_TIMEOUT && timeouts < HTTP_JSON_BODY_RECV_RETRIES) {
+            ++timeouts;
+            continue;
+        }
         if (ret <= 0) {
             free(body);
+            body = NULL;
             return (ret == HTTPD_SOCK_ERR_TIMEOUT) ? ESP_ERR_TIMEOUT : ESP_FAIL;
         }
+        timeouts = 0;
         received += (size_t)ret;
     }
     body[length] = '\0';
