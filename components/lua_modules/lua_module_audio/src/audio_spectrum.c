@@ -160,7 +160,7 @@ static const audio_tap_ops_t s_spectrum_ops = {
 };
 
 static esp_err_t spectrum_create(const audio_format_t *format, uint32_t fft_size, uint32_t hop_size, uint32_t bands,
-                                   float min_hz, float max_hz, audio_tap_t **out)
+                                 float min_hz, float max_hz, audio_tap_t **out)
 {
     if (!format || !fft_size || fft_size < 64 || fft_size > AUDIO_SPECTRUM_MAX_FFT || (fft_size & (fft_size - 1)) ||
             !hop_size || hop_size > fft_size || !bands || !isfinite(min_hz) || !isfinite(max_hz) ||

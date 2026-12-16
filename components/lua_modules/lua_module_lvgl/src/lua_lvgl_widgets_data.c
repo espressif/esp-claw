@@ -40,7 +40,9 @@ typedef struct {
 static void canvas_ext_free(void *ext)
 {
     lua_lvgl_canvas_ext_t *c = (lua_lvgl_canvas_ext_t *)ext;
-    if (!c) { return; }
+    if (!c) {
+        return;
+    }
     free(c->buf);
     c->buf = NULL;
     free(c);
@@ -49,7 +51,9 @@ static void canvas_ext_free(void *ext)
 static void calendar_ext_free(void *ext)
 {
     lua_lvgl_calendar_ext_t *cal = (lua_lvgl_calendar_ext_t *)ext;
-    if (!cal) { return; }
+    if (!cal) {
+        return;
+    }
     free(cal->dates);
     if (cal->day_names) {
         for (size_t i = 0; i < cal->day_name_count; i++) {
@@ -63,7 +67,9 @@ static void calendar_ext_free(void *ext)
 static void str_array_ext_free(void *ext)
 {
     lua_lvgl_str_array_ext_t *arr = (lua_lvgl_str_array_ext_t *)ext;
-    if (!arr) { return; }
+    if (!arr) {
+        return;
+    }
     if (arr->items) {
         for (size_t i = 0; i < arr->count; i++) {
             free(arr->items[i]);
@@ -92,7 +98,9 @@ static bool build_null_term_strings_safe(lua_State *L, int index, char ***out_ar
         lua_rawgeti(L, index, (lua_Integer)i);
         if (lua_type(L, -1) != LUA_TSTRING) {
             lua_pop(L, 1);
-            for (size_t j = 0; j < i - 1; j++) { free(arr[j]); }
+            for (size_t j = 0; j < i - 1; j++) {
+                free(arr[j]);
+            }
             free(arr);
             snprintf(err, err_sz, "lvgl string array elements must be strings");
             return false;
@@ -102,7 +110,9 @@ static bool build_null_term_strings_safe(lua_State *L, int index, char ***out_ar
         arr[i - 1] = (char *)malloc(len + 1);
         if (!arr[i - 1]) {
             lua_pop(L, 1);
-            for (size_t j = 0; j < i - 1; j++) { free(arr[j]); }
+            for (size_t j = 0; j < i - 1; j++) {
+                free(arr[j]);
+            }
             free(arr);
             snprintf(err, err_sz, "lvgl string allocation failed");
             return false;
@@ -440,8 +450,12 @@ static int lua_lvgl_table(lua_State *L)
         lua_lvgl_free_common_opts(L, &common);
         return luaL_error(L, "lvgl table create failed");
     }
-    if (rows > 0) { lv_table_set_row_count(obj, (uint32_t)rows); }
-    if (cols > 0) { lv_table_set_column_count(obj, (uint32_t)cols); }
+    if (rows > 0) {
+        lv_table_set_row_count(obj, (uint32_t)rows);
+    }
+    if (cols > 0) {
+        lv_table_set_column_count(obj, (uint32_t)cols);
+    }
     for (size_t i = 0; i < cell_count; i++) {
         lv_table_set_cell_value(obj, cells[i].row, cells[i].col, cells[i].text);
     }
@@ -722,7 +736,9 @@ static int lua_lvgl_chart(lua_State *L)
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_chart_create, "chart", &common, NULL, NULL);
     lv_chart_set_type(obj, chart_type);
     lv_chart_set_update_mode(obj, update_mode);
-    if (has_pc) { lv_chart_set_point_count(obj, (uint32_t)point_count); }
+    if (has_pc) {
+        lv_chart_set_point_count(obj, (uint32_t)point_count);
+    }
     lv_chart_set_axis_range(obj, LV_CHART_AXIS_PRIMARY_Y, min_v, max_v);
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_CHART, &common, NULL, NULL);
 #else
@@ -979,10 +995,18 @@ static int lua_lvgl_calendar(lua_State *L)
 
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_calendar_create, "calendar",
                                                 &common, ext, ext ? calendar_ext_free : NULL);
-    if (has_today) { lv_calendar_set_today_date(obj, today.year, today.month, today.day); }
-    if (has_shown) { lv_calendar_set_month_shown(obj, shown_year, shown_month); }
-    if (ext && ext->dates) { lv_calendar_set_highlighted_dates(obj, ext->dates, ext->date_count); }
-    if (ext && ext->day_names) { lv_calendar_set_day_names(obj, (const char **)ext->day_names); }
+    if (has_today) {
+        lv_calendar_set_today_date(obj, today.year, today.month, today.day);
+    }
+    if (has_shown) {
+        lv_calendar_set_month_shown(obj, shown_year, shown_month);
+    }
+    if (ext && ext->dates) {
+        lv_calendar_set_highlighted_dates(obj, ext->dates, ext->date_count);
+    }
+    if (ext && ext->day_names) {
+        lv_calendar_set_day_names(obj, (const char **)ext->day_names);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_CALENDAR, &common,
                                                 ext, ext ? calendar_ext_free : NULL);
 #else
@@ -1165,13 +1189,27 @@ static int lua_lvgl_scale(lua_State *L)
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_scale_create, "scale",
                                                 &common, txt_ext, txt_ext ? str_array_ext_free : NULL);
     lv_scale_set_range(obj, min_v, max_v);
-    if (has_mode) { lv_scale_set_mode(obj, mode); }
-    if (has_ticks) { lv_scale_set_total_tick_count(obj, (uint32_t)total_ticks); }
-    if (has_major) { lv_scale_set_major_tick_every(obj, (uint32_t)major_every); }
-    if (has_label) { lv_scale_set_label_show(obj, label_show); }
-    if (has_angle) { lv_scale_set_angle_range(obj, (uint32_t)angle_range); }
-    if (has_rot) { lv_scale_set_rotation(obj, rotation); }
-    if (txt_ext) { lv_scale_set_text_src(obj, (const char **)txt_ext->items); }
+    if (has_mode) {
+        lv_scale_set_mode(obj, mode);
+    }
+    if (has_ticks) {
+        lv_scale_set_total_tick_count(obj, (uint32_t)total_ticks);
+    }
+    if (has_major) {
+        lv_scale_set_major_tick_every(obj, (uint32_t)major_every);
+    }
+    if (has_label) {
+        lv_scale_set_label_show(obj, label_show);
+    }
+    if (has_angle) {
+        lv_scale_set_angle_range(obj, (uint32_t)angle_range);
+    }
+    if (has_rot) {
+        lv_scale_set_rotation(obj, rotation);
+    }
+    if (txt_ext) {
+        lv_scale_set_text_src(obj, (const char **)txt_ext->items);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_SCALE, &common,
                                                 txt_ext, txt_ext ? str_array_ext_free : NULL);
 }
@@ -1298,8 +1336,12 @@ static int lua_lvgl_spangroup(lua_State *L)
                                                 &common, spans_tmp, spans_tmp ? str_array_ext_free : NULL);
     lv_spangroup_set_mode(obj, mode);
     lv_spangroup_set_overflow(obj, overflow);
-    if (has_indent) { lv_spangroup_set_indent(obj, indent); }
-    if (has_max_lines) { lv_spangroup_set_max_lines(obj, max_lines); }
+    if (has_indent) {
+        lv_spangroup_set_indent(obj, indent);
+    }
+    if (has_max_lines) {
+        lv_spangroup_set_max_lines(obj, max_lines);
+    }
     if (spans_tmp) {
         for (size_t i = 0; i < spans_tmp->count; i++) {
             lv_span_t *sp = lv_spangroup_add_span(obj);

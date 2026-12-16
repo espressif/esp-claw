@@ -712,10 +712,10 @@ static bool apply_style_spec_common_locked(lua_lvgl_state_t *lv, lv_obj_t *obj, 
         case SV_INT:
         case SV_DIM:        v.num = *(const int32_t *)src; break;
         case SV_BOOL:       v.num = *(const bool *)src ? 1 : 0; break;
-        case SV_GRAD_DIR:   v.num = (int32_t)*(const lv_grad_dir_t *)src; break;
-        case SV_BORDER_SIDE: v.num = (int32_t)*(const lv_border_side_t *)src; break;
-        case SV_TEXT_ALIGN: v.num = (int32_t)*(const lv_text_align_t *)src; break;
-        case SV_TEXT_DECOR: v.num = (int32_t)*(const lv_text_decor_t *)src; break;
+        case SV_GRAD_DIR:   v.num = (int32_t) * (const lv_grad_dir_t *)src; break;
+        case SV_BORDER_SIDE: v.num = (int32_t) * (const lv_border_side_t *)src; break;
+        case SV_TEXT_ALIGN: v.num = (int32_t) * (const lv_text_align_t *)src; break;
+        case SV_TEXT_DECOR: v.num = (int32_t) * (const lv_text_decor_t *)src; break;
         case SV_FONT:       v.ptr = font; break;
         }
         if (desc->id == SP_PAD) {
@@ -1025,9 +1025,9 @@ int lua_lvgl_set_style(lua_State *L)
     }
     lua_lvgl_state_t *lv = lua_lvgl_state(L);
     bool applied = use_single
-                       ? (single_spec.mask == 0 ||
-                          lua_lvgl_apply_style_spec_to_obj_locked(lv, obj, &single_spec, selector, &style_err))
-                       : lua_lvgl_apply_style_list_locked(lv, obj, &list, &style_err);
+                   ? (single_spec.mask == 0 ||
+                      lua_lvgl_apply_style_spec_to_obj_locked(lv, obj, &single_spec, selector, &style_err))
+                   : lua_lvgl_apply_style_list_locked(lv, obj, &list, &style_err);
     lua_lvgl_unlock(L);
     lua_lvgl_free_style_list(&list);
     if (!applied) {

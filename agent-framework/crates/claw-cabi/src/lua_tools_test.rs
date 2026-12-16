@@ -388,7 +388,10 @@ fn data_root_is_described_and_named_when_a_path_is_rejected() {
     assert!(run.schema().contains(&format!("DATA root {ROOT}")));
     for schema_json in [exec.schema(), run.schema()] {
         let schema: Value = serde_json::from_str(schema_json).unwrap();
-        assert_eq!(schema["function"]["parameters"]["properties"]["args"]["type"], "object");
+        assert_eq!(
+            schema["function"]["parameters"]["properties"]["args"]["type"],
+            "object"
+        );
     }
     native.state.lock().unwrap().reject_submit = Some(0x102);
     let path = call("lua_exec", r#"{"path":"/data/x.lua"}"#);
@@ -475,7 +478,10 @@ fn rejects_identity_injection_ambiguous_selectors_and_invalid_limits_before_effe
     assert!(both_err.to_string().contains("not both"));
     let nested_err = block_on(AsyncToolHandler::invoke(
         &tool,
-        &call("lua_exec", r#"{"args":{"path":"/system/a.lua","args":{"x":1}}}"#),
+        &call(
+            "lua_exec",
+            r#"{"args":{"path":"/system/a.lua","args":{"x":1}}}"#,
+        ),
     ))
     .unwrap_err();
     assert!(nested_err.to_string().contains("not nested inside args"));
@@ -491,22 +497,22 @@ fn rejects_identity_injection_ambiguous_selectors_and_invalid_limits_before_effe
     .unwrap_err();
     assert!(string_args_err.to_string().contains("JSON object"));
     let run_tool = LuaTool::new(Kind::Run, host(&native), None);
-    let run_string_err = match block_on(DetachedToolHandler::invoke(
+    let run_string_err = block_on(DetachedToolHandler::invoke(
         &run_tool,
-        &call("lua_run", r#"{"path":"/system/task.lua","args":"{\"x\":1}"}"#),
-    )) {
-        Ok(_) => panic!("expected invalid args error"),
-        Err(err) => err,
-    };
+        &call(
+            "lua_run",
+            r#"{"path":"/system/task.lua","args":"{\"x\":1}"}"#,
+        ),
+    ))
+    .map(|_| ())
+    .unwrap_err();
     assert!(run_string_err.to_string().contains("JSON object"));
     assert!(native.state.lock().unwrap().jobs.is_empty());
-    let _detached = match block_on(DetachedToolHandler::invoke(
+    let res = block_on(DetachedToolHandler::invoke(
         &run_tool,
         &call("lua_run", r#"{"path":"/system/task.lua","args":{"x":1}}"#),
-    )) {
-        Ok(tool) => tool,
-        Err(err) => panic!("unexpected lua_run error: {err}"),
-    };
+    ));
+    assert!(res.is_ok(), "unexpected lua_run error: {:?}", res.err());
     assert_eq!(native.state.lock().unwrap().jobs.len(), 1);
 }
 

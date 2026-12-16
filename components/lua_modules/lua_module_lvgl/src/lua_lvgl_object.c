@@ -151,8 +151,8 @@ static bool obj_hash_insert_locked(lua_lvgl_state_t *lv, lua_lvgl_obj_record_t *
         }
     } else if ((lv->obj_bucket_used + 1) * 10 >= lv->obj_bucket_cap * 7) {
         size_t next_cap = (lv->obj_bucket_count * 2 < lv->obj_bucket_cap)
-                              ? lv->obj_bucket_cap
-                              : lv->obj_bucket_cap * 2;
+                          ? lv->obj_bucket_cap
+                          : lv->obj_bucket_cap * 2;
         if (!obj_hash_rehash_locked(lv, next_cap)) {
             return false;
         }

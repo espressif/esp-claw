@@ -7,4 +7,3 @@ idf_component_register(
         claw_lua_runtime
         esp_driver_rmt
 )
-

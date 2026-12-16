@@ -282,15 +282,23 @@ static int create_bar_or_slider(lua_State *L, bool is_slider)
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, is_slider ? lv_slider_create : lv_bar_create,
                                                 is_slider ? "slider" : "bar", &common, NULL, NULL);
     if (is_slider) {
-        if (has_mode) { lv_slider_set_mode(obj, (lv_slider_mode_t)mode); }
+        if (has_mode) {
+            lv_slider_set_mode(obj, (lv_slider_mode_t)mode);
+        }
         lv_slider_set_range(obj, min_val, max_val);
         lv_slider_set_value(obj, val, LV_ANIM_OFF);
-        if (has_start) { lv_slider_set_start_value(obj, start_val, LV_ANIM_OFF); }
+        if (has_start) {
+            lv_slider_set_start_value(obj, start_val, LV_ANIM_OFF);
+        }
     } else {
-        if (has_mode) { lv_bar_set_mode(obj, mode); }
+        if (has_mode) {
+            lv_bar_set_mode(obj, mode);
+        }
         lv_bar_set_range(obj, min_val, max_val);
         lv_bar_set_value(obj, val, LV_ANIM_OFF);
-        if (has_start) { lv_bar_set_start_value(obj, start_val, LV_ANIM_OFF); }
+        if (has_start) {
+            lv_bar_set_start_value(obj, start_val, LV_ANIM_OFF);
+        }
     }
     return lua_lvgl_finish_widget_create_unlock(L, obj, is_slider ? LUA_LVGL_OBJ_SLIDER : LUA_LVGL_OBJ_BAR,
                                                 &common, NULL, NULL);
@@ -350,12 +358,20 @@ static int lua_lvgl_arc(lua_State *L)
     lua_lvgl_parse_common_opts_only(L, 2, &common);
 
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_arc_create, "arc", &common, NULL, NULL);
-    if (has_mode) { lv_arc_set_mode(obj, mode); }
+    if (has_mode) {
+        lv_arc_set_mode(obj, mode);
+    }
     lv_arc_set_range(obj, min_val, max_val);
     lv_arc_set_value(obj, val);
-    if (has_angles) { lv_arc_set_angles(obj, start_a, end_a); }
-    if (has_bg_angles) { lv_arc_set_bg_angles(obj, bg_start_a, bg_end_a); }
-    if (has_rot) { lv_arc_set_rotation(obj, rot); }
+    if (has_angles) {
+        lv_arc_set_angles(obj, start_a, end_a);
+    }
+    if (has_bg_angles) {
+        lv_arc_set_bg_angles(obj, bg_start_a, bg_end_a);
+    }
+    if (has_rot) {
+        lv_arc_set_rotation(obj, rot);
+    }
 
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_ARC, &common, NULL, NULL);
 }
@@ -388,8 +404,12 @@ static int lua_lvgl_spinner(lua_State *L)
     lua_lvgl_parse_common_opts_only(L, 2, &common);
 
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_spinner_create, "spinner", &common, NULL, NULL);
-    if (has_anim) { lv_spinner_set_anim_duration(obj, (uint32_t)anim_ms); }
-    if (has_sweep) { lv_spinner_set_arc_sweep(obj, (uint32_t)arc_sweep); }
+    if (has_anim) {
+        lv_spinner_set_anim_duration(obj, (uint32_t)anim_ms);
+    }
+    if (has_sweep) {
+        lv_spinner_set_arc_sweep(obj, (uint32_t)arc_sweep);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_SPINNER, &common, NULL, NULL);
 }
 
@@ -409,8 +429,12 @@ static int lua_lvgl_checkbox(lua_State *L)
     lua_lvgl_parse_common_opts_only(L, 2, &common);
 
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_checkbox_create, "checkbox", &common, NULL, NULL);
-    if (text) { lv_checkbox_set_text(obj, text); }
-    if (checked) { lv_obj_add_state(obj, LV_STATE_CHECKED); }
+    if (text) {
+        lv_checkbox_set_text(obj, text);
+    }
+    if (checked) {
+        lv_obj_add_state(obj, LV_STATE_CHECKED);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_CHECKBOX, &common, NULL, NULL);
 }
 
@@ -428,7 +452,9 @@ static int lua_lvgl_switch(lua_State *L)
     lua_lvgl_parse_common_opts_only(L, 2, &common);
 
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_switch_create, "switch", &common, NULL, NULL);
-    if (checked) { lv_obj_add_state(obj, LV_STATE_CHECKED); }
+    if (checked) {
+        lv_obj_add_state(obj, LV_STATE_CHECKED);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_SWITCH, &common, NULL, NULL);
 }
 
@@ -533,10 +559,18 @@ static int lua_lvgl_dropdown(lua_State *L)
         lv_dropdown_set_options(obj, options);
         free(options);
     }
-    if (text) { lv_dropdown_set_text(obj, text); }
-    if (has_sel) { lv_dropdown_set_selected(obj, (uint32_t)(selected - 1)); }
-    if (has_dir) { lv_dropdown_set_dir(obj, dir); }
-    if (dd_ext) { lv_dropdown_set_symbol(obj, dd_ext->symbol); }
+    if (text) {
+        lv_dropdown_set_text(obj, text);
+    }
+    if (has_sel) {
+        lv_dropdown_set_selected(obj, (uint32_t)(selected - 1));
+    }
+    if (has_dir) {
+        lv_dropdown_set_dir(obj, dir);
+    }
+    if (dd_ext) {
+        lv_dropdown_set_symbol(obj, dd_ext->symbol);
+    }
     int ret = lua_lvgl_finish_widget_create_ex(L, obj, LUA_LVGL_OBJ_DROPDOWN, &common,
                                                dd_ext, dd_ext ? dropdown_ext_free : NULL);
     lua_lvgl_unlock(L);
@@ -588,8 +622,12 @@ static int lua_lvgl_roller(lua_State *L)
         lv_roller_set_options(obj, options, mode);
         free(options);
     }
-    if (has_sel) { lv_roller_set_selected(obj, (uint32_t)(selected - 1), LV_ANIM_OFF); }
-    if (has_rows) { lv_roller_set_visible_row_count(obj, (uint32_t)visible_rows); }
+    if (has_sel) {
+        lv_roller_set_selected(obj, (uint32_t)(selected - 1), LV_ANIM_OFF);
+    }
+    if (has_rows) {
+        lv_roller_set_visible_row_count(obj, (uint32_t)visible_rows);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_ROLLER, &common, NULL, NULL);
 }
 
@@ -655,9 +693,15 @@ static int lua_lvgl_keyboard(lua_State *L)
         lua_lvgl_free_common_opts(L, &common);
         return luaL_error(L, "lvgl keyboard create failed");
     }
-    if (has_mode) { lv_keyboard_set_mode(obj, mode); }
-    if (has_popovers) { lv_keyboard_set_popovers(obj, popovers); }
-    if (textarea) { lv_keyboard_set_textarea(obj, textarea); }
+    if (has_mode) {
+        lv_keyboard_set_mode(obj, mode);
+    }
+    if (has_popovers) {
+        lv_keyboard_set_popovers(obj, popovers);
+    }
+    if (textarea) {
+        lv_keyboard_set_textarea(obj, textarea);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_KEYBOARD, &common, NULL, NULL);
 }
 
@@ -694,12 +738,24 @@ static int lua_lvgl_textarea(lua_State *L)
     lua_lvgl_parse_common_opts_only(L, 2, &common);
 
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_textarea_create, "textarea", &common, NULL, NULL);
-    if (text) { lv_textarea_set_text(obj, text); }
-    if (placeholder) { lv_textarea_set_placeholder_text(obj, placeholder); }
-    if (has_one_line) { lv_textarea_set_one_line(obj, one_line); }
-    if (has_pw) { lv_textarea_set_password_mode(obj, pw); }
-    if (has_max) { lv_textarea_set_max_length(obj, (uint32_t)max_len); }
-    if (accepted) { lv_textarea_set_accepted_chars(obj, accepted); }
+    if (text) {
+        lv_textarea_set_text(obj, text);
+    }
+    if (placeholder) {
+        lv_textarea_set_placeholder_text(obj, placeholder);
+    }
+    if (has_one_line) {
+        lv_textarea_set_one_line(obj, one_line);
+    }
+    if (has_pw) {
+        lv_textarea_set_password_mode(obj, pw);
+    }
+    if (has_max) {
+        lv_textarea_set_max_length(obj, (uint32_t)max_len);
+    }
+    if (accepted) {
+        lv_textarea_set_accepted_chars(obj, accepted);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_TEXTAREA, &common, NULL, NULL);
 }
 
@@ -753,12 +809,24 @@ static int lua_lvgl_image(lua_State *L)
     lua_lvgl_parse_common_opts_only(L, 2, &common);
 
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_image_create, "image", &common, NULL, NULL);
-    if (src) { lv_image_set_src(obj, src); }
-    if (has_rot) { lv_image_set_rotation(obj, rot); }
-    if (has_scale) { lv_image_set_scale(obj, (uint32_t)scale); }
-    if (has_pivot) { lv_image_set_pivot(obj, px, py); }
-    if (has_ia) { lv_image_set_inner_align(obj, ia); }
-    if (has_aa) { lv_image_set_antialias(obj, aa); }
+    if (src) {
+        lv_image_set_src(obj, src);
+    }
+    if (has_rot) {
+        lv_image_set_rotation(obj, rot);
+    }
+    if (has_scale) {
+        lv_image_set_scale(obj, (uint32_t)scale);
+    }
+    if (has_pivot) {
+        lv_image_set_pivot(obj, px, py);
+    }
+    if (has_ia) {
+        lv_image_set_inner_align(obj, ia);
+    }
+    if (has_aa) {
+        lv_image_set_antialias(obj, aa);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_IMAGE, &common, NULL, NULL);
 }
 

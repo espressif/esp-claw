@@ -13,7 +13,9 @@ typedef struct {
 static void btnm_ext_free(void *ext)
 {
     lua_lvgl_btnm_ext_t *b = (lua_lvgl_btnm_ext_t *)ext;
-    if (!b) { return; }
+    if (!b) {
+        return;
+    }
     if (b->items) {
         for (size_t i = 0; i < b->count; i++) {
             free(b->items[i]);
@@ -129,8 +131,12 @@ static int lua_lvgl_buttonmatrix(lua_State *L)
 
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_buttonmatrix_create, "buttonmatrix",
                                                 &common, ext, ext ? btnm_ext_free : NULL);
-    if (ext) { lv_buttonmatrix_set_map(obj, (const char * const *)ext->items); }
-    if (has_one_checked) { lv_buttonmatrix_set_one_checked(obj, one_checked); }
+    if (ext) {
+        lv_buttonmatrix_set_map(obj, (const char * const *)ext->items);
+    }
+    if (has_one_checked) {
+        lv_buttonmatrix_set_one_checked(obj, one_checked);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_BUTTONMATRIX, &common,
                                                 ext, ext ? btnm_ext_free : NULL);
 #else
@@ -410,11 +416,19 @@ static int lua_lvgl_led(lua_State *L)
     lua_lvgl_parse_common_opts_only(L, 2, &common);
 
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_led_create, "led", &common, NULL, NULL);
-    if (has_color) { lv_led_set_color(obj, color); }
-    if (has_lit) {
-        if (lit) { lv_led_on(obj); } else { lv_led_off(obj); }
+    if (has_color) {
+        lv_led_set_color(obj, color);
     }
-    if (has_bri) { lv_led_set_brightness(obj, (uint8_t)brightness); }
+    if (has_lit) {
+        if (lit) {
+            lv_led_on(obj);
+        } else {
+            lv_led_off(obj);
+        }
+    }
+    if (has_bri) {
+        lv_led_set_brightness(obj, (uint8_t)brightness);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_LED, &common, NULL, NULL);
 #else
     return luaL_error(L, "lvgl led is not enabled in firmware");
@@ -576,8 +590,14 @@ static int menu_set_page_common(lua_State *L, bool sidebar)
     return 1;
 }
 
-int lua_lvgl_menu_set_page(lua_State *L) { return menu_set_page_common(L, false); }
-int lua_lvgl_menu_set_sidebar_page(lua_State *L) { return menu_set_page_common(L, true); }
+int lua_lvgl_menu_set_page(lua_State *L)
+{
+    return menu_set_page_common(L, false);
+}
+int lua_lvgl_menu_set_sidebar_page(lua_State *L)
+{
+    return menu_set_page_common(L, true);
+}
 
 int lua_lvgl_menu_set_mode_header(lua_State *L)
 {
@@ -665,13 +685,19 @@ static int lua_lvgl_msgbox(lua_State *L)
     }
 
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_msgbox_create, "msgbox", &common, btn_labels, NULL);
-    if (title) { lv_msgbox_add_title(obj, title); }
-    if (text) { lv_msgbox_add_text(obj, text); }
+    if (title) {
+        lv_msgbox_add_title(obj, title);
+    }
+    if (text) {
+        lv_msgbox_add_text(obj, text);
+    }
     for (size_t i = 0; i < btn_count; i++) {
         lv_msgbox_add_footer_button(obj, btn_labels[i]);
     }
     free(btn_labels);
-    if (close_btn) { lv_msgbox_add_close_button(obj); }
+    if (close_btn) {
+        lv_msgbox_add_close_button(obj);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_MSGBOX, &common, NULL, NULL);
 #else
     return luaL_error(L, "lvgl msgbox is not enabled in firmware");
@@ -774,9 +800,15 @@ static int lua_lvgl_spinbox(lua_State *L)
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_spinbox_create, "spinbox", &common, NULL, NULL);
     lv_spinbox_set_range(obj, min_v, max_v);
     lv_spinbox_set_value(obj, val);
-    if (has_step) { lv_spinbox_set_step(obj, (uint32_t)step); }
-    if (has_fmt) { lv_spinbox_set_digit_format(obj, (uint32_t)digits, (uint32_t)dec); }
-    if (has_roll) { lv_spinbox_set_rollover(obj, rollover); }
+    if (has_step) {
+        lv_spinbox_set_step(obj, (uint32_t)step);
+    }
+    if (has_fmt) {
+        lv_spinbox_set_digit_format(obj, (uint32_t)digits, (uint32_t)dec);
+    }
+    if (has_roll) {
+        lv_spinbox_set_rollover(obj, rollover);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_SPINBOX, &common, NULL, NULL);
 #else
     return luaL_error(L, "lvgl spinbox is not enabled in firmware");
@@ -855,8 +887,12 @@ static int lua_lvgl_tabview(lua_State *L)
     }
     lua_lvgl_parse_common_opts_only(L, 2, &common);
     lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_tabview_create, "tabview", &common, NULL, NULL);
-    if (has_pos) { lv_tabview_set_tab_bar_position(obj, dir); }
-    if (has_sz) { lv_tabview_set_tab_bar_size(obj, bar_sz); }
+    if (has_pos) {
+        lv_tabview_set_tab_bar_position(obj, dir);
+    }
+    if (has_sz) {
+        lv_tabview_set_tab_bar_size(obj, bar_sz);
+    }
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_TABVIEW, &common, NULL, NULL);
 #else
     return luaL_error(L, "lvgl tabview is not enabled in firmware");

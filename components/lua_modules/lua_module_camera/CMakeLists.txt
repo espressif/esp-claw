@@ -7,5 +7,6 @@ idf_component_register(
         claw_lua_runtime
         esp_timer
         freertos
+        heap
         lua_module_image
 )

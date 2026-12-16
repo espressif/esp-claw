@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 const STOP_POLL_MS: u64 = 10;
 const DEFAULT_TAIL_BYTES: usize = 4096;
-const SHELL_SCRIPT: &str = "return require(\"sh\").run(args.command, args.cwd and {cwd = args.cwd} or nil)";
+const SHELL_SCRIPT: &str =
+    "return require(\"sh\").run(args.command, args.cwd and {cwd = args.cwd} or nil)";
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -122,8 +123,7 @@ impl LuaTool {
         }
         let payload_json = Value::Object(payload).to_string();
         let input = cstring(&payload_json, MAX_SCRIPT_BYTES, "args")?;
-        let script =
-            CString::new(SHELL_SCRIPT).map_err(|_| native_error("shell script", 0x103))?;
+        let script = CString::new(SHELL_SCRIPT).map_err(|_| native_error("shell script", 0x103))?;
         let context = self.host.resolve_context(context).await?;
         let request = LuaRequest {
             on_approval: Some(crate::lua_host::approve_operation),
