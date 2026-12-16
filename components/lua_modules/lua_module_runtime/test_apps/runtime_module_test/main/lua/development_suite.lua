@@ -205,7 +205,25 @@ assert(run("grep -r -l gamma a") == root .. "/a/copy.txt\n" and run("cp notes.tx
 assert(sh.edit(root .. "/notes.txt", "alpha", "delta").replacements == 1 and sh.grep("-c", "delta", root .. "/notes.txt") == "1\n")
 local output, failure = sh.edit(root .. "/notes.txt", "beta", "x")
 assert(output == nil and failure.message:find("2 times", 1, true) and run("ls") == "a/\nnotes.txt\n")
-assert(sh.run("date +%Y") == os.date("%Y") .. "\n" and sh.run("date +%%s") == "%s\n" and sh.run("uptime"):find("^up ") and run("df"):find("data"))
+assert(sh.run("date +%Y") == os.date("%Y") .. "\n" and sh.run("date +%%s") == "%s\n" and sh.run("uptime"):find("^up "))
+do
+    local space = storage.get_free_space()
+    local total = tonumber(space.total) or 0
+    local used = tonumber(space.used) or 0
+    local function kblocks(value)
+        local n = tonumber(value) or 0
+        return math.type(n) == "integer" and tostring(n // 1024) or string.format("%.0f", math.floor(n / 1024))
+    end
+    local expected_use = string.format("%.0f%%", total > 0 and (used / total * 100) or 0)
+    local df_out = assert(run("df"))
+    assert(df_out:find("Filesystem%s+1K%-blocks%s+Used%s+Available%s+Use%%%s+Mounted on"))
+    assert(df_out:find("\ndata%s+" .. kblocks(space.total) .. "%s+" .. kblocks(space.used) .. "%s+" .. kblocks(space.free)
+        .. "%s+" .. expected_use:gsub("%%", "%%%%") .. "%s+" .. storage.get_root_dir():gsub("[%-%.%+%[%]%(%)%$%^%%%?%*]", "%%%1") .. "\n?$"))
+    local dfh_out = assert(run("df -h"))
+    assert(dfh_out:find("Filesystem%s+Size%s+Used%s+Avail%s+Use%%%s+Mounted on"))
+    assert(dfh_out:find("\ndata%s+%S+[BKMGT]%s+%S+[BKMGT]%s+%S+[BKMGT]%s+" .. expected_use:gsub("%%", "%%%%")
+        .. "%s+" .. storage.get_root_dir():gsub("[%-%.%+%[%]%(%)%$%^%%%?%*]", "%%%1") .. "\n?$"))
+end
 assert(run("du a") == "0\ta/b\n31\ta\n" and run("du -s a") == "31\ta\n" and run("du -sh notes.txt") == "31B\tnotes.txt\n")
 assert(run("echo '2K\n512B\n1.5M\n1024B' | sort -h") == "512B\n1024B\n2K\n1.5M\n" and run("echo '2K\n512B\n1.5M\n1024B' | sort -rh") == "1.5M\n2K\n1024B\n512B\n")
 assert(run("du -sh a notes.txt | sort -h") == "31B\ta\n31B\tnotes.txt\n")

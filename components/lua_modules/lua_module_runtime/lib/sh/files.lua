@@ -311,16 +311,29 @@ command("mv", "mv SOURCE... DEST: keeps an existing destination", function(ctx, 
     end
 end)
 
-command("df", "df [-h]: DATA storage", function(ctx, args, _, out)
+local function blocks_1k(bytes)
+    local value = tonumber(bytes) or 0
+    if math.type(value) == "integer" then
+        return tostring(value // 1024)
+    end
+    return string.format("%.0f", math.floor(value / 1024))
+end
+
+command("df", "df [-h]: DATA storage (1K-blocks, -h human sizes)", function(ctx, args, _, out)
     local options = parse("df", args, "h")
     local space = ctx.storage.get_free_space()
     local function size(value)
-        return options.h and core.human(value) or tostring(value)
+        return options.h and core.human(value) or blocks_1k(value)
     end
     local total = tonumber(space.total) or 0
-    out:line(string.format("%-10s %10s %10s %10s %5s %s", "Filesystem", "Size", "Used", "Avail", "Use%", "Mounted on"))
+    local used = tonumber(space.used) or 0
+    -- Divide before scaling so 32-bit Lua integers do not overflow on >20 MiB used space.
+    local use_percent = total > 0 and (used / total * 100) or 0
+    local size_label = options.h and "Size" or "1K-blocks"
+    local avail_label = options.h and "Avail" or "Available"
+    out:line(string.format("%-10s %10s %10s %10s %5s %s", "Filesystem", size_label, "Used", avail_label, "Use%", "Mounted on"))
     out:line(string.format("%-10s %10s %10s %10s %4.0f%% %s", "data", size(space.total), size(space.used), size(space.free),
-        total > 0 and (tonumber(space.used) or 0) * 100 / total or 0, ctx.storage.get_root_dir()))
+        use_percent, ctx.storage.get_root_dir()))
 end)
 
 local function du_size(bytes, options)
