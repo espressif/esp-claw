@@ -13,7 +13,6 @@
 #include "system_ui.h"
 
 static const char *TAG = "app_ui";
-static const claw_execution_context_t s_launcher_context = {.source = CLAW_EXECUTION_SERVICE, .approval_policy = CLAW_APPROVAL_DENY, .principal = "launcher"};
 
 static bool action_is_lua_script(const char *action)
 {
@@ -35,7 +34,7 @@ static void launcher_select(const system_ui_launcher_item_t *selection, void *ct
         return;
     }
     claw_lua_job_id_t id;
-    esp_err_t err = claw_app_service_start(apps, selection->id, selection->args_json, true, &s_launcher_context, id);
+    esp_err_t err = claw_app_service_start(apps, selection->id, selection->args_json, true, claw_app_service_desktop_context(), id);
     app_runtime_release(ctx);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "launcher submission failed: %s", esp_err_to_name(err));

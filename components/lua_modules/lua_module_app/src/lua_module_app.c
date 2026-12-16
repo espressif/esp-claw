@@ -10,6 +10,7 @@
 #include <string.h>
 
 #define APP_REMOVE_API "app.remove"
+#define APP_ID_BYTES 64
 
 typedef struct {
     const char *id;
@@ -34,13 +35,34 @@ static int package_error(lua_State *L, esp_err_t err, bool remove)
                                  esp_err_to_name(err));
 }
 
+static const char *checked_app_id(lua_State *L, int index, bool optional)
+{
+    if (optional && lua_isnoneornil(L, index)) {
+        return NULL;
+    }
+    luaL_checktype(L, index, LUA_TSTRING);
+    size_t length;
+    const char *id = luaL_checklstring(L, index, &length);
+    luaL_argcheck(L, length == strlen(id) && app_registry_id_is_valid(id), index,
+                  "id must match [A-Za-z0-9_-] and contain 1..63 bytes");
+    return id;
+}
+
+static bool desktop_control_allowed(lua_State *L)
+{
+    // Running Apps have an IPC instance id and must not launch or stop sibling Apps.
+    if (claw_lua_ipc_instance(L) != NULL) {
+        return false;
+    }
+    const claw_execution_context_t *context = claw_lua_runtime_context(L);
+    return context && (context->source == CLAW_EXECUTION_MODEL ||
+                       context->source == CLAW_EXECUTION_ROUTER ||
+                       context->source == CLAW_EXECUTION_CONSOLE);
+}
+
 static int package_change(lua_State *L, bool remove)
 {
-    luaL_checktype(L, 1, LUA_TSTRING);
-    size_t length;
-    const char *id = luaL_checklstring(L, 1, &length);
-    luaL_argcheck(L, length == strlen(id) && app_registry_id_is_valid(id), 1,
-                  "id must match [A-Za-z0-9_-] and contain 1..63 bytes");
+    const char *id = checked_app_id(L, 1, false);
     if (remove) {
         // Reject SYSTEM Apps first so the user is never asked to approve a removal that cannot happen.
         // Unregistered ids still go through removal, which also deletes broken DATA packages.
@@ -114,10 +136,76 @@ static const char *checked_text(lua_State *L, int index)
 
 static const char *encode_value(lua_State *L, int index)
 {
+    index = lua_absindex(L, index);
     lua_pushcfunction(L, claw_lua_json_encode);
     lua_pushvalue(L, index);
     lua_call(L, 1, 1);
     return lua_tostring(L, -1);
+}
+
+static int start_app(lua_State *L)
+{
+    const char *id = checked_app_id(L, 1, false);
+    bool replace = true;
+    const char *args_json = NULL;
+    if (!lua_isnoneornil(L, 2)) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        lua_getfield(L, 2, "replace");
+        if (!lua_isnil(L, -1)) {
+            luaL_checktype(L, -1, LUA_TBOOLEAN);
+            replace = lua_toboolean(L, -1);
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "args");
+        if (!lua_isnil(L, -1)) {
+            luaL_checktype(L, -1, LUA_TTABLE);
+            // Keep the encoded JSON string on the Lua stack for the service call below.
+            args_json = encode_value(L, -1);
+        } else {
+            lua_pop(L, 1);
+        }
+    }
+    if (!desktop_control_allowed(L)) {
+        return claw_lua_module_error(L, "denied", "Desktop App control is not allowed from this context");
+    }
+    claw_lua_job_id_t job_id;
+    esp_err_t err = claw_app_service_start(claw_lua_module_context(L, "app"), id, args_json, replace,
+                                           claw_app_service_desktop_context(), job_id);
+    if (err != ESP_OK) {
+        const char *code = err == ESP_ERR_NOT_FOUND ? "app_not_found"
+                           : err == CLAW_LUA_ERR_BUSY || err == ESP_ERR_TIMEOUT ? "busy"
+                           : err == ESP_ERR_INVALID_ARG ? "invalid_app"
+                           : "start_failed";
+        return claw_lua_module_error(L, code, esp_err_to_name(err));
+    }
+    lua_createtable(L, 0, 3);
+    lua_pushstring(L, id); lua_setfield(L, -2, "app_id");
+    lua_pushstring(L, job_id); lua_setfield(L, -2, "job_id");
+    lua_pushliteral(L, "accepted"); lua_setfield(L, -2, "status");
+    return 1;
+}
+
+static int stop_app(lua_State *L)
+{
+    const char *id = checked_app_id(L, 1, true);
+    if (!desktop_control_allowed(L)) {
+        return claw_lua_module_error(L, "denied", "Desktop App control is not allowed from this context");
+    }
+    char stopped_id[APP_ID_BYTES];
+    esp_err_t err = claw_app_service_stop(claw_lua_module_context(L, "app"), id, claw_app_service_desktop_context(),
+                                          stopped_id, sizeof(stopped_id));
+    if (err != ESP_OK) {
+        const char *code = err == ESP_ERR_NOT_FOUND ? "not_running"
+                           : err == ESP_ERR_NOT_ALLOWED ? "denied"
+                           : err == ESP_ERR_TIMEOUT ? "busy"
+                           : err == ESP_ERR_INVALID_ARG ? "invalid_app"
+                           : "stop_failed";
+        return claw_lua_module_error(L, code, esp_err_to_name(err));
+    }
+    lua_createtable(L, 0, 2);
+    lua_pushstring(L, stopped_id); lua_setfield(L, -2, "app_id");
+    lua_pushliteral(L, "stopping"); lua_setfield(L, -2, "status");
+    return 1;
 }
 
 static int send_command(lua_State *L)
@@ -196,7 +284,7 @@ static int command_result(lua_State *L)
 static int package_open(lua_State *L)
 {
     static const luaL_Reg functions[] = {{"publish", package_publish}, {"remove", package_remove},
-        {"list", list_apps}, {"send_command", send_command},
+        {"list", list_apps}, {"start", start_app}, {"stop", stop_app}, {"send_command", send_command},
         {"receive_command", receive_command}, {"reply", reply_command}, {"command_result", command_result}, {NULL, NULL}
     };
     luaL_newlib(L, functions);
