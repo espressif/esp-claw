@@ -73,9 +73,9 @@ model sensor-specific ranges and timing. Validate hardware behavior on a board.
 
 ## Audio and bitmap rendering
 
-`audio.open_output()`, `audio.sample_player()`, and `audio.utils.player()` each own an independent output, sharing a limit of up to three concurrent tracks and two media instances. Closing an object releases its resources; IPC buffers support `close()` and Lua `<close>`. Click **Run** to unlock browser audio playback.
+`audio.open_output()`, `audio.sampler()`, and `audio.player()` each own an independent output, sharing a limit of up to three concurrent tracks and two media instances. Closing an object releases its resources; IPC buffers support `close()` and Lua `<close>`. Click **Run** to unlock browser audio playback.
 
-Output supports 16/32-bit mono/stereo complete PCM frames, short writes, and bounded queues; the sample player supports voice handles, playback rate, delay, duration, and envelopes. `audio.pcm` provides gain, mixing, and waveform generation, and `audio.utils.play_tone()` plays short tones synchronously. A browser DynamicsCompressor approximates peak limiting without modeling hardware underruns, task stacks, or timing stats.
+Output supports 16/32-bit mono/stereo complete PCM frames, short writes, and bounded queues; the sampler supports voice handles, playback rate, delay, duration, and envelopes. `audio.pcm` provides gain, mixing, and waveform generation. A browser DynamicsCompressor approximates peak limiting without modeling hardware underruns, task stacks, or timing stats.
 
 `audio.info().capabilities` reports the active simulator support: microphone capture, software codecs, level metering, and spectrum analysis are unavailable in the browser build and return `not_available`. Media playback uses browser-supported formats, and remote streams proxy through localhost port 8092 by default; append `?stream=direct` to fetch the source URL directly.
 
