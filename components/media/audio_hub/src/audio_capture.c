@@ -125,6 +125,7 @@ struct audio_capture_t {
     TaskHandle_t               task;
     _Atomic bool               running;
     bool                       codec_open;
+    bool                       input_muted;
     float                      input_gain_db;
 };
 
@@ -610,6 +611,53 @@ esp_err_t audio_capture_get_input_gain(audio_capture_handle_t capture, float *ou
     xSemaphoreGive(capture->mtx);
 
     *out_gain_db = gain_db;
+    return ESP_OK;
+}
+
+esp_err_t audio_capture_set_input_mute(audio_capture_handle_t capture, bool mute)
+{
+    if (capture == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (capture->codec_dev == NULL || !capture->codec_open) {
+        ESP_LOGE(TAG, "set input mute failed: codec is not open");
+        return ESP_ERR_INVALID_STATE;
+    }
+    xSemaphoreTake(capture->mtx, portMAX_DELAY);
+    int cret = esp_codec_dev_set_in_mute(capture->codec_dev, mute);
+    if (cret == ESP_CODEC_DEV_OK) {
+        capture->input_muted = mute;
+    }
+    xSemaphoreGive(capture->mtx);
+    if (cret == ESP_CODEC_DEV_NOT_SUPPORT) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (cret != ESP_CODEC_DEV_OK) {
+        ESP_LOGE(TAG, "set input_mute=%d failed: %d", (int)mute, cret);
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+esp_err_t audio_capture_get_input_mute(audio_capture_handle_t capture, bool *out_muted)
+{
+    if (capture == NULL || out_muted == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (capture->codec_dev == NULL || !capture->codec_open) {
+        ESP_LOGE(TAG, "get input mute failed: codec is not open");
+        return ESP_ERR_INVALID_STATE;
+    }
+    bool muted = false;
+    xSemaphoreTake(capture->mtx, portMAX_DELAY);
+    if (esp_codec_dev_get_in_mute(capture->codec_dev, &muted) == ESP_CODEC_DEV_OK) {
+        capture->input_muted = muted;
+    } else {
+        /* Fall back to cached mute state when the codec lacks readback. */
+        muted = capture->input_muted;
+    }
+    xSemaphoreGive(capture->mtx);
+    *out_muted = muted;
     return ESP_OK;
 }
 

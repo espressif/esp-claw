@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -127,6 +128,36 @@ esp_err_t audio_capture_set_input_gain(audio_capture_handle_t capture, float gai
  *       - ESP_ERR_INVALID_STATE  Codec is not open
  */
 esp_err_t audio_capture_get_input_gain(audio_capture_handle_t capture, float *out_gain_db);
+
+/**
+ * @brief Set the codec ADC input mute state
+ *
+ * @param[in] capture  Capture hub handle
+ * @param[in] mute     true to mute, false to unmute
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    capture is NULL
+ *       - ESP_ERR_INVALID_STATE  Codec is not open
+ *       - ESP_ERR_NOT_SUPPORTED  Codec does not support input mute
+ *       - ESP_FAIL               Codec rejected the mute setting
+ */
+esp_err_t audio_capture_set_input_mute(audio_capture_handle_t capture, bool mute);
+
+/**
+ * @brief Get the current codec ADC input mute state
+ *
+ *        Falls back to the cached mute state if the codec does not support reading it back.
+ *
+ * @param[in]  capture    Capture hub handle
+ * @param[out] out_muted  Current mute state
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    capture or out_muted is NULL
+ *       - ESP_ERR_INVALID_STATE  Codec is not open
+ */
+esp_err_t audio_capture_get_input_mute(audio_capture_handle_t capture, bool *out_muted);
 
 /**
  * @brief Open a capture subscriber for a role

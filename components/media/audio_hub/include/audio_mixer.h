@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -116,6 +117,36 @@ esp_err_t audio_mixer_set_output_volume(audio_mixer_handle_t mixer, int percent)
  *       - ESP_ERR_INVALID_STATE  Codec device is not available
  */
 esp_err_t audio_mixer_get_output_volume(audio_mixer_handle_t mixer, int *out_percent);
+
+/**
+ * @brief Set the codec DAC output mute state
+ *
+ * @param[in] mixer  Mixer handle
+ * @param[in] mute   true to mute, false to unmute
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    mixer is NULL
+ *       - ESP_ERR_INVALID_STATE  Codec device is not available
+ *       - ESP_ERR_NOT_SUPPORTED  Codec does not support output mute
+ *       - ESP_FAIL               Codec rejected the mute setting
+ */
+esp_err_t audio_mixer_set_output_mute(audio_mixer_handle_t mixer, bool mute);
+
+/**
+ * @brief Get the current codec DAC output mute state
+ *
+ *        Falls back to the cached mute state if the codec does not support reading it back.
+ *
+ * @param[in]  mixer      Mixer handle
+ * @param[out] out_muted  Current mute state
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    mixer or out_muted is NULL
+ *       - ESP_ERR_INVALID_STATE  Codec device is not available
+ */
+esp_err_t audio_mixer_get_output_mute(audio_mixer_handle_t mixer, bool *out_muted);
 
 /**
  * @brief Open a playback track for a role

@@ -90,6 +90,7 @@ struct audio_mixer_t {
     struct audio_mixer_track   tracks[AUDIO_MIXER_TRACK_COUNT];
 
     bool                       app_ducked;
+    bool                       output_muted;
     uint32_t                   silence_ms_accum;
 
     SemaphoreHandle_t          mtx;
@@ -551,6 +552,51 @@ esp_err_t audio_mixer_get_output_volume(audio_mixer_handle_t mixer, int *out_per
     }
     xSemaphoreGive(mixer->mtx);
     *out_percent = vol;
+    return ESP_OK;
+}
+
+esp_err_t audio_mixer_set_output_mute(audio_mixer_handle_t mixer, bool mute)
+{
+    if (mixer == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (mixer->codec_dev == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    xSemaphoreTake(mixer->mtx, portMAX_DELAY);
+    int cret = esp_codec_dev_set_out_mute(mixer->codec_dev, mute);
+    if (cret == ESP_CODEC_DEV_OK) {
+        mixer->output_muted = mute;
+    }
+    xSemaphoreGive(mixer->mtx);
+    if (cret == ESP_CODEC_DEV_NOT_SUPPORT) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (cret != ESP_CODEC_DEV_OK) {
+        ESP_LOGE(TAG, "set_out_mute=%d failed: %d", (int)mute, cret);
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+esp_err_t audio_mixer_get_output_mute(audio_mixer_handle_t mixer, bool *out_muted)
+{
+    if (mixer == NULL || out_muted == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (mixer->codec_dev == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    bool muted = false;
+    xSemaphoreTake(mixer->mtx, portMAX_DELAY);
+    if (esp_codec_dev_get_out_mute(mixer->codec_dev, &muted) == ESP_CODEC_DEV_OK) {
+        mixer->output_muted = muted;
+    } else {
+        /* Fall back to cached mute state when the codec lacks readback. */
+        muted = mixer->output_muted;
+    }
+    xSemaphoreGive(mixer->mtx);
+    *out_muted = muted;
     return ESP_OK;
 }
 
