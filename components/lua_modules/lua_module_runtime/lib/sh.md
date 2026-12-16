@@ -54,7 +54,7 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
   `cp SOURCE... DEST` (files only), `mv SOURCE... DEST` (keeps an existing destination), `df [-h]`,
   `du [-sh]`.
 - Text: `echo [-n]`, `grep [-ivnclqowhHFEPr] [-m N] [-A N] [-B N] [-C N] [-e PATTERN]... [PATTERN]`,
-  `sed [-n] [-i] [-E] [-e SCRIPT]... [SCRIPT]`, `sort [-rnu] [-k N[,M]] [-t SEP]`,
+  `sed [-n] [-i] [-E] [-e SCRIPT]... [SCRIPT]`, `sort [-rnuh] [-k N[,M]] [-t SEP]`,
   `find [PATH...] [-name GLOB] [-iname GLOB] [-type f|d] [-maxdepth N] [-print]`, `uniq [-cd]`,
   `cut -f LIST [-d SEP] | -c LIST`, `hexdump [-C] [-n LEN]`.
 - Control: `true`, `false`, `sleep SECONDS`, `test`/`[ ]` with `-e -f -d -s -n -z`, `=`, `!=`, `!`.
