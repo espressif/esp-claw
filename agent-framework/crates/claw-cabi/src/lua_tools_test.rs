@@ -517,10 +517,9 @@ fn shell_tool_wraps_command_and_cwd_safely_in_args_json() {
     let shell_tool = LuaTool::new(Kind::Shell, host(&native), Some("/sdcard"));
     let schema: Value = serde_json::from_str(shell_tool.schema()).unwrap();
     assert_eq!(schema["function"]["name"], "shell");
-    assert!(schema["function"]["description"]
-        .as_str()
-        .unwrap()
-        .contains("for/while/if"));
+    let shell_desc = schema["function"]["description"].as_str().unwrap();
+    assert!(shell_desc.contains("for/while/if"));
+    assert!(shell_desc.contains("du (-sh)") && shell_desc.contains("/system"));
     assert_eq!(
         schema["function"]["parameters"]["required"],
         json!(["command"])
