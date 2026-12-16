@@ -66,6 +66,7 @@ typedef struct {
     int64_t position_ms;                   /*!< Current playback position in milliseconds */
     int64_t duration_ms;                   /*!< Total stream duration in milliseconds */
     esp_err_t last_error;                  /*!< Last playback error code */
+    bool buffering;                        /*!< True while waiting for network buffering */
 } audio_playback_status_t;
 
 /**
@@ -208,6 +209,21 @@ esp_err_t audio_playback_pause(audio_playback_handle_t player);
  *       - ESP_FAIL               Other player error
  */
 esp_err_t audio_playback_resume(audio_playback_handle_t player);
+
+/**
+ * @brief Seek an active or paused playback instance in place
+ *
+ * @param[in] player       Playback handle
+ * @param[in] position_ms  Nonnegative target position in milliseconds
+ *
+ * @return
+ *       - ESP_OK                 On success
+ *       - ESP_ERR_INVALID_ARG    Invalid handle or negative position
+ *       - ESP_ERR_INVALID_STATE  Player is not playing or paused, or is deleting/seeking
+ *       - ESP_ERR_TIMEOUT        Seek did not complete within the internal wait limit
+ *       - Others                 Error reported by the underlying player
+ */
+esp_err_t audio_playback_seek(audio_playback_handle_t player, int64_t position_ms);
 
 /**
  * @brief Refresh and retrieve the current playback status
