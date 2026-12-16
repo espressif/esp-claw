@@ -77,7 +77,7 @@ model sensor-specific ranges and timing. Validate hardware behavior on a board.
 
 Output supports 16/32-bit mono/stereo complete PCM frames, short writes, and bounded queues; the sample player supports voice handles, playback rate, delay, duration, and envelopes. `audio.pcm` provides gain, mixing, and waveform generation, and `audio.utils.play_tone()` plays short tones synchronously. A browser DynamicsCompressor approximates peak limiting without modeling hardware underruns, task stacks, or timing stats.
 
-`audio.info().capabilities` reports the active simulator support: microphone capture, software codecs, and spectrum analysis are unavailable in the browser build and return `not_available`. Media playback uses browser-supported formats, and remote streams proxy through localhost port 8092 by default; append `?stream=direct` to fetch the source URL directly.
+`audio.info().capabilities` reports the active simulator support: microphone capture, software codecs, level metering, and spectrum analysis are unavailable in the browser build and return `not_available`. Media playback uses browser-supported formats, and remote streams proxy through localhost port 8092 by default; append `?stream=direct` to fetch the source URL directly.
 
 `screen:blit` supports RGB565, RGB888 and BGR888.
 
