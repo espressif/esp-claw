@@ -7,7 +7,7 @@ use std::ffi::CString;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
-use std::sync::{mpsc, Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::task::Waker;
 use std::time::{Duration, Instant};
 
@@ -444,13 +444,41 @@ fn start() -> Result<(), CabiError> {
     Ok(())
 }
 
+// One-shot slot avoiding std::sync::mpmc::CachePadded (align(64)), which triggers an LLVM Xtensa stack bug.
+struct BootstrapSender<T> {
+    slot: Arc<(Mutex<Option<Option<T>>>, Condvar)>,
+    sent: bool,
+}
+
+impl<T> BootstrapSender<T> {
+    fn send(mut self, value: T) {
+        let mut guard = self.slot.0.lock().unwrap_or_else(|e| e.into_inner());
+        *guard = Some(Some(value));
+        self.sent = true;
+        self.slot.1.notify_one();
+    }
+}
+
+impl<T> Drop for BootstrapSender<T> {
+    fn drop(&mut self) {
+        if !self.sent {
+            let mut guard = self.slot.0.lock().unwrap_or_else(|e| e.into_inner());
+            if guard.is_none() {
+                *guard = Some(None);
+                self.slot.1.notify_one();
+            }
+        }
+    }
+}
+
 fn bootstrap_agent(
     api: Option<ClawApiConfig>,
     persistence: AgentPersistenceConfig,
     lua_host: LuaHost,
     data_root: Option<String>,
 ) -> Result<DeviceAgent, CabiError> {
-    let (result_tx, result_rx) = mpsc::sync_channel(1);
+    let slot = Arc::new((Mutex::new(None), Condvar::new()));
+    let result_tx = BootstrapSender { slot: Arc::clone(&slot), sent: false };
     let worker = EspIdfThread::spawn_worker(
         "claw_bootstrap",
         AGENT_BOOTSTRAP_STACK_SIZE,
@@ -458,14 +486,20 @@ fn bootstrap_agent(
         CoreAffinity::Any,
         move || {
             let result = build_agent(api, persistence, lua_host, data_root.as_deref());
-            let _ = result_tx.send(result);
+            result_tx.send(result);
         },
     )
     .map_err(CabiError::BootstrapSpawn)?;
 
-    let result = result_rx.recv();
+    let result = {
+        let mut guard = slot.0.lock().unwrap_or_else(|e| e.into_inner());
+        while guard.is_none() {
+            guard = slot.1.wait(guard).unwrap_or_else(|e| e.into_inner());
+        }
+        guard.take().flatten()
+    };
     worker.join();
-    result.map_err(|_| CabiError::BootstrapExited)?
+    result.ok_or(CabiError::BootstrapExited)?
 }
 
 fn build_agent(

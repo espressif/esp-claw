@@ -1,0 +1,19 @@
+# Minimal local patch for crossbeam-utils 0.8.21 to avoid LLVM Xtensa align(>=64)
+# dynamic stack realignment miscompilation (espressif/llvm-project#140 / LLVM-597).
+# Only CachePadded and Backoff are needed by concurrent-queue and crossbeam-queue.
+
+[package]
+edition = "2021"
+rust-version = "1.60"
+name = "crossbeam-utils"
+version = "0.8.21"
+license = "MIT OR Apache-2.0"
+
+[lib]
+name = "crossbeam_utils"
+path = "src/lib.rs"
+
+[features]
+default = ["std"]
+nightly = []
+std = []
