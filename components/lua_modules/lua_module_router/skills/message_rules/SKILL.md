@@ -21,7 +21,7 @@ Run `{CUR_SKILL_DIR}/scripts/add_message_rule.lua` with `lua_exec`. It writes th
 - `rule_id`: new ID of 1–63 lowercase letters, digits, underscores or hyphens; it also names the script file.
 - `script`: Lua source of the action. It receives the message as `args.text`. On an operational failure it returns `nil, {code = ..., message = ...}`; a failing script does not block the agent reply.
 - `keyword`: optional; without it the rule runs for every text message. `text_match_rule` is `prefix` (default) or `exact`. `prefix` requires ASCII whitespace or the end of text after the keyword; to match a keyword directly followed by other characters, omit `keyword` and check the prefix inside the script.
-- `description` and `script_timeout_ms` (1–30000, default 5000) are optional. When a rule persists incoming messages automatically, set a clear `description` stating that the rule already records them in the requested format so later sessions do not duplicate or reformat the file.
+- `description` (at most 159 UTF-8 bytes; keep it concise, ~50 Chinese characters) and `script_timeout_ms` (1–30000, default 5000) are optional. When a rule persists incoming messages automatically, set one concise sentence stating that the rule already records them in the requested format so later sessions do not duplicate or reformat the file.
 
 Report the rule as created only when the result has `status = "saved"`, using `rule_id` and `script_path`; otherwise report the returned `code`, `field` and `message`.
 

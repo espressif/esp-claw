@@ -37,7 +37,7 @@ static int push_error(lua_State *L, esp_err_t err, const router_rule_error_t *de
                        : err == ESP_ERR_INVALID_STATE   ? "conflict"
                        : err == ESP_ERR_NO_MEM          ? "no_memory"
                        : "router_failed";
-    const char *message = detail && detail->message ? detail->message : esp_err_to_name(err);
+    const char *message = detail && detail->message[0] ? detail->message : esp_err_to_name(err);
     int count = claw_lua_module_error(L, code, message);
     if (detail && detail->field[0]) {
         lua_pushstring(L, detail->field);
