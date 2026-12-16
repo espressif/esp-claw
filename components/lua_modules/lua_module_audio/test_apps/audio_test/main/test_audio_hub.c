@@ -442,4 +442,20 @@ TEST_CASE("audio converter flushes pending_frames near block boundary and captur
     TEST_ASSERT_EQUAL(ESP_OK, audio_capture_sub_get_dropped_bytes(sub, &dropped));
     TEST_ASSERT_EQUAL(ESP_OK, audio_capture_close_subscriber(sub));
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, audio_capture_sub_get_dropped_bytes(sub, &dropped));
+
+    audio_mixer_handle_t mixer = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, audio_hub_get_mixer(&mixer));
+    bool out_muted = true, in_muted = true;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, audio_mixer_get_output_mute(mixer, NULL));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, audio_capture_get_input_mute(capture, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, audio_mixer_get_output_mute(mixer, &out_muted));
+    TEST_ASSERT_EQUAL(ESP_OK, audio_mixer_set_output_mute(mixer, true));
+    TEST_ASSERT_EQUAL(ESP_OK, audio_mixer_get_output_mute(mixer, &out_muted));
+    TEST_ASSERT_TRUE(out_muted);
+    TEST_ASSERT_EQUAL(ESP_OK, audio_mixer_set_output_mute(mixer, false));
+    TEST_ASSERT_EQUAL(ESP_OK, audio_capture_get_input_mute(capture, &in_muted));
+    TEST_ASSERT_EQUAL(ESP_OK, audio_capture_set_input_mute(capture, true));
+    TEST_ASSERT_EQUAL(ESP_OK, audio_capture_get_input_mute(capture, &in_muted));
+    TEST_ASSERT_TRUE(in_muted);
+    TEST_ASSERT_EQUAL(ESP_OK, audio_capture_set_input_mute(capture, false));
 }

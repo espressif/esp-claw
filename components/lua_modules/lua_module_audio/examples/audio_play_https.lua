@@ -1,8 +1,8 @@
-local utils = require("audio").utils
+local audio = require("audio")
 local time = require("time")
 
 local uri = "https://lhttp.qingting.fm/live/20071/64k.mp3"
-local player <close> = assert(utils.player({gain = 0.7}))
+local player <close> = assert(audio.player({gain = 0.7}))
 assert(player:play(uri))
 local played = false
 for _ = 1, 60 do

@@ -109,6 +109,20 @@ esp_err_t audio_encoding_create(const audio_encoding_config_t *config, audio_enc
         esp_opus_enc_config_t cfg = ESP_OPUS_ENC_CONFIG_DEFAULT();
         cfg.sample_rate = config->output.sample_rate; cfg.channel = config->output.channels;
         cfg.bitrate = config->bitrate ? config->bitrate : ESP_OPUS_BITRATE_AUTO;
+        if (config->complexity > 10 || config->application > AUDIO_OPUS_APP_LOWDELAY ||
+                (config->dtx && (config->application != AUDIO_OPUS_APP_VOIP ||
+                                 (cfg.sample_rate != 8000 && cfg.sample_rate != 12000 && cfg.sample_rate != 16000)))) {
+            err = ESP_ERR_INVALID_ARG;
+        }
+        cfg.complexity = config->complexity;
+        cfg.enable_vbr = config->vbr;
+        cfg.enable_fec = config->fec;
+        cfg.enable_dtx = config->dtx;
+        switch (config->application) {
+        case AUDIO_OPUS_APP_AUDIO: cfg.application_mode = ESP_OPUS_ENC_APPLICATION_AUDIO; break;
+        case AUDIO_OPUS_APP_LOWDELAY: cfg.application_mode = ESP_OPUS_ENC_APPLICATION_LOWDELAY; break;
+        default: cfg.application_mode = ESP_OPUS_ENC_APPLICATION_VOIP; break;
+        }
         switch (config->frame_ms) {
         case 10: cfg.frame_duration = ESP_OPUS_ENC_FRAME_DURATION_10_MS; break;
         case 20: cfg.frame_duration = ESP_OPUS_ENC_FRAME_DURATION_20_MS; break;
@@ -330,22 +344,53 @@ size_t audio_encoding_block_bytes(audio_encoding_handle_t e)
 audio_encoding_config_t audio_encoding_options(lua_State *L, int index, audio_encoding_kind_t kind, const audio_format_t *input)
 {
     luaL_argcheck(L, input->bits == 16, index, "encoding requires 16-bit PCM");
-    audio_encoding_config_t cfg = {.kind = kind, .input = *input, .output = *input};
-    cfg.output.sample_rate = audio_option_integer(L, index, "out_sample_rate", input->sample_rate, 8000, AUDIO_MAX_RATE);
-    cfg.output.channels = audio_option_integer(L, index, "out_channels", input->channels, 1, 2);
-    audio_format_complete(&cfg.output);
+    audio_format_t output = audio_parse_format_field(L, index, "output", false, false, false, input, false);
+    luaL_argcheck(L, output.bits == 16, index, "encoding output requires 16-bit PCM");
+    audio_encoding_config_t cfg = {.kind = kind, .input = *input, .output = output};
     cfg.bitrate = audio_option_integer(L, index, "bitrate", 0, 0, 510000);
     if (kind == AUDIO_ENCODING_OPUS) {
+        static const char *const apps[] = {"voip", "audio", "lowdelay", NULL};
         cfg.frame_ms = audio_option_integer(L, index, "frame_ms", 20, 10, 60);
         luaL_argcheck(L, cfg.frame_ms == 10 || cfg.frame_ms == 20 || cfg.frame_ms == 40 || cfg.frame_ms == 60, index, "invalid Opus frame duration");
+        if (!lua_isnoneornil(L, index)) {
+            lua_getfield(L, index, "application");
+            cfg.application = lua_isnil(L, -1) ? AUDIO_OPUS_APP_VOIP : (audio_opus_application_t)luaL_checkoption(L, -1, "voip", apps);
+            lua_pop(L, 1);
+        }
+        cfg.complexity = (uint8_t)audio_option_integer(L, index, "complexity", 0, 0, 10);
+        cfg.vbr = audio_option_boolean(L, index, "vbr", false);
+        cfg.fec = audio_option_boolean(L, index, "fec", false);
+        cfg.dtx = audio_option_boolean(L, index, "dtx", false);
+        luaL_argcheck(L, !cfg.dtx || (cfg.application == AUDIO_OPUS_APP_VOIP &&
+                                      (cfg.output.sample_rate == 8000 || cfg.output.sample_rate == 12000 || cfg.output.sample_rate == 16000)),
+                      index, "Opus dtx requires voip application and 8000/12000/16000 Hz output");
     } else if (!lua_isnoneornil(L, index)) {
-        lua_getfield(L, index, "frame_ms"); bool absent = lua_isnil(L, -1); lua_pop(L, 1);
-        luaL_argcheck(L, absent, index, "frame_ms applies only to Opus");
+        static const char *const opus_only[] = {"frame_ms", "application", "complexity", "vbr", "fec", "dtx", NULL};
+        for (size_t i = 0; opus_only[i]; ++i) {
+            lua_getfield(L, index, opus_only[i]);
+            bool absent = lua_isnil(L, -1);
+            lua_pop(L, 1);
+            luaL_argcheck(L, absent, index, "Opus-only option does not apply to this format");
+        }
     }
     return cfg;
 }
 
 int audio_encoding_info(lua_State *L, audio_encoding_handle_t e)
+{
+    const audio_encoding_config_t *cfg = &e->config;
+    lua_newtable(L);
+    lua_pushstring(L, audio_encoding_name(cfg->kind)); lua_setfield(L, -2, "format");
+    lua_audio_push_format(L, &cfg->input); lua_setfield(L, -2, "input");
+    lua_audio_push_format(L, &cfg->output); lua_setfield(L, -2, "output");
+    audio_set_count(L, "bitrate", cfg->bitrate);
+    if (cfg->kind == AUDIO_ENCODING_OPUS) {
+        audio_set_count(L, "frame_ms", cfg->frame_ms);
+    }
+    return 1;
+}
+
+int audio_encoding_status(lua_State *L, audio_encoding_handle_t e)
 {
     const audio_encoding_config_t *cfg = &e->config;
     const audio_encoding_stats_t *stats = &e->stats;

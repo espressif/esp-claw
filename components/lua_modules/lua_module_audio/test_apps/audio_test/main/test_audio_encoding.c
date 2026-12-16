@@ -2,7 +2,7 @@
  * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
  * SPDX-License-Identifier: Apache-2.0
  */
-#include "audio_encoder.h"
+#include "audio_writer.h"
 #include "claw_test_lua.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -94,12 +94,12 @@ TEST_CASE("audio file encoder resumes short writes and reports header, flush and
         char path[FILE_TEST_PATH_BYTES];
         claw_test_lua_path("file-fault.wav", path, sizeof(path));
         s_fault = fault; s_applied = false; s_capture_file = true;
-        audio_file_encoder_handle_t encoder = NULL;
-        esp_err_t created = audio_file_encoder_create(path, &cfg, &encoder);
-        esp_err_t written = encoder ? audio_file_encoder_write(encoder, pcm, sizeof(pcm)) : ESP_ERR_INVALID_STATE;
-        esp_err_t finished = encoder ? audio_file_encoder_finish(encoder) : ESP_ERR_INVALID_STATE;
-        esp_err_t repeated = encoder ? audio_file_encoder_finish(encoder) : ESP_ERR_INVALID_STATE;
-        audio_file_encoder_delete(encoder); encoder = NULL;
+        audio_writer_handle_t writer = NULL;
+        esp_err_t created = audio_writer_create(path, &cfg, &writer);
+        esp_err_t written = writer ? audio_writer_write(writer, pcm, sizeof(pcm)) : ESP_ERR_INVALID_STATE;
+        esp_err_t finished = writer ? audio_writer_finish(writer) : ESP_ERR_INVALID_STATE;
+        esp_err_t repeated = writer ? audio_writer_finish(writer) : ESP_ERR_INVALID_STATE;
+        audio_writer_delete(writer); writer = NULL;
         bool applied = s_applied;
         bool closed = atomic_exchange(&s_file, NULL) == NULL;
         s_capture_file = false; s_fault = FILE_FAULT_NONE;

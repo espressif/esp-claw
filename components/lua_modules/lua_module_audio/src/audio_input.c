@@ -233,7 +233,6 @@ static int input_info(lua_State *L)
     audio_format_t format = check_input(L)->input->format;
     lua_audio_push_format(L, &format);
     audio_set_number(L, "buffer_ms", check_input(L)->input->buffer_ms);
-    audio_set_bool(L, "opened", true);
     return 1;
 }
 
@@ -262,7 +261,7 @@ static int input_gain(lua_State *L)
     return audio_ok(L, ESP_OK, "io_error");
 }
 
-static int input_flush(lua_State *L)
+static int input_clear(lua_State *L)
 {
     return audio_ok(L, audio_input_flush(check_input(L)->input), "io_error");
 }
@@ -287,7 +286,7 @@ void audio_register_input(lua_State *L)
 {
     static const luaL_Reg methods[] = {
         {"read_into", input_read_into}, {"read", input_read_string}, {"set_gain", input_gain},
-        {"flush", input_flush}, {"info", input_info}, {"status", input_status}, {"close", input_close}, {NULL, NULL},
+        {"clear", input_clear}, {"info", input_info}, {"status", input_status}, {"close", input_close}, {NULL, NULL},
     };
     static const claw_lua_wait_adapter_t wait = {.get_source = input_get_source};
     audio_create_meta(L, AUDIO_INPUT_META, methods, input_close, &wait);

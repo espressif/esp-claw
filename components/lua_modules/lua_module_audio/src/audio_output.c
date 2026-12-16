@@ -362,37 +362,34 @@ static int output_write_all(lua_State *L, audio_output_handle_t output, const ui
     return 1;
 }
 
-static int output_write_from(lua_State *L)
+static int output_write(lua_State *L)
 {
     audio_output_handle_t output = check_output(L)->output;
-    claw_lua_buffer_handle_t buffer = claw_lua_buffer_check(L, 2);
-    size_t capacity = claw_lua_buffer_capacity(buffer);
+    size_t capacity = 0;
+    const uint8_t *pcm = NULL;
+    bool is_string = lua_type(L, 2) == LUA_TSTRING;
+    if (is_string) {
+        pcm = (const uint8_t *)lua_tolstring(L, 2, &capacity);
+    } else {
+        claw_lua_buffer_handle_t buffer = claw_lua_buffer_check(L, 2);
+        capacity = claw_lua_buffer_capacity(buffer);
+        pcm = claw_lua_buffer_data(buffer);
+    }
     size_t frame = output->format.bytes_per_frame;
     lua_Integer offset = luaL_optinteger(L, 5, 0);
-    luaL_argcheck(L, offset >= 0 && (size_t)offset <= capacity && offset % frame == 0, 5, "invalid PCM offset");
-    size_t left = capacity - offset;
-    lua_Integer bytes = luaL_optinteger(L, 3, left - left % frame);
-    luaL_argcheck(L, bytes >= 0 && (size_t)bytes <= left && bytes % frame == 0, 3, "outside buffer or partial PCM frame");
+    luaL_argcheck(L, offset >= 0 && (size_t)offset <= capacity && (size_t)offset % frame == 0, 5, "invalid PCM offset");
+    size_t left = capacity - (size_t)offset;
+    size_t default_bytes = is_string ? left : left - left % frame;
+    lua_Integer bytes = luaL_optinteger(L, 3, (lua_Integer)default_bytes);
+    luaL_argcheck(L, bytes >= 0 && (size_t)bytes <= left && (size_t)bytes % frame == 0, 3, "outside buffer or partial PCM frame");
     uint32_t timeout = audio_timeout(L, 4, CLAW_LUA_WAIT_INFINITE);
-    const uint8_t *pcm = claw_lua_buffer_data(buffer);
-    return output_write_all(L, output, pcm ? pcm + offset : NULL, bytes, timeout);
-}
-
-static int output_write_string(lua_State *L)
-{
-    audio_output_handle_t output = check_output(L)->output;
-    size_t bytes;
-    luaL_checktype(L, 2, LUA_TSTRING);
-    const uint8_t *pcm = (const uint8_t *)lua_tolstring(L, 2, &bytes);
-    luaL_argcheck(L, bytes % output->format.bytes_per_frame == 0, 2, "partial PCM frame");
-    return output_write_all(L, output, pcm, bytes, audio_timeout(L, 3, CLAW_LUA_WAIT_INFINITE));
+    return output_write_all(L, output, pcm ? pcm + offset : NULL, (size_t)bytes, timeout);
 }
 
 static int output_info(lua_State *L)
 {
     audio_output_handle_t output = check_output(L)->output;
     lua_audio_push_format(L, &output->format);
-    audio_set_bool(L, "opened", true);
     return 1;
 }
 
@@ -425,7 +422,7 @@ static int output_gain(lua_State *L)
     return audio_ok(L, audio_output_set_gain(output, gain), "io_error");
 }
 
-static int output_stop(lua_State *L)
+static int output_clear(lua_State *L)
 {
     return audio_ok(L, audio_output_stop(check_output(L)->output), "io_error");
 }
@@ -457,7 +454,7 @@ esp_err_t audio_output_drain(lua_State *L, audio_output_handle_t output, uint32_
     return err;
 }
 
-static int output_flush(lua_State *L)
+static int output_drain(lua_State *L)
 {
     audio_output_handle_t output = check_output(L)->output;
     esp_err_t err = audio_output_drain(L, output, audio_timeout(L, 2, AUDIO_FLUSH_TIMEOUT_MS));
@@ -485,8 +482,8 @@ static bool output_get_source(lua_State *L, int index, claw_lua_wait_source_t *o
 void audio_register_output(lua_State *L)
 {
     static const luaL_Reg methods[] = {
-        {"write", output_write_string}, {"write_from", output_write_from}, {"flush", output_flush},
-        {"stop", output_stop}, {"set_gain", output_gain}, {"info", output_info}, {"status", output_status}, {"close", output_close}, {NULL, NULL},
+        {"write", output_write}, {"drain", output_drain}, {"clear", output_clear},
+        {"set_gain", output_gain}, {"info", output_info}, {"status", output_status}, {"close", output_close}, {NULL, NULL},
     };
     static const claw_lua_wait_adapter_t wait = {.get_source = output_get_source};
     audio_create_meta(L, AUDIO_OUTPUT_META, methods, output_close, &wait);

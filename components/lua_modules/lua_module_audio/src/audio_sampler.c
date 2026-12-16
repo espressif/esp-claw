@@ -7,13 +7,11 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "freertos/queue.h"
 
 static const char *TAG = "audio_sample_player";
 
 #define SAMPLE_PLAYER_SAMPLES 64
 #define SAMPLE_PLAYER_VOICES 16
-#define SAMPLE_PLAYER_COMMANDS 32
 #define SAMPLE_PLAYER_BLOCK_MS 20
 #define SAMPLE_PLAYER_TASK_PRIORITY 9
 #define SAMPLE_PLAYER_TASK_STACK 4096
@@ -21,7 +19,7 @@ static const char *TAG = "audio_sample_player";
 typedef struct audio_sample_player *audio_sample_player_handle_t;
 typedef struct {
     float gain;
-    uint32_t source_rate;
+    uint32_t sample_rate;
     uint8_t max_voices;
     size_t sample_budget_bytes;
     uint32_t attack_ms;
@@ -54,15 +52,6 @@ typedef struct {
     float gain;
     bool loop;
 } sample_player_voice_t;
-typedef struct {
-    const sample_player_sample_t *sample;
-    float gain;
-    uint64_t frames;
-    uint32_t step;
-    uint32_t pending;
-    uint64_t sequence;
-    bool loop;
-} sample_player_command_t;
 
 struct audio_sample_player {
     audio_sample_player_config_t config;
@@ -78,7 +67,6 @@ struct audio_sample_player {
     float *acc;
     int16_t *pcm;
     audio_output_handle_t output;
-    QueueHandle_t commands;
     SemaphoreHandle_t lock;
     SemaphoreHandle_t done;
     bool started;
@@ -91,17 +79,29 @@ typedef struct {
     audio_sample_player_handle_t handle;
 } lua_sample_player_t;
 
-static void sample_player_add_voice(audio_sample_player_handle_t s, const sample_player_command_t *command)
+static uint32_t sample_player_count_active_voices(const audio_sample_player_handle_t s)
 {
-    /* A zero ID clears all voices; other IDs stop only that playback. */
-    if (!command->sample) {
-        for (uint32_t i = 0; i < s->config.max_voices; i++) {
-            if (!command->sequence || s->voices[i].sequence == command->sequence) {
-                s->voices[i].sample = NULL;
-            }
+    uint32_t active = 0;
+    for (uint32_t i = 0; i < s->config.max_voices; i++) {
+        if (s->voices[i].sample) {
+            active++;
         }
-        return;
     }
+    return active;
+}
+
+static void sample_player_stop_sample_voices(audio_sample_player_handle_t s, const sample_player_sample_t *slot)
+{
+    for (uint32_t i = 0; i < s->config.max_voices; i++) {
+        if (s->voices[i].sample == slot) {
+            s->voices[i].sample = NULL;
+        }
+    }
+    s->status.active_voices = sample_player_count_active_voices(s);
+}
+
+static void sample_player_add_voice(audio_sample_player_handle_t s, const sample_player_sample_t *sample, float gain, uint64_t frames, uint32_t step, uint32_t pending, uint64_t sequence, bool loop)
+{
     sample_player_voice_t *slot = &s->voices[0];
     for (uint32_t i = 0; i < s->config.max_voices; i++) {
         sample_player_voice_t *v = &s->voices[i];
@@ -114,8 +114,9 @@ static void sample_player_add_voice(audio_sample_player_handle_t s, const sample
         }
     }
     *slot = (sample_player_voice_t) {
-        .sample = command->sample, .end_frame = command->frames, .step = command->step, .pending = command->pending, .gain = command->gain, .sequence = command->sequence, .loop = command->loop
+        .sample = sample, .end_frame = frames, .step = step, .pending = pending, .gain = gain, .sequence = sequence, .loop = loop
     };
+    s->status.active_voices = sample_player_count_active_voices(s);
 }
 
 static uint32_t sample_player_render(audio_sample_player_handle_t s)
@@ -192,13 +193,12 @@ static void sample_player_task(void *arg)
             vTaskDelay(1);
             continue;
         }
-        sample_player_command_t command;
-        /* Bound command processing so a busy producer cannot starve PCM. */
-        for (int i = 0; i < SAMPLE_PLAYER_COMMANDS && xQueueReceive(s->commands, &command, 0) == pdTRUE; i++) {
-            sample_player_add_voice(s, &command);
-        }
         int64_t started = esp_timer_get_time();
+        xSemaphoreTake(s->lock, portMAX_DELAY);
         uint32_t active = sample_player_render(s);
+        s->status.active_voices = active;
+        s->status.rendered_blocks++;
+        xSemaphoreGive(s->lock);
         size_t bytes = s->frames * sizeof(int16_t), offset = 0;
         uint32_t elapsed = (uint32_t)(esp_timer_get_time() - started);
         while (offset < bytes) {
@@ -222,8 +222,6 @@ static void sample_player_task(void *arg)
             break;
         }
         xSemaphoreTake(s->lock, portMAX_DELAY);
-        s->status.active_voices = active;
-        s->status.rendered_blocks++;
         if (elapsed > s->status.render_max_us) {
             s->status.render_max_us = elapsed;
         }
@@ -250,13 +248,10 @@ static void audio_sample_player_delete(audio_sample_player_handle_t s)
         xSemaphoreGive(s->lock);
         xSemaphoreTake(s->done, portMAX_DELAY);
     }
-    for (uint32_t i = 0; i < s->sample_count; i++) {
+    for (uint32_t i = 0; i < SAMPLE_PLAYER_SAMPLES; i++) {
         free(s->samples[i].pcm); s->samples[i].pcm = NULL;
     }
     audio_output_delete(s->output); s->output = NULL;
-    if (s->commands) {
-        vQueueDelete(s->commands); s->commands = NULL;
-    }
     if (s->done) {
         vSemaphoreDelete(s->done); s->done = NULL;
     }
@@ -273,7 +268,7 @@ static esp_err_t audio_sample_player_create(const audio_sample_player_config_t *
     if (!config || !out || config->sample_budget_bytes < 2) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (config->source_rate < 8000 || config->source_rate > 48000 || config->max_voices < 1 || config->max_voices > SAMPLE_PLAYER_VOICES) {
+    if (config->sample_rate < 8000 || config->sample_rate > 48000 || config->max_voices < 1 || config->max_voices > SAMPLE_PLAYER_VOICES) {
         return ESP_ERR_INVALID_ARG;
     }
     if (config->attack_ms > 1000 || config->release_ms > 1000 || !isfinite(config->limit_threshold) || config->limit_threshold < 0 || config->limit_threshold >= 1 || !isfinite(config->gain) || config->gain < 0 || config->gain > 2) {
@@ -285,19 +280,18 @@ static esp_err_t audio_sample_player_create(const audio_sample_player_config_t *
         return ESP_ERR_NO_MEM;
     }
     s->config = *config;
-    s->frames = config->source_rate * SAMPLE_PLAYER_BLOCK_MS / 1000;
-    s->attack_frames = config->source_rate * config->attack_ms / 1000;
-    s->release_frames = config->source_rate * config->release_ms / 1000;
+    s->frames = config->sample_rate * SAMPLE_PLAYER_BLOCK_MS / 1000;
+    s->attack_frames = config->sample_rate * config->attack_ms / 1000;
+    s->release_frames = config->sample_rate * config->release_ms / 1000;
     s->acc = audio_work_alloc(s->frames * sizeof(float));
     s->pcm = audio_work_alloc(s->frames * sizeof(int16_t));
     s->lock = xSemaphoreCreateMutex();
     s->done = xSemaphoreCreateBinary();
-    s->commands = xQueueCreate(SAMPLE_PLAYER_COMMANDS, sizeof(sample_player_command_t));
     esp_err_t err = ESP_ERR_NO_MEM;
-    if (!s->acc || !s->pcm || !s->lock || !s->done || !s->commands) {
+    if (!s->acc || !s->pcm || !s->lock || !s->done) {
         goto fail;
     }
-    audio_format_t src = {.sample_rate = config->source_rate, .channels = 1, .bits = 16, .bytes_per_frame = 2};
+    audio_format_t src = {.sample_rate = config->sample_rate, .channels = 1, .bits = 16, .bytes_per_frame = 2};
     err = audio_output_create(&src, config->gain, &s->output);
     if (err != ESP_OK) {
         goto fail;
@@ -316,20 +310,6 @@ static esp_err_t audio_sample_player_load(audio_sample_player_handle_t s, int32_
     if (!s || !pcm || bytes < 2 || bytes % 2 != 0 || bytes > UINT32_MAX) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (s->started) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    if (s->sample_count == SAMPLE_PLAYER_SAMPLES) {
-        return ESP_ERR_NO_MEM;
-    }
-    for (uint32_t i = 0; i < s->sample_count; i++) {
-        if (s->samples[i].id == id) {
-            return ESP_ERR_INVALID_ARG;
-        }
-    }
-    if (bytes > s->config.sample_budget_bytes - s->sample_bytes) {
-        return ESP_ERR_NO_MEM;
-    }
     int16_t *copy = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!copy) {
         copy = malloc(bytes);
@@ -341,22 +321,106 @@ static esp_err_t audio_sample_player_load(audio_sample_player_handle_t s, int32_
     for (size_t i = 0; i < bytes / 2; i++) {
         copy[i] = (int16_t)((uint16_t)pcm[i * 2] | ((uint16_t)pcm[i * 2 + 1] << 8));
     }
-    s->samples[s->sample_count++] = (sample_player_sample_t) {
-        .id = id, .pcm = copy, .frames = bytes / 2
-    };
-    s->sample_bytes += bytes;
+
+    int16_t *old_pcm = NULL;
+    xSemaphoreTake(s->lock, portMAX_DELAY);
+    if (s->started && s->status.error != ESP_OK) {
+        esp_err_t err = s->status.error;
+        xSemaphoreGive(s->lock);
+        free(copy); copy = NULL;
+        return err;
+    }
+    sample_player_sample_t *existing = NULL;
+    sample_player_sample_t *free_slot = NULL;
+    for (uint32_t i = 0; i < SAMPLE_PLAYER_SAMPLES; i++) {
+        if (s->samples[i].pcm) {
+            if (s->samples[i].id == id) {
+                existing = &s->samples[i];
+                break;
+            }
+        } else if (!free_slot) {
+            free_slot = &s->samples[i];
+        }
+    }
+    if (existing) {
+        size_t old_bytes = (size_t)existing->frames * sizeof(int16_t);
+        if (bytes > s->config.sample_budget_bytes - (s->sample_bytes - old_bytes)) {
+            xSemaphoreGive(s->lock);
+            free(copy); copy = NULL;
+            return ESP_ERR_NO_MEM;
+        }
+        /* Stop voices referencing the replaced buffer before swapping it. */
+        sample_player_stop_sample_voices(s, existing);
+        old_pcm = existing->pcm;
+        existing->pcm = copy;
+        existing->frames = (uint32_t)(bytes / 2);
+        s->sample_bytes = s->sample_bytes - old_bytes + bytes;
+    } else {
+        if (!free_slot || bytes > s->config.sample_budget_bytes - s->sample_bytes) {
+            xSemaphoreGive(s->lock);
+            free(copy); copy = NULL;
+            return ESP_ERR_NO_MEM;
+        }
+        *free_slot = (sample_player_sample_t) {
+            .id = id, .pcm = copy, .frames = (uint32_t)(bytes / 2)
+        };
+        s->sample_count++;
+        s->sample_bytes += bytes;
+    }
+    xSemaphoreGive(s->lock);
+    free(old_pcm); old_pcm = NULL;
+    return ESP_OK;
+}
+
+static esp_err_t audio_sample_player_unload(audio_sample_player_handle_t s, int32_t id)
+{
+    if (!s) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    xSemaphoreTake(s->lock, portMAX_DELAY);
+    if (s->started && s->status.error != ESP_OK) {
+        esp_err_t err = s->status.error;
+        xSemaphoreGive(s->lock);
+        return err;
+    }
+    sample_player_sample_t *slot = NULL;
+    for (uint32_t i = 0; i < SAMPLE_PLAYER_SAMPLES; i++) {
+        if (s->samples[i].pcm && s->samples[i].id == id) {
+            slot = &s->samples[i];
+            break;
+        }
+    }
+    if (!slot) {
+        xSemaphoreGive(s->lock);
+        return ESP_ERR_NOT_FOUND;
+    }
+    sample_player_stop_sample_voices(s, slot);
+    int16_t *old_pcm = slot->pcm;
+    size_t old_bytes = (size_t)slot->frames * sizeof(int16_t);
+    *slot = (sample_player_sample_t) {0};
+    s->sample_count--;
+    s->sample_bytes -= old_bytes;
+    xSemaphoreGive(s->lock);
+    free(old_pcm); old_pcm = NULL;
     return ESP_OK;
 }
 
 static esp_err_t audio_sample_player_start(audio_sample_player_handle_t s)
 {
-    if (!s || s->started || !s->sample_count) {
+    if (!s) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    xSemaphoreTake(s->lock, portMAX_DELAY);
+    if (s->started || !s->sample_count) {
+        xSemaphoreGive(s->lock);
         return ESP_ERR_INVALID_STATE;
     }
     if (xTaskCreate(sample_player_task, "audio_sample_player", SAMPLE_PLAYER_TASK_STACK, s, SAMPLE_PLAYER_TASK_PRIORITY, NULL) != pdPASS) {
+        xSemaphoreGive(s->lock);
         return ESP_ERR_NO_MEM;
     }
     s->started = true;
+    xSemaphoreGive(s->lock);
     return ESP_OK;
 }
 
@@ -379,38 +443,41 @@ static esp_err_t audio_sample_player_trigger(audio_sample_player_handle_t s, int
     if (!s || !voice_id || !isfinite(gain) || gain < 0 || gain > 1 || delay_ms > 1000 || duration_ms > 60000 || !isfinite(rate) || rate < 0.25f || rate > 4.0f) {
         return ESP_ERR_INVALID_ARG;
     }
+    xSemaphoreTake(s->lock, portMAX_DELAY);
     if (!s->started) {
+        xSemaphoreGive(s->lock);
         return ESP_ERR_INVALID_STATE;
     }
-    audio_sample_player_status_t status;
-    audio_sample_player_get_status(s, &status);
-    if (status.error != ESP_OK) {
-        return status.error;
+    if (s->status.error != ESP_OK) {
+        esp_err_t err = s->status.error;
+        xSemaphoreGive(s->lock);
+        return err;
     }
     const sample_player_sample_t *sample = NULL;
-    for (uint32_t i = 0; i < s->sample_count; i++) {
-        if (s->samples[i].id == id) {
+    for (uint32_t i = 0; i < SAMPLE_PLAYER_SAMPLES; i++) {
+        if (s->samples[i].pcm && s->samples[i].id == id) {
             sample = &s->samples[i];
             break;
         }
     }
     if (!sample) {
+        xSemaphoreGive(s->lock);
         return ESP_ERR_NOT_FOUND;
     }
     uint32_t step = (uint32_t)lrintf(rate * 65536.0f);
     uint64_t natural = (((uint64_t)sample->frames << 16) + step - 1) / step;
-    uint64_t frames = duration_ms ? (uint64_t)duration_ms * s->config.source_rate / 1000 : (loop ? UINT64_MAX : natural);
+    uint64_t frames = duration_ms ? (uint64_t)duration_ms * s->config.sample_rate / 1000 : (loop ? UINT64_MAX : natural);
     if (!loop && frames > natural) {
         frames = natural;
     }
     if (s->sequence == UINT64_MAX) {
+        xSemaphoreGive(s->lock);
         return ESP_ERR_INVALID_STATE;
     }
-    sample_player_command_t command = {.sequence = ++s->sequence, .sample = sample, .gain = gain, .frames = frames, .step = step, .pending = delay_ms * s->config.source_rate / 1000, .loop = loop};
-    if (xQueueSend(s->commands, &command, 0) != pdTRUE) {
-        return ESP_ERR_TIMEOUT;
-    }
-    *voice_id = command.sequence;
+    uint64_t sequence = ++s->sequence;
+    sample_player_add_voice(s, sample, gain, frames, step, delay_ms * s->config.sample_rate / 1000, sequence, loop);
+    *voice_id = sequence;
+    xSemaphoreGive(s->lock);
     return ESP_OK;
 }
 
@@ -419,38 +486,53 @@ static esp_err_t audio_sample_player_stop_voice(audio_sample_player_handle_t s, 
     if (!s || !voice_id) {
         return ESP_ERR_INVALID_ARG;
     }
+    xSemaphoreTake(s->lock, portMAX_DELAY);
     if (!s->started) {
+        xSemaphoreGive(s->lock);
         return ESP_ERR_INVALID_STATE;
     }
-    audio_sample_player_status_t status;
-    audio_sample_player_get_status(s, &status);
-    if (status.error != ESP_OK) {
-        return status.error;
+    if (s->status.error != ESP_OK) {
+        esp_err_t err = s->status.error;
+        xSemaphoreGive(s->lock);
+        return err;
     }
-    sample_player_command_t command = {.sequence = voice_id};
-    return xQueueSend(s->commands, &command, 0) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
+    for (uint32_t i = 0; i < s->config.max_voices; i++) {
+        if (s->voices[i].sequence == voice_id) {
+            s->voices[i].sample = NULL;
+        }
+    }
+    s->status.active_voices = sample_player_count_active_voices(s);
+    xSemaphoreGive(s->lock);
+    return ESP_OK;
 }
 
 static esp_err_t audio_sample_player_clear(audio_sample_player_handle_t s)
 {
-    if (!s || !s->started) {
+    if (!s) {
         return ESP_ERR_INVALID_STATE;
     }
-    audio_sample_player_status_t status;
-    audio_sample_player_get_status(s, &status);
-    if (status.error != ESP_OK) {
-        return status.error;
+    xSemaphoreTake(s->lock, portMAX_DELAY);
+    if (!s->started) {
+        xSemaphoreGive(s->lock);
+        return ESP_ERR_INVALID_STATE;
     }
-    /* Keep reset and subsequent notes ordered in the worker queue. */
-    xQueueReset(s->commands);
-    sample_player_command_t command = {0};
-    return xQueueSend(s->commands, &command, 0) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
+    if (s->status.error != ESP_OK) {
+        esp_err_t err = s->status.error;
+        xSemaphoreGive(s->lock);
+        return err;
+    }
+    for (uint32_t i = 0; i < s->config.max_voices; i++) {
+        s->voices[i].sample = NULL;
+    }
+    s->status.active_voices = 0;
+    xSemaphoreGive(s->lock);
+    return ESP_OK;
 }
 
 static lua_sample_player_t *check_sample_player(lua_State *L)
 {
-    lua_sample_player_t *s = luaL_checkudata(L, 1, AUDIO_SAMPLE_PLAYER_META);
-    luaL_argcheck(L, s->handle != NULL, 1, "sample player is closed");
+    lua_sample_player_t *s = luaL_checkudata(L, 1, AUDIO_SAMPLER_META);
+    luaL_argcheck(L, s->handle != NULL, 1, "sampler is closed");
     return s;
 }
 
@@ -468,7 +550,7 @@ static void sample_player_release(claw_lua_guard_t *guard)
 
 int lua_audio_sample_player_close(lua_State *L)
 {
-    sample_player_release(&((lua_sample_player_t *)luaL_checkudata(L, 1, AUDIO_SAMPLE_PLAYER_META))->guard);
+    sample_player_release(&((lua_sample_player_t *)luaL_checkudata(L, 1, AUDIO_SAMPLER_META))->guard);
     return sample_player_result(L, ESP_OK);
 }
 
@@ -480,6 +562,13 @@ int lua_audio_sample_player_load(lua_State *L)
     const uint8_t *pcm = audio_bytes(L, 3, 4, sizeof(int16_t), &bytes);
     luaL_argcheck(L, bytes > 0, 3, "empty PCM sample");
     return sample_player_result(L, audio_sample_player_load(s->handle, id, pcm, bytes));
+}
+
+int lua_audio_sample_player_unload(lua_State *L)
+{
+    lua_sample_player_t *s = check_sample_player(L);
+    int32_t id = (int32_t)luaL_checkinteger(L, 2);
+    return sample_player_result(L, audio_sample_player_unload(s->handle, id));
 }
 
 int lua_audio_sample_player_start(lua_State *L)
@@ -523,11 +612,24 @@ int lua_audio_sample_player_clear(lua_State *L)
     return sample_player_result(L, audio_sample_player_clear(check_sample_player(L)->handle));
 }
 
+int lua_audio_sample_player_info(lua_State *L)
+{
+    audio_sample_player_handle_t s = check_sample_player(L)->handle;
+    audio_format_t fmt = {.sample_rate = s->config.sample_rate, .channels = 1, .bits = 16, .bytes_per_frame = 2};
+    lua_audio_push_format(L, &fmt);
+    audio_set_count(L, "max_voices", s->config.max_voices);
+    audio_set_count(L, "sample_budget_bytes", s->config.sample_budget_bytes);
+    return 1;
+}
+
 int lua_audio_sample_player_status(lua_State *L)
 {
     lua_sample_player_t *s = check_sample_player(L);
-    audio_sample_player_status_t status;
-    audio_sample_player_get_status(s->handle, &status);
+    audio_sample_player_status_t status = {0};
+    esp_err_t err = audio_sample_player_get_status(s->handle, &status);
+    if (err != ESP_OK) {
+        return sample_player_result(L, err);
+    }
     lua_newtable(L);
     audio_set_count(L, "active_voices", status.active_voices);
     audio_set_count(L, "loaded_samples", status.loaded_samples);
@@ -536,7 +638,7 @@ int lua_audio_sample_player_status(lua_State *L)
     audio_set_count(L, "render_max_us", status.render_max_us);
     audio_set_count(L, "rendered_blocks", status.rendered_blocks);
     lua_pushstring(L, esp_err_to_name(status.error));
-    lua_setfield(L, -2, "error");
+    lua_setfield(L, -2, "last_error");
     return 1;
 }
 
@@ -548,10 +650,10 @@ static int sample_player_gain(lua_State *L)
     return audio_ok(L, audio_output_set_gain(s->output, gain), "io_error");
 }
 
-int lua_audio_sample_player_new(lua_State *L)
+int lua_audio_sampler_new(lua_State *L)
 {
     audio_sample_player_config_t config = {
-        .source_rate = audio_option_integer(L, 1, "source_rate", 16000, 8000, 48000),
+        .sample_rate = audio_option_integer(L, 1, "sample_rate", 16000, 8000, 48000),
         .sample_budget_bytes = audio_option_integer(L, 1, "sample_budget_bytes", 2 * 1024 * 1024, 2, INT32_MAX),
         .max_voices = audio_option_integer(L, 1, "max_voices", 6, 1, SAMPLE_PLAYER_VOICES),
         .attack_ms = audio_option_integer(L, 1, "attack_ms", 0, 0, 1000),
@@ -562,19 +664,19 @@ int lua_audio_sample_player_new(lua_State *L)
     luaL_argcheck(L, config.limit_threshold < 1, 1, "limit threshold must be below one");
     lua_sample_player_t *s = lua_newuserdata(L, sizeof(*s));
     memset(s, 0, sizeof(*s));
-    luaL_setmetatable(L, AUDIO_SAMPLE_PLAYER_META);
-    claw_lua_guard_attach(L, &s->guard, "audio.sample_player", sample_player_release);
+    luaL_setmetatable(L, AUDIO_SAMPLER_META);
+    claw_lua_guard_attach(L, &s->guard, "audio.sampler", sample_player_release);
     esp_err_t err = audio_sample_player_create(&config, &s->handle);
     return err == ESP_OK ? 1 : audio_error(L, err, "io_error");
 }
 
-void audio_register_sample_player(lua_State *L)
+void audio_register_sampler(lua_State *L)
 {
     static const luaL_Reg methods[] = {
-        {"load", lua_audio_sample_player_load}, {"start", lua_audio_sample_player_start}, {"trigger", lua_audio_sample_player_trigger},
+        {"load", lua_audio_sample_player_load}, {"unload", lua_audio_sample_player_unload}, {"start", lua_audio_sample_player_start}, {"trigger", lua_audio_sample_player_trigger},
         {"stop", lua_audio_sample_player_stop}, {"clear", lua_audio_sample_player_clear}, {"set_gain", sample_player_gain},
-        {"status", lua_audio_sample_player_status}, {"close", lua_audio_sample_player_close}, {NULL, NULL},
+        {"info", lua_audio_sample_player_info}, {"status", lua_audio_sample_player_status}, {"close", lua_audio_sample_player_close}, {NULL, NULL},
     };
-    audio_create_meta(L, AUDIO_SAMPLE_PLAYER_META, methods, lua_audio_sample_player_close, NULL);
+    audio_create_meta(L, AUDIO_SAMPLER_META, methods, lua_audio_sample_player_close, NULL);
     luaL_newmetatable(L, AUDIO_VOICE_META); lua_pop(L, 1);
 }

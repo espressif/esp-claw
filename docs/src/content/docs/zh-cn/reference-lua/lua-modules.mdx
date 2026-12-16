@@ -74,6 +74,6 @@ Runtime 提供标准 Lua 5.5 的 `io`、`os`、`package` 等库，函数签名�
 
 显示任务可通过 `lua_run` 使用独占名称。替换会取消现有拥有者，并在清理完成前返回 busy。即使已编译，`lcd.new`、`environmental_sensor.new`、`magnetometer.new` 和 `sci.new` 当前仍因资源归属集成未完成而报错。Camera、vision 还要求相应板级支持；audio 的软件能力可在无 codec 的构建中使用。
 
-`audio` 提供独立 input/output、数据驱动 analyzer、媒体 decoder/encoder、stream_decoder/stream_encoder 与原生 sample_player。`audio.utils.player()` 拥有自己的音轨并在 C 后台播放；`play_tone`、`measure`、`decode`、`record` 在调用 job 内同步组合原生对象，不创建额外 Lua VM。用 `audio.info().capabilities` 查询当前构建能力，硬件缺失时相关构造返回 not_available。
+`audio` 提供全局硬件控制、异步媒体播放器 `player`、原生样本播放器 `sampler`、硬件实时 `open_input`/`open_output`、媒体文件读写 `reader`/`writer`，以及同步 `decoder`/`encoder`、`converter`、`meter`/`spectrum` 与 `pcm` DSP 原语。用 `audio.info().capabilities` 查询当前构建能力，硬件缺失时相关构造返回 not_available。
 
 注册、归属、错误和资源预算契约见[实现模块](./implement-module)。

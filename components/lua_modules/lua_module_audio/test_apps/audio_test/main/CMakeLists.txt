@@ -31,7 +31,7 @@ idf_component_register(
     EMBED_TXTFILES "lua/audio_files.lua" "lua/audio_encoding.lua" "lua/audio_software.lua" "lua/audio_decode.lua" "lua/audio_analysis.lua" "lua/audio_pcm.lua" "lua/audio_cases.lua" "lua/audio_ipc_pcm.lua" "lua/audio_play_stop_replay.lua" "lua/audio_sample_player.lua"
                    "lua/audio_stream_decode.lua"
                    "lua/audio_production.lua"
-                   "../../../examples/audio_analyzer.lua" "../../../examples/audio_device_tone.lua" "../../../examples/audio_record_play_aac.lua"
+                   "../../../examples/audio_spectrum.lua" "../../../examples/audio_device_tone.lua" "../../../examples/audio_record_play_aac.lua"
     PRIV_REQUIRES espressif__esp_audio_effects audio_hub audio_playback espressif__esp-dsp espressif__esp_audio_codec claw_test_lua claw_test_runner esp_board_manager esp_codec_dev lua_module_audio lua_module_runtime lua_module_storage
                   lua_module_thread lua_module_time ${audio_test_ui_requires} unity ${audio_test_board_requires}
     WHOLE_ARCHIVE

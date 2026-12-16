@@ -1,4 +1,4 @@
--- Exercise the public decoder/analyzer/output path, including ordinary result-table GC.
+-- Exercise the public decoder/spectrum/output path, including ordinary result-table GC.
 local audio, storage, thread = require("audio"), require("storage"), require("thread")
 local test, ipc = require("audio_test"), thread.ipc
 local path = storage.join_path(storage.get_root_dir(), "audio_production.wav")
@@ -7,7 +7,7 @@ local format = {sample_rate = 16000, channels = 1, bits = 16}
 
 local ok, err = pcall(function()
     do
-        local enc <close> = assert(audio.encoder({path = path, sample_rate = 16000, channels = 1}))
+        local enc <close> = assert(audio.writer(path, {input = {sample_rate = 16000, channels = 1}}))
         local chunk <close> = assert(ipc.buffer(640))
         local phase = 0
         for _ = 1, duration_ms // 20 do
@@ -17,9 +17,9 @@ local ok, err = pcall(function()
         assert(enc:finish())
     end
 
-    local source <close> = assert(audio.decoder(path, format))
+    local source <close> = assert(audio.reader(path, format))
     local output <close> = assert(audio.open_output(format))
-    local analysis <close> = assert(audio.analyzer({sample_rate = 16000, channels = 1, fft_size = 512, hop_size = 320, bands = 16}))
+    local spectrum <close> = assert(audio.spectrum({sample_rate = 16000, channels = 1, fft_size = 512, hop_size = 320, bands = 16}))
     local buffer <close> = assert(ipc.buffer(640))
     collectgarbage("collect")
     local gc_before = collectgarbage("count")
@@ -33,15 +33,15 @@ local ok, err = pcall(function()
         assert(bytes, eof)
         if bytes > 0 then
             source_crc = test.crc(buffer, bytes, source_crc)
-            local result = analysis:push(buffer, bytes)
+            local result = spectrum:push(buffer, bytes)
             if result then
-                assert(#result.bands == 16 and result.rms >= 0 and result.peak >= 0)
+                assert(#result.bands == 16 and result.peak_db ~= nil)
                 windows = windows + 1
             end
             gc_peak = math.max(gc_peak, collectgarbage("count"))
             local offset = 0
             while offset < bytes do
-                local written = assert(output:write_from(buffer, bytes - offset, nil, offset))
+                local written = assert(output:write(buffer, bytes - offset, nil, offset))
                 assert(written > 0)
                 offset = offset + written
             end
@@ -55,12 +55,12 @@ local ok, err = pcall(function()
     end
 
     local missing_after = output:status().missing_frames
-    assert(output:flush())
+    assert(output:drain())
     assert(bytes_total == duration_ms * 16000 * 2 // 1000, "production decoder lost final samples")
     assert(bytes_total == written_total and source_crc == output_crc)
     assert(windows >= duration_ms // 20 - 2, "analysis skipped ordinary result windows")
     assert(missing_after == missing_before, "production PCM underrun")
-    assert(source:close() and analysis:close() and output:close())
+    assert(source:close() and spectrum:close() and output:close())
     collectgarbage("collect")
     local gc_after = collectgarbage("count")
     assert(gc_after <= gc_peak)

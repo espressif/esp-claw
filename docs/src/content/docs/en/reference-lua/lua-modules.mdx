@@ -74,6 +74,6 @@ Hardware handles claim shared or exclusive resources through the board registry.
 
 Display jobs can use `lua_run` with an exclusive name. Replacement cancels the existing owner and returns busy until cleanup completes. `lcd.new`, `environmental_sensor.new`, `magnetometer.new`, and `sci.new` currently report unsupported ownership integration even when compiled. Camera and vision require corresponding board support; software `audio` capabilities can be used in builds without a codec.
 
-`audio` provides standalone `input`/`output`, a data-driven `analyzer`, media `decoder`/`encoder`, `stream_decoder`/`stream_encoder`, and a native `sample_player`. `audio.utils.player()` owns its own audio track and plays in a C background task; `play_tone`, `measure`, `decode`, and `record` compose native objects synchronously inside the calling job without creating extra Lua VMs. Query build capabilities with `audio.info().capabilities`; constructors requiring missing hardware return `not_available`.
+`audio` provides global hardware controls, the asynchronous `player` and `sampler`, real-time `open_input`/`open_output` streams, media file `reader`/`writer`, and synchronous `decoder`/`encoder`, `converter`, `meter`/`spectrum`, and `pcm` DSP primitives. Query build capabilities with `audio.info().capabilities`; constructors requiring missing hardware return `not_available`.
 
 See [Implement a module](./implement-module) for registration, ownership, error, and resource-budget contracts.

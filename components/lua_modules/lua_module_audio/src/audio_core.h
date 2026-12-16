@@ -30,7 +30,6 @@
 #define AUDIO_MAX_RATE 192000
 #define AUDIO_DEFAULT_RATE 16000
 #define AUDIO_MAX_IO_BYTES (64 * 1024)
-#define AUDIO_MAX_DURATION_MS (60 * 60 * 1000)
 #define AUDIO_MAX_INPUT_BUFFER_MS 1000
 #define AUDIO_FLUSH_TIMEOUT_MS 5000
 
@@ -39,10 +38,16 @@
 #endif
 #define AUDIO_INPUT_META "audio.input"
 #define AUDIO_OUTPUT_META "audio.output"
-#define AUDIO_PLAYER_META "audio.utils.player"
-#define AUDIO_SAMPLE_PLAYER_META "audio.sample_player"
-#define AUDIO_VOICE_META "audio.sample_voice"
-#define AUDIO_ANALYZER_META "audio.analyzer"
+#define AUDIO_PLAYER_META "audio.player"
+#define AUDIO_SAMPLER_META "audio.sampler"
+#define AUDIO_VOICE_META "audio.voice"
+#define AUDIO_READER_META "audio.reader"
+#define AUDIO_WRITER_META "audio.writer"
+#define AUDIO_DECODER_META "audio.decoder"
+#define AUDIO_ENCODER_META "audio.encoder"
+#define AUDIO_METER_META "audio.meter"
+#define AUDIO_SPECTRUM_META "audio.spectrum"
+#define AUDIO_CONVERTER_META "audio.converter"
 
 typedef struct {
     uint32_t sample_rate;
@@ -81,11 +86,10 @@ void audio_converter_destroy(audio_converter_t *converter);
 esp_err_t audio_converter_create(audio_converter_t *converter, const audio_format_t *src, const audio_format_t *dst);
 esp_err_t audio_converter_prepare(audio_converter_t *converter, uint32_t in_bytes);
 esp_err_t audio_converter_process(audio_converter_t *converter, const uint8_t *in, uint32_t in_bytes, uint8_t **out, uint32_t *out_bytes);
-int lua_audio_analyzer_new(lua_State *L);
-int lua_audio_stream_decoder_new(lua_State *L);
-void audio_register_stream_decoder(lua_State *L);
+int lua_audio_decoder_new(lua_State *L);
+void audio_register_decoder(lua_State *L);
 int lua_audio_player_new(lua_State *L);
-int lua_audio_sample_player_new(lua_State *L);
+int lua_audio_sampler_new(lua_State *L);
 
 /* Only the owner job mutates a waiter's binding; callbacks retain a snapshot. */
 typedef struct {
@@ -110,6 +114,8 @@ lua_Integer audio_option_integer(lua_State *L, int table, const char *key, lua_I
 float audio_option_number(lua_State *L, int table, const char *key, float def, float min, float max);
 bool audio_option_boolean(lua_State *L, int table, const char *key, bool def);
 audio_format_t audio_parse_format(lua_State *L, int table, bool input, bool hardware_default);
+audio_format_t audio_parse_format_field(lua_State *L, int opts, const char *field, bool required, bool require_rate,
+                                        bool require_channels, const audio_format_t *fallback, bool hardware_default);
 const uint8_t *audio_bytes(lua_State *L, int at, int count_at, size_t frame, size_t *bytes);
 uint32_t audio_timeout(lua_State *L, int index, uint32_t def);
 int64_t audio_deadline(uint32_t timeout);
@@ -149,68 +155,85 @@ int lua_audio_input_new(lua_State *L);
 int lua_audio_output_new(lua_State *L);
 esp_err_t audio_converter_finish(audio_converter_t *converter, uint8_t **out, uint32_t *out_bytes);
 esp_err_t audio_converter_max_output(audio_converter_t *converter, size_t in_bytes, size_t *out_bytes);
+int lua_audio_converter_new(lua_State *L);
+void audio_register_converter(lua_State *L);
 void audio_register_pcm(lua_State *L);
-double audio_tone_render(int16_t *pcm, size_t frames, const audio_format_t *format, double frequency, double gain, int wave, double phase);
 int lua_audio_pcm_gain(lua_State *L);
 int lua_audio_pcm_mix(lua_State *L);
 int lua_audio_pcm_tone(lua_State *L);
 
-#define AUDIO_ANALYZER_MAX_FFT 1024
+#define AUDIO_SPECTRUM_MAX_FFT 1024
+#define AUDIO_TAP_SILENCE_DB (-120.0f)
+
+typedef struct audio_tap audio_tap_t;
 
 typedef struct {
+    esp_err_t (*push_locked)(audio_tap_t *tap, const void *pcm, size_t bytes, bool *updated);
+    void (*reset_locked)(audio_tap_t *tap);
+    void (*destroy)(audio_tap_t *tap);
+} audio_tap_ops_t;
+
+struct audio_tap {
+    const audio_tap_ops_t *ops;
     audio_format_t format;
-    uint32_t fft_size;
-    uint32_t hop_size;
-    uint32_t bands;
-    float min_hz;
-    float max_hz;
-    float min_db;
-    float max_db;
-    float smoothing;
-    bool remove_dc;
-} audio_analysis_config_t;
+    SemaphoreHandle_t lock;
+    _Atomic uint32_t refs;
+    bool attached;
+};
 
-typedef struct audio_analysis *audio_analysis_handle_t;
+typedef struct {
+    claw_lua_guard_t guard;
+    audio_tap_t *tap;
+} lua_audio_tap_t;
 
-esp_err_t audio_analysis_create(const audio_analysis_config_t *config, audio_analysis_handle_t *out);
-void audio_analysis_delete(audio_analysis_handle_t analysis);
-esp_err_t audio_analysis_push(audio_analysis_handle_t analysis, const void *pcm, size_t bytes, bool *updated);
-void audio_analysis_reset(audio_analysis_handle_t analysis);
-int audio_analysis_result(lua_State *L, audio_analysis_handle_t analysis);
-void audio_register_analyzer(lua_State *L);
+esp_err_t audio_tap_init(audio_tap_t *tap, const audio_tap_ops_t *ops, const audio_format_t *format);
+audio_tap_t *audio_tap_retain(audio_tap_t *tap);
+void audio_tap_release(audio_tap_t *tap);
+const audio_format_t *audio_tap_format(const audio_tap_t *tap);
+audio_tap_t *audio_tap_check_arg(lua_State *L, int index);
+audio_tap_t *audio_tap_check_self(lua_State *L, const char *meta);
+esp_err_t audio_tap_attach(audio_tap_t *tap);
+void audio_tap_detach(audio_tap_t *tap);
+esp_err_t audio_tap_push(audio_tap_t *tap, const void *pcm, size_t bytes, bool *updated);
+void audio_tap_reset(audio_tap_t *tap);
+void audio_tap_lua_release(claw_lua_guard_t *guard);
+int audio_tap_push_lua(lua_State *L, const char *meta, int (*push_result)(lua_State *, audio_tap_t *));
+int audio_tap_reset_lua(lua_State *L, const char *meta);
+int audio_tap_close_lua(lua_State *L, const char *meta);
+float audio_tap_db(float value);
+double audio_tap_sample(const uint8_t *pcm, uint8_t bits);
+
+int lua_audio_meter_new(lua_State *L);
+void audio_register_meter(lua_State *L);
+int lua_audio_spectrum_new(lua_State *L);
+void audio_register_spectrum(lua_State *L);
 
 esp_err_t audio_service_acquire(audio_service_handle_t service);
 void audio_service_release(audio_service_handle_t service);
 
 /* Source arguments are validated before any native resource is acquired. */
 const char *audio_check_source(lua_State *L, int index);
-typedef struct audio_decoder *audio_decoder_handle_t;
-esp_err_t audio_decoder_create(audio_service_handle_t owner, const char *uri, const audio_format_t *format, size_t capacity, audio_decoder_handle_t *out);
-void audio_decoder_delete(audio_decoder_handle_t decoder);
-esp_err_t audio_decoder_read(audio_decoder_handle_t decoder, void *pcm, size_t bytes, size_t *read, bool *eof);
-const audio_format_t *audio_decoder_format(audio_decoder_handle_t decoder);
-claw_lua_wait_source_t audio_decoder_source(audio_decoder_handle_t decoder);
-void audio_register_decoder(lua_State *L);
-int lua_audio_decoder_new(lua_State *L);
+typedef struct audio_reader *audio_reader_handle_t;
+esp_err_t audio_reader_create(audio_service_handle_t owner, const char *uri, const audio_format_t *format, size_t capacity, int64_t start_ms, audio_reader_handle_t *out);
+void audio_reader_delete(audio_reader_handle_t reader);
+esp_err_t audio_reader_read(audio_reader_handle_t reader, void *pcm, size_t bytes, size_t *read, bool *eof);
+const audio_format_t *audio_reader_format(audio_reader_handle_t reader);
+claw_lua_wait_source_t audio_reader_source(audio_reader_handle_t reader);
+void audio_register_reader(lua_State *L);
+int lua_audio_reader_new(lua_State *L);
 
 /* The sink serializes native notification replacement against mixer callbacks. */
 esp_err_t audio_output_set_notify(audio_output_handle_t output, void (*notify)(void *), void *ctx);
 void audio_register_player(lua_State *L);
-void audio_register_utils(lua_State *L);
 
 /* Job waits never hold a sink or source mutex while sleeping. */
 esp_err_t audio_output_drain(lua_State *L, audio_output_handle_t output, uint32_t timeout);
 size_t audio_input_read_wait(lua_State *L, audio_input_handle_t input, void *pcm, size_t bytes, uint32_t timeout);
-esp_err_t audio_decoder_read_wait(lua_State *L, audio_decoder_handle_t decoder, void *pcm, size_t bytes, uint32_t timeout, size_t *read, bool *eof);
-audio_analysis_config_t audio_analysis_options(lua_State *L, int index, const audio_format_t *format);
-int audio_tone_wave(lua_State *L, int index);
-int lua_audio_utils_play_tone(lua_State *L);
-int lua_audio_utils_measure(lua_State *L);
-int lua_audio_utils_decode(lua_State *L);
+esp_err_t audio_reader_read_wait(lua_State *L, audio_reader_handle_t reader, void *pcm, size_t bytes, uint32_t timeout, size_t *read, bool *eof);
 
 esp_err_t audio_input_error(audio_input_handle_t input);
 
-void audio_register_sample_player(lua_State *L);
+void audio_register_sampler(lua_State *L);
 
 bool audio_format_supported(const audio_format_t *format);
 
@@ -219,4 +242,3 @@ bool audio_format_supported(const audio_format_t *format);
 size_t audio_stack_available(void);
 
 const char *audio_check_file_path(lua_State *L, int index, bool write);
-int lua_audio_utils_record(lua_State *L);

@@ -149,7 +149,7 @@ bool audio_option_boolean(lua_State *L, int table, const char *key, bool def)
     return value;
 }
 
-audio_format_t audio_parse_format(lua_State *L, int table, bool input, bool hardware_default)
+static audio_format_t audio_default_format(bool input, bool hardware_default)
 {
     audio_format_t fmt = {.sample_rate = AUDIO_DEFAULT_RATE, .channels = 1, .bits = 16};
 #if CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
@@ -170,14 +170,58 @@ audio_format_t audio_parse_format(lua_State *L, int table, bool input, bool hard
             }
         }
     }
+#else
+    (void)input;
+    (void)hardware_default;
 #endif
+    fmt.bytes_per_frame = fmt.channels * (fmt.bits / 8);
+    return fmt;
+}
+
+static audio_format_t parse_format_table(lua_State *L, int table, const audio_format_t *base)
+{
+    audio_format_t fmt = *base;
     fmt.sample_rate = audio_option_integer(L, table, "sample_rate", fmt.sample_rate, 8000, AUDIO_MAX_RATE);
     fmt.channels = audio_option_integer(L, table, "channels", fmt.channels, 1, 2);
-    fmt.bits = audio_option_integer(L, table, "bits", 16, 16, 32);
+    fmt.bits = audio_option_integer(L, table, "bits", fmt.bits, 16, 32);
     if (fmt.bits != 16 && fmt.bits != 32) {
         luaL_error(L, "audio: bits must be 16 or 32");
     }
     fmt.bytes_per_frame = fmt.channels * (fmt.bits / 8);
+    return fmt;
+}
+
+audio_format_t audio_parse_format(lua_State *L, int table, bool input, bool hardware_default)
+{
+    audio_format_t base = audio_default_format(input, hardware_default);
+    return parse_format_table(L, table, &base);
+}
+
+audio_format_t audio_parse_format_field(lua_State *L, int opts, const char *field, bool required, bool require_rate,
+                                        bool require_channels, const audio_format_t *fallback, bool hardware_default)
+{
+    luaL_checktype(L, opts, LUA_TTABLE);
+    audio_format_t base = fallback ? *fallback : audio_default_format(false, hardware_default);
+    lua_getfield(L, opts, field);
+    if (lua_isnil(L, -1)) {
+        lua_pop(L, 1);
+        luaL_argcheck(L, !required, opts, "missing required format table");
+        return base;
+    }
+    luaL_checktype(L, -1, LUA_TTABLE);
+    int tbl = lua_gettop(L);
+    if (require_rate) {
+        lua_getfield(L, tbl, "sample_rate");
+        luaL_checkinteger(L, -1);
+        lua_pop(L, 1);
+    }
+    if (require_channels) {
+        lua_getfield(L, tbl, "channels");
+        luaL_checkinteger(L, -1);
+        lua_pop(L, 1);
+    }
+    audio_format_t fmt = parse_format_table(L, tbl, &base);
+    lua_pop(L, 1);
     return fmt;
 }
 

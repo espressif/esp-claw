@@ -50,7 +50,7 @@ CLAW_TEST_LUA_EMBEDDED(audio_cases_lua);
 CLAW_TEST_LUA_EMBEDDED(audio_ipc_pcm_lua);
 CLAW_TEST_LUA_EMBEDDED(audio_play_stop_replay_lua);
 CLAW_TEST_LUA_EMBEDDED(audio_sample_player_lua);
-CLAW_TEST_LUA_EMBEDDED(audio_analyzer_lua);
+CLAW_TEST_LUA_EMBEDDED(audio_spectrum_lua);
 CLAW_TEST_LUA_EMBEDDED(audio_device_tone_lua);
 CLAW_TEST_LUA_EMBEDDED(audio_record_play_aac_lua);
 
@@ -67,7 +67,7 @@ static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("audio_ipc_pcm.lua", audio_ipc_pcm_lua),
     CLAW_TEST_LUA_SCRIPT("audio_play_stop_replay.lua", audio_play_stop_replay_lua),
     CLAW_TEST_LUA_SCRIPT("audio_sample_player.lua", audio_sample_player_lua),
-    CLAW_TEST_LUA_SCRIPT("audio_analyzer.lua", audio_analyzer_lua),
+    CLAW_TEST_LUA_SCRIPT("audio_spectrum.lua", audio_spectrum_lua),
     CLAW_TEST_LUA_SCRIPT("audio_device_tone.lua", audio_device_tone_lua),
     CLAW_TEST_LUA_SCRIPT("audio_record_play_aac.lua", audio_record_play_aac_lua),
 };
@@ -496,17 +496,17 @@ TEST_CASE("audio player reserves an independent track until closed", "[audio]")
     expect_case("player_lifecycle");
 }
 
-TEST_CASE("audio utils measures level and spectrum", "[audio][utils]")
+TEST_CASE("audio input, meter and spectrum measure level and spectrum", "[audio][analysis]")
 {
-    expect_case("analyzer");
+    expect_case("meter_spectrum");
 }
 
-TEST_CASE("audio utils records an exact-duration WAV file", "[audio][record]")
+TEST_CASE("audio writer records an exact-duration WAV file", "[audio][record]")
 {
     expect_case("record_wav");
 }
 
-TEST_CASE("audio sample_player mixes voices and owns its output", "[audio][sample]")
+TEST_CASE("audio sampler mixes voices and owns its output", "[audio][sample]")
 {
     claw_test_lua_expect_file("audio_sample_player.lua", NULL, CLAW_LUA_JOB_DONE, NULL);
 }
@@ -523,12 +523,12 @@ TEST_CASE("audio input streams PCM into an IPC buffer and reports overruns", "[a
     claw_test_lua_expect_file("audio_ipc_pcm.lua", args, CLAW_LUA_JOB_DONE, "slow_consumer_dropped_bytes");
 }
 
-TEST_CASE("audio_analyzer example reads level and spectrum", "[audio][example]")
+TEST_CASE("audio_spectrum example reads level and spectrum", "[audio][example]")
 {
-    claw_test_lua_expect_file("audio_analyzer.lua", NULL, CLAW_LUA_JOB_DONE, NULL);
+    claw_test_lua_expect_file("audio_spectrum.lua", NULL, CLAW_LUA_JOB_DONE, NULL);
 }
 
-TEST_CASE("audio_device_tone example plays tones", "[audio][example][utils]")
+TEST_CASE("audio_device_tone example plays tones", "[audio][example][tone]")
 {
     claw_test_lua_expect_file("audio_device_tone.lua", NULL, CLAW_LUA_JOB_DONE, NULL);
 }
@@ -543,7 +543,7 @@ TEST_CASE("audio PCM endpoints compose formats, gains, waits and scoped ownershi
     claw_test_lua_expect_file("audio_pcm.lua", NULL, CLAW_LUA_JOB_DONE, "pcm_endpoints_complete");
 }
 
-TEST_CASE("audio production pipeline composes decoder, analyzer and output without underrun", "[audio][production]")
+TEST_CASE("audio production pipeline composes decoder, spectrum and output without underrun", "[audio][production]")
 {
     claw_test_lua_expect_file("audio_production.lua", NULL, CLAW_LUA_JOB_DONE, "\"complete\":true");
 }

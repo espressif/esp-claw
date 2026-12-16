@@ -59,7 +59,7 @@ int lua_audio_pcm_mix(lua_State *L)
 }
 
 /* Phase is normalized to [0, 1); noise carries its PRNG state in that fraction. */
-double audio_tone_render(int16_t *pcm, size_t frames, const audio_format_t *format, double frequency, double gain, int wave, double phase)
+static double audio_tone_render(int16_t *pcm, size_t frames, const audio_format_t *format, double frequency, double gain, int wave, double phase)
 {
     uint32_t noise = (uint32_t)(phase * 4294967296.0);
     double step = frequency / format->sample_rate;
@@ -84,7 +84,7 @@ double audio_tone_render(int16_t *pcm, size_t frames, const audio_format_t *form
     return wave == 3 ? (double)noise / 4294967296.0 : phase;
 }
 
-int audio_tone_wave(lua_State *L, int index)
+static int audio_tone_wave(lua_State *L, int index)
 {
     if (lua_isnoneornil(L, index)) {
         return 0;

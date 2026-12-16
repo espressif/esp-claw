@@ -5,7 +5,7 @@
 #include "lua_module_audio.h"
 #include "audio_core.h"
 #include "audio_encoding.h"
-#include "audio_encoder.h"
+#include "audio_writer.h"
 #include "sdkconfig.h"
 
 static int audio_info(lua_State *L)
@@ -42,12 +42,14 @@ static int audio_info(lua_State *L)
     audio_set_bool(L, "input", input_ready);
     audio_set_bool(L, "output", output_ready);
     audio_set_bool(L, "pcm", true);
-    audio_set_bool(L, "analyzer", true);
+    audio_set_bool(L, "converter", true);
+    audio_set_bool(L, "meter", true);
+    audio_set_bool(L, "spectrum", true);
     audio_set_bool(L, "decoder", true);
-#if CONFIG_AUDIO_DECODER_AAC_SUPPORT || CONFIG_AUDIO_DECODER_OPUS_SUPPORT || CONFIG_AUDIO_DECODER_PCM_SUPPORT || CONFIG_AUDIO_DECODER_G711_SUPPORT
-    audio_set_bool(L, "stream_decoder", true);
+#if CONFIG_AUDIO_DECODER_AAC_SUPPORT || CONFIG_AUDIO_DECODER_OPUS_SUPPORT || CONFIG_AUDIO_DECODER_PCM_SUPPORT || CONFIG_AUDIO_DECODER_G711_SUPPORT || CONFIG_AUDIO_DECODER_MP3_SUPPORT
+    audio_set_bool(L, "decoder", true);
 #else
-    audio_set_bool(L, "stream_decoder", false);
+    audio_set_bool(L, "decoder", false);
 #endif
     lua_newtable(L);
 #if CONFIG_AUDIO_DECODER_AAC_SUPPORT
@@ -63,14 +65,18 @@ static int audio_info(lua_State *L)
     lua_pushliteral(L, "g711a"); lua_rawseti(L, -2, lua_rawlen(L, -2) + 1);
     lua_pushliteral(L, "g711u"); lua_rawseti(L, -2, lua_rawlen(L, -2) + 1);
 #endif
-    lua_setfield(L, -2, "stream_decoder_formats");
-    audio_set_bool(L, "encoder", true);
+#if CONFIG_AUDIO_DECODER_MP3_SUPPORT
+    lua_pushliteral(L, "mp3"); lua_rawseti(L, -2, lua_rawlen(L, -2) + 1);
+#endif
+    lua_setfield(L, -2, "decoder_formats");
+    audio_set_bool(L, "reader", true);
+    audio_set_bool(L, "writer", true);
     audio_set_bool(L, "player", output_ready);
-    audio_set_bool(L, "sample_player", output_ready);
+    audio_set_bool(L, "sampler", output_ready);
 #if CONFIG_AUDIO_ENCODER_AAC_SUPPORT || CONFIG_AUDIO_ENCODER_OPUS_SUPPORT
-    audio_set_bool(L, "stream_encoder", true);
+    audio_set_bool(L, "encoder", true);
 #else
-    audio_set_bool(L, "stream_encoder", false);
+    audio_set_bool(L, "encoder", false);
 #endif
     lua_newtable(L);
 #if CONFIG_AUDIO_ENCODER_AAC_SUPPORT
@@ -79,67 +85,107 @@ static int audio_info(lua_State *L)
 #if CONFIG_AUDIO_ENCODER_OPUS_SUPPORT
     lua_pushliteral(L, "opus"); lua_rawseti(L, -2, lua_rawlen(L, -2) + 1);
 #endif
-    lua_setfield(L, -2, "stream_encoder_formats");
+    lua_setfield(L, -2, "encoder_formats");
     lua_setfield(L, -2, "capabilities");
     return 1;
 }
 
-static int output_volume_set(lua_State *L)
+static int audio_output_volume(lua_State *L)
 {
-    lua_Integer volume = luaL_checkinteger(L, 1);
-    luaL_argcheck(L, volume >= 0 && volume <= 100, 1, "volume must be 0..100");
+    bool set = !lua_isnoneornil(L, 1);
+    lua_Integer volume = set ? luaL_checkinteger(L, 1) : 0;
+    luaL_argcheck(L, !set || (volume >= 0 && volume <= 100), 1, "volume must be 0..100");
 #if CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
     audio_mixer_handle_t mixer = NULL;
     if (audio_hub_get_mixer(&mixer) == ESP_OK) {
-        return audio_ok(L, audio_mixer_set_output_volume(mixer, volume), "io_error");
-    }
-#endif
-    return audio_error(L, ESP_ERR_NOT_FOUND, "not_available");
-}
-
-static int output_volume_get(lua_State *L)
-{
-#if CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
-    audio_mixer_handle_t mixer = NULL;
-    if (audio_hub_get_mixer(&mixer) == ESP_OK) {
-        int volume;
-        esp_err_t err = audio_mixer_get_output_volume(mixer, &volume);
+        if (set) {
+            return audio_ok(L, audio_mixer_set_output_volume(mixer, volume), "io_error");
+        }
+        int current = 0;
+        esp_err_t err = audio_mixer_get_output_volume(mixer, &current);
         if (err != ESP_OK) {
             return audio_error(L, err, "io_error");
         }
-        lua_pushinteger(L, volume);
+        lua_pushinteger(L, current);
         return 1;
     }
 #endif
     return audio_error(L, ESP_ERR_NOT_FOUND, "not_available");
 }
 
-static int input_gain_set(lua_State *L)
+static int audio_input_gain(lua_State *L)
 {
-    lua_Number gain = luaL_checknumber(L, 1);
-    luaL_argcheck(L, isfinite(gain) && gain >= 0 && gain <= AUDIO_CAPTURE_INPUT_GAIN_DB_MAX, 1, "invalid input gain");
+    bool set = !lua_isnoneornil(L, 1);
+    lua_Number gain = set ? luaL_checknumber(L, 1) : 0;
+    luaL_argcheck(L, !set || (isfinite(gain) && gain >= 0 && gain <= AUDIO_CAPTURE_INPUT_GAIN_DB_MAX), 1, "invalid input gain");
 #if CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
     audio_capture_handle_t capture = NULL;
     if (audio_hub_get_capture(&capture) == ESP_OK) {
-        return audio_ok(L, audio_capture_set_input_gain(capture, gain), "io_error");
+        if (set) {
+            return audio_ok(L, audio_capture_set_input_gain(capture, gain), "io_error");
+        }
+        float current = 0;
+        esp_err_t err = audio_capture_get_input_gain(capture, &current);
+        if (err != ESP_OK) {
+            return audio_error(L, err, "io_error");
+        }
+        lua_pushnumber(L, current);
+        return 1;
     }
 #endif
     return audio_error(L, ESP_ERR_NOT_FOUND, "not_available");
 }
 
-static int input_gain_get(lua_State *L)
+static int audio_output_mute(lua_State *L)
 {
+    bool set = !lua_isnoneornil(L, 1);
+    bool mute = false;
+    if (set) {
+        luaL_checktype(L, 1, LUA_TBOOLEAN);
+        mute = lua_toboolean(L, 1);
+    }
 #if CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
-    audio_capture_handle_t capture = NULL;
-    if (audio_hub_get_capture(&capture) == ESP_OK) {
-        float gain;
-        esp_err_t err = audio_capture_get_input_gain(capture, &gain);
+    audio_mixer_handle_t mixer = NULL;
+    if (audio_hub_get_mixer(&mixer) == ESP_OK) {
+        if (set) {
+            return audio_ok(L, audio_mixer_set_output_mute(mixer, mute), "io_error");
+        }
+        esp_err_t err = audio_mixer_get_output_mute(mixer, &mute);
         if (err != ESP_OK) {
             return audio_error(L, err, "io_error");
         }
-        lua_pushnumber(L, gain);
+        lua_pushboolean(L, mute);
         return 1;
     }
+#else
+    (void)mute;
+#endif
+    return audio_error(L, ESP_ERR_NOT_FOUND, "not_available");
+}
+
+static int audio_input_mute(lua_State *L)
+{
+    bool set = !lua_isnoneornil(L, 1);
+    bool mute = false;
+    if (set) {
+        luaL_checktype(L, 1, LUA_TBOOLEAN);
+        mute = lua_toboolean(L, 1);
+    }
+#if CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
+    audio_capture_handle_t capture = NULL;
+    if (audio_hub_get_capture(&capture) == ESP_OK) {
+        if (set) {
+            return audio_ok(L, audio_capture_set_input_mute(capture, mute), "io_error");
+        }
+        esp_err_t err = audio_capture_get_input_mute(capture, &mute);
+        if (err != ESP_OK) {
+            return audio_error(L, err, "io_error");
+        }
+        lua_pushboolean(L, mute);
+        return 1;
+    }
+#else
+    (void)mute;
 #endif
     return audio_error(L, ESP_ERR_NOT_FOUND, "not_available");
 }
@@ -148,21 +194,28 @@ int luaopen_audio(lua_State *L)
 {
     audio_register_input(L);
     audio_register_output(L);
-    audio_register_analyzer(L);
-    audio_register_decoder(L);
-    audio_register_sample_player(L);
-    audio_register_stream_encoder(L);
-    audio_register_stream_decoder(L);
+    audio_register_converter(L);
+    audio_register_meter(L);
+    audio_register_spectrum(L);
+    audio_register_reader(L);
+    audio_register_player(L);
+    audio_register_sampler(L);
     audio_register_encoder(L);
+    audio_register_decoder(L);
+    audio_register_writer(L);
     static const luaL_Reg functions[] = {
-        {"stream_decoder", lua_audio_stream_decoder_new},
-        {"encoder", lua_audio_encoder_new}, {"stream_encoder", lua_audio_stream_encoder_new}, {"sample_player", lua_audio_sample_player_new}, {"decoder", lua_audio_decoder_new}, {"analyzer", lua_audio_analyzer_new}, {"info", audio_info}, {"open_input", lua_audio_input_new}, {"open_output", lua_audio_output_new},
-        {"set_output_volume", output_volume_set}, {"get_output_volume", output_volume_get},
-        {"set_input_gain", input_gain_set}, {"get_input_gain", input_gain_get}, {NULL, NULL},
+        {"decoder", lua_audio_decoder_new}, {"encoder", lua_audio_encoder_new},
+        {"converter", lua_audio_converter_new}, {"meter", lua_audio_meter_new},
+        {"spectrum", lua_audio_spectrum_new},
+        {"reader", lua_audio_reader_new}, {"writer", lua_audio_writer_new},
+        {"player", lua_audio_player_new}, {"sampler", lua_audio_sampler_new},
+        {"open_input", lua_audio_input_new}, {"open_output", lua_audio_output_new},
+        {"info", audio_info}, {"output_volume", audio_output_volume},
+        {"output_mute", audio_output_mute}, {"input_gain", audio_input_gain},
+        {"input_mute", audio_input_mute}, {NULL, NULL},
     };
     luaL_newlib(L, functions);
     audio_register_pcm(L);
-    audio_register_utils(L);
     return 1;
 }
 

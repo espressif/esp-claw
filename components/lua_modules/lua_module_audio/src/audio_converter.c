@@ -353,3 +353,216 @@ esp_err_t audio_converter_finish(audio_converter_t *c, uint8_t **out, uint32_t *
     c->finished = true;
     return ESP_OK;
 }
+
+typedef struct {
+    claw_lua_guard_t guard;
+    audio_converter_t converter;
+    audio_format_t src;
+    audio_format_t dst;
+    uint8_t *pending;
+    size_t pending_bytes;
+    size_t pending_offset;
+    size_t block_bytes;
+    uint64_t consumed;
+    uint64_t produced;
+    esp_err_t error;
+    bool opened;
+    bool ending;
+    bool tail_done;
+} lua_converter_t;
+
+static lua_converter_t *check_converter(lua_State *L)
+{
+    lua_converter_t *c = luaL_checkudata(L, 1, AUDIO_CONVERTER_META);
+    luaL_argcheck(L, c->opened, 1, "converter is closed");
+    return c;
+}
+
+static void converter_release(claw_lua_guard_t *guard)
+{
+    lua_converter_t *c = (lua_converter_t *)guard;
+    audio_converter_destroy(&c->converter);
+    c->pending = NULL;
+    c->pending_bytes = c->pending_offset = 0;
+    c->opened = false;
+    claw_lua_guard_detach(guard);
+}
+
+static int converter_close(lua_State *L)
+{
+    converter_release(&((lua_converter_t *)luaL_checkudata(L, 1, AUDIO_CONVERTER_META))->guard);
+    return audio_ok(L, ESP_OK, "io_error");
+}
+
+int lua_audio_converter_new(lua_State *L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    audio_format_t src = audio_parse_format_field(L, 1, "input", true, true, false, NULL, false);
+    audio_format_t dst = audio_parse_format_field(L, 1, "output", false, false, false, &src, false);
+
+    lua_converter_t *c = lua_newuserdata(L, sizeof(*c));
+    memset(c, 0, sizeof(*c));
+    luaL_setmetatable(L, AUDIO_CONVERTER_META);
+    claw_lua_guard_attach(L, &c->guard, "audio.converter", converter_release);
+    c->src = src;
+    c->dst = dst;
+    c->block_bytes = (size_t)src.sample_rate * AUDIO_PCM_BLOCK_MS / 1000 * src.bytes_per_frame;
+    if (!c->block_bytes) {
+        c->block_bytes = src.bytes_per_frame;
+    }
+    esp_err_t err = audio_converter_create(&c->converter, &c->src, &c->dst);
+    if (err == ESP_OK) {
+        err = audio_converter_prepare(&c->converter, (uint32_t)c->block_bytes);
+    }
+    if (err != ESP_OK) {
+        converter_release(&c->guard);
+        return audio_error(L, err, "io_error");
+    }
+    c->opened = true;
+    return 1;
+}
+
+static int converter_convert_into(lua_State *L)
+{
+    lua_converter_t *c = check_converter(L);
+    size_t bytes = 0;
+    const uint8_t *data = audio_bytes(L, 2, 4, c->src.bytes_per_frame, &bytes);
+    luaL_argcheck(L, bytes <= AUDIO_MAX_IO_BYTES, 2, "PCM input block is too large");
+    claw_lua_buffer_handle_t out_buf = claw_lua_buffer_check(L, 3);
+    size_t capacity = claw_lua_buffer_capacity(out_buf);
+    capacity -= capacity % c->dst.bytes_per_frame;
+    luaL_argcheck(L, capacity >= c->dst.bytes_per_frame, 3, "output must fit a PCM frame");
+    if (c->error != ESP_OK || (c->ending && bytes > 0)) {
+        return audio_error(L, ESP_ERR_INVALID_STATE, "io_error");
+    }
+    uint8_t *out = claw_lua_buffer_data(out_buf);
+    size_t consumed = 0, produced = 0;
+    if (c->converter.bypass) {
+        size_t count = bytes < capacity ? bytes : capacity;
+        if (count) {
+            memcpy(out, data, count);
+        }
+        consumed = produced = count;
+        if (c->ending && bytes == 0) {
+            c->tail_done = true;
+        }
+        claw_lua_runtime_check_interrupt(L);
+    } else {
+        while (produced < capacity) {
+            claw_lua_runtime_check_interrupt(L);
+            if (c->pending_offset < c->pending_bytes) {
+                size_t count = c->pending_bytes - c->pending_offset;
+                if (count > capacity - produced) {
+                    count = capacity - produced;
+                }
+                memcpy(out + produced, c->pending + c->pending_offset, count);
+                c->pending_offset += count;
+                produced += count;
+            } else if (consumed < bytes) {
+                size_t count = bytes - consumed;
+                if (count > c->block_bytes) {
+                    count = c->block_bytes;
+                }
+                uint8_t *converted = NULL;
+                uint32_t out_bytes = 0;
+                c->error = audio_converter_process(&c->converter, data + consumed, (uint32_t)count, &converted, &out_bytes);
+                if (c->error == ESP_OK) {
+                    consumed += count;
+                    c->pending = converted;
+                    c->pending_bytes = out_bytes;
+                    c->pending_offset = 0;
+                }
+            } else if (c->ending && !c->tail_done) {
+                uint8_t *tail = NULL;
+                uint32_t tail_bytes = 0;
+                c->error = audio_converter_finish(&c->converter, &tail, &tail_bytes);
+                if (c->error == ESP_OK) {
+                    c->pending = tail;
+                    c->pending_bytes = tail_bytes;
+                    c->pending_offset = 0;
+                    c->tail_done = true;
+                }
+            } else {
+                break;
+            }
+            if (c->error != ESP_OK) {
+                c->consumed += consumed;
+                c->produced += produced;
+                return audio_error(L, c->error, "io_error");
+            }
+        }
+    }
+    c->consumed += consumed;
+    c->produced += produced;
+    lua_pushinteger(L, (lua_Integer)consumed);
+    lua_pushinteger(L, (lua_Integer)produced);
+    return 2;
+}
+
+static int converter_finish(lua_State *L)
+{
+    lua_converter_t *c = check_converter(L);
+    if (c->error != ESP_OK) {
+        return audio_error(L, ESP_ERR_INVALID_STATE, "io_error");
+    }
+    c->ending = true;
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+static int converter_reset(lua_State *L)
+{
+    lua_converter_t *c = check_converter(L);
+    audio_converter_destroy(&c->converter);
+    c->pending = NULL;
+    c->pending_bytes = c->pending_offset = 0;
+    c->consumed = c->produced = 0;
+    c->ending = c->tail_done = false;
+    c->error = audio_converter_create(&c->converter, &c->src, &c->dst);
+    if (c->error == ESP_OK) {
+        c->error = audio_converter_prepare(&c->converter, (uint32_t)c->block_bytes);
+    }
+    if (c->error != ESP_OK) {
+        audio_converter_destroy(&c->converter);
+        return audio_error(L, c->error, "io_error");
+    }
+    return audio_ok(L, ESP_OK, "io_error");
+}
+
+static int converter_info(lua_State *L)
+{
+    lua_converter_t *c = check_converter(L);
+    lua_newtable(L);
+    lua_audio_push_format(L, &c->src);
+    lua_setfield(L, -2, "input");
+    lua_audio_push_format(L, &c->dst);
+    lua_setfield(L, -2, "output");
+    return 1;
+}
+
+static int converter_status(lua_State *L)
+{
+    lua_converter_t *c = check_converter(L);
+    bool eof = c->ending && (c->converter.bypass || (c->tail_done && c->pending_offset == c->pending_bytes));
+    const char *state = c->error != ESP_OK ? "failed" : eof ? "finished" : c->ending ? "finishing" : "open";
+    lua_newtable(L);
+    lua_pushstring(L, state);
+    lua_setfield(L, -2, "state");
+    audio_set_bool(L, "eof", eof && c->error == ESP_OK);
+    audio_set_count(L, "pending_bytes", c->pending_bytes - c->pending_offset);
+    audio_set_count(L, "pending_input_bytes", c->converter.bypass ? 0 : (uint64_t)c->converter.pending_frames * c->src.bytes_per_frame);
+    audio_set_count(L, "consumed_bytes", c->consumed);
+    audio_set_count(L, "produced_bytes", c->produced);
+    lua_pushstring(L, esp_err_to_name(c->error));
+    lua_setfield(L, -2, "last_error");
+    return 1;
+}
+
+void audio_register_converter(lua_State *L)
+{
+    static const luaL_Reg methods[] = {
+        {"convert_into", converter_convert_into}, {"finish", converter_finish}, {"reset", converter_reset},
+        {"info", converter_info}, {"status", converter_status}, {"close", converter_close}, {NULL, NULL},
+    };
+    audio_create_meta(L, AUDIO_CONVERTER_META, methods, converter_close, NULL);
+}

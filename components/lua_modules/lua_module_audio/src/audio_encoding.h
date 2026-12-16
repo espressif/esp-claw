@@ -9,6 +9,7 @@
 
 typedef enum { AUDIO_ENCODING_WAV, AUDIO_ENCODING_AAC, AUDIO_ENCODING_OPUS } audio_encoding_kind_t;
 typedef enum { AUDIO_ENCODING_OPEN, AUDIO_ENCODING_FINISHED, AUDIO_ENCODING_FAILED } audio_encoding_state_t;
+typedef enum { AUDIO_OPUS_APP_VOIP = 0, AUDIO_OPUS_APP_AUDIO = 1, AUDIO_OPUS_APP_LOWDELAY = 2 } audio_opus_application_t;
 
 typedef struct {
     audio_encoding_kind_t kind;
@@ -16,6 +17,11 @@ typedef struct {
     audio_format_t output;
     uint32_t bitrate;
     uint32_t frame_ms;
+    audio_opus_application_t application;
+    uint8_t complexity;
+    bool vbr;
+    bool fec;
+    bool dtx;
 } audio_encoding_config_t;
 
 typedef struct {
@@ -42,5 +48,6 @@ size_t audio_encoding_block_bytes(audio_encoding_handle_t encoding);
 audio_encoding_config_t audio_encoding_options(lua_State *L, int index, audio_encoding_kind_t kind, const audio_format_t *input);
 const char *audio_encoding_name(audio_encoding_kind_t kind);
 int audio_encoding_info(lua_State *L, audio_encoding_handle_t encoding);
-void audio_register_stream_encoder(lua_State *L);
-int lua_audio_stream_encoder_new(lua_State *L);
+int audio_encoding_status(lua_State *L, audio_encoding_handle_t encoding);
+void audio_register_encoder(lua_State *L);
+int lua_audio_encoder_new(lua_State *L);
