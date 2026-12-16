@@ -24,7 +24,7 @@ static bool invalid_rule(router_rule_error_t *detail, const char *scope, const c
         } else {
             strlcpy(detail->field, scope[0] ? scope : field, sizeof(detail->field));
         }
-        detail->message = message;
+        strlcpy(detail->message, message ? message : "", sizeof(detail->message));
     }
     return false;
 }
@@ -61,8 +61,12 @@ static bool string_field(const cJSON *object, const char *key, size_t max, bool 
     if (!cJSON_IsString(v) || (required && !v->valuestring[0])) {
         return invalid_rule(detail, scope, key, required ? "Expected a non-empty string" : "Expected a string");
     }
-    return strlen(v->valuestring) <= max ||
-           invalid_rule(detail, scope, key, "String exceeds the field length limit");
+    if (strlen(v->valuestring) > max) {
+        char msg[ROUTER_ERROR_MESSAGE_BYTES];
+        snprintf(msg, sizeof(msg), "String exceeds the %zu-byte length limit", max);
+        return invalid_rule(detail, scope, key, msg);
+    }
+    return true;
 }
 
 static bool bool_field(const cJSON *object, const char *key, const char *scope, router_rule_error_t *detail)
@@ -171,7 +175,8 @@ static bool valid_rule(claw_event_router_handle_t h, const cJSON *r, router_rule
         "event_type", "event_key", "source", "channel", "chat_id", "content_type", "text", "text_match_rule", NULL,
     };
     if (!object_fields(r, fields, "", detail) || !string_field(r, "id", ROUTER_ID_BYTES - 1, true, "", detail) ||
-            !string_field(r, "description", 159, false, "", detail) || !string_field(r, "ack", 255, false, "", detail) ||
+            !string_field(r, "description", ROUTER_DESCRIPTION_MAX_BYTES, false, "", detail) ||
+            !string_field(r, "ack", 255, false, "", detail) ||
             !bool_field(r, "enabled", "", detail) || !bool_field(r, "consume_on_match", "", detail)) {
         return false;
     }

@@ -917,6 +917,13 @@ TEST_CASE("runtime file jobs see the reviewed standard library surface", "[runti
     };
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_context, id));
     free(wait_job(runtime, id, &s_context, CLAW_LUA_JOB_DONE));
+    const claw_lua_request_t bad_args_request = {
+        .code = "return true", .args_json = "\"not_an_object\"", .timeout_ms = RUNTIME_FILE_JOB_TIMEOUT_MS, .timeout_set = true
+    };
+    char *bad_args_result = submit_wait(runtime, &bad_args_request, &s_context, CLAW_LUA_JOB_FAILED);
+    TEST_ASSERT_NOT_NULL_MESSAGE(strstr(bad_args_result, "args must decode to a JSON object/table"), bad_args_result);
+    free(bad_args_result);
+    bad_args_result = NULL;
     // A script replacing the file finalizer must not keep runtime slots after its job ends.
     char *leak = NULL;
     TEST_ASSERT(asprintf(&leak, "local mt=getmetatable(io.stdout); mt.__gc=function() end; mt.__close=mt.__gc; "

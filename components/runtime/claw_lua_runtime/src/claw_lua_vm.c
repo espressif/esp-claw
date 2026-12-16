@@ -642,7 +642,9 @@ static int vm_main(lua_State *L)
     claw_lua_runtime_load_modules(vm->call.runtime, L);
     if (vm->call.request->args_json) {
         claw_lua_json_decode(L, vm->call.request->args_json, strlen(vm->call.request->args_json));
-        luaL_checktype(L, -1, LUA_TTABLE);
+        if (!lua_istable(L, -1)) {
+            return luaL_error(L, "args must decode to a JSON object/table, got %s", luaL_typename(L, -1));
+        }
     } else {
         lua_newtable(L);
     }

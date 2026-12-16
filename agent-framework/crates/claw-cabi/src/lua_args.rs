@@ -10,6 +10,14 @@ pub(crate) const MAX_INLINE_BYTES: usize = 16 * 1024;
 pub(crate) const MAX_WAIT_MS: u32 = 10_000;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(crate) struct ShellArgs {
+    pub command: String,
+    pub cwd: Option<String>,
+    pub timeout_ms: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct ExecArgs {
     pub code: Option<String>,
     pub path: Option<String>,
@@ -87,6 +95,16 @@ pub(crate) fn selector(job_id: Option<&str>, name: Option<&str>) -> ToolResult<C
 
 pub(crate) fn args_json(value: Option<Box<RawValue>>) -> ToolResult<Option<CString>> {
     value
-        .map(|value| cstring(value.get(), MAX_SCRIPT_BYTES, "args"))
+        .map(|value| {
+            // Reject stringified or non-object JSON before entering the Lua VM.
+            let trimmed = value.get().trim_start();
+            if trimmed.starts_with('"') {
+                return invalid("args must be a JSON object, not a JSON string");
+            }
+            if !trimmed.starts_with('{') {
+                return invalid("args must be a JSON object");
+            }
+            cstring(value.get(), MAX_SCRIPT_BYTES, "args")
+        })
         .transpose()
 }

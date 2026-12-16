@@ -28,12 +28,14 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
 ## Command line
 
 - Single quotes, double quotes (with `\"` and `\\` escapes) and backslashes quote text. Unquoted
-  `*` and `?` in the last path component expand to sorted entries; unmatched globs stay literal.
+  `*` and `?` in the last path component expand to sorted entries (trailing `/` matches directories
+  only); unmatched globs stay literal.
 - `|` pipes output (at most 256 KiB between commands); `;`, newlines, `&&` and `||` chain commands
   by exit status. `<`, `>`, `>>`, `2>`, `2>>`, `2>&1` and `>&2` apply left to right before the
   command runs; `/dev/null` discards. `#` starts a comment.
-- `&`, here-documents, unquoted `$`, backticks and parentheses are rejected; quote patterns such as
-  `'end$'`. `cd` changes the directory for later commands of the same call.
+- `&`, here-documents, shell loops/conditionals (`for`, `while`, `until`, `if`, `case`), unquoted
+  `$`, backticks and parentheses are rejected; quote patterns such as `'end$'`. `cd` changes the
+  directory for later commands of the same call.
 - Exit status: 0 success, 1 failure (`grep` without a match too), 2 syntax error or unsupported
   feature, 127 unknown command.
 - Output is kept to 7/8 of `runtime.context().max_inline_result_bytes`, leaving room for JSON
@@ -47,11 +49,12 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
 
 ## Commands
 
-- Files: `pwd`, `cd`, `ls [-alh]`, `cat [-n]`, `head [-n N | -N] [-c BYTES]`,
+- Files: `pwd`, `cd`, `ls [-alhR]`, `cat [-n]`, `head [-n N | -N] [-c BYTES]`,
   `tail [-n N | -n +K | -N] [-c +K]`, `wc [-lwc]`, `mkdir [-p]`, `rm [-rf]`, `touch`,
-  `cp SOURCE... DEST` (files only), `mv SOURCE... DEST` (keeps an existing destination), `df [-h]`.
+  `cp SOURCE... DEST` (files only), `mv SOURCE... DEST` (keeps an existing destination), `df [-h]`,
+  `du [-sh]`.
 - Text: `echo [-n]`, `grep [-ivnclqowhHFEPr] [-m N] [-A N] [-B N] [-C N] [-e PATTERN]... [PATTERN]`,
-  `sed [-n] [-i] [-E] [-e SCRIPT]... [SCRIPT]`, `sort [-rnu] [-k N[,M]] [-t SEP]`,
+  `sed [-n] [-i] [-E] [-e SCRIPT]... [SCRIPT]`, `sort [-rnuh] [-k N[,M]] [-t SEP]`,
   `find [PATH...] [-name GLOB] [-iname GLOB] [-type f|d] [-maxdepth N] [-print]`, `uniq [-cd]`,
   `cut -f LIST [-d SEP] | -c LIST`, `hexdump [-C] [-n LEN]`.
 - Control: `true`, `false`, `sleep SECONDS`, `test`/`[ ]` with `-e -f -d -s -n -z`, `=`, `!=`, `!`.
@@ -63,8 +66,8 @@ return require("sh").run("grep -n -i error logs/app.log | tail -n 20") -- relati
   `curl [-sSfLiIO] [-o FILE] [-X METHOD] [-H 'NAME: VALUE']... [-d DATA|@FILE] [-m SECONDS] URL`,
   `wget [-q] [-O FILE] [-T SECONDS] URL`.
 
-Text commands take files, or read the pipeline input when given none or `-`. `find` and `grep -r`
-print absolute paths, descend at most 16 levels and fail beyond 4096 entries. `sort -k N` keys on
+Text commands take files, or read the pipeline input when given none or `-`. `find`, `ls -R`, `du` and `grep -r`
+descend at most 16 levels and fail beyond 4096 entries. `sort -k N` keys on
 fields N to the end of the line.
 
 ### Patterns

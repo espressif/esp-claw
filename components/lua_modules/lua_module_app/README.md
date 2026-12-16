@@ -10,7 +10,9 @@
 | `app.remove(id)` | Remove a runtime package. Each removal through `lua_exec` requires user confirmation. |
 | `app.install_staged(id)` | Install the current job's staged package and return its revision. |
 | `app.staged_revision()` | Return the current job's staged package revision. |
-| `app.list()` | Return installed App registry entries (`app_id`, `display_name`, `manage_mode`, `directory`, `entry`, `run_mode`, `visible`). |
+| `app.list()` | Return installed App registry entries (`app_id`, `display_name`, `manage_mode`, `directory`, `entry`, `run_mode`, `visible`, `running`). |
+| `app.start(id, opts?)` | Launch an installed App with the desktop Launcher lifecycle; return `{app_id, job_id, status="accepted"}` or `nil, err`. |
+| `app.stop(id?)` | Stop a running desktop App (`id`, or the active foreground App when omitted); return `{app_id, status="stopping"}` or `nil, err`. |
 | `app.revision(id)` | Return a package's published revision. |
 | `app.send_command(target_id, command, payload?, opts?)` | Send a command and return an admission receipt. |
 | `app.receive_command()` | Take the next command from the running App's inbox. |
@@ -23,7 +25,9 @@ A foreground or background App can call `app.send_command(target_id, command, pa
 
 The target root waits for `"inbox"`, takes `app.receive_command()` and processes `command` and `payload`. Use `app.reply(message.command_id, value)` when a reply was requested. The sender queries `app.command_result(id)` for `status` and the optional reply `value`. Messages stay with the original target instance. An offline target returns `not_running`, a full inbox returns `full` and an unauthorized source returns `denied`. An accepted message may still end with `not_delivered` or `unknown` if the target exits. Check the application's actual state before repeating a command with side effects.
 
-`app.list()` returns an array of `{app_id, display_name, manage_mode, directory, entry, run_mode, visible}` where `manage_mode` is `"runtime"` or `"readonly"` and `run_mode` is `"foreground"` or `"background"`. Store Apps are installed, updated and removed through the [`pkg` module](../lua_module_pkg/README.md).
+`app.list()` returns an array of `{app_id, display_name, manage_mode, directory, entry, run_mode, visible, running}` where `manage_mode` is `"runtime"` or `"readonly"`, `run_mode` is `"foreground"` or `"background"`, and `running` indicates whether an instance is currently active. Store Apps are installed, updated and removed through the [`pkg` module](../lua_module_pkg/README.md).
+
+`app.start(id, opts?)` launches an installed App through the shared desktop Launcher host context (using its manifest default `args` unless `opts.args` overrides them). By default `opts.replace` is `true`, replacing any active foreground desktop App so Agent-opened Apps and touch-launched Apps switch seamlessly; pass `{replace = false}` to fail with `code = "busy"` when a foreground App is already running. `app.stop(id?)` cancels a running desktop App (or the current foreground desktop App when `id` is omitted, returning to home). Both functions return `{app_id, ...}` or `nil, {code, message}`, require no confirmation prompt, and are rejected with `code = "denied"` from inside running Apps or MCP scripts.
 
 `require("app").publish(id)` validates a complete existing DATA App package and
 refreshes its native registry. `require("app").remove(id)` removes a runtime package and
@@ -37,9 +41,9 @@ Calls block until the registry operation finishes; a busy registry can return a 
 Deletion may be partial if storage fails; do not automatically retry an entire script.
 
 ```lua
-return require("app").publish("example_app")
+return require("app").start("hello_app")
 ```
-App publication does not launch the App.
+App publication (`app.publish`) updates the registry only and does not launch the App.
 
 ## MCP App development
 

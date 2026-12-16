@@ -13,15 +13,26 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#define APP_SERVICE_REPLACE_WAIT_US 500000
+#define APP_SERVICE_REPLACE_WAIT_US 1500000
 #define APP_SERVICE_LOCK_MS 1000
+#define APP_SERVICE_ID_BYTES 64
+#define APP_SERVICE_DESKTOP_PRINCIPAL "launcher"
 #define APP_REPLY_LIMIT 32
 #define APP_REPLY_TIMEOUT_US (30LL * 1000000)
 static const char command_type;
 
+static const claw_execution_context_t s_desktop_context = {
+    .source = CLAW_EXECUTION_SERVICE,
+    .approval_policy = CLAW_APPROVAL_DENY,
+    .principal = APP_SERVICE_DESKTOP_PRINCIPAL,
+};
+
 typedef struct app_instance_t {
     struct app_instance_t *next;
     char *id;
+    char *principal;
+    claw_execution_source_t source;
+    uint64_t session_id;
     claw_lua_job_id_t job;
     claw_lua_ipc_handle_t endpoint;
     cJSON *commands;
@@ -44,6 +55,7 @@ struct claw_app_service_t {
     uint64_t next_id;
     char outgoing[CLAW_APP_COMMAND_BYTES + 1]; // Owned by commands_lock, including the encoder's NUL.
 };
+static app_instance_t *find_instance(claw_app_service_handle_t h, const char *id, bool by_job);
 typedef struct {
     const char *id;
     char *directory, *entry, *args;
@@ -56,8 +68,16 @@ static void instance_free(app_instance_t *instance)
     }
     claw_lua_ipc_release(instance->endpoint);
     cJSON_Delete(instance->commands);
+    free(instance->principal);
     free(instance->id);
     free(instance);
+}
+
+static bool instance_owned(const app_instance_t *instance, const claw_execution_context_t *context)
+{
+    return instance && context && context->principal && instance->principal &&
+           instance->source == context->source && instance->session_id == context->session_id &&
+           !strcmp(instance->principal, context->principal);
 }
 
 static void reply_free(command_reply_t *reply)
@@ -213,6 +233,11 @@ static esp_err_t append(const app_registry_entry_t *entry, void *ctx)
     return ESP_OK;
 }
 
+const claw_execution_context_t *claw_app_service_desktop_context(void)
+{
+    return &s_desktop_context;
+}
+
 esp_err_t claw_app_service_list(claw_app_service_handle_t h, char **out_json)
 {
     if (!h || !out_json) {
@@ -221,6 +246,20 @@ esp_err_t claw_app_service_list(claw_app_service_handle_t h, char **out_json)
     *out_json = NULL;
     cJSON *items = cJSON_CreateArray();
     esp_err_t err = items ? app_registry_foreach(append, items) : ESP_ERR_NO_MEM;
+    if (err == ESP_OK) {
+        xSemaphoreTake(h->commands_lock, portMAX_DELAY);
+        prune(h);
+        cJSON *item;
+        cJSON_ArrayForEach(item, items) {
+            const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "app_id"));
+            bool running = id && find_instance(h, id, false) != NULL;
+            if (!cJSON_AddBoolToObject(item, "running", running)) {
+                err = ESP_ERR_NO_MEM;
+                break;
+            }
+        }
+        xSemaphoreGive(h->commands_lock);
+    }
     if (err == ESP_OK) {
         *out_json = cJSON_PrintUnformatted(items);
         if (!*out_json) {
@@ -241,8 +280,13 @@ esp_err_t claw_app_service_start(claw_app_service_handle_t h, const char *id, co
         return ESP_ERR_TIMEOUT;
     }
     app_instance_t *instance = calloc(1, sizeof(*instance));
+    if (instance) {
+        instance->source = context->source;
+        instance->session_id = context->session_id;
+        instance->principal = context->principal ? strdup(context->principal) : NULL;
+    }
     app_lookup_t entry = {.id = id, .instance = instance};
-    esp_err_t err = instance ? app_registry_foreach(lookup, &entry) : ESP_ERR_NO_MEM;
+    esp_err_t err = (instance && instance->principal) ? app_registry_foreach(lookup, &entry) : ESP_ERR_NO_MEM;
     if (err == ESP_OK && !entry.entry) {
         err = ESP_ERR_NOT_FOUND;
     }
@@ -267,7 +311,7 @@ esp_err_t claw_app_service_start(claw_app_service_handle_t h, const char *id, co
                 if (strcmp(i->id, id) && (instance->background || i->background)) {
                     continue;
                 }
-                if (replace && !instance->background) {
+                if (replace && !instance->background && instance_owned(i, context)) {
                     claw_lua_runtime_cancel(h->runtime, i->job, context);
                 }
                 err = CLAW_LUA_ERR_BUSY;
@@ -291,6 +335,53 @@ esp_err_t claw_app_service_start(claw_app_service_handle_t h, const char *id, co
     }
     instance_free(instance);
     lookup_free(&entry);
+    xSemaphoreGive(h->lock);
+    return err;
+}
+
+esp_err_t claw_app_service_stop(claw_app_service_handle_t h, const char *id,
+                                const claw_execution_context_t *context, char *stopped_id, size_t stopped_size)
+{
+    if (stopped_id && stopped_size) {
+        stopped_id[0] = '\0';
+    }
+    if (!h || !context || (id && !app_registry_id_is_valid(id))) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (xSemaphoreTake(h->lock, pdMS_TO_TICKS(APP_SERVICE_LOCK_MS)) != pdTRUE) {
+        return ESP_ERR_TIMEOUT;
+    }
+    xSemaphoreTake(h->commands_lock, portMAX_DELAY);
+    prune(h);
+    app_instance_t *target = id ? find_instance(h, id, false) : NULL;
+    if (!id) {
+        for (app_instance_t *i = h->instances; i; i = i->next) {
+            if (!i->background) {
+                target = i;
+                break;
+            }
+        }
+    }
+    if (!target) {
+        xSemaphoreGive(h->commands_lock);
+        xSemaphoreGive(h->lock);
+        return ESP_ERR_NOT_FOUND;
+    }
+    if (!instance_owned(target, context)) {
+        xSemaphoreGive(h->commands_lock);
+        xSemaphoreGive(h->lock);
+        return ESP_ERR_NOT_ALLOWED;
+    }
+    claw_lua_job_id_t job;
+    char found_id[APP_SERVICE_ID_BYTES];
+    memcpy(job, target->job, sizeof(job));
+    snprintf(found_id, sizeof(found_id), "%s", target->id);
+    xSemaphoreGive(h->commands_lock);
+
+    esp_err_t err = claw_lua_runtime_cancel(h->runtime, job, context);
+    if (err == ESP_OK && stopped_id && stopped_size) {
+        snprintf(stopped_id, stopped_size, "%s", found_id);
+    }
     xSemaphoreGive(h->lock);
     return err;
 }

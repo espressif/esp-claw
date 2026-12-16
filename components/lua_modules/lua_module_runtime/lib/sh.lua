@@ -14,6 +14,7 @@ local STATUS_FAILURE = core.STATUS_FAILURE
 local STATUS_USAGE = core.STATUS_USAGE
 local STATUS_NOT_FOUND = 127
 local DEV_NULL = "/dev/null"
+local UNSUPPORTED_KEYWORDS = {["for"] = true, ["while"] = true, ["until"] = true, ["if"] = true, ["case"] = true}
 
 local Full = {}
 
@@ -79,7 +80,7 @@ core.command("help", "help [COMMAND]", function(_, args, _, out)
     for _, name in ipairs(core.order) do
         out:line(commands[name].usage)
     end
-    out:line("Join commands with |, ;, && or ||; redirect with >, >>, <, 2> or 2>&1. Relative paths start at pwd.")
+    out:line("Join commands with |, ;, && or ||; redirect with >, >>, <, 2> or 2>&1. No shell loops (for/while/if) or $var expansion. Relative paths start at pwd.")
 end)
 
 -- Longest first so "2>&1" wins over "2>" and ">>" over ">".
@@ -215,19 +216,21 @@ local function parse_line(tokens)
     return list
 end
 
--- Expand unquoted * and ? in the last path component; an unmatched glob stays literal.
+-- Expand unquoted * and ? in the last path component; trailing "/" restricts matches to directories.
 local function expand(ctx, words)
     local argv = {}
     for _, word in ipairs(words) do
-        local dir, name = word.text:match("^(.*/)([^/]*)$")
-        dir, name = dir or "", name or word.text
+        local target = word.text:sub(-1) == "/" and word.text:match("^(.-)/*$") or word.text
+        local dirs_only = target ~= "" and target ~= word.text
+        local dir, name = target:match("^(.*/)([^/]*)$")
+        dir, name = dir or "", name or target
         local before = #argv
         if word.glob and not dir:find("[*?]") and name:find("[*?]") then
             local path = core.resolve(ctx, dir == "" and "." or dir)
             local entry = ctx.storage.stat(path)
             for _, child in ipairs(entry and entry.type == "dir" and core.listdir(ctx, "sh", path) or {}) do
-                if child.name:find(core.glob_pattern(name)) and (child.name:sub(1, 1) ~= "." or name:sub(1, 1) == ".") then
-                    argv[#argv + 1] = dir .. child.name
+                if (not dirs_only or child.type == "dir") and child.name:find(core.glob_pattern(name)) and (child.name:sub(1, 1) ~= "." or name:sub(1, 1) == ".") then
+                    argv[#argv + 1] = dir .. child.name .. (dirs_only and "/" or "")
                 end
             end
         end
@@ -239,10 +242,13 @@ local function expand(ctx, words)
 end
 
 -- storage raises for paths outside the runtime policy; report those as command failures.
-local function checked(fn)
+local function checked(fn, root)
     return function(path, ...)
         local ok, result, detail = pcall(fn, path, ...)
         if not ok then
+            if path == "/" and root then
+                fail("cannot access '/': %s (use %s or /system instead)", tostring(result), root)
+            end
             fail("cannot access '%s': %s", tostring(path), tostring(result))
         end
         return result, detail
@@ -251,11 +257,12 @@ end
 
 local function new_context(options)
     local storage = core.need("storage", "sh")
-    local cwd = options.cwd or storage.get_root_dir()
+    local root = storage.get_root_dir()
+    local cwd = options.cwd or root
     if type(cwd) ~= "string" or cwd:sub(1, 1) ~= "/" then
         fail("sh: cwd must be an absolute path")
     end
-    local guarded = setmetatable({stat = checked(storage.stat), remove_tree = checked(storage.remove_tree)}, {__index = storage})
+    local guarded = setmetatable({stat = checked(storage.stat, root), remove_tree = checked(storage.remove_tree, root)}, {__index = storage})
     return {storage = guarded, cwd = core.normalize(cwd)}
 end
 
@@ -294,6 +301,9 @@ local function run_stage(ctx, stage, input, out)
         input = redirect(ctx, stage.redirects or {}, streams, files) or input
         local entry = commands[name]
         if not entry then
+            if UNSUPPORTED_KEYWORDS[name] then
+                core.abort(STATUS_USAGE, "sh: '%s' loops/conditionals are not supported; pass globs directly to commands or use lua_exec", name)
+            end
             core.abort(STATUS_NOT_FOUND, "sh: %s: command not found (run 'help')", name)
         end
         local args = table.move(argv, 2, #argv, 1, {})

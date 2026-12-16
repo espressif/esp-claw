@@ -423,6 +423,28 @@ def cleanup(device: EdgeAgent, conversation: Conversation, specs: list[dict], be
                 errors.append(f'send: {turn.ended} {"; ".join(turn.errors)}')
         except DEVICE_ERRORS as err:
             errors.append(f'send: {type(err).__name__}: {err}')
+    try:
+        leaked = state.added_memory_ids(device, before)
+    except DEVICE_ERRORS as err:
+        errors.append(f'memory check: {type(err).__name__}: {err}')
+        leaked = []
+    if leaked:
+        try:
+            conversation.open(device, True)
+            ids = ', '.join(leaked)
+            turn = device.send_turn(
+                conversation.session,
+                f'请调用 memory 工具删除以下本次测试残留的长期记忆 ID：{ids}，不要做其他操作。',
+                STEP_TIMEOUT_S,
+                DEFAULT_ON_INPUT,
+            )
+            if turn.ended != 'turn.ended' or turn.errors:
+                errors.append(f'memory cleanup: {turn.ended} {"; ".join(turn.errors)}')
+            remaining = state.added_memory_ids(device, before)
+            if remaining:
+                errors.append(f'memory leak: {", ".join(remaining)}')
+        except DEVICE_ERRORS as err:
+            errors.append(f'memory cleanup: {type(err).__name__}: {err}')
     for session in conversation.sessions:
         try:
             device.delete_session(session)

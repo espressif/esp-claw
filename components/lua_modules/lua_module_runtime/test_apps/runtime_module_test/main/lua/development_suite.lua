@@ -153,9 +153,11 @@ do
     assert(file:write("beta 2\nalpha 10\nbeta 2\ngamma 1\n"))
 end
 for _, path in ipairs({ root .. "/notes.txt", root .. "/notes.txt/child" }) do
-    local ok, mk_err = pcall(storage.mkdir, path)
-    assert(not ok and mk_err:find("Not a directory", 1, true), path)
+    local mk, mk_err = storage.mkdir(path)
+    assert(not mk and tostring(mk_err):find("Not a directory", 1, true), path)
 end
+local ls_r = run("ls -R a")
+assert(ls_r:find("a:\nb/\n", 1, true) and ls_r:find("\na/b:\n", 1, true) and run("ls -R -l ."):find("%./a:\n"))
 assert(run("cat -n notes.txt | head -n 1") == "     1\tbeta 2\n")
 assert(run("sort -n -k 2 notes.txt | head -1") == "gamma 1\n")
 assert(run("sort notes.txt | uniq -c | sort -rn | head -n 1") == "      2 beta 2\n")
@@ -197,12 +199,16 @@ assert(run("cp notes.txt sed.txt && sed -i 's/gamma/omega/' sed.txt && tail -n 1
 assert(run("hexdump -C -n 4 notes.txt"):find("^00000000  62 65 74 61 .*|beta|\n00000004\n$"))
 assert(run("cp notes.txt a/b") == "" and run("ls a/b") == "notes.txt\n" and run("ls *.txt") == "notes.txt\n")
 assert(run("mv a/b/notes.txt a/copy.txt") == "" and run("ls a") == "b/\ncopy.txt\n")
+assert(run("echo */") == "a/\n" and run("echo a/*/") == "a/b/\n" and run("ls a/*/") == "")
 assert(run("find . -type f -name '*.txt'") == root .. "/a/copy.txt\n" .. root .. "/notes.txt\n")
 assert(run("grep -r -l gamma a") == root .. "/a/copy.txt\n" and run("cp notes.txt notes.txt.edit-new") == "")
 assert(sh.edit(root .. "/notes.txt", "alpha", "delta").replacements == 1 and sh.grep("-c", "delta", root .. "/notes.txt") == "1\n")
 local output, failure = sh.edit(root .. "/notes.txt", "beta", "x")
 assert(output == nil and failure.message:find("2 times", 1, true) and run("ls") == "a/\nnotes.txt\n")
 assert(sh.run("date +%Y") == os.date("%Y") .. "\n" and sh.run("date +%%s") == "%s\n" and sh.run("uptime"):find("^up ") and run("df"):find("data"))
+assert(run("du a") == "0\ta/b\n31\ta\n" and run("du -s a") == "31\ta\n" and run("du -sh notes.txt") == "31B\tnotes.txt\n")
+assert(run("echo '2K\n512B\n1.5M\n1024B' | sort -h") == "512B\n1024B\n2K\n1.5M\n" and run("echo '2K\n512B\n1.5M\n1024B' | sort -rh") == "1.5M\n2K\n1024B\n512B\n")
+assert(run("du -sh a notes.txt | sort -h") == "31B\ta\n31B\tnotes.txt\n")
 assert(sh.run("ls --help"):find("^usage: ls") and sh.run("help"):find("grep"))
 local free_out = assert(sh.run("free"))
 assert(free_out:find("total +used +free +min_free +largest"))
@@ -228,7 +234,10 @@ assert(tonumber(kept) == limit - 1 and tonumber(start) == limit and truncated:su
 assert(utf8.len(truncated) and storage.exists(root .. "/cut.txt") and run("cat big.txt | tail -c +" .. start) == big:sub(limit))
 assert(not pcall(sh.run, "true", { max_bytes = 1 }) and not sh.run("tail -c 5 big.txt", { cwd = root }))
 for command, message in pairs({
-    ["ls missing"] = "missing", ["ls -Z"] = "unsupported option -Z", ["sleep 1 &"] = "unsupported operator",
+    ["ls missing"] = "missing", ["ls -Z"] = "unsupported option -Z", ["du -Z"] = "unsupported option -Z",
+    ["ls /"] = "or /system instead", ["sleep 1 &"] = "unsupported operator",
+    ["for f in *; do echo x; done"] = "loops/conditionals are not supported",
+    ["if true; then echo x; fi"] = "loops/conditionals are not supported",
     ["nope"] = "command not found", ["ping host"] = "'net' module", ["cat /etc/passwd"] = "passwd", ["cat 'x"] = "unterminated",
     ["cat $HOME"] = "unquoted '$'", ["grep -m 0 a notes.txt"] = "invalid value", ["mv notes.txt a/copy.txt"] = "exists",
     ["tasks -i 10"] = "run time statistics", ["cp notes.txt NOTES.TXT"] = "same file", ["ls /etc"] = "cannot access '/etc'",
@@ -262,11 +271,11 @@ assert(select(3, sh.execute("nope", { cwd = root })) == 127 and select(3, sh.exe
 output, failure = sh.run("echo before; find . -printf x 2>/dev/null; echo after", { cwd = root })
 assert(output == nil and failure.status == 2 and failure.message:find("find: unsupported '-printf'", 1, true))
 assert(failure.output:find("^before\n") and not failure.output:find("after", 1, true))
-stdout, stderr, status = sh.execute("ls -R 2>/dev/null | sort; nope 2>/dev/null || echo fallback", { cwd = root })
-assert(stdout == "" and stderr:find("ls: unsupported option -R", 1, true) and status == 2)
+stdout, stderr, status = sh.execute("ls -Z 2>/dev/null | sort; nope 2>/dev/null || echo fallback", { cwd = root })
+assert(stdout == "" and stderr:find("ls: unsupported option -Z", 1, true) and status == 2)
 stdout, stderr, status = sh.execute("nope 2>/dev/null || echo fallback", { cwd = root })
 assert(stdout == "" and stderr:find("nope: command not found", 1, true) and status == 127)
-local hidden = assert(io.popen("sort -h sh_test/notes.txt 2>/dev/null"))
+local hidden = assert(io.popen("sort -Z sh_test/notes.txt 2>/dev/null"))
 assert(hidden:read("a") == "" and select(3, hidden:close()) == 2)
 local listed = run("find . -type f | sort")
 assert(listed:find("notes.txt", 1, true) and run("find . -type f -print 2>/dev/null | sort") == listed)

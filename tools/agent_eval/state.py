@@ -5,6 +5,7 @@
 Cleanup needs no task-specific paths: it restores the DATA tree's file set, the schedules and the router rules.
 """
 from __future__ import annotations
+import json
 from pathlib import Path
 import posixpath
 import re
@@ -18,6 +19,9 @@ DATA_ROOT = '/'
 SCHEDULES = dict(get='/api/automation/schedules')
 SCHEDULE_URI = '/api/automation/schedules/{id}'
 RULES_URI = '/api/automation/rules'
+LONG_TERM_GLOBAL_JOURNAL = '/agent/long_term/g/memory_records.jsonl'
+LONG_TERM_AGENT_DIR = '/agent/long_term/a'
+LONG_TERM_JOURNAL_FILE = 'memory_records.jsonl'
 FILE_KINDS = ('added_file', 'no_new_files')
 ITEM_KINDS = ('items_delta', 'trigger_added')
 STATE_KINDS = {'file_exists', 'file_absent', 'file_content', 'item_matches', 'rules_before', *FILE_KINDS, *ITEM_KINDS}
@@ -53,6 +57,48 @@ def _tree(device: EdgeAgent, path: str = DATA_ROOT) -> set[str]:
     return paths
 
 
+def _replay_live_memory_ids(text: str) -> set[str]:
+    """Replay a memory journal and return currently live record IDs."""
+    live: set[str] = set()
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue  # torn trailing lines are skipped like the firmware store does
+        if not isinstance(record, dict):
+            continue
+        record_id = record.get('id')
+        if not isinstance(record_id, str):
+            continue
+        if record.get('t') == 'del':
+            live.discard(record_id)
+        elif record.get('t') == 'put':
+            live.add(record_id)
+    return live
+
+
+def long_term_memory_ids(device: EdgeAgent) -> set[str]:
+    """Collect all live long-term memory IDs across global and per-agent journals."""
+    paths = [LONG_TERM_GLOBAL_JOURNAL]
+    for entry in device.list_entries(LONG_TERM_AGENT_DIR) or []:
+        if entry.get('is_dir'):
+            paths.append(posixpath.join(entry['path'], LONG_TERM_JOURNAL_FILE))
+    ids: set[str] = set()
+    for path in paths:
+        data = device.read_file(path)
+        if data:
+            ids |= _replay_live_memory_ids(data.decode('utf-8', 'replace'))
+    return ids
+
+
+def added_memory_ids(device: EdgeAgent, before: dict) -> list[str]:
+    """Return sorted memory IDs added during the task and still live."""
+    return sorted(long_term_memory_ids(device) - before.get('memory_ids', set()))
+
+
 def snapshot(device: EdgeAgent, specs: list[dict]) -> dict:
     files, items = {}, {}
     for spec in specs:
@@ -66,7 +112,7 @@ def snapshot(device: EdgeAgent, specs: list[dict]) -> dict:
         if match.get('new_only') and match['get'] not in items:
             items[match['get']] = set(_items(device, match))
     return dict(files=files, items=items, tree=_tree(device), schedules=set(_items(device, SCHEDULES)),
-                rules=device.request('GET', RULES_URI)['rules'])
+                rules=device.request('GET', RULES_URI)['rules'], memory_ids=long_term_memory_ids(device))
 
 
 def _setup_files(value: dict, context: dict) -> dict[str, bytes]:

@@ -30,6 +30,7 @@ struct Job {
     name: String,
     exclusive: String,
     code: String,
+    args_json: String,
     path: String,
     session: u64,
     agent: u64,
@@ -175,6 +176,7 @@ unsafe extern "C" fn claw_lua_runtime_submit(
         name: unsafe { text(request.name) },
         exclusive: unsafe { text(request.exclusive) },
         code: unsafe { text(request.code) },
+        args_json: unsafe { text(request.args_json) },
         path: unsafe { text(request.path) },
         session: context.session_id,
         agent: context.agent_id,
@@ -378,10 +380,16 @@ fn inline_completion_and_submit_rejection_have_single_owner() {
 fn data_root_is_described_and_named_when_a_path_is_rejected() {
     const ROOT: &str = "/sdcard";
     let native = native();
+    let shell_tool = LuaTool::new(Kind::Shell, host(&native), Some(ROOT));
+    assert!(shell_tool.schema().contains(&format!("DATA root {ROOT}")));
     let exec = LuaTool::new(Kind::Exec, host(&native), Some(ROOT));
     let run = LuaTool::new(Kind::Run, host(&native), Some(ROOT));
     assert!(exec.schema().contains(&format!("live under {ROOT}")));
     assert!(run.schema().contains(&format!("DATA root {ROOT}")));
+    for schema_json in [exec.schema(), run.schema()] {
+        let schema: Value = serde_json::from_str(schema_json).unwrap();
+        assert_eq!(schema["function"]["parameters"]["properties"]["args"]["type"], "object");
+    }
     native.state.lock().unwrap().reject_submit = Some(0x102);
     let path = call("lua_exec", r#"{"path":"/data/x.lua"}"#);
     let error = block_on(AsyncToolHandler::invoke(&exec, &path)).unwrap_err();
@@ -395,6 +403,10 @@ fn data_root_is_described_and_named_when_a_path_is_rejected() {
 fn rejects_identity_injection_ambiguous_selectors_and_invalid_limits_before_effects() {
     let native = native();
     for (kind, name, args) in [
+        (Kind::Shell, "shell", r#"{}"#),
+        (Kind::Shell, "shell", r#"{"command":""}"#),
+        (Kind::Shell, "shell", r#"{"command":"ls","extra":1}"#),
+        (Kind::Shell, "shell", r#"{"command":"ls","timeout_ms":1.5}"#),
         (Kind::Exec, "lua_exec", r#"{"code":"x","session_id":999}"#),
         (Kind::Exec, "lua_exec", r#"{"code":"a","code":"b"}"#),
         (
@@ -413,6 +425,9 @@ fn rejects_identity_injection_ambiguous_selectors_and_invalid_limits_before_effe
             "lua_exec",
             r#"{"code":"a","approve":["system.restart"]}"#,
         ),
+        (Kind::Exec, "lua_exec", r#"{"code":"a","args":"{\"x\":1}"}"#),
+        (Kind::Exec, "lua_exec", r#"{"code":"a","args":[1,2]}"#),
+        (Kind::Exec, "lua_exec", r#"{"code":"a","args":123}"#),
         (Kind::Jobs, "lua_jobs", r#"{"action":"get"}"#),
         (Kind::Jobs, "lua_jobs", r#"{"action":"list","unknown":1}"#),
         (
@@ -452,7 +467,83 @@ fn rejects_identity_injection_ambiguous_selectors_and_invalid_limits_before_effe
         ToolInvocation::try_new(Some("untrusted"), "lua_exec", r#"{"code":"return true"}"#)
             .unwrap();
     assert!(block_on(AsyncToolHandler::invoke(&tool, &untrusted)).is_err());
+    let both_err = block_on(AsyncToolHandler::invoke(
+        &tool,
+        &call("lua_exec", r#"{"code":"a","path":"/system/a.lua"}"#),
+    ))
+    .unwrap_err();
+    assert!(both_err.to_string().contains("not both"));
+    let nested_err = block_on(AsyncToolHandler::invoke(
+        &tool,
+        &call("lua_exec", r#"{"args":{"path":"/system/a.lua","args":{"x":1}}}"#),
+    ))
+    .unwrap_err();
+    assert!(nested_err.to_string().contains("not nested inside args"));
+    let missing_err =
+        block_on(AsyncToolHandler::invoke(&tool, &call("lua_exec", r#"{}"#))).unwrap_err();
+    assert!(missing_err
+        .to_string()
+        .contains("supply exactly one of code or path"));
+    let string_args_err = block_on(AsyncToolHandler::invoke(
+        &tool,
+        &call("lua_exec", r#"{"code":"return true","args":"{\"x\":1}"}"#),
+    ))
+    .unwrap_err();
+    assert!(string_args_err.to_string().contains("JSON object"));
+    let run_tool = LuaTool::new(Kind::Run, host(&native), None);
+    let run_string_err = match block_on(DetachedToolHandler::invoke(
+        &run_tool,
+        &call("lua_run", r#"{"path":"/system/task.lua","args":"{\"x\":1}"}"#),
+    )) {
+        Ok(_) => panic!("expected invalid args error"),
+        Err(err) => err,
+    };
+    assert!(run_string_err.to_string().contains("JSON object"));
     assert!(native.state.lock().unwrap().jobs.is_empty());
+    let _detached = match block_on(DetachedToolHandler::invoke(
+        &run_tool,
+        &call("lua_run", r#"{"path":"/system/task.lua","args":{"x":1}}"#),
+    )) {
+        Ok(tool) => tool,
+        Err(err) => panic!("unexpected lua_run error: {err}"),
+    };
+    assert_eq!(native.state.lock().unwrap().jobs.len(), 1);
+}
+
+#[test]
+fn shell_tool_wraps_command_and_cwd_safely_in_args_json() {
+    let native = native();
+    native.state.lock().unwrap().inline_complete = true;
+    let shell_tool = LuaTool::new(Kind::Shell, host(&native), Some("/sdcard"));
+    let schema: Value = serde_json::from_str(shell_tool.schema()).unwrap();
+    assert_eq!(schema["function"]["name"], "shell");
+    let shell_desc = schema["function"]["description"].as_str().unwrap();
+    assert!(shell_desc.contains("for/while/if"));
+    assert!(shell_desc.contains("du (-sh)") && shell_desc.contains("/system"));
+    assert_eq!(
+        schema["function"]["parameters"]["required"],
+        json!(["command"])
+    );
+    let invocation = call(
+        "shell",
+        r#"{"command":"grep -n \"TODO\" notes.txt","cwd":"/sdcard/logs","timeout_ms":4500}"#,
+    );
+    let result = block_on(AsyncToolHandler::invoke(&shell_tool, &invocation)).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&result.content).unwrap()["ok"],
+        true
+    );
+    let state = native.state.lock().unwrap();
+    assert_eq!(state.jobs.len(), 1);
+    let job = &state.jobs[0];
+    assert_eq!(job.code, SHELL_SCRIPT);
+    assert!(job.path.is_empty());
+    assert!(job.capture);
+    assert!(job.interactive);
+    assert_eq!(
+        serde_json::from_str::<Value>(&job.args_json).unwrap(),
+        json!({"command":"grep -n \"TODO\" notes.txt","cwd":"/sdcard/logs"})
+    );
 }
 
 #[test]

@@ -13,7 +13,7 @@ Use `lua_exec` with `{CUR_SKILL_DIR}/scripts/add_scheduled_task.lua`. Explain th
 
 ### On-screen reminder every weekday
 
-The bundled screen action uses LVGL and the system font. `display_ms` is 1–20000 (default 3000).
+The bundled screen action uses LVGL and the system font. `display_ms` is 1–20000 (default 3000). Pass the JSON below as the top-level `lua_exec` arguments object (`path`, `args`, and `timeout_ms` are top-level siblings — do not nest `path` inside `args` and do not pass `code`):
 
 ```json
 {"path":"{CUR_SKILL_DIR}/scripts/add_scheduled_task.lua","args":{"task_id":"weekday_water","kind":"cron","cron_expr":"30 8 * * mon-fri","mode":"run_script","script_path":"{CUR_SKILL_DIR}/scripts/screen_reminder.lua","script_args":{"text":"该喝水了","display_ms":3000},"script_timeout_ms":12000},"timeout_ms":60000}
@@ -35,7 +35,7 @@ Call `add_scheduled_task.lua` with `task_id`, `kind="once"`, the resolved `start
 
 ### Schedule a custom Lua script
 
-Build an absolute DATA path with `storage.join_path(storage.get_root_dir(), ...)`. Use `io.open(path, "wb")`, check `file:write(source)` and `file:close()`, then check syntax with `return require("runtime").check({path=path})`. Pass the verified path to the creation script with `mode="run_script"`. To read or write files in the action, use standard Lua `io.open` and return `nil, {code=..., message=...}` on operational failure.
+Build an absolute DATA path with `storage.join_path(storage.get_root_dir(), ...)`. Use `io.open(path, "wb")`, check `file:write(source)` and `file:close()`, check syntax with `return require("runtime").check({path=path})`, and test-run it with `lua_exec` (`path`, not `runtime.run`) to confirm `ok=true` before registering. To read or write files in the action, use standard Lua `io.open`. Return a single value (e.g. `true` or one table `{...}`) on success—never multiple values—and `nil, {code=..., message=...}` on operational failure. Pass the verified path to the creation script with `mode="run_script"`.
 
 ### Input and result
 

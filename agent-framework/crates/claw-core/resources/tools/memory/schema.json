@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "memory",
-    "description": "Long-term facts that outlive this conversation. store: remember a concrete user/device fact, operational preference, or standing commitment (not persona, identity, or profile documents). recall: search by topic tags and/or free text when a task may depend on earlier conversations. list: all facts, newest first, to review before update or forget. update / forget: revise or permanently delete one memory by the bracketed id from recall or list. This is not a conversation transcript: an empty result means no fact was stored, not that no conversation occurred.",
+    "description": "Long-term facts that outlive this conversation. store: remember a concrete user/device fact, operational preference, or standing commitment (not persona, identity, or profile documents). recall: search by topic tags and/or free text when a task may depend on earlier conversations. list: all facts, newest first, to review before update or forget. update / forget: revise or permanently delete one memory by the bracketed id from recall or list. An empty result means no fact was stored, not that no conversation occurred.",
     "parameters": {
       "type": "object",
       "properties": {

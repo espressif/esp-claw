@@ -7,7 +7,7 @@
 
 Claw Agent Framework 是 ESP-Claw 的 Rust Agent Runtime。它负责 LLM 调用、Session、Tool、Memory、Skill、Permission、Persistence 与多 Agent 编排，并通过 C ABI 嵌入 ESP-IDF 固件。
 
-这个目录既可以作为 Host 上可测试的 Rust workspace 使用，也可以构建成 `libclaw_cabi.a`，由 ESP-Claw 固件链接。设备驱动和 Event Router、IM 等原生服务由固件组件实现。Agent 通过 `lua_exec`、`lua_run` 和 `lua_jobs` 使用注入的 Lua runtime。
+这个目录既可以作为 Host 上可测试的 Rust workspace 使用，也可以构建成 `libclaw_cabi.a`，由 ESP-Claw 固件链接。设备驱动和 Event Router、IM 等原生服务由固件组件实现。Agent 通过 `shell`、`lua_exec`、`lua_run` 和 `lua_jobs` 使用注入的 Lua runtime。
 
 > 如果你只是想烧录和使用 ESP-Claw 设备，请从[项目首页](../README_CN.md)或[用户文档站](https://esp-claw.com/zh-cn/)开始。本文档面向 Framework 使用者、嵌入者和贡献者。
 
@@ -188,7 +188,7 @@ agent-framework/
 ├── CMakeLists.txt          # ESP-IDF component 与 staticlib 链接
 ├── Cargo.toml              # Rust workspace 与 release profile
 ├── check.sh                # 基础检查 + public API 守护
-├── harness.sh              # fmt/clippy/check/test feature matrix
+├── harness.sh              # fmt/clippy/test feature matrix
 └── build-idf-staticlib.sh  # 构建或验证设备 archive
 ```
 

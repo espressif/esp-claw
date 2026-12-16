@@ -214,8 +214,16 @@ local function split(line, separator)
     return fields
 end
 
-command("sort", "sort [-rnu] [-k N[,M]] [-t SEP] [FILE...]", function(ctx, args, input, out)
-    local options, operands = parse("sort", args, "rnu", "kt")
+local HUMAN_UNITS = {b = 1, k = 1024, m = 1024 ^ 2, g = 1024 ^ 3, t = 1024 ^ 4, p = 1024 ^ 5}
+
+local function human_number(text)
+    local number, unit = text:match("^%s*([+-]?%d*%.?%d+)%s*([bBkKmMgGtTpP]?)")
+    local value = tonumber(number)
+    return value and value * (HUMAN_UNITS[unit:lower()] or 1) or 0
+end
+
+command("sort", "sort [-rnuh] [-k N[,M]] [-t SEP] [FILE...]", function(ctx, args, input, out)
+    local options, operands = parse("sort", args, "rnuh", "kt")
     if options.t and #options.t ~= 1 then
         core.usage("sort: -t takes one character")
     end
@@ -236,7 +244,9 @@ command("sort", "sort [-rnu] [-k N[,M]] [-t SEP] [FILE...]", function(ctx, args,
                 local fields = split(line, options.t)
                 key = table.concat(fields, options.t or " ", first, math.min(last or #fields, #fields))
             end
-            if options.n then
+            if options.h then
+                key = human_number(key)
+            elseif options.n then
                 key = tonumber(key:match("^%s*([+-]?%d*%.?%d+)")) or 0
             end
             rows[#rows + 1] = {line = line, key = key, index = #rows + 1}

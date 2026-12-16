@@ -71,6 +71,13 @@ esp_err_t claw_app_service_delete(claw_app_service_handle_t handle);
 esp_err_t claw_app_service_list(claw_app_service_handle_t handle, char **out_json);
 
 /**
+ * @brief Return the shared execution context used by Launcher and host-triggered desktop App control
+ *
+ * @return Borrowed static execution context owned by claw_app_service
+ */
+const claw_execution_context_t *claw_app_service_desktop_context(void);
+
+/**
  * @brief Start an installed App on the Lua runtime
  *
  * @param[in]  handle     App service handle
@@ -91,6 +98,27 @@ esp_err_t claw_app_service_list(claw_app_service_handle_t handle, char **out_jso
  */
 esp_err_t claw_app_service_start(claw_app_service_handle_t handle, const char *app_id, const char *args_json,
                                  bool replace, const claw_execution_context_t *context, claw_lua_job_id_t out_id);
+
+/**
+ * @brief Stop a running App instance owned by the given execution context
+ *
+ *        When app_id is NULL, stops the currently running foreground App owned by context.
+ *
+ * @param[in]  handle        App service handle
+ * @param[in]  app_id        Valid App identifier, or NULL to target the active foreground App
+ * @param[in]  context       Trusted execution context that owns the target App job
+ * @param[out] stopped_id    Optional buffer receiving the stopped App id on ESP_OK
+ * @param[in]  stopped_size  Byte capacity of stopped_id when non-NULL
+ *
+ * @return
+ *       - ESP_OK               Cancellation requested
+ *       - ESP_ERR_INVALID_ARG  handle or context is invalid, or non-NULL app_id is malformed
+ *       - ESP_ERR_TIMEOUT      Timed out acquiring the service lock
+ *       - ESP_ERR_NOT_FOUND    Matching App is not running
+ *       - ESP_ERR_NOT_ALLOWED  Matching App belongs to a different execution context
+ */
+esp_err_t claw_app_service_stop(claw_app_service_handle_t handle, const char *app_id,
+                                const claw_execution_context_t *context, char *stopped_id, size_t stopped_size);
 
 /**
  * @brief Publish a staged App package in the DATA root when the App is not running

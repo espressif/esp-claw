@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "cJSON.h"
 #include "claw_app_service.h"
 #include "claw_lua_value.h"
 #include "claw_paths.h"
@@ -158,16 +159,21 @@ void claw_test_case_teardown(void)
     TEST_ASSERT_EQUAL(ESP_OK, err);
 }
 
-static void assert_job_status(const char *id, claw_lua_job_status_t expected)
+static void assert_job_status_for(const char *id, const claw_execution_context_t *context, claw_lua_job_status_t expected)
 {
     claw_lua_job_snapshot_t result = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, id, &s_launch, APP_TEST_JOB_TIMEOUT_MS, &result));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, id, context, APP_TEST_JOB_TIMEOUT_MS, &result));
     bool matched = result.status == expected;
     if (!matched) {
         printf("App job %s: %s\n", id, result.json ? result.json : "");
     }
     claw_lua_runtime_snapshot_free(&result);
     TEST_ASSERT_TRUE(matched);
+}
+
+static void assert_job_status(const char *id, claw_lua_job_status_t expected)
+{
+    assert_job_status_for(id, &s_launch, expected);
 }
 
 static void assert_job_value(const claw_lua_request_t *request, const claw_execution_context_t *context, const char *fragment)
@@ -303,4 +309,77 @@ TEST_CASE("app_project_example template publishes as a valid package", "[app][ex
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_fixture.runtime, &request, &s_launch, id));
     assert_job_status(id, CLAW_LUA_JOB_DONE);
     TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_remove(s_fixture.apps, APP_TEST_EXAMPLE_APP, NULL));
+}
+
+TEST_CASE("agent can start, switch and stop desktop Apps cleanly", "[app][desktop]")
+{
+    const claw_execution_context_t *desktop = claw_app_service_desktop_context();
+    const claw_execution_context_t mcp = {.source = CLAW_EXECUTION_MCP, .principal = "desktop-mcp", .session_id = 51};
+
+    claw_lua_request_t agent_start = {
+        .code = "local app = require('app')\n"
+        "local s = assert(app.start('" APP_TEST_UI_APP "', {args = {hold = true}}))\n"
+        "assert(s.status == 'accepted' and s.app_id == '" APP_TEST_UI_APP "')\n"
+        "local list = assert(app.list())\n"
+        "local seen = {}\n"
+        "for _, item in ipairs(list) do seen[item.app_id] = item.running end\n"
+        "assert(seen['" APP_TEST_UI_APP "'] == true and seen['" APP_TEST_PEER_APP "'] == false)\n"
+        "local ok, err = app.start('" APP_TEST_UI_APP "', {replace = false})\n"
+        "assert(not ok and err.code == 'busy')\n"
+        "return 'ok'",
+    };
+    assert_job_value(&agent_start, &s_agent, "\"ok\"");
+
+    // Touch Launcher can seamlessly replace an Agent-started foreground App.
+    claw_lua_job_id_t launcher_job, mcp_job;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, "{\"hold\":true}", true, desktop,
+                                                     launcher_job));
+
+    // Agent default replace=true switches away from the Launcher-started App, then app.stop() clears it.
+    claw_lua_request_t agent_switch_stop = {
+        .code = "local app = require('app')\n"
+        "local s = assert(app.start('" APP_TEST_UI_APP "', {args = {hold = true}}))\n"
+        "assert(s.status == 'accepted')\n"
+        "local stopped = assert(app.stop())\n"
+        "assert(stopped.app_id == '" APP_TEST_UI_APP "' and stopped.status == 'stopping')\n"
+        "return s.job_id",
+    };
+    claw_lua_job_id_t call_id;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_fixture.runtime, &agent_switch_stop, &s_agent, call_id));
+    claw_lua_job_snapshot_t snap = {0};
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, call_id, &s_agent, APP_TEST_JOB_TIMEOUT_MS, &snap));
+    TEST_ASSERT_EQUAL(CLAW_LUA_JOB_DONE, snap.status);
+    char job_id[CLAW_LUA_JOB_ID_SIZE];
+    cJSON *parsed = cJSON_Parse(snap.json ? snap.json : "{}");
+    const char *val = parsed ? cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(parsed, "value")) : NULL;
+    TEST_ASSERT_NOT_NULL(val);
+    snprintf(job_id, sizeof(job_id), "%s", val);
+    cJSON_Delete(parsed);
+    claw_lua_runtime_snapshot_free(&snap);
+
+    assert_job_status_for(launcher_job, desktop, CLAW_LUA_JOB_STOPPED);
+    assert_job_status_for(job_id, desktop, CLAW_LUA_JOB_STOPPED);
+
+    claw_lua_request_t agent_stop_idle = {
+        .code = "local ok, err = require('app').stop(); return ok and 'ok' or err.code",
+    };
+    assert_job_value(&agent_stop_idle, &s_agent, "\"not_running\"");
+
+    // MCP scripts cannot call desktop App helpers, and Agent cannot stop an MCP-owned App.
+    claw_lua_request_t mcp_denied = {
+        .code = "local ok, err = require('app').start('" APP_TEST_UI_APP "'); return ok and 'ok' or err.code",
+    };
+    assert_job_value(&mcp_denied, &mcp, "\"denied\"");
+
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, "{\"hold\":true}", false, &mcp,
+                                                     mcp_job));
+    claw_lua_request_t cross_owner_stop = {
+        .code = "local ok, err = require('app').stop('" APP_TEST_UI_APP "'); return ok and 'ok' or err.code",
+    };
+    assert_job_value(&cross_owner_stop, &s_agent, "\"denied\"");
+
+    char stopped_id[64];
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_stop(s_fixture.apps, APP_TEST_UI_APP, &mcp, stopped_id, sizeof(stopped_id)));
+    TEST_ASSERT_EQUAL_STRING(APP_TEST_UI_APP, stopped_id);
+    assert_job_status_for(mcp_job, &mcp, CLAW_LUA_JOB_STOPPED);
 }
