@@ -134,6 +134,8 @@ async function setup(width, page = 'basic', approval) {
     }
     if (path === '/api/status')
       return respond({
+        board: 'esp_box_3',
+        firmware_version: '0.1.0-test',
         runtime_ready: true,
         boot_id: 'ui-test',
         wifi_connected: true,
@@ -335,6 +337,10 @@ for (const width of [360, 1440])
         );
         await delay(60);
         assert.equal(app.w.document.querySelectorAll('.shell-header').length, 1, page);
+        if (page === 'status') {
+          assert.match(app.w.document.body.textContent, /esp_box_3/);
+          assert.match(app.w.document.body.textContent, /0\.1\.0-test/);
+        }
         if (page === 'webim') assert.ok(app.w.document.querySelector('.chat-input'));
         if (page === 'schedules')
           assert.match(app.w.document.body.textContent, /Handled by\s*morning_notify/);

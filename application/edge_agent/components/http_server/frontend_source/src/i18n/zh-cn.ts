@@ -164,9 +164,12 @@ export const zhCn: Dict = {
   apBehaviorKeep: '保持开启',
   apBehaviorCloseOnSta: '连接 Wi-Fi 后关闭',
 
+  sectionStatusDevice: '设备信息',
   sectionStatusNetwork: '网络信息',
   sectionStatusStorage: '储存信息',
   sectionStatusRuntime: '运行状态',
+  sysInfoBoard: '开发板',
+  sysInfoFirmwareVersion: '固件版本',
   sysInfoAutoRefresh: '本页每 2 秒自动刷新。',
   sysInfoCpu: 'CPU 占用',
   sysInfoCpuCore: 'CPU {core} 占用',

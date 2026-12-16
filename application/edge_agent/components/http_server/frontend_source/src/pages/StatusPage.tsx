@@ -101,6 +101,16 @@ export const StatusPage: Component<{ onRestartRequest: () => void }> = (props) =
         }
       />
       <div class="divide-y divide-[var(--color-border-subtle)] mt-2">
+        <StaticConfigBlock title={t('sectionStatusDevice') as string}>
+          <div class="grid gap-2 sm:grid-cols-2 pt-2">
+            <InfoRow label={t('sysInfoBoard') as string} value={appStatus()?.board} mono />
+            <InfoRow
+              label={t('sysInfoFirmwareVersion') as string}
+              value={appStatus()?.firmware_version}
+              mono
+            />
+          </div>
+        </StaticConfigBlock>
         <StaticConfigBlock title={t('sectionStatusRuntime') as string}>
           <div class="grid gap-2 sm:grid-cols-2 pt-2">
             <Show when={appStatus()?.cpu}>

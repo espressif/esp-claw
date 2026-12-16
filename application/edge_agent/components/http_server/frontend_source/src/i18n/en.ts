@@ -169,9 +169,12 @@ export const en = {
   apBehaviorKeep: 'Keep On',
   apBehaviorCloseOnSta: 'Turn Off After Wi-Fi Connects',
 
+  sectionStatusDevice: 'Device',
   sectionStatusNetwork: 'Network',
   sectionStatusStorage: 'Storage',
   sectionStatusRuntime: 'Runtime',
+  sysInfoBoard: 'Board',
+  sysInfoFirmwareVersion: 'Firmware Version',
   sysInfoAutoRefresh: 'This page refreshes every 2 seconds.',
   sysInfoCpu: 'CPU usage',
   sysInfoCpuCore: 'CPU {core} usage',

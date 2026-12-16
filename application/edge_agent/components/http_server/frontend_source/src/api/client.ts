@@ -54,6 +54,8 @@ export function blankConfig(): Partial<AppConfig> {
 export type CpuCounters = { total: number; idle: number[] };
 
 export type StatusInfo = {
+  board?: string;
+  firmware_version?: string;
   memory?: {
     internal_total?: number;
     internal_free: number;
