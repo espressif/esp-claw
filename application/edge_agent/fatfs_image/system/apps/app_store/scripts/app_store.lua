@@ -45,6 +45,15 @@ local function is_running(job)
     return job.state == "queued" or job.state == "running"
 end
 
+-- JSON null decodes to a truthy lightuserdata sentinel; convert it to nil so missing fields stay falsy.
+local function strip_nulls(value)
+    if type(value) == "userdata" then return nil end
+    if type(value) == "table" then
+        for k, v in pairs(value) do value[k] = strip_nulls(v) end
+    end
+    return value
+end
+
 local function error_text(err)
     return t(text.error_key(type(err) == "table" and err.code or err))
 end
@@ -78,7 +87,7 @@ end
 local function load_receipts()
     state.receipts, state.receipt_list = {}, {}
     for _, kind in ipairs(KINDS) do
-        for _, receipt in ipairs(pkg.installed(kind) or {}) do
+        for _, receipt in ipairs(strip_nulls(pkg.installed(kind)) or {}) do
             receipt.kind = kind
             state.receipts[key_of(kind, receipt.id)] = receipt
             state.receipt_list[#state.receipt_list + 1] = receipt
@@ -98,7 +107,7 @@ local function load_catalog(kind)
     local catalog = state.catalogs[kind]
     local items, has_more, pages = {}, false, 0
     for page_number = 1, catalog.pages do
-        local page = pkg.catalog(query(kind, page_number))
+        local page = strip_nulls(pkg.catalog(query(kind, page_number)))
         if not page then break end
         for _, item in ipairs(page.items) do items[#items + 1] = catalog_entry(kind, item) end
         has_more, pages = page.has_more, page_number
@@ -139,10 +148,10 @@ local function account_entry()
 end
 
 local function load_my_packages()
-    state.account = pkg.account() or { signed_in = false }
+    state.account = strip_nulls(pkg.account()) or { signed_in = false }
     local list = { account_entry() }
     for _, kind in ipairs(KINDS) do
-        for _, package in ipairs(pkg.packages(kind) or {}) do
+        for _, package in ipairs(strip_nulls(pkg.packages(kind)) or {}) do
             local key = key_of(kind, package.id)
             local item = find_item(key) or {}
             list[#list + 1] = {
@@ -305,8 +314,8 @@ end
 
 -- Re-reads job state after a watcher signal; structural changes rebuild the screen, progress only updates texts.
 local function on_change()
-    local jobs, active, seen = pkg.jobs() or {}, {}, {}
-    local account = pkg.account() or { signed_in = false }
+    local jobs, active, seen = strip_nulls(pkg.jobs()) or {}, {}, {}
+    local account = strip_nulls(pkg.account()) or { signed_in = false }
     local changed = account_changed(account)
     state.account = account
     for _, job in ipairs(jobs) do

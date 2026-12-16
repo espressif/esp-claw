@@ -160,12 +160,13 @@ function View:shape_mask(parent)
     local b = math.ceil(math.sqrt((f.ox + r) ^ 2 + (f.oy + r) ^ 2) - r) + 2
     lvgl.container(parent, {
         x = f.ox - b, y = f.oy - b, w = f.rw + b * 2, h = f.rh + b * 2,
-        style = { radius = r + b, border_width = b, border_color = "#000000" },
+        style = { radius = math.ceil(r + b), border_width = b, border_color = "#000000" },
     })
 end
 
 function View:icon_frame(url, size)
-    local key = url and (url .. "#" .. size)
+    if type(url) ~= "string" or url == "" then return nil end
+    local key = url .. "#" .. size
     if not key or self.broken[key] then return nil end
     if self.icons[key] then return self.icons[key] end
     local path = self.model.icon_path(url)
