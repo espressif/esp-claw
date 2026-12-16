@@ -26,7 +26,7 @@ static void line_ext_free(void *ext)
 }
 
 static bool read_points_safe(lua_State *L, int index, lv_point_precise_t **out_points, uint32_t *out_count,
-                           char *err, size_t err_sz)
+                             char *err, size_t err_sz)
 {
     index = lua_absindex(L, index);
     *out_points = NULL;

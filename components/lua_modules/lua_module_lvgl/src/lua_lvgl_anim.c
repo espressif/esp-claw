@@ -162,34 +162,52 @@ static lv_anim_exec_xcb_t resolve_exec_cb(lua_lvgl_anim_prop_t prop, lua_lvgl_ob
 {
     switch (prop) {
     case ANIM_PROP_X:
-        if (out_current) { *out_current = lv_obj_get_x(obj); }
+        if (out_current) {
+            *out_current = lv_obj_get_x(obj);
+        }
         return anim_exec_x;
     case ANIM_PROP_Y:
-        if (out_current) { *out_current = lv_obj_get_y(obj); }
+        if (out_current) {
+            *out_current = lv_obj_get_y(obj);
+        }
         return anim_exec_y;
     case ANIM_PROP_WIDTH:
-        if (out_current) { *out_current = lv_obj_get_width(obj); }
+        if (out_current) {
+            *out_current = lv_obj_get_width(obj);
+        }
         return anim_exec_width;
     case ANIM_PROP_HEIGHT:
-        if (out_current) { *out_current = lv_obj_get_height(obj); }
+        if (out_current) {
+            *out_current = lv_obj_get_height(obj);
+        }
         return anim_exec_height;
     case ANIM_PROP_OPA:
-        if (out_current) { *out_current = lv_obj_get_style_opa(obj, LV_PART_MAIN); }
+        if (out_current) {
+            *out_current = lv_obj_get_style_opa(obj, LV_PART_MAIN);
+        }
         return anim_exec_opa;
     case ANIM_PROP_BG_OPA:
-        if (out_current) { *out_current = lv_obj_get_style_bg_opa(obj, LV_PART_MAIN); }
+        if (out_current) {
+            *out_current = lv_obj_get_style_bg_opa(obj, LV_PART_MAIN);
+        }
         return anim_exec_bg_opa;
     case ANIM_PROP_VALUE:
         if (type == LUA_LVGL_OBJ_BAR) {
-            if (out_current) { *out_current = lv_bar_get_value(obj); }
+            if (out_current) {
+                *out_current = lv_bar_get_value(obj);
+            }
             return anim_exec_bar_value;
         }
         if (type == LUA_LVGL_OBJ_SLIDER) {
-            if (out_current) { *out_current = lv_slider_get_value(obj); }
+            if (out_current) {
+                *out_current = lv_slider_get_value(obj);
+            }
             return anim_exec_slider_value;
         }
         if (type == LUA_LVGL_OBJ_ARC) {
-            if (out_current) { *out_current = lv_arc_get_value(obj); }
+            if (out_current) {
+                *out_current = lv_arc_get_value(obj);
+            }
             return anim_exec_arc_value;
         }
         *out_err = "lvgl animate prop 'value' requires bar, slider, or arc";
@@ -199,20 +217,28 @@ static lv_anim_exec_xcb_t resolve_exec_cb(lua_lvgl_anim_prop_t prop, lua_lvgl_ob
             *out_err = "lvgl animate prop 'image_rotation' requires an image object";
             return NULL;
         }
-        if (out_current) { *out_current = lv_image_get_rotation(obj); }
+        if (out_current) {
+            *out_current = lv_image_get_rotation(obj);
+        }
         return anim_exec_image_rotation;
     case ANIM_PROP_IMAGE_SCALE:
         if (type != LUA_LVGL_OBJ_IMAGE) {
             *out_err = "lvgl animate prop 'image_scale' requires an image object";
             return NULL;
         }
-        if (out_current) { *out_current = lv_image_get_scale(obj); }
+        if (out_current) {
+            *out_current = lv_image_get_scale(obj);
+        }
         return anim_exec_image_scale;
     case ANIM_PROP_SCROLL_X:
-        if (out_current) { *out_current = lv_obj_get_scroll_x(obj); }
+        if (out_current) {
+            *out_current = lv_obj_get_scroll_x(obj);
+        }
         return anim_exec_scroll_x;
     case ANIM_PROP_SCROLL_Y:
-        if (out_current) { *out_current = lv_obj_get_scroll_y(obj); }
+        if (out_current) {
+            *out_current = lv_obj_get_scroll_y(obj);
+        }
         return anim_exec_scroll_y;
     }
     *out_err = "lvgl animate prop is invalid";

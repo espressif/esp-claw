@@ -24,4 +24,3 @@ devices:
       dac_enabled: false
     peripherals:
       - i2s_name: i2s_audio_in
-

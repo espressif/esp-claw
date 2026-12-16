@@ -149,38 +149,38 @@ static void diagnostic_visit(const lua_lvgl_state_t *lv, ui_tree_t *tree, lv_obj
     } else
 #endif
 #if LV_USE_BAR
-    if (lv_obj_check_type(obj, &lv_bar_class)) {
-        node->has_value = true;
-        node->value = lv_bar_get_value(obj);
-    } else
+        if (lv_obj_check_type(obj, &lv_bar_class)) {
+            node->has_value = true;
+            node->value = lv_bar_get_value(obj);
+        } else
 #endif
 #if LV_USE_ARC
-    if (lv_obj_check_type(obj, &lv_arc_class)) {
-        node->has_value = true;
-        node->value = lv_arc_get_value(obj);
-    } else
+            if (lv_obj_check_type(obj, &lv_arc_class)) {
+                node->has_value = true;
+                node->value = lv_arc_get_value(obj);
+            } else
 #endif
 #if LV_USE_SPINBOX
-    if (lv_obj_check_type(obj, &lv_spinbox_class)) {
-        node->has_value = true;
-        node->value = lv_spinbox_get_value(obj);
-    } else
+                if (lv_obj_check_type(obj, &lv_spinbox_class)) {
+                    node->has_value = true;
+                    node->value = lv_spinbox_get_value(obj);
+                } else
 #endif
 #if LV_USE_DROPDOWN
-    if (lv_obj_check_type(obj, &lv_dropdown_class)) {
-        node->has_value = true;
-        node->value = (int32_t)lv_dropdown_get_selected(obj) + 1;
-    } else
+                    if (lv_obj_check_type(obj, &lv_dropdown_class)) {
+                        node->has_value = true;
+                        node->value = (int32_t)lv_dropdown_get_selected(obj) + 1;
+                    } else
 #endif
 #if LV_USE_ROLLER
-    if (lv_obj_check_type(obj, &lv_roller_class)) {
-        node->has_value = true;
-        node->value = (int32_t)lv_roller_get_selected(obj) + 1;
-    } else
+                        if (lv_obj_check_type(obj, &lv_roller_class)) {
+                            node->has_value = true;
+                            node->value = (int32_t)lv_roller_get_selected(obj) + 1;
+                        } else
 #endif
-    {
-        (void)0;
-    }
+                        {
+                            (void)0;
+                        }
     uint32_t children = lv_obj_get_child_count(obj);
     for (uint32_t i = 0; i < children; ++i) {
         if (tree->count == tree->capacity) {

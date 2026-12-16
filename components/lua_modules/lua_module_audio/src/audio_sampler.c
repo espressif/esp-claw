@@ -397,7 +397,9 @@ static esp_err_t audio_sample_player_unload(audio_sample_player_handle_t s, int3
     sample_player_stop_sample_voices(s, slot);
     int16_t *old_pcm = slot->pcm;
     size_t old_bytes = (size_t)slot->frames * sizeof(int16_t);
-    *slot = (sample_player_sample_t) {0};
+    *slot = (sample_player_sample_t) {
+        0
+    };
     s->sample_count--;
     s->sample_bytes -= old_bytes;
     xSemaphoreGive(s->lock);

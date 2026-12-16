@@ -298,7 +298,7 @@ void lua_lvgl_record_release_events_locked(lua_lvgl_obj_record_t *record)
 }
 
 bool lua_lvgl_parse_event_bindings_safe(lua_State *L, int index, lua_lvgl_event_binding_t **out_bindings,
-                                       char *err, size_t err_sz)
+                                        char *err, size_t err_sz)
 {
     lua_lvgl_event_binding_t *head = NULL;
     lua_lvgl_event_binding_t *tail = NULL;
