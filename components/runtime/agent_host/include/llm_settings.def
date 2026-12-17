@@ -1,4 +1,7 @@
 // Component-owned fields: name, capacity, default, type, flags, choices, range.
+#if CONFIG_LLM_TRIAL_ENABLE
+SETTINGS_FIELD(llm_endpoint_provider, 16, "static", SETTINGS_TEXT, 0, "static|trial", 0, UINT32_MAX)
+#endif
 SETTINGS_FIELD(llm_api_key, 320, "", SETTINGS_TEXT, SETTINGS_SECRET, NULL, 0, UINT32_MAX)
 SETTINGS_FIELD(llm_backend_type, 32, "", SETTINGS_TEXT, 0, "openai_compatible|anthropic_compatible|openai_responses", 0, UINT32_MAX)
 SETTINGS_FIELD(llm_model, 64, "", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)

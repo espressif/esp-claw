@@ -37,6 +37,10 @@ model {
         description '按依赖顺序创建或接管长期服务并注入借用句柄；绑定组件热应用；claw_lifecycle 接纳租约排空后逆序停止'
         metadata { source 'application/edge_agent/main/app_runtime.c; components/foundation/claw_utils/src/claw_lifecycle.c' }
       }
+      trial = adapter 'ESP-Mosaico Trial' {
+        description '仅在 ESP-Mosaico 启用。通过 Board Manager 自定义设备 llm_trial 接入；联网后按区域选择服务，用设备 HMAC 签名换取临时令牌并自动刷新。'
+        metadata { source 'application/edge_agent/boards/espressif/esp_mosaico/components/mosaico_trial/mosaico_trial_device.c; application/edge_agent/boards/espressif/esp_mosaico/components/mosaico_trial/mosaico_trial_service.c; application/edge_agent/boards/espressif/esp_mosaico/components/mosaico_trial/mosaico_trial.c' }
+      }
       lua_modules = adapter 'app_lua_modules' {
         description '用 claw_lua_module_registry 添加无状态与服务型 Lua 模块，注入服务引用、claw_restart 句柄与格式化提交函数并安装'
         metadata { source 'application/edge_agent/main/app_lua_modules.c' }
@@ -141,6 +145,10 @@ model {
   esp.main.lifecycle -[manages]-> esp.runtime.agent_host '创建；排空接纳回执与 Session 流后释放'
   esp.main.lifecycle -[manages]-> esp.runtime.app_registry '初始化与释放 App registry'
   esp.main.lifecycle -[manages]-> esp.rust.cabi '初始化、启动与关闭 AgentSystem'
+  esp.main.lifecycle -[manages]-> esp.main.trial '经 llm_trial 设备接口启用或暂停设备认证'
+  esp.main.trial -[calls]-> llm '请求设备挑战与临时令牌'
+  esp.main.trial -[calls]-> esp.rust.cabi 'claw_agent_link_api 更新运行时凭证'
+  esp.main.trial -[calls]-> esp.main.lua_modules '同步图片识别凭证'
   esp.main.lifecycle -[manages]-> esp.lua_modules.im.host '创建并注入 publish 回调；应用平台设置；停止、排空后释放'
   esp.lua_modules.im.host -[manages]-> esp.lua_modules.im.gateway '装配平台；停止入站并排空发送，超时保留实例'
   esp.lua_modules.im.host -[manages]-> esp.lua_modules.im.local '创建并注册 web / local；排空回调后释放'

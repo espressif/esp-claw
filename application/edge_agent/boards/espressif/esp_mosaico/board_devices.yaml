@@ -224,6 +224,11 @@ devices:
     type: custom
     version: 1.0.0
 
+  # Device-authenticated Trial LLM provider, implemented in mosaico_trial.
+  - name: llm_trial
+    type: custom
+    version: 1.0.0
+
   # Module discovery and left-slot camera registration, implemented in mosaico_integration.
   # Kept last so it starts after every other device; failures are logged only.
   - name: camera_service

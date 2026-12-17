@@ -203,6 +203,9 @@ export const zhCn: Dict = {
 
   sectionLlm: 'LLM 设置',
   llmProvider: 'LLM 提供商',
+  llmProviderTrial: 'Trial (OpenAI + Qwen)',
+  llmTrialInfo:
+    '使用设备认证访问 device-chat，无需填写 API 密钥。保存 Trial 配置将清除之前填写的密钥。',
   llmProviderOpenai: 'OpenAI',
   llmProviderQwen: 'Qwen 兼容',
   llmProviderDeepSeek: 'DeepSeek',

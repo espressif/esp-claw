@@ -6,7 +6,6 @@
 #include "app_lua_modules.h"
 #include "app_board_lua_modules.h"
 
-#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -339,47 +338,33 @@ static esp_err_t install_im(claw_lua_runtime_handle_t runtime, void *ctx)
 static const claw_lua_module_desc_t s_im_desc = {.id = "im", .install = install_im};
 
 #if CONFIG_APP_LUA_MODULE_LLM_INSPECT
-static esp_err_t parse_positive(const char *value, size_t max_value, size_t *out)
+static llm_inspect_config_t inspect_config(const llm_settings_t *settings, const claw_agent_api_config_t *api)
 {
-    *out = 0;
-    if (!value || !value[0]) {
-        return ESP_OK;
-    }
-    char *end = NULL;
-    errno = 0;
-    unsigned long parsed = strtoul(value, &end, 10);
-    if (errno == ERANGE || !end || *end || parsed == 0 || parsed > max_value) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    *out = (size_t)parsed;
-    return ESP_OK;
-}
-
-static esp_err_t inspect_config(const llm_settings_t *settings, llm_inspect_config_t *out)
-{
-    *out = (llm_inspect_config_t) {
-        .api_key = settings->llm_api_key,
-        .backend_type = settings->llm_backend_type,
-        .model = settings->llm_model,
-        .base_url = settings->llm_base_url,
-        .auth_type = settings->llm_auth_type,
-        .max_tokens_field = settings->llm_max_tokens_field,
+    return (llm_inspect_config_t) {
+        .api_key = api->api_key,
+        .backend_type = api->backend_type,
+        .model = api->model,
+        .base_url = api->base_url,
+        .auth_type = api->auth_type,
+        .max_tokens_field = api->max_tokens_field,
+        .timeout_ms = api->timeout_ms,
+        .max_tokens = api->max_tokens,
+        .image_max_bytes = api->image_max_bytes,
         .supports_vision = !strcmp(settings->llm_supports_vision, "true"),
-        .image_remote_url_only = !strcmp(settings->llm_image_remote_url_only, "true"),
+        .image_remote_url_only = api->image_remote_url_only,
     };
-    size_t value;
-    ESP_RETURN_ON_ERROR(parse_positive(settings->llm_timeout_ms, UINT32_MAX, &value), TAG, "Invalid LLM timeout");
-    out->timeout_ms = (uint32_t)value;
-    ESP_RETURN_ON_ERROR(parse_positive(settings->llm_max_tokens, UINT32_MAX, &value), TAG, "Invalid LLM max tokens");
-    out->max_tokens = (uint32_t)value;
-    return parse_positive(settings->llm_default_image_max_bytes, SIZE_MAX, &out->image_max_bytes);
 }
 
 static esp_err_t install_llm_inspect(claw_lua_runtime_handle_t runtime, void *ctx)
 {
     install_ctx_t *install = ctx;
-    llm_inspect_config_t config;
-    ESP_RETURN_ON_ERROR(inspect_config(install->config->llm, &config), TAG, "Invalid image inspection settings");
+    llm_inspect_config_t config = {0};
+    // Trial starts unbound and publishes its first credentials after Wi-Fi connects.
+    if (!llm_settings_is_trial(install->config->llm)) {
+        claw_agent_api_config_t api;
+        llm_settings_to_api_config(install->config->llm, &api);
+        config = inspect_config(install->config->llm, &api);
+    }
     return lua_module_llm_inspect_register(runtime, &config, &install->modules->inspect);
 }
 
@@ -548,13 +533,13 @@ esp_err_t app_lua_modules_install(const app_lua_modules_config_t *config, app_lu
     return err;
 }
 
-esp_err_t app_lua_modules_configure_llm(app_lua_modules_handle_t handle, const llm_settings_t *settings)
+esp_err_t app_lua_modules_configure_llm(app_lua_modules_handle_t handle, const llm_settings_t *settings,
+                                        const claw_agent_api_config_t *api)
 {
-    ESP_RETURN_ON_FALSE(handle && settings, ESP_ERR_INVALID_ARG, TAG, "invalid LLM settings");
+    ESP_RETURN_ON_FALSE(handle && settings && api, ESP_ERR_INVALID_ARG, TAG, "invalid LLM settings");
 #if CONFIG_APP_LUA_MODULE_LLM_INSPECT
     if (handle->inspect) {
-        llm_inspect_config_t config;
-        ESP_RETURN_ON_ERROR(inspect_config(settings, &config), TAG, "Invalid image inspection settings");
+        llm_inspect_config_t config = inspect_config(settings, api);
         return lua_module_llm_inspect_configure(handle->inspect, &config);
     }
 #endif

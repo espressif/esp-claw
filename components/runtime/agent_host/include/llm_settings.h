@@ -7,6 +7,7 @@
 #pragma once
 
 #include "claw_agent.h"
+#include "sdkconfig.h"
 #include "settings_schema.h"
 
 #ifdef __cplusplus
@@ -26,6 +27,48 @@ typedef struct {
  * @brief Settings schema descriptor for llm_settings_t
  */
 extern const settings_schema_t llm_settings_schema;
+
+#define CLAW_LLM_TRIAL_DEVICE_NAME "llm_trial"
+
+/**
+ * @brief Callbacks supplied by runtime to a device-authenticated LLM provider
+ */
+typedef struct {
+    void *ctx;
+    bool (*online)(void *ctx);
+    esp_err_t (*publish)(void *ctx, const llm_settings_t *settings, const claw_agent_api_config_t *api);
+} claw_llm_trial_callbacks_t;
+
+/**
+ * @brief Board-provided device-authenticated LLM provider handle
+ *
+ * Exposed through esp_board_manager as a custom device named CLAW_LLM_TRIAL_DEVICE_NAME.
+ */
+typedef struct {
+    esp_err_t (*enable)(void *ctx, const claw_llm_trial_callbacks_t *callbacks,
+                        const llm_settings_t *settings, bool at_boot);
+    void (*pause)(void *ctx);
+    esp_err_t (*stop)(void *ctx, uint32_t timeout_ms);
+    void *ctx;
+} claw_llm_trial_provider_t;
+
+/**
+ * @brief Check whether device authentication supplies the endpoint and credentials
+ *
+ * @param[in] settings  Non-NULL LLM settings
+ *
+ * @return True for the built-in Trial profile
+ */
+bool llm_settings_is_trial(const llm_settings_t *settings);
+
+#if CONFIG_LLM_TRIAL_ENABLE
+/**
+ * @brief Select Trial on a device with no saved LLM record
+ *
+ * @param[in,out] settings  Freshly initialized schema defaults
+ */
+void llm_settings_select_trial(llm_settings_t *settings);
+#endif
 
 /**
  * @brief Validate cross-field consistency of an llm_settings_t configuration
@@ -53,6 +96,7 @@ bool llm_settings_is_configured(const llm_settings_t *settings);
 /**
  * @brief Convert validated LLM settings into a claw_agent_api_config_t
  *
+ *        For Trial, supply the resolved base URL, auth type and key before linking.
  * @note The output API config borrows string pointers from settings; keep settings alive while api
  *       is used. Numeric string fields in settings must already have passed schema validation.
  *

@@ -44,7 +44,7 @@ async function until(check, label) {
   assert.fail(`Timed out: ${label}`);
 }
 
-async function setup(width, page = 'basic', approval) {
+async function setup(width, page = 'basic', approval = undefined, config = {}) {
   const w = new Window({
     url: `http://device.test/?lang=en#${page}`,
     settings: { disableJavaScriptFileLoading: true, disableCSSFileLoading: true },
@@ -95,6 +95,7 @@ async function setup(width, page = 'basic', approval) {
     search_provider: 'brave',
     wechat_base_url: 'https://example.invalid',
     wechat_cdn_base_url: 'https://example.invalid',
+    ...config,
   });
   const revisions = Object.fromEntries(Object.keys(components).map((key) => [key, 0]));
   const metadata = () => ({
@@ -407,6 +408,45 @@ test('Dialogs close on backdrop clicks but not on drags that end on the backdrop
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
+  }
+});
+
+test('LLM settings and wizard use only the credential providers offered by firmware', async () => {
+  for (const supported of [false, true]) {
+    const app = await setup(390, 'llm', undefined, {
+      llm_endpoint_provider: supported ? 'static' : undefined,
+    });
+    try {
+      const doc = app.w.document;
+      const button = (name) => [...doc.querySelectorAll('button')].find((item) => item.textContent === name);
+      const trial = () => button('Trial (OpenAI + Qwen)');
+      await until(() => button('OpenAI'), 'LLM settings loaded');
+      assert.equal(!!trial(), supported);
+      if (supported) {
+        trial().click();
+        assert.match(doc.body.textContent, /device-chat/);
+        assert.equal(doc.querySelector('input[type=password]'), null);
+        await until(() => button('Save Tab') && !button('Save Tab').disabled, 'Trial save enabled');
+        button('Save Tab').click();
+        await until(() => app.values.llm_endpoint_provider === 'trial', 'Trial applied');
+        assert.equal(app.values.llm_api_key, '');
+        assert.equal(app.values.llm_base_url, '');
+        assert.equal(app.values.llm_auth_type, '');
+        assert.equal(app.values.llm_model, 'device-chat');
+        assert.equal(app.values.llm_backend_type, 'openai_compatible');
+      }
+      app.w.location.hash = 'start';
+      await until(() => doc.querySelector('.setup-body') && button('OpenAI'), 'wizard loaded');
+      assert.equal(!!trial(), supported);
+      if (supported) {
+        assert.match(doc.body.textContent, /device-chat/);
+        button('OpenAI').click();
+        assert.equal(doc.querySelector('input[type=password]').value, '');
+      }
+      assert.deepEqual(app.errors, []);
+    } finally {
+      await app.close();
+    }
   }
 });
 

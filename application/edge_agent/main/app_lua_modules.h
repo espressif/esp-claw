@@ -53,7 +53,8 @@ typedef struct {
 esp_err_t app_lua_modules_install(const app_lua_modules_config_t *config, app_lua_modules_handle_t *ret_handle);
 
 // ESP_ERR_NOT_SUPPORTED when the consuming module is not installed.
-esp_err_t app_lua_modules_configure_llm(app_lua_modules_handle_t handle, const llm_settings_t *settings);
+esp_err_t app_lua_modules_configure_llm(app_lua_modules_handle_t handle, const llm_settings_t *settings,
+                                        const claw_agent_api_config_t *api);
 esp_err_t app_lua_modules_configure_search(app_lua_modules_handle_t handle, const web_search_settings_t *settings);
 esp_err_t app_lua_modules_configure_http(app_lua_modules_handle_t handle, const http_settings_t *settings);
 

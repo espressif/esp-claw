@@ -3,7 +3,8 @@ option(MOSAICO_IRIS "Enable Mosaico retained Vibe Mode / Iris recovery and bundl
 
 list(APPEND EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_LIST_DIR}/components/mosaico_camera_service"
-    "${CMAKE_CURRENT_LIST_DIR}/components/mosaico_integration")
+    "${CMAKE_CURRENT_LIST_DIR}/components/mosaico_integration"
+    "${CMAKE_CURRENT_LIST_DIR}/components/mosaico_trial")
 
 if(MOSAICO_IRIS)
     set(MOSAICO_UTILS_ROOT "${CMAKE_CURRENT_LIST_DIR}/.deps/esp-mosaico-utils")

@@ -12,6 +12,16 @@ import {
   type Component,
 } from 'solid-js';
 import { createStore } from 'solid-js/store';
+import {
+  isAdvancedProvider,
+  llmFromConfig,
+  llmToPatch,
+  presetButtons,
+  presetFields,
+  presetLabel,
+  type LlmForm,
+  type PresetKey,
+} from '../constants/llmPresets';
 import { generate } from 'lean-qr';
 import type { AppConfig, WechatLoginStatus } from '../api/client';
 import {
@@ -54,33 +64,7 @@ type SetupWizardPageProps = {
   onRestartRequest: (targetTab: TabId) => void;
 };
 
-type ProviderKey =
-  | 'openai'
-  | 'bailian'
-  | 'deepseek'
-  | 'anthropic'
-  | 'kimi_global'
-  | 'kimi_cn'
-  | 'minimax_global'
-  | 'minimax_cn'
-  | 'openai_compatible'
-  | 'anthropic_compatible';
 type PlatformId = 'wechat' | 'feishu' | 'qq' | 'telegram';
-
-type LlmForm = {
-  llm_api_key: string;
-  llm_model: string;
-  llm_timeout_ms: string;
-  llm_max_tokens: string;
-  llm_backend_type: string;
-  llm_base_url: string;
-  llm_auth_type: string;
-  llm_default_image_max_bytes: string;
-  llm_max_tokens_field: string;
-  llm_reasoning_effort: string;
-  llm_supports_vision: string;
-  llm_image_remote_url_only: string;
-};
 
 type ImForm = {
   wechat_token: string;
@@ -98,153 +82,7 @@ type SearchForm = SearchConfig & {
   search_http_allowlist: string;
 };
 
-type ProviderPreset = {
-  llm_backend_type: string;
-  llm_base_url: string;
-  llm_auth_type: string;
-  llm_default_image_max_bytes: string;
-  llm_max_tokens_field: string;
-  llm_reasoning_effort?: string;
-  llm_supports_vision: string;
-  llm_image_remote_url_only: string;
-  llm_model: string;
-};
-
-const PROVIDER_PRESETS: Record<ProviderKey, ProviderPreset> = {
-  openai: {
-    llm_backend_type: 'openai_responses',
-    llm_base_url: 'https://api.openai.com/v1',
-    llm_auth_type: 'bearer',
-    llm_default_image_max_bytes: '524288',
-    llm_max_tokens_field: 'max_output_tokens',
-    llm_reasoning_effort: 'medium',
-    llm_supports_vision: 'true',
-    llm_image_remote_url_only: 'false',
-    llm_model: 'gpt-5.6-sol',
-  },
-  bailian: {
-    llm_backend_type: 'openai_compatible',
-    llm_base_url: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    llm_auth_type: 'bearer',
-    llm_default_image_max_bytes: '524288',
-    llm_max_tokens_field: 'max_tokens',
-    llm_supports_vision: 'true',
-    llm_image_remote_url_only: 'false',
-    llm_model: 'qwen3.6-plus',
-  },
-  deepseek: {
-    llm_backend_type: 'openai_compatible',
-    llm_base_url: 'https://api.deepseek.com',
-    llm_auth_type: 'bearer',
-    llm_default_image_max_bytes: '524288',
-    llm_max_tokens_field: 'max_completion_tokens',
-    llm_supports_vision: 'true',
-    llm_image_remote_url_only: 'false',
-    llm_model: 'deepseek-v4-flash',
-  },
-  anthropic: {
-    llm_backend_type: 'anthropic_compatible',
-    llm_base_url: 'https://api.anthropic.com/v1',
-    llm_auth_type: 'api-key',
-    llm_default_image_max_bytes: '524288',
-    llm_max_tokens_field: 'max_tokens',
-    llm_supports_vision: 'true',
-    llm_image_remote_url_only: 'false',
-    llm_model: 'claude-sonnet-4-6',
-  },
-  kimi_global: {
-    llm_backend_type: 'openai_compatible',
-    llm_base_url: 'https://api.moonshot.ai/v1',
-    llm_auth_type: 'bearer',
-    llm_default_image_max_bytes: '524288',
-    llm_max_tokens_field: 'max_completion_tokens',
-    llm_supports_vision: 'true',
-    llm_image_remote_url_only: 'false',
-    llm_model: 'kimi-k2.6',
-  },
-  kimi_cn: {
-    llm_backend_type: 'openai_compatible',
-    llm_base_url: 'https://api.moonshot.cn/v1',
-    llm_auth_type: 'bearer',
-    llm_default_image_max_bytes: '524288',
-    llm_max_tokens_field: 'max_completion_tokens',
-    llm_supports_vision: 'true',
-    llm_image_remote_url_only: 'false',
-    llm_model: 'kimi-k2.6',
-  },
-  minimax_global: {
-    llm_backend_type: 'anthropic_compatible',
-    llm_base_url: 'https://api.minimax.io/anthropic/v1',
-    llm_auth_type: 'api-key',
-    llm_default_image_max_bytes: '524288',
-    llm_max_tokens_field: 'max_tokens',
-    llm_supports_vision: 'true',
-    llm_image_remote_url_only: 'false',
-    llm_model: 'MiniMax-M3',
-  },
-  minimax_cn: {
-    llm_backend_type: 'anthropic_compatible',
-    llm_base_url: 'https://api.minimaxi.com/anthropic/v1',
-    llm_auth_type: 'api-key',
-    llm_default_image_max_bytes: '524288',
-    llm_max_tokens_field: 'max_tokens',
-    llm_supports_vision: 'true',
-    llm_image_remote_url_only: 'false',
-    llm_model: 'MiniMax-M3',
-  },
-  openai_compatible: {
-    llm_backend_type: 'openai_compatible',
-    llm_base_url: 'https://api.openai.com/v1',
-    llm_auth_type: 'bearer',
-    llm_default_image_max_bytes: '524288',
-    llm_max_tokens_field: 'max_completion_tokens',
-    llm_supports_vision: 'true',
-    llm_image_remote_url_only: 'false',
-    llm_model: 'gpt-5.4',
-  },
-  anthropic_compatible: {
-    llm_backend_type: 'anthropic_compatible',
-    llm_base_url: 'https://api.anthropic.com/v1',
-    llm_auth_type: 'api-key',
-    llm_default_image_max_bytes: '524288',
-    llm_max_tokens_field: 'max_tokens',
-    llm_supports_vision: 'true',
-    llm_image_remote_url_only: 'false',
-    llm_model: 'claude-sonnet-4-6',
-  },
-};
-
-const PRESET_BUTTONS: ProviderKey[] = [
-  'openai',
-  'bailian',
-  'deepseek',
-  'anthropic',
-  'kimi_global',
-  'kimi_cn',
-  'minimax_global',
-  'minimax_cn',
-  'openai_compatible',
-  'anthropic_compatible',
-];
-
 const PLATFORM_ORDER: PlatformId[] = ['wechat', 'feishu', 'qq', 'telegram'];
-
-function llmFromConfig(config: Partial<AppConfig>): LlmForm {
-  return {
-    llm_api_key: config.llm_api_key ?? '',
-    llm_model: config.llm_model ?? '',
-    llm_timeout_ms: config.llm_timeout_ms ?? '',
-    llm_max_tokens: config.llm_max_tokens ?? '',
-    llm_backend_type: config.llm_backend_type ?? '',
-    llm_base_url: config.llm_base_url ?? '',
-    llm_auth_type: config.llm_auth_type ?? '',
-    llm_default_image_max_bytes: config.llm_default_image_max_bytes ?? '',
-    llm_max_tokens_field: config.llm_max_tokens_field ?? '',
-    llm_reasoning_effort: config.llm_reasoning_effort ?? 'medium',
-    llm_supports_vision: config.llm_supports_vision ?? 'false',
-    llm_image_remote_url_only: config.llm_image_remote_url_only ?? 'false',
-  };
-}
 
 function imFromConfig(config: Partial<AppConfig>): ImForm {
   return {
@@ -270,23 +108,6 @@ function searchFromConfig(config: Partial<AppConfig>): SearchForm {
   };
 }
 
-function llmToPatch(form: LlmForm): Partial<AppConfig> {
-  return {
-    llm_api_key: form.llm_api_key.trim(),
-    llm_model: form.llm_model.trim(),
-    llm_timeout_ms: form.llm_timeout_ms.trim(),
-    llm_max_tokens: form.llm_max_tokens.trim(),
-    llm_backend_type: form.llm_backend_type.trim(),
-    llm_base_url: form.llm_base_url.trim(),
-    llm_auth_type: form.llm_auth_type.trim(),
-    llm_default_image_max_bytes: form.llm_default_image_max_bytes.trim(),
-    llm_max_tokens_field: form.llm_max_tokens_field.trim(),
-    llm_reasoning_effort: form.llm_reasoning_effort.trim(),
-    llm_supports_vision: form.llm_supports_vision,
-    llm_image_remote_url_only: form.llm_image_remote_url_only,
-  };
-}
-
 function imToPatch(form: ImForm): Partial<AppConfig> {
   return {
     wechat_token: form.wechat_token,
@@ -309,35 +130,6 @@ function searchToPatch(form: SearchForm): Partial<AppConfig> {
     search_tavily_key: form.search_tavily_key.trim(),
     search_http_allowlist: form.search_http_allowlist.trim(),
   };
-}
-
-function isAdvancedProvider(key: ProviderKey): boolean {
-  return key === 'openai_compatible' || key === 'anthropic_compatible';
-}
-
-function providerLabel(key: ProviderKey): string {
-  switch (key) {
-    case 'openai':
-      return t('llmProviderOpenai') as string;
-    case 'bailian':
-      return t('setupLlmProviderBailian') as string;
-    case 'deepseek':
-      return t('llmProviderDeepSeek') as string;
-    case 'anthropic':
-      return t('llmProviderAnthropic') as string;
-    case 'kimi_global':
-      return t('llmProviderKimiGlobal') as string;
-    case 'kimi_cn':
-      return t('llmProviderKimiCn') as string;
-    case 'minimax_global':
-      return t('llmProviderMinimaxGlobal') as string;
-    case 'minimax_cn':
-      return t('llmProviderMinimaxCn') as string;
-    case 'openai_compatible':
-      return t('llmProviderOpenaiCompatible') as string;
-    case 'anthropic_compatible':
-      return t('llmProviderAnthropicCompatible') as string;
-  }
 }
 
 function selectedPlatformsFromForm(form: ImForm): PlatformId[] {
@@ -552,7 +344,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
   const [llmForm, setLlmForm] = createStore<LlmForm>(llmFromConfig({}));
   const [imForm, setImForm] = createStore<ImForm>(imFromConfig({}));
   const [searchForm, setSearchForm] = createStore<SearchForm>(searchFromConfig({}));
-  const [provider, setProvider] = createSignal<ProviderKey>('openai');
+  const [provider, setProvider] = createSignal<PresetKey>('openai');
   const [selectedPlatforms, setSelectedPlatforms] = createSignal<PlatformId[]>([]);
   const [wechatAdvancedOpen, setWechatAdvancedOpen] = createSignal(false);
   const isWechatConfigured = createMemo(() => isWechatConfiguredLikeIm(imForm));
@@ -607,7 +399,9 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
         setWechatAdvancedOpen(
           !!(nextIm.wechat_token || nextIm.wechat_base_url || nextIm.wechat_account_id),
         );
-        if (!hasAnyLlmConfig) {
+        if (nextLlm.llm_endpoint_provider === 'trial') {
+          setProvider('trial');
+        } else if (!hasAnyLlmConfig) {
           applyPreset('openai');
         }
       });
@@ -632,18 +426,9 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
   );
   const providerLinks = createMemo(() => getProviderLinks(provider()));
 
-  const applyPreset = (key: ProviderKey) => {
-    const preset = PROVIDER_PRESETS[key];
+  const applyPreset = (key: PresetKey) => {
     setProvider(key);
-    setLlmForm('llm_backend_type', preset.llm_backend_type);
-    setLlmForm('llm_base_url', preset.llm_base_url);
-    setLlmForm('llm_auth_type', preset.llm_auth_type);
-    setLlmForm('llm_default_image_max_bytes', preset.llm_default_image_max_bytes);
-    setLlmForm('llm_max_tokens_field', preset.llm_max_tokens_field);
-    setLlmForm('llm_reasoning_effort', preset.llm_reasoning_effort ?? 'medium');
-    setLlmForm('llm_supports_vision', preset.llm_supports_vision);
-    setLlmForm('llm_image_remote_url_only', preset.llm_image_remote_url_only);
-    setLlmForm('llm_model', preset.llm_model);
+    setLlmForm(presetFields(key, llmForm));
   };
 
   const next = () => setStep((value) => Math.min(value + 1, steps().length - 1));
@@ -689,8 +474,9 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
 
   const saveLlm = async () => {
     const requiredFields: Array<[string, string]> = [[llmForm.llm_model, t('llmModel') as string]];
-    requiredFields.push([llmForm.llm_base_url, t('llmBaseUrl') as string]);
-    if (llmForm.llm_auth_type !== 'none') {
+    if (provider() !== 'trial')
+      requiredFields.push([llmForm.llm_base_url, t('llmBaseUrl') as string]);
+    if (provider() !== 'trial' && llmForm.llm_auth_type !== 'none') {
       requiredFields.push([llmForm.llm_api_key, t('llmApiKey') as string]);
     }
 
@@ -1054,7 +840,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                         {t('llmFillDefaults') as string}
                       </div>
                       <div class="flex flex-wrap gap-2">
-                        <For each={PRESET_BUTTONS}>
+                        <For each={presetButtons(llmForm)}>
                           {(key) => (
                             <Button
                               size="sm"
@@ -1062,49 +848,58 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                               active={provider() === key}
                               onClick={() => applyPreset(key)}
                             >
-                              {providerLabel(key)}
+                              {presetLabel(key)}
                             </Button>
                           )}
                         </For>
                       </div>
                     </div>
-                    <ModelField
-                      label={
-                        <>
-                          {t('llmModel')}
-                          <Show when={providerLinks()}>
-                            {(links) => (
-                              <LabelLink href={links().docsUrl}>
-                                {t('llmProviderDocs') as string} ↗
-                              </LabelLink>
-                            )}
-                          </Show>
-                        </>
+                    <Show
+                      when={provider() !== 'trial'}
+                      fallback={
+                        <div class="sm:col-span-2">
+                          <Banner kind="info" message={t('llmTrialInfo')} />
+                        </div>
                       }
-                      value={llmForm.llm_model}
-                      onChange={(value) => setLlmForm('llm_model', value)}
-                      baseUrl={llmForm.llm_base_url}
-                      backendType={llmForm.llm_backend_type}
-                      authType={llmForm.llm_auth_type}
-                      apiKey={llmForm.llm_api_key}
-                    />
-                    <TextInput
-                      type="password"
-                      label={
-                        <>
-                          {t('llmApiKey')}
-                          <Show when={providerLinks()}>
-                            {(links) => (
-                              <LabelLink href={links().consoleUrl}>
-                                {t('llmProviderConsole') as string} ↗
-                              </LabelLink>
-                            )}
-                          </Show>
-                        </>
-                      }
-                      value={llmForm.llm_api_key}
-                      onInput={(event) => setLlmForm('llm_api_key', event.currentTarget.value)}
-                    />
+                    >
+                      <ModelField
+                        label={
+                          <>
+                            {t('llmModel')}
+                            <Show when={providerLinks()}>
+                              {(links) => (
+                                <LabelLink href={links().docsUrl}>
+                                  {t('llmProviderDocs') as string} ↗
+                                </LabelLink>
+                              )}
+                            </Show>
+                          </>
+                        }
+                        value={llmForm.llm_model}
+                        onChange={(value) => setLlmForm('llm_model', value)}
+                        baseUrl={llmForm.llm_base_url}
+                        backendType={llmForm.llm_backend_type}
+                        authType={llmForm.llm_auth_type}
+                        apiKey={llmForm.llm_api_key}
+                      />
+                      <TextInput
+                        type="password"
+                        label={
+                          <>
+                            {t('llmApiKey')}
+                            <Show when={providerLinks()}>
+                              {(links) => (
+                                <LabelLink href={links().consoleUrl}>
+                                  {t('llmProviderConsole') as string} ↗
+                                </LabelLink>
+                              )}
+                            </Show>
+                          </>
+                        }
+                        value={llmForm.llm_api_key}
+                        onInput={(event) => setLlmForm('llm_api_key', event.currentTarget.value)}
+                      />
+                    </Show>
 
                     <Show when={provider() === 'openai'}>
                       <TextInput

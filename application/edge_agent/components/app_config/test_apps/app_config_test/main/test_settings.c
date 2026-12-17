@@ -16,6 +16,7 @@
 #include "claw_test_runner.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "llm_settings.h"
 #include "telegram_settings.h"
 #include "test_mocks.h"
 #include "unity.h"
@@ -169,6 +170,39 @@ void claw_test_case_teardown(void)
     mock_task_set_active(false);
     mock_nvs_set_active(false);
     mock_nvs_reset();
+}
+
+TEST_CASE("Device credentials default only on first use and cannot mix with static endpoints", "[app_config]")
+{
+    app_config_handle_t handle = create_config(true);
+    llm_settings_t llm;
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_read(handle, "llm", &llm, sizeof(llm)));
+    TEST_ASSERT_TRUE(llm_settings_is_trial(&llm));
+    TEST_ASSERT_EQUAL_STRING("device-chat", llm.llm_model);
+    TEST_ASSERT_EQUAL(ESP_OK, settings_schema_validate(&llm_settings_schema, &llm, NULL));
+    reject_patch(handle, "{\"llm_api_key\":\"user-key\"}", ESP_ERR_INVALID_ARG);
+    reject_patch(handle, "{\"llm_base_url\":\"https://example.invalid\"}", ESP_ERR_INVALID_ARG);
+    reject_patch(handle, "{\"llm_endpoint_provider\":\"static\"}", ESP_ERR_INVALID_ARG);
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_delete(handle, 1000));
+
+    settings_store_handle_t store = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, settings_store_create(&(settings_store_config_t) {"app"}, &store));
+    TEST_ASSERT_EQUAL(ESP_OK, settings_store_write_record(store, "cfg_llm",
+                                                          "{\"version\":1,\"revision\":7,\"values\":{\"llm_model\":\"existing\",\"llm_api_key\":\"user-key\","
+                                                          "\"llm_backend_type\":\"openai_compatible\",\"llm_base_url\":\"https://example.invalid\"}}"));
+    TEST_ASSERT_EQUAL(ESP_OK, settings_store_delete(store));
+    handle = create_config(true);
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_read(handle, "llm", &llm, sizeof(llm)));
+    TEST_ASSERT_EQUAL_STRING("static", llm.llm_endpoint_provider);
+    TEST_ASSERT_EQUAL_STRING("existing", llm.llm_model);
+    TEST_ASSERT_EQUAL_STRING("user-key", llm.llm_api_key);
+    TEST_ASSERT_EQUAL(ESP_OK, settings_schema_validate(&llm_settings_schema, &llm, NULL));
+    cJSON_Delete(run_patch(handle, "{\"llm_endpoint_provider\":\"trial\",\"llm_model\":\"device-chat\","
+                           "\"llm_base_url\":\"\",\"llm_api_key\":\"\"}", true));
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_read(handle, "llm", &llm, sizeof(llm)));
+    TEST_ASSERT_TRUE(llm_settings_is_trial(&llm));
+    TEST_ASSERT_EQUAL_STRING("", llm.llm_api_key);
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_delete(handle, 1000));
 }
 
 TEST_CASE("app_config manages isolated records, validation, revisions, rollback, repair and task failure", "[app_config]")
