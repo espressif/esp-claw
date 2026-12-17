@@ -1,33 +1,33 @@
-# Mosaico 通用扩展板引脚与配方参考
+# Mosaico Expansion Pin & Recipe Reference
 
-所有扩展板脚本均应先通过 `lease:info()` 获取 `info`，并从 `info.pins` 与 `info.i2c_port` 取值。
-ESP32-S31 开发板使用 ADC 电压前务必检查 `ch:is_calibrated()`；未烧录校准 eFuse 的样片应回退使用 `ch:read_raw()`。
+Always obtain `info = assert(lease:info())` first and read pins from `info.pins` and the bus from `info.i2c_port`.
+On ESP32-S31 boards, check `ch:is_calibrated()` before calling `ch:read_mv()`, falling back to `ch:read_raw()` on boards without ADC calibration eFuses.
 
-## 连接器引脚映射速查
+## Header Pin Mapping
 
-| 排针脚 | 左槽 (`rotated_180=false`) | 右槽 (`rotated_180=true`) | 备注 |
+| Header Pin | Left (`rotated_180=false`) | Right (`rotated_180=true`) | Notes |
 | --- | --- | --- | --- |
-| `h1` | `55` | `49` (ES8311 I2S WS) | 通用 GPIO / ADC；右槽被板载 I2S 独占 |
-| `h2` | `53` | `46` | 通用 GPIO / ADC |
-| `h3` | `19` | `52` (ES8311 I2S DOUT) | 通用 GPIO；右槽被板载 I2S 独占 |
-| `h4` | `48` | `47` | 通用 GPIO / ADC |
-| `h5` | `18` | `54` (ES8311 I2S MCLK) | 通用 GPIO；右槽被板载 I2S 独占 |
-| `h6` | `13` | `11` | 通用 GPIO |
-| `h7` | `17` | `37` (ES8311 I2S BCLK) | 通用 GPIO；右槽被板载 I2S 独占 |
-| `h8` | `12` | `10` | 通用 GPIO |
-| `h9` | `16` | `40` (ES8311 I2S DIN) | 通用 GPIO；右槽被板载 I2S 独占 |
-| `h10` | `14` | `39` | 默认作为 EEPROM `address_select_gpio` |
-| `h11` | `15` | `38` | 通用 GPIO |
-| `h12` | `4` | `5` | 通用 GPIO |
-| `h13` | `33` | `59` (UART0 RX) | 右槽默认被控制台串口占用 |
-| `h15` | `34` | `58` (UART0 TX) | 右槽默认被控制台串口占用 |
+| `h1` | `55` | `49` (ES8311 I2S WS) | GPIO / ADC; reserved on right slot by ES8311 I2S |
+| `h2` | `53` | `46` | GPIO / ADC |
+| `h3` | `19` | `52` (ES8311 I2S DOUT) | GPIO; reserved on right slot by ES8311 I2S |
+| `h4` | `48` | `47` | GPIO / ADC |
+| `h5` | `18` | `54` (ES8311 I2S MCLK) | GPIO; reserved on right slot by ES8311 I2S |
+| `h6` | `13` | `11` | GPIO |
+| `h7` | `17` | `37` (ES8311 I2S BCLK) | GPIO; reserved on right slot by ES8311 I2S |
+| `h8` | `12` | `10` | GPIO |
+| `h9` | `16` | `40` (ES8311 I2S DIN) | GPIO; reserved on right slot by ES8311 I2S |
+| `h10` | `14` | `39` | Default EEPROM `address_select_gpio` |
+| `h11` | `15` | `38` | GPIO |
+| `h12` | `4` | `5` | GPIO |
+| `h13` | `33` | `59` (UART0 RX) | Reserved on right slot by UART0 console |
+| `h15` | `34` | `58` (UART0 TX) | Reserved on right slot by UART0 console |
 
 ---
 
-## 1. `relay` (`0x13`) — 4 路继电器
+## 1. `relay` (`0x13`) — 4-Channel Relay
 
-- **引脚**：CH1=`h2`, CH2=`h4`, CH3=`h6`, CH4=`h8`（高电平 `1` 吸合，低电平 `0` 断开）。
-- **v1.0 注意**：`claim()` 会自动开启 `codec_3v3` 为继电器线圈供电。
+- **Pins**: CH1=`h2`, CH2=`h4`, CH3=`h6`, CH4=`h8` (`1` energized, `0` off).
+- **v1.0 note**: `claim()` automatically enables `codec_3v3` for relay coil power.
 
 ```lua
 local mosaico = require("mosaico_modules")
@@ -41,9 +41,9 @@ time.sleep_ms(500)
 ch1:set_level(0) -- De-energize before releasing
 ```
 
-## 2. `matrix_led` (`0x11`) — 8×8 RGB 点阵
+## 2. `matrix_led` (`0x11`) — 8x8 RGB Matrix
 
-- **引脚**：`DATA = h4`，共 64 颗 WS2812B（N 型布线，0-based 索引 `idx = x * 8 + y`，建议低亮度防过流）。
+- **Pins**: `DATA = h4`, 64x WS2812B LEDs (N-shaped index `idx = x * 8 + y`, 0-based; keep brightness low).
 
 ```lua
 local mosaico = require("mosaico_modules")
@@ -56,9 +56,9 @@ strip:refresh()
 strip:close()
 ```
 
-## 3. `side_power` (`0x23`) — 侧边电源监测
+## 3. `side_power` (`0x23`) — Side Power Monitor
 
-- **引脚**：`VBAT_ADC = h2`，电阻分压 `150k / 100k`，实际电池电压 `vbat_mv = adc_mv * 2.5`（支持 1S 锂电或 2 节 AA 电池）。
+- **Pins**: `VBAT_ADC = h2`, `150k / 100k` resistor divider (`vbat_mv = adc_mv * 2.5`, 1S Li-ion or 2x AA).
 
 ```lua
 local mosaico = require("mosaico_modules")
@@ -73,9 +73,9 @@ else
 end
 ```
 
-## 4. `handle` (`0x04`) — 摇杆手柄
+## 4. `handle` (`0x04`) — Joystick Controller
 
-- **引脚**：摇杆 `X = h4`, `Y = h2`（`adc`）；按键 `KEY_B = h9`（高有效下拉，**仅左槽可用**，右槽 `h9=GPIO40` 被板载 ES8311 I2S DIN 占用），`KEY_1 = h12`, `KEY_2 = h11`, `KEY_3 = h8`, `KEY_4 = h6`（均低有效，配 `pull = "up"`）。
+- **Pins**: `X = h4`, `Y = h2` (`adc`); `KEY_B = h9` (active-high with `pull = "down"`, **left slot only** since right `h9=GPIO40` is reserved by ES8311 I2S DIN); `KEY_1 = h12`, `KEY_2 = h11`, `KEY_3 = h8`, `KEY_4 = h6` (active-low with `pull = "up"`).
 
 ```lua
 local mosaico = require("mosaico_modules")
@@ -92,9 +92,9 @@ local vy = ay:is_calibrated() and ay:read_mv() or ay:read_raw()
 print(vx, vy, kb:get_level() == 1, k1:get_level() == 0)
 ```
 
-## 5. `rotary_knob` (`0x21`) — EC11 旋钮与灯环
+## 5. `rotary_knob` (`0x21`) — EC11 Encoder & LED Ring
 
-- **引脚**：`ENC_A = h2`, `ENC_B = h4`（`pcnt.quadrature`），`ENC_SW = h6`（低有效上拉），`RGB_DATA = h11`（6 颗或 8 颗 WS2812B）。
+- **Pins**: `ENC_A = h2`, `ENC_B = h4` (`pcnt.quadrature`), `ENC_SW = h6` (active-low with `pull = "up"`), `RGB_DATA = h11` (6 or 8 WS2812B LEDs).
 
 ```lua
 local mosaico = require("mosaico_modules")
@@ -112,9 +112,9 @@ ring:refresh()
 ring:close()
 ```
 
-## 6. `interaction` (`0x16`) — 多功能交互板
+## 6. `interaction` (`0x16`) — Interaction Board
 
-- **引脚**：`LDR = h2`（`adc`），`IR_TX = h4`（`ir`），`KEY_L = h6`, `KEY_R = h8`（低有效上拉），`PIR = h12`（高有效下拉），`WS2812B = h11`（6 颗）。
+- **Pins**: `LDR = h2` (`adc`), `IR_TX = h4` (`ir`), `KEY_L = h6`, `KEY_R = h8` (active-low with `pull = "up"`), `PIR = h12` (active-high with `pull = "down"`), `WS2812B = h11` (6 LEDs).
 
 ```lua
 local mosaico = require("mosaico_modules")
@@ -136,10 +136,10 @@ tx:send(ir.protocol.get("nec"):encode({ address = 0x10, command = 0x20 }))
 tx:close()
 ```
 
-## 7. `ir_env` (`0x26`) — 红外与温湿度光感
+## 7. `ir_env` (`0x26`) — IR & Environmental Sensing
 
-- **I2C**：AHT30 地址 `0x38`（`i2c.borrow(info.i2c_port)`，固定地址不可左右槽同时插两块）。首次上电若状态字节（读 `0x71`）bit3 未校准，可先写 `"\xBE\x08\x00"` 初始化；常规触发测量写 `"\xAC\x33\x00"`，延时 `80 ms` 后读 `7` 字节（第 7 字节为 CRC-8）；若首字节 bit7 为 0 则数据就绪：`rh = raw_rh / 1048576 * 100`，`temp_c = raw_t / 1048576 * 200 - 50`。
-- **引脚**：`LDR = h2`（`adc`），`IR_TX = h6`，`IR_RX = h8`（`ir` / `ir_remote`）。
+- **I2C**: AHT30 at `0x38` on `i2c.borrow(info.i2c_port)` (fixed address, max 1 module). If status (`0x71`) bit 3 is 0 after power-up, send `"\xBE\x08\x00"`. Trigger with `"\xAC\x33\x00"`, sleep `80 ms`, then read 7 bytes (byte 7 is CRC-8). When byte 1 bit 7 is 0: `rh = raw_rh / 1048576 * 100`, `temp_c = raw_t / 1048576 * 200 - 50`.
+- **Pins**: `LDR = h2` (`adc`), `IR_TX = h6`, `IR_RX = h8` (`ir` / `ir_remote`).
 
 ```lua
 local mosaico = require("mosaico_modules")
@@ -159,11 +159,11 @@ if (b1 & 0x80) == 0 then
 end
 ```
 
-## 8. `key_array` (`0x20`) — 4×4 / 3×3 按键阵列
+## 8. `key_array` (`0x20`) — 4x4 / 3x3 Key Array
 
-- **4×4 译码模式（默认 74HC138）**：`COL_A0 = h12`, `COL_A1 = h8`（输出 `0..3` 二进制列选，`level = col & 1`, `(col >> 1) & 1`），`ROW0..3 = h2, h4, h6, h11`（`pull = "up"`，读到 `0` 为按下）。
-- **3×3 直扫模式（低配版）**：`ROW0..2 = h2, h4, h6`，`COL0..2 = h8, h12, h11`（轮流将单列置 `0`、其余置 `1` 读行）。
-- **RGB 灯**：`RGB_DATA = h13`，16 颗 WS2812B（**仅左槽可用**，右槽 `h13=GPIO59` 被串口占用）。
+- **4x4 `74HC138` mode (default)**: `COL_A0 = h12`, `COL_A1 = h8` (binary column `0..3` output: `col & 1`, `(col >> 1) & 1`), `ROW0..3 = h2, h4, h6, h11` (`pull = "up"`, `0` = pressed).
+- **3x3 direct-scan variant**: `ROW0..2 = h2, h4, h6`, `COL0..2 = h8, h12, h11` (drive one column `0`, others `1`).
+- **RGB LEDs**: `RGB_DATA = h13`, 16x WS2812B (**left slot only**; right `h13=GPIO59` is UART0 RX).
 
 ```lua
 local mosaico = require("mosaico_modules")
@@ -183,9 +183,9 @@ print("row0 pressed:", rows[1]:get_level() == 0)
 for _, r in ipairs(rows) do r:close() end
 ```
 
-## 9. `lighting_ctrl` (`0x22`, `board_id = 1`) — 灯光控制板 1（4×4 RGB）
+## 9. `lighting_ctrl` (`0x22`, `board_id = 1`) — Lighting Control v1 (4x4 RGB)
 
-- **引脚**：板载 4×4 RGB `h4`（16 颗 `led_strip`）、外接 WS2812B 接口 `h6`、3 路低边 MOSFET PWM `PWM0 = h11, PWM1 = h8, PWM2 = h12`（`ledc`，注意默认关断设为 `duty_percent = 0`）、电源检测 `VBAT_ADC = h2`（`2.5x` 分压）。
+- **Pins**: Onboard 4x4 RGB on `h4` (`led_strip`), external strip on `h6`, 3x low-side MOSFET PWM (`PWM0 = h11`, `PWM1 = h8`, `PWM2 = h12` via `ledc`; stop to `0` before release), `VBAT_ADC = h2` (`2.5x` divider).
 
 ```lua
 local mosaico = require("mosaico_modules")
@@ -203,11 +203,11 @@ pwm0:stop(0)
 mat:clear(); mat:close()
 ```
 
-## 10. `lighting_ctrl` (`0x22`, `board_id = 2`) — 灯光控制板 2（16×16 单色矩阵）
+## 10. `lighting_ctrl` (`0x22`, `board_id = 2`) — Lighting Control v2 (16x16 Monochrome Matrix)
 
-- **I2C**：双 `HTR3229`（IS31FL3729 兼容）位于 `i2c.borrow(info.i2c_port)`，地址 `0x34`（左 8 列）与 `0x37`（右 8 列），硬件关断脚 `SDB = h4`（高电平有效；退出 `<close>` 释放 `sdb` 会重置引脚使点阵熄屏）。
-- **其他接口**：外接灯带 `h6`、3 路 MOSFET PWM `h11, h8, h12`、`VBAT_ADC = h2`（`2.5x` 分压）。
-- **HTR3229 初始化序列**：拉高 `SDB` 并延时 `5 ms` 后，对每颗芯片写：`0xCF=0x00` 复位（延时 `2 ms`）→ `0x90..0x9F` Scaling 写 `0xFF` → `0x01..0x80`（128 字节 `sw*16 + cs`）PWM 值 → `0xB0=0x33` 去鬼影 → `0xB2=0x01` PWM 频率 → `0xA1=gcc(0..64)` 全局电流 → `0xA0=0x11` 使能 8SW×16CS。
+- **I2C**: Dual `HTR3229` (IS31FL3729-compatible) on `i2c.borrow(info.i2c_port)` at `0x34` (left 8 cols) and `0x37` (right 8 cols), active-high shutdown pin `SDB = h4` (closing `sdb` on scope exit resets the pin and turns the matrix off).
+- **Other pins**: External strip `h6`, 3x MOSFET PWM `h11, h8, h12`, `VBAT_ADC = h2` (`2.5x` divider).
+- **HTR3229 init sequence**: Drive `SDB` high and wait `5 ms`; per chip write `0xCF=0x00` reset (wait `2 ms`) -> `0x90..0x9F` Scaling `0xFF` -> `0x01..0x80` (128 bytes `sw*16 + cs`) PWM -> `0xB0=0x33` de-ghost -> `0xB2=0x01` PWM freq -> `0xA1=gcc(0..64)` global current -> `0xA0=0x11` 8SWx16CS normal mode.
 
 ```lua
 local mosaico = require("mosaico_modules")
@@ -233,9 +233,9 @@ end
 time.sleep_ms(500) -- Keep matrix lit before <close> resets SDB
 ```
 
-## 11. `motion_ctrl` (`0x25`) — 双电机 + 4 舵机
+## 11. `motion_ctrl` (`0x25`) — Dual Motor + 4 Servos
 
-- **引脚**：Motor A (`AIN1 = h8, AIN2 = h6`)、Motor B (`BIN1 = h2, BIN2 = h4`，20 kHz `mcpwm`)；50 Hz 舵机 `SERVO1 = h12, SERVO2 = h11, SERVO3 = h13, SERVO4 = h15`（`ledc` 14-bit，`500~2500 us` 对应占空比 `2.5%~12.5%`；注意右槽 `h13/h15` 被 UART0 占用）。
+- **Pins**: Motor A (`AIN1 = h8, AIN2 = h6`), Motor B (`BIN1 = h2, BIN2 = h4`, 20 kHz `mcpwm`); 50 Hz servos `SERVO1 = h12, SERVO2 = h11, SERVO3 = h13, SERVO4 = h15` (`ledc` 14-bit, `500..2500 us` = `2.5%..12.5%` duty; right-slot `h13`/`h15` conflict with UART0).
 
 ```lua
 local mosaico = require("mosaico_modules")
@@ -252,10 +252,10 @@ time.sleep_ms(300)
 motor_a:stop(); servo1:stop(0)
 ```
 
-## 12. `drive_gen` (`0x27`) — 驱动与手摇发电
+## 12. `drive_gen` (`0x27`) — Drive & Hand-Crank Generator
 
-- **安全互锁**：`DRIVE_CMD = h4`（输出 `0` 为默认 HARVEST 发电模式，输出 `1` 切换为 DRIVE 电机驱动模式；释放前切回 `0` 并停止 PWM）。
-- **其他引脚**：TMI8837 H 桥 `PWM1 = h6, PWM2 = h8`（`mcpwm`），正交霍尔编码器 `ENC_A = h11, ENC_B = h12`（`pcnt.quadrature`），储能电容检测 `VBUF_ADC = h2`（`220k / 100k` 分压，`vbuf_mv = adc_mv * 3.2`）。
+- **Safety interlock**: `DRIVE_CMD = h4` (`0` = default HARVEST mode, `1` = DRIVE mode; stop PWM and set back to `0` before release).
+- **Other pins**: TMI8837 H-bridge `PWM1 = h6, PWM2 = h8` (`mcpwm`), quadrature Hall encoder `ENC_A = h11, ENC_B = h12` (`pcnt.quadrature`), storage capacitor ADC `VBUF_ADC = h2` (`220k / 100k` divider, `vbuf_mv = adc_mv * 3.2`).
 
 ```lua
 local mosaico = require("mosaico_modules")
