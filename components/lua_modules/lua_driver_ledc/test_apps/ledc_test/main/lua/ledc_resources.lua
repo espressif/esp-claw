@@ -3,6 +3,7 @@ local hz = assert(args.hz)
 
 assert(not pcall(ledc.new, { gpio = args.pin_a }), "frequency_hz is required")
 assert(not pcall(ledc.new, { gpio = args.pin_a, frequency_hz = hz, duty_percent = 150 }), "duty above 100 must fail")
+assert(not pcall(ledc.new, { gpio = args.pin_a, frequency_hz = hz, duty_percent = 0 / 0 }), "NaN duty must fail")
 assert(not pcall(ledc.new, { gpio = args.unregistered_pin, frequency_hz = hz }), "unregistered GPIO must fail")
 
 -- Equal settings share the only registered timer, which then refuses frequency changes.
@@ -27,9 +28,25 @@ a:start()
 require("time").sleep_ms(args.latch_ms)
 info = a:get_info()
 assert(info.duty == (1 << info.resolution) // 4, string.format("duty count %d must follow duty_percent (resolution %d)", info.duty, info.resolution))
+
+a:set_duty(100)
+require("time").sleep_ms(args.latch_ms)
+assert(a:get_info().duty > 0, "100% duty must remain non-zero")
+a:stop(1)
 assert(not pcall(a.set_duty, a, -1))
+assert(not pcall(a.set_duty, a, 0 / 0))
 
 a:close()
 a:close()
 assert(not pcall(a.get_info, a), "closed handle must raise")
+
+-- High frequency selects a suitable lower bit resolution automatically.
+do
+    local hf <close> = ledc.new({ gpio = args.pin_a, frequency_hz = 200000, duty_percent = 50, output_invert = true })
+    local hf_info = hf:info()
+    assert(hf_info.resolution < 14 and hf_info.resolution >= 1, "auto resolution should scale down at 200 kHz")
+    assert(hf_info.output_invert == true)
+    hf:start()
+    hf:set_duty(25)
+end
 return true

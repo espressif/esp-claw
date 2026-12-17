@@ -1,78 +1,33 @@
 # Lua RMT
 
-This module exposes raw RMT symbol transmit and receive to Lua. Use it for protocol libraries that need precise pulses, such as IR, LED strips, pulse capture, or custom one-wire protocols.
+This module exposes RMT symbol and byte transmit/receive to Lua for IR, pulses, and custom protocols.
 
 ## API
 
 | Function | Purpose |
 | --- | --- |
-| `rmt.tx(opts)` | Create an RMT transmit channel handle. |
-| `rmt.rx(opts)` | Create an RMT receive channel handle. |
-| `tx:send(symbols, timeout_ms?)` | Transmit raw RMT symbols. |
-| `rx:receive(timeout_ms?)` | Receive raw symbols, or `nil, err`. |
-| `rx:start()` | Arm RX capture before an external or loopback trigger. |
-| `rx:read(timeout_ms?)` | Fetch captured symbols after `rx:start()`, or `nil, err`. |
-| `handle:info()` | Return channel configuration (`mode`, `gpio`, `resolution_hz`, `mem_block_symbols`, ...). |
-| `handle:close()` | Release the RMT channel and GPIO resources. |
+| `rmt.tx(opts)` | Create a TX channel (`gpio`, `resolution_hz?`, `mem_block_symbols?`, `invert_out?`, `with_dma?`, `bytes_encoder?`). |
+| `rmt.rx(opts)` | Create an RX channel (`gpio`, `resolution_hz?`, `mem_block_symbols?`, `invert_in?`, `with_dma?`, `carrier_hz?`). |
+| `tx:send(symbols, timeout_ms?, tx_opts?)` | Send symbol table array (`tx_opts = {loop_count?, eot_level?}`). |
+| `tx:send_raw(bin_str, timeout_ms?, tx_opts?)` | Send packed 4-byte `rmt_symbol_word_t` binary string (zero symbol tables). |
+| `tx:send_bytes(str, timeout_ms?, tx_opts?)` | Encode and send raw bytes using configured `bytes_encoder`. |
+| `tx:stop()` | Stop an infinite (`loop_count = -1`) or active transfer and reset TX channel. |
+| `rx:receive(timeout_ms?)` / `rx:receive_raw(timeout_ms?)` | Receive symbol table or packed binary string, or `nil, "timeout"`. |
+| `rx:start()` / `rx:stop()` | Arm or disarm RX capture; `rx` supports `wait.any({ rx }, timeout_ms)`. |
+| `rx:read(timeout_ms?)` / `rx:read_raw(timeout_ms?)` | Fetch captured symbols or binary string after `rx:start()`. |
+| `handle:info()` / `handle:close()` | Return channel info table or release resources (supports `<close>`). |
 
-## Details
-
-- Import it with `local rmt = require("rmt")`
-- Create a TX channel with `local tx = rmt.tx({ gpio = 4 })`
-- Create an RX channel with `local rx = rmt.rx({ gpio = 5 })`
-- Send raw symbols with `tx:send(symbols [, timeout_ms])`
-- Receive raw symbols with `local symbols, err = rx:receive(timeout_ms)`
-- For loopback or externally triggered captures, arm RX first with `rx:start()`,
-  then fetch the result with `local symbols, err = rx:read(timeout_ms)`
-- Inspect configuration with `handle:info()`
-- Close handles with `handle:close()`
-
-Use `handle:close()` for prompt release; Lua GC and job exit also finalize handles. If close fails, retry it before reusing the channel or GPIO. After a TX timeout, close the handle before creating a replacement.
-
-GPIO4 and GPIO5 are example pins. Select available pins with the required input/output capability on your board.
-
-## TX options
-
-| Field               | Type    | Default | Meaning                         |
-|---------------------|---------|---------|---------------------------------|
-| `gpio`              | integer | required | Output GPIO                     |
-| `resolution_hz`     | integer | `1000000` | RMT tick resolution             |
-| `mem_block_symbols` | integer | `64`    | RMT memory block size           |
-| `trans_queue_depth` | integer | `4`     | Pending transmit queue depth    |
-| `carrier_hz`        | integer | unset   | Optional carrier frequency      |
-| `carrier_duty`      | number  | `0.33`  | Carrier duty cycle, `0.0-1.0`   |
-
-## RX options
-
-| Field                 | Type    | Default | Meaning                         |
-|-----------------------|---------|---------|---------------------------------|
-| `gpio`                | integer | required | Input GPIO                      |
-| `resolution_hz`       | integer | `1000000` | RMT tick resolution             |
-| `mem_block_symbols`   | integer | `128`   | RMT memory block size           |
-| `max_symbols`         | integer | `256`   | Maximum captured symbols        |
-| `signal_range_min_ns` | integer | `1250`  | Shorter pulses are filtered     |
-| `signal_range_max_ns` | integer | `32000000` | Longer idle ends a receive   |
+## Options
+- TX `opts`: `gpio` (required), `resolution_hz` (`1000000`), `mem_block_symbols` (`SOC_RMT_MEM_WORDS_PER_CHANNEL`), `trans_queue_depth` (`4`), `carrier_hz`, `carrier_duty` (`0.33`), `invert_out` (`false`), `with_dma` (`false`), `bytes_encoder = { bit0, bit1, msb_first? }`.
+- RX `opts`: `gpio` (required), `resolution_hz` (`1000000`), `mem_block_symbols` (`SOC_RMT_MEM_WORDS_PER_CHANNEL`), `max_symbols` (`256`), `signal_range_min_ns` (`1250`), `signal_range_max_ns` (`32000000`), `invert_in` (`false`), `with_dma` (`false`), `carrier_hz`, `carrier_duty` (`0.33`).
+- `tx_opts`: `loop_count` (`-1` for infinite loop until `tx:stop()`, `>= 0` finite), `eot_level` (`0` or `1`).
 
 ## Symbol format
-
-Each symbol is a table:
-
-- `level0`: `0` or `1`
-- `duration0`: RMT ticks
-- `level1`: `0` or `1`
-- `duration1`: RMT ticks
-
-At the default `1000000` Hz resolution, one tick is one microsecond.
+Table entries: `{ level0 = 0|1, duration0 = ticks, level1 = 0|1, duration1 = ticks }`. Binary `send_raw` / `receive_raw` / `read_raw` strings pack each `rmt_symbol_word_t` as 4 little-endian bytes (`duration0[14:0] | level0[15] | duration1[30:16] | level1[31]` via `string.pack("<I4", ...)`).
 
 ## Example
-
 ```lua
 local rmt = require("rmt")
-
-local tx = rmt.tx({ gpio = 4, carrier_hz = 38000 })
-tx:send({
-    { level0 = 1, duration0 = 9000, level1 = 0, duration1 = 4500 },
-    { level0 = 1, duration0 = 560,  level1 = 0, duration1 = 560 },
-})
-tx:close()
+local tx <close> = rmt.tx({ gpio = 4 })
+tx:send_raw(string.pack("<I4", 500 | (1 << 15) | (500 << 16) | (0 << 31)))
 ```

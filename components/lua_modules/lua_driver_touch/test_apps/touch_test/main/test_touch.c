@@ -42,6 +42,7 @@ static const claw_test_lua_script_t s_scripts[] = {
 };
 
 static const claw_hw_resource_config_t s_resources[] = {
+    {.resource = "touch_ctrl"},
     {.resource = "gpio:4"},
     {.resource = "gpio:5"},
     {.resource = "gpio:21"},
@@ -136,6 +137,11 @@ TEST_CASE("touch rejects invalid options and pins", "[touch]")
 TEST_CASE("touch reports a press and release on one key only", "[touch]")
 {
     expect_case("press_release");
+}
+
+TEST_CASE("touch emits state change events via wait_event and wait.any", "[touch]")
+{
+    expect_case("events");
 }
 
 TEST_CASE("touch keeps its pins and the controller busy until closed", "[touch]")

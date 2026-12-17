@@ -101,16 +101,30 @@ local function new_device_from_opts(opts, default_addr)
             assert(opts.scl,  "si12t_touch.new: missing 'scl'"),
             opts.frequency or opts.freq_hz or DEFAULT_FREQ_HZ
         )
-        owns_bus = opts.close_bus == true
+        owns_bus = opts.close_bus ~= false
     end
 
     local addr = opts.addr or default_addr
     if addr ~= 0x68 and addr ~= 0x78 then
+        if owns_bus then
+            pcall(function()
+                bus:close()
+            end)
+        end
         error(string.format(
             "si12t_touch: unsupported i2c address 0x%02X (allowed 0x68 or 0x78)",
             addr))
     end
-    return bus, bus:device(addr, 0), addr, owns_bus
+    local ok, dev_or_err = pcall(bus.device, bus, addr, 0)
+    if not ok then
+        if owns_bus then
+            pcall(function()
+                bus:close()
+            end)
+        end
+        error(dev_or_err)
+    end
+    return bus, dev_or_err, addr, owns_bus
 end
 
 -- ---------------------------------------------------------------------------
@@ -178,15 +192,31 @@ function M.new(opts)
     opts = type(opts) == "table" and opts or {}
     local bus, dev, addr, owns_bus = new_device_from_opts(opts, DEFAULT_ADDR)
 
-    local threshold = opts.threshold or DEFAULT_THRESHOLD
-    if type(threshold) ~= "number" or threshold < 0 or threshold > 7 then
-        error("si12t_touch.new: threshold must be 0..7")
+    local ok, err = pcall(function()
+        local threshold = opts.threshold or DEFAULT_THRESHOLD
+        if type(threshold) ~= "number" or threshold < 0 or threshold > 7 then
+            error("si12t_touch.new: threshold must be 0..7")
+        end
+        threshold = math.floor(threshold)
+
+        local channel_mask = channels_to_mask(opts.channels)
+        chip_init(dev, threshold, channel_mask)
+        return threshold, channel_mask
+    end)
+    if not ok then
+        pcall(function()
+            dev:close()
+        end)
+        if owns_bus then
+            pcall(function()
+                bus:close()
+            end)
+        end
+        error(err)
     end
-    threshold = math.floor(threshold)
 
+    local threshold = math.floor(opts.threshold or DEFAULT_THRESHOLD)
     local channel_mask = channels_to_mask(opts.channels)
-
-    chip_init(dev, threshold, channel_mask)
 
     return setmetatable({
         _bus = bus,

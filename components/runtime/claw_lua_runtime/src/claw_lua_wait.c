@@ -9,6 +9,14 @@
 #include <stdlib.h>
 #include "esp_timer.h"
 #include "lauxlib.h"
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#include "esp_heap_caps.h"
+#else
+#ifndef IRAM_ATTR
+#define IRAM_ATTR
+#endif
+#endif
 
 struct claw_lua_waker_t {
     atomic_uint refs;
@@ -30,13 +38,18 @@ static const char s_wait_adapter_key = 0;
 
 claw_lua_waker_handle_t claw_lua_waker_create(void)
 {
+#ifdef ESP_PLATFORM
+    claw_lua_waker_handle_t waker = heap_caps_calloc(1, sizeof(*waker), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#else
     claw_lua_waker_handle_t waker = calloc(1, sizeof(*waker));
+#endif
     if (!waker) {
         return NULL;
     }
     waker->sem = xSemaphoreCreateCounting(1, 0);
     if (!waker->sem) {
         free(waker);
+        waker = NULL;
         return NULL;
     }
     atomic_init(&waker->refs, 1);
@@ -65,7 +78,7 @@ void claw_lua_waker_wake(claw_lua_waker_handle_t waker)
     }
 }
 
-bool claw_lua_waker_wake_from_isr(claw_lua_waker_handle_t waker)
+bool IRAM_ATTR claw_lua_waker_wake_from_isr(claw_lua_waker_handle_t waker)
 {
     if (!waker) {
         return false;

@@ -553,3 +553,8 @@ const char *claw_hw_key_ldo_channel(char *buf, size_t size, int channel)
 {
     return format_key(buf, size, channel >= 0, "ldo_channel:%d", channel);
 }
+
+const char *claw_hw_key_touch_ctrl(char *buf, size_t size)
+{
+    return format_key(buf, size, true, "touch_ctrl");
+}

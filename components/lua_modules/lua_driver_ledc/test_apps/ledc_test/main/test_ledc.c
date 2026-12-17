@@ -7,9 +7,11 @@
 
 #include "claw_test_lua.h"
 #include "claw_test_runner.h"
+#include "driver/gpio.h"
 #include "lua_driver_ledc.h"
 #include "lua_driver_pcnt.h"
 #include "lua_module_time.h"
+#include "soc/soc_caps.h"
 #include "unity.h"
 
 // Free on ESP32-S3 DevKitC; PCNT samples the PWM pin through the GPIO matrix, so no jumper is needed.
@@ -24,11 +26,15 @@
 #define LEDC_PATH_BYTES        128
 
 CLAW_TEST_LUA_EMBEDDED(ledc_resources_lua);
+#if SOC_PCNT_SUPPORTED
 CLAW_TEST_LUA_EMBEDDED(ledc_fade_lua);
+#endif
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("ledc_resources.lua", ledc_resources_lua),
+#if SOC_PCNT_SUPPORTED
     CLAW_TEST_LUA_SCRIPT("ledc_fade.lua", ledc_fade_lua),
+#endif
 };
 
 // One timer and two channels, so sharing and exhaustion are both reachable.
@@ -48,6 +54,8 @@ static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
 
 void claw_test_case_setup(void)
 {
+    /* Keep the loopback pin pulled down so high-Z after pwm:close() does not catch floating noise. */
+    TEST_ASSERT_EQUAL(ESP_OK, gpio_set_pull_mode(LEDC_TEST_PIN_A, GPIO_PULLDOWN_ONLY));
     const claw_test_lua_config_t config = {
         .scripts = s_scripts, .script_count = sizeof(s_scripts) / sizeof(s_scripts[0]), .install = install,
         .hw_resources = s_resources, .hw_resource_count = sizeof(s_resources) / sizeof(s_resources[0]),
@@ -57,9 +65,12 @@ void claw_test_case_setup(void)
 
 void claw_test_case_teardown(void)
 {
-    TEST_ASSERT_EQUAL(ESP_OK, claw_test_lua_end());
+    esp_err_t err = claw_test_lua_end();
+    gpio_pulldown_dis(LEDC_TEST_PIN_A);
+    TEST_ASSERT_EQUAL(ESP_OK, err);
 }
 
+#if SOC_PCNT_SUPPORTED
 TEST_CASE("ledc output frequency matches PCNT on the same pin", "[ledc]")
 {
     char args[LEDC_ARGS_BYTES];
@@ -79,9 +90,10 @@ TEST_CASE("ledc output frequency matches PCNT on the same pin", "[ledc]")
                               "local idle_hz = measure_hz()\n"
                               "probe:close()\n"
                               "assert(math.abs(hz - args.hz) <= args.hz * args.tolerance_percent // 100, 'measured ' .. hz .. ' Hz')\n"
-                              "assert(idle_hz == 0, 'close must stop the output')\n"
+                              "assert(idle_hz == 0, 'close must stop the output, got ' .. idle_hz .. ' Hz')\n"
                               "return true", args, CLAW_LUA_JOB_DONE, NULL);
 }
+#endif
 
 TEST_CASE("ledc handles share timers and use only registered resources", "[ledc]")
 {
@@ -91,6 +103,7 @@ TEST_CASE("ledc handles share timers and use only registered resources", "[ledc]
     claw_test_lua_expect_file("ledc_resources.lua", args, CLAW_LUA_JOB_DONE, NULL);
 }
 
+#if SOC_PCNT_SUPPORTED
 TEST_CASE("ledc_fade example drives PWM and releases the channel", "[ledc][example]")
 {
     char path[LEDC_PATH_BYTES], args[LEDC_ARGS_BYTES + LEDC_PATH_BYTES];
@@ -107,6 +120,7 @@ TEST_CASE("ledc_fade example drives PWM and releases the channel", "[ledc][examp
                               "local idle = probe:get_count()\n"
                               "probe:close()\n"
                               "assert(edges > 0, 'the example produced no edges')\n"
-                              "assert(idle == 0, 'the example must stop the output')\n"
+                              "assert(idle == 0, 'the example must stop the output, got ' .. idle)\n"
                               "return result", args, CLAW_LUA_JOB_DONE, "\"cycles\":1");
 }
+#endif

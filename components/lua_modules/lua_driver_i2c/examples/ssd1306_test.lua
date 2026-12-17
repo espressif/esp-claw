@@ -1,11 +1,18 @@
+-- SSD1306 OLED demo over I2C.
+-- Args (optional): port=0, sda=14, scl=13, freq_hz=400000, addr=0x3C.
 local i2c = require("i2c")
 local time = require("time")
 
-local I2C_PORT = 0
-local SDA_GPIO = 14
-local SCL_GPIO = 13
-local FREQ_HZ = 400000
-local OLED_ADDR = 0x3C
+local a = type(args) == "table" and args or {}
+local function int_arg(k, default)
+    return type(a[k]) == "number" and math.floor(a[k]) or default
+end
+
+local I2C_PORT = int_arg("port", 0)
+local SDA_GPIO = int_arg("sda", 14)
+local SCL_GPIO = int_arg("scl", 13)
+local FREQ_HZ = int_arg("freq_hz", 400000)
+local OLED_ADDR = int_arg("addr", 0x3C)
 
 local function load_ssd1306_driver()
     local candidates = {

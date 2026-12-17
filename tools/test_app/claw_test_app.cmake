@@ -11,6 +11,9 @@ set(SDKCONFIG_DEFAULTS "${CLAW_TEST_APP_DIR}/sdkconfig.defaults" "${CLAW_TEST_AP
 if(EXISTS "${CMAKE_SOURCE_DIR}/sdkconfig.defaults")
     list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_SOURCE_DIR}/sdkconfig.defaults")
 endif()
+if(DEFINED CLAW_TEST_EXTRA_SDKCONFIG_DEFAULTS)
+    list(APPEND SDKCONFIG_DEFAULTS ${CLAW_TEST_EXTRA_SDKCONFIG_DEFAULTS})
+endif()
 list(APPEND EXTRA_COMPONENT_DIRS "${CLAW_TEST_APP_DIR}/components")
 
 # project.cmake fixes the target later; only an explicitly selected linux target is known here.
