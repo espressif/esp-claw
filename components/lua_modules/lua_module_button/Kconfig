@@ -1,0 +1,48 @@
+menu "Lua Button Module"
+
+    config LUA_MODULE_BUTTON_MAX_KEYS_PER_VM
+        int "Maximum button keys opened per Lua VM"
+        range 4 64
+        default 32
+        help
+            Maximum number of logical button handles that can be simultaneously
+            opened inside a single Lua VM.
+
+    config LUA_MODULE_BUTTON_MAX_WATCHERS_PER_VM
+        int "Maximum button watchers per Lua VM"
+        range 1 32
+        default 8
+        help
+            Maximum number of active button watchers that can be created inside
+            a single Lua VM.
+
+    config LUA_MODULE_BUTTON_DEFAULT_QUEUE_SIZE
+        int "Default button watcher queue capacity"
+        range 4 64
+        default 16
+        help
+            Default ring queue capacity for each button watcher when queue_size
+            is not explicitly specified in Lua.
+
+    config LUA_MODULE_BUTTON_BACKEND_ADC
+        bool "Enable ADC resistor-ladder button backend"
+        depends on !IDF_TARGET_LINUX && SOC_ADC_SUPPORTED
+        default y
+        help
+            Compile the ADC button backend using espressif/button adc driver.
+
+    config LUA_MODULE_BUTTON_BACKEND_MATRIX
+        bool "Enable matrix keypad button backend"
+        depends on !IDF_TARGET_LINUX
+        default n
+        help
+            Compile the row/column matrix keypad backend.
+
+    config LUA_MODULE_BUTTON_ENABLE_MOCK
+        bool "Enable virtual mock button backend for testing"
+        default n
+        help
+            Compile the in-memory mock button backend for automated tests. Keep
+            disabled in production firmware.
+
+endmenu

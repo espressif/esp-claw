@@ -132,7 +132,7 @@ local sky_grad, sun_glow_grad, sun_x, sun_y
 local input_mode = "none"
 local button_handle = nil
 local button_active_level = BUTTON_ACTIVE_LEVEL
-local button_last_level = 1
+local button_last_pressed = false
 local sfx_player = nil
 local sfx_ids = {flap = 1, score = 2, crash = 3, ready = 4}
 
@@ -192,8 +192,7 @@ local screen_created = true
 
 local function cleanup()
     if button_handle then
-        pcall(button.off, button_handle)
-        pcall(button.close, button_handle)
+        pcall(button_handle.close, button_handle)
         button_handle = nil
     end
 
@@ -806,19 +805,25 @@ local function init_input()
     end
 
     local button_err
-    button_handle, button_err = button.new(BUTTON_PIN, button_active_level)
+    button_handle, button_err = button.open({
+        type = "gpio",
+        gpio = BUTTON_PIN,
+        active_level = button_active_level,
+    })
     if not button_handle then
-        print("[flappybird] ERROR: button.new failed on gpio " .. tostring(BUTTON_PIN) .. ": " .. tostring(button_err))
+        local msg = type(button_err) == "table" and button_err.message or tostring(button_err)
+        print("[flappybird] ERROR: button.open failed on gpio " .. tostring(BUTTON_PIN) .. ": " .. msg)
         return false
     end
 
-    local level, level_err = button.get_key_level(button_handle)
-    if level == nil then
-        print("[flappybird] ERROR: button.get_key_level failed: " .. tostring(level_err))
+    local pressed, level_err = button_handle:is_pressed()
+    if pressed == nil then
+        local msg = type(level_err) == "table" and level_err.message or tostring(level_err)
+        print("[flappybird] ERROR: button:is_pressed failed: " .. msg)
         cleanup()
         return false
     end
-    button_last_level = level
+    button_last_pressed = pressed
 
     input_mode = "button"
     return true
@@ -834,14 +839,15 @@ local function consume_input_tap()
     end
 
     if input_mode == "button" then
-        local level, level_err = button.get_key_level(button_handle)
-        if level == nil then
-            print("[flappybird] ERROR: button.get_key_level failed: " .. tostring(level_err))
+        local pressed, level_err = button_handle:is_pressed()
+        if pressed == nil then
+            local msg = type(level_err) == "table" and level_err.message or tostring(level_err)
+            print("[flappybird] ERROR: button:is_pressed failed: " .. msg)
             return nil
         end
 
-        local tapped = level == button_active_level and button_last_level ~= button_active_level
-        button_last_level = level
+        local tapped = pressed and not button_last_pressed
+        button_last_pressed = pressed
         return tapped
     end
 

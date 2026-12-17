@@ -1,0 +1,7 @@
+dependencies:
+  lua_module_button:
+    path: ../../..
+  lua_module_time:
+    path: ../../../../lua_module_time
+  lua_module_json:
+    path: ../../../../lua_module_json
