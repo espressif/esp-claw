@@ -6,6 +6,7 @@
 #include "claw_hw_board.h"
 #include "claw_hw_board_priv.h"
 
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include "driver/gpio.h"
@@ -14,9 +15,15 @@
 #include "esp_board_manager.h"
 #include "esp_board_periph.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "hal/spi_types.h"
 #include "sdkconfig.h"
 #include "soc/soc_caps.h"
+#if CONFIG_ESP_CONSOLE_UART && !CONFIG_IDF_TARGET_LINUX
+#include "soc/uart_pins.h"
+#endif
 #if SOC_SDMMC_HOST_SUPPORTED && !SOC_SDMMC_USE_GPIO_MATRIX
 #if __has_include("hal/sdmmc_periph.h")
 #include "hal/sdmmc_periph.h"
@@ -82,6 +89,9 @@ static size_t physical_catalog_size(void)
 #endif
 #if SOC_LEDC_SUPPORTED
     capacity += LEDC_SPEED_MODE_MAX * (LEDC_TIMER_MAX + LEDC_CHANNEL_MAX);
+#endif
+#if SOC_TOUCH_SENSOR_SUPPORTED
+    capacity += 1;
 #endif
     for (size_t i = 0; i < board->group_count; ++i) {
         capacity += board->groups[i].resource_count * RESOURCE_MAX_KEYS;
@@ -262,6 +272,16 @@ static esp_err_t build_catalog(bridge_catalog_t *catalog)
         }
     }
 #endif
+#if SOC_TOUCH_SENSOR_SUPPORTED
+    {
+        char key[CLAW_HW_KEY_SIZE];
+        const char *touch_key = claw_hw_key_touch_ctrl(key, sizeof(key));
+        esp_err_t touch_err = catalog_add(catalog, touch_key, CLAW_HW_EXCLUSIVE);
+        if (touch_err != ESP_OK) {
+            return touch_err;
+        }
+    }
+#endif
     const claw_hw_board_config_t *board = &claw_hw_board_generated;
     for (size_t i = 0; i < board->group_count; ++i) {
         const claw_hw_board_group_t *group = &board->groups[i];
@@ -303,6 +323,89 @@ typedef struct {
 
 /* One board manager per firmware; its bridge lives until reboot. */
 static board_bridge_t *s_bridge;
+#if CONFIG_ESP_CONSOLE_UART && !CONFIG_IDF_TARGET_LINUX && SOC_UART_SUPPORTED
+static claw_hw_claim_id_t s_console_claim;
+#endif
+static SemaphoreHandle_t s_board_lock;
+static StaticSemaphore_t s_board_lock_buf;
+static atomic_int s_board_lock_state = 0;
+
+static SemaphoreHandle_t board_get_lock(void)
+{
+    int state = atomic_load(&s_board_lock_state);
+    if (state == 2) {
+        return s_board_lock;
+    }
+    int expected = 0;
+    if (atomic_compare_exchange_strong(&s_board_lock_state, &expected, 1)) {
+        s_board_lock = xSemaphoreCreateRecursiveMutexStatic(&s_board_lock_buf);
+        atomic_store(&s_board_lock_state, 2);
+    } else {
+        while (atomic_load(&s_board_lock_state) != 2) {
+            taskYIELD();
+        }
+    }
+    return s_board_lock;
+}
+
+static void claim_console_uart(claw_hw_registry_handle_t registry)
+{
+#if CONFIG_ESP_CONSOLE_UART && !CONFIG_IDF_TARGET_LINUX && SOC_UART_SUPPORTED
+    if (CONFIG_ESP_CONSOLE_UART_NUM < 0 || CONFIG_ESP_CONSOLE_UART_NUM >= SOC_UART_NUM || s_console_claim) {
+        return;
+    }
+    char bus_key[CLAW_HW_KEY_SIZE], tx_key[CLAW_HW_KEY_SIZE], rx_key[CLAW_HW_KEY_SIZE];
+    const char *keys[3];
+    size_t count = 0;
+    const char *bus = claw_hw_key_uart_bus(bus_key, sizeof(bus_key), CONFIG_ESP_CONSOLE_UART_NUM);
+    if (!bus) {
+        return;
+    }
+    keys[count++] = bus;
+
+    int tx_gpio = -1;
+    int rx_gpio = -1;
+#if CONFIG_ESP_CONSOLE_UART_CUSTOM
+    if (CONFIG_ESP_CONSOLE_UART_NUM == 0) {
+        tx_gpio = (CONFIG_ESP_CONSOLE_UART_TX_GPIO >= 0) ? CONFIG_ESP_CONSOLE_UART_TX_GPIO : U0TXD_GPIO_NUM;
+        rx_gpio = (CONFIG_ESP_CONSOLE_UART_RX_GPIO >= 0) ? CONFIG_ESP_CONSOLE_UART_RX_GPIO : U0RXD_GPIO_NUM;
+    } else {
+        tx_gpio = CONFIG_ESP_CONSOLE_UART_TX_GPIO;
+        rx_gpio = CONFIG_ESP_CONSOLE_UART_RX_GPIO;
+    }
+#elif CONFIG_ESP_CONSOLE_UART_DEFAULT
+    if (CONFIG_ESP_CONSOLE_UART_NUM == 0) {
+        tx_gpio = U0TXD_GPIO_NUM;
+        rx_gpio = U0RXD_GPIO_NUM;
+    }
+#endif
+    if (tx_gpio >= 0 && tx_gpio < GPIO_NUM_MAX && GPIO_IS_VALID_GPIO(tx_gpio)) {
+        const char *k = claw_hw_key_gpio(tx_key, sizeof(tx_key), tx_gpio);
+        if (k) {
+            keys[count++] = k;
+        }
+    }
+    if (rx_gpio >= 0 && rx_gpio < GPIO_NUM_MAX && rx_gpio != tx_gpio && GPIO_IS_VALID_GPIO(rx_gpio)) {
+        const char *k = claw_hw_key_gpio(rx_key, sizeof(rx_key), rx_gpio);
+        if (k) {
+            keys[count++] = k;
+        }
+    }
+
+    const claw_hw_claim_config_t claim = {
+        .owner = "board/console",
+        .resources = keys,
+        .resource_count = count,
+    };
+    esp_err_t err = claw_hw_registry_claim(registry, &claim, &s_console_claim);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Failed to reserve console UART%d: %s",
+                 CONFIG_ESP_CONSOLE_UART_NUM, esp_err_to_name(err));
+    }
+#else
+    (void)registry;
+#endif
+}
 
 static esp_err_t find_driver_ops(const claw_hw_board_group_t *group, board_entry_t *entry)
 {
@@ -405,6 +508,8 @@ esp_err_t claw_hw_board_init(claw_hw_registry_handle_t registry)
     }
     bridge->registry = registry;
     s_bridge = bridge;
+    (void)board_get_lock();
+    claim_console_uart(registry);
     return ESP_OK;
 }
 
@@ -452,10 +557,13 @@ esp_err_t claw_hw_board_driver_init(size_t index, void *config, int size, void *
     if (!s_bridge || index >= claw_hw_board_generated.group_count) {
         return ESP_ERR_INVALID_STATE;
     }
+    SemaphoreHandle_t lock = board_get_lock();
+    xSemaphoreTakeRecursive(lock, portMAX_DELAY);
     const claw_hw_board_group_t *group = &claw_hw_board_generated.groups[index];
     esp_err_t err = claim_group(group);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Claim for %s failed: %s", group->name, esp_err_to_name(err));
+        xSemaphoreGiveRecursive(lock);
         return err;
     }
     board_entry_t *usage = &s_bridge->entries[group->group];
@@ -465,6 +573,7 @@ esp_err_t claw_hw_board_driver_init(size_t index, void *config, int size, void *
     } else if (!usage->users) {
         release_group(usage);
     }
+    xSemaphoreGiveRecursive(lock);
     return err;
 }
 
@@ -473,17 +582,21 @@ esp_err_t claw_hw_board_driver_deinit(size_t index, void *handle)
     if (!s_bridge || index >= claw_hw_board_generated.group_count) {
         return ESP_ERR_INVALID_STATE;
     }
+    SemaphoreHandle_t lock = board_get_lock();
+    xSemaphoreTakeRecursive(lock, portMAX_DELAY);
     const claw_hw_board_group_t *group = &claw_hw_board_generated.groups[index];
     if (group->device && !group->board_owned) {
         char key[CLAW_HW_KEY_SIZE];
         const char *access = claw_hw_key_device(key, sizeof(key), group->name);
         if (!access) {
+            xSemaphoreGiveRecursive(lock);
             return ESP_ERR_INVALID_ARG;
         }
         size_t count = 0;
         claw_hw_entry_t entry;
         esp_err_t err = claw_hw_registry_query(s_bridge->registry, access, &entry, 1, &count);
         if (err == ESP_ERR_INVALID_SIZE || (err == ESP_OK && entry.users)) {
+            xSemaphoreGiveRecursive(lock);
             return ESP_ERR_INVALID_STATE;
         }
     }
@@ -494,5 +607,6 @@ esp_err_t claw_hw_board_driver_deinit(size_t index, void *handle)
             release_group(usage);
         }
     }
+    xSemaphoreGiveRecursive(lock);
     return err;
 }

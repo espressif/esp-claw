@@ -349,6 +349,16 @@ const char *claw_hw_key_dsi_bus(char *buf, size_t size, int bus);
 const char *claw_hw_key_ldo_channel(char *buf, size_t size, int channel);
 
 /**
+ * @brief Format a canonical touch controller singleton key (`touch_ctrl`)
+ *
+ * @param[out] buf   Output buffer, cleared to an empty string on error when non-NULL and size > 0
+ * @param[in]  size  Size of buf in bytes
+ *
+ * @return Pointer to buf on success, or NULL on invalid arguments or truncation
+ */
+const char *claw_hw_key_touch_ctrl(char *buf, size_t size);
+
+/**
  * @brief Format a canonical logical device resource key (`device:<name>`)
  *
  * @param[out] buf   Output buffer, cleared to an empty string on error when non-NULL and size > 0
