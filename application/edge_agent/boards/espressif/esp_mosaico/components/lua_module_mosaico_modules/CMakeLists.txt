@@ -4,4 +4,7 @@ idf_component_register(
     REQUIRES
         claw_lua_runtime
         mosaico_module_mgr
+    PRIV_REQUIRES
+        esp-mosaico-bsp
+        esp_timer
 )

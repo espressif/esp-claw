@@ -28,9 +28,9 @@ On v1.0 mainboards, `claim()` also enables the shared `codec_3v3` (`GPIO56`) exp
 - Positional `slot`: optional `"left"`, `"right"`, or `"auto"` (default `"auto"`).
 - `options.slot`: alternative to the positional `slot` when omitting the first string argument.
 - `options.type`: required board type name (`"relay"`, `"matrix_led"`, `"tof"`, `"thermal"`, `"handle"`, `"interaction"`, `"key_array"`, `"rotary_knob"`, `"lighting_ctrl"`, `"side_power"`, `"touch_exp"`, `"motion_ctrl"`, `"ir_env"`, `"drive_gen"`, `"dual_nfc"`, etc.) or numeric `0..255` type ID (optional only when `allow_invalid_descriptor = true`).
-- `options.board_id`: optional `0..65535` subtype ID (for example `1` vs `2` on `"lighting_ctrl"`).
+- `options.board_id`: optional `0..65535` subtype ID (for example `1` vs `2` on `"lighting_ctrl"`). When specified (including `0`), it matches strictly; omit to match any `board_id`.
 - `options.timeout_ms`: optional wait timeout `0..60000` (default `0`). Supports Lua job cancellation while waiting.
-- `options.allow_invalid_descriptor`: optional boolean; requires an explicit `"left"` or `"right"` slot and cannot be combined with non-zero `board_id`.
+- `options.allow_invalid_descriptor`: optional boolean; requires an explicit `"left"` or `"right"` slot and cannot be combined with `board_id`. When `type` is omitted, it matches only invalid descriptors (not valid ones).
 - `options.use_slot_control_gpio`: optional boolean; suspends discovery while reusing the slot address-select GPIO (`GPIO14` / `GPIO39`) and restores it on release.
 - `options.probe_while_claimed`: optional boolean; keeps probing fixed-address EEPROMs while `use_slot_control_gpio = true`.
 
@@ -86,7 +86,7 @@ Watcher events contain `slot`, `generation`, `initial`, `changes` and `current`.
 `descriptor` is present only while `descriptor_state` is `valid`. EEPROM parameter bytes use hexadecimal text so Lua
 results remain UTF-8 and JSON safe. Hardware failures add `last_error = {code, native}` to the snapshot.
 
-Operational failures return `nil, {code, message}`. Invalid arguments raise a Lua argument error. A watcher timeout is a
+Operational failures return `nil, {code, message}` (`code` may be `"not_found"`, `"timeout"`, `"cancelled"`, `"unavailable"`, `"no_memory"`, `"not_supported"`, `"busy"`, `"closed"`, or `"hardware_error"`). Invalid arguments raise a Lua argument error. A watcher timeout is a
 normal `nil, {code = "timeout", message = ...}` result.
 
 ## Example

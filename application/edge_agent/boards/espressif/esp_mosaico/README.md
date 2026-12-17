@@ -58,9 +58,9 @@ All I2C addresses below are 7-bit addresses.
 | BMI270 | I2C `0x69`, INT 2 |
 | BMM150 | I2C `0x11` and `0x12`, shared INT 2 |
 | BQ27220 | I2C `0x55` |
-| LCD QSPI (SPI2) | CS 50, D0 36, D1 51, D2 35, D3 9, TE 43 |
+| LCD QSPI (SPI3) | CS 50, D0 36, D1 51, D2 35, D3 9, TE 43 |
 | LCD clock / reset | v1.0: SCLK 44, RST 42; v1.1/v1.2: SCLK 42, RST 44 |
-| SPI NAND (SPI3) | CLK 20, MOSI 21, MISO 22, CS 23, HOLD 24, WP 25 |
+| SPI NAND (SPI2) | CLK 20, MOSI 21, MISO 22, CS 23, HOLD 24, WP 25 |
 | Buttons / motor | AI 7 and BOOT 61 (active-low); motor 8 (active-high) |
 | Power control | 3.3 V rail 60 (active-low), shutdown 57 (open-drain, active-low); v1.0 codec rail 56 (active-high) |
 | Status LED | v1.0 only: GPIO3, active-low |
@@ -70,6 +70,7 @@ All I2C addresses below are 7-bit addresses.
 - Both slots use SDA 0 and SCL 1. They share mainboard I2C0 on v1.0; v1.1/v1.2 use dedicated I2C1.
 - On v1.0 mainboards, the expansion module power rail shares `codec_3v3` (`GPIO56`), which `mosaico_modules.claim()` enables automatically (no-op on v1.2).
 - The right slot is physically rotated by 180°, mirroring H1..H15 signals relative to the left slot; standard AT24C02 descriptor EEPROMs sit at `0x50` on the left (`GPIO14=0`) and `0x51` on the right (`GPIO39=1`).
+- Right-slot `H1`/`H3`/`H5`/`H7`/`H9` (`GPIO49`/`GPIO52`/`GPIO54`/`GPIO37`/`GPIO40`) are exclusively occupied by the onboard ES8311 I2S bus.
 - Right-slot `H13`/`H15` (`GPIO59`/`GPIO58`) are reserved by the default UART0 console.
 - Camera modules (`0x07`) are supported only in the left slot (fixed EEPROM `0x50`), where native firmware services claim the slot automatically; some DVP signals conflict with USB Serial/JTAG.
 - For dynamic slot discovery, exclusive `claim()`/`release()`, exact `H1..H15` pin mapping, I2C addresses, and Lua recipes across supported expansion modules, see [`components/lua_module_mosaico_modules/README.md`](components/lua_module_mosaico_modules/README.md) and the built-in `mosaico_expansion` Skill.
