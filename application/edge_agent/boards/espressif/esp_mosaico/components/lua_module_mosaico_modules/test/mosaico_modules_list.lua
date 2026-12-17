@@ -34,6 +34,10 @@ assert(not pcall(modules.claim, {}))
 assert(not pcall(modules.claim, { type = "nonexistent_board_type" }))
 assert(not pcall(modules.claim, { type = "relay", probe_while_claimed = true }))
 assert(not pcall(modules.claim, { allow_invalid_descriptor = true }))
+assert(not pcall(modules.claim, "right", { slot = "right", type = "relay" }))
+assert(not pcall(modules.claim, "right", { allow_invalid_descriptor = true, board_id = 0 }))
+assert(not pcall(modules.claim, { type = "relay", board_id = 65536 }))
+assert(not pcall(modules.claim, { type = "relay", timeout_ms = 60001 }))
 
 if slots[1].presence == "absent" and slots[2].presence == "absent" then
     local lease, claim_err = modules.claim({ type = "relay", timeout_ms = 0 })

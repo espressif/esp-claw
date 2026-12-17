@@ -1,7 +1,7 @@
 ---
 {
   "name": "mosaico_expansion",
-  "description": "发现、占用并驱动 ESP-Mosaico 左右扩展槽上的模块（如继电器、LED 点阵、交互板、红外环境、旋钮、按键阵列、灯光控制、电机舵机、驱动发电、侧边电源、摇杆等），自动适配左右槽镜像引脚与 v1.0/v1.2 主板差异。"
+  "description": "Discover, claim, and drive ESP-Mosaico expansion modules (relay, matrix LED, interaction, IR/env, rotary knob, key array, lighting control, motion control, drive/generator, side power, joystick) with automatic left/right pin mapping and v1.0/v1.2 compatibility. 发现、占用并驱动 ESP-Mosaico 左右扩展槽上的全部通用扩展板，自动适配左右槽镜像引脚与 v1.0/v1.2 主板差异。"
 }
 ---
 
@@ -27,10 +27,11 @@
 3. **动态读取引脚与总线**：调用 `local info = assert(lease:info())`，始终通过 `info.pins.h1..h13` / `info.pins.h15` 和 `info.i2c_port` 访问硬件，禁止硬编码左右槽 GPIO 编号或 I2C 端口号。
 4. **确定性清理释放**：退出前先关闭子设备与外设句柄，再依赖 `<close>` 或显式 `lease:release()` 归还槽位；涉及电机/舵机/PWM/继电器时务必先停机清零电平再释放。
 
-## v1.0 / v1.2 主板与串口引脚兼容说明
+## v1.0 / v1.2 主板与固定占用引脚兼容说明
 
 - **I2C 总线**：始终使用 `local bus <close> = i2c.borrow(info.i2c_port)`（v1.0 为 `0`，v1.2 为 `1`），不要用 `i2c.new()` 重建子板总线。使用完毕必须先 `dev:close()`，再关闭 `bus`。
 - **v1.0 供电轨**：`claim()` 在 v1.0 主板上会自动打开共用的 `codec_3v3`（`GPIO56`）扩展模块供电轨（v1.2 上为 no-op），无需手动操控电源引脚。
+- **右槽 I2S 音频复用冲突**：板载 ES8311 I2S 独占 `GPIO49`/`GPIO52`/`GPIO54`/`GPIO37`/`GPIO40`，分别对应右槽 `h1`/`h3`/`h5`/`h7`/`h9`，这些脚位在右槽不可供 Lua 申请（例如使用 `handle` 摇杆的 `h9` 按键时需插在左槽）。
 - **右槽 `h13`/`h15` 串口冲突**：默认 UART0 控制台占用 `GPIO59`/`GPIO58`，因此右槽 `info.pins.h13`（`59`）与 `info.pins.h15`（`58`）不可供 Lua 申请。使用 `key_array` 的 RGB 灯或 `motion_ctrl` 的 `SERVO3`/`SERVO4` 时，请将扩展板插在左槽。
 
 ## 支持的 12 块通用扩展板速查
@@ -46,13 +47,13 @@
 | `ir_env` | `0x26` | AHT30 温湿度 + 光敏 + IR 收发学习 | `i2c`, `adc`, `ir`, `ir_remote`, `time` |
 | `key_array` | `0x20` | 4×4 译码/3×3 矩阵键盘 + 16 颗 RGB | `gpio`, `led_strip` |
 | `lighting_ctrl` (`board_id=1`) | `0x22` | 4×4 RGB + 外接灯带 + 3 路 MOSFET + 电压 | `led_strip`, `ledc`, `adc` |
-| `lighting_ctrl` (`board_id=2`) | `0x22` | 双 HTR3229 16×16 单色点阵 + 外接灯带 + 3 路 MOSFET | `i2c`, `gpio`, `led_strip`, `ledc`, `adc` |
+| `lighting_ctrl` (`board_id=2`) | `0x22` | 双 HTR3229 16×16 单色点阵 + 外接灯带 + 3 路 MOSFET | `i2c`, `gpio`, `time`, `led_strip`, `ledc`, `adc` |
 | `motion_ctrl` | `0x25` | 双路 DRV8833 直流电机 + 4 路 50 Hz 舵机 | `mcpwm`, `ledc` |
 | `drive_gen` | `0x27` | 发电/驱动模式继电器 + H 桥 + 编码器 + 储能电压 | `gpio`, `mcpwm`, `pcnt`, `adc` |
 
 ## 专用原生与边界模块
 
-- **`camera` (`0x07`)**：由固件原生 `mosaico_camera` 自动占用并注册视频设备，直接通过 `camera` 模块或拍照能力使用，不要调用 `mosaico_modules.claim()` 抢占。
+- **`camera` (`0x07`)**：由固件原生 `mosaico_camera_service` 自动占用并注册视频设备，直接通过 `camera` 模块或拍照能力使用，不要调用 `mosaico_modules.claim()` 抢占。
 - **专有/重算力模块**：
   - `thermal` (`0x12`, MLX90640 `0x33`)：需解析 32×24 红外像素与 EEPROM 校准系数矩阵，建议使用原生 C 驱动。
   - `tof` (`0x10`, VL53L4CD/VL53L0X `0x29`, `XSHUT=h4`)：测距标定序列复杂且依赖厂商 ULD 状态机，建议使用原生 C 驱动。
