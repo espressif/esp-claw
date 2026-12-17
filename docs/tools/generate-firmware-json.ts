@@ -56,26 +56,9 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const DOCS_ROOT = path.resolve(SCRIPT_DIR, "..");
 const TARGET_FIRMWARE_DIR = path.join(DOCS_ROOT, "public", "firmware", "master");
 const TARGET_FIRMWARE_JSON = path.join(DOCS_ROOT, "src", "flash-tool", "firmware.json");
-const TARGET_FIRMWARE_META_JSON = path.join(DOCS_ROOT, "src", "flash-tool", "firmware-meta.json");
 
 function log(msg: string): void {
   console.error(msg);
-}
-
-function getMasterRef(): string {
-  try {
-    const desc = execSync("git describe --tags --long --always", { stdio: ["pipe", "pipe", "pipe"] })
-      .toString()
-      .trim();
-    if (desc) return desc;
-  } catch {}
-  try {
-    const hash = execSync("git rev-parse --short HEAD", { stdio: ["pipe", "pipe", "pipe"] })
-      .toString()
-      .trim();
-    if (hash) return hash;
-  } catch {}
-  return new Date().toISOString().slice(0, 19).replace("T", "_").replace(/:/g, "");
 }
 
 function parsePsramMB(value: unknown): number {
@@ -310,14 +293,6 @@ async function main(): Promise<number> {
   await fs.writeFile(TARGET_FIRMWARE_JSON, `${JSON.stringify(sortedFirmware, null, 2)}\n`, "utf8");
   console.log(`Extracted firmware files to: ${TARGET_FIRMWARE_DIR}`);
   console.log(`Generated: ${TARGET_FIRMWARE_JSON}`);
-
-  const masterRef = getMasterRef();
-  await fs.writeFile(
-    TARGET_FIRMWARE_META_JSON,
-    `${JSON.stringify({ masterRef }, null, 2)}\n`,
-    "utf8",
-  );
-  console.log(`Generated: ${TARGET_FIRMWARE_META_JSON} (masterRef=${masterRef})`);
 
   return 0;
 }

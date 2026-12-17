@@ -1,0 +1,27 @@
+---
+import LanguageSelect from "virtual:starlight/components/LanguageSelect";
+import SocialIcons from "virtual:starlight/components/SocialIcons";
+import ThemeSelect from "virtual:starlight/components/ThemeSelect";
+import VersionSwitcher from "@/components/VersionSwitcher.astro";
+import type { Lang } from "@/site/locales";
+
+const lang: Lang = Astro.currentLocale === "zh-cn" ? "zh-cn" : "en";
+---
+
+<div class="docs-mobile-footer print:hidden">
+  <SocialIcons />
+  <VersionSwitcher lang={lang} variant="starlight-mobile" />
+  <LanguageSelect />
+  <ThemeSelect />
+</div>
+
+<style>
+  .docs-mobile-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    padding: 1rem 0;
+  }
+</style>
