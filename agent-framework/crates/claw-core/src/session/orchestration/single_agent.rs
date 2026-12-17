@@ -2,6 +2,8 @@
 
 use core::marker::PhantomData;
 use core::task::{Context, Poll};
+use std::sync::atomic::AtomicUsize;
+use std::sync::Arc;
 
 use claw_tool::ToolGroup;
 
@@ -22,6 +24,10 @@ impl<Timer> Default for SessionOrchestration<Timer> {
 }
 
 impl<Timer> SessionOrchestration<Timer> {
+    pub(in crate::session) fn new(_active_subagents: Arc<AtomicUsize>) -> Self {
+        Self::default()
+    }
+
     pub(in crate::session) fn tool_groups(
         &self,
         caller: AgentId,

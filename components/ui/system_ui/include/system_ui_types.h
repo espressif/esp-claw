@@ -45,6 +45,7 @@ typedef struct {
     system_ui_agent_result_t last_result; /*!< Outcome of the last completed turn */
     uint32_t completion_seq;              /*!< Monotonic sequence number incremented on turn completion */
     int64_t completed_at_us;              /*!< Completion timestamp in esp_timer_get_time() microseconds */
+    size_t active_subagents;              /*!< Number of active background subagents */
 } system_ui_agent_activity_t;
 
 /**

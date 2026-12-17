@@ -124,6 +124,10 @@ impl Multiagent {
         self.state.root_children()
     }
 
+    pub(crate) fn working_subagent_count(&self) -> usize {
+        self.state.working_subagent_count()
+    }
+
     pub(crate) fn poll_effect(
         &mut self,
         context: &mut Context<'_>,

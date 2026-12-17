@@ -5,6 +5,8 @@ use core::marker::PhantomData;
 use core::pin::Pin;
 use core::task::{Context, Poll};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 use claw_interface::{Cancel, ClawTimer};
 use claw_tool::ToolGroup;
@@ -25,22 +27,56 @@ pub(in crate::session) struct SessionOrchestration<Timer> {
     timeouts: AgentTimeouts,
     reaping: BTreeSet<AgentId>,
     next_source: OrchestrationPollSource,
+    active_subagents: Arc<AtomicUsize>,
+    reported_subagents: usize,
     marker: PhantomData<fn() -> Timer>,
 }
 
 impl<Timer> Default for SessionOrchestration<Timer> {
     fn default() -> Self {
-        Self {
-            domain: Multiagent::new(),
-            timeouts: AgentTimeouts::default(),
-            reaping: BTreeSet::new(),
-            next_source: OrchestrationPollSource::Effect,
-            marker: PhantomData,
+        Self::new(Arc::new(AtomicUsize::new(0)))
+    }
+}
+
+impl<Timer> Drop for SessionOrchestration<Timer> {
+    fn drop(&mut self) {
+        if self.reported_subagents > 0 {
+            self.active_subagents
+                .fetch_sub(self.reported_subagents, Ordering::Release);
+            self.reported_subagents = 0;
         }
     }
 }
 
 impl<Timer> SessionOrchestration<Timer> {
+    pub(in crate::session) fn new(active_subagents: Arc<AtomicUsize>) -> Self {
+        Self {
+            domain: Multiagent::new(),
+            timeouts: AgentTimeouts::default(),
+            reaping: BTreeSet::new(),
+            next_source: OrchestrationPollSource::Effect,
+            active_subagents,
+            reported_subagents: 0,
+            marker: PhantomData,
+        }
+    }
+
+    fn sync_active_subagents(&mut self) {
+        let current = self.domain.working_subagent_count();
+        if current > self.reported_subagents {
+            self.active_subagents.fetch_add(
+                current.saturating_sub(self.reported_subagents),
+                Ordering::Release,
+            );
+        } else if self.reported_subagents > current {
+            self.active_subagents.fetch_sub(
+                self.reported_subagents.saturating_sub(current),
+                Ordering::Release,
+            );
+        }
+        self.reported_subagents = current;
+    }
+
     pub(in crate::session) fn tool_groups(
         &self,
         caller: AgentId,
@@ -64,10 +100,12 @@ impl<Timer> SessionOrchestration<Timer> {
             }
             AgentNotice::Cancelled => self.domain.on_agent_cancelled(agent),
         }
+        self.sync_active_subagents();
     }
 
     pub(in crate::session) fn cleanup(&mut self) {
         self.domain.cleanup_subagents();
+        self.sync_active_subagents();
     }
 
     pub(in crate::session) fn has_live_children(&self) -> bool {
@@ -82,6 +120,7 @@ impl<Timer> SessionOrchestration<Timer> {
         self.domain.clear();
         self.timeouts.entries.clear();
         self.reaping.clear();
+        self.sync_active_subagents();
     }
 
     pub(in crate::session) fn finish_reaped(
@@ -96,6 +135,7 @@ impl<Timer> SessionOrchestration<Timer> {
             agent,
             result.map_err(|error| MultiagentPhysicalError::new(error.to_string())),
         );
+        self.sync_active_subagents();
         None
     }
 }
@@ -114,18 +154,22 @@ where
             self.next_source = source.next();
             match source {
                 OrchestrationPollSource::Effect => {
-                    if let Poll::Ready(effect) = self.domain.poll_effect(context) {
+                    let polled = self.domain.poll_effect(context);
+                    if let Poll::Ready(effect) = polled {
                         if let Some(effect) = effect {
                             self.execute(effect, host);
                         }
+                        self.sync_active_subagents();
                         return Poll::Ready(());
                     }
+                    self.sync_active_subagents();
                 }
                 OrchestrationPollSource::Timeout => {
                     if let Poll::Ready(Some((agent, _timeout))) =
                         self.timeouts.poll_expired(context)
                     {
                         self.domain.timeout(agent);
+                        self.sync_active_subagents();
                         return Poll::Ready(());
                     }
                 }
@@ -215,6 +259,7 @@ where
                 }
             }
         }
+        self.sync_active_subagents();
     }
 }
 

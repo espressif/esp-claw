@@ -354,6 +354,20 @@ esp_err_t claw_agent_stop(void);
 esp_err_t claw_agent_deinit(void);
 
 /**
+ * @brief Nonblockingly read the number of currently active child subagents
+ *
+ *        Writes 0 when the runtime is uninitialized or stopped.
+ *
+ * @param[out] out_count  Active subagent count written on ESP_OK
+ *
+ * @return
+ *       - ESP_OK                Count written to out_count
+ *       - ESP_ERR_INVALID_ARG   out_count is NULL
+ *       - ESP_ERR_NOT_FINISHED  Runtime lock is contended; caller may retry later
+ */
+esp_err_t claw_agent_try_get_active_subagents(size_t *out_count);
+
+/**
  * @brief Open a numeric session's event stream
  *
  * @param[in] session_id  Non-zero live session id returned by claw_agent_session_create()

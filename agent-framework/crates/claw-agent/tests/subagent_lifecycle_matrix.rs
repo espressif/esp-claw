@@ -338,11 +338,13 @@ fn a_user_turn_can_run_while_a_background_subagent_is_still_working() {
         .new_session(claw_agent::SessionPersistence::Persistent)
         .unwrap();
     let (control, mut events) = system.open_session(session).unwrap();
+    assert_eq!(system.active_subagents(), 0);
 
     block_on(control.append(Message::text("start background work"))).unwrap();
     let delegated = drain_until_turn_ended(&mut events);
     assert_turn(&delegated, TurnId(1), TurnOrigin::User, "background");
     wait_until_control_worker_is_pending("background");
+    assert_eq!(system.active_subagents(), 1);
 
     block_on(control.append(Message::text("answer while it runs"))).unwrap();
     let concurrent = drain_until_turn_ended(&mut events);
@@ -351,6 +353,7 @@ fn a_user_turn_can_run_while_a_background_subagent_is_still_working() {
         output_fragments(&concurrent),
         vec!["root stayed responsive"]
     );
+    assert_eq!(system.active_subagents(), 1);
 
     RELEASE_HELD_WORKER.store(true, Ordering::SeqCst);
     let delivered = drain_until_turn_ended(&mut events);
@@ -366,6 +369,7 @@ fn a_user_turn_can_run_while_a_background_subagent_is_still_working() {
         Some(SessionEvent::Turn(TurnEvent::Ended { turn: TurnId(3) }))
     ));
     assert_eq!(output_fragments(&delivered), vec!["background delivered"]);
+    assert_eq!(system.active_subagents(), 0);
 }
 
 #[test]

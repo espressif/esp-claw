@@ -1,6 +1,7 @@
 //! Process runtime ownership and configuration entry point.
 
 use std::io;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 use async_channel::Sender;
@@ -41,7 +42,10 @@ pub(super) struct InitResultReceiver<T> {
 fn init_result_channel<T>() -> (InitResultSender<T>, InitResultReceiver<T>) {
     let slot = Arc::new((Mutex::new(None), Condvar::new()));
     (
-        InitResultSender { slot: Arc::clone(&slot), sent: false },
+        InitResultSender {
+            slot: Arc::clone(&slot),
+            sent: false,
+        },
         InitResultReceiver { slot },
     )
 }
@@ -124,12 +128,18 @@ pub struct AgentRuntime {
     /// Shared with the worker: turns read the per-purpose config from it at
     /// each iteration; this handle side updates it via [`link_api`](Self::link_api).
     api_manager: SharedApiManager,
+    active_subagents: Arc<AtomicUsize>,
 }
 
 impl AgentRuntime {
     /// The same catalog and package service used by every agent in this runtime.
     pub fn skill_registry(&self) -> Arc<dyn claw_skill::SkillRegistry> {
         Arc::clone(&self.skill_registry)
+    }
+
+    /// Return the number of currently active (non-idle, non-approval-blocked) child subagents.
+    pub fn active_subagents(&self) -> usize {
+        self.active_subagents.load(Ordering::Acquire)
     }
 
     /// Start the runtime worker and restore persistent runtime metadata.
@@ -158,6 +168,8 @@ impl AgentRuntime {
 
         let api_manager = SharedApiManager::default();
         let worker_api_manager = Arc::clone(&api_manager);
+        let active_subagents = Arc::new(AtomicUsize::new(0));
+        let worker_active_subagents = Arc::clone(&active_subagents);
 
         let worker = Thread::spawn_worker(
             "claw_agent_runtime",
@@ -175,6 +187,7 @@ impl AgentRuntime {
                     command_rx,
                     init_result_tx,
                     worker_api_manager,
+                    worker_active_subagents,
                 );
             },
         )?;
@@ -185,6 +198,7 @@ impl AgentRuntime {
                 commands,
                 worker: Mutex::new(Some(worker)),
                 api_manager,
+                active_subagents,
             }),
             Some(Err(error)) => {
                 worker.join();

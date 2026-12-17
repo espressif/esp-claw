@@ -26,6 +26,7 @@ pub use runtime::{
     claw_agent_session_input_poll, claw_agent_session_interrupt, claw_agent_session_list,
     claw_agent_session_open, claw_agent_session_read_history, claw_agent_session_receive,
     claw_agent_session_respond, claw_agent_session_submit, claw_agent_start, claw_agent_stop,
+    claw_agent_try_get_active_subagents,
 };
 
 #[cfg(not(target_os = "espidf"))]

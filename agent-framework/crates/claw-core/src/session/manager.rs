@@ -3,6 +3,7 @@
 use core::task::{Context, Poll};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::rc::Rc;
+use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 
 use async_channel::Sender;
@@ -149,6 +150,7 @@ where
     state: DurableState<SessionManagerState>,
     agent_manager: SharedAgentManager<Filesystem, Http, Timer>,
     approval_resolver: SharedApprovalResolver<Http, Timer>,
+    active_subagents: Arc<AtomicUsize>,
     sessions: BTreeMap<SessionId, SessionEntry<Filesystem, Http, Timer>>,
     actor_poll_queue: VecDeque<SessionId>,
 }
@@ -172,6 +174,7 @@ where
         skill_roots: Vec<String>,
         writable_skill_root: Option<String>,
         api_manager: SharedApiManager,
+        active_subagents: Arc<AtomicUsize>,
     ) -> Result<Self, SessionManagerInitError> {
         let state = {
             let entry = persistence.singleton::<SessionManagerState>(SESSION_MANAGER_STATE_NAME)?;
@@ -220,6 +223,7 @@ where
             state,
             agent_manager,
             approval_resolver,
+            active_subagents,
             sessions,
             actor_poll_queue: VecDeque::new(),
         };
@@ -422,6 +426,7 @@ where
             AgentIdAllocatorHandle::new(&self.state),
             state,
             Rc::clone(&self.approval_resolver),
+            Arc::clone(&self.active_subagents),
         );
         let span = tracing::info_span!(
             "session",

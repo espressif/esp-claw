@@ -243,6 +243,7 @@ static void finish(system_ui_agent_result_t result)
     s_agent.phase = SYSTEM_UI_AGENT_IDLE;
     s_agent.last_result = result;
     s_agent.completed_at_us = __wrap_esp_timer_get_time();
+    s_agent.active_subagents = 0;
     ++s_agent.completion_seq;
 }
 
@@ -429,6 +430,15 @@ TEST_CASE("home layouts, composed poses, QR toggle, launcher swipe, display owne
     s_agent.phase = SYSTEM_UI_AGENT_WORKING;
     advance(50);
     TEST_ASSERT_EQUAL_STRING("Agent working", lv_label_get_text(caption));
+    s_agent.active_subagents = 1;
+    advance(50);
+    TEST_ASSERT_EQUAL_STRING("Working (1 subagent)", lv_label_get_text(caption));
+    s_agent.active_subagents = 2;
+    advance(50);
+    TEST_ASSERT_EQUAL_STRING("Working (2 subagents)", lv_label_get_text(caption));
+    s_agent.active_subagents = 0;
+    advance(50);
+    TEST_ASSERT_EQUAL_STRING("Agent working", lv_label_get_text(caption));
     advance(200);
     check_composition();
     s_snapshot_busy = true;
@@ -436,8 +446,10 @@ TEST_CASE("home layouts, composed poses, QR toggle, launcher swipe, display owne
     advance(50);
     TEST_ASSERT_EQUAL_STRING("Agent working", lv_label_get_text(caption));
     s_snapshot_busy = false;
+    s_agent.active_subagents = 1;
     advance(50);
     TEST_ASSERT_EQUAL_STRING("Approval needed", lv_label_get_text(caption));
+    s_agent.active_subagents = 0;
     s_agent.phase = SYSTEM_UI_AGENT_WORKING;
     advance(50);
     TEST_ASSERT_EQUAL_STRING("Agent working", lv_label_get_text(caption));

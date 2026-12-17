@@ -3,6 +3,7 @@
 use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll};
+use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 
 use async_channel::{Receiver, Sender};
@@ -74,6 +75,7 @@ where
         skill_roots: Vec<String>,
         writable_skill_root: Option<String>,
         api_manager: SharedApiManager,
+        active_subagents: Arc<AtomicUsize>,
         commands: Receiver<RuntimeCommand>,
     ) -> Result<Self, AgentRuntimeBuildError> {
         let session_manager = SessionManager::new(
@@ -84,6 +86,7 @@ where
             skill_roots,
             writable_skill_root,
             api_manager,
+            active_subagents,
         )
         .map_err(map_session_manager_init_error)?;
         Ok(Self {
@@ -243,8 +246,11 @@ pub(super) fn run_runtime_worker<Filesystem, Http, Timer, Executor>(
     skill_roots: Vec<String>,
     writable_skill_root: Option<String>,
     commands: Receiver<RuntimeCommand>,
-    init_result: InitResultSender<Result<Arc<dyn claw_skill::SkillRegistry>, AgentRuntimeBuildError>>,
+    init_result: InitResultSender<
+        Result<Arc<dyn claw_skill::SkillRegistry>, AgentRuntimeBuildError>,
+    >,
     api_manager: SharedApiManager,
+    active_subagents: Arc<AtomicUsize>,
 ) where
     Filesystem: ClawFs + 'static,
     Http: ClawHttp + StreamingHttp + Default + 'static,
@@ -265,6 +271,7 @@ pub(super) fn run_runtime_worker<Filesystem, Http, Timer, Executor>(
             skill_roots,
             writable_skill_root,
             api_manager,
+            active_subagents,
             commands,
         )
     }) {
