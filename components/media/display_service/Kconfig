@@ -23,4 +23,20 @@ menu "Display service"
             Round LVGL invalidated Y coordinates to a power-of-two pixel boundary
             before rendering. Set to 2 for panels like CO5300.
 
+    config DISPLAY_SERVICE_RAW_TE_GPIO
+        int "RAW mode TE synchronization GPIO (-1 to disable)"
+        depends on SOC_PCNT_SUPPORTED
+        default -1
+        range -1 127
+        help
+            GPIO connected to the panel TE (tearing effect) output for RAW mode
+            scan synchronization via PCNT. Set to -1 to disable.
+
+    config DISPLAY_SERVICE_YIELD_FLUSH_WAIT
+        bool "Yield CPU while waiting for LVGL flush completion"
+        default n
+        help
+            Sleep for one tick between LVGL flush completion checks instead of
+            busy-polling display->flushing when the display object resides in PSRAM.
+
 endmenu

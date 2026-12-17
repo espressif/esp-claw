@@ -58,6 +58,8 @@ typedef struct {
     bool touch_available;                             /*!< True if a touch controller is attached */
     uint8_t raw_frame_count;                          /*!< Switchable panel framebuffers offered by
                                                            display_service_session_raw_frame_acquire(), 0 if none */
+    uint8_t raw_x_alignment;                          /*!< Required RAW column start/width alignment, 0 for any */
+    uint8_t raw_y_alignment;                          /*!< Required RAW row start/height alignment, 0 for any */
 } display_service_info_t;
 
 /**
@@ -120,6 +122,7 @@ typedef struct {
     const void *frame_buffer; /*!< Pointer to top-left pixel of the source rectangle */
     size_t stride_bytes;      /*!< Source row stride in bytes; 0 means tightly packed rows */
     bool wait;                /*!< Wait for panel transfer completion; must be true when staging is needed */
+    bool starts_frame;        /*!< True on the first blit of a frame for scan-scheduled panels */
 } display_service_raw_blit_t;
 
 /**

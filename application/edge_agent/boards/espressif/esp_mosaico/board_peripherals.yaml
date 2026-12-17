@@ -23,13 +23,13 @@ peripherals:
         sda: 0
         scl: 1
 
-  # CO5300 QSPI LCD bus (SPI2).
+  # CO5300 QSPI LCD uses SPI3. The onboard NAND uses SPI2 native IO_MUX.
   - name: spi_display
     type: spi
     role: master
     config:
       spi_bus_config:
-        spi_port: SPI2_HOST
+        spi_port: SPI3_HOST
         # Complete panel transfers on the same core as the LVGL task waiting for them.
         isr_cpu_id: ESP_INTR_CPU_AFFINITY_0
         sclk_io_num: 42

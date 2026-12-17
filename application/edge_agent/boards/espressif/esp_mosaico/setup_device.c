@@ -8,6 +8,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_lcd_co5300.h"
+#include "esp_lcd_panel_commands.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_touch_cst9220.h"
 
@@ -22,6 +23,7 @@ static const co5300_lcd_init_cmd_t s_vendor_init_cmds[] = {
     {0xFE, (uint8_t[]){0x00}, 1, 0},
     {0xC4, (uint8_t[]){0x80}, 1, 0},
     {0x3A, (uint8_t[]){0x55}, 1, 0},
+    {LCD_CMD_TEON, (uint8_t[]){0x00}, 1, 0}, /* Output TE during vertical blanking. */
     {0x53, (uint8_t[]){0x20}, 1, 0},
     {0x51, (uint8_t[]){0xFF}, 1, 0},
     {0x63, (uint8_t[]){0xFF}, 1, 0},

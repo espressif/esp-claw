@@ -16,9 +16,18 @@ if(IDF_TARGET STREQUAL "linux")
     return()
 endif()
 
+set(display_service_sources "src/display_service.c")
+set(display_service_private_deps)
+if(DEFINED CONFIG_DISPLAY_SERVICE_RAW_TE_GPIO AND CONFIG_DISPLAY_SERVICE_RAW_TE_GPIO GREATER_EQUAL 0)
+    list(APPEND display_service_sources "src/display_service_raw_te.c")
+endif()
+if(IDF_TARGET MATCHES "^(esp32|esp32s2|esp32s3|esp32c5|esp32c6|esp32p4|esp32s31)$")
+    list(APPEND display_service_private_deps esp_driver_gpio esp_driver_pcnt esp_timer)
+endif()
+
 idf_component_register(
     SRCS
-        "src/display_service.c"
+        ${display_service_sources}
     INCLUDE_DIRS
         "include"
     REQUIRES
@@ -27,6 +36,8 @@ idf_component_register(
         esp_lcd_touch
         esp_lvgl_adapter
         lvgl
+    PRIV_REQUIRES
+        ${display_service_private_deps}
 )
 
 # ILI9341 2.1.0 discards TX errors, leaving synchronous draws waiting for a missing ISR.
