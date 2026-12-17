@@ -281,17 +281,8 @@ static esp_err_t app_fs_init_storage(void)
             }
             strlcpy(s_storage_base_path, board_storage->mount_point, sizeof(s_storage_base_path));
             s_board_storage = board_storage;
-            uint64_t total = 0;
-            uint64_t free_bytes = 0;
-            if (board_storage->get_space &&
-                    board_storage->get_space(board_storage->ctx, &total, &free_bytes) == ESP_OK) {
-                ESP_LOGI(TAG, "Board storage at %s total=%llu used=%llu",
-                         s_storage_base_path,
-                         (unsigned long long)total,
-                         (unsigned long long)(total >= free_bytes ? total - free_bytes : 0));
-            } else {
-                ESP_LOGI(TAG, "Board storage mounted at %s", s_storage_base_path);
-            }
+            // Skip synchronous boot-time capacity traversal; callers query space on demand.
+            ESP_LOGI(TAG, "Board storage mounted at %s", s_storage_base_path);
             esp_err_t rec = recover_missing_files(recovery_path, s_storage_base_path);
             if (rec != ESP_OK) {
                 ESP_LOGW(TAG, "Recovery into board storage incomplete: %s", esp_err_to_name(rec));
