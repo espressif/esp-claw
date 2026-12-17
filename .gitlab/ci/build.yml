@@ -4,7 +4,7 @@
   stage: build
   tags:
     - build
-  image: espressif/idf:v6.1.1
+  image: espressif/idf:release-v6.2
   variables:
     # Full history keeps the nearest v<X.Y.Z> tag reachable for the firmware version.
     GIT_DEPTH: 0
