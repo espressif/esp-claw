@@ -214,7 +214,7 @@ local SPAWN_MIN = math.floor(num_arg("spawn_min", math.max(90, math.floor(175 * 
 local SPAWN_MAX = math.floor(num_arg("spawn_max", math.max(150, math.floor(300 * run_scale))))
 
 local touch_enabled, button_handle = false, nil
-local button_last_level = nil
+local button_last_pressed = false
 local input_sources = {}
 local OUTPUT_SAMPLE_RATE = math.floor(num_arg("sample_rate_hz", 16000))
 local sfx_player = nil
@@ -222,8 +222,7 @@ local sfx_ids = { jump = 1, score = 2, crash = 3 }
 
 local function cleanup()
     if button_handle then
-        pcall(button.off, button_handle)
-        pcall(button.close, button_handle)
+        pcall(button_handle.close, button_handle)
         button_handle = nil
     end
     if sfx_player then
@@ -287,22 +286,30 @@ local function init_button_input(allow_fallback)
         return false
     end
 
-    local handle, err = button.new(BUTTON_GPIO or 0, BUTTON_ACTIVE_LEVEL, BUTTON_LONG_PRESS_MS, BUTTON_SHORT_PRESS_MS)
+    local handle, err = button.open({
+        type = "gpio",
+        gpio = BUTTON_GPIO or 0,
+        active_level = BUTTON_ACTIVE_LEVEL,
+        long_press_ms = BUTTON_LONG_PRESS_MS,
+        short_press_ms = BUTTON_SHORT_PRESS_MS,
+    })
     if not handle then
-        print("[dino] WARN: button.new gpio=" .. tostring(BUTTON_GPIO or 0) .. " failed: " .. tostring(err))
+        local msg = type(err) == "table" and err.message or tostring(err)
+        print("[dino] WARN: button.open gpio=" .. tostring(BUTTON_GPIO or 0) .. " failed: " .. msg)
         return false
     end
 
     button_handle = handle
-    local level, level_err = button.get_key_level(button_handle)
-    if level == nil then
-        print("[dino] WARN: button.get_key_level failed: " .. tostring(level_err))
-        pcall(button.close, button_handle)
+    local pressed, level_err = button_handle:is_pressed()
+    if pressed == nil then
+        local msg = type(level_err) == "table" and level_err.message or tostring(level_err)
+        print("[dino] WARN: button:is_pressed failed: " .. msg)
+        pcall(button_handle.close, button_handle)
         button_handle = nil
         return false
     end
 
-    button_last_level = level
+    button_last_pressed = pressed
     add_input_source("button:gpio" .. tostring(BUTTON_GPIO or 0))
     return true
 end
@@ -442,14 +449,15 @@ local function consume_press()
     end
 
     if button_handle then
-        local level, level_err = button.get_key_level(button_handle)
-        if level == nil then
-            print("[dino] ERROR: button.get_key_level failed: " .. tostring(level_err))
+        local is_down, level_err = button_handle:is_pressed()
+        if is_down == nil then
+            local msg = type(level_err) == "table" and level_err.message or tostring(level_err)
+            print("[dino] ERROR: button:is_pressed failed: " .. msg)
             return nil
         end
 
-        pressed = pressed or (level == BUTTON_ACTIVE_LEVEL and button_last_level ~= BUTTON_ACTIVE_LEVEL)
-        button_last_level = level
+        pressed = pressed or (is_down and not button_last_pressed)
+        button_last_pressed = is_down
     end
 
     return pressed
