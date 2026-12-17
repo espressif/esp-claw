@@ -706,6 +706,7 @@ static esp_err_t app_cap_prepare_web_search(const app_claw_config_t *config,
 
     ESP_RETURN_ON_ERROR(cap_web_search_set_provider(config->search_provider), TAG, "Invalid search provider");
     ESP_RETURN_ON_ERROR(cap_web_search_set_bocha_key(config->search_bocha_key), TAG, "Failed to set Bocha search key");
+    ESP_RETURN_ON_ERROR(cap_web_search_set_deepseek_key(config->search_deepseek_key), TAG, "Failed to set DeepSeek search key");
 
     ESP_RETURN_ON_ERROR(cap_web_search_set_brave_key(config->search_brave_key), TAG, "Failed to set Brave search key");
     ESP_RETURN_ON_ERROR(cap_web_search_set_tavily_key(config->search_tavily_key), TAG, "Failed to set Tavily search key");

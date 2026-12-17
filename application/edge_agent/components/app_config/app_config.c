@@ -58,6 +58,7 @@ typedef struct {
 #define APP_DEFAULT_SEARCH_PROVIDER          "tavily"
 #define APP_DEFAULT_SEARCH_BOCHA_KEY         ""
 #define APP_DEFAULT_SEARCH_TAVILY_KEY        ""
+#define APP_DEFAULT_SEARCH_DEEPSEEK_KEY      ""
 #define APP_DEFAULT_ENABLED_CAP_GROUPS       ""
 #define APP_DEFAULT_LLM_VISIBLE_CAP_GROUPS   ""
 #define APP_DEFAULT_ENABLED_LUA_MODULES      ""
@@ -97,6 +98,7 @@ static const app_config_field_t s_fields[] = {
     APP_CONFIG_FIELD(search_provider, "search_provider", APP_DEFAULT_SEARCH_PROVIDER),
     APP_CONFIG_FIELD(search_bocha_key, "bocha_key", APP_DEFAULT_SEARCH_BOCHA_KEY),
     APP_CONFIG_FIELD(search_tavily_key, "tavily_key", APP_DEFAULT_SEARCH_TAVILY_KEY),
+    APP_CONFIG_FIELD(search_deepseek_key, "deepseek_key", APP_DEFAULT_SEARCH_DEEPSEEK_KEY),
     APP_CONFIG_FIELD(search_http_allowlist, "http_allow_ls", APP_SEARCH_HTTP_ALLOWLIST),
     APP_CONFIG_FIELD(enabled_cap_groups, "en_cap_groups", APP_DEFAULT_ENABLED_CAP_GROUPS),
     APP_CONFIG_FIELD(llm_visible_cap_groups, "vis_cap_groups", APP_DEFAULT_LLM_VISIBLE_CAP_GROUPS),
@@ -355,6 +357,7 @@ void app_config_to_claw(const app_config_t *config, app_claw_config_t *out)
     strlcpy(out->search_provider, config->search_provider, sizeof(out->search_provider));
     strlcpy(out->search_bocha_key, config->search_bocha_key, sizeof(out->search_bocha_key));
     strlcpy(out->search_tavily_key, config->search_tavily_key, sizeof(out->search_tavily_key));
+    strlcpy(out->search_deepseek_key, config->search_deepseek_key, sizeof(out->search_deepseek_key));
     strlcpy(out->search_http_allowlist,
             config->search_http_allowlist,
             sizeof(out->search_http_allowlist));

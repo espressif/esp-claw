@@ -38,6 +38,7 @@ export type AppConfig = {
   search_provider: string;
   search_bocha_key: string;
   search_tavily_key: string;
+  search_deepseek_key: string;
   search_http_allowlist: string;
   enabled_cap_groups: string;
   llm_visible_cap_groups: string;
@@ -84,6 +85,7 @@ export const GROUP_FIELDS: Record<ConfigGroup, (keyof AppConfig)[]> = {
     'search_bocha_key',
     'search_brave_key',
     'search_tavily_key',
+    'search_deepseek_key',
     'search_http_allowlist',
   ],
   capabilities: ['enabled_cap_groups', 'llm_visible_cap_groups'],
@@ -104,6 +106,7 @@ export const SECRET_CONFIG_FIELDS: readonly (keyof AppConfig)[] = [
   'search_brave_key',
   'search_tavily_key',
   'search_bocha_key',
+  'search_deepseek_key',
 ];
 
 /** Build a partial-write patch containing only keys whose values differ

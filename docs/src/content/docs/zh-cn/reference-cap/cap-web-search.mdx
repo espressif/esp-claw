@@ -12,7 +12,7 @@ Skill：<LinkToSource relativePath="components/claw_capabilities/cap_web_search/
 
 ## 概述
 
-`cap_web_search` 向 LLM 暴露 `web_search` 工具，允许 Agent 通过明确选择的搜索服务执行网络搜索。当前支持 **Bocha**、**Tavily** 和 **Brave Search**。
+`cap_web_search` 向 LLM 暴露 `web_search` 工具，允许 Agent 通过明确选择的搜索服务执行网络搜索。当前支持 **Bocha**、**Tavily**、**Brave Search** 和 **DeepSeek**。
 
 ## 工具描述
 
@@ -37,8 +37,9 @@ Skill：<LinkToSource relativePath="components/claw_capabilities/cap_web_search/
 | Bocha | `bocha_key` | 博查网页搜索，返回摘要 |
 | Tavily | `tavily_key` | 新配置默认选择 |
 | Brave Search | `brave_key` | Brave 网页搜索 |
+| DeepSeek | `deepseek_key` | DeepSeek Search API，返回摘要；按成功请求次数计费 |
 
-在网页设置中选择搜索服务（`search_provider`：`bocha` / `tavily` / `brave`），填写对应 Key，保存并重启。旧配置未保存选择项时按原规则保留 Tavily 或 Brave；保存后固定使用所选服务。
+在网页设置中选择搜索服务（`search_provider`：`bocha` / `tavily` / `brave` / `deepseek`），填写对应 Key，保存并重启。旧配置未保存选择项时按原规则保留 Tavily 或 Brave；保存后固定使用所选服务。DeepSeek 使用 `https://api.deepseek.com/v1/tools/search`，沿用 DeepSeek 平台的 API Key。
 
 <Aside type="note">
   所选服务必须配置 API Key。缺少 Key 或请求失败时返回错误，不会自动切换到其他服务。

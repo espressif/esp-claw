@@ -233,6 +233,7 @@ export const en = {
   webreqBochaKey: 'Bocha API Key',
   sectionWebReqNetwork: 'Network Requests',
   webreqBraveKey: 'Brave Search API Key',
+  webreqDeepseekKey: 'DeepSeek API Key',
   webreqTavilyKey: 'Tavily API Key',
   webreqHttpAllowlist: 'HTTP allowlist (domains/IP, comma-separated)',
   webreqHttpAllowlistPlaceholder: 'api.example.com,*.example.org,203.0.113.10',

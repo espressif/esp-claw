@@ -28,6 +28,7 @@ typedef enum {
     CAP_WEB_SEARCH_PROVIDER_BRAVE,
     CAP_WEB_SEARCH_PROVIDER_TAVILY,
     CAP_WEB_SEARCH_PROVIDER_BOCHA,
+    CAP_WEB_SEARCH_PROVIDER_DEEPSEEK,
 } cap_web_search_provider_t;
 
 typedef struct {
@@ -41,6 +42,7 @@ typedef struct {
     char brave_key[CAP_WEB_SEARCH_KEY_SIZE];
     char tavily_key[CAP_WEB_SEARCH_KEY_SIZE];
     char bocha_key[CAP_WEB_SEARCH_KEY_SIZE];
+    char deepseek_key[CAP_WEB_SEARCH_KEY_SIZE];
     cap_web_search_provider_t provider;
 } cap_web_search_state_t;
 
@@ -55,6 +57,8 @@ static const char *cap_web_search_provider_key(void)
         return s_search.tavily_key;
     case CAP_WEB_SEARCH_PROVIDER_BOCHA:
         return s_search.bocha_key;
+    case CAP_WEB_SEARCH_PROVIDER_DEEPSEEK:
+        return s_search.deepseek_key;
     default:
         return "";
     }
@@ -199,11 +203,27 @@ static char *cap_web_search_build_payload(const char *query)
         return NULL;
     }
 
-    bool bocha = s_search.provider == CAP_WEB_SEARCH_PROVIDER_BOCHA;
-    if (cJSON_AddStringToObject(root, "query", query) &&
-            cJSON_AddNumberToObject(root, bocha ? "count" : "max_results", CAP_WEB_SEARCH_RESULT_COUNT) &&
-            cJSON_AddBoolToObject(root, bocha ? "summary" : "include_answer", bocha) &&
-            cJSON_AddStringToObject(root, bocha ? "freshness" : "search_depth", bocha ? "noLimit" : "basic")) {
+    bool ok = false;
+    switch (s_search.provider) {
+    case CAP_WEB_SEARCH_PROVIDER_BOCHA:
+        ok = cJSON_AddStringToObject(root, "query", query) &&
+             cJSON_AddNumberToObject(root, "count", CAP_WEB_SEARCH_RESULT_COUNT) &&
+             cJSON_AddBoolToObject(root, "summary", true) &&
+             cJSON_AddStringToObject(root, "freshness", "noLimit");
+        break;
+    case CAP_WEB_SEARCH_PROVIDER_DEEPSEEK:
+        ok = cJSON_AddStringToObject(root, "query", query) &&
+             cJSON_AddNumberToObject(root, "count", CAP_WEB_SEARCH_RESULT_COUNT) &&
+             cJSON_AddBoolToObject(root, "need_content", false);
+        break;
+    default:
+        ok = cJSON_AddStringToObject(root, "query", query) &&
+             cJSON_AddNumberToObject(root, "max_results", CAP_WEB_SEARCH_RESULT_COUNT) &&
+             cJSON_AddBoolToObject(root, "include_answer", false) &&
+             cJSON_AddStringToObject(root, "search_depth", "basic");
+        break;
+    }
+    if (ok) {
         payload = cJSON_PrintUnformatted(root);
     }
     cJSON_Delete(root);
@@ -358,9 +378,13 @@ static esp_err_t cap_web_search_execute(const char *input_json,
     }
     buf.cap = CAP_WEB_SEARCH_BUF_SIZE;
 
-    if (s_search.provider == CAP_WEB_SEARCH_PROVIDER_TAVILY || s_search.provider == CAP_WEB_SEARCH_PROVIDER_BOCHA) {
+    if (s_search.provider == CAP_WEB_SEARCH_PROVIDER_TAVILY ||
+            s_search.provider == CAP_WEB_SEARCH_PROVIDER_BOCHA ||
+            s_search.provider == CAP_WEB_SEARCH_PROVIDER_DEEPSEEK) {
         const char *url = s_search.provider == CAP_WEB_SEARCH_PROVIDER_BOCHA ?
-                          "https://api.bochaai.com/v1/web-search" : "https://api.tavily.com/search";
+                          "https://api.bochaai.com/v1/web-search" :
+                          s_search.provider == CAP_WEB_SEARCH_PROVIDER_DEEPSEEK ?
+                          "https://api.deepseek.com/v1/tools/search" : "https://api.tavily.com/search";
         char *payload = cap_web_search_build_payload(query->valuestring);
         err = payload ? cap_web_search_post(url, cap_web_search_provider_key(), payload, &buf) : ESP_ERR_NO_MEM;
         free(payload);
@@ -411,6 +435,9 @@ static esp_err_t cap_web_search_execute(const char *input_json,
         } else {
             cap_web_search_format_results(results, "name", "summary", "snippet", output, output_size);
         }
+    } else if (s_search.provider == CAP_WEB_SEARCH_PROVIDER_DEEPSEEK) {
+        cap_web_search_format_results(cJSON_GetObjectItem(root, "results"),
+                                      "title", "summary", "snippet", output, output_size);
     } else {
         cJSON *web = cJSON_GetObjectItem(root, "web");
         cap_web_search_format_results(cJSON_GetObjectItem(web, "results"), "title", "description", NULL, output, output_size);
@@ -459,6 +486,8 @@ esp_err_t cap_web_search_set_provider(const char *provider)
         s_search.provider = CAP_WEB_SEARCH_PROVIDER_TAVILY;
     } else if (strcmp(provider, "brave") == 0) {
         s_search.provider = CAP_WEB_SEARCH_PROVIDER_BRAVE;
+    } else if (strcmp(provider, "deepseek") == 0) {
+        s_search.provider = CAP_WEB_SEARCH_PROVIDER_DEEPSEEK;
     } else {
         return ESP_ERR_INVALID_ARG;
     }
@@ -492,5 +521,14 @@ esp_err_t cap_web_search_set_bocha_key(const char *api_key)
         return ESP_ERR_INVALID_ARG;
     }
     strlcpy(s_search.bocha_key, api_key, sizeof(s_search.bocha_key));
+    return ESP_OK;
+}
+
+esp_err_t cap_web_search_set_deepseek_key(const char *api_key)
+{
+    if (!api_key || strlen(api_key) >= sizeof(s_search.deepseek_key)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    strlcpy(s_search.deepseek_key, api_key, sizeof(s_search.deepseek_key));
     return ESP_OK;
 }
