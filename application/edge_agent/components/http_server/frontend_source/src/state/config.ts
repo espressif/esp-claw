@@ -40,11 +40,14 @@ function updateProviders(meta: ConfigMeta) {
   setProviders((previous) => ({ ...previous, ...Object.fromEntries(meta.providers.map((item) => [item.id, item])) }));
 }
 let statusRequest: Promise<StatusInfo> | undefined;
+const DISCONNECT_FAILURE_THRESHOLD = 3;
+let consecutiveStatusFailures = 0;
 
 export function reloadStatus(): Promise<StatusInfo> {
   if (statusRequest) return statusRequest;
   statusRequest = fetchStatus(AbortSignal.timeout(4000))
     .then((next) => {
+      consecutiveStatusFailures = 0;
       const restarted = status() !== null && status()!.boot_id !== next.boot_id;
       batch(() => {
         setStatus(next);
@@ -55,7 +58,10 @@ export function reloadStatus(): Promise<StatusInfo> {
       return next;
     })
     .catch((err) => {
-      setConnected(false);
+      consecutiveStatusFailures += 1;
+      if (status() === null || consecutiveStatusFailures >= DISCONNECT_FAILURE_THRESHOLD) {
+        setConnected(false);
+      }
       throw err;
     })
     .finally(() => {

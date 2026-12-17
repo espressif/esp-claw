@@ -222,33 +222,31 @@ export async function fetchFileContent(path: string, options: { allowMissing?: b
   return { content: await response.text(), missing: false };
 }
 
-export async function saveFileContent(path: string, content: string | Blob) {
-  const body =
-    content instanceof Blob ? content : new Blob([content], { type: 'text/plain; charset=utf-8' });
-  return request<unknown>(
-    '/api/files/upload?path=' + encodeURIComponent(path),
-    { method: 'POST', body },
-    'Failed to save file',
-  );
-}
-
 export type UploadProgressHandler = (loaded: number, total: number) => void;
 
-export async function uploadFile(path: string, file: File, onProgress?: UploadProgressHandler) {
-  const url = '/api/files/upload?path=' + encodeURIComponent(path);
+const UPLOAD_CHUNK_BYTES = 32 * 1024;
+const UPLOAD_CHUNK_RETRIES = 2;
+const UPLOAD_CHUNK_RETRY_DELAY_MS = 300;
+
+async function sendUploadRequest(
+  url: string,
+  body: Blob,
+  fallbackError: string,
+  onProgress?: UploadProgressHandler,
+): Promise<unknown> {
   if (!onProgress) {
-    return request<unknown>(url, { method: 'POST', body: file }, 'Failed to upload file');
+    return request<unknown>(url, { method: 'POST', body }, fallbackError);
   }
   return new Promise<unknown>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url);
     xhr.upload.onprogress = (event) => {
-      const total = event.lengthComputable && event.total > 0 ? event.total : file.size;
+      const total = event.lengthComputable && event.total > 0 ? event.total : body.size;
       onProgress(Math.min(event.loaded, total), total);
     };
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
-        onProgress(file.size, file.size);
+        onProgress(body.size, body.size);
         const contentType = xhr.getResponseHeader('Content-Type') || '';
         const text = xhr.responseText || '';
         if (contentType.includes('application/json') && text) {
@@ -262,15 +260,77 @@ export async function uploadFile(path: string, file: File, onProgress?: UploadPr
         resolve(text);
         return;
       }
-      reject(
-        new ApiError(xhr.status, parseErrorText(xhr.responseText || '', 'Failed to upload file')),
-      );
+      reject(new ApiError(xhr.status, parseErrorText(xhr.responseText || '', fallbackError)));
     };
-    xhr.onerror = () => reject(new Error('Failed to upload file'));
-    xhr.onabort = () => reject(new Error('Failed to upload file'));
-    onProgress(0, file.size);
-    xhr.send(file);
+    xhr.onerror = () => reject(new Error(fallbackError));
+    xhr.onabort = () => reject(new Error(fallbackError));
+    onProgress(0, body.size);
+    xhr.send(body);
   });
+}
+
+async function uploadBlob(
+  path: string,
+  body: Blob,
+  fallbackError: string,
+  onProgress?: UploadProgressHandler,
+): Promise<unknown> {
+  if (body.size <= UPLOAD_CHUNK_BYTES) {
+    return sendUploadRequest(
+      '/api/files/upload?path=' + encodeURIComponent(path),
+      body,
+      fallbackError,
+      onProgress,
+    );
+  }
+
+  onProgress?.(0, body.size);
+  let offset = 0;
+  let lastResult: unknown = { ok: true };
+  while (offset < body.size) {
+    const end = Math.min(offset + UPLOAD_CHUNK_BYTES, body.size);
+    const chunk = body.slice(offset, end);
+    const query = offset === 0 ? `&offset=0&total=${body.size}` : `&offset=${offset}`;
+    const url = '/api/files/upload?path=' + encodeURIComponent(path) + query;
+    const chunkProgress = onProgress
+      ? (loaded: number) => onProgress(Math.min(offset + loaded, body.size), body.size)
+      : undefined;
+
+    let chunkError: unknown;
+    let uploaded = false;
+    for (let attempt = 0; attempt <= UPLOAD_CHUNK_RETRIES; attempt++) {
+      try {
+        lastResult = await sendUploadRequest(url, chunk, fallbackError, chunkProgress);
+        uploaded = true;
+        break;
+      } catch (err) {
+        chunkError = err;
+        const retryable = !(err instanceof ApiError) || err.status === 408;
+        if (!retryable || attempt === UPLOAD_CHUNK_RETRIES) break;
+        await new Promise((resolve) => setTimeout(resolve, UPLOAD_CHUNK_RETRY_DELAY_MS));
+      }
+    }
+    if (!uploaded) {
+      if (offset > 0) {
+        // Remove partial file when an intermediate chunk fails permanently.
+        await deletePath(path).catch(() => undefined);
+      }
+      throw chunkError;
+    }
+    offset = end;
+    onProgress?.(offset, body.size);
+  }
+  return lastResult;
+}
+
+export async function saveFileContent(path: string, content: string | Blob) {
+  const body =
+    content instanceof Blob ? content : new Blob([content], { type: 'text/plain; charset=utf-8' });
+  return uploadBlob(path, body, 'Failed to save file');
+}
+
+export async function uploadFile(path: string, file: File, onProgress?: UploadProgressHandler) {
+  return uploadBlob(path, file, 'Failed to upload file', onProgress);
 }
 
 export async function createFolder(path: string, options: { recursive?: boolean } = {}) {

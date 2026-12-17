@@ -67,6 +67,15 @@ int httpd_req_recv(httpd_req_t *req, char *out, size_t size)
         --s_recv_timeouts;
         return HTTPD_SOCK_ERR_TIMEOUT;
     }
+    if (req->fail_at > 0) {
+        if (req->cursor >= req->fail_at) {
+            return req->fail_err ? req->fail_err : HTTPD_SOCK_ERR_FAIL;
+        }
+        size_t until_fail = req->fail_at - req->cursor;
+        if (size > until_fail) {
+            size = until_fail;
+        }
+    }
     size_t remaining = (size_t)req->content_len - req->cursor;
     if (size > remaining) {
         size = remaining;

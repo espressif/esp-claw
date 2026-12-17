@@ -10,7 +10,7 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
 endif()
 
 idf_component_register(
-    SRCS "test_json.c" "test_llm.c"
+    SRCS "test_json.c" "test_llm.c" "test_files.c"
          "test_webim_stream.c"
          "${HTTP_SERVER_DIR}/http_server_json.c"
          "${HTTP_SERVER_DIR}/http_server_utils.c"
