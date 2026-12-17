@@ -212,6 +212,40 @@ local ok, err = xpcall(function()
     local reused = track(mcpwm.new({gpio = GPIO_A, group_id = GROUP_ID}))
     reused:start()
     reused:close()
+
+    -- Verify up_down center-aligned complementary PWM with dead time, auto group_id,
+    -- safe frequency limit rejection while running, and <close> cleanup.
+    expect_error("complementary requires gpio_b", function()
+        mcpwm.new({gpio = GPIO_A, complementary = true})
+    end)
+    expect_error("dead_time_ns requires complementary", function()
+        mcpwm.new({gpio = GPIO_A, gpio_b = GPIO_B, dead_time_ns = 500})
+    end)
+    do
+        local comp <close> = mcpwm.new({
+            gpio_a = GPIO_A,
+            gpio_b = GPIO_B,
+            resolution_hz = RESOLUTION_HZ,
+            frequency_hz = 20000,
+            count_mode = "up_down",
+            complementary = true,
+            dead_time_ns = 500,
+            duty_percent = 40,
+        })
+        local cinfo = comp:info()
+        assert_equal("up_down count_mode", cinfo.count_mode, "up_down")
+        assert_equal("complementary flag", cinfo.complementary, true)
+        assert_equal("dead_time_ns info", cinfo.dead_time_ns, 500)
+        comp:start()
+        expect_error("complementary rejects channel 2 duty", function()
+            comp:set_duty(2, 30)
+        end)
+        expect_error("period ticks > 16-bit limit rejected cleanly", function()
+            comp:set_frequency(1)
+        end)
+        assert_equal("pwm still running after failed set_frequency", comp:info().running, true)
+    end
+
     print("[mcpwm_api] API checks done; physical waveforms not measured")
 end, tostring)
 

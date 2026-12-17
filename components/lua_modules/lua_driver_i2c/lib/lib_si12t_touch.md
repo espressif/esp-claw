@@ -36,7 +36,7 @@ local touch = si12t_touch.new(opts)
     - array of 1-based channel numbers, e.g. `{1, 2, 3}`.
     - comma-separated string, e.g. `"1,2,3"`.
 
-If `bus` is omitted, the library creates and owns the I2C bus and will close it from `touch:close()` when `opts.close_bus = true`.
+If `bus` is omitted, the library creates and owns the I2C bus and closes it from `touch:close()` by default (set `opts.close_bus = false` to keep it open).
 
 ## Methods
 

@@ -10,7 +10,14 @@ local samples = type(a.samples) == "number" and math.floor(a.samples) or 16
 local interval_ms = type(a.interval_ms) == "number" and math.floor(a.interval_ms) or 5
 assert(samples >= 1, "samples must be at least 1")
 
-local ch <close> = adc.new(gpio, {atten = adc.ATTEN_DB_12})
+local has_atten = type(a.atten) == "number"
+local atten = has_atten and math.floor(a.atten) or adc.ATTEN_DB_12
+local ok, ch_or_err = pcall(adc.new, gpio, {atten = atten})
+if not ok and not has_atten and atten ~= adc.ATTEN_DB_0 then
+    ok, ch_or_err = pcall(adc.new, gpio, {atten = adc.ATTEN_DB_0})
+end
+assert(ok, ch_or_err)
+local ch <close> = ch_or_err
 -- Without eFuse calibration only raw counts are meaningful.
 local calibrated = ch:is_calibrated()
 local read = calibrated and ch.read_mv or ch.read_raw

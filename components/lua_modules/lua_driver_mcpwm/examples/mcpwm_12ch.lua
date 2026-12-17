@@ -1,3 +1,5 @@
+-- 12-channel MCPWM demo across groups (6 dual-channel handles).
+-- Args (optional): gpios={4,5,6,7,15,16,17,18,8,9,10,11}, channel_count=12, frequency_hz=1000, resolution_hz=1000000, hold_ms=3000, group_id=0, handles_per_group=3.
 local mcpwm = require("mcpwm")
 local time = require("time")
 

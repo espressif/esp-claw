@@ -1,3 +1,5 @@
+-- Si12T capacitive touch sensor read demo over I2C.
+-- Args (optional): port=0, sda=39, scl=40, freq_hz=100000, addr=0x78, samples=200, interval_ms=50.
 local si12t_touch = require("lib_si12t_touch")
 local time = require("time")
 local i2c = require("i2c")
@@ -19,6 +21,7 @@ local THRESHOLD = int_arg("threshold", nil)
 
 local touch
 local bus
+local owns_bus = false
 
 local function cleanup()
     if touch then
@@ -26,6 +29,12 @@ local function cleanup()
             touch:close()
         end)
         touch = nil
+    end
+    if owns_bus and bus then
+        pcall(function()
+            bus:close()
+        end)
+        bus = nil
     end
 end
 
@@ -45,7 +54,13 @@ local function run()
     local port = int_arg("port", 0)
     local sda = int_arg("sda", 39)
     local scl = int_arg("scl", 40)
-    bus = a.bus or i2c.new(port, sda, scl, FREQ_HZ)
+    if a.bus then
+        bus = a.bus
+        owns_bus = false
+    else
+        bus = i2c.new(port, sda, scl, FREQ_HZ)
+        owns_bus = true
+    end
 
     local opts = {
         bus = bus,

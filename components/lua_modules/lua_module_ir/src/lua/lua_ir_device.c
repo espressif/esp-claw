@@ -442,21 +442,21 @@ static int lua_ir_device_new(lua_State *L)
         keys[key_count] = claw_hw_key_gpio(key_buffers[key_count], CLAW_HW_KEY_SIZE, gpios[i]);
         key_count++;
     }
-    esp_err_t err = ir_device_create(&config, &ud->device);
-    if (err != ESP_OK) {
-        return luaL_error(L, "ir.device: invalid configuration: %s", esp_err_to_name(err));
-    }
     const char *owner = claw_lua_current_owner_tag();
-    err = claw_lua_hw_claim(L, &ud->lease, owner ? owner : "lua/ir", keys, key_count);
+    esp_err_t err = claw_lua_hw_claim(L, &ud->lease, owner ? owner : "lua/ir", keys, key_count);
     if (err != ESP_OK) {
-        esp_err_t delete_err = ir_device_delete(ud->device);
-        if (delete_err != ESP_OK) {
-            ESP_LOGE(TAG, "IR device cleanup failed: %s", esp_err_to_name(delete_err));
-        }
-        ud->device = NULL;
         return luaL_error(L, "ir.device: resource claim failed: %s", esp_err_to_name(err));
     }
     ud->lease_claimed = true;
+    err = ir_device_create(&config, &ud->device);
+    if (err != ESP_OK) {
+        esp_err_t rel_err = claw_lua_hw_release(&ud->lease);
+        if (rel_err != ESP_OK) {
+            ESP_LOGE(TAG, "IR lease rollback failed: %s", esp_err_to_name(rel_err));
+        }
+        ud->lease_claimed = false;
+        return luaL_error(L, "ir.device: invalid configuration: %s", esp_err_to_name(err));
+    }
     claw_lua_guard_attach(L, &ud->guard, "ir.device", lua_ir_device_guard_release);
     ESP_LOGI(TAG, "IR device created: tx=%d rx=%d ctrl=%d", config.tx_gpio, config.rx_gpio, config.ctrl_gpio);
     return 1;

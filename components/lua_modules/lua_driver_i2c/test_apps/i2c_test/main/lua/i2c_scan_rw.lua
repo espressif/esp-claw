@@ -92,11 +92,15 @@ end)
 
 local default_bus = i2c.new(I2C_PORT, SDA_GPIO, SCL_GPIO)
 print("[i2c_test] i2c.new default frequency OK")
+assert_equal("bus:info port", default_bus:info().port, I2C_PORT)
 default_bus:close()
 print("[i2c_test] default bus close OK")
 
-local bus = i2c.new(I2C_PORT, SDA_GPIO, SCL_GPIO, FREQ_HZ)
-print("[i2c_test] i2c.new explicit frequency OK")
+local bus = i2c.new(I2C_PORT, SDA_GPIO, SCL_GPIO, { freq_hz = FREQ_HZ, timeout_ms = 500 })
+print("[i2c_test] i2c.new opts table OK")
+assert_equal("bus:probe bogus type", pcall(bus.probe, bus, -1), false)
+bus:reset()
+print("[i2c_test] bus:reset OK")
 
 expect_error("bus:device invalid address low", function()
     bus:device(-1)
@@ -128,6 +132,10 @@ if TARGET_ADDR == nil then
     return
 end
 
+if TARGET_ADDR ~= nil then
+    assert_equal("bus:probe target", bus:probe(TARGET_ADDR, 50), true)
+end
+
 local dev = bus:device(TARGET_ADDR, DEVICE_FREQ_HZ)
 assert_equal("dev:address", dev:address(), TARGET_ADDR)
 
@@ -135,7 +143,7 @@ expect_error("dev:read invalid length zero", function()
     dev:read(0, START_REG)
 end)
 expect_error("dev:read invalid length high", function()
-    dev:read(1025, START_REG)
+    dev:read(4097, START_REG)
 end)
 expect_error("dev:read invalid mem_addr", function()
     dev:read(1, 0x100)
@@ -172,6 +180,8 @@ print(string.format("[i2c_test] string readback: %s", format_bytes(string_after)
 dev:write_byte(BYTE_DATA, BYTE_REG)
 local byte_after = dev:read_byte(BYTE_REG)
 assert_equal("dev:write_byte + dev:read_byte", byte_after, BYTE_DATA)
+local wr_after = dev:write_read(string.char(BYTE_REG), 1, 500)
+assert_equal("dev:write_read", string.byte(wr_after, 1), BYTE_DATA)
 
 try_optional("dev:read_byte without mem_addr", function()
     return string.format("0x%02X", dev:read_byte())

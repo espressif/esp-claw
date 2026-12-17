@@ -10,6 +10,7 @@
 #include "driver/ledc.h"
 #include "lua_driver_pcnt.h"
 #include "lua_module_time.h"
+#include "sdkconfig.h"
 #include "unity.h"
 
 // Free on ESP32-S3 DevKitC; PCNT samples the source pin through the GPIO matrix, so no jumper is needed.
@@ -47,7 +48,13 @@ static void source_start(int pin)
 {
     const ledc_timer_config_t timer = {
         .speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = PCNT_SOURCE_RESOLUTION, .timer_num = PCNT_SOURCE_TIMER,
-        .freq_hz = PCNT_SOURCE_HZ, .clk_cfg = LEDC_AUTO_CLK,
+        .freq_hz = PCNT_SOURCE_HZ,
+#if CONFIG_IDF_TARGET_ESP32P4
+        /* Work around P4 LEDC_GAMMA_RAM store access fault when LEDC_AUTO_CLK picks XTAL. */
+        .clk_cfg = LEDC_USE_PLL_DIV_CLK,
+#else
+        .clk_cfg = LEDC_AUTO_CLK,
+#endif
     };
     TEST_ASSERT_EQUAL(ESP_OK, ledc_timer_config(&timer));
     const ledc_channel_config_t channel = {

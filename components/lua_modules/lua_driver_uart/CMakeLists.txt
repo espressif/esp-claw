@@ -6,4 +6,7 @@ idf_component_register(
     REQUIRES
         claw_lua_runtime
         esp_driver_uart
+    PRIV_REQUIRES
+        esp_driver_gpio
+        esp_timer
 )

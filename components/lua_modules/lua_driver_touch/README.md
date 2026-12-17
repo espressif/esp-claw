@@ -1,61 +1,34 @@
 # Lua Touch
 
-This module describes how to read capacitive touch channel data from Lua.
-When a request mentions `touch`, `touch channels`, or `capacitive sensor`, use this module by default.
+This module reads capacitive touch channels and state-change events from Lua.
 
 ## API
 
 | Function | Purpose |
 | --- | --- |
-| `touch.new(name?, opts?)` | Open touch channels (`opts = {device?, gpios?, threshold_milli?}`). |
+| `touch.new(name?, opts?)` | Open touch channels (`opts = {device?, gpios?, threshold_milli?, thresholds?, debounce_active?, debounce_inactive?, sample_period_ms?, sample_cfg_num?}`). |
 | `keys:read()` | Return `{ count, any_pressed, pressed_count, keys }` (`index`, `channel`, `gpio`, `pressed`, `raw`, `delta`, `threshold`). |
 | `keys:is_pressed(index)` | Return debounced press state for 1-based channel `index`. |
+| `keys:wait_event(timeout_ms?)` | Wait for touch event `{ index, channel, gpio, pressed }` or `nil, "timeout"`. Works with `wait.any()`. |
 | `keys:name()` | Return the configured device name string. |
-| `keys:close()` | Release the touch channels and handle. |
-
-## Details
-- Import it with `local touch = require("touch")`
-- Open the device with one of:
-  - `local keys = touch.new({ gpios = { 4, 5 } })` — provide GPIOs directly
-  - `local keys = touch.new("touch_inputs", { gpios = { 4, 5 }, threshold_milli = 20 })` — choose a name and threshold
-- Call `local sample = keys:read()` to get all channel states
-- Call `local pressed = keys:is_pressed(index)` to check one channel (1-based index)
-- Call `keys:name()` to get the device name string
-- Call `keys:close()` when done
+| `keys:info()` | Return `{ device, count, gpios, channels, thresholds, sample_period_ms, debounce_active, debounce_inactive }`. |
+| `keys:close()` | Release the touch channels and controller (or use `<close>`). |
 
 ## Options table
-`gpios` is optional when the board declares `touch_keys`; otherwise it is required. `touch.new()` uses the board pins and threshold. Pins already used by another device or touch object cannot be opened again, and only one touch object can be open at a time. Keep the pads untouched for about a second after `touch.new()`: the baseline is taken then, and a press during that time is not reported.
+- `device`: optional name returned by `keys:name()`
+- `gpios`: array of touch GPIO numbers (optional when board declares `touch_keys`, required otherwise)
+- `threshold_milli`: single permille threshold (`1..1000`, default firmware Kconfig value)
+- `thresholds`: per-channel array of permille thresholds (`1..1000`, length must match `#gpios`; mutually exclusive with `threshold_milli`)
+- `debounce_active` / `debounce_inactive`: consecutive active/inactive frames (`0..1000`, `0` uses FSM default)
+- `sample_period_ms` / `sample_cfg_num`: sampling period (`0..1000`) and sample count (`0..16`); `0` uses low-level default
 
-| Field             | Type    | Meaning                                              |
-|-------------------|---------|------------------------------------------------------|
-| `device`          | string  | Optional name returned by `keys:name()`              |
-| `gpios`           | array   | GPIO numbers of touch channels to read               |
-| `threshold_milli` | integer | Active threshold in permille of the startup reading, 1 to 1000 (firmware default) |
-
-## Data format
-`keys:read()` returns a table with:
-- `sample.keys` — array of touch channel tables, each containing:
-  - `key.index` — 1-based key index
-  - `key.channel` — touch sensor channel number
-  - `key.gpio` — GPIO number
-  - `key.pressed` — debounced press state
-  - `key.raw` — sensor reading from the low-level driver
-  - `key.delta` — touch amplitude above the tracked baseline, in the units of `key.threshold`
-  - `key.threshold` — active threshold; `key.pressed` turns true once `key.delta` exceeds it
-- `sample.count` — total number of keys
-- `sample.any_pressed` — boolean, true if any key is pressed
-- `sample.pressed_count` — number of currently pressed keys
+## Details
+- Only one `touch` handle can be open at a time (hardware controller singleton). Keep pads untouched for ~1s after `touch.new()` while the startup baseline calibrates.
 
 ## Example
 ```lua
 local touch = require("touch")
-
-local keys = touch.new({ gpios = { 4, 5 } })
-local sample = keys:read()
-for _, key in ipairs(sample.keys) do
-    print(key.index, key.gpio, key.channel, key.raw, key.pressed)
-end
-keys:close()
+local keys <close> = touch.new({ gpios = { 4, 5 }, thresholds = { 20, 25 } })
+local ev = keys:wait_event(2000)
+if ev then print(ev.index, ev.gpio, ev.pressed) end
 ```
-
-GPIO4/5 in this example must be free and touch-capable on your board. Unavailable pins raise an error. Close the handle when finished; retry a failed close before reusing the pins.

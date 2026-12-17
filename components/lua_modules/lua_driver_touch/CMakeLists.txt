@@ -12,5 +12,3 @@ idf_component_register(
     REQUIRES
         ${requires}
 )
-
-idf_component_set_property(${COMPONENT_NAME} WHOLE_ARCHIVE TRUE)
