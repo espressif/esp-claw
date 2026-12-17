@@ -34,6 +34,11 @@ static const char *TAG = "lua_board_mgr";
 #endif
 
 #if CONFIG_LUA_MODULE_BOARD_MANAGER_CAMERA_ORIENTATION_CONFIGURED
+#if CONFIG_LUA_MODULE_BOARD_MANAGER_CAMERA_MIRROR_X
+#define BM_CAMERA_MIRROR_X 1
+#else
+#define BM_CAMERA_MIRROR_X 0
+#endif
 #if CONFIG_LUA_MODULE_BOARD_MANAGER_CAMERA_FACING_FRONT
 #define BM_CAMERA_FACING "front"
 #elif CONFIG_LUA_MODULE_BOARD_MANAGER_CAMERA_FACING_EXTERNAL
@@ -192,7 +197,7 @@ static int lua_bm_get_orientation(lua_State *L)
     lua_createtable(L, 0, 3);
     lua_pushinteger(L, CONFIG_LUA_MODULE_BOARD_MANAGER_CAMERA_ROTATION);
     lua_setfield(L, -2, "rotation");
-    lua_pushboolean(L, CONFIG_LUA_MODULE_BOARD_MANAGER_CAMERA_MIRROR_X);
+    lua_pushboolean(L, BM_CAMERA_MIRROR_X);
     lua_setfield(L, -2, "mirror_x");
     lua_pushstring(L, BM_CAMERA_FACING);
     lua_setfield(L, -2, "facing");

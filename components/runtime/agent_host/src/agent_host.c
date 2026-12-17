@@ -100,18 +100,23 @@ static void unlock(agent_host_handle_t h)
     xSemaphoreGive(h->mutex);
 }
 
-static agent_host_activity_t activity_locked(agent_host_handle_t h)
+static agent_host_activity_t activity_locked(agent_host_handle_t h, size_t active_subagents)
 {
     agent_host_activity_t activity = {
+        .active_subagents = active_subagents,
         .last_result = h->last_result,
         .completion_seq = h->completion_seq,
         .completed_at_us = h->completed_at_us,
     };
     for (size_t i = 0; i < h->config.max_sessions; ++i) {
         const session_t *session = h->sessions[i];
-        if (session && session->turn_id) {
+        if (!session) {
+            continue;
+        }
+        bool waiting = session->request_id && !session->closing;
+        if (session->turn_id || waiting) {
             ++activity.active_turns;
-            activity.waiting_turns += session->request_id && !session->closing;
+            activity.waiting_turns += waiting;
         }
     }
     return activity;
@@ -122,19 +127,24 @@ esp_err_t agent_host_try_get_activity(agent_host_handle_t h, agent_host_activity
     if (!h || !out) {
         return ESP_ERR_INVALID_ARG;
     }
+    size_t active_subagents = 0;
+    esp_err_t err = claw_agent_try_get_active_subagents(&active_subagents);
+    if (err != ESP_OK) {
+        return err;
+    }
     if (xSemaphoreTake(h->mutex, 0) != pdTRUE) {
         return ESP_ERR_NOT_FINISHED;
     }
-    esp_err_t err = h->stopping ? ESP_ERR_INVALID_STATE : ESP_OK;
+    err = h->stopping ? ESP_ERR_INVALID_STATE : ESP_OK;
     if (err == ESP_OK) {
-        *out = activity_locked(h);
+        *out = activity_locked(h, active_subagents);
     }
     unlock(h);
     return err;
 }
 
 // Called after clearing the retiring turn ID while still under the host lock.
-static void finish_activity_locked(agent_host_handle_t h, const session_t *session)
+static void finish_activity_locked(agent_host_handle_t h, const session_t *session, size_t active_subagents)
 {
     agent_host_turn_result_t result = session->turn_failure;
     if (result == AGENT_HOST_TURN_NONE) {
@@ -144,7 +154,8 @@ static void finish_activity_locked(agent_host_handle_t h, const session_t *sessi
             result = AGENT_HOST_TURN_SUCCEEDED;
         }
     }
-    if (result != AGENT_HOST_TURN_NONE && activity_locked(h).active_turns == 0) {
+    agent_host_activity_t snapshot = activity_locked(h, active_subagents);
+    if (result != AGENT_HOST_TURN_NONE && snapshot.active_turns == 0 && snapshot.active_subagents == 0) {
         h->last_result = result;
         ++h->completion_seq;
         h->completed_at_us = esp_timer_get_time();
@@ -538,6 +549,15 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
     }
     unlock(h);
     esp_err_t publication = publish ? notify(h, &view, observe) : ESP_OK;
+    size_t active_subagents = 0;
+    if (event->kind == CLAW_AGENT_EVENT_KIND_TURN_ENDED || event->kind == CLAW_AGENT_EVENT_KIND_CLOSED) {
+        if (claw_agent_try_get_active_subagents(&active_subagents) == ESP_ERR_NOT_FINISHED) {
+            vTaskDelay(1);
+            if (claw_agent_try_get_active_subagents(&active_subagents) != ESP_OK) {
+                active_subagents = 0;
+            }
+        }
+    }
     lock(h);
     if (event->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_END && publish && publication == ESP_ERR_NOT_FINISHED && !h->stopping) {
         // Nothing was accepted. Pin the existing bounded output and route; only
@@ -557,7 +577,7 @@ static void process_event(agent_host_handle_t h, session_t *s, const claw_agent_
         s->turn_id = 0;
         if (view.turn_id && (event->kind == CLAW_AGENT_EVENT_KIND_CLOSED ||
                              event->data.turn_ended.turn_id == view.turn_id)) {
-            finish_activity_locked(h, s);
+            finish_activity_locked(h, s, active_subagents);
         }
         memset(&s->active, 0, sizeof(s->active));
         s->active_route_valid = false;

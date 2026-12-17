@@ -234,6 +234,11 @@ where
         self.runtime.skill_registry()
     }
 
+    /// Return the number of currently active (non-idle, non-approval-blocked) child subagents.
+    pub fn active_subagents(&self) -> usize {
+        self.runtime.active_subagents()
+    }
+
     /// Register an LLM API config for a purpose (root/subagent/memory/compaction).
     ///
     /// De-duplicated by model; when `default` is set it becomes the fallback for

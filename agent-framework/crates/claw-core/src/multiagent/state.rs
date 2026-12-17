@@ -220,6 +220,21 @@ impl MultiagentState {
         }
     }
 
+    pub(crate) fn working_subagent_count(&self) -> usize {
+        self.nodes
+            .values()
+            .filter(|meta| {
+                meta.parent.is_some()
+                    && matches!(
+                        meta.status,
+                        SubagentStatus::Ready
+                            | SubagentStatus::Running
+                            | SubagentStatus::CompletedPendingDelivery
+                    )
+            })
+            .count()
+    }
+
     pub(crate) fn snapshots(&self) -> Vec<SubagentSnapshot> {
         self.nodes
             .iter()

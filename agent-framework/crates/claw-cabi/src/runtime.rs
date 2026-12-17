@@ -129,6 +129,30 @@ pub extern "C" fn claw_agent_deinit() -> EspErr {
 }
 
 #[no_mangle]
+/// Nonblockingly read the number of currently active child subagents.
+///
+/// Writes `0` when the runtime is uninitialized or stopped.
+///
+/// # Safety
+/// `out_count` must be non-NULL and writable for one `usize`.
+pub unsafe extern "C" fn claw_agent_try_get_active_subagents(out_count: *mut usize) -> EspErr {
+    if out_count.is_null() {
+        return ESP_ERR_INVALID_ARG;
+    }
+    let Ok(_guard) = RUNTIME_LOCK.try_lock() else {
+        return ESP_ERR_NOT_FINISHED;
+    };
+    let count = match runtime_mut() {
+        Ok(runtime) if runtime.started => runtime.agent.active_subagents(),
+        _ => 0,
+    };
+    unsafe {
+        *out_count = count;
+    }
+    ESP_OK
+}
+
+#[no_mangle]
 /// Submit one inbound message to an explicit numeric session.
 ///
 /// # Safety
@@ -478,7 +502,10 @@ fn bootstrap_agent(
     data_root: Option<String>,
 ) -> Result<DeviceAgent, CabiError> {
     let slot = Arc::new((Mutex::new(None), Condvar::new()));
-    let result_tx = BootstrapSender { slot: Arc::clone(&slot), sent: false };
+    let result_tx = BootstrapSender {
+        slot: Arc::clone(&slot),
+        sent: false,
+    };
     let worker = EspIdfThread::spawn_worker(
         "claw_bootstrap",
         AGENT_BOOTSTRAP_STACK_SIZE,

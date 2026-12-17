@@ -129,6 +129,7 @@ typedef enum {
 typedef struct {
     size_t active_turns;                  /*!< Number of currently active turns */
     size_t waiting_turns;                 /*!< Subset of active_turns waiting for input approval */
+    size_t active_subagents;              /*!< Number of currently active child subagents */
     agent_host_turn_result_t last_result; /*!< Result of the turn that last returned the host to idle */
     uint32_t completion_seq;              /*!< Monotonic counter incremented on each idle transition */
     int64_t completed_at_us;              /*!< Timestamp of last idle transition on esp_timer_get_time() clock */

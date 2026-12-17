@@ -475,3 +475,12 @@ esp_err_t __wrap_claw_agent_skill_remove(const char *skill_id)
     atomic_fetch_add(&claw_agent_double.skill_changes, 1);
     return atomic_load(&claw_agent_double.skill_result);
 }
+
+esp_err_t __wrap_claw_agent_try_get_active_subagents(size_t *out_count)
+{
+    if (!out_count) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out_count = atomic_load(&claw_agent_double.active_subagents);
+    return ESP_OK;
+}

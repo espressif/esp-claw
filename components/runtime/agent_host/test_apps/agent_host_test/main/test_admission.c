@@ -389,6 +389,31 @@ TEST_CASE("activity snapshot tracks active, waiting and completed turns", "[agen
     claw_agent_double_emit(second, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 2, NULL);
     claw_agent_double_emit(second, CLAW_AGENT_EVENT_KIND_CLOSED, 0, NULL);
     TEST_ASSERT_EQUAL(5, wait_activity(handle, 0, 0, AGENT_HOST_TURN_CANCELLED).completion_seq);
+
+    /* Background subagent keeps host busy after root turn ends and surfaces child approval waits. */
+    atomic_store(&claw_agent_double.active_subagents, 1);
+    claw_agent_double_emit(first, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 6, NULL);
+    claw_agent_double_emit(first, CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, 1, NULL);
+    wait_activity(handle, 1, 0, AGENT_HOST_TURN_NONE);
+
+    claw_agent_double_emit(first, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 6, NULL);
+    agent_host_activity_t subagent_busy = wait_activity(handle, 0, 0, AGENT_HOST_TURN_NONE);
+    TEST_ASSERT_EQUAL(1, subagent_busy.active_subagents);
+    TEST_ASSERT_EQUAL(5, subagent_busy.completion_seq);
+
+    atomic_store(&claw_agent_double.active_subagents, 0);
+    claw_agent_double_emit(first, CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED, 10, NULL);
+    wait_activity(handle, 1, 1, AGENT_HOST_TURN_NONE);
+    TEST_ASSERT_EQUAL(ESP_OK, agent_host_test_respond(handle, host, first, 10, "approve"));
+    wait_activity(handle, 0, 0, AGENT_HOST_TURN_NONE);
+
+    claw_agent_double_emit(first, CLAW_AGENT_EVENT_KIND_TURN_STARTED, 7, NULL);
+    claw_agent_double_emit(first, CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, 1, NULL);
+    claw_agent_double_emit(first, CLAW_AGENT_EVENT_KIND_TURN_ENDED, 7, NULL);
+    agent_host_activity_t subagent_done = wait_activity(handle, 0, 0, AGENT_HOST_TURN_SUCCEEDED);
+    TEST_ASSERT_EQUAL(6, subagent_done.completion_seq);
+    TEST_ASSERT_EQUAL(0, subagent_done.active_subagents);
+
     TEST_ASSERT_EQUAL(ESP_OK, agent_host_stop(handle, AGENT_HOST_TEST_STOP_MS));
     TEST_ASSERT_EQUAL(ESP_OK, agent_host_delete(handle));
     TEST_ASSERT_EQUAL(ESP_OK, claw_agent_session_delete(first));

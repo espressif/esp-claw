@@ -1,7 +1,7 @@
 use core::pin::Pin;
 use core::task::{Context, Poll};
 use std::collections::{BTreeSet, VecDeque};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use async_channel::{Receiver, Sender};
@@ -246,6 +246,7 @@ where
         agent_id_allocator: AgentIdAllocatorHandle,
         state: DurableState<SessionPersistentState>,
         approval_resolver: SharedApprovalResolver<Http, Timer>,
+        active_subagents: Arc<AtomicUsize>,
     ) -> (Self, Sender<SessionCommand>) {
         let (command_sender, commands) = async_channel::unbounded();
         (
@@ -260,7 +261,7 @@ where
                 active_turn: None,
                 next_turn: 1,
                 approval: ApprovalFlow::new(approval_resolver),
-                orchestration: SessionOrchestration::default(),
+                orchestration: SessionOrchestration::new(active_subagents),
                 managed_agents: BTreeSet::new(),
                 active_agent_poll_queue: VecDeque::new(),
                 commands: Box::pin(commands),

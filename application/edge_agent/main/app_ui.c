@@ -69,14 +69,16 @@ static esp_err_t get_agent_activity(system_ui_agent_activity_t *out, void *ctx)
         [AGENT_HOST_TURN_INTERRUPTED] = SYSTEM_UI_AGENT_RESULT_INTERRUPTED,
     };
     system_ui_agent_phase_t phase = SYSTEM_UI_AGENT_IDLE;
-    if (activity.active_turns) {
-        phase = activity.active_turns > activity.waiting_turns ? SYSTEM_UI_AGENT_WORKING : SYSTEM_UI_AGENT_WAITING;
+    if (activity.active_turns || activity.active_subagents) {
+        phase = (activity.active_turns > activity.waiting_turns || activity.active_subagents)
+                ? SYSTEM_UI_AGENT_WORKING : SYSTEM_UI_AGENT_WAITING;
     }
     *out = (system_ui_agent_activity_t) {
         .phase = phase,
         .last_result = results[activity.last_result],
         .completion_seq = activity.completion_seq,
         .completed_at_us = activity.completed_at_us,
+        .active_subagents = activity.active_subagents,
     };
     return ESP_OK;
 }

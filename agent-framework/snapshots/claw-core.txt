@@ -170,6 +170,7 @@ impl<'de> serde_core::de::Deserialize<'de> for claw_core::AgentId
 pub fn claw_core::AgentId::deserialize<D: serde_core::de::Deserializer<'de>>(D) -> core::result::Result<Self, <D as serde_core::de::Deserializer>::Error>
 pub struct claw_core::AgentRuntime
 impl claw_core::AgentRuntime
+pub fn claw_core::AgentRuntime::active_subagents(&self) -> usize
 pub fn claw_core::AgentRuntime::create_session(&self, claw_core::SessionPersistence) -> core::result::Result<claw_core::SessionId, claw_core::SessionCreateError>
 pub fn claw_core::AgentRuntime::delete_session(&self, claw_core::SessionId) -> core::result::Result<(), claw_core::SessionDeleteError>
 pub fn claw_core::AgentRuntime::link_api(&self, claw_api::types::ClawApiConfig, claw_core::ApiPurpose, bool) -> core::result::Result<(), claw_api::errors::InitError>

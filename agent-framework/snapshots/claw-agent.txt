@@ -78,6 +78,7 @@ pub claw_agent::AgentPersistenceConfig::skill_roots: alloc::vec::Vec<alloc::stri
 pub claw_agent::AgentPersistenceConfig::writable_skill_root: core::option::Option<alloc::string::String>
 pub struct claw_agent::AgentSystem<Filesystem, Http, Timer> where Filesystem: claw_interface::fs::ClawFs + 'static, Http: claw_interface::http::ClawHttp + claw_interface::http::StreamingHttp + core::default::Default + 'static, Timer: claw_interface::timer::ClawTimer + core::default::Default + 'static
 impl<Filesystem, Http, Timer> claw_agent::AgentSystem<Filesystem, Http, Timer> where Filesystem: claw_interface::fs::ClawFs + 'static, Http: claw_interface::http::ClawHttp + claw_interface::http::StreamingHttp + core::default::Default + 'static, Timer: claw_interface::timer::ClawTimer + core::default::Default + 'static
+pub fn claw_agent::AgentSystem<Filesystem, Http, Timer>::active_subagents(&self) -> usize
 pub fn claw_agent::AgentSystem<Filesystem, Http, Timer>::delete_session(&self, claw_core::session::manager::SessionId) -> core::result::Result<(), claw_core::session::manager::SessionDeleteError>
 pub fn claw_agent::AgentSystem<Filesystem, Http, Timer>::disable_tool(&self, &str) -> claw_agent::AgentResult<()>
 pub fn claw_agent::AgentSystem<Filesystem, Http, Timer>::enable_tool(&self, &str) -> claw_agent::AgentResult<()>

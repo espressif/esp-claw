@@ -22,6 +22,7 @@
 #define HOME_LOBSTER_MAX_SCALE (LV_SCALE_NONE * 2)
 #define HOME_LOBSTER_CAPTION_INSET_PCT 12
 #define HOME_LOBSTER_CAPTION_MAX_WIDTH 400
+#define HOME_LOBSTER_CAPTION_CAPACITY 32
 #define HOME_LOBSTER_SAMPLE_US INT64_C(5000000)
 #define HOME_LOBSTER_NETWORK_MAX_QR_SIDE 192
 #define HOME_LOBSTER_WIFI_QR_CAPACITY (sizeof("WIFI:T:nopass;S:;P:;;") + \
@@ -41,6 +42,7 @@ struct system_ui_home_lobster_t {
     char wifi_qr_payload[HOME_LOBSTER_WIFI_QR_CAPACITY];
     lv_timer_t *timer;
     lobster_playback_t playback;
+    size_t caption_subagents;
 #if CONFIG_APP_AGENT_EVENT_LOG
     lv_display_t *display;
     int64_t sample_start_us;
@@ -182,6 +184,18 @@ static const char *const captions[] = {
     [LOBSTER_CAPTION_INTERRUPTED] = "Agent interrupted",
 };
 
+static void set_caption(system_ui_home_lobster_handle_t view, lobster_caption_t caption, size_t active_subagents)
+{
+    if (caption == LOBSTER_CAPTION_WORKING && active_subagents > 0) {
+        char text[HOME_LOBSTER_CAPTION_CAPACITY];
+        snprintf(text, sizeof(text), "Working (%u %s)", (unsigned)active_subagents,
+                 active_subagents == 1 ? "subagent" : "subagents");
+        lv_label_set_text(view->caption, text);
+        return;
+    }
+    lv_label_set_text(view->caption, captions[caption]);
+}
+
 #if CONFIG_APP_AGENT_EVENT_LOG
 static const char *const poses[] = {"IDLE", "HELLO", "WORK", "HAPPY"};
 
@@ -255,8 +269,10 @@ static void render_frame(lv_timer_t *timer)
         int64_t previous_start = view->playback.started_at_us;
 #endif
         lobster_playback_update(&view->playback, &activity, now_us, esp_random);
-        if (entering || previous_caption != view->playback.caption) {
-            lv_label_set_text(view->caption, captions[view->playback.caption]);
+        size_t shown_subagents = (view->playback.caption == LOBSTER_CAPTION_WORKING) ? activity.active_subagents : 0;
+        if (entering || previous_caption != view->playback.caption || view->caption_subagents != shown_subagents) {
+            set_caption(view, view->playback.caption, shown_subagents);
+            view->caption_subagents = shown_subagents;
         }
 #if CONFIG_APP_AGENT_EVENT_LOG
         if (entering || previous_pose != view->playback.pose || previous_start != view->playback.started_at_us) {
