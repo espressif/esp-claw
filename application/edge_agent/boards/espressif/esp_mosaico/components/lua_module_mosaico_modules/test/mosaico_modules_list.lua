@@ -10,6 +10,7 @@ for _, slot in ipairs(slots) do
     assert(slot.presence == "unknown" or slot.presence == "absent" or slot.presence == "present")
     assert(slot.descriptor_state == "unknown" or slot.descriptor_state == "valid" or slot.descriptor_state == "invalid")
     assert(slot.owner == "free" or slot.owner == "claimed" or slot.owner == "restoring")
+    assert(slot.board_variant == "v1.0" or slot.board_variant == "v1.2")
     assert(slot.i2c_port == 0 or slot.i2c_port == 1)
     assert(slot.i2c_sda == 0 and slot.i2c_scl == 1)
     assert(type(slot.pins) == "table")

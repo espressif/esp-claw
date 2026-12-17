@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "bsp/esp_mosaico.h"
+#include "bsp/power.h"
 #include "bsp/subboard.h"
 #include "claw_lua_module.h"
 #include "claw_lua_wait.h"
@@ -246,6 +247,15 @@ static int subboard_i2c_port(void)
     return (int)BSP_SUBBOARD_I2C_PORT_V1_2;
 }
 
+static const char *subboard_board_variant_name(void)
+{
+    bsp_board_variant_t variant = BSP_BOARD_VARIANT_V1_2;
+    if (bsp_board_variant_get(&variant) == ESP_OK && variant == BSP_BOARD_VARIANT_V1_0) {
+        return "v1.0";
+    }
+    return "v1.2";
+}
+
 static void push_slot_pins(lua_State *L, mosaico_module_mgr_slot_t slot)
 {
     const size_t pin_count = sizeof(s_connector_pins) / sizeof(s_connector_pins[0]);
@@ -381,7 +391,7 @@ static void push_descriptor(lua_State *L, const mosaico_module_mgr_eeprom_v1_t *
 
 static void push_slot_info(lua_State *L, const mosaico_module_mgr_info_t *info)
 {
-    lua_createtable(L, 0, 14);
+    lua_createtable(L, 0, 15);
     lua_pushstring(L, mosaico_module_mgr_slot_to_name(info->slot));
     lua_setfield(L, -2, "slot");
     lua_pushinteger(L, info->generation);
@@ -395,6 +405,8 @@ static void push_slot_info(lua_State *L, const mosaico_module_mgr_info_t *info)
     lua_pushinteger(L, info->eeprom_addr);
     lua_setfield(L, -2, "eeprom_address");
 
+    lua_pushstring(L, subboard_board_variant_name());
+    lua_setfield(L, -2, "board_variant");
     lua_pushinteger(L, subboard_i2c_port());
     lua_setfield(L, -2, "i2c_port");
     lua_pushinteger(L, BSP_SUBBOARD_I2C_SDA);
@@ -1183,6 +1195,14 @@ static int lua_modules_claim(lua_State *L)
             ticks = 1;
         }
         vTaskDelay(ticks);
+    }
+
+    /* Enable the v1.0 CODEC_3V3 expansion rail (no-op on v1.2); keep enabled on release because v1.0 audio shares it. */
+    err = bsp_power_set_codec_3v3(true);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Enable v1.0 expansion power rail failed: %s", esp_err_to_name(err));
+        (void)mosaico_module_mgr_release(&lease);
+        return push_module_error(L, err);
     }
 
     lease_userdata_t *ud = lua_newuserdatauv(L, sizeof(*ud), 0);

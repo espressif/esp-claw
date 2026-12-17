@@ -23,6 +23,7 @@ Maps a canonical left-slot GPIO onto `"left"` or `"right"` (including the H1..H1
 ### `mosaico_modules.claim([slot, ]options)`
 
 Atomically claims a matching free expansion slot and returns a `<close>`-capable lease object (or `nil, {code, message}`).
+On v1.0 mainboards, `claim()` also enables the shared `codec_3v3` (`GPIO56`) expansion power rail (a no-op on v1.2).
 
 - Positional `slot`: optional `"left"`, `"right"`, or `"auto"` (default `"auto"`).
 - `options.slot`: alternative to the positional `slot` when omitting the first string argument.
@@ -59,6 +60,7 @@ Watcher events contain `slot`, `generation`, `initial`, `changes` and `current`.
     descriptor_state = "valid", -- unknown, valid, invalid
     owner = "free",              -- free, claimed, restoring
     eeprom_address = 0x50,
+    board_variant = "v1.2",      -- "v1.0" or "v1.2"
     i2c_port = 1,                -- 0 on v1.0, 1 on v1.1/v1.2
     i2c_sda = 0,
     i2c_scl = 1,
