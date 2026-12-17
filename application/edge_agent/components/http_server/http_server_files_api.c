@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "http_server_priv.h"
+#include "claw_paths.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -15,8 +16,9 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 
-#define HTTP_SERVER_UPLOAD_BUFFER_SIZE (16 * 1024)
+#define HTTP_SERVER_UPLOAD_BUFFER_SIZE (8 * 1024)
 #define HTTP_SERVER_UPLOAD_RECV_RETRIES 2
+#define HTTP_SERVER_UPLOAD_DRAIN_MAX (64 * 1024)
 
 static const char *TAG = "http_server_files_api";
 
@@ -233,55 +235,198 @@ static esp_err_t file_download_handler(httpd_req_t *req)
     return httpd_resp_send_chunk(req, NULL, 0);
 }
 
+static size_t upload_drain_body(httpd_req_t *req, size_t remaining)
+{
+    if (remaining == 0 || remaining > HTTP_SERVER_UPLOAD_DRAIN_MAX) {
+        return remaining;
+    }
+    char discard[512];
+    while (remaining > 0) {
+        size_t to_read = remaining > sizeof(discard) ? sizeof(discard) : remaining;
+        int received = httpd_req_recv(req, discard, to_read);
+        if (received <= 0) {
+            break;
+        }
+        remaining -= (size_t)received;
+    }
+    return remaining;
+}
+
 static esp_err_t upload_send_error(httpd_req_t *req,
                                    httpd_err_code_t code,
                                    const char *message,
-                                   size_t remaining)
+                                   size_t remaining,
+                                   bool drain)
 {
+    if (drain) {
+        remaining = upload_drain_body(req, remaining);
+    }
     esp_err_t err = httpd_resp_send_err(req, code, message);
     // Returning ESP_FAIL forces httpd to close the socket immediately instead of hanging in purge recv.
     return remaining > 0 ? ESP_FAIL : err;
+}
+
+static esp_err_t upload_send_insufficient_storage(httpd_req_t *req, size_t remaining)
+{
+    // Drain small chunk bodies before replying so LwIP does not emit TCP RST before the client reads 507.
+    remaining = upload_drain_body(req, remaining);
+    httpd_resp_set_status(req, "507 Insufficient Storage");
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store, max-age=0");
+    esp_err_t err = httpd_resp_sendstr(req, "{\"error\":\"Insufficient storage space\"}");
+    // Returning ESP_FAIL forces httpd to close the socket immediately instead of hanging in purge recv.
+    return remaining > 0 ? ESP_FAIL : err;
+}
+
+static esp_err_t upload_query_size(httpd_req_t *req, const char *name, bool *present, size_t *out)
+{
+    char value[24];
+    esp_err_t err = http_server_query_get(req, name, value, sizeof(value));
+    if (err == ESP_ERR_NOT_FOUND) {
+        *present = false;
+        *out = 0;
+        return ESP_OK;
+    }
+    *present = true;
+    if (err != ESP_OK || value[0] < '0' || value[0] > '9') {
+        return ESP_ERR_INVALID_ARG;
+    }
+    char *end = NULL;
+    errno = 0;
+    unsigned long long number = strtoull(value, &end, 10);
+    if (*end || errno || number > SIZE_MAX) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out = (size_t)number;
+    return ESP_OK;
+}
+
+static esp_err_t upload_check_space(const char *full_path, size_t needed_bytes, bool replacing)
+{
+    uint64_t total_bytes = 0;
+    uint64_t free_bytes = 0;
+    if (claw_paths_get_space(CLAW_PATH_DATA, &total_bytes, &free_bytes) != ESP_OK) {
+        return ESP_OK;
+    }
+    uint64_t available = free_bytes;
+    if (replacing) {
+        struct stat existing = {0};
+        if (stat(full_path, &existing) == 0 && S_ISREG(existing.st_mode) && existing.st_size > 0) {
+            uint64_t reclaim = (uint64_t)existing.st_size;
+            available = (UINT64_MAX - available < reclaim) ? UINT64_MAX : available + reclaim;
+        }
+    }
+    if ((uint64_t)needed_bytes > available) {
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+static void upload_cleanup_failed_file(FILE **file_ptr,
+                                       const char *full_path,
+                                       bool append_chunk,
+                                       size_t upload_offset)
+{
+    FILE *file = *file_ptr;
+    if (!file) {
+        return;
+    }
+    if (append_chunk) {
+        // Keep previously committed chunks intact so the failed chunk can be retried idempotently.
+        if (fflush(file) != 0 || ftruncate(fileno(file), (off_t)upload_offset) != 0) {
+            ESP_LOGW(TAG, "Failed to rollback %s to %zu: errno=%d", full_path, upload_offset, errno);
+        }
+        fclose(file);
+        *file_ptr = NULL;
+        return;
+    }
+    fclose(file);
+    *file_ptr = NULL;
+    unlink(full_path);
 }
 
 static esp_err_t files_upload_handler(httpd_req_t *req)
 {
     char relative_path[HTTP_SERVER_PATH_MAX] = {0};
     if (http_server_query_get(req, "path", relative_path, sizeof(relative_path)) != ESP_OK) {
-        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Missing path", req->content_len);
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Missing path", req->content_len, true);
     }
     if (req->content_len > HTTP_SERVER_UPLOAD_MAX_SIZE) {
-        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid upload size", req->content_len);
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid upload size", req->content_len, true);
+    }
+
+    bool has_offset = false;
+    size_t upload_offset = 0;
+    if (upload_query_size(req, "offset", &has_offset, &upload_offset) != ESP_OK) {
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid upload offset", req->content_len, true);
+    }
+    if (upload_offset > HTTP_SERVER_UPLOAD_MAX_SIZE ||
+            req->content_len > HTTP_SERVER_UPLOAD_MAX_SIZE - upload_offset) {
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid upload size", req->content_len, true);
+    }
+
+    bool has_total = false;
+    size_t expected_total = 0;
+    if (upload_query_size(req, "total", &has_total, &expected_total) != ESP_OK) {
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid upload size", req->content_len, true);
+    }
+    if (has_total && (expected_total > HTTP_SERVER_UPLOAD_MAX_SIZE || expected_total < req->content_len)) {
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid upload size", req->content_len, true);
     }
 
     char full_path[HTTP_SERVER_PATH_MAX];
     if (http_server_resolve_storage_path(relative_path, full_path, sizeof(full_path)) != ESP_OK) {
-        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid path", req->content_len);
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid path", req->content_len, true);
     }
 
     char parent_path[HTTP_SERVER_PATH_MAX];
     strlcpy(parent_path, full_path, sizeof(parent_path));
     char *slash = strrchr(parent_path, '/');
     if (!slash || slash == parent_path) {
-        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid path", req->content_len);
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid path", req->content_len, true);
     }
     *slash = '\0';
 
     struct stat st = {0};
     if (stat(parent_path, &st) != 0 || !S_ISDIR(st.st_mode)) {
-        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Parent directory not found", req->content_len);
+        return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Parent directory not found", req->content_len, true);
+    }
+
+    const bool append_chunk = has_offset && upload_offset > 0;
+    if (append_chunk) {
+        if (has_total && expected_total < upload_offset + req->content_len) {
+            return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid upload size", req->content_len, true);
+        }
+        struct stat existing = {0};
+        if (stat(full_path, &existing) != 0 || !S_ISREG(existing.st_mode) ||
+                existing.st_size < 0 || (uint64_t)existing.st_size != (uint64_t)upload_offset) {
+            return upload_send_error(req, HTTPD_400_BAD_REQUEST, "Invalid upload offset", req->content_len, true);
+        }
+        if (upload_check_space(full_path, req->content_len, false) != ESP_OK) {
+            ESP_LOGW(TAG, "Insufficient space for chunk at %s (%zu bytes)", full_path, req->content_len);
+            return upload_send_insufficient_storage(req, req->content_len);
+        }
+    } else {
+        size_t needed = has_total ? expected_total : req->content_len;
+        if (upload_check_space(full_path, needed, true) != ESP_OK) {
+            ESP_LOGW(TAG, "Insufficient space for %s (%zu bytes)", full_path, needed);
+            return upload_send_insufficient_storage(req, req->content_len);
+        }
     }
 
     size_t remaining = req->content_len;
     if (remaining == 0) {
-        FILE *empty_file = fopen(full_path, "wb");
-        if (!empty_file) {
-            ESP_LOGE(TAG, "Failed to create %s: errno=%d", full_path, errno);
-            return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to create file", 0);
-        }
-        if (fclose(empty_file) != 0) {
-            ESP_LOGE(TAG, "Failed to close %s: errno=%d", full_path, errno);
-            unlink(full_path);
-            return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload failed", 0);
+        if (!append_chunk) {
+            FILE *empty_file = fopen(full_path, "wb");
+            if (!empty_file) {
+                ESP_LOGE(TAG, "Failed to create %s: errno=%d", full_path, errno);
+                return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to create file", 0, false);
+            }
+            if (fclose(empty_file) != 0) {
+                ESP_LOGE(TAG, "Failed to close %s: errno=%d", full_path, errno);
+                unlink(full_path);
+                return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload failed", 0, false);
+            }
         }
         httpd_resp_set_type(req, "application/json");
         httpd_resp_set_hdr(req, "Cache-Control", "no-store, max-age=0");
@@ -289,20 +434,25 @@ static esp_err_t files_upload_handler(httpd_req_t *req)
     }
 
     size_t buf_size = remaining < HTTP_SERVER_UPLOAD_BUFFER_SIZE ? remaining : HTTP_SERVER_UPLOAD_BUFFER_SIZE;
+    // Prefer internal DRAM so SPI1 flash writes avoid 32-byte staging copy fallback.
     char *scratch = heap_caps_malloc_prefer(buf_size,
                                             2,
-                                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
-                                            MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+                                            MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT,
+                                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!scratch && buf_size > HTTP_SERVER_SCRATCH_SIZE) {
         buf_size = HTTP_SERVER_SCRATCH_SIZE;
         scratch = http_server_alloc_scratch_buffer();
     }
     if (!scratch) {
         ESP_LOGE(TAG, "Failed to allocate upload buffer for %s", full_path);
-        return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory", remaining);
+        return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Out of memory", remaining, true);
     }
 
-    ESP_LOGI(TAG, "Uploading %zu bytes to %s", req->content_len, full_path);
+    if (append_chunk) {
+        ESP_LOGD(TAG, "Uploading chunk %zu+%zu bytes to %s", upload_offset, req->content_len, full_path);
+    } else {
+        ESP_LOGI(TAG, "Uploading %zu bytes to %s", req->content_len, full_path);
+    }
     FILE *file = NULL;
     while (remaining > 0) {
         size_t target = remaining > buf_size ? buf_size : remaining;
@@ -318,29 +468,34 @@ static esp_err_t files_upload_handler(httpd_req_t *req)
                 ESP_LOGE(TAG, "Receive failed for %s: error=%d remaining=%u", full_path, received, (unsigned)remaining);
                 free(scratch);
                 scratch = NULL;
-                if (file) {
-                    fclose(file);
-                    file = NULL;
-                    unlink(full_path);
-                }
+                upload_cleanup_failed_file(&file, full_path, append_chunk, upload_offset);
                 bool timed_out = (received == HTTPD_SOCK_ERR_TIMEOUT);
                 return upload_send_error(req,
                                          timed_out ? HTTPD_408_REQ_TIMEOUT : HTTPD_500_INTERNAL_SERVER_ERROR,
                                          timed_out ? "Upload timeout" : "Upload failed",
-                                         remaining);
+                                         remaining,
+                                         false);
             }
             timeouts = 0;
             filled += (size_t)received;
             remaining -= (size_t)received;
         }
         if (!file) {
-            // Delay file open until the first buffer is received so <=16 KiB uploads avoid Flash-write contention during RX.
-            file = fopen(full_path, "wb");
+            // Delay file open until the first buffer is received to avoid Flash-write contention during initial RX.
+            file = fopen(full_path, append_chunk ? "r+b" : "wb");
             if (!file) {
-                ESP_LOGE(TAG, "Failed to create %s: errno=%d", full_path, errno);
+                ESP_LOGE(TAG, "Failed to open %s: errno=%d", full_path, errno);
                 free(scratch);
                 scratch = NULL;
-                return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to create file", remaining);
+                return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to create file", remaining, true);
+            }
+            if (append_chunk && fseek(file, (long)upload_offset, SEEK_SET) != 0) {
+                ESP_LOGE(TAG, "Failed to seek %s to %zu: errno=%d", full_path, upload_offset, errno);
+                free(scratch);
+                scratch = NULL;
+                fclose(file);
+                file = NULL;
+                return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload failed", remaining, true);
             }
         }
         size_t written = fwrite(scratch, 1, filled, file);
@@ -349,10 +504,8 @@ static esp_err_t files_upload_handler(httpd_req_t *req)
                      full_path, (unsigned)written, (unsigned)filled, errno);
             free(scratch);
             scratch = NULL;
-            fclose(file);
-            file = NULL;
-            unlink(full_path);
-            return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload failed", remaining);
+            upload_cleanup_failed_file(&file, full_path, append_chunk, upload_offset);
+            return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload failed", remaining, true);
         }
     }
 
@@ -361,8 +514,14 @@ static esp_err_t files_upload_handler(httpd_req_t *req)
     if (fclose(file) != 0) {
         file = NULL;
         ESP_LOGE(TAG, "Failed to close %s: errno=%d", full_path, errno);
-        unlink(full_path);
-        return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload failed", 0);
+        if (append_chunk) {
+            if (truncate(full_path, (off_t)upload_offset) != 0) {
+                ESP_LOGW(TAG, "Failed to truncate %s to %zu: errno=%d", full_path, upload_offset, errno);
+            }
+        } else {
+            unlink(full_path);
+        }
+        return upload_send_error(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Upload failed", 0, false);
     }
     file = NULL;
     httpd_resp_set_type(req, "application/json");
