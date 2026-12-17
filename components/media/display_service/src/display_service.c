@@ -1511,7 +1511,7 @@ static esp_err_t display_service_dummy_draw_blit_staged_locked(int x_start, int 
 #if DISPLAY_SERVICE_RAW_TE_ENABLED
         if (s_display.raw_te != NULL) {
             ESP_RETURN_ON_ERROR(display_service_raw_te_wait(s_display.raw_te, y_start + row,
-                                                              y_start + row + rows, row_bytes * (size_t)rows),
+                                                            y_start + row + rows, row_bytes * (size_t)rows),
                                 TAG, "RAW transfer missed scan window");
         }
 #endif
