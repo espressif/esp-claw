@@ -1,6 +1,7 @@
 // @ts-check
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
+import { execSync } from "node:child_process";
 import { fileURLToPath } from "url";
 
 import starlightThemeNova from "starlight-theme-nova";
@@ -9,6 +10,34 @@ import { satteri } from "@astrojs/markdown-satteri";
 import { satteriDocLinks } from "./src/plugins/satteri-doc-links.ts";
 
 const BASE = "/";
+const DEFAULT_VERSIONS_URL = "https://dl.espressif.com/AE/esp-claw/website/version.json";
+
+function resolveDocRef() {
+  const envRef = process.env.PUBLIC_DOC_REF?.trim();
+  if (envRef) {
+    const envType = process.env.PUBLIC_DOC_REF_TYPE?.trim() === "tag" ? "tag" : "branch";
+    return { ref: envRef, type: envType };
+  }
+  try {
+    const tag = execSync("git describe --tags --exact-match", {
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .toString()
+      .trim();
+    if (tag) return { ref: tag, type: "tag" };
+  } catch {}
+  try {
+    const branch = execSync("git symbolic-ref --short HEAD", {
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .toString()
+      .trim();
+    if (branch) return { ref: branch, type: "branch" };
+  } catch {}
+  return { ref: "master", type: "branch" };
+}
+
+const docRef = resolveDocRef();
 
 export default defineConfig({
   base: BASE,
@@ -28,7 +57,7 @@ export default defineConfig({
         {
           icon: "rocket",
           label: "Flash via Browser",
-          href: "https://esp-claw.com/en/flash/",
+          href: "/en/flash/",
         }
       ],
       sidebar: [
@@ -119,6 +148,8 @@ export default defineConfig({
       components: {
         SiteTitle: "./src/components/DocsSiteTitle.astro",
         Sidebar: "./src/components/Sidebar.astro",
+        Header: "./src/components/DocsHeader.astro",
+        MobileMenuFooter: "./src/components/DocsMobileMenuFooter.astro",
       },
       plugins: [
         starlightThemeNova(),
@@ -132,6 +163,13 @@ export default defineConfig({
     }),
   },
   vite: {
+    define: {
+      __DOC_REF__: JSON.stringify(docRef.ref),
+      __DOC_REF_TYPE__: JSON.stringify(docRef.type),
+      __DOC_VERSIONS_URL__: JSON.stringify(
+        process.env.PUBLIC_DOC_VERSIONS_URL?.trim() || DEFAULT_VERSIONS_URL,
+      ),
+    },
     resolve: {
       alias: {
         "@": fileURLToPath(new URL("./src", import.meta.url)),
