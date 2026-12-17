@@ -27,6 +27,7 @@ local PROFILES = {
     compact = {  8, 8, 7, 48, 30, 40, 38, 22, 28, 66, 44, 58, 9, 36, 16, 21 },
     -- Short panels (e.g. 320x240) trade padding for 3 full list rows and visible detail text.
     short   = {  6, 6, 6, 38, 22, 32, 30, 19, 24, 50, 36, 44, 5, 26, 14, 18 },
+    xshort  = {  4, 4, 5, 30, 18, 26, 24, 15, 19, 40, 28, 34, 3, 20, 12, 15 },
     tiny    = {  4, 3, 4, 34, 20, 28, 26, 15, 18, 46, 30, 38, 4, 23, 11, 14 },
 }
 
@@ -37,9 +38,10 @@ local function metrics(frame, width, height)
     local round = frame.shape == "circle"
     local compact = round or width < 560 or height < 540
     local tiny = width < 180
-    local short = compact and not round and not tiny and height <= 260
-    local base = PROFILES[tiny and "tiny" or short and "short" or compact and "compact" or "wide"]
-    local m = { round = round, compact = compact, tiny = tiny, short = short, sidebar_w = compact and 0 or max(156, min(220, floor(width * 0.22))) }
+    local xshort = compact and not round and not tiny and height < 220
+    local short = compact and not round and not tiny and not xshort and height <= 260
+    local base = PROFILES[tiny and "tiny" or xshort and "xshort" or short and "short" or compact and "compact" or "wide"]
+    local m = { round = round, compact = compact, tiny = tiny, xshort = xshort, short = short, sidebar_w = compact and 0 or max(156, min(220, floor(width * 0.22))) }
     for i, k in ipairs(PROFILE_KEYS) do m[k] = base[i] end
     if round and min(width, height) < ROUND_SMALL_MAX_SIDE then
         for k, v in pairs(ROUND_SMALL) do m[k] = v end
@@ -316,7 +318,7 @@ end
 function View:render_compact(scroll_y)
     local M, model, actions, st = self.M, self.model, self.actions, self.st
     local content_y, content_h = M.header_h, self.height - M.header_h - M.status_h
-    local back_w = M.tiny and 28 or M.short and 44 or 54
+    local back_w = M.tiny and 28 or M.xshort and 36 or M.short and 44 or 54
     local action_y = floor((M.header_h - M.button_h) / 2)
     local hx, hw = self:fit(0, self.width, action_y, M.button_h)
     self:icon_button(self.screen, S.LEFT, hx + M.pad, action_y, back_w, actions.back)

@@ -408,10 +408,6 @@ local function act_remove(entry)
     confirm_then(entry, "remove", function() run_job(entry, { action = "remove", entry = entry }, pkg.remove, entry.kind, entry.id) end)
 end
 
-local function act_remove(entry)
-    confirm_then(entry, "remove", function() run_job(entry, { action = "remove", entry = entry }, pkg.remove, entry.kind, entry.id) end)
-end
-
 function actions.primary(entry)
     local st = entry.state
     if st == "available" or st == "update" then
@@ -452,7 +448,7 @@ local function run()
     load_language()
     local screen = lvgl.create_screen()
     local width, height = screen:get_size()
-    assert(width >= 125 and height >= 240, "App Store needs a 125x240 or larger display")
+    assert(width >= 125 and height >= 160, "App Store needs a 125x160 or larger display")
     view = View.new(screen, display_shape.new(width, height, shape_override), shape_override ~= nil)
     local watch <close>, err = pkg.watch()
     if not watch then state.notice = error_text(err) end
