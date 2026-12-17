@@ -76,6 +76,11 @@ CONFIG_CAMERA_SC101IOT_DVP_DEFAULT_FMT_YUV422_1280X720_25FPS=y
 CONFIG_LUA_MODULE_VISION_COLOR_DETECT=n
 CONFIG_LUA_MODULE_VISION_QRCODE_DETECT=n
 
+# Disable hardware AES/SHA GDMA so ESP32-S31 keeps a free AXI GDMA RX channel
+# for the DVP camera alongside SPI2 (NAND) and SPI3 (LCD).
+CONFIG_MBEDTLS_HARDWARE_AES=n
+CONFIG_MBEDTLS_HARDWARE_SHA=n
+
 # Capture exceptions even while flash and PSRAM caches are unavailable.
 CONFIG_ESP_PANIC_HANDLER_IRAM=y
 # Keep the console on UART0; USB-Serial/JTAG pins conflict with left-slot DVP camera wiring.
