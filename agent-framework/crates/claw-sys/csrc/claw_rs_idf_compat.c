@@ -86,8 +86,11 @@ _Static_assert(offsetof(claw_rs_http_config_t, keep_alive_enable) == 124,
 _Static_assert(sizeof(claw_rs_http_config_t) == 208,
                "Stable Rust HTTP config size changed");
 
-/* The SDK still calls the Rust event handler directly. Guard the entire payload. */
-_Static_assert(sizeof(esp_http_client_event_t) == 28, "ESP-IDF HTTP event size changed");
+/* The SDK passes esp_http_client_event_t by pointer to the Rust callback, which
+ * only reads fields in the 28-byte prefix (ESP-IDF v6.2+ appends trailing fields). */
+_Static_assert(sizeof(esp_http_client_event_t) >= 28, "ESP-IDF HTTP event prefix truncated");
+_Static_assert(offsetof(esp_http_client_event_t, event_id) == 0, "HTTP event id moved");
+_Static_assert(sizeof(((esp_http_client_event_t *)0)->event_id) == 4, "HTTP event id size changed");
 _Static_assert(offsetof(esp_http_client_event_t, client) == 4, "HTTP event client moved");
 _Static_assert(offsetof(esp_http_client_event_t, data) == 8, "HTTP event data moved");
 _Static_assert(offsetof(esp_http_client_event_t, data_len) == 12, "HTTP event length moved");

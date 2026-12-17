@@ -1,0 +1,6 @@
+config LLM_TRIAL_ENABLE
+    bool "Enable ESP-Mosaico Trial LLM"
+    default y
+    help
+        Use device authentication for the built-in device-chat preset.
+        Requires a provisioned HMAC upstream key in eFuse key block 1.

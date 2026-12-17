@@ -35,6 +35,7 @@ idf_component_register(
 )
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    CONFIG_LLM_TRIAL_ENABLE=1
     CONFIG_APP_WIFI_SSID=""
     CONFIG_APP_WIFI_PASSWORD=""
     CONFIG_APP_SEARCH_HTTP_ALLOWLIST="*"

@@ -194,6 +194,28 @@ static display_config_t row_config(unsigned raw_frames)
     };
 }
 
+TEST_CASE("display RAW damage expands to the panel's aligned window", "[display]")
+{
+    display_config_t config = row_config(0);
+    config.info.height = 2;
+    config.info.raw_x_alignment = DISPLAY_ROW_WIDTH;
+    config.info.raw_y_alignment = config.info.height;
+    display_handle_t screen;
+    TEST_ASSERT_EQUAL(ESP_OK, display_create(&config, &screen));
+    bool updated = false;
+    for (int x = 0; x < 2; ++x) {
+        TEST_ASSERT_EQUAL(ESP_OK, display_begin(screen, false, (canvas2d_color_t) {
+            0
+        }, false));
+        fill_pixel(screen, x, 0xF800);
+        TEST_ASSERT_EQUAL(ESP_OK, display_present(screen, false, &updated));
+        TEST_ASSERT_TRUE(updated);
+    }
+    TEST_ASSERT_EQUAL(DISPLAY_ROW_WIDTH, display_test_raw_last_blit_width());
+    TEST_ASSERT_EQUAL(DISPLAY_ROW_BYTES * config.info.height, display_get_stats(screen)->submitted_bytes);
+    TEST_ASSERT_EQUAL(ESP_OK, display_delete(screen));
+}
+
 TEST_CASE("display panel frames: lent buffers keep the previous image in any rotation", "[display]")
 {
     static const uint16_t colors[DISPLAY_ROW_WIDTH] = {0xF800, 0x07E0, 0x001F, 0xFFFF};

@@ -14,6 +14,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "nvs.h"
+#if CONFIG_LLM_TRIAL_ENABLE
+#include "llm_settings.h"
+#endif
 
 #define CONFIG_PROVIDER_LIMIT 16
 #define CONFIG_TASK_STACK 6144
@@ -93,7 +96,15 @@ static bool csv_has(const char *csv, const char *word)
 
 static esp_err_t load_value(app_config_handle_t handle, size_t index, void *out, uint32_t *revision)
 {
-    return settings_schema_load(handle->store, app_config_providers[index].schema, out, revision);
+    const settings_schema_t *schema = app_config_providers[index].schema;
+    esp_err_t err = settings_schema_load(handle->store, schema, out, revision);
+#if CONFIG_LLM_TRIAL_ENABLE
+    // Old records without a provider keep the schema's static fallback.
+    if (err == ESP_OK && schema == &llm_settings_schema && *revision == 0) {
+        llm_settings_select_trial(out);
+    }
+#endif
+    return err;
 }
 
 esp_err_t app_config_read(app_config_handle_t handle, const char *component, void *out, size_t size)

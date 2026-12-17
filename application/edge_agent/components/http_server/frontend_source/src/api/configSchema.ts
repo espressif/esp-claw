@@ -11,6 +11,7 @@ export type AppConfig = {
   llm_backend_type: string;
   llm_base_url: string;
   llm_default_image_max_bytes: string;
+  llm_endpoint_provider: string;
   llm_image_remote_url_only: string;
   llm_max_tokens: string;
   llm_max_tokens_field: string;
@@ -100,6 +101,7 @@ export const COMPONENT_FIELDS = {
     "ap_behavior"
   ],
   "llm": [
+    "llm_endpoint_provider",
     "llm_api_key",
     "llm_backend_type",
     "llm_model",
@@ -158,6 +160,7 @@ export const GROUP_FIELDS = {
     "ap_behavior"
   ],
   "llm": [
+    "llm_endpoint_provider",
     "llm_api_key",
     "llm_backend_type",
     "llm_model",

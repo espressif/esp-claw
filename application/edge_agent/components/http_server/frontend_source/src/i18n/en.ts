@@ -211,6 +211,9 @@ export const en = {
 
   sectionLlm: 'LLM Settings',
   llmProvider: 'LLM Provider',
+  llmProviderTrial: 'Trial (OpenAI + Qwen)',
+  llmTrialInfo:
+    'Use device authentication for device-chat. No API key is needed. Saving Trial clears your previous API key.',
   llmProviderOpenai: 'OpenAI',
   llmProviderQwen: 'Qwen Compatible',
   llmProviderDeepSeek: 'DeepSeek',

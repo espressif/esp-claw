@@ -297,14 +297,8 @@ static void memory_monitor_task(void *arg)
 }
 #endif
 
-/* Board-local components may override this to start services before the runtime. */
-__attribute__((weak)) void edge_agent_board_start(void)
-{
-}
-
 void app_main(void)
 {
-    edge_agent_board_start();
     esp_log_level_set("esp-x509-crt-bundle", ESP_LOG_WARN);
     esp_log_level_set("http_reuse", ESP_LOG_WARN);
 

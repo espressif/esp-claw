@@ -95,6 +95,11 @@ Basic settings include Wi-Fi and timezone settings.
 LLM settings configure provider, API key, model, and other LLM options.
 For easier onboarding, ESP-Claw includes presets for common LLM providers. For those providers, you only need API key and model name.
 
+<Aside type="note" title="Trial on ESP-Mosaico">
+  ESP-Mosaico firmware with Trial enabled defaults to `device-chat` when there is no saved LLM configuration. Once online, the device selects a regional endpoint and uses device authentication to obtain and refresh a temporary token. No API key is required.
+  Upgrades preserve your saved provider settings. Switching to Trial and saving clears the previous API key. If the device lacks access or authentication fails, select another provider and enter your own API key.
+</Aside>
+
 In LLM settings or the setup wizard, enter an API key and click “Fetch models” to open the list in the same model field, or enter a model ID manually; typing filters the suggestions. Discovery uses the current form without saving; the device needs network access to the provider. Manual input remains available when discovery is unsupported or fails.
 A saved key can query its original endpoint; changing the Base URL, backend type or authentication type requires re-entering the key. The model list does not guarantee tool calling or vision support; configure advanced options for your model.
 

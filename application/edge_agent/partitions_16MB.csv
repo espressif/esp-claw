@@ -4,5 +4,5 @@ otadata,   data, ota,     0x10000,  0x2000
 phy_init,  data, phy,     0x12000,  0x1000
 ota_0,     app,  ota_0,         ,   5376K
 ota_1,     app,  ota_1,         ,   5376K
-system,    data, fat,           ,   2856K
-storage,   data, fat,           ,   2560K
+system,    data, fat,           ,   3200K
+storage,   data, fat,           ,   2304K

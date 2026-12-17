@@ -331,11 +331,59 @@ esp_err_t display_begin(display_handle_t handle, bool clear, canvas2d_color_t co
     return ESP_OK;
 }
 
+/* Align the windows before selecting pixels from the complete rendered buffer.
+ * Merge intersecting scan rows so transmission always progresses down the panel. */
+static size_t display_align_scan_rects(const display_service_info_t *info, const display_dirty_rect_t *rects,
+                                       size_t count, display_dirty_rect_t *aligned)
+{
+    const int ax = info->raw_x_alignment ? info->raw_x_alignment : 1;
+    const int ay = info->raw_y_alignment ? info->raw_y_alignment : 1;
+    for (size_t i = 0; i < count; ++i) {
+        const display_dirty_rect_t *rect = &rects[i];
+        const int left = rect->x / ax * ax;
+        const int top = rect->y / ay * ay;
+        int right = (rect->x + rect->width + ax - 1) / ax * ax;
+        int bottom = (rect->y + rect->height + ay - 1) / ay * ay;
+        right = right < info->width ? right : info->width;
+        bottom = bottom < info->height ? bottom : info->height;
+        size_t j = i;
+        while (j > 0 && aligned[j - 1].y > top) {
+            aligned[j] = aligned[j - 1];
+            --j;
+        }
+        aligned[j] = (display_dirty_rect_t) {
+            .x = left, .y = top, .width = right - left, .height = bottom - top
+        };
+    }
+    size_t merged = 0;
+    for (size_t i = 0; i < count; ++i) {
+        display_dirty_rect_t rect = aligned[i];
+        display_dirty_rect_t *prev = merged ? &aligned[merged - 1] : NULL;
+        if (prev && rect.y < prev->y + prev->height) {
+            const int left = prev->x < rect.x ? prev->x : rect.x;
+            const int right = prev->x + prev->width > rect.x + rect.width ? prev->x + prev->width : rect.x + rect.width;
+            const int bottom = prev->y + prev->height > rect.y + rect.height ? prev->y + prev->height : rect.y + rect.height;
+            *prev = (display_dirty_rect_t) {
+                .x = left, .y = prev->y, .width = right - left, .height = bottom - prev->y
+            };
+        } else {
+            aligned[merged++] = rect;
+        }
+    }
+    return merged;
+}
+
 /* Copy the drawn rectangles to the panel; with a presenter this returns once they are queued behind the last frame. */
 static esp_err_t display_submit(display_handle_t handle, const display_dirty_rect_t *rects, size_t count)
 {
     const size_t bpp = display_bytes_per_pixel(handle->config.pixel_format);
-    const size_t stride = (size_t)handle->config.info.width * bpp;
+    const display_service_info_t *info = &handle->config.info;
+    const size_t stride = (size_t)info->width * bpp;
+    display_dirty_rect_t aligned[DISPLAY_DIRTY_RECT_CAPACITY];
+    if (info->raw_x_alignment > 1 || info->raw_y_alignment > 1) {
+        count = display_align_scan_rects(info, rects, count, aligned);
+        rects = aligned;
+    }
     display_service_raw_blit_t blits[DISPLAY_DIRTY_RECT_CAPACITY];
     for (size_t i = 0; i < count; ++i) {
         const display_dirty_rect_t *rect = &rects[i];
@@ -343,6 +391,7 @@ static esp_err_t display_submit(display_handle_t handle, const display_dirty_rec
             .x_start = rect->x, .y_start = rect->y, .x_end = rect->x + rect->width, .y_end = rect->y + rect->height,
             .frame_buffer = handle->draw + (size_t)rect->y * stride + (size_t)rect->x * bpp,
             .stride_bytes = stride, .wait = true,
+            .starts_frame = (i == 0),
         };
         handle->stats.submitted_bytes += (size_t)rect->width * rect->height * bpp;
     }

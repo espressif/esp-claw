@@ -8,5 +8,5 @@ targets:
 dependencies:
   mosaico_module_mgr:
     git: https://github.com/esp-mosaico/esp-mosaico-bsp.git
-    version: "ee49819"
+    version: "6077c56952df6faa41f6625a05714333d253275f"
     path: components/mosaico_module_mgr

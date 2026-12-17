@@ -451,8 +451,16 @@ TEST_CASE("pkg settles an interrupted commit from its journal", "[pkg]")
     cJSON_Delete(list);
     pkg_stop();
 
+    // Stale staging trees left by a crash are cleared without dropping the staging directory itself.
+    char stale[FAKE_PATH_BYTES];
+    snprintf(stale, sizeof(stale), "%s/staging/leftover/tmp.txt", s_fixture.cache_dir);
+    fake_write_file(stale, "stale\n");
     s_fixture.apps.fail_recover = false;
     pkg_start();
+    snprintf(stale, sizeof(stale), "%s/staging", s_fixture.cache_dir);
+    TEST_ASSERT_EQUAL(0, stat(stale, &st));
+    TEST_ASSERT_TRUE(S_ISDIR(st.st_mode));
+    TEST_ASSERT_EQUAL(0, count_entries(stale));
     TEST_ASSERT_TRUE(app_exists("landed"));
     TEST_ASSERT_NOT_EQUAL(0, stat(backup, &st));
     TEST_ASSERT_NOT_EQUAL(0, stat(journal, &st));

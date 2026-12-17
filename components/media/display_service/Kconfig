@@ -7,4 +7,36 @@ menu "Display service"
             Boards using this option should also route the panel transfer
             completion interrupt to CPU0 in their peripheral configuration.
 
+    config DISPLAY_SERVICE_AREA_ROUND_X_ALIGN
+        int "LVGL flush area horizontal alignment (pixels)"
+        default 1
+        range 1 16
+        help
+            Round LVGL invalidated X coordinates to a power-of-two pixel boundary
+            before rendering. Set to 4 for panels like CO5300.
+
+    config DISPLAY_SERVICE_AREA_ROUND_Y_ALIGN
+        int "LVGL flush area vertical alignment (pixels)"
+        default 1
+        range 1 16
+        help
+            Round LVGL invalidated Y coordinates to a power-of-two pixel boundary
+            before rendering. Set to 2 for panels like CO5300.
+
+    config DISPLAY_SERVICE_RAW_TE_GPIO
+        int "RAW mode TE synchronization GPIO (-1 to disable)"
+        depends on SOC_PCNT_SUPPORTED
+        default -1
+        range -1 127
+        help
+            GPIO connected to the panel TE (tearing effect) output for RAW mode
+            scan synchronization via PCNT. Set to -1 to disable.
+
+    config DISPLAY_SERVICE_YIELD_FLUSH_WAIT
+        bool "Yield CPU while waiting for LVGL flush completion"
+        default n
+        help
+            Sleep for one tick between LVGL flush completion checks instead of
+            busy-polling display->flushing when the display object resides in PSRAM.
+
 endmenu

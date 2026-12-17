@@ -53,7 +53,7 @@ ESP-Claw 需要至少 8 MB Flash 和 8 MB PSRAM，目前支持 ESP32-S3、ESP32-
 
 4. **配置其他参数**
 
-   - 配置 LLM：可选 GPT (OpenAI), Qwen (阿里云百炼), Claude (Anthropic), DeepSeek (DeepSeek API)，请按提示生成 API Key 并填入。
+   - ESP-Mosaico 首次配置时默认选择 Trial。支持设备认证的板子联网后可直接使用 `device-chat`。也可以选择 OpenAI、阿里云百炼、Anthropic 或 DeepSeek 等供应商，按提示填写 API Key。
       <Aside type="note" title="请选择推理能力较强的模型">
          ESP-Claw 的自编程、复杂工具组合等功能依赖强推理模型的能力。
          推荐选用 GPT-5.4、Qwen3.6-plus、Claude4.6-sonnet、DeepSeek v4 Pro 或类似性能的模型以取得最佳体验。
