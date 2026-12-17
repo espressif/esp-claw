@@ -5,27 +5,113 @@
 
 #include "lua_module_mosaico_modules.h"
 
+#include <limits.h>
 #include <stdatomic.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "bsp/esp_mosaico.h"
+#include "bsp/subboard.h"
 #include "claw_lua_module.h"
 #include "claw_lua_wait.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "lauxlib.h"
 #include "mosaico_module_mgr.h"
 
-#define WATCHER_METATABLE "mosaico_modules.watcher"
+#define WATCHER_METATABLE    "mosaico_modules.watcher"
+#define LEASE_METATABLE      "mosaico_modules.lease"
 #define WATCH_TIMEOUT_MAX_MS 60000U
-#define SLOT_MASK(slot) (1U << (unsigned)(slot))
-#define INITIAL_CHANGES (MOSAICO_MODULE_CHANGE_PRESENCE | MOSAICO_MODULE_CHANGE_DESCRIPTOR | \
-                         MOSAICO_MODULE_CHANGE_OWNER | MOSAICO_MODULE_CHANGE_ERROR)
+#define CLAIM_TIMEOUT_MAX_MS 60000U
+#define CLAIM_SLICE_MS       50U
+#define CLAIM_POLL_MS        20U
+#define SLOT_MASK(slot)      (1U << (unsigned)(slot))
+#define INITIAL_CHANGES      (MOSAICO_MODULE_CHANGE_PRESENCE | MOSAICO_MODULE_CHANGE_DESCRIPTOR | \
+                              MOSAICO_MODULE_CHANGE_OWNER | MOSAICO_MODULE_CHANGE_ERROR)
+
+/* Education kit board type IDs compatible with older mosaico_module_mgr headers. */
+#define MOSAICO_BOARD_TYPE_ID_KEY_ARRAY     0x20U
+#define MOSAICO_BOARD_TYPE_ID_ROTARY_KNOB   0x21U
+#define MOSAICO_BOARD_TYPE_ID_LIGHTING_CTRL 0x22U
+#define MOSAICO_BOARD_TYPE_ID_SIDE_POWER    0x23U
+#define MOSAICO_BOARD_TYPE_ID_TOUCH_EXP     0x24U
+#define MOSAICO_BOARD_TYPE_ID_MOTION_CTRL   0x25U
+#define MOSAICO_BOARD_TYPE_ID_IR_ENV        0x26U
+#define MOSAICO_BOARD_TYPE_ID_DRIVE_GEN     0x27U
+#define MOSAICO_BOARD_TYPE_ID_DUAL_NFC      0x28U
+
+#define SUBBOARD_RIGHT_PIN13_GPIO 59
+#define SUBBOARD_RIGHT_PIN15_GPIO 58
+#define SUBBOARD_LEFT_PIN13_GPIO  33
+#define SUBBOARD_LEFT_PIN15_GPIO  34
 
 static const char *TAG = "lua_mosaico_modules";
+
+typedef struct {
+    uint8_t id;
+    const char *name;
+} board_type_entry_t;
+
+typedef struct {
+    const char *name;
+    int left_gpio;
+} connector_pin_entry_t;
+
+static const board_type_entry_t s_board_types[] = {
+    {MOSAICO_BOARD_TYPE_CORE,             "core"},
+    {MOSAICO_BOARD_TYPE_POWER,            "power"},
+    {MOSAICO_BOARD_TYPE_DOCK,             "dock"},
+    {MOSAICO_BOARD_TYPE_HANDLE,           "handle"},
+    {MOSAICO_BOARD_TYPE_BALANCE_CAR,      "balance_car"},
+    {MOSAICO_BOARD_TYPE_DISPLAY,          "display"},
+    {MOSAICO_BOARD_TYPE_CAMERA,           "camera"},
+    {MOSAICO_BOARD_TYPE_SENSOR,           "sensor"},
+    {MOSAICO_BOARD_TYPE_IO_EXP,           "io_expansion"},
+    {MOSAICO_BOARD_TYPE_TOF,              "tof"},
+    {MOSAICO_BOARD_TYPE_MATRIX_LED,       "matrix_led"},
+    {MOSAICO_BOARD_TYPE_THERMAL,          "thermal"},
+    {MOSAICO_BOARD_TYPE_RELAY,            "relay"},
+    {MOSAICO_BOARD_TYPE_INTERACT,         "interaction"},
+    {MOSAICO_BOARD_TYPE_ID_KEY_ARRAY,     "key_array"},
+    {MOSAICO_BOARD_TYPE_ID_ROTARY_KNOB,   "rotary_knob"},
+    {MOSAICO_BOARD_TYPE_ID_LIGHTING_CTRL, "lighting_ctrl"},
+    {MOSAICO_BOARD_TYPE_ID_SIDE_POWER,    "side_power"},
+    {MOSAICO_BOARD_TYPE_ID_TOUCH_EXP,     "touch_exp"},
+    {MOSAICO_BOARD_TYPE_ID_MOTION_CTRL,   "motion_ctrl"},
+    {MOSAICO_BOARD_TYPE_ID_IR_ENV,        "ir_env"},
+    {MOSAICO_BOARD_TYPE_ID_DRIVE_GEN,     "drive_gen"},
+    {MOSAICO_BOARD_TYPE_ID_DUAL_NFC,      "dual_nfc"},
+};
+
+/* Canonical left-slot GPIOs keyed by schematic header pin name (H1..H13, H15). */
+static const connector_pin_entry_t s_connector_pins[] = {
+    {"h1",  55},
+    {"h2",  53},
+    {"h3",  19},
+    {"h4",  48},
+    {"h5",  18},
+    {"h6",  13},
+    {"h7",  17},
+    {"h8",  12},
+    {"h9",  16},
+    {"h10", 14},
+    {"h11", 15},
+    {"h12", 4},
+    {"h13", SUBBOARD_LEFT_PIN13_GPIO},
+    {"h15", SUBBOARD_LEFT_PIN15_GPIO},
+};
+
+typedef struct {
+    claw_lua_guard_t guard;
+    mosaico_module_lease_t lease;
+    bool active;
+} lease_userdata_t;
 
 typedef struct {
     mosaico_module_mgr_event_t event;
@@ -99,6 +185,77 @@ static mosaico_module_mgr_slot_t check_slot(lua_State *L, int index, bool allow_
                                                     allow_all ? "expected left, right, or all" : "expected left or right");
 }
 
+static mosaico_module_mgr_slot_t parse_claim_slot(lua_State *L, int index)
+{
+    const char *name = luaL_checkstring(L, index);
+    if (strcmp(name, "left") == 0) {
+        return MOSAICO_MODULE_MGR_SLOT_LEFT;
+    }
+    if (strcmp(name, "right") == 0) {
+        return MOSAICO_MODULE_MGR_SLOT_RIGHT;
+    }
+    if (strcmp(name, "auto") == 0) {
+        return MOSAICO_MODULE_MGR_SLOT_AUTO;
+    }
+    return (mosaico_module_mgr_slot_t)luaL_argerror(L, index, "expected left, right, or auto");
+}
+
+static uint8_t parse_board_type(lua_State *L, int index)
+{
+    const int ltype = lua_type(L, index);
+    if (ltype == LUA_TSTRING) {
+        const char *name = lua_tostring(L, index);
+        for (size_t i = 0; i < sizeof(s_board_types) / sizeof(s_board_types[0]); ++i) {
+            if (strcmp(s_board_types[i].name, name) == 0) {
+                return s_board_types[i].id;
+            }
+        }
+        return (uint8_t)luaL_argerror(L, index, "unknown board type");
+    }
+    if (lua_isinteger(L, index)) {
+        const lua_Integer id = lua_tointeger(L, index);
+        if (id >= 0 && id <= UINT8_MAX) {
+            return (uint8_t)id;
+        }
+        return (uint8_t)luaL_argerror(L, index, "board type id must be 0..255");
+    }
+    return (uint8_t)luaL_argerror(L, index, "type must be a board type string or 0..255 integer");
+}
+
+static int map_slot_gpio(mosaico_module_mgr_slot_t slot, int left_gpio)
+{
+    if (slot != MOSAICO_MODULE_MGR_SLOT_RIGHT) {
+        return left_gpio;
+    }
+    /* Older esp-mosaico-bsp pins omit H13/H15 console mirrors; fill them in explicitly. */
+    if (left_gpio == SUBBOARD_LEFT_PIN13_GPIO) {
+        return SUBBOARD_RIGHT_PIN13_GPIO;
+    }
+    if (left_gpio == SUBBOARD_LEFT_PIN15_GPIO) {
+        return SUBBOARD_RIGHT_PIN15_GPIO;
+    }
+    return (int)bsp_subboard_map_gpio(BSP_SUBBOARD_SLOT_RIGHT, (gpio_num_t)left_gpio);
+}
+
+static int subboard_i2c_port(void)
+{
+    bsp_board_variant_t variant = BSP_BOARD_VARIANT_V1_2;
+    if (bsp_board_variant_get(&variant) == ESP_OK && variant == BSP_BOARD_VARIANT_V1_0) {
+        return (int)BSP_SUBBOARD_I2C_PORT_V1_0;
+    }
+    return (int)BSP_SUBBOARD_I2C_PORT_V1_2;
+}
+
+static void push_slot_pins(lua_State *L, mosaico_module_mgr_slot_t slot)
+{
+    const size_t pin_count = sizeof(s_connector_pins) / sizeof(s_connector_pins[0]);
+    lua_createtable(L, 0, (int)pin_count);
+    for (size_t i = 0; i < pin_count; ++i) {
+        lua_pushinteger(L, map_slot_gpio(slot, s_connector_pins[i].left_gpio));
+        lua_setfield(L, -2, s_connector_pins[i].name);
+    }
+}
+
 static const char *presence_name(mosaico_module_presence_t presence)
 {
     switch (presence) {
@@ -137,38 +294,12 @@ static const char *owner_name(mosaico_module_owner_state_t owner)
 
 static const char *board_type_name(uint8_t type)
 {
-    switch ((mosaico_board_type_t)type) {
-    case MOSAICO_BOARD_TYPE_CORE:
-        return "core";
-    case MOSAICO_BOARD_TYPE_POWER:
-        return "power";
-    case MOSAICO_BOARD_TYPE_DOCK:
-        return "dock";
-    case MOSAICO_BOARD_TYPE_HANDLE:
-        return "handle";
-    case MOSAICO_BOARD_TYPE_BALANCE_CAR:
-        return "balance_car";
-    case MOSAICO_BOARD_TYPE_DISPLAY:
-        return "display";
-    case MOSAICO_BOARD_TYPE_CAMERA:
-        return "camera";
-    case MOSAICO_BOARD_TYPE_SENSOR:
-        return "sensor";
-    case MOSAICO_BOARD_TYPE_IO_EXP:
-        return "io_expansion";
-    case MOSAICO_BOARD_TYPE_TOF:
-        return "tof";
-    case MOSAICO_BOARD_TYPE_MATRIX_LED:
-        return "matrix_led";
-    case MOSAICO_BOARD_TYPE_THERMAL:
-        return "thermal";
-    case MOSAICO_BOARD_TYPE_RELAY:
-        return "relay";
-    case MOSAICO_BOARD_TYPE_INTERACT:
-        return "interaction";
-    default:
-        return "unknown";
+    for (size_t i = 0; i < sizeof(s_board_types) / sizeof(s_board_types[0]); ++i) {
+        if (s_board_types[i].id == type) {
+            return s_board_types[i].name;
+        }
     }
+    return "unknown";
 }
 
 static const char *slot_error_code(esp_err_t err)
@@ -250,7 +381,7 @@ static void push_descriptor(lua_State *L, const mosaico_module_mgr_eeprom_v1_t *
 
 static void push_slot_info(lua_State *L, const mosaico_module_mgr_info_t *info)
 {
-    lua_createtable(L, 0, 8);
+    lua_createtable(L, 0, 14);
     lua_pushstring(L, mosaico_module_mgr_slot_to_name(info->slot));
     lua_setfield(L, -2, "slot");
     lua_pushinteger(L, info->generation);
@@ -263,6 +394,25 @@ static void push_slot_info(lua_State *L, const mosaico_module_mgr_info_t *info)
     lua_setfield(L, -2, "owner");
     lua_pushinteger(L, info->eeprom_addr);
     lua_setfield(L, -2, "eeprom_address");
+
+    lua_pushinteger(L, subboard_i2c_port());
+    lua_setfield(L, -2, "i2c_port");
+    lua_pushinteger(L, BSP_SUBBOARD_I2C_SDA);
+    lua_setfield(L, -2, "i2c_sda");
+    lua_pushinteger(L, BSP_SUBBOARD_I2C_SCL);
+    lua_setfield(L, -2, "i2c_scl");
+
+    if (slot_valid(info->slot)) {
+        bsp_subboard_slot_config_t slot_cfg = {0};
+        if (bsp_subboard_get_slot_config((bsp_subboard_slot_t)info->slot, &slot_cfg) == ESP_OK) {
+            lua_pushinteger(L, slot_cfg.address_select_gpio);
+            lua_setfield(L, -2, "address_select_gpio");
+            lua_pushboolean(L, slot_cfg.rotated_180);
+            lua_setfield(L, -2, "rotated_180");
+        }
+        push_slot_pins(L, info->slot);
+        lua_setfield(L, -2, "pins");
+    }
 
     if (info->descriptor_state == MOSAICO_MODULE_DESCRIPTOR_VALID) {
         push_descriptor(L, &info->eeprom);
@@ -717,6 +867,357 @@ static const claw_lua_wait_adapter_t s_watcher_wait_adapter = {
     .get_source = watcher_get_source,
 };
 
+static esp_err_t lease_release_internal(lease_userdata_t *ud)
+{
+    if (!ud || !ud->active) {
+        return ESP_OK;
+    }
+    esp_err_t err = mosaico_module_mgr_release(&ud->lease);
+    if (err == ESP_OK) {
+        claw_lua_guard_detach(&ud->guard);
+        ud->active = false;
+        ud->lease = (mosaico_module_lease_t) {
+            0
+        };
+    }
+    return err;
+}
+
+static void lease_guard_release(claw_lua_guard_t *guard)
+{
+    lease_userdata_t *ud = (lease_userdata_t *)((char *)guard - offsetof(lease_userdata_t, guard));
+    if (!ud->active) {
+        return;
+    }
+    esp_err_t err = mosaico_module_mgr_release(&ud->lease);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Lease guard cleanup failed: %s", esp_err_to_name(err));
+    }
+    ud->active = false;
+    ud->lease = (mosaico_module_lease_t) {
+        0
+    };
+}
+
+static lease_userdata_t *check_lease(lua_State *L)
+{
+    return luaL_checkudata(L, 1, LEASE_METATABLE);
+}
+
+static int lua_lease_release(lua_State *L)
+{
+    lease_userdata_t *ud = check_lease(L);
+    esp_err_t err = lease_release_internal(ud);
+    if (err != ESP_OK) {
+        return push_module_error(L, err);
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+static int lua_lease_gc(lua_State *L)
+{
+    lease_userdata_t *ud = check_lease(L);
+    if (!ud->active) {
+        return 0;
+    }
+    esp_err_t err = mosaico_module_mgr_release(&ud->lease);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "Lease GC release failed: %s", esp_err_to_name(err));
+    }
+    claw_lua_guard_detach(&ud->guard);
+    ud->active = false;
+    ud->lease = (mosaico_module_lease_t) {
+        0
+    };
+    return 0;
+}
+
+static int lua_lease_info(lua_State *L)
+{
+    lease_userdata_t *ud = check_lease(L);
+    if (!ud->active) {
+        return claw_lua_module_error(L, "closed", "lease is released");
+    }
+    mosaico_module_mgr_info_t info = {0};
+    esp_err_t err = mosaico_module_mgr_get_info(ud->lease.slot, &info);
+    if (err != ESP_OK) {
+        return push_module_error(L, err);
+    }
+    push_slot_info(L, &info);
+    return 1;
+}
+
+static int lua_lease_map_gpio(lua_State *L)
+{
+    lease_userdata_t *ud = check_lease(L);
+    const lua_Integer left_gpio = luaL_checkinteger(L, 2);
+    luaL_argcheck(L, left_gpio >= 0 && left_gpio <= INT_MAX, 2, "gpio must be non-negative");
+    if (!ud->active) {
+        return claw_lua_module_error(L, "closed", "lease is released");
+    }
+    lua_pushinteger(L, map_slot_gpio(ud->lease.slot, (int)left_gpio));
+    return 1;
+}
+
+static int lua_modules_map_gpio(lua_State *L)
+{
+    const mosaico_module_mgr_slot_t slot = check_slot(L, 1, false);
+    const lua_Integer left_gpio = luaL_checkinteger(L, 2);
+    luaL_argcheck(L, left_gpio >= 0 && left_gpio <= INT_MAX, 2, "gpio must be non-negative");
+    lua_pushinteger(L, map_slot_gpio(slot, (int)left_gpio));
+    return 1;
+}
+
+static bool is_allowed_claim_key(const char *key)
+{
+    static const char *const s_claim_keys[] = {
+        "slot", "type", "board_id", "timeout_ms",
+        "allow_invalid_descriptor", "use_slot_control_gpio", "probe_while_claimed",
+    };
+    for (size_t i = 0; i < sizeof(s_claim_keys) / sizeof(s_claim_keys[0]); ++i) {
+        if (strcmp(s_claim_keys[i], key) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool opt_claim_bool(lua_State *L, int table_idx, const char *name)
+{
+    lua_getfield(L, table_idx, name);
+    luaL_argcheck(L, lua_isnil(L, -1) || lua_isboolean(L, -1), table_idx, "claim flag must be a boolean");
+    const bool value = !lua_isnil(L, -1) && lua_toboolean(L, -1);
+    lua_pop(L, 1);
+    return value;
+}
+
+static bool claim_slot_by_board_id(const mosaico_module_mgr_claim_config_t *cfg, uint16_t board_id,
+                                   mosaico_module_lease_t *out_lease, esp_err_t *out_err)
+{
+    mosaico_module_mgr_info_t info = {0};
+    for (int i = MOSAICO_MODULE_MGR_SLOT_LEFT; i < MOSAICO_MODULE_MGR_SLOT_COUNT; ++i) {
+        const mosaico_module_mgr_slot_t slot =
+            (cfg->slot == MOSAICO_MODULE_MGR_SLOT_AUTO) ? (mosaico_module_mgr_slot_t)i : cfg->slot;
+        esp_err_t err = mosaico_module_mgr_get_info(slot, &info);
+        if (err != ESP_OK) {
+            *out_err = err;
+            return false;
+        }
+        if (info.presence == MOSAICO_MODULE_PRESENCE_PRESENT &&
+                info.descriptor_state == MOSAICO_MODULE_DESCRIPTOR_VALID &&
+                info.owner_state == MOSAICO_MODULE_OWNER_FREE &&
+                info.eeprom.board_type == (uint8_t)cfg->expected_type &&
+                info.eeprom.board_id == board_id) {
+            mosaico_module_mgr_claim_config_t direct = *cfg;
+            direct.slot = slot;
+            direct.timeout_ms = 0;
+            err = mosaico_module_mgr_claim(&direct, out_lease);
+            if (err == ESP_OK) {
+                if (mosaico_module_mgr_get_info(out_lease->slot, &info) == ESP_OK &&
+                        info.descriptor_state == MOSAICO_MODULE_DESCRIPTOR_VALID &&
+                        info.eeprom.board_type == (uint8_t)cfg->expected_type &&
+                        info.eeprom.board_id == board_id) {
+                    *out_err = ESP_OK;
+                    return true;
+                }
+                (void)mosaico_module_mgr_release(out_lease);
+                *out_lease = (mosaico_module_lease_t) {
+                    0
+                };
+            } else if (err != ESP_ERR_NOT_FOUND && err != ESP_ERR_TIMEOUT) {
+                *out_err = err;
+                return false;
+            }
+        }
+        if (cfg->slot != MOSAICO_MODULE_MGR_SLOT_AUTO) {
+            break;
+        }
+    }
+    *out_err = ESP_ERR_NOT_FOUND;
+    return false;
+}
+
+static int lua_modules_claim(lua_State *L)
+{
+    mosaico_module_mgr_slot_t slot = MOSAICO_MODULE_MGR_SLOT_AUTO;
+    bool has_slot_arg = false;
+    int opts_idx = 0;
+    if (lua_type(L, 1) == LUA_TSTRING) {
+        slot = parse_claim_slot(L, 1);
+        has_slot_arg = true;
+        if (!lua_isnoneornil(L, 2)) {
+            luaL_checktype(L, 2, LUA_TTABLE);
+            opts_idx = 2;
+        }
+    } else {
+        luaL_checktype(L, 1, LUA_TTABLE);
+        opts_idx = 1;
+    }
+
+    uint8_t expected_type = 0;
+    bool has_type = false;
+    uint16_t board_id = 0;
+    uint32_t timeout_ms = 0;
+    bool allow_invalid = false;
+    bool use_ctrl_gpio = false;
+    bool probe_claimed = false;
+
+    if (opts_idx > 0) {
+        lua_pushnil(L);
+        while (lua_next(L, opts_idx)) {
+            luaL_argcheck(L, lua_type(L, -2) == LUA_TSTRING, opts_idx, "claim option keys must be strings");
+            const char *key = lua_tostring(L, -2);
+            luaL_argcheck(L, is_allowed_claim_key(key), opts_idx, "unknown claim option");
+            lua_pop(L, 1);
+        }
+
+        lua_getfield(L, opts_idx, "slot");
+        if (!lua_isnil(L, -1)) {
+            luaL_argcheck(L, !has_slot_arg, opts_idx, "slot passed both positionally and in options");
+            slot = parse_claim_slot(L, lua_gettop(L));
+        }
+        lua_pop(L, 1);
+
+        lua_getfield(L, opts_idx, "type");
+        if (!lua_isnil(L, -1)) {
+            expected_type = parse_board_type(L, lua_gettop(L));
+            has_type = true;
+        }
+        lua_pop(L, 1);
+
+        lua_getfield(L, opts_idx, "board_id");
+        if (!lua_isnil(L, -1)) {
+            luaL_argcheck(L, lua_isinteger(L, -1), opts_idx, "board_id must be an integer");
+            const lua_Integer bid = lua_tointeger(L, -1);
+            luaL_argcheck(L, bid >= 0 && bid <= UINT16_MAX, opts_idx, "board_id must be 0..65535");
+            board_id = (uint16_t)bid;
+        }
+        lua_pop(L, 1);
+
+        lua_getfield(L, opts_idx, "timeout_ms");
+        if (!lua_isnil(L, -1)) {
+            luaL_argcheck(L, lua_isinteger(L, -1), opts_idx, "timeout_ms must be an integer");
+            const lua_Integer tmo = lua_tointeger(L, -1);
+            luaL_argcheck(L, tmo >= 0 && tmo <= (lua_Integer)CLAIM_TIMEOUT_MAX_MS, opts_idx, "timeout_ms must be 0..60000");
+            timeout_ms = (uint32_t)tmo;
+        }
+        lua_pop(L, 1);
+
+        allow_invalid = opt_claim_bool(L, opts_idx, "allow_invalid_descriptor");
+        use_ctrl_gpio = opt_claim_bool(L, opts_idx, "use_slot_control_gpio");
+        probe_claimed = opt_claim_bool(L, opts_idx, "probe_while_claimed");
+    }
+
+    luaL_argcheck(L, !probe_claimed || use_ctrl_gpio, opts_idx > 0 ? opts_idx : 1,
+                  "probe_while_claimed requires use_slot_control_gpio");
+    luaL_argcheck(L, !allow_invalid || slot != MOSAICO_MODULE_MGR_SLOT_AUTO, opts_idx > 0 ? opts_idx : 1,
+                  "allow_invalid_descriptor requires an explicit left or right slot");
+    luaL_argcheck(L, allow_invalid || has_type, opts_idx > 0 ? opts_idx : 1,
+                  "type is required unless allow_invalid_descriptor is true");
+    luaL_argcheck(L, !(allow_invalid && board_id > 0), opts_idx > 0 ? opts_idx : 1,
+                  "board_id cannot be combined with allow_invalid_descriptor");
+
+    esp_err_t err = ensure_manager();
+    if (err != ESP_OK) {
+        return push_module_error(L, err);
+    }
+
+    mosaico_module_mgr_claim_config_t cfg = {
+        .expected_type = (mosaico_board_type_t)expected_type,
+        .slot = slot,
+        .timeout_ms = 0,
+        .flags = (allow_invalid ? MOSAICO_MODULE_CLAIM_ALLOW_INVALID_DESCRIPTOR : 0U) |
+        (use_ctrl_gpio ? MOSAICO_MODULE_CLAIM_USE_SLOT_CONTROL_GPIO : 0U) |
+        (probe_claimed ? MOSAICO_MODULE_CLAIM_PROBE_WHILE_CLAIMED : 0U),
+    };
+
+    mosaico_module_lease_t lease = {0};
+    const int64_t deadline_us = (timeout_ms > 0) ? (esp_timer_get_time() + (int64_t)timeout_ms * 1000LL) : 0;
+
+    for (;;) {
+        if (claw_lua_runtime_stop_requested(L)) {
+            return claw_lua_module_error(L, "cancelled", "Lua job was stopped");
+        }
+        if (board_id == 0) {
+            uint32_t slice_ms = 0;
+            if (timeout_ms > 0) {
+                const int64_t rem_us = deadline_us - esp_timer_get_time();
+                if (rem_us <= 0) {
+                    return push_module_error(L, ESP_ERR_TIMEOUT);
+                }
+                const uint32_t rem_ms = (uint32_t)((rem_us + 999LL) / 1000LL);
+                slice_ms = rem_ms < CLAIM_SLICE_MS ? rem_ms : CLAIM_SLICE_MS;
+            }
+            cfg.timeout_ms = slice_ms;
+            err = mosaico_module_mgr_claim(&cfg, &lease);
+            if (err == ESP_OK) {
+                break;
+            }
+            if (timeout_ms == 0) {
+                return push_module_error(L, err);
+            }
+            if (err == ESP_ERR_TIMEOUT || err == ESP_ERR_NOT_FOUND) {
+                continue;
+            }
+            return push_module_error(L, err);
+        }
+
+        if (claim_slot_by_board_id(&cfg, board_id, &lease, &err)) {
+            break;
+        }
+        if (err != ESP_ERR_NOT_FOUND) {
+            return push_module_error(L, err);
+        }
+        if (timeout_ms == 0) {
+            return push_module_error(L, ESP_ERR_NOT_FOUND);
+        }
+        const int64_t rem_us = deadline_us - esp_timer_get_time();
+        if (rem_us <= 0) {
+            return push_module_error(L, ESP_ERR_TIMEOUT);
+        }
+        const uint32_t rem_ms = (uint32_t)((rem_us + 999LL) / 1000LL);
+        const uint32_t delay_ms = rem_ms < CLAIM_POLL_MS ? rem_ms : CLAIM_POLL_MS;
+        TickType_t ticks = pdMS_TO_TICKS(delay_ms);
+        if (ticks == 0) {
+            ticks = 1;
+        }
+        vTaskDelay(ticks);
+    }
+
+    lease_userdata_t *ud = lua_newuserdatauv(L, sizeof(*ud), 0);
+    memset(ud, 0, sizeof(*ud));
+    ud->lease = lease;
+    ud->active = true;
+    luaL_getmetatable(L, LEASE_METATABLE);
+    lua_setmetatable(L, -2);
+    claw_lua_guard_attach(L, &ud->guard, LEASE_METATABLE, lease_guard_release);
+    return 1;
+}
+
+static void register_lease_metatable(lua_State *L)
+{
+    if (luaL_newmetatable(L, LEASE_METATABLE)) {
+        lua_pushcfunction(L, lua_lease_gc);
+        lua_setfield(L, -2, "__gc");
+        lua_pushcfunction(L, lua_lease_release);
+        lua_setfield(L, -2, "__close");
+        lua_pushboolean(L, false);
+        lua_setfield(L, -2, "__metatable");
+        lua_newtable(L);
+        lua_pushcfunction(L, lua_lease_release);
+        lua_setfield(L, -2, "release");
+        lua_pushcfunction(L, lua_lease_release);
+        lua_setfield(L, -2, "close");
+        lua_pushcfunction(L, lua_lease_info);
+        lua_setfield(L, -2, "info");
+        lua_pushcfunction(L, lua_lease_map_gpio);
+        lua_setfield(L, -2, "map_gpio");
+        lua_setfield(L, -2, "__index");
+    }
+    lua_pop(L, 1);
+}
+
 static void register_watcher_metatable(lua_State *L)
 {
     if (luaL_newmetatable(L, WATCHER_METATABLE)) {
@@ -744,9 +1245,12 @@ int luaopen_mosaico_modules(lua_State *L)
         {"list", lua_modules_list},
         {"rescan", lua_modules_rescan},
         {"watch", lua_modules_watch},
+        {"claim", lua_modules_claim},
+        {"map_gpio", lua_modules_map_gpio},
         {NULL, NULL},
     };
     register_watcher_metatable(L);
+    register_lease_metatable(L);
     luaL_newlib(L, functions);
     return 1;
 }

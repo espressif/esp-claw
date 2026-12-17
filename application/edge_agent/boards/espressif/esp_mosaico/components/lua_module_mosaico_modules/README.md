@@ -1,8 +1,6 @@
 # Mosaico Modules Lua API
 
-`mosaico_modules` exposes Mosaico expansion-slot discovery to Lua. It reports both slots, validated EEPROM descriptors,
-native driver ownership and coalesced module changes. The native manager is shared with Mosaico hardware drivers, so Lua
-cannot stop it or claim a slot directly.
+`mosaico_modules` exposes Mosaico expansion-slot discovery, exclusive slot claim/release, and slot GPIO/I2C mapping to Lua. It shares ownership with native Mosaico drivers (for example `camera_service`) through `mosaico_module_mgr`, so Lua scripts and native drivers arbitrate slots cleanly without interfering with background EEPROM scanning.
 
 ## API
 
@@ -17,6 +15,28 @@ Returns one slot snapshot. `slot` must be `"left"` or `"right"`.
 ### `mosaico_modules.rescan([slot])`
 
 Requests an asynchronous scan and returns `true`. Omit `slot`, or pass `"all"`, to scan both slots.
+
+### `mosaico_modules.map_gpio(slot, left_gpio)`
+
+Maps a canonical left-slot GPIO onto `"left"` or `"right"` (including the H1..H15 mirror pairs such as `53 <-> 46` and `33 <-> 59`).
+
+### `mosaico_modules.claim([slot, ]options)`
+
+Atomically claims a matching free expansion slot and returns a `<close>`-capable lease object (or `nil, {code, message}`).
+
+- Positional `slot`: optional `"left"`, `"right"`, or `"auto"` (default `"auto"`).
+- `options.slot`: alternative to the positional `slot` when omitting the first string argument.
+- `options.type`: required board type name (`"relay"`, `"matrix_led"`, `"tof"`, `"thermal"`, `"handle"`, `"interaction"`, `"key_array"`, `"rotary_knob"`, `"lighting_ctrl"`, `"side_power"`, `"touch_exp"`, `"motion_ctrl"`, `"ir_env"`, `"drive_gen"`, `"dual_nfc"`, etc.) or numeric `0..255` type ID (optional only when `allow_invalid_descriptor = true`).
+- `options.board_id`: optional `0..65535` subtype ID (for example `1` vs `2` on `"lighting_ctrl"`).
+- `options.timeout_ms`: optional wait timeout `0..60000` (default `0`). Supports Lua job cancellation while waiting.
+- `options.allow_invalid_descriptor`: optional boolean; requires an explicit `"left"` or `"right"` slot and cannot be combined with non-zero `board_id`.
+- `options.use_slot_control_gpio`: optional boolean; suspends discovery while reusing the slot address-select GPIO (`GPIO14` / `GPIO39`) and restores it on release.
+- `options.probe_while_claimed`: optional boolean; keeps probing fixed-address EEPROMs while `use_slot_control_gpio = true`.
+
+Lease methods:
+- `lease:info()` returns the live slot snapshot (including `i2c_port` and mapped `pins`).
+- `lease:map_gpio(left_gpio)` maps a canonical left-slot GPIO onto the claimed slot.
+- `lease:release()` / `lease:close()` releases the slot explicitly and is idempotent. Unreleased leases are automatically released when the Lua VM shuts down or on GC.
 
 ### `mosaico_modules.watch([options])`
 
@@ -39,6 +59,12 @@ Watcher events contain `slot`, `generation`, `initial`, `changes` and `current`.
     descriptor_state = "valid", -- unknown, valid, invalid
     owner = "free",              -- free, claimed, restoring
     eeprom_address = 0x50,
+    i2c_port = 1,                -- 0 on v1.0, 1 on v1.1/v1.2
+    i2c_sda = 0,
+    i2c_scl = 1,
+    address_select_gpio = 14,
+    rotated_180 = false,
+    pins = { h1 = 55, h2 = 53, h3 = 19, h4 = 48, h5 = 18, h6 = 13, h7 = 17, h8 = 12, h9 = 16, h10 = 14, h11 = 15, h12 = 4, h13 = 33, h15 = 34 },
     descriptor = {
         type = "interaction",
         type_id = 0x16,
@@ -65,11 +91,19 @@ normal `nil, {code = "timeout", message = ...}` result.
 
 ```lua
 local modules = require("mosaico_modules")
+local i2c = require("i2c")
 
 local slots, err = modules.list()
 assert(slots, err and err.message)
 for _, slot in ipairs(slots) do
-    print(slot.slot, slot.presence, slot.descriptor and slot.descriptor.type)
+    print(slot.slot, slot.presence, slot.i2c_port, slot.descriptor and slot.descriptor.type)
+end
+
+local lease <close>, claim_err = modules.claim({ type = "ir_env", timeout_ms = 1000 })
+if lease then
+    local info = assert(lease:info())
+    local bus <close> = i2c.borrow(info.i2c_port)
+    print("AHT30 present:", bus:probe(0x38), "LDR pin:", info.pins.h2)
 end
 
 local watcher, watch_err = modules.watch({initial = false})
