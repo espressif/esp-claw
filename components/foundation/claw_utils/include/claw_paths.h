@@ -38,6 +38,20 @@ typedef esp_err_t (*claw_path_space_provider_t)(void *ctx,
                                                 uint64_t *total_bytes,
                                                 uint64_t *free_bytes);
 
+#define CLAW_BOARD_STORAGE_DEVICE_NAME "fs_board_storage"
+
+/**
+ * @brief Board-provided writable DATA storage device handle (e.g. onboard SPI NAND).
+ *
+ * Exposed through esp_board_manager as a custom device named CLAW_BOARD_STORAGE_DEVICE_NAME.
+ */
+typedef struct {
+    const char *mount_point;              /*!< Mounted DATA root path, or NULL if unavailable */
+    claw_path_space_provider_t get_space; /*!< Optional capacity query callback */
+    esp_err_t (*reset)(void *ctx);        /*!< Optional one-shot DATA reset callback */
+    void *ctx;                            /*!< User context passed to get_space and reset */
+} claw_board_storage_handle_t;
+
 /**
  * @brief Register or clear the filesystem space provider for a logical root
  *

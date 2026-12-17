@@ -19,6 +19,8 @@
 #include "esp_log.h"
 #include "esp_check.h"
 #include "nvs.h"
+#include "claw_paths.h"
+#include "esp_board_manager.h"
 #include "esp_board_manager_includes.h"
 
 #define APP_FS_SYSTEM_PARTITION_LABEL   "system"
@@ -38,6 +40,22 @@ static const char *const s_ramfs_base_path = "/ramfs";
 static const char *const s_recovery_dir_name = ".recovery";
 
 static wl_handle_t s_wl_handle = WL_INVALID_HANDLE;
+static const claw_board_storage_handle_t *s_board_storage = NULL;
+
+static const claw_board_storage_handle_t *storage_board_handle(void)
+{
+    if (!esp_board_manager_check_name(CLAW_BOARD_STORAGE_DEVICE_NAME)) {
+        return NULL;
+    }
+
+    claw_board_storage_handle_t *handle = NULL;
+    esp_err_t err = esp_board_device_get_handle(CLAW_BOARD_STORAGE_DEVICE_NAME, (void **)&handle);
+    if (err != ESP_OK || handle == NULL || !handle->mount_point || !handle->mount_point[0]) {
+        ESP_LOGW(TAG, "Board storage device unavailable (%s), falling back to SD/flash", esp_err_to_name(err));
+        return NULL;
+    }
+    return handle;
+}
 
 // Active mount point of the writable storage: the flash fatfs partition by
 // default, or the SD card's own mount point (taken from the device handle)
@@ -244,6 +262,44 @@ static esp_err_t app_fs_init_storage(void)
     // Apply a requested format before any service opens DATA; recovery below re-seeds it.
     bool format_requested = take_storage_format_request();
 
+    s_board_storage = NULL;
+
+    // 1. Prefer board-managed external storage registered in Board Manager (e.g. onboard SPI NAND).
+    const claw_board_storage_handle_t *board_storage = storage_board_handle();
+    if (board_storage) {
+        if (strlen(board_storage->mount_point) >= sizeof(s_storage_base_path)) {
+            ESP_LOGW(TAG, "Board storage path too long, falling back to SD/flash");
+        } else {
+            if (format_requested) {
+                if (board_storage->reset) {
+                    ESP_LOGW(TAG, "Resetting board DATA storage as requested");
+                    ESP_RETURN_ON_ERROR(board_storage->reset(board_storage->ctx), TAG,
+                                        "Board storage reset failed");
+                } else {
+                    ESP_LOGW(TAG, "Board storage does not support DATA reset");
+                }
+            }
+            strlcpy(s_storage_base_path, board_storage->mount_point, sizeof(s_storage_base_path));
+            s_board_storage = board_storage;
+            uint64_t total = 0;
+            uint64_t free_bytes = 0;
+            if (board_storage->get_space &&
+                    board_storage->get_space(board_storage->ctx, &total, &free_bytes) == ESP_OK) {
+                ESP_LOGI(TAG, "Board storage at %s total=%llu used=%llu",
+                         s_storage_base_path,
+                         (unsigned long long)total,
+                         (unsigned long long)(total >= free_bytes ? total - free_bytes : 0));
+            } else {
+                ESP_LOGI(TAG, "Board storage mounted at %s", s_storage_base_path);
+            }
+            esp_err_t rec = recover_missing_files(recovery_path, s_storage_base_path);
+            if (rec != ESP_OK) {
+                ESP_LOGW(TAG, "Recovery into board storage incomplete: %s", esp_err_to_name(rec));
+            }
+            return ESP_OK;
+        }
+    }
+
 #if defined(CONFIG_ESP_BOARD_DEV_FS_FAT_SUPPORT)
     // 1. Prefer an SD card that the board manager already mounted. The active
     //    storage path becomes the card's own mount point (from the handle), so
@@ -336,6 +392,9 @@ esp_err_t app_fs_get_storage_space(void *ctx,
     (void)ctx;
     ESP_RETURN_ON_FALSE(total_bytes && free_bytes, ESP_ERR_INVALID_ARG, TAG,
                         "space output is NULL");
+    if (s_board_storage && s_board_storage->get_space) {
+        return s_board_storage->get_space(s_board_storage->ctx, total_bytes, free_bytes);
+    }
     return esp_vfs_fat_info(s_storage_base_path, total_bytes, free_bytes);
 }
 
