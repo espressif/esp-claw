@@ -95,7 +95,7 @@ static const char *region_url(const response_t *region)
 {
     const char *code = region->data;
     size_t len = region->used;
-    while (len && isspace((unsigned char)*code)) {
+    while (len && isspace((unsigned char) * code)) {
         ++code;
         --len;
     }

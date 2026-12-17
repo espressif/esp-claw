@@ -390,7 +390,7 @@ static esp_err_t clear_staging_dir(const char *path)
         return ESP_FAIL;
     }
     esp_err_t err = ESP_OK;
-    for (struct dirent *entry; (entry = readdir(dir));) {
+    for (struct dirent * entry; (entry = readdir(dir));) {
         if (!strcmp(entry->d_name, ".") || !strcmp(entry->d_name, "..")) {
             continue;
         }

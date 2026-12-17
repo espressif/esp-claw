@@ -18,8 +18,17 @@
 
 #define SYSTEM_UI_LAUNCHER_DEFAULT_ROWS 3
 #define SYSTEM_UI_LAUNCHER_DEFAULT_COLS 3
-#define SYSTEM_UI_LAUNCHER_MAX_ICON_FILE_SIZE (256 * 1024)
+#define SYSTEM_UI_LAUNCHER_SHORT_SCREEN_HEIGHT 260
+#define SYSTEM_UI_LAUNCHER_NARROW_SCREEN_WIDTH 200
+#define SYSTEM_UI_LAUNCHER_MAX_ICON_FILE_SIZE (32 * 1024)
+#define SYSTEM_UI_LAUNCHER_MAX_ICON_DIM 128
 #define SYSTEM_UI_LAUNCHER_TITLE_PAD_X 2
+#define SYSTEM_UI_LAUNCHER_ICON_BG_COLOR 0x161B22
+#define SYSTEM_UI_LAUNCHER_ICON_BORDER_COLOR 0x2A313C
+#define SYSTEM_UI_LAUNCHER_ICON_PRESSED_OPA 180
+#define SYSTEM_UI_LAUNCHER_ICON_RADIUS_DIV 5
+#define SYSTEM_UI_LAUNCHER_ICON_MIN_RADIUS 10
+#define SYSTEM_UI_LAUNCHER_ICON_MAX_RADIUS 20
 
 static const int32_t s_launcher_min_icon_side = 48;
 static const int32_t s_launcher_max_icon_side = 96;
@@ -43,8 +52,17 @@ static size_t system_ui_launcher_tiles_per_page(void)
 
 static void system_ui_launcher_set_default_layout(void)
 {
-    s_ui.launcher_layout.rows = SYSTEM_UI_LAUNCHER_DEFAULT_ROWS;
-    s_ui.launcher_layout.cols = SYSTEM_UI_LAUNCHER_DEFAULT_COLS;
+    uint8_t rows = SYSTEM_UI_LAUNCHER_DEFAULT_ROWS;
+    uint8_t cols = SYSTEM_UI_LAUNCHER_DEFAULT_COLS;
+
+    if (s_ui.height > 0 && s_ui.height <= SYSTEM_UI_LAUNCHER_SHORT_SCREEN_HEIGHT) {
+        rows = 2;
+    }
+    if (s_ui.width > 0 && s_ui.width < SYSTEM_UI_LAUNCHER_NARROW_SCREEN_WIDTH) {
+        cols = 2;
+    }
+    s_ui.launcher_layout.rows = rows;
+    s_ui.launcher_layout.cols = cols;
 }
 
 static void system_ui_launcher_ensure_page_count(void)
@@ -152,23 +170,115 @@ static void system_ui_launcher_unload_icons(void)
     system_ui_launcher_unload_default_icon();
 }
 
-static void system_ui_launcher_scale_rgb565_nearest(const uint8_t *src,
-                                                    uint16_t src_w,
-                                                    uint16_t src_h,
-                                                    uint8_t *dst,
-                                                    uint16_t dst_w,
-                                                    uint16_t dst_h)
+static void system_ui_launcher_scale_rgb565_box(const uint16_t *src_pixels,
+                                                uint16_t src_w,
+                                                uint16_t src_h,
+                                                uint16_t *dst_pixels,
+                                                uint16_t dst_w,
+                                                uint16_t dst_h)
+{
+    for (uint16_t y = 0; y < dst_h; y++) {
+        uint32_t y0 = ((uint32_t)y * src_h) / dst_h;
+        uint32_t y1 = ((uint32_t)(y + 1) * src_h + dst_h - 1) / dst_h;
+        if (y1 <= y0) {
+            y1 = y0 + 1;
+        }
+        if (y1 > src_h) {
+            y1 = src_h;
+        }
+        for (uint16_t x = 0; x < dst_w; x++) {
+            uint32_t x0 = ((uint32_t)x * src_w) / dst_w;
+            uint32_t x1 = ((uint32_t)(x + 1) * src_w + dst_w - 1) / dst_w;
+            if (x1 <= x0) {
+                x1 = x0 + 1;
+            }
+            if (x1 > src_w) {
+                x1 = src_w;
+            }
+            uint32_t r_sum = 0;
+            uint32_t g_sum = 0;
+            uint32_t b_sum = 0;
+            uint32_t count = (y1 - y0) * (x1 - x0);
+            for (uint32_t sy = y0; sy < y1; sy++) {
+                const uint16_t *row = src_pixels + (size_t)sy * src_w;
+                for (uint32_t sx = x0; sx < x1; sx++) {
+                    uint16_t px = row[sx];
+                    r_sum += (px >> 11) & 0x1FU;
+                    g_sum += (px >> 5) & 0x3FU;
+                    b_sum += px & 0x1FU;
+                }
+            }
+            uint32_t half = count / 2;
+            uint32_t r = (r_sum + half) / count;
+            uint32_t g = (g_sum + half) / count;
+            uint32_t b = (b_sum + half) / count;
+            dst_pixels[(size_t)y * dst_w + x] = (uint16_t)((r << 11) | (g << 5) | b);
+        }
+    }
+}
+
+static void system_ui_launcher_scale_rgb565_bilinear(const uint16_t *src_pixels,
+                                                     uint16_t src_w,
+                                                     uint16_t src_h,
+                                                     uint16_t *dst_pixels,
+                                                     uint16_t dst_w,
+                                                     uint16_t dst_h)
+{
+    for (uint16_t y = 0; y < dst_h; y++) {
+        uint32_t gy = (dst_h > 1 && src_h > 1)
+                      ? (uint32_t)(((uint64_t)y * (src_h - 1) * 256U) / (dst_h - 1))
+                      : 0;
+        uint32_t y0 = gy >> 8;
+        uint32_t fy = gy & 0xFFU;
+        uint32_t y1 = (y0 + 1 < src_h) ? (y0 + 1) : y0;
+        for (uint16_t x = 0; x < dst_w; x++) {
+            uint32_t gx = (dst_w > 1 && src_w > 1)
+                          ? (uint32_t)(((uint64_t)x * (src_w - 1) * 256U) / (dst_w - 1))
+                          : 0;
+            uint32_t x0 = gx >> 8;
+            uint32_t fx = gx & 0xFFU;
+            uint32_t x1 = (x0 + 1 < src_w) ? (x0 + 1) : x0;
+
+            uint16_t p00 = src_pixels[(size_t)y0 * src_w + x0];
+            uint16_t p10 = src_pixels[(size_t)y0 * src_w + x1];
+            uint16_t p01 = src_pixels[(size_t)y1 * src_w + x0];
+            uint16_t p11 = src_pixels[(size_t)y1 * src_w + x1];
+
+            uint32_t w00 = (256U - fx) * (256U - fy);
+            uint32_t w10 = fx * (256U - fy);
+            uint32_t w01 = (256U - fx) * fy;
+            uint32_t w11 = fx * fy;
+
+            uint32_t r = (((p00 >> 11) & 0x1FU) * w00 + ((p10 >> 11) & 0x1FU) * w10 +
+                          ((p01 >> 11) & 0x1FU) * w01 + ((p11 >> 11) & 0x1FU) * w11 + 32768U) >> 16;
+            uint32_t g = (((p00 >> 5) & 0x3FU) * w00 + ((p10 >> 5) & 0x3FU) * w10 +
+                          ((p01 >> 5) & 0x3FU) * w01 + ((p11 >> 5) & 0x3FU) * w11 + 32768U) >> 16;
+            uint32_t b = ((p00 & 0x1FU) * w00 + (p10 & 0x1FU) * w10 +
+                          (p01 & 0x1FU) * w01 + (p11 & 0x1FU) * w11 + 32768U) >> 16;
+            dst_pixels[(size_t)y * dst_w + x] = (uint16_t)((r << 11) | (g << 5) | b);
+        }
+    }
+}
+
+static void system_ui_launcher_scale_rgb565(const uint8_t *src,
+                                            uint16_t src_w,
+                                            uint16_t src_h,
+                                            uint8_t *dst,
+                                            uint16_t dst_w,
+                                            uint16_t dst_h)
 {
     const uint16_t *src_pixels = (const uint16_t *)src;
     uint16_t *dst_pixels = (uint16_t *)dst;
 
-    /* Scale after decode so launcher icons can use ordinary JPEG dimensions. */
-    for (uint16_t y = 0; y < dst_h; y++) {
-        uint32_t src_y = ((uint32_t)y * src_h) / dst_h;
-        for (uint16_t x = 0; x < dst_w; x++) {
-            uint32_t src_x = ((uint32_t)x * src_w) / dst_w;
-            dst_pixels[(size_t)y * dst_w + x] = src_pixels[(size_t)src_y * src_w + src_x];
-        }
+    if (src_w == dst_w && src_h == dst_h) {
+        memcpy(dst_pixels, src_pixels, (size_t)dst_w * dst_h * sizeof(uint16_t));
+        return;
+    }
+    /* Box-average when downscaling to avoid aliasing; bilinear-interpolate when upscaling small icons. */
+    if (src_w >= dst_w && src_h >= dst_h) {
+        system_ui_launcher_scale_rgb565_box(src_pixels, src_w, src_h, dst_pixels, dst_w, dst_h);
+    } else {
+        system_ui_launcher_scale_rgb565_bilinear(src_pixels, src_w, src_h, dst_pixels, dst_w, dst_h);
     }
 }
 
@@ -204,8 +314,9 @@ static esp_err_t system_ui_launcher_decode_jpeg_icon(const uint8_t *jpeg_data,
         jpeg_dec_close(decoder);
         return ESP_ERR_INVALID_ARG;
     }
-    if ((uint32_t)header.width > (uint32_t)INT_MAX / sizeof(uint16_t) / header.height) {
-        ESP_LOGW(SYSTEM_UI_TAG, "jpeg icon too large: %ux%u", (unsigned)header.width, (unsigned)header.height);
+    /* Enforce the 128x128 icon dimension cap so temporary RGB565 decode memory stays bounded. */
+    if (header.width > SYSTEM_UI_LAUNCHER_MAX_ICON_DIM || header.height > SYSTEM_UI_LAUNCHER_MAX_ICON_DIM) {
+        ESP_LOGW(SYSTEM_UI_TAG, "jpeg icon exceeds %ux%u: %ux%u", (unsigned)SYSTEM_UI_LAUNCHER_MAX_ICON_DIM, (unsigned)SYSTEM_UI_LAUNCHER_MAX_ICON_DIM, (unsigned)header.width, (unsigned)header.height);
         jpeg_dec_close(decoder);
         return ESP_ERR_INVALID_SIZE;
     }
@@ -233,7 +344,7 @@ static esp_err_t system_ui_launcher_decode_jpeg_icon(const uint8_t *jpeg_data,
         jpeg_free_align(decoded);
         return ESP_ERR_NO_MEM;
     }
-    system_ui_launcher_scale_rgb565_nearest(decoded, header.width, header.height, scaled, target_side, target_side);
+    system_ui_launcher_scale_rgb565(decoded, header.width, header.height, scaled, target_side, target_side);
     jpeg_free_align(decoded);
 
     *out_pixels = scaled;
@@ -402,13 +513,14 @@ static system_ui_launcher_grid_t system_ui_launcher_compute_grid(int32_t width, 
     int32_t short_side = system_ui_min_i32(width, height);
     int32_t margin = system_ui_clamp_i32(short_side / 15, 14, 30);
     int32_t gap = system_ui_clamp_i32(short_side / 22, 10, 20);
-    int32_t header_h = system_ui_clamp_i32(short_side / 7, 34, 58);
-    int32_t page_h = system_ui_clamp_i32(short_side / 8, 24, 44);
-    int32_t title_h = system_ui_clamp_i32(short_side / 8, 28, 42);
-    int32_t icon_title_gap = system_ui_clamp_i32(short_side / 48, 5, 9);
-    int32_t grid_top = header_h + margin / 2;
-    int32_t page_top = height - page_h - margin / 2;
-    int32_t grid_h = system_ui_max_i32(80, page_top - grid_top);
+    int32_t header_h = system_ui_clamp_i32(short_side / 9, 28, 44);
+    const lv_font_t *label_font = s_ui.launcher_font ? s_ui.launcher_font : (s_ui.font ? s_ui.font : lv_font_get_default());
+    int32_t line_h = lv_font_get_line_height(label_font);
+    int32_t title_h = system_ui_clamp_i32(line_h + 4, 20, 32);
+    int32_t icon_title_gap = system_ui_clamp_i32(short_side / 44, 5, 8);
+    int32_t grid_top = header_h + margin / 3;
+    int32_t grid_bottom = height - margin;
+    int32_t grid_h = system_ui_max_i32(80, grid_bottom - grid_top);
     int32_t grid_w = system_ui_max_i32(120, width - margin * 2);
     int32_t rows = s_ui.launcher_layout.rows;
     int32_t cols = s_ui.launcher_layout.cols;
@@ -497,8 +609,30 @@ static esp_err_t system_ui_launcher_create_app_card(lv_obj_t *tile,
     } else if (s_ui.launcher_default_icon_data) {
         icon = &s_ui.launcher_default_icon_dsc;
     }
+
+    int32_t icon_radius = system_ui_clamp_i32(grid->icon / SYSTEM_UI_LAUNCHER_ICON_RADIUS_DIV,
+                                              SYSTEM_UI_LAUNCHER_ICON_MIN_RADIUS,
+                                              SYSTEM_UI_LAUNCHER_ICON_MAX_RADIUS);
+    lv_obj_t *icon_box = lv_obj_create(card);
+    ESP_RETURN_ON_FALSE(icon_box != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create launcher icon box failed");
+    lv_obj_set_size(icon_box, grid->icon, grid->icon);
+    lv_obj_align(icon_box, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_set_style_radius(icon_box, icon_radius, 0);
+    lv_obj_set_style_clip_corner(icon_box, true, 0);
+    lv_obj_set_style_bg_color(icon_box, system_ui_color(SYSTEM_UI_LAUNCHER_ICON_BG_COLOR), 0);
+    lv_obj_set_style_bg_opa(icon_box, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(icon_box, system_ui_color(SYSTEM_UI_LAUNCHER_ICON_BORDER_COLOR), 0);
+    lv_obj_set_style_border_width(icon_box, 1, 0);
+    lv_obj_set_style_border_post(icon_box, true, 0);
+    lv_obj_set_style_pad_all(icon_box, 0, 0);
+    lv_obj_set_style_opa_layered(icon_box, SYSTEM_UI_LAUNCHER_ICON_PRESSED_OPA, LV_PART_MAIN | LV_STATE_PRESSED);
+    lv_obj_clear_flag(icon_box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(icon_box, LV_OBJ_FLAG_CLICKABLE);
+    system_ui_add_click_feedback(icon_box);
+    lv_obj_add_event_cb(icon_box, system_ui_launcher_app_event_cb, LV_EVENT_CLICKED, app);
+
     if (icon) {
-        lv_obj_t *image = lv_image_create(card);
+        lv_obj_t *image = lv_image_create(icon_box);
         ESP_RETURN_ON_FALSE(image != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create launcher image failed");
         lv_image_set_src(image, icon);
         if (icon->header.w > 0 && icon->header.h > 0) {
@@ -507,61 +641,30 @@ static esp_err_t system_ui_launcher_create_app_card(lv_obj_t *tile,
                 lv_image_set_scale(image, (uint32_t)(grid->icon * LV_SCALE_NONE / max_dim));
             }
         }
-        lv_obj_align(image, LV_ALIGN_TOP_MID, 0, 0);
-        lv_obj_add_flag(image, LV_OBJ_FLAG_CLICKABLE);
-        system_ui_add_click_feedback(image);
-        lv_obj_add_event_cb(image, system_ui_launcher_app_event_cb, LV_EVENT_CLICKED, app);
+        lv_obj_center(image);
+        lv_obj_remove_flag(image, LV_OBJ_FLAG_CLICKABLE);
     } else {
-        lv_obj_t *fallback = lv_obj_create(card);
-        ESP_RETURN_ON_FALSE(fallback != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create launcher fallback failed");
-        lv_obj_set_size(fallback, grid->icon, grid->icon);
-        lv_obj_align(fallback, LV_ALIGN_TOP_MID, 0, 0);
-        lv_obj_set_style_radius(fallback, 0, 0);
-        lv_obj_set_style_bg_color(fallback, system_ui_color(SYSTEM_UI_COLOR_PANEL), 0);
-        lv_obj_set_style_bg_opa(fallback, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_color(fallback, system_ui_color(SYSTEM_UI_COLOR_LINE), 0);
-        lv_obj_set_style_border_width(fallback, 1, 0);
-        lv_obj_set_style_pad_all(fallback, 0, 0);
-        lv_obj_clear_flag(fallback, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(fallback, LV_OBJ_FLAG_CLICKABLE);
-        system_ui_add_click_feedback(fallback);
-        lv_obj_add_event_cb(fallback, system_ui_launcher_app_event_cb, LV_EVENT_CLICKED, app);
-
-        lv_obj_t *icon_label = lv_label_create(fallback);
+        lv_obj_t *icon_label = lv_label_create(icon_box);
         ESP_RETURN_ON_FALSE(icon_label != NULL, ESP_ERR_NO_MEM,
                             SYSTEM_UI_TAG, "create launcher icon label failed");
         lv_label_set_text(icon_label, "APP");
-        lv_obj_set_style_text_color(icon_label, system_ui_color(SYSTEM_UI_COLOR_TEXT), 0);
+        lv_obj_set_style_text_color(icon_label, system_ui_color(SYSTEM_UI_COLOR_MUTED), 0);
         lv_obj_set_style_text_align(icon_label, LV_TEXT_ALIGN_CENTER, 0);
-        system_ui_apply_font(icon_label);
+        system_ui_apply_launcher_font(icon_label);
         lv_obj_remove_flag(icon_label, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_center(icon_label);
-
-        for (int32_t i = 0; i < 3; i++) {
-            lv_obj_t *bar = lv_obj_create(fallback);
-            ESP_RETURN_ON_FALSE(bar != NULL, ESP_ERR_NO_MEM,
-                                SYSTEM_UI_TAG, "create launcher icon bar failed");
-            lv_obj_set_size(bar, 4, 8 + i * 5);
-            lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, 8 + i * 10, -7);
-            lv_obj_set_style_radius(bar, 0, 0);
-            lv_obj_set_style_bg_color(bar, system_ui_color(SYSTEM_UI_COLOR_TEXT), 0);
-            lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_width(bar, 0, 0);
-            lv_obj_clear_flag(bar, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
-        }
     }
 
     lv_obj_t *label = lv_label_create(card);
     ESP_RETURN_ON_FALSE(label != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create launcher label failed");
     lv_label_set_text(label, app->title);
-    lv_label_set_long_mode(label, LV_LABEL_LONG_WRAP);
+    lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
     lv_obj_set_size(label,
                     grid->cell_w - SYSTEM_UI_LAUNCHER_TITLE_PAD_X * 2,
                     grid->title_h);
     lv_obj_set_style_text_color(label, system_ui_color(SYSTEM_UI_COLOR_TEXT), 0);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-    system_ui_apply_font(label);
+    system_ui_apply_launcher_font(label);
     lv_obj_align(label, LV_ALIGN_TOP_MID, 0, grid->icon + grid->icon_title_gap);
     return ESP_OK;
 }
@@ -598,7 +701,7 @@ static esp_err_t system_ui_launcher_create_page_locked(size_t page_index)
 
     int32_t short_side = system_ui_short_side_from(s_ui.width, s_ui.height);
     int32_t header_pad = system_ui_clamp_i32(short_side / 16, 14, 30);
-    int32_t header_y = system_ui_clamp_i32(short_side / 22, 10, 20);
+    int32_t header_y = system_ui_clamp_i32(short_side / 28, 8, 16);
 
     char header[48];
     snprintf(header, sizeof(header), "%u/%u",
@@ -607,7 +710,7 @@ static esp_err_t system_ui_launcher_create_page_locked(size_t page_index)
     ESP_RETURN_ON_FALSE(header_label != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create launcher header failed");
     lv_label_set_text(header_label, header);
     lv_obj_set_style_text_color(header_label, system_ui_color(SYSTEM_UI_COLOR_MUTED), 0);
-    system_ui_apply_font(header_label);
+    system_ui_apply_launcher_font(header_label);
     lv_obj_align(header_label, LV_ALIGN_TOP_RIGHT, -header_pad, header_y);
 
     system_ui_launcher_grid_t grid =

@@ -53,6 +53,15 @@ apps/
 - Simulator-specific fields and inferred peripherals do not belong in `launcher.json`.
 - An invalid package is logged and skipped without blocking other Apps.
 
+## Icon Style Guide
+
+Use the **Dark Minimal Badge** style so every App icon blends cleanly on black (`#000000`) and dark (`#0D0F14`) Launcher backgrounds across rectangular and round panels:
+
+- **Format and size**: Square `1:1`, recommended `128x128` px (minimum `96x96` px, hard limit `128x128` px; larger icons are rejected by the Launcher, and the Launcher downscales cleanly to `48`–`96` px). Encode as a **Baseline DCT JPEG** (`.jpg` / `.jpeg`, non-progressive, standard 4:2:0 JFIF, quality 85–90, recommended <= `16 KiB`, hard limit `32 KiB`) for `esp_jpeg_dec` compatibility.
+- **Full-bleed dark charcoal base**: Fill the entire square canvas with solid `#161B22`. Do **not** bake rounded corners, drop shadows, or outer borders into the JPEG; the Launcher applies uniform rounded-corner clipping and a subtle `1 px` `#2A313C` border automatically.
+- **Safe zone**: Keep a single centered, flat geometric glyph inside the inner **60%** area (>= 20% margin on every side) so rounded clipping never cuts content and the silhouette remains crisp at `48x48`.
+- **Palette and simplicity**: Use 1–2 high-contrast foreground colors (for example emerald `#43E98B`, amber `#F5C443`, coral `#FF6B4A`, sky `#4CC9F0`, soft white `#F2F4F8`). Avoid text labels, photorealistic shading, busy backgrounds, and strokes thinner than `6 px` at `128x128`.
+
 ## Runtime Publication
 
 ### Running instances and commands
