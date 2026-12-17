@@ -8,6 +8,14 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#include "esp_heap_caps.h"
+#else
+#ifndef IRAM_ATTR
+#define IRAM_ATTR
+#endif
+#endif
 
 #define EVENT_QUEUE_STACK_DROP_BYTES 64
 
@@ -69,7 +77,7 @@ static inline void eq_unlock_isr(claw_lua_event_queue_handle_t q)
 #endif
 }
 
-static unsigned char *eq_slot(claw_lua_event_queue_handle_t q, size_t index)
+static IRAM_ATTR unsigned char *eq_slot(claw_lua_event_queue_handle_t q, size_t index)
 {
     return q->buffer + (index * q->item_size);
 }
@@ -136,13 +144,22 @@ esp_err_t claw_lua_event_queue_create(lua_State *L, const claw_lua_event_queue_c
         return ESP_ERR_INVALID_ARG;
     }
     *out = NULL;
+#ifdef ESP_PLATFORM
+    claw_lua_event_queue_handle_t q = heap_caps_calloc(1, sizeof(*q), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#else
     claw_lua_event_queue_handle_t q = calloc(1, sizeof(*q));
+#endif
     if (!q) {
         return ESP_ERR_NO_MEM;
     }
+#ifdef ESP_PLATFORM
+    q->buffer = heap_caps_malloc(config->capacity * config->item_size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+#else
     q->buffer = malloc(config->capacity * config->item_size);
+#endif
     if (!q->buffer) {
         free(q);
+        q = NULL;
         return ESP_ERR_NO_MEM;
     }
 #ifdef ESP_PLATFORM
@@ -232,7 +249,7 @@ bool claw_lua_event_queue_push(claw_lua_event_queue_handle_t q, const void *item
     return accepted;
 }
 
-bool claw_lua_event_queue_push_from_isr(claw_lua_event_queue_handle_t q, const void *item, bool *yield)
+bool IRAM_ATTR claw_lua_event_queue_push_from_isr(claw_lua_event_queue_handle_t q, const void *item, bool *yield)
 {
     if (yield) {
         *yield = false;
@@ -241,7 +258,7 @@ bool claw_lua_event_queue_push_from_isr(claw_lua_event_queue_handle_t q, const v
         return false;
     }
     bool accepted = false;
-    claw_lua_waker_handle_t wake = NULL;
+    bool need_yield = false;
 
     eq_lock_isr(q);
     if (!q->closed) {
@@ -264,19 +281,16 @@ bool claw_lua_event_queue_push_from_isr(claw_lua_event_queue_handle_t q, const v
             if (q->count > q->peak_count) {
                 q->peak_count = q->count;
             }
-            // Safe without retain/release in ISR: q retains waker until task-context delete().
+            // Wake inside the spinlock so concurrent eq_bind() cannot free a replaced waker first.
             if (q->waiting && q->waker) {
-                wake = q->waker;
+                need_yield = claw_lua_waker_wake_from_isr(q->waker);
             }
         }
     }
     eq_unlock_isr(q);
 
-    if (wake) {
-        bool need_yield = claw_lua_waker_wake_from_isr(wake);
-        if (yield) {
-            *yield = need_yield;
-        }
+    if (yield) {
+        *yield = need_yield;
     }
     return accepted;
 }

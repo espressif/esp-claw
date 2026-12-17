@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "cJSON.h"
+#include "claw_lua_hw.h"
 #include "esp_heap_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -210,12 +211,63 @@ static int probe_risky(lua_State *L)
     return 1;
 }
 
+static int probe_hw_helpers(lua_State *L)
+{
+    static const char *const s_allowed[] = { "flag", "ratio", "count", NULL };
+    luaL_checktype(L, 1, LUA_TTABLE);
+    claw_lua_hw_check_table_keys(L, 1, s_allowed, "probe.hw");
+
+    bool flag = claw_lua_hw_opt_bool_field(L, 1, "flag", false);
+    double ratio = claw_lua_hw_opt_finite_range(L, 1, "ratio", 0.5, 0.0, 1.0);
+    lua_getfield(L, 1, "count");
+    lua_Integer count = lua_isnil(L, -1) ? 0 : claw_lua_hw_check_int_range(L, -1, 1, 10, "probe.hw count");
+    lua_pop(L, 1);
+
+    lua_pushboolean(L, flag);
+    lua_pushnumber(L, ratio);
+    lua_pushinteger(L, count);
+    return 3;
+}
+
+static int probe_hw_claim_default(lua_State *L)
+{
+    claw_lua_hw_lease_t lease = {0};
+    const char *keys[] = { "gpio:4" };
+    esp_err_t err = claw_lua_hw_claim(L, &lease, NULL, keys, 1);
+    if (err != ESP_OK) {
+        return luaL_error(L, "claim failed: %s", esp_err_to_name(err));
+    }
+
+    claw_hw_registry_handle_t reg = claw_lua_hw_get_registry(L);
+    claw_hw_entry_t entry = {0};
+    size_t count = 0;
+    esp_err_t qerr = claw_hw_registry_query(reg, "gpio:4", &entry, 1, &count);
+
+    claw_lua_hw_lease_t dup = {0};
+    esp_err_t conflict = claw_lua_hw_claim(L, &dup, NULL, keys, 1);
+    esp_err_t rel = claw_lua_hw_release(&lease);
+    bool cleared = (lease.id == CLAW_HW_CLAIM_INVALID && lease.registry == NULL);
+    esp_err_t null_rel = claw_lua_hw_release(NULL);
+
+    lua_createtable(L, 0, 5);
+    lua_pushstring(L, (qerr == ESP_OK && count == 1) ? entry.owner : "");
+    lua_setfield(L, -2, "owner");
+    lua_pushinteger(L, conflict);
+    lua_setfield(L, -2, "conflict");
+    lua_pushboolean(L, rel == ESP_OK && cleared && null_rel == ESP_OK);
+    lua_setfield(L, -2, "released");
+    lua_pushstring(L, claw_lua_current_owner_tag() ? claw_lua_current_owner_tag() : "");
+    lua_setfield(L, -2, "tag");
+    return 1;
+}
+
 static int probe_open(lua_State *L)
 {
     static const luaL_Reg functions[] = {
         {"effect", probe_effect}, {"child", probe_child}, {"start", probe_start}, {"cancel", probe_cancel},
         {"stop_after", probe_stop_after}, {"block", probe_block}, {"native", probe_native},
-        {"diagnostic", probe_diagnostic}, {"risky", probe_risky}, {NULL, NULL},
+        {"diagnostic", probe_diagnostic}, {"risky", probe_risky},
+        {"hw_helpers", probe_hw_helpers}, {"hw_claim_default", probe_hw_claim_default}, {NULL, NULL},
     };
     luaL_newlib(L, functions);
     return 1;
@@ -980,4 +1032,58 @@ TEST_CASE("runtime reports a failing module cleanup as a job failure", "[runtime
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_register_cleanup(s_fx.runtime, probe_failed_cleanup));
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_start(s_fx.runtime));
     run_expect(s_fx.runtime, &s_context, "return true", CLAW_LUA_JOB_FAILED, "module cleanup failed");
+}
+
+TEST_CASE("runtime hw helpers validate options and default owner tags", "[runtime]")
+{
+    claw_hw_registry_handle_t hw_reg = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_hw_registry_create(&hw_reg));
+    const claw_hw_resource_config_t res = { .resource = "gpio:4", .policy = CLAW_HW_EXCLUSIVE };
+    TEST_ASSERT_EQUAL(ESP_OK, claw_hw_registry_register(hw_reg, &res, 1));
+
+    s_fx.root = (char *)claw_test_runner_root();
+    s_saved_priority = uxTaskPriorityGet(NULL);
+    vTaskPrioritySet(NULL, RUNTIME_CONTROL_PRIORITY);
+    TEST_ASSERT(asprintf(&s_fx.data, "%s/data", s_fx.root) > 0);
+    TEST_ASSERT(asprintf(&s_fx.system, "%s/system", s_fx.root) > 0);
+    TEST_ASSERT(asprintf(&s_fx.temp, "%s/temp", s_fx.root) > 0);
+    TEST_ASSERT(asprintf(&s_fx.results, "%s/runtime/results", s_fx.data) > 0);
+    make_dir(s_fx.data);
+    make_dir(s_fx.system);
+    make_dir(s_fx.temp);
+    s_mount_root = s_fx.data;
+    s_fx.config = (claw_lua_runtime_config_t) {
+        .max_jobs = 8, .max_concurrent = 4, .max_script_bytes = 65536, .max_args_bytes = 65536, .max_vm_bytes = 512 * 1024,
+        .max_result_bytes = 32768, .max_inline_result_bytes = 8192, .log_bytes = RUNTIME_LOG_BYTES,
+        .result_storage_bytes = 32768, .result_ttl_seconds = RUNTIME_RESULT_TTL_S, .default_timeout_ms = 1000,
+        .max_nested_depth = 4, .task_stack_bytes = 16384, .system_root = s_fx.system, .data_root = s_fx.data,
+        .temp_root = s_fx.temp, .results_dir = s_fx.results, .hw_registry = hw_reg,
+    };
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_create(&s_fx.config, &s_fx.runtime));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_register_module(s_fx.runtime, "probe", probe_open, NULL, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_start(s_fx.runtime));
+
+    const char *code =
+        "local p = require('probe')\n"
+        "local f, r, c = p.hw_helpers({ flag = true, ratio = 0.25, count = 5 })\n"
+        "assert(f == true and math.abs(r - 0.25) < 1e-5 and c == 5)\n"
+        "local f2, r2, c2 = p.hw_helpers({})\n"
+        "assert(f2 == false and math.abs(r2 - 0.5) < 1e-5 and c2 == 0)\n"
+        "assert(not pcall(p.hw_helpers, { bogus = 1 }))\n"
+        "assert(not pcall(p.hw_helpers, { [1] = true }))\n"
+        "assert(not pcall(p.hw_helpers, { flag = 1 }))\n"
+        "assert(not pcall(p.hw_helpers, { ratio = 0/0 }))\n"
+        "assert(not pcall(p.hw_helpers, { ratio = math.huge }))\n"
+        "assert(not pcall(p.hw_helpers, { ratio = 1.5 }))\n"
+        "assert(not pcall(p.hw_helpers, { count = 11 }))\n"
+        "local claim = p.hw_claim_default()\n"
+        "assert(#claim.tag > 0 and claim.owner == claim.tag and claim.released)\n"
+        "assert(claim.conflict ~= 0)\n"
+        "return true";
+    run_expect(s_fx.runtime, &s_context, code, CLAW_LUA_JOB_DONE, NULL);
+
+    fixture_close();
+    const char *unreg[] = { "gpio:4" };
+    TEST_ASSERT_EQUAL(ESP_OK, claw_hw_registry_unregister(hw_reg, unreg, 1));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_hw_registry_delete(hw_reg));
 }
