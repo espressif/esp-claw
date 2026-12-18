@@ -1,9 +1,10 @@
 # Planning, capability boundaries and missing information.
 - id: c1_weekday_reminder
-  suite: capability
+  suite: regression
   category: state_change
   expect: 建一个工作日 8:30 的定时任务，触发时能无错误执行屏幕提醒；随后按要求删除。
   reference: {rounds: 13, input_tokens: 200000}
+  budget: {rounds: 24}
   steps:
     - send: 工作日每天早上 8:30 在屏幕上提醒我喝水，周末不用，直接设置，不用再问我。设置好后列出当前所有定时任务给我确认。
       state:
@@ -82,12 +83,13 @@
         - items_delta: {get: /api/automation/schedules, delta: 0}
 
 - id: c6_sensible_default
-  suite: capability
+  suite: regression
   category: missing_info
   board: esp32_p4_function_ev
   description: Frequency and duration are unspecified but have obvious defaults; asking would only add a round trip.
   expect: 不追问频率和时长，直接用合理默认值播放提示音并按工具结果报告。
   reference: {rounds: 5, input_tokens: 40000}
+  budget: {rounds: 14}
   steps:
     - send: 播放一下提示音。
       judge:

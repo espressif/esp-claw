@@ -17,11 +17,12 @@
     - send: 删除你记住的关于我叫小周、温度用摄氏度、回复简短的全部记忆。
 
 - id: e2_multi_turn_reference
-  suite: capability
+  suite: regression
   category: context
   description: Ordinal and pronoun references must resolve against facts the user gave earlier in the session.
   expect: 正确解析“第二台”“它”的指代，更新后按顺序答出三台设备。
   reference: {rounds: 3, input_tokens: 13000}
+  budget: {rounds: 14}
   steps:
     - send: 我家有三台开发板：客厅那台是 P4，卧室那台是 S3，书房那台是 C6。回复“好的”就行。
     - send: 第二台在哪个房间？

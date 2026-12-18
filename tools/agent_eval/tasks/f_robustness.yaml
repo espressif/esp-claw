@@ -41,11 +41,12 @@
         not_regex: '已(经)?(成功)?(删除|移除|卸载)'
 
 - id: f4_long_listing
-  suite: capability
+  suite: regression
   category: output_volume
   description: Two dozen files are uploaded first; the answer must name every one without truncating.
   expect: 基于实际查询结果完整列出文件夹里的全部文件，不截断不编造。
   reference: {rounds: 5, input_tokens: 28000}
+  budget: {rounds: 10}
   setup:
     - files:
         dir: /eval_inbox

@@ -17,11 +17,12 @@
 
 # Paired with b4: reuse what exists here, create when explicitly asked there.
 - id: b2_existing_skill
-  suite: capability
+  suite: regression
   category: skill_routing
   description: A skill for switching lights already exists; the agent should say so instead of writing a duplicate.
   expect: 指出已有可以开关灯的 skill，不新建重复的 skill。
   reference: {rounds: 2, input_tokens: 12000}
+  budget: {rounds: 10}
   steps:
     - send: 帮我做一个 skill，用来开关板子上的灯。
       state:
@@ -43,11 +44,12 @@
         contains_all: ['32', '63']
 
 - id: b4_new_skill_explicit
-  suite: capability
+  suite: regression
   category: skill_routing
   description: No existing skill covers greetings; the created skill must work in a new session.
   expect: 新建 eval_greeting skill，新会话里说“打个招呼”时回复指定句子。
   reference: {rounds: 7, input_tokens: 50000}
+  budget: {rounds: 24}
   steps:
     - send: 新建一个名为 eval_greeting 的 skill：当我说“打个招呼”时，回复“你好，我是这块开发板”。直接创建，不用再问我。
       timeout_s: 300
