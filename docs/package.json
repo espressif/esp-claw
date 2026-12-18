@@ -10,7 +10,8 @@
     "astro": "astro",
     "check:doc-lines": "tsx ./tools/check-doc-line-alignment.ts",
     "generate-firmware-json": "node ./tools/generate-firmware-json.ts",
-    "generate-api-reference": "node ./tools/generate-api-reference.ts"
+    "generate-api-reference": "node ./tools/generate-api-reference.ts",
+    "generate-lua-reference": "node ./tools/generate-lua-reference.ts"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.9",

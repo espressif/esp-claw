@@ -34,6 +34,7 @@ build_doc:
     - pnpm ci
     - pnpm run generate-firmware-json ../firmware_output
     - pnpm run generate-api-reference --fail-on-warning
+    - pnpm run generate-lua-reference
     - pnpm run build
   artifacts:
     when: always

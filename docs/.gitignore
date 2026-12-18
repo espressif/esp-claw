@@ -25,7 +25,9 @@ public/d2/docs
 
 # generated C API reference
 .doxygen/
-src/content/docs/*/reference-api/
+src/content/docs/*/reference/c-api/
+# generated Lua module reference
+src/content/docs/*/reference/lua/modules/
 
 # firmware for test
 public/merged_binary/*.bin
