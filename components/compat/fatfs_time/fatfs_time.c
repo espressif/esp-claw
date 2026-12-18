@@ -7,6 +7,12 @@
 #include <stdint.h>
 #include <time.h>
 #include <sys/_tz_structs.h>
+#include "sdkconfig.h"
+
+#if CONFIG_LIBC_NEWLIB
+#include <sys/lock.h>
+#include <sys/reent.h>
+#endif
 
 #define TM_YEAR_BASE      1900
 #define FAT_YEAR_BASE_TM  80
@@ -48,3 +54,29 @@ uint32_t __wrap_get_fattime(void)
            | ((uint32_t)tmr.tm_min << 5)
            | ((uint32_t)tmr.tm_sec >> 1);
 }
+
+#if CONFIG_LIBC_NEWLIB
+static _lock_t s_env_lock;
+
+void __wrap___env_lock(struct _reent *reent);
+void __wrap___env_unlock(struct _reent *reent);
+
+/*
+ * ESP-IDF aliases newlib's __lock___env_recursive_mutex and __lock___sfp_recursive_mutex
+ * to the same s_common_recursive_mutex. Calling mktime() (which calls _getenv_r() via
+ * _tzset_unlocked_r()) under FATFS's volume lock (e.g. unpatched vfs_fat_consume_stat_cache())
+ * then deadlocks against concurrent fclose() -> vfs_fat_close(). Give env its own lock to
+ * keep a strict lock order: stdio -> fatfs volume -> tz -> env.
+ */
+void __wrap___env_lock(struct _reent *reent)
+{
+    (void)reent;
+    _lock_acquire_recursive(&s_env_lock);
+}
+
+void __wrap___env_unlock(struct _reent *reent)
+{
+    (void)reent;
+    _lock_release_recursive(&s_env_lock);
+}
+#endif
