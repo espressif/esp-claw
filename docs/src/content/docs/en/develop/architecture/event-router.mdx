@@ -1,0 +1,67 @@
+---
+title: Event Router
+description: Bounded event scheduling, native actions, immutable rule snapshots, quotas, and execution-context isolation in claw_event_router.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+`claw_event_router` is ESP-Claw's local event dispatcher, routing inbound IM messages, scheduler ticks, Wi‑Fi transitions, Agent replies, and custom Lua events to deterministic actions.
+
+## Event Flow & Module Boundaries
+
+```d2
+direction: right
+
+producers: "IM / Scheduler / Wi-Fi / Lua / Agent" {
+  shape: rectangle
+}
+router: "claw_event_router\n(Queue + 4 Exec Slots)" {
+  shape: rectangle
+}
+actions: "agent_input | im_send | run_script | emit_event | drop" {
+  shape: rectangle
+}
+
+producers -> router: "publish(event, host_context)"
+router -> actions: "FIFO per Session / channel+chat"
+actions -> producers: "emit_event (<= 8 hops) / out_message"
+```
+
+| Header | Role |
+| --- | --- |
+| <LinkToSource relativePath="components/foundation/claw_utils/include/claw_event.h" /> | `claw_event_t` typed event structure, clone, and free |
+| <LinkToSource relativePath="components/foundation/claw_utils/include/claw_event_json.h" /> | `claw_event_from_json` schema-checked parsing |
+| <LinkToSource relativePath="components/lua_modules/lua_module_router/src/claw_event_router.h" /> | `claw_event_router_handle_t` lifecycle, publication, and rule CRUD |
+
+## Ownership, Ordering & Lifecycle
+
+- **Queue & execution slots**: defaults to a bounded queue and **4 active execution slots**. Events sharing a trusted Session stay ordered; without a Session, ordering falls back to host `channel/chat`, explicit `principal/lane`, or a serial fallback lane.
+- **Native admission leases**: native actions acquire FIFO tickets by target Session or `channel/chat`. Unadmitted retries park their rule snapshot, ticket, and deadline while yielding the execution slot (`stats().parked`) so slow networks do not starve other keys.
+- **Create & teardown**: `create` borrows the Lua runtime; `start` opens admission; `publish` copies the event and context and fails immediately if full; `stop(handle, wait_ms)` is terminal—rejecting new events, cancelling active work, and draining within budget; callers must stop external users and dependent Lua jobs before `delete`.
+- **Result callback thread**: runs off the router lock on a dedicated thread; callbacks may publish events or edit rules, but cannot stop or delete their own router.
+
+## Rule Snapshots & Persistence
+
+- Rules live as a JSON array in DATA `router_rules/router_rules.json`. Each in-flight event holds an **immutable rule snapshot** so live edits never disrupt active executions.
+- Edits serialize through temp-file write, sync, backup retention, and atomic swap; `read_rules` returns JSON paired with an instance `revision` checked by `replace_rules_json`.
+- JSON reads allocate exact-fit buffers (`free_buffer`) and reject oversized documents cleanly without truncation.
+
+## Context Isolation & Quotas
+
+- **Anti-spoofing boundary**: `source`, `session`, and `chat` fields inside event payloads are routing metadata only—execution privileges derive exclusively from the immutable **host execution context**. Lua emissions inherit caller identity and remaining deadline; model/MCP callers can cancel only events within their own scope.
+
+| Limit | Default / Max |
+| --- | --- |
+| Rules / actions per rule | 32 / 128; 8 / 16 |
+| Rule document size | 128 KiB / 256 KiB |
+| Queued events (excluding active) | 16 / 64 |
+| Active event slots | 4 / 16 |
+| Total event envelope bytes | 256 KiB / 16 MiB |
+| Retained rule snapshots / bytes | 4 / 32; 4 MiB / 32 MiB |
+| Script / native action timeout | 5 s / 30 s (bounded by event deadline) |
+| Event deadline (including queue wait) | 10 s / 120 s |
+| Rendered action input | 64 KiB |
+| Native emit + Lua forward chain | Shared 8 hops & original deadline |
+| Retained in-memory receipts | 32 / max 128 (cleared on reboot) |
+
+- CPU loops respond to cooperative cancellation via Lua hooks; already-accepted external actions are never replayed automatically on timeout.

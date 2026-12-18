@@ -21,8 +21,8 @@ export function getStaticPaths() {
 const { lang } = Astro.params as { lang: Lang };
 const h = getHomeContent(lang);
 const chrome = getChromeStrings(lang);
-const docsHref = localeHref(lang, "tutorial");
-const getStartedHref = localeHref(lang, "tutorial/");
+const docsHref = localeHref(lang, "get-started");
+const getStartedHref = localeHref(lang, "get-started/");
 const flashHref = localeHref(lang, "flash");
 ---
 
@@ -35,7 +35,7 @@ const flashHref = localeHref(lang, "flash");
 >
   <style slot="head">
     @import url('@/styles/homepage.css');
-    
+
     .hero {
       display: flex;
       justify-content: center;

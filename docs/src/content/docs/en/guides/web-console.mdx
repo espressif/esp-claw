@@ -1,0 +1,101 @@
+---
+title: Web Console
+description: Start chats, inspect system status, and change settings from a browser on your LAN.
+---
+
+import { Aside, Badge } from '@astrojs/starlight/components';
+import { LinkCard } from 'starlight-theme-nova/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+export const LiveBadge = () => <Badge text="Applies at runtime" variant="success" />;
+
+`edge_agent` starts a Web Console once Wi‑Fi is initialized, providing Web chat, system diagnostics, settings management, memory inspection, and a file manager. Implementation lives in <LinkToSource relativePath="application/edge_agent/components/http_server/" />.
+
+<Aside type="caution" title="Security notice">
+  **The `edge_agent` Web Console assumes a trusted LAN environment, has no built-in authentication, and is not intended for public exposure.**
+
+  - **Never expose the Web Console port to the public Internet.**
+  - **The SoftAP console also has full privileges; set a SoftAP password or enable auto-disable after Wi‑Fi connects.**
+  - LAN traffic does not use HTTPS by default.
+  - Configuration pages and NVS store secret tokens—never share exported config files or full NVS dumps publicly.
+  - With Admin Mode enabled, the File Manager can download and modify almost any file on storage.
+
+  See [GitHub issue #41](https://github.com/espressif/esp-claw/issues/41) for background.
+</Aside>
+
+## Open the Web Console
+
+Connect your computer or phone to the **same LAN** as the device, or connect directly to the device's **SoftAP hotspot** (default SSID `esp-claw-XXXXXX`, where `XXXXXX` is derived from the device MAC).
+
+Open in your browser:
+- `http://esp-claw.local/`
+- or `http://<device-ip>/`
+
+Opening the root URL defaults to Web Chat (`#webim`); append `#status` for System Status or `#start` for the setup wizard.
+
+<Aside type="note">
+  - If `.local` fails to resolve, use the IP printed in serial logs or check your router's DHCP table.
+  - Default port is **80**; use the updated port or domain if customized.
+</Aside>
+
+## Mobile and Desktop Layouts
+
+On phones, a shared top bar switches views on the left and opens docs/language links from the right menu; Save and Discard actions dock at the bottom above the on-screen keyboard. Desktop views keep the side navigation and wider layout.
+
+## System Status
+
+Refreshes every 2 seconds while open and pauses when you leave:
+- **CPU & tasks**: total and per-core CPU load (when FreeRTOS runtime stats are enabled), uptime, last reset reason, and task count.
+- **Network**: Wi‑Fi SSID, RSSI, IP address, Wi‑Fi mode, and SoftAP status.
+- **Memory**: used/total internal RAM and PSRAM, largest free block, and HTTP task stack headroom.
+
+## Web Chat
+
+Web Chat displays saved Web and IM conversations with source filtering, switching, and history restoration. Histories stay separate per conversation while the Agent's profile and long-term memory are shared.
+
+- Click **New conversation** to start a Web session (created on first send); rename or delete from the menu (active processing sessions cannot be deleted).
+- On desktop, `Enter` sends and `Shift + Enter` inserts a newline (IME composition is respected); on mobile, `Enter` inserts a newline and Send or `Ctrl/⌘ + Enter` sends.
+- Continuing an IM session preserves its context and routes replies back to the IM target shown beside the composer; Web messages themselves are not mirrored to IM.
+- Expandable tool execution steps stream live; click **Stop** to cancel an active turn. Refreshing restores saved messages without transient execution traces.
+- Images can be uploaded and attached to messages.
+
+<Aside type="tip" title="Web Chat not responding?">
+  Check network connectivity, LLM settings, and the corresponding IM backend. Even if IM delivery fails, generated replies remain saved in Web history.
+</Aside>
+
+## System Settings
+
+Settings save per component and report their actual apply state; features compiled out of the firmware appear disabled in the UI. For provider credentials and setup details, see [Models, IM & Search](@lang/guides/models-and-channels).
+
+### Basic Settings
+
+- **Wi‑Fi** <LiveBadge />: configure target STA SSID and password (blank for open networks); chips other than ESP32-C5 support 2.4 GHz only. Changing Wi‑Fi may briefly disconnect the page; a 20-second connection test rolls back on failure.
+- **SoftAP** <LiveBadge />: customize SoftAP SSID and password (minimum 8 characters, or blank for open); **enabling auto-disable after Wi‑Fi connects is strongly recommended**.
+- **Timezone** <LiveBadge />: uses POSIX TZ strings (e.g., `CST-8` for Beijing/Hong Kong/Singapore; see [zones.csv](https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv)), controlling Schedule triggers and LLM time awareness.
+
+### LLM, IM, and Search Settings <LiveBadge />
+
+- **LLM**: built-in presets with live "Fetch models" discovery, plus custom OpenAI- and Anthropic-compatible endpoints.
+- **IM**: WeChat QR login plus QQ, Feishu, and Telegram credential setup with runtime hot-reload.
+- **Network & Search**: Bocha, Brave, and Tavily API keys plus an outbound HTTP host allowlist (`*` wildcard supported).
+
+See [Models, IM & Search](@lang/guides/models-and-channels) for step-by-step instructions.
+
+## Memory Management
+
+Inspect read-only **Long-term Memory** (grouped globally and by Agent kind) and edit profile files read on every turn (**Soul**, **Identity**, **User Info**, up to 8192 bytes each, taking effect on the next turn). See [Persona, Memory & Sessions](@lang/guides/memory-and-persona).
+
+## Service Settings <LiveBadge />
+
+Toggle native **Scheduler**, **Time Sync**, and **MCP Server** services at runtime (Lua modules are selected at build time via Kconfig and have no Web switches). The bottom of the page displays the signed-in Skills Lab account and lets you revoke the device token; see [Skills Lab](@lang/guides/skills-lab).
+
+<LinkCard href="@lang/reference/lua/" title="Lua Module Reference" description="Browse available Lua modules and capability categories" />
+
+## File Management
+
+Browse device files directly without invoking the LLM. For the directory layout, see [Boot, Services & Storage](@lang/develop/architecture/boot-and-storage).
+
+Read-only by default; toggle **Admin Mode** (Dev Mode) to edit Lua scripts, router rules, or Skill packages in place. After editing Skills or rules directly, run `skill --reload` or `router --reload` in the serial Console.
+
+<Aside type="danger" title="Use Admin Mode carefully">
+  Deleting critical files or saving invalid JSON can break features or cause boot loops. Upload/edit sizes are bounded by the firmware's compile-time upload limit (see [Configuration & Kconfig](@lang/reference/configuration)).
+</Aside>

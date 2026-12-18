@@ -22,8 +22,8 @@ export function getStaticPaths() {
 const { lang } = Astro.params as { lang: Lang };
 const s = getStrings(lang);
 const chrome = getChromeStrings(lang);
-const tutorialHref = localeHref(lang, "tutorial/");
-const boardsHref = localeHref(lang, "tutorial/supported-list");
+const tutorialHref = localeHref(lang, "get-started/");
+const boardsHref = localeHref(lang, "get-started/hardware/");
 
 const quickLinks = [
   {

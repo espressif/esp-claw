@@ -34,11 +34,12 @@
 .patterns-docs: &patterns-docs
   - "docs/**/*"
 
-# Public headers rendered into the C API reference, keep in sync with docs/doxygen/Doxyfile
+# Public headers rendered into the C API reference and Lua module READMEs, keep in sync with docs/doxygen/Doxyfile
 # and the docs preview rule in deploy.yml
 .patterns-docs_api: &patterns-docs_api
   - "components/foundation/*/include/**/*"
   - "components/runtime/*/include/**/*"
+  - "components/lua_modules/*/README.md"
 
 .patterns-simulator: &patterns-simulator
   - "components/runtime/claw_lua_runtime/**/*"

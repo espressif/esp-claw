@@ -1,0 +1,58 @@
+---
+title: Contributing & Roadmap
+description: How to contribute firmware, Rust core changes, board ports, documentation, and LikeC4 architecture updates to ESP-Claw.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+ESP-Claw welcomes contributions of all kinds—bug fixes, new board definitions, Lua modules, Skills, and documentation improvements.
+
+## Where to Start
+
+| Contribution Area | Reference & Guidelines |
+| --- | --- |
+| **Repository guidelines** | Root <LinkToSource relativePath="CONTRIBUTING.md" /> and <LinkToSource relativePath="AGENTS.md" /> |
+| **C firmware & components** | Style guide in <LinkToSource relativePath=".agents/coding_styles/c.md" />, build/test in <LinkToSource relativePath=".agents/build-and-test.md" /> |
+| **Rust Agent Core** | Rust workspace guide in <LinkToSource relativePath="agent-framework/CONTRIBUTING.md" /> and <LinkToSource relativePath="agent-framework/docs/README.md" /> |
+| **Boards & Lua modules** | See [Porting a New Board](@lang/develop/porting-new-board) and [Implement a Lua Module](@lang/develop/extend-lua-module) |
+| **Community Skills / Apps** | Publish via [Skills Lab](@lang/guides/skills-lab) or open a PR to `esp-claw-skills-lab` |
+
+## Documentation & Build Checks
+
+When modifying `docs/src/content/docs/`, adding Lua modules, or updating public C header docstrings, keep `en` and `zh-cn` files line-aligned and verify locally:
+
+```bash
+cd docs
+pnpm run generate-api-reference --fail-on-warning
+pnpm run generate-lua-reference
+pnpm run check:doc-lines
+pnpm run build
+```
+
+- Public C headers render into `reference/c-api/`; Lua module `README.md` files sync automatically into `reference/lua/modules/`.
+- `check:doc-lines` enforces identical file paths, line counts, blank lines, heading levels, and `<Aside>` types across locales. See <LinkToSource relativePath=".agents/docs.md" /> for rules.
+
+## Interactive Architecture Diagrams (LikeC4)
+
+<LinkToSource relativePath="pages/architecture/" /> hosts the LikeC4 1.60.0 interactive architecture model (requires Node.js 24 and Corepack, pinned to pnpm 11.5.0).
+
+Start the local viewer:
+
+```bash
+cd pages/architecture
+corepack pnpm install --frozen-lockfile
+corepack pnpm dev
+```
+
+Open `http://127.0.0.1:5175` in your browser; edits in `model/components.c4`, `model/runtime.c4`, `model/storage.c4`, and `model/build.c4` hot-reload automatically. Validate and build before submitting architecture changes:
+
+```bash
+corepack pnpm validate
+corepack pnpm build
+```
+
+## Roadmap & Community Feedback
+
+- **Issues & Pull Requests**: report bugs or pick up tasks on [GitHub](https://github.com/espressif/esp-claw).
+- **Feature Survey**: share ideas via the [online survey (in Chinese)](https://fcn5wbhnyubf.feishu.cn/share/base/form/shrcndYcjbGFY1ymttTSyYoGIPh).
+- **Feature Voting**: vote on priorities in the [TODO List (in Chinese)](https://fcn5wbhnyubf.feishu.cn/wiki/SRlgwWUYei4WmykU8uMcUtzTnFf?table=tblWSgzWcyW7jv7B&view=vewaP9B0KX).

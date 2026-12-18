@@ -1,0 +1,55 @@
+---
+title: Runtime & Stdlib Spec
+description: Contract for the 3 model Lua tools, Lua 5.5 stdlib path confinement, result references, cancellation, and hardware ownership.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Sources: <LinkToSource relativePath="components/runtime/claw_lua_runtime/src/claw_lua_runtime.c" /> · <LinkToSource relativePath="components/runtime/claw_lua_runtime/include/claw_lua_runtime.h" /> · <LinkToSource relativePath="agent-framework/crates/claw-cabi/src/lua_tools.rs" />
+
+Each Lua job runs in an isolated Lua 5.5 VM. The application registers modules and injects service handles before `claw_lua_runtime_start`, after which the registry freezes. Job teardown frees script-owned handles while native services stay alive.
+
+## The 3 Model Tools
+
+| Tool | Parameters | Behavior |
+| --- | --- | --- |
+| `lua_exec` | Exactly one of `code` or `path`; optional `args`, `timeout_ms` | Waits for return value and `print` output without blocking other sessions |
+| `lua_run` | `path`; optional `args`, `timeout_ms`, `name`, `exclusive`, `replace` | Returns accepted + `job_id` immediately; delivers completion back to the calling Agent |
+| `lua_jobs` | `action` (`list` / `get` / `tail` / `stop`) | Lists, inspects, tails logs, or cancels jobs; `get`/`tail`/`stop` require `job_id` or `name` (`stop` also accepts `all=true` with `exclusive` filter and `wait_ms` 0–10000 ms) |
+
+- `name` and `exclusive` are capped at **31 UTF-8 bytes**. With `replace=true`, conflicting active jobs are signalled to stop and the submission returns `busy` until old resources finish releasing.
+- Omitting `timeout_ms` uses the host default; `0` runs until cancelled. Normal turn completion leaves background jobs running; hard session cancellation or closure cancels owned background work.
+- **Critical operation approvals**: inside `lua_exec` (or sync sub-calls), `system.restart` (including `sh reboot`), `storage.format_data`, and `app.remove` pause for user confirmation (60 s timeout). `lua_run`, async child jobs, Router, Scheduler, Apps, and MCP calls receive `approval_denied` (see [Security & Permissions](@lang/develop/architecture/security-model)).
+
+## Results, Logs & Memory Budgets
+
+- **Returns & output**: `return false` is valid; errors return `nil, err`. Runtime errors keep only the error line in `message` and put stack traces in `traceback`. `print` and `warn` (`@on`/`@off`) write to both serial logs and the job log ring (ring size and serial mirroring are configured at build time; see [Configuration & Kconfig](@lang/reference/configuration)).
+- **Large result references**: valid results exceeding inline limits write to session-scoped read-only temp files and return `result_ref` without silent truncation. Read job logs via `lua_jobs` `tail` (`since_seq` decimal string, `max_bytes` 1–16384).
+- **Integers & JSON**: firmware uses 32-bit Lua integers—pass large IDs as decimal strings and measure intervals with `time.elapsed_ms()`. JSON encode/decode rejects duplicate keys, mixed/sparse tables, and cyclic references.
+
+<Aside type="note" title="Memory accounting">
+  Lua VM heap, module network/file buffers, result storage, and log rings have independent quotas. With PSRAM enabled, VM and shared buffers prefer PSRAM; large native buffers (e.g., image frames) must preserve system reserve (`512 KiB` default on PSRAM boards), collecting caller GC before returning `no_memory`.
+</Aside>
+
+## Cancellation & Terminal States
+
+Job states are `queued`, `running`, `stopping`, `done`, `failed`, `timeout`, and `stopped`. Accepting a stop request does not mean native I/O has finished cleaning up—only terminal states guarantee all VM and handle resources are freed.
+
+## Lua 5.5 Standard Library & Path Policy
+
+The runtime exposes standard Lua 5.5 `io`, `os`, `package`, and restricted `debug` (`traceback` and `getinfo` without `f`), constrained by path policy:
+
+| Stdlib Feature | Runtime Behavior & Path Policy |
+| --- | --- |
+| **Path confinement** | `SYSTEM`, DATA, and temp RAM dir are readable; **only DATA and temp dir are writable**. Out-of-bounds calls fail per Lua semantics (`io.open`/`os.remove`/`os.rename` return `nil, msg, errno`; `io.lines`/`io.input`/`io.output`/`dofile` raise errors; `loadfile` returns `nil, msg`) |
+| **Temp files** | `os.tmpname()` creates volatile files cleared on reboot that cannot be renamed into DATA (clean up with `os.remove`). Dynamic C libraries, bytecode loading, and `io.tmpfile` are disabled |
+| **`os.execute` / `io.popen`** | Delegated to [`sh`](@lang/reference/lua/modules/runtime/); `io.popen` is read-only with stdout capped at 64 KiB (truncates and returns exit status 1 if exceeded) |
+| **`require` & `package.path`** | Native registrations take precedence over filesystem scripts; initial path includes the entry script directory and `/system/scripts/builtin/lib` |
+| **`os.exit` / `os.clock`** | `os.exit([code])` ends the current job or `thread.run` VM; `os.clock()` tracks CPU time only (use `time.millis()` / `time.elapsed_ms()` for wall-clock intervals) |
+
+## Hardware Ownership & Current Status
+
+- Hardware handles acquire shared or exclusive leases from the board registry; use `<close>` whenever supported and wait for native cleanup before re-acquiring after stop requests.
+- Display jobs use exclusive names under `lua_run`; replacement requires waiting for prior cleanup.
+- Even when compiled in, `lcd.new`, `environmental_sensor.new`, `magnetometer.new`, and `sci.new` currently return errors pending resource-ownership integration. `camera` and `vision` require board hardware; `audio` software DSP/codecs work without a hardware codec (check `audio.info().capabilities`).

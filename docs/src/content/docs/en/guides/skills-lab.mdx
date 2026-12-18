@@ -1,0 +1,45 @@
+---
+title: Skills Lab
+description: Browse, install, publish, and contribute Apps and Skills through ESP-Claw Skills Lab.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import { LinkCard } from 'starlight-theme-nova/components';
+
+<LinkCard href="https://skills-lab.esp-claw.com" title="ESP-Claw Skills Lab" />
+
+**ESP-Claw Skills Lab** is the community hub for sharing ESP-Claw Apps and Skills. Install community packages directly onto your board or publish the Apps and Skills you create on device.
+
+## Install Apps and Skills on Device
+
+Two installation paths stay synchronized with each other:
+
+- **On-device App Store**: Open **App Store** in the device Launcher, browse **Apps** and **Skills**, and tap **Install**. Downloads run in the background even if you close the store UI; manage updates and uninstalls from the **Installed** tab.
+- **Ask ESP-Claw via chat**: The built-in `skills_lab` Skill can search, install, update, and uninstall packages. Tell ESP-Claw *"Install the weather clock from Skills Lab"* or paste the prompt shown on the Skills Lab website.
+
+Each package can contain at most **64 files**, up to **512 KiB** per file and **2 MiB** total. Stop a running App before updating or uninstalling it. The store defaults to the official Skills Lab server and can be customized at build time.
+
+<Aside type="caution" title="Security notice">
+  Community Skills and Lua scripts on Skills Lab come from third parties and may contain unsafe code. Review package contents before installing to avoid filesystem damage or credential exposure.
+</Aside>
+
+## Publish Apps and Skills from Device
+
+Apps and Skills built on device (see [Create Skills](@lang/guides/create-skills) and [Create Apps](@lang/guides/create-apps)) can be published straight to Skills Lab:
+
+1. **Sign in**: Open the **Me** tab in the device App Store or ask ESP-Claw to sign in to Skills Lab. Approve the displayed short code and URL in a browser. The access token is saved as a secret in NVS.
+2. **Publish**: Select your App or Skill in **Me** and confirm publication (or ask ESP-Claw to publish). The device packages, uploads, and submits it for review.
+3. **Versioning**: First publication defaults to `1.0.0`, incrementing the patch version on subsequent uploads unless specified. If a previous version is still in review, the new submission is saved as a draft on the Skills Lab website.
+
+Only the original author can publish updates to a store-installed package. You can inspect the signed-in account or sign out (revoking the device token) at the bottom of **Service Settings** in the [Web Console](@lang/guides/web-console).
+
+## Contribute Skills on GitHub
+
+You can also contribute curated Skills via Pull Request to [esp-claw-skills-lab](https://github.com/espressif/esp-claw-skills-lab):
+
+- Package your scripts according to the [ESP-Claw Skill Package Spec](https://github.com/espressif/esp-claw/blob/master/components/build_support/skill_builder/skills/skill_creator/references/skill-package-spec.md) so the LLM knows when and how to invoke them.
+- Place your package under the `Skills` directory and ensure you have the legal right to distribute all included files under the **MIT License**.
+
+## License
+
+Skills hosted in ESP-Claw Skills Lab are licensed under the **MIT License**.

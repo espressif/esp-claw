@@ -1,0 +1,79 @@
+---
+title: Configuration & Kconfig
+description: Build-time defaults, NVS precedence, per-component apply semantics, /api/config protocol, and Kconfig options.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import { LinkCard } from 'starlight-theme-nova/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+`edge_agent` uses `menuconfig` (`sdkconfig`) for build-time defaults and persists runtime edits in the NVS `app` namespace. Read precedence is **NVS component record → build defaults** (each component stores a complete versioned record with a revision). Coordination lives in <LinkToSource relativePath="application/edge_agent/components/app_config/app_config.c" />.
+
+<Aside title="Understanding precedence and status">
+  **Saved and active settings are reported separately; they can differ while awaiting a reboot or after an apply failure.**
+
+  Legacy per-field NVS keys from older firmware are ignored and never deleted automatically; restore a compatible NVS backup before downgrading.
+</Aside>
+
+<LinkCard href="@lang/guides/web-console" title="Web Console" description="Inspect system status and change runtime settings from a browser" />
+
+## Native Services & Format
+
+IM backends use independent `telegram_enabled`, `qq_enabled`, `feishu_enabled`, and `wechat_enabled` switches applied at runtime. Lua modules are chosen by build-time Kconfig; every compiled module registers at boot and has no Web switch.
+
+## Component Settings & Apply Behavior
+
+Fields, defaults, capacities, and validation live per component in <LinkToSource relativePath="application/edge_agent/components/app_config/app_config_catalog.c" />:
+
+| Domain | Apply Behavior |
+| --- | --- |
+| `wifi` | Tests the new STA connection before saving; keeps prior AP during test and restores on 20 s failure |
+| `llm` | Applies on the next Agent iteration; in-flight calls retain their original snapshot |
+| `im.telegram`, `im.qq`, `im.feishu`, `im.wechat` | Updates channels independently; disabling frees backend resources |
+| `web_search`, `http_policy` | Applies on the next call; in-flight calls keep their snapshot |
+| `scheduler`, `time_sync`, `mcp_server` | Starts or stops native services immediately at runtime |
+| `time` | Updates POSIX timezone and recalculates schedule triggers |
+| `skills_lab` | Skills Lab sign-in state (access token is secret; clearing signs out immediately) |
+
+- When `web_search` or `http` Lua modules are excluded at build time, edits save as `saved` (inactive) until rebuilt with those modules enabled.
+- Disabling Scheduler retains definitions and checkpoints; disabling MCP retains registered exports (initial boot still requires script registration).
+
+## HTTP Configuration API (`/api/config`)
+
+`GET /api/config?groups=time` reads groups or component IDs (such as `groups=im.qq`); `_meta.providers` reports saved and active revisions, availability, and state. Submit changed fields only along with `_revisions` (stale revisions or concurrent operations return `409`). Values use strings (`"true"` / `"false"` for booleans), and secret fields mask as `********` (omit when unchanged, send `""` to clear).
+
+```sh
+curl 'http://esp-claw.local/api/config?groups=time'
+curl -H 'Content-Type: application/json' -d '{"time_timezone":"UTC0","_revisions":{"time":3}}' http://esp-claw.local/api/config
+curl 'http://esp-claw.local/api/config/operations?operation_id=12'
+```
+
+- `202` means accepted only; poll `/api/config/operations` until `done: true` and inspect `ok` and per-component states (`applied`, `applying`, `requires_restart`, `saved`, `failed`, `unavailable`).
+- Multi-component updates run sequentially and stop on the first failure; failed runtime updates retain the prior record and attempt rollback. Corrupt component records leave other settings readable until replaced or restored.
+
+## Wi‑Fi CLI
+
+`wifi --set --ssid <ssid> --password <password>` uses the same async handler and prints an operation ID (append `--apply` to block until completion). `wifi --status` reports runtime/saved settings and `wifi --scan` lists APs. Web and CLI edits share serialization and revisions.
+
+## Resource & Diagnostic Parameters
+
+Edits allocate temporary per-component buffers without a permanent management task; HTTP JSON streams through a fixed 512 B buffer (32 entries/page default, 64 max). Default HTTP task stack is 12 KiB with up to 6 HTTP clients and 2 WebSocket clients, adjustable via the compile-time options below.
+
+## Compile-Time Kconfig Options
+
+Set via `idf.py menuconfig` → `(Top)` → `App Config` and `IM Backends` (requires rebuild):
+
+| Option | Purpose |
+| --- | --- |
+| `APP_SYSTEM_UI_ENABLE` | Enables the LVGL System UI (Launcher and status bar, available on LCD boards) |
+| `APP_ENABLE_CLI`, `APP_EVENT_ROUTER`, `APP_SCHEDULER`, `APP_TIME_SYNC`, `APP_MCP_SERVER` | Toggle serial Console, Event Router, Scheduler, time sync, and MCP server |
+| `APP_MCP_DEVELOPMENT`, `APP_MCP_STACK_PSRAM` | Enable LAN MCP dev tools; place the 12 KiB MCP HTTP stack in PSRAM |
+| `APP_LUA_MODULE_*`, `APP_LUA_DRIVER_*` | Select Lua modules and hardware drivers compiled into firmware |
+| `CLAW_LUA_LOG_BYTES`, `CLAW_LUA_CONSOLE_OUTPUT`, `CLAW_LUA_NATIVE_RESERVE_BYTES` | Job log ring capacity, serial log mirroring, and native buffer reserve (512 KiB default on PSRAM boards) |
+| `CLAW_IM_*` | Select compiled IM backends (QQ, Feishu, Telegram, WeChat, Local/Web IM) |
+| `APP_HTTP_TASK_STACK`, `APP_HTTP_MAX_CLIENTS`, `APP_HTTP_WS_CLIENTS`, `HTTP_MAX_UPLOAD_SIZE` | Web Console HTTP stack (12288 B default), client limits (6 / 2 WS), and upload cap |
+| `APP_PKG_SERVER_URL` | Skills Lab package store endpoint |
+
+<Aside type="caution" title="Security note">
+  Configuration responses and NVS contain secret tokens. Never publish exported config dumps or raw NVS partitions.
+</Aside>

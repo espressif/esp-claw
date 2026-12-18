@@ -1,0 +1,103 @@
+---
+title: Breadboard DIY (Optional)
+description: Hardware BOM and assembly steps for the ESP32-S3-DevKitC-1 breadboard version of ESP-Claw.
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import { LinkCard } from 'starlight-theme-nova/components';
+
+import ESP32S3DevKitC1Png from "@/assets/images/esp32-s3-devkitc-1-v1.1-isometric.png?url";
+import ESP32S3DevKitC1WebP from "@/assets/images/esp32-s3-devkitc-1-v1.1-isometric.webp?url";
+import BreadboardPng from "@/assets/images/breadboard-400.png?url";
+import BreadboardWebP from "@/assets/images/breadboard-400.webp?url";
+import Ws2812Png from "@/assets/images/ws2812.png?url";
+import Ws2812WebP from "@/assets/images/ws2812.webp?url";
+import ClawBreadboardPng from "@/assets/images/claw-breadboard.png?url";
+import ClawBreadboardWebP from "@/assets/images/claw-breadboard.webp?url";
+
+The breadboard build requires a qualifying ESP32-S3 board, one or more breadboards, and optional peripherals. If you already use a supported off-the-shelf dev board, skip directly to [Flash & First Setup](@lang/get-started/flash-and-setup).
+
+## Required Materials
+
+### ESP32-S3 Dev Board
+
+ESP32-S3 variants use suffixes like `N8R8` and `N4R2`, where `N` indicates Flash size and `R` indicates PSRAM size. ESP-Claw requires **at least 8 MB Flash and 8 MB PSRAM**.
+
+<picture>
+    <source srcset={ESP32S3DevKitC1WebP} type="image/webp" />
+    <img src={ESP32S3DevKitC1Png} alt="ESP32-S3-DevKitC-1" width="50%" style="display: block; margin: 0 auto;" />
+</picture>
+
+**We recommend the official Espressif ESP32-S3-DevKitC-1** (`1-N8R8` variant; models marked with `U` are not recommended):
+
+<LinkCard title="Espressif sample purchase channels" href="https://www.espressif.com/en/contact-us/get-samples" description="Order ESP32-S3-DevKitC-1 through Espressif official channels" />
+<LinkCard title="ESP32-S3-DevKitC-1 on Espressif Taobao store" href="https://item.taobao.com/item.htm?id=653155344338" description="Select: 1-N8R8 (models marked with U are not recommended)" />
+
+### Breadboard and Wires
+
+<picture>
+    <source srcset={BreadboardWebP} type="image/webp" />
+    <img src={BreadboardPng} alt="Breadboard" width="50%" style="display: block; margin: 0 auto;" />
+</picture>
+
+- **Breadboard**: Prepare a 400-point (or larger) breadboard; keep extra breadboards handy if attaching multiple peripherals.
+- **Wires and Dupont cables**: Prepare enough jumper wires for peripheral connections.
+
+## Optional Peripherals
+
+### Display (ST7789 SPI)
+
+The prebuilt web flasher firmware supports a 2.0-inch ST7789 240x320 SPI color display; other panels typically require software adaptation.
+
+<LinkCard title="2.0-inch TFT ST7789 240x320 SPI display" href="https://item.taobao.com/item.htm?id=851909895424" description="Select: 2.0-inch, 8-pin blue board module, with header pins" />
+
+### USB Camera, Microphone & Speaker
+
+ESP-Claw supports USB-UVC cameras and USB-UAC microphones/speakers. On ESP32-S3, the USB camera must satisfy the requirements in the [USB Stream User Guide](https://docs.espressif.com/projects/esp-iot-solution/en/latest/usb/usb_host/usb_stream.html#id1).
+
+<LinkCard title="USB camera from Espressif Taobao store" href="https://item.taobao.com/item.htm?id=848914354287" description="Meets USB Stream requirements and includes reserved mic/speaker ports" />
+
+If using the Espressif USB camera sample, also prepare an MX1.25 4-pin single-ended male cable for breadboard wiring, plus a microphone and speaker with MX1.25 2-pin connectors.
+
+### WS2812 Strip/Ring & Servo
+
+<picture>
+    <source srcset={Ws2812WebP} type="image/webp" />
+    <img src={Ws2812Png} alt="WS2812" width="30%" style="display: block; margin: 0 auto;" />
+</picture>
+
+- **WS2812 strip/ring**: Beyond the onboard WS2812 LED, you can attach an external ring (such as [the demo model](https://detail.tmall.com/item.htm?id=994762490273&skuId=6139364670619)). Avoid overly long strips due to USB power limits.
+- **Servo**: Standard 5V hobby servos work (such as [this model](https://item.taobao.com/item.htm?id=1016474722460)).
+
+## Assembly Steps
+
+<picture>
+    <source srcset={ClawBreadboardWebP} type="image/webp" />
+    <img src={ClawBreadboardPng} alt="ESP-Claw Breadboard" style="display: block; margin: 0 auto;" />
+</picture>
+
+<Steps>
+
+1. **Mount the dev board**
+
+   Seat ESP32-S3-DevKitC-1 in the center of the breadboard, leaving one empty column on each side for jumper wires.
+
+2. **Connect the display (optional)**
+
+   Wire the ST7789 display as illustrated above, ensuring display power connects to **3V3**.
+
+3. **Connect the USB camera and audio (optional)**
+
+   Connect ESP32-S3 **GPIO20** (`D+`) and **GPIO19** (`D-`) to the USB camera, with power from the **5V** pin. On the Espressif camera sample, the 2-pin header near the USB port connects the speaker and the opposite 2-pin header connects the microphone.
+
+4. **Connect the WS2812 strip/ring (optional)**
+
+   Take power from **5V** and connect `DATA IN` to **GPIO14**.
+
+5. **Connect the servo (optional)**
+
+   Take power from **5V** and connect the PWM signal wire to **GPIO47**.
+
+</Steps>
+
+<LinkCard title="Next step: Flash & First Setup" href="@lang/get-started/flash-and-setup" description="Once assembled, flash ESP-Claw firmware directly from your browser" />

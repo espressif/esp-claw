@@ -1,0 +1,38 @@
+---
+title: Agent 核心、记忆与 Skill 目录
+description: Rust AgentSystem、C ABI 桥接、记忆上下文与持久化边界，以及统一 Skill 注册表。
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+相关源码与工程文档：<LinkToSource relativePath="agent-framework/crates/claw-cabi/include/claw_agent.h" /> · <LinkToSource relativePath="agent-framework/docs/architecture/overview.md" /> · <LinkToSource relativePath="components/runtime/agent_host/include/agent_host.h" />
+
+## Rust Agent Core 与 `agent_host`
+
+ESP-Claw 的 Agent 推理核心由 `agent-framework/` 中的 Rust workspace 实现，通过 `claw_agent.h` 静态库接口嵌入 ESP-IDF 固件：
+
+- **Rust `AgentSystem`**：负责 Session Actor 模型、模型上下文构建、LLM 流式请求、工具调用循环、子 Agent 调度与持久化。
+- **固定固件工具集**：C ABI 向模型固定注册 3 个 Lua 工具（`lua_exec`、`lua_run`、`lua_jobs`）以及 Rust 框架自带的 Skill、对话与子 Agent 工具。具体硬件与业务 API 全部留在 Lua 模块内按需发现和组合，避免工具 schema 膨胀。
+- **Session 事件流（`agent_host`）**：`agent_host` 作为唯一的原生 Session 事件流消费者，维护已接受 Turn 的回复目标路由，并分别上抛输出文本、待审批请求、错误与关闭事件。Lua 脚本参数无法伪造或劫持当前正在执行的会话控制权。
+
+Rust 内部的并发、工具与状态机设计详见 <LinkToSource relativePath="agent-framework/docs/architecture/concurrency-model.md" />。
+
+## 记忆引擎与持久化边界
+
+源码：<LinkToSource relativePath="agent-framework/crates/claw-memory/" /> · <LinkToSource relativePath="agent-framework/docs/architecture/memory-model.md" />
+
+记忆系统由三个 Rust crate 协同负责：`claw-memory` 定义记忆领域结构，`claw-context` 为每次 LLM 请求组装有界上下文视图，`claw-persistence` 负责落盘读写。
+
+- **清晰分层**：会话记录（Transcript）、人设档案（`user.md`/`soul.md`/`identity.md`）与长期记忆（`memory_records.jsonl`）各自独立，均不属于 Lua VM 的内存状态；结束 Lua 任务或关闭事件流不会删除会话历史。
+- **中断保护**：被强制中断的工具调用记录为完成状态未知，不会在恢复时盲目重放有副作用的操作。
+- **无损错误处理**：Schema 拥有者严格区分“文件不存在”、“数据损坏”、“版本不支持”与“I/O 故障”，绝不通过直接删除用户存储来掩盖加载错误。
+
+## 统一 Rust Skill 目录与激活机制
+
+源码：<LinkToSource relativePath="components/lua_modules/lua_module_skill/" /> · <LinkToSource relativePath="agent-framework/crates/claw-skill/README.md" />
+
+Rust `claw-skill` 拥有全系统唯一的 Skill 注册表，Agent、串口 CLI 与 Lua `skill` 模块通过 `claw_agent.h` 共用同一份目录视图：
+
+- **扫描顺序与优先级**：启动时先扫描 DATA `skills/`，再扫描 SYSTEM `skills/`；同 ID 时用户 DATA 包优先覆盖固件包，SYSTEM 包始终只读。
+- **按需激活机制**：激活 Skill 时框架仅把展开 `{CUR_SKILL_DIR}` 后的文档文本作为工具结果送入上下文，**不注册新工具、不修改 Lua 模块列表、不授予额外权限**。
+- **热刷新与上限**：`skill.publish` / `skill.remove` 校验或变更 DATA 包后会立即刷新共享目录；仅在外部直接改文件后需要调用 `skill_reload`（或串口 `skill --reload`）。单个源文档、展开后文档与目录输出上限为 **64 KiB**，注册表最多容纳 **64 项**（初始扫描失败会阻止 Agent 初始化，重新扫描失败则保留旧快照）。

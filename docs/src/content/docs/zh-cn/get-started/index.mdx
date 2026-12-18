@@ -1,0 +1,52 @@
+---
+title: 你好👋，欢迎使用 ESP-Claw！
+description: 面向物联网设备的「聊天造物」AI 智能体框架，在乐鑫芯片本地完成感知、推理与执行闭环。
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import { LinkCard } from 'starlight-theme-nova/components';
+
+import ClawAnimationUrl from "@/assets/logos/claw-animation.svg?url";
+
+<img src={ClawAnimationUrl} alt="ESP-Claw" width="42%" style="display: block; margin: 0 auto;" />
+
+**ESP-Claw** 是乐鑫推出的面向物联网设备的 **Chat Coding（聊天造物）** 式 AI 智能体框架，以自然语言对话定义设备行为，在乐鑫芯片上本地完成感知、推理、决策与执行的完整闭环。
+
+<CardGrid stagger>
+  <Card title="聊天即造物" icon="comment">
+    通过 IM 聊天 + Lua 动态加载定义设备行为，经验证的逻辑可固化为本地确定性规则，离线也能稳定运行
+  </Card>
+  <Card title="事件驱动" icon="random">
+    传感器、定时器和消息事件触发本地路由，已知模式毫秒级响应，复杂场景调用 LLM 云边协同
+  </Card>
+  <Card title="MCP 双向互联" icon="puzzle">
+    同时支持 MCP Server 与 MCP Client，既能调用外部工具服务，也能向外部 AI / IDE 开放设备能力
+  </Card>
+  <Card title="本地隐私记忆" icon="document">
+    结构化档案与长期记忆直接保存在设备存储中，轻量标签检索，隐私不上云
+  </Card>
+</CardGrid>
+
+## ESP-Claw vs 传统 IoT
+
+| 维度 | 传统 IoT（云中心化） | ESP-Claw（边缘 AI） |
+| --- | --- | --- |
+| 处理逻辑 | 预设静态规则（If-This-Then-That） | LLM 动态决策 + Lua 确定性规则 |
+| 执行引擎 | 单一规则引擎 | Rust Agent Core + Lua Runtime + Event Router |
+| 控制中心 | 云端服务器 | 边缘节点（ESP 芯片） |
+| 设备协议 | MQTT / Matter / 私有 SDK | 标准 MCP 互联 + 多协议适配 |
+| 记忆管理 | 云端数据存储 | 本地结构化记忆（JSONL + 档案） |
+| 交互方式 | 专用 App / 控制面板 | IM（Telegram / QQ / 飞书 / 微信）与 Web 控制台 |
+
+## 选择你的入口
+
+<CardGrid>
+  <LinkCard title="🚀 我刚拿到硬件，想直接体验" href="@lang/get-started/hardware" description="查看芯片与开发板要求 → 浏览器一键烧录 → 10 分钟上手聊天造物" />
+  <LinkCard title="🧩 我想写脚本、Skill 或设备 App" href="@lang/guides/lua-scripting" description="无需搭建 C/Rust 编译环境，用 Lua、Router 规则和 MCP 扩展设备能力" />
+  <LinkCard title="🛠️ 我要从源码编译或适配新开发板" href="@lang/develop/build-from-source" description="配置 ESP-IDF 与 Rust 工具链、了解系统架构、扩展原生模块" />
+  <LinkCard title="📚 我要查配置项、CLI 或 API" href="@lang/reference/configuration" description="NVS/Kconfig 配置、串口 Console、Lua 模块与 C API 参考手册" />
+</CardGrid>
+
+## 社区与开发计划
+
+ESP-Claw 处于活跃开发中，欢迎提交 Issue 反馈问题或发起 PR 贡献代码。也可以通过[在线问卷](https://fcn5wbhnyubf.feishu.cn/share/base/form/shrcndYcjbGFY1ymttTSyYoGIPh)告诉我们你的想法，或在 [TODO List](https://fcn5wbhnyubf.feishu.cn/wiki/SRlgwWUYei4WmykU8uMcUtzTnFf?table=tblWSgzWcyW7jv7B&view=vewaP9B0KX) 为关注的功能投票。

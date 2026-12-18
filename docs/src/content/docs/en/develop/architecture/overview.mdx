@@ -1,0 +1,87 @@
+---
+title: Architecture Overview
+description: Layered architecture, responsibility boundaries, repository layout, and LikeC4 views of ESP-Claw.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+ESP-Claw combines a **Rust Agent Core**, **ESP-IDF C native services**, and a **unified Lua 5.5 workflow runtime**, balancing LLM reasoning flexibility with deterministic local execution on resource-constrained chips.
+
+## System Diagram
+
+```d2
+direction: right
+
+ingress: "IM / Web / Console / Scheduler / Hardware" {
+  shape: rectangle
+}
+router: "Event Router\n(Bounded Queue & Rules)" {
+  shape: rectangle
+}
+agent: "Rust Agent Core\n(Session / Memory / Tools)" {
+  shape: rectangle
+}
+lua: "Lua 5.5 Runtime\n(lua_exec / lua_run / lua_jobs)" {
+  shape: rectangle
+}
+services: "C Native Services & Hardware\n(IM / HTTP / MCP / Scheduler / Board)" {
+  shape: rectangle
+}
+
+ingress -> router: "Typed Events"
+router -> lua: "run_script (Deterministic)"
+router -> agent: "agent_input (Dynamic AI)"
+agent -> lua: "3 Fixed Lua Tools"
+lua -> services: "Typed Modules (require)"
+agent -> router: "out_message"
+router -> ingress: "im_send"
+```
+
+## Core Abstraction Boundaries
+
+| Layer | Responsibility | Ownership & Lifecycle | Interface |
+| --- | --- | --- | --- |
+| **Rust Agent Core** | Session actors, bounded context, LLM loop, memory, sub-agents | Owned by the host Agent service for app lifetime | Exposed via `claw_agent.h` C ABI |
+| **C Native Services** | Hold persistent state (IM gateway, Router, Scheduler, MCP, App service, hardware) | Created, started, and stopped by the app composition root | Explicit C APIs; lend borrowed handles to Lua modules |
+| **Lua Modules** | Expose typed script APIs (`agent`, `im`, `storage`, `http`, drivers) | Registered before runtime start; frozen afterward | Loaded via `require("name")` |
+| **Lua Scripts & Rules** | Deterministic workflow orchestration and millisecond local reactions | Stored in DATA; hot-reloadable at runtime | Run by Agent tools, Router, Apps, or Console |
+| **Skills** | On-demand instructions, API specs, and bundled scripts for the Agent | Loaded into context only; **never grant modules or permissions** | Managed by the shared Rust Skill registry |
+| **Device Apps** | Standalone interactive apps with `launcher.json` (can claim display) | Started/stopped via Launcher or MCP through App service | Isolated Lua job; hardware auto-released on exit |
+
+## Repository Source Map
+
+```text
+application/edge_agent/                 # Main firmware application & boards/; main/ is the composition root
+application/mcp_server_point/           # Standalone network-only MCP server firmware
+agent-framework/crates/                 # Rust Agent Core, memory, tools, skills & C ABI
+components/
+├── foundation/                         # Utilities, paths, lifecycle, NVS & hardware registry
+├── runtime/                            # Lua runtime, Agent host service & App registry
+├── network/                            # Connectivity, transport & protocol clients
+├── media/                              # Audio, display, camera & rendering
+├── ui/                                 # LVGL System UI, Launcher & Console REPL
+├── build_support/                      # Lua & Skill build-time resource packaging
+├── compat/                             # External dependency overrides
+└── lua_modules/                        # 50 typed Lua modules, drivers & READMEs
+docs/                                   # Paired English / Chinese documentation site
+pages/architecture/                     # LikeC4 interactive architecture models & local viewer
+```
+
+- Directory groups express source ownership rather than separate OS processes.
+- For deep Rust workspace internals, see <LinkToSource relativePath="agent-framework/docs/README.md" />.
+
+## Interactive Architecture Diagrams (LikeC4)
+
+<LinkToSource relativePath="pages/architecture/" /> maintains nine interactive LikeC4 views (see [Contributing & Roadmap](@lang/develop/contributing#interactive-architecture-diagrams-likec4) to preview and validate locally):
+
+| View | Coverage |
+| --- | --- |
+| System Overview | Users, IM platforms, browsers, MCP clients, ESP-Claw, LLMs, and hardware |
+| Component Ownership | Eight component groups, shared foundations, Lua modules, and Rust boundaries |
+| Runtime Modules | Composition root wiring, borrowed handles, event bridges, and Agent calls |
+| Agent Message Flow | Default IM text ingress, 3 Lua tools, and complete reply output |
+| Web IM Flow | Direct session submission, streamed text, collapsible tool steps, and history sync |
+| Events & Automation | Scheduler, time-sync callbacks, explicit events, and Router action types |
+| Apps & Skills | Independent App registry, shared Rust Skill registry, and package storage |
+| Storage Layers | SYSTEM, DATA, NVS, writers/readers, and scoped temporary result files |
+| Build & Packaging | Board overlays, component resources, generated Skills, and DATA seeds |
