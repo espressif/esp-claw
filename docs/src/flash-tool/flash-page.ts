@@ -14,8 +14,6 @@ const ERASE_PROGRESS_TARGET_AT_60S = 0.8;
 const ERASE_PROGRESS_MAX_SIMULATED = 95;
 const ERASE_PROGRESS_TICK_MS = 200;
 
-const FIRMWARE_SITE_URL = import.meta.env.PUBLIC_FIRMWARE_SITE_URL ?? "https://esp-claw.com/versions";
-
 // ── Types ────────────────────────────────────────────────────────────────────
 
 /** Stub-only APIs exist on EspStubLoader but are not exported by the package. */
@@ -49,19 +47,7 @@ type FirmwareRecord = {
 
 type BoardsTree = Record<string, Record<string, Record<string, Record<string, FirmwareRecord>>>>;
 
-type VersionEntry = {
-  commit_timestamp?: string;
-  boards: BoardsTree;
-};
-
-type MergedDb = Record<string, Record<string, VersionEntry>>;
-
-type MasterFirmwareDb = Record<string, BoardsTree>;
-
-type TaggedVersionsDb = Record<string, Record<string, {
-  commit_timestamp: string;
-  boards: BoardsTree;
-}>>;
+type FirmwareDb = Record<string, BoardsTree>;
 
 type Strings = {
   connectBtn: string;
@@ -148,9 +134,6 @@ type Strings = {
   terminalLabel: string;
   chooseApplicationLabel: string;
   chooseApplicationPlaceholder: string;
-  chooseVersionLabel: string;
-  chooseVersionPlaceholder: string;
-  versionMaster: string;
   advancedSettingsLabel: string;
   eraseFlashBeforeFlash: string;
   partitionSelectionHint: string;
@@ -160,14 +143,12 @@ type Strings = {
   downloadReady: string;
   downloadError: string;
   flashingPartition: string;
-  loadingVersions: string;
-  loadVersionsError: string;
 };
 
 type BootData = {
   lang: string;
-  firmwareDb: MasterFirmwareDb;
-  masterRef: string;
+  firmwareDb: FirmwareDb;
+  currentRef: string;
   strings: Strings;
   boardsHref: string;
 };
@@ -231,7 +212,6 @@ const els = {
   selectionCard: must("selection-card"),
   selectionFields: must("selection-fields"),
   appSelect: must<HTMLSelectElement>("app-select"),
-  versionSelect: must<HTMLSelectElement>("version-select"),
   chipSelect: must<HTMLSelectElement>("chip-select"),
   brandSelect: must<HTMLSelectElement>("brand-select"),
   boardSelect: must<HTMLSelectElement>("board-select"),
@@ -319,9 +299,7 @@ const state = {
     flashSizeMb: null,
     psramSizeMb: null,
   } as DeviceInfo,
-  mergedDb: {} as MergedDb,
   selectedApp: null as string | null,
-  selectedVersion: null as string | null,
   selectedChip: null as string | null,
   selectedBrand: null as string | null,
   selectedBoardId: null as string | null,
@@ -371,15 +349,10 @@ async function init() {
     els.connectBtn.disabled = true;
   }
 
-  buildMergedDb();
-  await loadTaggedVersions();
-
   const appKeys = getAppKeys();
   state.selectedApp = appKeys[0] ?? null;
-  state.selectedVersion = "master";
 
   renderAppOptions();
-  renderVersionOptions();
   renderChipOptions();
   refreshBoards();
   updatePartitionSelectionUi();
@@ -388,16 +361,6 @@ async function init() {
 
   els.appSelect.addEventListener("change", () => {
     state.selectedApp = els.appSelect.value || null;
-    state.selectedVersion = "master";
-    state.selectedChip = null;
-    state.selectedBrand = null;
-    state.selectedBoardId = null;
-    renderVersionOptions();
-    renderChipOptions();
-    refreshBoards();
-  });
-  els.versionSelect.addEventListener("change", () => {
-    state.selectedVersion = els.versionSelect.value || null;
     state.selectedChip = null;
     state.selectedBrand = null;
     state.selectedBoardId = null;
@@ -471,58 +434,16 @@ function must<T extends HTMLElement = HTMLElement>(id: string): T {
   return el as T;
 }
 
-// ── Data merging ─────────────────────────────────────────────────────────────
-
-function buildMergedDb() {
-  const db: MergedDb = {};
-  for (const [app, boards] of Object.entries(boot.firmwareDb)) {
-    if (!db[app]) db[app] = {};
-    db[app]["master"] = { boards };
-  }
-  state.mergedDb = db;
-}
-
-async function loadTaggedVersions() {
-  if (!FIRMWARE_SITE_URL) return;
-  try {
-    const resp = await fetch(`${FIRMWARE_SITE_URL}/versions.json`);
-    if (!resp.ok) return;
-    const tagged = (await resp.json()) as TaggedVersionsDb;
-    for (const [app, versions] of Object.entries(tagged)) {
-      if (!state.mergedDb[app]) state.mergedDb[app] = {};
-      for (const [refs, entry] of Object.entries(versions)) {
-        state.mergedDb[app][refs] = {
-          commit_timestamp: entry.commit_timestamp,
-          boards: entry.boards,
-        };
-      }
-    }
-  } catch {
-    // versions unavailable, continue with master only
-  }
-}
+// ── Data accessors ───────────────────────────────────────────────────────────
 
 function getAppKeys(): string[] {
-  return Object.keys(state.mergedDb).sort();
-}
-
-function getVersionKeys(): string[] {
-  const app = state.selectedApp;
-  if (!app || !state.mergedDb[app]) return [];
-  const keys = Object.keys(state.mergedDb[app]);
-  keys.sort((a, b) => {
-    if (a === "master") return -1;
-    if (b === "master") return 1;
-    return b.localeCompare(a);
-  });
-  return keys;
+  return Object.keys(boot.firmwareDb).sort();
 }
 
 function getCurrentBoardsTree(): BoardsTree {
   const app = state.selectedApp;
-  const version = state.selectedVersion;
-  if (!app || !version) return {};
-  return state.mergedDb[app]?.[version]?.boards ?? {};
+  if (!app) return {};
+  return boot.firmwareDb[app] ?? {};
 }
 
 function getChipKeys(): string[] {
@@ -617,25 +538,6 @@ function renderAppOptions() {
     if (appKey === state.selectedApp) option.selected = true;
     els.appSelect.appendChild(option);
   }
-}
-
-function renderVersionOptions() {
-  els.versionSelect.innerHTML = "";
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = s.chooseVersionPlaceholder;
-  placeholder.selected = !state.selectedVersion;
-  els.versionSelect.appendChild(placeholder);
-
-  for (const versionKey of getVersionKeys()) {
-    const option = document.createElement("option");
-    option.value = versionKey;
-    option.textContent = versionKey === "master" ? `master (${boot.masterRef})` : versionKey;
-    if (versionKey === state.selectedVersion) option.selected = true;
-    els.versionSelect.appendChild(option);
-  }
-
-  els.versionSelect.disabled = !state.selectedApp;
 }
 
 function renderChipOptions() {
@@ -912,7 +814,6 @@ function renderPartitionList() {
 
   const listKey = [
     state.selectedApp,
-    state.selectedVersion,
     state.selectedBoardId,
     state.selectedConsoleOutput,
   ].join(":");
@@ -1379,10 +1280,6 @@ function mergePartitionFiles(files: Array<{ offset: number; data: Uint8Array }>)
 }
 
 function resolveFileUrl(urlPath: string): string {
-  if (urlPath.startsWith("http://") || urlPath.startsWith("https://")) return urlPath;
-  if (state.selectedVersion && state.selectedVersion !== "master" && FIRMWARE_SITE_URL) {
-    return `${FIRMWARE_SITE_URL}${urlPath}`;
-  }
   return urlPath;
 }
 
@@ -1750,7 +1647,7 @@ function buildMergedFirmwareFileName(
   consoleOutput: string | null,
 ) {
   const app = state.selectedApp ?? "firmware";
-  const version = state.selectedVersion ?? "master";
+  const version = boot.currentRef || "firmware";
   const consoleName = consoleOutput ?? "console";
   return [
     sanitizeFileNamePart(app),

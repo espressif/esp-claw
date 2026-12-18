@@ -6,6 +6,7 @@ import {
   type Lang,
 } from "@/site/locales";
 import type { ChromeStrings } from "@/site/chrome-i18n";
+import VersionSwitcher from "@/components/VersionSwitcher.astro";
 import { Languages, ArrowRight, Menu, X, ChevronDown } from "@lucide/astro";
 import logoRaw from "@/assets/logos/logo.svg?raw";
 import EspressifLogo from "@/assets/logos/espressif-logo.svg";
@@ -525,6 +526,7 @@ const currentLocaleLabel =
           >
         </div>
         <div class="nav-right">
+          <VersionSwitcher lang={lang} variant="site" />
           <details class="lang-switcher">
             <summary>
               <Languages class="lang-switcher-icon" />
@@ -591,6 +593,7 @@ const currentLocaleLabel =
             >
               {chrome.navGitHub}
             </a>
+            <VersionSwitcher lang={lang} variant="site-mobile" />
             <details class="mobile-nav-locale">
               <summary>
                 <span class="mobile-nav-locale-label">
