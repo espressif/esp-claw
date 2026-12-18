@@ -1,0 +1,44 @@
+---
+const { hasSidebar } = Astro.locals.starlightRoute;
+
+import LanguageSelect from "virtual:starlight/components/LanguageSelect";
+import MobileMenuToggle from "virtual:starlight/components/MobileMenuToggle";
+import Search from "virtual:starlight/components/Search";
+import SiteTitle from "virtual:starlight/components/SiteTitle";
+import SocialIcons from "virtual:starlight/components/SocialIcons";
+import ThemeSelect from "virtual:starlight/components/ThemeSelect";
+import VersionSwitcher from "@/components/VersionSwitcher.astro";
+import type { Lang } from "@/site/locales";
+
+const lang: Lang = Astro.currentLocale === "zh-cn" ? "zh-cn" : "en";
+---
+
+<div class="box-border flex h-full items-center gap-2">
+  <div
+    class:list={[
+      "-m-3 overflow-clip p-3",
+      "flex min-w-0",
+    ]}
+  >
+    <SiteTitle />
+  </div>
+  <nav
+    class="flex flex-1 flex-row gap-4 overflow-x-auto py-3 pr-4 pl-4 text-sm font-medium max-md:**:hidden xl:gap-6 xl:pl-6"
+  ></nav>
+  <div class="flex md:max-w-60 md:flex-1 print:hidden">
+    <Search />
+  </div>
+  <div class="hidden items-center gap-2 md:flex print:hidden">
+    <SocialIcons />
+    <VersionSwitcher lang={lang} variant="starlight" />
+    <LanguageSelect />
+    <ThemeSelect />
+  </div>
+  {
+    hasSidebar && (
+      <div class="flex items-center gap-2 md:hidden print:hidden">
+        <MobileMenuToggle />
+      </div>
+    )
+  }
+</div>

@@ -1,10 +1,10 @@
 ---
 import SiteShell from "@/layouts/SiteShell.astro";
 import firmwareDb from "@/flash-tool/firmware.json";
-import firmwareMeta from "@/flash-tool/firmware-meta.json";
 import type { Lang } from "@/site/locales";
 import { localeHref } from "@/site/locales";
 import { getChromeStrings } from "@/site/chrome-i18n";
+import { CURRENT_DOC_REF } from "@/site/versions";
 import { getStrings } from "@/flash-tool/i18n";
 
 import Zap from "@lucide/astro/icons/zap";
@@ -13,6 +13,7 @@ import Unplug from "@lucide/astro/icons/unplug";
 import SquareTerminal from "@lucide/astro/icons/square-terminal";
 import Box from "@lucide/astro/icons/box";
 import ArrowUpRight from "@lucide/astro/icons/arrow-up-right";
+import Info from "@lucide/astro/icons/info";
 
 export function getStaticPaths() {
   return [{ params: { lang: "en" } }, { params: { lang: "zh-cn" } }];
@@ -41,10 +42,13 @@ const quickLinks = [
   },
 ];
 
+const [versionBannerBefore, versionBannerAfter = ""] =
+  s.versionSwitchBanner.split("{ref}");
+
 const flashBootJson = JSON.stringify({
   lang,
   firmwareDb,
-  masterRef: firmwareMeta.masterRef,
+  currentRef: CURRENT_DOC_REF,
   strings: s,
   boardsHref,
 }).replace(/</g, "\\u003c");
@@ -179,6 +183,39 @@ const flashBootJson = JSON.stringify({
       background: rgba(248, 113, 113, 0.08);
       border: 1px solid rgba(248, 113, 113, 0.2);
       color: #f87171;
+    }
+
+    .version-notice-banner {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      margin-bottom: 1.25rem;
+      padding: 0.75rem 1rem;
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-size: 0.875rem;
+      line-height: 1.5;
+    }
+
+    .version-notice-icon {
+      width: 1.05rem;
+      height: 1.05rem;
+      color: var(--accent-soft);
+      flex-shrink: 0;
+    }
+
+    .version-notice-ref {
+      display: inline-block;
+      padding: 0.1rem 0.45rem;
+      border-radius: var(--radius-sm);
+      background: var(--accent-dim);
+      border: 1px solid var(--border-accent);
+      color: var(--text-primary);
+      font-family: "IBM Plex Mono", "JetBrains Mono", ui-monospace, monospace;
+      font-size: 0.82rem;
+      font-weight: 600;
     }
 
     .connect-bar {
@@ -1186,6 +1223,13 @@ const flashBootJson = JSON.stringify({
       ))}
     </div>
 
+    <div class="version-notice-banner" role="status">
+      <Info class="version-notice-icon" aria-hidden="true" />
+      <span>
+        {versionBannerBefore}<code class="version-notice-ref">{CURRENT_DOC_REF}</code>{versionBannerAfter}
+      </span>
+    </div>
+
     <div class="unsupported-banner" id="unsupported-banner">
       {s.webSerialUnsupported}
     </div>
@@ -1233,11 +1277,6 @@ const flashBootJson = JSON.stringify({
         <div class="selection-fields" id="selection-fields">
           <label class="section-label" for="app-select">{s.chooseApplicationLabel}</label>
           <select id="app-select"></select>
-
-          <label class="section-label" for="version-select" style="margin-top: 1rem;">
-            {s.chooseVersionLabel}
-          </label>
-          <select id="version-select"></select>
 
           <label class="section-label" for="chip-select" style="margin-top: 1rem;">{s.chooseChipLabel}</label>
           <select id="chip-select"></select>
