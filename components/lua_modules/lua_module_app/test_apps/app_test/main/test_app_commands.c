@@ -382,4 +382,60 @@ TEST_CASE("agent can start, switch and stop desktop Apps cleanly", "[app][deskto
     TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_stop(s_fixture.apps, APP_TEST_UI_APP, &mcp, stopped_id, sizeof(stopped_id)));
     TEST_ASSERT_EQUAL_STRING(APP_TEST_UI_APP, stopped_id);
     assert_job_status_for(mcp_job, &mcp, CLAW_LUA_JOB_STOPPED);
+
+    // Agent can inspect failed desktop App jobs with app.status(job_id); running Apps and MCP scripts get denied.
+    const char *fail_app = "fail_status_test";
+    char fail_dir[APP_TEST_PATH_BYTES];
+    make_dir(s_fixture.apps_root, fail_app);
+    join_path(fail_dir, s_fixture.apps_root, fail_app);
+    static const char fail_manifest[] = "{\"schema_version\":1,\"id\":\"fail_status_test\",\"display_name\":\"Fail Test\",\"entry\":\"main.lua\"}";
+    static const char fail_entry[] = "error('boom_status_err')";
+    write_file(fail_dir, &(app_test_file_t) {
+        "launcher.json", (const uint8_t *)fail_manifest, (const uint8_t *)fail_manifest + strlen(fail_manifest)
+    });
+    write_file(fail_dir, &(app_test_file_t) {
+        "main.lua", (const uint8_t *)fail_entry, (const uint8_t *)fail_entry + strlen(fail_entry)
+    });
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_publish(s_fixture.apps, fail_app));
+
+    claw_lua_request_t agent_status_check = {
+        .code = "local app = require('app')\n"
+        "local s = assert(app.start('fail_status_test'))\n"
+        "local st\n"
+        "for _ = 1, 50 do\n"
+        "    st = assert(app.status(s.job_id))\n"
+        "    if st.status ~= 'queued' and st.status ~= 'running' then break end\n"
+        "    require('thread').ipc.wait({'cancel'}, 20)\n"
+        "end\n"
+        "assert(st.status == 'failed' and st.error and type(st.error.message) == 'string' and st.error.message:find('boom_status_err', 1, true))\n"
+        "local ok, err = app.status('missing_job')\n"
+        "assert(not ok and err.code == 'not_found')\n"
+        "return 'ok'",
+    };
+    assert_job_value(&agent_status_check, &s_agent, "\"ok\"");
+
+    claw_lua_request_t mcp_status_denied = {
+        .code = "local ok, err = require('app').status('any_job'); return ok and 'ok' or err.code",
+    };
+    assert_job_value(&mcp_status_denied, &mcp, "\"denied\"");
+
+    const char *denied_app = "status_denied_test";
+    char denied_dir[APP_TEST_PATH_BYTES];
+    make_dir(s_fixture.apps_root, denied_app);
+    join_path(denied_dir, s_fixture.apps_root, denied_app);
+    static const char denied_manifest[] = "{\"schema_version\":1,\"id\":\"status_denied_test\",\"display_name\":\"Denied Test\",\"entry\":\"main.lua\"}";
+    static const char denied_entry[] = "local ok, err = require('app').status('any_job'); assert(not ok and err.code == 'denied'); return 'denied_ok'";
+    write_file(denied_dir, &(app_test_file_t) {
+        "launcher.json", (const uint8_t *)denied_manifest, (const uint8_t *)denied_manifest + strlen(denied_manifest)
+    });
+    write_file(denied_dir, &(app_test_file_t) {
+        "main.lua", (const uint8_t *)denied_entry, (const uint8_t *)denied_entry + strlen(denied_entry)
+    });
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_publish(s_fixture.apps, denied_app));
+    claw_lua_job_id_t denied_job;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, denied_app, NULL, true, desktop, denied_job));
+    assert_job_status_for(denied_job, desktop, CLAW_LUA_JOB_DONE);
+
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_remove(s_fixture.apps, fail_app, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_remove(s_fixture.apps, denied_app, NULL));
 }

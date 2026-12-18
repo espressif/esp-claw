@@ -97,7 +97,11 @@ static bool check_opt_fields_safe(lua_State *L, int index, const char *what, con
         lua_pop(L, 1);
         if (lua_type(L, -1) != LUA_TSTRING || !field_listed(lua_tostring(L, -1), lists)) {
             const char *k = luaL_tolstring(L, -1, NULL);
-            snprintf(err, err_sz, "lvgl %s has unknown option '%s'", what, k ? k : "<unknown>");
+            if (k && field_listed("style", lists) && lua_lvgl_is_style_field_name(k)) {
+                snprintf(err, err_sz, "lvgl %s has unknown option '%s'; put style properties inside opts.style", what, k);
+            } else {
+                snprintf(err, err_sz, "lvgl %s has unknown option '%s'", what, k ? k : "<unknown>");
+            }
             lua_pop(L, 2);
             return false;
         }

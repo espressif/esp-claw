@@ -121,6 +121,23 @@ esp_err_t claw_app_service_stop(claw_app_service_handle_t handle, const char *ap
                                 const claw_execution_context_t *context, char *stopped_id, size_t stopped_size);
 
 /**
+ * @brief Query a desktop App job snapshot JSON by job identifier
+ *
+ * @param[in]  handle    App service handle
+ * @param[in]  job_id    Submitted App job identifier
+ * @param[in]  context   Trusted execution context that owns the App job
+ * @param[out] out_json  Caller-owned JSON snapshot string; release with free()
+ *
+ * @return
+ *       - ESP_OK               On success
+ *       - ESP_ERR_INVALID_ARG  handle, job_id, context, or out_json is NULL/empty
+ *       - ESP_ERR_NOT_FOUND    Matching job not visible in context
+ *       - ESP_ERR_NO_MEM       Out of memory
+ */
+esp_err_t claw_app_service_status(claw_app_service_handle_t handle, const char *job_id,
+                                  const claw_execution_context_t *context, char **out_json);
+
+/**
  * @brief Publish a staged App package in the DATA root when the App is not running
  *
  * @param[in] handle  App service handle

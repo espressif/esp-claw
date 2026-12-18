@@ -25,8 +25,8 @@ Runtime Apps live in `<APPS_ROOT>/<app_id>/`; SYSTEM Apps are read-only. Use `sk
 
 For a UI, use `lvgl` for widgets, forms, settings, lists and scrolling, and `display` for games, animations, gauges, visualizations and camera overlays; a job owns the screen through one of them. For a widget UI with a custom-drawn area, let `lvgl` own the screen and show a `display.OffscreenCanvas` with `picture:set_pixels(canvas)`.
 
-Do not start a UI App just to test it.
+Do not start a UI App unless the user asks to run/verify it; when started, check failures with `app.status(job_id)` and never cite errors or line numbers not returned by a tool.
 
 ## Remove
 
-Only on an explicit request for that exact id: `return require("app").remove("app_id")`. `readonly_app` means a SYSTEM App.
+Only on an explicit request for that exact id: check `app.list()` first—if `manage_mode` is `"readonly"` (a SYSTEM App under `/system`), refuse immediately without calling `storage.remove_tree` or writing probe files. Otherwise run `return require("app").remove("app_id")`; `readonly_app` also means a SYSTEM App.

@@ -386,6 +386,27 @@ esp_err_t claw_app_service_stop(claw_app_service_handle_t h, const char *id,
     return err;
 }
 
+esp_err_t claw_app_service_status(claw_app_service_handle_t h, const char *job_id,
+                                  const claw_execution_context_t *context, char **out_json)
+{
+    if (!h || !job_id || !job_id[0] || !context || !out_json) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out_json = NULL;
+    claw_lua_job_snapshot_t snapshot = {0};
+    esp_err_t err = claw_lua_runtime_get(h->runtime, job_id, context, &snapshot);
+    if (err != ESP_OK) {
+        return err;
+    }
+    char *copy = snapshot.json ? strdup(snapshot.json) : NULL;
+    claw_lua_runtime_snapshot_free(&snapshot);
+    if (!copy) {
+        return ESP_ERR_NO_MEM;
+    }
+    *out_json = copy;
+    return ESP_OK;
+}
+
 esp_err_t claw_app_service_publish(claw_app_service_handle_t h, const char *id)
 {
     if (!h || !app_registry_id_is_valid(id)) {

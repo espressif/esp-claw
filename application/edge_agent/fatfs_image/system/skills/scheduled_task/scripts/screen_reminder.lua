@@ -4,15 +4,41 @@ local time = require("time")
 local DEFAULT_DISPLAY_MS = 3000
 local MAX_DISPLAY_MS = 20000
 local MAX_TEXT_BYTES = 255
+local CHIME_SAMPLE_RATE = 16000
+local CHIME_BYTES = 5760 -- 180 ms of 16-bit mono PCM
+local CHIME_FREQ_HZ = 880
+local CHIME_GAIN = 0.35
+local CHIME_DRAIN_MS = 1000
 
 local text = args and args.text
 local display_ms = args and args.display_ms
+local sound = args and args.sound
 if type(text) ~= "string" or text == "" or #text > MAX_TEXT_BYTES or text:find("\0", 1, true) then
     return nil, { code = "invalid_argument", field = "text", message = "Expected 1 to 255 bytes of reminder text without NUL" }
 end
 if display_ms == nil then display_ms = DEFAULT_DISPLAY_MS end
 if type(display_ms) ~= "number" or display_ms < 1 or display_ms > MAX_DISPLAY_MS or display_ms % 1 ~= 0 then
     return nil, { code = "invalid_argument", field = "display_ms", message = "Expected an integer from 1 to 20000" }
+end
+if sound == nil then sound = false end
+if type(sound) ~= "boolean" then
+    return nil, { code = "invalid_argument", field = "sound", message = "Expected a boolean" }
+end
+
+-- Play a short chime; degrade silently when audio output is unavailable.
+local function play_chime()
+    local ok, played = pcall(function()
+        local audio = require("audio")
+        local ipc = require("thread").ipc
+        local output <close> = assert(audio.open_output({ sample_rate = CHIME_SAMPLE_RATE, channels = 1, bits = 16 }))
+        local buf <close> = assert(ipc.buffer(CHIME_BYTES))
+        audio.pcm.tone(buf, CHIME_BYTES, { sample_rate = CHIME_SAMPLE_RATE, channels = 1, freq_hz = CHIME_FREQ_HZ, gain = CHIME_GAIN })
+        audio.pcm.gain(buf, CHIME_BYTES, 1.0, 0.0)
+        assert(output:write(buf, CHIME_BYTES) == CHIME_BYTES)
+        assert(output:drain(CHIME_DRAIN_MS))
+        return true
+    end)
+    return ok and played == true
 end
 
 local C = {
@@ -196,6 +222,7 @@ local function show()
     end
 
     screen:load()
+    local sound_played = sound and play_chime() or false
 
     if enter_ms > 0 then
         card:animate({ prop = "opa", from = 0, to = 255, duration = enter_ms, easing = "ease_out" })
@@ -214,7 +241,7 @@ local function show()
     while not dismissed and not completed and time.elapsed_ms(start_ms) < display_ms do
         lvgl.process_events(30, 16)
     end
-    return { status = "displayed", dismissed = dismissed }
+    return { status = "displayed", dismissed = dismissed, sound = sound, sound_played = sound_played }
 end
 
 lvgl.init()
