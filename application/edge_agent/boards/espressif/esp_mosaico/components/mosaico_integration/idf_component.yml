@@ -8,9 +8,9 @@ targets:
 dependencies:
   esp-mosaico-bsp:
     git: https://github.com/esp-mosaico/esp-mosaico-bsp.git
-    version: "3b2b2c681d2d1a8605d7a834f5b2c4a1b4a77f20"
+    version: "aafebfd503b1701584b6e42fae396e9ff551f697"
     path: components/esp-mosaico-bsp
   mosaico_nand_storage:
     git: https://github.com/esp-mosaico/esp-mosaico-bsp.git
-    version: "3b2b2c681d2d1a8605d7a834f5b2c4a1b4a77f20"
+    version: "aafebfd503b1701584b6e42fae396e9ff551f697"
     path: components/mosaico_nand_storage
