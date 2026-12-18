@@ -1,0 +1,55 @@
+---
+title: Lua 运行时与标准库规格
+description: 三个模型工具契约、Lua 5.5 标准库路径限制、结果引用、协作取消与硬件句柄归属规则。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+源码：<LinkToSource relativePath="components/runtime/claw_lua_runtime/src/claw_lua_runtime.c" /> · <LinkToSource relativePath="components/runtime/claw_lua_runtime/include/claw_lua_runtime.h" /> · <LinkToSource relativePath="agent-framework/crates/claw-cabi/src/lua_tools.rs" />
+
+每个 Lua 任务拥有独立的 Lua 5.5 虚拟机；应用在 `claw_lua_runtime_start` 前注册模块并注入服务句柄，启动后注册表冻结。任务退出自动清理脚本拥有的资源，而应用级原生服务继续存在。
+
+## 三个模型工具规格
+
+| 工具 | 参数 | 行为说明 |
+| --- | --- | --- |
+| `lua_exec` | `code` 或 `path`（二选一）；可选 `args`、`timeout_ms` | 同步等待返回值与 `print` 输出；异步等待期间不占用其他会话的执行器 |
+| `lua_run` | `path`；可选 `args`、`timeout_ms`、`name`、`exclusive`、`replace` | 立即返回 accepted 与 `job_id`；结果与日志随后交付发起它的 Agent |
+| `lua_jobs` | `action`（`list` / `get` / `tail` / `stop`） | 查询状态、结果、日志或请求取消；`get`/`tail`/`stop` 需指定 `job_id` 或 `name`（`stop` 支持 `all=true` 按 `exclusive` 筛选，`wait_ms` 为 0–10000 ms） |
+
+- `name` 与 `exclusive` 最多 **31 个 UTF-8 字节**。`replace=true` 遇到活动冲突任务时会先请求取消并返回 `busy`，须等待旧任务释放后再重新提交。
+- 省略 `timeout_ms` 使用宿主默认时限，显式 `0` 表示持续运行直到取消。普通 Turn 结束不取消后台任务；会话硬取消或关闭会取消其拥有的后台任务。
+- **高危操作审批**：`lua_exec` 及其同步子调用中执行 `system.restart`（含 `sh reboot`）、`storage.format_data` 或 `app.remove` 时会暂停等待发起人确认（超时 60 秒）；`lua_run`、异步子任务、Router、Scheduler、App 与 MCP 调用均返回 `approval_denied`（详见 [安全与权限边界](@lang/develop/architecture/security-model)）。
+
+## 结果、日志与内存预算
+
+- **返回值与输出**：`return false` 有效，`nil, err` 表示业务错误。运行错误 `message` 只含错误行，栈回溯在 `traceback`；`print` 与 `warn`（`@on`/`@off`）写入串口与任务日志环（日志容量与串口镜像开关可在编译配置调整，详见 [配置参考](@lang/reference/configuration)）。
+- **大结果引用**：超过内联上限的有效结果写入受会话作用域保护的只读临时文件并返回 `result_ref`，不静默截断；可用 `lua_jobs` 的 `tail`（`since_seq` 十进制字符串，`max_bytes` 1–16384）读取日志。
+- **整数与 JSON**：固件 Lua 为 32 位整数，Session/Event ID 等大数及时间间隔使用十进制字符串或 `time.elapsed_ms()`；JSON 编解码拒绝重复键、混合/稀疏表与循环引用。
+
+<Aside type="note" title="内存配额说明">
+  Lua VM 内存、模块网络/文件缓冲、结果引用与日志环采用独立配额。启用 PSRAM 时 VM 与缓冲优先从 PSRAM 分配；大块原生缓冲（如图像帧）须保留系统空闲余量（PSRAM 板默认 512 KiB），不足时先尝试 GC 再返回 `no_memory`。
+</Aside>
+
+## 取消与终态生命周期
+
+任务状态为 `queued`、`running`、`stopping`、`done`、`failed`、`timeout`、`stopped`。收到停止请求不等于原生 I/O 已释放，只有到达终态后才表示脚本与 VM 资源已清理完毕。
+
+## Lua 5.5 标准库与路径策略
+
+Runtime 提供标准 Lua 5.5 的 `io`、`os`、`package` 与精简 `debug`（仅 `traceback` 与不含 `f` 选项的 `getinfo`），并遵循以下策略：
+
+| 标准库特性 | 运行时行为与路径策略 |
+| --- | --- |
+| **路径读写限制** | `SYSTEM`、DATA 与内存临时目录可读；**仅 DATA 与临时目录可写**。越权按标准语义失败：`io.open`/`os.remove`/`os.rename` 返回 `nil, msg, errno`，`io.lines`/`io.input`/`io.output`/`dofile` 抛错，`loadfile` 返回 `nil, msg` |
+| **临时文件** | `os.tmpname()` 在重启清空的内存临时目录创建文件，不能 `os.rename` 到 DATA，用完须 `os.remove`。不支持动态库、字节码与 `io.tmpfile` |
+| **`os.execute` / `io.popen`** | 交由 [`sh`](@lang/reference/lua/modules/runtime/) 执行；`io.popen` 只读，stdout 上限 64 KiB（超限截断且退出码置 1） |
+| **`require` 与 `package.path`** | 原生注册优先于文件库；初始包含入口脚本目录与内置库目录（`/system/scripts/builtin/lib`） |
+| **`os.exit` / `os.clock`** | `os.exit([code])` 结束当前脚本或 `thread.run` 子 VM；`os.clock()` 仅统计 CPU 耗时（测量经过时间请用 `time.millis()` / `time.elapsed_ms()`） |
+
+## 硬件资源归属与已知状态
+
+- 硬件句柄通过板级注册表申请共享或独占资源，支持时务必使用 `<close>` 及时释放；收到停止请求后须等待原生清理完成再重新申请。
+- 显示任务通过 `lua_run` 使用独占名称管理，`replace=true` 冲突时同样需等待前任清理完毕。
+- 即使编译在固件内，`lcd.new`、`environmental_sensor.new`、`magnetometer.new` 与 `sci.new` 当前因资源归属集成尚未完成会返回错误；`camera` 与 `vision` 依赖对应板级硬件；`audio` 的软件 DSP/编解码能力可在无硬件 codec 的构建中使用（通过 `audio.info().capabilities` 探测）。

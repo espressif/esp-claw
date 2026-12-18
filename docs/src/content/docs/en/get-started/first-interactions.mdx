@@ -1,0 +1,150 @@
+---
+title: First Interactions
+description: Try ESP-Claw through chat, web search, Skills, memory, sessions, scheduled tasks, and Chat Coding.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import { LinkButton } from 'starlight-theme-nova/components';
+
+<Aside type="tip">
+   Boards with a display show Wi-Fi status on screen. Headless boards can check IP and network status in the [Web Console](@lang/guides/web-console) or serial [Console CLI](@lang/reference/console-cli).
+</Aside>
+
+Interact with ESP-Claw via **Telegram / QQ Bot / Feishu / WeChat ClawBot**, or directly from the LAN [Web Console](@lang/guides/web-console):
+- No reply? See [Troubleshooting & FAQ](@lang/guides/troubleshooting#messages-sent-via-im-get-no-response).
+- Prefer serial debugging? See [Console CLI](@lang/reference/console-cli).
+
+{/* demo-selfintro.webm Placeholder */}
+
+## Chat and Q&A
+
+Ask ESP-Claw questions directly, just like chatting with a teammate:
+
+- Hi, what capabilities do you currently have?
+- Calculate this for me: at 12% annual interest, what will 10,000 become after 3 years?
+
+ESP-Claw handles natural language understanding, Q&A, math, and general assistance.
+
+{/* demo-apy.webm Placeholder */}
+
+## Web Search
+
+Once a search provider is configured, ESP-Claw can look up live online information and web pages:
+
+- Any AI news lately?
+- Visit `https://github.com/espressif/esp-claw` and summarize the latest updates
+
+Beyond search snippets, it can fetch web pages and summarize or analyze their content.
+
+{/* demo-search.webm Placeholder */}
+
+## Cloud Skills
+
+ESP-Claw can browse and install Skills from Skills Lab to gain reusable instructions and Lua workflows.
+
+{/* demo-skills-lab.webm Placeholder */}
+
+### Fetch & Install Cloud Skills
+
+- Can you fetch some cloud Skills?
+- Install the weather Skill / Install the GPIO control Skill
+
+Once installed, the Agent discovers the Skill automatically and loads its instructions on demand. Bundled scripts rely on Lua modules already compiled into your firmware; installing a Skill does not grant new low-level permissions or hardware drivers.
+
+## Memory System
+
+ESP-Claw supports structured long-term memory and hardware context records; see [Persona, Memory & Sessions](@lang/guides/memory-and-persona).
+
+{/* demo-memory.webm Placeholder */}
+
+### User Memory
+
+- My name is xxx, remember me
+- I like black coffee
+
+### Hardware Memory
+
+- A WS2812 LED strip is connected to GPIO4, remember that
+- The temperature and humidity sensor is on I2C0
+
+These facts are automatically recalled in future conversations.
+
+## Session Management
+
+### Interrupt the Current Task
+
+Send while a task is running:
+- `Stop` / `Cancel` / `Never mind`
+
+ESP-Claw aborts the current execution flow immediately.
+
+### Isolate Multiple Sessions
+
+Use `/session` to list sessions and `/session new` to start a fresh session for separating different projects or tests.
+
+## Scheduled Tasks
+
+ESP-Claw supports recurring schedules and one-shot reminders.
+
+{/* demo-command.webm Placeholder */}
+
+- **Recurring**: `Send me a message every five minutes`, `Summarize sensor readings every day at 8am`, `Show a water reminder at 8:30 every weekday on the screen`
+- **One-shot**: `Remind me about the meeting tomorrow at 10am`
+
+Use the task ID returned in chat to inspect a saved schedule, or ask the Agent to trigger it once manually to verify execution.
+
+## Automation Rules and Shortcuts
+
+### Local Shortcuts
+
+Matched shortcut rules run local Lua scripts directly without waking the LLM—giving faster responses and offline availability:
+
+- `Add an automation rule: whenever I say "movie mode", immediately set the light to blue`
+
+If you also want the LLM to reply normally, place the custom rule before the default message rule and keep matching enabled (leave `consume_on_match` false).
+
+### Startup Tasks
+
+You can configure workflows to run automatically on boot (such as sensor monitoring, MQTT connections, or display animations). See [Automation & Schedules](@lang/guides/automation-and-rules) for details.
+
+## Chat Coding Best Practices
+
+{/* demo-monalisa.webm Placeholder */}
+
+When building features through natural language with ESP-Claw, five practices give the best results:
+
+### 1. Intent First, Not Syntax First
+
+Describe what you want, how users interact with it, and how the device should respond—rather than prescribing low-level loops (for example, *"turn on the light when the presence sensor triggers"* instead of *"write a while(1) GPIO loop"*).
+
+### 2. Run First, Refine Later
+
+Ask ESP-Claw for a minimal working version first, observe it on hardware, then iterate on UI polish, performance, and edge cases.
+
+### 3. Keep the Feedback Loop
+
+```text
+Describe goal → AI builds feature → Observe on hardware → Report exact behavior → Iterate
+```
+
+When behavior differs from expectations, share screen output, error messages, or observed symptoms so the Agent can combine them with job logs.
+
+### 4. Split Complex Tasks
+
+Break large goals into stages, such as: `1. Bring up display → 2. Add touch input → 3. Build UI layout → 4. Connect online data`.
+
+### 5. Know Hardware Boundaries
+
+| Capability | Directly Available |
+| --- | --- |
+| GPIO control & local automation | ✅ |
+| Camera capture & vision analysis | Depends on hardware & vision-capable LLM |
+| Running large LLMs locally on MCU | ❌ (not suitable for ESP32 compute/RAM) |
+| Cloud LLM + edge execution collaboration | ✅ |
+
+When unsure, ask directly: *"What capabilities do you support right now, and which hardware resources can you access?"*
+
+## Next Steps
+
+<LinkButton href="@lang/guides/web-console">Explore Web Console</LinkButton>
+<LinkButton href="@lang/guides/lua-scripting" variant="secondary">Learn Lua Scripting</LinkButton>

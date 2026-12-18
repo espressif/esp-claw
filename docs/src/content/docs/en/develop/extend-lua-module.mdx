@@ -1,0 +1,57 @@
+---
+title: Implement a Lua Module
+description: Build a concrete C Lua module over explicitly owned native services and wire it into firmware builds.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Reference headers and spec: <LinkToSource relativePath="components/runtime/claw_lua_runtime/include/claw_lua_module.h" /> · <LinkToSource relativePath=".agents/spec/lua-module-spec.md" />
+
+Expose concrete, typed Lua APIs (such as `sensor.read(options)`). When state outlives a single Lua job or serves multiple native callers, place domain validation and persistent state inside an owning native service component; stateless bindings or module-private HTTP helpers can stay inside the module component.
+
+## Component Directory Layout
+
+```text
+components/lua_modules/lua_module_example/
+├── CMakeLists.txt
+├── README.md        # Accurate API, limits, error codes, and cleanup contract (synced to docs)
+├── src/
+│   ├── lua_module_example.c
+│   └── lua_module_example.h
+├── lib/             # Optional: pure Lua helper libs and matching .md docs
+├── examples/        # Optional: reference scripts for Agent/users
+├── test_apps/       # Optional: ESP-IDF test apps and Lua test scripts
+├── skills/          # Optional: standalone Skill packages
+└── fs_image/        # Optional: read-only overlay for SYSTEM
+```
+
+## Registration and Dependencies
+
+```c
+esp_err_t lua_module_example_register(claw_lua_runtime_handle_t runtime);
+
+// Within the registrar, before runtime start:
+return claw_lua_runtime_register_module(runtime, "example",
+    luaopen_example, module_context, delete_module_context);
+```
+
+- Register modules before `claw_lua_runtime_start` (the registry freezes at runtime start).
+- Retrieve injected context inside the Lua loader via `claw_lua_module_context(L, "example")`.
+- Owning native services must outlive all VMs that borrow handles; the module destructor frees only module-owned context.
+- **Dependency direction**: applications depend on services and modules; modules depend on their services and runtime binding APIs; `claw_lua_runtime` never depends on business modules. Pure-Lua components can use an empty `idf_component_register()`.
+- **Application wiring**: add Kconfig options and dependencies to `application/edge_agent`, and add the module descriptor to <LinkToSource relativePath="application/edge_agent/main/app_lua_modules.c" />.
+
+## Validation, Memory & Cancellation Contracts
+
+- **Validate before side effects**: check argument types, unknown fields, lengths, UTF-8 / embedded NUL constraints, and exact integer bounds before performing I/O.
+- **Structured returns**: return `nil, {code, message}` for operational errors; reserve Lua errors for invalid argument types. Failures after an action is accepted must not be blindly retried.
+- **Trusted identity & deadlines**: read identity via `claw_lua_runtime_context(L)` rather than call arguments; propagate deadlines with `claw_lua_runtime_remaining_ms` and check cancellation across native I/O boundaries.
+- **Budgeted & native buffers**: allocate response buffers using reachable userdata guards and `claw_lua_buffer_*`. Allocate large native buffers held by userdata (such as image frames) with `claw_lua_alloc_native`, preserving the configured native memory reserve (512 KiB default on PSRAM boards, see [Configuration & Kconfig](@lang/reference/configuration); triggers caller GC on shortage before returning `no_memory`).
+- **Explicit native caps**: bound TLS, codec, encoding, queue, and serialization memory and concurrency independently.
+- **Path enforcement**: call `claw_lua_runtime_path_access` before filesystem access to protect read-only SYSTEM paths and other sessions' result files.
+- **Handles & cleanup**: use opaque C handles, short locks, and explicit `create` / `start` / `stop` / `delete` lifecycles. If stop times out, retain objects still in use by workers rather than force-killing tasks.
+
+## Documentation & Verification
+
+- Document exact APIs, error codes, size limits, blocking/cancellation behavior, and cleanup in `README.md`. The build system packages `README.md`, `lib/`, and `examples/` into SYSTEM (failing on path conflicts), and the docs generator syncs `README.md` into the Reference section.
+- Verify size limits, cancellation, allocation failures, partial side effects, and ownership with tests and host stubs, build the affected board targets, and update the module lists as needed.

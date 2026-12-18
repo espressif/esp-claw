@@ -1,0 +1,73 @@
+---
+title: 固件升级、备份与迁移
+description: 了解 SYSTEM、DATA 与 NVS 在升级时的行为差异，安全完成版本升级、分区迁移与数据重置。
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+在升级 ESP-Claw 固件或调整分区表前，了解设备三个存储区的分工可以避免误删个人记忆、技能包或 Wi‑Fi/API 凭据。
+
+## 三个存储区在升级时的行为
+
+| 存储区 | 存放内容 | 常规升级（分区表不变） | 分区表变更 / 全片重烧 |
+| --- | --- | --- | --- |
+| **SYSTEM** (`/system`) | 只读内置 Lua 库、固件 Skill/App 与 `.recovery` 恢复种子 | 随固件覆盖更新 | 随固件覆盖更新 |
+| **DATA**（Flash 或 SD 卡） | 对话记录、档案、长期记忆、用户 Skill/App/脚本、路由规则、调度任务 | **保留**（恢复种子仅补充缺失文件） | **会被重建**（升级前必须手动导出） |
+| **NVS**（`app` 命名空间） | Wi‑Fi、LLM、IM 凭据与服务配置、调度运行检查点 | **保留**（在线烧录未勾选整片擦除时） | **需兼容备份**（仅在擦除整片时丢失） |
+
+<Aside type="caution" title="切勿盲目擦除整片 Flash 或降级">
+  - 恢复种子只补充缺失文件，**不会**自动修复或替换已存在但格式不兼容的用户文件。
+  - 若旧固件使用与新版不兼容的 NVS 键格式，回退旧固件前必须恢复与之兼容的 NVS 备份；新固件不会自动删除旧版遗留 NVS 键。
+</Aside>
+
+## 场景 1：常规版本升级（分区布局未变）
+
+<Steps>
+
+1. **备份重要 DATA 文件**
+
+   通过 [Web 控制台](@lang/guides/web-console) 的「文件管理」下载需要保留的文件（尤其是 `agent/profile/`、`agent/long_term/`、`router_rules/router_rules.json`、`scheduler/schedules.json` 与自建 `skills/` / `apps/` / `scripts/`）。
+
+2. **烧录新版本固件**
+
+   使用 [在线烧录工具](@lang/flash) 时，**不要勾选**“擦除整片 Flash（Erase All）”；本地编译升级时执行 `idf.py build flash`。
+
+3. **重启检查**
+
+   重启后通过 Web 控制台确认配置状态与既有记忆/规则均正常加载。
+
+</Steps>
+
+## 场景 2：分区布局变更 / 跨大版本升级
+
+当新版本的 Flash 分区表发生调整（例如重新划分 OTA、SYSTEM 或 DATA 分区大小）时，**仅烧录应用镜像不会迁移分区布局**，必须烧录包含分区表、应用、SYSTEM 和 DATA 初始镜像的完整安装包：
+
+<Steps>
+
+1. **升级前完整导出 DATA 与配置记录**
+
+   从 Web 控制台或串口保存需要保留的 DATA 文件，并记下 LLM / IM 凭据（如需整片重烧）。
+
+2. **烧录完整安装包**
+
+   - **通用开发板**：使用在线烧录工具全量烧录新版本全部对应分区，或在本地编译后执行完整烧录命令。
+   - **ESP-Mosaico（ESP32-S31）**：v1.0/v1.1/v1.2 采用 `6.75 MiB` 应用分区、`3.25 MiB` SYSTEM 与 `4032 KiB` DATA。本地开发请先运行 `mosaico.py setup` 下载锁定版本的 `esp-mosaico-utils`，并使用包含新分区表与 DATA 初始镜像的完整包安装（保留 Vibe Mode 并通过 ESP-Iris 更新）。
+
+3. **恢复个人数据**
+
+   新系统成功挂载 DATA 后，将此前导出的 `agent/`、`skills/`、`apps/`、`router_rules/` 等文件恢复回对应路径，并按需执行 `skill --reload` / `router --reload`。
+
+</Steps>
+
+## 场景 3：重置 DATA 但保留 Wi‑Fi 与 API 凭据
+
+如果你想清空用户脚本、记忆和损坏文件、恢复干净的默认 DATA 环境，但不想重新配网和重新填 LLM/IM Key，可以在脚本或串口执行：
+
+```lua
+return require("storage").format_data()
+```
+
+- 该操作会写入一次性格式化标记并预约 **500 ms 后不可取消的重启**；
+- 下次开机在任何服务打开文件前，固件会清空当前 DATA（Flash `storage` 分区或 SD 卡）并重新从 `/system/.recovery` 铺入默认种子；
+- **NVS 中的 Wi‑Fi、LLM 与 IM 凭据会完整保留**。
+- 注意：由 Agent 通过 `lua_exec` 调用此接口时，必须经过用户二次审批确认。

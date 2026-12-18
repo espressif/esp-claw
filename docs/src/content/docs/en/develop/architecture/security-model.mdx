@@ -1,0 +1,48 @@
+---
+title: Security & Permissions
+description: Host execution-identity isolation, critical operation approvals, filesystem/network policies, and LAN management boundaries.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+ESP-Claw enforces **immutable execution identity, path confinement, outbound HTTP policies, and human-in-the-loop approvals** at the host level so dynamic AI scripts stay bounded on real hardware.
+
+## 1. Immutable Host Execution Identity
+
+Every Lua job and Router action runs under a host-injected execution context:
+- The table returned by `require("runtime").context()` (`session_id`, `agent_id`, `turn_id`, `request_id`) is a read-only snapshot; mutating it or event metadata **never escalates privileges** or redirects reply destinations.
+- **Model & MCP isolation**: model- and MCP-originated tasks can message only the exact chat target assigned by the host, manage only ephemeral sessions created in their scope, and cancel only their own scoped events and jobs.
+- **Trusted system tasks**: Router rules, the serial Console, and explicitly authorized internal services can coordinate across sessions and system services.
+
+## 2. Human Approval for Critical Operations
+
+When an Agent invokes any of the following operations inside `lua_exec` (or synchronous child calls), execution **pauses and requires explicit approval from the originating user**:
+
+- `system.restart` (including `sh reboot`)
+- `storage.format_data` (wiping DATA storage)
+- `app.remove` (uninstalling a user App)
+
+Approval rules:
+- **Interaction**: Telegram and Feishu use inline buttons ("Allow once" / "Deny"; Feishu requires `card.action.trigger`). Web IM, WeChat, and QQ require replying with the displayed 4-digit confirmation code (e.g., `Confirm 4821` / `确认 4821`) or cancel in the originating chat/tab.
+- **Single-use & no replay**: approval is required per operation even if the session is set to `allow_all`; waits up to **60 seconds** (excluded from script timeout) and resumes from the pause point without replaying prior steps.
+- **Background & unattended contexts**: `lua_run`, async child jobs, Router scripts, scheduled jobs, Launcher Apps, and MCP calls receive `approval_denied`.
+
+## 3. Filesystem & Result Isolation
+
+- **Path enforcement**: `SYSTEM` (`/system`) is strictly read-only; writes are confined to the configured `DATA` root (`storage.get_root_dir()`) and volatile temp storage across `io`, `os`, `sh`, and `storage`.
+- **Scoped result files**: out-of-line result references are read-only and bound to the owning session; unrelated sessions and recursive directory operations cannot read or relocate them.
+- **Module boundary**: compile-time Kconfig determines available Lua modules; Skill activation never enables modules or acts as an OS-level sandbox against untrusted firmware builds.
+
+## 4. Network & LAN Surface Boundaries
+
+- **Outbound HTTP allowlist**: Lua `http` and `sh` `curl`/`wget` obey `http_policy`; redirects are capped at 5 hops (re-checking the allowlist per hop) and block URL credentials, HTTPS-to-HTTP downgrades, and cross-origin forwarding of custom headers or bodies.
+- **Web Console & SoftAP**: the Web Console runs over plain HTTP without authentication on the local network and handles sensitive credentials. **Never expose it to the public Internet**, and set a SoftAP password or enable auto-disable after Wi‑Fi connects.
+- **MCP Development endpoint**: disabled by default (must be explicitly compiled in; see [Configuration & Kconfig](@lang/reference/configuration)), has no built-in authentication (though it rejects browser `Origin` headers), and must only be enabled on trusted LANs.
+
+## 5. Third-Party Packages & Vulnerability Reporting
+
+<Aside type="caution" title="Review third-party Skills and Apps">
+  Skills and Lua scripts from Skills Lab or external sources share device DATA storage. Always inspect untrusted scripts before installing them.
+</Aside>
+
+ESP-Claw is not currently included in the Espressif Bug Bounty Program, though responsible vulnerability reports are highly valued. See `SECURITY.md` in the repository root for disclosure details.

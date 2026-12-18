@@ -1,0 +1,73 @@
+---
+title: Lua Scripting
+description: Discover modules, read built-in API docs, and write reliable Lua workflows on ESP-Claw.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Lua is the unified scripting layer connecting device hardware, native services, and AI reasoning on ESP-Claw. Agent tools (`lua_exec` / `lua_run` / `lua_jobs`), Event Router `run_script` actions, standalone Apps, and the serial Console all share the same native Lua 5.5 runtime.
+
+## Ways Lua Runs on Device
+
+| Entry Point | Best For | Lifecycle & Characteristics |
+| --- | --- | --- |
+| **`lua_exec`** (Agent tool) | Short scripts, quick reads, file edits | Waits synchronously for return value & `print` output without blocking other sessions |
+| **`lua_run`** (Agent tool) | Long-running monitors, UI, background tasks | Returns `job_id` immediately and delivers completion back to the calling Agent; supports `exclusive` and `replace` |
+| **Event Router `run_script`** | Sensor triggers, shortcuts, boot actions | Deterministic local execution without waking an LLM |
+| **Device Apps** | Interactive apps with `launcher.json` | Started and stopped explicitly via Launcher or MCP |
+| **Serial Console** | On-device debugging | Invoked via `lua exec` / `lua run` / `lua jobs` |
+
+## Step 1: Discover Modules and Docs
+
+Registered modules depend on compile-time Kconfig and board hardware. Always query the live runtime first:
+
+```lua
+return require("runtime").modules()
+```
+
+Each entry includes `name`, `kind`, and (when bundled) `documentation`. Read any module's exact on-device reference using `sh`:
+
+```lua
+for _, m in ipairs(require("runtime").modules()) do
+  if m.name == "storage" then
+    return require("sh").run("cat " .. m.documentation)
+  end
+end
+```
+
+## Step 2: Writable Paths and Standard I/O
+
+Always derive writable paths from `storage.get_root_dir()`—never hard-code `/fatfs` (DATA may reside on Flash or an SD card). Built-in libraries and read-only firmware assets reside under `/system`:
+
+```lua
+local storage = require("storage")
+local path = storage.join_path(storage.get_root_dir(), "scripts/hello.lua")
+
+local file <close> = assert(io.open(path, "wb"))
+assert(file:write("return { message = 'hello from lua' }") and file:close())
+
+return path
+```
+
+- Use standard `io.open`, `os.remove`, and `os.rename` for files. On FAT, `os.rename` does not overwrite an existing target—write to a temp file, remove the old target, then rename.
+- Use `require("storage")` for directory helpers (`exists`, `stat`, `mkdir`, `listdir`, `remove_tree`, `get_free_space`).
+- Use `<close>` variables for hardware handles (GPIO, I2C, UART) and compiled regexes so resources are released cleanly on exit or error.
+
+## Step 3: Return Values, Logs & Checks
+
+- **Return values and errors**: return structured tables or primitives via `return` (`return false` is valid); operational errors return `nil, {code = "...", message = "..."}`.
+- **`print` and `warn`**: reserve `print` for progress and diagnostics rather than large payloads; large structured return values are stored automatically as scoped file references.
+- **Zero-side-effect syntax check**: run `runtime.check({path = path})` or `runtime.check({code = "..."})` before launching jobs.
+- **Isolated unit tests**: test script logic with module stubs using `require("agent_test").run(...)`.
+
+```lua
+return require("agent_test").run({
+  code = "return args.a + require('sensor').value",
+  modules = { sensor = { value = 3 } },
+  cases = { { args = { a = 2 }, expected = 5 } },
+})
+```
+
+<Aside type="tip">
+  For full model tool schemas, critical approval flows, Lua 5.5 standard library restrictions, and memory budgets, see [Runtime & Stdlib Spec](@lang/reference/lua/runtime) and [Lua Module APIs](@lang/reference/lua/modules/).
+</Aside>

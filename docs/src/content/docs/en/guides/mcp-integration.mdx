@@ -1,0 +1,56 @@
+---
+title: MCP Integration & Dev
+description: Call remote MCP tools, expose device Lua scripts as MCP tools, and develop scripts or Apps remotely from an IDE.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Module sources and full schemas: <LinkToSource relativePath="components/lua_modules/lua_module_mcp_client/README.md" /> and <LinkToSource relativePath="components/lua_modules/lua_module_mcp_server/README.md" />.
+
+ESP-Claw supports both **MCP Client** and **MCP Server** roles—calling external MCP servers from Lua while exposing device capabilities or remote development tools over a LAN.
+
+## 1. Call External Tools as an MCP Client
+
+Use `mcp_client.discover`, `list_tools`, and `call_tool` from Lua:
+
+```lua
+return require("mcp_client").list_tools({
+  server_url = "http://esp-claw.local:18791",
+})
+```
+
+Constraints and behavior:
+- Remote tools are not injected into the Agent's built-in tool list; call them explicitly in Lua with pagination via `nextCursor`.
+- Responses are capped at **65,535 bytes** including SSE framing (default requested bound 32 KiB), with 16 KiB argument limit, 8 KiB headers, JSON depth 16, and 4096 structural tokens. Use remote pagination rather than expecting automatic disk streaming.
+- Each call opens and closes its own HTTP session (one active call per module instance), obeying the host HTTP allowlist, deadlines, and cancellation with redirects and retries disabled.
+- Remote `isError` responses return `nil, {code = "remote_error", message, result}`.
+
+## 2. Expose Device Scripts as an MCP Server
+
+Register local Lua scripts as MCP exports via `mcp_server.register_script` (up to **16 exports**, each with up to 6 optional string properties and a timeout):
+
+1. Register exports while the server is stopped (definitions live in memory, so register them again from a startup workflow after reboot).
+2. Call `mcp_server.start()` (or enable **MCP Server** in Web Console → **Service Settings**).
+
+Runtime behavior:
+- The host owns HTTP/mDNS lifecycles and reuses the shared Lua runtime. Export calls wait up to **20 ms** before returning a scoped job snapshot; single HTTP disconnects retain accepted jobs.
+- Session `DELETE`, idle reclamation, service stop, or job deadlines cancel associated work. Results above 4 KiB use expiring references.
+
+## 3. Remote Device Development (IDE / External AI)
+
+When MCP development mode is compiled into your firmware (see [Configuration & Kconfig](@lang/reference/configuration)) on a **trusted LAN** and the MCP Server toggle is on, external clients supporting Streamable HTTP (`2025-03-26` / `2025-06-18` / `2025-11-25`) can develop scripts and full Apps directly on hardware (for App packaging, see [Create Apps](@lang/guides/create-apps)):
+
+| Stage | MCP Tools / Resources | Purpose |
+| --- | --- | --- |
+| **Discovery** | `device.describe`, `lua.modules`, `lua.reference`, `espclaw://lua/docs/{module}` | Inspect actually registered modules and read firmware-matching API docs and sections |
+| **Upload & Check** | `lua.upload`, `lua.check` | Upload bounded UTF-8 chunks to immutable paths; `lua.check` compiles without executing |
+| **Run & Inspect** | `lua.start`, `lua.jobs`, `lua.logs`, `lua.result` | Start async jobs, poll status/logs, and fetch large results |
+| **Cancel & Clean** | `lua.cancel`, `lua.remove` | Request cooperative cancellation and clean up temporary scripts |
+
+- Read-only inspection tools do not consume job slots; if a submission response is lost, inspect `lua.jobs` rather than blindly retrying side-effectful scripts.
+- When external task stacks are enabled at build time, the 12 KiB MCP HTTP stack can live in PSRAM to conserve internal RAM (failing cleanly rather than falling back if PSRAM allocation fails).
+
+<Aside type="caution" title="Trusted LAN boundary">
+  The MCP development endpoint is **off by default and unauthenticated** (browser `Origin` headers are rejected), supporting up to 8 sessions and 16 KiB requests. Enable it only on a trusted LAN and never expose it to public networks.
+</Aside>

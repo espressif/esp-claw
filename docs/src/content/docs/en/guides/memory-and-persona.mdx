@@ -1,0 +1,50 @@
+---
+title: Persona, Memory & Sessions
+description: Customize Agent profile files (soul/identity/user), use long-term memory, and manage multi-session context.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+ESP-Claw stores memory locally on the device across three distinct layers: **conversation transcripts**, **profile files**, and **structured long-term memory**.
+
+## Profile Files (Persona & Context)
+
+Profile files live under `agent/profile/` in the writable DATA root and are **re-read on every turn**. Edit them directly in the [Web Console](@lang/guides/web-console) under **Memory Management** (8192 bytes max per file; changes take effect on the next turn).
+
+| File | Purpose | What to Put Here |
+| --- | --- | --- |
+| `user.md` | User facts and preferences | Preferred name, language, habits, room or hardware setup |
+| `soul.md` | Assistant tone and guidance | Response style (concise, playful, technical), behavior rules |
+| `identity.md` | Assistant identity and role | Device name and persona (e.g., desk companion, lab assistant) |
+
+If a profile file is missing at startup, ESP-Claw seeds it from read-only `/system/.recovery/agent/profile/` without overwriting existing user edits.
+
+## Long-Term Memory
+
+When you tell ESP-Claw *"Remember I wired an LED strip to GPIO4"* or *"Keep answers brief"*, the Agent extracts and persists structured facts using its memory tools:
+
+- **Global records**: DATA `agent/long_term/g/memory_records.jsonl`
+- **Per-agent-kind records**: DATA `agent/long_term/a/<kind>/memory_records.jsonl`
+
+<Aside type="caution" title="Do not edit JSONL logs directly while running">
+  Long-term memory logs are managed by the Rust memory engine. Direct manual edits to `.jsonl` files at runtime will not take effect; view records in the Web Console or ask the Agent to update or forget facts via chat.
+</Aside>
+
+## Session Isolation & `/session` Commands
+
+Use separate sessions to isolate different tasks or experiments. Transcripts are per-session while profiles and long-term memory remain shared.
+
+Supported commands in IM chat:
+
+| Command | Action |
+| --- | --- |
+| `/session` | List sessions and show the active selection |
+| `/session new` | Create and switch to a fresh session |
+| `/session switch <id>` | Switch to an existing numeric session ID |
+| `/session delete <id>` | Delete a session (idle sessions only) |
+
+In the Web Console's **Web Chat** view, you can also create, rename, filter, and delete sessions from the UI.
+
+## Backup Recommendation
+
+Before major firmware upgrades or partition layout changes, back up your DATA storage and NVS partition to preserve transcripts, profiles, and long-term memories. See [Upgrade & Backup](@lang/guides/upgrade-and-backup).

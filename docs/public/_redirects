@@ -1,2 +1,47 @@
 / /zh-cn/ 302
 /esp-claw/* /:splat 302
+
+# Legacy tutorial routes -> Get Started / Guides
+/:lang/tutorial/ /:lang/get-started/ 301
+/:lang/tutorial/supported-list/* /:lang/get-started/hardware/ 301
+/:lang/tutorial/bom/* /:lang/get-started/breadboard-diy/ 301
+/:lang/tutorial/assemble/* /:lang/get-started/breadboard-diy/ 301
+/:lang/tutorial/get-started/* /:lang/get-started/flash-and-setup/ 301
+/:lang/tutorial/first-interactions/* /:lang/get-started/first-interactions/ 301
+/:lang/tutorial/web-config/* /:lang/guides/web-console/ 301
+/:lang/tutorial/skills-lab/* /:lang/guides/skills-lab/ 301
+/:lang/tutorial/faq/* /:lang/guides/troubleshooting/ 301
+
+# Legacy reference-project routes -> Develop / Guides / Reference
+/:lang/reference-project/ /:lang/develop/architecture/overview/ 301
+/:lang/reference-project/build-from-source/* /:lang/develop/build-from-source/ 301
+/:lang/reference-project/boot-and-runtime/* /:lang/develop/architecture/boot-and-storage/ 301
+/:lang/reference-project/configuration/* /:lang/reference/configuration/ 301
+/:lang/reference-project/console-usage/* /:lang/reference/console-cli/ 301
+/:lang/reference-project/core-modules-events/* /:lang/develop/architecture/event-router/ 301
+/:lang/reference-project/dataflow-and-automation/* /:lang/guides/automation-and-rules/ 301
+/:lang/reference-project/lua/* /:lang/guides/lua-scripting/ 301
+/:lang/reference-project/memory/* /:lang/guides/memory-and-persona/ 301
+/:lang/reference-project/skills/* /:lang/guides/create-skills/ 301
+/:lang/reference-project/skills-and-modules/* /:lang/develop/architecture/overview/ 301
+
+# Legacy reference-core routes -> Develop / Architecture
+/:lang/reference-core/ /:lang/develop/architecture/overview/ 301
+/:lang/reference-core/claw-core/* /:lang/develop/architecture/agent-and-memory/ 301
+/:lang/reference-core/claw-memory/* /:lang/develop/architecture/agent-and-memory/ 301
+/:lang/reference-core/claw-skill/* /:lang/develop/architecture/agent-and-memory/ 301
+/:lang/reference-core/claw-event-router/* /:lang/develop/architecture/event-router/ 301
+/:lang/reference-core/native-services/* /:lang/develop/architecture/boot-and-storage/ 301
+
+# Legacy reference-lua routes -> Develop / Reference Lua
+/:lang/reference-lua/ /:lang/reference/lua/ 301
+/:lang/reference-lua/implement-module/* /:lang/develop/extend-lua-module/ 301
+/:lang/reference-lua/runtime/* /:lang/reference/lua/runtime/ 301
+/:lang/reference-lua/lua-modules/* /:lang/reference/lua/modules/ 301
+/:lang/reference-lua/packages/* /:lang/guides/create-skills/ 301
+/:lang/reference-lua/llm-inspect/* /:lang/reference/lua/modules/llm_inspect/ 301
+/:lang/reference-lua/web-search/* /:lang/reference/lua/modules/web_search/ 301
+/:lang/reference-lua/* /:lang/reference/lua/modules/:splat 301
+
+# Legacy reference-api routes -> Reference C API
+/:lang/reference-api/* /:lang/reference/c-api/:splat 301

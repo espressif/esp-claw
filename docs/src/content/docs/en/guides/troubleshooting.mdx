@@ -1,0 +1,119 @@
+---
+title: Troubleshooting & FAQ
+description: Common issues and step-by-step diagnostics for Wi-Fi, LLM, IM channels, Agent tools, Lua, and automation.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note">
+  Keep a serial connection open when debugging via `idf.py monitor`, the built-in console of the [Online Flasher](@lang/flash), or `minicom`. See [Console CLI](@lang/reference/console-cli) for commands.
+</Aside>
+
+## Basic Runtime & Networking
+
+### Fails to Connect to Wi-Fi After Boot
+
+**Common causes:**
+- Incorrect SSID or password (both are case-sensitive).
+- Router is 5 GHz only: except **ESP32-C5**, supported chips currently connect to **2.4 GHz Wi‑Fi** only.
+- Weak signal or loose external antenna.
+
+**What to check:**
+1. Connect to the device's SoftAP hotspot, open the [Web Console](@lang/guides/web-console), verify credentials, and ensure a 2.4 GHz network is selected.
+2. Move the board closer to the router and inspect any external antenna connector.
+
+### `ask` Times Out or Returns No Reply
+
+**Common causes:**
+- Device cannot reach the LLM API endpoint (DNS, firewall, proxy, or regional routing).
+- Mismatched or expired API key, backend type (OpenAI vs Anthropic), Base URL, or model ID.
+- Model latency exceeds the Event Router deadline.
+- Modified Event Router rules prevent messages from reaching the Agent.
+
+**What to check:**
+1. Inspect serial logs for HTTP or TLS errors.
+2. Verify Base URL formatting and credentials against [Models, IM & Search](@lang/guides/models-and-channels).
+3. Run `router --last` in Console to check routing status.
+
+### Messages Sent via IM Get No Response
+
+**Common causes:**
+- Invalid IM credentials or network block preventing inbound polling/webhooks.
+- LLM pipeline failure.
+- Event Router rules dropping or failing to route inbound messages.
+
+**What to check:**
+1. Check serial logs to see if inbound IM messages arrive; if not, troubleshoot the IM channel below.
+2. If inbound messages arrive, run `ask "hello"` in Console to verify LLM connectivity independently.
+3. Inspect `router --rules` to ensure `agent_input` and `out_message` rules are intact.
+
+### ESP-Claw Cannot Send or Receive IM Messages
+
+**Common causes:**
+- Wrong or expired App ID, App Secret, or Bot Token.
+- Network cannot reach the IM platform API (e.g., Telegram Bot API access).
+- Missing bot permissions or callbacks on platforms such as Feishu.
+
+**What to check:**
+1. Check HTTP status codes and errors in serial logs.
+2. Re-save IM settings in the Web Console to trigger a clean channel reconnect.
+3. Verify Feishu bot permissions and the `card.action.trigger` callback if using interactive approvals.
+
+## Agent & Tools
+
+### Agent Loops Without Completing a Task
+
+**Common causes:**
+- Stale failures or broken snippets in session history misdirect subsequent turns.
+- Selected model lacks sufficient reasoning or tool-use accuracy.
+
+**What to check:**
+1. Send `/session new` to clear short-term conversation context.
+2. Switch to a stronger model (`gpt-5.4`, `qwen3.6-plus`, `claude-sonnet-4-6`, or `deepseek-v4-pro`).
+
+### Model Cannot See a Tool or Module
+
+**Common causes:**
+- Firmware exposes **3 fixed Lua tools** (`lua_exec`, `lua_run`, `lua_jobs`) to the model; specific hardware and service capabilities live inside Lua modules.
+- The target Lua module was excluded via Kconfig, disabled by runtime settings, or lacks onboard hardware.
+
+**What to check:**
+1. Run `return require("runtime").modules()` via `lua_exec` or serial `lua exec` to list actually registered modules.
+2. Read the returned `documentation` path; remember that **installing or activating a Skill does not compile or enable missing Lua modules**.
+
+### Model Claims It Ran a Tool With No Effect
+
+**Common causes:**
+- Model hallucinated a tool call without actually invoking it.
+- The script returned an error that the model omitted from its summary.
+- Excessively long context degraded tool-calling accuracy.
+
+**What to check:**
+1. Check tool summaries in serial logs plus `lua jobs` / `lua tail` outputs.
+2. Verify whether partial side effects occurred before retrying manually.
+3. Start a fresh session or switch to a stronger model.
+
+### Self-Programming Quality Is Poor
+
+**What to check:**
+- Lua synthesis and multi-tool orchestration depend heavily on model reasoning strength; use one of the recommended models.
+- Break large goals into small, testable increments following the [Chat Coding best practices](@lang/get-started/first-interactions#chat-coding-best-practices).
+
+## Automation, Lua & Storage
+
+### Edited Router Rules Do Not Take Effect
+
+1. Validate `router_rules.json` JSON syntax and schema constraints (see [Automation & Schedules](@lang/guides/automation-and-rules)).
+2. Run `router --reload` in Console.
+3. Test minimal inputs with `router --emit-message` or `router --emit-trigger`.
+
+### Lua Execution Fails
+
+- Ensure writable files are placed under `storage.get_root_dir()` with a `.lua` extension (`/system` is read-only).
+- Run `runtime.check({path=...})` to catch syntax errors without executing.
+- Adjust `timeout_ms` for slow operations or test synchronously first.
+
+### Boot Stops on NVS or DATA Mount Error
+
+- To protect user data, ESP-Claw halts rather than auto-formatting on NVS schema mismatches or DATA mount failures.
+- Follow [Upgrade & Backup](@lang/guides/upgrade-and-backup) to export recoverable files or flash the proper storage image.

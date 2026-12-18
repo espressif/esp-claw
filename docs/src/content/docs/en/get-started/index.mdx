@@ -1,0 +1,52 @@
+---
+title: Hello 👋, Welcome to ESP-Claw!
+description: A Chat-Coding AI agent framework for IoT devices, completing sensing, reasoning, and execution locally on Espressif chips.
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import { LinkCard } from 'starlight-theme-nova/components';
+
+import ClawAnimationUrl from "@/assets/logos/claw-animation.svg?url";
+
+<img src={ClawAnimationUrl} alt="ESP-Claw" width="42%" style="display: block; margin: 0 auto;" />
+
+**ESP-Claw** is Espressif's **Chat Coding** AI agent framework for IoT devices. It defines device behavior through natural-language conversation and runs the complete sensing, reasoning, decision, and execution loop on Espressif chips.
+
+<CardGrid stagger>
+  <Card title="Chat as Creation" icon="comment">
+    Define device behavior through IM chat and dynamic Lua loading, then solidify verified logic into deterministic local rules that run even offline
+  </Card>
+  <Card title="Event Driven" icon="random">
+    Sensors, schedules, and messages trigger the local router for millisecond responses, calling an LLM only when dynamic reasoning is needed
+  </Card>
+  <Card title="Bidirectional MCP" icon="puzzle">
+    Works as both MCP Server and MCP Client, calling external tool servers while exposing device capabilities to external AI clients and IDEs
+  </Card>
+  <Card title="Local Private Memory" icon="document">
+    Structured profiles and long-term memory live directly on device storage with lightweight tag retrieval—no cloud upload required
+  </Card>
+</CardGrid>
+
+## ESP-Claw vs Traditional IoT
+
+| Dimension | Traditional IoT (Cloud-Centric) | ESP-Claw (Edge AI) |
+| --- | --- | --- |
+| Logic | Static preset rules (If-This-Then-That) | Dynamic LLM decisions + deterministic Lua rules |
+| Execution engine | Single rule engine | Rust Agent Core + Lua Runtime + Event Router |
+| Control center | Cloud server | Edge node (ESP chip) |
+| Device protocol | MQTT / Matter / proprietary SDKs | Standard MCP + multi-protocol bridges |
+| Memory | Cloud database | Local structured memory (JSONL + profiles) |
+| Interaction | Dedicated App / dashboard | IM (Telegram / QQ / Feishu / WeChat) & Web Console |
+
+## Choose Your Path
+
+<CardGrid>
+  <LinkCard title="🚀 I have hardware and want to try it now" href="@lang/get-started/hardware" description="Check chip & board requirements → flash in browser → try Chat Coding in 10 minutes" />
+  <LinkCard title="🧩 I want to build Lua scripts, Skills, or Apps" href="@lang/guides/lua-scripting" description="Extend device behavior with Lua, Router rules, and MCP—no C/Rust toolchain needed" />
+  <LinkCard title="🛠️ I want to build from source or port a board" href="@lang/develop/build-from-source" description="Set up ESP-IDF + Rust, explore system architecture, and write native modules" />
+  <LinkCard title="📚 I need configuration, CLI, or API specs" href="@lang/reference/configuration" description="NVS/Kconfig options, serial Console, Lua module APIs, and C API reference" />
+</CardGrid>
+
+## Community and Roadmap
+
+ESP-Claw is under active development. Open a GitHub Issue for bugs or feature requests, share ideas through our [online survey (in Chinese)](https://fcn5wbhnyubf.feishu.cn/share/base/form/shrcndYcjbGFY1ymttTSyYoGIPh), or vote on priorities in the [TODO List (in Chinese)](https://fcn5wbhnyubf.feishu.cn/wiki/SRlgwWUYei4WmykU8uMcUtzTnFf?table=tblWSgzWcyW7jv7B&view=vewaP9B0KX).

@@ -1,0 +1,76 @@
+---
+title: Models, IM & Search
+description: Configure LLM providers, instant messaging channels (WeChat/QQ/Feishu/Telegram), and web search engines.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+ESP-Claw lets you configure LLM providers, IM channels, and search engines at runtime via the [Web Console](@lang/guides/web-console) and persists them in NVS without rebuilding firmware.
+
+## LLM Configuration
+
+ESP-Claw supports both **OpenAI-compatible** and **Anthropic-compatible** backends, with built-in presets for OpenAI, Alibaba Cloud Bailian, Anthropic, DeepSeek, and custom endpoints.
+
+### Recommended Models
+
+Self-programming, multi-step tool orchestration, and rule generation require strong reasoning and tool-calling models. We recommend models comparable to or better than:
+
+- `gpt-5.4` (OpenAI)
+- `qwen3.6-plus` (Alibaba Cloud Bailian)
+- `claude-sonnet-4-6` (Anthropic)
+- `deepseek-v4-pro` (DeepSeek)
+
+<Aside type="note" title="Trial preset on ESP-Mosaico">
+  ESP-Mosaico firmware with Trial enabled defaults to `device-chat` when no LLM config is saved, authenticating with the device to obtain and refresh a temporary token automatically. Switching back to Trial and saving clears any previously saved API key. If Trial is unavailable, select another provider and enter your own API key.
+</Aside>
+
+### Model Discovery and Advanced Options
+
+- Enter your API key and click **Fetch models** in the Web Console to query available models live, or type a model ID manually.
+- Changing the Base URL, backend protocol, or authentication method requires re-entering the API key.
+- To use vision capabilities, choose a vision-capable model and enable **Supports vision input** in advanced settings.
+
+<Aside type="tip" title="Custom Base URL Format">
+  For custom providers, set the Base URL up to the API version segment (everything **before** `/chat/completions` or `/messages`) without a trailing `/`:
+
+  ```text
+  https://api.openai.com/v1/chat/completions  →  https://api.openai.com/v1
+  https://api.anthropic.com/v1/messages       →  https://api.anthropic.com/v1
+  https://api.deepseek.com/chat/completions   →  https://api.deepseek.com
+  ```
+</Aside>
+
+## IM Channel Setup
+
+Multiple IM backends can be enabled simultaneously; each channel updates and releases resources independently.
+
+| Platform | Onboarding Method | Required Credentials | Reference |
+| --- | --- | --- | --- |
+| **WeChat ClawBot** | QR scan | Click **Generate QR** in Web Console and scan with WeChat | Built-in default endpoints |
+| **QQ Bot** | Bot credentials | `App ID`, `App Secret` | [QQ Open Platform](https://q.qq.com/qqbot/openclaw/login.html) |
+| **Feishu** | Bot app | `App ID`, `App Secret` | [Feishu Agent App](https://open.feishu.cn/page/launcher?from=backend_oneclick) |
+| **Telegram** | Bot Token | `Bot Token` | [@BotFather](https://t.me/botfather) |
+
+- **WeChat advanced URLs**: default to `https://ilinkai.weixin.qq.com` and CDN `https://novac2c.cdn.weixin.qq.com/c2c`; normally unchanged.
+- **Feishu interactive approvals**: to approve or reject critical actions via card buttons, enable `card.action.trigger` in your Feishu app ([Feishu docs](https://open.feishu.cn/document/feishu-cards/configuring-card-interactions)). International Lark is not supported yet.
+
+## Web Search & HTTP Allowlist
+
+### Search Providers
+
+The `web_search` Lua module supports three providers:
+- **Tavily**: register for a key (includes a free tier) via [Tavily Quickstart](https://docs.tavily.com/documentation/quickstart).
+- **Bocha**: obtain a key from the [Bocha Console](https://open.bochaai.com/).
+- **Brave Search**: see [Brave API Authentication](https://api-dashboard.search.brave.com/documentation/guides/authentication).
+
+Switching providers preserves saved keys for other providers; if the active provider fails or lacks a key, ESP-Claw does not automatically fall back to another provider.
+
+### HTTP Host Allowlist
+
+Outbound requests from Lua `http` and scripts are governed by the host allowlist under **Network & Search Settings**. Wildcards (`*`) are supported; a standalone `*` allows all domains and IPs.
+
+## When Changes Take Effect
+
+- **LLM / Search / HTTP policy**: applies to the **next** call while in-flight requests keep their previous snapshot.
+- **IM channels**: apply immediately per channel upon saving.
+- **Compile-time dependency**: if `http` or `web_search` was excluded via Kconfig, settings are saved as `saved` (inactive) until rebuilt with that module enabled.

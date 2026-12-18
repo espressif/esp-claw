@@ -1,0 +1,60 @@
+---
+title: 适配新开发板
+description: 通过 ESP Board Manager 为 ESP-Claw 添加新开发板支持、板级 SYSTEM 覆盖与外设注册。
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+ESP-Claw 使用 **ESP Board Manager** 管理所有开发板的芯片选型、引脚映射、外设初始化与默认 `sdkconfig`。全部板级目录位于 <LinkToSource relativePath="application/edge_agent/boards/" />。
+
+## 板级目录结构
+
+以 <LinkToSource relativePath="application/edge_agent/boards/espressif/esp32_S3_DevKitC_1/" /> 与 <LinkToSource relativePath="application/edge_agent/boards/m5stack/m5stack_cores3/" /> 为参考，典型开发板目录包含：
+
+```text
+application/edge_agent/boards/<vendor>/<board_name>/
+├── board_info.yaml            # 开发板名称、芯片型号等基础信息
+├── board_peripherals.yaml     # I2C/SPI/GPIO/LCD/Audio 等外设描述
+├── board_devices.yaml         # 板载设备与驱动映射
+├── sdkconfig.defaults.board   # 板级默认配置（Flash/PSRAM/分区表/驱动选项）
+├── setup_device.c             # 板级硬件初始化入口
+└── fatfs_image/               # 可选：覆盖只读 SYSTEM 分区的板级文件
+```
+
+## 适配流程
+
+<Steps>
+
+1. **参照 ESP Board Manager 创建板级目录**
+
+   按照 [ESP Board Manager 创建开发板指南](https://docs.espressif.com/projects/esp-board-manager/zh_CN/latest/create-board/index.html) 在 `application/edge_agent/boards/<vendor>/<board_name>/` 下创建描述文件与 `setup_device.c`。
+
+2. **配置 Flash / PSRAM 与分区表**
+
+   ESP-Claw 至少需要 **8 MB Flash 与 8 MB PSRAM**。在 `sdkconfig.defaults.board` 中配置芯片 Flash 大小、PSRAM 参数与对应的分区表（例如 `partitions_8MB.csv` 或 `partitions_16MB.csv`）。
+
+3. **添加板级 `fatfs_image/` 覆盖（可选）**
+
+   如果某块板子需要定制默认 Skill、内置脚本或静态资源，可在板级目录下放置 `fatfs_image/`。构建时，`application/edge_agent/CMakeLists.txt` 会先拷贝基础 `fatfs_image/system/`，再用选中开发板的 `fatfs_image/` 按相对路径覆盖到只读 **SYSTEM** 暂存目录（注意：板级 `fatfs_image/` 仅针对 SYSTEM 分区，不直接写入可写 DATA；隐藏目录会被忽略）。
+
+4. **挂载硬件资源注册表**
+
+   系统启动时，应用会调用 `claw_hw_board_init` 桥接 Board Manager 句柄到硬件资源注册表，使 Lua 驱动与原生服务能安全查询或独占/共享访问引脚、总线与屏幕（可在串口使用 `hwmap` 查看登记状态）。
+
+5. **编译与真机验证**
+
+   ```bash
+   cd application/edge_agent
+   idf.py bmgr -c ./boards -b <board_name>
+   idf.py build
+   idf.py flash monitor
+   ```
+
+   验证串口启动日志、Wi‑Fi 连网、Web 控制台以及板载外设（显示、音频、传感器、LED 等）均工作正常。
+
+</Steps>
+
+<Aside type="tip" title="提交开发板 PR">
+  欢迎将验证通过的新开发板目录通过 Pull Request 提交到仓库，让社区用户也能直接在浏览器一键烧录。
+</Aside>

@@ -1,0 +1,32 @@
+---
+title: Lua Modules Overview
+description: Runtime module discovery, reference navigation, and native service boundaries for Lua on ESP-Claw.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Application module table: <LinkToSource relativePath="application/edge_agent/main/app_lua_modules.c" />
+
+Firmware exposes three Lua tools (`lua_exec`, `lua_run`, `lua_jobs`) to the Agent, while scripts access native services and hardware via `require("module")`. Router scripts, Apps, Console, and Agent tools share the same native Lua 5.5 runtime; persistent sessions, sockets, schedules, and queues remain owned by native services.
+
+## Query Actually Registered Modules
+
+Available modules depend on the selected board and Kconfig options—**never infer availability from documentation alone**. Query the live device:
+
+```lua
+return require("runtime").modules()
+```
+
+Each entry lists the registered module name, kind, and bundled `documentation` path (read on demand via `require("sh").run("cat " .. path)`).
+
+## Navigation
+
+| Reference | Coverage |
+| --- | --- |
+| [Runtime & Stdlib Spec](@lang/reference/lua/runtime) | 3 model tools, critical approvals, Lua 5.5 stdlib path policy, result references, and hardware ownership |
+| [Module APIs (All 50 Modules)](@lang/reference/lua/modules/) | Complete module & driver APIs synced directly from `components/lua_modules/*/README.md` |
+| [Implement a Lua Module](@lang/develop/extend-lua-module) | C registration, context injection, native memory reserve, and test contracts |
+
+## Boundary Note
+
+Compile-time Kconfig selection controls global module availability—it is **neither per-Skill authorization nor an OS sandbox against malicious code**. Isolation relies on host execution identity, deadlines, path checks, HTTP allowlists, and interactive approvals (see [Security & Permissions](@lang/develop/architecture/security-model)).

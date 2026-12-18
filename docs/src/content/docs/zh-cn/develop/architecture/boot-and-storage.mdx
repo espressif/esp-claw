@@ -1,0 +1,84 @@
+---
+title: 启动装配、服务与存储分层
+description: 从 app_main 到子系统就绪的初始化顺序、原生服务归属、优雅关闭与 SYSTEM/DATA/NVS 存储布局。
+---
+
+import { Steps, FileTree } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+ESP-Claw 的主应用 <LinkToSource relativePath="application/edge_agent/main/main.c" /> 与 <LinkToSource relativePath="application/edge_agent/main/app_runtime.c" /> 充当组合根（Composition Root），显式创建并连接所有原生服务与运行时对象。
+
+## `main.c` 启动顺序
+
+<Steps>
+
+1. **初始化 NVS 并加载配置**
+
+   调用 `nvs_flash_init` 初始化 NVS；若遇到版本不兼容或页面损坏，固件记录错误并立即停止启动以保留分区现场，绝不自动擦除用户凭据。随后创建 `app_config` 并绑定 `wifi`、`time` 热应用回调。
+
+2. **初始化硬件登记表与 Board Manager**
+
+   创建硬件资源登记表，挂载 `claw_hw_board_init` 桥接，再调用 `esp_board_manager_init` 完成板级外设初始化。
+
+3. **挂载 FATFS（SYSTEM 与 DATA）**
+
+   挂载只读 SYSTEM 分区；DATA 优先采用 Board Manager 已挂载的 SD 卡，否则挂载 Flash `storage` 分区。挂载失败会终止启动且不自动格式化，成功挂载后才从 `/system/.recovery` 补充缺失种子。
+
+4. **装配 Wi‑Fi、System UI 与 HTTP 服务**
+
+   创建 `wifi_manager` 与 `app_runtime_create`；若当前带屏板型启用了 System UI，启动 LVGL 界面与 Launcher，再初始化 `http_server` 并绑定 Wi‑Fi 状态事件。
+
+5. **启动 Wi‑Fi 与配置门户**
+
+   `wifi_manager_start` 成功后启动 HTTP 监听与 Captive DNS（供 SoftAP 配网弹出）；HTTP 运行时接口通过 `app_runtime_http_lease` 租约安全借用 Agent 与 IM 句柄。
+
+6. **启动应用运行时**
+
+   调用 `app_runtime_start` 启动核心子系统；若运行时装配失败，已启动的设置 HTTP 服务仍保持可访问以便诊断或修改配置。
+
+</Steps>
+
+## `app_runtime.c` 装配与原生服务归属
+
+`app_runtime.c` 负责组装 Lua Runtime、原生服务、Agent 与控制台（`app_bridges.c` 桥接回调，`app_lua_modules.c` 注册模块，`app_cli.c` / `app_ui.c` 装配控制台与界面）。长生命周期连接、会话与队列完全属于应用级原生服务，**Lua 任务仅通过借用句柄（`claw_service_ref`）调用，不会成为服务拥有者**。
+
+| 原生拥有者 | 职责边界 |
+| --- | --- |
+| **Rust `AgentSystem`** | 会话 Actor、推理循环、记忆引擎、内置框架工具、子 Agent |
+| **Agent Service（`agent_host`）** | 唯一原生 Session 事件流消费者与已接受输入的回复路由 |
+| **IM Host（Platform / Gateway / Session）** | 平台连接、有界队列发送、聊天绑定与入站路由 |
+| **Event Router** | 版本化规则快照、有界事件队列与有序动作执行 |
+| **Scheduler / Time Sync** | 持久计划定义、定时触发与原生 SNTP 周期同步 |
+| **Lua Runtime** | 独立任务 VM、协作取消、任务日志环与带作用域的结果文件 |
+| **MCP Server** | HTTP/mDNS 生命周期、脚本导出与开发会话调试 |
+| **包管理器（`claw_pkg`）** | Skills Lab 目录缓存、后台下载安装与账号发布 |
+
+## 启动失败与优雅关闭
+
+- 装配失败时，`app_runtime_start` 会调用 `app_runtime_stop` 在 15 秒总期限内清理已创建资源。
+- 正常关闭严格按依赖逆序执行：拒绝新 HTTP/Launcher 请求并等待在途租约退出 → 停止 UI、时间同步、调度、IM/MCP 与 Router → 向运行中的 Lua 任务请求协作取消 → 停止 Agent 会话流并释放 `AgentSystem` → 等待 Lua 排空后释放原生服务对象。
+- 若停止超时，存活对象仍由应用持有而不强删仍在运行的 FreeRTOS 任务（实现见 <LinkToSource relativePath="components/foundation/claw_utils/src/claw_lifecycle.c" />）。
+
+## 文件系统布局与 Flash 分区
+
+<FileTree>
+- DATA（可读写的 Flash storage 或 SD 卡根，通过 claw_paths / storage.get_root_dir 获取）
+  - agent/
+    - sessions/ 持久会话状态
+    - transcript/ 对话记录
+    - profile/ user.md、soul.md、identity.md（每文件上限 8192 B）
+    - long_term/ 全局 g/ 与分类型 a/agent_kind/ 长期记忆 JSONL
+    - ui_sessions.json IM 会话目录绑定
+  - skills/ 用户或商店安装的 Skill 包
+  - apps/ 用户或商店安装的 Device App 包
+  - scripts/ 用户 Lua 脚本
+  - router_rules/router_rules.json 自动化路由规则
+  - scheduler/schedules.json 与 .state 定时任务定义与状态
+  - inbox/ IM 接收附件
+- SYSTEM（只读 /system 分区）
+  - skills/ 固件内置 Skill 包与生成的模块文档
+  - scripts/ 内置库与默认路由脚本
+  - .recovery/ 初次挂载或 format_data 后的恢复种子
+</FileTree>
+
+通用 16 MiB Flash 布局包含两个各 **5184 KiB** 的 OTA 应用槽、**2856 KiB** 只读 `SYSTEM` 与 **2944 KiB** 可写 `DATA` 分区。分区迁移与升级注意事项见 [固件升级、备份与迁移](@lang/guides/upgrade-and-backup)。

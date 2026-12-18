@@ -1,0 +1,54 @@
+---
+title: Supported Chips & Boards
+description: Supported Espressif chip families, board definitions matrix, and ESP-Mosaico hardware reference.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+## Supported Chip Families
+
+ESP-Claw requires at least **8 MB Flash and 8 MB PSRAM**:
+
+| Chip Family | Wi‑Fi Band Support | Notes |
+| --- | --- | --- |
+| **ESP32-S3** | 2.4 GHz | Primary target with the broadest board coverage |
+| **ESP32-P4** | Via onboard wireless coprocessor | Well suited for larger displays and vision boards |
+| **ESP32-C5** | 2.4 GHz / 5 GHz | Supports dual-band Wi‑Fi |
+| **ESP32-S31** | 2.4 GHz | Includes ESP-Mosaico and ESP32-S31-Korvo-1 |
+
+## Supported Board Definitions
+
+All board configurations live under <LinkToSource relativePath="application/edge_agent/boards/" /> and are selected with `idf.py bmgr -c ./boards -b <board_name>`.
+
+| Vendor / Org | Board Identifiers (`-b`) | Target Chip |
+| --- | --- | --- |
+| **Espressif** | `esp32_S3_DevKitC_1`, `esp32_S3_DevKitC_1_breadboard`, `esp32_S3_DevKitC_1_N32R16V_breadboard`, `esp_box_3`, `esp_sparkbot`, `esp_vocat_board_v1_2` | ESP32-S3 |
+| **Espressif** | `esp32_p4_eye`, `esp32_p4_function_ev` | ESP32-P4 |
+| **Espressif** | `esp_Ditto`, `esp_SensairShuttle` | ESP32-C5 |
+| **Espressif** | `esp_mosaico`, `esp32_s31_korvo1` | ESP32-S31 |
+| **M5Stack** | `m5stack_cores3`, `m5stack_sticks3` | ESP32-S3 |
+| **M5Stack** | `m5stack_tab5` | ESP32-P4 |
+| **DFRobot** | `dfrobot_ai_camera`, `dfrobot_firebeetle_2_ESP32_S3`, `dfrobot_k10`, `dfrobot_romeo_ESP32_S3` | ESP32-S3 |
+| **DFRobot** | `dfrobot_firebeetle_2_ESP32_P4_for_camera` | ESP32-P4 |
+| **DFRobot** | `dfrobot_firebeetle_2_ESP32_C5_for_display` | ESP32-C5 |
+| **Waveshare** | `waveshare_ESP32_S3_RLCD_4_2`, `waveshare_ESP32_S3_Touch_AMOLED_2_16`, `waveshare_esp32_s3_geek`, `waveshare_esp32_s3_zero_n8r8` | ESP32-S3 |
+| **Waveshare** | `waveshare_esp32_p4_nano` | ESP32-P4 |
+| **LILYGO** | `lilygo_t_display_s3` | ESP32-S3 |
+| **LILYGO** | `lilygo_t_display_p4_v1` | ESP32-P4 |
+| **Seeed Studio** | `xiao_esp32s3_sense` | ESP32-S3 |
+| **LCEDA** | `eda_ai_gamebox`, `eda_robot_pro`, `eda_super_bear`, `eda_tv_pro` | ESP32-S3 |
+| **Movecall** | `movecall_cuican_esp32s3`, `movecall_moji_esp32s3` | ESP32-S3 |
+| **Movecall** | `movecall_moji2_esp32c5` | ESP32-C5 |
+| **Nologo.Tech** | `xingzhi_395` | ESP32-P4 |
+| **Cloudzao** | `metalio_claw_4` | ESP32-P4 |
+| **Rockbase IoT** | `nm_cyd_c5` | ESP32-C5 |
+| **Community** | `anyboard` | ESP32-S3 |
+
+## ESP-Mosaico Hardware Summary
+
+For full pin mappings, sensor buses, and expansion slot rules on ESP-Mosaico (ESP32-S31 hardware v1.0 / v1.1 / v1.2), see <LinkToSource relativePath="application/edge_agent/boards/espressif/esp_mosaico/README.md" />:
+
+- **Onboard hardware**: CO5300 480×480 QSPI display, CST9217 capacitive touch, ES8311 audio codec, BMI270 6-axis IMU, 2×BMM150 magnetometers, BQ27220 fuel gauge, SPI NAND Flash, AI/BOOT buttons, vibration motor, and two hot-pluggable expansion slots (left slot supports camera modules).
+- **Partition layout**: `6.75 MiB` app slot, `3.25 MiB` SYSTEM, and `4032 KiB` DATA. See [Upgrade & Backup](@lang/guides/upgrade-and-backup) before partition migrations.
+
+To add support for another board, follow [Porting a New Board](@lang/develop/porting-new-board).
