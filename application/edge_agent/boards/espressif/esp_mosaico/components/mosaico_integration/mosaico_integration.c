@@ -222,7 +222,7 @@ static esp_err_t nand_storage_space(void *ctx, uint64_t *total_bytes, uint64_t *
                         ESP_ERR_INVALID_ARG, TAG, "Space output is NULL");
     uint64_t total = 0;
     uint64_t used = 0;
-    ESP_RETURN_ON_ERROR(mosaico_nand_storage_info(&total, &used, NULL, NULL), TAG, "Query NAND capacity failed");
+    ESP_RETURN_ON_ERROR(mosaico_nand_storage_info(&total, &used), TAG, "Query NAND capacity failed");
     *total_bytes = total;
     *free_bytes = total >= used ? total - used : 0;
     return ESP_OK;
