@@ -26,11 +26,11 @@ from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 MAX_CF_ALIAS_LENGTH = 28
-USER_AGENT = "esp-claw-docs-version-checker/1.0"
+USER_AGENT = 'esp-claw-docs-version-checker/1.0'
 SEMVER_RE = re.compile(
-    r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$"
+    r'^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$'
 )
-NAT_CHUNK_RE = re.compile(r"(\d+|\D+)")
+NAT_CHUNK_RE = re.compile(r'(\d+|\D+)')
 
 
 def _log(msg: str) -> None:
@@ -40,11 +40,11 @@ def _log(msg: str) -> None:
 def cf_branch_alias(ref: str) -> str:
     """Format and truncate a git ref according to Cloudflare Pages branch alias rules."""
     normalized = ref.strip().lower()
-    normalized = re.sub(r"[^a-z0-9-]", "-", normalized)
-    normalized = re.sub(r"-{2,}", "-", normalized)
-    normalized = normalized.strip("-")
+    normalized = re.sub(r'[^a-z0-9-]', '-', normalized)
+    normalized = re.sub(r'-{2,}', '-', normalized)
+    normalized = normalized.strip('-')
     if len(normalized) > MAX_CF_ALIAS_LENGTH:
-        normalized = normalized[:MAX_CF_ALIAS_LENGTH].rstrip("-")
+        normalized = normalized[:MAX_CF_ALIAS_LENGTH].rstrip('-')
     return normalized
 
 
@@ -55,7 +55,7 @@ def build_version_url(
     versions_domain: str,
 ) -> Optional[str]:
     """Build the expected homepage URL for a branch or tag."""
-    if ref_type == "branch" and ref == "master":
+    if ref_type == 'branch' and ref == 'master':
         return f"{production_url.rstrip('/')}/"
 
     alias = cf_branch_alias(ref)
@@ -63,21 +63,21 @@ def build_version_url(
         _log(f"Warning: could not derive Cloudflare alias for {ref_type} '{ref}'; skipping")
         return None
 
-    clean_domain = versions_domain.strip().removeprefix("https://").removeprefix("http://").strip("/")
-    return f"https://{alias}.{clean_domain}/"
+    clean_domain = versions_domain.strip().removeprefix('https://').removeprefix('http://').strip('/')
+    return f'https://{alias}.{clean_domain}/'
 
 
 def _auth_headers() -> Dict[str, str]:
     private_token = (
-        os.getenv("GITLAB_READ_API_TOKEN", "").strip()
-        or os.getenv("GITLAB_API_TOKEN", "").strip()
+        os.getenv('GITLAB_READ_API_TOKEN', '').strip()
+        or os.getenv('GITLAB_API_TOKEN', '').strip()
     )
     if private_token:
-        return {"PRIVATE-TOKEN": private_token}
+        return {'PRIVATE-TOKEN': private_token}
 
-    job_token = os.getenv("CI_JOB_TOKEN", "").strip()
+    job_token = os.getenv('CI_JOB_TOKEN', '').strip()
     if job_token:
-        return {"JOB-TOKEN": job_token}
+        return {'JOB-TOKEN': job_token}
 
     return {}
 
@@ -89,21 +89,21 @@ def _fetch_gitlab_paginated(
     timeout: float,
 ) -> List[Dict[str, Any]]:
     items: List[Dict[str, Any]] = []
-    page = "1"
-    base = api_url.rstrip("/")
+    page = '1'
+    base = api_url.rstrip('/')
 
     while page:
-        sep = "&" if "?" in path else "?"
-        url = f"{base}{path}{sep}per_page=100&page={quote(page)}"
-        req = Request(url, headers={"User-Agent": USER_AGENT, **headers})
+        sep = '&' if '?' in path else '?'
+        url = f'{base}{path}{sep}per_page=100&page={quote(page)}'
+        req = Request(url, headers={'User-Agent': USER_AGENT, **headers})
         with urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8")
+            raw = resp.read().decode('utf-8')
             data = json.loads(raw)
             if not isinstance(data, list):
-                raise RuntimeError(f"Expected list response from {url}")
+                raise RuntimeError(f'Expected list response from {url}')
             items.extend(data)
-            next_page = (resp.headers.get("X-Next-Page") or "").strip()
-            page = next_page if next_page and next_page != page else ""
+            next_page = (resp.headers.get('X-Next-Page') or '').strip()
+            page = next_page if next_page and next_page != page else ''
 
     return items
 
@@ -115,11 +115,11 @@ def fetch_protected_refs(
 ) -> List[Tuple[str, str]]:
     """Return a list of (ref, ref_type) tuples for all protected branches and tags."""
     headers = _auth_headers()
-    encoded_project = quote(project_id, safe="")
+    encoded_project = quote(project_id, safe='')
 
     branches = _fetch_gitlab_paginated(
         api_url,
-        f"/projects/{encoded_project}/repository/branches",
+        f'/projects/{encoded_project}/repository/branches',
         headers,
         timeout,
     )
@@ -127,41 +127,41 @@ def fetch_protected_refs(
     seen: set[Tuple[str, str]] = set()
 
     for branch in branches:
-        if branch.get("protected") is True:
-            name = str(branch.get("name", "")).strip()
-            if name and (name, "branch") not in seen:
-                seen.add((name, "branch"))
-                protected_refs.append((name, "branch"))
+        if branch.get('protected') is True:
+            name = str(branch.get('name', '')).strip()
+            if name and (name, 'branch') not in seen:
+                seen.add((name, 'branch'))
+                protected_refs.append((name, 'branch'))
 
     tags = _fetch_gitlab_paginated(
         api_url,
-        f"/projects/{encoded_project}/repository/tags",
+        f'/projects/{encoded_project}/repository/tags',
         headers,
         timeout,
     )
 
-    if tags and "protected" in tags[0]:
+    if tags and 'protected' in tags[0]:
         for tag in tags:
-            if tag.get("protected") is True:
-                name = str(tag.get("name", "")).strip()
-                if name and (name, "tag") not in seen:
-                    seen.add((name, "tag"))
-                    protected_refs.append((name, "tag"))
+            if tag.get('protected') is True:
+                name = str(tag.get('name', '')).strip()
+                if name and (name, 'tag') not in seen:
+                    seen.add((name, 'tag'))
+                    protected_refs.append((name, 'tag'))
     elif tags:
         # Fallback if GitLab tag objects omit the `protected` boolean field
         rules = _fetch_gitlab_paginated(
             api_url,
-            f"/projects/{encoded_project}/protected_tags",
+            f'/projects/{encoded_project}/protected_tags',
             headers,
             timeout,
         )
-        patterns = [str(rule.get("name", "")).strip() for rule in rules if rule.get("name")]
+        patterns = [str(rule.get('name', '')).strip() for rule in rules if rule.get('name')]
         for tag in tags:
-            name = str(tag.get("name", "")).strip()
+            name = str(tag.get('name', '')).strip()
             if name and any(fnmatch.fnmatchcase(name, pattern) for pattern in patterns):
-                if (name, "tag") not in seen:
-                    seen.add((name, "tag"))
-                    protected_refs.append((name, "tag"))
+                if (name, 'tag') not in seen:
+                    seen.add((name, 'tag'))
+                    protected_refs.append((name, 'tag'))
 
     return protected_refs
 
@@ -176,12 +176,12 @@ def check_url_reachable(
     attempts = max(1, retries)
     for attempt in range(1, attempts + 1):
         try:
-            req = Request(url, headers={"User-Agent": USER_AGENT}, method="GET")
+            req = Request(url, headers={'User-Agent': USER_AGENT}, method='GET')
             with urlopen(req, timeout=timeout) as resp:
-                status = getattr(resp, "status", 200)
+                status = getattr(resp, 'status', 200)
                 if 200 <= status < 300:
-                    content_type = (resp.headers.get("Content-Type") or "").lower()
-                    if content_type and "text/html" not in content_type:
+                    content_type = (resp.headers.get('Content-Type') or '').lower()
+                    if content_type and 'text/html' not in content_type:
                         _log(f"Unexpected Content-Type '{content_type}' for {url}")
                         return False
                     resp.read(512)
@@ -190,13 +190,13 @@ def check_url_reachable(
             if 500 <= err.code < 600 and attempt < attempts:
                 time.sleep(retry_delay)
                 continue
-            _log(f"Probe failed for {url}: HTTP {err.code}")
+            _log(f'Probe failed for {url}: HTTP {err.code}')
             return False
         except (URLError, TimeoutError, OSError) as err:
             if attempt < attempts:
                 time.sleep(retry_delay)
                 continue
-            _log(f"Probe failed for {url}: {err}")
+            _log(f'Probe failed for {url}: {err}')
             return False
     return False
 
@@ -206,20 +206,20 @@ def _reverse_natural_key(text: str) -> Tuple[Tuple[int, int, str], ...]:
     chunks: List[Tuple[int, int, str]] = []
     for part in NAT_CHUNK_RE.findall(text.lower()):
         if part.isdigit():
-            chunks.append((0, -int(part), ""))
+            chunks.append((0, -int(part), ''))
         else:
-            inverted = "".join(chr(0x10FFFF - ord(ch)) for ch in part)
+            inverted = ''.join(chr(0x10FFFF - ord(ch)) for ch in part)
             chunks.append((1, 0, inverted))
     return tuple(chunks)
 
 
 def _prerelease_desc_key(pre: str) -> Tuple[Tuple[int, int, str], ...]:
     parts: List[Tuple[int, int, str]] = []
-    for token in pre.split("."):
+    for token in pre.split('.'):
         if token.isdigit():
-            parts.append((0, -int(token), ""))
+            parts.append((0, -int(token), ''))
         else:
-            inverted = "".join(chr(0x10FFFF - ord(ch)) for ch in token.lower())
+            inverted = ''.join(chr(0x10FFFF - ord(ch)) for ch in token.lower())
             parts.append((1, 0, inverted))
     return tuple(parts)
 
@@ -245,15 +245,15 @@ def sort_versions(entries: List[Dict[str, str]]) -> List[Dict[str, str]]:
     branches: List[Dict[str, str]] = []
 
     for entry in entries:
-        if entry["type"] == "branch" and entry["ref"] == "master":
+        if entry['type'] == 'branch' and entry['ref'] == 'master':
             master.append(entry)
-        elif entry["type"] == "tag":
+        elif entry['type'] == 'tag':
             tags.append(entry)
         else:
             branches.append(entry)
 
-    tags.sort(key=lambda item: _tag_sort_key(item["ref"]))
-    branches.sort(key=lambda item: _reverse_natural_key(item["ref"]))
+    tags.sort(key=lambda item: _tag_sort_key(item['ref']))
+    branches.sort(key=lambda item: _reverse_natural_key(item['ref']))
     return master + tags + branches
 
 
@@ -274,14 +274,14 @@ def collect_reachable_versions(
         url = build_version_url(ref, ref_type, production_url, versions_domain)
         if not url:
             continue
-        if not (ref_type == "branch" and ref == "master"):
+        if not (ref_type == 'branch' and ref == 'master'):
             alias = cf_branch_alias(ref)
             alias_owners.setdefault(alias, []).append((ref_type, ref))
-        candidates.append({"ref": ref, "type": ref_type, "url": url})
+        candidates.append({'ref': ref, 'type': ref_type, 'url': url})
 
     for alias, owners in alias_owners.items():
         if len(owners) > 1:
-            owner_list = ", ".join(f"{t}:{r}" for t, r in owners)
+            owner_list = ', '.join(f'{t}:{r}' for t, r in owners)
             _log(
                 f"Warning: Cloudflare Pages alias collision for '{alias}': {owner_list}"
             )
@@ -295,7 +295,7 @@ def collect_reachable_versions(
         future_map = {
             pool.submit(
                 check_url_reachable,
-                item["url"],
+                item['url'],
                 timeout,
                 retries,
                 retry_delay,
@@ -320,56 +320,56 @@ def collect_reachable_versions(
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Generate version.json from reachable protected GitLab branches and tags."
+        description='Generate version.json from reachable protected GitLab branches and tags.'
     )
     parser.add_argument(
-        "--output",
-        default="version.json",
-        help="Output JSON file path (default: version.json)",
+        '--output',
+        default='version.json',
+        help='Output JSON file path (default: version.json)',
     )
     parser.add_argument(
-        "--production-url",
-        default="https://esp-claw.com/",
-        help="Production URL for master branch (default: https://esp-claw.com/)",
+        '--production-url',
+        default='https://esp-claw.com/',
+        help='Production URL for master branch (default: https://esp-claw.com/)',
     )
     parser.add_argument(
-        "--versions-domain",
-        default="versions.esp-claw.com",
-        help="Base wildcard domain for non-master versions (default: versions.esp-claw.com)",
+        '--versions-domain',
+        default='versions.esp-claw.com',
+        help='Base wildcard domain for non-master versions (default: versions.esp-claw.com)',
     )
     parser.add_argument(
-        "--timeout",
+        '--timeout',
         type=float,
         default=10.0,
-        help="HTTP timeout in seconds (default: 10)",
+        help='HTTP timeout in seconds (default: 10)',
     )
     parser.add_argument(
-        "--retries",
+        '--retries',
         type=int,
         default=3,
-        help="Number of probe attempts per URL (default: 3)",
+        help='Number of probe attempts per URL (default: 3)',
     )
     parser.add_argument(
-        "--retry-delay",
+        '--retry-delay',
         type=float,
         default=3.0,
-        help="Delay in seconds between probe retries (default: 3.0)",
+        help='Delay in seconds between probe retries (default: 3.0)',
     )
     parser.add_argument(
-        "--workers",
+        '--workers',
         type=int,
         default=8,
-        help="Maximum concurrent URL probes (default: 8)",
+        help='Maximum concurrent URL probes (default: 8)',
     )
     parser.add_argument(
-        "--api-url",
-        default=os.getenv("CI_API_V4_URL", "").strip(),
-        help="GitLab v4 API base URL (default: $CI_API_V4_URL)",
+        '--api-url',
+        default=os.getenv('CI_API_V4_URL', '').strip(),
+        help='GitLab v4 API base URL (default: $CI_API_V4_URL)',
     )
     parser.add_argument(
-        "--project-id",
-        default=os.getenv("CI_PROJECT_ID", "").strip(),
-        help="GitLab project ID or URL-encoded path (default: $CI_PROJECT_ID)",
+        '--project-id',
+        default=os.getenv('CI_PROJECT_ID', '').strip(),
+        help='GitLab project ID or URL-encoded path (default: $CI_PROJECT_ID)',
     )
     return parser.parse_args(argv)
 
@@ -378,10 +378,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
 
     if not args.api_url:
-        _log("Error: CI_API_V4_URL (or --api-url) is not set")
+        _log('Error: CI_API_V4_URL (or --api-url) is not set')
         return 1
     if not args.project_id:
-        _log("Error: CI_PROJECT_ID (or --project-id) is not set")
+        _log('Error: CI_PROJECT_ID (or --project-id) is not set')
         return 1
 
     try:
@@ -391,10 +391,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             timeout=args.timeout,
         )
     except Exception as err:
-        _log(f"Error fetching protected refs from GitLab API: {err}")
+        _log(f'Error fetching protected refs from GitLab API: {err}')
         return 1
 
-    _log(f"Found {len(protected_refs)} protected ref(s)")
+    _log(f'Found {len(protected_refs)} protected ref(s)')
 
     versions = collect_reachable_versions(
         protected_refs,
@@ -407,23 +407,23 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
 
     if not versions:
-        _log("Error: no reachable documentation deployments found; refusing to write empty version.json")
+        _log('Error: no reachable documentation deployments found; refusing to write empty version.json')
         return 1
 
     payload = {
-        "generated_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "versions": versions,
+        'generated_at': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+        'versions': versions,
     }
 
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     output_path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
+        json.dumps(payload, ensure_ascii=False, indent=2) + '\n',
+        encoding='utf-8',
     )
-    _log(f"Wrote {len(versions)} reachable version(s) to {output_path}")
+    _log(f'Wrote {len(versions)} reachable version(s) to {output_path}')
     return 0
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     sys.exit(main())
