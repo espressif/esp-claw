@@ -10,7 +10,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "lauxlib.h"
@@ -199,7 +199,7 @@ static int lua_motion_detector_detect(lua_State *L)
         return luaL_error(L, "motion_detect detector:detect(frame) does not accept per-call options");
     }
 
-    esp_err_t err = lua_image_require_format(L, 2, LUA_IMAGE_FORMAT_RGB565LE, &view);
+    esp_err_t err = lua_image_get_view(L, 2, LUA_IMAGE_FORMAT_RGB565LE, &view);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "motion frame require failed: %s", esp_err_to_name(err));
         return luaL_error(L, "motion_detect expects an RGB565-capable image.frame: %s", esp_err_to_name(err));
@@ -303,7 +303,7 @@ int luaopen_motion_detect(lua_State *L)
 }
 #endif
 
-esp_err_t lua_module_vision_register(void)
+esp_err_t lua_module_vision_register(claw_lua_runtime_handle_t runtime)
 {
 #if !CONFIG_LUA_MODULE_VISION_MOTION_DETECT && !CONFIG_LUA_MODULE_VISION_ESPDET && !CONFIG_LUA_MODULE_VISION_COLOR_DETECT && !CONFIG_LUA_MODULE_VISION_QRCODE_DETECT
     return ESP_OK;
@@ -315,7 +315,10 @@ esp_err_t lua_module_vision_register(void)
         return err;
     }
 #endif
-    static const cap_lua_module_t modules[] = {
+    static const struct {
+        const char *name;
+        lua_CFunction open;
+    } modules[] = {
 #if CONFIG_LUA_MODULE_VISION_MOTION_DETECT
         {"motion_detect", luaopen_motion_detect},
 #endif
@@ -329,6 +332,14 @@ esp_err_t lua_module_vision_register(void)
         {"qrcode_detect", luaopen_qrcode_detect},
 #endif
     };
-    return cap_lua_register_modules(modules, sizeof(modules) / sizeof(modules[0]));
+    for (size_t i = 0; i < sizeof(modules) / sizeof(modules[0]); ++i) {
+        esp_err_t result = claw_lua_runtime_register_module(runtime, modules[i].name, modules[i].open, NULL, NULL);
+        if (result != ESP_OK) {
+            return result;
+        }
+    }
+    return ESP_OK;
 #endif
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_vision_desc, "vision", lua_module_vision_register);

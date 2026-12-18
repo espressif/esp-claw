@@ -1,0 +1,56 @@
+---
+title: MCP 互联与远程开发
+description: 使用 MCP Client 调用外部工具、用 MCP Server 暴露设备脚本，以及从外部 IDE/AI 远程开发调试设备脚本。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+模块源码与完整 Schema 见 <LinkToSource relativePath="components/lua_modules/lua_module_mcp_client/README.md" /> 与 <LinkToSource relativePath="components/lua_modules/lua_module_mcp_server/README.md" />。
+
+ESP-Claw 同时支持 **MCP Client** 与 **MCP Server**，既可作为客户端访问外部 MCP 工具，也可在局域网内作为服务端对外暴露自定义脚本或远程开发接口。
+
+## 1. 作为 MCP Client 调用外部工具
+
+在 Lua 脚本中调用远程 MCP 服务的 `discover`、`list_tools` 与 `call_tool`：
+
+```lua
+return require("mcp_client").list_tools({
+  server_url = "http://esp-claw.local:18791",
+})
+```
+
+使用约束与边界：
+- 远程工具不会直接插入 Agent 内置工具列表，需在 Lua 中显式调用并通过 `nextCursor` 分页。
+- 单次响应上限 **65,535 字节**（含 SSE 帧，默认请求上限 32 KiB），参数上限 16 KiB、响应头 8 KiB、JSON 深度 16、结构 token 数 4096；大结果请使用远程分页，不提供自动流式落盘回退。
+- 每次调用独立创建并释放 HTTP 会话，同一模块实例同时只允许运行一次调用；遵循宿主 HTTP 白名单、截止时间与取消控制，禁用重定向与自动重试。
+- 远程返回 `isError` 时，Lua 返回 `nil, {code = "remote_error", message, result}`。
+
+## 2. 作为 MCP Server 对外暴露设备脚本
+
+可通过 `mcp_server.register_script` 将本地 Lua 脚本注册为 MCP 工具（最多 **16 个导出**，每个支持最多 6 个可选字符串属性和超时设置）：
+
+1. 在 MCP 服务端停止状态下注册脚本导出（定义保存在内存中，设备重启后需由启动脚本重新注册）。
+2. 调用 `mcp_server.start()`（或在 Web 控制台「服务设置」开启 MCP 服务端）。
+
+运行时行为：
+- 宿主持有 HTTP/mDNS 生命周期并复用 Lua Runtime；每次导出调用最多同步等待 **20 ms** 后返回任务快照，单次 HTTP 断连不会中断已接受的任务。
+- 会话 `DELETE`、空闲回收、服务停止或到达截止时间会取消关联任务；超过 4 KiB 的结果通过带过期时间的引用返回。
+
+## 3. 远程开发模式（从外部 AI / IDE 直连设备）
+
+在**可信局域网**内使用开启了 MCP 开发模式的固件（Kconfig 选项见 [配置参考](@lang/reference/configuration)），并在「服务设置」启用 MCP 服务端，即可通过支持 Streamable HTTP（`2025-03-26` / `2025-06-18` / `2025-11-25`）的客户端远程开发脚本与完整 App（App 开发流程另见 [开发与发布设备 App](@lang/guides/create-apps)）：
+
+| 阶段 | MCP 工具 / 资源 | 用途说明 |
+| --- | --- | --- |
+| **能力探测** | `device.describe`、`lua.modules`、`lua.reference`、`espclaw://lua/docs/{module}` | 查询设备实际注册的模块、阅读与当前固件严格匹配的文档和章节 |
+| **上传与检查** | `lua.upload`、`lua.check` | 分块上传 UTF-8 脚本获取不可变发布路径；`lua.check` 仅编译不执行 |
+| **运行与调试** | `lua.start`、`lua.jobs`、`lua.logs`、`lua.result` | 异步启动任务、轮询状态与日志、读取大结果 |
+| **取消与清理** | `lua.cancel`、`lua.remove` | 请求协作取消，测试完成后清理临时脚本 |
+
+- 只读查询不占用异步任务槽；提交响应丢失后请先用 `lua.jobs` 核对，切勿盲目重放有副作用的脚本。
+- 若启用外部任务栈，MCP HTTP 任务栈可按编译配置放入 PSRAM 以节省内部 RAM；若分配失败，监听启动会直接报错。
+
+<Aside type="caution" title="局域网安全边界">
+  MCP 开发端点**默认关闭且当前未启用鉴权**（会拒绝携带浏览器 `Origin` 头的请求），最多支持 8 个会话、单请求上限 16 KiB。请仅在可信局域网内调试时开启，勿暴露至公共网络。
+</Aside>

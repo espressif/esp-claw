@@ -1,0 +1,2 @@
+# Replay the injected readings once per sample period instead of as fast as the simulator task can loop.
+CONFIG_TOUCH_SENSOR_LOWLEVEL_SIMULATOR_REALTIME=y

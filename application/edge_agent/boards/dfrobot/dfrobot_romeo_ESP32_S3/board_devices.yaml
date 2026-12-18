@@ -35,7 +35,7 @@ devices:
           data_io_14: -1
           data_io_15: -1
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         frequency: 100000
 
   # GDI 3.5" IPS 480x320, controller ST7365P
@@ -65,13 +65,13 @@ devices:
         data_endian: LCD_RGB_DATA_ENDIAN_BIG
         vendor_config: NULL
     peripherals:
-      - name: spi_gdi
+      - spi_name: spi_gdi
 
   - name: lcd_brightness
     type: ledc_ctrl
     version: default
     peripherals:
-      - name: ledc_backlight
+      - ledc_name: ledc_backlight
 
   # microSD over SPI on GDI bus (SD_CS=0, SCLK=17, MOSI=15, MISO=16)
   - name: fs_sdcard
@@ -86,7 +86,7 @@ devices:
         cs_gpio_num: 0
         frequency: SDMMC_FREQ_DEFAULT
     peripherals:
-      - name: spi_gdi
+      - spi_name: spi_gdi
 
   # 4-channel H-bridge PH/EN (PMODE shorted): EN=PWM via ledc_ctrl, PH=direction via gpio_ctrl
   - name: motor_m1
@@ -95,7 +95,7 @@ devices:
     config:
       default_percent: 0
     peripherals:
-      - name: ledc_motor_m1_en
+      - ledc_name: ledc_motor_m1_en
 
   - name: motor_m1_dir
     type: gpio_ctrl
@@ -104,7 +104,7 @@ devices:
       active_level: 1
       default_level: 1
     peripherals:
-      - name: gpio_motor_m1_ph
+      - gpio_name: gpio_motor_m1_ph
 
   - name: motor_m2
     type: ledc_ctrl
@@ -112,7 +112,7 @@ devices:
     config:
       default_percent: 0
     peripherals:
-      - name: ledc_motor_m2_en
+      - ledc_name: ledc_motor_m2_en
 
   - name: motor_m2_dir
     type: gpio_ctrl
@@ -121,7 +121,7 @@ devices:
       active_level: 1
       default_level: 1
     peripherals:
-      - name: gpio_motor_m2_ph
+      - gpio_name: gpio_motor_m2_ph
 
   - name: motor_m3
     type: ledc_ctrl
@@ -129,7 +129,7 @@ devices:
     config:
       default_percent: 0
     peripherals:
-      - name: ledc_motor_m3_en
+      - ledc_name: ledc_motor_m3_en
 
   - name: motor_m3_dir
     type: gpio_ctrl
@@ -138,7 +138,7 @@ devices:
       active_level: 1
       default_level: 1
     peripherals:
-      - name: gpio_motor_m3_ph
+      - gpio_name: gpio_motor_m3_ph
 
   - name: motor_m4
     type: ledc_ctrl
@@ -146,7 +146,7 @@ devices:
     config:
       default_percent: 0
     peripherals:
-      - name: ledc_motor_m4_en
+      - ledc_name: ledc_motor_m4_en
 
   - name: motor_m4_dir
     type: gpio_ctrl
@@ -155,4 +155,4 @@ devices:
       active_level: 1
       default_level: 1
     peripherals:
-      - name: gpio_motor_m4_ph
+      - gpio_name: gpio_motor_m4_ph

@@ -1,0 +1,89 @@
+---
+title: Build from Source
+description: Set up the ESP-IDF and Rust toolchains, select a board, and build/flash ESP-Claw from source.
+---
+
+import { Steps, Aside, Badge } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+<Aside>
+  This guide is for firmware developers.
+  - To try a supported board right away, see [Flash & First Setup](@lang/get-started/flash-and-setup).
+  - To learn repository layout and runtime boundaries first, start with [Architecture Overview](@lang/develop/architecture/overview).
+</Aside>
+
+## Build & Flash Workflow
+
+<Steps>
+
+1. **Prepare Rust and ESP-IDF toolchains**
+
+   Install ESP-IDF v6.1 or newer following the [ESP-IDF Get Started Guide](https://docs.espressif.com/projects/esp-idf/en/v6.1/esp32s3/get-started/index.html#get-started-set-up-tools) (ESP-Mosaico uses an ESP-IDF v6.2 development checkout with ESP32-S31 support). **Do not export ESP-IDF yet**—activate Rust first so ESP-IDF's C compiler takes precedence.
+
+   Install the [Rust toolchain](https://www.rust-lang.org/tools/install) and the Espressif Rust toolchain:
+
+   ```bash
+   rustup toolchain install stable
+   cargo install espup --locked
+   espup install
+   ```
+
+   On Linux and macOS, load the `espup` environment in every new shell (Windows sets these automatically):
+
+   ```bash
+   . "$HOME/export-esp.sh"
+   ```
+
+   Then export ESP-IDF and install the ESP Board Manager helper:
+
+   ```bash
+   . "<your-esp-idf-path>/export.sh"
+   pip install esp-bmgr-assist
+   ```
+
+   <Aside title="Porting a new board?" type="tip">
+     ESP-Claw uses ESP Board Manager for hardware definitions; see [Porting a New Board](@lang/develop/porting-new-board).
+   </Aside>
+
+2. **Clone the ESP-Claw repository**
+
+   ```bash
+   git clone https://github.com/espressif/esp-claw.git
+   cd esp-claw/application/edge_agent
+   ```
+
+   <Aside type="note" title="Firmware versioning">
+     Firmware version comes from the nearest `vX.Y.Z` Git tag (such as `0.2.0` or `0.2.0-3-g1a2b3c4d-dirty`), shown as `App version` on boot and in `system.info().firmware.version`. Archives without Git history fall back to line 1 of `application/<app>/version.txt` or `0.0.0-unknown`; override explicitly with `idf.py -DPROJECT_VER=X.Y.Z build`. Run `idf.py reconfigure` after adding a tag on the current commit.
+   </Aside>
+
+3. **Select a target board**
+
+   ```bash
+   idf.py bmgr -c ./boards -b <board_name>
+   # Example: idf.py bmgr -c ./boards -b esp32_S3_DevKitC_1
+   ```
+
+   List all available boards with `idf.py bmgr -c ./boards -l` or browse <LinkToSource relativePath="application/edge_agent/boards/" />.
+
+   <Aside type="note" title="Why set-target is not required">
+     ESP Board Manager sets the chip target automatically from the board metadata, so `idf.py set-target` is not needed.
+   </Aside>
+
+4. **Customize menuconfig (optional)** <Badge variant="tip" text="Optional" />
+
+   ```bash
+   idf.py menuconfig
+   ```
+
+   Common options:
+   - `<Top> → App Config`: adjust baseline defaults or enable/disable built-in Lua modules and peripheral drivers (runtime settings in NVS override compile defaults; see [Configuration & Kconfig](@lang/reference/configuration) for the full option list).
+   - `<Top> → Component config → ESP System Settings`: match `Channel for console output` to your board's serial interface.
+
+5. **Build and flash**
+
+   ```bash
+   idf.py build
+   idf.py flash monitor
+   ```
+
+</Steps>

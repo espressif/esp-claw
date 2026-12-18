@@ -22,7 +22,9 @@ static display_dirty_rect_t rect_union(const display_dirty_rect_t *a, const disp
     int top = a->y < b->y ? a->y : b->y;
     int right = a->x + a->width > b->x + b->width ? a->x + a->width : b->x + b->width;
     int bottom = a->y + a->height > b->y + b->height ? a->y + a->height : b->y + b->height;
-    return (display_dirty_rect_t) {.x = left, .y = top, .width = right - left, .height = bottom - top};
+    return (display_dirty_rect_t) {
+        .x = left, .y = top, .width = right - left, .height = bottom - top
+    };
 }
 
 static bool should_merge(const display_dirty_rect_t *a, const display_dirty_rect_t *b)
@@ -48,8 +50,12 @@ bool display_dirty_is_valid(const display_dirty_region_t *dirty)
 size_t display_dirty_total_pixels(const display_dirty_region_t *dirty)
 {
     size_t total = 0;
-    if (dirty == NULL) return 0;
-    for (size_t i = 0; i < dirty->count; ++i) total += rect_area(&dirty->rects[i]);
+    if (dirty == NULL) {
+        return 0;
+    }
+    for (size_t i = 0; i < dirty->count; ++i) {
+        total += rect_area(&dirty->rects[i]);
+    }
     return total;
 }
 
@@ -59,13 +65,17 @@ void display_dirty_mark(display_dirty_region_t *dirty, int x, int y, int width, 
         ESP_LOGE(TAG, "dirty region is NULL");
         return;
     }
-    if (width <= 0 || height <= 0) return;
+    if (width <= 0 || height <= 0) {
+        return;
+    }
 
     display_dirty_rect_t next = {.x = x, .y = y, .width = width, .height = height};
     for (size_t i = 0; i < dirty->count;) {
         const display_dirty_rect_t *rect = &dirty->rects[i];
         if (next.x >= rect->x && next.y >= rect->y && next.x + next.width <= rect->x + rect->width &&
-            next.y + next.height <= rect->y + rect->height) return;
+                next.y + next.height <= rect->y + rect->height) {
+            return;
+        }
         if (!should_merge(&dirty->rects[i], &next)) {
             ++i;
             continue;

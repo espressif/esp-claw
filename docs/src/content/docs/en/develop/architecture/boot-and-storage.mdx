@@ -1,0 +1,84 @@
+---
+title: Boot, Services & Storage
+description: Initialization order from app_main to runtime readiness, native service ownership, graceful shutdown, and SYSTEM/DATA/NVS layout.
+---
+
+import { Steps, FileTree } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+The composition root in <LinkToSource relativePath="application/edge_agent/main/main.c" /> and <LinkToSource relativePath="application/edge_agent/main/app_runtime.c" /> explicitly constructs and wires all native services and runtime components.
+
+## `main.c` Boot Sequence
+
+<Steps>
+
+1. **Initialize NVS and load configuration**
+
+   Calls `nvs_flash_init`. On NVS version mismatch or page corruption, firmware logs the error and halts without auto-erasing user credentials. Creates `app_config` and binds live-apply hooks for `wifi` and `time`.
+
+2. **Initialize hardware registry and Board Manager**
+
+   Creates the hardware resource registry, attaches `claw_hw_board_init`, and runs `esp_board_manager_init` to set up board peripherals.
+
+3. **Mount FATFS partitions (SYSTEM and DATA)**
+
+   Mounts read-only SYSTEM, then mounts DATA using an SD card attached via Board Manager or the Flash `storage` partition. Mount failure halts boot without auto-formatting; recovery seeds from `/system/.recovery` copy only after a clean mount.
+
+4. **Create Wi‑Fi, System UI, and HTTP server**
+
+   Creates `wifi_manager` and `app_runtime_create`. Starts the LVGL System UI when enabled for display boards, then initializes `http_server` and registers Wi‑Fi status listeners.
+
+5. **Start Wi‑Fi and setup portal**
+
+   Starts `wifi_manager_start`, then brings up the HTTP listener and captive DNS for SoftAP provisioning. Runtime HTTP routes access Agent and IM handles safely via `app_runtime_http_lease`.
+
+6. **Start the application runtime**
+
+   Calls `app_runtime_start`. If runtime startup fails, the setup HTTP server stays reachable for diagnostics and configuration edits.
+
+</Steps>
+
+## `app_runtime.c` Wiring & Service Ownership
+
+`app_runtime.c` assembles the Lua runtime, native services, Agent, and Console (`app_bridges.c` connects callbacks, `app_lua_modules.c` registers Lua modules, and `app_cli.c` / `app_ui.c` mount Console and UI). Long-lived connections, sessions, and queues belong exclusively to application-owned native services—**Lua jobs borrow `claw_service_ref` handles and never own service lifetimes**.
+
+| Native Owner | Scope & Responsibility |
+| --- | --- |
+| **Rust `AgentSystem`** | Session actors, reasoning loop, memory engine, framework tools, sub-agents |
+| **Agent Service (`agent_host`)** | Sole native Session event stream consumer and accepted-turn reply router |
+| **IM Host (Platform / Gateway / Session)** | Platform connections, bounded outbound queue, chat binding, inbound routing |
+| **Event Router** | Versioned rule snapshots, bounded event queue, ordered action execution |
+| **Scheduler / Time Sync** | Persistent schedules, tick triggers, native SNTP periodic sync |
+| **Lua Runtime** | Per-job VMs, cooperative cancellation, job logs, scoped result files |
+| **MCP Server** | HTTP/mDNS lifecycle, script exports, development session debugging |
+| **Package Manager (`claw_pkg`)** | Skills Lab catalog cache, background download/install, account publishing |
+
+## Failure Cleanup & Graceful Shutdown
+
+- On startup failure, `app_runtime_start` calls `app_runtime_stop` with a 15-second budget to release created resources while leaving the setup HTTP portal accessible.
+- Shutdown proceeds strictly in reverse dependency order: reject new HTTP/Launcher admissions and wait for in-flight leases → stop UI, time sync, scheduler, IM/MCP, and Router → signal cooperative cancellation to Lua jobs → stop Agent streams and free `AgentSystem` → drain Lua runtime and release native services.
+- If shutdown times out, live objects stay owned by the app rather than forcibly deleting active FreeRTOS tasks (managed via <LinkToSource relativePath="components/foundation/claw_utils/src/claw_lifecycle.c" />).
+
+## Filesystem Layout & Flash Partitions
+
+<FileTree>
+- DATA (Writable Flash storage or SD card root via claw_paths / storage.get_root_dir)
+  - agent/
+    - sessions/ Persistent session state
+    - transcript/ Conversation transcripts
+    - profile/ user.md, soul.md, identity.md (8192 B max each)
+    - long_term/ Global g/ and per-kind a/agent_kind/ JSONL memory logs
+    - ui_sessions.json IM session directory bindings
+  - skills/ User- or store-installed Skill packages
+  - apps/ User- or store-installed Device App packages
+  - scripts/ User Lua scripts
+  - router_rules/router_rules.json Automation router rules
+  - scheduler/schedules.json & .state Schedule definitions and runtime state
+  - inbox/ Inbound IM attachments
+- SYSTEM (Read-only /system partition)
+  - skills/ Firmware-baked Skill packages & generated module docs
+  - scripts/ Built-in libraries & default router scripts
+  - .recovery/ Recovery seeds copied on initial mount or format_data
+</FileTree>
+
+The standard 16 MiB Flash layout provides two **5184 KiB** OTA app slots, **2856 KiB** read-only `SYSTEM`, and **2944 KiB** writable `DATA`. For partition migrations and backups, see [Upgrade & Backup](@lang/guides/upgrade-and-backup).

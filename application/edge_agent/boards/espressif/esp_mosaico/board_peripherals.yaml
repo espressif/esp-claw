@@ -1,0 +1,123 @@
+version: 1.0.0
+# Peripherals for ESP-Mosaico hardware revision v1.1 / v1.2.
+# v1.0 differences live in board_revision_diff_v1_0.yaml and are applied at runtime.
+peripherals:
+  # Mainboard I2C0: touch, ES8311, BMI270, BMM150 x2 and BQ27220.
+  - name: i2c_master
+    type: i2c
+    role: master
+    config:
+      port: 0
+      pins:
+        sda: 56
+        scl: 3
+
+  # Expansion-slot I2C1: module EEPROM and camera SCCB. The BSP owns its runtime handle.
+  - name: i2c_subboard
+    type: i2c
+    init_skip: true
+    role: master
+    config:
+      port: 1
+      pins:
+        sda: 0
+        scl: 1
+
+  # CO5300 QSPI LCD uses SPI3. The onboard NAND uses SPI2 native IO_MUX.
+  - name: spi_display
+    type: spi
+    role: master
+    config:
+      spi_bus_config:
+        spi_port: SPI3_HOST
+        # Complete panel transfers on the same core as the LVGL task waiting for them.
+        isr_cpu_id: ESP_INTR_CPU_AFFINITY_0
+        sclk_io_num: 42
+        data0_io_num: 36
+        data1_io_num: 51
+        data2_io_num: 35
+        data3_io_num: 9
+        # SPI transport chunk: 480 px * 480 lines * RGB565.
+        max_transfer_sz: 460800
+
+  # 3.3 V peripheral rail enable (active low), powers the LCD panel.
+  - name: gpio_vcc_3v3_en
+    type: gpio
+    role: io
+    config:
+      pin: 60
+      mode: GPIO_MODE_OUTPUT
+      default_level: 0
+
+  # ES8311 I2S bus: MCLK 54, BCLK 37, WS 49, DOUT 52, DIN 40.
+  - name: i2s_audio_out
+    type: i2s
+    role: master
+    format: std-out
+    config: &i2s_audio_config
+      port: 0
+      sample_rate_hz: 16000
+      clk_src: I2S_CLK_SRC_DEFAULT
+      mclk_multiple: 256
+      data_bit_width: 16
+      slot_bit_width: I2S_SLOT_BIT_WIDTH_AUTO
+      slot_mode: I2S_SLOT_MODE_STEREO
+      slot_mask: I2S_STD_SLOT_BOTH
+      ws_width: 16
+      pins:
+        mclk: 54
+        bclk: 37
+        ws: 49
+        dout: 52
+        din: 40
+
+  - name: i2s_audio_in
+    type: i2s
+    role: master
+    format: std-in
+    config: *i2s_audio_config
+
+  # Speaker amplifier enable (active high).
+  - name: gpio_pa_control
+    type: gpio
+    role: io
+    config:
+      pin: 45
+      mode: GPIO_MODE_OUTPUT
+      default_level: 0
+
+  # Vibration motor (active high).
+  - name: ledc_vibration_motor
+    type: ledc
+    init_skip: true
+    version: default
+    config:
+      gpio_num: 8
+      speed_mode: LEDC_LOW_SPEED_MODE
+      channel: 1
+      timer_sel: 1
+      duty: 0
+
+  - name: gpio_button_boot
+    type: gpio
+    init_skip: true
+    role: io
+    config:
+      pin: 61
+      mode: GPIO_MODE_INPUT
+
+  - name: gpio_button_ai
+    type: gpio
+    init_skip: true
+    role: io
+    config:
+      pin: 7
+      mode: GPIO_MODE_INPUT
+
+  - name: gpio_button_power
+    type: gpio
+    init_skip: true
+    role: io
+    config:
+      pin: 57
+      mode: GPIO_MODE_INPUT

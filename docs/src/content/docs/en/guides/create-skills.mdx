@@ -1,0 +1,83 @@
+---
+title: Create Skills
+description: Author, validate, and publish Skill packages containing SKILL.md instructions and Lua workflows.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Full package specification: <LinkToSource relativePath="components/build_support/skill_builder/skills/skill_creator/references/skill-package-spec.md" /> and <LinkToSource relativePath="agent-framework/crates/claw-skill/README.md" />.
+
+A **Skill** is a standalone package that supplies on-demand instructions, API guidance, and Lua workflows to the Agent. Firmware-bundled read-only Skills live in SYSTEM `skills/`, while user-created or store-installed Skills live in writable DATA `skills/`; DATA overrides SYSTEM on matching IDs.
+
+<Aside type="note" title="Skills vs Lua Modules">
+  Skills provide instructions and scripts only—**activating or installing a Skill does not register new model tools, enable compiled-out Lua modules, or grant extra permissions**. Required modules must already exist in `runtime.modules()`.
+</Aside>
+
+## Package Directory Layout
+
+```text
+skills/
+└── example_skill/
+    ├── SKILL.md               # Required: JSON frontmatter + Markdown body
+    ├── scripts/               # Optional: reusable Lua scripts
+    │   └── workflow.lua
+    ├── references/            # Optional: supplementary docs
+    │   └── api.md
+    └── assets/                # Optional: icons or static files
+        └── icon.jpg
+```
+
+- Directory name, package ID, and `name` inside `SKILL.md` must match exactly (1–63 letters, digits, `_`, or `-`).
+- Skills and Apps own separate files and **must not reference each other's files**.
+
+## Writing `SKILL.md`
+
+`SKILL.md` must start with a **valid JSON object** wrapped in `---` and contain **exactly one** H1 (`#`) heading in its body:
+
+```md
+---
+{
+  "name": "example_skill",
+  "description": "Use when the user asks to perform a specific device workflow.",
+  "author": "alice",
+  "metadata": {
+    "category": ["sensor"],
+    "tags": ["demo"],
+    "peripherals": ["i2c"]
+  }
+}
+---
+
+# Example Skill
+
+Describe when to activate this Skill, required Lua modules, and step-by-step usage.
+```
+
+### The `{CUR_SKILL_DIR}` Placeholder
+
+When the runtime loads a Skill, it expands `{CUR_SKILL_DIR}` in the Markdown body to the package's absolute directory (frontmatter is not expanded):
+
+- Reference package scripts and docs via `{CUR_SKILL_DIR}/scripts/workflow.lua` and `{CUR_SKILL_DIR}/references/api.md`.
+- Never hard-code `/system/skills` or `/fatfs/skills`, and never use `..` to escape the package directory.
+- Write any runtime output files under `storage.get_root_dir()`, never inside the read-only Skill package directory.
+
+## Validate, Publish, and Remove
+
+1. **Create files in DATA**: write the package under DATA `skills/<id>/` via Lua `storage`/`io.open`, Web File Manager, or Console `file write`.
+2. **Check Lua syntax**: verify scripts under `scripts/` with `runtime.check({path = ...})` and ensure all referenced files exist.
+3. **Publish**: call `skill.publish(id)` to validate the package and immediately refresh the shared Rust Skill registry:
+
+```lua
+return require("skill").publish("example_skill")
+```
+
+- If you modify files externally outside `skill.publish`, trigger `skill_reload` or run `skill --reload` in Console.
+- Remove a DATA Skill with `skill.remove(id)` (SYSTEM Skills are read-only).
+- **Limits**: source docs, expanded docs, and catalog output are capped at **64 KiB**, with at most **64 entries** in the registry.
+
+## Authoring Best Practices
+
+- **Document cleanup and prerequisites**: specify required Lua modules, parameter constraints, hardware handle release, and closing ephemeral sessions.
+- **Avoid advising blind automatic retries**: on timeout or result delivery failure, earlier steps may already have executed; instruct the Agent to inspect state first.
+- **Share with the community**: publish finished Skills to [Skills Lab](@lang/guides/skills-lab) or submit a PR to the Skills Lab repository.

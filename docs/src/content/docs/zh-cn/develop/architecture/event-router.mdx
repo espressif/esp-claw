@@ -1,0 +1,67 @@
+---
+title: 事件总线与路由引擎
+description: claw_event_router 的有界队列、生命周期、版本化规则快照、容量限额与防伪造安全边界。
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+`claw_event_router` 是 ESP-Claw 的本地事件调度中枢，负责将 IM 入站消息、定时器 tick、Wi‑Fi 状态事件、Agent 输出与 Lua 自定义事件路由到对应动作。
+
+## 事件流与模块边界
+
+```d2
+direction: right
+
+producers: "IM / Scheduler / Wi-Fi / Lua / Agent" {
+  shape: rectangle
+}
+router: "claw_event_router\n(Queue + 4 Exec Slots)" {
+  shape: rectangle
+}
+actions: "agent_input | im_send | run_script | emit_event | drop" {
+  shape: rectangle
+}
+
+producers -> router: "publish(event, host_context)"
+router -> actions: "FIFO per Session / channel+chat"
+actions -> producers: "emit_event (<= 8 hops) / out_message"
+```
+
+| 头文件 | 职责 |
+| --- | --- |
+| <LinkToSource relativePath="components/foundation/claw_utils/include/claw_event.h" /> | `claw_event_t` 类型化事件结构、克隆与释放 |
+| <LinkToSource relativePath="components/foundation/claw_utils/include/claw_event_json.h" /> | `claw_event_from_json` 校验解析 |
+| <LinkToSource relativePath="components/lua_modules/lua_module_router/src/claw_event_router.h" /> | `claw_event_router_handle_t` 生命周期、事件发布与规则 CRUD |
+
+## 所有权、保序与生命周期
+
+- **队列与并发槽**：默认持有有界排队队列与 **4 个并发执行槽**。同一可信 Session 的事件严格保序；无 Session 时依次按宿主 `channel/chat`、显式 `principal/lane` 或串行回退域保序。
+- **原生动作租约**：原生动作按实际目标 Session 或 `channel/chat` 取得 FIFO 票据；尚未被接纳的原生重试会保留快照、票据与原始期限并让出执行槽（`stats().parked` 单独统计），避免慢速网络占满全部执行槽。
+- **创建与销毁**：`create` 借用 Lua Runtime 并拷贝路径与配置；`start` 后开始受理；`publish` 拷贝事件与上下文且队列满时立即报错不阻塞；`stop(handle, wait_ms)` 为终态操作，拒绝新事件、取消活动任务并在等待预算内排空；`delete` 前必须先停止外部调用并销毁借用它的 Lua 任务。
+- **结果回调线程**：在独立结果线程、router 锁外执行，可发布事件或读写规则，但不能停止或删除自身 router。
+
+## 规则快照与持久化
+
+- 规则以 JSON 数组保存在 DATA `router_rules/router_rules.json`，每个在途事件持有**不可变规则快照**，编辑规则不会破坏正在执行中的事件。
+- 规则编辑采用串行事务写临时文件 + 同步 + 保留备份后替换；`read_rules` 返回 JSON 与实例级 `revision`，`replace_rules_json` 拒绝过期版本。
+- JSON 读取采用完整自有分配（由 `free_buffer` 释放），超限直接报错而不静默截断。
+
+## 执行身份与容量限额
+
+- **不可伪造的执行身份**：事件的 `source`、`session` 与 `chat` 仅作为路由匹配元数据；真正执行权限完全来自不可变的**宿主执行上下文**。Lua 转发继承调用者身份与剩余截止时间，模型/MCP 仅能取消同作用域内的事件。
+
+| 容量 / 时限项 | 默认值 / 上限 |
+| --- | --- |
+| 规则数 / 单规则动作数 | 32 / 128；8 / 16 |
+| 规则文档大小 | 128 KiB / 256 KiB |
+| 排队事件（不含活动事件） | 16 / 64 |
+| 活动事件槽 | 4 / 16 |
+| 事件副本总字节预算 | 256 KiB / 16 MiB |
+| 保留规则快照数 / 字节 | 4 / 32；4 MiB / 32 MiB |
+| 单脚本 / 原生动作超时 | 5 秒 / 30 秒（受事件总期限限制） |
+| 含排队时间的事件总期限 | 10 秒 / 120 秒 |
+| 渲染后输入大小 | 64 KiB |
+| 原生 emit 与 Lua 转发链 | 共用 8 跳及原始期限 |
+| 内存终态回执保留数 | 32 条 / 最多 128 条（重启清空） |
+
+- CPU 循环通过 Lua hook 响应协作取消；已接纳但因超时被取消的外部动作不会自动重放。

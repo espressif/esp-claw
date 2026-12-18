@@ -1,0 +1,11 @@
+# Mosaico ABI 2 retained prefix: do not move or resize the first five entries.
+# Name,    Type, SubType, Offset,   Size
+ otadata,  data, ota,      0x9000,   0x2000
+ phy_init, data, phy,      0xb000,   0x1000
+ sysmeta,  data, nvs,      0xc000,   0x14000
+ vibe_mode,app,  test,     0x20000,  0x1c0000
+ coredump, data, coredump, 0x1e0000, 0x20000
+ nvs,      data, nvs,      0x200000, 0x10000
+ main_app, app,  ota_0,    0x210000, 0x6c0000
+ system,   data, fat,      0x8d0000, 0x340000
+ storage,  data, fat,      0xc10000, 0x3f0000

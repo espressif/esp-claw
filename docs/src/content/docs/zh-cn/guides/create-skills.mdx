@@ -1,0 +1,83 @@
+---
+title: 开发与发布 Skill
+description: 按照包规范编写包含 SKILL.md 与 Lua 工作流的 Skill，校验发布并在本地或 Skills Lab 使用。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+完整包规范见 <LinkToSource relativePath="components/build_support/skill_builder/skills/skill_creator/references/skill-package-spec.md" /> 与 <LinkToSource relativePath="agent-framework/crates/claw-skill/README.md" />。
+
+**Skill** 是向 Agent 按需加载领域知识、API 用法与配套 Lua 脚本的独立能力包。固件内置的只读 Skill 位于 SYSTEM `skills/`，用户创建或从商店安装的 Skill 位于可写 DATA `skills/`；同 ID 时 DATA 包优先覆盖 SYSTEM 包。
+
+<Aside type="note" title="Skill 与 Lua 模块的分工">
+  Skill 只负责提供说明文本与可复用脚本，**激活或安装 Skill 不会注册新的模型工具，也不会启用未编译的 Lua 模块或增加额外权限**。脚本依赖的具体能力必须在设备 `runtime.modules()` 中可用。
+</Aside>
+
+## 目录结构
+
+```text
+skills/
+└── example_skill/
+    ├── SKILL.md               # 必填：JSON frontmatter + Markdown 正文
+    ├── scripts/               # 可选：工作流 Lua 脚本
+    │   └── workflow.lua
+    ├── references/            # 可选：补充参考文档
+    │   └── api.md
+    └── assets/                # 可选：图标或静态资源
+        └── icon.jpg
+```
+
+- 目录名、包 ID 与 `SKILL.md` 中的 `name` 必须完全一致（1–63 个字母、数字、`_` 或 `-`）。
+- Skill 与 App 各自独立拥有自己的文件，**不得互相引用对方的文件**。
+
+## 编写 `SKILL.md`
+
+`SKILL.md` 必须以 `---` 包裹的**合法 JSON 对象**作为 frontmatter，正文必须包含**且仅包含一个**一级标题（`#`）：
+
+```md
+---
+{
+  "name": "example_skill",
+  "description": "当用户需要查询或触发某项具体设备任务时使用。",
+  "author": "alice",
+  "metadata": {
+    "category": ["sensor"],
+    "tags": ["demo"],
+    "peripherals": ["i2c"]
+  }
+}
+---
+
+# Example Skill
+
+说明本 Skill 的适用场景、依赖的 Lua 模块与步骤。
+```
+
+### 路径占位符 `{CUR_SKILL_DIR}`
+
+运行时加载 Skill 时，框架会自动把正文中的 `{CUR_SKILL_DIR}` 替换为该 Skill 包的绝对路径（frontmatter 内不展开）：
+
+- 引用包内脚本与参考文件时，务必使用 `{CUR_SKILL_DIR}/scripts/workflow.lua`、 `{CUR_SKILL_DIR}/references/api.md`；
+- 切勿写死 `/system/skills` 或 `/fatfs/skills`，也不要用 `..` 越出包目录；
+- 脚本需要写用户数据时，必须通过 `storage.get_root_dir()` 生成可写 DATA 路径，不要往只读的 Skill 包目录写文件。
+
+## 本地校验、发布与更新
+
+1. **在 DATA 创建包文件**：通过 `storage` / `io.open`、Web 文件管理或串口 `file write` 在 DATA `skills/<id>/` 写入完整文件。
+2. **语法与路径自检**：用 `runtime.check({path = ...})` 验证 `scripts/` 下的 Lua 语法，并确保所有引用路径存在。
+3. **调用 `skill.publish(id)`**：校验包结构并立即刷新共享的 Rust Skill 注册表：
+
+```lua
+return require("skill").publish("example_skill")
+```
+
+- 若绕过 `skill.publish` 直接通过文件管理或串口修改了文件，请让 Agent 调用 `skill_reload` 或在串口执行 `skill --reload` 重新扫描目录。
+- 删除运行时 Skill 使用 `skill.remove(id)`（SYSTEM 包只读不可删）。
+- **容量上限**：单个源文档、展开后的文档以及目录输出上限均为 **64 KiB**，注册表最多容纳 **64 项** Skill。
+
+## 编写最佳实践
+
+- **清晰说明失败与清理**：在文档中写明所需 Lua 模块、参数约束、资源释放方式（如关闭硬件句柄、释放不再使用的临时会话）。
+- **不要建议盲目自动重放**：超时或结果交付失败时，前面的步骤可能已经生效；应在说明中要求先检查状态再针对性重试。
+- **社区分享**：想把优秀 Skill 分享给所有人？直接从设备端发布到 [Skills Lab](@lang/guides/skills-lab) 或向社区仓库提 PR。

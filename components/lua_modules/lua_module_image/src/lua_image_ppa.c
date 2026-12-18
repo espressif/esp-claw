@@ -14,6 +14,7 @@
 #include "soc/soc_caps.h"
 
 #if SOC_PPA_SUPPORTED
+#include "claw_lua_module.h"
 #include "driver/ppa.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -46,61 +47,50 @@ static esp_err_t lua_image_ppa_init_locked(void)
     return err;
 }
 
-static bool lua_image_ppa_input_config(lua_image_format_t format, ppa_srm_color_mode_t *color_mode, bool *rgb_swap, bool *byte_swap,
-                                       size_t *bytes_per_pixel)
+static bool lua_image_ppa_input_config(lua_image_format_t format, ppa_srm_color_mode_t *color_mode, bool *rgb_swap, bool *byte_swap)
 {
     *rgb_swap = false;
     *byte_swap = false;
     switch (format) {
     case LUA_IMAGE_FORMAT_RGB565LE:
         *color_mode = PPA_SRM_COLOR_MODE_RGB565;
-        *bytes_per_pixel = 2;
         return true;
     case LUA_IMAGE_FORMAT_RGB565BE:
         *color_mode = PPA_SRM_COLOR_MODE_RGB565;
         *byte_swap = true;
-        *bytes_per_pixel = 2;
         return true;
     case LUA_IMAGE_FORMAT_RGB888:
         *color_mode = PPA_SRM_COLOR_MODE_RGB888;
         *rgb_swap = true;
-        *bytes_per_pixel = 3;
         return true;
     case LUA_IMAGE_FORMAT_BGR888:
         *color_mode = PPA_SRM_COLOR_MODE_RGB888;
-        *bytes_per_pixel = 3;
         return true;
     case LUA_IMAGE_FORMAT_GRAY8:
         *color_mode = PPA_SRM_COLOR_MODE_GRAY8;
-        *bytes_per_pixel = 1;
         return true;
     case LUA_IMAGE_FORMAT_YUYV:
         *color_mode = PPA_SRM_COLOR_MODE_YUV422_YUYV;
-        *bytes_per_pixel = 2;
         return true;
     case LUA_IMAGE_FORMAT_UYVY:
         *color_mode = PPA_SRM_COLOR_MODE_YUV422_UYVY;
-        *bytes_per_pixel = 2;
         return true;
     default:
         return false;
     }
 }
 
-static bool lua_image_ppa_output_config(lua_image_format_t format, ppa_srm_color_mode_t *color_mode, size_t *bytes_per_pixel)
+static bool lua_image_ppa_output_config(lua_image_format_t format, ppa_srm_color_mode_t *color_mode)
 {
     switch (format) {
     case LUA_IMAGE_FORMAT_RGB565LE:
         *color_mode = PPA_SRM_COLOR_MODE_RGB565;
-        *bytes_per_pixel = 2;
         return true;
     case LUA_IMAGE_FORMAT_BGR888:
         *color_mode = PPA_SRM_COLOR_MODE_RGB888;
-        *bytes_per_pixel = 3;
         return true;
     case LUA_IMAGE_FORMAT_GRAY8:
         *color_mode = PPA_SRM_COLOR_MODE_GRAY8;
-        *bytes_per_pixel = 1;
         return true;
     default:
         return false;
@@ -118,13 +108,12 @@ static bool lua_image_ppa_scale(int source, int target, uint16_t *scale_q4)
     return true;
 }
 
-esp_err_t lua_image_ppa_transform(const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
-                                  lua_image_view_t *out)
+/* Convert, crop to block, scale, rotate (PPA counter-clockwise) and mirror into a dst_width x dst_height output. */
+static esp_err_t lua_image_ppa_run(lua_State *L, const lua_image_source_t *src, const lua_image_rect_t *block, ppa_srm_rotation_angle_t rotation,
+                                   bool mirror_x, bool mirror_y, lua_image_format_t dst_format, int dst_width, int dst_height, lua_image_view_t *out)
 {
     ppa_srm_color_mode_t in_mode;
     ppa_srm_color_mode_t out_mode;
-    size_t in_bpp;
-    size_t out_bpp;
     bool rgb_swap;
     bool byte_swap;
     uint16_t scale_x;
@@ -138,19 +127,29 @@ esp_err_t lua_image_ppa_transform(const lua_image_source_t *src, lua_image_forma
     }
     memset(out, 0, sizeof(*out));
     if (src == NULL || src->data == NULL || src->width <= 0 || src->height <= 0 || dst_width <= 0 || dst_height <= 0 ||
-        !lua_image_ppa_input_config(src->format, &in_mode, &rgb_swap, &byte_swap, &in_bpp) ||
-        !lua_image_ppa_output_config(dst_format, &out_mode, &out_bpp)) {
+            !lua_image_ppa_input_config(src->format, &in_mode, &rgb_swap, &byte_swap) ||
+            !lua_image_ppa_output_config(dst_format, &out_mode)) {
         return ESP_ERR_NOT_SUPPORTED;
     }
+    size_t in_bpp = lua_image_format_bytes_per_pixel(src->format);
+    size_t out_bpp = lua_image_format_bytes_per_pixel(dst_format);
     /* RGB-to-gray coefficients are global PPA state, so only gray pass-through is safe here. */
     if (dst_format == LUA_IMAGE_FORMAT_GRAY8 && src->format != LUA_IMAGE_FORMAT_GRAY8) {
         return ESP_ERR_NOT_SUPPORTED;
     }
-    if (((src->format == LUA_IMAGE_FORMAT_UYVY || src->format == LUA_IMAGE_FORMAT_YUYV) && (src->width & 1) != 0) ||
-        !lua_image_ppa_scale(src->width, dst_width, &scale_x) || !lua_image_ppa_scale(src->height, dst_height, &scale_y)) {
+    if (block->x < 0 || block->y < 0 || block->width <= 0 || block->height <= 0 || block->x > src->width - block->width ||
+            block->y > src->height - block->height) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    /* The scale applies to the block before rotation, so 90 and 270 map block width onto output height. */
+    bool swap = rotation == PPA_SRM_ROTATION_ANGLE_90 || rotation == PPA_SRM_ROTATION_ANGLE_270;
+    if (((src->format == LUA_IMAGE_FORMAT_UYVY || src->format == LUA_IMAGE_FORMAT_YUYV) && ((src->width | block->x | block->width) & 1) != 0) ||
+            !lua_image_ppa_scale(block->width, swap ? dst_height : dst_width, &scale_x) ||
+            !lua_image_ppa_scale(block->height, swap ? dst_width : dst_height, &scale_y)) {
         return ESP_ERR_NOT_SUPPORTED;
     }
-    if ((size_t)src->width > SIZE_MAX / (size_t)src->height / in_bpp || (size_t)dst_width > SIZE_MAX / (size_t)dst_height / out_bpp) {
+    if ((size_t)src->width > SIZE_MAX / (size_t)src->height / in_bpp || (size_t)dst_width > SIZE_MAX / (size_t)dst_height / out_bpp ||
+            (size_t)dst_width > LUA_IMAGE_MAX_PIXELS / (size_t)dst_height) {
         return ESP_ERR_INVALID_SIZE;
     }
     size_t input_bytes = (size_t)src->width * (size_t)src->height * in_bpp;
@@ -159,22 +158,23 @@ esp_err_t lua_image_ppa_transform(const lua_image_source_t *src, lua_image_forma
         return ESP_ERR_INVALID_SIZE;
     }
     allocated_bytes = (output_bytes + LUA_IMAGE_PPA_ALIGNMENT - 1) & ~(LUA_IMAGE_PPA_ALIGNMENT - 1);
-    output = NULL;
+    // Allocate before taking the PPA lock: collecting garbage may run a finalizer that uses the PPA.
+    output = claw_lua_alloc_native(L, allocated_bytes, LUA_IMAGE_PPA_ALIGNMENT, LUA_IMAGE_FRAME_CAPS | MALLOC_CAP_DMA);
+    if (output == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
     _lock_acquire(&s_ppa_lock);
     esp_err_t err = lua_image_ppa_init_locked();
-    if (err == ESP_OK) {
-        output = (uint8_t *)heap_caps_aligned_alloc(LUA_IMAGE_PPA_ALIGNMENT, allocated_bytes,
-                                                    MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM | MALLOC_CAP_DMA);
-        err = output != NULL ? ESP_OK : ESP_ERR_NO_MEM;
-    }
     if (err == ESP_OK) {
         const ppa_srm_oper_config_t config = {
             .in = {
                 .buffer = src->data,
                 .pic_w = (uint32_t)src->width,
                 .pic_h = (uint32_t)src->height,
-                .block_w = (uint32_t)src->width,
-                .block_h = (uint32_t)src->height,
+                .block_w = (uint32_t)block->width,
+                .block_h = (uint32_t)block->height,
+                .block_offset_x = (uint32_t)block->x,
+                .block_offset_y = (uint32_t)block->y,
                 .srm_cm = in_mode,
                 .yuv_range = PPA_COLOR_RANGE_LIMIT,
                 .yuv_std = PPA_COLOR_CONV_STD_RGB_YUV_BT601,
@@ -186,9 +186,11 @@ esp_err_t lua_image_ppa_transform(const lua_image_source_t *src, lua_image_forma
                 .pic_h = (uint32_t)dst_height,
                 .srm_cm = out_mode,
             },
-            .rotation_angle = PPA_SRM_ROTATION_ANGLE_0,
+            .rotation_angle = rotation,
             .scale_x = (float)scale_x / 16.0f,
             .scale_y = (float)scale_y / 16.0f,
+            .mirror_x = mirror_x,
+            .mirror_y = mirror_y,
             .rgb_swap = rgb_swap,
             .byte_swap = byte_swap,
             .mode = PPA_TRANS_MODE_BLOCKING,
@@ -210,14 +212,61 @@ esp_err_t lua_image_ppa_transform(const lua_image_source_t *src, lua_image_forma
     _lock_release(&s_ppa_lock);
     return err;
 }
-#else
-esp_err_t lua_image_ppa_transform(const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
+
+esp_err_t lua_image_ppa_transform(lua_State *L, const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
                                   lua_image_view_t *out)
 {
+    if (out == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (src == NULL) {
+        memset(out, 0, sizeof(*out));
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    const lua_image_rect_t block = {.width = src->width, .height = src->height};
+    return lua_image_ppa_run(L, src, &block, PPA_SRM_ROTATION_ANGLE_0, false, false, dst_format, dst_width, dst_height, out);
+}
+
+esp_err_t lua_image_ppa_srm(lua_State *L, const lua_image_source_t *src, const lua_image_ppa_srm_t *params, lua_image_view_t *out)
+{
+    if (out == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (src == NULL || params == NULL) {
+        memset(out, 0, sizeof(*out));
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (params->angle != 0 && params->angle != 90 && params->angle != 180 && params->angle != 270) {
+        memset(out, 0, sizeof(*out));
+        return ESP_ERR_INVALID_ARG;
+    }
+    /* Callers rotate clockwise; PPA angles are counter-clockwise. */
+    ppa_srm_rotation_angle_t rotation = params->angle == 90 ? PPA_SRM_ROTATION_ANGLE_270 :
+                                        params->angle == 180 ? PPA_SRM_ROTATION_ANGLE_180 :
+                                        params->angle == 270 ? PPA_SRM_ROTATION_ANGLE_90 : PPA_SRM_ROTATION_ANGLE_0;
+    return lua_image_ppa_run(L, src, &params->crop, rotation, params->flip_x, params->flip_y, params->dst_format,
+                             params->dst_width, params->dst_height, out);
+}
+#else
+esp_err_t lua_image_ppa_transform(lua_State *L, const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
+                                  lua_image_view_t *out)
+{
+    (void)L;
     (void)src;
     (void)dst_format;
     (void)dst_width;
     (void)dst_height;
+    if (out != NULL) {
+        memset(out, 0, sizeof(*out));
+    }
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+esp_err_t lua_image_ppa_srm(lua_State *L, const lua_image_source_t *src, const lua_image_ppa_srm_t *params, lua_image_view_t *out)
+{
+    (void)L;
+    (void)src;
+    (void)params;
     if (out != NULL) {
         memset(out, 0, sizeof(*out));
     }

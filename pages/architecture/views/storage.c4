@@ -1,0 +1,39 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  view storage {
+    title '参考 · 存储总览'
+    description '存储汇总：SYSTEM 位于 /system 且只读；DATA 根由 flash / SD 配置选择。Router 缺失恢复会写入 DATA；Scheduler 缺失时只加载 SYSTEM 种子。Catalog 元数据仍在消息路径同步写盘。'
+    order 90
+
+    include esp.storage.system with { title 'SYSTEM'; description '固件内置，只读'; technology '' }
+    include esp.storage.data with { title 'DATA'; description '用户与运行时数据，可写'; technology '' }
+    include esp.storage.nvs with { title 'NVS'; description '设置、绑定、检查点'; technology '' }
+
+    include esp.storage.system.skills with { title 'skills/'; description '固件包只读扫描；同 id 时 DATA 优先'; technology ''; navigateTo skill_packages }
+    include esp.storage.system.apps with { title 'apps/'; description '固件 App 包；与 Skill 文件独立'; technology ''; navigateTo app_packages }
+    include esp.storage.system.scripts with { title '内置库 / 路由脚本'; description '内置库与会话脚本'; technology ''; navigateTo lua_execution }
+    include esp.storage.system.assets with { title '模块 / 板级资源'; description '板级覆盖、模块 fs_image 与 IR 协议库'; technology ''; navigateTo build_system }
+    include esp.storage.system.recovery with { title '.recovery/'; description 'Router 补缺写盘；Scheduler 内存回退'; technology ''; navigateTo router_rule_update }
+    include esp.storage.data.agent with { title 'agent/'; description 'Rust Session 历史、记忆与持久化状态'; technology ''; navigateTo runtime }
+    include esp.storage.data.catalog with { title 'agent/ui_sessions.json'; description 'Catalog 元数据同步写盘；绑定存 NVS'; technology ''; navigateTo router_delivery }
+    include esp.storage.data.router_rules with { title 'router_rules.json'; description '.new / .bak 事务替换与失败恢复'; technology ''; navigateTo router_rule_update }
+    include esp.storage.data.scheduler with { title 'scheduler/schedules.json'; description '缺失时只加载种子；管理修改时保存'; technology ''; navigateTo automation_sources }
+    include esp.storage.data.skills with { title 'skills/'; description '用户 Skill 包；同 id 优先于 SYSTEM'; technology ''; navigateTo skill_packages }
+    include esp.storage.data.apps with { title 'apps/'; description '用户 App 包；独立于 Skill registry'; technology ''; navigateTo app_packages }
+    include esp.storage.data.scripts with { title 'scripts/'; description '用户 Lua 脚本'; technology ''; navigateTo lua_execution }
+    include esp.storage.data.mcp with { title 'mcp/<session>/'; description '分块暂存与不可变开发脚本；按会话清理'; technology ''; navigateTo lua_execution }
+    include esp.storage.data.inbox with { title 'inbox/'; description '平台附件与 Web IM 上传'; technology ''; navigateTo im_ingress }
+    include esp.storage.data.results with { title 'lua_results/'; description '受控临时结果；按归属访问和过期清理'; technology ''; navigateTo lua_execution }
+    include esp.storage.nvs.configuration with { title '设备设置'; description '设备配置；app_config 拥有业务 schema'; technology '' }
+    include esp.storage.nvs.bindings with { title '聊天绑定'; description '聊天到 Session 的持久绑定'; technology ''; navigateTo im_ingress }
+    include esp.storage.nvs.checkpoints with { title '调度检查点'; description '调度运行检查点；定义文件存 DATA'; technology ''; navigateTo automation_sources }
+    exclude * -> *
+    exclude esp, esp.storage
+    style * { size small; shape rectangle }
+    // Align the first entry of the three storage columns.
+    rank min { esp.storage.system.skills, esp.storage.data.agent, esp.storage.nvs.configuration }
+    autoLayout TopBottom 40 30
+  }
+}

@@ -28,4 +28,77 @@ menu "Lua Board Manager Module"
             Radius of each visible corner. A circular display uses half of its
             shorter side and ignores this value.
 
+    config LUA_MODULE_BOARD_MANAGER_IMU_ORIENTATION_CONFIGURED
+        bool "Board IMU orientation calibrated"
+        default n
+        help
+            Enable only after verifying the physical IMU axis mapping relative
+            to the display right-handed frame (display_rhs: +X right, +Y up,
+            +Z out of screen toward the viewer). Boards set these options in
+            sdkconfig.defaults.board.
+
+    config LUA_MODULE_BOARD_MANAGER_IMU_AXIS_X
+        string "Raw IMU axis for display +X (right)"
+        depends on LUA_MODULE_BOARD_MANAGER_IMU_ORIENTATION_CONFIGURED
+        default "+x"
+        help
+            Signed raw IMU axis (+/-x, +/-y, +/-z) that increases along display
+            +X (to the viewer's right when looking upright at the screen).
+
+    config LUA_MODULE_BOARD_MANAGER_IMU_AXIS_Y
+        string "Raw IMU axis for display +Y (up)"
+        depends on LUA_MODULE_BOARD_MANAGER_IMU_ORIENTATION_CONFIGURED
+        default "+y"
+        help
+            Signed raw IMU axis (+/-x, +/-y, +/-z) that increases along display
+            +Y (upward when looking upright at the screen).
+
+    config LUA_MODULE_BOARD_MANAGER_IMU_AXIS_Z
+        string "Raw IMU axis for display +Z (out of screen)"
+        depends on LUA_MODULE_BOARD_MANAGER_IMU_ORIENTATION_CONFIGURED
+        default "+z"
+        help
+            Signed raw IMU axis (+/-x, +/-y, +/-z) that increases along display
+            +Z (toward the viewer, forming a right-handed basis with +X and +Y).
+
+    config LUA_MODULE_BOARD_MANAGER_CAMERA_ORIENTATION_CONFIGURED
+        bool "Board camera orientation calibrated"
+        default n
+        help
+            Enable only after verifying the board camera sensor alignment
+            relative to the upright display image. Boards set these options in
+            sdkconfig.defaults.board.
+
+    config LUA_MODULE_BOARD_MANAGER_CAMERA_ROTATION
+        int "Camera clockwise rotation to align with display (0/90/180/270)"
+        depends on LUA_MODULE_BOARD_MANAGER_CAMERA_ORIENTATION_CONFIGURED
+        default 0
+        range 0 270
+        help
+            Clockwise rotation in degrees (0, 90, 180 or 270) applied to a raw
+            camera frame to match upright display orientation.
+
+    config LUA_MODULE_BOARD_MANAGER_CAMERA_MIRROR_X
+        bool "Camera requires horizontal mirror after rotation"
+        depends on LUA_MODULE_BOARD_MANAGER_CAMERA_ORIENTATION_CONFIGURED
+        default n
+        help
+            Set when the camera frame needs horizontal mirroring (flip_x) after
+            applying CAMERA_ROTATION to appear unmirrored for the viewer.
+
+    choice LUA_MODULE_BOARD_MANAGER_CAMERA_FACING
+        prompt "Board camera physical facing"
+        depends on LUA_MODULE_BOARD_MANAGER_CAMERA_ORIENTATION_CONFIGURED
+        default LUA_MODULE_BOARD_MANAGER_CAMERA_FACING_BACK
+
+        config LUA_MODULE_BOARD_MANAGER_CAMERA_FACING_BACK
+            bool "Back (away from viewer)"
+
+        config LUA_MODULE_BOARD_MANAGER_CAMERA_FACING_FRONT
+            bool "Front (toward viewer)"
+
+        config LUA_MODULE_BOARD_MANAGER_CAMERA_FACING_EXTERNAL
+            bool "External / movable module"
+    endchoice
+
 endmenu

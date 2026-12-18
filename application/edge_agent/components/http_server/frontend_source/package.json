@@ -8,9 +8,12 @@
   "scripts": {
     "start": "vite",
     "dev": "vite",
-    "build": "vite build",
+    "build": "pnpm generate:config && vite build",
     "serve": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "python3 ../../app_config/tools/generate_frontend_schema.py --check && tsc --noEmit",
+    "generate:config": "python3 ../../app_config/tools/generate_frontend_schema.py",
+    "test:ui": "pnpm build && node --experimental-vm-modules --test test/*.test.mjs",
+    "test": "node --test test/*.test.ts"
   },
   "dependencies": {
     "@kobalte/core": "^0.13.12",
@@ -22,6 +25,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
+    "happy-dom": "^21.0.4",
     "oxfmt": "^0.60.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^6.0.3",

@@ -1,5 +1,5 @@
-import type { LoadedApp } from './types'
-import { buildAppBootstrap } from './app-bootstrap'
+import type { LoadedApp } from './types.ts'
+import { buildAppBootstrap } from './app-bootstrap.ts'
 
 export type RuntimeState = 'ready' | 'running' | 'stopping' | 'exited' | 'error'
 
@@ -9,11 +9,25 @@ export interface RuntimeHostCallbacks {
   onResolution?: (width: number, height: number) => void
 }
 
+export interface ScreenshotResult {
+  dataUrl: string
+  width: number
+  height: number
+}
+
+interface PendingScreenshot {
+  resolve: (shot: ScreenshotResult) => void
+  reject: (error: Error) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
 export class RuntimeHost {
   private iframe: HTMLIFrameElement
   private ready = false
   private running = false
   private pendingApp: LoadedApp | null = null
+  private nextScreenshotId = 1
+  private pendingScreenshots = new Map<string, PendingScreenshot>()
   private runtimeUrl = './runtime/esp_claw_sim.html?embedded=1&v=display-1'
   private callbacks: RuntimeHostCallbacks
 
@@ -30,6 +44,8 @@ export class RuntimeHost {
         stopped?: boolean
         width?: number
         height?: number
+        requestId?: string
+        dataUrl?: string
       }
       if (data?.type === 'esp-claw-sim:ready') {
         this.ready = true
@@ -58,6 +74,18 @@ export class RuntimeHost {
         typeof data.height === 'number'
       ) {
         this.callbacks.onResolution?.(data.width, data.height)
+      } else if (data?.type === 'esp-claw-sim:screenshotResult') {
+        const requestId = data.requestId || ''
+        const pending = this.pendingScreenshots.get(requestId)
+        if (pending) {
+          clearTimeout(pending.timer)
+          this.pendingScreenshots.delete(requestId)
+          if (data.error || !data.dataUrl || typeof data.width !== 'number' || typeof data.height !== 'number') {
+            pending.reject(new Error(data.error || 'screenshot failed'))
+          } else {
+            pending.resolve({ dataUrl: data.dataUrl, width: data.width, height: data.height })
+          }
+        }
       } else if (data?.type === 'esp-claw-sim:error') {
         this.running = false
         this.pendingApp = null
@@ -108,6 +136,21 @@ export class RuntimeHost {
 
   setMotion(x: number, y: number, action?: string): void {
     this.iframe.contentWindow?.postMessage({ type: 'esp-claw-sim:motion', x, y, action }, '*')
+  }
+
+  captureScreenshot(timeoutMs = 5000): Promise<ScreenshotResult> {
+    if (!this.ready || !this.iframe.contentWindow) {
+      return Promise.reject(new Error('simulator runtime is not ready'))
+    }
+    const requestId = `shot_${this.nextScreenshotId++}`
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pendingScreenshots.delete(requestId)
+        reject(new Error('screenshot timed out'))
+      }, timeoutMs)
+      this.pendingScreenshots.set(requestId, { resolve, reject, timer })
+      this.iframe.contentWindow!.postMessage({ type: 'esp-claw-sim:screenshot', requestId }, '*')
+    })
   }
 
   private postMountAndRun(app: LoadedApp): void {

@@ -36,7 +36,7 @@ WASM 运行时实现和原生 Emscripten 构建方式见 [`tools/lua_lvgl_web_si
 
 文件地址为 `<rawBase>/apps/<id>/<file>`，索引地址为 `<rawBase>/apps-data.json`。未开放的 App 在加载阶段报错，Skill 不使用该协议。
 
-`launcher.json.args` 会传入 Lua 全局 `args`；`simulator/mock.json.args` 可覆盖同名顶层字段。引导脚本保留实际入口目录的 `package.path`。HTTP mock 使用 `HTTP <status>\n<body>`，页面在配置能力 mock 时标注示例数据。
+`launcher.json.args` 会传入 Lua 全局 `args`；`simulator/mock.json.args` 可覆盖同名顶层字段。与固件一致，引导脚本通过 JSON 模块解码参数，`package.path` 只包含实际入口目录。HTTP mock 使用 `HTTP <status>\n<body>`，页面在配置能力 mock 时标注示例数据。
 
 ## 与本地 Skills Lab 联调
 

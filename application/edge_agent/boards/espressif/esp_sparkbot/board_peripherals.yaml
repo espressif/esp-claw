@@ -36,6 +36,7 @@ peripherals:
   # SparkBot audio codec wiring from bsp_extra.
   - name: i2s_audio_out
     type: i2s
+    init_skip: true
     role: master
     format: std-out
     config: &i2s0_config
@@ -63,6 +64,7 @@ peripherals:
 
   - name: gpio_led
     type: gpio
+    init_skip: true
     role: io
     config:
       pin: 3

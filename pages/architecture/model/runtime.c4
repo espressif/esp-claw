@@ -1,0 +1,305 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+model {
+  user = actor 'User' { description '通过聊天、浏览器和设备交互' }
+  platforms = external 'IM platforms' {
+    description '配置启用的即时通信平台'
+    metadata { source 'components/lua_modules/lua_module_im/' }
+  }
+  browser = external 'Browser' {
+    description '本地设备设置与 Web IM'
+    style { shape browser }
+    metadata { source 'application/edge_agent/components/http_server/frontend_source/' }
+  }
+  llm = external 'LLM API' {
+    description '配置选择的外部模型服务'
+    metadata { source 'agent-framework/crates/claw-api/' }
+  }
+  mcp_client = external 'MCP client' { description '访问设备 MCP 服务的外部客户端' }
+  skills_lab = external 'Skills Lab' {
+    description 'App 与 Skill 商店：目录、包下载、设备授权登录、上传与审核'
+    metadata { source 'components/lua_modules/lua_module_pkg/README.md' }
+  }
+  hardware = external 'Hardware' {
+    description '板级外设与本地交互'
+    metadata { source 'application/edge_agent/boards/' }
+  }
+
+  esp = system 'ESP-Claw device' {
+    description 'ESP-IDF 固件：事件路由、Rust Agent 与类型化 Lua API'
+    technology 'ESP-IDF / C / Rust / Lua'
+    metadata { source 'application/edge_agent/main/main.c' }
+    main = component 'main' {
+      description '组合根：板级启动与配置入口；直接创建、连接并停止各组件对象，子节点是 main 内的职责文件'
+      metadata { source 'application/edge_agent/main/main.c' }
+      lifecycle = adapter 'app_runtime' {
+        description '按依赖顺序创建或接管长期服务并注入借用句柄；绑定组件热应用；claw_lifecycle 接纳租约排空后逆序停止'
+        metadata { source 'application/edge_agent/main/app_runtime.c; components/foundation/claw_utils/src/claw_lifecycle.c' }
+      }
+      trial = adapter 'ESP-Mosaico Trial' {
+        description '仅在 ESP-Mosaico 启用。通过 Board Manager 自定义设备 llm_trial 接入；联网后按区域选择服务，用设备 HMAC 签名换取临时令牌并自动刷新。'
+        metadata { source 'application/edge_agent/boards/espressif/esp_mosaico/components/mosaico_trial/mosaico_trial_device.c; application/edge_agent/boards/espressif/esp_mosaico/components/mosaico_trial/mosaico_trial_service.c; application/edge_agent/boards/espressif/esp_mosaico/components/mosaico_trial/mosaico_trial.c' }
+      }
+      lua_modules = adapter 'app_lua_modules' {
+        description '用 claw_lua_module_registry 添加无状态与服务型 Lua 模块，注入服务引用、claw_restart 句柄与格式化提交函数并安装'
+        metadata { source 'application/edge_agent/main/app_lua_modules.c' }
+      }
+      restart = adapter 'claw_restart' {
+        description 'main 持有的唯一重启调度对象：一个待执行重启，延时可取消；到期后 prepare 按序停止 app_runtime 再 esp_restart。格式化在调度锁内提交一次性标记，对应重启不可取消'
+        metadata { source 'components/foundation/claw_utils/src/claw_restart.c; application/edge_agent/main/main.c' }
+      }
+      agent_bridge = adapter 'Agent event bridge' {
+        description 'agent_host 的接纳 sink：把 Agent 事件转换为 claw_event_t 与 payload JSON 并发布 Router；登记 IM 待审批请求，发布失败回滚。'
+        metadata { source 'application/edge_agent/main/app_bridges.c; components/runtime/agent_host/src/agent_host_router_event.c' }
+      }
+      automation_bridge = adapter 'Automation bridge' {
+        description '连接调度发布、时间同步及可信结果回调；独立结果线程保存 Agent Catalog 并回填 Scheduler 动作结果，不阻塞协调循环。'
+        metadata { source 'application/edge_agent/main/app_bridges.c' }
+      }
+      ui_bridge = adapter 'Launcher bridge' {
+        description 'Launcher 选择经 App 生命周期启动；首页的 Agent 活动查询通过应用回调连接；首页按网络状态显示后台访问码或热点入网码'
+        metadata { source 'application/edge_agent/main/app_ui.c; application/edge_agent/main/main.c' }
+      }
+      pkg = adapter 'app_pkg' {
+        description '包管理器的应用适配：HTTP 传输、App / Skill 安装器回调，凭据经 app_config 写入 skills_lab 设置（令牌为 secret）'
+        metadata { source 'application/edge_agent/main/app_pkg.c' }
+      }
+      cli = adapter 'CLI' {
+        description '创建 Agent console，启动 REPL 并装配各组件命令（Agent、hwmap、lua、sched、auto）'
+        metadata { source 'application/edge_agent/main/app_cli.c' }
+      }
+    }
+    http = component 'HTTP config / Web IM' {
+      description '模型列表查询使用当前表单，通过单个临时任务请求供应商，停止 HTTP 前等待请求完成；已保存凭据仅用于原端点。HTTP 会话 API 直达 IM Catalog；订阅当前会话的临时 Agent 事件，经 16 槽有界队列每 50 ms 合并推送，过程不写盘；保留 sessions.changed 与历史同步。自动化 API 借用 Router 句柄与 Scheduler service ref 编辑规则和定时任务。'
+      metadata { source 'application/edge_agent/components/http_server/http_server_llm_api.c; application/edge_agent/components/http_server/http_server_webim_sessions.c; application/edge_agent/components/http_server/http_server_webim_api.c; application/edge_agent/components/http_server/http_server_webim_stream.c; application/edge_agent/components/http_server/http_server_automation_api.c' }
+    }
+    config = component 'app_config' {
+      description '按组件修订号、按需管理任务、应用与回滚；组件拥有 schema'
+      metadata { source 'application/edge_agent/components/app_config/' }
+    }
+    board = component 'Board Manager' {
+      description '板级描述、外设初始化和设备句柄；资源占用由独立 registry 协调'
+      metadata { source 'application/edge_agent/boards/; components/foundation/claw_hw_board/' }
+    }
+    mosaico = component 'Mosaico Vibe integration' {
+      description '仅 esp_mosaico：覆盖 main 的 weak 启动钩子，启动独占应用 USB 的 Iris；保留 Vibe Mode 维护固件'
+      metadata { source 'application/edge_agent/boards/espressif/esp_mosaico/components/mosaico_integration/; application/edge_agent/main/main.c' }
+    }
+    rust = group 'agent-framework/' {
+      description 'Rust Agent 唯一实现归属'
+      metadata { source 'agent-framework/' }
+      cabi = rust_component 'claw-cabi' {
+        description 'claw_agent.h：Session、历史、事件流与共享 Skill API。异步 input begin / poll / cancel 不等待 actor；最多 32 回执 / 256 KiB 输入文本，单条 64 KiB。旧同步 API 保留。'
+        metadata { source 'agent-framework/crates/claw-cabi/include/claw_agent.h; agent-framework/crates/claw-cabi/src/runtime.rs' }
+      }
+      core = rust_component 'claw-agent + claw-core' {
+        description '会话队列、上下文组装、LLM 迭代、输出与中断。每个 actor 的新旧输入共享 128 条 / 4 MiB 文本额度，消费前持有 permit；命令通道保留独立 control / close 接纳，actor 退出排空待接纳回执。'
+        metadata { source 'agent-framework/crates/claw-agent/; agent-framework/crates/claw-core/; agent-framework/crates/claw-api/' }
+      }
+      tools = rust_component 'Tools' {
+        description '三个固件 Lua 工具，以及 Rust 内部工具；Lua 函数不逐个注册为模型工具'
+        metadata { source 'agent-framework/crates/claw-cabi/src/lua_tools.rs; agent-framework/crates/claw-tool/' }
+      }
+      skills = rust_component 'Shared Skill registry' {
+        description '同一 Rust registry 提供目录、文档激活和 DATA 包管理；发布删除更新共享快照'
+        metadata { source 'agent-framework/crates/claw-skill/; agent-framework/crates/claw-cabi/src/skills.rs' }
+      }
+      memory = rust_component 'Memory + persistence' {
+        description '会话历史、档案、长期事实与持久化状态'
+        metadata { source 'agent-framework/crates/claw-memory/; agent-framework/crates/claw-persistence/' }
+      }
+    }
+    triggers = group 'Event sources' {
+      startup = event 'startup' {
+        description '启动完成后由应用发布'
+        metadata { source 'application/edge_agent/main/app_runtime.c' }
+      }
+      published = event 'event_publisher / CLI' {
+        description 'Lua 显式发布或控制台注入；Lua 继承宿主身份、lane、因果深度和期限；与原生 emit_event 共用八跳限制。'
+        metadata { source 'components/lua_modules/lua_module_event_publisher/; components/lua_modules/lua_module_router/src/claw_event_router_console.c' }
+      }
+    }
+
+  }
+
+  user -[calls]-> platforms '聊天与附件'
+  user -[calls]-> browser '打开设备页面'
+  user -[calls]-> hardware '本地交互'
+  platforms -[event_flow]-> esp.lua_modules.im.gateway '平台消息回调'
+  esp.lua_modules.im.gateway -[calls]-> platforms '后端接受发送；不等同远端送达'
+  browser -[calls]-> esp.http 'HTTP 配置与 Web IM 请求'
+  esp.http -[event_flow]-> browser 'WebSocket 文字增量 / 工具进度；结束与重连同步历史'
+  mcp_client -[calls]-> esp.lua_modules.mcp_server.service '发现资料、上传与异步任务操作'
+  esp.main -[calls]-> esp.http '启动配置入口'
+  esp.main -[calls]-> esp.board '初始化板级设备'
+  esp.main -[calls]-> esp.mosaico '启动 Iris'
+  esp.main -[calls]-> esp.network.wifi_manager '配置 AP / STA'
+  esp.main -[calls]-> esp.network.captive_dns '按配网模式启动 DNS'
+  esp.http -[calls]-> esp.config '读取组件配置；提交变更并查询应用结果'
+  esp.config -[calls]-> esp.foundation.settings '读取组件 schema；保存单个版本化记录'
+  esp.config -[calls]-> esp.main.lifecycle '绑定的组件回调：热应用变更组件；不一致时停止应用'
+  esp.main -[calls]-> esp.config '拥有配置对象；绑定 wifi / time，其余组件由 app_runtime 绑定'
+  esp.main.lifecycle -[manages]-> esp.runtime.claw_lua_runtime '创建、启动、取消与销毁'
+  esp.main.lifecycle -[manages]-> esp.lua_modules.hardware.audio.service '创建并注入；Lua runtime 释放后销毁'
+  esp.main.lifecycle -[manages]-> esp.runtime.agent_host '创建；排空接纳回执与 Session 流后释放'
+  esp.main.lifecycle -[manages]-> esp.runtime.app_registry '初始化与释放 App registry'
+  esp.main.lifecycle -[manages]-> esp.rust.cabi '初始化、启动与关闭 AgentSystem'
+  esp.main.lifecycle -[manages]-> esp.main.trial '经 llm_trial 设备接口启用或暂停设备认证'
+  esp.main.trial -[calls]-> llm '请求设备挑战与临时令牌'
+  esp.main.trial -[calls]-> esp.rust.cabi 'claw_agent_link_api 更新运行时凭证'
+  esp.main.trial -[calls]-> esp.main.lua_modules '同步图片识别凭证'
+  esp.main.lifecycle -[manages]-> esp.lua_modules.im.host '创建并注入 publish 回调；应用平台设置；停止、排空后释放'
+  esp.lua_modules.im.host -[manages]-> esp.lua_modules.im.gateway '装配平台；停止入站并排空发送，超时保留实例'
+  esp.lua_modules.im.host -[manages]-> esp.lua_modules.im.local '创建并注册 web / local；排空回调后释放'
+  esp.lua_modules.im.host -[manages]-> esp.lua_modules.im.sessions '创建聊天绑定对象'
+  esp.lua_modules.im.host -[manages]-> esp.lua_modules.im.catalog '创建会话目录对象'
+  esp.main.lifecycle -[manages]-> esp.lua_modules.router.service '创建协调与结果线程；停止时排空动作、回调和规则事务'
+  esp.main.lifecycle -[manages]-> esp.lua_modules.scheduler.service '创建 service；apply_settings 启停；stop 排空借用'
+  esp.main.lifecycle -[manages]-> esp.lua_modules.time.time_sync '创建 service；apply_settings 启停；stop 排空借用'
+  esp.main.lifecycle -[manages]-> esp.lua_modules.mcp_server.service '创建 service；apply_settings 延迟装配并启停 HTTP/MCP 服务'
+  esp.main.lua_modules -[registers]-> esp.lua_modules '注册编译可用的模块；注入借用句柄'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.agent 'require("agent")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.skill 'require("skill")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.app 'require("app")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.im.api 'require("im")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.router.api 'require("router")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.scheduler.api 'require("scheduler")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.system.api 'require("system")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.time.api 'require("time")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.mcp 'require("mcp_client")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.mcp_server.api 'require("mcp_server")'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.io '按需加载 I/O 模块'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.development 'require("runtime") / agent_test'
+  esp.lua_modules.development -[calls]-> esp.runtime.claw_lua_runtime '预检编译与归属内任务诊断'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.hardware '按需加载硬件与媒体绑定'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.hardware.audio.api 'require("audio")：软件能力不依赖 codec 门控'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.lua_modules.hardware.audio.utils 'audio.utils：随 audio 创建的 C 组合子表'
+  esp.lua_modules.hardware.audio.api -[calls]-> esp.lua_modules.hardware.audio.service '媒体 decoder 申请与归还额度'
+  esp.lua_modules.hardware.audio.utils -[calls]-> esp.lua_modules.hardware.audio.service 'player / 整段 decode 申请与归还额度'
+  esp.lua_modules.hardware.audio.api -[calls]-> esp.lua_modules.hardware.audio.sink 'output / sample_player 组合独立输出实例'
+  esp.lua_modules.hardware.audio.utils -[calls]-> esp.lua_modules.hardware.audio.sink 'player / tone 组合独立输出实例'
+  esp.lua_modules.hardware.audio.api -[calls]-> esp.media.audio_playback '媒体 decoder 读取解码；stream codec 仅复用初始化'
+  esp.lua_modules.hardware.audio.utils -[calls]-> esp.media.audio_playback '复用原生 decoder / player 媒体引擎'
+  esp.lua_modules.hardware.audio.api -[calls]-> esp.media.audio_hub 'input 订阅采集、全局音量/增益与状态查询'
+  esp.lua_modules.hardware.audio.utils -[calls]-> esp.media.audio_hub 'measure / record 订阅采集'
+  esp.lua_modules.hardware.audio.sink -[calls]-> esp.media.audio_hub '独立 APP 音轨；有界短写、finish 与 codec 提交屏障'
+  esp.lua_modules.hardware.audio.sink -[event_flow]-> esp.runtime.claw_lua_runtime.ipc '经对象 waker 唤醒写入与 drain 等待者'
+  esp.runtime.claw_lua_runtime -[calls]-> esp.foundation.claw_hw_registry '查询、协调 job 资源占用与释放'
+  esp.lua_modules.agent -[calls]-> esp.runtime.agent_host 'Session API；借用服务句柄'
+  esp.lua_modules.skill -[calls]-> esp.rust.cabi 'skill.publish/remove'
+  esp.lua_modules.app.api -[calls]-> esp.lua_modules.app.service 'app.publish/remove'
+  esp.main.lifecycle -[manages]-> esp.lua_modules.app.service '创建；Runtime 排空后释放'
+  esp.ui.system_ui -[calls]-> esp.lua_modules.app.service '经宿主回调启动注册 App'
+  esp.ui.system_ui -[calls]-> esp.main.ui_bridge '首页可见时尝试读取 Agent 活动'
+  esp.main.ui_bridge -[calls]-> esp.runtime.agent_host '非阻塞读取活跃轮次、审批等待与最近终态'
+  esp.lua_modules.app.service -[calls]-> esp.runtime.app_registry '校验、目录提交与发布/卸载'
+  esp.lua_modules.app.service -[calls]-> esp.runtime.claw_lua_runtime '绑定 App 身份、前后台策略和实例代次'
+  esp.lua_modules.thread -[calls]-> esp.runtime.claw_lua_runtime.ipc '收发、等待、观察本次 Job'
+  esp.runtime.claw_lua_runtime.ipc -[event_flow]-> esp.runtime.claw_lua_runtime.vm '唤醒等待的 Job'
+  esp.runtime.claw_lua_runtime.vm -[calls]-> esp.lua_modules.app.api '运行脚本调用 App API'
+  esp.lua_modules.hardware -[event_flow]-> esp.runtime.claw_lua_runtime.ipc '唤醒显示与音频等待者或移交帧'
+  esp.main.automation_bridge -[calls]-> esp.lua_modules.app.service '传入原生入口身份与规则 ID'
+  esp.lua_modules.app.service -[calls]-> esp.runtime.claw_lua_runtime.ipc '按清单授权后向活实例入队'
+  esp.lua_modules.mcp_server.service -[calls]-> esp.lua_modules.app.service 'App 项目安装与共享启动'
+  esp.lua_modules.im.api -[calls]-> esp.lua_modules.im.gateway 'im.send_message'
+  esp.lua_modules.im.api -[calls]-> esp.lua_modules.im.sessions '聊天 Session 操作'
+  esp.lua_modules.router.api -[calls]-> esp.lua_modules.router.service '规则 snapshot / replace、状态与直接取消'
+  esp.lua_modules.scheduler.api -[calls]-> esp.lua_modules.scheduler.service '调度定义与状态'
+  esp.http -[calls]-> esp.lua_modules.router.service '自动化页：读取规则；按 revision 整表 CAS 替换'
+  esp.http -[calls]-> esp.lua_modules.scheduler.service '自动化页：借用 service ref 列表、增删改、启停与立即触发'
+  esp.http -[calls]-> esp.lua_modules.pkg.service '服务页：借用 service ref 读取账号状态与退出登录'
+  esp.lua_modules.pkg.api -[calls]-> esp.lua_modules.pkg.service '提交任务；读取任务表、目录缓存与账号状态'
+  esp.lua_modules.pkg.service -[calls]-> skills_lab 'HTTPS：目录、断点续传下载、设备授权、上传与提交审核'
+  esp.lua_modules.pkg.service -[calls]-> esp.main.pkg '传输、安装器与凭据保存回调'
+  esp.main.pkg -[calls]-> esp.lua_modules.app.service 'App 包校验提交与删除；拒绝运行中的 App'
+  esp.main.pkg -[calls]-> esp.rust.skills '经 C ABI 发布与删除 Skill'
+  esp.main.pkg -[calls]-> esp.config '提交 skills_lab 凭据补丁；热应用回传包管理器'
+  user -[calls]-> skills_lab '在手机或电脑上批准设备登录短码'
+  esp.lua_modules.time.api -[calls]-> esp.lua_modules.time.time_sync '同步请求与状态'
+  esp.lua_modules.wifi -[calls]-> esp.network.wifi_manager '状态快照与扫描'
+  esp.lua_modules.wifi -[calls]-> esp.config 'wifi.connect：提交 STA 凭据并查询应用结果'
+  esp.lua_modules.system.api -[calls]-> esp.main.restart 'system.restart / cancel_restart'
+  esp.lua_modules.io -[calls]-> esp.main.restart 'storage.format_data 预约重启'
+  esp.http -[calls]-> esp.main.restart '设置页重启'
+  esp.main.restart -[calls]-> esp.main.lifecycle '重启前 app_runtime_stop'
+  esp.lua_modules.mcp_server.api -[calls]-> esp.lua_modules.mcp_server.service '导出与服务状态'
+  esp.lua_modules.mcp_server.service -[calls]-> esp.runtime.claw_lua_runtime '异步 job、日志、取消与只读语法/显示预检'
+  esp.lua_modules.mcp -[calls]-> esp.network.mcp_protocol '复用 MCP 协议'
+  esp.lua_modules.mcp -[calls]-> esp.network.mcp_mdns '发现服务'
+  esp.lua_modules.mcp_server.service -[calls]-> esp.network.mcp_protocol '复用 MCP 协议'
+  esp.lua_modules.mcp_server.service -[calls]-> esp.network.mcp_mdns '公告服务'
+  esp.lua_modules.hardware -[calls]-> esp.board '借用板级设备'
+  esp.lua_modules.hardware -[calls]-> esp.foundation.claw_hw_registry '申请和释放资源'
+  esp.lua_modules.hardware -[calls]-> esp.media.display_service '锁定显示会话；快照应用画面'
+  esp.board -[calls]-> hardware '初始化与驱动'
+  esp.lua_modules.im.gateway -[event_flow]-> esp.lua_modules.im.host '注入的入站回调'
+  esp.lua_modules.im.host -[calls]-> esp.lua_modules.im.sessions '准备输入与聊天 Session'
+  esp.lua_modules.im.sessions -[calls]-> esp.runtime.agent_host '创建或打开数字 Session'
+  esp.lua_modules.im.sessions -[calls]-> esp.lua_modules.im.catalog '登记会话展示信息'
+  esp.lua_modules.im.sessions -[event_flow]-> esp.lua_modules.im.host '注入的 publish 回调'
+  esp.lua_modules.im.host -[event_flow]-> esp.lua_modules.router.service '经注入 publish 回调发布事件与可信上下文'
+  esp.runtime.agent_host -[calls]-> esp.rust.cabi 'Session 操作；input begin / poll / cancel 与流轮询'
+  esp.rust.cabi -[event_flow]-> esp.runtime.agent_host '接纳回执；确认后由 host 消费 Session 事件'
+  esp.runtime.agent_host -[event_flow]-> esp.runtime.agent_host_console '首位 observer：认领 CLI Session 事件'
+  esp.runtime.agent_host_console -[calls]-> esp.runtime.agent_host 'ask / session / respond'
+  esp.main.cli -[calls]-> esp.ui.claw_console '启动 REPL；注册钩子内装配组件命令'
+  esp.main.cli -[calls]-> esp.runtime.agent_host_console '先于其他 observer 创建；注册命令'
+  esp.runtime.agent_host -[event_flow]-> esp.lua_modules.im.host 'observer：响应、结束、关闭与删除'
+  esp.lua_modules.im.host -[calls]-> esp.lua_modules.im.sessions '清理待响应请求与会话状态'
+  esp.lua_modules.im.host -[calls]-> esp.lua_modules.im.catalog '非 OUTPUT_END 事件：通知状态变化'
+  esp.runtime.agent_host -[event_flow]-> esp.main.agent_bridge 'on_event sink：未认领事件；OUTPUT_END 聚合文本与原回复路由，可背压重试'
+  esp.main.agent_bridge -[calls]-> esp.lua_modules.im.sessions '登记外部 IM 待审批请求，提交失败回滚'
+  esp.main.agent_bridge -[calls]-> esp.lua_modules.im.gateway '直接发送操作确认提示或原生按钮'
+  esp.main.agent_bridge -[event_flow]-> esp.lua_modules.router.service '转换输出段、工具阶段及生命周期事件；构造 payload JSON'
+  esp.lua_modules.router.service -[calls]-> esp.main.automation_bridge '独立结果线程调用 on_result + 可信上下文'
+  esp.main.automation_bridge -[calls]-> esp.lua_modules.im.catalog 'Agent out_message：同步保存 processed / failed 并通知'
+  esp.lua_modules.scheduler.service -[event_flow]-> esp.main.automation_bridge 'publish_event 回调'
+  esp.main.automation_bridge -[event_flow]-> esp.lua_modules.router.service '发布调度事件'
+  esp.lua_modules.time.time_sync -[event_flow]-> esp.main.automation_bridge 'on_sync_success 回调'
+  esp.main.automation_bridge -[calls]-> esp.lua_modules.scheduler.service '校准时钟；接收可信调度事件终态'
+  esp.runtime.agent_host -[event_flow]-> esp.http 'observer：非阻塞复制临时 Agent 事件，溢出通知重同步'
+  esp.http -[calls]-> esp.lua_modules.im.catalog '目录、历史查询，统一提交聊天消息和审批回复'
+  esp.lua_modules.im.catalog -[calls]-> esp.runtime.agent_host '打开所选 Session'
+  esp.lua_modules.im.catalog -[event_flow]-> esp.lua_modules.im.host 'publish_input：与平台 IM 共用入口'
+  esp.lua_modules.im.catalog -[calls]-> esp.rust.cabi '读取 Session 历史'
+  esp.lua_modules.im.catalog -[event_flow]-> esp.http '注册的 change callback'
+  esp.lua_modules.im.gateway -[calls]-> esp.lua_modules.im.local 'web / local：调用私有后端'
+  esp.lua_modules.im.local -[event_flow]-> esp.http 'web 出站：outbound 回调经 Catalog 投递后向 HTTP 任务排队通知'
+  esp.rust.cabi -[calls]-> esp.rust.core '装配并驱动 AgentSystem'
+  esp.rust.core -[event_flow]-> esp.rust.cabi 'Session 输出与生命周期事件'
+  esp.http -[calls]-> llm '按表单端点与鉴权查询模型目录；有界异步请求'
+  esp.rust.core -[calls]-> llm '调用配置的模型 API'
+  esp.rust.core -[calls]-> esp.rust.tools '执行工具并继续迭代'
+  esp.rust.tools -[calls]-> esp.runtime.claw_lua_runtime 'lua_exec / lua_run / lua_jobs'
+  esp.runtime.claw_lua_runtime.vm -[event_flow]-> esp.rust.cabi '同步操作审批回调，原 VM 等待一次决定或撤回'
+  esp.lua_modules.im.host -[calls]-> esp.runtime.agent_host '按原渠道、聊天和发起人提交按钮或文字审批'
+  esp.http -[calls]-> esp.runtime.agent_host '读取待审批操作用于会话展示'
+  esp.runtime.agent_host_console -[calls]-> esp.rust.cabi 'Skill reload/list/catalog/document'
+  esp.rust.cabi -[calls]-> esp.rust.skills '共享注册表 API'
+  esp.rust.core -[calls]-> esp.rust.skills '同一注册表的目录摘要与文档激活'
+  esp.rust.core -[calls]-> esp.rust.memory '上下文读取、历史与状态持久化'
+  esp.ui.system_ui -[calls]-> esp.runtime.app_registry 'Launcher 枚举 App 包'
+  esp.ui.system_ui -[calls]-> esp.media.display_service '打开显示会话并观察独占状态切换'
+  esp.ui.system_ui -[event_flow]-> esp.main.ui_bridge 'Launcher 选择回调'
+  esp.network.wifi_manager -[event_flow]-> esp.main.ui_bridge '更新 STA 地址及 AP 状态'
+  esp.network.wifi_manager -[event_flow]-> esp.main.automation_bridge 'STA 连接变化监听'
+  esp.main.automation_bridge -[event_flow]-> esp.lua_modules.router.service '发布 source=wifi 的 connected / disconnected 事件'
+  esp.main.ui_bridge -[calls]-> esp.lua_modules.app.service '启动 Launcher 选中的 App'
+  esp.main.ui_bridge -[calls]-> esp.ui.system_ui '刷新首页连接信息'
+  esp.lua_modules.router.service -[calls]-> esp.runtime.claw_lua_runtime 'run_script 提交 Job；必要时协作取消'
+  esp.runtime.claw_lua_runtime -[event_flow]-> esp.lua_modules.router.service 'Job 完成：回填活动槽并唤醒协调线程'
+  esp.triggers.startup -[event_flow]-> esp.lua_modules.router.service '发布 startup'
+  esp.triggers.published -[event_flow]-> esp.lua_modules.router.service 'publish：继承可信因果深度与原始期限'
+  esp.lua_modules.router.service -[calls]-> esp.runtime.agent_host 'agent_input：经固定应用回调提交'
+  esp.lua_modules.router.service -[calls]-> esp.lua_modules.im.gateway 'im_send：经固定应用回调提交'
+  esp.runtime.agent_host -[event_flow]-> esp.lua_modules.router.service '接纳 / 拒绝回填活动槽；不再封装业务事件'
+  esp.lua_modules.im.gateway -[event_flow]-> esp.lua_modules.router.service '后端返回后回填活动槽；以完成时刻判定动作超时'
+
+  // Summary paths fold the application callbacks shown in the detail views.
+  // They describe logical data flow, not additional direct calls or queues.
+  esp.http -[logical_flow]-> esp.lua_modules.router.service 'Web IM 普通消息（经 Catalog 与应用回调）'
+  esp.lua_modules.im.gateway -[logical_flow]-> esp.lua_modules.router.service '收到消息（含会话准备与应用回调）'
+  esp.lua_modules.scheduler.service -[logical_flow]-> esp.lua_modules.router.service '事件触发（经应用发布回调）'
+  esp.runtime.agent_host -[logical_flow]-> esp.lua_modules.router.service 'Agent 结果（经应用事件桥）'
+}

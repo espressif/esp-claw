@@ -23,13 +23,17 @@
 #include "esp_video_ioctl.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include "linux/v4l2-controls.h"
 #include "linux/videodev2.h"
 
-#define CAMERA_DEFAULT_TIMEOUT_MS   5000
+#define CAMERA_CAPTURE_SLICE_MS     100
 #define CAMERA_SETTLE_TIMEOUT_MS   30000  /* settle at open time, allow slow SPI sensors */
 #define CAMERA_BUFFER_COUNT            CONFIG_LUA_MODULE_CAMERA_BUFFER_COUNT
 #define CAMERA_STREAM_SETTLE_FRAMES    3  /* reduced: 3 frames enough for AE/AWB stabilize */
+#if CONFIG_IDF_TARGET_ESP32P4 && !CONFIG_FREERTOS_UNICORE
+#define CAMERA_STREAMON_TASK_STACK_SIZE 4096
+#endif
 
 static const char *TAG = "camera_service";
 
@@ -43,7 +47,7 @@ static void camera_log_heap_remaining(const char *what)
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
 }
 
-static esp_err_t camera_settle_stream_locked(int64_t deadline_us);
+static esp_err_t camera_settle_stream_locked(int64_t deadline_us, camera_stop_fn_t stop, void *stop_ctx);
 static void camera_fourcc_to_string(uint32_t pixel_format, char out[5]);
 static esp_err_t camera_requeue_buffer_locked(struct v4l2_buffer *buffer);
 static esp_err_t camera_set_vflip_locked(bool enable);
@@ -78,17 +82,76 @@ static camera_state_t s_camera = {
     .fd = -1,
 };
 
-static esp_err_t camera_lock(void)
+#if CONFIG_IDF_TARGET_ESP32P4 && !CONFIG_FREERTOS_UNICORE
+typedef struct {
+    int fd;
+    int ret;
+    int saved_errno;
+    SemaphoreHandle_t done;
+} camera_streamon_ctx_t;
+
+static void camera_streamon_cpu0_task(void *arg)
+{
+    camera_streamon_ctx_t *ctx = (camera_streamon_ctx_t *)arg;
+    int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+
+    ctx->ret = ioctl(ctx->fd, VIDIOC_STREAMON, &type);
+    ctx->saved_errno = errno;
+    xSemaphoreGive(ctx->done);
+    vTaskDelete(NULL);
+}
+#endif
+
+static int camera_streamon_locked(void)
+{
+    int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+
+#if CONFIG_IDF_TARGET_ESP32P4 && !CONFIG_FREERTOS_UNICORE
+    /* ESP32-P4 dw_gdma0 shared-private interrupt group is bound to the core that first claims a channel (e.g. DPI LCD on CPU0). */
+    if (xTaskGetCoreID(NULL) != 0) {
+        StaticSemaphore_t sem_buf;
+        camera_streamon_ctx_t ctx = {
+            .fd = s_camera.fd,
+            .ret = -1,
+            .saved_errno = ENOMEM,
+            .done = xSemaphoreCreateBinaryStatic(&sem_buf),
+        };
+        if (ctx.done == NULL) {
+            errno = ENOMEM;
+            return -1;
+        }
+        if (xTaskCreatePinnedToCore(camera_streamon_cpu0_task, "cam_streamon", CAMERA_STREAMON_TASK_STACK_SIZE,
+                                    &ctx, uxTaskPriorityGet(NULL), NULL, 0) == pdPASS) {
+            xSemaphoreTake(ctx.done, portMAX_DELAY);
+            vSemaphoreDelete(ctx.done);
+            errno = ctx.saved_errno;
+            return ctx.ret;
+        }
+        vSemaphoreDelete(ctx.done);
+        errno = ENOMEM;
+        return -1;
+    }
+#endif
+
+    return ioctl(s_camera.fd, VIDIOC_STREAMON, &type);
+}
+
+static esp_err_t camera_take_lock(TickType_t wait)
 {
     if (s_camera.lock == NULL) {
         s_camera.lock = xSemaphoreCreateMutexStatic(&s_camera_lock_buf);
     }
 
-    if (xSemaphoreTake(s_camera.lock, pdMS_TO_TICKS(2000)) != pdTRUE) {
+    if (xSemaphoreTake(s_camera.lock, wait) != pdTRUE) {
         ESP_LOGE(TAG, "Camera mutex timeout");
         return ESP_ERR_TIMEOUT;
     }
     return ESP_OK;
+}
+
+static esp_err_t camera_lock(void)
+{
+    return camera_take_lock(pdMS_TO_TICKS(2000));
 }
 
 static void camera_unlock(void)
@@ -353,8 +416,7 @@ static esp_err_t camera_find_closest_size_locked(uint32_t pixel_format, uint32_t
                                  &found, &best_score, &best_width, &best_height);
             break;
         case V4L2_FRMSIZE_TYPE_STEPWISE:
-        case V4L2_FRMSIZE_TYPE_CONTINUOUS:
-        {
+        case V4L2_FRMSIZE_TYPE_CONTINUOUS: {
             uint32_t step_width = fsize.type == V4L2_FRMSIZE_TYPE_CONTINUOUS ? 1 : fsize.stepwise.step_width;
             uint32_t step_height = fsize.type == V4L2_FRMSIZE_TYPE_CONTINUOUS ? 1 : fsize.stepwise.step_height;
             uint32_t width = camera_round_to_step(target_width, fsize.stepwise.min_width, fsize.stepwise.max_width, step_width);
@@ -526,8 +588,7 @@ static esp_err_t camera_open_locked(const char *dev_path, const camera_open_opts
         }
     }
 
-    int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-    if (ioctl(s_camera.fd, VIDIOC_STREAMON, &type) != 0) {
+    if (camera_streamon_locked() != 0) {
         ESP_LOGE(TAG, "VIDIOC_STREAMON failed (errno=%d)", errno);
         camera_close_locked();
         return ESP_FAIL;
@@ -546,7 +607,7 @@ static esp_err_t camera_open_locked(const char *dev_path, const camera_open_opts
      * calls are not penalised by the sensor warm-up delay. */
     int64_t settle_deadline_us =
         esp_timer_get_time() + ((int64_t)CAMERA_SETTLE_TIMEOUT_MS * 1000LL);
-    err = camera_settle_stream_locked(settle_deadline_us);
+    err = camera_settle_stream_locked(settle_deadline_us, NULL, NULL);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "Stream settle failed during open (err=0x%x)", err);
         camera_close_locked();
@@ -580,7 +641,6 @@ static esp_err_t camera_dequeue_buffer_locked(int timeout_ms, struct v4l2_buffer
     if (ioctl(s_camera.fd, VIDIOC_DQBUF, buffer) != 0) {
         int saved_errno = errno;
         if (saved_errno == ETIMEDOUT) {
-            ESP_LOGW(TAG, "VIDIOC_DQBUF timeout after %d ms", timeout_ms);
             return ESP_ERR_TIMEOUT;
         }
         /* esp_video collapses both "queue empty" and "real error" into
@@ -634,7 +694,7 @@ static esp_err_t camera_validate_buffer_locked(const struct v4l2_buffer *buffer,
     return ESP_OK;
 }
 
-static esp_err_t camera_settle_stream_locked(int64_t deadline_us)
+static esp_err_t camera_settle_stream_locked(int64_t deadline_us, camera_stop_fn_t stop, void *stop_ctx)
 {
     while (s_camera.settled_frames < CAMERA_STREAM_SETTLE_FRAMES) {
         struct v4l2_buffer buffer = {0};
@@ -642,13 +702,20 @@ static esp_err_t camera_settle_stream_locked(int64_t deadline_us)
         int remaining_ms = camera_remaining_timeout_ms(deadline_us);
         esp_err_t err;
 
+        if (stop && stop(stop_ctx)) {
+            return ESP_ERR_NOT_FINISHED;
+        }
         if (remaining_ms <= 0) {
             ESP_LOGW(TAG, "settle: timeout (settled=%" PRIu32 "/%d)",
                      s_camera.settled_frames, CAMERA_STREAM_SETTLE_FRAMES);
             return ESP_ERR_TIMEOUT;
         }
 
-        err = camera_dequeue_buffer_locked(remaining_ms, &buffer);
+        int slice_ms = stop && remaining_ms > CAMERA_CAPTURE_SLICE_MS ? CAMERA_CAPTURE_SLICE_MS : remaining_ms;
+        err = camera_dequeue_buffer_locked(slice_ms, &buffer);
+        if (err == ESP_ERR_TIMEOUT) {
+            continue;
+        }
         if (err != ESP_OK) {
             camera_close_or_defer_locked("settle dequeue failed");
             return err;
@@ -667,7 +734,7 @@ static esp_err_t camera_settle_stream_locked(int64_t deadline_us)
     return ESP_OK;
 }
 
-static esp_err_t camera_get_frame_locked(int timeout_ms, struct v4l2_buffer *buffer,
+static esp_err_t camera_get_frame_locked(int timeout_ms, camera_stop_fn_t stop, void *stop_ctx, struct v4l2_buffer *buffer,
                                          uint8_t **frame_data, size_t *frame_bytes,
                                          int64_t *timestamp_us)
 {
@@ -683,7 +750,7 @@ static esp_err_t camera_get_frame_locked(int timeout_ms, struct v4l2_buffer *buf
     }
     deadline_us = esp_timer_get_time() + ((int64_t)camera_effective_timeout_ms(timeout_ms) * 1000LL);
 
-    err = camera_settle_stream_locked(deadline_us);
+    err = camera_settle_stream_locked(deadline_us, stop, stop_ctx);
     if (err != ESP_OK) {
         return err;
     }
@@ -691,7 +758,14 @@ static esp_err_t camera_get_frame_locked(int timeout_ms, struct v4l2_buffer *buf
     while (camera_remaining_timeout_ms(deadline_us) > 0) {
         int remaining_ms = camera_remaining_timeout_ms(deadline_us);
 
-        err = camera_dequeue_buffer_locked(remaining_ms, buffer);
+        if (stop && stop(stop_ctx)) {
+            return ESP_ERR_NOT_FINISHED;
+        }
+        int slice_ms = stop && remaining_ms > CAMERA_CAPTURE_SLICE_MS ? CAMERA_CAPTURE_SLICE_MS : remaining_ms;
+        err = camera_dequeue_buffer_locked(slice_ms, buffer);
+        if (err == ESP_ERR_TIMEOUT) {
+            continue;
+        }
         if (err != ESP_OK) {
             ESP_LOGE(TAG, "camera dequeue failed while capturing: %s", esp_err_to_name(err));
             return err;
@@ -712,6 +786,10 @@ static esp_err_t camera_get_frame_locked(int timeout_ms, struct v4l2_buffer *buf
         }
     }
 
+    if (stop && stop(stop_ctx)) {
+        return ESP_ERR_NOT_FINISHED;
+    }
+    ESP_LOGW(TAG, "capture timeout after %d ms", timeout_ms);
     return ESP_ERR_TIMEOUT;
 }
 
@@ -757,7 +835,7 @@ esp_err_t camera_get_stream_info(camera_stream_info_t *out_info)
     return ESP_OK;
 }
 
-esp_err_t camera_capture_frame(int timeout_ms, uint8_t **frame_data_out, size_t *frame_bytes_out,
+esp_err_t camera_capture_frame(int timeout_ms, camera_stop_fn_t stop, void *stop_ctx, uint8_t **frame_data_out, size_t *frame_bytes_out,
                                camera_frame_info_t *out_info)
 {
     struct v4l2_buffer buffer = {0};
@@ -781,7 +859,7 @@ esp_err_t camera_capture_frame(int timeout_ms, uint8_t **frame_data_out, size_t 
         return err;
     }
 
-    err = camera_get_frame_locked(timeout_ms, &buffer, &frame_data, &frame_bytes, &timestamp_us);
+    err = camera_get_frame_locked(timeout_ms, stop, stop_ctx, &buffer, &frame_data, &frame_bytes, &timestamp_us);
     if (err != ESP_OK) {
         camera_unlock();
         return err;
@@ -828,7 +906,9 @@ esp_err_t camera_capture_frame(int timeout_ms, uint8_t **frame_data_out, size_t 
 esp_err_t camera_release_frame(void *frame_data)
 {
     camera_borrowed_frame_t *slot = NULL;
-    esp_err_t err = camera_lock();
+    // Another VM can be inside a longer, bounded capture. A finalizer has no
+    // second chance to return this buffer after its frame descriptor is freed.
+    esp_err_t err = camera_take_lock(portMAX_DELAY);
 
     if (err != ESP_OK) {
         return err;
@@ -867,7 +947,7 @@ esp_err_t camera_release_frame(void *frame_data)
 
 esp_err_t camera_close(void)
 {
-    esp_err_t err = camera_lock();
+    esp_err_t err = camera_take_lock(portMAX_DELAY);
 
     if (err != ESP_OK) {
         return err;
@@ -1128,7 +1208,7 @@ esp_err_t camera_enum_frame_size(uint32_t pixel_format, uint32_t index,
          *          or other "device gone" condition).
          * For all of these we fall back to G_FMT instead of failing the script. */
         if (saved_errno == EINVAL || saved_errno == ENOTTY ||
-            saved_errno == ESRCH || saved_errno == ENODEV) {
+                saved_errno == ESRCH || saved_errno == ENODEV) {
             return ESP_ERR_NOT_FOUND;
         }
         ESP_LOGW(TAG, "VIDIOC_ENUM_FRAMESIZES(%u) failed (errno=%d)", (unsigned)index, saved_errno);
@@ -1223,7 +1303,7 @@ esp_err_t camera_enum_frame_interval(uint32_t pixel_format,
         int saved_errno = errno;
         camera_unlock();
         if (saved_errno == EINVAL || saved_errno == ENOTTY ||
-            saved_errno == ESRCH || saved_errno == ENODEV) {
+                saved_errno == ESRCH || saved_errno == ENODEV) {
             return ESP_ERR_NOT_FOUND;
         }
         ESP_LOGW(TAG, "VIDIOC_ENUM_FRAMEINTERVALS(%u) failed (errno=%d)", (unsigned)index, saved_errno);

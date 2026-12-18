@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  view automation {
+    title '展开 · Router 选择什么动作'
+    description '动作名称写在箭头上，不增加中间服务。emit_event 重新入队，drop 结束当前事件；其余动作交给对应执行器。点击 Router 查看并发，点击目标查看对应协议。'
+    order 3
+
+    include esp.lua_modules.router.api with { title '管理 API'; description '规则版本与状态'; technology ''; navigateTo router_rule_update }
+    include esp.http with { title 'Web 自动化页'; description '规则与定时任务编辑'; technology '' }
+    include esp.lua_modules.router.service with { title 'EventRouter'; description '匹配与推进动作'; technology ''; navigateTo router_concurrency }
+    include esp.runtime.agent_host with { title 'Agent 会话'; description ''; technology ''; navigateTo agent_admission }
+    include esp.lua_modules.im.gateway with { title 'IM 收发'; description ''; technology ''; navigateTo im_egress }
+    include esp.runtime.claw_lua_runtime with { title 'Lua Job'; description ''; technology ''; navigateTo lua_execution }
+    exclude * -> *
+    include esp.lua_modules.router.api -> esp.lua_modules.router.service with { title '规则与控制'; navigateTo router_rule_update }
+    include esp.http -> esp.lua_modules.router.service with { title '规则 CAS 替换'; navigateTo router_rule_update }
+    include esp.lua_modules.router.service -> esp.runtime.agent_host with { title 'agent_input'; navigateTo agent_admission }
+    include esp.lua_modules.router.service -> esp.lua_modules.im.gateway with { title 'im_send'; navigateTo im_egress }
+    include esp.lua_modules.router.service -> esp.runtime.claw_lua_runtime with { title 'run_script'; navigateTo lua_execution }
+    exclude esp.lua_modules, esp.lua_modules.im, esp.lua_modules.router, esp.runtime
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view automation_sources {
+    title '展开 · 事件从哪里来'
+    description '定时、启动和显式发布都是事件来源。时间同步校准调度时钟，可信终态回执更新动作成功状态。Lua 发布与原生 emit_event 共享宿主因果深度和原始期限。'
+    order 5
+
+    esp.lua_modules.time.time_sync -> esp.lua_modules.scheduler.service '校准时钟'
+    esp.lua_modules.scheduler.service -> esp.lua_modules.router.service '到期事件'
+    esp.triggers.startup -> esp.lua_modules.router.service 'startup'
+    esp.triggers.published -> esp.lua_modules.router.service '显式发布：继承可信因果深度'
+
+    include esp.lua_modules.time.time_sync with { title '时间同步'; description ''; technology '' }
+    include esp.lua_modules.scheduler.service with { title 'Scheduler'; description 'once / interval / cron'; technology '' }
+    include esp.triggers.startup with { title '启动完成'; description ''; technology '' }
+    include esp.triggers.published with { title 'Lua / CLI'; description ''; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo automation }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+}

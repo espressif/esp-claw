@@ -4,12 +4,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #pragma once
+#include "app_config.h"
+#include "wifi_manager.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-void register_wifi_command(void);
+// settings and wifi are borrowed for the lifetime of the console.
+void register_wifi_command(app_config_handle_t settings, wifi_manager_handle_t wifi);
 
 #ifdef __cplusplus
 }

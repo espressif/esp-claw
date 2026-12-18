@@ -1,19 +1,19 @@
-import { Show, createEffect, createSignal, onCleanup, type Component, type JSX } from 'solid-js';
-import { Sidebar } from './Sidebar';
+import { DialogFrame } from '../ui/DialogFrame';
+import { Menu } from 'lucide-solid';
+import { createEffect, createSignal, onCleanup, type Component, type JSX } from 'solid-js';
+import { Sidebar, navigationLabel } from './Sidebar';
 import { StatusBar } from './StatusBar';
-import { LanguageSwitcher } from './LanguageSwitcher';
+import { ShellContext, type MobileHeader } from './ShellContext';
 import { t } from '../../i18n';
 import { confirmTabSwitch, type TabId } from '../../state/dirty';
-
-type LayoutProps = {
-  currentTab: TabId;
-  onSelectTab: (id: TabId) => void;
-  children: JSX.Element;
-};
+import { createCompactLayout, createMobilePanel } from '../../state/responsive';
 
 const SIDEBAR_STORAGE_KEY = 'esp-claw-sidebar-collapsed';
+type LayoutProps = { currentTab: TabId; onSelectTab: (id: TabId) => void; children: JSX.Element };
 
 export const Layout: Component<LayoutProps> = (props) => {
+  const compact = createCompactLayout();
+  const navigation = createMobilePanel();
   const [collapsed, setCollapsed] = createSignal(
     (() => {
       try {
@@ -23,87 +23,88 @@ export const Layout: Component<LayoutProps> = (props) => {
       }
     })(),
   );
-  const [mobileOpen, setMobileOpen] = createSignal(false);
-
+  const [header, setHeader] = createSignal<MobileHeader>();
+  const [footer, setFooter] = createSignal<HTMLDivElement>();
   createEffect(() => {
     try {
       localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed() ? '1' : '0');
     } catch {
-      /* ignore */
+      /* Storage is optional. */
     }
   });
-
   createEffect(() => {
-    if (!mobileOpen()) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMobileOpen(false);
-    };
-    document.addEventListener('keydown', onKeyDown);
-    onCleanup(() => document.removeEventListener('keydown', onKeyDown));
+    if (!compact() && navigation.open()) navigation.close();
   });
-
-  const handleSelect = (next: TabId) => {
-    if (next === props.currentTab) return;
-    if (!confirmTabSwitch()) return;
-    props.onSelectTab(next);
-    setMobileOpen(false);
+  createEffect(() => {
+    const element = footer();
+    if (!element) return;
+    const update = () =>
+      document.documentElement.style.setProperty(
+        '--app-footer-height',
+        `${element.offsetHeight}px`,
+      );
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    update();
+    onCleanup(() => {
+      observer.disconnect();
+      document.documentElement.style.removeProperty('--app-footer-height');
+    });
+  });
+  const select = (next: TabId) => {
+    if (next !== props.currentTab && !confirmTabSwitch()) return;
+    navigation.close(() => props.onSelectTab(next));
   };
-
   return (
-    <div class="flex h-screen min-h-screen overflow-hidden">
-      <Show when={mobileOpen()}>
-        <button
-          type="button"
-          class="fixed inset-0 z-40 bg-black/55 lg:hidden"
-          aria-label={t('closeMenu') as string}
-          onClick={() => setMobileOpen(false)}
+    <ShellContext.Provider value={{ setHeader, footer }}>
+      <div class="app-shell">
+        <DialogFrame
+          open={navigation.open()}
+          onClose={() => navigation.close()}
+          class="navigation-dialog"
+          label={t('pageTitle')}
+        >
+          <Sidebar
+            current={props.currentTab}
+            onSelect={select}
+            collapsed={false}
+            onToggleCollapsed={() => undefined}
+            mobileOpen={navigation.open()}
+            onCloseMobile={() => navigation.close()}
+          />
+        </DialogFrame>
+        <Sidebar
+          current={props.currentTab}
+          onSelect={select}
+          collapsed={collapsed()}
+          onToggleCollapsed={() => setCollapsed(!collapsed())}
         />
-      </Show>
-      <Sidebar
-        current={props.currentTab}
-        onSelect={handleSelect}
-        collapsed={collapsed()}
-        onToggleCollapsed={() => setCollapsed(!collapsed())}
-        mobileOpen={mobileOpen()}
-        onCloseMobile={() => setMobileOpen(false)}
-      />
-      <Sidebar
-        current={props.currentTab}
-        onSelect={handleSelect}
-        collapsed={collapsed()}
-        onToggleCollapsed={() => setCollapsed(!collapsed())}
-      />
-      <div class="flex-1 flex flex-col min-w-0">
-        <StatusBar
-          leadingSlot={
-            <button
-              type="button"
-              class="inline-flex lg:hidden items-center justify-center w-9 h-9 rounded-[var(--radius-sm)] text-[var(--color-text-muted)] hover:bg-white/5 hover:text-[var(--color-text-primary)] transition shrink-0"
-              aria-label={t('openMenu') as string}
-              aria-expanded={mobileOpen()}
-              onClick={() => setMobileOpen(true)}
-            >
-              <svg
-                class="w-5 h-5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              >
-                <path d="M3 6h18" />
-                <path d="M3 12h18" />
-                <path d="M3 18h18" />
-              </svg>
-            </button>
-          }
-          slot={() => <LanguageSwitcher />}
-        />
-        <main class="flex-1 overflow-auto">
-          <div class="max-w-5xl mx-auto w-full p-4 sm:p-6">{props.children}</div>
-        </main>
+        <div class="app-column">
+          <StatusBar
+            title={header()?.title ?? t(navigationLabel(props.currentTab))}
+            leadingSlot={
+              header()?.leading ?? (
+                <button
+                  type="button"
+                  class="shell-icon compact-only"
+                  aria-label={t('openMenu')}
+                  aria-expanded={navigation.open()}
+                  onClick={navigation.show}
+                >
+                  <Menu size={20} />
+                </button>
+              )
+            }
+            actions={header()?.actions}
+          />
+          <main class={`app-main ${props.currentTab === 'webim' ? 'app-main-chat' : ''}`}>
+            <div class={`app-page ${props.currentTab === 'webim' ? 'app-page-chat' : ''}`}>
+              {props.children}
+            </div>
+          </main>
+          <div class="app-footer" ref={setFooter} />
+        </div>
       </div>
-    </div>
+    </ShellContext.Provider>
   );
 };

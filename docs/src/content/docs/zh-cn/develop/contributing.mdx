@@ -1,0 +1,58 @@
+---
+title: 参与贡献与开发路线图
+description: 如何向 ESP-Claw 提交代码、编写文档、维护交互架构图与参与社区路线图规划。
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+ESP-Claw 欢迎来自社区的每一份贡献——无论是 Bug 修复、新开发板适配、Lua 模块与 Skill，还是文档改进。
+
+## 贡献入口指南
+
+| 贡献方向 | 参考规范与指南 |
+| --- | --- |
+| **仓库级规范** | 根目录 <LinkToSource relativePath="CONTRIBUTING.md" /> 与 <LinkToSource relativePath="AGENTS.md" /> |
+| **C 固件与组件** | 编码规范见 <LinkToSource relativePath=".agents/coding_styles/c.md" />，构建与测试见 <LinkToSource relativePath=".agents/build-and-test.md" /> |
+| **Rust Agent Core** | Rust 工程文档与规范见 <LinkToSource relativePath="agent-framework/CONTRIBUTING.md" /> 与 <LinkToSource relativePath="agent-framework/docs/README.md" /> |
+| **开发板适配与 Lua 模块** | 见 [适配新开发板](@lang/develop/porting-new-board) 与 [开发自定义 Lua 模块](@lang/develop/extend-lua-module) |
+| **社区 Skill / App** | 发布到 [Skills Lab](@lang/guides/skills-lab) 或向 `esp-claw-skills-lab` 提 PR |
+
+## 编写与验证官网文档
+
+修改官网文档（`docs/src/content/docs/`）或增删 `components/lua_modules/`、公共 C 头文件注释时，需保持中英文逐行严格对齐并运行构建检查：
+
+```bash
+cd docs
+pnpm run generate-api-reference --fail-on-warning
+pnpm run generate-lua-reference
+pnpm run check:doc-lines
+pnpm run build
+```
+
+- 公开 C 头文件 Doxygen 注释变更会生成 `reference/c-api/`；各 Lua 模块 `README.md` 会自动同步至 `reference/lua/modules/`。
+- `check:doc-lines` 会校验中英文文件列表、总行数、空行、标题层级和 `<Aside>` 类型是否完全一致。更多规则见 <LinkToSource relativePath=".agents/docs.md" />。
+
+## 维护交互架构图（LikeC4）
+
+仓库的 <LinkToSource relativePath="pages/architecture/" /> 提供了基于 LikeC4 1.60.0 的交互式架构模型（需要 Node.js 24 与 Corepack，锁定 pnpm 11.5.0）。
+
+本地启动实时预览：
+
+```bash
+cd pages/architecture
+corepack pnpm install --frozen-lockfile
+corepack pnpm dev
+```
+
+打开 `http://127.0.0.1:5175` 查看视图；在 `model/components.c4`、`model/runtime.c4`、`model/storage.c4`、`model/build.c4` 修改模型后会自动热更新。架构变更提交前需校验并构建：
+
+```bash
+corepack pnpm validate
+corepack pnpm build
+```
+
+## 开发计划与社区反馈
+
+- **提交 Issue / PR**：在 [GitHub 仓库](https://github.com/espressif/esp-claw) 反馈问题或认领任务。
+- **需求问卷**：通过[在线问卷](https://fcn5wbhnyubf.feishu.cn/share/base/form/shrcndYcjbGFY1ymttTSyYoGIPh)提出建议。
+- **功能投票**：在 [TODO List](https://fcn5wbhnyubf.feishu.cn/wiki/SRlgwWUYei4WmykU8uMcUtzTnFf?table=tblWSgzWcyW7jv7B&view=vewaP9B0KX) 为关心的新特性或问题投票。

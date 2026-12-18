@@ -1,0 +1,45 @@
+---
+title: Skills Lab 应用商店
+description: 通过 Skills Lab 浏览、安装、发布和贡献 ESP-Claw 的 App 与 Skill。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import { LinkCard } from 'starlight-theme-nova/components';
+
+<LinkCard href="https://skills-lab.esp-claw.com" title="ESP-Claw Skills Lab" />
+
+**ESP-Claw Skills Lab** 是面向社区的 App 与 Skill 分享平台。你可以直接在设备端安装他人分享的能力包，也可以将自己在设备上创作的 App 与 Skill 一键发布到社区。
+
+## 在设备上安装 App 和 Skill
+
+有两种安装方式，两边的安装进度与列表状态完全同步：
+
+- **应用商店 UI**：在带屏设备的 Launcher 中打开「应用商店」，在“应用”和“技能”页浏览详情并安装。下载在后台进行，关闭商店界面不会中断；在“已安装”页可检查更新或卸载。
+- **通过对话让 ESP-Claw 安装**：内置的 `skills_lab` Skill 支持搜索、安装、更新和卸载。你可以直接对设备说“从 Skills Lab 安装天气时钟”，或复制网站页面给出的提示词发给 ESP-Claw。
+
+单个包最多 **64 个文件**，单文件不超过 **512 KiB**，总大小不超过 **2 MiB**。正在运行的 App 需先停止后才能更新或卸载。商店服务默认指向官方 Skills Lab，如需自建可在编译期配置地址。
+
+<Aside type="caution" title="安全提醒">
+  Skills Lab 中的第三方 Skill 与 App 可能包含不可信脚本。安装前请仔细确认来源与内容，避免造成设备文件损坏或凭据泄露。
+</Aside>
+
+## 从设备发布 App 和 Skill
+
+在设备上创作或生成的 App 与 Skill（制作方法见 [开发与发布 Skill](@lang/guides/create-skills) 与 [开发与发布设备 App](@lang/guides/create-apps)）可以直接发布到 Skills Lab：
+
+1. **登录账号**：在应用商店的“我的”页点击登录，或让 ESP-Claw 发起 Skills Lab 登录。设备会显示短码与授权网址，使用手机或电脑打开链接登录后批准即可。访问令牌作为敏感配置保存在 NVS 中。
+2. **提交发布**：在“我的”页选择 App 或技能点击发布并二次确认，或让 ESP-Claw 协助发布。设备打包上传后自动提交审核，审核通过后即上线商店。
+3. **版本管理**：首次发布为 `1.0.0`，后续自动递增补丁号，也可指定版本号和更新说明。若当前已有版本处于审核中，新版本会保存为草稿，可在 Skills Lab 网站继续提交。
+
+从商店安装的包仅限原作者发布新版本。在 [Web 控制台](@lang/guides/web-console) 的「服务设置」页底部可以查看当前登录账号并退出登录（同时注销设备访问令牌）。
+
+## 向 GitHub 仓库贡献 Skill
+
+你也可以通过 Pull Request 向 [esp-claw-skills-lab](https://github.com/espressif/esp-claw-skills-lab) 仓库提交高质量的 Skill：
+
+- 提交的项目必须包装为符合 [ESP-Claw Skill 规范](https://github.com/espressif/esp-claw/blob/master/components/build_support/skill_builder/skills/skill_creator/references/skill-package-spec.md) 的包（单独的 `.lua` 脚本无法让 LLM 理解用途和参数约定）。
+- 请将包目录放在该仓库的 `Skills` 目录下，并确认你有合法权利以 **MIT License** 提交并再分发其中的代码与资源。
+
+## 许可协议
+
+ESP-Claw Skills Lab 中的 Skill 采用 **MIT License** 分发。

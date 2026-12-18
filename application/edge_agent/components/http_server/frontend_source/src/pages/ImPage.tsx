@@ -1,3 +1,5 @@
+import { componentAvailable } from '../state/config';
+import { ConfigApplyStatus } from '../components/ui/ConfigApplyStatus';
 import {
   batch,
   createEffect,
@@ -20,11 +22,15 @@ import { TextInput, SelectInput } from '../components/ui/FormField';
 import { SavePanel } from '../components/ui/SavePanel';
 import { Button } from '../components/ui/Button';
 import { Banner } from '../components/ui/Banner';
-import { RestartConfirmModal } from '../components/system/RestartConfirmModal';
+import { Switch } from '../components/ui/Switch';
 import { WECHAT_DEFAULT_BASE_URL, WECHAT_DEFAULT_CDN_BASE_URL } from '../constants/wechat';
 import { pushToast } from '../state/toast';
 
 type ImForm = {
+  telegram_enabled: string;
+  qq_enabled: string;
+  feishu_enabled: string;
+  wechat_enabled: string;
   wechat_token: string;
   wechat_base_url: string;
   wechat_cdn_base_url: string;
@@ -40,13 +46,12 @@ type ImForm = {
 /* ── Shared styles ──────────────────────────────────────────────────── */
 
 const ROW_CLASS =
-  'flex items-center gap-3 py-3 px-5 hover:bg-white/[0.015] transition-colors select-none';
+  'flex items-center gap-3 py-3 page-inset hover:bg-white/[0.015] transition-colors select-none';
 
 /* ── Platform row ───────────────────────────────────────────────────── */
 
 type PlatformRowProps = {
   label: string;
-  /** Non-empty identifier field means "configured". */
   configured: boolean;
   open: boolean;
   onToggle: () => void;
@@ -125,7 +130,7 @@ const PlatformRow: Component<PlatformRowProps> = (props) => (
     </div>
 
     <Show when={props.open}>
-      <div class="px-5 pb-5 pt-1 bg-white/[0.015] border-t border-[var(--color-border-subtle)]">
+      <div class="page-inset pb-5 pt-1 bg-white/[0.015] border-t border-[var(--color-border-subtle)]">
         {props.children}
       </div>
     </Show>
@@ -343,6 +348,10 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
     tab: 'im',
     groups: ['im'],
     toForm: (config: Partial<AppConfig>) => ({
+      telegram_enabled: config.telegram_enabled ?? 'true',
+      qq_enabled: config.qq_enabled ?? 'true',
+      feishu_enabled: config.feishu_enabled ?? 'true',
+      wechat_enabled: config.wechat_enabled ?? 'true',
       wechat_token: config.wechat_token ?? '',
       wechat_base_url: config.wechat_base_url ?? '',
       wechat_cdn_base_url: config.wechat_cdn_base_url ?? '',
@@ -355,6 +364,10 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
       tg_bot_token: config.tg_bot_token ?? '',
     }),
     fromForm: (form) => ({
+      telegram_enabled: form.telegram_enabled,
+      qq_enabled: form.qq_enabled,
+      feishu_enabled: form.feishu_enabled,
+      wechat_enabled: form.wechat_enabled,
       wechat_token: form.wechat_token,
       wechat_base_url: form.wechat_base_url.trim(),
       wechat_cdn_base_url: form.wechat_cdn_base_url.trim(),
@@ -367,30 +380,19 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
       tg_bot_token: form.tg_bot_token.trim(),
     }),
   });
-  const [validationError, setValidationError] = createSignal<string | null>(null);
-  const [confirmOpen, setConfirmOpen] = createSignal(false);
+  type Channel = 'telegram' | 'qq' | 'feishu' | 'wechat';
+  const channelEnabled = (channel: Channel) => tab.form[`${channel}_enabled`] === 'true';
+  const toggleChannel = (channel: Channel, enabled: boolean) =>
+    tab.setForm(`${channel}_enabled`, enabled ? 'true' : 'false');
 
   // Fill after loading so repaired URLs remain part of the save patch.
   createEffect(() => {
     if (tab.loading() || tab.error()) return;
     batch(() => {
       if (!tab.form.wechat_base_url.trim()) tab.setForm('wechat_base_url', WECHAT_DEFAULT_BASE_URL);
-      if (!tab.form.wechat_cdn_base_url.trim()) tab.setForm('wechat_cdn_base_url', WECHAT_DEFAULT_CDN_BASE_URL);
+      if (!tab.form.wechat_cdn_base_url.trim())
+        tab.setForm('wechat_cdn_base_url', WECHAT_DEFAULT_CDN_BASE_URL);
     });
-  });
-
-  createEffect(() => {
-    void tab.form.wechat_token;
-    void tab.form.wechat_base_url;
-    void tab.form.wechat_cdn_base_url;
-    void tab.form.wechat_account_id;
-    void tab.form.qq_app_id;
-    void tab.form.qq_app_secret;
-    void tab.form.qq_msg_type;
-    void tab.form.feishu_app_id;
-    void tab.form.feishu_app_secret;
-    void tab.form.tg_bot_token;
-    setValidationError(null);
   });
 
   /* Per-platform open state */
@@ -412,8 +414,8 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
 
   /* Derived "configured" states */
   const isWechatConfigured = () => !!tab.form.wechat_token.trim();
-  const isQqConfigured = () => !!tab.form.qq_app_id.trim();
-  const isFeishuConfigured = () => !!tab.form.feishu_app_id.trim();
+  const isQqConfigured = () => !!tab.form.qq_app_id.trim() && !!tab.form.qq_app_secret;
+  const isFeishuConfigured = () => !!tab.form.feishu_app_id.trim() && !!tab.form.feishu_app_secret;
   const isTelegramConfigured = () => !!tab.form.tg_bot_token.trim();
 
   const clearPlatform = (
@@ -432,199 +434,173 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
     batch(() => {
       if (data.token) tab.setForm('wechat_token', data.token);
       tab.setForm('wechat_base_url', data.base_url?.trim() || WECHAT_DEFAULT_BASE_URL);
-      if (!tab.form.wechat_cdn_base_url.trim()) tab.setForm('wechat_cdn_base_url', WECHAT_DEFAULT_CDN_BASE_URL);
+      if (!tab.form.wechat_cdn_base_url.trim())
+        tab.setForm('wechat_cdn_base_url', WECHAT_DEFAULT_CDN_BASE_URL);
       if (data.account_id) tab.setForm('wechat_account_id', data.account_id);
     });
     pushToast(t('imWechatCredsFilled') as string, 'info', 6000);
-  };
-
-  const validatePlatform = (label: string, fields: Array<[string, string]>) => {
-    const hasAny = fields.some(([value]) => value.trim().length > 0);
-    if (!hasAny) return null;
-    const missing = fields.filter(([value]) => value.trim().length === 0).map(([, name]) => name);
-    if (missing.length === 0) return null;
-    return (t('imValidationIncompletePlatform') as string)
-      .replace('{platform}', label)
-      .replace('{fields}', missing.join(' / '));
-  };
-
-  const validateWechat = () => {
-    const token = tab.form.wechat_token.trim();
-    const baseUrl = tab.form.wechat_base_url.trim();
-    const cdnBaseUrl = tab.form.wechat_cdn_base_url.trim();
-    const accountId = tab.form.wechat_account_id.trim();
-    const normalizedAccountId = accountId.toLowerCase();
-
-    const onlyDefaultPrefill =
-      !token && !!baseUrl && !!cdnBaseUrl && (!accountId || normalizedAccountId === 'default');
-
-    if (onlyDefaultPrefill) return null;
-
-    const startedConfig = !!token || !!accountId;
-    if (!startedConfig) return null;
-
-    const missing = [
-      !token ? (t('wechatToken') as string) : null,
-      !baseUrl ? (t('wechatBaseUrl') as string) : null,
-      !cdnBaseUrl ? (t('wechatCdnBaseUrl') as string) : null,
-      !accountId ? (t('wechatAccountId') as string) : null,
-    ].filter((value): value is string => !!value);
-
-    if (missing.length === 0) return null;
-
-    return (t('imValidationIncompletePlatform') as string)
-      .replace('{platform}', t('imWechatTitle') as string)
-      .replace('{fields}', missing.join(' / '));
-  };
-
-  const handleSave = async () => {
-    const message =
-      validateWechat() ??
-      validatePlatform(t('imQqTitle') as string, [
-        [tab.form.qq_app_id, t('qqAppId') as string],
-        [tab.form.qq_app_secret, t('qqAppSecret') as string],
-      ]) ??
-      validatePlatform(t('imFeishuTitle') as string, [
-        [tab.form.feishu_app_id, t('feishuAppId') as string],
-        [tab.form.feishu_app_secret, t('feishuAppSecret') as string],
-      ]) ??
-      validatePlatform(t('imTelegramTitle') as string, [
-        [tab.form.tg_bot_token, t('tgBotToken') as string],
-      ]);
-
-    if (message) {
-      setValidationError(message);
-      pushToast(message, 'error', 5000);
-      return;
-    }
-
-    await tab.save();
-    setConfirmOpen(true);
   };
 
   return (
     <TabShell>
       <PageHeader title={t('navIm') as string} description={t('sectionIm') as string} />
 
-      <Show when={validationError() ?? tab.error()}>
-        <div class="px-5 pt-4">
-          <Banner kind="error" message={validationError() ?? tab.error() ?? undefined} />
+      <Show when={tab.error()}>
+        <div class="page-inset pt-4">
+          <Banner kind="error" message={tab.error() ?? undefined} />
         </div>
       </Show>
 
       {/* Platform list — flat rows with dividers, no card borders */}
       <div class="divide-y divide-[var(--color-border-subtle)] mt-2">
         {/* WeChat */}
-        <PlatformRow
-          label={t('imWechatTitle') as string}
-          configured={isWechatConfigured()}
-          open={isOpen('wechat')}
-          onToggle={() => toggle('wechat')}
-          onDelete={() =>
-            batch(() => {
-              clearPlatform('wechat', ['wechat_token', 'wechat_account_id'], setField);
-              tab.setForm('wechat_base_url', WECHAT_DEFAULT_BASE_URL);
-              tab.setForm('wechat_cdn_base_url', WECHAT_DEFAULT_CDN_BASE_URL);
-            })
-          }
-        >
-          <WechatConfig
-            form={tab.form}
-            setForm={tab.setForm}
-            onLoginComplete={onWechatLoginComplete}
-          />
-        </PlatformRow>
+        <Show when={componentAvailable('im.wechat')}>
+          <PlatformRow
+            label={t('imWechatTitle') as string}
+            configured={isWechatConfigured()}
+            open={isOpen('wechat')}
+            onToggle={() => toggle('wechat')}
+            onDelete={() =>
+              batch(() => {
+                clearPlatform('wechat', ['wechat_token', 'wechat_account_id'], setField);
+                tab.setForm('wechat_base_url', WECHAT_DEFAULT_BASE_URL);
+                tab.setForm('wechat_cdn_base_url', WECHAT_DEFAULT_CDN_BASE_URL);
+              })
+            }
+          >
+            <div class="pb-4">
+              <Switch
+                label={t('channelEnabled') as string}
+                checked={channelEnabled('wechat')}
+                onChange={(value) => toggleChannel('wechat', value)}
+              />
+            </div>
+            <WechatConfig
+              form={tab.form}
+              setForm={tab.setForm}
+              onLoginComplete={onWechatLoginComplete}
+            />
+          </PlatformRow>
+        </Show>
 
         {/* QQ */}
-        <PlatformRow
-          label={t('imQqTitle') as string}
-          configured={isQqConfigured()}
-          open={isOpen('qq')}
-          onToggle={() => toggle('qq')}
-          onDelete={() => clearPlatform('qq', ['qq_app_id', 'qq_app_secret'], setField)}
-        >
-          <div class="grid gap-3 sm:grid-cols-2 pt-2">
-            <TextInput
-              label={t('qqAppId')}
-              value={tab.form.qq_app_id}
-              onInput={(e) => tab.setForm('qq_app_id', e.currentTarget.value)}
-            />
-            <TextInput
-              type="password"
-              label={t('qqAppSecret')}
-              value={tab.form.qq_app_secret}
-              onInput={(e) => tab.setForm('qq_app_secret', e.currentTarget.value)}
-            />
-            <SelectInput
-              label={t('qqMsgType')}
-              value={tab.form.qq_msg_type}
-              onChange={(e) => tab.setForm('qq_msg_type', e.currentTarget.value)}
-            >
-              <option value="0">{t('qqMsgTypePlain')}</option>
-              <option value="2">{t('qqMsgTypeMarkdown')}</option>
-            </SelectInput>
-          </div>
-        </PlatformRow>
+        <Show when={componentAvailable('im.qq')}>
+          <PlatformRow
+            label={t('imQqTitle') as string}
+            configured={isQqConfigured()}
+            open={isOpen('qq')}
+            onToggle={() => toggle('qq')}
+            onDelete={() => clearPlatform('qq', ['qq_app_id', 'qq_app_secret'], setField)}
+          >
+            <div class="pb-4">
+              <Switch
+                label={t('channelEnabled') as string}
+                checked={channelEnabled('qq')}
+                onChange={(value) => toggleChannel('qq', value)}
+              />
+            </div>
+            <div class="grid gap-3 sm:grid-cols-2 pt-2">
+              <TextInput
+                label={t('qqAppId')}
+                value={tab.form.qq_app_id}
+                onInput={(e) => tab.setForm('qq_app_id', e.currentTarget.value)}
+              />
+              <TextInput
+                type="password"
+                label={t('qqAppSecret')}
+                value={tab.form.qq_app_secret}
+                onInput={(e) => tab.setForm('qq_app_secret', e.currentTarget.value)}
+              />
+              <SelectInput
+                label={t('qqMsgType')}
+                value={tab.form.qq_msg_type}
+                onChange={(e) => tab.setForm('qq_msg_type', e.currentTarget.value)}
+              >
+                <option value="0">{t('qqMsgTypePlain')}</option>
+                <option value="2">{t('qqMsgTypeMarkdown')}</option>
+              </SelectInput>
+            </div>
+          </PlatformRow>
+        </Show>
 
         {/* Feishu */}
-        <PlatformRow
-          label={t('imFeishuTitle') as string}
-          configured={isFeishuConfigured()}
-          open={isOpen('feishu')}
-          onToggle={() => toggle('feishu')}
-          onDelete={() => clearPlatform('feishu', ['feishu_app_id', 'feishu_app_secret'], setField)}
-        >
-          <div class="grid gap-3 sm:grid-cols-2 pt-2">
-            <TextInput
-              label={t('feishuAppId')}
-              value={tab.form.feishu_app_id}
-              onInput={(e) => tab.setForm('feishu_app_id', e.currentTarget.value)}
-            />
-            <TextInput
-              type="password"
-              label={t('feishuAppSecret')}
-              value={tab.form.feishu_app_secret}
-              onInput={(e) => tab.setForm('feishu_app_secret', e.currentTarget.value)}
-            />
-          </div>
-        </PlatformRow>
+        <Show when={componentAvailable('im.feishu')}>
+          <PlatformRow
+            label={t('imFeishuTitle') as string}
+            configured={isFeishuConfigured()}
+            open={isOpen('feishu')}
+            onToggle={() => toggle('feishu')}
+            onDelete={() =>
+              clearPlatform('feishu', ['feishu_app_id', 'feishu_app_secret'], setField)
+            }
+          >
+            <div class="pb-4">
+              <Switch
+                label={t('channelEnabled') as string}
+                checked={channelEnabled('feishu')}
+                onChange={(value) => toggleChannel('feishu', value)}
+              />
+            </div>
+            <div class="grid gap-3 sm:grid-cols-2 pt-2">
+              <TextInput
+                label={t('feishuAppId')}
+                value={tab.form.feishu_app_id}
+                onInput={(e) => tab.setForm('feishu_app_id', e.currentTarget.value)}
+              />
+              <TextInput
+                type="password"
+                label={t('feishuAppSecret')}
+                value={tab.form.feishu_app_secret}
+                onInput={(e) => tab.setForm('feishu_app_secret', e.currentTarget.value)}
+              />
+            </div>
+          </PlatformRow>
+        </Show>
 
         {/* Telegram */}
-        <PlatformRow
-          label={t('imTelegramTitle') as string}
-          configured={isTelegramConfigured()}
-          open={isOpen('telegram')}
-          onToggle={() => toggle('telegram')}
-          onDelete={() => clearPlatform('telegram', ['tg_bot_token'], setField)}
-        >
-          <div class="pt-2">
-            <TextInput
-              full
-              type="password"
-              label={t('tgBotToken')}
-              value={tab.form.tg_bot_token}
-              onInput={(e) => tab.setForm('tg_bot_token', e.currentTarget.value)}
-            />
-          </div>
-        </PlatformRow>
+        <Show when={componentAvailable('im.telegram')}>
+          <PlatformRow
+            label={t('imTelegramTitle') as string}
+            configured={isTelegramConfigured()}
+            open={isOpen('telegram')}
+            onToggle={() => toggle('telegram')}
+            onDelete={() => clearPlatform('telegram', ['tg_bot_token'], setField)}
+          >
+            <div class="pb-4">
+              <Switch
+                label={t('channelEnabled') as string}
+                checked={channelEnabled('telegram')}
+                onChange={(value) => toggleChannel('telegram', value)}
+              />
+            </div>
+            <div class="pt-2">
+              <TextInput
+                full
+                type="password"
+                label={t('tgBotToken')}
+                value={tab.form.tg_bot_token}
+                onInput={(e) => tab.setForm('tg_bot_token', e.currentTarget.value)}
+              />
+            </div>
+          </PlatformRow>
+        </Show>
       </div>
 
       <SavePanel
         dirty={tab.dirty()}
         saving={tab.saving()}
-        onSave={() => handleSave().catch(() => undefined)}
+        onSave={() => tab.save().catch(() => undefined)}
         onDiscard={tab.discard}
-        note={t('restartHint') as string}
+        note={t('configAutoApply') as string}
       />
-      <RestartConfirmModal
-        open={confirmOpen()}
-        onClose={() => setConfirmOpen(false)}
-        onConfirm={() => {
-          setConfirmOpen(false);
-          props.onRestartRequest();
-        }}
-        subtitle={t('restartHint') as string}
-      />
+      <ConfigApplyStatus groups={['im']} />
+      <Show when={tab.error()}>
+        <div class="page-inset pb-4">
+          <Button variant="secondary" onClick={() => void tab.reload()}>
+            {t('configReloadDraft')}
+          </Button>
+        </div>
+      </Show>
     </TabShell>
   );
 };

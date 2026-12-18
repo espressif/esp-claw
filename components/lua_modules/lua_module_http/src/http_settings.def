@@ -1,0 +1,2 @@
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(search_http_allowlist, 320, CONFIG_APP_SEARCH_HTTP_ALLOWLIST, SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)

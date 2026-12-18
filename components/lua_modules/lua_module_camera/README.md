@@ -1,7 +1,29 @@
 # Lua Camera
 
-The `camera` module discovers capture devices, opens one capture stream, and
-returns captured frames as `image.frame` objects.
+Use `local camera = require("camera")` to discover capture devices, open one stream, and receive `image.frame` objects.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `camera.list_devices()` | Return available capture devices with paths and capabilities. |
+| `camera.open(dev_path, opts?)` | Open a capture stream; return `true` or raise an error. |
+| `camera.info()` | Return the active stream's dimensions, pixel format, and held frame count. |
+| `camera.list_formats()` | Return the active camera's supported formats and sizes. |
+| `camera.get_frame(timeout_ms?)` | Capture an `image.frame`; release it when finished. |
+| `frame:info()` | Return frame dimensions, byte count, pixel format, timestamp, and validity. |
+| `frame:data()` | Return a copy of the frame bytes. |
+| `frame:release()` | Release the frame buffer. |
+| `frame:send(sender)` | Transfer the frame's sole view to a receiver. |
+| `camera.flush()` | Discard queued frames; return `true`. |
+| `camera.set_vflip(enabled)` | Enable or disable vertical flip; return `true`. |
+| `camera.set_hmirror(enabled)` | Enable or disable horizontal mirror; return `true`. |
+| `camera.is_open()` | Return whether a stream is open. |
+| `camera.is_streaming()` | Return whether the stream is capturing. |
+| `camera.close()` | Detach the caller from the stream; return `true`. |
+| `camera.benchmark_capture(seconds)` | When available, capture for a duration and return frames per second. |
+
+## Import
 
 ```lua
 local camera = require("camera")
@@ -14,8 +36,8 @@ local camera = require("camera")
 - The module manages one active camera stream. Open the camera before calling
   `info()`, `list_formats()`, `get_frame()`, `flush()`, `set_vflip()`, or
   `set_hmirror()`.
-- A frame returned by `get_frame()` must be released before `camera.close()`.
-  The recommended pattern is a Lua 5.4+ `<close>` variable.
+- Each frame returned by `get_frame()` holds a driver buffer. Use a Lua 5.4+
+  `<close>` variable or transfer its sole view with `frame:send(sender)`.
 
 ```lua
 do
@@ -46,7 +68,9 @@ Returns an array of currently available capture devices:
 Pass a device's `path` to `camera.open()`. `capabilities` is a device-provided
 bitmask; this module does not provide constants for decoding it.
 
-The camera remains in use until `camera.close()` or job exit; garbage collection alone does not close it. If close fails, retry it before another job opens the camera. Frame objects have separate cleanup requirements, described below.
+The opening VM and each outstanding driver buffer retain the capture session.
+Explicit close or VM exit releases the VM's reference. A receiver can return
+its frame after the opening VM has exited.
 
 ## Open and close
 
@@ -77,8 +101,11 @@ The device may adjust a requested width, height, or format. Always call
 
 ### `camera.close()`
 
-Closes the active stream and returns `true`. It raises an error until every
-frame and every view derived from a frame has been released.
+Detaches the calling VM and returns `true`. Outstanding frames, including
+descriptors queued for another VM, keep the driver session and its hardware
+lease alive. Returning the last frame closes the stream. A new capture session
+can acquire the device after that point. The board's configured capture-buffer
+count bounds the number of outstanding frames.
 
 ## Inspect the active stream
 
@@ -91,6 +118,7 @@ Returns:
   width = integer,
   height = integer,
   pixel_format = string, -- four-character FOURCC
+  borrowed_frames = integer, -- driver buffers currently held by frames
 }
 ```
 
@@ -131,6 +159,8 @@ range rather than discrete sizes, `sizes` is an empty array for that format.
 
 Captures and returns an `image.frame`. `timeout_ms` must be a non-negative
 integer; zero or omission uses a 5000 ms timeout.
+
+Capture waits raise the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination) when the job is cancelled or its deadline passes. A frame already acquired is returned normally and released explicitly, by garbage collection, or by job cleanup. Arbitrary driver calls may not be interruptible.
 
 The returned object follows the `image.frame` API:
 
@@ -179,7 +209,7 @@ assert(camera.open(devices[1].path, {
 
 do
     local frame <close> = camera.get_frame(3000)
-    image.save_file(storage.join_path(storage.get_root_dir(), "capture.jpg"), frame)
+    assert(image.save_file(storage.join_path(storage.get_root_dir(), "capture.jpg"), frame))
 end
 
 assert(camera.close())

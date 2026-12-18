@@ -62,75 +62,169 @@ export default defineConfig({
       ],
       sidebar: [
         {
-          label: "Tutorial",
+          label: "Get Started",
           translations: {
-            en: "Tutorial",
+            en: "Get Started",
+            "zh-CN": "快速开始",
+          },
+          collapsed: true,
+          items: [
+            { slug: "get-started", label: "Welcome", translations: { en: "Welcome", "zh-CN": "欢迎" } },
+            { slug: "get-started/hardware" },
+            { slug: "get-started/flash-and-setup" },
+            { slug: "get-started/first-interactions" },
+            { slug: "get-started/breadboard-diy" },
+          ],
+        },
+        {
+          label: "Guides",
+          translations: {
+            en: "Guides",
             "zh-CN": "使用指南",
           },
+          collapsed: true,
           items: [
-            { slug: "tutorial", label: "Welcome", translations: { en: "Welcome", "zh-CN": "欢迎" } }, // `index.mdx`
-            { slug: "tutorial/supported-list" },
-            { slug: "tutorial/bom" },
-            { slug: "tutorial/assemble" },
-            { slug: "tutorial/get-started" },
-            { slug: "tutorial/first-interactions", translations: { en: "First interactions", "zh-CN": "上手体验" } },
-            { slug: "tutorial/web-config" },
-            { slug: "tutorial/skills-lab" },
-            { slug: "tutorial/faq" },
+            {
+              label: "Using ESP-Claw",
+              translations: {
+                en: "Using ESP-Claw",
+                "zh-CN": "日常使用与管理",
+              },
+              items: [
+                { slug: "guides/web-console" },
+                { slug: "guides/models-and-channels" },
+                { slug: "guides/memory-and-persona" },
+                { slug: "guides/skills-lab" },
+                { slug: "guides/upgrade-and-backup" },
+              ],
+            },
+            {
+              label: "Building with ESP-Claw",
+              translations: {
+                en: "Building with ESP-Claw",
+                "zh-CN": "自动化与生态创作",
+              },
+              items: [
+                { slug: "guides/lua-scripting" },
+                { slug: "guides/automation-and-rules" },
+                { slug: "guides/create-skills" },
+                { slug: "guides/create-apps" },
+                { slug: "guides/mcp-integration" },
+              ],
+            },
+            {
+              label: "Support",
+              translations: {
+                en: "Support",
+                "zh-CN": "排障与支持",
+              },
+              items: [
+                { slug: "guides/troubleshooting" },
+              ],
+            },
+          ],
+        },
+        {
+          label: "Develop",
+          translations: {
+            en: "Develop",
+            "zh-CN": "开发与架构",
+          },
+          collapsed: true,
+          items: [
+            {
+              label: "Firmware Development",
+              translations: {
+                en: "Firmware Development",
+                "zh-CN": "源码开发与扩展",
+              },
+              items: [
+                { slug: "develop/build-from-source" },
+                { slug: "develop/porting-new-board" },
+                { slug: "develop/extend-lua-module" },
+                { slug: "develop/applications" },
+              ],
+            },
+            {
+              label: "Architecture",
+              translations: {
+                en: "Architecture",
+                "zh-CN": "系统架构与设计原理",
+              },
+              items: [
+                { slug: "develop/architecture/overview" },
+                { slug: "develop/architecture/boot-and-storage" },
+                { slug: "develop/architecture/agent-and-memory" },
+                { slug: "develop/architecture/event-router" },
+                { slug: "develop/architecture/security-model" },
+              ],
+            },
+            {
+              label: "Community",
+              translations: {
+                en: "Community",
+                "zh-CN": "开源社区",
+              },
+              items: [
+                { slug: "develop/contributing" },
+              ],
+            },
           ],
         },
         {
           label: "Reference",
-          items: [
-            {
-              label: "Project Architecture",
-              translations: {
-                en: "Project Architecture",
-                "zh-CN": "项目架构",
-              },
-              items: [
-                { autogenerate: { directory: "reference-project" } },
-              ]
-            },
-            {
-              label: "Core",
-              translations: {
-                en: "Core",
-                "zh-CN": "核心 Core",
-              },
-              items: [
-                { autogenerate: { directory: "reference-core" } },
-              ]
-            },
-            {
-              label: "Capabilities",
-              translations: {
-                en: "Capabilities",
-                "zh-CN": "能力 Capabilities",
-              },
-              items: [
-                { slug: "reference-cap"},
-                { slug: "reference-cap/implement-capability" },
-                { slug: "reference-cap/cap-im-platform" },
-                { slug: "reference-cap/cap-skill" },
-                { slug: "reference-cap/cap-agent-mgr" },
-                { slug: "reference-cap/cap-llm-inspect" },
-                { slug: "reference-cap/cap-files" },
-                { slug: "reference-cap/cap-system" },
-                { slug: "reference-cap/cap-scheduler" },
-                { slug: "reference-cap/cap-http-request" },
-                { slug: "reference-cap/cap-web-search" },
-                { slug: "reference-cap/cap-router-mgr" },
-                { slug: "reference-cap/cap-mcp" },
-                { slug: "reference-cap/cap-lua" },
-                { slug: "reference-cap/lua-modules" },
-              ]
-            },
-          ],
           translations: {
             en: "Reference",
-            "zh-CN": "开发参考",
+            "zh-CN": "参考手册",
           },
+          collapsed: true,
+          items: [
+            {
+              label: "System & Hardware",
+              translations: {
+                en: "System & Hardware",
+                "zh-CN": "系统与硬件规格",
+              },
+              items: [
+                { slug: "reference/hardware-matrix" },
+                { slug: "reference/configuration" },
+                { slug: "reference/console-cli" },
+              ],
+            },
+            {
+              label: "Lua Runtime",
+              translations: {
+                en: "Lua Runtime",
+                "zh-CN": "Lua 运行时",
+              },
+              items: [
+                { slug: "reference/lua", label: "Overview", translations: { en: "Overview", "zh-CN": "模块总览" } },
+                { slug: "reference/lua/runtime" },
+              ],
+            },
+            {
+              label: "Lua Module APIs",
+              translations: {
+                en: "Lua Module APIs",
+                "zh-CN": "Lua 模块 API",
+              },
+              collapsed: true,
+              items: [
+                { autogenerate: { directory: "reference/lua/modules" } },
+              ],
+            },
+            {
+              label: "C API Reference",
+              translations: {
+                en: "C API Reference",
+                "zh-CN": "C API 参考",
+              },
+              collapsed: true,
+              items: [
+                { autogenerate: { directory: "reference/c-api" } },
+              ],
+            },
+          ],
         },
       ],
       customCss: ["./src/styles/starlight.css"],

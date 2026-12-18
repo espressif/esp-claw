@@ -116,19 +116,33 @@ export const FilesPage: Component = () => {
   let fileInputRef: HTMLInputElement | undefined;
   const [chosenFile, setChosenFile] = createSignal<File | null>(null);
   let folderInputRef: HTMLInputElement | undefined;
+  const [fileUploading, setFileUploading] = createSignal(false);
+  const [fileUploadTarget, setFileUploadTarget] = createSignal('');
+  const [fileUploadLoaded, setFileUploadLoaded] = createSignal(0);
+  const [fileUploadTotal, setFileUploadTotal] = createSignal(0);
   const [folderUploadItems, setFolderUploadItems] = createSignal<FolderUploadItem[]>([]);
   const [folderUploading, setFolderUploading] = createSignal(false);
   const [folderUploadCompleted, setFolderUploadCompleted] = createSignal(0);
+  const [folderUploadLoaded, setFolderUploadLoaded] = createSignal(0);
   const [folderUploadCurrent, setFolderUploadCurrent] = createSignal('');
 
   const [editor, setEditor] = createSignal<EditorState>(initialEditor);
   const [folderDownload, setFolderDownload] = createSignal<FolderDownloadState | null>(null);
 
+  const uploadBusy = () => fileUploading() || folderUploading();
   const dirtyEditor = () => editor().open && editor().content !== editor().baseline;
+  const fileUploadProgress = () => {
+    const total = fileUploadTotal();
+    return total > 0 ? Math.min(100, Math.round((fileUploadLoaded() / total) * 100)) : 0;
+  };
   const folderUploadName = () => folderUploadItems()[0]?.relativePath.split('/')[0] ?? '';
   const folderUploadSize = () =>
     folderUploadItems().reduce((total, item) => total + item.file.size, 0);
   const folderUploadProgress = () => {
+    const totalBytes = folderUploadSize();
+    if (totalBytes > 0) {
+      return Math.min(100, Math.round((folderUploadLoaded() / totalBytes) * 100));
+    }
     const total = folderUploadItems().length;
     return total ? Math.round((folderUploadCompleted() / total) * 100) : 0;
   };
@@ -170,7 +184,7 @@ export const FilesPage: Component = () => {
   };
 
   const handleUpload = async () => {
-    if (folderUploading()) return;
+    if (uploadBusy()) return;
     if (!devMode()) {
       pushToast(t('fileDevModeRequired') as string, 'error');
       return;
@@ -181,8 +195,15 @@ export const FilesPage: Component = () => {
       pushToast(t('fileSelectAndPath') as string, 'error');
       return;
     }
+    setFileUploading(true);
+    setFileUploadTarget(target);
+    setFileUploadLoaded(0);
+    setFileUploadTotal(file.size);
     try {
-      await uploadFile(target, file);
+      await uploadFile(target, file, (loaded, total) => {
+        setFileUploadLoaded(loaded);
+        setFileUploadTotal(total);
+      });
       setUploadPath('');
       setChosenFile(null);
       setFileChosenName(null);
@@ -191,11 +212,16 @@ export const FilesPage: Component = () => {
       await loadList();
     } catch (err) {
       pushToast((err as Error).message, 'error');
+    } finally {
+      setFileUploading(false);
+      setFileUploadTarget('');
+      setFileUploadLoaded(0);
+      setFileUploadTotal(0);
     }
   };
 
   const handleCreateFolder = async () => {
-    if (folderUploading()) return;
+    if (uploadBusy()) return;
     if (!devMode()) {
       pushToast(t('fileDevModeRequired') as string, 'error');
       return;
@@ -216,7 +242,7 @@ export const FilesPage: Component = () => {
   };
 
   const handleDelete = async (entry: FileEntry) => {
-    if (folderUploading()) return;
+    if (uploadBusy()) return;
     if (!devMode()) {
       pushToast(t('fileDevModeRequired') as string, 'error');
       return;
@@ -279,7 +305,7 @@ export const FilesPage: Component = () => {
   };
 
   const handleFolderUpload = async () => {
-    if (folderUploading()) return;
+    if (uploadBusy()) return;
     if (!devMode()) {
       pushToast(t('fileDevModeRequired') as string, 'error');
       return;
@@ -305,9 +331,11 @@ export const FilesPage: Component = () => {
 
     let started = false;
     let succeeded = false;
+    let completedBytes = 0;
     let activePath = joinPath(basePath, first.relativePath);
     setFolderUploading(true);
     setFolderUploadCompleted(0);
+    setFolderUploadLoaded(0);
     setFolderUploadCurrent(first.relativePath);
     try {
       for (const path of folderUploadDirectories(items, basePath)) {
@@ -319,7 +347,11 @@ export const FilesPage: Component = () => {
         activePath = joinPath(basePath, item.relativePath);
         setFolderUploadCurrent(item.relativePath);
         started = true;
-        await uploadFile(activePath, item.file);
+        await uploadFile(activePath, item.file, (loaded) => {
+          setFolderUploadLoaded(completedBytes + loaded);
+        });
+        completedBytes += item.file.size;
+        setFolderUploadLoaded(completedBytes);
         setFolderUploadCompleted(index + 1);
       }
       succeeded = true;
@@ -337,6 +369,7 @@ export const FilesPage: Component = () => {
     } finally {
       if (started) await loadList();
       setFolderUploading(false);
+      setFolderUploadLoaded(0);
       if (succeeded) {
         setFolderUploadItems([]);
         setFolderUploadCurrent('');
@@ -432,7 +465,8 @@ export const FilesPage: Component = () => {
 
   const reloadEditor = async () => {
     const state = editor();
-    if (!state.path) return;
+    if (!state.path || state.saving || state.loading) return;
+    if (dirtyEditor() && !window.confirm(t('unsavedConfirmLeave'))) return;
     setEditor({ ...state, loading: true, error: null });
     try {
       const { content } = await fetchFileContent(state.path);
@@ -448,9 +482,9 @@ export const FilesPage: Component = () => {
   };
 
   const saveEditor = async () => {
-    if (folderUploading()) return;
+    if (uploadBusy()) return;
     const state = editor();
-    if (!state.path) return;
+    if (!state.path || state.saving || state.loading) return;
     if (state.readOnly) {
       pushToast(t('fileDevModeRequired') as string, 'error');
       return;
@@ -458,7 +492,7 @@ export const FilesPage: Component = () => {
     setEditor({ ...state, saving: true, error: null });
     try {
       await saveFileContent(state.path, state.content);
-      setEditor((prev) => ({ ...prev, baseline: prev.content, saving: false }));
+      setEditor((prev) => ({ ...prev, baseline: state.content, saving: false }));
       pushToast(t('fileEditorSaved') as string, 'success');
       await loadList();
     } catch (err) {
@@ -467,6 +501,7 @@ export const FilesPage: Component = () => {
   };
 
   const closeEditor = () => {
+    if (editor().saving) return;
     if (dirtyEditor() && !window.confirm(t('unsavedConfirmLeave') as string)) {
       return;
     }
@@ -486,7 +521,7 @@ export const FilesPage: Component = () => {
               variant="secondary"
               active={devMode()}
               onClick={toggleDevMode}
-              disabled={folderUploading()}
+              disabled={uploadBusy()}
             >
               {devMode() ? t('fileDevModeOn') : t('fileDevMode')}
             </Button>
@@ -497,11 +532,11 @@ export const FilesPage: Component = () => {
         }
       />
       <Show when={error()}>
-        <div class="px-5 pt-4">
+        <div class="page-inset pt-4">
           <Banner kind="error" message={error() ?? undefined} />
         </div>
       </Show>
-      <div class="px-5 pt-4 flex flex-wrap items-center gap-2">
+      <div class="page-inset pt-4 flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           variant="secondary"
@@ -510,40 +545,40 @@ export const FilesPage: Component = () => {
         >
           {t('fileUpDir')}
         </Button>
-        <code class="inline-flex items-center h-9 px-3 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] text-[0.82rem] font-mono text-[var(--color-text-secondary)]">
+        <code class="file-location inline-flex items-center h-9 px-3 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] text-[0.82rem] font-mono text-[var(--color-text-secondary)]">
           {currentPath()}
         </code>
       </div>
 
       <Show when={devMode()}>
-        <div class="px-5 pt-3 flex flex-wrap gap-2 items-center">
+        <div class="page-inset pt-3 flex flex-wrap gap-2 items-center">
           <input
             type="text"
             placeholder={t('fileNewFolder') as string}
             class="flex-1 min-w-[180px] max-w-sm text-[0.82rem] h-9"
             value={newFolderName()}
             onInput={(event) => setNewFolderName(event.currentTarget.value)}
-            disabled={folderUploading()}
+            disabled={uploadBusy()}
           />
           <Button
             size="sm"
             variant="secondary"
             onClick={handleCreateFolder}
-            disabled={folderUploading()}
+            disabled={uploadBusy()}
           >
             {t('fileCreateFolder')}
           </Button>
         </div>
-        <div class="px-5 pt-3 flex flex-wrap gap-2 items-center">
+        <div class="page-inset pt-3 flex flex-wrap gap-2 items-center">
           <input
             type="text"
             placeholder={t('fileUploadPath') as string}
             class="flex-1 min-w-[180px] max-w-sm text-[0.82rem] h-9"
             value={uploadPath()}
             onInput={(event) => setUploadPath(event.currentTarget.value)}
-            disabled={folderUploading()}
+            disabled={uploadBusy()}
           />
-          <div class="flex items-center gap-2 flex-1 min-w-[180px] h-9 px-2 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)]">
+          <div class="file-upload-picker flex items-center gap-2 flex-1 min-w-[180px] h-9 px-2 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)]">
             <input
               ref={fileInputRef}
               type="file"
@@ -561,7 +596,7 @@ export const FilesPage: Component = () => {
               variant="ghost"
               size="xs"
               onClick={() => fileInputRef?.click()}
-              disabled={folderUploading()}
+              disabled={uploadBusy()}
             >
               {t('fileChoose')}
             </Button>
@@ -569,12 +604,23 @@ export const FilesPage: Component = () => {
               {fileChosenName() ?? t('fileNoFileSelected')}
             </span>
           </div>
-          <Button size="sm" variant="primary" onClick={handleUpload} disabled={folderUploading()}>
+          <Button size="sm" variant="primary" onClick={handleUpload} disabled={uploadBusy()}>
             {t('fileUpload')}
           </Button>
         </div>
-        <div class="px-5 pt-3 flex flex-wrap gap-2 items-center">
-          <div class="flex items-center gap-2 flex-1 min-w-[280px] h-9 px-2 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)]">
+        <Show when={fileUploading()}>
+          <UploadProgressBar
+            label={tf('fileUploading', {
+              path: fileUploadTarget(),
+              loaded: humanSize(fileUploadLoaded()),
+              total: humanSize(fileUploadTotal()),
+            })}
+            title={fileUploadTarget()}
+            percent={fileUploadProgress()}
+          />
+        </Show>
+        <div class="page-inset pt-3 flex flex-wrap gap-2 items-center">
+          <div class="file-upload-picker flex items-center gap-2 flex-1 min-w-[280px] h-9 px-2 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)]">
             <input
               ref={(element) => {
                 folderInputRef = element;
@@ -589,7 +635,7 @@ export const FilesPage: Component = () => {
               variant="ghost"
               size="xs"
               onClick={() => folderInputRef?.click()}
-              disabled={folderUploading()}
+              disabled={uploadBusy()}
             >
               {t('fileChooseFolder')}
             </Button>
@@ -607,36 +653,27 @@ export const FilesPage: Component = () => {
             size="sm"
             variant="primary"
             onClick={handleFolderUpload}
-            disabled={folderUploading() || !folderUploadItems().length}
+            disabled={uploadBusy() || !folderUploadItems().length}
           >
             {t('fileUploadFolder')}
           </Button>
         </div>
         <Show when={folderUploading()}>
-          <div class="px-5 pt-2">
-            <div class="mb-1.5 flex items-center justify-between gap-3 text-[0.76rem] text-[var(--color-text-muted)]">
-              <span class="min-w-0 truncate" title={folderUploadCurrent()}>
-                {tf('fileFolderUploading', {
-                  completed: folderUploadCompleted(),
-                  total: folderUploadItems().length,
-                  path: folderUploadCurrent(),
-                })}
-              </span>
-              <span>{folderUploadProgress()}%</span>
-            </div>
-            <div class="h-2 overflow-hidden rounded-full bg-white/[0.08]">
-              <div
-                class="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-200"
-                style={{ width: `${folderUploadProgress()}%` }}
-              />
-            </div>
-          </div>
+          <UploadProgressBar
+            label={tf('fileFolderUploading', {
+              completed: folderUploadCompleted(),
+              total: folderUploadItems().length,
+              path: folderUploadCurrent(),
+            })}
+            title={folderUploadCurrent()}
+            percent={folderUploadProgress()}
+          />
         </Show>
       </Show>
 
-      <div class="p-5">
+      <div class="page-section">
         <div class="rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] overflow-hidden">
-          <table class="w-full">
+          <table class="file-table w-full" aria-label={t('navFiles')}>
             <thead>
               <tr class="bg-[var(--color-bg-card)]">
                 <th class="text-left px-4 py-2.5 text-[0.72rem] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
@@ -667,11 +704,14 @@ export const FilesPage: Component = () => {
                 <For each={entries()}>
                   {(entry) => (
                     <tr class="border-t border-[var(--color-border-subtle)] hover:bg-white/[0.02]">
-                      <td
-                        class="px-4 py-2.5 text-[0.88rem] text-[var(--color-text-primary)] break-all cursor-pointer"
-                        onClick={() => void handleEntryActivate(entry)}
-                      >
-                        {entry.name}
+                      <td class="px-4 py-2.5 text-[0.88rem] text-[var(--color-text-primary)] break-all">
+                        <button
+                          type="button"
+                          class="file-entry-name"
+                          onClick={() => void handleEntryActivate(entry)}
+                        >
+                          {entry.name}
+                        </button>
                       </td>
                       <td
                         class="px-4 py-2.5 text-[0.82rem] text-[var(--color-text-secondary)] cursor-pointer"
@@ -719,7 +759,7 @@ export const FilesPage: Component = () => {
                           <button
                             type="button"
                             class="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-danger)] hover:bg-[rgba(248,113,113,0.08)] disabled:cursor-not-allowed disabled:opacity-50"
-                            disabled={!devMode() || folderUploading()}
+                            disabled={!devMode() || uploadBusy()}
                             onClick={() => void handleDelete(entry)}
                             title={t('fileDelete') as string}
                             aria-label={t('fileDelete') as string}
@@ -739,7 +779,7 @@ export const FilesPage: Component = () => {
 
       <FileEditorModal
         state={editor}
-        writeBusy={folderUploading()}
+        writeBusy={uploadBusy()}
         onClose={closeEditor}
         onContentChange={(value) => setEditor((prev) => ({ ...prev, content: value }))}
         onReload={reloadEditor}
@@ -747,6 +787,26 @@ export const FilesPage: Component = () => {
       />
       <FolderDownloadPopup state={folderDownload} onCancel={cancelFolderDownload} />
     </TabShell>
+  );
+};
+
+const UploadProgressBar: Component<{ label: string; title: string; percent: number }> = (props) => {
+  const width = () => `${Math.max(0, Math.min(100, props.percent))}%`;
+  return (
+    <div class="page-inset pt-2" role="status" aria-live="polite">
+      <div class="mb-1.5 flex items-center justify-between gap-3 text-[0.76rem] text-[var(--color-text-muted)]">
+        <span class="min-w-0 truncate" title={props.title}>
+          {props.label}
+        </span>
+        <span>{props.percent}%</span>
+      </div>
+      <div class="h-2 overflow-hidden rounded-full bg-white/[0.08]">
+        <div
+          class="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-200"
+          style={{ width: width() }}
+        />
+      </div>
+    </div>
   );
 };
 
@@ -761,7 +821,7 @@ const FolderDownloadPopup: Component<{
       {(download) => (
         <Portal>
           <div
-            class="fixed bottom-5 right-5 z-[1100] w-[min(22rem,calc(100vw-2.5rem))] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-card)] shadow-[0_18px_48px_rgba(0,0,0,0.38)]"
+            class="file-transfer-progress fixed right-5 z-[1100] w-[min(22rem,calc(100vw-2.5rem))] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-card)] shadow-[0_18px_48px_rgba(0,0,0,0.38)]"
             role="status"
             aria-live="polite"
           >
@@ -818,6 +878,7 @@ const FileEditorModal: Component<{
     <Modal
       open={props.state().open}
       onClose={props.onClose}
+      class="file-editor-modal"
       title={t('fileEditorTitle') as string}
       subtitle={
         <code class="font-mono text-[0.8rem] text-[var(--color-text-muted)]">
@@ -830,7 +891,7 @@ const FileEditorModal: Component<{
             size="sm"
             variant="secondary"
             onClick={props.onReload}
-            disabled={props.state().loading}
+            disabled={props.state().loading || props.state().saving}
           >
             {t('fileEditorRefresh')}
           </Button>
@@ -839,7 +900,12 @@ const FileEditorModal: Component<{
               size="sm"
               variant="primary"
               onClick={props.onSave}
-              disabled={props.state().saving || props.writeBusy}
+              disabled={
+                props.state().saving ||
+                props.state().loading ||
+                props.writeBusy ||
+                props.state().content === props.state().baseline
+              }
             >
               {props.state().saving ? '…' : t('fileEditorSave')}
             </Button>
@@ -847,14 +913,16 @@ const FileEditorModal: Component<{
         </>
       }
     >
-      <div class="p-5 flex flex-col gap-3">
+      <div class="file-editor-content">
         <Show when={props.state().error}>
           <Banner kind="error" message={props.state().error ?? undefined} />
         </Show>
         <textarea
           spellcheck={false}
+          aria-label={t('fileEditorTitle')}
           readonly={props.state().readOnly}
-          class="w-full min-h-[420px] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)] p-4 text-[0.88rem] leading-6 font-mono text-[var(--color-text-primary)] focus:outline-none focus:border-[rgba(232,54,45,0.4)]"
+          disabled={props.state().loading}
+          class="file-editor-input"
           value={props.state().content}
           onInput={(event) => props.onContentChange(event.currentTarget.value)}
         />

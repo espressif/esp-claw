@@ -60,10 +60,7 @@ void lua_ble_on_sync(void)
         memset(s_own_addr, 0, sizeof(s_own_addr));
     }
 
-    s_host_synced = true;
-    if (s_host_sync_sem) {
-        (void)xSemaphoreGive(s_host_sync_sem);
-    }
+    lua_ble_host_sync_signal();
 }
 
 static bool lua_ble_get_bool_field(lua_State *L, int table_index, const char *field, bool default_value)
@@ -351,7 +348,7 @@ static int lua_ble_adv_build_high_level(lua_State *L, int table_index, bool incl
     rc = ble_hs_adv_set_fields(&fields, dst, dst_len, LUA_BLE_ADV_DATA_MAX);
     if (rc != 0) {
         return rc == BLE_HS_EMSGSIZE ? lua_ble_push_err_string(L, "ble_adv_data_too_long") :
-                                       lua_ble_push_err_string(L, "ble_resource_busy");
+               lua_ble_push_err_string(L, "ble_resource_busy");
     }
     return 0;
 }
@@ -473,7 +470,7 @@ static int lua_ble_adv_parse_basic_opts(lua_State *L, int opts_index, lua_ble_ad
     }
     lua_pop(L, 1);
     if (config->params.itvl_min != 0 && config->params.itvl_max != 0 &&
-        config->params.itvl_min > config->params.itvl_max) {
+            config->params.itvl_min > config->params.itvl_max) {
         return luaL_error(L, "interval_min_ms must be <= interval_max_ms");
     }
 
@@ -485,7 +482,7 @@ static int lua_ble_adv_build_data_from_opts(lua_State *L, int opts_index, lua_bl
     int rc;
 
     if (lua_ble_has_non_nil_field(L, opts_index, "data") &&
-        lua_ble_has_non_nil_field(L, opts_index, "data_tlv")) {
+            lua_ble_has_non_nil_field(L, opts_index, "data_tlv")) {
         return luaL_error(L, "data and data_tlv are mutually exclusive");
     }
 
@@ -561,7 +558,7 @@ static int lua_ble_adv_parse_opts(lua_State *L, int opts_index, lua_ble_adv_conf
         rc = ble_hs_adv_set_fields(&fields, config->adv_data, &config->adv_data_len, LUA_BLE_ADV_DATA_MAX);
         if (rc != 0) {
             return rc == BLE_HS_EMSGSIZE ? lua_ble_push_err_string(L, "ble_adv_data_too_long") :
-                                           lua_ble_push_err_string(L, "ble_resource_busy");
+                   lua_ble_push_err_string(L, "ble_resource_busy");
         }
         return 0;
     }
@@ -569,8 +566,8 @@ static int lua_ble_adv_parse_opts(lua_State *L, int opts_index, lua_ble_adv_conf
     luaL_checktype(L, opts_index, LUA_TTABLE);
     opts_index = lua_absindex(L, opts_index);
     if (lua_ble_table_has_field(L, opts_index, "mode") || lua_ble_table_has_field(L, opts_index, "set_id") ||
-        lua_ble_table_has_field(L, opts_index, "primary_phy") || lua_ble_table_has_field(L, opts_index, "secondary_phy") ||
-        lua_ble_table_has_field(L, opts_index, "anonymous") || lua_ble_table_has_field(L, opts_index, "tx_power_included")) {
+            lua_ble_table_has_field(L, opts_index, "primary_phy") || lua_ble_table_has_field(L, opts_index, "secondary_phy") ||
+            lua_ble_table_has_field(L, opts_index, "anonymous") || lua_ble_table_has_field(L, opts_index, "tx_power_included")) {
         return lua_ble_push_err_string(L, "ble_unsupported");
     }
 
@@ -887,7 +884,7 @@ static int lua_ble_handle_gap_disconnect(struct ble_gap_event *event)
     }
     lua_ble_runtime_lock();
     if (conn_index >= 0 && s_advertising_requested && !s_advertising &&
-        s_advertising_paused_for_connection_full) {
+            s_advertising_paused_for_connection_full) {
         uint8_t slots = lua_ble_slot_count();
         int active_connections = 0;
 
@@ -1104,7 +1101,7 @@ static esp_err_t lua_ble_adv_apply(const lua_ble_adv_config_t *config)
         return ESP_ERR_INVALID_STATE;
     }
     if (!config || config->adv_data_len > LUA_BLE_ADV_DATA_MAX ||
-        config->scan_rsp_len > LUA_BLE_ADV_DATA_MAX) {
+            config->scan_rsp_len > LUA_BLE_ADV_DATA_MAX) {
         ESP_LOGE(TAG, "[adv]: apply invalid arg config_null=%u adv_len=%u scan_rsp_len=%u max=%u internal_free=%u largest=%u",
                  (unsigned)(config == NULL), config ? (unsigned)config->adv_data_len : 0,
                  config ? (unsigned)config->scan_rsp_len : 0, (unsigned)LUA_BLE_ADV_DATA_MAX,
@@ -1151,4 +1148,3 @@ static esp_err_t lua_ble_adv_apply(const lua_ble_adv_config_t *config)
     lua_ble_runtime_unlock();
     return ESP_OK;
 }
-

@@ -61,7 +61,9 @@ static bool lua_qrcode_parse_roi(lua_State *L, int opts_idx, int width, int heig
     if (width <= 0 || height <= 0 || width > INT16_MAX || height > INT16_MAX) {
         return false;
     }
-    *roi = (esp_vision_rect_t) {.x = 0, .y = 0, .w = (int16_t)width, .h = (int16_t)height};
+    *roi = (esp_vision_rect_t) {
+        .x = 0, .y = 0, .w = (int16_t)width, .h = (int16_t)height
+    };
     if (opts_idx == 0) {
         return true;
     }
@@ -82,11 +84,13 @@ static bool lua_qrcode_parse_roi(lua_State *L, int opts_idx, int width, int heig
                  lua_qrcode_get_integer(L, roi_idx, "width", &roi_width) && lua_qrcode_get_integer(L, roi_idx, "height", &roi_height);
     lua_pop(L, 1);
     if (!valid || x < 0 || y < 0 || roi_width <= 0 || roi_height <= 0 || x > width || y > height ||
-        roi_width > width - x || roi_height > height - y || x > INT16_MAX || y > INT16_MAX ||
-        roi_width > INT16_MAX || roi_height > INT16_MAX) {
+            roi_width > width - x || roi_height > height - y || x > INT16_MAX || y > INT16_MAX ||
+            roi_width > INT16_MAX || roi_height > INT16_MAX) {
         return false;
     }
-    *roi = (esp_vision_rect_t) {.x = (int16_t)x, .y = (int16_t)y, .w = (int16_t)roi_width, .h = (int16_t)roi_height};
+    *roi = (esp_vision_rect_t) {
+        .x = (int16_t)x, .y = (int16_t)y, .w = (int16_t)roi_width, .h = (int16_t)roi_height
+    };
     return true;
 }
 
@@ -160,7 +164,7 @@ static int lua_qrcode_detect(lua_State *L)
         scratch->codes[i].payload_size = sizeof(scratch->payloads[i]);
     }
 
-    esp_err_t err = lua_image_require_format(L, 1, LUA_IMAGE_FORMAT_GRAY8, &view);
+    esp_err_t err = lua_image_get_view(L, 1, LUA_IMAGE_FORMAT_GRAY8, &view);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "frame conversion failed: %s", esp_err_to_name(err));
         return luaL_error(L, "qrcode_detect unsupported frame: %s", esp_err_to_name(err));

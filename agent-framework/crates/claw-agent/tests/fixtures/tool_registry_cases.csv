@@ -1,0 +1,10 @@
+case,operations,error_contains
+register-start,register:alpha|start,
+duplicate-register,register:alpha|register:alpha,tool already exists: alpha
+missing-enable,enable:missing,tool not found: missing
+missing-disable,disable:missing,tool not found: missing
+empty-name,register:,invalid tool: 
+disable-enable-idempotent,register:alpha|disable:alpha|disable:alpha|enable:alpha|enable:alpha,
+start-stop-idempotent,register:alpha|start|start|stop|stop,
+disabled-while-started,register:alpha|disable:alpha|start,
+multiple-tools,register:alpha|register:beta|disable:beta|start,

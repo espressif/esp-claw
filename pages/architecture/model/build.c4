@@ -1,0 +1,97 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+model {
+  build = group 'Build host' {
+    description '源码、生成资源和镜像打包；与设备运行时服务分离'
+    metadata { source 'application/edge_agent/CMakeLists.txt' }
+    idf = build_tool 'ESP-IDF / CMake' {
+      description '解析组件与覆盖依赖，编译固件并驱动资源打包目标'
+      metadata { source 'application/edge_agent/CMakeLists.txt; application/edge_agent/main/idf_component.yml; agent-framework/CMakeLists.txt' }
+    }
+    system_sources = directory 'Application SYSTEM sources' {
+      description '内置 Apps、默认路由脚本与 .recovery 种子'
+      metadata { source 'application/edge_agent/fatfs_image/system/' }
+    }
+    board_overlay = directory 'Selected board overlay' {
+      description '所选板级 fatfs_image 仅覆盖 SYSTEM；忽略隐藏板级目录'
+      metadata { source 'application/edge_agent/boards/; application/edge_agent/CMakeLists.txt' }
+    }
+    board_metadata = directory 'Board metadata' {
+      description '所选板设备、外设和可选构建钩子；Mosaico 独占 Iris/产品 bootloader，固定前 2MiB 维护区；其他板不加载这些依赖'
+      metadata { source 'application/edge_agent/boards/; components/build_support/skill_builder/cmake/board_skill.cmake; application/edge_agent/tools/cmake/flash_partition_defaults.cmake; application/edge_agent/tools/cmake/selected_board.cmake; application/edge_agent/boards/espressif/esp_mosaico/partitions.csv; application/edge_agent/boards/espressif/esp_mosaico/project.cmake; application/edge_agent/boards/espressif/esp_mosaico/project_after.cmake' }
+    }
+    board_lua_components = directory 'Board Lua components' {
+      description '从 Board Manager 所选板路径的 components/ 自动发现 lua_module_* 与 lua_driver_*；板路径可来自仓库、managed component 或自定义搜索路径'
+      metadata { source 'application/edge_agent/tools/cmake/selected_board.cmake; application/edge_agent/tools/cmake/board_lua_modules.cmake; application/edge_agent/main/app_board_lua_modules.h' }
+    }
+    component_skills = directory 'Component skills/' {
+      description '当前构建组件的 Skill 文档与资源'
+      metadata { source 'components/build_support/skill_builder/COMPONENT_SKILL_BUILD.md' }
+    }
+    lua_sources = directory 'Lua module resources' {
+      description 'lib/、README.md、examples/ 与 fs_image/；按已解析组件收集'
+      metadata { source 'components/lua_modules/; .agents/spec/lua-module-spec.md' }
+    }
+    settings_schema = directory 'Component settings schemas' {
+      description '组件字段、默认值、容量和校验元数据；配置目录关联页面分组'
+      metadata { source 'components/foundation/settings/include/settings_schema.h; application/edge_agent/components/app_config/app_config_catalog.c; components/network/wifi_manager/include/wifi_settings.def; components/runtime/agent_host/include/llm_settings.def' }
+    }
+    config_types = build_tool 'Settings type generator' {
+      description '从组件 schema 与配置目录生成前端字段类型和分组，检查生成内容是否过期'
+      metadata { source 'application/edge_agent/components/app_config/tools/generate_frontend_schema.py' }
+    }
+    frontend = artifact 'Embedded settings UI' {
+      description '构建时生成配置类型，打包为 gzip 单文件并嵌入 HTTP 服务'
+      metadata { source 'application/edge_agent/components/http_server/frontend_source/package.json; application/edge_agent/components/http_server/frontend_source/dist/index.html.gz; application/edge_agent/components/http_server/CMakeLists.txt' }
+    }
+    data_sources = directory 'Application DATA seed' {
+      description '独立的 writable DATA 初始内容'
+      metadata { source 'application/edge_agent/fatfs_image/storage/' }
+    }
+    system_stage = artifact 'build/system_fs_image/' {
+      description '先复制应用 SYSTEM，再叠加所选板内容，最后同步组件生成资源'
+      metadata { source 'application/edge_agent/CMakeLists.txt' }
+    }
+    data_stage = artifact 'build/fatfs_image/' {
+      description '由 DATA seed 独立准备；板级和模块资源不会覆盖这里'
+      metadata { source 'application/edge_agent/CMakeLists.txt' }
+    }
+    system_image = artifact 'system.bin' {
+      description '只读 SYSTEM 分区镜像'
+      metadata { source 'application/edge_agent/CMakeLists.txt' }
+    }
+    data_image = artifact 'storage.bin · initial seed' {
+      description '可写 DATA 初始镜像；Mosaico 仅首次 install 包包含它，Iris 日常更新保留 DATA'
+      metadata { source 'application/edge_agent/CMakeLists.txt' }
+    }
+    firmware = artifact 'edge_agent.bin' {
+      description 'C / Rust 固件，链接选中的本地组件与外部依赖'
+      metadata { source 'application/edge_agent/CMakeLists.txt; agent-framework/CMakeLists.txt' }
+    }
+  }
+
+  compat.esp_video -[builds]-> build.idf '依赖清单覆盖；委托 claw_video'
+  compat.fatfs_time -[builds]-> build.idf '链接期 --wrap=get_fattime'
+  build.idf -[builds]-> build.firmware '编译与链接'
+  build.idf -[builds]-> build_support.skill_builder '运行 Skill 同步目标'
+  build.idf -[builds]-> build_support.lua_module_builder '运行 Lua 资源生成目标'
+  build.board_lua_components -[builds]-> build.idf '发现组件并生成注册表'
+  build.board_lua_components -[builds]-> build_support.lua_module_builder '收集板级模块资源与文档'
+  build.system_sources -[builds]-> build.system_stage '1. 复制应用 SYSTEM'
+  build.board_overlay -[builds]-> build.system_stage '2. 叠加所选板 SYSTEM 内容'
+  build.board_metadata -[builds]-> build_support.skill_builder '生成板级 Skill'
+  build.component_skills -[builds]-> build_support.skill_builder '收集组件 Skills'
+  build.lua_sources -[builds]-> build_support.lua_module_builder '读取模块资源与文档'
+  build.settings_schema -[builds]-> build.config_types '解析字段与组件分组'
+  build.config_types -[builds]-> build.frontend '生成 configSchema.ts'
+  build.frontend -[builds]-> build.firmware '嵌入网页资源'
+  build_support.lua_module_builder -[builds]-> build_support.skill_builder '先生成 builtin_lua_modules Skill，再同步打包'
+  build_support.skill_builder -[builds]-> build.system_stage '3. 同步 /skills'
+  build_support.lua_module_builder -[builds]-> build.system_stage '3. 同步 builtin/lib 与模块 fs_image；冲突报错'
+  build.system_stage -[builds]-> build.system_image 'FATFS 打包'
+  build.data_sources -[builds]-> build.data_stage '独立复制 DATA seed'
+  build.data_stage -[builds]-> build.data_image 'FATFS 打包'
+  build.system_image -[builds]-> esp.storage.system '固件 SYSTEM 挂载 /system'
+  build.data_image -[builds]-> esp.storage.data 'flash DATA 的初始种子；运行时也可选 SD'
+}

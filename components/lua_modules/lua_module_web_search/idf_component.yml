@@ -1,0 +1,6 @@
+dependencies:
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime
+    require: public
+  lua_module_http:
+    path: ../lua_module_http

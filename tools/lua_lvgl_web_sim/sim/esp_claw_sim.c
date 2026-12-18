@@ -14,7 +14,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include <dirent.h>
 #include <sys/stat.h>
 
 #include <emscripten.h>
@@ -25,9 +24,20 @@
 #include "lua_module_lvgl.h"
 #include "lua_display_sim.h"
 #include "display_service.h"
+#include "claw_lua_module.h"
+#include "claw_lua_wait.h"
+#include "claw_lua_value.h"
+#include "esp_timer.h"
+#include "lua_image.h"
+#include "lua_image_format.h"
+#include "lua_module_storage.h"
+#include "sim_development.h"
 
-extern esp_err_t lua_lvgl_deinit_runtime(void);
+// LVGL file paths resolve against the browser filesystem root.
+#define SIM_LVGL_DATA_ROOT "/"
+
 extern void sim_esp_compat_pump_once(void);
+extern int sim_ipc_lvgl_ready(lua_State *L);
 
 typedef struct {
     uint8_t r;
@@ -115,41 +125,27 @@ static void sim_ensure_runtime_dirs(void)
     sim_ensure_dir("/ramfs/network_radio");
 }
 
-static void sim_extend_package_path(lua_State *L, const char *script_path)
+// Firmware package.path: only the entry script's directory.
+static void sim_set_package_path(lua_State *L, const char *script_path)
 {
-    char dir[512];
-    const char *slash;
-    if (!script_path) {
-        return;
-    }
-    slash = strrchr(script_path, '/');
-    if (!slash || slash == script_path) {
-        return;
-    }
-    size_t len = (size_t)(slash - script_path);
-    if (len >= sizeof(dir)) {
-        len = sizeof(dir) - 1;
-    }
-    memcpy(dir, script_path, len);
-    dir[len] = '\0';
+    const char *slash = strrchr(script_path, '/');
+    size_t length = slash ? (size_t)(slash - script_path) : 0;
+    luaL_Buffer path;
     lua_getglobal(L, "package");
-    lua_getfield(L, -1, "path");
-    const char *old_path = lua_tostring(L, -1);
-    lua_pushfstring(L,
-                    "%s/?.lua;%s/?/init.lua;"
-                    "/scripts/network_radio/?.lua;/scripts/network_radio/?/init.lua;"
-                    "%s",
-                    dir, dir, old_path ? old_path : "");
-    lua_setfield(L, -3, "path");
-    lua_pop(L, 2);
+    luaL_buffinit(L, &path);
+    luaL_addlstring(&path, script_path, length);
+    luaL_addstring(&path, "/" LUA_PATH_MARK ".lua" LUA_PATH_SEP);
+    luaL_addlstring(&path, script_path, length);
+    luaL_addstring(&path, "/" LUA_PATH_MARK "/init.lua");
+    luaL_pushresult(&path);
+    lua_setfield(L, -2, "path");
+    lua_pop(L, 1);
 }
 
 static void sim_lua_stop_hook(lua_State *L, lua_Debug *ar)
 {
     (void)ar;
-    if (sim_stop_requested()) {
-        luaL_error(L, "stop requested");
-    }
+    claw_lua_runtime_check_interrupt(L);
 }
 
 static bool sim_take_touch_event(void)
@@ -278,11 +274,39 @@ static int lua_board_get_camera_paths(lua_State *L)
     return 1;
 }
 
+static int lua_board_get_display_shape(lua_State *L)
+{
+    lua_createtable(L, 0, 2);
+    lua_pushstring(L, "rect");
+    lua_setfield(L, -2, "shape");
+    lua_pushinteger(L, 0);
+    lua_setfield(L, -2, "corner_radius");
+    return 1;
+}
+
+static int lua_board_get_orientation(lua_State *L)
+{
+    lua_createtable(L, 0, 1);
+    lua_createtable(L, 0, 4);
+    lua_pushstring(L, "display_rhs");
+    lua_setfield(L, -2, "frame");
+    lua_pushstring(L, "+x");
+    lua_setfield(L, -2, "axis_x");
+    lua_pushstring(L, "+y");
+    lua_setfield(L, -2, "axis_y");
+    lua_pushstring(L, "+z");
+    lua_setfield(L, -2, "axis_z");
+    lua_setfield(L, -2, "imu");
+    return 1;
+}
+
 static int luaopen_board_manager(lua_State *L)
 {
     static const luaL_Reg funcs[] = {
         {"get_board_info", lua_board_get_board_info},
         {"get_camera_paths", lua_board_get_camera_paths},
+        {"get_display_shape", lua_board_get_display_shape},
+        {"get_orientation", lua_board_get_orientation},
         {NULL, NULL},
     };
     luaL_newlib(L, funcs);
@@ -291,260 +315,12 @@ static int luaopen_board_manager(lua_State *L)
 
 int luaopen_audio(lua_State *L);
 
-static int lua_delay_ms(lua_State *L)
+static int lua_time_sleep_ms(lua_State *L)
 {
-    int ms = (int)luaL_checkinteger(L, 1);
-    int elapsed = 0;
-    while (elapsed < ms) {
-        int step = ms - elapsed;
-        if (step > 20) {
-            step = 20;
-        }
-        if (sim_stop_requested()) {
-            return luaL_error(L, "stop requested");
-        }
-        sim_esp_compat_pump_once();
-        emscripten_sleep((unsigned int)step);
-        elapsed += step;
-    }
-    if (sim_stop_requested()) {
-        return luaL_error(L, "stop requested");
-    }
-    sim_esp_compat_pump_once();
+    lua_Integer ms = luaL_checkinteger(L, 1);
+    uint32_t wait_ms = ms <= 0 ? 0 : (uint64_t)ms > UINT32_MAX ? UINT32_MAX : (uint32_t)ms;
+    claw_lua_sleep_ms(L, wait_ms);
     return 0;
-}
-
-static int luaopen_delay(lua_State *L)
-{
-    lua_newtable(L);
-    lua_pushcfunction(L, lua_delay_ms);
-    lua_setfield(L, -2, "delay_ms");
-    return 1;
-}
-
-static int lua_storage_get_root_dir(lua_State *L)
-{
-    lua_pushstring(L, "/storage");
-    return 1;
-}
-
-static int lua_storage_join_path(lua_State *L)
-{
-    int argc = lua_gettop(L);
-    luaL_Buffer buf;
-    bool wrote = false;
-    bool ends_with_slash = false;
-
-    luaL_buffinit(L, &buf);
-
-    for (int i = 1; i <= argc; i++) {
-        size_t len = 0;
-        size_t start = 0;
-        size_t end = 0;
-        const char *part = luaL_checklstring(L, i, &len);
-
-        if (len == 0) {
-            continue;
-        }
-
-        end = len;
-        if (wrote) {
-            while (start < end && part[start] == '/') {
-                start++;
-            }
-        }
-        while (end > start + 1 && part[end - 1] == '/') {
-            end--;
-        }
-        if (end <= start) {
-            continue;
-        }
-
-        if (wrote && !ends_with_slash) {
-            luaL_addchar(&buf, '/');
-        }
-        luaL_addlstring(&buf, part + start, end - start);
-        wrote = true;
-        ends_with_slash = part[end - 1] == '/';
-    }
-
-    luaL_pushresult(&buf);
-    return 1;
-}
-
-static int lua_storage_exists(lua_State *L)
-{
-    const char *path = luaL_checkstring(L, 1);
-    FILE *f = fopen(path, "rb");
-    if (f) {
-        fclose(f);
-        lua_pushboolean(L, 1);
-    } else {
-        struct stat st;
-        lua_pushboolean(L, stat(path, &st) == 0);
-    }
-    return 1;
-}
-
-static int lua_storage_mkdir(lua_State *L)
-{
-    const char *path = luaL_checkstring(L, 1);
-    sim_ensure_dir(path);
-    lua_pushboolean(L, 1);
-    return 1;
-}
-
-static int lua_storage_read_file(lua_State *L)
-{
-    const char *path = luaL_checkstring(L, 1);
-    FILE *f = fopen(path, "rb");
-    long len;
-    char *buf;
-    if (!f) {
-        lua_pushnil(L);
-        lua_pushfstring(L, "open failed: %s", path);
-        return 2;
-    }
-    fseek(f, 0, SEEK_END);
-    len = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    buf = (char *)malloc((size_t)len);
-    if (len > 0 && !buf) {
-        fclose(f);
-        lua_pushnil(L);
-        lua_pushstring(L, "out of memory");
-        return 2;
-    }
-    if (len > 0 && fread(buf, 1, (size_t)len, f) != (size_t)len) {
-        free(buf);
-        fclose(f);
-        lua_pushnil(L);
-        lua_pushstring(L, "read failed");
-        return 2;
-    }
-    fclose(f);
-    lua_pushlstring(L, buf ? buf : "", (size_t)len);
-    free(buf);
-    return 1;
-}
-
-static int lua_storage_write_file(lua_State *L)
-{
-    const char *path = luaL_checkstring(L, 1);
-    size_t len = 0;
-    const char *data = luaL_checklstring(L, 2, &len);
-    char parent[512];
-    const char *slash = strrchr(path, '/');
-    FILE *f = fopen(path, "wb");
-    if (!f && slash && slash != path) {
-        size_t parent_len = (size_t)(slash - path);
-        if (parent_len >= sizeof(parent)) {
-            parent_len = sizeof(parent) - 1;
-        }
-        memcpy(parent, path, parent_len);
-        parent[parent_len] = '\0';
-        sim_ensure_dir(parent);
-        f = fopen(path, "wb");
-    }
-    if (!f) {
-        lua_pushboolean(L, 0);
-        lua_pushfstring(L, "open failed: %s", path);
-        return 2;
-    }
-    if (len > 0 && fwrite(data, 1, len, f) != len) {
-        fclose(f);
-        lua_pushboolean(L, 0);
-        lua_pushstring(L, "write failed");
-        return 2;
-    }
-    fclose(f);
-    lua_pushboolean(L, 1);
-    return 1;
-}
-
-static int lua_storage_stat(lua_State *L)
-{
-    const char *path = luaL_checkstring(L, 1);
-    struct stat st;
-    if (stat(path, &st) != 0) {
-        lua_pushnil(L);
-        lua_pushfstring(L, "stat failed: %s", path);
-        return 2;
-    }
-    lua_newtable(L);
-    lua_pushinteger(L, (lua_Integer)st.st_size);
-    lua_setfield(L, -2, "size");
-    lua_pushstring(L, S_ISDIR(st.st_mode) ? "dir" : "file");
-    lua_setfield(L, -2, "type");
-    return 1;
-}
-
-static int lua_storage_rename(lua_State *L)
-{
-    const char *from = luaL_checkstring(L, 1);
-    const char *to = luaL_checkstring(L, 2);
-    lua_pushboolean(L, rename(from, to) == 0);
-    return 1;
-}
-
-static int lua_storage_remove(lua_State *L)
-{
-    const char *path = luaL_checkstring(L, 1);
-    lua_pushboolean(L, remove(path) == 0);
-    return 1;
-}
-
-static int lua_storage_listdir(lua_State *L)
-{
-    const char *path = luaL_checkstring(L, 1);
-    DIR *dir = opendir(path);
-    struct dirent *entry;
-    int i = 1;
-    if (!dir) {
-        lua_pushnil(L);
-        lua_pushfstring(L, "opendir failed: %s", path);
-        return 2;
-    }
-    lua_newtable(L);
-    while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
-        lua_newtable(L);
-        lua_pushstring(L, entry->d_name);
-        lua_setfield(L, -2, "name");
-        lua_pushstring(L, entry->d_type == DT_DIR ? "dir" : "file");
-        lua_setfield(L, -2, "type");
-        lua_rawseti(L, -2, i++);
-    }
-    closedir(dir);
-    return 1;
-}
-
-static int luaopen_storage(lua_State *L)
-{
-    lua_newtable(L);
-    lua_pushcfunction(L, lua_storage_get_root_dir);
-    lua_setfield(L, -2, "get_root_dir");
-    lua_pushcfunction(L, lua_storage_join_path);
-    lua_setfield(L, -2, "join_path");
-    lua_pushcfunction(L, lua_storage_exists);
-    lua_setfield(L, -2, "exists");
-    lua_pushcfunction(L, lua_storage_mkdir);
-    lua_setfield(L, -2, "mkdir");
-    lua_pushcfunction(L, lua_storage_read_file);
-    lua_setfield(L, -2, "read_file");
-    lua_pushcfunction(L, lua_storage_write_file);
-    lua_setfield(L, -2, "write_file");
-    lua_pushcfunction(L, lua_storage_stat);
-    lua_setfield(L, -2, "stat");
-    lua_pushcfunction(L, lua_storage_rename);
-    lua_setfield(L, -2, "rename");
-    lua_pushcfunction(L, lua_storage_remove);
-    lua_setfield(L, -2, "remove");
-    lua_pushcfunction(L, lua_storage_listdir);
-    lua_setfield(L, -2, "listdir");
-    return 1;
 }
 
 static int lua_touch_poll(lua_State *L)
@@ -585,44 +361,79 @@ static int luaopen_touch(lua_State *L)
     return 1;
 }
 
-static int lua_system_millis(lua_State *L)
+static int lua_time_millis(lua_State *L)
 {
     lua_pushinteger(L, (lua_Integer)emscripten_get_now());
     return 1;
 }
 
-static int lua_system_time(lua_State *L)
+static int lua_time_elapsed_ms(lua_State *L)
 {
-    time_t now = time(NULL);
-    if (now == (time_t)-1) return luaL_error(L, "system time unavailable");
-    lua_pushinteger(L, (lua_Integer)now);
+    lua_Unsigned start = (lua_Unsigned)luaL_checkinteger(L, 1);
+    lua_pushinteger(L, (lua_Integer)((lua_Unsigned)(lua_Integer)emscripten_get_now() - start));
     return 1;
 }
 
-static int lua_system_date(lua_State *L)
+static int lua_time_clock(lua_State *L)
 {
-    const char *fmt = luaL_optstring(L, 1, "%c");
-    char out[128];
-    time_t now = time(NULL);
-    struct tm *tm_now = localtime(&now);
-    if (!tm_now || strftime(out, sizeof(out), fmt, tm_now) == 0) {
-        lua_pushstring(L, "");
-    } else {
-        lua_pushstring(L, out);
-    }
+    lua_createtable(L, 0, 1);
+    lua_pushboolean(L, time(NULL) != (time_t)-1);
+    lua_setfield(L, -2, "valid");
+    return 1;
+}
+
+static int luaopen_time(lua_State *L)
+{
+    static const luaL_Reg funcs[] = {
+        {"millis", lua_time_millis},
+        {"elapsed_ms", lua_time_elapsed_ms},
+        {"sleep_ms", lua_time_sleep_ms},
+        {"clock", lua_time_clock},
+        {NULL, NULL},
+    };
+    lua_newtable(L);
+    luaL_setfuncs(L, funcs, 0);
+    return 1;
+}
+
+static int lua_system_info(lua_State *L)
+{
+    lua_createtable(L, 0, 1);
+    lua_pushinteger(L, (lua_Integer)(emscripten_get_now() / 1000));
+    lua_setfield(L, -2, "uptime_s");
+    return 1;
+}
+
+static int lua_system_memory(lua_State *L)
+{
+    size_t total = 0;
+    size_t used = 0;
+    size_t peak = 0;
+    sim_runtime_budget_stats(L, &total, &used, &peak);
+    size_t free_bytes = used <= total ? total - used : 0;
+    size_t min_free = peak <= total ? total - peak : 0;
+
+    lua_createtable(L, 0, 1);
+    lua_createtable(L, 0, 4);
+    lua_pushinteger(L, (lua_Integer)total);
+    lua_setfield(L, -2, "total");
+    lua_pushinteger(L, (lua_Integer)free_bytes);
+    lua_setfield(L, -2, "free");
+    lua_pushinteger(L, (lua_Integer)min_free);
+    lua_setfield(L, -2, "min_free");
+    lua_pushinteger(L, (lua_Integer)free_bytes);
+    lua_setfield(L, -2, "largest_block");
+    lua_setfield(L, -2, "internal");
     return 1;
 }
 
 static int luaopen_system(lua_State *L)
 {
-    static const luaL_Reg funcs[] = {
-        {"millis", lua_system_millis},
-        {"time", lua_system_time},
-        {"date", lua_system_date},
-        {NULL, NULL},
-    };
     lua_newtable(L);
-    luaL_setfuncs(L, funcs, 0);
+    lua_pushcfunction(L, lua_system_info);
+    lua_setfield(L, -2, "info");
+    lua_pushcfunction(L, lua_system_memory);
+    lua_setfield(L, -2, "memory");
     return 1;
 }
 
@@ -800,59 +611,23 @@ static int luaopen_imu(lua_State *L)
     return 1;
 }
 
-static int lua_i2c_dev_write(lua_State *L)
+static int lua_sim_unsupported(lua_State *L)
 {
-    luaL_checktype(L, 1, LUA_TTABLE);
-    lua_pushboolean(L, 1);
-    return 1;
+    const char *feature = lua_tostring(L, lua_upvalueindex(1));
+    return luaL_error(L, "%s is not supported in Web simulator", feature ? feature : "feature");
 }
 
-static int lua_i2c_dev_read(lua_State *L)
+static void lua_push_unsupported(lua_State *L, const char *feature)
 {
-    int len;
-    char *buf;
-    luaL_checktype(L, 1, LUA_TTABLE);
-    len = (int)luaL_checkinteger(L, 2);
-    if (len < 0) {
-        len = 0;
-    }
-    buf = (char *)calloc((size_t)len, 1);
-    if (!buf && len > 0) {
-        return luaL_error(L, "out of memory");
-    }
-    lua_pushlstring(L, buf ? buf : "", (size_t)len);
-    free(buf);
-    return 1;
-}
-
-static int lua_i2c_dev_read_byte(lua_State *L)
-{
-    luaL_checktype(L, 1, LUA_TTABLE);
-    lua_pushinteger(L, 0);
-    return 1;
-}
-
-static int lua_i2c_bus_device(lua_State *L)
-{
-    luaL_checktype(L, 1, LUA_TTABLE);
-    (void)luaL_checkinteger(L, 2);
-    lua_newtable(L);
-    lua_pushcfunction(L, lua_i2c_dev_write);
-    lua_setfield(L, -2, "write");
-    lua_pushcfunction(L, lua_i2c_dev_read);
-    lua_setfield(L, -2, "read");
-    lua_pushcfunction(L, lua_i2c_dev_read_byte);
-    lua_setfield(L, -2, "read_byte");
-    lua_pushcfunction(L, lua_true_noop);
-    lua_setfield(L, -2, "close");
-    return 1;
+    lua_pushstring(L, feature);
+    lua_pushcclosure(L, lua_sim_unsupported, 1);
 }
 
 static int lua_i2c_new(lua_State *L)
 {
     (void)L;
     lua_newtable(L);
-    lua_pushcfunction(L, lua_i2c_bus_device);
+    lua_push_unsupported(L, "i2c.device");
     lua_setfield(L, -2, "device");
     lua_pushcfunction(L, lua_true_noop);
     lua_setfield(L, -2, "close");
@@ -959,21 +734,22 @@ static int lua_camera_info(lua_State *L)
     lua_setfield(L, -2, "width");
     lua_pushinteger(L, height > 0 ? height : 240);
     lua_setfield(L, -2, "height");
-    lua_pushstring(L, "RGBP");
+    lua_pushstring(L, LUA_IMAGE_FOURCC_RGB565LE);
     lua_setfield(L, -2, "pixel_format");
     return 1;
 }
 
-static int lua_camera_frame_release(lua_State *L)
+static void sim_camera_free_frame(void *ctx, const uint8_t *data)
 {
-    luaL_checktype(L, 1, LUA_TTABLE);
-    lua_pushboolean(L, 1);
-    return 1;
+    (void)ctx;
+    free((void *)data);
 }
 
 static int lua_camera_get_frame(lua_State *L)
 {
     (void)luaL_optinteger(L, 1, 1000);
+    /* Reserve the image.frame userdata before allocating the frame bytes in JS/WASM heap. */
+    lua_image_frame_handle_t frame = lua_image_prepare_frame(L);
     int ptr = sim_camera_capture_frame_js();
     if (!ptr) {
         return sim_lua_error_last_string(L, "camera.get_frame failed");
@@ -986,20 +762,18 @@ static int lua_camera_get_frame(lua_State *L)
         return luaL_error(L, "camera.get_frame returned invalid frame");
     }
 
-    lua_newtable(L);
-    lua_pushinteger(L, w);
-    lua_setfield(L, -2, "width");
-    lua_pushinteger(L, h);
-    lua_setfield(L, -2, "height");
-    lua_pushstring(L, "RGBP");
-    lua_setfield(L, -2, "pixel_format");
-    lua_pushinteger(L, len);
-    lua_setfield(L, -2, "bytes");
-    lua_pushlstring(L, (const char *)ptr, (size_t)len);
-    lua_setfield(L, -2, "data");
-    lua_pushcfunction(L, lua_camera_frame_release);
-    lua_setfield(L, -2, "release");
-    free((void *)ptr);
+    lua_image_frame_info_t info = {
+        .width = w,
+        .height = h,
+        .bytes = (size_t)len,
+        .timestamp_us = esp_timer_get_time(),
+        .pixel_format = LUA_IMAGE_FOURCC_RGB565LE,
+    };
+    esp_err_t err = lua_image_adopt_frame(frame, (const uint8_t *)ptr, (size_t)len, &info, sim_camera_free_frame, NULL);
+    if (err != ESP_OK) {
+        free((void *)ptr);
+        return luaL_error(L, "camera.get_frame frame creation failed: %s", esp_err_to_name(err));
+    }
     return 1;
 }
 
@@ -1011,303 +785,6 @@ static int luaopen_camera(lua_State *L)
         {"info", lua_camera_info},
         {"flush", lua_true_noop},
         {"get_frame", lua_camera_get_frame},
-        {NULL, NULL},
-    };
-    lua_newtable(L);
-    luaL_setfuncs(L, funcs, 0);
-    return 1;
-}
-
-static void json_encode_value(lua_State *L, int index, luaL_Buffer *b, int depth)
-{
-    if (depth > 32) luaL_error(L, "json: nesting too deep");
-    luaL_checkstack(L, 4, "json nesting");
-    int type;
-    index = lua_absindex(L, index);
-    type = lua_type(L, index);
-    switch (type) {
-    case LUA_TBOOLEAN:
-        luaL_addstring(b, lua_toboolean(L, index) ? "true" : "false");
-        break;
-    case LUA_TNUMBER:
-    {
-        if (!isfinite(lua_tonumber(L, index))) luaL_error(L, "json: non-finite number");
-        char number[64];
-        snprintf(number, sizeof(number), "%.14g", lua_tonumber(L, index));
-        luaL_addstring(b, number);
-        break;
-    }
-    case LUA_TSTRING: {
-        size_t len = 0;
-        const char *s = lua_tolstring(L, index, &len);
-        luaL_addchar(b, '"');
-        for (size_t i = 0; i < len; i++) {
-            if (s[i] == '"' || s[i] == '\\') {
-                luaL_addchar(b, '\\');
-            }
-            if ((unsigned char)s[i] < 32) {
-                char escaped[7];
-                snprintf(escaped, sizeof(escaped), "\\u%04x", (unsigned char)s[i]);
-                luaL_addstring(b, escaped);
-            } else luaL_addchar(b, s[i]);
-        }
-        luaL_addchar(b, '"');
-        break;
-    }
-    case LUA_TTABLE: {
-        size_t length = lua_rawlen(L, index), count = 0;
-        bool array = length > 0;
-        lua_pushnil(L);
-        while (lua_next(L, index)) {
-            if (!lua_isinteger(L, -2) || lua_tointeger(L, -2) < 1 || (size_t)lua_tointeger(L, -2) > length) array = false;
-            count++;
-            lua_pop(L, 1);
-        }
-        array = array && count == length;
-        luaL_addchar(b, array ? '[' : '{');
-        if (array) {
-            for (size_t i = 1; i <= length; i++) {
-                if (i > 1) luaL_addchar(b, ',');
-                lua_rawgeti(L, index, i);
-                json_encode_value(L, -1, b, depth + 1);
-                lua_pop(L, 1);
-            }
-        } else {
-            bool first = true;
-            lua_pushnil(L);
-            while (lua_next(L, index)) {
-                if (lua_type(L, -2) != LUA_TSTRING) luaL_error(L, "json: object keys must be strings");
-                if (!first) luaL_addchar(b, ',');
-                first = false;
-                json_encode_value(L, -2, b, depth + 1);
-                luaL_addchar(b, ':');
-                json_encode_value(L, -1, b, depth + 1);
-                lua_pop(L, 1);
-            }
-        }
-        luaL_addchar(b, array ? ']' : '}');
-        break;
-    }
-    case LUA_TNIL:
-    default:
-        luaL_addstring(b, "null");
-        break;
-    }
-}
-
-static int lua_json_encode(lua_State *L)
-{
-    luaL_Buffer b;
-    luaL_buffinit(L, &b);
-    json_encode_value(L, 1, &b, 0);
-    luaL_pushresult(&b);
-    return 1;
-}
-
-typedef struct {
-    const char *p;
-} sim_json_parser_t;
-
-static void json_skip_ws(sim_json_parser_t *parser)
-{
-    while (*parser->p == ' ' || *parser->p == '\n' || *parser->p == '\r' || *parser->p == '\t') {
-        parser->p++;
-    }
-}
-
-static int json_parse_value(lua_State *L, sim_json_parser_t *parser);
-
-static unsigned json_hex4(lua_State *L, const char **text)
-{
-    unsigned value = 0;
-    for (int i = 0; i < 4; i++) {
-        unsigned char c = **text;
-        if (!isxdigit(c)) luaL_error(L, "json: invalid unicode escape");
-        value = value * 16 + (c <= '9' ? c - '0' : (c | 32) - 'a' + 10);
-        (*text)++;
-    }
-    return value;
-}
-
-static int json_parse_string(lua_State *L, sim_json_parser_t *parser)
-{
-    luaL_Buffer b;
-    if (*parser->p != '"') {
-        return luaL_error(L, "json: expected string");
-    }
-    parser->p++;
-    luaL_buffinit(L, &b);
-    while (*parser->p && *parser->p != '"') {
-        if (*parser->p == '\\') {
-            parser->p++;
-            switch (*parser->p) {
-            case '"': luaL_addchar(&b, '"'); break;
-            case '\\': luaL_addchar(&b, '\\'); break;
-            case '/': luaL_addchar(&b, '/'); break;
-            case 'b': luaL_addchar(&b, '\b'); break;
-            case 'f': luaL_addchar(&b, '\f'); break;
-            case 'n': luaL_addchar(&b, '\n'); break;
-            case 'r': luaL_addchar(&b, '\r'); break;
-            case 't': luaL_addchar(&b, '\t'); break;
-            case 'u': {
-                parser->p++;
-                unsigned cp = json_hex4(L, &parser->p);
-                if (cp >= 0xd800 && cp <= 0xdbff) {
-                    if (parser->p[0] != '\\' || parser->p[1] != 'u') return luaL_error(L, "json: missing low surrogate");
-                    parser->p += 2;
-                    unsigned low = json_hex4(L, &parser->p);
-                    if (low < 0xdc00 || low > 0xdfff) return luaL_error(L, "json: invalid low surrogate");
-                    cp = 0x10000 + ((cp - 0xd800) << 10) + low - 0xdc00;
-                } else if (cp >= 0xdc00 && cp <= 0xdfff) return luaL_error(L, "json: unexpected low surrogate");
-                if (cp < 0x80) luaL_addchar(&b, cp);
-                else {
-                    if (cp >= 0x10000) luaL_addchar(&b, 0xf0 | (cp >> 18));
-                    if (cp >= 0x800) luaL_addchar(&b, (cp < 0x10000 ? 0xe0 : 0x80) | ((cp >> 12) & 0x3f));
-                    luaL_addchar(&b, (cp < 0x800 ? 0xc0 : 0x80) | ((cp >> 6) & 0x3f));
-                    luaL_addchar(&b, 0x80 | (cp & 0x3f));
-                }
-                continue;
-            }
-            default:
-                return luaL_error(L, "json: invalid escape");
-            }
-        } else {
-            luaL_addchar(&b, *parser->p);
-        }
-        if (*parser->p) {
-            parser->p++;
-        }
-    }
-    if (*parser->p != '"') {
-        return luaL_error(L, "json: unterminated string");
-    }
-    parser->p++;
-    luaL_pushresult(&b);
-    return 1;
-}
-
-static int json_parse_number(lua_State *L, sim_json_parser_t *parser)
-{
-    char *end = NULL;
-    double value = strtod(parser->p, &end);
-    if (end == parser->p) {
-        return luaL_error(L, "json: invalid number");
-    }
-    parser->p = end;
-    lua_pushnumber(L, value);
-    return 1;
-}
-
-static int json_parse_array(lua_State *L, sim_json_parser_t *parser)
-{
-    int index = 1;
-    parser->p++;
-    lua_newtable(L);
-    json_skip_ws(parser);
-    if (*parser->p == ']') {
-        parser->p++;
-        return 1;
-    }
-    while (*parser->p) {
-        json_parse_value(L, parser);
-        lua_rawseti(L, -2, index++);
-        json_skip_ws(parser);
-        if (*parser->p == ']') {
-            parser->p++;
-            return 1;
-        }
-        if (*parser->p != ',') {
-            return luaL_error(L, "json: expected array separator");
-        }
-        parser->p++;
-        json_skip_ws(parser);
-    }
-    return luaL_error(L, "json: unterminated array");
-}
-
-static int json_parse_object(lua_State *L, sim_json_parser_t *parser)
-{
-    parser->p++;
-    lua_newtable(L);
-    json_skip_ws(parser);
-    if (*parser->p == '}') {
-        parser->p++;
-        return 1;
-    }
-    while (*parser->p) {
-        json_parse_string(L, parser);
-        json_skip_ws(parser);
-        if (*parser->p != ':') {
-            return luaL_error(L, "json: expected object separator");
-        }
-        parser->p++;
-        json_skip_ws(parser);
-        json_parse_value(L, parser);
-        lua_settable(L, -3);
-        json_skip_ws(parser);
-        if (*parser->p == '}') {
-            parser->p++;
-            return 1;
-        }
-        if (*parser->p != ',') {
-            return luaL_error(L, "json: expected object comma");
-        }
-        parser->p++;
-        json_skip_ws(parser);
-    }
-    return luaL_error(L, "json: unterminated object");
-}
-
-static int json_parse_value(lua_State *L, sim_json_parser_t *parser)
-{
-    json_skip_ws(parser);
-    if (*parser->p == '"') {
-        return json_parse_string(L, parser);
-    }
-    if (*parser->p == '{') {
-        return json_parse_object(L, parser);
-    }
-    if (*parser->p == '[') {
-        return json_parse_array(L, parser);
-    }
-    if (*parser->p == '-' || isdigit((unsigned char)*parser->p)) {
-        return json_parse_number(L, parser);
-    }
-    if (strncmp(parser->p, "true", 4) == 0) {
-        parser->p += 4;
-        lua_pushboolean(L, 1);
-        return 1;
-    }
-    if (strncmp(parser->p, "false", 5) == 0) {
-        parser->p += 5;
-        lua_pushboolean(L, 0);
-        return 1;
-    }
-    if (strncmp(parser->p, "null", 4) == 0) {
-        parser->p += 4;
-        lua_pushnil(L);
-        return 1;
-    }
-    return luaL_error(L, "json: invalid value");
-}
-
-static int lua_json_decode(lua_State *L)
-{
-    sim_json_parser_t parser;
-    parser.p = luaL_checkstring(L, 1);
-    json_parse_value(L, &parser);
-    json_skip_ws(&parser);
-    if (*parser.p != '\0') {
-        return luaL_error(L, "json: trailing data");
-    }
-    return 1;
-}
-
-static int luaopen_json(lua_State *L)
-{
-    static const luaL_Reg funcs[] = {
-        {"encode", lua_json_encode},
-        {"decode", lua_json_decode},
         {NULL, NULL},
     };
     lua_newtable(L);
@@ -1369,92 +846,30 @@ static int luaopen_capability(lua_State *L)
     return 1;
 }
 
-static int lua_event_publish_trigger(lua_State *L)
-{
-    (void)L;
-    lua_pushboolean(L, 1);
-    return 1;
-}
-
 static int luaopen_event_publisher(lua_State *L)
 {
     lua_newtable(L);
-    lua_pushcfunction(L, lua_event_publish_trigger);
+    lua_push_unsupported(L, "event_publisher");
     lua_setfield(L, -2, "publish_trigger");
     return 1;
 }
 
-static int lua_image_convert(lua_State *L)
-{
-    lua_settop(L, 1);
-    return 1;
-}
-
-static int lua_image_save_file(lua_State *L)
-{
-    (void)luaL_checkany(L, 1);
-    (void)luaL_checkstring(L, 2);
-    lua_pushboolean(L, 1);
-    return 1;
-}
-
-static int luaopen_image(lua_State *L)
-{
-    lua_newtable(L);
-    lua_pushcfunction(L, lua_image_convert);
-    lua_setfield(L, -2, "convert");
-    lua_pushcfunction(L, lua_image_save_file);
-    lua_setfield(L, -2, "save_file");
-    return 1;
-}
-
-static int lua_motion_detect_detect(lua_State *L)
-{
-    (void)L;
-    lua_newtable(L);
-    lua_pushboolean(L, 0);
-    lua_setfield(L, -2, "changed");
-    lua_pushnumber(L, 0.0);
-    lua_setfield(L, -2, "score");
-    return 1;
-}
+extern int luaopen_image(lua_State *L);
 
 static int luaopen_motion_detect(lua_State *L)
 {
     lua_newtable(L);
-    lua_pushcfunction(L, lua_motion_detect_detect);
+    lua_push_unsupported(L, "motion_detect");
     lua_setfield(L, -2, "detect");
-    lua_pushcfunction(L, lua_true_noop);
+    lua_push_unsupported(L, "motion_detect");
     lua_setfield(L, -2, "reset");
-    return 1;
-}
-
-static int lua_handle_write(lua_State *L)
-{
-    luaL_checktype(L, 1, LUA_TTABLE);
-    lua_pushboolean(L, 1);
-    return 1;
-}
-
-static int lua_generic_new_handle(lua_State *L)
-{
-    (void)L;
-    lua_newtable(L);
-    lua_pushcfunction(L, lua_handle_write);
-    lua_setfield(L, -2, "write");
-    lua_pushcfunction(L, lua_true_noop);
-    lua_setfield(L, -2, "close");
-    lua_pushcfunction(L, lua_true_noop);
-    lua_setfield(L, -2, "set_pixel");
-    lua_pushcfunction(L, lua_true_noop);
-    lua_setfield(L, -2, "refresh");
     return 1;
 }
 
 static int luaopen_mcpwm(lua_State *L)
 {
     lua_newtable(L);
-    lua_pushcfunction(L, lua_generic_new_handle);
+    lua_push_unsupported(L, "mcpwm");
     lua_setfield(L, -2, "new");
     return 1;
 }
@@ -1462,26 +877,15 @@ static int luaopen_mcpwm(lua_State *L)
 static int luaopen_led_strip(lua_State *L)
 {
     lua_newtable(L);
-    lua_pushcfunction(L, lua_generic_new_handle);
+    lua_push_unsupported(L, "led_strip");
     lua_setfield(L, -2, "new");
-    return 1;
-}
-
-static int lua_env_read(lua_State *L)
-{
-    (void)L;
-    lua_newtable(L);
-    lua_pushnumber(L, 25.0);
-    lua_setfield(L, -2, "temperature");
-    lua_pushnumber(L, 50.0);
-    lua_setfield(L, -2, "humidity");
     return 1;
 }
 
 static int luaopen_environmental_sensor(lua_State *L)
 {
     lua_newtable(L);
-    lua_pushcfunction(L, lua_env_read);
+    lua_push_unsupported(L, "environmental_sensor");
     lua_setfield(L, -2, "read");
     return 1;
 }
@@ -1598,10 +1002,9 @@ static int lua_thread_queue_recv(lua_State *L)
             free(text);
             return 1;
         }
-        if (sim_stop_requested()) {
-            lua_pushnil(L);
-            lua_pushstring(L, "stopped");
-            return 2;
+        if (claw_lua_runtime_stop_requested(L)) {
+            claw_lua_runtime_check_interrupt(L);
+            return 0;
         }
         if (timeout_ms <= 0 || emscripten_get_now() >= deadline) {
             lua_pushnil(L);
@@ -1668,9 +1071,19 @@ static int lua_thread_unlock(lua_State *L)
     return 1;
 }
 
+static int sim_clock_ms(lua_State *L)
+{
+    lua_pushnumber(L, emscripten_get_now());
+    return 1;
+}
+
 static int luaopen_thread(lua_State *L)
 {
     lua_newtable(L);
+    lua_pushcfunction(L, sim_ipc_lvgl_ready);
+    lua_setfield(L, -2, "_lvgl_ready");
+    lua_pushcfunction(L, sim_clock_ms);
+    lua_setfield(L, -2, "_clock_ms");
     lua_pushcfunction(L, lua_thread_start);
     lua_setfield(L, -2, "start");
     lua_pushcfunction(L, lua_thread_get);
@@ -1749,34 +1162,10 @@ static int luaopen_arg_schema(lua_State *L)
     return 1;
 }
 
-static int lua_http_app_method(lua_State *L)
-{
-    luaL_checktype(L, 1, LUA_TTABLE);
-    lua_pushvalue(L, 1);
-    return 1;
-}
-
-static int lua_http_app(lua_State *L)
-{
-    (void)luaL_optstring(L, 1, "sim_app");
-    lua_newtable(L);
-    lua_pushcfunction(L, lua_http_app_method);
-    lua_setfield(L, -2, "mount_static");
-    lua_pushcfunction(L, lua_http_app_method);
-    lua_setfield(L, -2, "get");
-    lua_pushcfunction(L, lua_http_app_method);
-    lua_setfield(L, -2, "post");
-    lua_pushcfunction(L, lua_http_app_method);
-    lua_setfield(L, -2, "listen");
-    lua_pushcfunction(L, lua_http_app_method);
-    lua_setfield(L, -2, "close");
-    return 1;
-}
-
 static int luaopen_http_server(lua_State *L)
 {
     lua_newtable(L);
-    lua_pushcfunction(L, lua_http_app);
+    lua_push_unsupported(L, "http_server");
     lua_setfield(L, -2, "app");
     return 1;
 }
@@ -1787,7 +1176,7 @@ static void sim_register_modules(lua_State *L)
     lua_pop(L, 1);
     luaL_requiref(L, "board_manager", luaopen_board_manager, 1);
     lua_pop(L, 1);
-    luaL_requiref(L, "delay", luaopen_delay, 1);
+    luaL_requiref(L, "time", luaopen_time, 1);
     lua_pop(L, 1);
     luaL_requiref(L, "arg_schema", luaopen_arg_schema, 1);
     lua_pop(L, 1);
@@ -1811,7 +1200,7 @@ static void sim_register_modules(lua_State *L)
     lua_pop(L, 1);
     luaL_requiref(L, "imu", luaopen_imu, 1);
     lua_pop(L, 1);
-    luaL_requiref(L, "json", luaopen_json, 1);
+    luaL_requiref(L, "json", claw_lua_json_open, 1);
     lua_pop(L, 1);
     luaL_requiref(L, "led_strip", luaopen_led_strip, 1);
     lua_pop(L, 1);
@@ -1869,35 +1258,55 @@ int esp_claw_sim_run_file(const char *path)
         return 1;
     }
     if (s_lua) {
+        int ignored;
         lua_sethook(s_lua, NULL, 0, 0);
         sim_display_cleanup(s_lua);
-        (void)lua_lvgl_deinit_runtime();
-        lua_close(s_lua);
+        (void)sim_runtime_close(s_lua, &ignored);
         s_lua = NULL;
     }
-    s_lua = luaL_newstate();
+    s_lua = sim_runtime_open();
     if (!s_lua) { free(script); printf("Lua allocation failed\n"); return 1; }
-    luaL_openlibs(s_lua);
+    esp_err_t err = lua_module_lvgl_register(claw_lua_runtime_from_state(s_lua), SIM_LVGL_DATA_ROOT);
+    if (err != ESP_OK) {
+        int ignored;
+        (void)sim_runtime_close(s_lua, &ignored);
+        s_lua = NULL;
+        free(script);
+        printf("lvgl registration failed: %s\n", esp_err_to_name(err));
+        return 1;
+    }
     lua_sethook(s_lua, sim_lua_stop_hook, LUA_MASKCOUNT, 1000);
     sim_register_modules(s_lua);
-    sim_extend_package_path(s_lua, path);
-    rc = luaL_loadbuffer(s_lua, script, strlen(script), path);
+    sim_set_package_path(s_lua, path);
+    rc = luaL_dofile(s_lua, "/sim/ipc.lua");
+    if (rc == LUA_OK) {
+        const char *chunk = lua_pushfstring(s_lua, "@%s", path);
+        rc = luaL_loadbufferx(s_lua, script, strlen(script), chunk, "t");
+        lua_remove(s_lua, -2);
+    }
     free(script);
     if (rc == LUA_OK) {
-        rc = lua_pcall(s_lua, 0, 0, 0);
+        rc = claw_lua_runtime_pcall(s_lua, 0, 0);
     }
-    const char *error = rc != LUA_OK ? lua_tostring(s_lua, -1) : NULL;
-    if (error && sim_stop_requested() && strstr(error, "stop requested")) rc = LUA_OK;
+    int exit_status = EXIT_SUCCESS;
+    bool exited = sim_runtime_exited(s_lua, &exit_status);
+    if (exited || sim_stop_requested()) {
+        rc = LUA_OK;
+    }
     if (rc != LUA_OK) {
         printf("Lua error: %s\n", lua_tostring(s_lua, -1));
         lua_pop(s_lua, 1);
     }
     lua_sethook(s_lua, NULL, 0, 0);
     sim_display_cleanup(s_lua);
-    (void)lua_lvgl_deinit_runtime();
-    lua_close(s_lua);
+    // Module cleanups and finalizers run during close may still call os.exit.
+    exited = sim_runtime_close(s_lua, &exit_status) || exited;
     s_lua = NULL;
     display_service_stop();
+    if (!sim_stop_requested() && exited && exit_status != EXIT_SUCCESS) {
+        printf("Lua error: script exited with status %d\n", exit_status);
+        rc = LUA_ERRRUN;
+    }
     return rc == LUA_OK ? 0 : 1;
 }
 

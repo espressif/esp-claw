@@ -15,13 +15,13 @@ endif()
 set(http_server_srcs
     "http_server_core.c"
     "http_server_assets.c"
-    "http_server_capabilities_api.c"
     "http_server_config_api.c"
-    "http_server_lua_modules_api.c"
+    "http_server_llm_api.c"
     "http_server_status_api.c"
     "http_server_files_api.c"
     "http_server_wechat_api.c"
     "http_server_webim_api.c"
+    "http_server_webim_stream.c"
     "http_server_webim_sessions.c"
     "http_server_json.c"
     "http_server_utils.c"
@@ -29,14 +29,34 @@ set(http_server_srcs
 
 set(http_server_requires
     app_config
-    app_claw
+    agent_host
+    lua_module_im
     esp_http_server
+    esp_http_client
+    mbedtls
+    claw_utils
+    esp_app_format
+    esp_timer
     heap
 )
 
-if(CONFIG_APP_CLAW_LUA_MODULE_HTTP_SERVER)
+if(CONFIG_APP_LUA_MODULE_HTTP_SERVER)
     list(APPEND http_server_srcs "http_server_lua_app_api.c")
     list(APPEND http_server_requires lua_module_http_server)
+endif()
+
+if(CONFIG_APP_EVENT_ROUTER)
+    list(APPEND http_server_srcs "http_server_automation_api.c")
+    list(APPEND http_server_requires lua_module_router)
+endif()
+
+if(CONFIG_APP_SCHEDULER)
+    list(APPEND http_server_requires lua_module_scheduler)
+endif()
+
+if(CONFIG_APP_PKG)
+    list(APPEND http_server_srcs "http_server_skills_lab_api.c")
+    list(APPEND http_server_requires lua_module_pkg)
 endif()
 
 idf_component_register(

@@ -55,6 +55,7 @@ peripherals:
   # LED strip RMT TX — 3× WS2812 on GPIO46
   - name: rmt_tx
     type: rmt
+    init_skip: true
     role: tx
     config:
       gpio_num: 46   # BUILTIN_LED_GPIO

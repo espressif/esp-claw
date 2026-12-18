@@ -1,30 +1,53 @@
-import { createEffect, createSignal, For, onCleanup, Show, type Component } from 'solid-js';
+import {
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+  type Component,
+} from 'solid-js';
 import { createStore } from 'solid-js/store';
-import { t } from '../i18n';
-import { fetchFileContent, fetchFileList, saveFileContent, type FileEntry } from '../api/client';
+import { t, tf } from '../i18n';
+import {
+  ApiError,
+  fetchFileContent,
+  fetchFileList,
+  saveFileContent,
+  type FileEntry,
+} from '../api/client';
 import { TabShell } from '../components/layout/TabShell';
 import { PageHeader } from '../components/ui/PageHeader';
 import { CollapsibleConfigBlock } from '../components/ui/ConfigBlocks';
 import { Button } from '../components/ui/Button';
 import { Banner } from '../components/ui/Banner';
 import { markDirty } from '../state/dirty';
+import { SavePanel } from '../components/ui/SavePanel';
 import { pushToast } from '../state/toast';
+import { byteLength } from '../state/automation';
+import {
+  formatMemoryGroups,
+  LONG_TERM_AGENT_DIR,
+  LONG_TERM_GLOBAL_JOURNAL,
+  LONG_TERM_JOURNAL_FILE,
+  PROFILE_DIR,
+  PROFILE_MAX_BYTES,
+  replayJournal,
+  type MemoryGroup,
+} from '../state/memory';
 
-type MemoryFile = {
+type ProfileFile = {
   path: string;
-  titleKey: 'memoryCardLongTerm' | 'memoryCardSoul' | 'memoryCardIdentity' | 'memoryCardUserInfo';
-  editable: boolean;
+  titleKey: 'memoryCardSoul' | 'memoryCardIdentity' | 'memoryCardUserInfo';
 };
 
-const MEMORY_FILES: MemoryFile[] = [
-  { path: '/memory/memory.md', titleKey: 'memoryCardLongTerm', editable: false },
-  { path: '/memory/soul.md', titleKey: 'memoryCardSoul', editable: true },
-  { path: '/memory/identity.md', titleKey: 'memoryCardIdentity', editable: true },
-  { path: '/memory/user.md', titleKey: 'memoryCardUserInfo', editable: true },
+const PROFILE_FILES: ProfileFile[] = [
+  { path: `${PROFILE_DIR}/soul.md`, titleKey: 'memoryCardSoul' },
+  { path: `${PROFILE_DIR}/identity.md`, titleKey: 'memoryCardIdentity' },
+  { path: `${PROFILE_DIR}/user.md`, titleKey: 'memoryCardUserInfo' },
 ];
 
-type MemoryStateItem = {
-  exists: boolean;
+type ProfileStateItem = {
   baseline: string;
   current: string;
   loading: boolean;
@@ -32,11 +55,10 @@ type MemoryStateItem = {
   error: string | null;
 };
 
-function initialState(): Record<string, MemoryStateItem> {
-  const out: Record<string, MemoryStateItem> = {};
-  for (const file of MEMORY_FILES) {
+function initialState(): Record<string, ProfileStateItem> {
+  const out: Record<string, ProfileStateItem> = {};
+  for (const file of PROFILE_FILES) {
     out[file.path] = {
-      exists: false,
       baseline: '',
       current: '',
       loading: false,
@@ -47,14 +69,33 @@ function initialState(): Record<string, MemoryStateItem> {
   return out;
 }
 
+async function listEntries(path: string): Promise<FileEntry[]> {
+  try {
+    return (await fetchFileList(path)).entries ?? [];
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return [];
+    throw err;
+  }
+}
+
+async function readJournal(path: string) {
+  const { content, missing } = await fetchFileContent(path, { allowMissing: true });
+  return missing ? [] : replayJournal(content);
+}
+
 export const MemoryPage: Component = () => {
-  const [state, setState] = createStore<Record<string, MemoryStateItem>>(initialState());
+  const [state, setState] = createStore<Record<string, ProfileStateItem>>(initialState());
+  const [longTerm, setLongTerm] = createStore({
+    text: '',
+    loading: false,
+    error: null as string | null,
+  });
   const [globalError, setGlobalError] = createSignal<string | null>(null);
   const [refreshing, setRefreshing] = createSignal(false);
-  const [initialized, setInitialized] = createSignal(false);
+  const saving = () => PROFILE_FILES.some((file) => state[file.path]!.saving);
 
   const isDirty = () =>
-    MEMORY_FILES.some((file) => state[file.path]!.current !== state[file.path]!.baseline);
+    PROFILE_FILES.some((file) => state[file.path]!.current !== state[file.path]!.baseline);
 
   createEffect(() => {
     markDirty('memory', isDirty());
@@ -62,37 +103,40 @@ export const MemoryPage: Component = () => {
 
   onCleanup(() => markDirty('memory', false));
 
+  const loadLongTerm = async () => {
+    if (longTerm.loading) return;
+    setLongTerm({ loading: true, error: null });
+    try {
+      const groups: MemoryGroup[] = [
+        {
+          scope: t('memoryScopeGlobal') as string,
+          items: await readJournal(LONG_TERM_GLOBAL_JOURNAL),
+        },
+      ];
+      for (const entry of await listEntries(LONG_TERM_AGENT_DIR)) {
+        if (!entry.is_dir) continue;
+        const journal = `${LONG_TERM_AGENT_DIR}/${entry.name}/${LONG_TERM_JOURNAL_FILE}`;
+        groups.push({ scope: entry.name, items: await readJournal(journal) });
+      }
+      setLongTerm({ text: formatMemoryGroups(groups), loading: false });
+    } catch (err) {
+      setLongTerm({ error: (err as Error).message, loading: false });
+    }
+  };
+
   const loadAll = async () => {
+    if (saving() || refreshing()) return;
+    if (isDirty() && !window.confirm(t('unsavedConfirmLeave'))) return;
     setGlobalError(null);
     setRefreshing(true);
     try {
-      let entries: FileEntry[] = [];
-      try {
-        const dir = await fetchFileList('/memory');
-        entries = dir.entries ?? [];
-      } catch (err) {
-        if (String((err as Error).message || '').includes('404')) {
-          entries = [];
-        } else {
-          throw err;
-        }
-      }
-      const names = new Set(entries.map((entry) => entry.name));
-      for (const file of MEMORY_FILES) {
+      const names = new Set((await listEntries(PROFILE_DIR)).map((entry) => entry.name));
+      for (const file of PROFILE_FILES) {
         const fileName = file.path.split('/').pop()!;
-        if (!names.has(fileName)) {
-          setState(file.path, { exists: false, baseline: '', current: '', error: null });
-          continue;
-        }
-        const { content } = await fetchFileContent(file.path);
-        setState(file.path, {
-          exists: true,
-          baseline: content,
-          current: content,
-          error: null,
-        });
+        const content = names.has(fileName) ? (await fetchFileContent(file.path)).content : '';
+        setState(file.path, { baseline: content, current: content, error: null });
       }
-      setInitialized(true);
+      await loadLongTerm();
     } catch (err) {
       setGlobalError((err as Error).message);
     } finally {
@@ -101,21 +145,14 @@ export const MemoryPage: Component = () => {
   };
 
   const refreshOne = async (path: string) => {
+    if (saving() || refreshing() || state[path]!.loading) return;
+    if (state[path]!.current !== state[path]!.baseline && !window.confirm(t('unsavedConfirmLeave')))
+      return;
     setState(path, 'loading', true);
     setState(path, 'error', null);
     try {
-      const { content, missing } = await fetchFileContent(path, { allowMissing: true });
-      if (missing) {
-        setState(path, { exists: false, baseline: '', current: '', loading: false, error: null });
-      } else {
-        setState(path, {
-          exists: true,
-          baseline: content,
-          current: content,
-          loading: false,
-          error: null,
-        });
-      }
+      const { content } = await fetchFileContent(path, { allowMissing: true });
+      setState(path, { baseline: content, current: content, loading: false, error: null });
     } catch (err) {
       setState(path, 'error', (err as Error).message);
       setState(path, 'loading', false);
@@ -123,30 +160,44 @@ export const MemoryPage: Component = () => {
   };
 
   const saveOne = async (path: string) => {
+    const content = state[path]!.current;
+    if (byteLength(content) > PROFILE_MAX_BYTES) {
+      const message = tf('memoryTooLarge', { max: PROFILE_MAX_BYTES }) as string;
+      setState(path, 'error', message);
+      pushToast(message, 'error');
+      return false;
+    }
     setState(path, 'saving', true);
     setState(path, 'error', null);
     try {
-      await saveFileContent(path, state[path]!.current);
-      setState(path, 'baseline', state[path]!.current);
-      setState(path, 'exists', true);
-      pushToast(t('fileEditorSaved') as string, 'success');
+      await saveFileContent(path, content);
+      setState(path, 'baseline', content);
+      return true;
     } catch (err) {
       setState(path, 'error', (err as Error).message);
       pushToast((err as Error).message, 'error');
+      return false;
     } finally {
       setState(path, 'saving', false);
     }
   };
 
-  const discardOne = (path: string) => {
-    setState(path, 'current', state[path]!.baseline);
+  const saveAll = async () => {
+    if (saving() || refreshing()) return;
+    for (const file of PROFILE_FILES) {
+      if (state[file.path]!.current !== state[file.path]!.baseline && !(await saveOne(file.path)))
+        return;
+    }
+    pushToast(t('fileEditorSaved'), 'success');
+  };
+  const discardAll = () => {
+    for (const file of PROFILE_FILES) setState(file.path, 'current', state[file.path]!.baseline);
   };
 
-  createEffect(() => {
-    if (!initialized()) {
-      loadAll();
-    }
-  });
+  onMount(() => void loadAll());
+
+  const editorClass =
+    'memory-editor w-full min-h-[220px] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)] p-3 text-[0.88rem] leading-6 font-mono text-[var(--color-text-primary)] focus:outline-none focus:border-[rgba(232,54,45,0.4)]';
 
   return (
     <TabShell>
@@ -154,18 +205,59 @@ export const MemoryPage: Component = () => {
         title={t('memoryTitle') as string}
         description={t('memoryDescription') as string}
         actions={
-          <Button size="sm" variant="secondary" onClick={loadAll} disabled={refreshing()}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={loadAll}
+            disabled={refreshing() || saving()}
+          >
             {t('memoryRefreshAll')}
           </Button>
         }
       />
       <Show when={globalError()}>
-        <div class="px-5 pt-4">
+        <div class="page-inset pt-4">
           <Banner kind="error" message={globalError() ?? undefined} />
         </div>
       </Show>
       <div class="divide-y divide-[var(--color-border-subtle)] mt-2">
-        <For each={MEMORY_FILES}>
+        <CollapsibleConfigBlock
+          title={t('memoryCardLongTerm') as string}
+          defaultOpen
+          headerEnd={
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void loadLongTerm()}
+              disabled={longTerm.loading || refreshing()}
+            >
+              {t('memoryRefresh')}
+            </Button>
+          }
+        >
+          <div class="flex flex-col gap-3 pt-2">
+            <Show when={longTerm.error}>
+              <Banner kind="error" message={longTerm.error ?? undefined} />
+            </Show>
+            <Show
+              when={longTerm.text}
+              fallback={
+                <div class="rounded-[var(--radius-sm)] border border-dashed border-[var(--color-border-subtle)] bg-white/[0.02] p-3 text-[0.82rem] text-[var(--color-text-muted)]">
+                  {t('memoryMissing')}
+                </div>
+              }
+            >
+              <textarea
+                spellcheck={false}
+                aria-label={t('memoryCardLongTerm')}
+                readonly
+                class={`${editorClass} min-h-[300px]`}
+                value={longTerm.text}
+              />
+            </Show>
+          </div>
+        </CollapsibleConfigBlock>
+        <For each={PROFILE_FILES}>
           {(file) => {
             const data = () => state[file.path]!;
             const dirty = () => data().current !== data().baseline;
@@ -174,75 +266,48 @@ export const MemoryPage: Component = () => {
                 title={t(file.titleKey) as string}
                 defaultOpen
                 headerEnd={
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => refreshOne(file.path)}
-                    disabled={data().loading}
-                  >
-                    {t('memoryRefresh')}
-                  </Button>
+                  <>
+                    <Show when={dirty()}>
+                      <span class="text-xs text-[var(--color-orange)]">
+                        {t('unsavedIndicator')}
+                      </span>
+                    </Show>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => refreshOne(file.path)}
+                      disabled={data().loading || refreshing() || saving()}
+                    >
+                      {t('memoryRefresh')}
+                    </Button>
+                  </>
                 }
               >
                 <div class="flex flex-col gap-3 pt-2">
                   <Show when={data().error}>
                     <Banner kind="error" message={data().error ?? undefined} />
                   </Show>
-                  <Show
-                    when={data().exists || file.editable}
-                    fallback={
-                      <div class="rounded-[var(--radius-sm)] border border-dashed border-[var(--color-border-subtle)] bg-white/[0.02] p-3 text-[0.82rem] text-[var(--color-text-muted)]">
-                        {file.titleKey === 'memoryCardLongTerm'
-                          ? t('memoryMissing')
-                          : t('memoryAuxMissing')}
-                      </div>
-                    }
-                  >
-                    <textarea
-                      spellcheck={false}
-                      readonly={!file.editable}
-                      class={[
-                        'w-full min-h-[220px] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)] p-3 text-[0.88rem] leading-6 font-mono text-[var(--color-text-primary)] focus:outline-none focus:border-[rgba(232,54,45,0.4)]',
-                        file.titleKey === 'memoryCardLongTerm' ? 'min-h-[300px]' : '',
-                      ].join(' ')}
-                      value={data().current}
-                      onInput={(event) => {
-                        if (!file.editable) return;
-                        setState(file.path, 'current', event.currentTarget.value);
-                      }}
-                    />
-                  </Show>
-                  <Show when={file.editable}>
-                    <div class="flex flex-wrap items-center justify-end gap-2">
-                      <Show when={dirty()}>
-                        <span class="text-[0.78rem] text-[var(--color-orange)] font-medium mr-auto sm:mr-0">
-                          ●&nbsp;{t('unsavedIndicator')}
-                        </span>
-                      </Show>
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={!dirty() || data().saving}
-                        onClick={() => discardOne(file.path)}
-                      >
-                        {t('discardBtn')}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="primary"
-                        disabled={!dirty() || data().saving}
-                        onClick={() => saveOne(file.path)}
-                      >
-                        {data().saving ? '…' : t('fileEditorSave')}
-                      </Button>
-                    </div>
-                  </Show>
+                  <textarea
+                    spellcheck={false}
+                    aria-label={t(file.titleKey)}
+                    disabled={refreshing() || data().loading}
+                    class={editorClass}
+                    value={data().current}
+                    onInput={(event) => setState(file.path, 'current', event.currentTarget.value)}
+                  />
                 </div>
               </CollapsibleConfigBlock>
             );
           }}
         </For>
       </div>
+      <SavePanel
+        dirty={isDirty()}
+        saving={saving() || refreshing()}
+        onSave={() => void saveAll()}
+        onDiscard={discardAll}
+        saveLabel={t('memorySaveAll')}
+      />
     </TabShell>
   );
 };

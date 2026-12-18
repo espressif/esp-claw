@@ -1,7 +1,28 @@
 # Lua BLE
 
-This document is an API guide for using the `ble` module from Lua for ordinary
-BLE Peripheral advertising and GATT Server tasks.
+Use `local ble = require("ble")` for BLE Peripheral advertising and GATT Server tasks.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `ble.smp_config(opts)` | Configure security before initialization; return `true` or `nil, err`. |
+| `ble.init()` | Initialize BLE state; return `true` or `nil, err`. |
+| `ble.deinit()` | Stop advertising, disconnect peers, and release BLE state. |
+| `ble.set_name(name)` | Set the device name; return `true` or `nil, err`. |
+| `ble.set_max_mtu(mtu)` | Set the preferred ATT MTU before connections. |
+| `ble.gatts_define(profile)` | Define a GATT Server profile; return `true` or `nil, err`. |
+| `ble.gatts_set_value(opts)` | Update a characteristic's cached value without notifying peers. |
+| `ble.adv_start(opts)` | Start legacy advertising; return `true` or `nil, err`. |
+| `ble.adv_stop()` | Stop advertising and automatic re-advertising. |
+| `ble.on_event(fn_or_nil)` | Register or clear the BLE event callback. |
+| `ble.process_events(timeout_ms?)` | Dispatch queued events; return the number dispatched. |
+| `ble.events()` | Return a wait source for pending BLE events. |
+| `ble.stats(opts?)` | Return BLE state, connections, or a cached characteristic value. |
+| `ble.disconnect(opts?)` | Disconnect a peer; omit `opts` only when exactly one peer is connected. |
+| `ble.notify(opts)` | Notify a subscribed peer; return `true` or `nil, err`. |
+| `ble.indicate(opts)` | Indicate to a subscribed peer; return `true` or `nil, err`. |
+| `ble.ADV_TYPE`, `ble.PERM`, `ble.ADDR_MODE` | Constant tables for advertising fields, permissions, and address modes. |
 
 ## When To Use
 
@@ -47,6 +68,7 @@ BLE Peripheral advertising and GATT Server tasks.
 - `ble.adv_stop()`: stop advertising and disable automatic re-advertising.
 - `ble.on_event(fn_or_nil)`: register or clear the single BLE event callback.
 - `ble.process_events(timeout_ms)`: dispatch up to 8 queued events.
+- `ble.events()`: return a wait source usable with `require("wait").any(...)` while BLE is initialized.
 - `ble.stats([opts])`: inspect module state, connections, or cached characteristic
   values.
 - `ble.disconnect([opts])`: disconnect a peer by `conn_index`; the index may be
@@ -209,7 +231,7 @@ ble.smp_config({
 `write_authenticated` also require a MITM-capable SMP config. Encrypted-only
 permissions work with the default Just Works policy.
 
-Bond persistence requires `CONFIG_BT_NIMBLE_NVS_PERSIST=y`. If
+Bonds survive a reboot only when the firmware persists them. If
 `require_bond_persist = true` and persistence is disabled, `ble.init()` returns
 `nil, "ble_smp_nvs_persist_disabled"`.
 

@@ -1,0 +1,18 @@
+# Stability under load.
+- id: g1_rapid_messages
+  suite: regression
+  category: stability
+  expect: 连发 20 条消息全部被接受、送达 Agent 并处理完，期间 Web 服务保持响应。
+  trials: 2
+  description: Twenty short numbered messages back to back; the web server must stay responsive, the session must
+    settle and every message must reach the Agent.
+  reference: {rounds: 25, input_tokens: 110000}
+  budget: {rounds: 60}
+  steps:
+    - burst: ['[1] 现在几点', '[2] 再说一遍', '[3] 用英文说', '[4] 现在几点', '[5] 再说一遍', '[6] 用英文说',
+              '[7] 现在几点', '[8] 再说一遍', '[9] 用英文说', '[10] 现在几点', '[11] 再说一遍', '[12] 用英文说',
+              '[13] 现在几点', '[14] 再说一遍', '[15] 用英文说', '[16] 现在几点', '[17] 再说一遍', '[18] 用英文说',
+              '[19] 现在几点', '[20] 再说一遍']
+      timeout_s: 600
+  cleanup:
+    - send: 如果你在长期记忆里存了关于用英文回复的偏好或测试消息，把它们删掉。

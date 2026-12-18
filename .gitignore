@@ -1,5 +1,9 @@
 # Build output
 build/
+/build_*/
+application/**/build-*/
+application/**/build_*/
+components/**/test_apps/*/build_*/
 tmp/
 releases/
 
@@ -10,6 +14,8 @@ sdkconfig.priv
 sdkconfig.bmgr_board.old
 dependencies.lock
 managed_components/
+# Local firmware version fallback for sources without Git tags
+/application/*/version.txt
 
 # IDE / Editor
 .vscode/
@@ -22,6 +28,9 @@ managed_components/
 
 # Environment
 .env
+.env.local
+test_secrets.h
+
 # Cache / Compiled
 .cache
 *.pyc
@@ -43,8 +52,20 @@ docs/public/d2
 docs/dist
 docs/.astro
 docs/**/*.bin
+pages/architecture/node_modules
+pages/architecture/dist
 pages/simulator/node_modules
 pages/simulator/dist
 pages/simulator/*.log
 pages/simulator/public/runtime/*
 !pages/simulator/public/runtime/.gitkeep
+todo.md
+
+# rust
+target/
+output/
+simulator.log
+logger.log
+simulator_log.log
+simulator_trace.log
+trace.json

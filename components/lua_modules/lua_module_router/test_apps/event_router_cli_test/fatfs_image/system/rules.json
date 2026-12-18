@@ -1,0 +1,1 @@
+[{"id":"smoke","match":{"event_type":"test","source":"smoke"},"actions":[{"type":"run_script","input":{"path":"/system/smoke.lua","args":{"payload":"{{event.payload}}"}}}]}]

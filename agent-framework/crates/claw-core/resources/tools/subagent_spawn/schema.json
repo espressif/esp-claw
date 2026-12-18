@@ -1,0 +1,31 @@
+{
+  "type": "function",
+  "function": {
+    "name": "subagent_spawn",
+    "description": "Start a background subagent for work that does not need to finish in this reply. Its final result is delivered automatically; use parallel subagent_run calls when you need results before replying.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "Agent kind, such as \"worker\"; subagent list shows every kind you may spawn."
+        },
+        "name": {
+          "type": "string",
+          "description": "Short label for the subagent."
+        },
+        "goal": {
+          "type": "string",
+          "description": "Standalone task for the subagent."
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 300000,
+          "description": "Maximum lifetime in milliseconds. Use at least 300000 for multi-step tasks involving LLM calls, tools, network access, or device I/O; 120000 is often too short on embedded targets."
+        }
+      },
+      "required": ["kind", "name", "goal", "timeout_ms"]
+    }
+  }
+}

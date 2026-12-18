@@ -1,0 +1,41 @@
+---
+title: 硬件选型与准备
+description: 运行 ESP-Claw 所需的芯片规格、推荐开发板形态与入门路径选择。
+---
+
+import { CardGrid, Aside } from '@astrojs/starlight/components';
+import { LinkCard } from 'starlight-theme-nova/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+## 最低硬件要求
+
+ESP-Claw 需要 **至少 8 MB Flash 和 8 MB PSRAM**（例如 ESP32-S3 `N8R8` 或更高规格）。
+
+目前支持的芯片系列：
+- **ESP32-S3**
+- **ESP32-P4**
+- **ESP32-C5**（支持双频 Wi-Fi；其余芯片目前仅支持 2.4 GHz Wi-Fi）
+- **ESP32-S31**
+
+## 选择你的硬件形态
+
+### 方案 A：使用已适配的成品开发板（推荐新手）
+
+如果你手头已有 **ESP-Mosaico**、**M5Stack CoreS3 / StickS3 / Tab5**、**ESP-Box-3**、**ESP-SparkBot**、**LILYGO T-Display**、**Waveshare** 或 **DFRobot** 等受支持的开发板，可以直接跳过组装步骤，通过浏览器一键烧录并配网。
+
+- 完整支持清单与硬件参数见 [支持的芯片与开发板矩阵](@lang/reference/hardware-matrix) 与 <LinkToSource relativePath="application/edge_agent/boards/" />。
+
+### 方案 B：自己动手搭建面包板套件
+
+如果你想低成本体验带屏幕、USB 摄像头、麦克风/扬声器、WS2812 灯环和舵机的完整外设组合，可以用一块 **ESP32-S3-DevKitC-1（N8R8）** 和面包板自行组装。
+
+<Aside type="tip" title="需要适配仓库尚未收录的开发板？">
+  ESP-Claw 使用 **ESP Board Manager** 管理板级支持，你可以按 [适配新开发板](@lang/develop/porting-new-board) 提交 PR。
+</Aside>
+
+## 下一步
+
+<CardGrid>
+  <LinkCard title="⚡ 我已有支持开发板：直接在线烧录" href="@lang/get-started/flash-and-setup" description="使用 Chrome / Edge 浏览器连接串口，烧录固件并完成首次配网" />
+  <LinkCard title="🔧 我想组装面包板版：查看 BOM 与接线" href="@lang/get-started/breadboard-diy" description="物料清单、可选外设推荐与面包板接线步骤" />
+</CardGrid>

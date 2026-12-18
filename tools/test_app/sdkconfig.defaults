@@ -1,0 +1,9 @@
+# claw_test_app.cmake points the custom table at tools/test_app/partitions.csv.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# The linux port maps usleep() in a task to vTaskDelay(pdMS_TO_TICKS(ms)); at 100 Hz millisecond sleeps never advance time.
+CONFIG_FREERTOS_HZ=1000
+# Unity cases run in the main task.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=255

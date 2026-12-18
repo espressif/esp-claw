@@ -1,14 +1,23 @@
 dependencies:
   espressif/cjson:
-    version: "^1.7.19"
-  cap_im_local:
-    path: ../../../../components/claw_capabilities/cap_im_local
-
-  claw_memory:
-    path: ../../../../components/claw_modules/claw_memory
-
+    version: ^1.7.19
+  agent_host:
+    path: ../../../../components/runtime/agent_host
+  lua_module_im:
+    path: ../../../../components/lua_modules/lua_module_im
   lua_module_http_server:
     rules:
-      - if: $CONFIG{APP_CLAW_CAP_LUA} == True
-      - if: $CONFIG{APP_CLAW_LUA_MODULE_HTTP_SERVER} == True
+    - if: $CONFIG{APP_LUA_MODULE_HTTP_SERVER} == True
     path: ../../../../components/lua_modules/lua_module_http_server
+  lua_module_router:
+    rules:
+    - if: $CONFIG{APP_EVENT_ROUTER} == True
+    path: ../../../../components/lua_modules/lua_module_router
+  lua_module_scheduler:
+    rules:
+    - if: $CONFIG{APP_SCHEDULER} == True
+    path: ../../../../components/lua_modules/lua_module_scheduler
+  lua_module_pkg:
+    rules:
+    - if: $CONFIG{APP_PKG} == True
+    path: ../../../../components/lua_modules/lua_module_pkg

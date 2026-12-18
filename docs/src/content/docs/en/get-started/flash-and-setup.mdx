@@ -1,0 +1,64 @@
+---
+title: Flash & First Setup
+description: Flash ESP-Claw firmware in your browser and complete initial Wi-Fi, LLM, and IM setup.
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+import { LinkCard, LinkButton } from 'starlight-theme-nova/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+## Prerequisites
+
+- A supported board with at least 8 MB Flash and 8 MB PSRAM (see <LinkToSource relativePath="application/edge_agent/boards/" />).
+- A data-capable USB cable.
+- A computer with **Chrome** or **Edge** (Web Serial is not supported in Firefox).
+
+<Aside type="tip">
+  Need to customize modules, modify firmware code, or port an unlisted board? See [Build from Source](@lang/develop/build-from-source).
+</Aside>
+
+## Flashing & Setup Steps
+
+<Steps>
+
+1. **Connect your board**
+
+   Connect the board to your computer via USB. If your board exposes both `UART` and `USB` ports (such as ESP32-S3-DevKitC-1), prefer the **UART** port.
+
+2. **Launch the online flasher and select your board**
+
+   <LinkCard title="Open Online Flasher" href="@lang/flash" description="Web Serial flasher and built-in serial console for ESP-Claw" />
+
+   Click **Connect** to pick the serial port. The flasher detects the chip model automatically; select your vendor and board model.
+
+   <Aside type="tip" title="Preserving existing settings">
+     By default, the tool flashes partitions **without erasing the entire Flash**, so NVS settings are usually preserved across minor updates. Check full erase in advanced options for a clean reset, or read [Upgrade & Backup](@lang/guides/upgrade-and-backup) before partition layout changes.
+   </Aside>
+
+3. **Configure Wi-Fi**
+
+   After selecting firmware, follow the wizard to enter your 2.4 GHz Wi-Fi SSID and password (ESP32-C5 also supports 5 GHz).
+
+   <Aside type="note" title="Setup wizard did not open automatically?">
+     Connect to the device's SoftAP hotspot (default `esp-claw-XXXXXX`) and open `http://esp-claw.local/` in a browser. See [Web Console](@lang/guides/web-console).
+   </Aside>
+
+4. **Configure LLM, IM, and Search**
+
+   - **LLM**: ESP-Mosaico defaults to `Trial` (`device-chat` via device authentication, no API key needed). On other boards or for custom models, choose OpenAI, Alibaba Cloud Bailian, Anthropic, DeepSeek, or a custom endpoint and enter your API key.
+     <Aside type="note" title="Use a strong reasoning model">
+       Self-programming and multi-tool orchestration rely on strong tool-calling and instruction-following models such as `gpt-5.4`, `qwen3.6-plus`, `claude-sonnet-4-6`, or `deepseek-v4-pro`.
+     </Aside>
+   - **IM channels (optional, multiple allowed)**: Supports Telegram, QQ Bot, Feishu, and WeChat ClawBot—see [Models, IM & Search](@lang/guides/models-and-channels) for setup details. You can also chat directly in the LAN [Web Console](@lang/guides/web-console) without configuring IM first.
+   - **Search engine (optional)**: **Tavily** (free tier at [Tavily Dashboard](https://app.tavily.com/)), Bocha, or Brave enables live web search and weather lookup.
+
+5. **Flash and reboot**
+
+   Click **Flash** and wait for completion. The board reboots automatically and connects to Wi-Fi.
+
+</Steps>
+
+## Next Steps
+
+<LinkButton href="@lang/get-started/first-interactions">First Interactions</LinkButton>
+<LinkButton href="@lang/guides/models-and-channels" variant="secondary">Models, IM & Search Guide</LinkButton>

@@ -1,0 +1,5 @@
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(search_provider, 16, "tavily", SETTINGS_TEXT, 0, "bocha|tavily|brave", 0, UINT32_MAX)
+SETTINGS_FIELD(search_bocha_key, 320, "", SETTINGS_TEXT, SETTINGS_SECRET, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(search_brave_key, 320, "", SETTINGS_TEXT, SETTINGS_SECRET, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(search_tavily_key, 320, "", SETTINGS_TEXT, SETTINGS_SECRET, NULL, 0, UINT32_MAX)

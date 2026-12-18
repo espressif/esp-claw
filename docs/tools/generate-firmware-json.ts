@@ -103,12 +103,6 @@ function parseFlashMB(value: unknown): number {
   return num;
 }
 
-function parseRevision(chip: string, sdkconfigPath: string | null): number | null {
-  // Revision handling is chip-specific; for now only esp32p4 uses it
-  // In per-partition mode, revision info comes from the build metadata
-  return null;
-}
-
 function makeChipKey(chip: string): string {
   return chip;
 }

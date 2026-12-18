@@ -9,17 +9,16 @@ repos:
     rev: v1.1.1
     hooks:
       - id: check-copyright
-        args: ['--config', '.gitlab/ci/check_copyright_config.yaml', '--ignore', '.gitlab/ci/check_copyright_ignore.txt']
+        args: ['--config', '.gitlab/ci/check_copyright_config.yaml']
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
-      - id: file-contents-sorter
-        files: 'tools\/ci\/(executable-list\.txt|check_copyright_ignore\.txt)'
       - id: trailing-whitespace
         # note: whitespace exclusions use multiline regex, see https://pre-commit.com/#regular-expressions
         # items are:
         # 1 - some file extensions
         # 2 - any file matching *test*/*expected* (for host tests, if possible use this naming pattern always)
+        #     and test fixtures, whose trailing whitespace may be significant
         # 3 - any file with known-warnings in the name
         # 4 - any directory named 'testdata'
         # 5 - protobuf auto-generated files
@@ -27,6 +26,7 @@ repos:
           (?x)^(
             .+\.(md|rst|map|bin)|
             .+test.*\/.*expected.*|
+            .+\/tests\/fixtures\/.+|
             .+known-warnings.*|
             .+\/testdata\/.+|
             .*_pb2.py|
@@ -40,6 +40,7 @@ repos:
         exclude: *whitespace_excludes
       - id: check-executables-have-shebangs
       - id: check-shebang-scripts-are-executable
+        exclude: '\.rs$'  # Rust inner attributes (#![...]) are not shebangs
       - id: mixed-line-ending
         args: ['-f=lf']
         exclude: |
@@ -57,8 +58,8 @@ repos:
     rev: v1.1.0
     hooks:
       - id: astyle_py
-        # If you are modifying astyle version, update tools/format.sh as well
         args: ['--astyle-version=3.4.7', '--rules=.gitlab/ci/astyle-rules.yml']
+        require_serial: true
   - repo: https://github.com/espressif/conventional-precommit-linter
     rev: v1.10.0
     hooks:
@@ -75,4 +76,5 @@ repos:
       exclude: |
         (?x)^(
           .*.patch|
+          components/media/canvas2d/third_party/.*|
         )$

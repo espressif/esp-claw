@@ -1,7 +1,27 @@
 # Lua MQTT
 
-The `mqtt` module provides MQTT 3.1.1 clients for Lua. It accepts `mqtt://`,
-`mqtts://`, `ws://`, and `wss://` broker URIs.
+Use `local mqtt = require("mqtt")` to create MQTT 3.1.1 clients for `mqtt://`, `mqtts://`, `ws://`, or `wss://` brokers.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `mqtt.client(options)` | Create a client handle, or return `nil, error`. |
+| `client:start()` | Start the client; return `true` or `nil, error`. |
+| `client:stop()` | Stop the client; return `true` or `nil, error`. |
+| `client:disconnect()` | Disconnect from the broker; return `true` or `nil, error`. |
+| `client:reconnect()` | Request reconnection; return `true` or `nil, error`. |
+| `client:publish(topic, payload, options?)` | Publish a message; return its packet ID or `nil, error`. |
+| `client:subscribe(filter, options?)` | Subscribe to a topic filter; return its packet ID or `nil, error`. |
+| `client:unsubscribe(filter)` | Unsubscribe from a topic filter; return its packet ID or `nil, error`. |
+| `client:on(event_name, callback)` | Set or clear an event callback; return the client. |
+| `client:process_events(timeout_ms?, max_events?)` | Dispatch queued events; return the number processed. |
+| `client:run(options?)` | Dispatch events until the job ends. |
+| `client:state()` | Return the current connection state string. |
+| `client:stats()` | Return event, message, outbox, and state statistics. |
+| `client:close()` | Release the client; return `true`. |
+
+## Import
 
 ```lua
 local mqtt = require("mqtt")
@@ -132,12 +152,12 @@ callback to remove it.
 
 Dispatches pending events and returns the number processed. `timeout_ms`
 defaults to 0 and must not be negative. `max_events` defaults to 8 and must be
-from 1 to 64.
+from 1 to 64. Raises the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination) when the job is cancelled or its deadline passes, including during callbacks.
 
 ### `client:run([options])`
 
-Dispatches events until the Lua job receives a stop request, then returns
-`true`. `options.poll_ms` defaults to 200 and must be from 10 to 10000 ms.
+Dispatches events until the job is cancelled or its deadline passes, then raises the same termination error as `process_events()`. Module cleanup closes the client; do not rely on calling `close()` after `run()`.
+`options.poll_ms` defaults to 200 and must be from 10 to 10000 ms.
 
 ### `client:state()`
 
@@ -202,20 +222,20 @@ end)
 
 assert(client:start())
 client:run()
-client:close()
+-- Job termination closes the client through native module cleanup.
 ```
 
-## Included test scripts
+## Examples
 
-- `test/mqtt_basic.lua` runs a publish and subscribe loop against a configured
+- `examples/mqtt_basic.lua` runs a publish and subscribe loop against a configured
   broker.
-- `test/mqtt_server.lua` runs a TLS, QoS 1, binary payload, and unsubscribe
-  test against a real broker.
-- `test/onenet_demo.lua` connects to a OneNET custom/passthrough product. Its
+- `examples/mqtt_server.lua` exercises TLS, QoS 1, binary payloads, and
+  unsubscribe against a real broker.
+- `examples/onenet_demo.lua` connects to a OneNET custom/passthrough product. Its
   OneNET CA certificate is embedded in the script.
 
 Run the OneNET demo with:
 
 ```text
-lua --run --path /system/skills/builtin_lua_modules/scripts/builtin/test/onenet_demo.lua --args-json "{\"product_id\":\"<product-id>\",\"device_name\":\"<device-name>\",\"token\":\"<access-token>\"}" --timeout-ms 30000
+lua --run --path /system/skills/builtin_lua_modules/scripts/builtin/examples/onenet_demo.lua --args-json "{\"product_id\":\"<product-id>\",\"device_name\":\"<device-name>\",\"token\":\"<access-token>\"}" --timeout-ms 30000
 ```

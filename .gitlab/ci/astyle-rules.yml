@@ -1,6 +1,5 @@
 DEFAULT:
   # These formatting options will be used by default.
-  # If you are modifying this, update tools/format.sh as well!
   options: "--style=otbs --attach-namespaces --attach-classes --indent=spaces=4 --convert-tabs --align-reference=name --keep-one-line-statements --pad-header --pad-oper --unpad-paren --max-continuation-indent=120"
 
 # not_formatted_temporary:
@@ -21,7 +20,20 @@ not_formatted_permanent:
   # Typically, these are:
   # - Upstream source code we don't want to modify
   # - Generated files
+  # A rule without 'include' matches every file, so always list paths here.
   check: false
+  include:
+    - "/components/media/canvas2d/third_party/"
+    - "/application/edge_agent/boards/"
+    # EM_JS/EM_ASM bodies are JavaScript, which astyle breaks (e.g. "===" becomes "== =")
+    - "/tools/lua_lvgl_web_sim/sim/esp_claw_sim.c"
+    - "/tools/lua_lvgl_web_sim/sim/lua_audio_sim.c"
+    - "/tools/lua_lvgl_web_sim/sim/sim_esp_compat.c"
+
+espressif_boards:
+  # Must follow not_formatted_permanent: the last matching rule wins.
+  include:
+    - "/application/edge_agent/boards/espressif/"
 
 
 docs:

@@ -1,4 +1,6 @@
-import { createEffect, createSignal, Show, type Component } from 'solid-js';
+import { Button } from '../components/ui/Button';
+import { ConfigApplyStatus } from '../components/ui/ConfigApplyStatus';
+import { Show, type Component } from 'solid-js';
 import { currentLocale, t, tf } from '../i18n';
 import type { AppConfig } from '../api/client';
 import { createConfigTab } from '../state/configTab';
@@ -9,8 +11,6 @@ import { CollapsibleConfigBlock, StaticConfigBlock } from '../components/ui/Conf
 import { TextInput, SelectInput } from '../components/ui/FormField';
 import { SavePanel } from '../components/ui/SavePanel';
 import { Banner } from '../components/ui/Banner';
-import { RestartConfirmModal } from '../components/system/RestartConfirmModal';
-import { pushToast } from '../state/toast';
 
 type BasicForm = {
   wifi_ssid: string;
@@ -42,47 +42,6 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
       time_timezone: form.time_timezone.trim(),
     }),
   });
-  const [validationError, setValidationError] = createSignal<string | null>(null);
-  const [confirmOpen, setConfirmOpen] = createSignal(false);
-
-  createEffect(() => {
-    void tab.form.wifi_ssid;
-    void tab.form.wifi_password;
-    void tab.form.ap_ssid;
-    void tab.form.ap_password;
-    setValidationError(null);
-  });
-
-  const handleSave = async () => {
-    const wifiSsid = tab.form.wifi_ssid.trim();
-    const wifiPassword = tab.form.wifi_password;
-    const apPassword = tab.form.ap_password;
-
-    if (!wifiSsid) {
-      const message = t('wifiValidationSsidRequired') as string;
-      setValidationError(message);
-      pushToast(message, 'error', 5000);
-      return;
-    }
-
-    if (wifiPassword.length > 0 && wifiPassword.length < 8) {
-      const message = t('wifiValidationPasswordLength') as string;
-      setValidationError(message);
-      pushToast(message, 'error', 5000);
-      return;
-    }
-
-    if (apPassword.length > 0 && apPassword.length < 8) {
-      const message = t('apValidationPasswordLength') as string;
-      setValidationError(message);
-      pushToast(message, 'error', 5000);
-      return;
-    }
-
-    await tab.save();
-    setConfirmOpen(true);
-  };
-
   const currentApSsid = () => appStatus()?.ap_ssid ?? '';
 
   const apNameHint = () => {
@@ -111,10 +70,10 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
 
   return (
     <TabShell>
-      <PageHeader title={t('navBasic') as string} description={t('restartHint') as string} />
-      <Show when={validationError() ?? tab.error()}>
-        <div class="px-5 pt-4">
-          <Banner kind="error" message={validationError() ?? tab.error() ?? undefined} />
+      <PageHeader title={t('navBasic') as string} description={t('configAutoApply') as string} />
+      <Show when={tab.error()}>
+        <div class="page-inset pt-4">
+          <Banner kind="error" message={tab.error() ?? undefined} />
         </div>
       </Show>
       <fieldset
@@ -177,19 +136,18 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
       <SavePanel
         dirty={tab.dirty()}
         saving={tab.saving() || tab.loading()}
-        onSave={() => handleSave().catch(() => undefined)}
+        onSave={() => tab.save().catch(() => undefined)}
         onDiscard={tab.discard}
-        note={t('restartHint') as string}
+        note={t('configAutoApply') as string}
       />
-      <RestartConfirmModal
-        open={confirmOpen()}
-        onClose={() => setConfirmOpen(false)}
-        onConfirm={() => {
-          setConfirmOpen(false);
-          props.onRestartRequest();
-        }}
-        subtitle={t('restartHint') as string}
-      />
+      <ConfigApplyStatus groups={['wifi', 'time']} />
+      <Show when={tab.error()}>
+        <div class="page-inset pb-4">
+          <Button variant="secondary" onClick={() => void tab.reload()}>
+            {t('configReloadDraft')}
+          </Button>
+        </div>
+      </Show>
     </TabShell>
   );
 };

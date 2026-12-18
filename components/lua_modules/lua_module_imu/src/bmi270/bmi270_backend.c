@@ -69,8 +69,8 @@ static esp_err_t bmi270_backend_probe(lua_imu_backend_ctx_t *ctx, uint8_t i2c_ad
     }
 
     esp_err_t err = bmi270_sensor_create_from_master_bus_with_address(ctx->master_bus, i2c_addr, &sensor,
-                                         bmi270_config_file,
-                                         BMI2_GYRO_CROSS_SENS_ENABLE | BMI2_CRT_RTOSK_ENABLE);
+                                                                      bmi270_config_file,
+                                                                      BMI2_GYRO_CROSS_SENS_ENABLE | BMI2_CRT_RTOSK_ENABLE);
     ctx->sensor = sensor;
     if (err != ESP_OK || ctx->sensor == NULL) {
         ESP_LOGE(TAG, "Failed to create BMI270 sensor: %s", esp_err_to_name(err));

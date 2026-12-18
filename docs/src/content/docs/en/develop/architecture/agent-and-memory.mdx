@@ -1,0 +1,38 @@
+---
+title: Agent Core, Memory & Skills
+description: Rust AgentSystem, C ABI bridging via agent_host, memory persistence boundaries, and the unified Skill registry.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Related sources and Rust docs: <LinkToSource relativePath="agent-framework/crates/claw-cabi/include/claw_agent.h" /> · <LinkToSource relativePath="agent-framework/docs/architecture/overview.md" /> · <LinkToSource relativePath="components/runtime/agent_host/include/agent_host.h" />
+
+## Rust Agent Core & `agent_host`
+
+ESP-Claw's reasoning engine lives in the Rust workspace under `agent-framework/` and links into ESP-IDF firmware through the `claw_agent.h` static C ABI:
+
+- **Rust `AgentSystem`**: owns session actors, bounded context assembly, LLM streaming requests, tool-call loops, sub-agent dispatching, and persistence.
+- **Fixed firmware tool surface**: the C ABI registers 3 fixed Lua tools (`lua_exec`, `lua_run`, `lua_jobs`) alongside Rust framework tools for Skills, conversations, and sub-agents. Domain and hardware APIs remain inside Lua modules for on-demand discovery, keeping model tool schemas compact.
+- **Session event stream (`agent_host`)**: `agent_host` acts as the sole native Session stream consumer, tracking reply routing for each accepted turn and reporting assistant output, approval requests, errors, and closures. Lua arguments cannot hijack or redirect the currently executing session.
+
+For Rust concurrency and state machine internals, see <LinkToSource relativePath="agent-framework/docs/architecture/concurrency-model.md" />.
+
+## Memory Engine & Persistence Boundaries
+
+Sources: <LinkToSource relativePath="agent-framework/crates/claw-memory/" /> · <LinkToSource relativePath="agent-framework/docs/architecture/memory-model.md" />
+
+Memory responsibilities split across three Rust crates: `claw-memory` (domain structures), `claw-context` (bounded per-request views), and `claw-persistence` (storage I/O).
+
+- **Independent layers**: conversation transcripts, profile files (`user.md`/`soul.md`/`identity.md`), and long-term records (`memory_records.jsonl`) live independently of Lua VM memory; terminating Lua jobs or closing session streams never deletes transcripts.
+- **Interruption safety**: interrupted tool calls record an unknown completion state and are never replayed automatically on resume.
+- **Non-destructive error handling**: schema owners distinguish missing files, corruption, unsupported versions, and I/O errors—never deleting user storage to mask load failures.
+
+## Unified Rust Skill Registry & Activation
+
+Sources: <LinkToSource relativePath="components/lua_modules/lua_module_skill/" /> · <LinkToSource relativePath="agent-framework/crates/claw-skill/README.md" />
+
+Rust `claw-skill` owns the single shared Skill catalog consumed by the Agent, serial CLI, and Lua `skill` module over `claw_agent.h`:
+
+- **Scan precedence**: scans DATA `skills/` first, then SYSTEM `skills/`. DATA packages override SYSTEM packages on matching IDs; SYSTEM packages remain strictly read-only.
+- **On-demand activation**: activating a Skill injects its `{CUR_SKILL_DIR}`-expanded instructions into tool-result context only—it **never registers tools, enables Lua modules, or grants permissions**.
+- **Refresh & limits**: `skill.publish` and `skill.remove` refresh the shared catalog immediately; use `skill_reload` (or Console `skill --reload`) only after external filesystem edits. Source docs, expanded docs, and catalog output are capped at **64 KiB**, with at most **64 entries** (initial scan failure halts Agent init; reload failure preserves the prior snapshot).

@@ -1,0 +1,2 @@
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(time_timezone, 32, "CST-8", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)

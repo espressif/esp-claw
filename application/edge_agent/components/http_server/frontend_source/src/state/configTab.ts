@@ -119,7 +119,7 @@ export function createConfigTab<T extends object>(options: ConfigTabOptions<T>):
       if (Object.keys(patch).length === 0) {
         return;
       }
-      await saveConfig(patch);
+      const result = await saveConfig(patch);
       if (version !== configGeneration()) return;
       batch(() => {
         baseline = clone(options.toForm(appConfig()));
@@ -128,7 +128,7 @@ export function createConfigTab<T extends object>(options: ConfigTabOptions<T>):
         markDirty(options.tab, false);
       });
       pushToast(
-        options.saveMessage ? options.saveMessage() : (t('saveSuccess') as string),
+        result.requires_restart ? t('configRestartRequired') : result.unavailable ? t('configUnavailable') : result.inactive ? t('configInactive') : options.saveMessage ? options.saveMessage() : (t('saveSuccess') as string),
         'success',
       );
     } catch (err) {

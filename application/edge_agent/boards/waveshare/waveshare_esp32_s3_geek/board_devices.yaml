@@ -25,7 +25,7 @@ devices:
         data_endian: LCD_RGB_DATA_ENDIAN_BIG
         vendor_config: NULL
     peripherals:
-      - name: spi_display
+      - spi_name: spi_display
 
   # On-board TF card slot wired in SPI mode.
   # In SPI mode the card signals map as:
@@ -43,4 +43,4 @@ devices:
       sub_config:
         cs_gpio_num: 34          # SD_CS (SDIO_D3)
     peripherals:
-      - name: spi_sdcard
+      - spi_name: spi_sdcard

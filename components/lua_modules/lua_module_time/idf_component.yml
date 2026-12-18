@@ -1,0 +1,7 @@
+dependencies:
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime
+  claw_utils:
+    path: ../../foundation/claw_utils
+  settings:
+    path: ../../foundation/settings

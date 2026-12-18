@@ -1,0 +1,2 @@
+# Enable FreeRTOS trace facility without run-time stats so system.tasks works while tasks -i fails as documented.
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y

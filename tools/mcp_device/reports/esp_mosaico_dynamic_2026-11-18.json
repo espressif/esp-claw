@@ -1,0 +1,250 @@
+{
+  "generated_at": "2026-11-18T03:29:46.687120+00:00",
+  "board": "esp_mosaico",
+  "chip": "esp32s31",
+  "device_id": "4553502d4952495301001c2904d0b8e2",
+  "network_profile": "Provisioning softAP; no station credentials configured",
+  "static": {
+    "disabled": {
+      "application_bin_bytes": 4957936,
+      "application_elf_sha256": "4cd07009273cc522a30a6994e869f38bedd3cb483817a4713c8c1ce12f8281f0",
+      "sdkconfig_sha256": "bbaf83cc092072bec5cbb612e12c4aeec2e2040f83f2f660b31a3f075ef85d2e",
+      "configuration": {
+        "CONFIG_IDF_TARGET": "\"esp32s31\"",
+        "CONFIG_ESP_BOARD_NAME": "\"esp_mosaico\"",
+        "CONFIG_FREERTOS_NUMBER_OF_CORES": "2",
+        "CONFIG_CLAW_LUA_MAX_JOBS": "16",
+        "CONFIG_CLAW_LUA_MAX_CONCURRENT": "4",
+        "CONFIG_CLAW_LUA_MAX_SCRIPT_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_ARGS_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_VM_BYTES": "524288",
+        "CONFIG_CLAW_LUA_MAX_RESULT_BYTES": "131072",
+        "CONFIG_CLAW_LUA_INLINE_RESULT_BYTES": "16384",
+        "CONFIG_CLAW_LUA_LOG_BYTES": "4096",
+        "CONFIG_CLAW_LUA_RESULT_STORAGE_BYTES": "262144",
+        "CONFIG_CLAW_LUA_RESULT_TTL_SECONDS": "600",
+        "CONFIG_CLAW_LUA_DEFAULT_TIMEOUT_MS": "60000",
+        "CONFIG_CLAW_LUA_MAX_NESTED_DEPTH": "4",
+        "CONFIG_CLAW_LUA_TASK_STACK_BYTES": "16384"
+      },
+      "system_image_bytes": 3145728,
+      "system_allocated_cluster_bytes": 2682880,
+      "internal_static_bytes": 51128,
+      "sections": {
+        ".iram0.text": 103418,
+        ".dram0.data": 31088,
+        ".dram0.bss": 20040,
+        ".flash.text": 3801952,
+        ".flash.rodata": 1020900,
+        ".ext_ram.bss": 39464
+      }
+    },
+    "dynamic": {
+      "application_bin_bytes": 5025584,
+      "application_elf_sha256": "b4833e73f6ba8c299036e8d5324018557ac868bd15d9e726aa1959e059fb7fcb",
+      "sdkconfig_sha256": "844733074beee07a4019956e69824e8268a1d4ba4459c011155e450130870f70",
+      "configuration": {
+        "CONFIG_IDF_TARGET": "\"esp32s31\"",
+        "CONFIG_ESP_BOARD_NAME": "\"esp_mosaico\"",
+        "CONFIG_FREERTOS_NUMBER_OF_CORES": "2",
+        "CONFIG_APP_CLAW_MCP_SERVER": "y",
+        "CONFIG_APP_CLAW_MCP_STACK_PSRAM": "y",
+        "CONFIG_APP_CLAW_MCP_DEVELOPMENT": "y",
+        "CONFIG_CLAW_LUA_MAX_JOBS": "16",
+        "CONFIG_CLAW_LUA_MAX_CONCURRENT": "4",
+        "CONFIG_CLAW_LUA_MAX_SCRIPT_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_ARGS_BYTES": "65536",
+        "CONFIG_CLAW_LUA_MAX_VM_BYTES": "524288",
+        "CONFIG_CLAW_LUA_MAX_RESULT_BYTES": "131072",
+        "CONFIG_CLAW_LUA_INLINE_RESULT_BYTES": "16384",
+        "CONFIG_CLAW_LUA_LOG_BYTES": "4096",
+        "CONFIG_CLAW_LUA_RESULT_STORAGE_BYTES": "262144",
+        "CONFIG_CLAW_LUA_RESULT_TTL_SECONDS": "600",
+        "CONFIG_CLAW_LUA_DEFAULT_TIMEOUT_MS": "60000",
+        "CONFIG_CLAW_LUA_MAX_NESTED_DEPTH": "4",
+        "CONFIG_CLAW_LUA_TASK_STACK_BYTES": "16384"
+      },
+      "system_image_bytes": 3145728,
+      "system_allocated_cluster_bytes": 2719744,
+      "internal_static_bytes": 51128,
+      "sections": {
+        ".iram0.text": 103418,
+        ".dram0.data": 31088,
+        ".dram0.bss": 20040,
+        ".flash.text": 3858400,
+        ".flash.rodata": 1032100,
+        ".ext_ram.bss": 39472
+      }
+    }
+  },
+  "static_delta_vs_disabled": {
+    "internal_static_bytes": 0,
+    "external_bss_bytes": 8,
+    "application_bin_bytes": 67648,
+    "system_allocated_cluster_bytes": 36864
+  },
+  "state_ownership": {
+    "internal_static_mcp_mdns_input_sections": 0,
+    "external_static_entry_bytes": 8,
+    "protocol_tables_and_scratch": "Dynamically allocated in PSRAM, owned by the SDK responder; freed at shutdown.",
+    "mdns_task_control_block": "FreeRTOS WithCaps dynamically allocates its TCB in internal RAM.",
+    "task_stacks": "MCP HTTP 12288 bytes and mDNS 4096 bytes allocated in PSRAM.",
+    "synchronization": "Dynamically allocated in internal RAM; not moved to PSRAM.",
+    "shutdown": "Removing the MCP advertisement tears down the responder under the discovery mutex; later discovery restarts it."
+  },
+  "measurements": {
+    "dynamic-idle-before": {
+      "free_internal_bytes": 197487,
+      "free_spiram_bytes": 9999060,
+      "task_count": 27,
+      "http_tasks": [
+        {
+          "id": 15,
+          "name": "httpd",
+          "percent_one_core": 0.0,
+          "stack_free_min_bytes": 11356
+        },
+        {
+          "id": 20,
+          "name": "httpd",
+          "percent_one_core": 0.0,
+          "stack_free_min_bytes": 11360
+        }
+      ],
+      "http_cpu_percent_one_core": 0.0,
+      "device_cpu_busy_percent_two_cores": 1.755837025972852,
+      "sample_ms": 13205,
+      "requests": 0,
+      "observed_requests_per_second": 0.0,
+      "boot_id": 13279040380946295223,
+      "raw_evidence": "application/edge_agent/build_mosaico_memory/mcp_validation_dynamic/esp-claw-mcp-dynamic-idle-before.json"
+    },
+    "dynamic-disabled-idle": {
+      "free_internal_bytes": 199447,
+      "free_spiram_bytes": 10095136,
+      "task_count": 25,
+      "http_tasks": [
+        {
+          "id": 15,
+          "name": "httpd",
+          "percent_one_core": 0.0,
+          "stack_free_min_bytes": 11356
+        }
+      ],
+      "http_cpu_percent_one_core": 0.0,
+      "device_cpu_busy_percent_two_cores": 1.8019449818663986,
+      "sample_ms": 13135,
+      "requests": 0,
+      "observed_requests_per_second": 0.0,
+      "boot_id": 8400745225494614345,
+      "raw_evidence": "application/edge_agent/build_mosaico_memory/mcp_validation_dynamic/esp-claw-mcp-dynamic-disabled-idle.json"
+    },
+    "dynamic-idle-repeat": {
+      "free_internal_bytes": 196983,
+      "free_spiram_bytes": 10005352,
+      "task_count": 27,
+      "http_tasks": [
+        {
+          "id": 15,
+          "name": "httpd",
+          "percent_one_core": 0.0,
+          "stack_free_min_bytes": 11364
+        },
+        {
+          "id": 20,
+          "name": "httpd",
+          "percent_one_core": 0.0,
+          "stack_free_min_bytes": 11356
+        }
+      ],
+      "http_cpu_percent_one_core": 0.0,
+      "device_cpu_busy_percent_two_cores": 1.7803131343987388,
+      "sample_ms": 13118,
+      "requests": 0,
+      "observed_requests_per_second": 0.0,
+      "boot_id": 1130070578832656858,
+      "raw_evidence": "application/edge_agent/build_mosaico_memory/mcp_validation_dynamic/esp-claw-mcp-dynamic-idle-repeat.json"
+    }
+  },
+  "measured_increment_vs_disabled": [
+    {
+      "sample": "dynamic-idle-before",
+      "internal_dynamic_increment_bytes": 1960,
+      "psram_increment_bytes": 96076,
+      "extra_tasks": 2
+    },
+    {
+      "sample": "dynamic-idle-repeat",
+      "internal_dynamic_increment_bytes": 2464,
+      "psram_increment_bytes": 89784,
+      "extra_tasks": 2
+    }
+  ],
+  "measured_range": {
+    "internal_dynamic_increment_bytes": [
+      1960,
+      2464
+    ],
+    "psram_increment_bytes": [
+      89784,
+      96076
+    ],
+    "extra_tasks": 2
+  },
+  "measurement_limits": [
+    "Two idle samples of the optimized firmware and one disabled sample on the same physical board, with the same NVS/DATA and softAP configuration.",
+    "Idle heap values depend on background network/driver allocations; the reported range is observed, not a worst-case bound.",
+    "The total free-internal difference already includes static storage; static savings must not be counted a second time.",
+    "These softAP measurements are separate from the previous report on another board in station mode."
+  ],
+  "verification": {
+    "native_asan_ubsan": {
+      "status": "passed",
+      "log": "application/edge_agent/build_mosaico_memory/mcp_validation_dynamic/esp-claw-mcp-dynamic-host.log",
+      "sha256": "e12ce0032ecd2d66705379949ac5c7b3fa73bb275504ac8b4b76e1029a9226e1"
+    },
+    "mdns_allocation_rollback": {
+      "status": "passed",
+      "log": "application/edge_agent/build_mosaico_memory/mcp_validation_dynamic/esp-claw-mdns-dynamic-lifecycle.log",
+      "sha256": "239e99156ec40c0d953798f8e1397a165e08c623441c89fb36b35f858996549e"
+    },
+    "firmware_and_update_bundle": {
+      "status": "passed",
+      "log": "application/edge_agent/build_mosaico_memory/mcp_validation_dynamic/esp-claw-mcp-dynamic-build.log",
+      "sha256": "347fbf39c0b47d862f395b0ed1ccf4b4bd1f8a08b7853ec71d900517348ff6df"
+    },
+    "internal_static_and_layout": {
+      "status": "passed",
+      "log": "application/edge_agent/build_mosaico_memory/mcp_validation_dynamic/esp-claw-mcp-dynamic-board-check.log",
+      "sha256": "94643ef5edcad4154b359ce44122bc482d0b708ffe654c87f9c2f878955b3476"
+    },
+    "documentation_alignment": {
+      "status": "passed",
+      "log": "application/edge_agent/build_mosaico_memory/mcp_validation_dynamic/esp-claw-mcp-dynamic-doc-lines.log",
+      "sha256": "5ec97eef1ad1022a08078a259288e61941cc9134841c6d84ba44086f7430696a"
+    },
+    "documentation_build": {
+      "status": "passed",
+      "log": "application/edge_agent/build_mosaico_memory/mcp_validation_dynamic/esp-claw-mcp-dynamic-docs-build.log",
+      "sha256": "9d05cbe683a5d74c61e54ab0512df82efef8d2230cb5536ce910c8647b525e46"
+    }
+  },
+  "hardware": {
+    "firmware_identity_verified": true,
+    "device_status": "application/edge_agent/build_mosaico_memory/mcp_validation_dynamic/esp-claw-mcp-dynamic-verified-status.json",
+    "healthy_system_update": true,
+    "baseline_and_restore_updates_verified": true,
+    "runtime_http_and_mdns_tasks_observed": true,
+    "final_firmware_restored": true,
+    "new_firmware_network_end_to_end": "pending Wi-Fi configuration; no new upload/execution/cancellation or repeated shutdown result is claimed from USB console writes.",
+    "prior_protocol_validation": "tools/mcp_device/reports/esp_mosaico_2026-11-17.json records tests of the earlier firmware, not this image."
+  },
+  "configuration_cleanup": "User authorized initialization of this new device DATA and ESP-Claw app configuration namespace.",
+  "reproduction": [
+    "Export the pinned ESP-IDF, then run idf.py -B build_mosaico_memory build system-update-bundle from application/edge_agent.",
+    "python3 boards/espressif/esp_mosaico/mosaico.py check-build build_mosaico_memory (from application/edge_agent)",
+    "python3 application/edge_agent/boards/espressif/esp_mosaico/tools/test_mdns_dynamic.py",
+    "python3 components/lua_modules/lua_module_mcp_server/test_host/native/run_tests.py",
+    "tools/mcp_device/measure.py --iris-wrapper application/edge_agent/boards/espressif/esp_mosaico/mosaico.py --device-id DEVICE_ID --seconds 10 --report OUTPUT.json"
+  ]
+}

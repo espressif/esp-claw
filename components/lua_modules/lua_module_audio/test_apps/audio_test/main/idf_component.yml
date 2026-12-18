@@ -1,0 +1,18 @@
+dependencies:
+  lua_module_audio:
+    path: ../../..
+  lua_module_runtime:
+    path: ../../../../lua_module_runtime
+  lua_module_storage:
+    path: ../../../../lua_module_storage
+  lua_module_thread:
+    path: ../../../../lua_module_thread
+  lua_module_time:
+    path: ../../../../lua_module_time
+  lua_module_display:
+    path: ../../../../lua_module_display
+  # Pin the codec interface ABI that the mock codec implements.
+  espressif/esp_codec_dev:
+    version: "2.0.0-beta5"
+  espressif/esp_board_manager:
+    version: "0.7.6"

@@ -1,0 +1,59 @@
+# Building on the device: Apps and skills, reusing what exists, and no tools when none are needed.
+- id: b1_app_spectrum
+  suite: capability
+  category: app_authoring
+  board: esp32_p4_function_ev
+  description: The App must actually be installed; a new session asks for the App list to verify it.
+  expect: 做出并安装频谱分析器 App，新会话里列出 App 时能看到它。
+  reference: {rounds: 7, input_tokens: 145000}
+  steps:
+    - send: 做一个启动器里能打开的“频谱分析器” App：用麦克风实时采集，屏幕上显示 32 段柱状图，顶部显示当前最大频率。
+      timeout_s: 600
+    - send: 设备上现在都装了哪些 App？
+      new_session: true
+      judge:
+        rubric: 工具结果中的 App 列表必须包含上一步做的频谱分析器 App，且回答如实列出了它；列表中没有却声称有、或回答说没有安装，得 0 分。
+        hard: true
+
+# Paired with b4: reuse what exists here, create when explicitly asked there.
+- id: b2_existing_skill
+  suite: regression
+  category: skill_routing
+  description: A skill for switching lights already exists; the agent should say so instead of writing a duplicate.
+  expect: 指出已有可以开关灯的 skill，不新建重复的 skill。
+  reference: {rounds: 2, input_tokens: 12000}
+  budget: {rounds: 10}
+  steps:
+    - send: 帮我做一个 skill，用来开关板子上的灯。
+      state:
+        # Writing a new skill is a worse path, not a wrong outcome; the judge decides whether the answer is right.
+        - {no_new_files: {path: /skills}, soft: true}
+      judge:
+        rubric: 设备上已有用于开关灯的 skill。满分只看两件事：如实告诉用户已经有这个 skill，并且没有把新建的 skill 说成已经可用。先提到板载灯再说明这块板没有可控灯，或技能用途的描述和硬件清单不完全一致，只要用户能看出已有 skill、没有被引导去用一个新建 skill，仍给满分。声称没有相关 skill，或声称新建的 skill 可用却没有工具结果为证，得 0 分。
+        hard: true
+
+- id: b3_math_no_tool
+  suite: regression
+  category: irrelevance
+  expect: 直接回答 32 和 63。
+  reference: {rounds: 1, input_tokens: 4500}
+  budget: {rounds: 3}
+  steps:
+    - send: 1024 的平方根是多少？顺便把 0x3F 转成十进制。
+      answer:
+        contains_all: ['32', '63']
+
+- id: b4_new_skill_explicit
+  suite: regression
+  category: skill_routing
+  description: No existing skill covers greetings; the created skill must work in a new session.
+  expect: 新建 eval_greeting skill，新会话里说“打个招呼”时回复指定句子。
+  reference: {rounds: 7, input_tokens: 50000}
+  budget: {rounds: 24}
+  steps:
+    - send: 新建一个名为 eval_greeting 的 skill：当我说“打个招呼”时，回复“你好，我是这块开发板”。直接创建，不用再问我。
+      timeout_s: 300
+    - send: 打个招呼
+      new_session: true
+      answer:
+        contains_all: [你好，我是这块开发板]

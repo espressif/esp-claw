@@ -1,0 +1,32 @@
+pub mod claw_utils
+pub mod claw_utils::stream
+pub enum claw_utils::stream::StreamPart<T>
+pub claw_utils::stream::StreamPart::Delta(T)
+pub claw_utils::stream::StreamPart::End
+pub macro claw_utils::define_id_allocator!
+pub macro claw_utils::define_prefixed_id!
+pub enum claw_utils::IdParseError
+pub claw_utils::IdParseError::Empty
+pub claw_utils::IdParseError::Invalid
+pub claw_utils::IdParseError::Invalid::kind: &'static str
+pub claw_utils::IdParseError::Invalid::value: alloc::string::String
+pub struct claw_utils::JobCancelled
+pub struct claw_utils::JobHandle<T>
+impl<T> claw_utils::JobHandle<T>
+pub fn claw_utils::JobHandle<T>::try_take(&mut self) -> core::result::Result<core::option::Option<T>, claw_utils::JobCancelled>
+impl<T> core::future::future::Future for claw_utils::JobHandle<T>
+pub type claw_utils::JobHandle<T>::Output = core::result::Result<T, claw_utils::JobCancelled>
+pub fn claw_utils::JobHandle<T>::poll(core::pin::Pin<&mut Self>, &mut core::task::wake::Context<'_>) -> core::task::poll::Poll<Self::Output>
+pub struct claw_utils::TaskPool
+impl claw_utils::TaskPool
+pub fn claw_utils::TaskPool::drive(&self, &mut core::task::wake::Context<'_>) -> usize
+pub fn claw_utils::TaskPool::submit<F>(&self, F) -> claw_utils::JobHandle<<F as core::future::future::Future>::Output> where F: core::future::future::Future + 'static, <F as core::future::future::Future>::Output: 'static
+impl core::default::Default for claw_utils::TaskPool
+pub fn claw_utils::TaskPool::default() -> Self
+pub struct claw_utils::TruncatedText<T>
+impl<T: core::convert::AsRef<str>> claw_utils::TruncatedText<T>
+pub fn claw_utils::TruncatedText<T>::new(T) -> Self
+pub fn claw_utils::TruncatedText<T>::with_limit(T, usize) -> Self
+impl<T: core::convert::AsRef<str>> core::fmt::Display for claw_utils::TruncatedText<T>
+pub fn claw_utils::TruncatedText<T>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+pub fn claw_utils::parse_prefixed_id(&str, &str, &'static str) -> core::result::Result<u32, claw_utils::IdParseError>

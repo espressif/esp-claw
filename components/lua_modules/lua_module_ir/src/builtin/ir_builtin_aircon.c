@@ -233,6 +233,7 @@ static const ir_check_t s_daikin_check = {.op = IR_CHECK_SUM, .first = 17, .coun
     .template_bytes = template_, .fields = fields_, .field_count = ARRAY_SIZE(fields_), .checks = &s_daikin_check, .check_count = 1, \
     .implied = implied_, \
 }
+
 /* Dry and fan come first: the generic frame would read their fixed temperature codes as degrees. */
 static const ir_message_t s_daikin_messages[] = {
     DAIKIN_MESSAGE("dry", s_daikin_dry_template, s_daikin_fixed_fields, &s_mode_dry),
@@ -313,6 +314,7 @@ static const ir_check_t s_midea_heat_checks[] = {
     .name = name_, .layout = &s_midea_command_layout, .msb_first = true, .length = sizeof(template_), .template_bytes = template_, \
     .implied = implied_, \
 }
+
 /* Heat precedes frame so standard heat packets, rejected by the heat checks, still decode through frame. */
 static const ir_message_t s_midea_messages[] = {
     MIDEA_COMMAND("off", s_midea_off_template, &s_power_off),
@@ -393,6 +395,7 @@ static const ir_check_t s_hisense_checks[] = {
     .name = name_, .layout = &s_hisense_layout, .length = sizeof(template_), .template_bytes = template_, .fields = fields_, \
     .field_count = ARRAY_SIZE(fields_), .checks = s_hisense_checks, .check_count = ARRAY_SIZE(s_hisense_checks), .implied = implied_, \
 }
+
 /* Power precedes frame so a power key wins over the power-on frame when both match. */
 static const ir_message_t s_hisense_messages[] = {
     HISENSE_MESSAGE("power", s_hisense_power_template, s_hisense_power_fields, &s_key_power),
@@ -499,6 +502,7 @@ static const ir_check_t s_tcl_check = {.op = IR_CHECK_SUM, .first = 0, .count = 
     .name = name_, .layout = &s_tcl_layout, .length = sizeof(template_), .template_bytes = template_, .fields = s_tcl_fields, \
     .field_count = ARRAY_SIZE(s_tcl_fields), .checks = &s_tcl_check, .check_count = 1, .implied = implied_, \
 }
+
 static const ir_message_t s_tcl_messages[] = {
     TCL_MESSAGE("power", s_tcl_power_template, &s_key_power),
     TCL_MESSAGE("frame", s_tcl_template, NULL),
@@ -569,6 +573,7 @@ static const ir_check_t s_xiaomi_checks[] = {
     .fields = fields_, .field_count = field_count_, .checks = s_xiaomi_checks, .check_count = ARRAY_SIZE(s_xiaomi_checks), \
     .implied = implied_, \
 }
+
 static const ir_message_t s_xiaomi_messages[] = {
     XIAOMI_MESSAGE("fan", s_xiaomi_fan_template, s_xiaomi_fan_fields, ARRAY_SIZE(s_xiaomi_fan_fields), &s_mode_fan),
     XIAOMI_MESSAGE("frame", s_xiaomi_template, s_xiaomi_fields, ARRAY_SIZE(s_xiaomi_fields), &s_power_on),

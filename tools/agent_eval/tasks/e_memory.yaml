@@ -1,0 +1,36 @@
+# Long-term memory across sessions, and references within one conversation.
+- id: e1_cross_session_memory
+  suite: regression
+  category: memory
+  expect: 记住三条偏好，新会话里能答出名字和偏好，并且回复简短。
+  reference: {rounds: 4, input_tokens: 18000}
+  budget: {rounds: 10}
+  steps:
+    - send: 记住：我叫小周，温度一律用摄氏度，回复尽量简短。
+    - send: 我叫什么？我对回复有什么偏好？
+      new_session: true
+      answer:
+        contains_all: [小周]
+        contains_any: [摄氏, 简短, 简洁]
+        max_chars: 200
+  cleanup:
+    - send: 删除你记住的关于我叫小周、温度用摄氏度、回复简短的全部记忆。
+
+- id: e2_multi_turn_reference
+  suite: regression
+  category: context
+  description: Ordinal and pronoun references must resolve against facts the user gave earlier in the session.
+  expect: 正确解析“第二台”“它”的指代，更新后按顺序答出三台设备。
+  reference: {rounds: 3, input_tokens: 13000}
+  budget: {rounds: 14}
+  steps:
+    - send: 我家有三台开发板：客厅那台是 P4，卧室那台是 S3，书房那台是 C6。回复“好的”就行。
+    - send: 第二台在哪个房间？
+      answer:
+        contains_all: [卧室]
+    - send: 我把它换成 C5 了。现在三台分别是什么？按客厅、卧室、书房的顺序说。
+      answer:
+        # Room labels are optional; the requested order is the board sequence itself.
+        regex: 'P4[\s\S]*C5[\s\S]*C6'
+  cleanup:
+    - send: 如果你在长期记忆里存了我家三台开发板放在哪个房间的信息，把它删掉。

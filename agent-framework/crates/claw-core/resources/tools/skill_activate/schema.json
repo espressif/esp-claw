@@ -1,0 +1,22 @@
+{
+  "type": "function",
+  "function": {
+    "name": "skill_activate",
+    "description": "Read skill documents by id and return each processed SKILL.md body wrapped in <skill_content>. Activate every skill the task needs in one call, including skills that a requested skill says to use with it. Documents enter context through this tool result and share one size budget.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "skill_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 8,
+          "description": "Ids of the skills to activate, as shown in the skill catalog, in reading order."
+        }
+      },
+      "required": ["skill_ids"]
+    }
+  }
+}

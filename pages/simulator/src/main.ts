@@ -161,6 +161,7 @@ function renderShell(): HTMLIFrameElement {
           <section id="displayControls" class="panel-section">
             <div class="section-title">
               <span>Display</span>
+              <button id="screenshot" class="link-button" type="button" disabled>Screenshot</button>
             </div>
             <div class="resolution-row">
               <label>
@@ -270,6 +271,7 @@ function setRunning(isRunning: boolean): void {
   const previewRunButton = document.querySelector<HTMLButtonElement>('#previewRun')
   const previewLoading = document.querySelector<HTMLElement>('#previewLoading')
   const stopButton = document.querySelector<HTMLButtonElement>('#stop')
+  const screenshotButton = document.querySelector<HTMLButtonElement>('#screenshot')
   const applyResolutionButton = document.querySelector<HTMLButtonElement>('#applyResolution')
   const widthInput = document.querySelector<HTMLInputElement>('#displayWidth')
   const heightInput = document.querySelector<HTMLInputElement>('#displayHeight')
@@ -279,6 +281,7 @@ function setRunning(isRunning: boolean): void {
   previewRunButton?.toggleAttribute('hidden', !canRun)
   previewLoading?.toggleAttribute('hidden', !isPreparing)
   stopButton?.toggleAttribute('disabled', !isRunning)
+  screenshotButton?.toggleAttribute('disabled', !runtimeReady)
   applyResolutionButton?.toggleAttribute('disabled', isRunning || !runtimeReady)
   widthInput?.toggleAttribute('disabled', isRunning || !runtimeReady)
   heightInput?.toggleAttribute('disabled', isRunning || !runtimeReady)
@@ -555,6 +558,7 @@ async function main(): Promise<void> {
   const runButton = document.querySelector<HTMLButtonElement>('#run')
   const previewRunButton = document.querySelector<HTMLButtonElement>('#previewRun')
   const stopButton = document.querySelector<HTMLButtonElement>('#stop')
+  const screenshotButton = document.querySelector<HTMLButtonElement>('#screenshot')
   const applyResolutionButton = document.querySelector<HTMLButtonElement>('#applyResolution')
   const clearLogButton = document.querySelector<HTMLButtonElement>('#clearLog')
   const guideButton = document.querySelector<HTMLButtonElement>('#guideButton')
@@ -569,6 +573,24 @@ async function main(): Promise<void> {
     setStatus('Stop requested...', 'loading')
   })
   applyResolutionButton?.addEventListener('click', applyRequestedResolution)
+  screenshotButton?.addEventListener('click', async () => {
+    if (!runtime) return
+    try {
+      const shot = await runtime.captureScreenshot()
+      const link = document.createElement('a')
+      const appId = (loadedApp?.manifest.id || 'esp-claw-sim').replace(/[^A-Za-z0-9._-]/g, '_')
+      link.href = shot.dataUrl
+      link.download = `${appId}-${shot.width}x${shot.height}.png`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      appendLog(`saved screenshot ${shot.width}x${shot.height}`)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      appendLog(message, 'error')
+      setStatus(message, 'error')
+    }
+  })
   guideButton?.addEventListener('click', openGuide)
   guideOverlay?.addEventListener('click', advanceGuide)
   window.addEventListener('resize', updateGuide)

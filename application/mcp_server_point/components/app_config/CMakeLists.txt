@@ -3,7 +3,6 @@ idf_component_register(
         "app_config.c"
     INCLUDE_DIRS
         "include"
-    REQUIRES
-        app_claw
+    PRIV_REQUIRES
         settings
 )

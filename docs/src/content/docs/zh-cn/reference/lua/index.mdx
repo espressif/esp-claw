@@ -1,0 +1,32 @@
+---
+title: Lua 模块总览
+description: 设备端 Lua 模块发现方式、能力分类以及与原生服务的边界说明。
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+模块注册清单源码：<LinkToSource relativePath="application/edge_agent/main/app_lua_modules.c" />
+
+固件向 Agent 暴露 `lua_exec`、`lua_run` 与 `lua_jobs` 三个工具，所有脚本通过 `require("module")` 调用原生服务或硬件驱动。路由脚本、App、控制台与 Agent 工具共用同一原生 Lua 5.5 运行时；持久会话、网络连接、调度与队列均归应用级原生服务所有。
+
+## 查询当前设备实际可用模块
+
+不同开发板和 Kconfig 配置编译出的模块集合不同，**切勿仅凭打包文档推断模块可用**。在设备上运行：
+
+```lua
+return require("runtime").modules()
+```
+
+返回结果给出当前设备实际注册的模块名、类型与内置文档路径（可用 `require("sh").run("cat " .. path)` 读取，按当前任务按需加载）。
+
+## 参考文档导航
+
+| 文档 | 内容 |
+| --- | --- |
+| [Lua 运行时与标准库规格](@lang/reference/lua/runtime) | 3 个模型工具规格、高危操作审批、Lua 5.5 标准库限制、结果引用与硬件归属规则 |
+| [模块 API 参考（全部 50 个模块）](@lang/reference/lua/modules/) | 直接从仓库 `components/lua_modules/*/README.md` 同步生成的各模块与驱动完整 API |
+| [开发自定义 Lua 模块](@lang/develop/extend-lua-module) | C 绑定注册、上下文注入、大内存分配与验证契约 |
+
+## 安全边界说明
+
+Kconfig 模块选择是启动时的全局可用性设置，**不是按 Skill 授权，也不构成针对恶意代码的 OS 级沙箱**。执行隔离依靠宿主注入的身份上下文、截止时间、路径策略、HTTP 主机白名单与高危操作审批，详情见 [安全与权限边界](@lang/develop/architecture/security-model)。

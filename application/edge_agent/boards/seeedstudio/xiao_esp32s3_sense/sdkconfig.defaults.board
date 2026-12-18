@@ -17,8 +17,8 @@ CONFIG_SPIRAM_SPEED_80M=y
 # Put WiFi station / LwIP buffers in PSRAM to free ~50 KB of internal RAM.
 CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 
-# FreeRTOS task stacks tagged CLAW_TASK_STACK_PREFER_PSRAM (claw_core,
-# claw_memory, claw_event_router, cap_system, cap_scheduler, cap_im_*,
+# FreeRTOS task stacks tagged CLAW_TASK_STACK_PREFER_PSRAM (agent runtime,
+# claw_event_router, cap_system, cap_scheduler, cap_im_*,
 # cap_lua, ...) must be allowed to use external memory. OCT PSRAM keeps
 # the stack accessible while flash cache is disabled, so leave the default y.
 # Do NOT set CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=n (CoreS3 disables it
@@ -47,9 +47,9 @@ CONFIG_CAMERA_OV2640=y
 CONFIG_CAMERA_OV2640_AUTO_DETECT_DVP_INTERFACE_SENSOR=y
 CONFIG_CAMERA_OV2640_DVP_JPEG_640X480_25FPS=y
 CONFIG_CAMERA_OV2640_DVP_DEFAULT_FMT_JPEG_640X480_25FPS=y
-CONFIG_APP_CLAW_LUA_MODULE_CAMERA=y
+CONFIG_APP_LUA_MODULE_CAMERA=y
 
 # Audio: bare PDM microphone on I2S0 (no codec IC, internal/dummy ADC)
 CONFIG_ESP_BOARD_PERIPH_I2S_SUPPORT=y
 CONFIG_CODEC_DATA_ADC_SUPPORT=y
-CONFIG_APP_CLAW_LUA_MODULE_AUDIO=y
+CONFIG_APP_LUA_MODULE_AUDIO=y

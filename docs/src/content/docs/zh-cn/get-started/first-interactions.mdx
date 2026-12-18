@@ -1,0 +1,150 @@
+---
+title: 上手体验
+description: 通过聊天、联网搜索、Skills、记忆、会话、定时任务和 Chat Coding 体验 ESP-Claw。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import { LinkButton } from 'starlight-theme-nova/components';
+
+<Aside type="tip">
+   带屏设备可通过屏幕状态判断 Wi-Fi 连接；无屏设备可通过 [Web 控制台](@lang/guides/web-console) 或串口 [Console CLI](@lang/reference/console-cli) 确认 IP 与联网状态。
+</Aside>
+
+你可以通过已配置的 **Telegram / QQ Bot / 飞书 / 微信 ClawBot**，或直接打开局域网 [Web 控制台](@lang/guides/web-console) 与 ESP-Claw 对话：
+- 未收到回复？查看 [常见问题与故障排查](@lang/guides/troubleshooting#通过-im-发送的消息没有响应)。
+- 想通过串口调试？查看 [Console CLI](@lang/reference/console-cli)。
+
+<video src="https://dl.espressif.com/AE/ESP-Claw/demo-selfintro.webm" autoplay loop muted playsinline controls></video>
+
+## 聊天与答疑
+
+你可以像与人聊天一样，直接向 ESP-Claw 提问：
+
+- 你好，介绍一下你当前有哪些能力？
+- 帮我计算：12% 年化利率下，10000 元 3 年后会变成多少钱？
+
+ESP-Claw 支持自然语言理解、基础问答、计算与任务协助。
+
+<video src="https://dl.espressif.com/AE/ESP-Claw/demo-apy.webm" autoplay loop muted playsinline controls></video>
+
+## 联网搜索
+
+配置搜索引擎后，ESP-Claw 可以检索最新在线信息与网页内容：
+
+- 最近有什么 AI 新闻？
+- 访问 `https://github.com/espressif/esp-claw` 看看最新进展
+
+除了普通搜索外，它还能抓取网页内容并进行总结分析。
+
+<video src="https://dl.espressif.com/AE/ESP-Claw/demo-search.webm" autoplay loop muted playsinline controls></video>
+
+## 云端 Skills
+
+ESP-Claw 支持从 Skills Lab 获取并安装新的 Skills，为 Agent 提供可复用的说明与工作流程。
+
+<video src="https://dl.espressif.com/AE/ESP-Claw/demo-skills-lab.webm" autoplay loop muted playsinline controls></video>
+
+### 获取与安装云端 Skills
+
+- 你能获取一些云端技能吗？
+- 安装天气技能 / 安装 GPIO 控制技能
+
+安装成功后，Agent 会在后续任务中自动发现该 Skill 并按需读取其说明。配套脚本依赖设备固件中已启用的 Lua 模块；安装 Skill 不会新增底层权限或硬件驱动。
+
+## 记忆系统
+
+ESP-Claw 支持结构化长期记忆与硬件上下文记录，详情见 [人设、记忆与会话](@lang/guides/memory-and-persona)。
+
+<video src="https://dl.espressif.com/AE/ESP-Claw/demo-memory.webm" autoplay loop muted playsinline controls></video>
+
+### 用户记忆
+
+- 我叫 xxx，记住我
+- 我喜欢喝黑咖啡
+
+### 硬件记忆
+
+- 我在你的 GPIO4 上接了 WS2812 灯带，记下来
+- 温湿度传感器接在 I2C0
+
+这些事实会在后续对话中被自动召回使用。
+
+## 会话管理
+
+### 打断当前会话
+
+任务运行中直接发送：
+- `停止` / `取消` / `不用了`
+
+即可中止当前执行流程。
+
+### 多会话隔离
+
+使用 `/session` 查看会话列表，用 `/session new` 创建新会话，用于隔离不同项目或测试场景。
+
+## 定时任务
+
+ESP-Claw 支持周期任务与单次提醒调度。
+
+<video src="https://dl.espressif.com/AE/ESP-Claw/demo-command.webm" autoplay loop muted playsinline controls></video>
+
+- **周期触发**：`每隔五分钟发一条消息给我`、`每天早上 8 点总结传感器状态发给我`、`每个工作日 8:30 在屏幕上显示喝水提醒`
+- **单次触发**：`明天上午十点提醒我开会`
+
+聊天回复中的任务 ID 可用于查询已保存的计划，也可以让 Agent 手动触发一次以验证执行效果。
+
+## 自动化规则与快捷命令
+
+### 本地快捷命令
+
+快捷命令命中规则后直接触发本地 Lua 脚本，无需唤醒大模型，响应更快、离线可用：
+
+- `添加自动化规则：下次我说“观影模式”时，立刻把灯光调成蓝色`
+
+若仍希望大模型继续回复，可将自定义规则放在默认消息规则之前并保持事件继续向下匹配（不启用 `consume_on_match`）。
+
+### 开机自启动
+
+你也可以让设备启动后自动运行特定工作流（如传感器监控、MQTT 连接或屏幕动画），适用于长期无人值守场景，进阶写法见 [自动化规则与定时任务](@lang/guides/automation-and-rules)。
+
+## Chat Coding（聊天造物）最佳实践
+
+<video src="https://dl.espressif.com/AE/ESP-Claw/demo-monalisa.webm" autoplay loop muted playsinline controls></video>
+
+通过自然语言与 ESP-Claw 协作开发功能时，遵循以下 5 条原则效果最好：
+
+### 1. 意图优先，而非语法优先
+
+专注描述“要实现什么功能、如何交互、设备如何响应”，而不是替它写底层逻辑（例如说*“当人体传感器检测到人时自动亮灯”*，而不是*“帮我写一个 while(1) GPIO 轮询”*）。
+
+### 2. 先跑通，再优化
+
+先让 ESP-Claw 构建最小可运行版本，看到实际效果后再逐步迭代界面、性能和异常边界。
+
+### 3. 保持反馈循环
+
+```text
+描述目标 → AI 生成功能 → 观察实际运行结果 → 给出具体现象反馈 → 迭代优化
+```
+
+出现偏差时，主动反馈屏幕显示效果、报错提示或行为差异，Agent 会结合任务日志大幅提升修复准确率。
+
+### 4. 学会拆分任务
+
+复杂应用建议分步提出，例如：`1. 先点亮屏幕 → 2. 再接入触摸 → 3. 再做 UI 布局 → 4. 最后接入联网数据`。
+
+### 5. 明确硬件能力边界
+
+| 功能 | 是否可直接实现 |
+| --- | --- |
+| GPIO 控制与本地自动化 | ✅ |
+| 摄像头拍照与视觉分析 | 取决于硬件与模型是否支持视觉 |
+| 本地运行大型语言模型 | ❌（ESP32 算力/内存不适用） |
+| 云端大模型 + 边缘控制协同 | ✅ |
+
+不确定某项能力是否具备时，直接问它：*“你当前支持哪些能力？能访问哪些硬件资源？”*
+
+## 下一步
+
+<LinkButton href="@lang/guides/web-console">探索 Web 控制台</LinkButton>
+<LinkButton href="@lang/guides/lua-scripting" variant="secondary">学习 Lua 脚本与扩展</LinkButton>

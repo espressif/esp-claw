@@ -1,0 +1,5 @@
+dependencies:
+  lua_module_storage:
+    path: ../../..
+  lua_module_system:
+    path: ../../../../lua_module_system

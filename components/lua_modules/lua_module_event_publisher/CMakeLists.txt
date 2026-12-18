@@ -4,7 +4,7 @@ idf_component_register(
     INCLUDE_DIRS
         "src"
     REQUIRES
-        cap_lua
-        claw_event_router
+        claw_lua_runtime
+        lua_module_router
         esp_timer
 )

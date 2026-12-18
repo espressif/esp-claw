@@ -1,0 +1,76 @@
+---
+title: 模型、IM 与搜索配置
+description: 配置大模型供应商、即时通讯渠道（微信/QQ/飞书/Telegram）与联网搜索引擎。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+ESP-Claw 的模型、IM 通道与搜索引擎均支持通过 [Web 控制台](@lang/guides/web-console) 在运行时修改并持久化到 NVS，无需重新编译固件。
+
+## 大模型（LLM）配置
+
+ESP-Claw 支持 **OpenAI 兼容 API** 与 **Anthropic 兼容 API** 两种后端协议，内置 OpenAI、阿里云百炼、Anthropic、DeepSeek 等常见供应商预设，也支持自定义 Base URL。
+
+### 推荐模型
+
+ESP-Claw 的自编程、多步骤工具组合与自动化规则生成依赖较强的推理与 Tool Calling 能力，推荐选用与以下同等级或更优的模型：
+
+- `gpt-5.4`（OpenAI）
+- `qwen3.6-plus`（阿里云百炼）
+- `claude-sonnet-4-6`（Anthropic）
+- `deepseek-v4-pro`（DeepSeek）
+
+<Aside type="note" title="ESP-Mosaico 的 Trial 预设">
+  启用 Trial 的 ESP-Mosaico 固件在尚无已保存 LLM 配置时默认使用 `device-chat`，联网后通过设备认证获取并自动刷新临时令牌，无需填写 API Key。手动切换到 Trial 并保存会清除原有的 API Key；如未开通或认证失败，请切换为自有供应商并填写 API Key。
+</Aside>
+
+### 获取模型列表与高级选项
+
+- 在 Web 控制台填入 API Key 后点击「获取模型」，可实时拉取供应商可用模型；也可直接手动输入模型 ID。
+- 若更换了 Base URL、后端类型或鉴权方式，需重新输入 API Key。
+- 若使用多模态图像理解能力，请确认所选模型支持视觉输入，并在高级选项中开启「支持视觉输入」。
+
+<Aside type="tip" title="自定义 Base URL 格式规范">
+  自定义供应商时，Base URL 应保留到版本号为止（即 `/chat/completions` 或 `/messages` **之前**的部分），且**不要以 `/` 结尾**：
+
+  ```text
+  https://api.openai.com/v1/chat/completions  →  https://api.openai.com/v1
+  https://api.anthropic.com/v1/messages       →  https://api.anthropic.com/v1
+  https://api.deepseek.com/chat/completions   →  https://api.deepseek.com
+  ```
+</Aside>
+
+## 即时通讯（IM）渠道配置
+
+设备支持同时启用多个 IM 平台，各渠道独立热更新，关闭后自动释放后台连接资源。
+
+| 平台 | 接入方式 | 关键配置项 | 参考入口 |
+| --- | --- | --- | --- |
+| **微信 ClawBot** | 扫码授权 | Web 控制台点击「生成二维码」并使用微信扫一扫 | 默认内置官方接入域名 |
+| **QQ Bot** | 机器人凭据 | `App ID`、`App Secret` | [QQ 开放平台](https://q.qq.com/qqbot/openclaw/login.html) |
+| **飞书** | 企业自建应用 | `App ID`、`App Secret` | [飞书智能体应用](https://open.feishu.cn/page/launcher?from=backend_oneclick) |
+| **Telegram** | Bot Token | `Bot Token` | [@BotFather](https://t.me/botfather) |
+
+- **微信高级地址**：默认 `https://ilinkai.weixin.qq.com` 与 CDN `https://novac2c.cdn.weixin.qq.com/c2c`，通常无需修改。
+- **飞书卡片审批**：若需在飞书中通过消息卡片按钮批准重启、格式化等高危操作，请在飞书应用后台开启卡片交互回调 `card.action.trigger`（参考[飞书文档](https://open.feishu.cn/document/feishu-cards/configuring-card-interactions)）。暂不支持 Lark 国际版。
+
+## 联网搜索与 HTTP 白名单
+
+### 搜索引擎
+
+ESP-Claw 通过 `web_search` 模块为 Agent 提供联网检索能力，目前支持：
+- **Tavily**：前往 [Tavily Quickstart](https://docs.tavily.com/documentation/quickstart) 获取 API Key（提供免费额度，推荐优先尝试）。
+- **Bocha（博查）**：前往 [博查开放平台](https://open.bochaai.com/) 获取 API Key。
+- **Brave Search**：前往 [Brave API 文档](https://api-dashboard.search.brave.com/documentation/guides/authentication) 获取 API Key。
+
+切换服务商时会保留其它服务商已保存的 Key；当前所选服务商缺少 Key 或请求失败时，不会自动回退到其它服务商。
+
+### HTTP 出站白名单
+
+Lua `http` 模块和脚本发起外部请求时受宿主 HTTP 策略约束，可在「网络和搜索设置」中配置允许访问的主机名或 IP 白名单（支持通配符 `*`，填写单独 `*` 表示允许全部域名/IP）。
+
+## 生效时机
+
+- **LLM / 搜索 / HTTP 策略**：保存后对**下一次**请求立即生效；正在进行中的调用沿用原快照。
+- **IM 渠道**：保存后各渠道独立重连或关闭生效。
+- **编译期模块依赖**：若当前固件未在 Kconfig 中编入 `http` 或 `web_search` 模块，配置会保存为 `saved`（未启用）状态，需重新编译启用对应模块后方可使用。

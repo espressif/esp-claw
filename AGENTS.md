@@ -1,154 +1,47 @@
-# Agents.md
+# AGENTS.md
 
-This file provides guidance to agents when working with code in this repository.
+ESP-Claw is an ESP-IDF firmware project for running an AI agent framework on Espressif IoT devices. This file holds the rules every task needs; read a linked guide only when the task touches its topic.
 
-## Project Overview
+## Repository Map
 
-ESP-Claw is an ESP-IDF firmware project for running an AI agent framework on Espressif IoT devices. The main application is `application/edge_agent/`; reusable firmware components live under `components/`. The repo also contains board definitions, build-time FATFS content, documentation, and the embedded device settings UI.
+| Path | Contents |
+| --- | --- |
+| `application/edge_agent/` | Main firmware: `main/` composition root, `boards/`, `fatfs_image/`, app-local components (`app_config`, `http_server` and its settings UI) |
+| `application/mcp_server_point/` | Standalone MCP server application |
+| `agent-framework/` | Rust Agent runtime, exposed to firmware through `claw_agent.h` |
+| `components/` | Reusable firmware components grouped by responsibility; Lua modules and their native services live in `components/lua_modules/` |
+| `docs/` | End-user docs site (zh-cn and en) |
+| `pages/architecture/` | LikeC4 architecture models |
+| `tools/` | Host-side developer tools |
 
-## Development Commands
+## Rules for Every Task
 
-Export ESP-IDF before firmware work:
-
-```bash
-. $IDF_PATH/export.sh
-```
-
-Generate board manager files and build from the app directory:
-
-```bash
-cd application/edge_agent
-idf.py bmgr -c ./boards -b esp32_S3_DevKitC_1
-idf.py build
-idf.py flash monitor
-```
-
-Docs site:
-
-```bash
-cd docs
-pnpm install
-pnpm build
-pnpm dev
-```
-
-Embedded settings UI:
-
-```bash
-cd application/edge_agent/components/http_server/frontend_source
-pnpm build
-pnpm typecheck
-```
-
-## High-Level Architecture
-
-### Boot and Runtime Flow
-
-The main entry point is `application/edge_agent/main/main.c`. 
-
-### Core Data Flow
-
-1. IM channels, scheduler jobs, Lua scripts, startup hooks, or CLI commands publish events or submit requests.
-2. `claw_event_router` matches events against the DATA root's `router_rules/router_rules.json` and can call capabilities, run scripts, run the agent, send messages, emit events, or drop events.
-3. `claw_core` builds context from memory, session history, skills, and other providers; calls the configured LLM backend; executes capability tool calls; persists context; and returns responses.
-4. Outbound messages are routed back through registered IM bindings or local/web channels.
-
-## Key Subsystems
-
-- **Application shell** (`application/edge_agent/main/main.c`, `components/common/app_claw/`): boot flow, storage paths, capability registration, Lua module registration, CLI, and agent startup.
-- **Agent core** (`components/claw_modules/claw_core/`): request queue, context building, LLM backend runtime, tool-call loop, media inference, interrupts, context persistence, and response delivery.
-- **Event router** (`components/claw_modules/claw_event_router/`): declarative event routing and actions backed by router rules in FATFS.
-- **Capability registry** (`components/claw_modules/claw_cap/`): common registration and dispatch layer for model-callable capabilities.
-- **Capabilities** (`components/claw_capabilities/`): concrete agent capabilities such as Lua execution, files, IM platforms, MCP, skill management, router management, scheduler, session management, time, HTTP requests, web search, system, and LLM inspection.
-- **Memory** (`components/claw_modules/claw_memory/`): session history, profile/long-term memory providers, memory persistence, request gating, and stage notes.
-- **Skills** (`components/claw_modules/claw_skill/`, component `skills/` directories): user-facing skill documents and activation state.
-- **Apps** (`components/common/app_registry/`, SYSTEM/DATA `apps/` directories): standalone Lua App packages consumed by the System UI Launcher.
-- **Lua modules** (`components/lua_modules/`): Lua drivers and higher-level modules for hardware, media, HTTP server, storage, threading, JSON, board manager, and capability calls.
-- **Board manager** (`application/edge_agent/boards/`): board metadata, peripheral YAML, board setup code, board defaults, optional local components, and optional board FATFS overlays.
-- **FATFS images** (`application/edge_agent/fatfs_image/`): build-time source trees for the read-only SYSTEM image and writable DATA seed image.
-- **HTTP config service** (`application/edge_agent/components/http_server/`): local device configuration server and embedded frontend.
-
-### Runtime Path Rules
-
-The firmware uses two logical filesystem roots, configured at boot through `claw_paths`:
-
-- `CLAW_PATH_SYSTEM` is mounted at `/system`. It is read-only and contains firmware-baked skills, App packages, built-in Lua modules, Lua docs/tests, board image overlays, and `.recovery` seed files.
-- `CLAW_PATH_DATA` is the writable storage root. It is `/fatfs` when flash storage is used, or the board-manager SD card mount point when an SD card is available.
-- Never hard-code `/fatfs` for writable paths in reusable code or docs. Use `claw_paths_join(CLAW_PATH_DATA, ...)` in C and `storage.get_root_dir()` plus `storage.join_path(...)` in Lua.
-- Firmware-baked skill scripts must be referenced with `{CUR_SKILL_DIR}/scripts/...` inside `SKILL.md`; do not write fixed `/fatfs/skills/...` paths.
-- Runtime-installed/user skills live under the DATA root's `skills/`. Firmware-baked skills live under `/system/skills/`; the skill registry scans both, with DATA skills taking priority when ids conflict.
-- Runtime Apps live under the DATA root's `apps/`. Firmware-baked Apps live under `/system/apps/`; Apps and Skills must not own or reference each other's files.
-- Router rules, scheduler rules, memory, sessions, inbox, and user-generated files live under DATA. Recovery defaults are stored under `/system/.recovery` and copied into DATA only when missing.
-- Built-in Lua libraries are staged under `/system/scripts/builtin/lib`; generated Lua module docs/tests are bundled into the `builtin_lua_modules` skill and should be accessed via that skill's `{CUR_SKILL_DIR}` paths.
-- Board-specific `boards/<vendor>/<board>/fatfs_image/` content overlays the SYSTEM image at build time. Board image content does not target DATA and hidden board folders are not considered.
-- Lua module `components/lua_modules/<module>/fs_image/` content is also overlaid onto the SYSTEM image (see the Lua module spec). For example, IR JSON protocols (codesets) ship in `/system/ir/protocols.jsonl`, and user `<id>.json` files in the DATA root's `ir/protocols/` take priority.
-
-## Project-Specific Notes
-
-- Architecture constraints: [`design.md`](.agents/design.md)
-- docs guide: [`docs.md`](.agents/docs.md)
-- Common gotchas: [`gotchas.md`](.agents/gotchas.md)
-- Specs and package contracts:
-  - Lua module spec: [lua-module-spec.md](.agents/spec/lua-module-spec.md)
-  - Skill package spec shared with the device Agent: [skill-package-spec.md](components/common/skill_builder/skills/skill_creator/references/skill-package-spec.md)
-  - Component Skill build rules: [COMPONENT_SKILL_BUILD.md](components/common/skill_builder/COMPONENT_SKILL_BUILD.md)
-  - App package spec shared with the device Agent: [app-package-spec.md](components/claw_capabilities/cap_app_mgr/skills/app_creator/references/app-package-spec.md)
-
-## General Engineering Rules
-
-- Use modular design. Each module should have clear responsibilities, ownership, and boundaries.
-- Keep source files under 1500 lines where practical; split files by responsibility when they grow beyond that.
-- Keep functions focused and reviewable; split large functions instead of adding deeply nested branches.
-- Avoid magic numbers and magic strings. Use named constants, enums, macros, Kconfig options, or shared config keys.
-- Prefer explicit ownership and explicit data flow over hidden global state.
-- Keep public headers small and avoid exposing private implementation details.
-- Avoid circular dependencies between components and modules.
+- Use modular design with clear responsibilities, ownership, and boundaries; avoid circular dependencies, and components never depend on an application.
+- Every runtime state belongs to an object instance; prefer explicit ownership and data flow over hidden global state, and protect shared mutable state with documented ownership or synchronization.
 - Check return values, handle allocation failures, and clean up partially initialized resources.
-- Protect shared mutable state with documented ownership or synchronization.
+- Avoid magic numbers and strings; use named constants, enums, macros, Kconfig options, or shared config keys.
+- Keep source files under 1500 lines where practical and functions focused.
+- READMEs describe the current state only; do not record work-in-progress notes, change history, or debugging steps in them.
+- Add only tests with lasting, general value; do not add one-off tests that merely pin a single change.
+- Before committing, remove temporary code, debug output, stray files, and stale documentation.
+- Never hard-code `/fatfs`; writable paths go through `CLAW_PATH_DATA`.
+- Keep `agent-framework/crates/claw-core/` changes narrow; prefer a native service, Lua module, skill or router rule.
+- Firmware changes must at least build the affected board configuration.
 
-## Code Style
+## Read When
 
-- Implement the module in ESP-IDF using C-style object-oriented design, not C++.
-- Represent each module as an object with an opaque handle: typedef struct xxx_t *xxx_handle_t.
-- The header should expose only the handle, config, events, callbacks, and public APIs.
-- Define struct xxx_t only in the .c file to store object state and resources.
-- Use ESP-IDF-style APIs: xxx_create/delete/start/stop/read/write/set/get.
-- Use xxx_handle_t handle as the first parameter of object methods.
-- Prefer esp_err_t as the return type for public APIs.
-- Use const xxx_config_t *config as create input and xxx_handle_t *ret_handle as output.
-- Resources must be allocated in create and fully released in delete.
-- Internal resources may include memory, GPIO, I2C, SPI, timers, tasks, queues, and mutexes.
-- Protect shared state with mutexes or semaphores when accessed by multiple tasks.
-- Register callbacks with xxx_register_cb(), using handle, event, and user_ctx.
-- For polymorphism, use an xxx_ops_t function pointer table and put base struct as the first member.
+| Task | Guide |
+| --- | --- |
+| Building, flashing, versioning or tagging releases, or running any test | [build-and-test.md](.agents/build-and-test.md) |
+| Changing services, ownership, module boundaries, event flow, or settings | [architecture.md](.agents/architecture.md) |
+| Adding image files, choosing runtime paths, or referencing files from skills, Apps or Lua | [filesystem.md](.agents/filesystem.md) |
+| Writing C | [c.md](.agents/coding_styles/c.md) |
+| Writing Rust | [rust.md](.agents/coding_styles/rust.md) |
+| Adding or changing a Lua module or driver | [lua-module-spec.md](.agents/spec/lua-module-spec.md) |
+| Writing a skill | [skill-package-spec.md](components/build_support/skill_builder/skills/skill_creator/references/skill-package-spec.md), [COMPONENT_SKILL_BUILD.md](components/build_support/skill_builder/COMPONENT_SKILL_BUILD.md) |
+| Writing a Lua App | [app-package-spec.md](components/lua_modules/lua_module_app/skills/app_creator/references/app-package-spec.md) |
+| Changing user-visible behavior or docs | [docs.md](.agents/docs.md) |
 
-## Memory Allocation and Release
+## Maintaining This File
 
-- All runtime states must belong to a certain object instance.
-- Avoid creating local variables larger than 128 bytes on task stacks; 
-- Pre-allocated buffers, memory pools or ring buffers should be used in high-frequency scenarios.
-
-## Testing
-
-- Firmware changes should at minimum run `idf.py build` for the affected board configuration after exporting ESP-IDF and generating board manager config.
-- Component test apps live under `components/claw_modules/*/test_apps/`.
-- Lua module tests live beside modules under `components/lua_modules/<module>/test/` with descriptive names such as `json_roundtrip.lua`.
-- Embedded frontend changes should run `cd application/edge_agent/components/http_server/frontend_source && pnpm build` and `pnpm typecheck`.
-
-## Common File Locations
-
-- App entry point: `application/edge_agent/main/main.c`
-- Capability registration: `components/common/app_claw/app_capabilities.c`
-- Lua module registration: `components/common/app_claw/app_lua_modules.c`
-- App config schema/storage: `application/edge_agent/components/app_config/`
-- Board definitions: `application/edge_agent/boards/`
-
-## AGENTS.md Best-Practice Notes
-
-Use this file as a compact router, not an encyclopedia.
-
-- Keep instructions specific to this repository and this documentation workflow.
-- Prefer exact file paths and commands over broad principles.
-- Point agents to the right source files instead of duplicating long architecture explanations here.
-- Document boundaries and exceptions explicitly, especially when "do not create a page by default" is the expected behavior.
-- Update this guide when the docs workflow changes; stale agent docs are worse than missing prose.
+Keep only rules that apply to every task plus the routing table; put topic details in `.agents/` and add a row here. Update the guides when a workflow changes; stale agent docs are worse than missing prose.

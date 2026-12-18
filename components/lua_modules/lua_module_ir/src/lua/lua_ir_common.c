@@ -18,7 +18,9 @@
 static bool listed(const char *key, const char *const *list, size_t count)
 {
     for (size_t i = 0; i < count; ++i) {
-        if (!strcmp(key, list[i])) return true;
+        if (!strcmp(key, list[i])) {
+            return true;
+        }
     }
     return false;
 }
@@ -28,18 +30,26 @@ static int32_t read_value(lua_State *L, int index, ir_field_id_t id, const char 
     const ir_field_info_t *info = ir_field_info(id);
     int32_t value = 0;
     if (info->type == IR_FIELD_TYPE_BOOL) {
-        if (!lua_isboolean(L, index)) luaL_error(L, "%s: %s must be a boolean", context, info->name);
+        if (!lua_isboolean(L, index)) {
+            luaL_error(L, "%s: %s must be a boolean", context, info->name);
+        }
         value = lua_toboolean(L, index);
     } else if (info->type == IR_FIELD_TYPE_ENUM) {
-        if (lua_type(L, index) != LUA_TSTRING || ir_field_enum_value(id, lua_tostring(L, index), &value) != ESP_OK) luaL_error(L, "%s: invalid %s", context, info->name);
+        if (lua_type(L, index) != LUA_TSTRING || ir_field_enum_value(id, lua_tostring(L, index), &value) != ESP_OK) {
+            luaL_error(L, "%s: invalid %s", context, info->name);
+        }
     } else if (info->type == IR_FIELD_TYPE_DECI) {
         double scaled = lua_type(L, index) == LUA_TNUMBER ? lua_tonumber(L, index) * DECI_SCALE : NAN;
         double rounded = round(scaled);
-        if (!(fabs(scaled - rounded) <= DECI_EPSILON) || rounded < INT32_MIN || rounded > INT32_MAX) luaL_error(L, "%s: %s must be a number with at most one decimal", context, info->name);
+        if (!(fabs(scaled - rounded) <= DECI_EPSILON) || rounded < INT32_MIN || rounded > INT32_MAX) {
+            luaL_error(L, "%s: %s must be a number with at most one decimal", context, info->name);
+        }
         value = (int32_t)rounded;
     } else {
         int64_t v = lua_isinteger(L, index) ? (int64_t)lua_tointeger(L, index) : (int64_t)INT32_MAX + 1;
-        if (v < INT32_MIN || v > INT32_MAX) luaL_error(L, "%s: %s must be a 32-bit integer", context, info->name);
+        if (v < INT32_MIN || v > INT32_MAX) {
+            luaL_error(L, "%s: %s must be a 32-bit integer", context, info->name);
+        }
         value = (int32_t)v;
     }
     return value;
@@ -52,7 +62,9 @@ void lua_ir_values_read(lua_State *L, int index, const char *context, ir_values_
     memset(values, 0, sizeof(*values));
     lua_pushnil(L);
     while (lua_next(L, index) != 0) {
-        if (lua_type(L, -2) != LUA_TSTRING) luaL_error(L, "%s: field names must be strings", context);
+        if (lua_type(L, -2) != LUA_TSTRING) {
+            luaL_error(L, "%s: field names must be strings", context);
+        }
         const char *key = lua_tostring(L, -2);
         ir_field_id_t id;
         if (ir_field_find(key, &id) == ESP_OK) {
@@ -82,7 +94,9 @@ void lua_ir_value_push(lua_State *L, ir_field_id_t id, int32_t value)
 void lua_ir_values_write(lua_State *L, const ir_values_t *values)
 {
     for (unsigned i = 0; i < IR_FIELD_COUNT; ++i) {
-        if (!ir_values_has(values, (ir_field_id_t)i)) continue;
+        if (!ir_values_has(values, (ir_field_id_t)i)) {
+            continue;
+        }
         lua_ir_value_push(L, (ir_field_id_t)i, values->value[i]);
         lua_setfield(L, -2, ir_field_info((ir_field_id_t)i)->name);
     }

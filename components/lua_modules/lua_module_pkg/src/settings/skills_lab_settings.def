@@ -1,0 +1,3 @@
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(skills_lab_token, SKILLS_LAB_TOKEN_SIZE, "", SETTINGS_TEXT, SETTINGS_SECRET, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(skills_lab_account, SKILLS_LAB_ACCOUNT_SIZE, "", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)

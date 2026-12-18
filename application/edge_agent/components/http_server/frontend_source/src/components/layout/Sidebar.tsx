@@ -2,17 +2,20 @@ import {
   Activity,
   Blocks,
   Bot,
+  CalendarClock,
   DatabaseZap,
   Folder,
   MessageSquareCode,
   MessagesSquare,
+  Route,
   Search,
   Settings,
-  SquareFunction,
   WifiPen,
+  Workflow,
 } from 'lucide-solid';
 import { createMemo, createSignal, For, Show, type Component } from 'solid-js';
 import { t } from '../../i18n';
+import { appStatus } from '../../state/config';
 import { isDirty, type TabId } from '../../state/dirty';
 import { StatusSummary } from './StatusBar';
 
@@ -25,10 +28,14 @@ const IconLlm: Component = () => <Bot class={iconClass} />;
 const IconIm: Component = () => <MessageSquareCode class={iconClass} />;
 const IconSearch: Component = () => <Search class={iconClass} />;
 const IconMemory: Component = () => <DatabaseZap class={iconClass} />;
-const IconCaps: Component = () => <Blocks class={iconClass} />;
-const IconSkills: Component = () => <SquareFunction class={iconClass} />;
+const IconServices: Component = () => <Blocks class={iconClass} />;
 const IconFiles: Component = () => <Folder class={iconClass} />;
 const IconWebIm: Component = () => <MessagesSquare class={iconClass} />;
+const IconAutomation: Component = () => <Workflow class={iconClass} />;
+const IconSchedules: Component = () => <CalendarClock class={iconClass} />;
+const IconRules: Component = () => <Route class={iconClass} />;
+
+type AutomationService = 'router' | 'scheduler';
 
 export type LeafNode = {
   kind: 'leaf';
@@ -40,16 +47,19 @@ export type LeafNode = {
     | 'navIm'
     | 'navWebReq'
     | 'navMemory'
-    | 'navCapabilities'
-    | 'navLuaModules'
+    | 'navServices'
+    | 'navSchedules'
+    | 'navRules'
     | 'navFiles'
     | 'navWebIm';
   icon: Component;
+  /** Hidden unless the firmware reports this compiled service. */
+  requires?: AutomationService;
 };
 export type GroupNode = {
   kind: 'group';
   id: string;
-  labelKey: 'navSystemSettings';
+  labelKey: 'navSystemSettings' | 'navAutomation';
   icon: Component;
   children: LeafNode[];
 };
@@ -71,12 +81,27 @@ export const NAV_TREE: NavNode[] = [
   },
   { kind: 'leaf', id: 'memory', labelKey: 'navMemory', icon: IconMemory },
   { kind: 'leaf', id: 'webim', labelKey: 'navWebIm', icon: IconWebIm },
-  { kind: 'leaf', id: 'capabilities', labelKey: 'navCapabilities', icon: IconCaps },
-  { kind: 'leaf', id: 'skills', labelKey: 'navLuaModules', icon: IconSkills },
+  {
+    kind: 'group',
+    id: 'automation',
+    labelKey: 'navAutomation',
+    icon: IconAutomation,
+    children: [
+      { kind: 'leaf', id: 'schedules', labelKey: 'navSchedules', icon: IconSchedules, requires: 'scheduler' },
+      { kind: 'leaf', id: 'rules', labelKey: 'navRules', icon: IconRules, requires: 'router' },
+    ],
+  },
+  { kind: 'leaf', id: 'services', labelKey: 'navServices', icon: IconServices },
   { kind: 'leaf', id: 'files', labelKey: 'navFiles', icon: IconFiles },
 ];
 
+const leafVisible = (leaf: LeafNode) => !leaf.requires || !!appStatus()?.automation[leaf.requires];
+
 export const LEAF_IDS = collectLeafIds(NAV_TREE);
+export const navigationLabel = (id: TabId) =>
+  NAV_TREE.flatMap((node) => (node.kind === 'leaf' ? [node] : node.children)).find(
+    (node) => node.id === id,
+  )?.labelKey ?? 'navStatus';
 
 function collectLeafIds(nodes: NavNode[]): TabId[] {
   const out: TabId[] = [];
@@ -160,7 +185,6 @@ export const Sidebar: Component<SidebarProps> = (props) => {
 
   const handleSelect = (id: TabId) => {
     props.onSelect(id);
-    props.onCloseMobile?.();
   };
 
   const renderLeaf = (leaf: LeafNode, options: { indent?: boolean }) => (
@@ -204,6 +228,7 @@ export const Sidebar: Component<SidebarProps> = (props) => {
   const renderGroup = (group: GroupNode) => {
     const isOpen = () => expanded().has(group.id) || isCollapsed();
     const activeChild = () => groupContains(group, props.current);
+    const visibleChildren = () => group.children.filter(leafVisible);
     return (
       <div>
         <button
@@ -217,7 +242,7 @@ export const Sidebar: Component<SidebarProps> = (props) => {
           ].join(' ')}
           onClick={() => {
             if (isCollapsed()) {
-              const first = group.children[0];
+              const first = visibleChildren()[0];
               if (first) handleSelect(first.id);
             } else {
               toggleGroup(group.id);
@@ -257,7 +282,7 @@ export const Sidebar: Component<SidebarProps> = (props) => {
         </button>
         <Show when={!isCollapsed() && isOpen()}>
           <ul class="flex flex-col gap-0.5 mt-0.5">
-            <For each={group.children}>
+            <For each={visibleChildren()}>
               {(leaf) => <li>{renderLeaf(leaf, { indent: true })}</li>}
             </For>
           </ul>
@@ -270,10 +295,7 @@ export const Sidebar: Component<SidebarProps> = (props) => {
     <aside
       class={[
         isMobileDrawer()
-          ? [
-              'fixed inset-y-0 left-0 z-50 w-72 max-w-[88vw] border-r border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)]/95 backdrop-blur-md flex flex-col transition-transform duration-200 lg:hidden',
-              props.mobileOpen ? 'translate-x-0' : '-translate-x-full',
-            ].join(' ')
+          ? ['mobile-navigation flex h-full w-full flex-col bg-[var(--color-bg-surface)]'].join(' ')
           : [
               'hidden lg:flex border-r border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)]/60 flex-col transition-[width] duration-200',
               props.collapsed ? 'w-16' : 'w-60',
@@ -340,9 +362,11 @@ export const Sidebar: Component<SidebarProps> = (props) => {
         <ul class="flex flex-col gap-0.5 px-2">
           <For each={NAV_TREE}>
             {(node) => (
-              <li>
-                {node.kind === 'leaf' ? renderLeaf(node, { indent: false }) : renderGroup(node)}
-              </li>
+              <Show when={node.kind === 'leaf' ? leafVisible(node) : node.children.some(leafVisible)}>
+                <li>
+                  {node.kind === 'leaf' ? renderLeaf(node, { indent: false }) : renderGroup(node)}
+                </li>
+              </Show>
             )}
           </For>
         </ul>

@@ -1,0 +1,5 @@
+dependencies:
+  agent_host:
+    path: ../../runtime/agent_host
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime

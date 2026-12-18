@@ -1,0 +1,12 @@
+version: "0.1.0"
+description: Lua bindings for Mosaico expansion module discovery
+license: Apache-2.0
+
+targets:
+  - esp32s31
+
+dependencies:
+  mosaico_module_mgr:
+    git: https://github.com/esp-mosaico/esp-mosaico-bsp.git
+    version: "aafebfd503b1701584b6e42fae396e9ff551f697"
+    path: components/mosaico_module_mgr

@@ -22,9 +22,13 @@ static BMM350_INTF_RET_TYPE sensor_read(uint8_t reg, uint8_t *data, uint32_t len
 
 static BMM350_INTF_RET_TYPE sensor_write(uint8_t reg, const uint8_t *data, uint32_t length, void *device)
 {
-    if (length > UINT16_MAX) return BMM350_E_COM_FAIL;
+    if (length > UINT16_MAX) {
+        return BMM350_E_COM_FAIL;
+    }
     uint8_t *buffer = malloc(length + 1);
-    if (!buffer) return BMM350_E_COM_FAIL;
+    if (!buffer) {
+        return BMM350_E_COM_FAIL;
+    }
     buffer[0] = reg;
     memcpy(buffer + 1, data, length);
     esp_err_t err = i2c_master_transmit(device, buffer, length + 1, BMM350_TRANSFER_TIMEOUT_MS);
@@ -35,8 +39,11 @@ static BMM350_INTF_RET_TYPE sensor_write(uint8_t reg, const uint8_t *data, uint3
 static void sensor_delay(uint32_t us, void *context)
 {
     (void)context;
-    if (us < 1000) esp_rom_delay_us(us);
-    else vTaskDelay(pdMS_TO_TICKS((us + 999) / 1000) + 1);
+    if (us < 1000) {
+        esp_rom_delay_us(us);
+    } else {
+        vTaskDelay(pdMS_TO_TICKS((us + 999) / 1000) + 1);
+    }
 }
 
 static const char *TAG = "shuttle_magnetometer";
@@ -65,9 +72,11 @@ static int magnetometer_sensor_init(void *config, int size, void **out)
     sensor->write = sensor_write;
     sensor->delay_us = sensor_delay;
     if (err == ESP_OK && (bmm350_init(sensor) != BMM350_OK || sensor->chip_id != BMM350_CHIP_ID ||
-        bmm350_set_odr_performance(BMM350_DATA_RATE_100HZ, BMM350_AVERAGING_4, sensor) != BMM350_OK ||
-        bmm350_enable_axes(BMM350_X_EN, BMM350_Y_EN, BMM350_Z_EN, sensor) != BMM350_OK ||
-        bmm350_set_powermode(BMM350_NORMAL_MODE, sensor) != BMM350_OK)) err = ESP_FAIL;
+                          bmm350_set_odr_performance(BMM350_DATA_RATE_100HZ, BMM350_AVERAGING_4, sensor) != BMM350_OK ||
+                          bmm350_enable_axes(BMM350_X_EN, BMM350_Y_EN, BMM350_Z_EN, sensor) != BMM350_OK ||
+                          bmm350_set_powermode(BMM350_NORMAL_MODE, sensor) != BMM350_OK)) {
+        err = ESP_FAIL;
+    }
     if (err != ESP_OK) {
         if (device) {
             esp_err_t cleanup = i2c_master_bus_rm_device(device);
@@ -89,7 +98,9 @@ static int magnetometer_sensor_deinit(void *handle)
 {
     struct bmm350_dev *sensor = handle;
     esp_err_t err = i2c_master_bus_rm_device(sensor->intf_ptr);
-    if (err == ESP_OK) free(sensor);
+    if (err == ESP_OK) {
+        free(sensor);
+    }
     return err;
 }
 

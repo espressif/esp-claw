@@ -10,19 +10,15 @@ devices:
     config:
       adc_enabled: true
       dac_enabled: false
-      adc_max_channel: 1
-      adc_channel_mask: "1"
-      adc_init_gain: 0
-      mclk_enabled: false
     peripherals:
-      - name: i2s_audio_in
+      - i2s_name: i2s_audio_in
 
   # TF card filesystem (on-board slot is SDIO/SDMMC 4-bit)
   - name: sdcard_power
     type: power_ctrl
     sub_type: gpio
     peripherals:
-      - name: gpio_tf_en
+      - gpio_name: gpio_tf_en
         active_level: 0
 
   - name: fs_sdcard
@@ -60,6 +56,6 @@ devices:
         pwdn_io: -1
         dont_init_ldo: true
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         frequency: 100000
-      - name: ldo_mipi
+      - ldo_name: ldo_mipi

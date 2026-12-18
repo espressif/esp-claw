@@ -1,0 +1,40 @@
+menu "Audio test fixture"
+
+    config AUDIO_TEST_BOARD_CODEC
+        bool "Use the selected board's real audio codecs"
+        depends on ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
+        default n
+        help
+            Initialize audio_dac and audio_adc through Board Manager instead of
+            substituting paced mock codecs. Generate the selected board with
+            idf.py bmgr before enabling this option. Use this mode for hardware
+            pipeline measurements, not tests that expect synthetic input bytes.
+
+    config AUDIO_TEST_OUTPUT_VOLUME
+        int "Hardware measurement output volume"
+        depends on AUDIO_TEST_BOARD_CODEC
+        range 0 100
+        default 20
+        help
+            Output volume used by the real-codec test fixture.
+
+    config AUDIO_TEST_DISPLAY
+        bool "Enable real-screen audio concurrency measurements"
+        depends on AUDIO_TEST_BOARD_CODEC
+        default n
+        help
+            Initialize the selected board's LCD, touch controller and backlight,
+            and install the display Lua module for UI/audio concurrency tests.
+            The additional graphics code may require the larger test partition
+            table partitions_ui.csv and a matching physical Flash size.
+
+    config AUDIO_TEST_STACK_STATS
+        bool "Collect per-task stack high-water marks"
+        depends on AUDIO_TEST_DISPLAY
+        default y
+        select FREERTOS_USE_TRACE_FACILITY
+        help
+            Periodically sample stack headroom while the LCD is active.
+            Snapshots retain numeric task IDs and values, without borrowing task names.
+
+endmenu

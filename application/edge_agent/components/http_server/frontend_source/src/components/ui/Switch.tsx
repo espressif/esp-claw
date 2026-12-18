@@ -14,7 +14,7 @@ export const Switch: Component<SwitchProps> = (props) => {
   return (
     <label
       class={[
-        'flex items-center gap-2 text-[0.82rem] text-[var(--color-text-secondary)] select-none',
+        'ui-switch flex items-center gap-2 text-[0.82rem] text-[var(--color-text-secondary)] select-none',
         props.disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
         props.class ?? '',
       ]
@@ -43,7 +43,7 @@ export const Switch: Component<SwitchProps> = (props) => {
           onChange={(event) => props.onChange?.(event.currentTarget.checked)}
         />
       </span>
-      <span class="flex flex-col">
+      <span class="flex min-w-0 flex-col">
         {props.label && (
           <span
             class={[props.labelClass ?? 'text-[var(--color-text-primary)]', 'text-[0.82rem]'].join(

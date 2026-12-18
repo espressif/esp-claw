@@ -1,60 +1,36 @@
 # Lua LEDC
 
-`ledc` provides PWM output from Lua for applications such as servo control.
+`ledc` provides hardware PWM output from Lua.
 
-## How to call
+## API
 
-- Import it with `local ledc = require("ledc")`
-- Create a PWM handle with `local pwm = ledc.new({ gpio = 4, frequency_hz = 50, duty_percent = 7.5 })`
-- Start output with `pwm:start()`
-- Change duty cycle with `pwm:set_duty(percent)`
-- Change frequency with `pwm:set_frequency(hz)`
-- Read current resources and hardware settings with `local info = pwm:get_info()`
-- Stop output with `pwm:stop()`
-- Release resources with `pwm:close()`
-
-`pwm:stop()` stops output but keeps the GPIO, channel, and timer in use. Use `pwm:close()` for prompt release; Lua GC and job exit also finalize handles. Retry a failed explicit close before dropping the handle. Compatible handles can share a timer; changing its frequency is rejected while another handle uses it.
+| Function | Purpose |
+| --- | --- |
+| `ledc.new(config)` | Open PWM (`gpio`, `frequency_hz`, `duty_percent?`, `duty_resolution_bits?`, `output_invert?`, `hpoint?`). |
+| `pwm:start()` | Start PWM output. |
+| `pwm:stop(idle_level?)` | Stop PWM output (`idle_level` `0` or `1`, default `0`) while retaining resources. |
+| `pwm:set_duty(percent)` | Update PWM duty cycle (`0..100`). |
+| `pwm:set_frequency(hz)` | Update PWM frequency in Hz (fails if timer is shared). |
+| `pwm:get_info()` / `pwm:info()` | Return `{ gpio, channel, timer, frequency, resolution, duty, hpoint, output_invert, timer_ref_count }`. |
+| `pwm:close()` | Release GPIO, channel, and timer resources (or use `<close>`). |
 
 ## Config table
-
 - `gpio`: required output GPIO
 - `frequency_hz`: required positive PWM frequency in Hz
 - `duty_percent`: optional, defaults to `50`
-- `duty_resolution_bits`: optional, defaults to `14`
+- `duty_resolution_bits`: optional (`1..SOC_LEDC_TIMER_BIT_WIDTH`); omitted auto-selects the highest suitable resolution for `frequency_hz`
+- `output_invert`: optional boolean, defaults to `false`
+- `hpoint`: optional phase point (`0 .. (1 << resolution) - 1`), defaults to `0`
 
-On boards with camera support, available LEDC timers/channels may be reduced. Creating a PWM handle returns an error if no suitable LEDC resource is available.
-
-## Current information
-
-`pwm:get_info()` returns a snapshot without changing the output or resource ownership:
-
-| Field | Description |
-| --- | --- |
-| `gpio` | Output GPIO |
-| `channel` | Assigned LEDC channel, numbered from 0 |
-| `timer` | Assigned LEDC timer, numbered from 0 |
-| `frequency` | Actual frequency in Hz; may differ slightly from the requested value |
-| `resolution` | Duty resolution in bits |
-| `duty` | Current hardware duty count, not a percentage |
-| `timer_ref_count` | Number of Lua LEDC handles using this timer at query time; frequency changes are rejected when greater than 1 |
-
-Information is available after creation, before starting, and after `stop()`. Duty changes made while stopped take effect on the next `start()`. The returned `duty` excludes pending changes and does not indicate whether output is active. A closed handle or a hardware read failure raises a Lua error.
+## Details
+- Compatible handles sharing the same mode, frequency, and resolution share one LEDC timer; `set_frequency()` rejects changes while `timer_ref_count > 1`.
+- Duty changes while stopped take effect on the next `start()`. Use `pwm:close()` or `<close>` to release resources promptly.
 
 ## Example
-
 ```lua
 local ledc = require("ledc")
-
-local pwm = ledc.new({
-    gpio = 4,
-    frequency_hz = 50,
-    duty_percent = 7.5,
-})
-
+local pwm <close> = ledc.new({ gpio = 4, frequency_hz = 5000, duty_percent = 25 })
 pwm:start()
-local info = pwm:get_info()
-print(info.gpio, info.channel, info.timer, info.frequency, info.duty, info.timer_ref_count)
-pwm:set_duty(12.5)
+pwm:set_duty(75)
 pwm:stop()
-pwm:close()
 ```

@@ -1,15 +1,18 @@
 import { batch, createSignal } from 'solid-js';
 import { createStore, reconcile } from 'solid-js/store';
 import {
-  fetchCapabilities,
   fetchConfigGroups,
-  fetchLuaModules,
+  fetchConfigOperation,
+  ApiError,
+  COMPONENT_FIELDS,
+  GROUP_FIELDS,
+  type ConfigComponent,
+  type ConfigComponentStatus,
+  type ConfigMeta,
   fetchStatus,
   saveConfigPatch,
   type AppConfig,
-  type CapabilityItem,
   type ConfigGroup,
-  type LuaModuleItem,
   type StatusInfo,
 } from '../api/client';
 
@@ -27,12 +30,24 @@ const [configError, setConfigError] = createSignal(false);
 export const deviceConnected = connected;
 export const configGeneration = generation;
 export const configSyncError = configError;
+const [providers, setProviders] = createSignal<Record<string, ConfigComponentStatus>>({});
+export const appConfigProviders = providers;
+export const componentAvailable = (id: string) => providers()[id]?.available ?? false;
+const [applying, setApplying] = createSignal(false);
+export const configApplying = applying;
+function updateProviders(meta: ConfigMeta) {
+  if (!meta || !Array.isArray(meta.providers)) throw new Error(t('configSyncFailed'));
+  setProviders((previous) => ({ ...previous, ...Object.fromEntries(meta.providers.map((item) => [item.id, item])) }));
+}
 let statusRequest: Promise<StatusInfo> | undefined;
+const DISCONNECT_FAILURE_THRESHOLD = 3;
+let consecutiveStatusFailures = 0;
 
 export function reloadStatus(): Promise<StatusInfo> {
   if (statusRequest) return statusRequest;
   statusRequest = fetchStatus(AbortSignal.timeout(4000))
     .then((next) => {
+      consecutiveStatusFailures = 0;
       const restarted = status() !== null && status()!.boot_id !== next.boot_id;
       batch(() => {
         setStatus(next);
@@ -43,7 +58,10 @@ export function reloadStatus(): Promise<StatusInfo> {
       return next;
     })
     .catch((err) => {
-      setConnected(false);
+      consecutiveStatusFailures += 1;
+      if (status() === null || consecutiveStatusFailures >= DISCONNECT_FAILURE_THRESHOLD) {
+        setConnected(false);
+      }
       throw err;
     })
     .finally(() => {
@@ -59,31 +77,9 @@ export function invalidateConfig() {
     setConfigStore(reconcile({}));
     setLoadedGroups(new Set<ConfigGroup>());
     setConfigError(false);
-    setCapabilities([]);
-    setLuaModules([]);
+    setProviders({});
     setGeneration((value) => value + 1);
   });
-}
-
-/* ── Capabilities & Lua modules ─────────────────────────────────────── */
-
-const [capabilities, setCapabilities] = createSignal<CapabilityItem[]>([]);
-const [luaModules, setLuaModules] = createSignal<LuaModuleItem[]>([]);
-export const appCapabilities = capabilities;
-export const appLuaModules = luaModules;
-
-export async function reloadCapabilities() {
-  const version = generation();
-  const items = await fetchCapabilities();
-  if (version === generation()) setCapabilities(items);
-  return items;
-}
-
-export async function reloadLuaModules() {
-  const version = generation();
-  const items = await fetchLuaModules();
-  if (version === generation()) setLuaModules(items);
-  return items;
 }
 
 /* ── Partial configuration cache ────────────────────────────────────── */
@@ -122,15 +118,17 @@ export async function ensureConfigGroups(groups: ConfigGroup[]): Promise<void> {
 export async function reloadConfigGroups(groups: ConfigGroup[]): Promise<void> {
   if (groups.length === 0) return;
   const version = generation();
-  let data: Partial<AppConfig>;
+  let data: Awaited<ReturnType<typeof fetchConfigGroups>>;
   try {
     data = await fetchConfigGroups(groups);
   } catch (err) {
-    if (version === generation()) setConfigError(true);
     throw err;
   }
   if (version !== generation()) throw new Error(t('deviceRestarted'));
-  setConfigStore(data as Partial<AppConfig>);
+  const { _meta, ...values } = data;
+  updateProviders(_meta);
+  setConfigStore(values as Partial<AppConfig>);
+  setConfigError(false);
   setLoadedGroups((prev) => {
     const next = new Set(prev);
     groups.forEach((group) => next.add(group));
@@ -138,12 +136,57 @@ export async function reloadConfigGroups(groups: ConfigGroup[]): Promise<void> {
   });
 }
 
+
+const CONFIG_APPLY_TIMEOUT_MS = 75000;
+const CONFIG_POLL_MS = 500;
 export async function saveConfig(patch: Partial<AppConfig>) {
   const version = generation();
   await reloadStatus();
   if (version !== generation() || configError()) throw new Error(t('configSyncFailed'));
-  const result = await saveConfigPatch(patch);
-  if (version !== generation()) throw new Error(t('deviceRestarted'));
-  setConfigStore(patch);
-  return result;
+  const components = (Object.keys(COMPONENT_FIELDS) as ConfigComponent[]).filter(
+    (id) => COMPONENT_FIELDS[id].some((field) => Object.hasOwn(patch, field)),
+  );
+  const groups = Array.from(new Set(components.map((id) =>
+    Object.keys(GROUP_FIELDS).find((group) =>
+      GROUP_FIELDS[group as ConfigGroup].some((field) =>
+        (COMPONENT_FIELDS[id] as readonly string[]).includes(field)),
+    ) as ConfigGroup,
+  )));
+  await ensureConfigGroups(groups);
+  const revisions: Record<string, number> = {};
+  for (const id of components) {
+    const status = providers()[id];
+    if (!status) throw new Error(t('configSyncFailed'));
+    revisions[id] = status.revision;
+  }
+  setApplying(true);
+  try {
+    let result = await saveConfigPatch(patch, revisions);
+    updateProviders(result._meta);
+    const deadline = Date.now() + CONFIG_APPLY_TIMEOUT_MS;
+    while (!result.done) {
+      if (version !== generation()) throw new Error(t('deviceRestarted'));
+      if (Date.now() >= deadline) throw new Error(t('configApplyTimeout'));
+      await new Promise((resolve) => window.setTimeout(resolve, CONFIG_POLL_MS));
+      try {
+        result = await fetchConfigOperation(result.operation_id);
+        updateProviders(result._meta);
+      } catch (error) {
+        // Wi-Fi changes can move the browser to another interface. The accepted
+        // operation keeps running; a lost poll is not an application failure.
+        if (error instanceof ApiError) throw error;
+      }
+    }
+    if (version !== generation()) throw new Error(t('deviceRestarted'));
+    await reloadConfigGroups(groups);
+    if (!result.ok) throw new Error(result.error || t('saveError'));
+    return {
+      ...result,
+      inactive: components.some((id) => providers()[id]?.state === 'saved'),
+      requires_restart: components.some((id) => providers()[id]?.state === 'requires_restart'),
+      unavailable: components.some((id) => providers()[id]?.state === 'unavailable'),
+    };
+  } finally {
+    setApplying(false);
+  }
 }

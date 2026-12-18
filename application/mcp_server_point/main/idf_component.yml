@@ -1,7 +1,10 @@
 ## IDF Component Manager Manifest File
 dependencies:
+  idf:
+    version: ">=6.1"
+
   espressif/esp_board_manager:
-    version: "^0.6"
+    version: "^0.7.6"
     public: true
 
   espressif/esp_wifi_remote:
@@ -9,35 +12,59 @@ dependencies:
     rules:
       - if: "target in [esp32p4]"
   espressif/esp_hosted:
-    version: "2.12.3"
+    version: "2.13.1"
     rules:
       - if: "target in [esp32p4]"
 
-  app_claw:
-    path: ../../../components/common/app_claw
+  claw_hw_registry:
+    path: ../../../components/foundation/claw_hw_registry
+
+  claw_lua_runtime:
+    path: ../../../components/runtime/claw_lua_runtime
+
+  claw_utils:
+    path: ../../../components/foundation/claw_utils
+
+  mcp_mdns:
+    path: ../../../components/network/mcp_mdns
+
+  lua_module_json:
+    path: ../../../components/lua_modules/lua_module_json
+
+  lua_module_runtime:
+    path: ../../../components/lua_modules/lua_module_runtime
+
+  lua_module_storage:
+    path: ../../../components/lua_modules/lua_module_storage
+
+  lua_module_thread:
+    path: ../../../components/lua_modules/lua_module_thread
+
+  skill_builder:
+    path: ../../../components/build_support/skill_builder
+
+  lua_module_builder:
+    path: ../../../components/build_support/lua_module_builder
 
   app_config:
     path: ../components/app_config
 
   http_reuse:
-    path: ../../../components/common/http_reuse
+    path: ../../../components/network/http_reuse
 
   settings:
-    path: ../../../components/common/settings
+    path: ../../../components/foundation/settings
 
   wifi_manager:
-    path: ../../../components/common/wifi_manager
+    path: ../../../components/network/wifi_manager
 
   mcp_server_point_tools:
     path: ../components/mcp_server_point_tools
 
-  cap_lua:
-    path: ../../../components/claw_capabilities/cap_lua
-
-  cap_mcp_server:
-    path: ../../../components/claw_capabilities/cap_mcp_server
+  lua_module_mcp_server:
+    path: ../../../components/lua_modules/lua_module_mcp_server
 
   esp_video:
-    path: ../../../components/common/esp_video
+    path: ../../../components/compat/esp_video
     matches:
     - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True

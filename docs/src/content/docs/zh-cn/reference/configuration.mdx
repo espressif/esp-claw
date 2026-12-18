@@ -1,0 +1,79 @@
+---
+title: 配置项、HTTP API 与 Kconfig
+description: 编译期默认值、NVS 持久化优先级、组件热生效方式、/api/config 协议与 Kconfig 选项参考。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import { LinkCard } from 'starlight-theme-nova/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+ESP-Claw `edge_agent` 使用 `menuconfig`（`sdkconfig`）提供编译期默认值，并在 NVS 的 `app` 命名空间持久化运行时修改。读取优先级为：**NVS 组件记录 → 编译默认值**（每个组件以完整记录存储，包含格式版本与修订号）。协调实现位于 <LinkToSource relativePath="application/edge_agent/components/app_config/app_config.c" />。
+
+<Aside title="优先级与状态说明">
+  **保存配置（saved）与生效配置（active）分别报告；待重启或热更新失败时，两者可能不同。**
+
+  旧固件的独立键格式不会自动读取或删除；回退旧固件前需恢复兼容的 NVS 备份。
+</Aside>
+
+<LinkCard href="@lang/guides/web-console" title="Web 控制台" description="通过浏览器图形界面查看状态与修改运行配置" />
+
+## 原生服务与配置格式
+
+各 IM 渠道使用独立的 `telegram_enabled`、`qq_enabled`、`feishu_enabled`、`wechat_enabled` 开关并在运行中生效。Lua 模块由编译期 Kconfig 决定，固件内编译的模块在启动时全部注册，Web 端不提供模块开关。
+
+## 组件配置与生效方式
+
+各组件的字段、默认值、容量与校验规则由组件定义，目录位于 <LinkToSource relativePath="application/edge_agent/components/app_config/app_config_catalog.c" />：
+
+| 配置域 | 生效方式 |
+| --- | --- |
+| `wifi` | 测试新 STA 连接，成功后保存；测试期间保留原 AP，20 秒超时失败恢复原配置 |
+| `llm` | 下一次 Agent 迭代生效，进行中的调用使用原快照 |
+| `im.telegram`、`im.qq`、`im.feishu`、`im.wechat` | 各渠道独立热更新；关闭后释放后端连接资源 |
+| `web_search`、`http_policy` | 下一次调用使用新配置，进行中的调用保留原快照 |
+| `scheduler`、`time_sync`、`mcp_server` | 原生服务在运行中即时启停 |
+| `time` | 更新 POSIX 时区并刷新调度器触发时间 |
+| `skills_lab` | Skills Lab 登录凭据（访问令牌为敏感字段，清除后立即注销） |
+
+- 搜索或 HTTP 对应 Lua 模块未编入固件时，配置保存为 `saved`（未启用）；开启对应 Kconfig 重编后即可使用。
+- 关闭 Scheduler 保留已有任务定义与检查点；关闭 MCP 保留已注册导出（首次启动仍需脚本注册）。
+
+## HTTP 配置接口（`/api/config`）
+
+`GET /api/config?groups=time` 按组或组件 ID（如 `groups=im.qq`）读取；`_meta.providers` 返回保存修订号、生效修订号、可用性与状态。修改时仅提交变更字段，并在 `_revisions` 中附带对应修订号（版本冲突或存在进行中操作时返回 `409`）。字段采用字符串协议（布尔值用 `"true"` / `"false"`），敏感字段返回 `********`（未改时省略，传空字符串 `""` 清除）。
+
+```sh
+curl 'http://esp-claw.local/api/config?groups=time'
+curl -H 'Content-Type: application/json' -d '{"time_timezone":"UTC0","_revisions":{"time":3}}' http://esp-claw.local/api/config
+curl 'http://esp-claw.local/api/config/operations?operation_id=12'
+```
+
+- 返回 `202` 仅表示受理，需轮询 `/api/config/operations` 直到 `done: true` 再查看 `ok` 与组件状态（`applied`、`applying`、`requires_restart`、`saved`、`failed`、`unavailable`）。
+- 多组件更新按顺序执行并在首个失败处停止；运行时应用失败会保留原记录并尝试回退原运行配置。损坏的组件记录不影响查看其他设置，修复需完整替换或恢复备份。
+
+## Wi‑Fi CLI
+
+`wifi --set --ssid <ssid> --password <password>` 走同一异步处理器并输出操作 ID（追加 `--apply` 可同步等待结果）；`wifi --status` 查看状态，`wifi --scan` 扫描周围 AP。Web 与 CLI 共享串行化与修订号检查。
+
+## 资源与诊断参数
+
+配置 edits 按组件分配临时缓冲，空闲时不常驻管理任务；HTTP JSON 使用固定 512 B 缓冲分块发送（目录每页默认 32 项、上限 64 项）。默认 HTTP 任务栈 12 KiB、最多支持 6 个并发 HTTP 连接与 2 个 WebSocket 连接，均可通过下方编译期选项调整。
+
+## 编译期 Kconfig 选项
+
+以下选项需通过 `idf.py menuconfig` → `(Top)` → `App Config` / `IM Backends` 修改并重新编译固件后生效：
+
+| 选项 | 说明 |
+| --- | --- |
+| `APP_SYSTEM_UI_ENABLE` | 启用 LVGL System UI（Launcher 与状态栏，仅带 LCD 开发板可用） |
+| `APP_ENABLE_CLI`、`APP_EVENT_ROUTER`、`APP_SCHEDULER`、`APP_TIME_SYNC`、`APP_MCP_SERVER` | 控制串口控制台、Event Router、调度器、时间同步与 MCP 服务编译 |
+| `APP_MCP_DEVELOPMENT`、`APP_MCP_STACK_PSRAM` | 启用局域网 MCP 远程开发工具；将 12 KiB MCP HTTP 栈置于 PSRAM |
+| `APP_LUA_MODULE_*`、`APP_LUA_DRIVER_*` | 选择编入固件的 Lua 模块与硬件外设驱动 |
+| `CLAW_LUA_LOG_BYTES`、`CLAW_LUA_CONSOLE_OUTPUT`、`CLAW_LUA_NATIVE_RESERVE_BYTES` | 任务日志环上限、串口输出镜像开关与大块原生缓冲余量（PSRAM 板默认 512 KiB） |
+| `CLAW_IM_*` | 选择编译启用的 IM 后端（QQ、飞书、Telegram、微信、Local/Web IM） |
+| `APP_HTTP_TASK_STACK`、`APP_HTTP_MAX_CLIENTS`、`APP_HTTP_WS_CLIENTS`、`HTTP_MAX_UPLOAD_SIZE` | Web 控制台 HTTP 栈大小（默认 12288 B）、最大连接数（6 / 2 WS）与上传限制 |
+| `APP_PKG_SERVER_URL` | Skills Lab 包商店服务端地址 |
+
+<Aside type="caution" title="安全提醒">
+  配置接口与 NVS 中存有机密令牌，请勿公开分享导出配置或整机 NVS 转储。
+</Aside>

@@ -1,0 +1,41 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  view component_dependencies {
+    title '参考 · 组件组合与依赖'
+    description '嵌套框表示源码组合；虚线箭头从依赖方指向被依赖方，依据 CMake / 组件清单。展示主要组件及选定直接依赖；省略 SDK、公共工具及各 Lua 模块共有的 claw_lua_runtime 依赖。HTTP / 配置通过注入的租约与回调访问运行时，不构成反向构建依赖；可选 UI 按配置引入。'
+    order 82
+
+    include esp.main with { title 'main'; description '组合根：装配、模块注册与桥接'; technology ''; navigateTo lifecycle }
+    include esp.http with { title 'http_server'; description '配置 / Web IM'; technology ''; navigateTo web_im }
+    include esp.config with { title 'app_config'; description '配置协调'; technology ''; navigateTo storage }
+
+    include esp.lua_modules with { title '模块 · lua_modules/'; description ''; technology '' }
+    include esp.lua_modules.im with { title 'lua_module_im'; description '绑定 + Gateway / Session / Catalog'; technology ''; navigateTo message_flow }
+    include esp.lua_modules.router with { title 'lua_module_router'; description '绑定 + EventRouter'; technology ''; navigateTo automation }
+    include esp.lua_modules.agent with { title 'lua_module_agent'; description 'Session 绑定'; technology ''; navigateTo agent_admission }
+    include esp.lua_modules.skill with { title 'lua_module_skill'; description '共享 Skill registry 绑定'; technology ''; navigateTo skill_packages }
+    include esp.lua_modules.app with { title 'lua_module_app'; description '独立 App registry 绑定'; technology ''; navigateTo app_packages }
+
+    include esp.runtime with { title '执行宿主 · runtime/'; description ''; technology '' }
+    include esp.runtime.agent_host with { title 'agent_host'; description '设备 Session 与回复关联'; technology ''; navigateTo runtime }
+    include esp.runtime.claw_lua_runtime with { title 'claw_lua_runtime'; description 'VM / job / 取消 / 结果'; technology ''; navigateTo lua_execution }
+    include esp.runtime.app_registry with { title 'app_registry'; description 'App 包发现与管理'; technology ''; navigateTo app_packages }
+    include esp.rust with { title 'agent-framework'; description 'C ABI / Agent / Tools / Skills / Memory'; technology 'Rust'; navigateTo runtime }
+
+    include esp.ui with { title '设备 UI · ui/'; description ''; technology '' }
+    include esp.ui.system_ui with { title 'system_ui'; description '可选 Launcher 与主屏'; technology ''; navigateTo app_packages }
+    include esp.media with { title '媒体 · media/'; description ''; technology '' }
+    include esp.media.display_service with { title 'display_service'; description '显示与触摸资源'; technology '' }
+    include esp.foundation with { title '基础能力 · foundation/'; description ''; technology '' }
+    include esp.foundation.settings with { title 'settings'; description 'NVS / schema / revision'; technology ''; navigateTo storage }
+    include esp.foundation.claw_hw_registry with { title 'claw_hw_registry'; description '硬件资源登记与占用'; technology ''; navigateTo lua_execution }
+
+    exclude * -> *
+    include * -> * where kind = depends_on
+    exclude esp
+    style * { size small; shape rectangle }
+    autoLayout LeftRight 110 65
+  }
+}

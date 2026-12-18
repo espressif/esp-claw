@@ -11,12 +11,8 @@ devices:
     config:
       adc_enabled: false
       dac_enabled: true
-      dac_max_channel: 1
-      dac_channel_mask: "1"
-      dac_init_gain: 0
-      mclk_enabled: false
     peripherals:
-      - name: i2s_audio_out
+      - i2s_name: i2s_audio_out
 
   # INMP441: I2S MEMS microphone (I2S0 STD RX)
   - name: audio_adc
@@ -26,12 +22,8 @@ devices:
     config:
       adc_enabled: true
       dac_enabled: false
-      adc_max_channel: 1
-      adc_channel_mask: "1"
-      adc_init_gain: 0
-      mclk_enabled: false
     peripherals:
-      - name: i2s_audio_in
+      - i2s_name: i2s_audio_in
 
   # ST7789 LCD 240x240 over SPI
   - name: display_lcd
@@ -56,14 +48,14 @@ devices:
         data_endian: LCD_RGB_DATA_ENDIAN_BIG
         vendor_config: NULL
     peripherals:
-      - name: spi_display
+      - spi_name: spi_display
 
   # LCD backlight
   - name: lcd_brightness
     type: ledc_ctrl
     version: default
     peripherals:
-      - name: ledc_backlight
+      - ledc_name: ledc_backlight
 
   # Built-in LED
   - name: board_led
@@ -73,4 +65,4 @@ devices:
       active_level: 1
       default_level: 0
     peripherals:
-      - name: gpio_led
+      - gpio_name: gpio_led

@@ -27,6 +27,10 @@ deploy_website:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
         - "docs/**/*"
+        # Same as .patterns-docs_api in rules.yml
+        - "components/foundation/*/include/**/*"
+        - "components/runtime/*/include/**/*"
+        - "components/lua_modules/*/README.md"
       when: on_success
       variables:
         DEPLOY_ENV_NAME: docs-preview/$CI_COMMIT_REF_SLUG

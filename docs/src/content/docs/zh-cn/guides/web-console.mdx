@@ -1,0 +1,101 @@
+---
+title: Web 控制台
+description: 通过局域网浏览器发起聊天、查看状态与修改配置。
+---
+
+import { Aside, Badge } from '@astrojs/starlight/components';
+import { LinkCard } from 'starlight-theme-nova/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+export const LiveBadge = () => <Badge text="运行时生效" variant="success" />;
+
+`edge_agent` 在 Wi‑Fi 栈就绪后会启动 Web 控制台，提供在线聊天、系统状态监控、参数配置、记忆查看与文件管理功能。实现源码位于 <LinkToSource relativePath="application/edge_agent/components/http_server/" />。
+
+<Aside type="caution" title="安全提示">
+  **`edge_agent` 的 Web 控制台假定设备运行在可信的局域网环境中，默认未开启鉴权且不适合直接暴露在公网。**
+
+  - **切勿将 Web 控制台端口映射到公网。**
+  - **SoftAP 保留的控制台同样具备完整管理权限，请设置热点密码或开启连网后自动关闭 SoftAP。**
+  - 局域网通信默认不使用 HTTPS。
+  - 配置文件与 NVS 中包含机密令牌，请勿公开分享导出的配置或整机 NVS 转储。
+  - 启用「管理员模式」后，文件管理页可下载和修改文件系统中几乎所有内容。
+
+  更多背景见 [GitHub issue #41](https://github.com/espressif/esp-claw/issues/41)。
+</Aside>
+
+## 打开 Web 控制台
+
+确保电脑或手机与开发板处于**同一局域网**，或直接连接设备发出的 **SoftAP 热点**（默认 SSID 为 `esp-claw-XXXXXX`，`XXXXXX` 为设备 MAC 地址后六位）。
+
+在浏览器中访问：
+- `http://esp-claw.local/`
+- 或 `http://<设备IP>/`
+
+不带页面片段访问时默认进入 `#webim` 在线聊天页面；也可通过 `#status` 打开系统状态，或通过 `#start` 打开配置向导。
+
+<Aside type="note">
+  - 若 `.local` 域名无法解析，请从串口日志或路由器 DHCP 列表获取设备 IP。
+  - 默认端口为 **80**；如修改过端口或 mDNS 域名，请使用修改后的地址。
+</Aside>
+
+## 手机与桌面布局
+
+手机端顶部栏左侧用于切换页面，右侧“更多”菜单提供语言、文档与项目链接；修改设置时底部会固定显示保存与放弃按钮，适配软键盘高度。桌面端保留侧边导航与更宽的视图布局。
+
+## 系统状态
+
+系统状态页面每 2 秒自动刷新一次（离开页面停止），展示：
+- **CPU 与任务**：总占用与各核占用（需启用 FreeRTOS 运行时统计）、运行时长、上次复位原因与任务数；
+- **网络信息**：Wi‑Fi SSID、信号强度、IP 地址、Wi‑Fi 模式与 SoftAP 状态；
+- **内存状况**：内部 RAM 与 PSRAM 的已用/总量、最大连续空闲块与 HTTP 任务栈余量。
+
+## 在线聊天
+
+在线聊天统一展示设备上保存的 Web 与 IM 会话，支持按来源筛选、切换会话与恢复历史记录。各会话历史相互独立，而 Agent 档案与长期记忆保持共享。
+
+- 点击“新对话”创建 Web 会话（首次发送时落地）；可从菜单重命名或删除（正在处理的会话不可删除）。
+- 桌面端按 `Enter` 发送、`Shift + Enter` 换行（输入法组词期间不误触发送）；手机端 `Enter` 换行，点击发送或 `Ctrl/⌘ + Enter` 发送。
+- 继续某条 IM 会话时，回复会沿用原上下文并投递回输入框旁显示的原 IM 目标；Web 输入本身不会额外转发到 IM。
+- 输出过程中可展开查看工具调用状态，点击“停止生成”可立即取消任务；刷新页面会恢复已保存的聊天历史（不恢复已收起的实时执行过程）。
+- 支持上传图片并随消息发送。
+
+<Aside type="tip" title="在线聊天无响应？">
+  请检查设备网络连接、LLM 配置与对应的 IM 通道状态。若原 IM 通道投递失败，已生成的回答仍会保留在 Web 聊天历史中。
+</Aside>
+
+## 系统设置
+
+系统设置按组件独立保存并返回实际生效状态，未编译进固件的功能开关会在界面中禁用。详细参数与 API Key 申请方法请见 [模型、IM 与搜索配置](@lang/guides/models-and-channels)。
+
+### 基础设置
+
+- **Wi‑Fi 设置** <LiveBadge />：配置目标 STA SSID 与密码（空密码表示开放网络）；除 ESP32-C5 外，目前仅支持 2.4 GHz Wi‑Fi。Wi‑Fi 切换可能导致页面短暂断开，20 秒测试失败会自动回退原配置。
+- **SoftAP 设置** <LiveBadge />：可自定义 SoftAP SSID 与密码（至少 8 字符，留空则开放）；**强烈建议开启“连网后自动关闭 SoftAP”**。
+- **时区设置** <LiveBadge />：采用 POSIX TZ 字符串格式（例如北京/香港/新加坡为 `CST-8`，更多见 [zones.csv](https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv)），直接影响定时任务触发与 LLM 感知时间。
+
+### LLM、IM 与网络搜索设置 <LiveBadge />
+
+- **LLM 设置**：内置主流厂商预设与“获取模型”动态拉取列表，同时支持自定义 OpenAI / Anthropic 兼容端点。
+- **IM 设置**：支持微信扫码登录，以及 QQ、飞书、Telegram 凭据配置与热启停。
+- **网络与搜索设置**：支持 Bocha、Brave、Tavily API Key 配置与 HTTP 出站域名白名单（`*` 通配）。
+
+各平台详细配置指南见 [模型、IM 与搜索配置](@lang/guides/models-and-channels)。
+
+## 记忆管理
+
+记忆管理页面用于查看只读的**长期记忆**（按全局与各类 Agent 分组），以及编辑每轮对话必读的档案文件（**灵魂**、**身份**、**用户信息**，单文件上限 8192 字节，保存后下一轮生效）。详情见 [人设、记忆与会话](@lang/guides/memory-and-persona)。
+
+## 服务设置 <LiveBadge />
+
+服务页面用于运行时启停**调度器（Scheduler）**、**时间同步（Time Sync）**与 **MCP 服务端**（Lua 模块则由编译期 Kconfig 决定，网页端不提供开关）。页面底部同时显示当前登录的 Skills Lab 账号，支持退出登录并注销设备访问令牌，详情见 [Skills Lab 应用商店](@lang/guides/skills-lab)。
+
+<LinkCard href="@lang/reference/lua/" title="Lua 模块参考" description="查看当前固件包含的 Lua 模块与能力分类" />
+
+## 文件管理
+
+文件管理页面支持直接浏览设备文件系统。文件系统目录结构详见 [启动装配、服务与存储分层](@lang/develop/architecture/boot-and-storage)。
+
+默认处于只读模式；开启右上角「管理员模式」（Dev Mode）后，可在线编辑 Lua 脚本、自动化规则与 Skill 文件。直接修改 Skill 或路由规则后，请在串口执行 `skill --reload` 或 `router --reload` 使之生效。
+
+<Aside type="danger" title="开启管理员模式请谨慎操作">
+  误删关键系统文件或写入非法 JSON 可能导致功能异常甚至反复重启。线上单文件读写受固件编译期设定的上传大小上限约束，详见 [配置参考](@lang/reference/configuration)。
+</Aside>

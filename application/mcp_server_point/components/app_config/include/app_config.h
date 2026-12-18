@@ -3,29 +3,41 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+
 #pragma once
 
-#include "app_claw.h"
 #include "esp_err.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#define APP_CONFIG_STR_LEN        320
-#define APP_WIFI_SSID             CONFIG_APP_WIFI_SSID
-#define APP_WIFI_PASSWORD         CONFIG_APP_WIFI_PASSWORD
+/**
+ * @brief Maximum string field buffer length in bytes, including NUL terminator
+ */
+#define APP_CONFIG_STR_LEN 320
 
+/**
+ * @brief Application Wi-Fi credentials loaded from NVS
+ */
 typedef struct {
-    char wifi_ssid[APP_CONFIG_STR_LEN];
-    char wifi_password[APP_CONFIG_STR_LEN];
+    char wifi_ssid[APP_CONFIG_STR_LEN];     /*!< Wi-Fi STA SSID */
+    char wifi_password[APP_CONFIG_STR_LEN]; /*!< Wi-Fi STA password */
 } app_config_t;
 
-esp_err_t app_config_init(void);
-void app_config_load_defaults(app_config_t *config);
+/**
+ * @brief Read stored Wi-Fi credentials from NVS
+ *
+ *        Absent keys fall back to the Kconfig defaults.
+ *
+ * @param[out] config  Destination struct for loaded credentials
+ *
+ * @return
+ *       - ESP_OK               On success
+ *       - ESP_ERR_INVALID_ARG  config is NULL
+ *       - Others               Error from settings store
+ */
 esp_err_t app_config_load(app_config_t *config);
-esp_err_t app_config_save(const app_config_t *config);
-void app_config_to_claw(const app_config_t *config, app_claw_config_t *out);
 
 #ifdef __cplusplus
 }

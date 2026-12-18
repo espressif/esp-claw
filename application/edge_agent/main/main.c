@@ -3,12 +3,12 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-#include "app_claw.h"
-#include "app_claw_hw_bridge.h"
 #include "app_fs.h"
-#include "claw_version.h"
+#include "app_runtime.h"
+#include "app_ui.h"
+#include "claw_hw_board.h"
+#include "claw_restart.h"
 #include "claw_paths.h"
-#include "edge_agent_version.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -26,44 +26,37 @@
 #include "cmd_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#if CONFIG_APP_CLAW_CAP_IM_WECHAT
-#include "cap_im_wechat.h"
-#endif
 #include "app_config.h"
 
 #define APP_ENABLE_MEM_LOG        (0)
+#define APP_STOP_TIMEOUT_MS       15000
+#define APP_HTTP_RESTART_DELAY_MS 500
 
 static const char *TAG = "app";
 
 static claw_hw_registry_handle_t s_hw_registry;
-static app_config_t *s_config;
-static app_claw_config_t *s_claw_config;
+static wifi_settings_t *s_config;
+static app_config_handle_t s_settings;
+static app_runtime_handle_t s_runtime;
+static claw_restart_handle_t s_restart;
+static wifi_manager_handle_t s_wifi;
 
 static esp_err_t app_allocate_runtime_state(void)
 {
     if (!s_config) {
         s_config = calloc(1, sizeof(*s_config));
     }
-    if (!s_claw_config) {
-        s_claw_config = calloc(1, sizeof(*s_claw_config));
-    }
-
-    ESP_RETURN_ON_FALSE(s_config && s_claw_config, ESP_ERR_NO_MEM, TAG,
-                        "Failed to allocate runtime state");
-
+    ESP_RETURN_ON_FALSE(s_config, ESP_ERR_NO_MEM, TAG, "Failed to allocate runtime state");
     return ESP_OK;
 }
 
 static void app_free_runtime_state(void)
 {
-    free(s_claw_config);
-    s_claw_config = NULL;
-
     free(s_config);
     s_config = NULL;
 }
 
-static void log_wifi_startup_config(const app_config_t *config)
+static void log_wifi_startup_config(const wifi_settings_t *config)
 {
     ESP_LOGI(TAG,
              "Wi-Fi startup STA: ssid=%s pwd_len=%u",
@@ -77,187 +70,96 @@ static void log_wifi_startup_config(const app_config_t *config)
              config->ap_behavior[0] ? config->ap_behavior : "keep");
 }
 
-static void on_wifi_state_changed(bool connected, void *user_ctx)
+static void on_wifi_event(const wifi_manager_event_t *event, void *user_ctx)
 {
-    (void)user_ctx;
-
-    wifi_manager_status_t status = {0};
-    wifi_manager_get_status(&status);
-    const char *ap_ssid = status.ap_active ? status.ap_ssid : NULL;
-
+    (void)event;
+    wifi_manager_handle_t wifi = user_ctx;
+    wifi_manager_status_t status;
+    if (wifi_manager_get_status(wifi, &status) != ESP_OK) {
+        return;
+    }
     ESP_LOGI(TAG, "Wi-Fi state: sta_connected=%d ap_active=%d mode=%s ap_ssid=%s",
-             connected,
+             status.sta_connected,
              status.ap_active,
-             status.mode ? status.mode : "off",
-             ap_ssid ? ap_ssid : "(none)");
+             status.mode,
+             status.ap_active ? status.ap_ssid : "(none)");
 
-    esp_err_t err = app_claw_set_network_status(connected, ap_ssid);
+    esp_err_t err = app_ui_set_network_status(wifi, &status);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "Failed to update network UI: %s", esp_err_to_name(err));
     }
 }
 
-static esp_err_t main_load_config(app_config_t *config)
+static void main_config_inconsistent(const char *component, void *ctx)
 {
-    return app_config_load(config);
-}
-
-static esp_err_t main_save_config(const app_config_t *config)
-{
-    esp_err_t err;
-    app_claw_config_t *claw_config = NULL;
-
-    ESP_RETURN_ON_FALSE(config, ESP_ERR_INVALID_ARG, TAG, "config is NULL");
-    ESP_RETURN_ON_ERROR(app_config_validate_wifi(config, NULL), TAG, "Invalid Wi-Fi config");
-
-    err = app_config_save(config);
+    (void)ctx;
+    ESP_LOGE(TAG, "Configuration recovery failed for %s; retaining diagnostics and closing runtime admission", component);
+    (void)app_config_set_runtime_ready(s_settings, false);
+    esp_err_t err = app_runtime_stop(s_runtime, APP_STOP_TIMEOUT_MS);
     if (err != ESP_OK) {
-        return err;
+        ESP_LOGE(TAG, "Runtime cleanup still pending: %s", esp_err_to_name(err));
     }
-
-    claw_config = calloc(1, sizeof(*claw_config));
-    if (!claw_config) {
-        ESP_LOGW(TAG, "Failed to allocate Claw config for runtime update");
-        return ESP_OK;
-    }
-    app_config_to_claw(config, claw_config);
-    err = app_claw_update_config(claw_config);
-    free(claw_config);
-    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
-        ESP_LOGW(TAG, "Failed to update running Claw config: %s", esp_err_to_name(err));
-    }
-    return ESP_OK;
 }
 
-static void main_copy_claw_to_app_config(const app_claw_config_t *src, app_config_t *dst)
+static esp_err_t main_apply_wifi(const void *next, const void *previous, void *ctx)
 {
-    strlcpy(dst->llm_api_key, src->llm_api_key, sizeof(dst->llm_api_key));
-    strlcpy(dst->llm_backend_type, src->llm_backend_type, sizeof(dst->llm_backend_type));
-    strlcpy(dst->llm_endpoint_provider, src->llm_endpoint_provider, sizeof(dst->llm_endpoint_provider));
-    strlcpy(dst->llm_model, src->llm_model, sizeof(dst->llm_model));
-    strlcpy(dst->llm_base_url, src->llm_base_url, sizeof(dst->llm_base_url));
-    strlcpy(dst->llm_auth_type, src->llm_auth_type, sizeof(dst->llm_auth_type));
-    strlcpy(dst->llm_timeout_ms, src->llm_timeout_ms, sizeof(dst->llm_timeout_ms));
-    strlcpy(dst->llm_max_tokens, src->llm_max_tokens, sizeof(dst->llm_max_tokens));
-    strlcpy(dst->llm_default_image_max_bytes,
-            src->llm_default_image_max_bytes,
-            sizeof(dst->llm_default_image_max_bytes));
-    strlcpy(dst->llm_max_tokens_field, src->llm_max_tokens_field, sizeof(dst->llm_max_tokens_field));
-    strlcpy(dst->llm_reasoning_effort, src->llm_reasoning_effort, sizeof(dst->llm_reasoning_effort));
-    strlcpy(dst->llm_supports_tools, src->llm_supports_tools, sizeof(dst->llm_supports_tools));
-    strlcpy(dst->llm_supports_vision, src->llm_supports_vision, sizeof(dst->llm_supports_vision));
-    strlcpy(dst->llm_image_remote_url_only,
-            src->llm_image_remote_url_only,
-            sizeof(dst->llm_image_remote_url_only));
+    (void)previous;
+    return wifi_manager_apply_settings(ctx, next);
 }
 
-static esp_err_t main_save_claw_config(const app_claw_config_t *config, void *user_ctx)
+static esp_err_t main_apply_time(const void *next, const void *previous, void *ctx)
 {
-    esp_err_t err;
-    app_config_t *app_config = NULL;
-
-    (void)user_ctx;
-    ESP_RETURN_ON_FALSE(config, ESP_ERR_INVALID_ARG, TAG, "config is NULL");
-
-    app_config = calloc(1, sizeof(*app_config));
-    ESP_RETURN_ON_FALSE(app_config, ESP_ERR_NO_MEM, TAG, "Failed to allocate app config for Claw save");
-
-    err = app_config_load(app_config);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "Failed to load config for Claw save: %s", esp_err_to_name(err));
-        free(app_config);
-        return err;
+    (void)previous; (void)ctx;
+    const time_settings_t *config = next;
+    if (setenv("TZ", config->time_timezone, 1) != 0) {
+        return ESP_ERR_NO_MEM;
     }
-    main_copy_claw_to_app_config(config, app_config);
-    err = app_config_save(app_config);
-    free(app_config);
-    return err;
+    tzset();
+    return app_runtime_time_changed(s_runtime);
 }
 
 static esp_err_t main_get_wifi_status(http_server_wifi_status_t *status)
 {
     ESP_RETURN_ON_FALSE(status, ESP_ERR_INVALID_ARG, TAG, "status is NULL");
 
-    wifi_manager_status_t wifi_status = {0};
-    wifi_manager_get_status(&wifi_status);
+    wifi_manager_status_t wifi_status;
+    ESP_RETURN_ON_ERROR(wifi_manager_get_status(s_wifi, &wifi_status), TAG, "Read Wi-Fi status");
     status->wifi_connected = wifi_status.sta_connected;
-    status->ip = wifi_status.sta_ip;
     status->ap_active = wifi_status.ap_active;
-    status->ap_ssid = wifi_status.ap_ssid;
-    status->ap_ip = wifi_status.ap_ip;
-    status->wifi_mode = wifi_status.mode;
+    strlcpy(status->ip, wifi_status.sta_ip, sizeof(status->ip));
+    strlcpy(status->sta_ssid, wifi_status.sta_ssid, sizeof(status->sta_ssid));
+    status->sta_rssi = wifi_status.sta_rssi;
+    strlcpy(status->ap_ssid, wifi_status.ap_ssid, sizeof(status->ap_ssid));
+    strlcpy(status->ap_ip, wifi_status.ap_ip, sizeof(status->ap_ip));
+    strlcpy(status->wifi_mode, wifi_status.mode, sizeof(status->wifi_mode));
     return ESP_OK;
 }
 
-static void main_restart_task(void *arg)
+static esp_err_t main_prepare_restart(void *ctx)
 {
-    (void)arg;
-    vTaskDelay(pdMS_TO_TICKS(500));
-    esp_restart();
+    (void)ctx;
+    return s_runtime ? app_runtime_stop(s_runtime, APP_STOP_TIMEOUT_MS) : ESP_OK;
 }
 
+// The settings page restart replaces any restart scheduled later by a script.
 static esp_err_t main_restart_device(void)
 {
-    BaseType_t ok = xTaskCreate(main_restart_task, "http_restart", 2048, NULL, 5, NULL);
-    ESP_RETURN_ON_FALSE(ok == pdPASS, ESP_ERR_NO_MEM, TAG, "Failed to create restart task");
-    return ESP_OK;
+    esp_err_t err = claw_restart_replace(s_restart, APP_HTTP_RESTART_DELAY_MS, "settings page");
+    return err == ESP_ERR_INVALID_STATE ? ESP_OK : err; // A restart that cannot be replaced is already on its way
 }
 
-#if CONFIG_APP_CLAW_CAP_IM_WECHAT
-static esp_err_t main_wechat_login_start(const char *account_id, bool force)
+static esp_err_t main_reload_skills(void)
 {
-    return cap_im_wechat_qr_login_start(account_id, force);
+    return app_runtime_reload_skills(s_runtime);
 }
-
-static esp_err_t main_wechat_login_get_status(http_server_wechat_login_status_t *status)
-{
-    esp_err_t ret = ESP_OK;
-    cap_im_wechat_qr_login_status_t *raw = NULL;
-
-    ESP_RETURN_ON_FALSE(status, ESP_ERR_INVALID_ARG, TAG, "status is NULL");
-
-    raw = calloc(1, sizeof(*raw));
-    ESP_RETURN_ON_FALSE(raw, ESP_ERR_NO_MEM, TAG, "Failed to allocate login status");
-
-    ESP_GOTO_ON_ERROR(cap_im_wechat_qr_login_get_status(raw), cleanup, TAG,
-                      "Failed to query WeChat login status");
-
-    memset(status, 0, sizeof(*status));
-    status->active = raw->active;
-    status->configured = raw->configured;
-    status->completed = raw->completed;
-    status->persisted = raw->persisted;
-    strlcpy(status->session_key, raw->session_key, sizeof(status->session_key));
-    strlcpy(status->status, raw->status, sizeof(status->status));
-    strlcpy(status->message, raw->message, sizeof(status->message));
-    strlcpy(status->qr_data_url, raw->qr_data_url, sizeof(status->qr_data_url));
-    strlcpy(status->account_id, raw->account_id, sizeof(status->account_id));
-    strlcpy(status->user_id, raw->user_id, sizeof(status->user_id));
-    strlcpy(status->token, raw->token, sizeof(status->token));
-    strlcpy(status->base_url, raw->base_url, sizeof(status->base_url));
-
-cleanup:
-    free(raw);
-    return ret;
-}
-
-static esp_err_t main_wechat_login_cancel(void)
-{
-    return cap_im_wechat_qr_login_cancel();
-}
-
-static esp_err_t main_wechat_login_mark_persisted(void)
-{
-    return cap_im_wechat_qr_login_mark_persisted();
-}
-#endif
 
 static esp_err_t init_nvs(void)
 {
     esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        err = nvs_flash_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "NVS initialization failed (%s); storage preserved, startup stopped. "
+                 "Restore a compatible NVS backup or perform an explicit device recovery.",
+                 esp_err_to_name(err));
     }
     return err;
 }
@@ -382,13 +284,13 @@ void print_memory_info(const char *tag)
 static void memory_monitor_task(void *arg)
 {
     (void)arg;
-    #define PERF_REPORT_INTERVAL_MS 5000
+#define PERF_REPORT_INTERVAL_MS 5000
 
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(PERF_REPORT_INTERVAL_MS));
 
-       esp_gmf_oal_sys_get_real_time_stats(PERF_REPORT_INTERVAL_MS, 0);
-       print_memory_info(TAG);
+        esp_gmf_oal_sys_get_real_time_stats(PERF_REPORT_INTERVAL_MS, 0);
+        print_memory_info(TAG);
 
         ESP_LOGI(TAG, "=====================================================\n");
     }
@@ -401,17 +303,29 @@ void app_main(void)
     esp_log_level_set("http_reuse", ESP_LOG_WARN);
 
     ESP_LOGI(TAG, "Starting app");
-    ESP_LOGI(TAG, "ESP-Claw version: %s", claw_get_version());
-    ESP_LOGI(TAG, "ESP-Claw git version: %s", claw_get_git_version());
-    ESP_LOGI(TAG, "Edge Agent version: %s", edge_agent_get_version());
+    if (init_nvs() != ESP_OK) {
+        return;
+    }
     ESP_ERROR_CHECK(app_allocate_runtime_state());
-    ESP_ERROR_CHECK(init_nvs());
-    ESP_ERROR_CHECK(app_config_init());
-    ESP_ERROR_CHECK(app_config_load(s_config));
-    app_config_to_claw(s_config, s_claw_config);
-    init_timezone(app_config_get_timezone(s_config)); // no need to check error
+    ESP_ERROR_CHECK(app_config_create(&(app_config_options_t) {
+        .on_inconsistent = main_config_inconsistent
+    }, &s_settings));
+    ESP_ERROR_CHECK(app_config_bind(s_settings, "time", main_apply_time, NULL));
+    esp_err_t config_err = app_config_read(s_settings, "wifi", s_config, sizeof(*s_config));
+    if (config_err == ESP_OK) {
+        config_err = settings_schema_validate(&wifi_settings_schema, s_config, NULL);
+    }
+    if (config_err != ESP_OK) {
+        ESP_LOGE(TAG, "Wi-Fi settings unavailable; retaining stored data and opening recovery AP");
+        memset(s_config, 0, sizeof(*s_config));
+        strcpy(s_config->ap_behavior, "keep");
+    }
+    time_settings_t timezone;
+    if (app_config_read(s_settings, "time", &timezone, sizeof(timezone)) == ESP_OK) {
+        init_timezone(timezone.time_timezone);
+    }
     ESP_ERROR_CHECK(claw_hw_registry_create(&s_hw_registry));
-    ESP_ERROR_CHECK(app_claw_hw_bridge_init(s_hw_registry));
+    ESP_ERROR_CHECK(claw_hw_board_init(s_hw_registry));
     ESP_ERROR_CHECK(esp_board_manager_init());
     ESP_ERROR_CHECK(app_fs_init());
 
@@ -419,53 +333,60 @@ void app_main(void)
      * without knowing whether data lives on flash or an SD card. */
     ESP_ERROR_CHECK(claw_paths_set(CLAW_PATH_DATA, app_fs_storage_base_path()));
     ESP_ERROR_CHECK(claw_paths_set(CLAW_PATH_SYSTEM, app_fs_system_base_path()));
+    if (app_fs_ramfs_base_path()) {
+        ESP_ERROR_CHECK(claw_paths_set(CLAW_PATH_TEMP, app_fs_ramfs_base_path()));
+    }
     ESP_ERROR_CHECK(claw_paths_set_space_provider(CLAW_PATH_DATA,
                                                   app_fs_get_storage_space,
                                                   NULL));
 
-    ESP_ERROR_CHECK(wifi_manager_init());
+    wifi_manager_config_t wifi_config = WIFI_MANAGER_DEFAULT_CONFIG();
+    wifi_config.ap_ssid_prefix = CONFIG_APP_WIFI_AP_SSID_PREFIX;
+    wifi_config.ap_channel = CONFIG_APP_WIFI_AP_CHANNEL;
+    wifi_config.ap_max_conn = CONFIG_APP_WIFI_AP_MAX_CONN;
+    ESP_ERROR_CHECK(wifi_manager_create(&wifi_config, &s_wifi));
+    ESP_ERROR_CHECK(app_config_bind(s_settings, "wifi", main_apply_wifi, s_wifi));
 
-    ESP_ERROR_CHECK(app_claw_ui_start());
+    ESP_ERROR_CHECK(claw_restart_create(&(claw_restart_config_t) {
+        .prepare = main_prepare_restart,
+    }, &s_restart));
+    ESP_ERROR_CHECK(app_runtime_create(&(app_runtime_config_t) {
+        .settings = s_settings,
+        .hardware = s_hw_registry,
+        .restart = s_restart,
+        .wifi = s_wifi,
+    }, &s_runtime));
+    ESP_ERROR_CHECK(app_ui_start(s_runtime));
 
     ESP_ERROR_CHECK(http_server_init(&(http_server_config_t) {
         .storage_base_path = app_fs_storage_base_path(),
+        .board_name = CONFIG_ESP_BOARD_NAME,
+        .settings = s_settings,
         .services = {
-            .load_config = main_load_config,
-            .save_config = main_save_config,
             .get_wifi_status = main_get_wifi_status,
             .restart_device = main_restart_device,
-#if CONFIG_APP_CLAW_CAP_IM_WECHAT
-            .wechat_login_start = main_wechat_login_start,
-            .wechat_login_get_status = main_wechat_login_get_status,
-            .wechat_login_cancel = main_wechat_login_cancel,
-            .wechat_login_mark_persisted = main_wechat_login_mark_persisted,
-#endif
+            .reload_skills = main_reload_skills,
         },
+        .runtime = app_runtime_http_lease(s_runtime),
     }));
-    ESP_ERROR_CHECK(wifi_manager_register_state_callback(on_wifi_state_changed, NULL));
+    ESP_ERROR_CHECK(wifi_manager_add_listener(s_wifi, on_wifi_event, s_wifi));
 
     log_wifi_startup_config(s_config);
 
-    esp_err_t wifi_err = wifi_manager_start(&(wifi_manager_config_t) {
-        .sta_ssid = s_config->wifi_ssid,
-        .sta_password = s_config->wifi_password,
-        .ap_ssid = s_config->ap_ssid[0] ? s_config->ap_ssid : NULL,
-        .ap_password = s_config->ap_password[0] ? s_config->ap_password : NULL,
-        .ap_behavior = s_config->ap_behavior,
-    });
+    esp_err_t wifi_err = wifi_manager_start(s_wifi, s_config);
     if (wifi_err != ESP_OK) {
         ESP_LOGE(TAG, "Wi-Fi start failed: %s", esp_err_to_name(wifi_err));
     } else {
         ESP_ERROR_CHECK(http_server_start());
         if (captive_dns_start(&(captive_dns_config_t) {
-                .ap_netif = wifi_manager_get_ap_netif(),
-                .configure_dhcp_dns = true,
-            }) != ESP_OK) {
+        .ap_netif = wifi_manager_get_ap_netif(s_wifi),
+            .configure_dhcp_dns = true,
+        }) != ESP_OK) {
             ESP_LOGW(TAG, "Captive DNS could not start, portal pop-up disabled");
         }
 
-        wifi_manager_status_t status = {0};
-        wifi_manager_get_status(&status);
+        wifi_manager_status_t status;
+        ESP_ERROR_CHECK(wifi_manager_get_status(s_wifi, &status));
         if (status.sta_configured && !status.sta_connected) {
             ESP_LOGI(TAG, "Wi-Fi STA connection continuing in background");
         }
@@ -480,13 +401,25 @@ void app_main(void)
         }
     }
 
-    ESP_ERROR_CHECK(app_claw_set_save_config_callback(main_save_claw_config, NULL));
-    ESP_ERROR_CHECK(app_claw_start(s_claw_config, s_hw_registry));
-#if CONFIG_APP_CLAW_CAP_IM_LOCAL
-    ESP_ERROR_CHECK(http_server_webim_bind_im());
+    esp_err_t runtime_err = app_runtime_start(s_runtime);
+    ESP_ERROR_CHECK(app_config_set_runtime_ready(s_settings, runtime_err == ESP_OK));
+    if (runtime_err != ESP_OK) {
+        ESP_LOGE(TAG, "Runtime unavailable (%s); retaining configuration/diagnostic server", esp_err_to_name(runtime_err));
+    }
+#if CONFIG_CLAW_IM_LOCAL
+    if (runtime_err == ESP_OK) {
+        esp_err_t webim_err = http_server_webim_bind_im();
+        if (webim_err != ESP_OK) {
+            ESP_LOGE(TAG, "Web IM callback unavailable: %s", esp_err_to_name(webim_err));
+        }
+    }
 #endif
 
-    register_wifi_command();
+#if CONFIG_APP_ENABLE_CLI
+    if (runtime_err == ESP_OK) {
+        register_wifi_command(s_settings, s_wifi);
+    }
+#endif
 
 #if APP_ENABLE_MEM_LOG
     xTaskCreate(memory_monitor_task, "mem_mon", 4096, NULL, 1, NULL);

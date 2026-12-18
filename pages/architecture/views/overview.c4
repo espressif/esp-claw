@@ -1,0 +1,47 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  view index {
+    title '主图 · 五个运行职责'
+    description '从这里开始。箭头表示逻辑输入与动作，不是单次请求的全部步骤。点击节点的导航按钮展开；适配回调、C ABI 和资源约束留在细节图。Agent 和事件入口按逻辑职责折叠展示。'
+    order 1
+
+    include esp.lua_modules.im.gateway with { title 'IM 收发'; description '消息入口与回复出口'; technology ''; navigateTo message_flow }
+    include esp.lua_modules.scheduler.service with { title '定时 / 事件入口'; description '定时、启动、显式发布'; technology ''; navigateTo automation_sources }
+    include esp.lua_modules.router.service with { title 'EventRouter'; description '匹配规则，选择动作'; technology ''; navigateTo automation }
+    include esp.runtime.agent_host with { title 'Agent'; description '会话入口与 Rust 执行'; technology ''; navigateTo runtime }
+    include esp.runtime.claw_lua_runtime with { title 'Lua'; description '执行需要编程的动作'; technology ''; navigateTo lua_execution }
+    exclude * -> *
+    include esp.lua_modules.im.gateway -> esp.lua_modules.router.service where kind = logical_flow with { title '收到消息'; navigateTo im_ingress }
+    include esp.lua_modules.scheduler.service -> esp.lua_modules.router.service where kind = logical_flow with { title '事件触发'; navigateTo automation_sources }
+    include esp.lua_modules.router.service -> esp.runtime.agent_host with { title '输入 Agent'; navigateTo agent_admission }
+    include esp.lua_modules.router.service -> esp.runtime.claw_lua_runtime with { title '运行脚本'; navigateTo lua_execution }
+    include esp.lua_modules.router.service -> esp.lua_modules.im.gateway with { title '发送回复'; navigateTo im_egress }
+    include esp.runtime.agent_host -> esp.lua_modules.router.service where kind = logical_flow with { title 'Agent 结果'; navigateTo runtime }
+    exclude esp.lua_modules, esp.lua_modules.im, esp.lua_modules.scheduler, esp.lua_modules.router, esp.runtime
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view context {
+    title '参考 · 系统边界'
+    description '设备的外部使用者、模型服务和硬件；展开设备返回主图，展开浏览器查看 Web IM。'
+    order 80
+
+    user -> platforms '聊天'
+    platforms -> esp 'IM 消息'
+    browser -> esp '配置 / Web IM'
+    mcp_client -> esp 'MCP 请求'
+    esp -> llm '模型调用'
+    esp -> hardware '设备 I/O'
+
+    include esp with { title 'ESP-Claw'; description '设备固件'; technology ''; navigateTo index }
+    include browser with { title '浏览器'; description ''; technology ''; navigateTo web_im }
+    include platforms with { title 'IM 平台'; description ''; technology ''; navigateTo message_flow }
+    include llm with { title 'LLM 服务'; description ''; technology ''; navigateTo runtime }
+    include hardware with { title '硬件'; description ''; technology ''; navigateTo ownership }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+}

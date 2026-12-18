@@ -8,8 +8,8 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#include "cap_lua.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_module.h"
+#include "claw_lua_hw.h"
 #include "driver/gpio.h"
 #include "esp_board_device.h"
 #include "esp_board_manager.h"
@@ -40,7 +40,7 @@ typedef struct {
     lua_mag_backend_ctx_t ctx;
     const lua_mag_backend_t *backend;
     lua_driver_i2c_bus_handle_t bus_owner;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     char name[LUA_MAG_NAME_SIZE];
     int int_gpio;
     int sdo_gpio;
@@ -51,15 +51,23 @@ typedef struct {
 
 static const lua_mag_backend_t *find_backend(const char *chip)
 {
-    if (!chip) return NULL;
+    if (!chip) {
+        return NULL;
+    }
 #ifdef CONFIG_LUA_MODULE_MAGNETOMETER_CHIP_BMM150
-    if (strcmp(chip, "bmm150") == 0) return &lua_mag_backend_bmm150;
+    if (strcmp(chip, "bmm150") == 0) {
+        return &lua_mag_backend_bmm150;
+    }
 #endif
 #ifdef CONFIG_LUA_MODULE_MAGNETOMETER_CHIP_BMM350
-    if (strcmp(chip, "bmm350") == 0) return &lua_mag_backend_bmm350;
+    if (strcmp(chip, "bmm350") == 0) {
+        return &lua_mag_backend_bmm350;
+    }
 #endif
 #ifdef CONFIG_LUA_MODULE_MAGNETOMETER_CHIP_QMC6309
-    if (strcmp(chip, "qmc6309") == 0) return &lua_mag_backend_qmc6309;
+    if (strcmp(chip, "qmc6309") == 0) {
+        return &lua_mag_backend_qmc6309;
+    }
 #endif
     return NULL;
 }
@@ -71,10 +79,10 @@ static esp_err_t lua_mag_configure_interrupt_pin(int int_gpio_num)
     }
     const gpio_config_t cfg = {
         .pin_bit_mask = 1ULL << int_gpio_num,
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
+                             .mode = GPIO_MODE_INPUT,
+                             .pull_up_en = GPIO_PULLUP_DISABLE,
+                             .pull_down_en = GPIO_PULLDOWN_DISABLE,
+                             .intr_type = GPIO_INTR_DISABLE,
     };
     return gpio_config(&cfg);
 }
@@ -87,10 +95,10 @@ static esp_err_t lua_mag_configure_sdo_pin(int sdo_gpio_num, int level)
     }
     const gpio_config_t cfg = {
         .pin_bit_mask = 1ULL << sdo_gpio_num,
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
+                             .mode = GPIO_MODE_OUTPUT,
+                             .pull_up_en = GPIO_PULLUP_DISABLE,
+                             .pull_down_en = GPIO_PULLDOWN_DISABLE,
+                             .intr_type = GPIO_INTR_DISABLE,
     };
     esp_err_t err = gpio_config(&cfg);
     if (err != ESP_OK) {
@@ -104,27 +112,35 @@ static esp_err_t lua_mag_release(lua_mag_ud_t *ud)
     ud->ready = false;
     if (!ud->borrowed) {
         esp_err_t err = ud->backend && ud->backend->destroy ? ud->backend->destroy(&ud->ctx) : ESP_OK;
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         if (ud->ctx.i2c_dev_handle) {
             err = i2c_master_bus_rm_device(ud->ctx.i2c_dev_handle);
-            if (err != ESP_OK) return err;
+            if (err != ESP_OK) {
+                return err;
+            }
             ud->ctx.i2c_dev_handle = NULL;
         }
         if (ud->int_gpio >= 0) {
             err = gpio_reset_pin(ud->int_gpio);
-            if (err != ESP_OK) return err;
+            if (err != ESP_OK) {
+                return err;
+            }
             ud->int_gpio = -1;
         }
         if (ud->sdo_gpio >= 0) {
             err = gpio_reset_pin(ud->sdo_gpio);
-            if (err != ESP_OK) return err;
+            if (err != ESP_OK) {
+                return err;
+            }
             ud->sdo_gpio = -1;
         }
     }
     ud->ctx.sensor = NULL;
     lua_driver_i2c_unref_bus(ud->bus_owner);
     ud->bus_owner = NULL;
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static lua_mag_ud_t *lua_mag_get_ud(lua_State *L, int index)
@@ -138,7 +154,9 @@ static int lua_mag_close(lua_State *L)
 {
     lua_mag_ud_t *ud = luaL_checkudata(L, 1, LUA_MAG_METATABLE);
     esp_err_t err = lua_mag_release(ud);
-    if (err != ESP_OK) return luaL_error(L, "magnetometer close failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "magnetometer close failed: %s", esp_err_to_name(err));
+    }
     lua_pushnil(L);
     lua_setuservalue(L, 1);
     return 0;
@@ -148,7 +166,9 @@ static int lua_mag_gc(lua_State *L)
 {
     lua_mag_ud_t *ud = luaL_checkudata(L, 1, LUA_MAG_METATABLE);
     esp_err_t err = lua_mag_release(ud);
-    if (err != ESP_OK) ESP_LOGE(TAG, "magnetometer cleanup failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "magnetometer cleanup failed: %s", esp_err_to_name(err));
+    }
     return 0;
 }
 
@@ -206,21 +226,29 @@ static esp_err_t lua_mag_calibration_finish(lua_mag_ud_t *handle)
 {
     lua_mag_calibration_t *cal = &handle->calibration;
     float offset[3], radius[3], scale[3];
-    if (cal->sample_count < LUA_MAG_MIN_CALIBRATION_SAMPLES) return ESP_ERR_INVALID_STATE;
+    if (cal->sample_count < LUA_MAG_MIN_CALIBRATION_SAMPLES) {
+        return ESP_ERR_INVALID_STATE;
+    }
     for (size_t i = 0; i < 3; i++) {
         offset[i] = cal->mag_max[i] * 0.5f + cal->mag_min[i] * 0.5f;
         radius[i] = cal->mag_max[i] * 0.5f - cal->mag_min[i] * 0.5f;
-        if (!isfinite(radius[i]) || radius[i] <= 0.0f) return ESP_ERR_INVALID_STATE;
+        if (!isfinite(radius[i]) || radius[i] <= 0.0f) {
+            return ESP_ERR_INVALID_STATE;
+        }
     }
     double average = ((double)radius[0] + radius[1] + radius[2]) / 3.0;
     for (size_t i = 0; i < 3; i++) {
         scale[i] = average / radius[i];
-        if (!isfinite(scale[i])) return ESP_ERR_INVALID_STATE;
+        if (!isfinite(scale[i])) {
+            return ESP_ERR_INVALID_STATE;
+        }
     }
     /* Publish calibration only after every axis passes validation. */
     memcpy(cal->hard_iron, offset, sizeof(offset));
     for (size_t i = 0; i < 3; i++) {
-        for (size_t j = 0; j < 3; j++) cal->soft_iron[i][j] = i == j ? scale[i] : 0.0f;
+        for (size_t j = 0; j < 3; j++) {
+            cal->soft_iron[i][j] = i == j ? scale[i] : 0.0f;
+        }
     }
     cal->calibrated = true;
     cal->collecting = false;
@@ -327,7 +355,9 @@ static int lua_mag_read(lua_State *L)
     float corrected[3];
 
     esp_err_t err = ud->backend->read_sample(&ud->ctx, &sample);
-    if (err != ESP_OK) return luaL_error(L, "magnetometer read failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "magnetometer read failed: %s", esp_err_to_name(err));
+    }
 
     raw[0] = sample.x;
     raw[1] = sample.y;
@@ -353,10 +383,14 @@ static int lua_mag_read(lua_State *L)
 static int lua_mag_read_temperature(lua_State *L)
 {
     lua_mag_ud_t *ud = lua_mag_get_ud(L, 1);
-    if (!ud->backend->has_temperature) return luaL_error(L, "temperature is not supported by this chip");
+    if (!ud->backend->has_temperature) {
+        return luaL_error(L, "temperature is not supported by this chip");
+    }
     lua_mag_sample_t sample = { 0 };
     esp_err_t err = ud->backend->read_sample(&ud->ctx, &sample);
-    if (err != ESP_OK) return luaL_error(L, "magnetometer read_temperature failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "magnetometer read_temperature failed: %s", esp_err_to_name(err));
+    }
     lua_pushnumber(L, sample.temperature);
     return 1;
 }
@@ -366,7 +400,9 @@ static int lua_mag_read_int_status(lua_State *L)
     lua_mag_ud_t *ud = lua_mag_get_ud(L, 1);
     uint8_t status = 0;
     esp_err_t err = ud->backend->read_status(&ud->ctx, &status);
-    if (err != ESP_OK) return luaL_error(L, "magnetometer read_int_status failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "magnetometer read_int_status failed: %s", esp_err_to_name(err));
+    }
     lua_pushinteger(L, status);
     return 1;
 }
@@ -400,7 +436,9 @@ static int lua_mag_calibration_add_sample(lua_State *L)
     }
 
     for (size_t i = 0; i < 3; i++) {
-        if (!isfinite(sample[i])) return luaL_error(L, "calibration sample must be finite");
+        if (!isfinite(sample[i])) {
+            return luaL_error(L, "calibration sample must be finite");
+        }
     }
     lua_mag_calibration_record_sample(ud, sample);
     lua_pushinteger(L, (lua_Integer)ud->calibration.sample_count);
@@ -469,7 +507,9 @@ static int option_int(lua_State *L, const char *key, int fallback, int min, int 
     lua_getfield(L, 1, key);
     lua_Integer value = luaL_optinteger(L, -1, fallback);
     lua_pop(L, 1);
-    if (value < min || value > max) luaL_error(L, "magnetometer.new: invalid %s", key);
+    if (value < min || value > max) {
+        luaL_error(L, "magnetometer.new: invalid %s", key);
+    }
     return (int)value;
 }
 
@@ -477,7 +517,9 @@ static const char *board_chip(const char *name)
 {
     extern const esp_board_device_desc_t g_esp_board_devices[];
     for (const esp_board_device_desc_t *desc = g_esp_board_devices; desc && desc->name; desc = desc->next) {
-        if (strcmp(desc->name, name) == 0) return desc->chip;
+        if (strcmp(desc->name, name) == 0) {
+            return desc->chip;
+        }
     }
     return NULL;
 }
@@ -488,21 +530,26 @@ static int lua_mag_new(lua_State *L)
     luaL_argcheck(L, lua_gettop(L) == 1, 1, "expected one config table");
     lua_getfield(L, 1, "device");
     bool borrowed = !lua_isnil(L, -1);
-    if (borrowed) luaL_checktype(L, -1, LUA_TSTRING);
+    if (borrowed) {
+        luaL_checktype(L, -1, LUA_TSTRING);
+    }
     const char *name = borrowed ? lua_tostring(L, -1) : NULL;
     lua_pop(L, 1);
     lua_pushnil(L);
     while (lua_next(L, 1)) {
         const char *key = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : NULL;
         bool valid = key && (borrowed ? strcmp(key, "device") == 0 :
-            strcmp(key, "chip") == 0 || strcmp(key, "bus") == 0 || strcmp(key, "address") == 0 ||
-            strcmp(key, "int_gpio") == 0 || strcmp(key, "sdo_gpio") == 0);
-        if (!valid) return luaL_error(L, "magnetometer.new: unsupported or mixed config fields");
+                             strcmp(key, "chip") == 0 || strcmp(key, "bus") == 0 || strcmp(key, "address") == 0 ||
+                             strcmp(key, "int_gpio") == 0 || strcmp(key, "sdo_gpio") == 0);
+        if (!valid) {
+            return luaL_error(L, "magnetometer.new: unsupported or mixed config fields");
+        }
         lua_pop(L, 1);
     }
     const char *chip;
-    if (borrowed) chip = board_chip(name);
-    else {
+    if (borrowed) {
+        chip = board_chip(name);
+    } else {
         lua_getfield(L, 1, "chip");
         luaL_checktype(L, -1, LUA_TSTRING);
         chip = lua_tostring(L, -1);
@@ -510,8 +557,12 @@ static int lua_mag_new(lua_State *L)
         name = chip;
     }
     const lua_mag_backend_t *backend = find_backend(chip);
-    if (!backend) return luaL_error(L, "magnetometer.new: device missing or chip backend not enabled");
-    if (!name[0] || strlen(name) >= LUA_MAG_NAME_SIZE) return luaL_error(L, "magnetometer.new: invalid device name");
+    if (!backend) {
+        return luaL_error(L, "magnetometer.new: device missing or chip backend not enabled");
+    }
+    if (!name[0] || strlen(name) >= LUA_MAG_NAME_SIZE) {
+        return luaL_error(L, "magnetometer.new: invalid device name");
+    }
 
     lua_mag_ud_t *ud = lua_newuserdata(L, sizeof(*ud));
     memset(ud, 0, sizeof(*ud));
@@ -526,21 +577,25 @@ static int lua_mag_new(lua_State *L)
     if (borrowed) {
         char key[CLAW_HW_KEY_SIZE];
         const char *keys[] = {claw_hw_key_device(key, sizeof(key), name)};
-        err = cap_lua_hw_claim(L, &ud->lease, "lua/magnetometer", keys, 1);
+        err = claw_lua_hw_claim(L, &ud->lease, "lua/magnetometer", keys, 1);
         if (err == ESP_OK) {
             err = esp_board_manager_get_device_handle(name, &ud->ctx.sensor);
             if (err != ESP_OK || !ud->ctx.sensor) {
                 err = esp_board_manager_init_device_by_name(name);
-                if (err == ESP_OK) err = esp_board_manager_get_device_handle(name, &ud->ctx.sensor);
+                if (err == ESP_OK) {
+                    err = esp_board_manager_get_device_handle(name, &ud->ctx.sensor);
+                }
             }
-            if (err == ESP_OK && !ud->ctx.sensor) err = ESP_ERR_INVALID_STATE;
+            if (err == ESP_OK && !ud->ctx.sensor) {
+                err = ESP_ERR_INVALID_STATE;
+            }
         }
     } else {
         int address = option_int(L, "address", backend->default_addr(), 0, 0x7f);
         int int_gpio = option_int(L, "int_gpio", -1, -1, GPIO_NUM_MAX - 1);
         int sdo_gpio = option_int(L, "sdo_gpio", -1, -1, GPIO_NUM_MAX - 1);
         if (!backend->is_supported_addr(address) || (int_gpio >= 0 && !GPIO_IS_VALID_GPIO(int_gpio)) ||
-            (sdo_gpio >= 0 && (!backend->sdo_level_for_addr || !GPIO_IS_VALID_OUTPUT_GPIO(sdo_gpio) || sdo_gpio == int_gpio))) {
+                (sdo_gpio >= 0 && (!backend->sdo_level_for_addr || !GPIO_IS_VALID_OUTPUT_GPIO(sdo_gpio) || sdo_gpio == int_gpio))) {
             return luaL_error(L, "magnetometer.new: unsupported address or invalid GPIO");
         }
         lua_getfield(L, 1, "bus");
@@ -563,20 +618,26 @@ static int lua_mag_new(lua_State *L)
             keys[count] = claw_hw_key_gpio(key_buf[count], sizeof(key_buf[count]), sdo_gpio);
             ++count;
         }
-        err = cap_lua_hw_claim(L, &ud->lease, "lua/magnetometer", keys, count);
+        err = claw_lua_hw_claim(L, &ud->lease, "lua/magnetometer", keys, count);
         if (err == ESP_OK) {
             ud->int_gpio = int_gpio;
             ud->sdo_gpio = sdo_gpio;
             err = lua_mag_configure_interrupt_pin(int_gpio);
             int level = backend->sdo_level_for_addr ? backend->sdo_level_for_addr(address) : 0;
-            if (err == ESP_OK) err = lua_mag_configure_sdo_pin(sdo_gpio, level);
-            if (err == ESP_OK) err = backend->create(&ud->ctx, address);
+            if (err == ESP_OK) {
+                err = lua_mag_configure_sdo_pin(sdo_gpio, level);
+            }
+            if (err == ESP_OK) {
+                err = backend->create(&ud->ctx, address);
+            }
         }
     }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "magnetometer '%s' open failed: %s", name, esp_err_to_name(err));
         esp_err_t cleanup = lua_mag_release(ud);
-        if (cleanup != ESP_OK) ESP_LOGE(TAG, "Open cleanup failed: %s", esp_err_to_name(cleanup));
+        if (cleanup != ESP_OK) {
+            ESP_LOGE(TAG, "Open cleanup failed: %s", esp_err_to_name(cleanup));
+        }
         return luaL_error(L, "magnetometer.new failed: %s", esp_err_to_name(err));
     }
     lua_mag_calibration_reset_state(ud);
@@ -606,7 +667,9 @@ int luaopen_magnetometer(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_magnetometer_register(void)
+esp_err_t lua_module_magnetometer_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("magnetometer", luaopen_magnetometer);
+    return claw_lua_runtime_register_module(runtime, "magnetometer", luaopen_magnetometer, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_magnetometer_desc, "magnetometer", lua_module_magnetometer_register);

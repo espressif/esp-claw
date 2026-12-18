@@ -1,0 +1,11 @@
+dependencies:
+  lua_module_display:
+    path: ../../../../lua_module_display
+  lua_module_lvgl:
+    path: ../../..
+  lua_module_time:
+    path: ../../../../lua_module_time
+  lua_module_runtime:
+    path: ../../../../lua_module_runtime
+  lua_module_storage:
+    path: ../../../../lua_module_storage

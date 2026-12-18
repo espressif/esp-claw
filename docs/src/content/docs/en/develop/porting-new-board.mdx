@@ -1,0 +1,60 @@
+---
+title: Porting a New Board
+description: Add a new development board to ESP-Claw using ESP Board Manager, board sdkconfig defaults, and optional SYSTEM overlays.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+ESP-Claw uses **ESP Board Manager** to define chip targets, pin mappings, peripheral initialization, and board-specific `sdkconfig` defaults. All board definitions live under <LinkToSource relativePath="application/edge_agent/boards/" />.
+
+## Board Directory Structure
+
+Using <LinkToSource relativePath="application/edge_agent/boards/espressif/esp32_S3_DevKitC_1/" /> and <LinkToSource relativePath="application/edge_agent/boards/m5stack/m5stack_cores3/" /> as examples, a typical board folder contains:
+
+```text
+application/edge_agent/boards/<vendor>/<board_name>/
+├── board_info.yaml            # Board metadata and chip target
+├── board_peripherals.yaml     # I2C/SPI/GPIO/LCD/Audio peripheral definitions
+├── board_devices.yaml         # Onboard device and driver mappings
+├── sdkconfig.defaults.board   # Board defaults (Flash/PSRAM/partition table/drivers)
+├── setup_device.c             # Board-level hardware initialization hook
+└── fatfs_image/               # Optional: board overlay for read-only SYSTEM partition
+```
+
+## Porting Steps
+
+<Steps>
+
+1. **Create the board definition**
+
+   Follow the [ESP Board Manager Create Board Guide](https://docs.espressif.com/projects/esp-board-manager/en/latest/create-board/index.html) to create the YAML files and `setup_device.c` under `application/edge_agent/boards/<vendor>/<board_name>/`.
+
+2. **Configure Flash, PSRAM, and partitions**
+
+   ESP-Claw requires at least **8 MB Flash and 8 MB PSRAM**. Set Flash/PSRAM options and the matching partition table (such as `partitions_8MB.csv` or `partitions_16MB.csv`) in `sdkconfig.defaults.board`.
+
+3. **Add a board `fatfs_image/` overlay (optional)**
+
+   If your board needs custom default Skills, scripts, or assets, place them under `fatfs_image/` in the board directory. During build, `application/edge_agent/CMakeLists.txt` copies the base `fatfs_image/system/` first and then overlays the selected board's `fatfs_image/` by relative path onto the read-only **SYSTEM** image (hidden folders are ignored).
+
+4. **Verify hardware resource registration**
+
+   On boot, `claw_hw_board_init` bridges Board Manager handles into the hardware registry so Lua drivers and native services safely coordinate exclusive or shared access to pins, buses, and panels (inspect via `hwmap` in the serial Console).
+
+5. **Build and test on hardware**
+
+   ```bash
+   cd application/edge_agent
+   idf.py bmgr -c ./boards -b <board_name>
+   idf.py build
+   idf.py flash monitor
+   ```
+
+   Confirm clean boot logs, Wi‑Fi connectivity, Web Console access, and onboard peripherals (display, audio, sensors, LEDs) on target hardware.
+
+</Steps>
+
+<Aside type="tip" title="Contribute your board">
+  Once verified on hardware, open a Pull Request adding your board directory so other users can build and flash it easily.
+</Aside>

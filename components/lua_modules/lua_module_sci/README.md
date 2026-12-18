@@ -1,6 +1,38 @@
 # Lua DFRobot SCI
 
-`require("sci")` provides DFRobot SCI sensor-board commands over an existing `i2c` bus. Enable `CONFIG_APP_CLAW_LUA_MODULE_SCI` in the firmware.
+`local sci = require("sci")` sends DFRobot SCI sensor-board commands over an existing I2C bus.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `sci.new(options)` | Open an SCI device on an existing I2C bus. |
+| `device:close()` | Release the device before closing its bus. |
+| `device:set_timeout(timeout_ms)` | Set transaction and response-poll timeout. |
+| `device:get_version()` | Return version as `{raw, text}`. |
+| `device:get_address()` | Return the board address. |
+| `device:set_address(address)` | Change the board address; return `0` on success. |
+| `device:set_port(port, sku)` | Configure a sensor port; return an SCI result code. |
+| `device:get_port(port)` | Return port mode and SKU. |
+| `device:set_refresh_rate(rate)` | Set refresh rate; return an SCI result code. |
+| `device:get_refresh_rate()` | Return refresh rate and milliseconds. |
+| `device:enable_record()` | Enable recording. |
+| `device:disable_record()` | Disable recording. |
+| `device:oled_on()` | Turn the board display on. |
+| `device:oled_off()` | Turn the board display off. |
+| `device:get_information(mask?, formatted?)` | Return information as a string. |
+| `device:get_sku(mask?)` | Return selected sensor SKUs as a string. |
+| `device:get_keys(mask?)` | Return selected sensor keys as a string. |
+| `device:get_values(mask?)` | Return selected sensor values as a string. |
+| `device:get_units(mask?)` | Return selected sensor units as a string. |
+| `device:get_value(key, mask?, sku?)` | Return one value string. |
+| `device:get_unit(key, mask?, sku?)` | Return one unit string. |
+| `device:get_supported_skus(kind)` | Return supported SKUs for a port kind. |
+| `device:get_timestamp()` | Return a timestamp string. |
+| `device:get_rtc()` | Return the seven RTC fields. |
+| `device:set_rtc(fields)` | Set RTC fields; return an SCI result code. |
+| `device:reset(command?)` | Reset a protocol command. |
+| `sci.DEFAULT_ADDR`, `sci.PORT1`, `sci.PORT2`, `sci.PORT3`, `sci.ALL`, `sci.REFRESH_MS`, `sci.REFRESH_1S`, `sci.REFRESH_3S`, `sci.REFRESH_5S`, `sci.REFRESH_10S`, `sci.REFRESH_30S`, `sci.REFRESH_1MIN`, `sci.REFRESH_5MIN`, `sci.REFRESH_10MIN` | Address, port-mask and refresh-rate constants. |
 
 ## Quick start
 

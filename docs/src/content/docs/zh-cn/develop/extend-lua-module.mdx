@@ -1,0 +1,57 @@
+---
+title: 开发自定义 Lua 模块
+description: 在具有明确归属的原生服务之上实现 C Lua 模块绑定并接入固件构建。
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+参考源码与规范：<LinkToSource relativePath="components/runtime/claw_lua_runtime/include/claw_lua_module.h" /> · <LinkToSource relativePath=".agents/spec/lua-module-spec.md" />
+
+实现新能力时，应向 Lua 暴露语义明确的具体 API（例如 `sensor.read(options)`）。若存在多个原生调用方或需要跨越单个 Lua 任务生命周期的持久状态，应将领域校验与状态托管在独立的原生服务组件中；无状态绑定或模块私有 HTTP 辅助逻辑则可直接放在模块内部。
+
+## 组件目录结构
+
+```text
+components/lua_modules/lua_module_example/
+├── CMakeLists.txt
+├── README.md        # 准确 API、限制、错误处理与资源清理说明（同步到文档站）
+├── src/
+│   ├── lua_module_example.c
+│   └── lua_module_example.h
+├── lib/             # 可选：纯 Lua 辅助库及同名 .md 文档
+├── examples/        # 可选：参考示例脚本
+├── test_apps/       # 可选：ESP-IDF 测试应用与 Lua 测试脚本
+├── skills/          # 可选：随模块打包的独立 Skill
+└── fs_image/        # 可选：叠加到 SYSTEM 的只读数据
+```
+
+## 注册与依赖规则
+
+```c
+esp_err_t lua_module_example_register(claw_lua_runtime_handle_t runtime);
+
+// Within the registrar, before runtime start:
+return claw_lua_runtime_register_module(runtime, "example",
+    luaopen_example, module_context, delete_module_context);
+```
+
+- 必须在 `claw_lua_runtime_start` 之前注册模块（启动后注册表冻结）。
+- 在模块入口内通过 `claw_lua_module_context(L, "example")` 读取注入上下文。
+- 原生服务对象的生命周期必须长于借用句柄的所有 Lua VM；注册表的析构函数只释放模块自身拥有的上下文。
+- **依赖方向**：应用依赖服务与模块；模块依赖对应服务与 runtime 绑定 API；`claw_lua_runtime` 本身绝不反向依赖业务模块。纯 Lua 库组件可使用空的 `idf_component_register()`。
+- **接入应用**：将模块的 Kconfig 开关与组件依赖加入 `application/edge_agent`，并在 <LinkToSource relativePath="application/edge_agent/main/app_lua_modules.c" /> 的模块描述符表中登记。
+
+## 参数校验、内存与取消契约
+
+- **先校验再产生副作用**：校验参数类型、未知字段、长度、UTF-8 / NUL 字节限制以及精确整数范围。
+- **结构化错误返回**：运行期错误返回 `nil, {code, message}`；Lua 参数类型错误可直接抛出 Lua error。操作被接受后发生的异步失败不能简单重放。
+- **读取可信身份与截止时间**：使用 `claw_lua_runtime_context(L)` 获取执行身份（不要轻信脚本传入参数）；通过 `claw_lua_runtime_remaining_ms` 传递截止时间，并在原生 I/O 边界检查协作取消。
+- **任务预算与大块原生内存**：响应数据分配使用保持栈可达的 userdata guard 与 `claw_lua_buffer_*`；由 userdata 持有的大块原生缓冲区（如图像帧）须使用 `claw_lua_alloc_native`，保留固件配置的原生内存余量（PSRAM 板默认 512 KiB，详见 [配置参考](@lang/reference/configuration)；不足时先触发当前 VM 垃圾回收再重试，拒绝时返回 `no_memory`）。
+- **独立的原生并发上限**：明确限制 TLS、codec、图像编码、队列和序列化的峰值内存与并发数。
+- **路径策略检查**：任何文件访问前调用 `claw_lua_runtime_path_access`，防止越界读写只读 SYSTEM 或他人会话的结果文件。
+- **句柄与清理**：采用 opaque C handle、短临界区锁与显式的 `create` / `start` / `stop` / `delete` 生命周期；停止超时时保留仍被 worker 引用的对象，不可强删任务。
+
+## 文档同步与验证
+
+- 在模块 `README.md` 中完整记录 API 签名、错误码、内存/大小限制、阻塞与取消行为以及资源清理方式。构建系统会自动收集 `README.md`、`lib/` 与 `examples/` 到 SYSTEM（路径冲突会导致构建失败），文档站生成器也会同步该 `README.md` 到官网参考手册。
+- 编写组件测试，结合宿主替身覆盖边界大小、取消、内存分配失败、部分副作用与资源归属；至少编译受影响的板级固件并运行相关测试，再更新本仓库中英文文档与清单。

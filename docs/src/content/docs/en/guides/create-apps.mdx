@@ -1,0 +1,78 @@
+---
+title: Create Apps
+description: Build standalone device Apps with launcher.json, install and debug over Lua or MCP, and publish to Skills Lab.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+Full package specification: <LinkToSource relativePath="components/lua_modules/lua_module_app/skills/app_creator/references/app-package-spec.md" /> and <LinkToSource relativePath="components/lua_modules/lua_module_app/README.md" />.
+
+An **App** is a standalone Lua application shown in the on-device System UI Launcher (or launched via MCP). Unlike Skills, foreground Apps render interactive UI and claim exclusive display ownership while active.
+
+## Package Layout & Quotas
+
+```text
+apps/
+└── light_switch/
+    ├── launcher.json          # Required: App manifest
+    ├── scripts/
+    │   └── main.lua           # Required: entry script referenced by launcher.json
+    └── assets/
+        └── icon.jpg           # Optional: Launcher icon (Baseline JPEG, 128x128 recommended)
+```
+
+- **Storage roots & shadowing**: firmware Apps live in read-only SYSTEM `apps/`, while runtime Apps live in writable DATA `apps/`. A DATA App shadows a SYSTEM App with the same ID until removed.
+- **Quotas**: at most **64 files**, **2 MiB** total per package, and **512 KiB** per file.
+- **Isolation**: Apps and Skills own separate directories and must not reference each other's files.
+
+## Writing `launcher.json`
+
+```json
+{
+  "schema_version": 1,
+  "id": "light_switch",
+  "display_name": "Light",
+  "entry": "scripts/main.lua",
+  "icon": "assets/icon.jpg",
+  "args": {},
+  "order": 10,
+  "visible": true
+}
+```
+
+Key constraints:
+- `schema_version` must be `1`; serialized manifest size cannot exceed **4096 bytes**.
+- `id` must match the package directory name (1–63 ASCII letters, digits, `_`, or `-`).
+- `entry` must point to an existing package-relative `.lua` file whose resolved absolute path fits within 255 bytes (no `..` or backslashes).
+- `icon` should be a `128x128` px (`96x96` min, `128x128` hard max) Baseline DCT JPEG (non-progressive, `<= 16 KiB` recommended, `32 KiB` hard max) on a solid `#161B22` canvas with a centered flat glyph (>= 20% margin). The Launcher adds rounded clipping and border automatically.
+- Set `"run_mode": "background"` for background Apps that coexist with a foreground App (background Apps cannot claim the display).
+
+## Method 1: Publish Locally via Lua
+
+1. Write `launcher.json`, scripts, and assets under DATA `apps/<id>/`.
+2. If the target App is currently running, **stop it and wait for resource cleanup first**—publishing or removing an active App is rejected.
+3. Validate and register the package into the Launcher catalog:
+
+```lua
+return require("app").publish("light_switch")
+```
+
+Use `app.remove(id)` to uninstall a DATA App (SYSTEM Apps return `readonly_app`; Agent calls via `lua_exec` require user approval).
+
+## Method 2: Remote App Development via MCP
+
+With MCP development enabled on a trusted LAN (see [MCP Integration & Dev](@lang/guides/mcp-integration)), an external AI client or IDE can upload, validate, and debug complete Apps on hardware:
+
+1. **Read guidance & probe display**: query `app.reference({topic = "quickstart"})` (or `espclaw://app/quickstart`, `spec`, `guide`, `example`) and `lua.probe({topic = "display"})` to verify display readiness without opening the panel.
+2. **Upload & validate**: call `app.begin` → `app.upload` (Base64 for binaries, offset in decoded bytes) → `app.files` → `app.validate`. Validation checks the manifest, entry, icon, quotas, and Lua syntax across all scripts, returning a CRC32 `revision`.
+3. **Version-checked install**: call `app.install` with the validated `revision` (plus `expected_revision` when updating an existing App).
+4. **Debug on device**: launch with `app.start` (sharing the native App service with Launcher) and inspect via session-scoped `app.status` / `app.logs` / `app.stop`. Clean up staging workspaces with `app.discard`, or uninstall stopped DATA Apps with `app.remove`.
+
+<Aside type="note" title="Installation recovery">
+  `app.install` backs up directories, commits via rename, and rolls back ordinary errors, though power loss between renames is not atomic. A leftover `.<id>.previous` backup blocks subsequent installs until recovered; if install succeeds but cleanup fails, the response sets `cleanup_pending = true`.
+</Aside>
+
+## Share to Skills Lab
+
+Submit finished Apps directly from the device's **App Store → Me** tab to [Skills Lab](@lang/guides/skills-lab).

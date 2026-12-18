@@ -9,7 +9,9 @@
     "preview": "astro preview",
     "astro": "astro",
     "check:doc-lines": "tsx ./tools/check-doc-line-alignment.ts",
-    "generate-firmware-json": "node ./tools/generate-firmware-json.ts"
+    "generate-firmware-json": "node ./tools/generate-firmware-json.ts",
+    "generate-api-reference": "node ./tools/generate-api-reference.ts",
+    "generate-lua-reference": "node ./tools/generate-lua-reference.ts"
   },
   "dependencies": {
     "@astrojs/check": "^0.9.9",
@@ -27,6 +29,8 @@
   },
   "devDependencies": {
     "@types/w3c-web-serial": "^1.0.8",
+    "@xmldom/xmldom": "^0.9.12",
+    "github-slugger": "^2.0.0",
     "tsx": "^4.23.0"
   },
   "packageManager": "pnpm@11.5.0"

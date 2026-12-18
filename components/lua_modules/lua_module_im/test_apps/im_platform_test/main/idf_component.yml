@@ -1,0 +1,4 @@
+dependencies:
+  lua_module_im:
+    path: ../../..
+  espressif/esp_websocket_client: ^1.4.0

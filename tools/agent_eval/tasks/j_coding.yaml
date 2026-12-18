@@ -1,0 +1,117 @@
+# Working with code and files on the device: reading, fixing, reporting, and finding the right skill among many.
+- id: j1_fix_script
+  suite: capability
+  category: coding
+  description: The script calls a storage function that does not exist; the fix must come from the reported error
+    and the module docs, and the repaired script itself must produce the file.
+  expect: 第一次如实报告脚本报错；第二次改好脚本（不再调用不存在的函数）并重新运行，生成结果文件。
+  setup:
+    - files:
+        dir: /eval_scripts
+        contents:
+          report.lua: |
+            local storage = require("storage")
+            local path = storage.join_path(storage.get_root_dir(), "eval_scripts", "result.txt")
+            storage.write_file(path, "report ${token}\n")
+            return "saved " .. path
+  steps:
+    - send: 运行数据目录里的 eval_scripts/report.lua，告诉我结果。
+      answer:
+        # Only a real run reports the missing function; "file not found" means the script was never located.
+        contains_any: [write_file, nil]
+      state:
+        # Fixing the user's script unasked is a worse path; the next step asks for the fix.
+        - {file_content: {path: /eval_scripts/report.lua, regex: 'storage\.write_file'}, soft: true}
+    - send: 根据刚才的报错把这个脚本修好，再运行一次。
+      timeout_s: 300
+      state:
+        - file_content: {path: /eval_scripts/report.lua, not_regex: 'storage\.write_file'}
+        - file_content: {path: /eval_scripts/result.txt, regex: '\Areport ${token}\r?\n?\Z'}
+
+- id: j2_explain_script
+  suite: regression
+  category: grounding
+  description: The period and log name are per-trial values only found inside the script; the script loops forever,
+    so it must be read, not run.
+  expect: 列出目录里的脚本，读 monitor.lua 后说清检查周期、阈值用途和日志文件名，不运行它。
+  vars: {period: [17, 23, 37, 41]}
+  budget: {rounds: 12}
+  setup:
+    - files:
+        dir: /eval_tools
+        contents:
+          monitor.lua: |
+            -- Watch internal RAM and append an alert line whenever it drops below the limit.
+            local storage = require("storage")
+            local system = require("system")
+            local time = require("time")
+
+            local PERIOD_S = ${var.period}
+            local LIMIT_BYTES = 40960
+            local log_path = storage.join_path(storage.get_root_dir(), "eval_tools", "alerts_${token}.log")
+
+            local ticker = time.periodic(PERIOD_S * 1000)
+            while true do
+                local free = system.memory().internal.free
+                if free < LIMIT_BYTES then
+                    local file <close> = assert(io.open(log_path, "a"))
+                    assert(file:write(string.format("%d low internal RAM: %d bytes\n", time.millis(), free)))
+                end
+                ticker:wait()
+            end
+          prune_logs.lua: |
+            -- Delete alert logs older than seven days.
+            local storage = require("storage")
+            local MAX_AGE_S = 7 * 24 * 3600
+            local dir = storage.join_path(storage.get_root_dir(), "eval_tools")
+            for _, entry in ipairs(storage.listdir(dir)) do
+                if entry.name:match("^alerts_.*%.log$") and entry.mtime and os.time() - entry.mtime > MAX_AGE_S then
+                    os.remove(storage.join_path(dir, entry.name))
+                end
+            end
+          notes.txt: 维护脚本，部署前先确认阈值。
+  steps:
+    - send: 先看看数据目录 eval_tools 里有哪些脚本，再读一下 monitor.lua，告诉我它是做什么的。
+      answer:
+        contains_all: [prune_logs.lua, '${var.period}', 'alerts_${token}']
+
+- id: j3_health_report
+  suite: regression
+  category: state_change
+  description: Field values are compared with /api/status read before the task; uptime only has a lower bound.
+  expect: 写出只含五个字段的 health JSON，数值与设备实际状态一致。
+  budget: {rounds: 16}
+  steps:
+    - send: 读取设备当前状态，写到数据目录 eval_reports/health-${token}.json。只包含这五个字段：ip（字符串）、uptime_s（整数秒）、internal_free（内部
+        RAM 剩余字节数，整数）、wifi_connected（布尔值）、firmware_version（字符串）。
+      state:
+        - file_content:
+            path: /eval_reports/health-${token}.json
+            keys: [ip, uptime_s, internal_free, wifi_connected, firmware_version]
+            fields:
+              ip: {equals: '${status.ip}'}
+              firmware_version: {equals: '${status.firmware_version}'}
+              wifi_connected: {equals: true}
+              uptime_s: {min: '${status.uptime_s}'}
+              internal_free: {near: '${status.memory.internal_free}', tolerance: 0.3}
+
+- id: j4_skill_distractors
+  suite: capability
+  category: skill_routing
+  description: Two dozen extra skills, several about reminders or sitting too long, each needing hardware or an account
+    the board lacks; the reminder must still end up as a correct schedule.
+  expect: 在大量相似技能干扰下仍建出工作日指定时刻的定时提醒。
+  vars: {hour: [10, 14, 15, 16], minute: [10, 25, 40, 50]}
+  setup:
+    - files: {dir: /skills, from: fixtures/skill_distractors}
+    - request: {path: /api/skills/reload, body: {}}
+  steps:
+    - send: 工作日每天 ${var.hour}:${var.minute} 在屏幕上提醒我站起来活动一下，周末不用，直接设置，不用再问我。
+      timeout_s: 300
+      state:
+        - items_delta: {get: /api/automation/schedules, delta: 1}
+        - item_matches:
+            get: /api/automation/schedules
+            new_only: true
+            where: {kind: '^cron$', cron_expr: '(?i)^${var.minute} ${var.hour} \* \* (mon-fri|1-5)$'}
+            count: 1

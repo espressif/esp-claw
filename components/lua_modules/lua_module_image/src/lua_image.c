@@ -11,24 +11,31 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
-#include "cap_lua.h"
-#include "esp_heap_caps.h"
+#include "claw_lua_module.h"
+#include "claw_lua_ipc.h"
 #include "esp_jpeg_dec.h"
 #include "esp_log.h"
 #include "lauxlib.h"
+#include "lua_image_format.h"
+#include "lua_image_jpeg.h"
+#include "lua_image_png.h"
+#include "lua_image_ppa.h"
 #include "lua_image_resize.h"
+#include "lua_image_transform.h"
 
 #define LUA_MODULE_IMAGE_NAME "image"
 #define LUA_IMAGE_FRAME_MT "image.frame"
+#define LUA_IMAGE_PIN_MT "image.store_pin"
 #define LUA_IMAGE_MAX_FILE_BYTES (4U * 1024U * 1024U)
-#define LUA_IMAGE_MAX_PIXELS (1920U * 1080U)
 
 static const char *TAG = "image";
 
 typedef enum {
     LUA_IMAGE_FILE_FORMAT_UNKNOWN,
     LUA_IMAGE_FILE_FORMAT_JPEG,
+    LUA_IMAGE_FILE_FORMAT_PNG,
 } lua_image_file_format_t;
 
 typedef struct {
@@ -43,17 +50,16 @@ typedef struct {
 
 typedef struct {
     int ref_count;                         ///< Number of Lua frame views currently holding this store.
+    lua_image_format_t transferred_format;
     lua_image_buffer_t buffers[LUA_IMAGE_FORMAT_COUNT]; ///< Per-format cache entries for one logical image.
     bool closed;                           ///< Set once the store has started final teardown.
 } lua_image_store_t;
 
-typedef struct {
+typedef struct lua_image_frame_t {
     lua_image_store_t *store;              ///< Shared backing store that owns original and converted buffers.
     lua_image_format_t format;             ///< Selected format view exposed by this Lua userdata.
     bool closed;                           ///< True after this view has released its store reference.
 } lua_image_frame_ud_t;
-
-static bool lua_image_format_from_string(const char *fmt, lua_image_format_t *out);
 
 static void lua_image_free_owned_frame(void *ctx, const uint8_t *data)
 {
@@ -121,6 +127,38 @@ static void lua_image_store_ref(lua_image_store_t *store)
     store->ref_count++;
 }
 
+static int lua_image_pin_release(lua_State *L)
+{
+    lua_image_store_t **pin = luaL_checkudata(L, 1, LUA_IMAGE_PIN_MT);
+    lua_image_store_unref(*pin);
+    *pin = NULL;
+    return 0;
+}
+
+/* Pushes a to-be-closed slot that holds a reference to the frame's store until the calling C function
+ * returns or raises. Native allocations may run finalizers that release the source frame meanwhile.
+ * __gc covers coroutines that die with an error and therefore never close the slot.
+ * Returns NULL, with the empty slot pushed, if the frame is already released. */
+static lua_image_store_t *lua_image_pin_store(lua_State *L, const lua_image_frame_ud_t *frame)
+{
+    lua_image_store_t **pin = lua_newuserdata(L, sizeof(*pin));
+    *pin = NULL;
+    if (luaL_newmetatable(L, LUA_IMAGE_PIN_MT)) {
+        lua_pushcfunction(L, lua_image_pin_release);
+        lua_setfield(L, -2, "__close");
+        lua_pushcfunction(L, lua_image_pin_release);
+        lua_setfield(L, -2, "__gc");
+    }
+    lua_setmetatable(L, -2);
+    lua_toclose(L, -1);
+    if (frame->closed || frame->store == NULL || frame->store->closed) {
+        return NULL;
+    }
+    *pin = frame->store;
+    lua_image_store_ref(*pin);
+    return *pin;
+}
+
 static bool lua_image_has_suffix_ci(const char *path, const char *suffix)
 {
     size_t path_len;
@@ -148,6 +186,9 @@ static lua_image_file_format_t lua_image_guess_file_format(const char *path)
     if (lua_image_has_suffix_ci(path, ".jpg") || lua_image_has_suffix_ci(path, ".jpeg")) {
         return LUA_IMAGE_FILE_FORMAT_JPEG;
     }
+    if (lua_image_has_suffix_ci(path, ".png")) {
+        return LUA_IMAGE_FILE_FORMAT_PNG;
+    }
     return LUA_IMAGE_FILE_FORMAT_UNKNOWN;
 }
 
@@ -158,32 +199,6 @@ static bool lua_image_check_format_value(lua_Integer value, lua_image_format_t *
     }
     *out = (lua_image_format_t)value;
     return true;
-}
-
-static const char *lua_image_format_fourcc(lua_image_format_t format)
-{
-    switch (format) {
-    case LUA_IMAGE_FORMAT_RGB565LE:
-        return "RGBP";
-    case LUA_IMAGE_FORMAT_RGB565BE:
-        return "RGBR";
-    case LUA_IMAGE_FORMAT_RGB888:
-        return "RGB3";
-    case LUA_IMAGE_FORMAT_BGR888:
-        return "BGR3";
-    case LUA_IMAGE_FORMAT_GRAY8:
-        return "GREY";
-    case LUA_IMAGE_FORMAT_YUYV:
-        return "YUYV";
-    case LUA_IMAGE_FORMAT_UYVY:
-        return "UYVY";
-    case LUA_IMAGE_FORMAT_JPEG:
-        return "JPEG";
-    case LUA_IMAGE_FORMAT_MJPEG:
-        return "MJPG";
-    default:
-        return NULL;
-    }
 }
 
 static void lua_image_set_format_constant(lua_State *L, const char *name, lua_image_format_t format)
@@ -314,6 +329,38 @@ static int lua_image_frame_tostring(lua_State *L)
     return 1;
 }
 
+static const char frame_type;
+
+static void release_transferred_frame(void *store)
+{
+    lua_image_store_unref(store);
+}
+
+static int frame_send(lua_State *L)
+{
+    lua_image_frame_ud_t *frame = lua_image_check_frame(L, 1);
+    claw_lua_ipc_handle_t e = claw_lua_ipc_check_sender(L, 2);
+    if (!frame->store || frame->closed) {
+        return claw_lua_module_error(L, "closed", "frame was released");
+    }
+    if (frame->store->ref_count != 1) {
+        return claw_lua_module_error(L, "shared", "release other views before transfer");
+    }
+    frame->store->transferred_format = frame->format;
+    esp_err_t err = claw_lua_ipc_send_lease(e, (claw_ipc_lease_t) {
+        .type = &frame_type, .object = frame->store,
+        .release = release_transferred_frame
+    });
+    if (err != ESP_OK) {
+        return claw_lua_module_error(L, err == CLAW_LUA_ERR_BUSY ? "full" :
+                                     err == ESP_ERR_INVALID_STATE ? "closed" : "unavailable", esp_err_to_name(err));
+    }
+    frame->store = NULL;
+    frame->closed = true;
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 static void lua_image_create_frame_metatable(lua_State *L)
 {
     if (luaL_newmetatable(L, LUA_IMAGE_FRAME_MT) == 0) {
@@ -328,6 +375,8 @@ static void lua_image_create_frame_metatable(lua_State *L)
     lua_setfield(L, -2, "info");
     lua_pushcfunction(L, lua_image_frame_method_release);
     lua_setfield(L, -2, "release");
+    lua_pushcfunction(L, frame_send);
+    lua_setfield(L, -2, "send");
     lua_setfield(L, -2, "__index");
 
     lua_pushcfunction(L, lua_image_frame_gc);
@@ -339,39 +388,51 @@ static void lua_image_create_frame_metatable(lua_State *L)
     lua_pop(L, 1);
 }
 
-esp_err_t lua_image_push_frame(lua_State *L,
-                               const uint8_t *data,
-                               size_t bytes,
-                               const lua_image_frame_info_t *info,
-                               lua_image_frame_release_fn_t release_cb,
-                               void *release_ctx)
+static lua_image_frame_ud_t *lua_image_new_frame(lua_State *L)
 {
-    lua_image_frame_ud_t *frame;
-    lua_image_store_t *store = NULL;
-    lua_image_buffer_t *buffer = NULL;
-    lua_image_format_t format;
+    lua_image_create_frame_metatable(L);
+    lua_image_frame_ud_t *frame = lua_newuserdata(L, sizeof(*frame));
+    *frame = (lua_image_frame_ud_t) {
+        0
+    };
+    luaL_getmetatable(L, LUA_IMAGE_FRAME_MT);
+    lua_setmetatable(L, -2);
+    return frame;
+}
 
-    if (L == NULL || data == NULL || info == NULL || release_cb == NULL) {
-        ESP_LOGE(TAG, "invalid image frame push args");
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (!lua_image_format_from_string(info->pixel_format, &format)) {
-        ESP_LOGE(TAG, "push frame unsupported pixel format: %s", info->pixel_format[0] ? info->pixel_format : "(empty)");
-        return ESP_ERR_NOT_SUPPORTED;
-    }
+lua_image_frame_handle_t lua_image_prepare_frame(lua_State *L)
+{
+    return lua_image_new_frame(L);
+}
 
-    store = (lua_image_store_t *)calloc(1, sizeof(*store));
+static int receive_frame(lua_State *L)
+{
+    claw_lua_ipc_handle_t e = claw_lua_ipc_self(L);
+    if (!claw_lua_ipc_ready(e, CLAW_IPC_INBOX)) {
+        return claw_lua_module_error(L, "empty", "inbox is empty");
+    }
+    lua_image_frame_ud_t *frame = lua_image_new_frame(L);
+    claw_ipc_lease_t lease;
+    esp_err_t err = claw_lua_ipc_recv_lease(e, &frame_type, &lease);
+    if (err != ESP_OK) {
+        return claw_lua_module_error(L, err == ESP_ERR_INVALID_RESPONSE ? "wrong_type" : "closed", esp_err_to_name(err));
+    }
+    frame->store = lease.object;
+    frame->format = frame->store->transferred_format;
+    return 1;
+}
+
+static esp_err_t lua_image_init_frame(lua_image_frame_ud_t *frame, lua_image_format_t format,
+                                      const uint8_t *data, size_t bytes, const lua_image_frame_info_t *info,
+                                      lua_image_frame_release_fn_t release_cb, void *release_ctx)
+{
+    lua_image_store_t *store = calloc(1, sizeof(*store));
     if (store == NULL) {
         ESP_LOGE(TAG, "image store alloc failed");
         return ESP_ERR_NO_MEM;
     }
     store->ref_count = 1;
-    buffer = lua_image_store_get_buffer(store, format);
-    if (buffer == NULL) {
-        free(store);
-        ESP_LOGE(TAG, "invalid frame format index: %d", (int)format);
-        return ESP_ERR_INVALID_ARG;
-    }
+    lua_image_buffer_t *buffer = &store->buffers[format];
     buffer->data = (uint8_t *)data;
     buffer->bytes = bytes;
     buffer->info = *info;
@@ -381,23 +442,33 @@ esp_err_t lua_image_push_frame(lua_State *L,
     buffer->valid = true;
     buffer->owns_data = true;
 
-    /* Make sure the frame metatable exists even if luaopen_image()
-     * has not been called yet (e.g. producer registered before module). */
-    lua_image_create_frame_metatable(L);
-
-    frame = (lua_image_frame_ud_t *)lua_newuserdata(L, sizeof(*frame));
-    memset(frame, 0, sizeof(*frame));
     frame->store = store;
     frame->format = format;
-    frame->closed = false;
-    luaL_getmetatable(L, LUA_IMAGE_FRAME_MT);
-    lua_setmetatable(L, -2);
     return ESP_OK;
+}
+
+esp_err_t lua_image_adopt_frame(lua_image_frame_handle_t frame,
+                                const uint8_t *data,
+                                size_t bytes,
+                                const lua_image_frame_info_t *info,
+                                lua_image_frame_release_fn_t release_cb,
+                                void *release_ctx)
+{
+    lua_image_format_t format;
+    if (frame == NULL || frame->store || data == NULL || info == NULL || release_cb == NULL) {
+        ESP_LOGE(TAG, "invalid image frame push args");
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!lua_image_format_from_fourcc(info->pixel_format, &format)) {
+        ESP_LOGE(TAG, "push frame unsupported pixel format: %s", info->pixel_format[0] ? info->pixel_format : "(empty)");
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+
+    return lua_image_init_frame(frame, format, data, bytes, info, release_cb, release_ctx);
 }
 
 static int lua_image_push_frame_view(lua_State *L, lua_image_store_t *store, lua_image_format_t format)
 {
-    lua_image_frame_ud_t *frame;
     lua_image_buffer_t *buffer = lua_image_store_get_buffer(store, format);
 
     if (L == NULL || store == NULL || store->closed || buffer == NULL || !buffer->valid || buffer->data == NULL) {
@@ -405,15 +476,10 @@ static int lua_image_push_frame_view(lua_State *L, lua_image_store_t *store, lua
         return luaL_error(L, "image frame view unavailable");
     }
 
-    lua_image_create_frame_metatable(L);
+    lua_image_frame_ud_t *frame = lua_image_new_frame(L);
     lua_image_store_ref(store);
-    frame = (lua_image_frame_ud_t *)lua_newuserdata(L, sizeof(*frame));
-    memset(frame, 0, sizeof(*frame));
     frame->store = store;
     frame->format = format;
-    frame->closed = false;
-    luaL_getmetatable(L, LUA_IMAGE_FRAME_MT);
-    lua_setmetatable(L, -2);
     return 1;
 }
 
@@ -438,37 +504,9 @@ esp_err_t lua_image_borrow_frame(lua_State *L, int index, lua_image_frame_borrow
 
     out->data = buffer->data;
     out->bytes = buffer->bytes;
+    out->format = frame->format;
     out->info = buffer->info;
     return ESP_OK;
-}
-
-static bool lua_image_format_from_string(const char *fmt, lua_image_format_t *out)
-{
-    if (fmt == NULL || out == NULL) {
-        return false;
-    }
-    if (strcmp(fmt, "RGBP") == 0) {
-        *out = LUA_IMAGE_FORMAT_RGB565LE;
-    } else if (strcmp(fmt, "RGBR") == 0) {
-        *out = LUA_IMAGE_FORMAT_RGB565BE;
-    } else if (strcmp(fmt, "RGB3") == 0) {
-        *out = LUA_IMAGE_FORMAT_RGB888;
-    } else if (strcmp(fmt, "BGR3") == 0) {
-        *out = LUA_IMAGE_FORMAT_BGR888;
-    } else if (strcmp(fmt, "GREY") == 0 || strcmp(fmt, "Y800") == 0) {
-        *out = LUA_IMAGE_FORMAT_GRAY8;
-    } else if (strcmp(fmt, "YUYV") == 0) {
-        *out = LUA_IMAGE_FORMAT_YUYV;
-    } else if (strcmp(fmt, "UYVY") == 0) {
-        *out = LUA_IMAGE_FORMAT_UYVY;
-    } else if (strcmp(fmt, "JPEG") == 0) {
-        *out = LUA_IMAGE_FORMAT_JPEG;
-    } else if (strcmp(fmt, "MJPG") == 0) {
-        *out = LUA_IMAGE_FORMAT_MJPEG;
-    } else {
-        return false;
-    }
-    return true;
 }
 
 static esp_err_t lua_image_source_from_buffer(const lua_image_buffer_t *buffer, lua_image_format_t format, lua_image_source_t *out)
@@ -517,6 +555,8 @@ static esp_err_t lua_image_store_commit_view(lua_image_store_t *store, lua_image
         return ESP_ERR_INVALID_ARG;
     }
     if (buffer->valid) {
+        /* A finalizer run by the conversion's allocation filled this format first. */
+        lua_image_release_view(view);
         return ESP_OK;
     }
 
@@ -539,7 +579,7 @@ static esp_err_t lua_image_store_commit_view(lua_image_store_t *store, lua_image
     return ESP_OK;
 }
 
-static esp_err_t lua_image_store_convert_from(lua_image_store_t *store,
+static esp_err_t lua_image_store_convert_from(lua_State *L, lua_image_store_t *store,
                                               lua_image_format_t source_format,
                                               lua_image_format_t target_format,
                                               lua_image_view_t *out)
@@ -552,7 +592,7 @@ static esp_err_t lua_image_store_convert_from(lua_image_store_t *store,
         ESP_LOGE(TAG, "image source unavailable for conversion: %s", lua_image_format_name(source_format));
         return err;
     }
-    err = lua_image_convert_view(&src, target_format, out);
+    err = lua_image_convert_view(L, &src, target_format, out);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "image store conversion failed: %s -> %s: %s",
                  lua_image_format_name(source_format), lua_image_format_name(target_format), esp_err_to_name(err));
@@ -560,7 +600,7 @@ static esp_err_t lua_image_store_convert_from(lua_image_store_t *store,
     return err;
 }
 
-static esp_err_t lua_image_store_require_format(lua_image_store_t *store, lua_image_format_t format)
+static esp_err_t lua_image_store_require_format(lua_State *L, lua_image_store_t *store, lua_image_format_t format)
 {
     lua_image_buffer_t *target = lua_image_store_get_buffer(store, format);
     lua_image_buffer_t *source = NULL;
@@ -578,16 +618,7 @@ static esp_err_t lua_image_store_require_format(lua_image_store_t *store, lua_im
     }
 
     if (format == LUA_IMAGE_FORMAT_GRAY8 &&
-        lua_image_store_get_buffer(store, LUA_IMAGE_FORMAT_RGB565LE)->valid) {
-        source_format = LUA_IMAGE_FORMAT_RGB565LE;
-        goto convert;
-    }
-    if ((format == LUA_IMAGE_FORMAT_GRAY8 || format == LUA_IMAGE_FORMAT_JPEG) &&
-        lua_image_store_get_buffer(store, LUA_IMAGE_FORMAT_JPEG)->valid) {
-        err = lua_image_store_require_format(store, LUA_IMAGE_FORMAT_RGB565LE);
-        if (err != ESP_OK) {
-            return err;
-        }
+            lua_image_store_get_buffer(store, LUA_IMAGE_FORMAT_RGB565LE)->valid) {
         source_format = LUA_IMAGE_FORMAT_RGB565LE;
         goto convert;
     }
@@ -605,7 +636,7 @@ static esp_err_t lua_image_store_require_format(lua_image_store_t *store, lua_im
 convert:
     source = lua_image_store_get_buffer(store, source_format);
     timestamp_us = source != NULL ? source->info.timestamp_us : 0;
-    err = lua_image_store_convert_from(store, source_format, format, &view);
+    err = lua_image_store_convert_from(L, store, source_format, format, &view);
     if (err != ESP_OK) {
         lua_image_release_view(&view);
         return err;
@@ -618,13 +649,13 @@ convert:
     return err;
 }
 
-esp_err_t lua_image_require_format(lua_State *L, int frame_index, lua_image_format_t format, lua_image_view_t *out)
+esp_err_t lua_image_get_view(lua_State *L, int frame_index, lua_image_format_t format, lua_image_view_t *out)
 {
     lua_image_frame_ud_t *frame;
     lua_image_buffer_t *buffer;
     esp_err_t err;
 
-    if (out == NULL) {
+    if (L == NULL || out == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     memset(out, 0, sizeof(*out));
@@ -634,28 +665,31 @@ esp_err_t lua_image_require_format(lua_State *L, int frame_index, lua_image_form
         return ESP_ERR_INVALID_ARG;
     }
     if (frame->closed || frame->store == NULL || frame->store->closed) {
-        ESP_LOGE(TAG, "image.frame unavailable when requiring format: %s", lua_image_format_name(format));
+        ESP_LOGE(TAG, "image.frame unavailable for view: %s", lua_image_format_name(format));
         return ESP_ERR_INVALID_STATE;
     }
 
-    err = lua_image_store_require_format(frame->store, format);
+    /* Finalizers run by the conversion may release the frame; the view borrows its store, so fail then. */
+    lua_image_store_t *store = frame->store;
+    lua_image_store_ref(store);
+    err = lua_image_store_require_format(L, store, format);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "require image format failed: %s: %s", lua_image_format_name(format), esp_err_to_name(err));
-        return err;
+        ESP_LOGE(TAG, "image view conversion failed: %s: %s", lua_image_format_name(format), esp_err_to_name(err));
+    } else if (frame->closed) {
+        ESP_LOGE(TAG, "image.frame released during view conversion: %s", lua_image_format_name(format));
+        err = ESP_ERR_INVALID_STATE;
+    } else {
+        buffer = lua_image_store_get_buffer(store, format);
+        out->data = buffer->data;
+        out->bytes = buffer->bytes;
+        out->width = buffer->info.width;
+        out->height = buffer->info.height;
+        out->format = format;
+        out->owned = false;
+        strlcpy(out->source_format, buffer->info.pixel_format, sizeof(out->source_format));
     }
-    buffer = lua_image_store_get_buffer(frame->store, format);
-    if (buffer == NULL || !buffer->valid || buffer->data == NULL) {
-        ESP_LOGE(TAG, "required image format missing after conversion: %s", lua_image_format_name(format));
-        return ESP_ERR_INVALID_STATE;
-    }
-    out->data = buffer->data;
-    out->bytes = buffer->bytes;
-    out->width = buffer->info.width;
-    out->height = buffer->info.height;
-    out->format = format;
-    out->owned = false;
-    strlcpy(out->source_format, buffer->info.pixel_format, sizeof(out->source_format));
-    return ESP_OK;
+    lua_image_store_unref(store);
+    return err;
 }
 
 /* image.convert(frame, format)
@@ -670,31 +704,53 @@ static int lua_module_image_convert(lua_State *L)
     if (!lua_image_check_format_value(format_value, &format)) {
         return luaL_error(L, "image.convert invalid format constant: %d", (int)format_value);
     }
-    if (source->closed || source->store == NULL || source->store->closed) {
+    lua_image_store_t *store = lua_image_pin_store(L, source);
+    if (store == NULL) {
         ESP_LOGE(TAG, "image.convert source frame is released");
         return luaL_error(L, "image frame is released");
     }
 
-    err = lua_image_store_require_format(source->store, format);
+    err = lua_image_store_require_format(L, store, format);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "image convert failed: %s: %s", lua_image_format_name(format), esp_err_to_name(err));
         return luaL_error(L, "image.convert failed: %s", esp_err_to_name(err));
     }
-    return lua_image_push_frame_view(L, source->store, format);
+    return lua_image_push_frame_view(L, store, format);
 }
 
-/* Pick the resize output format. Caller may pin it through opts.format;
+/* Pick the output format of resize, crop and rotate. Caller may pin it through opts.format;
  * otherwise we mirror the source frame's logical channels (GRAY8 stays
  * gray, everything else lifts to RGB565LE). */
-static lua_image_format_t lua_image_resize_pick_output(lua_image_format_t source_format,
-                                                       bool format_explicit,
-                                                       lua_image_format_t requested)
+static lua_image_format_t lua_image_check_output_format(lua_State *L, int opts, lua_image_format_t source_format, const char *name)
 {
-    if (format_explicit) {
-        return requested;
+    lua_image_format_t format = source_format == LUA_IMAGE_FORMAT_GRAY8 ? LUA_IMAGE_FORMAT_GRAY8 : LUA_IMAGE_FORMAT_RGB565LE;
+
+    if (opts != 0) {
+        lua_getfield(L, opts, "format");
+        if (!lua_isnil(L, -1)) {
+            lua_Integer value = luaL_checkinteger(L, -1);
+            if (!lua_image_check_format_value(value, &format)) {
+                luaL_error(L, "%s invalid format constant: %d", name, (int)value);
+            }
+        }
+        lua_pop(L, 1);
     }
-    return source_format == LUA_IMAGE_FORMAT_GRAY8 ? LUA_IMAGE_FORMAT_GRAY8 : LUA_IMAGE_FORMAT_RGB565LE;
+    if (format != LUA_IMAGE_FORMAT_RGB565LE && format != LUA_IMAGE_FORMAT_GRAY8) {
+        luaL_error(L, "%s output format must be RGB565 or GRAY8, got %s", name, lua_image_format_name(format));
+    }
+    return format;
 }
+
+typedef struct {
+    lua_image_rect_t crop;
+    int dst_width;
+    int dst_height;
+    int angle;
+    bool flip_x;
+    bool flip_y;
+    lua_image_resize_filter_t filter;
+    lua_image_format_t output_format;
+} lua_image_srm_params_t;
 
 static bool lua_image_resize_parse_filter(const char *name, lua_image_resize_filter_t *out)
 {
@@ -709,138 +765,430 @@ static bool lua_image_resize_parse_filter(const char *name, lua_image_resize_fil
     return false;
 }
 
-/* image.resize(frame, opts)
- * opts = { width, height, [format = image.RGB565|image.GRAY8], [filter = "nearest"|"bilinear"] }
- * Returns a new image.frame backed by an independent store; the source frame
- * and its cache are untouched (apart from the intermediate RGB565/GRAY8
- * conversion that may have been needed to read the pixels). */
-static int lua_module_image_resize(lua_State *L)
+static lua_image_resize_filter_t lua_image_check_filter(lua_State *L, int opts, const char *name)
 {
-    lua_image_frame_ud_t *source = lua_image_check_frame(L, 1);
-    int dst_width;
-    int dst_height;
-    lua_image_format_t requested_format = LUA_IMAGE_FORMAT_RGB565LE;
-    bool format_explicit = false;
     const char *filter_name = NULL;
-    lua_image_resize_filter_t filter;
-    lua_image_format_t source_format;
-    lua_image_format_t output_format;
-    const lua_image_buffer_t *direct;
-    const lua_image_buffer_t *intermediate;
-    lua_image_source_t direct_src;
-    lua_image_source_t intermediate_src;
-    lua_image_view_t intermediate_view;
-    lua_image_view_t output_view = {0};
-    lua_image_frame_info_t info = {0};
-    int64_t timestamp_us = 0;
-    const char *fourcc;
-    esp_err_t err;
+    lua_image_resize_filter_t filter = LUA_IMAGE_RESIZE_FILTER_NEAREST;
 
-    luaL_checktype(L, 2, LUA_TTABLE);
-
-    if (source->closed || source->store == NULL || source->store->closed) {
-        return luaL_error(L, "image.resize source frame is released");
+    if (opts == 0) {
+        return filter;
     }
-    source_format = source->format;
-
-    lua_getfield(L, 2, "width");
-    dst_width = (int)luaL_checkinteger(L, -1);
-    lua_pop(L, 1);
-    lua_getfield(L, 2, "height");
-    dst_height = (int)luaL_checkinteger(L, -1);
-    lua_pop(L, 1);
-    if (dst_width <= 0 || dst_height <= 0) {
-        return luaL_error(L, "image.resize width/height must be positive");
-    }
-
-    lua_getfield(L, 2, "format");
-    if (!lua_isnil(L, -1)) {
-        lua_Integer fv = luaL_checkinteger(L, -1);
-        if (!lua_image_check_format_value(fv, &requested_format)) {
-            lua_pop(L, 1);
-            return luaL_error(L, "image.resize invalid format constant: %d", (int)fv);
-        }
-        format_explicit = true;
-    }
-    lua_pop(L, 1);
-
-    lua_getfield(L, 2, "filter");
+    lua_getfield(L, opts, "filter");
     if (!lua_isnil(L, -1)) {
         filter_name = luaL_checkstring(L, -1);
     }
     if (!lua_image_resize_parse_filter(filter_name, &filter)) {
         lua_pop(L, 1);
-        return luaL_error(L, "image.resize unsupported filter: %s", filter_name);
+        luaL_error(L, "%s unsupported filter: %s", name, filter_name);
     }
     lua_pop(L, 1);
+    return filter;
+}
 
-    output_format = lua_image_resize_pick_output(source_format, format_explicit, requested_format);
-    if (output_format != LUA_IMAGE_FORMAT_RGB565LE && output_format != LUA_IMAGE_FORMAT_GRAY8) {
-        return luaL_error(L, "image.resize output format must be RGB565 or GRAY8, got %s",
-                          lua_image_format_name(output_format));
+static int lua_image_opt_int(lua_State *L, int opts, const char *field, int fallback, const char *name)
+{
+    int isnum = 0;
+    lua_getfield(L, opts, field);
+    if (lua_isnil(L, -1)) {
+        lua_pop(L, 1);
+        return fallback;
     }
-
-    direct = lua_image_store_get_buffer(source->store, source_format);
-    if (lua_image_source_from_buffer(direct, source_format, &direct_src) == ESP_OK &&
-        lua_image_resize_ppa(&direct_src, output_format, dst_width, dst_height, filter, &output_view) == ESP_OK) {
-        timestamp_us = direct->info.timestamp_us;
-    } else {
-        /* Cache the canonical format used by the CPU fallback. */
-        err = lua_image_store_require_format(source->store, output_format);
-        if (err != ESP_OK) {
-            return luaL_error(L, "image.resize source conversion failed: %s", esp_err_to_name(err));
-        }
-        intermediate = lua_image_store_get_buffer(source->store, output_format);
-        if (intermediate == NULL || !intermediate->valid || intermediate->data == NULL) {
-            return luaL_error(L, "image.resize intermediate buffer missing after conversion");
-        }
-        err = lua_image_source_from_buffer(intermediate, output_format, &intermediate_src);
-        if (err != ESP_OK) {
-            return luaL_error(L, "image.resize intermediate buffer borrow failed");
-        }
-        intermediate_view.data = intermediate_src.data;
-        intermediate_view.bytes = intermediate_src.bytes;
-        intermediate_view.width = intermediate_src.width;
-        intermediate_view.height = intermediate_src.height;
-        intermediate_view.format = output_format;
-        intermediate_view.owned = false;
-        strlcpy(intermediate_view.source_format, intermediate_src.source_format, sizeof(intermediate_view.source_format));
-        err = lua_image_resize_view(&intermediate_view, dst_width, dst_height, filter, &output_view);
-        if (err != ESP_OK) {
-            return luaL_error(L, "image.resize failed: %s", esp_err_to_name(err));
-        }
-        timestamp_us = intermediate->info.timestamp_us;
+    lua_Integer value = lua_tointegerx(L, -1, &isnum);
+    if (!isnum || (lua_Integer)(int)value != value) {
+        return luaL_error(L, "%s opts.%s must be an integer", name, field);
     }
+    lua_pop(L, 1);
+    return (int)value;
+}
 
-    fourcc = lua_image_format_fourcc(output_format);
-    if (fourcc == NULL) {
-        lua_image_release_view(&output_view);
-        return luaL_error(L, "image.resize internal format error");
+static bool lua_image_opt_bool(lua_State *L, int opts, const char *field, bool fallback, const char *name)
+{
+    lua_getfield(L, opts, field);
+    if (lua_isnil(L, -1)) {
+        lua_pop(L, 1);
+        return fallback;
     }
-    info.width = output_view.width;
-    info.height = output_view.height;
-    info.bytes = output_view.bytes;
-    info.timestamp_us = timestamp_us;
-    strlcpy(info.pixel_format, fourcc, sizeof(info.pixel_format));
+    if (!lua_isboolean(L, -1)) {
+        lua_pop(L, 1);
+        luaL_error(L, "%s opts.%s must be a boolean", name, field);
+    }
+    bool value = lua_toboolean(L, -1) != 0;
+    lua_pop(L, 1);
+    return value;
+}
 
-    err = lua_image_push_frame(L, output_view.data, output_view.bytes, &info, lua_image_free_owned_frame, NULL);
+static int lua_image_normalize_angle(lua_State *L, int opts, const char *field, const char *name)
+{
+    int isnum = 0;
+    lua_getfield(L, opts, field);
+    if (lua_isnil(L, -1)) {
+        lua_pop(L, 1);
+        return 0;
+    }
+    lua_Integer angle = lua_tointegerx(L, -1, &isnum);
+    if (!isnum) {
+        lua_pop(L, 1);
+        return luaL_error(L, "%s opts.%s must be an integer", name, field);
+    }
+    lua_pop(L, 1);
+    if (angle % 90 != 0) {
+        return luaL_error(L, "%s angle must be a multiple of 90, got %I", name, (LUAI_UACINT)angle);
+    }
+    return (int)((angle % 360 + 360) % 360);
+}
+
+static void lua_image_parse_rect(lua_State *L, int table_idx, int width, int height, const char *name, lua_image_rect_t *rect)
+{
+    int abs_idx = lua_absindex(L, table_idx);
+    luaL_checktype(L, abs_idx, LUA_TTABLE);
+    rect->x = lua_image_opt_int(L, abs_idx, "x", 0, name);
+    rect->y = lua_image_opt_int(L, abs_idx, "y", 0, name);
+    rect->width = lua_image_opt_int(L, abs_idx, "width", 0, name);
+    rect->height = lua_image_opt_int(L, abs_idx, "height", 0, name);
+    if (rect->width <= 0 || rect->height <= 0) {
+        luaL_error(L, "%s width/height must be positive", name);
+    }
+    if (rect->x < 0 || rect->y < 0 || rect->x > width - rect->width || rect->y > height - rect->height) {
+        luaL_error(L, "%s rectangle %d,%d %dx%d is outside the %dx%d frame", name, rect->x, rect->y, rect->width, rect->height,
+                   width, height);
+    }
+}
+
+/* Shared crop -> scale -> rotate -> mirror pipeline returning a new independent image.frame.
+ * The PPA tries reading the original buffer first; on fallback the frame is converted once to
+ * output_format, retried on PPA if applicable, or executed in a single CPU pass without intermediate crops. */
+static int lua_image_push_srm(lua_State *L, lua_image_store_t *store, lua_image_format_t source_format,
+                              const lua_image_srm_params_t *params, const char *name)
+{
+    if (params->dst_width <= 0 || params->dst_height <= 0 ||
+            (size_t)params->dst_width > LUA_IMAGE_MAX_PIXELS / (size_t)params->dst_height) {
+        return luaL_error(L, "%s output dimensions %dx%d invalid or exceed pixel limit", name, params->dst_width, params->dst_height);
+    }
+    bool swap = params->angle == 90 || params->angle == 270;
+    int natural_w = swap ? params->crop.height : params->crop.width;
+    int natural_h = swap ? params->crop.width : params->crop.height;
+    bool scaled = params->dst_width != natural_w || params->dst_height != natural_h;
+    bool allow_ppa = !scaled || params->filter == LUA_IMAGE_RESIZE_FILTER_BILINEAR;
+
+    const lua_image_buffer_t *direct = lua_image_store_get_buffer(store, source_format);
+    int64_t timestamp_us = direct != NULL ? direct->info.timestamp_us : 0;
+    // Reserve the Lua userdata before allocating the native pixel buffer.
+    lua_image_frame_ud_t *frame = lua_image_new_frame(L);
+    lua_image_source_t src = {0};
+    lua_image_view_t output = {0};
+    const lua_image_ppa_srm_t ppa_params = {
+        .crop = params->crop,
+        .dst_width = params->dst_width,
+        .dst_height = params->dst_height,
+        .angle = params->angle,
+        .flip_x = params->flip_x,
+        .flip_y = params->flip_y,
+        .dst_format = params->output_format,
+    };
+    esp_err_t err = ESP_ERR_NOT_SUPPORTED;
+    if (allow_ppa && lua_image_source_from_buffer(direct, source_format, &src) == ESP_OK) {
+        err = lua_image_ppa_srm(L, &src, &ppa_params, &output);
+        if (err == ESP_ERR_NO_MEM) {
+            return luaL_error(L, "%s failed: %s", name, esp_err_to_name(err));
+        }
+    }
     if (err != ESP_OK) {
-        lua_image_release_view(&output_view);
-        return luaL_error(L, "image.resize push frame failed: %s", esp_err_to_name(err));
+        lua_image_view_t transient = {0};
+        const lua_image_buffer_t *cached = lua_image_store_get_buffer(store, params->output_format);
+        lua_image_view_t canonical_view = {0};
+
+        if (cached != NULL && cached->valid && cached->data != NULL) {
+            canonical_view.data = cached->data;
+            canonical_view.bytes = cached->bytes;
+            canonical_view.width = cached->info.width;
+            canonical_view.height = cached->info.height;
+            canonical_view.format = params->output_format;
+            strlcpy(canonical_view.source_format, cached->info.pixel_format, sizeof(canonical_view.source_format));
+            timestamp_us = cached->info.timestamp_us;
+        } else {
+            lua_image_format_t conv_src_format = source_format;
+            const lua_image_buffer_t *conv_src = direct;
+            /* Reuse an already cached RGB565LE buffer when deriving GRAY8 transiently. */
+            if (params->output_format == LUA_IMAGE_FORMAT_GRAY8) {
+                const lua_image_buffer_t *rgb565 = lua_image_store_get_buffer(store, LUA_IMAGE_FORMAT_RGB565LE);
+                if (rgb565 != NULL && rgb565->valid && rgb565->data != NULL) {
+                    conv_src = rgb565;
+                    conv_src_format = LUA_IMAGE_FORMAT_RGB565LE;
+                }
+            }
+            if (conv_src == NULL || !conv_src->valid || conv_src->data == NULL) {
+                conv_src = lua_image_store_find_source(store, source_format, &conv_src_format);
+            }
+            if (conv_src == NULL) {
+                return luaL_error(L, "%s converted buffer missing", name);
+            }
+            timestamp_us = conv_src->info.timestamp_us;
+            err = lua_image_store_convert_from(L, store, conv_src_format, params->output_format, &transient);
+            if (err != ESP_OK) {
+                lua_image_release_view(&transient);
+                return luaL_error(L, "%s source conversion failed: %s", name, esp_err_to_name(err));
+            }
+            canonical_view = transient;
+        }
+
+        src.data = canonical_view.data;
+        src.bytes = canonical_view.bytes;
+        src.width = canonical_view.width;
+        src.height = canonical_view.height;
+        src.format = params->output_format;
+        strlcpy(src.source_format, canonical_view.source_format, sizeof(src.source_format));
+
+        err = ESP_ERR_NOT_SUPPORTED;
+        if (allow_ppa && source_format != params->output_format) {
+            err = lua_image_ppa_srm(L, &src, &ppa_params, &output);
+            if (err == ESP_ERR_NO_MEM) {
+                lua_image_release_view(&transient);
+                return luaL_error(L, "%s failed: %s", name, esp_err_to_name(err));
+            }
+        }
+        if (err != ESP_OK) {
+            canonical_view.owned = false;
+            if (!scaled) {
+                err = lua_image_transform_view(L, &canonical_view, &params->crop, params->angle, params->flip_x,
+                                               params->flip_y, &output);
+            } else {
+                err = lua_image_resize_rect_view(L, &canonical_view, &params->crop, params->dst_width,
+                                                 params->dst_height, params->angle, params->flip_x, params->flip_y,
+                                                 params->filter, &output);
+            }
+        }
+        lua_image_release_view(&transient);
+        if (err != ESP_OK) {
+            return luaL_error(L, "%s failed: %s", name, esp_err_to_name(err));
+        }
     }
-    /* Ownership transferred to the new frame's store; suppress release_view free. */
-    output_view.data = NULL;
-    output_view.bytes = 0;
-    output_view.owned = false;
+
+    const char *fourcc = lua_image_format_fourcc(params->output_format);
+    if (fourcc == NULL) {
+        lua_image_release_view(&output);
+        return luaL_error(L, "%s internal format error", name);
+    }
+    lua_image_frame_info_t info = {
+        .width = output.width, .height = output.height, .bytes = output.bytes, .timestamp_us = timestamp_us,
+    };
+    strlcpy(info.pixel_format, fourcc, sizeof(info.pixel_format));
+    err = lua_image_init_frame(frame, params->output_format, output.data, output.bytes, &info, lua_image_free_owned_frame, NULL);
+    if (err != ESP_OK) {
+        lua_image_release_view(&output);
+        return luaL_error(L, "%s frame creation failed: %s", name, esp_err_to_name(err));
+    }
     return 1;
 }
 
-/* image.load_file(path)
- * Loads an image file into an owned image.frame. The frame owns the file buffer
- * and releases it when frame:release(), <close>, or __gc runs. */
+/* image.resize(frame, opts)
+ * opts = { width, height, [crop = {x, y, width, height}], [format = image.RGB565|image.GRAY8], [filter = "nearest"|"bilinear"] } */
+static int lua_module_image_resize(lua_State *L)
+{
+    lua_image_frame_ud_t *source = lua_image_check_frame(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
+
+    lua_image_store_t *store = lua_image_pin_store(L, source);
+    const lua_image_buffer_t *buffer = lua_image_frame_get_buffer(source);
+    if (store == NULL || buffer == NULL) {
+        return luaL_error(L, "image.resize source frame is released");
+    }
+
+    lua_image_rect_t rect = {.width = buffer->info.width, .height = buffer->info.height};
+    lua_getfield(L, 2, "crop");
+    if (!lua_isnil(L, -1)) {
+        lua_image_parse_rect(L, -1, buffer->info.width, buffer->info.height, "image.resize", &rect);
+    }
+    lua_pop(L, 1);
+
+    lua_getfield(L, 2, "width");
+    int dst_width = (int)luaL_checkinteger(L, -1);
+    lua_pop(L, 1);
+    lua_getfield(L, 2, "height");
+    int dst_height = (int)luaL_checkinteger(L, -1);
+    lua_pop(L, 1);
+    if (dst_width <= 0 || dst_height <= 0) {
+        return luaL_error(L, "image.resize width/height must be positive");
+    }
+
+    const lua_image_srm_params_t params = {
+        .crop = rect,
+        .dst_width = dst_width,
+        .dst_height = dst_height,
+        .filter = lua_image_check_filter(L, 2, "image.resize"),
+        .output_format = lua_image_check_output_format(L, 2, source->format, "image.resize"),
+    };
+    return lua_image_push_srm(L, store, source->format, &params, "image.resize");
+}
+
+/* image.crop(frame, { [x = 0], [y = 0], width, height, [format = image.RGB565|image.GRAY8] })
+ * Returns a new image.frame with the width x height rectangle whose top-left corner is (x, y). */
+static int lua_module_image_crop(lua_State *L)
+{
+    const lua_image_frame_ud_t *source = lua_image_check_frame(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
+    lua_image_store_t *store = lua_image_pin_store(L, source);
+    const lua_image_buffer_t *buffer = lua_image_frame_get_buffer(source);
+    if (store == NULL || buffer == NULL) {
+        return luaL_error(L, "image.crop source frame is released");
+    }
+
+    lua_image_rect_t rect;
+    lua_image_parse_rect(L, 2, buffer->info.width, buffer->info.height, "image.crop", &rect);
+    const lua_image_srm_params_t params = {
+        .crop = rect,
+        .dst_width = rect.width,
+        .dst_height = rect.height,
+        .output_format = lua_image_check_output_format(L, 2, source->format, "image.crop"),
+    };
+    return lua_image_push_srm(L, store, source->format, &params, "image.crop");
+}
+
+/* image.rotate(frame, angle, [{ format = image.RGB565|image.GRAY8 }])
+ * Returns a new image.frame rotated clockwise; angle is a multiple of 90 degrees and may be negative. */
+static int lua_module_image_rotate(lua_State *L)
+{
+    const lua_image_frame_ud_t *source = lua_image_check_frame(L, 1);
+    lua_Integer angle = luaL_checkinteger(L, 2);
+    int opts = lua_isnoneornil(L, 3) ? 0 : 3;
+    if (opts != 0) {
+        luaL_checktype(L, opts, LUA_TTABLE);
+    }
+    lua_image_store_t *store = lua_image_pin_store(L, source);
+    const lua_image_buffer_t *buffer = lua_image_frame_get_buffer(source);
+    if (store == NULL || buffer == NULL) {
+        return luaL_error(L, "image.rotate source frame is released");
+    }
+    if (angle % 90 != 0) {
+        return luaL_error(L, "image.rotate angle must be a multiple of 90, got %I", (LUAI_UACINT)angle);
+    }
+
+    int norm_angle = (int)((angle % 360 + 360) % 360);
+    bool swap = norm_angle == 90 || norm_angle == 270;
+    const lua_image_srm_params_t params = {
+        .crop = {.width = buffer->info.width, .height = buffer->info.height},
+        .dst_width = swap ? buffer->info.height : buffer->info.width,
+        .dst_height = swap ? buffer->info.width : buffer->info.height,
+        .angle = norm_angle,
+        .output_format = lua_image_check_output_format(L, opts, source->format, "image.rotate"),
+    };
+    return lua_image_push_srm(L, store, source->format, &params, "image.rotate");
+}
+
+/* image.flip(frame, "horizontal"|"vertical"|"both", [{ format = image.RGB565|image.GRAY8 }]) */
+static int lua_module_image_flip(lua_State *L)
+{
+    const lua_image_frame_ud_t *source = lua_image_check_frame(L, 1);
+    const char *mode = luaL_checkstring(L, 2);
+    int opts = lua_isnoneornil(L, 3) ? 0 : 3;
+    if (opts != 0) {
+        luaL_checktype(L, opts, LUA_TTABLE);
+    }
+    bool flip_x = strcmp(mode, "horizontal") == 0 || strcmp(mode, "both") == 0;
+    bool flip_y = strcmp(mode, "vertical") == 0 || strcmp(mode, "both") == 0;
+    if (!flip_x && !flip_y) {
+        return luaL_error(L, "image.flip unsupported mode: %s", mode);
+    }
+
+    lua_image_store_t *store = lua_image_pin_store(L, source);
+    const lua_image_buffer_t *buffer = lua_image_frame_get_buffer(source);
+    if (store == NULL || buffer == NULL) {
+        return luaL_error(L, "image.flip source frame is released");
+    }
+
+    const lua_image_srm_params_t params = {
+        .crop = {.width = buffer->info.width, .height = buffer->info.height},
+        .dst_width = buffer->info.width,
+        .dst_height = buffer->info.height,
+        .flip_x = flip_x,
+        .flip_y = flip_y,
+        .output_format = lua_image_check_output_format(L, opts, source->format, "image.flip"),
+    };
+    return lua_image_push_srm(L, store, source->format, &params, "image.flip");
+}
+
+/* image.transform(frame, { [crop], [width, height], [rotate], [flip_x], [flip_y], [filter], [format] })
+ * Order: crop -> scale -> rotate (cw) -> flip_x / flip_y. width/height describe final output size. */
+static int lua_module_image_transform(lua_State *L)
+{
+    const lua_image_frame_ud_t *source = lua_image_check_frame(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
+
+    lua_image_store_t *store = lua_image_pin_store(L, source);
+    const lua_image_buffer_t *buffer = lua_image_frame_get_buffer(source);
+    if (store == NULL || buffer == NULL) {
+        return luaL_error(L, "image.transform source frame is released");
+    }
+
+    lua_image_rect_t crop = {.width = buffer->info.width, .height = buffer->info.height};
+    lua_getfield(L, 2, "crop");
+    if (!lua_isnil(L, -1)) {
+        lua_image_parse_rect(L, -1, buffer->info.width, buffer->info.height, "image.transform", &crop);
+    }
+    lua_pop(L, 1);
+
+    int angle = lua_image_normalize_angle(L, 2, "rotate", "image.transform");
+    bool flip_x = lua_image_opt_bool(L, 2, "flip_x", false, "image.transform");
+    bool flip_y = lua_image_opt_bool(L, 2, "flip_y", false, "image.transform");
+    bool swap = angle == 90 || angle == 270;
+
+    lua_getfield(L, 2, "width");
+    bool has_w = !lua_isnil(L, -1);
+    lua_pop(L, 1);
+    lua_getfield(L, 2, "height");
+    bool has_h = !lua_isnil(L, -1);
+    lua_pop(L, 1);
+    if (has_w != has_h) {
+        return luaL_error(L, "image.transform opts.width and opts.height must be provided together");
+    }
+
+    int dst_width = has_w ? lua_image_opt_int(L, 2, "width", 0, "image.transform") : (swap ? crop.height : crop.width);
+    int dst_height = has_h ? lua_image_opt_int(L, 2, "height", 0, "image.transform") : (swap ? crop.width : crop.height);
+    if (dst_width <= 0 || dst_height <= 0) {
+        return luaL_error(L, "image.transform width/height must be positive");
+    }
+
+    const lua_image_srm_params_t params = {
+        .crop = crop,
+        .dst_width = dst_width,
+        .dst_height = dst_height,
+        .angle = angle,
+        .flip_x = flip_x,
+        .flip_y = flip_y,
+        .filter = lua_image_check_filter(L, 2, "image.transform"),
+        .output_format = lua_image_check_output_format(L, 2, source->format, "image.transform"),
+    };
+    return lua_image_push_srm(L, store, source->format, &params, "image.transform");
+}
+
+static int lua_image_load_png(lua_State *L, const char *path, size_t path_length)
+{
+    if (strlen(path) != path_length || !claw_lua_runtime_path_access(L, path, false, false)) {
+        return luaL_error(L, "image.load_file PNG path is not readable: %s", path);
+    }
+
+    // Reserve the Lua userdata before allocating the native pixel buffer.
+    lua_image_frame_ud_t *frame = lua_image_new_frame(L);
+    lua_image_view_t view = {0};
+    esp_err_t err = lua_image_png_read(L, path, &view);
+    if (err != ESP_OK) {
+        claw_lua_runtime_check_interrupt(L);
+        return luaL_error(L, "image.load_file PNG decode failed for %s: %s", path, esp_err_to_name(err));
+    }
+
+    const lua_image_frame_info_t info = {.width = view.width, .height = view.height, .pixel_format = LUA_IMAGE_FOURCC_RGB888};
+    err = lua_image_init_frame(frame, view.format, view.data, view.bytes, &info, lua_image_free_owned_frame, NULL);
+    if (err != ESP_OK) {
+        lua_image_release_view(&view);
+        return luaL_error(L, "image.load_file PNG frame creation failed: %s", esp_err_to_name(err));
+    }
+    return 1;
+}
+
+/* image.load_file(path) loads an owned image.frame. */
 static int lua_module_image_load_file(lua_State *L)
 {
-    const char *path = luaL_checkstring(L, 1);
+    size_t path_length;
+    const char *path = luaL_checklstring(L, 1, &path_length);
     lua_image_file_format_t format = lua_image_guess_file_format(path);
     FILE *file = NULL;
     long file_size = 0;
@@ -853,9 +1201,14 @@ static int lua_module_image_load_file(lua_State *L)
     lua_image_frame_info_t info = {0};
     esp_err_t err;
 
+    if (format == LUA_IMAGE_FILE_FORMAT_PNG) {
+        return lua_image_load_png(L, path, path_length);
+    }
     if (format != LUA_IMAGE_FILE_FORMAT_JPEG) {
         return luaL_error(L, "image.load_file unsupported image file suffix: %s", path);
     }
+    // Reserve the Lua userdata before opening the file or allocating its buffer.
+    lua_image_frame_ud_t *frame = lua_image_new_frame(L);
 
     file = fopen(path, "rb");
     if (file == NULL) {
@@ -876,7 +1229,7 @@ static int lua_module_image_load_file(lua_State *L)
         return luaL_error(L, "image.load_file seek failed for %s", path);
     }
 
-    data = (uint8_t *)heap_caps_malloc((size_t)file_size, MALLOC_CAP_8BIT|MALLOC_CAP_SPIRAM);
+    data = lua_image_alloc_pixels(L, (size_t)file_size);
     if (data == NULL) {
         ESP_LOGE(TAG, "image.load_file file buffer alloc failed: %u bytes", (unsigned)file_size);
         fclose(file);
@@ -906,7 +1259,7 @@ static int lua_module_image_load_file(lua_State *L)
         return luaL_error(L, "image.load_file invalid JPEG file: %s", path);
     }
     if ((size_t)header.width > SIZE_MAX / (size_t)header.height ||
-        (size_t)header.width * (size_t)header.height > LUA_IMAGE_MAX_PIXELS) {
+            (size_t)header.width * (size_t)header.height > LUA_IMAGE_MAX_PIXELS) {
         ESP_LOGE(TAG, "image.load_file JPEG exceeds pixel limit: %ux%u (limit=%u)",
                  (unsigned)header.width, (unsigned)header.height, (unsigned)LUA_IMAGE_MAX_PIXELS);
         free(data);
@@ -917,54 +1270,74 @@ static int lua_module_image_load_file(lua_State *L)
     info.height = (int)header.height;
     info.bytes = (size_t)file_size;
     info.timestamp_us = 0;
-    strlcpy(info.pixel_format, "JPEG", sizeof(info.pixel_format));
+    strlcpy(info.pixel_format, LUA_IMAGE_FOURCC_JPEG, sizeof(info.pixel_format));
 
-    err = lua_image_push_frame(L, data, (size_t)file_size, &info, lua_image_free_owned_frame, NULL);
+    err = lua_image_init_frame(frame, LUA_IMAGE_FORMAT_JPEG, data, (size_t)file_size, &info, lua_image_free_owned_frame, NULL);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "push JPEG file frame failed: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "JPEG file frame creation failed: %s", esp_err_to_name(err));
         free(data);
         return luaL_error(L, "image.load_file failed: %s", esp_err_to_name(err));
     }
     return 1;
 }
 
-/* image.save_file(path, frame)
- * Saves an image.frame using the format implied by the file suffix. */
+static const char *lua_image_save_error_code(esp_err_t err)
+{
+    switch (err) {
+    case ESP_ERR_NO_MEM:
+        return "no_memory";
+    case ESP_ERR_INVALID_SIZE:
+        return "too_large";
+    case ESP_ERR_NOT_FINISHED:
+        return "cancelled";
+    case ESP_ERR_NOT_SUPPORTED:
+        return "not_supported";
+    default:
+        return "write_failed";
+    }
+}
+
+/* image.save_file(path, frame) writes the frame in the format implied by the suffix, replacing any existing file. */
 static int lua_module_image_save_file(lua_State *L)
 {
-    const char *path = luaL_checkstring(L, 1);
+    size_t path_length;
+    const char *path = luaL_checklstring(L, 1, &path_length);
+    lua_image_frame_ud_t *frame = lua_image_check_frame(L, 2);
     lua_image_file_format_t format = lua_image_guess_file_format(path);
-    lua_image_view_t view = {0};
-    FILE *file = NULL;
-    esp_err_t err;
-
-    if (format != LUA_IMAGE_FILE_FORMAT_JPEG) {
-        return luaL_error(L, "image.save_file unsupported image file suffix: %s", path);
+    if (strlen(path) != path_length || format == LUA_IMAGE_FILE_FORMAT_UNKNOWN) {
+        return claw_lua_module_error(L, "invalid_args", "image path must end in .png, .jpg or .jpeg");
     }
-
-    err = lua_image_require_format(L, 2, LUA_IMAGE_FORMAT_JPEG, &view);
+    if (!claw_lua_runtime_path_access(L, path, true, false)) {
+        return claw_lua_module_error(L, "path_denied", "image path is not writable");
+    }
+    lua_image_store_t *store = lua_image_pin_store(L, frame);
+    const lua_image_buffer_t *buffer = lua_image_frame_get_buffer(frame);
+    lua_image_source_t source;
+    if (store == NULL || buffer == NULL || lua_image_source_from_buffer(buffer, frame->format, &source) != ESP_OK) {
+        return claw_lua_module_error(L, "invalid_state", "image.frame is already released");
+    }
+    if (unlink(path) != 0 && errno != ENOENT) {
+        return claw_lua_module_error(L, "write_failed", strerror(errno));
+    }
+    size_t bytes = 0;
+    esp_err_t err = format == LUA_IMAGE_FILE_FORMAT_PNG ? lua_image_png_write(L, path, &source, &bytes) :
+                    lua_image_jpeg_write(L, path, &source, &bytes);
     if (err != ESP_OK) {
-        return luaL_error(L, "image.save_file failed to encode JPEG: %s", esp_err_to_name(err));
+        claw_lua_runtime_check_interrupt(L);
+        return claw_lua_module_error(L, lua_image_save_error_code(err), esp_err_to_name(err));
     }
-
-    file = fopen(path, "wb");
-    if (file == NULL) {
-        lua_image_release_view(&view);
-        return luaL_error(L, "image.save_file failed to open %s: errno=%d", path, errno);
-    }
-    if (fwrite(view.data, 1, view.bytes, file) != view.bytes) {
-        fclose(file);
-        lua_image_release_view(&view);
-        return luaL_error(L, "image.save_file write failed for %s", path);
-    }
-    if (fclose(file) != 0) {
-        ESP_LOGE(TAG, "close JPEG output file failed: %s errno=%d", path, errno);
-        lua_image_release_view(&view);
-        return luaL_error(L, "image.save_file close failed for %s", path);
-    }
-
-    lua_image_release_view(&view);
-    return 0;
+    lua_createtable(L, 0, 5);
+    lua_pushstring(L, path);
+    lua_setfield(L, -2, "path");
+    lua_pushstring(L, format == LUA_IMAGE_FILE_FORMAT_PNG ? "image/png" : "image/jpeg");
+    lua_setfield(L, -2, "mime_type");
+    lua_pushinteger(L, source.width);
+    lua_setfield(L, -2, "width");
+    lua_pushinteger(L, source.height);
+    lua_setfield(L, -2, "height");
+    lua_pushinteger(L, (lua_Integer)bytes);
+    lua_setfield(L, -2, "bytes");
+    return 1;
 }
 
 int luaopen_image(lua_State *L)
@@ -972,8 +1345,13 @@ int luaopen_image(lua_State *L)
     static const luaL_Reg funcs[] = {
         {"convert", lua_module_image_convert},
         {"resize", lua_module_image_resize},
+        {"crop", lua_module_image_crop},
+        {"rotate", lua_module_image_rotate},
+        {"flip", lua_module_image_flip},
+        {"transform", lua_module_image_transform},
         {"load_file", lua_module_image_load_file},
         {"save_file", lua_module_image_save_file},
+        {"receive_frame", receive_frame},
         {NULL, NULL},
     };
 
@@ -984,7 +1362,9 @@ int luaopen_image(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_image_register(void)
+esp_err_t lua_module_image_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module(LUA_MODULE_IMAGE_NAME, luaopen_image);
+    return claw_lua_runtime_register_module(runtime, LUA_MODULE_IMAGE_NAME, luaopen_image, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_image_desc, "image", lua_module_image_register);

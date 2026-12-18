@@ -1,0 +1,5 @@
+dependencies:
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime
+  agent-framework:
+    path: ../../../agent-framework

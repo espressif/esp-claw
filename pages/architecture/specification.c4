@@ -1,0 +1,32 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+specification {
+  element actor { style { shape person; color gray } }
+  element external { style { color gray } }
+  element system { style { color primary } }
+  element group { style { color muted } }
+  element component { style { shape component; color primary } }
+  element native_service { technology 'C / ESP-IDF'; style { color primary } }
+  element adapter { technology 'Application callback / C'; style { color secondary } }
+  element rust_component { technology 'Rust'; style { color indigo } }
+  element lua_runtime { technology 'Lua / C host'; style { color green } }
+  element lua_module { technology 'Lua module component'; style { color green } }
+  element lua_api { technology 'Typed Lua API'; style { color green } }
+  element build_tool { technology 'CMake / Python'; style { color gray } }
+  element event { style { shape queue; color gray } }
+  element store { style { shape storage; color amber } }
+  element directory { style { shape document; color amber } }
+  element artifact { style { shape document; color gray } }
+
+  // Runtime relationships describe the named interaction, not a CMake dependency.
+  relationship calls { color primary; line solid }
+  relationship manages { color gray; line dotted }
+  relationship registers { color green; line dotted }
+  relationship event_flow { color amber; line dashed }
+  relationship logical_flow { color amber; line dashed }
+  relationship reads { color indigo; line dashed }
+  relationship writes { color amber; line solid }
+  relationship builds { color gray; line dashed }
+  relationship depends_on { color indigo; line dashed }
+}

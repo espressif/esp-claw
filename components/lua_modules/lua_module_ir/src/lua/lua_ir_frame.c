@@ -32,10 +32,14 @@ static void lua_ir_frame_create_metatable(lua_State *L);
 ir_frame_t *lua_ir_frame_create(lua_State *L, size_t capacity)
 {
     size_t allocation_size = ir_frame_size(capacity);
-    if (!allocation_size) luaL_error(L, "ir.frame: capacity must be 1-%d", LUA_IR_FRAME_MAX_PULSES);
+    if (!allocation_size) {
+        luaL_error(L, "ir.frame: capacity must be 1-%d", LUA_IR_FRAME_MAX_PULSES);
+    }
     lua_ir_frame_create_metatable(L);
     ir_frame_t *frame = lua_newuserdata(L, allocation_size);
-    if (ir_frame_init(frame, capacity) != ESP_OK) luaL_error(L, "ir.frame: initialization failed");
+    if (ir_frame_init(frame, capacity) != ESP_OK) {
+        luaL_error(L, "ir.frame: initialization failed");
+    }
     luaL_getmetatable(L, LUA_IR_FRAME_METATABLE);
     lua_setmetatable(L, -2);
     return frame;
@@ -54,7 +58,9 @@ ir_frame_t *lua_ir_frame_check(lua_State *L, int index)
 {
     ir_frame_t *frame = luaL_checkudata(L, index, LUA_IR_FRAME_METATABLE);
     size_t allocation_size = lua_rawlen(L, index);
-    if (allocation_size < sizeof(*frame) || ir_frame_size(frame->capacity) != allocation_size) luaL_error(L, "ir.frame: invalid storage");
+    if (allocation_size < sizeof(*frame) || ir_frame_size(frame->capacity) != allocation_size) {
+        luaL_error(L, "ir.frame: invalid storage");
+    }
     lua_ir_frame_validate(L, frame);
     return frame;
 }
@@ -64,10 +70,14 @@ static void lua_ir_frame_check_table(lua_State *L, int index)
     index = lua_absindex(L, index);
     lua_pushnil(L);
     while (lua_next(L, index) != 0) {
-        if (lua_type(L, -2) != LUA_TSTRING) luaL_error(L, "ir.frame: field names must be strings");
+        if (lua_type(L, -2) != LUA_TSTRING) {
+            luaL_error(L, "ir.frame: field names must be strings");
+        }
         size_t length = 0;
         const char *key = lua_tolstring(L, -2, &length);
-        if (strlen(key) != length) luaL_error(L, "ir.frame: field names must not contain NUL");
+        if (strlen(key) != length) {
+            luaL_error(L, "ir.frame: field names must not contain NUL");
+        }
         if (strcmp(key, "carrier_hz") && strcmp(key, "pulses_us")) {
             luaL_error(L, "ir.frame: unknown field '%s'", key);
         }
@@ -92,13 +102,19 @@ ir_frame_t *lua_ir_frame_from_table(lua_State *L, int index)
     size_t entries = 0;
     lua_pushnil(L);
     while (lua_next(L, pulses_index) != 0) {
-        if (!lua_isinteger(L, -2)) luaL_error(L, "ir.frame: pulses_us keys must be integers");
+        if (!lua_isinteger(L, -2)) {
+            luaL_error(L, "ir.frame: pulses_us keys must be integers");
+        }
         lua_Integer key = lua_tointeger(L, -2);
-        if (key < 1 || (uint64_t)key > pulse_count) luaL_error(L, "ir.frame: pulses_us must be a dense array");
+        if (key < 1 || (uint64_t)key > pulse_count) {
+            luaL_error(L, "ir.frame: pulses_us must be a dense array");
+        }
         entries++;
         lua_pop(L, 1);
     }
-    if (entries != pulse_count) luaL_error(L, "ir.frame: pulses_us must be a dense array");
+    if (entries != pulse_count) {
+        luaL_error(L, "ir.frame: pulses_us must be a dense array");
+    }
 
     ir_frame_t *frame = lua_ir_frame_create(L, pulse_count);
     lua_getfield(L, index, "carrier_hz");

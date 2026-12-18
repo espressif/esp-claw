@@ -4,12 +4,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "lua_lvgl_private.h"
-
 #include "claw_paths.h"
 
 #if LV_USE_TINY_TTF
 
 static const char *TAG = "lua_lvgl_font";
+
+/* LVGL 9 cannot unregister an fs driver, so one driver outlives every lvgl state. */
+static lv_fs_drv_t s_fs_drv;
+static bool s_fs_registered;
 
 static bool lua_lvgl_path_has_parent_ref(const char *path)
 {
@@ -40,15 +43,15 @@ static const char *lua_lvgl_skip_drive_prefix(const char *path)
     return path;
 }
 
-static bool lua_lvgl_path_starts_with_data_root(const char *path, const char **out_rel)
+static bool lua_lvgl_path_starts_with_data_root(const lua_lvgl_state_t *lv, const char *path, const char **out_rel)
 {
     size_t root_len;
 
-    if (!path || !s_lvgl.data_root[0]) {
+    if (!path || !lv->data_root[0]) {
         return false;
     }
-    root_len = strlen(s_lvgl.data_root);
-    if (strncmp(path, s_lvgl.data_root, root_len) != 0) {
+    root_len = strlen(lv->data_root);
+    if (strncmp(path, lv->data_root, root_len) != 0) {
         return false;
     }
     if (path[root_len] == '\0') {
@@ -62,7 +65,7 @@ static bool lua_lvgl_path_starts_with_data_root(const char *path, const char **o
     return false;
 }
 
-static esp_err_t lua_lvgl_normalize_font_path(const char *path, char *out, size_t out_size)
+static esp_err_t lua_lvgl_normalize_font_path(const lua_lvgl_state_t *lv, const char *path, char *out, size_t out_size)
 {
     const char *rel = NULL;
     int written;
@@ -72,7 +75,7 @@ static esp_err_t lua_lvgl_normalize_font_path(const char *path, char *out, size_
 
     if (path[0] == LUA_MODULE_LVGL_FS_LETTER && path[1] == ':') {
         rel = lua_lvgl_skip_drive_prefix(path);
-    } else if (lua_lvgl_path_starts_with_data_root(path, &rel)) {
+    } else if (lua_lvgl_path_starts_with_data_root(lv, path, &rel)) {
         rel = lua_lvgl_skip_drive_prefix(rel);
     } else if (path[0] == '/' || path[0] == '\\') {
         return ESP_ERR_INVALID_ARG;
@@ -88,16 +91,16 @@ static esp_err_t lua_lvgl_normalize_font_path(const char *path, char *out, size_
     return ESP_OK;
 }
 
-static esp_err_t lua_lvgl_to_vfs_path(const char *path, char *out, size_t out_size)
+static esp_err_t lua_lvgl_to_vfs_path(const lua_lvgl_state_t *lv, const char *path, char *out, size_t out_size)
 {
     const char *rel = lua_lvgl_skip_drive_prefix(path);
     int written;
 
-    ESP_RETURN_ON_FALSE(s_lvgl.data_root[0], ESP_ERR_INVALID_STATE, TAG, "data root is not configured");
+    ESP_RETURN_ON_FALSE(lv->data_root[0], ESP_ERR_INVALID_STATE, TAG, "data root is not configured");
     ESP_RETURN_ON_FALSE(rel && rel[0], ESP_ERR_INVALID_ARG, TAG, "fs path is empty");
     ESP_RETURN_ON_FALSE(!lua_lvgl_path_has_parent_ref(rel), ESP_ERR_INVALID_ARG, TAG, "fs path escapes data root");
 
-    written = snprintf(out, out_size, "%s/%s", s_lvgl.data_root, rel);
+    written = snprintf(out, out_size, "%s/%s", lv->data_root, rel);
     ESP_RETURN_ON_FALSE(written > 0 && (size_t)written < out_size, ESP_ERR_INVALID_SIZE, TAG, "vfs path too long");
     return ESP_OK;
 }
@@ -125,18 +128,15 @@ static esp_err_t lua_lvgl_read_font_file(const char *vfs_path, uint8_t **out_dat
     }
     if (fseek(fp, 0, SEEK_END) != 0) {
         fclose(fp);
-        ESP_LOGW(TAG, "default font size seek failed: %s", vfs_path);
         return ESP_FAIL;
     }
     file_size = ftell(fp);
     if (file_size <= 0) {
         fclose(fp);
-        ESP_LOGW(TAG, "default font file is empty: %s", vfs_path);
         return ESP_ERR_INVALID_SIZE;
     }
     if (fseek(fp, 0, SEEK_SET) != 0) {
         fclose(fp);
-        ESP_LOGW(TAG, "default font rewind failed: %s", vfs_path);
         return ESP_FAIL;
     }
 
@@ -146,7 +146,7 @@ static esp_err_t lua_lvgl_read_font_file(const char *vfs_path, uint8_t **out_dat
     }
     if (!data) {
         fclose(fp);
-        ESP_LOGW(TAG, "default font allocation failed: %ld bytes", file_size);
+        ESP_LOGW(TAG, "font allocation failed: %ld bytes", file_size);
         return ESP_ERR_NO_MEM;
     }
 
@@ -154,7 +154,6 @@ static esp_err_t lua_lvgl_read_font_file(const char *vfs_path, uint8_t **out_dat
     fclose(fp);
     if (read_len != (size_t)file_size) {
         free(data);
-        ESP_LOGW(TAG, "default font read failed: %s, read=%lu size=%ld", vfs_path, (unsigned long)read_len, file_size);
         return ESP_FAIL;
     }
 
@@ -184,17 +183,17 @@ static esp_err_t lua_lvgl_read_font_data(const char *font_path, uint8_t **out_da
 
 static bool lua_lvgl_fs_ready_cb(lv_fs_drv_t *drv)
 {
-    (void)drv;
-    return s_lvgl.data_root[0] != '\0';
+    const lua_lvgl_state_t *lv = drv->user_data;
+    return lv && lv->data_root[0] != '\0';
 }
 
 static void *lua_lvgl_fs_open_cb(lv_fs_drv_t *drv, const char *path, lv_fs_mode_t mode)
 {
     char vfs_path[LUA_MODULE_LVGL_PATH_MAX];
     const char *flags = NULL;
+    const lua_lvgl_state_t *lv = drv->user_data;
 
-    (void)drv;
-    if (lua_lvgl_to_vfs_path(path, vfs_path, sizeof(vfs_path)) != ESP_OK) {
+    if (!lv || lua_lvgl_to_vfs_path(lv, path, vfs_path, sizeof(vfs_path)) != ESP_OK) {
         return NULL;
     }
     if (mode == LV_FS_MODE_RD) {
@@ -266,54 +265,59 @@ static lv_fs_res_t lua_lvgl_fs_tell_cb(lv_fs_drv_t *drv, void *file_p, uint32_t 
     return LV_FS_RES_OK;
 }
 
-esp_err_t lua_lvgl_set_data_root(const char *data_root)
+esp_err_t lua_lvgl_set_data_root(lua_lvgl_state_t *lv, const char *data_root)
 {
-    int written;
+    ESP_RETURN_ON_FALSE(data_root && data_root[0], ESP_ERR_INVALID_ARG, TAG, "data root is required");
+    size_t len = strlen(data_root);
 
-    if (!data_root || !data_root[0]) {
-        s_lvgl.data_root[0] = '\0';
-        return ESP_OK;
+    while (len > 1 && data_root[len - 1] == '/') {
+        len--;
     }
-    written = snprintf(s_lvgl.data_root, sizeof(s_lvgl.data_root), "%s", data_root);
-    ESP_RETURN_ON_FALSE(written > 0 && (size_t)written < sizeof(s_lvgl.data_root),
-                        ESP_ERR_INVALID_SIZE,
-                        TAG,
-                        "data root too long");
-    while (strlen(s_lvgl.data_root) > 1 && s_lvgl.data_root[strlen(s_lvgl.data_root) - 1] == '/') {
-        s_lvgl.data_root[strlen(s_lvgl.data_root) - 1] = '\0';
-    }
+    ESP_RETURN_ON_FALSE(len < sizeof(lv->data_root), ESP_ERR_INVALID_SIZE, TAG, "data root too long");
+    memcpy(lv->data_root, data_root, len);
+    lv->data_root[len] = '\0';
     return ESP_OK;
 }
 
-esp_err_t lua_lvgl_register_fs_locked(void)
+esp_err_t lua_lvgl_register_fs_locked(lua_lvgl_state_t *lv)
 {
-    lv_fs_drv_t *existing;
-
-    if (s_lvgl.fs_registered) {
-        return ESP_OK;
+    if (!s_fs_registered) {
+        ESP_RETURN_ON_FALSE(lv_fs_get_drv(LUA_MODULE_LVGL_FS_LETTER) == NULL, ESP_ERR_INVALID_STATE, TAG,
+                            "LVGL fs letter already in use");
+        lv_fs_drv_init(&s_fs_drv);
+        s_fs_drv.letter = LUA_MODULE_LVGL_FS_LETTER;
+        s_fs_drv.ready_cb = lua_lvgl_fs_ready_cb;
+        s_fs_drv.open_cb = lua_lvgl_fs_open_cb;
+        s_fs_drv.close_cb = lua_lvgl_fs_close_cb;
+        s_fs_drv.read_cb = lua_lvgl_fs_read_cb;
+        s_fs_drv.seek_cb = lua_lvgl_fs_seek_cb;
+        s_fs_drv.tell_cb = lua_lvgl_fs_tell_cb;
+        lv_fs_drv_register(&s_fs_drv);
+        s_fs_registered = true;
     }
-#ifdef __EMSCRIPTEN__
-    if (!s_lvgl.data_root[0]) {
-        s_lvgl.data_root[0] = '/';
-        s_lvgl.data_root[1] = '\0';
-    }
-#endif
-    ESP_RETURN_ON_FALSE(s_lvgl.data_root[0], ESP_ERR_INVALID_STATE, TAG, "data root is not configured");
-
-    existing = lv_fs_get_drv(LUA_MODULE_LVGL_FS_LETTER);
-    ESP_RETURN_ON_FALSE(existing == NULL, ESP_ERR_INVALID_STATE, TAG, "LVGL fs letter already in use");
-
-    lv_fs_drv_init(&s_lvgl.fs_drv);
-    s_lvgl.fs_drv.letter = LUA_MODULE_LVGL_FS_LETTER;
-    s_lvgl.fs_drv.ready_cb = lua_lvgl_fs_ready_cb;
-    s_lvgl.fs_drv.open_cb = lua_lvgl_fs_open_cb;
-    s_lvgl.fs_drv.close_cb = lua_lvgl_fs_close_cb;
-    s_lvgl.fs_drv.read_cb = lua_lvgl_fs_read_cb;
-    s_lvgl.fs_drv.seek_cb = lua_lvgl_fs_seek_cb;
-    s_lvgl.fs_drv.tell_cb = lua_lvgl_fs_tell_cb;
-    lv_fs_drv_register(&s_lvgl.fs_drv);
-    s_lvgl.fs_registered = true;
+    s_fs_drv.user_data = lv;
     return ESP_OK;
+}
+
+void lua_lvgl_release_fs_locked(lua_lvgl_state_t *lv)
+{
+    if (s_fs_drv.user_data == lv) {
+        s_fs_drv.user_data = NULL;
+    }
+}
+
+static void font_record_ref(lua_lvgl_font_record_t *record)
+{
+    if (record) {
+        atomic_fetch_add(&record->refs, 1);
+    }
+}
+
+static void font_record_unref(lua_lvgl_font_record_t *record)
+{
+    if (record && atomic_fetch_sub(&record->refs, 1) == 1) {
+        free(record);
+    }
 }
 
 lua_lvgl_font_ud_t *lua_lvgl_check_font(lua_State *L, int index)
@@ -321,15 +325,15 @@ lua_lvgl_font_ud_t *lua_lvgl_check_font(lua_State *L, int index)
     return (lua_lvgl_font_ud_t *)luaL_checkudata(L, index, LUA_LVGL_FONT_MT);
 }
 
-lv_font_t *lua_lvgl_validate_font_locked(const lua_lvgl_font_ud_t *ud, const char **out_error)
+lv_font_t *lua_lvgl_validate_font_locked(lua_lvgl_state_t *lv, const lua_lvgl_font_ud_t *ud, const char **out_error)
 {
     lua_lvgl_font_record_t *record = ud ? ud->record : NULL;
 
-    if (!s_lvgl.runtime_initialized) {
+    if (!lv->runtime_initialized) {
         *out_error = "lvgl runtime is not initialized";
         return NULL;
     }
-    if (!record || record->generation != s_lvgl.generation) {
+    if (!record || record->generation != lv->generation) {
         *out_error = "lvgl font belongs to an old runtime";
         return NULL;
     }
@@ -340,29 +344,28 @@ lv_font_t *lua_lvgl_validate_font_locked(const lua_lvgl_font_ud_t *ud, const cha
     return record->font;
 }
 
-static void lua_lvgl_refresh_default_font_screens_locked(void);
+static void lua_lvgl_refresh_default_font_screens_locked(lua_lvgl_state_t *lv);
 
-/* Reuses the bytes of a live font loaded from the same path, so extra sizes skip the file read. */
-static esp_err_t lua_lvgl_acquire_font_data_locked(const char *path, lua_lvgl_font_data_t **out_data)
+static lua_lvgl_font_data_t *find_cached_font_data_locked(lua_lvgl_state_t *lv, const char *path)
 {
-    lua_lvgl_font_data_t *data;
-    esp_err_t err;
-
-    for (lua_lvgl_font_record_t *record = s_lvgl.fonts; record; record = record->next) {
-        if (record->valid && record->data && record->generation == s_lvgl.generation &&
+    for (lua_lvgl_font_record_t *record = lv->fonts; record; record = record->next) {
+        if (record->valid && record->data && record->generation == lv->generation &&
                 strcmp(record->data->path, path) == 0) {
-            record->data->refs++;
-            *out_data = record->data;
-            return ESP_OK;
+            return record->data;
         }
     }
+    return NULL;
+}
 
-    data = (lua_lvgl_font_data_t *)calloc(1, sizeof(*data));
+static esp_err_t read_font_data_unlocked(const char *path, lua_lvgl_font_data_t **out_data)
+{
+    lua_lvgl_font_data_t *data = (lua_lvgl_font_data_t *)calloc(1, sizeof(*data));
+    esp_err_t err;
+
     ESP_RETURN_ON_FALSE(data, ESP_ERR_NO_MEM, TAG, "font data allocation failed");
     data->path = strdup(path);
     if (!data->path) {
         free(data);
-        ESP_LOGW(TAG, "font path allocation failed");
         return ESP_ERR_NO_MEM;
     }
     err = lua_lvgl_read_font_data(path, &data->bytes, &data->size);
@@ -386,16 +389,34 @@ static void lua_lvgl_release_font_data(lua_lvgl_font_data_t *data)
     free(data);
 }
 
-static void lua_lvgl_release_font_record(lua_lvgl_font_record_t *record)
+static void detach_fallback_locked(lua_lvgl_font_record_t *record)
+{
+    if (record->font) {
+        record->font->fallback = NULL;
+    }
+    if (record->fallback_record) {
+        lua_lvgl_font_record_t *old_fb = record->fallback_record;
+        record->fallback_record = NULL;
+        font_record_unref(old_fb);
+    }
+}
+
+static void lua_lvgl_release_font_record(lua_lvgl_state_t *lv, lua_lvgl_font_record_t *record)
 {
     if (!record || !record->valid) {
         return;
     }
-    if (s_lvgl.default_font == record) {
-        s_lvgl.default_font = NULL;
-        lua_lvgl_refresh_default_font_screens_locked();
+    if (lv->default_font == record) {
+        lv->default_font = NULL;
+        lua_lvgl_refresh_default_font_screens_locked(lv);
     }
-    /* The font reads the shared bytes, so it must be destroyed before they are released. */
+    /* Detach any font referencing this record as a fallback before destroying lv_font_t. */
+    for (lua_lvgl_font_record_t *other = lv->fonts; other; other = other->next) {
+        if (other->fallback_record == record) {
+            detach_fallback_locked(other);
+        }
+    }
+    detach_fallback_locked(record);
     if (record->font) {
         lv_tiny_ttf_destroy(record->font);
         record->font = NULL;
@@ -405,26 +426,12 @@ static void lua_lvgl_release_font_record(lua_lvgl_font_record_t *record)
     record->valid = false;
 }
 
-static void lua_lvgl_destroy_font_record(lua_lvgl_font_record_t *record)
+static lua_lvgl_font_record_t *lua_lvgl_unlink_font_record_locked(lua_lvgl_state_t *lv, lua_lvgl_font_record_t *target)
 {
-    if (!record) {
-        return;
-    }
-    lua_lvgl_release_font_record(record);
-    if (record->ud) {
-        record->ud->record = NULL;
-        record->ud = NULL;
-    }
-    free(record);
-}
-
-static lua_lvgl_font_record_t *lua_lvgl_unlink_font_record_locked(lua_lvgl_font_record_t *target)
-{
-    lua_lvgl_font_record_t **cursor = &s_lvgl.fonts;
+    lua_lvgl_font_record_t **cursor = &lv->fonts;
 
     while (*cursor) {
         lua_lvgl_font_record_t *record = *cursor;
-
         if (record == target) {
             *cursor = record->next;
             record->next = NULL;
@@ -435,42 +442,44 @@ static lua_lvgl_font_record_t *lua_lvgl_unlink_font_record_locked(lua_lvgl_font_
     return NULL;
 }
 
-void lua_lvgl_release_fonts_locked(void)
+void lua_lvgl_release_fonts_locked(lua_lvgl_state_t *lv)
 {
-    lua_lvgl_font_record_t **cursor = &s_lvgl.fonts;
+    lua_lvgl_font_record_t **cursor = &lv->fonts;
 
     while (*cursor) {
         lua_lvgl_font_record_t *record = *cursor;
-        if (record->generation == s_lvgl.generation) {
+        if (record->generation == lv->generation) {
             *cursor = record->next;
             record->next = NULL;
-            lua_lvgl_destroy_font_record(record);
+            lua_lvgl_release_font_record(lv, record);
+            font_record_unref(record);
         } else {
             cursor = &record->next;
         }
     }
 }
 
-void lua_lvgl_apply_default_font_locked(lv_obj_t *obj)
+void lua_lvgl_apply_default_font_locked(lua_lvgl_state_t *lv, lv_obj_t *obj)
 {
-    if (obj && s_lvgl.default_font && s_lvgl.default_font->valid && s_lvgl.default_font->font) {
-        lv_obj_set_style_text_font(obj, s_lvgl.default_font->font, 0);
+    if (obj && lv->default_font && lv->default_font->valid && lv->default_font->font) {
+        lv_obj_set_style_text_font(obj, lv->default_font->font, 0);
     }
 }
 
-static void lua_lvgl_refresh_default_font_screens_locked(void)
+static void lua_lvgl_refresh_default_font_screens_locked(lua_lvgl_state_t *lv)
 {
-    if (s_lvgl.root_screen && lv_obj_is_valid(s_lvgl.root_screen)) {
-        if (s_lvgl.default_font) {
-            lua_lvgl_apply_default_font_locked(s_lvgl.root_screen);
+    if (lv->root_screen && lv_obj_is_valid(lv->root_screen)) {
+        if (lv->default_font) {
+            lua_lvgl_apply_default_font_locked(lv, lv->root_screen);
         } else {
-            lv_obj_set_style_text_font(s_lvgl.root_screen, LV_FONT_DEFAULT, 0);
+            lv_obj_set_style_text_font(lv->root_screen, LV_FONT_DEFAULT, 0);
         }
     }
-    for (lua_lvgl_obj_record_t *record = s_lvgl.records; record; record = record->next) {
-        if (record->type == LUA_LVGL_OBJ_SCREEN && record->valid && record->obj && record->obj != s_lvgl.root_screen && lv_obj_is_valid(record->obj)) {
-            if (s_lvgl.default_font) {
-                lua_lvgl_apply_default_font_locked(record->obj);
+    for (lua_lvgl_obj_record_t *record = lv->records; record; record = record->next) {
+        if (record->type == LUA_LVGL_OBJ_SCREEN && record->valid && record->obj &&
+                record->obj != lv->root_screen) {
+            if (lv->default_font) {
+                lua_lvgl_apply_default_font_locked(lv, record->obj);
             } else {
                 lv_obj_set_style_text_font(record->obj, LV_FONT_DEFAULT, 0);
             }
@@ -489,9 +498,11 @@ static int lua_lvgl_font_load(lua_State *L)
     lv_font_t *font;
     lua_lvgl_font_record_t *record;
     lua_lvgl_font_ud_t *ud;
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
     esp_err_t err;
+    static const char *const font_fields[] = {"size", "cache_size", NULL};
 
-    if (lua_isstring(L, 1)) {
+    if (lua_type(L, 1) == LUA_TSTRING) {
         path = lua_tostring(L, 1);
         opts_index = 2;
     } else if (lua_istable(L, 1)) {
@@ -501,60 +512,89 @@ static int lua_lvgl_font_load(lua_State *L)
     } else {
         opts_index = 2;
     }
+
+    lua_lvgl_check_opt_fields(L, opts_index, "font", LUA_LVGL_OPT_FIELDS(font_fields));
     if (lua_lvgl_opt_table(L, opts_index)) {
         size = lua_lvgl_get_opt_int_field(L, opts_index, "size", size);
         cache_size = lua_lvgl_get_opt_int_field(L, opts_index, "cache_size", cache_size);
     }
-    luaL_argcheck(L, size > 0, 2, "font size must be positive");
-    luaL_argcheck(L, cache_size >= 0, 2, "cache_size must be non-negative");
+    luaL_argcheck(L, size > 0, opts_index, "font size must be positive");
+    luaL_argcheck(L, cache_size >= 0, opts_index, "cache_size must be non-negative");
 
-    err = lua_lvgl_lock();
+    err = lua_lvgl_normalize_font_path(lv, path, normalized_path, sizeof(normalized_path));
     if (err != ESP_OK) {
-        return lua_lvgl_error_esp(L, "lock", err);
-    }
-    if (!s_lvgl.runtime_initialized) {
-        lua_lvgl_unlock();
-        return luaL_error(L, "lvgl runtime is not initialized");
-    }
-    err = lua_lvgl_normalize_font_path(path, normalized_path, sizeof(normalized_path));
-    if (err != ESP_OK) {
-        lua_lvgl_unlock();
         if (err == ESP_ERR_INVALID_ARG) {
-            return luaL_error(L, "font path must be relative or under DATA root %s", s_lvgl.data_root);
+            return luaL_error(L, "font path must be relative or under DATA root %s", lv->data_root);
         }
         return lua_lvgl_error_esp(L, "font path", err);
     }
-    err = lua_lvgl_acquire_font_data_locked(normalized_path, &font_data);
+
+    /* Pre-allocate userdata outside the LVGL lock. */
+    ud = (lua_lvgl_font_ud_t *)lua_newuserdata(L, sizeof(*ud));
+    ud->record = NULL;
+    luaL_getmetatable(L, LUA_LVGL_FONT_MT);
+    lua_setmetatable(L, -2);
+
+    err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
-        lua_lvgl_unlock();
-        return luaL_error(L, "failed to read font: %s (%s)", normalized_path, esp_err_to_name(err));
+        return lua_lvgl_error_esp(L, "lock", err);
+    }
+    if (!lv->runtime_initialized) {
+        lua_lvgl_unlock(L);
+        return luaL_error(L, "lvgl runtime is not initialized");
+    }
+    font_data = find_cached_font_data_locked(lv, normalized_path);
+    if (font_data) {
+        font_data->refs++;
+    } else {
+        lua_lvgl_font_data_t *loaded = NULL;
+        /* Release the display lock during TTF file I/O so screen refreshes do not stall. */
+        lua_lvgl_unlock(L);
+        err = read_font_data_unlocked(normalized_path, &loaded);
+        if (err != ESP_OK) {
+            return luaL_error(L, "failed to read font: %s (%s)", normalized_path, esp_err_to_name(err));
+        }
+        err = lua_lvgl_lock(L);
+        if (err != ESP_OK) {
+            lua_lvgl_release_font_data(loaded);
+            return lua_lvgl_error_esp(L, "lock", err);
+        }
+        if (!lv->runtime_initialized) {
+            lua_lvgl_release_font_data(loaded);
+            lua_lvgl_unlock(L);
+            return luaL_error(L, "lvgl runtime is not initialized");
+        }
+        font_data = find_cached_font_data_locked(lv, normalized_path);
+        if (font_data) {
+            font_data->refs++;
+            lua_lvgl_release_font_data(loaded);
+        } else {
+            font_data = loaded;
+        }
     }
     font = lv_tiny_ttf_create_data_ex(font_data->bytes, font_data->size, size, LV_FONT_KERNING_NORMAL, (size_t)cache_size);
     if (!font) {
         lua_lvgl_release_font_data(font_data);
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl failed to create font: %s", normalized_path);
     }
     record = (lua_lvgl_font_record_t *)calloc(1, sizeof(*record));
     if (!record) {
         lv_tiny_ttf_destroy(font);
         lua_lvgl_release_font_data(font_data);
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl font record allocation failed");
     }
+    atomic_init(&record->refs, 2);
+    record->state = lv;
     record->font = font;
     record->data = font_data;
-    record->generation = s_lvgl.generation;
+    record->generation = lv->generation;
     record->valid = true;
-    record->next = s_lvgl.fonts;
-    s_lvgl.fonts = record;
-
-    ud = (lua_lvgl_font_ud_t *)lua_newuserdata(L, sizeof(*ud));
+    record->next = lv->fonts;
+    lv->fonts = record;
     ud->record = record;
-    record->ud = ud;
-    luaL_getmetatable(L, LUA_LVGL_FONT_MT);
-    lua_setmetatable(L, -2);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     return 1;
 }
 
@@ -562,26 +602,27 @@ static int lua_lvgl_set_default_font(lua_State *L)
 {
     lua_lvgl_font_ud_t *ud = lua_isnoneornil(L, 1) ? NULL : lua_lvgl_check_font(L, 1);
     const char *font_error = NULL;
-    esp_err_t err = lua_lvgl_lock();
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    esp_err_t err = lua_lvgl_lock(L);
 
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
     }
-    if (!s_lvgl.runtime_initialized) {
-        lua_lvgl_unlock();
+    if (!lv->runtime_initialized) {
+        lua_lvgl_unlock(L);
         return luaL_error(L, "lvgl runtime is not initialized");
     }
     if (ud) {
-        if (!lua_lvgl_validate_font_locked(ud, &font_error)) {
-            lua_lvgl_unlock();
+        if (!lua_lvgl_validate_font_locked(lv, ud, &font_error)) {
+            lua_lvgl_unlock(L);
             return luaL_error(L, "%s", font_error);
         }
-        s_lvgl.default_font = ud->record;
+        lv->default_font = ud->record;
     } else {
-        s_lvgl.default_font = NULL;
+        lv->default_font = NULL;
     }
-    lua_lvgl_refresh_default_font_screens_locked();
-    lua_lvgl_unlock();
+    lua_lvgl_refresh_default_font_screens_locked(lv);
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -589,20 +630,20 @@ static int lua_lvgl_set_default_font(lua_State *L)
 static int lua_lvgl_font_delete(lua_State *L)
 {
     lua_lvgl_font_ud_t *ud = lua_lvgl_check_font(L, 1);
-    esp_err_t err = lua_lvgl_lock();
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    esp_err_t err = lua_lvgl_lock(L);
 
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
     }
-    if (ud->record && ud->record->generation == s_lvgl.generation) {
-        lua_lvgl_font_record_t *record = lua_lvgl_unlink_font_record_locked(ud->record);
+    if (ud->record && ud->record->generation == lv->generation) {
+        lua_lvgl_font_record_t *record = lua_lvgl_unlink_font_record_locked(lv, ud->record);
         if (record) {
-            lua_lvgl_destroy_font_record(record);
-        } else {
-            ud->record = NULL;
+            lua_lvgl_release_font_record(lv, record);
+            font_record_unref(record);
         }
     }
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }
@@ -611,37 +652,192 @@ static int lua_lvgl_font_set_size(lua_State *L)
 {
     lua_lvgl_font_ud_t *ud = lua_lvgl_check_font(L, 1);
     int size = (int)luaL_checkinteger(L, 2);
-    esp_err_t err = lua_lvgl_lock();
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    esp_err_t err;
     lv_font_t *font;
     const char *font_error = NULL;
 
     luaL_argcheck(L, size > 0, 2, "font size must be positive");
+    err = lua_lvgl_lock(L);
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
     }
-    font = lua_lvgl_validate_font_locked(ud, &font_error);
+    font = lua_lvgl_validate_font_locked(lv, ud, &font_error);
     if (!font) {
-        lua_lvgl_unlock();
+        lua_lvgl_unlock(L);
         return luaL_error(L, "%s", font_error);
     }
     lv_tiny_ttf_set_size(font, size);
-    lua_lvgl_unlock();
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
+}
+
+static int lua_lvgl_font_set_fallback(lua_State *L)
+{
+    lua_lvgl_font_ud_t *ud = lua_lvgl_check_font(L, 1);
+    bool use_builtin = false;
+    lua_lvgl_font_ud_t *fb_ud = NULL;
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    const char *font_error = NULL;
+
+    if (lua_isnoneornil(L, 2)) {
+        /* Clear fallback. */
+    } else if (lua_type(L, 2) == LUA_TSTRING) {
+        const char *mode = lua_tostring(L, 2);
+        if (strcmp(mode, "builtin") != 0) {
+            return luaL_argerror(L, 2, "expected font object, 'builtin', or nil");
+        }
+        use_builtin = true;
+    } else {
+        fb_ud = lua_lvgl_check_font(L, 2);
+    }
+
+    esp_err_t err = lua_lvgl_lock(L);
+    if (err != ESP_OK) {
+        return lua_lvgl_error_esp(L, "lock", err);
+    }
+    lv_font_t *font = lua_lvgl_validate_font_locked(lv, ud, &font_error);
+    if (!font) {
+        lua_lvgl_unlock(L);
+        return luaL_error(L, "%s", font_error);
+    }
+
+    if (!use_builtin && !fb_ud) {
+        detach_fallback_locked(ud->record);
+        lua_lvgl_unlock(L);
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+
+    if (use_builtin) {
+        detach_fallback_locked(ud->record);
+        font->fallback = LV_FONT_DEFAULT;
+        lua_lvgl_unlock(L);
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+
+    lv_font_t *fb_font = lua_lvgl_validate_font_locked(lv, fb_ud, &font_error);
+    if (!fb_font) {
+        lua_lvgl_unlock(L);
+        return luaL_error(L, "%s", font_error);
+    }
+    for (lua_lvgl_font_record_t *walk = fb_ud->record; walk; walk = walk->fallback_record) {
+        if (walk == ud->record) {
+            lua_lvgl_unlock(L);
+            return luaL_error(L, "lvgl font fallback cycle detected");
+        }
+    }
+    detach_fallback_locked(ud->record);
+    font_record_ref(fb_ud->record);
+    ud->record->fallback_record = fb_ud->record;
+    font->fallback = fb_font;
+    lua_lvgl_unlock(L);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int lua_lvgl_font_measure(lua_State *L)
+{
+    lua_lvgl_font_ud_t *ud = lua_lvgl_check_font(L, 1);
+    const char *text = luaL_checkstring(L, 2);
+    int32_t max_width = LV_COORD_MAX;
+    int32_t letter_space = 0;
+    int32_t line_space = 0;
+    static const char *const measure_fields[] = {"max_width", "letter_space", "line_space", NULL};
+
+    lua_lvgl_check_opt_fields(L, 3, "measure", LUA_LVGL_OPT_FIELDS(measure_fields));
+    if (lua_lvgl_opt_table(L, 3)) {
+        if (lua_lvgl_has_field(L, 3, "max_width")) {
+            max_width = lua_lvgl_get_opt_int_field(L, 3, "max_width", max_width);
+            luaL_argcheck(L, max_width > 0, 3, "max_width must be positive");
+        }
+        letter_space = lua_lvgl_get_opt_int_field(L, 3, "letter_space", 0);
+        line_space = lua_lvgl_get_opt_int_field(L, 3, "line_space", 0);
+    }
+
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    esp_err_t err = lua_lvgl_lock(L);
+    if (err != ESP_OK) {
+        return lua_lvgl_error_esp(L, "lock", err);
+    }
+    const char *font_error = NULL;
+    lv_font_t *font = lua_lvgl_validate_font_locked(lv, ud, &font_error);
+    if (!font) {
+        lua_lvgl_unlock(L);
+        return luaL_error(L, "%s", font_error);
+    }
+    lv_point_t pt = {0, 0};
+    lv_text_get_size(&pt, text, font, letter_space, line_space, max_width, LV_TEXT_FLAG_NONE);
+    lua_lvgl_unlock(L);
+    lua_pushinteger(L, pt.x);
+    lua_pushinteger(L, pt.y);
+    return 2;
+}
+
+static int lua_lvgl_measure_text(lua_State *L)
+{
+    const char *text = luaL_checkstring(L, 1);
+    int32_t max_width = LV_COORD_MAX;
+    int32_t letter_space = 0;
+    int32_t line_space = 0;
+    lua_lvgl_font_ud_t *font_ud = NULL;
+    static const char *const measure_fields[] = {"font", "max_width", "letter_space", "line_space", NULL};
+
+    lua_lvgl_check_opt_fields(L, 2, "measure_text", LUA_LVGL_OPT_FIELDS(measure_fields));
+    if (lua_lvgl_opt_table(L, 2)) {
+        lua_getfield(L, 2, "font");
+        if (!lua_isnil(L, -1)) {
+            font_ud = lua_lvgl_check_font(L, -1);
+        }
+        lua_pop(L, 1);
+        if (lua_lvgl_has_field(L, 2, "max_width")) {
+            max_width = lua_lvgl_get_opt_int_field(L, 2, "max_width", max_width);
+            luaL_argcheck(L, max_width > 0, 2, "max_width must be positive");
+        }
+        letter_space = lua_lvgl_get_opt_int_field(L, 2, "letter_space", 0);
+        line_space = lua_lvgl_get_opt_int_field(L, 2, "line_space", 0);
+    }
+
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    esp_err_t err = lua_lvgl_lock(L);
+    if (err != ESP_OK) {
+        return lua_lvgl_error_esp(L, "lock", err);
+    }
+    if (!lv->runtime_initialized) {
+        lua_lvgl_unlock(L);
+        return luaL_error(L, "lvgl runtime is not initialized");
+    }
+    const lv_font_t *font = LV_FONT_DEFAULT;
+    if (font_ud) {
+        const char *font_error = NULL;
+        font = lua_lvgl_validate_font_locked(lv, font_ud, &font_error);
+        if (!font) {
+            lua_lvgl_unlock(L);
+            return luaL_error(L, "%s", font_error);
+        }
+    } else if (lv->default_font && lv->default_font->valid && lv->default_font->font) {
+        font = lv->default_font->font;
+    }
+    lv_point_t pt = {0, 0};
+    lv_text_get_size(&pt, text, font, letter_space, line_space, max_width, LV_TEXT_FLAG_NONE);
+    lua_lvgl_unlock(L);
+    lua_pushinteger(L, pt.x);
+    lua_pushinteger(L, pt.y);
+    return 2;
 }
 
 static int lua_lvgl_font_is_valid(lua_State *L)
 {
     lua_lvgl_font_ud_t *ud = lua_lvgl_check_font(L, 1);
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
     bool valid = false;
 
-    if (lua_lvgl_lock() == ESP_OK) {
-        valid = s_lvgl.runtime_initialized &&
-                ud->record &&
-                ud->record->generation == s_lvgl.generation &&
-                ud->record->valid &&
-                ud->record->font;
-        lua_lvgl_unlock();
+    if (lua_lvgl_lock(L) == ESP_OK) {
+        const char *err = NULL;
+        valid = lua_lvgl_validate_font_locked(lv, ud, &err) != NULL;
+        lua_lvgl_unlock(L);
     }
     lua_pushboolean(L, valid);
     return 1;
@@ -651,34 +847,12 @@ static int lua_lvgl_font_gc(lua_State *L)
 {
     lua_lvgl_font_ud_t *ud = (lua_lvgl_font_ud_t *)lua_touserdata(L, 1);
 
-    if (ud) {
-        if (ud->record && ud->record->ud == ud) {
-            ud->record->ud = NULL;
-        }
+    if (ud && ud->record) {
+        lua_lvgl_font_record_t *record = ud->record;
         ud->record = NULL;
+        font_record_unref(record);
     }
     return 0;
-}
-
-void lua_lvgl_apply_font_style_field(lua_State *L, int index, lv_obj_t *obj)
-{
-    lua_lvgl_font_ud_t *font_ud;
-    lv_font_t *font;
-    const char *font_error = NULL;
-
-    lua_getfield(L, index, "font");
-    if (lua_isnil(L, -1)) {
-        lua_pop(L, 1);
-        return;
-    }
-    font_ud = lua_lvgl_check_font(L, -1);
-    font = lua_lvgl_validate_font_locked(font_ud, &font_error);
-    if (!font) {
-        lua_pop(L, 1);
-        luaL_error(L, "%s", font_error);
-    }
-    lv_obj_set_style_text_font(obj, font, 0);
-    lua_pop(L, 1);
 }
 
 void lua_lvgl_register_font_metatable(lua_State *L)
@@ -686,6 +860,8 @@ void lua_lvgl_register_font_metatable(lua_State *L)
     static const luaL_Reg font_methods[] = {
         {"delete", lua_lvgl_font_delete},
         {"set_size", lua_lvgl_font_set_size},
+        {"set_fallback", lua_lvgl_font_set_fallback},
+        {"measure", lua_lvgl_font_measure},
         {"is_valid", lua_lvgl_font_is_valid},
         {NULL, NULL},
     };
@@ -705,20 +881,28 @@ void lua_lvgl_register_font_metatable(lua_State *L)
 const luaL_Reg lua_lvgl_font_module_funcs[] = {
     {"font_load", lua_lvgl_font_load},
     {"set_default_font", lua_lvgl_set_default_font},
+    {"measure_text", lua_lvgl_measure_text},
     {NULL, NULL},
 };
 
 #else
 
-esp_err_t lua_lvgl_set_data_root(const char *data_root)
+esp_err_t lua_lvgl_set_data_root(lua_lvgl_state_t *lv, const char *data_root)
 {
+    (void)lv;
     (void)data_root;
     return ESP_OK;
 }
 
-esp_err_t lua_lvgl_register_fs_locked(void)
+esp_err_t lua_lvgl_register_fs_locked(lua_lvgl_state_t *lv)
 {
+    (void)lv;
     return ESP_OK;
+}
+
+void lua_lvgl_release_fs_locked(lua_lvgl_state_t *lv)
+{
+    (void)lv;
 }
 
 void lua_lvgl_register_font_metatable(lua_State *L)
@@ -726,8 +910,9 @@ void lua_lvgl_register_font_metatable(lua_State *L)
     (void)L;
 }
 
-void lua_lvgl_release_fonts_locked(void)
+void lua_lvgl_release_fonts_locked(lua_lvgl_state_t *lv)
 {
+    (void)lv;
 }
 
 lua_lvgl_font_ud_t *lua_lvgl_check_font(lua_State *L, int index)
@@ -736,17 +921,17 @@ lua_lvgl_font_ud_t *lua_lvgl_check_font(lua_State *L, int index)
     return NULL;
 }
 
-lv_font_t *lua_lvgl_validate_font_locked(const lua_lvgl_font_ud_t *ud, const char **out_error)
+lv_font_t *lua_lvgl_validate_font_locked(lua_lvgl_state_t *lv, const lua_lvgl_font_ud_t *ud, const char **out_error)
 {
+    (void)lv;
     (void)ud;
     *out_error = "LVGL tiny_ttf is disabled";
     return NULL;
 }
 
-void lua_lvgl_apply_font_style_field(lua_State *L, int index, lv_obj_t *obj)
+void lua_lvgl_apply_default_font_locked(lua_lvgl_state_t *lv, lv_obj_t *obj)
 {
-    (void)L;
-    (void)index;
+    (void)lv;
     (void)obj;
 }
 
@@ -755,9 +940,42 @@ static int lua_lvgl_font_load_disabled(lua_State *L)
     return luaL_error(L, "LVGL tiny_ttf is disabled");
 }
 
+static int lua_lvgl_measure_text_disabled(lua_State *L)
+{
+    luaL_checktype(L, 1, LUA_TSTRING);
+    const char *text = lua_tostring(L, 1);
+    int32_t max_width = LV_COORD_MAX;
+    int32_t letter_space = 0;
+    int32_t line_space = 0;
+    static const char *const measure_fields[] = {"max_width", "letter_space", "line_space", NULL};
+
+    lua_lvgl_check_opt_fields(L, 2, "measure_text", LUA_LVGL_OPT_FIELDS(measure_fields));
+    if (lua_lvgl_opt_table(L, 2)) {
+        max_width = lua_lvgl_get_opt_int_field(L, 2, "max_width", max_width);
+        letter_space = lua_lvgl_get_opt_int_field(L, 2, "letter_space", 0);
+        line_space = lua_lvgl_get_opt_int_field(L, 2, "line_space", 0);
+    }
+    luaL_argcheck(L, max_width > 0, 2, "max_width must be positive");
+    esp_err_t err = lua_lvgl_lock(L);
+    if (err != ESP_OK) {
+        return lua_lvgl_error_esp(L, "lock", err);
+    }
+    if (!lua_lvgl_state(L)->runtime_initialized) {
+        lua_lvgl_unlock(L);
+        return luaL_error(L, "lvgl runtime is not initialized");
+    }
+    lv_point_t pt = {0, 0};
+    lv_text_get_size(&pt, text, LV_FONT_DEFAULT, letter_space, line_space, max_width, LV_TEXT_FLAG_NONE);
+    lua_lvgl_unlock(L);
+    lua_pushinteger(L, pt.x);
+    lua_pushinteger(L, pt.y);
+    return 2;
+}
+
 const luaL_Reg lua_lvgl_font_module_funcs[] = {
     {"font_load", lua_lvgl_font_load_disabled},
     {"set_default_font", lua_lvgl_font_load_disabled},
+    {"measure_text", lua_lvgl_measure_text_disabled},
     {NULL, NULL},
 };
 

@@ -1,89 +1,48 @@
 # Documentation Guide
 
-Use this guide when a task changes user-visible behavior, public APIs, supported hardware, built-in Capabilities, Lua modules, setup flows, or examples in the docs site.
+Use this guide when a task changes user-visible behavior, public APIs, supported hardware, native services, Lua modules, setup flows, or examples in the docs site.
 
-Keep this file practical. Prefer short rules, exact paths, and runnable checks over generic writing advice.
+## Scope and Triggers
 
-## Scope
+- End-user documentation lives under `docs/src/content/docs/` organized into four top-level groups: `get-started/`, `guides/`, `develop/`, and `reference/`. Edit `docs/src/content/docs/zh-cn/` first, then mirror the change in `docs/src/content/docs/en/`.
+- After changing core behavior (boot/runtime flow, router, memory, sessions, Lua modules and Lua-facing APIs, board support, CLI/setup steps), update every page that no longer matches the code, however small the change.
+- Prefer updating an existing page. Add a new page only when the feature matters to typical users and has no natural home.
+- Before editing, search docs and implementation for the current source of truth, e.g. `rg -n "<feature>" docs/src/content/docs components application/edge_agent`, and reuse the heading, table, admonition and example shape of existing pages on similar topics.
 
-- All end-user documentation lives under `docs/`.
-- English and Simplified Chinese docs must stay aligned in structure and meaning.
-- Treat `docs/src/content/docs/zh-cn/` as the source layout to inspect first, then mirror equivalent updates in `docs/src/content/docs/en/`.
+## Native Services and Lua Modules
 
-## Documentation Trigger Rules
+- When a documented native service changes, update its existing page under `develop/architecture/` or `reference/`. New native services get no dedicated page unless they represent a broader pattern, workflow or integration style; otherwise mention them in overview/reference pages.
+- Lua module API pages under `reference/lua/modules/` are generated from `components/lua_modules/*/README.md` by `pnpm run generate-lua-reference`; they are gitignored and must not be edited by hand.
+- When adding, removing, or changing any `lua_module_*` or `lua_driver_*` component, keep its `README.md` accurate and update `reference/lua/index.mdx` / `reference/lua/runtime.mdx` if runtime rules change. Do not create standalone hand-written pages per module unless the user asks.
 
-- After changing core behavior, search the docs for affected concepts and update existing pages so they match the current code.
-- "Core behavior" includes boot/runtime flow, router behavior, memory behavior, session behavior, capability behavior, board support, CLI/setup steps, and Lua-facing APIs.
-- Do not leave stale behavior descriptions in place just because the code change was small.
-- If no matching docs exist for a code change, only add new docs when the feature is important for typical users.
+## C API Reference
 
-## What To Search
+- `reference/c-api/` pages are generated from public header Doxygen comments by `pnpm run generate-api-reference`; they are gitignored and must not be edited by hand.
+- Coverage is the `INPUT` list in `docs/doxygen/Doxyfile`; keep `.patterns-docs_api` in `.gitlab/ci/rules.yml` and the docs preview rule in `.gitlab/ci/deploy.yml` in sync when adding directories or Lua module READMEs.
+- Fix API wording in the header comments (see [c.md](coding_styles/c.md)). CI runs the generator with `--fail-on-warning`, so Doxygen warnings fail the doc build.
 
-Before editing docs, search both code and docs to find the current source of truth.
+## Multilingual Alignment
 
-- Search docs with `rg` from repo root, for example:
-  - `rg -n "router|memory|session|<feature-name>" docs/src/content/docs`
-  - `rg -n "lua_module_|lua_driver_|<capability-name>" docs/src/content/docs`
-- If there are existing docs on a similar topic, review their structure first and reuse the same section shape when it fits.
-- Prefer matching established patterns for headings, intro depth, tables, admonitions, examples, and source-reference placement.
-- Search implementation when wording is unclear:
-  - `rg -n "<feature-name>" components application/edge_agent`
-- Prefer updating an existing page over creating a new one if the topic already has a natural home.
-
-## Capability Documentation Policy
-
-- Capabilities live under `components/claw_capabilities/`.
-- When a core Capability changes and it is already documented, update the existing doc page.
-- When adding a new Capability, do not create a dedicated doc page by default.
-- Create a standalone Capability page only for representative or high-value Capabilities that help users understand a broader pattern, workflow, or integration style.
-- For less central Capabilities, prefer mentioning them in overview/reference pages instead of creating one page per Capability.
-
-## Lua Module Documentation Policy
-
-- If a task adds or removes any `lua_module_*` or `lua_driver_*` component, update:
-  - `docs/src/content/docs/en/reference-cap/lua-modules.mdx`
-  - `docs/src/content/docs/zh-cn/reference-cap/lua-modules.mdx`
-- Do not create a new standalone docs page for most `lua_module_*` or `lua_driver_*` additions unless the user explicitly asks for one.
-- Keep the built-in module lists complete and synchronized with the codebase.
-
-## Multilingual Alignment Rules
-
-- Every doc change in one language must be mirrored in the other supported languages.
-- File structure, headings, list shape, tables, admonitions, and code block placement must stay aligned across languages.
-- Line alignment is mandatory:
-  - If one language has a blank line, the corresponding line in the other language must also be blank.
-  - If one language has text on a line, the corresponding line in the other language must also have text.
-- When editing paired files, make small mirrored edits instead of rewriting only one language, because large asymmetric rewrites usually break line alignment.
+- Every change in one language is mirrored in the other, keeping the same file structure, headings, list shape, tables, admonitions and code block placement.
+- Line alignment is mandatory: a blank line in one language is blank in the other, and every text line has a text line at the same position in the other language.
+- Make small mirrored edits instead of rewriting one language; large asymmetric rewrites break line alignment.
 
 ## Writing Style
 
 - Write for users, not for maintainers debugging internals.
-- Keep claims tied to observable behavior in the current codebase.
-- Prefer explicit paths, component names, and commands.
-- When mentioning source code in docs, prefer using `docs/src/components/LinkToSource.astro` instead of pasting raw repository URLs.
+- Describe only observable, implemented behavior; no planned features or speculative APIs.
+- Prefer explicit paths, component names, and commands; link source code with `docs/src/components/LinkToSource.astro` instead of raw repository URLs.
 - Mark conditional behavior clearly when it depends on Kconfig, board support, hardware presence, or build configuration.
-- Avoid documenting planned features, speculative behavior, or APIs that are not implemented.
 - Keep examples short and runnable where possible.
-
-## Recommended Workflow
-
-1. Identify the code change and its user-visible impact.
-2. Search `docs/` for existing references to the affected feature.
-3. Update the best existing page in `en/`.
-4. Mirror the same change in `zh-cn/` while preserving line-by-line alignment.
-5. If the change adds a `lua_module_*` or `lua_driver_*`, update `reference-cap/lua-modules.mdx` in both languages.
-6. If the change adds a Capability, decide whether it is representative enough to deserve a dedicated page; otherwise update overview/reference docs only.
-7. Run the required validation commands.
-8. If build or alignment checks fail, fix the docs instead of weakening the checks.
 
 ## Validation
 
-Run these commands after documentation edits:
-
 ```bash
 cd docs
+pnpm run generate-api-reference --fail-on-warning
+pnpm run generate-lua-reference
 pnpm run check:doc-lines
 pnpm run build
 ```
 
-`check:doc-lines` is required whenever multilingual docs change. `build` is required to catch MDX, frontmatter, link, and component usage problems.
+`check:doc-lines` is required whenever multilingual docs change; `build` catches MDX, frontmatter, link, and component usage problems. If either fails, fix the docs instead of weakening the checks.

@@ -1,0 +1,236 @@
+version: 1.0.0
+devices:
+
+  - name: lcd_power_ctrl
+    type: power_ctrl
+    sub_type: gpio
+    peripherals:
+      - gpio_name: gpio_vcc_3v3_en
+        active_level: 0
+
+  # CO5300 480x480 QSPI AMOLED, RGB565.
+  - name: display_lcd
+    chip: co5300
+    type: display_lcd
+    sub_type: spi
+    version: default
+    dependencies:
+      espressif/esp_lcd_co5300: ^2.2
+    config:
+      x_max: 480
+      y_max: 480
+      swap_xy: false
+      mirror_x: false
+      mirror_y: false
+      need_reset: true
+      io_spi_config:
+        cs_gpio_num: 50
+        dc_gpio_num: -1
+        spi_mode: 0
+        pclk_hz: 40000000
+        trans_queue_depth: 2
+        lcd_cmd_bits: 32
+        flags:
+          quad_mode: true
+          psram_dma_direct: true
+      lcd_panel_config:
+        reset_gpio_num: 44
+        rgb_ele_order: LCD_RGB_ELEMENT_ORDER_RGB
+        data_endian: LCD_RGB_DATA_ENDIAN_BIG
+        bits_per_pixel: 16
+        vendor_config: NULL
+    peripherals:
+      - spi_name: spi_display
+
+  - name: lcd_touch
+    chip: cst9217
+    type: lcd_touch
+    sub_type: i2c
+    version: default
+    dependencies:
+      espressif/esp_lcd_touch_cst9220: ^0.1.0
+    config:
+      io_i2c_config:
+        scl_speed_hz: 400000
+        transaction_timeout_ms: 100
+      touch_config:
+        x_max: 480
+        y_max: 480
+        rst_gpio_num: -1
+        int_gpio_num: 6
+        levels:
+          reset: 0
+          interrupt: 0
+        flags:
+          swap_xy: false
+          mirror_x: false
+          mirror_y: false
+    peripherals:
+      - i2c_name: i2c_master
+        i2c_addr: [0xB4]  # CST9217 8-bit I2C address, from 7-bit 0x5A
+
+  - name: button_boot
+    type: button
+    sub_type: gpio
+    init_skip: true
+    config:
+      active_level: 0
+    peripherals:
+      - gpio_name: gpio_button_boot
+
+  - name: button_ai
+    type: button
+    sub_type: gpio
+    init_skip: true
+    config:
+      active_level: 0
+    peripherals:
+      - gpio_name: gpio_button_ai
+
+  - name: button_power
+    type: button
+    sub_type: gpio
+    init_skip: true
+    config:
+      active_level: 0
+    peripherals:
+      - gpio_name: gpio_button_power
+
+  # ES8311 playback path (speaker).
+  - name: audio_dac
+    chip: es8311
+    type: audio_codec
+    version: default
+    config:
+      dac_enabled: true
+      sys_cfg:
+        no_mclk: false
+    peripherals:
+      - pa_name: gpio_pa_control
+        gain: 7.6  # dB. NS4150B gain is 240k / R_in with R_in = 100k on both revisions
+        active_level: 1
+      - i2s_name: i2s_audio_out
+      - &es8311_i2c
+        i2c_name: i2c_master
+        address: 0x32  # ES8311 8-bit I2C address, from 7-bit 0x19
+        frequency: 400000
+
+  # ES8311 capture path (onboard microphone).
+  - name: audio_adc
+    chip: es8311
+    type: audio_codec
+    version: default
+    config:
+      adc_enabled: true
+      sys_cfg:
+        no_mclk: false
+      adc_cfg:
+        label: [FC]
+    peripherals:
+      - i2s_name: i2s_audio_in
+      - *es8311_i2c
+
+  - name: vibration_motor
+    type: ledc_ctrl
+    version: default
+    init_skip: true
+    config:
+      default_percent: 0
+    peripherals:
+      - ledc_name: ledc_vibration_motor
+
+  - name: imu_sensor
+    chip: bmi270
+    type: custom
+    version: 1.0.0
+    init_skip: true
+    dependencies:
+      espressif/bmi270_sensor: "^0.4.1"
+    config:
+      i2c_addr: 0x69
+      frequency: 400000
+    peripherals:
+      - name: i2c_master
+
+  # Two BMM150 magnetometers share the mainboard I2C bus.
+  - name: magnetometer_sensor
+    chip: bmm150
+    type: custom
+    version: 1.0.0
+    init_skip: true
+    dependencies:
+      espressif/bmm150: "^1.1.0"
+    config:
+      i2c_addr: 0x11
+      frequency: 400000
+    peripherals:
+      - name: i2c_master
+
+  - name: magnetometer_sensor_2
+    chip: bmm150
+    type: custom
+    version: 1.0.0
+    init_skip: true
+    config:
+      i2c_addr: 0x12
+      frequency: 400000
+    peripherals:
+      - name: i2c_master
+
+  # BQ27220 fuel gauge, accessed by the fuel_gauge Lua library.
+  - name: fuel_gauge_sensor
+    chip: bq27220
+    type: custom
+    version: 1.0.0
+    init_skip: true
+    config:
+      i2c_addr: 0x55
+      frequency: 400000
+    peripherals:
+      - name: i2c_master
+
+  # Resource-only DVP camera definition; camera_service owns initialization.
+  - name: camera
+    type: camera
+    version: default
+    sub_type: dvp
+    init_skip: true
+    config:
+      dvp_config:
+        reset_io: 53
+        pwdn_io: 48
+        vsync_io: 55
+        data_width: CAM_CTLR_DATA_WIDTH_8
+        de_io: 19
+        pclk_io: 17
+        # XCLK comes from the module oscillator; no clock is routed from the chip.
+        xclk_io: -1
+        xclk_freq: 0
+        data_io:
+          data_io_0: 16
+          data_io_1: 15
+          data_io_2: 33
+          data_io_3: 4
+          data_io_4: 14
+          data_io_5: 12
+          data_io_6: 18
+          data_io_7: 13
+    peripherals:
+      - i2c_name: i2c_subboard
+        frequency: 100000
+
+  # Onboard SPI NAND DATA volume (/nand/claw), implemented in mosaico_integration.
+  - name: fs_board_storage
+    type: custom
+    version: 1.0.0
+
+  # Device-authenticated Trial LLM provider, implemented in mosaico_trial.
+  - name: llm_trial
+    type: custom
+    version: 1.0.0
+
+  # Module discovery and left-slot camera registration, implemented in mosaico_integration.
+  # Kept last so it starts after every other device; failures are logged only.
+  - name: camera_service
+    type: custom
+    version: 1.0.0

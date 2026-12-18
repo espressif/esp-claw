@@ -1,6 +1,36 @@
 # Lua IR
 
-The `ir` module sends and receives infrared remote-control signals through the RMT peripheral, and converts between protocol fields (a NEC address and command, an air-conditioner state, ...) and raw IR waveforms. The firmware registers it when `CONFIG_APP_CLAW_LUA_MODULE_IR` is enabled.
+Send, receive, and decode infrared signals through `local ir = require("ir")`; build reusable remotes with `require("ir_remote")`.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `ir.device(config)` | Open an infrared transmitter or receiver. |
+| `device:send(frame, options?)` | Transmit a frame and return `true`. |
+| `device:receive(options?)` | Capture one frame; return `frame` or `nil, reason`. |
+| `device:start_receive(options?)`, `device:read(options?)`, `device:stop_receive()` | Arm, collect, or cancel a split capture. |
+| `device:info()`, `device:close()` | Return device settings or release its GPIOs. |
+| `ir.frame(config)` | Create an immutable waveform. |
+| `frame:info()`, `frame:to_table()` | Return waveform metadata or a serializable copy. |
+| `ir.protocol.list(filter?)` | List available protocols. |
+| `ir.protocol.get(id)` | Open an encoder and decoder for a protocol. |
+| `protocol:info()`, `protocol:capabilities(context?)` | Return protocol metadata or supported values. |
+| `protocol:check(values)` | Check whether values are within protocol limits. |
+| `protocol:encode(values, options?)` | Encode values as a frame. |
+| `protocol:decode(frame, options?)` | Decode a frame; return `values, info` or `nil, reason`. |
+| `ir.protocol.register(description)` | Register an encode-only protocol in this Lua state. |
+| `ir.protocol.none` | Represent JSON `null` in a protocol description. |
+| `ir_remote.new(config?)` | Create a remote with mapped, learned, or stateful keys. |
+| `remote:press(key, options?)`, `remote:set(changes)` | Return a frame for a key or updated AC state. |
+| `remote:state()`, `remote:capabilities(context?)`, `remote:keys()` | Inspect state, supported values, or available keys. |
+| `remote:learn(key, frame)`, `remote:forget(key)` | Store or remove a learned waveform. |
+| `remote:decode(frame)` | Match a key or state change; return an event or `nil, reason`. |
+| `remote:info()`, `remote:to_table()` | Return protocol details or a serializable snapshot. |
+
+## Overview
+
+The `ir` module sends and receives infrared remote-control signals through the RMT peripheral, and converts between protocol fields (a NEC address and command, an air-conditioner state, ...) and raw IR waveforms.
 
 ```lua
 local ir = require("ir")
@@ -17,7 +47,7 @@ local ir = require("ir")
 
 Only `ir.device` owns hardware. Frames and protocol objects are plain data and need no cleanup.
 
-The component also provides the pure-Lua library `ir_remote`: a remote control with mapped keys, air-conditioner state, learned keys, and snapshots that can be saved as JSON. It is documented in [`lib/ir_remote.md`](lib/ir_remote.md), which the firmware ships as `/system/scripts/builtin/lib/ir_remote.md`.
+The component also provides the pure-Lua library `ir_remote`: a remote control with mapped keys, air-conditioner state, learned keys, and snapshots that can be saved as JSON. It is documented in [`lib/ir_remote.md`](lib/ir_remote.md), which the firmware ships as `scripts/builtin/lib/ir_remote.md` in the `builtin_lua_modules` skill.
 
 ```lua
 local ir_remote = require("ir_remote")
@@ -254,8 +284,6 @@ Top-level keys; any other key is rejected:
 - A check is `{"op": "sum" | "xor" | "copy", "target": unit, "units": [...]}`, or uses `"first"` and `"count"` instead of `units`. `sum` adds the source units and `bias`, `xor` XORs them, and both write the result, truncated to one unit, to `target`. `copy` copies the source units to `target`, `target + 1`, and so on. Units are bytes, or nibbles when `nibble` is `true` (unit `2k` is the high nibble of byte `k`); `byte_target` keeps the target in bytes. `invert` inverts the written value.
 - Every array of a message (`steps`, `symbols`, `widths`, `fields`, `segments`, `raw`, `checks`, `units`) and `messages` itself hold at most 255 items; longer arrays raise `too large`.
 
-[`protocols/`](protocols/) in the component source records where the builtin air-conditioner tables come from and how the IRext codesets are generated; it is not part of the firmware image.
-
 ## Frames
 
 ### `ir.frame(config)`
@@ -299,7 +327,7 @@ At least one of `tx_gpio` and `rx_gpio` is required:
 | `signal_range_min_ns` | 1250 | Receive default: shorter pulses are filtered as glitches |
 | `signal_range_max_ns` | 60,000,000 | Receive default: a space this long ends the frame |
 
-- `carrier_hz`, the resolutions, and `rx_max_symbols` default to the Kconfig values below.
+- The `carrier_hz`, resolution and `rx_max_symbols` defaults above are the stock firmware values; a firmware build may change them.
 - Unknown keys raise `ir.device: unknown field`. TX, RX, and ctrl must be different GPIOs that support their direction, otherwise `ir.device: invalid configuration` is raised.
 - The GPIOs are claimed when the device is created. A GPIO already claimed by another device or driver raises `ir.device: resource claim failed`.
 - `signal_range_max_ns × rx_resolution_hz` must fit in the RMT idle counter (32767 ticks on chips such as the ESP32-S3); the default 60 ms at 500 kHz fits and covers the 40 ms gaps of long air-conditioner frames. The hardware glitch filter also caps `signal_range_min_ns` at a few microseconds. Values beyond these limits fail when receiving starts.
@@ -368,16 +396,6 @@ assert(ok, err)
 - Set `ctrl_gpio` and `ctrl_active_level` only when the board has an enable line for its IR circuit, using the board schematic.
 - Use free GPIOs suitable for the connected hardware. Avoid strapping pins, flash and PSRAM pins, USB pins, and the console UART pins.
 
-## Kconfig
-
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `CONFIG_APP_CLAW_LUA_MODULE_IR` | `n` | Build and register the module |
-| `CONFIG_LUA_MODULE_IR_DEFAULT_CARRIER_HZ` | 38000 (30000–56000) | Default `carrier_hz` |
-| `CONFIG_LUA_MODULE_IR_DEFAULT_TX_RESOLUTION_HZ` | 1000000 | Default `tx_resolution_hz` |
-| `CONFIG_LUA_MODULE_IR_DEFAULT_RX_RESOLUTION_HZ` | 500000 | Default `rx_resolution_hz` |
-| `CONFIG_LUA_MODULE_IR_RX_MAX_SYMBOLS` | 512 (32–2048) | Default `rx_max_symbols`; raise it to capture long frames in one shot |
-
 ## Example
 
 Send an air-conditioner state, then learn a key from a TV remote, try to decode it as NEC, and replay it:
@@ -403,14 +421,10 @@ device:close()
 assert(ok, err)
 ```
 
-## Tests
+## Examples
 
-The scripts in `test/` are bundled with the `builtin_lua_modules` skill. `ir_codec.lua`, `ir_json_protocols.lua`, `ir_protocol_register.lua`, and `ir_remote_lib.lua` need no hardware. The following need a board with IR TX and RX; they default to the ESP32-S3-BOX-3 pins, which `args` can override:
+The scripts in `examples/` are bundled with the `builtin_lua_modules` skill. They need a board with IR TX and RX; they default to the ESP32-S3-BOX-3 pins, which `args` can override:
 
 - `ir_device_smoke.lua`: device API contract.
 - `ir_learn_replay.lua`: learns a key from a remote within 5 s and replays it.
 - `ir_loopback.lua`: TX→RX loopback on one board. With `args.protocols = true` it encodes, sends, receives, and decodes every builtin protocol, which emits real remote codes.
-
-## Licenses
-
-The license of the IRext codesets is in [`protocols/LICENSE.IRext`](protocols/LICENSE.IRext) in the component source.

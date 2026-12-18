@@ -1,0 +1,124 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+model {
+  extend esp {
+    storage = group 'Storage roots' {
+      description 'SYSTEM 只读；DATA 挂载 flash 或 SD；原生配置与检查点还使用 NVS'
+      metadata { source 'components/foundation/claw_utils/src/claw_paths.c; application/edge_agent/main/app_runtime.c' }
+      system = store 'SYSTEM · /system · 只读' {
+        description '固件构建生成的只读镜像'
+        metadata { source 'application/edge_agent/fatfs_image/system/' }
+        skills = directory 'skills/' {
+          description '固件 Skill、生成的 Lua 文档和测试；与 DATA 同 id 时由注册表选择 DATA'
+          metadata { source 'components/build_support/skill_builder/; components/build_support/lua_module_builder/' }
+        }
+        apps = directory 'apps/' {
+          description '固件 App 包；与 Skills 文件独立'
+          metadata { source 'application/edge_agent/fatfs_image/system/apps/' }
+        }
+        scripts = directory 'scripts / router_scripts' {
+          description '内置 Lua 库与 /session 脚本；原生默认动作不创建转发 Lua Job'
+          metadata { source 'application/edge_agent/fatfs_image/system/router_scripts/; components/build_support/lua_module_builder/' }
+        }
+        assets = directory 'Module / board assets' {
+          description '板级覆盖和模块 fs_image 内容；例如 IR 协议库'
+          metadata { source 'components/lua_modules/lua_module_ir/fs_image/; application/edge_agent/boards/' }
+        }
+        recovery = directory '.recovery/' {
+          description '恢复种子：启动时补齐 DATA 缺失的默认 Agent 档案和规则；Router 缺失时恢复并写入 DATA；Scheduler 缺失时只加载到内存。已有文件不静默覆盖。'
+          metadata { source 'application/edge_agent/fatfs_image/system/.recovery/' }
+        }
+      }
+      data = store 'DATA · 可写 flash / SD' {
+        description '通过 claw_paths 或 Lua storage API 定位；不能固定为 /fatfs。Lua 通过 io/os 读写文件，与 storage 共用路径校验'
+        metadata { source 'components/foundation/claw_utils/include/claw_paths.h; components/lua_modules/lua_module_storage/' }
+        agent = directory 'agent/ · Rust state' {
+          description 'Rust Session 历史、记忆与持久化状态；IM Catalog 文件单独列出'
+          metadata { source 'agent-framework/crates/claw-persistence/; agent-framework/crates/claw-memory/' }
+        }
+        catalog = directory 'agent/ui_sessions.json' {
+          description 'IM Catalog 展示元数据；note / set_delivery 同步序列化、fsync 与替换文件。聊天绑定使用 NVS。'
+          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_catalog.c; components/lua_modules/lua_module_im/src/claw_im_host.c' }
+        }
+        router_rules = directory 'router_rules/router_rules.json' {
+          description 'DATA 单文档和 .new/.bak 事务替换、失败恢复；磁盘成功后交换内存快照。revision 仅属于当前实例，重启重读；旧快照继续计入默认 4 份 / 4 MiB 额度。'
+          metadata { source 'components/lua_modules/lua_module_router/src/router_rules.c' }
+        }
+        scheduler = directory 'scheduler/schedules.json' {
+          description '调度定义；DATA 缺失时从 SYSTEM 恢复种子读入内存，管理修改时保存。运行检查点保存在 NVS。'
+          metadata { source 'components/lua_modules/lua_module_scheduler/src/claw_scheduler_store.c' }
+        }
+        skills = directory 'skills/' {
+          description '唯一可写 Skill 根；同 id 优先于 SYSTEM，无需复制 SYSTEM 包'
+          metadata { source 'agent-framework/crates/claw-skill/' }
+        }
+        apps = directory 'apps/' {
+          description '用户 App 包；独立于 Skill registry 和文件'
+          metadata { source 'components/runtime/app_registry/' }
+        }
+        scripts = directory 'scripts/' {
+          description '用户 Lua 脚本'
+          metadata { source 'application/edge_agent/main/app_runtime.c; application/edge_agent/main/app_runtime.c' }
+        }
+        pkg = directory 'pkg/ · cache/pkg/' {
+          description 'pkg/ 保存商店安装收据与安装日志；cache/pkg/ 保存下载暂存、目录页与图标缓存，可随时丢弃'
+          metadata { source 'components/lua_modules/lua_module_pkg/src/service/pkg_store.c; application/edge_agent/main/app_runtime.c' }
+        }
+        mcp = directory 'mcp/<session>/' {
+          description '开发上传暂存与不可变版本；会话内限制文件数，完成后显式清理'
+          metadata { source 'components/lua_modules/lua_module_mcp_server/src/mcp_server_development.c' }
+        }
+        inbox = directory 'inbox/' {
+          description '平台入站附件和 Web IM 上传'
+          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_attachment.c; application/edge_agent/components/http_server/http_server_files_api.c' }
+        }
+        results = directory 'lua_results/' {
+          description 'runtime 管理的临时结果；限制总量和有效期，按归属访问并清理'
+          metadata { source 'components/runtime/claw_lua_runtime/src/claw_lua_result.c; application/edge_agent/main/app_runtime.c' }
+        }
+      }
+      nvs = store 'NVS' {
+        configuration = directory 'Device settings' {
+          description '组件拥有 schema；NVS app 保存独立版本化记录，旧键为只读回退'
+          metadata { source 'components/foundation/settings/; application/edge_agent/components/app_config/' }
+        }
+        bindings = directory 'claw_im · chat bindings' {
+          description '聊天到 Session 的持久绑定；待响应请求属于运行时状态'
+          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_session.c; components/lua_modules/lua_module_im/src/claw_im_host.c' }
+        }
+        checkpoints = directory 'scheduler · checkpoints' {
+          description '调度运行检查点；与 DATA 中的定义分离'
+          metadata { source 'components/lua_modules/lua_module_scheduler/src/claw_scheduler_store.c' }
+        }
+      }
+    }
+  }
+
+  esp.rust.skills -[reads]-> esp.storage.system.skills '只读扫描；由 registry 决定 DATA 优先'
+  esp.rust.skills -[writes]-> esp.storage.data.skills '扫描、校验、发布、删除；更新同一目录快照'
+  esp.runtime.app_registry -[reads]-> esp.storage.system.apps '只读扫描固件 App'
+  esp.runtime.app_registry -[writes]-> esp.storage.data.apps '扫描、发布与删除用户 App'
+  esp.rust.memory -[writes]-> esp.storage.data.agent '读取历史、记忆并持久化状态'
+  esp.lua_modules.im.catalog -[writes]-> esp.storage.data.catalog 'note / set_delivery：同步 fsync 与文件替换'
+  esp.lua_modules.im.sessions -[writes]-> esp.storage.nvs.bindings '恢复与保存聊天绑定'
+  esp.lua_modules.pkg.service -[writes]-> esp.storage.data.pkg '安装收据、日志、下载暂存与目录缓存'
+  esp.lua_modules.router.service -[writes]-> esp.storage.data.router_rules '缺失恢复时写入种子；管理调用方持更新锁执行 fsync / rename'
+  esp.lua_modules.scheduler.service -[writes]-> esp.storage.data.scheduler '加载定义；管理修改时保存，缺失回退不自动写回'
+  esp.lua_modules.scheduler.service -[writes]-> esp.storage.nvs.checkpoints '加载与保存运行检查点'
+  esp.foundation.settings -[writes]-> esp.storage.nvs.configuration '独立 NVS 句柄；按组件读写完整记录'
+  esp.lua_modules.im.gateway -[writes]-> esp.storage.data.inbox '平台后端保存入站附件'
+  esp.http -[writes]-> esp.storage.data.inbox '保存 Web IM 上传'
+  esp.http -[writes]-> esp.storage.data.agent '设置页读写档案文件、只读展示长期记忆日志'
+  esp.runtime.claw_lua_runtime -[reads]-> esp.storage.system.scripts '加载只读内置库与路由脚本'
+  esp.runtime.claw_lua_runtime -[reads]-> esp.storage.data.scripts '执行用户脚本'
+  esp.lua_modules.mcp_server.service -[reads]-> esp.storage.system.skills '读取固件匹配的 API 章节索引与 App 模板'
+  esp.lua_modules.mcp_server.service -[writes]-> esp.storage.data.mcp '脚本版本；App 项目目录与二进制暂存'
+  esp.runtime.claw_lua_runtime -[reads]-> esp.storage.data.mcp '执行会话接受的不可变脚本版本'
+  esp.runtime.claw_lua_runtime -[writes]-> esp.storage.data.results '写入、受控读取与过期清理'
+  esp.lua_modules.hardware -[reads]-> esp.storage.system '按 Lua 路径权限读取 PNG'
+  esp.lua_modules.hardware -[reads]-> esp.storage.data '按 Lua 路径权限读取 PNG'
+  esp.lua_modules.hardware -[writes]-> esp.storage.data '图像保存和截图独占创建 PNG；失败移除部分文件'
+  esp.lua_modules.router.service -[reads]-> esp.storage.system.recovery '主文件与备份缺失时读取；恢复后写入 DATA'
+  esp.lua_modules.scheduler.service -[reads]-> esp.storage.system.recovery 'DATA 定义与备份缺失时读入内存'
+}

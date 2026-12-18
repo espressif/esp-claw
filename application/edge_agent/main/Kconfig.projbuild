@@ -1,5 +1,127 @@
 menu "App Config"
 
+    config APP_ENABLE_CLI
+        bool "Enable application CLI"
+        default y
+        help
+            Start the serial console REPL. When disabled, the application does not
+            start the serial CLI.
+
+    config APP_AGENT_EVENT_LOG
+        bool "Log Agent lifecycle and tool execution markers"
+        default n
+        help
+            Emit bounded diagnostic markers without tool arguments or results.
+
+    config APP_SYSTEM_UI_ENABLE
+        bool "LVGL system UI runtime"
+        depends on ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT
+        default y
+        help
+            Enable the system-level LVGL UI runtime. When the Lua LVGL module
+            is enabled, Lua LVGL scripts switch screens inside this runtime
+            instead of initializing LVGL directly.
+
+    config APP_TIME_SYNC
+        bool "Enable system time synchronization service"
+        default y
+        help
+            Synchronize the device clock independently of Lua module availability.
+
+    menu "Native Services"
+
+        config APP_EVENT_ROUTER
+            bool "Enable event router subsystem"
+            default y
+            help
+                Initialize and start claw_event_router (rule dispatch, IM Gateway output,
+                startup trigger).
+
+        config APP_SCHEDULER
+            bool "Enable native scheduler service"
+            select APP_EVENT_ROUTER
+            default y
+            help
+                Run the persistent native scheduler independently of Lua module visibility.
+
+        config APP_LUA_MODULE_MCP
+            bool "Enable MCP Lua client module"
+            default y
+            help
+                Expose bounded MCP discovery and client calls through the mcp_client Lua module.
+
+        config APP_MCP_SERVER
+            bool "Enable native MCP script server"
+            default y
+            help
+                Create the native script server and expose its mcp_server Lua module.
+                A startup script or the application starts the listening endpoint.
+
+        config APP_MCP_STACK_PSRAM
+            bool "Place MCP HTTP task stack in PSRAM"
+            depends on APP_MCP_SERVER && SPIRAM
+            depends on FREERTOS_TASK_CREATE_ALLOW_EXT_MEM && SPI_FLASH_AUTO_SUSPEND
+            default y
+            help
+                Allocate the 12 KiB HTTP task stack in PSRAM. Task control blocks
+                and synchronization stay internal. Requires flash auto-suspend
+                because uploads and query VMs can access flash from this task.
+                Listener startup fails if the PSRAM allocation cannot be met.
+
+        config APP_MCP_DEVELOPMENT
+            bool "Enable MCP Lua development tools (trusted LAN only)"
+            depends on APP_MCP_SERVER
+            default n
+            help
+                Start the MCP listener with module docs, session-scoped script upload,
+                syntax checking, asynchronous jobs, logs and cancellation. This uses
+                the existing unauthenticated LAN policy; enable only for development.
+
+        config APP_PKG
+            bool "Enable store package manager"
+            default y
+            help
+                Run the native package manager that downloads, installs, updates and
+                removes store Apps and skills, signs the device in to a Skills Lab
+                account and publishes local packages, and expose it as the pkg Lua
+                module.
+
+        config APP_PKG_SERVER_URL
+            string "Store server URL"
+            depends on APP_PKG
+            default "https://skills-lab-t3.esp-claw.com"
+            help
+                Base URL of the Skills Lab store, without a trailing slash.
+
+    endmenu
+
+    menu "Service-bound Lua Modules"
+
+                config APP_LUA_MODULE_EVENT_PUBLISHER
+            bool "Enable event publisher Lua module"
+            default y
+
+        config APP_LUA_MODULE_LLM_INSPECT
+            bool "Enable image inspection Lua module"
+            default y
+
+        config APP_LUA_MODULE_HTTP
+            bool "Enable HTTP client Lua module"
+            default y
+
+        config APP_LUA_MODULE_WEB_SEARCH
+            bool "Enable web search Lua module"
+            default y
+            help
+                Search the selected Brave, Tavily or Bocha provider through Lua.
+
+        config APP_LUA_MODULE_SYSTEM
+            bool "Enable system Lua module"
+            default y
+
+    endmenu
+
+
 menu "Default Wi-Fi Settings"
 
     config APP_WIFI_SSID
@@ -35,27 +157,195 @@ menu "Default Wi-Fi Settings"
         help
             Maximum number of concurrent stations on the provisioning AP.
 
-    config APP_WIFI_MAX_RETRY
-        int "STA max retries before AP fallback"
-        range 1 20
-        default 5
-        help
-            After this many consecutive STA connection failures the device
-            falls back to pure AP mode and waits for the user to provision
-            new credentials.
-
 endmenu
 
-menu "Default Search Settings"
+menu "Lua Modules"
 
-    config APP_SEARCH_HTTP_ALLOWLIST
-        string "Default HTTP Request allowlist"
-        default "*"
+    comment "--- Hardware peripheral drivers (lua_driver) ---"
+
+    config APP_LUA_DRIVER_ADC
+        bool "Enable ADC Lua driver"
+        default y
+
+    config APP_LUA_DRIVER_GPIO
+        bool "Enable GPIO Lua driver"
+        default y
+
+    config APP_LUA_DRIVER_I2C
+        bool "Enable I2C Lua driver"
+        default y
+
+    config APP_LUA_DRIVER_MCPWM
+        bool "Enable MCPWM Lua driver"
+        default y
+
+    config APP_LUA_DRIVER_PCNT
+        bool "Enable PCNT Lua driver"
+        default y if SOC_PCNT_SUPPORTED
+        default n
         help
-            Default value used to populate app setting `search_http_allowlist`.
-            Use `*` to allow all hosts, or a comma-separated list of domains/IPs.
+            Defaults to n on chips without PCNT hardware support.
 
-            e.g. "api.example.com,*.example.org,203.0.113.10"
+    config APP_LUA_DRIVER_RMT
+        bool "Enable RMT Lua driver"
+        default y if SOC_RMT_SUPPORTED
+        default n
+        help
+            Defaults to n on chips without RMT hardware support.
+
+    config APP_LUA_DRIVER_TOUCH
+        bool "Enable touch Lua driver"
+        default y if SOC_TOUCH_SENSOR_SUPPORTED && !IDF_TARGET_ESP32
+        default n
+        help
+            Defaults to n on chips without touch sensor hardware support and on ESP32, whose touch sensor
+            espressif/touch_button_sensor does not support.
+
+    config APP_LUA_DRIVER_UART
+        bool "Enable UART Lua driver"
+        default y
+
+    config APP_LUA_DRIVER_LEDC
+        bool "Enable LEDC Lua driver"
+        default y
+
+    comment "--- Higher-level modules (lua_module) ---"
+
+    config APP_LUA_MODULE_AUDIO
+        bool "Enable audio Lua module"
+        default y if ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
+        default n
+
+    config APP_LUA_MODULE_BOARD_MANAGER
+        bool "Enable board manager Lua module"
+        default y
+
+    config APP_LUA_MODULE_BUTTON
+        bool "Enable button Lua module"
+        default y
+
+    config APP_LUA_MODULE_BLE
+        bool "Enable BLE Lua module"
+        default n
+        help
+            Enable the generic BLE Lua module.
+
+    config APP_LUA_MODULE_BLE_HID
+        bool "Enable BLE HID Lua module"
+        default n
+        select BT_NIMBLE_HID_SERVICE
+        help
+            Enable the BLE HID Lua module for Consumer Control, Keyboard, Mouse,
+            and local HID behavior. This module owns its BLE HID runtime via
+            ESP-IDF NimBLE and esp_hidd, and exposes the ble_hid.* behavior APIs.
+            Do not start the generic BLE Lua module advertising while BLE HID is
+            running.
+
+    config APP_LUA_MODULE_CAMERA
+        bool "Enable camera Lua module"
+        default y if ESP_BOARD_DEV_CAMERA_SUPPORT
+        default n
+
+    config APP_LUA_MODULE_TIME
+        bool "Enable time Lua module"
+        default y
+        help
+            Monotonic time, sleeps, periodic timers, and the wall-clock and synchronization state.
+
+    config APP_LUA_MODULE_DISPLAY
+        bool "Enable display Lua module"
+        default y
+
+    config APP_LUA_MODULE_ENVIRONMENTAL_SENSOR
+        bool "Enable environmental sensor Lua module"
+        default n
+        select APP_LUA_DRIVER_I2C if LUA_MODULE_ENVIRONMENTAL_SENSOR_BACKEND_BME690
+
+    config APP_LUA_MODULE_HTTP_SERVER
+        bool "Enable HTTP server Lua module"
+        default y
+
+    config APP_LUA_MODULE_JSON
+        bool "Enable JSON Lua module"
+        default y
+
+    config APP_LUA_MODULE_MQTT
+        bool "Enable MQTT Lua module"
+        default y
+        help
+            Enable the generic MQTT 3.1.1 Lua client module.
+
+    config APP_LUA_MODULE_NET
+        bool "Enable net Lua module"
+        default y
+        help
+            Network diagnostics: DNS resolution, ICMP ping and interface information.
+
+    config APP_LUA_MODULE_WIFI
+        bool "Enable Wi-Fi Lua module"
+        default y
+        help
+            Wi-Fi station and SoftAP status, network scans and persistent station switching with rollback.
+
+    config APP_LUA_MODULE_THREAD
+        bool "Enable Thread Lua module"
+        default y
+
+    config APP_LUA_MODULE_FUEL_GAUGE
+        bool "Enable Fuel Gauge Lua library"
+        default n
+        help
+            Pure Lua library built on the i2c module; it has no native registration.
+
+    config APP_LUA_MODULE_IMAGE
+        bool "Enable image Lua module"
+        default y
+        help
+            Exposes frame format conversion helpers.
+
+    config APP_LUA_MODULE_IMU
+        bool "Enable IMU Lua module"
+        default n
+
+    config APP_LUA_MODULE_IR
+        bool "Enable IR Lua module"
+        default n
+
+    config APP_LUA_MODULE_KNOB
+        bool "Enable knob (rotary encoder) Lua module"
+        default n
+
+    config APP_LUA_MODULE_LED_STRIP
+        bool "Enable LED strip Lua module"
+        default y
+
+    config APP_LUA_MODULE_LVGL
+        bool "Enable LVGL Lua module"
+        default y
+
+    config APP_LUA_MODULE_MAGNETOMETER
+        bool "Enable magnetometer Lua module"
+        default n
+
+    config APP_LUA_MODULE_SCI
+        bool "Enable DFRobot SCI Lua module"
+        default n
+        select APP_LUA_DRIVER_I2C
+        help
+            Enable the DFRobot RP2040 SCI Acquisition Module Lua module.
+
+    config APP_LUA_MODULE_STORAGE
+        bool "Enable storage Lua module"
+        default y
+
+    config APP_LUA_MODULE_VISION
+        bool "Enable vision Lua modules"
+        depends on ESP_BOARD_DEV_CAMERA_SUPPORT
+        default y
+        help
+            The lua_module_vision component is included whenever Lua support
+            and camera support are enabled so its own Kconfig submenu can
+            define vision-specific options such as motion_detect and espdet.
 
 endmenu
 

@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+// Selected direct build dependencies, separate from runtime calls/callbacks.
+// esp.rust represents the agent-framework IDF component as a whole.
+model {
+  esp.http -[depends_on]-> esp.config '依赖配置协调' {
+    metadata { source 'application/edge_agent/components/http_server/CMakeLists.txt' }
+  }
+  esp.config -[depends_on]-> esp.foundation.settings '依赖版本化设置' {
+    metadata { source 'application/edge_agent/components/app_config/CMakeLists.txt' }
+  }
+
+  esp.main -[depends_on]-> esp.http '引入配置 / Web IM 服务' {
+    metadata { source 'application/edge_agent/main/idf_component.yml' }
+  }
+  esp.main -[depends_on]-> esp.config '引入配置协调' {
+    metadata { source 'application/edge_agent/main/idf_component.yml' }
+  }
+  esp.main -[depends_on]-> esp.lua_modules.im '引入 IM 组件' {
+    metadata { source 'application/edge_agent/main/idf_component.yml' }
+  }
+  esp.main -[depends_on]-> esp.lua_modules.router '引入 Router 组件' {
+    metadata { source 'application/edge_agent/main/idf_component.yml' }
+  }
+  esp.main -[depends_on]-> esp.lua_modules.app '引入 App 生命周期' {
+    metadata { source 'application/edge_agent/main/idf_component.yml' }
+  }
+  esp.main -[depends_on]-> esp.runtime.agent_host '引入 Session host' {
+    metadata { source 'application/edge_agent/main/idf_component.yml' }
+  }
+  esp.main -[depends_on]-> esp.runtime.claw_lua_runtime '引入脚本执行宿主' {
+    metadata { source 'application/edge_agent/main/idf_component.yml' }
+  }
+  esp.main -[depends_on]-> esp.ui.system_ui '按显示配置引入 UI' {
+    metadata { source 'application/edge_agent/main/idf_component.yml' }
+  }
+
+  esp.lua_modules.im -[depends_on]-> esp.runtime.agent_host '依赖 Session 接口' {
+    metadata { source 'components/lua_modules/lua_module_im/CMakeLists.txt' }
+  }
+  esp.lua_modules.im -[depends_on]-> esp.rust '依赖历史 / C ABI' {
+    metadata { source 'components/lua_modules/lua_module_im/CMakeLists.txt' }
+  }
+  esp.lua_modules.im -[depends_on]-> esp.foundation.settings '依赖平台设置' {
+    metadata { source 'components/lua_modules/lua_module_im/CMakeLists.txt' }
+  }
+  esp.lua_modules.agent -[depends_on]-> esp.runtime.agent_host '依赖 Session 接口' {
+    metadata { source 'components/lua_modules/lua_module_agent/CMakeLists.txt' }
+  }
+  esp.lua_modules.skill -[depends_on]-> esp.rust '依赖共享 Skill C ABI' {
+    metadata { source 'components/lua_modules/lua_module_skill/CMakeLists.txt' }
+  }
+  esp.lua_modules.app -[depends_on]-> esp.runtime.app_registry '依赖 App 包接口' {
+    metadata { source 'components/lua_modules/lua_module_app/CMakeLists.txt' }
+  }
+  esp.lua_modules.router -[depends_on]-> esp.runtime.claw_lua_runtime '依赖 Lua job 接口' {
+    metadata { source 'components/lua_modules/lua_module_router/CMakeLists.txt' }
+  }
+
+  esp.runtime.agent_host -[depends_on]-> esp.rust '依赖 Session C ABI' {
+    metadata { source 'components/runtime/agent_host/CMakeLists.txt' }
+  }
+  esp.rust -[depends_on]-> esp.runtime.claw_lua_runtime '依赖固件 Lua 工具宿主' {
+    metadata { source 'agent-framework/CMakeLists.txt' }
+  }
+  esp.runtime.claw_lua_runtime -[depends_on]-> esp.foundation.claw_hw_registry '依赖硬件资源协调' {
+    metadata { source 'components/runtime/claw_lua_runtime/CMakeLists.txt' }
+  }
+  esp.ui.system_ui -[depends_on]-> esp.runtime.app_registry '依赖 App 目录' {
+    metadata { source 'components/ui/system_ui/CMakeLists.txt' }
+  }
+  esp.ui.system_ui -[depends_on]-> esp.media.display_service '依赖显示会话' {
+    metadata { source 'components/ui/system_ui/CMakeLists.txt' }
+  }
+}

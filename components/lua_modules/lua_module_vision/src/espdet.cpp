@@ -47,7 +47,7 @@ public:
         m_image_preprocessor = new dl::image::ImagePreprocessor(m_model, {0, 0, 0}, {255, 255, 255});
         m_image_preprocessor->enable_letterbox({114, 114, 114});
         m_postprocessor = new dl::detect::ESPDetPostProcessor(
-            m_model, m_image_preprocessor, score_thr, nms_thr, 10, {{8, 8, 4, 4}, {16, 16, 8, 8}, {32, 32, 16, 16}});
+        m_model, m_image_preprocessor, score_thr, nms_thr, 10, {{8, 8, 4, 4}, {16, 16, 8, 8}, {32, 32, 16, 16}});
     }
 };
 
@@ -129,7 +129,7 @@ static int lua_espdet_parse_options(lua_State *L, int opts_idx, lua_espdet_optio
     lua_espdet_get_string_field(L, opts_idx, "model_name", &opts->model_name);
 
     if (lua_espdet_get_number_field(L, opts_idx, "score_threshold", &value) ||
-        lua_espdet_get_number_field(L, opts_idx, "score_thr", &value)) {
+            lua_espdet_get_number_field(L, opts_idx, "score_thr", &value)) {
         if (value < 0.0 || value > 1.0) {
             return luaL_error(L, "espdet score_threshold must be in [0, 1]");
         }
@@ -137,7 +137,7 @@ static int lua_espdet_parse_options(lua_State *L, int opts_idx, lua_espdet_optio
     }
 
     if (lua_espdet_get_number_field(L, opts_idx, "nms_threshold", &value) ||
-        lua_espdet_get_number_field(L, opts_idx, "nms_thr", &value)) {
+            lua_espdet_get_number_field(L, opts_idx, "nms_thr", &value)) {
         if (value < 0.0 || value > 1.0) {
             return luaL_error(L, "espdet nms_threshold must be in [0, 1]");
         }
@@ -393,7 +393,7 @@ static int lua_espdet_detect(lua_State *L)
     lua_espdet_parse_options(L, 2, &opts);
 
     lua_image_view_t view = {};
-    esp_err_t err = lua_image_require_format(L, 1, LUA_IMAGE_FORMAT_RGB565LE, &view);
+    esp_err_t err = lua_image_get_view(L, 1, LUA_IMAGE_FORMAT_RGB565LE, &view);
     if (err != ESP_OK) {
         return lua_espdet_error(L, "espdet input frame conversion failed", err);
     }

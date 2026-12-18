@@ -1,0 +1,12 @@
+idf_component_register(
+    SRCS
+        "src/lua_module_net.c"
+    INCLUDE_DIRS
+        "src"
+    REQUIRES
+        claw_lua_runtime
+        esp_netif
+        esp_timer
+        freertos
+        lwip
+)

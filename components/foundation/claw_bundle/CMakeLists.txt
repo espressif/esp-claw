@@ -1,0 +1,15 @@
+idf_component_register(
+    SRCS
+        "src/claw_bundle_common.c"
+        "src/claw_bundle_extractor.c"
+        "src/claw_bundle_packer.c"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        esp_common
+    PRIV_REQUIRES
+        claw_utils
+        cjson
+        esp_rom
+        mbedtls
+)

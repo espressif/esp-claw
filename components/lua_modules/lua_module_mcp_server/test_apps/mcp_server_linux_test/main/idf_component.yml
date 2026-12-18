@@ -1,0 +1,12 @@
+dependencies:
+  app_registry:
+    path: ../../../../../runtime/app_registry
+  lua_module_app:
+    path: ../../../../lua_module_app
+  lua_module_runtime:
+    path: ../../../../lua_module_runtime
+  lua_module_thread:
+    path: ../../../../lua_module_thread
+  settings:
+    path: ../../../../../foundation/settings
+  espressif/mcp-c-sdk: "2.0.2"

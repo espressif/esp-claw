@@ -1,0 +1,23 @@
+idf_component_register(
+    SRCS
+        "src/claw_event.c"
+        "src/claw_event_json.c"
+        "src/claw_http_policy.c"
+        "src/claw_jpeg.c"
+        "src/claw_json.c"
+        "src/claw_lifecycle.c"
+        "src/claw_paths.c"
+        "src/claw_png.c"
+        "src/claw_restart.c"
+        "src/claw_task.c"
+        "src/claw_service_ref.c"
+        "src/claw_utils_file.c"
+        "src/claw_utils_string.c"
+        "src/claw_utils_time.c"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        freertos
+        esp_timer
+        cjson
+)

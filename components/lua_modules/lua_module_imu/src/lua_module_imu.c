@@ -6,8 +6,8 @@
 
 #include <stdlib.h>
 #include <string.h>
-#include "cap_lua.h"
-#include "cap_lua_hw.h"
+#include "claw_lua_module.h"
+#include "claw_lua_hw.h"
 #include "driver/gpio.h"
 #include "esp_board_device.h"
 #include "esp_board_manager.h"
@@ -27,7 +27,7 @@ typedef struct {
     lua_imu_backend_ctx_t ctx;
     const lua_imu_backend_t *backend;
     lua_driver_i2c_bus_handle_t bus_owner;
-    cap_lua_hw_lease_t lease;
+    claw_lua_hw_lease_t lease;
     char name[LUA_IMU_NAME_SIZE];
     int int_gpio;
     int sdo_gpio;
@@ -37,15 +37,23 @@ typedef struct {
 
 static const lua_imu_backend_t *find_backend(const char *chip)
 {
-    if (!chip) return NULL;
+    if (!chip) {
+        return NULL;
+    }
 #ifdef CONFIG_LUA_MODULE_IMU_CHIP_BMI270
-    if (strcmp(chip, "bmi270") == 0) return &lua_imu_backend_bmi270;
+    if (strcmp(chip, "bmi270") == 0) {
+        return &lua_imu_backend_bmi270;
+    }
 #endif
 #ifdef CONFIG_LUA_MODULE_IMU_CHIP_ICM42670
-    if (strcmp(chip, "icm42670") == 0) return &lua_imu_backend_icm42670;
+    if (strcmp(chip, "icm42670") == 0) {
+        return &lua_imu_backend_icm42670;
+    }
 #endif
 #ifdef CONFIG_LUA_MODULE_IMU_CHIP_MPU6050
-    if (strcmp(chip, "mpu6050") == 0) return &lua_imu_backend_mpu6050;
+    if (strcmp(chip, "mpu6050") == 0) {
+        return &lua_imu_backend_mpu6050;
+    }
 #endif
     return NULL;
 }
@@ -57,7 +65,9 @@ esp_err_t lua_imu_ctx_select_addr(lua_imu_backend_ctx_t *ctx, uint8_t i2c_addr)
     }
     if (ctx->i2c_dev_handle != NULL) {
         esp_err_t err = i2c_master_bus_rm_device(ctx->i2c_dev_handle);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         ctx->i2c_dev_handle = NULL;
     }
     i2c_device_config_t config = {
@@ -79,10 +89,10 @@ static esp_err_t lua_imu_configure_interrupt_pin(int int_gpio_num)
     }
     const gpio_config_t cfg = {
         .pin_bit_mask = 1ULL << int_gpio_num,
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
+                             .mode = GPIO_MODE_INPUT,
+                             .pull_up_en = GPIO_PULLUP_DISABLE,
+                             .pull_down_en = GPIO_PULLDOWN_DISABLE,
+                             .intr_type = GPIO_INTR_DISABLE,
     };
     return gpio_config(&cfg);
 }
@@ -100,10 +110,10 @@ static esp_err_t lua_imu_configure_sdo_pin(int sdo_gpio_num, int level)
     }
     const gpio_config_t cfg = {
         .pin_bit_mask = 1ULL << sdo_gpio_num,
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
+                             .mode = GPIO_MODE_OUTPUT,
+                             .pull_up_en = GPIO_PULLUP_DISABLE,
+                             .pull_down_en = GPIO_PULLDOWN_DISABLE,
+                             .intr_type = GPIO_INTR_DISABLE,
     };
     esp_err_t err = gpio_config(&cfg);
     if (err != ESP_OK) {
@@ -117,20 +127,28 @@ static esp_err_t lua_imu_release(lua_imu_ud_t *ud)
     ud->ready = false;
     if (!ud->borrowed) {
         esp_err_t err = ud->backend && ud->backend->destroy ? ud->backend->destroy(&ud->ctx) : ESP_OK;
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
         if (ud->ctx.i2c_dev_handle) {
             err = i2c_master_bus_rm_device(ud->ctx.i2c_dev_handle);
-            if (err != ESP_OK) return err;
+            if (err != ESP_OK) {
+                return err;
+            }
             ud->ctx.i2c_dev_handle = NULL;
         }
         if (ud->int_gpio >= 0) {
             err = gpio_reset_pin(ud->int_gpio);
-            if (err != ESP_OK) return err;
+            if (err != ESP_OK) {
+                return err;
+            }
             ud->int_gpio = -1;
         }
         if (ud->sdo_gpio >= 0) {
             err = gpio_reset_pin(ud->sdo_gpio);
-            if (err != ESP_OK) return err;
+            if (err != ESP_OK) {
+                return err;
+            }
             ud->sdo_gpio = -1;
         }
     }
@@ -139,7 +157,7 @@ static esp_err_t lua_imu_release(lua_imu_ud_t *ud)
     ud->ctx.sensor = NULL;
     lua_driver_i2c_unref_bus(ud->bus_owner);
     ud->bus_owner = NULL;
-    return cap_lua_hw_release(&ud->lease);
+    return claw_lua_hw_release(&ud->lease);
 }
 
 static lua_imu_ud_t *lua_imu_get_ud(lua_State *L, int index)
@@ -153,7 +171,9 @@ static int lua_imu_close(lua_State *L)
 {
     lua_imu_ud_t *ud = luaL_checkudata(L, 1, LUA_IMU_METATABLE);
     esp_err_t err = lua_imu_release(ud);
-    if (err != ESP_OK) return luaL_error(L, "imu close failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "imu close failed: %s", esp_err_to_name(err));
+    }
     lua_pushnil(L);
     lua_setuservalue(L, 1);
     return 0;
@@ -163,7 +183,9 @@ static int lua_imu_gc(lua_State *L)
 {
     lua_imu_ud_t *ud = luaL_checkudata(L, 1, LUA_IMU_METATABLE);
     esp_err_t err = lua_imu_release(ud);
-    if (err != ESP_OK) ESP_LOGE(TAG, "IMU cleanup failed: %s", esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "IMU cleanup failed: %s", esp_err_to_name(err));
+    }
     return 0;
 }
 
@@ -232,7 +254,9 @@ static int option_int(lua_State *L, const char *key, int fallback, int min, int 
     lua_getfield(L, 1, key);
     lua_Integer value = luaL_optinteger(L, -1, fallback);
     lua_pop(L, 1);
-    if (value < min || value > max) luaL_error(L, "imu.new: invalid %s", key);
+    if (value < min || value > max) {
+        luaL_error(L, "imu.new: invalid %s", key);
+    }
     return (int)value;
 }
 
@@ -240,7 +264,9 @@ static const char *board_chip(const char *name)
 {
     extern const esp_board_device_desc_t g_esp_board_devices[];
     for (const esp_board_device_desc_t *desc = g_esp_board_devices; desc && desc->name; desc = desc->next) {
-        if (strcmp(desc->name, name) == 0) return desc->chip;
+        if (strcmp(desc->name, name) == 0) {
+            return desc->chip;
+        }
     }
     return NULL;
 }
@@ -251,21 +277,26 @@ static int lua_imu_new(lua_State *L)
     luaL_argcheck(L, lua_gettop(L) == 1, 1, "expected one config table");
     lua_getfield(L, 1, "device");
     bool borrowed = !lua_isnil(L, -1);
-    if (borrowed) luaL_checktype(L, -1, LUA_TSTRING);
+    if (borrowed) {
+        luaL_checktype(L, -1, LUA_TSTRING);
+    }
     const char *name = borrowed ? lua_tostring(L, -1) : NULL;
     lua_pop(L, 1);
     lua_pushnil(L);
     while (lua_next(L, 1)) {
         const char *key = lua_type(L, -2) == LUA_TSTRING ? lua_tostring(L, -2) : NULL;
         bool valid = key && (borrowed ? strcmp(key, "device") == 0 :
-            strcmp(key, "chip") == 0 || strcmp(key, "bus") == 0 || strcmp(key, "address") == 0 ||
-            strcmp(key, "int_gpio") == 0 || strcmp(key, "sdo_gpio") == 0);
-        if (!valid) return luaL_error(L, "imu.new: unsupported or mixed config fields");
+                             strcmp(key, "chip") == 0 || strcmp(key, "bus") == 0 || strcmp(key, "address") == 0 ||
+                             strcmp(key, "int_gpio") == 0 || strcmp(key, "sdo_gpio") == 0);
+        if (!valid) {
+            return luaL_error(L, "imu.new: unsupported or mixed config fields");
+        }
         lua_pop(L, 1);
     }
     const char *chip;
-    if (borrowed) chip = board_chip(name);
-    else {
+    if (borrowed) {
+        chip = board_chip(name);
+    } else {
         lua_getfield(L, 1, "chip");
         luaL_checktype(L, -1, LUA_TSTRING);
         chip = lua_tostring(L, -1);
@@ -273,11 +304,17 @@ static int lua_imu_new(lua_State *L)
         name = chip;
     }
     const lua_imu_backend_t *backend = find_backend(chip);
-    if (!backend) return luaL_error(L, "imu.new: device missing or chip backend not enabled");
-    if (!name[0] || strlen(name) >= LUA_IMU_NAME_SIZE) return luaL_error(L, "imu.new: invalid device name");
+    if (!backend) {
+        return luaL_error(L, "imu.new: device missing or chip backend not enabled");
+    }
+    if (!name[0] || strlen(name) >= LUA_IMU_NAME_SIZE) {
+        return luaL_error(L, "imu.new: invalid device name");
+    }
 
     lua_imu_ud_t *ud = lua_newuserdata(L, sizeof(*ud));
-    *ud = (lua_imu_ud_t){.backend = backend, .borrowed = borrowed, .int_gpio = -1, .sdo_gpio = -1};
+    *ud = (lua_imu_ud_t) {
+        .backend = backend, .borrowed = borrowed, .int_gpio = -1, .sdo_gpio = -1
+    };
     strcpy(ud->name, name);
     luaL_getmetatable(L, LUA_IMU_METATABLE);
     lua_setmetatable(L, -2);
@@ -286,21 +323,25 @@ static int lua_imu_new(lua_State *L)
     if (borrowed) {
         char key[CLAW_HW_KEY_SIZE];
         const char *keys[] = {claw_hw_key_device(key, sizeof(key), name)};
-        err = cap_lua_hw_claim(L, &ud->lease, "lua/imu", keys, 1);
+        err = claw_lua_hw_claim(L, &ud->lease, "lua/imu", keys, 1);
         if (err == ESP_OK) {
             err = esp_board_manager_get_device_handle(name, &ud->ctx.sensor);
             if (err != ESP_OK || !ud->ctx.sensor) {
                 err = esp_board_manager_init_device_by_name(name);
-                if (err == ESP_OK) err = esp_board_manager_get_device_handle(name, &ud->ctx.sensor);
+                if (err == ESP_OK) {
+                    err = esp_board_manager_get_device_handle(name, &ud->ctx.sensor);
+                }
             }
-            if (err == ESP_OK && !ud->ctx.sensor) err = ESP_ERR_INVALID_STATE;
+            if (err == ESP_OK && !ud->ctx.sensor) {
+                err = ESP_ERR_INVALID_STATE;
+            }
         }
     } else {
         int address = option_int(L, "address", backend->default_addr(), 0, 0x7f);
         int int_gpio = option_int(L, "int_gpio", -1, -1, GPIO_NUM_MAX - 1);
         int sdo_gpio = option_int(L, "sdo_gpio", -1, -1, GPIO_NUM_MAX - 1);
         if (!backend->is_supported_addr(address) || (int_gpio >= 0 && !GPIO_IS_VALID_GPIO(int_gpio)) ||
-            (sdo_gpio >= 0 && (!GPIO_IS_VALID_OUTPUT_GPIO(sdo_gpio) || sdo_gpio == int_gpio))) {
+                (sdo_gpio >= 0 && (!GPIO_IS_VALID_OUTPUT_GPIO(sdo_gpio) || sdo_gpio == int_gpio))) {
             return luaL_error(L, "imu.new: unsupported address or invalid GPIO");
         }
         lua_getfield(L, 1, "bus");
@@ -323,18 +364,26 @@ static int lua_imu_new(lua_State *L)
             keys[count] = claw_hw_key_gpio(key_buf[count], sizeof(key_buf[count]), sdo_gpio);
             ++count;
         }
-        err = cap_lua_hw_claim(L, &ud->lease, "lua/imu", keys, count);
+        err = claw_lua_hw_claim(L, &ud->lease, "lua/imu", keys, count);
         if (err == ESP_OK) {
             ud->int_gpio = int_gpio;
             ud->sdo_gpio = sdo_gpio;
             if (backend->state_size) {
                 ud->ctx.state = calloc(1, backend->state_size);
-                if (!ud->ctx.state) err = ESP_ERR_NO_MEM;
+                if (!ud->ctx.state) {
+                    err = ESP_ERR_NO_MEM;
+                }
             }
-            if (err == ESP_OK) err = lua_imu_configure_interrupt_pin(int_gpio);
+            if (err == ESP_OK) {
+                err = lua_imu_configure_interrupt_pin(int_gpio);
+            }
             int level = backend->sdo_level_for_addr ? backend->sdo_level_for_addr(address) : 0;
-            if (err == ESP_OK) err = lua_imu_configure_sdo_pin(sdo_gpio, level);
-            if (err == ESP_OK) err = backend->probe(&ud->ctx, address);
+            if (err == ESP_OK) {
+                err = lua_imu_configure_sdo_pin(sdo_gpio, level);
+            }
+            if (err == ESP_OK) {
+                err = backend->probe(&ud->ctx, address);
+            }
         }
     }
     if (err != ESP_OK) {
@@ -372,7 +421,9 @@ int luaopen_imu(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_imu_register(void)
+esp_err_t lua_module_imu_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("imu", luaopen_imu);
+    return claw_lua_runtime_register_module(runtime, "imu", luaopen_imu, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_imu_desc, "imu", lua_module_imu_register);

@@ -1,0 +1,298 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+model {
+  extend esp {
+    foundation = group 'foundation/' {
+      description '源码职责域；分组本身不是运行实例'
+      metadata { source 'components/foundation/' }
+      claw_utils = component 'claw_utils' {
+        description '路径、事件、JSON、执行上下文、生命周期、重启调度和流式 PNG 编码等基础工具'
+        metadata { source 'components/foundation/claw_utils/' }
+      }
+      settings = component 'settings' {
+        description '独立 NVS 句柄、版本化组件记录与 schema 编解码；字段由组件拥有'
+        metadata { source 'components/foundation/settings/' }
+      }
+      claw_hw_registry = native_service 'claw_hw_registry' {
+        description '硬件资源登记、占用与释放协调；不实现具体驱动'
+        metadata { source 'components/foundation/claw_hw_registry/' }
+      }
+    }
+
+    runtime = group 'runtime/' {
+      description '源码职责域；分组本身不是运行实例'
+      metadata { source 'components/runtime/' }
+      claw_lua_runtime = lua_runtime 'claw_lua_runtime' {
+        description '有界 VM、可信上下文与取消；预检编译、任务诊断、调用堆栈及结构化结果引用；启动期 Lua 模块描述符注册表（添加描述符与上下文 → 一次性安装全部已编译模块）'
+        metadata { source 'components/runtime/claw_lua_runtime/; components/runtime/claw_lua_runtime/src/claw_lua_module_registry.c' }
+        ipc = component 'Job IPC' {
+          description '每个实例的收件箱、等待与观察关系。端点保管未取走的帧描述符，设备模块归还缓冲区。'
+          metadata { source 'components/runtime/claw_lua_runtime/include/claw_lua_ipc.h; components/runtime/claw_lua_runtime/src/claw_lua_ipc.c' }
+        }
+        vm = component 'Lua VM' {
+          description '执行所属 Job 的脚本与 Lua 回调。'
+          metadata { source 'components/runtime/claw_lua_runtime/src/claw_lua_vm.c' }
+        }
+      }
+      agent_host = native_service 'agent_host' {
+        description '拥有 Session 流与回复关联；同时交付 OUTPUT_DELTA 与 OUTPUT_END 聚合文本，一个 turn 可多次输出。每个 Session 至多一个待接纳回执，由现有 worker 轮询；回调后重查回执，控制及完成回调在锁外执行，关闭前保留在途回执。'
+        metadata { source 'components/runtime/agent_host/src/agent_host.c; components/runtime/agent_host/include/agent_host.h' }
+      }
+      agent_host_console = adapter 'agent_host console' {
+        description 'CLI 首位 observer 与私有 mailbox；ask / ask_once / session / respond / skill 命令以句柄为上下文'
+        metadata { source 'components/runtime/agent_host/src/agent_host_console.c; components/runtime/agent_host/src/agent_host_mailbox.c' }
+      }
+      app_registry = native_service 'app_registry' {
+        description 'SYSTEM / DATA App 包扫描与 DATA 发布删除；独立于 Skill registry'
+        metadata { source 'components/runtime/app_registry/' }
+      }
+    }
+
+    network = group 'network/' {
+      description '源码职责域；分组本身不是运行实例'
+      metadata { source 'components/network/' }
+      wifi_manager = component 'wifi_manager' {
+        description 'Wi-Fi 连接与 AP / STA 管理'
+        metadata { source 'components/network/wifi_manager/' }
+      }
+      captive_dns = component 'captive_dns' {
+        description '配网入口的 DNS 支持'
+        metadata { source 'components/network/captive_dns/' }
+      }
+      http_reuse = component 'http_reuse' {
+        description '共享 HTTP 传输辅助'
+        metadata { source 'components/network/http_reuse/' }
+      }
+      mcp_protocol = component 'mcp_protocol' {
+        description 'MCP 客户端与服务端复用的协议支持'
+        metadata { source 'components/network/mcp_protocol/' }
+      }
+      mcp_mdns = component 'mcp_mdns' {
+        description 'MCP 服务发现与服务公告'
+        metadata { source 'components/network/mcp_mdns/' }
+      }
+    }
+
+    media = group 'media/' {
+      description '源码职责域；分组本身不是运行实例'
+      metadata { source 'components/media/' }
+      audio_hub = native_service 'audio_hub' {
+        description '共享音频采集与输出混音资源；独立 SYSTEM 槽位与 APP 音轨/订阅者池，输出跟踪 codec 在途提交'
+        metadata { source 'components/media/audio_hub/' }
+      }
+      audio_playback = component 'audio_playback' {
+        description '音频播放与解码支持'
+        metadata { source 'components/media/audio_playback/' }
+      }
+      display_service = native_service 'display_service' {
+        description '显示会话、触摸观察与显示资源协调'
+        metadata { source 'components/media/display_service/' }
+      }
+      esp_painter = component 'esp_painter' {
+        description '像素绘制、图像与字体能力'
+        metadata { source 'components/media/esp_painter/' }
+      }
+      canvas2d = component 'canvas2d' {
+        description '抗锯齿 2D 矢量渲染：形状、渐变、路径、文字与图像'
+        metadata { source 'components/media/canvas2d/' }
+      }
+    }
+
+    ui = group 'ui/' {
+      description '源码职责域；分组本身不是运行实例'
+      metadata { source 'components/ui/' }
+      system_ui = component 'system_ui' {
+        description 'Launcher 与主屏；Mosaico 首页根据 Session 活动快照播放龙虾动画'
+        metadata { source 'components/ui/system_ui/' }
+      }
+      claw_console = component 'claw_console' {
+        description '单实例 REPL 引擎：启动、停止与命令注册钩子；内置流式文本文件读写，业务命令由组件注册'
+        metadata { source 'components/ui/claw_console/' }
+      }
+    }
+
+    lua_modules = group 'lua_modules/' {
+      description '类型化脚本接口与模块专属原生实现；绑定借用应用管理的长期句柄'
+      metadata { source 'components/lua_modules/' }
+      agent = lua_module 'lua_module_agent' {
+        description 'agent.session API；Session 承接委托 agent_host，推理属于 Rust'
+        metadata { source 'components/lua_modules/lua_module_agent/' }
+      }
+      skill = lua_module 'lua_module_skill' {
+        description 'skill.publish/remove 通过 C ABI 更新共享 Rust registry'
+        metadata { source 'components/lua_modules/lua_module_skill/' }
+      }
+      app = lua_module 'lua_module_app' {
+        description 'App 包 API 与 Launcher / MCP 共享原生生命周期'
+        metadata { source 'components/lua_modules/lua_module_app/' }
+        api = lua_api 'app API' {
+          metadata { source 'components/lua_modules/lua_module_app/src/lua_module_app.c' }
+        }
+        service = native_service 'App service' {
+          description '运行保护、注册入口启动与独占显示；借用 Lua Runtime'
+          metadata { source 'components/lua_modules/lua_module_app/src/claw_app_service.c' }
+        }
+      }
+      im = lua_module 'lua_module_im' {
+        description 'IM API 与 Gateway、聊天绑定、会话目录、平台后端实现的唯一源码归属'
+        metadata { source 'components/lua_modules/lua_module_im/' }
+        api = lua_api 'im API' {
+          metadata { source 'components/lua_modules/lua_module_im/src/lua_module_im.c' }
+        }
+        host = native_service 'IM host' {
+          description '拥有 Catalog、Session、Gateway 与 web / local / WeChat QR 后端；按组件设置启停平台。入站消息准备聊天 Session，经注入 publish 回调发布 Router 事件。'
+          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_host.c' }
+        }
+        gateway = native_service 'IM Gateway' {
+          description '按 channel + chat_id 发送；默认四个异步 worker，平台内保序、跨平台推进，和同步调用共享默认 16 请求 / 256 KiB 额度。SDK 返回且完成回调结束后释放请求，再归还额度和后端 lease。'
+          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_gateway.c' }
+        }
+        local = native_service 'Local / Web backend' {
+          description 'Gateway 的 web / local 私有后端；web 出站调用 HTTP 注册的 outbound 回调；不在 Session 历史中的正文由 Catalog 存为投递并推送 webim.notice，随历史的 notices 返回。'
+          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_local.c' }
+        }
+        sessions = native_service 'IM Session bindings' {
+          description '聊天到数字 Session 的绑定与待响应请求；持久绑定使用 NVS'
+          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_session.c' }
+        }
+        catalog = native_service 'IM Catalog' {
+          description 'Web IM 目录、展示元数据和通知；通过应用入口发布 Router 消息，历史通过 C ABI 读取。note / set_delivery 在调用任务中同步保存 DATA 文件。'
+          metadata { source 'components/lua_modules/lua_module_im/src/claw_im_catalog.c' }
+        }
+      }
+      router = lua_module 'lua_module_router' {
+        metadata { source 'components/lua_modules/lua_module_router/' }
+        api = lua_api 'router API' {
+          description 'snapshot / replace 管理版本规则；stats / last_result / result(id) 查询，cancel / purge 设置取消标志。绑定借用长期 Router 句柄。'
+          metadata { source 'components/lua_modules/lua_module_router/src/lua_module_router.c' }
+        }
+        service = native_service 'Event Router' {
+          description '一个对象、协调和结果两个线程；默认 16 个排队事件、4 个活动槽、256 KiB 信封额度和 32 条内存回执。可信宿主 lane 保序，原生动作按实际目标取得 FIFO 租约。取消／过期队列独立回收；已接纳操作等真实完成。'
+          metadata { source 'components/lua_modules/lua_module_router/src/claw_event_router.c; components/lua_modules/lua_module_router/src/router_execution.c; components/lua_modules/lua_module_router/src/router_rules.c; components/lua_modules/lua_module_router/src/router_compiled.c' }
+        }
+      }
+      scheduler = lua_module 'lua_module_scheduler' {
+        metadata { source 'components/lua_modules/lua_module_scheduler/' }
+        api = lua_api 'scheduler API' {
+          metadata { source 'components/lua_modules/lua_module_scheduler/src/lua_module_scheduler.c' }
+        }
+        service = native_service 'Scheduler' {
+          description '可选长期服务；service 对象按设置启停并发布借用引用。定义默认使用 DATA，运行检查点使用 NVS'
+          metadata { source 'components/lua_modules/lua_module_scheduler/src/claw_scheduler.c; components/lua_modules/lua_module_scheduler/src/claw_scheduler_service.c' }
+        }
+      }
+      system = lua_module 'lua_module_system' {
+        metadata { source 'components/lua_modules/lua_module_system/' }
+        api = lua_api 'system API' {
+          description '芯片、固件、内存、任务与 CPU 只读查询；重启经 claw_restart 句柄'
+          metadata { source 'components/lua_modules/lua_module_system/src/' }
+        }
+      }
+      time = lua_module 'lua_module_time' {
+        metadata { source 'components/lua_modules/lua_module_time/' }
+        api = lua_api 'time API' {
+          description '单调时间、休眠、周期定时与墙钟状态；同步请求经借用的 time_sync 引用'
+          metadata { source 'components/lua_modules/lua_module_time/src/lua/' }
+        }
+        time_sync = native_service 'Time sync' {
+          description '可选 SNTP 服务；service 对象按设置启停，多服务器、断网重试与周期校时，提供状态查询；同步成功通过应用回调校准调度时钟'
+          metadata { source 'components/lua_modules/lua_module_time/src/service/claw_time_sync.c; components/lua_modules/lua_module_time/src/service/claw_time_sync_service.c' }
+        }
+      }
+      net = lua_module 'lua_module_net' {
+        description '网络接口查询，DNS 解析与 ICMP ping 诊断；接口在 TCP/IP 任务内拷贝'
+        metadata { source 'components/lua_modules/lua_module_net/' }
+      }
+      wifi = lua_module 'lua_module_wifi' {
+        description 'Wi-Fi 状态、扫描与持久化切换；借用 wifi_manager，切换经应用注入的设置连接器提交并在失败时回滚'
+        metadata { source 'components/lua_modules/lua_module_wifi/' }
+      }
+      pkg = lua_module 'lua_module_pkg' {
+        description 'Skills Lab 商店客户端；pkg API、skills_lab Skill 与 skills_lab 设置 schema'
+        metadata { source 'components/lua_modules/lua_module_pkg/' }
+        api = lua_api 'pkg API' {
+          metadata { source 'components/lua_modules/lua_module_pkg/src/lua/lua_module_pkg.c' }
+        }
+        service = native_service 'Package manager' {
+          description '单个后台 worker 按队列执行目录刷新、校验安装、登录与发布；任务表和监听回调通知 UI，任务在调用方结束后继续'
+          metadata { source 'components/lua_modules/lua_module_pkg/src/service/claw_pkg.c; components/lua_modules/lua_module_pkg/src/service/pkg_auth.c; components/lua_modules/lua_module_pkg/src/service/pkg_publish.c' }
+        }
+      }
+      mcp = lua_module 'lua_module_mcp_client' {
+        description 'MCP 客户端 Lua API、HTTP/SSE 传输与服务发现'
+        metadata { source 'components/lua_modules/lua_module_mcp_client/' }
+      }
+      mcp_server = lua_module 'lua_module_mcp_server' {
+        metadata { source 'components/lua_modules/lua_module_mcp_server/' }
+        api = lua_api 'mcp_server API' {
+          metadata { source 'components/lua_modules/lua_module_mcp_server/src/lua_module_mcp_server.c' }
+        }
+        service = native_service 'MCP server' {
+          description '可选 HTTP/MCP 服务；service 对象按设置延迟创建与启停，按调用身份提交有界 Lua jobs'
+          metadata { source 'components/lua_modules/lua_module_mcp_server/src/claw_mcp_server.c; components/lua_modules/lua_module_mcp_server/src/claw_mcp_service.c' }
+        }
+      }
+      thread = lua_module 'thread' {
+        description 'Job 收发、等待、共享进度与协作取消'
+        metadata { source 'components/lua_modules/lua_module_thread/src/thread_ipc.c' }
+      }
+      development = lua_module 'lua_module_runtime' {
+        description 'runtime 发现、预检、诊断与资源查询 API；agent_test 使用显式替身执行断言用例'
+        metadata { source 'components/lua_modules/lua_module_runtime/src/lua_module_runtime.c; components/lua_modules/lua_module_runtime/lib/agent_test.lua' }
+      }
+      io = group 'HTTP / search / storage modules' {
+        description 'HTTP、搜索与存储各自拥有实现；storage 提供标准 io/os 之外的目录、元数据、递归删除与剩余空间查询'
+        metadata { source 'components/lua_modules/lua_module_http/; components/lua_modules/lua_module_web_search/; components/lua_modules/lua_module_storage/' }
+      }
+      hardware = group 'Hardware / media Lua modules' {
+        description '驱动和媒体绑定；显示截图与有界控件检查；合成事件由 UI 所属 job 处理'
+        metadata { source 'components/lua_modules/lua_driver_gpio/; components/lua_modules/lua_module_audio/; components/lua_modules/lua_module_display/; components/lua_modules/lua_module_lvgl/; components/lua_modules/lua_module_image/' }
+        audio = group 'lua_module_audio/' {
+          description 'audio 与 utils 子表组合相同原生对象；对象状态和硬件槽位归所属实例'
+          api = lua_module 'audio' {
+            description 'PCM 端点、应用供数的编解码、媒体 I/O、数据分析和原生样本音效'
+            metadata { source 'components/lua_modules/lua_module_audio/src/lua_module_audio.c' }
+          }
+          utils = component 'audio.utils' {
+            description 'C 后台 player；调用 job 内有界执行 play_tone、measure、decode、record，不增加编排 Lua VM'
+            metadata { source 'components/lua_modules/lua_module_audio/src/audio_utils.c; components/lua_modules/lua_module_audio/src/audio_player.c' }
+          }
+          service = native_service 'audio_service' {
+            description '组合根拥有的媒体实例准入；借给 audio 与 utils 子表，Lua runtime 排空后销毁'
+            metadata { source 'components/lua_modules/lua_module_audio/src/audio_service.c' }
+          }
+          sink = component '原生 PCM 输出实现' {
+            description 'output、player、sample_player 共用实现，各实例独占音轨、转换器、软件增益与 drain 状态'
+            metadata { source 'components/lua_modules/lua_module_audio/src/audio_output.c; components/lua_modules/lua_module_audio/src/audio_converter.c' }
+          }
+        }
+      }
+    }
+  }
+
+  build_support = group 'build_support/' {
+    description '构建主机上的生成与资源同步组件'
+    metadata { source 'components/build_support/' }
+    skill_builder = build_tool 'skill_builder' {
+      description '收集组件 Skills 并同步到 SYSTEM 暂存目录'
+      metadata { source 'components/build_support/skill_builder/' }
+    }
+    lua_module_builder = build_tool 'lua_module_builder' {
+      description '同步 Lua 库、模块资源；生成模块文档与测试 Skill'
+      metadata { source 'components/build_support/lua_module_builder/' }
+    }
+  }
+  compat = group 'compat/' {
+    description '构建期外部依赖覆盖；不表示设备上的常驻服务'
+    metadata { source 'components/compat/' }
+    esp_video = component 'esp_video' {
+      description '临时覆盖外部 esp_video，清单委托 tda-2030/claw_video'
+      metadata { source 'components/compat/esp_video/idf_component.yml' }
+    }
+    fatfs_time = component 'fatfs_time' {
+      description '链接期替换 FATFS get_fattime，避免在卷锁内获取 newlib TZ/ENV 锁'
+      metadata { source 'components/compat/fatfs_time/' }
+    }
+  }
+}

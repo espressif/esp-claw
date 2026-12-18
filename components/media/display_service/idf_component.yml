@@ -1,0 +1,10 @@
+## IDF Component Manager Manifest File
+dependencies:
+  espressif/esp_lvgl_adapter:
+    version: "*"
+    # The linux target builds the headless service instead of the panel adapter.
+    rules:
+      - if: "target != linux"
+  lvgl/lvgl:
+    version: ^9.5.0,<9.6.0
+    public: true

@@ -1,0 +1,95 @@
+menu "Lua runtime budgets"
+    config CLAW_LUA_MAX_JOBS
+        int "Retained jobs"
+        range 2 64
+        default 16
+    config CLAW_LUA_MAX_CONCURRENT
+        int "Concurrent ordinary jobs (plus one reserved router job)"
+        range 1 16
+        default 4
+    config CLAW_LUA_MAX_SCRIPT_BYTES
+        int "Maximum script source bytes"
+        range 1024 262144
+        default 65536
+    config CLAW_LUA_MAX_ARGS_BYTES
+        int "Maximum encoded argument bytes"
+        range 1024 262144
+        default 65536
+    config CLAW_LUA_MAX_VM_BYTES
+        int "Lua allocation budget shared by a job and its children"
+        range 32768 4194304
+        default 4194304 if SPIRAM
+        default 524288
+        help
+            Caps one job family's Lua heap and native buffers so a runaway script fails alone
+            instead of exhausting memory shared with the agent, network and drivers.
+    config CLAW_LUA_MAX_RESULT_BYTES
+        int "Maximum encoded result bytes"
+        range 1024 262144
+        default 131072
+    config CLAW_LUA_INLINE_RESULT_BYTES
+        int "Maximum inline result bytes (larger values become file references)"
+        range 512 65536
+        default 65536 if SPIRAM
+        default 16384
+        help
+            A larger result is written to a temporary file that the Agent must read back in
+            extra tool rounds. With PSRAM, the larger buffer fits a batch of module documents.
+    config CLAW_LUA_LOG_BYTES
+        int "Log ring bytes per job"
+        range 512 65536
+        default 4096
+        help
+            Also bounds the output kept for jobs submitted with capture_output, such as Agent
+            tool calls: half for the first bytes and half for the newest.
+    config CLAW_LUA_RESULT_STORAGE_BYTES
+        int "Temporary result file quota"
+        range 4096 16777216
+        default 262144
+    config CLAW_LUA_RESULT_TTL_SECONDS
+        int "Temporary result lifetime in seconds"
+        range 1 86400
+        default 600
+    config CLAW_LUA_DEFAULT_TIMEOUT_MS
+        int "Default execution deadline in milliseconds"
+        range 100 3600000
+        default 60000
+    config CLAW_LUA_MAX_NESTED_DEPTH
+        int "Maximum child job depth"
+        range 1 16
+        default 4
+    config CLAW_LUA_TASK_STACK_BYTES
+        int "Lua job task stack bytes"
+        range 8192 65536
+        default 16384
+    config CLAW_LUA_MAX_OPEN_FILES
+        int "Files opened through Lua io at once, across all jobs"
+        range 1 16
+        default 4
+        help
+            Each open file holds a filesystem file slot and its cache outside the Lua
+            allocation budget. When the limit is reached, the opening VM collects
+            garbage once to close unreachable handles; if no slot frees up, the open
+            fails like an operating system reporting "Too many open files".
+    config CLAW_LUA_NATIVE_RESERVE_BYTES
+        int "Free memory kept for the system when Lua allocates native buffers"
+        range 0 4194304
+        default 524288 if SPIRAM
+        default 65536
+        help
+            Large native buffers such as image frames live outside the Lua allocation
+            budget. An allocation that would leave less free memory than this in the
+            requested heap is refused, so a script runs out of memory before the
+            network, display and agent do. Before refusing, the allocating VM collects
+            garbage once to release buffers held by unreachable objects.
+endmenu
+
+menu "Lua runtime output"
+    config CLAW_LUA_CONSOLE_OUTPUT
+        bool "Write Lua print and warn output to the console"
+        default y
+        help
+            Like standard Lua, print writes to stdout and warn writes to stderr.
+            Disable this to keep script output only in the per-job log ring,
+            for example when chatty background Apps would occupy the UART.
+endmenu

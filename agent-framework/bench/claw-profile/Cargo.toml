@@ -1,0 +1,17 @@
+[package]
+name = "claw-profile"
+authors = ["Finn(Ziheng) Sheng <zsheng2@ncsu.edu>", "Finn(Ziheng) Sheng <robcholz00@gmail.com>"]
+version = "0.1.0"
+edition = "2021"
+description = "Profiling utilities and common heap metrics for Claw workloads"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = []
+dhat-heap = ["dep:dhat"]
+
+[target.'cfg(not(target_os = "espidf"))'.dependencies]
+dhat = { version = "0.3.3", optional = true }

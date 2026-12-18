@@ -7,6 +7,7 @@
 #include <string.h>
 #include <inttypes.h>
 #include <math.h>
+#include <sys/cdefs.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_check.h"
@@ -264,11 +265,16 @@ static int uac_codec_try_enable(uac_codec_t *codec, bool enable)
     return ESP_CODEC_DEV_OK;
 }
 
-static int uac_codec_open(const audio_codec_if_t *h, void *cfg, int cfg_size)
+static uac_codec_t *codec_from_base(const audio_hw_base_t *h)
+{
+    return h ? __containerof(h, uac_codec_t, base.hw_base) : NULL;
+}
+
+static int uac_codec_open(const audio_hw_base_t *h, void *cfg, int cfg_size)
 {
     (void)cfg;
     (void)cfg_size;
-    uac_codec_t *codec = (uac_codec_t *)h;
+    uac_codec_t *codec = codec_from_base(h);
 
     if (codec == NULL) {
         return ESP_CODEC_DEV_INVALID_ARG;
@@ -277,9 +283,9 @@ static int uac_codec_open(const audio_codec_if_t *h, void *cfg, int cfg_size)
     return ESP_CODEC_DEV_OK;
 }
 
-static bool uac_codec_is_open(const audio_codec_if_t *h)
+static bool uac_codec_is_open(const audio_hw_base_t *h)
 {
-    const uac_codec_t *codec = (const uac_codec_t *)h;
+    const uac_codec_t *codec = codec_from_base(h);
     return codec != NULL && codec->is_open;
 }
 
@@ -294,9 +300,10 @@ static int uac_codec_enable(const audio_codec_if_t *h, bool enable)
     return uac_codec_try_enable(codec, enable);
 }
 
-static int uac_codec_set_fs(const audio_codec_if_t *h, esp_codec_dev_sample_info_t *fs)
+static int uac_codec_set_fs(const audio_hw_base_t *h, esp_codec_dev_sample_info_t *fs, esp_codec_dev_type_t type)
 {
-    uac_codec_t *codec = (uac_codec_t *)h;
+    (void)type;
+    uac_codec_t *codec = codec_from_base(h);
 
     if (codec == NULL || fs == NULL) {
         return ESP_CODEC_DEV_INVALID_ARG;
@@ -305,55 +312,57 @@ static int uac_codec_set_fs(const audio_codec_if_t *h, esp_codec_dev_sample_info
     return ESP_CODEC_DEV_OK;
 }
 
-static int uac_codec_mute(const audio_codec_if_t *h, bool mute)
+/* UAC exposes one volume and mute control per stream, so channel masks apply to the whole stream. */
+static int uac_codec_mute(const audio_codec_if_t *h, int ch_mask, bool mute)
 {
+    (void)ch_mask;
     uac_codec_t *codec = (uac_codec_t *)h;
 
-    if (codec == NULL || codec->dev_handle == NULL || codec->config.is_input) {
+    if (codec == NULL || codec->dev_handle == NULL) {
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
     return uac_host_device_set_mute(codec->dev_handle, mute);
 }
 
-static int uac_codec_set_vol(const audio_codec_if_t *h, float db)
+static int uac_codec_set_out_vol(const audio_codec_if_t *h, int ch_mask, float db)
 {
+    (void)ch_mask;
     uac_codec_t *codec = (uac_codec_t *)h;
 
-    if (codec == NULL || codec->dev_handle == NULL || codec->config.is_input) {
+    if (codec == NULL || codec->dev_handle == NULL) {
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
     return uac_host_device_set_volume(codec->dev_handle, out_db_to_percent(db));
 }
 
-static int uac_codec_set_mic_gain(const audio_codec_if_t *h, float db)
+static int uac_codec_set_mic_gain(const audio_codec_if_t *h, int ch_mask, float db)
 {
+    (void)ch_mask;
     uac_codec_t *codec = (uac_codec_t *)h;
 
-    if (codec == NULL || codec->dev_handle == NULL || !codec->config.is_input) {
+    if (codec == NULL || codec->dev_handle == NULL) {
         return ESP_CODEC_DEV_NOT_SUPPORT;
     }
     return uac_host_device_set_volume(codec->dev_handle, mic_volume_db_to_percent(db));
 }
 
-static int uac_codec_set_mic_channel_gain(const audio_codec_if_t *h, uint16_t channel_mask, float db)
-{
-    (void)h;
-    (void)channel_mask;
-    (void)db;
-    return ESP_CODEC_DEV_NOT_SUPPORT;
-}
+static const audio_hw_adc_if_t s_uac_adc_if = {
+    .ops = {
+        .enable = uac_codec_enable,
+        .mute = uac_codec_mute,
+        .set_vol = uac_codec_set_mic_gain,
+    },
+};
 
-static int uac_codec_mute_mic(const audio_codec_if_t *h, bool mute)
-{
-    uac_codec_t *codec = (uac_codec_t *)h;
+static const audio_hw_dac_if_t s_uac_dac_if = {
+    .ops = {
+        .enable = uac_codec_enable,
+        .mute = uac_codec_mute,
+        .set_vol = uac_codec_set_out_vol,
+    },
+};
 
-    if (codec == NULL || codec->dev_handle == NULL || !codec->config.is_input) {
-        return ESP_CODEC_DEV_NOT_SUPPORT;
-    }
-    return uac_host_device_set_mute(codec->dev_handle, mute);
-}
-
-static int uac_codec_set_reg(const audio_codec_if_t *h, int reg, int value)
+static int uac_codec_set_reg(const audio_hw_base_t *h, int reg, int value)
 {
     (void)h;
     (void)reg;
@@ -361,9 +370,9 @@ static int uac_codec_set_reg(const audio_codec_if_t *h, int reg, int value)
     return ESP_CODEC_DEV_NOT_SUPPORT;
 }
 
-static int uac_codec_get_reg(const audio_codec_if_t *h, int reg, int *value)
+static int uac_codec_get_reg(const audio_hw_base_t *h, int reg, int *value)
 {
-    uac_codec_t *codec = (uac_codec_t *)h;
+    uac_codec_t *codec = codec_from_base(h);
 
     if (codec == NULL || value == NULL) {
         return ESP_CODEC_DEV_INVALID_ARG;
@@ -388,14 +397,14 @@ static int uac_codec_get_reg(const audio_codec_if_t *h, int reg, int *value)
     }
 }
 
-static void uac_codec_dump_reg(const audio_codec_if_t *h)
+static void uac_codec_dump_reg(const audio_hw_base_t *h)
 {
     (void)h;
 }
 
-static int uac_codec_close(const audio_codec_if_t *h)
+static int uac_codec_close(const audio_hw_base_t *h)
 {
-    uac_codec_t *codec = (uac_codec_t *)h;
+    uac_codec_t *codec = codec_from_base(h);
 
     if (codec == NULL) {
         return ESP_CODEC_DEV_INVALID_ARG;
@@ -534,22 +543,21 @@ static const audio_codec_if_t *uac_codec_new_codec_if(const uac_codec_config_t *
         return NULL;
     }
 
-    codec->base.open = uac_codec_open;
-    codec->base.is_open = uac_codec_is_open;
-    codec->base.enable = uac_codec_enable;
-    codec->base.set_fs = uac_codec_set_fs;
-    codec->base.mute = uac_codec_mute;
-    codec->base.set_vol = uac_codec_set_vol;
-    codec->base.set_mic_gain = uac_codec_set_mic_gain;
-    codec->base.set_mic_channel_gain = uac_codec_set_mic_channel_gain;
-    codec->base.mute_mic = uac_codec_mute_mic;
-    codec->base.set_reg = uac_codec_set_reg;
-    codec->base.get_reg = uac_codec_get_reg;
-    codec->base.dump_reg = uac_codec_dump_reg;
-    codec->base.close = uac_codec_close;
+    codec->base.hw_base.open = uac_codec_open;
+    codec->base.hw_base.is_open = uac_codec_is_open;
+    codec->base.hw_base.set_fs = uac_codec_set_fs;
+    codec->base.hw_base.set_reg = uac_codec_set_reg;
+    codec->base.hw_base.get_reg = uac_codec_get_reg;
+    codec->base.hw_base.dump_reg = uac_codec_dump_reg;
+    codec->base.hw_base.close = uac_codec_close;
+    if (config->is_input) {
+        codec->base.adc_if = &s_uac_adc_if;
+    } else {
+        codec->base.dac_if = &s_uac_dac_if;
+    }
     codec->config = *config;
     codec->dev_type = config->is_input ? ESP_CODEC_DEV_TYPE_IN : ESP_CODEC_DEV_TYPE_OUT;
-    codec->base.open(&codec->base, NULL, 0);
+    codec->base.hw_base.open(&codec->base.hw_base, NULL, 0);
 
     return &codec->base;
 }

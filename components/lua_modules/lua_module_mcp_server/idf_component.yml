@@ -1,0 +1,13 @@
+dependencies:
+  settings:
+    path: ../../foundation/settings
+  claw_utils:
+    path: ../../foundation/claw_utils
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime
+  lua_module_app:
+    path: ../lua_module_app
+  mcp_mdns:
+    path: ../../network/mcp_mdns
+  mcp_protocol:
+    path: ../../network/mcp_protocol

@@ -115,13 +115,13 @@ static void motion_update_display_box(motion_detect_handle_t handle,
     }
 
     handle->state.x1 = motion_smooth_box_edge(handle->state.x1, result->raw_x1,
-                                               config->box_deadband, config->box_snap_threshold);
+                                              config->box_deadband, config->box_snap_threshold);
     handle->state.y1 = motion_smooth_box_edge(handle->state.y1, result->raw_y1,
-                                               config->box_deadband, config->box_snap_threshold);
+                                              config->box_deadband, config->box_snap_threshold);
     handle->state.x2 = motion_smooth_box_edge(handle->state.x2, result->raw_x2,
-                                               config->box_deadband, config->box_snap_threshold);
+                                              config->box_deadband, config->box_snap_threshold);
     handle->state.y2 = motion_smooth_box_edge(handle->state.y2, result->raw_y2,
-                                               config->box_deadband, config->box_snap_threshold);
+                                              config->box_deadband, config->box_snap_threshold);
 }
 
 static bool motion_state_update(motion_detect_handle_t handle,
@@ -285,8 +285,8 @@ static esp_err_t motion_normalize_config(motion_detect_config_t *config, int fra
         config->roi_height = frame_height;
     }
     if (config->roi_x < 0 || config->roi_y < 0 || config->roi_width <= 0 || config->roi_height <= 0 ||
-        config->roi_x > frame_width - config->roi_width || config->roi_y > frame_height - config->roi_height ||
-        config->block_hit_pixels > config->block_size * config->block_size) {
+            config->roi_x > frame_width - config->roi_width || config->roi_y > frame_height - config->roi_height ||
+            config->block_hit_pixels > config->block_size * config->block_size) {
         ESP_LOGE(TAG, "invalid config: roi=%d,%d %dx%d frame=%dx%d block_size=%d block_hit_pixels=%d",
                  config->roi_x, config->roi_y, config->roi_width, config->roi_height, frame_width, frame_height,
                  config->block_size, config->block_hit_pixels);
@@ -395,18 +395,18 @@ extern "C" void motion_detect_close(motion_detect_handle_t handle)
 }
 
 extern "C" esp_err_t motion_detect_process_rgb565(motion_detect_handle_t handle,
-                                                    const uint8_t *data,
-                                                    size_t bytes,
-                                                    int width,
-                                                    int height,
-                                                    const motion_detect_config_t *input_config,
-                                                    motion_detect_result_t *out_result)
+                                                  const uint8_t *data,
+                                                  size_t bytes,
+                                                  int width,
+                                                  int height,
+                                                  const motion_detect_config_t *input_config,
+                                                  motion_detect_result_t *out_result)
 {
     if (handle == nullptr || data == nullptr || input_config == nullptr || out_result == nullptr ||
-        width <= 0 || height <= 0 || width > UINT16_MAX || height > UINT16_MAX ||
-        (size_t)width > SIZE_MAX / (size_t)height ||
-        (size_t)width * (size_t)height > SIZE_MAX / sizeof(uint16_t) ||
-        bytes < (size_t)width * (size_t)height * sizeof(uint16_t)) {
+            width <= 0 || height <= 0 || width > UINT16_MAX || height > UINT16_MAX ||
+            (size_t)width > SIZE_MAX / (size_t)height ||
+            (size_t)width * (size_t)height > SIZE_MAX / sizeof(uint16_t) ||
+            bytes < (size_t)width * (size_t)height * sizeof(uint16_t)) {
         ESP_LOGE(TAG, "invalid process input: handle=%p data=%p config=%p out=%p size=%dx%d bytes=%zu",
                  (void *)handle, (void *)data, (void *)input_config, (void *)out_result, width, height, bytes);
         return ESP_ERR_INVALID_ARG;

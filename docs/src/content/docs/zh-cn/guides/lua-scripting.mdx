@@ -1,0 +1,73 @@
+---
+title: Lua 脚本入门
+description: 在 ESP-Claw 上通过 Lua 编写、发现、调试并持久化设备自动化与业务工作流。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Lua 是 ESP-Claw 连接设备硬件、原生服务与 AI 推理的统一脚本层。Agent 模型工具（`lua_exec` / `lua_run` / `lua_jobs`）、Event Router 的 `run_script` 动作、独立设备 App 以及串口控制台均运行在同一个原生 Lua 5.5 运行时之上。
+
+## 脚本的几种运行方式
+
+| 入口 | 适用场景 | 生命周期与特点 |
+| --- | --- | --- |
+| **`lua_exec`**（模型工具） | 短脚本、即时查询与文件读写 | 同步等待返回结果与 `print` 输出，异步等待期间不阻塞其他会话 |
+| **`lua_run`**（模型工具） | 长时间监控、屏幕 UI 或后台采集 | 立即返回 `job_id`，完成后将结果交付发起它的 Agent；支持 `exclusive` 独占与 `replace` 替换 |
+| **Event Router `run_script`** | 传感器触发、快捷命令、开机自启 | 无需唤醒大模型，按规则本地确定性执行 |
+| **设备 App** | 带 `launcher.json` 的独立交互应用 | 由 Launcher 或 MCP 启动与停止 |
+| **串口 Console** | 开发者现场调试 | 使用 `lua exec` / `lua run` / `lua jobs` 命令 |
+
+## 第一步：发现可用模块与文档
+
+不要仅凭记忆猜测模块名称——固件实际注册的模块取决于编译期 Kconfig 与板级支持。在任意脚本或 `lua_exec` 中执行：
+
+```lua
+return require("runtime").modules()
+```
+
+返回列表中每一项包含 `name`、`kind`，若打包了文档还包含 `documentation` 路径。可以直接用 `sh` 读取设备内置的最新 API 文档：
+
+```lua
+for _, m in ipairs(require("runtime").modules()) do
+  if m.name == "storage" then
+    return require("sh").run("cat " .. m.documentation)
+  end
+end
+```
+
+## 第二步：使用可写路径与标准库
+
+可写文件始终放在 DATA 根目录下，切勿写死 `/fatfs`（DATA 可能是 Flash 分区，也可能是 SD 卡挂载点）。固件内置库和只读脚本位于 SYSTEM 根（`/system`）：
+
+```lua
+local storage = require("storage")
+local path = storage.join_path(storage.get_root_dir(), "scripts/hello.lua")
+
+local file <close> = assert(io.open(path, "wb"))
+assert(file:write("return { message = 'hello from lua' }") and file:close())
+
+return path
+```
+
+- 读写文件使用标准库 `io.open`、删除与重命名使用 `os.remove` / `os.rename`；FAT 上 `os.rename` 不会覆盖已存在目标，覆盖写入时请先写临时文件、删除旧文件后再重命名。
+- 目录探测、递归删除与剩余空间使用 `require("storage")`（`exists`、`stat`、`mkdir`、`listdir`、`remove_tree`、`get_free_space`）。
+- 操作硬件句柄（GPIO、I2C、串口等）或正则对象时，优先使用 `<close>` 变量确保异常退出时及时释放资源。
+
+## 第三步：返回结果、日志与语法校验
+
+- **返回值与错误**：用 `return` 返回结构化表或基本类型（`return false` 也是有效返回值）；运行期错误约定返回 `nil, {code = "...", message = "..."}`。
+- **`print` 与 `warn`**：仅用于进度和诊断输出，不要用 `print` 传递大块结构化数据；结果超过内联上限时，运行时会自动将其保存为带访问作用域的结果文件引用。
+- **零副作用校验**：运行前可用 `runtime.check({path = path})` 或 `runtime.check({code = "..."})` 仅做语法编译检查。
+- **单元自测**：可使用 `require("agent_test").run(...)` 在隔离环境中通过模块替身（mock）验证脚本逻辑。
+
+```lua
+return require("agent_test").run({
+  code = "return args.a + require('sensor').value",
+  modules = { sensor = { value = 3 } },
+  cases = { { args = { a = 2 }, expected = 5 } },
+})
+```
+
+<Aside type="tip">
+  完整模型工具参数、高危操作审批流程、Lua 5.5 标准库限制与资源预算请查阅 [Lua 运行时与工具规格](@lang/reference/lua/runtime) 与 [模块 API 参考](@lang/reference/lua/modules/)。
+</Aside>
