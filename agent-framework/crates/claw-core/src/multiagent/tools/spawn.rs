@@ -69,17 +69,25 @@ impl SpawnSubagentTool {
             ok: true,
         };
         let control = Arc::clone(&self.control);
+        // Keep a cloned receiver until delivery into the parent's context so cancellation
+        // still closes the channel while CompletedPendingDelivery remains visible to watch/list.
+        let rx_completion = result.clone();
+        let rx_keepalive = result;
         let completion = Box::pin(async move {
-            let result = result.recv().await.map_err(|_| {
+            let result = rx_completion.recv().await.map_err(|_| {
                 ToolError::InvokeRejected("subagent result channel closed".to_owned())
             })?;
-            control.acknowledge_delivery(child);
             Ok(ToolOutput {
                 content: result.text(),
                 ok: result.ok(),
             })
         });
-        Ok(DetachedTool::new(accepted, completion))
+        Ok(
+            DetachedTool::new(accepted, completion).with_on_delivered(move || {
+                control.acknowledge_delivery(child);
+                drop(rx_keepalive);
+            }),
+        )
     }
 }
 

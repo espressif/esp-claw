@@ -287,6 +287,7 @@ local ok, err = pcall(function()
             "expected error containing " .. needle .. ", got " .. tostring(message))
     end
     rejects(function() lvgl.label(root, { txt = "typo" }) end, "label has unknown option 'txt'")
+    rejects(function() lvgl.label(root, { text_color = "#ffffff" }) end, "put style properties inside opts.style")
     rejects(function() lvgl.slider(root, { text = "no" }) end, "slider has unknown option 'text'")
     rejects(function() lvgl.label(root, { [1] = "positional" }) end, "unknown option '1'")
     rejects(function() lvgl.object(root, { w = 0 }) end, "'w' must be positive")

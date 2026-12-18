@@ -208,6 +208,25 @@ static int stop_app(lua_State *L)
     return 1;
 }
 
+static int status_app(lua_State *L)
+{
+    const char *job_id = checked_text(L, 1);
+    if (!desktop_control_allowed(L)) {
+        return claw_lua_module_error(L, "denied", "Desktop App control is not allowed from this context");
+    }
+    char *json = NULL;
+    esp_err_t err = claw_app_service_status(claw_lua_module_context(L, "app"), job_id,
+                                            claw_app_service_desktop_context(), &json);
+    if (err != ESP_OK) {
+        const char *code = err == ESP_ERR_NOT_FOUND ? "not_found"
+                           : err == ESP_ERR_INVALID_ARG ? "invalid_job"
+                           : "status_failed";
+        return claw_lua_module_error(L, code, esp_err_to_name(err));
+    }
+    claw_lua_json_push_owned(L, json);
+    return 1;
+}
+
 static int send_command(lua_State *L)
 {
     const char *app = checked_text(L, 1), *command = checked_text(L, 2);
@@ -284,8 +303,9 @@ static int command_result(lua_State *L)
 static int package_open(lua_State *L)
 {
     static const luaL_Reg functions[] = {{"publish", package_publish}, {"remove", package_remove},
-        {"list", list_apps}, {"start", start_app}, {"stop", stop_app}, {"send_command", send_command},
-        {"receive_command", receive_command}, {"reply", reply_command}, {"command_result", command_result}, {NULL, NULL}
+        {"list", list_apps}, {"start", start_app}, {"stop", stop_app}, {"status", status_app},
+        {"send_command", send_command}, {"receive_command", receive_command}, {"reply", reply_command},
+        {"command_result", command_result}, {NULL, NULL}
     };
     luaL_newlib(L, functions);
     return 1;

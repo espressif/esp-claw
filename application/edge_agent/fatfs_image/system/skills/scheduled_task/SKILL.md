@@ -13,7 +13,7 @@ Use `lua_exec` with `{CUR_SKILL_DIR}/scripts/add_scheduled_task.lua`. Explain th
 
 ### On-screen reminder every weekday
 
-The bundled screen action uses LVGL and the system font. `display_ms` is 1–20000 (default 3000). Pass the JSON below as the top-level `lua_exec` arguments object (`path`, `args`, and `timeout_ms` are top-level siblings — do not nest `path` inside `args` and do not pass `code`):
+The bundled screen action uses LVGL and the system font. `display_ms` is 1–20000 (default 3000), and optional `sound` is a boolean (default `false` silent; `true` plays a short chime when audio output is available). Pass the JSON below as the top-level `lua_exec` arguments object (`path`, `args`, and `timeout_ms` are top-level siblings — do not nest `path` inside `args` and do not pass `code`):
 
 ```json
 {"path":"{CUR_SKILL_DIR}/scripts/add_scheduled_task.lua","args":{"task_id":"weekday_water","kind":"cron","cron_expr":"30 8 * * mon-fri","mode":"run_script","script_path":"{CUR_SKILL_DIR}/scripts/screen_reminder.lua","script_args":{"text":"该喝水了","display_ms":3000},"script_timeout_ms":12000},"timeout_ms":60000}
@@ -49,4 +49,4 @@ Report creation only when the script returns `status="saved"`. Use the returned 
 
 ## List or change
 
-Use `require("scheduler")` in `lua_exec` for `list()`, `get(id)`, `pause(id)`, and `resume(id)`. To remove a task, use `lua_exec` with `{CUR_SKILL_DIR}/scripts/remove_scheduled_task.lua` and `{"task_id": "..."}`. It removes the task's dedicated `<task_id>_notify` or `<task_id>_run` rule and keeps shared rules. Report success only when `status="removed"`; if an error has `schedule_removed=true`, report the `failed_rule_ids` that remain.
+Use `require("scheduler")` in `lua_exec` for `list()`, `get(id)`, `pause(id)`, and `resume(id)`. When changing a reminder's schedule or mute/sound preference, update the scheduled task and its `script_args` / router rule in place rather than only updating memory notes. To remove a task, use `lua_exec` with `{CUR_SKILL_DIR}/scripts/remove_scheduled_task.lua` and `{"task_id": "..."}`. It removes the task's dedicated `<task_id>_notify` or `<task_id>_run` rule and keeps shared rules. Report success only when `status="removed"`; if an error has `schedule_removed=true`, report the `failed_rule_ids` that remain.

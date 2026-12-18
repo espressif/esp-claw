@@ -46,7 +46,7 @@ Build LVGL widget interfaces through `local lvgl = require("lvgl")`.
 
 ## Common Widget Options
 
-Every widget constructor `lvgl.<widget>(parent, opts?)` separates geometry/layout/events from styles:
+Every widget constructor `lvgl.<widget>(parent, opts?)` separates geometry/layout/events from styles (put all style properties such as `text_color`, `text_align`, `bg_color` inside `style = { ... }`, never at top level):
 
 - **Geometry & Hit Area**:
   - `x`, `y` (integer pixels, offsets when `align` is set).
@@ -58,7 +58,7 @@ Every widget constructor `lvgl.<widget>(parent, opts?)` separates geometry/layou
   - A style property table (`style = { bg_color = "#1e202b", radius = 8 }`),
   - A mixed array applied in order (`style = { card_style, { bg_color = "#ec4141" } }`),
   - A selector map (`style = { main = { bg_color = "#222" }, ["indicator:checked"] = { bg_color = "#43e98b" }, ["pressed"] = { opa = 200 } }`).
-- **Layout & Scroll**: `flex`, `grid`, `grid_cell`, `scroll`.
+- **Layout & Scroll**: `flex`, `grid`, `grid_cell`, `scroll` (`{ dir = "ver"|"hor"|"all"|"none", scrollbar = "auto"|"on"|"off"|"active" }`, not `{ y = true }`).
 - **Flags, States & Events**: `flags = { hidden = false, clickable = true, ... }`, `states = { checked = true }`, `on = { clicked = fn, value_changed = fn }`.
 
 ## Styling & Selectors

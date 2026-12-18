@@ -360,8 +360,13 @@ class EdgeAgent:
                 turn.device_duration_ms = message['timestamp_ms'] - device_start
                 break
         else:
-            self.cancel(session)
             turn.ended = 'timeout'
+            turn.duration_ms = (time.monotonic() - started) * 1000
+            try:
+                self.cancel(session)
+            except (WebSocketException, OSError, DeviceError) as err:
+                # Preserve the timeout outcome even when the device stops answering cancel.
+                turn.disconnect = f'cancel failed: {type(err).__name__}: {err}'
 
     def burst(self, session: str, messages: list[str], interval_s: float, timeout_s: float) -> BurstEvents:
         """Send messages without waiting for replies while probing /api/status once per poll."""

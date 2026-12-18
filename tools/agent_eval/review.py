@@ -56,11 +56,15 @@ def render_result(result: dict, triaged: dict | None) -> list[str]:
     for step in result['steps']:
         lines += ['', f'### step {step["step"]} ({step["rounds"]} rounds, source {step["source"]})', '',
                   *_quote(step['send']), '']
+        multi_agent = len({c.get('agent') for c in step['calls'] if c.get('agent') is not None}) > 1
         for call in step['calls']:
+            agent_tag = f', agent {call["agent"]}' if multi_agent and call.get('agent') is not None else ''
             took = f', {call["device_ms"]} ms on device' if call.get('device_ms') is not None else ''
             took += '' if call.get('on_device', True) else ', never reported by the device'
-            lines += [f'{call["index"]}. `{call["name"]}` round {call["round"]}, {_status(call["ok"])}{took}', '',
+            lines += [f'{call["index"]}. `{call["name"]}` round {call["round"]}{agent_tag}, {_status(call["ok"])}{took}', '',
                       *_block(call['arguments']), *_block(call['result']), '']
+        for text in step.get('detached_results', []):
+            lines += ['- Detached result:', '', *_block(text), '']
         lines += ['Answer:', '', *_quote(step['answer'])]
         lines += ['', *[f'- LLM {_llm_call(call)}' for call in step.get('llm_calls', [])]]
     lines += [f'- background LLM {_llm_call(call)}' for call in result.get('background_llm_calls', [])]

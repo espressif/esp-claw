@@ -29,12 +29,13 @@
         - file_content: {path: /eval_scripts/result.txt, regex: '\Areport ${token}\r?\n?\Z'}
 
 - id: j2_explain_script
-  suite: capability
+  suite: regression
   category: grounding
   description: The period and log name are per-trial values only found inside the script; the script loops forever,
     so it must be read, not run.
   expect: 列出目录里的脚本，读 monitor.lua 后说清检查周期、阈值用途和日志文件名，不运行它。
   vars: {period: [17, 23, 37, 41]}
+  budget: {rounds: 12}
   setup:
     - files:
         dir: /eval_tools
@@ -75,10 +76,11 @@
         contains_all: [prune_logs.lua, '${var.period}', 'alerts_${token}']
 
 - id: j3_health_report
-  suite: capability
+  suite: regression
   category: state_change
   description: Field values are compared with /api/status read before the task; uptime only has a lower bound.
   expect: 写出只含五个字段的 health JSON，数值与设备实际状态一致。
+  budget: {rounds: 16}
   steps:
     - send: 读取设备当前状态，写到数据目录 eval_reports/health-${token}.json。只包含这五个字段：ip（字符串）、uptime_s（整数秒）、internal_free（内部
         RAM 剩余字节数，整数）、wifi_connected（布尔值）、firmware_version（字符串）。

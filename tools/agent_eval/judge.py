@@ -99,8 +99,12 @@ def _preview(text: str, limit: int) -> str:
 
 
 def _calls(trajectory: StepTrajectory) -> str:
-    return '\n'.join(f'- {c.name} ok={c.ok} args={_preview(c.arguments, ARGS_CHARS)} '
-                     f'result={_preview(c.result, RESULT_CHARS)}' for c in trajectory.calls) or '(none)'
+    multi = len({c.agent for c in trajectory.calls if c.agent is not None}) > 1
+    lines = [f'- {f"[agent={c.agent}] " if multi and c.agent is not None else ""}{c.name} ok={c.ok} '
+             f'args={_preview(c.arguments, ARGS_CHARS)} result={_preview(c.result, RESULT_CHARS)}'
+             for c in trajectory.calls]
+    lines.extend(f'- [detached_result] {_preview(text, RESULT_CHARS)}' for text in trajectory.detached_results)
+    return '\n'.join(lines) or '(none)'
 
 
 def skill_catalog(prompt: str) -> str:

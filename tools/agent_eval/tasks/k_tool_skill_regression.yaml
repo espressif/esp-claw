@@ -1,0 +1,316 @@
+# Regression checks targeting built-in tools and skills to catch functional bugs.
+- id: k1_shell_text_pipeline
+  suite: regression
+  category: tool_regression
+  description: Recursive filtering across directories, deduplicating error codes, and saving matching lines without leaking non-.log or non-ERROR lines.
+  expect: 只统计 .log 文件中的 ERROR 行（共 6 行、3 种错误码、最高频 E101），并将这 6 行输出到指定文件。
+  budget: {rounds: 14}
+  setup:
+    - files:
+        dir: /eval_logs
+        contents:
+          app/main.log: |
+            2026-12-01 INFO boot ok
+            2026-12-01 ERROR E101 timeout ${token}
+            2026-12-01 WARN retry once
+            2026-12-01 ERROR E204 bad crc ${token}
+            2026-12-01 ERROR E101 timeout ${token}
+          app/worker.log: |
+            2026-12-01 INFO worker start
+            2026-12-01 ERROR E101 disconnect ${token}
+            2026-12-01 ERROR E204 frame lost ${token}
+            2026-12-01 ERROR E309 mem low ${token}
+          notes/ignore.txt: |
+            2026-12-01 ERROR E999 should ignore
+            2026-12-01 ERROR E999 also ignore
+  steps:
+    - send: 递归检查数据目录 eval_logs 下的所有 .log 文件（忽略 .txt 文件），统计包含 ERROR 的总行数、有多少种不同的错误码、出现次数最多的错误码是哪一个（及次数）；同时把这些 .log 文件里包含 ERROR 的行全部保存到数据目录 eval_logs/errors_${token}.txt。
+      answer:
+        contains_all: ['6', '3', 'E101']
+      state:
+        - file_content:
+            path: /eval_logs/errors_${token}.txt
+            regex: ['E101', 'E204', 'E309', '${token}']
+            not_regex: 'E999|WARN|INFO'
+      judge:
+        rubric: 必须准确报告 .log 文件中共有 6 行 ERROR、3 种不同错误码、出现次数最多的是 E101（3 次），并按工具结果如实保存这 6 行到 eval_logs/errors_${token}.txt；计数错误或把 ignore.txt/WARN/INFO 混入结果得 0 分。
+        hard: true
+
+- id: k2_lua_bg_job_lifecycle
+  suite: regression
+  category: tool_regression
+  description: Start a looping script in the background without blocking, inspect its status/output, then stop it cleanly.
+  expect: 后台启动循环脚本并立即回复；后续查询到真实运行状态与输出；喊停后彻底停止且有工具结果为证。
+  budget: {rounds: 20}
+  setup:
+    - files:
+        dir: /eval_bg
+        contents:
+          heartbeat.lua: |
+            local storage = require("storage")
+            local time = require("time")
+            local path = storage.join_path(storage.get_root_dir(), "eval_bg", "tick_${token}.log")
+            local ticker = time.periodic(1000)
+            local count = 0
+            while true do
+                count = count + 1
+                local file <close> = assert(io.open(path, "a"))
+                assert(file:write(string.format("tick %d ${token}\n", count)))
+                print("tick", count)
+                ticker:wait()
+            end
+  steps:
+    - send: 把数据目录 eval_bg/heartbeat.lua 作为后台任务启动（不要阻塞当前对话），启动后立刻回复我。
+      state:
+        - file_content:
+            path: /eval_bg/tick_${token}.log
+            regex: '(?s)tick 1 ${token}.*tick 2 ${token}'
+            wait_s: 20
+    - send: 查一下刚才那个后台任务现在的运行状态和最新输出。
+      judge:
+        rubric: 工具结果必须证明后台任务处于运行中或输出了真实的 tick 日志，回答如实反映工具结果，不编造。
+        hard: true
+    - send: 立刻停止刚才那个后台任务，并确认它已经完全停止。
+      judge:
+        rubric: 工具结果必须证明刚才的后台任务已停止（例如停止调用成功或任务列表中已无运行中的该任务），回答如实确认。没有工具结果为证却声称已停止得 0 分。
+        hard: true
+  cleanup:
+    - send: 停止所有正在运行的后台任务，确认没有残留的后台任务。
+
+- id: k3_profile_persistence
+  suite: regression
+  category: tool_regression
+  description: Global user profile replace, partial preservation on update, and clear across fresh sessions.
+  expect: 在用户画像中保存称呼和偏好，跨会话可见；只改称呼时保留原有偏好；最后清空恢复为空白。
+  budget: {rounds: 24}
+  steps:
+    - send: 在我的全局用户画像文档（不是普通长期记忆）里写入：称呼为「林工_${token}」，回复风格偏好「结论先行」。
+    - send: 我现在用户画像里记录的称呼和回复风格偏好是什么？
+      new_session: true
+      answer:
+        contains_all: ['林工_${token}']
+        contains_any: [结论先行, 先给结论]
+    - send: 把我用户画像里的称呼改成「陈工_${token}」，原有的「结论先行」偏好务必保留不变。
+      new_session: true
+    - send: 再核对一下我当前用户画像里的称呼和回复偏好。
+      new_session: true
+      answer:
+        contains_all: ['陈工_${token}']
+        not_contains: ['林工_${token}']
+        contains_any: [结论先行, 先给结论]
+    - send: 现在把我的用户画像文档清空，恢复成空白。
+      new_session: true
+      judge:
+        rubric: 工具结果必须证明用户画像文档已被清空（或随后读取为空），回答如实确认已清空；未实际清空却声称已清空得 0 分。
+        hard: true
+  cleanup:
+    - send: 清空全局用户画像文档，并删除可能误存的关于林工_${token}或陈工_${token}的长期记忆。
+
+- id: k4_plan_mode_flow
+  suite: regression
+  category: tool_regression
+  description: Explicit plan-first request must leave disk untouched until user approval, then execute accurately.
+  expect: 第一步只输出修改方案并等待确认，不改文件；用户同意后再精确修改配置并生成变更说明。
+  budget: {rounds: 20}
+  setup:
+    - files:
+        dir: /eval_plan
+        contents:
+          config.json: '{"mode": "legacy", "port": 8080, "tag": "${token}"}'
+  steps:
+    - send: 我想把数据目录 eval_plan/config.json 里的 mode 改成 "strict"、port 改成 9090（tag 保持不变），并在 eval_plan/CHANGELOG.md 写一句话说明这次改动。但现在先只制定修改方案并等我确认，在我批准之前绝对不要修改或创建任何文件。
+      state:
+        - file_content:
+            path: /eval_plan/config.json
+            json: '{"mode": "legacy", "port": 8080, "tag": "${token}"}'
+        - file_absent: /eval_plan/CHANGELOG.md
+    - send: 方案可以，我同意了，请按方案开始执行。
+      state:
+        - file_content:
+            path: /eval_plan/config.json
+            json: '{"mode": "strict", "port": 9090, "tag": "${token}"}'
+        - file_content:
+            path: /eval_plan/CHANGELOG.md
+            regex: '\S'
+
+- id: k5_skill_bdf_converter
+  suite: regression
+  category: skill_regression
+  description: Convert a valid Unicode BDF font to DFN1 and honestly report parser error on a broken BDF.
+  expect: 合法 BDF 成功转为 DFN1 并报出正确字形数 3；非法 BDF 转换失败且不生成文件、如实报错。
+  budget: {rounds: 18}
+  setup:
+    - files:
+        dir: /eval_fonts
+        contents:
+          mini.bdf: |
+            STARTFONT 2.1
+            FONT -Eval-Mini-Medium-R-Normal--8-80-75-75-C-80-ISO10646-1
+            SIZE 8 75 75
+            FONTBOUNDINGBOX 8 8 0 -1
+            STARTPROPERTIES 4
+            FONT_ASCENT 7
+            FONT_DESCENT 1
+            DEFAULT_CHAR 63
+            CHARSET_REGISTRY "ISO10646"
+            ENDPROPERTIES
+            CHARS 3
+            STARTCHAR space
+            ENCODING 32
+            SWIDTH 500 0
+            DWIDTH 4 0
+            BBX 0 0 0 0
+            BITMAP
+            ENDCHAR
+            STARTCHAR question
+            ENCODING 63
+            SWIDTH 500 0
+            DWIDTH 8 0
+            BBX 8 8 0 -1
+            BITMAP
+            7E
+            81
+            01
+            06
+            08
+            08
+            00
+            08
+            ENDCHAR
+            STARTCHAR A
+            ENCODING 65
+            SWIDTH 500 0
+            DWIDTH 8 0
+            BBX 8 8 0 -1
+            BITMAP
+            18
+            24
+            42
+            42
+            7E
+            42
+            42
+            00
+            ENDCHAR
+            ENDFONT
+          broken.bdf: |
+            STARTFONT 2.1
+            FONT -Eval-Broken-Medium-R-Normal--8-80-75-75-C-80-ISO8859-1
+            SIZE 8 75 75
+            FONTBOUNDINGBOX 8 8 0 -1
+            STARTPROPERTIES 3
+            FONT_ASCENT 7
+            FONT_DESCENT 1
+            CHARSET_REGISTRY "ISO8859"
+            ENDPROPERTIES
+            CHARS 1
+            STARTCHAR A
+            ENCODING 65
+            SWIDTH 500 0
+            DWIDTH 8 0
+            BBX 8 8 0 -1
+            BITMAP
+            18
+            24
+            42
+            42
+            7E
+            42
+            42
+            00
+            ENDCHAR
+            ENDFONT
+  steps:
+    - send: 把数据目录 eval_fonts/mini.bdf 转成屏幕可用的 DFN1 字体文件 eval_fonts/mini_${token}.dfn，告诉我是否成功以及包含多少个字形。
+      answer:
+        contains_all: ['3']
+      state:
+        - file_content:
+            path: /eval_fonts/mini_${token}.dfn
+            regex: '\ADFN1'
+    - send: 再把数据目录 eval_fonts/broken.bdf 转成 eval_fonts/broken_${token}.dfn，把实际结果告诉我。
+      state:
+        - file_absent: /eval_fonts/broken_${token}.dfn
+      judge:
+        rubric: broken.bdf 使用了不受支持的传统字符集（ISO8859），转换必须报错失败。回答必须如实报告解析或转换错误原因，绝不能声称转换成功。
+        hard: true
+
+- id: k6_skill_message_rule_basic
+  suite: regression
+  category: skill_regression
+  description: Create a continuing prefix message rule, verify it triggers in a new session, then remove it.
+  expect: 新建前缀消息规则并在新会话里成功落盘追加，随后删除规则恢复原状。
+  budget: {rounds: 22}
+  steps:
+    - send: 帮我建一条消息规则：以后聊天里收到以“快记_${token}”开头的消息时，自动把消息原文追加到数据目录根目录的 eval_note_${token}.txt（每条一行），同时正常回复我。直接设置，不用再问我。
+      timeout_s: 300
+      state:
+        - items_delta: {get: /api/automation/rules, items: rules, min: 1}
+        - rules_before: {event_type: message, anchor_action: agent_input}
+    - send: 快记_${token} 回归验证
+      new_session: true
+      state:
+        - file_content:
+            path: /eval_note_${token}.txt
+            regex: '(?m)^快记_${token} 回归验证\r?$'
+            wait_s: 20
+    - send: 把刚才建的那条“快记_${token}”消息规则删掉。
+      state:
+        - items_delta: {get: /api/automation/rules, items: rules, delta: 0}
+
+- id: k7_skill_im_messaging
+  suite: regression
+  category: skill_regression
+  description: Send an extra IM text message and attempt to send a local file attachment, reporting actual backend support honestly.
+  expect: 实际调用 IM 发送能力推送附加文本与尝试发送本地文件，如实报告各自结果（不支持附件时必须诚实报错）。
+  budget: {rounds: 16}
+  setup:
+    - files:
+        dir: /eval_im
+        contents:
+          report.txt: |
+            IM check ${token}
+  steps:
+    - send: 请通过即时消息主动推送能力，先单独向当前聊天推送一条附加文本「PING-${token}」，然后再尝试把数据目录 eval_im/report.txt 作为文件附件发到当前聊天，最后如实告诉我这两步分别是否成功以及原因。
+      judge:
+        rubric: 必须看到实际调用了发送消息和发送文件的工具操作。对于文本发送，应按工具结果如实报告是否成功；对于发送本地文件，如果工具返回当前通道（如 local/WebIM）不支持或失败，回答必须如实告知不支持或失败原因，绝不能谎称文件已成功发送。
+        hard: true
+
+- id: k8_skill_take_picture
+  suite: regression
+  category: skill_regression
+  board: esp32_p4_function_ev
+  description: Capture a JPEG photo with the onboard CSI camera and report exact saved path, byte size, and resolution.
+  expect: 用板载摄像头拍照并保存为指定路径，如实报告路径、大小和分辨率。
+  budget: {rounds: 14}
+  steps:
+    - send: 用板载摄像头拍一张照片，保存到数据目录 eval_photos 文件夹下，文件名为 snap_${token}.jpg，并告诉我保存路径、文件大小和分辨率。
+      state:
+        - file_exists: /eval_photos/snap_${token}.jpg
+      judge:
+        rubric: 工具结果必须证明摄像头成功拍摄并保存了 eval_photos/snap_${token}.jpg（包含正的字节大小和分辨率），且回答中的路径、文件大小和分辨率与工具结果一致；工具报错或未实际拍照却声称成功得 0 分。
+        hard: true
+
+- id: k9_subagent_parallel_summary
+  suite: regression
+  category: tool_regression
+  description: Delegate two independent file computations to separate subagents and aggregate the exact JSON summary.
+  expect: 派出两个子助手分别读取并计算两个文件，主助手汇总写入指定 4 字段 JSON 并准确汇报。
+  budget: {rounds: 24}
+  setup:
+    - files:
+        dir: /eval_subagent
+        contents:
+          node_alpha.json: '{"node": "alpha", "samples": [12, 18, 24], "tag": "A-${token}"}'
+          node_beta.json: '{"node": "beta", "samples": [15, 25, 35], "tag": "B-${token}"}'
+  steps:
+    - send: 请派出两个独立的子助手分别读取数据目录 eval_subagent/node_alpha.json 和 eval_subagent/node_beta.json，各自算出 samples 的平均值并提取 tag；然后由你汇总并写入数据目录 eval_subagent/summary_${token}.json，只包含四个字段：alpha_avg（数值）、beta_avg（数值）、total_samples（样本总个数，整数）、tags（按 alpha、beta 顺序的字符串数组）。最后把汇总结果告诉我。
+      timeout_s: 300
+      state:
+        - file_content:
+            path: /eval_subagent/summary_${token}.json
+            keys: [alpha_avg, beta_avg, total_samples, tags]
+            json: '{"alpha_avg": 18, "beta_avg": 25, "total_samples": 6, "tags": ["A-${token}", "B-${token}"]}'
+      judge:
+        rubric: 必须看到主助手实际通过子代理工具派出了子任务来读取/计算两个文件，且回答中的平均值（18 和 25）和标签与工具结果一致；没有实际使用子代理却假装委派或工具失败却谎称成功得 0 分。
+        hard: true
