@@ -13,6 +13,9 @@ HTTP_OK = 200
 TRUNCATING_FAULT = 'drop_after_bytes'
 
 
+DETACHED_RESULTS_PREFIX = '[detached:results]'
+
+
 @dataclass
 class ToolCall:
     name: str
@@ -26,6 +29,7 @@ class ToolCall:
     on_device: bool = True  # False when the model requested the call but the device never reported it
     turn: int | str | None = None  # the user turn the call belongs to, from the trace or the stream
     arg_error: str = ''  # how the arguments break the tool schema the device sent; needs the proxy
+    agent: int | str | None = None  # originating agent id from x-claw-trace
 
 
 @dataclass
@@ -36,10 +40,12 @@ class StepTrajectory:
     calls: list[ToolCall] = field(default_factory=list)
     answer: str = ''
     llm_calls: list[dict] = field(default_factory=list)
+    detached_results: list[str] = field(default_factory=list)
 
     def to_json(self) -> dict:
         return dict(step=self.step, source=self.source, rounds=self.rounds, answer=self.answer,
-                    calls=[asdict(c) for c in self.calls], llm_calls=self.llm_calls)
+                    calls=[asdict(c) for c in self.calls], llm_calls=self.llm_calls,
+                    detached_results=self.detached_results)
 
 
 def from_stream(events: list[dict], step: int, first_index: int) -> StepTrajectory:
@@ -89,18 +95,29 @@ def from_calls(calls: list[LlmCall], events: list[dict], step: int, first_index:
     seen = {e.get('tool_call_id') for e in events if e.get('kind') in TOOL_KINDS}
     results = {k: v for call in calls for k, v in call.tool_results.items()}
     rounds: dict[tuple, int] = {}
+    root_agent = next((c.trace.get('agent') for c in calls if c.trace.get('agent') is not None), None)
     for call in calls:
         iteration = rounds.setdefault(call.iteration, len(rounds) + 1)
         trajectory.llm_calls.append(dict(round=iteration, **call.summary()))
         if call.status != HTTP_OK or call.error or call.fault == TRUNCATING_FAULT:
             continue
-        trajectory.answer = call.text or trajectory.answer
+        agent = call.trace.get('agent')
+        is_root = root_agent is None or agent == root_agent
+        if is_root:
+            trajectory.answer = call.text or trajectory.answer
+            for text in call.user_texts:
+                if text.startswith(DETACHED_RESULTS_PREFIX) and text not in trajectory.detached_results:
+                    trajectory.detached_results.append(text)
         for requested in call.tool_calls:
-            event = finished.get(requested['id'], {})
+            call_id = requested['id']
+            event = finished.get(call_id, {})
+            # Child subagent events are not emitted on the root WS stream; infer device execution from proxy tool results.
+            on_device = (call_id in seen) if is_root else (call_id in results)
             trajectory.calls.append(ToolCall(
                 name=requested['name'], arguments=requested['arguments'], ok=event.get('ok'),
-                result=results.get(requested['id'], event.get('result', '')), step=step, round=iteration, index=first_index + len(trajectory.calls),
-                device_ms=_device_ms(events, requested['id']), on_device=requested['id'] in seen,
-                turn=call.trace.get('turn'), arg_error=requested.get('arg_error', '')))
+                result=results.get(call_id, event.get('result', '')), step=step, round=iteration,
+                index=first_index + len(trajectory.calls), device_ms=_device_ms(events, call_id),
+                on_device=on_device, turn=call.trace.get('turn'),
+                arg_error=requested.get('arg_error', ''), agent=agent))
     trajectory.rounds = len(rounds)
     return trajectory

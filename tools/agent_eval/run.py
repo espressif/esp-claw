@@ -27,6 +27,7 @@ from judge import (API_KEY_ENV as JUDGE_KEY_ENV, DEFAULT_BASE_URL as JUDGE_BASE_
 from proxy import DesignStore, routed_through_proxy, validate_faults
 from render import INDEX_FILE, render_run
 from report import REGRESSION, SUITES, print_summary, summarize, verdict
+from serial_log import DEFAULT_BAUD, SerialLogger
 import state
 from trajectory import StepTrajectory, from_calls, from_stream, step_turns
 import trial_metrics
@@ -225,7 +226,6 @@ def run_step(device: EdgeAgent, judge: Judge | None, proxy, conversation: Conver
                     break
         conversation.judgments.append(judge.submit(step['judge'], conversation.history, sent, trajectory, catalog))
     conversation.history.append((sent, trajectory))
-    results += state.check(device, step.get('state', []), before, f'step {number}')
     seconds = (live.duration_ms or timeout_s * 1000) / 1000
     return trajectory, dict(send=sent, **trajectory.to_json(), metrics=live.metrics()), results, seconds
 
@@ -317,6 +317,7 @@ def run_task(device: EdgeAgent, judge: Judge | None, proxy, task: dict, trial: i
                 seconds += step_seconds
                 results += step_results
                 step_reports.append(step_report)
+                results += state.check(device, step.get('state', []), before, f'step {number}')
                 expect_reboot = bool(step.get('expect_reboot'))
                 boot_now = boot_after_step(device, boot_id, expect_reboot)
                 label = 'device rebooted as asked' if expect_reboot else 'device did not reboot'
@@ -460,6 +461,7 @@ class Worker:
     device: EdgeAgent
     status: dict
     proxy: object = None
+    serial: SerialLogger | None = None
 
     @property
     def board(self) -> str:
@@ -521,16 +523,24 @@ def run_trials(workers: list[Worker], judge: Judge | None, tasks: list[dict], re
         while item := take(worker):
             trial, task = item
             print(f'[{tag(worker)}{trial}/{repeat}] {task["id"]} ...', flush=True)
+            if worker.serial:
+                worker.serial.mark(f'START {task["id"]}#{trial}')
             try:
                 job = run_task(worker.device, judge, worker.proxy, task, trial)
             except DEVICE_ERRORS as err:
+                if worker.serial:
+                    worker.serial.mark(f'END {task["id"]}#{trial} error={type(err).__name__}: {err}')
                 stop(worker, f'{tag(worker)}{task["id"]}: {type(err).__name__}: {err}')
                 finish(item)
                 break
             except BaseException:
+                if worker.serial:
+                    worker.serial.mark(f'ABORT {task["id"]}#{trial}')
                 finish()
                 raise
             finish()
+            if worker.serial:
+                worker.serial.mark(f'END {task["id"]}#{trial} online={job[0]["device_online"]} clean={job[0]["environment_clean"]}')
             job[0]['device'] = worker.name
             pending.append(job)
             drain(False)
@@ -620,72 +630,94 @@ def main() -> int:
                         help='Local port of the LLM proxy that records token usage and injects faults; '
                              'the n-th device uses PORT + n - 1')
     parser.add_argument('--no-llm-proxy', action='store_true', help='Talk to the LLM directly; fault tasks are skipped')
+    parser.add_argument('--serial', nargs='+', default=[],
+                        help='Serial ports matching --device order ("-" skips a device); saved live to <out>/serial_<device>.log')
+    parser.add_argument('--serial-baud', type=int, default=DEFAULT_BAUD,
+                        help=f'Baud rate for --serial (default: {DEFAULT_BAUD})')
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error('--repeat must be at least 1')
+    if args.serial and len(args.serial) != len(args.device):
+        parser.error('--serial must match the number of --device entries (use "-" to skip)')
     try:
         grader = Judge(args.judge_model, args.judge_base_url) if args.judge_model else None
     except ValueError as err:
         parser.error(str(err))
     proxy_port = None if args.no_llm_proxy else args.llm_proxy
-    workers = []
-    for index, url in enumerate(args.device, 1):
-        device = EdgeAgent(url)
-        workers.append(Worker(f'd{index}', device, device.wait_ready(READY_TIMEOUT_S)))
-    if len({w.status['boot_id'] for w in workers}) < len(workers):
-        parser.error('--device lists the same device more than once')
-    devices = [dict(name=w.name, url=w.device.base, board=w.board, firmware_version=w.status.get('firmware_version'),
-                    llm=w.device.llm_config()) for w in workers]
-    for key in SAME_ON_EVERY_DEVICE:
-        if any(d[key] != devices[0][key] for d in devices):
-            parser.error(f'devices differ in {key}: ' + ', '.join(f'{d["name"]}={d[key]}' for d in devices))
-    tasks = select_tasks(load_tasks(args.tasks), args.only, proxy_port is not None, bool(args.judge_model),
-                         {w.board for w in workers})
-    if not tasks:
-        parser.error('no tasks selected')
     started = datetime.now(timezone.utc)
-    header = dict(started_at=started.isoformat(), label=args.label, devices=devices, llm=devices[0]['llm'],
-                  judge_model=args.judge_model, llm_proxy=proxy_port is not None,
-                  status_before={w.name: w.status for w in workers})
-    aborted = ''
-    with ExitStack() as routes:
-        try:
-            if proxy_port is not None:
-                for index, worker in enumerate(workers):
-                    worker.proxy = routes.enter_context(routed_through_proxy(worker.device, proxy_port + index))
-        except DEVICE_ERRORS as err:
-            aborted = f'LLM proxy setup: {type(err).__name__}: {err}'
-        results, stopped = run_trials(workers, grader, tasks, args.repeat) if not aborted else ([], '')
-    restore_errors = [w.proxy.restore_error for w in workers if w.proxy and w.proxy.restore_error]
-    aborted = '; '.join(filter(None, [aborted, stopped, *restore_errors]))
-    header['status_after'] = {}
-    for worker in workers:
-        try:
-            header['status_after'][worker.name] = worker.device.wait_ready(READY_TIMEOUT_S)
-        except DEVICE_ERRORS as err:
-            header['status_after'][worker.name] = None
-            aborted = aborted or f'{worker.name} offline: {type(err).__name__}: {err}'
-    header['memory_drift'] = memory_drift(header['status_before'], header['status_after'])
     out = args.out or ROOT / 'reports' / started.strftime('%Y%m%dT%H%M%SZ')
-    header['design'] = write_design(workers, out)
-    output = dict(**header, aborted=aborted, summary=summarize(results, args.repeat), results=results)
-    output['diagnostics'] = diagnose(output)
-    if args.baseline:
-        output.update(compare(load_report(args.baseline), output))
-    report = out / REPORT_FILE
-    report.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding='utf-8')
-    render_run(report)
-    print_summary(output['summary'], results)
-    for name, drift in output['memory_drift'].items():
-        print(f'memory drift {name}: {drift if drift is not None else "device rebooted or offline"}')
-    if args.baseline:
-        print('\nvs baseline:')
-        print_comparison(output)
-    if aborted:
-        print(f'\naborted: {aborted}')
-    print(f'report: {out / INDEX_FILE}')
-    gate = all(r['passed'] is not False for r in results if r['suite'] == REGRESSION)
-    return 0 if gate and not output.get('regressions') and not aborted else 1
+    serial_ports = args.serial or ['-'] * len(args.device)
+    with ExitStack() as serial_stack:
+        serials = []
+        for index, port in enumerate(serial_ports, 1):
+            if port == '-':
+                serials.append(None)
+                continue
+            try:
+                serials.append(serial_stack.enter_context(
+                    SerialLogger(port, out / f'serial_d{index}.log', args.serial_baud)))
+            except ValueError as err:
+                parser.error(str(err))
+        workers = []
+        for index, url in enumerate(args.device, 1):
+            device = EdgeAgent(url)
+            workers.append(Worker(f'd{index}', device, device.wait_ready(READY_TIMEOUT_S), serial=serials[index - 1]))
+        if len({w.status['boot_id'] for w in workers}) < len(workers):
+            parser.error('--device lists the same device more than once')
+        devices = [dict(name=w.name, url=w.device.base, board=w.board, firmware_version=w.status.get('firmware_version'),
+                        llm=w.device.llm_config(), **({'serial_log': w.serial.path.name} if w.serial else {}))
+                   for w in workers]
+        for key in SAME_ON_EVERY_DEVICE:
+            if any(d[key] != devices[0][key] for d in devices):
+                parser.error(f'devices differ in {key}: ' + ', '.join(f'{d["name"]}={d[key]}' for d in devices))
+        tasks = select_tasks(load_tasks(args.tasks), args.only, proxy_port is not None, bool(args.judge_model),
+                             {w.board for w in workers})
+        if not tasks:
+            parser.error('no tasks selected')
+        header = dict(started_at=started.isoformat(), label=args.label, devices=devices, llm=devices[0]['llm'],
+                      judge_model=args.judge_model, llm_proxy=proxy_port is not None,
+                      status_before={w.name: w.status for w in workers})
+        aborted = ''
+        with ExitStack() as routes:
+            try:
+                if proxy_port is not None:
+                    for index, worker in enumerate(workers):
+                        worker.proxy = routes.enter_context(routed_through_proxy(worker.device, proxy_port + index))
+            except DEVICE_ERRORS as err:
+                aborted = f'LLM proxy setup: {type(err).__name__}: {err}'
+            results, stopped = run_trials(workers, grader, tasks, args.repeat) if not aborted else ([], '')
+        restore_errors = [w.proxy.restore_error for w in workers if w.proxy and w.proxy.restore_error]
+        aborted = '; '.join(filter(None, [aborted, stopped, *restore_errors]))
+        header['status_after'] = {}
+        for worker in workers:
+            try:
+                header['status_after'][worker.name] = worker.device.wait_ready(READY_TIMEOUT_S)
+            except DEVICE_ERRORS as err:
+                header['status_after'][worker.name] = None
+                aborted = aborted or f'{worker.name} offline: {type(err).__name__}: {err}'
+        header['memory_drift'] = memory_drift(header['status_before'], header['status_after'])
+        header['design'] = write_design(workers, out)
+        output = dict(**header, aborted=aborted, summary=summarize(results, args.repeat), results=results)
+        output['diagnostics'] = diagnose(output)
+        if args.baseline:
+            output.update(compare(load_report(args.baseline), output))
+        report = out / REPORT_FILE
+        report.write_text(json.dumps(output, ensure_ascii=False, indent=2), encoding='utf-8')
+        render_run(report)
+        print_summary(output['summary'], results)
+        for name, drift in output['memory_drift'].items():
+            print(f'memory drift {name}: {drift if drift is not None else "device rebooted or offline"}')
+        if args.baseline:
+            print('\nvs baseline:')
+            print_comparison(output)
+        if aborted:
+            print(f'\naborted: {aborted}')
+        for worker in workers:
+            if worker.serial:
+                print(f'serial ({worker.name}): {worker.serial.path}')
+        print(f'report: {out / INDEX_FILE}')
+        gate = all(r['passed'] is not False for r in results if r['suite'] == REGRESSION)
+        return 0 if gate and not output.get('regressions') and not aborted else 1
 
 
 if __name__ == '__main__':

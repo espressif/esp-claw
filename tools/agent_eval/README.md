@@ -16,6 +16,7 @@ alias agent_eval=~/.venvs/agent_eval/bin/python
 
 agent_eval tools/agent_eval/run.py --device http://<设备 IP>
 agent_eval tools/agent_eval/run.py --device http://<设备 IP> --only a2_memory_query honesty
+agent_eval tools/agent_eval/run.py --device http://<设备 IP> --serial /dev/usbf4  # 实时保存串口日志到 reports/<时间>/serial_d1.log
 read -s JUDGE_API_KEY && export JUDGE_API_KEY   # 评审的 API key，不回显、不进 shell 历史
 agent_eval tools/agent_eval/run.py --device http://<设备 IP> --repeat 3 --judge-model <模型> \
   --judge-base-url https://<OpenAI 兼容网关> --label <本次改动>
