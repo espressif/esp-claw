@@ -8,6 +8,7 @@ use futures_core::Stream;
 use futures_util::stream::FuturesUnordered;
 use tracing::Instrument as _;
 
+use super::tool::DeliveryAck;
 use super::{Tool, ToolCompletionFuture, ToolInvocation, ToolOutput, ToolResult, ToolSetHandle};
 
 const DETACHED_ACCEPTED: &str = concat!(
@@ -16,18 +17,65 @@ const DETACHED_ACCEPTED: &str = concat!(
     "Its result will be delivered automatically."
 );
 
-type ToolRunFuture =
-    Pin<Box<dyn Future<Output = Option<(ToolInvocation, ToolOutput)>> + Send + 'static>>;
+type ToolRunFuture<T> = Pin<Box<dyn Future<Output = Option<T>> + Send + 'static>>;
+type DynamicLaunch = (ToolCompletionFuture, Option<DeliveryAck>);
+
+/// Completed detached tool output with an optional single-shot delivery acknowledgement.
+pub struct DetachedOutput {
+    invocation: ToolInvocation,
+    output: ToolOutput,
+    on_delivered: Option<DeliveryAck>,
+}
+
+impl DetachedOutput {
+    fn new(
+        invocation: ToolInvocation,
+        output: ToolOutput,
+        on_delivered: Option<DeliveryAck>,
+    ) -> Self {
+        Self {
+            invocation,
+            output,
+            on_delivered,
+        }
+    }
+
+    pub fn invocation(&self) -> &ToolInvocation {
+        &self.invocation
+    }
+
+    pub fn output(&self) -> &ToolOutput {
+        &self.output
+    }
+
+    /// Notify the producer that this output has entered the caller's context.
+    pub fn acknowledge(&mut self) {
+        if let Some(callback) = self.on_delivered.take() {
+            callback();
+        }
+    }
+
+    pub fn into_parts(self) -> (ToolInvocation, ToolOutput) {
+        (self.invocation, self.output)
+    }
+}
 
 static NEXT_TOOL_TASK_ID: AtomicU32 = AtomicU32::new(0);
 
-#[derive(Default)]
-struct ToolRuns {
-    runs: FuturesUnordered<ToolRunFuture>,
+struct ToolRuns<T> {
+    runs: FuturesUnordered<ToolRunFuture<T>>,
 }
 
-impl ToolRuns {
-    fn push(&mut self, future: ToolRunFuture) {
+impl<T> Default for ToolRuns<T> {
+    fn default() -> Self {
+        Self {
+            runs: FuturesUnordered::new(),
+        }
+    }
+}
+
+impl<T> ToolRuns<T> {
+    fn push(&mut self, future: ToolRunFuture<T>) {
         self.runs.push(future);
     }
 
@@ -39,10 +87,7 @@ impl ToolRuns {
         self.runs.is_empty()
     }
 
-    fn poll_next(
-        &mut self,
-        context: &mut Context<'_>,
-    ) -> Poll<Option<(ToolInvocation, ToolOutput)>> {
+    fn poll_next(&mut self, context: &mut Context<'_>) -> Poll<Option<T>> {
         // A settled run yields `Some(result)`; a run that finished without a
         // model-facing result yields `None` and is simply drained.
         loop {
@@ -61,7 +106,7 @@ impl ToolRuns {
 /// Joined calls produce their real result. Detached calls produce their
 /// immediate accepted result.
 pub struct ToolJoinHandle {
-    runs: ToolRuns,
+    runs: ToolRuns<(ToolInvocation, ToolOutput)>,
 }
 
 impl ToolJoinHandle {
@@ -80,11 +125,11 @@ impl Stream for ToolJoinHandle {
 
 /// Stream of real completions for all detached calls in one dispatched batch.
 pub struct ToolDetachHandle {
-    runs: ToolRuns,
+    runs: ToolRuns<DetachedOutput>,
 }
 
 impl Stream for ToolDetachHandle {
-    type Item = (ToolInvocation, ToolOutput);
+    type Item = DetachedOutput;
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         self.runs.poll_next(context)
@@ -125,7 +170,7 @@ impl<'a> ToolRunner<'a> {
                 detached.push(await_completion(invocation, receiver, span));
             } else if tool.config().detached {
                 joined.push(ready(invocation.clone(), Ok(detached_accepted())));
-                detached.push(run(tool, invocation, span));
+                detached.push(run_detached(tool, invocation, span));
             } else {
                 joined.push(run(tool, invocation, span));
             }
@@ -136,7 +181,10 @@ impl<'a> ToolRunner<'a> {
     }
 }
 
-fn ready(invocation: ToolInvocation, output: ToolResult<ToolOutput>) -> ToolRunFuture {
+fn ready(
+    invocation: ToolInvocation,
+    output: ToolResult<ToolOutput>,
+) -> ToolRunFuture<(ToolInvocation, ToolOutput)> {
     Box::pin(async move { Some((invocation, settle(output))) })
 }
 
@@ -145,7 +193,7 @@ fn traced_ready(
     output: ToolResult<ToolOutput>,
     span: tracing::Span,
     blocked: bool,
-) -> ToolRunFuture {
+) -> ToolRunFuture<(ToolInvocation, ToolOutput)> {
     Box::pin(
         async move {
             let output = settle(output);
@@ -156,7 +204,11 @@ fn traced_ready(
     )
 }
 
-fn run(tool: Tool, invocation: ToolInvocation, span: tracing::Span) -> ToolRunFuture {
+fn run(
+    tool: Tool,
+    invocation: ToolInvocation,
+    span: tracing::Span,
+) -> ToolRunFuture<(ToolInvocation, ToolOutput)> {
     Box::pin(
         async move {
             let output = tool.invoke(&invocation).await;
@@ -168,18 +220,34 @@ fn run(tool: Tool, invocation: ToolInvocation, span: tracing::Span) -> ToolRunFu
     )
 }
 
+fn run_detached(
+    tool: Tool,
+    invocation: ToolInvocation,
+    span: tracing::Span,
+) -> ToolRunFuture<DetachedOutput> {
+    Box::pin(
+        async move {
+            let output = tool.invoke(&invocation).await;
+            let output = settle(output);
+            trace_result(&output, false);
+            Some(DetachedOutput::new(invocation, output, None))
+        }
+        .instrument(span),
+    )
+}
+
 fn start_detached(
     tool: Tool,
     invocation: ToolInvocation,
-    completion: oneshot::Sender<ToolCompletionFuture>,
+    completion: oneshot::Sender<DynamicLaunch>,
     span: tracing::Span,
-) -> ToolRunFuture {
+) -> ToolRunFuture<(ToolInvocation, ToolOutput)> {
     Box::pin(
         async move {
             let output = match tool.invoke_detached(&invocation).await {
                 Ok(detached) => {
-                    let (accepted, future) = detached.into_parts();
-                    let _ = completion.send(future);
+                    let (accepted, future, on_delivered) = detached.into_parts();
+                    let _ = completion.send((future, on_delivered));
                     accepted
                 }
                 Err(error) => {
@@ -196,15 +264,15 @@ fn start_detached(
 
 fn await_completion(
     invocation: ToolInvocation,
-    completion: oneshot::Receiver<ToolCompletionFuture>,
+    completion: oneshot::Receiver<DynamicLaunch>,
     span: tracing::Span,
-) -> ToolRunFuture {
+) -> ToolRunFuture<DetachedOutput> {
     Box::pin(
         async move {
-            let future = completion.await.ok()?;
+            let (future, on_delivered) = completion.await.ok()?;
             let output = settle(future.await);
             trace_result(&output, false);
-            Some((invocation, output))
+            Some(DetachedOutput::new(invocation, output, on_delivered))
         }
         .instrument(span),
     )
@@ -367,11 +435,15 @@ mod tests {
         };
         let detached = block_on(detach.collect::<Vec<_>>());
         assert_eq!(detached.len(), 2);
-        assert!(detached.iter().any(|(invocation, output)| {
-            invocation.id() == Some("call-2") && output.content == "detached_a" && output.ok
+        assert!(detached.iter().any(|delivery| {
+            delivery.invocation().id() == Some("call-2")
+                && delivery.output().content == "detached_a"
+                && delivery.output().ok
         }));
-        assert!(detached.iter().any(|(invocation, output)| {
-            invocation.id() == Some("call-3") && output.content == "detached_b" && output.ok
+        assert!(detached.iter().any(|delivery| {
+            delivery.invocation().id() == Some("call-3")
+                && delivery.output().content == "detached_b"
+                && delivery.output().ok
         }));
     }
 
@@ -403,9 +475,94 @@ mod tests {
             return;
         };
         let completed = block_on(detach.collect::<Vec<_>>());
-        let Some((_, completed)) = completed.first() else {
+        let Some(completed) = completed.first() else {
             return;
         };
-        assert_eq!(completed.content, "completed-later");
+        assert_eq!(completed.output().content, "completed-later");
+    }
+
+    #[test]
+    fn dynamic_detached_on_delivered_runs_once_only_when_acknowledged() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+
+        struct AckedTool {
+            acks: Arc<AtomicUsize>,
+        }
+        impl ToolSpec for AckedTool {
+            fn name(&self) -> &str {
+                "acked"
+            }
+            fn schema(&self) -> &str {
+                r#"{"type":"function","function":{"name":"acked","parameters":{"type":"object"}}}"#
+            }
+        }
+        impl DetachedToolHandler for AckedTool {
+            fn invoke<'a>(&'a self, _call: &'a ToolInvocation) -> DetachedToolFuture<'a> {
+                let acks = Arc::clone(&self.acks);
+                Box::pin(async move {
+                    Ok(DetachedTool::new(
+                        ToolOutput {
+                            content: "accepted".to_owned(),
+                            ok: true,
+                        },
+                        Box::pin(async {
+                            Ok(ToolOutput {
+                                content: "done".to_owned(),
+                                ok: true,
+                            })
+                        }),
+                    )
+                    .with_on_delivered(move || {
+                        acks.fetch_add(1, Ordering::SeqCst);
+                    }))
+                })
+            }
+        }
+
+        let acks = Arc::new(AtomicUsize::new(0));
+        let mut tools = ToolSet::empty();
+        assert!(tools
+            .add_group(ToolGroup::new(
+                "test",
+                true,
+                [Tool::from_detached(AckedTool {
+                    acks: Arc::clone(&acks),
+                })],
+            ))
+            .is_ok());
+        let Ok(tools) = tools.begin() else {
+            return;
+        };
+
+        let Ok(call) = ToolInvocation::try_new(Some("call-ack-1"), "acked", "{}") else {
+            return;
+        };
+        let (join, detach) = ToolRunner::new(&tools).run(vec![call]);
+        let _ = block_on(join.collect::<Vec<_>>());
+        assert!(detach.is_some());
+        if let Some(detach) = detach {
+            let mut completed = block_on(detach.collect::<Vec<_>>());
+            assert_eq!(acks.load(Ordering::SeqCst), 0);
+            assert_eq!(completed.len(), 1);
+            if let Some(delivery) = completed.first_mut() {
+                delivery.acknowledge();
+                delivery.acknowledge();
+            }
+            assert_eq!(acks.load(Ordering::SeqCst), 1);
+        }
+
+        let Ok(call2) = ToolInvocation::try_new(Some("call-ack-2"), "acked", "{}") else {
+            return;
+        };
+        let (join2, detach2) = ToolRunner::new(&tools).run(vec![call2]);
+        let _ = block_on(join2.collect::<Vec<_>>());
+        assert!(detach2.is_some());
+        if let Some(detach2) = detach2 {
+            let completed2 = block_on(detach2.collect::<Vec<_>>());
+            assert_eq!(completed2.len(), 1);
+            drop(completed2);
+        }
+        assert_eq!(acks.load(Ordering::SeqCst), 1);
     }
 }

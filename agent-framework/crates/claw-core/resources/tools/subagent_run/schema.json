@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "subagent_run",
-    "description": "Run a subagent and wait for its result.",
+    "description": "Run a subagent and wait for its result. Issue multiple subagent_run calls in one response to run them in parallel and collect all results in this turn.",
     "parameters": {
       "type": "object",
       "properties": {

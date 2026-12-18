@@ -13,6 +13,7 @@ pub type ToolCompletionFuture =
 pub type DetachedToolFuture<'a> =
     Pin<Box<dyn Future<Output = ToolResult<DetachedTool>> + Send + 'a>>;
 pub type ToolResult<T> = Result<T, ToolInvokeError>;
+pub(crate) type DeliveryAck = Box<dyn FnOnce() + Send + 'static>;
 
 /// The two settlements produced by a dynamically detached tool.
 ///
@@ -22,6 +23,7 @@ pub type ToolResult<T> = Result<T, ToolInvokeError>;
 pub struct DetachedTool {
     accepted: ToolOutput,
     completion: ToolCompletionFuture,
+    on_delivered: Option<DeliveryAck>,
 }
 
 impl DetachedTool {
@@ -29,11 +31,18 @@ impl DetachedTool {
         Self {
             accepted,
             completion,
+            on_delivered: None,
         }
     }
 
-    pub(crate) fn into_parts(self) -> (ToolOutput, ToolCompletionFuture) {
-        (self.accepted, self.completion)
+    /// Register a callback invoked once when the completed output is delivered into context.
+    pub fn with_on_delivered(mut self, on_delivered: impl FnOnce() + Send + 'static) -> Self {
+        self.on_delivered = Some(Box::new(on_delivered));
+        self
+    }
+
+    pub(crate) fn into_parts(self) -> (ToolOutput, ToolCompletionFuture, Option<DeliveryAck>) {
+        (self.accepted, self.completion, self.on_delivered)
     }
 }
 

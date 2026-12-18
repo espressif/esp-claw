@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "subagent_spawn",
-    "description": "Start a background subagent. Its final result is delivered automatically; do not repeatedly poll it while it is running.",
+    "description": "Start a background subagent for work that does not need to finish in this reply. Its final result is delivered automatically; use parallel subagent_run calls when you need results before replying.",
     "parameters": {
       "type": "object",
       "properties": {

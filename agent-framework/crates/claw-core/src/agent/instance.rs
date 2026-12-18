@@ -10,7 +10,7 @@ use claw_api::ToolCall;
 use claw_interface::http::StreamingHttp;
 use claw_interface::{ClawHttp, ClawTimer};
 use claw_persistence::DurableState;
-use claw_tool::{ToolDetachHandle, ToolExecutionContext, ToolInvocation, ToolOutput};
+use claw_tool::{DetachedOutput, ToolDetachHandle, ToolExecutionContext, ToolOutput};
 use futures_core::Stream;
 use futures_lite::{future, StreamExt as _};
 use futures_util::stream::SelectAll;
@@ -25,24 +25,33 @@ use super::stream::{
 use super::{AgentError, AgentIterationEvent, BaseAgentState};
 use crate::Message;
 
-#[derive(Clone)]
 struct DetachedCompletion {
     call: ToolCall,
-    output: ToolOutput,
+    delivery: DetachedOutput,
     context: Option<ToolExecutionContext>,
 }
 
 impl DetachedCompletion {
-    fn from_tool((invocation, output): (ToolInvocation, ToolOutput)) -> Self {
+    fn from_tool(delivery: DetachedOutput) -> Self {
+        let context = delivery.invocation().host_context().copied();
+        let call = ToolCall {
+            id: delivery.invocation().id().unwrap_or_default().to_owned(),
+            name: delivery.invocation().name().to_owned(),
+            arguments_json: delivery.invocation().arguments_json().to_owned(),
+        };
         Self {
-            context: invocation.host_context().copied(),
-            call: ToolCall {
-                id: invocation.id().unwrap_or_default().to_owned(),
-                name: invocation.name().to_owned(),
-                arguments_json: invocation.arguments_json().to_owned(),
-            },
-            output,
+            call,
+            delivery,
+            context,
         }
+    }
+
+    fn output(&self) -> &ToolOutput {
+        self.delivery.output()
+    }
+
+    fn acknowledge(&mut self) {
+        self.delivery.acknowledge();
     }
 }
 
@@ -305,6 +314,9 @@ where
                                     )
                                 ) {
                                     applied_completions.append(&mut pending_completions);
+                                    for completion in &mut applied_completions {
+                                        completion.acknowledge();
+                                    }
                                 }
                                 yield AgentStreamItem::Event(Ok(AgentEvent::Iteration(progress)));
                             }
@@ -414,7 +426,8 @@ fn detached_turn(completions: &mut VecDeque<DetachedCompletion>) -> Option<Pendi
 fn render_completions(completions: &[DetachedCompletion]) -> String {
     let mut message = String::from("[detached:results]");
     for completion in completions {
-        let (status, label) = if completion.output.ok {
+        let output = completion.output();
+        let (status, label) = if output.ok {
             ("completed", "result")
         } else {
             ("failed", "error")
@@ -422,7 +435,7 @@ fn render_completions(completions: &[DetachedCompletion]) -> String {
         let _ = write!(
             message,
             "\n\n[detached:{status}]\ntool: {}\ncall_id: {}\n{label}:\n{}",
-            completion.call.name, completion.call.id, completion.output.content,
+            completion.call.name, completion.call.id, output.content,
         );
     }
     message
