@@ -3,104 +3,44 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-#include "lua_module_camera.h"
 
-#include <inttypes.h>
-#include <stdatomic.h>
-#include <stdlib.h>
-#include <stdint.h>
+#include <limits.h>
+#include <math.h>
 #include <string.h>
 
+#include "camera_internal.h"
+#include "claw_lua_hw.h"
 #include "claw_lua_module.h"
+#include "claw_lua_wait.h"
 #include "esp_log.h"
-#include "esp_timer.h"
-#include "lua_image.h"
 #include "esp_video_device.h"
 #include "lauxlib.h"
 #include "lua.h"
-#include "camera_hal.h"
-#include "claw_lua_hw.h"
+#include "lua_image.h"
+#include "lua_module_camera.h"
 
 #define LUA_MODULE_CAMERA_NAME "camera"
+#define LUA_CAMERA_STREAM_MT   "camera.stream"
 
 static const char *TAG = "lua_camera";
 
-static const char s_camera_lease_key;
-
 typedef struct {
-    atomic_uint refs; // One per VM owner and one per outstanding HAL frame.
-    claw_lua_hw_lease_t lease;
-} camera_session_t;
+    claw_lua_hw_handle_t base;
+    camera_stream_t *stream;
+} lua_camera_ud_t;
 
-static esp_err_t session_release(camera_session_t *session)
+static int push_err_pair(lua_State *L, const camera_err_t *err)
 {
-    if (!session || atomic_fetch_sub(&session->refs, 1) != 1) {
-        return ESP_OK;
-    }
-    esp_err_t err = ESP_OK;
-    if (session->lease.id) {
-        err = camera_close();
-        if (err == ESP_OK) {
-            err = claw_lua_hw_release(&session->lease);
-        }
-    }
-    free(session);
-    return err;
+    lua_pushnil(L);
+    lua_createtable(L, 0, 2);
+    lua_pushstring(L, camera_err_code_str(err->code));
+    lua_setfield(L, -2, "code");
+    lua_pushstring(L, err->message[0] != '\0' ? err->message : camera_err_code_str(err->code));
+    lua_setfield(L, -2, "message");
+    return 2;
 }
 
-static int lua_camera_gc(lua_State *L)
-{
-    camera_session_t **slot = lua_touserdata(L, 1);
-    esp_err_t err = session_release(*slot);
-    *slot = NULL;
-    if (err != ESP_OK) {
-        ESP_LOGE("lua_camera", "Cleanup failed: %s", esp_err_to_name(err));
-    }
-    return 0;
-}
-
-static camera_session_t **camera_session_slot(lua_State *L, bool create)
-{
-    lua_rawgetp(L, LUA_REGISTRYINDEX, &s_camera_lease_key);
-    camera_session_t **slot = lua_touserdata(L, -1);
-    if (!slot && create) {
-        lua_pop(L, 1);
-        slot = lua_newuserdata(L, sizeof(*slot));
-        *slot = NULL;
-        if (luaL_newmetatable(L, "camera.lease")) {
-            lua_pushcfunction(L, lua_camera_gc);
-            lua_setfield(L, -2, "__gc");
-        }
-        lua_setmetatable(L, -2);
-        lua_pushvalue(L, -1);
-        lua_rawsetp(L, LUA_REGISTRYINDEX, &s_camera_lease_key);
-    }
-    lua_pop(L, 1);
-    if (create && !*slot) {
-        *slot = calloc(1, sizeof(**slot));
-        if (!*slot) {
-            luaL_error(L, "cannot allocate camera session");
-        }
-        atomic_init(&(*slot)->refs, 1);
-    }
-    return slot;
-}
-
-static claw_lua_hw_lease_t *lua_camera_lease(lua_State *L, bool create)
-{
-    camera_session_t **slot = camera_session_slot(L, create);
-    return slot && *slot ? &(*slot)->lease : NULL;
-}
-
-static void lua_camera_require(lua_State *L)
-{
-    claw_lua_hw_lease_t *lease = lua_camera_lease(L, false);
-    if (!lease || !lease->id) {
-        luaL_error(L, "camera is not owned by this Lua environment");
-    }
-}
-
-static const char *lua_module_camera_source_name(esp_video_device_source_t source)
+static const char *source_name(esp_video_device_source_t source)
 {
     switch (source) {
     case ESP_VIDEO_DEVICE_SOURCE_MIPI_CSI:
@@ -116,17 +56,192 @@ static const char *lua_module_camera_source_name(esp_video_device_source_t sourc
     }
 }
 
-static int lua_module_camera_list_devices(lua_State *L)
+static void parse_fourcc(lua_State *L, const char *str, uint32_t *out)
+{
+    size_t len = str != NULL ? strlen(str) : 0;
+    if (len != 4) {
+        luaL_error(L, "pixel format must be a 4-char FOURCC string (got %d chars)", (int)len);
+    }
+    *out = ((uint32_t)(uint8_t)str[0])
+           | ((uint32_t)(uint8_t)str[1] << 8)
+           | ((uint32_t)(uint8_t)str[2] << 16)
+           | ((uint32_t)(uint8_t)str[3] << 24);
+}
+
+static void push_controls_table(lua_State *L, const camera_ctrl_desc_t *ctrls, uint32_t count)
+{
+    lua_createtable(L, 0, (int)count);
+    for (uint32_t i = 0; i < count; ++i) {
+        const camera_ctrl_desc_t *c = &ctrls[i];
+        lua_createtable(L, 0, 5);
+        lua_pushstring(L, c->is_bool ? "bool" : "int");
+        lua_setfield(L, -2, "type");
+        if (c->is_bool) {
+            lua_pushboolean(L, c->default_val != 0);
+            lua_setfield(L, -2, "default");
+        } else {
+            lua_pushinteger(L, (lua_Integer)c->min);
+            lua_setfield(L, -2, "min");
+            lua_pushinteger(L, (lua_Integer)c->max);
+            lua_setfield(L, -2, "max");
+            lua_pushinteger(L, (lua_Integer)c->step);
+            lua_setfield(L, -2, "step");
+            lua_pushinteger(L, (lua_Integer)c->default_val);
+            lua_setfield(L, -2, "default");
+        }
+        lua_setfield(L, -2, c->name);
+    }
+}
+
+static void parse_opts_common(lua_State *L, int idx, bool is_reconfigure, camera_open_cfg_t *cfg)
+{
+    static const char *const s_open_keys[] = {
+        "width", "height", "format", "nearest", "fps", "buffers", "policy", "settle", "controls", "start", NULL,
+    };
+    static const char *const s_reconf_keys[] = {
+        "width", "height", "format", "nearest", "fps", "buffers", "policy", "settle", "controls", NULL,
+    };
+    static const char *const s_policy_names[] = {"latest", "fifo", NULL};
+
+    claw_lua_hw_check_table_keys(L, idx, is_reconfigure ? s_reconf_keys : s_open_keys,
+                                 is_reconfigure ? "camera.reconfigure" : "camera.open");
+
+    cfg->width = (uint32_t)claw_lua_hw_opt_int_field(L, idx, "width", cfg->width, 0, 65535);
+    cfg->height = (uint32_t)claw_lua_hw_opt_int_field(L, idx, "height", cfg->height, 0, 65535);
+    if ((cfg->width == 0) != (cfg->height == 0)) {
+        luaL_error(L, "opts.width and opts.height must both be specified or both omitted");
+    }
+    cfg->nearest = claw_lua_hw_opt_bool_field(L, idx, "nearest", cfg->nearest);
+    cfg->fps = (uint32_t)claw_lua_hw_opt_int_field(L, idx, "fps", cfg->fps, 0, 240);
+    cfg->buffers = (uint32_t)claw_lua_hw_opt_int_field(L, idx, "buffers", cfg->buffers, 1, CAMERA_MAX_BUFFERS);
+    cfg->policy = (camera_policy_t)claw_lua_hw_opt_enum_field(L, idx, "policy", s_policy_names, (int)cfg->policy);
+    cfg->settle = (uint32_t)claw_lua_hw_opt_int_field(L, idx, "settle", cfg->settle, 0, CAMERA_SETTLE_MAX);
+    if (!is_reconfigure) {
+        cfg->start = claw_lua_hw_opt_bool_field(L, idx, "start", true);
+    }
+
+    lua_getfield(L, idx, "format");
+    if (!lua_isnil(L, -1)) {
+        if (!lua_istable(L, -1)) {
+            lua_pop(L, 1);
+            luaL_error(L, "opts.format must be an array of 4-char FOURCC strings");
+        }
+        lua_Integer len = luaL_len(L, -1);
+        if (len <= 0 || len > CAMERA_MAX_PREFERRED_FORMATS) {
+            lua_pop(L, 1);
+            luaL_error(L, "opts.format must contain 1..%d entries", (int)CAMERA_MAX_PREFERRED_FORMATS);
+        }
+        cfg->preferred_format_count = 0;
+        for (lua_Integer i = 1; i <= len; ++i) {
+            lua_rawgeti(L, -1, i);
+            if (lua_type(L, -1) != LUA_TSTRING) {
+                lua_pop(L, 2);
+                luaL_error(L, "opts.format[%d] must be a FOURCC string", (int)i);
+            }
+            parse_fourcc(L, lua_tostring(L, -1), &cfg->preferred_formats[cfg->preferred_format_count++]);
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
+
+    lua_getfield(L, idx, "controls");
+    if (!lua_isnil(L, -1)) {
+        if (!lua_istable(L, -1)) {
+            lua_pop(L, 1);
+            luaL_error(L, "opts.controls must be a table");
+        }
+        cfg->control_count = 0;
+        lua_pushnil(L);
+        while (lua_next(L, -2) != 0) {
+            if (lua_type(L, -2) != LUA_TSTRING) {
+                lua_pop(L, 3);
+                luaL_error(L, "opts.controls keys must be strings");
+            }
+            const char *name = lua_tostring(L, -2);
+            if (camera_v4l2_find_ctrl_by_name(name) == NULL) {
+                lua_pop(L, 1);
+                luaL_error(L, "unknown camera control '%s'", name);
+            }
+            if (cfg->control_count >= CAMERA_MAX_CONTROLS) {
+                lua_pop(L, 3);
+                luaL_error(L, "too many opts.controls entries (max %d)", (int)CAMERA_MAX_CONTROLS);
+            }
+            camera_ctrl_init_t *c = &cfg->controls[cfg->control_count++];
+            strlcpy(c->name, name, sizeof(c->name));
+            if (lua_type(L, -1) == LUA_TBOOLEAN) {
+                c->is_bool = true;
+                c->value = lua_toboolean(L, -1) ? 1 : 0;
+            } else if (lua_isinteger(L, -1)) {
+                c->is_bool = false;
+                c->value = (int64_t)lua_tointeger(L, -1);
+            } else {
+                lua_pop(L, 3);
+                luaL_error(L, "opts.controls.%s must be a boolean or integer", name);
+            }
+            lua_pop(L, 1);
+        }
+    }
+    lua_pop(L, 1);
+}
+
+static esp_err_t lua_camera_ud_destroy(void *raw)
+{
+    lua_camera_ud_t *ud = raw;
+    if (ud == NULL) {
+        return ESP_OK;
+    }
+    ud->base.closing = true;
+    claw_lua_guard_detach(&ud->base.guard);
+    camera_stream_t *stream = ud->stream;
+    ud->stream = NULL;
+    if (stream != NULL) {
+        camera_stream_detach(stream);
+        camera_stream_unref(stream);
+    }
+    return ESP_OK;
+}
+
+static lua_camera_ud_t *check_stream_ud(lua_State *L, int idx)
+{
+    return (lua_camera_ud_t *)claw_lua_hw_check_handle(L, idx, LUA_CAMERA_STREAM_MT);
+}
+
+static void frame_release_cb(void *ctx, const uint8_t *data)
+{
+    camera_stream_release_frame((camera_stream_t *)ctx, data);
+}
+
+static int adopt_acquired_frame(lua_State *L, lua_image_frame_handle_t handle, const camera_frame_t *cf, camera_err_t *err)
+{
+    lua_image_frame_info_t info = {
+        .width = (int)cf->width,
+        .height = (int)cf->height,
+        .bytes = cf->bytes,
+        .timestamp_us = cf->timestamp_us,
+    };
+    strlcpy(info.pixel_format, cf->format, sizeof(info.pixel_format));
+
+    esp_err_t adopt_err = lua_image_adopt_frame(handle, cf->data, cf->bytes, &info, frame_release_cb, cf->stream);
+    if (adopt_err != ESP_OK) {
+        camera_stream_release_frame(cf->stream, cf->data);
+        lua_pop(L, 1);
+        camera_err_set(err, adopt_err == ESP_ERR_NO_MEM ? CAM_ERR_NO_MEM : CAM_ERR_DRIVER,
+                       "adopt frame failed: %s", esp_err_to_name(adopt_err));
+        return push_err_pair(L, err);
+    }
+    return 1;
+}
+
+static int lua_camera_list_devices(lua_State *L)
 {
     size_t count = 0;
     esp_err_t err = esp_video_get_capture_device_count(&count);
-
     if (err != ESP_OK) {
         return luaL_error(L, "camera device discovery failed: %s", esp_err_to_name(err));
     }
 
     lua_createtable(L, (int)count, 0);
-    for (size_t i = 0; i < count; i++) {
+    for (size_t i = 0; i < count; ++i) {
         esp_video_capture_device_info_t info = {0};
         err = esp_video_get_capture_device_info(i, &info);
         if (err != ESP_OK) {
@@ -135,7 +250,7 @@ static int lua_module_camera_list_devices(lua_State *L)
         lua_createtable(L, 0, 4);
         lua_pushstring(L, info.path);
         lua_setfield(L, -2, "path");
-        lua_pushstring(L, lua_module_camera_source_name(info.source));
+        lua_pushstring(L, source_name(info.source));
         lua_setfield(L, -2, "source");
         lua_pushboolean(L, info.removable);
         lua_setfield(L, -2, "removable");
@@ -146,624 +261,386 @@ static int lua_module_camera_list_devices(lua_State *L)
     return 1;
 }
 
-/* The frame can be returned on a different task after its producer has exited. */
-static void lua_module_camera_frame_release_cb(void *ctx, const uint8_t *data)
+static int lua_camera_probe(lua_State *L)
 {
-    if (data != NULL) {
-        esp_err_t err = camera_release_frame((void *)data);
-        if (err != ESP_OK) {
-            ESP_LOGE(TAG, "failed to release camera frame: %s", esp_err_to_name(err));
-        }
-    }
-    esp_err_t err = session_release(ctx);
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "failed to close camera session: %s", esp_err_to_name(err));
-    }
-}
+    const char *dev_path = luaL_checkstring(L, 1);
+    camera_probe_result_t *res = NULL;
+    camera_err_t err = {0};
 
-/* Pack a 4-char FOURCC string into the V4L2 uint32 code. Rejects anything that
- * is not exactly four printable bytes. */
-static int lua_module_camera_parse_fourcc(lua_State *L, const char *fourcc, uint32_t *out)
-{
-    size_t len = (fourcc != NULL) ? strlen(fourcc) : 0;
-    if (len != 4) {
-        return luaL_error(L, "pixel format must be a 4-char FOURCC string (got %d chars)", (int)len);
-    }
-    *out = ((uint32_t)(uint8_t)fourcc[0])
-           | ((uint32_t)(uint8_t)fourcc[1] << 8)
-           | ((uint32_t)(uint8_t)fourcc[2] << 16)
-           | ((uint32_t)(uint8_t)fourcc[3] << 24);
-    return 0;
-}
-
-static int lua_module_camera_optional_uint_field(lua_State *L, int table_idx, const char *name, uint32_t *out)
-{
-    lua_getfield(L, table_idx, name);
-    if (lua_isnil(L, -1)) {
-        lua_pop(L, 1);
-        return 0;
-    }
-    if (!lua_isinteger(L, -1)) {
-        lua_pop(L, 1);
-        return luaL_error(L, "opts.%s must be an integer", name);
-    }
-    lua_Integer value = lua_tointeger(L, -1);
-    lua_pop(L, 1);
-    if (value < 0 || value > UINT32_MAX) {
-        return luaL_error(L, "opts.%s out of range", name);
-    }
-    *out = (uint32_t)value;
-    return 0;
-}
-
-static int lua_module_camera_optional_bool_field(lua_State *L, int table_idx, const char *name, bool *out)
-{
-    lua_getfield(L, table_idx, name);
-    if (lua_isnil(L, -1)) {
-        lua_pop(L, 1);
-        return 0;
-    }
-    if (!lua_isboolean(L, -1)) {
-        lua_pop(L, 1);
-        return luaL_error(L, "opts.%s must be a boolean", name);
-    }
-    *out = lua_toboolean(L, -1) != 0;
-    lua_pop(L, 1);
-    return 0;
-}
-
-static esp_err_t lua_module_camera_resolve_fourcc(const uint32_t *preferred, int n_preferred,
-                                                  uint32_t *out_fourcc)
-{
-    for (int p = 0; p < n_preferred; p++) {
-        for (uint32_t i = 0; ; i++) {
-            camera_format_desc_t desc = {0};
-            esp_err_t err = camera_enum_format(i, &desc);
-            if (err == ESP_ERR_NOT_FOUND) {
-                break;
-            }
-            if (err != ESP_OK) {
-                return err;
-            }
-            if (desc.pixel_format == preferred[p]) {
-                *out_fourcc = desc.pixel_format;
-                return ESP_OK;
-            }
-        }
-    }
-    return ESP_ERR_NOT_FOUND;
-}
-
-/* Walk VIDIOC_ENUM_FRAMESIZES for @p fourcc and return the first discrete
- * size. ESP_ERR_NOT_FOUND when the driver does not enumerate discrete sizes
- * for this format (only stepwise/continuous, or no entries at all). */
-static esp_err_t lua_module_camera_enum_first_discrete_size(uint32_t fourcc,
-                                                            uint32_t *out_width, uint32_t *out_height)
-{
-    for (uint32_t j = 0; ; j++) {
-        camera_frame_size_t fsz = {0};
-        esp_err_t err = camera_enum_frame_size(fourcc, j, &fsz);
-        if (err == ESP_ERR_NOT_FOUND) {
-            break;
-        }
-        if (err != ESP_OK) {
-            return err;
-        }
-        if (fsz.type == CAMERA_FRAME_SIZE_DISCRETE) {
-            *out_width = fsz.width;
-            *out_height = fsz.height;
-            return ESP_OK;
-        }
-    }
-    return ESP_ERR_NOT_FOUND;
-}
-
-static int lua_module_camera_describe_available(char *out, size_t out_size)
-{
-    camera_format_desc_t desc = {0};
-    size_t written = 0;
-
-    out[0] = '\0';
-    for (uint32_t i = 0; ; i++) {
-        esp_err_t err = camera_enum_format(i, &desc);
-        if (err != ESP_OK) {
-            break;
-        }
-        int n = snprintf(out + written, out_size - written, "%s%s",
-                         written == 0 ? "" : ",", desc.pixel_format_str);
-        if (n < 0 || (size_t)n >= out_size - written) {
-            break;
-        }
-        written += (size_t)n;
-    }
-    return (int)written;
-}
-
-static int lua_module_camera_open(lua_State *L)
-{
-    const char *dev_path;
-    camera_open_opts_t opts = {0};
-    bool opt_nearest = false;
-    enum { LUA_CAMERA_MAX_PREFERRED = 16 };
-    uint32_t preferred[LUA_CAMERA_MAX_PREFERRED];
-    int n_preferred = 0;
-    bool has_format = false;
-    bool has_opts_table = false;
-    esp_err_t err;
-
-    dev_path = luaL_checkstring(L, 1);
-
-    if (!lua_isnoneornil(L, 2)) {
-        if (!lua_istable(L, 2)) {
-            return luaL_error(L, "camera.open opts must be a table");
-        }
-        has_opts_table = true;
-
-        lua_getfield(L, 2, "format");
-        if (!lua_isnil(L, -1)) {
-            if (!lua_istable(L, -1)) {
-                lua_pop(L, 1);
-                return luaL_error(L,
-                                  "camera.open opts.format must be an array of FOURCC strings, e.g. { \"RGBP\" }");
-            }
-            lua_Integer raw_count = luaL_len(L, -1);
-            if (raw_count <= 0) {
-                lua_pop(L, 1);
-                return luaL_error(L, "camera.open opts.format must be a non-empty array");
-            }
-            if (raw_count > LUA_CAMERA_MAX_PREFERRED) {
-                lua_pop(L, 1);
-                return luaL_error(L, "camera.open opts.format length %d exceeds limit %d",
-                                  (int)raw_count, LUA_CAMERA_MAX_PREFERRED);
-            }
-            for (lua_Integer i = 1; i <= raw_count; i++) {
-                lua_rawgeti(L, -1, i);
-                if (!lua_isstring(L, -1)) {
-                    lua_pop(L, 2);
-                    return luaL_error(L, "camera.open opts.format[%d] must be a FOURCC string", (int)i);
-                }
-                const char *fourcc = lua_tostring(L, -1);
-                lua_module_camera_parse_fourcc(L, fourcc, &preferred[n_preferred++]);
-                lua_pop(L, 1);
-            }
-            has_format = true;
-        }
-        lua_pop(L, 1); /* format value (array or nil) */
-
-        lua_module_camera_optional_uint_field(L, 2, "width", &opts.width);
-        lua_module_camera_optional_uint_field(L, 2, "height", &opts.height);
-        lua_module_camera_optional_bool_field(L, 2, "nearest", &opt_nearest);
+    if (!camera_probe_device(dev_path, &res, &err)) {
+        return push_err_pair(L, &err);
     }
 
-    claw_lua_hw_lease_t *lease = lua_camera_lease(L, true);
-    if (!lease->id) {
-        char key[CLAW_HW_KEY_SIZE];
-        const char *keys[] = { claw_hw_key_device(key, sizeof(key), "camera") };
-        err = claw_lua_hw_claim(L, lease, "lua/camera", keys, 1);
-        if (err != ESP_OK) {
-            return luaL_error(L, "camera claim failed: %s", esp_err_to_name(err));
-        }
-    }
+    lua_createtable(L, 0, 2);
 
-    /* Fast path: nothing to enumerate. Pass through to the HAL — either no
-     * opts at all (idempotent open) or exact (w, h) with no nearest snap. */
-    bool needs_probe = has_format || (opt_nearest && opts.width != 0 && opts.height != 0);
-    if (!needs_probe) {
-        err = camera_open(dev_path, has_opts_table ? &opts : NULL);
-        if (err == ESP_ERR_INVALID_STATE) {
-            return luaL_error(L, "camera open with opts requires close first (already open)");
-        }
-        if (err != ESP_OK) {
-            return luaL_error(L, "camera open failed: %s", esp_err_to_name(err));
-        }
-        lua_pushboolean(L, 1);
-        return 1;
-    }
-
-    /* Probe-open so we can enumerate. The probe path silently closes any
-     * existing session — callers that hit this path explicitly asked for a
-     * non-default configuration, and refusing here would require them to
-     * also call camera.close() before every reconfigure. */
-    if (camera_is_open()) {
-        err = camera_close();
-        if (err != ESP_OK) {
-            return luaL_error(L, "camera open: close-before-probe failed: %s", esp_err_to_name(err));
-        }
-    }
-    err = camera_open(dev_path, NULL);
-    if (err != ESP_OK) {
-        return luaL_error(L, "camera open: probe failed: %s", esp_err_to_name(err));
-    }
-
-    /* Resolve fourcc. */
-    uint32_t chosen_fourcc = 0;
-    if (has_format) {
-        err = lua_module_camera_resolve_fourcc(preferred, n_preferred, &chosen_fourcc);
-        if (err == ESP_ERR_NOT_FOUND) {
-            char avail[64];
-            lua_module_camera_describe_available(avail, sizeof(avail));
-            (void)camera_close();
-            return luaL_error(L, "camera open: none of requested formats supported; sensor offers {%s}", avail);
-        }
-        if (err != ESP_OK) {
-            (void)camera_close();
-            return luaL_error(L, "camera open: format enumerate failed: %s", esp_err_to_name(err));
-        }
-    } else {
-        camera_stream_info_t info = {0};
-        err = camera_get_stream_info(&info);
-        if (err != ESP_OK) {
-            (void)camera_close();
-            return luaL_error(L, "camera open: read probe stream info failed: %s", esp_err_to_name(err));
-        }
-        chosen_fourcc = info.pixel_format;
-    }
-
-    /* Resolve (width, height) under the chosen fourcc.
-     *   - user gave size + nearest=true → snap via camera_find_closest_size
-     *   - user gave size + nearest=false → verbatim (HAL S_FMT will fail loudly
-     *     if the driver rejects the request — that is the documented contract)
-     *   - user gave no size + format was specified → first enumerated discrete
-     *     for the chosen fourcc so we don't carry over a default size that
-     *     belonged to a different pixel format
-     *   - if enumeration is unavailable on this driver, keep what we have
-     *     (zero) and let the HAL fall back to its G_FMT defaults */
-    uint32_t final_w = opts.width;
-    uint32_t final_h = opts.height;
-    if (final_w != 0 && final_h != 0 && opt_nearest) {
-        uint32_t exact_w = 0;
-        uint32_t exact_h = 0;
-        esp_err_t cerr = camera_find_closest_size(chosen_fourcc, final_w, final_h, &exact_w, &exact_h);
-        if (cerr == ESP_OK) {
-            final_w = exact_w;
-            final_h = exact_h;
-        }
-    } else if (final_w == 0 && final_h == 0 && has_format) {
-        uint32_t enum_w = 0;
-        uint32_t enum_h = 0;
-        if (lua_module_camera_enum_first_discrete_size(chosen_fourcc, &enum_w, &enum_h) == ESP_OK) {
-            final_w = enum_w;
-            final_h = enum_h;
-        }
-    }
-
-    /* If the probe already landed on the target configuration, skip the
-     * close/reopen cycle. */
-    camera_stream_info_t current = {0};
-    if (camera_get_stream_info(&current) == ESP_OK
-            && current.pixel_format == chosen_fourcc
-            && (final_w == 0 || current.width == final_w)
-            && (final_h == 0 || current.height == final_h)) {
-        lua_pushboolean(L, 1);
-        return 1;
-    }
-
-    camera_open_opts_t reopen = {
-        .pixel_format = chosen_fourcc,
-        .width = final_w,
-        .height = final_h,
-    };
-    err = camera_close();
-    if (err != ESP_OK) {
-        return luaL_error(L, "camera open: close-before-reopen failed: %s", esp_err_to_name(err));
-    }
-    err = camera_open(dev_path, &reopen);
-    if (err != ESP_OK) {
-        return luaL_error(L, "camera open: reopen failed: %s", esp_err_to_name(err));
-    }
-    lua_pushboolean(L, 1);
-    return 1;
-}
-
-static int lua_module_camera_set_vflip(lua_State *L)
-{
-    lua_camera_require(L);
-    luaL_checktype(L, 1, LUA_TBOOLEAN);
-    const bool enable = lua_toboolean(L, 1) != 0;
-    esp_err_t err = camera_set_vflip(enable);
-
-    if (err == ESP_ERR_INVALID_STATE) {
-        return luaL_error(L, "camera set_vflip failed: camera not opened");
-    }
-    if (err != ESP_OK) {
-        return luaL_error(L, "camera set_vflip failed: %s", esp_err_to_name(err));
-    }
-    lua_pushboolean(L, 1);
-    return 1;
-}
-
-static int lua_module_camera_set_hmirror(lua_State *L)
-{
-    lua_camera_require(L);
-    luaL_checktype(L, 1, LUA_TBOOLEAN);
-    const bool enable = lua_toboolean(L, 1) != 0;
-    esp_err_t err = camera_set_hmirror(enable);
-
-    if (err == ESP_ERR_INVALID_STATE) {
-        return luaL_error(L, "camera set_hmirror failed: camera not opened");
-    }
-    if (err != ESP_OK) {
-        return luaL_error(L, "camera set_hmirror failed: %s", esp_err_to_name(err));
-    }
-    lua_pushboolean(L, 1);
-    return 1;
-}
-
-/* camera.is_open() -> bool */
-static int lua_module_camera_is_open(lua_State *L)
-{
-    claw_lua_hw_lease_t *lease = lua_camera_lease(L, false);
-    lua_pushboolean(L, lease && lease->id && camera_is_open());
-    return 1;
-}
-
-/* camera.is_streaming() -> bool */
-static int lua_module_camera_is_streaming(lua_State *L)
-{
-    claw_lua_hw_lease_t *lease = lua_camera_lease(L, false);
-    lua_pushboolean(L, lease && lease->id && camera_is_streaming());
-    return 1;
-}
-
-static int lua_module_camera_flush(lua_State *L)
-{
-    lua_camera_require(L);
-    esp_err_t err = camera_flush();
-
-    if (err == ESP_ERR_INVALID_STATE) {
-        return luaL_error(L, "camera flush failed: not streaming or one or more frames are still borrowed");
-    }
-    if (err != ESP_OK) {
-        return luaL_error(L, "camera flush failed: %s", esp_err_to_name(err));
-    }
-    lua_pushboolean(L, 1);
-    return 1;
-}
-
-static int lua_module_camera_push_fps_for_size(lua_State *L, uint32_t pixel_format,
-                                               uint32_t w, uint32_t h)
-{
-    camera_frame_interval_t interval = {0};
-    int count = 0;
-
-    lua_newtable(L); /* fps array */
-    for (uint32_t k = 0; ; k++) {
-        esp_err_t err = camera_enum_frame_interval(pixel_format, w, h, k, &interval);
-        if (err != ESP_OK) {
-            break;
-        }
-        if (interval.type != CAMERA_FRAME_SIZE_DISCRETE) {
-            break;
-        }
-        if (interval.numerator == 0) {
-            continue;
-        }
-        if (interval.denominator % interval.numerator == 0) {
-            lua_pushinteger(L, (lua_Integer)(interval.denominator / interval.numerator));
-        } else {
-            lua_pushnumber(L, (lua_Number)interval.denominator / (lua_Number)interval.numerator);
-        }
-        lua_rawseti(L, -2, ++count);
-    }
-    return count;
-}
-
-static int lua_module_camera_list_formats(lua_State *L)
-{
-    lua_camera_require(L);
-    camera_format_desc_t desc = {0};
-
-    lua_newtable(L);
-
-    for (uint32_t i = 0; ; i++) {
-        esp_err_t err = camera_enum_format(i, &desc);
-        if (err == ESP_ERR_NOT_FOUND) {
-            break;
-        }
-        if (err == ESP_ERR_INVALID_STATE) {
-            return luaL_error(L, "camera list_formats failed: camera not opened");
-        }
-        if (err != ESP_OK) {
-            return luaL_error(L, "camera list_formats failed: %s", esp_err_to_name(err));
-        }
-
-        lua_newtable(L); /* format entry */
-        lua_pushstring(L, desc.pixel_format_str);
+    lua_createtable(L, (int)res->format_count, 0);
+    for (uint32_t i = 0; i < res->format_count; ++i) {
+        const camera_probe_format_t *pf = &res->formats[i];
+        lua_createtable(L, 0, pf->has_range ? 6 : 5);
+        lua_pushstring(L, pf->format);
         lua_setfield(L, -2, "format");
-        lua_pushstring(L, desc.description);
+        lua_pushstring(L, pf->description);
         lua_setfield(L, -2, "description");
+        lua_pushboolean(L, pf->compressed);
+        lua_setfield(L, -2, "compressed");
+        lua_pushboolean(L, pf->emulated);
+        lua_setfield(L, -2, "emulated");
 
-        lua_newtable(L); /* sizes (array of discrete) */
-        int discrete_count = 0;
-
-        for (uint32_t j = 0; ; j++) {
-            camera_frame_size_t fsz = {0};
-            esp_err_t serr = camera_enum_frame_size(desc.pixel_format, j, &fsz);
-            if (serr == ESP_ERR_NOT_FOUND) {
-                break;
-            }
-            if (serr != ESP_OK) {
-                return luaL_error(L, "camera enum_frame_size failed: %s", esp_err_to_name(serr));
-            }
-
-            if (fsz.type != CAMERA_FRAME_SIZE_DISCRETE) {
-                /* Keep the Lua shape simple: list_formats exposes only discrete sizes. */
-                break;
-            }
-
-            lua_newtable(L); /* size entry */
-            lua_pushinteger(L, (lua_Integer)fsz.width);
+        lua_createtable(L, (int)pf->size_count, 0);
+        for (uint32_t j = 0; j < pf->size_count; ++j) {
+            const camera_probe_size_t *sz = &pf->sizes[j];
+            lua_createtable(L, 0, sz->fps_count > 0 ? 3 : 2);
+            lua_pushinteger(L, (lua_Integer)sz->width);
             lua_setfield(L, -2, "w");
-            lua_pushinteger(L, (lua_Integer)fsz.height);
+            lua_pushinteger(L, (lua_Integer)sz->height);
             lua_setfield(L, -2, "h");
-            /* Only attach fps when the driver enumerates discrete intervals. */
-            int fps_count = lua_module_camera_push_fps_for_size(L, desc.pixel_format,
-                                                                fsz.width, fsz.height);
-            if (fps_count > 0) {
+            if (sz->fps_count > 0) {
+                lua_createtable(L, (int)sz->fps_count, 0);
+                for (uint32_t k = 0; k < sz->fps_count; ++k) {
+                    double r = floor(sz->fps[k] + 0.5);
+                    if (fabs(sz->fps[k] - r) < 1e-6) {
+                        lua_pushinteger(L, (lua_Integer)r);
+                    } else {
+                        lua_pushnumber(L, (lua_Number)sz->fps[k]);
+                    }
+                    lua_rawseti(L, -2, (lua_Integer)k + 1);
+                }
                 lua_setfield(L, -2, "fps");
-            } else {
-                lua_pop(L, 1);
             }
-
-            lua_rawseti(L, -2, ++discrete_count);
+            lua_rawseti(L, -2, (lua_Integer)j + 1);
         }
-
         lua_setfield(L, -2, "sizes");
 
-        lua_rawseti(L, -2, (lua_Integer)(i + 1));
-    }
+        if (pf->has_range) {
+            lua_createtable(L, 0, 6);
+            lua_pushinteger(L, (lua_Integer)pf->min_width);
+            lua_setfield(L, -2, "min_w");
+            lua_pushinteger(L, (lua_Integer)pf->max_width);
+            lua_setfield(L, -2, "max_w");
+            lua_pushinteger(L, (lua_Integer)pf->step_width);
+            lua_setfield(L, -2, "step_w");
+            lua_pushinteger(L, (lua_Integer)pf->min_height);
+            lua_setfield(L, -2, "min_h");
+            lua_pushinteger(L, (lua_Integer)pf->max_height);
+            lua_setfield(L, -2, "max_h");
+            lua_pushinteger(L, (lua_Integer)pf->step_height);
+            lua_setfield(L, -2, "step_h");
+            lua_setfield(L, -2, "size_range");
+        }
 
+        lua_rawseti(L, -2, (lua_Integer)i + 1);
+    }
+    lua_setfield(L, -2, "formats");
+
+    push_controls_table(L, res->controls, res->control_count);
+    lua_setfield(L, -2, "controls");
+
+    camera_probe_free(res);
     return 1;
 }
 
-static int lua_module_camera_info(lua_State *L)
+static bool lookup_device_removable(const char *dev_path)
 {
-    lua_camera_require(L);
-    camera_stream_info_t info = {0};
-    esp_err_t err = camera_get_stream_info(&info);
+    size_t count = 0;
+    if (esp_video_get_capture_device_count(&count) != ESP_OK) {
+        return false;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        esp_video_capture_device_info_t info = {0};
+        if (esp_video_get_capture_device_info(i, &info) == ESP_OK && strcmp(info.path, dev_path) == 0) {
+            return info.removable;
+        }
+    }
+    return false;
+}
 
-    if (err == ESP_ERR_INVALID_STATE) {
-        return luaL_error(L, "camera info failed: camera not opened, call camera.open() first");
-    }
-    if (err != ESP_OK) {
-        return luaL_error(L, "camera info failed: %s", esp_err_to_name(err));
+static int lua_camera_open(lua_State *L)
+{
+    const char *dev_path = luaL_checkstring(L, 1);
+    camera_open_cfg_t cfg = {
+        .buffers = CAMERA_DEFAULT_BUFFERS,
+        .policy = CAMERA_POLICY_LATEST,
+        .settle = 0,
+        .start = true,
+    };
+
+    if (!lua_isnoneornil(L, 2)) {
+        luaL_checktype(L, 2, LUA_TTABLE);
+        parse_opts_common(L, 2, false, &cfg);
     }
 
-    lua_newtable(L);
-    lua_pushinteger(L, info.width);
-    lua_setfield(L, -2, "width");
-    lua_pushinteger(L, info.height);
-    lua_setfield(L, -2, "height");
-    lua_pushstring(L, info.pixel_format_str);
-    lua_setfield(L, -2, "pixel_format");
-    uint32_t borrowed;
-    if (camera_get_borrowed_count(&borrowed) == ESP_OK) {
-        lua_pushinteger(L, borrowed);
-        lua_setfield(L, -2, "borrowed_frames");
+    bool removable = lookup_device_removable(dev_path);
+    lua_camera_ud_t *ud = (lua_camera_ud_t *)lua_newuserdatauv(L, sizeof(*ud), 0);
+    memset(ud, 0, sizeof(*ud));
+    claw_lua_hw_handle_init(L, &ud->base, LUA_CAMERA_STREAM_MT, lua_camera_ud_destroy);
+
+    camera_err_t err = {0};
+    if (!camera_stream_open(L, dev_path, removable, &cfg, &ud->stream, &err)) {
+        ud->base.closing = true;
+        lua_pop(L, 1);
+        return push_err_pair(L, &err);
     }
+
+    claw_lua_hw_handle_attach(L, &ud->base);
     return 1;
 }
 
-static bool camera_capture_stopped(void *ctx)
+static int lua_camera_stream_read(lua_State *L)
 {
-    return claw_lua_runtime_stop_requested(ctx);
-}
-
-static int lua_module_camera_get_frame(lua_State *L)
-{
-    lua_camera_require(L);
-    camera_frame_info_t frame_info = {0};
-    lua_image_frame_info_t info = {0};
-    int timeout_ms = (int)luaL_optinteger(L, 1, 0);
-    uint8_t *frame_data = NULL;
-    size_t frame_bytes = 0;
-    esp_err_t err;
-
-    if (timeout_ms < 0) {
-        return luaL_error(L, "timeout_ms must be non-negative");
+    lua_camera_ud_t *ud = check_stream_ud(L, 1);
+    lua_Integer timeout_arg = luaL_optinteger(L, 2, CAMERA_DEFAULT_TIMEOUT_MS);
+    if (timeout_arg < 0 || timeout_arg > INT32_MAX) {
+        return luaL_error(L, "timeout_ms must be in [0, %d]", INT32_MAX);
     }
+    uint32_t timeout_ms = (uint32_t)timeout_arg;
 
-    camera_session_t *session = *camera_session_slot(L, false);
-    lua_image_frame_handle_t frame = lua_image_prepare_frame(L);
+    lua_image_frame_handle_t handle = lua_image_prepare_frame(L);
     claw_lua_runtime_check_interrupt(L);
-    timeout_ms = (int)claw_lua_runtime_remaining_ms(L, timeout_ms ? (uint32_t)timeout_ms : CAMERA_DEFAULT_TIMEOUT_MS);
-    err = camera_capture_frame(timeout_ms, camera_capture_stopped, L, &frame_data, &frame_bytes, &frame_info);
-    if (err != ESP_OK) {
+
+    camera_frame_t cf = {0};
+    camera_err_t err = {0};
+    if (camera_stream_try_acquire_frame(ud->stream, &cf, &err)) {
+        return adopt_acquired_frame(L, handle, &cf, &err);
+    }
+    if (err.code != CAM_ERR_OK) {
+        lua_pop(L, 1);
+        return push_err_pair(L, &err);
+    }
+    if (timeout_ms == 0) {
+        lua_pop(L, 1);
+        camera_stream_record_timeout(ud->stream);
+        camera_err_set(&err, CAM_ERR_TIMEOUT, "no camera frame ready");
+        return push_err_pair(L, &err);
+    }
+
+    claw_lua_wait_source_t src;
+    camera_stream_wait_source(ud->stream, &src);
+    claw_lua_wait_result_t wres = claw_lua_wait_one_try(L, &src, timeout_ms);
+    if (wres == CLAW_LUA_WAIT_STOPPED) {
+        lua_pop(L, 1);
         claw_lua_runtime_check_interrupt(L);
+        return 0;
     }
-    if (err == ESP_ERR_INVALID_STATE) {
-        return luaL_error(L, "camera get_frame failed: camera not opened or no capture buffer is available");
-    }
-    if (err != ESP_OK) {
-        return luaL_error(L, "camera get_frame failed: %s", esp_err_to_name(err));
+    if (wres == CLAW_LUA_WAIT_TIMEOUT) {
+        lua_pop(L, 1);
+        camera_stream_record_timeout(ud->stream);
+        camera_err_set(&err, CAM_ERR_TIMEOUT, "camera read timed out after %u ms", (unsigned)timeout_ms);
+        return push_err_pair(L, &err);
     }
 
-    info.width = (int)frame_info.width;
-    info.height = (int)frame_info.height;
-    info.bytes = frame_bytes;
-    info.timestamp_us = frame_info.timestamp_us;
-    strlcpy(info.pixel_format, frame_info.pixel_format_str, sizeof(info.pixel_format));
-
-    err = lua_image_adopt_frame(frame, frame_data, frame_bytes, &info, lua_module_camera_frame_release_cb, session);
-    if (err != ESP_OK) {
-        /* push failed before transferring ownership; we still hold the buffer */
-        camera_release_frame(frame_data);
-        return luaL_error(L, "camera get_frame failed: %s", esp_err_to_name(err));
+    if (camera_stream_try_acquire_frame(ud->stream, &cf, &err)) {
+        return adopt_acquired_frame(L, handle, &cf, &err);
     }
-    atomic_fetch_add(&session->refs, 1);
+    lua_pop(L, 1);
+    if (err.code == CAM_ERR_OK) {
+        camera_stream_record_timeout(ud->stream);
+        camera_err_set(&err, CAM_ERR_TIMEOUT, "no camera frame available");
+    }
+    return push_err_pair(L, &err);
+}
+
+static int lua_camera_stream_try_read(lua_State *L)
+{
+    lua_camera_ud_t *ud = check_stream_ud(L, 1);
+    lua_image_frame_handle_t handle = lua_image_prepare_frame(L);
+
+    camera_frame_t cf = {0};
+    camera_err_t err = {0};
+    if (camera_stream_try_acquire_frame(ud->stream, &cf, &err)) {
+        return adopt_acquired_frame(L, handle, &cf, &err);
+    }
+    lua_pop(L, 1);
+    if (err.code != CAM_ERR_OK) {
+        return push_err_pair(L, &err);
+    }
+    lua_pushnil(L);
     return 1;
 }
 
-#if CONFIG_CLAW_THREAD_IPC_BENCHMARK
-// The same HAL and format as get_frame(), without a VM crossing for each frame.
-static int camera_benchmark_capture(lua_State *L)
+static int lua_camera_stream_start(lua_State *L)
 {
-    lua_camera_require(L);
-    lua_Integer seconds = luaL_checkinteger(L, 1);
-    luaL_argcheck(L, seconds >= 1 && seconds <= 600, 1, "expected 1..600 seconds");
-    int64_t start = esp_timer_get_time(), end = start + (int64_t)seconds * 1000000;
-    unsigned frames = 0;
-    while (esp_timer_get_time() < end) {
-        if (claw_lua_runtime_stop_requested(L)) {
-            claw_lua_runtime_check_interrupt(L);
-            return 0;
-        }
-        uint8_t *data;
-        size_t bytes;
-        camera_frame_info_t info;
-        esp_err_t err = camera_capture_frame((int)claw_lua_runtime_remaining_ms(L, 1000), camera_capture_stopped, L, &data, &bytes, &info);
-        if (err == ESP_OK) {
-            err = camera_release_frame(data);
-        }
-        if (err != ESP_OK) {
-            claw_lua_runtime_check_interrupt(L);
-            return luaL_error(L, "capture/return failed: %s", esp_err_to_name(err));
-        }
-        frames++;
+    lua_camera_ud_t *ud = check_stream_ud(L, 1);
+    camera_err_t err = {0};
+    if (!camera_stream_start(ud->stream, &err)) {
+        return push_err_pair(L, &err);
     }
-    lua_pushnumber(L, (lua_Number)frames * 1000000 / (esp_timer_get_time() - start));
-    return 1;
-}
-#endif
-
-static int lua_module_camera_close(lua_State *L)
-{
-    camera_session_t **slot = camera_session_slot(L, false);
-    esp_err_t err = slot ? session_release(*slot) : ESP_OK;
-    if (slot) {
-        *slot = NULL;
-    }
-
-    if (err != ESP_OK) {
-        return luaL_error(L, "camera close failed: %s", esp_err_to_name(err));
-    }
-
     lua_pushboolean(L, 1);
     return 1;
 }
+
+static int lua_camera_stream_stop(lua_State *L)
+{
+    lua_camera_ud_t *ud = check_stream_ud(L, 1);
+    camera_err_t err = {0};
+    if (!camera_stream_stop(ud->stream, &err)) {
+        return push_err_pair(L, &err);
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int lua_camera_stream_reconfigure(lua_State *L)
+{
+    lua_camera_ud_t *ud = check_stream_ud(L, 1);
+    luaL_checktype(L, 2, LUA_TTABLE);
+
+    camera_open_cfg_t cfg = {0};
+    camera_stream_init_reconf_cfg(ud->stream, &cfg);
+    parse_opts_common(L, 2, true, &cfg);
+
+    camera_err_t err = {0};
+    if (!camera_stream_reconfigure(ud->stream, &cfg, &err)) {
+        return push_err_pair(L, &err);
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int lua_camera_stream_get_control(lua_State *L)
+{
+    lua_camera_ud_t *ud = check_stream_ud(L, 1);
+    const char *name = luaL_checkstring(L, 2);
+    if (camera_v4l2_find_ctrl_by_name(name) == NULL) {
+        return luaL_error(L, "unknown camera control '%s'", name);
+    }
+
+    bool is_bool = false;
+    int64_t val = 0;
+    camera_err_t err = {0};
+    if (!camera_stream_get_control(ud->stream, name, &is_bool, &val, &err)) {
+        return push_err_pair(L, &err);
+    }
+    if (is_bool) {
+        lua_pushboolean(L, val != 0);
+    } else {
+        lua_pushinteger(L, (lua_Integer)val);
+    }
+    return 1;
+}
+
+static int lua_camera_stream_set_control(lua_State *L)
+{
+    lua_camera_ud_t *ud = check_stream_ud(L, 1);
+    const char *name = luaL_checkstring(L, 2);
+    if (camera_v4l2_find_ctrl_by_name(name) == NULL) {
+        return luaL_error(L, "unknown camera control '%s'", name);
+    }
+
+    bool has_bool = false;
+    bool bool_val = false;
+    int64_t int_val = 0;
+    if (lua_type(L, 3) == LUA_TBOOLEAN) {
+        has_bool = true;
+        bool_val = lua_toboolean(L, 3) != 0;
+    } else if (lua_isinteger(L, 3)) {
+        int_val = (int64_t)lua_tointeger(L, 3);
+    } else {
+        return luaL_error(L, "control '%s' value must be a boolean or integer", name);
+    }
+
+    camera_err_t err = {0};
+    if (!camera_stream_set_control(ud->stream, name, has_bool, bool_val, int_val, &err)) {
+        return push_err_pair(L, &err);
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int lua_camera_stream_list_controls(lua_State *L)
+{
+    lua_camera_ud_t *ud = check_stream_ud(L, 1);
+    camera_ctrl_desc_t ctrls[CAMERA_MAX_CONTROLS];
+    uint32_t count = 0;
+    camera_stream_get_controls(ud->stream, ctrls, CAMERA_MAX_CONTROLS, &count);
+    push_controls_table(L, ctrls, count);
+    return 1;
+}
+
+static int lua_camera_stream_info(lua_State *L)
+{
+    lua_camera_ud_t *ud = check_stream_ud(L, 1);
+    camera_stream_info_t info;
+    camera_stream_get_info(ud->stream, &info);
+
+    lua_createtable(L, 0, 9);
+    lua_pushstring(L, info.path);
+    lua_setfield(L, -2, "path");
+    lua_pushinteger(L, (lua_Integer)info.width);
+    lua_setfield(L, -2, "width");
+    lua_pushinteger(L, (lua_Integer)info.height);
+    lua_setfield(L, -2, "height");
+    lua_pushstring(L, info.format);
+    lua_setfield(L, -2, "format");
+    lua_pushinteger(L, (lua_Integer)info.fps);
+    lua_setfield(L, -2, "fps");
+    lua_pushinteger(L, (lua_Integer)info.buffers);
+    lua_setfield(L, -2, "buffers");
+    lua_pushstring(L, camera_policy_str(info.policy));
+    lua_setfield(L, -2, "policy");
+    lua_pushstring(L, camera_state_str(info.state));
+    lua_setfield(L, -2, "state");
+    lua_pushinteger(L, (lua_Integer)info.borrowed_frames);
+    lua_setfield(L, -2, "borrowed_frames");
+    return 1;
+}
+
+static int lua_camera_stream_stats(lua_State *L)
+{
+    lua_camera_ud_t *ud = check_stream_ud(L, 1);
+    camera_stream_stats_t stats;
+    camera_stream_get_stats(ud->stream, &stats);
+
+    lua_createtable(L, 0, 4);
+    lua_pushinteger(L, (lua_Integer)stats.captured);
+    lua_setfield(L, -2, "captured");
+    lua_pushinteger(L, (lua_Integer)stats.dropped);
+    lua_setfield(L, -2, "dropped");
+    lua_pushinteger(L, (lua_Integer)stats.errors);
+    lua_setfield(L, -2, "errors");
+    lua_pushinteger(L, (lua_Integer)stats.timeouts);
+    lua_setfield(L, -2, "timeouts");
+    return 1;
+}
+
+static bool stream_wait_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    lua_camera_ud_t *ud = (lua_camera_ud_t *)luaL_testudata(L, index, LUA_CAMERA_STREAM_MT);
+    if (ud == NULL || ud->base.closing || ud->stream == NULL) {
+        return false;
+    }
+    camera_stream_wait_source(ud->stream, out);
+    return true;
+}
+
+static const claw_lua_wait_adapter_t s_stream_wait_adapter = {
+    .get_source = stream_wait_get_source,
+};
 
 int luaopen_camera(lua_State *L)
 {
-    static const luaL_Reg funcs[] = {
-#if CONFIG_CLAW_THREAD_IPC_BENCHMARK
-        {"benchmark_capture", camera_benchmark_capture},
-#endif
-        {"list_devices", lua_module_camera_list_devices},
-        {"open",         lua_module_camera_open},
-        {"info",         lua_module_camera_info},
-        {"get_frame",    lua_module_camera_get_frame},
-        {"flush",        lua_module_camera_flush},
-        {"set_vflip",    lua_module_camera_set_vflip},
-        {"set_hmirror",  lua_module_camera_set_hmirror},
-        {"is_open",      lua_module_camera_is_open},
-        {"is_streaming", lua_module_camera_is_streaming},
-        {"list_formats", lua_module_camera_list_formats},
-        {"close",        lua_module_camera_close},
+    static const luaL_Reg s_stream_methods[] = {
+        {"read",        lua_camera_stream_read},
+        {"try_read",    lua_camera_stream_try_read},
+        {"start",       lua_camera_stream_start},
+        {"stop",        lua_camera_stream_stop},
+        {"reconfigure", lua_camera_stream_reconfigure},
+        {"get_control", lua_camera_stream_get_control},
+        {"set_control", lua_camera_stream_set_control},
+        {"list_controls", lua_camera_stream_list_controls},
+        {"info",        lua_camera_stream_info},
+        {"stats",       lua_camera_stream_stats},
+        {NULL, NULL},
+    };
+    static const luaL_Reg s_lib[] = {
+        {"list_devices", lua_camera_list_devices},
+        {"probe",        lua_camera_probe},
+        {"open",         lua_camera_open},
         {NULL, NULL},
     };
 
-    lua_newtable(L);
-    luaL_setfuncs(L, funcs, 0);
+    claw_lua_hw_register_handle_mt(L, LUA_CAMERA_STREAM_MT, s_stream_methods, &s_stream_wait_adapter);
+    luaL_newlib(L, s_lib);
+    ESP_LOGD(TAG, "Lua camera module loaded");
     return 1;
 }
 

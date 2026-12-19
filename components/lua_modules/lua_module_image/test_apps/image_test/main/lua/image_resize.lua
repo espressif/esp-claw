@@ -31,16 +31,16 @@ local GRAY_PROBE_H = 64
 local RELEASE_CHECK_EVERY_N = 10
 
 local display_started = false
-local camera_started = false
+local cam
 
 local function cleanup()
     if display_started then
         pcall(screen.close, screen)
         display_started = false
     end
-    if camera_started then
-        pcall(camera.close)
-        camera_started = false
+    if cam then
+        pcall(cam.close, cam)
+        cam = nil
     end
 end
 
@@ -77,13 +77,13 @@ end
 screen_info = screen:info()
 display_started = true
 
-ok, err = pcall(camera.open, camera_path, CAMERA_OPEN_OPTS)
-if not ok then
-    print(TAG .. " SKIP: camera.open failed: " .. tostring(err))
+local open_err
+cam, open_err = camera.open(camera_path, CAMERA_OPEN_OPTS)
+if not cam then
+    print(TAG .. " SKIP: camera.open failed: " .. tostring(open_err and open_err.message))
     cleanup()
     return
 end
-camera_started = true
 
 local run_ok, run_err = xpcall(function()
     ctx = screen:getContext("2d")
@@ -112,8 +112,8 @@ local run_ok, run_err = xpcall(function()
     while time.elapsed_ms(start_ms) < run_ms do
         local remaining_s = math.max(0, (run_ms - time.elapsed_ms(start_ms)) // 1000)
 
-        local frame <close> = camera.get_frame(CAPTURE_TIMEOUT_MS)
-        assert_true(frame ~= nil, "camera.get_frame returned nil")
+        local frame <close>, read_err = cam:read(CAPTURE_TIMEOUT_MS)
+        assert_true(frame ~= nil, "cam:read failed: " .. tostring(read_err and read_err.message))
 
         local t0 = time.millis()
         local near = image.resize(frame, { width = target_w, height = target_h, filter = "nearest" })

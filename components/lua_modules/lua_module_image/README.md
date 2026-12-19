@@ -79,7 +79,9 @@ recommended style:
 
 ```lua
 do
-    local frame <close> = camera.get_frame(1000)
+    local devices = camera.list_devices()
+    local cam <close> = assert(camera.open(devices[1].path))
+    local frame <close> = assert(cam:read(1000))
     -- ... use frame ...
 end
 -- frame is already released here
@@ -184,7 +186,9 @@ local camera = require("camera")
 local image = require("image")
 
 do
-    local frame <close> = camera.get_frame(1000)
+    local devices = camera.list_devices()
+    local cam <close> = assert(camera.open(devices[1].path))
+    local frame <close> = assert(cam:read(1000))
     local square <close> = image.crop(frame, { x = 80, y = 0, width = 480, height = 480 })
     local upright <close> = image.rotate(square, 90)
     local mirrored <close> = image.flip(upright, "horizontal")
@@ -297,7 +301,9 @@ local image          = require("image")
 local storage        = require("storage")
 
 do
-    local frame <close> = camera.get_frame(3000)
+    local devices = camera.list_devices()
+    local cam <close> = assert(camera.open(devices[1].path, { buffers = 1, settle = 3 }))
+    local frame <close> = assert(cam:read(3000))
     assert(image.save_file(storage.join_path(storage.get_root_dir(), "snapshot.jpg"), frame))
 end
 ```

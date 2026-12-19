@@ -14,7 +14,7 @@ import time
 from client import DeviceMCP
 
 REPO = Path(__file__).resolve().parents[2]
-ICON = REPO / 'application/edge_agent/fatfs_image/system/apps/dino/assets/icon.jpg'
+ICON = REPO / 'application/edge_agent/fatfs_image/system/apps/flappybird/assets/icon.jpg'
 MAIN = '''local storage, runtime = require("storage"), require("runtime")
 local display, time = require("display"), require("time")
 local helper = require("helper")

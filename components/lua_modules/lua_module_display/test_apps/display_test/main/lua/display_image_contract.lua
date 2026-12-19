@@ -3,7 +3,7 @@ local image = require("image")
 local options = type(args) == "table" and args or {}
 local screen <close> = assert(display.open())
 local ctx = screen:getContext("2d")
-local frame <close> = image.load_file(options.image_path or "/system/apps/dino/assets/icon.jpg")
+local frame <close> = image.load_file(options.image_path or "/system/apps/flappybird/assets/icon.jpg")
 local frame_info = frame:info()
 local checks = 0
 

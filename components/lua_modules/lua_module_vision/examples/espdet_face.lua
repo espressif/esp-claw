@@ -19,7 +19,7 @@ local model_path = type(a.model_path) == "string" and a.model_path or storage.jo
 local camera_open_opts = { format = { "RGBP", "YUYV", "UYVY", "JPEG" }, width = 320, height = 240, nearest = true }
 
 local display_started = false
-local camera_started = false
+local cam
 local model_loaded = false
 
 local function clamp(value, min_value, max_value)
@@ -91,9 +91,9 @@ local function cleanup()
         pcall(screen.close, screen)
         display_started = false
     end
-    if camera_started then
-        pcall(camera.close)
-        camera_started = false
+    if cam then
+        pcall(cam.close, cam)
+        cam = nil
     end
     if model_loaded then
         pcall(espdet.unload)
@@ -119,13 +119,13 @@ end
 screen_info = screen:info()
 display_started = true
 
-ok, err = pcall(camera.open, device, camera_open_opts)
-if not ok then
-    print(TAG .. " SKIP: camera.open failed: " .. tostring(err))
+local open_err
+cam, open_err = camera.open(device, camera_open_opts)
+if not cam then
+    print(TAG .. " SKIP: camera.open failed: " .. tostring(open_err and open_err.message))
     cleanup()
     return
 end
-camera_started = true
 
 local run_ok, run_err = xpcall(function()
     ctx = screen:getContext("2d")
@@ -137,14 +137,14 @@ local run_ok, run_err = xpcall(function()
     espdet.load(model_path, { score_threshold = score_threshold })
     model_loaded = true
 
-    local stream = camera.info()
+    local stream = cam:info()
     local deadline_s = os.time() + run_seconds
     local frames = 0
     local ticker = time.periodic(frame_period_ms)
-    print(string.format("%s start stream=%dx%d format=%s", TAG, stream.width, stream.height, tostring(stream.pixel_format)))
+    print(string.format("%s start stream=%dx%d format=%s", TAG, stream.width, stream.height, tostring(stream.format)))
 
     while os.time() < deadline_s do
-        local frame <close> = camera.get_frame(capture_timeout_ms)
+        local frame <close> = assert(cam:read(capture_timeout_ms))
         local rgb565 <close> = image.convert(frame, image.RGB565)
         local frame_info = rgb565:info()
         local result = espdet.detect(rgb565, { score_threshold = score_threshold })

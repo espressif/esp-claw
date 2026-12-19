@@ -27,7 +27,7 @@ local COLOR_OPTS = {
 }
 
 local display_started = false
-local camera_started = false
+local cam
 
 local function contain(src_w, src_h, w, h)
     local dw, dh = w, h
@@ -126,9 +126,9 @@ local function cleanup()
         pcall(screen.close, screen)
         display_started = false
     end
-    if camera_started then
-        pcall(camera.close)
-        camera_started = false
+    if cam then
+        pcall(cam.close, cam)
+        cam = nil
     end
     pcall(color_detect.release)
 end
@@ -165,14 +165,14 @@ end
 screen_info = screen:info()
 display_started = true
 
-ok, err = pcall(camera.open, camera_path, CAMERA_OPEN_OPTS)
-if not ok then
-    print(TAG .. " SKIP: camera.open failed: " .. tostring(err))
+local open_err
+cam, open_err = camera.open(camera_path, CAMERA_OPEN_OPTS)
+if not cam then
+    print(TAG .. " SKIP: camera.open failed: " .. tostring(open_err and open_err.message))
     cleanup()
     return
 end
-camera_started = true
-print(string.format("%s using format=%s", TAG, camera.info().pixel_format))
+print(string.format("%s using format=%s", TAG, cam:info().format))
 
 local run_ok, run_err = xpcall(function()
     ctx = screen:getContext("2d")
@@ -181,19 +181,19 @@ local run_ok, run_err = xpcall(function()
     -- Per-frame previews take the fast nearest-pixel scaling path.
     ctx.imageSmoothingEnabled = false
 
-    local stream = camera.info()
+    local stream = cam:info()
     local start_s = os.time()
     local deadline_s = start_s + RUN_SECONDS
     local frames = 0
     local detected_frames = 0
     local ticker = time.periodic(FRAME_PERIOD_MS)
 
-    print(string.format("%s start %ds stream=%dx%d format=%s", TAG, RUN_SECONDS, stream.width, stream.height, tostring(stream.pixel_format)))
+    print(string.format("%s start %ds stream=%dx%d format=%s", TAG, RUN_SECONDS, stream.width, stream.height, tostring(stream.format)))
 
     while os.time() < deadline_s do
         local now_s = os.time()
         local remaining_s = deadline_s - now_s
-        local frame <close> = camera.get_frame(CAPTURE_TIMEOUT_MS)
+        local frame <close> = assert(cam:read(CAPTURE_TIMEOUT_MS))
         local rgb565 <close> = image.convert(frame, image.RGB565)
         local rgb_info = rgb565:info()
         local detect_result = color_detect.detect(rgb565, COLOR_OPTS)

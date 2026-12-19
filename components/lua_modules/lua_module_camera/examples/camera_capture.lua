@@ -1,79 +1,84 @@
-local camera         = require("camera")
-local image          = require("image")
-local storage        = require("storage")
+-- Discover a camera, inspect its capabilities, apply optional sensor controls,
+-- capture one frame, and save it to an image file.
+--
+-- Optional args (table):
+--   path       (string)  V4L2 device path (defaults to the first listed camera)
+--   width      (number)  requested width (default: 640)
+--   height     (number)  requested height (default: 480)
+--   format     (table)   preferred pixel formats (default: {"JPEG", "RGBP", "UYVY"})
+--   hmirror    (boolean) horizontal mirror control if supported by the sensor
+--   vflip      (boolean) vertical flip control if supported by the sensor
+--   brightness (number)  brightness control if supported by the sensor
+--   output     (string)  destination path (default: <storage_root>/camera_capture.jpg)
+--   settle     (number)  warm-up frames discarded before read() (default: 3)
+--   timeout_ms (number)  read timeout in milliseconds (default: 3000)
 
-local TAG = "[camera_capture_demo]"
-local SAVE_PATH = storage.join_path(storage.get_root_dir(), "capture_demo.jpg")
-local CAPTURE_TIMEOUT_MS = 3000
+local camera = require("camera")
+local image = require("image")
+local storage = require("storage")
 
-local function close_camera()
-    local ok, err = pcall(camera.close)
-    if not ok then
-        print(TAG .. " WARN: close failed: " .. tostring(err))
+local opts = type(args) == "table" and args or {}
+
+local function format_err(err)
+    if type(err) == "table" then
+        return string.format("%s (%s)", tostring(err.message or "unknown"), tostring(err.code or "error"))
+    end
+    return tostring(err)
+end
+
+local devices = camera.list_devices()
+if #devices == 0 then
+    error("no camera device available")
+end
+
+local path = opts.path or devices[1].path
+local caps, probe_err = camera.probe(path)
+if not caps then
+    error("camera.probe failed for " .. tostring(path) .. ": " .. format_err(probe_err))
+end
+
+local cam <close>, open_err = camera.open(path, {
+    width = opts.width or 640,
+    height = opts.height or 480,
+    format = opts.format or { "JPEG", "RGBP", "UYVY" },
+    nearest = true,
+    buffers = 1,
+    settle = opts.settle ~= nil and opts.settle or 3,
+})
+if not cam then
+    error("camera.open failed for " .. tostring(path) .. ": " .. format_err(open_err))
+end
+
+-- Apply requested sensor controls only when advertised by this device.
+local supported = cam:list_controls()
+for _, name in ipairs({ "hmirror", "vflip", "brightness" }) do
+    if opts[name] ~= nil and supported[name] ~= nil then
+        local ok, ctrl_err = cam:set_control(name, opts[name])
+        if not ok then
+            error("cam:set_control(" .. name .. ") failed: " .. format_err(ctrl_err))
+        end
     end
 end
 
-local camera_devices = camera.list_devices()
-if #camera_devices == 0 then
-    print(TAG .. " ERROR: no capture video device available")
-    return
+local timeout_ms = opts.timeout_ms or 3000
+local frame <close>, read_err = cam:read(timeout_ms)
+if not frame then
+    error("cam:read failed: " .. format_err(read_err))
 end
 
-print(TAG .. " camera dev_path: " .. tostring(camera_devices[1].path))
-local camera_path = camera_devices[1].path
-
-local opened, open_err = pcall(camera.open, camera_path)
-if not opened then
-    print(TAG .. " ERROR: " .. tostring(open_err))
-    return
+local output = opts.output or storage.join_path(storage.get_root_dir(), "camera_capture.jpg")
+local saved, save_err = image.save_file(output, frame)
+if not saved then
+    error("image.save_file failed for " .. tostring(output) .. ": " .. format_err(save_err))
 end
 
-local info_ok, info_or_err = pcall(camera.info)
-if not info_ok then
-    print(TAG .. " ERROR: " .. tostring(info_or_err))
-    close_camera()
-    return
-end
-
-print(string.format(
-    "%s stream: %dx%d format=%s",
-    TAG,
-    info_or_err.width,
-    info_or_err.height,
-    tostring(info_or_err.pixel_format)
-))
-
-print(string.format(
-    "%s capturing to %s (timeout=%d ms) ...",
-    TAG,
-    SAVE_PATH,
-    CAPTURE_TIMEOUT_MS
-))
-
-local run_ok, run_err = xpcall(function()
-    local frame <close> = camera.get_frame(CAPTURE_TIMEOUT_MS)
-    local frame_info = frame:info()
-    local jpeg_frame <close> = image.convert(frame, image.JPEG)
-    local jpeg_info = jpeg_frame:info()
-    assert(image.save_file(SAVE_PATH, jpeg_frame))
-
-    print(string.format(
-        "%s saved: path=%s bytes=%d source=%dx%d source_format=%s timestamp_us=%d",
-        TAG,
-        SAVE_PATH,
-        jpeg_info.bytes,
-        frame_info.width,
-        frame_info.height,
-        tostring(frame_info.pixel_format),
-        frame_info.timestamp_us
-    ))
-end, tostring)
-
-close_camera()
-
-if not run_ok then
-    print(TAG .. " ERROR: " .. tostring(run_err))
-    return
-end
-
-print(TAG .. " done")
+local info = frame:info()
+return {
+    path = path,
+    output = saved.path,
+    width = saved.width,
+    height = saved.height,
+    format = info.pixel_format,
+    bytes = saved.bytes,
+    timestamp_us = info.timestamp_us,
+}

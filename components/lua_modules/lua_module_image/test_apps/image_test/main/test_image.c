@@ -38,6 +38,7 @@ CLAW_TEST_LUA_EMBEDDED(image_file_convert_lua);
 CLAW_TEST_LUA_EMBEDDED(image_ipc_relay_lua);
 CLAW_TEST_LUA_EMBEDDED(frame_finalizer_lua);
 CLAW_TEST_LUA_EMBEDDED(image_memory_lua);
+CLAW_TEST_LUA_EMBEDDED(image_transform_save_lua);
 
 static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("frame_transfer.lua", frame_transfer_lua),
@@ -48,6 +49,7 @@ static const claw_test_lua_script_t s_scripts[] = {
     CLAW_TEST_LUA_SCRIPT("image_ipc_relay.lua", image_ipc_relay_lua),
     CLAW_TEST_LUA_SCRIPT("frame_finalizer.lua", frame_finalizer_lua),
     CLAW_TEST_LUA_SCRIPT("image_memory.lua", image_memory_lua),
+    CLAW_TEST_LUA_SCRIPT("image_transform_save.lua", image_transform_save_lua),
 };
 
 static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
@@ -114,6 +116,25 @@ TEST_CASE("image pipelines bound peak memory, recover after release and handle O
 {
     claw_test_lua_expect_file("image_memory.lua", IMAGE_MEM_EXPORT_ARGS, CLAW_LUA_JOB_DONE, "\"base_free\":");
     claw_test_lua_expect_file("image_memory.lua", IMAGE_MEM_TRANSFORM_ARGS, CLAW_LUA_JOB_DONE, "\"base_free\":");
+}
+
+TEST_CASE("image shipped example transforms and saves PNG files", "[image][examples]")
+{
+    char in_path[IMAGE_PATH_BYTES], out_path[IMAGE_PATH_BYTES];
+    char code_args[IMAGE_ARGS_BYTES], ex_args[2 * IMAGE_ARGS_BYTES];
+    claw_test_lua_path("example_input.png", in_path, sizeof(in_path));
+    claw_test_lua_path("example_output.png", out_path, sizeof(out_path));
+    TEST_ASSERT(snprintf(code_args, sizeof(code_args), "{\"input\":\"%s\"}", in_path) < (int)sizeof(code_args));
+    claw_test_lua_expect_code("local image, probe = require('image'), require('frame_probe')\n"
+                              "local src <close> = probe.pattern(64, 48, 'RGBP')\n"
+                              "assert(image.save_file(args.input, src))\n"
+                              "return true",
+                              code_args, CLAW_LUA_JOB_DONE, NULL);
+    TEST_ASSERT(snprintf(ex_args, sizeof(ex_args),
+                         "{\"input\":\"%s\",\"output\":\"%s\",\"crop\":{\"x\":8,\"y\":4,\"width\":32,\"height\":24},"
+                         "\"rotate\":90,\"width\":48,\"height\":64,\"flip_x\":true,\"filter\":\"bilinear\"}",
+                         in_path, out_path) < (int)sizeof(ex_args));
+    claw_test_lua_expect_file("image_transform_save.lua", ex_args, CLAW_LUA_JOB_DONE, "\"saved\":");
 }
 
 #if !CONFIG_IDF_TARGET_LINUX

@@ -8,6 +8,16 @@
 #include "lua_module_board_manager.h"
 #include "unity.h"
 
+CLAW_TEST_LUA_EMBEDDED(display_shape_geometry_lua);
+CLAW_TEST_LUA_EMBEDDED(display_shape_lua);
+CLAW_TEST_LUA_EMBEDDED(board_layout_lua);
+
+static const claw_test_lua_script_t s_scripts[] = {
+    CLAW_TEST_LUA_SCRIPT("display_shape_geometry.lua", display_shape_geometry_lua),
+    CLAW_TEST_LUA_SCRIPT("display_shape.lua", display_shape_lua),
+    CLAW_TEST_LUA_SCRIPT("board_layout.lua", board_layout_lua),
+};
+
 static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
 {
     (void)ctx;
@@ -17,6 +27,8 @@ static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
 void claw_test_case_setup(void)
 {
     const claw_test_lua_config_t config = {
+        .scripts = s_scripts,
+        .script_count = sizeof(s_scripts) / sizeof(s_scripts[0]),
         .install = install,
     };
     claw_test_lua_begin(&config);
@@ -41,4 +53,11 @@ TEST_CASE("board_manager reports display shape and calibrated orientation", "[bo
         "assert(info == nil and type(err) == 'string')\n"
         "return true",
         NULL, CLAW_LUA_JOB_DONE, NULL);
+}
+
+TEST_CASE("board_manager display_shape geometry and board_layout example run cleanly", "[board_manager][examples]")
+{
+    claw_test_lua_expect_file("display_shape_geometry.lua", NULL, CLAW_LUA_JOB_DONE, NULL);
+    claw_test_lua_expect_file("board_layout.lua", "{\"width\":240,\"height\":240}", CLAW_LUA_JOB_DONE,
+                              "\"shape\":\"rounded_rect\"");
 }

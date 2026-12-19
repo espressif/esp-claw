@@ -24,7 +24,7 @@ end
 
 local ARG_SCHEMA = {
   timeout_ms = arg_schema.int({ default = DEFAULT_TIMEOUT_MS, min = 0 }),
-  skip_frames = arg_schema.int({ default = DEFAULT_SKIP_FRAMES, min = 0 }),
+  skip_frames = arg_schema.int({ default = DEFAULT_SKIP_FRAMES, min = 0, max = 16 }),
 }
 
 local ctx = arg_schema.parse(args, ARG_SCHEMA)
@@ -82,65 +82,30 @@ local function build_save_path()
   return storage.join_path(dir_path, ctx.filename)
 end
 
--- 5. Cleanup
-local camera_opened = false
-
-local function cleanup()
-  if camera_opened then
-    local ok, err = pcall(camera.close)
-    if not ok then
-      print("[take_picture] WARN: camera.close failed: " .. tostring(err))
-    end
-    camera_opened = false
-  end
-end
-
--- 6. Run
+-- 5. Run
 local function run()
   local camera_devices = camera.list_devices()
   if #camera_devices == 0 then
     error("no capture video device available")
   end
-  local camera_path = camera_devices[1].path
 
   local save_path = build_save_path()
-
-  local opened, open_err = pcall(camera.open, camera_path)
-  if not opened then
-    error(tostring(open_err))
-  end
-  camera_opened = true
-
-  local info_ok, info_or_err = pcall(camera.info)
-  if not info_ok then
-    error(tostring(info_or_err))
+  local cam <close>, open_err = camera.open(camera_devices[1].path, {
+    buffers = 1,
+    settle = ctx.skip_frames,
+  })
+  if not cam then
+    error("camera.open failed: " .. tostring(open_err and open_err.message or open_err))
   end
 
-  print(string.format(
-    "[take_picture] camera stream: %dx%d format=%s",
-    info_or_err.width,
-    info_or_err.height,
-    tostring(info_or_err.pixel_format)
-  ))
+  local info = cam:info()
+  print(string.format("[take_picture] camera stream: %dx%d format=%s", info.width, info.height, tostring(info.format)))
 
-  camera.flush()
-
-  -- Skip the first few frames after opening/flushing because some sensors produce overexposed warm-up frames.
-  for i = 1, ctx.skip_frames do
-    local warmup_frame <close> = camera.get_frame(ctx.timeout_ms)
-    local warmup_info = warmup_frame:info()
-    print(string.format(
-      "[take_picture] skipped warm-up frame %d/%d: %dx%d format=%s timestamp_us=%d",
-      i,
-      ctx.skip_frames,
-      warmup_info.width,
-      warmup_info.height,
-      tostring(warmup_info.pixel_format),
-      warmup_info.timestamp_us
-    ))
+  local frame <close>, read_err = cam:read(ctx.timeout_ms)
+  if not frame then
+    error("cam:read failed: " .. tostring(read_err and read_err.message or read_err))
   end
 
-  local frame <close> = camera.get_frame(ctx.timeout_ms)
   local frame_info = frame:info()
   local saved, save_err = image.save_file(save_path, frame)
   if not saved then
@@ -163,9 +128,8 @@ local function run()
   ))
 end
 
--- 7. Epilogue
+-- 6. Epilogue
 local ok, err = xpcall(run, tostring)
-cleanup()
 if not ok then
   print("[take_picture] ERROR: " .. tostring(err))
   error(err)

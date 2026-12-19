@@ -423,8 +423,6 @@ assert(ok, err)
 
 ## Examples
 
-The scripts in `examples/` are bundled with the `builtin_lua_modules` skill. They need a board with IR TX and RX; they default to the ESP32-S3-BOX-3 pins, which `args` can override:
+The script in `examples/` is bundled with the `builtin_lua_modules` skill. It needs a board with IR TX and RX; it defaults to the ESP32-S3-BOX-3 pins, which `args` can override:
 
-- `ir_device_smoke.lua`: device API contract.
 - `ir_learn_replay.lua`: learns a key from a remote within 5 s and replays it.
-- `ir_loopback.lua`: TX→RX loopback on one board. With `args.protocols = true` it encodes, sends, receives, and decodes every builtin protocol, which emits real remote codes.

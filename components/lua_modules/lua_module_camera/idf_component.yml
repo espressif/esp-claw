@@ -1,6 +1,9 @@
 ## IDF Component Manager Manifest File
 dependencies:
-  espressif/esp_video: "^2.0.1"
+  espressif/esp_video:
+    version: "^2.0.1"
+    rules:
+      - if: "target != linux"
 
   lua_module_image:
     path: ../lua_module_image
