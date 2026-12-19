@@ -26,3 +26,4 @@ CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 
 # P4 rev selection (matches other P4 boards in this repo)
 CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_CODEC_DUMMY_SUPPORT=y

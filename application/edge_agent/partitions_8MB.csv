@@ -3,6 +3,6 @@ nvs,       data, nvs,     0xA000,   0x6000
 otadata,   data, ota,     0x10000,  0x2000
 phy_init,  data, phy,     0x12000,  0x1000
 # Rebalance 8MB flash across app (64K-aligned), system FATFS, and writable storage.
-ota_0,     app,  ota_0,         ,   4800K
-system,    data, fat,           ,   2816K
-storage,   data, fat,           ,   448K
+ota_0,     app,  ota_0,         ,   4736K
+system,    data, fat,           ,   2752K
+storage,   data, fat,           ,   576K
