@@ -19,11 +19,10 @@ espdet.load(MODEL_PATH, {
     score_threshold = 0.6,
 })
 
-camera.open(DEVICE)
+local cam <close> = assert(camera.open(DEVICE, { buffers = 1, settle = 3 }))
 
 do
-    local frame <close> = camera.get_frame(TIMEOUT_MS)
-    assert(frame ~= nil, "camera.get_frame returned nil")
+    local frame <close> = assert(cam:read(TIMEOUT_MS))
 
     local result = espdet.detect(frame, {
         score_threshold = 0.6,
@@ -44,5 +43,3 @@ do
         ))
     end
 end
-
-camera.close()

@@ -72,14 +72,14 @@ if #devices == 0 then
 end
 -- Optional args = { width, height } pick the capture size; 0 keeps the camera default.
 local size = type(args) == "table" and args or {}
-local ok, err = pcall(camera.open, devices[1].path, { width = size.width or 0, height = size.height or 0, format = { "YUYV", "UYVY", "RGBP", "JPEG" } })
-if not ok then
-    print(TAG .. " SKIP: camera.open failed: " .. tostring(err))
+local cam, open_err = camera.open(devices[1].path, { width = size.width or 0, height = size.height or 0, format = { "YUYV", "UYVY", "RGBP", "JPEG" }, settle = 0 })
+if not cam then
+    print(TAG .. " SKIP: camera.open failed: " .. tostring(open_err and open_err.message))
     return
 end
 
 local run_ok, result = xpcall(function()
-    local frame <close> = assert(camera.get_frame(CAPTURE_TIMEOUT_MS), "camera.get_frame returned nil")
+    local frame <close> = assert(cam:read(CAPTURE_TIMEOUT_MS))
     local info = frame:info()
     print(string.format("%s source %dx%d %s", TAG, info.width, info.height, info.pixel_format))
 
@@ -142,7 +142,7 @@ local run_ok, result = xpcall(function()
     return summary
 end, debug.traceback)
 
-pcall(camera.close)
+pcall(cam.close, cam)
 if not run_ok then
     error(result, 0)
 end

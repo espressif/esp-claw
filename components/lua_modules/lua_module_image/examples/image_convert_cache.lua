@@ -35,7 +35,7 @@ local CAMERA_OPEN_OPTS = { format = { "JPEG", "RGBP", "YUYV", "UYVY", "YU12" }, 
 local CACHE_HIT_MAX_RATIO = 0.5
 
 local display_started = false
-local camera_started = false
+local cam
 
 local function contain(src_w, src_h, w, h)
     local dw, dh = w, h
@@ -52,9 +52,9 @@ local function cleanup()
         pcall(screen.close, screen)
         display_started = false
     end
-    if camera_started then
-        pcall(camera.close)
-        camera_started = false
+    if cam then
+        pcall(cam.close, cam)
+        cam = nil
     end
 end
 
@@ -138,13 +138,13 @@ end
 screen_info = screen:info()
 display_started = true
 
-ok, err = pcall(camera.open, camera_path, CAMERA_OPEN_OPTS)
-if not ok then
-    print(TAG .. " SKIP: camera.open failed: " .. tostring(err))
+local open_err
+cam, open_err = camera.open(camera_path, CAMERA_OPEN_OPTS)
+if not cam then
+    print(TAG .. " SKIP: camera.open failed: " .. tostring(open_err and open_err.message))
     cleanup()
     return
 end
-camera_started = true
 
 local run_ok, run_err = xpcall(function()
     ctx = screen:getContext("2d")
@@ -153,9 +153,9 @@ local run_ok, run_err = xpcall(function()
     -- Per-frame previews take the fast nearest-pixel scaling path.
     ctx.imageSmoothingEnabled = false
 
-    local stream = camera.info()
+    local stream = cam:info()
     print(string.format("%s start %ds stream=%dx%d format=%s",
-        TAG, RUN_SECONDS, stream.width, stream.height, tostring(stream.pixel_format)))
+        TAG, RUN_SECONDS, stream.width, stream.height, tostring(stream.format)))
 
     local start_ms = time.millis()
     local run_ms = RUN_SECONDS * 1000
@@ -182,8 +182,8 @@ local run_ok, run_err = xpcall(function()
     while time.elapsed_ms(start_ms) < run_ms do
         stats.remaining_s = math.max(0, (run_ms - time.elapsed_ms(start_ms)) // 1000)
 
-        local frame <close> = camera.get_frame(CAPTURE_TIMEOUT_MS)
-        assert_true(frame ~= nil, "camera.get_frame returned nil")
+        local frame <close>, read_err = cam:read(CAPTURE_TIMEOUT_MS)
+        assert_true(frame ~= nil, "cam:read failed: " .. tostring(read_err and read_err.message))
         local src_info = frame:info()
         local pixel_count = src_info.width * src_info.height
 

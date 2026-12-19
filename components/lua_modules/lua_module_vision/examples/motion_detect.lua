@@ -21,17 +21,19 @@ local function assert_type(value, expected_type, name)
         string.format("%s expected %s, got %s", name, expected_type, type(value)))
 end
 
+local cam
+
 local function close_camera()
-    local ok, err = pcall(camera.close)
-    if not ok then
-        print(TAG .. " WARN: close failed: " .. tostring(err))
+    if cam then
+        pcall(cam.close, cam)
+        cam = nil
     end
 end
 
 local function get_frame_or_fail()
-    local ok, frame_or_err = pcall(camera.get_frame, CAPTURE_TIMEOUT_MS)
-    assert_true(ok, "camera.get_frame failed: " .. tostring(frame_or_err))
-    return frame_or_err
+    local frame, err = cam:read(CAPTURE_TIMEOUT_MS)
+    assert_true(frame ~= nil, "cam:read failed: " .. tostring(err and err.message))
+    return frame
 end
 
 local camera_devices = camera.list_devices()
@@ -41,9 +43,10 @@ if #camera_devices == 0 then
 end
 local camera_path = camera_devices[1].path
 
-local opened, open_err = pcall(camera.open, camera_path)
-if not opened then
-    print(TAG .. " SKIP: camera.open failed: " .. tostring(open_err))
+local open_err
+cam, open_err = camera.open(camera_path, { settle = 3 })
+if not cam then
+    print(TAG .. " SKIP: camera.open failed: " .. tostring(open_err and open_err.message))
     return
 end
 

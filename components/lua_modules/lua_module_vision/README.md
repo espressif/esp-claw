@@ -43,7 +43,9 @@ local detector = motion.new({
     hold_frames = 3,
 })
 
-local frame <close> = camera.get_frame(3000)
+local devices = camera.list_devices()
+local cam <close> = assert(camera.open(devices[1].path))
+local frame <close> = assert(cam:read(3000))
 local result = detector:detect(frame)
 
 if result.motion and result.box then
@@ -82,7 +84,9 @@ Results include `ready`, `motion`, `event`, `score`, and the smoothed display `b
 local camera = require("camera")
 local color_detect = require("color_detect")
 
-local frame <close> = camera.get_frame(3000)
+local devices = camera.list_devices()
+local cam <close> = assert(camera.open(devices[1].path))
+local frame <close> = assert(cam:read(3000))
 local result = color_detect.detect(frame, {
     source = { x = 0, y = 0, width = 240, height = 240 },
     h_min = 50,
