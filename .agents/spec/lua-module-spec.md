@@ -81,7 +81,8 @@ Rules:
 - Hardware examples must include cleanup logic and release opened resources.
 - Report failure instead of printing and returning normally: raise with `error()` or `assert()`, or return `nil, err` where the README asks to pass structured errors back.
 - When the module's test app can provide what an example needs, the test app embeds and runs it.
-- Scripts that only validate the module belong in its test app. Board bring-up, measurement and jumper loopback scripts may stay here; their header comment states the board or wiring.
+- Strictly separate examples from tests: `examples/` is exclusively for LLM-readable usage references. All unit tests, contract tests, smoke tests, regression suites, benchmarks, hardware bring-up checks, and jumper/optical loopback scripts MUST live under `test_apps/<name>_test/main/lua/`, even if they require specific hardware or manual execution.
+- Never name an example `test_*`, `*_test.lua`, `*_smoke.lua`, `*_loopback.lua`, or `*_benchmark.lua`, and never put test-runner boilerplate (`assert_true`, `rejects()`, `SKIP`/`PASS` banners, or assertions on internal error text/cache hit ratios) inside `examples/`.
 
 ## test_apps Directory
 
