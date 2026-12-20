@@ -6,6 +6,7 @@
 #include <stdlib.h>
 
 #include "http_server_priv.h"
+#include "claw_paths.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_system.h"
@@ -13,6 +14,8 @@
 #include "freertos/task.h"
 
 #define STATUS_US_PER_S 1000000
+#define STATUS_DISK_CACHE_TTL_US (30ULL * STATUS_US_PER_S)
+#define STATUS_QUERY_BUF_BYTES 64
 #define STATUS_CPU_COUNTERS (CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS && !CONFIG_FREERTOS_SMP)
 #define STATUS_ARRAY_LEN(array) (sizeof(array) / sizeof((array)[0]))
 #define SKILLS_RELOAD_BODY_MAX_BYTES 8192
@@ -52,6 +55,53 @@ static const char *status_reset_reason(void)
         }
     }
     return "unknown";
+}
+
+/* DATA capacity is slower than heap/Wi-Fi reads; cache it for the live status poll. */
+static struct {
+    bool valid;
+    int64_t sampled_us;
+    uint64_t total_bytes;
+    uint64_t free_bytes;
+} s_disk_cache;
+
+static bool status_query_wants_fresh(httpd_req_t *req)
+{
+    char query[STATUS_QUERY_BUF_BYTES];
+    char value[8];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) != ESP_OK) {
+        return false;
+    }
+    if (httpd_query_key_value(query, "fresh", value, sizeof(value)) != ESP_OK) {
+        return false;
+    }
+    return value[0] == '1' && value[1] == '\0';
+}
+
+static void status_add_disk(cJSON *root, bool force_refresh)
+{
+    int64_t now_us = esp_timer_get_time();
+    bool cache_fresh = s_disk_cache.valid &&
+                       (now_us - s_disk_cache.sampled_us) < (int64_t)STATUS_DISK_CACHE_TTL_US;
+    if (force_refresh || !cache_fresh) {
+        uint64_t total_bytes = 0;
+        uint64_t free_bytes = 0;
+        if (claw_paths_get_space(CLAW_PATH_DATA, &total_bytes, &free_bytes) == ESP_OK) {
+            s_disk_cache.valid = true;
+            s_disk_cache.sampled_us = now_us;
+            s_disk_cache.total_bytes = total_bytes;
+            s_disk_cache.free_bytes = free_bytes;
+        } else if (!s_disk_cache.valid) {
+            return;
+        }
+    }
+
+    cJSON *disk = cJSON_AddObjectToObject(root, "disk");
+    if (!disk) {
+        return;
+    }
+    cJSON_AddNumberToObject(disk, "total_bytes", (double)s_disk_cache.total_bytes);
+    cJSON_AddNumberToObject(disk, "free_bytes", (double)s_disk_cache.free_bytes);
 }
 
 #if STATUS_CPU_COUNTERS
@@ -133,6 +183,7 @@ static esp_err_t status_handler(httpd_req_t *req)
         cJSON_AddNumberToObject(memory, "psram_free", heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         cJSON_AddNumberToObject(memory, "http_stack_free", uxTaskGetStackHighWaterMark(NULL));
     }
+    status_add_disk(root, status_query_wants_fresh(req));
 #if STATUS_CPU_COUNTERS
     status_add_cpu(root);
 #endif

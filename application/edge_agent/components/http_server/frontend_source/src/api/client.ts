@@ -82,6 +82,14 @@ export type StatusInfo = {
   ap_ip: string;
   wifi_mode: string;
   storage_base_path: string;
+  /**
+   * DATA filesystem capacity. Optional when the board has no space provider.
+   * Firmware caches this (~30s); pass `fresh=1` to force a rescan.
+   */
+  disk?: {
+    total_bytes: number;
+    free_bytes: number;
+  };
   /** Compiled automation services. */
   automation: { router: boolean; scheduler: boolean };
 };
@@ -159,8 +167,9 @@ export async function request<T>(
   return (await response.text()) as unknown as T;
 }
 
-export function fetchStatus(signal?: AbortSignal) {
-  return request<StatusInfo>('/api/status', { signal }, 'Failed to load status');
+export function fetchStatus(signal?: AbortSignal, options?: { fresh?: boolean }) {
+  const path = options?.fresh ? '/api/status?fresh=1' : '/api/status';
+  return request<StatusInfo>(path, { signal }, 'Failed to load status');
 }
 
 /** Fetch a subset of the configuration, filtered by group names. */

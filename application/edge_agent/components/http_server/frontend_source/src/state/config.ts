@@ -43,9 +43,10 @@ let statusRequest: Promise<StatusInfo> | undefined;
 const DISCONNECT_FAILURE_THRESHOLD = 3;
 let consecutiveStatusFailures = 0;
 
-export function reloadStatus(): Promise<StatusInfo> {
-  if (statusRequest) return statusRequest;
-  statusRequest = fetchStatus(AbortSignal.timeout(4000))
+export function reloadStatus(options?: { fresh?: boolean }): Promise<StatusInfo> {
+  // A forced disk refresh must not share an in-flight cached poll.
+  if (statusRequest && !options?.fresh) return statusRequest;
+  const request = fetchStatus(AbortSignal.timeout(options?.fresh ? 8000 : 4000), options)
     .then((next) => {
       consecutiveStatusFailures = 0;
       const restarted = status() !== null && status()!.boot_id !== next.boot_id;
@@ -65,9 +66,10 @@ export function reloadStatus(): Promise<StatusInfo> {
       throw err;
     })
     .finally(() => {
-      statusRequest = undefined;
+      if (statusRequest === request) statusRequest = undefined;
     });
-  return statusRequest;
+  statusRequest = request;
+  return request;
 }
 
 // Remount page state and reject responses belonging to an earlier device lifetime.

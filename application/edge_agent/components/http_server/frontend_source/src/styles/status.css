@@ -1,0 +1,456 @@
+/* Status page: telemetry-cockpit visuals (scoped; does not restyle the shell). */
+
+.status-cockpit {
+  --status-ink: #f4f6fb;
+  --status-muted: #8b93a7;
+  --status-faint: #5c6578;
+  --status-line: rgba(255, 255, 255, 0.08);
+  --status-panel: linear-gradient(160deg, rgba(28, 33, 44, 0.95), rgba(14, 17, 24, 0.92));
+  --status-panel-soft: rgba(255, 255, 255, 0.03);
+  --status-good: #3dd68c;
+  --status-warn: #f0b45a;
+  --status-bad: #f07178;
+  --status-accent: var(--color-accent);
+  --status-cyan: #5ec8ff;
+  position: relative;
+  padding: 1rem var(--page-gutter) 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.status-cockpit__hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: 20px;
+  border: 1px solid var(--status-line);
+  background: var(--status-panel);
+  padding: 1.35rem 1.4rem 1.25rem;
+  min-height: 11.5rem;
+  display: grid;
+  gap: 1.25rem;
+  isolation: isolate;
+}
+
+@media (min-width: 720px) {
+  .status-cockpit__hero {
+    grid-template-columns: minmax(0, 1.45fr) minmax(15rem, 0.9fr);
+    align-items: stretch;
+    padding: 1.55rem 1.65rem 1.45rem;
+  }
+}
+
+.status-cockpit__hero::before {
+  content: '';
+  position: absolute;
+  inset: -20% -10% auto auto;
+  width: min(70%, 28rem);
+  height: 18rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--status-glow, var(--status-good)) 28%, transparent), transparent 68%);
+  filter: blur(8px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.status-cockpit__hero::after {
+  content: '';
+  position: absolute;
+  inset: auto -15% -40% 35%;
+  height: 14rem;
+  background: radial-gradient(circle, rgba(232, 54, 45, 0.16), transparent 70%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.status-cockpit__hero > * {
+  position: relative;
+  z-index: 1;
+}
+
+.status-cockpit__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--status-muted);
+}
+
+.status-cockpit__live {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--status-glow, var(--status-good));
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-glow, var(--status-good)) 55%, transparent);
+  animation: status-live-pulse 2.2s ease-out infinite;
+}
+
+@keyframes status-live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--status-glow, var(--status-good)) 50%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 0.55rem transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-cockpit__live {
+    animation: none;
+  }
+}
+
+.status-cockpit__state {
+  margin: 0;
+  font-size: clamp(2rem, 4.4vw, 3rem);
+  line-height: 0.95;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--status-ink);
+}
+
+.status-cockpit__state-sub {
+  margin: 0.55rem 0 0;
+  max-width: 34rem;
+  color: var(--status-muted);
+  font-size: 0.92rem;
+}
+
+.status-cockpit__hero-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-top: 1.15rem;
+}
+
+@media (min-width: 520px) {
+  .status-cockpit__hero-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.status-cockpit__metric {
+  border-radius: 14px;
+  border: 1px solid var(--status-line);
+  background: rgba(0, 0, 0, 0.22);
+  padding: 0.75rem 0.85rem;
+  min-width: 0;
+}
+
+.status-cockpit__metric-label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--status-faint);
+}
+
+.status-cockpit__metric-value {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  line-height: 1.2;
+  color: var(--status-ink);
+  word-break: break-all;
+}
+
+.status-cockpit__metric-value--lg {
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.status-cockpit__hero-side {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 1rem;
+  border-radius: 16px;
+  border: 1px solid var(--status-line);
+  background: rgba(0, 0, 0, 0.28);
+  padding: 1rem;
+}
+
+.status-cockpit__signal {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.35rem;
+  height: 2.4rem;
+}
+
+.status-cockpit__signal-bar {
+  width: 0.42rem;
+  border-radius: 999px 999px 2px 2px;
+  background: rgba(255, 255, 255, 0.12);
+  transition: background 0.35s ease, transform 0.35s ease;
+}
+
+.status-cockpit__signal-bar.is-on {
+  background: linear-gradient(180deg, var(--status-cyan), color-mix(in srgb, var(--status-cyan) 40%, #1a4d6b));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--status-cyan) 35%, transparent);
+}
+
+.status-cockpit__grid {
+  display: grid;
+  gap: 0.9rem;
+}
+
+@media (min-width: 720px) {
+  .status-cockpit__grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-auto-rows: minmax(0, auto);
+  }
+}
+
+.status-tile {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  border: 1px solid var(--status-line);
+  background: var(--status-panel);
+  padding: 1.05rem 1.1rem 1.1rem;
+  min-width: 0;
+}
+
+.status-tile--span-5 {
+  grid-column: span 12;
+}
+
+.status-tile--span-7 {
+  grid-column: span 12;
+}
+
+.status-tile--span-4 {
+  grid-column: span 12;
+}
+
+.status-tile--span-8 {
+  grid-column: span 12;
+}
+
+@media (min-width: 720px) {
+  .status-tile--span-5 {
+    grid-column: span 5;
+  }
+  .status-tile--span-7 {
+    grid-column: span 7;
+  }
+  .status-tile--span-4 {
+    grid-column: span 4;
+  }
+  .status-tile--span-8 {
+    grid-column: span 8;
+  }
+}
+
+.status-tile__title {
+  margin: 0 0 0.85rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--status-muted);
+}
+
+.status-tile__gauges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 1.25rem;
+  align-items: center;
+  justify-content: space-around;
+}
+
+.status-ring {
+  display: grid;
+  justify-items: center;
+  gap: 0.45rem;
+  width: 7.25rem;
+}
+
+.status-ring__svg {
+  width: 7.25rem;
+  height: 7.25rem;
+  transform: rotate(-90deg);
+}
+
+.status-ring__track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.08);
+  stroke-width: 9;
+}
+
+.status-ring__value {
+  fill: none;
+  stroke: var(--status-ring, var(--status-accent));
+  stroke-width: 9;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.55s ease;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--status-ring, var(--status-accent)) 35%, transparent));
+}
+
+.status-ring__center {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+
+.status-ring__wrap {
+  position: relative;
+  width: 7.25rem;
+  height: 7.25rem;
+}
+
+.status-ring__number {
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--status-ink);
+  line-height: 1;
+}
+
+.status-ring__unit {
+  margin-top: 0.15rem;
+  font-size: 0.68rem;
+  color: var(--status-faint);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.status-ring__caption {
+  font-size: 0.78rem;
+  color: var(--status-muted);
+  text-align: center;
+}
+
+.status-ring__detail {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--status-faint);
+  text-align: center;
+}
+
+.status-kv {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.status-kv__row {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 34%) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--status-line);
+}
+
+.status-kv__row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.status-kv__label {
+  font-size: 0.78rem;
+  color: var(--status-muted);
+}
+
+.status-kv__value {
+  font-family: var(--font-mono);
+  font-size: 0.86rem;
+  color: var(--status-ink);
+  text-align: right;
+  word-break: break-all;
+}
+
+.status-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.85rem;
+}
+
+.status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--status-line);
+  background: var(--status-panel-soft);
+  padding: 0.3rem 0.65rem;
+  font-size: 0.72rem;
+}
+
+.status-chip__label {
+  color: var(--status-faint);
+}
+
+.status-chip__value {
+  font-family: var(--font-mono);
+  color: var(--status-ink);
+}
+
+.status-meta {
+  display: grid;
+  gap: 0.75rem;
+}
+
+@media (min-width: 720px) {
+  .status-meta {
+    grid-template-columns: 1.1fr 1.4fr;
+  }
+}
+
+.status-meta__card {
+  border-radius: 16px;
+  border: 1px dashed color-mix(in srgb, var(--status-line) 80%, transparent);
+  background: rgba(255, 255, 255, 0.015);
+  padding: 0.95rem 1rem;
+}
+
+.status-meta__path {
+  margin: 0.2rem 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.95rem;
+  color: var(--status-cyan);
+  word-break: break-all;
+}
+
+.status-core-bars {
+  display: grid;
+  gap: 0.55rem;
+  width: 100%;
+  margin-top: 0.35rem;
+}
+
+.status-core-bar__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.72rem;
+  color: var(--status-muted);
+}
+
+.status-core-bar__track {
+  height: 0.35rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.status-core-bar__fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--status-accent) 70%, #fff), var(--status-accent));
+  transition: width 0.45s ease;
+}
