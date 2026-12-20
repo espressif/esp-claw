@@ -26,6 +26,18 @@
 
 ## 代码结构
 
-- `scripts/app_store.lua`：读取 `pkg` 状态、处理用户操作、主循环（同时等待 LVGL 事件和 `pkg.watch()`）。
-- `scripts/store_view.lua`：按屏幕外形渲染列表、详情和状态栏；下载进度与异步图标原地更新，不重建界面。
-- `scripts/store_text.lua`：中英文文案和错误码对应的提示。
+```text
+scripts/
+  app_store.lua      # 入口：主循环、语言、hint 合并
+  session.lua        # 会话：路由、目录窗口、作业投影、动作
+  presenter.lua      # 条目状态机 → 展示模型
+  catalog_window.lua # 按 kind 的分页目录窗口
+  job_board.lua      # pkg.jobs() → 按 key 的活动作业
+  pkg_bridge.lua     # 快照与 null 清洗
+  store_view.lua     # remount（路由）/ sync（数据）渲染
+  store_text.lua     # 中英文案
+```
+
+- **pkg 是唯一真相源**；Session 只持有「怎么看」（路由、确认态、本会话 notice）。
+- **View 契约**：`remount` 仅用于路由 / 语言 / 布局变化；catalog 刷新、安装进度、账号变化走 `sync`（按 key 复用列表行，不 `screen:clean`）。
+- **hint**：`remount` / `list`（结构）/ `rows`（状态文案）/ `detail` / `chrome` / `quit`。
