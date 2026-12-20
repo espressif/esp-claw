@@ -317,17 +317,6 @@ export const FilesPage: Component = () => {
       return;
     }
     const basePath = currentPath();
-    if (
-      !window.confirm(
-        tf('fileFolderUploadConfirm', {
-          name: folderUploadName(),
-          count: items.length,
-          size: humanSize(folderUploadSize()),
-          path: basePath,
-        }),
-      )
-    )
-      return;
 
     let started = false;
     let succeeded = false;

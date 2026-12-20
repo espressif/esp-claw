@@ -39,7 +39,14 @@ function detectLocale(): Locale {
   return 'en';
 }
 
+function syncDocumentLocale(next: Locale) {
+  document.documentElement.lang = next === 'zh-cn' ? 'zh-CN' : 'en';
+  document.title = dictionaries[next].docTitle;
+}
+
 const [locale, setLocaleInternal] = createSignal<Locale>(detectLocale());
+// Apply html lang / title for URL, saved, or system-detected locale without forcing localStorage.
+syncDocumentLocale(locale());
 
 const dict = createMemo(() => i18n.flatten(dictionaries[locale()]));
 export const t = i18n.translator(dict);
@@ -56,8 +63,7 @@ export function setLocale(next: Locale) {
   } catch {
     /* ignore */
   }
-  document.documentElement.lang = next === 'zh-cn' ? 'zh-CN' : 'en';
-  document.title = dictionaries[next].docTitle;
+  syncDocumentLocale(next);
 }
 
 export function tf(key: keyof Dict, vars: Record<string, string | number>) {
