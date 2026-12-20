@@ -1,14 +1,12 @@
-/*
- * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
- *
- * SPDX-License-Identifier: Apache-2.0
- */
+/* SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ * SPDX-License-Identifier: Apache-2.0 */
 
 #pragma once
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -16,21 +14,16 @@ extern "C" {
 #endif
 
 /**
- * @brief Audio playback instance handle
- *
- *        Decodes audio URIs and converts them to a configured PCM output format delivered
- *        through a caller-supplied write callback.
+ * @brief Opaque audio playback engine handle
  */
 typedef struct audio_playback_t *audio_playback_handle_t;
 
 /**
- * @brief Initialize shared media adapters and codec registrations without opening hardware
+ * @brief Initialize global audio extractor and decoder registrations
  *
- * @note Thread-safe and idempotent; registered defaults remain valid for the process lifetime.
- * @return
- *       - ESP_OK On success
- *       - ESP_ERR_NO_MEM Initialization lock allocation failed
- *       - ESP_FAIL A shared media registration failed
+ * Thread-safe and idempotent across playback instances.
+ *
+ * @return ESP_OK on success, or ESP_FAIL / ESP_ERR_NO_MEM on initialization failure
  */
 esp_err_t audio_playback_init(void);
 
@@ -39,142 +32,171 @@ esp_err_t audio_playback_init(void);
  */
 typedef enum {
     AUDIO_PLAYER_IDLE = 0,  /*!< Idle, no active playback */
-    AUDIO_PLAYER_PLAYING,   /*!< Actively playing */
+    AUDIO_PLAYER_PREPARING, /*!< Opening source and preparing decoder pipeline */
+    AUDIO_PLAYER_PLAYING,   /*!< Actively decoding and writing PCM */
     AUDIO_PLAYER_PAUSED,    /*!< Playback paused */
+    AUDIO_PLAYER_DRAINING,  /*!< Source finished, draining output sink */
     AUDIO_PLAYER_STOPPED,   /*!< Stopped by caller */
-    AUDIO_PLAYER_FINISHED,  /*!< Reached end of stream */
+    AUDIO_PLAYER_FINISHED,  /*!< Completed playback and drained sink */
     AUDIO_PLAYER_ERROR,     /*!< Terminated with an error */
-    AUDIO_PLAYER_PREPARING, /*!< Opening source and preparing decoders */
 } audio_playback_state_t;
 
 /**
- * @brief Linear PCM format descriptor
+ * @brief Classified playback failure category for diagnostics and UI messaging
+ */
+typedef enum {
+    AUDIO_PLAYBACK_ERR_NONE = 0,     /*!< No failure */
+    AUDIO_PLAYBACK_ERR_TIMEOUT,      /*!< Connect or stream read timed out */
+    AUDIO_PLAYBACK_ERR_DNS,          /*!< DNS hostname resolution failed */
+    AUDIO_PLAYBACK_ERR_CONNECT,      /*!< TCP connection failed */
+    AUDIO_PLAYBACK_ERR_TLS,          /*!< TLS handshake or certificate error */
+    AUDIO_PLAYBACK_ERR_HTTP_STATUS,  /*!< HTTP response returned non-2xx status */
+    AUDIO_PLAYBACK_ERR_UNSUPPORTED,  /*!< Unsupported container or codec format */
+    AUDIO_PLAYBACK_ERR_NETWORK,      /*!< Other HTTP transport or socket error */
+    AUDIO_PLAYBACK_ERR_CANCELLED,    /*!< Aborted by stop or delete */
+    AUDIO_PLAYBACK_ERR_IO,           /*!< Local file I/O, seek, or decoder error */
+} audio_playback_error_t;
+
+/**
+ * @brief PCM audio stream format
  */
 typedef struct {
     uint32_t sample_rate; /*!< Sample rate in Hz */
-    uint8_t channels;     /*!< Number of channels */
-    uint8_t bits;         /*!< Bits per sample (non-zero multiple of 8) */
+    uint8_t channels;     /*!< Number of audio channels (1 or 2) */
+    uint8_t bits;         /*!< Bits per sample (16 or 32) */
 } audio_playback_format_t;
 
 /**
- * @brief Snapshot of playback state, stream metadata and progress
+ * @brief Snapshot of playback state, stream metadata, and progress
  */
 typedef struct {
-    audio_playback_state_t state;          /*!< Current playback state */
-    audio_playback_format_t source_format; /*!< Decoded source stream PCM format */
-    uint32_t bitrate;                      /*!< Source stream bitrate in bits per second */
+    audio_playback_state_t state;          /*!< Current lifecycle state */
+    audio_playback_format_t source_format; /*!< Decoded source PCM format */
+    uint32_t bitrate;                      /*!< Source stream bitrate in bps (0 if unknown) */
     int64_t position_ms;                   /*!< Current playback position in milliseconds */
-    int64_t duration_ms;                   /*!< Total stream duration in milliseconds */
-    esp_err_t last_error;                  /*!< Last playback error code */
-    bool buffering;                        /*!< True while waiting for network buffering */
+    int64_t duration_ms;                   /*!< Total stream duration in ms (0 if unknown) */
+    esp_err_t last_error;                  /*!< Last ESP error code */
+    audio_playback_error_t error_kind;     /*!< Classified error category */
+    int http_status;                       /*!< HTTP status code, or 0 if not applicable */
+    bool buffering;                        /*!< True while waiting on network buffering */
+    bool loop;                             /*!< True when current source is looping */
 } audio_playback_status_t;
 
 /**
- * @brief PCM output write callback invoked by the audio render pipeline
- *
- * @param[in] data      PCM sample buffer in the configured output format
- * @param[in] bytes     Number of bytes in data
- * @param[in] user_ctx  Opaque context registered in audio_playback_config_t
- *
- * @return ESP_OK if the data was accepted, or an error code to abort rendering
+ * @brief HTTP header key-value entry
  */
-typedef esp_err_t (*audio_playback_write_cb_t)(
-    const void *data, size_t bytes, void *user_ctx);
+typedef struct {
+    const char *name;  /*!< HTTP header name */
+    const char *value; /*!< HTTP header value */
+} audio_playback_header_t;
 
 /**
- * @brief Playback state-change event callback
+ * @brief Source descriptor passed to audio_playback_play()
+ */
+typedef struct {
+    const char *uri;                        /*!< File path, file://, http://, or https:// URI */
+    int64_t start_ms;                       /*!< Nonnegative start position in milliseconds */
+    bool loop;                              /*!< Repeat playback from start upon EOS */
+    uint32_t timeout_ms;                    /*!< Network connect/read timeout in ms (0 = default 10000) */
+    const audio_playback_header_t *headers; /*!< Optional custom HTTP headers array */
+    size_t header_count;                    /*!< Number of entries in headers */
+} audio_playback_source_t;
+
+/**
+ * @brief PCM output write callback invoked from the playback actor thread
+ *
+ * @param[in]  data      PCM sample buffer in output_format
+ * @param[in]  bytes     Number of bytes in data
+ * @param[out] written   Number of bytes accepted (may be < bytes on partial write)
+ * @param[in]  user_ctx  Opaque context from audio_playback_config_t
+ *
+ * @return
+ *       - ESP_OK            Data accepted (or *written == 0 to signal backpressure)
+ *       - ESP_ERR_TIMEOUT   Sink backpressure; actor retries shortly while remaining interruptible
+ *       - Other             Fatal sink error, aborts playback
+ */
+typedef esp_err_t (*audio_playback_write_cb_t)(
+    const void *data, size_t bytes, size_t *written, void *user_ctx);
+
+/**
+ * @brief Optional sink drain callback invoked during AUDIO_PLAYER_DRAINING
+ *
+ * @param[in] user_ctx  Opaque context from audio_playback_config_t
+ *
+ * @return
+ *       - ESP_OK            Sink finished draining
+ *       - ESP_ERR_TIMEOUT   Still draining; actor polls again shortly
+ *       - Other             Fatal sink error
+ */
+typedef esp_err_t (*audio_playback_drain_cb_t)(void *user_ctx);
+
+/**
+ * @brief Optional sink reset callback invoked when opening, stopping, seeking, or restarting a loop
+ *
+ * @param[in] user_ctx  Opaque context from audio_playback_config_t
+ */
+typedef void (*audio_playback_reset_cb_t)(void *user_ctx);
+
+/**
+ * @brief Playback state-change event callback invoked from the playback actor thread
  *
  * @param[in] status    Updated playback status snapshot
- * @param[in] user_ctx  Opaque context registered in audio_playback_config_t
+ * @param[in] user_ctx  Opaque context from audio_playback_config_t
  */
 typedef void (*audio_playback_event_cb_t)(
     const audio_playback_status_t *status, void *user_ctx);
 
 /**
- * @brief Audio playback creation configuration
+ * @brief Audio playback engine configuration
  */
 typedef struct {
     audio_playback_format_t output_format; /*!< Required target PCM output format */
-    audio_playback_write_cb_t write;       /*!< Required PCM output sink callback */
-    void *write_ctx;                       /*!< User context passed to write */
-    audio_playback_event_cb_t event;       /*!< Optional state-change notification callback */
-    void *event_ctx;                       /*!< User context passed to event */
+    audio_playback_write_cb_t write;       /*!< Required PCM sink callback */
+    audio_playback_drain_cb_t drain;       /*!< Optional sink drain callback */
+    audio_playback_reset_cb_t reset_sink;  /*!< Optional sink reset callback */
+    audio_playback_event_cb_t event;       /*!< Optional state-change event callback */
+    void *user_ctx;                        /*!< Shared user context passed to all callbacks */
 } audio_playback_config_t;
 
 /**
- * @brief Create an audio playback instance
+ * @brief Create an audio playback engine instance and start its actor task
  *
- * @param[in]  config      Playback configuration, copied internally
+ * @param[in]  config      Engine configuration (copied internally)
  * @param[out] ret_player  Created playback handle
  *
- * @return
- *       - ESP_OK               On success
- *       - ESP_ERR_INVALID_ARG  config, ret_player, or config->write is NULL, or output_format is invalid
- *       - ESP_ERR_NO_MEM       Out of memory
- *       - ESP_FAIL             Failed to initialize media defaults, render pipeline, or player
+ * @return ESP_OK on success, or ESP_ERR_INVALID_ARG / ESP_ERR_NO_MEM / ESP_FAIL
  */
 esp_err_t audio_playback_create(
     const audio_playback_config_t *config,
     audio_playback_handle_t *ret_player);
 
 /**
- * @brief Stop and destroy an audio playback instance
+ * @brief Abort active playback, join the actor task, and destroy the engine
  *
- *        Suppresses further event callbacks before stopping and freeing resources.
- *
- * @param[in] player  Playback handle, NULL is ignored
+ * @param[in] player  Playback handle (NULL is ignored)
  */
 void audio_playback_delete(audio_playback_handle_t player);
 
 /**
- * @brief Start playback of an audio URI
+ * @brief Start asynchronous playback of a source URI
  *
- *        Stops any active or paused playback before starting the new URI.
+ * Stops any current playback immediately before opening the new source.
  *
- * @param[in] player               Playback handle
- * @param[in] uri                  Non-empty source URI (e.g. file path or URL)
- * @param[in] total_bytes          Reserved for total stream size (currently unused)
- * @param[in] wait_until_finished  If true, block until playback completes or fails
+ * @param[in] player  Playback handle
+ * @param[in] source  Source descriptor (strings and headers are copied internally)
  *
- * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    player or uri is NULL/empty, or player rejected arguments
- *       - ESP_ERR_NO_MEM         Out of memory
- *       - ESP_ERR_TIMEOUT        Player operation timed out
- *       - ESP_ERR_NOT_SUPPORTED  Unsupported source or format
- *       - ESP_ERR_INVALID_STATE  Invalid player state
- *       - ESP_FAIL               Other playback error
+ * @return ESP_OK on command acceptance, or ESP_ERR_INVALID_ARG / ESP_ERR_NO_MEM
  */
-esp_err_t audio_playback_play(audio_playback_handle_t player,
-                              const char *uri, uint64_t total_bytes,
-                              bool wait_until_finished);
+esp_err_t audio_playback_play(
+    audio_playback_handle_t player,
+    const audio_playback_source_t *source);
 
 /**
- * @brief Open a URI at a media position before starting its render pipeline
- * @param[in] player Playback handle; must not be NULL
- * @param[in] uri Source URI; must not be NULL or empty
- * @param[in] position_ms Nonnegative start position in milliseconds
- * @param[in] wait_until_finished Block until completion when true
- * @return
- *       - ESP_OK On success
- *       - ESP_ERR_INVALID_ARG Invalid handle, URI or position
- *       - Others Error propagated from source setup, seek or run
- */
-esp_err_t audio_playback_play_at(audio_playback_handle_t player, const char *uri, int64_t position_ms, bool wait_until_finished);
-
-/**
- * @brief Stop active playback
+ * @brief Stop active playback immediately
  *
  * @param[in] player  Playback handle
  *
- * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    player is NULL or invalid
- *       - ESP_ERR_NO_MEM         Out of memory
- *       - ESP_ERR_TIMEOUT        Player operation timed out
- *       - ESP_ERR_NOT_SUPPORTED  Operation not supported
- *       - ESP_ERR_INVALID_STATE  Invalid player state
- *       - ESP_FAIL               Other player error
+ * @return ESP_OK on success, or ESP_ERR_INVALID_ARG
  */
 esp_err_t audio_playback_stop(audio_playback_handle_t player);
 
@@ -183,14 +205,7 @@ esp_err_t audio_playback_stop(audio_playback_handle_t player);
  *
  * @param[in] player  Playback handle
  *
- * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    player is NULL or invalid
- *       - ESP_ERR_NO_MEM         Out of memory
- *       - ESP_ERR_TIMEOUT        Player operation timed out
- *       - ESP_ERR_NOT_SUPPORTED  Operation not supported
- *       - ESP_ERR_INVALID_STATE  Invalid player state
- *       - ESP_FAIL               Other player error
+ * @return ESP_OK on success, or ESP_ERR_INVALID_ARG / ESP_ERR_INVALID_STATE
  */
 esp_err_t audio_playback_pause(audio_playback_handle_t player);
 
@@ -199,41 +214,29 @@ esp_err_t audio_playback_pause(audio_playback_handle_t player);
  *
  * @param[in] player  Playback handle
  *
- * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    player is NULL or invalid
- *       - ESP_ERR_NO_MEM         Out of memory
- *       - ESP_ERR_TIMEOUT        Player operation timed out
- *       - ESP_ERR_NOT_SUPPORTED  Operation not supported
- *       - ESP_ERR_INVALID_STATE  Invalid player state
- *       - ESP_FAIL               Other player error
+ * @return ESP_OK on success, or ESP_ERR_INVALID_ARG / ESP_ERR_INVALID_STATE
  */
 esp_err_t audio_playback_resume(audio_playback_handle_t player);
 
 /**
- * @brief Seek an active or paused playback instance in place
+ * @brief Seek to a target position in milliseconds
+ *
+ * Attempts in-place extractor seek first and falls back to reopening the source when needed.
  *
  * @param[in] player       Playback handle
  * @param[in] position_ms  Nonnegative target position in milliseconds
  *
- * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    Invalid handle or negative position
- *       - ESP_ERR_INVALID_STATE  Player is not playing or paused, or is deleting/seeking
- *       - ESP_ERR_TIMEOUT        Seek did not complete within the internal wait limit
- *       - Others                 Error reported by the underlying player
+ * @return ESP_OK on success, or error code on invalid state/failure
  */
 esp_err_t audio_playback_seek(audio_playback_handle_t player, int64_t position_ms);
 
 /**
- * @brief Refresh and retrieve the current playback status
+ * @brief Retrieve a consistent snapshot of the current playback status
  *
  * @param[in]  player      Playback handle
- * @param[out] out_status  Current playback status snapshot
+ * @param[out] out_status  Status snapshot output
  *
- * @return
- *       - ESP_OK               On success
- *       - ESP_ERR_INVALID_ARG  player or out_status is NULL
+ * @return ESP_OK on success, or ESP_ERR_INVALID_ARG
  */
 esp_err_t audio_playback_get_status(
     audio_playback_handle_t player,
@@ -244,9 +247,18 @@ esp_err_t audio_playback_get_status(
  *
  * @param[in] state  Playback state enum value
  *
- * @return Static NUL-terminated state name, or "unknown" for out-of-range values
+ * @return Static NUL-terminated state name
  */
 const char *audio_playback_state_name(audio_playback_state_t state);
+
+/**
+ * @brief Return a human-readable string for a classified playback error category
+ *
+ * @param[in] error_kind  Playback error enum value
+ *
+ * @return Static NUL-terminated error name, or NULL when AUDIO_PLAYBACK_ERR_NONE
+ */
+const char *audio_playback_error_name(audio_playback_error_t error_kind);
 
 #ifdef __cplusplus
 }

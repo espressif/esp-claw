@@ -20,6 +20,7 @@
 #include "lauxlib.h"
 #include "lua_module_audio.h"
 #include "audio_hub.h"
+#include "audio_playback.h"
 #include "claw_lua_module.h"
 #include "claw_lua_ipc.h"
 #include "claw_lua_wait.h"
@@ -211,10 +212,26 @@ void audio_register_spectrum(lua_State *L);
 esp_err_t audio_service_acquire(audio_service_handle_t service);
 void audio_service_release(audio_service_handle_t service);
 
+#define AUDIO_HTTP_MAX_HEADERS 16
+#define AUDIO_HTTP_MIN_TIMEOUT_MS 100
+#define AUDIO_HTTP_MAX_TIMEOUT_MS 120000
+
+typedef struct {
+    uint32_t timeout_ms;
+    audio_playback_header_t *headers;
+    size_t header_count;
+} audio_http_opts_t;
+
+void audio_parse_http_opts(lua_State *L, int table, audio_http_opts_t *out);
+esp_err_t audio_copy_http_opts(audio_http_opts_t *dst, const audio_http_opts_t *src);
+void audio_free_http_opts(audio_http_opts_t *opts);
+void audio_push_playback_error_fields(lua_State *L, audio_playback_error_t error_kind, int http_status);
+
 /* Source arguments are validated before any native resource is acquired. */
 const char *audio_check_source(lua_State *L, int index);
 typedef struct audio_reader *audio_reader_handle_t;
 esp_err_t audio_reader_create(audio_service_handle_t owner, const char *uri, const audio_format_t *format, size_t capacity, int64_t start_ms, audio_reader_handle_t *out);
+esp_err_t audio_reader_create_with_opts(audio_service_handle_t owner, const char *uri, const audio_format_t *format, size_t capacity, int64_t start_ms, const audio_http_opts_t *http_opts, audio_reader_handle_t *out);
 void audio_reader_delete(audio_reader_handle_t reader);
 esp_err_t audio_reader_read(audio_reader_handle_t reader, void *pcm, size_t bytes, size_t *read, bool *eof);
 const audio_format_t *audio_reader_format(audio_reader_handle_t reader);

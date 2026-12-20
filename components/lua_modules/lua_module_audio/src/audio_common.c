@@ -358,3 +358,143 @@ size_t audio_stack_available(void)
     return 0;
 #endif
 }
+
+static bool has_ctl_linebreaks(const char *str, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        if (str[i] == '\r' || str[i] == '\n' || str[i] == '\0') {
+            return true;
+        }
+    }
+    return false;
+}
+
+void audio_free_http_opts(audio_http_opts_t *opts)
+{
+    if (!opts) {
+        return;
+    }
+    if (opts->headers) {
+        for (size_t i = 0; i < opts->header_count; i++) {
+            free((void *)opts->headers[i].name);
+            free((void *)opts->headers[i].value);
+        }
+        free(opts->headers);
+        opts->headers = NULL;
+    }
+    opts->header_count = 0;
+    opts->timeout_ms = 0;
+}
+
+esp_err_t audio_copy_http_opts(audio_http_opts_t *dst, const audio_http_opts_t *src)
+{
+    if (!dst) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    audio_free_http_opts(dst);
+    if (!src) {
+        return ESP_OK;
+    }
+    dst->timeout_ms = src->timeout_ms;
+    if (src->header_count == 0) {
+        return ESP_OK;
+    }
+    dst->headers = calloc(src->header_count, sizeof(*dst->headers));
+    if (!dst->headers) {
+        return ESP_ERR_NO_MEM;
+    }
+    dst->header_count = src->header_count;
+    for (size_t i = 0; i < src->header_count; i++) {
+        char *name = src->headers[i].name ? strdup(src->headers[i].name) : NULL;
+        char *value = src->headers[i].value ? strdup(src->headers[i].value) : NULL;
+        if (!name || !value) {
+            free(name);
+            free(value);
+            audio_free_http_opts(dst);
+            return ESP_ERR_NO_MEM;
+        }
+        dst->headers[i].name = name;
+        dst->headers[i].value = value;
+    }
+    return ESP_OK;
+}
+
+void audio_parse_http_opts(lua_State *L, int table, audio_http_opts_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (lua_isnoneornil(L, table)) {
+        return;
+    }
+    luaL_checktype(L, table, LUA_TTABLE);
+    out->timeout_ms = (uint32_t)audio_option_integer(L, table, "timeout_ms", 0, 0, AUDIO_HTTP_MAX_TIMEOUT_MS);
+    if (out->timeout_ms > 0 && out->timeout_ms < AUDIO_HTTP_MIN_TIMEOUT_MS) {
+        luaL_argerror(L, table, "timeout_ms must be 0 or 100..120000");
+    }
+
+    lua_getfield(L, table, "headers");
+    if (lua_isnil(L, -1)) {
+        lua_pop(L, 1);
+        return;
+    }
+    if (lua_type(L, -1) != LUA_TTABLE) {
+        lua_pop(L, 1);
+        luaL_argerror(L, table, "headers must be a table");
+    }
+    int hdr_tbl = lua_gettop(L);
+    size_t count = 0;
+    lua_pushnil(L);
+    while (lua_next(L, hdr_tbl) != 0) {
+        if (lua_type(L, -2) != LUA_TSTRING || lua_type(L, -1) != LUA_TSTRING) {
+            lua_pop(L, 3);
+            audio_free_http_opts(out);
+            luaL_argerror(L, table, "headers keys and values must be strings");
+        }
+        size_t klen = 0, vlen = 0;
+        const char *k = lua_tolstring(L, -2, &klen);
+        const char *v = lua_tolstring(L, -1, &vlen);
+        if (klen == 0 || has_ctl_linebreaks(k, klen) || has_ctl_linebreaks(v, vlen)) {
+            lua_pop(L, 3);
+            audio_free_http_opts(out);
+            luaL_argerror(L, table, "invalid HTTP header name or value");
+        }
+        if (count >= AUDIO_HTTP_MAX_HEADERS) {
+            lua_pop(L, 3);
+            audio_free_http_opts(out);
+            luaL_argerror(L, table, "too many custom HTTP headers");
+        }
+        audio_playback_header_t *grown = realloc(out->headers, (count + 1) * sizeof(*grown));
+        if (!grown) {
+            lua_pop(L, 3);
+            audio_free_http_opts(out);
+            luaL_error(L, "audio: out of memory");
+        }
+        out->headers = grown;
+        char *name = strdup(k);
+        char *val = strdup(v);
+        if (!name || !val) {
+            free(name);
+            free(val);
+            lua_pop(L, 3);
+            audio_free_http_opts(out);
+            luaL_error(L, "audio: out of memory");
+        }
+        out->headers[count].name = name;
+        out->headers[count].value = val;
+        out->header_count = ++count;
+        lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+}
+
+void audio_push_playback_error_fields(lua_State *L, audio_playback_error_t error_kind, int http_status)
+{
+    const char *code = audio_playback_error_name(error_kind);
+    if (code) {
+        lua_pushstring(L, code);
+        lua_setfield(L, -2, "error_code");
+    }
+    if (http_status > 0) {
+        lua_pushinteger(L, http_status);
+        lua_setfield(L, -2, "http_status");
+    }
+}
