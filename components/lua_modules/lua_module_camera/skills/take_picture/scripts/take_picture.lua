@@ -13,6 +13,9 @@ local DEFAULT_FILENAME = "capture.jpg"
 local DEFAULT_DIR = ""
 local DEFAULT_TIMEOUT_MS = 3000
 local DEFAULT_SKIP_FRAMES = 3
+-- MIPI-CSI with driver backup buffer disabled requires count > 1.
+local BUFFERS_DEFAULT = 1
+local BUFFERS_MIPI_CSI = 2
 
 -- 3. Args
 local function raw_arg(name, default)
@@ -89,9 +92,11 @@ local function run()
     error("no capture video device available")
   end
 
+  local device = camera_devices[1]
+  local buffers = (device.source == "mipi_csi") and BUFFERS_MIPI_CSI or BUFFERS_DEFAULT
   local save_path = build_save_path()
-  local cam <close>, open_err = camera.open(camera_devices[1].path, {
-    buffers = 1,
+  local cam <close>, open_err = camera.open(device.path, {
+    buffers = buffers,
     settle = ctx.skip_frames,
   })
   if not cam then
@@ -99,7 +104,10 @@ local function run()
   end
 
   local info = cam:info()
-  print(string.format("[take_picture] camera stream: %dx%d format=%s", info.width, info.height, tostring(info.format)))
+  print(string.format(
+    "[take_picture] camera stream: %dx%d format=%s source=%s buffers=%d",
+    info.width, info.height, tostring(info.format), tostring(device.source), buffers
+  ))
 
   local frame <close>, read_err = cam:read(ctx.timeout_ms)
   if not frame then
