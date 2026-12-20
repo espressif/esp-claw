@@ -15,8 +15,8 @@ struct audio_reader {
     audio_service_handle_t owner;
     audio_playback_handle_t playback;
     SemaphoreHandle_t lock;
-    SemaphoreHandle_t space;
     audio_format_t format;
+    audio_http_opts_t http_opts;
     uint8_t *ring;
     size_t capacity;
     size_t head;
@@ -24,8 +24,9 @@ struct audio_reader {
     char *uri;
     audio_playback_state_t state;
     esp_err_t error;
+    audio_playback_error_t error_kind;
+    int http_status;
     _Atomic bool closing;
-    _Atomic bool seeking;
     bool admitted;
     bool eof;
 };
@@ -35,58 +36,68 @@ typedef struct {
     audio_reader_handle_t reader;
 } lua_reader_t;
 
-static esp_err_t reader_write(const void *pcm, size_t bytes, void *ctx)
+static esp_err_t reader_write(const void *pcm, size_t bytes, size_t *written, void *ctx)
 {
     audio_reader_handle_t d = ctx;
-    if ((!pcm && bytes) || bytes % d->format.bytes_per_frame) {
+    if (!written || (!pcm && bytes) || bytes % d->format.bytes_per_frame) {
         return ESP_ERR_INVALID_SIZE;
     }
-    const uint8_t *data = pcm;
-    size_t offset = 0;
-    while (offset < bytes) {
-        if (d->closing) {
-            return ESP_ERR_INVALID_STATE;
-        }
-        if (d->seeking) {
-            return ESP_OK;
-        }
-        xSemaphoreTake(d->lock, portMAX_DELAY);
-        size_t count = d->capacity - d->used;
-        if (count > bytes - offset) {
-            count = bytes - offset;
-        }
+    *written = 0;
+    if (atomic_load(&d->closing)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    xSemaphoreTake(d->lock, portMAX_DELAY);
+    size_t count = d->capacity - d->used;
+    if (count > bytes) {
+        count = bytes;
+    }
+    if (count > 0) {
         size_t tail = (d->head + d->used) % d->capacity;
         size_t first = count < d->capacity - tail ? count : d->capacity - tail;
-        memcpy(d->ring + tail, data + offset, first);
-        memcpy(d->ring, data + offset + first, count - first);
+        memcpy(d->ring + tail, pcm, first);
+        memcpy(d->ring, (const uint8_t *)pcm + first, count - first);
         d->used += count;
-        xSemaphoreGive(d->lock);
-        offset += count;
-        if (count) {
-            audio_waiter_wake(&d->waiter);
-        }
-        if (offset < bytes) {
-            xSemaphoreTake(d->space, pdMS_TO_TICKS(AUDIO_READER_SPACE_WAIT_MS));
-        }
     }
+    xSemaphoreGive(d->lock);
+    if (count == 0) {
+        return ESP_ERR_TIMEOUT;
+    }
+    *written = count;
+    audio_waiter_wake(&d->waiter);
     return ESP_OK;
+}
+
+static void reader_reset_sink(void *ctx)
+{
+    audio_reader_handle_t d = ctx;
+    xSemaphoreTake(d->lock, portMAX_DELAY);
+    d->head = 0;
+    d->used = 0;
+    d->eof = false;
+    d->error = ESP_OK;
+    d->error_kind = AUDIO_PLAYBACK_ERR_NONE;
+    d->http_status = 0;
+    xSemaphoreGive(d->lock);
+    audio_waiter_wake(&d->waiter);
 }
 
 static void reader_event(const audio_playback_status_t *status, void *ctx)
 {
     audio_reader_handle_t d = ctx;
     xSemaphoreTake(d->lock, portMAX_DELAY);
-    if (!d->closing && !d->seeking) {
+    if (!atomic_load(&d->closing)) {
         d->state = status->state;
-        /* The single-stream renderer completes every synchronous write before FINISHED. */
         if (status->state == AUDIO_PLAYER_FINISHED) {
             d->eof = true;
         }
         if (status->state == AUDIO_PLAYER_ERROR) {
             d->error = status->last_error ? status->last_error : ESP_FAIL;
+            d->error_kind = status->error_kind != AUDIO_PLAYBACK_ERR_NONE ? status->error_kind : AUDIO_PLAYBACK_ERR_IO;
+            d->http_status = status->http_status;
         }
         if (status->state == AUDIO_PLAYER_STOPPED && !d->eof && d->error == ESP_OK) {
             d->error = ESP_ERR_INVALID_STATE;
+            d->error_kind = AUDIO_PLAYBACK_ERR_CANCELLED;
         }
     }
     xSemaphoreGive(d->lock);
@@ -116,31 +127,34 @@ void audio_reader_delete(audio_reader_handle_t d)
     if (!d) {
         return;
     }
-    d->closing = true;
-    if (d->space) {
-        xSemaphoreGive(d->space);
-    }
+    atomic_store(&d->closing, true);
     audio_waiter_wake(&d->waiter);
-    /* Never hold the ring lock while joining a producer blocked on a full ring. */
-    audio_playback_delete(d->playback); d->playback = NULL;
+    /* Join the playback actor before releasing the ring and locks. */
+    audio_playback_delete(d->playback);
+    d->playback = NULL;
     if (d->admitted) {
         audio_service_release(d->owner);
         d->admitted = false;
-    }
-    if (d->space) {
-        vSemaphoreDelete(d->space);
-        d->space = NULL;
     }
     if (d->lock) {
         vSemaphoreDelete(d->lock);
         d->lock = NULL;
     }
-    free(d->ring); d->ring = NULL;
-    free(d->uri); d->uri = NULL;
-    free(d); d = NULL;
+    audio_free_http_opts(&d->http_opts);
+    free(d->ring);
+    d->ring = NULL;
+    free(d->uri);
+    d->uri = NULL;
+    free(d);
+    d = NULL;
 }
 
 esp_err_t audio_reader_create(audio_service_handle_t owner, const char *uri, const audio_format_t *format, size_t capacity, int64_t start_ms, audio_reader_handle_t *out)
+{
+    return audio_reader_create_with_opts(owner, uri, format, capacity, start_ms, NULL, out);
+}
+
+esp_err_t audio_reader_create_with_opts(audio_service_handle_t owner, const char *uri, const audio_format_t *format, size_t capacity, int64_t start_ms, const audio_http_opts_t *http_opts, audio_reader_handle_t *out)
 {
     if (!owner || !uri || !*uri || !audio_format_supported(format) || !out || capacity < format->bytes_per_frame || capacity > AUDIO_READER_MAX_BUFFER || start_ms < 0) {
         return ESP_ERR_INVALID_ARG;
@@ -151,26 +165,40 @@ esp_err_t audio_reader_create(audio_service_handle_t owner, const char *uri, con
         return ESP_ERR_NO_MEM;
     }
     d->waiter = (audio_waiter_t)AUDIO_WAITER_INIT();
-    d->owner = owner; d->format = *format;
+    d->owner = owner;
+    d->format = *format;
     d->capacity = capacity - capacity % format->bytes_per_frame;
     d->state = AUDIO_PLAYER_PREPARING;
-    d->lock = xSemaphoreCreateMutex(); d->space = xSemaphoreCreateBinary();
+    d->lock = xSemaphoreCreateMutex();
     d->ring = audio_work_alloc(d->capacity);
     d->uri = audio_uri_from_path(uri);
-    esp_err_t err = d->lock && d->space && d->ring && d->uri ? ESP_OK : ESP_ERR_NO_MEM;
+    esp_err_t err = d->lock && d->ring && d->uri ? ESP_OK : ESP_ERR_NO_MEM;
+    if (err == ESP_OK) {
+        err = audio_copy_http_opts(&d->http_opts, http_opts);
+    }
     if (err == ESP_OK) {
         err = audio_service_acquire(owner);
         d->admitted = err == ESP_OK;
     }
     const audio_playback_config_t config = {
         .output_format = {.sample_rate = format->sample_rate, .channels = format->channels, .bits = format->bits},
-        .write = reader_write, .write_ctx = d, .event = reader_event, .event_ctx = d,
+        .write = reader_write,
+        .reset_sink = reader_reset_sink,
+        .event = reader_event,
+        .user_ctx = d,
     };
     if (err == ESP_OK) {
         err = audio_playback_create(&config, &d->playback);
     }
     if (err == ESP_OK) {
-        err = audio_playback_play_at(d->playback, d->uri, start_ms, false);
+        const audio_playback_source_t source = {
+            .uri = d->uri,
+            .start_ms = start_ms,
+            .timeout_ms = d->http_opts.timeout_ms,
+            .headers = d->http_opts.headers,
+            .header_count = d->http_opts.header_count,
+        };
+        err = audio_playback_play(d->playback, &source);
     }
     if (err != ESP_OK) {
         audio_reader_delete(d);
@@ -196,9 +224,6 @@ esp_err_t audio_reader_read(audio_reader_handle_t d, void *pcm, size_t bytes, si
     *eof = d->eof && !d->used;
     esp_err_t err = count ? ESP_OK : d->error;
     xSemaphoreGive(d->lock);
-    if (count) {
-        xSemaphoreGive(d->space);
-    }
     return err;
 }
 
@@ -233,11 +258,14 @@ int lua_audio_reader_new(lua_State *L)
     audio_format_t format = audio_parse_format(L, 2, false, true);
     size_t capacity = audio_option_integer(L, 2, "buffer_bytes", AUDIO_READER_DEFAULT_BUFFER, format.bytes_per_frame, AUDIO_READER_MAX_BUFFER);
     int64_t start_ms = (int64_t)audio_option_integer(L, 2, "start_ms", 0, 0, INT32_MAX);
+    audio_http_opts_t http_opts;
+    audio_parse_http_opts(L, 2, &http_opts);
     lua_reader_t *d = lua_newuserdata(L, sizeof(*d));
     memset(d, 0, sizeof(*d));
     luaL_setmetatable(L, AUDIO_READER_META);
     claw_lua_guard_attach(L, &d->guard, "audio.reader", reader_release);
-    esp_err_t err = audio_reader_create(claw_lua_module_context(L, "audio"), uri, &format, capacity, start_ms, &d->reader);
+    esp_err_t err = audio_reader_create_with_opts(claw_lua_module_context(L, "audio"), uri, &format, capacity, start_ms, &http_opts, &d->reader);
+    audio_free_http_opts(&http_opts);
     return err == ESP_OK ? 1 : audio_error(L, err, "decode_error");
 }
 
@@ -366,53 +394,19 @@ static int reader_seek(lua_State *L)
     audio_reader_handle_t d = check_reader(L)->reader;
     lua_Integer position = luaL_checkinteger(L, 2);
     luaL_argcheck(L, position >= 0, 2, "negative seek position");
-    d->seeking = true;
-    xSemaphoreGive(d->space);
 
-    /* Try in-place seek on an active reader before falling back to engine recreation. */
-    esp_err_t err = ESP_ERR_INVALID_STATE;
-    if (d->playback) {
-        err = audio_playback_pause(d->playback);
-        if (err == ESP_OK) {
-            xSemaphoreTake(d->lock, portMAX_DELAY);
-            d->head = 0; d->used = 0; d->eof = false; d->error = ESP_OK;
-            xSemaphoreGive(d->lock);
-            err = audio_playback_seek(d->playback, (int64_t)position);
-        }
-        if (err == ESP_OK) {
-            xSemaphoreTake(d->lock, portMAX_DELAY);
-            d->state = AUDIO_PLAYER_PLAYING;
-            d->seeking = false;
-            xSemaphoreGive(d->lock);
-            err = audio_playback_resume(d->playback);
-        }
-        if (err == ESP_OK) {
-            audio_waiter_wake(&d->waiter);
-            return audio_ok(L, ESP_OK, "decode_error");
-        }
-        d->seeking = true;
-    }
-
-    audio_playback_delete(d->playback); d->playback = NULL;
-    xSemaphoreTake(d->lock, portMAX_DELAY);
-    d->head = 0; d->used = 0; d->eof = false; d->error = ESP_OK;
-    d->state = AUDIO_PLAYER_PREPARING;
-    d->seeking = false;
-    xSemaphoreGive(d->lock);
-    const audio_playback_config_t config = {
-        .output_format = {.sample_rate = d->format.sample_rate, .channels = d->format.channels, .bits = d->format.bits},
-        .write = reader_write, .write_ctx = d, .event = reader_event, .event_ctx = d,
-    };
-    err = audio_playback_create(&config, &d->playback);
-    if (err == ESP_OK) {
-        err = audio_playback_play_at(d->playback, d->uri, (int64_t)position, false);
-    }
+    esp_err_t err = d->playback ? audio_playback_seek(d->playback, (int64_t)position) : ESP_ERR_INVALID_STATE;
     if (err != ESP_OK) {
-        audio_playback_delete(d->playback); d->playback = NULL;
-        xSemaphoreTake(d->lock, portMAX_DELAY);
-        d->error = err;
-        d->state = AUDIO_PLAYER_ERROR;
-        xSemaphoreGive(d->lock);
+        audio_playback_status_t st = {0};
+        if (d->playback && audio_playback_get_status(d->playback, &st) == ESP_OK &&
+                st.state == AUDIO_PLAYER_ERROR) {
+            xSemaphoreTake(d->lock, portMAX_DELAY);
+            d->error = st.last_error ? st.last_error : err;
+            d->error_kind = st.error_kind;
+            d->http_status = st.http_status;
+            d->state = AUDIO_PLAYER_ERROR;
+            xSemaphoreGive(d->lock);
+        }
     }
     audio_waiter_wake(&d->waiter);
     return audio_ok(L, err, "decode_error");
@@ -439,6 +433,8 @@ static int reader_status(lua_State *L)
     xSemaphoreTake(d->lock, portMAX_DELAY);
     audio_playback_state_t state = d->state;
     esp_err_t error = d->error;
+    audio_playback_error_t error_kind = d->error_kind;
+    int http_status = d->http_status;
     bool eof = d->eof && !d->used;
     size_t available = d->used;
     xSemaphoreGive(d->lock);
@@ -450,6 +446,8 @@ static int reader_status(lua_State *L)
         audio_set_number(L, "duration_ms", status.duration_ms);
     }
     lua_pushstring(L, esp_err_to_name(error)); lua_setfield(L, -2, "last_error");
+    audio_push_playback_error_fields(L, error_kind != AUDIO_PLAYBACK_ERR_NONE ? error_kind : status.error_kind,
+                                     http_status > 0 ? http_status : status.http_status);
     if (status.source_format.sample_rate) {
         audio_format_t source = {.sample_rate = status.source_format.sample_rate, .channels = status.source_format.channels, .bits = status.source_format.bits};
         audio_format_complete(&source); lua_audio_push_format(L, &source);

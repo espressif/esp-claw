@@ -6,70 +6,37 @@
 #include "audio_playback.h"
 
 #define AUDIO_PLAYER_EVENTS 8
-#define AUDIO_PLAYER_CONTROL_STACK 4096
-#define AUDIO_PLAYER_CONTROL_PRIORITY 5
-#define AUDIO_PLAYER_WRITE_RETRY_MS 5
-
-typedef enum {
-    PLAYER_IDLE, PLAYER_PREPARING, PLAYER_PLAYING, PLAYER_PAUSED, PLAYER_DRAINING, PLAYER_STOPPED, PLAYER_FINISHED, PLAYER_ERROR,
-} player_state_t;
 
 typedef struct {
     uint32_t generation;
-    player_state_t state;
+    audio_playback_state_t state;
     int64_t position_ms;
     esp_err_t error;
+    audio_playback_error_t error_kind;
+    int http_status;
     bool buffering;
 } player_event_t;
 
 typedef struct {
     audio_waiter_t waiter;
-    SemaphoreHandle_t control;
+    claw_lua_event_queue_handle_t events;
     SemaphoreHandle_t lock;
     SemaphoreHandle_t tap_lock;
-    SemaphoreHandle_t wake;
-    SemaphoreHandle_t done;
-    claw_lua_event_queue_handle_t events;
     audio_service_handle_t owner;
-    audio_playback_handle_t playback;
     audio_output_handle_t output;
+    audio_playback_handle_t playback;
     audio_tap_t *tap;
     audio_playback_status_t media;
     char *uri;
-    player_state_t state;
-    uint32_t engine_generation;
-    esp_err_t error;
-    bool loop;
-    bool buffering;
-    bool source_done;
-    bool pause_pending;
-    bool started;
+    uint32_t generation;
     bool admitted;
     _Atomic bool closing;
-    _Atomic bool seeking;
-    _Atomic bool accepting;
-    _Atomic bool draining;
-    _Atomic uint32_t generation;
 } native_player_t;
 
 typedef struct {
     claw_lua_guard_t guard;
     native_player_t *player;
 } lua_player_t;
-
-static const char *player_state_name(player_state_t state)
-{
-    static const char *const names[] = {"idle", "preparing", "playing", "paused", "draining", "stopped", "finished", "error"};
-    return (unsigned)state < sizeof(names) / sizeof(names[0]) ? names[state] : "error";
-}
-
-static void player_wake(void *ctx)
-{
-    native_player_t *p = ctx;
-    if (atomic_load(&p->draining)) {
-        xSemaphoreGive(p->wake);
-    }
-}
 
 static audio_tap_t *player_retain_tap(native_player_t *p)
 {
@@ -91,294 +58,133 @@ static void player_reset_tap(native_player_t *p)
     }
 }
 
-/* The state lock never spans media control, sink operations or Lua allocation. */
-static void player_publish(native_player_t *p, player_state_t state, esp_err_t error)
-{
-    xSemaphoreTake(p->lock, portMAX_DELAY);
-    p->state = state; p->error = error;
-    if (state != PLAYER_PREPARING && state != PLAYER_PLAYING) {
-        p->buffering = false;
-    }
-    player_event_t event = {.generation = p->engine_generation, .state = state, .position_ms = p->media.position_ms, .error = error, .buffering = p->buffering};
-    claw_lua_event_queue_push(p->events, &event);
-    xSemaphoreGive(p->lock);
-    audio_waiter_wake(&p->waiter);
-}
-
-static void player_publish_if_changed(native_player_t *p, player_state_t state, esp_err_t error)
-{
-    bool changed = false;
-    xSemaphoreTake(p->lock, portMAX_DELAY);
-    if (p->state != state || p->error != error) {
-        p->state = state;
-        p->error = error;
-        player_event_t event = {.generation = p->engine_generation, .state = state, .position_ms = p->media.position_ms, .error = error, .buffering = p->buffering};
-        claw_lua_event_queue_push(p->events, &event);
-        changed = true;
-    }
-    xSemaphoreGive(p->lock);
-    if (changed) {
-        audio_waiter_wake(&p->waiter);
-    }
-}
-
-static esp_err_t player_write(const void *pcm, size_t bytes, void *ctx)
+static esp_err_t player_write(const void *pcm, size_t bytes, size_t *written, void *ctx)
 {
     native_player_t *p = ctx;
-    size_t offset = 0;
-    while (offset < bytes) {
-        if (!p->accepting || p->closing) {
-            return ESP_ERR_INVALID_STATE;
-        }
-        if (p->seeking) {
-            return ESP_OK;
-        }
-        size_t n = 0;
-        esp_err_t err = audio_output_try_write(p->output, (const uint8_t *)pcm + offset, bytes - offset, &n);
-        if (err != ESP_OK) {
-            return err;
-        }
-        if (n > 0) {
-            audio_tap_t *tap = player_retain_tap(p);
-            if (tap) {
-                bool updated = false;
-                audio_tap_push(tap, (const uint8_t *)pcm + offset, n, &updated);
-                audio_tap_release(tap);
-            }
-            offset += n;
-        } else {
-            vTaskDelay(pdMS_TO_TICKS(AUDIO_PLAYER_WRITE_RETRY_MS));
-        }
+    if (!written) {
+        return ESP_ERR_INVALID_ARG;
     }
+    *written = 0;
+    if (atomic_load(&p->closing)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    size_t n = 0;
+    esp_err_t err = audio_output_try_write(p->output, pcm, bytes, &n);
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (n == 0) {
+        return ESP_ERR_TIMEOUT;
+    }
+    audio_tap_t *tap = player_retain_tap(p);
+    if (tap) {
+        bool updated = false;
+        audio_tap_push(tap, pcm, n, &updated);
+        audio_tap_release(tap);
+    }
+    *written = n;
     return ESP_OK;
+}
+
+static esp_err_t player_drain(void *ctx)
+{
+    native_player_t *p = ctx;
+    if (atomic_load(&p->closing)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = audio_output_finish(p->output);
+    if (err != ESP_OK) {
+        return err;
+    }
+    audio_mixer_track_status_t track = {0};
+    err = audio_output_status(p->output, &track);
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (track.last_error != ESP_OK) {
+        return track.last_error;
+    }
+    return (track.queued_bytes > 0 || track.in_flight_bytes > 0) ? ESP_ERR_TIMEOUT : ESP_OK;
+}
+
+static void player_reset_sink(void *ctx)
+{
+    native_player_t *p = ctx;
+    (void)audio_output_stop(p->output);
+    player_reset_tap(p);
 }
 
 static void player_event(const audio_playback_status_t *status, void *ctx)
 {
     native_player_t *p = ctx;
-    bool state_changed = false;
-    bool wake_ctrl = false;
+    if (!status || atomic_load(&p->closing)) {
+        return;
+    }
     xSemaphoreTake(p->lock, portMAX_DELAY);
-    if (!p->closing && p->accepting && p->generation == p->engine_generation) {
-        if (status->state == AUDIO_PLAYER_ERROR) {
-            p->buffering = false;
-            if (p->error == ESP_OK) {
-                p->error = status->last_error ? status->last_error : ESP_FAIL;
-            }
-            wake_ctrl = true;
-        } else if (!p->seeking) {
-            if (status->state == AUDIO_PLAYER_FINISHED) {
-                p->buffering = false;
-                p->source_done = true;
-                wake_ctrl = true;
-            } else if (status->state == AUDIO_PLAYER_STOPPED) {
-                p->buffering = false;
-                if (!p->source_done && p->error == ESP_OK) {
-                    p->error = ESP_ERR_INVALID_STATE;
-                    wake_ctrl = true;
-                }
-            } else {
-                if (p->buffering != status->buffering) {
-                    p->buffering = status->buffering;
-                    state_changed = true;
-                }
-                if (status->state == AUDIO_PLAYER_PLAYING) {
-                    if (p->pause_pending) {
-                        wake_ctrl = true;
-                    } else if (p->state == PLAYER_PREPARING || p->state == PLAYER_PAUSED) {
-                        p->state = PLAYER_PLAYING;
-                        state_changed = true;
-                    }
-                } else if (status->state == AUDIO_PLAYER_PAUSED) {
-                    if (p->state != PLAYER_PAUSED) {
-                        p->state = PLAYER_PAUSED;
-                        state_changed = true;
-                    }
-                }
-            }
-        }
-        if (state_changed) {
-            player_event_t event = {.generation = p->engine_generation, .state = p->state, .position_ms = p->media.position_ms, .error = p->error, .buffering = p->buffering};
-            claw_lua_event_queue_push(p->events, &event);
-        }
+    p->media = *status;
+    player_event_t event = {
+        .generation = p->generation,
+        .state = status->state,
+        .position_ms = status->position_ms,
+        .error = status->last_error,
+        .error_kind = status->error_kind,
+        .http_status = status->http_status,
+        .buffering = status->buffering,
+    };
+    if (p->events) {
+        claw_lua_event_queue_push(p->events, &event);
     }
     xSemaphoreGive(p->lock);
-    if (wake_ctrl) {
-        xSemaphoreGive(p->wake);
-    }
-    if (state_changed || wake_ctrl) {
-        audio_waiter_wake(&p->waiter);
-    }
-}
-
-static void player_drop_engine(native_player_t *p)
-{
-    p->accepting = false;
-    p->draining = false;
-    /* Deinit joins callbacks; events from the previous URI cannot enter the next generation. */
-    audio_playback_delete(p->playback); p->playback = NULL;
-}
-
-/* Caller owns control. The decoder and output have no concurrent producers here. */
-static esp_err_t player_begin(native_player_t *p, uint32_t generation, int64_t position, bool start_paused)
-{
-    if (p->closing || p->generation != generation) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    player_drop_engine(p);
-    p->seeking = false;
-    xSemaphoreTake(p->lock, portMAX_DELAY);
-    p->engine_generation = generation;
-    p->source_done = false;
-    p->buffering = false;
-    p->error = ESP_OK;
-    p->pause_pending = start_paused;
-    p->media = (audio_playback_status_t) {
-        .position_ms = position
-    };
-    xSemaphoreGive(p->lock);
-    esp_err_t err = audio_output_stop(p->output);
-    if (err != ESP_OK) {
-        return err;
-    }
-    player_reset_tap(p);
-    const audio_format_t *format = audio_output_format(p->output);
-    const audio_playback_config_t cfg = {
-        .output_format = {.sample_rate = format->sample_rate, .channels = format->channels, .bits = format->bits},
-        .write = player_write, .write_ctx = p, .event = player_event, .event_ctx = p,
-    };
-    err = audio_playback_create(&cfg, &p->playback);
-    if (err != ESP_OK) {
-        return err;
-    }
-    if (p->closing || p->generation != generation) {
-        player_drop_engine(p);
-        return ESP_ERR_INVALID_STATE;
-    }
-    player_publish(p, PLAYER_PREPARING, ESP_OK);
-    p->accepting = true;
-    err = audio_playback_play_at(p->playback, p->uri, position, false);
-    if (err != ESP_OK) {
-        player_drop_engine(p);
-    }
-    return err;
-}
-
-static void player_control_task(void *ctx)
-{
-    native_player_t *p = ctx;
-    while (!p->closing) {
-        xSemaphoreTake(p->wake, portMAX_DELAY);
-        if (p->closing) {
-            break;
-        }
-        xSemaphoreTake(p->control, portMAX_DELAY);
-        xSemaphoreTake(p->lock, portMAX_DELAY);
-        bool eos = p->source_done;
-        bool loop = p->loop;
-        bool pause_pending = p->pause_pending;
-        esp_err_t err = p->error;
-        uint32_t generation = p->generation;
-        player_state_t state = p->state;
-        xSemaphoreGive(p->lock);
-        bool pending = false;
-        if (p->accepting && !p->closing && pause_pending && err == ESP_OK) {
-            audio_playback_status_t media;
-            if (p->playback && audio_playback_get_status(p->playback, &media) == ESP_OK && media.state == AUDIO_PLAYER_PLAYING) {
-                err = audio_playback_pause(p->playback);
-                xSemaphoreTake(p->lock, portMAX_DELAY);
-                p->pause_pending = false;
-                xSemaphoreGive(p->lock);
-                if (err == ESP_OK) {
-                    player_publish_if_changed(p, PLAYER_PAUSED, ESP_OK);
-                }
-            }
-        }
-        if (p->accepting && !p->closing && (eos || err != ESP_OK)) {
-            if (eos && err == ESP_OK) {
-                p->draining = true;
-                if (state != PLAYER_DRAINING) {
-                    player_publish(p, PLAYER_DRAINING, ESP_OK);
-                }
-                audio_playback_status_t media;
-                if (p->playback && audio_playback_get_status(p->playback, &media) == ESP_OK) {
-                    xSemaphoreTake(p->lock, portMAX_DELAY); p->media = media; xSemaphoreGive(p->lock);
-                }
-                err = audio_output_finish(p->output);
-                pending = err == ESP_ERR_TIMEOUT;
-                audio_mixer_track_status_t track;
-                esp_err_t checked = audio_output_status(p->output, &track);
-                if (checked != ESP_OK || track.last_error != ESP_OK) {
-                    err = checked != ESP_OK ? checked : track.last_error;
-                    pending = false;
-                } else if (err == ESP_OK && (track.queued_bytes || track.in_flight_bytes)) {
-                    err = ESP_ERR_TIMEOUT;
-                    pending = true;
-                }
-                if (err == ESP_OK && p->generation == generation && !p->closing) {
-                    p->draining = false;
-                    if (loop) {
-                        err = player_begin(p, generation, 0, false);
-                    } else {
-                        p->accepting = false;
-                        player_publish(p, PLAYER_FINISHED, ESP_OK);
-                    }
-                }
-            }
-            if (err != ESP_OK && !pending && p->generation == generation && !p->closing) {
-                player_drop_engine(p);
-                audio_output_stop(p->output);
-                player_publish(p, PLAYER_ERROR, err);
-            }
-        }
-        xSemaphoreGive(p->control);
-    }
-    xSemaphoreGive(p->done);
-    vTaskDelete(NULL);
+    audio_waiter_wake(&p->waiter);
 }
 
 static bool player_terminal(void *ctx)
 {
     native_player_t *p = ctx;
     xSemaphoreTake(p->lock, portMAX_DELAY);
-    bool ready = p->state == PLAYER_FINISHED || p->state == PLAYER_STOPPED || p->state == PLAYER_ERROR || p->closing;
+    audio_playback_state_t st = p->media.state;
+    bool ready = st == AUDIO_PLAYER_FINISHED || st == AUDIO_PLAYER_STOPPED ||
+                 st == AUDIO_PLAYER_ERROR || atomic_load(&p->closing);
     xSemaphoreGive(p->lock);
     return ready;
 }
 
-static const claw_lua_wait_ops_t s_player_terminal = {.ready = player_terminal, .bind = audio_waiter_bind, .unbind = audio_waiter_unbind};
+static const claw_lua_wait_ops_t s_player_terminal = {
+    .ready = player_terminal,
+    .bind = audio_waiter_bind,
+    .unbind = audio_waiter_unbind,
+};
 
-static void player_delete(native_player_t *p)
+static native_player_t *check_player(lua_State *L)
+{
+    lua_player_t *lp = luaL_checkudata(L, 1, AUDIO_PLAYER_META);
+    luaL_argcheck(L, lp->player != NULL, 1, "player is closed");
+    return lp->player;
+}
+
+static void player_destroy(native_player_t *p)
 {
     if (!p) {
         return;
     }
-    p->closing = true; p->accepting = false; p->generation++;
-    if (p->wake) {
-        xSemaphoreGive(p->wake);
-    }
-    if (p->started) {
-        xSemaphoreTake(p->done, portMAX_DELAY);
-        p->started = false;
-    }
-    player_drop_engine(p);
+    atomic_store(&p->closing, true);
+    audio_waiter_wake(&p->waiter);
+    /* Join playback actor before tearing down output, tap, events, or quota. */
+    audio_playback_delete(p->playback);
+    p->playback = NULL;
     if (p->tap) {
         audio_tap_detach(p->tap);
         p->tap = NULL;
     }
-    audio_output_delete(p->output); p->output = NULL;
-    claw_lua_event_queue_delete(p->events); p->events = NULL;
+    audio_output_delete(p->output);
+    p->output = NULL;
+    if (p->events) {
+        claw_lua_event_queue_delete(p->events);
+        p->events = NULL;
+    }
     if (p->admitted) {
         audio_service_release(p->owner);
         p->admitted = false;
-    }
-    if (p->done) {
-        vSemaphoreDelete(p->done);
-        p->done = NULL;
-    }
-    if (p->wake) {
-        vSemaphoreDelete(p->wake);
-        p->wake = NULL;
     }
     if (p->tap_lock) {
         vSemaphoreDelete(p->tap_lock);
@@ -388,71 +194,26 @@ static void player_delete(native_player_t *p)
         vSemaphoreDelete(p->lock);
         p->lock = NULL;
     }
-    if (p->control) {
-        vSemaphoreDelete(p->control);
-        p->control = NULL;
-    }
-    free(p->uri); p->uri = NULL;
-    free(p); p = NULL;
-}
-
-static esp_err_t player_create(audio_service_handle_t owner, const audio_format_t *format, float gain, native_player_t **out)
-{
-    *out = NULL;
-    native_player_t *p = calloc(1, sizeof(*p));
-    if (!p) {
-        return ESP_ERR_NO_MEM;
-    }
-    p->waiter = (audio_waiter_t)AUDIO_WAITER_INIT(); p->owner = owner;
-    p->control = xSemaphoreCreateMutex(); p->lock = xSemaphoreCreateMutex(); p->tap_lock = xSemaphoreCreateMutex();
-    p->wake = xSemaphoreCreateBinary(); p->done = xSemaphoreCreateBinary();
-    esp_err_t err = p->control && p->lock && p->tap_lock && p->wake && p->done ? ESP_OK : ESP_ERR_NO_MEM;
-    if (err == ESP_OK) {
-        err = audio_service_acquire(owner);
-        p->admitted = err == ESP_OK;
-    }
-    claw_lua_event_queue_config_t events = {.capacity = AUDIO_PLAYER_EVENTS, .item_size = sizeof(player_event_t), .overflow = CLAW_LUA_EVENT_QUEUE_DROP_OLDEST};
-    if (err == ESP_OK) {
-        err = claw_lua_event_queue_create(NULL, &events, &p->events);
-    }
-    if (err == ESP_OK) {
-        err = audio_output_create(format, gain, &p->output);
-    }
-    if (err == ESP_OK) {
-        err = audio_output_set_notify(p->output, player_wake, p);
-    }
-    if (err == ESP_OK) {
-        if (xTaskCreate(player_control_task, "audio/control", AUDIO_PLAYER_CONTROL_STACK, p, AUDIO_PLAYER_CONTROL_PRIORITY, NULL) != pdPASS) {
-            err = ESP_ERR_NO_MEM;
-        } else {
-            p->started = true;
-        }
-    }
-    if (err != ESP_OK) {
-        player_delete(p);
-        return err;
-    }
-    *out = p;
-    return ESP_OK;
-}
-
-static lua_player_t *check_player(lua_State *L)
-{
-    lua_player_t *p = luaL_checkudata(L, 1, AUDIO_PLAYER_META);
-    luaL_argcheck(L, p->player != NULL, 1, "player is closed");
-    return p;
+    free(p->uri);
+    p->uri = NULL;
+    free(p);
+    p = NULL;
 }
 
 static void player_release(claw_lua_guard_t *guard)
 {
-    lua_player_t *p = (lua_player_t *)guard;
-    player_delete(p->player); p->player = NULL;
+    lua_player_t *lp = (lua_player_t *)guard;
+    player_destroy(lp->player);
+    lp->player = NULL;
     claw_lua_guard_detach(guard);
 }
 
 int lua_audio_player_close(lua_State *L)
 {
-    player_release(&((lua_player_t *)luaL_checkudata(L, 1, AUDIO_PLAYER_META))->guard);
+    lua_player_t *lp = luaL_checkudata(L, 1, AUDIO_PLAYER_META);
+    player_destroy(lp->player);
+    lp->player = NULL;
+    claw_lua_guard_detach(&lp->guard);
     return audio_ok(L, ESP_OK, "io_error");
 }
 
@@ -460,40 +221,106 @@ int lua_audio_player_new(lua_State *L)
 {
     audio_format_t format = audio_parse_format(L, 1, false, true);
     float gain = audio_option_number(L, 1, "gain", 1, 0, 2);
-    lua_player_t *p = lua_newuserdata(L, sizeof(*p)); memset(p, 0, sizeof(*p));
+
+    lua_player_t *lp = lua_newuserdata(L, sizeof(*lp));
+    memset(lp, 0, sizeof(*lp));
     luaL_setmetatable(L, AUDIO_PLAYER_META);
-    claw_lua_guard_attach(L, &p->guard, "audio.player", player_release);
-    esp_err_t err = player_create(claw_lua_module_context(L, "audio"), &format, gain, &p->player);
-    return err == ESP_OK ? 1 : audio_error(L, err, "io_error");
+    claw_lua_guard_attach(L, &lp->guard, "audio.player", player_release);
+
+    native_player_t *p = calloc(1, sizeof(*p));
+    if (!p) {
+        claw_lua_guard_detach(&lp->guard);
+        return audio_error(L, ESP_ERR_NO_MEM, "no_memory");
+    }
+    p->waiter = (audio_waiter_t)AUDIO_WAITER_INIT();
+    p->owner = claw_lua_module_context(L, "audio");
+    p->lock = xSemaphoreCreateMutex();
+    p->tap_lock = xSemaphoreCreateMutex();
+    esp_err_t err = (p->lock && p->tap_lock) ? ESP_OK : ESP_ERR_NO_MEM;
+    if (err == ESP_OK) {
+        claw_lua_event_queue_config_t qcfg = {
+            .capacity = AUDIO_PLAYER_EVENTS,
+            .item_size = sizeof(player_event_t),
+            .overflow = CLAW_LUA_EVENT_QUEUE_DROP_OLDEST,
+        };
+        err = claw_lua_event_queue_create(NULL, &qcfg, &p->events);
+    }
+    if (err == ESP_OK) {
+        err = audio_service_acquire(p->owner);
+        p->admitted = err == ESP_OK;
+    }
+    if (err == ESP_OK) {
+        err = audio_output_create(&format, gain, &p->output);
+    }
+    if (err == ESP_OK) {
+        const audio_format_t *out_fmt = audio_output_format(p->output);
+        const audio_playback_config_t cfg = {
+            .output_format = {
+                .sample_rate = out_fmt->sample_rate,
+                .channels = out_fmt->channels,
+                .bits = out_fmt->bits,
+            },
+            .write = player_write,
+            .drain = player_drain,
+            .reset_sink = player_reset_sink,
+            .event = player_event,
+            .user_ctx = p,
+        };
+        err = audio_playback_create(&cfg, &p->playback);
+    }
+    if (err != ESP_OK) {
+        player_destroy(p);
+        claw_lua_guard_detach(&lp->guard);
+        return audio_error(L, err, "io_error");
+    }
+    lp->player = p;
+    return 1;
 }
 
 int lua_audio_player_play(lua_State *L)
 {
-    native_player_t *p = check_player(L)->player;
+    native_player_t *p = check_player(L);
     const char *uri = audio_check_source(L, 2);
     bool wait = audio_option_boolean(L, 3, "wait", false);
     bool loop = audio_option_boolean(L, 3, "loop", false);
     lua_Integer start_ms = audio_option_integer(L, 3, "start_ms", 0, 0, INT32_MAX);
     luaL_argcheck(L, !wait || !loop, 3, "wait and loop are mutually exclusive");
-    char *copy = audio_uri_from_path(uri);
-    if (!copy) {
+
+    audio_http_opts_t http_opts;
+    audio_parse_http_opts(L, 3, &http_opts);
+    char *uri_copy = audio_uri_from_path(uri);
+    if (!uri_copy) {
+        audio_free_http_opts(&http_opts);
         return audio_error(L, ESP_ERR_NO_MEM, "no_memory");
     }
-    p->accepting = false;
-    uint32_t generation = ++p->generation;
-    xSemaphoreTake(p->control, portMAX_DELAY);
-    player_drop_engine(p);
-    free(p->uri); p->uri = copy;
-    xSemaphoreTake(p->lock, portMAX_DELAY); p->loop = loop; p->engine_generation = generation; xSemaphoreGive(p->lock);
-    esp_err_t err = player_begin(p, generation, start_ms, false);
-    if (err != ESP_OK) {
-        player_publish(p, PLAYER_ERROR, err);
-    }
-    xSemaphoreGive(p->control);
+
+    xSemaphoreTake(p->lock, portMAX_DELAY);
+    char *old_uri = p->uri;
+    p->uri = uri_copy;
+    p->generation++;
+    xSemaphoreGive(p->lock);
+    free(old_uri);
+
+    const audio_playback_source_t source = {
+        .uri = uri_copy,
+        .start_ms = (int64_t)start_ms,
+        .loop = loop,
+        .timeout_ms = http_opts.timeout_ms,
+        .headers = http_opts.headers,
+        .header_count = http_opts.header_count,
+    };
+    esp_err_t err = audio_playback_play(p->playback, &source);
+    audio_free_http_opts(&http_opts);
+
     if (err == ESP_OK && wait) {
-        claw_lua_wait_source_t source = {.ops = &s_player_terminal, .ctx = p};
-        claw_lua_wait_one_try(L, &source, CLAW_LUA_WAIT_INFINITE);
-        xSemaphoreTake(p->lock, portMAX_DELAY); err = p->error; xSemaphoreGive(p->lock);
+        claw_lua_wait_source_t source_wait = {.ops = &s_player_terminal, .ctx = p};
+        claw_lua_wait_one_try(L, &source_wait, CLAW_LUA_WAIT_INFINITE);
+        xSemaphoreTake(p->lock, portMAX_DELAY);
+        err = p->media.last_error;
+        if (err == ESP_OK && p->media.state == AUDIO_PLAYER_ERROR) {
+            err = ESP_FAIL;
+        }
+        xSemaphoreGive(p->lock);
     }
     claw_lua_runtime_check_interrupt(L);
     return audio_ok(L, err, "decode_error");
@@ -501,129 +328,48 @@ int lua_audio_player_play(lua_State *L)
 
 int lua_audio_player_stop(lua_State *L)
 {
-    native_player_t *p = check_player(L)->player;
-    p->accepting = false;
-    p->draining = false;
-    p->seeking = false;
-    uint32_t generation = ++p->generation;
-    xSemaphoreTake(p->control, portMAX_DELAY);
-    player_drop_engine(p);
-    player_reset_tap(p);
-    free(p->uri); p->uri = NULL;
-    esp_err_t err = audio_output_stop(p->output);
-    xSemaphoreTake(p->lock, portMAX_DELAY);
-    p->loop = false; p->buffering = false; p->source_done = false; p->pause_pending = false; p->engine_generation = generation;
-    xSemaphoreGive(p->lock);
-    player_publish(p, err == ESP_OK ? PLAYER_STOPPED : PLAYER_ERROR, err);
-    xSemaphoreGive(p->control);
-    claw_lua_runtime_check_interrupt(L);
-    return audio_ok(L, err, "io_error");
-}
-
-static int player_pause_resume(lua_State *L, bool pause)
-{
-    native_player_t *p = check_player(L)->player;
-    xSemaphoreTake(p->control, portMAX_DELAY);
-    esp_err_t err = ESP_ERR_INVALID_STATE;
-    if (p->playback && p->accepting) {
-        if (!pause) {
-            xSemaphoreTake(p->lock, portMAX_DELAY);
-            p->pause_pending = false;
-            xSemaphoreGive(p->lock);
-        }
-        err = pause ? audio_playback_pause(p->playback) : audio_playback_resume(p->playback);
-    }
-    if (err == ESP_OK) {
-        player_publish_if_changed(p, pause ? PLAYER_PAUSED : PLAYER_PLAYING, ESP_OK);
-    }
-    xSemaphoreGive(p->control);
+    native_player_t *p = check_player(L);
+    esp_err_t err = audio_playback_stop(p->playback);
     claw_lua_runtime_check_interrupt(L);
     return audio_ok(L, err, "io_error");
 }
 
 int lua_audio_player_pause(lua_State *L)
 {
-    return player_pause_resume(L, true);
+    native_player_t *p = check_player(L);
+    esp_err_t err = audio_playback_pause(p->playback);
+    claw_lua_runtime_check_interrupt(L);
+    return audio_ok(L, err, "io_error");
 }
+
 int lua_audio_player_resume(lua_State *L)
 {
-    return player_pause_resume(L, false);
+    native_player_t *p = check_player(L);
+    esp_err_t err = audio_playback_resume(p->playback);
+    claw_lua_runtime_check_interrupt(L);
+    return audio_ok(L, err, "io_error");
 }
 
 static int player_seek(lua_State *L)
 {
-    native_player_t *p = check_player(L)->player;
+    native_player_t *p = check_player(L);
     lua_Integer position = luaL_checkinteger(L, 2);
     luaL_argcheck(L, position >= 0, 2, "negative seek position");
-    xSemaphoreTake(p->control, portMAX_DELAY);
-    xSemaphoreTake(p->lock, portMAX_DELAY);
-    bool can_seek = p->uri != NULL && p->state != PLAYER_IDLE && p->state != PLAYER_STOPPED;
-    player_state_t state = p->state;
-    bool pause_pending = p->pause_pending;
-    bool paused = state == PLAYER_PAUSED || pause_pending;
-    xSemaphoreGive(p->lock);
-    if (!can_seek) {
-        xSemaphoreGive(p->control);
-        claw_lua_runtime_check_interrupt(L);
-        return audio_ok(L, ESP_ERR_INVALID_STATE, "io_error");
-    }
-
-    /* Prefer in-place seek when the playback pipeline is active; fall back to reopen on failure. */
-    if (p->playback && p->accepting && !pause_pending && !p->draining &&
-            (state == PLAYER_PLAYING || state == PLAYER_PAUSED)) {
-        p->seeking = true;
-        esp_err_t inplace_err = state == PLAYER_PLAYING ? audio_playback_pause(p->playback) : ESP_OK;
-        if (inplace_err == ESP_OK) {
-            inplace_err = audio_output_stop(p->output);
-        }
-        if (inplace_err == ESP_OK) {
-            inplace_err = audio_playback_seek(p->playback, (int64_t)position);
-        }
-        if (inplace_err == ESP_OK) {
-            xSemaphoreTake(p->lock, portMAX_DELAY);
-            p->source_done = false;
-            p->buffering = false;
-            p->media.position_ms = (int64_t)position;
-            xSemaphoreGive(p->lock);
-            p->seeking = false;
-            player_reset_tap(p);
-            if (state == PLAYER_PLAYING) {
-                inplace_err = audio_playback_resume(p->playback);
-            }
-            if (inplace_err == ESP_OK) {
-                xSemaphoreGive(p->control);
-                audio_waiter_wake(&p->waiter);
-                claw_lua_runtime_check_interrupt(L);
-                return audio_ok(L, ESP_OK, "io_error");
-            }
-        }
-        p->seeking = false;
-    }
-
-    p->accepting = false;
-    uint32_t generation = ++p->generation;
-    esp_err_t err = player_begin(p, generation, position, paused);
-    if (err != ESP_OK) {
-        player_drop_engine(p);
-        audio_output_stop(p->output);
-        xSemaphoreTake(p->lock, portMAX_DELAY); p->engine_generation = generation; p->pause_pending = false; xSemaphoreGive(p->lock);
-        player_publish(p, PLAYER_ERROR, err);
-    }
-    xSemaphoreGive(p->control);
+    esp_err_t err = audio_playback_seek(p->playback, (int64_t)position);
     claw_lua_runtime_check_interrupt(L);
     return audio_ok(L, err, "io_error");
 }
 
 static int player_info(lua_State *L)
 {
-    native_player_t *p = check_player(L)->player;
+    native_player_t *p = check_player(L);
     lua_audio_push_format(L, audio_output_format(p->output));
     return 1;
 }
 
 static int player_attach_tap(lua_State *L)
 {
-    native_player_t *p = check_player(L)->player;
+    native_player_t *p = check_player(L);
     audio_tap_t *next = NULL;
     if (!lua_isnoneornil(L, 2)) {
         next = audio_tap_check_arg(L, 2);
@@ -653,7 +399,7 @@ static int player_attach_tap(lua_State *L)
 
 static int player_gain(lua_State *L)
 {
-    native_player_t *p = check_player(L)->player;
+    native_player_t *p = check_player(L);
     lua_Number gain = luaL_checknumber(L, 2);
     luaL_argcheck(L, isfinite(gain) && gain >= 0 && gain <= 2, 2, "gain must be 0..2");
     return audio_ok(L, audio_output_set_gain(p->output, gain), "io_error");
@@ -661,72 +407,95 @@ static int player_gain(lua_State *L)
 
 static int player_status(lua_State *L)
 {
-    native_player_t *p = check_player(L)->player;
-    if (xSemaphoreTake(p->control, pdMS_TO_TICKS(20)) == pdTRUE) {
-        audio_playback_status_t media;
-        if (p->playback && audio_playback_get_status(p->playback, &media) == ESP_OK) {
-            xSemaphoreTake(p->lock, portMAX_DELAY); p->media = media; xSemaphoreGive(p->lock);
-        }
-        xSemaphoreGive(p->control);
+    native_player_t *p = check_player(L);
+    audio_playback_status_t media = {0};
+    if (audio_playback_get_status(p->playback, &media) != ESP_OK) {
+        xSemaphoreTake(p->lock, portMAX_DELAY);
+        media = p->media;
+        xSemaphoreGive(p->lock);
     }
-    audio_mixer_track_status_t track;
+    audio_mixer_track_status_t track = {0};
     esp_err_t err = audio_output_status(p->output, &track);
+
     xSemaphoreTake(p->lock, portMAX_DELAY);
-    audio_playback_status_t media = p->media; player_state_t state = p->state; esp_err_t error = p->error; bool loop = p->loop; bool buffering = p->buffering; uint32_t generation = p->generation;
+    uint32_t generation = p->generation;
+    char *uri = p->uri ? strdup(p->uri) : NULL;
     xSemaphoreGive(p->lock);
+
     if (err != ESP_OK) {
+        free(uri);
         return audio_error(L, err, "io_error");
     }
     lua_newtable(L);
-    lua_pushstring(L, player_state_name(state)); lua_setfield(L, -2, "state");
+    lua_pushstring(L, audio_playback_state_name(media.state));
+    lua_setfield(L, -2, "state");
     audio_set_number(L, "generation", generation);
-    audio_set_bool(L, "running", state >= PLAYER_PREPARING && state <= PLAYER_DRAINING);
-    audio_set_bool(L, "loop", loop);
-    audio_set_bool(L, "buffering", buffering);
+    audio_set_bool(L, "running", media.state >= AUDIO_PLAYER_PREPARING && media.state <= AUDIO_PLAYER_DRAINING);
+    audio_set_bool(L, "loop", media.loop);
+    audio_set_bool(L, "buffering", media.buffering);
+    if (uri) {
+        lua_pushstring(L, uri);
+        lua_setfield(L, -2, "uri");
+        free(uri);
+    }
     audio_set_number(L, "position_ms", media.position_ms);
     if (media.duration_ms > 0) {
         audio_set_number(L, "duration_ms", media.duration_ms);
     }
-    lua_pushstring(L, esp_err_to_name(error)); lua_setfield(L, -2, "last_error");
+    lua_pushstring(L, esp_err_to_name(media.last_error));
+    lua_setfield(L, -2, "last_error");
+    audio_push_playback_error_fields(L, media.error_kind, media.http_status);
     if (media.source_format.sample_rate) {
-        audio_format_t fmt = {.sample_rate = media.source_format.sample_rate, .channels = media.source_format.channels, .bits = media.source_format.bits};
-        audio_format_complete(&fmt); lua_audio_push_format(L, &fmt);
-        audio_set_number(L, "bitrate", media.bitrate); lua_setfield(L, -2, "music_info");
+        audio_format_t fmt = {
+            .sample_rate = media.source_format.sample_rate,
+            .channels = media.source_format.channels,
+            .bits = media.source_format.bits,
+        };
+        audio_format_complete(&fmt);
+        lua_audio_push_format(L, &fmt);
+        audio_set_number(L, "bitrate", media.bitrate);
+        lua_setfield(L, -2, "music_info");
     }
     lua_newtable(L);
-    audio_set_count(L, "queued_bytes", track.queued_bytes); audio_set_count(L, "in_flight_bytes", track.in_flight_bytes);
-    audio_set_count(L, "consumed_frames", track.consumed_frames); audio_set_count(L, "missing_frames", track.missing_frames);
-    lua_pushstring(L, esp_err_to_name(track.last_error)); lua_setfield(L, -2, "last_error");
+    audio_set_count(L, "queued_bytes", track.queued_bytes);
+    audio_set_count(L, "in_flight_bytes", track.in_flight_bytes);
+    audio_set_count(L, "consumed_frames", track.consumed_frames);
+    audio_set_count(L, "missing_frames", track.missing_frames);
+    lua_pushstring(L, esp_err_to_name(track.last_error));
+    lua_setfield(L, -2, "last_error");
     lua_setfield(L, -2, "track");
     return 1;
 }
 
 int lua_audio_player_poll(lua_State *L)
 {
-    native_player_t *p = check_player(L)->player;
+    native_player_t *p = check_player(L);
     player_event_t event;
-    if (!claw_lua_event_queue_pop(p->events, &event)) {
+    if (!p->events || !claw_lua_event_queue_pop(p->events, &event)) {
         lua_pushboolean(L, false);
         return 1;
     }
     lua_newtable(L);
-    audio_set_number(L, "generation", event.generation); audio_set_number(L, "position_ms", event.position_ms);
+    audio_set_number(L, "generation", event.generation);
+    audio_set_number(L, "position_ms", event.position_ms);
     audio_set_bool(L, "buffering", event.buffering);
-    lua_pushstring(L, player_state_name(event.state)); lua_setfield(L, -2, "state");
+    lua_pushstring(L, audio_playback_state_name(event.state));
+    lua_setfield(L, -2, "state");
     if (event.error != ESP_OK) {
         lua_pushstring(L, esp_err_to_name(event.error));
         lua_setfield(L, -2, "last_error");
     }
+    audio_push_playback_error_fields(L, event.error_kind, event.http_status);
     return 1;
 }
 
 static bool player_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
 {
-    lua_player_t *p = luaL_testudata(L, index, AUDIO_PLAYER_META);
-    if (!p) {
+    lua_player_t *lp = luaL_testudata(L, index, AUDIO_PLAYER_META);
+    if (!lp) {
         return false;
     }
-    *out = p->player ? claw_lua_event_queue_source(p->player->events) : (claw_lua_wait_source_t) {
+    *out = (lp->player && lp->player->events) ? claw_lua_event_queue_source(lp->player->events) : (claw_lua_wait_source_t) {
         .ops = &audio_closed_wait
     };
     return true;
@@ -735,9 +504,18 @@ static bool player_get_source(lua_State *L, int index, claw_lua_wait_source_t *o
 void audio_register_player(lua_State *L)
 {
     static const luaL_Reg methods[] = {
-        {"play", lua_audio_player_play}, {"stop", lua_audio_player_stop}, {"pause", lua_audio_player_pause}, {"resume", lua_audio_player_resume},
-        {"seek", player_seek}, {"set_gain", player_gain}, {"info", player_info}, {"attach_tap", player_attach_tap},
-        {"status", player_status}, {"poll", lua_audio_player_poll}, {"close", lua_audio_player_close}, {NULL, NULL},
+        {"play", lua_audio_player_play},
+        {"stop", lua_audio_player_stop},
+        {"pause", lua_audio_player_pause},
+        {"resume", lua_audio_player_resume},
+        {"seek", player_seek},
+        {"set_gain", player_gain},
+        {"info", player_info},
+        {"attach_tap", player_attach_tap},
+        {"status", player_status},
+        {"poll", lua_audio_player_poll},
+        {"close", lua_audio_player_close},
+        {NULL, NULL},
     };
     static const claw_lua_wait_adapter_t wait = {.get_source = player_get_source};
     audio_create_meta(L, AUDIO_PLAYER_META, methods, lua_audio_player_close, &wait);

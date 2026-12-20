@@ -4,15 +4,15 @@
 
 ## 所有权与并发
 
-应用组合根创建 `audio_service`，通过模块描述符注入 runtime。该对象只负责 `reader` / `player` 的媒体实例准入，不拥有 Lua 句柄；必须晚于所有借用 runtime 销毁。`CONFIG_AUDIO_PLAYBACK_MAX_INSTANCES` 默认 2，允许 1..4。删除仍有媒体实例的 owner 返回 `invalid_state` 并保留对象。
+应用组合根创建 `audio_service`，通过模块描述符注入 runtime。该对象管理 `reader` / `player` 的媒体实例准入；`CONFIG_AUDIO_PLAYBACK_MAX_INSTANCES` 默认 2，允许 1..4。删除仍有媒体实例的 owner 返回 `invalid_state` 并保留对象。
 
 每个 Lua 资源 userdata 绑定 guard；close 与 job 清理共用幂等释放路径。实例状态不得跨 job 共享（`meter` 与 `spectrum` 复用统一 `audio_tap` 引用计数与互斥锁原语，支持挂载到 `player` 后并发只读访问 `last`/`info`/`reset`）。`open_input` 独占采集订阅者；`open_output`、`player`、`sampler` 各自拥有一条 APP 音轨。音轨与采集池配置见 [audio_hub 原生文档](../../../media/audio_hub/src/native.md)。
 
 `audio_output.c` 的输出实现被 `open_output`、`player`、`sampler` 复用，各实例独占转换器、工作区、软件增益及尾部 offset。可取消等待使用既有 wait/waker；同一源在 wait 集合中重复出现时，由绑定计数管理 waker 引用。注销硬件回调后才能释放回调上下文。
 
-`reader` 的回调向有界 ring 写入，ring 满时等待空间；close 先标记 closing 并唤醒回调，再 join 媒体任务，最后释放 ring 与额度。关闭时不得持有回调需要的锁。有效 PCM 先读尽，随后报告终态错误或 EOF。
+`reader` 与 `player` 共用 `audio_playback` 单 Actor 管线；`reader` 的非阻塞写回调向有界 ring 写入（满时返回超时由 Actor 短暂让出并保持可中断），`close` 通过 `audio_playback_delete` 同步 join 媒体 Actor 后再释放 ring 与额度。
 
-`player` 拥有 4 KiB、优先级 5 的控制任务，负责 EOS 后 finish/drain、循环重开及终态事件。事件队列容量 8，满时丢最旧项；终态等待依据持久状态。控制操作串行，切歌/reopen seek 必须 join 旧引擎后重建，代次阻止旧回调复活。`player_write` 仅将实际写入输出的字节推送至挂载的 `audio_tap`。
+`player` 直接把 PCM 写入 `audio_output_try_write`，在写入字节推送挂载的 `audio_tap`，并通过 `drain` / `reset_sink` / `event` 回调由 `audio_playback` Actor 统一驱动排空、循环重开、原位/重开 seek 与事件发布；事件队列容量 8，满时丢最旧项，终态 `wait` 依据持久状态唤醒。
 
 `sampler` 拥有 4 KiB、优先级 9 的渲染任务，使用 Q16 相位、宽位累加、包络及饱和输出。运行期在统一 `lock` 保护下支持动态新增/替换（停止引用旧样本的活跃声部并在锁外释放内存）与卸载，默认预算 2 MiB、默认 6 声部，上限 16；voice 带所属对象和递增序列。
 

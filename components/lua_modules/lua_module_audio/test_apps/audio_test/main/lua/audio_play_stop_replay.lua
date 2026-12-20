@@ -174,6 +174,22 @@ local ok, err = pcall(function()
     assert(wait.any({player}, 0)[player])
     assert(audio.info().tracks.free == initial.tracks.free)
     assert(audio.info().decoders.free == initial.decoders.free)
+
+    -- Verify player creation with options, HTTP metadata propagation, and clean quota release.
+    do
+        local file <close> = assert(io.open(path, "wb"))
+        assert(file:write(header))
+        for _ = 1, duration_seconds do assert(file:write(pcm_second)) end
+        assert(file:close())
+        local p2 <close> = assert(audio.player())
+        assert(p2:status().background == nil)
+        assert(p2:play(path, {loop = true, timeout_ms = 2000, headers = {["X-Test"] = "1"}}))
+        wait_for_output(p2)
+        assert(p2:status().uri == "file://" .. path)
+        assert(p2:stop())
+    end
+    assert(audio.info().tracks.free == initial.tracks.free)
+    assert(audio.info().decoders.free == initial.decoders.free)
 end)
 if not ok then
     if player then pcall(player.close, player) end

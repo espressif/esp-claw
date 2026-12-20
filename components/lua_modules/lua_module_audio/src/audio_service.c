@@ -48,8 +48,10 @@ esp_err_t audio_service_delete(audio_service_handle_t service)
     if (busy) {
         return ESP_ERR_INVALID_STATE;
     }
-    vSemaphoreDelete(service->lock); service->lock = NULL;
-    free(service); service = NULL;
+    vSemaphoreDelete(service->lock);
+    service->lock = NULL;
+    free(service);
+    service = NULL;
     return ESP_OK;
 }
 
@@ -59,7 +61,8 @@ esp_err_t audio_service_get_usage(audio_service_handle_t service, size_t *total,
         return ESP_ERR_INVALID_ARG;
     }
     xSemaphoreTake(service->lock, portMAX_DELAY);
-    *total = service->limit; *used = service->used;
+    *total = service->limit;
+    *used = service->used;
     xSemaphoreGive(service->lock);
     return ESP_OK;
 }

@@ -1,4 +1,19 @@
 idf_component_register(
-    SRCS "src/audio_playback.c"
+    SRCS
+        "src/audio_url.c"
+        "src/audio_source_file.c"
+        "src/audio_source_http.c"
+        "src/audio_pipeline.c"
+        "src/audio_playback.c"
     INCLUDE_DIRS "include"
+    PRIV_REQUIRES
+        esp_http_client
+        esp-tls
+        mbedtls
+        esp_timer
+        lwip
+        esp_extractor
+        esp_audio_codec
+        esp_audio_effects
+        media_lib_sal
     )

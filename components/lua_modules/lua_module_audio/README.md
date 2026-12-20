@@ -44,11 +44,11 @@ assert(player:attach_tap(spectrum))
 assert(player:play(path, {wait = true}))
 ```
 
-`audio.player([opts])` 接受 `{sample_rate?, channels?, bits?, gain=1}` 并独占一条音轨及媒体额度。`player:play(path_or_uri[, opts])` 接受允许读取的绝对路径、`file:///...`、HTTP 或 HTTPS URI；`wait=true` 阻塞至终态（与 `loop=true` 互斥），`start_ms`（`>= 0`）指定起播位置。
+`audio.player([opts])` 接受 `{sample_rate?, channels?, bits?, gain=1}` 并独占一条音轨及媒体额度。`player:play(path_or_uri[, opts])` 接受允许读取的绝对路径、`file:///...`、HTTP 或 HTTPS URI；`wait=true` 阻塞至终态（与 `loop=true` 互斥），`start_ms`（`>= 0`）指定起播位置，`timeout_ms`（`100..120000`，默认 10000）设置连接/读流超时，`headers` 传入自定义 HTTP 请求头（最多 16 项）。
 
-- 控制方法：`stop()`、`pause()`、`resume()`、`seek(position_ms)`（非 `idle`/`stopped` 有效；运行/暂停态优先原位 seek）、`set_gain(0..2)`。
-- 监听挂载：`player:attach_tap(tap_or_nil)` 可在播放前后动态挂载/替换格式匹配的 `audio.meter` 或 `audio.spectrum`，传 `nil` 卸载；单实例独占，挂载期禁止手动 `:push()`，`play`/`stop`/原位 `seek` 时自动 `reset`。
-- 状态与事件：`info()` 返回 `{sample_rate, channels, bits, bytes_per_frame}`；`poll()` 弹出 `{generation, state, position_ms, buffering, last_error?}`（容量 8，空返回 `false`）；`status()` 返回 `{state, generation, running, loop, buffering, position_ms, duration_ms?, last_error, music_info?, track}`。支持 `require("wait").any(...)`。
+- 控制方法：`stop()`、`pause()`、`resume()`、`seek(position_ms)`（非 `idle`/`stopped` 有效；支持原位 seek 与失败回退重开）、`set_gain(0..2)`、`close()`。
+- 监听挂载：`player:attach_tap(tap_or_nil)` 可在播放前后动态挂载/替换格式匹配的 `audio.meter` 或 `audio.spectrum`，传 `nil` 卸载；单实例独占，挂载期禁止手动 `:push()`，持有句柄关闭时自动卸载，`play`/`stop`/`seek`/循环重开时自动 `reset`。
+- 状态与事件：`info()` 返回 `{sample_rate, channels, bits, bytes_per_frame}`；`poll()` 弹出 `{generation, state, position_ms, buffering, last_error?, error_code?, http_status?}`（容量 8，空返回 `false`）；`status()` 返回 `{state, generation, running, loop, buffering, uri?, position_ms, duration_ms?, last_error, error_code?, http_status?, music_info?, track}`。支持 `require("wait").any(...)`。
 
 ## 硬件实时流与媒体读写
 
@@ -74,7 +74,7 @@ assert(output:drain())
 | `audio.open_output([opts])` | 独占 APP 音轨；opts 支持格式与 `gain`（`0..2`） |
 | `output:write(buf_or_str[, bytes[, timeout_ms[, offset]]])` | 统一支持 `ipc.buffer` 或字符串写入（`offset` 从 0 起），返回实际接受字节数 |
 | `output:drain([timeout_ms])` / `output:clear()` | `drain` 排空转换尾部并等待 ring 与硬件完成（默认 5000 ms）；`clear` 丢弃未播数据并开启新段；`status()` 含 `queued_bytes`、`consumed_frames`、`missing_frames`、`last_error` 等 |
-| `audio.reader(uri[, opts])` | 占 1 个媒体额度（不占音轨）；`buffer_bytes` 默认 8192（上限 64 KiB），`start_ms` 指定起始位置 |
+| `audio.reader(uri[, opts])` | 占 1 个媒体额度（不占音轨）；`buffer_bytes` 默认 8192（上限 64 KiB），`start_ms` 指定起始位置，HTTP/HTTPS 支持 `timeout_ms` 与 `headers` |
 | `reader:read_into(...)` / `reader:read(...)` / `reader:read_all([max_bytes])` | `read_all` 读尽余流返回 `IPC_buffer, bytes`（默认上限 2 MiB，超限返 `no_memory`）；支持 `seek(ms)`、`info()`、`status()` |
 | `audio.writer(path, opts)` | `opts` 须含 `input={sample_rate, ...}`；支持 `output={sample_rate?, channels?}`、`format`（`.wav`/`.aac` 自动推断）与 `bitrate` |
 | `writer:write(buf_or_str[, bytes])` / `writer:finish()` | `write` 单次上限 16 KiB；`finish` 封包写头关文件并返回含 `path`、`bytes` 的状态表（`close()` 不隐式 `finish()`） |
