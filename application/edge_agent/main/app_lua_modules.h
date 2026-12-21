@@ -14,6 +14,7 @@
 #include "claw_restart.h"
 #include "claw_service_ref.h"
 #include "http_settings.h"
+#include "image_gen_settings.h"
 #include "llm_settings.h"
 #include "mcp_mdns.h"
 #include "web_search_settings.h"
@@ -43,6 +44,7 @@ typedef struct {
     mcp_mdns_handle_t mcp_discovery;      // NULL when not compiled in
     claw_service_ref_handle_t pkg;        // NULL when not compiled in
     const llm_settings_t *llm;
+    const image_gen_settings_t *image_gen;
     const web_search_settings_t *search;
     const http_settings_t *http;
 } app_lua_modules_config_t;
@@ -55,6 +57,7 @@ esp_err_t app_lua_modules_install(const app_lua_modules_config_t *config, app_lu
 // ESP_ERR_NOT_SUPPORTED when the consuming module is not installed.
 esp_err_t app_lua_modules_configure_llm(app_lua_modules_handle_t handle, const llm_settings_t *settings,
                                         const claw_agent_api_config_t *api);
+esp_err_t app_lua_modules_configure_image_gen(app_lua_modules_handle_t handle, const image_gen_settings_t *settings);
 esp_err_t app_lua_modules_configure_search(app_lua_modules_handle_t handle, const web_search_settings_t *settings);
 esp_err_t app_lua_modules_configure_http(app_lua_modules_handle_t handle, const http_settings_t *settings);
 

@@ -6,6 +6,12 @@ export type AppConfig = {
   feishu_app_id: string;
   feishu_app_secret: string;
   feishu_enabled: string;
+  image_gen_api_key: string;
+  image_gen_auth_type: string;
+  image_gen_backend_type: string;
+  image_gen_base_url: string;
+  image_gen_model: string;
+  image_gen_timeout_ms: string;
   llm_api_key: string;
   llm_auth_type: string;
   llm_backend_type: string;
@@ -70,6 +76,14 @@ export const COMPONENT_FIELDS = {
     "wechat_cdn_base_url",
     "wechat_account_id",
     "wechat_enabled"
+  ],
+  "image_gen": [
+    "image_gen_backend_type",
+    "image_gen_api_key",
+    "image_gen_model",
+    "image_gen_base_url",
+    "image_gen_auth_type",
+    "image_gen_timeout_ms"
   ],
   "mcp_server": [
     "mcp_server_enabled"
@@ -142,6 +156,28 @@ export const GROUP_FIELDS = {
     "wechat_account_id",
     "wechat_enabled"
   ],
+  "llm": [
+    "image_gen_backend_type",
+    "image_gen_api_key",
+    "image_gen_model",
+    "image_gen_base_url",
+    "image_gen_auth_type",
+    "image_gen_timeout_ms",
+    "llm_endpoint_provider",
+    "llm_api_key",
+    "llm_backend_type",
+    "llm_model",
+    "llm_base_url",
+    "llm_auth_type",
+    "llm_timeout_ms",
+    "llm_max_tokens",
+    "llm_default_image_max_bytes",
+    "llm_max_tokens_field",
+    "llm_reasoning_effort",
+    "llm_supports_vision",
+    "llm_image_remote_url_only",
+    "llm_trace_header"
+  ],
   "services": [
     "mcp_server_enabled",
     "skills_lab_token",
@@ -158,28 +194,13 @@ export const GROUP_FIELDS = {
     "ap_ssid",
     "ap_password",
     "ap_behavior"
-  ],
-  "llm": [
-    "llm_endpoint_provider",
-    "llm_api_key",
-    "llm_backend_type",
-    "llm_model",
-    "llm_base_url",
-    "llm_auth_type",
-    "llm_timeout_ms",
-    "llm_max_tokens",
-    "llm_default_image_max_bytes",
-    "llm_max_tokens_field",
-    "llm_reasoning_effort",
-    "llm_supports_vision",
-    "llm_image_remote_url_only",
-    "llm_trace_header"
   ]
 } as const;
 export type ConfigGroup = keyof typeof GROUP_FIELDS;
 export const SECRET_CONFIG_FIELDS: readonly (keyof AppConfig)[] = [
   "ap_password",
   "feishu_app_secret",
+  "image_gen_api_key",
   "llm_api_key",
   "qq_app_secret",
   "search_bocha_key",

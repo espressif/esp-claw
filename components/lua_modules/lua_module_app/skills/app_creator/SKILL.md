@@ -19,7 +19,7 @@ Runtime Apps live in `<APPS_ROOT>/<app_id>/`; SYSTEM Apps are read-only. Use `sk
    {"schema_version": 1, "id": "app_id", "display_name": "Name", "entry": "scripts/main.lua"}
    ```
 
-   `id` matches the directory and uses 1–63 of `A-Z a-z 0-9 _ -`; `display_name` fits 39 UTF-8 bytes; paths are package-relative. For `icon`, `args`, `order`, `visible`, `run_mode` or `commands`, read `{CUR_SKILL_DIR}/references/app-package-spec.md`. Never fabricate JPEG data; omit `icon` instead.
+   `id` matches the directory and uses 1–63 of `A-Z a-z 0-9 _ -`; `display_name` fits 39 UTF-8 bytes; paths are package-relative. For `icon`, `args`, `order`, `visible`, `run_mode` or `commands`, read `{CUR_SKILL_DIR}/references/app-package-spec.md`. Never fabricate JPEG data; when image generation is configured you may generate icons or assets with `require("image_gen")` and resize them with `require("image")` to fit App size limits (512 KiB/file, 2 MiB/project), otherwise omit `icon`.
 4. Run `require("runtime").check({path=...})` on every written script. If `launcher.json` sets `icon`, confirm the file exists with exact case; publication silently drops a missing icon.
 5. Publish with `return require("app").publish("app_id")` and report its result as is. It validates the manifest, so do not re-check it by hand.
 

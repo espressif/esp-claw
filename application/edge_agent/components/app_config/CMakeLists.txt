@@ -12,6 +12,7 @@ idf_component_register(
         agent_host
         lua_module_im
         lua_module_web_search
+        lua_module_image_gen
         lua_module_http
         lua_module_scheduler
         lua_module_mcp_server
