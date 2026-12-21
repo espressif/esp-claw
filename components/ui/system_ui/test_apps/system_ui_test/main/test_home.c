@@ -478,10 +478,12 @@ TEST_CASE("home layouts, composed poses, QR toggle, launcher swipe, display owne
     advance(50);
     TEST_ASSERT_EQUAL_STRING("Agent idle", lv_label_get_text(caption));
     s_display_exclusive = true;
+    system_ui_home_sync_visibility_locked();
     reads = s_activity_reads;
     advance(50);
     TEST_ASSERT_EQUAL_UINT(reads, s_activity_reads);
     s_display_exclusive = false;
+    system_ui_home_sync_visibility_locked();
     advance(50);
     TEST_ASSERT_GREATER_THAN(reads, s_activity_reads);
 

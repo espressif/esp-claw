@@ -57,7 +57,8 @@ static void system_ui_handle_network_status_event(const system_ui_work_event_t *
     if (system_ui_lock() != ESP_OK) {
         return;
     }
-    if (s_ui.started && event->generation == s_ui.generation) {
+    if (s_ui.started && event->generation == s_ui.generation &&
+            memcmp(&s_ui.network, &event->network_status, sizeof(s_ui.network)) != 0) {
         s_ui.network = event->network_status;
         system_ui_home_update_locked();
 #if CONFIG_SYSTEM_UI_HOME_LOBSTER
@@ -185,25 +186,12 @@ static void system_ui_state_observer_cb(display_service_state_event_t event, voi
         return;
     }
 
-#if CONFIG_SYSTEM_UI_HOME_LOBSTER
-    if (event == DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_LVGL_ENTERED ||
-            event == DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_RAW_ENTERED) {
-        system_ui_home_lobster_hide_locked();
-    }
-#endif
-    switch (event) {
-    case DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_LVGL_ENTERED:
-    case DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_RAW_ENTERED:
-        break;
-    case DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_LVGL_EXITED:
-    case DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_RAW_EXITED:
-        if (s_ui.home_reload_pending) {
-            s_ui.home_reload_pending = false;
-            reload_home = true;
-        }
-        break;
-    default:
-        break;
+    if (s_ui.home_reload_pending && (event == DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_LVGL_EXITED ||
+                                     event == DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_RAW_EXITED)) {
+        s_ui.home_reload_pending = false;
+        reload_home = true;
+    } else {
+        system_ui_home_sync_visibility_locked();
     }
 
     system_ui_unlock();
@@ -271,6 +259,10 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
     s_ui.height = (uint32_t)lv_display_get_vertical_resolution(display);
     ESP_GOTO_ON_FALSE(s_ui.width > 0 && s_ui.height > 0, ESP_ERR_INVALID_STATE, fail, SYSTEM_UI_TAG,
                       "display resolution is invalid");
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+    display_service_info_t info;
+    s_ui.touch_available = display_service_session_get_info(s_ui.display_session, &info) == ESP_OK && info.touch_available;
+#endif
     ESP_GOTO_ON_ERROR(system_ui_start_event_task(), fail, SYSTEM_UI_TAG, "start event task failed");
     ESP_GOTO_ON_ERROR(display_service_set_state_observer(system_ui_state_observer_cb, NULL), fail, SYSTEM_UI_TAG,
                       "set state observer failed");
@@ -288,6 +280,9 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
         display_service_set_default_screen_locked(s_ui.home_screen);
     }
     s_ui.started = ret == ESP_OK;
+    if (s_ui.started) {
+        system_ui_home_sync_visibility_locked();
+    }
     system_ui_unlock();
     ESP_GOTO_ON_ERROR(ret, fail, SYSTEM_UI_TAG, "create UI failed");
 

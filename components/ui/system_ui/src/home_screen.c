@@ -6,6 +6,7 @@
 #include "system_ui_private.h"
 
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 #include "display_service.h"
@@ -21,6 +22,7 @@
 #define SYSTEM_UI_HOME_COMPACT_CLOCK_HEIGHT 34
 #define SYSTEM_UI_HOME_INLINE_TIME_MIN_WIDTH 240
 #define SYSTEM_UI_HOME_INLINE_TIME_MAX_HEIGHT 320
+#define SYSTEM_UI_HOME_CLOCK_CHECK_MS 1000
 
 typedef struct {
     int32_t pad;
@@ -55,6 +57,17 @@ static system_ui_home_layout_t system_ui_home_layout(void)
     };
 }
 
+static void system_ui_home_set_text_locked(lv_obj_t *label, const char *text)
+{
+    if (!label) {
+        return;
+    }
+    const char *current = lv_label_get_text(label);
+    if (!current || strcmp(current, text) != 0) {
+        lv_label_set_text(label, text);
+    }
+}
+
 static void system_ui_home_update_clock_locked(void)
 {
     time_t now = time(NULL);
@@ -70,18 +83,43 @@ static void system_ui_home_update_clock_locked(void)
         snprintf(date_text, sizeof(date_text), "---  --.--");
     }
 
-    if (s_ui.time_label) {
-        lv_label_set_text(s_ui.time_label, time_text);
+    system_ui_home_set_text_locked(s_ui.time_label, time_text);
+    system_ui_home_set_text_locked(s_ui.date_label, date_text);
+}
+
+static void system_ui_home_set_visible_locked(bool visible)
+{
+    if (visible) {
+        system_ui_home_update_clock_locked();
     }
-    if (s_ui.date_label) {
-        lv_label_set_text(s_ui.date_label, date_text);
-    }
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+    system_ui_home_lobster_set_visible_locked(visible);
+#endif
+}
+
+void system_ui_home_sync_visibility_locked(void)
+{
+    bool visible = s_ui.started && s_ui.home_clock_timer && s_ui.home_screen == lv_screen_active() &&
+                   lv_tileview_get_tile_active(s_ui.tileview) == s_ui.home_tile &&
+                   !display_service_has_exclusive_session();
+    system_ui_home_set_visible_locked(visible);
 }
 
 static void system_ui_home_clock_timer_cb(lv_timer_t *timer)
 {
     (void)timer;
-    system_ui_home_update_clock_locked();
+    // A display observer can time out. Recover on the existing 1 Hz tick without drawing hidden UI.
+    system_ui_home_sync_visibility_locked();
+}
+
+static void system_ui_home_visibility_event(lv_event_t *event)
+{
+    // The outgoing screen can still be active at unload start.
+    if (lv_event_get_code(event) == LV_EVENT_SCREEN_UNLOAD_START) {
+        system_ui_home_set_visible_locked(false);
+    } else {
+        system_ui_home_sync_visibility_locked();
+    }
 }
 
 void system_ui_home_update_locked(void)
@@ -98,9 +136,18 @@ void system_ui_home_update_locked(void)
     }
 
     if (s_ui.status_label) {
-        lv_label_set_text(s_ui.status_label, status);
+        // Keep scrolling unless the user can tap through to the full AP name.
+        bool has_ap_card = false;
+#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+        has_ap_card = s_ui.touch_available && s_ui.home_lobster && !s_ui.network.sta_connected &&
+                      system_ui_has_ipv4_address(s_ui.network.ap_ip);
+#endif
+        lv_label_long_mode_t mode = has_ap_card ? LV_LABEL_LONG_DOT : LV_LABEL_LONG_SCROLL_CIRCULAR;
+        if (lv_label_get_long_mode(s_ui.status_label) != mode) {
+            lv_label_set_long_mode(s_ui.status_label, mode);
+        }
+        system_ui_home_set_text_locked(s_ui.status_label, status);
     }
-    system_ui_home_update_clock_locked();
 }
 
 static esp_err_t system_ui_home_create_status_bar_locked(const system_ui_home_layout_t *layout, int32_t reserved_width)
@@ -121,7 +168,6 @@ static esp_err_t system_ui_home_create_status_bar_locked(const system_ui_home_la
     s_ui.status_label = lv_label_create(bar);
     ESP_RETURN_ON_FALSE(s_ui.status_label != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create status failed");
     lv_obj_set_size(s_ui.status_label, system_ui_max_i32(80, status_w), layout->status_h);
-    lv_label_set_long_mode(s_ui.status_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_color(s_ui.status_label, system_ui_color(SYSTEM_UI_COLOR_MUTED), 0);
     lv_obj_set_style_text_align(s_ui.status_label, LV_TEXT_ALIGN_CENTER, 0);
     system_ui_apply_font(s_ui.status_label);
@@ -203,9 +249,10 @@ static esp_err_t system_ui_create_home_tile_locked(void)
                      compact_clock ? compact_clock_y : layout.date_y);
     }
 
-    s_ui.home_clock_timer = lv_timer_create(system_ui_home_clock_timer_cb, 1000, NULL);
+    s_ui.home_clock_timer = lv_timer_create(system_ui_home_clock_timer_cb, SYSTEM_UI_HOME_CLOCK_CHECK_MS, NULL);
     ESP_RETURN_ON_FALSE(s_ui.home_clock_timer != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create home clock timer failed");
     system_ui_home_update_locked();
+    system_ui_home_update_clock_locked();
     return ESP_OK;
 }
 
@@ -232,6 +279,10 @@ esp_err_t system_ui_create_home_locked(void)
 
     ESP_RETURN_ON_ERROR(system_ui_create_home_tile_locked(), SYSTEM_UI_TAG, "create home tile failed");
     ESP_RETURN_ON_ERROR(system_ui_launcher_create_pages_locked(), SYSTEM_UI_TAG, "create launcher pages failed");
+    ESP_RETURN_ON_FALSE(lv_obj_add_event_cb(s_ui.home_screen, system_ui_home_visibility_event, LV_EVENT_SCREEN_UNLOAD_START, NULL) &&
+                        lv_obj_add_event_cb(s_ui.home_screen, system_ui_home_visibility_event, LV_EVENT_SCREEN_LOADED, NULL) &&
+                        lv_obj_add_event_cb(s_ui.tileview, system_ui_home_visibility_event, LV_EVENT_VALUE_CHANGED, NULL),
+                        ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "register home visibility events failed");
     lv_tileview_set_tile(s_ui.tileview, s_ui.home_tile, LV_ANIM_OFF);
     system_ui_load_screen_locked(s_ui.home_screen);
     return ESP_OK;
@@ -248,6 +299,7 @@ esp_err_t system_ui_show_home(void)
         lv_tileview_set_tile(s_ui.tileview, s_ui.home_tile, LV_ANIM_OFF);
     }
     system_ui_load_screen_locked(s_ui.home_screen);
+    system_ui_home_sync_visibility_locked();
     system_ui_unlock();
     return ESP_OK;
 }

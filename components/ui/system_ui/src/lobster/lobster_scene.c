@@ -10,6 +10,9 @@
 #include <stdlib.h>
 
 #define TAU 6.28318530718f
+#define BLINK_PERIOD_S 4.9f
+#define BLINK_OFFSET_S 0.9f
+#define BLINK_DURATION_S 0.16f
 
 struct lobster_scene {
     lobster_raster_t raster;
@@ -27,6 +30,16 @@ static float wave(float t, float period, float phase)
 static float limit(float x, float lo, float hi)
 {
     return fminf(hi, fmaxf(lo, x));
+}
+
+static float blink_time(float seconds)
+{
+    return fmodf(seconds + BLINK_OFFSET_S, BLINK_PERIOD_S);
+}
+
+bool lobster_scene_is_blinking(float seconds)
+{
+    return blink_time(seconds) < BLINK_DURATION_S;
 }
 
 static pose_t pose(lobster_pose_t state, float t)
@@ -89,9 +102,9 @@ static pose_t pose(lobster_pose_t state, float t)
         break;
     default: break;
     }
-    float blink = fmodf(t + 0.9f, 4.9f);
-    if (blink < 0.16f) {
-        p.eye *= 1 - sinf(blink / 0.16f * TAU / 2) * 0.96f;
+    float blink = blink_time(t);
+    if (blink < BLINK_DURATION_S) {
+        p.eye *= 1 - sinf(blink / BLINK_DURATION_S * TAU / 2) * 0.96f;
     }
     return p;
 }

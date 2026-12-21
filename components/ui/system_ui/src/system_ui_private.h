@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -169,6 +170,7 @@ typedef struct {
     lv_timer_t *home_clock_timer;
 #if CONFIG_SYSTEM_UI_HOME_LOBSTER
     system_ui_home_lobster_handle_t home_lobster;
+    bool touch_available;
     system_ui_agent_activity_cb_t get_agent_activity;
     void *agent_activity_ctx;
 #endif
@@ -230,13 +232,19 @@ static inline void system_ui_apply_launcher_font(lv_obj_t *obj)
     }
 }
 
+static inline bool system_ui_has_ipv4_address(const char *ip)
+{
+    return ip[0] && strcmp(ip, "0.0.0.0") != 0;
+}
+
 esp_err_t system_ui_create_home_locked(void);
 void system_ui_home_update_locked(void);
+void system_ui_home_sync_visibility_locked(void);
 void system_ui_delete_home_locked(void);
 void system_ui_load_screen_locked(lv_obj_t *screen);
 #if CONFIG_SYSTEM_UI_HOME_LOBSTER
 esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad);
-void system_ui_home_lobster_hide_locked(void);
+void system_ui_home_lobster_set_visible_locked(bool visible);
 void system_ui_home_lobster_delete_locked(void);
 void system_ui_home_lobster_update_network_locked(void);
 #endif
