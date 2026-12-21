@@ -142,7 +142,7 @@ typedef struct {
     uint8_t *raw_staging;
     size_t raw_staging_bytes;
 #if DISPLAY_SERVICE_RAW_TE_ENABLED
-    display_service_raw_te_t raw_te; /* Owned by the RAW session under dummy_mutex. */
+    display_service_raw_te_t raw_te; /* Owned by display_service; started/stopped per RAW session under dummy_mutex. */
 #endif
     lv_display_t *display;
     lv_indev_t *touch_indev;
@@ -765,6 +765,12 @@ esp_err_t display_service_start(const display_service_config_t *config)
         ESP_GOTO_ON_FALSE(s_display.touch_indev != NULL, ESP_FAIL, fail, TAG, "register touch input failed");
     }
 
+#if DISPLAY_SERVICE_RAW_TE_ENABLED
+    ESP_GOTO_ON_ERROR(display_service_raw_te_create(CONFIG_DISPLAY_SERVICE_RAW_TE_GPIO, s_display.info.height,
+                                                    &s_display.raw_te),
+                      fail, TAG, "init RAW TE sync failed");
+#endif
+
     ESP_GOTO_ON_ERROR(esp_lv_adapter_start(), fail, TAG, "start LVGL adapter failed");
     s_display.adapter_started = true;
     s_display.started = true;
@@ -1325,8 +1331,11 @@ static esp_err_t display_service_enter_dummy_draw(const char *owner)
         ret = display_service_create_dummy_input_blocker_locked();
     }
 #if DISPLAY_SERVICE_RAW_TE_ENABLED
-    if (ret == ESP_OK) {
+    if (ret == ESP_OK && s_display.raw_te == NULL) {
         ret = display_service_raw_te_create(CONFIG_DISPLAY_SERVICE_RAW_TE_GPIO, s_display.info.height, &s_display.raw_te);
+    }
+    if (ret == ESP_OK) {
+        ret = display_service_raw_te_start(s_display.raw_te);
     }
 #endif
     if (ret == ESP_OK) {
@@ -1339,8 +1348,7 @@ static esp_err_t display_service_enter_dummy_draw(const char *owner)
         ESP_LOGI(TAG, "dummy draw entered: owner=%s", owner);
     } else {
 #if DISPLAY_SERVICE_RAW_TE_ENABLED
-        display_service_raw_te_delete(s_display.raw_te);
-        s_display.raw_te = NULL;
+        display_service_raw_te_stop(s_display.raw_te);
 #endif
         display_service_delete_dummy_input_blocker_locked();
     }
@@ -1387,8 +1395,7 @@ static esp_err_t display_service_exit_dummy_draw(const char *owner)
     if (ret == ESP_OK) {
         ESP_LOGI(TAG, "dummy draw exited: owner=%s", owner);
 #if DISPLAY_SERVICE_RAW_TE_ENABLED
-        display_service_raw_te_delete(s_display.raw_te);
-        s_display.raw_te = NULL;
+        display_service_raw_te_stop(s_display.raw_te);
 #endif
         heap_caps_free(s_display.raw_staging);
         s_display.raw_staging = NULL;
