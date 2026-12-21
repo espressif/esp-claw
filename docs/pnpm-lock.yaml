@@ -26,6 +26,9 @@ importers:
       astro-d2:
         specifier: ^0.13.0
         version: 0.13.0(astro@7.0.7(@astrojs/markdown-remark@7.2.1)(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.2)(@types/node@24.12.4)(tsx@4.23.0)(yaml@2.9.0))
+      esptool-js:
+        specifier: 0.7.1
+        version: 0.7.1
       lean-qr:
         specifier: ^2.7.2
         version: 2.7.2
@@ -38,9 +41,6 @@ importers:
       starlight-theme-nova:
         specifier: ^0.12.1
         version: 0.12.1(@astrojs/starlight@0.41.3(@astrojs/markdown-remark@7.2.1)(astro@7.0.7(@astrojs/markdown-remark@7.2.1)(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.2)(@types/node@24.12.4)(tsx@4.23.0)(yaml@2.9.0))(typescript@6.0.3))(satteri@0.9.5)(typescript@6.0.3)
-      tasmota-webserial-esptool:
-        specifier: github:laride/WebSerial_ESPTool#build/support-p4-rev3_2
-        version: https://codeload.github.com/laride/WebSerial_ESPTool/tar.gz/4e567ff6ba124f13e93a867c0c62a9b9ef820c8c
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -1036,6 +1036,7 @@ packages:
 
   '@terrastruct/d2@0.1.33':
     resolution: {integrity: sha512-eK5hyfGIJFolC7sUsiKvWdY9xGFctTe3d+PSijo09IYDso8psztC+A4SammizXtlwYZpnnW0AtDjfBYauceSeA==}
+    deprecated: '@terrastruct/d2 has moved to @d2lang/d2. Please migrate to @d2lang/d2.'
 
   '@tybys/wasm-util@0.10.3':
     resolution: {integrity: sha512-F3fo1MYrRJYL3zER0OUOmkutjr1Vp23m7OsSgp7nq4SP6OqX6C/56XFIPAl5bt3zaBRjmW7SGz3u/6LwFpYcOg==}
@@ -1215,6 +1216,9 @@ packages:
     peerDependenciesMeta:
       '@astrojs/markdown-remark':
         optional: true
+
+  atob-lite@2.0.0:
+    resolution: {integrity: sha512-LEeSAWeh2Gfa2FtlQE1shxQ8zi5F9GHarrGKz08TMdODD5T4eH6BMsvtnhbWZ+XQn+Gb6om/917ucvRu7l7ukw==}
 
   axobject-query@4.1.0:
     resolution: {integrity: sha512-qIj0G9wZbMGNLjLmg1PT6v2mE9AH2zlnADJD/2tC6E00hgmhUOfEB6greHPAfLRSufHqROIUTkw6E+M3lH0PTQ==}
@@ -1425,6 +1429,9 @@ packages:
   escape-string-regexp@5.0.0:
     resolution: {integrity: sha512-/veY75JbMK4j1yjvuUxuVsiS/hr/4iHs9FTT6cgTexxdE0Ly/glccBAkloH/DofkjRbZU3bnoj38mOmhkZ0lHw==}
     engines: {node: '>=12'}
+
+  esptool-js@0.7.1:
+    resolution: {integrity: sha512-vw1isT5ROHgpRmMG3y6B81dceeZ7O1WhF1x05qFbAlH8N0N/pOQqODzJLA+36lCbOXCw06iA4CWctyrQQ7VeSA==}
 
   estree-util-attach-comments@3.0.0:
     resolution: {integrity: sha512-cKUwm/HUcTDsYh/9FgnuFqpfquUbwIqwKM26BVCGDPVgvaCl/nDCCjUfiLlx6lsEZ3Z4RFxNbOQ60pkaEwFxGw==}
@@ -2256,10 +2263,6 @@ packages:
     resolution: {integrity: sha512-XDpWUOPC6FEibaLzjfe0ucaV0YrOjYotGJO1WpF0Zd+n6ZGEQUsSugaoLq9QkEZtAfQIxT42UChcssDVPP3+/w==}
     engines: {node: '>=16'}
     hasBin: true
-
-  tasmota-webserial-esptool@https://codeload.github.com/laride/WebSerial_ESPTool/tar.gz/4e567ff6ba124f13e93a867c0c62a9b9ef820c8c:
-    resolution: {gitHosted: true, integrity: sha512-yOU5/WacsCI69zf0JcxkWfpNZobWEyJ12y2tCiSQVHQVQAPnuc5N4Taatka1FgvcL/PbPkBcBvNStJANay+Grg==, tarball: https://codeload.github.com/laride/WebSerial_ESPTool/tar.gz/4e567ff6ba124f13e93a867c0c62a9b9ef820c8c}
-    version: 9.2.23-p4
 
   tiny-inflate@1.0.3:
     resolution: {integrity: sha512-pkY1fj1cKHb2seWDy0B16HeWyczlJA9/WW3u3c4z/NiWDsO3DOU5D7nhTLE9CF0yXv/QZFY7sEJmj24dK+Rrqw==}
@@ -3767,6 +3770,8 @@ snapshots:
       - uploadthing
       - yaml
 
+  atob-lite@2.0.0: {}
+
   axobject-query@4.1.0: {}
 
   bail@2.0.2: {}
@@ -3995,6 +4000,11 @@ snapshots:
   escalade@3.2.0: {}
 
   escape-string-regexp@5.0.0: {}
+
+  esptool-js@0.7.1:
+    dependencies:
+      atob-lite: 2.0.0
+      pako: 2.1.0
 
   estree-util-attach-comments@3.0.0:
     dependencies:
@@ -5352,11 +5362,6 @@ snapshots:
       picocolors: 1.1.1
       sax: 1.6.0
 
-  tasmota-webserial-esptool@https://codeload.github.com/laride/WebSerial_ESPTool/tar.gz/4e567ff6ba124f13e93a867c0c62a9b9ef820c8c:
-    dependencies:
-      pako: 2.1.0
-      tslib: 2.8.1
-
   tiny-inflate@1.0.3: {}
 
   tinyclip@0.1.12: {}
@@ -5377,7 +5382,8 @@ snapshots:
 
   trough@2.2.0: {}
 
-  tslib@2.8.1: {}
+  tslib@2.8.1:
+    optional: true
 
   tsx@4.23.0:
     dependencies:

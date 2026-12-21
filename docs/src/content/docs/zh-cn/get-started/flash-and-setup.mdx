@@ -29,7 +29,7 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
    <LinkCard title="打开在线烧录工具" href="@lang/flash" description="基于 Web Serial 的 ESP-Claw 一键烧录与串口控制台" />
 
-   点击页面上的「连接」选择串口，工具会自动探测芯片型号；随后选择你的厂商与开发板型号。
+   点击页面上的「连接」选择串口，工具会自动探测芯片型号；随后选择你的厂商与开发板型号。串口列表仅显示受支持的 Espressif、Silicon Labs、WCH、FTDI 和 Prolific USB 设备。
 
    <Aside type="tip" title="保留既有配置">
      默认情况下工具会烧录全部分区但**不擦除整片 Flash**，小版本升级时 NVS 配置通常会保留。如需彻底恢复出厂状态，可在高级选项中勾选擦除整片 Flash；若涉及分区表变化，请先阅读 [固件升级、备份与迁移](@lang/guides/upgrade-and-backup)。
