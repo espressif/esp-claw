@@ -28,5 +28,6 @@ typedef struct lobster_scene lobster_scene_t;
 /* The caller owns the native-endian RGB565 buffer and serializes rendering. */
 lobster_scene_t *lobster_scene_create(void);
 void lobster_scene_destroy(lobster_scene_t *scene);
+bool lobster_scene_is_blinking(float seconds);
 bool lobster_scene_render(lobster_scene_t *scene, uint16_t *pixels, size_t count,
                           lobster_pose_t state, float seconds);

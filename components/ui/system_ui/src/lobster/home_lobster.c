@@ -17,7 +17,10 @@
 #include "lobster_playback.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
 
-#define HOME_LOBSTER_FRAME_MS 50
+#define HOME_LOBSTER_ACTIVITY_MS 50
+#define HOME_LOBSTER_IDLE_FRAME_US INT64_C(200000)
+#define HOME_LOBSTER_WORK_FRAME_US INT64_C(100000)
+#define HOME_LOBSTER_US_PER_SECOND 1000000.0f
 #define HOME_LOBSTER_MIN_PANEL_SIDE 240
 #define HOME_LOBSTER_MAX_SCALE (LV_SCALE_NONE * 2)
 #define HOME_LOBSTER_CAPTION_INSET_PCT 12
@@ -42,6 +45,9 @@ struct system_ui_home_lobster_t {
     char wifi_qr_payload[HOME_LOBSTER_WIFI_QR_CAPACITY];
     lv_timer_t *timer;
     lobster_playback_t playback;
+    lobster_pose_t rendered_pose;
+    int64_t rendered_at_us;
+    bool rendered_blinking;
     size_t caption_subagents;
 #if CONFIG_APP_AGENT_EVENT_LOG
     lv_display_t *display;
@@ -80,11 +86,6 @@ static lv_result_t update_ap_qr(system_ui_home_lobster_handle_t view, const syst
     return result;
 }
 
-static bool has_ipv4_address(const char *ip)
-{
-    return ip[0] && strcmp(ip, "0.0.0.0") != 0;
-}
-
 void system_ui_home_lobster_update_network_locked(void)
 {
     system_ui_home_lobster_handle_t view = s_ui.home_lobster;
@@ -94,14 +95,14 @@ void system_ui_home_lobster_update_network_locked(void)
 
     const system_ui_network_snapshot_t *network = &s_ui.network;
     lv_result_t result = LV_RESULT_INVALID;
-    if (network->sta_connected && has_ipv4_address(network->sta_ip)) {
+    if (network->sta_connected && system_ui_has_ipv4_address(network->sta_ip)) {
         char url[sizeof("http:///") + SYSTEM_UI_IPV4_CAPACITY - 1];
         snprintf(url, sizeof(url), "http://%s/", network->sta_ip);
         result = lv_qrcode_update(view->network_qr, url, strlen(url));
         lv_label_set_text_fmt(view->network_name, "Wi-Fi: %s",
                               network->sta_ssid[0] ? network->sta_ssid : "Connected");
         lv_label_set_text_fmt(view->network_address, "IP: %s", network->sta_ip);
-    } else if (network->ap_ssid[0] && has_ipv4_address(network->ap_ip)) {
+    } else if (network->ap_ssid[0] && system_ui_has_ipv4_address(network->ap_ip)) {
         if (network->ap_credentials_available) {
             result = update_ap_qr(view, network);
         }
@@ -124,6 +125,7 @@ static void show_lobster(system_ui_home_lobster_handle_t view)
     view->network_address = NULL;
     lv_obj_remove_flag(view->image, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(view->caption, LV_OBJ_FLAG_HIDDEN);
+    system_ui_home_sync_visibility_locked();
     lv_obj_invalidate(view->content);
 }
 
@@ -166,7 +168,7 @@ static void toggle_home_content(lv_event_t *event)
     lv_qrcode_set_quiet_zone(view->network_qr, true);
     lv_obj_remove_flag(view->network_qr, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
 
-    system_ui_home_lobster_hide_locked();
+    system_ui_home_lobster_set_visible_locked(false);
     lv_obj_add_flag(view->image, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(view->caption, LV_OBJ_FLAG_HIDDEN);
     system_ui_home_lobster_update_network_locked();
@@ -223,12 +225,22 @@ static void frame_presented(lv_event_t *event)
 }
 #endif
 
-void system_ui_home_lobster_hide_locked(void)
+void system_ui_home_lobster_set_visible_locked(bool visible)
 {
     system_ui_home_lobster_handle_t view = s_ui.home_lobster;
     if (!view) {
         return;
     }
+    bool pause = !visible || view->network_qr;
+    if (lv_timer_get_paused(view->timer) == pause) {
+        return;
+    }
+    if (!pause) {
+        lv_timer_resume(view->timer);
+        lv_timer_ready(view->timer);
+        return;
+    }
+    lv_timer_pause(view->timer);
     view->playback.visible = false;
 #if CONFIG_APP_AGENT_EVENT_LOG
     view->frame_pending = false;
@@ -238,19 +250,13 @@ void system_ui_home_lobster_hide_locked(void)
 #endif
 }
 
-static void home_unloaded(lv_event_t *event)
-{
-    (void)event;
-    system_ui_home_lobster_hide_locked();
-}
-
 static void render_frame(lv_timer_t *timer)
 {
     system_ui_home_lobster_handle_t view = lv_timer_get_user_data(timer);
     if (!s_ui.started || lv_obj_get_screen(view->image) != lv_screen_active() ||
             lv_tileview_get_tile_active(s_ui.tileview) != s_ui.home_tile ||
             display_service_has_exclusive_session()) {
-        system_ui_home_lobster_hide_locked();
+        system_ui_home_lobster_set_visible_locked(false);
         return;
     }
     if (view->network_qr) {
@@ -284,8 +290,23 @@ static void render_frame(lv_timer_t *timer)
         return;
     }
 
-    float seconds = (float)(now_us - view->playback.started_at_us) / 1000000.0f;
-    if (lobster_scene_render(view->scene, view->pixels, LOBSTER_SURFACE_PIXELS, view->playback.pose, seconds)) {
+    // Sample captions every tick and draw the latest pose without replaying missed frames.
+    lobster_pose_t pose = view->playback.pose;
+    int64_t elapsed_us = now_us - view->playback.started_at_us;
+    float seconds = (float)elapsed_us / HOME_LOBSTER_US_PER_SECOND;
+    bool blinking = lobster_scene_is_blinking(seconds);
+    // A blink is shorter than one idle frame. Include the first open-eyed frame too.
+    if (view->rendered_pose == pose && !blinking && !view->rendered_blinking && (pose == LOBSTER_IDLE || pose == LOBSTER_WORK)) {
+        int64_t interval_us = pose == LOBSTER_IDLE ? HOME_LOBSTER_IDLE_FRAME_US : HOME_LOBSTER_WORK_FRAME_US;
+        int64_t frame_start_us = now_us - elapsed_us % interval_us;
+        if (view->rendered_at_us >= frame_start_us) {
+            return;
+        }
+    }
+    if (lobster_scene_render(view->scene, view->pixels, LOBSTER_SURFACE_PIXELS, pose, seconds)) {
+        view->rendered_pose = pose;
+        view->rendered_at_us = now_us;
+        view->rendered_blinking = blinking;
 #if CONFIG_APP_AGENT_EVENT_LOG
         view->frame_pending = !view->sample_reported;
 #endif
@@ -354,7 +375,11 @@ esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad)
     if (!view->scene || !view->pixels) {
         goto no_memory;
     }
-    (void)lobster_scene_render(view->scene, view->pixels, LOBSTER_SURFACE_PIXELS, LOBSTER_IDLE, 0);
+    view->rendered_pose = LOBSTER_IDLE;
+    if (!lobster_scene_render(view->scene, view->pixels, LOBSTER_SURFACE_PIXELS, view->rendered_pose, 0)) {
+        system_ui_home_lobster_delete_locked();
+        return ESP_FAIL;
+    }
 
     view->source = (lv_image_dsc_t) {
         .header = {
@@ -408,7 +433,7 @@ esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad)
     system_ui_add_click_feedback(view->content);
     lv_obj_add_event_cb(view->content, toggle_home_content, LV_EVENT_SHORT_CLICKED, view);
 
-    view->timer = lv_timer_create(render_frame, HOME_LOBSTER_FRAME_MS, view);
+    view->timer = lv_timer_create(render_frame, HOME_LOBSTER_ACTIVITY_MS, view);
     if (!view->timer) {
         goto no_memory;
     }
@@ -416,7 +441,6 @@ esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad)
     view->display = lv_obj_get_display(s_ui.home_screen);
     lv_display_add_event_cb(view->display, frame_presented, LV_EVENT_REFR_READY, view);
 #endif
-    lv_obj_add_event_cb(s_ui.home_screen, home_unloaded, LV_EVENT_SCREEN_UNLOAD_START, NULL);
     lv_obj_set_style_bg_color(s_ui.home_tile, lv_color_black(), 0);
     return ESP_OK;
 
