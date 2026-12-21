@@ -43,7 +43,7 @@ export default defineConfig({
   base: BASE,
   site: "https://esp-claw.com",
   integrations: [
-    astroD2(),
+    astroD2({ experimental: { useD2js: true } }),
     starlight({
       title: "ESP-Claw Docs",
       favicon: "/favicon.ico",
