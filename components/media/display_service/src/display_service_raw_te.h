@@ -13,9 +13,19 @@
 typedef struct display_service_raw_te *display_service_raw_te_t;
 
 /**
- * @brief Start PCNT-based TE edge tracking for RAW scan synchronization.
+ * @brief Create a PCNT-based TE edge tracker in stopped state for RAW scan synchronization.
  */
 esp_err_t display_service_raw_te_create(int gpio, int height, display_service_raw_te_t *out);
+
+/**
+ * @brief Start TE edge tracking when entering RAW display mode.
+ */
+esp_err_t display_service_raw_te_start(display_service_raw_te_t te);
+
+/**
+ * @brief Stop TE edge tracking when leaving RAW display mode.
+ */
+void display_service_raw_te_stop(display_service_raw_te_t te);
 
 /**
  * @brief Stop and release the TE tracker.

@@ -28,6 +28,7 @@ static const char *TAG = "display_raw_te";
 /* Budget below observed 40 MHz QSPI throughput plus command overhead. */
 #define RAW_TE_BYTES_PER_US 12
 #define RAW_TE_COMMAND_BUDGET_US 250
+#define RAW_TE_INTR_HELPER_STACK 3072
 
 typedef struct {
     int64_t edge_us;
@@ -62,6 +63,66 @@ static bool IRAM_ATTR raw_te_on_edge(pcnt_unit_handle_t unit, const pcnt_watch_e
     return wake == pdTRUE;
 }
 
+#if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
+typedef struct {
+    display_service_raw_te_t te;
+    const pcnt_event_callbacks_t *callbacks;
+    SemaphoreHandle_t done;
+    esp_err_t err;
+} raw_te_intr_reg_ctx_t;
+
+static void raw_te_register_intr_task(void *arg)
+{
+    raw_te_intr_reg_ctx_t *ctx = arg;
+    SemaphoreHandle_t done = ctx->done;
+    ctx->err = pcnt_unit_register_event_callbacks(ctx->te->unit, ctx->callbacks, ctx->te);
+    xSemaphoreGive(done);
+    vTaskDelete(NULL);
+}
+
+static esp_err_t raw_te_register_callbacks_on_core(display_service_raw_te_t te,
+                                                   const pcnt_event_callbacks_t *callbacks,
+                                                   BaseType_t core_id)
+{
+    raw_te_intr_reg_ctx_t ctx = {
+        .te = te,
+        .callbacks = callbacks,
+        .done = xSemaphoreCreateBinary(),
+        .err = ESP_FAIL,
+    };
+    if (ctx.done == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    const BaseType_t created = xTaskCreatePinnedToCore(raw_te_register_intr_task, "raw_te_intr",
+                                                       RAW_TE_INTR_HELPER_STACK, &ctx,
+                                                       uxTaskPriorityGet(NULL), NULL, core_id);
+    if (created != pdPASS) {
+        vSemaphoreDelete(ctx.done);
+        return ESP_ERR_NO_MEM;
+    }
+    (void)xSemaphoreTake(ctx.done, portMAX_DELAY);
+    vSemaphoreDelete(ctx.done);
+    return ctx.err;
+}
+#endif
+
+static esp_err_t raw_te_register_callbacks(display_service_raw_te_t te, const pcnt_event_callbacks_t *callbacks)
+{
+    esp_err_t ret = pcnt_unit_register_event_callbacks(te->unit, callbacks, te);
+#if CONFIG_FREERTOS_NUMBER_OF_CORES > 1
+    if (ret != ESP_OK) {
+        /* PCNT binds a shared interrupt group to a single CPU core; try each pinned core in case the caller migrated. */
+        for (BaseType_t core = 0; core < CONFIG_FREERTOS_NUMBER_OF_CORES; ++core) {
+            ret = raw_te_register_callbacks_on_core(te, callbacks, core);
+            if (ret == ESP_OK) {
+                break;
+            }
+        }
+    }
+#endif
+    return ret;
+}
+
 esp_err_t display_service_raw_te_create(int gpio, int height, display_service_raw_te_t *out)
 {
     ESP_RETURN_ON_FALSE(out != NULL && gpio >= 0 && height > 0, ESP_ERR_INVALID_ARG, TAG, "invalid TE arguments");
@@ -74,7 +135,7 @@ esp_err_t display_service_raw_te_create(int gpio, int height, display_service_ra
     te->edge_ready = xSemaphoreCreateBinary();
     ESP_GOTO_ON_FALSE(te->edge_ready != NULL, ESP_ERR_NO_MEM, fail, TAG, "allocate RAW TE semaphore");
 
-    /* Route the panel's TE output through the GPIO matrix to PCNT. */
+    /* Route the panel's TE output through the GPIO matrix to PCNT once; RAW sessions only start/stop it. */
     const pcnt_unit_config_t unit = {.low_limit = -1, .high_limit = 1};
     const pcnt_chan_config_t channel = {.edge_gpio_num = gpio, .level_gpio_num = -1};
     const pcnt_event_callbacks_t callbacks = {.on_reach = raw_te_on_edge};
@@ -84,14 +145,9 @@ esp_err_t display_service_raw_te_create(int gpio, int height, display_service_ra
     ESP_GOTO_ON_ERROR(pcnt_channel_set_edge_action(te->channel, PCNT_CHANNEL_EDGE_ACTION_HOLD,
                                                    PCNT_CHANNEL_EDGE_ACTION_INCREASE), fail, TAG, "select TE falling edge");
     ESP_GOTO_ON_ERROR(pcnt_unit_add_watch_point(te->unit, unit.high_limit), fail, TAG, "watch TE edges");
-    ESP_GOTO_ON_ERROR(pcnt_unit_register_event_callbacks(te->unit, &callbacks, te), fail, TAG, "register TE callback");
-    ESP_GOTO_ON_ERROR(pcnt_unit_enable(te->unit), fail, TAG, "enable TE counter");
-    te->enabled = true;
-    ESP_GOTO_ON_ERROR(pcnt_unit_clear_count(te->unit), fail, TAG, "clear TE counter");
-    ESP_GOTO_ON_ERROR(pcnt_unit_start(te->unit), fail, TAG, "start TE counter");
-    te->started = true;
+    ESP_GOTO_ON_ERROR(raw_te_register_callbacks(te, &callbacks), fail, TAG, "register TE callback");
     *out = te;
-    ESP_LOGI(TAG, "RAW scan synchronization enabled on GPIO%d", gpio);
+    ESP_LOGI(TAG, "RAW scan synchronization ready on GPIO%d", gpio);
     return ESP_OK;
 
 fail:
@@ -99,7 +155,38 @@ fail:
     return ret;
 }
 
-void display_service_raw_te_delete(display_service_raw_te_t te)
+esp_err_t display_service_raw_te_start(display_service_raw_te_t te)
+{
+    ESP_RETURN_ON_FALSE(te != NULL, ESP_ERR_INVALID_ARG, TAG, "RAW TE handle missing");
+    if (te->started) {
+        return ESP_OK;
+    }
+    esp_err_t ret = ESP_OK;
+    portENTER_CRITICAL(&te->lock);
+    te->sample = (raw_te_sample_t) {
+        0
+    };
+    portEXIT_CRITICAL(&te->lock);
+    te->frame = (raw_te_sample_t) {
+        0
+    };
+    (void)xSemaphoreTake(te->edge_ready, 0);
+
+    if (!te->enabled) {
+        ESP_GOTO_ON_ERROR(pcnt_unit_enable(te->unit), fail, TAG, "enable TE counter");
+        te->enabled = true;
+    }
+    ESP_GOTO_ON_ERROR(pcnt_unit_clear_count(te->unit), fail, TAG, "clear TE counter");
+    ESP_GOTO_ON_ERROR(pcnt_unit_start(te->unit), fail, TAG, "start TE counter");
+    te->started = true;
+    return ESP_OK;
+
+fail:
+    display_service_raw_te_stop(te);
+    return ret;
+}
+
+void display_service_raw_te_stop(display_service_raw_te_t te)
 {
     if (te == NULL) {
         return;
@@ -112,6 +199,14 @@ void display_service_raw_te_delete(display_service_raw_te_t te)
         ESP_ERROR_CHECK_WITHOUT_ABORT(pcnt_unit_disable(te->unit));
         te->enabled = false;
     }
+}
+
+void display_service_raw_te_delete(display_service_raw_te_t te)
+{
+    if (te == NULL) {
+        return;
+    }
+    display_service_raw_te_stop(te);
     if (te->channel) {
         ESP_ERROR_CHECK_WITHOUT_ABORT(pcnt_del_channel(te->channel));
         te->channel = NULL;
