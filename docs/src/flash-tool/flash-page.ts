@@ -1,4 +1,5 @@
 import { ESPLoader, Transport, type IEspLoaderTerminal } from "esptool-js";
+import { FLASH_UART_BAUD_DEFAULT } from "./baud-rates";
 
 const FLASH_UART_BAUD_ROM = 115200;
 const ESP_USB_JTAG_VID = 0x303a;
@@ -239,6 +240,7 @@ const els = {
   partitionSelection: must("partition-selection"),
   partitionSelectionHint: must("partition-selection-hint"),
   eraseFlashCheckbox: must<HTMLInputElement>("erase-flash-checkbox"),
+  flashBaudSelect: must<HTMLSelectElement>("flash-baud-select"),
 
   consolePanel: must("console-panel"),
   consoleOutput: must("console-output"),
@@ -298,6 +300,7 @@ const state = {
   modalStep: 0 as 0 | 1 | 2 | 3,
   modalCanClose: false,
   loader: null as ESPLoader | null,
+  loaderRequestedBaud: null as number | null,
   device: {
     chipName: null,
     chipKey: null,
@@ -342,6 +345,10 @@ const terminal: IEspLoaderTerminal = {
 
 function requestSerialPort() {
   return navigator.serial.requestPort({ filters: SERIAL_PORT_FILTERS });
+}
+
+function selectedFlashBaud(): number {
+  return Number(els.flashBaudSelect.value) || FLASH_UART_BAUD_DEFAULT;
 }
 
 init().catch((error) => {
@@ -992,8 +999,9 @@ async function connectDevice() {
   let connectingLoader: ESPLoader | null = null;
   try {
     const port = await requestSerialPort();
+    const baudrate = selectedFlashBaud();
     connectingLoader = new ESPLoader({
-      transport: new Transport(port), baudrate: FLASH_UART_BAUD_ROM, terminal,
+      transport: new Transport(port), baudrate, romBaudrate: FLASH_UART_BAUD_ROM, terminal,
     });
     await connectingLoader.main();
     const activeLoader = connectingLoader;
@@ -1002,6 +1010,7 @@ async function connectDevice() {
       ? await activeLoader.chip.getChipRevision(activeLoader) : null;
 
     state.loader = activeLoader;
+    state.loaderRequestedBaud = baudrate;
     connectingLoader = null;
     state.serial = "connected";
     state.detectedConsoleOutput = detectConsoleOutputFromLoader(activeLoader);
@@ -1041,6 +1050,7 @@ async function disconnectDevice(options?: { silent?: boolean }) {
 
   const loader = state.loader;
   state.loader = null;
+  state.loaderRequestedBaud = null;
   state.device = { chipName: null, chipKey: null, chipRevision: null, flashSizeMb: null, psramSizeMb: null };
   state.detectedConsoleOutput = null;
   state.serial = "idle";
@@ -1050,6 +1060,34 @@ async function disconnectDevice(options?: { silent?: boolean }) {
   if (state.activeTab === "console") switchTab("flash");
   if (loader) {
     try { await loader.transport.disconnect(); } catch (error) { if (!options?.silent) console.warn(error); }
+  }
+}
+
+async function prepareFlashBaud(baudrate: number): Promise<ESPLoader> {
+  const previousLoader = state.loader;
+  if (!previousLoader) throw new Error("Device is not connected.");
+  if (state.loaderRequestedBaud === baudrate) return previousLoader;
+
+  const port = previousLoader.transport.device;
+  const nextLoader = new ESPLoader({
+    transport: new Transport(port), baudrate, romBaudrate: FLASH_UART_BAUD_ROM, terminal,
+  });
+  try {
+    await previousLoader.transport.disconnect();
+    await nextLoader.main();
+    state.loader = nextLoader;
+    state.loaderRequestedBaud = baudrate;
+    return nextLoader;
+  } catch (error) {
+    try { await nextLoader.transport.disconnect(); } catch { /* port may not be open */ }
+    state.loader = null;
+    state.loaderRequestedBaud = null;
+    state.device = { chipName: null, chipKey: null, chipRevision: null, flashSizeMb: null, psramSizeMb: null };
+    state.detectedConsoleOutput = null;
+    state.serial = "error";
+    renderConnectionState();
+    refreshBoards();
+    throw error;
   }
 }
 
@@ -1067,6 +1105,8 @@ async function flashSelectedFirmware() {
     setModalCloseable(true);
     return;
   }
+
+  const baudrate = selectedFlashBaud();
 
   openModal();
   setModalCloseable(false);
@@ -1106,7 +1146,7 @@ async function flashSelectedFirmware() {
 
     // Flash
     state.flash = "flashing";
-    const loader = state.loader;
+    const loader = await prepareFlashBaud(baudrate);
     if (state.eraseFlashBeforeFlash) {
       updateModalProgress(s.erasingFlash, 0);
       addProgressLine(s.erasingFlash);
