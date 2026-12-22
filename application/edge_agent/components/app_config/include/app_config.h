@@ -137,6 +137,31 @@ esp_err_t app_config_read_field(app_config_handle_t handle, const char *componen
 esp_err_t app_config_bind(app_config_handle_t handle, const char *component, app_config_apply_fn apply, void *ctx);
 
 /**
+ * @brief Live settings whose resources must be prepared before saving and published only after saving
+ *
+ *        The worker calls finish exactly once after successful preparation. Failure must leave the
+ *        live configuration intact. The status callback runs under the settings lock and must not block.
+ */
+typedef struct {
+    esp_err_t (*prepare)(const void *next, void **change); /*!< Validate and transfer an owned candidate on success. */
+    esp_err_t (*finish)(void *change, bool apply);         /*!< Consume the candidate, discarding it if apply is false. */
+    esp_err_t (*status)(void);                             /*!< Report fallback from the configured value. */
+} app_config_staged_ops_t;
+
+/**
+ * @brief Bind staged settings callbacks instead of a live apply callback
+ *
+ * @param[in] handle     Configuration handle
+ * @param[in] component  Component schema ID
+ * @param[in] ops        Non-NULL callback table with static lifetime
+ *
+ * @return
+ *       - ESP_OK               On success
+ *       - ESP_ERR_INVALID_ARG  Missing handle, component or callback
+ */
+esp_err_t app_config_bind_staged(app_config_handle_t handle, const char *component, const app_config_staged_ops_t *ops);
+
+/**
  * @brief Update whether runtime services are ready for live configuration apply
  *
  *        Clears the initial booting state and refreshes per-component availability and active revisions.
