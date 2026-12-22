@@ -14,6 +14,7 @@ struct esp_http_client {
 
 static struct esp_http_client s_client;
 static llm_settings_t s_saved;
+static saved_endpoint_t s_saved_image_gen;
 static http_server_ctx_t s_owner;
 static const char *s_pages[2];
 static int s_page;
@@ -24,14 +25,39 @@ static char s_auth_name[32];
 static char s_auth_value[384];
 static char s_version[32];
 
-const settings_schema_t llm_settings_schema = {.id = "llm"};
-
-esp_err_t app_config_read(app_config_handle_t handle, const char *component, void *out, size_t size)
+esp_err_t app_config_read_field(app_config_handle_t handle, const char *component, const char *field,
+                                char *out, size_t capacity)
 {
     (void)handle;
-    TEST_ASSERT_EQUAL_STRING("llm", component);
-    TEST_ASSERT_EQUAL(sizeof(s_saved), size);
-    memcpy(out, &s_saved, size);
+    const char *value = NULL;
+    if (!strcmp(component, "llm")) {
+        if (!strcmp(field, "llm_base_url")) {
+            value = s_saved.llm_base_url;
+        } else if (!strcmp(field, "llm_backend_type")) {
+            value = s_saved.llm_backend_type;
+        } else if (!strcmp(field, "llm_auth_type")) {
+            value = s_saved.llm_auth_type;
+        } else if (!strcmp(field, "llm_api_key")) {
+            value = s_saved.llm_api_key;
+        }
+    } else if (!strcmp(component, "image_gen")) {
+        if (!strcmp(field, "image_gen_base_url")) {
+            value = s_saved_image_gen.base_url;
+        } else if (!strcmp(field, "image_gen_backend_type")) {
+            value = s_saved_image_gen.backend_type;
+        } else if (!strcmp(field, "image_gen_auth_type")) {
+            value = s_saved_image_gen.auth_type;
+        } else if (!strcmp(field, "image_gen_api_key")) {
+            value = s_saved_image_gen.api_key;
+        }
+    }
+    if (!value) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    if (strlen(value) >= capacity) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    strlcpy(out, value, capacity);
     return ESP_OK;
 }
 
@@ -117,6 +143,7 @@ static void reset_query(model_query_t *job, const char *backend, const char *aut
 {
     memset(&s_owner, 0, sizeof(s_owner));
     memset(&s_saved, 0, sizeof(s_saved));
+    memset(&s_saved_image_gen, 0, sizeof(s_saved_image_gen));
     *job = (model_query_t) {
         .owner = &s_owner,
         .deadline_us = esp_timer_get_time() + MODEL_QUERY_TIMEOUT_MS * 1000LL,
@@ -232,4 +259,67 @@ TEST_CASE("model discovery bounds results, handles upstream errors and observes 
     TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, read_page(&job, "https://models.invalid/models", &page));
     TEST_ASSERT_NULL(page);
     TEST_ASSERT_EQUAL(0, s_active);
+}
+
+TEST_CASE("model discovery supports image_gen backends, Gemini pagination, DashScope URL mapping and stored keys", "[http_server]")
+{
+    model_query_t job;
+    reset_query(&job, "openai_images", "bearer");
+    cJSON *models = cJSON_CreateArray();
+    TEST_ASSERT_EQUAL(ESP_OK, query_models(&job, models));
+    TEST_ASSERT_EQUAL_STRING("https://models.invalid/v1/models", s_url);
+    TEST_ASSERT_EQUAL_STRING("Authorization", s_auth_name);
+    TEST_ASSERT_EQUAL_STRING("Bearer test-key", s_auth_value);
+    TEST_ASSERT_EQUAL(2, cJSON_GetArraySize(models));
+    cJSON_Delete(models);
+
+    reset_query(&job, "gemini", "api-key");
+    strlcpy(job.config.llm_base_url, "https://generativelanguage.googleapis.com/v1beta", sizeof(job.config.llm_base_url));
+    s_pages[0] = "{\"models\":[{\"name\":\"models/gemini-2.5-flash-image\"},{\"name\":\"models/gemini-2.5-flash-image\"}],\"nextPageToken\":\"tok/2\"}";
+    s_pages[1] = "{\"models\":[{\"name\":\"models/gemini-3-pro-image-preview\"}]}";
+    models = cJSON_CreateArray();
+    TEST_ASSERT_EQUAL(ESP_OK, query_models(&job, models));
+    TEST_ASSERT_EQUAL(2, s_page);
+    TEST_ASSERT_NOT_NULL(strstr(s_url, "pageSize=20"));
+    TEST_ASSERT_NOT_NULL(strstr(s_url, "pageToken=%74%6F%6B%2F%32"));
+    TEST_ASSERT_EQUAL_STRING("x-goog-api-key", s_auth_name);
+    TEST_ASSERT_EQUAL_STRING("test-key", s_auth_value);
+    TEST_ASSERT_EQUAL(2, cJSON_GetArraySize(models));
+    TEST_ASSERT_EQUAL_STRING("gemini-2.5-flash-image", cJSON_GetArrayItem(models, 0)->valuestring);
+    TEST_ASSERT_EQUAL_STRING("gemini-3-pro-image-preview", cJSON_GetArrayItem(models, 1)->valuestring);
+    cJSON_Delete(models);
+
+    reset_query(&job, "dashscope", "bearer");
+    strlcpy(job.config.llm_base_url, "https://dashscope.aliyuncs.com/api/v1", sizeof(job.config.llm_base_url));
+    s_pages[0] = "{\"data\":[{\"id\":\"wan2.7-image\"},{\"id\":\"z-image-turbo\"}]}";
+    models = cJSON_CreateArray();
+    TEST_ASSERT_EQUAL(ESP_OK, query_models(&job, models));
+    TEST_ASSERT_EQUAL_STRING("https://dashscope.aliyuncs.com/compatible-mode/v1/models", s_url);
+    TEST_ASSERT_EQUAL(2, cJSON_GetArraySize(models));
+    cJSON_Delete(models);
+
+    reset_query(&job, "dashscope", "bearer");
+    strlcpy(job.config.llm_base_url, "https://dashscope.aliyuncs.com/compatible-mode/v1", sizeof(job.config.llm_base_url));
+    models = cJSON_CreateArray();
+    TEST_ASSERT_EQUAL(ESP_OK, query_models(&job, models));
+    TEST_ASSERT_EQUAL_STRING("https://dashscope.aliyuncs.com/compatible-mode/v1/models", s_url);
+    cJSON_Delete(models);
+
+    reset_query(&job, "dashscope", "bearer");
+    strlcpy(s_saved_image_gen.backend_type, "dashscope", sizeof(s_saved_image_gen.backend_type));
+    strlcpy(s_saved_image_gen.base_url, "https://dashscope.aliyuncs.com/api/v1", sizeof(s_saved_image_gen.base_url));
+    strlcpy(s_saved_image_gen.api_key, "img-secret", sizeof(s_saved_image_gen.api_key));
+    s_saved_image_gen.auth_type[0] = '\0';
+    cJSON *input = cJSON_CreateObject();
+    cJSON_AddStringToObject(input, "base_url", "https://dashscope.aliyuncs.com/api/v1");
+    cJSON_AddStringToObject(input, "backend_type", "dashscope");
+    cJSON_AddStringToObject(input, "auth_type", "bearer");
+    cJSON_AddStringToObject(input, "api_key", MODEL_SECRET_PLACEHOLDER);
+    TEST_ASSERT_EQUAL(ESP_OK, read_query(&job, input));
+    TEST_ASSERT_EQUAL_STRING("img-secret", job.config.llm_api_key);
+    cJSON_SetValuestring(cJSON_GetObjectItem(input, "base_url"), "https://other.invalid/api/v1");
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, read_query(&job, input));
+    TEST_ASSERT_EQUAL_STRING("credentials_required", job.error);
+    TEST_ASSERT_EQUAL_STRING("", job.config.llm_api_key);
+    cJSON_Delete(input);
 }

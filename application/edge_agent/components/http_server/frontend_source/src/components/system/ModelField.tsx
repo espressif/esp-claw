@@ -16,6 +16,8 @@ import { Field } from '../ui/FormField';
 
 type ModelFieldProps = {
   label: JSX.Element;
+  placeholder?: string;
+  readyMessage?: string;
   value: string;
   baseUrl: string;
   backendType: string;
@@ -124,13 +126,11 @@ export function ModelField(props: ModelFieldProps) {
       const choices = [...new Set(result.models)].sort((a, b) => a.localeCompare(b));
       setModels(choices);
       setMessage(
-        t(
-          result.truncated
-            ? 'llmModelsTruncated'
-            : choices.length
-              ? 'llmModelsReady'
-              : 'llmModelsEmpty',
-        ) as string,
+        result.truncated
+          ? (t('llmModelsTruncated') as string)
+          : choices.length
+            ? (props.readyMessage ?? (t('llmModelsReady') as string))
+            : (t('llmModelsEmpty') as string),
       );
     } catch (cause) {
       if (current !== generation) return;
@@ -174,6 +174,7 @@ export function ModelField(props: ModelFieldProps) {
                   : undefined
               }
               autocomplete="off"
+              placeholder={props.placeholder}
               value={props.value}
               class="w-full rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)] py-2 pl-3 pr-10 text-sm text-[var(--color-text-primary)] transition focus:border-[rgba(232,54,45,0.4)]"
               onInput={(event) => {

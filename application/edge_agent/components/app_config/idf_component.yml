@@ -10,6 +10,8 @@ dependencies:
     path: ../../../../components/lua_modules/lua_module_im
   lua_module_web_search:
     path: ../../../../components/lua_modules/lua_module_web_search
+  lua_module_image_gen:
+    path: ../../../../components/lua_modules/lua_module_image_gen
   lua_module_http:
     path: ../../../../components/lua_modules/lua_module_http
   lua_module_scheduler:

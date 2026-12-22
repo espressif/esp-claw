@@ -76,6 +76,10 @@ dependencies:
     rules:
     - if: $CONFIG{APP_LUA_MODULE_LLM_INSPECT} == True
     path: ../../../components/lua_modules/lua_module_llm_inspect
+  lua_module_image_gen:
+    rules:
+    - if: $CONFIG{APP_LUA_MODULE_IMAGE_GEN} == True
+    path: ../../../components/lua_modules/lua_module_image_gen
   lua_module_system:
     path: ../../../components/lua_modules/lua_module_system
   lua_module_time:

@@ -59,7 +59,7 @@ static esp_err_t apply(const void *next, const void *previous, void *ctx)
 }
 
 static const char *const s_components[] = {
-    "wifi", "llm", "im.telegram", "im.qq", "im.feishu", "im.wechat", "web_search",
+    "wifi", "llm", "image_gen", "im.telegram", "im.qq", "im.feishu", "im.wechat", "web_search",
     "http_policy", "scheduler", "time_sync", "mcp_server", "skills_lab", "time"
 };
 
@@ -369,6 +369,12 @@ TEST_CASE("app_config manages isolated records, validation, revisions, rollback,
     TEST_ASSERT_EQUAL_STRING("saved", cJSON_GetStringValue(cJSON_GetObjectItem(provider_status(root, "web_search"), "state")));
     TEST_ASSERT_EQUAL_UINT(0, s_applied[2]);
     cJSON_Delete(root);
+    char field_buf[32];
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_read_field(handle, "web_search", "search_provider", field_buf, sizeof(field_buf)));
+    TEST_ASSERT_EQUAL_STRING("brave", field_buf);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, app_config_read_field(handle, "web_search", "search_provider", field_buf, 3));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, app_config_read_field(handle, "web_search", "no_such_field", field_buf, sizeof(field_buf)));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, app_config_read_field(handle, "unknown", "search_provider", field_buf, sizeof(field_buf)));
     TEST_ASSERT_EQUAL(ESP_OK, app_config_delete(handle, 1000));
     TEST_ASSERT_EQUAL(ESP_OK, settings_store_delete(store));
     TEST_ASSERT_EQUAL(ESP_OK, settings_store_delete(other));

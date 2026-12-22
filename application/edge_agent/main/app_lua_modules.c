@@ -39,6 +39,9 @@
 #if CONFIG_APP_LUA_MODULE_LLM_INSPECT
 #include "lua_module_llm_inspect.h"
 #endif
+#if CONFIG_APP_LUA_MODULE_IMAGE_GEN
+#include "lua_module_image_gen.h"
+#endif
 #if CONFIG_APP_LUA_MODULE_EVENT_PUBLISHER
 #include "lua_module_event_publisher.h"
 #endif
@@ -168,6 +171,9 @@ struct app_lua_modules_t {
 #endif
 #if CONFIG_APP_LUA_MODULE_LLM_INSPECT
     lua_llm_inspect_handle_t inspect;
+#endif
+#if CONFIG_APP_LUA_MODULE_IMAGE_GEN
+    lua_image_gen_handle_t image_gen;
 #endif
     int unused; // Keeps the struct non-empty when no configurable module is compiled in
 };
@@ -371,6 +377,20 @@ static esp_err_t install_llm_inspect(claw_lua_runtime_handle_t runtime, void *ct
 static const claw_lua_module_desc_t s_llm_inspect_desc = {.id = "llm_inspect", .install = install_llm_inspect};
 #endif
 
+#if CONFIG_APP_LUA_MODULE_IMAGE_GEN
+static esp_err_t install_image_gen(claw_lua_runtime_handle_t runtime, void *ctx)
+{
+    install_ctx_t *install = ctx;
+    image_gen_config_t config = {0};
+    if (image_gen_settings_is_configured(install->config->image_gen)) {
+        image_gen_settings_to_config(install->config->image_gen, &config);
+    }
+    return lua_module_image_gen_register(runtime, &config, &install->modules->image_gen);
+}
+
+static const claw_lua_module_desc_t s_image_gen_desc = {.id = "image_gen", .install = install_image_gen};
+#endif
+
 #if CONFIG_APP_LUA_MODULE_WIFI
 #define APP_WIFI_SSID_FIELD     "wifi_ssid"
 #define APP_WIFI_PASSWORD_FIELD "wifi_password"
@@ -442,6 +462,9 @@ static esp_err_t add_modules(claw_lua_module_registry_handle_t registry, const a
 #if CONFIG_APP_LUA_MODULE_LLM_INSPECT
         {&s_llm_inspect_desc, install},
 #endif
+#if CONFIG_APP_LUA_MODULE_IMAGE_GEN
+        {&s_image_gen_desc, install},
+#endif
 #if CONFIG_APP_LUA_MODULE_AUDIO
         {&lua_module_audio_desc, config->audio},
 #endif
@@ -482,7 +505,8 @@ static esp_err_t add_modules(claw_lua_module_registry_handle_t registry, const a
 
 esp_err_t app_lua_modules_install(const app_lua_modules_config_t *config, app_lua_modules_handle_t *ret_handle)
 {
-    ESP_RETURN_ON_FALSE(config && config->runtime && config->llm && config->search && config->http && ret_handle,
+    ESP_RETURN_ON_FALSE(config && config->runtime && config->llm && config->image_gen && config->search && config->http &&
+                        ret_handle,
                         ESP_ERR_INVALID_ARG, TAG, "invalid install arguments");
     struct app_lua_modules_t *modules = calloc(1, sizeof(*modules));
     ESP_RETURN_ON_FALSE(modules, ESP_ERR_NO_MEM, TAG, "no memory for Lua modules");
@@ -544,6 +568,21 @@ esp_err_t app_lua_modules_configure_llm(app_lua_modules_handle_t handle, const l
     }
 #endif
     return ESP_OK;
+}
+
+esp_err_t app_lua_modules_configure_image_gen(app_lua_modules_handle_t handle, const image_gen_settings_t *settings)
+{
+    ESP_RETURN_ON_FALSE(handle && settings, ESP_ERR_INVALID_ARG, TAG, "invalid image generation settings");
+#if CONFIG_APP_LUA_MODULE_IMAGE_GEN
+    if (handle->image_gen) {
+        image_gen_config_t config = {0};
+        if (image_gen_settings_is_configured(settings)) {
+            image_gen_settings_to_config(settings, &config);
+        }
+        return lua_module_image_gen_configure(handle->image_gen, &config);
+    }
+#endif
+    return ESP_ERR_NOT_SUPPORTED;
 }
 
 esp_err_t app_lua_modules_configure_search(app_lua_modules_handle_t handle, const web_search_settings_t *settings)

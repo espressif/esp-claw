@@ -8,6 +8,7 @@
 #include "app_config_priv.h"
 #include "wifi_settings.h"
 #include "llm_settings.h"
+#include "image_gen_settings.h"
 #include "telegram_settings.h"
 #include "qq_settings.h"
 #include "feishu_settings.h"
@@ -44,6 +45,11 @@
 #else
 #define AVAILABLE_web_search false
 #endif
+#if CONFIG_APP_LUA_MODULE_IMAGE_GEN
+#define AVAILABLE_image_gen true
+#else
+#define AVAILABLE_image_gen false
+#endif
 #if CONFIG_APP_LUA_MODULE_HTTP || CONFIG_APP_LUA_MODULE_MCP
 #define AVAILABLE_http_policy true
 #else
@@ -72,6 +78,7 @@
 const app_config_provider_t app_config_providers[] = {
     {&wifi_settings_schema, "wifi", true, false, false},
     {&llm_settings_schema, "llm", true, true, false},
+    {&image_gen_settings_schema, "llm", AVAILABLE_image_gen, true, false},
     {&telegram_settings_schema, "im", AVAILABLE_im_telegram, true, false},
     {&qq_settings_schema, "im", AVAILABLE_im_qq, true, false},
     {&feishu_settings_schema, "im", AVAILABLE_im_feishu, true, false},

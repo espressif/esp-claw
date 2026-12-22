@@ -40,6 +40,19 @@ Self-programming, multi-step tool orchestration, and rule generation require str
   ```
 </Aside>
 
+## Image Generation Configuration
+
+Expand **Image Generation** at the bottom of the **LLM Settings** page in the Web Console to configure a dedicated endpoint for text-to-image and image-to-image editing via `require("image_gen")` (credentials stay in the host and are never exposed to Lua).
+
+| Backend Type | Typical Provider & Default Base URL | Notes |
+| --- | --- | --- |
+| `openai_images` | OpenAI (`https://api.openai.com/v1`) | Supports `/images/generations` and streaming multipart `/images/edits` (with optional mask) |
+| `gemini` | Google Gemini (`https://generativelanguage.googleapis.com/v1beta`) | Defaults to `x-goog-api-key` auth; streams `generateContent` base64 payloads and maps aspect ratios |
+| `dashscope` | Alibaba Cloud Bailian / Wanxiang (`https://dashscope.aliyuncs.com/api/v1`) | Supports sync multimodal (`z-image-turbo`, `wan2.7-image`, `qwen-image`) and async polling (`wanx`); `/compatible-mode/v1` URLs normalize to `/api/v1` automatically |
+
+- **Model discovery**: enter an API key (or reuse the saved key) and click **Fetch models** to list available models (DashScope maps to `/compatible-mode/v1/models` automatically), or type a model ID manually.
+- **Disable**: clear all image generation fields and save to unconfigure the module.
+
 ## IM Channel Setup
 
 Multiple IM backends can be enabled simultaneously; each channel updates and releases resources independently.
@@ -71,6 +84,6 @@ Outbound requests from Lua `http` and scripts are governed by the host allowlist
 
 ## When Changes Take Effect
 
-- **LLM / Search / HTTP policy**: applies to the **next** call while in-flight requests keep their previous snapshot.
+- **LLM / Image Generation / Search / HTTP policy**: applies to the **next** call while in-flight requests keep their previous snapshot.
 - **IM channels**: apply immediately per channel upon saving.
-- **Compile-time dependency**: if `http` or `web_search` was excluded via Kconfig, settings are saved as `saved` (inactive) until rebuilt with that module enabled.
+- **Compile-time dependency**: if `image_gen`, `http`, or `web_search` was excluded via Kconfig, settings are saved as `saved` (inactive) until rebuilt with that module enabled.

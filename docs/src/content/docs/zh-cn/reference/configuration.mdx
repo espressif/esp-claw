@@ -29,13 +29,14 @@ ESP-Claw `edge_agent` 使用 `menuconfig`（`sdkconfig`）提供编译期默认�
 | --- | --- |
 | `wifi` | 测试新 STA 连接，成功后保存；测试期间保留原 AP，20 秒超时失败恢复原配置 |
 | `llm` | 下一次 Agent 迭代生效，进行中的调用使用原快照 |
+| `image_gen` | 下一次生图调用生效，进行中的任务保留原快照 |
 | `im.telegram`、`im.qq`、`im.feishu`、`im.wechat` | 各渠道独立热更新；关闭后释放后端连接资源 |
 | `web_search`、`http_policy` | 下一次调用使用新配置，进行中的调用保留原快照 |
 | `scheduler`、`time_sync`、`mcp_server` | 原生服务在运行中即时启停 |
 | `time` | 更新 POSIX 时区并刷新调度器触发时间 |
 | `skills_lab` | Skills Lab 登录凭据（访问令牌为敏感字段，清除后立即注销） |
 
-- 搜索或 HTTP 对应 Lua 模块未编入固件时，配置保存为 `saved`（未启用）；开启对应 Kconfig 重编后即可使用。
+- 生图、搜索或 HTTP 对应 Lua 模块未编入固件时，配置保存为 `saved`（未启用）；开启对应 Kconfig 重编后即可使用。
 - 关闭 Scheduler 保留已有任务定义与检查点；关闭 MCP 保留已注册导出（首次启动仍需脚本注册）。
 
 ## HTTP 配置接口（`/api/config`）

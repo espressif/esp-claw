@@ -78,6 +78,7 @@ typedef struct {
 // Read once during startup; each component owns its live copy afterwards.
 typedef struct {
     llm_settings_t llm;
+    image_gen_settings_t image_gen;
     telegram_settings_t telegram;
     qq_settings_t qq;
     feishu_settings_t feishu;
@@ -169,6 +170,7 @@ static esp_err_t read_startup_settings(app_config_handle_t settings, app_startup
         size_t offset;
     } items[] = {
         APP_SETTING("llm", llm_settings_schema, llm),
+        APP_SETTING("image_gen", image_gen_settings_schema, image_gen),
         APP_SETTING("im.telegram", telegram_settings_schema, telegram),
         APP_SETTING("im.qq", qq_settings_schema, qq),
         APP_SETTING("im.feishu", feishu_settings_schema, feishu),
@@ -332,6 +334,7 @@ static esp_err_t install_lua_modules(app_runtime_handle_t rt, const app_startup_
                              .pkg = app_pkg_get_ref(rt->pkg),
 #endif
                              .llm = &settings->llm,
+                             .image_gen = &settings->image_gen,
                              .search = &settings->search,
                              .http = &settings->http,
     };
@@ -700,6 +703,7 @@ static esp_err_t configure_skills_lab(app_runtime_handle_t rt, const skills_lab_
         return err;                                                                                                    \
     }
 LIVE_APPLY(llm, configure_llm(rt, next))
+LIVE_APPLY(image_gen, app_lua_modules_configure_image_gen(rt->modules, next))
 LIVE_APPLY(telegram, claw_im_host_apply_telegram(rt->core.im, next))
 LIVE_APPLY(qq, claw_im_host_apply_qq(rt->core.im, next))
 LIVE_APPLY(feishu, claw_im_host_apply_feishu(rt->core.im, next))
@@ -718,7 +722,7 @@ static const struct {
     const char *component;
     app_config_apply_fn apply;
 } s_bindings[] = {
-    {"llm", apply_llm},          {"im.telegram", apply_telegram}, {"im.qq", apply_qq},
+    {"llm", apply_llm},          {"image_gen", apply_image_gen}, {"im.telegram", apply_telegram}, {"im.qq", apply_qq},
     {"im.feishu", apply_feishu}, {"im.wechat", apply_wechat},     {"web_search", apply_search},
     {"http_policy", apply_http}, {"scheduler", apply_scheduler},  {"time_sync", apply_time_sync},
     {"mcp_server", apply_mcp_server}, {"skills_lab", apply_skills_lab},

@@ -105,6 +105,12 @@ menu "App Config"
             bool "Enable image inspection Lua module"
             default y
 
+        config APP_LUA_MODULE_IMAGE_GEN
+            bool "Enable image generation Lua module"
+            default y
+            help
+                Generate and edit images through an OpenAI Images-compatible endpoint.
+
         config APP_LUA_MODULE_HTTP
             bool "Enable HTTP client Lua module"
             default y

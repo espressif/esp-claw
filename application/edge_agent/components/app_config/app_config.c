@@ -120,6 +120,40 @@ esp_err_t app_config_read(app_config_handle_t handle, const char *component, voi
     return err;
 }
 
+esp_err_t app_config_read_field(app_config_handle_t handle, const char *component, const char *field,
+                                char *out, size_t capacity)
+{
+    int index = provider_index(component);
+    if (!handle || index < 0 || !field || !out || !capacity) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const settings_schema_t *schema = app_config_providers[index].schema;
+    const settings_field_t *desc = settings_schema_find(schema, field);
+    if (!desc) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    void *value = calloc(1, schema->size);
+    if (!value) {
+        return ESP_ERR_NO_MEM;
+    }
+    uint32_t revision;
+    lock(handle);
+    esp_err_t err = load_value(handle, index, value, &revision);
+    unlock(handle);
+    if (err == ESP_OK) {
+        const char *text = (const char *)value + desc->offset;
+        if (strlen(text) >= capacity) {
+            err = ESP_ERR_INVALID_SIZE;
+        } else {
+            strlcpy(out, text, capacity);
+        }
+    }
+    memset(value, 0, schema->size);
+    free(value);
+    value = NULL;
+    return err;
+}
+
 esp_err_t app_config_bind(app_config_handle_t handle, const char *component, app_config_apply_fn apply, void *ctx)
 {
     int index = provider_index(component);

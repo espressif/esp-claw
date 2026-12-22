@@ -96,6 +96,29 @@ esp_err_t app_config_delete(app_config_handle_t handle, uint32_t timeout_ms);
 esp_err_t app_config_read(app_config_handle_t handle, const char *component, void *out, size_t size);
 
 /**
+ * @brief Read a single raw string field value from a component's persisted settings
+ *
+ *        Returns the unmasked stored value (including SETTINGS_SECRET fields) without requiring the caller
+ *        to depend on the component's concrete settings struct header.
+ *
+ * @param[in]  handle     Configuration handle
+ * @param[in]  component  Component schema ID
+ * @param[in]  field      Field name within the component schema
+ * @param[out] out        Destination buffer for the NUL-terminated field value
+ * @param[in]  capacity   Size of out in bytes; must exceed the field string length
+ *
+ * @return
+ *       - ESP_OK                On success
+ *       - ESP_ERR_INVALID_ARG   Invalid arguments or unknown component
+ *       - ESP_ERR_NOT_FOUND     Field does not exist in component schema
+ *       - ESP_ERR_INVALID_SIZE  Field value does not fit in out
+ *       - ESP_ERR_NO_MEM        Out of memory
+ *       - Others                Error from settings store or schema load
+ */
+esp_err_t app_config_read_field(app_config_handle_t handle, const char *component, const char *field,
+                                char *out, size_t capacity);
+
+/**
  * @brief Bind a live apply callback to a component
  *
  *        Only bound components apply live; a bound runtime component counts as available.

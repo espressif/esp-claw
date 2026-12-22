@@ -1,3 +1,4 @@
+import type { AppConfig } from '../api/client';
 import { ModelField } from '../components/system/ModelField';
 import { ConfigApplyStatus } from '../components/ui/ConfigApplyStatus';
 import { createEffect, createMemo, createSignal, Show, type Component } from 'solid-js';
@@ -25,19 +26,64 @@ import { LabelLink } from '../components/ui/LabelLink';
 import { getProviderLinks } from '../constants/externalLinks';
 import { pushToast } from '../state/toast';
 
+type ImageGenForm = {
+  image_gen_backend_type: string;
+  image_gen_api_key: string;
+  image_gen_model: string;
+  image_gen_base_url: string;
+  image_gen_auth_type: string;
+  image_gen_timeout_ms: string;
+};
+
+type LlmPageForm = LlmForm & ImageGenForm;
+
+function llmPageFromConfig(config: Partial<AppConfig>): LlmPageForm {
+  return {
+    ...llmFromConfig(config),
+    image_gen_backend_type: config.image_gen_backend_type ?? '',
+    image_gen_api_key: config.image_gen_api_key ?? '',
+    image_gen_model: config.image_gen_model ?? '',
+    image_gen_base_url: config.image_gen_base_url ?? '',
+    image_gen_auth_type: config.image_gen_auth_type ?? '',
+    image_gen_timeout_ms: config.image_gen_timeout_ms ?? '120000',
+  };
+}
+
+function llmPageToPatch(form: LlmPageForm): Partial<AppConfig> {
+  return {
+    ...llmToPatch(form),
+    image_gen_backend_type: form.image_gen_backend_type.trim(),
+    image_gen_api_key: form.image_gen_api_key.trim(),
+    image_gen_model: form.image_gen_model.trim(),
+    image_gen_base_url: form.image_gen_base_url.trim(),
+    image_gen_auth_type: form.image_gen_auth_type.trim(),
+    image_gen_timeout_ms: form.image_gen_timeout_ms.trim(),
+  };
+}
+
 function isPositiveInteger(value: string): boolean {
   return /^[1-9]\d*$/.test(value);
 }
 
+function effectiveImageGenAuth(backend: string, auth: string): string {
+  const trimmed = auth.trim();
+  if (trimmed) return trimmed;
+  const kind = backend.trim();
+  if (kind === 'gemini') return 'api-key';
+  if (kind === 'openai_images' || kind === 'dashscope') return 'bearer';
+  return '';
+}
+
 export const LlmPage: Component = () => {
-  const tab = createConfigTab<LlmForm>({
+  const tab = createConfigTab<LlmPageForm>({
     tab: 'llm',
     groups: ['llm'],
-    toForm: llmFromConfig,
-    fromForm: llmToPatch,
+    toForm: llmPageFromConfig,
+    fromForm: llmPageToPatch,
   });
   const [validationError, setValidationError] = createSignal<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = createSignal(false);
+  const [imageGenOpen, setImageGenOpen] = createSignal(false);
   const [selectedPreset, setSelectedPreset] = createSignal<PresetKey | null>(null);
   const trial = () => tab.form.llm_endpoint_provider === 'trial';
   const providerLinks = createMemo(() => {
@@ -58,6 +104,12 @@ export const LlmPage: Component = () => {
     void tab.form.llm_reasoning_effort;
     void tab.form.llm_supports_vision;
     void tab.form.llm_image_remote_url_only;
+    void tab.form.image_gen_backend_type;
+    void tab.form.image_gen_api_key;
+    void tab.form.image_gen_model;
+    void tab.form.image_gen_base_url;
+    void tab.form.image_gen_auth_type;
+    void tab.form.image_gen_timeout_ms;
     setValidationError(null);
   });
 
@@ -65,6 +117,47 @@ export const LlmPage: Component = () => {
     tab.setForm(presetFields(key, tab.form));
     setSelectedPreset(key);
     setAdvancedOpen(isAdvancedProvider(key));
+  };
+
+  const applyImageGenOpenaiPreset = () => {
+    tab.setForm({
+      image_gen_backend_type: 'openai_images',
+      image_gen_base_url: 'https://api.openai.com/v1',
+      image_gen_auth_type: 'bearer',
+      image_gen_model: 'gpt-image-1',
+      image_gen_timeout_ms: tab.form.image_gen_timeout_ms.trim() || '120000',
+    });
+  };
+
+  const applyImageGenGeminiPreset = () => {
+    tab.setForm({
+      image_gen_backend_type: 'gemini',
+      image_gen_base_url: 'https://generativelanguage.googleapis.com/v1beta',
+      image_gen_auth_type: 'api-key',
+      image_gen_model: 'gemini-2.5-flash-image',
+      image_gen_timeout_ms: tab.form.image_gen_timeout_ms.trim() || '120000',
+    });
+  };
+
+  const applyImageGenDashscopePreset = () => {
+    tab.setForm({
+      image_gen_backend_type: 'dashscope',
+      image_gen_base_url: 'https://dashscope.aliyuncs.com/api/v1',
+      image_gen_auth_type: 'bearer',
+      image_gen_model: 'wan2.6-t2i',
+      image_gen_timeout_ms: tab.form.image_gen_timeout_ms.trim() || '120000',
+    });
+  };
+
+  const clearImageGen = () => {
+    tab.setForm({
+      image_gen_backend_type: '',
+      image_gen_api_key: '',
+      image_gen_model: '',
+      image_gen_base_url: '',
+      image_gen_auth_type: '',
+      image_gen_timeout_ms: '120000',
+    });
   };
 
   const handleSave = async () => {
@@ -106,6 +199,41 @@ export const LlmPage: Component = () => {
       setValidationError(message);
       pushToast(message, 'error', 5000);
       return;
+    }
+
+    const imageGenConfigured = Boolean(
+      tab.form.image_gen_backend_type.trim() ||
+        tab.form.image_gen_api_key.trim() ||
+        tab.form.image_gen_model.trim() ||
+        tab.form.image_gen_base_url.trim(),
+    );
+    if (imageGenConfigured) {
+      const imgRequired: Array<[keyof ImageGenForm, string]> = [
+        ['image_gen_backend_type', t('imageGenBackend') as string],
+        ['image_gen_model', t('imageGenModel') as string],
+        ['image_gen_base_url', t('imageGenBaseUrl') as string],
+      ];
+      if (tab.form.image_gen_auth_type.trim() !== 'none') {
+        imgRequired.push(['image_gen_api_key', t('imageGenApiKey') as string]);
+      }
+      const imgMissing = imgRequired
+        .filter(([key]) => !tab.form[key].trim())
+        .map(([, label]) => label);
+      if (imgMissing.length > 0) {
+        const message = (t('imageGenValidationRequiredFields') as string).replace(
+          '{fields}',
+          imgMissing.join(' / '),
+        );
+        setValidationError(message);
+        pushToast(message, 'error', 5000);
+        return;
+      }
+      if (!isPositiveInteger(tab.form.image_gen_timeout_ms.trim())) {
+        const message = t('imageGenValidationTimeout') as string;
+        setValidationError(message);
+        pushToast(message, 'error', 5000);
+        return;
+      }
     }
 
     await tab.save();
@@ -264,6 +392,81 @@ export const LlmPage: Component = () => {
                 checked={tab.form.llm_image_remote_url_only}
                 onChange={(checked) => tab.setForm('llm_image_remote_url_only', checked)}
                 label={t('llmImageRemoteUrlOnly') as string}
+              />
+            </div>
+          </div>
+        </CollapsibleConfigBlock>
+        <CollapsibleConfigBlock
+          title={t('sectionImageGen') as string}
+          defaultOpen={false}
+          open={imageGenOpen()}
+          onOpenChange={setImageGenOpen}
+        >
+          <div class="flex flex-col gap-3 pt-2">
+            <p class="text-[0.78rem] text-[var(--color-text-muted)] m-0">
+              {t('imageGenNote') as string}
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" onClick={applyImageGenOpenaiPreset}>
+                {t('imageGenPresetOpenai') as string}
+              </Button>
+              <Button size="sm" variant="secondary" onClick={applyImageGenGeminiPreset}>
+                {t('imageGenPresetGemini') as string}
+              </Button>
+              <Button size="sm" variant="secondary" onClick={applyImageGenDashscopePreset}>
+                {t('imageGenPresetDashscope') as string}
+              </Button>
+              <Button size="sm" variant="secondary" onClick={clearImageGen}>
+                {t('imageGenClear') as string}
+              </Button>
+            </div>
+            <div class="grid gap-3 sm:grid-cols-2">
+              <TextInput
+                type="password"
+                label={t('imageGenApiKey')}
+                value={tab.form.image_gen_api_key}
+                onInput={(event) => tab.setForm('image_gen_api_key', event.currentTarget.value)}
+              />
+              <ModelField
+                label={t('imageGenModel')}
+                placeholder={t('imageGenModelPlaceholder') as string}
+                readyMessage={t('imageGenModelsReady') as string}
+                value={tab.form.image_gen_model}
+                onChange={(value) => tab.setForm('image_gen_model', value)}
+                baseUrl={tab.form.image_gen_base_url}
+                backendType={tab.form.image_gen_backend_type}
+                authType={effectiveImageGenAuth(
+                  tab.form.image_gen_backend_type,
+                  tab.form.image_gen_auth_type,
+                )}
+                apiKey={tab.form.image_gen_api_key}
+              />
+              <TextInput
+                label={t('imageGenBackend')}
+                placeholder={t('imageGenBackendPlaceholder') as string}
+                value={tab.form.image_gen_backend_type}
+                onInput={(event) =>
+                  tab.setForm('image_gen_backend_type', event.currentTarget.value)
+                }
+              />
+              <TextInput
+                type="url"
+                label={t('imageGenBaseUrl')}
+                placeholder={t('imageGenBaseUrlPlaceholder') as string}
+                value={tab.form.image_gen_base_url}
+                onInput={(event) => tab.setForm('image_gen_base_url', event.currentTarget.value)}
+              />
+              <TextInput
+                label={t('imageGenAuthType')}
+                placeholder={t('imageGenAuthTypePlaceholder') as string}
+                value={tab.form.image_gen_auth_type}
+                onInput={(event) => tab.setForm('image_gen_auth_type', event.currentTarget.value)}
+              />
+              <TextInput
+                label={t('imageGenTimeout')}
+                placeholder={t('imageGenTimeoutPlaceholder') as string}
+                value={tab.form.image_gen_timeout_ms}
+                onInput={(event) => tab.setForm('image_gen_timeout_ms', event.currentTarget.value)}
               />
             </div>
           </div>
