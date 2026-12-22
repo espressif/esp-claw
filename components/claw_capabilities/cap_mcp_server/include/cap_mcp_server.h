@@ -49,6 +49,21 @@ typedef struct {
 esp_err_t cap_mcp_server_init(void);
 
 /**
+ * @brief Enable or disable the Xiaozhi stateless dialect on the MCP engine.
+ *
+ * Optional server configuration. Call after `cap_mcp_server_init()` and before
+ * `cap_mcp_server_start()`. When enabled, the engine accepts stateless
+ * 2024-11-05 / 2026-07-28 discovery and tool calls without an initialize
+ * handshake; generic MCP behavior is preserved only when disabled, because
+ * the MCP engine supports one dialect per instance.
+ *
+ * @param enabled True to enable Xiaozhi compatibility mode, false to disable.
+ * @return ESP_OK on success, ESP_ERR_INVALID_STATE if the server is not
+ *         initialized, or an error from `esp_mcp_set_xiaozhi_compatibility()`.
+ */
+esp_err_t cap_mcp_server_set_xiaozhi_compatibility(bool enabled);
+
+/**
  * @brief Start the MCP server.
  *
  * Starts the HTTP MCP transport using the current `mcp_mdns` configuration,

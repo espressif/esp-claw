@@ -108,6 +108,12 @@ esp_err_t cap_mcp_server_init(void)
     return ESP_OK;
 }
 
+esp_err_t cap_mcp_server_set_xiaozhi_compatibility(bool enabled)
+{
+    ESP_RETURN_ON_FALSE(s_mcp != NULL, ESP_ERR_INVALID_STATE, TAG, "MCP server not initialized");
+    return esp_mcp_set_xiaozhi_compatibility(s_mcp, enabled);
+}
+
 esp_err_t cap_mcp_server_start(void)
 {
     mcp_mdns_config_t info = {0};
