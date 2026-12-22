@@ -7,10 +7,10 @@ Generate or edit images with the configured image generation model (`openai_imag
 | Function | Purpose |
 | --- | --- |
 | `image_gen.info()` | Return `{configured, busy, backend?, model?}` without exposing credentials or URLs. |
-| `image_gen.generate(opts)` | Synchronously generate or edit an image and save it to `opts.output_path`; return `{path, mime_type, bytes, width?, height?, revised_prompt?}` or `nil, {code, message}`. |
+| `image_gen.generate(opts)` | Synchronously generate or edit an image and save it to `opts.output_path`; return `{path, mime_type, bytes, revised_prompt?}` or `nil, {code, message}`. |
 | `image_gen.start(opts)` | Start the same request asynchronously and return an `image_gen.task` handle (`<close>`, usable in `require("wait").any(...)`) or `nil, {code, message}`. |
 | `task:status()` | Return `{state, elapsed_ms, bytes}` without blocking (`state` is `"running"`, `"done"`, `"failed"`, or `"cancelled"`). |
-| `task:wait()` | Wait until the task reaches a terminal state and return `{path, mime_type, bytes, width?, height?, revised_prompt?}` or `nil, {code, message}`. |
+| `task:wait()` | Wait until the task reaches a terminal state and return `{path, mime_type, bytes, revised_prompt?}` or `nil, {code, message}`. |
 | `task:cancel()` | Request cancellation without blocking; immediately transitions a running task to `"cancelled"`, wakes waiters, and returns `true`. |
 | `task:close()` | Release the handle (idempotent, also invoked by `<close>`). If still running, cancels and detaches cleanly without blocking UI or VM teardown. |
 

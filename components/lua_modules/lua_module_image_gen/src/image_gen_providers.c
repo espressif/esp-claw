@@ -31,10 +31,7 @@
 
 static const char *mime_from_image_path(const char *path, bool png_only)
 {
-    if (!path || !path[0]) {
-        return NULL;
-    }
-    const char *ext = strrchr(path, '.');
+    const char *ext = (path && path[0]) ? strrchr(path, '.') : NULL;
     if (!ext) {
         return NULL;
     }
@@ -88,22 +85,20 @@ static esp_err_t validate_input_file(const char *path,
 {
     const char *mime = mime_from_image_path(path, png_only);
     if (!mime) {
-        image_gen_error_set(err, "unsupported",
-                            png_only ? "Mask image must be a .png file" :
-                            "Input image must be a .jpg, .jpeg, .png, or .webp file");
+        image_gen_error_set(err, "unsupported", png_only ? "mask must be .png" : "unsupported input format");
         return ESP_ERR_NOT_SUPPORTED;
     }
     struct stat st = {0};
     if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
-        image_gen_error_set(err, "not_found", "Input image file not found: %s", path);
+        image_gen_error_set(err, "not_found", "input not found: %s", path);
         return ESP_ERR_NOT_FOUND;
     }
     if (st.st_size <= 0) {
-        image_gen_error_set(err, "invalid_args", "Input image file is empty");
+        image_gen_error_set(err, "invalid_args", "input file is empty");
         return ESP_ERR_INVALID_SIZE;
     }
     if ((uint64_t)st.st_size > (uint64_t)max_bytes) {
-        image_gen_error_set(err, "too_large", "Input image exceeds %zu bytes limit", max_bytes);
+        image_gen_error_set(err, "too_large", "input exceeds %zu bytes", max_bytes);
         return ESP_ERR_INVALID_SIZE;
     }
     *out_file = (image_gen_form_file_t) {
@@ -123,23 +118,25 @@ static void make_placeholder_token(char *buf, size_t cap, const char *avoid)
     } while (avoid && strstr(avoid, buf) != NULL);
 }
 
-static esp_err_t split_json_around_token(cJSON *root,
-                                         const char *token,
-                                         char **out_prefix,
-                                         char **out_suffix,
-                                         image_gen_error_t *err)
+static esp_err_t finalize_json_payload(cJSON *root,
+                                       const char *token,
+                                       char **out_body,
+                                       char **out_prefix,
+                                       char **out_suffix,
+                                       image_gen_error_t *err)
 {
-    *out_prefix = NULL;
-    *out_suffix = NULL;
     char *full = cJSON_PrintUnformatted(root);
     if (!full) {
-        image_gen_error_set(err, "no_memory", "Out of memory serializing image request");
-        return ESP_ERR_NO_MEM;
+        return image_gen_set_oom(err);
+    }
+    if (!token || !token[0]) {
+        *out_body = full;
+        return ESP_OK;
     }
     char *pos = strstr(full, token);
     if (!pos) {
         free(full);
-        image_gen_error_set(err, "invalid_args", "Failed to prepare streamed base64 JSON request");
+        image_gen_error_set(err, "invalid_args", "stream token missing");
         return ESP_FAIL;
     }
     size_t prefix_len = (size_t)(pos - full);
@@ -152,8 +149,7 @@ static esp_err_t split_json_around_token(cJSON *root,
         free(prefix);
         free(suffix);
         free(full);
-        image_gen_error_set(err, "no_memory", "Out of memory preparing streamed image request");
-        return ESP_ERR_NO_MEM;
+        return image_gen_set_oom(err);
     }
     memcpy(prefix, full, prefix_len);
     prefix[prefix_len] = '\0';
@@ -165,70 +161,51 @@ static esp_err_t split_json_around_token(cJSON *root,
     return ESP_OK;
 }
 
-static uint32_t remaining_budget_ms(int64_t deadline_us, const image_gen_runtime_t *runtime, uint32_t max_ms)
+static cJSON *parse_json_response(const char *json, image_gen_error_t *err)
 {
-    if (runtime->stop_requested && runtime->stop_requested(runtime->execution_ctx)) {
-        return 0;
+    cJSON *root = cJSON_ParseWithOpts(json ? json : "", NULL, true);
+    if (!root) {
+        image_gen_error_set(err, "invalid_response", "invalid response JSON");
     }
-    int64_t left_us = deadline_us - esp_timer_get_time();
-    if (left_us <= 0) {
-        return 0;
+    return root;
+}
+
+static esp_err_t copy_revised_prompt(const char *text, image_gen_result_t *out, image_gen_error_t *err)
+{
+    if (!text || !text[0]) {
+        return ESP_OK;
     }
-    uint32_t local_ms = (uint32_t)((left_us + 999) / 1000);
-    if (local_ms > max_ms) {
-        local_ms = max_ms;
+    out->revised_prompt = strdup(text);
+    return out->revised_prompt ? ESP_OK : image_gen_set_oom(err);
+}
+
+static esp_err_t download_image_result(const image_gen_runtime_t *runtime,
+                                       const char *url,
+                                       const char *temp_output_path,
+                                       size_t max_output_bytes,
+                                       uint32_t timeout_ms,
+                                       image_gen_result_t *out_result,
+                                       image_gen_error_t *err)
+{
+    image_gen_http_download_t dl_req = {
+        .url = url,
+        .temp_output_path = temp_output_path,
+        .max_output_bytes = max_output_bytes,
+        .timeout_ms = timeout_ms,
+        .remaining_ms = runtime->remaining_ms,
+        .stop_requested = runtime->stop_requested,
+        .on_progress = runtime->on_progress,
+        .execution_ctx = runtime->execution_ctx,
+    };
+    size_t downloaded_bytes = 0;
+    esp_err_t ret = image_gen_http_download(&dl_req, &downloaded_bytes, err);
+    if (ret == ESP_OK) {
+        out_result->bytes = downloaded_bytes;
     }
-    if (runtime->remaining_ms) {
-        uint32_t host_ms = runtime->remaining_ms(runtime->execution_ctx, local_ms);
-        if (host_ms < local_ms) {
-            local_ms = host_ms;
-        }
-    }
-    return local_ms;
+    return ret;
 }
 
 /* --- OpenAI Images backend --- */
-
-static esp_err_t build_generations_json(const image_gen_runtime_t *runtime,
-                                        const image_gen_request_t *request,
-                                        char **out_json,
-                                        image_gen_error_t *err)
-{
-    *out_json = NULL;
-    cJSON *body = cJSON_CreateObject();
-    if (!body) {
-        image_gen_error_set(err, "no_memory", "Out of memory building image request");
-        return ESP_ERR_NO_MEM;
-    }
-    bool ok = cJSON_AddStringToObject(body, "model", runtime->model) != NULL &&
-              cJSON_AddStringToObject(body, "prompt", request->prompt) != NULL &&
-              cJSON_AddNumberToObject(body, "n", 1) != NULL;
-    if (ok && request->size) {
-        ok = cJSON_AddStringToObject(body, "size", request->size) != NULL;
-    }
-    if (ok && request->quality) {
-        ok = cJSON_AddStringToObject(body, "quality", request->quality) != NULL;
-    }
-    if (ok && request->format) {
-        ok = cJSON_AddStringToObject(body, "output_format", request->format) != NULL;
-    }
-    if (ok && request->response_format) {
-        ok = cJSON_AddStringToObject(body, "response_format", request->response_format) != NULL;
-    }
-    if (ok && request->background) {
-        ok = cJSON_AddStringToObject(body, "background", request->background) != NULL;
-    }
-    if (ok) {
-        *out_json = cJSON_PrintUnformatted(body);
-        ok = (*out_json != NULL);
-    }
-    cJSON_Delete(body);
-    if (!ok) {
-        image_gen_error_set(err, "no_memory", "Out of memory serializing image request");
-        return ESP_ERR_NO_MEM;
-    }
-    return ESP_OK;
-}
 
 esp_err_t image_gen_openai_execute(const image_gen_runtime_t *runtime,
                                    const image_gen_request_t *request,
@@ -243,8 +220,7 @@ esp_err_t image_gen_openai_execute(const image_gen_runtime_t *runtime,
     char *url = image_gen_join_url(runtime->base_url,
                                    is_edit ? IMAGE_GEN_OPENAI_EDITS_PATH : IMAGE_GEN_OPENAI_GENERATIONS_PATH);
     if (!url) {
-        image_gen_error_set(err, "no_memory", "Out of memory building endpoint URL");
-        return ESP_ERR_NO_MEM;
+        return image_gen_set_oom(err);
     }
 
     char *json_body = NULL;
@@ -255,6 +231,19 @@ esp_err_t image_gen_openai_execute(const image_gen_runtime_t *runtime,
     image_gen_http_post_result_t post_res = {0};
     cJSON *root = NULL;
     esp_err_t ret = ESP_OK;
+
+    const struct {
+        const char *name;
+        const char *value;
+    } opt_fields[] = {
+        {"model", runtime->model},
+        {"prompt", request->prompt},
+        {"size", request->size},
+        {"quality", request->quality},
+        {"output_format", request->format},
+        {"response_format", request->response_format},
+        {"background", request->background},
+    };
 
     if (is_edit) {
         ret = validate_input_file(request->image_path, false, runtime->max_input_bytes,
@@ -272,42 +261,30 @@ esp_err_t image_gen_openai_execute(const image_gen_runtime_t *runtime,
             file_count++;
         }
         fields[field_count++] = (image_gen_form_field_t) {
-            .name = "model", .value = runtime->model
-        };
-        fields[field_count++] = (image_gen_form_field_t) {
-            .name = "prompt", .value = request->prompt
-        };
-        fields[field_count++] = (image_gen_form_field_t) {
             .name = "n", .value = "1"
         };
-        if (request->size) {
-            fields[field_count++] = (image_gen_form_field_t) {
-                .name = "size", .value = request->size
-            };
-        }
-        if (request->quality) {
-            fields[field_count++] = (image_gen_form_field_t) {
-                .name = "quality", .value = request->quality
-            };
-        }
-        if (request->format) {
-            fields[field_count++] = (image_gen_form_field_t) {
-                .name = "output_format", .value = request->format
-            };
-        }
-        if (request->response_format) {
-            fields[field_count++] = (image_gen_form_field_t) {
-                .name = "response_format", .value = request->response_format
-            };
-        }
-        if (request->background) {
-            fields[field_count++] = (image_gen_form_field_t) {
-                .name = "background", .value = request->background
-            };
+        for (size_t i = 0; i < sizeof(opt_fields) / sizeof(opt_fields[0]); ++i) {
+            if (opt_fields[i].value) {
+                fields[field_count++] = (image_gen_form_field_t) {
+                    .name = opt_fields[i].name, .value = opt_fields[i].value
+                };
+            }
         }
     } else {
-        ret = build_generations_json(runtime, request, &json_body, err);
-        if (ret != ESP_OK) {
+        cJSON *body = cJSON_CreateObject();
+        bool ok = body && cJSON_AddNumberToObject(body, "n", 1) != NULL;
+        for (size_t i = 0; ok && i < sizeof(opt_fields) / sizeof(opt_fields[0]); ++i) {
+            if (opt_fields[i].value) {
+                ok = cJSON_AddStringToObject(body, opt_fields[i].name, opt_fields[i].value) != NULL;
+            }
+        }
+        if (ok) {
+            json_body = cJSON_PrintUnformatted(body);
+            ok = (json_body != NULL);
+        }
+        cJSON_Delete(body);
+        if (!ok) {
+            ret = image_gen_set_oom(err);
             goto cleanup;
         }
     }
@@ -330,15 +307,13 @@ esp_err_t image_gen_openai_execute(const image_gen_runtime_t *runtime,
         .on_progress = runtime->on_progress,
         .execution_ctx = runtime->execution_ctx,
     };
-
     ret = image_gen_http_post(&post_req, &post_res, err);
     if (ret != ESP_OK) {
         goto cleanup;
     }
 
-    root = cJSON_ParseWithOpts(post_res.meta_json ? post_res.meta_json : "", NULL, true);
+    root = parse_json_response(post_res.meta_json, err);
     if (!root) {
-        image_gen_error_set(err, "invalid_response", "Failed to parse OpenAI Images response JSON");
         ret = ESP_ERR_INVALID_RESPONSE;
         goto cleanup;
     }
@@ -346,49 +321,33 @@ esp_err_t image_gen_openai_execute(const image_gen_runtime_t *runtime,
     cJSON *data = cJSON_GetObjectItemCaseSensitive(root, "data");
     cJSON *first = cJSON_IsArray(data) ? cJSON_GetArrayItem(data, 0) : NULL;
     if (!cJSON_IsObject(first)) {
-        image_gen_error_set(err, "invalid_response", "OpenAI Images response contains no data entry");
+        image_gen_error_set(err, "invalid_response", "missing data entry");
         ret = ESP_ERR_INVALID_RESPONSE;
         goto cleanup;
     }
 
     cJSON *revised = cJSON_GetObjectItemCaseSensitive(first, "revised_prompt");
-    if (cJSON_IsString(revised) && revised->valuestring && revised->valuestring[0]) {
-        out_result->revised_prompt = strdup(revised->valuestring);
-        if (!out_result->revised_prompt) {
-            image_gen_error_set(err, "no_memory", "Out of memory copying revised_prompt");
-            ret = ESP_ERR_NO_MEM;
+    if (cJSON_IsString(revised)) {
+        ret = copy_revised_prompt(revised->valuestring, out_result, err);
+        if (ret != ESP_OK) {
             goto cleanup;
         }
     }
 
     if (post_res.wrote_b64_file) {
         out_result->bytes = post_res.written_bytes;
-        ret = ESP_OK;
         goto cleanup;
     }
 
     cJSON *download_url = cJSON_GetObjectItemCaseSensitive(first, "url");
     if (!cJSON_IsString(download_url) || !download_url->valuestring || !download_url->valuestring[0]) {
-        image_gen_error_set(err, "invalid_response", "OpenAI Images response contains neither b64_json nor url");
+        image_gen_error_set(err, "invalid_response", "missing b64_json and url");
         ret = ESP_ERR_INVALID_RESPONSE;
         goto cleanup;
     }
 
-    image_gen_http_download_t dl_req = {
-        .url = download_url->valuestring,
-        .temp_output_path = temp_output_path,
-        .max_output_bytes = max_output_bytes,
-        .timeout_ms = timeout_ms,
-        .remaining_ms = runtime->remaining_ms,
-        .stop_requested = runtime->stop_requested,
-        .on_progress = runtime->on_progress,
-        .execution_ctx = runtime->execution_ctx,
-    };
-    size_t downloaded_bytes = 0;
-    ret = image_gen_http_download(&dl_req, &downloaded_bytes, err);
-    if (ret == ESP_OK) {
-        out_result->bytes = downloaded_bytes;
-    }
+    ret = download_image_result(runtime, download_url->valuestring, temp_output_path,
+                                max_output_bytes, timeout_ms, out_result, err);
 
 cleanup:
     cJSON_Delete(root);
@@ -406,8 +365,8 @@ static const char *map_dimensions_to_aspect_ratio(unsigned w, unsigned h)
         return NULL;
     }
     static const struct {
-        unsigned rw;
-        unsigned rh;
+        uint8_t rw;
+        uint8_t rh;
         const char *label;
     } ratios[] = {
         {1, 1, "1:1"},   {16, 9, "16:9"}, {9, 16, "9:16"}, {4, 3, "4:3"},
@@ -415,11 +374,11 @@ static const char *map_dimensions_to_aspect_ratio(unsigned w, unsigned h)
         {5, 4, "5:4"},   {21, 9, "21:9"},
     };
     const char *best = "1:1";
-    double target = (double)w / (double)h;
-    double best_diff = 1e9;
+    float target = (float)w / (float)h;
+    float best_diff = 1e9f;
     for (size_t i = 0; i < sizeof(ratios) / sizeof(ratios[0]); ++i) {
-        double cand = (double)ratios[i].rw / (double)ratios[i].rh;
-        double diff = target > cand ? target - cand : cand - target;
+        float cand = (float)ratios[i].rw / (float)ratios[i].rh;
+        float diff = target > cand ? target - cand : cand - target;
         if (diff < best_diff) {
             best_diff = diff;
             best = ratios[i].label;
@@ -454,16 +413,9 @@ static bool add_gemini_image_config(cJSON *gen_cfg, const char *size)
         return true;
     }
     cJSON *img_cfg = cJSON_AddObjectToObject(gen_cfg, "imageConfig");
-    if (!img_cfg) {
-        return false;
-    }
-    if (aspect && !cJSON_AddStringToObject(img_cfg, "aspectRatio", aspect)) {
-        return false;
-    }
-    if (tier && !cJSON_AddStringToObject(img_cfg, "imageSize", tier)) {
-        return false;
-    }
-    return true;
+    return img_cfg &&
+           (!aspect || cJSON_AddStringToObject(img_cfg, "aspectRatio", aspect) != NULL) &&
+           (!tier || cJSON_AddStringToObject(img_cfg, "imageSize", tier) != NULL);
 }
 
 esp_err_t image_gen_gemini_execute(const image_gen_runtime_t *runtime,
@@ -473,7 +425,7 @@ esp_err_t image_gen_gemini_execute(const image_gen_runtime_t *runtime,
                                    image_gen_error_t *err)
 {
     if (request->mask_path) {
-        image_gen_error_set(err, "unsupported", "Gemini backend does not support separate mask images");
+        image_gen_error_set(err, "unsupported", "mask not supported");
         return ESP_ERR_NOT_SUPPORTED;
     }
 
@@ -484,8 +436,7 @@ esp_err_t image_gen_gemini_execute(const image_gen_runtime_t *runtime,
     char *url = endpoint ? image_gen_join_url(runtime->base_url, endpoint) : NULL;
     free(endpoint);
     if (!url) {
-        image_gen_error_set(err, "no_memory", "Out of memory building Gemini endpoint URL");
-        return ESP_ERR_NO_MEM;
+        return image_gen_set_oom(err);
     }
 
     image_gen_form_file_t input_file = {0};
@@ -512,58 +463,50 @@ esp_err_t image_gen_gemini_execute(const image_gen_runtime_t *runtime,
     cJSON *parts = msg ? cJSON_AddArrayToObject(msg, "parts") : NULL;
     if (!parts) {
         cJSON_Delete(msg);
-        image_gen_error_set(err, "no_memory", "Out of memory building Gemini request");
-        ret = ESP_ERR_NO_MEM;
+        ret = image_gen_set_oom(err);
         goto cleanup;
     }
     cJSON_AddItemToArray(contents, msg);
 
+    bool ok = true;
     if (request->image_path) {
         cJSON *img_part = cJSON_CreateObject();
         cJSON *inline_data = img_part ? cJSON_AddObjectToObject(img_part, "inlineData") : NULL;
-        if (!inline_data ||
-                !cJSON_AddStringToObject(inline_data, "mimeType", input_file.content_type) ||
-                !cJSON_AddStringToObject(inline_data, "data", token)) {
+        ok = inline_data &&
+             cJSON_AddStringToObject(inline_data, "mimeType", input_file.content_type) != NULL &&
+             cJSON_AddStringToObject(inline_data, "data", token) != NULL;
+        if (ok) {
+            cJSON_AddItemToArray(parts, img_part);
+        } else {
             cJSON_Delete(img_part);
-            image_gen_error_set(err, "no_memory", "Out of memory adding Gemini inlineData part");
-            ret = ESP_ERR_NO_MEM;
-            goto cleanup;
         }
-        cJSON_AddItemToArray(parts, img_part);
     }
-
-    cJSON *text_part = cJSON_CreateObject();
-    if (!text_part || !cJSON_AddStringToObject(text_part, "text", request->prompt)) {
-        cJSON_Delete(text_part);
-        image_gen_error_set(err, "no_memory", "Out of memory adding Gemini prompt part");
-        ret = ESP_ERR_NO_MEM;
-        goto cleanup;
+    if (ok) {
+        cJSON *text_part = cJSON_CreateObject();
+        ok = text_part && cJSON_AddStringToObject(text_part, "text", request->prompt) != NULL;
+        if (ok) {
+            cJSON_AddItemToArray(parts, text_part);
+        } else {
+            cJSON_Delete(text_part);
+        }
     }
-    cJSON_AddItemToArray(parts, text_part);
-
-    cJSON *gen_cfg = cJSON_AddObjectToObject(req_root, "generationConfig");
-    cJSON *modalities = gen_cfg ? cJSON_AddArrayToObject(gen_cfg, "responseModalities") : NULL;
-    if (!modalities ||
-            !cJSON_AddItemToArray(modalities, cJSON_CreateString("TEXT")) ||
-            !cJSON_AddItemToArray(modalities, cJSON_CreateString("IMAGE")) ||
-            !add_gemini_image_config(gen_cfg, request->size)) {
-        image_gen_error_set(err, "no_memory", "Out of memory adding Gemini generationConfig");
-        ret = ESP_ERR_NO_MEM;
+    if (ok) {
+        cJSON *gen_cfg = cJSON_AddObjectToObject(req_root, "generationConfig");
+        cJSON *modalities = gen_cfg ? cJSON_AddArrayToObject(gen_cfg, "responseModalities") : NULL;
+        ok = modalities &&
+             cJSON_AddItemToArray(modalities, cJSON_CreateString("TEXT")) &&
+             cJSON_AddItemToArray(modalities, cJSON_CreateString("IMAGE")) &&
+             add_gemini_image_config(gen_cfg, request->size);
+    }
+    if (!ok) {
+        ret = image_gen_set_oom(err);
         goto cleanup;
     }
 
-    if (request->image_path) {
-        ret = split_json_around_token(req_root, token, &json_prefix, &json_suffix, err);
-        if (ret != ESP_OK) {
-            goto cleanup;
-        }
-    } else {
-        json_body = cJSON_PrintUnformatted(req_root);
-        if (!json_body) {
-            image_gen_error_set(err, "no_memory", "Out of memory serializing Gemini request");
-            ret = ESP_ERR_NO_MEM;
-            goto cleanup;
-        }
+    ret = finalize_json_payload(req_root, request->image_path ? token : NULL,
+                                &json_body, &json_prefix, &json_suffix, err);
+    if (ret != ESP_OK) {
+        goto cleanup;
     }
 
     image_gen_http_post_t post_req = {
@@ -586,15 +529,13 @@ esp_err_t image_gen_gemini_execute(const image_gen_runtime_t *runtime,
         .on_progress = runtime->on_progress,
         .execution_ctx = runtime->execution_ctx,
     };
-
     ret = image_gen_http_post(&post_req, &post_res, err);
     if (ret != ESP_OK) {
         goto cleanup;
     }
 
-    resp_root = cJSON_ParseWithOpts(post_res.meta_json ? post_res.meta_json : "", NULL, true);
+    resp_root = parse_json_response(post_res.meta_json, err);
     if (!resp_root) {
-        image_gen_error_set(err, "invalid_response", "Failed to parse Gemini response JSON");
         ret = ESP_ERR_INVALID_RESPONSE;
         goto cleanup;
     }
@@ -620,30 +561,23 @@ esp_err_t image_gen_gemini_execute(const image_gen_runtime_t *runtime,
         cJSON *feedback = cJSON_GetObjectItemCaseSensitive(resp_root, "promptFeedback");
         cJSON *block = cJSON_IsObject(feedback) ? cJSON_GetObjectItemCaseSensitive(feedback, "blockReason") : NULL;
         if (cJSON_IsString(block) && block->valuestring && block->valuestring[0]) {
-            image_gen_error_set(err, "provider_error", "Gemini blocked request: %s", block->valuestring);
+            image_gen_error_set(err, "provider_error", "blocked: %s", block->valuestring);
         } else if (cJSON_IsString(finish) && finish->valuestring && finish->valuestring[0] &&
                    strcmp(finish->valuestring, "STOP") != 0) {
-            image_gen_error_set(err, "provider_error", "Gemini returned no image (finishReason: %s)",
-                                finish->valuestring);
+            image_gen_error_set(err, "provider_error", "no image (%s)", finish->valuestring);
         } else if (text_note) {
-            image_gen_error_set(err, "invalid_response", "Gemini returned text instead of an image: %.160s", text_note);
+            image_gen_error_set(err, "invalid_response", "text only: %.160s", text_note);
         } else {
-            image_gen_error_set(err, "invalid_response", "Gemini response contains no inline image data");
+            image_gen_error_set(err, "invalid_response", "no inline image");
         }
         ret = ESP_ERR_INVALID_RESPONSE;
         goto cleanup;
     }
 
-    if (text_note) {
-        out_result->revised_prompt = strdup(text_note);
-        if (!out_result->revised_prompt) {
-            image_gen_error_set(err, "no_memory", "Out of memory copying Gemini text note");
-            ret = ESP_ERR_NO_MEM;
-            goto cleanup;
-        }
+    ret = copy_revised_prompt(text_note, out_result, err);
+    if (ret == ESP_OK) {
+        out_result->bytes = post_res.written_bytes;
     }
-    out_result->bytes = post_res.written_bytes;
-    ret = ESP_OK;
 
 cleanup:
     cJSON_Delete(resp_root);
@@ -660,26 +594,15 @@ cleanup:
 
 static bool dashscope_uses_async_endpoint(const char *model)
 {
-    if (!model) {
-        return false;
-    }
-    return strncasecmp(model, "wanx", 4) == 0 ||
-           strncasecmp(model, "wan2.1", 6) == 0 ||
-           strncasecmp(model, "wan2.2", 6) == 0 ||
-           strncasecmp(model, "wan2.5", 6) == 0;
+    return model && (strncasecmp(model, "wanx", 4) == 0 ||
+                     strncasecmp(model, "wan2.1", 6) == 0 ||
+                     strncasecmp(model, "wan2.2", 6) == 0 ||
+                     strncasecmp(model, "wan2.5", 6) == 0);
 }
 
 static void normalize_dashscope_size(const char *size, char *out, size_t out_cap)
 {
-    if (!size || !out || out_cap == 0) {
-        return;
-    }
-    size_t len = strlen(size);
-    if (len >= out_cap) {
-        len = out_cap - 1;
-    }
-    memcpy(out, size, len);
-    out[len] = '\0';
+    strlcpy(out, size, out_cap);
     unsigned w = 0, h = 0;
     char sep = 0;
     if (sscanf(out, "%u%c%u", &w, &sep, &h) == 3 && (sep == 'x' || sep == 'X')) {
@@ -689,9 +612,6 @@ static void normalize_dashscope_size(const char *size, char *out, size_t out_cap
 
 static char *normalize_dashscope_base_url(const char *base_url)
 {
-    if (!base_url) {
-        return NULL;
-    }
     size_t len = strlen(base_url);
     while (len > 0 && base_url[len - 1] == '/') {
         len--;
@@ -699,8 +619,7 @@ static char *normalize_dashscope_base_url(const char *base_url)
     static const char suffix[] = "/compatible-mode/v1";
     const size_t suffix_len = sizeof(suffix) - 1;
     if (len >= suffix_len && strncasecmp(base_url + len - suffix_len, suffix, suffix_len) == 0) {
-        size_t prefix_len = len - suffix_len;
-        return image_gen_format("%.*s/api/v1", (int)prefix_len, base_url);
+        return image_gen_format("%.*s/api/v1", (int)(len - suffix_len), base_url);
     }
     return strdup(base_url);
 }
@@ -767,12 +686,13 @@ static esp_err_t poll_sleep_ms(uint32_t ms, int64_t deadline_us, const image_gen
     uint32_t elapsed = 0;
     while (elapsed < ms) {
         if (runtime->stop_requested && runtime->stop_requested(runtime->execution_ctx)) {
-            image_gen_error_set(err, "cancelled", "Image generation cancelled");
+            image_gen_error_set(err, "cancelled", "cancelled");
             return ESP_ERR_INVALID_STATE;
         }
-        uint32_t budget = remaining_budget_ms(deadline_us, runtime, ms - elapsed);
+        uint32_t budget = image_gen_remaining_ms(deadline_us, ms - elapsed, runtime->remaining_ms,
+                                                 runtime->stop_requested, runtime->execution_ctx);
         if (!budget) {
-            image_gen_error_set(err, "timeout", "DashScope task polling deadline exceeded");
+            image_gen_error_set(err, "timeout", "poll timeout");
             return ESP_ERR_TIMEOUT;
         }
         uint32_t step = budget < IMAGE_GEN_DASHSCOPE_POLL_STEP_MS ? budget : IMAGE_GEN_DASHSCOPE_POLL_STEP_MS;
@@ -789,7 +709,7 @@ esp_err_t image_gen_dashscope_execute(const image_gen_runtime_t *runtime,
                                       image_gen_error_t *err)
 {
     if (request->mask_path) {
-        image_gen_error_set(err, "unsupported", "DashScope backend does not support separate mask images");
+        image_gen_error_set(err, "unsupported", "mask not supported");
         return ESP_ERR_NOT_SUPPORTED;
     }
 
@@ -798,16 +718,14 @@ esp_err_t image_gen_dashscope_execute(const image_gen_runtime_t *runtime,
     int64_t deadline_us = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
 
     bool async_mode = dashscope_uses_async_endpoint(runtime->model);
-    const char *path = IMAGE_GEN_DASHSCOPE_MULTIMODAL_PATH;
-    if (async_mode) {
-        path = request->image_path ? IMAGE_GEN_DASHSCOPE_I2I_ASYNC_PATH : IMAGE_GEN_DASHSCOPE_T2I_ASYNC_PATH;
-    }
+    const char *path = async_mode
+                       ? (request->image_path ? IMAGE_GEN_DASHSCOPE_I2I_ASYNC_PATH : IMAGE_GEN_DASHSCOPE_T2I_ASYNC_PATH)
+                       : IMAGE_GEN_DASHSCOPE_MULTIMODAL_PATH;
     char *base_url = normalize_dashscope_base_url(runtime->base_url);
     char *url = base_url ? image_gen_join_url(base_url, path) : NULL;
     if (!url) {
         free(base_url);
-        image_gen_error_set(err, "no_memory", "Out of memory building DashScope endpoint URL");
-        return ESP_ERR_NO_MEM;
+        return image_gen_set_oom(err);
     }
 
     image_gen_form_file_t input_file = {0};
@@ -837,80 +755,61 @@ esp_err_t image_gen_dashscope_execute(const image_gen_runtime_t *runtime,
     req_root = cJSON_CreateObject();
     cJSON *input = req_root ? cJSON_AddObjectToObject(req_root, "input") : NULL;
     cJSON *params = req_root ? cJSON_AddObjectToObject(req_root, "parameters") : NULL;
-    if (!input || !params || !cJSON_AddStringToObject(req_root, "model", runtime->model) ||
-            !cJSON_AddNumberToObject(params, "n", 1)) {
-        image_gen_error_set(err, "no_memory", "Out of memory building DashScope request");
-        ret = ESP_ERR_NO_MEM;
-        goto cleanup;
-    }
+    bool ok = input && params &&
+              cJSON_AddStringToObject(req_root, "model", runtime->model) != NULL &&
+              cJSON_AddNumberToObject(params, "n", 1) != NULL;
 
-    if (request->size) {
-        char norm_size[IMAGE_GEN_MAX_OPTION_BYTES + 1] = {0};
+    if (ok && request->size) {
+        char norm_size[IMAGE_GEN_MAX_OPTION_BYTES + 1];
         normalize_dashscope_size(request->size, norm_size, sizeof(norm_size));
-        if (!cJSON_AddStringToObject(params, "size", norm_size)) {
-            image_gen_error_set(err, "no_memory", "Out of memory adding DashScope size");
-            ret = ESP_ERR_NO_MEM;
-            goto cleanup;
-        }
+        ok = cJSON_AddStringToObject(params, "size", norm_size) != NULL;
     }
 
-    if (async_mode) {
-        if (!cJSON_AddStringToObject(input, "prompt", request->prompt)) {
-            image_gen_error_set(err, "no_memory", "Out of memory adding DashScope prompt");
-            ret = ESP_ERR_NO_MEM;
-            goto cleanup;
-        }
-        if (request->image_path) {
+    if (ok && async_mode) {
+        ok = cJSON_AddStringToObject(input, "prompt", request->prompt) != NULL;
+        if (ok && request->image_path) {
             cJSON *images = cJSON_AddArrayToObject(input, "images");
-            if (!images || !cJSON_AddItemToArray(images, cJSON_CreateString(data_uri))) {
-                image_gen_error_set(err, "no_memory", "Out of memory adding DashScope input image");
-                ret = ESP_ERR_NO_MEM;
-                goto cleanup;
-            }
+            ok = images && cJSON_AddItemToArray(images, cJSON_CreateString(data_uri));
         }
-    } else {
+    } else if (ok) {
         cJSON *messages = cJSON_AddArrayToObject(input, "messages");
         cJSON *msg = messages ? cJSON_CreateObject() : NULL;
         cJSON *content = msg ? cJSON_AddArrayToObject(msg, "content") : NULL;
-        if (!content || !cJSON_AddStringToObject(msg, "role", "user")) {
-            cJSON_Delete(msg);
-            image_gen_error_set(err, "no_memory", "Out of memory adding DashScope message");
-            ret = ESP_ERR_NO_MEM;
-            goto cleanup;
-        }
-        cJSON_AddItemToArray(messages, msg);
-        if (request->image_path) {
-            cJSON *img_item = cJSON_CreateObject();
-            if (!img_item || !cJSON_AddStringToObject(img_item, "image", data_uri)) {
-                cJSON_Delete(img_item);
-                image_gen_error_set(err, "no_memory", "Out of memory adding DashScope image item");
-                ret = ESP_ERR_NO_MEM;
-                goto cleanup;
+        ok = content && cJSON_AddStringToObject(msg, "role", "user") != NULL;
+        if (ok) {
+            cJSON_AddItemToArray(messages, msg);
+            if (request->image_path) {
+                cJSON *img_item = cJSON_CreateObject();
+                ok = img_item && cJSON_AddStringToObject(img_item, "image", data_uri) != NULL;
+                if (ok) {
+                    cJSON_AddItemToArray(content, img_item);
+                } else {
+                    cJSON_Delete(img_item);
+                }
             }
-            cJSON_AddItemToArray(content, img_item);
+            if (ok) {
+                cJSON *text_item = cJSON_CreateObject();
+                ok = text_item && cJSON_AddStringToObject(text_item, "text", request->prompt) != NULL;
+                if (ok) {
+                    cJSON_AddItemToArray(content, text_item);
+                } else {
+                    cJSON_Delete(text_item);
+                }
+            }
+        } else {
+            cJSON_Delete(msg);
         }
-        cJSON *text_item = cJSON_CreateObject();
-        if (!text_item || !cJSON_AddStringToObject(text_item, "text", request->prompt)) {
-            cJSON_Delete(text_item);
-            image_gen_error_set(err, "no_memory", "Out of memory adding DashScope text item");
-            ret = ESP_ERR_NO_MEM;
-            goto cleanup;
-        }
-        cJSON_AddItemToArray(content, text_item);
     }
 
-    if (request->image_path) {
-        ret = split_json_around_token(req_root, token, &json_prefix, &json_suffix, err);
-        if (ret != ESP_OK) {
-            goto cleanup;
-        }
-    } else {
-        json_body = cJSON_PrintUnformatted(req_root);
-        if (!json_body) {
-            image_gen_error_set(err, "no_memory", "Out of memory serializing DashScope request");
-            ret = ESP_ERR_NO_MEM;
-            goto cleanup;
-        }
+    if (!ok) {
+        ret = image_gen_set_oom(err);
+        goto cleanup;
+    }
+
+    ret = finalize_json_payload(req_root, request->image_path ? token : NULL,
+                                &json_body, &json_prefix, &json_suffix, err);
+    if (ret != ESP_OK) {
+        goto cleanup;
     }
 
     static const image_gen_http_header_t async_headers[] = {
@@ -927,20 +826,19 @@ esp_err_t image_gen_dashscope_execute(const image_gen_runtime_t *runtime,
         .json_file_path = request->image_path ? input_file.file_path : NULL,
         .json_file_size = input_file.file_size,
         .json_suffix = json_suffix,
-        .timeout_ms = remaining_budget_ms(deadline_us, runtime, timeout_ms),
+        .timeout_ms = image_gen_remaining_ms(deadline_us, timeout_ms, runtime->remaining_ms,
+                                             runtime->stop_requested, runtime->execution_ctx),
         .remaining_ms = runtime->remaining_ms,
         .stop_requested = runtime->stop_requested,
         .execution_ctx = runtime->execution_ctx,
     };
-
     ret = image_gen_http_post(&post_req, &post_res, err);
     if (ret != ESP_OK) {
         goto cleanup;
     }
 
-    resp_root = cJSON_ParseWithOpts(post_res.meta_json ? post_res.meta_json : "", NULL, true);
+    resp_root = parse_json_response(post_res.meta_json, err);
     if (!resp_root) {
-        image_gen_error_set(err, "invalid_response", "Failed to parse DashScope response JSON");
         ret = ESP_ERR_INVALID_RESPONSE;
         goto cleanup;
     }
@@ -952,7 +850,7 @@ esp_err_t image_gen_dashscope_execute(const image_gen_runtime_t *runtime,
     if (!img_url) {
         cJSON *task_id = cJSON_IsObject(output) ? cJSON_GetObjectItemCaseSensitive(output, "task_id") : NULL;
         if (!cJSON_IsString(task_id) || !task_id_is_safe(task_id->valuestring)) {
-            image_gen_error_set(err, "invalid_response", "DashScope response contains neither image URL nor task_id");
+            image_gen_error_set(err, "invalid_response", "missing image URL or task_id");
             ret = ESP_ERR_INVALID_RESPONSE;
             goto cleanup;
         }
@@ -960,8 +858,7 @@ esp_err_t image_gen_dashscope_execute(const image_gen_runtime_t *runtime,
         poll_url = task_path ? image_gen_join_url(base_url, task_path) : NULL;
         free(task_path);
         if (!poll_url) {
-            image_gen_error_set(err, "no_memory", "Out of memory building DashScope task poll URL");
-            ret = ESP_ERR_NO_MEM;
+            ret = image_gen_set_oom(err);
             goto cleanup;
         }
 
@@ -971,7 +868,6 @@ esp_err_t image_gen_dashscope_execute(const image_gen_runtime_t *runtime,
             if (ret != ESP_OK) {
                 goto cleanup;
             }
-
             free(poll_json);
             poll_json = NULL;
             cJSON_Delete(poll_root);
@@ -981,7 +877,8 @@ esp_err_t image_gen_dashscope_execute(const image_gen_runtime_t *runtime,
                 .url = poll_url,
                 .api_key = runtime->api_key,
                 .auth_type = runtime->auth_type,
-                .timeout_ms = remaining_budget_ms(deadline_us, runtime, timeout_ms),
+                .timeout_ms = image_gen_remaining_ms(deadline_us, timeout_ms, runtime->remaining_ms,
+                                                     runtime->stop_requested, runtime->execution_ctx),
                 .remaining_ms = runtime->remaining_ms,
                 .stop_requested = runtime->stop_requested,
                 .execution_ctx = runtime->execution_ctx,
@@ -991,13 +888,12 @@ esp_err_t image_gen_dashscope_execute(const image_gen_runtime_t *runtime,
             if (ret != ESP_OK) {
                 goto cleanup;
             }
-
-            poll_root = cJSON_ParseWithOpts(poll_json, NULL, true);
+            poll_root = parse_json_response(poll_json, err);
             if (!poll_root) {
-                image_gen_error_set(err, "invalid_response", "Failed to parse DashScope task status JSON");
                 ret = ESP_ERR_INVALID_RESPONSE;
                 goto cleanup;
             }
+
             cJSON *poll_out = cJSON_GetObjectItemCaseSensitive(poll_root, "output");
             cJSON *st = cJSON_IsObject(poll_out) ? cJSON_GetObjectItemCaseSensitive(poll_out, "task_status") : NULL;
             const char *status_str = (cJSON_IsString(st) && st->valuestring) ? st->valuestring : "";
@@ -1009,7 +905,7 @@ esp_err_t image_gen_dashscope_execute(const image_gen_runtime_t *runtime,
             if (strcmp(status_str, "SUCCEEDED") == 0) {
                 img_url = extract_dashscope_image_url(poll_out, &actual_prompt);
                 if (!img_url) {
-                    image_gen_error_set(err, "invalid_response", "DashScope succeeded without image URL");
+                    image_gen_error_set(err, "invalid_response", "missing image URL");
                     ret = ESP_ERR_INVALID_RESPONSE;
                     goto cleanup;
                 }
@@ -1017,64 +913,44 @@ esp_err_t image_gen_dashscope_execute(const image_gen_runtime_t *runtime,
             }
             cJSON *msg = cJSON_IsObject(poll_out) ? cJSON_GetObjectItemCaseSensitive(poll_out, "message") : NULL;
             cJSON *code = cJSON_IsObject(poll_out) ? cJSON_GetObjectItemCaseSensitive(poll_out, "code") : NULL;
-            if (cJSON_IsString(msg) && msg->valuestring && msg->valuestring[0]) {
-                image_gen_error_set(err, "provider_error", "DashScope task %s: %s",
-                                    status_str[0] ? status_str : "FAILED", msg->valuestring);
-            } else if (cJSON_IsString(code) && code->valuestring && code->valuestring[0]) {
-                image_gen_error_set(err, "provider_error", "DashScope task %s: %s",
-                                    status_str[0] ? status_str : "FAILED", code->valuestring);
+            const char *detail = (cJSON_IsString(msg) && msg->valuestring && msg->valuestring[0]) ? msg->valuestring
+                                 : (cJSON_IsString(code) && code->valuestring && code->valuestring[0]) ? code->valuestring : NULL;
+            if (detail) {
+                image_gen_error_set(err, "provider_error", "task %s: %s", status_str[0] ? status_str : "FAILED", detail);
             } else {
-                image_gen_error_set(err, "provider_error", "DashScope task ended with status %s",
-                                    status_str[0] ? status_str : "UNKNOWN");
+                image_gen_error_set(err, "provider_error", "task %s", status_str[0] ? status_str : "UNKNOWN");
             }
             ret = ESP_FAIL;
             goto cleanup;
         }
     }
 
-    if (actual_prompt && actual_prompt[0]) {
-        out_result->revised_prompt = strdup(actual_prompt);
-        if (!out_result->revised_prompt) {
-            image_gen_error_set(err, "no_memory", "Out of memory copying DashScope actual_prompt");
-            ret = ESP_ERR_NO_MEM;
-            goto cleanup;
-        }
+    ret = copy_revised_prompt(actual_prompt, out_result, err);
+    if (ret != ESP_OK) {
+        goto cleanup;
     }
 
     download_url = strdup(img_url);
     if (!download_url) {
-        image_gen_error_set(err, "no_memory", "Out of memory copying DashScope image URL");
-        ret = ESP_ERR_NO_MEM;
+        ret = image_gen_set_oom(err);
         goto cleanup;
     }
 
-    uint32_t dl_budget = remaining_budget_ms(deadline_us, runtime, timeout_ms);
+    uint32_t dl_budget = image_gen_remaining_ms(deadline_us, timeout_ms, runtime->remaining_ms,
+                                                runtime->stop_requested, runtime->execution_ctx);
     if (!dl_budget) {
         if (runtime->stop_requested && runtime->stop_requested(runtime->execution_ctx)) {
-            image_gen_error_set(err, "cancelled", "Image generation cancelled");
+            image_gen_error_set(err, "cancelled", "cancelled");
             ret = ESP_ERR_INVALID_STATE;
         } else {
-            image_gen_error_set(err, "timeout", "Image download deadline exceeded");
+            image_gen_error_set(err, "timeout", "deadline exceeded");
             ret = ESP_ERR_TIMEOUT;
         }
         goto cleanup;
     }
 
-    image_gen_http_download_t dl_req = {
-        .url = download_url,
-        .temp_output_path = temp_output_path,
-        .max_output_bytes = max_output_bytes,
-        .timeout_ms = dl_budget,
-        .remaining_ms = runtime->remaining_ms,
-        .stop_requested = runtime->stop_requested,
-        .on_progress = runtime->on_progress,
-        .execution_ctx = runtime->execution_ctx,
-    };
-    size_t downloaded_bytes = 0;
-    ret = image_gen_http_download(&dl_req, &downloaded_bytes, err);
-    if (ret == ESP_OK) {
-        out_result->bytes = downloaded_bytes;
-    }
+    ret = download_image_result(runtime, download_url, temp_output_path,
+                                max_output_bytes, dl_budget, out_result, err);
 
 cleanup:
     free(download_url);

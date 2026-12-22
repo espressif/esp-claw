@@ -14,15 +14,11 @@
 
 #include "cJSON.h"
 #include "claw_utils_file.h"
-#include "esp_check.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
-#include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "mbedtls/base64.h"
-
-static const char *TAG = "image_gen_http";
 
 #define IMAGE_GEN_HTTP_IO_CHUNK_BYTES        4096U
 #define IMAGE_GEN_HTTP_MAX_META_JSON_BYTES   (64U * 1024U)
@@ -31,66 +27,187 @@ static const char *TAG = "image_gen_http";
 #define IMAGE_GEN_HTTP_MAX_URL_BYTES         4096U
 #define IMAGE_GEN_B64_DECODE_IN_BYTES        1024U
 #define IMAGE_GEN_B64_DECODE_OUT_BYTES       768U
+#define IMAGE_GEN_B64_ENCODE_IN_BYTES        3072U /* Multiple of 3 avoids intermediate '=' padding */
+#define IMAGE_GEN_B64_ENCODE_OUT_BYTES       4097U
 
-/* --- Deadline and auth helpers --- */
+/* --- Shared deadline, auth, and HTTP client helpers --- */
 
-static uint32_t compute_remaining_ms(int64_t deadline_us,
-                                     uint32_t max_timeout_ms,
-                                     uint32_t (*remaining_fn)(void *ctx, uint32_t maximum),
-                                     bool (*stop_fn)(void *ctx),
-                                     void *ctx)
+typedef struct {
+    uint32_t max_ms;
+    int64_t deadline_us;
+    uint32_t (*remaining_ms)(void *ctx, uint32_t maximum);
+    bool (*stop_requested)(void *ctx);
+    void *ctx;
+} http_budget_t;
+
+typedef struct {
+    const char *url;
+    esp_http_client_method_t method;
+    const char *auth_type;
+    const char *api_key;
+    const char *api_key_header_name;
+    const char *content_type;
+    const image_gen_http_header_t *extra_headers;
+    size_t extra_header_count;
+    http_event_handle_cb event_handler;
+    void *user_data;
+    int write_len;
+    bool tx_buffer;
+} http_open_opts_t;
+
+static esp_err_t http_budget_fail(const http_budget_t *b, image_gen_error_t *err)
 {
-    if (stop_fn && stop_fn(ctx)) {
-        return 0;
-    }
-    int64_t left_us = deadline_us - esp_timer_get_time();
-    if (left_us <= 0) {
-        return 0;
-    }
-    uint32_t local_ms = (uint32_t)((left_us + 999) / 1000);
-    if (local_ms > max_timeout_ms) {
-        local_ms = max_timeout_ms;
-    }
-    if (remaining_fn) {
-        uint32_t host_ms = remaining_fn(ctx, local_ms);
-        if (host_ms < local_ms) {
-            local_ms = host_ms;
-        }
-    }
-    return local_ms;
-}
-
-static esp_err_t set_deadline_or_cancel_error(image_gen_error_t *err,
-                                              bool (*stop_fn)(void *ctx),
-                                              void *ctx,
-                                              const char *timeout_msg)
-{
-    if (stop_fn && stop_fn(ctx)) {
-        image_gen_error_set(err, "cancelled", "Image generation cancelled");
+    if (b->stop_requested && b->stop_requested(b->ctx)) {
+        image_gen_error_set(err, "cancelled", "cancelled");
         return ESP_ERR_INVALID_STATE;
     }
-    image_gen_error_set(err, "timeout", "%s", timeout_msg);
+    image_gen_error_set(err, "timeout", "deadline exceeded");
     return ESP_ERR_TIMEOUT;
 }
 
-static char *build_auth_header(const char *auth_type, const char *api_key)
+static esp_err_t http_budget_init(http_budget_t *b,
+                                  uint32_t timeout_ms,
+                                  uint32_t (*remaining_ms)(void *ctx, uint32_t maximum),
+                                  bool (*stop_requested)(void *ctx),
+                                  void *ctx,
+                                  uint32_t *out_initial_ms,
+                                  image_gen_error_t *err)
 {
-    const char *kind = (auth_type && auth_type[0]) ? auth_type : "bearer";
-    if (!api_key || !api_key[0] || strcmp(kind, "none") == 0) {
-        return NULL;
+    b->max_ms = timeout_ms;
+    b->remaining_ms = remaining_ms;
+    b->stop_requested = stop_requested;
+    b->ctx = ctx;
+    uint32_t initial_ms = remaining_ms ? remaining_ms(ctx, timeout_ms) : timeout_ms;
+    if (!initial_ms || (stop_requested && stop_requested(ctx))) {
+        return http_budget_fail(b, err);
     }
-    if (strcmp(kind, "api-key") == 0) {
-        return strdup(api_key);
-    }
-    return image_gen_format("Bearer %s", api_key);
+    b->deadline_us = esp_timer_get_time() + (int64_t)initial_ms * 1000;
+    *out_initial_ms = initial_ms;
+    return ESP_OK;
 }
 
-static const char *auth_header_name(const char *auth_type, const char *api_key_header_name)
+static uint32_t http_budget_left(const http_budget_t *b, image_gen_error_t *err)
 {
-    if (auth_type && strcmp(auth_type, "api-key") == 0) {
-        return (api_key_header_name && api_key_header_name[0]) ? api_key_header_name : "X-API-Key";
+    uint32_t rem = image_gen_remaining_ms(b->deadline_us, b->max_ms, b->remaining_ms, b->stop_requested, b->ctx);
+    if (!rem) {
+        (void)http_budget_fail(b, err);
     }
-    return "Authorization";
+    return rem;
+}
+
+static void http_close_client(esp_http_client_handle_t *client)
+{
+    if (client && *client) {
+        esp_http_client_close(*client);
+        esp_http_client_cleanup(*client);
+        *client = NULL;
+    }
+}
+
+static esp_err_t file_sync_close(FILE **file, image_gen_error_t *err)
+{
+    if (!file || !*file) {
+        return ESP_OK;
+    }
+    FILE *f = *file;
+    *file = NULL;
+    int flush_rc = fflush(f);
+    int sync_rc = (flush_rc == 0) ? fsync(fileno(f)) : -1;
+    int close_rc = fclose(f);
+    if (flush_rc != 0 || sync_rc != 0 || close_rc != 0) {
+        image_gen_error_set(err, "write_failed", "file flush failed");
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+static esp_err_t http_client_open_req(const http_open_opts_t *opts,
+                                      uint32_t timeout_ms,
+                                      esp_http_client_handle_t *out_client,
+                                      image_gen_error_t *err)
+{
+    *out_client = NULL;
+    esp_http_client_config_t *cfg = calloc(1, sizeof(*cfg));
+    if (!cfg) {
+        return image_gen_set_oom(err);
+    }
+    cfg->url = opts->url;
+    cfg->timeout_ms = (int)timeout_ms;
+    cfg->disable_auto_redirect = true;
+    cfg->buffer_size = IMAGE_GEN_HTTP_IO_CHUNK_BYTES;
+    if (opts->tx_buffer) {
+        cfg->buffer_size_tx = IMAGE_GEN_HTTP_IO_CHUNK_BYTES;
+    }
+    cfg->keep_alive_enable = false;
+    cfg->crt_bundle_attach = esp_crt_bundle_attach;
+    cfg->event_handler = opts->event_handler;
+    cfg->user_data = opts->user_data;
+
+    esp_http_client_handle_t client = esp_http_client_init(cfg);
+    free(cfg);
+    if (!client) {
+        image_gen_error_set(err, "transport_error", "HTTP init failed");
+        return ESP_FAIL;
+    }
+
+    char *auth_val = NULL;
+    esp_err_t ret = esp_http_client_set_method(client, opts->method);
+    if (ret == ESP_OK && opts->content_type) {
+        ret = esp_http_client_set_header(client, "Content-Type", opts->content_type);
+    }
+    if (ret == ESP_OK && opts->api_key && opts->api_key[0]) {
+        const char *kind = (opts->auth_type && opts->auth_type[0]) ? opts->auth_type : "bearer";
+        if (strcmp(kind, "none") != 0) {
+            bool is_api_key = (strcmp(kind, "api-key") == 0);
+            auth_val = is_api_key ? strdup(opts->api_key) : image_gen_format("Bearer %s", opts->api_key);
+            if (!auth_val) {
+                ret = image_gen_set_oom(err);
+            } else {
+                const char *hdr = is_api_key
+                                  ? ((opts->api_key_header_name && opts->api_key_header_name[0])
+                                     ? opts->api_key_header_name : "X-API-Key")
+                                  : "Authorization";
+                ret = esp_http_client_set_header(client, hdr, auth_val);
+            }
+        }
+    }
+    for (size_t i = 0; ret == ESP_OK && i < opts->extra_header_count; ++i) {
+        if (opts->extra_headers[i].name && opts->extra_headers[i].value) {
+            ret = esp_http_client_set_header(client, opts->extra_headers[i].name, opts->extra_headers[i].value);
+        }
+    }
+    free(auth_val);
+    if (ret == ESP_OK) {
+        ret = esp_http_client_open(client, opts->write_len);
+    }
+    if (ret != ESP_OK) {
+        esp_http_client_cleanup(client);
+        image_gen_error_set(err, "transport_error", "HTTP connect failed: %s", esp_err_to_name(ret));
+        return ret;
+    }
+    *out_client = client;
+    return ESP_OK;
+}
+
+static esp_err_t http_read_chunk(esp_http_client_handle_t client,
+                                 char *read_buf,
+                                 const http_budget_t *budget,
+                                 int *out_len,
+                                 image_gen_error_t *err)
+{
+    uint32_t rem = http_budget_left(budget, err);
+    if (!rem) {
+        return (budget->stop_requested && budget->stop_requested(budget->ctx))
+               ? ESP_ERR_INVALID_STATE : ESP_ERR_TIMEOUT;
+    }
+    esp_http_client_set_timeout_ms(client, (int)rem);
+    int n = esp_http_client_read(client, read_buf, IMAGE_GEN_HTTP_IO_CHUNK_BYTES);
+    if (n < 0) {
+        image_gen_error_set(err, "transport_error", "HTTP read failed");
+        return ESP_FAIL;
+    }
+    *out_len = n;
+    return ESP_OK;
 }
 
 static void set_http_provider_error(image_gen_error_t *err, const char *body, int status_code)
@@ -174,7 +291,42 @@ static void small_buf_free(small_buf_t *buf)
     memset(buf, 0, sizeof(*buf));
 }
 
-/* --- Streaming JSON + base64 decoder for OpenAI Images responses --- */
+static esp_err_t http_read_error_body(esp_http_client_handle_t client,
+                                      char *read_buf,
+                                      const http_budget_t *budget,
+                                      int status,
+                                      image_gen_error_t *err)
+{
+    small_buf_t body = {0};
+    if (small_buf_init(&body, 512, IMAGE_GEN_HTTP_MAX_ERROR_BODY_BYTES) != ESP_OK) {
+        return image_gen_set_oom(err);
+    }
+    for (;;) {
+        uint32_t rem = http_budget_left(budget, err);
+        if (!rem) {
+            small_buf_free(&body);
+            return (budget->stop_requested && budget->stop_requested(budget->ctx))
+                   ? ESP_ERR_INVALID_STATE : ESP_ERR_TIMEOUT;
+        }
+        esp_http_client_set_timeout_ms(client, (int)rem);
+        int n = esp_http_client_read(client, read_buf, IMAGE_GEN_HTTP_IO_CHUNK_BYTES);
+        if (n <= 0) {
+            break;
+        }
+        if (body.len < body.limit - 1) {
+            size_t keep = (size_t)n;
+            if (keep > body.limit - 1 - body.len) {
+                keep = body.limit - 1 - body.len;
+            }
+            (void)small_buf_append(&body, read_buf, keep);
+        }
+    }
+    set_http_provider_error(err, body.data, status);
+    small_buf_free(&body);
+    return ESP_FAIL;
+}
+
+/* --- Streaming JSON + base64 decoder --- */
 
 typedef enum {
     JSON_SCAN_NORMAL = 0,
@@ -200,8 +352,8 @@ typedef struct {
     bool b64_seen;
     bool b64_streamed;
     bool b64_closed;
-    bool b64_skip;          /* Extra base64 entries beyond the first are ignored */
-    bool b64_pad_seen;      /* No non-padding base64 characters allowed after '=' */
+    bool b64_skip;
+    bool b64_pad_seen;
     const char *temp_path;
     FILE *file;
     size_t max_output_bytes;
@@ -212,7 +364,7 @@ typedef struct {
     size_t b64_len;
     esp_err_t error;
     const char *error_code;
-    char *error_message;
+    const char *error_message;
 } b64_json_stream_t;
 
 static void b64_stream_fail(b64_json_stream_t *s, esp_err_t err, const char *code, const char *msg)
@@ -220,7 +372,7 @@ static void b64_stream_fail(b64_json_stream_t *s, esp_err_t err, const char *cod
     if (s->error == ESP_OK) {
         s->error = err;
         s->error_code = code;
-        s->error_message = msg ? strdup(msg) : NULL;
+        s->error_message = msg;
     }
 }
 
@@ -234,7 +386,7 @@ static void b64_stream_flush_quads(b64_json_stream_t *s, bool final)
         return;
     }
     if (final && (to_decode % 4U) == 1U) {
-        b64_stream_fail(s, ESP_ERR_INVALID_RESPONSE, "invalid_response", "Invalid base64 image length");
+        b64_stream_fail(s, ESP_ERR_INVALID_RESPONSE, "invalid_response", "invalid base64 length");
         return;
     }
     /* Pad final 2- or 3-byte remainder if a provider omits trailing '=' characters. */
@@ -246,25 +398,24 @@ static void b64_stream_flush_quads(b64_json_stream_t *s, bool final)
     }
     uint8_t decoded[IMAGE_GEN_B64_DECODE_OUT_BYTES];
     size_t out_len = 0;
-    int rc = mbedtls_base64_decode(decoded, sizeof(decoded), &out_len, s->b64_buf, to_decode);
-    if (rc != 0) {
-        b64_stream_fail(s, ESP_ERR_INVALID_RESPONSE, "invalid_response", "Failed to decode base64 image payload");
+    if (mbedtls_base64_decode(decoded, sizeof(decoded), &out_len, s->b64_buf, to_decode) != 0) {
+        b64_stream_fail(s, ESP_ERR_INVALID_RESPONSE, "invalid_response", "base64 decode failed");
         return;
     }
     if (out_len > s->max_output_bytes - s->written_bytes) {
-        b64_stream_fail(s, ESP_ERR_INVALID_SIZE, "too_large", "Generated image exceeds max_bytes limit");
+        b64_stream_fail(s, ESP_ERR_INVALID_SIZE, "too_large", "image exceeds max_bytes");
         return;
     }
     if (out_len > 0) {
         if (!s->file) {
             s->file = claw_utils_file_create_exclusive(s->temp_path);
             if (!s->file) {
-                b64_stream_fail(s, ESP_FAIL, "write_failed", "Failed to open temporary image output file");
+                b64_stream_fail(s, ESP_FAIL, "write_failed", "open temp file failed");
                 return;
             }
         }
         if (fwrite(decoded, 1, out_len, s->file) != out_len) {
-            b64_stream_fail(s, ESP_FAIL, "write_failed", "Failed to write decoded image data");
+            b64_stream_fail(s, ESP_FAIL, "write_failed", "write image failed");
             return;
         }
         s->written_bytes += out_len;
@@ -281,16 +432,13 @@ static void b64_stream_flush_quads(b64_json_stream_t *s, bool final)
 
 static void b64_stream_push_char(b64_json_stream_t *s, uint8_t ch)
 {
-    if (s->b64_skip || s->error != ESP_OK) {
-        return;
-    }
-    if (ch == ' ' || ch == '\r' || ch == '\n' || ch == '\t') {
+    if (s->b64_skip || s->error != ESP_OK || ch == ' ' || ch == '\r' || ch == '\n' || ch == '\t') {
         return;
     }
     if (ch == '=') {
         s->b64_pad_seen = true;
     } else if (s->b64_pad_seen) {
-        b64_stream_fail(s, ESP_ERR_INVALID_RESPONSE, "invalid_response", "Unexpected base64 data after padding");
+        b64_stream_fail(s, ESP_ERR_INVALID_RESPONSE, "invalid_response", "invalid base64 padding");
         return;
     }
     s->b64_buf[s->b64_len++] = ch;
@@ -307,8 +455,7 @@ static void b64_stream_meta_char(b64_json_stream_t *s, char c)
     esp_err_t err = small_buf_append(&s->meta, &c, 1);
     if (err != ESP_OK) {
         b64_stream_fail(s, err, err == ESP_ERR_NO_MEM ? "no_memory" : "invalid_response",
-                        err == ESP_ERR_NO_MEM ? "Out of memory buffering provider response" :
-                        "Provider JSON metadata exceeds size limit");
+                        err == ESP_ERR_NO_MEM ? "out of memory" : "metadata exceeds limit");
     }
 }
 
@@ -322,12 +469,23 @@ static bool key_equals(const b64_json_stream_t *s, const char *lit, size_t len)
     return !s->key_overflow && s->key_len == len && memcmp(s->key_buf, lit, len) == 0;
 }
 
+static void track_inline_brace(b64_json_stream_t *s, char c)
+{
+    if (s->inline_depth > 0) {
+        if (c == '{') {
+            s->inline_depth++;
+        } else if (c == '}') {
+            s->inline_depth--;
+        }
+    }
+}
+
 static void b64_stream_feed(b64_json_stream_t *s, const char *data, size_t len)
 {
     for (size_t i = 0; i < len && s->error == ESP_OK; ++i) {
         char c = data[i];
         if (c == '\0') {
-            b64_stream_fail(s, ESP_ERR_INVALID_RESPONSE, "invalid_response", "Embedded NUL byte in provider response");
+            b64_stream_fail(s, ESP_ERR_INVALID_RESPONSE, "invalid_response", "embedded NUL byte");
             break;
         }
         if (!s->target_key) {
@@ -341,12 +499,8 @@ static void b64_stream_feed(b64_json_stream_t *s, const char *data, size_t len)
                 s->state = JSON_SCAN_STRING;
                 s->key_len = 0;
                 s->key_overflow = false;
-            } else if (s->inline_depth > 0) {
-                if (c == '{') {
-                    s->inline_depth++;
-                } else if (c == '}') {
-                    s->inline_depth--;
-                }
+            } else {
+                track_inline_brace(s, c);
             }
             break;
 
@@ -392,13 +546,7 @@ static void b64_stream_feed(b64_json_stream_t *s, const char *data, size_t len)
                     s->key_len = 0;
                     s->key_overflow = false;
                 } else {
-                    if (s->inline_depth > 0) {
-                        if (c == '{') {
-                            s->inline_depth++;
-                        } else if (c == '}') {
-                            s->inline_depth--;
-                        }
-                    }
+                    track_inline_brace(s, c);
                     s->state = JSON_SCAN_NORMAL;
                 }
             }
@@ -422,7 +570,7 @@ static void b64_stream_feed(b64_json_stream_t *s, const char *data, size_t len)
                     }
                 }
             } else if (c == '"') {
-                /* Replace the base64 string contents with "" in meta while streaming to file. */
+                /* Replace base64 string contents with "" in meta while streaming to file. */
                 s->b64_skip = s->b64_seen;
                 s->b64_seen = true;
                 s->b64_streamed = true;
@@ -430,13 +578,7 @@ static void b64_stream_feed(b64_json_stream_t *s, const char *data, size_t len)
                 s->b64_len = 0;
                 s->state = JSON_SCAN_B64_VALUE;
             } else if (!is_json_ws(c)) {
-                if (s->inline_depth > 0) {
-                    if (c == '{') {
-                        s->inline_depth++;
-                    } else if (c == '}') {
-                        s->inline_depth--;
-                    }
-                }
+                track_inline_brace(s, c);
                 s->state = JSON_SCAN_NORMAL;
             }
             break;
@@ -459,11 +601,8 @@ static void b64_stream_feed(b64_json_stream_t *s, const char *data, size_t len)
         case JSON_SCAN_B64_ESC:
             if (c == '/') {
                 b64_stream_push_char(s, '/');
-            } else if (c == 'n' || c == 'r' || c == 't') {
-                /* Ignore escaped whitespace inside base64 payload */
-            } else {
-                b64_stream_fail(s, ESP_ERR_INVALID_RESPONSE, "invalid_response",
-                                "Unexpected escape sequence inside b64_json payload");
+            } else if (c != 'n' && c != 'r' && c != 't') {
+                b64_stream_fail(s, ESP_ERR_INVALID_RESPONSE, "invalid_response", "invalid base64 escape");
             }
             s->state = JSON_SCAN_B64_VALUE;
             break;
@@ -471,19 +610,19 @@ static void b64_stream_feed(b64_json_stream_t *s, const char *data, size_t len)
     }
 }
 
-static esp_err_t b64_stream_finish(b64_json_stream_t *s)
+static esp_err_t b64_stream_finish(b64_json_stream_t *s, image_gen_error_t *err)
 {
     if (s->file) {
-        int flush_rc = fflush(s->file);
-        int sync_rc = (flush_rc == 0) ? fsync(fileno(s->file)) : -1;
-        int close_rc = fclose(s->file);
-        s->file = NULL;
-        if (s->error == ESP_OK && (flush_rc != 0 || sync_rc != 0 || close_rc != 0)) {
-            b64_stream_fail(s, ESP_FAIL, "write_failed", "Failed to flush generated image file");
+        esp_err_t flush_err = file_sync_close(&s->file, err);
+        if (s->error == ESP_OK && flush_err != ESP_OK) {
+            return flush_err;
         }
     }
     if (s->error == ESP_OK && s->b64_streamed && (!s->b64_closed || s->written_bytes == 0)) {
-        b64_stream_fail(s, ESP_ERR_INVALID_RESPONSE, "invalid_response", "Truncated or empty b64_json image payload");
+        b64_stream_fail(s, ESP_ERR_INVALID_RESPONSE, "invalid_response", "empty or truncated base64");
+    }
+    if (s->error != ESP_OK) {
+        image_gen_error_set(err, s->error_code, "%s", s->error_message ? s->error_message : "stream decode failed");
     }
     return s->error;
 }
@@ -495,8 +634,6 @@ static void b64_stream_cleanup(b64_json_stream_t *s)
         s->file = NULL;
     }
     small_buf_free(&s->meta);
-    free(s->error_message);
-    s->error_message = NULL;
 }
 
 /* --- Streaming write helpers --- */
@@ -504,17 +641,15 @@ static void b64_stream_cleanup(b64_json_stream_t *s)
 static esp_err_t write_all_http(esp_http_client_handle_t client,
                                 const char *data,
                                 size_t len,
-                                int64_t deadline_us,
-                                const image_gen_http_post_t *req,
+                                const http_budget_t *budget,
                                 image_gen_error_t *err)
 {
     size_t sent = 0;
     while (sent < len) {
-        uint32_t rem = compute_remaining_ms(deadline_us, req->timeout_ms, req->remaining_ms,
-                                            req->stop_requested, req->execution_ctx);
+        uint32_t rem = http_budget_left(budget, err);
         if (!rem) {
-            return set_deadline_or_cancel_error(err, req->stop_requested, req->execution_ctx,
-                                                "HTTP request deadline exceeded");
+            return (budget->stop_requested && budget->stop_requested(budget->ctx))
+                   ? ESP_ERR_INVALID_STATE : ESP_ERR_TIMEOUT;
         }
         esp_http_client_set_timeout_ms(client, (int)rem);
         size_t chunk = len - sent;
@@ -523,7 +658,7 @@ static esp_err_t write_all_http(esp_http_client_handle_t client,
         }
         int written = esp_http_client_write(client, data + sent, (int)chunk);
         if (written <= 0) {
-            image_gen_error_set(err, "transport_error", "HTTP request write failed");
+            image_gen_error_set(err, "transport_error", "HTTP write failed");
             return ESP_FAIL;
         }
         sent += (size_t)written;
@@ -531,92 +666,51 @@ static esp_err_t write_all_http(esp_http_client_handle_t client,
     return ESP_OK;
 }
 
-static esp_err_t write_file_http(esp_http_client_handle_t client,
-                                 const char *path,
-                                 size_t expected_size,
-                                 int64_t deadline_us,
-                                 const image_gen_http_post_t *req,
-                                 image_gen_error_t *err)
-{
-    FILE *file = fopen(path, "rb");
-    if (!file) {
-        image_gen_error_set(err, "not_found", "Failed to open input image file");
-        return ESP_ERR_NOT_FOUND;
-    }
-    char *chunk_buf = malloc(IMAGE_GEN_HTTP_IO_CHUNK_BYTES);
-    if (!chunk_buf) {
-        fclose(file);
-        image_gen_error_set(err, "no_memory", "Out of memory allocating upload buffer");
-        return ESP_ERR_NO_MEM;
-    }
-    size_t total = 0;
-    esp_err_t ret = ESP_OK;
-    while (total < expected_size) {
-        size_t want = expected_size - total;
-        if (want > IMAGE_GEN_HTTP_IO_CHUNK_BYTES) {
-            want = IMAGE_GEN_HTTP_IO_CHUNK_BYTES;
-        }
-        size_t got = fread(chunk_buf, 1, want, file);
-        if (got == 0) {
-            image_gen_error_set(err, "write_failed", "Input image file changed during upload");
-            ret = ESP_FAIL;
-            break;
-        }
-        ret = write_all_http(client, chunk_buf, got, deadline_us, req, err);
-        if (ret != ESP_OK) {
-            break;
-        }
-        total += got;
-    }
-    free(chunk_buf);
-    fclose(file);
-    return ret;
-}
-
-#define IMAGE_GEN_B64_ENCODE_IN_BYTES 3072U /* Multiple of 3 so intermediate blocks have no '=' padding */
-#define IMAGE_GEN_B64_ENCODE_OUT_BYTES 4097U
-
-static esp_err_t write_file_base64_http(esp_http_client_handle_t client,
+static esp_err_t write_file_stream_http(esp_http_client_handle_t client,
                                         const char *path,
                                         size_t expected_size,
-                                        int64_t deadline_us,
-                                        const image_gen_http_post_t *req,
+                                        bool encode_b64,
+                                        const http_budget_t *budget,
                                         image_gen_error_t *err)
 {
     FILE *file = fopen(path, "rb");
     if (!file) {
-        image_gen_error_set(err, "not_found", "Failed to open input image file");
+        image_gen_error_set(err, "not_found", "open input file failed");
         return ESP_ERR_NOT_FOUND;
     }
-    uint8_t *raw_buf = malloc(IMAGE_GEN_B64_ENCODE_IN_BYTES);
-    unsigned char *b64_buf = malloc(IMAGE_GEN_B64_ENCODE_OUT_BYTES);
-    if (!raw_buf || !b64_buf) {
+    size_t raw_cap = encode_b64 ? IMAGE_GEN_B64_ENCODE_IN_BYTES : IMAGE_GEN_HTTP_IO_CHUNK_BYTES;
+    uint8_t *raw_buf = malloc(raw_cap);
+    unsigned char *b64_buf = encode_b64 ? malloc(IMAGE_GEN_B64_ENCODE_OUT_BYTES) : NULL;
+    if (!raw_buf || (encode_b64 && !b64_buf)) {
         free(b64_buf);
         free(raw_buf);
         fclose(file);
-        image_gen_error_set(err, "no_memory", "Out of memory allocating base64 upload buffer");
-        return ESP_ERR_NO_MEM;
+        return image_gen_set_oom(err);
     }
     size_t total = 0;
     esp_err_t ret = ESP_OK;
     while (total < expected_size) {
         size_t want = expected_size - total;
-        if (want > IMAGE_GEN_B64_ENCODE_IN_BYTES) {
-            want = IMAGE_GEN_B64_ENCODE_IN_BYTES;
+        if (want > raw_cap) {
+            want = raw_cap;
         }
         size_t got = fread(raw_buf, 1, want, file);
         if (got == 0) {
-            image_gen_error_set(err, "write_failed", "Input image file changed during upload");
+            image_gen_error_set(err, "write_failed", "input file truncated");
             ret = ESP_FAIL;
             break;
         }
-        size_t b64_len = 0;
-        if (mbedtls_base64_encode(b64_buf, IMAGE_GEN_B64_ENCODE_OUT_BYTES, &b64_len, raw_buf, got) != 0) {
-            image_gen_error_set(err, "write_failed", "Failed to base64-encode input image");
-            ret = ESP_FAIL;
-            break;
+        const char *out_ptr = (const char *)raw_buf;
+        size_t out_len = got;
+        if (encode_b64) {
+            if (mbedtls_base64_encode(b64_buf, IMAGE_GEN_B64_ENCODE_OUT_BYTES, &out_len, raw_buf, got) != 0) {
+                image_gen_error_set(err, "write_failed", "base64 encode failed");
+                ret = ESP_FAIL;
+                break;
+            }
+            out_ptr = (const char *)b64_buf;
         }
-        ret = write_all_http(client, (const char *)b64_buf, b64_len, deadline_us, req, err);
+        ret = write_all_http(client, out_ptr, out_len, budget, err);
         if (ret != ESP_OK) {
             break;
         }
@@ -662,39 +756,33 @@ static esp_err_t calc_multipart_length(const image_gen_http_post_t *req, const c
         total += hdr + sz + 2U;
     }
     size_t tail = strlen(boundary) + 6U; /* "--" + boundary + "--\r\n" */
-    if (tail > SIZE_MAX - total) {
+    if (tail > SIZE_MAX - total || total + tail > (size_t)INT_MAX) {
         return ESP_ERR_INVALID_SIZE;
     }
-    total += tail;
-    if (total > (size_t)INT_MAX) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-    *out_len = total;
+    *out_len = total + tail;
     return ESP_OK;
 }
 
 static esp_err_t send_multipart_body(esp_http_client_handle_t client,
                                      const image_gen_http_post_t *req,
                                      const char *boundary,
-                                     int64_t deadline_us,
+                                     const http_budget_t *budget,
                                      image_gen_error_t *err)
 {
     char header_buf[384];
     for (size_t i = 0; i < req->field_count; ++i) {
         size_t hdr_len = format_field_header(header_buf, sizeof(header_buf), boundary, req->fields[i].name);
         if (hdr_len == 0 || hdr_len >= sizeof(header_buf)) {
-            image_gen_error_set(err, "invalid_args", "Multipart field header too long");
+            image_gen_error_set(err, "invalid_args", "multipart header overflow");
             return ESP_ERR_INVALID_SIZE;
         }
-        esp_err_t ret = write_all_http(client, header_buf, hdr_len, deadline_us, req, err);
-        if (ret != ESP_OK) {
-            return ret;
+        esp_err_t ret = write_all_http(client, header_buf, hdr_len, budget, err);
+        if (ret == ESP_OK) {
+            ret = write_all_http(client, req->fields[i].value, strlen(req->fields[i].value), budget, err);
         }
-        ret = write_all_http(client, req->fields[i].value, strlen(req->fields[i].value), deadline_us, req, err);
-        if (ret != ESP_OK) {
-            return ret;
+        if (ret == ESP_OK) {
+            ret = write_all_http(client, "\r\n", 2, budget, err);
         }
-        ret = write_all_http(client, "\r\n", 2, deadline_us, req, err);
         if (ret != ESP_OK) {
             return ret;
         }
@@ -702,28 +790,25 @@ static esp_err_t send_multipart_body(esp_http_client_handle_t client,
     for (size_t i = 0; i < req->file_count; ++i) {
         size_t hdr_len = format_file_header(header_buf, sizeof(header_buf), boundary, &req->files[i]);
         if (hdr_len == 0 || hdr_len >= sizeof(header_buf)) {
-            image_gen_error_set(err, "invalid_args", "Multipart file header too long");
+            image_gen_error_set(err, "invalid_args", "multipart header overflow");
             return ESP_ERR_INVALID_SIZE;
         }
-        esp_err_t ret = write_all_http(client, header_buf, hdr_len, deadline_us, req, err);
-        if (ret != ESP_OK) {
-            return ret;
+        esp_err_t ret = write_all_http(client, header_buf, hdr_len, budget, err);
+        if (ret == ESP_OK) {
+            ret = write_file_stream_http(client, req->files[i].file_path, req->files[i].file_size, false, budget, err);
         }
-        ret = write_file_http(client, req->files[i].file_path, req->files[i].file_size, deadline_us, req, err);
-        if (ret != ESP_OK) {
-            return ret;
+        if (ret == ESP_OK) {
+            ret = write_all_http(client, "\r\n", 2, budget, err);
         }
-        ret = write_all_http(client, "\r\n", 2, deadline_us, req, err);
         if (ret != ESP_OK) {
             return ret;
         }
     }
     int tail_len = snprintf(header_buf, sizeof(header_buf), "--%s--\r\n", boundary);
     if (tail_len <= 0 || (size_t)tail_len >= sizeof(header_buf)) {
-        image_gen_error_set(err, "invalid_args", "Multipart tail header error");
         return ESP_FAIL;
     }
-    return write_all_http(client, header_buf, (size_t)tail_len, deadline_us, req, err);
+    return write_all_http(client, header_buf, (size_t)tail_len, budget, err);
 }
 
 /* --- Public HTTP POST (JSON or streaming multipart) --- */
@@ -745,185 +830,110 @@ esp_err_t image_gen_http_post(const image_gen_http_post_t *req,
         return ESP_ERR_INVALID_ARG;
     }
 
-    uint32_t initial_ms = req->remaining_ms ? req->remaining_ms(req->execution_ctx, req->timeout_ms) : req->timeout_ms;
-    if (!initial_ms || (req->stop_requested && req->stop_requested(req->execution_ctx))) {
-        return set_deadline_or_cancel_error(err, req->stop_requested, req->execution_ctx,
-                                            "HTTP request deadline exceeded");
+    http_budget_t budget = {0};
+    uint32_t initial_ms = 0;
+    esp_err_t ret = http_budget_init(&budget, req->timeout_ms, req->remaining_ms,
+                                     req->stop_requested, req->execution_ctx, &initial_ms, err);
+    if (ret != ESP_OK) {
+        return ret;
     }
-    int64_t deadline_us = esp_timer_get_time() + (int64_t)initial_ms * 1000;
 
     char boundary[48] = {0};
-    char content_type[96] = {0};
+    char content_type[96] = "application/json";
     size_t content_length = 0;
 
     if (is_multipart) {
         snprintf(boundary, sizeof(boundary), "----ClawImgGen%08x%08x",
                  (unsigned)esp_random(), (unsigned)esp_random());
         snprintf(content_type, sizeof(content_type), "multipart/form-data; boundary=%s", boundary);
-        esp_err_t len_err = calc_multipart_length(req, boundary, &content_length);
-        if (len_err != ESP_OK) {
-            image_gen_error_set(err, "too_large", "Multipart request exceeds size limit");
-            return len_err;
-        }
+        ret = calc_multipart_length(req, boundary, &content_length);
     } else if (has_json_stream) {
-        snprintf(content_type, sizeof(content_type), "application/json");
         size_t prefix_len = strlen(req->json_prefix);
         size_t suffix_len = strlen(req->json_suffix);
         if (req->json_file_size > (SIZE_MAX - 2U) / 4U * 3U) {
-            image_gen_error_set(err, "too_large", "JSON request exceeds size limit");
-            return ESP_ERR_INVALID_SIZE;
+            ret = ESP_ERR_INVALID_SIZE;
+        } else {
+            size_t b64_len = ((req->json_file_size + 2U) / 3U) * 4U;
+            if (prefix_len > SIZE_MAX - b64_len || suffix_len > SIZE_MAX - prefix_len - b64_len ||
+                    prefix_len + b64_len + suffix_len > (size_t)INT_MAX) {
+                ret = ESP_ERR_INVALID_SIZE;
+            } else {
+                content_length = prefix_len + b64_len + suffix_len;
+            }
         }
-        size_t b64_len = ((req->json_file_size + 2U) / 3U) * 4U;
-        if (prefix_len > SIZE_MAX - b64_len || suffix_len > SIZE_MAX - prefix_len - b64_len ||
-                prefix_len + b64_len + suffix_len > (size_t)INT_MAX) {
-            image_gen_error_set(err, "too_large", "JSON request exceeds size limit");
-            return ESP_ERR_INVALID_SIZE;
-        }
-        content_length = prefix_len + b64_len + suffix_len;
     } else {
-        snprintf(content_type, sizeof(content_type), "application/json");
         content_length = strlen(req->json_body);
         if (content_length > (size_t)INT_MAX) {
-            image_gen_error_set(err, "too_large", "JSON request exceeds size limit");
-            return ESP_ERR_INVALID_SIZE;
+            ret = ESP_ERR_INVALID_SIZE;
         }
     }
+    if (ret != ESP_OK) {
+        image_gen_error_set(err, "too_large", "request exceeds size limit");
+        return ret;
+    }
 
-    esp_http_client_config_t *cfg = calloc(1, sizeof(*cfg));
     char *read_buf = malloc(IMAGE_GEN_HTTP_IO_CHUNK_BYTES);
-    char *auth_header = NULL;
     esp_http_client_handle_t client = NULL;
     b64_json_stream_t stream = {0};
-    small_buf_t error_body = {0};
-    esp_err_t ret = ESP_OK;
-
-    if (!cfg || !read_buf) {
-        image_gen_error_set(err, "no_memory", "Out of memory allocating HTTP client resources");
-        ret = ESP_ERR_NO_MEM;
-        goto cleanup;
+    if (!read_buf) {
+        return image_gen_set_oom(err);
     }
 
-    cfg->url = req->url;
-    cfg->timeout_ms = (int)initial_ms;
-    cfg->disable_auto_redirect = true;
-    cfg->buffer_size = IMAGE_GEN_HTTP_IO_CHUNK_BYTES;
-    cfg->buffer_size_tx = IMAGE_GEN_HTTP_IO_CHUNK_BYTES;
-    cfg->keep_alive_enable = false;
-    cfg->crt_bundle_attach = esp_crt_bundle_attach;
-
-    client = esp_http_client_init(cfg);
-    if (!client) {
-        image_gen_error_set(err, "transport_error", "Failed to create HTTP client");
-        ret = ESP_FAIL;
-        goto cleanup;
-    }
-
-    ESP_GOTO_ON_ERROR(esp_http_client_set_method(client, HTTP_METHOD_POST),
-                      cleanup, TAG, "Failed to set HTTP method");
-    ESP_GOTO_ON_ERROR(esp_http_client_set_header(client, "Content-Type", content_type),
-                      cleanup, TAG, "Failed to set Content-Type");
-
-    auth_header = build_auth_header(req->auth_type, req->api_key);
-    if (!auth_header && req->api_key && req->api_key[0] &&
-            (!req->auth_type || strcmp(req->auth_type, "none") != 0)) {
-        image_gen_error_set(err, "no_memory", "Out of memory building auth header");
-        ret = ESP_ERR_NO_MEM;
-        goto cleanup;
-    }
-    if (auth_header) {
-        ESP_GOTO_ON_ERROR(esp_http_client_set_header(client, auth_header_name(req->auth_type, req->api_key_header_name),
-                                                     auth_header),
-                          cleanup, TAG, "Failed to set auth header");
-    }
-    for (size_t i = 0; i < req->extra_header_count; ++i) {
-        if (req->extra_headers[i].name && req->extra_headers[i].value) {
-            ESP_GOTO_ON_ERROR(esp_http_client_set_header(client, req->extra_headers[i].name,
-                                                         req->extra_headers[i].value),
-                              cleanup, TAG, "Failed to set extra header");
-        }
-    }
-
-    ret = esp_http_client_open(client, (int)content_length);
+    const http_open_opts_t open_opts = {
+        .url = req->url,
+        .method = HTTP_METHOD_POST,
+        .auth_type = req->auth_type,
+        .api_key = req->api_key,
+        .api_key_header_name = req->api_key_header_name,
+        .content_type = content_type,
+        .extra_headers = req->extra_headers,
+        .extra_header_count = req->extra_header_count,
+        .write_len = (int)content_length,
+        .tx_buffer = true,
+    };
+    ret = http_client_open_req(&open_opts, initial_ms, &client, err);
     if (ret != ESP_OK) {
-        image_gen_error_set(err, "transport_error", "HTTP connect failed: %s", esp_err_to_name(ret));
         goto cleanup;
     }
 
     if (is_multipart) {
-        ret = send_multipart_body(client, req, boundary, deadline_us, err);
+        ret = send_multipart_body(client, req, boundary, &budget, err);
     } else if (has_json_stream) {
-        ret = write_all_http(client, req->json_prefix, strlen(req->json_prefix), deadline_us, req, err);
+        ret = write_all_http(client, req->json_prefix, strlen(req->json_prefix), &budget, err);
         if (ret == ESP_OK) {
-            ret = write_file_base64_http(client, req->json_file_path, req->json_file_size, deadline_us, req, err);
+            ret = write_file_stream_http(client, req->json_file_path, req->json_file_size, true, &budget, err);
         }
         if (ret == ESP_OK) {
-            ret = write_all_http(client, req->json_suffix, strlen(req->json_suffix), deadline_us, req, err);
+            ret = write_all_http(client, req->json_suffix, strlen(req->json_suffix), &budget, err);
         }
     } else {
-        ret = write_all_http(client, req->json_body, content_length, deadline_us, req, err);
+        ret = write_all_http(client, req->json_body, content_length, &budget, err);
     }
     if (ret != ESP_OK) {
         goto cleanup;
     }
 
-    uint32_t rem = compute_remaining_ms(deadline_us, req->timeout_ms, req->remaining_ms,
-                                        req->stop_requested, req->execution_ctx);
+    uint32_t rem = http_budget_left(&budget, err);
     if (!rem) {
-        ret = set_deadline_or_cancel_error(err, req->stop_requested, req->execution_ctx,
-                                           "HTTP response deadline exceeded");
+        ret = (budget.stop_requested && budget.stop_requested(budget.ctx)) ? ESP_ERR_INVALID_STATE : ESP_ERR_TIMEOUT;
         goto cleanup;
     }
     esp_http_client_set_timeout_ms(client, (int)rem);
-
-    int64_t hdr_len = esp_http_client_fetch_headers(client);
-    if (hdr_len < 0) {
-        image_gen_error_set(err, "transport_error", "Failed to read HTTP response headers");
+    if (esp_http_client_fetch_headers(client) < 0) {
+        image_gen_error_set(err, "transport_error", "HTTP fetch headers failed");
         ret = ESP_FAIL;
         goto cleanup;
     }
 
     int status = esp_http_client_get_status_code(client);
     out_res->status_code = status;
-
     if (status < 200 || status >= 300) {
-        ret = small_buf_init(&error_body, 512, IMAGE_GEN_HTTP_MAX_ERROR_BODY_BYTES);
-        if (ret != ESP_OK) {
-            image_gen_error_set(err, "no_memory", "Out of memory reading provider error");
-            goto cleanup;
-        }
-        for (;;) {
-            rem = compute_remaining_ms(deadline_us, req->timeout_ms, req->remaining_ms,
-                                       req->stop_requested, req->execution_ctx);
-            if (!rem) {
-                ret = set_deadline_or_cancel_error(err, req->stop_requested, req->execution_ctx,
-                                                   "HTTP error body deadline exceeded");
-                goto cleanup;
-            }
-            esp_http_client_set_timeout_ms(client, (int)rem);
-            int n = esp_http_client_read(client, read_buf, IMAGE_GEN_HTTP_IO_CHUNK_BYTES);
-            if (n < 0) {
-                break;
-            }
-            if (n == 0) {
-                break;
-            }
-            /* Bound error response reading; keep diagnostic prefix even if server sends more. */
-            if (error_body.len < error_body.limit - 1) {
-                size_t keep = (size_t)n;
-                if (keep > error_body.limit - 1 - error_body.len) {
-                    keep = error_body.limit - 1 - error_body.len;
-                }
-                (void)small_buf_append(&error_body, read_buf, keep);
-            }
-        }
-        set_http_provider_error(err, error_body.data, status);
-        ret = ESP_FAIL;
+        ret = http_read_error_body(client, read_buf, &budget, status, err);
         goto cleanup;
     }
 
-    ret = small_buf_init(&stream.meta, 1024, IMAGE_GEN_HTTP_MAX_META_JSON_BYTES);
-    if (ret != ESP_OK) {
-        image_gen_error_set(err, "no_memory", "Out of memory allocating response metadata buffer");
+    if (small_buf_init(&stream.meta, 1024, IMAGE_GEN_HTTP_MAX_META_JSON_BYTES) != ESP_OK) {
+        ret = image_gen_set_oom(err);
         goto cleanup;
     }
     stream.target_key = req->stream_b64_key;
@@ -935,58 +945,33 @@ esp_err_t image_gen_http_post(const image_gen_http_post_t *req,
     stream.progress_ctx = req->execution_ctx;
 
     for (;;) {
-        rem = compute_remaining_ms(deadline_us, req->timeout_ms, req->remaining_ms,
-                                   req->stop_requested, req->execution_ctx);
-        if (!rem) {
-            ret = set_deadline_or_cancel_error(err, req->stop_requested, req->execution_ctx,
-                                               "HTTP response deadline exceeded");
-            goto cleanup;
-        }
-        esp_http_client_set_timeout_ms(client, (int)rem);
-        int n = esp_http_client_read(client, read_buf, IMAGE_GEN_HTTP_IO_CHUNK_BYTES);
-        if (n < 0) {
-            image_gen_error_set(err, "transport_error", "HTTP response read failed");
-            ret = ESP_FAIL;
-            goto cleanup;
-        }
-        if (n == 0) {
+        int n = 0;
+        ret = http_read_chunk(client, read_buf, &budget, &n, err);
+        if (ret != ESP_OK || n == 0) {
             break;
         }
         b64_stream_feed(&stream, read_buf, (size_t)n);
         if (stream.error != ESP_OK) {
-            image_gen_error_set(err, stream.error_code, "%s",
-                                stream.error_message ? stream.error_message : "Stream decode failed");
-            ret = stream.error;
+            ret = b64_stream_finish(&stream, err);
             goto cleanup;
         }
     }
-
-    ret = b64_stream_finish(&stream);
     if (ret != ESP_OK) {
-        image_gen_error_set(err, stream.error_code, "%s",
-                            stream.error_message ? stream.error_message : "Invalid image response");
         goto cleanup;
     }
 
-    out_res->meta_json = stream.meta.data;
-    stream.meta.data = NULL;
-    out_res->wrote_b64_file = stream.b64_streamed;
-    out_res->written_bytes = stream.written_bytes;
-    ret = ESP_OK;
+    ret = b64_stream_finish(&stream, err);
+    if (ret == ESP_OK) {
+        out_res->meta_json = stream.meta.data;
+        stream.meta.data = NULL;
+        out_res->wrote_b64_file = stream.b64_streamed;
+        out_res->written_bytes = stream.written_bytes;
+    }
 
 cleanup:
-    if (ret != ESP_OK && !err->code) {
-        image_gen_error_set(err, "transport_error", "HTTP request failed: %s", esp_err_to_name(ret));
-    }
     b64_stream_cleanup(&stream);
-    small_buf_free(&error_body);
-    free(auth_header);
     free(read_buf);
-    if (client) {
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
-    }
-    free(cfg);
+    http_close_client(&client);
     return ret;
 }
 
@@ -1014,74 +999,41 @@ esp_err_t image_gen_http_get_json(const image_gen_http_get_json_t *req,
         return ESP_ERR_INVALID_ARG;
     }
 
-    uint32_t initial_ms = req->remaining_ms ? req->remaining_ms(req->execution_ctx, req->timeout_ms) : req->timeout_ms;
-    if (!initial_ms || (req->stop_requested && req->stop_requested(req->execution_ctx))) {
-        return set_deadline_or_cancel_error(err, req->stop_requested, req->execution_ctx,
-                                            "HTTP poll deadline exceeded");
+    http_budget_t budget = {0};
+    uint32_t initial_ms = 0;
+    esp_err_t ret = http_budget_init(&budget, req->timeout_ms, req->remaining_ms,
+                                     req->stop_requested, req->execution_ctx, &initial_ms, err);
+    if (ret != ESP_OK) {
+        return ret;
     }
-    int64_t deadline_us = esp_timer_get_time() + (int64_t)initial_ms * 1000;
 
-    esp_http_client_config_t *cfg = calloc(1, sizeof(*cfg));
     char *read_buf = malloc(IMAGE_GEN_HTTP_IO_CHUNK_BYTES);
-    char *auth_header = NULL;
     esp_http_client_handle_t client = NULL;
     small_buf_t body = {0};
-    esp_err_t ret = ESP_OK;
-
-    if (!cfg || !read_buf) {
-        image_gen_error_set(err, "no_memory", "Out of memory allocating HTTP GET resources");
-        ret = ESP_ERR_NO_MEM;
-        goto cleanup;
+    if (!read_buf) {
+        return image_gen_set_oom(err);
     }
 
-    cfg->url = req->url;
-    cfg->timeout_ms = (int)initial_ms;
-    cfg->disable_auto_redirect = true;
-    cfg->buffer_size = IMAGE_GEN_HTTP_IO_CHUNK_BYTES;
-    cfg->keep_alive_enable = false;
-    cfg->crt_bundle_attach = esp_crt_bundle_attach;
-
-    client = esp_http_client_init(cfg);
-    if (!client) {
-        image_gen_error_set(err, "transport_error", "Failed to create HTTP GET client");
-        ret = ESP_FAIL;
-        goto cleanup;
-    }
-
-    ESP_GOTO_ON_ERROR(esp_http_client_set_method(client, HTTP_METHOD_GET),
-                      cleanup, TAG, "Failed to set HTTP GET method");
-
-    auth_header = build_auth_header(req->auth_type, req->api_key);
-    if (!auth_header && req->api_key && req->api_key[0] &&
-            (!req->auth_type || strcmp(req->auth_type, "none") != 0)) {
-        image_gen_error_set(err, "no_memory", "Out of memory building auth header");
-        ret = ESP_ERR_NO_MEM;
-        goto cleanup;
-    }
-    if (auth_header) {
-        ESP_GOTO_ON_ERROR(esp_http_client_set_header(client, auth_header_name(req->auth_type, req->api_key_header_name),
-                                                     auth_header),
-                          cleanup, TAG, "Failed to set auth header");
-    }
-
-    ret = esp_http_client_open(client, 0);
+    const http_open_opts_t open_opts = {
+        .url = req->url,
+        .method = HTTP_METHOD_GET,
+        .auth_type = req->auth_type,
+        .api_key = req->api_key,
+        .api_key_header_name = req->api_key_header_name,
+    };
+    ret = http_client_open_req(&open_opts, initial_ms, &client, err);
     if (ret != ESP_OK) {
-        image_gen_error_set(err, "transport_error", "HTTP poll connect failed: %s", esp_err_to_name(ret));
         goto cleanup;
     }
 
-    uint32_t rem = compute_remaining_ms(deadline_us, req->timeout_ms, req->remaining_ms,
-                                        req->stop_requested, req->execution_ctx);
+    uint32_t rem = http_budget_left(&budget, err);
     if (!rem) {
-        ret = set_deadline_or_cancel_error(err, req->stop_requested, req->execution_ctx,
-                                           "HTTP poll deadline exceeded");
+        ret = (budget.stop_requested && budget.stop_requested(budget.ctx)) ? ESP_ERR_INVALID_STATE : ESP_ERR_TIMEOUT;
         goto cleanup;
     }
     esp_http_client_set_timeout_ms(client, (int)rem);
-
-    int64_t hdr_len = esp_http_client_fetch_headers(client);
-    if (hdr_len < 0) {
-        image_gen_error_set(err, "transport_error", "Failed to read HTTP poll response headers");
+    if (esp_http_client_fetch_headers(client) < 0) {
+        image_gen_error_set(err, "transport_error", "HTTP fetch headers failed");
         ret = ESP_FAIL;
         goto cleanup;
     }
@@ -1090,76 +1042,45 @@ esp_err_t image_gen_http_get_json(const image_gen_http_get_json_t *req,
     if (out_status) {
         *out_status = status;
     }
-
-    size_t body_limit = (status >= 200 && status < 300) ? IMAGE_GEN_HTTP_MAX_META_JSON_BYTES :
-                        IMAGE_GEN_HTTP_MAX_ERROR_BODY_BYTES;
-    ret = small_buf_init(&body, 512, body_limit);
-    if (ret != ESP_OK) {
-        image_gen_error_set(err, "no_memory", "Out of memory reading HTTP poll response");
+    if (status < 200 || status >= 300) {
+        ret = http_read_error_body(client, read_buf, &budget, status, err);
         goto cleanup;
     }
 
+    if (small_buf_init(&body, 512, IMAGE_GEN_HTTP_MAX_META_JSON_BYTES) != ESP_OK) {
+        ret = image_gen_set_oom(err);
+        goto cleanup;
+    }
     for (;;) {
-        rem = compute_remaining_ms(deadline_us, req->timeout_ms, req->remaining_ms,
-                                   req->stop_requested, req->execution_ctx);
-        if (!rem) {
-            ret = set_deadline_or_cancel_error(err, req->stop_requested, req->execution_ctx,
-                                               "HTTP poll deadline exceeded");
-            goto cleanup;
-        }
-        esp_http_client_set_timeout_ms(client, (int)rem);
-        int n = esp_http_client_read(client, read_buf, IMAGE_GEN_HTTP_IO_CHUNK_BYTES);
-        if (n < 0) {
-            image_gen_error_set(err, "transport_error", "HTTP poll response read failed");
-            ret = ESP_FAIL;
-            goto cleanup;
-        }
-        if (n == 0) {
+        int n = 0;
+        ret = http_read_chunk(client, read_buf, &budget, &n, err);
+        if (ret != ESP_OK || n == 0) {
             break;
         }
-        if (status >= 200 && status < 300) {
-            if (memchr(read_buf, '\0', (size_t)n) != NULL) {
-                image_gen_error_set(err, "invalid_response", "Embedded NUL byte in provider response");
-                ret = ESP_ERR_INVALID_RESPONSE;
-                goto cleanup;
+        if (memchr(read_buf, '\0', (size_t)n) != NULL) {
+            image_gen_error_set(err, "invalid_response", "embedded NUL byte");
+            ret = ESP_ERR_INVALID_RESPONSE;
+            goto cleanup;
+        }
+        ret = small_buf_append(&body, read_buf, (size_t)n);
+        if (ret != ESP_OK) {
+            if (ret == ESP_ERR_NO_MEM) {
+                (void)image_gen_set_oom(err);
+            } else {
+                image_gen_error_set(err, "invalid_response", "response exceeds limit");
             }
-            ret = small_buf_append(&body, read_buf, (size_t)n);
-            if (ret != ESP_OK) {
-                image_gen_error_set(err, ret == ESP_ERR_NO_MEM ? "no_memory" : "invalid_response",
-                                    "HTTP poll response exceeds size limit");
-                goto cleanup;
-            }
-        } else if (body.len < body.limit - 1) {
-            size_t keep = (size_t)n;
-            if (keep > body.limit - 1 - body.len) {
-                keep = body.limit - 1 - body.len;
-            }
-            (void)small_buf_append(&body, read_buf, keep);
+            goto cleanup;
         }
     }
-
-    if (status < 200 || status >= 300) {
-        set_http_provider_error(err, body.data, status);
-        ret = ESP_FAIL;
-        goto cleanup;
+    if (ret == ESP_OK) {
+        *out_json = body.data;
+        body.data = NULL;
     }
-
-    *out_json = body.data;
-    body.data = NULL;
-    ret = ESP_OK;
 
 cleanup:
-    if (ret != ESP_OK && !err->code) {
-        image_gen_error_set(err, "transport_error", "HTTP poll failed: %s", esp_err_to_name(ret));
-    }
     small_buf_free(&body);
-    free(auth_header);
     free(read_buf);
-    if (client) {
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
-    }
-    free(cfg);
+    http_close_client(&client);
     return ret;
 }
 
@@ -1211,86 +1132,62 @@ esp_err_t image_gen_http_download(const image_gen_http_download_t *req,
         return ESP_ERR_INVALID_ARG;
     }
     if (strncmp(req->url, "http://", 7) != 0 && strncmp(req->url, "https://", 8) != 0) {
-        image_gen_error_set(err, "invalid_response", "Generated image URL must use HTTP or HTTPS");
+        image_gen_error_set(err, "invalid_response", "invalid image URL scheme");
         return ESP_ERR_INVALID_RESPONSE;
     }
 
-    uint32_t initial_ms = req->remaining_ms ? req->remaining_ms(req->execution_ctx, req->timeout_ms) : req->timeout_ms;
-    if (!initial_ms || (req->stop_requested && req->stop_requested(req->execution_ctx))) {
-        return set_deadline_or_cancel_error(err, req->stop_requested, req->execution_ctx,
-                                            "Image download deadline exceeded");
+    http_budget_t budget = {0};
+    uint32_t initial_ms = 0;
+    esp_err_t ret = http_budget_init(&budget, req->timeout_ms, req->remaining_ms,
+                                     req->stop_requested, req->execution_ctx, &initial_ms, err);
+    if (ret != ESP_OK) {
+        return ret;
     }
-    int64_t deadline_us = esp_timer_get_time() + (int64_t)initial_ms * 1000;
 
     char *current_url = strdup(req->url);
     char *read_buf = malloc(IMAGE_GEN_HTTP_IO_CHUNK_BYTES);
     download_hdr_state_t *hdr_state = calloc(1, sizeof(*hdr_state));
-    esp_http_client_config_t *cfg = calloc(1, sizeof(*cfg));
+    esp_http_client_handle_t client = NULL;
     FILE *file = NULL;
-    esp_err_t ret = ESP_FAIL;
+    ret = ESP_FAIL;
 
-    if (!current_url || !read_buf || !hdr_state || !cfg) {
-        image_gen_error_set(err, "no_memory", "Out of memory allocating download resources");
-        ret = ESP_ERR_NO_MEM;
+    if (!current_url || !read_buf || !hdr_state) {
+        ret = image_gen_set_oom(err);
         goto cleanup;
     }
 
     for (unsigned hop = 0; hop <= IMAGE_GEN_MAX_REDIRECTS; ++hop) {
-        uint32_t rem = compute_remaining_ms(deadline_us, req->timeout_ms, req->remaining_ms,
-                                            req->stop_requested, req->execution_ctx);
+        uint32_t rem = http_budget_left(&budget, err);
         if (!rem) {
-            ret = set_deadline_or_cancel_error(err, req->stop_requested, req->execution_ctx,
-                                               "Image download deadline exceeded");
+            ret = (budget.stop_requested && budget.stop_requested(budget.ctx)) ? ESP_ERR_INVALID_STATE : ESP_ERR_TIMEOUT;
             goto cleanup;
         }
-
         memset(hdr_state, 0, sizeof(*hdr_state));
-        memset(cfg, 0, sizeof(*cfg));
-        cfg->url = current_url;
-        cfg->timeout_ms = (int)rem;
-        cfg->disable_auto_redirect = true;
-        cfg->buffer_size = IMAGE_GEN_HTTP_IO_CHUNK_BYTES;
-        cfg->keep_alive_enable = false;
-        cfg->crt_bundle_attach = esp_crt_bundle_attach;
-        cfg->event_handler = download_header_event;
-        cfg->user_data = hdr_state;
 
-        esp_http_client_handle_t client = esp_http_client_init(cfg);
-        if (!client) {
-            image_gen_error_set(err, "transport_error", "Failed to create download HTTP client");
-            ret = ESP_FAIL;
-            goto cleanup;
-        }
         /* Intentionally send no Authorization or API-key headers to remote image URLs. */
-        ret = esp_http_client_set_method(client, HTTP_METHOD_GET);
+        const http_open_opts_t open_opts = {
+            .url = current_url,
+            .method = HTTP_METHOD_GET,
+            .event_handler = download_header_event,
+            .user_data = hdr_state,
+        };
+        ret = http_client_open_req(&open_opts, rem, &client, err);
         if (ret != ESP_OK) {
-            esp_http_client_cleanup(client);
-            image_gen_error_set(err, "transport_error", "Failed to configure download HTTP method");
-            goto cleanup;
-        }
-
-        ret = esp_http_client_open(client, 0);
-        if (ret != ESP_OK) {
-            esp_http_client_cleanup(client);
-            image_gen_error_set(err, "transport_error", "Image download connect failed: %s", esp_err_to_name(ret));
             goto cleanup;
         }
 
         int64_t content_length = esp_http_client_fetch_headers(client);
         if (content_length < 0 || hdr_state->header_overflow || hdr_state->location_overflow) {
-            esp_http_client_close(client);
-            esp_http_client_cleanup(client);
-            image_gen_error_set(err, "invalid_response", "Failed to fetch image download headers");
+            image_gen_error_set(err, "invalid_response", "download headers failed");
             ret = ESP_FAIL;
             goto cleanup;
         }
 
         int status = esp_http_client_get_status_code(client);
         if (is_redirect_status(status) && hdr_state->location[0]) {
-            esp_http_client_close(client);
-            esp_http_client_cleanup(client);
+            http_close_client(&client);
             if (hop == IMAGE_GEN_MAX_REDIRECTS) {
-                image_gen_error_set(err, "invalid_response", "Too many redirects downloading generated image");
+                image_gen_error_set(err, "invalid_response", "too many redirects");
                 ret = ESP_FAIL;
                 goto cleanup;
             }
@@ -1298,14 +1195,13 @@ esp_err_t image_gen_http_download(const image_gen_http_download_t *req,
             bool next_https = strncmp(hdr_state->location, "https://", 8) == 0;
             bool next_http = strncmp(hdr_state->location, "http://", 7) == 0;
             if ((!next_https && !next_http) || (was_https && !next_https)) {
-                image_gen_error_set(err, "invalid_response", "Refused unsafe redirect downloading generated image");
+                image_gen_error_set(err, "invalid_response", "unsafe redirect");
                 ret = ESP_FAIL;
                 goto cleanup;
             }
             char *next_url = strdup(hdr_state->location);
             if (!next_url) {
-                image_gen_error_set(err, "no_memory", "Out of memory following download redirect");
-                ret = ESP_ERR_NO_MEM;
+                ret = image_gen_set_oom(err);
                 goto cleanup;
             }
             free(current_url);
@@ -1314,63 +1210,37 @@ esp_err_t image_gen_http_download(const image_gen_http_download_t *req,
         }
 
         if (status < 200 || status >= 300) {
-            esp_http_client_close(client);
-            esp_http_client_cleanup(client);
-            image_gen_error_set(err, "provider_error", "Image download returned HTTP %d", status);
+            image_gen_error_set(err, "provider_error", "download HTTP %d", status);
             ret = ESP_FAIL;
             goto cleanup;
         }
         if (content_length > 0 && (uint64_t)content_length > (uint64_t)req->max_output_bytes) {
-            esp_http_client_close(client);
-            esp_http_client_cleanup(client);
-            image_gen_error_set(err, "too_large", "Generated image exceeds max_bytes limit");
+            image_gen_error_set(err, "too_large", "image exceeds max_bytes");
             ret = ESP_ERR_INVALID_SIZE;
             goto cleanup;
         }
 
         file = claw_utils_file_create_exclusive(req->temp_output_path);
         if (!file) {
-            esp_http_client_close(client);
-            esp_http_client_cleanup(client);
-            image_gen_error_set(err, "write_failed", "Failed to open temporary image output file");
+            image_gen_error_set(err, "write_failed", "open temp file failed");
             ret = ESP_FAIL;
             goto cleanup;
         }
 
         size_t total = 0;
         for (;;) {
-            rem = compute_remaining_ms(deadline_us, req->timeout_ms, req->remaining_ms,
-                                       req->stop_requested, req->execution_ctx);
-            if (!rem) {
-                esp_http_client_close(client);
-                esp_http_client_cleanup(client);
-                ret = set_deadline_or_cancel_error(err, req->stop_requested, req->execution_ctx,
-                                                   "Image download deadline exceeded");
-                goto cleanup;
-            }
-            esp_http_client_set_timeout_ms(client, (int)rem);
-            int n = esp_http_client_read(client, read_buf, IMAGE_GEN_HTTP_IO_CHUNK_BYTES);
-            if (n < 0) {
-                esp_http_client_close(client);
-                esp_http_client_cleanup(client);
-                image_gen_error_set(err, "transport_error", "Image download read failed");
-                ret = ESP_FAIL;
-                goto cleanup;
-            }
-            if (n == 0) {
+            int n = 0;
+            ret = http_read_chunk(client, read_buf, &budget, &n, err);
+            if (ret != ESP_OK || n == 0) {
                 break;
             }
             if ((size_t)n > req->max_output_bytes - total) {
-                esp_http_client_close(client);
-                esp_http_client_cleanup(client);
-                image_gen_error_set(err, "too_large", "Generated image exceeds max_bytes limit");
+                image_gen_error_set(err, "too_large", "image exceeds max_bytes");
                 ret = ESP_ERR_INVALID_SIZE;
                 goto cleanup;
             }
             if (fwrite(read_buf, 1, (size_t)n, file) != (size_t)n) {
-                esp_http_client_close(client);
-                esp_http_client_cleanup(client);
-                image_gen_error_set(err, "write_failed", "Failed to write downloaded image");
+                image_gen_error_set(err, "write_failed", "write image failed");
                 ret = ESP_FAIL;
                 goto cleanup;
             }
@@ -1379,21 +1249,17 @@ esp_err_t image_gen_http_download(const image_gen_http_download_t *req,
                 req->on_progress(req->execution_ctx, total);
             }
         }
+        if (ret != ESP_OK) {
+            goto cleanup;
+        }
 
-        esp_http_client_close(client);
-        esp_http_client_cleanup(client);
-
-        int flush_rc = fflush(file);
-        int sync_rc = (flush_rc == 0) ? fsync(fileno(file)) : -1;
-        int close_rc = fclose(file);
-        file = NULL;
-        if (flush_rc != 0 || sync_rc != 0 || close_rc != 0) {
-            image_gen_error_set(err, "write_failed", "Failed to flush downloaded image");
-            ret = ESP_FAIL;
+        http_close_client(&client);
+        ret = file_sync_close(&file, err);
+        if (ret != ESP_OK) {
             goto cleanup;
         }
         if (total == 0 || (content_length > 0 && (uint64_t)total != (uint64_t)content_length)) {
-            image_gen_error_set(err, "invalid_response", "Downloaded image is empty or truncated");
+            image_gen_error_set(err, "invalid_response", "download empty or truncated");
             ret = ESP_ERR_INVALID_RESPONSE;
             goto cleanup;
         }
@@ -1404,11 +1270,11 @@ esp_err_t image_gen_http_download(const image_gen_http_download_t *req,
     }
 
 cleanup:
+    http_close_client(&client);
     if (file) {
         fclose(file);
         file = NULL;
     }
-    free(cfg);
     free(hdr_state);
     free(read_buf);
     free(current_url);

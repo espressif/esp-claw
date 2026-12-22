@@ -5,7 +5,6 @@
  */
 #include "image_gen_internal.h"
 
-#include <errno.h>
 #include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -15,13 +14,10 @@
 #include <unistd.h>
 
 #include "claw_utils_file.h"
-#include "esp_log.h"
 #include "esp_random.h"
+#include "esp_timer.h"
 
-static const char *TAG = "image_gen";
-
-#define IMAGE_GEN_PROBE_HEADER_BYTES 64U
-#define IMAGE_GEN_JPEG_SCAN_LIMIT    65536U
+#define IMAGE_GEN_MAGIC_HEADER_BYTES 12U
 #define IMAGE_GEN_TEMP_SUFFIX_CAP    32U
 #define IMAGE_GEN_TEMP_RETRIES       8U
 
@@ -63,10 +59,7 @@ char *image_gen_join_url(const char *base_url, const char *path)
     if (base_has_slash && path_has_slash) {
         return image_gen_format("%s%s", base_url, path + 1);
     }
-    if (!base_has_slash && !path_has_slash) {
-        return image_gen_format("%s/%s", base_url, path);
-    }
-    return image_gen_format("%s%s", base_url, path);
+    return image_gen_format((!base_has_slash && !path_has_slash) ? "%s/%s" : "%s%s", base_url, path);
 }
 
 void image_gen_error_set(image_gen_error_t *err, const char *code, const char *format, ...)
@@ -93,6 +86,12 @@ void image_gen_error_set(image_gen_error_t *err, const char *code, const char *f
     va_end(args);
 }
 
+esp_err_t image_gen_set_oom(image_gen_error_t *err)
+{
+    image_gen_error_set(err, "no_memory", "out of memory");
+    return ESP_ERR_NO_MEM;
+}
+
 void image_gen_error_clear(image_gen_error_t *err)
 {
     if (!err) {
@@ -110,6 +109,32 @@ void image_gen_result_clear(image_gen_result_t *result)
     }
     free(result->revised_prompt);
     memset(result, 0, sizeof(*result));
+}
+
+uint32_t image_gen_remaining_ms(int64_t deadline_us,
+                                uint32_t max_timeout_ms,
+                                uint32_t (*remaining_fn)(void *ctx, uint32_t maximum),
+                                bool (*stop_fn)(void *ctx),
+                                void *ctx)
+{
+    if (stop_fn && stop_fn(ctx)) {
+        return 0;
+    }
+    int64_t left_us = deadline_us - esp_timer_get_time();
+    if (left_us <= 0) {
+        return 0;
+    }
+    uint32_t local_ms = (uint32_t)((left_us + 999) / 1000);
+    if (local_ms > max_timeout_ms) {
+        local_ms = max_timeout_ms;
+    }
+    if (remaining_fn) {
+        uint32_t host_ms = remaining_fn(ctx, local_ms);
+        if (host_ms < local_ms) {
+            local_ms = host_ms;
+        }
+    }
+    return local_ms;
 }
 
 void image_gen_settings_to_config(const image_gen_settings_t *settings, image_gen_config_t *config)
@@ -155,7 +180,7 @@ static esp_err_t parse_backend(const char *backend_type, image_gen_backend_t *ou
         *out_backend = IMAGE_GEN_BACKEND_DASHSCOPE;
         return ESP_OK;
     }
-    image_gen_error_set(err, "unsupported", "Unsupported image generation backend: %s", backend_type);
+    image_gen_error_set(err, "unsupported", "unsupported backend: %s", backend_type);
     return ESP_ERR_NOT_SUPPORTED;
 }
 
@@ -169,34 +194,24 @@ esp_err_t image_gen_runtime_create(const image_gen_config_t *config,
     if (!config || !ret_handle) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (config->timeout_ms > (uint32_t)INT_MAX) {
-        image_gen_error_set(err, "invalid_args", "Image generation timeout exceeds limit");
-        return ESP_ERR_INVALID_ARG;
-    }
     bool auth_none = !string_is_empty(config->auth_type) && strcmp(config->auth_type, "none") == 0;
-    if ((!auth_none && string_is_empty(config->api_key)) ||
+    bool bad_auth = !string_is_empty(config->auth_type) &&
+                    strcmp(config->auth_type, "bearer") != 0 &&
+                    strcmp(config->auth_type, "api-key") != 0 &&
+                    !auth_none;
+    if (config->timeout_ms > (uint32_t)INT_MAX || bad_auth ||
+            (!auth_none && string_is_empty(config->api_key)) ||
             string_is_empty(config->backend_type) ||
             string_is_empty(config->model) ||
-            string_is_empty(config->base_url)) {
-        image_gen_error_set(err, "invalid_args", "Image generation backend, model, base URL and credentials are required");
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (strncmp(config->base_url, "http://", 7) != 0 && strncmp(config->base_url, "https://", 8) != 0) {
-        image_gen_error_set(err, "invalid_args", "Image generation base URL must use HTTP or HTTPS");
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (!string_is_empty(config->auth_type) &&
-            strcmp(config->auth_type, "bearer") != 0 &&
-            strcmp(config->auth_type, "api-key") != 0 &&
-            strcmp(config->auth_type, "none") != 0) {
-        image_gen_error_set(err, "invalid_args", "Unsupported image generation auth type");
+            string_is_empty(config->base_url) ||
+            (strncmp(config->base_url, "http://", 7) != 0 && strncmp(config->base_url, "https://", 8) != 0)) {
+        image_gen_error_set(err, "invalid_args", "invalid image_gen config");
         return ESP_ERR_INVALID_ARG;
     }
 
     image_gen_runtime_handle_t runtime = calloc(1, sizeof(*runtime));
     if (!runtime) {
-        image_gen_error_set(err, "no_memory", "Out of memory allocating image generation runtime");
-        return ESP_ERR_NO_MEM;
+        return image_gen_set_oom(err);
     }
 
     esp_err_t parse_err = parse_backend(config->backend_type, &runtime->backend, err);
@@ -219,8 +234,7 @@ esp_err_t image_gen_runtime_create(const image_gen_config_t *config,
 
     if (!runtime->api_key || !runtime->model || !runtime->base_url || !runtime->auth_type) {
         image_gen_runtime_delete(runtime);
-        image_gen_error_set(err, "no_memory", "Out of memory copying image generation configuration");
-        return ESP_ERR_NO_MEM;
+        return image_gen_set_oom(err);
     }
 
     *ret_handle = runtime;
@@ -243,139 +257,35 @@ void image_gen_runtime_delete(image_gen_runtime_handle_t handle)
     free(handle);
 }
 
-static uint16_t read_be16(const uint8_t *p)
+esp_err_t image_gen_detect_mime(const char *path, char *out_mime, size_t out_mime_size)
 {
-    return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
-}
-
-static uint32_t read_be32(const uint8_t *p)
-{
-    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
-}
-
-static uint16_t read_le16(const uint8_t *p)
-{
-    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
-}
-
-static uint32_t read_le24(const uint8_t *p)
-{
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16);
-}
-
-static void probe_jpeg_dimensions(FILE *file, uint32_t *out_width, uint32_t *out_height)
-{
-    if (fseek(file, 2, SEEK_SET) != 0) {
-        return;
-    }
-    size_t scanned = 2;
-    while (scanned < IMAGE_GEN_JPEG_SCAN_LIMIT) {
-        int c = fgetc(file);
-        if (c == EOF) {
-            return;
-        }
-        scanned++;
-        if (c != 0xFF) {
-            continue;
-        }
-        int marker = fgetc(file);
-        while (marker == 0xFF) {
-            scanned++;
-            marker = fgetc(file);
-        }
-        if (marker == EOF) {
-            return;
-        }
-        scanned++;
-        if (marker == 0xD9 || marker == 0xDA) {
-            return;
-        }
-        if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8)) {
-            continue;
-        }
-        uint8_t len_buf[2];
-        if (fread(len_buf, 1, 2, file) != 2) {
-            return;
-        }
-        scanned += 2;
-        uint16_t seg_len = read_be16(len_buf);
-        if (seg_len < 2) {
-            return;
-        }
-        bool is_sof = (marker >= 0xC0 && marker <= 0xC3) ||
-                      (marker >= 0xC5 && marker <= 0xC7) ||
-                      (marker >= 0xC9 && marker <= 0xCB) ||
-                      (marker >= 0xCD && marker <= 0xCF);
-        if (is_sof && seg_len >= 7) {
-            uint8_t sof[5];
-            if (fread(sof, 1, sizeof(sof), file) == sizeof(sof)) {
-                *out_height = read_be16(sof + 1);
-                *out_width = read_be16(sof + 3);
-            }
-            return;
-        }
-        if (fseek(file, (long)(seg_len - 2), SEEK_CUR) != 0) {
-            return;
-        }
-        scanned += (size_t)(seg_len - 2);
-    }
-}
-
-esp_err_t image_gen_probe_image_file(const char *path,
-                                     char *out_mime,
-                                     size_t out_mime_size,
-                                     uint32_t *out_width,
-                                     uint32_t *out_height)
-{
-    if (!path || !out_mime || out_mime_size == 0 || !out_width || !out_height) {
+    if (!path || !out_mime || out_mime_size == 0) {
         return ESP_ERR_INVALID_ARG;
     }
     out_mime[0] = '\0';
-    *out_width = 0;
-    *out_height = 0;
 
     FILE *file = fopen(path, "rb");
     if (!file) {
         return ESP_FAIL;
     }
-    uint8_t header[IMAGE_GEN_PROBE_HEADER_BYTES] = {0};
-    size_t n = fread(header, 1, sizeof(header), file);
+    uint8_t hdr[IMAGE_GEN_MAGIC_HEADER_BYTES] = {0};
+    size_t n = fread(hdr, 1, sizeof(hdr), file);
+    fclose(file);
 
     static const uint8_t png_sig[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
-    if (n >= 24 && memcmp(header, png_sig, sizeof(png_sig)) == 0 && memcmp(header + 12, "IHDR", 4) == 0) {
-        snprintf(out_mime, out_mime_size, "image/png");
-        *out_width = read_be32(header + 16);
-        *out_height = read_be32(header + 20);
-        fclose(file);
-        return ESP_OK;
+    const char *mime = NULL;
+    if (n >= sizeof(png_sig) && memcmp(hdr, png_sig, sizeof(png_sig)) == 0) {
+        mime = "image/png";
+    } else if (n >= 3 && hdr[0] == 0xFF && hdr[1] == 0xD8 && hdr[2] == 0xFF) {
+        mime = "image/jpeg";
+    } else if (n >= 12 && memcmp(hdr, "RIFF", 4) == 0 && memcmp(hdr + 8, "WEBP", 4) == 0) {
+        mime = "image/webp";
     }
-    if (n >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF) {
-        snprintf(out_mime, out_mime_size, "image/jpeg");
-        probe_jpeg_dimensions(file, out_width, out_height);
-        fclose(file);
-        return ESP_OK;
+    if (!mime) {
+        return ESP_ERR_INVALID_RESPONSE;
     }
-    if (n >= 12 && memcmp(header, "RIFF", 4) == 0 && memcmp(header + 8, "WEBP", 4) == 0) {
-        snprintf(out_mime, out_mime_size, "image/webp");
-        if (n >= 30 && memcmp(header + 12, "VP8X", 4) == 0) {
-            *out_width = read_le24(header + 24) + 1;
-            *out_height = read_le24(header + 27) + 1;
-        } else if (n >= 30 && memcmp(header + 12, "VP8 ", 4) == 0 &&
-                   header[23] == 0x9D && header[24] == 0x01 && header[25] == 0x2A) {
-            *out_width = (uint32_t)(read_le16(header + 26) & 0x3FFFU);
-            *out_height = (uint32_t)(read_le16(header + 28) & 0x3FFFU);
-        } else if (n >= 25 && memcmp(header + 12, "VP8L", 4) == 0 && header[20] == 0x2F) {
-            uint32_t bits = (uint32_t)header[21] | ((uint32_t)header[22] << 8) |
-                            ((uint32_t)header[23] << 16) | ((uint32_t)header[24] << 24);
-            *out_width = (bits & 0x3FFFU) + 1;
-            *out_height = ((bits >> 14) & 0x3FFFU) + 1;
-        }
-        fclose(file);
-        return ESP_OK;
-    }
-
-    fclose(file);
-    return ESP_ERR_INVALID_RESPONSE;
+    strlcpy(out_mime, mime, out_mime_size);
+    return ESP_OK;
 }
 
 static esp_err_t make_temp_path(const char *output_path, char **out_temp_path)
@@ -406,19 +316,18 @@ static esp_err_t commit_temp_file(const char *temp_path, const char *output_path
     /* FATFS refuses rename over an existing file; swap via a sibling backup path. */
     char *backup = image_gen_format("%s.igbak", output_path);
     if (!backup) {
-        image_gen_error_set(err, "no_memory", "Out of memory committing output file");
-        return ESP_ERR_NO_MEM;
+        return image_gen_set_oom(err);
     }
     (void)unlink(backup);
     if (rename(output_path, backup) != 0) {
         free(backup);
-        image_gen_error_set(err, "write_failed", "Failed to replace output file");
+        image_gen_error_set(err, "write_failed", "replace output failed");
         return ESP_FAIL;
     }
     if (rename(temp_path, output_path) != 0) {
         (void)rename(backup, output_path);
         free(backup);
-        image_gen_error_set(err, "write_failed", "Failed to commit generated image file");
+        image_gen_error_set(err, "write_failed", "commit output failed");
         return ESP_FAIL;
     }
     (void)unlink(backup);
@@ -436,20 +345,22 @@ esp_err_t image_gen_runtime_execute(const image_gen_runtime_t *runtime,
     }
     if (!runtime || !request || !out_result || !err ||
             string_is_empty(request->prompt) || string_is_empty(request->output_path)) {
-        image_gen_error_set(err, "invalid_args", "Invalid image generation request");
+        image_gen_error_set(err, "invalid_args", "invalid request");
         return ESP_ERR_INVALID_ARG;
     }
 
     if (claw_utils_file_make_parent_dirs(request->output_path) != ESP_OK) {
-        image_gen_error_set(err, "write_failed", "Failed to prepare output directory");
+        image_gen_error_set(err, "write_failed", "mkdir failed");
         return ESP_FAIL;
     }
 
     char *temp_path = NULL;
     esp_err_t ret = make_temp_path(request->output_path, &temp_path);
     if (ret != ESP_OK) {
-        image_gen_error_set(err, ret == ESP_ERR_NO_MEM ? "no_memory" : "write_failed",
-                            "Failed to create temporary output path");
+        if (ret == ESP_ERR_NO_MEM) {
+            return image_gen_set_oom(err);
+        }
+        image_gen_error_set(err, "write_failed", "temp path failed");
         return ret;
     }
 
@@ -464,25 +375,19 @@ esp_err_t image_gen_runtime_execute(const image_gen_runtime_t *runtime,
         ret = image_gen_dashscope_execute(runtime, request, temp_path, out_result, err);
         break;
     default:
-        image_gen_error_set(err, "unsupported", "Unsupported image generation backend");
+        image_gen_error_set(err, "unsupported", "unsupported backend");
         ret = ESP_ERR_NOT_SUPPORTED;
         break;
     }
 
     if (ret == ESP_OK && runtime->stop_requested && runtime->stop_requested(runtime->execution_ctx)) {
-        image_gen_error_set(err, "cancelled", "Image generation cancelled");
+        image_gen_error_set(err, "cancelled", "cancelled");
         ret = ESP_ERR_INVALID_STATE;
     }
 
     if (ret == ESP_OK) {
-        esp_err_t probe_err = image_gen_probe_image_file(temp_path,
-                                                         out_result->mime_type,
-                                                         sizeof(out_result->mime_type),
-                                                         &out_result->width,
-                                                         &out_result->height);
-        if (probe_err != ESP_OK) {
-            ESP_LOGW(TAG, "Generated file does not match known PNG/JPEG/WebP signature");
-            snprintf(out_result->mime_type, sizeof(out_result->mime_type), "application/octet-stream");
+        if (image_gen_detect_mime(temp_path, out_result->mime_type, sizeof(out_result->mime_type)) != ESP_OK) {
+            strlcpy(out_result->mime_type, "application/octet-stream", sizeof(out_result->mime_type));
         }
         ret = commit_temp_file(temp_path, request->output_path, err);
     }

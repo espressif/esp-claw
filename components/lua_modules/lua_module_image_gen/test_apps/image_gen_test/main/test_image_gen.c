@@ -130,7 +130,7 @@ TEST_CASE("image_gen_settings validates empty, partial, scheme, and auth_type", 
     TEST_ASSERT_EQUAL(ESP_OK, image_gen_settings_validate(&settings, &msg));
 }
 
-TEST_CASE("image_gen.generate streams chunked b64_json with escapes and probes dimensions", "[image_gen]")
+TEST_CASE("image_gen.generate streams chunked b64_json with escapes and detects MIME", "[image_gen]")
 {
     const claw_test_lua_config_t fixture = {.install = install_module};
     claw_test_lua_begin(&fixture);
@@ -181,13 +181,10 @@ TEST_CASE("image_gen.generate streams chunked b64_json with escapes and probes d
     TEST_ASSERT_EQUAL_STRING("png", cJSON_GetStringValue(cJSON_GetObjectItem(sent, "output_format")));
     cJSON_Delete(sent);
 
-    /* Probe directly to verify dimensions were extracted as well. */
+    /* Verify MIME detection on the written PNG output. */
     char mime[32] = {0};
-    uint32_t w = 0, h = 0;
-    TEST_ASSERT_EQUAL(ESP_OK, image_gen_probe_image_file(out_path, mime, sizeof(mime), &w, &h));
+    TEST_ASSERT_EQUAL(ESP_OK, image_gen_detect_mime(out_path, mime, sizeof(mime)));
     TEST_ASSERT_EQUAL_STRING("image/png", mime);
-    TEST_ASSERT_EQUAL_UINT32(16, w);
-    TEST_ASSERT_EQUAL_UINT32(8, h);
 }
 
 TEST_CASE("image_gen.generate downloads url without leaking credentials and blocks HTTPS downgrade", "[image_gen]")
@@ -221,9 +218,9 @@ TEST_CASE("image_gen.generate downloads url without leaking credentials and bloc
     char code[512];
     TEST_ASSERT(snprintf(code, sizeof(code),
                          "local r, e = require('image_gen').generate({prompt='sunset', output_path=[=[%s]=]})\n"
-                         "assert(r and r.width == 32 and r.height == 24 and r.revised_prompt == 'sunset')\n"
+                         "assert(r and r.bytes == %u and r.revised_prompt == 'sunset')\n"
                          "return r",
-                         out_path) < (int)sizeof(code));
+                         out_path, (unsigned)sizeof(s_sample_jpg)) < (int)sizeof(code));
 
     claw_test_lua_expect_code(code, NULL, CLAW_LUA_JOB_DONE, "\"mime_type\":\"image/jpeg\"");
     assert_file_equals(out_path, s_sample_jpg, sizeof(s_sample_jpg));
@@ -411,7 +408,7 @@ TEST_CASE("image_gen enforces busy admission, hot reconfigure snapshots, limits,
     claw_test_lua_expect_code("return require('image_gen').generate({prompt='x', output_path='/etc/evil.png'})",
                               NULL, CLAW_LUA_JOB_FAILED, "path_denied");
     claw_test_lua_expect_code("return require('image_gen').generate({prompt=123, output_path='/tmp/a.png'})",
-                              NULL, CLAW_LUA_JOB_FAILED, "prompt must be");
+                              NULL, CLAW_LUA_JOB_FAILED, "(prompt)");
     claw_test_lua_expect_code("return require('image_gen').generate({prompt='x', output_path='/tmp/a.png', bogus=1})",
                               NULL, CLAW_LUA_JOB_FAILED, "unknown option key");
 
@@ -716,9 +713,9 @@ TEST_CASE("gemini backend supports text-to-image, streamed base64 image editing,
                          "local ig = require('image_gen')\n"
                          "assert(ig.info().backend == 'gemini')\n"
                          "local r = assert(ig.generate({prompt='cyber cat', output_path=[=[%s]=], size='1024x576'}))\n"
-                         "assert(r.revised_prompt == 'gemini note' and r.width == 16 and r.height == 8)\n"
+                         "assert(r.revised_prompt == 'gemini note' and r.bytes == %u)\n"
                          "return r",
-                         out1) < (int)sizeof(code));
+                         out1, (unsigned)sizeof(s_sample_png)) < (int)sizeof(code));
     claw_test_lua_expect_code(code, NULL, CLAW_LUA_JOB_DONE, "\"mime_type\":\"image/png\"");
     assert_file_equals(out1, s_sample_png, sizeof(s_sample_png));
 

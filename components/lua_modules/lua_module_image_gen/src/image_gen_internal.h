@@ -61,8 +61,6 @@ typedef struct {
 typedef struct {
     char mime_type[32];
     size_t bytes;
-    uint32_t width;
-    uint32_t height;
     char *revised_prompt;
 } image_gen_result_t;
 
@@ -149,8 +147,14 @@ const char *image_gen_backend_name(image_gen_backend_t backend);
 char *image_gen_format(const char *format, ...);
 char *image_gen_join_url(const char *base_url, const char *path);
 void image_gen_error_set(image_gen_error_t *err, const char *code, const char *format, ...);
+esp_err_t image_gen_set_oom(image_gen_error_t *err);
 void image_gen_error_clear(image_gen_error_t *err);
 void image_gen_result_clear(image_gen_result_t *result);
+uint32_t image_gen_remaining_ms(int64_t deadline_us,
+                                uint32_t max_timeout_ms,
+                                uint32_t (*remaining_fn)(void *ctx, uint32_t maximum),
+                                bool (*stop_fn)(void *ctx),
+                                void *ctx);
 
 esp_err_t image_gen_runtime_create(const image_gen_config_t *config,
                                    image_gen_runtime_handle_t *ret_handle,
@@ -193,8 +197,4 @@ esp_err_t image_gen_http_download(const image_gen_http_download_t *req,
                                   size_t *out_bytes,
                                   image_gen_error_t *err);
 
-esp_err_t image_gen_probe_image_file(const char *path,
-                                     char *out_mime,
-                                     size_t out_mime_size,
-                                     uint32_t *out_width,
-                                     uint32_t *out_height);
+esp_err_t image_gen_detect_mime(const char *path, char *out_mime, size_t out_mime_size);

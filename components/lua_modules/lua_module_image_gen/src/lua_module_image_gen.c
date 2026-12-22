@@ -199,6 +199,23 @@ static void task_on_progress(void *ctx, size_t bytes)
     xSemaphoreGive(task->mutex);
 }
 
+static void release_active_slot(lua_image_gen_handle_t module, image_gen_runtime_handle_t runtime_ref)
+{
+    xSemaphoreTake(module->mutex, portMAX_DELAY);
+    bool obsolete = (runtime_ref != module->current);
+    module->active = NULL;
+    module->active_task = NULL;
+    bool notify_shutdown = module->shutting_down;
+    xSemaphoreGive(module->mutex);
+
+    if (obsolete) {
+        image_gen_runtime_delete(runtime_ref);
+    }
+    if (notify_shutdown) {
+        xSemaphoreGive(module->idle_sem);
+    }
+}
+
 static void image_gen_worker(void *arg)
 {
     image_gen_task_t *task = arg;
@@ -253,22 +270,8 @@ static void image_gen_worker(void *arg)
 
     lua_image_gen_handle_t module = task->module;
     image_gen_runtime_handle_t runtime_ref = task->runtime_ref;
-    xSemaphoreTake(module->mutex, portMAX_DELAY);
-    bool obsolete = (runtime_ref != module->current);
-    module->active = NULL;
-    module->active_task = NULL;
-    bool notify_shutdown = module->shutting_down;
-    xSemaphoreGive(module->mutex);
-
-    if (obsolete) {
-        image_gen_runtime_delete(runtime_ref);
-    }
-
     task_release(task);
-
-    if (notify_shutdown) {
-        xSemaphoreGive(module->idle_sem);
-    }
+    release_active_slot(module, runtime_ref);
     claw_task_delete(NULL);
 }
 
@@ -337,40 +340,26 @@ static const claw_lua_wait_adapter_t s_task_wait_adapter = {
 
 /* --- Lua argument validation --- */
 
-static const char *check_required_string(lua_State *L, int table_idx, const char *key,
-                                         size_t max_len, const char *err_msg)
-{
-    lua_getfield(L, table_idx, key);
-    if (lua_type(L, -1) != LUA_TSTRING) {
-        luaL_argerror(L, table_idx, err_msg);
-    }
-    size_t len = 0;
-    const char *val = lua_tolstring(L, -1, &len);
-    luaL_argcheck(L, len > 0 && len <= max_len && strlen(val) == len, table_idx, err_msg);
-    lua_pop(L, 1);
-    return val;
-}
-
-static const char *check_optional_string(lua_State *L, int table_idx, const char *key,
-                                         size_t max_len, const char *err_msg)
+static const char *check_opt_string(lua_State *L, int table_idx, const char *key,
+                                    size_t max_len, bool required)
 {
     lua_getfield(L, table_idx, key);
     if (lua_isnil(L, -1)) {
         lua_pop(L, 1);
+        if (required) {
+            luaL_argerror(L, table_idx, key);
+        }
         return NULL;
     }
-    if (lua_type(L, -1) != LUA_TSTRING) {
-        luaL_argerror(L, table_idx, err_msg);
-    }
     size_t len = 0;
-    const char *val = lua_tolstring(L, -1, &len);
-    luaL_argcheck(L, len > 0 && len <= max_len && strlen(val) == len, table_idx, err_msg);
+    const char *val = (lua_type(L, -1) == LUA_TSTRING) ? lua_tolstring(L, -1, &len) : NULL;
+    luaL_argcheck(L, val && len > 0 && len <= max_len && strlen(val) == len, table_idx, key);
     lua_pop(L, 1);
     return val;
 }
 
 static uint32_t check_optional_uint(lua_State *L, int table_idx, const char *key,
-                                    uint32_t min_val, uint32_t max_val, const char *err_msg)
+                                    uint32_t min_val, uint32_t max_val)
 {
     lua_getfield(L, table_idx, key);
     if (lua_isnil(L, -1)) {
@@ -379,7 +368,7 @@ static uint32_t check_optional_uint(lua_State *L, int table_idx, const char *key
     }
     int isnum = 0;
     lua_Integer v = lua_tointegerx(L, -1, &isnum);
-    luaL_argcheck(L, isnum && v >= (lua_Integer)min_val && v <= (lua_Integer)max_val, table_idx, err_msg);
+    luaL_argcheck(L, isnum && v >= (lua_Integer)min_val && v <= (lua_Integer)max_val, table_idx, key);
     lua_pop(L, 1);
     return (uint32_t)v;
 }
@@ -428,39 +417,28 @@ static void parse_request_opts(lua_State *L, int table_idx, image_gen_request_t 
     luaL_checktype(L, table_idx, LUA_TTABLE);
     check_allowed_keys(L, table_idx);
 
-    req->prompt = check_required_string(L, table_idx, "prompt", IMAGE_GEN_MAX_PROMPT_BYTES,
-                                        "prompt must be 1..16384 bytes without NUL");
-    req->output_path = check_required_string(L, table_idx, "output_path", CLAW_LUA_JOB_PATH_SIZE - 1,
-                                             "output_path must be a non-empty path without NUL");
-    req->image_path = check_optional_string(L, table_idx, "image", CLAW_LUA_JOB_PATH_SIZE - 1,
-                                            "image must be a non-empty path without NUL");
-    req->mask_path = check_optional_string(L, table_idx, "mask", CLAW_LUA_JOB_PATH_SIZE - 1,
-                                           "mask must be a non-empty path without NUL");
+    req->prompt = check_opt_string(L, table_idx, "prompt", IMAGE_GEN_MAX_PROMPT_BYTES, true);
+    req->output_path = check_opt_string(L, table_idx, "output_path", CLAW_LUA_JOB_PATH_SIZE - 1, true);
+    req->image_path = check_opt_string(L, table_idx, "image", CLAW_LUA_JOB_PATH_SIZE - 1, false);
+    req->mask_path = check_opt_string(L, table_idx, "mask", CLAW_LUA_JOB_PATH_SIZE - 1, false);
     if (req->mask_path && !req->image_path) {
         luaL_argerror(L, table_idx, "mask requires image");
     }
-    req->size = check_optional_string(L, table_idx, "size", IMAGE_GEN_MAX_OPTION_BYTES,
-                                      "size must be 1..32 bytes without NUL");
-    req->quality = check_optional_string(L, table_idx, "quality", IMAGE_GEN_MAX_OPTION_BYTES,
-                                         "quality must be 1..32 bytes without NUL");
-    req->format = check_optional_string(L, table_idx, "format", IMAGE_GEN_MAX_OPTION_BYTES,
-                                        "format must be jpeg, png, or webp");
+    req->size = check_opt_string(L, table_idx, "size", IMAGE_GEN_MAX_OPTION_BYTES, false);
+    req->quality = check_opt_string(L, table_idx, "quality", IMAGE_GEN_MAX_OPTION_BYTES, false);
+    req->format = check_opt_string(L, table_idx, "format", IMAGE_GEN_MAX_OPTION_BYTES, false);
     if (req->format && strcmp(req->format, "jpeg") != 0 && strcmp(req->format, "png") != 0 &&
             strcmp(req->format, "webp") != 0) {
-        luaL_argerror(L, table_idx, "format must be jpeg, png, or webp");
+        luaL_argerror(L, table_idx, "format");
     }
-    req->response_format = check_optional_string(L, table_idx, "response_format", IMAGE_GEN_MAX_OPTION_BYTES,
-                                                 "response_format must be b64_json or url");
+    req->response_format = check_opt_string(L, table_idx, "response_format", IMAGE_GEN_MAX_OPTION_BYTES, false);
     if (req->response_format && strcmp(req->response_format, "b64_json") != 0 &&
             strcmp(req->response_format, "url") != 0) {
-        luaL_argerror(L, table_idx, "response_format must be b64_json or url");
+        luaL_argerror(L, table_idx, "response_format");
     }
-    req->background = check_optional_string(L, table_idx, "background", IMAGE_GEN_MAX_OPTION_BYTES,
-                                            "background must be 1..32 bytes without NUL");
-    req->timeout_ms = check_optional_uint(L, table_idx, "timeout_ms", 1, IMAGE_GEN_MAX_TIMEOUT_MS,
-                                          "timeout_ms must be 1..300000");
-    req->max_output_bytes = check_optional_uint(L, table_idx, "max_bytes", 1, IMAGE_GEN_DEFAULT_MAX_OUTPUT_BYTES,
-                                                "max_bytes must be 1..8388608");
+    req->background = check_opt_string(L, table_idx, "background", IMAGE_GEN_MAX_OPTION_BYTES, false);
+    req->timeout_ms = check_optional_uint(L, table_idx, "timeout_ms", 1, IMAGE_GEN_MAX_TIMEOUT_MS);
+    req->max_output_bytes = check_optional_uint(L, table_idx, "max_bytes", 1, IMAGE_GEN_DEFAULT_MAX_OUTPUT_BYTES);
 }
 
 /* --- Task userdata methods --- */
@@ -501,28 +479,22 @@ static int push_task_outcome(lua_State *L, image_gen_task_t *task)
     xSemaphoreGive(task->mutex);
 
     if (state == IMAGE_GEN_TASK_CANCELLED) {
-        return claw_lua_module_error(L, "cancelled", "image generation cancelled");
+        return claw_lua_module_error(L, "cancelled", "cancelled");
     }
     if (state != IMAGE_GEN_TASK_DONE) {
         /* Terminal state: error fields are immutable once state != RUNNING. */
         const char *code = task->error.code ? task->error.code : "provider_error";
-        const char *msg = task->error.message ? task->error.message : "image generation failed";
+        const char *msg = task->error.message ? task->error.message : "failed";
         return claw_lua_module_error(L, code, msg);
     }
 
-    lua_createtable(L, 0, 6);
+    lua_createtable(L, 0, 4);
     lua_pushstring(L, task->output_path);
     lua_setfield(L, -2, "path");
     lua_pushstring(L, task->result.mime_type);
     lua_setfield(L, -2, "mime_type");
     lua_pushinteger(L, (lua_Integer)task->result.bytes);
     lua_setfield(L, -2, "bytes");
-    if (task->result.width > 0 && task->result.height > 0) {
-        lua_pushinteger(L, (lua_Integer)task->result.width);
-        lua_setfield(L, -2, "width");
-        lua_pushinteger(L, (lua_Integer)task->result.height);
-        lua_setfield(L, -2, "height");
-    }
     if (task->result.revised_prompt) {
         lua_pushstring(L, task->result.revised_prompt);
         lua_setfield(L, -2, "revised_prompt");
@@ -603,14 +575,10 @@ static int start_task_userdata(lua_State *L, bool *out_started)
     image_gen_request_t req;
     parse_request_opts(L, 1, &req);
 
-    if (!claw_lua_runtime_path_access(L, req.output_path, true, false)) {
-        return claw_lua_module_error(L, "path_denied", "output_path must be in writable DATA storage");
-    }
-    if (req.image_path && !claw_lua_runtime_path_access(L, req.image_path, false, false)) {
-        return claw_lua_module_error(L, "path_denied", "image must be in permitted storage");
-    }
-    if (req.mask_path && !claw_lua_runtime_path_access(L, req.mask_path, false, false)) {
-        return claw_lua_module_error(L, "path_denied", "mask must be in permitted storage");
+    if (!claw_lua_runtime_path_access(L, req.output_path, true, false) ||
+            (req.image_path && !claw_lua_runtime_path_access(L, req.image_path, false, false)) ||
+            (req.mask_path && !claw_lua_runtime_path_access(L, req.mask_path, false, false))) {
+        return claw_lua_module_error(L, "path_denied", "path not permitted");
     }
 
     if (!claw_lua_runtime_remaining_ms(L, IMAGE_GEN_MAX_TIMEOUT_MS)) {
@@ -626,7 +594,7 @@ static int start_task_userdata(lua_State *L, bool *out_started)
     image_gen_task_t *task = calloc(1, sizeof(*task));
     if (!task) {
         lua_pop(L, 1);
-        return claw_lua_module_error(L, "no_memory", "out of memory allocating image_gen task");
+        return claw_lua_module_error(L, "no_memory", "out of memory");
     }
     task->mutex = xSemaphoreCreateMutex();
     if (!task->mutex ||
@@ -641,7 +609,7 @@ static int start_task_userdata(lua_State *L, bool *out_started)
             !dup_optional(req.background, &task->background)) {
         lua_pop(L, 1);
         task_destroy(task);
-        return claw_lua_module_error(L, "no_memory", "out of memory copying image_gen request");
+        return claw_lua_module_error(L, "no_memory", "out of memory");
     }
 
     /* Admission is serialized. Immutable configuration can be replaced while a task runs. */
@@ -660,31 +628,20 @@ static int start_task_userdata(lua_State *L, bool *out_started)
     if (shutting_down || busy) {
         lua_pop(L, 1);
         task_destroy(task);
-        return claw_lua_module_error(L, "busy", "another image generation request is running");
+        return claw_lua_module_error(L, "busy", "busy");
     }
     if (!runtime) {
         lua_pop(L, 1);
         task_destroy(task);
-        return claw_lua_module_error(L, "not_configured", "image generation is not configured");
+        return claw_lua_module_error(L, "not_configured", "not configured");
     }
 
     uint32_t target_timeout = req.timeout_ms ? req.timeout_ms : task->call.timeout_ms;
     uint32_t effective_timeout = claw_lua_runtime_remaining_ms(L, target_timeout);
     if (!effective_timeout) {
         lua_pop(L, 1);
-        xSemaphoreTake(module->mutex, portMAX_DELAY);
-        bool obsolete = (runtime != module->current);
-        module->active = NULL;
-        module->active_task = NULL;
-        bool notify_shutdown = module->shutting_down;
-        xSemaphoreGive(module->mutex);
-        if (obsolete) {
-            image_gen_runtime_delete(runtime);
-        }
         task_destroy(task);
-        if (notify_shutdown) {
-            xSemaphoreGive(module->idle_sem);
-        }
+        release_active_slot(module, runtime);
         claw_lua_runtime_check_interrupt(L);
         return 0;
     }
@@ -711,20 +668,9 @@ static int start_task_userdata(lua_State *L, bool *out_started)
     };
     if (claw_task_create(&task_cfg, image_gen_worker, task, NULL) != pdPASS) {
         lua_pop(L, 1);
-        xSemaphoreTake(module->mutex, portMAX_DELAY);
-        bool obsolete = (runtime != module->current);
-        module->active = NULL;
-        module->active_task = NULL;
-        bool notify_shutdown = module->shutting_down;
-        xSemaphoreGive(module->mutex);
-        if (obsolete) {
-            image_gen_runtime_delete(runtime);
-        }
         task_destroy(task);
-        if (notify_shutdown) {
-            xSemaphoreGive(module->idle_sem);
-        }
-        return claw_lua_module_error(L, "no_memory", "failed to start image generation worker task");
+        release_active_slot(module, runtime);
+        return claw_lua_module_error(L, "no_memory", "start worker failed");
     }
 
     ud->task = task;
