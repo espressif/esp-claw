@@ -22,6 +22,11 @@ extern "C" {
 #define APP_REGISTRY_ID_MAX_LEN 63
 
 /**
+ * @brief Maximum number of registered Apps across DATA and SYSTEM, including hidden Apps
+ */
+#define APP_REGISTRY_MAX_ENTRIES 64
+
+/**
  * @brief Maximum byte capacity of a visible Launcher display title, including NUL
  */
 #define APP_REGISTRY_LAUNCHER_TITLE_BYTES 40
@@ -117,11 +122,15 @@ esp_err_t app_registry_add_directory(const char *dir);
 /**
  * @brief Rescan all registered root directories and notify listeners on success
  *
+ *        If storage exceeds APP_REGISTRY_MAX_ENTRIES, retain SYSTEM Apps and skip
+ *        excess DATA entries without deleting their files. Duplicate IDs still use
+ *        root precedence. Publishing and installing new Apps enforce the limit strictly.
+ *
  * @return
  *       - ESP_OK                 On success
  *       - ESP_ERR_INVALID_STATE  Registry is not initialized
  *       - ESP_ERR_TIMEOUT        Timed out acquiring the registry lock
- *       - ESP_ERR_INVALID_SIZE   Total valid Apps exceed maximum entry count (64)
+ *       - ESP_ERR_INVALID_SIZE   SYSTEM Apps alone exceed the registry capacity
  *       - ESP_ERR_NO_MEM         Out of memory
  *       - ESP_FAIL               Failed to open a root directory (other than ENOENT)
  */
@@ -188,7 +197,7 @@ esp_err_t app_registry_publish(const char *app_id);
  *       - ESP_ERR_INVALID_STATE  Registry is not initialized, has no roots, or App is read-only
  *       - ESP_ERR_TIMEOUT        Timed out acquiring the registry lock
  *       - ESP_ERR_NOT_FOUND      App does not exist in the writable DATA root
- *       - ESP_ERR_INVALID_SIZE   Registry entry limit exceeded during reload
+ *       - ESP_ERR_INVALID_SIZE   Registry capacity exceeded during reload
  *       - ESP_ERR_NO_MEM         Out of memory
  *       - ESP_FAIL               Filesystem removal or reload error
  */

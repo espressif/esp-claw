@@ -446,10 +446,6 @@ static esp_err_t system_ui_launcher_add_entry(const app_registry_entry_t *entry,
     if (!entry || !entry->visible) {
         return ESP_OK;
     }
-    if (s_ui.launcher_app_count >= SYSTEM_UI_LAUNCHER_MAX_APPS) {
-        ESP_LOGW(SYSTEM_UI_TAG, "skip launcher app: capacity reached");
-        return ESP_OK;
-    }
     title = entry->display_name ? entry->display_name : entry->app_id;
     if (!entry->app_id || !entry->app_id[0] || !title || !title[0] || !entry->entry || !system_ui_launcher_action_is_valid(entry->entry)) {
         ESP_LOGW(SYSTEM_UI_TAG, "skip invalid launcher entry: id=%s", entry && entry->app_id ? entry->app_id : "(null)");
@@ -494,6 +490,7 @@ esp_err_t system_ui_launcher_load_locked(void)
     s_ui.launcher_page_count = 0;
     system_ui_launcher_set_default_layout();
 
+    // The registry owns the capacity limit; paginate all visible entries.
     ret = app_registry_foreach(system_ui_launcher_add_entry, NULL);
     if (ret == ESP_ERR_INVALID_STATE) {
         ESP_LOGI(SYSTEM_UI_TAG, "launcher registry not ready");
