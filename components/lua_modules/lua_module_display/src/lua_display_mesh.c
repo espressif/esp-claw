@@ -5,6 +5,7 @@
  */
 #include "lua_display_mesh.h"
 
+#include <math.h>
 #include <stdint.h>
 #include <string.h>
 #include "canvas2d_mesh.h"
@@ -21,6 +22,7 @@
 
 typedef struct {
     canvas2d_mesh_t mesh; /*!< Arrays point into the same userdata block */
+    float bounds[6];      /*!< Object-space AABB [min_x, min_y, min_z, max_x, max_y, max_z] */
 } lua_display_mesh_t;
 
 typedef struct {
@@ -192,9 +194,62 @@ static int mesh_new(lua_State *L)
         idx[i] = (uint16_t)(v - 1);
         lua_pop(L, 1);
     }
+    /* Precompute local AABB and pre-normalize normals once so drawMesh can frustum-cull and skip per-vertex sqrtf. */
+    float min_x = p[0], min_y = p[1], min_z = p[2];
+    float max_x = min_x, max_y = min_y, max_z = min_z;
+    for (size_t i = 1; i < n; ++i) {
+        float x = p[i * 3], y = p[i * 3 + 1], z = p[i * 3 + 2];
+        if (x < min_x) {
+            min_x = x;
+        } else if (x > max_x) {
+            max_x = x;
+        }
+        if (y < min_y) {
+            min_y = y;
+        } else if (y > max_y) {
+            max_y = y;
+        }
+        if (z < min_z) {
+            min_z = z;
+        } else if (z > max_z) {
+            max_z = z;
+        }
+    }
+    mesh->bounds[0] = min_x;
+    mesh->bounds[1] = min_y;
+    mesh->bounds[2] = min_z;
+    mesh->bounds[3] = max_x;
+    mesh->bounds[4] = max_y;
+    mesh->bounds[5] = max_z;
+
+    if (nrm) {
+        for (size_t i = 0; i < n; ++i) {
+            float *vn = nrm + i * 3;
+            float len = sqrtf(vn[0] * vn[0] + vn[1] * vn[1] + vn[2] * vn[2]);
+            if (len > 1e-12f && isfinite(len)) {
+                float inv = 1.0f / len;
+                vn[0] *= inv;
+                vn[1] *= inv;
+                vn[2] *= inv;
+            } else {
+                vn[0] = vn[1] = vn[2] = 0.0f;
+            }
+        }
+    }
+
+    bool uv_ok = true;
+    if (uv) {
+        for (size_t i = 0; i < uvs; ++i) {
+            if (!(uv[i] >= -CANVAS2D_MESH_UV_LIMIT && uv[i] <= CANVAS2D_MESH_UV_LIMIT)) {
+                uv_ok = false;
+                break;
+            }
+        }
+    }
+
     mesh->mesh = (canvas2d_mesh_t) {
         .positions = p, .normals = nrm, .uvs = uv, .colors = col, .vertex_count = n,
-        .indices = idx, .index_count = indices,
+        .indices = idx, .index_count = indices, .bounds = uv_ok ? mesh->bounds : NULL, .prevalidated = uv_ok,
     };
     lua_pushvalue(L, self);
     return 1;

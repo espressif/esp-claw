@@ -519,6 +519,66 @@ static inline __attribute__((always_inline)) void copy_row(const sampler_t *s, c
     }
 }
 
+/* SWAR 5-bit RGB565 bilinear helpers: G sits in bits 21..26, R in 11..15, B in 0..4 with zero inter-lane carry. */
+#define RGB565_SWAR_MASK 0x07E0F81FU
+#define RGB565_SWAR_BIAS 0x02008010U
+
+static inline __attribute__((always_inline)) uint32_t expand565(uint32_t px)
+{
+    return (px | (px << 16)) & RGB565_SWAR_MASK;
+}
+
+static inline __attribute__((always_inline)) uint32_t lerp565_swar(uint32_t a, uint32_t b, uint32_t w, uint32_t inv_w)
+{
+    return ((a * inv_w + b * w + RGB565_SWAR_BIAS) >> 5) & RGB565_SWAR_MASK;
+}
+
+/*
+ * Fast axis-aligned opaque RGB565->RGB565 bilinear row. Interior pixels stay in RGB565 SWAR and reuse vertical
+ * blends across consecutive target pixels; outer 1-pixel border falls back to packed_bilinear for exact edge fade.
+ */
+static void smooth_565_row(const sampler_t *s, const fixed_row_t *row, uint8_t *dst, int count)
+{
+    int32_t va = row->v - FIXED_ONE / 2;
+    int sy = va >> 16;
+    if ((unsigned)sy >= (unsigned)(s->height - 1)) {
+        packed_row(s, CANVAS2D_IMAGE_RGB565, false, row, dst, count, CANVAS2D_FORMAT_RGB565, 2, true);
+        return;
+    }
+    const uint16_t *row0 = (const uint16_t *)(const void *)(s->pixels + (size_t)sy * s->stride);
+    const uint16_t *row1 = (const uint16_t *)(const void *)(s->pixels + (size_t)(sy + 1) * s->stride);
+    uint16_t *d = (uint16_t *)(void *)dst;
+    const uint32_t wy = (((uint32_t)va & 0xFFFFU) + 1024U) >> 11;
+    const uint32_t inv_wy = 32U - wy;
+    const unsigned max_sx = (unsigned)(s->width - 1);
+    int32_t u = row->u, du = row->du;
+    int prev_sx = -2;
+    uint32_t c0 = 0, c1 = 0;
+
+    for (int k = 0; k < count; ++k, u += du) {
+        int32_t ua = u - FIXED_ONE / 2;
+        int sx = ua >> 16;
+        if ((unsigned)sx < max_sx) {
+            if (sx != prev_sx) {
+                if (sx == prev_sx + 1) {
+                    c0 = c1;
+                    c1 = lerp565_swar(expand565(row0[sx + 1]), expand565(row1[sx + 1]), wy, inv_wy);
+                } else {
+                    c0 = lerp565_swar(expand565(row0[sx]), expand565(row1[sx]), wy, inv_wy);
+                    c1 = lerp565_swar(expand565(row0[sx + 1]), expand565(row1[sx + 1]), wy, inv_wy);
+                }
+                prev_sx = sx;
+            }
+            uint32_t wx = (((uint32_t)ua & 0xFFFFU) + 1024U) >> 11;
+            uint32_t r = lerp565_swar(c0, c1, wx, 32U - wx);
+            d[k] = (uint16_t)(r | (r >> 16));
+        } else {
+            uint32_t p = packed_bilinear(s, CANVAS2D_IMAGE_RGB565, false, u, row->v);
+            put_argb((uint8_t *)(d + k), CANVAS2D_FORMAT_RGB565, p, 255);
+        }
+    }
+}
+
 /* RGB565 targets with ARGB8888 or RGB565 sources are the hot cases and get branch-free loops; others share one. */
 static void fixed_row(canvas2d_handle_t handle, const sampler_t *s, const fixed_row_t *row, uint8_t *dst, int count,
                       bool smooth, bool copy)
@@ -534,7 +594,11 @@ static void fixed_row(canvas2d_handle_t handle, const sampler_t *s, const fixed_
             packed_row(s, CANVAS2D_IMAGE_ARGB8888, true, row, dst, count, CANVAS2D_FORMAT_RGB565, 2, false);
         }
     } else if (s->format == CANVAS2D_IMAGE_RGB565 && smooth) {
-        packed_row(s, CANVAS2D_IMAGE_RGB565, false, row, dst, count, CANVAS2D_FORMAT_RGB565, 2, true);
+        if (row->opacity == 255 && row->dv == 0 && (((uintptr_t)s->pixels | s->stride | (uintptr_t)dst) & 1U) == 0) {
+            smooth_565_row(s, row, dst, count);
+        } else {
+            packed_row(s, CANVAS2D_IMAGE_RGB565, false, row, dst, count, CANVAS2D_FORMAT_RGB565, 2, true);
+        }
     } else {
         packed_row(s, s->format, false, row, dst, count, CANVAS2D_FORMAT_RGB565, 2, smooth);
     }

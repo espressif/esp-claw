@@ -23,6 +23,11 @@ extern "C" {
 #define CANVAS2D_MESH_MAX_VERTICES 65535
 
 /**
+ * @brief Maximum absolute texture coordinate accepted by canvas2d_draw_mesh
+ */
+#define CANVAS2D_MESH_UV_LIMIT 1e6f
+
+/**
  * @brief Column-major 4x4 matrix transforming column vectors, element (row, col) at m[col * 4 + row]
  */
 typedef struct {
@@ -130,6 +135,11 @@ typedef struct {
     const uint16_t *indices;        /*!< Three indices per triangle, counter-clockwise when front-facing; NULL
                                          draws consecutive vertex triples */
     size_t index_count;             /*!< Index count, a multiple of three */
+    const float *bounds;            /*!< Optional finite object-space AABB [min_x, min_y, min_z, max_x, max_y, max_z]
+                                         for mesh-level frustum culling */
+    bool prevalidated;              /*!< True when caller guarantees finite positions, unit normals, UVs within
+                                         [-CANVAS2D_MESH_UV_LIMIT, CANVAS2D_MESH_UV_LIMIT], and all indices <
+                                         vertex_count; skips per-frame validation (invalid indices are UB) */
 } canvas2d_mesh_t;
 
 /**
