@@ -574,6 +574,60 @@ static void test_scaled_rgb565(void)
             }
         }
     }
+    /* Smooth RGB565->RGB565 fast path: upscale, downscale, mirrored (du < 0), 1xN border and non-zero backdrop. */
+    static uint8_t ref_bgr[W * H * 3];
+    canvas2d_handle_t exact;
+    TEST_ASSERT(canvas2d_create(&(canvas2d_config_t) {
+        .pixels = ref_bgr, .width = W, .height = H, .stride = W * 3, .format = CANVAS2D_FORMAT_BGR888,
+    }, &exact) == ESP_OK);
+    const canvas2d_image_t strip_img = {
+        .pixels = (const uint8_t *)src565, .length = 4 * sizeof(uint16_t),
+        .width = 4, .height = 1, .format = CANVAS2D_IMAGE_RGB565,
+    };
+    const struct {
+        const canvas2d_image_t *img;
+        float dw, dh;
+        bool mirror_x;
+    } smooth_cases[] = {
+        {&images[0], 23, 17, false},
+        {&images[0], 4, 3, false},
+        {&images[0], 19, 13, true},
+        {&strip_img, 12, 5, false},
+    };
+    for (size_t sc = 0; sc < sizeof(smooth_cases) / sizeof(smooth_cases[0]); ++sc) {
+        for (int i = 0; i < W * H; ++i) {
+            out[i] = 0x39E7;
+            ref_bgr[i * 3] = 56;
+            ref_bgr[i * 3 + 1] = 60;
+            ref_bgr[i * 3 + 2] = 56;
+        }
+        const canvas2d_affine_t ident = {1, 0, 0, 1, 0, 0};
+        canvas2d_set_transform(canvas, &ident);
+        canvas2d_set_transform(exact, &ident);
+        if (smooth_cases[sc].mirror_x) {
+            canvas2d_translate(canvas, 34, 6);
+            canvas2d_scale(canvas, -1.0f, 1.0f);
+            canvas2d_translate(exact, 34, 6);
+            canvas2d_scale(exact, -1.0f, 1.0f);
+        }
+        canvas2d_image_options_t smooth_io = {
+            .width = smooth_cases[sc].dw, .height = smooth_cases[sc].dh, .opacity = 255, .smooth = true,
+        };
+        float x = smooth_cases[sc].mirror_x ? 0 : 5, y = smooth_cases[sc].mirror_x ? 0 : 6;
+        TEST_ASSERT(canvas2d_draw_image(canvas, x, y, smooth_cases[sc].img, &smooth_io) == ESP_OK);
+        TEST_ASSERT(canvas2d_draw_image(exact, x, y, smooth_cases[sc].img, &smooth_io) == ESP_OK);
+        for (int i = 0; i < W * H; ++i) {
+            for (int c = 0; c < 3; ++c) {
+                int mask = (1 << bits[c]) - 1;
+                int got = (out[i] >> shifts[c]) & mask;
+                double exp = (double)ref_bgr[i * 3 + argb_bytes[c]] * mask / 255.0;
+                /* 5-bit bilinear weights (step 1/32) bound error to mask/32 + rounding (<= 0.75 LSB). */
+                double tol = (double)mask / 32.0 + 0.75;
+                TEST_ASSERT(fabs(got - exp) <= tol);
+            }
+        }
+    }
+    canvas2d_delete(exact);
     canvas2d_delete(canvas);
 }
 
@@ -935,6 +989,218 @@ static void test_mesh(target_t *t)
     const float bad[] = {0, 0, NAN, 1, 0, 0, 0, 1, 0};
     mesh.positions = bad;
     TEST_ASSERT(canvas2d_draw_mesh(t->canvas, &mesh, &o, NULL) == ESP_ERR_INVALID_ARG);
+
+    /* RGB565 fast paths: flat shading, textured 16-px perspective subdivision, prevalidated lighting and AABB culling. */
+    static uint16_t fb565[W * H], fb565_ref[W * H], z565[W * H], tex_pow2[16], tex_np2[15];
+    for (int i = 0; i < 16; ++i) {
+        tex_pow2[i] = (uint16_t)(((i * 2) << 11) | ((i * 4) << 5) | (31 - i * 2));
+    }
+    for (int i = 0; i < 15; ++i) {
+        tex_np2[i] = (uint16_t)((((i * 2 + 1) & 31) << 11) | ((i * 4) << 5) | (i * 2));
+    }
+    canvas2d_handle_t c565, c565_ref;
+    TEST_ASSERT(canvas2d_create(&(canvas2d_config_t) {
+        .pixels = (uint8_t *)fb565, .width = W, .height = H, .stride = W * 2, .format = CANVAS2D_FORMAT_RGB565,
+    }, &c565) == ESP_OK);
+    TEST_ASSERT(canvas2d_create(&(canvas2d_config_t) {
+        .pixels = (uint8_t *)fb565_ref, .width = W, .height = H, .stride = W * 2, .format = CANVAS2D_FORMAT_RGB565,
+    }, &c565_ref) == ESP_OK);
+
+    const float qpos[] = {-0.8f, -0.8f, 0, 0.8f, -0.8f, 0, 0.8f, 0.8f, 0, -0.8f, 0.8f, 0};
+    const float qnrm[] = {0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1};
+    const float quv[] = {0, 0, 2.5f, 0, 2.5f, 2.5f, 0, 2.5f};
+    const float qbounds[6] = {-0.8f, -0.8f, 0, 0.8f, 0.8f, 0};
+    canvas2d_mesh_t qmesh = {
+        .positions = qpos, .normals = qnrm, .uvs = quv, .vertex_count = 4,
+        .indices = both, .index_count = 6, .bounds = qbounds, .prevalidated = true,
+    };
+    canvas2d_mesh_t qmesh_raw = qmesh;
+    qmesh_raw.prevalidated = false;
+    qmesh_raw.bounds = NULL;
+
+    /* Prevalidated lighting must match non-prevalidated lighting pixel-for-pixel. */
+    o = mesh_options();
+    o.lighting = true;
+    o.light_direction[0] = 0.3f;
+    o.light_direction[1] = 0.6f;
+    o.light_direction[2] = 0.7f;
+    o.ambient = (canvas2d_color_t) {
+        40, 40, 40, 255
+    };
+    o.light_color = (canvas2d_color_t) {
+        215, 215, 215, 255
+    };
+    o.color = (canvas2d_color_t) {
+        220, 140, 60, 255
+    };
+    canvas2d_mat4_rotate(&o.model, 0.4f, 0, 1, 0);
+    memset(fb565, 0, sizeof(fb565));
+    memset(fb565_ref, 0, sizeof(fb565_ref));
+    TEST_ASSERT(canvas2d_draw_mesh(c565, &qmesh, &o, &drawn) == ESP_OK && drawn == 2);
+    TEST_ASSERT(canvas2d_draw_mesh(c565_ref, &qmesh_raw, &o, &drawn) == ESP_OK && drawn == 2);
+    TEST_ASSERT_EQUAL_MEMORY(fb565_ref, fb565, sizeof(fb565));
+
+    /* Non-uniform scale must fall back to per-vertex normal transform and match reference. */
+    canvas2d_mat4_scale(&o.model, 2.0f, 0.5f, 1.0f);
+    memset(fb565, 0, sizeof(fb565));
+    memset(fb565_ref, 0, sizeof(fb565_ref));
+    TEST_ASSERT(canvas2d_draw_mesh(c565, &qmesh, &o, &drawn) == ESP_OK && drawn == 2);
+    TEST_ASSERT(canvas2d_draw_mesh(c565_ref, &qmesh_raw, &o, &drawn) == ESP_OK && drawn == 2);
+    TEST_ASSERT_EQUAL_MEMORY(fb565_ref, fb565, sizeof(fb565));
+
+    /* Prevalidated mesh with indices but zero vertices must still be rejected. */
+    canvas2d_mesh_t empty_prevalid = qmesh;
+    empty_prevalid.vertex_count = 0;
+    TEST_ASSERT(canvas2d_draw_mesh(c565, &empty_prevalid, &o, &drawn) == ESP_ERR_INVALID_ARG);
+
+    /* Off-screen and behind-camera AABBs are rejected even without prevalidated; non-finite bounds fail validation. */
+    canvas2d_mat4_identity(&o.model);
+    canvas2d_mat4_translate(&o.model, 5.0f, 0.0f, 0.0f);
+    canvas2d_mesh_t qmesh_bounds_only = qmesh_raw;
+    qmesh_bounds_only.bounds = qbounds;
+    TEST_ASSERT(canvas2d_draw_mesh(c565, &qmesh_bounds_only, &o, &drawn) == ESP_OK && drawn == 0);
+    const float bad_bounds[6] = {0, 0, NAN, 1, 1, 1};
+    qmesh_bounds_only.bounds = bad_bounds;
+    TEST_ASSERT(canvas2d_draw_mesh(c565, &qmesh_bounds_only, &o, &drawn) == ESP_ERR_INVALID_ARG);
+    canvas2d_mat4_t persp, pview;
+    const float peye[3] = {0, 0, 3}, ptgt[3] = {0, 0, 0}, pup[3] = {0, 1, 0};
+    TEST_ASSERT(canvas2d_mat4_perspective(&persp, 1.0f, 1.0f, 0.5f, 20.0f) == ESP_OK);
+    TEST_ASSERT(canvas2d_mat4_look_at(&pview, peye, ptgt, pup) == ESP_OK);
+    canvas2d_mat4_multiply(&o.view_projection, &persp, &pview);
+    canvas2d_mat4_identity(&o.model);
+    canvas2d_mat4_translate(&o.model, 0.0f, 0.0f, 5.0f); /* behind camera (negative clip w) */
+    TEST_ASSERT(canvas2d_draw_mesh(c565, &qmesh, &o, &drawn) == ESP_OK && drawn == 0);
+
+    /* Textured RGB565 fast path under perspective projection vs BGR888 reference (generic unfogged + fogged). */
+    static uint8_t fb_bgr[W * H * 3];
+    static uint16_t z_bgr[W * H];
+    canvas2d_handle_t c_bgr;
+    TEST_ASSERT(canvas2d_create(&(canvas2d_config_t) {
+        .pixels = fb_bgr, .width = W, .height = H, .stride = W * 3, .format = CANVAS2D_FORMAT_BGR888,
+    }, &c_bgr) == ESP_OK);
+    const canvas2d_image_t tex_imgs[2] = {
+        {.pixels = (const uint8_t *)tex_pow2, .length = sizeof(tex_pow2), .width = 4, .height = 4, .format = CANVAS2D_IMAGE_RGB565},
+        {.pixels = (const uint8_t *)tex_np2, .length = sizeof(tex_np2), .width = 5, .height = 3, .format = CANVAS2D_IMAGE_RGB565},
+    };
+    const float quv_neg[] = {-1.5f, -1.5f, 2.0f, -1.5f, 2.0f, 2.0f, -1.5f, 2.0f};
+    qmesh.uvs = quv_neg;
+    canvas2d_depth_t d565 = {.values = z565, .width = W, .height = H};
+    canvas2d_depth_t dbgr = {.values = z_bgr, .width = W, .height = H};
+    const canvas2d_color_t tex_colors[2] = {{255, 255, 255, 255}, {200, 180, 160, 255}};
+    for (int k = 0; k < 2; ++k) {
+        o = mesh_options();
+        canvas2d_mat4_multiply(&o.view_projection, &persp, &pview);
+        canvas2d_mat4_rotate(&o.model, 0.35f, 0, 1, 0);
+        o.texture = &tex_imgs[k];
+        o.fog = (k == 1);
+        o.fog_near = 1.5f;
+        o.fog_far = 5.0f;
+        o.fog_color = (canvas2d_color_t) {
+            120, 140, 160, 255
+        };
+        o.color = tex_colors[k];
+        memset(z565, 0xFF, sizeof(z565));
+        memset(z_bgr, 0xFF, sizeof(z_bgr));
+        memset(fb565, 0, sizeof(fb565));
+        memset(fb_bgr, 0, sizeof(fb_bgr));
+        o.depth = &d565;
+        TEST_ASSERT(canvas2d_draw_mesh(c565, &qmesh, &o, &drawn) == ESP_OK && drawn == 2);
+        o.depth = &dbgr;
+        TEST_ASSERT(canvas2d_draw_mesh(c_bgr, &qmesh, &o, &drawn) == ESP_OK && drawn == 2);
+        TEST_ASSERT(fb565[32 * W + 32] != 0 && z565[32 * W + 32] < 0xFFFF);
+        for (int i = 0; i < W * H; ++i) {
+            TEST_ASSERT_EQUAL(z_bgr[i] < 0xFFFF, z565[i] < 0xFFFF);
+        }
+        uint16_t got = fb565[32 * W + 32];
+        const uint8_t *ref = fb_bgr + (32 * W + 32) * 3;
+        TEST_ASSERT(abs((int)(got >> 11) - (int)(ref[2] >> 3)) <= 2);
+        TEST_ASSERT(abs((int)((got >> 5) & 63) - (int)(ref[1] >> 2)) <= 2);
+        TEST_ASSERT(abs((int)(got & 31) - (int)(ref[0] >> 3)) <= 2);
+    }
+
+    /* Steep vertex-color gradient + fog on a solid RGB565 texture must track BGR888 per pixel with zero 16-px banding. */
+    static const uint16_t solid_tex[4] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
+    const canvas2d_image_t solid_img = {
+        .pixels = (const uint8_t *)solid_tex, .length = sizeof(solid_tex),
+        .width = 2, .height = 2, .format = CANVAS2D_IMAGE_RGB565,
+    };
+    const canvas2d_color_t grad_cols[4] = {
+        {255, 20, 10, 255}, {10, 240, 255, 255}, {20, 80, 255, 255}, {255, 220, 30, 255}
+    };
+    canvas2d_mesh_t gmesh = qmesh;
+    gmesh.colors = grad_cols;
+    o = mesh_options();
+    canvas2d_mat4_multiply(&o.view_projection, &persp, &pview);
+    canvas2d_mat4_rotate(&o.model, 0.55f, 0, 1, 0);
+    o.texture = &solid_img;
+    o.fog = true;
+    o.fog_near = 1.8f;
+    o.fog_far = 4.2f;
+    o.fog_color = (canvas2d_color_t) {
+        90, 110, 150, 255
+    };
+    memset(z565, 0xFF, sizeof(z565));
+    memset(z_bgr, 0xFF, sizeof(z_bgr));
+    memset(fb565, 0, sizeof(fb565));
+    memset(fb_bgr, 0, sizeof(fb_bgr));
+    o.depth = &d565;
+    TEST_ASSERT(canvas2d_draw_mesh(c565, &gmesh, &o, &drawn) == ESP_OK && drawn == 2);
+    o.depth = &dbgr;
+    TEST_ASSERT(canvas2d_draw_mesh(c_bgr, &gmesh, &o, &drawn) == ESP_OK && drawn == 2);
+    int grad_lit = 0;
+    for (int i = 0; i < W * H; ++i) {
+        TEST_ASSERT_EQUAL(z_bgr[i] < 0xFFFF, z565[i] < 0xFFFF);
+        if (z_bgr[i] < 0xFFFF) {
+            grad_lit++;
+            uint16_t got = fb565[i];
+            const uint8_t *ref = fb_bgr + i * 3;
+            TEST_ASSERT(abs((int)(got >> 11) - (int)(ref[2] >> 3)) <= 2);
+            TEST_ASSERT(abs((int)((got >> 5) & 63) - (int)(ref[1] >> 2)) <= 2);
+            TEST_ASSERT(abs((int)(got & 31) - (int)(ref[0] >> 3)) <= 2);
+        }
+    }
+    TEST_ASSERT(grad_lit > 200);
+
+    /* Near-plane clipped textured triangle with depth buffer must not drop pixels from z < 0 fixed-point underflow. */
+    const float near_pos[] = {-1.2f, -0.8f, 2.0f, 1.2f, -0.8f, 2.0f, 0.0f, 0.9f, 3.2f};
+    const float near_uv[] = {0, 0, 1, 0, 0.5f, 1};
+    canvas2d_mesh_t nmesh = {
+        .positions = near_pos, .uvs = near_uv, .vertex_count = 3,
+    };
+    o = mesh_options();
+    canvas2d_mat4_multiply(&o.view_projection, &persp, &pview);
+    o.cull = CANVAS2D_CULL_NONE;
+    o.texture = &solid_img;
+    memset(z565, 0xFF, sizeof(z565));
+    memset(z_bgr, 0xFF, sizeof(z_bgr));
+    memset(fb565, 0, sizeof(fb565));
+    memset(fb_bgr, 0, sizeof(fb_bgr));
+    o.depth = &d565;
+    TEST_ASSERT(canvas2d_draw_mesh(c565, &nmesh, &o, &drawn) == ESP_OK && drawn >= 1);
+    o.depth = &dbgr;
+    TEST_ASSERT(canvas2d_draw_mesh(c_bgr, &nmesh, &o, &drawn) == ESP_OK && drawn >= 1);
+    int near_lit = 0;
+    for (int i = 0; i < W * H; ++i) {
+        TEST_ASSERT_EQUAL(z_bgr[i] < 0xFFFF, z565[i] < 0xFFFF);
+        if (z_bgr[i] < 0xFFFF) {
+            near_lit++;
+        }
+    }
+    TEST_ASSERT(near_lit > 100);
+
+    /* Flat RGB565 span without depth buffer must fill the quad uniformly. */
+    o = mesh_options();
+    o.color = (canvas2d_color_t) {
+        100, 160, 220, 255
+    };
+    memset(fb565, 0, sizeof(fb565));
+    TEST_ASSERT(canvas2d_draw_mesh(c565, &qmesh, &o, &drawn) == ESP_OK && drawn == 2);
+    uint16_t expected_flat = (uint16_t)(((100 >> 3) << 11) | ((160 >> 2) << 5) | (220 >> 3));
+    TEST_ASSERT_EQUAL_UINT16(expected_flat, fb565[32 * W + 32]);
+
+    canvas2d_delete(c_bgr);
+    canvas2d_delete(c565_ref);
+    canvas2d_delete(c565);
 }
 
 static void test_vector_font(target_t *t)
