@@ -927,6 +927,54 @@ test('Changing discovery credentials clears candidates and ignores an older resp
   }
 });
 
+test('Image generation section fetches and selects models through /api/llm/models', async () => {
+  const app = await setup(1440, 'llm');
+  try {
+    const { w } = app;
+    const toggle = [...w.document.querySelectorAll('[role="button"]')].find((element) =>
+      element.textContent.includes('Image Generation Model'),
+    );
+    assert.ok(toggle, 'image generation collapsible toggle');
+    toggle.click();
+    await until(
+      () => w.document.querySelectorAll('.model-field').length === 2,
+      'image generation ModelField mounted',
+    );
+    const preset = [...w.document.querySelectorAll('button')].find(
+      (button) => button.textContent.trim() === 'DashScope (Wanxiang)',
+    );
+    assert.ok(preset, 'DashScope preset button');
+    preset.click();
+    const passwords = [...w.document.querySelectorAll('input[type="password"]')];
+    assert.equal(passwords.length, 2, 'LLM and image generation API key fields');
+    passwords[1].value = 'img-unsaved-key';
+    passwords[1].dispatchEvent(new w.Event('input', { bubbles: true }));
+    app.modelResponse(() => ({
+      models: ['z-image-turbo', 'wan2.7-image'],
+      truncated: false,
+    }));
+    const imageField = w.document.querySelectorAll('.model-field')[1];
+    imageField.querySelector('.model-fetch-button').click();
+    await until(() => imageField.querySelector('[role="status"]'), 'image models fetched');
+    assert.match(imageField.querySelector('[role="status"]').textContent, /image generation/);
+    const request = JSON.parse(app.requests.find((r) => r.path === '/api/llm/models').body);
+    assert.equal(request.backend_type, 'dashscope');
+    assert.equal(request.base_url, 'https://dashscope.aliyuncs.com/api/v1');
+    assert.equal(request.auth_type, 'bearer');
+    assert.equal(request.api_key, 'img-unsaved-key');
+    imageField.querySelector('button[aria-label="Choose a model"]').click();
+    await until(
+      () => imageField.querySelectorAll('[role="option"]').length === 2,
+      'image model suggestions',
+    );
+    imageField.querySelectorAll('[role="option"]')[1].click();
+    assert.equal(imageField.querySelector('input').value, 'z-image-turbo');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('Large file upload chunks by 32 KiB, retries transient failures and cleans up fatal errors', async () => {
   const app = await setup(1440, 'files');
   try {

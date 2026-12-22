@@ -275,6 +275,7 @@ export const zhCn: Dict = {
   imageGenBackendPlaceholder: 'openai_images / gemini / dashscope',
   imageGenModel: '生图模型 ID',
   imageGenModelPlaceholder: 'gpt-image-1',
+  imageGenModelsReady: '模型列表已更新。请确认所选模型支持图像生成。',
   imageGenBaseUrl: '生图 Base URL',
   imageGenBaseUrlPlaceholder: 'https://api.openai.com/v1',
   imageGenApiKey: '生图 API Key',

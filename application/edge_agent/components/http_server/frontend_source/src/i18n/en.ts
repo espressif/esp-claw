@@ -290,6 +290,7 @@ export const en = {
   imageGenBackendPlaceholder: 'openai_images / gemini / dashscope',
   imageGenModel: 'Image Model ID',
   imageGenModelPlaceholder: 'gpt-image-1',
+  imageGenModelsReady: 'Model list updated. Check that your model supports image generation.',
   imageGenBaseUrl: 'Image Base URL',
   imageGenBaseUrlPlaceholder: 'https://api.openai.com/v1',
   imageGenApiKey: 'Image API Key',

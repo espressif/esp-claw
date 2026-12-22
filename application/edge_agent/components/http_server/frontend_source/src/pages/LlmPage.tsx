@@ -65,6 +65,15 @@ function isPositiveInteger(value: string): boolean {
   return /^[1-9]\d*$/.test(value);
 }
 
+function effectiveImageGenAuth(backend: string, auth: string): string {
+  const trimmed = auth.trim();
+  if (trimmed) return trimmed;
+  const kind = backend.trim();
+  if (kind === 'gemini') return 'api-key';
+  if (kind === 'openai_images' || kind === 'dashscope') return 'bearer';
+  return '';
+}
+
 export const LlmPage: Component = () => {
   const tab = createConfigTab<LlmPageForm>({
     tab: 'llm',
@@ -418,11 +427,19 @@ export const LlmPage: Component = () => {
                 value={tab.form.image_gen_api_key}
                 onInput={(event) => tab.setForm('image_gen_api_key', event.currentTarget.value)}
               />
-              <TextInput
+              <ModelField
                 label={t('imageGenModel')}
                 placeholder={t('imageGenModelPlaceholder') as string}
+                readyMessage={t('imageGenModelsReady') as string}
                 value={tab.form.image_gen_model}
-                onInput={(event) => tab.setForm('image_gen_model', event.currentTarget.value)}
+                onChange={(value) => tab.setForm('image_gen_model', value)}
+                baseUrl={tab.form.image_gen_base_url}
+                backendType={tab.form.image_gen_backend_type}
+                authType={effectiveImageGenAuth(
+                  tab.form.image_gen_backend_type,
+                  tab.form.image_gen_auth_type,
+                )}
+                apiKey={tab.form.image_gen_api_key}
               />
               <TextInput
                 label={t('imageGenBackend')}
