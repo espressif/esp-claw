@@ -2,7 +2,7 @@
 nvs,       data, nvs,     0xA000,   0x6000
 otadata,   data, ota,     0x10000,  0x2000
 phy_init,  data, phy,     0x12000,  0x1000
-# Rebalance 8MB flash across app (64K-aligned), system FATFS, and writable storage.
+# Keep the app 64K-aligned and reserve 64 KiB free in the largest default SYSTEM image.
 ota_0,     app,  ota_0,         ,   4736K
-system,    data, fat,           ,   2752K
-storage,   data, fat,           ,   576K
+system,    data, fat,           ,   2516K
+storage,   data, fat,           ,   812K
