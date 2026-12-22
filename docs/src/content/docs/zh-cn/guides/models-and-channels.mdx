@@ -40,6 +40,19 @@ ESP-Claw 的自编程、多步骤工具组合与自动化规则生成依赖较�
   ```
 </Aside>
 
+## 生图模型（Image Generation）配置
+
+在 Web 控制台「大模型设置」页面底部展开「生图模型设置」，可独立配置文生图与图生图（二次创作）端点，供 `require("image_gen")` Lua 模块、Agent 工具及独立 App 调用（凭据由宿主保管，不暴露给 Lua）。
+
+| 后端类型 | 典型供应商与默认 Base URL | 说明 |
+| --- | --- | --- |
+| `openai_images` | OpenAI（`https://api.openai.com/v1`） | 支持 `/images/generations` 文生图与流式 multipart `/images/edits` 图生图/蒙版编辑 |
+| `gemini` | Google Gemini（`https://generativelanguage.googleapis.com/v1beta`） | 默认 `x-goog-api-key` 鉴权，支持原生 `generateContent` 流式 base64 读写与宽高比映射 |
+| `dashscope` | 阿里云百炼 / 通义万相（`https://dashscope.aliyuncs.com/api/v1`） | 支持同步多模态（如 `z-image-turbo`、`wan2.7-image`、`qwen-image`）与异步任务轮询（`wanx`）；若填写 `/compatible-mode/v1` 也会自动规范化为 `/api/v1` |
+
+- **获取模型列表**：填入 API Key（或使用已保存密钥）后点击「获取模型」，即可拉取该端点可用模型（DashScope 会自动映射 `/compatible-mode/v1/models`）；也可手动输入模型 ID。
+- **清空配置**：将生图字段全部留空并保存即可停用生图模块。
+
 ## 即时通讯（IM）渠道配置
 
 设备支持同时启用多个 IM 平台，各渠道独立热更新，关闭后自动释放后台连接资源。
@@ -71,6 +84,6 @@ Lua `http` 模块和脚本发起外部请求时受宿主 HTTP 策略约束，可
 
 ## 生效时机
 
-- **LLM / 搜索 / HTTP 策略**：保存后对**下一次**请求立即生效；正在进行中的调用沿用原快照。
+- **LLM / 生图 / 搜索 / HTTP 策略**：保存后对**下一次**请求立即生效；正在进行中的调用沿用原快照。
 - **IM 渠道**：保存后各渠道独立重连或关闭生效。
-- **编译期模块依赖**：若当前固件未在 Kconfig 中编入 `http` 或 `web_search` 模块，配置会保存为 `saved`（未启用）状态，需重新编译启用对应模块后方可使用。
+- **编译期模块依赖**：若当前固件未在 Kconfig 中编入 `image_gen`、`http` 或 `web_search` 模块，配置会保存为 `saved`（未启用）状态，需重新编译启用对应模块后方可使用。

@@ -29,13 +29,14 @@ Fields, defaults, capacities, and validation live per component in <LinkToSource
 | --- | --- |
 | `wifi` | Tests the new STA connection before saving; keeps prior AP during test and restores on 20 s failure |
 | `llm` | Applies on the next Agent iteration; in-flight calls retain their original snapshot |
+| `image_gen` | Applies on the next image generation call; in-flight tasks retain their original snapshot |
 | `im.telegram`, `im.qq`, `im.feishu`, `im.wechat` | Updates channels independently; disabling frees backend resources |
 | `web_search`, `http_policy` | Applies on the next call; in-flight calls keep their snapshot |
 | `scheduler`, `time_sync`, `mcp_server` | Starts or stops native services immediately at runtime |
 | `time` | Updates POSIX timezone and recalculates schedule triggers |
 | `skills_lab` | Skills Lab sign-in state (access token is secret; clearing signs out immediately) |
 
-- When `web_search` or `http` Lua modules are excluded at build time, edits save as `saved` (inactive) until rebuilt with those modules enabled.
+- When `image_gen`, `web_search`, or `http` Lua modules are excluded at build time, edits save as `saved` (inactive) until rebuilt with those modules enabled.
 - Disabling Scheduler retains definitions and checkpoints; disabling MCP retains registered exports (initial boot still requires script registration).
 
 ## HTTP Configuration API (`/api/config`)
