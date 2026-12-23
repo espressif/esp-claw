@@ -17,21 +17,35 @@ void c2d_raster_reset(canvas2d_handle_t c)
     c->edge_count = 0;
 }
 
+static esp_err_t reserve_edge_buf(c2d_edge_t **edges, size_t *capacity, size_t needed)
+{
+    if (needed <= *capacity) {
+        return ESP_OK;
+    }
+    if (*capacity >= C2D_MAX_EDGES) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    size_t next = *capacity ? *capacity * 2 : EDGE_INITIAL_CAPACITY;
+    next = next > C2D_MAX_EDGES ? C2D_MAX_EDGES : next;
+    c2d_edge_t *grown = realloc(*edges, next * sizeof(*grown));
+    if (!grown) {
+        return ESP_ERR_NO_MEM;
+    }
+    *edges = grown;
+    *capacity = next;
+    return ESP_OK;
+}
+
 static esp_err_t reserve_edge(canvas2d_handle_t c)
 {
     if (c->edge_count < c->edge_capacity) {
         return ESP_OK;
     }
-    if (c->edge_capacity >= C2D_MAX_EDGES) {
-        return ESP_ERR_INVALID_SIZE;
+    size_t capacity = c->edge_capacity;
+    esp_err_t err = reserve_edge_buf(&c->edges, &capacity, c->edge_count + 1);
+    if (err != ESP_OK) {
+        return err;
     }
-    size_t capacity = c->edge_capacity ? c->edge_capacity * 2 : EDGE_INITIAL_CAPACITY;
-    capacity = capacity > C2D_MAX_EDGES ? C2D_MAX_EDGES : capacity;
-    c2d_edge_t *edges = realloc(c->edges, capacity * sizeof(*edges));
-    if (!edges) {
-        return ESP_ERR_NO_MEM;
-    }
-    c->edges = edges;
     uint16_t *active = realloc(c->active, capacity * sizeof(*active));
     if (!active) {
         return ESP_ERR_NO_MEM;
@@ -42,6 +56,67 @@ static esp_err_t reserve_edge(canvas2d_handle_t c)
 }
 
 /* Store an edge top to bottom; dir keeps the winding of the original orientation. */
+static esp_err_t push_edge_buf(c2d_edge_t **edges, size_t *count, size_t *capacity,
+                               float x0, float y0, float x1, float y1, float dir)
+{
+    if (y0 == y1) {
+        return ESP_OK;
+    }
+    esp_err_t err = reserve_edge_buf(edges, capacity, *count + 1);
+    if (err != ESP_OK) {
+        return err;
+    }
+    c2d_edge_t *e = &(*edges)[(*count)++];
+    if (y0 < y1) {
+        *e = (c2d_edge_t) {
+            .x0 = x0, .y0 = y0, .x1 = x1, .y1 = y1, .dir = dir
+        };
+    } else {
+        *e = (c2d_edge_t) {
+            .x0 = x1, .y0 = y1, .x1 = x0, .y1 = y0, .dir = dir
+        };
+    }
+    return ESP_OK;
+}
+
+esp_err_t c2d_raster_clip_edge(c2d_edge_t **edges, size_t *count, size_t *capacity,
+                               float left, float top, float right, float bottom,
+                               float x0, float y0, float x1, float y1)
+{
+    if ((y0 <= top && y1 <= top) || (y0 >= bottom && y1 >= bottom) || y0 == y1) {
+        return ESP_OK;
+    }
+    if (x0 >= right && x1 >= right) {
+        return ESP_OK;
+    }
+    float dir = y1 > y0 ? 1.0f : -1.0f;
+    if (x0 > x1) {
+        float tx = x0, ty = y0;
+        x0 = x1;
+        y0 = y1;
+        x1 = tx;
+        y1 = ty;
+    }
+    if (x1 <= left) {
+        return push_edge_buf(edges, count, capacity, left, y0, left, y1, dir);
+    }
+    float slope = (y1 - y0) / (x1 - x0);
+    if (x0 < left) {
+        float ym = y0 + (left - x0) * slope;
+        esp_err_t err = push_edge_buf(edges, count, capacity, left, y0, left, ym, dir);
+        if (err != ESP_OK) {
+            return err;
+        }
+        x0 = left;
+        y0 = ym;
+    }
+    if (x1 > right) {
+        y1 = y0 + (right - x0) * slope;
+        x1 = right;
+    }
+    return push_edge_buf(edges, count, capacity, x0, y0, x1, y1, dir);
+}
+
 static esp_err_t push_edge(canvas2d_handle_t c, float x0, float y0, float x1, float y1, float dir)
 {
     if (y0 == y1) {
@@ -137,7 +212,7 @@ static int compare_edges(const void *a, const void *b)
  * Crossings are clamped to the clip columns the edge was clipped to: fused multiply-add rounding can push an
  * interpolated x just outside them, which would index cells out of bounds.
  */
-static void accumulate(float *cells, int base, float right, const c2d_edge_t *e, float y, int *lo, int *hi)
+static C2D_HOT_O2 void accumulate(float *cells, int base, float right, const c2d_edge_t *e, float y, int *lo, int *hi)
 {
     float ya = c2d_maxf(e->y0, y), yb = c2d_minf(e->y1, y + 1.0f);
     float dy = yb - ya;
@@ -184,7 +259,7 @@ static inline uint8_t winding_coverage(const c2d_blitter_t *b, float winding)
 }
 
 /* Sweep one accumulated row into the row writer; uniform stretches become spans. Returns the blended extent. */
-static void sweep_row(const c2d_blitter_t *b, float *cells, int base, int lo, int hi, int y, int *left, int *right)
+static C2D_HOT_O2 void sweep_row(const c2d_blitter_t *b, float *cells, int base, int lo, int hi, int y, int *left, int *right)
 {
     int clip_x1 = b->canvas->state.clip_x1;
     float *row = cells - base;
@@ -266,6 +341,72 @@ void c2d_raster_fill(canvas2d_handle_t c, const c2d_blitter_t *b)
         }
     }
     c2d_mark(c, (float)mark_x0, (float)mark_y0, (float)mark_x1, (float)mark_y1);
+}
+
+/* Rasterize clipped edges in [0, width) x [0, height) into an 8-bit coverage bitmap using the nonzero rule. */
+esp_err_t c2d_raster_alpha(c2d_edge_t *edges, size_t count, int width, int height, uint8_t *alpha)
+{
+    if (width <= 0 || height <= 0 || !alpha) {
+        return ESP_OK;
+    }
+    memset(alpha, 0, (size_t)width * (size_t)height);
+    if (!count || !edges) {
+        return ESP_OK;
+    }
+    float *cells = calloc((size_t)width + 2U, sizeof(*cells));
+    uint16_t *active = malloc(count * sizeof(*active));
+    if (!cells || !active) {
+        free(cells);
+        cells = NULL;
+        free(active);
+        active = NULL;
+        return ESP_ERR_NO_MEM;
+    }
+    qsort(edges, count, sizeof(*edges), compare_edges);
+    float bottom = edges[0].y1;
+    for (size_t i = 1; i < count; ++i) {
+        bottom = c2d_maxf(bottom, edges[i].y1);
+    }
+    int j0 = c2d_clampi(c2d_floor(edges[0].y0), 0, height);
+    int j1 = c2d_clampi(c2d_ceil(bottom), 0, height);
+    size_t next = 0, active_cnt = 0;
+    for (int j = j0; j < j1; ++j) {
+        float y = (float)j;
+        while (next < count && edges[next].y0 < y + 1.0f) {
+            active[active_cnt++] = (uint16_t)next++;
+        }
+        int lo = INT32_MAX, hi = INT32_MIN;
+        for (size_t k = 0; k < active_cnt;) {
+            const c2d_edge_t *e = &edges[active[k]];
+            if (e->y1 <= y) {
+                active[k] = active[--active_cnt];
+                continue;
+            }
+            accumulate(cells, 0, (float)width, e, y, &lo, &hi);
+            ++k;
+        }
+        if (lo <= hi) {
+            uint8_t *out = alpha + (size_t)j * (size_t)width;
+            int end = hi >= width ? width - 1 : hi;
+            float winding = 0.0f;
+            for (int x = lo; x <= end; ++x) {
+                winding += cells[x];
+                float cov = fabsf(winding);
+                out[x] = cov <= 0.0f ? 0 : cov >= 1.0f ? 255 : (uint8_t)(cov * 255.0f + 0.5f);
+            }
+            if (fabsf(winding) > COVERAGE_EPSILON && end + 1 < width) {
+                float cov = fabsf(winding);
+                uint8_t q = cov >= 1.0f ? 255 : (uint8_t)(cov * 255.0f + 0.5f);
+                memset(out + end + 1, q, (size_t)(width - end - 1));
+            }
+            memset(cells + lo, 0, (size_t)(hi - lo + 1) * sizeof(*cells));
+        }
+    }
+    free(cells);
+    cells = NULL;
+    free(active);
+    active = NULL;
+    return ESP_OK;
 }
 
 esp_err_t canvas2d_fill_polygon(canvas2d_handle_t handle, const float *xy, size_t count, const canvas2d_paint_t *paint)

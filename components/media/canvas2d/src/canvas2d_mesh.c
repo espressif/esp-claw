@@ -805,7 +805,7 @@ static void span_texture_generic(const raster_t *rs, const planes_t *p, uint8_t 
     }
 }
 
-static void raster_span(raster_t *rs, const planes_t *p, int y, int x0, int x1)
+static C2D_HOT_O2 void raster_span(raster_t *rs, const planes_t *p, int y, int x0, int x1)
 {
     x0 = x0 > rs->clip_x0 ? x0 : rs->clip_x0;
     x1 = x1 < rs->clip_x1 ? x1 : rs->clip_x1;
