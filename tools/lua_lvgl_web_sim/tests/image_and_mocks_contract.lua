@@ -75,7 +75,7 @@ do
     local cropped <close> = image.crop(shot, { x = 0, y = 0, width = 16, height = 16 })
     local rotated <close> = image.rotate(cropped, 90)
     local flipped <close> = image.flip(rotated, "horizontal")
-    local resized <close> = image.resize(shot, { crop = { x = 0, y = 0, width = 32, height = 32 }, width = 16, height = 16 })
+    local resized <close> = image.transform(shot, { crop = { x = 0, y = 0, width = 32, height = 32 }, width = 16, height = 16 })
     local gray <close> = image.convert(resized, image.GRAY8)
     local bgr <close> = image.convert(resized, image.BGR888)
     assert(gray:info().pixel_format == "GREY" and bgr:info().pixel_format == "BGR3")

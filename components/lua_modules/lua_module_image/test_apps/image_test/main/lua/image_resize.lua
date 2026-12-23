@@ -1,7 +1,7 @@
 --[[
   image_resize.lua
 
-  Live LCD test for image.resize(). Each captured camera frame is resized
+  Live LCD test for fused resize and conversion. Each camera frame is resized
   three ways and shown side-by-side so the operator can visually compare
   nearest vs bilinear, and confirm that GRAY8 resize works:
 
@@ -116,18 +116,18 @@ local run_ok, run_err = xpcall(function()
         assert_true(frame ~= nil, "cam:read failed: " .. tostring(read_err and read_err.message))
 
         local t0 = time.millis()
-        local near = image.resize(frame, { width = target_w, height = target_h, filter = "nearest" })
+        local near = image.transform(frame, { width = target_w, height = target_h, format = image.RGB565, filter = "nearest" })
         local t_near = time.millis() - t0
         assert_info(near, target_w, target_h, "RGBP", target_w * target_h * 2, "resize nearest")
 
         t0 = time.millis()
-        local bilin = image.resize(frame, { width = target_w, height = target_h, filter = "bilinear" })
+        local bilin = image.transform(frame, { width = target_w, height = target_h, format = image.RGB565, filter = "bilinear" })
         local t_bilin = time.millis() - t0
         assert_info(bilin, target_w, target_h, "RGBP", target_w * target_h * 2, "resize bilinear")
 
         t0 = time.millis()
-        local gray = image.resize(frame, { width = GRAY_PROBE_W, height = GRAY_PROBE_H,
-                                           format = image.GRAY8, filter = "bilinear" })
+        local gray = image.transform(frame, { width = GRAY_PROBE_W, height = GRAY_PROBE_H,
+                                              format = image.GRAY8, filter = "bilinear" })
         local t_gray = time.millis() - t0
         assert_info(gray, GRAY_PROBE_W, GRAY_PROBE_H, "GREY", GRAY_PROBE_W * GRAY_PROBE_H, "resize gray")
 

@@ -77,12 +77,13 @@ set(ESP_CLAW_SIM_SOURCES
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_storage/src/lua_module_storage.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_lvgl/src/lua_lvgl_diagnostics.c
     ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_utils_file.c
-    ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_png.c
     ${ESP_CLAW_ROOT}/components/foundation/claw_utils/src/claw_jpeg.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_convert.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_format.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_frame.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_jpeg.c
+    ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_png.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_resize.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_transform.c
     ${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/linux/esp_new_jpeg_linux.c
@@ -143,8 +144,10 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${PROJECT_SOURCE
 file(READ "${PROJECT_SOURCE_DIR}/sim/audio.js" SIM_AUDIO_JS)
 configure_file(esp_claw_shell.html esp_claw_shell.html @ONLY)
 
-# Keep SDL as a final-link option. Putting USE_SDL in global compile flags makes every parallel emcc compile try to initialize the same Emscripten port cache.
-set(ESP_CLAW_SIM_COMMON_LINK_FLAGS "-O3 --shell-file ${CMAKE_CURRENT_BINARY_DIR}/esp_claw_shell.html -s USE_SDL=2 -s ASYNCIFY=1 -s ASYNCIFY_STACK_SIZE=262144 -s EXPORTED_RUNTIME_METHODS=['ccall','FS']")
+# Limit port setup to the PNG translation unit and the final link to avoid parallel emcc cache initialization.
+set_source_files_properties(${ESP_CLAW_ROOT}/components/lua_modules/lua_module_image/src/lua_image_png.c
+    PROPERTIES COMPILE_OPTIONS "--use-port=libpng")
+set(ESP_CLAW_SIM_COMMON_LINK_FLAGS "-O3 --shell-file ${CMAKE_CURRENT_BINARY_DIR}/esp_claw_shell.html -s USE_SDL=2 --use-port=libpng -s ASYNCIFY=1 -s ASYNCIFY_STACK_SIZE=262144 -s EXPORTED_RUNTIME_METHODS=['ccall','FS']")
 set(ESP_CLAW_SIM_RUNTIME_ASSETS "--preload-file ${PROJECT_SOURCE_DIR}/sim_assets/fonts@/fonts --preload-file ${PROJECT_SOURCE_DIR}/sim_assets/audio.lua@/sim/audio.lua")
 set(ESP_CLAW_SIM_EMBED_ASSETS "--embed-file ${PROJECT_SOURCE_DIR}/sim_assets/fonts@/fonts --embed-file ${PROJECT_SOURCE_DIR}/sim_assets/audio.lua@/sim/audio.lua")
 string(APPEND ESP_CLAW_SIM_RUNTIME_ASSETS " --preload-file ${PROJECT_SOURCE_DIR}/sim_assets/ipc.lua@/sim/ipc.lua")

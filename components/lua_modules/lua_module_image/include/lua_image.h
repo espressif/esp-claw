@@ -113,8 +113,9 @@ esp_err_t lua_image_borrow_frame(lua_State *L, int index, lua_image_frame_borrow
 /**
  * @brief Get a view of an image.frame in the requested format
  *
- *        The first request for a format converts the frame and caches the result in the frame's
- *        shared store, where later views of any frame sharing that store reuse it.
+ *        Only conversions from the original pixels are cached. Converting a derived frame
+ *        reads that frame and may return owned pixels. Flatten RGBA explicitly before
+ *        requesting an opaque format.
  *
  * @note Always call lua_image_release_view() when ESP_OK is returned. Views are valid only
  *       during the current C call and must not be retained.
@@ -126,7 +127,7 @@ esp_err_t lua_image_borrow_frame(lua_State *L, int index, lua_image_frame_borrow
  *
  * @return
  *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    L or out is NULL, or stack value is not an image.frame userdata
+ *       - ESP_ERR_INVALID_ARG    Invalid argument, non-frame value, or RGBA input requested as an opaque format
  *       - ESP_ERR_INVALID_STATE  Frame or store is released, or no source buffer is available
  *       - Others                 Error from format conversion
  */
@@ -135,7 +136,9 @@ esp_err_t lua_image_get_view(lua_State *L, int frame_index, lua_image_format_t f
 /**
  * @brief Open the image Lua module
  *
- *        Exposes convert, resize, load_file, save_file, receive_frame, and format constants.
+ *        Exposes resize, crop, rotate and flip for geometry, convert for pixel formats,
+ *        and transform for combined operations, plus load_file, save_file, receive_frame
+ *        and format constants.
  *
  * @param[in] L  Lua state
  *

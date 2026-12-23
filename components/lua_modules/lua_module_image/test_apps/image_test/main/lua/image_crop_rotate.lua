@@ -83,7 +83,7 @@ local run_ok, result = xpcall(function()
     local info = frame:info()
     print(string.format("%s source %dx%d %s", TAG, info.width, info.height, info.pixel_format))
 
-    local base <close> = image.resize(frame, { width = BASE_W, height = BASE_H })
+    local base <close> = image.transform(frame, { width = BASE_W, height = BASE_H, format = image.RGB565 })
     local gray = gray_of(base)
     local cases = 0
     for _, rect in ipairs({ { 0, 0, BASE_W, BASE_H }, { 3, 5, 17, 11 }, { 39, 29, 1, 1 }, { 1, 0, 38, BASE_H } }) do
@@ -91,14 +91,13 @@ local run_ok, result = xpcall(function()
         local spec = { x = x, y = y, width = cw, height = ch }
         local label = string.format("crop %d,%d %dx%d", x, y, cw, ch)
         local rgb <close> = image.crop(base, spec)
-        spec.format = image.GRAY8
-        local mono <close> = image.crop(base, spec)
+        local mono <close> = image.transform(base, { crop = spec, format = image.GRAY8 })
         local want, ow, oh = reference(gray, x, y, cw, ch, 0)
         check(rgb, want, ow, oh, "RGBP", label .. " RGB565")
         check(mono, want, ow, oh, "GREY", label .. " GRAY8")
         for _, angle in ipairs({ 90, 180, 270, -90 }) do
             local turned <close> = image.rotate(rgb, angle)
-            local turned_mono <close> = image.rotate(rgb, angle, { format = image.GRAY8 })
+            local turned_mono <close> = image.transform(rgb, { rotate = angle, format = image.GRAY8 })
             want, ow, oh = reference(gray, x, y, cw, ch, angle % 360)
             check(turned, want, ow, oh, "RGBP", label .. " rotate " .. angle .. " RGB565")
             check(turned_mono, want, ow, oh, "GREY", label .. " rotate " .. angle .. " GRAY8")
@@ -109,8 +108,8 @@ local run_ok, result = xpcall(function()
     local yuv_diff
     if info.pixel_format == "YUYV" or info.pixel_format == "UYVY" then
         local spec = { x = (info.width // 4) & ~1, y = info.height // 4, width = 32, height = 24 }
-        local direct <close> = image.crop(frame, spec)
-        local copy <close> = image.resize(frame, { width = info.width, height = info.height })
+        local direct <close> = image.transform(frame, { crop = spec, format = image.RGB565 })
+        local copy <close> = image.convert(frame, image.RGB565)
         local via_cpu <close> = image.crop(copy, spec)
         local a, b = gray_of(direct), gray_of(via_cpu)
         local sum = 0
@@ -120,7 +119,7 @@ local run_ok, result = xpcall(function()
         yuv_diff = sum / #a
         assert(yuv_diff <= MAX_YUV_GRAY_DIFF, string.format("YUV crop differs from CPU conversion: mean %.2f", yuv_diff))
         spec.x = spec.x + 1
-        local odd <close> = image.crop(frame, spec)
+        local odd <close> = image.transform(frame, { crop = spec, format = image.RGB565 })
         assert(odd:info().width == 32 and odd:info().pixel_format == "RGBP", "odd YUV crop falls back to CPU")
     end
 
@@ -132,7 +131,7 @@ local run_ok, result = xpcall(function()
     local turned, t_rotate = timed(image.rotate, frame, 90)
     assert(turned:info().width == info.height and turned:info().height == info.width, "full rotate size")
     turned:release()
-    local mono, t_mono = timed(image.rotate, frame, 90, { format = image.GRAY8 })
+    local mono, t_mono = timed(image.transform, frame, { rotate = 90, format = image.GRAY8 })
     assert(mono:info().width == info.height and mono:info().pixel_format == "GREY", "full gray rotate")
     mono:release()
 

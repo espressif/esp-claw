@@ -147,10 +147,11 @@ if RUN_TRANSFORM then
 
         -- Nearest filter exercises the CPU fallback path; the transient RGB565LE conversion must not stay cached on yuyv.
         do
-            local near <close> = image.resize(yuyv, {
+            local near <close> = image.transform(yuyv, {
                 crop = {x = 32, y = 24, width = w - 64, height = h - 48},
                 width = 160,
                 height = 120,
+                format = image.RGB565,
                 filter = "nearest",
             })
             local ni = near:info()
@@ -168,6 +169,7 @@ if RUN_TRANSFORM then
                 crop = {x = 64, y = 48, width = w - 128, height = h - 96},
                 width = 240,
                 height = 320,
+                format = image.RGB565,
                 rotate = 90,
                 flip_x = true,
                 filter = "bilinear",

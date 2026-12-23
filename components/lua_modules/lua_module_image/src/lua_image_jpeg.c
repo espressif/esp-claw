@@ -63,6 +63,10 @@ static bool jpeg_format_info(lua_image_format_t format, int width, claw_jpeg_for
         mapped = CLAW_JPEG_BGR888;
         bpp = 3;
         break;
+    case LUA_IMAGE_FORMAT_RGBA8888:
+        mapped = CLAW_JPEG_RGBA8888;
+        bpp = 4;
+        break;
     case LUA_IMAGE_FORMAT_GRAY8:
         mapped = CLAW_JPEG_GRAY8;
         bpp = 1;
@@ -92,31 +96,47 @@ static bool jpeg_format_info(lua_image_format_t format, int width, claw_jpeg_for
 }
 
 static esp_err_t jpeg_encode(lua_State *L, claw_lua_buffer_handle_t work, const char *path, const lua_image_view_t *view,
-                             size_t *bytes)
+                             const lua_image_color_opts_t *opts, size_t *bytes)
 {
     claw_jpeg_format_t format = CLAW_JPEG_RGB565LE;
     size_t pixel_bytes = 0;
     if (!jpeg_format_info(view->format, view->width, &format, &pixel_bytes)) {
         return ESP_ERR_NOT_SUPPORTED;
     }
-    if (view->width <= 0 || view->height <= 0 || (size_t)view->width * view->height * pixel_bytes > view->bytes) {
+    if (view->width <= 0 || view->height <= 0 || (size_t)view->width > view->bytes / pixel_bytes / (size_t)view->height) {
         return ESP_ERR_INVALID_SIZE;
     }
-    if (claw_lua_buffer_resize(work, claw_jpeg_work_bytes((uint32_t)view->width)) != ESP_OK) {
+    size_t work_bytes = claw_jpeg_work_bytes((uint32_t)view->width);
+    if (!work_bytes || view->height > UINT16_MAX) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if (claw_lua_buffer_resize(work, work_bytes) != ESP_OK) {
         return ESP_ERR_NO_MEM;
     }
+    /* Flatten RGBA in the encoder's MCU strip, never in a second frame. */
     const claw_jpeg_config_t config = {
         .path = path, .pixels = view->data, .width = (uint32_t)view->width, .height = (uint32_t)view->height,
         .stride = (size_t)view->width * pixel_bytes, .format = format, .quality = LUA_IMAGE_JPEG_QUALITY,
+        .background = opts && opts->has_background ? opts->background : 0,
         .work_buffer = claw_lua_buffer_data(work), .work_capacity = claw_lua_buffer_capacity(work),
         .max_bytes = JPEG_MAX_FILE_BYTES, .cancelled = jpeg_write_cancelled, .ctx = L,
     };
     return claw_jpeg_write(&config, bytes);
 }
 
-esp_err_t lua_image_jpeg_write(lua_State *L, const char *path, const lua_image_source_t *source, size_t *bytes)
+esp_err_t lua_image_jpeg_write(lua_State *L, const char *path, const lua_image_source_t *source, const lua_image_color_opts_t *opts, size_t *bytes)
 {
+    if (bytes == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
     *bytes = 0;
+    if (L == NULL || path == NULL || source == NULL || source->data == NULL ||
+            (source->format == LUA_IMAGE_FORMAT_RGBA8888 && (opts == NULL || !opts->has_background))) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!source->bytes) {
+        return ESP_ERR_INVALID_SIZE;
+    }
     if (claw_lua_runtime_stop_requested(L)) {
         return ESP_ERR_NOT_FINISHED;
     }
@@ -134,7 +154,7 @@ esp_err_t lua_image_jpeg_write(lua_State *L, const char *path, const lua_image_s
         err = lua_image_convert_view(L, source, LUA_IMAGE_FORMAT_BGR888, &view);
     }
     if (err == ESP_OK) {
-        err = jpeg_encode(L, work, path, &view, bytes);
+        err = jpeg_encode(L, work, path, &view, opts, bytes);
     }
     lua_image_release_view(&view);
     claw_lua_buffer_release(work);
