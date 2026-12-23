@@ -14,7 +14,6 @@ build_doc:
       artifacts: true
       optional: true
   script:
-    - curl -fsSL https://d2lang.com/install.sh | sh -s --
     - apt-get update && apt-get install -y --no-install-recommends doxygen
     - |
       if [ -n "${CI_COMMIT_TAG:-}" ]; then

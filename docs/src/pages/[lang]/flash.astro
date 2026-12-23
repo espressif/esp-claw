@@ -6,6 +6,7 @@ import { localeHref } from "@/site/locales";
 import { getChromeStrings } from "@/site/chrome-i18n";
 import { CURRENT_DOC_REF } from "@/site/versions";
 import { getStrings } from "@/flash-tool/i18n";
+import { FLASH_UART_BAUD_DEFAULT, FLASH_UART_BAUD_RATES } from "@/flash-tool/baud-rates";
 
 import Zap from "@lucide/astro/icons/zap";
 import Cable from "@lucide/astro/icons/cable";
@@ -1299,6 +1300,11 @@ const flashBootJson = JSON.stringify({
           <details class="advanced-settings" id="advanced-settings" style="margin-top: 1rem;">
             <summary class="advanced-settings-summary">{s.advancedSettingsLabel}</summary>
             <div class="advanced-settings-body">
+              <label class="field-label" for="flash-baud-select">{s.flashBaudLabel}</label>
+              <select id="flash-baud-select" style="margin-bottom: 0.85rem;">
+                <option value="">{s.flashBaudDefault.replace("{baud}", String(FLASH_UART_BAUD_DEFAULT))}</option>
+                {FLASH_UART_BAUD_RATES.map((baud) => <option value={baud}>{baud}</option>)}
+              </select>
               <label class="checkbox-label">
                 <input type="checkbox" id="erase-flash-checkbox" />
                 {s.eraseFlashBeforeFlash}

@@ -1,0 +1,5 @@
+export const FLASH_UART_BAUD_DEFAULT = 921600;
+
+export const FLASH_UART_BAUD_RATES = [
+  115200, 230400, 460800, 921600, 1500000, 2000000,
+] as const;

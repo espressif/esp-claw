@@ -1,9 +1,22 @@
-import { connect, connectWithPort, type ESPLoader, type Logger } from "tasmota-webserial-esptool";
+import { ESPLoader, Transport, type IEspLoaderTerminal } from "esptool-js";
+import { FLASH_UART_BAUD_DEFAULT } from "./baud-rates";
 
-const FLASH_UART_BAUD_FAST = 921600;
 const FLASH_UART_BAUD_ROM = 115200;
 const ESP_USB_JTAG_VID = 0x303a;
 const ESP_USB_JTAG_PID = 0x1001;
+
+// USB serial interfaces supported by the browser's port picker.
+const SERIAL_PORT_FILTERS: SerialPortFilter[] = [
+  [0x303a, 0x0020], [0x303a, 0x1001], [0x303a, 0x4002],
+  [0x10c4, 0xea60], [0x10c4, 0xea70], [0x10c4, 0xea71],
+  [0x1a86, 0x7523], [0x1a86, 0x55d4], [0x1a86, 0x55d2],
+  [0x1a86, 0x55d3], [0x1a86, 0x55d5], [0x1a86, 0x55d7],
+  [0x0403, 0x6001], [0x0403, 0x6015], [0x0403, 0x6010],
+  [0x0403, 0x6011], [0x0403, 0x6014], [0x067b, 0x2303],
+  [0x067b, 0x23a3], [0x067b, 0x23c3], [0x1a86, 0x7522],
+  [0x1a86, 0x5523], [0x10c4, 0xea63], [0x10c4, 0xea7a],
+  [0x10c4, 0xea80],
+].map(([usbVendorId, usbProductId]) => ({ usbVendorId, usbProductId }));
 
 const WIFI_STATUS_PROBE_ATTEMPTS = 10;
 const WIFI_STATUS_PROBE_WAIT_MS = 1000;
@@ -15,12 +28,6 @@ const ERASE_PROGRESS_MAX_SIMULATED = 95;
 const ERASE_PROGRESS_TICK_MS = 200;
 
 // ── Types ────────────────────────────────────────────────────────────────────
-
-/** Stub-only APIs exist on EspStubLoader but are not exported by the package. */
-type ESPStubLoader = ESPLoader & {
-  eraseFlash(): Promise<void>;
-  eraseRegion(offset: number, size: number): Promise<void>;
-};
 
 type PartitionEntry = {
   name: string;
@@ -233,6 +240,7 @@ const els = {
   partitionSelection: must("partition-selection"),
   partitionSelectionHint: must("partition-selection-hint"),
   eraseFlashCheckbox: must<HTMLInputElement>("erase-flash-checkbox"),
+  flashBaudSelect: must<HTMLSelectElement>("flash-baud-select"),
 
   consolePanel: must("console-panel"),
   consoleOutput: must("console-output"),
@@ -292,6 +300,7 @@ const state = {
   modalStep: 0 as 0 | 1 | 2 | 3,
   modalCanClose: false,
   loader: null as ESPLoader | null,
+  loaderRequestedBaud: null as number | null,
   device: {
     chipName: null,
     chipKey: null,
@@ -323,19 +332,24 @@ const state = {
   reconnectingPort: false,
 };
 
-const logger: Logger = {
-  log(message: string) {
+const terminal: IEspLoaderTerminal = {
+  clean() {},
+  writeLine(message) {
     addProgressLine(message);
     appendConsole(`[tool] ${message}\n`);
   },
-  error(message: string) {
-    addProgressLine(message);
-    appendConsole(`[error] ${message}\n`);
-  },
-  debug(message: string) {
-    appendConsole(`[debug] ${message}\n`);
+  write(message) {
+    appendConsole(`[tool] ${message}`);
   },
 };
+
+function requestSerialPort() {
+  return navigator.serial.requestPort({ filters: SERIAL_PORT_FILTERS });
+}
+
+function selectedFlashBaud(): number {
+  return Number(els.flashBaudSelect.value) || FLASH_UART_BAUD_DEFAULT;
+}
 
 init().catch((error) => {
   console.error(error);
@@ -984,28 +998,34 @@ async function connectDevice() {
 
   let connectingLoader: ESPLoader | null = null;
   try {
-    connectingLoader = await connect(logger);
-    await connectingLoader.initialize();
-    const activeLoader = await connectingLoader.runStub();
-    connectingLoader = activeLoader;
-    if (!activeLoader.flashSize) await activeLoader.detectFlashSize();
+    const port = await requestSerialPort();
+    const baudrate = selectedFlashBaud();
+    connectingLoader = new ESPLoader({
+      transport: new Transport(port), baudrate, romBaudrate: FLASH_UART_BAUD_ROM, terminal,
+    });
+    await connectingLoader.main();
+    const activeLoader = connectingLoader;
+    const flashSize = await activeLoader.detectFlashSize();
+    const chipRevision = activeLoader.chip.getChipRevision
+      ? await activeLoader.chip.getChipRevision(activeLoader) : null;
 
     state.loader = activeLoader;
+    state.loaderRequestedBaud = baudrate;
     connectingLoader = null;
     state.serial = "connected";
     state.detectedConsoleOutput = detectConsoleOutputFromLoader(activeLoader);
     state.device = {
-      chipName: activeLoader.chipName,
-      chipKey: normalizeChipKey(activeLoader.chipName),
-      chipRevision: activeLoader.chipRevision ?? null,
-      flashSizeMb: parseFlashSize(activeLoader.flashSize),
+      chipName: activeLoader.chip.CHIP_NAME,
+      chipKey: normalizeChipKey(activeLoader.chip.CHIP_NAME),
+      chipRevision,
+      flashSizeMb: parseFlashSize(flashSize ?? null),
       psramSizeMb: null,
     };
     renderConnectionState();
     refreshBoards();
   } catch (error) {
     if (connectingLoader) {
-      try { await connectingLoader.disconnect(); } catch { /* ignore */ }
+      try { await connectingLoader.transport.disconnect(); } catch { /* ignore */ }
     }
     await disconnectDevice({ silent: true });
     state.serial = "error";
@@ -1016,7 +1036,7 @@ async function connectDevice() {
 
 async function disconnectDevice(options?: { silent?: boolean }) {
   if (state.modalStep > 0) closeModal();
-  stopConsoleReader();
+  await stopConsoleReader();
   rejectWaiters(state.statusWaiters, new Error("Disconnected"));
   rejectWaiters(state.readyWaiters, new Error("Disconnected"));
   state.statusWaiters = [];
@@ -1030,6 +1050,7 @@ async function disconnectDevice(options?: { silent?: boolean }) {
 
   const loader = state.loader;
   state.loader = null;
+  state.loaderRequestedBaud = null;
   state.device = { chipName: null, chipKey: null, chipRevision: null, flashSizeMb: null, psramSizeMb: null };
   state.detectedConsoleOutput = null;
   state.serial = "idle";
@@ -1038,7 +1059,35 @@ async function disconnectDevice(options?: { silent?: boolean }) {
 
   if (state.activeTab === "console") switchTab("flash");
   if (loader) {
-    try { await loader.disconnect(); } catch (error) { if (!options?.silent) console.warn(error); }
+    try { await loader.transport.disconnect(); } catch (error) { if (!options?.silent) console.warn(error); }
+  }
+}
+
+async function prepareFlashBaud(baudrate: number): Promise<ESPLoader> {
+  const previousLoader = state.loader;
+  if (!previousLoader) throw new Error("Device is not connected.");
+  if (state.loaderRequestedBaud === baudrate) return previousLoader;
+
+  const port = previousLoader.transport.device;
+  const nextLoader = new ESPLoader({
+    transport: new Transport(port), baudrate, romBaudrate: FLASH_UART_BAUD_ROM, terminal,
+  });
+  try {
+    await previousLoader.transport.disconnect();
+    await nextLoader.main();
+    state.loader = nextLoader;
+    state.loaderRequestedBaud = baudrate;
+    return nextLoader;
+  } catch (error) {
+    try { await nextLoader.transport.disconnect(); } catch { /* port may not be open */ }
+    state.loader = null;
+    state.loaderRequestedBaud = null;
+    state.device = { chipName: null, chipKey: null, chipRevision: null, flashSizeMb: null, psramSizeMb: null };
+    state.detectedConsoleOutput = null;
+    state.serial = "error";
+    renderConnectionState();
+    refreshBoards();
+    throw error;
   }
 }
 
@@ -1056,6 +1105,8 @@ async function flashSelectedFirmware() {
     setModalCloseable(true);
     return;
   }
+
+  const baudrate = selectedFlashBaud();
 
   openModal();
   setModalCloseable(false);
@@ -1095,53 +1146,36 @@ async function flashSelectedFirmware() {
 
     // Flash
     state.flash = "flashing";
-    const loader = state.loader;
-    let fastBaudForFlash = false;
-    if (loader.IS_STUB) {
+    const loader = await prepareFlashBaud(baudrate);
+    if (state.eraseFlashBeforeFlash) {
+      updateModalProgress(s.erasingFlash, 0);
+      addProgressLine(s.erasingFlash);
+      const eraseProgress = startEraseProgressAnimation();
       try {
-        await loader.setBaudrate(FLASH_UART_BAUD_FAST);
-        fastBaudForFlash = true;
-      } catch (baudErr) {
-        addProgressLine(`UART speed-up skipped: ${getErrorMessage(baudErr)}`);
+        await loader.eraseFlash();
+        eraseProgress.complete();
+      } catch (error) {
+        eraseProgress.cancel();
+        throw error;
       }
     }
 
-    try {
-      if (state.eraseFlashBeforeFlash) {
-        updateModalProgress(s.erasingFlash, 0);
-        addProgressLine(s.erasingFlash);
-        const eraseProgress = startEraseProgressAnimation();
-        try {
-          await (loader as ESPStubLoader).eraseFlash();
-          eraseProgress.complete();
-        } catch (error) {
-          eraseProgress.cancel();
-          throw error;
-        }
-      }
+    const totalBytes = downloadedFiles.reduce((sum, f) => sum + f.data.byteLength, 0);
+    let writtenBefore = 0;
 
-      const totalBytes = downloadedFiles.reduce((sum, f) => sum + f.data.byteLength, 0);
-      let writtenBefore = 0;
+    for (const file of downloadedFiles) {
+      const msg = s.flashingPartition
+        .replace("{name}", file.name)
+        .replace("{offset}", `0x${file.offset.toString(16)}`);
+      addProgressLine(msg);
 
-      for (const file of downloadedFiles) {
-        const msg = s.flashingPartition
-          .replace("{name}", file.name)
-          .replace("{offset}", `0x${file.offset.toString(16)}`);
-        addProgressLine(msg);
-
-        await flashBinaryChunk(loader, file.data, file.offset, (segPct) => {
-          const writtenNow = Math.round((file.data.byteLength * segPct) / 100);
-          const totalPct = Math.round(((writtenBefore + writtenNow) / totalBytes) * 100);
-          updateModalProgress(s.writingFlash, totalPct);
-        });
-        writtenBefore += file.data.byteLength;
-        updateModalProgress(s.writingFlash, Math.round((writtenBefore / totalBytes) * 100));
-      }
-    } finally {
-      if (fastBaudForFlash && loader.IS_STUB) {
-        try { await loader.setBaudrate(FLASH_UART_BAUD_ROM); }
-        catch (restoreErr) { addProgressLine(`UART restore failed: ${getErrorMessage(restoreErr)}`); }
-      }
+      await flashBinaryChunk(loader, file.data, file.offset, (segPct) => {
+        const writtenNow = Math.round((file.data.byteLength * segPct) / 100);
+        const totalPct = Math.round(((writtenBefore + writtenNow) / totalBytes) * 100);
+        updateModalProgress(s.writingFlash, totalPct);
+      });
+      writtenBefore += file.data.byteLength;
+      updateModalProgress(s.writingFlash, Math.round((writtenBefore / totalBytes) * 100));
     }
 
     state.flash = "flashed";
@@ -1289,25 +1323,14 @@ async function flashBinaryChunk(
   flashOffset: number,
   onProgress: (pct: number) => void,
 ) {
-  let lastWritePct = 0;
-  try {
-    await loader.flashData(
-      binary,
-      (written, total) => {
-        const pct = total > 0 ? Math.round((written / total) * 100) : 0;
-        lastWritePct = pct;
-        onProgress(pct);
-      },
-      flashOffset,
-      true,
-    );
-  } catch (flashError) {
-    const isFinalizeTimeout =
-      lastWritePct >= 100 && getErrorMessage(flashError).includes("Timed out waiting for packet");
-    if (!isFinalizeTimeout) throw flashError;
-    addProgressLine("Note: stub finalization timed out after write; continuing with hardware reset.");
-    onProgress(100);
-  }
+  await loader.writeFlash({
+    fileArray: [{ data: new Uint8Array(binary), address: flashOffset }],
+    flashSize: "keep", flashMode: "keep", flashFreq: "keep",
+    eraseAll: false, compress: true,
+    reportProgress: (_index, written, total) => {
+      onProgress(total > 0 ? Math.round((written / total) * 100) : 0);
+    },
+  });
 }
 
 // ── Post-flash flow ──────────────────────────────────────────────────────────
@@ -1321,12 +1344,16 @@ async function beginPostFlashFlow() {
   addProgressLine(s.waitingForDeviceInfo);
   await sleep(1000);
 
-  const portChanged = await state.loader.enterConsoleMode();
+  const loader = state.loader;
+  const portChanged = detectConsoleOutputFromLoader(loader) === "JTAG" || await loader.usesUsbOtg();
+  await loader.after("hard_reset");
+  await loader.transport.disconnect();
   if (portChanged) {
     state.provision = "waiting_reconnect";
     renderReconnectPrompt(true);
     return;
   }
+  await loader.transport.connect(FLASH_UART_BAUD_ROM);
   renderReconnectPrompt(false);
   await continuePostFlashConsoleFlow();
 }
@@ -1338,12 +1365,11 @@ async function reconnectDeviceAfterReset() {
   els.modalReconnectStatus.textContent = s.postFlashReconnectBusy;
 
   try {
-    const port = await navigator.serial.requestPort();
-    const nextLoader = await connectWithPort(port, logger);
-    copyLoaderMetadata(state.loader, nextLoader);
-    nextLoader.setConsoleMode(true);
-    state.loader = nextLoader;
-    state.detectedConsoleOutput = detectConsoleOutputFromLoader(nextLoader);
+    const port = await requestSerialPort();
+    const transport = new Transport(port);
+    await transport.connect(FLASH_UART_BAUD_ROM);
+    state.loader.transport = transport;
+    state.detectedConsoleOutput = detectConsoleOutputFromLoader(state.loader);
     els.modalReconnectStatus.textContent = s.postFlashReconnectSuccess;
     renderReconnectPrompt(false);
     await continuePostFlashConsoleFlow();
@@ -1431,8 +1457,8 @@ async function submitWifiCredentials() {
 // ── Console reader ───────────────────────────────────────────────────────────
 
 async function startConsoleReader() {
-  if (!state.loader || state.consoleReading || !state.loader.port.readable) return;
-  state.consoleReader = state.loader.port.readable.getReader();
+  if (!state.loader || state.consoleReading || !state.loader.transport.device.readable) return;
+  state.consoleReader = state.loader.transport.device.readable.getReader();
   state.consoleReading = true;
   const decoder = new TextDecoder();
 
@@ -1458,9 +1484,9 @@ async function startConsoleReader() {
   })();
 }
 
-function stopConsoleReader() {
+async function stopConsoleReader() {
   state.consoleReading = false;
-  if (state.consoleReader) void state.consoleReader.cancel().catch(() => undefined);
+  if (state.consoleReader) await state.consoleReader.cancel().catch(() => undefined);
 }
 
 function processConsoleText(text: string) {
@@ -1481,8 +1507,8 @@ function processConsoleText(text: string) {
 }
 
 async function sendConsoleCommand(command: string) {
-  if (!state.loader?.port.writable) throw new Error(s.wifiProbeError);
-  const writer = state.loader.port.writable.getWriter();
+  if (!state.loader?.transport.device.writable) throw new Error(s.wifiProbeError);
+  const writer = state.loader.transport.device.writable.getWriter();
   try { await writer.write(new TextEncoder().encode(command)); appendConsole(`> ${command}`); }
   finally { writer.releaseLock(); }
 }
@@ -1490,8 +1516,10 @@ async function sendConsoleCommand(command: string) {
 async function resetDeviceFromConsole() {
   if (!state.loader || !state.inConsoleMode) return;
   try {
-    if (!state.loader.isConsoleResetSupported()) throw new Error(s.consoleResetUnsupported);
-    await state.loader.resetInConsoleMode();
+    if (state.device.chipKey === "esp32s2" && state.detectedConsoleOutput === "JTAG") {
+      throw new Error(s.consoleResetUnsupported);
+    }
+    await state.loader.after("hard_reset", false);
   } catch (error) { appendConsole(`[error] ${getErrorMessage(error)}\n`); }
 }
 
@@ -1759,9 +1787,7 @@ function detectConsoleOutputFromLoader(loader: ESPLoader): DetectedConsoleOutput
 }
 
 function getPortInfo(loader: ESPLoader): SerialPortInfo | null {
-  const port = (loader as ESPLoader & { port?: { getInfo?: () => SerialPortInfo } }).port;
-  if (!port?.getInfo) return null;
-  try { return port.getInfo(); } catch { return null; }
+  try { return loader.transport.device.getInfo(); } catch { return null; }
 }
 
 // ── Utility ──────────────────────────────────────────────────────────────────
@@ -1842,15 +1868,6 @@ function isIpv4(value: string) {
 
 function escapeConsoleArgument(value: string) {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-}
-
-function copyLoaderMetadata(source: ESPLoader, target: ESPLoader) {
-  target.chipName = source.chipName;
-  target.chipFamily = source.chipFamily;
-  target.chipRevision = source.chipRevision;
-  target.chipVariant = source.chipVariant;
-  target.flashSize = source.flashSize;
-  target._isUsbJtagOrOtg = source._isUsbJtagOrOtg;
 }
 
 function rejectWaiters<T>(waiters: Waiter<T>[], reason: Error) {
