@@ -5,6 +5,7 @@ use crate::abi::{
 };
 use claw_skill::{is_valid_skill_id, SkillError, SkillId};
 use core::ffi::{c_char, CStr};
+#[cfg(not(target_os = "espidf"))]
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 fn map_error(error: SkillError) -> EspErr {
@@ -22,11 +23,20 @@ fn map_error(error: SkillError) -> EspErr {
         _ => ESP_FAIL,
     }
 }
+#[cfg(not(target_os = "espidf"))]
 fn ffi(op: impl FnOnce() -> Result<(), EspErr>) -> EspErr {
     match catch_unwind(AssertUnwindSafe(op)) {
         Ok(Ok(())) => ESP_OK,
         Ok(Err(e)) => e,
         Err(_) => ESP_FAIL,
+    }
+}
+
+#[cfg(target_os = "espidf")]
+fn ffi(op: impl FnOnce() -> Result<(), EspErr>) -> EspErr {
+    match op() {
+        Ok(()) => ESP_OK,
+        Err(e) => e,
     }
 }
 unsafe fn id(value: *const c_char) -> Result<SkillId, EspErr> {
