@@ -30,3 +30,4 @@ uint32_t system_opt_field(lua_State *L, int index, const char *field, uint32_t f
 void system_add_info(lua_State *L);
 void system_add_tasks(lua_State *L);
 void system_add_power(lua_State *L);
+void system_add_theme(lua_State *L);

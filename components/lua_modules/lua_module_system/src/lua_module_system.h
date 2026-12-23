@@ -6,11 +6,14 @@
 
 #pragma once
 
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "claw_lua_module.h"
 #include "claw_lua_module_registry.h"
 #include "claw_restart.h"
+#include "claw_theme.h"
 
 #include "esp_err.h"
 #include "lua.h"
@@ -29,10 +32,25 @@ extern "C" {
 int luaopen_system(lua_State *L);
 
 /**
- * @brief Optional application integrations of the "system" module; every field may be NULL
+ * @brief Optional desktop bindings. Supply all callbacks and ctx to expose system.theme.
+ *
+ * Queries return snapshots without holding the display lock. Submit and poll never wait
+ * for the settings transaction; the Lua job owns the interruptible wait.
+ */
+typedef struct {
+    esp_err_t (*list)(claw_theme_info_t **items, size_t *count); /*!< Caller frees the returned array with free(). */
+    esp_err_t (*current)(claw_theme_info_t *out); /*!< Copy the actual theme, including any fallback. */
+    esp_err_t (*submit)(void *ctx, const char *id, uint32_t *operation); /*!< Submit a borrowed ID or return ESP_ERR_INVALID_STATE when busy. */
+    esp_err_t (*poll)(void *ctx, uint32_t operation, bool *done, esp_err_t *result); /*!< Return ESP_ERR_NOT_FOUND for a superseded operation. */
+    void *ctx; /*!< Borrowed settings context; must outlive the Lua runtime. */
+} lua_system_theme_config_t;
+
+/**
+ * @brief Optional application integrations of the "system" module; zero-initialize unused fields
  */
 typedef struct {
     claw_restart_handle_t restart; /*!< Borrowed restart scheduler, outliving the runtime; enables system.restart() and system.cancel_restart() */
+    lua_system_theme_config_t theme; /*!< Leave zeroed when the desktop is unavailable. */
 } lua_module_system_config_t;
 
 /**

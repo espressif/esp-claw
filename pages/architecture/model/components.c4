@@ -103,7 +103,7 @@ model {
       description '源码职责域；分组本身不是运行实例'
       metadata { source 'components/ui/' }
       system_ui = component 'system_ui' {
-        description 'Launcher 与主屏；Mosaico 首页根据 Session 活动快照播放龙虾动画'
+        description 'Launcher 与主屏；从 SYSTEM 或 DATA 加载场景主题包，经典和场景主题共用角色渲染器，大字时钟不创建渲染器。各主题共用网络卡片及 Agent 活动快照'
         metadata { source 'components/ui/system_ui/' }
       }
       claw_console = component 'claw_console' {
@@ -185,7 +185,7 @@ model {
       system = lua_module 'lua_module_system' {
         metadata { source 'components/lua_modules/lua_module_system/' }
         api = lua_api 'system API' {
-          description '芯片、固件、内存、任务与 CPU 只读查询；重启经 claw_restart 句柄'
+          description '设备与运行状态查询；重启经 claw_restart 句柄；可选 system.theme 经应用注入的回调查询和切换桌面主题'
           metadata { source 'components/lua_modules/lua_module_system/src/' }
         }
       }

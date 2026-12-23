@@ -26,6 +26,10 @@ if(CONFIG_SYSTEM_UI_SCENE_SUPPORT)
         COMMAND ${CMAKE_COMMAND} -E copy_directory
                 "${system_ui_dir}/theme/fs_image"
                 "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}")
+    if(CONFIG_APP_LUA_MODULE_SYSTEM AND CONFIG_APP_LUA_MODULE_IMAGE AND CONFIG_APP_LUA_MODULE_STORAGE AND CONFIG_APP_LUA_MODULE_JSON)
+        # Local image creation does not require an AI image backend.
+        skill_builder_add_source_root("${system_ui_dir}/theme")
+    endif()
 endif()
 if(EDGE_AGENT_BOARD_PATH)
     set(EDGE_AGENT_BOARD_FATFS_SOURCE_ROOT "${EDGE_AGENT_BOARD_PATH}/fatfs_image")

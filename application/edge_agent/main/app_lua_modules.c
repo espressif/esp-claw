@@ -48,6 +48,10 @@
 #if CONFIG_APP_LUA_MODULE_SYSTEM
 #include "lua_module_system.h"
 #endif
+#if CONFIG_APP_LUA_MODULE_SYSTEM && CONFIG_APP_SYSTEM_UI_ENABLE
+#include "app_ui.h"
+#include "system_ui.h"
+#endif
 #if CONFIG_APP_LUA_MODULE_TIME
 #include "lua_module_time.h"
 #endif
@@ -410,8 +414,10 @@ static esp_err_t wifi_submit(void *ctx, const char *ssid, const char *password, 
     }
     return err;
 }
+#endif
 
-static esp_err_t wifi_poll(void *ctx, uint32_t operation, bool *done, esp_err_t *result)
+#if CONFIG_APP_LUA_MODULE_WIFI || (CONFIG_APP_LUA_MODULE_SYSTEM && CONFIG_APP_SYSTEM_UI_ENABLE)
+static esp_err_t settings_poll(void *ctx, uint32_t operation, bool *done, esp_err_t *result)
 {
     return app_config_operation_result(ctx, operation, done, result);
 }
@@ -516,6 +522,15 @@ esp_err_t app_lua_modules_install(const app_lua_modules_config_t *config, app_lu
 #if CONFIG_APP_LUA_MODULE_SYSTEM
         .system = {
             .restart = config->restart,
+#if CONFIG_APP_SYSTEM_UI_ENABLE
+            .theme = {
+                .list = system_ui_list_themes,
+                .current = system_ui_current_theme,
+                .submit = app_ui_theme_submit,
+                .poll = settings_poll,
+                .ctx = config->settings,
+            },
+#endif
         },
 #endif
 #if CONFIG_APP_LUA_MODULE_TIME
@@ -532,7 +547,7 @@ esp_err_t app_lua_modules_install(const app_lua_modules_config_t *config, app_lu
 #if CONFIG_APP_LUA_MODULE_WIFI
         .wifi = {
             .wifi = config->wifi,
-            .connector = {.submit = wifi_submit, .poll = wifi_poll, .ctx = config->settings},
+            .connector = {.submit = wifi_submit, .poll = settings_poll, .ctx = config->settings},
         },
 #endif
     };

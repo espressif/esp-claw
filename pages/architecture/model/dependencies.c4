@@ -10,6 +10,9 @@ model {
   esp.config -[depends_on]-> esp.foundation.settings '依赖版本化设置' {
     metadata { source 'application/edge_agent/components/app_config/CMakeLists.txt' }
   }
+  esp.config -[depends_on]-> esp.ui.system_ui '按板级配置引入首页设置' {
+    metadata { source 'application/edge_agent/components/app_config/CMakeLists.txt' }
+  }
 
   esp.main -[depends_on]-> esp.http '引入配置 / Web IM 服务' {
     metadata { source 'application/edge_agent/main/idf_component.yml' }
@@ -33,6 +36,9 @@ model {
     metadata { source 'application/edge_agent/main/idf_component.yml' }
   }
   esp.main -[depends_on]-> esp.ui.system_ui '按显示配置引入 UI' {
+    metadata { source 'application/edge_agent/main/idf_component.yml' }
+  }
+  esp.main -[depends_on]-> esp.lua_modules.system '引入系统模块，按桌面能力注入主题回调' {
     metadata { source 'application/edge_agent/main/idf_component.yml' }
   }
 
@@ -68,6 +74,9 @@ model {
     metadata { source 'components/runtime/claw_lua_runtime/CMakeLists.txt' }
   }
   esp.ui.system_ui -[depends_on]-> esp.runtime.app_registry '依赖 App 目录' {
+    metadata { source 'components/ui/system_ui/CMakeLists.txt' }
+  }
+  esp.ui.system_ui -[depends_on]-> esp.foundation.settings '定义首页配置字段' {
     metadata { source 'components/ui/system_ui/CMakeLists.txt' }
   }
   esp.ui.system_ui -[depends_on]-> esp.media.display_service '依赖显示会话' {

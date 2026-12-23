@@ -34,6 +34,7 @@ ESP-Claw `edge_agent` 使用 `menuconfig`（`sdkconfig`）提供编译期默认�
 | `web_search`、`http_policy` | 下一次调用使用新配置，进行中的调用保留原快照 |
 | `scheduler`、`time_sync`、`mcp_server` | 原生服务在运行中即时启停 |
 | `time` | 更新 POSIX 时区并刷新调度器触发时间 |
+| `system_ui` | 启用系统 UI 即可设置 `theme_id`。所有设备都支持 `clock`（大字时钟）；支持场景的设备还可选择 `classic`（默认，动态龙虾）或主题包 ID。切换成功后立即生效，重启后恢复；运行时未启动时仅保存。 |
 | `skills_lab` | Skills Lab 登录凭据（访问令牌为敏感字段，清除后立即注销） |
 
 - 生图、搜索或 HTTP 对应 Lua 模块未编入固件时，配置保存为 `saved`（未启用）；开启对应 Kconfig 重编后即可使用。
@@ -49,8 +50,53 @@ curl -H 'Content-Type: application/json' -d '{"time_timezone":"UTC0","_revisions
 curl 'http://esp-claw.local/api/config/operations?operation_id=12'
 ```
 
+例如，切换到浅海微光时，将下例中的 `0` 替换为查询到的 `system_ui` 保存修订号。若应用正独占屏幕，退出应用后再切换。支持场景的设备在所有主题下都显示 Agent 状态。
+
+```sh
+curl 'http://esp-claw.local/api/config?groups=system_ui'
+curl -H 'Content-Type: application/json' -d '{"theme_id":"reef","_revisions":{"system_ui":0}}' http://esp-claw.local/api/config
+```
+
 - 返回 `202` 仅表示受理，需轮询 `/api/config/operations` 直到 `done: true` 再查看 `ok` 与组件状态（`applied`、`applying`、`requires_restart`、`saved`、`failed`、`unavailable`）。
 - 多组件更新按顺序执行并在首个失败处停止；运行时应用失败会保留原记录并尝试回退原运行配置。损坏的组件记录不影响查看其他设置，修复需完整替换或恢复备份。
+
+## 自定义桌面主题
+
+场景需要彩屏、PSRAM、LVGL 的 RGB565/RGB565A8 软件绘制支持，且屏幕短边至少 240 像素。不满足条件时，系统只列出并显示 `clock`，启动时保留原偏好，长按不切换。此时用 Lua 应用其他有效 ID 会返回 `unsupported`。短边至少 240 像素的触屏可使用网络卡片，不要求 PSRAM。启动时若场景资源加载失败，先尝试经典桌面；动画内存不足时回退到时钟。
+
+编入场景渲染的固件会预装浅海微光（`reef`），默认也包含 `theme_creator`，包括使用 8 MB 分区方案的固件。你也可以在 DATA 的 `themes/` 中手动安装主题包，再通过 Web、Lua 或长按切换。
+
+在支持主题的触屏上，**长按首页中央**切换一次，松手再长按可继续切换。顺序为 `classic` → `clock` → SYSTEM 主题 → DATA 主题，各目录内按 ID 排序，末尾回到 `classic`。切换后顶部短暂显示主题名，选择会保留到下次启动。短按可打开或关闭网络卡片。打开时保留场景壁纸，隐藏龙虾并暂停动画，二维码自带白色留边。此时长按不切换，左右滑动仍可翻页。
+
+也可以直接问 Agent「有哪些桌面主题？」或「切换到浅海微光」。Lua 脚本用 `local system = require("system")` 加载系统模块。若 `system.theme` 存在，用 `system.theme.list()` 列出主题、`system.theme.current()` 查询实际主题 ID、`system.theme.apply(id)` 切换并保存。列出时只检查清单和资源文件，切换时才解码图片。缺少 `system`、`image`、`storage` 或 `json` 任一 Lua 模块时不预装 `theme_creator`，不影响 Web 和长按切换。
+
+配置图像生成模型后，对 Agent 说「设计并应用一个月光海湾像素风主题」。`theme_creator` 会生成背景，居中裁成正方形并缩放，使用新 ID 安装到 DATA 的 `themes/`。名称最多 63 个 UTF-8 字节。也可指定设备上的 JPEG 或 PNG 作为背景，无需调用生图服务。两种方式均保留动态龙虾，不自动生成头饰。
+
+以 `components/ui/system_ui/theme/fs_image/themes/reef/` 中的浅海微光为例。复制目录并改名为 `bay`，把 `theme.json` 中的 `id` 改为 `bay`，再替换壁纸和名称。`scene` 模板保留龙虾的呼吸和活动动画。若添加头饰，头饰会跟随头部运动。
+
+首页和所有 App 网格页共用一张原色背景，左右滑动时背景保持不动。网格页仅在应用名称下方加半透明衬底，名称使用 `text`，页码使用 `muted`，应用图标不变。角色和头饰只在首页显示，滑动时动画暂停，停回首页后恢复。切换主题时会保留当前分页。
+
+场景主题要求屏幕短边至少为 240 像素。同一张方形背景按比例放大并居中铺满屏幕：横屏裁掉上下，竖屏裁掉左右，重要图案应靠近中心。角色按可用区域独立缩放，App 网格按屏幕大小和字体调整行列数。横屏下，底部状态文字会加半透明衬底。
+
+每个主题的 RGB565 背景缓存上限为 1.25 MiB。超过上限或无法分配整屏缓存时，设备保留 240×240 原图，在绘制时缩放，滑动可能变慢。
+
+在首页与网格页之间滑动时，设备可临时使用最多 285 KiB PSRAM 缓存放大后的角色画面，滑动结束后释放。内存不足时仍可滑动，设备会逐帧缩放角色。
+
+```json
+{
+  "version": 1,
+  "id": "bay",
+  "name": "蓝湾",
+  "template": "scene",
+  "palette": {"background": "#082038", "text": "#FFFAE7", "muted": "#BEF4F0"},
+  "assets": {"background": "background.png"}
+}
+```
+
+- `theme.json` 为 UTF-8，最多 4 KiB。ID 和 PNG 文件主名须匹配 `[a-z0-9][a-z0-9_-]{0,30}`。`classic`、`clock` 是保留 ID。颜色用 `#RRGGBB`。`palette.background` 默认为黑色，用作壁纸底色和网络名称、IP 地址的半透明衬底。请为 `text` 和 `muted` 选择与壁纸和衬底对比明显的颜色。
+- 背景为 240×240 RGB，可选头饰为 72×40 RGBA，均为每通道 8 位、非交错 PNG，每个文件最多 256 KiB。图片与清单放在同一目录。默认保留触角；如需头饰，在 `assets` 中添加 `"head_attachment": "hat.png"` 并提供对应图片。`preview.jpg` 仅供预览。
+- 在 Web 文件管理器的可写根目录创建 `themes/bay/`，先上传图片，再上传清单。按上面的配置请求把 `theme_id` 设为 `bay`，无需重新编译或烧录。更新同名包后，先切到 `classic` 再切回来。
+- 先查 SYSTEM，再查 DATA，同名系统包优先。运行中加载失败会保留原主题；启动时找不到包或资源损坏会显示 `classic`。回退后保留已保存的主题 ID，配置状态为 `failed`；补齐资源后重新提交同一 ID 即可重试。
 
 ## Wi‑Fi CLI
 
