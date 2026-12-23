@@ -52,7 +52,17 @@ add_custom_target(edge_agent_prepare_system_fs_image ALL
     VERBATIM
 )
 
-fatfs_create_rawflash_image(system "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}" FLASH_IN_PROJECT)
+# IDF's raw FAT generator uses one sector per cluster. Keep the 2 KiB
+# sector override local to SYSTEM so DATA retains its wear-levelling geometry.
+function(edge_agent_create_system_image)
+    set(CONFIG_FATFS_SECTOR_512 OFF)
+    set(CONFIG_FATFS_SECTOR_1024 OFF)
+    set(CONFIG_FATFS_SECTOR_2048 ON)
+    set(CONFIG_FATFS_SECTOR_4096 OFF)
+    fatfs_create_rawflash_image(system "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}" FLASH_IN_PROJECT)
+endfunction()
+
+edge_agent_create_system_image()
 fatfs_create_spiflash_image(storage "${EDGE_AGENT_FATFS_BUILD_ROOT}" FLASH_IN_PROJECT)
 
 # Skill / Lua resources are now baked into the read-only system partition
