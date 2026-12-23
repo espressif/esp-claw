@@ -97,7 +97,7 @@ menu "App Config"
         config APP_PKG_SERVER_URL
             string "Store server URL"
             depends on APP_PKG
-            default "https://skills-lab-t3.esp-claw.com"
+            default "https://skills-lab.esp-claw.com"
             help
                 Base URL of the Skills Lab store, without a trailing slash.
 
