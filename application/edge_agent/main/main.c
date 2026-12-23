@@ -356,7 +356,7 @@ void app_main(void)
         .restart = s_restart,
         .wifi = s_wifi,
     }, &s_runtime));
-    ESP_ERROR_CHECK(app_ui_start(s_runtime));
+    ESP_ERROR_CHECK(app_ui_start(s_runtime, s_settings));
 
     ESP_ERROR_CHECK(http_server_init(&(http_server_config_t) {
         .storage_base_path = app_fs_storage_base_path(),

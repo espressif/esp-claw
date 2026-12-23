@@ -41,6 +41,7 @@ export type AppConfig = {
   skills_lab_token: string;
   telegram_enabled: string;
   tg_bot_token: string;
+  theme_id: string;
   time_sync_enabled: string;
   time_timezone: string;
   wechat_account_id: string;
@@ -129,6 +130,9 @@ export const COMPONENT_FIELDS = {
     "llm_supports_vision",
     "llm_image_remote_url_only",
     "llm_trace_header"
+  ],
+  "system_ui": [
+    "theme_id"
   ]
 } as const;
 export type ConfigComponent = keyof typeof COMPONENT_FIELDS;
@@ -194,6 +198,9 @@ export const GROUP_FIELDS = {
     "ap_ssid",
     "ap_password",
     "ap_behavior"
+  ],
+  "system_ui": [
+    "theme_id"
   ]
 } as const;
 export type ConfigGroup = keyof typeof GROUP_FIELDS;

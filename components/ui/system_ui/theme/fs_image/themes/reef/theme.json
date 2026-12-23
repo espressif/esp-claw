@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "reef",
+  "name": "浅海微光",
+  "template": "scene",
+  "palette": {
+    "background": "#082038",
+    "text": "#FFFAE7",
+    "muted": "#BEF4F0"
+  },
+  "assets": {
+    "background": "background.png"
+  }
+}

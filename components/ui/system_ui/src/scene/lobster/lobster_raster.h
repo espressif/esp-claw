@@ -18,6 +18,7 @@ typedef struct {
 } lobster_edge_t;
 typedef struct {
     uint16_t *pixels;
+    uint8_t *alpha;
     unsigned width, height;
     lobster_point_t points[LOBSTER_MAX_VERTICES];
     lobster_point_t expanded[LOBSTER_MAX_VERTICES];
@@ -33,6 +34,7 @@ uint16_t lobster_rgb(unsigned r, unsigned g, unsigned b);
 void lobster_raster_clear(lobster_raster_t *r, uint16_t color);
 lobster_matrix_t lobster_matrix(float x, float y, float angle, float dx, float dy, float sx, float sy);
 lobster_matrix_t lobster_compose(lobster_matrix_t parent, lobster_matrix_t child);
+void lobster_raster_attachment(lobster_raster_t *r, lobster_matrix_t matrix, const uint8_t *rgba);
 void lobster_raster_mesh(lobster_raster_t *r, const lobster_mesh_t *mesh, lobster_matrix_t matrix,
                          uint16_t color, uint16_t stroke, float line_width, unsigned opacity);
 void lobster_raster_ellipse(lobster_raster_t *r, lobster_matrix_t matrix, float x, float y,

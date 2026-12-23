@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "claw_theme.h"
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -61,6 +62,29 @@ typedef struct {
  */
 typedef esp_err_t (*system_ui_agent_activity_cb_t)(system_ui_agent_activity_t *out, void *user_ctx);
 
+/** @brief Built-in animated home and fallback when a package is unavailable. */
+#define SYSTEM_UI_THEME_ID_CLASSIC "classic"
+/** @brief Built-in clock without a character renderer. */
+#define SYSTEM_UI_THEME_ID_CLOCK "clock"
+/** @brief Capacity of a theme directory name including the terminator. */
+#define SYSTEM_UI_THEME_ID_CAPACITY CLAW_THEME_ID_CAPACITY
+/** @brief Display name capacity including the terminator. */
+#define SYSTEM_UI_THEME_NAME_CAPACITY CLAW_THEME_NAME_CAPACITY
+
+/** @brief Theme identity, independent of decoded assets. */
+typedef claw_theme_info_t system_ui_theme_info_t;
+
+/**
+ * @brief Submit a long-press selection from the UI event task without the display lock
+ *
+ * @param[in] id   Theme ID borrowed for this call
+ * @param[in] ctx  Application context borrowed until UI shutdown
+ * @return
+ *       - ESP_OK  Request accepted
+ *       - Others  Application submission error
+ */
+typedef esp_err_t (*system_ui_theme_request_cb_t)(const char *id, void *ctx);
+
 /**
  * @brief Startup configuration for system_ui_start()
  */
@@ -72,6 +96,10 @@ typedef struct {
     uint32_t font_size;                             /*!< UI font size in pixels (0 uses default) */
     system_ui_agent_activity_cb_t get_agent_activity; /*!< Optional agent activity polling callback */
     void *agent_activity_ctx;                       /*!< User context passed to get_agent_activity */
+    const char *home_theme_id;                      /*!< Built-in or package ID borrowed during startup; NULL selects the display default */
+    esp_err_t home_theme_read_error;                /*!< Startup settings error to retain until the next successful apply */
+    system_ui_theme_request_cb_t request_theme;     /*!< Optional asynchronous theme selection callback */
+    void *theme_ctx;                                /*!< Context passed to request_theme */
 } system_ui_config_t;
 
 /**

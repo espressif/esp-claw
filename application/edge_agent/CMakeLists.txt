@@ -18,11 +18,19 @@ set(EDGE_AGENT_FATFS_BUILD_ROOT "${CMAKE_BINARY_DIR}/fatfs_image")
 set(EDGE_AGENT_FATFS_SYSTEM_SOURCE_ROOT "${EDGE_AGENT_FATFS_IMAGE_ROOT}/system")
 set(EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT "${CMAKE_BINARY_DIR}/system_fs_image")
 set(EDGE_AGENT_FATFS_STORAGE_COPY_COMMANDS "")
-set(EDGE_AGENT_BOARD_FATFS_SYSTEM_COPY_COMMANDS "")
+set(EDGE_AGENT_FATFS_SYSTEM_COPY_COMMANDS "")
+if(CONFIG_SYSTEM_UI_SCENE_SUPPORT)
+    idf_component_get_property(system_ui_dir system_ui COMPONENT_DIR)
+    # Install built-in scenes before board overlays, independently of Lua.
+    list(APPEND EDGE_AGENT_FATFS_SYSTEM_COPY_COMMANDS
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${system_ui_dir}/theme/fs_image"
+                "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}")
+endif()
 if(EDGE_AGENT_BOARD_PATH)
     set(EDGE_AGENT_BOARD_FATFS_SOURCE_ROOT "${EDGE_AGENT_BOARD_PATH}/fatfs_image")
     if(EXISTS "${EDGE_AGENT_BOARD_FATFS_SOURCE_ROOT}")
-        list(APPEND EDGE_AGENT_BOARD_FATFS_SYSTEM_COPY_COMMANDS
+        list(APPEND EDGE_AGENT_FATFS_SYSTEM_COPY_COMMANDS
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                     "${EDGE_AGENT_BOARD_FATFS_SOURCE_ROOT}"
                     "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}")
@@ -48,7 +56,7 @@ add_custom_target(edge_agent_prepare_system_fs_image ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${EDGE_AGENT_FATFS_SYSTEM_SOURCE_ROOT}"
             "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}"
-    ${EDGE_AGENT_BOARD_FATFS_SYSTEM_COPY_COMMANDS}
+    ${EDGE_AGENT_FATFS_SYSTEM_COPY_COMMANDS}
     VERBATIM
 )
 

@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "display_service.h"
@@ -46,10 +47,14 @@ void system_ui_callback_unlock(void)
 esp_err_t system_ui_post_work_event(const system_ui_work_event_t *event, TickType_t wait_ticks)
 {
     ESP_RETURN_ON_FALSE(event != NULL, ESP_ERR_INVALID_ARG, SYSTEM_UI_TAG, "work event missing");
-    ESP_RETURN_ON_FALSE(s_ui.event_queue != NULL, ESP_ERR_INVALID_STATE, SYSTEM_UI_TAG, "event queue not ready");
-    ESP_RETURN_ON_FALSE(xQueueSend(s_ui.event_queue, event, wait_ticks) == pdTRUE, ESP_ERR_TIMEOUT, SYSTEM_UI_TAG,
-                        "event queue full");
-    return ESP_OK;
+    // Pin the queue before checking admission. Shutdown waits for both senders and the consumer.
+    atomic_fetch_add(&s_ui.event_senders, 1);
+    esp_err_t err = ESP_ERR_INVALID_STATE;
+    if (!s_ui.event_task_stop && s_ui.started && event->generation == s_ui.generation && s_ui.event_queue) {
+        err = xQueueSend(s_ui.event_queue, event, wait_ticks) == pdTRUE ? ESP_OK : ESP_ERR_TIMEOUT;
+    }
+    atomic_fetch_sub(&s_ui.event_senders, 1);
+    return err;
 }
 
 static void system_ui_handle_network_status_event(const system_ui_work_event_t *event)
@@ -61,8 +66,8 @@ static void system_ui_handle_network_status_event(const system_ui_work_event_t *
             memcmp(&s_ui.network, &event->network_status, sizeof(s_ui.network)) != 0) {
         s_ui.network = event->network_status;
         system_ui_home_update_locked();
-#if CONFIG_SYSTEM_UI_HOME_LOBSTER
-        system_ui_home_lobster_update_network_locked();
+#if LV_USE_QRCODE
+        system_ui_home_network_update_locked();
 #endif
     }
     system_ui_unlock();
@@ -96,6 +101,52 @@ static void system_ui_handle_launcher_select_event(uint32_t generation)
     }
 }
 
+static void handle_next_theme(uint32_t generation)
+{
+    // Directory and manifest I/O must not stall LVGL input processing.
+    system_ui_theme_info_t *themes = NULL;
+    size_t count = 0;
+    esp_err_t err = system_ui_list_themes(&themes, &count);
+    if (err != ESP_OK) {
+        ESP_LOGW(SYSTEM_UI_TAG, "Theme scan failed: %s", esp_err_to_name(err));
+        return;
+    }
+    // Never save a temporary clock-only fallback as the user's next theme.
+    if (count < 2 || system_ui_lock() != ESP_OK) {
+        free(themes);
+        themes = NULL;
+        return;
+    }
+    system_ui_theme_request_cb_t request = s_ui.request_theme;
+    void *ctx = s_ui.theme_ctx;
+    size_t next = 0;
+    if (s_ui.started && generation == s_ui.generation && !s_ui.event_task_stop && request && s_ui.home_tile &&
+            !s_ui.home_network.qr && !display_service_has_exclusive_session() && !lv_obj_is_scrolling(s_ui.tileview) &&
+            lv_tileview_get_tile_active(s_ui.tileview) == s_ui.home_tile) {
+        // A corrupt image must not trap the user on the preceding theme.
+        const char *cursor = s_ui.theme_cursor[0] ? s_ui.theme_cursor : system_ui_home_theme_info(&s_ui.home_theme)->id;
+        for (size_t i = 0; i < count; ++i) {
+            if (!strcmp(cursor, themes[i].id)) {
+                next = (i + 1) % count;
+                break;
+            }
+        }
+        strlcpy(s_ui.theme_cursor, themes[next].id, sizeof(s_ui.theme_cursor));
+    } else {
+        request = NULL;
+    }
+    system_ui_unlock();
+    if (request && (err = request(themes[next].id, ctx)) != ESP_OK) {
+        if (system_ui_lock() == ESP_OK) {
+            s_ui.theme_cursor[0] = '\0';
+            system_ui_unlock();
+        }
+        ESP_LOGW(SYSTEM_UI_TAG, "Theme request failed: %s", esp_err_to_name(err));
+    }
+    free(themes);
+    themes = NULL;
+}
+
 static void system_ui_event_task(void *arg)
 {
     (void)arg;
@@ -112,6 +163,9 @@ static void system_ui_event_task(void *arg)
             break;
         case SYSTEM_UI_WORK_EVENT_NETWORK_STATUS:
             system_ui_handle_network_status_event(&event);
+            break;
+        case SYSTEM_UI_WORK_EVENT_NEXT_THEME:
+            handle_next_theme(event.generation);
             break;
         case SYSTEM_UI_WORK_EVENT_STOP:
         default:
@@ -140,36 +194,6 @@ static esp_err_t system_ui_start_event_task(void)
     ESP_RETURN_ON_FALSE(ok == pdPASS, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create event task failed");
     s_ui.event_task = task;
     return ESP_OK;
-}
-
-static void system_ui_stop_event_task(void)
-{
-    TaskHandle_t task = s_ui.event_task;
-
-    if (task != NULL && s_ui.event_queue != NULL) {
-        system_ui_work_event_t event = {
-            .type = SYSTEM_UI_WORK_EVENT_STOP,
-            .generation = s_ui.generation,
-        };
-        s_ui.event_task_stop = true;
-        (void)xQueueSend(s_ui.event_queue, &event, 0);
-
-        TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(SYSTEM_UI_STOP_TIMEOUT_MS);
-        while (s_ui.event_task != NULL && xTaskGetTickCount() < deadline) {
-            vTaskDelay(pdMS_TO_TICKS(10));
-        }
-
-        if (s_ui.event_task != NULL) {
-            vTaskDelete(s_ui.event_task);
-            s_ui.event_task = NULL;
-        }
-    }
-
-    if (s_ui.event_queue != NULL) {
-        vQueueDelete(s_ui.event_queue);
-        s_ui.event_queue = NULL;
-    }
-    s_ui.event_task_stop = false;
 }
 
 static void system_ui_state_observer_cb(display_service_state_event_t event, void *user_ctx)
@@ -221,10 +245,13 @@ static void system_ui_delete_ui_locked(void)
     s_ui.home_reload_pending = false;
     display_service_set_default_screen_locked(NULL);
     system_ui_delete_home_locked();
-#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+    system_ui_home_theme_release(&s_ui.home_theme);
+#if CONFIG_SYSTEM_UI_SCENE_SUPPORT
     s_ui.get_agent_activity = NULL;
     s_ui.agent_activity_ctx = NULL;
 #endif
+    s_ui.request_theme = NULL;
+    s_ui.theme_ctx = NULL;
     system_ui_destroy_font_locked();
     system_ui_clear_callbacks_locked();
 }
@@ -244,9 +271,10 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
     };
 
     if (s_ui.started) {
-        return ESP_OK;
+        return s_ui.event_task_stop ? ESP_ERR_INVALID_STATE : ESP_OK;
     }
 
+    system_ui_home_theme_t theme = {0};
     s_ui.generation++;
     ESP_RETURN_ON_ERROR(system_ui_callback_lock(), SYSTEM_UI_TAG, "init callback mutex failed");
     system_ui_callback_unlock();
@@ -259,20 +287,41 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
     s_ui.height = (uint32_t)lv_display_get_vertical_resolution(display);
     ESP_GOTO_ON_FALSE(s_ui.width > 0 && s_ui.height > 0, ESP_ERR_INVALID_STATE, fail, SYSTEM_UI_TAG,
                       "display resolution is invalid");
-#if CONFIG_SYSTEM_UI_HOME_LOBSTER
     display_service_info_t info;
     s_ui.touch_available = display_service_session_get_info(s_ui.display_session, &info) == ESP_OK && info.touch_available;
-#endif
     ESP_GOTO_ON_ERROR(system_ui_start_event_task(), fail, SYSTEM_UI_TAG, "start event task failed");
     ESP_GOTO_ON_ERROR(display_service_set_state_observer(system_ui_state_observer_cb, NULL), fail, SYSTEM_UI_TAG,
                       "set state observer failed");
     ESP_GOTO_ON_ERROR(system_ui_vibration_init(), fail, SYSTEM_UI_TAG, "init vibration failed");
 
+    // Resolve incompatible preferences locally without rewriting the saved ID.
+    bool scenes = system_ui_home_supports_scenes(s_ui.width, s_ui.height);
+    s_ui.scene_supported = scenes;
+    theme.clock = !scenes;
+    s_ui.home_package_error = config ? config->home_theme_read_error : ESP_OK;
+    if (config && config->home_theme_id && s_ui.home_package_error == ESP_OK) {
+        if (!system_ui_theme_id_valid(config->home_theme_id)) {
+            s_ui.home_package_error = ESP_ERR_INVALID_ARG;
+        } else if (scenes) {
+            s_ui.home_package_error = system_ui_home_theme_load(config->home_theme_id, s_ui.width, s_ui.height, &theme);
+        }
+        if (s_ui.home_package_error != ESP_OK) {
+            ESP_LOGW(SYSTEM_UI_TAG, "Theme unavailable, using fallback: %s", esp_err_to_name(s_ui.home_package_error));
+        }
+    }
+    s_ui.home_theme_error = s_ui.home_package_error;
     ESP_GOTO_ON_ERROR(system_ui_lock(), fail, SYSTEM_UI_TAG, "lock failed");
-#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+    s_ui.home_theme = theme;
+    theme = (system_ui_home_theme_t) {
+        0
+    };
+#if CONFIG_SYSTEM_UI_SCENE_SUPPORT
     s_ui.get_agent_activity = config ? config->get_agent_activity : NULL;
     s_ui.agent_activity_ctx = config ? config->agent_activity_ctx : NULL;
 #endif
+    s_ui.request_theme = scenes && config ? config->request_theme : NULL;
+    s_ui.theme_ctx = config ? config->theme_ctx : NULL;
+    s_ui.theme_cursor[0] = '\0';
     system_ui_create_font_locked(config && config->font_path ? config->font_path : SYSTEM_UI_DEFAULT_FONT_PATH,
                                  config ? config->font_size : SYSTEM_UI_DEFAULT_FONT_SIZE);
     ret = system_ui_create_home_locked();
@@ -289,6 +338,7 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
     return ESP_OK;
 
 fail:
+    system_ui_home_theme_release(&theme);
     system_ui_stop();
     return ret;
 }
@@ -296,7 +346,10 @@ fail:
 static esp_err_t system_ui_teardown(void)
 {
     s_ui.generation++;
-    system_ui_stop_event_task();
+    if (s_ui.event_queue) {
+        vQueueDelete(s_ui.event_queue);
+        s_ui.event_queue = NULL;
+    }
 
     if (display_service_is_started()) {
         // The LVGL timer borrows application state until it is deleted under this lock.
@@ -305,6 +358,7 @@ static esp_err_t system_ui_teardown(void)
         system_ui_unlock();
     } else {
         s_ui.started = false;
+        system_ui_home_theme_release(&s_ui.home_theme);
     }
     (void)display_service_set_state_observer(NULL, NULL);
     system_ui_vibration_deinit();
@@ -323,7 +377,7 @@ esp_err_t system_ui_quiesce(uint32_t timeout_ms)
         (void)xQueueSend(s_ui.event_queue, &event, 0);
     }
     int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
-    while (s_ui.event_task) {
+    while (s_ui.event_task || atomic_load(&s_ui.event_senders)) {
         if (esp_timer_get_time() >= deadline) {
             return ESP_ERR_TIMEOUT;
         }
@@ -334,7 +388,11 @@ esp_err_t system_ui_quiesce(uint32_t timeout_ms)
 
 void system_ui_stop(void)
 {
-    (void)system_ui_teardown();
+    // Never force-delete a worker that may still own filesystem or settings locks.
+    esp_err_t err = system_ui_quiesce(SYSTEM_UI_STOP_TIMEOUT_MS);
+    if (err != ESP_OK) {
+        ESP_LOGW(SYSTEM_UI_TAG, "UI shutdown incomplete: %s", esp_err_to_name(err));
+    }
 }
 
 bool system_ui_is_started(void)

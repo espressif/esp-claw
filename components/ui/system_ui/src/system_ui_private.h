@@ -8,6 +8,7 @@
 
 #include "sdkconfig.h"
 #include "system_ui.h"
+#include "home_theme.h"
 #include "app_registry.h"
 
 #include <stdbool.h>
@@ -21,6 +22,9 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "display_service.h"
+#if CONFIG_SYSTEM_UI_SCENE_SUPPORT
+#include "scene/lobster/lobster_playback.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -105,6 +109,7 @@ typedef struct system_ui_launcher_app_t {
     char action[SYSTEM_UI_PATH_MAX];
     char icon_path[SYSTEM_UI_PATH_MAX];
     char args_json[SYSTEM_UI_LAUNCHER_ARGS_LEN];
+    lv_obj_t *title_label;
     lv_image_dsc_t icon_dsc;
     uint8_t *icon_data;
     size_t icon_data_size;
@@ -122,6 +127,7 @@ typedef enum {
     SYSTEM_UI_WORK_EVENT_STOP = 0,
     SYSTEM_UI_WORK_EVENT_LAUNCHER_SELECT,
     SYSTEM_UI_WORK_EVENT_NETWORK_STATUS,
+    SYSTEM_UI_WORK_EVENT_NEXT_THEME,
 } system_ui_work_event_type_t;
 
 #define SYSTEM_UI_WIFI_SSID_CAPACITY 33
@@ -154,9 +160,45 @@ typedef struct {
     };
 } system_ui_work_event_t;
 
-#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+typedef struct {
+    int32_t pad;
+    int32_t header_y;
+    int32_t status_h;
+    int32_t clock_y;
+    int32_t clock_w;
+    int32_t clock_h;
+    int32_t date_y;
+    int32_t line_h;
+    int32_t compact_y;
+    int32_t compact_h;
+    int32_t content_top;
+    int32_t content_bottom;
+    int32_t caption_y;
+    bool inline_time;
+} system_ui_home_layout_t;
+
+#if CONFIG_SYSTEM_UI_SCENE_SUPPORT
 typedef struct system_ui_home_lobster_t *system_ui_home_lobster_handle_t;
+
+typedef struct {
+    lv_obj_t *caption;
+    lv_timer_t *timer;
+    lobster_playback_t playback;
+    size_t caption_subagents;
+} system_ui_home_activity_t;
 #endif
+
+#define SYSTEM_UI_WIFI_QR_CAPACITY (sizeof("WIFI:T:nopass;S:;P:;;") + \
+                                    2 * (SYSTEM_UI_WIFI_SSID_CAPACITY + SYSTEM_UI_WIFI_PASSWORD_CAPACITY - 2))
+
+typedef struct {
+    lv_obj_t *content;
+    lv_obj_t *qr;
+    lv_obj_t *name;
+    lv_obj_t *address;
+    int32_t qr_side;
+    char wifi_qr_payload[SYSTEM_UI_WIFI_QR_CAPACITY];
+} system_ui_home_network_t;
 
 typedef struct {
     lv_obj_t *home_screen;
@@ -167,12 +209,22 @@ typedef struct {
     lv_obj_t *time_label;
     lv_obj_t *date_label;
     lv_timer_t *home_clock_timer;
-#if CONFIG_SYSTEM_UI_HOME_LOBSTER
-    system_ui_home_lobster_handle_t home_lobster;
+    system_ui_home_theme_t home_theme;
+    esp_err_t home_package_error; // A dropped package cannot recover from a renderer-only rebuild.
+    _Atomic(esp_err_t) home_theme_error; // Read by the settings manager without taking the display lock.
+    system_ui_home_network_t home_network;
     bool touch_available;
+#if CONFIG_SYSTEM_UI_SCENE_SUPPORT
+    system_ui_home_activity_t home_activity;
+    system_ui_home_lobster_handle_t home_lobster;
     system_ui_agent_activity_cb_t get_agent_activity;
     void *agent_activity_ctx;
 #endif
+    _Atomic bool scene_supported; // Settings validation must not take the display lock.
+    system_ui_theme_request_cb_t request_theme;
+    void *theme_ctx;
+    char theme_cursor[SYSTEM_UI_THEME_ID_CAPACITY]; // Last requested ID until a theme applies, under the display lock.
+    uint8_t theme_notice_ticks;
     system_ui_launcher_select_cb_t launcher_select_cb;
     void *launcher_select_user_ctx;
     /* Latest launcher tap, guarded by callback_mutex; a newer tap replaces an unhandled one. */
@@ -196,9 +248,10 @@ typedef struct {
     QueueHandle_t event_queue;
     _Atomic(TaskHandle_t) event_task;
     display_service_session_handle_t display_session;
-    uint32_t generation;
-    bool started;
+    _Atomic(uint32_t) generation;
+    atomic_bool started;
     atomic_bool event_task_stop;
+    atomic_uint event_senders; // Count queue borrowers before checking the stop gate.
     bool home_reload_pending;
     system_ui_network_snapshot_t network;
     char font_path[SYSTEM_UI_PATH_MAX];
@@ -241,15 +294,31 @@ void system_ui_home_update_locked(void);
 void system_ui_home_sync_visibility_locked(void);
 void system_ui_delete_home_locked(void);
 void system_ui_load_screen_locked(lv_obj_t *screen);
-#if CONFIG_SYSTEM_UI_HOME_LOBSTER
-esp_err_t system_ui_home_lobster_create_locked(int32_t top, int32_t pad);
-void system_ui_home_lobster_set_visible_locked(bool visible);
+esp_err_t system_ui_home_network_create_locked(int32_t top, int32_t bottom, int32_t pad);
+void system_ui_home_network_update_locked(void);
+void system_ui_home_content_sync_locked(void);
+#if CONFIG_SYSTEM_UI_SCENE_SUPPORT
+esp_err_t system_ui_scene_append_themes(system_ui_theme_info_t **items, size_t *count);
+esp_err_t system_ui_scene_load(const char *id, uint32_t width, uint32_t height, system_ui_home_theme_t *out);
+esp_err_t system_ui_scene_create_locked(const system_ui_home_layout_t *layout);
+esp_err_t system_ui_scene_apply_locked(const system_ui_home_layout_t *layout, system_ui_home_theme_t *theme, bool startup);
+void system_ui_scene_style_caption_locked(const system_ui_home_layout_t *layout, const lv_font_t *font, lv_color_t color, bool scene);
+bool system_ui_scene_set_hidden_locked(bool card);
+void system_ui_scene_delete_locked(void);
+void system_ui_home_activity_set_visible_locked(bool visible);
+esp_err_t system_ui_home_lobster_configure_locked(int32_t top, int32_t bottom, int32_t pad, const system_ui_home_theme_t *theme);
+void system_ui_home_lobster_scroll_locked(bool moving);
+void system_ui_home_lobster_set_hidden_locked(bool hidden);
+void system_ui_home_lobster_render_locked(const lobster_playback_t *playback, int64_t now_us);
 void system_ui_home_lobster_delete_locked(void);
-void system_ui_home_lobster_update_network_locked(void);
+#if CONFIG_APP_AGENT_EVENT_LOG
+void system_ui_home_lobster_reset_sample_locked(void);
+#endif
 #endif
 
 esp_err_t system_ui_launcher_load_locked(void);
 esp_err_t system_ui_launcher_create_pages_locked(void);
+void system_ui_launcher_apply_theme_locked(void);
 void system_ui_launcher_delete_locked(void);
 
 esp_err_t system_ui_vibration_init(void);

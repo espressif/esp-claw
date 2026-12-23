@@ -5,4 +5,9 @@ dependencies:
     path: ../../foundation/claw_utils
   display_service:
     path: ../../media/display_service
+  settings:
+    path: ../../foundation/settings
   espressif/esp_new_jpeg: '*'
+  espressif/libpng:
+    version: ^1.6.59
+    require: private
