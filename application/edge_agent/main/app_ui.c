@@ -11,6 +11,9 @@
 #include "esp_check.h"
 #include "esp_log.h"
 #include "system_ui.h"
+#include "cJSON.h"
+#include "system_ui_settings.h"
+#define APP_UI_THEME_FIELD "theme_id"
 
 static const char *TAG = "app_ui";
 
@@ -43,7 +46,50 @@ static void launcher_select(const system_ui_launcher_item_t *selection, void *ct
     }
 }
 
-#if CONFIG_SYSTEM_UI_HOME_LOBSTER
+esp_err_t app_ui_theme_submit(void *ctx, const char *id, uint32_t *operation)
+{
+    if (!id || !ctx || !operation) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    cJSON *patch = cJSON_CreateObject();
+    if (!patch || !cJSON_AddStringToObject(patch, APP_UI_THEME_FIELD, id)) {
+        cJSON_Delete(patch);
+        return ESP_ERR_NO_MEM;
+    }
+    esp_err_t err = app_config_submit(ctx, patch, operation, NULL);
+    if (err != ESP_OK) {
+        cJSON_Delete(patch);
+    }
+    return err;
+}
+
+static esp_err_t request_theme(const char *id, void *ctx)
+{
+    uint32_t operation;
+    return app_ui_theme_submit(ctx, id, &operation);
+}
+
+static esp_err_t prepare_ui_settings(const void *next, void **change)
+{
+    const system_ui_settings_t *config = next;
+    system_ui_theme_change_handle_t theme = NULL;
+    esp_err_t err = system_ui_prepare_home_theme(config->theme_id, &theme);
+    *change = theme;
+    return err;
+}
+
+static esp_err_t finish_ui_settings(void *change, bool apply)
+{
+    return system_ui_finish_home_theme(change, apply);
+}
+
+static const app_config_staged_ops_t ui_settings_ops = {
+    .prepare = prepare_ui_settings,
+    .finish = finish_ui_settings,
+    .status = system_ui_home_theme_status,
+};
+
+#if CONFIG_SYSTEM_UI_SCENE_SUPPORT
 // Runs under the LVGL lock; shutdown quiesces the UI before the Agent host is released.
 static esp_err_t get_agent_activity(system_ui_agent_activity_t *out, void *ctx)
 {
@@ -84,14 +130,26 @@ static esp_err_t get_agent_activity(system_ui_agent_activity_t *out, void *ctx)
 }
 #endif
 
-esp_err_t app_ui_start(app_runtime_handle_t runtime)
+esp_err_t app_ui_start(app_runtime_handle_t runtime, app_config_handle_t settings)
 {
-#if CONFIG_SYSTEM_UI_HOME_LOBSTER
-    const system_ui_config_t ui = {.get_agent_activity = get_agent_activity, .agent_activity_ctx = runtime};
-    ESP_RETURN_ON_ERROR(system_ui_start(&ui), TAG, "start system UI failed");
-#else
-    ESP_RETURN_ON_ERROR(system_ui_start(NULL), TAG, "start system UI failed");
+    system_ui_config_t ui = {
+#if CONFIG_SYSTEM_UI_SCENE_SUPPORT
+        .get_agent_activity = get_agent_activity,
+        .agent_activity_ctx = runtime,
 #endif
+        .request_theme = request_theme,
+        .theme_ctx = settings,
+    };
+    system_ui_settings_t config;
+    ui.home_theme_read_error = app_config_read(settings, system_ui_settings_schema.id, &config, sizeof(config));
+    if (ui.home_theme_read_error == ESP_OK) {
+        // Let the loader report invalid IDs through the same status as missing packages.
+        ui.home_theme_id = config.theme_id;
+    } else {
+        ESP_LOGW(TAG, "Unreadable UI settings; using default home: %s", esp_err_to_name(ui.home_theme_read_error));
+    }
+    ESP_RETURN_ON_ERROR(system_ui_start(&ui), TAG, "start system UI failed");
+    ESP_RETURN_ON_ERROR(app_config_bind_staged(settings, system_ui_settings_schema.id, &ui_settings_ops), TAG, "bind UI settings failed");
     const system_ui_callbacks_t callbacks = {
         .on_launcher_select = launcher_select,
     };
@@ -107,13 +165,11 @@ esp_err_t app_ui_set_network_status(wifi_manager_handle_t wifi, const wifi_manag
         .ap_ssid = status->ap_active ? status->ap_ssid : NULL,
         .ap_ip = status->ap_ip,
     };
-#if CONFIG_SYSTEM_UI_HOME_LOBSTER
     wifi_manager_ap_credentials_t credentials;
     if (status->ap_active && !status->sta_connected && wifi_manager_get_ap_credentials(wifi, &credentials) == ESP_OK) {
         state.ap_ssid = credentials.ssid;
         state.ap_password = credentials.password;
     }
-#endif
     return system_ui_update_network(&state);
 }
 
@@ -130,9 +186,10 @@ void app_ui_reload_home(void)
 
 #else
 
-esp_err_t app_ui_start(app_runtime_handle_t runtime)
+esp_err_t app_ui_start(app_runtime_handle_t runtime, app_config_handle_t settings)
 {
     (void)runtime;
+    (void)settings;
     return ESP_OK;
 }
 

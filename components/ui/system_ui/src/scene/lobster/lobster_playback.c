@@ -74,6 +74,11 @@ void lobster_playback_update(lobster_playback_t *playback, const system_ui_agent
     if (playback->pose != LOBSTER_IDLE || playback->caption != LOBSTER_CAPTION_IDLE) {
         play(playback, LOBSTER_IDLE, LOBSTER_CAPTION_IDLE, now_us);
     }
+    // Caption-only layouts do not schedule idle gestures.
+    if (!random_value) {
+        playback->hello_at_us = 0;
+        return;
+    }
     if (playback->hello_at_us == 0) {
         unsigned range = LOBSTER_HELLO_MAX_SECONDS - LOBSTER_HELLO_MIN_SECONDS + 1;
         unsigned delay_seconds = LOBSTER_HELLO_MIN_SECONDS + random_value() % range;

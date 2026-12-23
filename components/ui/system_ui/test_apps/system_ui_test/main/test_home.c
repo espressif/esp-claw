@@ -117,6 +117,7 @@ esp_err_t system_ui_launcher_create_pages_locked(void)
     return ESP_OK;
 }
 
+void system_ui_launcher_apply_theme_locked(void) {}
 void system_ui_launcher_delete_locked(void) {}
 
 esp_err_t system_ui_post_work_event(const system_ui_work_event_t *event, TickType_t ticks)

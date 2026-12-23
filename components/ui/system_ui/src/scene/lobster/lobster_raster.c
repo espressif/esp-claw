@@ -45,13 +45,25 @@ uint16_t lobster_rgb(unsigned r, unsigned g, unsigned b)
     return (uint16_t)(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
 }
 
-static uint16_t blend(uint16_t bg, uint16_t fg, unsigned alpha)
+static void blend(uint16_t *pixel, uint8_t *mask, uint16_t fg, unsigned alpha)
 {
+    // RGB565A8 stores straight color. Only translucent overlaps need normalization.
+    if (mask && *mask != UINT8_MAX) {
+        unsigned behind = (*mask * (256U - alpha) + 128U) >> 8;
+        unsigned combined = alpha + behind;
+        *mask = combined >= UINT8_MAX ? UINT8_MAX : combined;
+        if (!behind) {
+            *pixel = fg;
+            return;
+        }
+        alpha = (alpha << 8) / combined;
+    }
+    uint16_t bg = *pixel;
     unsigned inv = 256U - alpha;
     unsigned r = ((((bg >> 11) & 31U) * inv + ((fg >> 11) & 31U) * alpha) >> 8);
     unsigned g = ((((bg >> 5) & 63U) * inv + ((fg >> 5) & 63U) * alpha) >> 8);
     unsigned b = (((bg & 31U) * inv + (fg & 31U) * alpha) >> 8);
-    return (uint16_t)((r << 11) | (g << 5) | b);
+    *pixel = (uint16_t)((r << 11) | (g << 5) | b);
 }
 
 lobster_matrix_t lobster_matrix(float x, float y, float angle, float dx, float dy,
@@ -82,6 +94,37 @@ static lobster_point_t apply(lobster_matrix_t m, float x, float y)
     };
 }
 
+void lobster_raster_attachment(lobster_raster_t *r, lobster_matrix_t m, const uint8_t *rgba)
+{
+    // Inverse sampling avoids holes when the head tilts or stretches.
+    const float det = m.a * m.d - m.b * m.c;
+    if (det == 0) {
+        return;
+    }
+    const float w = LOBSTER_ATTACHMENT_WIDTH / 2.0f, h = LOBSTER_ATTACHMENT_HEIGHT / 2.0f;
+    lobster_point_t center = apply(m, w, h);
+    float dx = fabsf(m.a) * w + fabsf(m.b) * h;
+    float dy = fabsf(m.c) * w + fabsf(m.d) * h;
+    int left = fmaxf(0, center.x - dx), right = fminf(r->width, ceilf(center.x + dx));
+    int top = fmaxf(0, center.y - dy), bottom = fminf(r->height, ceilf(center.y + dy));
+    float du = m.d / det, dv = -m.c / det;
+    for (int y = top; y < bottom; ++y) {
+        float u = du * (left + 0.5f - m.tx) - m.b / det * (y + 0.5f - m.ty);
+        float v = dv * (left + 0.5f - m.tx) + m.a / det * (y + 0.5f - m.ty);
+        for (int x = left; x < right; ++x, u += du, v += dv) {
+            if (u < 0 || v < 0 || u >= LOBSTER_ATTACHMENT_WIDTH || v >= LOBSTER_ATTACHMENT_HEIGHT) {
+                continue;
+            }
+            const uint8_t *src = rgba + ((unsigned)v * LOBSTER_ATTACHMENT_WIDTH + (unsigned)u) * LOBSTER_ATTACHMENT_CHANNELS;
+            if (src[3]) {
+                size_t index = y * r->width + x;
+                uint16_t color = lobster_rgb(src[0], src[1], src[2]);
+                blend(&r->pixels[index], r->alpha ? &r->alpha[index] : NULL, color, src[3] == 255 ? 256 : src[3]);
+            }
+        }
+    }
+}
+
 static inline void coverage_delta(lobster_raster_t *r, int x, int amount)
 {
     if (!amount) {
@@ -91,7 +134,7 @@ static inline void coverage_delta(lobster_raster_t *r, int x, int amount)
     r->coverage[x] += amount;
 }
 
-static void color_run(uint16_t *row, int x, int end, int coverage,
+static void color_run(uint16_t *row, uint8_t *mask, int x, int end, int coverage,
                       uint16_t color, unsigned opacity)
 {
     if (!coverage || end <= x) {
@@ -100,9 +143,12 @@ static void color_run(uint16_t *row, int x, int end, int coverage,
     unsigned alpha = ((unsigned)coverage * opacity) / (VERTICAL_SAMPLES * SAMPLE_COVERAGE);
     if (alpha >= 256U) {
         solid_pixels(row + x, end - x, color);
+        if (mask) {
+            memset(mask + x, UINT8_MAX, end - x);
+        }
     } else if (alpha) {
         for (; x < end; ++x) {
-            row[x] = blend(row[x], color, alpha);
+            blend(&row[x], mask ? &mask[x] : NULL, color, alpha);
         }
     }
 }
@@ -227,6 +273,7 @@ static void fill(lobster_raster_t *r, const lobster_point_t *points, size_t n,
             }
         }
         uint16_t *row = r->pixels + (size_t)y * r->width;
+        uint8_t *mask = r->alpha ? r->alpha + (size_t)y * r->width : NULL;
         int coverage = 0;
         int previous = xmin;
         /* A compact bit set orders coverage changes without insertion sorting.
@@ -235,13 +282,13 @@ static void fill(lobster_raster_t *r, const lobster_point_t *points, size_t n,
             uint32_t bits = r->events[word];
             while (bits) {
                 int x = word * 32 + __builtin_ctz(bits);
-                color_run(row, previous, x, coverage, color, opacity);
+                color_run(row, mask, previous, x, coverage, color, opacity);
                 coverage += r->coverage[x];
                 previous = x;
                 bits &= bits - 1;
             }
         }
-        color_run(row, previous, xmax, coverage, color, opacity);
+        color_run(row, mask, previous, xmax, coverage, color, opacity);
     }
 }
 

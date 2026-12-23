@@ -240,9 +240,9 @@ static dev_fs_fat_handle_t *storage_sdcard_handle(void)
 
 static esp_err_t app_fs_init_system(void)
 {
+    // The read-only mount gets its sector and cluster sizes from the image.
     esp_vfs_fat_mount_config_t mount_config = {
         .max_files = 8,
-        .allocation_unit_size = 4096,
         .disk_status_check_enable = false,
     };
 

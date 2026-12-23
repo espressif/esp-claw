@@ -29,6 +29,8 @@ typedef struct {
     esp_err_t error;
     app_config_apply_fn apply;
     void *apply_ctx;
+    const app_config_staged_ops_t *staged;
+    const void *pending_previous; // Borrowed from the worker under the manager mutex until publication.
 } provider_state_t;
 typedef struct {
     app_config_handle_t owner;
@@ -97,6 +99,12 @@ static bool csv_has(const char *csv, const char *word)
 static esp_err_t load_value(app_config_handle_t handle, size_t index, void *out, uint32_t *revision)
 {
     const settings_schema_t *schema = app_config_providers[index].schema;
+    const provider_state_t *state = &handle->providers[index];
+    if (state->pending_previous) {
+        memcpy(out, state->pending_previous, schema->size);
+        *revision = state->revision;
+        return ESP_OK;
+    }
     esp_err_t err = settings_schema_load(handle->store, schema, out, revision);
 #if CONFIG_LLM_TRIAL_ENABLE
     // Old records without a provider keep the schema's static fallback.
@@ -163,6 +171,40 @@ esp_err_t app_config_bind(app_config_handle_t handle, const char *component, app
     lock(handle);
     handle->providers[index].apply = apply;
     handle->providers[index].apply_ctx = ctx;
+    handle->providers[index].staged = NULL;
+    unlock(handle);
+    return ESP_OK;
+}
+
+static provider_state_t provider_snapshot_locked(const provider_state_t *state)
+{
+    // Overlay a live fallback without making a transient display failure a persistent config error.
+    provider_state_t snapshot = *state;
+    if (state->staged && (state->state == CONFIG_APPLIED || state->state == CONFIG_FAILED)) {
+        esp_err_t err = state->staged->status();
+        if (err != ESP_OK) {
+            snapshot.active = 0;
+            snapshot.state = CONFIG_FAILED;
+            // Preserve a failed operation's error even if the previous theme is also unavailable.
+            if (snapshot.error == ESP_OK) {
+                snapshot.error = err;
+            }
+        }
+    }
+    return snapshot;
+}
+
+esp_err_t app_config_bind_staged(app_config_handle_t handle, const char *component, const app_config_staged_ops_t *ops)
+{
+    int index = provider_index(component);
+    if (!handle || index < 0 || !ops || !ops->prepare || !ops->finish || !ops->status) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    lock(handle);
+    provider_state_t *state = &handle->providers[index];
+    state->apply = NULL;
+    state->apply_ctx = NULL;
+    state->staged = ops;
     unlock(handle);
     return ESP_OK;
 }
@@ -181,7 +223,7 @@ esp_err_t app_config_set_runtime_ready(app_config_handle_t handle, bool ready)
         if (state->error != ESP_OK) {
             continue;
         }
-        bool registered = !provider->runtime || state->apply;
+        bool registered = !provider->runtime || state->apply || state->staged;
         bool active = provider->available && (!(provider->runtime || provider->restart) || ready) && registered;
         state->state = !provider->available ? CONFIG_UNAVAILABLE : active ? CONFIG_APPLIED : ready && !registered ? CONFIG_SAVED : CONFIG_RESTART;
         if (active) {
@@ -220,7 +262,7 @@ static esp_err_t add_metadata(app_config_handle_t handle, cJSON *root, uint32_t 
         if (!(selected & (1U << i))) {
             continue;
         }
-        const provider_state_t *state = &handle->providers[i];
+        provider_state_t state = provider_snapshot_locked(&handle->providers[i]);
         cJSON *item = cJSON_CreateObject();
         if (!item || !cJSON_AddItemToArray(providers, item)) {
             cJSON_Delete(item);
@@ -230,10 +272,10 @@ static esp_err_t add_metadata(app_config_handle_t handle, cJSON *root, uint32_t 
                 !cJSON_AddStringToObject(item, "group", provider->group) ||
                 !cJSON_AddBoolToObject(item, "available", provider->available) ||
                 !cJSON_AddStringToObject(item, "apply_mode", provider->restart ? "restart" : "runtime") ||
-                !cJSON_AddNumberToObject(item, "revision", state->revision) ||
-                !cJSON_AddNumberToObject(item, "active_revision", state->active) ||
-                !cJSON_AddStringToObject(item, "state", state_names[state->state]) ||
-                !cJSON_AddStringToObject(item, "error", state->error == ESP_OK ? "" : esp_err_to_name(state->error))) {
+                !cJSON_AddNumberToObject(item, "revision", state.revision) ||
+                !cJSON_AddNumberToObject(item, "active_revision", state.active) ||
+                !cJSON_AddStringToObject(item, "state", state_names[state.state]) ||
+                !cJSON_AddStringToObject(item, "error", state.error == ESP_OK ? "" : esp_err_to_name(state.error))) {
             return ESP_ERR_NO_MEM;
         }
         cJSON *names = cJSON_AddArrayToObject(item, "fields");
@@ -464,7 +506,7 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
     if (repairing && err != ESP_ERR_NO_MEM && patch_repairs(handle, schema, partial)) {
         err = ESP_OK;
     }
-    bool had_error = handle->providers[index].error != ESP_OK;
+    bool had_error = provider_snapshot_locked(&handle->providers[index]).error != ESP_OK;
     unlock(handle);
     if (err != ESP_OK) {
         goto cleanup;
@@ -483,11 +525,19 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
     handle->providers[index].state = CONFIG_APPLYING;
     app_config_apply_fn apply = handle->providers[index].apply;
     void *apply_ctx = handle->providers[index].apply_ctx;
+    const app_config_staged_ops_t *staged = handle->providers[index].staged;
     unlock(handle);
-    bool registered = apply != NULL;
-    bool hot = registered && !repairing && provider->available && !provider->restart &&
+    bool registered = apply || staged;
+    // Staged providers prepare the full replacement without needing a valid previous configuration.
+    bool hot = registered && (!repairing || staged) && provider->available && !provider->restart &&
                (!provider->runtime || runtime_ready);
-    if (hot) {
+    void *change = NULL;
+    if (hot && staged) {
+        err = staged->prepare(next, &change);
+        if (err != ESP_OK) {
+            goto cleanup;
+        }
+    } else if (hot) {
         err = apply(next, previous, apply_ctx);
         if (err == ESP_ERR_NOT_SUPPORTED) {
             hot = false;
@@ -502,8 +552,23 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
         }
     }
     lock(handle);
+    // Keep readers on the previous revision until the live change and persistence both succeed.
+    if (hot && staged) {
+        handle->providers[index].pending_previous = previous;
+    }
     err = changed ? settings_schema_save(handle->store, schema, next, revision + 1) : ESP_OK;
+    if (hot && staged) {
+        // Never nest the display and settings locks.
+        unlock(handle);
+        esp_err_t finished = staged->finish(change, err == ESP_OK);
+        change = NULL;
+        lock(handle);
+        if (err == ESP_OK) {
+            err = finished;
+        }
+    }
     if (err == ESP_OK) {
+        handle->providers[index].pending_previous = NULL;
         handle->providers[index].revision = revision + (changed ? 1 : 0);
         if (hot) {
             handle->providers[index].active = handle->providers[index].revision;
@@ -513,16 +578,21 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
     }
     unlock(handle);
     if (err != ESP_OK) {
-        if (hot) {
+        if (hot && !staged) {
             esp_err_t restored = apply(previous, next, apply_ctx);
             if (restored != ESP_OK && handle->options.on_inconsistent) {
                 handle->options.on_inconsistent(schema->id, handle->options.ctx);
             }
         }
-        // Reinstall the old complete value even if commit failure made durability uncertain.
+        // A failed post-save apply has not touched live state. Only restore the durable record.
         lock(handle);
-        esp_err_t restored = old_record ? settings_store_write_record(handle->store, schema->record_key, old_record) :
-                             settings_store_erase_record(handle->store, schema->record_key);
+        esp_err_t restored = ESP_OK;
+        if (changed) {
+            // Reinstall the old complete value even if commit failure made durability uncertain.
+            restored = old_record ? settings_store_write_record(handle->store, schema->record_key, old_record) :
+                       settings_store_erase_record(handle->store, schema->record_key);
+        }
+        handle->providers[index].pending_previous = NULL;
         unlock(handle);
         if (restored != ESP_OK && handle->options.on_inconsistent) {
             handle->options.on_inconsistent(schema->id, handle->options.ctx);

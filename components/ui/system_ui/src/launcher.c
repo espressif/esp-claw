@@ -16,10 +16,10 @@
 #include "esp_jpeg_dec.h"
 #include "esp_log.h"
 
-#define SYSTEM_UI_LAUNCHER_DEFAULT_ROWS 3
-#define SYSTEM_UI_LAUNCHER_DEFAULT_COLS 3
-#define SYSTEM_UI_LAUNCHER_SHORT_SCREEN_HEIGHT 260
-#define SYSTEM_UI_LAUNCHER_NARROW_SCREEN_WIDTH 200
+#define SYSTEM_UI_LAUNCHER_MAX_ROWS 4
+#define SYSTEM_UI_LAUNCHER_MAX_COLS 5
+#define SYSTEM_UI_LAUNCHER_MIN_CELL_WIDTH 80
+#define SYSTEM_UI_LAUNCHER_MAX_CELL_WIDTH 120
 #define SYSTEM_UI_LAUNCHER_MAX_ICON_FILE_SIZE (32 * 1024)
 #define SYSTEM_UI_LAUNCHER_MAX_ICON_DIM 128
 #define SYSTEM_UI_LAUNCHER_TITLE_PAD_X 2
@@ -29,6 +29,8 @@
 #define SYSTEM_UI_LAUNCHER_ICON_RADIUS_DIV 5
 #define SYSTEM_UI_LAUNCHER_ICON_MIN_RADIUS 10
 #define SYSTEM_UI_LAUNCHER_ICON_MAX_RADIUS 20
+#define SYSTEM_UI_LAUNCHER_TITLE_BG_OPA LV_OPA_60
+#define SYSTEM_UI_LAUNCHER_TITLE_RADIUS 8
 
 static const int32_t s_launcher_min_icon_side = 48;
 static const int32_t s_launcher_max_icon_side = 96;
@@ -39,11 +41,14 @@ typedef struct {
     int32_t cell_w;
     int32_t tile_h;
     int32_t icon;
+    int32_t rows;
     int32_t cols;
     int32_t gap;
     int32_t title_h;
     int32_t icon_title_gap;
 } system_ui_launcher_grid_t;
+
+static system_ui_launcher_grid_t system_ui_launcher_compute_grid(int32_t width, int32_t height);
 
 static size_t system_ui_launcher_tiles_per_page(void)
 {
@@ -52,17 +57,9 @@ static size_t system_ui_launcher_tiles_per_page(void)
 
 static void system_ui_launcher_set_default_layout(void)
 {
-    uint8_t rows = SYSTEM_UI_LAUNCHER_DEFAULT_ROWS;
-    uint8_t cols = SYSTEM_UI_LAUNCHER_DEFAULT_COLS;
-
-    if (s_ui.height > 0 && s_ui.height <= SYSTEM_UI_LAUNCHER_SHORT_SCREEN_HEIGHT) {
-        rows = 2;
-    }
-    if (s_ui.width > 0 && s_ui.width < SYSTEM_UI_LAUNCHER_NARROW_SCREEN_WIDTH) {
-        cols = 2;
-    }
-    s_ui.launcher_layout.rows = rows;
-    s_ui.launcher_layout.cols = cols;
+    system_ui_launcher_grid_t grid = system_ui_launcher_compute_grid(s_ui.width, s_ui.height);
+    s_ui.launcher_layout.rows = grid.rows;
+    s_ui.launcher_layout.cols = grid.cols;
 }
 
 static void system_ui_launcher_ensure_page_count(void)
@@ -446,10 +443,6 @@ static esp_err_t system_ui_launcher_add_entry(const app_registry_entry_t *entry,
     if (!entry || !entry->visible) {
         return ESP_OK;
     }
-    if (s_ui.launcher_app_count >= SYSTEM_UI_LAUNCHER_MAX_APPS) {
-        ESP_LOGW(SYSTEM_UI_TAG, "skip launcher app: capacity reached");
-        return ESP_OK;
-    }
     title = entry->display_name ? entry->display_name : entry->app_id;
     if (!entry->app_id || !entry->app_id[0] || !title || !title[0] || !entry->entry || !system_ui_launcher_action_is_valid(entry->entry)) {
         ESP_LOGW(SYSTEM_UI_TAG, "skip invalid launcher entry: id=%s", entry && entry->app_id ? entry->app_id : "(null)");
@@ -494,6 +487,7 @@ esp_err_t system_ui_launcher_load_locked(void)
     s_ui.launcher_page_count = 0;
     system_ui_launcher_set_default_layout();
 
+    // The registry owns the capacity limit; paginate all visible entries.
     ret = app_registry_foreach(system_ui_launcher_add_entry, NULL);
     if (ret == ESP_ERR_INVALID_STATE) {
         ESP_LOGI(SYSTEM_UI_TAG, "launcher registry not ready");
@@ -508,6 +502,11 @@ esp_err_t system_ui_launcher_load_locked(void)
     return ESP_OK;
 }
 
+static int32_t launcher_scene_header_y(int32_t height)
+{
+    return system_ui_clamp_i32(height / 20, 8, 40);
+}
+
 static system_ui_launcher_grid_t system_ui_launcher_compute_grid(int32_t width, int32_t height)
 {
     int32_t short_side = system_ui_min_i32(width, height);
@@ -518,16 +517,20 @@ static system_ui_launcher_grid_t system_ui_launcher_compute_grid(int32_t width, 
     int32_t line_h = lv_font_get_line_height(label_font);
     int32_t title_h = system_ui_clamp_i32(line_h + 4, 20, 32);
     int32_t icon_title_gap = system_ui_clamp_i32(short_side / 44, 5, 8);
-    int32_t grid_top = header_h + margin / 3;
+    int32_t grid_top = system_ui_max_i32(header_h + margin / 3, launcher_scene_header_y(height) + line_h);
     int32_t grid_bottom = height - margin;
-    int32_t grid_h = system_ui_max_i32(80, grid_bottom - grid_top);
-    int32_t grid_w = system_ui_max_i32(120, width - margin * 2);
-    int32_t rows = s_ui.launcher_layout.rows;
-    int32_t cols = s_ui.launcher_layout.cols;
-    int32_t cell_w = system_ui_max_i32(42, (grid_w - gap * (cols - 1)) / cols);
+    int32_t grid_h = system_ui_max_i32(1, grid_bottom - grid_top);
+    int32_t grid_w = system_ui_max_i32(1, width - margin * 2);
+    // Use the same text and spacing budget for pagination and card placement.
+    int32_t target_w = system_ui_clamp_i32(short_side / 4, SYSTEM_UI_LAUNCHER_MIN_CELL_WIDTH, SYSTEM_UI_LAUNCHER_MAX_CELL_WIDTH);
+    int32_t target_icon = system_ui_clamp_i32(short_side / 7, s_launcher_min_icon_side, s_launcher_max_icon_side);
+    int32_t cols = system_ui_clamp_i32((grid_w + gap) / (target_w + gap), 1, SYSTEM_UI_LAUNCHER_MAX_COLS);
+    int32_t max_rows = system_ui_min_i32(SYSTEM_UI_LAUNCHER_MAX_ROWS, SYSTEM_UI_LAUNCHER_MAX_TILES / cols);
+    int32_t rows = system_ui_clamp_i32((grid_h + gap) / (target_icon + title_h + icon_title_gap + gap), 1, max_rows);
+    int32_t cell_w = (grid_w - gap * (cols - 1)) / cols;
     int32_t max_icon_h = (grid_h - gap * (rows - 1)) / rows - title_h - icon_title_gap;
     int32_t max_icon = system_ui_min_i32(cell_w, max_icon_h);
-    int32_t icon = system_ui_clamp_i32(max_icon, s_launcher_min_icon_side, s_launcher_max_icon_side);
+    int32_t icon = system_ui_clamp_i32(max_icon, 1, s_launcher_max_icon_side);
 
     int32_t tile_h = icon + icon_title_gap + title_h;
     int32_t used_h = tile_h * rows + gap * (rows - 1);
@@ -542,6 +545,7 @@ static system_ui_launcher_grid_t system_ui_launcher_compute_grid(int32_t width, 
         .cell_w = cell_w,
         .tile_h = tile_h,
         .icon = icon,
+        .rows = rows,
         .cols = cols,
         .gap = gap,
         .title_h = title_h,
@@ -662,7 +666,9 @@ static esp_err_t system_ui_launcher_create_app_card(lv_obj_t *tile,
     lv_obj_set_size(label,
                     grid->cell_w - SYSTEM_UI_LAUNCHER_TITLE_PAD_X * 2,
                     grid->title_h);
-    lv_obj_set_style_text_color(label, system_ui_color(SYSTEM_UI_COLOR_TEXT), 0);
+    app->title_label = label;
+    lv_obj_set_style_bg_color(label, lv_color_black(), 0);
+    lv_obj_set_style_radius(label, SYSTEM_UI_LAUNCHER_TITLE_RADIUS, 0);
     lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
     system_ui_apply_launcher_font(label);
     lv_obj_align(label, LV_ALIGN_TOP_MID, 0, grid->icon + grid->icon_title_gap);
@@ -680,6 +686,36 @@ static system_ui_launcher_app_t *system_ui_launcher_app_at(size_t index)
     return app;
 }
 
+void system_ui_launcher_apply_theme_locked(void)
+{
+    bool scene = s_ui.home_theme.background != NULL;
+    lv_color_t text = system_ui_color(scene ? s_ui.home_theme.text : SYSTEM_UI_COLOR_TEXT);
+    lv_color_t muted = system_ui_color(scene ? s_ui.home_theme.muted : SYSTEM_UI_COLOR_MUTED);
+    int32_t short_side = system_ui_short_side_from(s_ui.width, s_ui.height);
+    int32_t header_pad = scene ? short_side / 8 : system_ui_clamp_i32(short_side / 16, 14, 30);
+    int32_t header_y = scene ? launcher_scene_header_y(s_ui.height) : system_ui_clamp_i32(short_side / 28, 8, 16);
+
+    // Repaint existing pages in place, preserving the active page and decoded icons.
+    for (uint32_t i = 0; i < lv_obj_get_child_count(s_ui.tileview); ++i) {
+        lv_obj_t *tile = lv_obj_get_child(s_ui.tileview, i);
+        if (tile == s_ui.home_tile) {
+            continue;
+        }
+        lv_obj_t *header = lv_obj_get_child_by_type(tile, 0, &lv_label_class);
+        if (header) {
+            lv_obj_set_style_text_color(header, muted, 0);
+            lv_obj_align(header, LV_ALIGN_TOP_RIGHT, -header_pad, header_y);
+        }
+        lv_obj_invalidate(tile);
+    }
+    for (system_ui_launcher_app_t *app = s_ui.launcher_apps; app; app = app->next) {
+        if (app->title_label) {
+            lv_obj_set_style_text_color(app->title_label, text, 0);
+            lv_obj_set_style_bg_opa(app->title_label, scene ? SYSTEM_UI_LAUNCHER_TITLE_BG_OPA : LV_OPA_TRANSP, 0);
+        }
+    }
+}
+
 static esp_err_t system_ui_launcher_create_page_locked(size_t page_index)
 {
     lv_dir_t dir = LV_DIR_LEFT;
@@ -693,15 +729,9 @@ static esp_err_t system_ui_launcher_create_page_locked(size_t page_index)
     if (page_index == 0) {
         s_ui.launcher_first_tile = tile;
     }
-    /* Follow the home tile so pages match when the home view overrides the theme background. */
-    lv_obj_set_style_bg_color(tile, lv_obj_get_style_bg_color(s_ui.home_tile, LV_PART_MAIN), 0);
-    lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_opa(tile, LV_OPA_TRANSP, 0);
     lv_obj_clear_flag(tile, LV_OBJ_FLAG_SCROLLABLE);
     system_ui_apply_font(tile);
-
-    int32_t short_side = system_ui_short_side_from(s_ui.width, s_ui.height);
-    int32_t header_pad = system_ui_clamp_i32(short_side / 16, 14, 30);
-    int32_t header_y = system_ui_clamp_i32(short_side / 28, 8, 16);
 
     char header[48];
     snprintf(header, sizeof(header), "%u/%u",
@@ -709,9 +739,7 @@ static esp_err_t system_ui_launcher_create_page_locked(size_t page_index)
     lv_obj_t *header_label = lv_label_create(tile);
     ESP_RETURN_ON_FALSE(header_label != NULL, ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "create launcher header failed");
     lv_label_set_text(header_label, header);
-    lv_obj_set_style_text_color(header_label, system_ui_color(SYSTEM_UI_COLOR_MUTED), 0);
     system_ui_apply_launcher_font(header_label);
-    lv_obj_align(header_label, LV_ALIGN_TOP_RIGHT, -header_pad, header_y);
 
     system_ui_launcher_grid_t grid =
         system_ui_launcher_compute_grid((int32_t)s_ui.width, (int32_t)s_ui.height);
@@ -730,6 +758,7 @@ esp_err_t system_ui_launcher_create_pages_locked(void)
         ESP_RETURN_ON_ERROR(system_ui_launcher_create_page_locked(i),
                             SYSTEM_UI_TAG, "create launcher page failed");
     }
+    system_ui_launcher_apply_theme_locked();
     return ESP_OK;
 }
 

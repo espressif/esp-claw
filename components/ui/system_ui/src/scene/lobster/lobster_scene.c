@@ -8,6 +8,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define TAU 6.28318530718f
 #define BLINK_PERIOD_S 4.9f
@@ -16,6 +17,7 @@
 
 struct lobster_scene {
     lobster_raster_t raster;
+    const uint8_t *attachment;
 };
 typedef struct {
     float y, tilt, sx, sy, far, near, head, mid, tip;
@@ -114,21 +116,29 @@ static lobster_matrix_t part(lobster_matrix_t parent, float x, float y, float an
     return lobster_compose(parent, lobster_matrix(x, y, angle, dx, dy, 1, 1));
 }
 
-static void draw_character(lobster_raster_t *r, lobster_pose_t state, float t)
+static void draw_character(lobster_scene_t *scene, lobster_pose_t state, float t)
 {
+    lobster_raster_t *r = &scene->raster;
     const float ui = 0.5f, scale = 0.24f * ui;
     uint16_t body = lobster_rgb(255, 64, 46), red = lobster_rgb(253, 43, 39);
     uint16_t outline = lobster_rgb(81, 30, 30), warm = lobster_rgb(255, 159, 49);
     uint16_t white = lobster_rgb(255, 255, 255);
     uint16_t ink = lobster_rgb(27, 27, 27);
     pose_t p = pose(state, t);
-    // Crop the 240×240 reference scene around all four poses before 2× display.
+    // Crop the reference scene around all four poses before display scaling.
     lobster_matrix_t base = {
         scale, 0, 0, scale, 26.4f * ui - LOBSTER_CROP_X, -32 * ui - LOBSTER_CROP_Y
     };
+    if (r->alpha) {
+        // Leave clearance for the head attachment and foreground.
+        const float scene_scale = 0.103f;
+        base = (lobster_matrix_t) {
+            scene_scale, 0, 0, scene_scale, LOBSTER_SURFACE_WIDTH / 2 - 905 * scene_scale, -6
+        };
+    }
     lobster_matrix_t world = lobster_compose(base, lobster_matrix(905, 970, p.tilt, 0, p.y, p.sx, p.sy));
     lobster_raster_ellipse(r, base, 905, 1460, 270 + fminf(p.y, 0) * 0.35f, 20,
-                           body, 0, 0, 28);
+                           r->alpha ? 0 : body, 0, 0, r->alpha ? 80 : 28);
     lobster_matrix_t tip = part(world, 1245, 568, p.tip, 0, 0);
     lobster_raster_mesh(r, &lobster_tail_tip, tip, body, outline, 1.4f * ui, 256);
     lobster_raster_mesh(r, &lobster_stripe_0, tip, lobster_rgb(230, 0, 44), 0, 0, 256);
@@ -143,8 +153,14 @@ static void draw_character(lobster_raster_t *r, lobster_pose_t state, float t)
         lobster_raster_ellipse(r, world, foot_x[i], foot_y[i] + dy, 27.29f, 27.29f, red, outline, 1.4f * ui, 256);
     }
     lobster_raster_ellipse(r, world, 905.71f, 940.82f, 271.17f, 271.17f, body, outline, 1.4f * ui, 256);
-    lobster_raster_mesh(r, &lobster_antenna_left, part(world, 769, 763, p.antenna_l, 0, 0), warm, outline, 1.4f * ui, 256);
-    lobster_raster_mesh(r, &lobster_antenna_right, part(world, 916, 767, p.antenna_r, 0, 0), warm, outline, 1.4f * ui, 256);
+    if (scene->attachment) {
+        // Map the attachment canvas to the same head transform as the eyes.
+        const lobster_matrix_t anchor = {10, 0, 0, 10, 450, 300};
+        lobster_raster_attachment(r, lobster_compose(world, anchor), scene->attachment);
+    } else {
+        lobster_raster_mesh(r, &lobster_antenna_left, part(world, 769, 763, p.antenna_l, 0, 0), warm, outline, 1.4f * ui, 256);
+        lobster_raster_mesh(r, &lobster_antenna_right, part(world, 916, 767, p.antenna_r, 0, 0), warm, outline, 1.4f * ui, 256);
+    }
     for (unsigned i = 0; i < 2; ++i) {
         float x = i ? 889.33f : 729.97f, y = 774.56f;
         lobster_matrix_t eyes = lobster_compose(world, lobster_matrix(x, y, 0, 0, 0, 1, fmaxf(p.eye, 0.04f)));
@@ -178,6 +194,12 @@ void lobster_scene_destroy(lobster_scene_t *scene)
     free(scene);
 }
 
+void lobster_scene_set_artwork(lobster_scene_t *scene, uint8_t *alpha, const uint8_t *attachment)
+{
+    scene->raster.alpha = alpha;
+    scene->attachment = attachment;
+}
+
 bool lobster_scene_render(lobster_scene_t *scene, uint16_t *pixels, size_t count,
                           lobster_pose_t state, float seconds)
 {
@@ -189,7 +211,12 @@ bool lobster_scene_render(lobster_scene_t *scene, uint16_t *pixels, size_t count
 
     lobster_raster_t *r = &scene->raster;
     r->pixels = pixels;
-    lobster_raster_clear(r, 0);
-    draw_character(r, state, seconds);
+    if (r->alpha) {
+        // Let LVGL composite the sprite over the actual backdrop, even at fractional scales.
+        memset(r->alpha, 0, LOBSTER_SURFACE_PIXELS);
+    } else {
+        lobster_raster_clear(r, 0);
+    }
+    draw_character(scene, state, seconds);
     return true;
 }

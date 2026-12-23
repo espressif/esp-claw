@@ -1,6 +1,6 @@
 # Lua System
 
-Device identity, memory, task and restart information through `local system = require("system")`. Time and network information live in their respective modules.
+Device information, restart and optional desktop themes through `local system = require("system")`. Time and network information live in their respective modules.
 
 ## API
 
@@ -12,6 +12,9 @@ Device identity, memory, task and restart information through `local system = re
 | `system.cpu(options?)` | Sample CPU usage over a time window when available. |
 | `system.restart(options?)` | Schedule a restart. Each restart through `lua_exec` requires user confirmation. |
 | `system.cancel_restart()` | Cancel a pending restart. |
+| `system.theme.list()` | List available desktop themes as an array of `{id, name}`. |
+| `system.theme.current()` | Return the active theme ID, including any fallback. |
+| `system.theme.apply(id)` | Switch to an installed ID, save it and return `true` after verifying it is active. |
 
 ## Conventions
 
@@ -55,6 +58,22 @@ Time, sleeps and the wall clock live in the `time` module; network interfaces an
 
 ### `system.cancel_restart()`
 - Cancels the pending restart and returns `true`. Errors: `not_pending`, `busy` once shutdown has started or when the pending restart applies `storage.format_data()`, `cancel_failed`.
+
+## Desktop themes
+
+With System UI enabled, `system.theme` works without opening a display session. Show each theme's `name` and pass its `id` to `apply()`, not a name or path. If `list()` returns only `clock`, other valid IDs return `unsupported` without changing the saved preference. Listing checks manifests and files; applying decodes images.
+
+```lua
+local theme = require("system").theme
+if not theme then return nil, {code = "unsupported", message = "Desktop themes unavailable"} end
+local list, err = theme.list()
+if not list then return nil, err end
+local current, current_err = theme.current()
+if not current then return nil, current_err end
+return {themes = list, current = current}
+```
+
+`system.theme.apply("classic")` waits up to 30 seconds. IDs must be strings of 1–31 bytes without NUL. Exit any app that holds the display exclusively. Errors: `busy` (settings busy or request superseded), `not_found` (missing theme or asset), `invalid_theme` (invalid ID or package), `failed` (could not apply). A `timeout` or job cancellation does not undo a submitted change. Check `system.theme.current()` for the result.
 
 ## Example
 

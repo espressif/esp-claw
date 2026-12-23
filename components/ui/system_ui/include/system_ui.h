@@ -35,6 +35,9 @@ esp_err_t system_ui_start(const system_ui_config_t *config);
 
 /**
  * @brief Stop the system UI and tear down its event task, LVGL views and display session
+ *
+ *        Uses a bounded cooperative shutdown. On timeout resources are retained for retry.
+ *        Use system_ui_quiesce() when the caller needs to check completion.
  */
 void system_ui_stop(void);
 
@@ -71,6 +74,93 @@ bool system_ui_is_started(void);
  *       - Others                 Error from display_service_lock()
  */
 esp_err_t system_ui_show_home(void);
+
+/**
+ * @brief Enumerate built-ins followed by SYSTEM and DATA themes in ID order per root
+ *
+ * @note Returns only the clock on clock-only layouts. Reads manifests and checks asset files
+ *       without decoding images. Call outside the display lock.
+ * @param[out] out    Owned array on success; release with free()
+ * @param[out] count  Number of entries
+ * @return
+ *       - ESP_OK               List returned
+ *       - ESP_ERR_INVALID_ARG  Missing output
+ *       - ESP_ERR_NO_MEM       Allocation failed
+ *       - Others               Display lock or directory access error
+ */
+esp_err_t system_ui_list_themes(system_ui_theme_info_t **out, size_t *count);
+
+/**
+ * @brief Copy the live theme, including any fallback, rather than the saved preference
+ *
+ * @param[out] out  Theme identity
+ * @return
+ *       - ESP_OK                 Theme copied
+ *       - ESP_ERR_INVALID_ARG    Missing output
+ *       - ESP_ERR_INVALID_STATE  Home unavailable
+ *       - Others                 Display lock error
+ */
+esp_err_t system_ui_current_theme(system_ui_theme_info_t *out);
+
+/** @brief Decoded theme bound to the display session that prepared it. */
+typedef struct system_ui_theme_change *system_ui_theme_change_handle_t;
+
+/**
+ * @brief Decode a theme before persisting its settings, without holding the display lock during I/O
+ *
+ * @param[in]  theme_id  Built-in or package ID
+ * @param[out] out       Owned change on success, NULL on failure; finish exactly once
+ *
+ * @return
+ *       - ESP_OK                 Prepared
+ *       - ESP_ERR_INVALID_ARG    Missing output or invalid theme
+ *       - ESP_ERR_INVALID_STATE  Home unavailable or display in use
+ *       - ESP_ERR_NOT_SUPPORTED  The display only supports the clock
+ *       - ESP_ERR_NO_MEM         Allocation failed
+ *       - Others                 Display lock, file or decoding error
+ */
+esp_err_t system_ui_prepare_home_theme(const char *theme_id, system_ui_theme_change_handle_t *out);
+
+/**
+ * @brief Apply or discard a prepared theme, consuming the handle even on error
+ *
+ * @param[in] change  Owned change, must not be NULL
+ * @param[in] apply   False to discard without touching the display
+ *
+ * @return
+ *       - ESP_OK                 Applied or discarded
+ *       - ESP_ERR_INVALID_ARG    Missing change
+ *       - ESP_ERR_INVALID_STATE  Display session changed or unavailable
+ *       - Others                 Display lock or renderer error
+ */
+esp_err_t system_ui_finish_home_theme(system_ui_theme_change_handle_t change, bool apply);
+
+/**
+ * @brief Report whether the requested theme fell back during startup or a home rebuild
+ *
+ * @return
+ *       - ESP_OK  No fallback reported
+ *       - Others  Theme loading or rendering error
+ */
+esp_err_t system_ui_home_theme_status(void);
+
+/**
+ * @brief Load and apply a home theme without closing the launcher or saving settings
+ *
+ *        Call from a worker without the display lock. The current theme is retained on failure.
+ *
+ * @param[in] theme_id  Built-in ID or theme directory name, without a path prefix
+ *
+ * @return
+ *       - ESP_OK                 Applied
+ *       - ESP_ERR_INVALID_ARG    Invalid theme ID or manifest
+ *       - ESP_ERR_NOT_FOUND      Missing package or image
+ *       - ESP_ERR_INVALID_STATE  Home is unavailable or another display owner is active
+ *       - ESP_ERR_NOT_SUPPORTED  The display only supports the clock
+ *       - ESP_ERR_NO_MEM         Failed to prepare the selected layout
+ *       - Others                 File, image, display lock or renderer error
+ */
+esp_err_t system_ui_set_home_theme(const char *theme_id);
 
 /**
  * @brief Rebuild the home screen immediately, or defer until any exclusive display session exits

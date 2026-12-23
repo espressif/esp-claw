@@ -10,7 +10,7 @@
 static esp_err_t config_error(httpd_req_t *req, esp_err_t err, const char *message)
 {
     httpd_resp_set_status(req, err == ESP_ERR_INVALID_STATE ? "409 Conflict" :
-                          err == ESP_ERR_INVALID_ARG || err == ESP_ERR_INVALID_SIZE ? "400 Bad Request" :
+                          err == ESP_ERR_INVALID_ARG || err == ESP_ERR_INVALID_SIZE || err == ESP_ERR_NOT_SUPPORTED ? "400 Bad Request" :
                           err == ESP_ERR_NOT_FOUND ? "404 Not Found" : "500 Internal Server Error");
     cJSON *root = cJSON_CreateObject();
     if (!root || !cJSON_AddStringToObject(root, "error", message ? message : esp_err_to_name(err))) {

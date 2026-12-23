@@ -1,6 +1,6 @@
 set(system_ui_src_dirs "src")
-if(CONFIG_SYSTEM_UI_HOME_LOBSTER)
-    list(APPEND system_ui_src_dirs "src/lobster")
+if(CONFIG_SYSTEM_UI_SCENE_SUPPORT)
+    list(APPEND system_ui_src_dirs "src/scene" "src/scene/lobster")
 endif()
 
 idf_component_register(
@@ -18,6 +18,7 @@ idf_component_register(
         esp_lcd
         esp_timer
         lvgl
+        settings
     PRIV_REQUIRES
         esp_driver_ledc
 )

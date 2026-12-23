@@ -14,6 +14,10 @@
 #define LOBSTER_SURFACE_PIXELS (LOBSTER_SURFACE_WIDTH * LOBSTER_SURFACE_HEIGHT)
 #define LOBSTER_CROP_X 44
 #define LOBSTER_CROP_Y 16
+#define LOBSTER_BACKGROUND_SIDE 240
+#define LOBSTER_ATTACHMENT_WIDTH 72
+#define LOBSTER_ATTACHMENT_HEIGHT 40
+#define LOBSTER_ATTACHMENT_CHANNELS 4
 
 typedef enum {
     LOBSTER_IDLE,
@@ -28,6 +32,8 @@ typedef struct lobster_scene lobster_scene_t;
 /* The caller owns the native-endian RGB565 buffer and serializes rendering. */
 lobster_scene_t *lobster_scene_create(void);
 void lobster_scene_destroy(lobster_scene_t *scene);
+/* Optional screen-independent A8 plane and head artwork are borrowed until replacement. */
+void lobster_scene_set_artwork(lobster_scene_t *scene, uint8_t *alpha, const uint8_t *attachment);
 bool lobster_scene_is_blinking(float seconds);
 bool lobster_scene_render(lobster_scene_t *scene, uint16_t *pixels, size_t count,
                           lobster_pose_t state, float seconds);

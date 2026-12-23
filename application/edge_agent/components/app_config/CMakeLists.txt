@@ -21,3 +21,8 @@ idf_component_register(
         esp_timer
         freertos
 )
+
+# Keep headless builds independent of the display stack.
+if(CONFIG_APP_SYSTEM_UI_ENABLE)
+    idf_component_optional_requires(PRIVATE system_ui)
+endif()

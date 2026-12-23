@@ -18,11 +18,23 @@ set(EDGE_AGENT_FATFS_BUILD_ROOT "${CMAKE_BINARY_DIR}/fatfs_image")
 set(EDGE_AGENT_FATFS_SYSTEM_SOURCE_ROOT "${EDGE_AGENT_FATFS_IMAGE_ROOT}/system")
 set(EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT "${CMAKE_BINARY_DIR}/system_fs_image")
 set(EDGE_AGENT_FATFS_STORAGE_COPY_COMMANDS "")
-set(EDGE_AGENT_BOARD_FATFS_SYSTEM_COPY_COMMANDS "")
+set(EDGE_AGENT_FATFS_SYSTEM_COPY_COMMANDS "")
+if(CONFIG_SYSTEM_UI_SCENE_SUPPORT)
+    idf_component_get_property(system_ui_dir system_ui COMPONENT_DIR)
+    # Install built-in scenes before board overlays, independently of Lua.
+    list(APPEND EDGE_AGENT_FATFS_SYSTEM_COPY_COMMANDS
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${system_ui_dir}/theme/fs_image"
+                "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}")
+    if(CONFIG_APP_LUA_MODULE_SYSTEM AND CONFIG_APP_LUA_MODULE_IMAGE AND CONFIG_APP_LUA_MODULE_STORAGE AND CONFIG_APP_LUA_MODULE_JSON)
+        # Local image creation does not require an AI image backend.
+        skill_builder_add_source_root("${system_ui_dir}/theme")
+    endif()
+endif()
 if(EDGE_AGENT_BOARD_PATH)
     set(EDGE_AGENT_BOARD_FATFS_SOURCE_ROOT "${EDGE_AGENT_BOARD_PATH}/fatfs_image")
     if(EXISTS "${EDGE_AGENT_BOARD_FATFS_SOURCE_ROOT}")
-        list(APPEND EDGE_AGENT_BOARD_FATFS_SYSTEM_COPY_COMMANDS
+        list(APPEND EDGE_AGENT_FATFS_SYSTEM_COPY_COMMANDS
             COMMAND ${CMAKE_COMMAND} -E copy_directory
                     "${EDGE_AGENT_BOARD_FATFS_SOURCE_ROOT}"
                     "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}")
@@ -48,11 +60,21 @@ add_custom_target(edge_agent_prepare_system_fs_image ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${EDGE_AGENT_FATFS_SYSTEM_SOURCE_ROOT}"
             "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}"
-    ${EDGE_AGENT_BOARD_FATFS_SYSTEM_COPY_COMMANDS}
+    ${EDGE_AGENT_FATFS_SYSTEM_COPY_COMMANDS}
     VERBATIM
 )
 
-fatfs_create_rawflash_image(system "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}" FLASH_IN_PROJECT)
+# IDF's raw FAT generator uses one sector per cluster. Keep the 2 KiB
+# sector override local to SYSTEM so DATA retains its wear-levelling geometry.
+function(edge_agent_create_system_image)
+    set(CONFIG_FATFS_SECTOR_512 OFF)
+    set(CONFIG_FATFS_SECTOR_1024 OFF)
+    set(CONFIG_FATFS_SECTOR_2048 ON)
+    set(CONFIG_FATFS_SECTOR_4096 OFF)
+    fatfs_create_rawflash_image(system "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}" FLASH_IN_PROJECT)
+endfunction()
+
+edge_agent_create_system_image()
 fatfs_create_spiflash_image(storage "${EDGE_AGENT_FATFS_BUILD_ROOT}" FLASH_IN_PROJECT)
 
 # Skill / Lua resources are now baked into the read-only system partition

@@ -80,7 +80,7 @@ def main():
         circle.extend((round(math.cos(i * math.tau / 64) * 32767), round(math.sin(i * math.tau / 64) * 32767)))
     code.append('const int16_t lobster_unit_circle[128] = {' + ', '.join(map(str, circle)) + '};')
     header.append('extern const int16_t lobster_unit_circle[128];')
-    output = UI / 'src/lobster'
+    output = UI / 'src/scene/lobster'
     output.mkdir(parents=True, exist_ok=True)
     (output / 'lobster_meshes.h').write_text('\n'.join(header) + '\n')
     (output / 'lobster_meshes.c').write_text('\n'.join(code) + '\n')

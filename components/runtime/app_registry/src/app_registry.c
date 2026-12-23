@@ -20,7 +20,6 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
-#define APP_REGISTRY_MAX_ENTRIES 64
 #define APP_REGISTRY_MAX_ROOTS 4
 #define APP_REGISTRY_MAX_LISTENERS 4
 #define APP_REGISTRY_MANIFEST_MAX_BYTES 4096
@@ -29,6 +28,11 @@
 #define APP_REGISTRY_MANIFEST_NAME "launcher.json"
 
 static const char *TAG = "app_registry";
+
+typedef enum {
+    REGISTRY_REQUIRE_ALL,
+    REGISTRY_KEEP_SYSTEM,
+} registry_capacity_policy_t;
 
 typedef struct {
     char *app_id;
@@ -335,10 +339,11 @@ static esp_err_t parse_manifest(const char *app_id, const char *app_dir, app_reg
         err = ESP_ERR_NO_MEM;
         goto cleanup;
     }
-    if (complete) {
+    // A visible DATA entry must fit the launcher before it can shadow a SYSTEM app.
+    if (complete || out->visible) {
         if (strlen(out->entry) >= APP_REGISTRY_EXEC_PATH_BYTES) {
             bad = "entry";
-        } else if (out->icon && strlen(out->icon) >= APP_REGISTRY_EXEC_PATH_BYTES) {
+        } else if (complete && out->icon && strlen(out->icon) >= APP_REGISTRY_EXEC_PATH_BYTES) {
             bad = "icon";
         } else if (out->visible && strlen(out->display_name) >= APP_REGISTRY_LAUNCHER_TITLE_BYTES) {
             bad = "display_name";
@@ -383,14 +388,14 @@ cleanup:
     return err;
 }
 
-static bool entry_exists(const app_registry_owned_entry_t *entries, size_t count, const char *app_id)
+static app_registry_owned_entry_t *find_entry(app_registry_owned_entry_t *entries, size_t count, const char *app_id)
 {
     for (size_t i = 0; i < count; i++) {
         if (strcmp(entries[i].app_id, app_id) == 0) {
-            return true;
+            return &entries[i];
         }
     }
-    return false;
+    return NULL;
 }
 
 static esp_err_t append_entry(app_registry_owned_entry_t **entries, size_t *count, app_registry_owned_entry_t *entry)
@@ -411,7 +416,8 @@ static esp_err_t append_entry(app_registry_owned_entry_t **entries, size_t *coun
     return ESP_OK;
 }
 
-static esp_err_t load_root(const char *root_dir, app_registry_manage_mode_t manage_mode, app_registry_owned_entry_t **entries, size_t *count)
+static esp_err_t load_root(const char *root_dir, app_registry_manage_mode_t manage_mode, app_registry_owned_entry_t **entries,
+                           size_t *count, registry_capacity_policy_t policy)
 {
     DIR *dir;
     struct dirent *item;
@@ -442,8 +448,15 @@ static esp_err_t load_root(const char *root_dir, app_registry_manage_mode_t mana
             free(app_dir);
             continue;
         }
-        if (entry_exists(*entries, *count, item->d_name)) {
+        app_registry_owned_entry_t *existing = find_entry(*entries, *count, item->d_name);
+        if (existing && manage_mode == APP_REGISTRY_MANAGE_MODE_READONLY) {
             ESP_LOGW(TAG, "app id %s in %s is shadowed", item->d_name, root_dir);
+            free(app_dir);
+            continue;
+        }
+        if (!existing && *count >= APP_REGISTRY_MAX_ENTRIES && policy == REGISTRY_KEEP_SYSTEM &&
+                manage_mode == APP_REGISTRY_MANAGE_MODE_RUNTIME) {
+            ESP_LOGW(TAG, "registry full, skipping DATA app: %s", item->d_name);
             free(app_dir);
             continue;
         }
@@ -454,6 +467,12 @@ static esp_err_t load_root(const char *root_dir, app_registry_manage_mode_t mana
             return err;
         }
         if (err != ESP_OK) {
+            continue;
+        }
+        // A valid DATA override reuses its SYSTEM slot, even at capacity.
+        if (existing) {
+            free_entry(existing);
+            *existing = entry;
             continue;
         }
         err = append_entry(entries, count, &entry);
@@ -467,18 +486,22 @@ static esp_err_t load_root(const char *root_dir, app_registry_manage_mode_t mana
     return ESP_OK;
 }
 
-static esp_err_t reload_registry_locked(void)
+static esp_err_t reload_registry_locked(registry_capacity_policy_t policy)
 {
     app_registry_owned_entry_t *entries = NULL;
     size_t count = 0;
 
-    for (size_t i = 0; i < s_registry.root_count; i++) {
-        app_registry_manage_mode_t mode = i == 0 ? APP_REGISTRY_MANAGE_MODE_RUNTIME : APP_REGISTRY_MANAGE_MODE_READONLY;
-        esp_err_t err = load_root(s_registry.roots[i], mode, &entries, &count);
-        if (err != ESP_OK) {
-            free_entries(entries, count);
-            return err;
-        }
+    // Reserve SYSTEM IDs before scanning the writable root at index zero.
+    esp_err_t err = ESP_OK;
+    for (size_t i = 1; i < s_registry.root_count && err == ESP_OK; i++) {
+        err = load_root(s_registry.roots[i], APP_REGISTRY_MANAGE_MODE_READONLY, &entries, &count, policy);
+    }
+    if (err == ESP_OK && s_registry.root_count > 0) {
+        err = load_root(s_registry.roots[0], APP_REGISTRY_MANAGE_MODE_RUNTIME, &entries, &count, policy);
+    }
+    if (err != ESP_OK) {
+        free_entries(entries, count);
+        return err;
     }
     app_registry_owned_entry_t *old_entries = s_registry.entries;
     size_t old_count = s_registry.entry_count;
@@ -618,7 +641,7 @@ esp_err_t app_registry_reload(void)
     if (xSemaphoreTake(s_registry.lock, pdMS_TO_TICKS(APP_REGISTRY_LOCK_TIMEOUT_MS)) != pdTRUE) {
         return ESP_ERR_TIMEOUT;
     }
-    err = reload_registry_locked();
+    err = reload_registry_locked(REGISTRY_KEEP_SYSTEM);
     xSemaphoreGive(s_registry.lock);
     if (err == ESP_OK) {
         notify_registry_changed();
@@ -718,7 +741,7 @@ esp_err_t app_registry_publish(const char *app_id)
     err = app_dir ? parse_manifest(app_id, app_dir, APP_REGISTRY_MANAGE_MODE_RUNTIME, false, &entry, NULL) : ESP_ERR_NO_MEM;
     free_entry(&entry);
     if (err == ESP_OK) {
-        err = reload_registry_locked();
+        err = reload_registry_locked(REGISTRY_REQUIRE_ALL);
     }
     xSemaphoreGive(s_registry.lock);
     free(app_dir);
@@ -757,7 +780,7 @@ esp_err_t app_registry_remove(const char *app_id)
         }
     }
     if (err == ESP_OK) {
-        err = reload_registry_locked();
+        err = reload_registry_locked(REGISTRY_KEEP_SYSTEM);
     }
     xSemaphoreGive(s_registry.lock);
     free(app_dir);
@@ -946,7 +969,7 @@ esp_err_t app_registry_install(const app_registry_install_config_t *config, app_
         goto rollback;
     }
     moved_new = true;
-    err = reload_registry_locked();
+    err = reload_registry_locked(REGISTRY_REQUIRE_ALL);
     if (err != ESP_OK) {
         goto rollback;
     }
