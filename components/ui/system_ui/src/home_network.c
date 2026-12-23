@@ -78,6 +78,15 @@ static void close_card(system_ui_home_network_t *view)
     lv_obj_invalidate(view->content);
 }
 
+static const lv_font_t *network_label_font(void)
+{
+    bool small = system_ui_short_side_from(s_ui.width, s_ui.height) < SYSTEM_UI_HOME_SMALL_TEXT_THRESHOLD;
+    if (small && s_ui.launcher_font) {
+        return s_ui.launcher_font;
+    }
+    return s_ui.font ? s_ui.font : lv_font_get_default();
+}
+
 static lv_obj_t *create_network_label(lv_obj_t *parent, lv_color_t color)
 {
     lv_obj_t *label = lv_label_create(parent);
@@ -92,7 +101,7 @@ static lv_obj_t *create_network_label(lv_obj_t *parent, lv_color_t color)
         lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_style_text_color(label, color, 0);
         lv_obj_remove_flag(label, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-        system_ui_apply_font(label);
+        lv_obj_set_style_text_font(label, network_label_font(), 0);
     }
     return label;
 }
@@ -139,7 +148,7 @@ static void toggle_home_content(lv_event_t *event)
 esp_err_t system_ui_home_network_create_locked(int32_t top, int32_t bottom, int32_t pad)
 {
     system_ui_home_network_t *view = &s_ui.home_network;
-    int32_t line_height = lv_font_get_line_height(s_ui.font ? s_ui.font : lv_font_get_default());
+    int32_t line_height = lv_font_get_line_height(network_label_font());
     int32_t row_gap = system_ui_max_i32(pad / 3, 4);
     view->qr_side = system_ui_min_i32(HOME_NETWORK_MAX_QR_SIDE, bottom - top - 2 * (line_height + row_gap));
     if (view->qr_side <= 0) {

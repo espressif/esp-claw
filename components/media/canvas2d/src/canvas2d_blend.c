@@ -296,7 +296,7 @@ static void gradient_run565(uint16_t *dst, int x, int y, int len, canvas2d_color
  * RGB565 gradient compositing. Linear offsets step in LUT units along the row; radial offsets compare the squared
  * distance against the current LUT entry's bounds, which move by small steps, instead of taking a root per pixel.
  */
-static void blit_gradient565(const c2d_blitter_t *b, int x, int y, int len, const uint8_t *mask, uint8_t uniform)
+static C2D_HOT_O2 void blit_gradient565(const c2d_blitter_t *b, int x, int y, int len, const uint8_t *mask, uint8_t uniform)
 {
     canvas2d_handle_t c = b->canvas;
     const canvas2d_color_t *lut = b->gradient->lut;
@@ -363,7 +363,7 @@ static void blend565_run(uint16_t *pixels, int count, canvas2d_color_t color, ui
     }
 }
 
-void c2d_blit_span(const c2d_blitter_t *b, int x, int y, int len, uint8_t coverage)
+C2D_HOT_O2 void c2d_blit_span(const c2d_blitter_t *b, int x, int y, int len, uint8_t coverage)
 {
     canvas2d_handle_t c = b->canvas;
     if (b->shader != C2D_SHADER_SOLID) {
@@ -414,7 +414,7 @@ void c2d_blit_span(const c2d_blitter_t *b, int x, int y, int len, uint8_t covera
     }
 }
 
-void c2d_blit_mask(const c2d_blitter_t *b, int x, int y, int len, const uint8_t *coverage)
+C2D_HOT_O2 void c2d_blit_mask(const c2d_blitter_t *b, int x, int y, int len, const uint8_t *coverage)
 {
     canvas2d_handle_t c = b->canvas;
     if (b->shader != C2D_SHADER_SOLID) {

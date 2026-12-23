@@ -68,17 +68,26 @@ else()
     set(claw_rust_lib
         "${CMAKE_CURRENT_SOURCE_DIR}/target/${claw_rust_target}/${claw_rust_profile}/libclaw_cabi.a")
 
+    set(claw_rust_flags "--cfg espidf_time64")
+    if(IDF_TARGET STREQUAL "esp32s3")
+        string(APPEND claw_rust_flags " -C target-feature=-s32c1i")
+    endif()
     if("$ENV{CLAW_DEBUG}" STREQUAL "1")
         set(claw_rust_logging_feature "rich_logging")
         set(claw_rust_build_std_feature_args)
     else()
         set(claw_rust_logging_feature "prod_logging")
         set(claw_rust_build_std_feature_args -Z build-std-features=optimize_for_size)
+        string(APPEND claw_rust_flags " -Zunstable-options -Cpanic=immediate-abort")
     endif()
 
     add_custom_target(claw_rust_build
         BYPRODUCTS "${claw_rust_lib}"
-        COMMAND cargo +esp build --release -p claw-cabi
+        COMMAND "${CMAKE_COMMAND}" -E env
+                CARGO_PROFILE_RELEASE_LTO=fat
+                "RUSTFLAGS=${claw_rust_flags}"
+                cargo +esp rustc --release -p claw-cabi --lib --crate-type staticlib
+                --no-default-features
                 --features ${claw_rust_logging_feature}
                 --target ${claw_rust_target}
                 -Z build-std=std,panic_abort

@@ -1,3 +1,4 @@
 CONFIG_ESP_TASK_WDT_EN=n
 # HTTP handlers run in the Unity task instead of an httpd task.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+CONFIG_LUA_MODULE_MCP_SERVER_DEVELOPMENT=y

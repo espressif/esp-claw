@@ -79,6 +79,7 @@ menu "App Config"
         config APP_MCP_DEVELOPMENT
             bool "Enable MCP Lua development tools (trusted LAN only)"
             depends on APP_MCP_SERVER
+            select LUA_MODULE_MCP_SERVER_DEVELOPMENT
             default n
             help
                 Start the MCP listener with module docs, session-scoped script upload,

@@ -4,6 +4,7 @@ use core::ptr;
 use core::task::{Context, Poll};
 use std::collections::HashMap;
 use std::ffi::CString;
+#[cfg(not(target_os = "espidf"))]
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
@@ -1317,6 +1318,7 @@ fn lock_runtime() -> MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+#[cfg(not(target_os = "espidf"))]
 fn ffi_result(op: impl FnOnce() -> Result<(), CabiError>) -> EspErr {
     match catch_unwind(AssertUnwindSafe(op)) {
         Ok(Ok(())) => ESP_OK,
@@ -1332,6 +1334,21 @@ fn ffi_result(op: impl FnOnce() -> Result<(), CabiError>) -> EspErr {
             tracing::error!(target: "claw_cabi", "C ABI call panicked");
             log::error!(target: "claw_cabi", "C ABI call panicked");
             ESP_FAIL
+        }
+    }
+}
+
+#[cfg(target_os = "espidf")]
+fn ffi_result(op: impl FnOnce() -> Result<(), CabiError>) -> EspErr {
+    match op() {
+        Ok(()) => ESP_OK,
+        Err(error) => {
+            let esp_err = error.esp_err();
+            if error.should_log() {
+                tracing::error!(target: "claw_cabi", error = %error, "C ABI call failed");
+                log::error!(target: "claw_cabi", "C ABI call failed: {error}");
+            }
+            esp_err
         }
     }
 }

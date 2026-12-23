@@ -10,6 +10,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "claw_paths.h"
+#include "esp_log.h"
+
+static const char *TAG = "mcp_server";
 
 static bool server_name_valid(const char *name)
 {
@@ -76,6 +79,12 @@ esp_err_t claw_mcp_server_create(const claw_mcp_server_config_t *config, claw_mc
         return ESP_ERR_NO_MEM;
     }
     server->config = *config;
+#if !CONFIG_LUA_MODULE_MCP_SERVER_DEVELOPMENT
+    if (server->config.development_enabled) {
+        ESP_LOGW(TAG, "Development tools disabled at build time");
+        server->config.development_enabled = false;
+    }
+#endif
     atomic_init(&server->stopping, false);
     server->control = xSemaphoreCreateMutex();
     esp_err_t err = server->control ? mcp_mdns_get_config(config->discovery, &server->identity) : ESP_ERR_NO_MEM;

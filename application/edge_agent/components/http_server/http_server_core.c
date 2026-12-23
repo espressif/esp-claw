@@ -99,12 +99,16 @@ esp_err_t http_server_init(const http_server_config_t *config)
     if (!config || !config->storage_base_path || config->storage_base_path[0] != '/') {
         return ESP_ERR_INVALID_ARG;
     }
+    if (!config->system_base_path || config->system_base_path[0] != '/') {
+        return ESP_ERR_INVALID_ARG;
+    }
     if (!config->settings || !config->services.get_wifi_status || !config->runtime.acquire || !config->runtime.release) {
         return ESP_ERR_INVALID_ARG;
     }
 
     memset(&s_ctx, 0, sizeof(s_ctx));
     strlcpy(s_ctx.storage_base_path, config->storage_base_path, sizeof(s_ctx.storage_base_path));
+    strlcpy(s_ctx.system_base_path, config->system_base_path, sizeof(s_ctx.system_base_path));
     s_ctx.board_name = config->board_name;
     s_ctx.services = config->services;
     s_ctx.settings = config->settings;

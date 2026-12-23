@@ -20,9 +20,3 @@ idf_component_register(
     PRIV_REQUIRES
         esp_painter
 )
-
-# Raster inner loops dominate frame time; the default -Os costs about 2x here.
-target_compile_options(${COMPONENT_LIB} PRIVATE -O2)
-# Font parsing, text layout, path and outline building run once per glyph, path or shape, so they stay small.
-set_source_files_properties(src/canvas2d_ttf.c src/canvas2d_text.c src/canvas2d_path.c src/canvas2d_outline.c
-                            PROPERTIES COMPILE_OPTIONS "-Os")

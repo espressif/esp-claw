@@ -8,6 +8,8 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include "canvas2d_path.h"
+#include "canvas2d_priv.h"
 
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -21,6 +23,103 @@
 #define CACHE_BUCKETS 128
 /* Coverage bytes kept per font before the least recently used glyphs are evicted. */
 #define CACHE_BUDGET (96 * 1024)
+#define TTF_CURVE_MAX_SEGMENTS 64
+
+typedef struct {
+    c2d_edge_t *edges;
+    size_t count;
+    size_t capacity;
+    float width;
+    float height;
+    float sx, sy, px, py;
+    bool open;
+    esp_err_t err;
+} ttf_edge_builder_t;
+
+static void builder_edge_to(ttf_edge_builder_t *b, float x, float y)
+{
+    if (b->err == ESP_OK) {
+        b->err = c2d_raster_clip_edge(&b->edges, &b->count, &b->capacity,
+                                      0.0f, 0.0f, b->width, b->height,
+                                      b->px, b->py, x, y);
+    }
+    b->px = x;
+    b->py = y;
+}
+
+static void builder_close(ttf_edge_builder_t *b)
+{
+    if (b->open) {
+        builder_edge_to(b, b->sx, b->sy);
+        b->open = false;
+    }
+}
+
+static int ttf_curve_segments(float deviation)
+{
+    float n = ceilf(sqrtf(deviation / CANVAS2D_PATH_TOLERANCE));
+    return n < 1 ? 1 : n > TTF_CURVE_MAX_SEGMENTS ? TTF_CURVE_MAX_SEGMENTS : (int)n;
+}
+
+/* Rasterize a glyph using canvas2d's own edge rasterizer so stbtt's rasterizer is dead-stripped. */
+static esp_err_t rasterize_glyph(const stbtt_fontinfo *info, int glyph, float scale,
+                                 int x0, int y0, int width, int height, uint8_t *coverage)
+{
+    stbtt_vertex *v = NULL;
+    int count = stbtt_GetGlyphShape(info, glyph, &v);
+    if (count <= 0) {
+        memset(coverage, 0, (size_t)width * (size_t)height);
+        return stbtt_IsGlyphEmpty(info, glyph) ? ESP_OK : ESP_ERR_NO_MEM;
+    }
+    ttf_edge_builder_t b = {
+        .width = (float)width, .height = (float)height, .err = ESP_OK,
+    };
+    float ox = (float)x0, oy = (float)y0;
+    for (int i = 0; i < count && b.err == ESP_OK; ++i) {
+        const stbtt_vertex *p = &v[i];
+        float px = p->x * scale - ox, py = -p->y * scale - oy;
+        if (p->type == STBTT_vmove) {
+            builder_close(&b);
+            b.sx = b.px = px;
+            b.sy = b.py = py;
+            b.open = true;
+        } else if (p->type == STBTT_vline && b.open) {
+            builder_edge_to(&b, px, py);
+        } else if (p->type == STBTT_vcurve && b.open) {
+            float x0c = b.px, y0c = b.py;
+            float cx = p->cx * scale - ox, cy = -p->cy * scale - oy;
+            float ddx = x0c - 2.0f * cx + px, ddy = y0c - 2.0f * cy + py;
+            int n = ttf_curve_segments(sqrtf(ddx * ddx + ddy * ddy) * 0.25f);
+            for (int s = 1; s <= n && b.err == ESP_OK; ++s) {
+                float t = (float)s / n, u = 1.0f - t;
+                builder_edge_to(&b, u * u * x0c + 2.0f * u * t * cx + t * t * px,
+                                u * u * y0c + 2.0f * u * t * cy + t * t * py);
+            }
+        } else if (p->type == STBTT_vcubic && b.open) {
+            float x0c = b.px, y0c = b.py;
+            float c1x = p->cx * scale - ox, c1y = -p->cy * scale - oy;
+            float c2x = p->cx1 * scale - ox, c2y = -p->cy1 * scale - oy;
+            float ax = x0c - 2.0f * c1x + c2x, ay = y0c - 2.0f * c1y + c2y;
+            float bx = c1x - 2.0f * c2x + px, by = c1y - 2.0f * c2y + py;
+            int n = ttf_curve_segments(c2d_maxf(sqrtf(ax * ax + ay * ay), sqrtf(bx * bx + by * by)) * 0.75f);
+            for (int s = 1; s <= n && b.err == ESP_OK; ++s) {
+                float t = (float)s / n, u = 1.0f - t;
+                float w0 = u * u * u, w1 = 3.0f * u * u * t, w2 = 3.0f * u * t * t, w3 = t * t * t;
+                builder_edge_to(&b, w0 * x0c + w1 * c1x + w2 * c2x + w3 * px,
+                                w0 * y0c + w1 * c1y + w2 * c2y + w3 * py);
+            }
+        }
+    }
+    builder_close(&b);
+    stbtt_FreeShape(info, v);
+    esp_err_t err = b.err;
+    if (err == ESP_OK) {
+        err = c2d_raster_alpha(b.edges, b.count, width, height, coverage);
+    }
+    free(b.edges);
+    b.edges = NULL;
+    return err;
+}
 
 typedef struct glyph_entry {
     struct glyph_entry *next;
@@ -133,10 +232,16 @@ esp_err_t c2d_ttf_glyph(c2d_ttf_t *font, uint32_t codepoint, int size, c2d_ttf_g
         }
     }
     float scale = scale_for(font, size);
-    int index, x0, y0, x1, y1;
+    int index, ix0 = 0, iy0 = 0, ix1 = 0, iy1 = 0;
     int32_t advance64;
     c2d_ttf_advance(font, codepoint, size, &index, &advance64);
-    stbtt_GetGlyphBitmapBox(&font->info, index, scale, scale, &x0, &y0, &x1, &y1);
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (stbtt_GetGlyphBox(&font->info, index, &ix0, &iy0, &ix1, &iy1)) {
+        x0 = (int)floorf((float)ix0 * scale);
+        y0 = (int)floorf(-(float)iy1 * scale);
+        x1 = (int)ceilf((float)ix1 * scale);
+        y1 = (int)ceilf(-(float)iy0 * scale);
+    }
     int width = x1 > x0 ? x1 - x0 : 0, height = y1 > y0 ? y1 - y0 : 0;
     if (!width || !height) {
         width = height = 0;
@@ -155,7 +260,12 @@ esp_err_t c2d_ttf_glyph(c2d_ttf_t *font, uint32_t codepoint, int size, c2d_ttf_g
         .advance64 = advance64, .glyph = index,
     };
     if (bytes) {
-        stbtt_MakeGlyphBitmap(&font->info, e->coverage, width, height, width, scale, scale, index);
+        esp_err_t err = rasterize_glyph(&font->info, index, scale, x0, y0, width, height, e->coverage);
+        if (err != ESP_OK) {
+            free(e);
+            e = NULL;
+            return err;
+        }
     }
     e->next = font->buckets[bucket];
     font->buckets[bucket] = e;

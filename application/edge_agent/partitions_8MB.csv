@@ -3,6 +3,6 @@ nvs,       data, nvs,     0xA000,   0x6000
 otadata,   data, ota,     0x10000,  0x2000
 phy_init,  data, phy,     0x12000,  0x1000
 # Keep the app 64K-aligned and reserve 64 KiB free in the largest default SYSTEM image.
-ota_0,     app,  ota_0,         ,   4736K
-system,    data, fat,           ,   2516K
+ota_0,     app,  ota_0,         ,   4480K
+system,    data, fat,           ,   2772K
 storage,   data, fat,           ,   812K

@@ -31,6 +31,18 @@ if(CONFIG_SYSTEM_UI_SCENE_SUPPORT)
         skill_builder_add_source_root("${system_ui_dir}/theme")
     endif()
 endif()
+set(EDGE_AGENT_WEB_DIST_HTML_GZ "${CMAKE_SOURCE_DIR}/components/http_server/frontend_source/dist/index.html.gz")
+set(EDGE_AGENT_WEB_FAVICON_ICO "${CMAKE_SOURCE_DIR}/components/http_server/frontend_source/public/favicon.ico")
+if(EXISTS "${EDGE_AGENT_WEB_DIST_HTML_GZ}" AND EXISTS "${EDGE_AGENT_WEB_FAVICON_ICO}")
+    list(APPEND EDGE_AGENT_FATFS_SYSTEM_COPY_COMMANDS
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}/web"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${EDGE_AGENT_WEB_DIST_HTML_GZ}"
+                "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}/web/index.html.gz"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${EDGE_AGENT_WEB_FAVICON_ICO}"
+                "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}/web/favicon.ico")
+endif()
 if(EDGE_AGENT_BOARD_PATH)
     set(EDGE_AGENT_BOARD_FATFS_SOURCE_ROOT "${EDGE_AGENT_BOARD_PATH}/fatfs_image")
     if(EXISTS "${EDGE_AGENT_BOARD_FATFS_SOURCE_ROOT}")

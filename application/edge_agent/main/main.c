@@ -360,6 +360,7 @@ void app_main(void)
 
     ESP_ERROR_CHECK(http_server_init(&(http_server_config_t) {
         .storage_base_path = app_fs_storage_base_path(),
+        .system_base_path = app_fs_system_base_path(),
         .board_name = CONFIG_ESP_BOARD_NAME,
         .settings = s_settings,
         .services = {

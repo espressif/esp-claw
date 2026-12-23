@@ -108,6 +108,7 @@ typedef struct {
  */
 typedef struct {
     const char *storage_base_path;       /*!< Absolute mount root path for file browsing; must start with '/'. Required */
+    const char *system_base_path;        /*!< Absolute mount root path of the read-only system partition; must start with '/'. Required */
     const char *board_name;              /*!< Board identifier reported by /api/status; static string, may be NULL */
     app_config_handle_t settings;        /*!< Borrowed application configuration handle. Required */
     http_server_services_t services;     /*!< Platform service callbacks */

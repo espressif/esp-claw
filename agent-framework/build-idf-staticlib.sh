@@ -73,9 +73,11 @@ base_rustflags="--cfg espidf_time64 --remap-path-prefix=${SCRIPT_DIR}=/agent-fra
 
 logging_feature="prod_logging"
 build_std_feature_args=(-Z build-std-features=optimize_for_size)
+panic_strategy_flags="-Zunstable-options -Cpanic=immediate-abort"
 if [[ "${CLAW_DEBUG:-}" == "1" ]]; then
     logging_feature="rich_logging"
     build_std_feature_args=()
+    panic_strategy_flags=""
 fi
 
 cd "$SCRIPT_DIR"
@@ -90,16 +92,22 @@ rust_targets=(
 
 for rust_target in "${rust_targets[@]}"; do
     export RUSTFLAGS="$base_rustflags"
+    if [[ -n "$panic_strategy_flags" ]]; then
+        export RUSTFLAGS="$RUSTFLAGS $panic_strategy_flags"
+    fi
     if [[ "$rust_target" == "xtensa-esp32s3-espidf" ]]; then
         # RUSTFLAGS overrides .cargo/config.toml, including the PSRAM atomic
         # workaround. std and every dependency must use IDF's libcalls too.
         export RUSTFLAGS="$RUSTFLAGS -C target-feature=-s32c1i"
     fi
     echo "Building claw-cabi for ${rust_target} (${logging_feature})"
-    cargo +esp build \
+    # Force staticlib-only rustc invocation so fat LTO applies cleanly without rlib conflicts.
+    CARGO_PROFILE_RELEASE_LTO=fat cargo +esp rustc \
         --locked \
         --release \
         --package claw-cabi \
+        --lib \
+        --crate-type staticlib \
         --no-default-features \
         --features "${logging_feature}" \
         --target "$rust_target" \
