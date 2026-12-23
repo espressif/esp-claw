@@ -10,6 +10,7 @@ local C = {
     bg = "#0b0e10", panel = "#121619", surface = "#1b2025", selected = "#202b27",
     text = "#f5f7f8", muted = "#929ba5", accent = "#43e98b", danger = "#ff5c65", line = "#2a3137"
 }
+local ICON_BACKGROUND = tonumber(C.surface:sub(2), 16)
 local KIND_ICONS = { app = S.TH_LARGE, skill = S.PUZZLE_PIECE, account = S.USER_CIRCLE }
 local PROGRESS_H = 3
 local ROUND_HEAD_RATIO, ROUND_ACTION_RATIO = 0.5, 0.42
@@ -164,7 +165,7 @@ function View:icon_frame(url, size)
     end
     local ok, frame = pcall(function()
         local source <close> = image.load_file(path)
-        return image.resize(source, { width = size, height = size, format = image.RGB565 })
+        return image.transform(source, { width = size, height = size, format = image.RGB565, background = ICON_BACKGROUND })
     end)
     if not ok then print("[AppStore] icon: " .. tostring(frame)); self.broken[key] = true; return nil end
     self.icons[key] = frame

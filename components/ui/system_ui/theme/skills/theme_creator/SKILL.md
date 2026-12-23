@@ -41,6 +41,6 @@
 {"path":"{CUR_SKILL_DIR}/scripts/create.lua","timeout_ms":30000,"args":{"id":"my_bay","name":"我的海湾","source_path":"photos/bay.jpg"}}
 ```
 
-脚本请求 1024×1024 的 AI 图片，按实际 JPEG/PNG 类型解码。两种来源均居中裁方、缩放为 240×240 RGB PNG，连同 `theme.json` 安装到 DATA 的 `themes/<id>/`。输入解码后最多 1920×1080 个像素，JPEG 最大 4 MiB，PNG 最大 8 MiB，透明度不保留。
+脚本请求 1024×1024 的 AI 图片，按实际 JPEG/PNG 类型解码。两种来源均居中裁方、双线性缩放到 240×240，透明部分与 `palette.background`（默认 `#102434`）合成。脚本在转为 RGB565 时启用抖色以减轻渐变色带，再保存为不透明的 `background.png`，连同 `theme.json` 安装到 DATA 的 `themes/<id>/`。输入解码后最多 1920×1080 个像素，JPEG 最大 4 MiB，PNG 最大 8 MiB。
 
 按 `installed` 和 `applied` 分别报告结果。遇错说明实际 `code` 和 `message`，不自动重试或覆盖。`not_configured` 时可建议配置图像生成模型或改用本地图片；`conflict` 时请用户选择已有主题或换 ID。若错误含 `installed:true`，主题包已完整保留，排除问题后仅需切换（如先退出独占屏幕的应用）。超时或取消后先查询状态，勿重复生成。
