@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if CONFIG_LUA_MODULE_MCP_SERVER_DEVELOPMENT
 typedef struct {
     const char *name, *description, *schema;
     bool readonly;
@@ -125,6 +126,13 @@ bool claw_mcp_development_tool(const char *name)
 {
     return find_definition(name) != NULL;
 }
+#else
+bool claw_mcp_development_tool(const char *name)
+{
+    (void)name;
+    return false;
+}
+#endif
 
 cJSON *claw_mcp_tool_result(cJSON *value, bool failed)
 {
@@ -160,6 +168,7 @@ cJSON *claw_mcp_tool_error(const char *code, const char *message)
     return value;
 }
 
+#if CONFIG_LUA_MODULE_MCP_SERVER_DEVELOPMENT
 bool claw_mcp_development_catalog(cJSON *tools)
 {
     for (size_t i = 0; i < sizeof(definitions) / sizeof(*definitions); ++i) {
@@ -176,6 +185,13 @@ bool claw_mcp_development_catalog(cJSON *tools)
     }
     return true;
 }
+#else
+bool claw_mcp_development_catalog(cJSON *tools)
+{
+    (void)tools;
+    return true;
+}
+#endif
 
 cJSON *claw_mcp_tools_list(claw_mcp_server_handle_t server)
 {
@@ -210,6 +226,7 @@ fail:
     cJSON_Delete(result); return NULL;
 }
 
+#if CONFIG_LUA_MODULE_MCP_SERVER_DEVELOPMENT
 static bool arguments_valid(const tool_definition_t *definition, const cJSON *args)
 {
     cJSON *schema = cJSON_Parse(definition->schema);
@@ -264,9 +281,11 @@ static bool arguments_valid(const tool_definition_t *definition, const cJSON *ar
     cJSON_Delete(schema);
     return valid;
 }
+#endif
 
 cJSON *claw_mcp_tools_call(claw_mcp_server_handle_t server, mcp_session_t *session, const char *name, const cJSON *args)
 {
+#if CONFIG_LUA_MODULE_MCP_SERVER_DEVELOPMENT
     const tool_definition_t *definition = find_definition(name);
     if (definition) {
         if (!server->config.development_enabled || !arguments_valid(definition, args)) {
@@ -275,6 +294,7 @@ cJSON *claw_mcp_tools_call(claw_mcp_server_handle_t server, mcp_session_t *sessi
         cJSON *value = claw_mcp_development_call(server, session, name, args);
         return value ? claw_mcp_tool_result(value, cJSON_HasObjectItem(value, "error") && !cJSON_HasObjectItem(value, "job_id")) : NULL;
     }
+#endif
     const claw_mcp_script_config_t *script = NULL;
     for (size_t i = 0; i < server->script_count; ++i) {
         if (!strcmp(server->scripts[i].config.name, name)) {

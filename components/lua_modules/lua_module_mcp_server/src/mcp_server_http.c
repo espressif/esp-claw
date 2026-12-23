@@ -110,17 +110,24 @@ static cJSON *initialize_result(const mcp_session_t *session, bool development)
     bool ok = info && capabilities && cJSON_AddStringToObject(result, "protocolVersion", session->protocol) &&
               cJSON_AddStringToObject(info, "name", "esp-claw") && cJSON_AddStringToObject(info, "version", esp_app_get_description()->version) &&
               cJSON_AddObjectToObject(capabilities, "tools");
+#if CONFIG_LUA_MODULE_MCP_SERVER_DEVELOPMENT
     if (development) {
         ok = ok && cJSON_AddObjectToObject(capabilities, "resources");
     }
     ok = ok && cJSON_AddStringToObject(result, "instructions", development ? MCP_SERVER_GUIDE :
                                        "Exported Lua tools return Runtime snapshots. Nonterminal status is acceptance; use explicitly configured reader exports to inspect or cancel jobs. Keep the MCP session; DELETE cancels its jobs.");
+#else
+    (void)development;
+    ok = ok && cJSON_AddStringToObject(result, "instructions",
+                                       "Exported Lua tools return Runtime snapshots. Nonterminal status is acceptance; use explicitly configured reader exports to inspect or cancel jobs. Keep the MCP session; DELETE cancels its jobs.");
+#endif
     if (!ok) {
         cJSON_Delete(result);
         return NULL;
     }
     return result;
 }
+#if CONFIG_LUA_MODULE_MCP_SERVER_DEVELOPMENT
 #define MCP_RESOURCE_MAX_BYTES (32 * 1024)
 #define LUA_DOC_PREFIX "espclaw://lua/docs/"
 #define APP_DOC_PREFIX "espclaw://app/"
@@ -225,6 +232,7 @@ static cJSON *resource_read(claw_mcp_server_handle_t server, const cJSON *params
     free(json);
     return result;
 }
+#endif
 
 static esp_err_t http_handle(httpd_req_t *request)
 {
@@ -332,6 +340,7 @@ static esp_err_t http_handle(httpd_req_t *request)
                     failed = true;
                 }
             }
+#if CONFIG_LUA_MODULE_MCP_SERVER_DEVELOPMENT
         } else if (server->config.development_enabled && (!strcmp(method, "resources/list") || !strcmp(method, "resources/templates/list"))) {
             result = resources_list(server->config.apps != NULL, !strcmp(method, "resources/templates/list"));
         } else if (server->config.development_enabled && !strcmp(method, "resources/read")) {
@@ -340,6 +349,7 @@ static esp_err_t http_handle(httpd_req_t *request)
                 result = rpc_error(-32602, "Unknown, oversized or unreadable resource; use the module sections resource or lua.reference pagination");
                 failed = true;
             }
+#endif
         } else if (!strcmp(method, "ping")) {
             result = cJSON_CreateObject();
         } else {

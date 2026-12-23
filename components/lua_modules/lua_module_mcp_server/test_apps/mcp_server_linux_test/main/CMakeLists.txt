@@ -46,3 +46,5 @@ set(wrapped_symbols
 foreach(symbol ${wrapped_symbols})
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=${symbol}")
 endforeach()
+# Sources are compiled directly into main without loading the component Kconfig.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE CONFIG_LUA_MODULE_MCP_SERVER_DEVELOPMENT=1)

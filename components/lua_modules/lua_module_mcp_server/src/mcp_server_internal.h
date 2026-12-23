@@ -20,7 +20,9 @@
 #define MCP_SERVER_MAX_UPLOAD_BYTES 65536
 #define MCP_SERVER_MAX_FILES 32
 #define MCP_SERVER_POLL_MS 20
+#if CONFIG_LUA_MODULE_MCP_SERVER_DEVELOPMENT
 #define MCP_SERVER_GUIDE "ESP-Claw development: start with device.describe and lua.modules. For a photo App use app.reference(topic=quickstart) or espclaw://app/quickstart for upload-ready project files, the local JPEG input and preflight. App spec and guide are available via app.reference. To look up a Lua API, list a module's sections with lua.reference(kind=sections, module=...), then read a section by id. Check display readiness with lua.probe(topic=display). Upload, validate and install the complete App with the validated revision before starting. Keep the session for App status, logs and stop; DELETE cancels session debug jobs and retains installed Apps."
+#endif
 typedef struct {
     claw_mcp_script_config_t config;
 } mcp_script_t;
