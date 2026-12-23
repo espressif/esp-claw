@@ -64,9 +64,6 @@ idf_component_register(
         ${http_server_srcs}
     INCLUDE_DIRS
         "include"
-    EMBED_FILES
-        "${FRONTEND_DIST_HTML_GZ}"
-        "${FRONTEND_PUBLIC_FAVICON_ICO}"
     REQUIRES
         ${http_server_requires}
 )

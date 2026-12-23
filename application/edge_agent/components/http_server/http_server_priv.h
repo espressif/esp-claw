@@ -53,6 +53,7 @@ typedef struct {
     app_config_handle_t settings;
     char boot_id[17];
     char storage_base_path[HTTP_SERVER_PATH_MAX];
+    char system_base_path[HTTP_SERVER_PATH_MAX];
     const char *board_name;
     http_server_services_t services;
     http_server_runtime_lease_t runtime;
@@ -82,10 +83,6 @@ void http_server_url_decode_inplace(char *value);
 /* Copy the path part of a request URI, without query or fragment, and percent-decode it */
 esp_err_t http_server_uri_path_copy(const char *uri, char *path, size_t path_size);
 esp_err_t http_server_query_get(httpd_req_t *req, const char *key, char *value, size_t value_size);
-esp_err_t http_server_send_embedded_file(httpd_req_t *req,
-                                         const uint8_t *start,
-                                         const uint8_t *end,
-                                         const char *content_type);
 void http_server_json_add_string(cJSON *root, const char *key, const char *value);
 esp_err_t http_server_send_json_response(httpd_req_t *req, cJSON *root);
 esp_err_t http_server_parse_json_body(httpd_req_t *req, cJSON **out_root);
