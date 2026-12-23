@@ -78,13 +78,14 @@ local ok, err = xpcall(function()
     assert(picture:set_pixels(argb))
     near(sample({ { 5, 5 } })[1], 128, 0, 0, "argb8888 premultiplied upload")
 
-    -- RGBP and BGR3 frames upload directly; other formats must be converted by the caller.
+    -- Upload the cropped screenshot as RGBP; grayscale still requires conversion.
     local shot <close> = assert(lvgl.screenshot())
-    local tile <close> = image.crop(shot, { width = W, height = H })
+    local rect = { width = W, height = H }
+    local tile <close> = image.transform(shot, { crop = rect, format = image.RGB565 })
     assert(tile:info().pixel_format == "RGBP")
     assert(picture:set_pixels(tile))
     near(sample({ { 5, 5 } })[1], 128, 0, 0, "RGBP frame upload")
-    local gray <close> = image.crop(shot, { width = W, height = H, format = image.GRAY8 })
+    local gray <close> = image.transform(shot, { crop = rect, format = image.GRAY8 })
     rejects(function() picture:set_pixels(gray) end, "image.convert")
 
     rejects(function() picture:set_pixels("pixels") end, "image.frame or display OffscreenCanvas")

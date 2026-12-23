@@ -8,6 +8,7 @@ local ROOT = storage.get_root_dir()
 
 local MODEL_PATH = a.model_path or storage.join_path(ROOT, "models", "espdet_pico_224_224_cat.espdl")
 local IMAGE_PATH = a.image_path or storage.join_path(ROOT, "espdet_input.jpg")
+local BACKGROUND = a.background or 0xFFFFFF
 local SCORE_THRESHOLD = tonumber(a.score_threshold) or 0.6
 local NMS_THRESHOLD = tonumber(a.nms_threshold)
 
@@ -66,7 +67,9 @@ do
         source_info.bytes
     ))
 
-    local result = espdet.detect(source, detect_options())
+    -- ESPDet needs opaque pixels; keep other formats on the direct detection path.
+    local opaque <close> = source_info.pixel_format == "RGBA" and image.convert(source, image.RGB565, { background = BACKGROUND })
+    local result = espdet.detect(opaque or source, detect_options())
     print_results(result)
 end
 

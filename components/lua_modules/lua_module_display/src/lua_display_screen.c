@@ -351,7 +351,7 @@ void lua_display_open_library(lua_State *L, const lua_display_frontend_t *fronte
     }
     lua_pop(L, 1);
     lua_display_paint_open(L);
-    lua_display_context_open(L, frontend->draw_source);
+    lua_display_context_open(L);
     lua_newtable(L);
     lua_display_text_open(L);
     lua_display_path_open(L);

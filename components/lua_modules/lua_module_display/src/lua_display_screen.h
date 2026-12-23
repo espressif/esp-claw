@@ -12,7 +12,6 @@
 #include "display_core.h"
 #include "display_service.h"
 #include "lauxlib.h"
-#include "lua_display_image.h"
 #include "lua_display_input.h"
 
 #ifdef __cplusplus
@@ -40,7 +39,6 @@ typedef struct {
     const luaL_Reg *screen_metamethods;       /*!< Screen metamethods such as __gc and __close */
     const luaL_Reg *screen_methods;           /*!< Front-end screen methods such as close */
     const luaL_Reg *module_functions;         /*!< Front-end module functions such as open and status */
-    lua_display_draw_source_fn_t draw_source; /*!< Image sources other than surfaces, or NULL */
 } lua_display_frontend_t;
 
 /**

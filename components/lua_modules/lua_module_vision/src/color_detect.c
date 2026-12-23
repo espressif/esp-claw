@@ -570,16 +570,24 @@ static int lua_color_detect_detect(lua_State *L)
     int detect_width = 0;
     int detect_height = 0;
 
-    esp_err_t err = lua_image_get_view(L, 1, LUA_IMAGE_FORMAT_RGB565LE, &view);
+    // Parse Lua options before acquiring pixels: __index may raise or release the frame.
+    lua_image_frame_borrow_t frame;
+    esp_err_t err = lua_image_borrow_frame(L, 1, &frame);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "frame conversion failed: %s", esp_err_to_name(err));
         return luaL_error(L, "color_detect unsupported frame: %s", esp_err_to_name(err));
     }
-    err = lua_color_detect_parse_config(L, lua_istable(L, 2) ? 2 : 0, view.width, view.height, &config);
+    err = lua_color_detect_parse_config(L, lua_istable(L, 2) ? 2 : 0, frame.info.width, frame.info.height, &config);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "invalid detection options");
-        lua_image_release_view(&view);
         return luaL_error(L, "invalid color_detect options");
+    }
+    err = lua_image_get_view(L, 1, LUA_IMAGE_FORMAT_RGB565LE, &view);
+    if (err != ESP_OK) {
+        return luaL_error(L, "color_detect unsupported frame: %s", esp_err_to_name(err));
+    }
+    if (view.width != frame.info.width || view.height != frame.info.height) {
+        lua_image_release_view(&view);
+        return luaL_error(L, "color_detect frame size mismatch");
     }
     err = lua_vision_core_lock();
     if (err != ESP_OK) {
@@ -622,18 +630,17 @@ static int lua_color_detect_detect(lua_State *L)
         }
     }
     lua_vision_core_unlock();
+    lua_image_release_view(&view);
 
     if (err != ESP_OK && err != ESP_ERR_INVALID_SIZE) {
         ESP_LOGE(TAG, "blob detection failed: %s", esp_err_to_name(err));
-        lua_image_release_view(&view);
         return luaL_error(L, "color_detect failed: %s", esp_err_to_name(err));
     }
     if (detected) {
-        lua_color_detect_push_result(L, &config, &best, view.width, view.height);
+        lua_color_detect_push_result(L, &config, &best, frame.info.width, frame.info.height);
     } else {
-        lua_color_detect_push_common(L, &config, view.width, view.height, false);
+        lua_color_detect_push_common(L, &config, frame.info.width, frame.info.height, false);
     }
-    lua_image_release_view(&view);
     return 1;
 }
 

@@ -38,10 +38,10 @@ static c2d_premul_t fade(c2d_premul_t c, uint32_t opacity)
 esp_err_t c2d_image_layout(const canvas2d_image_t *image, int *bpp, size_t *stride)
 {
     if (!image || !image->pixels || image->width <= 0 || image->height <= 0 ||
-            image->format < CANVAS2D_IMAGE_RGB565 || image->format > CANVAS2D_IMAGE_ARGB8888) {
+            image->format < CANVAS2D_IMAGE_RGB565 || image->format > CANVAS2D_IMAGE_RGBA8888) {
         return ESP_ERR_INVALID_ARG;
     }
-    *bpp = image->format == CANVAS2D_IMAGE_RGB565 ? 2 : image->format == CANVAS2D_IMAGE_ARGB8888 ? 4 : 3;
+    *bpp = image->format == CANVAS2D_IMAGE_RGB565 ? 2 : image->format >= CANVAS2D_IMAGE_ARGB8888 ? 4 : 3;
     if ((size_t)image->width > SIZE_MAX / (size_t)(*bpp)) {
         return ESP_ERR_INVALID_SIZE;
     }

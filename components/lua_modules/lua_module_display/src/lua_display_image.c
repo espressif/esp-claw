@@ -11,6 +11,7 @@
 #include "lauxlib.h"
 #include "lua_display_context.h"
 #include "lua_display_paint.h"
+#include "lua_image.h"
 #include "lua_module_display.h"
 
 /* Stack layouts of the three drawImage() forms, counting the context. */
@@ -20,8 +21,7 @@
 /* Bounds source coordinates so that normalizing a negative size cannot overflow an int. */
 #define DRAW_IMAGE_SOURCE_MAX (INT_MAX / 2)
 
-esp_err_t lua_display_draw_image(canvas2d_handle_t canvas, const lua_display_image_draw_t *draw,
-                                 const canvas2d_image_t *image)
+static esp_err_t draw_source(canvas2d_handle_t canvas, const lua_display_image_draw_t *draw, const canvas2d_image_t *image)
 {
     const canvas2d_image_options_t options = {
         .width = draw->natural ? 0 : draw->dw, .height = draw->natural ? 0 : draw->dh,
@@ -29,6 +29,40 @@ esp_err_t lua_display_draw_image(canvas2d_handle_t canvas, const lua_display_ima
         .opacity = draw->opacity, .smooth = draw->smooth,
     };
     return canvas2d_draw_image(canvas, draw->dx, draw->dy, image, &options);
+}
+
+static esp_err_t draw_frame(lua_State *L, lua_display_context_t *ctx, const lua_display_image_draw_t *draw)
+{
+    bool rgb565 = lua_display_target_format(L) == CANVAS2D_FORMAT_RGB565;
+    lua_image_frame_borrow_t frame;
+    esp_err_t err = lua_image_borrow_frame(L, 2, &frame);
+    if (err != ESP_OK) {
+        return err == ESP_ERR_INVALID_ARG ? ESP_ERR_NOT_SUPPORTED : err;
+    }
+    if (frame.format == LUA_IMAGE_FORMAT_RGBA8888) {
+        return draw_source(lua_display_context_canvas(L, ctx), draw, &(canvas2d_image_t) {
+            .pixels = frame.data, .length = frame.bytes, .width = frame.info.width, .height = frame.info.height,
+            .format = CANVAS2D_IMAGE_RGBA8888,
+        });
+    }
+    lua_image_view_t view = {0};
+    err = lua_image_get_view(L, 2, rgb565 ? LUA_IMAGE_FORMAT_RGB565LE : LUA_IMAGE_FORMAT_BGR888, &view);
+    if (err != ESP_OK) {
+        return err;
+    }
+    // Converting a frame may run a finalizer that closes the target. Never raise with an owned view.
+    canvas2d_handle_t canvas = lua_display_active_canvas(ctx);
+    if (!canvas) {
+        lua_image_release_view(&view);
+        (void)lua_display_context_canvas(L, ctx);
+        return ESP_ERR_INVALID_STATE;
+    }
+    err = draw_source(canvas, draw, &(canvas2d_image_t) {
+        .pixels = view.data, .length = view.bytes, .width = view.width, .height = view.height,
+        .format = rgb565 ? CANVAS2D_IMAGE_RGB565 : CANVAS2D_IMAGE_BGR888,
+    });
+    lua_image_release_view(&view);
+    return err;
 }
 
 static int check_source_int(lua_State *L, int index, const char *name)
@@ -101,12 +135,11 @@ static int draw_image(lua_State *L)
         if (lua_display_context_owns(L, 2)) {
             return luaL_error(L, "display cannot draw a canvas onto itself");
         }
-        err = lua_display_draw_image(lua_display_check_canvas(L), &draw, &image);
+        err = draw_source(lua_display_check_canvas(L), &draw, &image);
     } else {
-        lua_display_draw_source_fn_t *fn = lua_touserdata(L, lua_upvalueindex(1));
-        err = *fn ? (*fn)(L, 2, lua_display_target_format(L), &draw) : ESP_ERR_NOT_SUPPORTED;
+        err = draw_frame(L, ctx, &draw);
         if (err == ESP_ERR_NOT_SUPPORTED) {
-            return luaL_error(L, "display drawImage source must be an OffscreenCanvas%s", *fn ? " or image frame" : "");
+            return luaL_error(L, "display drawImage source must be an OffscreenCanvas or image frame");
         }
     }
     return err == ESP_OK ? 0 : lua_display_error(L, "drawImage", err);
@@ -139,11 +172,9 @@ static int blit(lua_State *L)
     return err == ESP_OK ? 0 : lua_display_error(L, "blit", err);
 }
 
-void lua_display_image_add_methods(lua_State *L, lua_display_draw_source_fn_t draw_source_fn)
+void lua_display_image_add_methods(lua_State *L)
 {
-    lua_display_draw_source_fn_t *slot = lua_newuserdatauv(L, sizeof(*slot), 0);
-    *slot = draw_source_fn;
-    lua_pushcclosure(L, draw_image, 1);
+    lua_pushcfunction(L, draw_image);
     lua_setfield(L, -2, "drawImage");
     lua_pushcfunction(L, blit);
     lua_setfield(L, -2, "blit");

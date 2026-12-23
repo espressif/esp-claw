@@ -48,7 +48,7 @@ local function manifest(opts)
     local data = json.encode({ version = 1, id = id, name = opts.name, template = "scene",
                                palette = palette, assets = { background = BACKGROUND } })
     if #data > 4096 then return fail("invalid_args", "主题清单超过 4 KiB，请缩短名称") end
-    return data
+    return { json = data, background = tonumber(palette.background:sub(2), 16) }
 end
 
 local function unused(path)
@@ -89,13 +89,13 @@ local function generate(gen, prompt, dir)
     return source
 end
 
-local function resize(path)
+local function prepare_background(path, background)
     local src <close> = image.load_file(path)
     local info = src:info()
     local side = math.min(info.width, info.height)
-    return image.resize(src, {
+    return image.transform(src, {
         crop = { x = (info.width - side) // 2, y = (info.height - side) // 2, width = side, height = side },
-        width = SIDE, height = SIDE, format = image.RGB565, filter = "bilinear",
+        width = SIDE, height = SIDE, format = image.RGB565, background = background, dither = true,
     })
 end
 
@@ -107,7 +107,7 @@ local function install(opts, dir, dest, data, gen)
     elseif source:sub(1, 1) ~= "/" then
         source = storage.join_path(storage.get_root_dir(), source)
     end
-    local ok, result = pcall(resize, source)
+    local ok, result = pcall(prepare_background, source, data.background)
     if not ok then return fail("invalid_image", "无法读取或缩放图片：" .. tostring(result)) end
     local frame <close> = result
     if gen then
@@ -118,7 +118,7 @@ local function install(opts, dir, dest, data, gen)
     if not saved then return nil, save_err end
     local file <close>, msg = io.open(storage.join_path(dir, "theme.json"), "wb")
     if not file then return fail("write_failed", msg) end
-    local written, write_err = file:write(data)
+    local written, write_err = file:write(data.json)
     if not written then return fail("write_failed", write_err) end
     local closed, close_err = file:close()
     if not closed then return fail("write_failed", close_err) end

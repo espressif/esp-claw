@@ -47,6 +47,24 @@ for _, case in ipairs({{"GREY", 1}, {"RGBP", 2}}) do
     local source <close> = probe.pattern(W, H, fourcc)
     local data = source:data()
 
+    -- Check the sampling grid independently of the transform implementation.
+    for _, size in ipairs({{W * 20, H * 3}, {11, 8}, {4, 3}}) do
+        local w, h = size[1], size[2]
+        local expected = {}
+        for y = 0, h - 1 do
+            for x = 0, w - 1 do
+                local i = ((y * H // h) * W + x * W // w) * bpp
+                expected[#expected + 1] = data:sub(i + 1, i + bpp)
+            end
+        end
+        local pixels = table.concat(expected)
+        local scaled <close> = image.resize(source, {width = w, height = h, filter = "nearest"})
+        expect(scaled, pixels, w, h, fourcc, fourcc .. " nearest")
+        local reversed <close> = image.transform(source, {width = h, height = w, filter = "nearest", rotate = 90, flip_y = true})
+        local want, ow, oh = reference(pixels, w, bpp, 0, 0, w, h, 90, false, true)
+        expect(reversed, want, ow, oh, fourcc, fourcc .. " nearest reversed")
+    end
+
     for _, rect in ipairs({{0, 0, W, H}, {1, 2, 4, 3}, {6, 4, 1, 1}, {0, 4, W, 1}, {3, 0, 2, H}}) do
         local x, y, cw, ch = rect[1], rect[2], rect[3], rect[4]
         local label = string.format("%s crop %d,%d %dx%d", fourcc, x, y, cw, ch)
@@ -62,7 +80,7 @@ for _, case in ipairs({{"GREY", 1}, {"RGBP", 2}}) do
 
     -- Angles are clockwise and normalised modulo 360.
     for _, pair in ipairs({{-90, 270}, {450, 90}, {360, 0}, {-180, 180}}) do
-        local rotated <close> = image.rotate(source, pair[1], {format = bpp == 1 and image.GRAY8 or image.RGB565})
+        local rotated <close> = image.rotate(source, pair[1])
         local want, ow, oh = reference(data, W, bpp, 0, 0, W, H, pair[2], false, false)
         expect(rotated, want, ow, oh, fourcc, fourcc .. " rotate " .. pair[1])
     end
@@ -114,7 +132,7 @@ for _, case in ipairs({{"GREY", 1}, {"RGBP", 2}}) do
         end
     end
 
-    -- Fused image.resize with opts.crop matches crop -> resize bit-for-bit without creating an intermediate crop frame.
+    -- A fused transform must match an explicit crop followed by resize.
     local crop_rect = {x = 4, y = 2, width = 16, height = 8}
     local two_step_crop <close> = image.crop(big, crop_rect)
     for _, spec in ipairs({
@@ -125,7 +143,7 @@ for _, case in ipairs({{"GREY", 1}, {"RGBP", 2}}) do
         {10, 10, "bilinear"},
     }) do
         local dw, dh, filt = spec[1], spec[2], spec[3]
-        local fused <close> = image.resize(big, {crop = crop_rect, width = dw, height = dh, filter = filt})
+        local fused <close> = image.transform(big, {crop = crop_rect, width = dw, height = dh, filter = filt})
         local ref <close> = image.resize(two_step_crop, {width = dw, height = dh, filter = filt})
         expect(fused, ref:data(), dw, dh, fourcc,
             string.format("%s fused resize %dx%d %s", fourcc, dw, dh, filt))
@@ -198,7 +216,9 @@ for _, case in ipairs({{"GREY", 1}, {"RGBP", 2}}) do
     expect_error("outside the 7x5 frame", image.crop, source, {x = 4, y = 0, width = 4, height = 1})
     expect_error("outside the 7x5 frame", image.crop, source, {x = 0, y = 5, width = 1, height = 1})
     expect_error("outside the 7x5 frame", image.crop, source, {x = -1, width = 1, height = 1})
-    expect_error("outside the 7x5 frame", image.resize, source, {crop = {x = 5, width = 3, height = 2}, width = 2, height = 2})
+    expect_error("outside the 7x5 frame", image.transform, source, {crop = {x = 5, width = 3, height = 2}, width = 2, height = 2})
+    expect_error("width/height must be positive", image.resize, source, {width = 2})
+    expect_error("unsupported filter", image.resize, source, {width = 2, height = 2, filter = "bicubic"})
     expect_error("width/height must be positive", image.crop, source, {x = 0, y = 0, width = 0, height = 1})
     expect_error("width/height must be positive", image.crop, source, {height = 1})
     expect_error("opts.x must be an integer", image.crop, source, {x = 1.5, width = 1, height = 1})
@@ -210,26 +230,42 @@ for _, case in ipairs({{"GREY", 1}, {"RGBP", 2}}) do
     expect_error("must be a boolean", image.transform, source, {flip_x = 1})
     expect_error("must be a boolean", image.transform, source, {flip_y = "yes"})
     expect_error("multiple of 90", image.transform, source, {rotate = 30})
-    expect_error("must be RGB565 or GRAY8", image.crop, source, {width = 1, height = 1, format = image.JPEG})
-    expect_error("must be RGB565 or GRAY8", image.rotate, source, 90, {format = image.YUYV})
-    expect_error("must be RGB565 or GRAY8", image.flip, source, "both", {format = image.JPEG})
-    expect_error("invalid format constant", image.rotate, source, 90, {format = 99})
-    -- Another output format converts the source before transforming it.
-    local other, other_fourcc, other_bpp = image.GRAY8, "GREY", 1
-    if bpp == 1 then
-        other, other_fourcc, other_bpp = image.RGB565, "RGBP", 2
+    for _, format in ipairs({image.JPEG, image.YUYV, 99}) do
+        expect_error("decoded RGB, RGBA or gray", image.transform, source, {format = format})
     end
-    local converted <close> = image.rotate(source, 90, {format = other})
-    local info = converted:info()
-    assert(info.width == H and info.height == W and info.pixel_format == other_fourcc and info.bytes == W * H * other_bpp,
-        fourcc .. " rotate as " .. other_fourcc)
-    local flipped_other <close> = image.flip(source, "both", {format = other})
-    local f_other_info = flipped_other:info()
-    assert(f_other_info.width == W and f_other_info.height == H and f_other_info.pixel_format == other_fourcc)
+
+    -- Fusing a format change must preserve the same pixels as a separate conversion.
+    local other, other_fourcc = image.GRAY8, "GREY"
+    if bpp == 1 then
+        other, other_fourcc = image.RGB565, "RGBP"
+    end
+    local converted <close> = image.convert(source, other)
+    local rotated <close> = image.rotate(converted, 90)
+    local flipped <close> = image.flip(converted, "both")
+    local turned_other <close> = image.transform(source, {rotate = 90, format = other})
+    local flipped_other <close> = image.transform(source, {flip_x = true, flip_y = true, format = other})
+    expect(turned_other, rotated:data(), H, W, other_fourcc, fourcc .. " rotate and convert")
+    expect(flipped_other, flipped:data(), W, H, other_fourcc, fourcc .. " flip and convert")
     assert(source:data() == data, fourcc .. ": source changed")
 end
 
--- YUYV even-crop (PPA-eligible) and odd-crop (CPU fallback) both produce valid RGB565 output.
+-- Luma is already present in each packed YUV pair, including across processing spans.
+for _, format in ipairs({"YUYV", "UYVY"}) do
+    local src <close> = probe.pattern(66, 65, format)
+    local gray <close> = image.convert(src, image.GRAY8)
+    local data, samples = src:data(), gray:data()
+    local offset = format == "YUYV" and 1 or 2
+    for i = 1, #samples do
+        assert(samples:byte(i) == data:byte((i - 1) * 2 + offset), format .. " luma")
+    end
+    local out <close> = image.transform(src, {
+        crop = {x = 3, y = 2, width = 57, height = 55}, rotate = 90, flip_y = true, format = image.GRAY8,
+    })
+    local want, ow, oh = reference(samples, 66, 1, 3, 2, 57, 55, 90, false, true)
+    expect(out, want, ow, oh, "GREY", format .. " luma transform")
+end
+
+-- An explicit 565 target can use the PPA; odd crops default to full RGB precision.
 do
     local yuyv <close> = probe.pattern(16, 8, "YUYV")
     local even_out <close> = image.transform(yuyv, {
@@ -238,6 +274,7 @@ do
         height = 2,
         rotate = 180,
         flip_x = true,
+        format = image.RGB565,
         filter = "bilinear",
     })
     local even_info = even_out:info()
@@ -249,7 +286,7 @@ do
         flip_y = true,
     })
     local odd_info = odd_out:info()
-    assert(odd_info.valid and odd_info.width == 5 and odd_info.height == 7 and odd_info.pixel_format == "RGBP")
+    assert(odd_info.valid and odd_info.width == 5 and odd_info.height == 7 and odd_info.pixel_format == "RGB3")
 end
 
 return true

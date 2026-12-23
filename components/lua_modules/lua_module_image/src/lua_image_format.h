@@ -40,6 +40,12 @@ const char *lua_image_format_name(lua_image_format_t format);
  */
 size_t lua_image_format_bytes_per_pixel(lua_image_format_t format);
 
+// Packed YUV shares chroma between adjacent pixels and needs decoding before sampling.
+static inline bool lua_image_format_is_pixel(lua_image_format_t format)
+{
+    return format != LUA_IMAGE_FORMAT_YUYV && format != LUA_IMAGE_FORMAT_UYVY && lua_image_format_bytes_per_pixel(format) != 0;
+}
+
 #ifdef __cplusplus
 }
 #endif

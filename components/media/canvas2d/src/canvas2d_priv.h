@@ -254,6 +254,12 @@ static inline c2d_premul_t c2d_read_pixel(const uint8_t *p, canvas2d_image_forma
         c.r = (uint8_t)((r << 3) | (r >> 2));
         c.g = (uint8_t)((g << 2) | (g >> 4));
         c.b = (uint8_t)((b << 3) | (b >> 2));
+    } else if (format == CANVAS2D_IMAGE_RGBA8888) {
+        // Premultiply before interpolation so hidden colors cannot bleed across edges.
+        c.a = p[3];
+        c.r = c2d_mul255(p[0], c.a);
+        c.g = c2d_mul255(p[1], c.a);
+        c.b = c2d_mul255(p[2], c.a);
     } else if (format == CANVAS2D_IMAGE_RGB888) {
         c.r = p[0];
         c.g = p[1];

@@ -26,6 +26,7 @@ typedef enum {
     CLAW_JPEG_GRAY8,    /*!< 8-bit grayscale */
     CLAW_JPEG_YUYV,     /*!< 16-bit YUYV 4:2:2 (requires even width) */
     CLAW_JPEG_UYVY,     /*!< 16-bit UYVY 4:2:2 (requires even width) */
+    CLAW_JPEG_RGBA8888, /*!< Straight RGBA bytes composited onto background */
 } claw_jpeg_format_t;
 
 /**
@@ -38,6 +39,7 @@ typedef struct {
     size_t stride;                /*!< Source row stride in bytes */
     claw_jpeg_format_t format;    /*!< Pixel format of pixels */
     uint8_t quality;              /*!< Quality from 1 (smallest) to 100 (best), IJG scaling */
+    uint32_t background;          /*!< Opaque 0xRRGGBB matte for RGBA input */
     uint8_t *work_buffer;         /*!< Caller-owned scratch buffer of at least claw_jpeg_work_bytes(width) bytes */
     size_t work_capacity;         /*!< Size of work_buffer in bytes */
     size_t max_bytes;             /*!< Maximum permitted output file size in bytes */

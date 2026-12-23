@@ -11,6 +11,8 @@
 --   flip_x   (boolean) horizontal flip in output space (default: false)
 --   flip_y   (boolean) vertical flip in output space (default: false)
 --   filter   (string)  "nearest" or "bilinear" (default: "bilinear")
+--   background (number) 0xRRGGBB for saving a transparent image as JPEG
+--   compression (number) PNG compression level, 0 to 9 (default: 3)
 
 local image = require("image")
 local storage = require("storage")
@@ -34,7 +36,7 @@ local transform_opts = {
 }
 
 local out <close> = assert(image.transform(src, transform_opts))
-local saved, save_err = image.save_file(output_path, out)
+local saved, save_err = image.save_file(output_path, out, { background = opts.background, compression = opts.compression })
 if not saved then
     error(string.format("image.save_file failed for %s: %s (%s)",
         tostring(output_path),

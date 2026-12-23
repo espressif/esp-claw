@@ -22,6 +22,7 @@
 #define LUA_IMAGE_FOURCC_RGB565LE "RGBP" /*!< RGB565, little-endian */
 #define LUA_IMAGE_FOURCC_RGB565BE "RGBR" /*!< RGB565, big-endian */
 #define LUA_IMAGE_FOURCC_RGB888   "RGB3" /*!< Red, green, blue bytes */
+#define LUA_IMAGE_FOURCC_RGBA8888 "RGBA" /*!< Red, green, blue and straight alpha bytes */
 #define LUA_IMAGE_FOURCC_BGR888   "BGR3" /*!< Blue, green, red bytes */
 #define LUA_IMAGE_FOURCC_GRAY8    "GREY" /*!< 8-bit luma */
 #define LUA_IMAGE_FOURCC_Y800     "Y800" /*!< Accepted alias of GREY */
@@ -41,6 +42,7 @@ typedef enum {
     LUA_IMAGE_FORMAT_RGB565LE,
     LUA_IMAGE_FORMAT_RGB565BE,
     LUA_IMAGE_FORMAT_RGB888,
+    LUA_IMAGE_FORMAT_RGBA8888,
     LUA_IMAGE_FORMAT_BGR888,
     LUA_IMAGE_FORMAT_GRAY8,
     LUA_IMAGE_FORMAT_YUYV,

@@ -150,7 +150,7 @@ Failure codes are `busy` (another job or the LVGL UI owns the screen; `open` doe
 
 `screen:screenshot()` returns the last completed application frame as an `image.frame` (`RGBP` for RGB565 screens, `BGR3` for RGB888), with `timestamp_us` set to the capture time. Call it on the owning job after `endFrame()` and before the next `beginFrame()`; it does not read the physical panel. An unpresented or active frame returns `nil, detail` with `invalid_state`; a failed copy returns `no_memory`. The frame owns a copy of the framebuffer (`width * height * bytes_per_pixel`, 1.2 MB at 1024x600 RGB565) in PSRAM outside the job memory budget, so release it with `<close>` when done.
 
-Save it with `image.save_file(path, frame)`: `.jpg` writes a JPEG at quality 80, usually tens of kilobytes, which suits sending the screen to a model or over MCP; `.png` writes a lossless but uncompressed PNG of about `width * height * 3` bytes. See the image module for its results and errors, and `examples/display_capture.lua` for a finite example:
+Save it with `image.save_file(path, frame)`: `.jpg` writes a JPEG at quality 80, usually tens of kilobytes, which suits sending the screen to a model or over MCP; `.png` uses lossless compression at level 3 by default. Pass `{ compression = 0 }` as the third argument to disable PNG compression. See the image module for its results and errors, and `examples/display_capture.lua` for a finite example:
 
 ```lua
 local frame <close> = assert(screen:screenshot())
@@ -371,7 +371,7 @@ The built-in `bdf_font_converter` skill converts horizontal Unicode BDF 2.1/2.2 
 local image = require("image")
 local frame <close> = image.load_file(image_path)
 local red_tile = string.rep("\0\248", 64 * 64)
-screen:beginFrame()
+screen:beginFrame({ clear = "#101820" })
 ctx:drawImage(frame, 0, 0, 120, 90)
 ctx:save()
 ctx:translate(ship_x, ship_y)
@@ -383,6 +383,8 @@ screen:endFrame()
 ```
 
 `ctx:drawImage(source, dx, dy)`, `ctx:drawImage(source, dx, dy, dw, dh)`, and `ctx:drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh)` draw an `image.frame` from the `image` module or an OffscreenCanvas at its natural size, scaled to a box, or from a source rectangle. Source rectangles are whole pixels inside the image; negative sizes extend left or up, and a zero size draws nothing. The source is drawn synchronously and not retained, and `globalAlpha` sets its opacity. A canvas cannot draw itself.
+
+`drawImage` blends straight-alpha `RGBA` frames directly over the canvas. It premultiplies colors before filtering, so transparent pixels do not tint the edges. For opaque frames it uses an RGB565 or BGR888 view matching the target.
 
 Resized and transformed images are filtered bilinearly while `imageSmoothingEnabled` is `true`, and sample the nearest source pixel, for pixel art, when it is `false`. With an axis-aligned transform the destination edges are rounded to whole pixels, and images drawn at their natural size are copied unfiltered either way. Unscaled opaque copies are the fastest path; with smoothing off, nearest scaling is next, and opaque same-format sources may be scaled by the display's 2D engine (the PPA on ESP32-P4). Set `imageSmoothingEnabled = false` for per-frame camera previews and upscaled low-resolution frames when speed matters more than smoothness. Bilinear filtering of large areas is the slowest path, and `globalAlpha` below 1 makes every path several times slower.
 
