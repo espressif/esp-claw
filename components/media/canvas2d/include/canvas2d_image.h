@@ -24,6 +24,7 @@ typedef enum {
     CANVAS2D_IMAGE_BGR888,     /*!< Blue, green, red bytes */
     CANVAS2D_IMAGE_RGB888,     /*!< Red, green, blue bytes */
     CANVAS2D_IMAGE_ARGB8888,   /*!< Premultiplied blue, green, red, alpha bytes, as drawn by an ARGB8888 canvas */
+    CANVAS2D_IMAGE_RGBA8888,   /*!< Straight red, green, blue, alpha bytes, as stored in a decoded PNG */
 } canvas2d_image_format_t;
 
 /**

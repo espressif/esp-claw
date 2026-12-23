@@ -18,7 +18,6 @@
 #include "lua_display_context.h"
 #include "lua_display_paint.h"
 #include "lua_display_screen.h"
-#include "lua_image.h"
 
 static const char *TAG = "lua_display";
 #define DISPLAY_MODULE_NAME "display"
@@ -269,27 +268,6 @@ static int lua_display_open(lua_State *L)
     return err == ESP_OK ? 1 : open_failure(L, err);
 }
 
-static esp_err_t draw_frame(lua_State *L, int index, canvas2d_format_t format, const lua_display_image_draw_t *draw)
-{
-    bool rgb565 = format == CANVAS2D_FORMAT_RGB565;
-    lua_image_view_t image = {0};
-    esp_err_t err = lua_image_get_view(L, index, rgb565 ? LUA_IMAGE_FORMAT_RGB565LE : LUA_IMAGE_FORMAT_BGR888, &image);
-    if (err == ESP_ERR_INVALID_ARG) {
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-    if (err != ESP_OK) {
-        return err;
-    }
-    // The view is borrowed, so raising here leaks nothing.
-    canvas2d_handle_t canvas = lua_display_check_canvas(L);
-    err = lua_display_draw_image(canvas, draw, &(canvas2d_image_t) {
-        .pixels = image.data, .length = image.bytes, .width = image.width, .height = image.height,
-        .format = rgb565 ? CANVAS2D_IMAGE_RGB565 : CANVAS2D_IMAGE_BGR888,
-    });
-    lua_image_release_view(&image);
-    return err;
-}
-
 static const char *service_state(void)
 {
     if (!display_service_is_started()) {
@@ -340,7 +318,7 @@ static const luaL_Reg s_module_functions[] = {
 
 static const lua_display_frontend_t s_frontend = {
     .screen_metamethods = s_screen_metamethods, .screen_methods = s_screen_methods,
-    .module_functions = s_module_functions, .draw_source = draw_frame,
+    .module_functions = s_module_functions,
 };
 
 int luaopen_display(lua_State *L)

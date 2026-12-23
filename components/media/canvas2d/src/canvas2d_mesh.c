@@ -768,7 +768,7 @@ static void span_texture_generic(const raster_t *rs, const planes_t *p, uint8_t 
                                  int n, canvas2d_format_t format, int bpp)
 {
     const canvas2d_mesh_options_t *opt = rs->options;
-    bool argb = opt->texture->format == CANVAS2D_IMAGE_ARGB8888;
+    bool has_alpha = opt->texture->format == CANVAS2D_IMAGE_ARGB8888 || opt->texture->format == CANVAS2D_IMAGE_RGBA8888;
     /* A_FOG is last in the attribute enum and only populated when fog is enabled. */
     const int attr_count = opt->fog ? A_COUNT : A_FOG;
     float a[A_COUNT];
@@ -783,8 +783,8 @@ static void span_texture_generic(const raster_t *rs, const planes_t *p, uint8_t 
             int tu = texel_index(a[A_S] * w, rs->texture_width), tv = texel_index(a[A_T] * w, rs->texture_height);
             c2d_premul_t t = c2d_read_pixel(rs->texels + (size_t)tv * rs->texture_stride + (size_t)tu * rs->texture_bpp,
                                             opt->texture->format);
-            if (!argb || t.a >= ALPHA_CUTOFF) {
-                float unpremul = argb ? 1.0f / (float)t.a : 1.0f / 255.0f;
+            if (!has_alpha || t.a >= ALPHA_CUTOFF) {
+                float unpremul = has_alpha ? 1.0f / (float)t.a : 1.0f / 255.0f;
                 float r = a[A_R] * (float)t.r * unpremul, g = a[A_G] * (float)t.g * unpremul, b = a[A_B] * (float)t.b * unpremul;
                 if (opt->fog) {
                     float f = c2d_maxf(0.0f, c2d_minf(1.0f, a[A_FOG]));

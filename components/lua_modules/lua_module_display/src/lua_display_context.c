@@ -73,21 +73,26 @@ lua_display_context_t *lua_display_check_context(lua_State *L, int index)
     return luaL_checkudata(L, index, LUA_DISPLAY_CONTEXT_MT);
 }
 
-canvas2d_handle_t lua_display_context_canvas(lua_State *L, lua_display_context_t *ctx)
+canvas2d_handle_t lua_display_active_canvas(const lua_display_context_t *ctx)
 {
     if (!ctx->owner_is_screen) {
         lua_display_surface_t *surface = ctx->owner;
-        if (!surface->canvas) {
-            luaL_error(L, "display OffscreenCanvas is closed");
-        }
         return surface->canvas;
     }
     lua_display_screen_t *screen = ctx->owner;
-    if (!screen->handle) {
-        luaL_error(L, "display screen is closed");
-    }
-    canvas2d_handle_t canvas = display_canvas(screen->handle);
+    return screen->handle ? display_canvas(screen->handle) : NULL;
+}
+
+canvas2d_handle_t lua_display_context_canvas(lua_State *L, lua_display_context_t *ctx)
+{
+    canvas2d_handle_t canvas = lua_display_active_canvas(ctx);
     if (!canvas) {
+        if (!ctx->owner_is_screen) {
+            luaL_error(L, "display OffscreenCanvas is closed");
+        }
+        if (!((lua_display_screen_t *)ctx->owner)->handle) {
+            luaL_error(L, "display screen is closed");
+        }
         luaL_error(L, "display frame is not active; call beginFrame() first");
     }
     return canvas;
@@ -874,7 +879,7 @@ static const luaL_Reg s_context_methods[] = {
     {NULL, NULL},
 };
 
-void lua_display_context_open(lua_State *L, lua_display_draw_source_fn_t draw_source)
+void lua_display_context_open(lua_State *L)
 {
     if (!luaL_newmetatable(L, LUA_DISPLAY_CONTEXT_MT)) {
         lua_pop(L, 1);
@@ -887,7 +892,7 @@ void lua_display_context_open(lua_State *L, lua_display_draw_source_fn_t draw_so
     luaL_setfuncs(L, s_context_methods, 0);
     luaL_setfuncs(L, lua_display_path_methods, 0);
     luaL_setfuncs(L, lua_display_text_methods, 0);
-    lua_display_image_add_methods(L, draw_source);
+    lua_display_image_add_methods(L);
     /* The profiler patches this table in place; both metamethods read it as their upvalue. */
     lua_pushvalue(L, -1);
     lua_setfield(L, mt, LUA_DISPLAY_CONTEXT_METHODS_FIELD);

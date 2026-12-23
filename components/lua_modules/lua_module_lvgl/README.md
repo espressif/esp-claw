@@ -159,6 +159,7 @@ Colors accept a `0xRRGGBB` integer, `"#RRGGBB"`, or (for style color properties 
 - `lvgl.roller(p, { options?, mode?, selected?, visible_rows?, ... })`: 1-based index; `get_text`, `set_value`, `get_value`, `set_options`.
 - `lvgl.keyboard(p, { mode?, popovers?, textarea?, ... })`, `lvgl.textarea(p, { text?, placeholder?, one_line?, password?, max_length?, accepted_chars?, ... })`: `set_text`, `get_text`, `add_text`, `delete_char`, `set_cursor_pos`, `set_placeholder`.
 - `lvgl.image(p, { src?, rotation?, scale?, pivot?, inner_align?, antialias?, ... })`: `set_pixels(canvas_or_frame, rect?)`, `set_pivot(x, y)`, `set_rotation(deg10)`, `set_scale(s)`, `set_scale_x(s)`, `set_scale_y(s)`, `set_antialias(b)`, `set_inner_align(mode)`.
+  - `set_pixels` copies a `display.OffscreenCanvas` or an `image.frame` in RGB565 (`RGBP`), BGR888 (`BGR3`), RGB888 (`RGB3`) or RGBA8888 (`RGBA`) format. It preserves the alpha channel of a transparent PNG. Convert other frames first, e.g. `local pixels <close> = image.convert(frame, image.RGB565)`.
 - `lvgl.line(p, { points, y_invert?, ... })`: `set_points({ {x=.., y=..}, ... })`.
 - `lvgl.list`, `lvgl.table`, `lvgl.canvas`, `lvgl.chart`, `lvgl.calendar`, `lvgl.buttonmatrix`, `lvgl.imagebutton` (`set_button_state`), `lvgl.led` (`color`, `brightness`, `lit`; `turn_on`, `turn_off`, `toggle`), `lvgl.menu`, `lvgl.msgbox`, `lvgl.spangroup`, `lvgl.spinbox`, `lvgl.tabview`, `lvgl.tileview`, `lvgl.window`, `lvgl.eaf` (`src` or `src_data` binary bytes, `loop_count`, `loop_enabled`, `frame_delay`).
 

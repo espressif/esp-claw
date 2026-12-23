@@ -101,6 +101,9 @@ typedef struct {
  */
 lua_display_context_t *lua_display_check_context(lua_State *L, int index);
 
+// Recheck the target after a source allocation without raising before cleanup.
+canvas2d_handle_t lua_display_active_canvas(const lua_display_context_t *ctx);
+
 /**
  * @brief Get the canvas a context draws into
  *
@@ -176,9 +179,8 @@ void lua_display_context_frame_reset(lua_State *L, int owner_index);
  * @brief Register the context metatable
  *
  * @param[in] L            Lua state
- * @param[in] draw_source  Front-end image source drawer, or NULL
  */
-void lua_display_context_open(lua_State *L, lua_display_draw_source_fn_t draw_source);
+void lua_display_context_open(lua_State *L);
 
 #ifdef __cplusplus
 }

@@ -25,7 +25,7 @@ Detect motion, colors, QR codes, and objects in `image.frame` images through `re
 - `qrcode_detect`: finds and decodes QR codes. It is enabled by default with `LUA_MODULE_VISION_QRCODE_DETECT`.
 - `espdet`: runs ESPDet object detection with a user-provided `.espdl` model. Enable it with `LUA_MODULE_VISION_ESPDET`.
 
-All functions borrow frame data only during the call. Pass `image.frame` values directly unless the API explicitly documents raw byte input.
+All functions borrow frame data only during the call. Pass opaque `image.frame` values directly. For `RGBA` frames (including PNGs with alpha), composite onto the intended background first: `local pixels <close> = image.convert(frame, image.RGB565, { background = 0xFFFFFF })`. Use `image.GRAY8` instead for QR detection. Pass `pixels` to the detector.
 
 ## Motion Detection
 
@@ -153,7 +153,8 @@ local image_path = storage.join_path(root, "test", "cat.jpg")
 
 espdet.load(model_path, { score_threshold = 0.6 })
 local source <close> = image.load_file(image_path)
-local result = espdet.detect(source, { score_threshold = 0.6 })
+local opaque <close> = source:info().pixel_format == "RGBA" and image.convert(source, image.RGB565, { background = 0xFFFFFF })
+local result = espdet.detect(opaque or source, { score_threshold = 0.6 })
 print("detection count=" .. tostring(result.count))
 espdet.unload()
 ```

@@ -164,15 +164,23 @@ static int lua_qrcode_detect(lua_State *L)
         scratch->codes[i].payload_size = sizeof(scratch->payloads[i]);
     }
 
-    esp_err_t err = lua_image_get_view(L, 1, LUA_IMAGE_FORMAT_GRAY8, &view);
+    // ROI parsing can invoke Lua code, so only retain dimensions across it.
+    lua_image_frame_borrow_t frame;
+    esp_err_t err = lua_image_borrow_frame(L, 1, &frame);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "frame conversion failed: %s", esp_err_to_name(err));
         return luaL_error(L, "qrcode_detect unsupported frame: %s", esp_err_to_name(err));
     }
-    if (!lua_qrcode_parse_roi(L, opts_idx, view.width, view.height, &roi)) {
+    if (!lua_qrcode_parse_roi(L, opts_idx, frame.info.width, frame.info.height, &roi)) {
         ESP_LOGE(TAG, "invalid detection options");
-        lua_image_release_view(&view);
         return luaL_error(L, "invalid qrcode_detect options");
+    }
+    err = lua_image_get_view(L, 1, LUA_IMAGE_FORMAT_GRAY8, &view);
+    if (err != ESP_OK) {
+        return luaL_error(L, "qrcode_detect unsupported frame: %s", esp_err_to_name(err));
+    }
+    if (view.width != frame.info.width || view.height != frame.info.height) {
+        lua_image_release_view(&view);
+        return luaL_error(L, "qrcode_detect frame size mismatch");
     }
     err = lua_vision_core_lock();
     if (err != ESP_OK) {

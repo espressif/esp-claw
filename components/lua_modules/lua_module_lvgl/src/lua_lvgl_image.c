@@ -14,6 +14,7 @@ typedef struct {
     uint32_t width;
     uint32_t height;
     lv_color_format_t format;
+    bool swap_rb;
 } image_pixels_t;
 
 typedef struct {
@@ -71,7 +72,7 @@ static void image_copy(const lv_image_dsc_t *dsc, const image_pixels_t *src, con
 {
     size_t pixel_size = lv_color_format_get_size(src->format);
     size_t bytes = (size_t)lv_area_get_width(area) * pixel_size;
-    if (area->x1 == 0 && (uint32_t)lv_area_get_width(area) == src->width && src->row_bytes == dsc->header.stride) {
+    if (!src->swap_rb && area->x1 == 0 && (uint32_t)lv_area_get_width(area) == src->width && src->row_bytes == dsc->header.stride) {
         size_t offset = (size_t)area->y1 * src->row_bytes;
         memcpy((uint8_t *)dsc->data + offset, src->pixels + offset,
                (size_t)lv_area_get_height(area) * src->row_bytes);
@@ -80,7 +81,19 @@ static void image_copy(const lv_image_dsc_t *dsc, const image_pixels_t *src, con
     for (int32_t y = area->y1; y <= area->y2; y++) {
         const uint8_t *in = src->pixels + (size_t)y * src->row_bytes + (size_t)area->x1 * pixel_size;
         uint8_t *out = (uint8_t *)dsc->data + (size_t)y * dsc->header.stride + (size_t)area->x1 * pixel_size;
-        memcpy(out, in, bytes);
+        if (!src->swap_rb) {
+            memcpy(out, in, bytes);
+            continue;
+        }
+        // LVGL stores RGB and straight ARGB as BGR and BGRA bytes, respectively.
+        for (size_t i = 0; i < bytes; i += pixel_size) {
+            out[i] = in[i + 2];
+            out[i + 1] = in[i + 1];
+            out[i + 2] = in[i];
+            if (pixel_size == 4) {
+                out[i + 3] = in[i + 3];
+            }
+        }
     }
 }
 
@@ -199,10 +212,14 @@ static void image_check_source(lua_State *L, int index, image_pixels_t *out)
         luaL_argcheck(L, err == ESP_OK, index, "image.frame is released");
         if (frame.format == LUA_IMAGE_FORMAT_RGB565LE) {
             out->format = LV_COLOR_FORMAT_RGB565;
-        } else if (frame.format == LUA_IMAGE_FORMAT_BGR888) {
+        } else if (frame.format == LUA_IMAGE_FORMAT_BGR888 || frame.format == LUA_IMAGE_FORMAT_RGB888) {
             out->format = LV_COLOR_FORMAT_RGB888;
+            out->swap_rb = frame.format == LUA_IMAGE_FORMAT_RGB888;
+        } else if (frame.format == LUA_IMAGE_FORMAT_RGBA8888) {
+            out->format = LV_COLOR_FORMAT_ARGB8888;
+            out->swap_rb = true;
         } else {
-            luaL_error(L, "set_pixels needs an RGBP or BGR3 frame, got %s; convert it with image.convert(frame, image.RGB565)",
+            luaL_error(L, "set_pixels needs an RGBP, BGR3, RGB3 or RGBA frame, got %s; use image.convert(frame, image.RGB565)",
                        frame.info.pixel_format);
         }
         out->pixels = frame.data;
@@ -253,7 +270,7 @@ static int image_check_rect(lua_State *L, int index, const char *field, int fall
 int lua_lvgl_image_set_pixels(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
-    image_pixels_t src;
+    image_pixels_t src = {0};
     image_check_source(L, 2, &src);
     bool partial = !lua_isnoneornil(L, 3);
     lv_area_t area = {0};
