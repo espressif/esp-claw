@@ -9,7 +9,6 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 
-#define SYSTEM_UI_HOME_CAPTION_RADIUS 8
 #define HOME_ANIMATION_TICK_MS 50
 #define HOME_CAPTION_TICK_MS 250
 #define HOME_CAPTION_MAX_WIDTH 400
@@ -194,12 +193,9 @@ void system_ui_scene_style_caption_locked(const system_ui_home_layout_t *layout,
         lv_obj_set_style_text_font(caption, font, 0);
         lv_obj_set_height(caption, line_h);
         lv_obj_set_style_text_color(caption, color, 0);
-        // A wide crop can cut away the artwork's bottom text area.
-        bool cropped = scene && s_ui.width > s_ui.height;
-        lv_obj_set_style_pad_hor(caption, cropped ? layout->pad / 2 : 0, 0);
-        lv_obj_set_style_radius(caption, SYSTEM_UI_HOME_CAPTION_RADIUS, 0);
-        lv_obj_set_style_bg_color(caption, lv_color_black(), 0);
-        lv_obj_set_style_bg_opa(caption, cropped ? LV_OPA_70 : LV_OPA_TRANSP, 0);
+        // Keep the caption background transparent across all aspect ratios.
+        lv_obj_set_style_pad_hor(caption, 0, 0);
+        lv_obj_set_style_bg_opa(caption, LV_OPA_TRANSP, 0);
         int32_t y = scene ? system_ui_max_i32(layout->caption_y, (int32_t)s_ui.height - line_h - layout->pad / 2) : layout->caption_y;
         lv_obj_set_y(caption, y);
     }
