@@ -345,6 +345,7 @@ menu "Lua Modules"
     config APP_LUA_MODULE_LVGL
         bool "Enable LVGL Lua module"
         default y
+        select LV_USE_QRCODE
 
     config APP_LUA_MODULE_MAGNETOMETER
         bool "Enable magnetometer Lua module"
