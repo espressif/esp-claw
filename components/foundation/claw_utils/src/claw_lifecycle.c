@@ -12,10 +12,18 @@
 #include "freertos/semphr.h"
 #define SHUTDOWN_POLL_MS 5
 #define SHUTDOWN_STACK_BYTES 8192
+typedef enum {
+    LIFECYCLE_NEW = 0,
+    LIFECYCLE_STARTING,
+    LIFECYCLE_READY,
+    LIFECYCLE_STOPPING,
+    LIFECYCLE_DRAINED,
+} lifecycle_phase_t;
+
 struct claw_lifecycle_t {
     SemaphoreHandle_t lock;
     claw_lifecycle_config_t config;
-    bool open, terminal, complete;
+    lifecycle_phase_t phase;
     size_t leases;
     atomic_bool worker_running;
     esp_err_t result;
@@ -59,15 +67,30 @@ esp_err_t claw_lifecycle_create(const claw_lifecycle_config_t *config, claw_life
     return ESP_OK;
 }
 
+esp_err_t claw_lifecycle_start_acquire(claw_lifecycle_handle_t h)
+{
+    if (!h) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    xSemaphoreTake(h->lock, portMAX_DELAY);
+    esp_err_t err = (h->phase == LIFECYCLE_NEW && h->leases < SIZE_MAX) ? ESP_OK : ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK) {
+        h->phase = LIFECYCLE_STARTING;
+        ++h->leases;
+    }
+    xSemaphoreGive(h->lock);
+    return err;
+}
+
 esp_err_t claw_lifecycle_open(claw_lifecycle_handle_t h)
 {
     if (!h) {
         return ESP_ERR_INVALID_ARG;
     }
     xSemaphoreTake(h->lock, portMAX_DELAY);
-    esp_err_t err = h->terminal || h->open ? ESP_ERR_INVALID_STATE : ESP_OK;
+    esp_err_t err = (h->phase == LIFECYCLE_NEW || h->phase == LIFECYCLE_STARTING) ? ESP_OK : ESP_ERR_INVALID_STATE;
     if (err == ESP_OK) {
-        h->open = true;
+        h->phase = LIFECYCLE_READY;
     }
     xSemaphoreGive(h->lock);
     return err;
@@ -79,7 +102,7 @@ bool claw_lifecycle_acquire(claw_lifecycle_handle_t h)
         return false;
     }
     xSemaphoreTake(h->lock, portMAX_DELAY);
-    bool allowed = h->open && h->leases < SIZE_MAX;
+    bool allowed = h->phase == LIFECYCLE_READY && h->leases < SIZE_MAX;
     if (allowed) {
         ++h->leases;
     }
@@ -107,12 +130,23 @@ static void cleanup_worker(void *ctx)
     for (;;) {
         xSemaphoreTake(h->lock, portMAX_DELAY);
         bool busy = h->leases != 0;
+        int64_t deadline = h->deadline;
         xSemaphoreGive(h->lock);
         if (!busy) {
-            result = h->config.drain(h->config.ctx, h->deadline);
-            break;
+            result = h->config.drain(h->config.ctx, deadline);
+            if (result != ESP_ERR_TIMEOUT) {
+                break;
+            }
+            // Retry in the same worker if a concurrent stop() extended the deadline during drain().
+            xSemaphoreTake(h->lock, portMAX_DELAY);
+            int64_t next_deadline = h->deadline;
+            xSemaphoreGive(h->lock);
+            if (next_deadline <= deadline || !claw_lifecycle_remaining_ms(next_deadline)) {
+                break;
+            }
+            continue;
         }
-        uint32_t remaining = claw_lifecycle_remaining_ms(h->deadline);
+        uint32_t remaining = claw_lifecycle_remaining_ms(deadline);
         if (!remaining) {
             break;
         }
@@ -120,7 +154,9 @@ static void cleanup_worker(void *ctx)
     }
     xSemaphoreTake(h->lock, portMAX_DELAY);
     h->result = result;
-    h->complete = result == ESP_OK;
+    if (result == ESP_OK) {
+        h->phase = LIFECYCLE_DRAINED;
+    }
     xSemaphoreGive(h->lock);
     current_worker = NULL;
     // No owner access after this release store; kernel retires the task itself.
@@ -137,40 +173,46 @@ esp_err_t claw_lifecycle_stop(claw_lifecycle_handle_t h, uint32_t timeout_ms)
         return ESP_ERR_INVALID_STATE;
     }
     int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
-    xSemaphoreTake(h->lock, portMAX_DELAY);
-    h->open = false;
-    h->terminal = true;
-    if (h->complete) {
-        xSemaphoreGive(h->lock);
-        return ESP_OK;
-    }
-    if (!atomic_load(&h->worker_running)) {
-        h->deadline = deadline;
-        atomic_store(&h->worker_running, true);
-        static const claw_task_config_t task = {.name = "claw_shutdown",
-                                                .stack_size = SHUTDOWN_STACK_BYTES,
-                                                .priority = 5,
-                                                .core_id = tskNO_AFFINITY,
-                                                .stack_policy = CLAW_TASK_STACK_INTERNAL_ONLY
-                                               };
-        if (claw_task_create(&task, cleanup_worker, h, NULL) != pdPASS) {
-            atomic_store(&h->worker_running, false);
+    for (;;) {
+        xSemaphoreTake(h->lock, portMAX_DELAY);
+        if (h->phase == LIFECYCLE_DRAINED) {
             xSemaphoreGive(h->lock);
-            return ESP_ERR_NO_MEM;
+            return ESP_OK;
+        }
+        h->phase = LIFECYCLE_STOPPING;
+        if (!atomic_load(&h->worker_running)) {
+            h->deadline = deadline;
+            atomic_store(&h->worker_running, true);
+            static const claw_task_config_t task = {.name = "claw_shutdown",
+                                                    .stack_size = SHUTDOWN_STACK_BYTES,
+                                                    .priority = 5,
+                                                    .core_id = tskNO_AFFINITY,
+                                                    .stack_policy = CLAW_TASK_STACK_INTERNAL_ONLY
+                                                   };
+            if (claw_task_create(&task, cleanup_worker, h, NULL) != pdPASS) {
+                atomic_store(&h->worker_running, false);
+                xSemaphoreGive(h->lock);
+                return ESP_ERR_NO_MEM;
+            }
+        } else if (deadline > h->deadline) {
+            h->deadline = deadline;
+        }
+        xSemaphoreGive(h->lock);
+
+        while (atomic_load(&h->worker_running)) {
+            uint32_t remaining = claw_lifecycle_remaining_ms(deadline);
+            if (!remaining) {
+                return ESP_ERR_TIMEOUT;
+            }
+            poll_pause(remaining);
+        }
+        xSemaphoreTake(h->lock, portMAX_DELAY);
+        esp_err_t result = h->result;
+        xSemaphoreGive(h->lock);
+        if (result != ESP_ERR_TIMEOUT || claw_lifecycle_remaining_ms(deadline) == 0) {
+            return result;
         }
     }
-    xSemaphoreGive(h->lock);
-    while (atomic_load(&h->worker_running)) {
-        uint32_t remaining = claw_lifecycle_remaining_ms(deadline);
-        if (!remaining) {
-            return ESP_ERR_TIMEOUT;
-        }
-        poll_pause(remaining);
-    }
-    xSemaphoreTake(h->lock, portMAX_DELAY);
-    esp_err_t result = h->result;
-    xSemaphoreGive(h->lock);
-    return result;
 }
 
 esp_err_t claw_lifecycle_delete(claw_lifecycle_handle_t h)
@@ -179,7 +221,8 @@ esp_err_t claw_lifecycle_delete(claw_lifecycle_handle_t h)
         return ESP_OK;
     }
     xSemaphoreTake(h->lock, portMAX_DELAY);
-    bool busy = h->open || h->leases || atomic_load(&h->worker_running) || (h->terminal && !h->complete);
+    bool busy = h->leases || atomic_load(&h->worker_running) ||
+                (h->phase != LIFECYCLE_NEW && h->phase != LIFECYCLE_DRAINED);
     xSemaphoreGive(h->lock);
     if (busy) {
         return ESP_ERR_INVALID_STATE;

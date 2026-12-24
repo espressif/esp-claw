@@ -209,7 +209,7 @@ static esp_err_t dispatch_native(router_execution_t *execution, const claw_event
         }
     }
     const claw_event_router_action_context_t action = {
-        .sender_id = execution->packet->native_ingress ? execution->packet->event.sender_id : NULL,
+        .native_event = execution->packet->native_ingress ? &execution->packet->event : NULL,
         .execution = &execution->native_context, .stop_requested = native_stopped, .stop_ctx = execution,
         .complete = native_complete, .complete_ctx = execution
     };
@@ -463,7 +463,7 @@ router_execution_state_t router_execution_step(router_execution_t *execution)
             if (interrupted_error != ESP_OK && !execution->cancel_sent) {
                 execution->cancel_sent = true;
                 if (!execution->native_action) {
-                    (void)claw_lua_runtime_cancel(h->config.runtime, execution->job, &control_context);
+                    (void)claw_lua_runtime_cancel(h->config.runtime, CLAW_LUA_JOB_BY_ID, execution->job, &control_context, NULL);
                 }
             }
             return ROUTER_EXEC_WAITING;

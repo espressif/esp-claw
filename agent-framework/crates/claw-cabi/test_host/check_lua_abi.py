@@ -19,6 +19,7 @@ LAYOUTS = [
      'event_lane deadline_us event_hops'),
     ('lua_abi::LuaRequest', 'claw_lua_request_t',
      'code path args_json name exclusive timeout_ms timeout_set max_inline_result_bytes replace on_complete completion_ctx on_approval capture_output'),
+    ('lua_abi::JobState', 'claw_lua_job_state_t', 'job_id status'),
     ('lua_abi::JobSnapshot', 'claw_lua_job_snapshot_t', 'job_id status json length'),
     ('lua_abi::ToolRoute', 'claw_agent_tool_route_t', 'channel chat_id correlation_id request_id'),
     ('abi::ClawAgentConfig', 'claw_agent_config_t',
@@ -35,6 +36,10 @@ def main():
     for name in ('CLAW_APPROVAL_DENY', 'CLAW_APPROVAL_ASK'):
         rust += [f'println!("{name} {{}}", lua_abi::{name});']
         c += [f'printf("{name} %d\\n", (int){name});']
+    rust.append('println!("JOB_DONE {}", lua_abi::JOB_DONE);')
+    c.append('printf("JOB_DONE %d\\n", (int)CLAW_LUA_JOB_DONE);')
+    rust.append('println!("job selector {} {} {}", size_of::<lua_abi::JobSelector>(), lua_abi::JobSelector::Id as i32, lua_abi::JobSelector::Name as i32);')
+    c.append('printf("job selector %zu %d %d\\n", sizeof(claw_lua_job_selector_t), CLAW_LUA_JOB_BY_ID, CLAW_LUA_JOB_BY_NAME);')
     for rust_type, c_type, fields in LAYOUTS:
         rust += [f'println!("{c_type} {{}} {{}}", size_of::<{rust_type}>(), align_of::<{rust_type}>());']
         c += [f'printf("{c_type} %zu %zu\\n", sizeof({c_type}), _Alignof({c_type}));']

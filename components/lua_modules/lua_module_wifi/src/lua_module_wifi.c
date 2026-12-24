@@ -230,11 +230,11 @@ static int wifi_apply_error(lua_State *L, esp_err_t err)
 {
     switch (err) {
     case ESP_ERR_WIFI_PASSWORD:
-        return claw_lua_module_error(L, "auth_failed", "authentication failed; the previous Wi-Fi settings are restored");
+        return claw_lua_module_error(L, "auth_failed", "authentication failed. Check wifi.status() for the current network");
     case ESP_ERR_WIFI_SSID:
-        return claw_lua_module_error(L, "not_found", "network not found; the previous Wi-Fi settings are restored");
+        return claw_lua_module_error(L, "not_found", "network not found. Check wifi.status() for the current network");
     case ESP_ERR_TIMEOUT:
-        return claw_lua_module_error(L, "timeout", "no IP address in time; the previous Wi-Fi settings are restored");
+        return claw_lua_module_error(L, "timeout", "no IP address in time. Check wifi.status() for the current network");
     default:
         return claw_lua_module_error(L, "failed", esp_err_to_name(err));
     }

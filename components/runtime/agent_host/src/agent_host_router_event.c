@@ -91,15 +91,30 @@ static char *permission_message(const claw_agent_input_requested_event_t *reques
     return message;
 }
 
-static esp_err_t translate(const agent_host_event_t *view, agent_host_router_event_t *routed, cJSON *payload)
+static const char *routed_kind_name(claw_agent_event_kind_t kind)
+{
+    switch (kind) {
+    case CLAW_AGENT_EVENT_KIND_TURN_STARTED:      return "turn_started";
+    case CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED:   return "input_requested";
+    case CLAW_AGENT_EVENT_KIND_OUTPUT_END:        return "output";
+    case CLAW_AGENT_EVENT_KIND_TOOL_CALL:         return "tool_call";
+    case CLAW_AGENT_EVENT_KIND_ITERATION_STARTED: return "iteration_started";
+    case CLAW_AGENT_EVENT_KIND_TURN_ENDED:        return "turn_ended";
+    case CLAW_AGENT_EVENT_KIND_ERROR:             return "error";
+    case CLAW_AGENT_EVENT_KIND_CLOSED:            return "closed";
+    case CLAW_AGENT_EVENT_KIND_USAGE:             return "usage";
+    default:                                      return NULL;
+    }
+}
+
+static esp_err_t translate(const agent_host_event_t *view, const char *kind, agent_host_router_event_t *routed, cJSON *payload)
 {
     const claw_agent_event_t *raw = view->event;
     claw_event_t *event = &routed->event;
-    const char *kind = NULL, *type = "agent_event", *content = NULL;
+    const char *type = "agent_event", *content = NULL;
     bool ok = true;
     switch (raw->kind) {
     case CLAW_AGENT_EVENT_KIND_TURN_STARTED:
-        kind = "turn_started";
         ok = add_counter(payload, "turn_id", raw->data.turn_started.turn_id) &&
              add_counter(payload, "source_turn_id", raw->data.turn_started.source_turn_id) &&
              add_string(payload, "origin",
@@ -111,7 +126,6 @@ static esp_err_t translate(const agent_host_event_t *view, agent_host_router_eve
         if (!r->request_id || (!operation && r->kind != CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL)) {
             return ESP_ERR_INVALID_ARG;
         }
-        kind = "input_requested";
         type = "out_message";
         content = "input_request";
         routed->text = operation ? operation_message(view, &r->tool_call) : permission_message(r);
@@ -124,14 +138,12 @@ static esp_err_t translate(const agent_host_event_t *view, agent_host_router_eve
         break;
     }
     case CLAW_AGENT_EVENT_KIND_OUTPUT_END:
-        kind = "output";
         type = "out_message";
         content = "text";
         event->text = (char *)view->text;
         ok = add_counter(payload, "turn_id", view->turn_id);
         break;
     case CLAW_AGENT_EVENT_KIND_TOOL_CALL:
-        kind = "tool_call";
         type = "agent_stage";
         event->text = "Tool completed";
         ok = add_string(payload, "tool_call_id", raw->data.tool_call.id) &&
@@ -139,24 +151,19 @@ static esp_err_t translate(const agent_host_event_t *view, agent_host_router_eve
              add_string(payload, "arguments_json", raw->data.tool_call.arguments_json);
         break;
     case CLAW_AGENT_EVENT_KIND_ITERATION_STARTED:
-        kind = "iteration_started";
         ok = add_counter(payload, "iteration_id", raw->data.iteration.iteration_id);
         break;
     case CLAW_AGENT_EVENT_KIND_TURN_ENDED:
-        kind = "turn_ended";
         ok = add_counter(payload, "turn_id", raw->data.turn_ended.turn_id);
         break;
     case CLAW_AGENT_EVENT_KIND_ERROR:
-        kind = "error";
         type = "out_message";
         event->text = raw->data.error.message ? raw->data.error.message : "Agent request failed";
         ok = add_string(payload, "message", event->text);
         break;
     case CLAW_AGENT_EVENT_KIND_CLOSED:
-        kind = "closed";
         break;
     case CLAW_AGENT_EVENT_KIND_USAGE: {
-        kind = "usage";
         const claw_agent_usage_event_t *u = &raw->data.usage;
 #define USAGE(field)                                                                                                   \
 (u->field == UINT64_MAX ? cJSON_AddNullToObject(payload, #field) != NULL : add_counter(payload, #field, u->field))
@@ -207,12 +214,15 @@ esp_err_t agent_host_router_event_create(const agent_host_event_t *view, agent_h
         return ESP_ERR_INVALID_ARG;
     }
     *out = NULL;
-    if (view->kind != AGENT_HOST_STREAM || !view->event) {
+    // Skip heap allocations for streaming fragments and other unrouted events.
+    const char *kind = (view->kind == AGENT_HOST_STREAM && view->event)
+                       ? routed_kind_name(view->event->kind) : NULL;
+    if (!kind) {
         return ESP_ERR_NOT_SUPPORTED;
     }
     agent_host_router_event_t *routed = calloc(1, sizeof(*routed));
     cJSON *payload = cJSON_CreateObject();
-    esp_err_t err = routed && payload ? translate(view, routed, payload) : ESP_ERR_NO_MEM;
+    esp_err_t err = routed && payload ? translate(view, kind, routed, payload) : ESP_ERR_NO_MEM;
     if (err == ESP_OK) {
         err = fill_header(view, &routed->event);
     }

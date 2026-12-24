@@ -32,11 +32,27 @@ menu "Display service"
             GPIO connected to the panel TE (tearing effect) output for RAW mode
             scan synchronization via PCNT. Set to -1 to disable.
 
-    config DISPLAY_SERVICE_YIELD_FLUSH_WAIT
-        bool "Yield CPU while waiting for LVGL flush completion"
-        default n
-        help
-            Sleep for one tick between LVGL flush completion checks instead of
-            busy-polling display->flushing when the display object resides in PSRAM.
+    choice DISPLAY_SERVICE_FLUSH_WAIT_MODE
+        prompt "LVGL flush completion wait strategy"
+        default DISPLAY_SERVICE_FLUSH_WAIT_POLL
+
+        config DISPLAY_SERVICE_FLUSH_WAIT_POLL
+            bool "Busy-poll display->flushing (LVGL default)"
+            help
+                Use LVGL's default busy-polling loop while waiting for flush completion.
+
+        config DISPLAY_SERVICE_FLUSH_WAIT_YIELD
+            bool "Yield CPU while waiting for LVGL flush completion"
+            help
+                Sleep for one tick between LVGL flush completion checks instead of
+                busy-polling display->flushing when the display object resides in PSRAM.
+
+        config DISPLAY_SERVICE_FLUSH_WAIT_SIGNAL
+            bool "Wake LVGL on panel IO DMA completion semaphore"
+            help
+                Replace LVGL flush polling/yielding with a binary semaphore signaled
+                from the panel IO on_color_trans_done ISR on SPI/I80/PARLIO panels.
+                RGB and DSI panels keep the adapter's default callbacks.
+    endchoice
 
 endmenu

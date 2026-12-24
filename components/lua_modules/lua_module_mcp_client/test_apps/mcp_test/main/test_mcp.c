@@ -73,7 +73,7 @@ static void submit(const char *code, claw_lua_job_id_t id)
 static void wait_job(const claw_lua_job_id_t id, claw_lua_job_status_t status, const char *fragment)
 {
     claw_lua_job_snapshot_t result = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, id, &s_context, MCP_JOB_TIMEOUT_MS, &result));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, MCP_JOB_TIMEOUT_MS, &result));
     const char *json = result.json ? result.json : "";
     TEST_ASSERT_EQUAL_MESSAGE(status, result.status, json);
     TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json, fragment), json);
@@ -153,7 +153,7 @@ TEST_CASE("mcp bounds in-flight requests by timeout and cancellation", "[mcp]")
     TEST_ASSERT_EQUAL(0, mcp_http_fake_active());
 
     start_held_request("return require('mcp_client').list_tools({server_url='" MCP_SERVER "'})", id);
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_runtime, id, &s_context));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, NULL));
     mcp_http_fake_pause(false);
     wait_job(id, CLAW_LUA_JOB_STOPPED, "");
     TEST_ASSERT_EQUAL(0, mcp_http_fake_active());

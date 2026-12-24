@@ -113,7 +113,8 @@ static int probe_delay(lua_State *L)
 static int probe_logs(lua_State *L)
 {
     char *logs = NULL;
-    esp_err_t err = claw_lua_runtime_tail(claw_lua_runtime_from_state(L), luaL_checkstring(L, 1), claw_lua_runtime_context(L), 0,
+    esp_err_t err = claw_lua_runtime_tail(claw_lua_runtime_from_state(L), CLAW_LUA_JOB_BY_ID, luaL_checkstring(L, 1),
+                                          claw_lua_runtime_context(L), 0,
                                           LVGL_LOG_BYTES, &logs);
     if (err != ESP_OK) {
         return luaL_error(L, "cannot read job logs: %s", esp_err_to_name(err));
@@ -211,7 +212,7 @@ static void submit(const claw_lua_request_t *request, const claw_execution_conte
 static claw_lua_job_status_t wait_job(const char *label, const claw_lua_job_id_t id, const claw_execution_context_t *context)
 {
     claw_lua_job_snapshot_t snapshot;
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, id, context, LVGL_JOB_TIMEOUT_MS + LVGL_WAIT_SLACK_MS, &snapshot));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, CLAW_LUA_JOB_BY_ID, id, context, LVGL_JOB_TIMEOUT_MS + LVGL_WAIT_SLACK_MS, &snapshot));
     claw_lua_job_status_t status = snapshot.status;
     if (status != CLAW_LUA_JOB_DONE) {
         printf("%s: %s\n", label, snapshot.json);

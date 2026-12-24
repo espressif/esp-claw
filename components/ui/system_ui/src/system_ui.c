@@ -322,6 +322,7 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
     s_ui.request_theme = scenes && config ? config->request_theme : NULL;
     s_ui.theme_ctx = config ? config->theme_ctx : NULL;
     s_ui.theme_cursor[0] = '\0';
+    s_ui.language = config ? config->language : SYSTEM_UI_LANGUAGE_EN;
     system_ui_create_font_locked(config && config->font_path ? config->font_path : SYSTEM_UI_DEFAULT_FONT_PATH,
                                  config ? config->font_size : SYSTEM_UI_DEFAULT_FONT_SIZE);
     ret = system_ui_create_home_locked();

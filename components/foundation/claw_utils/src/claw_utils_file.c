@@ -7,6 +7,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -276,40 +277,120 @@ FILE *claw_utils_file_create_exclusive(const char *path)
     return file;
 }
 
-static esp_err_t remove_tree(const char *path, unsigned depth, unsigned max_depth)
+/* Walk a directory tree iteratively with at most one open DIR handle at a time. */
+static esp_err_t remove_tree(const char *root, unsigned max_depth, bool keep_directory)
 {
+    size_t root_len = strlen(root);
+    while (root_len > 1 && root[root_len - 1] == '/') {
+        --root_len;
+    }
+    char *path = malloc(root_len + 1);
+    if (!path) {
+        return ESP_ERR_NO_MEM;
+    }
+    memcpy(path, root, root_len);
+    path[root_len] = '\0';
+
     struct stat st;
     if (file_stat(path, &st)) {
-        return errno == ENOENT ? ESP_OK : ESP_FAIL;
+        esp_err_t err = errno == ENOENT ? ESP_OK : ESP_FAIL;
+        free(path);
+        return err;
     }
     if (!S_ISDIR(st.st_mode)) {
-        return unlink(path) ? ESP_FAIL : ESP_OK;
+        esp_err_t err = keep_directory ? ESP_ERR_INVALID_STATE : (unlink(path) ? ESP_FAIL : ESP_OK);
+        free(path);
+        return err;
     }
-    if (depth > max_depth) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-    DIR *dir = opendir(path);
-    if (!dir) {
-        return ESP_FAIL;
-    }
+
+    size_t capacity = root_len + 1;
+    unsigned depth = 0;
+    bool skip_stat = true;
     esp_err_t err = ESP_OK;
-    struct dirent *item;
-    while (err == ESP_OK && (item = readdir(dir))) {
-        if (!strcmp(item->d_name, ".") || !strcmp(item->d_name, "..")) {
-            continue;
-        }
-        char *child = NULL;
-        if (asprintf(&child, "%s/%s", path, item->d_name) < 0) {
-            err = ESP_ERR_NO_MEM;
+    while (err == ESP_OK) {
+        if (!skip_stat && file_stat(path, &st)) {
+            if (errno != ENOENT) {
+                err = ESP_FAIL;
+                break;
+            }
+        } else if (!skip_stat && !S_ISDIR(st.st_mode)) {
+            if (unlink(path) != 0) {
+                err = ESP_FAIL;
+                break;
+            }
         } else {
-            err = remove_tree(child, depth + 1, max_depth);
-            free(child);
+            skip_stat = false;
+            if (depth > max_depth) {
+                err = ESP_ERR_INVALID_SIZE;
+                break;
+            }
+            DIR *dir = opendir(path);
+            if (!dir) {
+                if (errno != ENOENT) {
+                    err = ESP_FAIL;
+                    break;
+                }
+            } else {
+                struct dirent *item;
+                do {
+                    errno = 0;
+                    item = readdir(dir);
+                } while (item && (!strcmp(item->d_name, ".") || !strcmp(item->d_name, "..")));
+                bool descend = item != NULL;
+                int read_errno = errno;
+                if (descend) {
+                    size_t parent_len = strlen(path);
+                    size_t name_len = strlen(item->d_name);
+                    size_t needed = parent_len + name_len + 2;
+                    if (needed > capacity) {
+                        char *grown = realloc(path, needed);
+                        if (!grown) {
+                            (void)closedir(dir);
+                            err = ESP_ERR_NO_MEM;
+                            break;
+                        }
+                        path = grown;
+                        capacity = needed;
+                    }
+                    bool need_slash = parent_len > 0 && path[parent_len - 1] != '/';
+                    if (need_slash) {
+                        path[parent_len++] = '/';
+                    }
+                    memcpy(path + parent_len, item->d_name, name_len + 1);
+                    if (closedir(dir) != 0) {
+                        err = ESP_FAIL;
+                        break;
+                    }
+                    ++depth;
+                    continue;
+                }
+                if (closedir(dir) != 0 || read_errno != 0) {
+                    err = ESP_FAIL;
+                    break;
+                }
+                if (!(depth == 0 && keep_directory) && rmdir(path) != 0) {
+                    err = ESP_FAIL;
+                    break;
+                }
+            }
         }
+        skip_stat = false;
+        if (depth == 0) {
+            break;
+        }
+        char *slash = strrchr(path, '/');
+        if (!slash) {
+            break;
+        }
+        if (slash == path) {
+            slash[1] = '\0';
+        } else {
+            *slash = '\0';
+        }
+        --depth;
     }
-    closedir(dir);
-    if (err == ESP_OK && rmdir(path)) {
-        err = ESP_FAIL;
-    }
+    free(path);
+    path = NULL;
     return err;
 }
 
@@ -318,5 +399,13 @@ esp_err_t claw_utils_file_remove_tree(const char *path, unsigned max_depth)
     if (!path || !path[0]) {
         return ESP_ERR_INVALID_ARG;
     }
-    return remove_tree(path, 0, max_depth);
+    return remove_tree(path, max_depth, false);
+}
+
+esp_err_t claw_utils_file_clear_directory(const char *path, unsigned max_depth)
+{
+    if (!path || !path[0]) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return remove_tree(path, max_depth, true);
 }

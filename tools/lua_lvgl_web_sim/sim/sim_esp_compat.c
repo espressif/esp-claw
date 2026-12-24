@@ -574,11 +574,14 @@ const char *claw_lua_runtime_job_id(lua_State *L)
     return "sim0001";
 }
 
-esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t runtime, const char *id_or_name,
-                                  const claw_execution_context_t *context)
+esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t runtime, claw_lua_job_selector_t kind, const char *key,
+                                  const claw_execution_context_t *context, claw_lua_job_snapshot_t *out_snapshot)
 {
-    (void)runtime; (void)context;
-    if (!id_or_name || !id_or_name[0]) return ESP_ERR_INVALID_ARG;
+    (void)runtime; (void)kind; (void)context;
+    if (!key || !key[0]) return ESP_ERR_INVALID_ARG;
+    if (out_snapshot) {
+        memset(out_snapshot, 0, sizeof(*out_snapshot));
+    }
     EM_ASM({ Module.__stopRequested = true; });
     return ESP_OK;
 }

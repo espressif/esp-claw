@@ -320,12 +320,12 @@ static int lua_driver_rmt_tx_new(lua_State *L)
 
     int gpio_num = (int)claw_lua_hw_opt_int_field(L, 1, "gpio", -1, 0, SOC_GPIO_PIN_COUNT - 1);
     uint32_t resolution_hz = (uint32_t)claw_lua_hw_opt_int_field(
-                                 L, 1, "resolution_hz", LUA_DRIVER_RMT_DEFAULT_RESOLUTION_HZ, 1, UINT32_MAX);
+                                 L, 1, "resolution_hz", LUA_DRIVER_RMT_DEFAULT_RESOLUTION_HZ, 1, INT32_MAX);
     int mem_block_symbols = (int)claw_lua_hw_opt_int_field(
                                 L, 1, "mem_block_symbols", LUA_DRIVER_RMT_DEFAULT_TX_MEM_SYMBOLS, 1, INT32_MAX);
     int trans_queue_depth = (int)claw_lua_hw_opt_int_field(
                                 L, 1, "trans_queue_depth", LUA_DRIVER_RMT_DEFAULT_TX_QUEUE_DEPTH, 1, INT32_MAX);
-    uint32_t carrier_hz = (uint32_t)claw_lua_hw_opt_int_field(L, 1, "carrier_hz", 0, 0, UINT32_MAX);
+    uint32_t carrier_hz = (uint32_t)claw_lua_hw_opt_int_field(L, 1, "carrier_hz", 0, 0, INT32_MAX);
     float carrier_duty = (float)claw_lua_hw_opt_finite_range(L, 1, "carrier_duty", 0.33, 0.0, 1.0);
     bool invert_out = claw_lua_hw_opt_bool_field(L, 1, "invert_out", false);
     bool with_dma = claw_lua_hw_opt_bool_field(L, 1, "with_dma", false);
@@ -434,18 +434,18 @@ static int lua_driver_rmt_rx_new(lua_State *L)
 
     int gpio_num = (int)claw_lua_hw_opt_int_field(L, 1, "gpio", -1, 0, SOC_GPIO_PIN_COUNT - 1);
     uint32_t resolution_hz = (uint32_t)claw_lua_hw_opt_int_field(
-                                 L, 1, "resolution_hz", LUA_DRIVER_RMT_DEFAULT_RESOLUTION_HZ, 1, UINT32_MAX);
+                                 L, 1, "resolution_hz", LUA_DRIVER_RMT_DEFAULT_RESOLUTION_HZ, 1, INT32_MAX);
     int mem_block_symbols = (int)claw_lua_hw_opt_int_field(
                                 L, 1, "mem_block_symbols", LUA_DRIVER_RMT_DEFAULT_RX_MEM_SYMBOLS, 1, INT32_MAX);
     int max_symbols = (int)claw_lua_hw_opt_int_field(
                           L, 1, "max_symbols", LUA_DRIVER_RMT_DEFAULT_RX_MAX_SYMBOLS, 1, LUA_DRIVER_RMT_MAX_SYMBOLS);
     uint32_t min_ns = (uint32_t)claw_lua_hw_opt_int_field(
-                          L, 1, "signal_range_min_ns", LUA_DRIVER_RMT_DEFAULT_RX_MIN_NS, 0, UINT32_MAX);
+                          L, 1, "signal_range_min_ns", LUA_DRIVER_RMT_DEFAULT_RX_MIN_NS, 0, INT32_MAX);
     uint32_t max_ns = (uint32_t)claw_lua_hw_opt_int_field(
-                          L, 1, "signal_range_max_ns", LUA_DRIVER_RMT_DEFAULT_RX_MAX_NS, 0, UINT32_MAX);
+                          L, 1, "signal_range_max_ns", LUA_DRIVER_RMT_DEFAULT_RX_MAX_NS, 0, INT32_MAX);
     bool invert_in = claw_lua_hw_opt_bool_field(L, 1, "invert_in", false);
     bool with_dma = claw_lua_hw_opt_bool_field(L, 1, "with_dma", false);
-    uint32_t carrier_hz = (uint32_t)claw_lua_hw_opt_int_field(L, 1, "carrier_hz", 0, 0, UINT32_MAX);
+    uint32_t carrier_hz = (uint32_t)claw_lua_hw_opt_int_field(L, 1, "carrier_hz", 0, 0, INT32_MAX);
     float carrier_duty = (float)claw_lua_hw_opt_finite_range(L, 1, "carrier_duty", 0.33, 0.0, 1.0);
 
     if (gpio_num < 0 || !GPIO_IS_VALID_GPIO(gpio_num)) {

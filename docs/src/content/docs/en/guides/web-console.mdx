@@ -68,7 +68,7 @@ Settings save per component and report their actual apply state; features compil
 
 ### Basic Settings
 
-- **Wi‑Fi** <LiveBadge />: configure target STA SSID and password (blank for open networks); chips other than ESP32-C5 support 2.4 GHz only. Changing Wi‑Fi may briefly disconnect the page; a 20-second connection test rolls back on failure.
+- **Wi‑Fi** <LiveBadge />: enter the network name and password (leave blank for open networks). Only ESP32-C5 supports networks beyond 2.4 GHz. During initial setup, the device saves credentials before connecting and retries automatically on failure. When changing a saved network, it restores the previous settings if it cannot get an IP address within 20 seconds. If your phone closes the setup window, reconnect to the hotspot or open the console over the LAN and check **Basic Settings**. Basic Settings shows the current connection separately from the reason the last change failed.
 - **SoftAP** <LiveBadge />: customize SoftAP SSID and password (minimum 8 characters, or blank for open); **enabling auto-disable after Wi‑Fi connects is strongly recommended**.
 - **Timezone** <LiveBadge />: uses POSIX TZ strings (e.g., `CST-8` for Beijing/Hong Kong/Singapore; see [zones.csv](https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv)), controlling Schedule triggers and LLM time awareness.
 

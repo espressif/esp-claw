@@ -17,6 +17,7 @@ Build LVGL widget interfaces through `local lvgl = require("lvgl")`.
 | `lvgl.checkbox(p, opts?)`, `lvgl.switch(p, opts?)`, `lvgl.dropdown(p, opts?)`, `lvgl.roller(p, opts?)` | Create boolean and option selector widgets. |
 | `lvgl.keyboard(p, opts?)`, `lvgl.textarea(p, opts?)`, `lvgl.list(p, opts?)`, `lvgl.table(p, opts?)` | Create keyboard, text input, list, and table widgets. |
 | `lvgl.image(p, opts?)`, `lvgl.line(p, opts?)`, `lvgl.spinner(p, opts?)`, `lvgl.eaf(p, opts?)` | Create image, line, spinner, and EAF animation widgets. |
+| `lvgl.qrcode(p, opts)` | Create a QR code widget (`data`, optional `size`, `dark_color`, `light_color`, `quiet_zone`). Requires `LV_USE_QRCODE`. |
 | `lvgl.buttonmatrix(p, opts?)`, `lvgl.calendar(p, opts?)`, `lvgl.canvas(p, opts?)`, `lvgl.chart(p, opts?)` | Create matrix, calendar, canvas, and chart widgets. |
 | `lvgl.imagebutton(p, opts?)`, `lvgl.led(p, opts?)`, `lvgl.menu(p, opts?)`, `lvgl.msgbox(p_or_nil, opts?)` | Create interactive image button, LED, menu, and modal widgets. |
 | `lvgl.spangroup(p, opts?)`, `lvgl.spinbox(p, opts?)`, `lvgl.tabview(p, opts?)`, `lvgl.tileview(p, opts?)`, `lvgl.window(p, opts?)` | Create rich-text, numeric spinbox, tab, tile, and window widgets. |
@@ -40,6 +41,7 @@ Build LVGL widget interfaces through `local lvgl = require("lvgl")`.
 ## Core Rules
 
 - Import with `local lvgl = require("lvgl")` and call `lvgl.init([opts])` before creating screens, styles, or widgets.
+- `lvgl.init({bg_color = "#092D38"})` sets the initial screen's opaque background before its first refresh. Use `"#RRGGBB"` or an integer from `0` to `0xFFFFFF`. Omit it to keep the theme default. Screens created later have their own styles.
 - All widget, style, font, span, and event handles become invalid after deletion or `lvgl.deinit()`; clean up UI state with `<close>` or `pcall`.
 - Only one Lua script can own LVGL at a time. `display.open(...)` cannot run concurrently with LVGL, while `display.OffscreenCanvas` works alongside LVGL via `image:set_pixels(canvas)`.
 - Call `lvgl.run([opts])` or `lvgl.process_events([timeout_ms, max_events])` so queued widget events and animation `on_complete` callbacks execute.
@@ -161,6 +163,7 @@ Colors accept a `0xRRGGBB` integer, `"#RRGGBB"`, or (for style color properties 
 - `lvgl.image(p, { src?, rotation?, scale?, pivot?, inner_align?, antialias?, ... })`: `set_pixels(canvas_or_frame, rect?)`, `set_pivot(x, y)`, `set_rotation(deg10)`, `set_scale(s)`, `set_scale_x(s)`, `set_scale_y(s)`, `set_antialias(b)`, `set_inner_align(mode)`.
   - `set_pixels` copies a `display.OffscreenCanvas` or an `image.frame` in RGB565 (`RGBP`), BGR888 (`BGR3`), RGB888 (`RGB3`) or RGBA8888 (`RGBA`) format. It preserves the alpha channel of a transparent PNG. Convert other frames first, e.g. `local pixels <close> = image.convert(frame, image.RGB565)`.
 - `lvgl.line(p, { points, y_invert?, ... })`: `set_points({ {x=.., y=..}, ... })`.
+- `lvgl.qrcode(p, { data, size?, dark_color?, light_color?, quiet_zone?, ... })`: renders a square QR code (`size` in `32..1024` px, default `LV_DPI_DEF`; `quiet_zone` defaults to `true`); update in place with `qr:set_data(data)`.
 - `lvgl.list`, `lvgl.table`, `lvgl.canvas`, `lvgl.chart`, `lvgl.calendar`, `lvgl.buttonmatrix`, `lvgl.imagebutton` (`set_button_state`), `lvgl.led` (`color`, `brightness`, `lit`; `turn_on`, `turn_off`, `toggle`), `lvgl.menu`, `lvgl.msgbox`, `lvgl.spangroup`, `lvgl.spinbox`, `lvgl.tabview`, `lvgl.tileview`, `lvgl.window`, `lvgl.eaf` (`src` or `src_data` binary bytes, `loop_count`, `loop_enabled`, `frame_delay`).
 
 ## Diagnostics & Inspection

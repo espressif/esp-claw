@@ -312,7 +312,7 @@ static int watch_result(lua_State *L)
         return claw_lua_module_error(L, "pending", "job is active");
     }
     claw_lua_job_snapshot_t snapshot;
-    esp_err_t err = claw_lua_runtime_get(claw_lua_runtime_from_state(L), w->id, claw_lua_runtime_context(L), &snapshot);
+    esp_err_t err = claw_lua_runtime_get(claw_lua_runtime_from_state(L), CLAW_LUA_JOB_BY_ID, w->id, claw_lua_runtime_context(L), &snapshot);
     if (err != ESP_OK) {
         return failure(L, err);
     }

@@ -134,7 +134,8 @@ static int probe_start(lua_State *L)
 
 static int probe_cancel(lua_State *L)
 {
-    esp_err_t err = claw_lua_runtime_cancel(claw_lua_runtime_from_state(L), luaL_checkstring(L, 1), claw_lua_runtime_context(L));
+    esp_err_t err = claw_lua_runtime_cancel(claw_lua_runtime_from_state(L), CLAW_LUA_JOB_BY_ID, luaL_checkstring(L, 1),
+                                            claw_lua_runtime_context(L), NULL);
     if (err != ESP_OK) {
         return luaL_error(L, "cancel rejected: %d", err);
     }
@@ -382,12 +383,12 @@ static claw_lua_runtime_handle_t fixture_start(void)
     return s_fx.runtime;
 }
 
-static char *wait_job(claw_lua_runtime_handle_t runtime, const char *id, const claw_execution_context_t *context,
-                      claw_lua_job_status_t expected)
+static char *wait_job_by(claw_lua_runtime_handle_t runtime, claw_lua_job_selector_t kind, const char *key,
+                         const claw_execution_context_t *context, claw_lua_job_status_t expected)
 {
     for (unsigned i = 0; i < RUNTIME_WAIT_POLLS; ++i) {
         claw_lua_job_snapshot_t snapshot;
-        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_get(runtime, id, context, &snapshot));
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_get(runtime, kind, key, context, &snapshot));
         if (claw_lua_job_status_terminal(snapshot.status)) {
             TEST_ASSERT_EQUAL_MESSAGE(expected, snapshot.status, snapshot.json);
             return snapshot.json;
@@ -397,6 +398,12 @@ static char *wait_job(claw_lua_runtime_handle_t runtime, const char *id, const c
     }
     TEST_FAIL_MESSAGE("job did not complete");
     return NULL;
+}
+
+static char *wait_job(claw_lua_runtime_handle_t runtime, const char *id, const claw_execution_context_t *context,
+                      claw_lua_job_status_t expected)
+{
+    return wait_job_by(runtime, CLAW_LUA_JOB_BY_ID, id, context, expected);
 }
 
 static esp_err_t submit_when_free(claw_lua_runtime_handle_t runtime, const claw_lua_request_t *request,
@@ -456,7 +463,7 @@ static void run_captured(claw_lua_runtime_handle_t runtime, const claw_lua_reque
 static char *tail(claw_lua_runtime_handle_t runtime, const char *id, uint64_t since, size_t bytes)
 {
     char *text = NULL;
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_tail(runtime, id, &s_context, since, bytes, &text));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_tail(runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, since, bytes, &text));
     return text;
 }
 
@@ -474,14 +481,14 @@ static void completed(const char *id, claw_lua_job_status_t status, void *ctx)
     assert(status == probe->expected);
     assert(atomic_load(&s_cleanup_count) > 0); // VM cleanup precedes completion.
     claw_lua_job_snapshot_t snapshot;
-    assert(claw_lua_runtime_get(probe->runtime, id, &s_context, &snapshot) == ESP_OK);
+    assert(claw_lua_runtime_get(probe->runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, &snapshot) == ESP_OK);
     assert(snapshot.status == status);
     probe->json = snapshot.json; // Snapshot has its own native allocation.
     claw_lua_job_id_t replacement_id;
     const claw_lua_request_t replacement = {.code = "return true", .exclusive = "completion-probe", .replace = true};
     // The completed record stays active/pinned during callbacks; replacement must not reopen it.
     assert(claw_lua_runtime_submit(probe->runtime, &replacement, &s_context, replacement_id) == CLAW_LUA_ERR_BUSY);
-    assert(claw_lua_runtime_get(probe->runtime, id, &s_context, &snapshot) == ESP_OK);
+    assert(claw_lua_runtime_get(probe->runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, &snapshot) == ESP_OK);
     assert(snapshot.status == status);
     claw_lua_runtime_snapshot_free(&snapshot);
     atomic_fetch_add(&probe->count, 1);
@@ -516,7 +523,7 @@ TEST_CASE("runtime completion callbacks observe pinned terminal records", "[runt
         }
         TEST_ASSERT_EQUAL(ESP_OK, submitted);
         if (cases[i].status == CLAW_LUA_JOB_STOPPED) {
-            TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, id, &s_context));
+            TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, NULL));
         }
         for (unsigned n = 0; n < RUNTIME_WAIT_POLLS && atomic_load(&probe.count) <= i; n++) {
             vTaskDelay(RUNTIME_POLL_TICKS);
@@ -646,14 +653,14 @@ TEST_CASE("approval policy belongs to the host and cannot be elevated by a child
 
     request.code = "return require('probe').start([[return require('probe').risky()]],'detached')";
     free(submit_wait(runtime, &request, &s_context, CLAW_LUA_JOB_DONE));
-    char *json = wait_job(runtime, "detached", &s_context, CLAW_LUA_JOB_FAILED);
+    char *json = wait_job_by(runtime, CLAW_LUA_JOB_BY_NAME, "detached", &s_context, CLAW_LUA_JOB_FAILED);
     TEST_ASSERT_NOT_NULL_MESSAGE(strstr(json, "approval_denied"), json);
     free(json);
     json = NULL;
     TEST_ASSERT_EQUAL(0, atomic_load(&probe.polls));
     request.code = "return require('probe').start([[return require('probe').risky()]],'trusted')";
     free(submit_wait(runtime, &request, &service, CLAW_LUA_JOB_DONE));
-    free(wait_job(runtime, "trusted", &service, CLAW_LUA_JOB_DONE));
+    free(wait_job_by(runtime, CLAW_LUA_JOB_BY_NAME, "trusted", &service, CLAW_LUA_JOB_DONE));
 }
 
 TEST_CASE("approval pauses the original VM, binds one operation and propagates nested denials", "[runtime]")
@@ -690,7 +697,7 @@ TEST_CASE("approval withdraws pending requests on cancellation and timeout", "[r
         vTaskDelay(RUNTIME_POLL_TICKS);
     }
     TEST_ASSERT_TRUE(atomic_load(&probe.polls));
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, id, &s_context));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, NULL));
     free(wait_job(runtime, id, &s_context, CLAW_LUA_JOB_STOPPED));
     TEST_ASSERT_TRUE(atomic_load(&probe.withdrawn));
     atomic_store(&probe.withdrawn, false);
@@ -796,8 +803,8 @@ TEST_CASE("runtime large results outlive job eviction, stay scoped and expire", 
     TEST_ASSERT_NOT_NULL(strstr(text, "\"log_truncated\":true"));
     free(text);
     claw_lua_job_snapshot_t snapshot;
-    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_lua_runtime_get(runtime, id, &s_other, &snapshot));
-    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_lua_runtime_cancel(runtime, id, &s_other));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_lua_runtime_get(runtime, CLAW_LUA_JOB_BY_ID, id, &s_other, &snapshot));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_lua_runtime_cancel(runtime, CLAW_LUA_JOB_BY_ID, id, &s_other, NULL));
 
     for (unsigned i = 0; i < 12; ++i) {
         run_expect(runtime, &s_context, "return true", CLAW_LUA_JOB_DONE, NULL);
@@ -810,6 +817,38 @@ TEST_CASE("runtime large results outlive job eviction, stay scoped and expire", 
     run_expect(runtime, &s_context, "return string.rep('y',30000)", CLAW_LUA_JOB_DONE, NULL);
     TEST_ASSERT_NOT_EQUAL(0, access(result_path, F_OK));
     free(result_path);
+}
+
+TEST_CASE("scoped job selection distinguishes names from IDs across history eviction", "[runtime]")
+{
+    claw_lua_runtime_handle_t runtime = fixture_start();
+    claw_lua_job_id_t first, second;
+    const claw_lua_request_t initial = {.code = "return 1", .name = "first"};
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &initial, &s_context, first));
+    free(wait_job(runtime, first, &s_context, CLAW_LUA_JOB_DONE));
+    const claw_lua_request_t named = {
+        .code = "while true do require('probe').block() end", .name = first, .timeout_set = true
+    };
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &named, &s_context, second));
+    claw_lua_job_state_t state;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_job_state(runtime, CLAW_LUA_JOB_BY_ID, first, &s_context, &state));
+    TEST_ASSERT_EQUAL_STRING(first, state.job_id);
+    TEST_ASSERT_EQUAL(CLAW_LUA_JOB_DONE, state.status);
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_lua_runtime_job_state(runtime, CLAW_LUA_JOB_BY_NAME, first, &s_other, &state));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_job_state(runtime, CLAW_LUA_JOB_BY_NAME, first, &s_context, &state));
+    TEST_ASSERT_EQUAL_STRING(second, state.job_id);
+
+    for (size_t i = 0; i < s_fx.config.max_jobs; ++i) {
+        free(run(runtime, &s_context, "return true", CLAW_LUA_JOB_DONE));
+    }
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_lua_runtime_cancel(runtime, CLAW_LUA_JOB_BY_ID, first, &s_context, NULL));
+    claw_lua_job_snapshot_t snap;
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, claw_lua_runtime_wait(runtime, CLAW_LUA_JOB_BY_ID, first, &s_context, 1, &snap));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_job_state(runtime, CLAW_LUA_JOB_BY_NAME, first, &s_context, &state));
+    TEST_ASSERT_EQUAL_STRING(second, state.job_id);
+    TEST_ASSERT_TRUE(state.status == CLAW_LUA_JOB_QUEUED || state.status == CLAW_LUA_JOB_RUNNING);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, CLAW_LUA_JOB_BY_ID, second, &s_context, NULL));
+    free(wait_job(runtime, second, &s_context, CLAW_LUA_JOB_STOPPED));
 }
 
 TEST_CASE("runtime reserves a router slot and bounds concurrent jobs", "[runtime]")
@@ -828,9 +867,9 @@ TEST_CASE("runtime reserves a router slot and bounds concurrent jobs", "[runtime
     TEST_ASSERT_EQUAL(CLAW_LUA_ERR_BUSY, claw_lua_runtime_submit(runtime, &request, &s_router, rejected_id));
     TEST_ASSERT_EQUAL(CLAW_LUA_ERR_BUSY, claw_lua_runtime_submit(runtime, &request, &s_context, rejected_id));
     for (unsigned i = 0; i < RUNTIME_ROUTER_JOBS; ++i) {
-        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, ids[i], &s_router));
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, CLAW_LUA_JOB_BY_ID, ids[i], &s_router, NULL));
     }
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, extra, &s_context));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, CLAW_LUA_JOB_BY_ID, extra, &s_context, NULL));
     for (unsigned i = 0; i < RUNTIME_ROUTER_JOBS; ++i) {
         free(wait_job(runtime, ids[i], &s_router, CLAW_LUA_JOB_STOPPED));
     }
@@ -858,7 +897,7 @@ TEST_CASE("runtime enforces timeouts, cancellation and descendant budgets", "[ru
         .code = "while true do end", .timeout_ms = 0, .timeout_set = true
     };
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_context, id));
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, id, &s_context));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, NULL));
     free(wait_job(runtime, id, &s_context, CLAW_LUA_JOB_STOPPED));
     // A module boundary raises the same reason as the hook, even inside script pcall.
     request = (claw_lua_request_t) {
@@ -880,7 +919,7 @@ TEST_CASE("runtime enforces timeouts, cancellation and descendant budgets", "[ru
             vTaskDelay(RUNTIME_POLL_TICKS);
         }
         TEST_ASSERT_TRUE(atomic_load(&s_waiting));
-        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, id, &s_context));
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, NULL));
         interrupted = wait_job(runtime, id, &s_context, CLAW_LUA_JOB_STOPPED);
         TEST_ASSERT_NOT_NULL(strstr(interrupted, "execution cancelled"));
         TEST_ASSERT_NULL(strstr(interrupted, "module cleanup failed"));
@@ -900,27 +939,27 @@ TEST_CASE("runtime enforces timeouts, cancellation and descendant budgets", "[ru
         .code = "return require('probe').start('while true do end','deadline-child')", .timeout_set = true, .timeout_ms = 30
     };
     free(submit_wait(runtime, &request, &s_context, CLAW_LUA_JOB_DONE));
-    free(wait_job(runtime, "deadline-child", &s_context, CLAW_LUA_JOB_TIMEOUT));
+    free(wait_job_by(runtime, CLAW_LUA_JOB_BY_NAME, "deadline-child", &s_context, CLAW_LUA_JOB_TIMEOUT));
     request = (claw_lua_request_t) {
         .code = "require('probe').start('while true do end','cancel-child'); while true do end", .timeout_set = true, .timeout_ms = 0
     };
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_context, id));
     claw_lua_job_snapshot_t snapshot;
     for (unsigned i = 0; i < RUNTIME_WAIT_POLLS; ++i) {
-        if (claw_lua_runtime_get(runtime, "cancel-child", &s_context, &snapshot) == ESP_OK) {
+        if (claw_lua_runtime_get(runtime, CLAW_LUA_JOB_BY_NAME, "cancel-child", &s_context, &snapshot) == ESP_OK) {
             claw_lua_runtime_snapshot_free(&snapshot);
             break;
         }
         vTaskDelay(RUNTIME_POLL_TICKS);
     }
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, id, &s_context));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, NULL));
     free(wait_job(runtime, id, &s_context, CLAW_LUA_JOB_STOPPED));
-    free(wait_job(runtime, "cancel-child", &s_context, CLAW_LUA_JOB_STOPPED));
+    free(wait_job_by(runtime, CLAW_LUA_JOB_BY_NAME, "cancel-child", &s_context, CLAW_LUA_JOB_STOPPED));
     run_expect(runtime, &s_context, "local p=require('probe'); local id=p.start('while true do end'); p.cancel(id); p.block(); "
                "return 'parent alive'", CLAW_LUA_JOB_DONE, "parent alive");
     run_expect(runtime, &s_context, "local keep=string.rep('x',350000); require('probe').start([[return string.rep('y',350000)]],"
                "'budget-child'); require('probe').block(); return #keep", CLAW_LUA_JOB_DONE, NULL);
-    char *json = wait_job(runtime, "budget-child", &s_context, CLAW_LUA_JOB_FAILED);
+    char *json = wait_job_by(runtime, CLAW_LUA_JOB_BY_NAME, "budget-child", &s_context, CLAW_LUA_JOB_FAILED);
     TEST_ASSERT_NOT_NULL(strstr(json, "memory"));
     free(json);
 }
@@ -1074,8 +1113,10 @@ TEST_CASE("runtime hw helpers validate options and default owner tags", "[runtim
         "assert(not pcall(p.hw_helpers, { flag = 1 }))\n"
         "assert(not pcall(p.hw_helpers, { ratio = 0/0 }))\n"
         "assert(not pcall(p.hw_helpers, { ratio = math.huge }))\n"
-        "assert(not pcall(p.hw_helpers, { ratio = 1.5 }))\n"
-        "assert(not pcall(p.hw_helpers, { count = 11 }))\n"
+        "local ok_ratio, err_ratio = pcall(p.hw_helpers, { ratio = 1.5 })\n"
+        "assert(not ok_ratio and tostring(err_ratio):find('must be finite and between', 1, true))\n"
+        "local ok_rng, err_rng = pcall(p.hw_helpers, { count = 11 })\n"
+        "assert(not ok_rng and tostring(err_rng):find('probe.hw count out of range (1..10)', 1, true))\n"
         "local claim = p.hw_claim_default()\n"
         "assert(#claim.tag > 0 and claim.owner == claim.tag and claim.released)\n"
         "assert(claim.conflict ~= 0)\n"

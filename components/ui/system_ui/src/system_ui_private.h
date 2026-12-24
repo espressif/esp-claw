@@ -21,6 +21,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "claw_utils_font.h"
 #include "display_service.h"
 #if CONFIG_SYSTEM_UI_SCENE_SUPPORT
 #include "scene/lobster/lobster_playback.h"
@@ -31,6 +32,7 @@ extern "C" {
 #endif
 
 #define SYSTEM_UI_TAG "system_ui"
+#define SYSTEM_UI_LANGUAGE_ZH_CN_CODE "zh-cn"
 
 #define SYSTEM_UI_DEFAULT_BUFFER_LINES 40
 #define SYSTEM_UI_DEFAULT_TICK_MS 5
@@ -241,8 +243,8 @@ typedef struct {
     lv_font_t *font;
     lv_font_t *clock_font;
     lv_font_t *launcher_font;
-    uint8_t *font_data;
-    size_t font_data_size;
+    claw_utils_font_t font_asset;
+    system_ui_language_t language;
     uint32_t width;
     uint32_t height;
     SemaphoreHandle_t callback_mutex;
@@ -290,6 +292,22 @@ static inline bool system_ui_has_ipv4_address(const char *ip)
     return ip[0] && strcmp(ip, "0.0.0.0") != 0;
 }
 
+static inline bool system_ui_use_zh_caption(void)
+{
+    return s_ui.language == SYSTEM_UI_LANGUAGE_ZH_CN && s_ui.font != NULL;
+}
+
+static inline const char *system_ui_caption(const char *zh, const char *en)
+{
+    return system_ui_use_zh_caption() ? zh : en;
+}
+
+static inline bool system_ui_theme_id_is_clock_default(const char *theme_id)
+{
+    return strcmp(theme_id, SYSTEM_UI_THEME_ID_CLOCK) == 0 ||
+           strcmp(theme_id, SYSTEM_UI_THEME_ID_CLASSIC) == 0;
+}
+
 esp_err_t system_ui_create_home_locked(void);
 void system_ui_home_update_locked(void);
 void system_ui_home_sync_visibility_locked(void);
@@ -297,7 +315,12 @@ void system_ui_delete_home_locked(void);
 void system_ui_load_screen_locked(lv_obj_t *screen);
 esp_err_t system_ui_home_network_create_locked(int32_t top, int32_t bottom, int32_t pad);
 void system_ui_home_network_update_locked(void);
+void system_ui_home_network_open_locked(void);
+void system_ui_home_network_close_locked(void);
+bool system_ui_home_network_is_open_locked(void);
 void system_ui_home_content_sync_locked(void);
+esp_err_t system_ui_home_commit_theme_locked(system_ui_theme_change_handle_t change);
+void system_ui_apply_language_locked(system_ui_language_t language);
 #if CONFIG_SYSTEM_UI_SCENE_SUPPORT
 esp_err_t system_ui_scene_append_themes(system_ui_theme_info_t **items, size_t *count);
 esp_err_t system_ui_scene_load(const char *id, uint32_t width, uint32_t height, system_ui_home_theme_t *out);
@@ -307,6 +330,7 @@ void system_ui_scene_style_caption_locked(const system_ui_home_layout_t *layout,
 bool system_ui_scene_set_hidden_locked(bool card);
 void system_ui_scene_delete_locked(void);
 void system_ui_home_activity_set_visible_locked(bool visible);
+void system_ui_home_activity_refresh_language_locked(void);
 esp_err_t system_ui_home_lobster_configure_locked(int32_t top, int32_t bottom, int32_t pad, const system_ui_home_theme_t *theme);
 void system_ui_home_lobster_scroll_locked(bool moving);
 void system_ui_home_lobster_set_hidden_locked(bool hidden);

@@ -231,8 +231,11 @@ impl LuaHost {
                 _ => native_error("submit Lua job", error),
             });
         }
-        // Success guarantees a bounded, terminated native-generated ID.
-        let id = unsafe { CStr::from_ptr(id.as_ptr()) }.to_owned();
+        // Success guarantees a bounded, NUL-terminated native-generated ID.
+        let id_bytes = id.map(|byte| byte as u8);
+        let id = CStr::from_bytes_until_nul(&id_bytes)
+            .map_err(|_| native_error("invalid Lua job id", 0x102))?
+            .to_owned();
         let id_string = id
             .to_str()
             .map_err(|_| native_error("invalid Lua job id", 0x102))?
@@ -254,47 +257,73 @@ impl LuaHost {
         Ok((id_string, future))
     }
 
+    fn job_state(
+        self,
+        context: &InvocationContext,
+        kind: JobSelector,
+        key: &CStr,
+    ) -> Result<JobState, c_int> {
+        let mut state = JobState::default();
+        let error = unsafe {
+            claw_lua_runtime_job_state(self.runtime, kind, key.as_ptr(), &context.ffi(), &mut state)
+        };
+        if error == ESP_OK {
+            Ok(state)
+        } else {
+            Err(error)
+        }
+    }
+
+    pub(crate) fn resolve_job(
+        self,
+        context: &InvocationContext,
+        selector: (JobSelector, CString),
+    ) -> ToolResult<CString> {
+        let (kind, key) = selector;
+        let state = self
+            .job_state(context, kind, &key)
+            .map_err(|err| native_error("resolve Lua job", err))?;
+        let bytes = state.job_id.map(|byte| byte as u8);
+        CStr::from_bytes_until_nul(&bytes)
+            .map(CStr::to_owned)
+            .map_err(|_| native_error("invalid Lua job id", 0x102))
+    }
+
+    pub(crate) fn terminal(self, context: &InvocationContext, id: &CStr) -> ToolResult<bool> {
+        match self.job_state(context, JobSelector::Id, id) {
+            Ok(state) => Ok(unsafe { claw_lua_job_status_terminal(state.status) }),
+            Err(ESP_ERR_NOT_FOUND) => Ok(true), // Retained records may expire after cleanup.
+            Err(err) => Err(native_error("poll Lua job", err)),
+        }
+    }
+
     pub(crate) fn snapshot(
         self,
-        selector: &CStr,
+        kind: JobSelector,
+        key: &CStr,
         context: &InvocationContext,
     ) -> ToolResult<ToolOutput> {
-        self.snapshot_raw(selector, context)
+        self.snapshot_raw(kind, key, context)
             .map_err(|error| native_error("get Lua job", error))
     }
 
     pub(crate) fn snapshot_raw(
         self,
-        selector: &CStr,
+        kind: JobSelector,
+        key: &CStr,
         context: &InvocationContext,
     ) -> Result<ToolOutput, c_int> {
         let mut snapshot = JobSnapshot::default();
         let error = unsafe {
             claw_lua_runtime_get(
                 self.runtime,
-                selector.as_ptr(),
+                kind,
+                key.as_ptr(),
                 &context.ffi(),
                 &mut snapshot,
             )
         };
-        let result = if error != ESP_OK {
-            Err(error)
-        } else if snapshot.json.is_null() {
-            Err(0x103)
-        } else {
-            let bytes =
-                unsafe { core::slice::from_raw_parts(snapshot.json.cast::<u8>(), snapshot.length) };
-            core::str::from_utf8(bytes)
-                .map(|text| ToolOutput {
-                    content: text.to_owned(),
-                    ok: snapshot.status == JOB_DONE,
-                })
-                .map_err(|_| 0x102)
-        };
-        unsafe {
-            claw_lua_runtime_snapshot_free(&mut snapshot);
-        }
-        result
+        take_snapshot(error, &mut snapshot)
     }
 
     pub(crate) fn list(self, context: &InvocationContext) -> ToolResult<String> {
@@ -306,7 +335,8 @@ impl LuaHost {
     pub(crate) fn tail(
         self,
         context: &InvocationContext,
-        selector: &CStr,
+        kind: JobSelector,
+        key: &CStr,
         since: u64,
         max_bytes: usize,
     ) -> ToolResult<String> {
@@ -314,7 +344,8 @@ impl LuaHost {
         let error = unsafe {
             claw_lua_runtime_tail(
                 self.runtime,
-                selector.as_ptr(),
+                kind,
+                key.as_ptr(),
                 &context.ffi(),
                 since,
                 max_bytes,
@@ -324,15 +355,67 @@ impl LuaHost {
         take_buffer(error, out, "tail Lua job")
     }
 
-    pub(crate) fn cancel(self, context: &InvocationContext, selector: &CStr) -> Result<(), c_int> {
-        let error =
-            unsafe { claw_lua_runtime_cancel(self.runtime, selector.as_ptr(), &context.ffi()) };
+    pub(crate) fn cancel(
+        self,
+        context: &InvocationContext,
+        kind: JobSelector,
+        key: &CStr,
+    ) -> Result<(), c_int> {
+        let error = unsafe {
+            claw_lua_runtime_cancel(
+                self.runtime,
+                kind,
+                key.as_ptr(),
+                &context.ffi(),
+                core::ptr::null_mut(),
+            )
+        };
         if error == ESP_OK {
             Ok(())
         } else {
             Err(error)
         }
     }
+
+    pub(crate) fn cancel_with_snapshot(
+        self,
+        context: &InvocationContext,
+        kind: JobSelector,
+        key: &CStr,
+    ) -> Result<ToolOutput, c_int> {
+        let mut snapshot = JobSnapshot::default();
+        let error = unsafe {
+            claw_lua_runtime_cancel(
+                self.runtime,
+                kind,
+                key.as_ptr(),
+                &context.ffi(),
+                &mut snapshot,
+            )
+        };
+        take_snapshot(error, &mut snapshot)
+    }
+}
+
+fn take_snapshot(error: c_int, snapshot: &mut JobSnapshot) -> Result<ToolOutput, c_int> {
+    let result = if error != ESP_OK {
+        Err(error)
+    } else if snapshot.json.is_null() {
+        Err(0x103)
+    } else {
+        let bytes =
+            unsafe { core::slice::from_raw_parts(snapshot.json.cast::<u8>(), snapshot.length) };
+        core::str::from_utf8(bytes)
+            .map(|text| ToolOutput {
+                content: text.to_owned(),
+                ok: snapshot.status == JOB_DONE,
+            })
+            .map_err(|_| 0x102)
+    };
+    unsafe {
+        claw_lua_runtime_snapshot_free(snapshot);
+    }
+    result
 }
 
 fn take_buffer(error: c_int, buffer: *mut c_char, operation: &str) -> ToolResult<String> {
@@ -430,9 +513,11 @@ unsafe extern "C" fn job_complete(id: *const c_char, _status: c_int, ctx: *mut c
     if !completion.sender.is_canceled() {
         // Capture while the native record is pinned; future polling may happen
         // after a new job has evicted it. Always use the native allocator to free.
-        let result = completion
-            .host
-            .snapshot(unsafe { CStr::from_ptr(id) }, &completion.context);
+        let result = completion.host.snapshot(
+            JobSelector::Id,
+            unsafe { CStr::from_ptr(id) },
+            &completion.context,
+        );
         let _ = completion.sender.send(result);
     }
 }
@@ -446,7 +531,7 @@ struct JobGuard {
 impl Drop for JobGuard {
     fn drop(&mut self) {
         if self.armed {
-            let _ = self.host.cancel(&self.context, &self.id);
+            let _ = self.host.cancel(&self.context, JobSelector::Id, &self.id);
         }
     }
 }

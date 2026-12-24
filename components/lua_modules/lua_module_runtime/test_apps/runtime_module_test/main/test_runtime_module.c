@@ -182,7 +182,7 @@ TEST_CASE("runtime command_module sh, hardware resources, module discovery and o
     claw_lua_job_id_t id;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &context, id));
     claw_lua_job_snapshot_t snapshot = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, id, &context, 21000, &snapshot));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, CLAW_LUA_JOB_BY_ID, id, &context, 21000, &snapshot));
     if (snapshot.status != CLAW_LUA_JOB_DONE) {
         printf("development_suite failed: %s\n", snapshot.json ? snapshot.json : "(none)");
     }

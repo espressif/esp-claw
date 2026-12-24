@@ -30,7 +30,7 @@ The composition root in <LinkToSource relativePath="application/edge_agent/main/
 
 5. **Start Wi‑Fi and setup portal**
 
-   Starts `wifi_manager_start`, then brings up the HTTP listener and captive DNS for SoftAP provisioning. Runtime HTTP routes access Agent and IM handles safely via `app_runtime_http_lease`.
+   `wifi_manager_start` starts Wi‑Fi in APSTA mode. The station stays idle until a network is configured. The HTTP listener and captive DNS then start for SoftAP provisioning. Runtime HTTP routes access Agent and IM handles safely via `app_runtime_http_lease`.
 
 6. **Start the application runtime**
 

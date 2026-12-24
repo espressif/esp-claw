@@ -132,7 +132,7 @@ TEST_CASE("mcp server development tools are bounded and session scoped", "[mcp_s
     for (unsigned i = 0; i < MCP_TEST_WORKERS; ++i) {
         cJSON_Delete(mcp_test_id_call(first, "lua.cancel", jobs[i]));
         claw_lua_job_snapshot_t done = {0};
-        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(mcp_test_runtime(), jobs[i], mcp_test_host(), MCP_TEST_JOB_TIMEOUT_MS,
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(mcp_test_runtime(), CLAW_LUA_JOB_BY_ID, jobs[i], mcp_test_host(), MCP_TEST_JOB_TIMEOUT_MS,
                                                         &done));
         claw_lua_job_status_t status = done.status;
         claw_lua_runtime_snapshot_free(&done);

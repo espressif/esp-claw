@@ -135,9 +135,6 @@ impl ByteLen {
     fn as_offset(self) -> ByteOffset {
         ByteOffset(self.0)
     }
-    fn saturating_sub(self, other: ByteLen) -> ByteLen {
-        ByteLen(self.0.saturating_sub(other.0))
-    }
     /// From a [`ClawFs::len`] result, clamping if it somehow exceeds `usize` (a
     /// 32-bit device can only address `usize` bytes; transcript files are tiny).
     fn from_file_len(len: u64) -> ByteLen {
@@ -550,6 +547,34 @@ impl<F: ClawFs> TranscriptStore<F> {
             ids.insert(id);
         }
         Ok(ids.into_iter().collect())
+    }
+
+    /// Read committed messages in order, without opening a writer or an active turn.
+    ///
+    /// The owner must serialize this read with commits. A stale or unreadable index
+    /// is recovered in memory from the log. Only the next writer repairs it on disk.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TranscriptInitError::Unreadable`] on a data log read error.
+    pub fn read_committed_messages(
+        filesystem: &F,
+        transcript_id: u32,
+        dir: &str,
+    ) -> Result<Vec<Value>, TranscriptInitError> {
+        let data_path = transcript_path(dir, transcript_id, DATA_EXT);
+        let index_path = transcript_path(dir, transcript_id, INDEX_EXT);
+        let (state, _) = load_state(filesystem, &data_path, &index_path).map_err(|source| {
+            TranscriptInitError::Unreadable {
+                path: data_path,
+                source,
+            }
+        })?;
+        Ok(state
+            .groups
+            .into_iter()
+            .flat_map(|turn| turn.msgs)
+            .collect())
     }
 
     /// Build the store for `transcript_id`, restoring its persisted contents if
@@ -1200,48 +1225,56 @@ fn load_state<F: ClawFs>(
     match filesystem.read(index_path) {
         Ok(bytes) => {
             if let Ok(manifest) = serde_json::from_slice::<Manifest>(&bytes) {
-                covered_len = manifest.covered_len;
-                manifest_next_id = manifest.next_id;
-                'entries: for entry in &manifest.live {
-                    let (off, len) = (entry.off, entry.len);
-                    let Some(file) = data_file.as_mut() else {
-                        // The manifest references a data log that cannot be opened;
-                        // rebuild from whatever the tail scan recovers.
-                        mismatch = true;
-                        break 'entries;
-                    };
-                    match file.read_exact_at(off.as_u64(), len.as_usize()) {
-                        Ok(buf) => match parse_record(&buf) {
-                            Some(record) if verify_entry(entry, &record) => {
-                                apply_record(&mut state, record, Some((off, len)));
-                            }
-                            Some(_) => {
-                                log::error!(
-                                    "transcript load: manifest entry at offset {} does not \
-                                     match data log record; rebuilding",
-                                    off.as_u64()
-                                );
-                                mismatch = true;
-                                break 'entries;
-                            }
-                            None => {
-                                log::error!(
-                                    "transcript load: manifest entry at offset {} could not \
-                                     be parsed; rebuilding",
-                                    off.as_u64()
-                                );
-                                mismatch = true;
-                                break 'entries;
-                            }
-                        },
-                        Err(err) => {
-                            log::error!(
-                                "transcript load: manifest entry at offset {} could not be \
-                                 read: {err}; rebuilding",
-                                off.as_u64()
-                            );
+                if manifest.version != MANIFEST_VERSION {
+                    log::error!(
+                        "transcript load: unsupported manifest version {}; rebuilding",
+                        manifest.version
+                    );
+                    mismatch = true;
+                } else {
+                    covered_len = manifest.covered_len;
+                    manifest_next_id = manifest.next_id;
+                    'entries: for entry in &manifest.live {
+                        let (off, len) = (entry.off, entry.len);
+                        let Some(file) = data_file.as_mut() else {
+                            // The manifest references a data log that cannot be opened;
+                            // rebuild from whatever the tail scan recovers.
                             mismatch = true;
                             break 'entries;
+                        };
+                        match file.read_exact_at(off.as_u64(), len.as_usize()) {
+                            Ok(buf) => match parse_record(&buf) {
+                                Some(record) if verify_entry(entry, &record) => {
+                                    apply_record(&mut state, record, Some((off, len)));
+                                }
+                                Some(_) => {
+                                    log::error!(
+                                        "transcript load: manifest entry at offset {} does not \
+                                         match data log record; rebuilding",
+                                        off.as_u64()
+                                    );
+                                    mismatch = true;
+                                    break 'entries;
+                                }
+                                None => {
+                                    log::error!(
+                                        "transcript load: manifest entry at offset {} could not \
+                                         be parsed; rebuilding",
+                                        off.as_u64()
+                                    );
+                                    mismatch = true;
+                                    break 'entries;
+                                }
+                            },
+                            Err(err) => {
+                                log::error!(
+                                    "transcript load: manifest entry at offset {} could not be \
+                                     read: {err}; rebuilding",
+                                    off.as_u64()
+                                );
+                                mismatch = true;
+                                break 'entries;
+                            }
                         }
                     }
                 }
@@ -1269,18 +1302,14 @@ fn load_state<F: ClawFs>(
         manifest_next_id = TurnId::new(1);
     }
 
-    let mut data_file_len = 0;
-    if let Some(file) = data_file.as_ref() {
-        if let Ok(len) = file.size() {
-            data_file_len = len;
-        }
-    }
+    let data_file_len = match data_file.as_ref() {
+        Some(file) => file.size()?,
+        None => 0,
+    };
     let data_len = ByteLen::from_file_len(data_file_len);
     if data_len > covered_len {
-        let extra = data_len.saturating_sub(covered_len);
         if let Some(file) = data_file.as_mut() {
-            let tail = file.read_exact_at(covered_len.as_offset().as_u64(), extra.as_usize())?;
-            scan_tail(&mut state, &tail, covered_len.as_offset());
+            scan_tail_chunked(file, &mut state, covered_len, data_len)?;
         }
     }
 
@@ -1292,22 +1321,48 @@ fn load_state<F: ClawFs>(
     Ok((state, mismatch))
 }
 
-/// Parse a newline-delimited tail buffer, applying each complete record.
-fn scan_tail(state: &mut StoreState, tail: &[u8], base_off: ByteOffset) {
-    let mut start = 0usize;
-    let mut pos = base_off;
-    for (i, byte) in tail.iter().enumerate() {
-        if *byte != b'\n' {
-            continue;
+const TAIL_SCAN_CHUNK_BYTES: usize = 4096;
+
+/// Stream newline-delimited tail records in fixed-size chunks (each individual line still buffers in `pending`).
+fn scan_tail_chunked<F: claw_interface::ClawFile>(
+    file: &mut F,
+    state: &mut StoreState,
+    covered_len: ByteLen,
+    data_len: ByteLen,
+) -> Result<(), FsError> {
+    let mut offset = covered_len.as_usize();
+    let end = data_len.as_usize();
+    let mut line_start = covered_len.as_offset();
+    let mut pending = Vec::new();
+    while offset < end {
+        let chunk_len = (end - offset).min(TAIL_SCAN_CHUNK_BYTES);
+        let chunk = file.read_exact_at(offset as u64, chunk_len)?;
+        let mut start = 0usize;
+        for (i, byte) in chunk.iter().enumerate() {
+            if *byte != b'\n' {
+                continue;
+            }
+            let slice = &chunk[start..i];
+            let line_bytes = if pending.is_empty() {
+                slice
+            } else {
+                pending.extend_from_slice(slice);
+                &pending[..]
+            };
+            let line_len = ByteLen(line_bytes.len().saturating_add(1));
+            if let Some(record) = parse_record(line_bytes) {
+                apply_record(state, record, Some((line_start, line_len)));
+            }
+            pending.clear();
+            line_start = line_start.advance(line_len);
+            start = i.saturating_add(1);
         }
-        let line = &tail[start..i];
-        let line_len = ByteLen(i.saturating_sub(start).saturating_add(1));
-        if let Some(record) = parse_record(line) {
-            apply_record(state, record, Some((pos, line_len)));
+        if start < chunk.len() {
+            pending.extend_from_slice(&chunk[start..]);
         }
-        pos = pos.advance(line_len);
-        start = i.saturating_add(1);
+        offset = offset.saturating_add(chunk_len);
     }
+    Ok(())
 }
 
 /// Fold one decoded record into the live state.
@@ -1394,6 +1449,13 @@ mod tests {
         filesystem
             .write_atomic(&index_path, b"{not valid json")
             .unwrap();
+        // History recovers the same data but must leave repair to the writer.
+        let snapshot =
+            TranscriptStore::read_committed_messages(filesystem.as_ref(), 1, dir).unwrap();
+        assert_eq!(snapshot.len(), 2);
+        assert_eq!(snapshot[0]["content"], "persisted user");
+        assert_eq!(snapshot[1]["content"], "persisted reply");
+        assert_eq!(filesystem.read(&index_path).unwrap(), b"{not valid json");
         let rebuilt = TranscriptStore::<MemFs>::new(Arc::clone(&filesystem), 1, dir).unwrap();
         let messages: String = rebuilt
             .turns()

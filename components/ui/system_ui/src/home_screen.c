@@ -362,6 +362,43 @@ esp_err_t system_ui_prepare_home_theme(const char *theme_id, system_ui_theme_cha
     return ESP_OK;
 }
 
+void system_ui_apply_language_locked(system_ui_language_t language)
+{
+    if (s_ui.language == language) {
+        return;
+    }
+    s_ui.language = language;
+    system_ui_home_update_locked();
+#if CONFIG_SYSTEM_UI_SCENE_SUPPORT
+    system_ui_home_activity_refresh_language_locked();
+#endif
+#if LV_USE_QRCODE
+    system_ui_home_network_update_locked();
+#endif
+}
+
+esp_err_t system_ui_home_commit_theme_locked(system_ui_theme_change_handle_t change)
+{
+    if (!theme_change_allowed_locked() || change->generation != s_ui.generation) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    system_ui_home_layout_t layout = system_ui_home_layout();
+    esp_err_t err = apply_home_layout_locked(&layout, &change->theme, false);
+    if (err != ESP_OK) {
+        return err;
+    }
+    system_ui_home_theme_t previous = s_ui.home_theme;
+    s_ui.home_theme = change->theme;
+    change->theme = previous;
+    s_ui.home_package_error = ESP_OK;
+    s_ui.home_theme_error = ESP_OK;
+    system_ui_launcher_apply_theme_locked();
+    s_ui.theme_cursor[0] = '\0';
+    s_ui.theme_notice_ticks = SYSTEM_UI_THEME_NOTICE_TICKS;
+    system_ui_home_update_locked();
+    return ESP_OK;
+}
+
 esp_err_t system_ui_finish_home_theme(system_ui_theme_change_handle_t change, bool apply)
 {
     if (!change) {
@@ -371,23 +408,7 @@ esp_err_t system_ui_finish_home_theme(system_ui_theme_change_handle_t change, bo
     if (apply) {
         err = system_ui_lock();
         if (err == ESP_OK) {
-            if (!theme_change_allowed_locked() || change->generation != s_ui.generation) {
-                err = ESP_ERR_INVALID_STATE;
-            } else {
-                system_ui_home_layout_t layout = system_ui_home_layout();
-                err = apply_home_layout_locked(&layout, &change->theme, false);
-                if (err == ESP_OK) {
-                    system_ui_home_theme_t previous = s_ui.home_theme;
-                    s_ui.home_theme = change->theme;
-                    change->theme = previous;
-                    s_ui.home_package_error = ESP_OK;
-                    s_ui.home_theme_error = ESP_OK;
-                    system_ui_launcher_apply_theme_locked();
-                    s_ui.theme_cursor[0] = '\0';
-                    s_ui.theme_notice_ticks = SYSTEM_UI_THEME_NOTICE_TICKS;
-                    system_ui_home_update_locked();
-                }
-            }
+            err = system_ui_home_commit_theme_locked(change);
             system_ui_unlock();
         }
     }
@@ -479,6 +500,40 @@ esp_err_t system_ui_create_home_locked(void)
     return create_home_screen_locked();
 }
 
+esp_err_t system_ui_set_network_card_open(bool open)
+{
+#if LV_USE_QRCODE
+    ESP_RETURN_ON_ERROR(system_ui_lock(), SYSTEM_UI_TAG, "lock failed");
+    esp_err_t err = s_ui.started ? ESP_OK : ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK) {
+        if (open) {
+            system_ui_home_network_open_locked();
+        } else {
+            system_ui_home_network_close_locked();
+        }
+    }
+    system_ui_unlock();
+    return err;
+#else
+    (void)open;
+    return ESP_OK;
+#endif
+}
+
+esp_err_t system_ui_set_language(system_ui_language_t language)
+{
+    if (language != SYSTEM_UI_LANGUAGE_EN && language != SYSTEM_UI_LANGUAGE_ZH_CN) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    ESP_RETURN_ON_ERROR(system_ui_lock(), SYSTEM_UI_TAG, "lock failed");
+    esp_err_t err = s_ui.started ? ESP_OK : ESP_ERR_INVALID_STATE;
+    if (err == ESP_OK) {
+        system_ui_apply_language_locked(language);
+    }
+    system_ui_unlock();
+    return err;
+}
+
 esp_err_t system_ui_show_home(void)
 {
     ESP_RETURN_ON_FALSE(s_ui.started && s_ui.home_screen, ESP_ERR_INVALID_STATE,
@@ -513,6 +568,9 @@ esp_err_t system_ui_reload_home(void)
         return ESP_OK;
     }
     s_ui.home_reload_pending = false;
+#if LV_USE_QRCODE
+    bool was_network = system_ui_home_network_is_open_locked();
+#endif
     system_ui_delete_home_locked();
     esp_err_t err = system_ui_create_home_locked();
     if (err != ESP_OK) {
@@ -524,6 +582,11 @@ esp_err_t system_ui_reload_home(void)
             s_ui.home_theme_error = fallback;
         }
     }
+#if LV_USE_QRCODE
+    if (was_network && s_ui.home_screen) {
+        system_ui_home_network_open_locked();
+    }
+#endif
     display_service_set_default_screen_locked(s_ui.home_screen);
     system_ui_unlock();
     return err;

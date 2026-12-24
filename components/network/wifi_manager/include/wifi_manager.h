@@ -87,8 +87,9 @@ typedef struct {
     int8_t sta_rssi;                       /*!< Station signal strength in dBm, 0 while disconnected */
     char ap_ip[WIFI_MANAGER_IP_STR_SIZE];  /*!< SoftAP IPv4 address */
     char ap_ssid[WIFI_MANAGER_SSID_SIZE];  /*!< Active or composed SoftAP SSID */
-    const char *mode;                      /*!< Static mode name: "off", "provision", "apsta" or "sta_only" */
+    const char *mode;                      /*!< Static mode name: "off", "apsta" or "sta_only" */
     uint16_t last_disconnect_reason;       /*!< wifi_err_reason_t of the latest station disconnect, 0 if none */
+    esp_err_t sta_error;                   /*!< Latest station error (ESP_OK when connected, cleared on reconfigure) */
 } wifi_manager_status_t;
 
 /**
@@ -143,7 +144,7 @@ esp_err_t wifi_manager_delete(wifi_manager_handle_t handle);
 /**
  * @brief Apply the initial settings and start the driver
  *
- *        Returns once the driver is started; the station keeps connecting in the background.
+ *        Starts in APSTA. The station stays idle without an SSID and connects in the background otherwise.
  *
  * @param[in] handle    Wi-Fi manager handle
  * @param[in] settings  Settings, copied
@@ -158,25 +159,36 @@ esp_err_t wifi_manager_delete(wifi_manager_handle_t handle);
 esp_err_t wifi_manager_start(wifi_manager_handle_t handle, const wifi_settings_t *settings);
 
 /**
+ * @brief Mode for wifi_manager_apply_settings()
+ */
+typedef enum {
+    WIFI_MANAGER_APPLY_DIRECT = 0,       /*!< Install settings and connect/retry in the background without blocking */
+    WIFI_MANAGER_APPLY_TEST_AND_RESTORE, /*!< Test changed station credentials and auto-restore previous settings on failure */
+} wifi_manager_apply_mode_t;
+
+/**
  * @brief Validate and apply settings at runtime
  *
- *        Changed station credentials must obtain an IPv4 address within the test window before the SoftAP
- *        settings are applied; the failure code tells why they did not. Starts the driver when
- *        wifi_manager_start() did not. Serialized with scans.
+ *        In WIFI_MANAGER_APPLY_DIRECT mode, settings are installed immediately and failed driver setup
+ *        or station connections retry in the background. In WIFI_MANAGER_APPLY_TEST_AND_RESTORE mode,
+ *        changed station credentials are tested while keeping the previous SoftAP open; on failure, the
+ *        previous settings are restored before returning the error. Serialized with scans.
  *
  * @param[in] handle    Wi-Fi manager handle
  * @param[in] settings  Settings, copied
+ * @param[in] mode      Apply mode
  *
  * @return
  *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    handle or settings is NULL, or settings fail validation
+ *       - ESP_ERR_INVALID_ARG    handle or settings is NULL, mode is invalid, or settings fail validation
  *       - ESP_ERR_WIFI_PASSWORD  The new network rejected the credentials or its security is incompatible
  *       - ESP_ERR_WIFI_SSID      The new network was not found
  *       - ESP_ERR_TIMEOUT        The new network did not provide an address within the test window
  *       - ESP_ERR_NO_MEM         Out of memory
  *       - Others                 Error from esp_wifi APIs
  */
-esp_err_t wifi_manager_apply_settings(wifi_manager_handle_t handle, const wifi_settings_t *settings);
+esp_err_t wifi_manager_apply_settings(wifi_manager_handle_t handle, const wifi_settings_t *settings,
+                                      wifi_manager_apply_mode_t mode);
 
 /**
  * @brief Wait until the station obtains an IPv4 address
@@ -262,7 +274,7 @@ esp_netif_t *wifi_manager_get_ap_netif(wifi_manager_handle_t handle);
 /**
  * @brief Scan for nearby access points, blocking until the scan completes
  *
- *        An AP-only driver switches to APSTA for the scan and back afterwards.
+ *        Scanning uses the existing APSTA or STA mode.
  *
  * @param[in]  handle       Wi-Fi manager handle
  * @param[out] records      Caller-supplied array receiving the records

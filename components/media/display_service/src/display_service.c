@@ -29,7 +29,7 @@
 #define DISPLAY_SERVICE_RAW_TE_ENABLED 0
 #endif
 
-#if CONFIG_DISPLAY_SERVICE_YIELD_FLUSH_WAIT
+#if CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_YIELD || CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_SIGNAL
 #include "freertos/task.h"
 #include "src/display/lv_display_private.h"
 #endif
@@ -75,7 +75,7 @@ static void display_service_round_flush_area(lv_area_t *area, void *user_data)
 }
 #endif
 
-#if CONFIG_DISPLAY_SERVICE_YIELD_FLUSH_WAIT
+#if CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_YIELD
 /* Yield between LVGL flush checks when the display object resides in PSRAM
  * to avoid busy-polling the shared cache against the SPI completion ISR. */
 static void display_service_wait_for_flush(lv_display_t *display)
@@ -141,6 +141,9 @@ typedef struct {
     bool raw_rgb565_swap;
     uint8_t *raw_staging;
     size_t raw_staging_bytes;
+#if CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_SIGNAL
+    bool flush_signal_enabled;
+#endif
 #if DISPLAY_SERVICE_RAW_TE_ENABLED
     display_service_raw_te_t raw_te; /* Owned by display_service; started/stopped per RAW session under dummy_mutex. */
 #endif
@@ -170,6 +173,118 @@ typedef struct {
 } display_service_state_t;
 
 EXT_RAM_BSS_ATTR static display_service_state_t s_display;
+
+#if CONFIG_ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT || CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_SIGNAL
+static bool display_service_uses_panel_io(display_service_panel_interface_t iface)
+{
+    return iface == DISPLAY_SERVICE_PANEL_INTERFACE_SPI ||
+           iface == DISPLAY_SERVICE_PANEL_INTERFACE_I80 ||
+           iface == DISPLAY_SERVICE_PANEL_INTERFACE_PARLIO;
+}
+#endif
+
+#if CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_SIGNAL
+#define DISPLAY_SERVICE_FLUSH_WAIT_TIMEOUT_MS 2000
+
+/* Keep ISR-accessed state in internal DRAM because s_display lives in PSRAM. */
+typedef struct {
+    lv_display_t *display;
+    SemaphoreHandle_t flush_done;
+    StaticSemaphore_t flush_done_buf;
+} display_service_flush_isr_t;
+
+static DRAM_ATTR display_service_flush_isr_t s_flush_isr;
+
+static bool display_service_supports_flush_signal(void)
+{
+    return s_display.io != NULL && display_service_uses_panel_io(s_display.info.panel_interface);
+}
+
+static bool IRAM_ATTR display_service_color_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *event, void *ctx)
+{
+    (void)io;
+    (void)event;
+    display_service_flush_isr_t *isr = ctx;
+    // Forward every completion, including RAW blits. The adapter alone marks
+    // LVGL's buffer ready, before we wake a task waiting to reuse it.
+    bool yield = esp_lv_adapter_display_notify_color_trans_done_from_isr(isr->display);
+    BaseType_t woken = pdFALSE;
+    xSemaphoreGiveFromISR(isr->flush_done, &woken);
+    return yield || woken == pdTRUE;
+}
+
+static void display_service_wait_for_flush(lv_display_t *display)
+{
+    // An earlier DMA may have finished during drawing, leaving a token.
+    // Recheck the flag after every wake; bound the wait to avoid deadlocking LVGL.
+    while (display->flushing) {
+        if (xSemaphoreTake(s_flush_isr.flush_done, pdMS_TO_TICKS(DISPLAY_SERVICE_FLUSH_WAIT_TIMEOUT_MS)) != pdTRUE) {
+            ESP_LOGE(TAG, "flush wait timed out after %d ms; releasing display buffer",
+                     DISPLAY_SERVICE_FLUSH_WAIT_TIMEOUT_MS);
+            lv_display_flush_ready(display);
+            break;
+        }
+    }
+}
+
+static esp_err_t display_service_enable_flush_signal(void)
+{
+    const esp_lcd_panel_io_callbacks_t callbacks = {
+        .on_color_trans_done = display_service_color_done,
+    };
+    s_flush_isr.display = s_display.display;
+    s_flush_isr.flush_done = xSemaphoreCreateBinaryStatic(&s_flush_isr.flush_done_buf);
+    ESP_RETURN_ON_FALSE(s_flush_isr.flush_done, ESP_ERR_NO_MEM, TAG, "create flush semaphore failed");
+    esp_err_t err = esp_lcd_panel_io_register_event_callbacks(s_display.io, &callbacks, &s_flush_isr);
+    if (err != ESP_OK) {
+        vSemaphoreDelete(s_flush_isr.flush_done);
+        s_flush_isr.flush_done = NULL;
+        s_flush_isr.display = NULL;
+        return err;
+    }
+    s_display.flush_signal_enabled = true;
+    lv_display_set_flush_wait_cb(s_display.display, display_service_wait_for_flush);
+    return ESP_OK;
+}
+
+static void display_service_disable_flush_signal(bool raw_locked)
+{
+    if (!s_display.flush_signal_enabled) {
+        return;
+    }
+    // Quiesce both producers and drain queued IO transactions before detaching the ISR.
+    if (s_display.adapter_started) {
+        esp_err_t err = esp_lv_adapter_pause(-1);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "pause display failed during flush detach: %s", esp_err_to_name(err));
+        }
+    }
+    bool detached = true;
+    if (s_display.io) {
+        esp_err_t err = esp_lcd_panel_io_tx_param(s_display.io, -1, NULL, 0);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "drain panel IO failed: %s", esp_err_to_name(err));
+        }
+        const esp_lcd_panel_io_callbacks_t callbacks = {0};
+        err = esp_lcd_panel_io_register_event_callbacks(s_display.io, &callbacks, NULL);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "detach panel callback failed: %s", esp_err_to_name(err));
+            detached = false;
+        }
+    }
+    if (!raw_locked || !detached) {
+        ESP_LOGE(TAG, "keeping flush completion semaphore alive (raw_locked=%d detached=%d)", raw_locked, detached);
+        s_display.flush_signal_enabled = false;
+        return;
+    }
+    if (s_flush_isr.flush_done) {
+        vSemaphoreDelete(s_flush_isr.flush_done);
+        s_flush_isr.flush_done = NULL;
+    }
+    s_flush_isr.display = NULL;
+    s_display.flush_signal_enabled = false;
+}
+#endif
 
 static esp_err_t display_service_scene_acquire_ex(const display_service_scene_config_t *config);
 static esp_err_t display_service_scene_load_screen(void *owner_ctx, lv_obj_t *screen);
@@ -671,9 +786,7 @@ static esp_err_t display_service_load_board_display(dev_display_lcd_config_t **o
     }
     /* RAW RGB565 pixels are little-endian; serial and parallel panel IO sends the high byte first, as the LVGL flush does. */
     s_display.raw_rgb565_swap = lcd_cfg->bits_per_pixel == 16 &&
-                                (s_display.info.panel_interface == DISPLAY_SERVICE_PANEL_INTERFACE_SPI ||
-                                 s_display.info.panel_interface == DISPLAY_SERVICE_PANEL_INTERFACE_I80 ||
-                                 s_display.info.panel_interface == DISPLAY_SERVICE_PANEL_INTERFACE_PARLIO);
+                                display_service_uses_panel_io(s_display.info.panel_interface);
     (void)esp_lcd_panel_disp_on_off(s_display.panel, true);
     return ESP_OK;
 #endif
@@ -743,9 +856,20 @@ esp_err_t display_service_start(const display_service_config_t *config)
     ESP_GOTO_ON_ERROR(esp_lv_adapter_init(&adapter_config), fail, TAG, "init LVGL adapter failed");
     s_display.adapter_initialized = true;
 
+#if CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_SIGNAL
+    bool use_signal_flush = display_service_supports_flush_signal();
+    if (use_signal_flush) {
+        ESP_GOTO_ON_ERROR(esp_lv_adapter_set_default_display_idf_callback_registration_enabled(false),
+                          fail, TAG, "take ownership of panel callbacks failed");
+    }
+#endif
     s_display.display = display_service_register_adapter_display(lcd_cfg, lcd_handles, buffer_lines);
     ESP_GOTO_ON_FALSE(s_display.display != NULL, ESP_FAIL, fail, TAG, "register LVGL adapter display failed");
-#if CONFIG_DISPLAY_SERVICE_YIELD_FLUSH_WAIT
+#if CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_SIGNAL
+    if (use_signal_flush) {
+        ESP_GOTO_ON_ERROR(display_service_enable_flush_signal(), fail, TAG, "register flush signal failed");
+    }
+#elif CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_YIELD
     lv_display_set_flush_wait_cb(s_display.display, display_service_wait_for_flush);
 #endif
 #if CONFIG_DISPLAY_SERVICE_AREA_ROUND_X_ALIGN > 1 || CONFIG_DISPLAY_SERVICE_AREA_ROUND_Y_ALIGN > 1
@@ -787,6 +911,12 @@ void display_service_stop(void)
 {
     /* RAW transfers run without the LVGL lock; wait for one in flight before tearing the display down. */
     bool raw_locked = s_display.dummy_mutex != NULL && display_service_dummy_lock() == ESP_OK;
+    if (s_display.dummy_mutex && !raw_locked) {
+        ESP_LOGW(TAG, "timed out waiting for RAW draw mutex during stop");
+    }
+#if CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_SIGNAL
+    display_service_disable_flush_signal(raw_locked);
+#endif
     if (s_display.adapter_initialized && display_service_lock() == ESP_OK) {
         s_display.started = false;
         display_service_delete_dummy_input_blocker_locked();
@@ -816,6 +946,9 @@ void display_service_stop(void)
     }
     if (s_display.adapter_initialized) {
         (void)esp_lv_adapter_deinit();
+#if CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_SIGNAL
+        (void)esp_lv_adapter_set_default_display_idf_callback_registration_enabled(true);
+#endif
         s_display.adapter_initialized = false;
         s_display.adapter_started = false;
     }

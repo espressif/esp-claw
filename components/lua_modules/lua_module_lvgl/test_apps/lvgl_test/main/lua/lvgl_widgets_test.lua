@@ -577,6 +577,37 @@ local ok, err = pcall(function()
     rejects(function() lvgl.calendar(root, { style = { bg_color = "#112233" }, highlighted = { { 2026, 99, 1 } } }) end, "invalid calendar date")
     rejects(function() lvgl.scale(root, { style = { bg_color = "#112233" }, text_src = { 1 } }) end, "must be strings")
     rejects(function() lvgl.buttonmatrix(root, { style = { bg_color = "#112233" }, map = { 1 } }) end, "must be strings")
+    local qr = lvgl.qrcode(scr, {
+        data = "https://example.org",
+        size = 120,
+        dark_color = "#112233",
+        light_color = "#f8fafc",
+        quiet_zone = false,
+    })
+    qr:update_layout()
+    local qw, qh = qr:get_size()
+    check_eq(qw, 120, "QR width")
+    check_eq(qh, 120, "QR height")
+    check(qr:set_data("https://espressif.com"), "qrcode set_data")
+    rejects(function() qr:set_data("") end, "data length")
+    rejects(function() qr:set_data(123) end, "must be a string")
+    qr:delete()
+
+    local qr_small = lvgl.qrcode(scr, { data = "ok", size = 32 })
+    rejects(function() qr_small:set_data(string.rep("x", 512)) end, "cannot render")
+    qr_small:delete()
+
+    rejects(function() lvgl.qrcode(scr) end, "requires opts.data")
+    rejects(function() lvgl.qrcode(scr, {}) end, "requires opts.data")
+    rejects(function() lvgl.qrcode(scr, { data = 123 }) end, "must be a string")
+    rejects(function() lvgl.qrcode(scr, { data = "" }) end, "data length")
+    rejects(function() lvgl.qrcode(scr, { data = "test", size = -1 }) end, "qrcode size")
+    rejects(function() lvgl.qrcode(scr, { data = "test", size = 31 }) end, "qrcode size")
+    rejects(function() lvgl.qrcode(scr, { data = "test", size = 1025 }) end, "qrcode size")
+    rejects(function() lvgl.qrcode(scr, { data = "test", dark_color = "bad" }) end, "dark_color")
+    rejects(function() lvgl.qrcode(scr, { data = "test", light_color = "bad" }) end, "light_color")
+    rejects(function() lvgl.qrcode(scr, { data = "test", quiet_zone = "yes" }) end, "boolean")
+    rejects(function() lvgl.qrcode(scr, { data = string.rep("x", 512), size = 32 }) end, "cannot render")
     rejects(function() lvgl.spinner(root, { anim_ms = 0 }) end, "positive")
     rejects(function() lvgl.chart(root, { point_count = 0 }) end, "positive")
     rejects(function() lvgl.spinbox(root, { step = 0 }) end, "positive")

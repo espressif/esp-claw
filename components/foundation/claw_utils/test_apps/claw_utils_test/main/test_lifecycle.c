@@ -66,6 +66,42 @@ static void wait_idle(void)
     TEST_ASSERT(test_task_wait_idle(LIFECYCLE_IDLE_TIMEOUT_MS));
 }
 
+TEST_CASE("stop during initialization blocks publication and waits for the startup owner", "[lifecycle]")
+{
+    fixture_t *f = new_owner();
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lifecycle_start_acquire(f->owner));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, claw_lifecycle_start_acquire(f->owner));
+    TEST_ASSERT_FALSE(claw_lifecycle_acquire(f->owner));
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, claw_lifecycle_stop(f->owner, 10));
+    wait_idle();
+    TEST_ASSERT_FALSE(atomic_load(&f->entered));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, claw_lifecycle_open(f->owner));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, claw_lifecycle_delete(f->owner));
+    claw_lifecycle_release(f->owner);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lifecycle_stop(f->owner, LIFECYCLE_IDLE_TIMEOUT_MS));
+    wait_idle();
+    TEST_ASSERT_EQUAL(1, f->calls);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, claw_lifecycle_start_acquire(f->owner));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lifecycle_delete(f->owner));
+}
+
+TEST_CASE("startup lease protects readiness publication even after admission opens", "[lifecycle]")
+{
+    fixture_t *f = new_owner();
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lifecycle_start_acquire(f->owner));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lifecycle_open(f->owner));
+    TEST_ASSERT_TRUE(claw_lifecycle_acquire(f->owner));
+    claw_lifecycle_release(f->owner);
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, claw_lifecycle_stop(f->owner, 10));
+    wait_idle();
+    TEST_ASSERT_FALSE(atomic_load(&f->entered));
+    claw_lifecycle_release(f->owner);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lifecycle_stop(f->owner, LIFECYCLE_IDLE_TIMEOUT_MS));
+    wait_idle();
+    TEST_ASSERT_EQUAL(1, f->calls);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lifecycle_delete(f->owner));
+}
+
 TEST_CASE("lifecycle leases hold off shutdown until released", "[lifecycle]")
 {
     fixture_t *f = new_owner();
@@ -125,4 +161,22 @@ TEST_CASE("lifecycle bounds the caller wait while one worker stays blocked", "[l
     wait_idle();
     TEST_ASSERT(claw_lifecycle_stop(f->owner, 0) == ESP_OK && f->calls == 1);
     TEST_ASSERT(claw_lifecycle_delete(f->owner) == ESP_OK);
+}
+
+TEST_CASE("lifecycle extends the worker deadline across overlapping stop calls", "[lifecycle]")
+{
+    fixture_t *f = new_owner();
+    atomic_store(&f->hold, true);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lifecycle_open(f->owner));
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, claw_lifecycle_stop(f->owner, 20));
+    TEST_ASSERT_TRUE(atomic_load(&f->entered));
+    unsigned created = test_task_created();
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, claw_lifecycle_stop(f->owner, 40));
+    TEST_ASSERT_EQUAL(created, test_task_created());
+    atomic_store(&f->hold, false);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lifecycle_stop(f->owner, 500));
+    wait_idle();
+    TEST_ASSERT_EQUAL(1, f->calls);
+    TEST_ASSERT_EQUAL(created, test_task_created());
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lifecycle_delete(f->owner));
 }

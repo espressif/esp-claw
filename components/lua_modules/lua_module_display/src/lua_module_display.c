@@ -53,7 +53,7 @@ static void lua_display_exit_request(display_service_session_handle_t session, v
     }
     bool cancel = module->job_id[0] != '\0';
     const claw_execution_context_t context = {.source = CLAW_EXECUTION_SERVICE, .principal = "display-gesture"};
-    esp_err_t err = cancel ? claw_lua_runtime_cancel(module->runtime, module->job_id, &context) : ESP_OK;
+    esp_err_t err = cancel ? claw_lua_runtime_cancel(module->runtime, CLAW_LUA_JOB_BY_ID, module->job_id, &context, NULL) : ESP_OK;
     xSemaphoreGive(module->guard);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "exit gesture cancellation failed: %s", esp_err_to_name(err));

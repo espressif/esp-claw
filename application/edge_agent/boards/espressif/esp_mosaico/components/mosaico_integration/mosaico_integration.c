@@ -8,15 +8,16 @@
 
 #include "bsp/esp_mosaico.h"
 #include "claw_paths.h"
+#include "claw_utils_file.h"
 #include "esp_board_manager_includes.h"
 #include "esp_check.h"
 #include "esp_log.h"
 #include "gen_board_revisions.h"
 #include "mosaico_camera_service.h"
+#include "mosaico_integration.h"
 #include "sdkconfig.h"
 
 #if CONFIG_MOSAICO_NAND_STORAGE_ENABLE
-#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,6 +30,7 @@
 #define MOSAICO_NAND_LEGACY_RESET_PATH MOSAICO_NAND_MOUNT_PATH "/.claw-reset"
 #define MOSAICO_NAND_TRASH_PATH        MOSAICO_NAND_MOUNT_PATH "/.claw-trash"
 #define MOSAICO_NAND_RESET_TEMPLATE    MOSAICO_NAND_TRASH_PATH "/reset-XXXXXX"
+#define MOSAICO_NAND_CLEANUP_DEPTH     16
 #endif
 
 /* Board Manager peripheral that owns mainboard I2C0. */
@@ -39,6 +41,16 @@ static const char *TAG = "mosaico_integration";
 /* The Board Manager device handles point here so they stay non-NULL even when unavailable. */
 static mosaico_camera_service_handle_t s_camera_service;
 static claw_board_storage_handle_t s_nand_storage;
+static void (*s_storage_unavailable_cb)(esp_err_t error, void *ctx);
+static void *s_storage_unavailable_ctx;
+
+void mosaico_integration_set_storage_unavailable_cb(void (*cb)(esp_err_t error, void *ctx), void *ctx)
+{
+    s_storage_unavailable_cb = cb;
+    s_storage_unavailable_ctx = ctx;
+    s_nand_storage.on_unavailable = cb;
+    s_nand_storage.on_unavailable_ctx = ctx;
+}
 
 /* The generated tables describe v1.1 / v1.2; v1.0 boards apply the v1_0 revision before any driver starts. */
 esp_err_t esp_board_runtime_pre_init(void)
@@ -101,77 +113,11 @@ static int camera_service_deinit(void *device_handle)
 CUSTOM_DEVICE_IMPLEMENT(camera_service, camera_service_init, camera_service_deinit);
 
 #if CONFIG_MOSAICO_NAND_STORAGE_ENABLE
-/* Walk a private LittleFS tree iteratively using one open DIR and a growable path. */
-static int remove_reset_tree(const char *root)
-{
-    const size_t root_len = strlen(root);
-    size_t capacity = root_len + 1;
-    char *path = strdup(root);
-    if (!path) {
-        return ENOMEM;
-    }
-    int error = 0;
-    while (error == 0) {
-        DIR *dir = opendir(path);
-        if (!dir) {
-            error = errno;
-            if (error == ENOTDIR) {
-                error = unlink(path) == 0 ? 0 : errno;
-            } else if (error == ENOENT) {
-                error = 0;
-            }
-        } else {
-            struct dirent *entry;
-            do {
-                errno = 0;
-                entry = readdir(dir);
-            } while (entry && (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0));
-            bool descend = entry != NULL;
-            if (descend) {
-                size_t parent_len = strlen(path);
-                size_t name_len = strlen(entry->d_name);
-                size_t needed = parent_len + name_len + 2;
-                if (needed > capacity) {
-                    char *grown = realloc(path, needed);
-                    if (grown) {
-                        path = grown;
-                        capacity = needed;
-                    } else {
-                        error = ENOMEM;
-                    }
-                }
-                if (error == 0) {
-                    path[parent_len] = '/';
-                    memcpy(path + parent_len + 1, entry->d_name, name_len + 1);
-                }
-            } else {
-                error = errno;
-            }
-            if (closedir(dir) != 0 && error == 0) {
-                error = errno;
-            }
-            if (descend) {
-                continue;
-            }
-            if (error == 0 && rmdir(path) != 0) {
-                error = errno;
-            }
-        }
-        if (strlen(path) == root_len) {
-            break;
-        }
-        *strrchr(path, '/') = '\0';
-    }
-    free(path);
-    path = NULL;
-    return error;
-}
-
 static void cleanup_reset_tree(const char *path)
 {
-    int error = remove_reset_tree(path);
-    if (error != 0) {
-        ESP_LOGW(TAG, "DATA reset cleanup of %s will retry at boot: %s", path, strerror(error));
+    esp_err_t err = claw_utils_file_remove_tree(path, MOSAICO_NAND_CLEANUP_DEPTH);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "DATA reset cleanup of %s will retry at boot: %s", path, esp_err_to_name(err));
     }
 }
 
@@ -229,18 +175,21 @@ static esp_err_t nand_storage_space(void *ctx, uint64_t *total_bytes, uint64_t *
 }
 #endif
 
-/* NAND mount failures are logged and leave mount_point NULL so app_fs can fall back to SD/flash. */
+/* NAND mount failures preserve init_error so app_fs can report or recover deterministically. */
 static int nand_storage_init(void *config, int cfg_size, void **device_handle)
 {
     (void)config;
     (void)cfg_size;
     memset(&s_nand_storage, 0, sizeof(s_nand_storage));
+    s_nand_storage.on_unavailable = s_storage_unavailable_cb;
+    s_nand_storage.on_unavailable_ctx = s_storage_unavailable_ctx;
     *device_handle = &s_nand_storage;
 #if CONFIG_MOSAICO_NAND_STORAGE_ENABLE
     mosaico_nand_storage_config_t nand_cfg = MOSAICO_NAND_STORAGE_DEFAULT_CONFIG();
     nand_cfg.base_path = MOSAICO_NAND_MOUNT_PATH;
     esp_err_t err = mosaico_nand_storage_mount(&nand_cfg);
     if (err != ESP_OK) {
+        s_nand_storage.init_error = err;
         ESP_LOGE(TAG, "Mount NAND LittleFS failed: %s", esp_err_to_name(err));
         return ESP_OK;
     }
@@ -249,16 +198,21 @@ static int nand_storage_init(void *config, int cfg_size, void **device_handle)
     cleanup_reset_tree(MOSAICO_NAND_TRASH_PATH);
     err = ensure_nand_data_dir();
     if (err != ESP_OK) {
+        s_nand_storage.init_error = err;
         ESP_LOGE(TAG, "Prepare NAND DATA directory failed: %s", esp_err_to_name(err));
         (void)mosaico_nand_storage_unmount();
         return ESP_OK;
     }
     s_nand_storage = (claw_board_storage_handle_t) {
         .mount_point = MOSAICO_NAND_DATA_PATH,
+        .init_error = ESP_OK,
         .get_space = nand_storage_space,
         .reset = nand_storage_reset,
-        .ctx = NULL,
+        .on_unavailable = s_storage_unavailable_cb,
+        .on_unavailable_ctx = s_storage_unavailable_ctx,
     };
+#else
+    s_nand_storage.init_error = ESP_ERR_NOT_SUPPORTED;
 #endif
     return ESP_OK;
 }

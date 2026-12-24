@@ -393,7 +393,7 @@ static int lua_driver_pcnt_new(lua_State *L)
     bool accum_count = claw_lua_hw_opt_bool_field(L, 1, "accum_count", false);
     bool has_channel_config = lua_driver_pcnt_table_has_channel_config(L, 1);
 
-    lua_Integer glitch_val = claw_lua_hw_opt_int_field(L, 1, "glitch_ns", -1, 0, UINT32_MAX);
+    lua_Integer glitch_val = claw_lua_hw_opt_int_field(L, 1, "glitch_ns", -1, 0, INT32_MAX);
     bool has_glitch_filter = glitch_val >= 0;
     uint32_t glitch_ns = has_glitch_filter ? (uint32_t)glitch_val : 0;
 

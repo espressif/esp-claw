@@ -63,6 +63,35 @@ typedef enum {
     CLAW_LUA_JOB_STOPPED,  /*!< Terminated due to cancellation (terminal) */
 } claw_lua_job_status_t;
 
+/** @brief Selector semantics for looking up a retained job in the caller's scope */
+typedef enum {
+    CLAW_LUA_JOB_BY_ID = 0,   /*!< Match only the generated ID */
+    CLAW_LUA_JOB_BY_NAME = 1, /*!< Match the newest retained job with this exact name */
+} claw_lua_job_selector_t;
+
+/** @brief Infer selector kind from user-facing CLI/tool input (16 hex digits denote an ID) */
+static inline claw_lua_job_selector_t claw_lua_job_selector_guess(const char *input)
+{
+    if (!input) {
+        return CLAW_LUA_JOB_BY_NAME;
+    }
+    size_t i = 0;
+    for (; i < CLAW_LUA_JOB_ID_SIZE - 1; ++i) {
+        unsigned char c = (unsigned char)input[i];
+        bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+        if (!hex) {
+            return CLAW_LUA_JOB_BY_NAME;
+        }
+    }
+    return input[i] == '\0' ? CLAW_LUA_JOB_BY_ID : CLAW_LUA_JOB_BY_NAME;
+}
+
+/** @brief Caller-owned identity and status, with no JSON or borrowed runtime pointers */
+typedef struct {
+    claw_lua_job_id_t job_id;     /*!< Stable ID for subsequent operations */
+    claw_lua_job_status_t status; /*!< Status at lookup time */
+} claw_lua_job_state_t;
+
 /**
  * @brief Job status transition callback
  *
@@ -238,22 +267,42 @@ esp_err_t claw_lua_runtime_submit(claw_lua_runtime_handle_t handle, const claw_l
                                   const claw_execution_context_t *context, claw_lua_job_id_t out_id);
 
 /**
- * @brief Retrieve a snapshot of a job by ID or name
+ * @brief Resolve a job and read its state without allocating a snapshot
+ *
+ *        Resolve a name once and use the returned ID for cancellation and waiting.
+ *        The record is not pinned. Eviction makes that ID return ESP_ERR_NOT_FOUND.
+ *
+ * @param[in]  handle    Lua runtime handle
+ * @param[in]  kind      CLAW_LUA_JOB_BY_ID or CLAW_LUA_JOB_BY_NAME
+ * @param[in]  key       Non-empty selector value
+ * @param[in]  context   Caller execution context for ownership scoping
+ * @param[out] out       Resolved ID and status on success
+ * @return
+ *       - ESP_OK               Job found
+ *       - ESP_ERR_INVALID_ARG  Invalid handle, selector, context or output pointer
+ *       - ESP_ERR_NOT_FOUND    No matching job visible in context
+ */
+esp_err_t claw_lua_runtime_job_state(claw_lua_runtime_handle_t handle, claw_lua_job_selector_t kind, const char *key,
+                                     const claw_execution_context_t *context, claw_lua_job_state_t *out);
+
+/**
+ * @brief Retrieve a snapshot of a job by explicit ID or name
  *
  *        Caller must free out with claw_lua_runtime_snapshot_free().
  *
- * @param[in]  handle      Lua runtime handle
- * @param[in]  id_or_name  Job ID or name selector (matches newest job with that name)
- * @param[in]  context     Caller execution context for ownership scoping
- * @param[out] out         Populated job snapshot
+ * @param[in]  handle   Lua runtime handle
+ * @param[in]  kind     CLAW_LUA_JOB_BY_ID or CLAW_LUA_JOB_BY_NAME
+ * @param[in]  key      Non-empty selector value
+ * @param[in]  context  Caller execution context for ownership scoping
+ * @param[out] out      Populated job snapshot
  *
  * @return
  *       - ESP_OK               On success
- *       - ESP_ERR_INVALID_ARG  handle, id_or_name, context, or out is NULL or invalid
+ *       - ESP_ERR_INVALID_ARG  handle, kind, key, context, or out is NULL or invalid
  *       - ESP_ERR_NOT_FOUND    No matching job visible in context
  *       - ESP_ERR_NO_MEM       Out of memory formatting snapshot JSON
  */
-esp_err_t claw_lua_runtime_get(claw_lua_runtime_handle_t handle, const char *id_or_name,
+esp_err_t claw_lua_runtime_get(claw_lua_runtime_handle_t handle, claw_lua_job_selector_t kind, const char *key,
                                const claw_execution_context_t *context, claw_lua_job_snapshot_t *out);
 
 /**
@@ -262,19 +311,20 @@ esp_err_t claw_lua_runtime_get(claw_lua_runtime_handle_t handle, const char *id_
  *        A nonterminal snapshot after wait_ms elapses is a normal receipt returned with ESP_OK.
  *        Caller must free out with claw_lua_runtime_snapshot_free().
  *
- * @param[in]  handle      Lua runtime handle
- * @param[in]  id_or_name  Job ID or name selector
- * @param[in]  context     Caller execution context for ownership scoping
- * @param[in]  wait_ms     Maximum time to poll for completion, in milliseconds
- * @param[out] out         Populated job snapshot
+ * @param[in]  handle   Lua runtime handle
+ * @param[in]  kind     CLAW_LUA_JOB_BY_ID or CLAW_LUA_JOB_BY_NAME, resolved once for the entire wait
+ * @param[in]  key      Non-empty selector value
+ * @param[in]  context  Caller execution context for ownership scoping
+ * @param[in]  wait_ms  Maximum time to poll for completion, in milliseconds
+ * @param[out] out      Populated job snapshot
  *
  * @return
  *       - ESP_OK               Snapshot captured (terminal or nonterminal after wait_ms)
- *       - ESP_ERR_INVALID_ARG  handle, id_or_name, context, or out is NULL or invalid
+ *       - ESP_ERR_INVALID_ARG  handle, kind, key, context, or out is NULL or invalid
  *       - ESP_ERR_NOT_FOUND    No matching job visible in context
  *       - ESP_ERR_NO_MEM       Out of memory formatting snapshot JSON
  */
-esp_err_t claw_lua_runtime_wait(claw_lua_runtime_handle_t handle, const char *id_or_name,
+esp_err_t claw_lua_runtime_wait(claw_lua_runtime_handle_t handle, claw_lua_job_selector_t kind, const char *key,
                                 const claw_execution_context_t *context, uint32_t wait_ms, claw_lua_job_snapshot_t *out);
 
 /**
@@ -299,37 +349,42 @@ esp_err_t claw_lua_runtime_list(claw_lua_runtime_handle_t handle, const claw_exe
  *
  *        Caller must free *out_json with claw_lua_runtime_buffer_free().
  *
- * @param[in]  handle      Lua runtime handle
- * @param[in]  id_or_name  Job ID or name selector
- * @param[in]  context     Caller execution context for ownership scoping
- * @param[in]  since       Byte sequence offset to read from
- * @param[in]  max_bytes   Maximum log bytes to return (must be > 0; capped at log_bytes)
- * @param[out] out_json    Allocated JSON log response, NULL on failure
+ * @param[in]  handle     Lua runtime handle
+ * @param[in]  kind       CLAW_LUA_JOB_BY_ID or CLAW_LUA_JOB_BY_NAME
+ * @param[in]  key        Non-empty selector value
+ * @param[in]  context    Caller execution context for ownership scoping
+ * @param[in]  since      Byte sequence offset to read from
+ * @param[in]  max_bytes  Maximum log bytes to return (must be > 0; capped at log_bytes)
+ * @param[out] out_json   Allocated JSON log response, NULL on failure
  *
  * @return
  *       - ESP_OK               On success
- *       - ESP_ERR_INVALID_ARG  handle, id_or_name, context, or out_json is NULL/invalid, or max_bytes is 0
+ *       - ESP_ERR_INVALID_ARG  handle, kind, key, context, or out_json is NULL/invalid, or max_bytes is 0
  *       - ESP_ERR_NOT_FOUND    No matching job visible in context
  *       - ESP_ERR_NO_MEM       Out of memory
  */
-esp_err_t claw_lua_runtime_tail(claw_lua_runtime_handle_t handle, const char *id_or_name,
+esp_err_t claw_lua_runtime_tail(claw_lua_runtime_handle_t handle, claw_lua_job_selector_t kind, const char *key,
                                 const claw_execution_context_t *context, uint64_t since, size_t max_bytes,
                                 char **out_json);
 
 /**
- * @brief Request cancellation of a single job by ID or name
+ * @brief Request cancellation of a single job and optionally capture its snapshot atomically
  *
- * @param[in] handle      Lua runtime handle
- * @param[in] id_or_name  Job ID or name selector
- * @param[in] context     Caller execution context for ownership scoping
+ * @param[in]  handle        Lua runtime handle
+ * @param[in]  kind          CLAW_LUA_JOB_BY_ID or CLAW_LUA_JOB_BY_NAME
+ * @param[in]  key           Non-empty selector value
+ * @param[in]  context       Caller execution context for ownership scoping
+ * @param[out] out_snapshot  Optional snapshot captured under the same lock; free with claw_lua_runtime_snapshot_free()
  *
  * @return
  *       - ESP_OK               Job found and cancellation requested (or already terminal)
- *       - ESP_ERR_INVALID_ARG  handle, id_or_name, or context is NULL or invalid
+ *       - ESP_ERR_INVALID_ARG  handle, kind, key, or context is NULL or invalid
  *       - ESP_ERR_NOT_FOUND    No matching job visible in context
+ *       - ESP_ERR_NO_MEM       Out of memory formatting out_snapshot; cancellation already took effect and
+ *                              job_id/status remain populated when out_snapshot is non-NULL
  */
-esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t handle, const char *id_or_name,
-                                  const claw_execution_context_t *context);
+esp_err_t claw_lua_runtime_cancel(claw_lua_runtime_handle_t handle, claw_lua_job_selector_t kind, const char *key,
+                                  const claw_execution_context_t *context, claw_lua_job_snapshot_t *out_snapshot);
 
 /**
  * @brief Request cancellation of all active jobs visible in context

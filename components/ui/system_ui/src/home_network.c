@@ -50,16 +50,25 @@ void system_ui_home_network_update_locked(void)
         char url[sizeof("http:///") + SYSTEM_UI_IPV4_CAPACITY - 1];
         snprintf(url, sizeof(url), "http://%s/", network->sta_ip);
         result = lv_qrcode_update(view->qr, url, strlen(url));
-        lv_label_set_text_fmt(view->name, "Wi-Fi: %s", network->sta_ssid[0] ? network->sta_ssid : "Connected");
-        lv_label_set_text_fmt(view->address, "IP: %s", network->sta_ip);
+        lv_label_set_text_fmt(view->name, "Wi-Fi: %s",
+                              network->sta_ssid[0] ? network->sta_ssid : system_ui_caption("已连接", "Connected"));
+        lv_label_set_text_fmt(view->address,
+                              system_ui_caption("http://%s/\n请先让手机连接同一 Wi-Fi",
+                                                "http://%s/\nJoin the same Wi-Fi first"),
+                              network->sta_ip);
     } else if (network->ap_ssid[0] && system_ui_has_ipv4_address(network->ap_ip)) {
         if (network->ap_credentials_available) {
             result = update_ap_qr(view, network);
         }
-        lv_label_set_text_fmt(view->name, "Hotspot: %s", network->ap_ssid);
-        lv_label_set_text_fmt(view->address, "http://%s/", network->ap_ip);
+        lv_label_set_text_fmt(view->name, "%s%s",
+                              system_ui_caption("热点: ", "Hotspot: "),
+                              network->ap_ssid);
+        lv_label_set_text_fmt(view->address,
+                              system_ui_caption("浏览器输入 http://%s\n并进入基本设置进行配网",
+                                                "Open http://%s\nSet Wi-Fi in Basic Settings"),
+                              network->ap_ip);
     } else {
-        lv_label_set_text(view->name, "Waiting for Wi-Fi");
+        lv_label_set_text(view->name, system_ui_caption("等待网络就绪…", "Waiting for Wi-Fi"));
         lv_label_set_text(view->address, "");
     }
 
@@ -68,14 +77,30 @@ void system_ui_home_network_update_locked(void)
     lv_obj_set_flag(view->address, LV_OBJ_FLAG_HIDDEN, !address || !address[0]);
 }
 
+bool system_ui_home_network_is_open_locked(void)
+{
+    return s_ui.home_network.qr != NULL;
+}
+
 static void close_card(system_ui_home_network_t *view)
 {
+    if (!view->content) {
+        return;
+    }
     lv_obj_clean(view->content);
     view->qr = NULL;
     view->name = NULL;
     view->address = NULL;
     system_ui_home_content_sync_locked();
     lv_obj_invalidate(view->content);
+}
+
+void system_ui_home_network_close_locked(void)
+{
+    if (!s_ui.home_network.qr) {
+        return;
+    }
+    close_card(&s_ui.home_network);
 }
 
 static const lv_font_t *network_label_font(void)
@@ -106,6 +131,32 @@ static lv_obj_t *create_network_label(lv_obj_t *parent, lv_color_t color)
     return label;
 }
 
+void system_ui_home_network_open_locked(void)
+{
+    system_ui_home_network_t *view = &s_ui.home_network;
+    if (!view->content || view->qr) {
+        return;
+    }
+
+    view->qr = lv_qrcode_create(view->content);
+    view->name = create_network_label(view->content, lv_obj_get_style_text_color(s_ui.time_label, LV_PART_MAIN));
+    view->address = create_network_label(view->content, lv_obj_get_style_text_color(s_ui.status_label, LV_PART_MAIN));
+    if (!view->qr || !view->name || !view->address) {
+        close_card(view);
+        return;
+    }
+    lv_label_set_long_mode(view->address, LV_LABEL_LONG_WRAP);
+    lv_qrcode_set_size(view->qr, view->qr_side);
+    lv_qrcode_set_dark_color(view->qr, lv_color_black());
+    lv_qrcode_set_light_color(view->qr, lv_color_white());
+    lv_qrcode_set_quiet_zone(view->qr, true);
+    lv_obj_remove_flag(view->qr, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    system_ui_home_content_sync_locked();
+    system_ui_home_network_update_locked();
+    lv_obj_invalidate(view->content);
+}
+
 static void toggle_home_content(lv_event_t *event)
 {
     system_ui_home_network_t *view = lv_event_get_user_data(event);
@@ -126,23 +177,7 @@ static void toggle_home_content(lv_event_t *event)
         close_card(view);
         return;
     }
-
-    view->qr = lv_qrcode_create(view->content);
-    view->name = create_network_label(view->content, lv_obj_get_style_text_color(s_ui.time_label, LV_PART_MAIN));
-    view->address = create_network_label(view->content, lv_obj_get_style_text_color(s_ui.status_label, LV_PART_MAIN));
-    if (!view->qr || !view->name || !view->address) {
-        close_card(view);
-        return;
-    }
-    lv_qrcode_set_size(view->qr, view->qr_side);
-    lv_qrcode_set_dark_color(view->qr, lv_color_black());
-    lv_qrcode_set_light_color(view->qr, lv_color_white());
-    lv_qrcode_set_quiet_zone(view->qr, true);
-    lv_obj_remove_flag(view->qr, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-
-    system_ui_home_content_sync_locked();
-    system_ui_home_network_update_locked();
-    lv_obj_invalidate(view->content);
+    system_ui_home_network_open_locked();
 }
 
 esp_err_t system_ui_home_network_create_locked(int32_t top, int32_t bottom, int32_t pad)
@@ -150,7 +185,8 @@ esp_err_t system_ui_home_network_create_locked(int32_t top, int32_t bottom, int3
     system_ui_home_network_t *view = &s_ui.home_network;
     int32_t line_height = lv_font_get_line_height(network_label_font());
     int32_t row_gap = system_ui_max_i32(pad / 3, 4);
-    view->qr_side = system_ui_min_i32(HOME_NETWORK_MAX_QR_SIDE, bottom - top - 2 * (line_height + row_gap));
+    /* Reserve room for the SSID line plus two hint lines so wrapped instructions stay clear of the QR. */
+    view->qr_side = system_ui_min_i32(HOME_NETWORK_MAX_QR_SIDE, bottom - top - 3 * line_height - 2 * row_gap);
     if (view->qr_side <= 0) {
         return ESP_ERR_NOT_SUPPORTED;
     }

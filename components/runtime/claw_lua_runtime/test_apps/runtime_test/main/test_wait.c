@@ -457,11 +457,11 @@ static void wait_fixture_stop(void)
     memset(&s_wf, 0, sizeof(s_wf));
 }
 
-static char *wait_for_job(const char *id, claw_lua_job_status_t expected)
+static char *wait_for_job_by(claw_lua_job_selector_t kind, const char *key, claw_lua_job_status_t expected)
 {
     for (unsigned i = 0; i < WAIT_TEST_POLLS; ++i) {
         claw_lua_job_snapshot_t snap;
-        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_get(s_wf.runtime, id, &s_wait_ctx, &snap));
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_get(s_wf.runtime, kind, key, &s_wait_ctx, &snap));
         if (claw_lua_job_status_terminal(snap.status)) {
             TEST_ASSERT_EQUAL_MESSAGE(expected, snap.status, snap.json);
             return snap.json;
@@ -471,6 +471,11 @@ static char *wait_for_job(const char *id, claw_lua_job_status_t expected)
     }
     TEST_FAIL_MESSAGE("wait job timed out");
     return NULL;
+}
+
+static char *wait_for_job(const char *id, claw_lua_job_status_t expected)
+{
+    return wait_for_job_by(CLAW_LUA_JOB_BY_ID, id, expected);
 }
 
 static void wait_until_blocked(void)
@@ -498,7 +503,7 @@ TEST_CASE("unified sleep and wait.any wake immediately on cancel and honor deadl
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_wf.runtime, &req, &s_wait_ctx, id));
     wait_until_blocked();
     int64_t t0 = esp_timer_get_time();
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, id, &s_wait_ctx));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, CLAW_LUA_JOB_BY_ID, id, &s_wait_ctx, NULL));
     char *json = wait_for_job(id, CLAW_LUA_JOB_STOPPED);
     int64_t elapsed_ms = (esp_timer_get_time() - t0) / 1000;
     TEST_ASSERT_NOT_NULL(strstr(json, "execution cancelled"));
@@ -523,7 +528,7 @@ TEST_CASE("unified sleep and wait.any wake immediately on cancel and honor deadl
     };
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_wf.runtime, &req, &s_wait_ctx, id));
     wait_until_blocked();
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, id, &s_wait_ctx));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, CLAW_LUA_JOB_BY_ID, id, &s_wait_ctx, NULL));
     json = wait_for_job(id, CLAW_LUA_JOB_STOPPED);
     TEST_ASSERT_NOT_NULL(strstr(json, "execution cancelled"));
     free(json);
@@ -586,7 +591,7 @@ TEST_CASE("wait.any multiplexes custom event sources, rejects forged tables, and
     };
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_wf.runtime, &req, &s_wait_ctx, id));
     wait_until_blocked();
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, id, &s_wait_ctx));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, CLAW_LUA_JOB_BY_ID, id, &s_wait_ctx, NULL));
     json = wait_for_job(id, CLAW_LUA_JOB_STOPPED);
     TEST_ASSERT_NOT_NULL(strstr(json, "execution cancelled"));
     free(json);
@@ -677,9 +682,9 @@ TEST_CASE("IPC receivers, watches, and cascading child scopes integrate with wai
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_wf.runtime, &cascade, &s_wait_ctx, id));
     wait_until_blocked();
     int64_t t0 = esp_timer_get_time();
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, id, &s_wait_ctx));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, CLAW_LUA_JOB_BY_ID, id, &s_wait_ctx, NULL));
     free(wait_for_job(id, CLAW_LUA_JOB_STOPPED));
-    free(wait_for_job("wait-child", CLAW_LUA_JOB_STOPPED));
+    free(wait_for_job_by(CLAW_LUA_JOB_BY_NAME, "wait-child", CLAW_LUA_JOB_STOPPED));
     TEST_ASSERT_LESS_THAN(500, (esp_timer_get_time() - t0) / 1000);
 
     free(msg_script);
@@ -705,7 +710,7 @@ TEST_CASE("cleanup guards release in LIFO order, skip detached guards, and isola
     };
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_wf.runtime, &req, &s_wait_ctx, id));
     wait_until_blocked();
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, id, &s_wait_ctx));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, CLAW_LUA_JOB_BY_ID, id, &s_wait_ctx, NULL));
     free(wait_for_job(id, CLAW_LUA_JOB_STOPPED));
     TEST_ASSERT_EQUAL(2, atomic_load(&s_wf.release_count));
     TEST_ASSERT_EQUAL(3, s_wf.release_order[0]);
@@ -842,7 +847,7 @@ TEST_CASE("event queue handles overflow policies, on_drop cleanup, close wakeups
     };
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_wf.runtime, &req, &s_wait_ctx, id));
     wait_until_blocked();
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, id, &s_wait_ctx));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, CLAW_LUA_JOB_BY_ID, id, &s_wait_ctx, NULL));
     free(wait_for_job(id, CLAW_LUA_JOB_STOPPED));
     // 5 items pushed into capacity 3: 2 evicted during push + 3 drained by VM cleanup guard = 5 total.
     TEST_ASSERT_EQUAL(5, atomic_load(&s_wf.eq_dropped_cb_count));
@@ -967,7 +972,7 @@ TEST_CASE("event queue delivers ISR pushes to a waiting Lua job and survives rep
         }
         TEST_ASSERT_EQUAL(ESP_OK, err);
         wait_until_blocked();
-        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, id, &s_wait_ctx));
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_wf.runtime, CLAW_LUA_JOB_BY_ID, id, &s_wait_ctx, NULL));
         free(wait_for_job(id, CLAW_LUA_JOB_STOPPED));
         TEST_ASSERT_EQUAL(4, atomic_load(&s_wf.eq_dropped_cb_count));
     }

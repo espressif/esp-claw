@@ -143,6 +143,34 @@ static void expect_quarantined(const char *json)
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_delete(catalog));
 }
 
+static void count_notifications(void *ctx)
+{
+    ++*(unsigned *)ctx;
+}
+
+TEST_CASE("unchanged delivery notifies readers and retries only outstanding writes", "[im][catalog]")
+{
+    begin();
+    claw_im_catalog_handle_t catalog = open_catalog();
+    claw_im_session_info_t *info = calloc(1, sizeof(*info));
+    TEST_ASSERT_NOT_NULL(info);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_create_session(catalog, info));
+    uint32_t id = info->session_id;
+    free(info);
+    unsigned notifications = 0;
+    claw_im_catalog_set_change_callback(catalog, count_notifications, &notifications);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_set_delivery(catalog, id, "processed"));
+    TEST_ASSERT_EQUAL(0, rename(s_catalog.dir, s_catalog.moved));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_set_delivery(catalog, id, "processed"));
+    TEST_ASSERT_NOT_EQUAL(ESP_OK, claw_im_catalog_set_delivery(catalog, id, "failed"));
+    TEST_ASSERT_NOT_EQUAL(ESP_OK, claw_im_catalog_set_delivery(catalog, id, "failed"));
+    TEST_ASSERT_EQUAL(2, notifications);
+    TEST_ASSERT_EQUAL(0, rename(s_catalog.moved, s_catalog.dir));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_set_delivery(catalog, id, "failed"));
+    TEST_ASSERT_EQUAL(3, notifications);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_delete(catalog));
+}
+
 TEST_CASE("catalog persists sessions, routes web input and holds failed writes until saved", "[im][catalog]")
 {
     begin();
@@ -178,10 +206,14 @@ TEST_CASE("catalog persists sessions, routes web input and holds failed writes u
     s_catalog.fail_submit = false;
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_submit(catalog, first, "hello", "client-id", "browser", UINT32_MAX));
     TEST_ASSERT_EQUAL(3, s_catalog.submits);
-    // The first history buffer is below the double's minimum, so the catalog must grow it once.
+    // A large page is fetched once. A page over budget is a terminal error.
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_read_history(catalog, first->session_id, 0, CATALOG_PAGE_LIMIT, &page));
-    TEST_ASSERT_EQUAL(2, atomic_load(&claw_agent_double.history_reads));
+    TEST_ASSERT_EQUAL(1, atomic_load(&claw_agent_double.history_reads));
     cJSON_Delete(page);
+    atomic_store(&claw_agent_double.history_min_bytes, SIZE_MAX);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_SIZE, claw_im_catalog_read_history(catalog, first->session_id, 0, CATALOG_PAGE_LIMIT, &page));
+    TEST_ASSERT_NULL(page);
+    TEST_ASSERT_EQUAL(2, atomic_load(&claw_agent_double.history_reads));
     // A failed durable update must keep failing reads until it is saved.
     TEST_ASSERT_EQUAL(0, rename(s_catalog.dir, s_catalog.moved));
     TEST_ASSERT_NOT_EQUAL(ESP_OK, claw_im_catalog_rename(catalog, first->id, "pending"));
@@ -257,17 +289,34 @@ TEST_CASE("catalog stores web deliveries beside the transcript", "[im][catalog]"
     TEST_ASSERT_EQUAL(0, cJSON_GetNumberValue(cJSON_GetObjectItem(cJSON_GetArrayItem(notices, 0), "after")));
     cJSON_Delete(page);
 
-    claw_agent_double.history_json = "{\"messages\":[{\"seq\":1,\"role\":\"assistant\",\"text\":\"ping\"}],\"total\":1,\"run_state\":\"idle\"}";
+    // A native reply bypasses the transcript read even before the turn commits.
+    unsigned refreshes = 0;
+    claw_im_catalog_set_change_callback(catalog, count_notifications, &refreshes);
+    claw_agent_double.history_json = "{\"messages\":[],\"total\":0,\"run_state\":\"running\"}";
     msg.session_id = first->session_id;
     msg.agent_output = true;
+    msg.message = "early reply";
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, &msg));
     TEST_ASSERT_EQUAL(1, s_notice_count);
+    TEST_ASSERT_EQUAL(1, refreshes);
+    msg.message = "ping";
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, &msg));
+    TEST_ASSERT_EQUAL(1, s_notice_count);
+    TEST_ASSERT_EQUAL(2, refreshes);
+    claw_agent_double.history_json = "{\"messages\":[{\"seq\":1,\"role\":\"assistant\",\"text\":\"ping\"}],\"total\":1,\"run_state\":\"idle\"}";
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, &msg));
+    TEST_ASSERT_EQUAL(1, s_notice_count);
+    TEST_ASSERT_EQUAL(3, refreshes);
+    claw_im_catalog_set_change_callback(catalog, NULL, NULL);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_read_history(catalog, first->session_id, 0, CATALOG_PAGE_LIMIT, &page));
+    TEST_ASSERT_EQUAL(0, cJSON_GetArraySize(cJSON_GetObjectItem(page, "notices")));
+    cJSON_Delete(page);
+    msg.agent_output = false;
     msg.message = "from first";
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, &msg));
     TEST_ASSERT_EQUAL_STRING(first->id, s_notice_session);
     // Unbound notifications are independent even when the last reply has the same text.
     msg.session_id = 0;
-    msg.agent_output = false;
     msg.message = "ping";
     TEST_ASSERT_EQUAL(ESP_OK, claw_im_catalog_deliver(catalog, &msg));
     TEST_ASSERT_EQUAL_STRING(second->id, s_notice_session);

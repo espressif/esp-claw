@@ -27,7 +27,7 @@ Fields, defaults, capacities, and validation live per component in <LinkToSource
 
 | Domain | Apply Behavior |
 | --- | --- |
-| `wifi` | Tests the new STA connection before saving; keeps prior AP during test and restores on 20 s failure |
+| `wifi` | Initial setup saves STA credentials before connecting. The device retries after 10 seconds if driver setup fails, the connection drops, or no IP arrives within 20 seconds. Switching networks keeps the existing hotspot during the test and saves new credentials after getting an IP. After a 20-second timeout, the device restores the previous settings and reconnects in the background. |
 | `llm` | Applies on the next Agent iteration; in-flight calls retain their original snapshot |
 | `image_gen` | Applies on the next image generation call; in-flight tasks retain their original snapshot |
 | `im.telegram`, `im.qq`, `im.feishu`, `im.wechat` | Updates channels independently; disabling frees backend resources |
@@ -58,7 +58,7 @@ curl -H 'Content-Type: application/json' -d '{"theme_id":"reef","_revisions":{"s
 ```
 
 - `202` means accepted only; poll `/api/config/operations` until `done: true` and inspect `ok` and per-component states (`applied`, `applying`, `requires_restart`, `saved`, `failed`, `unavailable`).
-- Multi-component updates run sequentially and stop on the first failure; failed runtime updates retain the prior record and attempt rollback. Corrupt component records leave other settings readable until replaced or restored.
+- Multi-component updates run sequentially and stop on the first failure. Except during initial Wi‑Fi setup, failed runtime updates retain the prior record and attempt rollback. Corrupt component records leave other settings readable until replaced or restored.
 
 ## Custom Desktop Themes
 

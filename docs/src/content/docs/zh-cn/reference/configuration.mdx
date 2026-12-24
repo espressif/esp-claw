@@ -27,7 +27,7 @@ ESP-Claw `edge_agent` 使用 `menuconfig`（`sdkconfig`）提供编译期默认�
 
 | 配置域 | 生效方式 |
 | --- | --- |
-| `wifi` | 测试新 STA 连接，成功后保存；测试期间保留原 AP，20 秒超时失败恢复原配置 |
+| `wifi` | 首次配置 STA 时先保存再连接。驱动失败、连接断开或 20 秒内未获得 IP 时，设备会在 10 秒后重试。更换网络时保留原热点，获取 IP 后保存新凭据，20 秒内未成功则恢复原配置并在后台重连 |
 | `llm` | 下一次 Agent 迭代生效，进行中的调用使用原快照 |
 | `image_gen` | 下一次生图调用生效，进行中的任务保留原快照 |
 | `im.telegram`、`im.qq`、`im.feishu`、`im.wechat` | 各渠道独立热更新；关闭后释放后端连接资源 |
@@ -58,7 +58,7 @@ curl -H 'Content-Type: application/json' -d '{"theme_id":"reef","_revisions":{"s
 ```
 
 - 返回 `202` 仅表示受理，需轮询 `/api/config/operations` 直到 `done: true` 再查看 `ok` 与组件状态（`applied`、`applying`、`requires_restart`、`saved`、`failed`、`unavailable`）。
-- 多组件更新按顺序执行并在首个失败处停止；运行时应用失败会保留原记录并尝试回退原运行配置。损坏的组件记录不影响查看其他设置，修复需完整替换或恢复备份。
+- 多组件更新按顺序执行，首个失败后停止。除首次配网外，运行时应用失败会保留原记录并尝试回退原运行配置。损坏的组件记录不影响查看其他设置，修复需完整替换或恢复备份。
 
 ## 自定义桌面主题
 

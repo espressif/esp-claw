@@ -198,6 +198,56 @@ test('Mobile edits mount the save bar outside the page scroller', async () => {
   }
 });
 
+test('Basic settings saves the device language independently of the web language', async () => {
+  const app = await setup(390);
+  try {
+    const doc = app.w.document;
+    const select = [...doc.querySelectorAll('select')].find((el) => el.querySelector('option[value="zh-cn"]'));
+    assert.equal(select.value, 'en');
+    select.value = 'zh-cn';
+    select.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    const save = () => [...doc.querySelectorAll('button')].find((item) => item.textContent === 'Save Tab');
+    await until(() => save() && !save().disabled, 'language selection changed');
+    save().click();
+    await until(() => app.values.ui_language === 'zh-cn', 'device language saved');
+    const write = app.requests.find((r) => r.path === '/api/config' && r.method === 'POST');
+    assert.deepEqual(JSON.parse(write.body), { ui_language: 'zh-cn', _revisions: { system_ui: 0 } });
+    assert.ok(doc.body.textContent.includes('Device interface language'));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Web IM hides saved detached tool results and keeps notice anchors', async () => {
+  const messages = [
+    { seq: 1, role: 'user', text: 'Check the board' },
+    { seq: 2, role: 'tool_continuation', text: '[detached:results]\n\n[detached:completed]\ntool: lua_exec\ncall_id: call-1\nresult:\n{"ok":true}' },
+    { seq: 3, role: 'assistant', text: 'Board ready' },
+  ];
+  const app = await setup(1440, 'webim', undefined, {}, {
+    fetch({ path, respond }) {
+      if (path.endsWith('/messages')) {
+        return respond({ messages, notices: [{ id: 1, after: 2, text: 'Connected' }],
+          total: messages.length, revision: 1, has_more: false, next_before: 0,
+          run_state: 'idle', boot_id: 'ui-test' });
+      }
+    },
+  });
+  try {
+    const doc = app.w.document;
+    await until(() => doc.querySelector('[data-role="assistant"]'), 'saved answer');
+    assert.deepEqual([...doc.querySelectorAll('.chat-message')].map(row => [row.dataset.role, row.textContent]), [
+      ['user', 'Check the board'],
+      ['notice', 'Connected'],
+      ['assistant', 'Board ready'],
+    ]);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('Web IM keeps ordinary drafts and confirms the current operation by text only', async () => {
   for (const text of ['确认 4821', '取消']) {
     const app = await setup(390, 'webim', {
@@ -1062,6 +1112,169 @@ test('Large file upload chunks by 32 KiB, retries transient failures and cleans 
       app.requests.some((request) => request.path === '/api/files' && request.method === 'DELETE'),
       'partial upload cleaned up on failure',
     );
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Basic settings resumes a pending Wi-Fi configuration on a new page and tolerates a lost poll', async () => {
+  let polls = 0;
+  const device = {
+    fetch({ path, url, respond, metadata, values }) {
+      if (path === '/api/config') {
+        const meta = metadata();
+        if (polls < 2) {
+          meta.pending_operation_id = 31;
+          meta.providers.find(item => item.id === 'wifi').state = 'applying';
+        }
+        return respond({ ...values, wifi_ssid: polls < 2 ? '' : 'enrolled', _meta: meta });
+      }
+      if (path === '/api/config/operations') {
+        assert.equal(url.searchParams.get('operation_id'), '31');
+        if (++polls === 1) throw new TypeError('channel changed');
+        return respond({ operation_id: 31, ok: true, done: true, _meta: metadata() });
+      }
+    },
+  };
+  const app = await setup(390, 'basic', undefined, {}, device);
+  try {
+    const doc = app.w.document;
+    assert.match(doc.body.textContent, /Connecting to Wi-Fi/);
+    await until(() => doc.querySelector('.form-field input')?.value === 'enrolled', 'refreshed SSID');
+    assert.equal(polls, 2);
+    assert.equal(app.requests.some(r => r.method === 'POST'), false);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Password-only Wi-Fi change recovers cleanly after a lost POST response', async () => {
+  let writes = 0;
+  let lostRead = false;
+  const device = {
+    fetch({ path, options, respond, metadata, values }) {
+      if (path === '/api/status') {
+        return respond({ boot_id: 'ui-test', wifi_connected: writes === 1, sta_ssid: 'home',
+          ip: '10.0.0.5', sta_error: writes === 0 ? 'ESP_ERR_WIFI_PASSWORD' : '', ap_active: true, automation: {} });
+      }
+      if (path !== '/api/config') return;
+      if (options.method === 'POST') {
+        const patch = JSON.parse(options.body);
+        ++writes;
+        values.wifi_password = patch.wifi_password ? '********' : '';
+        throw new TypeError('channel changed after commit');
+      }
+      if (writes === 1 && !lostRead) {
+        lostRead = true;
+        throw new app.w.TypeError('still reconnecting');
+      }
+      const meta = metadata();
+      meta.providers.find(item => item.id === 'wifi').revision = writes;
+      return respond({ ...values, wifi_ssid: 'home', _meta: meta });
+    },
+  };
+  const app = await setup(390, 'basic', undefined, { wifi_ssid: 'home', wifi_password: '********' }, device);
+  try {
+    const doc = app.w.document;
+    const fields = doc.querySelectorAll('.form-field input');
+    fields[1].value = 'new-password';
+    fields[1].dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    const save = () => [...doc.querySelectorAll('button')].find(button => button.textContent === 'Save Tab');
+    await until(() => save() && !save().disabled, 'save button ready');
+    save().click();
+    await until(() => doc.body.textContent.includes('Connected to home at 10.0.0.5'), 'recovered success');
+    assert.equal(writes, 1);
+    assert.doesNotMatch(doc.body.textContent, /unconfirmed/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Pending non-Wi-Fi operation does not show Connecting to Wi-Fi', async () => {
+  let polls = 0;
+  const device = {
+    fetch({ path, respond, metadata, values }) {
+      if (path === '/api/status') {
+        return respond({ boot_id: 'ui-test', wifi_connected: false, sta_ssid: '', ap_active: true, automation: {} });
+      }
+      if (path === '/api/config') {
+        const meta = metadata();
+        if (polls < 1) {
+          meta.pending_operation_id = 12;
+          meta.providers.find(item => item.id === 'time').state = 'applying';
+        }
+        return respond({ ...values, _meta: meta });
+      }
+      if (path === '/api/config/operations') {
+        ++polls;
+        return respond({ operation_id: 12, ok: true, done: true, _meta: metadata() });
+      }
+    },
+  };
+  const app = await setup(390, 'basic', undefined, {}, device);
+  try {
+    const doc = app.w.document;
+    assert.doesNotMatch(doc.body.textContent, /Connecting to Wi-Fi/);
+    await until(() => polls === 1, 'time op polled');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Basic settings shows live Wi-Fi failure separately from a failed config change', async () => {
+  const device = {
+    fetch({ path, respond, metadata, values }) {
+      if (path === '/api/status') {
+        return respond({ boot_id: 'ui-test', wifi_connected: true, sta_ssid: 'original',
+          ip: '10.0.0.5', ap_active: true, automation: {} });
+      }
+      if (path === '/api/config') {
+        const meta = metadata();
+        Object.assign(meta.providers.find(item => item.id === 'wifi'), {
+          state: 'failed', revision: 2, active_revision: 2, error: 'ESP_ERR_WIFI_PASSWORD',
+        });
+        return respond({ ...values, wifi_ssid: 'original', _meta: meta });
+      }
+    },
+  };
+  const app = await setup(390, 'basic', undefined, {}, device);
+  try {
+    const text = app.w.document.body.textContent;
+    assert.match(text, /Connected to original at 10.0.0.5/);
+    assert.match(text, /The last Wi-Fi change failed. Wi-Fi authentication failed/);
+    assert.doesNotMatch(text, /will retry/);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Basic settings reports live STA errors and clears them once connected', async () => {
+  let connected = false;
+  const device = {
+    fetch({ path, respond, metadata, values }) {
+      if (path === '/api/status') {
+        return respond({ boot_id: 'ui-test', wifi_connected: connected, sta_ssid: 'home',
+          ip: '10.0.0.5', sta_error: connected ? '' : 'ESP_ERR_TIMEOUT', ap_active: true, automation: {} });
+      }
+      if (path === '/api/config') {
+        return respond({ ...values, wifi_ssid: 'home', _meta: metadata() });
+      }
+    },
+  };
+  const app = await setup(390, 'basic', undefined, {}, device);
+  try {
+    const doc = app.w.document;
+    assert.match(doc.body.textContent, /Connection timed out/);
+    assert.match(doc.body.textContent, /will retry/);
+    connected = true;
+    doc.dispatchEvent(new app.w.Event('visibilitychange'));
+    await until(() => doc.body.textContent.includes('Connected to home at 10.0.0.5'), 'late connection');
+    assert.doesNotMatch(doc.body.textContent, /Connection timed out/);
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();

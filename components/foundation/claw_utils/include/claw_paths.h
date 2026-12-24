@@ -46,10 +46,13 @@ typedef esp_err_t (*claw_path_space_provider_t)(void *ctx,
  * Exposed through esp_board_manager as a custom device named CLAW_BOARD_STORAGE_DEVICE_NAME.
  */
 typedef struct {
-    const char *mount_point;              /*!< Mounted DATA root path, or NULL if unavailable */
-    claw_path_space_provider_t get_space; /*!< Optional capacity query callback */
-    esp_err_t (*reset)(void *ctx);        /*!< Optional one-shot DATA reset callback */
-    void *ctx;                            /*!< User context passed to get_space and reset */
+    const char *mount_point;                            /*!< Mounted DATA root path, or NULL if unavailable */
+    esp_err_t init_error;                               /*!< Original mount error when mount_point is NULL */
+    claw_path_space_provider_t get_space;               /*!< Optional capacity query callback */
+    esp_err_t (*reset)(void *ctx);                      /*!< Optional one-shot DATA reset callback */
+    void *ctx;                                          /*!< User context passed to get_space and reset */
+    void (*on_unavailable)(esp_err_t error, void *ctx); /*!< Optional callback invoked when required storage fails */
+    void *on_unavailable_ctx;                           /*!< Dedicated user context passed to on_unavailable */
 } claw_board_storage_handle_t;
 
 /**

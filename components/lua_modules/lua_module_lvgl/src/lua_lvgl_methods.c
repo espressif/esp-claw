@@ -113,6 +113,11 @@ static const luaL_Reg lua_lvgl_arc_methods[] = {
     {NULL, NULL},
 };
 
+static const luaL_Reg lua_lvgl_qrcode_methods[] = {
+    {"set_data", lua_lvgl_qrcode_set_data},
+    {NULL, NULL},
+};
+
 static const luaL_Reg lua_lvgl_scale_methods[] = {
     {"set_range", lua_lvgl_set_range},
     {"set_ticks", lua_lvgl_scale_set_ticks},
@@ -345,6 +350,7 @@ static const lua_lvgl_widget_descriptor_t s_widget_descriptors[] = {
     {LUA_LVGL_OBJ_IMAGE,       "lvgl.obj.image",       lua_lvgl_image_methods},
     {LUA_LVGL_OBJ_LINE,        "lvgl.obj.line",        lua_lvgl_line_methods},
     {LUA_LVGL_OBJ_ARC,         "lvgl.obj.arc",         lua_lvgl_arc_methods},
+    {LUA_LVGL_OBJ_QRCODE,      "lvgl.obj.qrcode",      lua_lvgl_qrcode_methods},
     {LUA_LVGL_OBJ_SPINNER,     "lvgl.obj.spinner",     NULL},
     {LUA_LVGL_OBJ_SCALE,       "lvgl.obj.scale",       lua_lvgl_scale_methods},
     {LUA_LVGL_OBJ_CHECKBOX,    "lvgl.obj.checkbox",    lua_lvgl_checkbox_methods},

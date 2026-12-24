@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 use claw_interface::http::StreamingHttp;
 use claw_interface::{ClawFs, ClawHttp, ClawTimer};
@@ -30,16 +29,11 @@ where
     ) -> Result<Vec<serde_json::Value>, claw_memory::TranscriptInitError> {
         // Runs on the same worker as transcript writes. Only committed turns
         // are exposed; reading never opens a Session stream or starts an Agent.
-        let store = TranscriptStore::<Filesystem>::new(
-            Arc::clone(&self.filesystem),
+        TranscriptStore::read_committed_messages(
+            self.filesystem.as_ref(),
             id.0,
             &self.transcript_dir,
-        )?;
-        Ok(store
-            .turns()
-            .iter()
-            .flat_map(|turn| turn.messages.iter().cloned())
-            .collect())
+        )
     }
 
     /// Delete transcript files whose owning Agent record no longer exists.

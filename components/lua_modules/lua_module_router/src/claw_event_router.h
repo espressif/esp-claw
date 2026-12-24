@@ -39,11 +39,11 @@ typedef struct claw_event_router_t *claw_event_router_handle_t;
  */
 typedef struct {
     const claw_execution_context_t *execution;   /*!< Borrowed trusted execution context for the event */
-    const char *sender_id; /*!< Original native sender, never rendered from rule input */
     bool (*stop_requested)(void *ctx);           /*!< Poll callback returning true when event/router is cancelling */
     void *stop_ctx;                              /*!< Context pointer passed to stop_requested */
     void (*complete)(esp_err_t result, void *ctx); /*!< One-shot completion callback for an accepted action */
     void *complete_ctx;                          /*!< Context pointer passed to complete */
+    const claw_event_t *native_event; /*!< Original native event borrowed only during the synchronous action callback; do not retain for async complete() */
 } claw_event_router_action_context_t;
 
 /**

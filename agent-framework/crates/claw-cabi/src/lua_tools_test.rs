@@ -24,6 +24,7 @@ struct State {
     inline_complete: bool,
     cancel_completes: bool,
     cancels: usize,
+    snapshots: usize,
 }
 struct Job {
     id: String,
@@ -127,11 +128,19 @@ fn snapshot(job: &Job) -> Value {
     }
     value
 }
-fn find<'a>(state: &'a State, selector: &str, context: &ExecutionContext) -> Option<&'a Job> {
+fn find<'a>(
+    state: &'a State,
+    kind: JobSelector,
+    key: &str,
+    context: &ExecutionContext,
+) -> Option<&'a Job> {
     state.jobs.iter().rev().find(|job| {
-        (job.id == selector || job.name == selector)
-            && job.session == context.session_id
+        job.session == context.session_id
             && job.principal == unsafe { text(context.principal) }
+            && match kind {
+                JobSelector::Id => job.id.eq_ignore_ascii_case(key),
+                JobSelector::Name => job.name == key,
+            }
     })
 }
 fn finish(native: &Native, id: &str, status: c_int) {
@@ -202,17 +211,50 @@ unsafe extern "C" fn claw_lua_runtime_submit(
     0
 }
 #[no_mangle]
-unsafe extern "C" fn claw_lua_runtime_get(
+unsafe extern "C" fn claw_lua_runtime_job_state(
     ptr: *mut c_void,
-    selector: *const c_char,
+    kind: JobSelector,
+    key: *const c_char,
     context: *const ExecutionContext,
-    out: *mut JobSnapshot,
+    out: *mut JobState,
 ) -> c_int {
     let state = unsafe { owner(ptr) }.state.lock().unwrap();
-    let Some(job) = find(&state, &unsafe { text(selector) }, unsafe { &*context }) else {
+    let key = unsafe { text(key) };
+    let ctx = unsafe { &*context };
+    let Some(job) = find(&state, kind, &key, ctx) else {
         return ESP_ERR_NOT_FOUND;
     };
     let out = unsafe { &mut *out };
+    out.status = job.status;
+    for (to, byte) in out.job_id.iter_mut().zip(job.id.bytes()) {
+        *to = byte as c_char;
+    }
+    0
+}
+
+#[no_mangle]
+extern "C" fn claw_lua_job_status_terminal(status: c_int) -> bool {
+    (JOB_DONE..=6).contains(&status)
+}
+
+#[no_mangle]
+unsafe extern "C" fn claw_lua_runtime_get(
+    ptr: *mut c_void,
+    kind: JobSelector,
+    key: *const c_char,
+    context: *const ExecutionContext,
+    out: *mut JobSnapshot,
+) -> c_int {
+    let mut state = unsafe { owner(ptr) }.state.lock().unwrap();
+    state.snapshots += 1;
+    let Some(job) = find(&state, kind, &unsafe { text(key) }, unsafe { &*context }) else {
+        return ESP_ERR_NOT_FOUND;
+    };
+    write_snapshot(job, unsafe { &mut *out });
+    0
+}
+
+fn write_snapshot(job: &Job, out: &mut JobSnapshot) {
     let json = CString::new(snapshot(job).to_string()).unwrap();
     out.status = job.status;
     out.length = json.as_bytes().len();
@@ -220,7 +262,6 @@ unsafe extern "C" fn claw_lua_runtime_get(
     for (to, byte) in out.job_id.iter_mut().zip(job.id.bytes()) {
         *to = byte as c_char;
     }
-    0
 }
 #[no_mangle]
 unsafe extern "C" fn claw_lua_runtime_list(
@@ -246,7 +287,8 @@ unsafe extern "C" fn claw_lua_runtime_list(
 #[no_mangle]
 unsafe extern "C" fn claw_lua_runtime_tail(
     _ptr: *mut c_void,
-    _selector: *const c_char,
+    _kind: JobSelector,
+    _key: *const c_char,
     _context: *const ExecutionContext,
     since: u64,
     max: usize,
@@ -262,20 +304,33 @@ unsafe extern "C" fn claw_lua_runtime_tail(
 #[no_mangle]
 unsafe extern "C" fn claw_lua_runtime_cancel(
     ptr: *mut c_void,
-    selector: *const c_char,
+    kind: JobSelector,
+    key: *const c_char,
     context: *const ExecutionContext,
+    out_snapshot: *mut JobSnapshot,
 ) -> c_int {
     let native = unsafe { owner(ptr) };
     let mut state = native.state.lock().unwrap();
-    let Some(job) = find(&state, &unsafe { text(selector) }, unsafe { &*context }) else {
+    let Some(job) = find(&state, kind, &unsafe { text(key) }, unsafe { &*context }) else {
         return ESP_ERR_NOT_FOUND;
     };
     let id = job.id.clone();
-    state.cancels += 1;
     let complete = state.cancel_completes;
+    if !complete {
+        if let Some(out) = unsafe { out_snapshot.as_mut() } {
+            write_snapshot(job, out);
+        }
+    }
+    state.cancels += 1;
     drop(state);
     if complete {
         finish(native, &id, 6);
+        if let Some(out) = unsafe { out_snapshot.as_mut() } {
+            let state = native.state.lock().unwrap();
+            if let Some(job) = state.jobs.iter().find(|j| j.id == id) {
+                write_snapshot(job, out);
+            }
+        }
     }
     0
 }
@@ -580,6 +635,37 @@ fn detached_job_is_accepted_and_stop_uses_frozen_owned_ids() {
 }
 
 #[test]
+fn stop_by_name_does_not_select_a_different_job_with_the_same_id() {
+    let native = native();
+    let run = LuaTool::new(Kind::Run, host(&native), None);
+    let first = block_on(DetachedToolHandler::invoke(
+        &run,
+        &call("lua_run", r#"{"path":"/system/a.lua","name":"first"}"#),
+    ))
+    .unwrap();
+    let second = block_on(DetachedToolHandler::invoke(
+        &run,
+        &call(
+            "lua_run",
+            r#"{"path":"/system/b.lua","name":"0000000000000001"}"#,
+        ),
+    ))
+    .unwrap();
+    native.state.lock().unwrap().cancel_completes = true;
+    let stop = LuaTool::new(Kind::Jobs, host(&native), None);
+    let result = block_on(AsyncToolHandler::invoke(
+        &stop,
+        &call("lua_jobs", r#"{"action":"stop","name":"0000000000000001"}"#),
+    ))
+    .unwrap();
+    let data: Value = serde_json::from_str(&result.content).unwrap();
+    assert_eq!(data["jobs"][0]["job_id"], "0000000000000002");
+    assert_eq!(native.state.lock().unwrap().jobs[0].status, 1);
+    finish(&native, "0000000000000001", 3);
+    drop((first, second));
+}
+
+#[test]
 fn stop_wait_yields_and_does_not_access_another_agents_jobs() {
     let native = native();
     let run = LuaTool::new(Kind::Run, host(&native), None);
@@ -601,6 +687,7 @@ fn stop_wait_yields_and_does_not_access_another_agents_jobs() {
     let jobs = LuaTool::new(Kind::Jobs, host(&native), None);
     assert!(block_on(AsyncToolHandler::invoke(&jobs, &call_for_jobs())).is_ok());
     let result = block_on(waiting).unwrap();
+    assert_eq!(native.state.lock().unwrap().snapshots, 1);
     assert_eq!(
         serde_json::from_str::<Value>(&result.content).unwrap()["complete"],
         false

@@ -168,7 +168,7 @@ void claw_test_case_teardown(void)
 static void assert_job_status_for(const char *id, const claw_execution_context_t *context, claw_lua_job_status_t expected)
 {
     claw_lua_job_snapshot_t result = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, id, context, APP_TEST_JOB_TIMEOUT_MS, &result));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, CLAW_LUA_JOB_BY_ID, id, context, APP_TEST_JOB_TIMEOUT_MS, &result));
     bool matched = result.status == expected;
     if (!matched) {
         printf("App job %s: %s\n", id, result.json ? result.json : "");
@@ -187,7 +187,7 @@ static void assert_job_value(const claw_lua_request_t *request, const claw_execu
     claw_lua_job_id_t id;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_fixture.runtime, request, context, id));
     claw_lua_job_snapshot_t result = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, id, context, APP_TEST_JOB_TIMEOUT_MS, &result));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, CLAW_LUA_JOB_BY_ID, id, context, APP_TEST_JOB_TIMEOUT_MS, &result));
     bool found = result.json && strstr(result.json, fragment);
     if (!found) {
         printf("App job %s: %s\n", id, result.json ? result.json : "");
@@ -226,7 +226,7 @@ TEST_CASE("App data follows the manifest across reinstalls and recovers interrup
         install_fixture("data_test", "data_test");
         claw_lua_job_id_t job;
         const char *args = first ? "{\"first\":true,\"app_id\":\"other\"}" : "{}";
-        TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, "data_test", args, false, &s_launch, job));
+        TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, "data_test", args, CLAW_APP_START_STRICT, &s_launch, job));
         assert_job_status(job, CLAW_LUA_JOB_DONE);
         TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_remove(s_fixture.apps, "data_test", NULL));
     }
@@ -237,14 +237,14 @@ TEST_CASE("app commands follow manifest allowlists and reply to the sender", "[a
     claw_app_command_source_t source = {.host = &s_native, .rule = "wrong"};
     claw_lua_job_id_t ui, peer;
     claw_app_command_id_t command;
-    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, NULL, false, &s_launch, ui));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, NULL, CLAW_APP_START_STRICT, &s_launch, ui));
     TEST_ASSERT_EQUAL(ESP_ERR_NOT_ALLOWED, claw_app_service_send_command(s_fixture.apps, &source, APP_TEST_UI_APP, "ping",
                                                                          "{}", command));
     source.rule = APP_TEST_RULE;
     TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_send_command(s_fixture.apps, &source, APP_TEST_UI_APP, "ping",
                                                             "{\"origin\":\"router\"}", command));
     // The background peer sends its own ping App-to-App and waits for the reply.
-    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_PEER_APP, NULL, false, &s_launch, peer));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_PEER_APP, NULL, CLAW_APP_START_STRICT, &s_launch, peer));
     assert_job_status(ui, CLAW_LUA_JOB_DONE);
     assert_job_status(peer, CLAW_LUA_JOB_DONE);
     char *value = NULL;
@@ -256,28 +256,41 @@ TEST_CASE("app commands follow manifest allowlists and reply to the sender", "[a
                                                                        "{}", NULL));
 }
 
+TEST_CASE("repeated Launcher selections reuse the App until it exits", "[app]")
+{
+    claw_lua_job_id_t initial, repeated, reopened;
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, NULL, CLAW_APP_START_REUSE_OR_REPLACE, &s_launch, initial));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, NULL, CLAW_APP_START_REUSE_OR_REPLACE, &s_launch, repeated));
+    TEST_ASSERT_EQUAL_STRING(initial, repeated);
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_fixture.runtime, CLAW_LUA_JOB_BY_ID, initial, &s_launch, NULL));
+    assert_job_status(initial, CLAW_LUA_JOB_STOPPED);
+
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, NULL, CLAW_APP_START_REUSE_OR_REPLACE, &s_launch, reopened));
+    TEST_ASSERT_NOT_EQUAL(0, strcmp(initial, reopened));
+}
+
 TEST_CASE("app commands are bounded per instance and settle when it ends", "[app][ipc]")
 {
     const claw_app_command_source_t source = {.host = &s_native, .rule = APP_TEST_RULE};
     const claw_execution_context_t other = {.source = CLAW_EXECUTION_MCP, .principal = "other-mcp", .session_id = 41};
     claw_lua_job_id_t ui, second;
     claw_app_command_id_t command;
-    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, "{\"hold\":true}", false, &s_launch,
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, "{\"hold\":true}", CLAW_APP_START_STRICT, &s_launch,
                                                      ui));
-    TEST_ASSERT_EQUAL(CLAW_LUA_ERR_BUSY, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, NULL, false, &s_launch,
+    TEST_ASSERT_EQUAL(CLAW_LUA_ERR_BUSY, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, NULL, CLAW_APP_START_STRICT, &s_launch,
                                                                 second));
-    TEST_ASSERT_EQUAL(CLAW_LUA_ERR_BUSY, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, NULL, true, &other, second));
+    TEST_ASSERT_EQUAL(CLAW_LUA_ERR_BUSY, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, NULL, CLAW_APP_START_REPLACE, &other, second));
     TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_send_command(s_fixture.apps, &source, APP_TEST_UI_APP, "ping", "{}", command));
     for (unsigned n = 1; n < CLAW_IPC_DEFAULT_DEPTH; ++n) {
         TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_send_command(s_fixture.apps, &source, APP_TEST_UI_APP, "ping", "{}", NULL));
     }
     TEST_ASSERT_EQUAL(CLAW_LUA_ERR_BUSY, claw_app_service_send_command(s_fixture.apps, &source, APP_TEST_UI_APP, "ping", "{}",
                                                                        NULL));
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_fixture.runtime, ui, &s_launch));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_fixture.runtime, CLAW_LUA_JOB_BY_ID, ui, &s_launch, NULL));
     assert_job_status(ui, CLAW_LUA_JOB_STOPPED);
 
     // Commands queued for an ended instance are not delivered to its replacement.
-    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, "{\"consume_without_reply\":true}", true,
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, "{\"consume_without_reply\":true}", CLAW_APP_START_REPLACE,
                                                      &s_launch, ui));
     assert_result(&source, command, "not_delivered");
     TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_send_command(s_fixture.apps, &source, APP_TEST_UI_APP, "ping", "{}", command));
@@ -365,7 +378,7 @@ TEST_CASE("agent can start, switch and stop desktop Apps cleanly", "[app][deskto
 
     // Touch Launcher can seamlessly replace an Agent-started foreground App.
     claw_lua_job_id_t launcher_job, mcp_job;
-    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, "{\"hold\":true}", true, desktop,
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, "{\"hold\":true}", CLAW_APP_START_REPLACE, desktop,
                                                      launcher_job));
 
     // Agent default replace=true switches away from the Launcher-started App, then app.stop() clears it.
@@ -380,7 +393,7 @@ TEST_CASE("agent can start, switch and stop desktop Apps cleanly", "[app][deskto
     claw_lua_job_id_t call_id;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_fixture.runtime, &agent_switch_stop, &s_agent, call_id));
     claw_lua_job_snapshot_t snap = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, call_id, &s_agent, APP_TEST_JOB_TIMEOUT_MS, &snap));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, CLAW_LUA_JOB_BY_ID, call_id, &s_agent, APP_TEST_JOB_TIMEOUT_MS, &snap));
     TEST_ASSERT_EQUAL(CLAW_LUA_JOB_DONE, snap.status);
     char job_id[CLAW_LUA_JOB_ID_SIZE];
     cJSON *parsed = cJSON_Parse(snap.json ? snap.json : "{}");
@@ -404,7 +417,7 @@ TEST_CASE("agent can start, switch and stop desktop Apps cleanly", "[app][deskto
     };
     assert_job_value(&mcp_denied, &mcp, "\"denied\"");
 
-    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, "{\"hold\":true}", false, &mcp,
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, APP_TEST_UI_APP, "{\"hold\":true}", CLAW_APP_START_STRICT, &mcp,
                                                      mcp_job));
     claw_lua_request_t cross_owner_stop = {
         .code = "local ok, err = require('app').stop('" APP_TEST_UI_APP "'); return ok and 'ok' or err.code",
@@ -466,7 +479,7 @@ TEST_CASE("agent can start, switch and stop desktop Apps cleanly", "[app][deskto
     });
     TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_publish(s_fixture.apps, denied_app));
     claw_lua_job_id_t denied_job;
-    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, denied_app, NULL, true, desktop, denied_job));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, denied_app, NULL, CLAW_APP_START_REPLACE, desktop, denied_job));
     assert_job_status_for(denied_job, desktop, CLAW_LUA_JOB_DONE);
 
     TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_remove(s_fixture.apps, fail_app, NULL));

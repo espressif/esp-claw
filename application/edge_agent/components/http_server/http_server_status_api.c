@@ -167,6 +167,7 @@ static esp_err_t status_handler(httpd_req_t *req)
     cJSON_AddBoolToObject(root, "wifi_connected", status.wifi_connected);
     http_server_json_add_string(root, "ip", status.ip);
     http_server_json_add_string(root, "sta_ssid", status.sta_ssid);
+    http_server_json_add_string(root, "sta_error", status.sta_error == ESP_OK ? "" : esp_err_to_name(status.sta_error));
     cJSON_AddNumberToObject(root, "sta_rssi", status.sta_rssi);
     http_server_json_add_string(root, "storage_base_path", ctx->storage_base_path);
     cJSON_AddBoolToObject(root, "ap_active", status.ap_active);

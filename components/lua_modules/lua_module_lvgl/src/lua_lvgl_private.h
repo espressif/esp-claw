@@ -16,6 +16,7 @@
 
 #include "claw_lua_module.h"
 #include "claw_lua_ipc.h"
+#include "claw_utils_font.h"
 #include "display_service.h"
 #include "esp_check.h"
 #include "esp_err.h"
@@ -83,6 +84,7 @@ typedef enum {
     LUA_LVGL_OBJ_IMAGE,
     LUA_LVGL_OBJ_LINE,
     LUA_LVGL_OBJ_ARC,
+    LUA_LVGL_OBJ_QRCODE,
     LUA_LVGL_OBJ_SPINNER,
     LUA_LVGL_OBJ_SCALE,
     LUA_LVGL_OBJ_CHECKBOX,
@@ -181,8 +183,7 @@ typedef struct {
 /* TTF file bytes shared by every font loaded from the same path. */
 typedef struct {
     char *path;
-    uint8_t *bytes;
-    size_t size;
+    claw_utils_font_t asset;
     uint32_t refs;
 } lua_lvgl_font_data_t;
 
@@ -628,6 +629,7 @@ void *lua_lvgl_line_create_ext(lv_point_precise_t *points, uint32_t count, lua_l
 
 /* Core widgets (lua_lvgl_widgets_core.c) */
 int lua_lvgl_screen_load(lua_State *L);
+int lua_lvgl_qrcode_set_data(lua_State *L);
 /* Acquire the LVGL lock, validate parent, and create the widget; on_fail_ptr is freed only on error. */
 lv_obj_t *lua_lvgl_lock_create_widget(lua_State *L, lua_lvgl_obj_ud_t *parent_ud, lv_obj_t *(*create_fn)(lv_obj_t *),
                                       const char *name, lua_lvgl_common_opts_t *common, void *on_fail_ptr,

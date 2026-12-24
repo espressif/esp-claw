@@ -76,7 +76,7 @@ static char *run(const char *code, const claw_execution_context_t *ctx, claw_lua
     claw_lua_job_id_t id;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_fixture.runtime, &request, ctx, id));
     claw_lua_job_snapshot_t result = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, id, ctx, AGENT_TEST_JOB_TIMEOUT_MS, &result));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, CLAW_LUA_JOB_BY_ID, id, ctx, AGENT_TEST_JOB_TIMEOUT_MS, &result));
     if (result.status != expected) {
         printf("unexpected job result: %s\n", result.json ? result.json : "(none)");
     }

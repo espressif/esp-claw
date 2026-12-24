@@ -382,24 +382,32 @@ esp_err_t claw_agent_try_get_active_subagents(size_t *out_count);
 esp_err_t claw_agent_session_open(uint32_t session_id);
 
 /**
- * @brief Read committed persistent session history as JSON without opening the event stream
+ * @brief Read one page of committed persistent session history without opening the event stream
  *
  * @param[in]  session_id  Non-zero persistent session id
- * @param[in]  before      Pagination cursor; 0 selects the newest page
- * @param[in]  limit       Maximum messages to return, in range 1..50
- * @param[out] buffer      Output buffer for the NUL-terminated JSON object
- * @param[in]  size        Capacity of buffer in bytes, including NUL
+ * @param[in]  before      Exclusive visible message cursor; 0 selects the newest page
+ * @param[in]  limit       Maximum visible messages, in range 1..50
+ * @param[in]  max_size    Serialized page budget in bytes, including NUL
+ * @param[out] out_json    Owned NUL-terminated JSON on success, NULL on failure.
+ *                         Release the unmodified string with claw_agent_history_free().
  *
  * @return
- *       - ESP_OK                 On success
- *       - ESP_ERR_INVALID_ARG    session_id is 0, buffer is NULL, size is 0, limit is outside 1..50, or session is ephemeral
- *       - ESP_ERR_INVALID_STATE  Runtime is not started
+ *       - ESP_OK                 Page returned
+ *       - ESP_ERR_INVALID_ARG    session_id is 0, out_json is NULL, max_size is 0, limit is outside 1..50, or session is ephemeral
+ *       - ESP_ERR_INVALID_STATE  Runtime is not started or worker stopped
  *       - ESP_ERR_NOT_FOUND      session_id is not found
- *       - ESP_ERR_INVALID_SIZE   buffer is too small; retry with a larger buffer
+ *       - ESP_ERR_INVALID_SIZE   Encoded page exceeds max_size
+ *       - ESP_ERR_NO_MEM         Cannot allocate page storage
  *       - ESP_FAIL               History read failed
  */
-esp_err_t claw_agent_session_read_history(uint32_t session_id, size_t before,
-                                          size_t limit, char *buffer, size_t size);
+esp_err_t claw_agent_session_read_history(uint32_t session_id, size_t before, size_t limit,
+                                          size_t max_size, char **out_json);
+
+/**
+ * @brief Release a history page exactly once
+ * @param[in] page  Unmodified result of claw_agent_session_read_history(), or NULL
+ */
+void claw_agent_history_free(char *page);
 
 /**
  * @brief Submit input text to an open session's FIFO inbox

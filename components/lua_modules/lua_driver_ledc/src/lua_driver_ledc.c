@@ -274,7 +274,7 @@ static void lua_driver_ledc_parse_config(lua_State *L, int idx, lua_driver_ledc_
     }
     config->gpio = (int)gpio;
 
-    lua_Integer frequency_hz = claw_lua_hw_opt_int_field(L, idx, "frequency_hz", -1, 1, UINT32_MAX);
+    lua_Integer frequency_hz = claw_lua_hw_opt_int_field(L, idx, "frequency_hz", -1, 1, INT32_MAX);
     if (frequency_hz <= 0) {
         luaL_error(L, "ledc.new: frequency_hz is required");
     }
@@ -291,11 +291,14 @@ static void lua_driver_ledc_parse_config(lua_State *L, int idx, lua_driver_ledc_
         uint32_t auto_cap = LUA_DRIVER_LEDC_AUTO_MAX_DUTY_RES_BITS < LUA_DRIVER_LEDC_MAX_DUTY_RES_BITS
                             ? LUA_DRIVER_LEDC_AUTO_MAX_DUTY_RES_BITS
                             : LUA_DRIVER_LEDC_MAX_DUTY_RES_BITS;
-        uint32_t auto_res = ledc_find_suitable_duty_resolution(
-                                LUA_DRIVER_LEDC_APB_FREQ_HZ, config->frequency_hz);
+        // Guard against div == 0 inside IDF ledc_find_suitable_duty_resolution() -> ilog2(0) assert.
+        uint32_t max_auto_freq = LUA_DRIVER_LEDC_APB_FREQ_HZ >> LUA_DRIVER_LEDC_MIN_DUTY_RES_BITS;
+        uint32_t auto_res = (config->frequency_hz <= max_auto_freq)
+                            ? ledc_find_suitable_duty_resolution(LUA_DRIVER_LEDC_APB_FREQ_HZ, config->frequency_hz)
+                            : 0;
         if (auto_res < LUA_DRIVER_LEDC_MIN_DUTY_RES_BITS) {
-            luaL_error(L, "ledc.new: no suitable duty_resolution for frequency_hz=%lu",
-                       (unsigned long)config->frequency_hz);
+            luaL_error(L, "ledc.new: no suitable duty_resolution for frequency_hz=%I",
+                       (lua_Integer)config->frequency_hz);
         }
         if (auto_res > auto_cap) {
             auto_res = auto_cap;
@@ -404,7 +407,7 @@ static int lua_driver_ledc_set_duty(lua_State *L)
 static int lua_driver_ledc_set_frequency(lua_State *L)
 {
     lua_driver_ledc_ud_t *ud = lua_driver_ledc_get_ud(L, 1);
-    lua_Integer frequency = claw_lua_hw_check_int_range(L, 2, 1, UINT32_MAX, "frequency");
+    lua_Integer frequency = claw_lua_hw_check_int_range(L, 2, 1, INT32_MAX, "frequency");
     SemaphoreHandle_t lock = lua_driver_ledc_get_lock();
     xSemaphoreTake(lock, portMAX_DELAY);
     lua_driver_ledc_timer_slot_t *slot = &s_timer_slots[ud->timer_num];

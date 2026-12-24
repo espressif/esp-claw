@@ -215,7 +215,7 @@ static void test_network_view(lv_display_t *display)
     TEST_ASSERT_FALSE(lv_obj_has_flag(lv_obj_get_child(content, 0), LV_OBJ_FLAG_HIDDEN));
     TEST_ASSERT_EQUAL_STRING("Wi-Fi: Office", lv_label_get_text(lv_obj_get_child(content, 1)));
     lv_obj_t *address = lv_obj_get_child(content, 2);
-    TEST_ASSERT_EQUAL_STRING("IP: 192.168.1.42", lv_label_get_text(address));
+    TEST_ASSERT_EQUAL_STRING("http://192.168.1.42/\nJoin the same Wi-Fi first", lv_label_get_text(address));
 
     lv_area_t address_area;
     lv_obj_get_coords(address, &address_area);
@@ -498,6 +498,20 @@ TEST_CASE("home layouts, composed poses, QR toggle, launcher swipe, display owne
     advance(50);
     TEST_ASSERT_EQUAL_STRING("Agent idle", lv_label_get_text(lv_obj_get_child(s_ui.home_tile, 1)));
     test_network_view(display);
+    s_ui.network = (system_ui_network_snapshot_t) {
+        .ap_credentials_available = true, .ap_ssid = "ESP-Claw", .ap_ip = "192.168.4.1", .ap_password = "secret",
+    };
+    system_ui_home_network_open_locked();
+    TEST_ASSERT_TRUE(system_ui_home_network_is_open_locked());
+    TEST_ASSERT_EQUAL_STRING("Hotspot: ESP-Claw", lv_label_get_text(lv_obj_get_child(s_ui.home_network.content, 1)));
+    TEST_ASSERT_EQUAL_STRING("Open http://192.168.4.1\nSet Wi-Fi in Basic Settings",
+                             lv_label_get_text(lv_obj_get_child(s_ui.home_network.content, 2)));
+    TEST_ASSERT_EQUAL(ESP_OK, system_ui_reload_home());
+    TEST_ASSERT_TRUE(system_ui_home_network_is_open_locked());
+    /* Without a loaded CJK font, Chinese falls back to English. */
+    TEST_ASSERT_EQUAL(ESP_OK, system_ui_set_language(SYSTEM_UI_LANGUAGE_ZH_CN));
+    TEST_ASSERT_EQUAL_STRING("Hotspot: ESP-Claw", lv_label_get_text(lv_obj_get_child(s_ui.home_network.content, 1)));
+    TEST_ASSERT_EQUAL(ESP_OK, system_ui_set_language(SYSTEM_UI_LANGUAGE_EN));
     system_ui_delete_home_locked();
     lv_display_delete(display);
 

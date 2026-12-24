@@ -9,6 +9,10 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "sdkconfig.h"
+#if CONFIG_IDF_TARGET_LINUX
+#include <utime.h>
+#endif
 
 #include "cJSON.h"
 #include "claw_test_lua.h"
@@ -231,14 +235,39 @@ static cJSON *installed_list(void)
 static size_t count_entries(const char *directory)
 {
     DIR *dir = opendir(directory);
+    TEST_ASSERT_NOT_NULL_MESSAGE(dir, directory);
     size_t count = 0;
-    for (struct dirent * item; dir && (item = readdir(dir));) {
+    for (struct dirent * item; (item = readdir(dir));) {
         count += strcmp(item->d_name, ".") && strcmp(item->d_name, "..");
     }
-    if (dir) {
-        closedir(dir);
-    }
+    TEST_ASSERT_EQUAL(0, closedir(dir));
     return count;
+}
+
+TEST_CASE("pkg startup clears interrupted downloads and leaves clean staging untouched", "[pkg]")
+{
+    char staging[FAKE_PATH_BYTES], path[FAKE_PATH_BYTES];
+    snprintf(staging, sizeof(staging), "%s/staging", s_fixture.cache_dir);
+    snprintf(path, sizeof(path), "%s/staging/1/scripts/main.lua", s_fixture.cache_dir);
+    fake_write_file(path, "partial");
+    snprintf(path, sizeof(path), "%s/staging/2/bundle", s_fixture.cache_dir);
+    fake_write_file(path, "partial");
+    snprintf(path, sizeof(path), "%s/icons/keep", s_fixture.cache_dir);
+    fake_write_file(path, "cached");
+    pkg_start();
+    TEST_ASSERT_EQUAL(0, count_entries(staging));
+    struct stat st;
+    TEST_ASSERT_EQUAL(0, stat(path, &st));
+    pkg_stop();
+
+#if CONFIG_IDF_TARGET_LINUX
+    // A fixed timestamp detects directory replacements even if the filesystem recycles the inode.
+    const struct utimbuf stamp = {.actime = 1, .modtime = 1};
+    TEST_ASSERT_EQUAL(0, utime(staging, &stamp));
+    pkg_start();
+    TEST_ASSERT_EQUAL(0, stat(staging, &st));
+    TEST_ASSERT_EQUAL(stamp.modtime, st.st_mtime);
+#endif
 }
 
 TEST_CASE("pkg installs, updates and removes store packages", "[pkg]")

@@ -376,6 +376,108 @@ static int lua_lvgl_arc(lua_State *L)
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_ARC, &common, NULL, NULL);
 }
 
+#define LUA_LVGL_QRCODE_MAX_BYTES 2048
+#define LUA_LVGL_QRCODE_MIN_SIZE  32
+#define LUA_LVGL_QRCODE_MAX_SIZE  1024
+
+static int lua_lvgl_qrcode(lua_State *L)
+{
+#if LV_USE_QRCODE
+    lua_lvgl_obj_ud_t *parent_ud = lua_lvgl_check_ud(L, 1);
+    lua_lvgl_common_opts_t common;
+    static const char *const fields[] = {"data", "size", "dark_color", "light_color", "quiet_zone", NULL};
+    int size = LV_DPI_DEF;
+    lv_color_t dark_color = lv_color_black();
+    lv_color_t light_color = lv_color_white();
+    bool quiet_zone = true;
+
+    bool has_opts = lua_lvgl_begin_opts(L, 2, "qrcode", fields);
+    if (!has_opts || !lua_lvgl_has_field(L, 2, "data")) {
+        return luaL_error(L, "lvgl qrcode requires opts.data");
+    }
+    lua_getfield(L, 2, "data");
+    if (lua_type(L, -1) != LUA_TSTRING) {
+        lua_pop(L, 1);
+        return luaL_error(L, "lvgl option 'data' must be a string");
+    }
+    size_t length = 0;
+    const char *data = lua_tolstring(L, -1, &length);
+    lua_pop(L, 1);
+    if (length == 0 || length > LUA_LVGL_QRCODE_MAX_BYTES) {
+        return luaL_error(L, "lvgl qrcode data length must be in [1, %d]", LUA_LVGL_QRCODE_MAX_BYTES);
+    }
+    if (lua_lvgl_has_field(L, 2, "size")) {
+        size = lua_lvgl_get_opt_int_field(L, 2, "size", LV_DPI_DEF);
+        if (size < LUA_LVGL_QRCODE_MIN_SIZE || size > LUA_LVGL_QRCODE_MAX_SIZE) {
+            return luaL_error(L, "lvgl qrcode size must be in [%d, %d]", LUA_LVGL_QRCODE_MIN_SIZE, LUA_LVGL_QRCODE_MAX_SIZE);
+        }
+    }
+    lua_getfield(L, 2, "dark_color");
+    if (!lua_isnil(L, -1)) {
+        if (lua_lvgl_parse_color(L, -1, &dark_color) != ESP_OK) {
+            lua_pop(L, 1);
+            return luaL_error(L, "lvgl qrcode dark_color is invalid");
+        }
+    }
+    lua_pop(L, 1);
+    lua_getfield(L, 2, "light_color");
+    if (!lua_isnil(L, -1)) {
+        if (lua_lvgl_parse_color(L, -1, &light_color) != ESP_OK) {
+            lua_pop(L, 1);
+            return luaL_error(L, "lvgl qrcode light_color is invalid");
+        }
+    }
+    lua_pop(L, 1);
+    quiet_zone = lua_lvgl_get_opt_bool_field(L, 2, "quiet_zone", true);
+    lua_lvgl_parse_common_opts_only(L, 2, &common);
+
+    lv_obj_t *obj = lua_lvgl_lock_create_widget(L, parent_ud, lv_qrcode_create, "qrcode", &common, NULL, NULL);
+    const lv_draw_buf_t *buf = lv_canvas_get_draw_buf(obj);
+    /* Avoid reallocating the default buffer when the requested size already matches LV_DPI_DEF. */
+    if (!buf || buf->header.w != size) {
+        lv_qrcode_set_size(obj, size);
+        buf = lv_canvas_get_draw_buf(obj);
+    }
+    lv_qrcode_set_dark_color(obj, dark_color);
+    lv_qrcode_set_light_color(obj, light_color);
+    lv_qrcode_set_quiet_zone(obj, quiet_zone);
+    if (!buf || buf->header.w != size || lv_qrcode_update(obj, data, (uint32_t)length) != LV_RESULT_OK) {
+        lv_obj_delete(obj);
+        lua_lvgl_unlock(L);
+        lua_lvgl_free_common_opts(L, &common);
+        return luaL_error(L, "lvgl qrcode cannot render data at this size");
+    }
+    return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_QRCODE, &common, NULL, NULL);
+#else
+    return luaL_error(L, "lvgl qrcode is not enabled in firmware");
+#endif
+}
+
+int lua_lvgl_qrcode_set_data(lua_State *L)
+{
+#if LV_USE_QRCODE
+    lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
+    if (lua_type(L, 2) != LUA_TSTRING) {
+        return luaL_error(L, "lvgl qrcode data must be a string");
+    }
+    size_t length = 0;
+    const char *data = lua_tolstring(L, 2, &length);
+    if (length == 0 || length > LUA_LVGL_QRCODE_MAX_BYTES) {
+        return luaL_error(L, "lvgl qrcode data length must be in [1, %d]", LUA_LVGL_QRCODE_MAX_BYTES);
+    }
+    lv_obj_t *obj = lua_lvgl_lock_object(L, ud, LUA_LVGL_OBJ_QRCODE);
+    lv_result_t res = lv_qrcode_update(obj, data, (uint32_t)length);
+    lua_lvgl_unlock(L);
+    if (res != LV_RESULT_OK) {
+        return luaL_error(L, "lvgl qrcode cannot render data at this size");
+    }
+    lua_pushboolean(L, 1);
+    return 1;
+#else
+    return luaL_error(L, "lvgl qrcode is not enabled in firmware");
+#endif
+}
+
 static int lua_lvgl_spinner(lua_State *L)
 {
     lua_lvgl_obj_ud_t *parent_ud = lua_lvgl_check_ud(L, 1);
@@ -874,6 +976,7 @@ const luaL_Reg lua_lvgl_core_widget_funcs[] = {
     {"bar", lua_lvgl_bar},
     {"slider", lua_lvgl_slider},
     {"arc", lua_lvgl_arc},
+    {"qrcode", lua_lvgl_qrcode},
     {"spinner", lua_lvgl_spinner},
     {"checkbox", lua_lvgl_checkbox},
     {"switch", lua_lvgl_switch},

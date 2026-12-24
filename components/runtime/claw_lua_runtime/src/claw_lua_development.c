@@ -121,10 +121,9 @@ int claw_lua_runtime_check(lua_State *L)
 
 bool claw_lua_runtime_job_access(lua_State *L, const char *job_id)
 {
-    claw_lua_job_snapshot_t snapshot = {0};
-    esp_err_t err = claw_lua_runtime_get(claw_lua_runtime_from_state(L), job_id, claw_lua_runtime_context(L), &snapshot);
-    claw_lua_runtime_snapshot_free(&snapshot);
-    return err == ESP_OK;
+    claw_lua_job_state_t state;
+    return claw_lua_runtime_job_state(claw_lua_runtime_from_state(L), CLAW_LUA_JOB_BY_ID, job_id,
+                                      claw_lua_runtime_context(L), &state) == ESP_OK;
 }
 
 int claw_lua_runtime_resources(lua_State *L)

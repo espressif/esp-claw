@@ -198,13 +198,13 @@ static void run_lua_file(const char *path, const char *args_json, uint32_t timeo
     claw_lua_job_id_t id;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_runtime, &request, &s_context, id));
     claw_lua_job_snapshot_t snapshot;
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, id, &s_context, timeout_ms + 1000, &snapshot));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, timeout_ms + 1000, &snapshot));
     printf("Lua job '%s': %s\n", path, snapshot.json);
     claw_lua_job_status_t status = snapshot.status;
     claw_lua_runtime_snapshot_free(&snapshot);
     TEST_ASSERT_EQUAL(CLAW_LUA_JOB_DONE, status);
     char *tail = NULL;
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_tail(s_runtime, id, &s_context, 0, TEST_OUTPUT_SIZE, &tail));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_tail(s_runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, 0, TEST_OUTPUT_SIZE, &tail));
     bool matched = !expected || strstr(tail, expected) != NULL;
     printf("%s\n", tail);
     claw_lua_runtime_buffer_free(tail);
@@ -346,7 +346,7 @@ static cJSON *run_benchmark(const char *name, int count)
     claw_lua_job_id_t id;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_runtime, &request, &s_context, id));
     claw_lua_job_snapshot_t snapshot;
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, id, &s_context, TEST_BENCHMARK_TIMEOUT_MS + 1000, &snapshot));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, TEST_BENCHMARK_TIMEOUT_MS + 1000, &snapshot));
     printf("%s: %s\n", name, snapshot.json);
     cJSON *report = cJSON_Parse(snapshot.json);
     claw_lua_job_status_t status = snapshot.status;

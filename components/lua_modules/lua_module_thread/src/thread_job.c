@@ -138,7 +138,8 @@ static int thread_job_get(lua_State *L)
 {
     const char *selector = job_text(L, 1);
     claw_lua_job_snapshot_t snapshot;
-    esp_err_t err = claw_lua_runtime_get(claw_lua_runtime_from_state(L), selector, claw_lua_runtime_context(L), &snapshot);
+    esp_err_t err = claw_lua_runtime_get(claw_lua_runtime_from_state(L), claw_lua_job_selector_guess(selector),
+                                         selector, claw_lua_runtime_context(L), &snapshot);
     if (err != ESP_OK) {
         return job_error(L, err);
     }
@@ -157,8 +158,8 @@ static int thread_job_tail(lua_State *L)
     lua_Integer limit = luaL_optinteger(L, 3, 4096);
     luaL_argcheck(L, limit > 0, 3, "max_bytes must be positive");
     char *json = NULL;
-    esp_err_t err = claw_lua_runtime_tail(claw_lua_runtime_from_state(L), selector,
-                                          claw_lua_runtime_context(L), since, (size_t)limit, &json);
+    esp_err_t err = claw_lua_runtime_tail(claw_lua_runtime_from_state(L), claw_lua_job_selector_guess(selector),
+                                          selector, claw_lua_runtime_context(L), since, (size_t)limit, &json);
     if (err != ESP_OK) {
         return job_error(L, err);
     }
@@ -169,11 +170,16 @@ static int thread_job_tail(lua_State *L)
 static int thread_job_stop(lua_State *L)
 {
     const char *selector = job_text(L, 1);
-    esp_err_t err = claw_lua_runtime_cancel(claw_lua_runtime_from_state(L), selector, claw_lua_runtime_context(L));
+    claw_lua_runtime_handle_t runtime = claw_lua_runtime_from_state(L);
+    const claw_execution_context_t *ctx = claw_lua_runtime_context(L);
+    claw_lua_job_snapshot_t snapshot = {0};
+    esp_err_t err = claw_lua_runtime_cancel(runtime, claw_lua_job_selector_guess(selector), selector, ctx, &snapshot);
     if (err != ESP_OK) {
+        claw_lua_runtime_snapshot_free(&snapshot);
         return job_error(L, err);
     }
-    return thread_job_get(L); // stopping is an acknowledgement, never a completed result.
+    claw_lua_json_push_owned(L, snapshot.json); // stopping is an acknowledgement, never a completed result.
+    return 1;
 }
 
 void lua_module_thread_register_job_funcs(lua_State *L)

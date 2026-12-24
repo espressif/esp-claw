@@ -24,6 +24,7 @@ extern "C" {
  * @brief Wi-Fi connection and SoftAP status snapshot
  */
 typedef struct {
+    esp_err_t sta_error;                         /*!< Latest station error (ESP_OK when connected or cleared) */
     bool wifi_connected;                         /*!< True when STA interface is connected */
     char ip[HTTP_SERVER_WIFI_IP_SIZE];           /*!< STA IP address, or empty */
     char sta_ssid[HTTP_SERVER_WIFI_SSID_SIZE];   /*!< Connected or configured STA SSID, or empty */

@@ -222,12 +222,12 @@ TEST_CASE("mcp server scopes exported scripts and jobs to sessions", "[mcp_serve
     // A finished HTTP exchange leaves its accepted job running; stopping the server cancels it.
     char *active_id = call_job_id(first, "long", "{}");
     claw_lua_job_snapshot_t active = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_get(mcp_test_runtime(), active_id, mcp_test_host(), &active));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_get(mcp_test_runtime(), CLAW_LUA_JOB_BY_ID, active_id, mcp_test_host(), &active));
     bool terminal = claw_lua_job_status_terminal(active.status);
     claw_lua_runtime_snapshot_free(&active);
     TEST_ASSERT_FALSE(terminal);
     TEST_ASSERT_EQUAL(ESP_OK, claw_mcp_server_stop(mcp_test_server()));
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(mcp_test_runtime(), active_id, mcp_test_host(), MCP_TEST_JOB_TIMEOUT_MS,
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(mcp_test_runtime(), CLAW_LUA_JOB_BY_ID, active_id, mcp_test_host(), MCP_TEST_JOB_TIMEOUT_MS,
                                                     &active));
     free(active_id);
     claw_lua_job_status_t stopped = active.status;
@@ -272,7 +272,7 @@ TEST_CASE("mcp server module reports unavailable without a server", "[mcp_server
     claw_lua_job_id_t id;
     claw_lua_job_snapshot_t result = {0};
     esp_err_t submitted = claw_lua_runtime_submit(runtime, &request, mcp_test_host(), id);
-    esp_err_t waited = submitted == ESP_OK ? claw_lua_runtime_wait(runtime, id, mcp_test_host(), MCP_TEST_JOB_TIMEOUT_MS, &result) :
+    esp_err_t waited = submitted == ESP_OK ? claw_lua_runtime_wait(runtime, CLAW_LUA_JOB_BY_ID, id, mcp_test_host(), MCP_TEST_JOB_TIMEOUT_MS, &result) :
                        submitted;
     claw_lua_job_status_t status = result.status;
     claw_lua_runtime_snapshot_free(&result);

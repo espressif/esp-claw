@@ -13,7 +13,7 @@ Station and SoftAP status, nearby network scans and station switching through `l
 ### `wifi.status()`
 Returns `{mode, sta, ap}` without blocking:
 
-- `mode`: `"off"`, `"provision"` (SoftAP only), `"apsta"` or `"sta_only"`.
+- `mode`: `"off"`, `"apsta"` (the station is idle until configured) or `"sta_only"`.
 - `sta`: `{configured, connected, ssid?, ip?, bssid?, rssi?, channel?, auth_mode?, last_error?, last_reason?}`. `ssid` is the connected network, or the saved one while disconnected. `ip`, `bssid`, `rssi`, `channel` and `auth_mode` are present while connected. After a failed or lost connection, `last_error` is `"auth_failed"`, `"not_found"` or `"disconnected"` and `last_reason` is the ESP-IDF `wifi_err_reason_t`; the station retries every 10 s by itself.
 - `ap`: `{active, ssid?, ip?, clients?}`. `ip` and `clients` (connected client count) are present while the SoftAP is active.
 
@@ -25,7 +25,7 @@ Returns `{mode, sta, ap}` without blocking:
 
 ### `wifi.connect(ssid, password?, options?)`
 - Saves the station credentials and switches to that network. `ssid` is 1..32 bytes; `password` is omitted or `""` for an open network, otherwise 8..63 bytes.
-- If the new network does not provide an IP address within 20 s, the previous settings and network are restored.
+- First enrollment saves the credentials before connecting and keeps retrying after a 20 s timeout. Switching networks restores the previous settings if no IP address is obtained within 20 s.
 - Returns `{ssid, ip}` once connected to the requested network.
 - `options.timeout_ms` bounds the wait, 1000..120000, default 45000, and is further limited by the job deadline.
 - Errors:
@@ -35,7 +35,7 @@ Returns `{mode, sta, ap}` without blocking:
   - `busy`: another settings change is running.
   - `failed`: any other error, named in `message`.
 - The connection wait raises the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination) when the job is cancelled or its deadline passes; the network switch may continue in the background.
-- After a per-call `timeout`, call `wifi.status()` to see the outcome; after job termination, query it from a new job. Switching may briefly interrupt the current network and any connection over it, including the one that requested the switch.
+- After a connection error, check `wifi.status()` for the current network and connection state; after job termination, query it from a new job. Switching may briefly interrupt the current network and any connection over it, including the one that requested the switch.
 
 ## Router events
 

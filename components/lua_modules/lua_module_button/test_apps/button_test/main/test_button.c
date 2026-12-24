@@ -87,7 +87,7 @@ TEST_CASE("button wait cancels promptly on job cancel", "[button]")
     vTaskDelay(pdMS_TO_TICKS(40));
 
     int64_t t0 = esp_timer_get_time();
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(claw_test_lua_runtime(), job_id, claw_test_lua_context()));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(claw_test_lua_runtime(), CLAW_LUA_JOB_BY_ID, job_id, claw_test_lua_context(), NULL));
     claw_test_lua_wait(job_id, CLAW_LUA_JOB_STOPPED, NULL);
     int64_t elapsed_ms = (esp_timer_get_time() - t0) / 1000;
     TEST_ASSERT_LESS_THAN_INT(200, (int)elapsed_ms);

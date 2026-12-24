@@ -111,7 +111,7 @@ typedef struct {
     const char *chat_id;                      /*!< Target chat ID (< CLAW_IM_CHAT_BYTES). Required */
     uint32_t session_id;                    /*!< Originating session, zero for unbound deliveries */
     uint32_t approval_request;              /*!< Trusted button binding, zero for ordinary messages */
-    bool agent_output;                      /*!< Native Agent reply that may already be in history */
+    bool agent_output;                      /*!< Unmodified native Agent output bound to its original session */
     const char *message;                      /*!< Non-empty message text (<= CLAW_IM_TEXT_BYTES). Required */
     const char *message_id;                   /*!< Optional reply or correlation message ID (< CLAW_IM_CHAT_BYTES) */
     const char *event_type;                   /*!< Optional event type hint (< CLAW_IM_EVENT_BYTES) */

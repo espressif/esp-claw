@@ -73,6 +73,9 @@ static esp_err_t native_send(void *ctx, const claw_event_router_message_t *messa
     (void)ctx;
     assert(action->execution->source == CLAW_EXECUTION_ROUTER);
     assert(action->execution->session_id == 42);
+    if (action->native_event && !strcmp(action->native_event->event_id, "native-origin")) {
+        assert(!strcmp(action->native_event->text, " /session new"));
+    }
     assert(!action->stop_requested(action->stop_ctx));
     atomic_fetch_add(&native_calls, 1);
     if (!strcmp(message->message, "reject")) {
@@ -225,7 +228,7 @@ static char *run(claw_lua_runtime_handle_t runtime, const claw_execution_context
     claw_lua_request_t request = {.code = code, .timeout_ms = 2000, .timeout_set = true};
     TEST_ASSERT(claw_lua_runtime_submit(runtime, &request, ctx, id) == ESP_OK);
     claw_lua_job_snapshot_t out;
-    TEST_ASSERT(claw_lua_runtime_wait(runtime, id, ctx, 4000, &out) == ESP_OK);
+    TEST_ASSERT(claw_lua_runtime_wait(runtime, CLAW_LUA_JOB_BY_ID, id, ctx, 4000, &out) == ESP_OK);
     if (out.status != CLAW_LUA_JOB_DONE) {
         fprintf(stderr, "Lua failed: %s\n", out.json);
     }
@@ -1202,6 +1205,12 @@ TEST_CASE("router lifecycle with live Lua scripts, recovery and console", "[rout
     xSemaphoreTake(result_lock, portMAX_DELAY);
     TEST_ASSERT(latest.route == CLAW_EVENT_ROUTER_DROPPED && latest.failed_actions == 1 && latest.action_count == 3);
     xSemaphoreGive(result_lock);
+    // A native publisher exposes the original text even to a rule that rewrites it.
+    event(&e, "native-origin");
+    e.session_id = host.session_id;
+    TEST_ASSERT(claw_event_router_publish_native(router, &e, host.principal) == ESP_OK);
+    wait_count(&callbacks, 8);
+    TEST_ASSERT(atomic_load(&native_calls) == 4);
     file(script, "local p=require('probe'); if args.gate then p.gate() end; p.record(args.value); return true");
     // Active cancellation stays owned and terminal stop retains a blocked native call.
     atomic_store(&gate_release, false);

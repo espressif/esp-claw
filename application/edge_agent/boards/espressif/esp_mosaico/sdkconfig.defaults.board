@@ -23,7 +23,7 @@ CONFIG_DISPLAY_SERVICE_PIN_TASKS_TO_CPU0=y
 CONFIG_DISPLAY_SERVICE_AREA_ROUND_X_ALIGN=4
 CONFIG_DISPLAY_SERVICE_AREA_ROUND_Y_ALIGN=2
 CONFIG_DISPLAY_SERVICE_RAW_TE_GPIO=43
-CONFIG_DISPLAY_SERVICE_YIELD_FLUSH_WAIT=y
+CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_SIGNAL=y
 
 # Requires the SDK fix for XIP PSRAM / external BSS placement (c566ace1f66).
 # Keep task/ISR control objects internal; relocate supported network/application BSS.
@@ -31,9 +31,9 @@ CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 CONFIG_SPIRAM_ALLOW_NOINIT_SEG_EXTERNAL_MEMORY=n
 
 CONFIG_SPI_FLASH_AUTO_SUSPEND=y
-# Auto-suspend allows the SDK to keep operation code and associated constants
-# in mapped memory instead of reserving internal SRAM for noflash sections.
-CONFIG_SPI_FLASH_PLACE_FUNCTIONS_IN_IRAM=n
+# The panic writer uses the no-OS flash driver, which suspends the cache
+# even when normal flash operations use auto-suspend.
+CONFIG_SPI_FLASH_PLACE_FUNCTIONS_IN_IRAM=y
 
 # Keep I2S channel/controller state and its ISR dependencies in internal RAM.
 # Default-capability allocation otherwise sends these objects to PSRAM.

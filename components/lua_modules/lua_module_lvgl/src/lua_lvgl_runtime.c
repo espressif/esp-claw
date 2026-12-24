@@ -66,7 +66,7 @@ static void lua_lvgl_exit_request_cb(display_service_session_handle_t session, v
     if (!lv->job_id[0]) {
         return;
     }
-    esp_err_t err = claw_lua_runtime_cancel(lv->runtime, lv->job_id, &context);
+    esp_err_t err = claw_lua_runtime_cancel(lv->runtime, CLAW_LUA_JOB_BY_ID, lv->job_id, &context, NULL);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "exit gesture cancellation failed: %s", esp_err_to_name(err));
     }
@@ -243,6 +243,8 @@ static int lua_lvgl_init(lua_State *L)
     int buffer_lines = LUA_MODULE_LVGL_DEFAULT_BUFFER_LINES;
     int tick_ms = LUA_MODULE_LVGL_DEFAULT_TICK_MS;
     int task_period_ms = LUA_MODULE_LVGL_DEFAULT_TASK_PERIOD_MS;
+    lv_color_t bg_color;
+    bool has_bg_color = false;
     const char *job_id = claw_lua_runtime_job_id(L);
     lv_display_t *display = NULL;
     lv_obj_t *root_screen = NULL;
@@ -250,13 +252,18 @@ static int lua_lvgl_init(lua_State *L)
     lua_lvgl_state_t *lv = lua_lvgl_state(L);
     esp_err_t err;
 
-    static const char *const init_fields[] = {"buffer_lines", "tick_ms", "task_period_ms", NULL};
+    static const char *const init_fields[] = {"buffer_lines", "tick_ms", "task_period_ms", "bg_color", NULL};
 
     lua_lvgl_check_opt_fields(L, 1, "init", LUA_LVGL_OPT_FIELDS(init_fields));
     if (lua_lvgl_opt_table(L, 1)) {
         buffer_lines = lua_lvgl_get_opt_int_field(L, 1, "buffer_lines", buffer_lines);
         tick_ms = lua_lvgl_get_opt_int_field(L, 1, "tick_ms", tick_ms);
         task_period_ms = lua_lvgl_get_opt_int_field(L, 1, "task_period_ms", task_period_ms);
+        if (lua_getfield(L, 1, "bg_color") != LUA_TNIL) {
+            luaL_argcheck(L, lua_lvgl_parse_color(L, -1, &bg_color) == ESP_OK, 1, "invalid bg_color");
+            has_bg_color = true;
+        }
+        lua_pop(L, 1);
     }
     luaL_argcheck(L, buffer_lines > 0, 1, "buffer_lines must be positive");
     luaL_argcheck(L, tick_ms > 0, 1, "tick_ms must be positive");
@@ -318,6 +325,10 @@ static int lua_lvgl_init(lua_State *L)
         lua_lvgl_unlock(L);
         (void)display_service_close(session);
         return luaL_error(L, "lvgl root screen create failed");
+    }
+    if (has_bg_color) {
+        lv_obj_set_style_bg_color(root_screen, bg_color, 0);
+        lv_obj_set_style_bg_opa(root_screen, LV_OPA_COVER, 0);
     }
     err = display_service_session_load_screen_locked(session, root_screen);
     if (err != ESP_OK) {

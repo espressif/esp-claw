@@ -16,6 +16,8 @@ export type LiveTurn = {
   partial: boolean; truncated: boolean; waiting: boolean; error: string; cancelRequested: boolean;
 };
 export type HistoryMessage = { seq: number; role: string; text: string };
+export const isUserPrompt = (message: HistoryMessage) => message.role === 'user';
+
 const MAX_ITEMS = 128, MAX_TEXT = 64 * 1024;
 export const MAX_LIVE_TURNS = 16;
 
@@ -99,10 +101,17 @@ export function liveLayout(messages: HistoryMessage[], turns: LiveTurn[]) {
   const hidden = new Set<number>();
   const anchors = new Map<number, LiveTurn[]>();
   const trailing: LiveTurn[] = [];
+  // Keep original sequence numbers for notices, even on a history-only reload.
+  const prompts: HistoryMessage[] = [];
+  for (const message of messages) {
+    if (isUserPrompt(message)) prompts.push(message);
+    else if (message.role === 'tool_continuation') hidden.add(message.seq);
+  }
   for (const turn of turns) {
-    const user = messages.find(message => message.role === 'user' && message.seq > turn.afterSeq);
+    const index = prompts.findIndex(message => message.seq > turn.afterSeq);
+    const user = prompts[index];
     if (!user) { trailing.push(turn); continue; }
-    const nextUser = messages.find(message => message.role === 'user' && message.seq > user.seq);
+    const nextUser = prompts[index + 1];
     const candidates = messages.filter(message => message.role === 'assistant' && message.seq > user.seq && (!nextUser || message.seq < nextUser.seq));
     let cursor = 0;
     const lastText = turn.items.filter(item => item.type === 'text').at(-1);

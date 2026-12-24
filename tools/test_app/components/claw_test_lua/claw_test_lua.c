@@ -163,7 +163,7 @@ void claw_test_lua_wait(const claw_lua_job_id_t id, claw_lua_job_status_t expect
     uint32_t wait_ms = s_fixture.job_timeout_ms > UINT32_MAX - TEST_LUA_WAIT_SLACK_MS
                        ? UINT32_MAX
                        : s_fixture.job_timeout_ms + TEST_LUA_WAIT_SLACK_MS;
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, id, &s_context, wait_ms, &snapshot));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, wait_ms, &snapshot));
     bool matched = snapshot.status == expected && (!fragment || (snapshot.json && strstr(snapshot.json, fragment)));
     if (!matched) {
         printf("job %s: %s\n", id, snapshot.json ? snapshot.json : "(no result)");

@@ -1,4 +1,5 @@
 //! Strict model-facing inputs. Identity and routing never come from this JSON.
+use crate::lua_abi::JobSelector;
 use claw_tool::{ToolError, ToolResult};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::value::RawValue;
@@ -83,12 +84,15 @@ pub(crate) fn cstring(text: &str, max: usize, label: &str) -> ToolResult<CString
         .map_err(|_| ToolError::InvalidArguments(format!("{label} contains NUL")).into())
 }
 
-pub(crate) fn selector(job_id: Option<&str>, name: Option<&str>) -> ToolResult<CString> {
+pub(crate) fn selector(
+    job_id: Option<&str>,
+    name: Option<&str>,
+) -> ToolResult<(JobSelector, CString)> {
     match (job_id, name) {
         (Some(id), None) if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()) => {
-            cstring(id, 16, "job_id")
+            Ok((JobSelector::Id, cstring(id, 16, "job_id")?))
         }
-        (None, Some(name)) => cstring(name, 31, "name"),
+        (None, Some(name)) => Ok((JobSelector::Name, cstring(name, 31, "name")?)),
         _ => invalid("supply exactly one of job_id (16 hex digits) or name"),
     }
 }

@@ -318,14 +318,14 @@ esp_err_t claw_im_catalog_read_history(claw_im_catalog_handle_t handle, uint32_t
  * @brief Store one Web-channel delivery beside the matching session transcript
  *
  *        A bound reply must match its original session. Only unbound notices
- *        select the most recently active session for the chat. Native Agent
- *        echoes already present in that transcript are not stored twice.
+ *        select the most recently active session for the chat. Unmodified
+ *        native replies trigger a refresh even before the turn commits.
  *
  * @param[in] handle   Catalog handle
  * @param[in] message  Web delivery including its trusted session binding
  *
  * @return
- *       - ESP_OK                  Stored, or recognized as the newest assistant message
+ *       - ESP_OK                  Notice stored or transcript refresh requested
  *       - ESP_ERR_INVALID_ARG     handle, channel, chat_id, or text is NULL, text or chat_id is empty,
  *                                 or channel is not "web"
  *       - ESP_ERR_INVALID_STATE   handle is uninitialized

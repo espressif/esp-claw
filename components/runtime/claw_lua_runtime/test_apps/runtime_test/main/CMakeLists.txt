@@ -4,7 +4,7 @@ if(IDF_TARGET STREQUAL "linux")
     # The console case captures stdout through dup2(), which only the host libc supports.
     list(APPEND srcs "test_console.c")
     list(APPEND wraps "esp_console_cmd_register" "claw_lua_runtime_submit" "claw_lua_runtime_wait" "claw_lua_runtime_get"
-         "claw_lua_runtime_list" "claw_lua_runtime_tail" "claw_lua_runtime_cancel")
+         "claw_lua_runtime_list" "claw_lua_runtime_tail" "claw_lua_runtime_cancel" "claw_lua_runtime_job_state")
 endif()
 
 set(priv_reqs claw_lua_runtime claw_test_runner claw_utils console espressif__cjson espressif__lua esp_timer lua_module_thread unity)

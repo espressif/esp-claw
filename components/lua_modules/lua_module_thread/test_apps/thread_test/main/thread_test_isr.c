@@ -117,10 +117,10 @@ esp_err_t thread_test_isr(claw_lua_runtime_handle_t runtime, const claw_executio
     }
     if (submitted) {
         if (err != ESP_OK) {
-            claw_lua_runtime_cancel(runtime, id, host);
+            claw_lua_runtime_cancel(runtime, CLAW_LUA_JOB_BY_ID, id, host, NULL);
         }
         claw_lua_job_snapshot_t snapshot = {0};
-        esp_err_t wait = claw_lua_runtime_wait(runtime, id, host, JOB_TIMEOUT_MS, &snapshot);
+        esp_err_t wait = claw_lua_runtime_wait(runtime, CLAW_LUA_JOB_BY_ID, id, host, JOB_TIMEOUT_MS, &snapshot);
         if (err == ESP_OK) {
             err = wait == ESP_OK && snapshot.status == CLAW_LUA_JOB_DONE ? ESP_OK : ESP_FAIL;
         }

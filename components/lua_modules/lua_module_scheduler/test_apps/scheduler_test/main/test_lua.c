@@ -48,7 +48,7 @@ static void lua_run(claw_lua_runtime_handle_t runtime, const char *code, bool ok
     claw_lua_job_id_t id;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &context, id));
     claw_lua_job_snapshot_t job;
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, id, &context, LUA_JOB_TIMEOUT_MS, &job));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, CLAW_LUA_JOB_BY_ID, id, &context, LUA_JOB_TIMEOUT_MS, &job));
     bool done = job.status == CLAW_LUA_JOB_DONE;
     if (done != ok) {
         printf("unexpected Lua result: %s\n", job.json ? job.json : "(none)");

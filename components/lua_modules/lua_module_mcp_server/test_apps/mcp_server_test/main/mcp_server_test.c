@@ -200,7 +200,7 @@ void mcp_test_run(const char *code, claw_lua_job_status_t expected)
     claw_lua_job_id_t id;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_fixture.runtime, &request, &s_host, id));
     claw_lua_job_snapshot_t result = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, id, &s_host, MCP_TEST_JOB_TIMEOUT_MS, &result));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_fixture.runtime, CLAW_LUA_JOB_BY_ID, id, &s_host, MCP_TEST_JOB_TIMEOUT_MS, &result));
     TEST_ASSERT_EQUAL_MESSAGE(expected, result.status, result.json ? result.json : "");
     claw_lua_runtime_snapshot_free(&result);
 }

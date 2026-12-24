@@ -37,7 +37,10 @@ typedef struct {
 esp_err_t app_runtime_create(const app_runtime_config_t *config, app_runtime_handle_t *ret_handle);
 
 /**
- * @brief Start every service once per boot; a failure drains what was started
+ * @brief Start services once per boot and publish live configuration under a startup lease
+ *
+ *        A competing stop closes admission and waits for initialization to leave.
+ *        Failure releases the startup lease before draining partially started services.
  */
 esp_err_t app_runtime_start(app_runtime_handle_t handle);
 

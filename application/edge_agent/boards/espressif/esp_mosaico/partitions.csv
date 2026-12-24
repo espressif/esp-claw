@@ -7,5 +7,4 @@
  coredump, data, coredump, 0x1e0000, 0x20000
  nvs,      data, nvs,      0x200000, 0x10000
  main_app, app,  ota_0,    0x210000, 0x6c0000
- system,   data, fat,      0x8d0000, 0x2a5000
- storage,  data, fat,      0xb75000, 0x48b000
+ system,   data, fat,      0x8d0000, 0x400000

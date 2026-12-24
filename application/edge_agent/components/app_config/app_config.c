@@ -27,10 +27,10 @@ typedef struct {
     uint32_t revision, active;
     config_state_t state;
     esp_err_t error;
-    app_config_apply_fn apply;
-    void *apply_ctx;
-    const app_config_staged_ops_t *staged;
+    app_config_ops_t ops;
+    void *ctx;
     const void *pending_previous; // Borrowed from the worker under the manager mutex until publication.
+    esp_err_t pending_load_err;   // Original load error exposed while repairing a corrupt record.
 } provider_state_t;
 typedef struct {
     app_config_handle_t owner;
@@ -105,6 +105,9 @@ static esp_err_t load_value(app_config_handle_t handle, size_t index, void *out,
         *revision = state->revision;
         return ESP_OK;
     }
+    if (state->pending_load_err != ESP_OK) {
+        return state->pending_load_err;
+    }
     esp_err_t err = settings_schema_load(handle->store, schema, out, revision);
 #if CONFIG_LLM_TRIAL_ENABLE
     // Old records without a provider keep the schema's static fallback.
@@ -162,16 +165,37 @@ esp_err_t app_config_read_field(app_config_handle_t handle, const char *componen
     return err;
 }
 
-esp_err_t app_config_bind(app_config_handle_t handle, const char *component, app_config_apply_fn apply, void *ctx)
+static bool ops_registered(const app_config_ops_t *ops)
+{
+    return ops->apply != NULL || (ops->prepare != NULL && ops->finish != NULL);
+}
+
+esp_err_t app_config_bind(app_config_handle_t handle, const char *component,
+                          const app_config_ops_t *ops, void *ctx)
 {
     int index = provider_index(component);
     if (!handle || index < 0) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (ops) {
+        bool has_apply = ops->apply != NULL;
+        bool has_prepare = ops->prepare != NULL;
+        bool has_finish = ops->finish != NULL;
+        if ((has_prepare != has_finish) || (has_apply && has_prepare) || !ops_registered(ops)) {
+            return ESP_ERR_INVALID_ARG;
+        }
+    }
     lock(handle);
-    handle->providers[index].apply = apply;
-    handle->providers[index].apply_ctx = ctx;
-    handle->providers[index].staged = NULL;
+    provider_state_t *state = &handle->providers[index];
+    if (ops) {
+        state->ops = *ops;
+        state->ctx = ctx;
+    } else {
+        state->ops = (app_config_ops_t) {
+            0
+        };
+        state->ctx = NULL;
+    }
     unlock(handle);
     return ESP_OK;
 }
@@ -180,33 +204,18 @@ static provider_state_t provider_snapshot_locked(const provider_state_t *state)
 {
     // Overlay a live fallback without making a transient display failure a persistent config error.
     provider_state_t snapshot = *state;
-    if (state->staged && (state->state == CONFIG_APPLIED || state->state == CONFIG_FAILED)) {
-        esp_err_t err = state->staged->status();
+    if (state->ops.status && (state->state == CONFIG_APPLIED || state->state == CONFIG_FAILED)) {
+        esp_err_t err = state->ops.status(state->ctx);
         if (err != ESP_OK) {
             snapshot.active = 0;
             snapshot.state = CONFIG_FAILED;
-            // Preserve a failed operation's error even if the previous theme is also unavailable.
+            // Preserve a failed operation's error even if the previous value is also unavailable.
             if (snapshot.error == ESP_OK) {
                 snapshot.error = err;
             }
         }
     }
     return snapshot;
-}
-
-esp_err_t app_config_bind_staged(app_config_handle_t handle, const char *component, const app_config_staged_ops_t *ops)
-{
-    int index = provider_index(component);
-    if (!handle || index < 0 || !ops || !ops->prepare || !ops->finish || !ops->status) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    lock(handle);
-    provider_state_t *state = &handle->providers[index];
-    state->apply = NULL;
-    state->apply_ctx = NULL;
-    state->staged = ops;
-    unlock(handle);
-    return ESP_OK;
 }
 
 esp_err_t app_config_set_runtime_ready(app_config_handle_t handle, bool ready)
@@ -223,7 +232,7 @@ esp_err_t app_config_set_runtime_ready(app_config_handle_t handle, bool ready)
         if (state->error != ESP_OK) {
             continue;
         }
-        bool registered = !provider->runtime || state->apply || state->staged;
+        bool registered = !provider->runtime || ops_registered(&state->ops);
         bool active = provider->available && (!(provider->runtime || provider->restart) || ready) && registered;
         state->state = !provider->available ? CONFIG_UNAVAILABLE : active ? CONFIG_APPLIED : ready && !registered ? CONFIG_SAVED : CONFIG_RESTART;
         if (active) {
@@ -254,7 +263,8 @@ static esp_err_t add_metadata(app_config_handle_t handle, cJSON *root, uint32_t 
 {
     cJSON *meta = cJSON_AddObjectToObject(root, "_meta");
     cJSON *providers = meta ? cJSON_AddArrayToObject(meta, "providers") : NULL;
-    if (!providers) {
+    if (!providers || (handle->busy && (selected & handle->operation_components) &&
+                       !cJSON_AddNumberToObject(meta, "pending_operation_id", handle->operation))) {
         return ESP_ERR_NO_MEM;
     }
     for (size_t i = 0; i < app_config_provider_count; ++i) {
@@ -485,7 +495,7 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
 {
     const app_config_provider_t *provider = &app_config_providers[index];
     const settings_schema_t *schema = provider->schema;
-    void *previous = malloc(schema->size), *next = malloc(schema->size);
+    void *previous = calloc(1, schema->size), *next = calloc(1, schema->size);
     cJSON *partial = component_patch(schema, job->patch);
     if (!previous || !next || !partial) {
         free(previous);
@@ -493,15 +503,19 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
         cJSON_Delete(partial);
         return ESP_ERR_NO_MEM;
     }
-    uint32_t revision;
+    uint32_t revision = 0;
     char *old_record = NULL;
     lock(handle);
-    esp_err_t err = settings_store_read_record(handle->store, schema->record_key, &old_record);
-    if (err != ESP_OK && err != ESP_ERR_NOT_FOUND) {
+    esp_err_t err = ESP_OK;
+    esp_err_t read_err = settings_store_read_record(handle->store, schema->record_key, &old_record);
+    if (read_err != ESP_OK && read_err != ESP_ERR_NOT_FOUND &&
+            read_err != ESP_ERR_NVS_TYPE_MISMATCH && read_err != ESP_ERR_INVALID_SIZE) {
         unlock(handle);
+        err = read_err;
         goto cleanup;
     }
     err = load_value(handle, index, previous, &revision);
+    esp_err_t load_err = err;
     bool repairing = err != ESP_OK;
     if (repairing && err != ESP_ERR_NO_MEM && patch_repairs(handle, schema, partial)) {
         err = ESP_OK;
@@ -523,28 +537,28 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
     lock(handle);
     bool runtime_ready = handle->runtime_ready;
     handle->providers[index].state = CONFIG_APPLYING;
-    app_config_apply_fn apply = handle->providers[index].apply;
-    void *apply_ctx = handle->providers[index].apply_ctx;
-    const app_config_staged_ops_t *staged = handle->providers[index].staged;
+    app_config_ops_t ops = handle->providers[index].ops;
+    void *ctx = handle->providers[index].ctx;
     unlock(handle);
-    bool registered = apply || staged;
-    // Staged providers prepare the full replacement without needing a valid previous configuration.
-    bool hot = registered && (!repairing || staged) && provider->available && !provider->restart &&
+    bool two_phase = ops.prepare != NULL;
+    bool registered = ops_registered(&ops);
+    // Transactional providers prepare a replacement without needing a valid previous configuration.
+    bool hot = registered && (!repairing || two_phase) && provider->available && !provider->restart &&
                (!provider->runtime || runtime_ready);
-    void *change = NULL;
-    if (hot && staged) {
-        err = staged->prepare(next, &change);
+    void *tx = NULL;
+    if (hot && two_phase) {
+        err = ops.prepare(next, previous, &tx, ctx);
         if (err != ESP_OK) {
             goto cleanup;
         }
     } else if (hot) {
-        err = apply(next, previous, apply_ctx);
+        err = ops.apply(next, previous, ctx);
         if (err == ESP_ERR_NOT_SUPPORTED) {
             hot = false;
             registered = false;
             err = ESP_OK;
         } else if (err != ESP_OK) {
-            esp_err_t restored = apply(previous, next, apply_ctx);
+            esp_err_t restored = ops.apply(previous, next, ctx);
             if (restored != ESP_OK && handle->options.on_inconsistent) {
                 handle->options.on_inconsistent(schema->id, handle->options.ctx);
             }
@@ -552,16 +566,19 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
         }
     }
     lock(handle);
-    // Keep readers on the previous revision until the live change and persistence both succeed.
-    if (hot && staged) {
-        handle->providers[index].pending_previous = previous;
+    // Keep readers on the previous revision (or original load error during repair) until commit/rollback finishes.
+    if (hot && two_phase) {
+        handle->providers[index].pending_previous = repairing ? NULL : previous;
+        handle->providers[index].pending_load_err = repairing ? load_err : ESP_OK;
     }
     err = changed ? settings_schema_save(handle->store, schema, next, revision + 1) : ESP_OK;
-    if (hot && staged) {
-        // Never nest the display and settings locks.
+    bool saved = changed && (err == ESP_OK);
+    esp_err_t finished = ESP_OK;
+    if (hot && two_phase) {
+        // Release the manager mutex before entering provider finish callbacks.
         unlock(handle);
-        esp_err_t finished = staged->finish(change, err == ESP_OK);
-        change = NULL;
+        finished = ops.finish(tx, err == ESP_OK, next, previous, ctx);
+        tx = NULL;
         lock(handle);
         if (err == ESP_OK) {
             err = finished;
@@ -569,6 +586,7 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
     }
     if (err == ESP_OK) {
         handle->providers[index].pending_previous = NULL;
+        handle->providers[index].pending_load_err = ESP_OK;
         handle->providers[index].revision = revision + (changed ? 1 : 0);
         if (hot) {
             handle->providers[index].active = handle->providers[index].revision;
@@ -577,27 +595,28 @@ static esp_err_t apply_component(app_config_handle_t handle, size_t index, const
         handle->providers[index].error = ESP_OK;
     }
     unlock(handle);
-    if (err != ESP_OK) {
-        if (hot && !staged) {
-            esp_err_t restored = apply(previous, next, apply_ctx);
-            if (restored != ESP_OK && handle->options.on_inconsistent) {
-                handle->options.on_inconsistent(schema->id, handle->options.ctx);
-            }
-        }
-        // A failed post-save apply has not touched live state. Only restore the durable record.
-        lock(handle);
-        esp_err_t restored = ESP_OK;
-        if (changed) {
-            // Reinstall the old complete value even if commit failure made durability uncertain.
-            restored = old_record ? settings_store_write_record(handle->store, schema->record_key, old_record) :
-                       settings_store_erase_record(handle->store, schema->record_key);
-        }
-        handle->providers[index].pending_previous = NULL;
-        unlock(handle);
-        if (restored != ESP_OK && handle->options.on_inconsistent) {
+    if (err == ESP_OK) {
+        goto cleanup;
+    }
+    if (hot && !two_phase) {
+        if (ops.apply(previous, next, ctx) != ESP_OK && handle->options.on_inconsistent) {
             handle->options.on_inconsistent(schema->id, handle->options.ctx);
         }
-        goto cleanup;
+    } else if (hot && two_phase && finished != ESP_OK && handle->options.on_inconsistent) {
+        handle->options.on_inconsistent(schema->id, handle->options.ctx);
+    }
+    // Roll back persisted state when save succeeded, including repairs whose finish() failed.
+    lock(handle);
+    esp_err_t restored = ESP_OK;
+    if (changed && (!repairing || saved)) {
+        restored = old_record ? settings_store_write_record(handle->store, schema->record_key, old_record) :
+                   (repairing ? ESP_FAIL : settings_store_erase_record(handle->store, schema->record_key));
+    }
+    handle->providers[index].pending_previous = NULL;
+    handle->providers[index].pending_load_err = ESP_OK;
+    unlock(handle);
+    if (restored != ESP_OK && handle->options.on_inconsistent) {
+        handle->options.on_inconsistent(schema->id, handle->options.ctx);
     }
 cleanup:
     if (err != ESP_OK) {

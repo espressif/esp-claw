@@ -112,6 +112,25 @@ FILE *claw_utils_file_create_exclusive(const char *path);
  */
 esp_err_t claw_utils_file_remove_tree(const char *path, unsigned max_depth);
 
+/**
+ * @brief Remove a directory's contents while retaining the directory itself
+ *
+ *        A missing path is left absent. A non-directory at path returns ESP_ERR_INVALID_STATE
+ *        instead of deleting it. Symbolic links are never followed.
+ *
+ * @param[in] path       Non-empty path to clear
+ * @param[in] max_depth  Maximum directory nesting below path
+ *
+ * @return
+ *       - ESP_OK                On success, or path does not exist
+ *       - ESP_ERR_INVALID_ARG   path is NULL or empty
+ *       - ESP_ERR_INVALID_STATE path exists and is not a directory
+ *       - ESP_ERR_INVALID_SIZE  The tree is nested deeper than max_depth
+ *       - ESP_ERR_NO_MEM        Out of memory building child paths
+ *       - ESP_FAIL              An entry cannot be inspected or removed
+ */
+esp_err_t claw_utils_file_clear_directory(const char *path, unsigned max_depth);
+
 #ifdef __cplusplus
 }
 #endif
