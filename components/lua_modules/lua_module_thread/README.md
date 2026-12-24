@@ -63,6 +63,8 @@ Progress sequences and dropped-byte counters use Lua integers. Counts above the 
 - `thread.tail(job_id_or_name, since_seq, max_bytes)` returns logs separately from values. Sequence offsets are decimal strings. Check `log_encoding` (`utf-8` or `base64`) and `log_truncated`.
 - `thread.stop(job_id_or_name)` requests cooperative cancellation and returns a snapshot. `stopping` means cleanup is still pending.
 
+A string of 16 hexadecimal digits always denotes an ID. For a job named that way, use its actual ID from `thread.start`. Other strings select the newest visible job with that name. Stopping a job keeps the original ID even if its name is reused.
+
 All job operations return `nil, {code, message}` when rejected. Jobs and named synchronization objects are scoped to the caller's principal and session. Model-originated code cannot change that identity.
 
 Paths are absolute and under the configured SYSTEM/DATA roots. `args` is a table encoded as a JSON object and becomes the child's global `args`. `opts.timeout_ms` defaults to the runtime deadline; explicit `0` adds no deadline, but cannot extend the parent's deadline. Async options also accept `name`, `exclusive`, and `replace`. Replacement cancels the conflicting job and returns `busy` until cleanup finishes; retry submission only after checking the old job.

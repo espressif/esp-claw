@@ -181,7 +181,7 @@ static char *run(const char *code, claw_lua_job_status_t status, size_t inline_b
     claw_lua_job_id_t id;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_lua.runtime, &request, &s_lua.context, id));
     claw_lua_job_snapshot_t result = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_lua.runtime, id, &s_lua.context, LUA_TIMEOUT_MS, &result));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_lua.runtime, CLAW_LUA_JOB_BY_ID, id, &s_lua.context, LUA_TIMEOUT_MS, &result));
     TEST_ASSERT_EQUAL_MESSAGE(status, result.status, result.json);
     char *json = result.json;
     result.json = NULL;
@@ -221,10 +221,10 @@ static void cancellation(bool cancel)
     }
     if (cancel) {
         check("return require('im').send_message{message='busy'}", CLAW_LUA_JOB_FAILED, "invalid_state");
-        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_lua.runtime, id, &s_lua.context));
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(s_lua.runtime, CLAW_LUA_JOB_BY_ID, id, &s_lua.context, NULL));
     }
     claw_lua_job_snapshot_t result = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_lua.runtime, id, &s_lua.context, LUA_CANCEL_MS, &result));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_lua.runtime, CLAW_LUA_JOB_BY_ID, id, &s_lua.context, LUA_CANCEL_MS, &result));
     claw_lua_job_status_t status = result.status;
     claw_lua_runtime_snapshot_free(&result);
     atomic_store(&s_lua.block, false);

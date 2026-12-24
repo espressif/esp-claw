@@ -188,7 +188,7 @@ static cJSON *parse_owned(char *json)
 static cJSON *get_job(claw_mcp_server_handle_t server, const claw_execution_context_t *context, const char *id)
 {
     claw_lua_job_snapshot_t snapshot = {0};
-    esp_err_t err = claw_lua_runtime_get(server->config.runtime, id, context, &snapshot);
+    esp_err_t err = claw_lua_runtime_get(server->config.runtime, claw_lua_job_selector_guess(id), id, context, &snapshot);
     cJSON *value = err == ESP_OK ? cJSON_Parse(snapshot.json) : claw_mcp_tool_error("not_found", "Job is absent, expired or outside this session");
     claw_lua_runtime_snapshot_free(&snapshot);
     return value;
@@ -355,10 +355,29 @@ cJSON *claw_mcp_development_call(claw_mcp_server_handle_t server, mcp_session_t 
         return value;
     }
     if (!strcmp(name, "lua.cancel")) {
-        if (claw_lua_runtime_cancel(server->config.runtime, id, &context) != ESP_OK) {
-            return claw_mcp_tool_error("not_found", "Job is absent or outside this session");
+        if (!id || !id[0]) {
+            return claw_mcp_tool_error("invalid_argument", "Missing job_id");
         }
-        return get_job(server, &context, id);
+        claw_lua_job_snapshot_t snapshot = {0};
+        esp_err_t err = claw_lua_runtime_cancel(server->config.runtime, claw_lua_job_selector_guess(id), id, &context, &snapshot);
+        if (err != ESP_OK) {
+            if (err == ESP_ERR_NO_MEM && snapshot.job_id[0] != '\0') {
+                cJSON *minimal = cJSON_CreateObject();
+                if (!minimal || !cJSON_AddStringToObject(minimal, "job_id", snapshot.job_id) ||
+                        !cJSON_AddStringToObject(minimal, "status", claw_lua_job_status_name(snapshot.status))) {
+                    cJSON_Delete(minimal);
+                    claw_lua_runtime_snapshot_free(&snapshot);
+                    return NULL;
+                }
+                claw_lua_runtime_snapshot_free(&snapshot);
+                return minimal;
+            }
+            claw_lua_runtime_snapshot_free(&snapshot);
+            return err == ESP_ERR_NO_MEM ? NULL : claw_mcp_tool_error("not_found", "Job is absent or outside this session");
+        }
+        cJSON *value = cJSON_Parse(snapshot.json);
+        claw_lua_runtime_snapshot_free(&snapshot);
+        return value;
     }
     if (!strcmp(name, "lua.logs")) {
         const char *sequence = text(args, "since_seq");
@@ -375,7 +394,8 @@ cJSON *claw_mcp_development_call(claw_mcp_server_handle_t server, mcp_session_t 
             }
         }
         char *json = NULL;
-        return claw_lua_runtime_tail(server->config.runtime, id, &context, since, number(args, "max_bytes", MCP_SERVER_INLINE_BYTES), &json) == ESP_OK
+        return claw_lua_runtime_tail(server->config.runtime, claw_lua_job_selector_guess(id), id, &context, since,
+                                     number(args, "max_bytes", MCP_SERVER_INLINE_BYTES), &json) == ESP_OK
                ? parse_owned(json) : claw_mcp_tool_error("not_found", "Logs absent or outside this session");
     }
     if (!strcmp(name, "lua.result")) {

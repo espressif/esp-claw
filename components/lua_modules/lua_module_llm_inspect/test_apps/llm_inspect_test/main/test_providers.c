@@ -203,7 +203,7 @@ TEST_CASE("llm_inspect Lua module handles concurrency, hot reconfigure, errors, 
         vTaskDelay(pdMS_TO_TICKS(1));
     }
     TEST_ASSERT_TRUE(mock_http_inspection_started());
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(claw_test_lua_runtime(), id, claw_test_lua_context()));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(claw_test_lua_runtime(), CLAW_LUA_JOB_BY_ID, id, claw_test_lua_context(), NULL));
     mock_http_pause_inspection(false);
     claw_test_lua_wait(id, CLAW_LUA_JOB_STOPPED, NULL);
 

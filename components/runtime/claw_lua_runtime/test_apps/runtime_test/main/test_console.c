@@ -58,18 +58,20 @@ esp_err_t __wrap_claw_lua_runtime_submit(claw_lua_runtime_handle_t r, const claw
     return ESP_OK;
 }
 
-esp_err_t __real_claw_lua_runtime_wait(claw_lua_runtime_handle_t r, const char *id, const claw_execution_context_t *ctx,
-                                       uint32_t ms, claw_lua_job_snapshot_t *out);
-esp_err_t __wrap_claw_lua_runtime_wait(claw_lua_runtime_handle_t r, const char *id, const claw_execution_context_t *ctx,
-                                       uint32_t ms, claw_lua_job_snapshot_t *out)
+esp_err_t __real_claw_lua_runtime_wait(claw_lua_runtime_handle_t r, claw_lua_job_selector_t kind, const char *key,
+                                       const claw_execution_context_t *ctx, uint32_t ms, claw_lua_job_snapshot_t *out);
+esp_err_t __wrap_claw_lua_runtime_wait(claw_lua_runtime_handle_t r, claw_lua_job_selector_t kind, const char *key,
+                                       const claw_execution_context_t *ctx, uint32_t ms, claw_lua_job_snapshot_t *out)
 {
     if (!s_fake) {
-        return __real_claw_lua_runtime_wait(r, id, ctx, ms, out);
+        return __real_claw_lua_runtime_wait(r, kind, key, ctx, ms, out);
     }
     check_context(ctx);
-    assert(!strcmp(id, CONSOLE_JOB_ID) && ms <= CONSOLE_MAX_WAIT_MS);
+    assert(kind == CLAW_LUA_JOB_BY_ID && !strcmp(key, CONSOLE_JOB_ID) && ms <= CONSOLE_MAX_WAIT_MS);
     ++s_waits;
     memset(out, 0, sizeof(*out));
+    strcpy(out->job_id, CONSOLE_JOB_ID);
+    out->status = CLAW_LUA_JOB_DONE;
     out->json = malloc(CONSOLE_RESULT_BYTES + 1);
     assert(out->json);
     memset(out->json, 'x', CONSOLE_RESULT_BYTES);
@@ -77,15 +79,15 @@ esp_err_t __wrap_claw_lua_runtime_wait(claw_lua_runtime_handle_t r, const char *
     return ESP_OK;
 }
 
-esp_err_t __real_claw_lua_runtime_get(claw_lua_runtime_handle_t r, const char *id, const claw_execution_context_t *ctx,
-                                      claw_lua_job_snapshot_t *out);
-esp_err_t __wrap_claw_lua_runtime_get(claw_lua_runtime_handle_t r, const char *id, const claw_execution_context_t *ctx,
-                                      claw_lua_job_snapshot_t *out)
+esp_err_t __real_claw_lua_runtime_get(claw_lua_runtime_handle_t r, claw_lua_job_selector_t kind, const char *key,
+                                      const claw_execution_context_t *ctx, claw_lua_job_snapshot_t *out);
+esp_err_t __wrap_claw_lua_runtime_get(claw_lua_runtime_handle_t r, claw_lua_job_selector_t kind, const char *key,
+                                      const claw_execution_context_t *ctx, claw_lua_job_snapshot_t *out)
 {
     if (!s_fake) {
-        return __real_claw_lua_runtime_get(r, id, ctx, out);
+        return __real_claw_lua_runtime_get(r, kind, key, ctx, out);
     }
-    return __wrap_claw_lua_runtime_wait(r, id, ctx, 0, out);
+    return __wrap_claw_lua_runtime_wait(r, kind, key, ctx, 0, out);
 }
 
 esp_err_t __real_claw_lua_runtime_list(claw_lua_runtime_handle_t r, const claw_execution_context_t *ctx, char **out);
@@ -99,13 +101,13 @@ esp_err_t __wrap_claw_lua_runtime_list(claw_lua_runtime_handle_t r, const claw_e
     return *out ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
-esp_err_t __real_claw_lua_runtime_tail(claw_lua_runtime_handle_t r, const char *id, const claw_execution_context_t *ctx,
-                                       uint64_t since, size_t bytes, char **out);
-esp_err_t __wrap_claw_lua_runtime_tail(claw_lua_runtime_handle_t r, const char *id, const claw_execution_context_t *ctx,
-                                       uint64_t since, size_t bytes, char **out)
+esp_err_t __real_claw_lua_runtime_tail(claw_lua_runtime_handle_t r, claw_lua_job_selector_t kind, const char *key,
+                                       const claw_execution_context_t *ctx, uint64_t since, size_t bytes, char **out);
+esp_err_t __wrap_claw_lua_runtime_tail(claw_lua_runtime_handle_t r, claw_lua_job_selector_t kind, const char *key,
+                                       const claw_execution_context_t *ctx, uint64_t since, size_t bytes, char **out)
 {
     if (!s_fake) {
-        return __real_claw_lua_runtime_tail(r, id, ctx, since, bytes, out);
+        return __real_claw_lua_runtime_tail(r, kind, key, ctx, since, bytes, out);
     }
     check_context(ctx);
     assert(bytes <= CONSOLE_MAX_TAIL);
@@ -115,14 +117,41 @@ esp_err_t __wrap_claw_lua_runtime_tail(claw_lua_runtime_handle_t r, const char *
     return *out ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
-esp_err_t __real_claw_lua_runtime_cancel(claw_lua_runtime_handle_t r, const char *id, const claw_execution_context_t *ctx);
-esp_err_t __wrap_claw_lua_runtime_cancel(claw_lua_runtime_handle_t r, const char *id, const claw_execution_context_t *ctx)
+esp_err_t __real_claw_lua_runtime_job_state(claw_lua_runtime_handle_t r, claw_lua_job_selector_t kind, const char *key,
+                                            const claw_execution_context_t *ctx, claw_lua_job_state_t *out);
+esp_err_t __wrap_claw_lua_runtime_job_state(claw_lua_runtime_handle_t r, claw_lua_job_selector_t kind, const char *key,
+                                            const claw_execution_context_t *ctx, claw_lua_job_state_t *out)
 {
     if (!s_fake) {
-        return __real_claw_lua_runtime_cancel(r, id, ctx);
+        return __real_claw_lua_runtime_job_state(r, kind, key, ctx, out);
+    }
+    check_context(ctx);
+    assert(!strcmp(key, CONSOLE_JOB_ID));
+    strcpy(out->job_id, CONSOLE_JOB_ID);
+    out->status = CLAW_LUA_JOB_RUNNING;
+    return ESP_OK;
+}
+
+esp_err_t __real_claw_lua_runtime_cancel(claw_lua_runtime_handle_t r, claw_lua_job_selector_t kind, const char *key,
+                                         const claw_execution_context_t *ctx, claw_lua_job_snapshot_t *out);
+esp_err_t __wrap_claw_lua_runtime_cancel(claw_lua_runtime_handle_t r, claw_lua_job_selector_t kind, const char *key,
+                                         const claw_execution_context_t *ctx, claw_lua_job_snapshot_t *out)
+{
+    if (!s_fake) {
+        return __real_claw_lua_runtime_cancel(r, kind, key, ctx, out);
     }
     check_context(ctx);
     ++s_cancellations;
+    if (s_cancel_error == ESP_OK && out) {
+        memset(out, 0, sizeof(*out));
+        strcpy(out->job_id, CONSOLE_JOB_ID);
+        out->status = CLAW_LUA_JOB_STOPPING;
+        out->json = malloc(CONSOLE_RESULT_BYTES + 1);
+        assert(out->json);
+        memset(out->json, 'x', CONSOLE_RESULT_BYTES);
+        out->json[CONSOLE_RESULT_BYTES] = '\0';
+        out->length = CONSOLE_RESULT_BYTES;
+    }
     return s_cancel_error;
 }
 
@@ -188,6 +217,8 @@ TEST_CASE("console keeps its identity, prints the receipt first and rejects befo
     TEST_ASSERT_TRUE(s_cancellations == 1 && s_waits == 1);
     s_cancel_error = ESP_OK;
     TEST_ASSERT_EQUAL(0, RUN("lua", "stop", CONSOLE_JOB_ID, "0"));
-    TEST_ASSERT_EQUAL(2, s_waits);
+    TEST_ASSERT_TRUE(s_cancellations == 2 && s_waits == 1);
+    TEST_ASSERT_EQUAL(0, RUN("lua", "stop", CONSOLE_JOB_ID, "50"));
+    TEST_ASSERT_TRUE(s_cancellations == 3 && s_waits == 2);
     s_fake = false;
 }

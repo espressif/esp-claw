@@ -169,7 +169,8 @@ static int start_app(lua_State *L)
         return claw_lua_module_error(L, "denied", "Desktop App control is not allowed from this context");
     }
     claw_lua_job_id_t job_id;
-    esp_err_t err = claw_app_service_start(claw_lua_module_context(L, "app"), id, args_json, replace,
+    esp_err_t err = claw_app_service_start(claw_lua_module_context(L, "app"), id, args_json,
+                                           replace ? CLAW_APP_START_REPLACE : CLAW_APP_START_STRICT,
                                            claw_app_service_desktop_context(), job_id);
     if (err != ESP_OK) {
         const char *code = err == ESP_ERR_NOT_FOUND ? "app_not_found"

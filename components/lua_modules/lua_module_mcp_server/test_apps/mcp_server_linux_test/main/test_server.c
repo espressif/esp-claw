@@ -66,7 +66,7 @@ static void run_lua(claw_lua_runtime_handle_t runtime, const char *code, claw_lu
     claw_lua_job_id_t id;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_host, id));
     claw_lua_job_snapshot_t result = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, id, &s_host, 5000, &result));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, CLAW_LUA_JOB_BY_ID, id, &s_host, 5000, &result));
     if (result.status != expected) {
         fprintf(stderr, "Unexpected Lua result: %s\n", result.json);
     }
@@ -254,7 +254,7 @@ static void development_tests(claw_lua_runtime_handle_t runtime, const char *fir
         root = id_call(first, "lua.cancel", jobs[i]);
         cJSON_Delete(root);
         claw_lua_job_snapshot_t done = {0};
-        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, jobs[i], &s_host, 3000, &done));
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, CLAW_LUA_JOB_BY_ID, jobs[i], &s_host, 3000, &done));
         TEST_ASSERT_EQUAL(CLAW_LUA_JOB_STOPPED, done.status);
         claw_lua_runtime_snapshot_free(&done);
         root = id_call(first, "lua.logs", jobs[i]);
@@ -534,12 +534,12 @@ TEST_CASE("mcp server, mdns ownership, apps, async jobs and session isolation", 
     cJSON_Delete(root);
     /* A completed HTTP exchange must leave an accepted asynchronous job alive. */
     claw_lua_job_snapshot_t active = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_get(runtime, active_id, &s_host, &active));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_get(runtime, CLAW_LUA_JOB_BY_ID, active_id, &s_host, &active));
     TEST_ASSERT_FALSE(claw_lua_job_status_terminal(active.status));
     claw_lua_runtime_snapshot_free(&active);
 
     TEST_ASSERT_EQUAL(ESP_OK, claw_mcp_server_stop(server));
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, active_id, &s_host, 3000, &active));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, CLAW_LUA_JOB_BY_ID, active_id, &s_host, 3000, &active));
     TEST_ASSERT_EQUAL(CLAW_LUA_JOB_STOPPED, active.status);
     claw_lua_runtime_snapshot_free(&active);
     free(active_id);

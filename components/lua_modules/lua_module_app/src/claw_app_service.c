@@ -271,55 +271,77 @@ esp_err_t claw_app_service_list(claw_app_service_handle_t h, char **out_json)
 }
 
 esp_err_t claw_app_service_start(claw_app_service_handle_t h, const char *id, const char *args_json,
-                                 bool replace, const claw_execution_context_t *context, claw_lua_job_id_t out_id)
+                                 claw_app_start_mode_t mode, const claw_execution_context_t *context,
+                                 claw_lua_job_id_t out_id)
 {
-    if (!h || !app_registry_id_is_valid(id) || !context || !out_id) {
+    if (!h || !app_registry_id_is_valid(id) || !context || !out_id ||
+            (mode != CLAW_APP_START_STRICT && mode != CLAW_APP_START_REPLACE &&
+             mode != CLAW_APP_START_REUSE_OR_REPLACE)) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (xSemaphoreTake(h->lock, pdMS_TO_TICKS(APP_SERVICE_LOCK_MS)) != pdTRUE) {
-        return ESP_ERR_TIMEOUT;
-    }
-    app_instance_t *instance = calloc(1, sizeof(*instance));
-    if (instance) {
-        instance->source = context->source;
-        instance->session_id = context->session_id;
-        instance->principal = context->principal ? strdup(context->principal) : NULL;
-    }
-    app_lookup_t entry = {.id = id, .instance = instance};
-    esp_err_t err = (instance && instance->principal) ? app_registry_foreach(lookup, &entry) : ESP_ERR_NO_MEM;
-    if (err == ESP_OK && !entry.entry) {
-        err = ESP_ERR_NOT_FOUND;
-    }
-    if (err == ESP_OK) {
+    app_instance_t *instance = NULL;
+    app_lookup_t entry = {0};
+    esp_err_t err = ESP_OK;
+    bool allow_reuse = (mode == CLAW_APP_START_REUSE_OR_REPLACE);
+    int64_t deadline = esp_timer_get_time() + APP_SERVICE_REPLACE_WAIT_US;
+    bool cancel_sent = false;
+    claw_lua_job_id_t cancelled_job = {0};
+    for (;;) {
+        if (xSemaphoreTake(h->lock, pdMS_TO_TICKS(APP_SERVICE_LOCK_MS)) != pdTRUE) {
+            err = ESP_ERR_TIMEOUT;
+            break;
+        }
+        instance = calloc(1, sizeof(*instance));
+        if (instance) {
+            instance->source = context->source;
+            instance->session_id = context->session_id;
+            instance->principal = context->principal ? strdup(context->principal) : NULL;
+        }
+        entry = (app_lookup_t) {
+            .id = id, .instance = instance
+        };
+        // Keep h->lock across registry lookup and submission so install/remove/publish cannot race start.
+        err = (instance && instance->principal) ? app_registry_foreach(lookup, &entry) : ESP_ERR_NO_MEM;
+        if (err == ESP_OK && !entry.entry) {
+            err = ESP_ERR_NOT_FOUND;
+        }
+        if (err != ESP_OK) {
+            xSemaphoreGive(h->lock);
+            break;
+        }
+        bool replace = (mode != CLAW_APP_START_STRICT) && !instance->background;
         char name[CLAW_LUA_JOB_NAME_SIZE];
         snprintf(name, sizeof(name), "app:%.*s", (int)sizeof(name) - 5, id);
         const claw_lua_request_t request = {.path = entry.entry, .args_json = args_json ? args_json : entry.args,
                                             .name = strlen(id) + 5 <= sizeof(name) ? name : NULL,
-                                            .exclusive = instance->background ? NULL : "display", .replace = replace && !instance->background,
+                                            .exclusive = instance->background ? NULL : "display", .replace = replace,
                                             .timeout_set = true, .timeout_ms = 0
                                            };
         const claw_lua_ipc_config_t ipc = {.app_id = id, .background = instance->background,
                                            .depth = instance->commands ? CLAW_IPC_DEFAULT_DEPTH : 0,
                                            .item_bytes = instance->commands ? CLAW_APP_COMMAND_BYTES : 0
                                           };
-        int64_t deadline = esp_timer_get_time() + APP_SERVICE_REPLACE_WAIT_US;
-        do {
-            xSemaphoreTake(h->commands_lock, portMAX_DELAY);
-            prune(h);
-            err = ESP_OK;
-            for (app_instance_t *i = h->instances; i; i = i->next) {
-                if (strcmp(i->id, id) && (instance->background || i->background)) {
-                    continue;
-                }
-                if (replace && !instance->background && instance_owned(i, context)) {
-                    claw_lua_runtime_cancel(h->runtime, i->job, context);
-                }
-                err = CLAW_LUA_ERR_BUSY;
-                break;
+        claw_lua_job_id_t conflict_job = {0};
+        bool has_conflict = false;
+        bool can_reuse = false;
+        bool can_cancel = false;
+
+        xSemaphoreTake(h->commands_lock, portMAX_DELAY);
+        prune(h);
+        for (app_instance_t *i = h->instances; i; i = i->next) {
+            bool same_app = !strcmp(i->id, id);
+            if (!same_app && (instance->background || i->background)) {
+                continue;
             }
-            if (err == ESP_OK) {
-                err = claw_lua_ipc_submit(h->runtime, &request, context, &ipc, out_id, &instance->endpoint);
-            }
+            has_conflict = true;
+            memcpy(conflict_job, i->job, sizeof(conflict_job));
+            bool owned = instance_owned(i, context);
+            can_reuse = allow_reuse && same_app && owned;
+            can_cancel = replace && owned;
+            break;
+        }
+        if (!has_conflict) {
+            err = claw_lua_ipc_submit(h->runtime, &request, context, &ipc, out_id, &instance->endpoint);
             if (err == ESP_OK) {
                 memcpy(instance->job, out_id, sizeof(instance->job));
                 instance->next = h->instances;
@@ -327,15 +349,60 @@ esp_err_t claw_app_service_start(claw_app_service_handle_t h, const char *id, co
                 instance = NULL;
             }
             xSemaphoreGive(h->commands_lock);
-            if (err != CLAW_LUA_ERR_BUSY || !request.replace) {
+            xSemaphoreGive(h->lock);
+            // A closing instance may leave h->instances before its VM clears job->active.
+            if (err == CLAW_LUA_ERR_BUSY && replace && esp_timer_get_time() < deadline) {
+                instance_free(instance);
+                instance = NULL;
+                lookup_free(&entry);
+                entry = (app_lookup_t) {
+                    0
+                };
+                vTaskDelay(pdMS_TO_TICKS(20));
+                continue;
+            }
+            break;
+        }
+        xSemaphoreGive(h->commands_lock);
+        xSemaphoreGive(h->lock);
+        instance_free(instance);
+        instance = NULL;
+        lookup_free(&entry);
+        entry = (app_lookup_t) {
+            0
+        };
+
+        // Check live runtime state outside commands_lock so external cancels/exits are never shadowed.
+        if (can_reuse) {
+            claw_lua_job_state_t state;
+            if (claw_lua_runtime_job_state(h->runtime, CLAW_LUA_JOB_BY_ID, conflict_job, context, &state) == ESP_OK &&
+                    state.status != CLAW_LUA_JOB_STOPPING && !claw_lua_job_status_terminal(state.status)) {
+                memcpy(out_id, conflict_job, sizeof(conflict_job));
+                err = ESP_OK;
                 break;
             }
-            vTaskDelay(pdMS_TO_TICKS(20));
-        } while (esp_timer_get_time() < deadline);
+        }
+        if (!can_cancel) {
+            err = CLAW_LUA_ERR_BUSY;
+            break;
+        }
+        if (!cancel_sent || strcmp(cancelled_job, conflict_job) != 0) {
+            esp_err_t cancel_err = claw_lua_runtime_cancel(h->runtime, CLAW_LUA_JOB_BY_ID, conflict_job, context, NULL);
+            if (cancel_err != ESP_OK && cancel_err != ESP_ERR_NOT_FOUND) {
+                err = CLAW_LUA_ERR_BUSY;
+                break;
+            }
+            memcpy(cancelled_job, conflict_job, sizeof(cancelled_job));
+            cancel_sent = true;
+        }
+        if (esp_timer_get_time() >= deadline) {
+            err = CLAW_LUA_ERR_BUSY;
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(20));
     }
     instance_free(instance);
     lookup_free(&entry);
-    xSemaphoreGive(h->lock);
     return err;
 }
 
@@ -378,7 +445,7 @@ esp_err_t claw_app_service_stop(claw_app_service_handle_t h, const char *id,
     snprintf(found_id, sizeof(found_id), "%s", target->id);
     xSemaphoreGive(h->commands_lock);
 
-    esp_err_t err = claw_lua_runtime_cancel(h->runtime, job, context);
+    esp_err_t err = claw_lua_runtime_cancel(h->runtime, CLAW_LUA_JOB_BY_ID, job, context, NULL);
     if (err == ESP_OK && stopped_id && stopped_size) {
         snprintf(stopped_id, stopped_size, "%s", found_id);
     }
@@ -394,7 +461,7 @@ esp_err_t claw_app_service_status(claw_app_service_handle_t h, const char *job_i
     }
     *out_json = NULL;
     claw_lua_job_snapshot_t snapshot = {0};
-    esp_err_t err = claw_lua_runtime_get(h->runtime, job_id, context, &snapshot);
+    esp_err_t err = claw_lua_runtime_get(h->runtime, CLAW_LUA_JOB_BY_ID, job_id, context, &snapshot);
     if (err != ESP_OK) {
         return err;
     }

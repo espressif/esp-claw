@@ -78,14 +78,23 @@ esp_err_t claw_app_service_list(claw_app_service_handle_t handle, char **out_jso
 const claw_execution_context_t *claw_app_service_desktop_context(void);
 
 /**
+ * @brief Conflict-handling policy when starting an App
+ */
+typedef enum {
+    CLAW_APP_START_STRICT = 0,       /*!< Fail with CLAW_LUA_ERR_BUSY if a conflicting App is running */
+    CLAW_APP_START_REPLACE,          /*!< Cancel conflicting foreground Apps owned by context and retry briefly */
+    CLAW_APP_START_REUSE_OR_REPLACE, /*!< Reuse the same running non-stopping App if owned by context; otherwise replace foreground Apps (background Apps only reuse or return CLAW_LUA_ERR_BUSY) */
+} claw_app_start_mode_t;
+
+/**
  * @brief Start an installed App on the Lua runtime
  *
  * @param[in]  handle     App service handle
  * @param[in]  app_id     Valid App identifier
  * @param[in]  args_json  Optional JSON argument override; NULL uses manifest default args
- * @param[in]  replace    When true for a foreground App, cancel conflicting foreground Apps and retry briefly
+ * @param[in]  mode       Conflict-handling mode for running instances
  * @param[in]  context    Trusted execution context for job submission
- * @param[out] out_id     Submitted Lua job identifier
+ * @param[out] out_id     Existing (when reused) or newly submitted Lua job identifier
  *
  * @return
  *       - ESP_OK               On success
@@ -97,7 +106,8 @@ const claw_execution_context_t *claw_app_service_desktop_context(void);
  *       - Others               Error from app_registry_foreach() or claw_lua_ipc_submit()
  */
 esp_err_t claw_app_service_start(claw_app_service_handle_t handle, const char *app_id, const char *args_json,
-                                 bool replace, const claw_execution_context_t *context, claw_lua_job_id_t out_id);
+                                 claw_app_start_mode_t mode, const claw_execution_context_t *context,
+                                 claw_lua_job_id_t out_id);
 
 /**
  * @brief Stop a running App instance owned by the given execution context

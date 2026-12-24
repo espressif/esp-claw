@@ -56,7 +56,7 @@ static void expect(const char *code, claw_lua_job_status_t status, const char *f
     claw_lua_job_id_t id;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(s_runtime, &request, &s_context, id));
     claw_lua_job_snapshot_t result = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, id, &s_context, SKILL_TEST_JOB_TIMEOUT_MS, &result));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(s_runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, SKILL_TEST_JOB_TIMEOUT_MS, &result));
     bool matched = result.status == status && result.json && strstr(result.json, fragment);
     if (!matched) {
         printf("%s -> %s\n", code, result.json ? result.json : "(none)");

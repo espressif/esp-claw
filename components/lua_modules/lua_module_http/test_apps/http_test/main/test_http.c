@@ -117,7 +117,7 @@ TEST_CASE("http client handles payloads, headers, redirects, streaming, timeouts
     };
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(claw_test_lua_runtime(), &slow_req, claw_test_lua_context(), slow_id));
     claw_lua_job_snapshot_t snapshot = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(claw_test_lua_runtime(), slow_id, claw_test_lua_context(), 180000, &snapshot));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(claw_test_lua_runtime(), CLAW_LUA_JOB_BY_ID, slow_id, claw_test_lua_context(), 180000, &snapshot));
     TEST_ASSERT_EQUAL(CLAW_LUA_JOB_DONE, snapshot.status);
     claw_lua_runtime_snapshot_free(&snapshot);
 

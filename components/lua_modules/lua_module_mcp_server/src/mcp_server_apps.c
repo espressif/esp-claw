@@ -200,7 +200,8 @@ cJSON *claw_mcp_apps_call(claw_mcp_server_handle_t server, mcp_session_t *sessio
         }
         claw_lua_job_id_t job;
         err = claw_app_service_start(server->config.apps, id, text,
-                                     cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(args, "replace")), &context, job);
+                                     cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(args, "replace"))
+                                     ? CLAW_APP_START_REPLACE : CLAW_APP_START_STRICT, &context, job);
         free(text);
         if (err == ESP_OK) {
             cJSON *value = cJSON_CreateObject();

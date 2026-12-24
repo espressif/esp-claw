@@ -337,7 +337,7 @@ cJSON *claw_mcp_tools_call(claw_mcp_server_handle_t server, mcp_session_t *sessi
         return claw_mcp_tool_result(claw_mcp_tool_error("submit_failed", esp_err_to_name(err)), true);
     }
     claw_lua_job_snapshot_t snapshot = {0};
-    err = claw_lua_runtime_wait(server->config.runtime, id, &context, MCP_SERVER_POLL_MS, &snapshot);
+    err = claw_lua_runtime_wait(server->config.runtime, CLAW_LUA_JOB_BY_ID, id, &context, MCP_SERVER_POLL_MS, &snapshot);
     cJSON *value = err == ESP_OK ? cJSON_Parse(snapshot.json) : claw_mcp_tool_error("receipt_failed", "Job accepted; inspect jobs before retrying");
     bool failed = err != ESP_OK || (claw_lua_job_status_terminal(snapshot.status) && snapshot.status != CLAW_LUA_JOB_DONE);
     claw_lua_runtime_snapshot_free(&snapshot);

@@ -32,7 +32,7 @@ static char *run_job(claw_lua_runtime_handle_t runtime, const char *code, claw_l
     claw_lua_job_id_t id;
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_submit(runtime, &request, &s_context, id));
     claw_lua_job_snapshot_t result = {0};
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, id, &s_context, 5000, &result));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, 5000, &result));
     if (result.status != status) {
         fprintf(stderr, "Unexpected result: %s\n", result.json);
     }
@@ -160,13 +160,13 @@ TEST_CASE("mcp SDK initialize, list/call, SSE, errors, limits, cancellation and 
         TEST_ASSERT_NOT_NULL(strstr(json, "busy"));
         free(json);
         if (cancel) {
-            TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, id, &s_context));
+            TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, NULL));
         } else {
             MCP_TEST_DELAY_MS(30);
         }
         host_http_pause(false);
         claw_lua_job_snapshot_t result = {0};
-        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, id, &s_context, 5000, &result));
+        TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_wait(runtime, CLAW_LUA_JOB_BY_ID, id, &s_context, 5000, &result));
         TEST_ASSERT_EQUAL(cancel ? CLAW_LUA_JOB_STOPPED : CLAW_LUA_JOB_FAILED, result.status);
         if (!cancel) {
             TEST_ASSERT_NOT_NULL(strstr(result.json, "timeout"));

@@ -594,7 +594,7 @@ TEST_CASE("image_gen.generate stops immediately on Lua job cancellation", "[imag
     }
     TEST_ASSERT_TRUE(mock_http_is_paused());
 
-    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(claw_test_lua_runtime(), id, claw_test_lua_context()));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_cancel(claw_test_lua_runtime(), CLAW_LUA_JOB_BY_ID, id, claw_test_lua_context(), NULL));
     /* Job terminates immediately without waiting for mock HTTP to unblock. */
     claw_test_lua_wait(id, CLAW_LUA_JOB_STOPPED, NULL);
 
