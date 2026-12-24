@@ -17,7 +17,7 @@ export const LiveBadge = () => <Badge text="运行时生效" variant="success" /
   - **SoftAP 保留的控制台同样具备完整管理权限，请设置热点密码或开启连网后自动关闭 SoftAP。**
   - 局域网通信默认不使用 HTTPS。
   - 配置文件与 NVS 中包含机密令牌，请勿公开分享导出的配置或整机 NVS 转储。
-  - 启用「管理员模式」后，文件管理页可下载和修改文件系统中几乎所有内容。
+  - 文件管理页允许下载数据盘文件，启用「开发者模式」后还可修改或删除文件。
 
   更多背景见 [GitHub issue #41](https://github.com/espressif/esp-claw/issues/41)。
 </Aside>
@@ -92,10 +92,14 @@ export const LiveBadge = () => <Badge text="运行时生效" variant="success" /
 
 ## 文件管理
 
-文件管理页面支持直接浏览设备文件系统。文件系统目录结构详见 [启动装配、服务与存储分层](@lang/develop/architecture/boot-and-storage)。
+文件管理页的根目录对应设备的[可写数据盘](@lang/develop/architecture/boot-and-storage)。通过目录树或顶部路径切换文件夹，按名称筛选当前目录，点击名称或大小列标题排序。
 
-默认处于只读模式；开启右上角「管理员模式」（Dev Mode）后，可在线编辑 Lua 脚本、自动化规则与 Skill 文件。直接修改 Skill 或路由规则后，请在串口执行 `skill --reload` 或 `router --reload` 使之生效。
+桌面端单击文件即可在列表下方查看详情，支持的文本文件不超过 64 KiB 时自动预览。更大的文本文件需手动打开。手机端点按文本文件名即可打开。点击每行右侧的下载按钮可下载文件或将文件夹打包为 TAR 下载。
 
-<Aside type="danger" title="开启管理员模式请谨慎操作">
+设备提供容量信息时，列表底部显示数据盘已用空间、总容量和占用百分比。点击顶部刷新按钮可同时更新当前目录和磁盘占用；该读数不会自动刷新。
+
+默认只读。打开「开发者模式」后，每行右侧会显示删除按钮，也可以新建文件夹、上传文件或文件夹、编辑文本。直接修改 Skill 或路由规则后，请在串口执行 `skill --reload` 或 `router --reload` 使之生效。
+
+<Aside type="danger" title="开启开发者模式请谨慎操作">
   误删关键系统文件或写入非法 JSON 可能导致功能异常甚至反复重启。线上单文件读写受固件编译期设定的上传大小上限约束，详见 [配置参考](@lang/reference/configuration)。
 </Aside>

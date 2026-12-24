@@ -1,12 +1,5 @@
-import {
-  createEffect,
-  createSignal,
-  createUniqueId,
-  Show,
-  splitProps,
-  type Component,
-  type JSX,
-} from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { createEffect, createSignal, createUniqueId, Show, omit, type Component } from 'solid-js';
 import { t } from '../../i18n';
 
 type CommonFieldProps = {
@@ -58,41 +51,33 @@ type TextInputProps = Omit<JSX.InputHTMLAttributes<HTMLInputElement>, 'class'> &
 
 export const TextInput: Component<TextInputProps> = (props) => {
   const [passwordVisible, setPasswordVisible] = createSignal(false);
-  const [local, rest] = splitProps(props, [
-    'label',
-    'hint',
-    'error',
-    'full',
-    'fieldClass',
-    'inputClass',
-    'type',
-  ]);
-  const isPasswordField = () => local.type === 'password';
+  const rest = omit(props, 'label', 'hint', 'error', 'full', 'fieldClass', 'inputClass', 'type');
+  const isPasswordField = () => props.type === 'password';
 
   return (
     <Field
-      label={local.label}
-      hint={local.hint}
-      error={local.error}
-      full={local.full}
-      fieldClass={local.fieldClass}
+      label={props.label}
+      hint={props.hint}
+      error={props.error}
+      full={props.full}
+      fieldClass={props.fieldClass}
     >
       {({ id }) => (
         <div class="relative">
           <input
             id={id}
             type={
-              isPasswordField() ? (passwordVisible() ? 'text' : 'password') : (local.type ?? 'text')
+              isPasswordField() ? (passwordVisible() ? 'text' : 'password') : (props.type ?? 'text')
             }
             autocomplete="off"
             {...rest}
             class={[
               'w-full rounded-[var(--radius-sm)] border bg-[var(--color-bg-input)] px-3 py-2 text-sm text-[var(--color-text-primary)] transition',
-              local.error
+              props.error
                 ? 'border-[var(--color-danger)]'
                 : 'border-[var(--color-border-subtle)] focus:border-[rgba(232,54,45,0.4)]',
               isPasswordField() ? 'pr-11' : '',
-              local.inputClass ?? '',
+              props.inputClass ?? '',
             ]
               .filter(Boolean)
               .join(' ')}
@@ -160,7 +145,8 @@ type SelectInputProps = Omit<JSX.SelectHTMLAttributes<HTMLSelectElement>, 'class
 
 export const SelectInput: Component<SelectInputProps> = (props) => {
   let selectRef!: HTMLSelectElement;
-  const [local, rest] = splitProps(props, [
+  const rest = omit(
+    props,
     'label',
     'hint',
     'error',
@@ -169,17 +155,20 @@ export const SelectInput: Component<SelectInputProps> = (props) => {
     'inputClass',
     'children',
     'value',
-  ]);
-  createEffect(() => {
-    if (local.value != null) selectRef.value = String(local.value);
-  });
+  );
+  createEffect(
+    () => props.value,
+    (value) => {
+      if (value != null) selectRef.value = String(value);
+    },
+  );
   return (
     <Field
-      label={local.label}
-      hint={local.hint}
-      error={local.error}
-      full={local.full}
-      fieldClass={local.fieldClass}
+      label={props.label}
+      hint={props.hint}
+      error={props.error}
+      full={props.full}
+      fieldClass={props.fieldClass}
     >
       {({ id }) => (
         <select
@@ -188,12 +177,12 @@ export const SelectInput: Component<SelectInputProps> = (props) => {
           {...rest}
           class={[
             'w-full rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)] px-3 py-2 text-sm text-[var(--color-text-primary)] transition focus:border-[rgba(232,54,45,0.4)]',
-            local.inputClass ?? '',
+            props.inputClass ?? '',
           ]
             .filter(Boolean)
             .join(' ')}
         >
-          {local.children}
+          {props.children}
         </select>
       )}
     </Field>
@@ -206,21 +195,14 @@ type TextAreaProps = Omit<JSX.TextareaHTMLAttributes<HTMLTextAreaElement>, 'clas
   };
 
 export const TextArea: Component<TextAreaProps> = (props) => {
-  const [local, rest] = splitProps(props, [
-    'label',
-    'hint',
-    'error',
-    'full',
-    'fieldClass',
-    'inputClass',
-  ]);
+  const rest = omit(props, 'label', 'hint', 'error', 'full', 'fieldClass', 'inputClass');
   return (
     <Field
-      label={local.label}
-      hint={local.hint}
-      error={local.error}
-      full={local.full}
-      fieldClass={local.fieldClass}
+      label={props.label}
+      hint={props.hint}
+      error={props.error}
+      full={props.full}
+      fieldClass={props.fieldClass}
     >
       {({ id }) => (
         <textarea
@@ -229,7 +211,7 @@ export const TextArea: Component<TextAreaProps> = (props) => {
           {...rest}
           class={[
             'w-full min-h-[200px] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)] px-4 py-3 text-[0.88rem] leading-6 text-[var(--color-text-primary)] transition font-mono focus:border-[rgba(232,54,45,0.4)]',
-            local.inputClass ?? '',
+            props.inputClass ?? '',
           ]
             .filter(Boolean)
             .join(' ')}

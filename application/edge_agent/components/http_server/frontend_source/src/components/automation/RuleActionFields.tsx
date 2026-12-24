@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Trash2 } from 'lucide-solid';
+import { ArrowDown, ArrowUp, Trash2 } from '../ui/icons';
 import { For, Match, Switch as SwitchCase, type Component } from 'solid-js';
 import { RULE_ACTION_TYPES, type RuleAction, type RuleActionType } from '../../api/automation';
 import { t } from '../../i18n';

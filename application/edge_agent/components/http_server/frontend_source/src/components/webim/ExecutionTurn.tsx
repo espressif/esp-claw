@@ -1,5 +1,5 @@
-import { Index, Show, createUniqueId, type Component } from 'solid-js';
-import { Check, ChevronRight, CircleAlert, LoaderCircle, Wrench } from 'lucide-solid';
+import { For, Show, createUniqueId, type Component } from 'solid-js';
+import { Check, ChevronRight, CircleAlert, LoaderCircle, Wrench } from '../ui/icons';
 import { t } from '../../i18n';
 import type { Activity, LiveTurn } from '../../state/webimLive';
 import { MarkdownMessage } from './MarkdownMessage';
@@ -23,7 +23,7 @@ export const ExecutionTurn: Component<{ turn: LiveTurn; markdown: boolean; toggl
     props.turn.state === 'cancelled' ? t('chatProcessCancelled') : t('chatProcessInterrupted');
   return <div class="min-w-0 w-full" data-turn={props.turn.id}>
     <div class="mb-4 rounded-xl border border-[var(--color-border-subtle)] text-xs text-[var(--color-text-muted)]">
-      <button type="button" class="flex w-full items-center gap-2 rounded-xl px-3 py-3 text-left hover:bg-white/4 focus-visible:outline-2 focus-visible:outline-offset-2" aria-expanded={props.turn.open} aria-controls={region} onClick={() => { props.interact(); props.toggle(); }}>
+      <button type="button" class="flex w-full items-center gap-2 rounded-xl px-3 py-3 text-left hover:bg-white/4 focus-visible:outline-2 focus-visible:outline-offset-2" aria-expanded={props.turn.open ? 'true' : 'false'} aria-controls={region} onClick={() => { props.interact(); props.toggle(); }}>
         <ChevronRight size={14} class={`shrink-0 transition-transform ${props.turn.open ? 'rotate-90' : ''}`} />
         <Show when={props.turn.state === 'running'} fallback={<Show when={props.turn.state === 'done'} fallback={<CircleAlert size={14} />}><Check size={14} /></Show>}><LoaderCircle size={14} class="animate-spin" /></Show>
         <span class="font-medium">{label()}</span>
@@ -33,7 +33,7 @@ export const ExecutionTurn: Component<{ turn: LiveTurn; markdown: boolean; toggl
       <Show when={props.turn.open}>
         <div id={region} class="max-h-96 space-y-3 overflow-y-auto border-t border-[var(--color-border-subtle)] px-4 py-3" role="region" aria-label={t('chatExecutionProcess')} onPointerDown={props.interact} onWheel={props.interact} onTouchStart={props.interact} onKeyDown={props.interact}>
           <Show when={props.turn.partial}><p>{t('chatProcessPartial')}</p></Show>
-          <Index each={props.turn.items}>{item => <>
+          <For each={props.turn.items} keyed={false}>{item => <>
             <Show when={item().type === 'text' && (item() as Extract<Activity, { type: 'text' }>).process}>
               <div class="text-[0.82rem] leading-6"><MarkdownMessage preview={props.markdown} text={(item() as Extract<Activity, { type: 'text' }>).text} /></div>
             </Show>
@@ -56,7 +56,7 @@ export const ExecutionTurn: Component<{ turn: LiveTurn; markdown: boolean; toggl
                 <Show when={tool().arguments}><pre class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-[0.7rem] leading-5">{tool().arguments}</pre><p class="mt-1 opacity-65">{t('chatArgumentsPreview')}</p></Show>
               </details>;
             }}</Show>
-          </>}</Index>
+          </>}</For>
           <Show when={props.turn.waiting}><p>{t('chatAwaitingInput')}</p></Show>
           <Show when={!props.turn.items.length && !props.turn.waiting}><p>{t('chatRunning')}</p></Show>
           <Show when={props.turn.truncated}><p>{t('chatProcessTruncated')}</p></Show>
@@ -64,6 +64,6 @@ export const ExecutionTurn: Component<{ turn: LiveTurn; markdown: boolean; toggl
         </div>
       </Show>
     </div>
-    <Show when={final()?.text}><article class="webim-live-answer text-[0.9rem] leading-7" data-role="assistant" aria-busy={props.turn.state === 'running'}><MarkdownMessage preview={props.markdown} text={final()!.text} /></article></Show>
+    <Show when={final()?.text}><article class="webim-live-answer text-[0.9rem] leading-7" data-role="assistant" aria-busy={props.turn.state === 'running' ? 'true' : 'false'}><MarkdownMessage preview={props.markdown} text={final()!.text} /></article></Show>
   </div>;
 };

@@ -66,6 +66,7 @@
 .status-cockpit__hero > * {
   position: relative;
   z-index: 1;
+  container-type: inline-size;
 }
 
 .status-cockpit__eyebrow {
@@ -125,14 +126,23 @@
 
 .status-cockpit__hero-metrics {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1.35fr 1fr;
   gap: 0.75rem;
   margin-top: 1.15rem;
 }
 
-@media (min-width: 520px) {
+/* Keep the IP on its own row until all three metrics fit. */
+.status-cockpit__metric:first-child {
+  grid-column: 1 / -1;
+  white-space: nowrap;
+}
+
+@container (width >= 31rem) {
   .status-cockpit__hero-metrics {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: auto 1fr auto;
+  }
+  .status-cockpit__metric:first-child {
+    grid-column: 1;
   }
 }
 
@@ -141,7 +151,6 @@
   border: 1px solid var(--status-line);
   background: rgba(0, 0, 0, 0.22);
   padding: 0.75rem 0.85rem;
-  min-width: 0;
 }
 
 .status-cockpit__metric-label {
@@ -159,7 +168,6 @@
   font-size: 1.05rem;
   line-height: 1.2;
   color: var(--status-ink);
-  word-break: break-all;
 }
 
 .status-cockpit__metric-value--lg {

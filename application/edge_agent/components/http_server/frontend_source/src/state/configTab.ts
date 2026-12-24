@@ -1,5 +1,13 @@
-import { batch, createEffect, createMemo, createSignal, onCleanup, onMount } from 'solid-js';
-import { createStore, reconcile, type SetStoreFunction } from 'solid-js/store';
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createStore,
+  onSettled,
+  reconcile,
+  type NoFn,
+  type StoreSetter,
+} from 'solid-js';
 import type { AppConfig, ConfigGroup } from '../api/client';
 import {
   appConfig,
@@ -26,7 +34,7 @@ export type ConfigTabOptions<T extends object> = {
 
 export type ConfigTabApi<T extends object> = {
   form: T;
-  setForm: SetStoreFunction<T>;
+  setForm: StoreSetter<T>;
   dirty: () => boolean;
   loading: () => boolean;
   saving: () => boolean;
@@ -39,19 +47,20 @@ export type ConfigTabApi<T extends object> = {
 export function createConfigTab<T extends object>(options: ConfigTabOptions<T>): ConfigTabApi<T> {
   const version = configGeneration();
   const initial = options.toForm(appConfig());
-  const [form, setForm] = createStore<T>(initial);
+  const [form, setForm] = createStore<T>(initial as NoFn<T>);
   let baseline: T = clone(initial);
   const [baselineTick, setBaselineTick] = createSignal(0);
   const [saving, setSaving] = createSignal(false);
   const [loading, setLoading] = createSignal(options.groups.some((group) => !isGroupLoaded(group)));
   const [error, setError] = createSignal<string | null>(null);
 
-  const applyBaseline = () => {
-    const next = options.toForm(appConfig());
+  const syncBaseline = (next: T) => {
     baseline = clone(next);
     setForm(reconcile(next));
     setBaselineTick((value) => value + 1);
   };
+
+  const applyBaseline = () => syncBaseline(options.toForm(appConfig()));
 
   const load = async () => {
     setError(null);
@@ -81,32 +90,33 @@ export function createConfigTab<T extends object>(options: ConfigTabOptions<T>):
     }
   };
 
-  onMount(() => {
+  onSettled(() => {
     load();
   });
 
   /* Keep the form in sync if another tab updates the same group (e.g. a
    * wechat login writes wechat_token). Only refresh the baseline when the
    * form is not dirty, so we never clobber in-progress edits. */
-  createEffect(() => {
-    void appConfig();
-    if (!isGroupLoadedAll(options.groups)) return;
-    if (isDirtyMemo()) return;
-    applyBaseline();
-  });
+  createEffect(
+    () => (isGroupLoadedAll(options.groups) && !isDirtyMemo() ? options.toForm(appConfig()) : null),
+    (next) => {
+      if (next) syncBaseline(next);
+    },
+  );
 
   const isDirtyMemo = createMemo(() => {
     void baselineTick();
     return options.isDirty ? options.isDirty(form as T, baseline) : !shallowEqual(form, baseline);
   });
 
-  createEffect(() => {
-    markDirty(options.tab, isDirtyMemo());
-  });
+  createEffect(
+    () => isDirtyMemo(),
+    (dirty) => {
+      markDirty(options.tab, dirty);
+    },
+  );
 
-  onCleanup(() => {
-    markDirty(options.tab, false);
-  });
+  onSettled(() => () => markDirty(options.tab, false));
 
   const save = async () => {
     if (saving() || loading() || !isGroupLoadedAll(options.groups) || !deviceConnected()) return;
@@ -121,12 +131,8 @@ export function createConfigTab<T extends object>(options: ConfigTabOptions<T>):
       }
       const result = await saveConfig(patch);
       if (version !== configGeneration()) return;
-      batch(() => {
-        baseline = clone(options.toForm(appConfig()));
-        setForm(reconcile(baseline));
-        setBaselineTick((value) => value + 1);
-        markDirty(options.tab, false);
-      });
+      syncBaseline(options.toForm(appConfig()));
+      markDirty(options.tab, false);
       pushToast(
         result.requires_restart ? t('configRestartRequired') : result.unavailable ? t('configUnavailable') : result.inactive ? t('configInactive') : options.saveMessage ? options.saveMessage() : (t('saveSuccess') as string),
         'success',

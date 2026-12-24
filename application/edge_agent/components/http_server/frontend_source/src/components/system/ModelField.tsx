@@ -1,4 +1,5 @@
-import { ChevronDown } from 'lucide-solid';
+import type { JSX } from '@solidjs/web';
+import { ChevronDown } from '../ui/icons';
 import {
   createEffect,
   createMemo,
@@ -7,7 +8,6 @@ import {
   For,
   onCleanup,
   Show,
-  type JSX,
 } from 'solid-js';
 import { fetchLlmModels, type LlmModelQuery } from '../../api/client';
 import { t } from '../../i18n';
@@ -75,9 +75,12 @@ export function ModelField(props: ModelFieldProps) {
       setOpen(false);
     }
   };
-  createEffect(() => {
-    if (expanded()) list?.children[active()]?.scrollIntoView({ block: 'nearest' });
-  });
+  createEffect(
+    () => (expanded() ? active() : -1),
+    (index) => {
+      if (index >= 0) list?.children[index]?.scrollIntoView({ block: 'nearest' });
+    },
+  );
   let controller: AbortController | undefined;
   let generation = 0;
   const query = (): LlmModelQuery => ({
@@ -96,16 +99,18 @@ export function ModelField(props: ModelFieldProps) {
     );
   };
 
-  createEffect(() => {
-    query();
-    generation++;
-    controller?.abort();
-    setModels([]);
-    setOpen(false);
-    setMessage('');
-    setError('');
-    setLoading(false);
-  });
+  createEffect(
+    () => query(),
+    () => {
+      generation++;
+      controller?.abort();
+      setModels([]);
+      setOpen(false);
+      setMessage('');
+      setError('');
+      setLoading(false);
+    },
+  );
   onCleanup(() => {
     generation++;
     controller?.abort();
@@ -166,7 +171,7 @@ export function ModelField(props: ModelFieldProps) {
               id={id}
               role="combobox"
               aria-autocomplete="list"
-              aria-expanded={expanded()}
+              aria-expanded={expanded() ? 'true' : 'false'}
               aria-controls={listId}
               aria-activedescendant={
                 expanded() && choices()[active()] !== undefined
@@ -190,7 +195,7 @@ export function ModelField(props: ModelFieldProps) {
               type="button"
               aria-label={t('llmModelsChoose') as string}
               aria-controls={listId}
-              aria-expanded={expanded()}
+              aria-expanded={expanded() ? 'true' : 'false'}
               disabled={models().length === 0}
               class="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-[var(--color-text-secondary)] disabled:opacity-40"
               onPointerDown={(event) => event.preventDefault()}
@@ -216,9 +221,11 @@ export function ModelField(props: ModelFieldProps) {
                     <li
                       id={`${listId}-${index()}`}
                       role="option"
-                      aria-selected={model === props.value}
-                      class="cursor-pointer break-all rounded px-3 py-2 text-sm text-[var(--color-text-primary)]"
-                      classList={{ 'bg-white/10': active() === index() }}
+                      aria-selected={model === props.value ? 'true' : 'false'}
+                      class={[
+                        'cursor-pointer break-all rounded px-3 py-2 text-sm text-[var(--color-text-primary)]',
+                        { 'bg-white/10': active() === index() },
+                      ]}
                       onPointerMove={() => setActive(index())}
                       onPointerDown={(event) => event.preventDefault()}
                       onClick={() => select(model)}

@@ -1,11 +1,5 @@
-import {
-  createSignal,
-  createEffect,
-  Show,
-  type Component,
-  type JSX,
-  type ParentComponent,
-} from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { createEffect, createSignal, Show, type Component, type ParentComponent } from 'solid-js';
 
 /* Aligns with ImPage: flat list + row header + tinted body. */
 
@@ -61,11 +55,12 @@ type CollapsibleConfigBlockProps = {
 export const CollapsibleConfigBlock: ParentComponent<CollapsibleConfigBlockProps> = (props) => {
   const [open, setOpen] = createSignal(props.defaultOpen ?? true);
 
-  createEffect(() => {
-    if (props.open !== undefined) {
-      setOpen(props.open);
-    }
-  });
+  createEffect(
+    () => props.open,
+    (next) => {
+      if (next !== undefined) setOpen(next);
+    },
+  );
 
   const applyOpen = (next: boolean) => {
     if (props.open === undefined) {
@@ -82,8 +77,8 @@ export const CollapsibleConfigBlock: ParentComponent<CollapsibleConfigBlockProps
         class={[ROW_CLASS, 'cursor-pointer'].join(' ')}
         onClick={toggle}
         role="button"
-        aria-expanded={open()}
-        tabIndex={0}
+        aria-expanded={open() ? 'true' : 'false'}
+        tabindex={0}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();

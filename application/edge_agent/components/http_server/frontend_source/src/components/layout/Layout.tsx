@@ -1,6 +1,7 @@
+import type { JSX } from '@solidjs/web';
 import { DialogFrame } from '../ui/DialogFrame';
-import { Menu } from 'lucide-solid';
-import { createEffect, createSignal, onCleanup, type Component, type JSX } from 'solid-js';
+import { Menu } from '../ui/icons';
+import { createEffect, createSignal, type Component } from 'solid-js';
 import { Sidebar, navigationLabel } from './Sidebar';
 import { StatusBar } from './StatusBar';
 import { ShellContext, type MobileHeader } from './ShellContext';
@@ -25,38 +26,46 @@ export const Layout: Component<LayoutProps> = (props) => {
   );
   const [header, setHeader] = createSignal<MobileHeader>();
   const [footer, setFooter] = createSignal<HTMLDivElement>();
-  createEffect(() => {
-    try {
-      localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed() ? '1' : '0');
-    } catch {
-      /* Storage is optional. */
-    }
-  });
-  createEffect(() => {
-    if (!compact() && navigation.open()) navigation.close();
-  });
-  createEffect(() => {
-    const element = footer();
-    if (!element) return;
-    const update = () =>
-      document.documentElement.style.setProperty(
-        '--app-footer-height',
-        `${element.offsetHeight}px`,
-      );
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    update();
-    onCleanup(() => {
-      observer.disconnect();
-      document.documentElement.style.removeProperty('--app-footer-height');
-    });
-  });
+  createEffect(
+    () => collapsed(),
+    (isCollapsed) => {
+      try {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, isCollapsed ? '1' : '0');
+      } catch {
+        /* Storage is optional. */
+      }
+    },
+  );
+  createEffect(
+    () => !compact() && navigation.open(),
+    (shouldClose) => {
+      if (shouldClose) navigation.close();
+    },
+  );
+  createEffect(
+    () => footer(),
+    (element) => {
+      if (!element) return;
+      const update = () =>
+        document.documentElement.style.setProperty(
+          '--app-footer-height',
+          `${element.offsetHeight}px`,
+        );
+      const observer = new ResizeObserver(update);
+      observer.observe(element);
+      update();
+      return () => {
+        observer.disconnect();
+        document.documentElement.style.removeProperty('--app-footer-height');
+      };
+    },
+  );
   const select = (next: TabId) => {
     if (next !== props.currentTab && !confirmTabSwitch()) return;
     navigation.close(() => props.onSelectTab(next));
   };
   return (
-    <ShellContext.Provider value={{ setHeader, footer }}>
+    <ShellContext value={{ setHeader, footer }}>
       <div class="app-shell">
         <DialogFrame
           open={navigation.open()}
@@ -88,7 +97,7 @@ export const Layout: Component<LayoutProps> = (props) => {
                   type="button"
                   class="shell-icon compact-only"
                   aria-label={t('openMenu')}
-                  aria-expanded={navigation.open()}
+                  aria-expanded={navigation.open() ? 'true' : 'false'}
                   onClick={navigation.show}
                 >
                   <Menu size={20} />
@@ -105,6 +114,6 @@ export const Layout: Component<LayoutProps> = (props) => {
           <div class="app-footer" ref={setFooter} />
         </div>
       </div>
-    </ShellContext.Provider>
+    </ShellContext>
   );
 };

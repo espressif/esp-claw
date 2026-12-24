@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup } from 'solid-js';
+import { createEffect, createSignal, onSettled } from 'solid-js';
 import { t } from '../i18n';
 
 export type TabId =
@@ -37,8 +37,7 @@ export function anyDirty() {
 }
 
 export function markDirty(tab: TabId, dirty: boolean) {
-  if (dirtyTabs()[tab] === dirty) return;
-  setDirtyTabs({ ...dirtyTabs(), [tab]: dirty });
+  setDirtyTabs((previous) => previous[tab] === dirty ? previous : { ...previous, [tab]: dirty });
 }
 
 export function dirtySnapshot() {
@@ -46,12 +45,10 @@ export function dirtySnapshot() {
 }
 
 export function useDirtyTracker(tab: TabId, dirty: () => boolean) {
-  createEffect(() => {
-    markDirty(tab, dirty());
+  createEffect(dirty, (value) => {
+    markDirty(tab, value);
   });
-  onCleanup(() => {
-    markDirty(tab, false);
-  });
+  onSettled(() => () => markDirty(tab, false));
 }
 
 export function installUnsavedGuard() {

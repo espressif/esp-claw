@@ -1,0 +1,332 @@
+/* Keep the tree, rows and preview independently scrollable. */
+.app-page:has(> .files) {
+  height: 100%;
+  max-width: none;
+  padding: 0;
+}
+.files {
+  --line: 1px solid var(--color-border-subtle);
+  --columns: minmax(0, 1fr) 21% 94px;
+  --action-count: 1;
+  --tree: clamp(190px, 17vw, 300px);
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / var(--tree) minmax(0, 1fr);
+  height: 100%;
+  min-height: 340px;
+  font-size: 14px;
+  background: var(--color-bg-card);
+}
+.files svg {
+  flex: none;
+}
+.files.file-writable {
+  --action-count: 2;
+}
+.files button:disabled {
+  opacity: 0.45;
+}
+.file-bar,
+.file-path,
+.file-bar :is(button, a, label),
+.file-columns button,
+.file-disk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.file-bar {
+  padding: 10px var(--page-gutter);
+  border-bottom: var(--line);
+  flex: none;
+  white-space: nowrap;
+}
+.file-bar button,
+.file-bar a {
+  min-height: 34px;
+}
+.file-bar button:hover,
+.file-bar a:hover,
+.file-columns button:hover {
+  color: #93c5fd;
+}
+.files > header {
+  grid-column: 1/-1;
+}
+.files > header h2 {
+  width: calc(var(--tree) - var(--page-gutter));
+}
+.files > header .compact-only {
+  display: none;
+}
+.file-path {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 0 12px;
+  border: var(--line);
+  border-radius: 8px;
+  color: #b8c2d1;
+  background: var(--color-bg-input);
+}
+.file-path button + button::before {
+  content: '›';
+  color: var(--color-text-secondary);
+}
+.file-path button:last-child {
+  color: white;
+  font-weight: 600;
+}
+.file-dev {
+  margin-left: 12px;
+  font-size: 13px;
+}
+.file-dev::after {
+  content: '';
+  width: 34px;
+  height: 20px;
+  border-radius: 12px;
+  background: radial-gradient(circle at 10px, white 6px, transparent 7px) #535d70;
+}
+.file-dev[aria-checked='true']::after {
+  transform: rotate(180deg);
+  background-color: #387fe9;
+}
+.files aside {
+  overflow: auto;
+  border-right: var(--line);
+  background: var(--color-bg-surface);
+}
+.files h3 {
+  padding: 18px 20px 6px;
+  font-weight: 600;
+}
+.file-tree {
+  padding: 8px;
+  width: max-content;
+  min-width: 100%;
+  font-size: 14px;
+  color: #c5cbd7;
+}
+.file-tree ul {
+  margin-left: 17px;
+  border-left: 1px solid #ffffff15;
+}
+.file-tree div,
+.file-row {
+  border-radius: 7px;
+  padding-right: 8px;
+}
+.file-tree div:hover,
+.file-row:hover {
+  background: #ffffff09;
+}
+.file-active,
+.file-active:hover {
+  color: white;
+  background: #223b5b;
+  box-shadow: inset 0 0 0 1px #568dde66;
+}
+.file-folder {
+  color: #77b5ff;
+  fill: #5299ef;
+}
+.file-main {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.file-tools {
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  font-size: 13px;
+}
+.file-tools svg {
+  color: #91beff;
+}
+.file-tools label {
+  position: relative;
+  margin-left: auto;
+}
+.file-tools label svg {
+  position: absolute;
+  left: 11px;
+}
+.file-tools input {
+  height: 36px;
+  padding-left: 34px;
+}
+.file-tools input::placeholder {
+  color: var(--color-text-secondary);
+}
+.file-columns,
+.file-entry-name {
+  display: grid;
+  grid-template-columns: var(--columns);
+  align-items: center;
+  padding-left: 12px;
+  gap: 12px;
+}
+.file-columns {
+  margin: 0 var(--page-gutter);
+  padding-right: calc(36px * var(--action-count) + 20px);
+  min-height: 39px;
+  border-bottom: var(--line);
+}
+.file-columns,
+.file-entry-name > span + span,
+.files footer {
+  color: #aab4c4;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.file-list {
+  flex: 1;
+  min-height: 90px;
+  overflow: auto;
+  padding: 4px var(--page-gutter);
+}
+.file-row {
+  display: flex;
+  min-height: 47px;
+  align-items: center;
+}
+.file-row:not(.file-active) {
+  border-bottom: 1px solid #ffffff0b;
+}
+.file-row .shell-icon {
+  color: #91beff;
+}
+.file-row .file-delete {
+  color: #ff9999;
+}
+.file-row .file-delete:hover {
+  background: #ff52521a;
+}
+.file-entry-name {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  text-align: left;
+  margin-right: 12px;
+}
+.file-entry-name [data-type] {
+  color: #b6c5db;
+}
+.file-entry-name [data-type^='JSON'] {
+  color: #ffc16b;
+}
+.file-entry-name [data-type='LUA'] {
+  color: #b29aff;
+}
+.file-entry-name [data-type='MD'] {
+  color: #5fdcca;
+}
+.files footer {
+  border-top: var(--line);
+  flex-wrap: wrap;
+}
+.file-disk {
+  margin-left: auto;
+}
+.file-meter {
+  width: 80px;
+  height: 6px;
+  background: #394453;
+  border-radius: 5px;
+}
+.file-meter span {
+  display: block;
+  height: 100%;
+  background: #69abff;
+  border-radius: inherit;
+}
+.file-preview {
+  display: flex;
+  flex-direction: column;
+  height: 37%;
+  border-top: var(--line);
+  background: var(--color-bg-surface);
+}
+.file-preview .file-bar {
+  gap: 18px;
+}
+.file-preview pre {
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: 14px var(--page-gutter);
+  font: 14px/1.7 var(--font-mono);
+  color: #c2d9f5;
+}
+.file-preview .file-open {
+  background: #286ace;
+  padding: 0 16px;
+  border-radius: 7px;
+}
+.file-preview .file-open:hover {
+  color: white;
+  background: #347bf0;
+}
+@media (max-width: 1023px) {
+  .files {
+    --columns: minmax(0, 1fr) 76px;
+    --page-gutter: 10px;
+    grid-template-columns: 100%;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .files > header .compact-only {
+    display: flex;
+    justify-content: center;
+    width: 44px;
+  }
+  .files > header {
+    gap: 2px;
+    padding-block: 2px;
+    flex-wrap: wrap;
+  }
+  .file-bar button,
+  .file-bar a {
+    min-height: 44px;
+  }
+  .file-path {
+    flex-basis: 100%;
+    order: 2;
+    border: none;
+    background: none;
+    padding: 0 6px;
+  }
+  .file-dev {
+    margin-left: auto;
+  }
+  .file-tools {
+    justify-content: space-around;
+    column-gap: 6px;
+    padding-block: 6px;
+  }
+  .file-tools label {
+    width: 100%;
+    order: -1;
+  }
+  .file-tools button {
+    gap: 4px;
+  }
+  .file-entry-name,
+  .file-columns {
+    padding-left: 6px;
+    gap: 4px;
+  }
+  .file-entry-name > span + span,
+  .files footer {
+    font-size: 12px;
+  }
+  .file-row {
+    padding-right: 0;
+    min-height: 51px;
+  }
+  .file-columns {
+    padding-right: calc(44px * var(--action-count) + 12px);
+  }
+  .file-meter {
+    width: 44px;
+  }
+}

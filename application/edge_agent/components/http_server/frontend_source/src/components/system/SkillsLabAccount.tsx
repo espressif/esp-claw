@@ -33,9 +33,12 @@ export const SkillsLabAccount: Component = () => {
     }
   };
 
-  createEffect(() => {
-    if (componentAvailable('skills_lab')) void load();
-  });
+  createEffect(
+    () => componentAvailable('skills_lab'),
+    (available) => {
+      if (available) void load();
+    },
+  );
 
   const logout = async () => {
     if (!window.confirm(t('skillsLabLogoutConfirm') as string)) return;

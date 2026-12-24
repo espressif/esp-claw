@@ -1,4 +1,5 @@
-import { Show, type Component, type JSX } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Show, type Component } from 'solid-js';
 
 type BannerProps = {
   kind?: 'success' | 'error' | 'info';

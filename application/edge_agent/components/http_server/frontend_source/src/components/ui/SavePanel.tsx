@@ -1,5 +1,5 @@
-import { Show, type Component, type JSX } from 'solid-js';
-import { Portal } from 'solid-js/web';
+import { Portal, type JSX } from '@solidjs/web';
+import { Show, type Component } from 'solid-js';
 import { Button } from './Button';
 import { t } from '../../i18n';
 import { useShell } from '../layout/ShellContext';
@@ -20,7 +20,7 @@ export const SavePanel: Component<SavePanelProps> = (props) => {
   const compact = createCompactLayout();
   const visible = () => !compact() || props.dirty || props.saving || !!props.message;
   const actions = () => (
-    <div class="save-panel" aria-busy={props.saving}>
+    <div class="save-panel" aria-busy={props.saving ? 'true' : 'false'}>
       <div class="save-panel-context">
         <Show when={props.dirty}>
           <span class="text-[var(--color-orange)]">{t('unsavedIndicator')}</span>

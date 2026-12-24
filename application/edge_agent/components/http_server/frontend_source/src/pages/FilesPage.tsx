@@ -1,921 +1,622 @@
-import { HardDriveDownload, Trash2, X } from 'lucide-solid';
-import { createEffect, createSignal, For, onCleanup, Show, type Component } from 'solid-js';
-import { Portal } from 'solid-js/web';
-import { t, tf } from '../i18n';
+import {
+  ArrowUp,
+  ChevronDown,
+  FileText,
+  Folder,
+  HardDriveDownload,
+  Plus,
+  RefreshCw,
+  Search,
+  Trash2,
+  Upload,
+} from '../components/ui/icons';
+import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from 'solid-js';
 import {
   createFolder,
   deletePath,
   downloadFolderTar,
-  fetchFileContent,
-  fetchFileList,
-  saveFileContent,
+  fileUrl,
   uploadFile,
   type FileEntry,
 } from '../api/client';
-import { TabShell } from '../components/layout/TabShell';
-import { PageHeader } from '../components/ui/PageHeader';
+import { FilePreview, TEXT_FILE, type FileView } from '../components/files/FilePreview';
+import { createDirectories, FileTree, joinPath, parentOf } from '../components/files/FileTree';
 import { Button } from '../components/ui/Button';
-import { Banner } from '../components/ui/Banner';
 import { Modal } from '../components/ui/Modal';
-import { markDirty } from '../state/dirty';
+import { t, tf } from '../i18n';
+import { appStatus, reloadStatus } from '../state/config';
+import { formatBytes, usedPercent } from '../state/deviceStats';
+import { createCompactLayout } from '../state/responsive';
 import { pushToast } from '../state/toast';
+import '../styles/files.css';
 
-const EDITABLE_EXT = ['.md', '.json', '.txt', '.jsonl', '.jsonc', '.lua', '.log'];
-
-function parentOf(path: string): string {
-  if (path === '/') return '/';
-  const parts = path.split('/').filter(Boolean);
-  parts.pop();
-  return parts.length ? '/' + parts.join('/') : '/';
-}
-
-function joinPath(base: string, name: string): string {
-  return base === '/' ? '/' + name : base + '/' + name;
-}
-
-function humanSize(bytes: number): string {
-  if (bytes < 1024) return bytes + ' B';
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-}
-
-function isEditable(path: string): boolean {
-  const lower = path.toLowerCase();
-  return EDITABLE_EXT.some((ext) => lower.endsWith(ext));
-}
-
-function downloadHref(path: string): string {
-  return '/files' + path;
-}
-
-type EditorState = {
-  open: boolean;
-  path: string;
-  content: string;
-  baseline: string;
-  loading: boolean;
-  saving: boolean;
-  error: string | null;
-  readOnly: boolean;
-};
-
-type FolderDownloadState = {
-  path: string;
-  name: string;
-  progress: number;
-  controller: AbortController;
-};
-
-type FolderUploadItem = {
-  file: File;
-  relativePath: string;
-};
+type WriteAction = 'fileUpload' | 'fileUploadFolder' | 'fileCreateFolder';
+type UploadItem = { file: File; relativePath: string };
 
 // Match device path validation before issuing any writes.
-function normalizeFolderPath(file: File): string | null {
-  const path = file.webkitRelativePath;
-  const parts = path.split('/');
-  if (
-    !path ||
-    path.startsWith('/') ||
-    path.includes('\\') ||
-    path.includes('..') ||
-    parts.length < 2 ||
-    parts.some((part) => !part || part === '.')
-  )
-    return null;
-  return parts.join('/');
+function folderItems(files: File[]) {
+  const paths = new Set<string>();
+  const root = files[0]?.webkitRelativePath.split('/')[0];
+  return files.map((file) => {
+    const path = file.webkitRelativePath;
+    const parts = path.split('/');
+    if (
+      path.includes('\\') ||
+      path.includes('..') ||
+      parts.length < 2 ||
+      parts[0] !== root ||
+      parts.some((part) => !part || part === '.') ||
+      paths.has(path)
+    ) {
+      throw new Error(tf('fileFolderUploadInvalidPath', { path: path || file.name }));
+    }
+    paths.add(path);
+    return { file, relativePath: path };
+  });
 }
 
-function folderUploadDirectories(items: FolderUploadItem[], basePath: string): string[] {
-  return [...new Set(items.map((item) => parentOf(joinPath(basePath, item.relativePath))))].sort(
-    (a, b) => a.split('/').length - b.split('/').length,
-  );
+function fileType(entry: FileEntry) {
+  if (entry.is_dir) return t('fileTypeFolder');
+  return entry.name.match(/\.([a-z0-9]{1,8})$/i)?.[1]?.toUpperCase() || t('fileTypeFile');
 }
 
-const initialEditor: EditorState = {
-  open: false,
-  path: '',
-  content: '',
-  baseline: '',
-  loading: false,
-  saving: false,
-  error: null,
-  readOnly: true,
-};
-
-export const FilesPage: Component = () => {
-  const [currentPath, setCurrentPath] = createSignal('/');
-  const [entries, setEntries] = createSignal<FileEntry[]>([]);
-  const [error, setError] = createSignal<string | null>(null);
-  const [loading, setLoading] = createSignal(false);
+export function FilesPage() {
+  const compact = createCompactLayout();
+  const dirs = createDirectories();
+  const [treeOpen, setTreeOpen] = createSignal(false);
+  const [query, setQuery] = createSignal('');
+  const [bySize, setBySize] = createSignal(false);
+  const [descending, setDescending] = createSignal(false);
+  const [selected, setSelected] = createSignal<FileEntry>();
+  const [view, setView] = createSignal<FileView>('preview');
   const [devMode, setDevMode] = createSignal(false);
-  const [uploadPath, setUploadPath] = createSignal('');
-  const [fileChosenName, setFileChosenName] = createSignal<string | null>(null);
-  const [newFolderName, setNewFolderName] = createSignal('');
-  let fileInputRef: HTMLInputElement | undefined;
-  const [chosenFile, setChosenFile] = createSignal<File | null>(null);
-  let folderInputRef: HTMLInputElement | undefined;
-  const [fileUploading, setFileUploading] = createSignal(false);
-  const [fileUploadTarget, setFileUploadTarget] = createSignal('');
-  const [fileUploadLoaded, setFileUploadLoaded] = createSignal(0);
-  const [fileUploadTotal, setFileUploadTotal] = createSignal(0);
-  const [folderUploadItems, setFolderUploadItems] = createSignal<FolderUploadItem[]>([]);
-  const [folderUploading, setFolderUploading] = createSignal(false);
-  const [folderUploadCompleted, setFolderUploadCompleted] = createSignal(0);
-  const [folderUploadLoaded, setFolderUploadLoaded] = createSignal(0);
-  const [folderUploadCurrent, setFolderUploadCurrent] = createSignal('');
-
-  const [editor, setEditor] = createSignal<EditorState>(initialEditor);
-  const [folderDownload, setFolderDownload] = createSignal<FolderDownloadState | null>(null);
-
-  const uploadBusy = () => fileUploading() || folderUploading();
-  const dirtyEditor = () => editor().open && editor().content !== editor().baseline;
-  const fileUploadProgress = () => {
-    const total = fileUploadTotal();
-    return total > 0 ? Math.min(100, Math.round((fileUploadLoaded() / total) * 100)) : 0;
-  };
-  const folderUploadName = () => folderUploadItems()[0]?.relativePath.split('/')[0] ?? '';
-  const folderUploadSize = () =>
-    folderUploadItems().reduce((total, item) => total + item.file.size, 0);
-  const folderUploadProgress = () => {
-    const totalBytes = folderUploadSize();
-    if (totalBytes > 0) {
-      return Math.min(100, Math.round((folderUploadLoaded() / totalBytes) * 100));
-    }
-    const total = folderUploadItems().length;
-    return total ? Math.round((folderUploadCompleted() / total) * 100) : 0;
-  };
-
-  createEffect(() => {
-    markDirty('files', dirtyEditor());
-  });
-  onCleanup(() => markDirty('files', false));
-  onCleanup(() => folderDownload()?.controller.abort());
-
-  const loadList = async () => {
-    setError(null);
-    setLoading(true);
-    try {
-      const data = await fetchFileList(currentPath());
-      setCurrentPath(data.path || '/');
-      setEntries(
-        (data.entries ?? [])
-          .slice()
-          .sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || a.name.localeCompare(b.name)),
-      );
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  createEffect(() => {
-    void currentPath();
-    loadList();
-  });
-
-  const toggleDevMode = () => {
-    if (!devMode()) {
-      if (!window.confirm(t('fileDevModeConfirm') as string)) return;
-    }
-    setDevMode(!devMode());
-  };
-
-  const handleUpload = async () => {
-    if (uploadBusy()) return;
-    if (!devMode()) {
-      pushToast(t('fileDevModeRequired') as string, 'error');
-      return;
-    }
-    const file = chosenFile();
-    const target = uploadPath().trim() || (file ? joinPath(currentPath(), file.name) : '');
-    if (!file || !target.startsWith('/')) {
-      pushToast(t('fileSelectAndPath') as string, 'error');
-      return;
-    }
-    setFileUploading(true);
-    setFileUploadTarget(target);
-    setFileUploadLoaded(0);
-    setFileUploadTotal(file.size);
-    try {
-      await uploadFile(target, file, (loaded, total) => {
-        setFileUploadLoaded(loaded);
-        setFileUploadTotal(total);
-      });
-      setUploadPath('');
-      setChosenFile(null);
-      setFileChosenName(null);
-      if (fileInputRef) fileInputRef.value = '';
-      pushToast(t('fileUploadComplete') as string, 'success');
-      await loadList();
-    } catch (err) {
-      pushToast((err as Error).message, 'error');
-    } finally {
-      setFileUploading(false);
-      setFileUploadTarget('');
-      setFileUploadLoaded(0);
-      setFileUploadTotal(0);
-    }
-  };
-
-  const handleCreateFolder = async () => {
-    if (uploadBusy()) return;
-    if (!devMode()) {
-      pushToast(t('fileDevModeRequired') as string, 'error');
-      return;
-    }
-    const name = newFolderName().trim();
-    if (!name) {
-      pushToast(t('fileFolderNameRequired') as string, 'error');
-      return;
-    }
-    try {
-      await createFolder(joinPath(currentPath(), name));
-      setNewFolderName('');
-      pushToast(t('fileFolderCreated') as string, 'success');
-      await loadList();
-    } catch (err) {
-      pushToast((err as Error).message, 'error');
-    }
-  };
-
-  const handleDelete = async (entry: FileEntry) => {
-    if (uploadBusy()) return;
-    if (!devMode()) {
-      pushToast(t('fileDevModeRequired') as string, 'error');
-      return;
-    }
-    if (!window.confirm(tf('fileDeleteConfirm', { path: entry.path }))) return;
-    try {
-      await deletePath(entry.path);
-      pushToast(t('fileDeleteComplete') as string, 'success');
-      await loadList();
-    } catch (err) {
-      const msg = (err as Error).message;
-      if (entry.is_dir && msg.includes('directory_not_empty')) {
-        if (window.confirm(tf('fileDeleteDirNotEmpty', { path: entry.path }))) {
-          try {
-            await deletePath(entry.path, { recursive: true });
-            pushToast(t('fileDeleteComplete') as string, 'success');
-            await loadList();
-          } catch (err2) {
-            pushToast((err2 as Error).message, 'error');
-          }
-        }
-      } else {
-        pushToast(msg, 'error');
-      }
-    }
-  };
-
-  const handleFolderSelection = (files: FileList | null) => {
-    const selected = Array.from(files ?? []);
-    setFolderUploadItems([]);
-    setFolderUploadCompleted(0);
-    setFolderUploadCurrent('');
-    if (!selected.length) {
-      pushToast(t('fileFolderUploadEmpty') as string, 'error');
-      return;
-    }
-
-    const items: FolderUploadItem[] = [];
-    const paths = new Set<string>();
-    let invalidPath = '';
-    for (const file of selected) {
-      const relativePath = normalizeFolderPath(file);
-      if (!relativePath || paths.has(relativePath)) {
-        invalidPath = file.webkitRelativePath || file.name;
-        break;
-      }
-      paths.add(relativePath);
-      items.push({ file, relativePath });
-    }
-    const roots = new Set(items.map((item) => item.relativePath.split('/')[0]));
-    if (invalidPath || roots.size !== 1) {
-      if (folderInputRef) folderInputRef.value = '';
-      pushToast(
-        tf('fileFolderUploadInvalidPath', { path: invalidPath || [...roots].join(', ') }),
-        'error',
-      );
-      return;
-    }
-    setFolderUploadItems(items);
-  };
-
-  const handleFolderUpload = async () => {
-    if (uploadBusy()) return;
-    if (!devMode()) {
-      pushToast(t('fileDevModeRequired') as string, 'error');
-      return;
-    }
-    const items = folderUploadItems();
-    const first = items[0];
-    if (!first) {
-      pushToast(t('fileFolderUploadEmpty') as string, 'error');
-      return;
-    }
-    const basePath = currentPath();
-
-    let started = false;
-    let succeeded = false;
-    let completedBytes = 0;
-    let activePath = joinPath(basePath, first.relativePath);
-    setFolderUploading(true);
-    setFolderUploadCompleted(0);
-    setFolderUploadLoaded(0);
-    setFolderUploadCurrent(first.relativePath);
-    try {
-      for (const path of folderUploadDirectories(items, basePath)) {
-        activePath = path;
-        started = true;
-        await createFolder(path, { recursive: true });
-      }
-      for (const [index, item] of items.entries()) {
-        activePath = joinPath(basePath, item.relativePath);
-        setFolderUploadCurrent(item.relativePath);
-        started = true;
-        await uploadFile(activePath, item.file, (loaded) => {
-          setFolderUploadLoaded(completedBytes + loaded);
-        });
-        completedBytes += item.file.size;
-        setFolderUploadLoaded(completedBytes);
-        setFolderUploadCompleted(index + 1);
-      }
-      succeeded = true;
-      pushToast(t('fileFolderUploadComplete') as string, 'success');
-    } catch (err) {
-      pushToast(
-        tf('fileFolderUploadFailed', {
-          path: activePath,
-          completed: folderUploadCompleted(),
-          total: items.length,
-          error: (err as Error).message,
-        }),
-        'error',
-      );
-    } finally {
-      if (started) await loadList();
-      setFolderUploading(false);
-      setFolderUploadLoaded(0);
-      if (succeeded) {
-        setFolderUploadItems([]);
-        setFolderUploadCurrent('');
-        if (folderInputRef) folderInputRef.value = '';
-      }
-    }
-  };
-
-  const openEditor = async (entry: FileEntry) => {
-    setEditor({
-      ...initialEditor,
-      open: true,
-      path: entry.path,
-      loading: true,
-      readOnly: !devMode(),
+  const [action, setAction] = createSignal<WriteAction>();
+  const [items, setItems] = createSignal<UploadItem[]>([]);
+  const [target, setTarget] = createSignal('');
+  const [writeError, setWriteError] = createSignal('');
+  const [busy, setBusy] = createSignal(false);
+  const [transfer, setTransfer] = createSignal<{ label: string; percent: number }>();
+  const [download, setDownload] = createSignal<AbortController>();
+  let fileInput!: HTMLInputElement;
+  let folderInput!: HTMLInputElement;
+  let list!: HTMLDivElement;
+  let crumbs!: HTMLElement;
+  const clear = () => setSelected(undefined);
+  const entries = () => dirs.cache().get(dirs.path());
+  const parts = () => dirs.path().split('/').filter(Boolean);
+  const visible = createMemo(() => {
+    const filter = query().trim().toLowerCase();
+    const result = entries()?.filter((entry) => entry.name.toLowerCase().includes(filter)) ?? [];
+    return result.sort((a, b) => {
+      if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
+      const order = bySize() && !a.is_dir ? a.size - b.size : 0;
+      return (descending() ? -1 : 1) * (order || a.name.localeCompare(b.name));
     });
+  });
+  const sort = (size: boolean) => {
+    setDescending(size === bySize() ? !descending() : size);
+    setBySize(size);
+  };
+
+  // Snapshot the DATA volume, independently of the shell's connection polls.
+  const [disk, setDisk] = createSignal(appStatus()?.disk);
+  const [refreshing, setRefreshing] = createSignal(false);
+  const refresh = async () => {
+    clear();
+    void dirs.reload();
+    setRefreshing(true);
     try {
-      const { content } = await fetchFileContent(entry.path);
-      setEditor((prev) => ({
-        ...prev,
-        content,
-        baseline: content,
-        loading: false,
-      }));
+      setDisk((await reloadStatus({ fresh: true })).disk);
     } catch (err) {
-      setEditor((prev) => ({
-        ...prev,
-        error: (err as Error).message,
-        loading: false,
-      }));
+      pushToast((err as Error).message, 'error');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+  const navigate = (path: string) => {
+    if (busy()) return;
+    clear();
+    setQuery('');
+    setTreeOpen(false);
+    list.scrollTop = 0;
+    void dirs.load(path);
+  };
+  createEffect(
+    () => dirs.path(),
+    () => {
+      crumbs.scrollLeft = crumbs.scrollWidth;
+    },
+  );
+  onSettled(() => void dirs.load('/'));
+  onCleanup(() => download()?.abort());
+
+  const select = (entry: FileEntry) => {
+    if (entry.is_dir) return navigate(entry.path);
+    if (busy() || dirs.pending()) return;
+    setView(compact() && TEXT_FILE.test(entry.name) ? 'editor' : 'preview');
+    setSelected(entry);
+  };
+
+  const remove = async (entry: FileEntry) => {
+    if (!devMode() || blocked() || !window.confirm(tf('fileDeleteConfirm', { path: entry.path })))
+      return;
+    clear();
+    setBusy(true);
+    try {
+      try {
+        await deletePath(entry.path);
+      } catch (err) {
+        if (!entry.is_dir || !(err as Error).message.includes('directory_not_empty')) throw err;
+        if (!window.confirm(tf('fileDeleteDirNotEmpty', { path: entry.path }))) return;
+        await deletePath(entry.path, { recursive: true });
+      }
+      pushToast(t('fileDeleteComplete'), 'success');
+      await dirs.reload();
+    } catch (err) {
+      pushToast((err as Error).message, 'error');
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleEntryActivate = async (entry: FileEntry) => {
-    if (entry.is_dir) {
-      setCurrentPath(entry.path);
-      return;
-    }
-    if (!isEditable(entry.path)) {
-      pushToast(
-        tf('fileUnsupportedAction', {
-          action: devMode() ? (t('fileEdit') as string) : (t('filePreview') as string),
-        }),
-        'error',
-      );
-      return;
-    }
-    await openEditor(entry);
-  };
-
-  const handleDownloadFolder = async (entry: FileEntry) => {
-    if (folderDownload()) return;
+  const startDownload = async (entry: FileEntry) => {
+    if (download() || busy()) return;
+    clear();
     const controller = new AbortController();
-    setFolderDownload({
-      path: entry.path,
-      name: entry.name,
-      progress: 0,
-      controller,
-    });
+    const label = `${t('fileDownloadingFolder')} ${entry.path}`;
+    // The native progress element requires a finite value on its first render.
+    setTransfer({ label, percent: 0 });
+    setDownload(controller);
     try {
       const blob = await downloadFolderTar(
         entry.path,
         (done, total) => {
-          setFolderDownload((prev) =>
-            prev?.path === entry.path
-              ? { ...prev, progress: Math.round((done / total) * 100) }
-              : prev,
-          );
+          setTransfer({ label, percent: Math.round((done / total) * 100) });
         },
         controller.signal,
       );
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = entry.name + '.tar';
-      a.click();
-      URL.revokeObjectURL(url);
-      pushToast(t('fileDownloadFolderDone') as string, 'success');
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(blob);
+      link.download = entry.name + '.tar';
+      link.click();
+      URL.revokeObjectURL(link.href);
+      pushToast(t('fileDownloadFolderDone'), 'success');
     } catch (err) {
-      if ((err as Error).name === 'AbortError') {
-        pushToast(t('fileDownloadFolderCancelled') as string, 'info');
-      } else {
-        pushToast((err as Error).message || (t('fileDownloadFolderFailed') as string), 'error');
-      }
+      if (controller.signal.aborted) pushToast(t('fileDownloadFolderCancelled'), 'info');
+      else pushToast((err as Error).message || t('fileDownloadFolderFailed'), 'error');
     } finally {
-      setFolderDownload((prev) => (prev?.path === entry.path ? null : prev));
+      setDownload(undefined);
+      setTransfer(undefined);
     }
   };
 
-  const cancelFolderDownload = () => {
-    folderDownload()?.controller.abort();
-  };
-
-  const reloadEditor = async () => {
-    const state = editor();
-    if (!state.path || state.saving || state.loading) return;
-    if (dirtyEditor() && !window.confirm(t('unsavedConfirmLeave'))) return;
-    setEditor({ ...state, loading: true, error: null });
+  const choose = (input: HTMLInputElement) => {
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (!files[0]) return;
     try {
-      const { content } = await fetchFileContent(state.path);
-      setEditor((prev) => ({
-        ...prev,
-        content,
-        baseline: content,
-        loading: false,
-      }));
+      const folder = input === folderInput;
+      setItems(folder ? folderItems(files) : [{ file: files[0], relativePath: files[0].name }]);
+      setTarget(joinPath(dirs.path(), files[0].name));
+      setAction(folder ? 'fileUploadFolder' : 'fileUpload');
     } catch (err) {
-      setEditor((prev) => ({ ...prev, error: (err as Error).message, loading: false }));
+      pushToast((err as Error).message, 'error');
     }
   };
-
-  const saveEditor = async () => {
-    if (uploadBusy()) return;
-    const state = editor();
-    if (!state.path || state.saving || state.loading) return;
-    if (state.readOnly) {
-      pushToast(t('fileDevModeRequired') as string, 'error');
-      return;
+  const totalBytes = createMemo(() => items().reduce((sum, item) => sum + item.file.size, 0));
+  const cancelWrite = () => {
+    setAction(undefined);
+    setItems([]);
+    setWriteError('');
+  };
+  const write = async () => {
+    const kind = action();
+    if (!kind || !devMode() || busy() || download()) return;
+    const name = target().trim();
+    const base = dirs.path();
+    const folder = kind === 'fileUploadFolder';
+    if (
+      kind === 'fileCreateFolder' &&
+      (!name || /[\\/]/.test(name) || name === '.' || name.includes('..'))
+    ) {
+      return setWriteError(t('fileFolderNameRequired'));
     }
-    setEditor({ ...state, saving: true, error: null });
+    if (kind === 'fileUpload' && (!name.startsWith('/') || name.endsWith('/')))
+      return setWriteError(t('fileSelectAndPath'));
+    let activePath = base;
+    let completed = 0;
+    let bytes = 0;
+    const total = items().length;
+    const size = totalBytes();
+    setWriteError('');
+    setBusy(true);
+    clear();
     try {
-      await saveFileContent(state.path, state.content);
-      setEditor((prev) => ({ ...prev, baseline: state.content, saving: false }));
-      pushToast(t('fileEditorSaved') as string, 'success');
-      await loadList();
-    } catch (err) {
-      setEditor((prev) => ({ ...prev, saving: false, error: (err as Error).message }));
-    }
-  };
-
-  const closeEditor = () => {
-    if (editor().saving) return;
-    if (dirtyEditor() && !window.confirm(t('unsavedConfirmLeave') as string)) {
-      return;
-    }
-    setEditor(initialEditor);
-  };
-
-  const navigateToParent = () => setCurrentPath(parentOf(currentPath()));
-
-  return (
-    <TabShell>
-      <PageHeader
-        title={t('navFiles') as string}
-        actions={
-          <div class="flex items-center gap-2 flex-wrap">
-            <Button
-              size="sm"
-              variant="secondary"
-              active={devMode()}
-              onClick={toggleDevMode}
-              disabled={uploadBusy()}
-            >
-              {devMode() ? t('fileDevModeOn') : t('fileDevMode')}
-            </Button>
-            <Button size="sm" variant="secondary" onClick={loadList} disabled={loading()}>
-              {t('fileRefresh')}
-            </Button>
-          </div>
+      if (kind === 'fileCreateFolder') {
+        await createFolder(joinPath(base, name));
+      } else {
+        if (folder) {
+          // Create parents before their children, including nested empty ancestors.
+          const parents = new Set(
+            items().map((item) => parentOf(joinPath(base, item.relativePath))),
+          );
+          for (const dir of [...parents].sort()) {
+            activePath = dir;
+            await createFolder(dir, { recursive: true });
+          }
         }
-      />
-      <Show when={error()}>
-        <div class="page-inset pt-4">
-          <Banner kind="error" message={error() ?? undefined} />
-        </div>
-      </Show>
-      <div class="page-inset pt-4 flex flex-wrap items-center gap-2">
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={navigateToParent}
-          disabled={currentPath() === '/'}
-        >
-          {t('fileUpDir')}
-        </Button>
-        <code class="file-location inline-flex items-center h-9 px-3 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] text-[0.82rem] font-mono text-[var(--color-text-secondary)]">
-          {currentPath()}
-        </code>
-      </div>
+        for (const { file, relativePath } of items()) {
+          activePath = folder ? joinPath(base, relativePath) : name;
+          const progress = (loaded: number) =>
+            setTransfer({
+              label: folder
+                ? tf('fileFolderUploading', { completed, total, path: relativePath })
+                : tf('fileUploading', {
+                    path: name,
+                    loaded: formatBytes(loaded),
+                    total: formatBytes(size),
+                  }),
+              percent: Math.round(100 * (size ? (bytes + loaded) / size : completed / total)),
+            });
+          progress(0);
+          await uploadFile(activePath, file, progress);
+          bytes += file.size;
+          completed++;
+        }
+      }
+      cancelWrite();
+      pushToast(
+        t(
+          folder
+            ? 'fileFolderUploadComplete'
+            : kind === 'fileUpload'
+              ? 'fileUploadComplete'
+              : 'fileFolderCreated',
+        ),
+        'success',
+      );
+    } catch (err) {
+      const error = (err as Error).message;
+      const message = folder
+        ? tf('fileFolderUploadFailed', { path: activePath, completed, total, error })
+        : error;
+      setWriteError(message);
+    } finally {
+      setTransfer(undefined);
+      await dirs.reload(kind === 'fileUpload' ? parentOf(name) : base);
+      setBusy(false);
+    }
+  };
 
-      <Show when={devMode()}>
-        <div class="page-inset pt-3 flex flex-wrap gap-2 items-center">
-          <input
-            type="text"
-            placeholder={t('fileNewFolder') as string}
-            class="flex-1 min-w-[180px] max-w-sm text-[0.82rem] h-9"
-            value={newFolderName()}
-            onInput={(event) => setNewFolderName(event.currentTarget.value)}
-            disabled={uploadBusy()}
-          />
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={handleCreateFolder}
-            disabled={uploadBusy()}
-          >
-            {t('fileCreateFolder')}
-          </Button>
-        </div>
-        <div class="page-inset pt-3 flex flex-wrap gap-2 items-center">
-          <input
-            type="text"
-            placeholder={t('fileUploadPath') as string}
-            class="flex-1 min-w-[180px] max-w-sm text-[0.82rem] h-9"
-            value={uploadPath()}
-            onInput={(event) => setUploadPath(event.currentTarget.value)}
-            disabled={uploadBusy()}
-          />
-          <div class="file-upload-picker flex items-center gap-2 flex-1 min-w-[180px] h-9 px-2 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)]">
-            <input
-              ref={fileInputRef}
-              type="file"
-              class="hidden"
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0] ?? null;
-                setChosenFile(file);
-                setFileChosenName(file?.name ?? null);
-                if (file) {
-                  setUploadPath(joinPath(currentPath(), file.name));
+  const tree = () => <FileTree dirs={dirs} navigate={navigate} />;
+  const toggleDev = () => {
+    if (devMode() || window.confirm(t('fileDevModeConfirm'))) setDevMode(!devMode());
+  };
+  const blocked = () => busy() || !!download() || !!dirs.pending();
+  return (
+    <section
+      class={['files', { 'file-writable': devMode() }]}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape' && view() === 'preview' && !action()) clear();
+      }}
+    >
+      <header class="file-bar">
+        <h2 class="page-header-title">{t('navFiles')}</h2>
+        <button class="compact-only" aria-label={t('fileTree')} onClick={() => setTreeOpen(true)}>
+          <Folder size={19} />
+        </button>
+        <button
+          class="shell-icon"
+          aria-label={t('fileUpDir')}
+          title={t('fileUpDir')}
+          disabled={dirs.path() === '/' || busy()}
+          onClick={() => navigate(parentOf(dirs.path()))}
+        >
+          <ArrowUp size={18} />
+        </button>
+        <button
+          class="shell-icon"
+          aria-label={t('fileRefresh')}
+          title={t('fileRefresh')}
+          disabled={!!dirs.pending() || refreshing() || busy()}
+          onClick={refresh}
+        >
+          <RefreshCw size={16} />
+        </button>
+        <nav class="file-path" ref={crumbs}>
+          <button onClick={() => navigate('/')}>{t('fileRoot')}</button>
+          <For each={parts()}>
+            {(part, index) => (
+              <button
+                onClick={() =>
+                  navigate(
+                    '/' +
+                      parts()
+                        .slice(0, index() + 1)
+                        .join('/'),
+                  )
                 }
+              >
+                {part}
+              </button>
+            )}
+          </For>
+        </nav>
+        <button
+          class="file-dev"
+          role="switch"
+          aria-checked={devMode() ? 'true' : 'false'}
+          disabled={busy()}
+          onClick={toggleDev}
+        >
+          {t('fileDevMode')}
+        </button>
+      </header>
+      <Show
+        when={!compact()}
+        fallback={
+          <Modal open={treeOpen()} title={t('fileTree')} onClose={() => setTreeOpen(false)}>
+            {tree()}
+          </Modal>
+        }
+      >
+        <aside>
+          <h3>{t('fileTree')}</h3>
+          {tree()}
+        </aside>
+      </Show>
+      <div class="file-main">
+        <div class="file-bar file-tools">
+          <Show when={devMode()}>
+            <button
+              disabled={blocked()}
+              onClick={() => {
+                setTarget('');
+                setAction('fileCreateFolder');
               }}
-            />
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => fileInputRef?.click()}
-              disabled={uploadBusy()}
             >
+              <Plus size={17} />
+              {t('fileCreateFolder')}
+            </button>
+            <button disabled={blocked()} onClick={() => fileInput.click()}>
+              <Upload size={16} />
               {t('fileChoose')}
-            </Button>
-            <span class="text-[0.82rem] text-[var(--color-text-muted)] flex-1 truncate">
-              {fileChosenName() ?? t('fileNoFileSelected')}
-            </span>
-          </div>
-          <Button size="sm" variant="primary" onClick={handleUpload} disabled={uploadBusy()}>
-            {t('fileUpload')}
-          </Button>
-        </div>
-        <Show when={fileUploading()}>
-          <UploadProgressBar
-            label={tf('fileUploading', {
-              path: fileUploadTarget(),
-              loaded: humanSize(fileUploadLoaded()),
-              total: humanSize(fileUploadTotal()),
-            })}
-            title={fileUploadTarget()}
-            percent={fileUploadProgress()}
-          />
-        </Show>
-        <div class="page-inset pt-3 flex flex-wrap gap-2 items-center">
-          <div class="file-upload-picker flex items-center gap-2 flex-1 min-w-[280px] h-9 px-2 rounded-[var(--radius-sm)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)]">
+            </button>
+            <button disabled={blocked()} onClick={() => folderInput.click()}>
+              <Folder size={17} />
+              {t('fileUploadFolder')}
+            </button>
             <input
+              type="file"
+              hidden
+              ref={fileInput}
+              onChange={(event) => choose(event.currentTarget)}
+            />
+            <input
+              type="file"
+              hidden
+              multiple
               ref={(element) => {
-                folderInputRef = element;
+                folderInput = element;
                 element.webkitdirectory = true;
               }}
-              type="file"
-              multiple
-              class="hidden"
-              onChange={(event) => handleFolderSelection(event.currentTarget.files)}
+              onChange={(event) => choose(event.currentTarget)}
             />
-            <Button
-              variant="ghost"
-              size="xs"
-              onClick={() => folderInputRef?.click()}
-              disabled={uploadBusy()}
-            >
-              {t('fileChooseFolder')}
-            </Button>
-            <span class="text-[0.82rem] text-[var(--color-text-muted)] flex-1 truncate">
-              {folderUploadItems().length
-                ? tf('fileFolderSelectionSummary', {
-                    name: folderUploadName(),
-                    count: folderUploadItems().length,
-                    size: humanSize(folderUploadSize()),
-                  })
-                : t('fileNoFolderSelected')}
-            </span>
-          </div>
-          <Button
-            size="sm"
-            variant="primary"
-            onClick={handleFolderUpload}
-            disabled={uploadBusy() || !folderUploadItems().length}
-          >
-            {t('fileUploadFolder')}
-          </Button>
-        </div>
-        <Show when={folderUploading()}>
-          <UploadProgressBar
-            label={tf('fileFolderUploading', {
-              completed: folderUploadCompleted(),
-              total: folderUploadItems().length,
-              path: folderUploadCurrent(),
-            })}
-            title={folderUploadCurrent()}
-            percent={folderUploadProgress()}
-          />
-        </Show>
-      </Show>
-
-      <div class="page-section">
-        <div class="rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-surface)] overflow-hidden">
-          <table class="file-table w-full" aria-label={t('navFiles')}>
-            <thead>
-              <tr class="bg-[var(--color-bg-card)]">
-                <th class="text-left px-4 py-2.5 text-[0.72rem] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
-                  {t('fileColName')}
-                </th>
-                <th class="text-left px-4 py-2.5 text-[0.72rem] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
-                  {t('fileColType')}
-                </th>
-                <th class="text-left px-4 py-2.5 text-[0.72rem] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
-                  {t('fileColSize')}
-                </th>
-                <th class="text-left px-4 py-2.5 text-[0.72rem] font-bold uppercase tracking-wider text-[var(--color-text-muted)]">
-                  {t('fileColActions')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <Show
-                when={entries().length > 0}
-                fallback={
-                  <tr>
-                    <td colspan={4} class="px-4 py-6 text-center text-[var(--color-text-muted)]">
-                      {t('fileEmpty')}
-                    </td>
-                  </tr>
-                }
-              >
-                <For each={entries()}>
-                  {(entry) => (
-                    <tr class="border-t border-[var(--color-border-subtle)] hover:bg-white/[0.02]">
-                      <td class="px-4 py-2.5 text-[0.88rem] text-[var(--color-text-primary)] break-all">
-                        <button
-                          type="button"
-                          class="file-entry-name"
-                          onClick={() => void handleEntryActivate(entry)}
-                        >
-                          {entry.name}
-                        </button>
-                      </td>
-                      <td
-                        class="px-4 py-2.5 text-[0.82rem] text-[var(--color-text-secondary)] cursor-pointer"
-                        onClick={() => void handleEntryActivate(entry)}
-                      >
-                        {entry.is_dir ? t('fileTypeFolder') : t('fileTypeFile')}
-                      </td>
-                      <td
-                        class="px-4 py-2.5 text-[0.82rem] text-[var(--color-text-secondary)] cursor-pointer"
-                        onClick={() => void handleEntryActivate(entry)}
-                      >
-                        {entry.is_dir ? '—' : humanSize(entry.size ?? 0)}
-                      </td>
-                      <td class="px-4 py-2.5">
-                        <div
-                          class="flex flex-wrap items-center gap-1.5"
-                          onClick={(event) => event.stopPropagation()}
-                        >
-                          <Show
-                            when={entry.is_dir}
-                            fallback={
-                              <a
-                                href={downloadHref(entry.path)}
-                                target="_blank"
-                                rel="noopener"
-                                class="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-white hover:bg-white/[0.05]"
-                                title={t('fileDownload') as string}
-                                aria-label={t('fileDownload') as string}
-                              >
-                                <HardDriveDownload class="h-4 w-4 shrink-0" />
-                              </a>
-                            }
-                          >
-                            <button
-                              type="button"
-                              class="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-text-primary)] hover:bg-white/[0.05] disabled:opacity-50 disabled:cursor-not-allowed"
-                              disabled={folderDownload() !== null}
-                              onClick={() => void handleDownloadFolder(entry)}
-                              title={t('fileDownloadFolder') as string}
-                              aria-label={t('fileDownloadFolder') as string}
-                            >
-                              <HardDriveDownload class="h-4 w-4 shrink-0" />
-                            </button>
-                          </Show>
-                          <button
-                            type="button"
-                            class="inline-flex h-8 w-8 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-danger)] hover:bg-[rgba(248,113,113,0.08)] disabled:cursor-not-allowed disabled:opacity-50"
-                            disabled={!devMode() || uploadBusy()}
-                            onClick={() => void handleDelete(entry)}
-                            title={t('fileDelete') as string}
-                            aria-label={t('fileDelete') as string}
-                          >
-                            <Trash2 class="h-4 w-4 shrink-0" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </Show>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <FileEditorModal
-        state={editor}
-        writeBusy={uploadBusy()}
-        onClose={closeEditor}
-        onContentChange={(value) => setEditor((prev) => ({ ...prev, content: value }))}
-        onReload={reloadEditor}
-        onSave={saveEditor}
-      />
-      <FolderDownloadPopup state={folderDownload} onCancel={cancelFolderDownload} />
-    </TabShell>
-  );
-};
-
-const UploadProgressBar: Component<{ label: string; title: string; percent: number }> = (props) => {
-  const width = () => `${Math.max(0, Math.min(100, props.percent))}%`;
-  return (
-    <div class="page-inset pt-2" role="status" aria-live="polite">
-      <div class="mb-1.5 flex items-center justify-between gap-3 text-[0.76rem] text-[var(--color-text-muted)]">
-        <span class="min-w-0 truncate" title={props.title}>
-          {props.label}
-        </span>
-        <span>{props.percent}%</span>
-      </div>
-      <div class="h-2 overflow-hidden rounded-full bg-white/[0.08]">
-        <div
-          class="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-200"
-          style={{ width: width() }}
-        />
-      </div>
-    </div>
-  );
-};
-
-const FolderDownloadPopup: Component<{
-  state: () => FolderDownloadState | null;
-  onCancel: () => void;
-}> = (props) => {
-  const progressWidth = () => `${Math.max(0, Math.min(100, props.state()?.progress ?? 0))}%`;
-
-  return (
-    <Show when={props.state()}>
-      {(download) => (
-        <Portal>
-          <div
-            class="file-transfer-progress fixed right-5 z-[1100] w-[min(22rem,calc(100vw-2.5rem))] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-card)] shadow-[0_18px_48px_rgba(0,0,0,0.38)]"
-            role="status"
-            aria-live="polite"
-          >
-            <div class="flex items-start justify-between gap-3 p-4 pb-3">
-              <div class="min-w-0">
-                <div class="text-[0.86rem] font-semibold text-[var(--color-text-primary)]">
-                  {t('fileDownloadingFolder')}
-                </div>
-                <div class="mt-1 truncate text-[0.76rem] text-[var(--color-text-muted)]">
-                  {download().name}
-                </div>
-              </div>
-              <button
-                type="button"
-                class="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--color-text-secondary)] hover:bg-white/[0.05] hover:text-[var(--color-text-primary)]"
-                onClick={props.onCancel}
-                title={t('fileDownloadFolderCancel') as string}
-                aria-label={t('fileDownloadFolderCancel') as string}
-              >
-                <X class="h-4 w-4" />
-              </button>
-            </div>
-            <div class="px-4 pb-4">
-              <div class="mb-2 flex items-center justify-between gap-3 text-[0.76rem] text-[var(--color-text-muted)]">
-                <span class="min-w-0 truncate">{download().path}</span>
-                <span>{download().progress}%</span>
-              </div>
-              <div class="h-2 overflow-hidden rounded-full bg-white/[0.08]">
-                <div
-                  class="h-full rounded-full bg-[var(--color-accent)] transition-[width] duration-200"
-                  style={{ width: progressWidth() }}
-                />
-              </div>
-              <Button class="mt-3 w-full" size="sm" variant="danger-ghost" onClick={props.onCancel}>
-                {t('fileDownloadFolderCancel')}
-              </Button>
-            </div>
-          </div>
-        </Portal>
-      )}
-    </Show>
-  );
-};
-
-const FileEditorModal: Component<{
-  state: () => EditorState;
-  writeBusy: boolean;
-  onClose: () => void;
-  onContentChange: (value: string) => void;
-  onReload: () => void;
-  onSave: () => void;
-}> = (props) => {
-  return (
-    <Modal
-      open={props.state().open}
-      onClose={props.onClose}
-      class="file-editor-modal"
-      title={t('fileEditorTitle') as string}
-      subtitle={
-        <code class="font-mono text-[0.8rem] text-[var(--color-text-muted)]">
-          {props.state().path}
-        </code>
-      }
-      actions={
-        <>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={props.onReload}
-            disabled={props.state().loading || props.state().saving}
-          >
-            {t('fileEditorRefresh')}
-          </Button>
-          <Show when={!props.state().readOnly}>
-            <Button
-              size="sm"
-              variant="primary"
-              onClick={props.onSave}
-              disabled={
-                props.state().saving ||
-                props.state().loading ||
-                props.writeBusy ||
-                props.state().content === props.state().baseline
-              }
-            >
-              {props.state().saving ? '…' : t('fileEditorSave')}
-            </Button>
           </Show>
-        </>
-      }
-    >
-      <div class="file-editor-content">
-        <Show when={props.state().error}>
-          <Banner kind="error" message={props.state().error ?? undefined} />
+          <label>
+            <Search size={16} />
+            <input
+              type="search"
+              aria-label={t('fileFilter')}
+              placeholder={t('fileFilter')}
+              value={query()}
+              onInput={(event) => {
+                clear();
+                setQuery(event.currentTarget.value);
+              }}
+            />
+          </label>
+        </div>
+        <div class="file-columns">
+          <button onClick={() => sort(false)}>
+            {t('fileColName')}
+            <Show when={!bySize()}>
+              <ChevronDown size={14} class={descending() ? '' : 'rotate-180'} />
+            </Show>
+          </button>
+          <span class="desktop-only">{t('fileColType')}</span>
+          <button class="justify-end" onClick={() => sort(true)}>
+            {t('fileColSize')}
+            <Show when={bySize()}>
+              <ChevronDown size={14} class={descending() ? '' : 'rotate-180'} />
+            </Show>
+          </button>
+        </div>
+        <div
+          class="file-list"
+          ref={list}
+          onClick={(event) => {
+            if (event.target === list) clear();
+          }}
+        >
+          <For
+            each={visible()}
+            fallback={
+              <p class="p-5 text-center text-sm">
+                {dirs.pending() ? (
+                  t('statusLoading')
+                ) : !entries() ? (
+                  <button onClick={refresh}>{t('fileRefresh')}</button>
+                ) : query() ? (
+                  t('fileNoMatches')
+                ) : (
+                  t('fileEmpty')
+                )}
+              </p>
+            }
+          >
+            {(entry) => (
+              <div class={['file-row', { 'file-active': selected() === entry }]}>
+                <button
+                  class="file-entry-name"
+                  title={entry.name}
+                  onClick={() => select(entry)}
+                  onDblClick={() => {
+                    if (!entry.is_dir && TEXT_FILE.test(entry.name) && view() === 'preview')
+                      setView('editor');
+                  }}
+                >
+                  <span class="flex min-w-0 items-center gap-3">
+                    <Show
+                      when={entry.is_dir}
+                      fallback={<FileText size={21} data-type={fileType(entry)} />}
+                    >
+                      <Folder class="file-folder" size={22} />
+                    </Show>
+                    <span class="truncate">{entry.name}</span>
+                  </span>
+                  <span class="desktop-only">{fileType(entry)}</span>
+                  <span class="text-right">{entry.is_dir ? '—' : formatBytes(entry.size)}</span>
+                </button>
+                <Show
+                  when={entry.is_dir}
+                  fallback={
+                    <a
+                      class="shell-icon"
+                      href={fileUrl(entry.path)}
+                      download={entry.name}
+                      title={t('fileDownload')}
+                      aria-label={`${t('fileDownload')}: ${entry.name}`}
+                    >
+                      <HardDriveDownload size={18} />
+                    </a>
+                  }
+                >
+                  <button
+                    class="shell-icon"
+                    title={t('fileDownloadFolder')}
+                    aria-label={`${t('fileDownloadFolder')}: ${entry.name}`}
+                    disabled={blocked()}
+                    onClick={() => startDownload(entry)}
+                  >
+                    <HardDriveDownload size={18} />
+                  </button>
+                </Show>
+                <Show when={devMode()}>
+                  <button
+                    class="shell-icon file-delete"
+                    title={t('fileDelete')}
+                    aria-label={`${t('fileDelete')}: ${entry.name}`}
+                    disabled={blocked()}
+                    onClick={() => remove(entry)}
+                  >
+                    <Trash2 size={17} />
+                  </button>
+                </Show>
+              </div>
+            )}
+          </For>
+        </div>
+        <footer class="file-bar">
+          <span>{tf('fileCount', { count: visible().length })}</span>
+          <Show when={dirs.pending()}>{t('statusLoading')}</Show>
+          <Show when={disk()}>
+            {(info) => {
+              const used = () => usedPercent(info().total_bytes, info().free_bytes);
+              return (
+                <Show when={info().total_bytes > 0}>
+                  <span
+                    class="file-disk"
+                    title={`${t('sysInfoDiskFree')}: ${formatBytes(info().free_bytes)}`}
+                  >
+                    <span class="file-meter" aria-hidden="true">
+                      <span style={{ width: `${used()}%`, 'min-width': used() ? '1px' : '0' }} />
+                    </span>
+                    {t('sysInfoDiskUsed')} {formatBytes(info().total_bytes - info().free_bytes)} /{' '}
+                    {formatBytes(info().total_bytes)} ·{' '}
+                    {used() && used() < 1 ? '<1' : Math.round(used())}%
+                  </span>
+                </Show>
+              );
+            }}
+          </Show>
+        </footer>
+        <Show when={selected()} keyed>
+          {(entry) => (
+            <FilePreview
+              entry={entry}
+              view={view()}
+              setView={setView}
+              writable={devMode() && !busy() && !download()}
+              close={clear}
+              saved={() => dirs.reload()}
+            />
+          )}
         </Show>
-        <textarea
-          spellcheck={false}
-          aria-label={t('fileEditorTitle')}
-          readonly={props.state().readOnly}
-          disabled={props.state().loading}
-          class="file-editor-input"
-          value={props.state().content}
-          onInput={(event) => props.onContentChange(event.currentTarget.value)}
-        />
+        <Show when={download()}>
+          {(controller) => (
+            <div class="file-bar">
+              <span class="truncate">{transfer()?.label}</span>
+              <progress max="100" value={transfer()?.percent ?? 0} />
+              <button onClick={() => controller().abort()}>{t('fileDownloadFolderCancel')}</button>
+            </div>
+          )}
+        </Show>
       </div>
-    </Modal>
+      <Modal
+        open={!!action()}
+        title={action() && t(action()!)}
+        subtitle={dirs.path()}
+        widthClass="max-w-md"
+        onClose={() => {
+          if (!busy()) cancelWrite();
+        }}
+        actions={
+          <Button size="sm" variant="primary" disabled={busy()} onClick={write}>
+            {action() === 'fileCreateFolder' ? t('fileCreateFolder') : t('fileUpload')}
+          </Button>
+        }
+      >
+        <div class="page-section break-all">
+          <Show when={writeError()}>
+            <p class="text-danger text-sm" role="alert">
+              {writeError()}
+            </p>
+          </Show>
+          <Show when={items()[0]}>
+            {(item) => (
+              <p class="mb-2 text-sm">
+                {action() === 'fileUploadFolder'
+                  ? tf('fileFolderSelectionSummary', {
+                      name: item().relativePath.split('/')[0]!,
+                      count: items().length,
+                      size: formatBytes(totalBytes()),
+                    })
+                  : `${item().file.name} · ${formatBytes(totalBytes())}`}
+              </p>
+            )}
+          </Show>
+          <Show when={action() !== 'fileUploadFolder'}>
+            <input
+              value={target()}
+              disabled={busy()}
+              placeholder={t(action() === 'fileCreateFolder' ? 'fileNewFolder' : 'fileUploadPath')}
+              onInput={(event) => setTarget(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.isComposing) void write();
+              }}
+            />
+          </Show>
+          <Show when={transfer()}>
+            {(progress) => (
+              <div role="status" class="mt-2 text-sm">
+                {progress().label} · {progress().percent}%
+                <progress class="block w-full" max="100" value={progress().percent} />
+              </div>
+            )}
+          </Show>
+        </div>
+      </Modal>
+    </section>
   );
-};
+}

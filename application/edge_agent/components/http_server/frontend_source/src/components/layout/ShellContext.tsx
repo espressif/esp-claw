@@ -1,4 +1,5 @@
-import { createContext, useContext, type Accessor, type JSX } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { createContext, useContext, type Accessor } from 'solid-js';
 
 export type MobileHeader = { title: JSX.Element; leading?: JSX.Element; actions?: JSX.Element };
 export type ShellContextValue = {

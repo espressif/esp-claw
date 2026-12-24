@@ -1,4 +1,5 @@
-import type { Component, JSX } from 'solid-js';
+import type { Component } from 'solid-js';
+import type { JSX } from '@solidjs/web';
 
 type PageHeaderProps = {
   title: string;
@@ -9,13 +10,9 @@ type PageHeaderProps = {
 export const PageHeader: Component<PageHeaderProps> = (props) => {
   return (
     <div
-      class="page-header"
-      classList={{ 'page-header-title-only': !props.description && !props.actions }}
+      class={['page-header', { 'page-header-title-only': !props.description && !props.actions }]}
     >
-      <div
-        class="page-header-text"
-        classList={{ 'page-header-text-title-only': !props.description }}
-      >
+      <div class={['page-header-text', { 'page-header-text-title-only': !props.description }]}>
         <h2 class="page-header-title">{props.title}</h2>
         {props.description && <p class="page-header-description">{props.description}</p>}
       </div>

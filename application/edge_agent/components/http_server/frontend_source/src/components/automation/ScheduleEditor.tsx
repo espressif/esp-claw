@@ -1,5 +1,4 @@
-import { createSignal, type Component } from 'solid-js';
-import { createStore } from 'solid-js/store';
+import { createSignal, createStore, type Component } from 'solid-js';
 import { createSchedule, updateSchedule, type Rule, type ScheduleItem, type SessionPolicy } from '../../api/automation';
 import { t } from '../../i18n';
 import { scheduleDefinition, validateSchedule } from '../../state/automation';
@@ -33,7 +32,9 @@ export const ScheduleEditor: Component<Props> = (props) => {
   const text = (field: TextField) => ({
     value: draft[field],
     onInput: (event: InputEvent & { currentTarget: HTMLInputElement | HTMLTextAreaElement }) =>
-      setDraft({ [field]: event.currentTarget.value } as Partial<ScheduleItem>),
+      setDraft((state) => {
+        state[field] = event.currentTarget.value;
+      }),
   });
 
   const save = async () => {
@@ -81,11 +82,15 @@ export const ScheduleEditor: Component<Props> = (props) => {
             {...text('id')}
           />
           <div class="flex items-end pb-2">
-            <Switch label={t('moduleEnabled') as string} checked={draft.enabled} onChange={(enabled) => setDraft({ enabled })} />
+            <Switch
+              label={t('moduleEnabled') as string}
+              checked={draft.enabled}
+              onChange={(enabled) => setDraft((state) => { state.enabled = enabled; })}
+            />
           </div>
           <TextInput full label={t('autoScheduleText')} hint={t('autoScheduleTextHint')} {...text('text')} />
         </div>
-        <ScheduleTimingFields item={draft} onChange={(patch) => setDraft(patch)} />
+        <ScheduleTimingFields item={draft} onChange={(patch) => setDraft((draft) => { Object.assign(draft, patch); })} />
         <LinkedRules item={draft} rules={props.rules} />
       </div>
       <CollapsibleConfigBlock title={t('autoEventAdvanced') as string} defaultOpen={false}>
@@ -99,7 +104,11 @@ export const ScheduleEditor: Component<Props> = (props) => {
           <SelectInput
             label="session_policy"
             value={draft.session_policy}
-            onChange={(event) => setDraft({ session_policy: event.currentTarget.value as SessionPolicy })}
+            onChange={(event) =>
+              setDraft((state) => {
+                state.session_policy = event.currentTarget.value as SessionPolicy;
+              })
+            }
           >
             {SESSION_POLICIES.map((policy) => (
               <option value={policy}>{policy}</option>

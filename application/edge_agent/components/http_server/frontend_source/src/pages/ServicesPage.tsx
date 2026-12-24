@@ -61,7 +61,7 @@ export const ServicesPage: Component<{ onRestartRequest: () => void }> = (props)
               }
               disabled={!componentAvailable(entry.component)}
               checked={componentAvailable(entry.component) && tab.form[entry.key] === 'true'}
-              onChange={(value) => tab.setForm(entry.key, value ? 'true' : 'false')}
+              onChange={(value) => tab.setForm((draft) => { draft[entry.key] = value ? 'true' : 'false'; })}
             />
           )}
         </For>

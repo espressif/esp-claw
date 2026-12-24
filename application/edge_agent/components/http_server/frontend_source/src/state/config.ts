@@ -1,5 +1,4 @@
-import { batch, createSignal } from 'solid-js';
-import { createStore, reconcile } from 'solid-js/store';
+import { createSignal, createStore, reconcile } from 'solid-js';
 import {
   fetchConfigGroups,
   fetchConfigOperation,
@@ -25,10 +24,14 @@ const [status, setStatus] = createSignal<StatusInfo | null>(null);
 export const appStatus = status;
 
 const [connected, setConnected] = createSignal(false);
+let currentGeneration = 0;
 const [generation, setGeneration] = createSignal(0);
 const [configError, setConfigError] = createSignal(false);
 export const deviceConnected = connected;
-export const configGeneration = generation;
+export function configGeneration() {
+  void generation();
+  return currentGeneration;
+}
 export const configSyncError = configError;
 const [providers, setProviders] = createSignal<Record<string, ConfigComponentStatus>>({});
 export const appConfigProviders = providers;
@@ -50,11 +53,9 @@ export function reloadStatus(options?: { fresh?: boolean }): Promise<StatusInfo>
     .then((next) => {
       consecutiveStatusFailures = 0;
       const restarted = status() !== null && status()!.boot_id !== next.boot_id;
-      batch(() => {
-        setStatus(next);
-        setConnected(true);
-        if (restarted) invalidateConfig();
-      });
+      setStatus(next);
+      setConnected(true);
+      if (restarted) invalidateConfig();
       if (restarted) pushToast(t('deviceRestarted'), 'info', 8000);
       return next;
     })
@@ -74,14 +75,13 @@ export function reloadStatus(options?: { fresh?: boolean }): Promise<StatusInfo>
 
 // Remount page state and reject responses belonging to an earlier device lifetime.
 export function invalidateConfig() {
-  batch(() => {
-    pending.clear();
-    setConfigStore(reconcile({}));
-    setLoadedGroups(new Set<ConfigGroup>());
-    setConfigError(false);
-    setProviders({});
-    setGeneration((value) => value + 1);
-  });
+  pending.clear();
+  setConfigStore(reconcile({}));
+  setLoadedGroups(new Set<ConfigGroup>());
+  setConfigError(false);
+  setProviders({});
+  currentGeneration += 1;
+  setGeneration(currentGeneration);
 }
 
 /* ── Partial configuration cache ────────────────────────────────────── */
@@ -119,17 +119,17 @@ export async function ensureConfigGroups(groups: ConfigGroup[]): Promise<void> {
 /** Force-reload a set of groups, bypassing the cache. */
 export async function reloadConfigGroups(groups: ConfigGroup[]): Promise<void> {
   if (groups.length === 0) return;
-  const version = generation();
+  const version = configGeneration();
   let data: Awaited<ReturnType<typeof fetchConfigGroups>>;
   try {
     data = await fetchConfigGroups(groups);
   } catch (err) {
     throw err;
   }
-  if (version !== generation()) throw new Error(t('deviceRestarted'));
+  if (version !== configGeneration()) throw new Error(t('deviceRestarted'));
   const { _meta, ...values } = data;
   updateProviders(_meta);
-  setConfigStore(values as Partial<AppConfig>);
+  setConfigStore((draft) => { Object.assign(draft, values as Partial<AppConfig>); });
   setConfigError(false);
   setLoadedGroups((prev) => {
     const next = new Set(prev);
@@ -142,9 +142,9 @@ export async function reloadConfigGroups(groups: ConfigGroup[]): Promise<void> {
 const CONFIG_APPLY_TIMEOUT_MS = 75000;
 const CONFIG_POLL_MS = 500;
 export async function saveConfig(patch: Partial<AppConfig>) {
-  const version = generation();
+  const version = configGeneration();
   await reloadStatus();
-  if (version !== generation() || configError()) throw new Error(t('configSyncFailed'));
+  if (version !== configGeneration() || configError()) throw new Error(t('configSyncFailed'));
   const components = (Object.keys(COMPONENT_FIELDS) as ConfigComponent[]).filter(
     (id) => COMPONENT_FIELDS[id].some((field) => Object.hasOwn(patch, field)),
   );
@@ -167,7 +167,7 @@ export async function saveConfig(patch: Partial<AppConfig>) {
     updateProviders(result._meta);
     const deadline = Date.now() + CONFIG_APPLY_TIMEOUT_MS;
     while (!result.done) {
-      if (version !== generation()) throw new Error(t('deviceRestarted'));
+      if (version !== configGeneration()) throw new Error(t('deviceRestarted'));
       if (Date.now() >= deadline) throw new Error(t('configApplyTimeout'));
       await new Promise((resolve) => window.setTimeout(resolve, CONFIG_POLL_MS));
       try {
@@ -179,7 +179,7 @@ export async function saveConfig(patch: Partial<AppConfig>) {
         if (error instanceof ApiError) throw error;
       }
     }
-    if (version !== generation()) throw new Error(t('deviceRestarted'));
+    if (version !== configGeneration()) throw new Error(t('deviceRestarted'));
     await reloadConfigGroups(groups);
     if (!result.ok) throw new Error(result.error || t('saveError'));
     return {

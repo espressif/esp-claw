@@ -1,15 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
-
-const source = await readFile(new URL('../src/state/panelHistory.ts', import.meta.url), 'utf8');
-const code = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext },
-}).outputText;
-const { createPanelHistory } = await import(
-  'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
-);
+import { createPanelHistory } from '../src/state/panelHistory.ts';
 
 function history() {
   const entries = [{ page: 'chat' }];

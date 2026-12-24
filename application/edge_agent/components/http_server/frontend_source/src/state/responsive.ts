@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount } from 'solid-js';
+import { createSignal, onCleanup, onSettled } from 'solid-js';
 import { createPanelHistory } from './panelHistory';
 
 export const COMPACT_MEDIA = '(max-width: 1023px)';
@@ -33,7 +33,7 @@ export function createMobilePanel() {
 
 /** Keep every page and portal in the same visible viewport, including when the keyboard is open. */
 export function installViewport() {
-  onMount(() => {
+  onSettled(() => {
     const root = document.documentElement;
     const viewport = window.visualViewport;
     let frame = 0;
@@ -78,7 +78,7 @@ export function installViewport() {
     document.addEventListener('focusin', update);
     document.addEventListener('focusout', update);
     update();
-    onCleanup(() => {
+    return () => {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(revealFrame);
       window.removeEventListener('resize', update);
@@ -89,6 +89,6 @@ export function installViewport() {
       root.style.removeProperty('--app-height');
       root.style.removeProperty('--app-top');
       delete root.dataset.keyboard;
-    });
+    };
   });
 }

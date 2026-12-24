@@ -1,5 +1,5 @@
-import { ArrowDown, ArrowUp, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-solid';
-import { createMemo, createSignal, For, onMount, Show, type Component } from 'solid-js';
+import { ArrowDown, ArrowUp, Pencil, Plus, RefreshCw, Trash2 } from '../components/ui/icons';
+import { createMemo, createSignal, For, onSettled, Show, type Component } from 'solid-js';
 import { ApiError } from '../api/client';
 import { fetchRules, fetchSchedules, saveRules, type Rule, type RulesDocument, type ScheduleState } from '../api/automation';
 import { Badge, IdChip } from '../components/automation/AutomationParts';
@@ -60,7 +60,7 @@ export const RulesPage: Component = () => {
     }
   };
 
-  onMount(() => void load());
+  onSettled(() => void load());
 
   const isCore = (rule: Rule) => CORE_RULE_IDS.includes(rule.id);
   const update = (index: number, rule: Rule) => setDraft(draft().map((item, position) => (position === index ? rule : item)));

@@ -1,4 +1,5 @@
-import { splitProps, type JSX, type ParentComponent } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { omit, type ParentComponent } from 'solid-js';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger-ghost';
 type Size = 'md' | 'sm' | 'xs';
@@ -30,24 +31,24 @@ const sizeClasses: Record<Size, string> = {
 };
 
 export const Button: ParentComponent<ButtonProps> = (props) => {
-  const [local, rest] = splitProps(props, ['variant', 'size', 'active', 'class', 'children']);
+  const rest = omit(props, 'variant', 'size', 'active', 'class', 'children');
   return (
     <button
       type={rest.type ?? 'button'}
       {...rest}
       class={[
         baseClasses,
-        variantClasses[local.variant ?? 'secondary'],
-        sizeClasses[local.size ?? 'md'],
-        local.active
+        variantClasses[props.variant ?? 'secondary'],
+        sizeClasses[props.size ?? 'md'],
+        props.active
           ? 'ring-1 ring-[var(--color-accent-soft)] text-[var(--color-text-primary)]'
           : '',
-        local.class ?? '',
+        props.class ?? '',
       ]
         .filter(Boolean)
         .join(' ')}
     >
-      {local.children}
+      {props.children}
     </button>
   );
 };

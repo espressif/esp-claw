@@ -86,21 +86,21 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
               label={t('wifiSsid')}
               autocomplete="off"
               value={tab.form.wifi_ssid}
-              onInput={(event) => tab.setForm('wifi_ssid', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.wifi_ssid = event.currentTarget.value; })}
             />
             <TextInput
               type="password"
               label={t('wifiPassword')}
               autocomplete="new-password"
               value={tab.form.wifi_password}
-              onInput={(event) => tab.setForm('wifi_password', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.wifi_password = event.currentTarget.value; })}
             />
             <TextInput
               label={t('apName')}
               autocomplete="off"
               hint={apNameHint()}
               value={tab.form.ap_ssid}
-              onInput={(event) => tab.setForm('ap_ssid', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.ap_ssid = event.currentTarget.value; })}
             />
             <TextInput
               type="password"
@@ -108,12 +108,12 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
               autocomplete="new-password"
               hint={t('apPasswordHint') as string}
               value={tab.form.ap_password}
-              onInput={(event) => tab.setForm('ap_password', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.ap_password = event.currentTarget.value; })}
             />
             <SelectInput
               label={t('apBehavior')}
               value={tab.form.ap_behavior}
-              onInput={(event) => tab.setForm('ap_behavior', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.ap_behavior = event.currentTarget.value; })}
             >
               <option value="keep">{t('apBehaviorKeep') as string}</option>
               <option value="close_on_sta">{t('apBehaviorCloseOnSta') as string}</option>
@@ -128,7 +128,7 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
               placeholder={t('timezonePlaceholder') as string}
               hint={timezoneHint()}
               value={tab.form.time_timezone}
-              onInput={(event) => tab.setForm('time_timezone', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.time_timezone = event.currentTarget.value; })}
             />
           </div>
         </CollapsibleConfigBlock>

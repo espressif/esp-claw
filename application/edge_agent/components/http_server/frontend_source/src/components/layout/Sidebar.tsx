@@ -12,8 +12,8 @@ import {
   Settings,
   WifiPen,
   Workflow,
-} from 'lucide-solid';
-import { createMemo, createSignal, For, Show, type Component } from 'solid-js';
+} from '../ui/icons';
+import { createEffect, createSignal, For, Show, type Component } from 'solid-js';
 import { t } from '../../i18n';
 import { appStatus } from '../../state/config';
 import { isDirty, type TabId } from '../../state/dirty';
@@ -167,21 +167,16 @@ export const Sidebar: Component<SidebarProps> = (props) => {
     persistExpanded(next);
   };
 
-  const autoExpanded = createMemo(() => {
-    const current = props.current;
+  createEffect(() => props.current, (current) => {
     for (const node of NAV_TREE) {
-      if (node.kind === 'group' && groupContains(node, current)) {
-        if (!expanded().has(node.id)) {
-          const next = new Set(expanded());
-          next.add(node.id);
-          persistExpanded(next);
-        }
-        return;
+      if (node.kind === 'group' && groupContains(node, current) && !expanded().has(node.id)) {
+        const next = new Set(expanded());
+        next.add(node.id);
+        persistExpanded(next);
+        break;
       }
     }
   });
-
-  autoExpanded();
 
   const handleSelect = (id: TabId) => {
     props.onSelect(id);
@@ -249,7 +244,7 @@ export const Sidebar: Component<SidebarProps> = (props) => {
             }
           }}
           title={t(group.labelKey) as string}
-          aria-expanded={expanded().has(group.id)}
+          aria-expanded={expanded().has(group.id) ? 'true' : 'false'}
         >
           <span class="relative inline-flex">
             <group.icon />
