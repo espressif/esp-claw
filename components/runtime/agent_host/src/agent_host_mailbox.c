@@ -178,8 +178,8 @@ static esp_err_t copy_text(const agent_host_event_t *view, agent_host_mailbox_ev
     case CLAW_AGENT_EVENT_KIND_OUTPUT_END:
         text = view->text;
         break;
-    case CLAW_AGENT_EVENT_KIND_TOOL_CALL:
-        text = raw->data.tool_call.name;
+    case CLAW_AGENT_EVENT_KIND_TOOL_RESULT:
+        text = raw->data.tool_result.call.name;
         break;
     case CLAW_AGENT_EVENT_KIND_ERROR:
         text = raw->data.error.message;
@@ -256,7 +256,7 @@ bool agent_host_mailbox_observe(agent_host_mailbox_handle_t h, const agent_host_
     }
     bool copy = raw->kind == CLAW_AGENT_EVENT_KIND_TURN_STARTED || raw->kind == CLAW_AGENT_EVENT_KIND_TURN_ENDED ||
                 raw->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_END || raw->kind == CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED ||
-                raw->kind == CLAW_AGENT_EVENT_KIND_ERROR || raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL;
+                raw->kind == CLAW_AGENT_EVENT_KIND_ERROR || raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_RESULT;
     if (copy && session->error == ESP_OK) {
         item_t *item = NULL;
         for (size_t i = 0; i < CLI_EVENT_LIMIT; ++i) {

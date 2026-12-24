@@ -78,6 +78,7 @@ pub struct ToolRoute {
     pub chat_id: [c_char; 96],
     pub correlation_id: [c_char; 96],
     pub request_id: u64,
+    pub disable_tool_yield: bool,
 }
 
 pub(crate) type RouteCallback = unsafe extern "C" fn(c_int, *const ToolRoute, *mut c_void);
@@ -85,6 +86,7 @@ pub(crate) type ResolveRoute =
     unsafe extern "C" fn(*mut c_void, u32, u32, RouteCallback, *mut c_void) -> c_int;
 
 extern "C" {
+    pub(crate) fn claw_lua_runtime_default_timeout_ms(runtime: *mut c_void) -> u32;
     pub(crate) fn claw_lua_runtime_submit(
         runtime: *mut c_void,
         request: *const LuaRequest,

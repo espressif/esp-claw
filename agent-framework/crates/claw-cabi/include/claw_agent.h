@@ -39,6 +39,7 @@ typedef struct {
     char chat_id[CLAW_AGENT_ROUTE_BYTES];          /*!< NUL-terminated UTF-8 chat identifier */
     char correlation_id[CLAW_AGENT_ROUTE_BYTES];   /*!< NUL-terminated UTF-8 correlation identifier */
     uint64_t request_id;                           /*!< Request identifier associated with the route */
+    bool disable_tool_yield;                       /*!< True when the caller consumes only this turn and cannot receive detached follow-ups */
 } claw_agent_tool_route_t;
 
 /**
@@ -94,6 +95,8 @@ typedef struct {
     claw_agent_resolve_route_fn_t resolve_tool_route; /*!< Required host callback for asynchronous tool route resolution */
     void *tool_route_ctx;                           /*!< Required borrowed context passed to resolve_tool_route; must
                                                          outlive Agent deinit and pending route callbacks */
+    uint32_t lua_exec_yield_ms;                     /*!< Default foreground wait for lua_exec before yielding a running job ID;
+                                                         0 disables automatic background yield and waits for completion */
 } claw_agent_config_t;
 
 /**
@@ -143,7 +146,7 @@ typedef enum {
     CLAW_AGENT_EVENT_KIND_REASONING_END = 4,     /*!< End of reasoning stream; no payload */
     CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA = 5,      /*!< Assistant output fragment; payload in data.text_delta */
     CLAW_AGENT_EVENT_KIND_OUTPUT_END = 6,        /*!< End of assistant output stream; no payload */
-    CLAW_AGENT_EVENT_KIND_TOOL_CALL = 7,         /*!< One tool result with metadata, ok/background state and bounded
+    CLAW_AGENT_EVENT_KIND_TOOL_RESULT = 7,       /*!< One tool result with metadata, ok/background state and bounded
                                                       summary in data.tool_result; accepted background work is not yet completed */
     CLAW_AGENT_EVENT_KIND_TOOL_CALLS_END = 8,    /*!< End of tool call batch; no payload */
     CLAW_AGENT_EVENT_KIND_ITERATION_ENDED = 9,   /*!< Model iteration ended; no payload */
@@ -192,10 +195,10 @@ typedef struct {
 } claw_agent_tool_call_event_t;
 
 /**
- * @brief Payload for CLAW_AGENT_EVENT_KIND_TOOL_CALL
+ * @brief Payload for CLAW_AGENT_EVENT_KIND_TOOL_RESULT
  */
 typedef struct {
-    claw_agent_tool_call_event_t call; /*!< Tool call metadata (prefix matches tool_call for existing consumers) */
+    claw_agent_tool_call_event_t call; /*!< Tool call metadata */
     bool ok;                           /*!< true if the tool succeeded */
     bool background;                   /*!< true if accepted for background execution and not completed yet */
     const char *summary;               /*!< Owned UTF-8 result preview, at most 192 bytes */
@@ -260,7 +263,7 @@ typedef union {
     claw_agent_iteration_event_t iteration;             /*!< Active for ITERATION_STARTED (ITERATION_ENDED has no payload) */
     claw_agent_text_delta_event_t text_delta;           /*!< Active for REASONING_DELTA and OUTPUT_DELTA */
     claw_agent_tool_call_event_t tool_call;             /*!< Active for TOOL_STARTED */
-    claw_agent_tool_result_event_t tool_result;         /*!< Active for TOOL_CALL */
+    claw_agent_tool_result_event_t tool_result;         /*!< Active for TOOL_RESULT */
     claw_agent_turn_ended_event_t turn_ended;           /*!< Active for TURN_ENDED */
     claw_agent_error_event_t error;                     /*!< Active for ERROR */
     claw_agent_usage_event_t usage;                     /*!< Active for USAGE */
@@ -428,23 +431,33 @@ void claw_agent_history_free(char *page);
 esp_err_t claw_agent_session_submit(uint32_t session_id, const char *text);
 
 /**
+ * @brief Dispatch mode for claw_agent_session_input_begin()
+ */
+typedef enum {
+    CLAW_AGENT_INPUT_APPEND = 0,    /*!< Queue without interrupting the active turn (request_id must be 0) */
+    CLAW_AGENT_INPUT_INTERRUPT = 1, /*!< Interrupt active turn then queue (request_id must be 0) */
+    CLAW_AGENT_INPUT_RESPOND = 2,   /*!< Answer a pending input request (request_id must be non-zero) */
+} claw_agent_input_mode_t;
+
+/**
  * @brief Begin nonblocking input admission on an open session
  *
- *        When request_id is 0, atomically interrupts and appends a new message; otherwise responds to
- *        the specified input request. On ESP_OK, text is copied and an operation receipt is returned.
- *        Limited to 32 outstanding receipts, 256 KiB total pending text, and 64 KiB per text.
+ *        Appends, interrupts and appends, or responds to the specified input request according to
+ *        mode. On ESP_OK, text is copied and an operation receipt is returned. Limited to 32
+ *        outstanding receipts, 256 KiB total pending text, and 64 KiB per text.
  *
  * @note Every accepted operation must be polled to a terminal state via claw_agent_session_input_poll()
  *       and quiesced before claw_agent_deinit().
  *
  * @param[in]  session_id     Non-zero open session id
- * @param[in]  request_id     0 to interrupt/append, or a pending input request id to respond to
+ * @param[in]  mode           Dispatch mode selecting append, interrupt, or respond semantics
+ * @param[in]  request_id     Pending input request id when mode is RESPOND; must be 0 otherwise
  * @param[in]  text           Non-NULL UTF-8 text (at most 64 KiB)
  * @param[out] out_operation  Operation receipt handle; set to 0 on error
  *
  * @return
  *       - ESP_OK                 Admission started; poll out_operation to completion
- *       - ESP_ERR_INVALID_ARG    session_id is 0, text is NULL/non-UTF-8, or out_operation is NULL
+ *       - ESP_ERR_INVALID_ARG    session_id is 0, mode/request_id invalid, text is NULL/non-UTF-8, or out_operation is NULL
  *       - ESP_ERR_INVALID_SIZE   text exceeds 64 KiB
  *       - ESP_ERR_INVALID_STATE  Runtime is not started, worker is stopped, or request state is invalid
  *       - ESP_ERR_NOT_FOUND      session_id is not open
@@ -452,8 +465,9 @@ esp_err_t claw_agent_session_submit(uint32_t session_id, const char *text);
  *       - ESP_ERR_NO_MEM         Receipt count, pending byte budget, or session input capacity exhausted
  *       - ESP_FAIL               Unexpected failure
  */
-esp_err_t claw_agent_session_input_begin(uint32_t session_id, uint32_t request_id,
-                                         const char *text, uint64_t *out_operation);
+esp_err_t claw_agent_session_input_begin(uint32_t session_id, claw_agent_input_mode_t mode,
+                                         uint32_t request_id, const char *text,
+                                         uint64_t *out_operation);
 
 /**
  * @brief Poll a nonblocking input operation for actor acceptance

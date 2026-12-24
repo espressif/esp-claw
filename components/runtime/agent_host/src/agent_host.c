@@ -1144,7 +1144,8 @@ esp_err_t agent_host_session_input_async(agent_host_handle_t h, const claw_execu
         }
     }
     if (err == ESP_OK) {
-        err = claw_agent_session_input_begin(id, request_id, text, &s->input_operation);
+        claw_agent_input_mode_t mode = request_id ? CLAW_AGENT_INPUT_RESPOND : CLAW_AGENT_INPUT_INTERRUPT;
+        err = claw_agent_session_input_begin(id, mode, request_id, text, &s->input_operation);
         if (err == ESP_OK) {
             s->input_control = *control;
             s->input_control.sender_id = NULL;

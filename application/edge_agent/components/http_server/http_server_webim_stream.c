@@ -77,7 +77,7 @@ static bool observe(const agent_host_event_t *view, void *arg)
     case CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA:
     case CLAW_AGENT_EVENT_KIND_OUTPUT_END:
     case CLAW_AGENT_EVENT_KIND_TOOL_STARTED:
-    case CLAW_AGENT_EVENT_KIND_TOOL_CALL:
+    case CLAW_AGENT_EVENT_KIND_TOOL_RESULT:
     case CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED:
     case CLAW_AGENT_EVENT_KIND_TURN_ENDED:
     case CLAW_AGENT_EVENT_KIND_ERROR:
@@ -141,12 +141,13 @@ static bool observe(const agent_host_event_t *view, void *arg)
             memcpy(packet->data.text + used, text, n);
             packet->data.text[used + n] = 0;
             text += n;
-        } else if (event->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED || event->kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL) {
-            const claw_agent_tool_call_event_t *call = &event->data.tool_call;
+        } else if (event->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED || event->kind == CLAW_AGENT_EVENT_KIND_TOOL_RESULT) {
+            const claw_agent_tool_call_event_t *call = event->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED ?
+                                                       &event->data.tool_call : &event->data.tool_result.call;
             copy_preview(packet->data.tool.id, sizeof(packet->data.tool.id), call->id);
             copy_preview(packet->data.tool.name, sizeof(packet->data.tool.name), call->name);
             copy_preview(packet->data.tool.arguments, sizeof(packet->data.tool.arguments), call->arguments_json);
-            if (event->kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL) {
+            if (event->kind == CLAW_AGENT_EVENT_KIND_TOOL_RESULT) {
                 packet->ok = event->data.tool_result.ok;
                 packet->background = event->data.tool_result.background;
                 copy_preview(packet->data.tool.result, sizeof(packet->data.tool.result), event->data.tool_result.summary);
@@ -172,7 +173,7 @@ static const char *kind_name(claw_agent_event_kind_t kind)
     case CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA: return "output.delta";
     case CLAW_AGENT_EVENT_KIND_OUTPUT_END: return "output.end";
     case CLAW_AGENT_EVENT_KIND_TOOL_STARTED: return "tool.started";
-    case CLAW_AGENT_EVENT_KIND_TOOL_CALL: return "tool.finished";
+    case CLAW_AGENT_EVENT_KIND_TOOL_RESULT: return "tool.finished";
     case CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED: return "input.requested";
     case CLAW_AGENT_EVENT_KIND_TURN_ENDED: return "turn.ended";
     case CLAW_AGENT_EVENT_KIND_ERROR: return "error";
@@ -249,7 +250,7 @@ static void flush(void *arg)
                 if (packet->kind == CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA || packet->kind == CLAW_AGENT_EVENT_KIND_ERROR) {
                     ok = ok && cJSON_AddStringToObject(json, "text", packet->data.text);
                 }
-                if (packet->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED || packet->kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL) {
+                if (packet->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED || packet->kind == CLAW_AGENT_EVENT_KIND_TOOL_RESULT) {
                     ok = ok && cJSON_AddStringToObject(json, "tool_call_id", packet->data.tool.id) &&
                          cJSON_AddStringToObject(json, "tool_name", packet->data.tool.name) &&
                          cJSON_AddStringToObject(json, "arguments", packet->data.tool.arguments) &&

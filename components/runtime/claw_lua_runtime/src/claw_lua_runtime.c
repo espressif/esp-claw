@@ -130,6 +130,11 @@ const claw_lua_runtime_config_t *claw_lua_runtime_config(claw_lua_runtime_handle
     return &handle->config;
 }
 
+uint32_t claw_lua_runtime_default_timeout_ms(claw_lua_runtime_handle_t handle)
+{
+    return handle ? handle->config.default_timeout_ms : 0;
+}
+
 static bool runtime_under(const char *root, const char *path)
 {
     size_t length = strlen(root);

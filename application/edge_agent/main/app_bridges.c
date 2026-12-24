@@ -28,12 +28,14 @@ esp_err_t app_bridges_app_command(void *ctx, const claw_execution_context_t *hos
 static void trace_agent_event(const agent_host_event_t *view)
 {
     const claw_agent_event_t *raw = view->event;
-    bool tool = raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED || raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL;
+    bool tool = raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED || raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_RESULT;
     if (!tool && raw->kind != CLAW_AGENT_EVENT_KIND_TURN_STARTED && raw->kind != CLAW_AGENT_EVENT_KIND_TURN_ENDED &&
             raw->kind != CLAW_AGENT_EVENT_KIND_ERROR) {
         return;
     }
-    const char *name = tool && raw->data.tool_call.name ? raw->data.tool_call.name : "";
+    const char *raw_name = raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED ? raw->data.tool_call.name :
+                           raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_RESULT ? raw->data.tool_result.call.name : NULL;
+    const char *name = raw_name ? raw_name : "";
     const char *stage = !tool ? "turn" : raw->kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED ? "tool_start" : "tool_result";
     ESP_LOGI("agent_trace", "session=%" PRIu32 " turn=%" PRIu32 " kind=%d stage=%s tool=%.64s", view->session_id,
              view->turn_id, (int)raw->kind, stage, name);

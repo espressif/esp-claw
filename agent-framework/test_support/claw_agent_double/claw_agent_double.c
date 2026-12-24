@@ -194,9 +194,15 @@ void claw_agent_double_emit(uint32_t id, claw_agent_event_kind_t kind, uint32_t 
     claw_agent_double_enqueue(id, &event);
 }
 
-esp_err_t __wrap_claw_agent_session_input_begin(uint32_t id, uint32_t request, const char *text, uint64_t *out)
+esp_err_t __wrap_claw_agent_session_input_begin(uint32_t id, claw_agent_input_mode_t mode,
+                                                uint32_t request, const char *text, uint64_t *out)
 {
-    assert(id && text);
+    assert(id && text && out);
+    if ((mode == CLAW_AGENT_INPUT_RESPOND && !request) ||
+            ((mode == CLAW_AGENT_INPUT_APPEND || mode == CLAW_AGENT_INPUT_INTERRUPT) && request) ||
+            (mode != CLAW_AGENT_INPUT_APPEND && mode != CLAW_AGENT_INPUT_INTERRUPT && mode != CLAW_AGENT_INPUT_RESPOND)) {
+        return ESP_ERR_INVALID_ARG;
+    }
     if (atomic_load(&claw_agent_double.fail_submit)) {
         return ESP_FAIL;
     }

@@ -8,7 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "agent_host_router_event.h"
 #include "agent_host_test.h"
+#include "cJSON.h"
 #include "claw_agent_double.h"
 #include "unity.h"
 
@@ -25,6 +27,38 @@ static void admitted(esp_err_t result, void *ctx)
 {
     assert(result == ESP_OK);
     atomic_store((atomic_bool *)ctx, true);
+}
+
+TEST_CASE("tool stages distinguish acceptance from final success and failure", "[agent_host][router]")
+{
+    const struct {
+        bool ok, background;
+        const char *text;
+    } stages[] = {
+        {true, true, "Tool running in background"},
+        {true, false, "Tool completed"},
+        {false, false, "Tool failed"},
+    };
+    claw_agent_event_t raw = {.kind = CLAW_AGENT_EVENT_KIND_TOOL_RESULT};
+    raw.data.tool_result.call = (claw_agent_tool_call_event_t) {
+        .name = "lua_exec", .id = "call", .arguments_json = "{}"
+    };
+    agent_host_event_t view = {.kind = AGENT_HOST_STREAM, .session_id = 1, .event = &raw};
+    for (size_t i = 0; i < sizeof(stages) / sizeof(stages[0]); i++) {
+        raw.data.tool_result.ok = stages[i].ok;
+        raw.data.tool_result.background = stages[i].background;
+        agent_host_router_event_t *routed = NULL;
+        TEST_ASSERT_EQUAL(ESP_OK, agent_host_router_event_create(&view, &routed));
+        TEST_ASSERT_EQUAL_STRING("agent_stage", routed->event.event_type);
+        TEST_ASSERT_EQUAL_STRING(stages[i].text, routed->event.text);
+        cJSON *payload = cJSON_Parse(routed->event.payload_json);
+        TEST_ASSERT_NOT_NULL(payload);
+        TEST_ASSERT_EQUAL_STRING("call", cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(payload, "tool_call_id")));
+        TEST_ASSERT_EQUAL(stages[i].ok, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(payload, "ok")));
+        TEST_ASSERT_EQUAL(stages[i].background, cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(payload, "background")));
+        cJSON_Delete(payload);
+        agent_host_router_event_free(routed);
+    }
 }
 
 static const claw_execution_context_t *const host = &agent_host_test_console;

@@ -158,7 +158,7 @@ static cli_turn_result_t receive_and_print(agent_host_console_handle_t c, uint32
             printf("\nassistant [session=%" PRIu32 " turn=%" PRIu32 "%s]> %s\n", session_id, event.turn_id,
                    current ? "" : " background", event.text ? event.text : "");
             break;
-        case CLAW_AGENT_EVENT_KIND_TOOL_CALL:
+        case CLAW_AGENT_EVENT_KIND_TOOL_RESULT:
             printf("[tool turn=%" PRIu32 "] %s\n", event.turn_id, event.text ? event.text : "unknown");
             break;
         case CLAW_AGENT_EVENT_KIND_INPUT_REQUESTED:
