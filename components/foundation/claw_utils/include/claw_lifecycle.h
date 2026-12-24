@@ -27,7 +27,8 @@ typedef struct claw_lifecycle_t *claw_lifecycle_handle_t;
  */
 typedef struct {
     esp_err_t (*drain)(void *ctx, int64_t deadline_us); /*!< Releases owner resources once all leases are gone;
-                                                             called from the cleanup worker. Required */
+                                                             called from the cleanup worker. Must be reentrant/idempotent
+                                                             if a concurrent stop() extends the deadline after timeout. Required */
     void *ctx;                                          /*!< User context passed to drain */
 } claw_lifecycle_config_t;
 
@@ -45,6 +46,22 @@ typedef struct {
 esp_err_t claw_lifecycle_create(const claw_lifecycle_config_t *config, claw_lifecycle_handle_t *out);
 
 /**
+ * @brief Claim one-shot initialization and hold a private startup lease
+ *
+ *        While starting, claw_lifecycle_acquire() stays closed and claw_lifecycle_stop()
+ *        prevents publication and waits for claw_lifecycle_release() before calling drain().
+ *        Pair every ESP_OK return with claw_lifecycle_release(), even after claw_lifecycle_open().
+ *
+ * @param[in] handle  Lifecycle handle
+ *
+ * @return
+ *       - ESP_OK                 Startup claimed and leased
+ *       - ESP_ERR_INVALID_ARG    handle is NULL
+ *       - ESP_ERR_INVALID_STATE  Already starting, open, or stopping
+ */
+esp_err_t claw_lifecycle_start_acquire(claw_lifecycle_handle_t handle);
+
+/**
  * @brief Open admission so that claw_lifecycle_acquire() can succeed
  *
  * @param[in] handle  Lifecycle handle
@@ -60,6 +77,7 @@ esp_err_t claw_lifecycle_open(claw_lifecycle_handle_t handle);
  * @brief Take an admission lease
  *
  *        Every successful call must be paired with claw_lifecycle_release().
+ *        Startup leases come from claw_lifecycle_start_acquire().
  *
  * @param[in] handle  Lifecycle handle
  *
