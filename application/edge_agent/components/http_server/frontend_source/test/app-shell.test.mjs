@@ -44,7 +44,7 @@ async function until(check, label) {
   assert.fail(`Timed out: ${label}`);
 }
 
-async function setup(width, page = 'basic', approval = undefined, config = {}) {
+async function setup(width, page = 'basic', approval = undefined, config = {}, device = {}) {
   const w = new Window({
     url: `http://device.test/?lang=en#${page}`,
     settings: { disableJavaScriptFileLoading: true, disableCSSFileLoading: true },
@@ -131,6 +131,10 @@ async function setup(width, page = 'basic', approval = undefined, config = {}) {
     );
     const path = url.pathname;
     requests.push({ path, search: url.search, method: options.method ?? 'GET', body: options.body });
+    if (device.fetch) {
+      const custom = await device.fetch({ path, url, options, respond });
+      if (custom) return custom;
+    }
     if (path === '/api/llm/models') {
       const result = await modelResponse(JSON.parse(options.body));
       return respond(result.body ?? result, result.status ?? 200);
@@ -699,6 +703,173 @@ test('Memory page replays the long-term journal and rejects oversized profiles',
   }
 });
 
+test('Files share lazy directory reads, filter locally and sample disk usage only on refresh', async () => {
+  let free = 1024;
+  const device = {
+    fetch({ path, url, respond }) {
+      if (path === '/api/status') return respond({
+        boot_id: 'files', automation: {}, disk: { total_bytes: 4096, free_bytes: free },
+      });
+      if (path !== '/api/files') return;
+      const dir = url.searchParams.get('path');
+      const entries = dir === '/' ? [{ name: 'apps', path: '/apps', is_dir: true }] : [
+        { name: 'trace.log', path: '/apps/trace.log', size: 102400 },
+        { name: 'test #1.lua', path: '/apps/test #1.lua', size: 10 },
+      ];
+      return respond({ path: dir, entries });
+    },
+  };
+  const app = await setup(1440, 'files', undefined, {}, device);
+  try {
+    const doc = app.w.document;
+    const requests = (path) => app.requests.filter((r) => r.path === path);
+    assert.equal(requests('/api/files').length, 1);
+    assert.match(doc.querySelector('.file-disk').textContent, /3\.0 KiB \/ 4\.0 KiB · 75%/);
+    doc.querySelector('.file-tree button[aria-label="apps"]').click();
+    await until(() => doc.querySelector('.file-tree button[aria-label="apps"]').disabled, 'expand directory');
+    doc.querySelector('.file-entry-name').click();
+    await until(() => doc.querySelectorAll('.file-entry-name').length === 2, 'cached directory');
+    const download = doc.querySelector('.file-row a[download="test #1.lua"]');
+    assert.equal(download.getAttribute('href'), '/files/apps/test%20%231.lua');
+    assert.equal(doc.querySelector('.file-row .file-delete'), null);
+    doc.querySelector('.file-columns button:last-child').click();
+    assert.equal(doc.querySelector('.file-entry-name').title, 'trace.log');
+    doc.querySelector('.file-columns button:first-child').click();
+    const input = doc.querySelector('.file-tools input[type=search]');
+    input.value = 'LOG';
+    input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    assert.equal(doc.querySelectorAll('.file-entry-name').length, 1);
+    doc.querySelector('.file-entry-name').click();
+    assert.match(doc.querySelector('.file-preview').textContent, /trace\.log/);
+    assert.ok(!app.requests.some((r) => r.path.startsWith('/files/')));
+    input.value = '';
+    input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    doc.querySelector('.file-entry-name').click();
+    await until(() => doc.querySelector('.file-preview pre')?.textContent === 'Original memory text', 'text preview');
+    assert.equal(requests('/files/apps/test%20%231.lua').length, 1);
+    assert.equal(requests('/api/files').length, 2);
+    free = 4095;
+    doc.dispatchEvent(new app.w.Event('visibilitychange'));
+    await until(() => requests('/api/status').length >= 2, 'shell status poll');
+    await delay(20);
+    assert.match(doc.querySelector('.file-disk').textContent, /75%/);
+    doc.querySelector('.files [aria-label="Refresh"]').click();
+    await until(() => doc.querySelector('.file-disk')?.textContent.includes('<1%'), 'manual disk refresh');
+    assert.equal(requests('/api/status').filter((r) => r.search === '?fresh=1').length, 1);
+    assert.equal(requests('/api/files').length, 3);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Folder downloads start at zero and cancellation releases the transfer controls', async () => {
+  let signal;
+  const app = await setup(1440, 'files', undefined, {}, {
+    fetch({ path, url, options, respond }) {
+      if (path !== '/api/files') return;
+      const dir = url.searchParams.get('path');
+      if (dir === '/') return respond({ path: dir, entries: [{ name: 'apps', path: '/apps', is_dir: true }] });
+      signal = options.signal;
+      return new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    },
+  });
+  try {
+    const doc = app.w.document;
+    const values = [];
+    const proto = app.w.HTMLProgressElement.prototype;
+    const value = Object.getOwnPropertyDescriptor(proto, 'value');
+    Object.defineProperty(proto, 'value', {
+      ...value,
+      set(next) {
+        values.push(next);
+        value.set.call(this, next);
+      },
+    });
+    const download = doc.querySelector('.file-row [aria-label="Download folder: apps"]');
+    download.click();
+    await until(() => signal && doc.querySelector('.files progress'), 'download started');
+    assert.ok(download.disabled);
+    assert.equal(values[0], 0);
+    assert.ok(values.every(Number.isFinite));
+    doc.querySelector('.files progress + button').click();
+    await until(() => signal.aborted && !doc.querySelector('.files progress'), 'download cancelled');
+    assert.ok(!download.disabled);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Changing folders or preview targets cancels stale reads and ignores late responses', async () => {
+  const pending = {};
+  const device = {
+    fetch({ path, url, options, respond }) {
+      const dir = url.searchParams.get('path');
+      const list = (names) => respond({ path: dir, entries: names.map((name) => ({
+        name, path: `${dir === '/' ? '' : dir}/${name}`, is_dir: !name.includes('.'), size: 100,
+      })) });
+      if (path === '/api/files' && dir === '/') return list(['first', 'second']);
+      if (path === '/api/files' && dir === '/second') return list(['old.md', 'new.md']);
+      if (dir === '/first' || path === '/files/second/old.md') {
+        return new Promise((resolve) => {
+          pending[dir ?? path] = {
+            signal: options.signal,
+            resolve: () => resolve(dir ? list(['stale']) : respond('stale')),
+          };
+        });
+      }
+    },
+  };
+  const app = await setup(1440, 'files', undefined, {}, device);
+  try {
+    const doc = app.w.document;
+    const row = (name) => doc.querySelector(`.file-entry-name[title="${name}"]`);
+    row('first').click();
+    row('second').click();
+    await until(() => row('old.md'), 'second folder');
+    assert.ok(pending['/first'].signal.aborted);
+    pending['/first'].resolve();
+    row('old.md').click();
+    row('new.md').click();
+    const read = pending['/files/second/old.md'];
+    assert.ok(read.signal.aborted);
+    read.resolve();
+    await until(() => doc.querySelector('.file-preview pre')?.textContent === 'Original memory text', 'current preview');
+    assert.ok(row('new.md'));
+    assert.ok(!row('stale'));
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Mobile rows expose downloads and require Dev Mode and confirmation for deletion', async () => {
+  const app = await setup(390, 'files');
+  try {
+    const doc = app.w.document;
+    const remove = () => doc.querySelector('.file-row [aria-label="Delete: user.md"]');
+    const deletes = () => app.requests.filter((r) => r.path === '/api/files' && r.method === 'DELETE');
+    assert.ok(doc.querySelector('.file-row a[download="user.md"]'));
+    assert.equal(remove(), null);
+    doc.querySelector('.file-dev').click();
+    app.w.confirm = () => false;
+    remove().click();
+    assert.equal(deletes().length, 0);
+    app.w.confirm = () => true;
+    remove().click();
+    await until(() => deletes().length && !doc.querySelector('.file-dev').disabled, 'deletion');
+    assert.equal(new URLSearchParams(deletes()[0].search).get('path'), '/agent/profile/user.md');
+    doc.querySelector('.file-dev').click();
+    assert.equal(remove(), null);
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
 test('File editor preserves newer text and confirms before discarding it', async () => {
   const app = await setup(390, 'files');
   let release;
@@ -787,7 +958,9 @@ test('Single file upload displays progress and blocks concurrent writes', async 
       () => !w.document.body.textContent.includes('Uploading /demo.bin'),
       'upload progress cleared',
     );
-    assert.equal(uploadBtn().disabled, false);
+    assert.equal(uploadBtn(), undefined);
+    await until(() => [...w.document.querySelectorAll('.file-tools button')]
+      .some((button) => button.textContent === 'Upload File' && !button.disabled), 'upload picker enabled');
     assert.match(w.document.body.textContent, /Upload completed/);
     assert.deepEqual(app.errors, []);
   } finally {

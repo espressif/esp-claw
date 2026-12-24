@@ -17,7 +17,7 @@ export const LiveBadge = () => <Badge text="Applies at runtime" variant="success
   - **The SoftAP console also has full privileges; set a SoftAP password or enable auto-disable after Wi‑Fi connects.**
   - LAN traffic does not use HTTPS by default.
   - Configuration pages and NVS store secret tokens—never share exported config files or full NVS dumps publicly.
-  - With Admin Mode enabled, the File Manager can download and modify almost any file on storage.
+  - The file manager allows downloads from the data volume. Dev Mode also allows modifying and deleting files.
 
   See [GitHub issue #41](https://github.com/espressif/esp-claw/issues/41) for background.
 </Aside>
@@ -92,10 +92,14 @@ Toggle native **Scheduler**, **Time Sync**, and **MCP Server** services at runti
 
 ## File Management
 
-Browse device files directly without invoking the LLM. For the directory layout, see [Boot, Services & Storage](@lang/develop/architecture/boot-and-storage).
+The root folder is the device's [writable data volume](@lang/develop/architecture/boot-and-storage). Navigate with the folder tree or breadcrumbs, filter the current folder by name, and select Name or Size to sort.
 
-Read-only by default; toggle **Admin Mode** (Dev Mode) to edit Lua scripts, router rules, or Skill packages in place. After editing Skills or rules directly, run `skill --reload` or `router --reload` in the serial Console.
+On desktop, select a file to see its details below the list. Supported text files up to 64 KiB preview automatically. Open larger text files manually. On mobile, tap a text file's name to open it. Use the download button on the right of each row to download a file or a folder as a TAR archive.
 
-<Aside type="danger" title="Use Admin Mode carefully">
+When the device reports capacity, the footer shows used space, total capacity, and percentage used. Select Refresh in the toolbar to update both the current folder and disk usage. The reading does not refresh automatically.
+
+Files are read-only by default. Enabling **Dev Mode** adds a delete button on the right of each row and lets you create folders, upload files or folders, and edit text. After editing Skills or rules directly, run `skill --reload` or `router --reload` in the serial Console.
+
+<Aside type="danger" title="Use Dev Mode carefully">
   Deleting critical files or saving invalid JSON can break features or cause boot loops. Upload/edit sizes are bounded by the firmware's compile-time upload limit (see [Configuration & Kconfig](@lang/reference/configuration)).
 </Aside>

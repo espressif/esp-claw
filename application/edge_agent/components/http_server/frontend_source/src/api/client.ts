@@ -220,8 +220,12 @@ export async function fetchFileList(path: string, signal?: AbortSignal) {
   }
 }
 
-export async function fetchFileContent(path: string, options: { allowMissing?: boolean } = {}) {
-  const response = await fetch('/files' + path, { cache: 'no-store' });
+export function fileUrl(path: string) {
+  return '/files' + path.split('/').map(encodeURIComponent).join('/');
+}
+
+export async function fetchFileContent(path: string, options: { allowMissing?: boolean; signal?: AbortSignal } = {}) {
+  const response = await fetch(fileUrl(path), { cache: 'no-store', signal: options.signal });
   if (!response.ok) {
     if (options.allowMissing && response.status === 404) {
       return { content: '', missing: true };
@@ -433,7 +437,7 @@ export async function downloadFolderTar(
 
   for (const [i, f] of files.entries()) {
     signal?.throwIfAborted();
-    const resp = await fetch('/files' + f.path, { cache: 'no-store', signal });
+    const resp = await fetch(fileUrl(f.path), { cache: 'no-store', signal });
     if (!resp.ok) throw new Error(`Failed to download ${f.path}`);
     const content: BlobBytes = new Uint8Array(await resp.arrayBuffer());
 

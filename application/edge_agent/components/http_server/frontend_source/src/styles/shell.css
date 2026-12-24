@@ -327,8 +327,7 @@ body {
   color: var(--color-text-muted);
   font-size: 12px;
 }
-.toast-viewport,
-.file-transfer-progress {
+.toast-viewport {
   bottom: calc(
     100% - var(--app-top) - var(--app-height) +
       max(var(--app-footer-height), env(safe-area-inset-bottom, 0px)) + 12px
@@ -493,64 +492,6 @@ body {
   .file-editor-input {
     min-height: 0 !important;
   }
-  .file-location {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    height: auto;
-    min-height: 44px;
-  }
-  .file-upload-picker {
-    min-width: 0 !important;
-    flex-basis: 100%;
-    height: auto !important;
-    min-height: 44px;
-  }
-  .file-table,
-  .file-table tbody {
-    display: block;
-    width: 100%;
-  }
-  .file-table thead {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .file-table tbody tr {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding: 12px;
-    gap: 4px 12px;
-  }
-  .file-table td {
-    padding: 0;
-    min-width: 0;
-  }
-  .file-table td:first-child {
-    grid-column: 1 / -1;
-    font-size: 15px;
-  }
-  .file-table td:last-child {
-    grid-column: 1 / -1;
-    margin-top: 6px;
-  }
-  .file-table td:last-child a,
-  .file-table td:last-child button {
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .file-entry-name {
-    text-align: left;
-    overflow-wrap: anywhere;
-    width: 100%;
-    min-height: 36px;
-    background: transparent;
-    color: inherit;
-    border: 0;
-    padding: 0;
-  }
   .modules-table {
     table-layout: fixed;
   }
@@ -586,14 +527,6 @@ dialog.app-modal:not([open]) {
 dialog.navigation-dialog::backdrop,
 dialog.app-modal::backdrop {
   background: #0009;
-}
-.file-entry-name {
-  background: transparent;
-  border: 0;
-  padding: 0;
-  color: inherit;
-  text-align: left;
-  font: inherit;
 }
 .module-mobile-id {
   font-family: var(--font-mono);
