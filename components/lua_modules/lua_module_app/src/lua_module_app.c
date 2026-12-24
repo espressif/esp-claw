@@ -300,9 +300,16 @@ static int command_result(lua_State *L)
     return 1;
 }
 
+static int current_app_id(lua_State *L)
+{
+    lua_pushstring(L, claw_lua_ipc_app(L));
+    return 1;
+}
+
 static int package_open(lua_State *L)
 {
-    static const luaL_Reg functions[] = {{"publish", package_publish}, {"remove", package_remove},
+    static const luaL_Reg functions[] = {
+        {"id", current_app_id}, {"publish", package_publish}, {"remove", package_remove},
         {"list", list_apps}, {"start", start_app}, {"stop", stop_app}, {"status", status_app},
         {"send_command", send_command}, {"receive_command", receive_command}, {"reply", reply_command},
         {"command_result", command_result}, {NULL, NULL}

@@ -464,7 +464,7 @@ function Session:switch_language()
         local h = self:refresh(k, 1)
         if h.chrome then hints.chrome = true end
     end
-    return hints, self.language
+    return hints
 end
 
 function Session:kinds()

@@ -1,5 +1,6 @@
 local display = require("display")
 local time = require("time")
+local app_data = require("app_data")
 local audio_ok, audio = pcall(require, "audio")
 local ipc_ok, thread = pcall(require, "thread")
 local ipc = ipc_ok and thread.ipc or nil
@@ -180,6 +181,25 @@ local BIRD_SHAPES = {
     beak_bottom = { 31, 7, 22, 2, 34, 2, 38, 7, 32, 11, 22, 9 },
 }
 
+local data, load_err = app_data.load()
+if not data then print("[flappybird] load best score: " .. load_err.message) end
+local best_score = 0
+if data and type(data.best_score) == "number" then
+    best_score = math.max(0, math.tointeger(data.best_score) or 0)
+end
+local saved_best = best_score
+
+local function save_best()
+    if not data or RUN_TIME_MS > 0 or best_score <= saved_best then return end
+    data.best_score = best_score
+    local saved, err = app_data.save(data)
+    if saved then
+        saved_best = best_score
+    else
+        print("[flappybird] save best score: " .. err.message)
+    end
+end
+
 local screen, open_err = display.open()
 if not screen then
     print("[flappybird] ERROR: display init failed: " .. open_err.message)
@@ -253,7 +273,6 @@ MAX_PIPE_SHIFT = clamp(math.floor(play_height * 0.16), 20, 80)
 
 local bird_x = math.max(safe_x + BIRD_RADIUS + 10, math.floor(width * BIRD_X_RATIO))
 local score = 0
-local best_score = 0
 local frame_count = 0
 local state = "title"
 local bird_y = math.floor(play_bottom * 0.80)
@@ -738,9 +757,6 @@ local function set_crashed()
     if state == "crashed" then
         return
     end
-    if score > best_score then
-        best_score = score
-    end
     crash_flash_ms = 180
     shake_ms = 220
     crashed_at_ms = time.millis()
@@ -935,7 +951,8 @@ local run_ok, run_err = xpcall(function()
             end
         end
 
-        if state == "playing" then
+        local was_playing = state == "playing"
+        if was_playing then
             update_playing(step_ms, df)
         elseif state == "title" then
             world_scroll = world_scroll + 0.6 * df
@@ -943,6 +960,8 @@ local run_ok, run_err = xpcall(function()
 
         update_particles(df)
         render()
+        -- Keep synchronous storage out of gameplay and the open display frame.
+        if was_playing and state == "crashed" then save_best() end
         frame_count = frame_count + 1
         local rest = FRAME_MS - (time.millis() - frame_started)
         -- Let idle and lower-priority work run even when rendering misses its frame budget.
