@@ -44,7 +44,7 @@ typedef struct {
      * @param[in]  operation  Operation ID returned by submit()
      * @param[out] done       True once the operation finished
      * @param[out] result     Once done, ESP_OK or the apply error, e.g. ESP_ERR_WIFI_PASSWORD from
-     *                        wifi_manager_apply_settings() after the previous settings were restored
+     *                        wifi_manager_apply_settings(). Failed switches restore the prior network, first enrollment keeps retrying
      *
      * @return ESP_OK, or ESP_ERR_NOT_FOUND when a later operation replaced it
      */

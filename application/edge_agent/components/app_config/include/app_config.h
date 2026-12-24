@@ -119,47 +119,40 @@ esp_err_t app_config_read_field(app_config_handle_t handle, const char *componen
                                 char *out, size_t capacity);
 
 /**
- * @brief Bind a live apply callback to a component
+ * @brief Component binding callbacks for live or two-phase transactional settings updates
  *
- *        Only bound components apply live; a bound runtime component counts as available.
- *
- * @note ctx is borrowed until app_config_delete(), and apply runs on the configuration worker.
- *
- * @param[in] handle     Configuration handle
- * @param[in] component  Component schema ID
- * @param[in] apply      Apply callback, or NULL to unbind
- * @param[in] ctx        Borrowed user context passed to apply
- *
- * @return
- *       - ESP_OK               On success
- *       - ESP_ERR_INVALID_ARG  handle is NULL or component is unknown
- */
-esp_err_t app_config_bind(app_config_handle_t handle, const char *component, app_config_apply_fn apply, void *ctx);
-
-/**
- * @brief Live settings whose resources must be prepared before saving and published only after saving
- *
- *        The worker calls finish exactly once after successful preparation. Failure must leave the
- *        live configuration intact. The status callback runs under the settings lock and must not block.
+ *        Simple components set only `apply`. Transactional components set `prepare` and `finish`
+ *        instead (mutually exclusive with `apply`): `prepare` validates/stages before NVS save,
+ *        and `finish` runs exactly once after NVS save with `committed` indicating durability.
+ *        Readers stay isolated on the previous revision while `finish` runs; when repairing a
+ *        corrupt record, `previous` is zero-initialized and concurrent reads keep returning the
+ *        original load error until commit or rollback finishes. Optional `status` runs under the
+ *        manager lock and must not block.
  */
 typedef struct {
-    esp_err_t (*prepare)(const void *next, void **change); /*!< Validate and transfer an owned candidate on success. */
-    esp_err_t (*finish)(void *change, bool apply);         /*!< Consume the candidate, discarding it if apply is false. */
-    esp_err_t (*status)(void);                             /*!< Report fallback from the configured value. */
-} app_config_staged_ops_t;
+    app_config_apply_fn apply;                                                                             /*!< Single-phase live apply callback */
+    esp_err_t (*prepare)(const void *next, const void *previous, void **tx, void *ctx);                    /*!< Prepare before saving; transfer owned tx on ESP_OK */
+    esp_err_t (*finish)(void *tx, bool committed, const void *next, const void *previous, void *ctx);      /*!< Commit or discard tx after NVS save */
+    esp_err_t (*status)(void *ctx);                                                                        /*!< Optional non-blocking runtime fallback probe */
+} app_config_ops_t;
 
 /**
- * @brief Bind staged settings callbacks instead of a live apply callback
+ * @brief Bind or unbind live/transactional callbacks for a component
+ *
+ * @note ops is copied by the manager; ctx is borrowed until unbinding or app_config_delete().
+ *       Passing ops == NULL unbinds the component.
  *
  * @param[in] handle     Configuration handle
  * @param[in] component  Component schema ID
- * @param[in] ops        Non-NULL callback table with static lifetime
+ * @param[in] ops        Callback table to copy, or NULL to unbind
+ * @param[in] ctx        Borrowed user context passed to callbacks
  *
  * @return
  *       - ESP_OK               On success
- *       - ESP_ERR_INVALID_ARG  Missing handle, component or callback
+ *       - ESP_ERR_INVALID_ARG  Invalid handle, unknown component, or malformed ops table
  */
-esp_err_t app_config_bind_staged(app_config_handle_t handle, const char *component, const app_config_staged_ops_t *ops);
+esp_err_t app_config_bind(app_config_handle_t handle, const char *component,
+                          const app_config_ops_t *ops, void *ctx);
 
 /**
  * @brief Update whether runtime services are ready for live configuration apply

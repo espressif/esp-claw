@@ -44,6 +44,7 @@ export type AppConfig = {
   theme_id: string;
   time_sync_enabled: string;
   time_timezone: string;
+  ui_language: string;
   wechat_account_id: string;
   wechat_base_url: string;
   wechat_cdn_base_url: string;
@@ -132,7 +133,8 @@ export const COMPONENT_FIELDS = {
     "llm_trace_header"
   ],
   "system_ui": [
-    "theme_id"
+    "theme_id",
+    "ui_language"
   ]
 } as const;
 export type ConfigComponent = keyof typeof COMPONENT_FIELDS;
@@ -200,7 +202,8 @@ export const GROUP_FIELDS = {
     "ap_behavior"
   ],
   "system_ui": [
-    "theme_id"
+    "theme_id",
+    "ui_language"
   ]
 } as const;
 export type ConfigGroup = keyof typeof GROUP_FIELDS;

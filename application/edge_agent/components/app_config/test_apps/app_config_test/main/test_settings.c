@@ -67,10 +67,12 @@ static void bind_all(app_config_handle_t handle, const char *skip)
 {
     for (size_t i = 0; i < sizeof(s_components) / sizeof(s_components[0]); ++i) {
         if (!skip || strcmp(s_components[i], skip) != 0) {
-            TEST_ASSERT_EQUAL(ESP_OK, app_config_bind(handle, s_components[i], apply, (void *)s_components[i]));
+            const app_config_ops_t ops = {.apply = apply};
+            TEST_ASSERT_EQUAL(ESP_OK, app_config_bind(handle, s_components[i], &ops, (void *)s_components[i]));
         }
     }
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, app_config_bind(handle, "unknown", apply, NULL));
+    const app_config_ops_t ops = {.apply = apply};
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, app_config_bind(handle, "unknown", &ops, NULL));
 }
 
 static cJSON *wait_result(app_config_handle_t handle, uint32_t operation)
@@ -170,6 +172,107 @@ void claw_test_case_teardown(void)
     mock_task_set_active(false);
     mock_nvs_set_active(false);
     mock_nvs_reset();
+}
+
+typedef struct {
+    app_config_handle_t owner;
+    unsigned prepares;
+    unsigned commits;
+    unsigned aborts;
+    bool fail_prepare;
+    bool fail_finish;
+    wifi_settings_t observed;
+} tx_fixture_t;
+
+typedef struct {
+    tx_fixture_t *fixture;
+    wifi_settings_t next;
+} tx_handle_t;
+
+static esp_err_t tx_prepare(const void *next, const void *previous, void **out, void *ctx)
+{
+    (void)previous;
+    tx_fixture_t *fixture = ctx;
+    fixture->prepares++;
+    if (fixture->fail_prepare) {
+        return ESP_ERR_TIMEOUT;
+    }
+    tx_handle_t *tx = calloc(1, sizeof(*tx));
+    if (!tx) {
+        return ESP_ERR_NO_MEM;
+    }
+    tx->fixture = fixture;
+    tx->next = *(const wifi_settings_t *)next;
+    *out = tx;
+    return ESP_OK;
+}
+
+static esp_err_t tx_finish(void *handle, bool committed, const void *next, const void *previous, void *ctx)
+{
+    (void)next;
+    (void)previous;
+    (void)ctx;
+    tx_handle_t *tx = handle;
+    tx_fixture_t *fixture = tx->fixture;
+    if (committed) {
+        fixture->commits++;
+        if (fixture->fail_finish) {
+            free(tx);
+            return ESP_FAIL;
+        }
+        (void)app_config_read(fixture->owner, "wifi", &fixture->observed, sizeof(fixture->observed));
+    } else {
+        fixture->aborts++;
+    }
+    free(tx);
+    return ESP_OK;
+}
+
+static const app_config_ops_t s_tx_ops = {
+    .prepare = tx_prepare,
+    .finish = tx_finish,
+};
+
+TEST_CASE("Two-phase prepare/finish persists before commit, aborts on NVS error, and restores on finish error", "[app_config]")
+{
+    tx_fixture_t fixture = {.owner = create_config(true)};
+    app_config_handle_t handle = fixture.owner;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, app_config_bind(handle, "wifi", &(app_config_ops_t) {
+        0
+    }, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_bind(handle, "wifi", &s_tx_ops, &fixture));
+    const char *first = "{\"wifi_ssid\":\"first\",\"wifi_password\":\"first-password\"}";
+
+    fixture.fail_prepare = true;
+    cJSON_Delete(run_patch(handle, first, false));
+    TEST_ASSERT_EQUAL_UINT(1, fixture.prepares);
+    TEST_ASSERT_EQUAL_UINT(0, fixture.commits);
+    TEST_ASSERT_EQUAL_UINT(0, fixture.aborts);
+
+    fixture.fail_prepare = false;
+    mock_nvs_fail_commit();
+    cJSON_Delete(run_patch(handle, first, false));
+    TEST_ASSERT_EQUAL_UINT(1, fixture.aborts);
+    TEST_ASSERT_EQUAL_UINT(0, fixture.commits);
+
+    cJSON *root = run_patch(handle, first, true);
+    TEST_ASSERT_EQUAL_UINT(1, fixture.commits);
+    // Readers stay on the previous revision while finish() is still running.
+    TEST_ASSERT_EQUAL_STRING("", fixture.observed.wifi_ssid);
+    wifi_settings_t after = {0};
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_read(handle, "wifi", &after, sizeof(after)));
+    TEST_ASSERT_EQUAL_STRING("first", after.wifi_ssid);
+    TEST_ASSERT_EQUAL(1, number_field(provider_status(root, "wifi"), "revision"));
+    TEST_ASSERT_EQUAL(1, number_field(provider_status(root, "wifi"), "active_revision"));
+    cJSON_Delete(root);
+
+    fixture.fail_finish = true;
+    cJSON_Delete(run_patch(handle, "{\"wifi_ssid\":\"other\",\"wifi_password\":\"other-password\"}", false));
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_get_json(handle, "wifi", NULL, &root));
+    TEST_ASSERT_EQUAL_STRING("first", cJSON_GetStringValue(cJSON_GetObjectItem(root, "wifi_ssid")));
+    TEST_ASSERT_EQUAL_STRING("********", cJSON_GetStringValue(cJSON_GetObjectItem(root, "wifi_password")));
+    cJSON_Delete(root);
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_delete(handle, 1000));
 }
 
 TEST_CASE("Device credentials default only on first use and cannot mix with static endpoints", "[app_config]")
@@ -323,6 +426,10 @@ TEST_CASE("app_config manages isolated records, validation, revisions, rollback,
         vTaskDelay(1);
     }
     TEST_ASSERT_EQUAL(ESP_OK, app_config_get_json(handle, "wifi", NULL, &root));
+    TEST_ASSERT_FALSE(cJSON_HasObjectItem(cJSON_GetObjectItem(root, "_meta"), "pending_operation_id"));
+    cJSON_Delete(root);
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_get_json(handle, "time", NULL, &root));
+    TEST_ASSERT_EQUAL(operation, number_field(cJSON_GetObjectItem(root, "_meta"), "pending_operation_id"));
     cJSON_Delete(root);
     reject_patch(handle, "{\"time_timezone\":\"UTC6\"}", ESP_ERR_INVALID_STATE);
     TEST_ASSERT_EQUAL(ESP_OK, app_config_operation_result(handle, operation, &done, &result));

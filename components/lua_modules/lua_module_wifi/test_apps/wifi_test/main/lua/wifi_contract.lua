@@ -1,8 +1,8 @@
 local wifi = require("wifi")
 
--- The test firmware has no station network, so only the open provisioning SoftAP is up.
+-- The test firmware has no station network, so the station is idle alongside the open SoftAP.
 local status = assert(wifi.status())
-assert(status.mode == "provision", status.mode)
+assert(status.mode == "apsta", status.mode)
 assert(status.sta.configured == false and status.sta.connected == false and status.sta.ip == nil)
 assert(status.ap.active and status.ap.ip == "192.168.4.1" and math.type(status.ap.clients) == "integer")
 assert(status.ap.ssid:find("^esp%-claw%-"), status.ap.ssid)
@@ -29,6 +29,9 @@ assert(not pcall(wifi.connect, "home", nil, { timeout_ms = 10 }), "timeout below
 local function expect(code, ...)
     local result, err = wifi.connect(...)
     assert(result == nil and err.code == code, ("expected %s, got %s"):format(code, err and err.code))
+    if code ~= "busy" and select(1, ...) ~= "pending" then
+        assert(err.message:find("wifi.status()", 1, true), "connection errors must direct callers to live status")
+    end
 end
 expect("not_found", "missing", "password")
 expect("timeout", "no-ip", "password")

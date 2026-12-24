@@ -18,7 +18,7 @@ export type ConfigComponentStatus = {
   state: 'applied' | 'applying' | 'saved' | 'requires_restart' | 'failed' | 'unavailable';
   error: string;
 };
-export type ConfigMeta = { providers: ConfigComponentStatus[] };
+export type ConfigMeta = { providers: ConfigComponentStatus[]; pending_operation_id?: number };
 export type ConfigResponse = Partial<AppConfig> & { _meta: ConfigMeta };
 export type ConfigOperation = {
   operation_id: number;
@@ -75,6 +75,7 @@ export type StatusInfo = {
   wifi_connected: boolean;
   ip: string;
   sta_ssid?: string;
+  sta_error?: string;
   /** dBm, 0 while disconnected. */
   sta_rssi?: number;
   ap_active: boolean;
@@ -173,15 +174,16 @@ export function fetchStatus(signal?: AbortSignal, options?: { fresh?: boolean })
 }
 
 /** Fetch a subset of the configuration, filtered by group names. */
-export function fetchConfigGroups(groups: ConfigGroup[] | 'all') {
+export function fetchConfigGroups(groups: ConfigGroup[] | 'all', signal?: AbortSignal) {
+  const reqSignal = signal ?? AbortSignal.timeout(10000);
   if (groups === 'all') {
-    return request<ConfigResponse>('/api/config', { signal: AbortSignal.timeout(10000) }, 'Failed to load config');
+    return request<ConfigResponse>('/api/config', { signal: reqSignal }, 'Failed to load config');
   }
   if (groups.length === 0) {
     return Promise.resolve({ _meta: { providers: [] } } as ConfigResponse);
   }
   const qs = 'groups=' + encodeURIComponent(groups.join(','));
-  return request<ConfigResponse>('/api/config?' + qs, { signal: AbortSignal.timeout(10000) }, 'Failed to load config');
+  return request<ConfigResponse>('/api/config?' + qs, { signal: reqSignal }, 'Failed to load config');
 }
 
 /** Fetch individual named fields (advanced). */

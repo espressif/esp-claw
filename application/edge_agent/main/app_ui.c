@@ -16,6 +16,7 @@
 #define APP_UI_THEME_FIELD "theme_id"
 
 static const char *TAG = "app_ui";
+static bool s_open_setup_card_on_ap;
 
 static bool action_is_lua_script(const char *action)
 {
@@ -37,12 +38,13 @@ static void launcher_select(const system_ui_launcher_item_t *selection, void *ct
         return;
     }
     claw_lua_job_id_t id;
-    esp_err_t err = claw_app_service_start(apps, selection->id, selection->args_json, true, claw_app_service_desktop_context(), id);
+    esp_err_t err = claw_app_service_start(apps, selection->id, selection->args_json, CLAW_APP_START_REUSE_OR_REPLACE,
+                                           claw_app_service_desktop_context(), id);
     app_runtime_release(ctx);
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "launcher submission failed: %s", esp_err_to_name(err));
+        ESP_LOGE(TAG, "launcher submission failed: app=%s err=%s", selection->id, esp_err_to_name(err));
     } else {
-        ESP_LOGI(TAG, "launcher accepted job=%s action=%s", id, selection->action);
+        ESP_LOGI(TAG, "launcher accepted job=%s app=%s", id, selection->id);
     }
 }
 
@@ -69,24 +71,36 @@ static esp_err_t request_theme(const char *id, void *ctx)
     return app_ui_theme_submit(ctx, id, &operation);
 }
 
-static esp_err_t prepare_ui_settings(const void *next, void **change)
+static esp_err_t prepare_ui_settings(const void *next, const void *previous, void **tx, void *ctx)
 {
-    const system_ui_settings_t *config = next;
-    system_ui_theme_change_handle_t theme = NULL;
-    esp_err_t err = system_ui_prepare_home_theme(config->theme_id, &theme);
-    *change = theme;
+    (void)previous;
+    (void)ctx;
+    system_ui_settings_change_handle_t change = NULL;
+    esp_err_t err = system_ui_prepare_settings(next, &change);
+    if (err == ESP_OK) {
+        *tx = change;
+    }
     return err;
 }
 
-static esp_err_t finish_ui_settings(void *change, bool apply)
+static esp_err_t finish_ui_settings(void *tx, bool committed, const void *next, const void *previous, void *ctx)
 {
-    return system_ui_finish_home_theme(change, apply);
+    (void)next;
+    (void)previous;
+    (void)ctx;
+    return system_ui_finish_settings(tx, committed);
 }
 
-static const app_config_staged_ops_t ui_settings_ops = {
+static esp_err_t ui_settings_status(void *ctx)
+{
+    (void)ctx;
+    return system_ui_home_theme_status();
+}
+
+static const app_config_ops_t ui_settings_ops = {
     .prepare = prepare_ui_settings,
     .finish = finish_ui_settings,
-    .status = system_ui_home_theme_status,
+    .status = ui_settings_status,
 };
 
 #if CONFIG_SYSTEM_UI_SCENE_SUPPORT
@@ -132,6 +146,9 @@ static esp_err_t get_agent_activity(system_ui_agent_activity_t *out, void *ctx)
 
 esp_err_t app_ui_start(app_runtime_handle_t runtime, app_config_handle_t settings)
 {
+    wifi_settings_t wifi_cfg;
+    s_open_setup_card_on_ap = (app_config_read(settings, "wifi", &wifi_cfg, sizeof(wifi_cfg)) != ESP_OK ||
+                               wifi_cfg.wifi_ssid[0] == '\0');
     system_ui_config_t ui = {
 #if CONFIG_SYSTEM_UI_SCENE_SUPPORT
         .get_agent_activity = get_agent_activity,
@@ -145,11 +162,12 @@ esp_err_t app_ui_start(app_runtime_handle_t runtime, app_config_handle_t setting
     if (ui.home_theme_read_error == ESP_OK) {
         // Let the loader report invalid IDs through the same status as missing packages.
         ui.home_theme_id = config.theme_id;
+        ui.language = strcmp(config.ui_language, "zh-cn") == 0 ? SYSTEM_UI_LANGUAGE_ZH_CN : SYSTEM_UI_LANGUAGE_EN;
     } else {
         ESP_LOGW(TAG, "Unreadable UI settings; using default home: %s", esp_err_to_name(ui.home_theme_read_error));
     }
     ESP_RETURN_ON_ERROR(system_ui_start(&ui), TAG, "start system UI failed");
-    ESP_RETURN_ON_ERROR(app_config_bind_staged(settings, system_ui_settings_schema.id, &ui_settings_ops), TAG, "bind UI settings failed");
+    ESP_RETURN_ON_ERROR(app_config_bind(settings, system_ui_settings_schema.id, &ui_settings_ops, NULL), TAG, "bind UI settings failed");
     const system_ui_callbacks_t callbacks = {
         .on_launcher_select = launcher_select,
     };
@@ -170,7 +188,15 @@ esp_err_t app_ui_set_network_status(wifi_manager_handle_t wifi, const wifi_manag
         state.ap_ssid = credentials.ssid;
         state.ap_password = credentials.password;
     }
-    return system_ui_update_network(&state);
+    esp_err_t err = system_ui_update_network(&state);
+    // Open the setup QR card only once the SoftAP is ready so users never see a placeholder flash.
+    if (err == ESP_OK && s_open_setup_card_on_ap && status->ap_active && !status->sta_connected) {
+        s_open_setup_card_on_ap = false;
+        (void)system_ui_set_network_card_open(true);
+    } else if (status->sta_connected) {
+        s_open_setup_card_on_ap = false;
+    }
+    return err;
 }
 
 void app_ui_reload_home(void)

@@ -78,6 +78,7 @@ async function setup(width, page = 'basic', approval = undefined, config = {}, d
   Object.assign(values, {
     ap_behavior: 'keep',
     time_timezone: 'UTC0',
+    ui_language: 'en',
     scheduler_enabled: 'true',
     time_sync_enabled: 'true',
     mcp_server_enabled: 'true',
@@ -138,7 +139,7 @@ async function setup(width, page = 'basic', approval = undefined, config = {}, d
       body: options.body,
     });
     if (device.fetch) {
-      const custom = await device.fetch({ path, url, options, respond });
+      const custom = await device.fetch({ path, url, options, respond, metadata, values });
       if (custom) return custom;
     }
     if (path === '/api/llm/models') {

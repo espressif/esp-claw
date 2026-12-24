@@ -265,11 +265,7 @@ const App: Component = () => {
                         <StatusPage onRestartRequest={() => void handleRestartRequest()} />
                       </Show>
                       <Show when={currentTab() === 'basic'}>
-                        <BasicPage
-                          onRestartRequest={() =>
-                            void handleRestartRequest({ reloadOnSuccess: true })
-                          }
-                        />
+                        <BasicPage />
                       </Show>
                       <Show when={currentTab() === 'llm'}>
                         <LlmPage />

@@ -30,7 +30,7 @@ ESP-Claw 的主应用 <LinkToSource relativePath="application/edge_agent/main/ma
 
 5. **启动 Wi‑Fi 与配置门户**
 
-   `wifi_manager_start` 成功后启动 HTTP 监听与 Captive DNS（供 SoftAP 配网弹出）；HTTP 运行时接口通过 `app_runtime_http_lease` 租约安全借用 Agent 与 IM 句柄。
+   `wifi_manager_start` 以 APSTA 模式启动，未配置网络时 STA 保持空闲。随后启动 HTTP 监听与 Captive DNS（供 SoftAP 配网弹出）。HTTP 运行时接口通过 `app_runtime_http_lease` 租约安全借用 Agent 与 IM 句柄。
 
 6. **启动应用运行时**
 

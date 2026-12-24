@@ -1,10 +1,10 @@
 import { Button } from '../components/ui/Button';
 import { ConfigApplyStatus } from '../components/ui/ConfigApplyStatus';
-import { Show, type Component } from 'solid-js';
-import { currentLocale, t, tf } from '../i18n';
+import { For, Show, type Component } from 'solid-js';
+import { currentLocale, LOCALES, t, tf } from '../i18n';
 import type { AppConfig } from '../api/client';
 import { createConfigTab } from '../state/configTab';
-import { appStatus } from '../state/config';
+import { appStatus, componentAvailable, appConfigProviders, wifiConnecting } from '../state/config';
 import { TabShell } from '../components/layout/TabShell';
 import { PageHeader } from '../components/ui/PageHeader';
 import { CollapsibleConfigBlock, StaticConfigBlock } from '../components/ui/ConfigBlocks';
@@ -19,12 +19,23 @@ type BasicForm = {
   ap_password: string;
   ap_behavior: string;
   time_timezone: string;
+  ui_language: string;
 };
 
-export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) => {
+function wifiErrorMessage(error: string) {
+  switch (error) {
+    case 'ESP_ERR_WIFI_PASSWORD': return t('wifiAuthFailed');
+    case 'ESP_ERR_WIFI_SSID': return t('wifiNotFound');
+    case 'ESP_ERR_TIMEOUT': return t('wifiTimeout');
+    case 'ESP_FAIL': return t('wifiDisconnected');
+    default: return error ? `${t('wifiDisconnected')} (${error})` : t('wifiDisconnected');
+  }
+}
+
+export const BasicPage: Component = () => {
   const tab = createConfigTab<BasicForm>({
     tab: 'basic',
-    groups: ['wifi', 'time'],
+    groups: ['wifi', 'time', 'system_ui'],
     toForm: (config: Partial<AppConfig>) => ({
       wifi_ssid: config.wifi_ssid ?? '',
       wifi_password: config.wifi_password ?? '',
@@ -32,6 +43,7 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
       ap_password: config.ap_password ?? '',
       ap_behavior: config.ap_behavior ?? 'keep',
       time_timezone: config.time_timezone ?? '',
+      ui_language: config.ui_language ?? 'en',
     }),
     fromForm: (form) => ({
       wifi_ssid: form.wifi_ssid.trim(),
@@ -40,8 +52,26 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
       ap_password: form.ap_password,
       ap_behavior: form.ap_behavior,
       time_timezone: form.time_timezone.trim(),
+      ui_language: form.ui_language,
     }),
   });
+  const connection = () => {
+    const status = appStatus();
+    if (wifiConnecting()) return { kind: 'info', text: t('wifiConnecting') } as const;
+    if (status?.wifi_connected) {
+      return { kind: 'success', text: tf('wifiConnected', { ssid: status.sta_ssid ?? '', ip: status.ip }) } as const;
+    }
+    if (!status?.sta_ssid) return;
+    const reason = status.sta_error;
+    if (!reason) return { kind: 'info', text: t('wifiConnecting') } as const;
+    const detail = wifiErrorMessage(reason);
+    return { kind: 'error', text: detail + ' ' + t('wifiRetrying') } as const;
+  };
+  const lastFailure = () => {
+    const provider = appConfigProviders().wifi;
+    if (wifiConnecting() || tab.error() || provider?.state !== 'failed') return;
+    return tf('wifiChangeFailed', { reason: wifiErrorMessage(provider.error) });
+  };
   const currentApSsid = () => appStatus()?.ap_ssid ?? '';
 
   const apNameHint = () => {
@@ -71,6 +101,18 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
   return (
     <TabShell>
       <PageHeader title={t('navBasic') as string} description={t('configAutoApply') as string} />
+      <Show when={connection()}>
+        {(info) => (
+          <div class="page-inset pt-4">
+            <Banner kind={info().kind} message={info().text} />
+          </div>
+        )}
+      </Show>
+      <Show when={lastFailure()}>
+        <div class="page-inset pt-4">
+          <Banner kind="error" message={lastFailure()} />
+        </div>
+      </Show>
       <Show when={tab.error()}>
         <div class="page-inset pt-4">
           <Banner kind="error" message={tab.error() ?? undefined} />
@@ -120,6 +162,20 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
             </SelectInput>
           </div>
         </StaticConfigBlock>
+        <Show when={componentAvailable('system_ui')}>
+          <StaticConfigBlock title={t('sectionDisplay') as string}>
+            <SelectInput
+              label={t('displayLanguage') as string}
+              hint={t('displayLanguageHint') as string}
+              value={tab.form.ui_language}
+              onInput={(event) => tab.setForm((draft) => { draft.ui_language = event.currentTarget.value; })}
+            >
+              <For each={LOCALES}>
+                {(locale) => <option value={locale.id}>{locale.label}</option>}
+              </For>
+            </SelectInput>
+          </StaticConfigBlock>
+        </Show>
         <CollapsibleConfigBlock title={t('sectionAdvanced') as string} defaultOpen={false}>
           <div class="pt-2">
             <TextInput
@@ -140,7 +196,7 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
         onDiscard={tab.discard}
         note={t('configAutoApply') as string}
       />
-      <ConfigApplyStatus groups={['wifi', 'time']} />
+      <ConfigApplyStatus groups={['wifi', 'time', 'system_ui']} excludeFailed={['wifi']} />
       <Show when={tab.error()}>
         <div class="page-inset pb-4">
           <Button variant="secondary" onClick={() => void tab.reload()}>

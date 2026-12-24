@@ -68,7 +68,7 @@ export const LiveBadge = () => <Badge text="运行时生效" variant="success" /
 
 ### 基础设置
 
-- **Wi‑Fi 设置** <LiveBadge />：配置目标 STA SSID 与密码（空密码表示开放网络）；除 ESP32-C5 外，目前仅支持 2.4 GHz Wi‑Fi。Wi‑Fi 切换可能导致页面短暂断开，20 秒测试失败会自动回退原配置。
+- **Wi‑Fi 设置** <LiveBadge />：输入网络名称和密码（开放网络留空）。除 ESP32-C5 外，目前仅支持 2.4 GHz Wi‑Fi。首次配网时，设备先保存凭据再连接，连接失败后会自动重试。更换已保存的网络时，若 20 秒内未能获取 IP，设备会恢复原配置。若手机配网弹窗关闭，可重新连接设备热点或通过局域网打开控制台，在**基础设置**查看连接状态。基础设置会分别显示当前连接和上次设置失败的原因。
 - **SoftAP 设置** <LiveBadge />：可自定义 SoftAP SSID 与密码（至少 8 字符，留空则开放）；**强烈建议开启“连网后自动关闭 SoftAP”**。
 - **时区设置** <LiveBadge />：采用 POSIX TZ 字符串格式（例如北京/香港/新加坡为 `CST-8`，更多见 [zones.csv](https://github.com/nayarsystems/posix_tz_db/blob/master/zones.csv)），直接影响定时任务触发与 LLM 感知时间。
 

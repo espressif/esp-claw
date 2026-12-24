@@ -101,10 +101,55 @@ static void main_config_inconsistent(const char *component, void *ctx)
     }
 }
 
-static esp_err_t main_apply_wifi(const void *next, const void *previous, void *ctx)
+#define MAIN_WIFI_TX_PERSIST_FIRST (1U << 0)
+#define MAIN_WIFI_TX_PREV_VALID    (1U << 1)
+
+static esp_err_t main_prepare_wifi(const void *next, const void *previous, void **tx, void *ctx)
 {
-    (void)previous;
-    return wifi_manager_apply_settings(ctx, next);
+    const wifi_settings_t *next_cfg = next;
+    const wifi_settings_t *prev_cfg = previous;
+    // First enrollment has no fallback network, so persist credentials before switching channels.
+    bool persist_first = prev_cfg->wifi_ssid[0] == '\0' && next_cfg->wifi_ssid[0] != '\0';
+    bool prev_valid = prev_cfg->ap_behavior[0] != '\0';
+    if (!persist_first) {
+        esp_err_t err = wifi_manager_apply_settings(ctx, next_cfg, WIFI_MANAGER_APPLY_TEST_AND_RESTORE);
+        if (err != ESP_OK) {
+            return err;
+        }
+    }
+    uintptr_t flags = (persist_first ? MAIN_WIFI_TX_PERSIST_FIRST : 0U) |
+                      (prev_valid ? MAIN_WIFI_TX_PREV_VALID : 0U);
+    *tx = (void *)flags;
+    return ESP_OK;
+}
+
+static esp_err_t main_finish_wifi(void *tx, bool committed, const void *next, const void *previous, void *ctx)
+{
+    uintptr_t flags = (uintptr_t)tx;
+    bool persist_first = (flags & MAIN_WIFI_TX_PERSIST_FIRST) != 0U;
+    bool prev_valid = (flags & MAIN_WIFI_TX_PREV_VALID) != 0U;
+    esp_err_t err = ESP_OK;
+    if (persist_first) {
+        if (committed) {
+            // Return ESP_OK even if apply queues a background retry so NVS stays consistent.
+            esp_err_t apply_err = wifi_manager_apply_settings(ctx, next, WIFI_MANAGER_APPLY_DIRECT);
+            if (apply_err != ESP_OK) {
+                ESP_LOGW(TAG, "Initial Wi-Fi apply deferred for background retry: %s", esp_err_to_name(apply_err));
+            }
+        }
+    } else if (!committed && prev_valid) {
+        const wifi_settings_t *prev_cfg = previous;
+        esp_err_t rollback_err = wifi_manager_apply_settings(ctx, prev_cfg, WIFI_MANAGER_APPLY_DIRECT);
+        if (rollback_err != ESP_OK) {
+            if (prev_cfg->wifi_ssid[0] != '\0') {
+                ESP_LOGW(TAG, "Wi-Fi rollback after NVS failure deferred for retry: %s", esp_err_to_name(rollback_err));
+            } else {
+                ESP_LOGE(TAG, "Wi-Fi AP rollback after NVS failure failed: %s", esp_err_to_name(rollback_err));
+                err = rollback_err;
+            }
+        }
+    }
+    return err;
 }
 
 static esp_err_t main_apply_time(const void *next, const void *previous, void *ctx)
@@ -125,6 +170,7 @@ static esp_err_t main_get_wifi_status(http_server_wifi_status_t *status)
     wifi_manager_status_t wifi_status;
     ESP_RETURN_ON_ERROR(wifi_manager_get_status(s_wifi, &wifi_status), TAG, "Read Wi-Fi status");
     status->wifi_connected = wifi_status.sta_connected;
+    status->sta_error = wifi_status.sta_error;
     status->ap_active = wifi_status.ap_active;
     strlcpy(status->ip, wifi_status.sta_ip, sizeof(status->ip));
     strlcpy(status->sta_ssid, wifi_status.sta_ssid, sizeof(status->sta_ssid));
@@ -310,7 +356,10 @@ void app_main(void)
     ESP_ERROR_CHECK(app_config_create(&(app_config_options_t) {
         .on_inconsistent = main_config_inconsistent
     }, &s_settings));
-    ESP_ERROR_CHECK(app_config_bind(s_settings, "time", main_apply_time, NULL));
+    const app_config_ops_t time_ops = {
+        .apply = main_apply_time,
+    };
+    ESP_ERROR_CHECK(app_config_bind(s_settings, "time", &time_ops, NULL));
     esp_err_t config_err = app_config_read(s_settings, "wifi", s_config, sizeof(*s_config));
     if (config_err == ESP_OK) {
         config_err = settings_schema_validate(&wifi_settings_schema, s_config, NULL);
@@ -345,7 +394,11 @@ void app_main(void)
     wifi_config.ap_channel = CONFIG_APP_WIFI_AP_CHANNEL;
     wifi_config.ap_max_conn = CONFIG_APP_WIFI_AP_MAX_CONN;
     ESP_ERROR_CHECK(wifi_manager_create(&wifi_config, &s_wifi));
-    ESP_ERROR_CHECK(app_config_bind(s_settings, "wifi", main_apply_wifi, s_wifi));
+    const app_config_ops_t wifi_ops = {
+        .prepare = main_prepare_wifi,
+        .finish = main_finish_wifi,
+    };
+    ESP_ERROR_CHECK(app_config_bind(s_settings, "wifi", &wifi_ops, s_wifi));
 
     ESP_ERROR_CHECK(claw_restart_create(&(claw_restart_config_t) {
         .prepare = main_prepare_restart,
@@ -403,8 +456,8 @@ void app_main(void)
     }
 
     esp_err_t runtime_err = app_runtime_start(s_runtime);
-    ESP_ERROR_CHECK(app_config_set_runtime_ready(s_settings, runtime_err == ESP_OK));
     if (runtime_err != ESP_OK) {
+        // Configuration and diagnostics must still work if even cleanup could not start.
         ESP_LOGE(TAG, "Runtime unavailable (%s); retaining configuration/diagnostic server", esp_err_to_name(runtime_err));
     }
 #if CONFIG_CLAW_IM_LOCAL
