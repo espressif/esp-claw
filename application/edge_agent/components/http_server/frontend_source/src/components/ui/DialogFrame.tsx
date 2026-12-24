@@ -1,5 +1,5 @@
 import { Show, createEffect, onCleanup, type ParentComponent } from 'solid-js';
-import { Portal } from 'solid-js/web';
+import { Portal } from '@solidjs/web';
 
 type DialogFrameProps = {
   open: boolean;
@@ -24,10 +24,13 @@ export const DialogFrame: ParentComponent<DialogFrameProps> = (props) => {
       event.clientY > bounds.bottom
     );
   };
-  createEffect(() => {
-    if (props.open && !element.open) element.showModal();
-    else if (!props.open && element.open) element.close();
-  });
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (open && !element.open) element.showModal();
+      else if (!open && element.open) element.close();
+    },
+  );
   onCleanup(() => {
     if (element.open) element.close();
   });

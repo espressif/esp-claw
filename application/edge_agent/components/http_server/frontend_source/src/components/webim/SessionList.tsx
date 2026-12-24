@@ -1,10 +1,10 @@
-import { DropdownMenu } from '@kobalte/core/dropdown-menu';
 import { For, Show, type Component } from 'solid-js';
-import { LoaderCircle, MoreHorizontal, PanelLeft, Plus } from 'lucide-solid';
+import { LoaderCircle, MoreHorizontal, PanelLeft, Plus } from '../ui/icons';
 import { t } from '../../i18n';
 import type { WebImSession } from '../../api/client';
 import type { createWebChat } from '../../state/webim';
 import { Button } from '../ui/Button';
+import { PopupMenu } from '../ui/PopupMenu';
 
 type SessionListProps = {
   chat: ReturnType<typeof createWebChat>;
@@ -96,33 +96,44 @@ export const SessionList: Component<SessionListProps> = (props) => (
                 </Show>
               </span>
             </button>
-            <DropdownMenu
+            <PopupMenu
               open={props.menu === session.session}
-              onOpenChange={(open) => props.onMenu(open ? session.session : '')}
-              placement="bottom-end"
-              gutter={4}
-              modal={false}
+              onOpenChange={(open) =>
+                props.onMenu(open ? session.session : props.menu === session.session ? '' : props.menu)
+              }
+              label={t('chatActions')}
+              triggerClass="shell-icon"
+              trigger={<MoreHorizontal size={19} />}
             >
-              <DropdownMenu.Trigger class="shell-icon" aria-label={t('chatActions')}>
-                <MoreHorizontal size={19} />
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content class="shell-menu">
-                  <DropdownMenu.Item
+              {(close) => (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabindex={-1}
                     class="shell-menu-item"
-                    onSelect={() => props.onDialog('rename', session)}
+                    onClick={() => {
+                      close();
+                      props.onDialog('rename', session);
+                    }}
                   >
                     {t('chatRename')}
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    tabindex={-1}
                     class="shell-menu-item text-red-400"
-                    onSelect={() => props.onDialog('delete', session)}
+                    onClick={() => {
+                      close();
+                      props.onDialog('delete', session);
+                    }}
                   >
                     {t('chatDelete')}
-                  </DropdownMenu.Item>
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu>
+                  </button>
+                </>
+              )}
+            </PopupMenu>
           </div>
         )}
       </For>

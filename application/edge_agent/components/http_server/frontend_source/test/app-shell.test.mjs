@@ -1,376 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import { SourceTextModule } from 'node:vm';
-import { Window } from 'happy-dom';
-
-// Exercise the shipped bundle with an in-memory DOM and fake device responses.
-// This covers application behavior; it is not a browser layout or keyboard rendering test.
-const html = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
-const bundle = html.match(/<script type="module"[^>]*>([\s\S]*?)<\/script>/)[1];
-const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)]
-  .map((match) => match[1])
-  .join('\n');
-const schema = await readFile(new URL('../src/api/configSchema.ts', import.meta.url), 'utf8');
-const components = JSON.parse(schema.match(/COMPONENT_FIELDS = ([\s\S]*?) as const/)[1]);
-const groups = JSON.parse(schema.match(/GROUP_FIELDS = ([\s\S]*?) as const/)[1]);
-const pageTitles = {
-  status: 'System Status',
-  basic: 'Basic Settings',
-  llm: 'LLM',
-  im: 'IM',
-  webreq: 'Network & Search Config',
-  memory: 'Memory Files',
-  services: 'Services',
-  files: 'Files',
-  schedules: 'Scheduled Tasks',
-  rules: 'Event Rules',
-};
-// Global long-term journal with an update, a tombstone and a torn trailing line.
-const MEMORY_JOURNAL = [
-  '{"t":"put","id":"g-0","content":"Prefers tea","tags":["preference"],"keywords":[],"source":"manual","seq":0}',
-  '{"t":"put","id":"g-1","content":"Lives in Shanghai","tags":[],"keywords":[],"source":"extracted","seq":1}',
-  '{"t":"put","id":"g-0","content":"Prefers green tea","tags":["preference"],"keywords":[],"source":"manual","seq":0}',
-  '{"t":"del","id":"g-1"}',
-  '{"t":"put","id":"g-2","content":"tor',
-].join('\n');
-
-async function until(check, label) {
-  for (let i = 0; i < 150; ++i) {
-    if (check()) return;
-    await delay(20);
-  }
-  assert.fail(`Timed out: ${label}`);
-}
-
-async function setup(width, page = 'basic', approval = undefined, config = {}, device = {}) {
-  const w = new Window({
-    url: `http://device.test/?lang=en#${page}`,
-    settings: { disableJavaScriptFileLoading: true, disableCSSFileLoading: true },
-  });
-  w.happyDOM.setViewport({ width, height: 800 });
-  const errors = [];
-  w.addEventListener('error', (event) => {
-    errors.push(String(event.error ?? event.message));
-    event.preventDefault();
-  });
-  w.confirm = () => true;
-  w.marked = { parse: (text) => `<p>${text}</p>` };
-  w.DOMPurify = { sanitize: (text) => text };
-  w.WebSocket = class {
-    static CLOSING = 2;
-    readyState = 1;
-    send() {}
-    close() {
-      this.readyState = 3;
-    }
-  };
-  const viewport = new w.EventTarget();
-  Object.assign(viewport, { height: 800, width, scale: 1, offsetTop: 0 });
-  Object.defineProperty(w, 'visualViewport', { value: viewport });
-  const values = Object.fromEntries(
-    Object.values(components)
-      .flat()
-      .map((key) => [key, '']),
-  );
-  Object.assign(values, {
-    ap_behavior: 'keep',
-    time_timezone: 'UTC0',
-    scheduler_enabled: 'true',
-    time_sync_enabled: 'true',
-    mcp_server_enabled: 'true',
-    llm_backend_type: 'openai_compatible',
-    llm_model: 'demo',
-    llm_base_url: 'https://example.invalid',
-    llm_api_key: '********',
-    llm_auth_type: 'bearer',
-    llm_timeout_ms: '120000',
-    llm_max_tokens: '8192',
-    llm_default_image_max_bytes: '524288',
-    llm_reasoning_effort: 'medium',
-    llm_supports_vision: 'false',
-    llm_image_remote_url_only: 'false',
-    qq_msg_type: '0',
-    search_provider: 'brave',
-    wechat_base_url: 'https://example.invalid',
-    wechat_cdn_base_url: 'https://example.invalid',
-    ...config,
-  });
-  const revisions = Object.fromEntries(Object.keys(components).map((key) => [key, 0]));
-  const metadata = () => ({
-    providers: Object.keys(components).map((id) => ({
-      id,
-      group: Object.keys(groups).find((group) => groups[group].includes(components[id][0])),
-      fields: components[id],
-      available: true,
-      apply_mode: id === 'lua_modules' ? 'restart' : 'runtime',
-      revision: revisions[id],
-      active_revision: revisions[id],
-      state: 'applied',
-      error: '',
-    })),
-  });
-  const requests = [];
-  let holdWrite;
-  let statusHandler;
-  let uploadHandler;
-  let modelResponse = () => ({ models: ['model-b', 'model-a'], truncated: false });
-  let operation = 0;
-  const respond = (value, status = 200) =>
-    new w.Response(typeof value === 'string' ? value : JSON.stringify(value), {
-      status,
-      headers: { 'Content-Type': typeof value === 'string' ? 'text/plain' : 'application/json' },
-    });
-  w.fetch = async (input, options = {}) => {
-    const url = new URL(String(input), w.location.href);
-    assert.equal(
-      url.hostname,
-      'device.test',
-      'Tests must not contact a real device or external service',
-    );
-    const path = url.pathname;
-    requests.push({ path, search: url.search, method: options.method ?? 'GET', body: options.body });
-    if (device.fetch) {
-      const custom = await device.fetch({ path, url, options, respond });
-      if (custom) return custom;
-    }
-    if (path === '/api/llm/models') {
-      const result = await modelResponse(JSON.parse(options.body));
-      return respond(result.body ?? result, result.status ?? 200);
-    }
-    if (path === '/api/status') {
-      if (statusHandler) {
-        const custom = await statusHandler();
-        if (custom) return custom;
-      }
-      return respond({
-        board: 'esp_box_3',
-        firmware_version: '0.1.0-test',
-        runtime_ready: true,
-        boot_id: 'ui-test',
-        wifi_connected: true,
-        ip: '192.0.2.1',
-        ap_active: false,
-        ap_ssid: '',
-        ap_ip: '',
-        wifi_mode: 'sta',
-        storage_base_path: '/data',
-        memory: {
-          internal_free: 150000,
-          internal_min_free: 100000,
-          internal_largest_block: 70000,
-          psram_free: 10000000,
-          http_stack_free: 9000,
-        },
-        automation: { router: true, scheduler: true },
-      });
-    }
-    if (path === '/api/automation/rules')
-      return respond({
-        revision: '1',
-        rules: [
-          {
-            id: 'morning_notify',
-            match: { event_type: 'schedule', event_key: 'morning' },
-            consume_on_match: true,
-            actions: [
-              { type: 'im_send', input: { channel: 'web', chat_id: 'one', message: 'Hi' } },
-            ],
-          },
-        ],
-      });
-    if (path === '/api/automation/schedules')
-      return respond({
-        enabled: true,
-        now_ms: '1790000000000',
-        items: [
-          {
-            id: 'morning',
-            enabled: true,
-            kind: 'cron',
-            start_at_ms: '0',
-            end_at_ms: '0',
-            interval_ms: '0',
-            cron_expr: '0 9 * * *',
-            max_runs: 0,
-            event_type: 'schedule',
-            event_key: 'morning',
-            source_channel: 'time',
-            chat_id: '',
-            content_type: 'trigger',
-            session_policy: 'trigger',
-            text: 'morning',
-            payload_json: '{}',
-            status: 'scheduled',
-            next_fire_ms: '1790010000000',
-            last_fire_ms: '0',
-            last_success_ms: '0',
-            last_error_code: 0,
-            run_count: 0,
-            missed_count: 0,
-          },
-        ],
-      });
-    if (path === '/api/config') {
-      if (options.method === 'POST') {
-        const patch = JSON.parse(options.body);
-        Object.assign(values, patch);
-        ++operation;
-        return respond(
-          { operation_id: operation, done: true, ok: true, error: '', _meta: metadata() },
-          202,
-        );
-      }
-      return respond({ ...values, _meta: metadata() });
-    }
-    // Per-kind memory stores are created lazily, so a fresh device has no such directory.
-    if (path === '/api/files' && options.method === 'DELETE') return respond({ ok: true });
-    if (path === '/api/files' && url.searchParams.get('path') === '/agent/long_term/a')
-      return respond('Directory not found', 404);
-    if (path === '/api/files')
-      return respond({
-        path: url.searchParams.get('path'),
-        entries: [{ name: 'user.md', path: '/agent/profile/user.md', is_dir: false, size: 10 }],
-        next_offset: null,
-      });
-    if (path === '/api/files/upload') {
-      if (holdWrite) await holdWrite;
-      if (uploadHandler) {
-        const result = await uploadHandler(url, options.body);
-        if (result?.status && result.status >= 400) return respond(result.body ?? '', result.status);
-      }
-      return respond({ ok: true });
-    }
-    if (path === '/files/agent/long_term/g/memory_records.jsonl') return respond(MEMORY_JOURNAL);
-    if (path.startsWith('/files/')) return respond('Original memory text');
-    if (path === '/api/wechat/login/status') return respond({ active: false, completed: false });
-    if (path === '/api/webim/sessions')
-      return respond({
-        items: [
-          {
-            session: 'one',
-            title: 'First conversation',
-            source: 'web',
-            alias: '',
-            chat_id: '',
-            activity_order: 1,
-            reply_channel: 'web',
-            can_send: true,
-            run_state: 'idle',
-          },
-        ],
-        has_more: false,
-        next_cursor: 0,
-        boot_id: 'ui-test',
-      });
-    if (path === '/api/webim/send') {
-      const { text } = JSON.parse(options.body);
-      if (approval && !['确认 4821', '取消'].includes(text)) return respond({ error: 'invalid_request' }, 400);
-      approval = undefined;
-      return respond({ boot_id: 'ui-test', session_id: 1 }, 202);
-    }
-    if (path === '/api/webim/sessions/one/messages')
-      return respond({
-        approval,
-        messages: [{ seq: 1, role: 'assistant', text: 'Hello' }],
-        total: 1,
-        revision: 1,
-        has_more: false,
-        next_before: 0,
-        run_state: 'idle',
-        boot_id: 'ui-test',
-      });
-    throw new Error(`Missing fake response: ${path}`);
-  };
-  w.XMLHttpRequest = class {
-    upload = {};
-    status = 0;
-    responseText = '';
-    open(method, url) {
-      this._method = method;
-      this._url = String(url);
-    }
-    getResponseHeader(name) {
-      return name.toLowerCase() === 'content-type' ? 'application/json' : null;
-    }
-    async send(body) {
-      const url = new URL(this._url, w.location.href);
-      requests.push({ path: url.pathname, search: url.search, method: this._method, body });
-      const size = body?.size ?? 0;
-      this.upload.onprogress?.({
-        loaded: Math.floor(size / 2),
-        total: size,
-        lengthComputable: size > 0,
-      });
-      if (holdWrite) await holdWrite;
-      if (uploadHandler) {
-        const result = await uploadHandler(url, body);
-        if (result?.networkError) {
-          this.onerror?.();
-          return;
-        }
-        if (result?.status && result.status >= 400) {
-          this.status = result.status;
-          this.responseText =
-            typeof result.body === 'string' ? result.body : JSON.stringify(result.body ?? {});
-          this.onload?.();
-          return;
-        }
-      }
-      this.status = 200;
-      this.responseText = JSON.stringify({ ok: true });
-      this.onload?.();
-    }
-  };
-  w.document.head.innerHTML = `<style>${css}</style>`;
-  w.document.body.innerHTML = '<div id="root"></div>';
-  try {
-    const module = new SourceTextModule(bundle, {
-      context: w,
-      initializeImportMeta(meta) {
-        meta.url = w.location.href;
-        meta.resolve = (specifier) => new URL(specifier, w.location.href).href;
-      },
-    });
-    await module.link((specifier) => {
-      throw new Error(`Unexpected external module: ${specifier}`);
-    });
-    await module.evaluate();
-    await until(
-      () => w.document.querySelector('.shell-header, .setup-card'),
-      'application mounted',
-    );
-  } catch (error) {
-    await w.happyDOM.abort();
-    w.close();
-    throw new Error(`${error.message}\n${errors.join('\n')}`, { cause: error });
-  }
-  await delay(60);
-  return {
-    w,
-    errors,
-    requests,
-    values,
-    viewport,
-    modelResponse(handler) {
-      modelResponse = handler;
-    },
-    holdWrites(promise) {
-      holdWrite = promise;
-    },
-    setStatusHandler(handler) {
-      statusHandler = handler;
-    },
-    setUploadHandler(handler) {
-      uploadHandler = handler;
-    },
-    async close() {
-      await w.happyDOM.abort();
-      w.close();
-    },
-  };
-}
+import { pageTitles, setup, until } from './support/appShell.mjs';
 
 for (const width of [360, 1440])
   test(`All pages mount and preserve one shell at ${width}px`, async () => {
@@ -435,12 +66,43 @@ test('Dialogs close on backdrop clicks but not on drags that end on the backdrop
     const backdrop = { bubbles: true, clientX: -5, clientY: -5 };
     const input = dialog.querySelector('input');
     input.dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true }));
+    await delay(0);
     dialog.dispatchEvent(new w.MouseEvent('click', backdrop));
     await delay(20);
     assert.equal(dialog.open, true, 'drag from inside must keep the dialog open');
     dialog.dispatchEvent(new w.PointerEvent('pointerdown', backdrop));
+    await delay(0);
     dialog.dispatchEvent(new w.MouseEvent('click', backdrop));
     await until(() => !w.document.querySelector('dialog[open]'), 'backdrop click closes');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Task wizard updates its preview and mode when the draft changes', async () => {
+  const app = await setup(1440, 'schedules');
+  try {
+    const doc = app.w.document;
+    const wizard = () =>
+      [...doc.querySelectorAll('.page-header button')].find(
+        (button) => button.textContent.includes('Quick create') && !button.disabled,
+      );
+    await until(wizard, 'task wizard available');
+    wizard().click();
+    await until(
+      () => doc.querySelector('dialog[open] input[placeholder="drink_water"]'),
+      'task wizard opened',
+    );
+    const dialog = doc.querySelector('dialog[open]');
+    const taskId = dialog.querySelector('input[placeholder="drink_water"]');
+    taskId.value = 'nightly_check';
+    taskId.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    await until(() => dialog.textContent.includes('nightly_check'), 'task preview updates');
+    const modes = dialog.querySelectorAll('[role="radio"]');
+    assert.ok(modes.length > 1);
+    modes[1].click();
+    await until(() => modes[1].getAttribute('aria-checked') === 'true', 'task mode updates');
     assert.deepEqual(app.errors, []);
   } finally {
     await app.close();
@@ -454,12 +116,14 @@ test('LLM settings and wizard use only the credential providers offered by firmw
     });
     try {
       const doc = app.w.document;
-      const button = (name) => [...doc.querySelectorAll('button')].find((item) => item.textContent === name);
+      const button = (name) =>
+        [...doc.querySelectorAll('button')].find((item) => item.textContent === name);
       const trial = () => button('Trial (OpenAI + Qwen)');
       await until(() => button('OpenAI'), 'LLM settings loaded');
       assert.equal(!!trial(), supported);
       if (supported) {
         trial().click();
+        await delay(0);
         assert.match(doc.body.textContent, /device-chat/);
         assert.equal(doc.querySelector('input[type=password]'), null);
         await until(() => button('Save Tab') && !button('Save Tab').disabled, 'Trial save enabled');
@@ -477,12 +141,32 @@ test('LLM settings and wizard use only the credential providers offered by firmw
       if (supported) {
         assert.match(doc.body.textContent, /device-chat/);
         button('OpenAI').click();
+        await delay(0);
         assert.equal(doc.querySelector('input[type=password]').value, '');
       }
       assert.deepEqual(app.errors, []);
     } finally {
       await app.close();
     }
+  }
+
+  // Fresh firmware with static endpoint provider keeps Trial available after applying default OpenAI preset.
+  const freshWizard = await setup(390, 'start', undefined, {
+    llm_endpoint_provider: 'static',
+    llm_api_key: '',
+    llm_model: '',
+    llm_backend_type: '',
+    llm_base_url: '',
+  });
+  try {
+    const doc = freshWizard.w.document;
+    const button = (name) =>
+      [...doc.querySelectorAll('button')].find((item) => item.textContent === name);
+    await until(() => doc.querySelector('.setup-body') && button('OpenAI'), 'fresh wizard loaded');
+    assert.ok(button('Trial (OpenAI + Qwen)'), 'Trial button survives initial default preset');
+    assert.deepEqual(freshWizard.errors, []);
+  } finally {
+    await freshWizard.close();
   }
 });
 
@@ -516,41 +200,134 @@ test('Mobile edits mount the save bar outside the page scroller', async () => {
 
 test('Web IM keeps ordinary drafts and confirms the current operation by text only', async () => {
   for (const text of ['确认 4821', '取消']) {
-    const app = await setup(390, 'webim', { request_id: 4294967295, code: 4821, api: 'app.remove', arguments: '{"app_id":"weather"}' });
+    const app = await setup(390, 'webim', {
+      request_id: 4294967295,
+      code: 4821,
+      api: 'app.remove',
+      arguments: '{"app_id":"weather"}',
+    });
     try {
       if (text === '取消') {
-        Object.defineProperty(app.w, 'sessionStorage', { get() { throw new Error('Storage disabled'); } });
+        Object.defineProperty(app.w, 'sessionStorage', {
+          get() {
+            throw new Error('Storage disabled');
+          },
+        });
       }
       const prompt = () => app.w.document.querySelector('[data-role="approval"]');
       await until(() => prompt()?.textContent.includes('weather'), 'operation prompt');
       assert.ok(prompt().textContent.includes('确认 4821'));
       assert.equal(prompt().querySelector('button'), null);
       const input = app.w.document.querySelector('.chat-input');
-      const send = value => {
+      const send = async (value) => {
         input.value = value;
         input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+        await delay(0);
         app.w.document.querySelector('.chat-send').click();
+        await delay(0);
       };
       for (const value of ['why?', '确认 4820']) {
-        send(value);
+        await send(value);
         await until(() => !app.w.document.querySelector('.chat-send').disabled, 'reply rejected');
         assert.equal(input.value, value);
         assert.ok(prompt());
       }
-      send(text);
+      await send(text);
       await until(() => !prompt(), 'decision accepted');
-      const posts = app.requests.filter(r => r.method === 'POST');
+      const posts = app.requests.filter((r) => r.method === 'POST');
       assert.equal(posts.length, 3);
-      assert.ok(posts.every(r => r.path === '/api/webim/send'));
-      const bodies = posts.map(r => JSON.parse(r.body));
-      assert.equal(new Set(bodies.map(b => b.client_message_id)).size, 3);
-      assert.equal(new Set(bodies.map(b => b.client_id)).size, 1);
+      assert.ok(posts.every((r) => r.path === '/api/webim/send'));
+      const bodies = posts.map((r) => JSON.parse(r.body));
+      assert.equal(new Set(bodies.map((b) => b.client_message_id)).size, 3);
+      assert.equal(new Set(bodies.map((b) => b.client_id)).size, 1);
       assert.match(bodies[0].client_id, /^[0-9a-f]{32}$/);
-      assert.deepEqual(bodies.map(({ client_id, client_message_id, ...rest }) => rest),
-        ['why?', '确认 4820', text].map(text => ({ session: 'one', files: [], request_id: 4294967295, boot_id: 'ui-test', text })));
+      assert.deepEqual(
+        bodies.map(({ client_id, client_message_id, ...rest }) => rest),
+        ['why?', '确认 4820', text].map((text) => ({
+          session: 'one',
+          files: [],
+          request_id: 4294967295,
+          boot_id: 'ui-test',
+          text,
+        })),
+      );
     } finally {
       await app.close();
     }
+  }
+});
+
+test('A first chat message creates a session and sends the draft', async () => {
+  let created = false;
+  const session = {
+    session: 'new-session', title: 'New conversation', source: 'web', alias: '', chat_id: '',
+    activity_order: 1, reply_channel: 'web', can_send: true, run_state: 'idle',
+  };
+  const device = {
+    webSocket: class {
+      static OPEN = 1;
+      static CLOSING = 2;
+      readyState = 1;
+      constructor() { queueMicrotask(() => this.onopen?.()); }
+      send(value) {
+        const request = JSON.parse(value);
+        queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({
+          type: 'subscribed', session: request.session, boot_id: 'ui-test',
+        }) }));
+      }
+      close() { this.readyState = 3; }
+    },
+    fetch({ path, options, respond }) {
+      if (path === '/api/webim/sessions' && options.method === 'POST') {
+        created = true;
+        return respond(session);
+      }
+      if (path === '/api/webim/sessions') {
+        return respond({ items: created ? [session] : [], has_more: false, next_cursor: 0, boot_id: 'ui-test' });
+      }
+      if (path === '/api/webim/sessions/new-session/messages') {
+        return respond({ messages: [], notices: [], total: 0, revision: 1, has_more: false,
+          next_before: 0, run_state: 'idle', boot_id: 'ui-test' });
+      }
+    },
+  };
+  const app = await setup(1440, 'webim', undefined, {}, device);
+  try {
+    await until(() => app.w.document.querySelector('.chat-input'), 'chat composer');
+    const input = app.w.document.querySelector('.chat-input');
+    input.value = 'First message';
+    input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    await delay(0);
+    app.w.document.querySelector('.chat-send').click();
+    await until(() => app.requests.some((r) => r.path === '/api/webim/send'), 'first message sent');
+    const request = app.requests.find((r) => r.path === '/api/webim/send');
+    assert.equal(JSON.parse(request.body).session, 'new-session');
+    assert.equal(JSON.parse(request.body).text, 'First message');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Chat source selection requests the selected source', async () => {
+  const app = await setup(1440, 'webim');
+  try {
+    await until(() => app.w.document.querySelector('.chat-source-filter select'), 'source filter');
+    const filter = app.w.document.querySelector('.chat-source-filter select');
+    filter.value = 'telegram';
+    filter.dispatchEvent(new app.w.Event('change', { bubbles: true }));
+    await until(
+      () =>
+        app.requests.some(
+          (request) =>
+            request.path === '/api/webim/sessions' &&
+            new URLSearchParams(request.search).get('source') === 'telegram',
+        ),
+      'filtered session request',
+    );
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
   }
 });
 
@@ -562,12 +339,14 @@ test('Mobile chat changes views without losing its draft; Enter adds a newline',
     const input = app.w.document.querySelector('.chat-input');
     input.value = 'Unsent draft';
     input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    await delay(0);
     const enter = new app.w.KeyboardEvent('keydown', {
       key: 'Enter',
       bubbles: true,
       cancelable: true,
     });
     input.dispatchEvent(enter);
+    await delay(0);
     assert.equal(enter.defaultPrevented, false);
     app.w.document.querySelector('.shell-header [aria-label="Conversations"]').click();
     await until(() => app.w.document.querySelector('.chat-sessions'), 'conversation list');
@@ -620,6 +399,7 @@ test('Desktop Enter keeps its send shortcut without intercepting Shift or IME', 
         ...options,
       });
       input.dispatchEvent(event);
+      await delay(0);
       assert.equal(event.defaultPrevented, prevented);
     }
     assert.equal(
@@ -667,6 +447,7 @@ test('Saving memory keeps edits made during the request unsaved', async () => {
     [...app.w.document.querySelectorAll('.app-footer button')]
       .find((button) => button.textContent === 'Discard')
       .click();
+    await delay(0);
     assert.equal(input.value, 'Submitted memory');
     assert.deepEqual(app.errors, []);
   } finally {
@@ -686,6 +467,7 @@ test('Memory page replays the long-term journal and rejects oversized profiles',
     const input = app.w.document.querySelector('textarea[aria-label="User Info"]');
     input.value = 'x'.repeat(8193);
     input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    await delay(0);
     const save = () =>
       [...app.w.document.querySelectorAll('.app-footer button')].find(
         (button) => button.textContent === 'Save changes',
@@ -707,15 +489,21 @@ test('Files share lazy directory reads, filter locally and sample disk usage onl
   let free = 1024;
   const device = {
     fetch({ path, url, respond }) {
-      if (path === '/api/status') return respond({
-        boot_id: 'files', automation: {}, disk: { total_bytes: 4096, free_bytes: free },
-      });
+      if (path === '/api/status')
+        return respond({
+          boot_id: 'files',
+          automation: {},
+          disk: { total_bytes: 4096, free_bytes: free },
+        });
       if (path !== '/api/files') return;
       const dir = url.searchParams.get('path');
-      const entries = dir === '/' ? [{ name: 'apps', path: '/apps', is_dir: true }] : [
-        { name: 'trace.log', path: '/apps/trace.log', size: 102400 },
-        { name: 'test #1.lua', path: '/apps/test #1.lua', size: 10 },
-      ];
+      const entries =
+        dir === '/'
+          ? [{ name: 'apps', path: '/apps', is_dir: true }]
+          : [
+              { name: 'trace.log', path: '/apps/trace.log', size: 102400 },
+              { name: 'test #1.lua', path: '/apps/test #1.lua', size: 10 },
+            ];
       return respond({ path: dir, entries });
     },
   };
@@ -726,26 +514,37 @@ test('Files share lazy directory reads, filter locally and sample disk usage onl
     assert.equal(requests('/api/files').length, 1);
     assert.match(doc.querySelector('.file-disk').textContent, /3\.0 KiB \/ 4\.0 KiB · 75%/);
     doc.querySelector('.file-tree button[aria-label="apps"]').click();
-    await until(() => doc.querySelector('.file-tree button[aria-label="apps"]').disabled, 'expand directory');
+    await until(
+      () => doc.querySelector('.file-tree button[aria-label="apps"]').disabled,
+      'expand directory',
+    );
     doc.querySelector('.file-entry-name').click();
     await until(() => doc.querySelectorAll('.file-entry-name').length === 2, 'cached directory');
     const download = doc.querySelector('.file-row a[download="test #1.lua"]');
     assert.equal(download.getAttribute('href'), '/files/apps/test%20%231.lua');
     assert.equal(doc.querySelector('.file-row .file-delete'), null);
     doc.querySelector('.file-columns button:last-child').click();
+    await delay(0);
     assert.equal(doc.querySelector('.file-entry-name').title, 'trace.log');
     doc.querySelector('.file-columns button:first-child').click();
+    await delay(0);
     const input = doc.querySelector('.file-tools input[type=search]');
     input.value = 'LOG';
     input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    await delay(0);
     assert.equal(doc.querySelectorAll('.file-entry-name').length, 1);
     doc.querySelector('.file-entry-name').click();
+    await delay(0);
     assert.match(doc.querySelector('.file-preview').textContent, /trace\.log/);
     assert.ok(!app.requests.some((r) => r.path.startsWith('/files/')));
     input.value = '';
     input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
+    await delay(0);
     doc.querySelector('.file-entry-name').click();
-    await until(() => doc.querySelector('.file-preview pre')?.textContent === 'Original memory text', 'text preview');
+    await until(
+      () => doc.querySelector('.file-preview pre')?.textContent === 'Original memory text',
+      'text preview',
+    );
     assert.equal(requests('/files/apps/test%20%231.lua').length, 1);
     assert.equal(requests('/api/files').length, 2);
     free = 4095;
@@ -754,7 +553,10 @@ test('Files share lazy directory reads, filter locally and sample disk usage onl
     await delay(20);
     assert.match(doc.querySelector('.file-disk').textContent, /75%/);
     doc.querySelector('.files [aria-label="Refresh"]').click();
-    await until(() => doc.querySelector('.file-disk')?.textContent.includes('<1%'), 'manual disk refresh');
+    await until(
+      () => doc.querySelector('.file-disk')?.textContent.includes('<1%'),
+      'manual disk refresh',
+    );
     assert.equal(requests('/api/status').filter((r) => r.search === '?fresh=1').length, 1);
     assert.equal(requests('/api/files').length, 3);
     assert.deepEqual(app.errors, []);
@@ -765,37 +567,36 @@ test('Files share lazy directory reads, filter locally and sample disk usage onl
 
 test('Folder downloads start at zero and cancellation releases the transfer controls', async () => {
   let signal;
-  const app = await setup(1440, 'files', undefined, {}, {
-    fetch({ path, url, options, respond }) {
-      if (path !== '/api/files') return;
-      const dir = url.searchParams.get('path');
-      if (dir === '/') return respond({ path: dir, entries: [{ name: 'apps', path: '/apps', is_dir: true }] });
-      signal = options.signal;
-      return new Promise((_, reject) => {
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-      });
+  const app = await setup(
+    1440,
+    'files',
+    undefined,
+    {},
+    {
+      fetch({ path, url, options, respond }) {
+        if (path !== '/api/files') return;
+        const dir = url.searchParams.get('path');
+        if (dir === '/')
+          return respond({ path: dir, entries: [{ name: 'apps', path: '/apps', is_dir: true }] });
+        signal = options.signal;
+        return new Promise((_, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      },
     },
-  });
+  );
   try {
     const doc = app.w.document;
-    const values = [];
-    const proto = app.w.HTMLProgressElement.prototype;
-    const value = Object.getOwnPropertyDescriptor(proto, 'value');
-    Object.defineProperty(proto, 'value', {
-      ...value,
-      set(next) {
-        values.push(next);
-        value.set.call(this, next);
-      },
-    });
     const download = doc.querySelector('.file-row [aria-label="Download folder: apps"]');
     download.click();
     await until(() => signal && doc.querySelector('.files progress'), 'download started');
     assert.ok(download.disabled);
-    assert.equal(values[0], 0);
-    assert.ok(values.every(Number.isFinite));
+    assert.equal(doc.querySelector('.files progress').value, 0);
     doc.querySelector('.files progress + button').click();
-    await until(() => signal.aborted && !doc.querySelector('.files progress'), 'download cancelled');
+    await until(
+      () => signal.aborted && !doc.querySelector('.files progress'),
+      'download cancelled',
+    );
     assert.ok(!download.disabled);
     assert.deepEqual(app.errors, []);
   } finally {
@@ -808,9 +609,16 @@ test('Changing folders or preview targets cancels stale reads and ignores late r
   const device = {
     fetch({ path, url, options, respond }) {
       const dir = url.searchParams.get('path');
-      const list = (names) => respond({ path: dir, entries: names.map((name) => ({
-        name, path: `${dir === '/' ? '' : dir}/${name}`, is_dir: !name.includes('.'), size: 100,
-      })) });
+      const list = (names) =>
+        respond({
+          path: dir,
+          entries: names.map((name) => ({
+            name,
+            path: `${dir === '/' ? '' : dir}/${name}`,
+            is_dir: !name.includes('.'),
+            size: 100,
+          })),
+        });
       if (path === '/api/files' && dir === '/') return list(['first', 'second']);
       if (path === '/api/files' && dir === '/second') return list(['old.md', 'new.md']);
       if (dir === '/first' || path === '/files/second/old.md') {
@@ -828,16 +636,22 @@ test('Changing folders or preview targets cancels stale reads and ignores late r
     const doc = app.w.document;
     const row = (name) => doc.querySelector(`.file-entry-name[title="${name}"]`);
     row('first').click();
+    await delay(0);
     row('second').click();
     await until(() => row('old.md'), 'second folder');
     assert.ok(pending['/first'].signal.aborted);
     pending['/first'].resolve();
     row('old.md').click();
+    await delay(0);
     row('new.md').click();
+    await delay(0);
     const read = pending['/files/second/old.md'];
     assert.ok(read.signal.aborted);
     read.resolve();
-    await until(() => doc.querySelector('.file-preview pre')?.textContent === 'Original memory text', 'current preview');
+    await until(
+      () => doc.querySelector('.file-preview pre')?.textContent === 'Original memory text',
+      'current preview',
+    );
     assert.ok(row('new.md'));
     assert.ok(!row('stale'));
     assert.deepEqual(app.errors, []);
@@ -851,18 +665,23 @@ test('Mobile rows expose downloads and require Dev Mode and confirmation for del
   try {
     const doc = app.w.document;
     const remove = () => doc.querySelector('.file-row [aria-label="Delete: user.md"]');
-    const deletes = () => app.requests.filter((r) => r.path === '/api/files' && r.method === 'DELETE');
+    const deletes = () =>
+      app.requests.filter((r) => r.path === '/api/files' && r.method === 'DELETE');
     assert.ok(doc.querySelector('.file-row a[download="user.md"]'));
     assert.equal(remove(), null);
     doc.querySelector('.file-dev').click();
+    await delay(0);
     app.w.confirm = () => false;
     remove().click();
+    await delay(0);
     assert.equal(deletes().length, 0);
     app.w.confirm = () => true;
     remove().click();
+    await delay(0);
     await until(() => deletes().length && !doc.querySelector('.file-dev').disabled, 'deletion');
     assert.equal(new URLSearchParams(deletes()[0].search).get('path'), '/agent/profile/user.md');
     doc.querySelector('.file-dev').click();
+    await delay(0);
     assert.equal(remove(), null);
     assert.deepEqual(app.errors, []);
   } finally {
@@ -877,6 +696,7 @@ test('File editor preserves newer text and confirms before discarding it', async
     [...app.w.document.querySelectorAll('button')]
       .find((button) => button.textContent === 'Dev Mode')
       .click();
+    await delay(0);
     app.w.document.querySelector('.file-entry-name').click();
     await until(
       () => app.w.document.querySelector('.file-editor-input')?.value === 'Original memory text',
@@ -889,6 +709,7 @@ test('File editor preserves newer text and confirms before discarding it', async
       input.dispatchEvent(new app.w.Event('input', { bubbles: true }));
     };
     edit('Submitted file');
+    await delay(0);
     app.holdWrites(
       new Promise((resolve) => {
         release = resolve;
@@ -913,6 +734,7 @@ test('File editor preserves newer text and confirms before discarding it', async
     );
     app.w.confirm = () => false;
     app.w.document.querySelector('.file-editor-modal [aria-label="Close"]').click();
+    await delay(0);
     assert.equal(input.closest('dialog').open, true);
     app.w.confirm = () => true;
     app.w.document.querySelector('.file-editor-modal [aria-label="Close"]').click();
@@ -932,6 +754,7 @@ test('Single file upload displays progress and blocks concurrent writes', async 
     [...w.document.querySelectorAll('button')]
       .find((button) => button.textContent === 'Dev Mode')
       .click();
+    await delay(0);
     const fileInput = [...w.document.querySelectorAll('input[type="file"]')].find(
       (input) => !input.webkitdirectory,
     );
@@ -939,6 +762,7 @@ test('Single file upload displays progress and blocks concurrent writes', async 
     const file = new w.File(['0123456789'], 'demo.bin');
     Object.defineProperty(fileInput, 'files', { value: [file], configurable: true });
     fileInput.dispatchEvent(new w.Event('change', { bubbles: true }));
+    await delay(0);
     app.holdWrites(
       new Promise((resolve) => {
         release = resolve;
@@ -959,8 +783,13 @@ test('Single file upload displays progress and blocks concurrent writes', async 
       'upload progress cleared',
     );
     assert.equal(uploadBtn(), undefined);
-    await until(() => [...w.document.querySelectorAll('.file-tools button')]
-      .some((button) => button.textContent === 'Upload File' && !button.disabled), 'upload picker enabled');
+    await until(
+      () =>
+        [...w.document.querySelectorAll('.file-tools button')].some(
+          (button) => button.textContent === 'Upload File' && !button.disabled,
+        ),
+      'upload picker enabled',
+    );
     assert.match(w.document.body.textContent, /Upload completed/);
     assert.deepEqual(app.errors, []);
   } finally {
@@ -987,6 +816,7 @@ for (const page of ['llm', 'start']) {
       );
       assert.ok(key, 'API key field');
       edit(key, 'unsaved-key');
+      await delay(0);
       const writesBefore = app.requests.filter(
         (r) => r.path === '/api/config' && r.method === 'POST',
       ).length;
@@ -1001,8 +831,10 @@ for (const page of ['llm', 'start']) {
       input.focus();
       if (page === 'llm') {
         w.document.querySelector('.model-field button[aria-label="Choose a model"]').click();
+        await delay(0);
       } else {
         input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        await delay(0);
       }
       await until(
         () => w.document.querySelectorAll('.model-field [role="option"]').length === 2,
@@ -1025,6 +857,7 @@ for (const page of ['llm', 'start']) {
         'query does not save',
       );
       w.document.querySelector('.model-field [role="option"]').click();
+      await delay(0);
       assert.equal(input.value, 'model-a', 'clicking a suggestion updates the same field');
       edit(input, '-b');
       await until(
@@ -1032,9 +865,12 @@ for (const page of ['llm', 'start']) {
         'filtered candidates',
       );
       input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await delay(0);
       assert.equal(input.value, 'model-b', 'Enter selects the filtered candidate');
       edit(input, 'model-a');
+      await delay(0);
       input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await delay(0);
       assert.equal(input.value, 'model-a', 'closing the list preserves manual input');
       assert.equal(input.getAttribute('aria-expanded'), 'false');
       app.modelResponse(() => ({ status: 502, body: { error: 'unsupported' } }));
@@ -1084,6 +920,7 @@ test('Changing discovery credentials clears candidates and ignores an older resp
     await until(() => release, 'pending discovery');
     key.value = 'different-key';
     key.dispatchEvent(new w.Event('input', { bubbles: true }));
+    await delay(0);
     assert.equal(w.document.querySelectorAll('.model-field [role="option"]').length, 0);
     release({ models: ['stale-model'], truncated: false });
     await delay(80);
@@ -1118,10 +955,12 @@ test('Image generation section fetches and selects models through /api/llm/model
     );
     assert.ok(preset, 'DashScope preset button');
     preset.click();
+    await delay(0);
     const passwords = [...w.document.querySelectorAll('input[type="password"]')];
     assert.equal(passwords.length, 2, 'LLM and image generation API key fields');
     passwords[1].value = 'img-unsaved-key';
     passwords[1].dispatchEvent(new w.Event('input', { bubbles: true }));
+    await delay(0);
     app.modelResponse(() => ({
       models: ['z-image-turbo', 'wan2.7-image'],
       truncated: false,
@@ -1141,6 +980,7 @@ test('Image generation section fetches and selects models through /api/llm/model
       'image model suggestions',
     );
     imageField.querySelectorAll('[role="option"]')[1].click();
+    await delay(0);
     assert.equal(imageField.querySelector('input').value, 'z-image-turbo');
     assert.deepEqual(app.errors, []);
   } finally {
@@ -1155,6 +995,7 @@ test('Large file upload chunks by 32 KiB, retries transient failures and cleans 
     [...w.document.querySelectorAll('button')]
       .find((button) => button.textContent === 'Dev Mode')
       .click();
+    await delay(0);
     const fileInput = [...w.document.querySelectorAll('input[type="file"]')].find(
       (input) => !input.webkitdirectory,
     );
@@ -1177,6 +1018,7 @@ test('Large file upload chunks by 32 KiB, retries transient failures and cleans 
 
     Object.defineProperty(fileInput, 'files', { value: [file], configurable: true });
     fileInput.dispatchEvent(new w.Event('change', { bubbles: true }));
+    await delay(0);
     const uploadBtn = () =>
       [...w.document.querySelectorAll('button')].find((button) => button.textContent === 'Upload');
     uploadBtn().click();
@@ -1210,15 +1052,14 @@ test('Large file upload chunks by 32 KiB, retries transient failures and cleans 
     });
     Object.defineProperty(fileInput, 'files', { value: [file], configurable: true });
     fileInput.dispatchEvent(new w.Event('change', { bubbles: true }));
+    await delay(0);
     uploadBtn().click();
     await until(
       () => w.document.body.textContent.includes('Insufficient storage space'),
       'insufficient storage toast shown',
     );
     assert.ok(
-      app.requests.some(
-        (request) => request.path === '/api/files' && request.method === 'DELETE',
-      ),
+      app.requests.some((request) => request.path === '/api/files' && request.method === 'DELETE'),
       'partial upload cleaned up on failure',
     );
     assert.deepEqual(app.errors, []);
@@ -1245,11 +1086,19 @@ test('ConnectionOverlay opens only after 3 consecutive status poll failures', as
 
     refreshBtn().click();
     await delay(50);
-    assert.equal(w.document.querySelector('.connection-dialog'), null, '1st failure stays connected');
+    assert.equal(
+      w.document.querySelector('.connection-dialog'),
+      null,
+      '1st failure stays connected',
+    );
 
     refreshBtn().click();
     await delay(50);
-    assert.equal(w.document.querySelector('.connection-dialog'), null, '2nd failure stays connected');
+    assert.equal(
+      w.document.querySelector('.connection-dialog'),
+      null,
+      '2nd failure stays connected',
+    );
 
     refreshBtn().click();
     await until(
@@ -1262,6 +1111,122 @@ test('ConnectionOverlay opens only after 3 consecutive status poll failures', as
     await until(
       () => !w.document.querySelector('.connection-dialog'),
       'successful retry closes ConnectionOverlay',
+    );
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Deleting WeChat credentials on IM page clears its configuration', async () => {
+  const app = await setup(1440, 'im', undefined, {
+    wechat_token: 'wx-secret-token',
+    wechat_account_id: 'wx-account',
+  });
+  try {
+    const doc = app.w.document;
+    const clearButton = () =>
+      [...doc.querySelectorAll('button')].find(
+        (button) => button.textContent.trim() === 'Clear Config',
+      );
+    await until(clearButton, 'WeChat clear action available');
+    clearButton().click();
+    const save = () =>
+      [...doc.querySelectorAll('button')].find(
+        (button) => button.textContent.includes('Save Tab') && !button.disabled,
+      );
+    await until(save, 'clearing WeChat marks tab dirty');
+    save().click();
+    await until(() => app.values.wechat_token === '', 'WeChat token cleared');
+    assert.equal(app.values.wechat_account_id, '');
+    assert.deepEqual(app.errors, []);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Deleting the active top Web IM conversation selects the next remaining session', async () => {
+  const sessions = [
+    {
+      session: 'one',
+      title: 'First conversation',
+      source: 'web',
+      alias: '',
+      chat_id: '',
+      activity_order: 2,
+      reply_channel: 'web',
+      can_send: true,
+      run_state: 'idle',
+    },
+    {
+      session: 'two',
+      title: 'Second conversation',
+      source: 'web',
+      alias: '',
+      chat_id: '',
+      activity_order: 1,
+      reply_channel: 'web',
+      can_send: true,
+      run_state: 'idle',
+    },
+  ];
+  let deleted = false;
+  const app = await setup(1440, 'webim', undefined, {}, {
+    fetch({ path, options, respond }) {
+      if (path === '/api/webim/sessions') {
+        return respond({
+          items: deleted ? sessions.slice(1) : sessions,
+          has_more: false,
+          next_cursor: 0,
+          boot_id: 'ui-test',
+        });
+      }
+      if (path === '/api/webim/sessions/one' && options.method === 'DELETE') {
+        deleted = true;
+        return respond({ ok: true });
+      }
+      if (path === '/api/webim/sessions/two/messages') {
+        return respond({
+          messages: [{ seq: 1, role: 'assistant', text: 'Second thread' }],
+          total: 1,
+          revision: 1,
+          has_more: false,
+          next_before: 0,
+          run_state: 'idle',
+          boot_id: 'ui-test',
+        });
+      }
+    },
+  });
+  try {
+    const doc = app.w.document;
+    await until(
+      () => doc.querySelectorAll('.chat-session').length === 2,
+      'both conversations listed',
+    );
+    const loadsBeforeDelete = app.requests.filter(
+      (request) => request.path === '/api/webim/sessions/one/messages',
+    ).length;
+    doc.querySelector('.chat-session [aria-label="Conversation actions"]').click();
+    await until(
+      () => doc.querySelector('[role="menu"][aria-label="Conversation actions"]'),
+      'actions menu opened',
+    );
+    [...doc.querySelectorAll('[role="menuitem"]')]
+      .find((item) => item.textContent.trim() === 'Delete conversation')
+      .click();
+    await until(() => doc.querySelector('dialog[open]'), 'delete confirmation opened');
+    [...doc.querySelectorAll('dialog[open] button')]
+      .find((button) => button.textContent.trim() === 'Delete conversation')
+      .click();
+    await until(
+      () => doc.body.textContent.includes('Second thread'),
+      'switched to remaining conversation',
+    );
+    assert.equal(
+      app.requests.filter((request) => request.path === '/api/webim/sessions/one/messages').length,
+      loadsBeforeDelete,
+      'deleted session must not be re-selected or reloaded',
     );
     assert.deepEqual(app.errors, []);
   } finally {

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, onCleanup, onMount, Show, type Component } from 'solid-js';
+import { createEffect, createSignal, For, onSettled, Show, type Component } from 'solid-js';
 import { t, tf } from '../i18n';
 import { TabShell } from '../components/layout/TabShell';
 import { PageHeader } from '../components/ui/PageHeader';
@@ -80,24 +80,26 @@ export const StatusPage: Component<{ onRestartRequest: () => void }> = (props) =
   const [cpu, setCpu] = createSignal<CpuUsage | null>(null);
   let lastCpu: CpuCounters | undefined;
 
-  createEffect(() => {
-    const next = appStatus()?.cpu;
-    if (!next) {
-      lastCpu = undefined;
-      setCpu(null);
-      return;
-    }
-    if (lastCpu) setCpu(cpuUsage(lastCpu, next));
-    lastCpu = next;
-  });
+  createEffect(
+    () => appStatus()?.cpu,
+    (next) => {
+      if (!next) {
+        lastCpu = undefined;
+        setCpu(null);
+        return;
+      }
+      if (lastCpu) setCpu(cpuUsage(lastCpu, next));
+      lastCpu = next;
+    },
+  );
 
-  onMount(() => {
+  onSettled(() => {
     const poll = () => {
       if (!document.hidden) void reloadStatus().catch(() => undefined);
     };
     poll();
     const timer = window.setInterval(poll, LIVE_POLL_INTERVAL_MS);
-    onCleanup(() => window.clearInterval(timer));
+    return () => window.clearInterval(timer);
   });
 
   const reload = async () => {
@@ -218,7 +220,7 @@ export const StatusPage: Component<{ onRestartRequest: () => void }> = (props) =
                 <For each={[0, 1, 2, 3]}>
                   {(bar) => (
                     <span
-                      classList={{
+                      class={{
                         'status-cockpit__signal-bar': true,
                         'is-on': signalLevel() > bar,
                       }}

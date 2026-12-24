@@ -1,5 +1,5 @@
 import { Match, Show, Switch, type Component } from 'solid-js';
-import { Portal } from 'solid-js/web';
+import { Portal } from '@solidjs/web';
 import { t } from '../../i18n';
 import { Button } from '../ui/Button';
 import { Banner } from '../ui/Banner';

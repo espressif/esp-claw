@@ -1,5 +1,6 @@
-import { Show, createUniqueId, type JSX, type ParentComponent } from 'solid-js';
-import { X } from 'lucide-solid';
+import type { JSX } from '@solidjs/web';
+import { Show, createUniqueId, type ParentComponent } from 'solid-js';
+import { X } from './icons';
 import { t } from '../../i18n';
 import { DialogFrame } from './DialogFrame';
 

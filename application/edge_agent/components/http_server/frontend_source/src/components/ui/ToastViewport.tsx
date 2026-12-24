@@ -1,5 +1,5 @@
 import { For } from 'solid-js';
-import { Portal } from 'solid-js/web';
+import { Portal } from '@solidjs/web';
 import { dismissToast, toastList } from '../../state/toast';
 
 export function ToastViewport() {

@@ -9,8 +9,8 @@ import {
   Search,
   Trash2,
   Upload,
-} from 'lucide-solid';
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+} from '../components/ui/icons';
+import { createEffect, createMemo, createSignal, For, onCleanup, onSettled, Show } from 'solid-js';
 import {
   createFolder,
   deletePath,
@@ -121,11 +121,13 @@ export function FilesPage() {
     list.scrollTop = 0;
     void dirs.load(path);
   };
-  createEffect(() => {
-    void dirs.path();
-    crumbs.scrollLeft = crumbs.scrollWidth;
-  });
-  onMount(() => void dirs.load('/'));
+  createEffect(
+    () => dirs.path(),
+    () => {
+      crumbs.scrollLeft = crumbs.scrollWidth;
+    },
+  );
+  onSettled(() => void dirs.load('/'));
   onCleanup(() => download()?.abort());
 
   const select = (entry: FileEntry) => {
@@ -293,8 +295,7 @@ export function FilesPage() {
   const blocked = () => busy() || !!download() || !!dirs.pending();
   return (
     <section
-      class="files"
-      classList={{ 'file-writable': devMode() }}
+      class={['files', { 'file-writable': devMode() }]}
       onKeyDown={(event) => {
         if (event.key === 'Escape' && view() === 'preview' && !action()) clear();
       }}
@@ -344,7 +345,7 @@ export function FilesPage() {
         <button
           class="file-dev"
           role="switch"
-          aria-checked={devMode()}
+          aria-checked={devMode() ? 'true' : 'false'}
           disabled={busy()}
           onClick={toggleDev}
         >
@@ -455,7 +456,7 @@ export function FilesPage() {
             }
           >
             {(entry) => (
-              <div class="file-row" classList={{ 'file-active': selected() === entry }}>
+              <div class={['file-row', { 'file-active': selected() === entry }]}>
                 <button
                   class="file-entry-name"
                   title={entry.name}

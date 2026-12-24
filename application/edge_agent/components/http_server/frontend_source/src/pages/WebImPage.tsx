@@ -1,6 +1,6 @@
 import { Key } from '@solid-primitives/keyed';
 import { ExecutionTurn } from '../components/webim/ExecutionTurn';
-import { Show, createEffect, createSignal, onMount, onCleanup, type Component } from 'solid-js';
+import { Show, createEffect, createSignal, onSettled, type Component } from 'solid-js';
 import {
   ArrowLeft,
   ChevronDown,
@@ -9,7 +9,7 @@ import {
   MessagesSquare,
   PanelLeft,
   SquarePen,
-} from 'lucide-solid';
+} from '../components/ui/icons';
 import { createFolder, uploadFile, type WebImApproval, type WebImSession } from '../api/client';
 import { createWebChat } from '../state/webim';
 import { t } from '../i18n';
@@ -97,10 +97,14 @@ export const WebImPage: Component = () => {
     setMenu('');
     sessions.show();
   };
-  createEffect(() => {
-    if (!compact() && sessions.open()) sessions.close();
-  });
-  shell?.setHeader({
+  createEffect(
+    () => !compact() && sessions.open(),
+    (shouldClose) => {
+      if (shouldClose) sessions.close();
+    },
+  );
+  onSettled(() => {
+    shell?.setHeader({
     get title() {
       return sessions.open() ? t('chatSessions') : label(chat.session());
     },
@@ -130,7 +134,8 @@ export const WebImPage: Component = () => {
       );
     },
   });
-  onCleanup(() => shell?.setHeader(undefined));
+    return () => shell?.setHeader(undefined);
+  });
   const openDialog = (kind: 'rename' | 'delete', session: WebImSession) => {
     setDialog({ kind, session });
     setTitle(label(session));
@@ -171,7 +176,7 @@ export const WebImPage: Component = () => {
       target.value = '';
     }
   };
-  onMount(() => {
+  onSettled(() => {
     void chat.start();
     void loadMarkdownRuntime()
       .then(() => setMarkdown(true))
@@ -179,47 +184,60 @@ export const WebImPage: Component = () => {
         /* Plain text remains available offline. */
       });
   });
-  createEffect(() => {
-    const id = chat.active(),
-      revision = chat.noticeRevision(),
-      count = chat.thread().messages.length + chat.thread().notices.length + (chat.pendingMessage() ? 1 : 0) + (chat.thread().approval ? 1 : 0),
-      savedScroll = chat.thread().scroll;
-    const switched = renderedSession !== id;
-    const liveSize = chat
-      .thread()
-      .turns.reduce(
-        (sum, turn) =>
-          sum +
-          turn.items.reduce((n, item) => n + (item.type === 'text' ? item.text.length : 1), 0),
-        0,
-      );
-    const added = count > renderedCount || liveSize > renderedLiveSize || revision !== renderedRevision;
-    renderedSession = id;
-    renderedCount = count;
-    renderedRevision = revision;
-    renderedLiveSize = liveSize;
-    requestAnimationFrame(() => {
-      if (!messagesEl || chat.active() !== id || (compact() && sessions.open())) return;
-      if (switched) {
-        setReadingProcess(false);
-        messagesEl.scrollTop = savedScroll < 0 ? messagesEl.scrollHeight : savedScroll;
-        setNewMessages(false);
-      } else if (added && nearBottom && !readingProcess()) bottom();
-      else if (added) setNewMessages(true);
-    });
-  });
-  let listWasOpen = false;
-  createEffect(() => {
-    const open = compact() && sessions.open();
-    if (listWasOpen && !open)
+  createEffect(
+    () => {
+      const current = chat.thread();
+      return {
+        id: chat.active(),
+        revision: chat.noticeRevision(),
+        count:
+          current.messages.length +
+          current.notices.length +
+          (chat.pendingMessage() ? 1 : 0) +
+          (current.approval ? 1 : 0),
+        liveSize: current.turns.reduce(
+          (sum, turn) =>
+            sum +
+            turn.items.reduce((n, item) => n + (item.type === 'text' ? item.text.length : 1), 0),
+          0,
+        ),
+      };
+    },
+    ({ id, revision, count, liveSize }) => {
+      const switched = renderedSession !== id;
+      const savedScroll = chat.thread().scroll;
+      const added =
+        count > renderedCount || liveSize > renderedLiveSize || revision !== renderedRevision;
+      renderedSession = id;
+      renderedCount = count;
+      renderedRevision = revision;
+      renderedLiveSize = liveSize;
       requestAnimationFrame(() => {
-        if (messagesEl) {
-          const saved = chat.thread().scroll;
-          messagesEl.scrollTop = saved < 0 ? messagesEl.scrollHeight : saved;
-        }
+        if (!messagesEl || chat.active() !== id || (compact() && sessions.open())) return;
+        if (switched) {
+          setReadingProcess(false);
+          messagesEl.scrollTop = savedScroll < 0 ? messagesEl.scrollHeight : savedScroll;
+          setNewMessages(false);
+        } else if (added && nearBottom && !readingProcess()) bottom();
+        else if (added) setNewMessages(true);
       });
-    listWasOpen = open;
-  });
+    },
+  );
+  let listWasOpen = false;
+  createEffect(
+    () => compact() && sessions.open(),
+    (open) => {
+      if (listWasOpen && !open) {
+        requestAnimationFrame(() => {
+          if (messagesEl) {
+            const saved = chat.thread().scroll;
+            messagesEl.scrollTop = saved < 0 ? messagesEl.scrollHeight : saved;
+          }
+        });
+      }
+      listWasOpen = open;
+    },
+  );
   const older = async () => {
     if (!messagesEl) return;
     const id = chat.active(),

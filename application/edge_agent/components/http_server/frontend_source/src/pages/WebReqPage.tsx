@@ -51,7 +51,7 @@ export const WebReqPage: Component<{ onRestartRequest: () => void }> = (props) =
       <div class="divide-y divide-[var(--color-border-subtle)] mt-2">
         <StaticConfigBlock title={t('sectionWebReqSearch') as string}>
           <div class="grid gap-3 sm:grid-cols-2 pt-2">
-            <SearchFields form={tab.form} onChange={(field, value) => tab.setForm(field, value)} />
+            <SearchFields form={tab.form} onChange={(field, value) => tab.setForm((draft) => { draft[field] = value; })} />
           </div>
         </StaticConfigBlock>
         <StaticConfigBlock title={t('sectionWebReqNetwork') as string}>
@@ -61,7 +61,7 @@ export const WebReqPage: Component<{ onRestartRequest: () => void }> = (props) =
               label={t('webreqHttpAllowlist')}
               placeholder={t('webreqHttpAllowlistPlaceholder') as string}
               value={tab.form.search_http_allowlist}
-              onInput={(event) => tab.setForm('search_http_allowlist', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.search_http_allowlist = event.currentTarget.value; })}
             />
           </div>
           <p class="text-[0.78rem] text-[var(--color-text-muted)] m-0 pt-3">

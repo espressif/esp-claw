@@ -1,5 +1,4 @@
-import { createSignal, For, onMount, Show, type Component } from 'solid-js';
-import { createStore } from 'solid-js/store';
+import { createSignal, createStore, For, onSettled, Show, type Component } from 'solid-js';
 import {
   createSchedule,
   fetchRules,
@@ -64,7 +63,7 @@ export const TaskWizard: Component<Props> = (props) => {
   const messageMode = () => draft.mode !== 'run_script';
   const scriptPlaceholder = () => `${appStatus()?.storage_base_path ?? ''}/scripts/task.lua`;
 
-  onMount(() => {
+  onSettled(() => {
     fetchWebimSessions('all')
       .then((page) => setSessions(page.items.filter((item) => item.source !== 'local' && item.chat_id)))
       .catch(() => undefined);
@@ -110,14 +109,14 @@ export const TaskWizard: Component<Props> = (props) => {
               <button
                 type="button"
                 role="radio"
-                aria-checked={draft.mode === mode.id}
+                aria-checked={draft.mode === mode.id ? 'true' : 'false'}
                 class={[
                   'rounded-[var(--radius-md)] border px-3 py-2.5 text-left transition',
                   draft.mode === mode.id
                     ? 'border-[var(--color-accent-soft)] bg-[var(--color-accent)]/10'
                     : 'border-[var(--color-border-subtle)] hover:bg-white/[0.03]',
                 ].join(' ')}
-                onClick={() => setDraft('mode', mode.id)}
+                onClick={() => setDraft((draft) => { draft.mode = mode.id; })}
               >
                 <span class="block text-[0.85rem] font-semibold text-[var(--color-text-primary)]">{t(mode.title)}</span>
                 <span class="block mt-1 text-[0.72rem] leading-snug text-[var(--color-text-muted)]">
@@ -133,14 +132,14 @@ export const TaskWizard: Component<Props> = (props) => {
             hint={t('autoTaskIdHint')}
             value={draft.schedule.id}
             placeholder="drink_water"
-            onInput={(event) => setDraft('schedule', 'id', event.currentTarget.value.trim())}
+            onInput={(event) => setDraft((draft) => { draft.schedule.id = event.currentTarget.value.trim(); })}
           />
           <Show when={!messageMode()}>
             <TextInput
               label={t('autoScheduleText')}
               hint={t('autoScheduleTextHint')}
               value={draft.text}
-              onInput={(event) => setDraft('text', event.currentTarget.value)}
+              onInput={(event) => setDraft((draft) => { draft.text = event.currentTarget.value; })}
             />
           </Show>
           <Show when={messageMode()}>
@@ -149,7 +148,7 @@ export const TaskWizard: Component<Props> = (props) => {
               label={draft.mode === 'wake_agent' ? t('autoTaskPrompt') : t('autoTaskMessage')}
               inputClass="min-h-[72px] font-sans"
               value={draft.text}
-              onInput={(event) => setDraft('text', event.currentTarget.value)}
+              onInput={(event) => setDraft((draft) => { draft.text = event.currentTarget.value; })}
             />
             <Show when={sessions().length}>
               <SelectInput
@@ -158,7 +157,12 @@ export const TaskWizard: Component<Props> = (props) => {
                 value=""
                 onChange={(event) => {
                   const [channel, chatId] = event.currentTarget.value.split(SESSION_SEPARATOR);
-                  if (channel && chatId) setDraft({ channel, chat_id: chatId });
+                  if (channel && chatId) {
+                    setDraft((state) => {
+                      state.channel = channel;
+                      state.chat_id = chatId;
+                    });
+                  }
                 }}
               >
                 <option value="">{t('autoTaskPickSessionPlaceholder')}</option>
@@ -176,13 +180,13 @@ export const TaskWizard: Component<Props> = (props) => {
               list="automation-im-channels"
               value={draft.channel}
               placeholder="feishu"
-              onInput={(event) => setDraft('channel', event.currentTarget.value.trim())}
+              onInput={(event) => setDraft((draft) => { draft.channel = event.currentTarget.value.trim(); })}
             />
             <TextInput
               label="chat_id"
               value={draft.chat_id}
               hint={t('autoTaskChatIdHint')}
-              onInput={(event) => setDraft('chat_id', event.currentTarget.value.trim())}
+              onInput={(event) => setDraft((draft) => { draft.chat_id = event.currentTarget.value.trim(); })}
             />
             <datalist id="automation-im-channels">
               <For each={IM_CHANNELS}>{(channel) => <option value={channel} />}</For>
@@ -196,18 +200,18 @@ export const TaskWizard: Component<Props> = (props) => {
               value={draft.script_path}
               placeholder={scriptPlaceholder()}
               inputClass="font-mono"
-              onInput={(event) => setDraft('script_path', event.currentTarget.value.trim())}
+              onInput={(event) => setDraft((draft) => { draft.script_path = event.currentTarget.value.trim(); })}
             />
             <TextArea
               full
               label={t('autoTaskScriptArgs')}
               inputClass="min-h-[72px]"
               value={draft.script_args}
-              onInput={(event) => setDraft('script_args', event.currentTarget.value)}
+              onInput={(event) => setDraft((draft) => { draft.script_args = event.currentTarget.value; })}
             />
           </Show>
         </div>
-        <ScheduleTimingFields item={draft.schedule} onChange={(patch) => setDraft('schedule', patch)} />
+        <ScheduleTimingFields item={draft.schedule} onChange={(patch) => setDraft((draft) => { Object.assign(draft.schedule, patch); })} />
         <div class="rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-white/[0.02] px-4 py-3 text-[0.8rem] text-[var(--color-text-secondary)] space-y-1.5">
           <div class="font-semibold text-[var(--color-text-primary)]">{t('autoTaskPreview')}</div>
           <div class="flex flex-wrap items-center gap-1.5">

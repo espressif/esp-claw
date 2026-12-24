@@ -1,6 +1,13 @@
-import { Pause, Pencil, Play, Plus, RefreshCw, Trash2, WandSparkles, Zap } from 'lucide-solid';
-import { createSignal, For, onCleanup, onMount, Show, type Component } from 'solid-js';
-import { createStore, reconcile } from 'solid-js/store';
+import { Pause, Pencil, Play, Plus, RefreshCw, Trash2, WandSparkles, Zap } from '../components/ui/icons';
+import {
+  createSignal,
+  createStore,
+  For,
+  onSettled,
+  reconcile,
+  Show,
+  type Component,
+} from 'solid-js';
 import {
   deleteSchedule,
   fetchRules,
@@ -57,7 +64,7 @@ export const SchedulesPage: Component = () => {
         routerAvailable() ? fetchRules().catch(() => null) : Promise.resolve(null),
       ]);
       setList({ enabled: schedules.enabled, now_ms: schedules.now_ms });
-      setItems(reconcile(schedules.items, { key: 'id' }));
+      setItems(reconcile(schedules.items, 'id'));
       setRules(ruleDoc?.rules ?? null);
       setError(null);
     } catch (err) {
@@ -65,12 +72,12 @@ export const SchedulesPage: Component = () => {
     }
   };
 
-  onMount(() => {
+  onSettled(() => {
     void load();
     const timer = window.setInterval(() => {
       if (!document.hidden && idle()) void load();
     }, POLL_INTERVAL_MS);
-    onCleanup(() => window.clearInterval(timer));
+    return () => window.clearInterval(timer);
   });
 
   const act = async (item: ScheduleState, action: ScheduleAction) => {

@@ -1,4 +1,5 @@
-import { Show, type Component, type JSX } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { Show, type Component } from 'solid-js';
 import { t } from '../../i18n';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { appStatus, deviceConnected } from '../../state/config';

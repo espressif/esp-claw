@@ -1,5 +1,5 @@
-import { createSignal, createUniqueId, onCleanup, onMount, Show, type Component } from 'solid-js';
-import { LoaderCircle, WifiOff } from 'lucide-solid';
+import { createSignal, createUniqueId, onSettled, Show, type Component } from 'solid-js';
+import { LoaderCircle, WifiOff } from '../ui/icons';
 import { t } from '../../i18n';
 import { appStatus, reloadStatus } from '../../state/config';
 import { Button } from '../ui/Button';
@@ -11,8 +11,12 @@ export const ConnectionOverlay: Component = () => {
   const [retrying, setRetrying] = createSignal(false);
 
   // Native modal focus handling also prevents keyboard access to stale settings.
-  onMount(() => dialog.showModal());
-  onCleanup(() => dialog.close());
+  onSettled(() => {
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  });
 
   const retry = async () => {
     setRetrying(true);

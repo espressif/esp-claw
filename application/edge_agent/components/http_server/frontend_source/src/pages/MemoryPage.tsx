@@ -1,13 +1,12 @@
 import {
   createEffect,
   createSignal,
+  createStore,
   For,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
   type Component,
 } from 'solid-js';
-import { createStore } from 'solid-js/store';
 import { t, tf } from '../i18n';
 import {
   ApiError,
@@ -97,15 +96,18 @@ export const MemoryPage: Component = () => {
   const isDirty = () =>
     PROFILE_FILES.some((file) => state[file.path]!.current !== state[file.path]!.baseline);
 
-  createEffect(() => {
-    markDirty('memory', isDirty());
+  createEffect(isDirty, (dirty) => {
+    markDirty('memory', dirty);
   });
 
-  onCleanup(() => markDirty('memory', false));
+  onSettled(() => () => markDirty('memory', false));
 
   const loadLongTerm = async () => {
     if (longTerm.loading) return;
-    setLongTerm({ loading: true, error: null });
+    setLongTerm((draft) => {
+      draft.loading = true;
+      draft.error = null;
+    });
     try {
       const groups: MemoryGroup[] = [
         {
@@ -118,9 +120,15 @@ export const MemoryPage: Component = () => {
         const journal = `${LONG_TERM_AGENT_DIR}/${entry.name}/${LONG_TERM_JOURNAL_FILE}`;
         groups.push({ scope: entry.name, items: await readJournal(journal) });
       }
-      setLongTerm({ text: formatMemoryGroups(groups), loading: false });
+      setLongTerm((draft) => {
+        draft.text = formatMemoryGroups(groups);
+        draft.loading = false;
+      });
     } catch (err) {
-      setLongTerm({ error: (err as Error).message, loading: false });
+      setLongTerm((draft) => {
+        draft.error = (err as Error).message;
+        draft.loading = false;
+      });
     }
   };
 
@@ -134,7 +142,9 @@ export const MemoryPage: Component = () => {
       for (const file of PROFILE_FILES) {
         const fileName = file.path.split('/').pop()!;
         const content = names.has(fileName) ? (await fetchFileContent(file.path)).content : '';
-        setState(file.path, { baseline: content, current: content, error: null });
+        setState((draft) => {
+          Object.assign(draft[file.path]!, { baseline: content, current: content, error: null });
+        });
       }
       await loadLongTerm();
     } catch (err) {
@@ -148,14 +158,25 @@ export const MemoryPage: Component = () => {
     if (saving() || refreshing() || state[path]!.loading) return;
     if (state[path]!.current !== state[path]!.baseline && !window.confirm(t('unsavedConfirmLeave')))
       return;
-    setState(path, 'loading', true);
-    setState(path, 'error', null);
+    setState((draft) => {
+      draft[path]!.loading = true;
+      draft[path]!.error = null;
+    });
     try {
       const { content } = await fetchFileContent(path, { allowMissing: true });
-      setState(path, { baseline: content, current: content, loading: false, error: null });
+      setState((draft) => {
+        Object.assign(draft[path]!, {
+          baseline: content,
+          current: content,
+          loading: false,
+          error: null,
+        });
+      });
     } catch (err) {
-      setState(path, 'error', (err as Error).message);
-      setState(path, 'loading', false);
+      setState((draft) => {
+        draft[path]!.error = (err as Error).message;
+        draft[path]!.loading = false;
+      });
     }
   };
 
@@ -163,22 +184,24 @@ export const MemoryPage: Component = () => {
     const content = state[path]!.current;
     if (byteLength(content) > PROFILE_MAX_BYTES) {
       const message = tf('memoryTooLarge', { max: PROFILE_MAX_BYTES }) as string;
-      setState(path, 'error', message);
+      setState((draft) => { draft[path]!.error = message; });
       pushToast(message, 'error');
       return false;
     }
-    setState(path, 'saving', true);
-    setState(path, 'error', null);
+    setState((draft) => {
+      draft[path]!.saving = true;
+      draft[path]!.error = null;
+    });
     try {
       await saveFileContent(path, content);
-      setState(path, 'baseline', content);
+      setState((draft) => { draft[path]!.baseline = content; });
       return true;
     } catch (err) {
-      setState(path, 'error', (err as Error).message);
+      setState((draft) => { draft[path]!.error = (err as Error).message; });
       pushToast((err as Error).message, 'error');
       return false;
     } finally {
-      setState(path, 'saving', false);
+      setState((draft) => { draft[path]!.saving = false; });
     }
   };
 
@@ -191,10 +214,12 @@ export const MemoryPage: Component = () => {
     pushToast(t('fileEditorSaved'), 'success');
   };
   const discardAll = () => {
-    for (const file of PROFILE_FILES) setState(file.path, 'current', state[file.path]!.baseline);
+    setState((draft) => {
+      for (const file of PROFILE_FILES) draft[file.path]!.current = draft[file.path]!.baseline;
+    });
   };
 
-  onMount(() => void loadAll());
+  onSettled(() => void loadAll());
 
   const editorClass =
     'memory-editor w-full min-h-[220px] rounded-[var(--radius-md)] border border-[var(--color-border-subtle)] bg-[var(--color-bg-input)] p-3 text-[0.88rem] leading-6 font-mono text-[var(--color-text-primary)] focus:outline-none focus:border-[rgba(232,54,45,0.4)]';
@@ -293,7 +318,7 @@ export const MemoryPage: Component = () => {
                     disabled={refreshing() || data().loading}
                     class={editorClass}
                     value={data().current}
-                    onInput={(event) => setState(file.path, 'current', event.currentTarget.value)}
+                    onInput={(event) => setState((draft) => { draft[file.path]!.current = event.currentTarget.value; })}
                   />
                 </div>
               </CollapsibleConfigBlock>

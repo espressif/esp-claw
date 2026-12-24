@@ -1,4 +1,5 @@
-import { createSignal, createUniqueId, For, onCleanup, Show, type Component, type JSX } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { createSignal, createUniqueId, For, onSettled, Show, type Component } from 'solid-js';
 import type { Rule, ScheduleItem, ScheduleStatus } from '../../api/automation';
 import { t } from '../../i18n';
 import { routedRules } from '../../state/automation';
@@ -85,7 +86,7 @@ export const JsonField: Component<JsonFieldProps> = (props) => {
   const id = createUniqueId();
   const [text, setText] = createSignal(JSON.stringify(props.value ?? {}, null, 2));
   const [error, setError] = createSignal(false);
-  onCleanup(() => props.track(id, true));
+  onSettled(() => () => props.track(id, true));
   const update = (next: string) => {
     setText(next);
     try {

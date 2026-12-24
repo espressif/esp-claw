@@ -1,16 +1,15 @@
+import type { JSX } from '@solidjs/web';
 import { componentAvailable } from '../state/config';
 import { ConfigApplyStatus } from '../components/ui/ConfigApplyStatus';
 import {
-  batch,
   createEffect,
   createSignal,
   onCleanup,
   Show,
   type Component,
-  type JSX,
   type Setter,
+  type StoreSetter,
 } from 'solid-js';
-import { type SetStoreFunction } from 'solid-js/store';
 import { generate } from 'lean-qr';
 import { t } from '../i18n';
 import type { AppConfig, WechatLoginStatus } from '../api/client';
@@ -84,8 +83,8 @@ const PlatformRow: Component<PlatformRowProps> = (props) => (
       class={[ROW_CLASS, 'cursor-pointer'].join(' ')}
       onClick={props.onToggle}
       role="button"
-      aria-expanded={props.open}
-      tabIndex={0}
+      aria-expanded={props.open ? 'true' : 'false'}
+      tabindex={0}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
@@ -141,7 +140,7 @@ const PlatformRow: Component<PlatformRowProps> = (props) => (
 
 type WechatConfigProps = {
   form: ImForm;
-  setForm: SetStoreFunction<ImForm>;
+  setForm: StoreSetter<ImForm>;
   onLoginComplete: (data: WechatLoginStatus) => void;
 };
 
@@ -163,7 +162,7 @@ const WechatConfig: Component<WechatConfigProps> = (props) => {
         type="button"
         class="flex items-center gap-1.5 text-[0.82rem] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors w-fit"
         onClick={() => setShowAdvanced((v) => !v)}
-        aria-expanded={showAdvanced()}
+        aria-expanded={showAdvanced() ? 'true' : 'false'}
       >
         <ChevronIcon open={showAdvanced()} />
         <span>{t('imAdvancedSettings')}</span>
@@ -175,25 +174,25 @@ const WechatConfig: Component<WechatConfigProps> = (props) => {
             type="password"
             label={t('wechatToken')}
             value={props.form.wechat_token}
-            onInput={(e) => props.setForm('wechat_token', e.currentTarget.value)}
+            onInput={(e) => props.setForm((draft) => { draft.wechat_token = e.currentTarget.value; })}
           />
           <TextInput
             label={t('wechatAccountId')}
             placeholder={t('wechatAccountIdPlaceholder') as string}
             value={props.form.wechat_account_id}
-            onInput={(e) => props.setForm('wechat_account_id', e.currentTarget.value)}
+            onInput={(e) => props.setForm((draft) => { draft.wechat_account_id = e.currentTarget.value; })}
           />
           <TextInput
             label={t('wechatBaseUrl')}
             placeholder={t('wechatBaseUrlPlaceholder') as string}
             value={props.form.wechat_base_url}
-            readOnly
+            readonly
           />
           <TextInput
             label={t('wechatCdnBaseUrl')}
             placeholder={t('wechatCdnBaseUrlPlaceholder') as string}
             value={props.form.wechat_cdn_base_url}
-            readOnly
+            readonly
           />
         </div>
       </Show>
@@ -383,17 +382,23 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
   type Channel = 'telegram' | 'qq' | 'feishu' | 'wechat';
   const channelEnabled = (channel: Channel) => tab.form[`${channel}_enabled`] === 'true';
   const toggleChannel = (channel: Channel, enabled: boolean) =>
-    tab.setForm(`${channel}_enabled`, enabled ? 'true' : 'false');
+    tab.setForm((draft) => { draft[`${channel}_enabled`] = enabled ? 'true' : 'false'; });
 
   // Fill after loading so repaired URLs remain part of the save patch.
-  createEffect(() => {
-    if (tab.loading() || tab.error()) return;
-    batch(() => {
-      if (!tab.form.wechat_base_url.trim()) tab.setForm('wechat_base_url', WECHAT_DEFAULT_BASE_URL);
-      if (!tab.form.wechat_cdn_base_url.trim())
-        tab.setForm('wechat_cdn_base_url', WECHAT_DEFAULT_CDN_BASE_URL);
-    });
-  });
+  createEffect(
+    () => ({
+      ready: !tab.loading() && !tab.error(),
+      baseEmpty: !tab.form.wechat_base_url.trim(),
+      cdnEmpty: !tab.form.wechat_cdn_base_url.trim(),
+    }),
+    ({ ready, baseEmpty, cdnEmpty }) => {
+      if (!ready || (!baseEmpty && !cdnEmpty)) return;
+      tab.setForm((draft) => {
+        if (baseEmpty) draft.wechat_base_url = WECHAT_DEFAULT_BASE_URL;
+        if (cdnEmpty) draft.wechat_cdn_base_url = WECHAT_DEFAULT_CDN_BASE_URL;
+      });
+    },
+  );
 
   /* Per-platform open state */
   const [openSet, setOpenSet] = createSignal(new Set<string>());
@@ -427,16 +432,15 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
     close(id);
   };
 
-  const setField = (key: keyof ImForm, value: string) => tab.setForm(key as any, value);
+  const setField = (key: keyof ImForm, value: string) => tab.setForm((draft) => { draft[key] = value; });
 
   /* WeChat QR login completed → populate form fields, panel is already open */
   const onWechatLoginComplete = (data: WechatLoginStatus) => {
-    batch(() => {
-      if (data.token) tab.setForm('wechat_token', data.token);
-      tab.setForm('wechat_base_url', data.base_url?.trim() || WECHAT_DEFAULT_BASE_URL);
-      if (!tab.form.wechat_cdn_base_url.trim())
-        tab.setForm('wechat_cdn_base_url', WECHAT_DEFAULT_CDN_BASE_URL);
-      if (data.account_id) tab.setForm('wechat_account_id', data.account_id);
+    tab.setForm((draft) => {
+      if (data.token) draft.wechat_token = data.token;
+      draft.wechat_base_url = data.base_url?.trim() || WECHAT_DEFAULT_BASE_URL;
+      if (!draft.wechat_cdn_base_url.trim()) draft.wechat_cdn_base_url = WECHAT_DEFAULT_CDN_BASE_URL;
+      if (data.account_id) draft.wechat_account_id = data.account_id;
     });
     pushToast(t('imWechatCredsFilled') as string, 'info', 6000);
   };
@@ -460,13 +464,13 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
             configured={isWechatConfigured()}
             open={isOpen('wechat')}
             onToggle={() => toggle('wechat')}
-            onDelete={() =>
-              batch(() => {
-                clearPlatform('wechat', ['wechat_token', 'wechat_account_id'], setField);
-                tab.setForm('wechat_base_url', WECHAT_DEFAULT_BASE_URL);
-                tab.setForm('wechat_cdn_base_url', WECHAT_DEFAULT_CDN_BASE_URL);
-              })
-            }
+            onDelete={() => {
+              clearPlatform('wechat', ['wechat_token', 'wechat_account_id'], setField);
+              tab.setForm((draft) => {
+                draft.wechat_base_url = WECHAT_DEFAULT_BASE_URL;
+                draft.wechat_cdn_base_url = WECHAT_DEFAULT_CDN_BASE_URL;
+              });
+            }}
           >
             <div class="pb-4">
               <Switch
@@ -503,18 +507,18 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
               <TextInput
                 label={t('qqAppId')}
                 value={tab.form.qq_app_id}
-                onInput={(e) => tab.setForm('qq_app_id', e.currentTarget.value)}
+                onInput={(e) => tab.setForm((draft) => { draft.qq_app_id = e.currentTarget.value; })}
               />
               <TextInput
                 type="password"
                 label={t('qqAppSecret')}
                 value={tab.form.qq_app_secret}
-                onInput={(e) => tab.setForm('qq_app_secret', e.currentTarget.value)}
+                onInput={(e) => tab.setForm((draft) => { draft.qq_app_secret = e.currentTarget.value; })}
               />
               <SelectInput
                 label={t('qqMsgType')}
                 value={tab.form.qq_msg_type}
-                onChange={(e) => tab.setForm('qq_msg_type', e.currentTarget.value)}
+                onChange={(e) => tab.setForm((draft) => { draft.qq_msg_type = e.currentTarget.value; })}
               >
                 <option value="0">{t('qqMsgTypePlain')}</option>
                 <option value="2">{t('qqMsgTypeMarkdown')}</option>
@@ -545,13 +549,13 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
               <TextInput
                 label={t('feishuAppId')}
                 value={tab.form.feishu_app_id}
-                onInput={(e) => tab.setForm('feishu_app_id', e.currentTarget.value)}
+                onInput={(e) => tab.setForm((draft) => { draft.feishu_app_id = e.currentTarget.value; })}
               />
               <TextInput
                 type="password"
                 label={t('feishuAppSecret')}
                 value={tab.form.feishu_app_secret}
-                onInput={(e) => tab.setForm('feishu_app_secret', e.currentTarget.value)}
+                onInput={(e) => tab.setForm((draft) => { draft.feishu_app_secret = e.currentTarget.value; })}
               />
             </div>
           </PlatformRow>
@@ -579,7 +583,7 @@ export const ImPage: Component<{ onRestartRequest: () => void }> = (props) => {
                 type="password"
                 label={t('tgBotToken')}
                 value={tab.form.tg_bot_token}
-                onInput={(e) => tab.setForm('tg_bot_token', e.currentTarget.value)}
+                onInput={(e) => tab.setForm((draft) => { draft.tg_bot_token = e.currentTarget.value; })}
               />
             </div>
           </PlatformRow>

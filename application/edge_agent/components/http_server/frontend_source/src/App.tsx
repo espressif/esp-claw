@@ -2,12 +2,11 @@ import {
   createEffect,
   createSignal,
   lazy,
-  onCleanup,
-  onMount,
+  Loading,
+  onSettled,
   Show,
-  Suspense,
+  type Component,
 } from 'solid-js';
-import type { Component } from 'solid-js';
 
 import { fetchStatus, restartDevice } from './api/client';
 import { Layout } from './components/layout/Layout';
@@ -118,7 +117,7 @@ const App: Component = () => {
     setCurrentTab(next);
   };
 
-  onMount(() => {
+  onSettled(() => {
     window.addEventListener('hashchange', onHashChange);
     const poll = () => {
       if (!document.hidden) void reloadStatus().catch(() => undefined);
@@ -126,20 +125,20 @@ const App: Component = () => {
     poll();
     const timer = window.setInterval(poll, 5000);
     document.addEventListener('visibilitychange', poll);
-    onCleanup(() => {
+    return () => {
+      clearRestartFlow();
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', poll);
-    });
+      window.removeEventListener('hashchange', onHashChange);
+    };
   });
 
-  onCleanup(() => {
-    clearRestartFlow();
-    window.removeEventListener('hashchange', onHashChange);
-  });
-
-  createEffect(() => {
-    window.location.hash = '#' + currentTab();
-  });
+  createEffect(
+    () => currentTab(),
+    (tab) => {
+      window.location.hash = '#' + tab;
+    },
+  );
 
   const handleSelectTab = (next: TabId) => {
     setCurrentTab(next);
@@ -257,7 +256,7 @@ const App: Component = () => {
                 when={currentTab() === 'start'}
                 fallback={
                   <Layout currentTab={currentTab() as TabId} onSelectTab={handleSelectTab}>
-                    <Suspense
+                    <Loading
                       fallback={
                         <div class="p-6 text-[var(--color-text-muted)]">{t('statusLoading')}</div>
                       }
@@ -311,11 +310,11 @@ const App: Component = () => {
                       <Show when={currentTab() === 'files'}>
                         <FilesPage />
                       </Show>
-                    </Suspense>
+                    </Loading>
                   </Layout>
                 }
               >
-                <Suspense
+                <Loading
                   fallback={
                     <div class="p-6 text-[var(--color-text-muted)]">{t('statusLoading')}</div>
                   }
@@ -323,7 +322,7 @@ const App: Component = () => {
                   <SetupWizardPage
                     onRestartRequest={(targetTab) => void handleRestartRequest({ targetTab })}
                   />
-                </Suspense>
+                </Loading>
               </Show>
             </fieldset>
           )}

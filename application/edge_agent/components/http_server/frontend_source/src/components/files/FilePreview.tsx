@@ -1,4 +1,4 @@
-import { HardDriveDownload, X } from 'lucide-solid';
+import { HardDriveDownload, X } from '../ui/icons';
 import { createEffect, createSignal, onCleanup, Show } from 'solid-js';
 import { fetchFileContent, fileUrl, saveFileContent, type FileEntry } from '../../api/client';
 import { t } from '../../i18n';
@@ -48,11 +48,17 @@ export function FilePreview(props: {
       setLoading(false);
     }
   };
-  createEffect(() => {
-    if (!text || baseline() !== undefined || loading() || error()) return;
-    if (props.view === 'editor' || (props.view === 'preview' && entry.size <= AUTO_PREVIEW_BYTES))
-      void read();
-  });
+  createEffect(
+    () =>
+      text &&
+      baseline() === undefined &&
+      !loading() &&
+      !error() &&
+      (props.view === 'editor' || (props.view === 'preview' && entry.size <= AUTO_PREVIEW_BYTES)),
+    (shouldRead) => {
+      if (shouldRead) void read();
+    },
+  );
 
   const save = async () => {
     if (!props.writable || !dirty() || saving() || loading()) return;

@@ -5,6 +5,7 @@
   "description": "SolidJS-based web UI for ESP-Claw device settings",
   "license": "Apache-2.0",
   "type": "module",
+  "packageManager": "pnpm@12.30.1",
   "scripts": {
     "start": "vite",
     "dev": "vite",
@@ -16,22 +17,22 @@
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
-    "@kobalte/core": "^0.13.12",
-    "@solid-primitives/i18n": "^2.2.1",
-    "@solid-primitives/keyed": "^1.5.3",
-    "lean-qr": "^2.7.2",
-    "lucide-solid": "^1.27.0",
-    "solid-js": "^1.9.14"
+    "@solid-primitives/i18n": "^3.0.1",
+    "@solid-primitives/keyed": "^3.0.2",
+    "@solidjs/web": "^2.0.6",
+    "lean-qr": "^2.7.4",
+    "lucide": "^1.96.0",
+    "solid-js": "^2.0.6"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.3",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@tailwindcss/vite": "^4.3.5",
     "happy-dom": "^21.0.4",
-    "oxfmt": "^0.60.0",
-    "tailwindcss": "^4.3.3",
-    "typescript": "^6.0.3",
-    "vite": "^8.1.5",
-    "vite-plugin-compression2": "^2.5.3",
-    "vite-plugin-singlefile": "^2.3.3",
-    "vite-plugin-solid": "^2.11.13"
+    "oxfmt": "^0.84.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vite-plugin-compression2": "^2.5.4",
+    "vite-plugin-singlefile": "^2.3.4"
   }
 }

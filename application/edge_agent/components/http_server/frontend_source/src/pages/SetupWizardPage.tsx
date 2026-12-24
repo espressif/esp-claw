@@ -2,16 +2,15 @@ import { ModelField } from '../components/system/ModelField';
 import {
   For,
   Show,
-  batch,
   createMemo,
   createSignal,
+  createStore,
   Match,
   onCleanup,
-  onMount,
+  onSettled,
   Switch,
   type Component,
 } from 'solid-js';
-import { createStore } from 'solid-js/store';
 import {
   isAdvancedProvider,
   llmFromConfig,
@@ -237,7 +236,7 @@ const WechatWizardPanel: Component<{
     }
   };
 
-  onMount(() => {
+  onSettled(() => {
     void poll();
   });
 
@@ -353,7 +352,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
   let imBaseline: Partial<AppConfig> = {};
   let searchBaseline: Partial<AppConfig> = {};
 
-  onMount(async () => {
+  onSettled(() => { void (async () => {
     setLoading(true);
     setError(null);
 
@@ -370,47 +369,44 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
 
     try {
       await ensureConfigGroups(['llm', 'im', 'search']);
-      batch(() => {
-        const config = appConfig();
-        const nextLlm = llmFromConfig(config);
-        const nextIm = imFromConfig(config);
-        const hasAnyLlmConfig = [
-          nextLlm.llm_api_key,
-          nextLlm.llm_model,
-          nextLlm.llm_backend_type,
-          nextLlm.llm_base_url,
-        ].some((value) => value.trim().length > 0);
-        setLlmForm(nextLlm);
-        setImForm(nextIm);
-        const nextSearch = searchFromConfig(config);
-        setSearchForm(nextSearch);
-        llmBaseline = llmToPatch(nextLlm);
-        imBaseline = imToPatch(nextIm);
-        searchBaseline = searchToPatch(nextSearch);
-        // Keep the stored baseline so repaired URLs are saved with this step.
-        setImForm('wechat_base_url', nextIm.wechat_base_url.trim() || WECHAT_DEFAULT_BASE_URL);
-        setImForm(
-          'wechat_cdn_base_url',
-          nextIm.wechat_cdn_base_url.trim() || WECHAT_DEFAULT_CDN_BASE_URL,
-        );
-        setSelectedPlatforms(
-          selectedPlatformsFromForm(nextIm).filter((id) => componentAvailable('im.' + id)),
-        );
-        setWechatAdvancedOpen(
-          !!(nextIm.wechat_token || nextIm.wechat_base_url || nextIm.wechat_account_id),
-        );
-        if (nextLlm.llm_endpoint_provider === 'trial') {
-          setProvider('trial');
-        } else if (!hasAnyLlmConfig) {
-          applyPreset('openai');
-        }
+      const config = appConfig();
+      const nextLlm = llmFromConfig(config);
+      const nextIm = imFromConfig(config);
+      const nextSearch = searchFromConfig(config);
+      const hasAnyLlmConfig = [
+        nextLlm.llm_api_key,
+        nextLlm.llm_model,
+        nextLlm.llm_backend_type,
+        nextLlm.llm_base_url,
+      ].some((value) => value.trim().length > 0);
+      setLlmForm((draft) => { Object.assign(draft, nextLlm); });
+      // Keep the stored baseline so repaired URLs are saved with this step.
+      setImForm((draft) => {
+        Object.assign(draft, nextIm);
+        draft.wechat_base_url = nextIm.wechat_base_url.trim() || WECHAT_DEFAULT_BASE_URL;
+        draft.wechat_cdn_base_url = nextIm.wechat_cdn_base_url.trim() || WECHAT_DEFAULT_CDN_BASE_URL;
       });
+      setSearchForm((draft) => { Object.assign(draft, nextSearch); });
+      llmBaseline = llmToPatch(nextLlm);
+      imBaseline = imToPatch(nextIm);
+      searchBaseline = searchToPatch(nextSearch);
+      setSelectedPlatforms(
+        selectedPlatformsFromForm(nextIm).filter((id) => componentAvailable('im.' + id)),
+      );
+      setWechatAdvancedOpen(
+        !!(nextIm.wechat_token || nextIm.wechat_base_url || nextIm.wechat_account_id),
+      );
+      if (nextLlm.llm_endpoint_provider === 'trial') {
+        setProvider('trial');
+      } else if (!hasAnyLlmConfig) {
+        applyPreset('openai');
+      }
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setLoading(false);
     }
-  });
+  })(); });
 
   const steps = createMemo(() => [
     { title: t('setupStepLlm') as string, description: t('setupStepLlmDesc') as string },
@@ -428,7 +424,9 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
 
   const applyPreset = (key: PresetKey) => {
     setProvider(key);
-    setLlmForm(presetFields(key, llmForm));
+    setLlmForm((draft) => {
+      Object.assign(draft, presetFields(key, draft));
+    });
   };
 
   const next = () => setStep((value) => Math.min(value + 1, steps().length - 1));
@@ -616,30 +614,30 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
 
   const clearPlatform = (id: PlatformId) => {
     setSelectedPlatforms((prev) => prev.filter((item) => item !== id));
-    if (id === 'wechat') {
-      setImForm('wechat_token', '');
-      setImForm('wechat_base_url', WECHAT_DEFAULT_BASE_URL);
-      setImForm('wechat_cdn_base_url', WECHAT_DEFAULT_CDN_BASE_URL);
-      setImForm('wechat_account_id', '');
-    } else if (id === 'feishu') {
-      setImForm('feishu_app_id', '');
-      setImForm('feishu_app_secret', '');
-    } else if (id === 'qq') {
-      setImForm('qq_app_id', '');
-      setImForm('qq_app_secret', '');
-    } else {
-      setImForm('tg_bot_token', '');
-    }
+    setImForm((draft) => {
+      if (id === 'wechat') {
+        draft.wechat_token = '';
+        draft.wechat_base_url = WECHAT_DEFAULT_BASE_URL;
+        draft.wechat_cdn_base_url = WECHAT_DEFAULT_CDN_BASE_URL;
+        draft.wechat_account_id = '';
+      } else if (id === 'feishu') {
+        draft.feishu_app_id = '';
+        draft.feishu_app_secret = '';
+      } else if (id === 'qq') {
+        draft.qq_app_id = '';
+        draft.qq_app_secret = '';
+      } else {
+        draft.tg_bot_token = '';
+      }
+    });
   };
 
   const onWechatLoginComplete = (data: WechatLoginStatus) => {
-    batch(() => {
-      if (data.token) setImForm('wechat_token', data.token);
-      setImForm('wechat_base_url', data.base_url?.trim() || WECHAT_DEFAULT_BASE_URL);
-      if (data.account_id) setImForm('wechat_account_id', data.account_id);
-      if (!imForm.wechat_cdn_base_url.trim()) {
-        setImForm('wechat_cdn_base_url', WECHAT_DEFAULT_CDN_BASE_URL);
-      }
+    setImForm((draft) => {
+      if (data.token) draft.wechat_token = data.token;
+      draft.wechat_base_url = data.base_url?.trim() || WECHAT_DEFAULT_BASE_URL;
+      if (data.account_id) draft.wechat_account_id = data.account_id;
+      if (!draft.wechat_cdn_base_url.trim()) draft.wechat_cdn_base_url = WECHAT_DEFAULT_CDN_BASE_URL;
     });
     setWechatAdvancedOpen(true);
     pushToast(t('imWechatCredsFilled') as string, 'info', 6000);
@@ -694,27 +692,27 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                   type="password"
                   label={t('wechatToken')}
                   value={imForm.wechat_token}
-                  onInput={(e) => setImForm('wechat_token', e.currentTarget.value)}
+                  onInput={(e) => setImForm((draft) => { draft.wechat_token = e.currentTarget.value; })}
                 />
                 <TextInput
                   label={t('wechatAccountId')}
                   placeholder={t('wechatAccountIdPlaceholder') as string}
                   value={imForm.wechat_account_id}
-                  onInput={(e) => setImForm('wechat_account_id', e.currentTarget.value)}
+                  onInput={(e) => setImForm((draft) => { draft.wechat_account_id = e.currentTarget.value; })}
                 />
                 <TextInput
                   type="url"
                   label={t('wechatBaseUrl')}
                   placeholder={t('wechatBaseUrlPlaceholder') as string}
                   value={imForm.wechat_base_url}
-                  readOnly
+                  readonly
                 />
                 <TextInput
                   type="url"
                   label={t('wechatCdnBaseUrl')}
                   placeholder={t('wechatCdnBaseUrlPlaceholder') as string}
                   value={imForm.wechat_cdn_base_url}
-                  readOnly
+                  readonly
                 />
               </div>
             </Show>
@@ -726,13 +724,13 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
             <TextInput
               label={t('feishuAppId')}
               value={imForm.feishu_app_id}
-              onInput={(event) => setImForm('feishu_app_id', event.currentTarget.value)}
+              onInput={(event) => setImForm((draft) => { draft.feishu_app_id = event.currentTarget.value; })}
             />
             <TextInput
               type="password"
               label={t('feishuAppSecret')}
               value={imForm.feishu_app_secret}
-              onInput={(event) => setImForm('feishu_app_secret', event.currentTarget.value)}
+              onInput={(event) => setImForm((draft) => { draft.feishu_app_secret = event.currentTarget.value; })}
             />
           </div>
         </Show>
@@ -742,13 +740,13 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
             <TextInput
               label={t('qqAppId')}
               value={imForm.qq_app_id}
-              onInput={(event) => setImForm('qq_app_id', event.currentTarget.value)}
+              onInput={(event) => setImForm((draft) => { draft.qq_app_id = event.currentTarget.value; })}
             />
             <TextInput
               type="password"
               label={t('qqAppSecret')}
               value={imForm.qq_app_secret}
-              onInput={(event) => setImForm('qq_app_secret', event.currentTarget.value)}
+              onInput={(event) => setImForm((draft) => { draft.qq_app_secret = event.currentTarget.value; })}
             />
           </div>
         </Show>
@@ -759,7 +757,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
               type="password"
               label={t('tgBotToken')}
               value={imForm.tg_bot_token}
-              onInput={(event) => setImForm('tg_bot_token', event.currentTarget.value)}
+              onInput={(event) => setImForm((draft) => { draft.tg_bot_token = event.currentTarget.value; })}
             />
           </div>
         </Show>
@@ -876,7 +874,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                           </>
                         }
                         value={llmForm.llm_model}
-                        onChange={(value) => setLlmForm('llm_model', value)}
+                        onChange={(value) => setLlmForm((draft) => { draft.llm_model = value; })}
                         baseUrl={llmForm.llm_base_url}
                         backendType={llmForm.llm_backend_type}
                         authType={llmForm.llm_auth_type}
@@ -897,7 +895,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                           </>
                         }
                         value={llmForm.llm_api_key}
-                        onInput={(event) => setLlmForm('llm_api_key', event.currentTarget.value)}
+                        onInput={(event) => setLlmForm((draft) => { draft.llm_api_key = event.currentTarget.value; })}
                       />
                     </Show>
 
@@ -907,7 +905,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                         placeholder={t('llmReasoningEffortPlaceholder') as string}
                         value={llmForm.llm_reasoning_effort}
                         onInput={(event) =>
-                          setLlmForm('llm_reasoning_effort', event.currentTarget.value)
+                          setLlmForm((draft) => { draft.llm_reasoning_effort = event.currentTarget.value; })
                         }
                       />
                     </Show>
@@ -919,7 +917,7 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                           placeholder={t('llmBackendPlaceholder') as string}
                           value={llmForm.llm_backend_type}
                           onInput={(event) =>
-                            setLlmForm('llm_backend_type', event.currentTarget.value)
+                            setLlmForm((draft) => { draft.llm_backend_type = event.currentTarget.value; })
                           }
                         />
                         <TextInput
@@ -927,14 +925,14 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                           label={t('llmBaseUrl')}
                           placeholder={t('llmBaseUrlPlaceholder') as string}
                           value={llmForm.llm_base_url}
-                          onInput={(event) => setLlmForm('llm_base_url', event.currentTarget.value)}
+                          onInput={(event) => setLlmForm((draft) => { draft.llm_base_url = event.currentTarget.value; })}
                         />
                         <TextInput
                           label={t('llmMaxTokensField')}
                           placeholder={t('llmMaxTokensFieldPlaceholder') as string}
                           value={llmForm.llm_max_tokens_field}
                           onInput={(event) =>
-                            setLlmForm('llm_max_tokens_field', event.currentTarget.value)
+                            setLlmForm((draft) => { draft.llm_max_tokens_field = event.currentTarget.value; })
                           }
                         />
                       </>
@@ -996,14 +994,14 @@ export const SetupWizardPage: Component<SetupWizardPageProps> = (props) => {
                   <div class="grid gap-4 sm:grid-cols-2">
                     <SearchFields
                       form={searchForm}
-                      onChange={(field, value) => setSearchForm(field, value)}
+                      onChange={(field, value) => setSearchForm((draft) => { draft[field] = value; })}
                     />
                     <TextInput
                       label={t('webreqHttpAllowlist')}
                       placeholder={t('webreqHttpAllowlistPlaceholder') as string}
                       value={searchForm.search_http_allowlist}
                       onInput={(event) =>
-                        setSearchForm('search_http_allowlist', event.currentTarget.value)
+                        setSearchForm((draft) => { draft.search_http_allowlist = event.currentTarget.value; })
                       }
                     />
                   </div>

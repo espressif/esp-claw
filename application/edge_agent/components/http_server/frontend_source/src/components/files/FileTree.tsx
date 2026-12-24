@@ -1,4 +1,4 @@
-import { ChevronDown, Folder } from 'lucide-solid';
+import { ChevronDown, Folder } from '../ui/icons';
 import { createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 import { fetchFileList, type FileEntry } from '../../api/client';
 import { t } from '../../i18n';
@@ -96,11 +96,11 @@ export function FileTree(props: {
     const open = () => dirs.expanded().has(node.path) && !!children()?.length;
     return (
       <li>
-        <div class="flex" classList={{ 'file-active': dirs.path() === node.path }}>
+        <div class={['flex', { 'file-active': dirs.path() === node.path }]}>
           <button
             class="shell-icon"
             aria-label={node.name}
-            aria-expanded={open()}
+            aria-expanded={open() ? 'true' : 'false'}
             disabled={!!dirs.pending() || children()?.length === 0}
             onClick={() => dirs.toggle(node.path)}
           >

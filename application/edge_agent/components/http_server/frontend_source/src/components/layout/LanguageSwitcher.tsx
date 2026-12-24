@@ -1,7 +1,7 @@
-import { DropdownMenu } from '@kobalte/core/dropdown-menu';
-import { BookOpen, ExternalLink, CodeXml, House, Languages, MoreHorizontal } from 'lucide-solid';
+import { BookOpen, ExternalLink, CodeXml, House, Languages, MoreHorizontal } from '../ui/icons';
 import { For } from 'solid-js';
-import { currentLocale, LOCALES, setLocale, t, type Locale } from '../../i18n';
+import { currentLocale, LOCALES, setLocale, t } from '../../i18n';
+import { PopupMenu } from '../ui/PopupMenu';
 
 export function LanguageSwitcher() {
   const links = () => [
@@ -28,55 +28,71 @@ export function LanguageSwitcher() {
           </a>
         )}
       </For>
-      <DropdownMenu placement="bottom-end" gutter={6}>
-        <DropdownMenu.Trigger class="shell-icon shell-more" aria-label={t('moreOptions')}>
-          <MoreHorizontal size={20} class="compact-only" />
-          <Languages size={18} class="desktop-only" />
-          <span class="desktop-only">
-            {LOCALES.find((item) => item.id === currentLocale())?.label}
-          </span>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content class="shell-menu">
-            <DropdownMenu.Group>
-              <DropdownMenu.GroupLabel class="shell-menu-label">
-                {t('languageLabel')}
-              </DropdownMenu.GroupLabel>
-              <DropdownMenu.RadioGroup
-                value={currentLocale()}
-                onChange={(value) => setLocale(value as Locale)}
-              >
-                <For each={LOCALES}>
-                  {(locale) => (
-                    <DropdownMenu.RadioItem class="shell-menu-item" value={locale.id}>
-                      <span>{locale.label}</span>
-                      <DropdownMenu.ItemIndicator>✓</DropdownMenu.ItemIndicator>
-                    </DropdownMenu.RadioItem>
-                  )}
-                </For>
-              </DropdownMenu.RadioGroup>
-            </DropdownMenu.Group>
-            <DropdownMenu.Separator class="shell-menu-separator" />
+      <PopupMenu
+        label={t('moreOptions')}
+        triggerClass="shell-icon shell-more"
+        trigger={
+          <>
+            <MoreHorizontal size={20} class="compact-only" />
+            <Languages size={18} class="desktop-only" />
+            <span class="desktop-only">
+              {LOCALES.find((item) => item.id === currentLocale())?.label}
+            </span>
+          </>
+        }
+      >
+        {(close) => (
+          <>
+            <div role="group" aria-label={t('languageLabel')}>
+              <div class="shell-menu-label">{t('languageLabel')}</div>
+              <For each={LOCALES}>
+                {(locale) => (
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    tabindex={-1}
+                    aria-checked={locale.id === currentLocale() ? 'true' : 'false'}
+                    class="shell-menu-item"
+                    onClick={() => {
+                      setLocale(locale.id);
+                      close(true);
+                    }}
+                  >
+                    <span>{locale.label}</span>
+                    <span aria-hidden="true">{locale.id === currentLocale() ? '✓' : ''}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+            <div role="separator" class="shell-menu-separator" />
             <For each={links()}>
               {(link) => (
-                <DropdownMenu.Item
-                  as="a"
+                <a
+                  role="menuitem"
+                  tabindex={-1}
                   href={link.href}
                   target="_blank"
                   rel="noreferrer"
                   class="shell-menu-item"
+                  onKeyDown={(event) => {
+                    if (event.key === ' ') {
+                      event.preventDefault();
+                      event.currentTarget.click();
+                    }
+                  }}
+                  onClick={() => close(true)}
                 >
                   <span class="inline-flex items-center gap-2">
                     <link.icon size={16} />
                     {link.label}
                   </span>
                   <ExternalLink size={13} />
-                </DropdownMenu.Item>
+                </a>
               )}
             </For>
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu>
+          </>
+        )}
+      </PopupMenu>
     </div>
   );
 }

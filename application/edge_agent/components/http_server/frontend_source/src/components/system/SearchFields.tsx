@@ -40,7 +40,7 @@ export const SearchFields: Component<{
         <TextInput
           full
           type="password"
-          maxLength={319}
+          maxlength={319}
           label={
             <>
               {t(key.label)}{' '}

@@ -91,73 +91,85 @@ export const LlmPage: Component = () => {
     return key ? getProviderLinks(key) : undefined;
   });
 
-  createEffect(() => {
-    void tab.form.llm_endpoint_provider;
-    void tab.form.llm_api_key;
-    void tab.form.llm_model;
-    void tab.form.llm_max_tokens;
-    void tab.form.llm_backend_type;
-    void tab.form.llm_base_url;
-    void tab.form.llm_auth_type;
-    void tab.form.llm_default_image_max_bytes;
-    void tab.form.llm_max_tokens_field;
-    void tab.form.llm_reasoning_effort;
-    void tab.form.llm_supports_vision;
-    void tab.form.llm_image_remote_url_only;
-    void tab.form.image_gen_backend_type;
-    void tab.form.image_gen_api_key;
-    void tab.form.image_gen_model;
-    void tab.form.image_gen_base_url;
-    void tab.form.image_gen_auth_type;
-    void tab.form.image_gen_timeout_ms;
-    setValidationError(null);
-  });
+  createEffect(
+    () => [
+      tab.form.llm_endpoint_provider,
+      tab.form.llm_api_key,
+      tab.form.llm_model,
+      tab.form.llm_max_tokens,
+      tab.form.llm_backend_type,
+      tab.form.llm_base_url,
+      tab.form.llm_auth_type,
+      tab.form.llm_default_image_max_bytes,
+      tab.form.llm_max_tokens_field,
+      tab.form.llm_reasoning_effort,
+      tab.form.llm_supports_vision,
+      tab.form.llm_image_remote_url_only,
+      tab.form.image_gen_backend_type,
+      tab.form.image_gen_api_key,
+      tab.form.image_gen_model,
+      tab.form.image_gen_base_url,
+      tab.form.image_gen_auth_type,
+      tab.form.image_gen_timeout_ms,
+    ],
+    () => {
+      setValidationError(null);
+    },
+  );
 
   const applyPreset = (key: PresetKey) => {
-    tab.setForm(presetFields(key, tab.form));
+    tab.setForm((draft) => {
+      Object.assign(draft, presetFields(key, draft));
+    });
     setSelectedPreset(key);
     setAdvancedOpen(isAdvancedProvider(key));
   };
 
   const applyImageGenOpenaiPreset = () => {
-    tab.setForm({
-      image_gen_backend_type: 'openai_images',
-      image_gen_base_url: 'https://api.openai.com/v1',
-      image_gen_auth_type: 'bearer',
-      image_gen_model: 'gpt-image-1',
-      image_gen_timeout_ms: tab.form.image_gen_timeout_ms.trim() || '120000',
+    tab.setForm((draft) => {
+      Object.assign(draft, {
+        image_gen_backend_type: 'openai_images',
+        image_gen_base_url: 'https://api.openai.com/v1',
+        image_gen_auth_type: 'bearer',
+        image_gen_model: 'gpt-image-1',
+        image_gen_timeout_ms: draft.image_gen_timeout_ms.trim() || '120000',
+      });
     });
   };
 
   const applyImageGenGeminiPreset = () => {
-    tab.setForm({
-      image_gen_backend_type: 'gemini',
-      image_gen_base_url: 'https://generativelanguage.googleapis.com/v1beta',
-      image_gen_auth_type: 'api-key',
-      image_gen_model: 'gemini-2.5-flash-image',
-      image_gen_timeout_ms: tab.form.image_gen_timeout_ms.trim() || '120000',
+    tab.setForm((draft) => {
+      Object.assign(draft, {
+        image_gen_backend_type: 'gemini',
+        image_gen_base_url: 'https://generativelanguage.googleapis.com/v1beta',
+        image_gen_auth_type: 'api-key',
+        image_gen_model: 'gemini-2.5-flash-image',
+        image_gen_timeout_ms: draft.image_gen_timeout_ms.trim() || '120000',
+      });
     });
   };
 
   const applyImageGenDashscopePreset = () => {
-    tab.setForm({
-      image_gen_backend_type: 'dashscope',
-      image_gen_base_url: 'https://dashscope.aliyuncs.com/api/v1',
-      image_gen_auth_type: 'bearer',
-      image_gen_model: 'wan2.6-t2i',
-      image_gen_timeout_ms: tab.form.image_gen_timeout_ms.trim() || '120000',
+    tab.setForm((draft) => {
+      Object.assign(draft, {
+        image_gen_backend_type: 'dashscope',
+        image_gen_base_url: 'https://dashscope.aliyuncs.com/api/v1',
+        image_gen_auth_type: 'bearer',
+        image_gen_model: 'wan2.6-t2i',
+        image_gen_timeout_ms: draft.image_gen_timeout_ms.trim() || '120000',
+      });
     });
   };
 
   const clearImageGen = () => {
-    tab.setForm({
+    tab.setForm((draft) => { Object.assign(draft, {
       image_gen_backend_type: '',
       image_gen_api_key: '',
       image_gen_model: '',
       image_gen_base_url: '',
       image_gen_auth_type: '',
       image_gen_timeout_ms: '120000',
-    });
+    }); });
   };
 
   const handleSave = async () => {
@@ -256,7 +268,7 @@ export const LlmPage: Component = () => {
       <fieldset
         class="min-w-0 border-0 p-0 m-0 mt-2 divide-y divide-[var(--color-border-subtle)]"
         disabled={tab.loading()}
-        aria-busy={tab.loading()}
+        aria-busy={tab.loading() ? 'true' : 'false'}
       >
         <StaticConfigBlock title={t('sectionLlm') as string}>
           <div class="flex flex-col gap-3 pt-2">
@@ -294,7 +306,7 @@ export const LlmPage: Component = () => {
                     </>
                   }
                   value={tab.form.llm_api_key}
-                  onInput={(event) => tab.setForm('llm_api_key', event.currentTarget.value)}
+                  onInput={(event) => tab.setForm((draft) => { draft.llm_api_key = event.currentTarget.value; })}
                 />
                 <ModelField
                   label={
@@ -310,7 +322,7 @@ export const LlmPage: Component = () => {
                     </>
                   }
                   value={tab.form.llm_model}
-                  onChange={(value) => tab.setForm('llm_model', value)}
+                  onChange={(value) => tab.setForm((draft) => { draft.llm_model = value; })}
                   baseUrl={tab.form.llm_base_url}
                   backendType={tab.form.llm_backend_type}
                   authType={tab.form.llm_auth_type}
@@ -321,7 +333,7 @@ export const LlmPage: Component = () => {
                 label={t('llmMaxTokens')}
                 placeholder={t('llmMaxTokensPlaceholder') as string}
                 value={tab.form.llm_max_tokens}
-                onInput={(event) => tab.setForm('llm_max_tokens', event.currentTarget.value)}
+                onInput={(event) => tab.setForm((draft) => { draft.llm_max_tokens = event.currentTarget.value; })}
               />
             </div>
           </div>
@@ -338,26 +350,26 @@ export const LlmPage: Component = () => {
                 label={t('llmBackend')}
                 placeholder={t('llmBackendPlaceholder') as string}
                 value={tab.form.llm_backend_type}
-                onInput={(event) => tab.setForm('llm_backend_type', event.currentTarget.value)}
+                onInput={(event) => tab.setForm((draft) => { draft.llm_backend_type = event.currentTarget.value; })}
               />
               <TextInput
                 type="url"
                 label={t('llmBaseUrl')}
                 placeholder={t('llmBaseUrlPlaceholder') as string}
                 value={tab.form.llm_base_url}
-                onInput={(event) => tab.setForm('llm_base_url', event.currentTarget.value)}
+                onInput={(event) => tab.setForm((draft) => { draft.llm_base_url = event.currentTarget.value; })}
               />
               <TextInput
                 label={t('llmAuthType')}
                 placeholder={t('llmAuthTypePlaceholder') as string}
                 value={tab.form.llm_auth_type}
-                onInput={(event) => tab.setForm('llm_auth_type', event.currentTarget.value)}
+                onInput={(event) => tab.setForm((draft) => { draft.llm_auth_type = event.currentTarget.value; })}
               />
               <TextInput
                 label={t('llmMaxTokensField')}
                 placeholder={t('llmMaxTokensFieldPlaceholder') as string}
                 value={tab.form.llm_max_tokens_field}
-                onInput={(event) => tab.setForm('llm_max_tokens_field', event.currentTarget.value)}
+                onInput={(event) => tab.setForm((draft) => { draft.llm_max_tokens_field = event.currentTarget.value; })}
               />
             </Show>
             <TextInput
@@ -365,32 +377,32 @@ export const LlmPage: Component = () => {
               placeholder={t('llmDefaultImageMaxBytesPlaceholder') as string}
               value={tab.form.llm_default_image_max_bytes}
               onInput={(event) =>
-                tab.setForm('llm_default_image_max_bytes', event.currentTarget.value)
+                tab.setForm((draft) => { draft.llm_default_image_max_bytes = event.currentTarget.value; })
               }
             />
             <TextInput
               label={t('llmReasoningEffort')}
               placeholder={t('llmReasoningEffortPlaceholder') as string}
               value={tab.form.llm_reasoning_effort}
-              onInput={(event) => tab.setForm('llm_reasoning_effort', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.llm_reasoning_effort = event.currentTarget.value; })}
             />
             <TextInput
               label={t('llmTimeout')}
               placeholder={t('llmTimeoutPlaceholder') as string}
               value={tab.form.llm_timeout_ms}
-              onInput={(event) => tab.setForm('llm_timeout_ms', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.llm_timeout_ms = event.currentTarget.value; })}
             />
             <div class="flex items-start">
               <Switch
                 checked={tab.form.llm_supports_vision}
-                onChange={(checked) => tab.setForm('llm_supports_vision', checked)}
+                onChange={(checked) => tab.setForm((draft) => { draft.llm_supports_vision = checked; })}
                 label={t('llmSupportsVision') as string}
               />
             </div>
             <div class="flex items-start">
               <Switch
                 checked={tab.form.llm_image_remote_url_only}
-                onChange={(checked) => tab.setForm('llm_image_remote_url_only', checked)}
+                onChange={(checked) => tab.setForm((draft) => { draft.llm_image_remote_url_only = checked; })}
                 label={t('llmImageRemoteUrlOnly') as string}
               />
             </div>
@@ -425,14 +437,14 @@ export const LlmPage: Component = () => {
                 type="password"
                 label={t('imageGenApiKey')}
                 value={tab.form.image_gen_api_key}
-                onInput={(event) => tab.setForm('image_gen_api_key', event.currentTarget.value)}
+                onInput={(event) => tab.setForm((draft) => { draft.image_gen_api_key = event.currentTarget.value; })}
               />
               <ModelField
                 label={t('imageGenModel')}
                 placeholder={t('imageGenModelPlaceholder') as string}
                 readyMessage={t('imageGenModelsReady') as string}
                 value={tab.form.image_gen_model}
-                onChange={(value) => tab.setForm('image_gen_model', value)}
+                onChange={(value) => tab.setForm((draft) => { draft.image_gen_model = value; })}
                 baseUrl={tab.form.image_gen_base_url}
                 backendType={tab.form.image_gen_backend_type}
                 authType={effectiveImageGenAuth(
@@ -446,7 +458,7 @@ export const LlmPage: Component = () => {
                 placeholder={t('imageGenBackendPlaceholder') as string}
                 value={tab.form.image_gen_backend_type}
                 onInput={(event) =>
-                  tab.setForm('image_gen_backend_type', event.currentTarget.value)
+                  tab.setForm((draft) => { draft.image_gen_backend_type = event.currentTarget.value; })
                 }
               />
               <TextInput
@@ -454,19 +466,19 @@ export const LlmPage: Component = () => {
                 label={t('imageGenBaseUrl')}
                 placeholder={t('imageGenBaseUrlPlaceholder') as string}
                 value={tab.form.image_gen_base_url}
-                onInput={(event) => tab.setForm('image_gen_base_url', event.currentTarget.value)}
+                onInput={(event) => tab.setForm((draft) => { draft.image_gen_base_url = event.currentTarget.value; })}
               />
               <TextInput
                 label={t('imageGenAuthType')}
                 placeholder={t('imageGenAuthTypePlaceholder') as string}
                 value={tab.form.image_gen_auth_type}
-                onInput={(event) => tab.setForm('image_gen_auth_type', event.currentTarget.value)}
+                onInput={(event) => tab.setForm((draft) => { draft.image_gen_auth_type = event.currentTarget.value; })}
               />
               <TextInput
                 label={t('imageGenTimeout')}
                 placeholder={t('imageGenTimeoutPlaceholder') as string}
                 value={tab.form.image_gen_timeout_ms}
-                onInput={(event) => tab.setForm('image_gen_timeout_ms', event.currentTarget.value)}
+                onInput={(event) => tab.setForm((draft) => { draft.image_gen_timeout_ms = event.currentTarget.value; })}
               />
             </div>
           </div>

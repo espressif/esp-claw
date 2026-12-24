@@ -1,5 +1,5 @@
-import { For, Show, createEffect, onCleanup, onMount, type Component } from 'solid-js';
-import { ArrowUp, ImagePlus, LoaderCircle, Square, X } from 'lucide-solid';
+import { For, Show, createEffect, onSettled, type Component } from 'solid-js';
+import { ArrowUp, ImagePlus, LoaderCircle, Square, X } from '../ui/icons';
 import { t } from '../../i18n';
 import { createCompactLayout } from '../../state/responsive';
 
@@ -28,24 +28,27 @@ export const ChatComposer: Component<ComposerProps> = (props) => {
     input.style.height = '0px';
     input.style.height = `${Math.min(input.scrollHeight, Math.max(44, Math.min(144, (window.visualViewport?.height ?? window.innerHeight) * 0.3)))}px`;
   };
-  createEffect(() => {
-    void props.value;
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(resize);
-  });
-  onMount(() => {
+  createEffect(
+    () => props.value,
+    () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(resize);
+      return () => cancelAnimationFrame(frame);
+    },
+  );
+  onSettled(() => {
     const update = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(resize);
     };
     window.addEventListener('resize', update);
     window.visualViewport?.addEventListener('resize', update);
-    onCleanup(() => {
+    return () => {
+      cancelAnimationFrame(frame);
       window.removeEventListener('resize', update);
       window.visualViewport?.removeEventListener('resize', update);
-    });
+    };
   });
-  onCleanup(() => cancelAnimationFrame(frame));
   return (
     <div class="chat-compose-area">
       <Show when={props.files.length}>
