@@ -106,7 +106,7 @@ local function new_device_from_opts(opts, default_addr)
         owns_bus = opts.close_bus == true
     end
 
-    local dev = bus:device(opts.addr or default_addr, 0)
+    local dev = bus:device(opts.addr or default_addr, opts.frequency or opts.freq_hz or 0)
     return bus, dev, owns_bus
 end
 

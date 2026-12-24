@@ -152,7 +152,7 @@ lua_Integer claw_lua_hw_check_int_range(lua_State *L, int idx, lua_Integer min, 
 {
     lua_Integer value = luaL_checkinteger(L, idx);
     if (value < min || value > max) {
-        luaL_error(L, "%s out of range (%lld..%lld)", what ? what : "value", (long long)min, (long long)max);
+        luaL_error(L, "%s out of range (%I..%I)", what ? what : "value", min, max);
     }
     return value;
 }
@@ -185,7 +185,7 @@ double claw_lua_hw_opt_finite_range(lua_State *L, int table_idx, const char *nam
         value = lua_tonumber(L, -1);
         if (!isfinite(value) || value < min || value > max) {
             lua_pop(L, 1);
-            luaL_error(L, "option '%s' must be finite and between %.1f and %.1f", name, min, max);
+            luaL_error(L, "option '%s' must be finite and between %f and %f", name, min, max);
         }
     }
     lua_pop(L, 1);
@@ -370,7 +370,7 @@ double claw_lua_hw_check_finite_range(lua_State *L, int idx, double min, double 
 {
     double value = luaL_checknumber(L, idx);
     if (!isfinite(value) || value < min || value > max) {
-        luaL_error(L, "%s must be finite and between %.1f and %.1f", what ? what : "value", min, max);
+        luaL_error(L, "%s must be finite and between %f and %f", what ? what : "value", min, max);
     }
     return value;
 }

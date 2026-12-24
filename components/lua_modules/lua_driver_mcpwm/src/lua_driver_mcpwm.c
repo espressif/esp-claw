@@ -522,9 +522,9 @@ static void lua_driver_mcpwm_parse_config(lua_State *L, int idx, lua_driver_mcpw
     config->group_id = (int)claw_lua_hw_opt_int_field(L, idx, "group_id", -1, 0, INT_MAX);
     config->auto_group = (config->group_id < 0);
     config->resolution_hz = (uint32_t)claw_lua_hw_opt_int_field(
-                                L, idx, "resolution_hz", LUA_DRIVER_MCPWM_DEFAULT_RESOLUTION_HZ, 1, UINT32_MAX);
+                                L, idx, "resolution_hz", LUA_DRIVER_MCPWM_DEFAULT_RESOLUTION_HZ, 1, INT32_MAX);
     config->frequency_hz = (uint32_t)claw_lua_hw_opt_int_field(
-                               L, idx, "frequency_hz", LUA_DRIVER_MCPWM_DEFAULT_FREQUENCY_HZ, 1, UINT32_MAX);
+                               L, idx, "frequency_hz", LUA_DRIVER_MCPWM_DEFAULT_FREQUENCY_HZ, 1, INT32_MAX);
     config->duty_percent[0] = claw_lua_hw_opt_finite_range(
                                   L, idx, "duty_percent", LUA_DRIVER_MCPWM_DEFAULT_DUTY_PERCENT, 0.0, 100.0);
     lua_getfield(L, idx, "duty_percent_b");
@@ -631,7 +631,7 @@ static int lua_driver_mcpwm_set_duty(lua_State *L)
 static int lua_driver_mcpwm_set_frequency(lua_State *L)
 {
     lua_driver_mcpwm_ud_t *ud = lua_driver_mcpwm_get_ud(L, 1);
-    uint32_t frequency_hz = (uint32_t)claw_lua_hw_check_int_range(L, 2, 1, UINT32_MAX, "frequency_hz");
+    uint32_t frequency_hz = (uint32_t)claw_lua_hw_check_int_range(L, 2, 1, INT32_MAX, "frequency_hz");
 
     uint32_t period_ticks = 0;
     uint32_t dead_ticks = 0;

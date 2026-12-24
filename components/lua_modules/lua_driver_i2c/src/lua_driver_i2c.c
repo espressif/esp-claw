@@ -222,12 +222,12 @@ static int lua_driver_i2c_bus_device(lua_State *L)
     if (lua_istable(L, 3)) {
         claw_lua_hw_check_table_keys(L, 3, s_dev_opt_keys, "i2c.device");
 
-        clk_speed = claw_lua_hw_opt_int_field(L, 3, "clk_speed", 0, 0, UINT32_MAX);
+        clk_speed = claw_lua_hw_opt_int_field(L, 3, "clk_speed", 0, 0, INT32_MAX);
         scl_wait_us = (uint32_t)claw_lua_hw_opt_int_field(L, 3, "scl_wait_us", 0, 0, INT32_MAX);
         timeout_ms = (int)claw_lua_hw_opt_int_field(L, 3, "timeout_ms", timeout_ms, 1, INT32_MAX);
         disable_ack_check = claw_lua_hw_opt_bool_field(L, 3, "disable_ack_check", false);
     } else if (!lua_isnoneornil(L, 3)) {
-        clk_speed = claw_lua_hw_check_int_range(L, 3, 0, UINT32_MAX, "i2c clk_speed");
+        clk_speed = claw_lua_hw_check_int_range(L, 3, 0, INT32_MAX, "i2c clk_speed");
     }
 
     lua_driver_i2c_device_ud_t *dud = lua_newuserdata(L, sizeof(*dud));
@@ -400,13 +400,13 @@ static int lua_driver_i2c_new(lua_State *L)
     if (lua_istable(L, 4)) {
         claw_lua_hw_check_table_keys(L, 4, s_bus_opt_keys, "i2c.new");
 
-        freq = claw_lua_hw_opt_int_field(L, 4, "freq_hz", LUA_DRIVER_I2C_DEFAULT_FREQ_HZ, 1, UINT32_MAX);
+        freq = claw_lua_hw_opt_int_field(L, 4, "freq_hz", LUA_DRIVER_I2C_DEFAULT_FREQ_HZ, 1, INT32_MAX);
         internal_pullup = claw_lua_hw_opt_bool_field(L, 4, "internal_pullup", true);
         glitch_ignore_cnt = (uint8_t)claw_lua_hw_opt_int_field(L, 4, "glitch_ignore_cnt", 7, 0, 15);
         timeout_ms = (int)claw_lua_hw_opt_int_field(
                          L, 4, "timeout_ms", LUA_DRIVER_I2C_DEFAULT_TIMEOUT_MS, 1, INT32_MAX);
     } else if (!lua_isnoneornil(L, 4)) {
-        freq = claw_lua_hw_check_int_range(L, 4, 1, UINT32_MAX, "i2c freq_hz");
+        freq = claw_lua_hw_check_int_range(L, 4, 1, INT32_MAX, "i2c freq_hz");
     }
 
     i2c_master_bus_config_t conf = {
