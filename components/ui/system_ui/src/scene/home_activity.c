@@ -12,9 +12,9 @@
 #define HOME_ANIMATION_TICK_MS 50
 #define HOME_CAPTION_TICK_MS 250
 #define HOME_CAPTION_MAX_WIDTH 400
-#define HOME_CAPTION_CAPACITY 32
+#define HOME_CAPTION_CAPACITY 48
 
-static const char *const captions[] = {
+static const char *const captions_en[] = {
     [LOBSTER_CAPTION_NOT_READY] = "Agent not ready",
     [LOBSTER_CAPTION_IDLE] = "Agent idle",
     [LOBSTER_CAPTION_WORKING] = "Agent working",
@@ -25,16 +25,44 @@ static const char *const captions[] = {
     [LOBSTER_CAPTION_INTERRUPTED] = "Agent interrupted",
 };
 
+static const char *const captions_zh[] = {
+    [LOBSTER_CAPTION_NOT_READY] = "助手未就绪",
+    [LOBSTER_CAPTION_IDLE] = "助手空闲",
+    [LOBSTER_CAPTION_WORKING] = "助手处理中",
+    [LOBSTER_CAPTION_WAITING] = "等待确认",
+    [LOBSTER_CAPTION_SUCCEEDED] = "已完成",
+    [LOBSTER_CAPTION_FAILED] = "执行失败",
+    [LOBSTER_CAPTION_CANCELLED] = "已取消",
+    [LOBSTER_CAPTION_INTERRUPTED] = "已中断",
+};
+
+static const char *caption_text(lobster_caption_t caption)
+{
+    return system_ui_caption(captions_zh[caption], captions_en[caption]);
+}
+
 static void set_caption(system_ui_home_activity_t *view, lobster_caption_t caption, size_t active_subagents)
 {
     if (caption == LOBSTER_CAPTION_WORKING && active_subagents > 0) {
         char text[HOME_CAPTION_CAPACITY];
-        snprintf(text, sizeof(text), "Working (%u %s)", (unsigned)active_subagents,
-                 active_subagents == 1 ? "subagent" : "subagents");
+        if (system_ui_use_zh_caption()) {
+            snprintf(text, sizeof(text), "处理中 (%u 个子任务)", (unsigned)active_subagents);
+        } else {
+            snprintf(text, sizeof(text), "Working (%u %s)", (unsigned)active_subagents,
+                     active_subagents == 1 ? "subagent" : "subagents");
+        }
         lv_label_set_text(view->caption, text);
         return;
     }
-    lv_label_set_text(view->caption, captions[caption]);
+    lv_label_set_text(view->caption, caption_text(caption));
+}
+
+void system_ui_home_activity_refresh_language_locked(void)
+{
+    system_ui_home_activity_t *view = &s_ui.home_activity;
+    if (view->caption) {
+        set_caption(view, view->playback.caption, view->caption_subagents);
+    }
 }
 
 void system_ui_home_activity_set_visible_locked(bool visible)
@@ -89,7 +117,7 @@ static void update_activity(lv_timer_t *timer)
         }
 #if CONFIG_APP_AGENT_EVENT_LOG
         if (s_ui.home_lobster && (entering || previous_start != view->playback.started_at_us)) {
-            ESP_LOGI(SYSTEM_UI_TAG, "Home lobster %s (%s)", poses[view->playback.pose], captions[view->playback.caption]);
+            ESP_LOGI(SYSTEM_UI_TAG, "Home lobster %s (%s)", poses[view->playback.pose], captions_en[view->playback.caption]);
         }
 #endif
     }
@@ -114,7 +142,7 @@ static esp_err_t create_activity_locked(int32_t caption_y, int32_t pad)
     if (!view->caption) {
         return ESP_ERR_NO_MEM;
     }
-    lv_label_set_text(view->caption, captions[LOBSTER_CAPTION_NOT_READY]);
+    lv_label_set_text(view->caption, caption_text(LOBSTER_CAPTION_NOT_READY));
     int32_t line_height = lv_font_get_line_height(s_ui.font ? s_ui.font : lv_font_get_default());
     lv_obj_set_style_max_width(view->caption, system_ui_min_i32((int32_t)s_ui.width - pad * 2, HOME_CAPTION_MAX_WIDTH), 0);
     lv_obj_set_size(view->caption, LV_SIZE_CONTENT, line_height);

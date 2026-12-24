@@ -105,6 +105,53 @@ esp_err_t system_ui_current_theme(system_ui_theme_info_t *out);
 /** @brief Decoded theme bound to the display session that prepared it. */
 typedef struct system_ui_theme_change *system_ui_theme_change_handle_t;
 
+/** @brief Staged UI settings transaction (optional theme change plus language). */
+typedef struct system_ui_settings_change *system_ui_settings_change_handle_t;
+
+/**
+ * @brief Prepare persistent System UI settings before saving to NVS
+ *
+ *        Only decodes a theme and checks exclusive display ownership when the effective
+ *        theme actually changes; language-only changes require no I/O and work while
+ *        an exclusive App owns the display.
+ *
+ * @param[in]  next  Candidate settings struct (const system_ui_settings_t *)
+ * @param[out] out   Owned transaction handle on success, NULL on failure; finish once
+ *
+ * @return
+ *       - ESP_OK                 Prepared
+ *       - ESP_ERR_INVALID_ARG    Invalid arguments or theme
+ *       - ESP_ERR_INVALID_STATE  Home unavailable or display in use for a theme switch
+ *       - Others                 Theme loading or allocation error
+ */
+esp_err_t system_ui_prepare_settings(const void *next, system_ui_settings_change_handle_t *out);
+
+/**
+ * @brief Atomically commit or discard a prepared settings transaction under one display lock
+ *
+ * @param[in] change  Owned transaction handle, consumed even on error
+ * @param[in] apply   False to discard without touching live UI state
+ *
+ * @return
+ *       - ESP_OK                 Committed or discarded
+ *       - ESP_ERR_INVALID_ARG    Missing change
+ *       - ESP_ERR_INVALID_STATE  Display session changed or unavailable
+ *       - Others                 Display lock or renderer error
+ */
+esp_err_t system_ui_finish_settings(system_ui_settings_change_handle_t change, bool apply);
+
+/**
+ * @brief Open or close the home network/QR card
+ *
+ * @param[in] open  True to open the card, false to close it
+ *
+ * @return
+ *       - ESP_OK                 Updated (or ignored when QR code support is disabled)
+ *       - ESP_ERR_INVALID_STATE  System UI is not started
+ *       - Others                 Display lock error
+ */
+esp_err_t system_ui_set_network_card_open(bool open);
+
 /**
  * @brief Decode a theme before persisting its settings, without holding the display lock during I/O
  *
@@ -161,6 +208,19 @@ esp_err_t system_ui_home_theme_status(void);
  *       - Others                 File, image, display lock or renderer error
  */
 esp_err_t system_ui_set_home_theme(const char *theme_id);
+
+/**
+ * @brief Switch the language of built-in UI labels at runtime
+ *
+ * @param[in] language  New display language
+ *
+ * @return
+ *       - ESP_OK                 Updated
+ *       - ESP_ERR_INVALID_ARG    Invalid language enum value
+ *       - ESP_ERR_INVALID_STATE  System UI is not started
+ *       - Others                 Display lock error
+ */
+esp_err_t system_ui_set_language(system_ui_language_t language);
 
 /**
  * @brief Rebuild the home screen immediately, or defer until any exclusive display session exits

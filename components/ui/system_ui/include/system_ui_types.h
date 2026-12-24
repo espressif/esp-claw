@@ -86,6 +86,14 @@ typedef claw_theme_info_t system_ui_theme_info_t;
 typedef esp_err_t (*system_ui_theme_request_cb_t)(const char *id, void *ctx);
 
 /**
+ * @brief Language of built-in UI labels
+ */
+typedef enum {
+    SYSTEM_UI_LANGUAGE_EN = 0, /*!< English */
+    SYSTEM_UI_LANGUAGE_ZH_CN,  /*!< Simplified Chinese, with English fallback if the UI font is unavailable */
+} system_ui_language_t;
+
+/**
  * @brief Startup configuration for system_ui_start()
  */
 typedef struct {
@@ -100,6 +108,7 @@ typedef struct {
     esp_err_t home_theme_read_error;                /*!< Startup settings error to retain until the next successful apply */
     system_ui_theme_request_cb_t request_theme;     /*!< Optional asynchronous theme selection callback */
     void *theme_ctx;                                /*!< Context passed to request_theme */
+    system_ui_language_t language;                  /*!< Initial display language (defaults to English) */
 } system_ui_config_t;
 
 /**

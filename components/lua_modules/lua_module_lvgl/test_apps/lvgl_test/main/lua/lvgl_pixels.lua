@@ -36,8 +36,10 @@ local function near(rgb, r, g, b, label)
         string.format("%s: got %d,%d,%d want %d,%d,%d", label, rgb[1], rgb[2], rgb[3], r, g, b))
 end
 
-lvgl.init()
+rejects(function() lvgl.init({bg_color = "#123"}) end, "bg_color")
+lvgl.init({bg_color = "#092d38"})
 local ok, err = xpcall(function()
+    near(sample({ { 5, 5 } })[1], 9, 45, 56, "initial screen")
     local scr = lvgl.create_screen()
     scr:set_style({ bg_color = "#000000", pad = 0 })
     local picture = lvgl.image(scr, { x = 0, y = 0, w = W, h = H })

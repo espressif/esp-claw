@@ -40,6 +40,7 @@ Build LVGL widget interfaces through `local lvgl = require("lvgl")`.
 ## Core Rules
 
 - Import with `local lvgl = require("lvgl")` and call `lvgl.init([opts])` before creating screens, styles, or widgets.
+- `lvgl.init({bg_color = "#092D38"})` sets the initial screen's opaque background before its first refresh. Use `"#RRGGBB"` or an integer from `0` to `0xFFFFFF`. Omit it to keep the theme default. Screens created later have their own styles.
 - All widget, style, font, span, and event handles become invalid after deletion or `lvgl.deinit()`; clean up UI state with `<close>` or `pcall`.
 - Only one Lua script can own LVGL at a time. `display.open(...)` cannot run concurrently with LVGL, while `display.OffscreenCanvas` works alongside LVGL via `image:set_pixels(canvas)`.
 - Call `lvgl.run([opts])` or `lvgl.process_events([timeout_ms, max_events])` so queued widget events and animation `on_complete` callbacks execute.

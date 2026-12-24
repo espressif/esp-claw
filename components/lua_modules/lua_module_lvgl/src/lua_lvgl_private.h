@@ -16,6 +16,7 @@
 
 #include "claw_lua_module.h"
 #include "claw_lua_ipc.h"
+#include "claw_utils_font.h"
 #include "display_service.h"
 #include "esp_check.h"
 #include "esp_err.h"
@@ -181,8 +182,7 @@ typedef struct {
 /* TTF file bytes shared by every font loaded from the same path. */
 typedef struct {
     char *path;
-    uint8_t *bytes;
-    size_t size;
+    claw_utils_font_t asset;
     uint32_t refs;
 } lua_lvgl_font_data_t;
 
