@@ -104,7 +104,7 @@ esp_err_t app_bridges_agent_input(void *ctx, const claw_event_router_input_t *in
         return ESP_ERR_INVALID_ARG;
     }
     const agent_host_input_control_t control = {
-        .sender_id = action->sender_id,
+        .sender_id = action->native_event ? action->native_event->sender_id : NULL,
         .stop_requested = action->stop_requested, .stop_ctx = action->stop_ctx,
         .deadline_us = action->execution->deadline_us,
         .complete = action->complete, .complete_ctx = action->complete_ctx
@@ -112,6 +112,20 @@ esp_err_t app_bridges_agent_input(void *ctx, const claw_event_router_input_t *in
     return agent_host_session_input_async(bridges->agent, action->execution, (uint32_t)id,
                                           input->request_id ? input->request_id : action->execution->request_id,
                                           input->text, &control);
+}
+
+// Only the original reply is owned by the transcript. The same producer also
+// publishes errors and approval prompts, and rules can rewrite a delivery.
+static bool is_agent_reply(const claw_event_router_action_context_t *action, const claw_im_gateway_message_t *message)
+{
+    const claw_execution_context_t *execution = action->execution;
+    const claw_event_t *event = action->native_event;
+    return event && execution->source == CLAW_EXECUTION_ROUTER && !execution->event_hops && execution->principal &&
+           !strcmp(execution->principal, APP_ROUTER_AGENT_PRINCIPAL) && event->session_id &&
+           event->session_id == message->session_id && !strcmp(event->event_type, "out_message") &&
+           !strcmp(event->content_type, "text") && !strcmp(event->target_channel, message->channel) &&
+           !strcmp(event->target_endpoint, message->chat_id) && event->text && message->message &&
+           !strcmp(event->text, message->message);
 }
 
 esp_err_t app_bridges_send_message(void *ctx, const claw_event_router_message_t *input,
@@ -133,14 +147,13 @@ esp_err_t app_bridges_send_message(void *ctx, const claw_event_router_message_t 
     const claw_im_gateway_control_t control = {
         .stop_requested = action->stop_requested, .ctx = action->stop_ctx, .deadline_us = execution->deadline_us
     };
-    const claw_im_gateway_message_t message = {
+    claw_im_gateway_message_t message = {
         .channel = channel, .chat_id = chat, .message = input->message, .message_id = input->message_id,
         .session_id = execution->session_id,
-        .agent_output = execution->source == CLAW_EXECUTION_ROUTER && !execution->event_hops && execution->principal &&
-        !strcmp(execution->principal, APP_ROUTER_AGENT_PRINCIPAL),
         .event_type = input->event_type, .link_url = input->link_url, .link_label = input->link_label,
         .control = &control
     };
+    message.agent_output = is_agent_reply(action, &message);
     return claw_im_gateway_try_send_message_async(claw_im_host_get_gateway(bridges->im), &message, action->complete,
                                                   action->complete_ctx);
 }

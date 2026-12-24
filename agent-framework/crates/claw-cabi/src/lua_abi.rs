@@ -50,6 +50,20 @@ pub(crate) struct LuaRequest {
 
 #[repr(C)]
 #[derive(Default)]
+pub(crate) struct JobState {
+    pub job_id: [c_char; JOB_ID_BYTES],
+    pub status: c_int,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum JobSelector {
+    Id = 0,
+    Name = 1,
+}
+
+#[repr(C)]
+#[derive(Default)]
 pub(crate) struct JobSnapshot {
     pub job_id: [c_char; JOB_ID_BYTES],
     pub status: c_int,
@@ -77,9 +91,18 @@ extern "C" {
         context: *const ExecutionContext,
         job_id: *mut c_char,
     ) -> c_int;
+    pub(crate) fn claw_lua_runtime_job_state(
+        runtime: *mut c_void,
+        kind: JobSelector,
+        key: *const c_char,
+        context: *const ExecutionContext,
+        state: *mut JobState,
+    ) -> c_int;
+    pub(crate) fn claw_lua_job_status_terminal(status: c_int) -> bool;
     pub(crate) fn claw_lua_runtime_get(
         runtime: *mut c_void,
-        selector: *const c_char,
+        kind: JobSelector,
+        key: *const c_char,
         context: *const ExecutionContext,
         snapshot: *mut JobSnapshot,
     ) -> c_int;
@@ -90,7 +113,8 @@ extern "C" {
     ) -> c_int;
     pub(crate) fn claw_lua_runtime_tail(
         runtime: *mut c_void,
-        selector: *const c_char,
+        kind: JobSelector,
+        key: *const c_char,
         context: *const ExecutionContext,
         since: u64,
         max_bytes: usize,
@@ -98,8 +122,10 @@ extern "C" {
     ) -> c_int;
     pub(crate) fn claw_lua_runtime_cancel(
         runtime: *mut c_void,
-        selector: *const c_char,
+        kind: JobSelector,
+        key: *const c_char,
         context: *const ExecutionContext,
+        out_snapshot: *mut JobSnapshot,
     ) -> c_int;
     pub(crate) fn claw_lua_runtime_snapshot_free(snapshot: *mut JobSnapshot);
     pub(crate) fn claw_lua_runtime_buffer_free(buffer: *mut c_void);

@@ -8,7 +8,7 @@ use std::ffi::CString;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::task::Waker;
 use std::time::{Duration, Instant};
 
@@ -65,19 +65,52 @@ const MAX_INPUT_BYTES: usize = 64 * 1024;
 static NEXT_INPUT: AtomicU32 = AtomicU32::new(1);
 
 static RUNTIME: AtomicPtr<RuntimeController> = AtomicPtr::new(ptr::null_mut());
-static RUNTIME_LOCK: Mutex<()> = Mutex::new(());
+static RUNTIME_LOCK: RwLock<()> = RwLock::new(());
+
+#[derive(Default)]
+struct PendingInputs {
+    entries: HashMap<u64, (SessionInputReceipt, usize)>,
+    bytes: usize,
+}
 
 struct RuntimeController {
     /// Constructed by `init` and retained across `stop`/`start`. Only `deinit`
     /// drops it and joins the orchestrator's drive worker.
-    agent: DeviceAgent,
+    agent: Arc<DeviceAgent>,
     /// `start`/`stop` own this lifecycle bit; initialization is represented by
     /// the existence of `RuntimeController` itself.
     started: bool,
     /// Open sessions keyed by numeric session id.
     sessions: Mutex<HashMap<u32, Arc<OpenSession>>>,
-    inputs: HashMap<u64, (SessionInputReceipt, usize)>,
-    input_bytes: usize,
+    /// Pending asynchronous input receipts tracked under an independent mutex.
+    inputs: Mutex<PendingInputs>,
+    /// Tracks active blocking RPC leases so `deinit` joins the orchestrator synchronously.
+    in_flight: Arc<(Mutex<usize>, Condvar)>,
+}
+
+struct AgentLease {
+    agent: Option<Arc<DeviceAgent>>,
+    in_flight: Arc<(Mutex<usize>, Condvar)>,
+}
+
+impl core::ops::Deref for AgentLease {
+    type Target = DeviceAgent;
+
+    fn deref(&self) -> &Self::Target {
+        self.agent.as_deref().expect("agent lease active")
+    }
+}
+
+impl Drop for AgentLease {
+    fn drop(&mut self) {
+        // Release the Arc before notifying deinit so deinit always drops the last reference.
+        drop(self.agent.take());
+        let mut count = self.in_flight.0.lock().unwrap_or_else(|e| e.into_inner());
+        *count -= 1;
+        if *count == 0 {
+            self.in_flight.1.notify_all();
+        }
+    }
 }
 
 // Preview bounds and the detached-acceptance protocol emitted by claw-tool.
@@ -140,10 +173,10 @@ pub unsafe extern "C" fn claw_agent_try_get_active_subagents(out_count: *mut usi
     if out_count.is_null() {
         return ESP_ERR_INVALID_ARG;
     }
-    let Ok(_guard) = RUNTIME_LOCK.try_lock() else {
+    let Ok(guard) = RUNTIME_LOCK.try_read() else {
         return ESP_ERR_NOT_FINISHED;
     };
-    let count = match runtime_mut() {
+    let count = match runtime_ref(&guard) {
         Ok(runtime) if runtime.started => runtime.agent.active_subagents(),
         _ => 0,
     };
@@ -184,14 +217,10 @@ pub unsafe extern "C" fn claw_agent_session_input_begin(
         if text.len() > MAX_INPUT_BYTES {
             return Err(CabiError::InvalidSize);
         }
-        let _guard = RUNTIME_LOCK.try_lock().map_err(|_| CabiError::Pending)?;
-        let runtime = runtime_mut()?;
+        let guard = RUNTIME_LOCK.try_read().map_err(|_| CabiError::Pending)?;
+        let runtime = runtime_ref(&guard)?;
         running_agent(runtime)?;
-        if runtime.inputs.len() >= MAX_PENDING_INPUTS
-            || text.len() > MAX_PENDING_INPUT_BYTES.saturating_sub(runtime.input_bytes)
-        {
-            return Err(CabiError::Capacity);
-        }
+        // Clone the session handle before locking inputs to avoid nesting sessions inside inputs.
         let session = runtime
             .sessions
             .try_lock()
@@ -199,11 +228,17 @@ pub unsafe extern "C" fn claw_agent_session_input_begin(
             .get(&session_id)
             .cloned()
             .ok_or(CabiError::NotFound)?;
+        let mut inputs = runtime.inputs.try_lock().map_err(|_| CabiError::Pending)?;
+        if inputs.entries.len() >= MAX_PENDING_INPUTS
+            || text.len() > MAX_PENDING_INPUT_BYTES.saturating_sub(inputs.bytes)
+        {
+            return Err(CabiError::InputCapacity);
+        }
         let operation = NEXT_INPUT
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |value| {
                 value.checked_add(1)
             })
-            .map_err(|_| CabiError::Capacity)?;
+            .map_err(|_| CabiError::InputCapacity)?;
         let receipt = session
             .control
             .try_input(
@@ -211,9 +246,9 @@ pub unsafe extern "C" fn claw_agent_session_input_begin(
                 (request_id != 0).then(|| InputRequestId::new(request_id)),
             )
             .map_err(session_control_error)?;
-        runtime.input_bytes = runtime.input_bytes.saturating_add(text.len());
-        runtime
-            .inputs
+        inputs.bytes = inputs.bytes.saturating_add(text.len());
+        inputs
+            .entries
             .insert(u64::from(operation), (receipt, text.len()));
         *out = u64::from(operation);
         Ok(())
@@ -230,13 +265,14 @@ pub unsafe extern "C" fn claw_agent_session_input_poll(
 ) -> EspErr {
     ffi_result(|| {
         let out = unsafe { out_result.as_mut() }.ok_or(CabiError::InvalidArgument)?;
-        let _guard = RUNTIME_LOCK.try_lock().map_err(|_| CabiError::Pending)?;
-        let runtime = runtime_mut()?;
-        let (receipt, bytes) = runtime.inputs.get(&operation).ok_or(CabiError::NotFound)?;
+        let guard = RUNTIME_LOCK.try_read().map_err(|_| CabiError::Pending)?;
+        let runtime = runtime_ref(&guard)?;
+        let mut inputs = runtime.inputs.try_lock().map_err(|_| CabiError::Pending)?;
+        let (receipt, bytes) = inputs.entries.get(&operation).ok_or(CabiError::NotFound)?;
         let result = receipt.try_result().ok_or(CabiError::Pending)?;
         *out = result.map_or_else(|error| session_control_error(error).esp_err(), |()| ESP_OK);
-        runtime.input_bytes = runtime.input_bytes.saturating_sub(*bytes);
-        runtime.inputs.remove(&operation);
+        inputs.bytes = inputs.bytes.saturating_sub(*bytes);
+        inputs.entries.remove(&operation);
         Ok(())
     })
 }
@@ -245,10 +281,11 @@ pub unsafe extern "C" fn claw_agent_session_input_poll(
 /// Request cancellation before actor acceptance; continue polling to terminal.
 pub extern "C" fn claw_agent_session_input_cancel(operation: u64) -> EspErr {
     ffi_result(|| {
-        let _guard = RUNTIME_LOCK.try_lock().map_err(|_| CabiError::Pending)?;
-        let runtime = runtime_mut()?;
-        runtime
-            .inputs
+        let guard = RUNTIME_LOCK.try_read().map_err(|_| CabiError::Pending)?;
+        let runtime = runtime_ref(&guard)?;
+        let inputs = runtime.inputs.try_lock().map_err(|_| CabiError::Pending)?;
+        inputs
+            .entries
             .get(&operation)
             .ok_or(CabiError::NotFound)?
             .0
@@ -388,7 +425,7 @@ fn init(config: *const ClawAgentConfig) -> Result<(), CabiError> {
     };
     let data_root = optional_string(config.data_root_dir)?.filter(|s| !s.trim().is_empty());
 
-    let _guard = lock_runtime();
+    let _guard = write_runtime();
     if !RUNTIME.load(Ordering::Acquire).is_null() {
         return Err(CabiError::InvalidState);
     }
@@ -404,11 +441,11 @@ fn init(config: *const ClawAgentConfig) -> Result<(), CabiError> {
     // caller task stack, but complete it as part of `init`, not `start`.
     let agent = bootstrap_agent(api, persistence, lua_host, data_root)?;
     let runtime = Box::new(RuntimeController {
-        agent,
+        agent: Arc::new(agent),
         started: false,
         sessions: Mutex::new(HashMap::new()),
-        inputs: HashMap::new(),
-        input_bytes: 0,
+        inputs: Mutex::new(PendingInputs::default()),
+        in_flight: Arc::new((Mutex::new(0), Condvar::new())),
     });
     RUNTIME.store(Box::into_raw(runtime), Ordering::Release);
     Ok(())
@@ -450,8 +487,8 @@ fn link_api(
     api.validate().map_err(|_| CabiError::InvalidArgument)?;
     let purpose = parse_api_purpose(purpose)?;
 
-    let _guard = lock_runtime();
-    let runtime = runtime_mut()?;
+    let mut guard = write_runtime();
+    let runtime = runtime_mut(&mut guard)?;
     runtime
         .agent
         .link_api(api, purpose, is_default)
@@ -459,8 +496,8 @@ fn link_api(
 }
 
 fn start() -> Result<(), CabiError> {
-    let _guard = lock_runtime();
-    let runtime = runtime_mut()?;
+    let mut guard = write_runtime();
+    let runtime = runtime_mut(&mut guard)?;
     if runtime.started {
         return Ok(());
     }
@@ -549,8 +586,8 @@ fn build_agent(
 }
 
 fn stop() -> Result<(), CabiError> {
-    let _guard = lock_runtime();
-    let runtime = runtime_mut()?;
+    let mut guard = write_runtime();
+    let runtime = runtime_mut(&mut guard)?;
     if !runtime.started {
         return Ok(());
     }
@@ -561,7 +598,7 @@ fn stop() -> Result<(), CabiError> {
 
 fn deinit() -> Result<(), CabiError> {
     let ptr = {
-        let _guard = lock_runtime();
+        let _guard = write_runtime();
         RUNTIME.swap(ptr::null_mut(), Ordering::AcqRel)
     };
     if ptr.is_null() {
@@ -574,6 +611,20 @@ fn deinit() -> Result<(), CabiError> {
     } else {
         Ok(())
     };
+    {
+        let mut count = runtime
+            .in_flight
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        while *count > 0 {
+            count = runtime
+                .in_flight
+                .1
+                .wait(count)
+                .unwrap_or_else(|e| e.into_inner());
+        }
+    }
     drop(runtime);
     stop_result
 }
@@ -584,8 +635,8 @@ fn submit_session(session_id: u32, text: *const c_char) -> Result<(), CabiError>
     }
     let text = required_string(text)?;
     let session = {
-        let _guard = lock_runtime();
-        let runtime = runtime_mut()?;
+        let guard = read_runtime();
+        let runtime = runtime_ref(&guard)?;
         running_agent(runtime)?;
         get_open_session_locked(runtime, session_id)?.ok_or(CabiError::NotFound)?
     };
@@ -599,8 +650,8 @@ fn respond_session(session_id: u32, request_id: u32, text: *const c_char) -> Res
     }
     let text = required_string(text)?;
     let session = {
-        let _guard = lock_runtime();
-        let runtime = runtime_mut()?;
+        let guard = read_runtime();
+        let runtime = runtime_ref(&guard)?;
         running_agent(runtime)?;
         get_open_session_locked(runtime, session_id)?.ok_or(CabiError::NotFound)?
     };
@@ -616,16 +667,34 @@ fn session_open(session_id: u32) -> Result<(), CabiError> {
     if session_id == 0 {
         return Err(CabiError::InvalidArgument);
     }
-    let _guard = lock_runtime();
-    let runtime = runtime_mut()?;
-    let agent = running_agent(runtime)?;
-    if open_sessions(runtime).contains_key(&session_id) {
-        return Err(CabiError::InvalidState);
-    }
+    let agent = {
+        let guard = read_runtime();
+        let runtime = runtime_ref(&guard)?;
+        if open_sessions(runtime).contains_key(&session_id) {
+            return Err(CabiError::InvalidState);
+        }
+        acquire_agent(runtime)?
+    };
     let (control, stream) = agent
         .open_session(SessionId::new(session_id))
         .map_err(open_session_error)?;
-    open_sessions(runtime).insert(
+    let guard = read_runtime();
+    let runtime = match runtime_ref(&guard) {
+        Ok(runtime) if runtime.started => runtime,
+        _ => {
+            drop(guard);
+            let _ = futures_lite::future::block_on(control.close());
+            return Err(CabiError::InvalidState);
+        }
+    };
+    let mut sessions = open_sessions(runtime);
+    if sessions.contains_key(&session_id) {
+        drop(sessions);
+        drop(guard);
+        let _ = futures_lite::future::block_on(control.close());
+        return Err(CabiError::InvalidState);
+    }
+    sessions.insert(
         session_id,
         Arc::new(OpenSession {
             stream: Mutex::new(stream),
@@ -639,9 +708,10 @@ fn session_open(session_id: u32) -> Result<(), CabiError> {
 fn session_create(persistence: c_int, out_session_id: *mut u32) -> Result<(), CabiError> {
     let persistence = parse_session_persistence(persistence)?;
     let out_session_id = unsafe { out_session_id.as_mut() }.ok_or(CabiError::InvalidArgument)?;
-    let _guard = lock_runtime();
-    let runtime = runtime_mut()?;
-    let agent = running_agent(runtime)?;
+    let agent = {
+        let guard = read_runtime();
+        acquire_agent(runtime_ref(&guard)?)?
+    };
     *out_session_id = agent.new_session(persistence).map_err(CabiError::Agent)?.0;
     Ok(())
 }
@@ -656,12 +726,11 @@ fn session_list(
         return Err(CabiError::InvalidArgument);
     }
 
-    let sessions = {
-        let _guard = lock_runtime();
-        let runtime = runtime_mut()?;
-        let agent = running_agent(runtime)?;
-        agent.list_sessions()
+    let agent = {
+        let guard = read_runtime();
+        acquire_agent(runtime_ref(&guard)?)?
     };
+    let sessions = agent.list_sessions();
     *out_count = sessions.len();
     if capacity < sessions.len() {
         return Err(CabiError::InvalidSize);
@@ -677,78 +746,63 @@ fn session_list(
     Ok(())
 }
 
-/// Read committed user/assistant messages for the HTTP session view.
+fn history_page(
+    session_id: u32,
+    before: usize,
+    limit: usize,
+    size: usize,
+) -> Result<CString, CabiError> {
+    if session_id == 0 || size == 0 || !(1..=crate::history::MAX_MESSAGES).contains(&limit) {
+        return Err(CabiError::InvalidArgument);
+    }
+    // Lease the Arc and drop the read guard before blocking on the runtime worker to avoid R-W-R deadlocks.
+    let agent = {
+        let guard = read_runtime();
+        acquire_agent(runtime_ref(&guard)?)?
+    };
+    let history = agent
+        .session_history(SessionId::new(session_id))
+        .map_err(|err| match err {
+            claw_agent::SessionHistoryError::SessionNotFound(_) => CabiError::NotFound,
+            claw_agent::SessionHistoryError::Ephemeral(_) => CabiError::InvalidArgument,
+            claw_agent::SessionHistoryError::WorkerStopped => CabiError::InvalidState,
+            other => CabiError::History(other),
+        })?;
+    crate::history::render(&history.messages, history.active, before, limit, size).map_err(|err| {
+        match err {
+            crate::history::RenderError::OutOfMemory => CabiError::OutOfMemory,
+            crate::history::RenderError::ExceedsBudget => CabiError::InvalidSize,
+        }
+    })
+}
+
+/// Read a single bounded page. Release the returned JSON with `claw_agent_history_free`.
 ///
 /// # Safety
-/// `buffer` must be writable for `size` bytes. The result is NUL-terminated JSON.
+/// `out_json` must be writable for one pointer.
 #[no_mangle]
 pub unsafe extern "C" fn claw_agent_session_read_history(
     session_id: u32,
     before: usize,
     limit: usize,
-    buffer: *mut c_char,
-    size: usize,
+    max_size: usize,
+    out_json: *mut *mut c_char,
 ) -> EspErr {
     ffi_result(|| {
-        if session_id == 0 || buffer.is_null() || size == 0 || limit == 0 || limit > 50 {
-            return Err(CabiError::InvalidArgument);
-        }
-        let history = {
-            let _guard = lock_runtime();
-            let runtime = runtime_mut()?;
-            running_agent(runtime)?
-                .session_history(SessionId::new(session_id))
-                .map_err(|error| match error {
-                    claw_agent::SessionHistoryError::SessionNotFound(_) => CabiError::NotFound,
-                    claw_agent::SessionHistoryError::Ephemeral(_) => CabiError::InvalidArgument,
-                    other => CabiError::History(other),
-                })?
-        };
-        let messages: Vec<_> = history
-            .messages
-            .iter()
-            .filter_map(|message| {
-                let role = message.get("role")?.as_str()?;
-                if role != "user" && role != "assistant" {
-                    return None;
-                }
-                let content = message.get("content")?;
-                let text = if let Some(text) = content.as_str() {
-                    text.to_owned()
-                } else {
-                    content
-                        .as_array()?
-                        .iter()
-                        .filter_map(|part| part.get("text").and_then(serde_json::Value::as_str))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                };
-                if text.is_empty() {
-                    return None;
-                }
-                Some((role, text))
-            })
-            .collect();
-        let end = if before == 0 {
-            messages.len()
-        } else {
-            before.saturating_sub(1).min(messages.len())
-        };
-        let start = end.saturating_sub(limit);
-        let items: Vec<_> = messages.iter().enumerate().take(end).skip(start)
-            .map(|(index, (role, text))| serde_json::json!({"seq": index.saturating_add(1), "role":role, "text":text})).collect();
-        let rendered = serde_json::json!({"messages":items, "total":messages.len(), "has_more":start > 0,
-            "next_before":start.saturating_add(1), "run_state":if history.active {"running"} else {"idle"}}).to_string();
-        if rendered.len() >= size {
-            return Err(CabiError::InvalidSize);
-        }
-        // SAFETY: the caller provides a writable buffer and the capacity was checked.
-        unsafe {
-            core::ptr::copy_nonoverlapping(rendered.as_ptr(), buffer.cast(), rendered.len());
-            *buffer.add(rendered.len()) = 0;
-        }
+        let out = unsafe { out_json.as_mut() }.ok_or(CabiError::InvalidArgument)?;
+        *out = ptr::null_mut();
+        *out = history_page(session_id, before, limit, max_size)?.into_raw();
         Ok(())
     })
+}
+
+/// # Safety
+/// Pass NULL or a still-owned, unmodified page from `claw_agent_session_read_history`.
+#[no_mangle]
+pub unsafe extern "C" fn claw_agent_history_free(page: *mut c_char) {
+    if !page.is_null() {
+        drop(unsafe { CString::from_raw(page) });
+    }
 }
 
 fn session_close(session_id: u32) -> Result<(), CabiError> {
@@ -763,9 +817,10 @@ fn session_delete(session_id: u32) -> Result<(), CabiError> {
     if session_id == 0 {
         return Err(CabiError::InvalidArgument);
     }
-    let _guard = lock_runtime();
-    let runtime = runtime_mut()?;
-    let agent = running_agent(runtime)?;
+    let agent = {
+        let guard = read_runtime();
+        acquire_agent(runtime_ref(&guard)?)?
+    };
     agent
         .delete_session(SessionId::new(session_id))
         .map_err(session_delete_error)
@@ -888,8 +943,8 @@ fn next_within(stream: &mut SessionStream, timeout_ms: u32) -> Option<SessionStr
 }
 
 pub(crate) fn operation_control(session_id: u32) -> Result<SessionControl, EspErr> {
-    let _guard = RUNTIME_LOCK.try_lock().map_err(|_| ESP_ERR_NOT_FINISHED)?;
-    let runtime = runtime_mut().map_err(|_| ESP_ERR_INVALID_STATE)?;
+    let guard = RUNTIME_LOCK.try_read().map_err(|_| ESP_ERR_NOT_FINISHED)?;
+    let runtime = runtime_ref(&guard).map_err(|_| ESP_ERR_INVALID_STATE)?;
     running_agent(runtime).map_err(|_| ESP_ERR_INVALID_STATE)?;
     let sessions = runtime
         .sessions
@@ -902,8 +957,8 @@ pub(crate) fn operation_control(session_id: u32) -> Result<SessionControl, EspEr
 }
 
 fn get_open_session(session_id: u32) -> Result<Option<Arc<OpenSession>>, CabiError> {
-    let _guard = lock_runtime();
-    let runtime = runtime_mut()?;
+    let guard = read_runtime();
+    let runtime = runtime_ref(&guard)?;
     running_agent(runtime)?;
     get_open_session_locked(runtime, session_id)
 }
@@ -916,8 +971,8 @@ fn get_open_session_locked(
 }
 
 fn remove_open_session(session_id: u32, session: &Arc<OpenSession>) {
-    let _guard = lock_runtime();
-    if let Ok(runtime) = runtime_mut() {
+    let guard = read_runtime();
+    if let Ok(runtime) = runtime_ref(&guard) {
         let mut sessions = open_sessions(runtime);
         if sessions
             .get(&session_id)
@@ -935,7 +990,19 @@ fn open_sessions(runtime: &RuntimeController) -> MutexGuard<'_, HashMap<u32, Arc
         .unwrap_or_else(|poison| poison.into_inner())
 }
 
-fn runtime_mut() -> Result<&'static mut RuntimeController, CabiError> {
+fn runtime_ref<'a>(
+    _guard: &'a RwLockReadGuard<'_, ()>,
+) -> Result<&'a RuntimeController, CabiError> {
+    let ptr = RUNTIME.load(Ordering::Acquire);
+    if ptr.is_null() {
+        return Err(CabiError::InvalidState);
+    }
+    Ok(unsafe { &*ptr })
+}
+
+fn runtime_mut<'a>(
+    _guard: &'a mut RwLockWriteGuard<'_, ()>,
+) -> Result<&'a mut RuntimeController, CabiError> {
     let ptr = RUNTIME.load(Ordering::Acquire);
     if ptr.is_null() {
         return Err(CabiError::InvalidState);
@@ -943,11 +1010,25 @@ fn runtime_mut() -> Result<&'static mut RuntimeController, CabiError> {
     Ok(unsafe { &mut *ptr })
 }
 
-fn running_agent(runtime: &RuntimeController) -> Result<&DeviceAgent, CabiError> {
+fn running_agent(runtime: &RuntimeController) -> Result<&Arc<DeviceAgent>, CabiError> {
     if !runtime.started {
         return Err(CabiError::InvalidState);
     }
     Ok(&runtime.agent)
+}
+
+fn acquire_agent(runtime: &RuntimeController) -> Result<AgentLease, CabiError> {
+    let agent = Arc::clone(running_agent(runtime)?);
+    let mut count = runtime
+        .in_flight
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    *count += 1;
+    Ok(AgentLease {
+        agent: Some(agent),
+        in_flight: Arc::clone(&runtime.in_flight),
+    })
 }
 
 /// Marshal one [`SessionEvent`] into its corresponding tagged C payload.
@@ -1293,7 +1374,7 @@ fn link_api_error(error: AgentError) -> CabiError {
 fn session_control_error(error: SessionControlError) -> CabiError {
     match error {
         SessionControlError::SessionClosed(_) => CabiError::NotFound,
-        SessionControlError::InputCapacity => CabiError::Capacity,
+        SessionControlError::InputCapacity => CabiError::InputCapacity,
         SessionControlError::NotAwaitingInput(_)
         | SessionControlError::InputRequestMismatch { .. }
         | SessionControlError::WorkerStopped
@@ -1312,9 +1393,15 @@ fn session_delete_error(error: SessionDeleteError) -> CabiError {
     }
 }
 
-fn lock_runtime() -> MutexGuard<'static, ()> {
+fn read_runtime() -> RwLockReadGuard<'static, ()> {
     RUNTIME_LOCK
-        .lock()
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn write_runtime() -> RwLockWriteGuard<'static, ()> {
+    RUNTIME_LOCK
+        .write()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
@@ -1356,7 +1443,9 @@ fn ffi_result(op: impl FnOnce() -> Result<(), CabiError>) -> EspErr {
 #[derive(Debug, thiserror::Error)]
 enum CabiError {
     #[error("input capacity exhausted")]
-    Capacity,
+    InputCapacity,
+    #[error("out of memory")]
+    OutOfMemory,
     #[error("operation pending or runtime busy")]
     Pending,
     #[error("invalid argument")]
@@ -1395,7 +1484,7 @@ impl CabiError {
 
     fn esp_err(&self) -> EspErr {
         match self {
-            Self::Capacity => ESP_ERR_NO_MEM,
+            Self::InputCapacity | Self::OutOfMemory => ESP_ERR_NO_MEM,
             Self::Pending => ESP_ERR_NOT_FINISHED,
             Self::InvalidArgument => ESP_ERR_INVALID_ARG,
             Self::InvalidState => ESP_ERR_INVALID_STATE,
@@ -1413,8 +1502,8 @@ impl CabiError {
 
 /// Clone under the runtime lifecycle lock; no borrowed runtime pointer escapes.
 pub(crate) fn skill_registry() -> Result<Arc<dyn claw_skill::SkillRegistry>, EspErr> {
-    let _guard = lock_runtime();
-    runtime_mut()
+    let guard = read_runtime();
+    runtime_ref(&guard)
         .map(|runtime| runtime.agent.skill_registry())
         .map_err(|e| e.esp_err())
 }

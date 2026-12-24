@@ -122,6 +122,12 @@ esp_err_t claw_im_gateway_try_send_message_async(claw_im_gateway_handle_t h, con
                                                  claw_im_gateway_send_complete_fn complete, void *ctx)
 {
     (void)h;
+    if (!strcmp(message->channel, "web")) {
+        TEST_ASSERT_NOT_NULL(ctx);
+        *(bool *)ctx = message->agent_output;
+        complete(ESP_OK, ctx);
+        return ESP_OK;
+    }
     TEST_ASSERT_EQUAL_STRING("chat-A", message->chat_id);
     TEST_ASSERT_EQUAL_UINT(TEST_SESSION_ID, message->session_id);
     TEST_ASSERT_EQUAL_UINT(11, message->approval_request);
@@ -222,6 +228,50 @@ void claw_test_case_setup(void)
 void claw_test_case_teardown(void)
 {
     s_bridges_active = false;
+}
+
+static void web_send_complete(esp_err_t result, void *ctx)
+{
+    (void)ctx;
+    TEST_ASSERT_EQUAL(ESP_OK, result);
+}
+
+TEST_CASE("only original Agent text sent back to its own chat belongs to Web IM history", "[app_bridges]")
+{
+    claw_event_t event = {
+        .source = "agent", .event_type = "out_message", .content_type = "text", .text = "reply",
+        .target_channel = "web", .target_endpoint = "chat-A", .session_id = TEST_SESSION_ID,
+    };
+    claw_execution_context_t execution = {
+        .source = CLAW_EXECUTION_ROUTER, .principal = APP_ROUTER_AGENT_PRINCIPAL, .session_id = TEST_SESSION_ID,
+    };
+    bool agent_output = false;
+    claw_event_router_action_context_t action = {
+        .execution = &execution, .native_event = &event, .complete = web_send_complete, .complete_ctx = &agent_output,
+    };
+    claw_event_router_message_t input = {.channel = "web", .chat_id = "chat-A", .message = "reply"};
+    TEST_ASSERT_EQUAL(ESP_OK, app_bridges_send_message(&s_test_bridges, &input, &action));
+    TEST_ASSERT_TRUE(agent_output);
+
+    input.message = "rewritten";
+    TEST_ASSERT_EQUAL(ESP_OK, app_bridges_send_message(&s_test_bridges, &input, &action));
+    TEST_ASSERT_FALSE(agent_output);
+    input.message = "reply";
+    input.chat_id = "chat-B";
+    TEST_ASSERT_EQUAL(ESP_OK, app_bridges_send_message(&s_test_bridges, &input, &action));
+    TEST_ASSERT_FALSE(agent_output);
+    input.chat_id = "chat-A";
+    action.native_event = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, app_bridges_send_message(&s_test_bridges, &input, &action));
+    TEST_ASSERT_FALSE(agent_output);
+    action.native_event = &event;
+    execution.event_hops = 1;
+    TEST_ASSERT_EQUAL(ESP_OK, app_bridges_send_message(&s_test_bridges, &input, &action));
+    TEST_ASSERT_FALSE(agent_output);
+    execution.event_hops = 0;
+    strcpy(event.content_type, "error");
+    TEST_ASSERT_EQUAL(ESP_OK, app_bridges_send_message(&s_test_bridges, &input, &action));
+    TEST_ASSERT_FALSE(agent_output);
 }
 
 TEST_CASE("app_bridges routes app commands, validates delivery authority, maintains IM pending state and publishes Wi-Fi events", "[app_bridges]")

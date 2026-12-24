@@ -497,15 +497,17 @@ esp_err_t claw_im_catalog_set_delivery(claw_im_catalog_handle_t handle, uint32_t
     cJSON *item = find_locked(handle, NULL, id);
     esp_err_t err = ESP_OK;
     if (item) {
-        if (!cJSON_ReplaceItemInObject(item, "delivery_state", cJSON_CreateString(state))) {
+        bool changed = strcmp(str(item, "delivery_state"), state) != 0;
+        if (changed && !cJSON_ReplaceItemInObject(item, "delivery_state", cJSON_CreateString(state))) {
             err = ESP_ERR_NO_MEM;
-        }
-        if (err == ESP_OK) {
+        } else if (changed || handle->dirty) {
             err = save_locked(handle);
         }
     }
+    bool found = item != NULL;
     xSemaphoreGive(handle->lock);
-    if (err == ESP_OK) {
+    // Consecutive replies can change Web IM history without changing delivery state.
+    if (err == ESP_OK && found) {
         claw_im_catalog_notify(handle);
     }
     return err;
@@ -651,39 +653,14 @@ static esp_err_t append_notice(cJSON *doc, const char *text, double after, doubl
 static esp_err_t read_agent_history(uint32_t id, size_t before, size_t limit, cJSON **out)
 {
     *out = NULL;
-    size_t size = 8192;
-    esp_err_t err;
-    do {
-        char *text = malloc(size);
-        if (!text) {
-            return ESP_ERR_NO_MEM;
-        }
-        err = claw_agent_session_read_history(id, before, limit, text, size);
-        if (err == ESP_OK) {
-            *out = cJSON_Parse(text);
-            if (!*out) {
-                err = ESP_ERR_INVALID_RESPONSE;
-            }
-        }
-        free(text);
-        if (err != ESP_ERR_INVALID_SIZE) {
-            return err;
-        }
-        size *= 2;
-    } while (size <= HISTORY_MAX_BYTES);
-    return ESP_ERR_INVALID_SIZE;
-}
-
-static bool same_assistant(const cJSON *history, const char *text)
-{
-    const cJSON *messages = cJSON_GetObjectItemCaseSensitive(history, "messages");
-    if (!cJSON_IsArray(messages) || cJSON_GetArraySize(messages) == 0) {
-        return false;
+    char *text = NULL;
+    esp_err_t err = claw_agent_session_read_history(id, before, limit, HISTORY_MAX_BYTES, &text);
+    if (err != ESP_OK) {
+        return err;
     }
-    const cJSON *last = cJSON_GetArrayItem(messages, cJSON_GetArraySize(messages) - 1);
-    const char *role = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(last, "role"));
-    const char *body = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(last, "text"));
-    return role && body && strcmp(role, "assistant") == 0 && strcmp(body, text) == 0;
+    *out = cJSON_Parse(text);
+    claw_agent_history_free(text);
+    return *out ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
 }
 
 static esp_err_t attach_notices(claw_im_catalog_handle_t handle, uint32_t session_id, cJSON *history)
@@ -796,20 +773,21 @@ esp_err_t claw_im_catalog_deliver(claw_im_catalog_handle_t handle, const claw_im
     if (err != ESP_OK) {
         return err;
     }
+    // OUTPUT_END can precede the turn commit. Web IM already receives the
+    // stream and reloads the transcript, so never persist this as a notice.
+    if (message->agent_output && message->session_id) {
+        claw_im_catalog_notify(handle);
+        return ESP_OK;
+    }
     cJSON *history = NULL;
     err = read_agent_history(session_id, 0, 1, &history);
     if (err != ESP_OK) {
         return err;
     }
-    bool echo = message->agent_output && same_assistant(history, text);
     double after = cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(history, "total"));
     cJSON_Delete(history);
     if (!whole_number(after, CATALOG_MAX_ACTIVITY_ORDER)) {
         return ESP_ERR_INVALID_RESPONSE;
-    }
-    if (echo) {
-        claw_im_catalog_notify(handle);
-        return ESP_OK;
     }
     if (strlen(text) > NOTICE_TEXT_MAX) {
         return ESP_ERR_INVALID_SIZE;
@@ -821,6 +799,11 @@ esp_err_t claw_im_catalog_deliver(claw_im_catalog_handle_t handle, const claw_im
     }
     double notice_id = 0;
     xSemaphoreTake(handle->lock, portMAX_DELAY);
+    if (!find_locked(handle, public_id, 0)) {
+        xSemaphoreGive(handle->lock);
+        free(path);
+        return ESP_ERR_NOT_FOUND;
+    }
     cJSON *doc = NULL;
     err = load_notices(path, &doc);
     if (err == ESP_ERR_INVALID_RESPONSE || err == ESP_ERR_INVALID_SIZE) {

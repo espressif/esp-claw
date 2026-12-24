@@ -143,6 +143,7 @@ pub fn claw_memory::transcript_store::TranscriptStore<F>::delete(&F, u32, &str) 
 pub fn claw_memory::transcript_store::TranscriptStore<F>::list_persisted_ids(&F, &str) -> core::result::Result<alloc::vec::Vec<u32>, claw_memory::transcript_store::TranscriptListError>
 pub fn claw_memory::transcript_store::TranscriptStore<F>::new(alloc::rcs::arc::Arc<F>, u32, &str) -> core::result::Result<Self, claw_memory::transcript_store::TranscriptInitError>
 pub fn claw_memory::transcript_store::TranscriptStore<F>::open_turn(&self) -> core::result::Result<claw_memory::transcript_store::TurnHandle, claw_memory::transcript_store::TurnError>
+pub fn claw_memory::transcript_store::TranscriptStore<F>::read_committed_messages(&F, u32, &str) -> core::result::Result<alloc::vec::Vec<serde_json::value::Value>, claw_memory::transcript_store::TranscriptInitError>
 pub fn claw_memory::transcript_store::TranscriptStore<F>::turn_version(&self) -> u64
 pub fn claw_memory::transcript_store::TranscriptStore<F>::turns(&self) -> alloc::rcs::arc::Arc<alloc::vec::Vec<claw_memory::transcript_store::Turn>>
 impl<F: claw_interface::fs::ClawFs> claw_memory::transcript_store::Transcript for claw_memory::transcript_store::TranscriptStore<F>
@@ -324,6 +325,7 @@ pub fn claw_memory::transcript_store::TranscriptStore<F>::delete(&F, u32, &str) 
 pub fn claw_memory::transcript_store::TranscriptStore<F>::list_persisted_ids(&F, &str) -> core::result::Result<alloc::vec::Vec<u32>, claw_memory::transcript_store::TranscriptListError>
 pub fn claw_memory::transcript_store::TranscriptStore<F>::new(alloc::rcs::arc::Arc<F>, u32, &str) -> core::result::Result<Self, claw_memory::transcript_store::TranscriptInitError>
 pub fn claw_memory::transcript_store::TranscriptStore<F>::open_turn(&self) -> core::result::Result<claw_memory::transcript_store::TurnHandle, claw_memory::transcript_store::TurnError>
+pub fn claw_memory::transcript_store::TranscriptStore<F>::read_committed_messages(&F, u32, &str) -> core::result::Result<alloc::vec::Vec<serde_json::value::Value>, claw_memory::transcript_store::TranscriptInitError>
 pub fn claw_memory::transcript_store::TranscriptStore<F>::turn_version(&self) -> u64
 pub fn claw_memory::transcript_store::TranscriptStore<F>::turns(&self) -> alloc::rcs::arc::Arc<alloc::vec::Vec<claw_memory::transcript_store::Turn>>
 impl<F: claw_interface::fs::ClawFs> claw_memory::transcript_store::Transcript for claw_memory::transcript_store::TranscriptStore<F>

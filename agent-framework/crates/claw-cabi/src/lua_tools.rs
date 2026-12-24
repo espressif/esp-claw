@@ -1,5 +1,5 @@
 //! The firmware's fixed Lua tool surface; business APIs are loaded with require.
-use crate::lua_abi::LuaRequest;
+use crate::lua_abi::{JobSelector, LuaRequest};
 use crate::lua_args::*;
 use crate::lua_host::{delay, native_error, InvocationContext, LuaHost, ESP_ERR_NOT_FOUND};
 use crate::lua_result::{compact_job, compact_list, compact_output, View};
@@ -226,13 +226,13 @@ impl LuaTool {
         match args.action {
             JobsAction::List => compact_list(&self.host.list(&context)?).map(output),
             JobsAction::Get => {
-                let selector = selector(args.job_id.as_deref(), args.name.as_deref())?;
+                let (kind, key) = selector(args.job_id.as_deref(), args.name.as_deref())?;
                 // Querying a failed/still-running job is a successful query.
-                let snapshot = self.host.snapshot(&selector, &context)?;
+                let snapshot = self.host.snapshot(kind, &key, &context)?;
                 compact_output(output(snapshot.content), View::Job)
             }
             JobsAction::Tail => {
-                let selector = selector(args.job_id.as_deref(), args.name.as_deref())?;
+                let (kind, key) = selector(args.job_id.as_deref(), args.name.as_deref())?;
                 let since = match args.since_seq {
                     None => 0,
                     Some(text) if !text.is_empty() && text.bytes().all(|c| c.is_ascii_digit()) => {
@@ -248,7 +248,7 @@ impl LuaTool {
                 if max == 0 || max > MAX_INLINE_BYTES {
                     return invalid("max_bytes must be 1..=16384");
                 }
-                self.host.tail(&context, &selector, since, max).map(output)
+                self.host.tail(&context, kind, &key, since, max).map(output)
             }
             JobsAction::Stop => self.stop(&context, &args).await,
         }
@@ -265,7 +265,18 @@ impl LuaTool {
         if let Some(exclusive) = &args.exclusive {
             cstring(exclusive, 31, "exclusive")?;
         }
-        let jobs: Vec<Value> = if args.all {
+        if !args.all && wait_ms == 0 {
+            let (kind, key) = selector(args.job_id.as_deref(), args.name.as_deref())?;
+            let (snapshot, complete) = match self.host.cancel_with_snapshot(context, kind, &key) {
+                Ok(result) => compact_job(&result.content)?,
+                Err(error) => return Err(native_error("cancel Lua job", error)),
+            };
+            return Ok(output(
+                json!({"accepted":true,"complete":complete,"jobs":[snapshot]}).to_string(),
+            ));
+        }
+        // Resolve once before cancellation. Replacement jobs must never join this set.
+        let ids: Vec<CString> = if args.all {
             if args.job_id.is_some() || args.name.is_some() {
                 return invalid("all cannot be combined with job_id/name");
             }
@@ -276,56 +287,61 @@ impl LuaTool {
                         job.get("exclusive").and_then(Value::as_str) == Some(filter)
                     })
                 })
-                .collect()
+                .map(|job| {
+                    job.get("job_id")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| native_error("Lua job id", 0x103))
+                        .and_then(|id| cstring(id, 16, "native job id"))
+                })
+                .collect::<ToolResult<_>>()?
         } else {
-            let selector = selector(args.job_id.as_deref(), args.name.as_deref())?;
-            vec![parse_native(
-                &self.host.snapshot(&selector, context)?.content,
+            vec![self.host.resolve_job(
+                context,
+                selector(args.job_id.as_deref(), args.name.as_deref())?,
             )?]
         };
-        // Freeze IDs before cancellation; newly created jobs are never swept by
-        // a later poll, and a reused name cannot redirect a stop request.
-        let ids: Vec<CString> = jobs
-            .iter()
-            .map(|job| {
-                job.get("job_id")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| native_error("Lua job id", 0x103))
-                    .and_then(|id| cstring(id, 16, "native job id"))
-            })
-            .collect::<ToolResult<_>>()?;
         for id in &ids {
-            match self.host.cancel(context, id) {
+            match self.host.cancel(context, JobSelector::Id, id) {
                 Ok(()) | Err(ESP_ERR_NOT_FOUND) => (),
                 Err(error) => return Err(native_error("cancel Lua job", error)),
             }
         }
-        let started = Instant::now();
-        loop {
-            let mut snapshots: Vec<Box<RawValue>> = Vec::with_capacity(ids.len());
-            let mut complete = true;
-            for id in &ids {
-                let (snapshot, finished) = match self.host.snapshot_raw(id, context) {
-                    Ok(result) => compact_job(&result.content)?,
-                    Err(ESP_ERR_NOT_FOUND) => (
-                        RawValue::from_string(
-                            json!({"job_id":id.to_string_lossy(),"status":"expired"}).to_string(),
-                        )
-                        .map_err(|_| native_error("encode Lua result", 0x103))?,
-                        true,
-                    ),
-                    Err(error) => return Err(native_error("read cancelled Lua job", error)),
-                };
-                complete &= finished;
-                snapshots.push(snapshot);
+        if wait_ms > 0 {
+            let started = Instant::now();
+            loop {
+                let mut complete = true;
+                for id in &ids {
+                    if !self.host.terminal(context, id)? {
+                        complete = false;
+                        break;
+                    }
+                }
+                if complete || started.elapsed() >= Duration::from_millis(u64::from(wait_ms)) {
+                    break;
+                }
+                delay(Duration::from_millis(STOP_POLL_MS), "Lua stop timer").await?;
             }
-            if complete || started.elapsed() >= Duration::from_millis(u64::from(wait_ms)) {
-                return Ok(output(
-                    json!({"accepted":true,"complete":complete,"jobs":snapshots}).to_string(),
-                ));
-            }
-            delay(Duration::from_millis(STOP_POLL_MS), "Lua stop timer").await?;
         }
+        let mut snapshots: Vec<Box<RawValue>> = Vec::with_capacity(ids.len());
+        let mut complete = true;
+        for id in &ids {
+            let (snapshot, finished) = match self.host.snapshot_raw(JobSelector::Id, id, context) {
+                Ok(result) => compact_job(&result.content)?,
+                Err(ESP_ERR_NOT_FOUND) => (
+                    RawValue::from_string(
+                        json!({"job_id":id.to_string_lossy(),"status":"expired"}).to_string(),
+                    )
+                    .map_err(|_| native_error("encode Lua result", 0x103))?,
+                    true,
+                ),
+                Err(error) => return Err(native_error("read cancelled Lua job", error)),
+            };
+            complete &= finished;
+            snapshots.push(snapshot);
+        }
+        Ok(output(
+            json!({"accepted":true,"complete":complete,"jobs":snapshots}).to_string(),
+        ))
     }
 }
 

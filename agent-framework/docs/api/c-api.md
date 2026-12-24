@@ -83,6 +83,7 @@ ESP_ERROR_CHECK(claw_agent_start());
 | `session_create` | 创建 persistent 或 ephemeral numeric ID |
 | `session_list` | 获取 live IDs；容量不足返回所需 count |
 | `session_open` | 打开唯一 event stream |
+| `session_read_history` | 一次查询返回受字节预算限制的 JSON 页，使用 `claw_agent_history_free` 释放 |
 | `session_submit` | 将普通输入加入 FIFO |
 | `session_respond` | 回答当前 `INPUT_REQUESTED` |
 | `session_interrupt` | 协作式中断前台 Turn |
@@ -92,6 +93,10 @@ ESP_ERROR_CHECK(claw_agent_start());
 | `session_delete` | 删除 Session state |
 
 `session_id` 必须非零。Create、open、submit 等操作只能在 started Runtime 上执行。
+
+历史查询通过同一个 Runtime worker 与提交操作串行执行，不占用 Session 事件流，也不改写日志或索引。`before` 是不包含在返回页内的可见消息序号，零表示最新页。`limit` 为 1 到 50。字节上限包括结尾 NUL，超限返回 `ESP_ERR_INVALID_SIZE`，内存不足返回 `ESP_ERR_NO_MEM`。`claw_agent_session_read_history` 成功后须保持字符串原样并调用 `claw_agent_history_free` 恰好释放一次，失败时输出指针为 NULL。
+
+返回的 JSON 对象包含 `messages`（元素含 `seq`、`role`、`text`，其中 `role` 取值为 `user`、`assistant`、`tool_continuation`）、`total`、`has_more`、`next_before` 与 `run_state`（`running` 或 `idle`）。
 
 ## 接收事件
 

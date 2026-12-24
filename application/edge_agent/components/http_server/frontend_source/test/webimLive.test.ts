@@ -87,6 +87,28 @@ test('background continuation with identical text consumes separate history reco
   let background = newLiveTurn(event('turn.started', { turn_id: 2, origin: 'tool_call', source_turn_id: 1 }), 2);
   background = reduceLive(background, event('output.delta', { text: 'OK' }));
   background = reduceLive(background, event('output.end'));
-  const layout = liveLayout([{ seq: 3, role: 'user', text: 'Check' }, { seq: 4, role: 'assistant', text: 'OK' }, { seq: 5, role: 'assistant', text: 'OK' }], [first, background]);
-  assert.deepEqual([...layout.hidden], [4, 5]);
+  const history = [
+    { seq: 3, role: 'user', text: 'Check' },
+    { seq: 4, role: 'assistant', text: 'OK' },
+    { seq: 5, role: 'tool_continuation', text: '[detached:results]\n\n[detached:completed]\ntool: lua_exec\ncall_id: one\nresult:\n{"ok":true}' },
+    { seq: 6, role: 'assistant', text: 'OK' },
+    { seq: 7, role: 'user', text: 'Next check' },
+    { seq: 8, role: 'assistant', text: 'OK' },
+  ];
+  const layout = liveLayout(history, [first, background]);
+  assert.deepEqual(layout.hidden, new Set([4, 5, 6]));
+  assert.deepEqual(layout.anchors.get(3), [first, background]);
+  assert.deepEqual([...liveLayout(history, []).hidden], [5]);
+});
+
+test('only tool_continuation messages are hidden in saved history', () => {
+  const failure = '[detached:results]\n\n[detached:failed]\ntool: lua_run\ncall_id: two\nerror:\nfailed';
+  const history = [
+    { seq: 1, role: 'user', text: '[detached:results] What does this mean?' },
+    { seq: 2, role: 'tool_continuation', text: failure },
+    { seq: 3, role: 'assistant', text: failure },
+    { seq: 4, role: 'user', text: 'Explain this:\n' + failure },
+    { seq: 5, role: 'user', text: '[detached:results]\n\n[detached:completed]\nExample' },
+  ];
+  assert.deepEqual([...liveLayout(history, []).hidden], [2]);
 });

@@ -1,7 +1,7 @@
 import { createMemo, createSignal, createStore, onCleanup, reconcile, snapshot } from 'solid-js';
 import { ApiError, type WebImApproval, cancelWebimTurn, createWebimSession, deleteWebimSession, fetchWebimHistory, fetchWebimSession, fetchWebimSessions, renameWebimSession, sendWebimMessage, webimWebSocketUrl, type WebImMessage, type WebImNotice, type WebImSession } from '../api/client';
 import { t } from '../i18n';
-import { interruptLive, liveLayout, MAX_LIVE_TURNS, newLiveTurn, reduceLive, type AgentEvent, type LiveTurn } from './webimLive';
+import { interruptLive, isUserPrompt, liveLayout, MAX_LIVE_TURNS, newLiveTurn, reduceLive, type AgentEvent, type LiveTurn } from './webimLive';
 
 type PendingMessage = { id: string; text: string; files: string[]; afterSeq?: number; state: 'sending' | 'accepted' | 'failed' };
 type ChatRow = { key: string; message?: WebImMessage; notice?: WebImNotice; pending?: PendingMessage; turn?: LiveTurn };
@@ -380,10 +380,10 @@ export function createWebChat() {
     }
     if (index < 0) {
       const last = current.messages.at(-1);
-      const lastUser = current.messages.findLast(message => message.role === 'user');
+      const lastUser = current.messages.findLast(isUserPrompt);
       const source = event.origin === 'tool_call' ? turns.find(turn => turn.id === event.source_turn_id) : undefined;
       const base = source?.afterSeq ?? current.awaitingBase ??
-        ((event.kind !== 'turn.started' || event.origin === 'tool_call' || last?.role === 'user') && lastUser ? lastUser.seq - 1 : current.total);
+        ((event.kind !== 'turn.started' || event.origin === 'tool_call' || last === lastUser) && lastUser ? lastUser.seq - 1 : current.total);
       turns = turns.map(interruptLive);
       turns.push(newLiveTurn(event, base));
       turns = turns.slice(-MAX_LIVE_TURNS);
